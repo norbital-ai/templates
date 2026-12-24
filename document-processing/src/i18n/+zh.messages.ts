@@ -207,6 +207,8 @@ export default messages({
 	'models.documents.syncs.values.schema.fields.corrected': '人工更正',
 	'models.documents.syncs.values.schema.fields.file': '文件',
 	'models.documents.syncs.values.schema.fields.page': '页码',
+	'models.documents.syncs.values.label': '字段',
+	'models.documents.syncs.report.label': '报告',
 
 	'models.source_files.label': '文件',
 	'models.source_files.singular': '文件',
@@ -272,6 +274,7 @@ export default messages({
 	'errors.value_refused': '“{name}”不接受该值。',
 	'errors.too_long': '文件太长，无法一次读取。请拆成几份文档。',
 	'errors.export_only': '文档由文件添加，不能从表格导入。',
+	'errors.entries_figures': '数值请写成 name=value; name=value。',
 	'errors.type_empty': '“{name}”：请添加要读取的字段。',
 	'errors.type_key': '标识“{name}”重复，或包含非小写字母字符。',
 	'errors.type_choices': '请为“{name}”填写选项。',

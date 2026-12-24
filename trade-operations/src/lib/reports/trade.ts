@@ -1,17 +1,18 @@
 // What was sold or bought in a period, added up by the database: by party, model, person or over time. Orders are
 // counted from the orders here, goods and invoices from Kingdee's own documents, and both sides are asked alike.
-import type {
-	Id,
-	PlainDate,
-	ReadAnswer,
-	ReadRequest,
-	ReadRequestBase,
-	Row
+import {
+	Decimal,
+	type Id,
+	type PlainDate,
+	type ReadAnswer,
+	type ReadRequest,
+	type ReadRequestBase,
+	type Row
 } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { BigDecimal, Effect, Schema } from 'effect';
 import type { Period } from '../period.js';
-import { currencyDigits, fixedDecimal } from '../purchase-listing.js';
+import { currencyDigits } from '../purchase-listing.js';
 import { displayUnit, qtyToDisplay } from '../unit-display.js';
 import type { ReportReader } from './reader.js';
 import { decimal } from './trade-line.js';
@@ -70,7 +71,7 @@ export type TradeGroup = {
 	readonly margin: string | null;
 };
 const inCurrency = (value: BigDecimal.BigDecimal, currency: string) =>
-	fixedDecimal(value, currencyDigits(currency));
+	Decimal.text(value, currencyDigits(currency));
 /** One question to the database, asked live by a page or once by a test, and what its answer says. */
 const question = <const R extends ReadRequestBase, A>(
 	request: (scope: TradeScope) => ReadRequest<R>,
@@ -356,7 +357,7 @@ export const linesWithoutCost = question(
 /** A share in percent, to one decimal; `null` of nothing. */
 const percent = (part: BigDecimal.BigDecimal, whole: BigDecimal.BigDecimal) =>
 	BigDecimal.isPositive(whole)
-		? fixedDecimal(
+		? Decimal.text(
 				BigDecimal.divideUnsafe(BigDecimal.multiply(part, BigDecimal.fromBigInt(100n)), whole),
 				1
 			)
@@ -367,7 +368,7 @@ const added = (
 	digits: number
 ): string | null =>
 	rows.some((row) => row[field] !== null)
-		? fixedDecimal(BigDecimal.sumAll(rows.map((row) => decimal(row[field]))), digits)
+		? Decimal.text(BigDecimal.sumAll(rows.map((row) => decimal(row[field]))), digits)
 		: null;
 /** Some rows as one: its sums, how many orders they are, and what the goods left over their cost, in percent. */
 const sumOf = (rows: readonly TradeGroup[], currency: string) => {

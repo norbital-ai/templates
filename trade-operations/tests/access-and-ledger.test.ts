@@ -5,8 +5,9 @@ import { direct } from './synced-kit.js';
 import { commissionRule, WEST } from './commission-kit.js';
 import type { Id } from '@norbital-ai/fuselage';
 import { linkDrafts } from '../src/app/operations/trade/link-orders.js';
-import { Trade, shared, draft, confirm, committed, CUSTOMER, NET30 } from './kit.js';
+import { Trade, shared, draft, confirm, CUSTOMER, NET30 } from './kit.js';
 import { commissionOf, documentOf } from './reads.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 const rejects = (effect: Effect.Effect<unknown, unknown>, message?: string) =>
 	Effect.tryPromise({
 		try: () => expect(Effect.runPromise(effect)).rejects.toThrow(message),
@@ -33,7 +34,7 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 						as.act({
 							'order_lines.update': [
 								{
-									target: yield* t.at('order_lines', other.line),
+									target: yield* t.target('order_lines', other.line),
 									set: { unit_price: '1' }
 								}
 							]
@@ -190,7 +191,6 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 			];
 			const admin = yield* t.as(t.admin);
 			const empty = committed(
-				'orders',
 				yield* admin.act({
 					'orders.create': [
 						{
@@ -202,7 +202,7 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 						}
 					]
 				})
-			);
+			).of('orders').id;
 			const selected = yield* select([...ready, empty]);
 			expect((yield* link(selected)).unlinked).toMatchObject([
 				{ draft: { id: empty }, failure: { _tag: 'ActRefused', key: 'errors.lines_required' } }

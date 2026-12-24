@@ -172,24 +172,29 @@ export default automation({
 
 		if (ctx.trigger.kind === 'system' && ctx.trigger.cause === 'write') {
 			let planned = 0;
-			if (ctx.trigger.model === 'activities') {
-				if (ctx.trigger.overflow) {
-					planned = yield* planLeads(null);
-				} else if (ctx.trigger.records.length > 0) {
-					const activities = (yield* ctx.query({
-						activities: {
-							where: { id: { in: [...ctx.trigger.records] } },
-							fields: ['company'],
-							limit: ctx.trigger.records.length
-						}
-					})).activities.rows;
-					const companyIds = [
-						...new Set(activities.flatMap((row) => (row.company == null ? [] : [row.company])))
-					];
-					planned = yield* planLeads(companyIds);
-				}
+			if (ctx.trigger.overflow) {
+				planned = yield* planLeads(null);
 			} else {
-				planned = yield* planLeads(ctx.trigger.overflow ? null : [...ctx.trigger.records]);
+				const { changes } = ctx.trigger;
+				const touched = changes.flatMap((change) =>
+					change.model === 'activities' ? [change.id] : []
+				);
+				const activities =
+					touched.length === 0
+						? []
+						: (yield* ctx.query({
+								activities: {
+									where: { id: { in: touched } },
+									fields: ['company'],
+									limit: touched.length
+								}
+							})).activities.rows;
+				planned = yield* planLeads([
+					...new Set([
+						...changes.flatMap((change) => (change.model === 'companies' ? [change.id] : [])),
+						...activities.flatMap((row) => (row.company == null ? [] : [row.company]))
+					])
+				]);
 			}
 			yield* ctx.progress({ text: `${planned} lead follow-ups planned` });
 			return;

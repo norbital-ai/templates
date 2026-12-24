@@ -3,7 +3,7 @@ import { describe, expect, it, layer } from '@effect/vitest';
 import { Instant } from '@norbital-ai/fuselage';
 import type { DatabaseResult } from '@norbital-ai/fuselage/engine';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
-import type { NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
+import { held } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import {
 	kingdeeCreditPolicy,
@@ -138,10 +138,6 @@ type Do = {
 	cancelled: boolean;
 };
 type Customer = '101' | '102';
-const held = (outcome: NativeActAnswer) => {
-	if (outcome.kind !== 'pending_approval') throw new Error(JSON.stringify(outcome));
-	return outcome.request_id;
-};
 
 /** What Kingdee keeps of one customer. */
 type Account = {
@@ -381,7 +377,7 @@ const setup = Effect.fnUntraced(function* (over: { policy?: string; writes?: boo
 		route: 'one_time' | 'permanent' = 'one_time'
 	) {
 		const targets = yield* Effect.forEach(fids, (fid) =>
-			Effect.flatMap(one(fid), ({ id }) => t.at('credit_releases', id))
+			Effect.flatMap(one(fid), ({ id }) => t.target('credit_releases', id))
 		);
 		return yield* finance.act({
 			'credit_releases.update': targets.map((target) => ({
@@ -404,7 +400,7 @@ const setup = Effect.fnUntraced(function* (over: { policy?: string; writes?: boo
 		yield* finance.act({
 			'credit_releases.update': [
 				{
-					target: yield* t.at('credit_releases', id),
+					target: yield* t.target('credit_releases', id),
 					set: { audit_asked_at: Instant.unsafe('2026-10-15T05:00:00.000Z') }
 				}
 			]

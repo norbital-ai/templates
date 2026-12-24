@@ -1,5 +1,5 @@
 import { BigDecimal } from 'effect';
-import { sync, type Instant } from '@norbital-ai/fuselage';
+import { msg, sync, type Finding, type Instant } from '@norbital-ai/fuselage';
 import { formatDecimal, roundCoord, toDecimal } from '../../../lib/geo.js';
 
 const ZERO = BigDecimal.fromBigInt(0n);
@@ -50,12 +50,7 @@ export default sync('vehicles', 'gps_csv', {
 		const byTransponder = new Map(vehicles.rows.map((v) => [v.transponder_id.toUpperCase(), v]));
 		const byReg = new Map(vehicles.rows.map((v) => [v.registration_no.toUpperCase(), v]));
 
-		const findings: Array<{
-			readonly at: number;
-			readonly field?: string;
-			readonly message: string;
-			readonly severity: 'warn' | 'refuse';
-		}> = [];
+		const findings: Finding[] = [];
 
 		type ValidEntry = {
 			readonly vehicle: (typeof vehicles.rows)[number];
@@ -77,10 +72,14 @@ export default sync('vehicles', 'gps_csv', {
 					: undefined) ??
 				(rec.registration_no ? byReg.get(rec.registration_no.trim().toUpperCase()) : undefined);
 			if (!vehicle) {
+				const named = rec.transponder_id ?? rec.registration_no;
 				findings.push({
 					at: rec.$at,
 					field: 'transponder_id',
-					message: `Unknown vehicle or transponder (${rec.transponder_id ?? rec.registration_no ?? 'blank'}).`,
+					message:
+						named == null
+							? 'errors.gps_vehicle_blank'
+							: msg('errors.gps_vehicle_unknown', { vehicle: named }),
 					severity: 'warn'
 				});
 				continue;
@@ -89,7 +88,7 @@ export default sync('vehicles', 'gps_csv', {
 				findings.push({
 					at: rec.$at,
 					field: rec.lat < -90 || rec.lat > 90 ? 'lat' : 'lng',
-					message: 'Coordinates out of WGS84 range.',
+					message: 'errors.gps_coordinates_range',
 					severity: 'refuse'
 				});
 				continue;
@@ -98,7 +97,7 @@ export default sync('vehicles', 'gps_csv', {
 				findings.push({
 					at: rec.$at,
 					field: 'speed_kmh',
-					message: 'Speed cannot be negative.',
+					message: 'errors.gps_speed_negative',
 					severity: 'refuse'
 				});
 				continue;
@@ -107,7 +106,7 @@ export default sync('vehicles', 'gps_csv', {
 				findings.push({
 					at: rec.$at,
 					field: 'odometer_km',
-					message: 'Odometer reading cannot be negative.',
+					message: 'errors.gps_odometer_negative',
 					severity: 'refuse'
 				});
 				continue;
@@ -116,7 +115,7 @@ export default sync('vehicles', 'gps_csv', {
 				findings.push({
 					at: rec.$at,
 					field: 'fuel_pct',
-					message: 'Fuel percentage must be between 0 and 100.',
+					message: 'errors.gps_fuel_range',
 					severity: 'refuse'
 				});
 				continue;

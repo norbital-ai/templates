@@ -5,9 +5,9 @@
 import { expect, it } from '@effect/vitest';
 import { Effect, Schema } from 'effect';
 import type { Id } from '@norbital-ai/fuselage';
-import { JobResult, type Kit } from '@norbital-ai/fuselage-cli/test';
+import { committed, JobResult, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { answeringModel } from './model.js';
-import { member, recordOf, runRows, targetOf, webSearch, wireAct, workspace } from './workspace.js';
+import { member, runRows, webSearch, wireAct, workspace } from './workspace.js';
 
 const DOCUMENT = 'https://docs.google.com/document/d/1SyntheticDocumentForTheTests_0-aB';
 
@@ -18,13 +18,11 @@ it.live('a record links only a Google Docs document', () =>
 		const made = yield* admin.act({
 			'companies.create': [{ name: 'Harbour', google_doc: `${DOCUMENT}/edit?tab=t.0` }]
 		});
-		if (made.kind !== 'committed') throw new Error(JSON.stringify(made));
-		const company = yield* targetOf(t, 'companies', recordOf(made.records, 'companies').id);
+		const company = yield* t.target('companies', committed(made).of('companies').id);
 		const job = yield* admin.act({
 			'projects.create': [{ name: 'Portal', company_id: company.id, google_doc: DOCUMENT }]
 		});
-		if (job.kind !== 'committed') throw new Error(JSON.stringify(job));
-		const project = yield* targetOf(t, 'projects', recordOf(job.records, 'projects').id);
+		const project = yield* t.target('projects', committed(job).of('projects').id);
 		for (const link of [
 			'https://docs.google.com/spreadsheets/d/1SyntheticDocumentForTheTests_0-aB/edit',
 			'https://docs.google.com.example.test/document/d/1SyntheticDocumentForTheTests_0-aB',
@@ -61,8 +59,7 @@ const meeting = Effect.fnUntraced(function* (
 			}
 		]
 	});
-	if (made.kind !== 'committed') throw new Error(JSON.stringify(made));
-	const company = recordOf(made.records, 'companies').id;
+	const company = committed(made).of('companies').id;
 	const job = yield* admin.act({
 		'projects.create': [
 			{
@@ -84,14 +81,13 @@ const meeting = Effect.fnUntraced(function* (
 			{
 				kind: 'meeting',
 				subject: 'Kickoff',
-				project_id: recordOf(job.records, 'projects').id,
+				project_id: committed(job).of('projects').id,
 				attendees: ['ana@harbour.test'],
 				owner: input.owned ? owner.id : null
 			}
 		]
 	});
-	if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
-	const id = recordOf(created.records, 'activities').id;
+	const id = committed(created).of('activities').id;
 	yield* admin.act({
 		'meeting_recordings.create': [
 			{
@@ -136,10 +132,9 @@ const connection = Effect.fnUntraced(function* (
 			}
 		]
 	});
-	if (made.kind !== 'committed') throw new Error(JSON.stringify(made));
 	yield* t.db.write({
 		text: 'UPDATE sys_integration SET status = $2::jsonb WHERE id = $1',
-		params: [recordOf(made.records, 'sys_integration').id, JSON.stringify({ state })]
+		params: [committed(made).of('sys_integration').id, JSON.stringify({ state })]
 	});
 });
 

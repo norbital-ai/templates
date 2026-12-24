@@ -41,7 +41,7 @@ layer(
 				]
 			});
 			expect(result.kind).toBe('committed');
-			expect((yield* t.run_due()).failed).toEqual([]);
+			yield* t.run_due();
 			const visitor = yield* t.visitor('portal');
 			const openings = () =>
 				visitor
@@ -55,7 +55,7 @@ layer(
 			expect(initial.rows.at(-1)?.day).toBe('2026-10-12');
 
 			t.clock.advance('15min');
-			expect((yield* t.run_due()).failed).toEqual([]);
+			yield* t.run_due();
 			const { openings: expired } = yield* openings();
 			expect(expired.rows.at(0)).toEqual({
 				day: '2026-09-29',
@@ -64,7 +64,7 @@ layer(
 			expect(expired.rows.slice(1)).toEqual(initial.rows.slice(1));
 
 			t.clock.set('2026-09-30T00:00:00.000Z');
-			expect((yield* t.run_due()).failed).toEqual([]);
+			yield* t.run_due();
 			const { openings: rolled } = yield* openings();
 			expect(rolled.rows.at(0)?.day).toBe('2026-09-30');
 			expect(rolled.rows.at(-1)?.day).toBe('2026-10-13');

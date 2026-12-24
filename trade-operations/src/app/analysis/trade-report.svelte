@@ -21,7 +21,6 @@
 	import { Effect } from 'effect';
 	import { stockReadFor } from '../../lib/cover.js';
 	import { periodRange, stepRange } from '../../lib/period.js';
-	import { addDays } from '../../lib/quantities.js';
 	import { listingColumns, readListing } from '../../lib/reports/listing.js';
 	import {
 		TradeView,
@@ -73,7 +72,7 @@
 		basis,
 		...(held === null
 			? { from: null, to: null }
-			: { from: held.from, to: addDays(held.until, -1) }),
+			: { from: held.from, to: PlainDate.addDays(held.until, -1) }),
 		parties: null
 	});
 	// how it is counted stays with the viewer; a single day has no course over time
@@ -300,7 +299,7 @@
 			: null
 	);
 	const drilled = $derived(
-		dates ? { ...scope, from: dates.from, to: addDays(dates.until, -1) } : scope
+		dates ? { ...scope, from: dates.from, to: PlainDate.addDays(dates.until, -1) } : scope
 	);
 	const ofOrders = $derived({
 		...ordersWhere(drilled),

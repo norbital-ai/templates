@@ -1,6 +1,5 @@
 import { automation } from '@norbital-ai/fuselage';
 import { enrol, recognise, VOICE_PROFILE_LIMIT } from '../lib/voice.js';
-import { salesStarter } from '../lib/customer.js';
 
 export default automation({
 	mode: 'call',
@@ -14,7 +13,7 @@ export default automation({
 	},
 	policies: ['crm'],
 	run: function* (input, ctx) {
-		if (!(yield* salesStarter(ctx.trigger, ctx))) return yield* ctx.refuse('errors.sales_only');
+		if (!ctx.starter?.policies.includes('sales')) return yield* ctx.refuse('errors.sales_only');
 		const [target, ...rest] = input.meeting_speakers;
 		if (target === undefined || rest.length > 0) return yield* ctx.refuse('errors.one_speaker');
 		if (target.voice_enrolled_at != null) return;

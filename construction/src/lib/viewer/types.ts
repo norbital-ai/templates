@@ -231,9 +231,7 @@ interface ViewerSimpleCamera {
 		maxDistance?: number;
 		mouseButtons?: { left: number; middle: number; right: number; wheel: number };
 		touches?: { one: number; two: number; three: number };
-		// repository-health:allow EFF2 -- camera-controls returns a native Promise, adapted with Effect.tryPromise by the viewer.
 		fitToBox(box: ViewerBox, enableTransition: boolean): Promise<void>;
-		// repository-health:allow EFF2 -- camera-controls returns a native Promise, adapted with Effect.tryPromise by the viewer.
 		setLookAt(
 			positionX: number,
 			positionY: number,
@@ -243,20 +241,15 @@ interface ViewerSimpleCamera {
 			targetZ: number,
 			enableTransition?: boolean
 		): Promise<void>;
-		// repository-health:allow EFF2 -- camera-controls returns a native Promise, adapted with Effect.tryPromise by the viewer.
 		setTarget?: (
 			targetX: number,
 			targetY: number,
 			targetZ: number,
 			enableTransition?: boolean
 		) => Promise<void>;
-		// repository-health:allow EFF2 -- camera-controls returns a native Promise, adapted with Effect.tryPromise by the viewer.
 		dolly?: (distance: number, enableTransition?: boolean) => Promise<void>;
-		// repository-health:allow EFF2 -- camera-controls returns a native Promise, adapted with Effect.tryPromise by the viewer.
 		dollyTo?: (distance: number, enableTransition?: boolean) => Promise<void>;
-		// repository-health:allow EFF2 -- camera-controls returns a native Promise, adapted with Effect.tryPromise by the viewer.
 		zoomTo?: (zoom: number, enableTransition?: boolean) => Promise<void>;
-		// repository-health:allow EFF2 -- camera-controls returns a native Promise, adapted with Effect.tryPromise by the viewer.
 		truck?: (x: number, y: number, enableTransition?: boolean) => Promise<void>;
 		getTarget(out: ViewerVector3): ViewerVector3;
 		update(delta: number): boolean;
@@ -286,7 +279,6 @@ interface ViewerGrids {
 }
 interface ViewerRaycasters {
 	get(world: ViewerWorld): {
-		// repository-health:allow EFF2 -- raycaster vendor returns a Promise, adapted with Effect.tryPromise by the viewer.
 		castRay?: () => Promise<{ point?: ViewerVector3 } | null>;
 	};
 }
@@ -300,17 +292,11 @@ export interface ViewerFragmentsModel {
 	modelId: string;
 	object: ViewerSceneObject;
 	box: ViewerBox;
-	// repository-health:allow EFF2 -- The pinned fragments vendor returns a native Promise, adapted with Effect.tryPromise by the viewer.
 	getItemsData(ids: number[]): Promise<Array<ViewerItemData | null | undefined>>;
-	// repository-health:allow EFF2 -- The pinned fragments vendor returns a native Promise, adapted with Effect.tryPromise by the viewer.
 	getItemsIdsWithGeometry(): Promise<number[]>;
-	// repository-health:allow EFF2 -- The pinned fragments vendor returns a native Promise, adapted with Effect.tryPromise by the viewer.
 	getCategories?: () => Promise<string[]>;
-	// repository-health:allow EFF2 -- The pinned fragments vendor returns a native Promise, adapted with Effect.tryPromise by the viewer.
 	getItemsOfCategories?: (categories: RegExp[]) => Promise<Record<string, number[]>>;
-	// repository-health:allow EFF2 -- The pinned fragments vendor returns a native Promise, adapted with Effect.tryPromise by the viewer.
 	setVisible?: (localIds: number[] | undefined, visible: boolean) => Promise<void>;
-	// repository-health:allow EFF2 -- The pinned fragments vendor returns a native Promise, adapted with Effect.tryPromise by the viewer.
 	resetVisible?: () => Promise<void>;
 }
 export interface ViewerFragmentMaterial {
@@ -323,14 +309,11 @@ export interface ViewerFragmentMaterial {
 export interface ViewerFragmentsManager {
 	init(worker: Worker): void;
 	core: {
-		// repository-health:allow EFF2 -- The pinned fragments vendor returns a native Promise, adapted with Effect.tryPromise by the viewer.
 		load(
 			bytes: Uint8Array,
 			options: { modelId: string; camera: ViewerCameraObject }
 		): Promise<ViewerFragmentsModel>;
-		// repository-health:allow EFF2 -- The pinned fragments vendor returns a native Promise, adapted with Effect.tryPromise by the viewer.
 		disposeModel(modelId: string): Promise<void>;
-		// repository-health:allow EFF2 -- The pinned fragments vendor returns a native Promise, adapted with Effect.tryPromise by the viewer.
 		update?: (force?: boolean) => Promise<void>;
 		models?: {
 			materials?: {
@@ -361,16 +344,13 @@ export interface ViewerHighlighter {
 	zoomToSelection: boolean;
 	styles: Map<string, ViewerHighlightStyle>;
 	selection: { select: Record<string, Set<number>> };
-	// repository-health:allow EFF2 -- The pinned highlighter vendor returns a native Promise, adapted with Effect.tryPromise by the viewer.
 	clear(styleId: string): Promise<void>;
-	// repository-health:allow EFF2 -- The pinned highlighter vendor returns a native Promise, adapted with Effect.tryPromise by the viewer.
 	highlight(styleId: string, removePrevious: boolean, zoomToSelection: boolean): Promise<void>;
 	highlightByID(
 		styleId: string,
 		fragmentIdMap: Record<string, Set<number>>,
 		removePrevious: boolean,
 		zoomToSelection: boolean
-		// repository-health:allow EFF2 -- The pinned highlighter vendor returns a native Promise, adapted with Effect.tryPromise by the viewer.
 	): Promise<void>;
 }
 interface ViewerComponentToken<T> {
@@ -393,7 +373,6 @@ export interface ViewerComponentsModule {
 	SimpleCamera: new (components: ViewerComponents) => ViewerSimpleCamera;
 	Grids: ViewerComponentToken<ViewerGrids>;
 	FragmentsManager: ViewerComponentToken<ViewerFragmentsManager> & {
-		// repository-health:allow EFF2 -- The pinned components vendor returns a native Promise, adapted with Effect.tryPromise by the viewer.
 		getWorker(): Promise<Worker>;
 	};
 	Raycasters: ViewerComponentToken<ViewerRaycasters>;
@@ -458,7 +437,6 @@ export interface ViewerIfcApi {
 	Init(
 		customLocateFileHandler?: ViewerLocateFileHandler,
 		forceSingleThread?: boolean
-		// repository-health:allow EFF2 -- web-ifc requires its patched initialization hook to preserve the vendor's native Promise contract.
 	): Promise<void>;
 	OpenModel(
 		data: Uint8Array,
@@ -477,7 +455,6 @@ export interface ViewerIfcApiConstructor {
 export interface ViewerIfcImporter {
 	wasm: { path: string; absolute: boolean };
 	classes?: { elements?: { delete(code: number): boolean } };
-	// repository-health:allow EFF2 -- The pinned fragments importer returns a native Promise, adapted with Effect.tryPromise by the viewer.
 	process(input: { bytes: Uint8Array }): Promise<Uint8Array>;
 }
 

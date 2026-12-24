@@ -9,8 +9,9 @@ import {
 	DEFAULT_COMMISSION_EXPRESSION
 } from '../src/lib/commission-expressions.js';
 import { commissionRule, commissionSale } from './commission-kit.js';
-import { Trade, committed, confirm, draft, shared } from './kit.js';
+import { Trade, confirm, draft, shared } from './kit.js';
 import { commissionOf } from './reads.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 const context = (over: Partial<Parameters<typeof commissionContext>[0]> = {}) =>
 	commissionContext({
 		quantity: '1000',
@@ -88,11 +89,10 @@ layer(shared(), { excludeTestServices: true })('configured commission', (test) =
 				const { rule } = yield* commissionRule(t);
 				const { own } = yield* commissionSale(t, false);
 				committed(
-					'commission_rules',
 					yield* as.act({
 						'commission_rules.update': [
 							{
-								target: yield* t.at('commission_rules', rule),
+								target: yield* t.target('commission_rules', rule),
 								set: {
 									amount_expression: 'min(net * params.rate, params.cap)',
 									eligibility_expression: 'product.unit == "kg"',
@@ -104,23 +104,22 @@ layer(shared(), { excludeTestServices: true })('configured commission', (test) =
 							}
 						]
 					})
-				);
+				).of('commission_rules');
 				yield* confirm(t, own.order);
 				const f = yield* t.as(t.member(['finance']));
 				expect(yield* commissionOf(f, {})).toMatchObject([
 					{ order: own.order, amount: decimalText('250.00') }
 				]);
 				committed(
-					'commission_rules',
 					yield* as.act({
 						'commission_rules.update': [
 							{
-								target: yield* t.at('commission_rules', rule),
+								target: yield* t.target('commission_rules', rule),
 								set: { amount_expression: 'net * decimal("0.2")', parameters: [] }
 							}
 						]
 					})
-				);
+				).of('commission_rules');
 				expect(yield* commissionOf(f, {})).toMatchObject([
 					{ order: own.order, amount: decimalText('400.00') }
 				]);
@@ -129,7 +128,7 @@ layer(shared(), { excludeTestServices: true })('configured commission', (test) =
 						as.act({
 							'commission_rules.update': [
 								{
-									target: yield* t.at('commission_rules', rule),
+									target: yield* t.target('commission_rules', rule),
 									set: { amount_expression: 'net * (' }
 								}
 							]
@@ -141,7 +140,7 @@ layer(shared(), { excludeTestServices: true })('configured commission', (test) =
 						as.act({
 							'commission_rules.update': [
 								{
-									target: yield* t.at('commission_rules', rule),
+									target: yield* t.target('commission_rules', rule),
 									set: {
 										parameters: [
 											{ name: 'rate', value: '0.1' },
@@ -163,7 +162,6 @@ layer(shared(), { excludeTestServices: true })('configured commission', (test) =
 				const t = yield* Trade;
 				const as = yield* t.as(t.admin);
 				committed(
-					'commission_rules',
 					yield* as.act({
 						'commission_rules.create': [
 							{
@@ -178,7 +176,7 @@ layer(shared(), { excludeTestServices: true })('configured commission', (test) =
 							}
 						]
 					})
-				);
+				).of('commission_rules');
 				const own = yield* draft(t);
 				yield* confirm(t, own.order);
 				expect(yield* commissionOf(as, { order: own.order })).toMatchObject([

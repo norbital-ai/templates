@@ -2,8 +2,8 @@ import { Effect, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
 import { id_of, Instant, PlainDate, type Id } from '@norbital-ai/fuselage';
-import { JobResult } from '@norbital-ai/fuselage-cli/test';
-import { recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
+import { committed, JobResult } from '@norbital-ai/fuselage-cli/test';
+import { recordOf, workspace as acquireWorkspace } from './test-runtime.js';
 import { teams } from './teams.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -46,8 +46,7 @@ it.effect(
 					}
 				]
 			});
-			if (setup.kind !== 'committed') throw new Error('Setup failed');
-			const whatsapp = recordOf(setup.records, 'sys_integration').id;
+			const whatsapp = committed(setup).of('sys_integration').id;
 
 			yield* t.receive(whatsapp, {
 				id: 'syn-wa-1',
@@ -58,7 +57,7 @@ it.effect(
 				attachments: []
 			});
 			t.clock.advance('2s');
-			expect((yield* t.run_due()).failed).toEqual([]);
+			yield* t.run_due();
 			expect(t.fakes.ai?.requests).toHaveLength(1);
 
 			yield* t.receive(whatsapp, {
@@ -70,7 +69,7 @@ it.effect(
 				attachments: []
 			});
 			t.clock.advance('2s');
-			expect((yield* t.run_due()).failed).toEqual([]);
+			yield* t.run_due();
 
 			// the second run classifies only the message that started it
 			expect(t.fakes.ai?.requests).toHaveLength(2);
@@ -78,10 +77,8 @@ it.effect(
 			expect(JSON.stringify(t.fakes.ai?.requests)).not.toContain('SYNPLATE77');
 
 			// ignored casual chatter raises no operational alerts
-			const ignoredAlerts = rowsOf(
-				yield* admin.query({ fleet_alerts: { fields: ['summary'] } }),
-				'fleet_alerts'
-			);
+			const ignoredAlerts = (yield* admin.query({ fleet_alerts: { fields: ['summary'] } }))
+				.fleet_alerts.rows;
 			expect(ignoredAlerts).toHaveLength(0);
 		}).pipe(Effect.scoped)
 );
@@ -131,9 +128,8 @@ it.effect(
 					}
 				]
 			});
-			if (setup.kind !== 'committed') throw new Error('Setup failed');
-			const whatsapp = recordOf(setup.records, 'sys_integration').id;
-			const driverId = recordOf(setup.records, 'drivers').id;
+			const whatsapp = committed(setup).of('sys_integration').id;
+			const driverId = committed(setup).of('drivers').id;
 
 			// 1. Unmatched POD reference
 			yield* t.receive(whatsapp, {
@@ -145,7 +141,7 @@ it.effect(
 				attachments: []
 			});
 			t.clock.advance('2s');
-			expect((yield* t.run_due()).failed).toEqual([]);
+			yield* t.run_due();
 
 			// 2. Unmatched vehicle plate for fuel log (driver has no assigned vehicle either)
 			yield* t.receive(whatsapp, {
@@ -157,7 +153,7 @@ it.effect(
 				attachments: []
 			});
 			t.clock.advance('2s');
-			expect((yield* t.run_due()).failed).toEqual([]);
+			yield* t.run_due();
 
 			// 3. Unparseable / AI extraction failure
 			yield* t.receive(whatsapp, {
@@ -169,7 +165,7 @@ it.effect(
 				attachments: []
 			});
 			t.clock.advance('2s');
-			expect((yield* t.run_due()).failed).toEqual([]);
+			yield* t.run_due();
 
 			const AlertRow = Schema.Struct({
 				alert_type: Schema.String,
@@ -179,15 +175,12 @@ it.effect(
 				summary: Schema.String
 			});
 			const alertRows = Schema.decodeUnknownSync(Schema.Array(AlertRow))(
-				rowsOf(
-					yield* admin.query({
-						fleet_alerts: {
-							fields: ['alert_type', 'severity', 'status', 'driver_id', 'summary'],
-							order_by: { recorded_at: 'asc' }
-						}
-					}),
-					'fleet_alerts'
-				)
+				(yield* admin.query({
+					fleet_alerts: {
+						fields: ['alert_type', 'severity', 'status', 'driver_id', 'summary'],
+						order_by: { recorded_at: 'asc' }
+					}
+				})).fleet_alerts.rows
 			);
 			expect(alertRows).toHaveLength(3);
 			expect(alertRows.map((row) => row.alert_type).sort()).toEqual([
@@ -228,8 +221,7 @@ it.effect('reads every message of a burst, and raises one alert for all it canno
 		const setup = yield* admin.act({
 			'sys_integration.create': [{ integration: 'whatsapp', name: 'Driver WhatsApp', owner: null }]
 		});
-		if (setup.kind !== 'committed') throw new Error('Setup failed');
-		const whatsapp = recordOf(setup.records, 'sys_integration').id;
+		const whatsapp = committed(setup).of('sys_integration').id;
 		const send = (id: string) =>
 			t.receive(whatsapp, {
 				id,
@@ -240,27 +232,26 @@ it.effect('reads every message of a burst, and raises one alert for all it canno
 				attachments: []
 			});
 		const intakeAlerts = Effect.fnUntraced(function* () {
-			return rowsOf(
-				yield* admin.query({
-					fleet_alerts: { fields: ['alert_type', 'status', 'occurrence_count', 'summary'] }
-				}),
-				'fleet_alerts'
-			);
+			return (yield* admin.query({
+				fleet_alerts: { fields: ['alert_type', 'status', 'occurrence_count', 'summary'] }
+			})).fleet_alerts.rows;
 		});
 
 		for (const id of ['syn-burst-1', 'syn-burst-2', 'syn-burst-3']) yield* send(id);
 		t.clock.advance('2s');
-		expect((yield* t.run_due()).failed).toEqual([]);
+		yield* t.run_due();
 
 		// a run holds the ids of the write that started it: none is dropped, however long the burst
 		const [burst] = yield* t.db.read([
 			{
-				text: `SELECT r.trigger->'records' AS records FROM sys_run r WHERE r.automation = 'process_fleet_message'`,
+				text: `SELECT r.trigger->'changes' AS changes FROM sys_run r WHERE r.automation = 'process_fleet_message'`,
 				params: []
 			}
 		]);
-		expect(burst?.rows.map((row) => row['records'])).toEqual(
-			Array.from({ length: 3 }, () => [expect.any(String)])
+		expect(burst?.rows.map((row) => row['changes'])).toEqual(
+			Array.from({ length: 3 }, () => [
+				{ model: 'sys_message', verb: 'create', id: expect.any(String) }
+			])
 		);
 
 		const [raised, ...others] = yield* intakeAlerts();
@@ -287,12 +278,12 @@ it.effect('reads every message of a burst, and raises one alert for all it canno
 		yield* settle('acknowledged');
 		yield* send('syn-burst-4');
 		t.clock.advance('2s');
-		expect((yield* t.run_due()).failed).toEqual([]);
+		yield* t.run_due();
 		expect(yield* intakeAlerts()).toMatchObject([{ status: 'acknowledged', occurrence_count: 4 }]);
 		yield* settle('resolved');
 		yield* send('syn-burst-5');
 		t.clock.advance('2s');
-		expect((yield* t.run_due()).failed).toEqual([]);
+		yield* t.run_due();
 		expect((yield* intakeAlerts()).map((row) => [row['status'], row['occurrence_count']])).toEqual(
 			expect.arrayContaining([
 				['resolved', 4],
@@ -329,8 +320,7 @@ it.effect("raises a driver's licence alert on the driver alone, once, never on s
 				}
 			]
 		});
-		if (setup.kind !== 'committed') throw new Error('Setup failed');
-		const driverId = recordOf(setup.records, 'drivers').id;
+		const driverId = committed(setup).of('drivers').id;
 		yield* t.db.write({
 			text: `INSERT INTO sys_user (id, email, name, kind, admin, team) VALUES ('syn-desk', 'desk@fleet.test', 'Desk', 'staff', false, 'dispatch_test')`,
 			params: []
@@ -339,18 +329,15 @@ it.effect("raises a driver's licence alert on the driver alone, once, never on s
 		for (let pass = 0; pass < 2; pass++) {
 			const run = yield* dispatcher.run('check_fleet_health', {}, JobResult);
 			expect(run.kind).toBe('committed');
-			expect((yield* t.run_due()).failed).toEqual([]);
+			yield* t.run_due();
 		}
 
-		const alerts = rowsOf(
-			yield* dispatcher.query({
-				fleet_alerts: {
-					where: { alert_type: { eq: 'compliance_expiry' }, driver_id: { eq: driverId } },
-					fields: ['vehicle_id', 'driver_id']
-				}
-			}),
-			'fleet_alerts'
-		);
+		const alerts = (yield* dispatcher.query({
+			fleet_alerts: {
+				where: { alert_type: { eq: 'compliance_expiry' }, driver_id: { eq: driverId } },
+				fields: ['vehicle_id', 'driver_id']
+			}
+		})).fleet_alerts.rows;
 		expect(alerts).toHaveLength(1);
 		expect(alerts[0]?.['vehicle_id']).toBeNull();
 		// the dispatcher's notice opens the alert it is about
@@ -390,8 +377,7 @@ it.effect(
 					}
 				]
 			});
-			if (vehicle.kind !== 'committed') throw new Error('Vehicle failed');
-			const vehicleId = recordOf(vehicle.records, 'vehicles').id;
+			const vehicleId = committed(vehicle).of('vehicles').id;
 
 			const leg = (driver: typeof earlyDriver, day: number) => ({
 				title: `Run ${day}`,
@@ -411,8 +397,7 @@ it.effect(
 					...Array.from({ length: 25 }, (_, i) => leg(currentDriver, i + 2))
 				]
 			});
-			if (routes.kind !== 'committed') throw new Error('Routes failed');
-			const summonsRoute = recordOf(routes.records, 'routes', 0).id;
+			const summonsRoute = committed(routes).of('routes').id;
 
 			const summons = yield* dispatcher.act({
 				'vehicle_logs.create': [
@@ -431,15 +416,12 @@ it.effect(
 			});
 			if (summons.kind !== 'committed') throw new Error('Summons failed');
 
-			const logs = rowsOf(
-				yield* dispatcher.query({
-					vehicle_logs: {
-						where: { id: { eq: recordOf(summons.records, 'vehicle_logs').id } },
-						fields: ['driver_id', 'route_id']
-					}
-				}),
-				'vehicle_logs'
-			);
+			const logs = (yield* dispatcher.query({
+				vehicle_logs: {
+					where: { id: { eq: committed(summons).of('vehicle_logs').id } },
+					fields: ['driver_id', 'route_id']
+				}
+			})).vehicle_logs.rows;
 			expect(logs[0]?.['driver_id']).toBe(earlyDriver);
 			expect(logs[0]?.['route_id']).toBe(summonsRoute);
 		}).pipe(Effect.scoped)
@@ -466,15 +448,14 @@ it.effect(
 						order_by: { recorded_at: 'asc' }
 					}
 				}),
-				(answer) => rowsOf(answer, 'fleet_alerts')
+				(answer) => answer.fleet_alerts.rows
 			);
 			const move = Effect.fnUntraced(function* (
 				vehicle: { readonly id: Id<'vehicles'>; readonly revision: number },
 				set: { readonly odometer_km?: string; readonly next_service_km?: string }
 			) {
 				const moved = yield* dispatcher.act({ 'vehicles.update': [{ target: vehicle, set }] });
-				if (moved.kind !== 'committed') throw new Error('Vehicle update failed');
-				return recordOf(moved.records, 'vehicles');
+				return committed(moved).of('vehicles');
 			});
 
 			const created = yield* dispatcher.act({
@@ -488,14 +469,13 @@ it.effect(
 					}
 				]
 			});
-			if (created.kind !== 'committed') throw new Error('Vehicle failed');
-			let vehicle = recordOf(created.records, 'vehicles');
+			let vehicle = committed(created).of('vehicles');
 			expect(yield* t.quiet('check_fleet_health')).toBe(true);
 
 			// within 500 km of the next service: due now, checked now
 			vehicle = yield* move(vehicle, { odometer_km: '19900.0' });
 			expect(yield* t.quiet('check_fleet_health')).toBe(false);
-			expect((yield* t.run_due()).failed).toEqual([]);
+			yield* t.run_due();
 			expect((yield* serviceAlerts).map((a) => [a['vehicle_id'], a['status']])).toEqual([
 				[vehicle.id, 'open']
 			]);
@@ -511,16 +491,7 @@ it.effect(
 			const resolved = yield* dispatcher.act({
 				'fleet_alerts.update': [
 					{
-						target: recordOf(
-							[
-								{
-									model: 'fleet_alerts',
-									id: String(open['id']),
-									revision: Number(open['revision'])
-								}
-							],
-							'fleet_alerts'
-						),
+						target: { id: open.id, revision: open.revision },
 						set: { status: 'resolved' }
 					}
 				]
@@ -532,7 +503,7 @@ it.effect(
 			// due again: checked again, a new alert
 			vehicle = yield* move(vehicle, { odometer_km: '34500.0' });
 			expect(yield* t.quiet('check_fleet_health')).toBe(false);
-			expect((yield* t.run_due()).failed).toEqual([]);
+			yield* t.run_due();
 			expect(yield* writeRuns).toBe(2);
 			expect((yield* serviceAlerts).map((a) => a['status']).sort()).toEqual(['open', 'resolved']);
 		}).pipe(Effect.scoped)

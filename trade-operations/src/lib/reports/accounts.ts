@@ -1,8 +1,8 @@
 // What customers owe and suppliers are owed on a day: every entry of their accounts as it stood at its end, how long
 // past due it was, and what the receipts and credit notes no invoice names yet leave of it.
 import { BigDecimal } from 'effect';
-import { PlainDate, type Id, type ReadAnswer } from '@norbital-ai/fuselage';
-import { currencyDigits, fixedDecimal } from '../purchase-listing.js';
+import { Decimal, PlainDate, type Id, type ReadAnswer } from '@norbital-ai/fuselage';
+import { currencyDigits } from '../purchase-listing.js';
 import { decimal } from './trade-line.js';
 
 type Direction = 'sales' | 'purchasing';
@@ -47,7 +47,7 @@ type Entry = ReadAnswer<ReturnType<typeof accountsRead>>['account_entries']['row
 const zero = BigDecimal.fromBigInt(0n);
 /** An amount as its currency writes it; nothing at all is `null`. */
 const money = (value: BigDecimal.BigDecimal, currency: string) =>
-	BigDecimal.isZero(value) ? null : fixedDecimal(value, currencyDigits(currency));
+	BigDecimal.isZero(value) ? null : Decimal.text(value, currencyDigits(currency));
 
 export const agingBuckets = ['not_due', '1_30', '31_60', '61_90', 'over_90', 'undated'] as const;
 type AgingBucket = (typeof agingBuckets)[number];
@@ -80,7 +80,7 @@ export const accrualsOn = (entries: readonly Entry[]) =>
 		return {
 			currency,
 			month,
-			amount: fixedDecimal(
+			amount: Decimal.text(
 				BigDecimal.sumAll(held.map(({ remaining }) => decimal(remaining))),
 				currencyDigits(currency)
 			)
@@ -268,7 +268,7 @@ export const agedEntries = (entries: readonly Entry[], on: PlainDate, gross = fa
 			/** The credit notes and receipts taken off it, and how much of each. */
 			taken: [...(invoice?.taken ?? [])].map(([{ reference }, amount]) => ({
 				reference,
-				amount: fixedDecimal(amount, currencyDigits(row.currency))
+				amount: Decimal.text(amount, currencyDigits(row.currency))
 			})),
 			days_overdue: late,
 			bucket: row.balance === null ? ('unapplied' as const) : agingBucket(row.due_on, on)
@@ -374,7 +374,7 @@ export const accountTotals = <const F extends string>(
 		accounts: rows.length,
 		figures: fields.map((field) => ({
 			field,
-			value: fixedDecimal(
+			value: Decimal.text(
 				BigDecimal.sumAll(rows.map((row) => decimal(row[field]))),
 				currencyDigits(currency)
 			)

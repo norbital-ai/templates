@@ -42,15 +42,12 @@ export default automation({
 					: undefined;
 			if (sheet === undefined) return yield* ctx.refuse('errors.leads_unreadable');
 			leads.push(...leadsFromSheet(sheet));
-		} else if (
-			trigger.kind === 'system' &&
-			trigger.cause === 'write' &&
-			trigger.model === 'apollo_contacts'
-		) {
+		} else if (trigger.kind === 'system' && trigger.cause === 'write') {
 			// one sync page (at most 100 contacts) per run
+			const ids = trigger.changes.map(({ id }) => id);
 			const synced = (yield* ctx.query({
 				apollo_contacts: {
-					where: { id: { in: [...trigger.records] } },
+					where: { id: { in: ids } },
 					fields: [
 						'company',
 						'domain',
@@ -61,7 +58,7 @@ export default automation({
 						'email',
 						'phone'
 					],
-					limit: trigger.records.length
+					limit: ids.length
 				}
 			})).apollo_contacts.rows;
 			leads.push(...synced);

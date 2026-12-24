@@ -1,9 +1,5 @@
-import { PlainDate, type Id, type Row, type ModelName } from '@norbital-ai/fuselage';
-import {
-	type NativeActAnswer,
-	type TestOptions,
-	type TestPorts
-} from '@norbital-ai/fuselage-cli/test';
+import { PlainDate, type Id, type Row } from '@norbital-ai/fuselage';
+import { committed, type TestOptions, type TestPorts } from '@norbital-ai/fuselage-cli/test';
 import { workspace as acquireWorkspace, fixtureId } from './test-runtime.js';
 import { Context, Effect, Layer, Schema } from 'effect';
 import {
@@ -22,12 +18,6 @@ export const NET30 = fixtureId('settlements', '019b76dc-6550-7000-971b-c54286557
 export const NET60 = fixtureId('settlements', '019b76dc-6938-7000-96b3-d968c091792a');
 export const PROBE_NET30 = fixtureId('settlements', '019b76dc-3a58-7000-91cb-3a64f6ffefe1');
 export const PROBE_NET60 = fixtureId('settlements', '019b76dc-3e40-7000-afcf-e8e30e8de6e5');
-export function committed<C extends ModelName>(model: C, outcome: NativeActAnswer) {
-	if (outcome.kind !== 'committed') throw new Error(JSON.stringify(outcome));
-	const record = outcome.records.find((record) => record.model === model);
-	if (record === undefined) throw new Error('The act committed no record');
-	return fixtureId(model, record.id);
-}
 /** The models the `kingdee` sync reads. */
 export type Synced =
 	| 'orders'
@@ -141,7 +131,6 @@ export const draft = Effect.fnUntraced(function* (
 ) {
 	const as = yield* t.as(t.admin);
 	const order = committed(
-		'orders',
 		yield* as.act({
 			'orders.create': [
 				{
@@ -155,9 +144,8 @@ export const draft = Effect.fnUntraced(function* (
 				}
 			]
 		})
-	);
+	).of('orders').id;
 	const line = committed(
-		'order_lines',
 		yield* as.act({
 			'order_lines.create': [
 				{
@@ -170,7 +158,7 @@ export const draft = Effect.fnUntraced(function* (
 				}
 			]
 		})
-	);
+	).of('order_lines').id;
 	return { order, line };
 });
 /** Binds a member to a Kingdee employee and department through their profile, once. */
@@ -186,7 +174,6 @@ export const bindKingdeeOwner = Effect.fnUntraced(function* (
 	});
 	if (user_profiles.rows.length === 0)
 		committed(
-			'user_profiles',
 			yield* as.act({
 				'user_profiles.create': [
 					{
@@ -196,14 +183,13 @@ export const bindKingdeeOwner = Effect.fnUntraced(function* (
 					}
 				]
 			})
-		);
+		).of('user_profiles');
 });
 export const confirm = Effect.fnUntraced(function* (t: T, order: Id<'orders'>) {
 	const as = yield* t.as(t.admin);
 	return committed(
-		'orders',
 		yield* as.act({
-			'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
+			'orders.update': [{ target: yield* t.target('orders', order), set: { linked: true } }]
 		})
-	);
+	).of('orders').id;
 });

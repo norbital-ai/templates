@@ -2,6 +2,7 @@
 // against them, a row for each of them on each order.
 import { BigDecimal, Effect, Schema } from 'effect';
 import {
+	Decimal,
 	sha256_hex,
 	type Id,
 	type InstanceId,
@@ -10,7 +11,7 @@ import {
 	type SyncCtx
 } from '@norbital-ai/fuselage';
 import { stepRange } from '../../lib/period.js';
-import { currencyDigits, fixedDecimal } from '../../lib/purchase-listing.js';
+import { currencyDigits } from '../../lib/purchase-listing.js';
 import { bills, directionsOf, type Direction } from './bills.js';
 import { kingdeeWriteAccount } from './configuration.js';
 import { monthsIn, ordersHere, readMonths } from './monthly.js';
@@ -285,7 +286,7 @@ export function paymentRows(
 					settled_on,
 					received_on: sourceDate(row, 'received_on'),
 					currency,
-					amount: fixedDecimal(amount, currencyDigits(currency)),
+					amount: Decimal.text(amount, currencyDigits(currency)),
 					// commission is worked out from what came in for each line of a sale
 					allocations:
 						direction === 'sales' && receipt !== null

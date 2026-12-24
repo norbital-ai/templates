@@ -204,7 +204,7 @@ export default automation({
 			input.message_id != null
 				? [input.message_id]
 				: trigger.kind === 'system' && trigger.cause === 'write'
-					? [...trigger.records]
+					? trigger.changes.map(({ id }) => id)
 					: [];
 		if (ids.length === 0) return none;
 

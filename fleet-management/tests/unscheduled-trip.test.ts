@@ -5,8 +5,8 @@ import { Effect, Option, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
 import { Instant, type Id } from '@norbital-ai/fuselage';
-import type { TestOptions } from '@norbital-ai/fuselage-cli/test';
-import { recordOf, rowsOf, workspace as acquireWorkspace, type T } from './test-runtime.js';
+import { committed, type TestOptions } from '@norbital-ai/fuselage-cli/test';
+import { workspace as acquireWorkspace, type T } from './test-runtime.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const YARD = { lat: 1.3, lng: 103.8 };
@@ -51,7 +51,7 @@ const parked = Effect.fnUntraced(function* (t: T, n: number) {
 	const fixed = yield* dispatcher.act({
 		'vehicles.update': [
 			{
-				target: recordOf(made.records, 'vehicles'),
+				target: committed(made).of('vehicles'),
 				set: {
 					last_ping_at: Instant.make(PARKED_AT),
 					last_location: YARD,
@@ -61,9 +61,8 @@ const parked = Effect.fnUntraced(function* (t: T, n: number) {
 			}
 		]
 	});
-	if (fixed.kind !== 'committed') throw new Error('First fix failed');
-	expect((yield* t.run_due()).failed).toEqual([]);
-	return recordOf(fixed.records, 'vehicles');
+	yield* t.run_due();
+	return committed(fixed).of('vehicles');
 });
 /** The ping of a vehicle found driving away from the yard. */
 const driving = (speed: string) => ({
@@ -75,15 +74,12 @@ const driving = (speed: string) => ({
 });
 const routesOf = Effect.fnUntraced(function* (t: T, vehicle: Id<'vehicles'>) {
 	const dispatcher = yield* dispatcherOf(t);
-	return rowsOf(
-		yield* dispatcher.query({
-			routes: {
-				where: { vehicle_id: { eq: vehicle } },
-				fields: ['kind', 'status', 'track', 'actual_departure', 'start_odometer_km', 'revision']
-			}
-		}),
-		'routes'
-	);
+	return (yield* dispatcher.query({
+		routes: {
+			where: { vehicle_id: { eq: vehicle } },
+			fields: ['kind', 'status', 'track', 'actual_departure', 'start_odometer_km', 'revision']
+		}
+	})).routes.rows;
 });
 
 it.effect(
@@ -109,20 +105,14 @@ it.effect(
 					}
 				]
 			});
-			if (planned.kind !== 'committed') throw new Error('Route failed');
 			yield* dispatcher.act({
-				'routes.update': [
-					{ target: recordOf(planned.records, 'routes'), set: { status: 'en_route' } }
-				]
+				'routes.update': [{ target: committed(planned).of('routes'), set: { status: 'en_route' } }]
 			});
-			expect((yield* t.run_due()).failed).toEqual([]);
+			yield* t.run_due();
 			const revision = Number(
-				rowsOf(
-					yield* dispatcher.query({
-						vehicles: { where: { id: { eq: routed.id } }, fields: ['revision'] }
-					}),
-					'vehicles'
-				)[0]?.['revision']
+				(yield* dispatcher.query({
+					vehicles: { where: { id: { eq: routed.id } }, fields: ['revision'] }
+				})).vehicles.rows[0]?.['revision']
 			);
 
 			// one batch of pings: the stray one drives off past its speed limit, the routed one along its route
@@ -133,7 +123,7 @@ it.effect(
 				]
 			});
 			expect(pinged.kind).toBe('committed');
-			expect((yield* t.run_due()).failed).toEqual([]);
+			yield* t.run_due();
 
 			const trips = yield* routesOf(t, stray.id);
 			expect(trips).toHaveLength(1);
@@ -148,19 +138,13 @@ it.effect(
 					{ ...AWAY, at: DRIVEN_AT }
 				]
 			});
-			const [moving] = rowsOf(
-				yield* dispatcher.query({
-					vehicles: { where: { id: { eq: stray.id } }, fields: ['status'] }
-				}),
-				'vehicles'
-			);
+			const [moving] = (yield* dispatcher.query({
+				vehicles: { where: { id: { eq: stray.id } }, fields: ['status'] }
+			})).vehicles.rows;
 			expect(moving?.['status']).toBe('en_route');
-			const alerts = rowsOf(
-				yield* dispatcher.query({
-					fleet_alerts: { fields: ['vehicle_id', 'alert_type', 'status'] }
-				}),
-				'fleet_alerts'
-			);
+			const alerts = (yield* dispatcher.query({
+				fleet_alerts: { fields: ['vehicle_id', 'alert_type', 'status'] }
+			})).fleet_alerts.rows;
 			expect(alerts).toHaveLength(1);
 			expect(alerts[0]).toMatchObject({
 				vehicle_id: stray.id,
@@ -184,8 +168,7 @@ it.effect('the transponder sync opens a trip under its own authority', () =>
 		const connected = yield* (yield* t.as(t.admin)).act({
 			'sys_integration.create': [{ integration: 'gps_transponder', name: 'Gateway', owner: null }]
 		});
-		if (connected.kind !== 'committed') throw new Error('Gateway failed');
-		const gateway = recordOf(connected.records, 'sys_integration').id;
+		const gateway = committed(connected).of('sys_integration').id;
 		t.fakes.links.answer = () =>
 			Effect.succeed({
 				status: 200,
@@ -203,7 +186,7 @@ it.effect('the transponder sync opens a trip under its own authority', () =>
 			});
 		yield* t.integrations.pair(gateway, { api_key: 'syn-key', webhook_secret: 'syn-secret' });
 		yield* t.syncs.read('vehicles.sync.transponder', { instance: gateway });
-		expect((yield* t.run_due()).failed).toEqual([]);
+		yield* t.run_due();
 		expect(yield* routesOf(t, vehicle.id)).toMatchObject([
 			{ kind: 'unscheduled_trip', status: 'en_route' }
 		]);
@@ -233,17 +216,14 @@ it.effect('a ping handled again opens no second trip, even once the first was cl
 		const closed = yield* dispatcher.act({
 			'routes.update': [
 				{
-					target: recordOf(
-						[{ model: 'routes', id: String(trip['id']), revision: Number(trip['revision']) }],
-						'routes'
-					),
+					target: { id: trip.id, revision: trip.revision },
 					set: { status: 'cancelled' }
 				}
 			]
 		});
 		expect(closed.kind).toBe('committed');
 		t.clock.advance('31min');
-		expect((yield* t.run_due()).failed).toEqual([]);
+		yield* t.run_due();
 		expect(yield* routesOf(t, vehicle.id)).toMatchObject([
 			{ kind: 'unscheduled_trip', status: 'cancelled' }
 		]);

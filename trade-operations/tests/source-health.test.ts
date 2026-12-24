@@ -21,7 +21,8 @@ it.live(
 	'a read that succeeds but reports attention tells the workspace administrator only, once a day',
 	() =>
 		Effect.gen(function* () {
-			const t = yield* workspace();
+			// no Kingdee answers here: the read the clock passes would fail
+			const t = yield* workspace({ links: null });
 			const admin = t.admin.actor;
 			if (admin.kind !== 'member') throw new Error('A workspace administrator is required');
 			t.member([], { teams: ['configurators'], email: 'configuration@test.example' });

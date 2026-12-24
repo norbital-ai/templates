@@ -1,3 +1,4 @@
+import { Decimal } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import { historyFrom } from './history.js';
 
@@ -91,23 +92,6 @@ export function currencyDigits(currency: string): number {
 	return digits;
 }
 
-/** Exact half-up fixed-scale decimal formatting without IEEE-754 float conversion or Intl churn. */
-export function fixedDecimal(value: BigDecimal.BigDecimal, scale: number): string {
-	const rounded = BigDecimal.scale(
-		BigDecimal.round(value, { scale, mode: 'half-from-zero' }),
-		scale
-	);
-	if (rounded.value === 0n) return scale === 0 ? '0' : `0.${'0'.repeat(scale)}`;
-	const negative = rounded.value < 0n;
-	const abs = negative ? -rounded.value : rounded.value;
-	let digits = abs.toString();
-	if (rounded.scale < scale) digits += '0'.repeat(scale - rounded.scale);
-	else if (rounded.scale > scale) digits = digits.slice(0, -(rounded.scale - scale)) || '0';
-	if (scale === 0) return `${negative ? '-' : ''}${digits}`;
-	const padded = digits.padStart(scale + 1, '0');
-	return `${negative ? '-' : ''}${padded.slice(0, -scale)}.${padded.slice(-scale)}`;
-}
-
 /**
  * Partition hooked expense-invoice lines (`005` customs duty, `002` import VAT) into exactly one
  * bucket each: allocated PO-line shares, unattached (no positive receipt weight), or before-start
@@ -171,9 +155,9 @@ export function summarizeExpenses(
 		shares,
 		notice: {
 			unattached_rows: unattachedRows,
-			unattached_amount: fixedDecimal(unattachedAmount, scale),
+			unattached_amount: Decimal.text(unattachedAmount, scale),
 			before_start_rows: beforeStartRows + off.rows,
-			before_start_amount: fixedDecimal(BigDecimal.sum(beforeStartAmount, off.amount), scale)
+			before_start_amount: Decimal.text(BigDecimal.sum(beforeStartAmount, off.amount), scale)
 		}
 	};
 }
@@ -248,8 +232,8 @@ export function allocateExpenses(
 		[...totals].map(([key, value]) => [
 			key,
 			{
-				duty: value.duty === null ? null : fixedDecimal(value.duty, scale),
-				import_vat: value.import_vat === null ? null : fixedDecimal(value.import_vat, scale)
+				duty: value.duty === null ? null : Decimal.text(value.duty, scale),
+				import_vat: value.import_vat === null ? null : Decimal.text(value.import_vat, scale)
 			}
 		])
 	);

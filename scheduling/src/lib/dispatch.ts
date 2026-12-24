@@ -511,8 +511,14 @@ export const recommend = Effect.fnUntraced(function* (
 });
 
 /** Rebalance movable upcoming appointments to reduce driving and balance weekly utilization. */
-export const optimise = Effect.fnUntraced(function* (ctx: Writes, loaded?: Pool) {
-	const { free_change_hours, booking_horizon_days } = yield* settingsOf(ctx);
+export const optimise = Effect.fnUntraced(function* (
+	ctx: Writes,
+	{
+		free_change_hours,
+		booking_horizon_days
+	}: Pick<typeof DEFAULTS, 'free_change_hours' | 'booking_horizon_days'>,
+	loaded?: Pool
+) {
 	const fromInstant = DateTime.add(DateTime.makeUnsafe(ctx.now), { hours: free_change_hours });
 	const from = toInstant(fromInstant);
 	const to = toInstant(DateTime.add(DateTime.makeUnsafe(ctx.now), { days: booking_horizon_days }));

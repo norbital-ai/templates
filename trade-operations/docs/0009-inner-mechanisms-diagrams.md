@@ -897,8 +897,9 @@ The policies of background work:
 |                   |                    |   write check_alerts; clear order_lines.reserved    |
 |                   |                    |   whose date has passed.                            |
 +-------------------+--------------------+-----------------------------------------------------+
-| (System)          | (none - auto)      | order_notices: write and delete order_changes. Its  |
-| -> order_notices  |                    |   delete tells the people of each order.            |
+| (System)          | (none - auto)      | order_notices: write and delete order_changes, and  |
+| -> order_notices, |                    |   read the approval requests behind them. The       |
+|    order_approved |                    |   delete tells the people of each order.            |
 +-------------------+--------------------+-----------------------------------------------------+
 | (System)          | (none - RPC)       | reports + commission: read every invoice, receipt   |
 | -> month_         |                    |   and rule, and answer the caller with their own    |

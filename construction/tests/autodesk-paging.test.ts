@@ -4,8 +4,8 @@
 import { Effect, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
-import type { TestOptions } from '@norbital-ai/fuselage-cli/test';
-import { recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
+import { committed, type TestOptions } from '@norbital-ai/fuselage-cli/test';
+import { workspace as acquireWorkspace } from './test-runtime.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const PATH = '/construction/sheets/v1/projects/acc-paging/sheets';
@@ -103,8 +103,7 @@ it.effect('reads an Autodesk listing to its last page, within the limit Autodesk
 			],
 			'sys_integration.create': [{ integration: 'autodesk_acc', name: 'Autodesk ACC', owner: null }]
 		});
-		if (setup.kind !== 'committed') throw new Error('Setup failed');
-		const acc = recordOf(setup.records, 'sys_integration').id;
+		const acc = committed(setup).of('sys_integration').id;
 
 		// two full pages and no more: only `pagination` tells the second is the last
 		let total = 200;
@@ -131,7 +130,7 @@ it.effect('reads an Autodesk listing to its last page, within the limit Autodesk
 		const files = () =>
 			admin
 				.query({ project_files: { fields: ['document_number', 'current_version'], limit: 1000 } })
-				.pipe(Effect.map((page) => rowsOf(page, 'project_files')));
+				.pipe(Effect.map((page) => page.project_files.rows));
 		const first = yield* files();
 		expect(first).toHaveLength(200);
 		expect(new Set(first.map((row) => row['current_version']))).toEqual(new Set(['Tender Set']));

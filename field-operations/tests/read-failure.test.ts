@@ -1,7 +1,8 @@
 import { Effect } from 'effect';
 import { expect, it } from '@effect/vitest';
 import { sha256_hex, Instant } from '@norbital-ai/fuselage';
-import { committed, CONTROLLER, rows, siteWithJob, workspace, scriptedAi } from './kit.ts';
+import { committed } from '@norbital-ai/fuselage-cli/test';
+import { CONTROLLER, rows, siteWithJob, workspace, scriptedAi } from './kit.ts';
 import { present } from './test-runtime.js';
 it.live('a failed batched facts read writes no review or finding and schedules retry', () =>
 	Effect.gen(function* () {

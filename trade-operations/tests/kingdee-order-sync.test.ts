@@ -2,7 +2,7 @@ import type { Id } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { expect, layer } from '@effect/vitest';
 import { PlainDate } from '../src/integration/kingdee/polling.js';
-import { committed, PROBE_NET30, PROBE_NET60 } from './kit.js';
+import { PROBE_NET30, PROBE_NET60 } from './kit.js';
 import {
 	Ledger,
 	kingdeeDraft,
@@ -15,6 +15,7 @@ import {
 	type SyncedSale
 } from './kingdee-fixture.js';
 import { sameDecimal } from './test-runtime.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 // One workspace and one scripted Kingdee for the file: each test makes its own sale and reads only its own SO
 layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it) => {
@@ -45,16 +46,15 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 	) {
 		if (id === undefined) throw new Error('Expected a batch');
 		committed(
-			'order_groups',
 			yield* s.as.act({
 				'order_groups.update': [
 					{
-						target: yield* s.t.at('order_groups', id),
+						target: yield* s.t.target('order_groups', id),
 						set: { estimated_delivery_date: PlainDate(on) }
 					}
 				]
 			})
-		);
+		).of('order_groups');
 	});
 	/** The delivery date Kingdee holds on each entry of the SO. */
 	const kingdeeDates = (s: SyncedSale) =>
@@ -150,7 +150,6 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 		Effect.gen(function* () {
 			const { t, as, sale, fixture, fid, pull, read, entries, setEntries } = yield* syncedSale();
 			committed(
-				'order_lines',
 				yield* as.act({
 					'order_lines.create': [
 						{
@@ -162,7 +161,7 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 						}
 					]
 				})
-			);
+			).of('order_lines');
 			yield* t.deliver();
 			yield* pull;
 			const [first, second] = entries();
@@ -189,13 +188,12 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 			setEntries([first, repriced, third]);
 			// someone here edits the first
 			committed(
-				'order_lines',
 				yield* as.act({
 					'order_lines.update': [
-						{ target: yield* t.at('order_lines', sale.line), set: { quantity: '12' } }
+						{ target: yield* t.target('order_lines', sale.line), set: { quantity: '12' } }
 					]
 				})
-			);
+			).of('order_lines');
 			yield* t.deliver();
 			const held = entries().map((row) => [
 				row.entry_id,
@@ -215,9 +213,10 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 			const gone = (yield* read()).order_lines.rows.find((row) => row.source_entry_id === '2');
 			if (!gone) throw new Error('The second line is required');
 			committed(
-				'order_lines',
-				yield* as.act({ 'order_lines.delete': [{ target: yield* t.at('order_lines', gone.id) }] })
-			);
+				yield* as.act({
+					'order_lines.delete': [{ target: yield* t.target('order_lines', gone.id) }]
+				})
+			).of('order_lines');
 			yield* t.deliver();
 			expect(entries()).toHaveLength(2);
 			expect(fixture.tables.SEOrder?.find((row) => row.fid === fid)?.version).toBe('003');
@@ -228,13 +227,12 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 		Effect.gen(function* () {
 			const { t, as, sale, fixture, fid, pull, read, entries, alters } = yield* syncedSale();
 			committed(
-				'order_lines',
 				yield* as.act({
 					'order_lines.update': [
-						{ target: yield* t.at('order_lines', sale.line), set: { quantity: '15' } }
+						{ target: yield* t.target('order_lines', sale.line), set: { quantity: '15' } }
 					]
 				})
-			);
+			).of('order_lines');
 			// a read before the write lands leaves the unsent change in place
 			yield* pull;
 			expect(sameDecimal((yield* read()).order_lines.rows[0]?.quantity, '15')).toBe(true);
@@ -266,11 +264,10 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 				readonly purchase_order_no?: string | null;
 			}) {
 				committed(
-					'order_lines',
 					yield* as.act({
-						'order_lines.update': [{ target: yield* t.at('order_lines', sale.line), set }]
+						'order_lines.update': [{ target: yield* t.target('order_lines', sale.line), set }]
 					})
-				);
+				).of('order_lines');
 				yield* t.deliver();
 			});
 			const noted = () =>
@@ -301,7 +298,6 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 			expect(noted()).toEqual([['2720', 'PO-3']]);
 			// a line added here takes its own
 			committed(
-				'order_lines',
 				yield* as.act({
 					'order_lines.create': [
 						{
@@ -315,7 +311,7 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 						}
 					]
 				})
-			);
+			).of('order_lines');
 			yield* t.deliver();
 			expect(noted()).toEqual([
 				['2720', 'PO-3'],
@@ -335,13 +331,12 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 			expect((yield* read()).orders.rows[0]?.party_order_no).toBeNull();
 			for (const party_order_no of ['CUST-2', null]) {
 				committed(
-					'orders',
 					yield* as.act({
 						'orders.update': [
-							{ target: yield* t.at('orders', sale.order), set: { party_order_no } }
+							{ target: yield* t.target('orders', sale.order), set: { party_order_no } }
 						]
 					})
-				);
+				).of('orders');
 				yield* t.deliver();
 				expect(fixture.tables.SEOrder?.find((row) => row.fid === fid)?.party_order_no).toBe(
 					party_order_no ?? '-'
@@ -356,7 +351,10 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 				yield* Effect.flip(
 					as.act({
 						'order_lines.update': [
-							{ target: yield* t.at('order_lines', sale.line), set: { purchase_order_no: 'PO-5' } }
+							{
+								target: yield* t.target('order_lines', sale.line),
+								set: { purchase_order_no: 'PO-5' }
+							}
 						]
 					})
 				)
@@ -438,7 +436,6 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 			Effect.gen(function* () {
 				const s = yield* syncedSale();
 				const added = committed(
-					'order_lines',
 					yield* s.as.act({
 						'order_lines.create': [
 							{
@@ -451,7 +448,7 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 							}
 						]
 					})
-				);
+				).of('order_lines').id;
 				yield* setQuantity(s.t, s.sale.line, '15');
 				// the batched write sends the whole order once: this attempt aborts
 				s.fixture.state.abortAmendments = 1;
@@ -624,8 +621,8 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 					s.as.act({
 						'orders.update': [
 							{
-								target: yield* s.t.at('orders', s.sale.order),
-								set: { lines: { delete: [yield* s.t.at('order_lines', s.sale.line)] } }
+								target: yield* s.t.target('orders', s.sale.order),
+								set: { lines: { delete: [yield* s.t.target('order_lines', s.sale.line)] } }
 							}
 						]
 					})
@@ -681,16 +678,15 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 			const s = yield* syncedSale();
 			kingdeeQuantity(s, '12');
 			committed(
-				'order_lines',
 				yield* s.as.act({
 					'order_lines.update': [
 						{
-							target: yield* s.t.at('order_lines', s.sale.line),
+							target: yield* s.t.target('order_lines', s.sale.line),
 							set: { purchase_order_no: 'PO-9' }
 						}
 					]
 				})
-			);
+			).of('order_lines');
 			yield* s.t.deliver();
 			expect(s.entries()).toMatchObject([{ quantity: '12.0000000000', purchase_order_no: 'PO-9' }]);
 			yield* s.pull;
@@ -704,13 +700,15 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 			Effect.gen(function* () {
 				const s = yield* syncedSale();
 				committed(
-					'orders',
 					yield* s.as.act({
 						'orders.update': [
-							{ target: yield* s.t.at('orders', s.sale.order), set: { payment_terms: PROBE_NET60 } }
+							{
+								target: yield* s.t.target('orders', s.sale.order),
+								set: { payment_terms: PROBE_NET60 }
+							}
 						]
 					})
-				);
+				).of('orders');
 				expect((yield* s.read()).orders.rows[0]?.payment_terms).toBe(PROBE_NET60);
 				expect((yield* s.t.deliver()).delivered).toBeGreaterThan(0);
 				expect(
@@ -735,7 +733,6 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 				);
 				yield* setQuantity(s.t, s.sale.line, '15');
 				committed(
-					'order_lines',
 					yield* s.as.act({
 						'order_lines.create': [
 							{
@@ -748,7 +745,7 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 							}
 						]
 					})
-				);
+				).of('order_lines');
 				yield* s.t.deliver();
 				const status = Effect.map(
 					s.read(),
@@ -775,13 +772,15 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 			Effect.gen(function* () {
 				const s = yield* syncedSale();
 				committed(
-					'orders',
 					yield* s.as.act({
 						'orders.update': [
-							{ target: yield* s.t.at('orders', s.sale.order), set: { payment_terms: PROBE_NET60 } }
+							{
+								target: yield* s.t.target('orders', s.sale.order),
+								set: { payment_terms: PROBE_NET60 }
+							}
 						]
 					})
-				);
+				).of('orders');
 				refuseNext(s);
 				yield* s.t.deliver();
 				// the person reads why, without the code the raise carries
@@ -890,24 +889,26 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 		Effect.gen(function* () {
 			const s = yield* syncedSale();
 			committed(
-				'orders',
 				yield* s.as.act({
 					'orders.update': [
 						{
-							target: yield* s.t.at('orders', s.sale.order),
+							target: yield* s.t.target('orders', s.sale.order),
 							set: {
 								payment_terms: PROBE_NET60,
 								estimated_delivery_date: PlainDate('2026-12-01'),
 								lines: {
 									update: [
-										{ target: yield* s.t.at('order_lines', s.sale.line), set: { quantity: '6' } }
+										{
+											target: yield* s.t.target('order_lines', s.sale.line),
+											set: { quantity: '6' }
+										}
 									]
 								}
 							}
 						}
 					]
 				})
-			);
+			).of('orders');
 			yield* s.t.deliver();
 			expect(s.alters()).toHaveLength(1);
 			expect(liveOrders(s).find((row) => row.fid === s.fid)).toMatchObject({
@@ -977,7 +978,6 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 			Effect.gen(function* () {
 				const s = yield* syncedSale();
 				const added = committed(
-					'order_lines',
 					yield* s.as.act({
 						'order_lines.create': [
 							{
@@ -990,7 +990,7 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 							}
 						]
 					})
-				);
+				).of('order_lines').id;
 				// Kingdee commits the new entry, but its reply never arrives
 				s.fixture.state.loseNextReceipt = true;
 				yield* s.t.deliver();
@@ -1047,7 +1047,6 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 		Effect.gen(function* () {
 			const s = yield* syncedSale();
 			const added = committed(
-				'order_lines',
 				yield* s.as.act({
 					'order_lines.create': [
 						{
@@ -1060,16 +1059,15 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 						}
 					]
 				})
-			);
+			).of('order_lines').id;
 			yield* s.t.deliver();
 			yield* s.pull;
 			expect(s.entries()).toHaveLength(2);
 			committed(
-				'order_lines',
 				yield* s.as.act({
-					'order_lines.delete': [{ target: yield* s.t.at('order_lines', added) }]
+					'order_lines.delete': [{ target: yield* s.t.target('order_lines', added) }]
 				})
-			);
+			).of('order_lines');
 			yield* s.t.deliver();
 			expect(s.entries()).toHaveLength(1);
 			yield* s.pull;
@@ -1086,11 +1084,10 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 				const { order, line } = yield* kingdeeDraft(t, fixture);
 				const known = new Set(fixture.submissions.keys());
 				committed(
-					'orders',
 					yield* admin.act({
-						'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
+						'orders.update': [{ target: yield* t.target('orders', order), set: { linked: true } }]
 					})
-				);
+				).of('orders');
 				yield* t.deliver();
 				const made = [...fixture.submissions].filter(([correlation]) => !known.has(correlation));
 				expect(made).toHaveLength(1);
@@ -1099,13 +1096,12 @@ layer(ledger(), { excludeTestServices: true })('a sale and its Kingdee SO', (it)
 					Number(fixture.tables.SEOrder?.find((row) => row.fid === fid)?.checker)
 				).toBeGreaterThan(0);
 				committed(
-					'order_lines',
 					yield* admin.act({
 						'order_lines.update': [
-							{ target: yield* t.at('order_lines', line), set: { quantity: '15' } }
+							{ target: yield* t.target('order_lines', line), set: { quantity: '15' } }
 						]
 					})
-				);
+				).of('order_lines');
 				yield* t.deliver();
 				expect(
 					fixture.tables.SEOrder?.find((row) => row.fid === fid && !row.archive)?.version

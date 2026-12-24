@@ -1,7 +1,7 @@
 <script lang="ts">
 	// One product on a day that has passed: every line planned for it, with what came of it and when its goods last moved.
 	// The lines of orders the reader may not open are one row each way, by how many they are and what came of them.
-	import type { PlainDate } from '@norbital-ai/fuselage';
+	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { Snippet } from 'svelte';
 	import { BigDecimal } from 'effect';
@@ -16,7 +16,7 @@
 	} from '../../../lib/cover.js';
 	import { dayFigures, type Books } from '../../../lib/delivery-board.js';
 	import { lastMovedOn, outcomeOf, pastOthersOf } from '../../../lib/past-orders.js';
-	import { addDays, formatQty } from '../../../lib/quantities.js';
+	import { formatQty } from '../../../lib/quantities.js';
 	import type { ProductStock } from '../../../lib/stock-availability.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import Quantity from '../../../lib/ui/quantity.svelte';
@@ -44,10 +44,10 @@
 
 	const day = ctx.clock('day');
 	const read = $derived(
-		pastLinesFor(ctx, day.today, { from: on, until: addDays(on, 1) }, product.$id)
+		pastLinesFor(ctx, day.today, { from: on, until: PlainDate.addDays(on, 1) }, product.$id)
 	);
 	const sums = $derived(
-		pastOthersFor(ctx, day.today, { from: on, until: addDays(on, 1) }, product.$id)
+		pastOthersFor(ctx, day.today, { from: on, until: PlainDate.addDays(on, 1) }, product.$id)
 	);
 	// the papers name prices, so whoever reads no prices sees what became of a line without the day
 	const dated = $derived(ctx.catalog?.transactions?.fields?.items !== undefined);

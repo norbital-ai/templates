@@ -33,23 +33,20 @@ export default automation({
 		const there = new Set(orders.rows.map(({ id }) => id));
 		const kept = notes.filter(({ order }) => !order || there.has(order));
 		if (kept.length > 0)
-			yield* ctx.act(
-				{
-					'order_changes.create': kept.map(
-						({ action, order, release, facts, former_owner, named, subject, silent }) => ({
-							action,
-							by: by ?? null,
-							order: order ?? null,
-							release: release ?? null,
-							facts: [...facts],
-							former_owner: former_owner ?? null,
-							named: named ?? null,
-							subject: subject ?? null,
-							silent: silent ?? false
-						})
-					)
-				},
-				{ key: `${ctx.trigger.id}:note` }
-			);
+			yield* ctx.act({
+				'order_changes.create': kept.map(
+					({ action, order, release, facts, former_owner, named, subject, silent }) => ({
+						action,
+						by: by ?? null,
+						order: order ?? null,
+						release: release ?? null,
+						facts: [...facts],
+						former_owner: former_owner ?? null,
+						named: named ?? null,
+						subject: subject ?? null,
+						silent: silent ?? false
+					})
+				)
+			});
 	}
 });

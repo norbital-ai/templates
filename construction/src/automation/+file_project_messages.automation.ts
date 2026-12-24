@@ -26,17 +26,17 @@ export default automation({
 		if (
 			ctx.trigger?.kind === 'system' &&
 			ctx.trigger.cause === 'write' &&
-			ctx.trigger.model === 'sys_integration' &&
-			ctx.trigger.records.length > 0
+			ctx.trigger.changes.length > 0
 		) {
+			const ids = ctx.trigger.changes.map(({ id }) => id);
 			const changed = (yield* ctx.query({
 				sys_integration: {
 					where: {
-						id: { in: [...ctx.trigger.records] },
+						id: { in: ids },
 						integration: { in: ['whatsapp', 'email', 'personal_whatsapp', 'personal_email'] }
 					},
 					fields: ['integration'],
-					limit: ctx.trigger.records.length
+					limit: ids.length
 				}
 			})).sys_integration.rows;
 			if (changed.length > 0) {

@@ -1,9 +1,10 @@
 import { expect, it } from '@effect/vitest';
 import { Ai, DecisionResult } from '@norbital-ai/fuselage/engine';
 import { Effect, Layer, Predicate, Schema, Stream } from 'effect';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 import { wordsOf } from '../src/lib/conversations.js';
 import { personalAccount } from './personal-fixture.js';
-import { member, pageOf, recordOf, required, workspace } from './workspace.js';
+import { member, required, workspace } from './workspace.js';
 
 it('a voice note’s placeholder is not something its sender said', () => {
 	expect(wordsOf('[Audio]')).toBe('');
@@ -93,8 +94,7 @@ it.live(
 			const t = yield* workspace({ ports });
 			const admin = yield* t.as(t.admin);
 			const customer = yield* admin.act({ 'companies.create': [{ name: 'Acme' }] });
-			if (customer.kind !== 'committed') throw new Error(JSON.stringify(customer));
-			const company = recordOf(customer.records, 'companies', 0).id;
+			const company = committed(customer).of('companies').id;
 			const made = yield* admin.act({
 				'contacts.create': [{ full_name: 'Ana', phone: '+65 8123 4500', company_id: company }],
 				'projects.create': [
@@ -102,8 +102,7 @@ it.live(
 					{ name: 'Payroll', company_id: company }
 				]
 			});
-			if (made.kind !== 'committed') throw new Error(JSON.stringify(made));
-			const stock = recordOf(made.records, 'projects', 0).id;
+			const stock = committed(made).of('projects').id;
 			const phone = yield* personalAccount(
 				t,
 				yield* member(t, ['sales', 'crm']),
@@ -132,10 +131,9 @@ it.live(
 				);
 			yield* settle;
 			const filed = Effect.gen(function* () {
-				const { rows } = pageOf(
-					yield* admin.query({ activities: { where: { source_key: { eq: phone } } } }),
-					'activities'
-				);
+				const { rows } = (yield* admin.query({
+					activities: { where: { source_key: { eq: phone } } }
+				})).activities;
 				return (text: string) => required(rows.find((row) => row.detail === text));
 			});
 			const at = yield* filed;
@@ -177,7 +175,7 @@ it.live(
 			const after = yield* filed;
 			expect(after('We also want a booking page.')).toMatchObject({
 				classification: 'useful',
-				project_id: recordOf(opened.records, 'projects', 0).id
+				project_id: committed(opened).of('projects').id
 			});
 			expect(after('Please add export to Excel.')).toMatchObject({ classification: 'review' });
 		}).pipe(Effect.scoped)

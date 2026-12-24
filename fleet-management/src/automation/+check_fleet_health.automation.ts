@@ -602,7 +602,7 @@ export default automation({
 		});
 
 		if (trigger.kind === 'system' && trigger.cause === 'write' && !trigger.overflow) {
-			const ids = trigger.records;
+			const ids = trigger.changes.map(({ id }) => id);
 			if (ids.length === 0) return ZERO_TOTALS;
 			const loaded = yield* ctx.query({
 				vehicles: {

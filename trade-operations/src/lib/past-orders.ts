@@ -3,7 +3,6 @@
 import { PlainDate, type Id, type ReadAnswer, type Row } from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime, Duration, Option } from 'effect';
 import { deliveryState } from './delivery-state.js';
-import { addDays } from './quantities.js';
 
 /** Lines dated before today, or in a part of that: by their batch, or by their order where they have none. */
 export const datedBefore = (
@@ -240,6 +239,8 @@ export const knownThrough = (read_at: string | null, zone: string | undefined): 
 		: DateTime.make(read_at).pipe(
 				Option.map(DateTime.subtractDuration(ONE_READ)),
 				Option.flatMap((began) => DateTime.makeZoned(began, { timeZone: zone ?? 'UTC' })),
-				Option.map((began) => addDays(PlainDate.unsafe(DateTime.formatIsoDate(began)), -1)),
+				Option.map((began) =>
+					PlainDate.addDays(PlainDate.unsafe(DateTime.formatIsoDate(began)), -1)
+				),
 				Option.getOrNull
 			);

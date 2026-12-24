@@ -6,6 +6,7 @@ export default policy({
 	grants: {
 		sys_user: { read: true },
 		sys_team: { read: true },
-		order_changes: { read: true, create: {}, delete: {} }
+		order_changes: { read: true, create: {}, delete: {} },
+		approval_request: { read: true }
 	}
 });

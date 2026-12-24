@@ -1,5 +1,6 @@
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { expect, layer } from '@effect/vitest';
+import { held } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { CUSTOMER, NET30, PRODUCT, type T } from './kit.js';
 import { WEST, Office, buy, listener, numbers, office, sell, settle, stock } from './office.js';
@@ -107,7 +108,7 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 				const change = yield* (yield* t.as(anna)).act({
 					'orders.update': [
 						{
-							target: yield* t.at('orders', id),
+							target: yield* t.target('orders', id),
 							set: {
 								lines: {
 									update: [
@@ -129,7 +130,7 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 
 				// and so is its end: the delete is done in the approver's name, and who asked for it hears nothing either
 				const gone = yield* (yield* t.as(anna)).act({
-					'orders.delete': [{ target: yield* t.at('orders', id) }]
+					'orders.delete': [{ target: yield* t.target('orders', id) }]
 				});
 				if (gone.kind !== 'pending_approval') throw new Error(JSON.stringify(gone));
 				yield* settle(t);
@@ -137,6 +138,148 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 				yield* (yield* t.as(mia)).approvals.decide(gone.request_id, { decision: 'approve' });
 				yield* settle(t);
 				expect((yield* heard).who).toEqual([expect.stringMatching(/^leo: Deleted \[SO /)]);
+			})
+	);
+
+	test.effect(
+		'a line or a batch changed on its own is told the same way once approved, and not to who asked or who approved',
+		() =>
+			Effect.gen(function* () {
+				const { t, people } = yield* Office;
+				const { anna, mia } = people;
+				const order = yield* sell(t, anna, '30', '2026-11-20');
+				yield* settle(t);
+				yield* t.run_due();
+				const heard = yield* listener(t, people, 'orders');
+				const asAnna = yield* t.as(anna);
+				/** Who is told what, once mia approves what anna asked for. */
+				const told = (asked: Parameters<typeof held>[0]) =>
+					Effect.gen(function* () {
+						yield* settle(t);
+						expect((yield* heard).who).toEqual([]);
+						yield* (yield* t.as(mia)).approvals.decide(held(asked), { decision: 'approve' });
+						yield* settle(t);
+						const news = yield* heard;
+						return news.who.map((who) => [who.replace(/\[.*$/, ''), news.body(who)]);
+					});
+				const { id: line, group } = yield* lineOf(t, order);
+				if (!group) throw new Error('Expected a batch');
+				expect(
+					yield* told(
+						yield* asAnna.act({
+							'order_lines.update': [
+								{ target: yield* t.target('order_lines', line), set: { quantity: '31000' } }
+							]
+						})
+					)
+				).toEqual([['leo: Edited ', 'What changed:\nResin A 30 MT → 31 MT']]);
+				expect(
+					yield* told(
+						yield* asAnna.act({
+							'order_lines.create': [
+								{ order, group, product: PRODUCT, quantity: '5000', unit_price: '4', tax_rate: '9' }
+							]
+						})
+					)
+				).toEqual([['leo: Edited ', 'What changed:\n+ Resin A 5 MT']]);
+				expect(
+					yield* told(
+						yield* asAnna.act({
+							'order_groups.update': [
+								{
+									target: yield* t.target('order_groups', group),
+									set: { estimated_delivery_date: PlainDate.unsafe('2026-11-25') }
+								}
+							]
+						})
+					)
+				).toEqual([['leo: Edited ', 'What changed:\n2026-11-20 → 2026-11-25']]);
+				// the delete is done in the approver's name, and the line is gone when its order is asked for
+				expect(
+					yield* told(
+						yield* asAnna.act({
+							'order_lines.delete': [{ target: yield* t.target('order_lines', line) }]
+						})
+					)
+				).toEqual([['leo: Edited ', 'What changed:\n− Resin A 31 MT']]);
+			})
+	);
+
+	test.effect(
+		'a request about several orders is told to neither who asked for it nor who approved it, of any of them',
+		() =>
+			Effect.gen(function* () {
+				const { t, people } = yield* Office;
+				const { anna, mia } = people;
+				const orders = [
+					yield* sell(t, anna, '30', '2026-11-20'),
+					yield* sell(t, anna, '30', '2026-11-20')
+				];
+				yield* settle(t);
+				yield* t.run_due();
+				const heard = yield* listener(t, people, 'orders');
+				const asAnna = yield* t.as(anna);
+				/** Who is told, once mia approves what anna asked for. */
+				const told = (asked: Parameters<typeof held>[0]) =>
+					Effect.gen(function* () {
+						yield* settle(t);
+						expect((yield* heard).who).toEqual([]);
+						yield* (yield* t.as(mia)).approvals.decide(held(asked), { decision: 'approve' });
+						yield* settle(t);
+						return (yield* heard).who;
+					});
+				/** Each order as it stands, with its line. */
+				const both = Effect.forEach(orders, (order) =>
+					Effect.gen(function* () {
+						const { id } = yield* lineOf(t, order);
+						return {
+							target: yield* t.target('orders', order),
+							line: yield* t.target('order_lines', id)
+						};
+					})
+				);
+				// the lines of two orders, edited through their orders: the request holds both
+				expect(
+					yield* told(
+						yield* asAnna.act({
+							'orders.update': (yield* both).map(({ target, line }) => ({
+								target,
+								set: { lines: { update: [{ target: line, set: { quantity: '31000' } }] } }
+							}))
+						})
+					)
+				).toEqual(['leo: Orders edited: 2']);
+				// and on their own
+				expect(
+					yield* told(
+						yield* asAnna.act({
+							'order_lines.update': (yield* both).map(({ line }) => ({
+								target: line,
+								set: { quantity: '32000' }
+							}))
+						})
+					)
+				).toEqual(['leo: Orders edited: 2']);
+				// deleted through their orders: the lines are gone when their orders are asked for
+				expect(
+					yield* told(
+						yield* asAnna.act({
+							'orders.update': (yield* both).map(({ target, line }) => ({
+								target,
+								set: { lines: { delete: [line] } }
+							}))
+						})
+					)
+				).toEqual(['leo: Orders edited: 2']);
+				expect(
+					yield* told(
+						yield* asAnna.act({
+							'orders.delete': yield* Effect.forEach(orders, (order) =>
+								Effect.map(t.target('orders', order), (target) => ({ target }))
+							)
+						})
+					)
+				).toEqual(['leo: Orders deleted: 2']);
 			})
 	);
 
@@ -153,7 +296,7 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 			yield* (yield* t.as(t.admin)).act({
 				'orders.update': [
 					{
-						target: yield* t.at('orders', order),
+						target: yield* t.target('orders', order),
 						set: {
 							estimated_delivery_date: later,
 							owner: fixtureId('sys_user', ben.id),
@@ -219,7 +362,7 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 			const heard = yield* listener(t, people, 'orders');
 			const admin = yield* t.as(t.admin);
 			const targets = [];
-			for (const id of [mine, ...others]) targets.push(yield* t.at('orders', id));
+			for (const id of [mine, ...others]) targets.push(yield* t.target('orders', id));
 			yield* admin.act({
 				'orders.update': targets.map((target) => ({ target, set: { archived: true } }))
 			});
@@ -237,12 +380,12 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 
 			// two saves half a minute apart or less are one notice as well
 			yield* admin.act({
-				'orders.update': [{ target: yield* t.at('orders', mine), set: { archived: false } }]
+				'orders.update': [{ target: yield* t.target('orders', mine), set: { archived: false } }]
 			});
 			t.clock.advance('10s');
 			yield* admin.act({
 				'orders.update': [
-					{ target: yield* t.at('orders', others[0] ?? mine), set: { archived: false } }
+					{ target: yield* t.target('orders', others[0] ?? mine), set: { archived: false } }
 				]
 			});
 			yield* settle(t);
@@ -264,7 +407,7 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 			const heard = yield* listener(t, people, 'orders');
 			yield* (yield* t.as(people.mia)).act({
 				'orders.update': [
-					{ target: yield* t.at('orders', order), set: { party_order_no: 'PO-77' } }
+					{ target: yield* t.target('orders', order), set: { party_order_no: 'PO-77' } }
 				]
 			});
 			yield* settle(t);
@@ -285,7 +428,7 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 				yield* t.run_due();
 				const heard = yield* listener(t, people, 'orders');
 				yield* (yield* t.as(t.admin)).act({
-					'orders.delete': [{ target: yield* t.at('orders', order) }]
+					'orders.delete': [{ target: yield* t.target('orders', order) }]
 				});
 				yield* settle(t);
 				const title = `Deleted [SO | — | anna | Northline Manufacturing | ${number}]`;
@@ -294,7 +437,7 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 				const mistake = yield* sell(t, people.anna, '7', '2026-11-20');
 				yield* t.run_due();
 				yield* (yield* t.as(t.admin)).act({
-					'orders.delete': [{ target: yield* t.at('orders', mistake) }]
+					'orders.delete': [{ target: yield* t.target('orders', mistake) }]
 				});
 				yield* settle(t);
 				expect((yield* heard).who.map((who) => who.split(' [')[0])).toEqual([

@@ -2,6 +2,7 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { expect, it } from '@effect/vitest';
 import { Effect } from 'effect';
 import { fileURLToPath } from 'node:url';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 import {
 	buildProjectReport,
 	projectReportCatalogRead,
@@ -10,13 +11,7 @@ import {
 	summarizeSiteSustainability
 } from '../src/lib/reports/report-document.js';
 import { validateReportTemplateBody } from '../src/lib/reports/template-validation.js';
-import {
-	fixtureId,
-	queryTyped,
-	recordOf,
-	rowsOf,
-	workspace as acquireWorkspace
-} from './test-runtime.js';
+import { fixtureId, recordOf, workspace as acquireWorkspace } from './test-runtime.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -94,8 +89,7 @@ it.effect(
 					}
 				]
 			});
-			if (createdProject.kind !== 'committed') throw new Error('Project create failed');
-			const project = recordOf(createdProject.records, 'projects');
+			const project = committed(createdProject).of('projects');
 
 			// 1. Polymorphic BIM & Ad-hoc tasks auto-allocate sequential task_code when omitted, preserving explicit codes
 			const createdTasks = yield* delivery.act({
@@ -121,17 +115,14 @@ it.effect(
 				]
 			});
 			if (createdTasks.kind !== 'committed') throw new Error('Task create failed');
-			const taskRows = rowsOf(
-				yield* delivery.query({
-					tasks: {
-						where: { project_id: { eq: project.id } },
-						fields: ['task_code', 'kind', 'bim_express_ids'],
-						order_by: { task_code: 'asc' },
-						limit: 10
-					}
-				}),
-				'tasks'
-			);
+			const taskRows = (yield* delivery.query({
+				tasks: {
+					where: { project_id: { eq: project.id } },
+					fields: ['task_code', 'kind', 'bim_express_ids'],
+					order_by: { task_code: 'asc' },
+					limit: 10
+				}
+			})).tasks.rows;
 			expect(taskRows.map((r) => r.task_code)).toEqual(['P6-400', 'T-001', 'T-002']);
 
 			// 2. Item matrix carbon provenance + adhoc cost for embodied carbon
@@ -153,8 +144,7 @@ it.effect(
 					}
 				]
 			});
-			if (createdItem.kind !== 'committed') throw new Error('Item matrix create failed');
-			const itemId = recordOf(createdItem.records, 'item_matrix').id;
+			const itemId = committed(createdItem).of('item_matrix').id;
 
 			const createdAdhoc = yield* qs.act({
 				'adhoc_costs.create': [
@@ -308,8 +298,7 @@ it.effect(
 					{ target: cmpTpl, set: { status: 'published' } }
 				]
 			});
-			if (published.kind !== 'committed') throw new Error('Template publish failed');
-			const publishedSus = recordOf(published.records, 'report_templates', 0);
+			const publishedSus = committed(published).of('report_templates');
 
 			// Published template is locked against edits
 			const editPublishedDenied = yield* qs
@@ -331,23 +320,20 @@ it.effect(
 				]
 			});
 			if (revised.kind !== 'committed') throw new Error('Template revise failed');
-			const tplRows = rowsOf(
-				yield* qs.query({
-					report_templates: {
-						where: { kind: { eq: 'sustainability_report' }, locale: { eq: 'en' } },
-						fields: ['version', 'status', 'published_at'],
-						order_by: { version: 'asc' },
-						limit: 10
-					}
-				}),
-				'report_templates'
-			);
+			const tplRows = (yield* qs.query({
+				report_templates: {
+					where: { kind: { eq: 'sustainability_report' }, locale: { eq: 'en' } },
+					fields: ['version', 'status', 'published_at'],
+					order_by: { version: 'asc' },
+					limit: 10
+				}
+			})).report_templates.rows;
 			expect(tplRows.map((r) => r.version)).toEqual(['1', '2']);
 			expect(tplRows[0]?.published_at).toBeTruthy();
 
 			// 6. Build Sustainability (EN) & Compliance (ZH) reports from live workspace answer
-			const answer = yield* queryTyped(viewer, t.manifest, projectReportRead(project.id));
-			const catalog = yield* queryTyped(viewer, t.manifest, projectReportCatalogRead(answer));
+			const answer = yield* viewer.query(projectReportRead(project.id));
+			const catalog = yield* viewer.query(projectReportCatalogRead(answer));
 			const susDoc = yield* buildProjectReport(
 				answer,
 				catalog,

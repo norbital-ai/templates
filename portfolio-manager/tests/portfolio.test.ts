@@ -515,7 +515,7 @@ it.layer(TestWorkspace.layer({ root, ports }))('the book', (it) => {
 					to: 'csv'
 				});
 				expect(exported.kind).toBe('committed');
-				expect((yield* t.run_due()).failed).toEqual([]);
+				yield* t.run_due();
 			})
 	);
 });
@@ -535,8 +535,7 @@ it.layer(
 				const t = yield* TestWorkspace;
 				const owner = yield* t.as(t.member(['portfolio_manage']));
 				t.clock.set('2026-11-02T00:01:00.000Z');
-				const { failed } = yield* t.run_due();
-				expect(failed).toEqual([]);
+				yield* t.run_due();
 
 				expect(yield* owner.query({ report: { limit: 10 } })).toMatchObject({
 					report: {
@@ -597,8 +596,7 @@ it.layer(
 			const owner = yield* t.as(t.member(['portfolio_manage']));
 			const started = yield* owner.run('portfolio_agent', {}, JobResult);
 			expect(started.kind).toBe('committed');
-			const { failed } = yield* t.run_due();
-			expect(failed).toEqual([]);
+			yield* t.run_due();
 
 			const reports = yield* owner.query({ report: { fields: ['for_date'], limit: 10 } });
 			expect(reports).toMatchObject({ report: { rows: [{ for_date: '2026-11-02' }] } });
@@ -617,7 +615,7 @@ it.layer(
 			const id = yield* t.db.value(id_of('report'), { text: 'SELECT id FROM report', params: [] });
 			const started = yield* viewer.run('report_pdf', { report: [id] }, JobResult);
 			if (started.kind !== 'committed') return yield* Effect.die(new Error(started.kind));
-			expect((yield* t.run_due()).failed).toEqual([]);
+			yield* t.run_due();
 			expect(rendered.at(-1)).toContain(`?record=report/${id}&print`);
 			expect(
 				yield* t.db.value(Schema.Unknown, {
@@ -672,7 +670,7 @@ it.layer(TestWorkspace.layer({ root, now: '2026-11-02T12:00:00.000Z', ports }))(
 				const client = yield* t.as(reader);
 				yield* settled(yield* client.act({ 'report_subscription.create': [{}] }));
 				yield* owner.run('portfolio_agent', {}, JobResult);
-				expect((yield* t.run_due()).failed).toEqual([]);
+				yield* t.run_due();
 				expect(
 					yield* t.db.rows(Schema.Struct({ member: Schema.String, title: Schema.String }), {
 						text: 'SELECT member, title FROM sys_notification WHERE member = $1',
@@ -735,7 +733,7 @@ it.layer(
 				);
 
 				yield* owner.run('portfolio_agent', {}, JobResult);
-				expect((yield* t.run_due()).failed).toEqual([]);
+				yield* t.run_due();
 				expect(yield* owner.query({ report: { limit: 1 } })).toMatchObject({
 					report: {
 						rows: [
@@ -856,7 +854,7 @@ it.layer(
 					})
 				);
 				yield* owner.run('portfolio_agent', {}, JobResult);
-				expect((yield* t.run_due()).failed).toEqual([]);
+				yield* t.run_due();
 				yield* t.syncs.deliver();
 				expect(t.fakes.links.sent).toEqual([]);
 				const [firstReport] = yield* t.db.rows(
@@ -886,7 +884,7 @@ it.layer(
 				yield* t.integrations.pair(waB.id, { key: 'b1' });
 				t.clock.set('2026-11-03T12:00:00.000Z');
 				yield* owner.run('portfolio_agent', {}, JobResult);
-				expect((yield* t.run_due()).failed).toEqual([]);
+				yield* t.run_due();
 				expect(
 					yield* owner.query({
 						report: { where: { for_date: { eq: '2026-11-03' } }, fields: ['for_date'], limit: 1 }
@@ -913,7 +911,7 @@ it.layer(
 				);
 				t.clock.set('2026-11-04T12:00:00.000Z');
 				yield* owner.run('portfolio_agent', {}, JobResult);
-				expect((yield* t.run_due()).failed).toEqual([]);
+				yield* t.run_due();
 				yield* t.syncs.deliver();
 				expect(t.fakes.links.sent).toHaveLength(1);
 				expect(t.fakes.links.sent[0]).toMatchObject({
@@ -947,7 +945,9 @@ it.layer(TestWorkspace.layer({ root, now: '2026-11-02T12:00:00.000Z', ports }))(
 					})
 				);
 				yield* owner.run('portfolio_agent', {}, JobResult);
-				expect((yield* t.run_due()).failed).toMatchObject([{ automation: 'portfolio_agent' }]);
+				expect((yield* Effect.flip(t.run_due())).runs).toMatchObject([
+					{ automation: 'portfolio_agent' }
+				]);
 				expect(yield* owner.query({ report: { fields: ['for_date'], limit: 1 } })).toMatchObject({
 					report: { rows: [] }
 				});

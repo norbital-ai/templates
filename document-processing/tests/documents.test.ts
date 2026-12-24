@@ -3,7 +3,7 @@ import { expect, layer } from '@effect/vitest';
 import { Effect, Layer, Schema } from 'effect';
 import { id_of } from '@norbital-ai/fuselage';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
-import { JobResult, TestWorkspace } from '@norbital-ai/fuselage-cli/test';
+import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import {
 	added,
 	aiPort,
@@ -26,6 +26,18 @@ const ports = Layer.mergeAll(
 	convert.port
 );
 const unreadable = new FacilityFailure({ kind: 'invalid', message: 'The pages are blank.' });
+/** The lines of the sheet an export run wrote. */
+const exported = Effect.fnUntraced(function* (t: Kit, run: string) {
+	const { file } = yield* t.db.value(
+		Schema.Struct({ file: Schema.Struct({ id: Schema.String }) }),
+		{ text: 'SELECT output FROM sys_run WHERE id = $1', params: [run] }
+	);
+	const key = yield* t.db.value(Schema.String, {
+		text: 'SELECT key FROM sys_file WHERE id = $1',
+		params: [file.id]
+	});
+	return new TextDecoder().decode(t.fakes.files.blobs.get(key)).trim().split(/\r?\n/);
+});
 
 layer(TestWorkspace.layer({ root, ports }), { excludeTestServices: true })('a document', (it) => {
 	const people = Effect.gen(function* () {
@@ -267,6 +279,20 @@ layer(TestWorkspace.layer({ root, ports }), { excludeTestServices: true })('a do
 				]);
 				expect(row?.rows[0]).toEqual({ state: 'succeeded', error: null });
 			}
+			// one row a value, as the sync writes them
+			const [sheet] = runs;
+			if (sheet?.kind !== 'committed') throw new Error(sheet?.kind);
+			const [header, ...values] = yield* exported(t, sheet.output.id);
+			expect(header).toBe(
+				'Document,Document name,Status,Document type,Group,Line,Value name,Value,Unit,Corrected,File,Page'
+			);
+			expect(values.map((line) => line.replace(/^DOC-\d+-\d+,/, ''))).toEqual([
+				'C-7,needs_review,Claim v1,Claim,,Claim number,C-7,,false,claim.pdf,1',
+				'C-7,needs_review,Claim v1,Claim,,Total,120,,false,claim.pdf,1',
+				'C-7,needs_review,Claim v1,Claim,,Limit,200,,false,,',
+				'C-7,needs_review,Claim v1,Items,1,Code,A-1,,false,,',
+				'C-7,needs_review,Claim v1,Items,1,Price,9,,false,,'
+			]);
 			expect(convert.converted).toHaveLength(1);
 			const html = convert.converted[0]?.html ?? '';
 			expect(html).toContain('C-7');
@@ -364,6 +390,19 @@ layer(TestWorkspace.layer({ root, ports }), { excludeTestServices: true })('a do
 			expect(yield* load('code,label,attributes\nB-1,Second,most\n')).toEqual([]);
 			expect(yield* load('code,label,attributes\nB-1,Second,most=4.5; currency=SGD\n')).toEqual([
 				{ code: 'B-1', attributes: { most: 4.5, currency: 'SGD' } }
+			]);
+			// the table goes out as it came in: its figures as name=value
+			const out = yield* admin.sync_control('lookup_entries', 'entries', {
+				mode: 'export',
+				to: 'csv',
+				context: { table_id: table.id }
+			});
+			if (out.kind !== 'committed') throw new Error(out.kind);
+			yield* t.run_due();
+			expect(yield* exported(t, out.output.id)).toEqual([
+				'Code,Name,Figures',
+				'A-1,First,most=10',
+				'B-1,Second,most=4.5; currency=SGD'
 			]);
 		})
 	);

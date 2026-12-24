@@ -5,6 +5,7 @@ export default messages({
 	'models.holding.singular': 'Holding',
 	'models.report.label': 'Reports',
 	'models.report.singular': 'Report',
+	'models.holding.fields.instrument': 'Instrument',
 	'models.holding.fields.symbol': 'Ticker',
 	'models.holding.help.symbol':
 		'Exchange-suffixed ("AAPL", "0700.HK") or Bloomberg-style ("AAPL UW", "700 HK").',
@@ -72,7 +73,6 @@ export default messages({
 	'models.holding.fields.research_at': 'Researched at',
 	'models.holding.fields.insights': 'What the agent read',
 	'models.report.fields.for_date': 'Report date',
-	'models.report.fields.market_view': 'Market view',
 	'models.report.fields.day_change': 'Change since the last report',
 	'models.report.fields.fx_used': 'Rates used',
 	'models.report.fields.exposure': 'Currency exposure',
@@ -80,10 +80,8 @@ export default messages({
 	'models.report.fields.warnings': 'Run warnings',
 	'models.portfolio_settings.label': 'Settings',
 	'models.portfolio_settings.singular': 'Settings',
-	'models.portfolio_settings.fields.base_currency': 'Base currency',
 	'models.portfolio_settings.help.base_currency':
 		'The currency the book is valued and reported in. Without a settings row it is USD.',
-	'models.portfolio_settings.fields.report_focus': 'Report focus',
 	'models.portfolio_settings.help.report_focus':
 		'Optional standing priorities or lens the daily agent applies when writing the lead and position calls.',
 	'models.report_subscription.label': 'Subscribers',
@@ -122,9 +120,6 @@ export default messages({
 	'component.report_pressure': 'Pressure',
 	'models.report.fields.headline': 'Lead',
 	'models.report.fields.summary': 'In today’s report',
-	'models.report.fields.markets': 'Markets',
-	'models.report.fields.sources': 'Sources',
-	'models.portfolio_settings.fields.benchmarks': 'Benchmarks',
 	'models.portfolio_settings.help.benchmarks':
 		'Indices the markets table leads with, by quote symbol: "^GSPC" for the S&P 500, "^STI" for the Straits Times Index.',
 	'models.portfolio_settings.fields.report_channel': 'Report delivery channel',
@@ -142,6 +137,9 @@ export default messages({
 	'errors.holding_rate':
 		'Enter the FX rate to {base}, or both the market value and the base value.',
 	'errors.loan_is_owed': 'A loan line is owed: its base value must be zero or negative.',
+	'errors.statement_instrument_required': 'An instrument name is required.',
+	'errors.statement_instrument_twice': '"{instrument}" is in this statement twice.',
+	'errors.statement_loan_is_owed': 'A loan is owed: its value is zero or negative.',
 	'errors.report_exists': 'There is already a report for this date.',
 	'errors.book_too_large':
 		'The book has more than {lines} lines, so the report would leave some out: merge or close lines before the next run.',

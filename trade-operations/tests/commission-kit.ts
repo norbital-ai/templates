@@ -1,12 +1,12 @@
 import { PlainDate } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { fixtureId } from './test-runtime.js';
-import { committed, confirm, draft, PRODUCT, type T } from './kit.js';
+import { confirm, draft, PRODUCT, type T } from './kit.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 /** The SGD commission rule and the product's WEST floor: once per workspace. */
 export const commissionRule = Effect.fnUntraced(function* (t: T) {
 	const as = yield* t.as(t.admin);
 	const rule = committed(
-		'commission_rules',
 		yield* as.act({
 			'commission_rules.create': [
 				{
@@ -18,9 +18,8 @@ export const commissionRule = Effect.fnUntraced(function* (t: T) {
 				}
 			]
 		})
-	);
+	).of('commission_rules').id;
 	const floor = committed(
-		'pricing_floors',
 		yield* as.act({
 			'pricing_floors.create': [
 				{
@@ -34,7 +33,7 @@ export const commissionRule = Effect.fnUntraced(function* (t: T) {
 				}
 			]
 		})
-	);
+	).of('pricing_floors').id;
 	return { rule, floor };
 });
 /** The WEST warehouse the product's commission floor applies at. */
@@ -45,13 +44,12 @@ export const commissionSale = Effect.fnUntraced(function* (t: T, confirmOrder = 
 	const sales = t.member(['sales']);
 	const own = yield* draft(t, 'sales', fixtureId('sys_user', sales.id), undefined, WEST);
 	committed(
-		'order_lines',
 		yield* as.act({
 			'order_lines.update': [
-				{ target: yield* t.at('order_lines', own.line), set: { quantity: '1000' } }
+				{ target: yield* t.target('order_lines', own.line), set: { quantity: '1000' } }
 			]
 		})
-	);
+	).of('order_lines');
 	if (confirmOrder) yield* confirm(t, own.order);
 	return { sales, own };
 });

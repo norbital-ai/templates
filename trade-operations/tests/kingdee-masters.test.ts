@@ -1,7 +1,6 @@
 import { expect, layer } from '@effect/vitest';
 import { Effect } from 'effect';
 import type { Json } from '@norbital-ai/fuselage';
-import { committed } from './kit.js';
 import {
 	Ledger,
 	kingdeeCatalogue,
@@ -10,6 +9,7 @@ import {
 	type KingdeeRecords
 } from './kingdee-fixture.js';
 import { firstRow, fixtureId } from './test-runtime.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 /** One master's contact columns as the `contacts` projection reads them: a customer's, or a supplier's. */
 const master = (
@@ -71,9 +71,8 @@ layer(masters, { excludeTestServices: true })('Kingdee masters', (it) => {
 				const customer = yield* partyOf('101');
 				const supplier = yield* partyOf('201');
 				committed(
-					'contacts',
 					yield* as.act({ 'contacts.create': [{ party: customer, name: 'Local buyer' }] })
-				);
+				).of('contacts');
 				const read = (party: typeof customer) =>
 					as
 						.query({
@@ -211,19 +210,18 @@ layer(masters, { excludeTestServices: true })('Kingdee masters', (it) => {
 
 				// Finance marks supplier as a related party, but cannot touch Kingdee-mirrored fields.
 				committed(
-					'parties',
 					yield* finance.act({
 						'parties.update': [
-							{ target: yield* t.at('parties', supplier.id), set: { related_party: true } }
+							{ target: yield* t.target('parties', supplier.id), set: { related_party: true } }
 						]
 					})
-				);
+				).of('parties');
 				expect(yield* readParty('201')).toMatchObject({ related_party: true });
 				expect(
 					yield* Effect.flip(
 						finance.act({
 							'parties.update': [
-								{ target: yield* t.at('parties', customer.id), set: { name: 'Edited' } }
+								{ target: yield* t.target('parties', customer.id), set: { name: 'Edited' } }
 							]
 						})
 					)
@@ -235,7 +233,7 @@ layer(masters, { excludeTestServices: true })('Kingdee masters', (it) => {
 						yield* Effect.flip(
 							actor.act({
 								'parties.update': [
-									{ target: yield* t.at('parties', customer.id), set: { related_party: true } }
+									{ target: yield* t.target('parties', customer.id), set: { related_party: true } }
 								]
 							})
 						)

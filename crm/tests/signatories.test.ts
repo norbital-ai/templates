@@ -1,6 +1,7 @@
 import { expect, it } from '@effect/vitest';
-import { workspace, recordOf, wireAct, targetOf } from './workspace.js';
+import { workspace, wireAct, recordAt } from './workspace.js';
 import { Effect } from 'effect';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 it.live('a signatory must be a contact of the customer or job it signs for, one per customer', () =>
 	Effect.gen(function* () {
@@ -10,8 +11,14 @@ it.live('a signatory must be a contact of the customer or job it signs for, one 
 			'companies.create': [{ name: 'Mine' }, { name: 'Other' }]
 		});
 		if (customers.kind !== 'committed') throw new Error(JSON.stringify(customers));
-		const mine = recordOf(customers.records, 'companies', 0).id;
-		const other = recordOf(customers.records, 'companies', 1).id;
+		const mine = recordAt(
+			customers.records.filter((record) => record.model === 'companies'),
+			0
+		).id;
+		const other = recordAt(
+			customers.records.filter((record) => record.model === 'companies'),
+			1
+		).id;
 		const outsider = yield* admin.act({
 			'contacts.create': [
 				{
@@ -20,8 +27,7 @@ it.live('a signatory must be a contact of the customer or job it signs for, one 
 				}
 			]
 		});
-		if (outsider.kind !== 'committed') throw new Error(JSON.stringify(outsider));
-		const contact = recordOf(outsider.records, 'contacts').id;
+		const contact = committed(outsider).of('contacts').id;
 		expect(
 			yield* Effect.flip(
 				wireAct(t, t.admin, 'contacts.create', [{ full_name: 'Nobody', company_signatory: true }])
@@ -30,7 +36,7 @@ it.live('a signatory must be a contact of the customer or job it signs for, one 
 		expect(
 			(yield* admin.act({
 				'contacts.update': [
-					{ target: yield* targetOf(t, 'contacts', contact), set: { company_signatory: true } }
+					{ target: yield* t.target('contacts', contact), set: { company_signatory: true } }
 				]
 			})).kind
 		).toBe('committed');

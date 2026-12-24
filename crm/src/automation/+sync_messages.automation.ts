@@ -12,8 +12,7 @@ import {
 	messageImportWhere,
 	newestOf,
 	selectBatch,
-	skipRacedWrite,
-	writeKey
+	skipRacedWrite
 } from '../lib/message-import.js';
 import { readClassifier } from '../lib/classifier.js';
 
@@ -222,7 +221,11 @@ export default automation({
 		const written = trigger.kind === 'system' && trigger.cause === 'write' ? trigger : null;
 		/** The messages just captured; null files the backlog (a larger or mixed burst, a changed connection, a start). */
 		const captured =
-			written?.model === 'sys_message' && !written.overflow ? [...written.records] : null;
+			written === null ||
+			written.overflow ||
+			written.changes.some(({ model }) => model !== 'sys_message')
+				? null
+				: written.changes.flatMap((change) => (change.model === 'sys_message' ? [change.id] : []));
 		const watermark =
 			captured !== null
 				? 0
@@ -245,7 +248,7 @@ export default automation({
 						}
 					};
 		if (messages.length === 0) {
-			if (filing !== null) yield* ctx.act(filing, writeKey(ctx.trigger.id, 'filed', [through]));
+			if (filing !== null) yield* ctx.act(filing);
 			if (more) yield* ctx.schedule('sync_messages', input, { key: 'crm-message-sync-backlog' });
 			return;
 		}
@@ -340,13 +343,10 @@ export default automation({
 			// the import selection may change after this run read it: that batch is skipped, not the run
 			const outcome = yield* skipRacedWrite(
 				// the watermark moves with the messages it passes, or not at all
-				ctx.act(
-					{
-						...(creates.length > 0 ? { 'activities.create': creates } : {}),
-						...(filing ?? {})
-					},
-					writeKey(ctx.trigger.id, 'captured', [through, ...messageIds])
-				)
+				ctx.act({
+					...(creates.length > 0 ? { 'activities.create': creates } : {}),
+					...(filing ?? {})
+				})
 			);
 			raced = outcome === null;
 			if (outcome !== null) {
@@ -391,10 +391,7 @@ export default automation({
 						});
 					}
 					if (voiceUpdates.length > 0) {
-						yield* ctx.act(
-							{ 'activities.update': voiceUpdates },
-							writeKey(ctx.trigger.id, 'heard', voiceUpdates)
-						);
+						yield* ctx.act({ 'activities.update': voiceUpdates });
 					}
 				}
 			}

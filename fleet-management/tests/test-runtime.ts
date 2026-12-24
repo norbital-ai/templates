@@ -17,26 +17,14 @@ export function fixtureId<const C extends ModelTarget>(model: C, value: string):
 	return Schema.decodeUnknownSync(id_of(model))(value);
 }
 
-/** Finds a committed record by model name and returns its branded ID and revision. */
+/** The `index`th record of `model` an act wrote; the first is the kit's `committed(answer).of(model)`. */
 export function recordOf<const C extends ModelTarget>(
 	records: readonly { readonly model: string; readonly id: string; readonly revision: number }[],
 	model: C,
-	index = 0
+	index: number
 ): { readonly id: Id<C>; readonly revision: number } {
 	const matches = records.filter((r) => r.model === model);
 	const hit = matches[index];
 	if (hit === undefined) throw new Error(`Missing committed record ${model}[${index}]`);
 	return { id: fixtureId(model, hit.id), revision: hit.revision };
-}
-
-/** Extracts rows from a TestWorkspace query answer for one model. */
-export function rowsOf(
-	answer: Readonly<Record<string, unknown>>,
-	model: string
-): readonly Readonly<Record<string, unknown>>[] {
-	const entry = answer[model];
-	if (entry !== null && typeof entry === 'object' && 'rows' in entry && Array.isArray(entry.rows)) {
-		return entry.rows;
-	}
-	throw new Error(`Expected rows for model '${model}'`);
 }

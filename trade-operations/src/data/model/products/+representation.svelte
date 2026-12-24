@@ -1,10 +1,9 @@
 <script lang="ts">
+	import { Decimal, PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal } from 'effect';
 	import { Chart, EmptyState, Field, RecordForm, Section, type RecordView } from '@norbital-ai/ui';
 	import { Bound, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
-	import { fixedDecimal } from '../../../lib/purchase-listing.js';
-	import { addDays } from '../../../lib/quantities.js';
 	import { displayUnit, shownPrice } from '../../../lib/unit-display.js';
 	let {
 		view,
@@ -27,7 +26,7 @@
 									direction: { eq: 'sales' },
 									linked: { eq: true },
 									voided: { eq: false },
-									ordered_on: { gte: addDays(day.today, -365) }
+									ordered_on: { gte: PlainDate.addDays(day.today, -365) }
 								}
 							}
 						},
@@ -50,7 +49,7 @@
 								currency,
 								display_unit: displayUnit(unit, ctx.locale),
 								sold_price: shownPrice(
-									fixedDecimal(BigDecimal.divideUnsafe(BigDecimal.fromStringUnsafe(net), goods), 8),
+									Decimal.text(BigDecimal.divideUnsafe(BigDecimal.fromStringUnsafe(net), goods), 8),
 									unit,
 									currency
 								),

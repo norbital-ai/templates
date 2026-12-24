@@ -63,11 +63,11 @@ export default sync('pricing_floors', 'price_book', {
 				product &&
 				(product.source_number === product_code || product.external_code === product_code);
 			const message = ambiguous
-				? 'More than one product matches this code in this ledger. Add its Kingdee item ID.'
+				? 'errors.price_book.product_ambiguous'
 				: !codeMatches
-					? 'No active product matches this code and item ID in this ledger.'
+					? 'errors.price_book.product_item_unknown'
 					: !product.unit || unitRatio(floor.unit, product.unit) === null
-						? 'Use a unit compatible with the product’s base unit.'
+						? 'errors.price_book.unit_incompatible'
 						: null;
 			if (!message && product)
 				return [
@@ -75,9 +75,9 @@ export default sync('pricing_floors', 'price_book', {
 				];
 			findings.push({
 				at: $at,
-				field: codeMatches && !ambiguous ? 'Unit' : 'Product code',
+				field: codeMatches && !ambiguous ? 'unit' : 'product_code',
 				severity: 'refuse',
-				message: message ?? 'No active product matches this code in this ledger.'
+				message: message ?? 'errors.price_book.product_unknown'
 			});
 			return [];
 		});

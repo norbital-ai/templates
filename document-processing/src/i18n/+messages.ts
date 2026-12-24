@@ -213,13 +213,14 @@ export default messages({
 	'models.documents.syncs.values.schema.fields.corrected': 'Corrected',
 	'models.documents.syncs.values.schema.fields.file': 'File',
 	'models.documents.syncs.values.schema.fields.page': 'Page',
+	'models.documents.syncs.values.label': 'Values',
+	'models.documents.syncs.report.label': 'Report',
 
 	'models.source_files.label': 'Files',
 	'models.source_files.singular': 'File',
 	'models.source_files.description':
 		'One file of a document: a PDF, photo, scan, spreadsheet, Word or text file.',
 	'models.source_files.fields.title': 'Name',
-	'models.source_files.fields.file': 'File',
 	'models.source_files.fields.document_id': 'Document',
 
 	'models.document_types.label': 'Document types',
@@ -227,10 +228,6 @@ export default messages({
 	'models.document_types.description':
 		'One version of a kind of document: the values read from it and the checks made on them. Published versions never change.',
 	'models.document_types.fields.title': 'Document type',
-	'models.document_types.fields.key': 'Key',
-	'models.document_types.fields.name': 'Name',
-	'models.document_types.fields.version': 'Version',
-	'models.document_types.fields.status': 'Status',
 	'models.document_types.fields.status.draft': 'Draft',
 	'models.document_types.fields.status.published': 'Published',
 	'models.document_types.fields.sections': 'Values to read',
@@ -247,8 +244,6 @@ export default messages({
 	'models.lookup_tables.singular': 'Lookup table',
 	'models.lookup_tables.description':
 		'A list documents are checked against: approved suppliers, agreed prices, limits in a specification.',
-	'models.lookup_tables.fields.key': 'Key',
-	'models.lookup_tables.fields.name': 'Name',
 	'models.lookup_tables.fields.description': 'What it lists',
 	'models.lookup_tables.help.key': 'A short name checks use. It cannot change.',
 
@@ -282,6 +277,7 @@ export default messages({
 	'errors.value_refused': '{name} cannot hold that value.',
 	'errors.too_long': 'The files are too long to read at once. Split them into several documents.',
 	'errors.export_only': 'Documents are added from their files, not from a sheet.',
+	'errors.entries_figures': 'Write the figures as name=value; name=value.',
 	'errors.type_empty': 'Add the values to read. {name}',
 	'errors.type_key': 'Two values share the key “{name}”, or it is not lower-case letters.',
 	'errors.type_choices': 'Give {name} its choices.',

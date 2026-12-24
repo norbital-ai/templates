@@ -37,7 +37,6 @@ export function orderFloors(ctx: PageContext, order: () => PricedOrder | null) {
 				}
 			: null
 	);
-	// fuselage-check:allow page-read-waterfall -- the floors are of the warehouse's region, which only its own read names
 	const floorsRead = $derived(scope ? ctx.query(orderFloorsRead(scope)) : null);
 	const book = $derived.by((): FloorBook | null => {
 		if (!priced?.products || !regionRead?.current) return null;

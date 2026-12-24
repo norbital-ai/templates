@@ -3,10 +3,11 @@ import { Context, Effect, Exit, Layer, Schema } from 'effect';
 import { expect, layer } from '@effect/vitest';
 import { DatabaseRequest, type DatabaseResult } from '@norbital-ai/fuselage/engine';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
-import { committed, workspace, PROBE_NET30 } from './kit.js';
+import { workspace, PROBE_NET30 } from './kit.js';
 import { kingdeeCatalogue, kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
 
 import { kingdeeIntegrationRead } from '../src/integration/kingdee/connection-status.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 const first = fixtureId('sys_integration', 'kingdee');
 type Source = (request: DatabaseRequest) => Effect.Effect<DatabaseResult, FacilityFailure>;
@@ -19,11 +20,10 @@ const ledgers = Effect.fnUntraced(function* () {
 	};
 	const t = yield* workspace();
 	const second = committed(
-		'sys_integration',
 		yield* (yield* t.as(t.admin)).act({
 			'sys_integration.create': [{ integration: 'kingdee', name: 'Second ledger' }]
 		})
-	);
+	).of('sys_integration').id;
 	const routes = new Map<string, Source>([
 		[first, sources.first.request],
 		[second, sources.second.request]
@@ -86,7 +86,6 @@ layer(Layer.effect(Ledgers, ledgers()), { excludeTestServices: true })(
 						})).parties.rows
 					);
 					const order = committed(
-						'orders',
 						yield* (yield* t.as(t.admin)).act({
 							'orders.create': [
 								{
@@ -97,7 +96,7 @@ layer(Layer.effect(Ledgers, ledgers()), { excludeTestServices: true })(
 								}
 							]
 						})
-					);
+					).of('orders').id;
 					expect(
 						yield* Effect.flip(
 							(yield* t.as(t.admin)).act({

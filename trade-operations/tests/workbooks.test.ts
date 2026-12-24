@@ -2,7 +2,7 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { sameDecimal } from './test-runtime.js';
 import { Effect, Schema } from 'effect';
 import { expect, layer } from '@effect/vitest';
-import { draft, shared, Trade, type T, NET60 } from './kit.js';
+import { draft, shared, Trade, type T, NET60, PRODUCT } from './kit.js';
 
 const orderHeader = [
 	'Order number',
@@ -172,8 +172,21 @@ layer(shared(), { excludeTestServices: true })('workbooks', (test) => {
 				Currency: 'SGD',
 				'Payment terms': 'NET99'
 			});
+			// a problem is kept in English and by its key, which each reader's own language reads
 			expect(yield* load([unknown])).toMatchObject([
-				{ state: 'succeeded', output: { applied: false, findings: [{ field: 'Payment terms' }] } }
+				{
+					state: 'succeeded',
+					output: {
+						applied: false,
+						findings: [
+							{
+								field: 'payment_terms',
+								message: 'No Kingdee settlement method has this code in the party’s ledger.',
+								i18n: { key: 'errors.order_sheet.payment_terms_unknown' }
+							}
+						]
+					}
+				}
 			]);
 		})
 	);
@@ -335,6 +348,61 @@ layer(shared(), { excludeTestServices: true })('workbooks', (test) => {
 			const exported = yield* exportRun(t)('commission_rules');
 			expect(exported.text).toContain('quantity * rule.fixed_rate');
 			expect(exported.text).toContain('0.25');
+		})
+	);
+
+	test.effect('exports the price book as its import reads it back', () =>
+		Effect.gen(function* () {
+			const t = yield* Trade;
+			const as = yield* t.as(t.admin);
+			const { products } = yield* as.query({
+				products: {
+					where: { id: { eq: PRODUCT } },
+					fields: ['source', 'external_code', 'source_number', 'unit']
+				}
+			});
+			const [product] = products.rows;
+			if (!product?.unit) throw new Error('Fixture product required');
+			yield* as.act({
+				'pricing_floors.create': [
+					{
+						product: PRODUCT,
+						group_code: 'BOOK',
+						currency: 'SGD',
+						effective_on: PlainDate.make('2026-11-01'),
+						unit: product.unit,
+						floor_price: '15',
+						tax_inclusive: false,
+						tax_rate: '0'
+					}
+				]
+			});
+			const run = yield* as.sync_control('pricing_floors', 'price_book', {
+				mode: 'export',
+				to: 'csv'
+			});
+			if (run.kind !== 'committed') throw new Error(JSON.stringify(run));
+			yield* t.run_due();
+			const lines = (yield* readExport(t)(run.output.id)).text.split('\r\n');
+			expect(lines[0]).toBe(
+				'Ledger ID,Product code,Kingdee item ID,Book revision,Warehouse region,Effective date,Currency,Unit,Floor price,Tax inclusive,Tax rate (%)'
+			);
+			// every floor with what names its product and its revision, which the rows in view do not hold
+			expect(lines).toContain(
+				[
+					product.source,
+					product.source_number || product.external_code,
+					product.external_code,
+					1,
+					'BOOK',
+					'2026-11-01',
+					'SGD',
+					product.unit,
+					15,
+					false,
+					0
+				].join(',')
+			);
 		})
 	);
 });

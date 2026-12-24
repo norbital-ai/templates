@@ -1,7 +1,7 @@
-import { PlainDate, type ReadAnswer, type Row } from '@norbital-ai/fuselage';
+import { Decimal, PlainDate, type ReadAnswer, type Row } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import { unitRatio } from './commercial.js';
-import { currencyDigits, fixedDecimal } from './purchase-listing.js';
+import { currencyDigits } from './purchase-listing.js';
 import { displayUnit, qtyToDisplay } from './unit-display.js';
 
 /** The oldest day of each age group; older stock is `over_180`, and a lot without a receipt is `unknown`. */
@@ -72,7 +72,7 @@ export function stockAging(
 				currency: price?.currency ?? null,
 				value:
 					price && ratio
-						? fixedDecimal(
+						? Decimal.text(
 								BigDecimal.multiply(
 									BigDecimal.multiply(BigDecimal.fromStringUnsafe(lot.on_hand), ratio),
 									BigDecimal.fromStringUnsafe(price.unit_cost)
@@ -92,7 +92,7 @@ export function stockAging(
 export type StockAgingRow = ReturnType<typeof stockAging>[number];
 
 const total = (amounts: readonly (string | null)[], digits: number) =>
-	fixedDecimal(
+	Decimal.text(
 		BigDecimal.sumAll(amounts.map((amount) => BigDecimal.fromStringUnsafe(amount ?? '0'))),
 		digits
 	);

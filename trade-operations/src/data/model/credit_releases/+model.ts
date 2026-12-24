@@ -176,7 +176,6 @@ export default model('credit_releases', {
 	create: {
 		fields: { exclude: APPROVAL_FIELDS },
 		effect: function* (changes, ctx) {
-			if (ctx.event.kind !== 'write') return;
 			yield* noteReleases(
 				ctx,
 				changes.flatMap(({ after }): readonly CreditNews[] =>
@@ -255,7 +254,6 @@ export default model('credit_releases', {
 			return sets;
 		},
 		effect: function* (changes, ctx) {
-			if (ctx.event.kind !== 'write') return;
 			yield* noteReleases(
 				ctx,
 				changes.flatMap(({ before, after }): readonly CreditNews[] => {

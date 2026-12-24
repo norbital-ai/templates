@@ -7,10 +7,9 @@ import { BigDecimal } from 'effect';
 import { restatedDays } from '../src/integration/kingdee/stock-days.js';
 import { dayFigures, rowDays, type Books } from '../src/lib/delivery-board.js';
 import { datedAhead, project, supplyPoints, type OrderLine } from '../src/lib/projection.js';
-import { addDays } from '../src/lib/quantities.js';
 
 const START = PlainDate.make('2026-10-01');
-const on = (day: number) => addDays(START, day);
+const on = (day: number) => PlainDate.addDays(START, day);
 /** Days checked past the last one anything is dated. */
 const LAST = 60;
 const ROUNDS = 60;

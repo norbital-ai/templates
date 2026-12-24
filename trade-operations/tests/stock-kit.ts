@@ -3,8 +3,9 @@ import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { feeds } from '../src/integration/kingdee/connection-status.js';
 import { businessRows } from './business-source.js';
-import { CUSTOMER, NET30, PRODUCT, SUPPLIER, committed, type T } from './kit.js';
+import { CUSTOMER, NET30, PRODUCT, SUPPLIER, type T } from './kit.js';
 import { fixtureId } from './test-runtime.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 export const WEST = fixtureId('warehouses', '019b76dc-6d20-7000-9891-d6e4d7d9cd57');
 export const TODAY = PlainDate.make('2026-10-10');
@@ -94,4 +95,4 @@ export type Actor = Effect.Success<ReturnType<typeof seller>>;
 export const place = (as: Actor, ...order: Parameters<typeof orderOf>) =>
 	as
 		.act({ 'orders.create': [orderOf(...order)] })
-		.pipe(Effect.map((outcome) => committed('orders', outcome)));
+		.pipe(Effect.map((outcome) => committed(outcome).of('orders').id));

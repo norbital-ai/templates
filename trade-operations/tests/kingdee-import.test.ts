@@ -3,9 +3,9 @@ import { Effect, Schema } from 'effect';
 import { expect, layer } from '@effect/vitest';
 import { randomUUID } from 'node:crypto';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
-import { committed } from './kit.js';
 import { Ledger, kingdeeDraft, kingdeeSale, ledger } from './kingdee-fixture.js';
 import { sameDecimal } from './test-runtime.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 /** The next read of Kingdee's order window drops, as a connection would mid-discovery. */
 let interruptWindow = false;
@@ -135,13 +135,12 @@ layer(interruptible, { excludeTestServices: true })('a Kingdee-created SO', (it)
 				const line = order.lines[0];
 				if (!line) throw new Error('Imported line required');
 				committed(
-					'order_lines',
 					yield* s.as.act({
 						'order_lines.update': [
-							{ target: yield* s.t.at('order_lines', line.id), set: { quantity: '12' } }
+							{ target: yield* s.t.target('order_lines', line.id), set: { quantity: '12' } }
 						]
 					})
-				);
+				).of('order_lines');
 				yield* s.t.deliver();
 				expect(s.fixture.tables.SEOrder?.filter((row) => row.uuid === s.uuid)).toHaveLength(1);
 				expect(s.fixture.tables.SEOrder?.find((row) => row.uuid === s.uuid)?.version).toBe('001');
@@ -270,13 +269,12 @@ layer(interruptible, { excludeTestServices: true })('a Kingdee-created SO', (it)
 					(row) => row.fid !== s.fid
 				);
 				committed(
-					'order_lines',
 					yield* s.as.act({
 						'order_lines.update': [
-							{ target: yield* s.t.at('order_lines', line.id), set: { quantity: '15' } }
+							{ target: yield* s.t.target('order_lines', line.id), set: { quantity: '15' } }
 						]
 					})
-				);
+				).of('order_lines');
 				yield* s.t.deliver();
 				expect(s.fixture.tables.SEOrder?.some((row) => row.uuid === s.uuid)).toBe(false);
 			})

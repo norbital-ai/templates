@@ -32,7 +32,7 @@ export default sync('lookup_entries', 'entries', {
 					at: $at,
 					field: 'attributes',
 					severity: 'refuse',
-					message: 'Write the figures as name=value; name=value.'
+					message: 'errors.entries_figures'
 				});
 				return [];
 			}

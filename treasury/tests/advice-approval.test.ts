@@ -109,7 +109,7 @@ it.layer(
 				const advice = created.records[0];
 				if (advice === undefined) throw new Error('Missing advice.');
 				const document = Schema.decodeUnknownSync(id_of('bank_document'))(advice.id);
-				expect((yield* t.run_due()).failed).toEqual([]);
+				yield* t.run_due();
 				const readLine = () =>
 					treasury
 						.query({
@@ -181,14 +181,14 @@ it.layer(
 						}
 					]
 				});
-				expect((yield* t.run_due()).failed).toEqual([]);
+				yield* t.run_due();
 				const corrected = yield* readLine();
 				if (corrected?.$approval === undefined) throw new Error('Missing resubmitted approval.');
 				expect(corrected.$approval.request_id).not.toBe(held.$approval.request_id);
 				expect(corrected.settled_interest).toBe('431');
 				yield* treasury.approvals.decide(corrected.$approval.request_id, { decision: 'approve' });
 				expect((yield* readLine())?.$approval).toBeUndefined();
-				expect((yield* t.run_due()).failed).toEqual([]);
+				yield* t.run_due();
 			})
 	);
 
@@ -239,7 +239,7 @@ it.layer(
 				Effect.map(Schema.decodeUnknownSync(LinePage)),
 				Effect.map((answer) => answer.drawdown.rows[0])
 			);
-		expect((yield* t.run_due()).failed).toEqual([]);
+		yield* t.run_due();
 		const advice = yield* asked;
 		if (advice === undefined) throw new Error('Missing advice.');
 		expect(advice).toMatchObject({ read_status: 'checked', drawdown: line });
@@ -262,7 +262,7 @@ it.layer(
 					{ target, set: { extracted: { ...extracted('BILL-0001'), interest_amount: '430.56' } } }
 				]
 			});
-			expect((yield* t.run_due()).failed).toEqual([]);
+			yield* t.run_due();
 			expect(yield* readLine).toMatchObject({
 				status: 'settled',
 				settled_interest: '430.56',
@@ -284,7 +284,7 @@ it.layer(
 				},
 				Schema.Unknown
 			);
-			expect((yield* t.run_due()).failed).toEqual([]);
+			yield* t.run_due();
 			expect(yield* readLine).toMatchObject({ status: 'settled' });
 			expect(yield* asked).toBeUndefined();
 		})
@@ -328,7 +328,7 @@ it.layer(
 							Effect.map(Schema.decodeUnknownSync(DocumentPage)),
 							Effect.map((answer) => answer.bank_document.rows[0])
 						);
-				expect((yield* t.run_due()).failed).toEqual([]);
+				yield* t.run_due();
 				const ambiguous = yield* read();
 				expect(ambiguous).toMatchObject({ drawdown: null, read_status: 'checked' });
 				expect(ambiguous?.$approval).toBeUndefined();
@@ -345,7 +345,7 @@ it.layer(
 					]
 				});
 				expect(yield* read()).toMatchObject({ read_status: 'uploaded', extracted: null });
-				expect((yield* t.run_due()).failed).toEqual([]);
+				yield* t.run_due();
 				const reread = yield* read();
 				expect(reread).toMatchObject({
 					drawdown: null,
@@ -358,7 +358,7 @@ it.layer(
 						{ target: { id, revision: reread.revision }, set: { read_status: 'uploaded' } }
 					]
 				});
-				expect((yield* t.run_due()).failed).toHaveLength(1);
+				expect((yield* Effect.flip(t.run_due())).runs).toHaveLength(1);
 				expect(yield* read()).toMatchObject({ read_status: 'failed', extracted: null });
 			})
 	);

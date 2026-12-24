@@ -1,7 +1,5 @@
-import type { PlainDate, Row } from '@norbital-ai/fuselage';
 import { BigDecimal, Predicate, Result } from 'effect';
-import { compile, context, evaluate, formula } from '@norbital-ai/fuselage';
-import { addDays } from './quantities.js';
+import { compile, context, evaluate, formula, PlainDate, type Row } from '@norbital-ai/fuselage';
 
 export const DEFAULT_COMMISSION_EXPRESSION =
 	'basis_quantity * (rule.fixed_rate + max(spread, 0) * rule.spread_pct / 100)';
@@ -194,7 +192,7 @@ export const commissionVersions = <R extends Pick<CommissionRule, 'effective_on'
 					active && effective_on > rule.effective_on ? [effective_on] : []
 				)
 				.toSorted()[0];
-			const until = next === undefined ? null : addDays(next, -1);
+			const until = next === undefined ? null : PlainDate.addDays(next, -1);
 			return {
 				rule,
 				until,

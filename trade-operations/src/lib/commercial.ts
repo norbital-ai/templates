@@ -1,5 +1,6 @@
 import { BigDecimal, Effect, Option, Schema } from 'effect';
 import {
+	Decimal,
 	sha256_hex,
 	type Id,
 	type ReadAnswer,
@@ -8,7 +9,7 @@ import {
 	type Row
 } from '@norbital-ai/fuselage';
 import { validUntil } from './contract-terms.js';
-import { currencyDigits, fixedDecimal } from './purchase-listing.js';
+import { currencyDigits } from './purchase-listing.js';
 import { KILOGRAMS, TONNES } from './unit-display.js';
 
 /** Decimal text as the numeric literal `Intl.NumberFormat` formats at full precision; anything else throws. */
@@ -114,7 +115,7 @@ export function snapshot(
 	const tax = BigDecimal.sumAll(lines.map((l) => BigDecimal.fromStringUnsafe(l.tax)));
 	const total = BigDecimal.sumAll(lines.map((l) => BigDecimal.fromStringUnsafe(l.total)));
 	/** At its own scale, as plain digits. */
-	const plain = (value: BigDecimal.BigDecimal) => fixedDecimal(value, value.scale);
+	const plain = (value: BigDecimal.BigDecimal) => Decimal.text(value, value.scale);
 	return {
 		order_id: order.id,
 		warehouse: order.warehouse ?? '',

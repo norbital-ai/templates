@@ -39,7 +39,7 @@ export default model('order_changes', {
 				.toSorted((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
 			const [first] = changes;
 			// an order deleted for good takes its changes with it: its own deletion is told
-			if (!first || ctx.event.kind !== 'write') return;
+			if (!first) return;
 			const ids = [...new Set(changes.flatMap(({ order }) => order ?? []))];
 			const { orders, sys_user, sys_team } = yield* ctx.query({
 				orders: {

@@ -14,7 +14,6 @@ import {
 	messageImportAllows,
 	messageImportWhere,
 	skipRacedWrite,
-	writeKey,
 	type MessageImportWhere
 } from '../lib/message-import.js';
 import { matchContact, groupParticipantHandles, conversationId } from '../lib/conversations.js';
@@ -468,39 +467,32 @@ export default automation({
 		if (excluded.rows.length > 0)
 			raced =
 				(yield* skipRacedWrite(
-					ctx.act(
-						{
-							'activities.update': excluded.rows.map((row) => ({
-								target: { id: row.id, revision: row.revision },
-								set: {
-									classification: before.classification,
-									classified_by: before.classified_by,
-									reason: before.reason,
-									classified_at: ctx.now
-								}
-							}))
-						},
-						writeKey(ctx.trigger.id, 'excluded', excluded.rows)
-					)
+					ctx.act({
+						'activities.update': excluded.rows.map((row) => ({
+							target: { id: row.id, revision: row.revision },
+							set: {
+								classification: before.classification,
+								classified_by: before.classified_by,
+								reason: before.reason,
+								classified_at: ctx.now
+							}
+						}))
+					})
 				)) === null;
 		if (admitted.rows.length > 0)
 			raced =
 				(yield* skipRacedWrite(
-					ctx.act(
-						{
-							'activities.update': admitted.rows.map((row) => ({
-								target: { id: row.id, revision: row.revision },
-								set: {
-									classification: 'pending',
-									classified_by: null,
-									classified_at: null,
-									reason:
-										'Inside the connection’s import start. Automatic classification will retry.'
-								}
-							}))
-						},
-						writeKey(ctx.trigger.id, 'admitted', admitted.rows)
-					)
+					ctx.act({
+						'activities.update': admitted.rows.map((row) => ({
+							target: { id: row.id, revision: row.revision },
+							set: {
+								classification: 'pending',
+								classified_by: null,
+								classified_at: null,
+								reason: 'Inside the connection’s import start. Automatic classification will retry.'
+							}
+						}))
+					})
 				)) === null || raced;
 		const moreBoundary =
 			excluded.rows.length === ROUTING_LIMITS.messages ||
@@ -852,19 +844,12 @@ export default automation({
 			importable.length === 0
 				? undefined
 				: yield* skipRacedWrite(
-						ctx.act(
-							{
-								'activities.update': importable.map(({ item, route: { kind, ...set } }) => ({
-									target: { id: item.id, revision: item.revision },
-									set: { ...set, classified_at: ctx.now }
-								}))
-							},
-							writeKey(
-								ctx.trigger.id,
-								'routed',
-								importable.map(({ item }) => [item.id, item.revision])
-							)
-						)
+						ctx.act({
+							'activities.update': importable.map(({ item, route: { kind, ...set } }) => ({
+								target: { id: item.id, revision: item.revision },
+								set: { ...set, classified_at: ctx.now }
+							}))
+						})
 					);
 		if (written === null) raced = true;
 		const actionable: ActionableMessage[] =
@@ -950,20 +935,17 @@ export default automation({
 				})).activities.rows;
 				if (current.length > 0) {
 					yield* skipRacedWrite(
-						ctx.act(
-							{
-								'activities.update': current.map((row) => ({
-									target: { id: row.id, revision: row.revision },
-									set: {
-										classification: 'pending' as const,
-										classified_by: 'model' as const,
-										classified_at: ctx.now,
-										reason: intakeFailure
-									}
-								}))
-							},
-							writeKey(ctx.trigger.id, 'reopened', current)
-						)
+						ctx.act({
+							'activities.update': current.map((row) => ({
+								target: { id: row.id, revision: row.revision },
+								set: {
+									classification: 'pending' as const,
+									classified_by: 'model' as const,
+									classified_at: ctx.now,
+									reason: intakeFailure
+								}
+							}))
+						})
 					);
 				}
 			}

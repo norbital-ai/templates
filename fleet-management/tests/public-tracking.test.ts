@@ -5,7 +5,8 @@ import { Effect, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
 import { Instant } from '@norbital-ai/fuselage';
-import { recordOf, workspace as acquireWorkspace } from './test-runtime.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
+import { workspace as acquireWorkspace } from './test-runtime.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -34,7 +35,7 @@ it.effect(
 				'routes.create': [
 					{
 						title: 'Tracking Run',
-						vehicle_id: recordOf(vehicle.records, 'vehicles').id,
+						vehicle_id: committed(vehicle).of('vehicles').id,
 						origin_name: 'Depot',
 						origin_location: { lat: 1.32, lng: 103.64 },
 						destination_name: 'Harbourfront',
@@ -44,8 +45,7 @@ it.effect(
 					}
 				]
 			});
-			if (route.kind !== 'committed') throw new Error('Route failed');
-			const routeId = recordOf(route.records, 'routes').id;
+			const routeId = committed(route).of('routes').id;
 			const deliveries = yield* dispatcher.act({
 				'deliveries.create': [
 					{
@@ -90,7 +90,7 @@ it.effect(
 			const edit = yield* anonymous
 				.act({
 					'deliveries.update': [
-						{ target: recordOf(deliveries.records, 'deliveries'), set: { notes: 'Seen' } }
+						{ target: committed(deliveries).of('deliveries'), set: { notes: 'Seen' } }
 					]
 				})
 				.pipe(Effect.flip);
@@ -123,7 +123,7 @@ it.effect(
 			const proven = yield* dispatcher.act({
 				'deliveries.update': [
 					{
-						target: recordOf(deliveries.records, 'deliveries'),
+						target: committed(deliveries).of('deliveries'),
 						set: {
 							status: 'delivered',
 							recipient_name: 'A. Receiver',

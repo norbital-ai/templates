@@ -1,19 +1,15 @@
 import { PlainDate } from '@norbital-ai/fuselage';
 import { expect, it } from '@effect/vitest';
-import type { NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
+import { committed, held, type Caller } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import catalogue from '../src/i18n/+messages.js';
 import { businessRows } from './business-source.js';
 import { commissionRule, commissionSale, WEST } from './commission-kit.js';
-import { bindKingdeeOwner, committed, workspace, type T } from './kit.js';
+import { bindKingdeeOwner, workspace, type T } from './kit.js';
 import { setKingdeeOrder, sourceOrder, sourcePayment, sourceTransaction } from './synced-kit.js';
-import { fixtureId, type Typed } from './test-runtime.js';
+import { fixtureId } from './test-runtime.js';
 
-const held = (outcome: NativeActAnswer) => {
-	if (outcome.kind !== 'pending_approval') throw new Error(JSON.stringify(outcome));
-	return outcome.request_id;
-};
-type Reader = Pick<Typed, 'query'>;
+type Reader = Pick<Caller, 'query'>;
 const runsOf = (as: Reader) =>
 	Effect.map(
 		as.query({
@@ -78,8 +74,12 @@ type Start = { kind?: 'monthly' | 'off_cycle'; month?: PlainDate };
 /** Lets everything that is due finish: what a change starts, a minute after it, and every step that follows. */
 const quiet = Effect.fnUntraced(function* (t: T) {
 	for (let step = 0; step < 60; step++) {
-		const { failed } = yield* t.run_due();
-		const stopped = failed.find(({ automation }) => automation === 'commission_run');
+		// a run of commission may refuse to go on; any other run that fails still fails the test
+		const stopped = yield* Effect.catchTag(Effect.as(t.run_due(), null), 'RunsFailed', (failed) =>
+			failed.runs.every(({ automation }) => automation === 'commission_run')
+				? Effect.succeed(failed.runs[0] ?? null)
+				: Effect.fail(failed)
+		);
 		if (stopped) return stopped.error;
 		if (yield* t.quiet('commission_run')) return 'prepared';
 		t.clock.advance('20s');
@@ -87,14 +87,15 @@ const quiet = Effect.fnUntraced(function* (t: T) {
 	throw new Error('The run never finished');
 });
 /** Starts a run and lets every step of it finish. */
-const prepare = Effect.fnUntraced(function* (t: T, as: Typed, input: Start) {
+const prepare = Effect.fnUntraced(function* (t: T, as: Caller, input: Start) {
 	yield* quiet(t);
 	yield* as.run('commission_run', input, Schema.Json);
 	return yield* quiet(t);
 });
 /** One salesperson's order with an invoice of 15 October for each of `refs`: 500 kg, SGD 1,000, worth 105 of commission. */
 const october = Effect.fnUntraced(function* () {
-	const t = yield* workspace();
+	// no Kingdee answers here: a batch's write to it would fail each time it is tried
+	const t = yield* workspace({ links: null });
 	yield* commissionRule(t);
 	const { sales, own } = yield* commissionSale(t);
 	yield* bindKingdeeOwner(t, fixtureId('sys_user', sales.id));
@@ -153,11 +154,10 @@ const october = Effect.fnUntraced(function* () {
 	const close = Effect.fnUntraced(function* () {
 		const run = (yield* runsOf(manager)).at(-1);
 		if (!run) throw new Error('Expected a run');
-		const target = yield* t.at('commission_runs', run.id);
+		const target = yield* t.target('commission_runs', run.id);
 		committed(
-			'commission_runs',
 			yield* manager.act({ 'commission_runs.update': [{ target, set: { status: 'closed' } }] })
-		);
+		).of('commission_runs');
 		// a run after it is later than it
 		t.clock.advance('1min');
 	});
@@ -257,7 +257,7 @@ it.live('a month is prepared by Finance, closed by a manager, and only then seen
 		const request = held(
 			yield* s.finance.act({
 				'commission_runs.update': [
-					{ target: yield* s.t.at('commission_runs', draft.id), set: { status: 'closed' } }
+					{ target: yield* s.t.target('commission_runs', draft.id), set: { status: 'closed' } }
 				]
 			})
 		);
@@ -272,7 +272,7 @@ it.live('a month is prepared by Finance, closed by a manager, and only then seen
 		expect(yield* runsOf(yield* s.t.as(s.t.member(['sales'], { teams: ['sales'] })))).toEqual([]);
 
 		// closed is closed
-		const target = yield* s.t.at('commission_runs', draft.id);
+		const target = yield* s.t.target('commission_runs', draft.id);
 		for (const act of [
 			{ 'commission_runs.update': [{ target, set: { note: 'later' } }] },
 			{ 'commission_runs.delete': [{ target }] }
@@ -311,11 +311,10 @@ it.live('what changes in a closed month is paid, or taken back, by the next run,
 		const [, idle] = yield* runsOf(s.finance);
 		if (!idle) throw new Error('Expected a run');
 		committed(
-			'commission_runs',
 			yield* s.finance.act({
-				'commission_runs.delete': [{ target: yield* s.t.at('commission_runs', idle.id) }]
+				'commission_runs.delete': [{ target: yield* s.t.target('commission_runs', idle.id) }]
 			})
-		);
+		).of('commission_runs');
 
 		// the late invoice lines arrive, more money and a refund come in November, and a manager agrees to an exception
 		yield* s.lines(2);
@@ -417,11 +416,12 @@ it.live('what changes in a closed month is paid, or taken back, by the next run,
 		]);
 		const admin = yield* s.t.as(s.t.admin);
 		committed(
-			'sys_user',
 			yield* admin.act({
-				'sys_user.update': [{ target: yield* s.t.at('sys_user', s.owner), set: { active: false } }]
+				'sys_user.update': [
+					{ target: yield* s.t.target('sys_user', s.owner), set: { active: false } }
+				]
 			})
-		);
+		).of('sys_user');
 		yield* quiet(s.t);
 		expect((yield* lastRun(s.finance)).statements).toMatchObject([
 			{ ...owing, to_recover: '63.00' }
@@ -466,7 +466,7 @@ it.live('an open run follows every change; closed runs are put right by the next
 		// waiting for the manager, it is what was asked for; sent back, it catches up
 		const [open] = yield* runsOf(s.finance);
 		if (!open) throw new Error('Expected a run');
-		const target = yield* s.t.at('commission_runs', open.id);
+		const target = yield* s.t.target('commission_runs', open.id);
 		const request = held(
 			yield* s.finance.act({ 'commission_runs.update': [{ target, set: { status: 'closed' } }] })
 		);
@@ -484,14 +484,13 @@ it.live('an open run follows every change; closed runs are put right by the next
 		const admin = yield* s.t.as(s.t.admin);
 		const { commission_rules } = yield* admin.query({ commission_rules: { fields: ['revision'] } });
 		committed(
-			'commission_rules',
 			yield* admin.act({
 				'commission_rules.update': commission_rules.rows.map((rule) => ({
 					target: rule,
 					set: { amount_expression: 'net * decimal("0.2")' }
 				}))
 			})
-		);
+		).of('commission_rules');
 		yield* prepare(s.t, s.finance, { kind: 'off_cycle' });
 		const [, ...moved] = yield* paid;
 		expect(new Set(moved)).toEqual(
@@ -537,17 +536,17 @@ it.live('whatever commission is counted from, a change to it reaches the open ru
 		];
 		if (!floor || !profile || !west || !order) throw new Error('Expected the fixture rows');
 		const price = Effect.fnUntraced(function* (floor_price: string) {
-			const target = yield* s.t.at('pricing_floors', floor.id);
+			const target = yield* s.t.target('pricing_floors', floor.id);
 			yield* admin.act({ 'pricing_floors.update': [{ target, set: { floor_price } }] });
 		});
 		const employee = Effect.fnUntraced(function* (kingdee_employee_id: string) {
-			const target = yield* s.t.at('user_profiles', profile.id);
+			const target = yield* s.t.target('user_profiles', profile.id);
 			yield* admin.act({ 'user_profiles.update': [{ target, set: { kingdee_employee_id } }] });
 		});
 		const twin = s.t.member(['sales'], { teams: ['sales'] });
 		const second = bindKingdeeOwner(s.t, fixtureId('sys_user', twin.id));
 		const switchedOff = Effect.gen(function* () {
-			const target = yield* s.t.at('sys_user', fixtureId('sys_user', twin.id));
+			const target = yield* s.t.target('sys_user', fixtureId('sys_user', twin.id));
 			yield* admin.act({ 'sys_user.update': [{ target, set: { active: false } }] });
 		});
 		const region = ({ id: _, ...warehouse }: typeof west, group_code: string) =>

@@ -2,6 +2,7 @@
 // line on every document made from it, so one statement reads each kind, a month at a time.
 import { BigDecimal, Effect, Schema } from 'effect';
 import {
+	Decimal,
 	PlainDate,
 	sha256_hex,
 	type Id,
@@ -9,7 +10,7 @@ import {
 	type Json,
 	type SyncCtx
 } from '@norbital-ai/fuselage';
-import { currencyDigits, fixedDecimal } from '../../lib/purchase-listing.js';
+import { currencyDigits } from '../../lib/purchase-listing.js';
 import { stepRange } from '../../lib/period.js';
 import { bills, directionsOf, type Bill, type Direction } from './bills.js';
 import {
@@ -357,7 +358,7 @@ function tradeLine(
 	// goods no order stands behind have no price, and none of their currency is said
 	const own = nullableText(row, 'currency') === null ? null : isoCurrency(row);
 	const inOwn = (value: BigDecimal.BigDecimal | null) =>
-		value === null || own === null ? null : fixedDecimal(value, currencyDigits(own));
+		value === null || own === null ? null : Decimal.text(value, currencyDigits(own));
 	const net = r.decimal('net', null);
 	const cost = direction === 'sales' && base !== null ? r.decimal('cost', null) : null;
 	const rate = r.decimal('rate', null);
@@ -396,16 +397,16 @@ function tradeLine(
 			order_line,
 			lot_number: nullableText(row, 'lot'),
 			unit: nullableText(row, 'unit') ?? '',
-			quantity: fixedDecimal(r.decimal('quantity'), 3),
+			quantity: Decimal.text(r.decimal('quantity'), 3),
 			currency: own ?? base ?? currency('CNY'),
 			net: inOwn(net),
 			tax: inOwn(r.decimal('tax', null)),
 			cost_currency: cost === null ? null : base,
-			cost: cost === null || base === null ? null : fixedDecimal(cost, currencyDigits(base)),
+			cost: cost === null || base === null ? null : Decimal.text(cost, currencyDigits(base)),
 			margin:
 				cost === null || base === null || net === null || rate === null
 					? null
-					: fixedDecimal(
+					: Decimal.text(
 							BigDecimal.subtract(BigDecimal.multiply(net, rate), cost),
 							currencyDigits(base)
 						)

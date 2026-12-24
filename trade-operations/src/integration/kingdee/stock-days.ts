@@ -25,7 +25,7 @@ import {
 import { BigDecimal, Effect, Option, Schema } from 'effect';
 import { firstOfMonth } from '../../lib/period.js';
 import { BOOK_DAYS } from '../../lib/projection.js';
-import { addDays, fixedQty3, regionKeyOf } from '../../lib/quantities.js';
+import { fixedQty3, regionKeyOf } from '../../lib/quantities.js';
 import { momentStatement, readChangedSnapshot, snapshotFingerprint } from './changed-snapshot.js';
 import { kingdeeStockAvailabilityAccount } from './configuration.js';
 import { checked } from './order-source.js';
@@ -124,10 +124,10 @@ export function restatedDays(
 ): readonly { readonly on_date: PlainDate; readonly closing_on_hand: string }[] {
 	const later = [...moves].sort((a, b) => a.on.localeCompare(b.on));
 	const passed = Array.from({ length: PlainDate.diffDays(today, first) }, (_, index) =>
-		addDays(first, index)
+		PlainDate.addDays(first, index)
 	);
 	const ahead = [
-		...moves.flatMap(({ on }) => (on > today ? [on, addDays(on, -1)] : [])),
+		...moves.flatMap(({ on }) => (on > today ? [on, PlainDate.addDays(on, -1)] : [])),
 		...[...written.keys()].flatMap((on) => (on >= today ? [PlainDate.unsafe(on)] : []))
 	];
 	const days = [...passed, ...[...new Set(ahead)].sort()];
@@ -217,7 +217,7 @@ export const readStockDays = Effect.fnUntraced(function* (
 			`Stock moved on a document of type ${other}, whose direction has not been verified`
 		);
 
-	const back = addDays(ctx.today, -BOOK_DAYS);
+	const back = PlainDate.addDays(ctx.today, -BOOK_DAYS);
 	const first = opens < back ? PlainDate.unsafe(opens) : back;
 	const { productByCode, regionByCode } = known ?? (yield* readMasters);
 	const { stock_balance_history: stored } = yield* ctx.query({

@@ -59,7 +59,6 @@
 		type ProductMark
 	} from '../../../lib/product-rules.js';
 	import { purchaseOrderOf, purchaseOrdersNamed } from '../../../lib/purchase-orders.js';
-	import { addDays } from '../../../lib/quantities.js';
 	import { tonnesOf } from '../../../lib/selling-limit.js';
 	import { displayUnit, plainDecimal, qtyToDisplay } from '../../../lib/unit-display.js';
 	import LineLink from '../../../lib/ui/line-link.svelte';
@@ -738,8 +737,8 @@
 	const nextFreeDate = (): PlainDate => {
 		const taken = new Set<string>(batches.map((entry) => entry.date));
 		const last = [...batches.map((entry) => entry.date)].sort().at(-1);
-		let candidate = last && last >= day.today ? addDays(last, 7) : day.today;
-		while (taken.has(candidate)) candidate = addDays(candidate, 1);
+		let candidate = last && last >= day.today ? PlainDateCodec.addDays(last, 7) : day.today;
+		while (taken.has(candidate)) candidate = PlainDateCodec.addDays(candidate, 1);
 		return candidate;
 	};
 

@@ -3,14 +3,11 @@ import {
 	workspaceServices,
 	member,
 	wireAct,
-	recordOf,
 	instance_id,
-	pageOf,
-	targetOf,
 	connectedAccount
 } from './workspace.js';
 import { Context, Effect, Predicate } from 'effect';
-import { TestWorkspace, JobResult } from '@norbital-ai/fuselage-cli/test';
+import { committed, TestWorkspace, JobResult } from '@norbital-ai/fuselage-cli/test';
 import { expect, it } from '@effect/vitest';
 import type { Json, Provider } from '@norbital-ai/fuselage/engine';
 import { personalAccount } from './personal-fixture.js';
@@ -72,12 +69,9 @@ it.live(
 				expect(yield* t.integrations.may(bob, instance)).toBe(false);
 				yield* t.integrations.pair(instance, { account });
 				expect(
-					pageOf(
-						yield* (yield* t.as(alice)).query({
-							sys_integration: { where: { id: { eq: instance } }, limit: 1 }
-						}),
-						'sys_integration'
-					).rows[0] ?? null
+					(yield* (yield* t.as(alice)).query({
+						sys_integration: { where: { id: { eq: instance } }, limit: 1 }
+					})).sys_integration.rows[0] ?? null
 				).toMatchObject({ owner: alice.id, status: { state: 'connected', account } });
 			}
 			// a workspace connection is no member's to manage
@@ -89,12 +83,9 @@ it.live(
 			yield* t.run_due();
 			yield* (yield* t.as(t.admin)).run('sync_messages', {}, JobResult);
 			yield* t.run_due();
-			const filed = pageOf(
-				yield* (yield* t.as(t.admin)).query({
-					activities: { fields: ['source_user', 'source_key', 'transport'] }
-				}),
-				'activities'
-			);
+			const filed = (yield* (yield* t.as(t.admin)).query({
+				activities: { fields: ['source_user', 'source_key', 'transport'] }
+			})).activities;
 			expect(filed.rows.map((r) => [r.source_key, r.transport, r.source_user]).sort()).toEqual(
 				[
 					[phone, 'whatsapp', alice.id],
@@ -103,22 +94,18 @@ it.live(
 			);
 			// a colleague's personal accounts are not readable, and neither are the workspace's connections
 			expect(
-				pageOf(yield* (yield* t.as(bob)).query({ sys_integration: {} }), 'sys_integration').rows
+				(yield* (yield* t.as(bob)).query({ sys_integration: {} })).sys_integration.rows
 			).toEqual([]);
 			expect(
-				pageOf(
-					yield* (yield* t.as(bob)).query({
-						sys_integration: { where: { id: { eq: phone } }, limit: 1 }
-					}),
-					'sys_integration'
-				).rows[0] ?? null
+				(yield* (yield* t.as(bob)).query({
+					sys_integration: { where: { id: { eq: phone } }, limit: 1 }
+				})).sys_integration.rows[0] ?? null
 			).toBeNull();
 			expect(
-				pageOf(
-					yield* (yield* t.as(alice)).query({ sys_integration: { fields: ['name'] } }),
-					'sys_integration'
-				)
-					.rows.map((r) => r.id)
+				(yield* (yield* t.as(alice)).query({
+					sys_integration: { fields: ['name'] }
+				})).sys_integration.rows
+					.map((r) => r.id)
 					.sort()
 			).toEqual([phone, mailbox].sort());
 		}).pipe(Effect.scoped)
@@ -154,14 +141,14 @@ it.live(
 			expect(
 				yield* Effect.flip(
 					wireAct(t, alice, 'sys_integration.update', [
-						{ target: yield* targetOf(t, 'sys_integration', shared), set: { name: 'Mine now' } }
+						{ target: yield* t.target('sys_integration', shared), set: { name: 'Mine now' } }
 					])
 				)
 			).toMatchObject({ _tag: 'ActRefused' });
 			expect(
 				yield* Effect.flip(
 					wireAct(t, alice, 'sys_integration.update', [
-						{ target: yield* targetOf(t, 'sys_integration', phone), set: { owner: null } }
+						{ target: yield* t.target('sys_integration', phone), set: { owner: null } }
 					])
 				)
 			).toMatchObject({ _tag: 'ActRefused' });
@@ -169,7 +156,7 @@ it.live(
 				yield* Effect.flip(
 					(yield* t.as(bob)).act({
 						'sys_integration.update': [
-							{ target: yield* targetOf(t, 'sys_integration', phone), set: { active: false } }
+							{ target: yield* t.target('sys_integration', phone), set: { active: false } }
 						]
 					})
 				)
@@ -177,7 +164,7 @@ it.live(
 			expect(
 				(yield* as.act({
 					'sys_integration.update': [
-						{ target: yield* targetOf(t, 'sys_integration', phone), set: { name: 'Work phone' } }
+						{ target: yield* t.target('sys_integration', phone), set: { name: 'Work phone' } }
 					]
 				})).kind
 			).toBe('committed');
@@ -201,7 +188,7 @@ it.live('a member owns one Google Calendar account, and only a member’s own ac
 		const first = yield* instance_id(
 			yield* t.as(alice),
 			'google_calendar',
-			recordOf(created.records, 'sys_integration', 0).id
+			committed(created).of('sys_integration').id
 		);
 		expect(yield* Effect.flip(instance_id(yield* t.as(alice), 'email', first))).toMatchObject({
 			_tag: 'SchemaError'
@@ -222,12 +209,9 @@ it.live('a member owns one Google Calendar account, and only a member’s own ac
 		).toMatchObject({ _tag: 'ActRefused' });
 		// the definition's default selects the primary calendar
 		expect(
-			pageOf(
-				yield* (yield* t.as(alice)).query({
-					sys_integration: { where: { id: { eq: first } }, limit: 1 }
-				}),
-				'sys_integration'
-			).rows[0] ?? null
+			(yield* (yield* t.as(alice)).query({
+				sys_integration: { where: { id: { eq: first } }, limit: 1 }
+			})).sys_integration.rows[0] ?? null
 		).toMatchObject({
 			configuration: { calendars: ['primary'] }
 		});
@@ -265,12 +249,9 @@ it.live('a member owns one Google Calendar account, and only a member’s own ac
 			};
 		});
 		yield* t.syncs.read('calendar_entries.sync.google_calendar');
-		const entries = pageOf(
-			yield* (yield* t.as(t.admin)).query({
-				calendar_entries: { fields: ['account', 'source_user'] }
-			}),
-			'calendar_entries'
-		);
+		const entries = (yield* (yield* t.as(t.admin)).query({
+			calendar_entries: { fields: ['account', 'source_user'] }
+		})).calendar_entries;
 		expect(entries.rows.map((r) => [r.account, r.source_user])).toEqual([[first, alice.id]]);
 	}).pipe(Effect.scoped)
 );

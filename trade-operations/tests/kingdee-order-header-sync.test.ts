@@ -5,14 +5,7 @@ import { followUpOrders } from '../src/app/operations/dashboard/kingdee-follow-u
 import { sourceAmendmentSql } from '../src/integration/kingdee/amendment.js';
 import { PlainDate, type SqlRow } from '../src/integration/kingdee/polling.js';
 import { sourceOrderSql } from '../src/integration/kingdee/submission.js';
-import {
-	bindKingdeeOwner,
-	committed,
-	ownedBySales,
-	workspace,
-	PROBE_NET60,
-	SETTINGS
-} from './kit.js';
+import { bindKingdeeOwner, ownedBySales, workspace, PROBE_NET60, SETTINGS } from './kit.js';
 import {
 	kingdeeFixture,
 	kingdeeQuantity,
@@ -22,6 +15,7 @@ import {
 	syncedSale
 } from './kingdee-fixture.js';
 import { fixtureId, sameDecimal } from './test-runtime.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 /** A sale Kingdee holds unaudited: its header is edited on both sides. */
 const unauditedSale = Effect.fnUntraced(function* () {
@@ -40,11 +34,10 @@ const unauditedSale = Effect.fnUntraced(function* () {
 		readonly estimated_delivery_date?: Day;
 	}) {
 		committed(
-			'orders',
 			yield* s.as.act({
-				'orders.update': [{ target: yield* s.t.at('orders', s.sale.order), set }]
+				'orders.update': [{ target: yield* s.t.target('orders', s.sale.order), set }]
 			})
-		);
+		).of('orders');
 	});
 	/** The header of the last order Kingdee was sent. */
 	const sent = () =>
@@ -144,16 +137,15 @@ layer(ledger(), { excludeTestServices: true })(
 					const first = order_groups.rows[0];
 					if (!first) throw new Error('Expected the first batch');
 					committed(
-						'order_groups',
 						yield* s.as.act({
 							'order_groups.update': [
 								{
-									target: yield* s.t.at('order_groups', first.id),
+									target: yield* s.t.target('order_groups', first.id),
 									set: { estimated_delivery_date: PlainDate('2026-11-15') }
 								}
 							]
 						})
-					);
+					).of('order_groups');
 					yield* s.t.deliver();
 					expect(sentDates()).toEqual({ '1': '2026-11-15', '2': '2026-12-20' });
 				})
@@ -215,13 +207,13 @@ layer(ledger(), { excludeTestServices: true })(
 						yield* s.as.act({
 							'orders.update': [
 								{
-									target: yield* s.t.at('orders', s.sale.order),
+									target: yield* s.t.target('orders', s.sale.order),
 									set: {
 										groups: { create: [{ sequence: 2, estimated_delivery_date: later }] },
 										lines: {
 											update: [
 												{
-													target: yield* s.t.at('order_lines', s.sale.line),
+													target: yield* s.t.target('order_lines', s.sale.line),
 													set: { quantity: '6' }
 												}
 											],
@@ -320,16 +312,15 @@ layer(ledger(), { excludeTestServices: true })(
 			Effect.gen(function* () {
 				const s = yield* syncedSale();
 				committed(
-					'orders',
 					yield* s.as.act({
 						'orders.update': [
 							{
-								target: yield* s.t.at('orders', s.sale.order),
+								target: yield* s.t.target('orders', s.sale.order),
 								set: { estimated_delivery_date: PlainDate('2026-12-01') }
 							}
 						]
 					})
-				);
+				).of('orders');
 				const { order_groups } = yield* s.as.query({
 					order_groups: { where: { order: { eq: s.sale.order } } }
 				});
@@ -423,7 +414,9 @@ layer(ledger(), { excludeTestServices: true })(
 				const manager = yield* s.t.as(s.t.member(['manager'], { teams: ['commercial_managers'] }));
 				expect(
 					yield* Effect.flip(
-						manager.act({ 'orders.delete': [{ target: yield* s.t.at('orders', s.sale.order) }] })
+						manager.act({
+							'orders.delete': [{ target: yield* s.t.target('orders', s.sale.order) }]
+						})
 					)
 				).toMatchObject({ _tag: 'ActRefused', key: 'errors.manager_own_so_only' });
 				expect((yield* s.read()).orders.rows[0]?.kingdee?.fid).toBe(s.fid);
@@ -452,7 +445,7 @@ layer(ledger(), { excludeTestServices: true })('a sale held for approval', (it) 
 			yield* s.as.act({
 				'commercial_settings.update': [
 					{
-						target: yield* s.t.at('commercial_settings', SETTINGS),
+						target: yield* s.t.target('commercial_settings', SETTINGS),
 						set: { floor_rule: 'approve' }
 					}
 				]

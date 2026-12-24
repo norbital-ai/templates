@@ -5,8 +5,9 @@ import { Effect, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
 import { Instant } from '@norbital-ai/fuselage';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 import { PlainTimeSchema } from '../src/lib/geo.js';
-import { recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
+import { recordOf, workspace as acquireWorkspace } from './test-runtime.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -25,8 +26,7 @@ it.effect('records a waypoint arrival as the wall-clock time in the workspace zo
 				}
 			]
 		});
-		if (vehicle.kind !== 'committed') throw new Error('Vehicle failed');
-		const vehicleId = recordOf(vehicle.records, 'vehicles').id;
+		const vehicleId = committed(vehicle).of('vehicles').id;
 
 		const route = yield* dispatcher.act({
 			'routes.create': [
@@ -52,19 +52,14 @@ it.effect('records a waypoint arrival as the wall-clock time in the workspace zo
 				}
 			]
 		});
-		if (route.kind !== 'committed') throw new Error('Route failed');
 		const started = yield* dispatcher.act({
-			'routes.update': [{ target: recordOf(route.records, 'routes'), set: { status: 'en_route' } }]
+			'routes.update': [{ target: committed(route).of('routes'), set: { status: 'en_route' } }]
 		});
-		if (started.kind !== 'committed') throw new Error('Route start failed');
-		const routeId = recordOf(started.records, 'routes').id;
+		const routeId = committed(started).of('routes').id;
 
-		const fresh = rowsOf(
-			yield* dispatcher.query({
-				vehicles: { where: { id: { eq: vehicleId } }, fields: ['revision'] }
-			}),
-			'vehicles'
-		)[0];
+		const fresh = (yield* dispatcher.query({
+			vehicles: { where: { id: { eq: vehicleId } }, fields: ['revision'] }
+		})).vehicles.rows[0];
 		// 01:05 UTC is 09:05 in Asia/Singapore, the workspace zone
 		const ping = yield* dispatcher.act({
 			'vehicles.update': [
@@ -82,12 +77,9 @@ it.effect('records a waypoint arrival as the wall-clock time in the workspace zo
 		if (ping.kind !== 'committed') throw new Error('Ping failed');
 		yield* t.run_due();
 
-		const waypoints = rowsOf(
-			yield* dispatcher.query({
-				routes: { where: { id: { eq: routeId } }, fields: ['waypoints'] }
-			}),
-			'routes'
-		)[0]?.['waypoints'];
+		const waypoints = (yield* dispatcher.query({
+			routes: { where: { id: { eq: routeId } }, fields: ['waypoints'] }
+		})).routes.rows[0]?.['waypoints'];
 		expect(waypoints).toEqual([
 			{
 				name: 'Gate',
@@ -149,8 +141,7 @@ it.effect(
 					}
 				]
 			});
-			if (vehicle.kind !== 'committed') throw new Error('Vehicle failed');
-			let vehicleRef = recordOf(vehicle.records, 'vehicles');
+			let vehicleRef = committed(vehicle).of('vehicles');
 
 			// slow pings (no overspeed, no unscheduled trip): A, then B, then back into A
 			const fixes = [
@@ -172,21 +163,17 @@ it.effect(
 						}
 					]
 				});
-				if (ping.kind !== 'committed') throw new Error('Ping failed');
-				vehicleRef = recordOf(ping.records, 'vehicles');
+				vehicleRef = committed(ping).of('vehicles');
 				yield* t.run_due();
 			}
 
-			const entered = rowsOf(
-				yield* dispatcher.query({
-					fleet_alerts: {
-						where: { vehicle_id: { eq: vehicleRef.id }, alert_type: { eq: 'geofence_enter' } },
-						fields: ['geofence_id', 'status'],
-						order_by: { recorded_at: 'asc' }
-					}
-				}),
-				'fleet_alerts'
-			);
+			const entered = (yield* dispatcher.query({
+				fleet_alerts: {
+					where: { vehicle_id: { eq: vehicleRef.id }, alert_type: { eq: 'geofence_enter' } },
+					fields: ['geofence_id', 'status'],
+					order_by: { recorded_at: 'asc' }
+				}
+			})).fleet_alerts.rows;
 			expect(entered.map((a) => a['geofence_id'])).toEqual([zoneA, zoneB]);
 		}).pipe(Effect.scoped)
 );

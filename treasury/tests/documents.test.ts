@@ -407,7 +407,7 @@ it.layer(
 				facility_form: { rows: [{ read_status: 'uploaded', read_note: null }] }
 			});
 			// the cassette is spent, so the reader fails
-			expect((yield* t.run_due()).failed).toHaveLength(1);
+			expect((yield* Effect.flip(t.run_due())).runs).toHaveLength(1);
 			expect(yield* read()).toMatchObject({
 				facility_form: { rows: [{ read_status: 'failed', read_note: null }] }
 			});
@@ -448,7 +448,7 @@ it.layer(
 						);
 				expect(yield* read()).toMatchObject({ read_status: 'uploaded', read_note: null });
 				// the cassette is spent, so the reader fails
-				expect((yield* t.run_due()).failed).toHaveLength(1);
+				expect((yield* Effect.flip(t.run_due())).runs).toHaveLength(1);
 				const failed = yield* read();
 				expect(failed).toMatchObject({ read_status: 'failed', read_note: null });
 				if (failed === undefined) throw new Error('Expected the document.');

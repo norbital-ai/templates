@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect';
-import { expect, it } from '@effect/vitest';
+import { expect, it, layer } from '@effect/vitest';
 import { followUpOrders } from '../src/app/operations/dashboard/kingdee-follow-up.js';
 import { sourceAmendmentSql } from '../src/integration/kingdee/amendment.js';
 import { PlainDate, type SqlRow } from '../src/integration/kingdee/polling.js';
@@ -7,22 +7,18 @@ import {
 	directApprovedSalesOrderSql,
 	sourceOrderSql
 } from '../src/integration/kingdee/submission.js';
-import {
-	bindKingdeeOwner,
-	committed,
-	confirm,
-	ownedBySales,
-	workspace,
-	PROBE_NET60
-} from './kit.js';
+import { bindKingdeeOwner, confirm, ownedBySales, workspace, PROBE_NET60 } from './kit.js';
 import {
 	kingdeeCatalogue,
 	kingdeeDraft,
 	kingdeeFixture,
 	kingdeeSale,
-	setQuantity
+	ledger,
+	setQuantity,
+	syncedSale
 } from './kingdee-fixture.js';
 import { fixtureId, sameDecimal } from './test-runtime.js';
+import { committed, held, refusal } from '@norbital-ai/fuselage-cli/test';
 
 const twoProductCatalogue = () => {
 	const base = kingdeeCatalogue();
@@ -151,16 +147,15 @@ it.live('price, discount and tax amend Kingdee while atomic line replacement is 
 
 		// 1. Update quantity, unit_price, discount_pct and tax_rate on existing line (effective price = 9)
 		committed(
-			'order_lines',
 			yield* as.act({
 				'order_lines.update': [
 					{
-						target: yield* t.at('order_lines', sale.line),
+						target: yield* t.target('order_lines', sale.line),
 						set: { quantity: '5', unit_price: '10', discount_pct: '10', tax_rate: '6' }
 					}
 				]
 			})
-		);
+		).of('order_lines');
 		yield* t.deliver();
 		let entries = (fixture.tables.SEOrderEntry ?? []).filter((row) => row.fid === fid);
 		expect(entries).toHaveLength(1);
@@ -179,7 +174,6 @@ it.live('price, discount and tax amend Kingdee while atomic line replacement is 
 		})).products.rows[0]?.id;
 		if (!secondProduct) throw new Error('Second product required');
 		const replaced = committed(
-			'order_lines',
 			yield* as.act({
 				'order_lines.create': [
 					{
@@ -191,9 +185,9 @@ it.live('price, discount and tax amend Kingdee while atomic line replacement is 
 						tax_rate: '13'
 					}
 				],
-				'order_lines.delete': [{ target: yield* t.at('order_lines', sale.line) }]
+				'order_lines.delete': [{ target: yield* t.target('order_lines', sale.line) }]
 			})
-		);
+		).of('order_lines').id;
 		yield* t.deliver();
 		expect(
 			(yield* as.query({
@@ -213,13 +207,12 @@ it.live('an order Kingdee cannot take leaves the others of its batch', () =>
 		const good = yield* kingdeeDraft(t, fixture);
 		const bad = yield* kingdeeDraft(t, fixture);
 		committed(
-			'orders',
 			yield* as.act({
 				'orders.update': [
-					{ target: yield* t.at('orders', bad.order), set: { payment_terms: PROBE_NET60 } }
+					{ target: yield* t.target('orders', bad.order), set: { payment_terms: PROBE_NET60 } }
 				]
 			})
-		);
+		).of('orders');
 		// Both were valid when confirmed. Removing one term before delivery must only block that order.
 		yield* confirm(t, bad.order);
 		yield* confirm(t, good.order);
@@ -533,16 +526,15 @@ it.live(
 
 			// 1. Unaudited SO: editing orders.estimated_delivery_date pushes updated FDate/FAdviceConsignDate (no longer silent no-op!)
 			committed(
-				'orders',
 				yield* as.act({
 					'orders.update': [
 						{
-							target: yield* t.at('orders', sale.order),
+							target: yield* t.target('orders', sale.order),
 							set: { estimated_delivery_date: PlainDate('2026-11-20') }
 						}
 					]
 				})
-			);
+			).of('orders');
 			yield* t.deliver();
 			expect(writes).toHaveLength(1);
 			expect(writes[0]?.kind).toBe('order');
@@ -552,16 +544,15 @@ it.live(
 			// 2. Unaudited SO: editing ordered_on & payment_terms succeeds and pushes header XML to Kingdee
 			writes.length = 0;
 			committed(
-				'orders',
 				yield* as.act({
 					'orders.update': [
 						{
-							target: yield* t.at('orders', sale.order),
+							target: yield* t.target('orders', sale.order),
 							set: { ordered_on: PlainDate('2026-10-18'), payment_terms: PROBE_NET60 }
 						}
 					]
 				})
-			);
+			).of('orders');
 			yield* t.deliver();
 			expect(writes).toHaveLength(1);
 			expect(writes[0]?.kind).toBe('order');
@@ -583,16 +574,15 @@ it.live(
 			yield* t.pull('orders');
 			writes.length = 0;
 			committed(
-				'orders',
 				yield* as.act({
 					'orders.update': [
 						{
-							target: yield* t.at('orders', sale.order),
+							target: yield* t.target('orders', sale.order),
 							set: { ordered_on: PlainDate('2026-10-25') }
 						}
 					]
 				})
-			);
+			).of('orders');
 			yield* t.deliver();
 			expect(writes).toHaveLength(1);
 			expect(writes[0]?.kind).toBe('amend');
@@ -603,16 +593,15 @@ it.live(
 
 			writes.length = 0;
 			committed(
-				'orders',
 				yield* as.act({
 					'orders.update': [
 						{
-							target: yield* t.at('orders', sale.order),
+							target: yield* t.target('orders', sale.order),
 							set: { estimated_delivery_date: PlainDate('2026-12-01') }
 						}
 					]
 				})
-			);
+			).of('orders');
 			yield* t.deliver();
 			expect(writes).toHaveLength(1);
 			expect(writes[0]?.kind).toBe('amend');
@@ -805,6 +794,85 @@ it.live(
 		})
 );
 
+// Kingdee's own double for a close: it closes the SO it is asked to, and keeps each ask
+const closes: string[] = [];
+layer(
+	ledger({
+		source: (fixture) => (op) => {
+			if (
+				op.op !== 'call' ||
+				!String(op.arguments.stmt).includes('kingdee-order-status-sales-close')
+			)
+				return fixture.request(op);
+			const fid = String(op.arguments.source_id);
+			closes.push(fid);
+			const closed = fixture.tables.SEOrder?.find((row) => row.fid === fid && !row.archive);
+			if (!closed)
+				return Effect.succeed({ rows: [{ status: 'not_found', detail: 'Order missing' }] });
+			fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row) =>
+				row === closed ? { ...row, closed: true } : row
+			);
+			return Effect.succeed({
+				rows: [
+					{
+						status: 'ok',
+						detail: '',
+						fid,
+						reference: String(closed.reference),
+						version: String(closed.version ?? '000'),
+						cancelled: 0,
+						closed: 1,
+						checker: String(closed.checker ?? '0'),
+						checked_on: closed.checked_on ?? null,
+						exchange_rate: String(closed.exchange_rate ?? '1')
+					}
+				]
+			});
+		}
+	}),
+	{ excludeTestServices: true }
+)('a Kingdee status asked for while the order waits for approval', (it) => {
+	it.effect('leaves Kingdee alone until the request is decided, then goes through once', () =>
+		Effect.gen(function* () {
+			const s = yield* syncedSale();
+			const seller = s.t.member(['sales']);
+			const owner = fixtureId('sys_user', seller.id);
+			yield* bindKingdeeOwner(s.t, owner, '702');
+			yield* s.as.act({
+				'orders.update': [{ target: yield* s.t.target('orders', s.sale.order), set: { owner } }]
+			});
+			yield* s.t.deliver();
+			yield* s.pull;
+			const request = held(
+				yield* (yield* s.t.as(seller)).act({
+					'orders.update': [
+						{
+							target: yield* s.t.target('orders', s.sale.order),
+							set: { contract_remarks: 'Hold it' }
+						}
+					]
+				})
+			);
+			const finance = yield* s.t.as(s.t.member(['finance'], { teams: ['finance'] }));
+			const close = finance.run(
+				'kingdee_order_status',
+				{ order: s.sale.order, action: 'close' },
+				Schema.Unknown
+			);
+			// its mirror here would be refused: Kingdee is not asked
+			expect(yield* refusal(close)).toMatchObject({
+				key: 'errors.kingdee_status_pending_approval'
+			});
+			expect(closes).toEqual([]);
+			const manager = yield* s.t.as(s.t.member(['manager'], { teams: ['commercial_managers'] }));
+			yield* manager.approvals.decide(request, { decision: 'approve' });
+			yield* close;
+			expect(closes).toEqual([s.fid]);
+			expect((yield* s.read()).orders.rows[0]?.kingdee).toMatchObject({ closed: true });
+		})
+	);
+});
+
 it.live(
 	'detects hard-deleted unaudited Kingdee SOs and transitions local kingdee status to void',
 	() =>
@@ -914,7 +982,7 @@ it.live('a missing settlement blocks confirmation while the order is still an ed
 		});
 		const refusal = yield* Effect.flip(
 			as.act({
-				'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
+				'orders.update': [{ target: yield* t.target('orders', order), set: { linked: true } }]
 			})
 		);
 		expect(refusal).toMatchObject({ key: 'errors.kingdee_setup_settlementRules' });

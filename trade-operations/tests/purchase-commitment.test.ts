@@ -1,7 +1,8 @@
 import { Effect } from 'effect';
 import { expect, it } from '@effect/vitest';
-import { committed, draft, workspace } from './kit.js';
+import { draft, workspace } from './kit.js';
 import { firstRow, fixtureId, sameDecimal } from './test-runtime.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 it.live(
 	'procurement links a local commitment directly, submits linked edits for manager approval, and archives it',
@@ -19,15 +20,16 @@ it.live(
 					.query({ orders: { where: { id: { eq: order } }, limit: 1 } })
 					.pipe(Effect.map((answer) => firstRow(answer.orders.rows)));
 			committed(
-				'orders',
 				yield* as.act({
-					'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
+					'orders.update': [{ target: yield* t.target('orders', order), set: { linked: true } }]
 				})
-			);
+			).of('orders');
 			yield* t.deliver();
 			expect((yield* record()).linked).toBe(true);
 			const lineEdit = yield* as.act({
-				'order_lines.update': [{ target: yield* t.at('order_lines', line), set: { quantity: '7' } }]
+				'order_lines.update': [
+					{ target: yield* t.target('order_lines', line), set: { quantity: '7' } }
+				]
 			});
 			if (lineEdit.kind !== 'pending_approval') throw new Error(JSON.stringify(lineEdit));
 			yield* manager.approvals.decide(lineEdit.request_id, { decision: 'approve' });
@@ -36,7 +38,7 @@ it.live(
 			expect(after.linked).toBe(true);
 			expect(sameDecimal(after.total, '15.26')).toBe(true);
 			const archiveEdit = yield* as.act({
-				'orders.update': [{ target: yield* t.at('orders', order), set: { archived: true } }]
+				'orders.update': [{ target: yield* t.target('orders', order), set: { archived: true } }]
 			});
 			if (archiveEdit.kind !== 'pending_approval') throw new Error(JSON.stringify(archiveEdit));
 			yield* manager.approvals.decide(archiveEdit.request_id, { decision: 'approve' });

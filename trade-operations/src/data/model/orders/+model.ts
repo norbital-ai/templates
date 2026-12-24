@@ -16,14 +16,7 @@ import {
 	logisticsOrderGroup,
 	logisticsParty
 } from '../../../lib/logistics.js';
-import {
-	byOf,
-	moved,
-	note,
-	noteDecision,
-	orderTitle,
-	type OrderNote
-} from '../../../lib/order-notices.js';
+import { byOf, moved, note, orderTitle, type OrderNote } from '../../../lib/order-notices.js';
 import { reservedGone } from '../../../lib/reservation.js';
 import { regionKeyOf } from '../../../lib/quantities.js';
 import { overSellingLimit, sellingLimitsRead, type Selling } from '../../../lib/selling-limit.js';
@@ -584,12 +577,6 @@ export default model('orders', {
 			return out;
 		},
 		effect: function* (changes, ctx) {
-			if (ctx.event.kind !== 'write')
-				return yield* noteDecision(
-					ctx,
-					'created',
-					ctx.event.records.map(({ id }) => id)
-				);
 			// an order Kingdee's read brings in is told with its lines, which come after it
 			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by) return;
 			yield* note(
@@ -1147,12 +1134,6 @@ export default model('orders', {
 			return holding.length > 0 ? { sets: transformed, with: released(holding) } : transformed;
 		},
 		effect: function* (changes, ctx) {
-			if (ctx.event.kind !== 'write')
-				return yield* noteDecision(
-					ctx,
-					'edited',
-					ctx.event.records.map(({ id }) => id)
-				);
 			const facts = yield* headerFacts(ctx, changes);
 			// `kingdee_order_status` tells of its own, since it knows who asked for it
 			const byStatus =
@@ -1212,12 +1193,6 @@ export default model('orders', {
 	// an own draft's delete is judged by its holders' policies; its lines go with it
 	delete: {
 		effect: function* (changes, ctx) {
-			if (ctx.event.kind !== 'write')
-				return yield* noteDecision(
-					ctx,
-					'deleted',
-					ctx.event.records.map(({ id }) => id)
-				);
 			const handlers = [
 				...new Set(changes.flatMap(({ before }) => before.logistics_handler ?? []))
 			];

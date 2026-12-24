@@ -79,12 +79,9 @@ export default automation({
 		if (document == null) {
 			const trigger = ctx.trigger;
 			if (trigger.kind !== 'system' || trigger.cause !== 'write') return;
+			const ids = trigger.changes.map(({ id }) => id);
 			const { source_files } = yield* ctx.query({
-				source_files: {
-					where: { id: { in: [...trigger.records] } },
-					fields: ['document_id'],
-					limit: trigger.records.length
-				}
+				source_files: { where: { id: { in: ids } }, fields: ['document_id'], limit: ids.length }
 			});
 			for (const id of new Set(source_files.rows.map((row) => row.document_id)))
 				yield* ctx.schedule('read_document', { document: id }, { key: `read:${id}` });

@@ -2,11 +2,11 @@ import { Effect, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
-import type { TestOptions } from '@norbital-ai/fuselage-cli/test';
+import { committed, type TestOptions } from '@norbital-ai/fuselage-cli/test';
 import { buildPodReceiptHtml } from '../src/data/model/routes/deliveries/pod-pdf.js';
 import { readStopLines } from '../src/app/operations/bulk-stops.js';
 import { MAX_STOPS_PER_RUN, planRuns, runTimes } from '../src/lib/planner.js';
-import { fixtureId, recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
+import { fixtureId, recordOf, workspace as acquireWorkspace } from './test-runtime.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -283,10 +283,9 @@ it.effect(
 			expect(goodImp.kind).toBe('committed');
 			yield* t.run_due();
 
-			const importedCount = rowsOf(
-				yield* dispatcher.query({ deliveries: { fields: ['consignee_name'] } }),
-				'deliveries'
-			);
+			const importedCount = (yield* dispatcher.query({
+				deliveries: { fields: ['consignee_name'] }
+			})).deliveries.rows;
 			expect(importedCount).toHaveLength(4);
 
 			// the same file sent again adds nothing, and says which stops it skipped
@@ -304,7 +303,7 @@ it.effect(
 				Array.from({ length: 4 }, () => 'warn')
 			);
 			expect(
-				rowsOf(yield* dispatcher.query({ deliveries: { fields: [] } }), 'deliveries')
+				(yield* dispatcher.query({ deliveries: { fields: [] } })).deliveries.rows
 			).toHaveLength(4);
 
 			// Plan the queue
@@ -316,11 +315,11 @@ it.effect(
 				routes: { fields: ['status', 'vehicle_id', 'driver_id'] },
 				deliveries: { fields: ['route_id', 'stop_sequence', 'consignee_name'] }
 			});
-			const routeRows = rowsOf(afterPlan, 'routes');
+			const routeRows = afterPlan.routes.rows;
 			expect(routeRows).toHaveLength(2);
 			expect(routeRows.every((r) => r['status'] === 'planned')).toBe(true);
 			expect(routeRows.every((r) => r['vehicle_id'] !== maintVehId)).toBe(true);
-			const deliveryRows = rowsOf(afterPlan, 'deliveries');
+			const deliveryRows = afterPlan.deliveries.rows;
 			expect(deliveryRows.every((d) => d['route_id'] !== null)).toBe(true);
 
 			// Add 1 more stop and re-plan all draft routes
@@ -343,24 +342,21 @@ it.effect(
 				routes: { fields: ['status'] }
 			});
 			// Draft routes were cleanly replaced (still 2 routes, not 4)
-			expect(rowsOf(afterReplan, 'routes')).toHaveLength(2);
+			expect(afterReplan.routes.rows).toHaveLength(2);
 
 			// Failing a delivery raises an issue; re-queueing returns it to unrouted pending and resolves the issue
-			const oneStop = rowsOf(
-				yield* dispatcher.query({
-					deliveries: {
-						where: { consignee_name: { eq: 'Central Drop' } },
-						fields: ['revision', 'status', 'route_id']
-					}
-				}),
-				'deliveries'
-			)[0];
+			const oneStop = (yield* dispatcher.query({
+				deliveries: {
+					where: { consignee_name: { eq: 'Central Drop' } },
+					fields: ['revision', 'status', 'route_id']
+				}
+			})).deliveries.rows[0];
 			if (!oneStop) throw new Error('Missing Central Drop');
 			const failAct = yield* dispatcher.act({
 				'deliveries.update': [
 					{
 						target: {
-							id: recordOf(extra.records, 'deliveries').id,
+							id: committed(extra).of('deliveries').id,
 							revision: Number(oneStop['revision'])
 						},
 						set: { status: 'failed', failure_reason: 'site_closed' }
@@ -370,19 +366,16 @@ it.effect(
 			if (failAct.kind !== 'committed') throw new Error('Fail act failed');
 			yield* t.run_due();
 
-			const issues = rowsOf(
-				yield* dispatcher.query({
-					fleet_alerts: {
-						where: { alert_type: { eq: 'delivery_exception' } },
-						fields: ['revision', 'status', 'delivery_id']
-					}
-				}),
-				'fleet_alerts'
-			);
+			const issues = (yield* dispatcher.query({
+				fleet_alerts: {
+					where: { alert_type: { eq: 'delivery_exception' } },
+					fields: ['revision', 'status', 'delivery_id']
+				}
+			})).fleet_alerts.rows;
 			expect(issues).toHaveLength(1);
 			const issueRow = issues[0];
 			if (!issueRow) throw new Error('Expected delivery_exception issue');
-			const failedDelRef = recordOf(failAct.records, 'deliveries');
+			const failedDelRef = committed(failAct).of('deliveries');
 
 			const requeued = yield* dispatcher.act({
 				'deliveries.update': [
@@ -393,19 +386,7 @@ it.effect(
 				],
 				'fleet_alerts.update': [
 					{
-						target: {
-							id: recordOf(
-								[
-									{
-										model: 'fleet_alerts',
-										id: String(issueRow['id']),
-										revision: Number(issueRow['revision'])
-									}
-								],
-								'fleet_alerts'
-							).id,
-							revision: Number(issueRow['revision'])
-						},
+						target: { id: issueRow.id, revision: issueRow.revision },
 						set: { status: 'resolved', resolution_notes: 'Returned to unrouted queue.' }
 					}
 				]
@@ -438,8 +419,7 @@ it.effect(
 					}
 				]
 			});
-			if (drvSetup.kind !== 'committed') throw new Error('Driver setup failed');
-			const driverId = recordOf(drvSetup.records, 'drivers').id;
+			const driverId = committed(drvSetup).of('drivers').id;
 
 			const vehSetup = yield* dispatcher.act({
 				'vehicles.create': [
@@ -457,8 +437,7 @@ it.effect(
 					}
 				]
 			});
-			if (vehSetup.kind !== 'committed') throw new Error('Vehicle setup failed');
-			const vehicleId = recordOf(vehSetup.records, 'vehicles').id;
+			const vehicleId = committed(vehSetup).of('vehicles').id;
 
 			const routeCreate = yield* dispatcher.act({
 				'routes.create': [
@@ -475,8 +454,7 @@ it.effect(
 					}
 				]
 			});
-			if (routeCreate.kind !== 'committed') throw new Error('Route create failed');
-			let routeRef = recordOf(routeCreate.records, 'routes');
+			let routeRef = committed(routeCreate).of('routes');
 
 			const delCreate = yield* dispatcher.act({
 				'deliveries.create': [
@@ -491,8 +469,7 @@ it.effect(
 					}
 				]
 			});
-			if (delCreate.kind !== 'committed') throw new Error('Delivery create failed');
-			const delRef = recordOf(delCreate.records, 'deliveries');
+			const delRef = committed(delCreate).of('deliveries');
 
 			// Deliver off-site (>300m away) -> status=delivered, pod_verification_status=off_site
 			const delivered = yield* dispatcher.act({
@@ -509,16 +486,14 @@ it.effect(
 					}
 				]
 			});
-			if (delivered.kind !== 'committed') throw new Error('Delivery capture failed');
-			const deliveredRef = recordOf(delivered.records, 'deliveries');
+			const deliveredRef = committed(delivered).of('deliveries');
 
 			// Complete the route so it no longer appears in the active/planned routes query
 			for (const nextStatus of ['dispatched', 'en_route', 'completed'] as const) {
 				const step = yield* dispatcher.act({
 					'routes.update': [{ target: routeRef, set: { status: nextStatus } }]
 				});
-				if (step.kind !== 'committed') throw new Error(`Route move ${nextStatus} failed`);
-				routeRef = recordOf(step.records, 'routes');
+				routeRef = committed(step).of('routes');
 			}
 
 			// Query exactly as +board.page.svelte does
@@ -554,7 +529,7 @@ it.effect(
 					}
 				}
 			});
-			expect(rowsOf(boardRes, 'routes')).toHaveLength(0);
+			expect(boardRes.routes.rows).toHaveLength(0);
 
 			const CompletedDeliveryRow = Schema.Struct({
 				delivery_number: Schema.String,
@@ -596,9 +571,7 @@ it.effect(
 				)
 			});
 
-			const delRow = Schema.decodeUnknownSync(CompletedDeliveryRow)(
-				rowsOf(boardRes, 'deliveries')[0]
-			);
+			const delRow = Schema.decodeUnknownSync(CompletedDeliveryRow)(boardRes.deliveries.rows[0]);
 			expect(delRow.pod_verification_status).toBe('off_site');
 			expect(delRow.route_id?.status).toBe('completed');
 			expect(delRow.route_id?.route_number).toMatch(/^RTE-/);
@@ -638,15 +611,12 @@ it.effect(
 				]
 			});
 			expect(verified.kind).toBe('committed');
-			const afterVerify = rowsOf(
-				yield* dispatcher.query({
-					deliveries: {
-						where: { id: { eq: delRef.id } },
-						fields: ['status', 'pod_verification_status']
-					}
-				}),
-				'deliveries'
-			);
+			const afterVerify = (yield* dispatcher.query({
+				deliveries: {
+					where: { id: { eq: delRef.id } },
+					fields: ['status', 'pod_verification_status']
+				}
+			})).deliveries.rows;
 			expect(afterVerify[0]?.['pod_verification_status']).toBe('verified');
 		}).pipe(Effect.scoped)
 );
@@ -723,7 +693,7 @@ it.effect(
 				const read = yield* dispatcher.query({
 					routes: { fields: ['revision', 'status', 'title', 'vehicle_id'] }
 				});
-				return rowsOf(read, 'routes').map((row) => Schema.decodeUnknownSync(RouteRow)(row));
+				return read.routes.rows.map((row) => Schema.decodeUnknownSync(RouteRow)(row));
 			});
 			const [first] = vehicles;
 			if (first === undefined) throw new Error('No vehicle');
@@ -766,12 +736,9 @@ it.effect(
 				status: 'planned',
 				vehicle_id: first
 			});
-			const departing = rowsOf(
-				yield* dispatcher.query({
-					routes: { where: { planned_departure: { eq: departure } }, fields: [] }
-				}),
-				'routes'
-			);
+			const departing = (yield* dispatcher.query({
+				routes: { where: { planned_departure: { eq: departure } }, fields: [] }
+			})).routes.rows;
 			expect(departing.map((r) => r['id'])).toEqual([planned?.id]);
 		}).pipe(Effect.scoped)
 );
@@ -785,7 +752,7 @@ it.effect(
 				const read = yield* dispatcher.query({
 					deliveries: { fields: ['status', 'route_id'], order_by: { consignee_name: 'asc' } }
 				});
-				return rowsOf(read, 'deliveries').map((row) => Schema.decodeUnknownSync(StopRow)(row));
+				return read.deliveries.rows.map((row) => Schema.decodeUnknownSync(StopRow)(row));
 			});
 			/** Plans the queue on one vehicle, and dispatches it. */
 			const dispatchPlan = Effect.fnUntraced(function* () {
@@ -796,9 +763,7 @@ it.effect(
 						fields: ['revision', 'status', 'title', 'vehicle_id']
 					}
 				});
-				const [draft] = rowsOf(read, 'routes').map((row) =>
-					Schema.decodeUnknownSync(RouteRow)(row)
-				);
+				const [draft] = read.routes.rows.map((row) => Schema.decodeUnknownSync(RouteRow)(row));
 				if (draft === undefined) throw new Error('No draft');
 				const sent = yield* dispatcher.act({
 					'routes.update': [
@@ -808,8 +773,7 @@ it.effect(
 						}
 					]
 				});
-				if (sent.kind !== 'committed') throw new Error('Dispatch failed');
-				return recordOf(sent.records, 'routes');
+				return committed(sent).of('routes');
 			});
 			yield* dispatcher.act({ 'deliveries.create': [stopAt(1), stopAt(2)] });
 			const route = yield* dispatchPlan();
@@ -819,15 +783,12 @@ it.effect(
 			]);
 
 			// the first is made; the vehicle breaks down before the second
-			const made = rowsOf(
-				yield* dispatcher.query({
-					deliveries: {
-						where: { consignee_name: { eq: 'Site 1' } },
-						fields: ['revision']
-					}
-				}),
-				'deliveries'
-			)[0];
+			const made = (yield* dispatcher.query({
+				deliveries: {
+					where: { consignee_name: { eq: 'Site 1' } },
+					fields: ['revision']
+				}
+			})).deliveries.rows[0];
 			yield* dispatcher.act({
 				'deliveries.update': [
 					{
@@ -839,12 +800,9 @@ it.effect(
 					}
 				]
 			});
-			const current = rowsOf(
-				yield* dispatcher.query({
-					routes: { where: { id: { eq: route.id } }, fields: ['revision'] }
-				}),
-				'routes'
-			)[0];
+			const current = (yield* dispatcher.query({
+				routes: { where: { id: { eq: route.id } }, fields: ['revision'] }
+			})).routes.rows[0];
 			const cancelled = yield* dispatcher.act({
 				'routes.update': [
 					{
@@ -896,7 +854,7 @@ it.effect('a failed delivery back in the queue starts over', () =>
 		const failed = yield* dispatcher.act({
 			'deliveries.update': [
 				{
-					target: recordOf(created.records, 'deliveries'),
+					target: committed(created).of('deliveries'),
 					set: {
 						status: 'failed',
 						failure_reason: 'recipient_absent',
@@ -909,26 +867,23 @@ it.effect('a failed delivery back in the queue starts over', () =>
 		yield* dispatcher.act({
 			'deliveries.update': [
 				{
-					target: recordOf(failed.records, 'deliveries'),
+					target: committed(failed).of('deliveries'),
 					set: { status: 'pending', route_id: null }
 				}
 			]
 		});
-		const [row] = rowsOf(
-			yield* dispatcher.query({
-				deliveries: {
-					fields: [
-						'status',
-						'failure_reason',
-						'pod_captured_at',
-						'pod_location',
-						'pod_distance_m',
-						'delivered_qty'
-					]
-				}
-			}),
-			'deliveries'
-		);
+		const [row] = (yield* dispatcher.query({
+			deliveries: {
+				fields: [
+					'status',
+					'failure_reason',
+					'pod_captured_at',
+					'pod_location',
+					'pod_distance_m',
+					'delivered_qty'
+				]
+			}
+		})).deliveries.rows;
 		expect(row).toMatchObject({
 			status: 'pending',
 			failure_reason: null,
@@ -957,8 +912,7 @@ it.effect('asks Google about the roads a plan drives, once a route, and plans wi
 				{ integration: 'google_routes', name: 'Google Routes', owner: null }
 			]
 		});
-		if (connected.kind !== 'committed') throw new Error('Connection failed');
-		yield* t.integrations.pair(recordOf(connected.records, 'sys_integration').id, {
+		yield* t.integrations.pair(committed(connected).of('sys_integration').id, {
 			api_key: 'syn'
 		});
 		const asked: (typeof RoutesRequest.Type)[] = [];

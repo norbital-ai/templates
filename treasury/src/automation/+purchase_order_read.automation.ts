@@ -1,4 +1,4 @@
-import { automation, teams_holding, type ActInput, type Id } from '@norbital-ai/fuselage';
+import { automation, type ActInput, type Id } from '@norbital-ai/fuselage';
 import { Effect, Result } from 'effect';
 import { CITE, PRINTED, blank, documentSource } from '../lib/documents.js';
 
@@ -68,21 +68,13 @@ export default automation({
 		});
 		// a person's start reaches only the orders they may change themselves, as purchasing's policy has it
 		if (ctx.trigger.kind === 'person') {
-			const actor = ctx.trigger.actor;
-			const member = actor.kind === 'envoy' ? actor.linked : actor;
-			if (member?.kind !== 'member') return yield* ctx.refuse('errors.po_owner');
-			if (!member.admin) {
-				const keepers = new Set(
-					(yield* Effect.all([teams_holding(ctx, 'treasury'), teams_holding(ctx, 'finance')], {
-						concurrency: 'unbounded'
-					})).flat()
-				);
-				if (!member.teams.some((team) => keepers.has(team))) {
-					const away = purchase_order.rows.findIndex((o) => o.created_by !== member.id);
-					if (away >= 0) return yield* ctx.refuse('errors.po_owner', { row: away });
-					const invoiced = purchase_order.rows.findIndex((o) => o.invoice_count > 0);
-					if (invoiced >= 0) return yield* ctx.refuse('errors.po_invoiced', { row: invoiced });
-				}
+			const starter = ctx.starter;
+			if (starter === null) return yield* ctx.refuse('errors.po_owner');
+			if (!starter.policies.includes('treasury') && !starter.policies.includes('finance')) {
+				const away = purchase_order.rows.findIndex((o) => o.created_by !== starter.id);
+				if (away >= 0) return yield* ctx.refuse('errors.po_owner', { row: away });
+				const invoiced = purchase_order.rows.findIndex((o) => o.invoice_count > 0);
+				if (invoiced >= 0) return yield* ctx.refuse('errors.po_invoiced', { row: invoiced });
 			}
 		}
 		const readings = [];

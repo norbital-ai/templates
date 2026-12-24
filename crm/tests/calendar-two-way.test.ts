@@ -3,11 +3,11 @@
 // yields to Google and is surfaced, and HQ's own writes coming back are linked, never applied again or echoed out.
 import { Context, Effect, Layer, Schema } from 'effect';
 import { expect, it } from '@effect/vitest';
-import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
+import { committed, TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import type { Json } from '@norbital-ai/fuselage/engine';
 import { Instant, type Id } from '@norbital-ai/fuselage';
 import { eventIdOf } from '../src/lib/calendar.js';
-import { member, recordOf, required, pageOf, targetOf, nativeId } from './workspace.js';
+import { member, required, nativeId } from './workspace.js';
 
 type Event = { [key: string]: Json };
 const JsonObject = Schema.decodeUnknownSync(Schema.JsonObject);
@@ -143,8 +143,7 @@ it.live(
 					}
 				]
 			});
-			if (account.kind !== 'committed') throw new Error(JSON.stringify(account));
-			const accountId = recordOf(account.records, 'sys_integration', 0).id;
+			const accountId = committed(account).of('sys_integration').id;
 			// `seed/test` holds the client's PIC, client@example.test
 			// a client appointment made in Google itself
 			google.events.set('visit', {
@@ -163,7 +162,7 @@ it.live(
 			const meeting = (id: Id<'activities'>) =>
 				admin
 					.query({ activities: { where: { id: { eq: id } }, limit: 1 } })
-					.pipe(Effect.map((answer) => pageOf(answer, 'activities').rows[0] ?? null));
+					.pipe(Effect.map((answer) => answer.activities.rows[0] ?? null));
 
 			// created in HQ: inserted once into the owner's primary calendar under the activity's own id, guests not emailed
 			const created = yield* (yield* t.as(alice)).act({
@@ -178,8 +177,7 @@ it.live(
 					}
 				]
 			});
-			if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
-			const id = recordOf(created.records, 'activities', 0).id;
+			const id = committed(created).of('activities').id;
 			expect(yield* meeting(id)).toMatchObject({
 				calendar_account: accountId,
 				calendar_id: 'primary',
@@ -209,20 +207,15 @@ it.live(
 
 			// the feed: the insert comes back linked to its meeting (never a second activity or a write); the visit is imported
 			yield* feed('first');
-			const entries = pageOf(
-				yield* (yield* t.as(alice)).query({ calendar_entries: {} }),
-				'calendar_entries'
-			).rows;
+			const entries = (yield* (yield* t.as(alice)).query({ calendar_entries: {} })).calendar_entries
+				.rows;
 			expect(entries).toHaveLength(2);
 			const kickoff = yield* meeting(id);
 			expect(kickoff).toMatchObject({ subject: 'Kick-off', calendar_etag: '"v1"' });
 			expect(entries.map((entry) => entry.id)).toContain(kickoff?.source_calendar);
-			const imported = pageOf(
-				yield* admin.query({
-					activities: { where: { external_id: { eq: 'visit' } } }
-				}),
-				'activities'
-			).rows;
+			const imported = (yield* admin.query({
+				activities: { where: { external_id: { eq: 'visit' } } }
+			})).activities.rows;
 			expect(imported).toHaveLength(1);
 			const visit = nativeId('activities', required(imported[0]).id);
 			expect(imported[0]).toMatchObject({
@@ -237,7 +230,7 @@ it.live(
 					(yield* t.as(bob)).act({
 						'activities.update': [
 							{
-								target: yield* targetOf(t, 'activities', visit),
+								target: yield* t.target('activities', visit),
 								set: { subject: 'Not my calendar' }
 							}
 						]
@@ -252,7 +245,7 @@ it.live(
 			google.edit(eventId, { summary: 'Renamed in Google' });
 			const raced = yield* (yield* t.as(alice)).act({
 				'activities.update': [
-					{ target: yield* targetOf(t, 'activities', id), set: { subject: 'Renamed in HQ' } }
+					{ target: yield* t.target('activities', id), set: { subject: 'Renamed in HQ' } }
 				]
 			});
 			if (raced.kind !== 'committed') throw new Error(JSON.stringify(raced));
@@ -320,18 +313,17 @@ it.live(
 					}
 				]
 			});
-			if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
-			const id = recordOf(created.records, 'activities', 0).id;
+			const id = committed(created).of('activities').id;
 			const meeting = admin
 				.query({ activities: { where: { id: { eq: id } }, limit: 1 } })
-				.pipe(Effect.map((answer) => pageOf(answer, 'activities').rows[0] ?? null));
+				.pipe(Effect.map((answer) => answer.activities.rows[0] ?? null));
 			yield* t.run_due();
 			expect(yield* meeting).toMatchObject({ $sync: { google_calendar: { status: 'ok' } } });
 
 			garbled = true;
 			const edited = yield* (yield* t.as(alice)).act({
 				'activities.update': [
-					{ target: yield* targetOf(t, 'activities', id), set: { subject: 'Agenda changed' } }
+					{ target: yield* t.target('activities', id), set: { subject: 'Agenda changed' } }
 				]
 			});
 			if (edited.kind !== 'committed') throw new Error(JSON.stringify(edited));

@@ -1,5 +1,4 @@
-import { BigDecimal, DateTime, Option } from 'effect';
-import { PlainDate, type PlainDate as FuselagePlainDate } from '@norbital-ai/fuselage';
+import { BigDecimal, Option } from 'effect';
 import { numeric, unitRatio } from './commercial.js';
 
 export const DEFAULT_STOCK_FRESH_MINUTES = 30;
@@ -36,12 +35,6 @@ export function regionLabelOf(
 		return warehouses.find((w) => w.id === id)?.name ?? id;
 	}
 	return regionKey;
-}
-
-/** Pure calendar day addition on ISO `YYYY-MM-DD` dates without local timezone drift. */
-export function addDays(date: FuselagePlainDate, days: number): FuselagePlainDate {
-	const dt = DateTime.makeUnsafe(date);
-	return PlainDate.unsafe(DateTime.formatIsoDateUtc(DateTime.add(dt, { days })));
 }
 
 export const normalizeUnit = (unit: string | null | undefined): string | null =>

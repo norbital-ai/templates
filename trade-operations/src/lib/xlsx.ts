@@ -1,6 +1,7 @@
+import { Decimal } from '@norbital-ai/fuselage';
 import { BigDecimal, Option } from 'effect';
 import { download_blob } from '@norbital-ai/ui';
-import { currencyDigits, fixedDecimal } from './purchase-listing.js';
+import { currencyDigits } from './purchase-listing.js';
 
 type XlsxNumericFormat =
 	| { readonly kind: 'number'; readonly scale?: number }
@@ -80,7 +81,7 @@ const cellXml = (
 					? currencyDigits(rowCurrency)
 					: undefined;
 		const formatted =
-			scale !== undefined ? fixedDecimal(decimal, scale) : BigDecimal.format(decimal);
+			scale !== undefined ? Decimal.text(decimal, scale) : BigDecimal.format(decimal);
 		return `<c r="${reference}"><v>${formatted}</v></c>`;
 	}
 	const text = typeof value === 'boolean' ? (value ? 'TRUE' : 'FALSE') : String(value);

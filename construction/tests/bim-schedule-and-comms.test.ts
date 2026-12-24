@@ -1,7 +1,12 @@
 import { Effect, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
-import { JobResult, runAutomation, type TestOptions } from '@norbital-ai/fuselage-cli/test';
+import {
+	committed,
+	JobResult,
+	runAutomation,
+	type TestOptions
+} from '@norbital-ai/fuselage-cli/test';
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import type { Ai } from '@norbital-ai/fuselage/engine';
 import {
@@ -14,7 +19,7 @@ import {
 	parseMsProjectXml,
 	parsePrimaveraXer
 } from '../src/data/model/projects/tasks/schedule-parsers.js';
-import { fixtureId, recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
+import { fixtureId, workspace as acquireWorkspace } from './test-runtime.js';
 import { teams } from './teams.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -413,8 +418,7 @@ it.effect(
 					}
 				]
 			});
-			if (setup.kind !== 'committed') throw new Error('Setup failed');
-			const projectRef = recordOf(setup.records, 'projects');
+			const projectRef = committed(setup).of('projects');
 			const projectId = projectRef.id;
 
 			// 1. Upload IFC onto projects.bim_file -> marks bim_costing_dirty=true; nothing is priced until the browser's
@@ -447,33 +451,26 @@ it.effect(
 					}
 				]
 			});
-			if (bimAttach.kind !== 'committed') throw new Error('Project BIM attach failed');
-			const attachedProjectRef = recordOf(bimAttach.records, 'projects');
+			const attachedProjectRef = committed(bimAttach).of('projects');
 			yield* t.run_due();
 
-			const dirtyProject = rowsOf(
-				yield* delivery.query({
-					projects: {
-						where: { id: { eq: projectId } },
-						fields: ['bim_costing_dirty', 'bim_version'],
-						limit: 1
-					}
-				}),
-				'projects'
-			)[0];
+			const dirtyProject = (yield* delivery.query({
+				projects: {
+					where: { id: { eq: projectId } },
+					fields: ['bim_costing_dirty', 'bim_version'],
+					limit: 1
+				}
+			})).projects.rows[0];
 			expect(dirtyProject?.['bim_costing_dirty']).toBe(true);
 			expect(dirtyProject?.['bim_version']).toBe('P01');
 			expect(
-				rowsOf(
-					yield* delivery.query({
-						cost_estimates: {
-							where: { project_id: { eq: projectId } },
-							fields: ['status'],
-							limit: 5
-						}
-					}),
-					'cost_estimates'
-				)
+				(yield* delivery.query({
+					cost_estimates: {
+						where: { project_id: { eq: projectId } },
+						fields: ['status'],
+						limit: 5
+					}
+				})).cost_estimates.rows
 			).toHaveLength(0);
 
 			const takeoff = yield* delivery.upload('projects.bim_takeoff', {
@@ -489,16 +486,13 @@ it.effect(
 			yield* t.run_due();
 
 			// Full pipeline (`all` by default) ran automatically: cleaned BIM summary, compliance lints AND cost_estimates populated!
-			const projectAfterPrepare = rowsOf(
-				yield* delivery.query({
-					projects: {
-						where: { id: { eq: projectId } },
-						fields: ['revision', 'bim_summary', 'bim_compliance', 'bim_costing_dirty'],
-						limit: 1
-					}
-				}),
-				'projects'
-			)[0];
+			const projectAfterPrepare = (yield* delivery.query({
+				projects: {
+					where: { id: { eq: projectId } },
+					fields: ['revision', 'bim_summary', 'bim_compliance', 'bim_costing_dirty'],
+					limit: 1
+				}
+			})).projects.rows[0];
 			expect(projectAfterPrepare?.['bim_summary']).not.toBeNull();
 			expect(projectAfterPrepare?.['bim_compliance']).not.toBeNull();
 			expect(projectAfterPrepare?.['bim_costing_dirty']).toBe(false);
@@ -524,26 +518,23 @@ it.effect(
 			);
 			expect(phase2Run.state).toBe('succeeded');
 
-			const autoEstimates = rowsOf(
-				yield* delivery.query({
-					cost_estimates: {
-						where: { project_id: { eq: projectId } },
-						fields: [
-							'revision',
-							'bim_asset_count',
-							'classified_asset_count',
-							'unmatched_asset_count',
-							'bim_subtotal',
-							'contingency_amount',
-							'total_estimate',
-							'contingency_pct',
-							'status'
-						],
-						limit: 10
-					}
-				}),
-				'cost_estimates'
-			);
+			const autoEstimates = (yield* delivery.query({
+				cost_estimates: {
+					where: { project_id: { eq: projectId } },
+					fields: [
+						'revision',
+						'bim_asset_count',
+						'classified_asset_count',
+						'unmatched_asset_count',
+						'bim_subtotal',
+						'contingency_amount',
+						'total_estimate',
+						'contingency_pct',
+						'status'
+					],
+					limit: 10
+				}
+			})).cost_estimates.rows;
 			expect(autoEstimates).toHaveLength(1);
 			const estRow = autoEstimates[0];
 			if (!estRow) throw new Error('Expected cost estimate once Phase 2 ran');
@@ -568,16 +559,13 @@ it.effect(
 				.pipe(Effect.flip);
 			expect(['ActConflict', 'ActRefused']).toContain(dupEstimate._tag);
 
-			const projectAfter = rowsOf(
-				yield* delivery.query({
-					projects: {
-						where: { id: { eq: projectId } },
-						fields: ['revision', 'bim_summary', 'bim_compliance', 'bim_costing_dirty'],
-						limit: 1
-					}
-				}),
-				'projects'
-			)[0];
+			const projectAfter = (yield* delivery.query({
+				projects: {
+					where: { id: { eq: projectId } },
+					fields: ['revision', 'bim_summary', 'bim_compliance', 'bim_costing_dirty'],
+					limit: 1
+				}
+			})).projects.rows[0];
 			expect(projectAfter?.['bim_summary']).not.toBeNull();
 			expect(projectAfter?.['bim_compliance']).not.toBeNull();
 			expect(projectAfter?.['bim_costing_dirty']).toBe(false);
@@ -599,16 +587,13 @@ it.effect(
 			});
 			yield* t.run_due();
 			expect(
-				rowsOf(
-					yield* delivery.query({
-						cost_estimates: {
-							where: { project_id: { eq: projectId } },
-							fields: ['revision'],
-							limit: 1
-						}
-					}),
-					'cost_estimates'
-				)[0]?.['revision']
+				(yield* delivery.query({
+					cost_estimates: {
+						where: { project_id: { eq: projectId } },
+						fields: ['revision'],
+						limit: 1
+					}
+				})).cost_estimates.rows[0]?.['revision']
 			).toBe(estRow['revision']);
 
 			// Baseline estimate -> verify lock refuses pricing edits AND leaves persisted value unchanged
@@ -619,8 +604,7 @@ it.effect(
 					{ target: { id: estId, revision: estRevision }, set: { status: 'baselined' } }
 				]
 			});
-			if (baselined.kind !== 'committed') throw new Error('Baseline failed');
-			const baselinedRef = recordOf(baselined.records, 'cost_estimates');
+			const baselinedRef = committed(baselined).of('cost_estimates');
 
 			const lockedEstEdit = yield* admin
 				.act({
@@ -628,12 +612,9 @@ it.effect(
 				})
 				.pipe(Effect.flip);
 			expect(lockedEstEdit._tag).toBe('ActRefused');
-			const estAfterRefusal = rowsOf(
-				yield* admin.query({
-					cost_estimates: { where: { id: { eq: estId } }, fields: ['contingency_pct'], limit: 1 }
-				}),
-				'cost_estimates'
-			)[0];
+			const estAfterRefusal = (yield* admin.query({
+				cost_estimates: { where: { id: { eq: estId } }, fields: ['contingency_pct'], limit: 1 }
+			})).cost_estimates.rows[0];
 			expect(estAfterRefusal?.['contingency_pct']).toBe('5');
 
 			// Phase 2 on a locked baselined estimate refuses cleanly AND leaves persisted estimate untouched
@@ -642,16 +623,13 @@ it.effect(
 				admin.run('analyze_bim_file', { project_id: projectId, phase: 'cost' }, JobResult)
 			);
 			expect(lockedRerun.state).toBe('failed');
-			const estAfterLockedRerun = rowsOf(
-				yield* admin.query({
-					cost_estimates: {
-						where: { project_id: { eq: projectId } },
-						fields: ['revision', 'total_estimate', 'status'],
-						limit: 10
-					}
-				}),
-				'cost_estimates'
-			);
+			const estAfterLockedRerun = (yield* admin.query({
+				cost_estimates: {
+					where: { project_id: { eq: projectId } },
+					fields: ['revision', 'total_estimate', 'status'],
+					limit: 10
+				}
+			})).cost_estimates.rows;
 			expect(estAfterLockedRerun).toHaveLength(1);
 			expect(estAfterLockedRerun[0]?.['revision']).toBe(baselinedRef.revision);
 			expect(estAfterLockedRerun[0]?.['total_estimate']).toBe('12600.00');
@@ -665,12 +643,9 @@ it.effect(
 			});
 			if (uploadedIfcV2.kind !== 'committed') throw new Error('IFC v2 upload failed');
 			const projectRevForReplace = Schema.decodeUnknownSync(Schema.Number)(
-				rowsOf(
-					yield* delivery.query({
-						projects: { where: { id: { eq: projectId } }, fields: ['revision'], limit: 1 }
-					}),
-					'projects'
-				)[0]?.['revision'] ?? attachedProjectRef.revision
+				(yield* delivery.query({
+					projects: { where: { id: { eq: projectId } }, fields: ['revision'], limit: 1 }
+				})).projects.rows[0]?.['revision'] ?? attachedProjectRef.revision
 			);
 			const bimReplace = yield* delivery.act({
 				'projects.update': [
@@ -684,20 +659,14 @@ it.effect(
 			if (bimReplace.kind !== 'committed') throw new Error('BIM replace failed');
 			yield* t.run_due();
 
-			const voidedEst = rowsOf(
-				yield* admin.query({
-					cost_estimates: { where: { id: { eq: estId } }, fields: ['status'], limit: 1 }
-				}),
-				'cost_estimates'
-			)[0];
+			const voidedEst = (yield* admin.query({
+				cost_estimates: { where: { id: { eq: estId } }, fields: ['status'], limit: 1 }
+			})).cost_estimates.rows[0];
 			expect(voidedEst?.['status']).toBe('void');
 			expect(
-				rowsOf(
-					yield* admin.query({
-						projects: { where: { id: { eq: projectId } }, fields: ['bim_takeoff'], limit: 1 }
-					}),
-					'projects'
-				)[0]?.['bim_takeoff']
+				(yield* admin.query({
+					projects: { where: { id: { eq: projectId } }, fields: ['bim_takeoff'], limit: 1 }
+				})).projects.rows[0]?.['bim_takeoff']
 			).toBeNull();
 
 			const takeoffV2 = yield* delivery.upload('projects.bim_takeoff', {
@@ -709,7 +678,7 @@ it.effect(
 			yield* delivery.act({
 				'projects.update': [
 					{
-						target: recordOf(bimReplace.records, 'projects'),
+						target: committed(bimReplace).of('projects'),
 						set: { bim_takeoff: takeoffV2.output }
 					}
 				]
@@ -720,16 +689,13 @@ it.effect(
 				admin.run('analyze_bim_file', { project_id: projectId, phase: 'cost' }, JobResult)
 			);
 			expect(regenRun.state).toBe('succeeded');
-			const regenEst = rowsOf(
-				yield* admin.query({
-					cost_estimates: {
-						where: { id: { eq: estId } },
-						fields: ['status', 'total_estimate'],
-						limit: 1
-					}
-				}),
-				'cost_estimates'
-			)[0];
+			const regenEst = (yield* admin.query({
+				cost_estimates: {
+					where: { id: { eq: estId } },
+					fields: ['status', 'total_estimate'],
+					limit: 1
+				}
+			})).cost_estimates.rows[0];
 			expect(regenEst?.['status']).toBe('draft');
 			expect(regenEst?.['total_estimate']).toBe('12600.00');
 
@@ -748,12 +714,9 @@ it.effect(
 				.pipe(Effect.flip);
 			expect(badZone._tag).toBe('ActRefused');
 			expect(
-				rowsOf(
-					yield* delivery.query({
-						tasks: { where: { task_code: { eq: 'BAD-Z' } }, fields: ['task_code'], limit: 5 }
-					}),
-					'tasks'
-				)
+				(yield* delivery.query({
+					tasks: { where: { task_code: { eq: 'BAD-Z' } }, fields: ['task_code'], limit: 5 }
+				})).tasks.rows
 			).toHaveLength(0);
 
 			// 3. File syncs: item_matrix.matrix CSV + tasks.schedule_file Primavera P6 (.xer)
@@ -787,30 +750,24 @@ it.effect(
 			expect(xerSync.kind).toBe('committed');
 			yield* t.run_due();
 
-			const importedMatrix = rowsOf(
-				yield* admin.query({
-					item_matrix: {
-						where: { code: { eq: 'ROOF-SYN' } },
-						fields: ['code', 'currency', 'unit_rate', 'trade_specialty'],
-						limit: 5
-					}
-				}),
-				'item_matrix'
-			);
+			const importedMatrix = (yield* admin.query({
+				item_matrix: {
+					where: { code: { eq: 'ROOF-SYN' } },
+					fields: ['code', 'currency', 'unit_rate', 'trade_specialty'],
+					limit: 5
+				}
+			})).item_matrix.rows;
 			expect(importedMatrix).toHaveLength(1);
 			expect(importedMatrix[0]?.['currency']).toBe('SGD');
 			expect(importedMatrix[0]?.['unit_rate']).toBe('220.00');
 			expect(importedMatrix[0]?.['trade_specialty']).toBe('roofing');
-			const xerImported = rowsOf(
-				yield* delivery.query({
-					tasks: {
-						where: { task_code: { in: ['A1010', 'M1020'] } },
-						fields: ['task_code', 'is_milestone'],
-						limit: 10
-					}
-				}),
-				'tasks'
-			);
+			const xerImported = (yield* delivery.query({
+				tasks: {
+					where: { task_code: { in: ['A1010', 'M1020'] } },
+					fields: ['task_code', 'is_milestone'],
+					limit: 10
+				}
+			})).tasks.rows;
 			expect(xerImported).toHaveLength(2);
 			expect(
 				xerImported.some((r) => r['task_code'] === 'M1020' && r['is_milestone'] === true)
@@ -822,8 +779,7 @@ it.effect(
 					{ integration: 'autodesk_acc', name: 'Autodesk ACC', owner: null }
 				]
 			});
-			if (accCreate.kind !== 'committed') throw new Error('Autodesk integration create failed');
-			const accId = recordOf(accCreate.records, 'sys_integration').id;
+			const accId = committed(accCreate).of('sys_integration').id;
 
 			let accVersion = 'ACC-R2';
 			let accUpdatedAt = '2026-06-15T05:00:00Z';
@@ -878,16 +834,13 @@ it.effect(
 			yield* t.syncs.read('project_files.sync.autodesk_files', { instance: accId });
 			yield* t.run_due();
 
-			const accTask = rowsOf(
-				yield* delivery.query({
-					tasks: {
-						where: { task_code: { eq: 'ACC-100' } },
-						fields: ['revision', 'progress_pct', 'schedule_range', 'baseline_range'],
-						limit: 1
-					}
-				}),
-				'tasks'
-			)[0];
+			const accTask = (yield* delivery.query({
+				tasks: {
+					where: { task_code: { eq: 'ACC-100' } },
+					fields: ['revision', 'progress_pct', 'schedule_range', 'baseline_range'],
+					limit: 1
+				}
+			})).tasks.rows[0];
 			expect(accTask?.['progress_pct']).toBe('35');
 			expect(accTask?.['schedule_range']).toEqual({ from: '2026-06-20', to: '2026-07-10' });
 
@@ -915,31 +868,25 @@ it.effect(
 			yield* t.syncs.read('project_files.sync.autodesk_files', { instance: accId });
 			yield* t.run_due();
 
-			const accTaskAfterRefresh = rowsOf(
-				yield* delivery.query({
-					tasks: {
-						where: { task_code: { eq: 'ACC-100' } },
-						fields: ['schedule_range', 'baseline_range'],
-						limit: 1
-					}
-				}),
-				'tasks'
-			)[0];
+			const accTaskAfterRefresh = (yield* delivery.query({
+				tasks: {
+					where: { task_code: { eq: 'ACC-100' } },
+					fields: ['schedule_range', 'baseline_range'],
+					limit: 1
+				}
+			})).tasks.rows[0];
 			expect(accTaskAfterRefresh?.['baseline_range']).toEqual({
 				from: '2026-06-18',
 				to: '2026-07-08'
 			});
 
-			const accFile = rowsOf(
-				yield* delivery.query({
-					project_files: {
-						where: { document_number: { eq: 'ACC-A-101' } },
-						fields: ['kind', 'current_version'],
-						limit: 1
-					}
-				}),
-				'project_files'
-			)[0];
+			const accFile = (yield* delivery.query({
+				project_files: {
+					where: { document_number: { eq: 'ACC-A-101' } },
+					fields: ['kind', 'current_version'],
+					limit: 1
+				}
+			})).project_files.rows[0];
 			expect(accFile?.['kind']).toBe('autodesk_model');
 			expect(accFile?.['current_version']).toBe('ACC-R3');
 
@@ -969,8 +916,7 @@ it.effect(
 					}
 				]
 			});
-			if (waCreate.kind !== 'committed') throw new Error('WhatsApp integration failed');
-			const waId = recordOf(waCreate.records, 'sys_integration').id;
+			const waId = committed(waCreate).of('sys_integration').id;
 
 			yield* t.receive(waId, {
 				id: 'wa-syn-1001',
@@ -1013,10 +959,10 @@ it.effect(
 					limit: 20
 				}
 			});
-			expect(rowsOf(afterExtract, 'project_messages')[0]?.['classified_by']).toBe('model');
-			expect(rowsOf(afterExtract, 'project_messages')[0]?.['extraction_status']).toBe('extracted');
-			expect(rowsOf(afterExtract, 'tasks').some((r) => r['task_code'] === 'WBS-E1')).toBe(true);
-			const loggedActivities = rowsOf(afterExtract, 'activities');
+			expect(afterExtract.project_messages.rows[0]?.['classified_by']).toBe('model');
+			expect(afterExtract.project_messages.rows[0]?.['extraction_status']).toBe('extracted');
+			expect(afterExtract.tasks.rows.some((r) => r['task_code'] === 'WBS-E1')).toBe(true);
+			const loggedActivities = afterExtract.activities.rows;
 			expect(loggedActivities).toHaveLength(2);
 			expect(loggedActivities.map((a) => a['project_id'])).toEqual([projectId, projectId]);
 			expect(loggedActivities.every((a) => a['source_message_id'] != null)).toBe(true);
@@ -1034,10 +980,8 @@ it.effect(
 						'Main switchboard 60% terminated; feeder tray aligned per the site photo.'
 				)
 			).toBe(true);
-			expect(rowsOf(afterExtract, 'contracts')[0]?.['contract_type']).toBe('variation_order');
-			expect(rowsOf(afterExtract, 'commercial_documents')[0]?.['external_reference']).toBe(
-				'INV-SUB-778'
-			);
+			expect(afterExtract.contracts.rows[0]?.['contract_type']).toBe('variation_order');
+			expect(afterExtract.commercial_documents.rows[0]?.['external_reference']).toBe('INV-SUB-778');
 
 			// 6. A contact's new phone routes again the non-manual ignored messages from that number, while preserving
 			// manual classifications and leaving every other sender's messages alone
@@ -1094,42 +1038,36 @@ it.effect(
 
 			// Drain any create effects first: neither ignored row is touched before the directory changes
 			yield* t.run_due();
-			const beforeReclassify = rowsOf(
-				yield* admin.query({
-					project_messages: {
-						where: { id: { in: [autoIgnoredRef, manualIgnoredRef, otherSenderRef] } },
-						fields: ['classification', 'classified_by'],
-						limit: 5
-					}
-				}),
-				'project_messages'
-			);
+			const beforeReclassify = (yield* admin.query({
+				project_messages: {
+					where: { id: { in: [autoIgnoredRef, manualIgnoredRef, otherSenderRef] } },
+					fields: ['classification', 'classified_by'],
+					limit: 5
+				}
+			})).project_messages.rows;
 			expect(beforeReclassify.every((r) => r['classification'] === 'ignored')).toBe(true);
 
 			const directoryChange = yield* admin.act({
 				'contacts.update': [
-					{ target: recordOf(waCreate.records, 'contacts'), set: { phone: '+65 9222 3334' } }
+					{ target: committed(waCreate).of('contacts'), set: { phone: '+65 9222 3334' } }
 				]
 			});
 			expect(directoryChange.kind).toBe('committed');
 			yield* t.run_due();
-			const afterReclassify = rowsOf(
-				yield* admin.query({
-					project_messages: {
-						where: { id: { in: [autoIgnoredRef, manualIgnoredRef, otherSenderRef] } },
-						fields: [
-							'classification',
-							'classified_by',
-							'project_id',
-							'extraction_status',
-							'extraction_summary',
-							'extracted_at'
-						],
-						limit: 5
-					}
-				}),
-				'project_messages'
-			);
+			const afterReclassify = (yield* admin.query({
+				project_messages: {
+					where: { id: { in: [autoIgnoredRef, manualIgnoredRef, otherSenderRef] } },
+					fields: [
+						'classification',
+						'classified_by',
+						'project_id',
+						'extraction_status',
+						'extraction_summary',
+						'extracted_at'
+					],
+					limit: 5
+				}
+			})).project_messages.rows;
 			const autoRow = afterReclassify.find((r) => r['id'] === autoIgnoredRef);
 			const manualRow = afterReclassify.find((r) => r['id'] === manualIgnoredRef);
 			expect(autoRow?.['classification']).toBe('useful');
@@ -1571,8 +1509,7 @@ it.effect(
 					}
 				]
 			});
-			if (setup.kind !== 'committed') throw new Error('Setup failed');
-			const projectId = recordOf(setup.records, 'projects').id;
+			const projectId = committed(setup).of('projects').id;
 
 			// The browser's takeoff, stored: each unique asset with its four-angle picture as a file of the project
 			const viewOf = new Map<string, string>();
@@ -1828,7 +1765,7 @@ it.effect(
 			const stored = yield* admin.act({
 				'projects.update': [
 					{
-						target: recordOf(setup.records, 'projects'),
+						target: committed(setup).of('projects'),
 						set: { bim_takeoff: takeoff.output, bim_takeoff_views: views }
 					}
 				]
@@ -1855,23 +1792,20 @@ it.effect(
 			expect(initialCost.state).toBe('succeeded');
 			expect(recordedCalls).toHaveLength(6);
 
-			const est = rowsOf(
-				yield* admin.query({
-					cost_estimates: {
-						where: { project_id: { eq: projectId } },
-						fields: [
-							'bim_assets',
-							'bim_asset_count',
-							'classified_asset_count',
-							'unmatched_asset_count',
-							'bim_subtotal',
-							'total_estimate'
-						],
-						limit: 1
-					}
-				}),
-				'cost_estimates'
-			)[0];
+			const est = (yield* admin.query({
+				cost_estimates: {
+					where: { project_id: { eq: projectId } },
+					fields: [
+						'bim_assets',
+						'bim_asset_count',
+						'classified_asset_count',
+						'unmatched_asset_count',
+						'bim_subtotal',
+						'total_estimate'
+					],
+					limit: 1
+				}
+			})).cost_estimates.rows[0];
 			const out = Schema.decodeUnknownSync(
 				Schema.Struct({
 					bim_asset_count: Schema.Number,
@@ -1921,7 +1855,7 @@ it.effect(
 						limit: 10
 					}
 				});
-			const remembered = rowsOf(yield* mappingsOf(), 'asset_mappings');
+			const remembered = (yield* mappingsOf()).asset_mappings.rows;
 			expect(remembered.map((r) => r['signature'])).toEqual([
 				'sig-A1',
 				'sig-A2',
@@ -1932,16 +1866,13 @@ it.effect(
 			expect(remembered.every((r) => r['source'] !== 'qs' && r['picture'] != null)).toBe(true);
 
 			// Step 1 review: QS approves System 2's ART-KINETIC proposal AND adjusts its proposed unit_rate inline!
-			const proposed = rowsOf(
-				yield* admin.query({
-					item_matrix: {
-						where: { code: { eq: 'ART-KINETIC' } },
-						fields: ['revision', 'unit_rate', 'rate_basis'],
-						limit: 1
-					}
-				}),
-				'item_matrix'
-			)[0];
+			const proposed = (yield* admin.query({
+				item_matrix: {
+					where: { code: { eq: 'ART-KINETIC' } },
+					fields: ['revision', 'unit_rate', 'rate_basis'],
+					limit: 1
+				}
+			})).item_matrix.rows[0];
 			const approval = Schema.decodeUnknownSync(Schema.Struct({ request_id: Schema.String }))(
 				proposed?.['$approval']
 			);
@@ -1963,15 +1894,13 @@ it.effect(
 			expect(editedRate.kind).toBe('committed');
 
 			// a QS correction wins from then on: the door is priced as the QS chose
-			const items = rowsOf(
-				yield* admin.query({ item_matrix: { fields: ['code'], limit: 10 } }),
-				'item_matrix'
-			);
+			const items = (yield* admin.query({ item_matrix: { fields: ['code'], limit: 10 } }))
+				.item_matrix.rows;
 			const liftId = fixtureId(
 				'item_matrix',
 				String(items.find((r) => r['code'] === 'MEP-LIFT-PASS')?.['id'])
 			);
-			const door = rowsOf(yield* mappingsOf(), 'asset_mappings').find(
+			const door = (yield* mappingsOf()).asset_mappings.rows.find(
 				(r) => r['signature'] === 'sig-A3'
 			);
 			yield* qs.act({
@@ -2007,16 +1936,13 @@ it.effect(
 					})
 				)
 			)(
-				rowsOf(
-					yield* admin.query({
-						cost_estimates: {
-							where: { project_id: { eq: projectId } },
-							fields: ['bim_assets'],
-							limit: 1
-						}
-					}),
-					'cost_estimates'
-				)[0]?.['bim_assets']
+				(yield* admin.query({
+					cost_estimates: {
+						where: { project_id: { eq: projectId } },
+						fields: ['bim_assets'],
+						limit: 1
+					}
+				})).cost_estimates.rows[0]?.['bim_assets']
 			);
 			const kineticLine = repriced.find((l) => l.matrix_code === 'ART-KINETIC');
 			expect(kineticLine?.match_method).toBe('ai_sys2');
@@ -2120,17 +2046,13 @@ it.effect(
 					}
 				]
 			});
-			if (setup.kind !== 'committed') throw new Error('HITL test setup failed');
-			const projectRef = recordOf(setup.records, 'projects');
+			const projectRef = committed(setup).of('projects');
 			const gasItemId = fixtureId(
 				'item_matrix',
 				String(
-					rowsOf(
-						yield* admin.query({
-							item_matrix: { where: { code: { eq: 'MEP-GAS-PIPE' } }, fields: ['code'], limit: 1 }
-						}),
-						'item_matrix'
-					)[0]?.['id']
+					(yield* admin.query({
+						item_matrix: { where: { code: { eq: 'MEP-GAS-PIPE' } }, fields: ['code'], limit: 1 }
+					})).item_matrix.rows[0]?.['id']
 				)
 			);
 
@@ -2211,26 +2133,23 @@ it.effect(
 
 			// Under custom min_confidence = 0.88, System 1's 0.82 confidence is rejected & flagged for QS review
 			expect(sys1Calls).toBe(1);
-			const mappingAfterRun1 = rowsOf(
-				yield* qs.query({
-					asset_mappings: {
-						where: { signature: { eq: 'LIN|IFCPIPESEGMENT|hydronic_hvac|DN25|steel' } },
-						fields: [
-							'revision',
-							'ifc_class',
-							'continuity',
-							'service',
-							'size_mm',
-							'review_status',
-							'source',
-							'item_id',
-							'cleanup_note'
-						],
-						limit: 1
-					}
-				}),
-				'asset_mappings'
-			)[0];
+			const mappingAfterRun1 = (yield* qs.query({
+				asset_mappings: {
+					where: { signature: { eq: 'LIN|IFCPIPESEGMENT|hydronic_hvac|DN25|steel' } },
+					fields: [
+						'revision',
+						'ifc_class',
+						'continuity',
+						'service',
+						'size_mm',
+						'review_status',
+						'source',
+						'item_id',
+						'cleanup_note'
+					],
+					limit: 1
+				}
+			})).asset_mappings.rows[0];
 			expect(mappingAfterRun1?.['review_status']).toBe('flagged');
 			expect(mappingAfterRun1?.['item_id']).toBeNull();
 			expect(mappingAfterRun1?.['continuity']).toBe('contiguous_linear');
@@ -2239,12 +2158,9 @@ it.effect(
 			expect(mappingAfterRun1?.['cleanup_note']).toContain('Promoted inline proxy');
 
 			// Verify cleanup metrics persisted onto projects.bim_summary
-			const projSummary = rowsOf(
-				yield* admin.query({
-					projects: { where: { id: { eq: projectRef.id } }, fields: ['bim_summary'], limit: 1 }
-				}),
-				'projects'
-			)[0]?.['bim_summary'];
+			const projSummary = (yield* admin.query({
+				projects: { where: { id: { eq: projectRef.id } }, fields: ['bim_summary'], limit: 1 }
+			})).projects.rows[0]?.['bim_summary'];
 			const summaryDecoded = Schema.decodeUnknownSync(
 				Schema.Struct({
 					stage: Schema.optionalKey(Schema.String),
@@ -2275,16 +2191,13 @@ it.effect(
 				]
 			});
 			expect(amended.kind).toBe('committed');
-			const verifiedRow = rowsOf(
-				yield* qs.query({
-					asset_mappings: {
-						where: { id: { eq: mappingId } },
-						fields: ['source', 'review_status', 'service', 'item_id'],
-						limit: 1
-					}
-				}),
-				'asset_mappings'
-			)[0];
+			const verifiedRow = (yield* qs.query({
+				asset_mappings: {
+					where: { id: { eq: mappingId } },
+					fields: ['source', 'review_status', 'service', 'item_id'],
+					limit: 1
+				}
+			})).asset_mappings.rows[0];
 			expect(verifiedRow?.['source']).toBe('qs');
 			expect(verifiedRow?.['review_status']).toBe('verified');
 			expect(verifiedRow?.['service']).toBe('natural_gas');
@@ -2300,16 +2213,13 @@ it.effect(
 			);
 			expect(recalc.state).toBe('succeeded');
 			expect(sys1Calls).toBe(1);
-			const estAfter = rowsOf(
-				yield* admin.query({
-					cost_estimates: {
-						where: { project_id: { eq: projectRef.id } },
-						fields: ['bim_subtotal', 'classified_asset_count', 'unmatched_asset_count'],
-						limit: 1
-					}
-				}),
-				'cost_estimates'
-			)[0];
+			const estAfter = (yield* admin.query({
+				cost_estimates: {
+					where: { project_id: { eq: projectRef.id } },
+					fields: ['bim_subtotal', 'classified_asset_count', 'unmatched_asset_count'],
+					limit: 1
+				}
+			})).cost_estimates.rows[0];
 			expect(estAfter?.['classified_asset_count']).toBe(10);
 			expect(estAfter?.['unmatched_asset_count']).toBe(0);
 			expect(estAfter?.['bim_subtotal']).toBe('11500.00');
@@ -2395,8 +2305,7 @@ it.effect(
 					}
 				]
 			});
-			if (setup.kind !== 'committed') throw new Error('Setup failed');
-			const waId = recordOf(setup.records, 'sys_integration').id;
+			const waId = committed(setup).of('sys_integration').id;
 
 			// First message establishes thread context; second message triggers windowed System 1 + System Agent
 			yield* t.receive(waId, {
@@ -2472,8 +2381,7 @@ it.effect(
 					}
 				]
 			});
-			if (setup.kind !== 'committed') throw new Error('Setup failed');
-			const project = recordOf(setup.records, 'projects');
+			const project = committed(setup).of('projects');
 			const uploaded = yield* admin.upload('projects.bim_takeoff', {
 				name: 'takeoff.json',
 				mime: 'application/json',
@@ -2483,18 +2391,18 @@ it.effect(
 			yield* admin.act({
 				'projects.update': [{ target: project, set: { bim_takeoff: uploaded.output } }]
 			});
-			yield* t.run_due();
+			// Step 1 fails on the unreadable takeoff
+			expect((yield* Effect.flip(t.run_due())).runs).toMatchObject([
+				{ automation: 'analyze_bim_file' }
+			]);
 
-			const after = rowsOf(
-				yield* admin.query({
-					projects: {
-						where: { id: { eq: project.id } },
-						fields: ['bim_costing_dirty', 'bim_costing_error'],
-						limit: 1
-					}
-				}),
-				'projects'
-			)[0];
+			const after = (yield* admin.query({
+				projects: {
+					where: { id: { eq: project.id } },
+					fields: ['bim_costing_dirty', 'bim_costing_error'],
+					limit: 1
+				}
+			})).projects.rows[0];
 			expect(after?.['bim_costing_dirty']).toBe(false);
 			expect(String(after?.['bim_costing_error'] ?? '')).toContain('could not be read');
 		}).pipe(Effect.scoped)

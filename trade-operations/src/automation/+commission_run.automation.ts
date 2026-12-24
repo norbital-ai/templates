@@ -1,4 +1,5 @@
 import {
+	Decimal,
 	automation,
 	Instant,
 	new_id,
@@ -20,7 +21,7 @@ import {
 } from '../lib/commission-run.js';
 import { commissionRead, commissionTotals, readCommission } from '../lib/monthly-commission.js';
 import { firstOfMonth } from '../lib/period.js';
-import { currencyDigits, fixedDecimal } from '../lib/purchase-listing.js';
+import { currencyDigits } from '../lib/purchase-listing.js';
 
 const runsRead = {
 	commission_runs: {
@@ -36,7 +37,7 @@ type Run = ReadAnswer<typeof runsRead>['commission_runs']['rows'][number];
 const CATCH_UP_MS = 5 * 60_000;
 /** Closed months one step works out. */
 const MONTHS_A_STEP = 6;
-/** The pause before the next step: runs that start one another at once stop after eight, and after thirty a minute. */
+/** The pause before the next step: past thirty a minute, steps that follow at once are held back a minute. */
 const PAUSE_MS = 3_000;
 type Ctx = Pick<AutomationCtx, 'query' | 'act' | 'schedule' | 'now'>;
 const personKey = (owner: string, currency: string) => `${owner}:${currency}`;
@@ -221,7 +222,7 @@ const workMonth = Effect.fnUntraced(function* (
 		const figures = own
 			? {
 					invoices: total?.invoices ?? 0,
-					earned: total ? fixedDecimal(total.amount, currencyDigits(total.currency)) : '0'
+					earned: total ? Decimal.text(total.amount, currencyDigits(total.currency)) : '0'
 				}
 			: null;
 		const before = statement ? (lines.get(statement.id) ?? []) : [];

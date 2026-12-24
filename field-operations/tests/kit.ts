@@ -3,16 +3,14 @@ import { PlainDate, type CreateInput, type Id } from '@norbital-ai/fuselage';
 import { Ai, Files, Port, type Json } from '@norbital-ai/fuselage/engine';
 import { Unavailable } from '@norbital-ai/fuselage/errors';
 import {
+	committed,
 	TestWorkspace,
 	type Caller,
 	type Kit,
-	NativeReadRow,
-	type NativeActAnswer,
-	type NativeReadAnswer,
 	type TestOptions,
 	type TestPorts
 } from '@norbital-ai/fuselage-cli/test';
-import { workspace as acquireWorkspace, fixtureId } from './test-runtime.js';
+import { workspace as acquireWorkspace } from './test-runtime.js';
 import { Effect, Layer, Schema, Stream } from 'effect';
 /** The template root: `fuselage test` runs from it. */
 const root = `${process.cwd()}/`;
@@ -47,7 +45,7 @@ export const scriptedAi = (verdict: () => Json | Error) =>
 				inputs.map(() => Array.from({ length: dimensions }, (_, index) => (index === 0 ? 1 : 0)))
 			)
 	});
-const TestAi = scriptedAi(() => new Error('the test host scripts no inference'));
+export const TestAi = scriptedAi(() => new Error('the test host scripts no inference'));
 /** The host's file store in memory, beside the test AI: for a fixture that files photos. */
 export const filesAndAi = () => {
 	const blobs = new Map<string, Uint8Array>();
@@ -104,19 +102,6 @@ export const shared = <P extends TestPorts = never>(options: Options<P> = {}) =>
 		? TestWorkspace.layer({ root, seed: 'none', ...rest, ports: TestAi })
 		: TestWorkspace.layer({ root, seed: 'none', ...options });
 };
-/** The ids an act committed, or the outcome as the failure. */
-export function committed(outcome: NativeActAnswer) {
-	if (outcome.kind !== 'committed') throw new Error(JSON.stringify(outcome));
-	return outcome.records.map((record) => record.id);
-}
-/** A read root's rows (a request without an aggregate answers each root a page). */
-export const rootRows = (answer: NativeReadAnswer, root: string) =>
-	Schema.decodeUnknownSync(Schema.Struct({ rows: Schema.Array(NativeReadRow) }))(answer[root]).rows;
-/** A stored row as a write targets it: its id at its current revision. */
-export const target = Effect.fnUntraced(function* <C extends string>(t: T, model: C, id: Id<C>) {
-	const [row] = yield* rows(t, `SELECT revision FROM ${model} WHERE id = $1`, [id]);
-	return { id, revision: Schema.decodeUnknownSync(Schema.Int)(row?.revision) };
-});
 export type T = Kit;
 let postal = 500000;
 /** A site (at a fresh postal code) and a pending job on it, as a controller files them. */
@@ -125,7 +110,7 @@ export const siteWithJob = Effect.fnUntraced(function* (
 	over: Partial<CreateInput<'job_assignments'>> = {}
 ) {
 	const as = yield* t.as(t.member(CONTROLLER));
-	const [createdSite] = committed(
+	const site = committed(
 		yield* as.act({
 			'sites.create': [
 				{
@@ -134,9 +119,8 @@ export const siteWithJob = Effect.fnUntraced(function* (
 				}
 			]
 		})
-	);
-	const site = fixtureId('sites', createdSite);
-	const [createdJob] = committed(
+	).of('sites').id;
+	const job = committed(
 		yield* as.act({
 			'job_assignments.create': [
 				{
@@ -148,8 +132,8 @@ export const siteWithJob = Effect.fnUntraced(function* (
 				}
 			]
 		})
-	);
-	return { site, job: fixtureId('job_assignments', createdJob) };
+	).of('job_assignments').id;
+	return { site, job };
 });
 export const rows = Effect.fnUntraced(function* (t: T, text: string, params: Json[] = []) {
 	const [result] = yield* t.db.read([{ text, params }]);
@@ -158,7 +142,13 @@ export const rows = Effect.fnUntraced(function* (t: T, text: string, params: Jso
 });
 /** Advance the native queue and inspect this run's recorded completion, without pretending its start was its result. */
 export const completedRun = Effect.fnUntraced(function* (t: T, id: string) {
-	yield* t.run_due();
+	// this run's failure is the completion read below; any other run's fails the test
+	yield* t.run_due().pipe(
+		Effect.catchIf(
+			({ runs }) => runs.every((run) => run.id === id),
+			() => Effect.void
+		)
+	);
 	const [run] = yield* rows(t, 'SELECT state, output, error FROM sys_run WHERE id = $1', [id]);
 	return Schema.decodeUnknownSync(
 		Schema.Struct({

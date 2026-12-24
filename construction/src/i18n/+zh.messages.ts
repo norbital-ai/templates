@@ -474,6 +474,7 @@ export default messages({
 	'models.tasks.label': '进度计划与任务',
 	'models.tasks.singular': '进度任务',
 	'models.tasks.fields.task_code': '作业编号',
+	'models.tasks.syncs.schedule_file.schema.fields.progress_pct': '完成进度 (%)',
 	'models.tasks.fields.wbs_path': '分解编码',
 	'models.tasks.fields.title': '任务名称',
 	'models.tasks.fields.project_id': '所属项目',
@@ -1086,6 +1087,13 @@ export default messages({
 		'该报告类型与语言尚无已发布模板，请在 系统配置 → 报告模板 中发布。',
 	'errors.report_artwork_png': '抬头与公司印章必须为小于 512 KiB 的有效 PNG 图片。',
 	'errors.report_layout_unavailable': '无法渲染所附的 HTML 打印版式。',
+	'errors.matrix_code_required': '必须填写清单项编码。',
+	'errors.matrix_name_required': '必须填写清单项名称。',
+	'errors.matrix_unit_rate_decimal': '单价必须是有效的小数。',
+	'errors.matrix_waste_factor_decimal': '损耗率必须是有效的小数。',
+	'errors.matrix_carbon_factor_decimal': '碳排放因子必须是有效的小数。',
+	'errors.schedule_code_and_title': '必须填写作业编号和任务名称。',
+	'errors.schedule_progress_invalid': '完成进度“{value}”无效，已按 0 处理。',
 
 	// 项目可持续发展与合规元数据字段
 	'models.projects.fields.gfa_m2': '总建筑面积 GFA (m²)',

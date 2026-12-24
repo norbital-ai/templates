@@ -2,6 +2,7 @@
 // receipt and payment with something left on it, or settled since the history starts, so any day after can be told as at.
 import { Effect, Schema } from 'effect';
 import {
+	Decimal,
 	sha256_hex,
 	type InstanceId,
 	type Json,
@@ -10,7 +11,7 @@ import {
 } from '@norbital-ai/fuselage';
 import { earliestCutoff, historyFromSql } from '../../lib/history.js';
 import { stepRange } from '../../lib/period.js';
-import { currencyDigits, fixedDecimal } from '../../lib/purchase-listing.js';
+import { currencyDigits } from '../../lib/purchase-listing.js';
 import { bills, type Direction } from './bills.js';
 import {
 	kingdeePayablesAccount,
@@ -409,7 +410,7 @@ function accrual(row: SqlRow, base: ReturnType<typeof currency>): Found {
 			reference: month,
 			dated_on: PlainDate(`${month}-01`),
 			currency: base,
-			remaining: fixedDecimal(columns(row).decimal('amount'), currencyDigits(base))
+			remaining: Decimal.text(columns(row).decimal('amount'), currencyDigits(base))
 		}
 	};
 }
@@ -479,7 +480,7 @@ function accountEntry(
 			staff_name: clean(nullableText(row, 'staff_name')),
 			order: held,
 			currency: base,
-			remaining: fixedDecimal(r.decimal('remaining'), currencyDigits(base)),
+			remaining: Decimal.text(r.decimal('remaining'), currencyDigits(base)),
 			settled_on: parts.at(-1)?.on ?? null,
 			settlements: parts,
 			reverses: nullableText(row, 'reverses'),

@@ -1,16 +1,11 @@
 import { Effect, Layer, Schema } from 'effect';
 import { expect, it, layer } from '@effect/vitest';
-import type { NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
+import { committed, held } from '@norbital-ai/fuselage-cli/test';
 import { Instant, instance_id, PlainDate, type Id } from '@norbital-ai/fuselage';
 import { brandHandlers, logisticsAssignments } from '../src/lib/logistics.js';
-import { committed, PROBE_NET30, workspace } from './kit.js';
+import { PROBE_NET30, workspace } from './kit.js';
 import { kingdeeCatalogue, kingdeeFixture, Ledger } from './kingdee-fixture.js';
 import { firstRow, fixtureId } from './test-runtime.js';
-
-const held = (outcome: NativeActAnswer) => {
-	if (outcome.kind !== 'pending_approval') throw new Error(JSON.stringify(outcome));
-	return outcome.request_id;
-};
 
 // a Kingdee ledger of two products, each of its own brand; the credit test reads only its own order and release
 const brands = Layer.effect(
@@ -120,7 +115,6 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (test
 				const logisticsCId = fixtureId('sys_user', logisticsC.id);
 				// each member's Kingdee identity and the brands they handle, kept on their profile: anyone may handle one
 				committed(
-					'user_profiles',
 					yield* managerAs.act({
 						'user_profiles.create': [
 							{
@@ -143,7 +137,7 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (test
 							{ user_id: logisticsCId }
 						]
 					})
-				);
+				).of('user_profiles');
 				// a salesperson reads who in logistics handles what, and gives nobody a brand
 				const { brand_assignments: seen } = yield* salesAs.query({
 					brand_assignments: logisticsAssignments
@@ -239,11 +233,12 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (test
 
 				// Link SO to Kingdee -> writes logisticsA's kingdee_biller_id ('777') as FBillerID (制单), not owner's ('900')
 				committed(
-					'orders',
 					yield* salesAs.act({
-						'orders.update': [{ target: yield* t.at('orders', created.id), set: { linked: true } }]
+						'orders.update': [
+							{ target: yield* t.target('orders', created.id), set: { linked: true } }
+						]
 					})
-				);
+				).of('orders');
 				yield* t.run_due();
 				yield* t.deliver();
 
@@ -264,7 +259,7 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (test
 
 				// someone else takes over the logistics: Kingdee's 制单 follows in place, its 业务员 stays, and no version is made
 				const handTo = (logistics_handler: Id<'sys_user'>) =>
-					Effect.flatMap(t.at('orders', created.id), (target) =>
+					Effect.flatMap(t.target('orders', created.id), (target) =>
 						salesAs.act({ 'orders.update': [{ target, set: { logistics_handler } }] })
 					);
 				yield* managerAs.approvals.decide(held(yield* handTo(logisticsBId)), {
@@ -318,7 +313,6 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (test
 				);
 				const instance = instance_id('kingdee', ledger);
 				const order = committed(
-					'orders',
 					yield* admin.act({
 						'orders.create': [
 							{
@@ -331,9 +325,8 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (test
 							}
 						]
 					})
-				);
+				).of('orders').id;
 				const releaseId = committed(
-					'credit_releases',
 					yield* admin.act({
 						'credit_releases.create': [
 							{
@@ -352,22 +345,21 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (test
 							}
 						]
 					})
-				);
+				).of('credit_releases').id;
 
 				// Finance can record an AR ageing note directly without approval
 				committed(
-					'credit_releases',
 					yield* financeAs.act({
 						'credit_releases.update': [
 							{
-								target: yield* t.at('credit_releases', releaseId),
+								target: yield* t.target('credit_releases', releaseId),
 								set: {
 									ageing_note: 'Customer has 12d overdue INV-OLD-1; remittance confirmed for Friday'
 								}
 							}
 						]
 					})
-				);
+				).of('credit_releases');
 				expect(
 					firstRow(
 						(yield* financeAs.query({ credit_releases: { where: { id: { eq: releaseId } } } }))
@@ -380,7 +372,7 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (test
 					yield* salesAs.act({
 						'credit_releases.update': [
 							{
-								target: yield* t.at('credit_releases', releaseId),
+								target: yield* t.target('credit_releases', releaseId),
 								set: {
 									approval_status: 'approved',
 									route: 'one_time',

@@ -34,12 +34,12 @@ it.layer(
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
-			const owner = yield* t.as(t.member(['purchasing'], { teams: ['purchasing'] }));
+			const buyer = t.member(['purchasing'], { teams: ['purchasing'] });
+			const owner = yield* t.as(buyer);
 			const other = yield* t.as(t.member(['purchasing'], { teams: ['purchasing'] }));
 			// a purchaser whose team also reads every order, though it changes only its own
-			const reader = yield* t.as(
-				t.member(['purchasing', 'viewer'], { teams: ['purchasing_readers'] })
-			);
+			const colleague = t.member(['purchasing', 'viewer'], { teams: ['purchasing_readers'] });
+			const reader = yield* t.as(colleague);
 			const treasury = yield* t.as(t.member(['treasury'], { teams: ['treasury'] }));
 			const order = first(
 				(yield* owner.act({ 'purchase_order.create': [{ po_number: 'PO-OWN-1' }] })).records
@@ -54,6 +54,33 @@ it.layer(
 			expect(yield* read(reader)).toMatchObject({ state: 'failed', error: { code: 'refused' } });
 			expect(yield* read(owner)).toMatchObject({ state: 'succeeded' });
 			expect(yield* read(treasury)).toMatchObject({ state: 'succeeded' });
+			// an administrator keeps every order; an envoy's direct message reads as the member it speaks for, and in a
+			// group it speaks for nobody (the desk itself reads every order, so the run is what refuses it)
+			expect(yield* read(admin)).toMatchObject({ state: 'succeeded' });
+			const desk = (speaksFor: typeof buyer, how: 'direct' | 'group') =>
+				t.as({
+					actor: {
+						kind: 'envoy',
+						envoy: 'desk',
+						instance: 'wa',
+						sender: '+6590000001',
+						member: speaksFor.id,
+						...(how === 'direct' && speaksFor.actor.kind === 'member'
+							? { linked: speaksFor.actor }
+							: {})
+					},
+					policies: ['purchasing', 'viewer'],
+					admin: false
+				});
+			expect(yield* read(yield* desk(buyer, 'direct'))).toMatchObject({ state: 'succeeded' });
+			expect(yield* read(yield* desk(colleague, 'direct'))).toMatchObject({
+				state: 'failed',
+				error: { code: 'refused' }
+			});
+			expect(yield* read(yield* desk(buyer, 'group'))).toMatchObject({
+				state: 'failed',
+				error: { code: 'refused' }
+			});
 			// an invoice makes the order Accounts': its purchaser's reading is refused, Treasury's still runs
 			yield* admin.act({
 				'purchase_order.update': [
@@ -75,6 +102,20 @@ it.layer(
 			});
 			expect(yield* read(owner)).toMatchObject({ state: 'failed', error: { code: 'refused' } });
 			expect(yield* read(treasury)).toMatchObject({ state: 'succeeded' });
+			// a reading nobody started is not asked whose order it is: a filed PO document queues one, and it gets as far as
+			// reading the file (this host reads none)
+			const file = yield* owner.upload('po_document.file', {
+				name: 'po.pdf',
+				mime: 'application/pdf',
+				bytes: new Uint8Array([1])
+			});
+			if (file.kind !== 'committed') throw new Error(file.kind);
+			yield* owner.act({
+				'po_document.create': [{ po, kind: 'purchase_order', file: file.output }]
+			});
+			expect((yield* Effect.flip(t.run_due())).runs).toMatchObject([
+				{ automation: 'purchase_order_read', error: 'the host provides no ingest' }
+			]);
 		})
 	);
 

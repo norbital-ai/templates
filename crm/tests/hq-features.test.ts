@@ -2,10 +2,10 @@ import { expect, it } from '@effect/vitest';
 import { Effect, Layer, Schema } from 'effect';
 import { Instant } from '@norbital-ai/fuselage';
 import { Convert, Port } from '@norbital-ai/fuselage/engine';
-import { JobResult } from '@norbital-ai/fuselage-cli/test';
+import { committed, JobResult } from '@norbital-ai/fuselage-cli/test';
 import { linkCitations, parseResearch, parseUseCase } from '../src/lib/research.js';
 import { answeringModel, scriptedModel } from './model.js';
-import { pageOf, recordOf, runRows, targetOf, webSearch, workspace } from './workspace.js';
+import { runRows, webSearch, workspace, recordAt } from './workspace.js';
 
 it('parses cited company research into clean markdown, references, and linked citations', () => {
 	const raw = [
@@ -100,8 +100,7 @@ it.live(
 					}
 				]
 			});
-			if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
-			const meetingId = recordOf(created.records, 'activities', 0).id;
+			const meetingId = committed(created).of('activities').id;
 
 			const recs = yield* admin.act({
 				'meeting_recordings.create': [
@@ -112,15 +111,12 @@ it.live(
 			expect(recs.kind).toBe('committed');
 			yield* t.run_due();
 
-			const recRows = pageOf(
-				yield* admin.query({
-					meeting_recordings: {
-						where: { meeting: { eq: meetingId } },
-						speakers: { fields: ['label'] }
-					}
-				}),
-				'meeting_recordings'
-			).rows;
+			const recRows = (yield* admin.query({
+				meeting_recordings: {
+					where: { meeting: { eq: meetingId } },
+					speakers: { fields: ['label'] }
+				}
+			})).meeting_recordings.rows;
 			expect(recRows).toHaveLength(2);
 			expect(recRows.every((r) => r['transcription'] === 'done')).toBe(true);
 			const speakersShape = Schema.Array(Schema.Struct({ label: Schema.String }));
@@ -135,10 +131,9 @@ it.live(
 			expect(notesRuns.length).toBeGreaterThanOrEqual(1);
 			expect(model.prompts.at(-1)).toContain('wholesale shipping');
 			expect(model.prompts.at(-1)).toContain('USD and EUR FX settlements');
-			const actRow = pageOf(
-				yield* admin.query({ activities: { where: { id: { eq: meetingId } }, fields: ['notes'] } }),
-				'activities'
-			).rows[0];
+			const actRow = (yield* admin.query({
+				activities: { where: { id: { eq: meetingId } }, fields: ['notes'] }
+			})).activities.rows[0];
 			expect(String(actRow?.['notes'] ?? '')).toContain('Proceed with FX account review');
 			expect(String(actRow?.['notes'] ?? '')).toContain(
 				'## Requirements\n\n- Settle suppliers in USD and EUR'
@@ -181,20 +176,16 @@ it.live('research_lead evaluates the runtime products and offering_settings', ()
 			]
 		});
 		const comp = yield* admin.act({ 'companies.create': [{ name: 'Pacific Wholesale' }] });
-		if (comp.kind !== 'committed') throw new Error(JSON.stringify(comp));
-		const companyId = recordOf(comp.records, 'companies', 0).id;
+		const companyId = committed(comp).of('companies').id;
 
 		yield* t.run_due();
 
-		const updated = pageOf(
-			yield* admin.query({
-				companies: {
-					where: { id: { eq: companyId } },
-					fields: ['research', 'research_error', 'use_cases']
-				}
-			}),
-			'companies'
-		).rows[0];
+		const updated = (yield* admin.query({
+			companies: {
+				where: { id: { eq: companyId } },
+				fields: ['research', 'research_error', 'use_cases']
+			}
+		})).companies.rows[0];
 		expect(updated?.['research_error']).toBeNull();
 		expect(model.prompts[0]).toContain('Example Payments');
 		expect(model.prompts[0]).toContain('FX & Cross-Border Payments');
@@ -252,12 +243,18 @@ it.live(
 				'companies.create': [{ name: 'Already Researched Co' }, { name: 'Unresearched Co' }]
 			});
 			if (two.kind !== 'committed') throw new Error('create failed');
-			const alreadyId = recordOf(two.records, 'companies', 0).id;
-			const unresearchedId = recordOf(two.records, 'companies', 1).id;
+			const alreadyId = recordAt(
+				two.records.filter((record) => record.model === 'companies'),
+				0
+			).id;
+			const unresearchedId = recordAt(
+				two.records.filter((record) => record.model === 'companies'),
+				1
+			).id;
 			yield* t.run_due();
 			// Reset Unresearched Co to unresearched and add an activity, while keeping Already Researched Co researched.
-			const unresearched = yield* targetOf(t, 'companies', unresearchedId);
-			const already = yield* targetOf(t, 'companies', alreadyId);
+			const unresearched = yield* t.target('companies', unresearchedId);
+			const already = yield* t.target('companies', alreadyId);
 			yield* admin.act({
 				'companies.update': [
 					{
@@ -282,15 +279,12 @@ it.live(
 			yield* t.run_due();
 			t.clock.advance('10min');
 			yield* t.run_due();
-			const refreshed = pageOf(
-				yield* admin.query({
-					companies: {
-						where: { id: { eq: unresearchedId } },
-						fields: ['research', 'industry', 'description', 'researched_at', 'profiled_at']
-					}
-				}),
-				'companies'
-			).rows[0];
+			const refreshed = (yield* admin.query({
+				companies: {
+					where: { id: { eq: unresearchedId } },
+					fields: ['research', 'industry', 'description', 'researched_at', 'profiled_at']
+				}
+			})).companies.rows[0];
 			expect(refreshed?.['researched_at']).not.toBeNull();
 			expect(refreshed?.['profiled_at']).not.toBeNull();
 			expect(refreshed?.['industry']).toBe('Electronics wholesale');
@@ -350,44 +344,36 @@ it.live(
 					}
 				]
 			});
-			if (created.kind !== 'committed') throw new Error('create failed');
-			const companyId = recordOf(created.records, 'companies', 0).id;
+			const companyId = committed(created).of('companies').id;
 			yield* t.run_due();
 
 			// Exactly ONE infer call handled the research, PIC seniority, potential projects and outreach draft.
 			expect(model.prompts).toHaveLength(1);
-			const [companyRow] = pageOf(
-				yield* admin.query({
-					companies: {
-						where: { id: { eq: companyId } },
-						fields: ['research', 'researched_at']
-					}
-				}),
-				'companies'
-			).rows;
+			const [companyRow] = (yield* admin.query({
+				companies: {
+					where: { id: { eq: companyId } },
+					fields: ['research', 'researched_at']
+				}
+			})).companies.rows;
 			expect(companyRow?.['researched_at']).not.toBeNull();
 			expect(String(companyRow?.['research'] ?? '')).toContain('V1 operates regional vessels');
 			expect(
-				pageOf(
-					yield* admin.query({
-						potential_projects: { where: { company: { eq: companyId } }, fields: ['summary'] }
-					}),
-					'potential_projects'
-				).rows
+				(yield* admin.query({
+					potential_projects: { where: { company: { eq: companyId } }, fields: ['summary'] }
+				})).potential_projects.rows
 			).toHaveLength(2);
 			expect(
-				pageOf(
-					yield* admin.query({
-						tasks: { where: { company: { eq: companyId } }, fields: ['subject'] }
-					}),
-					'tasks'
-				).rows
+				(yield* admin.query({
+					tasks: { where: { company: { eq: companyId } }, fields: ['subject'] }
+				})).tasks.rows
 			).toHaveLength(1);
 
-			// Sweep `{}` and batch `{ companies: [companyId], force: true }` NEVER re-research an already-researched company.
+			// The sweep `{}` skips a researched company and `force` on a list is refused: neither researches it again.
 			yield* admin.run('research_lead', {}, JobResult);
 			yield* admin.run('research_lead', { companies: [companyId], force: true }, JobResult);
-			yield* t.run_due();
+			expect((yield* Effect.flip(t.run_due())).runs).toMatchObject([
+				{ automation: 'research_lead' }
+			]);
 			expect(model.prompts).toHaveLength(1);
 
 			// Only an explicit manual trigger for THAT specific company (`{ company, force: true }`) re-researches it.
@@ -414,12 +400,9 @@ it.live('researches a new lead on a workspace with no products or offering setti
 		yield* t.run_due();
 		expect(model.prompts).toHaveLength(1);
 		expect(model.prompts[0]).toContain('Research Crane Works (https://cranes.example.com)');
-		const row = pageOf(
-			yield* admin.query({
-				companies: { fields: ['research', 'research_error', 'researched_at', 'use_cases'] }
-			}),
-			'companies'
-		).rows[0];
+		const row = (yield* admin.query({
+			companies: { fields: ['research', 'research_error', 'researched_at', 'use_cases'] }
+		})).companies.rows[0];
 		expect(row).toMatchObject({
 			research_error: null,
 			use_cases: ['Maintenance log: One record per crane [1].']

@@ -1,6 +1,6 @@
 import { present } from './test-runtime.js';
 import { Instant, PlainDate, type Id, type UpdateInput } from '@norbital-ai/fuselage';
-import { JobResult, TestWorkspace, type Caller } from '@norbital-ai/fuselage-cli/test';
+import { committed, JobResult, TestWorkspace, type Caller } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { createHash } from 'node:crypto';
 /**
@@ -10,23 +10,11 @@ import { createHash } from 'node:crypto';
 import { expect, it, layer } from '@effect/vitest';
 import { siteKey } from '../src/lib/site-key.ts';
 import { fixtureId } from './test-runtime.js';
-import {
-	committed,
-	completedRun,
-	CONTRACTOR,
-	CONTROLLER,
-	person,
-	rootRows,
-	rows,
-	shared,
-	siteWithJob,
-	target
-} from './kit.ts';
+import { completedRun, CONTRACTOR, CONTROLLER, person, rows, shared, siteWithJob } from './kit.ts';
 /** One site as the caller reads it, or `null`. */
 const siteRow = Effect.fnUntraced(function* (as: Caller, site: Id<'sites'>) {
 	return (
-		rootRows(yield* as.query({ sites: { where: { id: { eq: site } }, limit: 1 } }), 'sites')[0] ??
-		null
+		(yield* as.query({ sites: { where: { id: { eq: site } }, limit: 1 } })).sites.rows[0] ?? null
 	);
 });
 it('a Singapore address is its postal code plus its unit, spelled one way', () => {
@@ -79,12 +67,11 @@ layer(shared())('field-operations rules', (it) => {
 				key: 'errors.site_location_required',
 				field: 'location'
 			});
-			const [created] = committed(
+			const site = committed(
 				yield* as.act({
 					'sites.create': [{ location: { lat: 1.34, lng: 103.77 }, unit_number: '05-12' }]
 				})
-			);
-			const site = fixtureId('sites', created);
+			).of('sites').id;
 			expect(yield* siteRow(as, site)).toMatchObject({
 				name: '1.34, 103.77',
 				unit_number: '05-12'
@@ -93,7 +80,7 @@ layer(shared())('field-operations rules', (it) => {
 				yield* as.act({
 					'sites.update': [
 						{
-							target: yield* target(t, 'sites', site),
+							target: yield* t.target('sites', site),
 							set: {
 								location: { lat: 1.35, lng: 103.78 },
 								address: 'Resolved map address, Singapore 100013'
@@ -125,7 +112,7 @@ layer(shared())('field-operations rules', (it) => {
 					yield* as.act({
 						'job_assignments.update': [
 							{
-								target: yield* target(t, 'job_assignments', job),
+								target: yield* t.target('job_assignments', job),
 								set: { assignee_contact: '8123 4567' }
 							}
 						]
@@ -139,7 +126,7 @@ layer(shared())('field-operations rules', (it) => {
 					yield* as.act({
 						'job_assignments.update': [
 							{
-								target: yield* target(t, 'job_assignments', job),
+								target: yield* t.target('job_assignments', job),
 								set: {
 									assignee_user_id: fixtureId('sys_user', alice.id),
 									assignee_contact: null
@@ -155,7 +142,7 @@ layer(shared())('field-operations rules', (it) => {
 				committed(
 					yield* as.act({
 						'job_assignments.update': [
-							{ target: yield* target(t, 'job_assignments', job), set: { status: 'completed' } }
+							{ target: yield* t.target('job_assignments', job), set: { status: 'completed' } }
 						]
 					})
 				);
@@ -164,7 +151,7 @@ layer(shared())('field-operations rules', (it) => {
 				committed(
 					yield* as.act({
 						'job_assignments.update': [
-							{ target: yield* target(t, 'job_assignments', job), set: { summary: 'done' } }
+							{ target: yield* t.target('job_assignments', job), set: { summary: 'done' } }
 						]
 					})
 				);
@@ -215,7 +202,7 @@ layer(shared())('field-operations rules', (it) => {
 			const change = Effect.fnUntraced(function* (set: UpdateInput<'job_assignments'>) {
 				committed(
 					yield* as.act({
-						'job_assignments.update': [{ target: yield* target(t, 'job_assignments', job), set }]
+						'job_assignments.update': [{ target: yield* t.target('job_assignments', job), set }]
 					})
 				);
 			});
@@ -245,14 +232,13 @@ layer(shared())('field-operations rules', (it) => {
 			const { job } = yield* siteWithJob(t);
 			const controller = yield* person(t, CONTROLLER);
 			const as = yield* t.as(controller);
-			const [createdFinding] = committed(
+			const finding = committed(
 				yield* as.act({
 					'suspicious_activity_logs.create': [
 						{ job_assignment_id: job, reason: 'Two sites in one set' }
 					]
 				})
-			);
-			const finding = fixtureId('suspicious_activity_logs', createdFinding);
+			).of('suspicious_activity_logs').id;
 			const stored = present(
 				(yield* rows(t, `SELECT basis, source_key FROM suspicious_activity_logs WHERE id = $1`, [
 					finding
@@ -316,18 +302,17 @@ layer(shared())('field-operations rules', (it) => {
 				const controller = yield* person(t, CONTROLLER);
 				const colleague = yield* person(t, CONTROLLER);
 				const as = yield* t.as(controller);
-				const [createdFinding] = committed(
+				const finding = committed(
 					yield* as.act({
 						'suspicious_activity_logs.create': [{ job_assignment_id: job, reason: 'Two doors' }]
 					})
-				);
-				const finding = fixtureId('suspicious_activity_logs', createdFinding);
+				).of('suspicious_activity_logs').id;
 				expect(
 					yield* Effect.flip(
 						as.act({
 							'suspicious_activity_logs.update': [
 								{
-									target: yield* target(t, 'suspicious_activity_logs', finding),
+									target: yield* t.target('suspicious_activity_logs', finding),
 									set: {
 										resolution: 'Closed for a colleague',
 										resolved_at: Instant.make('2026-09-25T10:00:00.000Z'),

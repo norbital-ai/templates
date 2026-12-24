@@ -33,20 +33,29 @@ export default automation({
 		const now = epochMs(ctx.now);
 		const settings = yield* settingsOf(ctx);
 		const lead = settings.eta_check_lead_minutes * 60_000;
-		const write =
+		const changes =
 			ctx.trigger.kind === 'system' &&
 			ctx.trigger.cause === 'write' &&
 			ctx.trigger.overflow !== true
-				? ctx.trigger
-				: null;
-		const locationChange = write?.model === 'providers';
+				? ctx.trigger.changes
+				: [];
+		// a window of one model narrows the pass to its records; any other start arms every appointment
+		const providers = changes.flatMap((change) =>
+			change.model === 'providers' ? [change.id] : []
+		);
+		const appointments = changes.flatMap((change) =>
+			change.model === 'appointments' ? [change.id] : []
+		);
+		const locationChange = changes.length > 0 && providers.length === changes.length;
 		yield* ctx.query(
 			{
 				appointments: {
 					where: {
 						status: { eq: 'scheduled' },
-						provider: write?.model === 'providers' ? { in: write.records } : { is_null: false },
-						...(write?.model === 'appointments' ? { id: { in: write.records } } : {}),
+						provider: locationChange ? { in: providers } : { is_null: false },
+						...(changes.length > 0 && appointments.length === changes.length
+							? { id: { in: appointments } }
+							: {}),
 						slot: {
 							starts_within: {
 								start: ctx.now,

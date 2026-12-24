@@ -143,6 +143,18 @@ export default messages({
 	'errors.dispatch_driver_license_expired': '驾驶员 {driver} 的驾驶证已过期，禁止派车。',
 	'errors.dispatch_driver_license_mismatch':
 		'驾驶员 {driver} 未持有该车辆要求的 {required} 驾照资质。',
+	'errors.stops_consignee_required': '必须填写收货方名称。',
+	'errors.stops_address_required': '必须填写配送地址。',
+	'errors.stops_latitude_range': '纬度超出范围。',
+	'errors.stops_longitude_range': '经度超出范围。',
+	'errors.stops_quantity_positive': '应送数量必须大于零。',
+	'errors.stops_already_waiting': '{reference} 已在等待配送：已跳过。',
+	'errors.gps_vehicle_unknown': '未知车辆或定位终端（{vehicle}）。',
+	'errors.gps_vehicle_blank': '未知车辆或定位终端（未填写）。',
+	'errors.gps_coordinates_range': '坐标超出 WGS84 范围。',
+	'errors.gps_speed_negative': '速度不能为负数。',
+	'errors.gps_odometer_negative': '里程表读数不能为负数。',
+	'errors.gps_fuel_range': '油量百分比必须在 0 到 100 之间。',
 
 	// 集成配置
 	'integrations.gps_transponder.configuration.fields.base_url': '网关基础 URL',

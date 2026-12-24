@@ -56,7 +56,7 @@ Keep a new model in the branch of the record that owns it. Moving a model folder
 
 - Apps: `analysis` (managers only), `commission` (one's own; everyone's for managers and Finance), `operations/dashboard`, `operations/partners`, `operations/trade`, `operations/warehouse`, `trade_configuration`
 - Kiosks: none
-- Automations: `warnings` (the alerts; it also clears reservations whose date passed), `note_order_changes` and `order_notices` (what was done to orders), `commission_run`, and the page calls `ask_for_goods`, `kingdee_choices`, `kingdee_order_status`, `month_commission`, `team_day`
+- Automations: `warnings` (the alerts; it also clears reservations whose date passed), `note_order_changes`, `order_approved` and `order_notices` (what was done to orders), `commission_run`, and the page calls `ask_for_goods`, `kingdee_choices`, `kingdee_order_status`, `month_commission`, `team_day`
 - Policies: `all_orders`, `commission`, `configuration`, `finance`, `kingdee_sync`, `logistics`, `manager`, `order_notices`, `procurement`, `reports`, `sales`, `warnings`
 - Custom fields: none
 - Integrations: `kingdee`

@@ -1,7 +1,6 @@
 import { automation, PlainDate } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
 import { cap, PROMPT_MAX, transcriptPrompt } from '../lib/ai.js';
-import { salesStarter } from '../lib/customer.js';
 
 /**
  * Meeting notes from the transcript(s) of all recordings on a meeting (with each speaker under the name
@@ -14,7 +13,7 @@ export default automation({
 	input: { meeting: { kind: 'ref', to: 'activities' } },
 	policies: ['crm'],
 	run: function* ({ meeting }, ctx) {
-		if (ctx.trigger.kind !== 'system' && !(yield* salesStarter(ctx.trigger, ctx)))
+		if (ctx.trigger.kind !== 'system' && !ctx.starter?.policies.includes('sales'))
 			return yield* ctx.refuse('errors.sales_only');
 		const [activityAnswer, recordingsAnswer] = yield* Effect.all([
 			ctx.query({

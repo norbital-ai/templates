@@ -14,7 +14,7 @@ import {
 import { risksOf } from '../src/lib/delivery-risks.js';
 import type { PastLine, PastOthers } from '../src/lib/past-orders.js';
 import { project, type OpenLine, type OrderLine } from '../src/lib/projection.js';
-import { addDays, formatQty } from '../src/lib/quantities.js';
+import { formatQty } from '../src/lib/quantities.js';
 import { fixtureId } from './test-runtime.js';
 
 const TODAY = PlainDate.make('2027-01-06');
@@ -242,10 +242,10 @@ const shown = (value: BigDecimal.BigDecimal | null) => value && formatQty(value)
 
 test('every day, past or ahead, leaves what the day before left, changed by what the day moved', () => {
 	const span = Array.from({ length: 24 }, (_, index) =>
-		addDays(PlainDate.unsafe('2027-01-02'), index)
+		PlainDate.addDays(PlainDate.unsafe('2027-01-02'), index)
 	);
 	for (const day of span) {
-		const before = balanceOn(books, TODAY, addDays(day, -1));
+		const before = balanceOn(books, TODAY, PlainDate.addDays(day, -1));
 		const change = changeOn(books, TODAY, day);
 		expect(before && change && shown(BigDecimal.sum(before, change)), day).toBe(
 			shown(balanceOn(books, TODAY, day))
@@ -305,7 +305,7 @@ test('an order with no date changes no day: not today, not ahead, and not what c
 		lines: lines.filter(({ date }) => date !== null)
 	});
 	const span = Array.from({ length: 24 }, (_, index) =>
-		addDays(PlainDate.unsafe('2027-01-02'), index)
+		PlainDate.addDays(PlainDate.unsafe('2027-01-02'), index)
 	);
 	const row = (projection: typeof without) =>
 		rowDays({ ...books, projection }, TODAY, span).map(({ balance, change }) => [
@@ -350,7 +350,7 @@ const historyRow = Arbitrary.map(
 	}),
 	({ region, day, closing, unit }) => ({
 		region_key: region,
-		on_date: addDays(START, day),
+		on_date: PlainDate.addDays(START, day),
 		closing_on_hand: String(closing),
 		unit
 	})
@@ -369,7 +369,7 @@ const openLine = Arbitrary.map(
 			`L${n}`,
 			sale ? 'sales' : 'purchasing',
 			String(quantity),
-			dated === 0 ? null : addDays(TODAY, day),
+			dated === 0 ? null : PlainDate.addDays(TODAY, day),
 			{
 				reserved: sale && reserved === 0 ? String(Math.min(quantity, 20)) : '0'
 			}
@@ -398,9 +398,9 @@ it.prop(
 			projection,
 			history,
 			unit: 'kg',
-			knownThrough: read === 0 ? null : addDays(TODAY, -read)
+			knownThrough: read === 0 ? null : PlainDate.addDays(TODAY, -read)
 		};
-		const dates = Array.from({ length }, (_, index) => addDays(TODAY, start + index));
+		const dates = Array.from({ length }, (_, index) => PlainDate.addDays(TODAY, start + index));
 		const swept = rowDays(books, TODAY, dates);
 		dates.forEach((day, index) => {
 			expect(shown(swept[index]?.balance ?? null), `balance ${day}`).toBe(

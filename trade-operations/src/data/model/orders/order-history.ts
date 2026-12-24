@@ -1,6 +1,6 @@
 import { BigDecimal } from 'effect';
-import { PlainDate, type Id, type Row } from '@norbital-ai/fuselage';
-import { fixedDecimal, currencyDigits } from '../../../lib/purchase-listing.js';
+import { Decimal, PlainDate, type Id, type Row } from '@norbital-ai/fuselage';
+import { currencyDigits } from '../../../lib/purchase-listing.js';
 
 /**
  * Explicit allowlist of Kingdee `ICOrderAlter.FChangeField` names that carry purely operational
@@ -153,7 +153,7 @@ export function buildOrderFinancialLedger(input: {
 	const orderDigits = currencyDigits(input.orderCurrency);
 	const zero = BigDecimal.fromBigInt(0n);
 	const fmt = (value: BigDecimal.BigDecimal, curr: string = input.orderCurrency) =>
-		fixedDecimal(value, curr === input.orderCurrency ? orderDigits : currencyDigits(curr));
+		Decimal.text(value, curr === input.orderCurrency ? orderDigits : currencyDigits(curr));
 
 	const invoices = input.transactions.filter((tx) => tx.kind === 'invoice');
 	const activePayments = input.payments.filter((p) => p.active);

@@ -3,7 +3,7 @@ import { TestWorkspace, JobResult, type Kit } from '@norbital-ai/fuselage-cli/te
 import { Effect, Schema } from 'effect';
 import { scriptedDecision } from './model.js';
 import { personalAccount } from './personal-fixture.js';
-import { idOf, member, sharedWorkspace, required, targetOf } from './workspace.js';
+import { idOf, member, sharedWorkspace, required } from './workspace.js';
 
 const NOW = '2026-10-21T02:00:00Z';
 const chat = (id: string, sentAt: string) => ({
@@ -57,7 +57,7 @@ layer(sharedWorkspace({ now: NOW, ports: model.ports }), { excludeTestServices: 
 					yield* admin.act({
 						'message_filing.update': [
 							{
-								target: yield* targetOf(t, 'message_filing', filed.id),
+								target: yield* t.target('message_filing', filed.id),
 								set: { filed_through: last + 1000 }
 							}
 						]
@@ -66,7 +66,7 @@ layer(sharedWorkspace({ now: NOW, ports: model.ports }), { excludeTestServices: 
 					yield* admin.act({
 						'sys_integration.update': [
 							{
-								target: yield* targetOf(t, 'sys_integration', phone),
+								target: yield* t.target('sys_integration', phone),
 								set: {
 									import_start: {
 										kind: 'since',

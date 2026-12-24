@@ -1,8 +1,8 @@
 // An order's lines and how far each has got, out of the orders held here: the same for a sale and a purchase.
 import { BigDecimal, Effect } from 'effect';
-import { PlainDate, type Id, type ReadAnswer, type Row } from '@norbital-ai/fuselage';
+import { Decimal, PlainDate, type Id, type ReadAnswer, type Row } from '@norbital-ai/fuselage';
 import { historyFrom } from '../history.js';
-import { currencyDigits, fixedDecimal, purchasePaymentStatus } from '../purchase-listing.js';
+import { currencyDigits, purchasePaymentStatus } from '../purchase-listing.js';
 import { readAllPages, readNamed, type ReportReader } from './reader.js';
 import type { TradeDays, TradeDirection } from './trade.js';
 import { decimal, type TradeLine } from './trade-line.js';
@@ -85,7 +85,7 @@ const shareOut = (
 				: BigDecimal.isZero(whole)
 					? ZERO
 					: decimal(
-							fixedDecimal(
+							Decimal.text(
 								BigDecimal.divideUnsafe(BigDecimal.multiply(amount, weight), whole),
 								digits
 							)
@@ -187,7 +187,7 @@ export function orderLines(
 			const invoiced = BigDecimal.sumAll(billed.map((one) => one.billed));
 			const settled = BigDecimal.sumAll(billed.map((one) => one.paid));
 			const money = (value: BigDecimal.BigDecimal) =>
-				billed.length ? fixedDecimal(value, digits) : null;
+				billed.length ? Decimal.text(value, digits) : null;
 			return {
 				$id: line.id,
 				order: order.id,
@@ -204,8 +204,8 @@ export function orderLines(
 				net: line.net,
 				tax: line.tax,
 				total: line.total,
-				moved_qty: fixedDecimal(movedQty, 3),
-				unmoved_qty: fixedDecimal(BigDecimal.subtract(decimal(line.quantity), movedQty), 3),
+				moved_qty: Decimal.text(movedQty, 3),
+				unmoved_qty: Decimal.text(BigDecimal.subtract(decimal(line.quantity), movedQty), 3),
 				moved_on: held?.on ?? null,
 				invoice_numbers: [...new Set(billed.map(({ invoice }) => invoice.reference))].join(', '),
 				invoiced_on: latest(billed.map(({ invoice }) => invoice.issued_on)),
@@ -219,7 +219,7 @@ export function orderLines(
 					billed.length,
 					statuses.length ? Math.min(...statuses) : null,
 					statuses.length ? Math.max(...statuses) : null,
-					fixedDecimal(BigDecimal.sumAll(billed.map(({ quantity }) => quantity)), 3),
+					Decimal.text(BigDecimal.sumAll(billed.map(({ quantity }) => quantity)), 3),
 					line.quantity,
 					money(invoiced)
 				),

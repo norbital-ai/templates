@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
-import { bindKingdeeOwner, committed, confirm, workspace, PROBE_NET30, type T } from './kit.js';
+import { bindKingdeeOwner, confirm, workspace, PROBE_NET30, type T } from './kit.js';
 import { fixtureId } from './test-runtime.js';
 import { Context, Effect, Layer } from 'effect';
 import type { DatabaseRequest, DatabaseResult, Json } from '@norbital-ai/fuselage/engine';
@@ -14,6 +14,7 @@ import {
 import { purchaseAmendmentSql, sourceAmendmentSql } from '../src/integration/kingdee/amendment.js';
 import type { SqlRow } from '../src/integration/kingdee/polling.js';
 import { sourceFixture } from './source-fixture.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 export type KingdeeRecords = Record<string, Json[]>;
 const decodeXml = (value: string) =>
@@ -251,6 +252,20 @@ export function kingdeeFixture(records: () => KingdeeRecords = () => kingdeeCata
 				// this Kingdee holds no delivery, invoice or payment
 				if (/kingdee-(?:documents|payments)-checkpoint/.test(statement))
 					return { rows: [{ __key: 'none', months: '[]' }] };
+				// and its change log is not read: what an amendment wrote is counted on `ICOrderAlter`
+				if (statement.includes('kingdee-order-amendments-checkpoint'))
+					return {
+						rows: [
+							{
+								__key: 'alter',
+								database_guid: identity,
+								recovery_fork_guid: identity,
+								max_fid: '0',
+								total_rows: '0',
+								observed_at: '2026-10-10T00:00:00.000Z'
+							}
+						]
+					};
 				if (statement.includes('kingdee-order-window')) {
 					const from = string(args.from, 'window start'),
 						to = string(args.to, 'window end'),
@@ -766,7 +781,6 @@ export const kingdeeDraft = Effect.fnUntraced(function* (
 	if (!party || !product)
 		throw new Error('seed/test must hold the source-bound party 101 and product 301');
 	const order = committed(
-		'orders',
 		yield* as.act({
 			'orders.create': [
 				{
@@ -779,9 +793,8 @@ export const kingdeeDraft = Effect.fnUntraced(function* (
 				}
 			]
 		})
-	);
+	).of('orders').id;
 	const line = committed(
-		'order_lines',
 		yield* as.act({
 			'order_lines.create': [
 				{
@@ -794,7 +807,7 @@ export const kingdeeDraft = Effect.fnUntraced(function* (
 				}
 			]
 		})
-	);
+	).of('order_lines').id;
 	const header = (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } })).orders
 		.rows[0];
 	if (!header) throw new Error('The draft was not committed');
@@ -825,7 +838,6 @@ export const kingdeePurchase = Effect.fnUntraced(function* (
 	if (!party || !product)
 		throw new Error('The catalogue supplier 201 and product 301 are required');
 	const order = committed(
-		'orders',
 		yield* as.act({
 			'orders.create': [
 				{
@@ -838,9 +850,8 @@ export const kingdeePurchase = Effect.fnUntraced(function* (
 				}
 			]
 		})
-	);
+	).of('orders').id;
 	const line = committed(
-		'order_lines',
 		yield* as.act({
 			'order_lines.create': [
 				{
@@ -853,7 +864,7 @@ export const kingdeePurchase = Effect.fnUntraced(function* (
 				}
 			]
 		})
-	);
+	).of('order_lines').id;
 	const header = (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } })).orders
 		.rows[0];
 	if (!header) throw new Error('The draft was not committed');
@@ -956,11 +967,12 @@ export const setQuantity = Effect.fnUntraced(function* (
 ) {
 	const as = yield* t.as(t.admin);
 	committed(
-		'order_lines',
 		yield* as.act({
-			'order_lines.update': [{ target: yield* t.at('order_lines', line), set: { quantity: value } }]
+			'order_lines.update': [
+				{ target: yield* t.target('order_lines', line), set: { quantity: value } }
+			]
 		})
-	);
+	).of('order_lines');
 });
 /** Kingdee's own quantity on every entry of the sale's SO. */
 export const kingdeeQuantity = (s: SyncedSale, value: string) =>

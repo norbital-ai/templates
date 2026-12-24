@@ -2,8 +2,8 @@ import { Effect, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
 import { Instant } from '@norbital-ai/fuselage';
-import { JobResult, runAutomation } from '@norbital-ai/fuselage-cli/test';
-import { recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
+import { committed, JobResult, runAutomation } from '@norbital-ai/fuselage-cli/test';
+import { workspace as acquireWorkspace } from './test-runtime.js';
 import { teams } from './teams.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -37,8 +37,7 @@ it.effect(
 					}
 				]
 			});
-			if (createdProject.kind !== 'committed') throw new Error('Project create failed');
-			const project = recordOf(createdProject.records, 'projects').id;
+			const project = committed(createdProject).of('projects').id;
 
 			// 2,000 imported activities with their own codes, then one allocated-style code after them
 			const imported = yield* delivery.act({
@@ -60,17 +59,13 @@ it.effect(
 			const codeless = yield* delivery.act({
 				'tasks.create': [{ project_id: project, title: 'Hoarding repair' }]
 			});
-			if (codeless.kind !== 'committed') throw new Error('Codeless task create failed');
-			const drawn = rowsOf(
-				yield* delivery.query({
-					tasks: {
-						where: { id: { eq: recordOf(codeless.records, 'tasks').id } },
-						fields: ['task_code'],
-						limit: 1
-					}
-				}),
-				'tasks'
-			)[0];
+			const drawn = (yield* delivery.query({
+				tasks: {
+					where: { id: { eq: committed(codeless).of('tasks').id } },
+					fields: ['task_code'],
+					limit: 1
+				}
+			})).tasks.rows[0];
 			expect(drawn?.['task_code']).toBe('T-002');
 
 			// the claim values progress over all 2,002 tasks: 100 / 2,002 % of 2,000,000 = 999.00
@@ -86,10 +81,9 @@ it.effect(
 					}
 				]
 			});
-			if (clientContract.kind !== 'committed') throw new Error('Contract create failed');
 			const activated = yield* qs.act({
 				'contracts.update': [
-					{ target: recordOf(clientContract.records, 'contracts'), set: { status: 'active' } }
+					{ target: committed(clientContract).of('contracts'), set: { status: 'active' } }
 				]
 			});
 			expect(activated.kind).toBe('committed');
@@ -113,8 +107,7 @@ it.effect(
 					}
 				]
 			});
-			if (po.kind !== 'committed') throw new Error('PO create failed');
-			const poId = recordOf(po.records, 'commercial_documents').id;
+			const poId = committed(po).of('commercial_documents').id;
 			const deliveries = yield* qs.act({
 				'commercial_documents.create': Array.from({ length: 500 }, () => ({
 					project_id: project,
@@ -140,17 +133,13 @@ it.effect(
 					}
 				]
 			});
-			if (overDelivered.kind !== 'committed') throw new Error('Delivery create failed');
-			const matched = rowsOf(
-				yield* qs.query({
-					commercial_documents: {
-						where: { id: { eq: recordOf(overDelivered.records, 'commercial_documents').id } },
-						fields: ['match_status'],
-						limit: 1
-					}
-				}),
-				'commercial_documents'
-			)[0];
+			const matched = (yield* qs.query({
+				commercial_documents: {
+					where: { id: { eq: committed(overDelivered).of('commercial_documents').id } },
+					fields: ['match_status'],
+					limit: 1
+				}
+			})).commercial_documents.rows[0];
 			expect(matched?.['match_status']).toBe('variance');
 		})
 );
@@ -162,16 +151,16 @@ it.effect('only a holder of estimating authority starts the BIM analysis’s pri
 			now: '2026-06-15T06:00:00.000Z',
 			seed: { sys_team: teams }
 		});
-		const delivery = yield* t.as(
-			t.member(['construction_read', 'construction_delivery', 'construction_connections'], {
-				teams: ['delivery_test']
-			})
+		const site = t.member(
+			['construction_read', 'construction_delivery', 'construction_connections'],
+			{ teams: ['delivery_test'] }
 		);
-		const qs = yield* t.as(
-			t.member(['construction_read', 'construction_commercial', 'construction_connections'], {
-				teams: ['cost_test']
-			})
+		const estimator = t.member(
+			['construction_read', 'construction_commercial', 'construction_connections'],
+			{ teams: ['cost_test'] }
 		);
+		const delivery = yield* t.as(site);
+		const qs = yield* t.as(estimator);
 		const createdProject = yield* delivery.act({
 			'projects.create': [
 				{
@@ -182,8 +171,7 @@ it.effect('only a holder of estimating authority starts the BIM analysis’s pri
 				}
 			]
 		});
-		if (createdProject.kind !== 'committed') throw new Error('Project create failed');
-		const project = recordOf(createdProject.records, 'projects').id;
+		const project = committed(createdProject).of('projects').id;
 
 		// delivery's grant forbids writing estimates: its start of a pricing phase is refused before anything runs
 		for (const phase of ['cost', 'all'] as const) {
@@ -206,6 +194,64 @@ it.effect('only a holder of estimating authority starts the BIM analysis’s pri
 			qs.run('analyze_bim_file', { project_id: project, phase: 'cost' }, JobResult)
 		);
 		expect(priced.error?.message).toContain('no BIM takeoff yet');
+		// so does an administrator
+		const admin = yield* t.as(t.admin);
+		const byAdmin = yield* runAutomation(
+			t,
+			admin.run('analyze_bim_file', { project_id: project, phase: 'cost' }, JobResult)
+		);
+		expect(byAdmin.error?.message).toContain('no BIM takeoff yet');
+		// an envoy that may start the analysis prices as the member its direct message speaks for; in a group it speaks
+		// for nobody
+		const desk = (speaksFor: typeof site, how: 'direct' | 'group') =>
+			t.as({
+				actor: {
+					kind: 'envoy',
+					envoy: 'desk',
+					instance: 'wa',
+					sender: '+6590000001',
+					member: speaksFor.id,
+					...(how === 'direct' && speaksFor.actor.kind === 'member'
+						? { linked: speaksFor.actor }
+						: {})
+				},
+				policies: ['construction_read', 'construction_delivery', 'construction_connections'],
+				admin: false
+			});
+		const pricedAs = Effect.fnUntraced(function* (speaksFor: typeof site, how: 'direct' | 'group') {
+			const run = yield* runAutomation(
+				t,
+				(yield* desk(speaksFor, how)).run(
+					'analyze_bim_file',
+					{ project_id: project, phase: 'cost' },
+					JobResult
+				)
+			);
+			return run.error?.message;
+		});
+		expect(yield* pricedAs(estimator, 'direct')).toContain('no BIM takeoff yet');
+		expect(yield* pricedAs(site, 'direct')).toContain('Only commercial members price a BIM model');
+		expect(yield* pricedAs(estimator, 'group')).toContain(
+			'Only commercial members price a BIM model'
+		);
+		// a takeoff stored on the project starts every phase with nobody asking: it gets as far as reading the file
+		const takeoff = yield* delivery.upload('projects.bim_takeoff', {
+			name: 'takeoff.json',
+			mime: 'application/json',
+			bytes: new TextEncoder().encode('{"schema":"IFC4","archetypes":')
+		});
+		if (takeoff.kind !== 'committed') throw new Error('Takeoff upload failed');
+		yield* delivery.act({
+			'projects.update': [
+				{ target: yield* t.target('projects', project), set: { bim_takeoff: takeoff.output } }
+			]
+		});
+		expect((yield* Effect.flip(t.run_due())).runs).toMatchObject([
+			{
+				automation: 'analyze_bim_file',
+				error: 'The stored BIM takeoff could not be read; take the model off again.'
+			}
+		]);
 	})
 );
 
@@ -226,15 +272,13 @@ it.effect(
 					}
 				]
 			});
-			if (createdProject.kind !== 'committed') throw new Error('Project create failed');
-			const projectRef = recordOf(createdProject.records, 'projects');
+			const projectRef = committed(createdProject).of('projects');
 			const estimate = yield* qs.act({
 				'cost_estimates.create': [
 					{ project_id: projectRef.id, title: 'Synthetic estimate', currency: 'SGD' }
 				]
 			});
-			if (estimate.kind !== 'committed') throw new Error('Estimate create failed');
-			const estimateRef = recordOf(estimate.records, 'cost_estimates');
+			const estimateRef = committed(estimate).of('cost_estimates');
 
 			const ifc = yield* delivery.upload('projects.bim_file', {
 				name: 'synthetic.ifc',
@@ -259,16 +303,13 @@ it.effect(
 			yield* t.crash(effectRun);
 			t.clock.advance('31min');
 			const estimateNow = Effect.fnUntraced(function* () {
-				return rowsOf(
-					yield* qs.query({
-						cost_estimates: {
-							where: { id: { eq: estimateRef.id } },
-							fields: ['revision', 'status'],
-							limit: 1
-						}
-					}),
-					'cost_estimates'
-				)[0];
+				return (yield* qs.query({
+					cost_estimates: {
+						where: { id: { eq: estimateRef.id } },
+						fields: ['revision', 'status'],
+						limit: 1
+					}
+				})).cost_estimates.rows[0];
 			});
 			expect(yield* estimateNow()).toMatchObject({
 				status: 'void',

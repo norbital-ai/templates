@@ -1,8 +1,8 @@
 // One ordered line and how far it has got: the same shape for a sale and a purchase, for the listing a report exports.
 // Net is without tax, total is with it.
 import { BigDecimal } from 'effect';
-import type { Id, PlainDate } from '@norbital-ai/fuselage';
-import { fixedDecimal, type PurchasePaymentStatus } from '../purchase-listing.js';
+import { Decimal, type Id, type PlainDate } from '@norbital-ai/fuselage';
+import { type PurchasePaymentStatus } from '../purchase-listing.js';
 import { displayUnit, qtyToDisplay, shownPrice } from '../unit-display.js';
 
 export type TradeLine = {
@@ -50,7 +50,7 @@ export const decimal = (value: string | null | undefined) =>
 const unitPrice = (net: string | null, quantity: string) =>
 	net === null || BigDecimal.isZero(decimal(quantity))
 		? null
-		: fixedDecimal(BigDecimal.divideUnsafe(decimal(net), decimal(quantity)), 8);
+		: Decimal.text(BigDecimal.divideUnsafe(decimal(net), decimal(quantity)), 8);
 
 /** A line in the unit people read (tonnes for kilograms), with its price for one of them. */
 export const shownLine = (line: TradeLine, locale: string) => {

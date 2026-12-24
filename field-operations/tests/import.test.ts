@@ -2,7 +2,7 @@ import { present } from './test-runtime.js';
 import { Effect, Layer } from 'effect';
 import { Convert } from '@norbital-ai/fuselage/engine';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
-import { JobResult, TestWorkspace, type Caller } from '@norbital-ai/fuselage-cli/test';
+import { committed, JobResult, TestWorkspace, type Caller } from '@norbital-ai/fuselage-cli/test';
 import type { Json } from '@norbital-ai/fuselage';
 /**
  * The work-order sheet import (L-TPL-field-operations-017): the sample sheet files its jobs once, one new site per
@@ -12,16 +12,7 @@ import type { Json } from '@norbital-ai/fuselage';
  */
 import { expect, it, layer } from '@effect/vitest';
 import { decodeWorkOrders, sheetRecords } from '../src/lib/work-order-sheet.ts';
-import {
-	committed,
-	completedRun,
-	CONTRACTOR,
-	CONTROLLER,
-	person,
-	rootRows,
-	rows,
-	shared
-} from './kit.ts';
+import { completedRun, CONTRACTOR, CONTROLLER, person, rows, shared, TestAi } from './kit.ts';
 
 type Sheet = { readonly columns: readonly string[]; readonly rows: readonly (readonly Json[])[] };
 /** What the fake converter answers for each uploaded file name. */
@@ -152,7 +143,7 @@ const SAMPLE: Sheet = {
 		]
 	]
 };
-layer(shared({ ports: SheetConvert }))('work-order sheet import', (it) => {
+layer(shared({ ports: Layer.merge(TestAi, SheetConvert) }))('work-order sheet import', (it) => {
 	it.effect(
 		'imports the sample sheet once, filing a site for every address the workspace lacks',
 		() =>
@@ -189,10 +180,8 @@ layer(shared({ ports: SheetConvert }))('work-order sheet import', (it) => {
 				]);
 				expect(
 					present(
-						rootRows(
-							yield* as.query({ sites: { where: { site_key: { eq: '520412#07-221' } } } }),
-							'sites'
-						)[0]
+						(yield* as.query({ sites: { where: { site_key: { eq: '520412#07-221' } } } })).sites
+							.rows[0]
 					)
 				).toMatchObject({
 					address: 'Blk 412 Tampines Street 41, Singapore 520412',

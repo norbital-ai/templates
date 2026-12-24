@@ -299,7 +299,6 @@ export const embedSpeakers = Effect.fnUntraced(function* (
 		});
 		const output = result['embedding'];
 		if (output === undefined) return yield* Effect.fail(failed('Voice model returned nothing.'));
-		// repository-health:allow COERCE1 -- tensor elements, floats from a float32 output.
 		embeddings[speaker] = unit(Array.from(output.data, Number));
 		output.dispose();
 	}

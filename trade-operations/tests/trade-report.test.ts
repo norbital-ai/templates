@@ -14,9 +14,10 @@ import {
 import { orderScopes, ordersIn, type OrderScope } from '../src/lib/order-scope.js';
 import { orderTotals, orderTotalsRead } from '../src/lib/order-totals.js';
 import { businessRows } from './business-source.js';
-import { CUSTOMER, PRODUCT, SUPPLIER, Trade, committed, confirm, draft, shared } from './kit.js';
+import { CUSTOMER, PRODUCT, SUPPLIER, Trade, confirm, draft, shared } from './kit.js';
 import { tradeOf } from './reads.js';
 import { fixtureId } from './test-runtime.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 const until = (from: string, until: string) => ({
 	from: PlainDate.unsafe(from),
@@ -62,13 +63,12 @@ layer(shared(), { excludeTestServices: true })('what was sold in a period', (tes
 				yield* kingdee(t, yield* sell('2026-10-06'), 'void', false);
 				const archived = yield* draft(t, 'sales', undefined, '2026-10-06');
 				committed(
-					'orders',
 					yield* as.act({
 						'orders.update': [
-							{ target: yield* t.at('orders', archived.order), set: { archived: true } }
+							{ target: yield* t.target('orders', archived.order), set: { archived: true } }
 						]
 					})
-				);
+				).of('orders');
 				yield* confirm(t, (yield* draft(t, 'purchasing', undefined, '2026-10-06')).order);
 
 				// the totals under the order lists and the report say the same of the same days, each side alike
@@ -124,11 +124,12 @@ layer(shared(), { excludeTestServices: true })('what was sold in a period', (tes
 				});
 				const archived = yield* write;
 				committed(
-					'orders',
 					yield* as.act({
-						'orders.update': [{ target: yield* t.at('orders', archived), set: { archived: true } }]
+						'orders.update': [
+							{ target: yield* t.target('orders', archived), set: { archived: true } }
+						]
 					})
-				);
+				).of('orders');
 				const within = (scope: OrderScope) =>
 					as
 						.query({

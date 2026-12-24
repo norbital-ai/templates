@@ -5,7 +5,8 @@ import { Effect, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
 import { Instant } from '@norbital-ai/fuselage';
-import { recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
+import { workspace as acquireWorkspace } from './test-runtime.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const ROUTES = 520;
@@ -29,8 +30,7 @@ it.effect('refreshes every active route, however many, and alerts each delay onc
 				}
 			]
 		});
-		if (vehicle.kind !== 'committed') throw new Error('Vehicle failed');
-		const vehicleId = recordOf(vehicle.records, 'vehicles').id;
+		const vehicleId = committed(vehicle).of('vehicles').id;
 		// trips under way across the island, an hour's drive each, at an ETA of nothing; the first is due in a minute
 		const trips = yield* dispatcher.act({
 			'routes.create': Array.from({ length: ROUTES }, (_, i) => ({
@@ -50,7 +50,7 @@ it.effect('refreshes every active route, however many, and alerts each delay onc
 		});
 		if (trips.kind !== 'committed') throw new Error('Trips failed');
 		// each departs by its own move, once opened
-		expect((yield* t.run_due()).failed).toEqual([]);
+		yield* t.run_due();
 
 		const pressed = yield* dispatcher.run('refresh_route_eta', {}, Refreshed);
 		expect(pressed).toEqual({
@@ -58,12 +58,9 @@ it.effect('refreshes every active route, however many, and alerts each delay onc
 			delay_alerts_created: 1,
 			used_google_routes: false
 		});
-		const stale = rowsOf(
-			yield* dispatcher.query({
-				routes: { where: { eta_minutes: { eq: 0 } }, fields: [], limit: ROUTES }
-			}),
-			'routes'
-		);
+		const stale = (yield* dispatcher.query({
+			routes: { where: { eta_minutes: { eq: 0 } }, fields: [], limit: ROUTES }
+		})).routes.rows;
 		expect(stale).toHaveLength(0);
 
 		const again = yield* dispatcher.run('refresh_route_eta', {}, Refreshed);

@@ -85,9 +85,9 @@ export default automation({
 		const landed =
 			trigger.kind === 'system' &&
 			trigger.cause === 'write' &&
-			trigger.model === 'sys_message' &&
-			trigger.overflow !== true
-				? trigger.records
+			trigger.overflow !== true &&
+			trigger.changes.every(({ model }) => model === 'sys_message')
+				? trigger.changes.flatMap((change) => (change.model === 'sys_message' ? [change.id] : []))
 				: null;
 		let messages: readonly { readonly id: Id<'sys_message'>; readonly seq: number }[];
 		let backlog: boolean;

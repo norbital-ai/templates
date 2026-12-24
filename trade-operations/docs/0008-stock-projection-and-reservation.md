@@ -702,7 +702,7 @@ books, not before.
 | --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
 | A delivery is due and SHORT       | It is due within the next days (14 to start with)                                                                                       |
 | A delivery is due and has no DO   | It is due within the next days (3 to start with), its goods are there, and Kingdee has no DO for it                                     |
-| A delivery was not fulfilled      | Its date has passed and it is not shipped. What is left of its reservation is cleared that morning                                      |
+| A delivery was not fulfilled      | Its date has passed and it is not shipped. What is left of its reservation is cleared that morning, or once its approval is decided     |
 | A PO did not come                 | Its date has passed and it is not received in full. Who leaned on it is now SHORT, and is told so                                       |
 | Reserved goods are missing        | As above                                                                                                                                |
 | A row needs putting right         | Section 3: no date, no warehouse, not audited. A row that is not placed, or a product that says CANNOT TELL, goes to the administrators |

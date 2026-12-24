@@ -1,4 +1,4 @@
-import { sync, type Finding, type SyncRow } from '@norbital-ai/fuselage';
+import { msg, sync, type Finding, type NoticeMsg, type SyncRow } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 
 /**
@@ -48,7 +48,7 @@ export default sync('holding', 'statement', {
 		const rows: (Omit<SyncRow<'holding'>, '$id' | '$version'> & { readonly $at: number })[] = [];
 		const seen = new Set<string>();
 		for (const rec of records) {
-			const refuse = (field: string, message: string) =>
+			const refuse = (field: string, message: NoticeMsg) =>
 				findings.push({ at: rec.$at, field, message, severity: 'refuse' });
 			const line = [rec.symbol, rec.isin, rec.instrument]
 				.map((code) => (code ? book.get(key(code, rec.currency)) : undefined))
@@ -59,11 +59,11 @@ export default sync('holding', 'statement', {
 				(field) =>
 					rec[field] != null && BigDecimal.isPositive(BigDecimal.fromStringUnsafe(rec[field]))
 			);
-			if (instrument === '') refuse('instrument', 'An instrument name is required.');
+			if (instrument === '') refuse('instrument', 'errors.statement_instrument_required');
 			else if (seen.has(key(instrument, rec.currency)))
-				refuse('instrument', `"${instrument}" is in this statement twice.`);
+				refuse('instrument', msg('errors.statement_instrument_twice', { instrument }));
 			else if (asset_class === 'loan' && owned !== undefined)
-				refuse(owned, 'A loan is owed: its value is zero or negative.');
+				refuse(owned, 'errors.statement_loan_is_owed');
 			else
 				rows.push({
 					$at: rec.$at,

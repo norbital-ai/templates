@@ -45,7 +45,6 @@
 		type PastOthers
 	} from '../../../lib/past-orders.js';
 	import { BOOK_DAYS } from '../../../lib/projection.js';
-	import { addDays } from '../../../lib/quantities.js';
 	import { pastDaysRead, type ProjectedStock } from '../../../lib/stock-availability.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
@@ -90,23 +89,25 @@
 	const DAY_REM = narrow ? 6 : 7;
 
 	/** The first day Kingdee's books are shown for. */
-	const earliest = $derived(addDays(day.today, -BOOK_DAYS));
+	const earliest = $derived(PlainDate.addDays(day.today, -BOOK_DAYS));
 
 	// ── the days shown, on either side of today, or from the day the viewer turned to; how many stays with the viewer ──
 	const length = new PersistedState<number>('trade:plan-days', PAST_DAYS + 28, {
 		schema: Schema.Number
 	});
 	const within = (date: PlainDate) => (date < earliest ? earliest : date);
-	const from = $derived(within(turned ?? addDays(day.today, -PAST_DAYS)));
+	const from = $derived(within(turned ?? PlainDate.addDays(day.today, -PAST_DAYS)));
 	const count = $derived(Math.min(Math.max(Math.trunc(length.current), 1), LONGEST));
-	const dates = $derived(Array.from({ length: count }, (_, offset) => addDays(from, offset)));
+	const dates = $derived(
+		Array.from({ length: count }, (_, offset) => PlainDate.addDays(from, offset))
+	);
 
 	// ── the past: what was in stock at the end of each day that can be shown, and of the day before the first of them,
 	// which its change needs. Read once, from the months those days are in and no further back, so turning the days
 	// never shows a day before its rows are there ──
 	const historyRead = $derived(
 		ctx.catalog?.stock_balance_history
-			? ctx.query(pastDaysRead(addDays(earliest, -1), day.today))
+			? ctx.query(pastDaysRead(PlainDate.addDays(earliest, -1), day.today))
 			: null
 	);
 	const history = $derived(historyRead?.current?.stock_balance_history.rows ?? []);
@@ -429,7 +430,7 @@
 				size="icon"
 				disabled={from <= earliest}
 				aria-label={ctx.t('component.period_previous')}
-				onclick={() => (turned = addDays(from, -count))}
+				onclick={() => (turned = PlainDate.addDays(from, -count))}
 			>
 				<Icon name="lucide:chevron-left" class="size-4" />
 			</Button>
@@ -445,7 +446,7 @@
 				variant="ghost"
 				size="icon"
 				aria-label={ctx.t('component.period_next')}
-				onclick={() => (turned = addDays(from, count))}
+				onclick={() => (turned = PlainDate.addDays(from, count))}
 			>
 				<Icon name="lucide:chevron-right" class="size-4" />
 			</Button>

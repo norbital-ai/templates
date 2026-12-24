@@ -1,24 +1,12 @@
 import { DateTime, Option, Result } from 'effect';
 import { PlainDate } from '@norbital-ai/fuselage';
 
-const ISO_DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 const SCHEDULE_DATE_RE =
 	/^(\d{4})-(\d{2})-(\d{2})(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
 
 /** Validates a strict Gregorian YYYY-MM-DD calendar date (rejecting impossible dates or trailing text). */
 export function parseIsoDate(raw: string | null | undefined): PlainDate | null {
-	if (!raw) return null;
-	const match = raw.trim().match(ISO_DATE_RE);
-	if (!match) return null;
-	const year = Number(match[1]);
-	const month = Number(match[2]);
-	const day = Number(match[3]);
-	if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-	const dt = DateTime.make({ year, month, day });
-	if (Option.isNone(dt)) return null;
-	const parts = DateTime.toPartsUtc(dt.value);
-	if (parts.year !== year || parts.month !== month || parts.day !== day) return null;
-	return PlainDate.unsafe(`${match[1]}-${match[2]}-${match[3]}`);
+	return (raw ? PlainDate.parse(raw.trim()) : undefined) ?? null;
 }
 
 /** Validates a strict schedule export date or timestamp (Primavera P6 `.xer` / MS Project `.xml`) into YYYY-MM-DD. */

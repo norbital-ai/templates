@@ -1,22 +1,12 @@
 import { expect, layer } from '@effect/vitest';
 import { Instant, type Id } from '@norbital-ai/fuselage';
-import { TestWorkspace, type Kit, JobResult } from '@norbital-ai/fuselage-cli/test';
+import { committed, TestWorkspace, type Kit, JobResult } from '@norbital-ai/fuselage-cli/test';
 import type { DriverOpen } from '@norbital-ai/fuselage/engine';
 import { DateTime, Effect, Schema } from 'effect';
 import { messageImportWhere } from '../src/lib/message-import.js';
 import { scriptedDecision } from './model.js';
 import { personalAccount } from './personal-fixture.js';
-import {
-	idOf,
-	member,
-	nativeId,
-	recordOf,
-	required,
-	sharedWorkspace,
-	wireAct,
-	pageOf,
-	targetOf
-} from './workspace.js';
+import { idOf, member, nativeId, required, sharedWorkspace, wireAct } from './workspace.js';
 
 const NOW = '2026-10-21T02:00:00Z';
 /** The context test's PIC: no other test's message is from it. */
@@ -50,13 +40,15 @@ const setBoundary = (
 	target: Id<'sys_integration'>,
 	importStart: ImportStart
 ) =>
-	targetOf(t, 'sys_integration', target).pipe(
-		Effect.flatMap((current) =>
-			wireAct(t, who, 'sys_integration.update', [
-				{ target: current, set: { import_start: importStart } }
-			])
-		)
-	);
+	t
+		.target('sys_integration', target)
+		.pipe(
+			Effect.flatMap((current) =>
+				wireAct(t, who, 'sys_integration.update', [
+					{ target: current, set: { import_start: importStart } }
+				])
+			)
+		);
 
 /** The account fields the import boundary reads, decoded from the kit's manifest-typed rows. */
 const Accounts = Schema.Array(
@@ -106,35 +98,26 @@ layer(sharedWorkspace({ now: NOW, ports: model.ports }), { excludeTestServices: 
 						yield* t.receive(phone, chat(id, sentAt, sourceAt));
 					expect((yield* setBoundary(t, t.admin, phone, since(TODAY))).kind).toBe('committed');
 					const account = yield* Schema.decodeUnknownEffect(Accounts)(
-						pageOf(
-							yield* admin.query({
-								sys_integration: {
-									where: { id: { eq: phone } },
-									fields: ['import_start']
-								}
-							}),
-							'sys_integration'
-						).rows
+						(yield* admin.query({
+							sys_integration: {
+								where: { id: { eq: phone } },
+								fields: ['import_start']
+							}
+						})).sys_integration.rows
 					);
 					// the boundary sync and classification read through filters intake; raw history stays stored
-					const sources = pageOf(
-						yield* admin.query({
-							sys_message: { where: { integration: { eq: phone } }, fields: ['seq', 'text'] }
-						}),
-						'sys_message'
-					).rows;
+					const sources = (yield* admin.query({
+						sys_message: { where: { integration: { eq: phone } }, fields: ['seq', 'text'] }
+					})).sys_message.rows;
 					expect(sources).toHaveLength(4);
-					const admitted = pageOf(
-						yield* admin.query({
-							sys_message: {
-								where: yield* messageImportWhere(account, {
-									refuse: (...refused) => Effect.die(refused)
-								}),
-								fields: ['text']
-							}
-						}),
-						'sys_message'
-					).rows;
+					const admitted = (yield* admin.query({
+						sys_message: {
+							where: yield* messageImportWhere(account, {
+								refuse: (...refused) => Effect.die(refused)
+							}),
+							fields: ['text']
+						}
+					})).sys_message.rows;
 					expect(admitted.map((row) => row.text).sort()).toEqual(['between', 'exact']);
 					// capture rechecks the boundary: a stored message before it is never filed
 					const stale = required(sources.find((row) => row.text === 'before'));
@@ -167,8 +150,7 @@ layer(sharedWorkspace({ now: NOW, ports: model.ports }), { excludeTestServices: 
 					const line = yield* admin.act({
 						'sys_integration.create': [{ integration: 'whatsapp', name: 'Workspace line' }]
 					});
-					if (line.kind !== 'committed') throw new Error(JSON.stringify(line));
-					const account = recordOf(line.records, 'sys_integration');
+					const account = committed(line).of('sys_integration');
 					const companyResult = yield* admin.act({
 						'companies.create': [{ name: 'Context customer' }]
 					});
@@ -178,7 +160,7 @@ layer(sharedWorkspace({ now: NOW, ports: model.ports }), { excludeTestServices: 
 							{
 								full_name: 'Context PIC',
 								phone: '+65 8000 0099',
-								company_id: recordOf(companyResult.records, 'companies').id
+								company_id: committed(companyResult).of('companies').id
 							}
 						]
 					});
@@ -198,15 +180,12 @@ layer(sharedWorkspace({ now: NOW, ports: model.ports }), { excludeTestServices: 
 					t.clock.advance('2s');
 					yield* t.run_due();
 					const freshSource = required(
-						pageOf(
-							yield* admin.query({
-								sys_message: {
-									where: { text: { eq: 'FRESH_ELIGIBLE_CONTEXT' } },
-									fields: ['seq', 'conversation', 'thread']
-								}
-							}),
-							'sys_message'
-						).rows[0]
+						(yield* admin.query({
+							sys_message: {
+								where: { text: { eq: 'FRESH_ELIGIBLE_CONTEXT' } },
+								fields: ['seq', 'conversation', 'thread']
+							}
+						})).sys_message.rows[0]
 					);
 					const context = yield* admin.act({
 						'activities.create': [
@@ -225,15 +204,12 @@ layer(sharedWorkspace({ now: NOW, ports: model.ports }), { excludeTestServices: 
 					});
 					if (context.kind !== 'committed') throw new Error(JSON.stringify(context));
 					expect(
-						pageOf(
-							yield* admin.query({
-								activities: {
-									where: { id: { eq: recordOf(context.records, 'activities').id } },
-									limit: 1
-								}
-							}),
-							'activities'
-						).rows[0] ?? null
+						(yield* admin.query({
+							activities: {
+								where: { id: { eq: committed(context).of('activities').id } },
+								limit: 1
+							}
+						})).activities.rows[0] ?? null
 					).toMatchObject({ source_message: null, source_user: null });
 					// the same thread on another account is never context
 					yield* admin.act({
@@ -253,20 +229,17 @@ layer(sharedWorkspace({ now: NOW, ports: model.ports }), { excludeTestServices: 
 					});
 					// Re-arm fresh activity to pending so classify_messages asks System 1 with manual + raw context present
 					const freshAct = required(
-						pageOf(
-							yield* admin.query({
-								activities: {
-									where: { source_message: { eq: sourceOf(freshSource).id } },
-									limit: 1
-								}
-							}),
-							'activities'
-						).rows[0]
+						(yield* admin.query({
+							activities: {
+								where: { source_message: { eq: sourceOf(freshSource).id } },
+								limit: 1
+							}
+						})).activities.rows[0]
 					);
 					yield* admin.act({
 						'activities.update': [
 							{
-								target: yield* targetOf(t, 'activities', nativeId('activities', freshAct.id)),
+								target: yield* t.target('activities', nativeId('activities', freshAct.id)),
 								set: { classification: 'pending', classified_by: null, classified_at: null }
 							}
 						]

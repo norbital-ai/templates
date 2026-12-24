@@ -7,17 +7,9 @@ import { expect, it } from '@effect/vitest';
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { Effect, Schema } from 'effect';
 import { describe } from 'vitest';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 import { leadFollowUps, reminderFor } from '../src/lib/follow-ups.js';
-import {
-	connectedAccount,
-	idOf,
-	member,
-	nativeId,
-	pageOf,
-	recordOf,
-	targetOf,
-	workspace
-} from './workspace.js';
+import { connectedAccount, idOf, member, nativeId, workspace, recordAt } from './workspace.js';
 
 describe('reminderFor', () => {
 	it.each([
@@ -95,16 +87,14 @@ it.live(
 				])
 			);
 			expect(mailed()).toHaveLength(3);
-			const { rows } = pageOf(yield* as.query({ tasks: { order_by: { due_on: 'asc' } } }), 'tasks');
+			const { rows } = (yield* as.query({ tasks: { order_by: { due_on: 'asc' } } })).tasks;
 			expect(rows.map((r) => [r['subject'], r['reminder']])).toEqual([
 				['Send the UAT plan', 'escalated'],
 				['Chase the signed NDA', 'before'],
 				['Nothing yet', 'none']
 			]);
-			const notices = pageOf(
-				yield* (yield* t.as(owner)).query({ sys_notification: {} }),
-				'sys_notification'
-			);
+			const notices = (yield* (yield* t.as(owner)).query({ sys_notification: {} }))
+				.sys_notification;
 			expect(notices.rows.length).toBeGreaterThanOrEqual(2);
 			// due day (0d): the NDA is due today, the escalation is not repeated
 			t.clock.set('2026-10-02T01:00:30Z');
@@ -140,7 +130,7 @@ it.live('fires at 09:00 in the owner’s own time zone', () =>
 		const setZone = yield* asOwner.act({
 			'sys_user.update': [
 				{
-					target: yield* targetOf(t, 'sys_user', owner.id),
+					target: yield* t.target('sys_user', owner.id),
 					set: { time_zone: 'America/New_York' }
 				}
 			]
@@ -184,8 +174,7 @@ it.live('closing a follow-up disarms its timers immediately with zero wakes', ()
 				}
 			]
 		});
-		if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
-		const task = recordOf(created.records, 'tasks');
+		const task = committed(created).of('tasks');
 		expect(yield* t.quiet('remind_follow_ups')).toBe(false);
 		const closed = yield* admin.act({
 			'tasks.update': [
@@ -221,20 +210,24 @@ it.live('plans a qualified lead’s next follow-up on activity writes and arms i
 			]
 		});
 		if (companies.kind !== 'committed') throw new Error(JSON.stringify(companies));
-		const qualified = recordOf(companies.records, 'companies', 0).id;
-		const cold = recordOf(companies.records, 'companies', 1).id;
+		const qualified = recordAt(
+			companies.records.filter((record) => record.model === 'companies'),
+			0
+		).id;
+		const cold = recordAt(
+			companies.records.filter((record) => record.model === 'companies'),
+			1
+		).id;
 		expect(
 			(yield* admin.act({
 				'companies.update': [
-					{ target: yield* targetOf(t, 'companies', qualified), set: { stage: 'qualified' } }
+					{ target: yield* t.target('companies', qualified), set: { stage: 'qualified' } }
 				]
 			})).kind
 		).toBe('committed');
 		yield* t.run_due();
-		const initialTasks = pageOf(
-			yield* admin.query({ tasks: { where: { kind: { eq: 'follow_up' } } } }),
-			'tasks'
-		).rows;
+		const initialTasks = (yield* admin.query({ tasks: { where: { kind: { eq: 'follow_up' } } } }))
+			.tasks.rows;
 		expect(initialTasks.map((r) => [r['subject'], r['due_on']])).toEqual([
 			['Follow up Signal Works', '2026-10-01']
 		]);
@@ -244,7 +237,7 @@ it.live('plans a qualified lead’s next follow-up on activity writes and arms i
 		const closed = yield* admin.act({
 			'tasks.update': [
 				{
-					target: yield* targetOf(t, 'tasks', nativeId('tasks', first.id)),
+					target: yield* t.target('tasks', nativeId('tasks', first.id)),
 					set: { status: 'done' }
 				}
 			]
@@ -268,12 +261,9 @@ it.live('plans a qualified lead’s next follow-up on activity writes and arms i
 		});
 		expect(logged.kind).toBe('committed');
 		yield* t.run_due();
-		const openAfter = pageOf(
-			yield* admin.query({
-				tasks: { where: { kind: { eq: 'follow_up' }, status: { eq: 'open' } } }
-			}),
-			'tasks'
-		).rows;
+		const openAfter = (yield* admin.query({
+			tasks: { where: { kind: { eq: 'follow_up' }, status: { eq: 'open' } } }
+		})).tasks.rows;
 		expect(openAfter.map((r) => [r['subject'], r['due_on'], r['owner']])).toEqual([
 			['Follow up Signal Works', '2026-10-06', owner.id]
 		]);
@@ -292,12 +282,9 @@ it.live('plans a qualified lead’s next follow-up on activity writes and arms i
 		).toBe('committed');
 		yield* t.run_due();
 		expect(
-			pageOf(
-				yield* admin.query({
-					tasks: { where: { kind: { eq: 'follow_up' }, status: { eq: 'open' } } }
-				}),
-				'tasks'
-			).rows
+			(yield* admin.query({
+				tasks: { where: { kind: { eq: 'follow_up' }, status: { eq: 'open' } } }
+			})).tasks.rows
 		).toHaveLength(1);
 		// the initial due-today follow-up caught up on creation, and the activity-planned follow-up’s -1d reminder fires at 09:00 SGT on 2026-10-05
 		t.clock.set('2026-10-05T01:00:30Z');

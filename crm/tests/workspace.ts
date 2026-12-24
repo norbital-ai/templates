@@ -1,11 +1,10 @@
 import { Context, Effect, Layer, Schema } from 'effect';
 import {
+	committed,
 	KitInvalid,
 	TestWorkspace,
 	type Caller,
-	NativeReadRow,
 	type Kit,
-	type NativeReadAnswer,
 	type TestOptions,
 	type TestPorts
 } from '@norbital-ai/fuselage-cli/test';
@@ -13,7 +12,6 @@ import {
 	input_schema,
 	instance_id as checkedInstanceId,
 	type Kind,
-	type ModelName,
 	type Id,
 	type ValueOf
 } from '@norbital-ai/fuselage';
@@ -118,27 +116,17 @@ export const member = Effect.fnUntraced(function* (
 		.filter((team) => team.policies.some((policy) => policies.includes(policy)))
 		.map((team) => team.id);
 	const holder = t.member(policies, { teams, ...over });
-	const row = pageOf(yield* (yield* t.as(t.admin)).query({ sys_user: {} }), 'sys_user').rows.find(
+	const row = (yield* (yield* t.as(t.admin)).query({ sys_user: {} })).sys_user.rows.find(
 		(row) => row.id === holder.id
 	);
 	if (row === undefined) throw new Error('Missing created fixture member');
-	return { ...holder, id: nativeId('sys_user', row.id) };
+	return { ...holder, id: row.id };
 });
 
 export const recordAt = <A>(rows: readonly A[], index = 0): A => {
 	const row = rows[index];
 	if (row === undefined) throw new Error('Expected a fixture record');
 	return row;
-};
-
-type Written = { readonly model: string; readonly id: string; readonly revision: number };
-/** Native commits include related rows; the model discriminator admits each ID's brand. */
-export const recordOf = <C extends ModelName>(records: readonly Written[], model: C, index = 0) => {
-	const record = recordAt(
-		records.filter((record) => record.model === model),
-		index
-	);
-	return { id: nativeId(model, record.id), revision: record.revision };
 };
 
 /** IDs retain their model brand only after the native kind codec admits the fixture value. */
@@ -152,30 +140,6 @@ export function nativeId<C extends string>(model: C, value: unknown): Id<C> {
 	return Schema.decodeUnknownSync(branded)(decoded);
 }
 
-/** A kit read's page of `root`: the kit decodes by the running manifest, so a test narrows the root to its page here. */
-const Page = Schema.Struct({
-	rows: Schema.Array(NativeReadRow),
-	next: Schema.optionalKey(Schema.NullOr(Schema.String)),
-	total: Schema.optionalKey(Schema.Number)
-});
-export const pageOf = (answer: NativeReadAnswer, root: string) =>
-	Schema.decodeUnknownSync(Page)(answer[root]);
-
-/** A record as an update or delete names it: its id and the revision stored now, read from its table. */
-export const targetOf = Effect.fnUntraced(function* <C extends ModelName>(
-	t: Kit,
-	model: C,
-	id: Id<C>
-) {
-	const row = (yield* t.db.rows(Schema.Struct({ revision: Schema.Number }), {
-		text: `SELECT revision FROM "${model}" WHERE id = $1`,
-		params: [id]
-	}))[0];
-	if (row === undefined)
-		return yield* Effect.fail(new KitInvalid({ message: `Missing ${model} ${id}` }));
-	return { id, revision: row.revision };
-});
-
 /**
  * A workspace account (no owner), paired: its queued sends leave as a connected link's do. Pairing is the host's, so the
  * fixture records the connected status on the row directly.
@@ -188,8 +152,7 @@ export const connectedAccount = Effect.fnUntraced(function* (
 	const created = yield* (yield* t.as(t.admin)).act({
 		'sys_integration.create': [{ integration, name }]
 	});
-	if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
-	const { id } = recordOf(created.records, 'sys_integration');
+	const { id } = committed(created).of('sys_integration');
 	yield* t.db.write({
 		text: 'UPDATE sys_integration SET status = $2::jsonb WHERE id = $1',
 		params: [id, { state: 'connected' }]
@@ -211,16 +174,13 @@ export const instance_id = Effect.fnUntraced(function* <D extends string>(
 	id: Id<'sys_integration'>
 ) {
 	const row =
-		pageOf(
-			yield* caller.query({
-				sys_integration: { where: { id: { eq: id } }, fields: ['integration'], limit: 1 }
-			}),
-			'sys_integration'
-		).rows[0] ?? null;
+		(yield* caller.query({
+			sys_integration: { where: { id: { eq: id } }, fields: ['integration'], limit: 1 }
+		})).sys_integration.rows[0] ?? null;
 	if (row === null)
 		return yield* Effect.fail(new KitInvalid({ message: `Missing integration ${id}` }));
 	const integration = yield* Schema.decodeUnknownEffect(Schema.Literal(definition))(
-		row['integration']
+		row.integration
 	);
 	return checkedInstanceId<D>(definition, { id, integration });
 });

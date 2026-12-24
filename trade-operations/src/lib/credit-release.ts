@@ -1,5 +1,5 @@
+import { Decimal } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
-import { fixedDecimal } from './purchase-listing.js';
 
 export type CreditFormulaKey =
 	| 'current_bill'
@@ -278,7 +278,7 @@ export function computeCreditExposure(
 		const value = BigDecimal.fromStringUnsafe(amount);
 		used = item.sign === 1 ? BigDecimal.sum(used, value) : BigDecimal.subtract(used, value);
 	}
-	return fixedDecimal(used, 2);
+	return Decimal.text(used, 2);
 }
 
 /** Why KIS would refuse this 销售出库 at 审核; none lets it through. Exactly at the limit, or on the last credit day, passes. */
@@ -308,7 +308,7 @@ export function creditBlockReasons(input: {
 
 /** What a customer owes once these delivery orders are audited too: the least limit that lets all of them through. */
 export const creditNeeded = (owed: string, deliveries: readonly string[]) =>
-	fixedDecimal(
+	Decimal.text(
 		BigDecimal.sumAll([owed, ...deliveries].map((amount) => BigDecimal.fromStringUnsafe(amount))),
 		2
 	);
@@ -320,7 +320,7 @@ export const raiseToFit = (
 	deliveries: readonly string[]
 ): AgreedRaise => ({
 	raise_from: credit.credit_limit,
-	raise_to: fixedDecimal(
+	raise_to: Decimal.text(
 		BigDecimal.max(
 			BigDecimal.fromStringUnsafe(credit.credit_limit),
 			BigDecimal.fromStringUnsafe(creditNeeded(credit.credit_used, deliveries))
@@ -405,7 +405,7 @@ export function orderCreditAssessment(
 	const currentDiff = limit !== null && used !== null ? BigDecimal.subtract(used, limit) : null;
 	const currentOver =
 		currentDiff !== null && BigDecimal.isGreaterThan(currentDiff, zero)
-			? fixedDecimal(currentDiff, 2)
+			? Decimal.text(currentDiff, 2)
 			: null;
 	let projectedUsed: string | null = null;
 	let projectedOver: string | null = null;
@@ -421,8 +421,8 @@ export function orderCreditAssessment(
 			const totalUsed = BigDecimal.sum(used, added);
 			const diff = BigDecimal.subtract(totalUsed, limit);
 			if (BigDecimal.isGreaterThan(diff, zero)) {
-				projectedUsed = fixedDecimal(totalUsed, 2);
-				projectedOver = fixedDecimal(diff, 2);
+				projectedUsed = Decimal.text(totalUsed, 2);
+				projectedOver = Decimal.text(diff, 2);
 			}
 		}
 	}

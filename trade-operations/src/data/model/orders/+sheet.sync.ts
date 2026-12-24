@@ -1,6 +1,6 @@
 import type { OrderTrade } from '../../../lib/order-trade.js';
 import { Equal } from 'effect';
-import { sync, type Finding } from '@norbital-ai/fuselage';
+import { sync, type Finding, type NoticeMsg } from '@norbital-ai/fuselage';
 import { orderWorkbook } from '../../../lib/workbook.js';
 
 // The table workbook: one header row per order, matched by its sequential number.
@@ -83,11 +83,11 @@ export default sync('orders', 'sheet', {
 			value != null && value.trim() !== '' ? value : undefined;
 		for (const record of records) {
 			const at = Number(record.$at ?? 0);
-			const refuse = (field: string, message: string) =>
+			const refuse = (field: keyof typeof orderWorkbook, message: NoticeMsg) =>
 				findings.push({ at, field, severity: 'refuse', message });
 			const existing = record.number ? byNumber.get(record.number) : undefined;
 			if (record.number && !existing) {
-				refuse('Order number', 'No order has this number. Clear it to create a new order.');
+				refuse('number', 'errors.order_sheet.number_unknown');
 				continue;
 			}
 			const matches = parties.rows.filter(
@@ -98,16 +98,16 @@ export default sync('orders', 'sheet', {
 			const party = scoped[0];
 			if (scoped.length !== 1 || party === undefined) {
 				refuse(
-					'Party code',
+					'party_code',
 					scoped.length === 0
-						? 'No party has this code in the order’s ledger.'
-						: 'More than one ledger has this party code. Choose a code unique to one ledger.'
+						? 'errors.order_sheet.party_unknown'
+						: 'errors.order_sheet.party_ambiguous'
 				);
 				continue;
 			}
 			const partyKind = record.direction === 'sales' ? 'customer' : 'supplier';
 			if (!party.active || (party.kind !== partyKind && party.kind !== 'both')) {
-				refuse('Party code', `Use an active ${partyKind} for a ${record.direction} order.`);
+				refuse('party_code', `errors.order_sheet.party_kind.${record.direction}`);
 				continue;
 			}
 			const warehouse = record.warehouse_code
@@ -119,11 +119,11 @@ export default sync('orders', 'sheet', {
 					)
 				: undefined;
 			if (record.warehouse_code && (!warehouse || !warehouse.active)) {
-				refuse('Warehouse code', 'No active warehouse has this code in the party’s ledger.');
+				refuse('warehouse_code', 'errors.order_sheet.warehouse_unknown');
 				continue;
 			}
 			if (!existing && !record.currency) {
-				refuse('Currency', 'A new order needs its currency.');
+				refuse('currency', 'errors.order_sheet.currency_required');
 				continue;
 			}
 			const terms = record.payment_terms
@@ -132,10 +132,7 @@ export default sync('orders', 'sheet', {
 					)
 				: [];
 			if (record.payment_terms && terms.length !== 1) {
-				refuse(
-					'Payment terms',
-					'No Kingdee settlement method has this code in the party’s ledger.'
-				);
+				refuse('payment_terms', 'errors.order_sheet.payment_terms_unknown');
 				continue;
 			}
 			const named = record.contact
@@ -143,10 +140,10 @@ export default sync('orders', 'sheet', {
 				: [];
 			if (record.contact && named.length !== 1) {
 				refuse(
-					'Contact',
+					'contact',
 					named.length === 0
-						? 'The party has no contact with this name.'
-						: 'The party has more than one contact with this name.'
+						? 'errors.order_sheet.contact_unknown'
+						: 'errors.order_sheet.contact_ambiguous'
 				);
 				continue;
 			}
@@ -161,7 +158,7 @@ export default sync('orders', 'sheet', {
 				existing?.trade.kind ??
 				(record.shipping_terms ? 'foreign' : 'domestic');
 			if (kind === 'domestic' && record.shipping_terms) {
-				refuse('Order type', 'Use only the fields for the selected order type.');
+				refuse('trade_kind', 'errors.order_sheet.trade_fields');
 				continue;
 			}
 			const prior = existing?.trade.kind === 'foreign' ? existing.trade : null;
@@ -177,10 +174,7 @@ export default sync('orders', 'sheet', {
 			if (record.currency) row.currency = record.currency;
 			if (existing) {
 				if (existing.source_order_key == null) {
-					refuse(
-						'Order number',
-						'This order has no import key yet. Save it once in the app, then retry.'
-					);
+					refuse('number', 'errors.order_sheet.no_import_key');
 					continue;
 				}
 				row.source_order_key = existing.source_order_key;

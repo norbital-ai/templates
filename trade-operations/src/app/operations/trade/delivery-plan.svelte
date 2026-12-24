@@ -1,7 +1,7 @@
 <script lang="ts">
 	// The projection as a plan: every product on one board of days, past and ahead, with what might fail marked on it.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import type { PlainDate } from '@norbital-ai/fuselage';
+	import { PlainDate } from '@norbital-ai/fuselage';
 	import { pastLinesFor, pastOthersFor, stockReadFor } from '../../../lib/cover.js';
 	import type { Showing } from '../../../lib/delivery-board.js';
 	import { risksOf, type Risk } from '../../../lib/delivery-risks.js';
@@ -11,7 +11,6 @@
 		stockProjection,
 		type ProjectedStock
 	} from '../../../lib/stock-availability.js';
-	import { addDays } from '../../../lib/quantities.js';
 	import OverlayFailure from '../../../lib/ui/overlay-failure.svelte';
 	import DeliveryBoard, { PAST_DAYS } from './delivery-board.svelte';
 
@@ -25,7 +24,7 @@
 	const read = $derived(stockReadFor(ctx));
 	/** The first day the timeline was turned to. */
 	let turned = $state.raw<PlainDate | null>(null);
-	const from = $derived(turned ?? addDays(day.today, -PAST_DAYS));
+	const from = $derived(turned ?? PlainDate.addDays(day.today, -PAST_DAYS));
 	const pastRead = $derived(
 		from < day.today ? pastLinesFor(ctx, day.today, { from, until: day.today }) : null
 	);

@@ -1,5 +1,6 @@
+import { Decimal } from '@norbital-ai/fuselage';
 import { BigDecimal, Option } from 'effect';
-import { currencyDigits, fixedDecimal } from './purchase-listing.js';
+import { currencyDigits } from './purchase-listing.js';
 
 export const KILOGRAMS = new Set(['kg', 'kgs', '公斤', '千克']);
 export const TONNES = new Set(['t', 'mt', 'tonne', 'tonnes', '吨', '公吨']);
@@ -86,7 +87,7 @@ export function shownPrice(
 	currency: string
 ): string | null {
 	const price = priceToDisplay(stored, unit);
-	return price && fixedDecimal(BigDecimal.fromStringUnsafe(price), currencyDigits(currency));
+	return price && Decimal.text(BigDecimal.fromStringUnsafe(price), currencyDigits(currency));
 }
 
 /** Converts a user-entered unit price (per tonne for kg products) back to storage price (per KG, scale 4). */

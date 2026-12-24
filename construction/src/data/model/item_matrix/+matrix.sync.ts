@@ -72,7 +72,7 @@ export default sync('item_matrix', 'matrix', {
 				findings.push({
 					at: r.$at,
 					field: 'code',
-					message: 'Item code is required.',
+					message: 'errors.matrix_code_required',
 					severity: 'refuse'
 				});
 			}
@@ -80,7 +80,7 @@ export default sync('item_matrix', 'matrix', {
 				findings.push({
 					at: r.$at,
 					field: 'name',
-					message: 'Item name is required.',
+					message: 'errors.matrix_name_required',
 					severity: 'refuse'
 				});
 			}
@@ -88,7 +88,7 @@ export default sync('item_matrix', 'matrix', {
 				findings.push({
 					at: r.$at,
 					field: 'unit_rate',
-					message: 'Unit rate must be a valid decimal number.',
+					message: 'errors.matrix_unit_rate_decimal',
 					severity: 'refuse'
 				});
 			}
@@ -97,7 +97,7 @@ export default sync('item_matrix', 'matrix', {
 				findings.push({
 					at: r.$at,
 					field: 'waste_factor_pct',
-					message: 'Waste factor must be a valid decimal number.',
+					message: 'errors.matrix_waste_factor_decimal',
 					severity: 'refuse'
 				});
 			}
@@ -106,7 +106,7 @@ export default sync('item_matrix', 'matrix', {
 				findings.push({
 					at: r.$at,
 					field: 'carbon_factor',
-					message: 'Carbon factor must be a valid decimal number.',
+					message: 'errors.matrix_carbon_factor_decimal',
 					severity: 'refuse'
 				});
 			}

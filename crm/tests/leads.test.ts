@@ -5,7 +5,7 @@
 import { describe, expect, it } from '@effect/vitest';
 import { Effect, Layer, Result, Schema } from 'effect';
 import { Convert, Port } from '@norbital-ai/fuselage/engine';
-import { JobResult } from '@norbital-ai/fuselage-cli/test';
+import { committed, JobResult } from '@norbital-ai/fuselage-cli/test';
 import {
 	apolloContactRows,
 	companyKey,
@@ -13,7 +13,7 @@ import {
 	leadsFromSheet,
 	planLeads
 } from '../src/lib/leads.js';
-import { idOf, pageOf, recordOf, runRows, workspace } from './workspace.js';
+import { idOf, runRows, workspace } from './workspace.js';
 
 const companyId = Schema.decodeUnknownSync(idOf('companies'));
 
@@ -162,8 +162,7 @@ it.live('a company is one per domain however it is written, and a PIC one per em
 		});
 		expect(first.kind).toBe('committed');
 		expect(
-			pageOf(yield* admin.query({ companies: { fields: ['domain', 'stage'] } }), 'companies')
-				.rows[0]
+			(yield* admin.query({ companies: { fields: ['domain', 'stage'] } })).companies.rows[0]
 		).toMatchObject({ domain: 'harbour.test', stage: 'lead' });
 		expect(
 			yield* Effect.flip(
@@ -228,12 +227,11 @@ it.live('one company however it arrives: the form, a spreadsheet, Apollo and a s
 		const admin = yield* t.as(t.admin);
 		const count = Effect.map(
 			admin.query({ companies: { fields: ['name', 'company_key'] } }),
-			(answer) => pageOf(answer, 'companies').rows
+			(answer) => answer.companies.rows
 		);
 		// the form (and the agent, through the same create)
 		const created = yield* admin.act({ 'companies.create': [{ name: 'Harbour' }] });
-		if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
-		const harbour = recordOf(created.records, 'companies').id;
+		const harbour = committed(created).of('companies').id;
 		// the database computes the key exactly as the importer plans with it
 		expect(yield* count).toMatchObject([{ name: 'Harbour', company_key: companyKey('Harbour') }]);
 
@@ -251,8 +249,7 @@ it.live('one company however it arrives: the form, a spreadsheet, Apollo and a s
 		const apollo = yield* admin.act({
 			'sys_integration.create': [{ integration: 'apollo', name: 'Apollo' }]
 		});
-		if (apollo.kind !== 'committed') throw new Error(JSON.stringify(apollo));
-		const apolloId = recordOf(apollo.records, 'sys_integration').id;
+		const apolloId = committed(apollo).of('sys_integration').id;
 		t.fakes.links.answer = () =>
 			Effect.succeed({
 				status: 200,
@@ -277,13 +274,10 @@ it.live('one company however it arrives: the form, a spreadsheet, Apollo and a s
 		]);
 		expect((yield* count).map((row) => row.name)).toEqual(['Harbour']);
 		expect(
-			pageOf(
-				yield* admin.query({
-					contacts: { output: 'crm', where: { company_id: { eq: harbour } }, fields: ['email'] }
-				}),
-				'contacts'
-			)
-				.rows.map((row) => row.email)
+			(yield* admin.query({
+				contacts: { output: 'crm', where: { company_id: { eq: harbour } }, fields: ['email'] }
+			})).contacts.rows
+				.map((row) => row.email)
 				.sort()
 		).toEqual(['ben@harbour.test', 'cara@harbour.test']);
 
@@ -297,12 +291,9 @@ it.live('one company however it arrives: the form, a spreadsheet, Apollo and a s
 		// researched once, on create, and never by a later edit
 		const researched = (yield* runRows(t, 'research_lead')).length;
 		expect(researched).toBe(1);
-		const [row] = pageOf(
-			yield* admin.query({
-				companies: { where: { id: { eq: harbour } }, fields: ['revision'], limit: 1 }
-			}),
-			'companies'
-		).rows;
+		const [row] = (yield* admin.query({
+			companies: { where: { id: { eq: harbour } }, fields: ['revision'], limit: 1 }
+		})).companies.rows;
 		yield* admin.act({
 			'companies.update': [
 				{ target: { id: harbour, revision: Number(row?.['revision']) }, set: { notes: 'Edited' } }
@@ -325,9 +316,9 @@ it.live('two racing creates of one company leave one row', () =>
 			{ concurrency: 'unbounded' }
 		);
 		expect(outcomes.filter(Result.isSuccess)).toHaveLength(1);
-		expect(
-			pageOf(yield* admin.query({ companies: { fields: ['name'] } }), 'companies').rows
-		).toHaveLength(1);
+		expect((yield* admin.query({ companies: { fields: ['name'] } })).companies.rows).toHaveLength(
+			1
+		);
 	}).pipe(Effect.scoped)
 );
 
@@ -352,8 +343,7 @@ it.live('the Apollo sync reads every page once, then only the contacts Apollo ch
 		const created = yield* admin.act({
 			'sys_integration.create': [{ integration: 'apollo', name: 'Apollo' }]
 		});
-		if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
-		const apollo = recordOf(created.records, 'sys_integration').id;
+		const apollo = committed(created).of('sys_integration').id;
 		// oldest change first; Apollo answers newest first, a page at a time
 		let saved = Array.from({ length: 150 }, (_, i) => savedContact(i + 1));
 		let searches = 0;
@@ -381,10 +371,7 @@ it.live('the Apollo sync reads every page once, then only the contacts Apollo ch
 					limit: 1_000
 				}
 			}),
-			(answer) =>
-				pageOf(answer, 'contacts')
-					.rows.map((row) => String(row['email']))
-					.sort()
+			(answer) => answer.contacts.rows.map((row) => String(row['email'])).sort()
 		);
 		yield* t.syncs.read('apollo_contacts.sync.apollo', { instance: apollo });
 		yield* t.run_due();

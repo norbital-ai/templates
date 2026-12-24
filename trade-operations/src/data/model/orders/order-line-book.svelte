@@ -140,6 +140,7 @@
 		return (typeof value === 'string' ? PlainDate.parse(value) : undefined) ?? day.today;
 	});
 	const products = $derived(storedRead === null || storedRead.current ? orderedProductIds : null);
+	// fuselage-check:allow page-read-waterfall -- the floors are of the products the order's stored lines name, which only the lines read tells
 	const priceBook = orderFloors(ctx, () =>
 		sales ? { warehouse, currency, on: orderedOn, products } : null
 	);

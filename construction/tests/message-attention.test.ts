@@ -6,8 +6,9 @@ import type { Where } from '@norbital-ai/fuselage';
 import { expect, it } from '@effect/vitest';
 import { Convert, Port } from '@norbital-ai/fuselage/engine';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 import { needsAttention, refile } from '../src/data/model/project_messages/attention.js';
-import { queryTyped, recordOf, workspace as acquireWorkspace } from './test-runtime.js';
+import { recordOf, workspace as acquireWorkspace } from './test-runtime.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -49,24 +50,26 @@ it.effect('a voice note heard on a retry is routed and extracted for its project
 		});
 		if (setup.kind !== 'committed') throw new Error('Setup failed');
 		const block = recordOf(setup.records, 'projects', 1).id;
-		const message = recordOf(setup.records, 'project_messages').id;
+		const message = committed(setup).of('project_messages').id;
 		const read = (where: Where<'project_messages'>) =>
-			queryTyped(admin, t.manifest, {
-				project_messages: {
-					where,
-					fields: [
-						'revision',
-						'detail',
-						'recording',
-						'transcription',
-						'transcription_error',
-						'classification',
-						'extraction_status',
-						'project_id'
-					],
-					limit: 1
-				}
-			}).pipe(Effect.map(({ project_messages }) => project_messages.rows[0]));
+			admin
+				.query({
+					project_messages: {
+						where,
+						fields: [
+							'revision',
+							'detail',
+							'recording',
+							'transcription',
+							'transcription_error',
+							'classification',
+							'extraction_status',
+							'project_id'
+						],
+						limit: 1
+					}
+				})
+				.pipe(Effect.map(({ project_messages }) => project_messages.rows[0]));
 		const waiting = read(needsAttention);
 
 		yield* t.run_due();
@@ -125,8 +128,7 @@ it.effect(
 			const account = yield* admin.act({
 				'sys_integration.create': [{ integration: 'whatsapp', name: 'Site line', owner: null }]
 			});
-			if (account.kind !== 'committed') throw new Error('Account create failed');
-			const line = recordOf(account.records, 'sys_integration');
+			const line = committed(account).of('sys_integration');
 			const setup = yield* admin.act({
 				'projects.create': [{ project_name: 'Synthetic Block', project_number: 'SVN-02' }],
 				'project_messages.create': [
@@ -144,14 +146,16 @@ it.effect(
 			yield* admin.act({
 				'project_messages.update': [
 					{
-						target: recordOf(setup.records, 'project_messages'),
+						target: committed(setup).of('project_messages'),
 						set: { classification: 'ignored' }
 					}
 				]
 			});
-			const classification = queryTyped(admin, t.manifest, {
-				project_messages: { fields: ['classification'], limit: 1 }
-			}).pipe(Effect.map(({ project_messages }) => project_messages.rows[0]?.classification));
+			const classification = admin
+				.query({
+					project_messages: { fields: ['classification'], limit: 1 }
+				})
+				.pipe(Effect.map(({ project_messages }) => project_messages.rows[0]?.classification));
 			expect(yield* classification).toBe('ignored');
 
 			yield* admin.act({

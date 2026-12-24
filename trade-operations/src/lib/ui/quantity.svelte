@@ -1,9 +1,9 @@
 <script lang="ts">
 	// A quantity as a table cell shows it: always with its unit, on a phone card too.
+	import { Decimal } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { format } from '@norbital-ai/ui';
 	import { BigDecimal } from 'effect';
-	import { fixedDecimal } from '../purchase-listing.js';
 
 	let {
 		ctx,
@@ -17,7 +17,7 @@
 	} = $props();
 	/** To the kilogram, whatever it was worked out from. */
 	const rounded = $derived(
-		value == null ? null : fixedDecimal(BigDecimal.fromStringUnsafe(value), 3)
+		value == null ? null : Decimal.text(BigDecimal.fromStringUnsafe(value), 3)
 	);
 </script>
 

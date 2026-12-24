@@ -1,7 +1,7 @@
 // How each customer stands against its credit limit.
 import { BigDecimal } from 'effect';
-import type { ReadAnswer } from '@norbital-ai/fuselage';
-import { currencyDigits, fixedDecimal } from '../purchase-listing.js';
+import { Decimal, type ReadAnswer } from '@norbital-ai/fuselage';
+import { currencyDigits } from '../purchase-listing.js';
 import { type AgedAccount, accountKey } from './accounts.js';
 import { decimal } from './trade-line.js';
 
@@ -31,8 +31,8 @@ const standingOf = ({ party, currency, credit_hold, credit_limit, credit_used }:
 			held: credit_hold,
 			credit_limit,
 			credit_used,
-			credit_available: over && fixedDecimal(BigDecimal.negate(over), digits),
-			over_limit: over && BigDecimal.isPositive(over) ? fixedDecimal(over, digits) : null
+			credit_available: over && Decimal.text(BigDecimal.negate(over), digits),
+			over_limit: over && BigDecimal.isPositive(over) ? Decimal.text(over, digits) : null
 		}
 	];
 };

@@ -4,7 +4,7 @@ import { expect, it, layer } from '@effect/vitest';
 import { Effect, Layer } from 'effect';
 import type { DatabaseRequest } from '@norbital-ai/fuselage/engine';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
-import type { NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
+import { committed, held } from '@norbital-ai/fuselage-cli/test';
 import { evaluateSalesLineFloor, floorsFor } from '../src/lib/commercial.js';
 import { planCreditFormula } from '../src/lib/credit-release.js';
 import {
@@ -20,22 +20,9 @@ import {
 	testDirectApproveOrder,
 	testDirectApproveOrderSql
 } from '../src/integration/kingdee/submission.js';
-import {
-	bindKingdeeOwner,
-	committed,
-	confirm,
-	CUSTOMER,
-	PROBE_NET30,
-	SUPPLIER,
-	workspace
-} from './kit.js';
+import { bindKingdeeOwner, confirm, CUSTOMER, PROBE_NET30, SUPPLIER, workspace } from './kit.js';
 import { kingdeeFixture, Ledger } from './kingdee-fixture.js';
 import { firstRow, fixtureId, sameDecimal } from './test-runtime.js';
-
-const held = (outcome: NativeActAnswer) => {
-	if (outcome.kind !== 'pending_approval') throw new Error(JSON.stringify(outcome));
-	return outcome.request_id;
-};
 
 it('planCreditFormula accepts real KIS 当前单据金额合计 and rejects duplicate current-bill bits', () => {
 	const realFields = [
@@ -244,7 +231,6 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 				).toMatchObject({ _tag: 'ActRefused' });
 				// A seller may still maintain their own notes.
 				const profileId = committed(
-					'user_profiles',
 					yield* asA.act({
 						'user_profiles.create': [
 							{
@@ -253,14 +239,14 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 							}
 						]
 					})
-				);
+				).of('user_profiles').id;
 
 				expect(
 					yield* Effect.flip(
 						asA.act({
 							'user_profiles.update': [
 								{
-									target: yield* t.at('user_profiles', profileId),
+									target: yield* t.target('user_profiles', profileId),
 									set: { kingdee_employee_id: '701' }
 								}
 							]
@@ -270,7 +256,7 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 				yield* asManager.act({
 					'user_profiles.update': [
 						{
-							target: yield* t.at('user_profiles', profileId),
+							target: yield* t.target('user_profiles', profileId),
 							set: {
 								kingdee_employee_id: '701',
 								kingdee_department_id: '601',
@@ -285,7 +271,7 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 					yield* Effect.flip(
 						asB.act({
 							'user_profiles.update': [
-								{ target: yield* t.at('user_profiles', profileId), set: { notes: 'Tampered' } }
+								{ target: yield* t.target('user_profiles', profileId), set: { notes: 'Tampered' } }
 							]
 						})
 					)
@@ -396,16 +382,15 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 				// what Finance says of a partner survives the next read of Kingdee
 				const asFinance = yield* t.as(t.member(['finance']));
 				committed(
-					'parties',
 					yield* asFinance.act({
 						'parties.update': [
 							{
-								target: yield* t.at('parties', customer.id),
+								target: yield* t.target('parties', customer.id),
 								set: { related_party: true }
 							}
 						]
 					})
-				);
+				).of('parties');
 				yield* t.pull('parties');
 				const afterPull = firstRow(
 					(yield* admin.query({ parties: { where: { id: { eq: customer.id } } } })).parties.rows
@@ -465,7 +450,7 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 					yield* asManager.act({
 						'credit_releases.update': [
 							{
-								target: yield* t.at('credit_releases', firstRelease.id),
+								target: yield* t.target('credit_releases', firstRelease.id),
 								set: {
 									approval_status: 'approved',
 									route: 'permanent',
@@ -482,27 +467,25 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 
 				// Editing a partner's own fields sends no release
 				committed(
-					'parties',
 					yield* asFinance.act({
 						'parties.update': [
 							{
-								target: yield* t.at('parties', customer.id),
+								target: yield* t.target('parties', customer.id),
 								set: { related_party: false }
 							}
 						]
 					})
-				);
+				).of('parties');
 				yield* t.deliver();
 				expect(creditWrites.sent).toHaveLength(1);
 
 				// A right the database administrator has not given is said on the release
 				creditWrites.deny = true;
 				committed(
-					'credit_releases',
 					yield* admin.act({
 						'credit_releases.update': [
 							{
-								target: yield* t.at('credit_releases', secondRelease.id),
+								target: yield* t.target('credit_releases', secondRelease.id),
 								set: {
 									approval_status: 'approved',
 									route: 'permanent',
@@ -511,7 +494,7 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 							}
 						]
 					})
-				);
+				).of('credit_releases');
 				yield* t.deliver();
 				const failedRelease = firstRow(
 					(yield* admin.query({

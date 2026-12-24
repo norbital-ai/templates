@@ -16,9 +16,10 @@ import {
 	stockAvailabilityRead,
 	stockProjection
 } from '../src/lib/stock-availability.js';
-import { committed, CUSTOMER, workspace, type T } from './kit.js';
+import { CUSTOMER, workspace, type T } from './kit.js';
 import { LAST_WEEK, NEXT_WEEK, TODAY, orderOf, stock } from './stock-kit.js';
 import { firstRow, fixtureId } from './test-runtime.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 type Member = ReturnType<T['member']>;
 /** An order of one line for a salesperson, at a price of its own. */
@@ -40,7 +41,7 @@ const sell = (
 				}
 			]
 		});
-		return committed('orders', outcome);
+		return committed(outcome).of('orders').id;
 	});
 
 /** Everything a reader's stock pages read, as they read it, and what they work out of it. */

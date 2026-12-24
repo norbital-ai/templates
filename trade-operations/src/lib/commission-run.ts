@@ -1,8 +1,8 @@
 // What a commission run pays: its own month's receipts, and what each closed month has come to since it was paid.
-import type { Id, PlainDate, Row } from '@norbital-ai/fuselage';
+import { Decimal, type Id, type PlainDate, type Row } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import { invoiceOf, type CommissionLine } from './monthly-commission.js';
-import { currencyDigits, fixedDecimal } from './purchase-listing.js';
+import { currencyDigits } from './purchase-listing.js';
 
 const decimal = BigDecimal.fromStringUnsafe;
 const ZERO = BigDecimal.fromBigInt(0n);
@@ -169,8 +169,8 @@ export function correctionLines(
 						received_on: null,
 						days_to_pay: null,
 						received: null,
-						paid_before: fixedDecimal(paid, digits),
-						amount: fixedDecimal(difference, digits)
+						paid_before: Decimal.text(paid, digits),
+						amount: Decimal.text(difference, digits)
 					}
 				}
 			];
@@ -191,7 +191,7 @@ export function settled(
 		[statement.earned, statement.adjustments, statement.carried_in].map(decimal)
 	);
 	const owes = BigDecimal.isNegative(balance);
-	const said = (amount: BigDecimal.BigDecimal) => fixedDecimal(amount, digits);
+	const said = (amount: BigDecimal.BigDecimal) => Decimal.text(amount, digits);
 	return {
 		amount: said(owes ? ZERO : balance),
 		carried_out: said(owes && active ? balance : ZERO),

@@ -82,7 +82,12 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname, po
 						JobResult
 					);
 					if (started.kind !== 'committed') throw new Error('Expected the pack run.');
-					yield* t.run_due();
+					// this host reads no documents: the read each attachment asks for fails, and the pack needs neither
+					const { runs } = yield* Effect.flip(t.run_due());
+					expect(runs.map((run) => run.automation)).toEqual([
+						'facility_form_read',
+						'facility_form_read'
+					]);
 					const output = yield* t.db.value(
 						Schema.Struct({ file: Schema.Struct({ id: Schema.String, mime: Schema.String }) }),
 						{ text: 'SELECT output FROM sys_run WHERE id = $1', params: [started.output.id] }
@@ -137,7 +142,12 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname, po
 					JobResult
 				);
 				if (started.kind !== 'committed') throw new Error('Expected the pack run.');
-				yield* t.run_due();
+				// the pack fails on the attachment, beside the read this host cannot do
+				const { runs } = yield* Effect.flip(t.run_due());
+				expect(runs.map((run) => run.automation).toSorted()).toEqual([
+					'facility_form_pack',
+					'facility_form_read'
+				]);
 				const row = yield* t.db.value(
 					Schema.Struct({
 						state: Schema.String,

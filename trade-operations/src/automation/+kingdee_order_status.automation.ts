@@ -84,6 +84,9 @@ export default automation({
 
 		if (!orderAllows(order, input.action))
 			return yield* ctx.refuse('errors.kingdee_status_action_invalid');
+		// an order waiting for approval takes no write but its request's: Kingdee is not changed for a status that could
+		// not be mirrored here
+		if (order.$approval) return yield* ctx.refuse('errors.kingdee_status_pending_approval');
 
 		const { sys_integration, user_profiles } = yield* ctx.query({
 			sys_integration: {

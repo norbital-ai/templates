@@ -29,20 +29,14 @@ export default automation({
 	concurrency: { max: 1 },
 	run: function* ({ contacts }, ctx) {
 		const initial: number = 0;
-		if (
-			ctx.trigger.kind === 'system' &&
-			ctx.trigger.cause === 'write' &&
-			ctx.trigger.model === 'sys_integration'
-		) {
-			if (ctx.trigger.records.length === 0) return;
+		if (ctx.trigger.kind === 'system' && ctx.trigger.cause === 'write') {
+			const ids = ctx.trigger.changes.map(({ id }) => id);
+			if (ids.length === 0) return;
 			const changed = (yield* ctx.query({
 				sys_integration: {
-					where: {
-						id: { in: [...ctx.trigger.records] },
-						integration: { in: [...CHANNELS] }
-					},
+					where: { id: { in: ids }, integration: { in: [...CHANNELS] } },
 					fields: ['integration'],
-					limit: ctx.trigger.records.length
+					limit: ids.length
 				}
 			})).sys_integration.rows;
 			if (changed.length === 0) return;

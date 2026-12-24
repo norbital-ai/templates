@@ -5,10 +5,11 @@ import { formatDecimal } from '../src/integration/kingdee/polling.js';
 import { numeric } from '../src/lib/commercial.js';
 import { formatQty } from '../src/lib/quantities.js';
 import { freshAt, stockAvailability, stockProjection } from '../src/lib/stock-availability.js';
-import { committed, draft, ownedBySales, workspace } from './kit.js';
+import { draft, ownedBySales, workspace } from './kit.js';
 import { stockOf } from './reads.js';
 import { place, seller, stock, TODAY, TOMORROW } from './stock-kit.js';
 import { fixtureId } from './test-runtime.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 it.live('an order names its owner in its own read, to whoever may read the order', () =>
 	Effect.gen(function* () {
@@ -130,11 +131,10 @@ it.live('a profile names its member in its own read, to whoever may read the pro
 		const someone = fixtureId('sys_user', t.member(['sales']).id);
 		const admin = yield* t.as(t.admin);
 		committed(
-			'user_profiles',
 			yield* admin.act({
 				'user_profiles.create': [{ user_id: person }, { user_id: someone }]
 			})
-		);
+		).of('user_profiles');
 		const { sys_user } = yield* admin.query({ sys_user: { fields: ['name'], limit: 100 } });
 		const names = new Map(sys_user.rows.map(({ id, name }) => [id, name]));
 		// a salesperson reads their own profile, and so only their own name

@@ -1,7 +1,7 @@
-import type { PlainDate, ReadAnswer, Row } from '@norbital-ai/fuselage';
+import { Decimal, type PlainDate, type ReadAnswer, type Row } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import { ordersIn, type OrderScope } from './order-scope.js';
-import { currencyDigits, fixedDecimal } from './purchase-listing.js';
+import { currencyDigits } from './purchase-listing.js';
 import { displayUnit, qtyToDisplay } from './unit-display.js';
 
 /** From a day up to another; `null` is every day. */
@@ -51,7 +51,7 @@ export const orderTotals = (
 		amount: sum?.total ?? '0'
 	}));
 	const sum = (values: readonly string[], scale: number) =>
-		fixedDecimal(BigDecimal.sumAll(values.map(BigDecimal.fromStringUnsafe)), scale);
+		Decimal.text(BigDecimal.sumAll(values.map(BigDecimal.fromStringUnsafe)), scale);
 	return {
 		orders: answer.orders.count ?? 0,
 		quantity: [...Map.groupBy(lines, ({ unit }) => unit)].map(([unit, held]) => ({

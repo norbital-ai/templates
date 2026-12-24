@@ -1,8 +1,9 @@
 import { Effect, Exit } from 'effect';
 import { expect, it } from '@effect/vitest';
-import { committed, confirm, draft, workspace } from './kit.js';
+import { confirm, draft, workspace } from './kit.js';
 import { direct } from './synced-kit.js';
 import { firstRow } from './test-runtime.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 it.effect(
 	'files documents on an active order under the order read scope and refuses archived orders',
@@ -28,7 +29,7 @@ it.effect(
 			const title = 'Signed return';
 			const fileOn = () => purchaser.act({ 'order_files.create': [{ order, file, title }] });
 			const before = firstRow((yield* readOrder()).orders.rows);
-			const filed = committed('order_files', yield* fileOn());
+			const filed = committed(yield* fileOn()).of('order_files').id;
 			expect(firstRow((yield* readOrder()).orders.rows)).toEqual(before);
 			yield* confirm(t, order);
 			expect(
@@ -49,11 +50,10 @@ it.effect(
 					})
 				).not.toMatchObject({ kind: 'committed' });
 			committed(
-				'orders',
 				yield* admin.act({
-					'orders.update': [{ target: yield* t.at('orders', order), set: { archived: true } }]
+					'orders.update': [{ target: yield* t.target('orders', order), set: { archived: true } }]
 				})
-			);
+			).of('orders');
 			expect(Exit.isFailure(yield* Effect.exit(fileOn()))).toBe(true);
 		})
 );

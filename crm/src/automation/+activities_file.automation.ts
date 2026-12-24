@@ -1,5 +1,4 @@
 import { automation } from '@norbital-ai/fuselage';
-import { salesStarter } from '../lib/customer.js';
 
 export default automation({
 	mode: 'call',
@@ -12,7 +11,7 @@ export default automation({
 	},
 	policies: ['crm'],
 	run: function* (input, ctx) {
-		if (!(yield* salesStarter(ctx.trigger, ctx))) return yield* ctx.refuse('errors.sales_only');
+		if (!ctx.starter?.policies.includes('sales')) return yield* ctx.refuse('errors.sales_only');
 		const row = input.activities.findIndex(
 			(item) => item.kind !== 'message' && item.source_calendar == null
 		);

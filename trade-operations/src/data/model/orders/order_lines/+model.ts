@@ -7,7 +7,6 @@ import {
 	lineFacts,
 	moved,
 	note,
-	noteDecision,
 	type OrderNote
 } from '../../../../lib/order-notices.js';
 import { kingdeeEnded } from '../../../../lib/order-state.js';
@@ -19,6 +18,7 @@ import {
 	type Selling
 } from '../../../../lib/selling-limit.js';
 import {
+	Decimal,
 	type EffectCtx,
 	type Id,
 	model,
@@ -35,7 +35,6 @@ import {
 	quoteBelowFloor,
 	scopedFloors
 } from '../../../../lib/commercial.js';
-import { fixedDecimal } from '../../../../lib/purchase-listing.js';
 
 const sameNumber = (left: string, right: string) =>
 	BigDecimal.equals(BigDecimal.fromStringUnsafe(left), BigDecimal.fromStringUnsafe(right));
@@ -349,7 +348,7 @@ const priced = Effect.fnUntraced(function* (
 				field: 'unit_price'
 			});
 		const amounts = price(order, { quantity, unit_price, discount_pct, tax_rate });
-		const money = (amount: BigDecimal.BigDecimal) => fixedDecimal(amount, amount.scale);
+		const money = (amount: BigDecimal.BigDecimal) => Decimal.text(amount, amount.scale);
 		out.push({
 			source_entry_id,
 			quantity,
@@ -771,14 +770,6 @@ export default model('order_lines', {
 			return out;
 		},
 		effect: function* (changes, ctx) {
-			if (ctx.event.kind !== 'write')
-				return yield* noteDecision(
-					ctx,
-					'edited',
-					ctx.event.records.map(({ row }) =>
-						typeof row?.['order'] === 'string' ? row['order'] : null
-					)
-				);
 			const ids = [...new Set(changes.map(({ after }) => after.order))];
 			const { orders } = yield* ctx.query({
 				orders: {
@@ -938,14 +929,6 @@ export default model('order_lines', {
 		},
 		// What Kingdee did to a line is followed here, once its read has written it.
 		effect: function* (changes, ctx) {
-			if (ctx.event.kind !== 'write')
-				return yield* noteDecision(
-					ctx,
-					'edited',
-					ctx.event.records.map(({ row }) =>
-						typeof row?.['order'] === 'string' ? row['order'] : null
-					)
-				);
 			yield* noteEdits(ctx, changes);
 			if (ctx.actor.kind !== 'system') return;
 			// goods that left on an audited DO come out of the line's reservation first, as Kingdee lowers its own lock;
@@ -1002,14 +985,6 @@ export default model('order_lines', {
 			);
 		},
 		effect: function* (changes, ctx) {
-			if (ctx.event.kind !== 'write')
-				return yield* noteDecision(
-					ctx,
-					'edited',
-					ctx.event.records.map(({ row }) =>
-						typeof row?.['order'] === 'string' ? row['order'] : null
-					)
-				);
 			yield* note(
 				ctx,
 				byOf(ctx.actor),

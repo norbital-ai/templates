@@ -3,7 +3,7 @@ import type { Id } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { expect, it, layer } from '@effect/vitest';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
-import { committed, workspace, PROBE_NET60 } from './kit.js';
+import { workspace, PROBE_NET60 } from './kit.js';
 import {
 	Ledger,
 	kingdeeCatalogue,
@@ -14,6 +14,7 @@ import {
 import { fallbackOrderUuid } from '../src/integration/kingdee/order-identity.js';
 import { sameDecimal } from './test-runtime.js';
 import type { SqlRow } from '../src/integration/kingdee/polling.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 /** A confirmed PO and its Kingdee PO, with the reads that mirror it back. */
 const syncedPurchase = Effect.fnUntraced(function* (legacyDraft = false) {
@@ -57,11 +58,12 @@ const syncedPurchase = Effect.fnUntraced(function* (legacyDraft = false) {
 	const setQuantity = (line: Id<'order_lines'>, quantity: string) =>
 		Effect.gen(function* () {
 			committed(
-				'order_lines',
 				yield* as.act({
-					'order_lines.update': [{ target: yield* t.at('order_lines', line), set: { quantity } }]
+					'order_lines.update': [
+						{ target: yield* t.target('order_lines', line), set: { quantity } }
+					]
 				})
-			);
+			).of('order_lines');
 		});
 	return {
 		t,
@@ -224,7 +226,6 @@ layer(ledger(), { excludeTestServices: true })('a purchase and its Kingdee PO', 
 				expect(s.made('POOrder')).toBe(1);
 				expect(s.entries().map((row) => sameDecimal(String(row.quantity), '12'))).toEqual([true]);
 				const added = committed(
-					'order_lines',
 					yield* s.as.act({
 						'order_lines.create': [
 							{
@@ -237,7 +238,7 @@ layer(ledger(), { excludeTestServices: true })('a purchase and its Kingdee PO', 
 							}
 						]
 					})
-				);
+				).of('order_lines').id;
 				s.fixture.state.loseNextReceipt = true;
 				yield* s.t.deliver();
 				expect(s.entries()).toHaveLength(2);
@@ -329,18 +330,17 @@ layer(ledger(), { excludeTestServices: true })('a purchase and its Kingdee PO', 
 				expect(
 					yield* Effect.flip(
 						manager.act({
-							'orders.delete': [{ target: yield* s.t.at('orders', s.purchase.order) }]
+							'orders.delete': [{ target: yield* s.t.target('orders', s.purchase.order) }]
 						})
 					)
 				).toMatchObject({ _tag: 'ActRefused', key: 'errors.order_sealed' });
 				s.setHeader({ checker: '42', checked_on: '2026-10-11' });
 				yield* s.pull;
 				committed(
-					'order_lines',
 					yield* manager.act({
-						'order_lines.delete': [{ target: yield* s.t.at('order_lines', s.purchase.line) }]
+						'order_lines.delete': [{ target: yield* s.t.target('order_lines', s.purchase.line) }]
 					})
-				);
+				).of('order_lines');
 			})
 	);
 });
@@ -379,13 +379,12 @@ it.live('a Kingdee PO edit racing ours makes ours read again and land on top of 
 		yield* t.pull('order_lines');
 		race = true;
 		committed(
-			'order_lines',
 			yield* as.act({
 				'order_lines.update': [
-					{ target: yield* t.at('order_lines', purchase.line), set: { quantity: '12' } }
+					{ target: yield* t.target('order_lines', purchase.line), set: { quantity: '12' } }
 				]
 			})
-		);
+		).of('order_lines');
 		yield* t.deliver();
 		expect(
 			(yield* as.query({ order_lines: { where: { id: { eq: purchase.line } } } })).order_lines
@@ -592,13 +591,12 @@ layer(twoSuppliers, { excludeTestServices: true })('a PO created in Kingdee', (i
 			);
 			if (!line) throw new Error('Imported line required');
 			committed(
-				'order_lines',
 				yield* s.as.act({
 					'order_lines.update': [
-						{ target: yield* s.t.at('order_lines', line.id), set: { quantity: '6' } }
+						{ target: yield* s.t.target('order_lines', line.id), set: { quantity: '6' } }
 					]
 				})
-			);
+			).of('order_lines');
 			yield* s.t.deliver();
 			const entries = (s.fixture.tables.POOrderEntry ?? []).filter((row) => row.fid === s.fid);
 			expect(
@@ -623,13 +621,12 @@ layer(twoSuppliers, { excludeTestServices: true })('a PO created in Kingdee', (i
 			if (!order) throw new Error('Imported PO required');
 			for (const party_order_no of ['SUP-2', null]) {
 				committed(
-					'orders',
 					yield* s.as.act({
 						'orders.update': [
-							{ target: yield* s.t.at('orders', order.id), set: { party_order_no } }
+							{ target: yield* s.t.target('orders', order.id), set: { party_order_no } }
 						]
 					})
-				);
+				).of('orders');
 				yield* s.t.deliver();
 				// Kingdee holds none as an empty text, where an SO holds a dash
 				expect(s.fixture.tables.POOrder?.find((row) => row.fid === s.fid)?.party_order_no).toBe(

@@ -4,7 +4,7 @@
 // they are the projection's, with every audited document on the day it is dated, and today also sets aside what is
 // reserved. An order with no date is on no day: the
 // product holds it apart, counted nowhere. The orders a reader may not read count all the same, by how many they are.
-import type { Id, PlainDate } from '@norbital-ai/fuselage';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import type { Reason, Risk } from './delivery-risks.js';
 import { outcomeOf, plannedOn, type PastLine, type PastOthers } from './past-orders.js';
@@ -17,7 +17,7 @@ import {
 	type OpenLine,
 	type Projection
 } from './projection.js';
-import { addDays, toBaseQty } from './quantities.js';
+import { toBaseQty } from './quantities.js';
 
 /** How an order's goods stand on their day, the most pressing first. */
 export const itemStates = [
@@ -173,7 +173,7 @@ export const balanceOn = (books: Books, today: PlainDate, day: PlainDate) =>
 		: leftBy(books.projection, day);
 /** How a day changed the balance: what Kingdee moved on it, or what is planned to move; `null` where either end is unknown. */
 export const changeOn = (books: Books, today: PlainDate, day: PlainDate) => {
-	const before = balanceOn(books, today, addDays(day, -1));
+	const before = balanceOn(books, today, PlainDate.addDays(day, -1));
 	const after = balanceOn(books, today, day);
 	return before && after && BigDecimal.subtract(after, before);
 };
@@ -233,7 +233,7 @@ export const rowDays = (
 				else total = BigDecimal.sum(total, closing);
 			}
 			if (knownThrough === null || day > knownThrough || unreadable > 0) return null;
-			return latest.size > 0 || day > addDays(knownThrough, -BOOK_DAYS) ? total : null;
+			return latest.size > 0 || day > PlainDate.addDays(knownThrough, -BOOK_DAYS) ? total : null;
 		}
 		while (steps[step + 1] !== undefined && (steps[step + 1]?.day ?? day) <= day) step++;
 		const at = steps[step];
@@ -244,7 +244,7 @@ export const rowDays = (
 					movedAfter(books.projection, day)
 				);
 	};
-	let before = balance(addDays(first, -1));
+	let before = balance(PlainDate.addDays(first, -1));
 	return dates.map((day) => {
 		const after = balance(day);
 		const change = before && after && BigDecimal.subtract(after, before);
@@ -283,7 +283,7 @@ export type DayFigures =
 			readonly after: BigDecimal.BigDecimal | null;
 	  };
 export const dayFigures = (books: Books, today: PlainDate, day: PlainDate): DayFigures => {
-	const before = balanceOn(books, today, addDays(day, -1));
+	const before = balanceOn(books, today, PlainDate.addDays(day, -1));
 	const after = balanceOn(books, today, day);
 	if (day < today)
 		return {
@@ -308,7 +308,7 @@ export const dayFigures = (books: Books, today: PlainDate, day: PlainDate): DayF
 		return {
 			kind: 'ahead',
 			before,
-			...withMoved(BigDecimal.subtract(movedAfter(projection, addDays(day, -1)), early)),
+			...withMoved(BigDecimal.subtract(movedAfter(projection, PlainDate.addDays(day, -1)), early)),
 			after
 		};
 	// yesterday's balance, or what is in stock today where the books were not read through yesterday

@@ -95,7 +95,29 @@ const setup = Effect.fnUntraced(function* () {
 		reads: 0,
 		transfers: 0
 	};
+	/** As the SQL does: the payload travels only when its fingerprint differs from the caller's. */
+	const snapshot = (prior: unknown, payload: object) => {
+		const entries = JSON.stringify({ credit_enabled: '1', ...payload });
+		const fingerprint = createHash('sha256').update(entries).digest('hex').toUpperCase();
+		const changed = fingerprint !== prior;
+		return {
+			changed,
+			rows: [
+				{
+					fingerprint,
+					oversized: false,
+					entries: changed ? entries : null,
+					observed_at: state.observed
+				}
+			]
+		};
+	};
 	answer = (op) => {
+		// the terms alone, which every pass of the connection reads
+		if (op.op === 'call' && String(op.arguments.stmt).includes('kingdee-credit-control'))
+			return Effect.succeed(
+				snapshot(op.arguments.prior, { options: state.options, fields: state.fields })
+			);
 		if (op.op !== 'call' || !String(op.arguments.stmt).includes('kingdee-native-credit'))
 			return fixture.request(op);
 		expect(String(op.arguments.stmt)).not.toMatch(/FIsCreditMgr|FPassword|ICCreditManager/);
@@ -120,26 +142,13 @@ const setup = Effect.fnUntraced(function* () {
 		expect(op.transaction).toBe('serializable');
 		if (op.arguments.read_account !== fixture.configuration().writeAccount)
 			return Effect.fail(new FacilityFailure({ kind: 'invalid', message: 'Wrong source account' }));
-		// as the SQL does: the payload travels only when its fingerprint differs from the caller's
-		const entries = JSON.stringify({
-			credit_enabled: '1',
+		const read = snapshot(op.arguments.prior, {
 			options: state.options,
 			fields: state.fields,
 			customers: state.rows
 		});
-		const fingerprint = createHash('sha256').update(entries).digest('hex').toUpperCase();
-		const changed = fingerprint !== op.arguments.prior;
-		if (changed) state.transfers++;
-		return Effect.succeed({
-			rows: [
-				{
-					fingerprint,
-					oversized: false,
-					entries: changed ? entries : null,
-					observed_at: state.observed
-				}
-			]
-		});
+		if (read.changed) state.transfers++;
+		return Effect.succeed(read);
 	};
 	const as = yield* t.as(t.admin),
 		instance = fixtureId('sys_integration', 'kingdee');
@@ -506,7 +515,7 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 					yield* as.act({
 						'credit_releases.update': [
 							{
-								target: yield* t.at('credit_releases', release.id),
+								target: yield* t.target('credit_releases', release.id),
 								set: { approval_status: 'approved', route: 'permanent', reason: 'Volume grew' }
 							}
 						]

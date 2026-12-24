@@ -13,7 +13,7 @@ import {
 	type OrderLine,
 	type Projection
 } from '../src/lib/projection.js';
-import { addDays, formatQty } from '../src/lib/quantities.js';
+import { formatQty } from '../src/lib/quantities.js';
 
 // The example every picture of the design is told on: today is 6 January, 100 of RESIN, PO 114 brings 150 on the 25th.
 const TODAY = PlainDate.make('2027-01-06');
@@ -398,7 +398,7 @@ const sequence = (seed: number) => {
 	return { next, whole, one };
 };
 type Chance = ReturnType<typeof sequence>;
-const onDay = (offset: number) => addDays(TODAY, offset);
+const onDay = (offset: number) => PlainDate.addDays(TODAY, offset);
 const amount = (quantity: string) => Number(quantity);
 type World = {
 	readonly today: PlainDate;
@@ -546,7 +546,7 @@ const kinds: Readonly<Record<string, (subjects: Subjects) => Changed | null>> = 
 			? {
 					becomes: replaced(subjects.from, {
 						...own,
-						date: addDays(own.date, -subjects.chance.whole(1, 12))
+						date: PlainDate.addDays(own.date, -subjects.chance.whole(1, 12))
 					}),
 					about: [own.lineId],
 					may: ({ was, is, place }) =>
@@ -570,7 +570,7 @@ const kinds: Readonly<Record<string, (subjects: Subjects) => Changed | null>> = 
 			? {
 					becomes: replaced(subjects.from, {
 						...own,
-						date: addDays(own.date, subjects.chance.whole(1, 20))
+						date: PlainDate.addDays(own.date, subjects.chance.whole(1, 20))
 					}),
 					about: [own.lineId],
 					may: nobody
@@ -713,7 +713,10 @@ const kinds: Readonly<Record<string, (subjects: Subjects) => Changed | null>> = 
 					: how === 'sooner'
 						? replaced(subjects.from, {
 								...own,
-								date: addDays(own.date, -by) < TODAY ? TODAY : addDays(own.date, -by)
+								date:
+									PlainDate.addDays(own.date, -by) < TODAY
+										? TODAY
+										: PlainDate.addDays(own.date, -by)
 							})
 						: moved(
 								replaced(subjects.from, { ...own, openQty: String(amount(own.openQty) - by) }),
@@ -739,7 +742,7 @@ const kinds: Readonly<Record<string, (subjects: Subjects) => Changed | null>> = 
 					: how === 'later'
 						? replaced(subjects.from, {
 								...own,
-								date: addDays(own.date, subjects.chance.whole(1, 30))
+								date: PlainDate.addDays(own.date, subjects.chance.whole(1, 30))
 							})
 						: without(subjects.from, own),
 			about: [],
@@ -840,7 +843,7 @@ test('every answer is the one a plain count gives, and reserved goods stay out o
 		}
 		// the timeline: what is left at the end of a day is what is there by then, less all that is due by then
 		for (const offset of [0, 1, 6, 20, 60]) {
-			const on = addDays(TODAY, offset);
+			const on = PlainDate.addDays(TODAY, offset);
 			const due = (direction: OpenLine['direction']) =>
 				from.lines.filter((found) => found.direction === direction && dueBy(found, on));
 			const arrived = due('purchasing').reduce((sum, { openQty }) => sum + amount(openQty), 0);

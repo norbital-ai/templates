@@ -1,17 +1,7 @@
 /** Client mail, WhatsApp and Telegram are filed under the contact they are with; an unknown sender waits in the inbox. */
 import { describe, expect, it, layer } from '@effect/vitest';
-import { TestWorkspace, JobResult } from '@norbital-ai/fuselage-cli/test';
-import {
-	sharedWorkspace,
-	member,
-	recordAt,
-	required,
-	recordOf,
-	pageOf,
-	targetOf,
-	nativeId,
-	connectedAccount
-} from './workspace.js';
+import { committed, TestWorkspace, JobResult } from '@norbital-ai/fuselage-cli/test';
+import { sharedWorkspace, member, required, nativeId, connectedAccount } from './workspace.js';
 import { Effect } from 'effect';
 import { handle_key, type Id } from '@norbital-ai/fuselage';
 import { personalAccount } from './personal-fixture.js';
@@ -72,8 +62,7 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z' }), { excludeTestServices: t
 					const company = yield* admin.act({
 						'companies.create': [{ name: 'Lumen Learning Centre' }]
 					});
-					if (company.kind !== 'committed') throw new Error(JSON.stringify(company));
-					const companyId = recordOf(company.records, 'companies', 0).id;
+					const companyId = committed(company).of('companies').id;
 					const contact = yield* admin.act({
 						'contacts.create': [
 							{
@@ -84,8 +73,7 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z' }), { excludeTestServices: t
 							}
 						]
 					});
-					if (contact.kind !== 'committed') throw new Error(JSON.stringify(contact));
-					const aaron = recordOf(contact.records, 'contacts', 0).id;
+					const aaron = committed(contact).of('contacts').id;
 					const at = t.clock.now();
 					const sales = yield* member(t, ['sales', 'crm']);
 					const mailbox = yield* personalAccount(t, sales, 'personal_email');
@@ -112,12 +100,9 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z' }), { excludeTestServices: t
 					yield* admin.run('sync_messages', {}, JobResult);
 					t.clock.advance('5min');
 					yield* t.run_due();
-					const { rows } = pageOf(
-						yield* admin.query({
-							activities: { where: { source_user: { eq: sales.id } }, order_by: { subject: 'asc' } }
-						}),
-						'activities'
-					);
+					const { rows } = (yield* admin.query({
+						activities: { where: { source_user: { eq: sales.id } }, order_by: { subject: 'asc' } }
+					})).activities;
 					expect(
 						rows.map((r) => [r['transport'], r['subject'], r['contact_id'], r['company']])
 					).toEqual([
@@ -132,15 +117,13 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z' }), { excludeTestServices: t
 					expect(
 						(yield* admin.act({
 							'activities.update': [
-								{ target: yield* targetOf(t, 'activities', stranger), set: { contact_id: aaron } }
+								{ target: yield* t.target('activities', stranger), set: { contact_id: aaron } }
 							]
 						})).kind
 					).toBe('committed');
 					expect(
-						pageOf(
-							yield* admin.query({ activities: { where: { id: { eq: stranger } }, limit: 1 } }),
-							'activities'
-						).rows[0] ?? null
+						(yield* admin.query({ activities: { where: { id: { eq: stranger } }, limit: 1 } }))
+							.activities.rows[0] ?? null
 					).toMatchObject({
 						contact_id: aaron,
 						company: companyId
@@ -168,22 +151,16 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z' }), { excludeTestServices: t
 				yield* t.receive(phone, { ...chat, id: 'on-personal-phone' });
 				const thread = Effect.fnUntraced(function* (integration: Id<'sys_integration'>) {
 					yield* t.run_due();
-					const message = pageOf(
-						yield* admin.query({
-							sys_message: { where: { integration: { eq: integration } }, fields: ['conversation'] }
-						}),
-						'sys_message'
-					).rows[0];
+					const message = (yield* admin.query({
+						sys_message: { where: { integration: { eq: integration } }, fields: ['conversation'] }
+					})).sys_message.rows[0];
 					if (message === undefined) throw new Error('The received source message is missing.');
-					const existing = pageOf(
-						yield* admin.query({
-							activities: {
-								where: { source_message: { eq: nativeId('sys_message', message.id) } },
-								limit: 1
-							}
-						}),
-						'activities'
-					).rows[0];
+					const existing = (yield* admin.query({
+						activities: {
+							where: { source_message: { eq: nativeId('sys_message', message.id) } },
+							limit: 1
+						}
+					})).activities.rows[0];
 					if (existing !== undefined) {
 						return {
 							activity: nativeId('activities', existing.id),
@@ -200,9 +177,8 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z' }), { excludeTestServices: t
 							}
 						]
 					});
-					if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
 					return {
-						activity: recordOf(created.records, 'activities', 0).id,
+						activity: committed(created).of('activities').id,
 						conversation: message['conversation']
 					};
 				});
@@ -218,15 +194,12 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z' }), { excludeTestServices: t
 						instance: line,
 						message: { text: 'Yes, 3pm works.' }
 					});
-					const [reply] = pageOf(
-						yield* admin.query({
-							sys_message: {
-								where: { integration: { eq: line }, direction: { eq: 'outbound' } },
-								fields: ['conversation']
-							}
-						}),
-						'sys_message'
-					).rows;
+					const [reply] = (yield* admin.query({
+						sys_message: {
+							where: { integration: { eq: line }, direction: { eq: 'outbound' } },
+							fields: ['conversation']
+						}
+					})).sys_message.rows;
 					expect(reply?.['conversation']).toBe(on.conversation);
 				}
 				// a member's own phone synchronizes messages; it never sends a reply
@@ -236,20 +209,14 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z' }), { excludeTestServices: t
 					{ activity: personal.activity, text: 'Wrong line.' },
 					JobResult
 				);
-				yield* t.run_due();
+				expect((yield* Effect.flip(t.run_due())).runs).toEqual([
+					{
+						id: expect.any(String),
+						automation: 'send_message',
+						error: 'Personal connections synchronize messages; they do not send replies.'
+					}
+				]);
 				expect(t.fakes.links.sent).toHaveLength(2);
-				const [failed] = recordAt(
-					yield* t.db.read([
-						{
-							text: "SELECT error FROM sys_run WHERE automation = 'send_message' AND state = 'failed'",
-							params: []
-						}
-					]),
-					0
-				).rows;
-				expect(JSON.stringify(failed?.['error'])).toContain(
-					'Personal connections synchronize messages; they do not send replies.'
-				);
 			})
 		);
 	}

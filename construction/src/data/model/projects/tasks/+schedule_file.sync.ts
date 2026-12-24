@@ -1,4 +1,4 @@
-import { sync, type Finding } from '@norbital-ai/fuselage';
+import { msg, sync, type Finding } from '@norbital-ai/fuselage';
 import { BigDecimal, Option } from 'effect';
 import { parseIsoDate } from '../../../../lib/dates.js';
 import {
@@ -79,7 +79,7 @@ export default sync('tasks', 'schedule_file', {
 				findings.push({
 					at: r.$at,
 					field: !code ? 'task_code' : 'title',
-					message: 'Task code and title are required.',
+					message: 'errors.schedule_code_and_title',
 					severity: 'warn'
 				});
 				continue;
@@ -95,7 +95,7 @@ export default sync('tasks', 'schedule_file', {
 					findings.push({
 						at: r.$at,
 						field: 'progress_pct',
-						message: `Invalid progress percentage "${rawPct}"; defaulting to 0.`,
+						message: msg('errors.schedule_progress_invalid', { value: rawPct }),
 						severity: 'warn'
 					});
 				} else {

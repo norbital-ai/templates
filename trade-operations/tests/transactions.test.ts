@@ -1,7 +1,7 @@
 import { firstRow, decimalText, sameDecimal } from './test-runtime.js';
 import { BigDecimal, Effect } from 'effect';
 import { expect, layer } from '@effect/vitest';
-import { Trade, shared, draft, confirm, committed, PRODUCT } from './kit.js';
+import { Trade, shared, draft, confirm, PRODUCT } from './kit.js';
 import { sourceOrder, sourceTransaction, sync } from './synced-kit.js';
 import {
 	deliveredByLine,
@@ -9,6 +9,7 @@ import {
 	orderDeliveries,
 	orderFulfillmentTotals
 } from '../src/data/model/orders/order-delivery.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 	test.effect(
 		'warehouse order detail reads posted lines and both document kinds without billing data',
@@ -87,7 +88,6 @@ layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 					own = yield* draft(t),
 					as = yield* t.as(t.admin);
 				const other = committed(
-					'order_lines',
 					yield* as.act({
 						'order_lines.create': [
 							{
@@ -98,7 +98,7 @@ layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 							}
 						]
 					})
-				);
+				).of('order_lines').id;
 				yield* confirm(t, own.order);
 				const parent = yield* sourceOrder(t, own.order);
 				const item = (line: string, quantity: string) => ({
@@ -132,13 +132,12 @@ layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 			const parent = yield* sourceOrder(t, own.order);
 			yield* sourceTransaction(t, own, parent, 'delivery', '4');
 			committed(
-				'order_lines',
 				yield* as.act({
 					'order_lines.update': [
-						{ target: yield* t.at('order_lines', own.line), set: { quantity: '12' } }
+						{ target: yield* t.target('order_lines', own.line), set: { quantity: '12' } }
 					]
 				})
-			);
+			).of('order_lines');
 			const { transactions } = yield* as.query(orderDeliveries(own.order));
 			const delivered = deliveredByLine(transactions.rows);
 			expect(delivered.get(`${own.line}/kg`)).toEqual(decimalText('4'));

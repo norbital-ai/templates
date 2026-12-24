@@ -1,11 +1,10 @@
 // The reads the pages make, as a test caller makes them: each former declared query is the page's read request
 // (`src/lib`) answered under the caller's authority, then the same pure helper the page and the file sync call.
 import { BigDecimal, Effect } from 'effect';
-import { PlainDate, type Id } from '@norbital-ai/fuselage';
-import type { Typed } from './test-runtime.js';
+import { Decimal, PlainDate, type Id } from '@norbital-ai/fuselage';
+import type { Caller } from '@norbital-ai/fuselage-cli/test';
 import { commissionRead, readCommission } from '../src/lib/monthly-commission.js';
 import { firstOfMonth } from '../src/lib/period.js';
-import { fixedDecimal } from '../src/lib/purchase-listing.js';
 import {
 	documentRead,
 	orderDocument,
@@ -24,7 +23,7 @@ import {
 	type TradeDays,
 	type TradeScope
 } from '../src/lib/reports/trade.js';
-type Reader = Pick<Typed, 'query'>;
+type Reader = Pick<Caller, 'query'>;
 export const documentOf = Effect.fnUntraced(function* (
 	as: Reader,
 	input: { order: Id<'orders'>; mode?: OrderPreviewMode }
@@ -64,7 +63,7 @@ export const commissionOf = Effect.fnUntraced(function* (
 			order: order.id,
 			amount: lines.some((line) => line.amount === null)
 				? null
-				: fixedDecimal(BigDecimal.sumAll(lines.flatMap((line) => line.amount ?? [])), 2)
+				: Decimal.text(BigDecimal.sumAll(lines.flatMap((line) => line.amount ?? [])), 2)
 		};
 	});
 });

@@ -2,9 +2,10 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { sameDecimal } from './test-runtime.js';
 import { Effect } from 'effect';
 import { expect, layer } from '@effect/vitest';
-import { committed, confirm, draft, PRODUCT, SETTINGS, shared, Trade, NET60 } from './kit.js';
+import { confirm, draft, PRODUCT, SETTINGS, shared, Trade, NET60 } from './kit.js';
 import { documentOf } from './reads.js';
 import { businessRows } from './business-source.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 // the floor test turns the refuse rule on for the whole workspace, so it runs last
 layer(shared(), { excludeTestServices: true })('quotations and floors', (test) => {
 	test.effect('a quotation syncs as the same order and line records', () =>
@@ -16,32 +17,32 @@ layer(shared(), { excludeTestServices: true })('quotations and floors', (test) =
 				.orders.rows[0];
 			expect(before?.linked).toBe(false);
 			committed(
-				'orders',
 				yield* as.act({
 					'orders.update': [
 						{
-							target: yield* t.at('orders', own.order),
+							target: yield* t.target('orders', own.order),
 							set: { payment_terms: NET60, ordered_on: PlainDate.make('2026-08-31') }
 						}
 					]
 				})
-			);
+			).of('orders');
 			committed(
-				'order_lines',
 				yield* as.act({
 					'order_lines.update': [
-						{ target: yield* t.at('order_lines', own.line), set: { unit_price: '3' } }
+						{ target: yield* t.target('order_lines', own.line), set: { unit_price: '3' } }
 					]
 				})
-			);
+			).of('order_lines');
 			committed(
-				'commercial_settings',
 				yield* as.act({
 					'commercial_settings.update': [
-						{ target: yield* t.at('commercial_settings', SETTINGS), set: { validity_months: 6 } }
+						{
+							target: yield* t.target('commercial_settings', SETTINGS),
+							set: { validity_months: 6 }
+						}
 					]
 				})
-			);
+			).of('commercial_settings');
 			// quotation preview prints the saved terms regardless of link state
 			const quoted = yield* documentOf(as, { order: own.order, mode: 'quotation' });
 			expect(quoted.reference).toBe(before?.number);
@@ -96,7 +97,6 @@ layer(shared(), { excludeTestServices: true })('quotations and floors', (test) =
 					}))
 				);
 				committed(
-					'pricing_floors',
 					yield* as.act({
 						'pricing_floors.create': ['2026-07-01', '2026-08-02'].map((day, index) => ({
 							product: PRODUCT,
@@ -109,34 +109,32 @@ layer(shared(), { excludeTestServices: true })('quotations and floors', (test) =
 							tax_rate: '9'
 						}))
 					})
-				);
+				).of('pricing_floors');
 				committed(
-					'commercial_settings',
 					yield* as.act({
 						'commercial_settings.update': [
 							{
-								target: yield* t.at('commercial_settings', SETTINGS),
+								target: yield* t.target('commercial_settings', SETTINGS),
 								set: { floor_rule: 'refuse' }
 							}
 						]
 					})
-				);
+				).of('commercial_settings');
 				// the line was priced before the floor existed; the sync checks the floor in force now
 				expect(
 					yield* Effect.flip(
 						as.act({
-							'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
+							'orders.update': [{ target: yield* t.target('orders', order), set: { linked: true } }]
 						})
 					)
 				).toMatchObject({ _tag: 'ActRefused', key: 'errors.floor_below' });
 				committed(
-					'order_lines',
 					yield* as.act({
 						'order_lines.update': [
-							{ target: yield* t.at('order_lines', line), set: { unit_price: '4' } }
+							{ target: yield* t.target('order_lines', line), set: { unit_price: '4' } }
 						]
 					})
-				);
+				).of('order_lines');
 				yield* confirm(t, order);
 				const priced = (yield* as.query({ order_lines: { where: { id: { eq: line } }, limit: 1 } }))
 					.order_lines.rows[0];

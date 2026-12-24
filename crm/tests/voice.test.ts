@@ -13,7 +13,7 @@ import {
 	VOICE_MATCH_THRESHOLD,
 	VOICE_PROFILE_LIMIT
 } from '../src/lib/voice.js';
-import { member, nativeId, targetOf, pageOf, recordOf } from './workspace.js';
+import { member, nativeId, recordAt } from './workspace.js';
 
 const NOW = '2026-10-19T02:00:00.000Z';
 
@@ -138,11 +138,11 @@ it.live(
 				);
 			const profile = sales
 				.query({ contacts: { where: { id: { eq: contact } }, limit: 1 } })
-				.pipe(Effect.map((answer) => pageOf(answer, 'contacts').rows[0] ?? null));
+				.pipe(Effect.map((answer) => answer.contacts.rows[0] ?? null));
 			const speakerRow = (id: typeof speaker) =>
 				sales
 					.query({ meeting_speakers: { where: { id: { eq: id } }, limit: 1 } })
-					.pipe(Effect.map((answer) => pageOf(answer, 'meeting_speakers').rows[0] ?? null));
+					.pipe(Effect.map((answer) => answer.meeting_speakers.rows[0] ?? null));
 
 			expect(yield* Effect.flip(save(speaker))).toMatchObject({
 				_tag: 'ActRefused',
@@ -167,7 +167,7 @@ it.live(
 			yield* sales.act({
 				'meeting_speakers.update': [
 					{
-						target: yield* targetOf(t, 'meeting_speakers', recognised),
+						target: yield* t.target('meeting_speakers', recognised),
 						set: { contact: nativeId('contacts', '019b76da-c358-7000-a956-c9b3d3911522') }
 					}
 				]
@@ -205,7 +205,10 @@ it.live(
 			if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
 			const consented = yield* admin.act({
 				'contacts.update': others.map((i) => ({
-					target: recordOf(created.records, 'contacts', i),
+					target: recordAt(
+						created.records.filter((record) => record.model === 'contacts'),
+						i
+					),
 					set: {
 						voice_embedding: Array.from({ length: 512 }, (_, j) => (j === i + 1 ? 1 : 0)),
 						voice_samples: 1,
@@ -220,15 +223,13 @@ it.live(
 				_tag: 'ActRefused',
 				key: 'errors.voice_confirm'
 			});
-			const row = pageOf(
-				yield* sales.query({ meeting_speakers: { where: { id: { eq: unassigned } }, limit: 1 } }),
-				'meeting_speakers'
-			).rows[0];
+			const row = (yield* sales.query({
+				meeting_speakers: { where: { id: { eq: unassigned } }, limit: 1 }
+			})).meeting_speakers.rows[0];
 			expect(row).toMatchObject({ contact: null, voice_enrolled_at: null });
-			const profile = pageOf(
-				yield* sales.query({ contacts: { where: { id: { eq: contact } }, limit: 1 } }),
-				'contacts'
-			).rows[0];
+			const profile = (yield* sales.query({
+				contacts: { where: { id: { eq: contact } }, limit: 1 }
+			})).contacts.rows[0];
 			expect(profile).toMatchObject({ voice_samples: 1 });
 		}).pipe(Effect.scoped)
 );

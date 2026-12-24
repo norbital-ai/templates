@@ -4,7 +4,7 @@ import { fixtureId, firstRow } from './test-runtime.js';
 import * as Base64 from 'effect/encoding/Base64';
 import { Schema, Effect, Layer, Result } from 'effect';
 import { expect, it, layer } from '@effect/vitest';
-import { Trade, draft, confirm, committed, shared, PRODUCT, SETTINGS, type T } from './kit.js';
+import { Trade, draft, confirm, shared, PRODUCT, SETTINGS, type T } from './kit.js';
 import { Convert } from '@norbital-ai/fuselage/engine';
 import { cnyInWords, printAmounts } from '../src/lib/order-document/print-amounts.js';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
@@ -17,6 +17,7 @@ import {
 } from '../src/lib/order-document/order-document.js';
 import { documentOf } from './reads.js';
 import { snapshot } from '../src/lib/commercial.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 it('a contract prints each delivery date with its quantity only where the order ships on several', () => {
 	const groups = [
 		{ id: 'a', estimated_delivery_date: '2026-12-04' },
@@ -173,7 +174,6 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 			});
 			if (upload.kind !== 'committed') throw new Error('Print layout upload required');
 			const layout = committed(
-				'document_templates',
 				yield* admin.act({
 					'document_templates.create': [
 						{
@@ -185,17 +185,17 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 						}
 					]
 				})
-			);
+			).of('document_templates').id;
 			yield* admin.act({
 				'document_templates.update': [
-					{ target: yield* t.at('document_templates', layout), set: { status: 'published' } }
+					{ target: yield* t.target('document_templates', layout), set: { status: 'published' } }
 				]
 			});
 			const { order, line } = yield* draft(t, 'purchasing');
 			yield* admin.act({
 				'orders.update': [
 					{
-						target: yield* t.at('orders', order),
+						target: yield* t.target('orders', order),
 						set: {
 							trade: { kind: 'foreign' },
 							party_order_no: 'PO <77>',
@@ -282,7 +282,7 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 			yield* admin.act({
 				'order_lines.update': [
 					{
-						target: yield* t.at('order_lines', line),
+						target: yield* t.target('order_lines', line),
 						set: { quantity: '20' }
 					}
 				]
@@ -300,7 +300,7 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 			const { order, line } = yield* draft(t, 'purchasing');
 			yield* admin.act({
 				'orders.update': [
-					{ target: yield* t.at('orders', order), set: { trade: { kind: 'foreign' } } }
+					{ target: yield* t.target('orders', order), set: { trade: { kind: 'foreign' } } }
 				]
 			});
 			const entered = [line];
@@ -308,7 +308,6 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				t.clock.advance('1s');
 				entered.push(
 					committed(
-						'order_lines',
 						yield* admin.act({
 							'order_lines.create': [
 								{
@@ -321,7 +320,7 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 								}
 							]
 						})
-					)
+					).of('order_lines').id
 				);
 			}
 			t.clock.set(start);
@@ -346,7 +345,7 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 					admin.act({
 						'document_templates.update': [
 							{
-								target: yield* t.at('document_templates', firstRow(published).id),
+								target: yield* t.target('document_templates', firstRow(published).id),
 								set: { body: '{agreement}\nOverwrite' }
 							}
 						]
@@ -369,7 +368,7 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				const { order } = yield* draft(t);
 				yield* admin.act({
 					'orders.update': [
-						{ target: yield* t.at('orders', order), set: { trade: { kind: 'foreign' } } }
+						{ target: yield* t.target('orders', order), set: { trade: { kind: 'foreign' } } }
 					]
 				});
 				// quotation and contract previews work independently of whether the order is linked
@@ -382,7 +381,6 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				const preview = yield* documentOf(admin, { order, mode: 'contract' });
 				expect(preview.title).toBe('Sales contract');
 				const newer = committed(
-					'document_templates',
 					yield* admin.act({
 						'document_templates.create': [
 							{
@@ -393,11 +391,11 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 							}
 						]
 					})
-				);
+				).of('document_templates').id;
 				const next = yield* draft(t);
 				yield* admin.act({
 					'orders.update': [
-						{ target: yield* t.at('orders', next.order), set: { trade: { kind: 'foreign' } } }
+						{ target: yield* t.target('orders', next.order), set: { trade: { kind: 'foreign' } } }
 					]
 				});
 				// an unpublished revision changes nothing
@@ -407,7 +405,7 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				);
 				yield* admin.act({
 					'document_templates.update': [
-						{ target: yield* t.at('document_templates', newer), set: { status: 'published' } }
+						{ target: yield* t.target('document_templates', newer), set: { status: 'published' } }
 					]
 				});
 				expect(
@@ -449,7 +447,6 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				});
 				if (upload.kind !== 'committed') throw new Error('Stamp upload required');
 				const layout = committed(
-					'document_templates',
 					yield* admin.act({
 						'document_templates.create': [
 							{
@@ -461,16 +458,16 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 							}
 						]
 					})
-				);
+				).of('document_templates').id;
 				yield* admin.act({
 					'document_templates.update': [
-						{ target: yield* t.at('document_templates', layout), set: { status: 'published' } }
+						{ target: yield* t.target('document_templates', layout), set: { status: 'published' } }
 					]
 				});
 				const { order } = yield* draft(t);
 				yield* admin.act({
 					'orders.update': [
-						{ target: yield* t.at('orders', order), set: { trade: { kind: 'foreign' } } }
+						{ target: yield* t.target('orders', order), set: { trade: { kind: 'foreign' } } }
 					]
 				});
 				expect((yield* documentOf(admin, { order, mode: 'quotation' })).stamp).toBeNull();
@@ -509,7 +506,7 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 						yield* admin.act({
 							'orders.update': [
 								{
-									target: yield* t.at('orders', order),
+									target: yield* t.target('orders', order),
 									set: { currency: 'USD', trade: { kind: tradeKind } }
 								}
 							]
@@ -559,7 +556,6 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				});
 				if (stamp.kind !== 'committed') throw new Error('Stamp upload required');
 				const quotation = committed(
-					'document_templates',
 					yield* admin.act({
 						'document_templates.create': [
 							{
@@ -571,16 +567,19 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 							}
 						]
 					})
-				);
+				).of('document_templates').id;
 				yield* admin.act({
 					'document_templates.update': [
-						{ target: yield* t.at('document_templates', quotation), set: { status: 'published' } }
+						{
+							target: yield* t.target('document_templates', quotation),
+							set: { status: 'published' }
+						}
 					]
 				});
 				const quoted = yield* draft(t);
 				yield* admin.act({
 					'orders.update': [
-						{ target: yield* t.at('orders', quoted.order), set: { trade: { kind: 'foreign' } } }
+						{ target: yield* t.target('orders', quoted.order), set: { trade: { kind: 'foreign' } } }
 					]
 				});
 				expect(
@@ -608,7 +607,6 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				const publish = (title: string, body: string) =>
 					Effect.gen(function* () {
 						const id = committed(
-							'document_templates',
 							yield* admin.act({
 								'document_templates.create': [
 									{
@@ -620,10 +618,10 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 									}
 								]
 							})
-						);
+						).of('document_templates').id;
 						yield* admin.act({
 							'document_templates.update': [
-								{ target: yield* t.at('document_templates', id), set: { status: 'published' } }
+								{ target: yield* t.target('document_templates', id), set: { status: 'published' } }
 							]
 						});
 						return id;
@@ -640,7 +638,7 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				yield* admin.act({
 					'orders.update': [
 						{
-							target: yield* t.at('orders', order),
+							target: yield* t.target('orders', order),
 							set: {
 								estimated_delivery_date: PlainDate.make('2026-10-20'),
 								trade: { kind: 'foreign' }
@@ -680,7 +678,7 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				const next = yield* draft(t, 'purchasing');
 				yield* admin.act({
 					'orders.update': [
-						{ target: yield* t.at('orders', next.order), set: { trade: { kind: 'foreign' } } }
+						{ target: yield* t.target('orders', next.order), set: { trade: { kind: 'foreign' } } }
 					]
 				});
 				expect((yield* documentOf(admin, { order: next.order, mode: 'contract' })).html).toContain(

@@ -1,5 +1,6 @@
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { expect, it as test, layer } from '@effect/vitest';
+import { held } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { staffOf } from '../src/lib/order-notices.js';
 import { project } from '../src/lib/projection.js';
@@ -199,7 +200,7 @@ test.live(
 			t.clock.advance('15s');
 			expect((yield* heard).who).toEqual(affected('ben 1', 'leo 1', 'mia 1'));
 			yield* admin.act({
-				'orders.update': [{ target: yield* t.at('orders', far), set: { archived: true } }]
+				'orders.update': [{ target: yield* t.target('orders', far), set: { archived: true } }]
 			});
 			t.clock.advance('15s');
 			expect((yield* heard).who).toEqual([]);
@@ -683,6 +684,46 @@ test.live(
 );
 
 test.live(
+	'an order waiting for approval keeps a reservation whose date passed until it is decided; the others let go',
+	() =>
+		Effect.gen(function* () {
+			const { t, people } = yield* open('2026-10-10T02:00:00Z');
+			yield* stock(t, '100');
+			const waiting = yield* sell(t, people.anna, '30', '2026-10-11', '30');
+			const free = yield* sell(t, people.anna, '20', '2026-10-11', '20');
+			const reserved = Effect.map(
+				Effect.flatMap(t.as(t.admin), (admin) =>
+					admin.query({
+						order_lines: {
+							where: { order: { in: [waiting, free] } },
+							fields: ['order', 'reserved']
+						}
+					})
+				),
+				({ order_lines }) =>
+					[waiting, free].map((order) =>
+						Number(order_lines.rows.find((line) => line.order === order)?.reserved)
+					)
+			);
+			// the order is held, not its line: only the request writes under it
+			const request = held(
+				yield* (yield* t.as(people.anna)).act({
+					'orders.update': [
+						{ target: yield* t.target('orders', waiting), set: { contract_remarks: 'Hold it' } }
+					]
+				})
+			);
+			t.clock.set('2026-10-12T00:00:30Z');
+			yield* t.run_due();
+			expect(yield* reserved).toEqual([30000, 0]);
+			yield* (yield* t.as(people.mia)).approvals.decide(request, { decision: 'approve' });
+			t.clock.set('2026-10-13T00:00:30Z');
+			yield* t.run_due();
+			expect(yield* reserved).toEqual([0, 0]);
+		})
+);
+
+test.live(
 	'posting a Kingdee DO against a late order removes it from uncounted, drops stock, and notifies newly short future orders',
 	() =>
 		Effect.gen(function* () {
@@ -795,7 +836,9 @@ layer(office('2026-10-09T02:00:00Z'), { excludeTestServices: true })(
 					// nothing
 					const unplaced = yield* sell(t, anna, '1', '2026-11-22');
 					yield* admin.act({
-						'orders.update': [{ target: yield* t.at('orders', unplaced), set: { warehouse: null } }]
+						'orders.update': [
+							{ target: yield* t.target('orders', unplaced), set: { warehouse: null } }
+						]
 					});
 					const draft = yield* sell(t, anna, '2', '2026-11-23');
 					yield* inKingdee(t, draft, { status: 'draft' });
@@ -824,7 +867,9 @@ layer(office('2026-10-09T02:00:00Z'), { excludeTestServices: true })(
 
 					// put right: nothing more is said of it
 					yield* admin.act({
-						'orders.update': [{ target: yield* t.at('orders', unplaced), set: { warehouse: WEST } }]
+						'orders.update': [
+							{ target: yield* t.target('orders', unplaced), set: { warehouse: WEST } }
+						]
 					});
 					yield* move(t, late, '2026-10-20');
 					t.clock.set('2026-10-13T00:00:30Z');

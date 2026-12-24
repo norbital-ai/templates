@@ -6,7 +6,7 @@ import { restatedDays } from '../src/integration/kingdee/stock-days.js';
 import { knownThrough } from '../src/lib/past-orders.js';
 import { firstOfMonth } from '../src/lib/period.js';
 import { closingOn, leftBy } from '../src/lib/projection.js';
-import { addDays, formatQty } from '../src/lib/quantities.js';
+import { formatQty } from '../src/lib/quantities.js';
 import {
 	daysAheadRead,
 	pastDaysRead,
@@ -21,7 +21,7 @@ const BEGAN = PlainDate.make('2026-01-20');
 const dates = new Map<number, PlainDate>();
 /** The day `index` days after the books began; before it, a negative one. */
 const dateOf = (index: number) => {
-	const found = dates.get(index) ?? addDays(BEGAN, index);
+	const found = dates.get(index) ?? PlainDate.addDays(BEGAN, index);
 	dates.set(index, found);
 	return found;
 };
@@ -367,7 +367,7 @@ test.live(
 			);
 			expect(resin?.stock).toBe('58');
 			expect(
-				[eleventh, addDays(eleventh, 1), addDays(eleventh, 30)].map((day) => {
+				[eleventh, PlainDate.addDays(eleventh, 1), PlainDate.addDays(eleventh, 30)].map((day) => {
 					const left = resin && leftBy(resin.projection, day);
 					return left && formatQty(left);
 				})

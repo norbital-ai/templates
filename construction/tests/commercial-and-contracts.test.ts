@@ -2,6 +2,7 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { Effect, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 import {
 	computeCatalogCashflowBreakdown,
 	computeProjectCarbon,
@@ -17,13 +18,7 @@ import {
 	negativeCreditsRead,
 	projectCashflow
 } from '../src/data/model/projects/cashflow.js';
-import {
-	fixtureId,
-	queryTyped,
-	recordOf,
-	rowsOf,
-	workspace as acquireWorkspace
-} from './test-runtime.js';
+import { fixtureId, recordOf, workspace as acquireWorkspace } from './test-runtime.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -239,8 +234,7 @@ it.effect(
 					{ project_name: 'Harbour block', project_role: 'main_contractor', currency: 'SGD' }
 				]
 			});
-			if (created.kind !== 'committed') throw new Error('Project create failed');
-			const project = recordOf(created.records, 'projects').id;
+			const project = committed(created).of('projects').id;
 			const document = (
 				doc_type: 'invoice' | 'progress_claim' | 'credit_note' | 'purchase_order',
 				direction: 'inflow' | 'outflow',
@@ -267,18 +261,16 @@ it.effect(
 			] as const;
 			for (const [values, statuses] of documents) {
 				const draft = yield* admin.act({ 'commercial_documents.create': [values] });
-				if (draft.kind !== 'committed') throw new Error('Document create failed');
-				let target = recordOf(draft.records, 'commercial_documents');
+				let target = committed(draft).of('commercial_documents');
 				for (const status of statuses) {
 					const moved = yield* admin.act({
 						'commercial_documents.update': [{ target, set: { status } }]
 					});
-					if (moved.kind !== 'committed') throw new Error(`Move to ${status} failed`);
-					target = recordOf(moved.records, 'commercial_documents');
+					target = committed(moved).of('commercial_documents');
 				}
 			}
-			const bills = yield* queryTyped(admin, t.manifest, billsRead(project));
-			const credits = yield* queryTyped(admin, t.manifest, negativeCreditsRead(project));
+			const bills = yield* admin.query(billsRead(project));
+			const credits = yield* admin.query(negativeCreditsRead(project));
 			expect(
 				projectCashflow(
 					bills.commercial_documents.rows,
@@ -355,10 +347,7 @@ it.effect(
 				.pipe(Effect.flip);
 			expect(viewerProjectDenied._tag).toBe('ActRefused');
 			expect(
-				rowsOf(
-					yield* viewer.query({ projects: { fields: ['project_number'], limit: 10 } }),
-					'projects'
-				)
+				(yield* viewer.query({ projects: { fields: ['project_number'], limit: 10 } })).projects.rows
 			).toHaveLength(0);
 
 			const createdProject = yield* delivery.act({
@@ -372,8 +361,7 @@ it.effect(
 					}
 				]
 			});
-			if (createdProject.kind !== 'committed') throw new Error('Project create failed');
-			const projectId = recordOf(createdProject.records, 'projects').id;
+			const projectId = committed(createdProject).of('projects').id;
 
 			// A progress claim values work against an active client contract; with none, it is refused
 			const claimWithoutContract = yield* qs
@@ -397,7 +385,7 @@ it.effect(
 				.pipe(Effect.flip);
 			expect(deliveryContractDenied._tag).toBe('ActRefused');
 			expect(
-				rowsOf(yield* viewer.query({ contracts: { fields: ['title'], limit: 10 } }), 'contracts')
+				(yield* viewer.query({ contracts: { fields: ['title'], limit: 10 } })).contracts.rows
 			).toHaveLength(0);
 
 			// Commercial QS creates catalog items + contact + upstream & downstream contracts
@@ -489,8 +477,7 @@ it.effect(
 					}
 				]
 			});
-			if (contactCreate.kind !== 'committed') throw new Error('Contact create failed');
-			const contactId = recordOf(contactCreate.records, 'contacts').id;
+			const contactId = committed(contactCreate).of('contacts').id;
 
 			const contractsCreate = yield* qs.act({
 				'contracts.create': [
@@ -544,47 +531,38 @@ it.effect(
 				})
 				.pipe(Effect.flip);
 			expect(overrideAttempt._tag).toBe('ActRefused');
-			const afterOverride = rowsOf(
-				yield* viewer.query({
-					contracts: {
-						where: { id: { eq: upstreamCtr.id } },
-						fields: ['contract_value'],
-						limit: 1
-					}
-				}),
-				'contracts'
-			)[0];
+			const afterOverride = (yield* viewer.query({
+				contracts: {
+					where: { id: { eq: upstreamCtr.id } },
+					fields: ['contract_value'],
+					limit: 1
+				}
+			})).contracts.rows[0];
 			expect(afterOverride?.['contract_value']).toBe('200000.00');
 
 			// Non-admin QS moves status (exercises policy moves: 'all'): draft -> under_review -> draft -> active
 			const toReview = yield* qs.act({
 				'contracts.update': [{ target: upstreamCtr, set: { status: 'under_review' } }]
 			});
-			if (toReview.kind !== 'committed') throw new Error('Review failed');
-			const reviewedRef = recordOf(toReview.records, 'contracts');
+			const reviewedRef = committed(toReview).of('contracts');
 
 			const backToDraft = yield* qs.act({
 				'contracts.update': [{ target: reviewedRef, set: { status: 'draft' } }]
 			});
-			if (backToDraft.kind !== 'committed') throw new Error('Return to draft failed');
-			const draftRef = recordOf(backToDraft.records, 'contracts');
+			const draftRef = committed(backToDraft).of('contracts');
 
 			const activated = yield* qs.act({
 				'contracts.update': [{ target: draftRef, set: { status: 'active' } }]
 			});
-			if (activated.kind !== 'committed') throw new Error('Activate failed');
-			const activeRef = recordOf(activated.records, 'contracts');
+			const activeRef = committed(activated).of('contracts');
 
-			const storedCtr = rowsOf(
-				yield* viewer.query({
-					contracts: {
-						where: { id: { eq: activeRef.id } },
-						fields: ['signed_date', 'contract_value', 'tax_rate'],
-						limit: 1
-					}
-				}),
-				'contracts'
-			)[0];
+			const storedCtr = (yield* viewer.query({
+				contracts: {
+					where: { id: { eq: activeRef.id } },
+					fields: ['signed_date', 'contract_value', 'tax_rate'],
+					limit: 1
+				}
+			})).contracts.rows[0];
 			expect(storedCtr?.['signed_date']).toBe('2026-06-15');
 
 			// Active contract lock refuses pricing edits AND preserves persisted tax_rate
@@ -594,12 +572,9 @@ it.effect(
 				})
 				.pipe(Effect.flip);
 			expect(lockedEdit._tag).toBe('ActRefused');
-			const afterLockedEdit = rowsOf(
-				yield* viewer.query({
-					contracts: { where: { id: { eq: activeRef.id } }, fields: ['tax_rate'], limit: 1 }
-				}),
-				'contracts'
-			)[0];
+			const afterLockedEdit = (yield* viewer.query({
+				contracts: { where: { id: { eq: activeRef.id } }, fields: ['tax_rate'], limit: 1 }
+			})).contracts.rows[0];
 			expect(afterLockedEdit?.['tax_rate']).toBe('9');
 
 			// Create PO -> DO -> Invoice 3-way match via non-admin QS
@@ -627,8 +602,7 @@ it.effect(
 					}
 				]
 			});
-			if (poCreate.kind !== 'committed') throw new Error('PO create failed');
-			const poRef = recordOf(poCreate.records, 'commercial_documents');
+			const poRef = committed(poCreate).of('commercial_documents');
 
 			const doAndInv = yield* qs.act({
 				'commercial_documents.create': [
@@ -663,16 +637,13 @@ it.effect(
 			const doRef = recordOf(doAndInv.records, 'commercial_documents', 0);
 			const invRef = recordOf(doAndInv.records, 'commercial_documents', 1);
 
-			const matched = rowsOf(
-				yield* viewer.query({
-					commercial_documents: {
-						where: { id: { in: [doRef.id, invRef.id] } },
-						fields: ['doc_type', 'total_amount', 'due_date', 'match_status'],
-						limit: 10
-					}
-				}),
-				'commercial_documents'
-			);
+			const matched = (yield* viewer.query({
+				commercial_documents: {
+					where: { id: { in: [doRef.id, invRef.id] } },
+					fields: ['doc_type', 'total_amount', 'due_date', 'match_status'],
+					limit: 10
+				}
+			})).commercial_documents.rows;
 			expect(matched.every((r) => r['match_status'] === 'matched')).toBe(true);
 			expect(matched.every((r) => r['total_amount'] === '54500.00')).toBe(true);
 
@@ -692,16 +663,13 @@ it.effect(
 			});
 			if (partnerInvoice.kind !== 'committed') throw new Error('Partner invoice failed');
 			expect(
-				rowsOf(
-					yield* viewer.query({
-						commercial_documents: {
-							where: { id: { eq: recordOf(partnerInvoice.records, 'commercial_documents').id } },
-							fields: ['due_date'],
-							limit: 1
-						}
-					}),
-					'commercial_documents'
-				)[0]?.['due_date']
+				(yield* viewer.query({
+					commercial_documents: {
+						where: { id: { eq: committed(partnerInvoice).of('commercial_documents').id } },
+						fields: ['due_date'],
+						limit: 1
+					}
+				})).commercial_documents.rows[0]?.['due_date']
 			).toBe('2026-07-16');
 
 			// Clearing parent_document_id resets match_status to 'unmatched' and clears match_notes
@@ -709,16 +677,13 @@ it.effect(
 				'commercial_documents.update': [{ target: doRef, set: { parent_document_id: null } }]
 			});
 			if (unlinkedDo.kind !== 'committed') throw new Error('Unlink DO failed');
-			const doAfterUnlink = rowsOf(
-				yield* viewer.query({
-					commercial_documents: {
-						where: { id: { eq: doRef.id } },
-						fields: ['match_status', 'match_notes'],
-						limit: 1
-					}
-				}),
-				'commercial_documents'
-			)[0];
+			const doAfterUnlink = (yield* viewer.query({
+				commercial_documents: {
+					where: { id: { eq: doRef.id } },
+					fields: ['match_status', 'match_notes'],
+					limit: 1
+				}
+			})).commercial_documents.rows[0];
 			expect(doAfterUnlink?.['match_status']).toBe('unmatched');
 			expect(doAfterUnlink?.['match_notes']).toBeNull();
 
@@ -726,24 +691,20 @@ it.effect(
 			const issuedInv = yield* qs.act({
 				'commercial_documents.update': [{ target: invRef, set: { status: 'issued' } }]
 			});
-			if (issuedInv.kind !== 'committed') throw new Error('Issue invoice failed');
-			const issuedRef = recordOf(issuedInv.records, 'commercial_documents');
+			const issuedRef = committed(issuedInv).of('commercial_documents');
 			const lockedInvEdit = yield* qs
 				.act({
 					'commercial_documents.update': [{ target: issuedRef, set: { subtotal: '99999.00' } }]
 				})
 				.pipe(Effect.flip);
 			expect(lockedInvEdit._tag).toBe('ActRefused');
-			const persistedInv = rowsOf(
-				yield* viewer.query({
-					commercial_documents: {
-						where: { id: { eq: issuedRef.id } },
-						fields: ['subtotal', 'status'],
-						limit: 1
-					}
-				}),
-				'commercial_documents'
-			)[0];
+			const persistedInv = (yield* viewer.query({
+				commercial_documents: {
+					where: { id: { eq: issuedRef.id } },
+					fields: ['subtotal', 'status'],
+					limit: 1
+				}
+			})).commercial_documents.rows[0];
 			expect(persistedInv?.['subtotal']).toBe('50000.00');
 			expect(persistedInv?.['status']).toBe('issued');
 
@@ -760,8 +721,7 @@ it.effect(
 					}
 				]
 			});
-			if (taskCreate.kind !== 'committed') throw new Error('Task create failed');
-			const taskRef = recordOf(taskCreate.records, 'tasks');
+			const taskRef = committed(taskCreate).of('tasks');
 			// Delivery & QS log polymorphic activities across tasks and projects; a read-only viewer cannot
 			const taskAct = yield* delivery.act({
 				'activities.create': [
@@ -773,16 +733,13 @@ it.effect(
 				]
 			});
 			expect(taskAct.kind).toBe('committed');
-			const posted = rowsOf(
-				yield* viewer.query({
-					activities: {
-						where: { about: { tasks: { eq: taskRef.id } } },
-						fields: ['author', 'project_id', 'title'],
-						limit: 1
-					}
-				}),
-				'activities'
-			)[0];
+			const posted = (yield* viewer.query({
+				activities: {
+					where: { about: { tasks: { eq: taskRef.id } } },
+					fields: ['author', 'project_id', 'title'],
+					limit: 1
+				}
+			})).activities.rows[0];
 			expect(posted?.['author']).toBe(deliveryUser.id);
 			expect(posted?.['project_id']).toBe(projectId);
 			const viewerDenied = yield* viewer
@@ -810,16 +767,13 @@ it.effect(
 			expect(qsProjectAct.kind).toBe('committed');
 			// Project roll-up query sees both task-level and project-level activities
 			expect(
-				rowsOf(
-					yield* viewer.query({
-						activities: {
-							where: { project_id: { eq: projectId } },
-							fields: ['title'],
-							limit: 10
-						}
-					}),
-					'activities'
-				)
+				(yield* viewer.query({
+					activities: {
+						where: { project_id: { eq: projectId } },
+						fields: ['title'],
+						limit: 10
+					}
+				})).activities.rows
 			).toHaveLength(2);
 
 			const movedTask = yield* delivery.act({
@@ -839,7 +793,7 @@ it.effect(
 				]
 			});
 			expect(ownConn.kind).toBe('committed');
-			const ownConnRef = recordOf(ownConn.records, 'sys_integration');
+			const ownConnRef = committed(ownConn).of('sys_integration');
 
 			const sharedConnDenied = yield* delivery
 				.act({
@@ -875,10 +829,8 @@ it.effect(
 			expect(nonPersonalConnDenied._tag).toBe('ActRefused');
 
 			// Verify none of the 3 refused sys_integration rows persisted
-			const storedConns = rowsOf(
-				yield* admin.query({ sys_integration: { fields: ['name'], limit: 20 } }),
-				'sys_integration'
-			);
+			const storedConns = (yield* admin.query({ sys_integration: { fields: ['name'], limit: 20 } }))
+				.sys_integration.rows;
 			expect(storedConns.map((r) => r['name'])).toEqual(['My WhatsApp']);
 
 			// sys_integration update/delete verdicts (including classifier): owner succeeds, other member refused & persisted state unchanged
@@ -893,8 +845,7 @@ it.effect(
 					}
 				]
 			});
-			if (ownConnUpdate.kind !== 'committed') throw new Error('Own connection update failed');
-			const updatedConnRef = recordOf(ownConnUpdate.records, 'sys_integration');
+			const updatedConnRef = committed(ownConnUpdate).of('sys_integration');
 
 			const otherConnUpdateDenied = yield* qs
 				.act({
@@ -908,16 +859,13 @@ it.effect(
 				.act({ 'sys_integration.delete': [{ target: updatedConnRef }] })
 				.pipe(Effect.flip);
 			expect(otherConnDeleteDenied._tag).toBe('ActRefused');
-			const persistedConn = rowsOf(
-				yield* admin.query({
-					sys_integration: {
-						where: { id: { eq: updatedConnRef.id } },
-						fields: ['name', 'classifier'],
-						limit: 1
-					}
-				}),
-				'sys_integration'
-			)[0];
+			const persistedConn = (yield* admin.query({
+				sys_integration: {
+					where: { id: { eq: updatedConnRef.id } },
+					fields: ['name', 'classifier'],
+					limit: 1
+				}
+			})).sys_integration.rows[0];
 			expect(persistedConn?.['name']).toBe('Site WhatsApp Personal');
 			expect(persistedConn?.['classifier']).toEqual({
 				enabled: true,
@@ -929,10 +877,8 @@ it.effect(
 			});
 			expect(ownConnDelete.kind).toBe('committed');
 			expect(
-				rowsOf(
-					yield* admin.query({ sys_integration: { fields: ['id'], limit: 10 } }),
-					'sys_integration'
-				)
+				(yield* admin.query({ sys_integration: { fields: ['id'], limit: 10 } })).sys_integration
+					.rows
 			).toHaveLength(0);
 
 			// RBAC: viewer is denied generate_payment_claim; paired with admitted QS invocation
@@ -951,23 +897,13 @@ it.effect(
 			expect(claim.retention_held).toBe('10000.00');
 			expect(claim.net_claimable).toBe('90000.00');
 
-			const persistedClaim = rowsOf(
-				yield* viewer.query({
-					commercial_documents: {
-						where: { id: { eq: fixtureId('commercial_documents', claim.document_id) } },
-						fields: [
-							'doc_type',
-							'direction',
-							'status',
-							'subtotal',
-							'retention_amount',
-							'net_amount'
-						],
-						limit: 1
-					}
-				}),
-				'commercial_documents'
-			)[0];
+			const persistedClaim = (yield* viewer.query({
+				commercial_documents: {
+					where: { id: { eq: fixtureId('commercial_documents', claim.document_id) } },
+					fields: ['doc_type', 'direction', 'status', 'subtotal', 'retention_amount', 'net_amount'],
+					limit: 1
+				}
+			})).commercial_documents.rows[0];
 			expect(persistedClaim?.['doc_type']).toBe('progress_claim');
 			expect(persistedClaim?.['direction']).toBe('inflow');
 			expect(persistedClaim?.['status']).toBe('draft');
@@ -1008,12 +944,9 @@ it.effect(
 				.pipe(Effect.flip);
 			expect(wrongCatalogAdhoc._tag).toBe('ActRefused');
 			expect(
-				rowsOf(
-					yield* viewer.query({
-						adhoc_costs: { where: { project_id: { eq: projectId } }, fields: ['title'], limit: 10 }
-					}),
-					'adhoc_costs'
-				)
+				(yield* viewer.query({
+					adhoc_costs: { where: { project_id: { eq: projectId } }, fields: ['title'], limit: 10 }
+				})).adhoc_costs.rows
 			).toHaveLength(0);
 
 			const adhocCreate = yield* qs.act({
@@ -1027,20 +960,17 @@ it.effect(
 					}
 				]
 			});
-			if (adhocCreate.kind !== 'committed') throw new Error('Adhoc create failed');
-			const adhocRef = recordOf(adhocCreate.records, 'adhoc_costs');
+			const adhocRef = committed(adhocCreate).of('adhoc_costs');
 
 			const adhocApproved = yield* qs.act({
 				'adhoc_costs.update': [{ target: adhocRef, set: { status: 'approved' } }]
 			});
-			if (adhocApproved.kind !== 'committed') throw new Error('Adhoc approve failed');
 			const adhocIncurred = yield* qs.act({
 				'adhoc_costs.update': [
-					{ target: recordOf(adhocApproved.records, 'adhoc_costs'), set: { status: 'incurred' } }
+					{ target: committed(adhocApproved).of('adhoc_costs'), set: { status: 'incurred' } }
 				]
 			});
-			if (adhocIncurred.kind !== 'committed') throw new Error('Adhoc incur failed');
-			const incurredRef = recordOf(adhocIncurred.records, 'adhoc_costs');
+			const incurredRef = committed(adhocIncurred).of('adhoc_costs');
 
 			const lockedAdhocEdit = yield* qs
 				.act({
@@ -1049,16 +979,13 @@ it.effect(
 				.pipe(Effect.flip);
 			expect(lockedAdhocEdit._tag).toBe('ActRefused');
 
-			const persistedAdhoc = rowsOf(
-				yield* viewer.query({
-					adhoc_costs: {
-						where: { id: { eq: incurredRef.id } },
-						fields: ['catalog_item_id', 'unit', 'currency', 'amount', 'incurred_date', 'status'],
-						limit: 1
-					}
-				}),
-				'adhoc_costs'
-			)[0];
+			const persistedAdhoc = (yield* viewer.query({
+				adhoc_costs: {
+					where: { id: { eq: incurredRef.id } },
+					fields: ['catalog_item_id', 'unit', 'currency', 'amount', 'incurred_date', 'status'],
+					limit: 1
+				}
+			})).adhoc_costs.rows[0];
 			expect(persistedAdhoc?.['catalog_item_id']).toBe(adhocCatalogId);
 			expect(persistedAdhoc?.['unit']).toBe('month');
 			expect(persistedAdhoc?.['currency']).toBe('SGD');

@@ -1,7 +1,8 @@
 import { Effect } from 'effect';
 import { expect, layer } from '@effect/vitest';
-import { Trade, committed, shared, draft, confirm } from './kit.js';
+import { Trade, shared, draft, confirm } from './kit.js';
 import { sourceOrder, sourcePayment, sourceTransaction } from './synced-kit.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 layer(shared(), { excludeTestServices: true })('order archive', (test) => {
 	test.effect(
@@ -27,11 +28,12 @@ layer(shared(), { excludeTestServices: true })('order archive', (test) => {
 					});
 				const retained = yield* evidence();
 				committed(
-					'orders',
 					yield* as.act({
-						'orders.update': [{ target: yield* t.at('orders', own.order), set: { archived: true } }]
+						'orders.update': [
+							{ target: yield* t.target('orders', own.order), set: { archived: true } }
+						]
 					})
-				);
+				).of('orders');
 				expect(
 					(yield* as.query({ orders: { where: { id: { eq: own.order } }, limit: 1 } })).orders
 						.rows[0]
@@ -91,11 +93,12 @@ layer(shared(), { excludeTestServices: true })('order archive', (test) => {
 			yield* setKingdee('issued', false);
 			expect(yield* activeOf()).toBe(true);
 			committed(
-				'orders',
 				yield* as.act({
-					'orders.update': [{ target: yield* t.at('orders', own.order), set: { archived: true } }]
+					'orders.update': [
+						{ target: yield* t.target('orders', own.order), set: { archived: true } }
+					]
 				})
-			);
+			).of('orders');
 			expect(yield* activeOf()).toBe(false);
 		})
 	);
@@ -108,17 +111,18 @@ layer(shared(), { excludeTestServices: true })('order archive', (test) => {
 			const line = (yield* as.query({ order_lines: { where: { id: { eq: own.line } }, limit: 1 } }))
 				.order_lines.rows[0];
 			committed(
-				'orders',
 				yield* as.act({
-					'orders.update': [{ target: yield* t.at('orders', own.order), set: { archived: true } }]
+					'orders.update': [
+						{ target: yield* t.target('orders', own.order), set: { archived: true } }
+					]
 				})
-			);
+			).of('orders');
 			expect(
 				yield* as
 					.act({
 						'orders.update': [
 							{
-								target: yield* t.at('orders', own.order),
+								target: yield* t.target('orders', own.order),
 								set: { contract_remarks: 'Cannot edit archived remarks' }
 							}
 						]
@@ -129,7 +133,7 @@ layer(shared(), { excludeTestServices: true })('order archive', (test) => {
 				yield* as
 					.act({
 						'order_lines.update': [
-							{ target: yield* t.at('order_lines', own.line), set: { quantity: '12' } }
+							{ target: yield* t.target('order_lines', own.line), set: { quantity: '12' } }
 						]
 					})
 					.pipe(Effect.flip)
@@ -140,30 +144,29 @@ layer(shared(), { excludeTestServices: true })('order archive', (test) => {
 					.order_lines.rows[0]
 			).toEqual(line);
 			committed(
-				'orders',
 				yield* as.act({
-					'orders.update': [{ target: yield* t.at('orders', own.order), set: { archived: false } }]
+					'orders.update': [
+						{ target: yield* t.target('orders', own.order), set: { archived: false } }
+					]
 				})
-			);
+			).of('orders');
 			committed(
-				'orders',
 				yield* as.act({
 					'orders.update': [
 						{
-							target: yield* t.at('orders', own.order),
+							target: yield* t.target('orders', own.order),
 							set: { contract_remarks: 'Customer may resume later' }
 						}
 					]
 				})
-			);
+			).of('orders');
 			committed(
-				'order_lines',
 				yield* as.act({
 					'order_lines.update': [
-						{ target: yield* t.at('order_lines', own.line), set: { quantity: '12' } }
+						{ target: yield* t.target('order_lines', own.line), set: { quantity: '12' } }
 					]
 				})
-			);
+			).of('order_lines');
 			expect(
 				(yield* as.query({ orders: { where: { id: { eq: own.order } }, limit: 1 } })).orders.rows[0]
 			).toMatchObject({

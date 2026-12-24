@@ -1,6 +1,7 @@
 import { validDate, paymentPlans, safeDueDate } from './payment-plans.js';
 import { BigDecimal, Effect, Option, Schema } from 'effect';
 import {
+	Decimal,
 	sha256_hex,
 	type InstanceId,
 	type Json,
@@ -11,7 +12,6 @@ import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { historyFromSql } from '../../lib/history.js';
 import {
 	currencyDigits,
-	fixedDecimal,
 	purchasePaymentStatus,
 	summarizeExpenses,
 	type ExpenseLine,
@@ -227,12 +227,12 @@ const optionalInt = (row: SqlRow, name: string): number | null => {
 };
 const decimalOrNull = (row: SqlRow, name: string, scale: number): string | null => {
 	const value = columns(row).decimal(name, null);
-	return value === null ? null : fixedDecimal(value, scale);
+	return value === null ? null : Decimal.text(value, scale);
 };
 const sumOptional = (a: string | null, b: string | null, scale: number): string | null =>
 	a === null && b === null
 		? null
-		: fixedDecimal(
+		: Decimal.text(
 				BigDecimal.sum(
 					BigDecimal.fromStringUnsafe(a ?? '0'),
 					BigDecimal.fromStringUnsafe(b ?? '0')

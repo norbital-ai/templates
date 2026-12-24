@@ -1,4 +1,4 @@
-import { sync, type Finding } from '@norbital-ai/fuselage';
+import { msg, sync, type Finding } from '@norbital-ai/fuselage';
 import { formatDecimal, roundCoord } from '../../../../lib/geo.js';
 
 /**
@@ -33,15 +33,15 @@ export default sync('deliveries', 'stops_csv', {
 		});
 		const waiting = new Set(deliveries.rows.map((row) => row.do_reference));
 
-		const problem = (row: (typeof records)[number]) => {
+		const problem = (row: (typeof records)[number]): Pick<Finding, 'field' | 'message'> | null => {
 			if (row.consignee_name.trim() === '')
-				return { field: 'consignee_name', message: 'Consignee name is required.' };
+				return { field: 'consignee_name', message: 'errors.stops_consignee_required' };
 			if (row.address.trim() === '')
-				return { field: 'address', message: 'Delivery address is required.' };
-			if (Math.abs(row.lat) > 90) return { field: 'lat', message: 'Latitude is out of range.' };
-			if (Math.abs(row.lng) > 180) return { field: 'lng', message: 'Longitude is out of range.' };
+				return { field: 'address', message: 'errors.stops_address_required' };
+			if (Math.abs(row.lat) > 90) return { field: 'lat', message: 'errors.stops_latitude_range' };
+			if (Math.abs(row.lng) > 180) return { field: 'lng', message: 'errors.stops_longitude_range' };
 			if (row.ordered_qty != null && row.ordered_qty <= 0)
-				return { field: 'ordered_qty', message: 'Ordered quantity must be greater than zero.' };
+				return { field: 'ordered_qty', message: 'errors.stops_quantity_positive' };
 			return null;
 		};
 		const findings = records.flatMap((row): Finding[] => {
@@ -53,7 +53,7 @@ export default sync('deliveries', 'stops_csv', {
 						{
 							at: row.$at,
 							field: 'do_reference',
-							message: `${reference} is already waiting for delivery: skipped.`,
+							message: msg('errors.stops_already_waiting', { reference }),
 							severity: 'warn'
 						}
 					]

@@ -3,6 +3,7 @@
 // Reminders and still has no goods, or no delivery order, or something else of it needs putting right. Either way each
 // person gets one notice of all their orders. Stock grown old is told of its own, since it is about no order.
 import {
+	Decimal,
 	msg,
 	PlainDate,
 	type AutomationCtx,
@@ -16,8 +17,8 @@ import { numeric } from './commercial.js';
 import { moneyFirst } from './contract-terms.js';
 import { risksOf, type Risk } from './delivery-risks.js';
 import { amount, concerned, listed, type Staff } from './order-notices.js';
-import { currencyDigits, fixedDecimal } from './purchase-listing.js';
-import { addDays, formatQty, toBaseQty } from './quantities.js';
+import { currencyDigits } from './purchase-listing.js';
+import { formatQty, toBaseQty } from './quantities.js';
 import { accountKey, type AgedEntry } from './reports/accounts.js';
 import { decimal } from './reports/trade-line.js';
 import type { ProductStock, Unplaced } from './stock-availability.js';
@@ -182,7 +183,7 @@ export const reservedShort = ({ products }: Stock, staff: Staff): readonly Findi
 
 /** The sales deliveries due from today to `days` ahead. */
 const dueWithin = (stock: Stock, today: PlainDate, days: number) => {
-	const until = addDays(today, days);
+	const until = PlainDate.addDays(today, days);
 	return deliveriesOf(stock).filter(({ day }) => day <= until);
 };
 /** The orders with something due by then: what a delivery order is looked for. */
@@ -387,12 +388,12 @@ export const unprepaid = (input: {
 			const missing =
 				wanted === null
 					? null
-					: fixedDecimal(BigDecimal.subtract(wanted, taken), currencyDigits(contract.currency));
+					: Decimal.text(BigDecimal.subtract(wanted, taken), currencyDigits(contract.currency));
 			if (missing === null ? BigDecimal.isPositive(held) : !BigDecimal.isPositive(decimal(missing)))
 				return [];
 			const by =
 				asked.by === 'signing'
-					? addDays(contract.ordered_on, asked.days ?? input.depositDays)
+					? PlainDate.addDays(contract.ordered_on, asked.days ?? input.depositDays)
 					: contract.due;
 			if (by === null) return [];
 			const late = PlainDate.diffDays(input.today, by);
@@ -508,25 +509,21 @@ export function alertNotices(
 /** What a run remembers of what it told; once, however often it is tried again. */
 export const remember = Effect.fnUntraced(function* (
 	ctx: Pick<AutomationCtx, 'act'>,
-	memory: readonly Memory[],
-	run: string
+	memory: readonly Memory[]
 ) {
 	const added = memory.flatMap((one) => one.added);
 	const moved = memory.flatMap((one) => one.moved);
 	const gone = memory.flatMap((one) => one.gone);
 	if (added.length + moved.length + gone.length === 0) return;
-	yield* ctx.act(
-		{
-			...(added.length > 0 ? { 'check_alerts.create': added } : {}),
-			...(moved.length > 0 ? { 'check_alerts.update': moved } : {}),
-			...(gone.length > 0
-				? {
-						'check_alerts.delete': gone.map(({ id, revision }) => ({ target: { id, revision } }))
-					}
-				: {})
-		},
-		{ key: `${run}:remember` }
-	);
+	yield* ctx.act({
+		...(added.length > 0 ? { 'check_alerts.create': added } : {}),
+		...(moved.length > 0 ? { 'check_alerts.update': moved } : {}),
+		...(gone.length > 0
+			? {
+					'check_alerts.delete': gone.map(({ id, revision }) => ({ target: { id, revision } }))
+				}
+			: {})
+	});
 });
 
 /** A connected ledger whose read asks for a person while it succeeds. Fuselage tells of one that fails. */

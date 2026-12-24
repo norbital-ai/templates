@@ -1,23 +1,9 @@
 import { PlainDate } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { expect, layer } from '@effect/vitest';
-import type { NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
-import {
-	CUSTOMER,
-	SUPPLIER,
-	PRODUCT,
-	SETTINGS,
-	Trade,
-	shared,
-	draft,
-	committed,
-	NET30
-} from './kit.js';
+import { committed, held } from '@norbital-ai/fuselage-cli/test';
+import { CUSTOMER, SUPPLIER, PRODUCT, SETTINGS, Trade, shared, draft, NET30 } from './kit.js';
 import { fixtureId } from './test-runtime.js';
-const held = (outcome: NativeActAnswer) => {
-	if (outcome.kind !== 'pending_approval') throw new Error(JSON.stringify(outcome));
-	return outcome.request_id;
-};
 // which writes the sales policy holds and who decides them; what a decision does is Fuselage's
 layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 	const people = Effect.gen(function* () {
@@ -31,17 +17,16 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 	test.effect('a sales rep adds contacts directly; the Kingdee contact changes only there', () =>
 		Effect.gen(function* () {
 			const { t, sales } = yield* people;
-			committed('contacts', yield* sales.act({ 'contacts.create': [contact('Buyer 1')] }));
+			committed(yield* sales.act({ 'contacts.create': [contact('Buyer 1')] })).of('contacts');
 			const admin = yield* t.as(t.admin);
 			const kingdee = committed(
-				'contacts',
 				yield* admin.act({ 'contacts.create': [{ ...contact('Kingdee buyer'), primary: true }] })
-			);
+			).of('contacts').id;
 			expect(
 				yield* Effect.flip(
 					sales.act({
 						'contacts.update': [
-							{ target: yield* t.at('contacts', kingdee), set: { name: 'Owner' } }
+							{ target: yield* t.target('contacts', kingdee), set: { name: 'Owner' } }
 						]
 					})
 				)
@@ -54,7 +39,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 			const { t, seller, sales, manager } = yield* people;
 			const { order } = yield* draft(t, 'sales', fixtureId('sys_user', seller.id));
 			const request = held(
-				yield* sales.act({ 'orders.delete': [{ target: yield* t.at('orders', order) }] })
+				yield* sales.act({ 'orders.delete': [{ target: yield* t.target('orders', order) }] })
 			);
 			yield* Effect.flip(sales.approvals.decide(request, { decision: 'approve' }));
 			yield* manager.approvals.decide(request, { decision: 'approve' });
@@ -98,11 +83,12 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 				if (!createdLine) throw new Error('Expected approved SO line');
 				// 2. Linking an approved SO executes directly without approval
 				committed(
-					'orders',
 					yield* sales.act({
-						'orders.update': [{ target: yield* t.at('orders', created.id), set: { linked: true } }]
+						'orders.update': [
+							{ target: yield* t.target('orders', created.id), set: { linked: true } }
+						]
 					})
-				);
+				).of('orders');
 				expect(
 					(yield* sales.query({ orders: { where: { id: { eq: created.id } } } })).orders.rows[0]
 				).toMatchObject({ linked: true });
@@ -110,7 +96,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 				const lineEdit = held(
 					yield* sales.act({
 						'order_lines.update': [
-							{ target: yield* t.at('order_lines', createdLine.id), set: { quantity: '12' } }
+							{ target: yield* t.target('order_lines', createdLine.id), set: { quantity: '12' } }
 						]
 					})
 				);
@@ -119,7 +105,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 					yield* sales.act({
 						'orders.update': [
 							{
-								target: yield* t.at('orders', created.id),
+								target: yield* t.target('orders', created.id),
 								set: { trade: { kind: 'foreign', shipping_terms: 'cif' } }
 							}
 						]
@@ -150,16 +136,15 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 				})).orders.rows[0];
 				if (!po) throw new Error('Expected approved PO');
 				committed(
-					'orders',
 					yield* buyer.act({
-						'orders.update': [{ target: yield* t.at('orders', po.id), set: { linked: true } }]
+						'orders.update': [{ target: yield* t.target('orders', po.id), set: { linked: true } }]
 					})
-				);
+				).of('orders');
 				const poEdit = held(
 					yield* buyer.act({
 						'orders.update': [
 							{
-								target: yield* t.at('orders', po.id),
+								target: yield* t.target('orders', po.id),
 								set: { contract_remarks: 'Updated delivery window' }
 							}
 						]
@@ -181,17 +166,15 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 				const rule = (floor_rule: 'warn' | 'approve') =>
 					Effect.gen(function* () {
 						committed(
-							'commercial_settings',
 							yield* admin.act({
 								'commercial_settings.update': [
-									{ target: yield* t.at('commercial_settings', SETTINGS), set: { floor_rule } }
+									{ target: yield* t.target('commercial_settings', SETTINGS), set: { floor_rule } }
 								]
 							})
-						);
+						).of('commercial_settings');
 					});
 				yield* rule('approve');
 				const order = committed(
-					'orders',
 					yield* admin.act({
 						'orders.create': [
 							{
@@ -204,7 +187,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 							}
 						]
 					})
-				);
+				).of('orders').id;
 				const request = held(
 					yield* sales.act({
 						'order_lines.create': [
@@ -215,17 +198,16 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 				expect(
 					yield* Effect.flip(
 						sales.act({
-							'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
+							'orders.update': [{ target: yield* t.target('orders', order), set: { linked: true } }]
 						})
 					)
 				).toMatchObject({ _tag: 'ActRefused', key: 'errors.lines_pending' });
 				yield* manager.approvals.decide(request, { decision: 'approve' });
 				committed(
-					'orders',
 					yield* sales.act({
-						'orders.update': [{ target: yield* t.at('orders', order), set: { linked: true } }]
+						'orders.update': [{ target: yield* t.target('orders', order), set: { linked: true } }]
 					})
-				);
+				).of('orders');
 				expect(
 					(yield* sales.query({ orders: { where: { id: { eq: order } } } })).orders.rows[0]
 				).toMatchObject({ linked: true });
@@ -243,17 +225,15 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 				const rule = (floor_rule: 'warn' | 'approve') =>
 					Effect.gen(function* () {
 						committed(
-							'commercial_settings',
 							yield* admin.act({
 								'commercial_settings.update': [
-									{ target: yield* t.at('commercial_settings', SETTINGS), set: { floor_rule } }
+									{ target: yield* t.target('commercial_settings', SETTINGS), set: { floor_rule } }
 								]
 							})
-						);
+						).of('commercial_settings');
 					});
 				// 22,000 CNY/吨 tax-exclusive floor -> 22.00 CNY/kg for kg product
 				committed(
-					'pricing_floors',
 					yield* admin.act({
 						'pricing_floors.create': [
 							{
@@ -267,7 +247,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 							}
 						]
 					})
-				);
+				).of('pricing_floors');
 				yield* rule('approve');
 				// Commercial manager creates their own SO directly without waiting for approval,
 				// but cannot create an SO owned by another salesperson.
@@ -291,7 +271,6 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 					)
 				).toMatchObject({ _tag: 'ActRefused', key: 'errors.manager_own_so_only' });
 				const aboveId = committed(
-					'orders',
 					yield* manager.act({
 						'orders.create': [
 							{
@@ -306,7 +285,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 							}
 						]
 					})
-				);
+				).of('orders').id;
 				expect(aboveId).toBeTruthy();
 				const submit = (price: string) =>
 					sales.act({
@@ -350,7 +329,6 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 
 				// Incompatible floor unit (box vs kg) still refuses with errors.unit_mismatch
 				committed(
-					'pricing_floors',
 					yield* admin.act({
 						'pricing_floors.create': [
 							{
@@ -364,7 +342,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 							}
 						]
 					})
-				);
+				).of('pricing_floors');
 				expect(
 					yield* Effect.flip(
 						sales.act({
@@ -429,7 +407,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 					yield* sales.act({
 						'orders.update': [
 							{
-								target: yield* t.at('orders', created.id),
+								target: yield* t.target('orders', created.id),
 								set: { contract_remarks: 'Changed before link' }
 							}
 						]
@@ -440,7 +418,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 				const unlinkedLineEdit = held(
 					yield* sales.act({
 						'order_lines.update': [
-							{ target: yield* t.at('order_lines', createdLine.id), set: { quantity: '15' } }
+							{ target: yield* t.target('order_lines', createdLine.id), set: { quantity: '15' } }
 						]
 					})
 				);
@@ -470,7 +448,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 
 				const unlinkedLineDelete = held(
 					yield* sales.act({
-						'order_lines.delete': [{ target: yield* t.at('order_lines', extraLine.id) }]
+						'order_lines.delete': [{ target: yield* t.target('order_lines', extraLine.id) }]
 					})
 				);
 				yield* manager.approvals.decide(unlinkedLineDelete, { decision: 'approve' });
@@ -481,7 +459,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 						manager.act({
 							'orders.update': [
 								{
-									target: yield* t.at('orders', created.id),
+									target: yield* t.target('orders', created.id),
 									set: { contract_remarks: 'Manager hijack' }
 								}
 							]
@@ -492,7 +470,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 					yield* Effect.flip(
 						manager.act({
 							'orders.update': [
-								{ target: yield* t.at('orders', created.id), set: { linked: true } }
+								{ target: yield* t.target('orders', created.id), set: { linked: true } }
 							]
 						})
 					)
@@ -501,7 +479,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 					yield* Effect.flip(
 						manager.act({
 							'order_lines.update': [
-								{ target: yield* t.at('order_lines', createdLine.id), set: { quantity: '99' } }
+								{ target: yield* t.target('order_lines', createdLine.id), set: { quantity: '99' } }
 							]
 						})
 					)
@@ -509,7 +487,6 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 
 				// Manager CAN create, edit, and link their OWN SO
 				const ownSo = committed(
-					'orders',
 					yield* manager.act({
 						'orders.create': [
 							{
@@ -522,13 +499,12 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 							}
 						]
 					})
-				);
+				).of('orders').id;
 				committed(
-					'orders',
 					yield* manager.act({
-						'orders.update': [{ target: yield* t.at('orders', ownSo), set: { linked: true } }]
+						'orders.update': [{ target: yield* t.target('orders', ownSo), set: { linked: true } }]
 					})
-				);
+				).of('orders');
 
 				// Item 12: Unlinked PO edits also require manager approval
 				const poCreate = held(
@@ -554,7 +530,7 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 					yield* buyer.act({
 						'orders.update': [
 							{
-								target: yield* t.at('orders', po.id),
+								target: yield* t.target('orders', po.id),
 								set: { contract_remarks: 'Edited before PO link' }
 							}
 						]

@@ -19,11 +19,10 @@ import {
 	type CommissionInput
 } from '../src/lib/monthly-commission.js';
 import { firstOfMonth } from '../src/lib/period.js';
-import { addDays } from '../src/lib/quantities.js';
 import { fixtureId } from './test-runtime.js';
 
 const START = PlainDate.make('2026-01-01');
-const on = (day: number) => addDays(START, day);
+const on = (day: number) => PlainDate.addDays(START, day);
 const LIVES = 600;
 const STEPS = 160;
 const CURRENCIES = { SGD: 2, JPY: 0 } as const;

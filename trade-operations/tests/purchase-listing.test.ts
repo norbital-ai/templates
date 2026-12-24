@@ -3,7 +3,6 @@ import { expect, it } from '@effect/vitest';
 import { BigDecimal, Effect, Exit } from 'effect';
 import {
 	allocateExpenses,
-	fixedDecimal,
 	purchasePaymentStatus,
 	sharesOffReport,
 	summarizeExpenses,
@@ -13,10 +12,11 @@ import { DatabaseSync } from 'node:sqlite';
 import { mapPurchaseListingEntry, received } from '../src/integration/kingdee/purchase-listing.js';
 import { readPurchaseOrderLines } from '../src/lib/reports/purchases.js';
 import type { SqlRow } from '../src/integration/kingdee/polling.js';
-import { committed, confirm, draft, SUPPLIER, workspace } from './kit.js';
+import { confirm, draft, SUPPLIER, workspace } from './kit.js';
 import { kingdeeFixture } from './kingdee-fixture.js';
 import { sourceOrder, sourcePayment, sourceTransaction } from './synced-kit.js';
 import { decimalText, firstRow, fixtureId } from './test-runtime.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 it('adds up what each order line received, less what went back, and only what is audited', () => {
 	const db = new DatabaseSync(':memory:');
@@ -115,17 +115,6 @@ it('allocates expense charges proportionally by positive receipt weight with exa
 	const off = sharesOffReport(pairs, shares, new Set(['10/1', '10/2', '20/2']));
 	expect(off.rows).toBe(1);
 	expect(BigDecimal.format(off.amount)).toBe('33.34');
-});
-
-it('formats arbitrary-precision BigDecimals half-up without IEEE-754 float truncation', () => {
-	expect(fixedDecimal(BigDecimal.fromStringUnsafe('9007199254740993.125'), 2)).toBe(
-		'9007199254740993.13'
-	);
-	expect(fixedDecimal(BigDecimal.fromStringUnsafe('-0.004'), 2)).toBe('0.00');
-	expect(fixedDecimal(BigDecimal.normalize(BigDecimal.fromStringUnsafe('1000')), 2)).toBe(
-		'1000.00'
-	);
-	expect(fixedDecimal(BigDecimal.fromBigInt(0n), 3)).toBe('0.000');
 });
 
 it('partitions expense lines into allocated shares, unattached, and before-start without double counting', () => {
@@ -497,13 +486,12 @@ it.live(
 				})).parties.rows
 			);
 			committed(
-				'parties',
 				yield* finance.act({
 					'parties.update': [
-						{ target: yield* t.at('parties', supplier201.id), set: { related_party: true } }
+						{ target: yield* t.target('parties', supplier201.id), set: { related_party: true } }
 					]
 				})
-			);
+			).of('parties');
 
 			const year = { from: PlainDate.make('2025-01-01'), to: PlainDate.make('2025-12-31') };
 			const report = yield* readPurchaseOrderLines(finance, year, { orders: true });
@@ -600,13 +588,12 @@ it.live(
 			const purchase = yield* draft(t, 'purchasing', undefined, '2026-09-10');
 			yield* confirm(t, purchase.order);
 			committed(
-				'parties',
 				yield* finance.act({
 					'parties.update': [
-						{ target: yield* t.at('parties', SUPPLIER), set: { related_party: true } }
+						{ target: yield* t.target('parties', SUPPLIER), set: { related_party: true } }
 					]
 				})
-			);
+			).of('parties');
 			const parent = yield* sourceOrder(t, purchase.order);
 			yield* sourceTransaction(t, purchase, parent, 'delivery', '6', {
 				reference: 'REC-1',

@@ -1,9 +1,9 @@
 import { personalAccount } from './personal-fixture.js';
 import { expect, it, layer } from '@effect/vitest';
-import { member, recordAt, recordOf, sharedWorkspace, pageOf } from './workspace.js';
+import { member, recordAt, sharedWorkspace } from './workspace.js';
 import { DateTime, Effect, Schema } from 'effect';
 import { Instant } from '@norbital-ai/fuselage';
-import { TestWorkspace, JobResult } from '@norbital-ai/fuselage-cli/test';
+import { committed, TestWorkspace, JobResult } from '@norbital-ai/fuselage-cli/test';
 import { scriptedDecision } from './model.js';
 import { sentMailHandle } from '../src/lib/conversations.js';
 
@@ -61,7 +61,7 @@ layer(sharedWorkspace({ ports: ai.ports }), { excludeTestServices: true })('inta
 				const mirrored = () =>
 					admin
 						.query({ activities: { where: { source_key: { eq: account } } } })
-						.pipe(Effect.map((answer) => pageOf(answer, 'activities').rows));
+						.pipe(Effect.map((answer) => answer.activities.rows));
 				yield* t.receive(account, message);
 				yield* admin.run('sync_messages', {}, JobResult);
 				yield* t.run_due();
@@ -84,13 +84,18 @@ layer(sharedWorkspace({ ports: ai.ports }), { excludeTestServices: true })('inta
 				'companies.create': [{ name: 'First' }, { name: 'Second' }]
 			});
 			if (customers.kind !== 'committed') throw new Error(JSON.stringify(customers));
-			const company = recordOf(customers.records, 'companies', 0).id;
-			const other = recordOf(customers.records, 'companies', 1).id;
+			const company = recordAt(
+				customers.records.filter((record) => record.model === 'companies'),
+				0
+			).id;
+			const other = recordAt(
+				customers.records.filter((record) => record.model === 'companies'),
+				1
+			).id;
 			const jobs = yield* admin.act({
 				'projects.create': [{ name: 'Other project', company_id: other }]
 			});
-			if (jobs.kind !== 'committed') throw new Error(JSON.stringify(jobs));
-			const project = recordOf(jobs.records, 'projects', 0).id;
+			const project = committed(jobs).of('projects').id;
 			const created = yield* admin.act({
 				'activities.create': [
 					{
@@ -107,16 +112,14 @@ layer(sharedWorkspace({ ports: ai.ports }), { excludeTestServices: true })('inta
 					}
 				]
 			});
-			if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
-			const target = recordOf(created.records, 'activities', 0).id;
+			const target = committed(created).of('activities').id;
 			expect(
 				yield* Effect.flip(
 					admin.run('activities_file', { activities: [target], company, project }, Schema.Unknown)
 				)
 			).toMatchObject({ _tag: 'ActRefused' });
 			expect(
-				pageOf(yield* admin.query({ activities: { where: { id: { eq: target } } } }), 'activities')
-					.rows
+				(yield* admin.query({ activities: { where: { id: { eq: target } } } })).activities.rows
 			).toMatchObject([{ project_id: null }]);
 		})
 	);

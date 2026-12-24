@@ -2,12 +2,10 @@
 import { expect, it } from '@effect/vitest';
 import { Effect } from 'effect';
 import { PlainDate, type ModelName } from '@norbital-ai/fuselage';
-import type { NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
-import { workspace, wireAct, recordOf, nativeId, pageOf, member, targetOf } from './workspace.js';
-const committedId = <const C extends ModelName>(o: NativeActAnswer, model: C) => {
-	if (o.kind !== 'committed') throw new Error(JSON.stringify(o));
-	return recordOf(o.records, model).id;
-};
+import { committed, type NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
+import { workspace, wireAct, member } from './workspace.js';
+const committedId = <const C extends ModelName>(o: NativeActAnswer, model: C) =>
+	committed(o).of(model).id;
 const fixture = Effect.fnUntraced(function* () {
 	const t = yield* workspace({ now: '2026-10-01T02:00:00Z' });
 	const admin = yield* t.as(t.admin);
@@ -55,8 +53,8 @@ it.live('a follow-up files itself under its contact’s company', () =>
 			'tasks'
 		);
 		expect(
-			(pageOf(yield* admin.query({ tasks: { where: { id: { eq: id } }, limit: 1 } }), 'tasks')
-				.rows[0] ?? null)?.['company']
+			((yield* admin.query({ tasks: { where: { id: { eq: id } }, limit: 1 } })).tasks.rows[0] ??
+				null)?.['company']
 		).toBe(company);
 	}).pipe(Effect.scoped)
 );
@@ -66,7 +64,7 @@ it.live('a sales member makes a company a client; only an administrator reverts 
 		const sales = yield* t.as(yield* member(t, ['sales', 'crm']));
 		const won = {
 			'companies.update': [
-				{ target: yield* targetOf(t, 'companies', company), set: { stage: 'client' as const } }
+				{ target: yield* t.target('companies', company), set: { stage: 'client' as const } }
 			]
 		};
 		// background work, its agents included, never decides it
@@ -75,7 +73,7 @@ it.live('a sales member makes a company a client; only an administrator reverts 
 		expect((yield* sales.act(won)).kind).toBe('committed');
 		const back = {
 			'companies.update': [
-				{ target: yield* targetOf(t, 'companies', company), set: { stage: 'qualified' as const } }
+				{ target: yield* t.target('companies', company), set: { stage: 'qualified' as const } }
 			]
 		};
 		expect(yield* Effect.flip(sales.act(back))).toMatchObject({ _tag: 'ActRefused' });
@@ -85,7 +83,7 @@ it.live('a sales member makes a company a client; only an administrator reverts 
 it.live('notes are read-only', () =>
 	Effect.gen(function* () {
 		const { t } = yield* fixture();
-		expect(pageOf(yield* (yield* t.as(t.admin)).query({ notes: {} }), 'notes')).toMatchObject({
+		expect((yield* (yield* t.as(t.admin)).query({ notes: {} })).notes).toMatchObject({
 			rows: []
 		});
 		expect(yield* Effect.flip(wireAct(t, t.admin, 'notes.create', [{ title: 'x' }]))).toMatchObject(
@@ -122,10 +120,9 @@ it.live('sales members manage company-hub jobs, potential projects, tasks, and j
 				}
 			]
 		});
-		if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
-		const issueId = recordOf(created.records, 'issues').id;
-		const taskId = recordOf(created.records, 'tasks').id;
-		const potentialId = recordOf(created.records, 'potential_projects').id;
+		const issueId = committed(created).of('issues').id;
+		const taskId = committed(created).of('tasks').id;
+		const potentialId = committed(created).of('potential_projects').id;
 		const queried = yield* sales.query({
 			issues: {
 				where: { id: { eq: issueId } },
@@ -139,13 +136,13 @@ it.live('sales members manage company-hub jobs, potential projects, tasks, and j
 				limit: 1
 			}
 		});
-		expect(pageOf(queried, 'issues').rows[0]).toMatchObject({
+		expect(queried.issues.rows[0]).toMatchObject({
 			company,
 			project_id: project,
 			severity: 'high'
 		});
-		expect(pageOf(queried, 'tasks').rows[0]).toMatchObject({ company, project_id: project });
-		expect(pageOf(queried, 'potential_projects').rows[0]).toMatchObject({
+		expect(queried.tasks.rows[0]).toMatchObject({ company, project_id: project });
+		expect(queried.potential_projects.rows[0]).toMatchObject({
 			company,
 			summary: 'Automated customs manifest intake',
 			status: 'kept'

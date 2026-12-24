@@ -9,7 +9,7 @@
  *   refresh estimate-scoped compliance checks.
  */
 import { Effect, Schema } from 'effect';
-import { automation, teams_holding, type FileRef, type Id } from '@norbital-ai/fuselage';
+import { automation, type FileRef, type Id } from '@norbital-ai/fuselage';
 import { cap } from '../lib/ai.js';
 import {
 	classifyWithSystem1,
@@ -60,21 +60,17 @@ export default automation({
 			asked !== null
 				? [asked]
 				: ctx.trigger.kind === 'system' && ctx.trigger.cause === 'write'
-					? ctx.trigger.records
+					? ctx.trigger.changes.map(({ id }) => id)
 					: [];
 		if (ids.length === 0) return { priced: [] };
 		const writesCost = phase === 'cost' || phase === 'all';
 		// the run writes estimates as the system: a person's start prices only when they may price estimates themselves
-		if (writesCost && ctx.trigger.kind === 'person') {
-			const actor = ctx.trigger.actor;
-			const member = actor.kind === 'envoy' ? actor.linked : actor;
-			if (member?.kind !== 'member') return yield* ctx.refuse('errors.bim_cost_authority');
-			if (!member.admin) {
-				const estimators = new Set(yield* teams_holding(ctx, 'construction_commercial'));
-				if (!member.teams.some((team) => estimators.has(team)))
-					return yield* ctx.refuse('errors.bim_cost_authority');
-			}
-		}
+		if (
+			writesCost &&
+			ctx.trigger.kind === 'person' &&
+			!ctx.starter?.policies.includes('construction_commercial')
+		)
+			return yield* ctx.refuse('errors.bim_cost_authority');
 
 		const loaded = yield* ctx.query({
 			projects: {

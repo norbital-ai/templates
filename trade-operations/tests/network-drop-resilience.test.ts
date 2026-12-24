@@ -2,13 +2,13 @@ import { Effect } from 'effect';
 import { expect, it, layer } from '@effect/vitest';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import type { DatabaseRequest, DatabaseResult, Json } from '@norbital-ai/fuselage/engine';
-import type { NativeActAnswer } from '@norbital-ai/fuselage-cli/test';
+import { committed, held } from '@norbital-ai/fuselage-cli/test';
 import { kingdeeOrgCreditPolicy } from '../src/integration/kingdee/configuration.js';
 import {
 	kingdeeIntegrationRead,
 	workspaceKingdeeSummary
 } from '../src/integration/kingdee/connection-status.js';
-import { committed, confirm } from './kit.js';
+import { confirm } from './kit.js';
 import {
 	Ledger,
 	kingdeeCatalogue,
@@ -18,11 +18,6 @@ import {
 	ledger
 } from './kingdee-fixture.js';
 import { firstRow, fixtureId } from './test-runtime.js';
-
-const held = (outcome: NativeActAnswer) => {
-	if (outcome.kind !== 'pending_approval') throw new Error(JSON.stringify(outcome));
-	return outcome.request_id;
-};
 
 /** Kingdee's settlement methods, as its `t_Settle` holds them now. */
 let settlements: Json[] = [...(kingdeeCatalogue()['/settlements'] ?? [])];
@@ -164,7 +159,7 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 					yield* financeAs.act({
 						'credit_releases.update': [
 							{
-								target: yield* t.at('credit_releases', release.id),
+								target: yield* t.target('credit_releases', release.id),
 								set: {
 									approval_status: 'approved',
 									route: 'permanent',
@@ -238,13 +233,12 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 				// Bind a confirmed order to NET60 so a hard DELETE would violate FK RESTRICT.
 				const own = yield* kingdeeDraft(t, fixture);
 				committed(
-					'orders',
 					yield* admin.act({
 						'orders.update': [
-							{ target: yield* t.at('orders', own.order), set: { payment_terms: net60.id } }
+							{ target: yield* t.target('orders', own.order), set: { payment_terms: net60.id } }
 						]
 					})
-				);
+				).of('orders');
 				yield* confirm(t, own.order);
 
 				// Physically remove PROBE-NET60 from Kingdee t_Settle -> next pull must soft-deactivate cleanly!

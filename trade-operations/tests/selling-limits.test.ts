@@ -1,9 +1,10 @@
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { Effect, Schema } from 'effect';
 import { expect, layer } from '@effect/vitest';
-import { committed, CUSTOMER, NET30, PRODUCT, shared, SUPPLIER, Trade, type T } from './kit.js';
+import { CUSTOMER, NET30, PRODUCT, shared, SUPPLIER, Trade, type T } from './kit.js';
 import { businessRows } from './business-source.js';
 import { fixtureId } from './test-runtime.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 const SALES = fixtureId('sys_team', 'sales');
 type Line = { readonly product?: Id<'products'>; readonly quantity: string };
@@ -75,24 +76,21 @@ layer(shared(), { excludeTestServices: true })('selling limits', (test) => {
 		Effect.gen(function* () {
 			const { t, seller } = yield* people;
 			const [ann, bea] = [seller('ann'), seller('bea')];
-			committed('orders', yield* sell(t, ann, '2026-10-01', [{ quantity: '80000' }]));
+			committed(yield* sell(t, ann, '2026-10-01', [{ quantity: '80000' }])).of('orders');
 			// a colleague's order counts toward the same day
 			expect(yield* Effect.flip(sell(t, bea, '2026-10-01', [{ quantity: '20001' }]))).toMatchObject(
 				refused('20', '20.001', '2026-10-01')
 			);
 			committed(
-				'orders',
 				yield* sell(t, bea, '2026-10-01', [{ quantity: '15000' }, { quantity: '5000' }])
-			);
+			).of('orders');
 			// another day, another team and a purchase have nothing to do with it
-			committed('orders', yield* sell(t, bea, '2026-10-02', [{ quantity: '100000' }]));
+			committed(yield* sell(t, bea, '2026-10-02', [{ quantity: '100000' }])).of('orders');
 			committed(
-				'orders',
 				yield* sell(t, seller('mo', 'commercial_managers'), '2026-10-01', [{ quantity: '500000' }])
-			);
-			committed(
-				'orders',
-				yield* sell(t, ann, '2026-10-01', [{ quantity: '500000' }], 'purchasing')
+			).of('orders');
+			committed(yield* sell(t, ann, '2026-10-01', [{ quantity: '500000' }], 'purchasing')).of(
+				'orders'
 			);
 		})
 	);
@@ -147,9 +145,8 @@ layer(shared(), { excludeTestServices: true })('selling limits', (test) => {
 			const { t, as, seller } = yield* people;
 			const eve = seller('eve');
 			const order = committed(
-				'orders',
 				yield* sell(t, eve, '2026-10-05', [{ quantity: '60000' }, { quantity: '30000' }])
-			);
+			).of('orders').id;
 			const { order_lines } = yield* as.query({
 				order_lines: {
 					where: { order: { eq: order } },
@@ -160,7 +157,7 @@ layer(shared(), { excludeTestServices: true })('selling limits', (test) => {
 			const [big, small] = order_lines.rows;
 			if (!big || !small) throw new Error('Expected both lines');
 			const line = (row: typeof big, set: { quantity?: string; unit_price?: string }) =>
-				t.at('order_lines', row.id).pipe(Effect.map((target) => ({ target, set })));
+				t.target('order_lines', row.id).pipe(Effect.map((target) => ({ target, set })));
 			// more on one line, a new line, and the same through the order's own save
 			expect(
 				yield* Effect.flip(
@@ -178,24 +175,21 @@ layer(shared(), { excludeTestServices: true })('selling limits', (test) => {
 			).toMatchObject(refused('10', '10.001', '2026-10-05'));
 			// what one line gives up another may take
 			committed(
-				'order_lines',
 				yield* as.act({
 					'order_lines.update': [
 						yield* line(big, { quantity: '75000' }),
 						yield* line(small, { quantity: '20000' })
 					]
 				})
-			);
+			).of('order_lines');
 			// over a limit lowered since: a price is still changed and less is still sold
 			yield* limited(t, '50');
 			committed(
-				'order_lines',
 				yield* as.act({ 'order_lines.update': [yield* line(big, { unit_price: '5' })] })
-			);
+			).of('order_lines');
 			committed(
-				'order_lines',
 				yield* as.act({ 'order_lines.update': [yield* line(big, { quantity: '74000' })] })
-			);
+			).of('order_lines');
 		})
 	);
 
@@ -203,15 +197,17 @@ layer(shared(), { excludeTestServices: true })('selling limits', (test) => {
 		Effect.gen(function* () {
 			const { t, as, seller } = yield* people;
 			const [fay, gus] = [seller('fay'), seller('gus', 'commercial_managers')];
-			committed('orders', yield* sell(t, fay, '2026-10-06', [{ quantity: '90000' }]));
-			const other = committed('orders', yield* sell(t, fay, '2026-10-07', [{ quantity: '20000' }]));
+			committed(yield* sell(t, fay, '2026-10-06', [{ quantity: '90000' }])).of('orders');
+			const other = committed(yield* sell(t, fay, '2026-10-07', [{ quantity: '20000' }])).of(
+				'orders'
+			).id;
 			const change = (
 				order: Id<'orders'>,
 				set: { ordered_on?: PlainDate; owner?: Id<'sys_user'>; archived?: boolean }
 			) =>
 				Effect.gen(function* () {
 					return yield* as.act({
-						'orders.update': [{ target: yield* t.at('orders', order), set }]
+						'orders.update': [{ target: yield* t.target('orders', order), set }]
 					});
 				});
 			const [there] = [PlainDate.unsafe('2026-10-06')];
@@ -225,11 +221,10 @@ layer(shared(), { excludeTestServices: true })('selling limits', (test) => {
 			const [line] = order_lines.rows;
 			if (!line) throw new Error('Expected the line');
 			committed(
-				'orders',
 				yield* as.act({
 					'orders.update': [
 						{
-							target: yield* t.at('orders', other),
+							target: yield* t.target('orders', other),
 							set: {
 								ordered_on: there,
 								lines: {
@@ -241,18 +236,17 @@ layer(shared(), { excludeTestServices: true })('selling limits', (test) => {
 						}
 					]
 				})
-			);
+			).of('orders');
 			// a manager's own order handed to a salesperson
-			const managers = committed(
-				'orders',
-				yield* sell(t, gus, '2026-10-06', [{ quantity: '1000' }])
-			);
+			const managers = committed(yield* sell(t, gus, '2026-10-06', [{ quantity: '1000' }])).of(
+				'orders'
+			).id;
 			expect(yield* Effect.flip(change(managers, { owner: fay }))).toMatchObject(
 				refused('0', '1', '2026-10-06')
 			);
 			// an archived order sells nothing until it is taken back
-			committed('orders', yield* change(other, { archived: true }));
-			committed('orders', yield* change(managers, { owner: fay }));
+			committed(yield* change(other, { archived: true })).of('orders');
+			committed(yield* change(managers, { owner: fay })).of('orders');
 			expect(yield* Effect.flip(change(other, { archived: false }))).toMatchObject(
 				refused('9', '10', '2026-10-06')
 			);
@@ -279,12 +273,11 @@ layer(shared(), { excludeTestServices: true })('selling limits', (test) => {
 			const [pallet] = products.rows;
 			if (!pallet) throw new Error('Expected the product');
 			committed(
-				'orders',
 				yield* sell(t, seller('hal'), '2026-10-08', [
 					{ quantity: '100000' },
 					{ product: pallet.id, quantity: '900' }
 				])
-			);
+			).of('orders');
 		})
 	);
 
@@ -293,10 +286,9 @@ layer(shared(), { excludeTestServices: true })('selling limits', (test) => {
 			const { t, seller } = yield* people;
 			const ivy = t.member(['sales'], { teams: ['sales'], email: 'ivy@test.example' });
 			const mine = committed(
-				'orders',
 				yield* sell(t, fixtureId('sys_user', ivy.id), '2026-10-09', [{ quantity: '12500' }])
-			);
-			committed('orders', yield* sell(t, seller('jon'), '2026-10-09', [{ quantity: '30000' }]));
+			).of('orders').id;
+			committed(yield* sell(t, seller('jon'), '2026-10-09', [{ quantity: '30000' }])).of('orders');
 			const asIvy = yield* t.as(ivy);
 			const Told = Schema.Struct({ team: Schema.NullOr(Schema.String), sold: Schema.String });
 			const told = (order: Id<'orders'> | null) =>

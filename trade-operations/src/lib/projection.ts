@@ -1,7 +1,7 @@
-import type { Id, PlainDate } from '@norbital-ai/fuselage';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { BigDecimal, Order } from 'effect';
 import { deliveryState, type DeliveryState } from './delivery-state.js';
-import { addDays, formatQty, toBaseQty } from './quantities.js';
+import { formatQty, toBaseQty } from './quantities.js';
 
 const ZERO = BigDecimal.fromBigInt(0n);
 const least = (a: BigDecimal.BigDecimal, b: BigDecimal.BigDecimal) =>
@@ -411,7 +411,7 @@ export const closingOn = (
 		const at = last.get(row.region_key);
 		if (!at || row.on_date > at.on_date) last.set(row.region_key, row);
 	}
-	if (last.size === 0) return day > addDays(known_through, -BOOK_DAYS) ? ZERO : null;
+	if (last.size === 0) return day > PlainDate.addDays(known_through, -BOOK_DAYS) ? ZERO : null;
 	let total = ZERO;
 	for (const { closing_on_hand, unit: own } of last.values()) {
 		const closing = toBaseQty(closing_on_hand, own ?? unit, unit);
@@ -456,7 +456,7 @@ export const supplyPoints = (
 ): readonly SupplyPoint[] =>
 	projection.known
 		? Array.from({ length: range.back + range.ahead + 1 }, (_, index): SupplyPoint => {
-				const date = addDays(range.today, index - range.back);
+				const date = PlainDate.addDays(range.today, index - range.back);
 				const past = date < range.today ? closingOn(range.history, date, range) : null;
 				const step = stepBy(projection, date);
 				const early = movedAfter(projection, date);

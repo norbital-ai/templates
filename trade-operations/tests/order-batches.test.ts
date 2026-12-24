@@ -4,8 +4,9 @@ import { expect, it, layer } from '@effect/vitest';
 import { batchMovedTo } from '../src/data/model/orders/order-delivery.js';
 import { feeds } from '../src/integration/kingdee/connection-status.js';
 import { businessRows } from './business-source.js';
-import { CUSTOMER, NET30, PRODUCT, SUPPLIER, committed, shared, Trade, type T } from './kit.js';
+import { CUSTOMER, NET30, PRODUCT, SUPPLIER, shared, Trade, type T } from './kit.js';
 import { fixtureId } from './test-runtime.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 const WAREHOUSE = fixtureId('warehouses', '019b76dc-6d20-7000-9891-d6e4d7d9cd57');
 
@@ -44,7 +45,6 @@ layer(shared(), { excludeTestServices: true })('order batches', (test) => {
 				const manager = yield* t.as(t.member(['manager'], { teams: ['commercial_managers'] }));
 				const first = PlainDate.make('2026-10-14');
 				const order = committed(
-					'orders',
 					yield* manager.act({
 						'orders.create': [
 							{
@@ -67,7 +67,7 @@ layer(shared(), { excludeTestServices: true })('order batches', (test) => {
 							}
 						]
 					})
-				);
+				).of('orders').id;
 				const stored = Effect.gen(function* () {
 					const { order_groups, order_lines } = yield* manager.query({
 						order_groups: {
@@ -95,7 +95,7 @@ layer(shared(), { excludeTestServices: true })('order batches', (test) => {
 						manager.act({
 							'orders.update': [
 								{
-									target: yield* t.at('orders', order),
+									target: yield* t.target('orders', order),
 									set: {
 										groups: {
 											create: [{ sequence: 2, estimated_delivery_date: later }],
@@ -112,7 +112,7 @@ layer(shared(), { excludeTestServices: true })('order batches', (test) => {
 				yield* manager.act({
 					'orders.update': [
 						{
-							target: yield* t.at('orders', order),
+							target: yield* t.target('orders', order),
 							set: {
 								groups: {
 									create: [{ sequence: 2, estimated_delivery_date: later }],
@@ -158,7 +158,6 @@ layer(shared(), { excludeTestServices: true })('order batches', (test) => {
 
 				// 1. Atomic single-act create: SO + 2 batches + 2 lines (linked via transient `batch_sequence`)
 				const soId = committed(
-					'orders',
 					yield* manager.act({
 						'orders.create': [
 							{
@@ -197,7 +196,7 @@ layer(shared(), { excludeTestServices: true })('order batches', (test) => {
 							}
 						]
 					})
-				);
+				).of('orders').id;
 				const soGroups = (yield* manager.query({
 					order_groups: {
 						where: { order: { eq: soId } },
@@ -231,14 +230,13 @@ layer(shared(), { excludeTestServices: true })('order batches', (test) => {
 				expect(
 					yield* Effect.flip(
 						manager.act({
-							'order_groups.delete': [{ target: yield* t.at('order_groups', g1Id) }]
+							'order_groups.delete': [{ target: yield* t.target('order_groups', g1Id) }]
 						})
 					)
 				).toMatchObject({ _tag: 'ActRefused', code: 'restricted' });
 
 				// 4. Symmetric PO with 2 batches + cross-order group mismatch refusal + audited PO date lock
 				const poId = committed(
-					'orders',
 					yield* manager.act({
 						'orders.create': [
 							{
@@ -270,7 +268,7 @@ layer(shared(), { excludeTestServices: true })('order batches', (test) => {
 							}
 						]
 					})
-				);
+				).of('orders').id;
 				const poGroups = (yield* manager.query({
 					order_groups: { where: { order: { eq: poId } }, order_by: { sequence: 'asc' } }
 				})).order_groups.rows;
@@ -299,7 +297,7 @@ layer(shared(), { excludeTestServices: true })('order batches', (test) => {
 				// Deleting an empty batch succeeds
 				expect(
 					(yield* manager.act({
-						'order_groups.delete': [{ target: yield* t.at('order_groups', poG2) }]
+						'order_groups.delete': [{ target: yield* t.target('order_groups', poG2) }]
 					})).kind
 				).toBe('committed');
 
@@ -314,7 +312,7 @@ layer(shared(), { excludeTestServices: true })('order batches', (test) => {
 						return yield* admin.act({
 							'order_groups.update': [
 								{
-									target: yield* t.at('order_groups', poG1),
+									target: yield* t.target('order_groups', poG1),
 									set: { estimated_delivery_date: PlainDate.make(on) }
 								}
 							]

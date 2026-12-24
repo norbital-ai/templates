@@ -1,6 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 import { logisticsOrderGroup } from '../../../../lib/logistics.js';
-import { byOf, moved, note, noteDecision } from '../../../../lib/order-notices.js';
+import { byOf, moved, note } from '../../../../lib/order-notices.js';
 import { kingdeeEnded } from '../../../../lib/order-state.js';
 
 export default model('order_groups', {
@@ -161,14 +161,6 @@ export default model('order_groups', {
 			};
 		},
 		effect: function* (changes, ctx) {
-			if (ctx.event.kind !== 'write')
-				return yield* noteDecision(
-					ctx,
-					'edited',
-					ctx.event.records.map(({ row }) =>
-						typeof row?.['order'] === 'string' ? row['order'] : null
-					)
-				);
 			yield* note(
 				ctx,
 				byOf(ctx.actor),

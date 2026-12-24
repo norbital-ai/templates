@@ -1,17 +1,8 @@
 import { expect, it } from '@effect/vitest';
-import {
-	workspace,
-	member,
-	recordAt,
-	required,
-	recordOf,
-	pageOf,
-	nativeId,
-	idOf,
-	ofKind
-} from './workspace.js';
+import { workspace, member, recordAt, required, nativeId, idOf, ofKind } from './workspace.js';
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { Effect, Schema } from 'effect';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 import { activitySlices } from '../src/lib/activity-timeline.js';
 
 /** The fields a conversation slice reads, decoded from the kit's manifest-typed rows. */
@@ -34,8 +25,7 @@ it.live('keeps the conversation chronological while follow-ups use native task c
 		const t = yield* workspace();
 		const admin = yield* t.as(t.admin);
 		const companyResult = yield* admin.act({ 'companies.create': [{ name: 'Timeline customer' }] });
-		if (companyResult.kind !== 'committed') throw new Error(JSON.stringify(companyResult));
-		const company = recordOf(companyResult.records, 'companies').id;
+		const company = committed(companyResult).of('companies').id;
 		expect(
 			(yield* admin.act({
 				'activities.create': [
@@ -72,8 +62,7 @@ it.live('keeps the conversation chronological while follow-ups use native task c
 				}
 			]
 		});
-		if (task.kind !== 'committed') throw new Error(JSON.stringify(task));
-		const target = recordOf(task.records, 'tasks');
+		const target = committed(task).of('tasks');
 		expect(
 			(yield* admin.act({
 				'tasks.update': [
@@ -82,15 +71,12 @@ it.live('keeps the conversation chronological while follow-ups use native task c
 			})).kind
 		).toBe('committed');
 		expect(
-			pageOf(
-				yield* admin.query({
-					activities: { where: { company: { eq: company } }, order_by: { occurred_at: 'desc' } }
-				}),
-				'activities'
-			).rows.map((r) => r['subject'])
+			(yield* admin.query({
+				activities: { where: { company: { eq: company } }, order_by: { occurred_at: 'desc' } }
+			})).activities.rows.map((r) => r['subject'])
 		).toEqual(['Demo', 'Requirements', 'Email enquiry']);
 		expect(
-			pageOf(yield* admin.query({ tasks: { where: { id: { eq: target.id } } } }), 'tasks').rows[0]
+			(yield* admin.query({ tasks: { where: { id: { eq: target.id } } } })).tasks.rows[0]
 		).toMatchObject({ subject: 'Send proposal', status: 'done', company });
 	}).pipe(Effect.scoped)
 );
@@ -102,11 +88,10 @@ it.live(
 			const admin = yield* t.as(t.admin);
 			const users = [yield* member(t, ['sales', 'crm']), yield* member(t, ['sales', 'crm'])];
 			const company = yield* admin.act({ 'companies.create': [{ name: 'Slice fixture' }] });
-			if (company.kind !== 'committed') throw new Error('Missing company');
 			const projects = yield* admin.act({
 				'projects.create': [
-					{ name: 'First', company_id: recordOf(company.records, 'companies').id },
-					{ name: 'Second', company_id: recordOf(company.records, 'companies').id }
+					{ name: 'First', company_id: committed(company).of('companies').id },
+					{ name: 'Second', company_id: committed(company).of('companies').id }
 				]
 			});
 			if (projects.kind !== 'committed') throw new Error('Missing projects');
@@ -136,33 +121,33 @@ it.live(
 					{
 						subject: 'f',
 						occurred_at: Instant.make('2026-10-02T10:16:00Z'),
-						project_id: recordOf(projects.records, 'projects', 1).id
+						project_id: recordAt(
+							projects.records.filter((record) => record.model === 'projects'),
+							1
+						).id
 					}
 				].map((row) => ({
 					kind: 'message' as const,
 					source_key: 'phone',
 					source_user: recordAt(users).id,
 					thread_key: 'group',
-					project_id: recordOf(projects.records, 'projects').id,
+					project_id: committed(projects).of('projects').id,
 					...row
 				}))
 			});
 			if (created.kind !== 'committed') throw new Error('Missing messages');
 			const rows = (yield* Schema.decodeUnknownEffect(TimelineRows)(
-				pageOf(
-					yield* admin.query({
-						activities: {
-							where: {
-								id: {
-									in: created.records
-										.filter((record) => record.model === 'activities')
-										.map((record) => nativeId('activities', record.id))
-								}
+				(yield* admin.query({
+					activities: {
+						where: {
+							id: {
+								in: created.records
+									.filter((record) => record.model === 'activities')
+									.map((record) => nativeId('activities', record.id))
 							}
 						}
-					}),
-					'activities'
-				).rows
+					}
+				})).activities.rows
 			)).map((row) => ({
 				...row,
 				source_user: recordAt(users, row.subject === 'e' ? 1 : 0).id

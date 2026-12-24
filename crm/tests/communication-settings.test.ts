@@ -1,7 +1,8 @@
 import { expect, it } from '@effect/vitest';
 import { Ai, DecisionResult, type AiRequest } from '@norbital-ai/fuselage/engine';
 import { Effect, Layer, Schema, Stream } from 'effect';
-import { workspace, member, recordOf, pageOf, targetOf } from './workspace.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
+import { workspace, member } from './workspace.js';
 import { personalAccount } from './personal-fixture.js';
 
 it.live(
@@ -94,8 +95,7 @@ it.live(
 			const bob = yield* member(t, ['sales', 'crm'], { email: 'bob@example.test' });
 
 			const companyRes = yield* admin.act({ 'companies.create': [{ name: 'Acme Corp' }] });
-			if (companyRes.kind !== 'committed') throw new Error(JSON.stringify(companyRes));
-			const companyId = recordOf(companyRes.records, 'companies', 0).id;
+			const companyId = committed(companyRes).of('companies').id;
 			const projectRes = yield* admin.act({
 				'projects.create': [{ name: 'Acme Portal', company_id: companyId }]
 			});
@@ -108,7 +108,7 @@ it.live(
 			const aliceConfigured = yield* (yield* t.as(alice)).act({
 				'sys_integration.update': [
 					{
-						target: yield* targetOf(t, 'sys_integration', aliceMail),
+						target: yield* t.target('sys_integration', aliceMail),
 						set: {
 							classifier: { enabled: true, guidance: 'Prioritize deployment questions.' }
 						}
@@ -119,7 +119,7 @@ it.live(
 			const bobConfigured = yield* (yield* t.as(bob)).act({
 				'sys_integration.update': [
 					{
-						target: yield* targetOf(t, 'sys_integration', bobMail),
+						target: yield* t.target('sys_integration', bobMail),
 						set: { classifier: { enabled: false } }
 					}
 				]
@@ -164,10 +164,9 @@ it.live(
 			yield* t.settled();
 
 			// Bob's off connection synced 0 activities
-			const bobItems = pageOf(
-				yield* admin.query({ activities: { where: { source_user: { eq: bob.id } } } }),
-				'activities'
-			);
+			const bobItems = (yield* admin.query({
+				activities: { where: { source_user: { eq: bob.id } } }
+			})).activities;
 			expect(bobItems.rows).toHaveLength(0);
 
 			// Alice's second message received connection instructions AND earlier thread message as contextOnly

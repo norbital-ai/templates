@@ -4,7 +4,13 @@
  */
 import { expect, layer } from '@effect/vitest';
 import { Instant, PlainDate, type ActInput, type Id } from '@norbital-ai/fuselage';
-import { JobResult, TestWorkspace, runAutomation, type Kit } from '@norbital-ai/fuselage-cli/test';
+import {
+	committed,
+	JobResult,
+	TestWorkspace,
+	runAutomation,
+	type Kit
+} from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { fixtureId, present } from './test-runtime.js';
 
@@ -25,9 +31,6 @@ const phoneTwo = '+15550100102';
 const address = '100 Market Street, Suite 101';
 
 const desk = (t: Kit) => t.as(t.member(['operations']));
-function committed(outcome: { readonly kind: string }) {
-	if (outcome.kind !== 'committed') throw new Error(JSON.stringify(outcome));
-}
 
 const AppointmentPage = Schema.Struct({
 	appointments: Schema.Struct({
@@ -651,7 +654,7 @@ layer(
 
 				// Valid bound request against seeded QUOTE succeeds automatically
 				committed(yield* customer.act({ 'booking_requests.create': [request()] }));
-				expect((yield* t.run_due()).failed).toEqual([]);
+				yield* t.run_due();
 				const firstReq = yield* Schema.decodeUnknownEffect(
 					Schema.Struct({ booking_requests: Rows })
 				)(

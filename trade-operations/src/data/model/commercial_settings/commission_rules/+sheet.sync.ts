@@ -1,4 +1,4 @@
-import { sync, type Finding, type Json } from '@norbital-ai/fuselage';
+import { msg, sync, type Finding, type Json } from '@norbital-ai/fuselage';
 import { Result, Schema } from 'effect';
 import { commissionRuleWorkbook } from '../../../../lib/workbook.js';
 
@@ -21,9 +21,11 @@ export default sync('commission_rules', 'sheet', {
 				if (Result.isFailure(parsed)) {
 					findings.push({
 						at,
-						field: 'Parameters (JSON)',
+						field: 'parameters',
 						severity: 'refuse',
-						message: `Parameters must be a JSON array of { name, value } objects: ${parsed.failure.message}`
+						message: msg('errors.commission_rule_sheet.parameters', {
+							detail: parsed.failure.message
+						})
 					});
 					continue;
 				}

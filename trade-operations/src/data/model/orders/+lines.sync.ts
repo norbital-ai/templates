@@ -1,4 +1,4 @@
-import { sync, type Finding } from '@norbital-ai/fuselage';
+import { sync, type Finding, type NoticeMsg } from '@norbital-ai/fuselage';
 import { orderLineWorkbook } from '../../../lib/workbook.js';
 
 // The line workbook: one row per line, matched by order number and the stable line key.
@@ -38,11 +38,11 @@ export default sync('orders', 'lines', {
 		const rows: Record<string, string | number>[] = [];
 		for (const record of records) {
 			const at = Number(record.$at ?? 0);
-			const refuse = (field: string, message: string) =>
+			const refuse = (field: keyof typeof orderLineWorkbook, message: NoticeMsg) =>
 				findings.push({ at, field, severity: 'refuse', message });
 			const order = byNumber.get(record.order_number);
 			if (!order) {
-				refuse('Order number', 'No visible order has this number.');
+				refuse('order_number', 'errors.line_sheet.order_unknown');
 				continue;
 			}
 			const matches = products.rows.filter(
@@ -54,16 +54,16 @@ export default sync('orders', 'lines', {
 			const product = matches[0];
 			if (matches.length !== 1 || product === undefined) {
 				refuse(
-					'Product code',
+					'product_code',
 					matches.length === 0
-						? 'No product in this order’s ledger has this code.'
-						: 'More than one product matches this code; use its unique source number.'
+						? 'errors.line_sheet.product_unknown'
+						: 'errors.line_sheet.product_ambiguous'
 				);
 				continue;
 			}
 			const existing = lineAt(order.id, record.line_key ?? undefined);
 			if (existing && existing.product !== product.id) {
-				refuse('Product code', 'A line keeps its product; add a new line instead.');
+				refuse('product_code', 'errors.line_sheet.product_fixed');
 				continue;
 			}
 			const row: Record<string, string | number> = {

@@ -1,7 +1,7 @@
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { expect, it as test, layer } from '@effect/vitest';
 import { Effect, Result } from 'effect';
-import { Trade, committed, confirm, shared, workspace, type T } from './kit.js';
+import { Trade, confirm, shared, workspace, type T } from './kit.js';
 import {
 	LAST_WEEK,
 	NEXT_WEEK,
@@ -18,6 +18,7 @@ import {
 } from './stock-kit.js';
 import { fromKingdee, setKingdeeOrder } from './synced-kit.js';
 import { fixtureId } from './test-runtime.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 const refused = (key: string) => ({ _tag: 'ActRefused', key });
 
@@ -234,7 +235,7 @@ layer(shared({ links: null }), { excludeTestServices: true })('reserving goods',
 				yield* place(manager, '20', TODAY, { warehouse: here });
 				const remarkEdit = yield* sales.act({
 					'orders.update': [
-						{ target: yield* t.at('orders', own), set: { contract_remarks: 'Approved note' } }
+						{ target: yield* t.target('orders', own), set: { contract_remarks: 'Approved note' } }
 					]
 				});
 				if (remarkEdit.kind !== 'pending_approval') throw new Error(JSON.stringify(remarkEdit));
@@ -285,7 +286,7 @@ layer(shared({ links: null }), { excludeTestServices: true })('reserving goods',
 						.act({
 							'orders.create': [orderOf(quantity, due, { reserved: quantity, warehouse: here })]
 						})
-						.pipe(Effect.map((outcome) => committed('orders', outcome)));
+						.pipe(Effect.map((outcome) => committed(outcome).of('orders').id));
 
 				// less is wanted: what was reserved above it is let go
 				const first = yield* held('40', NEXT_WEEK);
@@ -302,7 +303,7 @@ layer(shared({ links: null }), { excludeTestServices: true })('reserving goods',
 				// its warehouse moves to another region
 				yield* as.act({
 					'orders.update': [
-						{ target: yield* t.at('orders', first), set: { warehouse: yield* east(t) } }
+						{ target: yield* t.target('orders', first), set: { warehouse: yield* east(t) } }
 					]
 				});
 				expect(yield* reservedOf(t, first)).toBe(0);
@@ -311,7 +312,7 @@ layer(shared({ links: null }), { excludeTestServices: true })('reserving goods',
 				const second = yield* held('20', NEXT_WEEK);
 				for (const archived of [true, false])
 					yield* as.act({
-						'orders.update': [{ target: yield* t.at('orders', second), set: { archived } }]
+						'orders.update': [{ target: yield* t.target('orders', second), set: { archived } }]
 					});
 				expect(yield* reservedOf(t, second)).toBe(0);
 
@@ -360,13 +361,12 @@ layer(shared({ links: null }), { excludeTestServices: true })('reserving goods',
 					...order
 				} = orderOf('40', due, { reserved: '40', warehouse: here });
 				const id = committed(
-					'orders',
 					yield* as.act({
 						'orders.create': [
 							{ ...order, lines: lines.map(({ batch_sequence: _batch, ...line }) => line) }
 						]
 					})
-				);
+				).of('orders').id;
 				expect(yield* reservedOf(t, id)).toBe(40);
 				t.clock.set('2026-10-15T00:00:30Z');
 				yield* t.run_due();

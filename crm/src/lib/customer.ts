@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { teams_holding, type Actor, type Id, type WorkspaceQuery } from '@norbital-ai/fuselage';
+import type { Id, WorkspaceQuery } from '@norbital-ai/fuselage';
 
 type Filing = { company?: Id<'companies'> | null; project_id?: Id<'projects'> | null };
 
@@ -32,17 +32,4 @@ export const projectCustomerRows = Effect.fnUntraced(function* <R>(
 		...set,
 		company: customerForProject(after, projects)
 	}));
-});
-
-/** Whether a run's starter may work the CRM: an administrator or a member of a team holding `sales` (an envoy as its linked member). */
-export const salesStarter = Effect.fnUntraced(function* (
-	trigger: { readonly kind: 'person'; readonly actor: Actor } | { readonly kind: 'system' },
-	ctx: WorkspaceQuery
-) {
-	if (trigger.kind !== 'person') return false;
-	const member = trigger.actor.kind === 'envoy' ? trigger.actor.linked : trigger.actor;
-	if (member?.kind !== 'member') return false;
-	if (member.admin) return true;
-	const salesTeams = new Set(yield* teams_holding(ctx, 'sales'));
-	return member.teams.some((id) => salesTeams.has(id));
 });

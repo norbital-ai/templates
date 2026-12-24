@@ -1,16 +1,8 @@
 import { expect, it } from '@effect/vitest';
 import { Effect } from 'effect';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 import { personalAccount } from './personal-fixture.js';
-import {
-	member,
-	nativeId,
-	pageOf,
-	recordOf,
-	required,
-	targetOf,
-	wireAct,
-	workspace
-} from './workspace.js';
+import { member, nativeId, required, wireAct, workspace } from './workspace.js';
 
 it.live(
 	'a new PIC re-queues the ignored messages from its handles, and an unrelated connection edit re-queues none',
@@ -35,12 +27,9 @@ it.live(
 			// intake files the burst once it settles
 			t.clock.advance('2s');
 			yield* t.run_due();
-			const captured = pageOf(
-				yield* admin.query({
-					activities: { where: { source_key: { eq: phone } }, order_by: { source_seq: 'asc' } }
-				}),
-				'activities'
-			).rows;
+			const captured = (yield* admin.query({
+				activities: { where: { source_key: { eq: phone } }, order_by: { source_seq: 'asc' } }
+			})).activities.rows;
 			expect(captured).toHaveLength(2);
 			const pic = nativeId('activities', required(captured[0]).id);
 			const stranger = nativeId('activities', required(captured[1]).id);
@@ -52,14 +41,14 @@ it.live(
 			};
 			yield* admin.act({
 				'activities.update': [
-					{ target: yield* targetOf(t, 'activities', pic), set: ignored },
-					{ target: yield* targetOf(t, 'activities', stranger), set: ignored }
+					{ target: yield* t.target('activities', pic), set: ignored },
+					{ target: yield* t.target('activities', stranger), set: ignored }
 				]
 			});
 			const row = (id: typeof pic) =>
 				admin
 					.query({ activities: { where: { id: { eq: id } }, limit: 1 } })
-					.pipe(Effect.map((answer) => pageOf(answer, 'activities').rows[0] ?? null));
+					.pipe(Effect.map((answer) => answer.activities.rows[0] ?? null));
 
 			// the sender becomes a PIC: its message is routed again, the stranger's stays ignored
 			const customer = yield* admin.act({ 'companies.create': [{ name: 'Replay example' }] });
@@ -69,7 +58,7 @@ it.live(
 					{
 						full_name: 'New PIC',
 						phone: '+65 8123 4577',
-						company_id: recordOf(customer.records, 'companies', 0).id
+						company_id: committed(customer).of('companies').id
 					}
 				]
 			});
@@ -79,7 +68,7 @@ it.live(
 
 			// renaming the connection leaves its classifier as it was: nothing is reconsidered
 			yield* wireAct(t, sales, 'sys_integration.update', [
-				{ target: yield* targetOf(t, 'sys_integration', phone), set: { name: 'Renamed number' } }
+				{ target: yield* t.target('sys_integration', phone), set: { name: 'Renamed number' } }
 			]);
 			yield* t.run_due();
 			expect(yield* row(stranger)).toMatchObject(ignored);

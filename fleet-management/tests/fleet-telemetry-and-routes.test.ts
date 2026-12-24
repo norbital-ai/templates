@@ -2,7 +2,7 @@ import { Effect, Option, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
-import { JobResult, type TestOptions } from '@norbital-ai/fuselage-cli/test';
+import { committed, JobResult, type TestOptions } from '@norbital-ai/fuselage-cli/test';
 import {
 	appendCompressedTrackPoint,
 	computeRouteDistanceKm,
@@ -18,7 +18,7 @@ import {
 } from '../src/lib/geo.js';
 import { computeDriverScorecard, computeTcoSummary } from '../src/lib/analytics.js';
 import { buildPodReceiptHtml } from '../src/data/model/routes/deliveries/pod-pdf.js';
-import { recordOf, rowsOf, workspace as acquireWorkspace } from './test-runtime.js';
+import { recordOf, workspace as acquireWorkspace } from './test-runtime.js';
 import { teams } from './teams.ts';
 
 const LinkRequestShape = Schema.Struct({
@@ -256,8 +256,7 @@ it.effect(
 					}
 				]
 			});
-			if (setup.kind !== 'committed') throw new Error('Setup failed');
-			const driverId = recordOf(setup.records, 'drivers').id;
+			const driverId = committed(setup).of('drivers').id;
 
 			const vehCreate = yield* dispatcher.act({
 				'vehicles.create': [
@@ -274,8 +273,7 @@ it.effect(
 					}
 				]
 			});
-			if (vehCreate.kind !== 'committed') throw new Error('Vehicle create failed');
-			let vehRef = recordOf(vehCreate.records, 'vehicles');
+			let vehRef = committed(vehCreate).of('vehicles');
 
 			// Start an active route so telemetry appends to compressed route.track
 			const rCreate = yield* dispatcher.act({
@@ -301,22 +299,15 @@ it.effect(
 					}
 				]
 			});
-			if (rCreate.kind !== 'committed') throw new Error('Route create failed');
 			const routeStart = yield* dispatcher.act({
-				'routes.update': [
-					{ target: recordOf(rCreate.records, 'routes'), set: { status: 'en_route' } }
-				]
+				'routes.update': [{ target: committed(rCreate).of('routes'), set: { status: 'en_route' } }]
 			});
-			if (routeStart.kind !== 'committed') throw new Error('Route start failed');
-			const routeId = recordOf(routeStart.records, 'routes').id;
+			const routeId = committed(routeStart).of('routes').id;
 
 			// Refresh vehicle revision after route.update synced its status onto the vehicle
-			const vFresh = rowsOf(
-				yield* dispatcher.query({
-					vehicles: { where: { id: { eq: vehRef.id } }, fields: ['revision'] }
-				}),
-				'vehicles'
-			)[0];
+			const vFresh = (yield* dispatcher.query({
+				vehicles: { where: { id: { eq: vehRef.id } }, fields: ['revision'] }
+			})).vehicles.rows[0];
 			vehRef = { id: vehRef.id, revision: Number(vFresh?.['revision']) };
 
 			// Fix 1 (08:55): outside polygon, heading 95, fuel 76, odometer 10050
@@ -336,8 +327,7 @@ it.effect(
 					}
 				]
 			});
-			if (f1.kind !== 'committed') throw new Error('Fix 1 failed');
-			vehRef = recordOf(f1.records, 'vehicles');
+			vehRef = committed(f1).of('vehicles');
 			yield* t.run_due();
 
 			// Fix 2 (08:59): enters polygon at 35.3 km/h (limit 20.3 -> critical overspeed) with odometer dip 10020 (must stay 10050) & null heading/fuel (must preserve)
@@ -357,8 +347,7 @@ it.effect(
 					}
 				]
 			});
-			if (f2.kind !== 'committed') throw new Error('Fix 2 failed');
-			vehRef = recordOf(f2.records, 'vehicles');
+			vehRef = committed(f2).of('vehicles');
 			yield* t.run_due();
 
 			// Fix 3 (09:00): exits polygon at 75.0 km/h (limit 70.0) -> DEDUPLICATES onto existing open overspeed alert (occurrence_count=2, peak 75.0)
@@ -376,8 +365,7 @@ it.effect(
 					}
 				]
 			});
-			if (f3.kind !== 'committed') throw new Error('Fix 3 failed');
-			vehRef = recordOf(f3.records, 'vehicles');
+			vehRef = committed(f3).of('vehicles');
 			yield* t.run_due();
 
 			// Stale backfill fix (08:50 < 09:00): MUST NOT overwrite newer snapshot or raise geofence alerts (no-op)
@@ -416,8 +404,7 @@ it.effect(
 					}
 				]
 			});
-			if (f4.kind !== 'committed') throw new Error('Fix 4 failed');
-			vehRef = recordOf(f4.records, 'vehicles');
+			vehRef = committed(f4).of('vehicles');
 			yield* t.run_due();
 
 			const f5 = yield* dispatcher.act({
@@ -476,7 +463,7 @@ it.effect(
 				}
 			});
 
-			const vehRow = rowsOf(state, 'vehicles')[0];
+			const vehRow = state.vehicles.rows[0];
 			expect(vehRow?.['last_ping_at']).toBe('2026-06-15T09:20:00.000Z');
 			expect(vehRow?.['heading_deg']).toBe('95.0');
 			expect(vehRow?.['odometer_km']).toBe('10063.0');
@@ -484,14 +471,14 @@ it.effect(
 			expect(vehRow?.['idle_since']).toBe('2026-06-15T09:05:00.000Z');
 			expect(vehRow?.['active_geofences']).toEqual(['SYN-POLY-SLOW']);
 
-			const routeRow = rowsOf(state, 'routes')[0];
+			const routeRow = state.routes.rows[0];
 			const trackVal = routeRow?.['track'];
 			expect(Array.isArray(trackVal) ? trackVal.length : 0).toBeGreaterThanOrEqual(3);
 			expect(routeRow?.['actual_distance_km']).toBe('63.00');
 			expect(routeRow?.['max_speed_recorded_kmh']).toBe('75.0');
 			expect(routeRow?.['idle_minutes']).toBe(15);
 
-			const alerts = rowsOf(state, 'fleet_alerts');
+			const alerts = state.fleet_alerts.rows;
 			// Overspeed deduplicated into ONE alert with occurrence_count = 2 & peak 75.0 km/h
 			const overspeedAlerts = alerts.filter((a) => a['alert_type'] === 'overspeed');
 			expect(overspeedAlerts).toHaveLength(1);
@@ -507,21 +494,11 @@ it.effect(
 			// Alert resolution lock check
 			const targetAlert = overspeedAlerts[0];
 			if (!targetAlert) throw new Error('Expected overspeed alert');
-			const alertRef = recordOf(
-				[
-					{
-						model: 'fleet_alerts',
-						id: String(targetAlert['id']),
-						revision: Number(targetAlert['revision'])
-					}
-				],
-				'fleet_alerts'
-			);
+			const alertRef = { id: targetAlert.id, revision: targetAlert.revision };
 			const resolved = yield* dispatcher.act({
 				'fleet_alerts.update': [{ target: alertRef, set: { status: 'resolved' } }]
 			});
-			if (resolved.kind !== 'committed') throw new Error('Resolve failed');
-			const resolvedRef = recordOf(resolved.records, 'fleet_alerts');
+			const resolvedRef = committed(resolved).of('fleet_alerts');
 			const lockedRefusal = yield* dispatcher
 				.act({
 					'fleet_alerts.update': [{ target: resolvedRef, set: { severity: 'info' } }]
@@ -684,8 +661,7 @@ it.effect(
 			const dispatched = yield* configAdmin.act({
 				'routes.update': [{ target: rCrane, set: { driver_id: drvOk, status: 'en_route' } }]
 			});
-			if (dispatched.kind !== 'committed') throw new Error('Valid dispatch failed');
-			const rEnRoute = recordOf(dispatched.records, 'routes');
+			const rEnRoute = committed(dispatched).of('routes');
 
 			const completed = yield* configAdmin.act({
 				'routes.update': [
@@ -695,8 +671,7 @@ it.effect(
 					}
 				]
 			});
-			if (completed.kind !== 'committed') throw new Error('Complete failed');
-			const rDone = recordOf(completed.records, 'routes');
+			const rDone = committed(completed).of('routes');
 
 			const after = yield* configAdmin.query({
 				routes: {
@@ -708,8 +683,8 @@ it.effect(
 					fields: ['status']
 				}
 			});
-			expect(rowsOf(after, 'routes')[0]?.['actual_distance_km']).toBe('28.50');
-			expect(rowsOf(after, 'vehicles')[0]?.['status']).toBe('available');
+			expect(after.routes.rows[0]?.['actual_distance_km']).toBe('28.50');
+			expect(after.vehicles.rows[0]?.['status']).toBe('available');
 
 			// Completed route lock refuses title edit
 			const locked = yield* configAdmin
@@ -739,8 +714,7 @@ it.effect(
 					}
 				]
 			});
-			if (base.kind !== 'committed') throw new Error('Base failed');
-			const vehId = recordOf(base.records, 'vehicles').id;
+			const vehId = committed(base).of('vehicles').id;
 
 			const routeRes = yield* dispatcher.act({
 				'routes.create': [
@@ -756,8 +730,7 @@ it.effect(
 					}
 				]
 			});
-			if (routeRes.kind !== 'committed') throw new Error('Route failed');
-			const routeId = recordOf(routeRes.records, 'routes').id;
+			const routeId = committed(routeRes).of('routes').id;
 
 			const dels = yield* dispatcher.act({
 				'deliveries.create': [
@@ -810,8 +783,7 @@ it.effect(
 					}
 				]
 			});
-			if (pod1.kind !== 'committed') throw new Error('POD 1 failed');
-			const d1Done = recordOf(pod1.records, 'deliveries');
+			const d1Done = committed(pod1).of('deliveries');
 
 			// Tampering with signed recipient after delivered is refused
 			const tamperRefused = yield* dispatcher
@@ -865,12 +837,12 @@ it.effect(
 					fields: ['severity', 'delivery_id', 'summary']
 				}
 			});
-			const dRows = rowsOf(podCheck, 'deliveries');
+			const dRows = podCheck.deliveries.rows;
 			expect(dRows[0]?.['pod_verification_status']).toBe('verified');
 			expect(dRows[1]?.['pod_verification_status']).toBe('off_site');
 			expect(dRows[1]?.['tracking_token']).toMatch(/^TRK-/);
 			expect(dRows[2]?.['pod_verification_status']).toBe('duplicate_photo');
-			expect(rowsOf(podCheck, 'fleet_alerts')).toHaveLength(2);
+			expect(podCheck.fleet_alerts.rows).toHaveLength(2);
 		}).pipe(Effect.scoped)
 );
 
@@ -941,8 +913,8 @@ it.effect(
 			if (infra.kind !== 'committed') throw new Error('Infra failed');
 			const gpsConnId = recordOf(infra.records, 'sys_integration', 0).id;
 			const googleConnId = recordOf(infra.records, 'sys_integration', 1).id;
-			const drvId = recordOf(infra.records, 'drivers').id;
-			const vehA = recordOf(infra.records, 'vehicles');
+			const drvId = committed(infra).of('drivers').id;
+			const vehA = committed(infra).of('vehicles');
 
 			// Route covering 08:00–09:30 for summons driver auto-attribution
 			const rRes = yield* dispatcher.act({
@@ -960,8 +932,7 @@ it.effect(
 					}
 				]
 			});
-			if (rRes.kind !== 'committed') throw new Error('Route failed');
-			const routeRef = recordOf(rRes.records, 'routes');
+			const routeRef = committed(rRes).of('routes');
 
 			// 1. Polymorphic vehicle_logs: mismatched details kind is refused
 			const mismatchedLog = yield* dispatcher
@@ -1038,16 +1009,12 @@ it.effect(
 					}
 				]
 			});
-			if (dvir.kind !== 'committed') throw new Error('DVIR failed');
-			const dvirRef = recordOf(dvir.records, 'vehicle_logs');
+			const dvirRef = committed(dvir).of('vehicle_logs');
 			yield* t.run_due();
 
-			const grounded = rowsOf(
-				yield* dispatcher.query({
-					vehicles: { where: { id: { eq: vehA.id } }, fields: ['status'] }
-				}),
-				'vehicles'
-			)[0];
+			const grounded = (yield* dispatcher.query({
+				vehicles: { where: { id: { eq: vehA.id } }, fields: ['status'] }
+			})).vehicles.rows[0];
 			expect(grounded?.['status']).toBe('maintenance');
 
 			// Close the DVIR and complete a maintenance work order -> vehicle returns to 'available' & next_service_km advances
@@ -1091,7 +1058,7 @@ it.effect(
 					fields: ['alert_type']
 				}
 			});
-			const vAfterWo = rowsOf(logsAndVeh, 'vehicles')[0];
+			const vAfterWo = logsAndVeh.vehicles.rows[0];
 			expect(vAfterWo?.['status']).toBe('available');
 			expect(vAfterWo?.['next_service_km']).toBe('35600.0');
 
@@ -1100,7 +1067,7 @@ it.effect(
 				fuel_liters: Schema.optional(Schema.Number),
 				km_per_liter: Schema.optional(Schema.Number)
 			});
-			const allLogs = rowsOf(logsAndVeh, 'vehicle_logs');
+			const allLogs = logsAndVeh.vehicle_logs.rows;
 			const secondFuel = allLogs
 				.filter((l) => l['kind'] === 'fuel')
 				.map((l) => Option.getOrNull(Schema.decodeUnknownOption(FuelDetailsShape)(l['details'])))
@@ -1110,7 +1077,7 @@ it.effect(
 			expect(incidentLog?.['driver_id']).toBe(drvId);
 			expect(incidentLog?.['route_id']).toBe(routeRef.id);
 
-			const alertTypes = rowsOf(logsAndVeh, 'fleet_alerts').map((a) => a['alert_type']);
+			const alertTypes = logsAndVeh.fleet_alerts.rows.map((a) => a['alert_type']);
 			expect(alertTypes).toContain('fuel_anomaly');
 			expect(alertTypes).toContain('safety_defect');
 
@@ -1175,15 +1142,12 @@ it.effect(
 			expect(readRes.pages).toBeGreaterThanOrEqual(1);
 			yield* t.run_due();
 
-			const afterPopulated = rowsOf(
-				yield* viewer.query({
-					vehicles: {
-						where: { id: { eq: vehA.id } },
-						fields: ['revision', 'last_ping_at', 'odometer_km']
-					}
-				}),
-				'vehicles'
-			)[0];
+			const afterPopulated = (yield* viewer.query({
+				vehicles: {
+					where: { id: { eq: vehA.id } },
+					fields: ['revision', 'last_ping_at', 'odometer_km']
+				}
+			})).vehicles.rows[0];
 			expect(afterPopulated?.['last_ping_at']).toBe('2026-06-15T08:56:00.000Z');
 			expect(afterPopulated?.['odometer_km']).toBe('20612.0');
 
@@ -1191,12 +1155,9 @@ it.effect(
 			yield* t.syncs.read('vehicles.sync.transponder', { instance: gpsConnId });
 			yield* t.run_due();
 
-			const afterStationary = rowsOf(
-				yield* viewer.query({
-					vehicles: { where: { id: { eq: vehA.id } }, fields: ['revision', 'last_ping_at'] }
-				}),
-				'vehicles'
-			)[0];
+			const afterStationary = (yield* viewer.query({
+				vehicles: { where: { id: { eq: vehA.id } }, fields: ['revision', 'last_ping_at'] }
+			})).vehicles.rows[0];
 			// Stationary heartbeat suppressed: revision & last_ping_at stayed unchanged while cursor advanced
 			expect(afterStationary?.['revision']).toBe(afterPopulated?.['revision']);
 			expect(afterStationary?.['last_ping_at']).toBe('2026-06-15T08:56:00.000Z');
@@ -1261,12 +1222,9 @@ it.effect(
 			expect(goodImport.kind).toBe('committed');
 			yield* t.run_due();
 
-			const afterCsvVeh = rowsOf(
-				yield* viewer.query({
-					vehicles: { where: { id: { eq: vehA.id } }, fields: ['last_ping_at', 'fuel_pct'] }
-				}),
-				'vehicles'
-			)[0];
+			const afterCsvVeh = (yield* viewer.query({
+				vehicles: { where: { id: { eq: vehA.id } }, fields: ['last_ping_at', 'fuel_pct'] }
+			})).vehicles.rows[0];
 			expect(afterCsvVeh?.['last_ping_at']).toBe('2026-06-15T08:58:00.000Z');
 			expect(afterCsvVeh?.['fuel_pct']).toBe('70.0');
 
@@ -1274,15 +1232,12 @@ it.effect(
 			const healthJob = yield* dispatcher.run('check_fleet_health', {}, JobResult);
 			expect(healthJob.kind).toBe('committed');
 			yield* t.run_due();
-			const complianceAlerts = rowsOf(
-				yield* viewer.query({
-					fleet_alerts: {
-						where: { alert_type: { eq: 'compliance_expiry' } },
-						fields: ['summary']
-					}
-				}),
-				'fleet_alerts'
-			);
+			const complianceAlerts = (yield* viewer.query({
+				fleet_alerts: {
+					where: { alert_type: { eq: 'compliance_expiry' } },
+					fields: ['summary']
+				}
+			})).fleet_alerts.rows;
 			expect(complianceAlerts.length).toBeGreaterThanOrEqual(2);
 		}).pipe(Effect.scoped)
 );
@@ -1373,20 +1328,15 @@ it.effect(
 
 			// 09:34:59Z is before the 5min grain bucket (09:35:00Z): nothing fires yet
 			t.clock.set('2026-06-15T09:34:59.000Z');
-			const beforeBucket = yield* t.run_due();
-			expect(beforeBucket.failed).toHaveLength(0);
-			const alertsBefore = rowsOf(
-				yield* configAdmin.query({
-					fleet_alerts: { where: { alert_type: { eq: 'offline' } }, fields: ['vehicle_id'] }
-				}),
-				'fleet_alerts'
-			);
+			yield* t.run_due();
+			const alertsBefore = (yield* configAdmin.query({
+				fleet_alerts: { where: { alert_type: { eq: 'offline' } }, fields: ['vehicle_id'] }
+			})).fleet_alerts.rows;
 			expect(alertsBefore).toHaveLength(0);
 
 			// 09:35:00Z: single coalesced run marks both v1 and v2 offline
 			t.clock.set('2026-06-15T09:35:00.000Z');
-			const atBucket = yield* t.run_due();
-			expect(atBucket.failed).toHaveLength(0);
+			yield* t.run_due();
 
 			const timeRuns = yield* t.db.rows(Schema.Struct({ id: Schema.String }), {
 				text: "SELECT id FROM sys_run WHERE automation = 'check_fleet_health' AND cause = 'time'",
@@ -1404,15 +1354,13 @@ it.effect(
 					fields: ['vehicle_id', 'severity', 'summary']
 				}
 			});
-			const byReg = new Map(
-				rowsOf(after, 'vehicles').map((r) => [String(r['registration_no']), r])
-			);
+			const byReg = new Map(after.vehicles.rows.map((r) => [String(r['registration_no']), r]));
 			expect(byReg.get('LIVE-1')?.['status']).toBe('offline');
 			expect(byReg.get('LIVE-1')?.['current_speed_kmh']).toBe('0.0');
 			expect(byReg.get('LIVE-2')?.['status']).toBe('offline');
 			expect(byReg.get('LIVE-3')?.['status']).toBe('stopped');
 
-			const offlineAlerts = rowsOf(after, 'fleet_alerts');
+			const offlineAlerts = after.fleet_alerts.rows;
 			expect(offlineAlerts).toHaveLength(2);
 			expect(offlineAlerts.map((a) => a['vehicle_id']).sort()).toEqual([v1.id, v2.id].sort());
 
@@ -1477,54 +1425,41 @@ it.effect(
 					}
 				]
 			});
-			if (setup.kind !== 'committed') throw new Error('Schedule setup failed');
-			const drvId = recordOf(setup.records, 'drivers').id;
+			const drvId = committed(setup).of('drivers').id;
 			const vSvc = recordOf(setup.records, 'vehicles', 0);
 			const vIns = recordOf(setup.records, 'vehicles', 1);
 			const vTax = recordOf(setup.records, 'vehicles', 2);
 			const vInsp = recordOf(setup.records, 'vehicles', 3);
 			let vOdo = recordOf(setup.records, 'vehicles', 4);
 
-			const initialDue = yield* t.run_due();
-			expect(initialDue.failed).toHaveLength(0);
+			yield* t.run_due();
 			expect(
-				rowsOf(
-					yield* configAdmin.query({ fleet_alerts: { fields: ['alert_type'] } }),
-					'fleet_alerts'
-				)
+				(yield* configAdmin.query({ fleet_alerts: { fields: ['alert_type'] } })).fleet_alerts.rows
 			).toHaveLength(0);
 
 			// 1. Odometer write trigger: non-odometer update does not alert; advancing within 500km does
 			const noteEdit = yield* configAdmin.act({
 				'vehicles.update': [{ target: vOdo, set: { notes: 'Checked tyres' } }]
 			});
-			if (noteEdit.kind !== 'committed') throw new Error('Note edit failed');
-			vOdo = recordOf(noteEdit.records, 'vehicles');
+			vOdo = committed(noteEdit).of('vehicles');
 			yield* t.run_due();
 			expect(
-				rowsOf(
-					yield* configAdmin.query({
-						fleet_alerts: { where: { vehicle_id: { eq: vOdo.id } }, fields: ['alert_type'] }
-					}),
-					'fleet_alerts'
-				)
+				(yield* configAdmin.query({
+					fleet_alerts: { where: { vehicle_id: { eq: vOdo.id } }, fields: ['alert_type'] }
+				})).fleet_alerts.rows
 			).toHaveLength(0);
 
 			const odoAdvance = yield* configAdmin.act({
 				'vehicles.update': [{ target: vOdo, set: { odometer_km: '14600.0' } }]
 			});
 			if (odoAdvance.kind !== 'committed') throw new Error('Odometer update failed');
-			const odoDue = yield* t.run_due();
-			expect(odoDue.failed).toHaveLength(0);
-			const odoAlerts = rowsOf(
-				yield* configAdmin.query({
-					fleet_alerts: {
-						where: { vehicle_id: { eq: vOdo.id }, alert_type: { eq: 'maintenance_due' } },
-						fields: ['severity', 'summary']
-					}
-				}),
-				'fleet_alerts'
-			);
+			yield* t.run_due();
+			const odoAlerts = (yield* configAdmin.query({
+				fleet_alerts: {
+					where: { vehicle_id: { eq: vOdo.id }, alert_type: { eq: 'maintenance_due' } },
+					fields: ['severity', 'summary']
+				}
+			})).fleet_alerts.rows;
 			expect(odoAlerts).toHaveLength(1);
 			expect(odoAlerts[0]?.['severity']).toBe('warning');
 			expect(String(odoAlerts[0]?.['summary'])).toContain('14600.0/15000.0 km');
@@ -1533,25 +1468,19 @@ it.effect(
 			t.clock.set('2026-06-16T22:59:00.000Z');
 			yield* t.run_due();
 			expect(
-				rowsOf(
-					yield* configAdmin.query({
-						fleet_alerts: { where: { vehicle_id: { eq: vSvc.id } }, fields: ['alert_type'] }
-					}),
-					'fleet_alerts'
-				)
+				(yield* configAdmin.query({
+					fleet_alerts: { where: { vehicle_id: { eq: vSvc.id } }, fields: ['alert_type'] }
+				})).fleet_alerts.rows
 			).toHaveLength(0);
 
 			t.clock.set('2026-06-16T23:00:00.000Z');
 			yield* t.run_due();
-			const svcAlerts = rowsOf(
-				yield* configAdmin.query({
-					fleet_alerts: {
-						where: { vehicle_id: { eq: vSvc.id }, alert_type: { eq: 'maintenance_due' } },
-						fields: ['severity', 'summary']
-					}
-				}),
-				'fleet_alerts'
-			);
+			const svcAlerts = (yield* configAdmin.query({
+				fleet_alerts: {
+					where: { vehicle_id: { eq: vSvc.id }, alert_type: { eq: 'maintenance_due' } },
+					fields: ['severity', 'summary']
+				}
+			})).fleet_alerts.rows;
 			expect(svcAlerts).toHaveLength(1);
 			expect(svcAlerts[0]?.['severity']).toBe('warning');
 			expect(String(svcAlerts[0]?.['summary'])).toContain('service date 2026-07-01');
@@ -1559,15 +1488,12 @@ it.effect(
 			// 3. insurance_expiry (-30d at 07:00 SGT = 2026-06-19T23:00:00.000Z)
 			t.clock.set('2026-06-19T23:00:00.000Z');
 			yield* t.run_due();
-			const insWarn = rowsOf(
-				yield* configAdmin.query({
-					fleet_alerts: {
-						where: { vehicle_id: { eq: vIns.id }, alert_type: { eq: 'compliance_expiry' } },
-						fields: ['revision', 'severity', 'summary']
-					}
-				}),
-				'fleet_alerts'
-			);
+			const insWarn = (yield* configAdmin.query({
+				fleet_alerts: {
+					where: { vehicle_id: { eq: vIns.id }, alert_type: { eq: 'compliance_expiry' } },
+					fields: ['revision', 'severity', 'summary']
+				}
+			})).fleet_alerts.rows;
 			expect(insWarn).toHaveLength(1);
 			expect(insWarn[0]?.['severity']).toBe('warning');
 			expect(String(insWarn[0]?.['summary'])).toContain('Insurance due 2026-07-20');
@@ -1575,16 +1501,7 @@ it.effect(
 			// Resolve the 30-day warning without renewing so the +1d expired rung raises critical
 			const insWarnRow = insWarn[0];
 			if (!insWarnRow) throw new Error('Expected insurance warning alert');
-			const insAlertRef = recordOf(
-				[
-					{
-						model: 'fleet_alerts',
-						id: String(insWarnRow['id']),
-						revision: Number(insWarnRow['revision'])
-					}
-				],
-				'fleet_alerts'
-			);
+			const insAlertRef = { id: insWarnRow.id, revision: insWarnRow.revision };
 			const resolveIns = yield* configAdmin.act({
 				'fleet_alerts.update': [{ target: insAlertRef, set: { status: 'resolved' } }]
 			});
@@ -1593,15 +1510,12 @@ it.effect(
 			// 4. road_tax_expiry (-30d at 07:00 SGT = 2026-06-24T23:00:00.000Z)
 			t.clock.set('2026-06-24T23:00:00.000Z');
 			yield* t.run_due();
-			const taxAlerts = rowsOf(
-				yield* configAdmin.query({
-					fleet_alerts: {
-						where: { vehicle_id: { eq: vTax.id }, alert_type: { eq: 'compliance_expiry' } },
-						fields: ['severity', 'summary']
-					}
-				}),
-				'fleet_alerts'
-			);
+			const taxAlerts = (yield* configAdmin.query({
+				fleet_alerts: {
+					where: { vehicle_id: { eq: vTax.id }, alert_type: { eq: 'compliance_expiry' } },
+					fields: ['severity', 'summary']
+				}
+			})).fleet_alerts.rows;
 			expect(taxAlerts).toHaveLength(1);
 			expect(taxAlerts[0]?.['severity']).toBe('warning');
 			expect(String(taxAlerts[0]?.['summary'])).toContain('Road tax due 2026-07-25');
@@ -1609,15 +1523,12 @@ it.effect(
 			// 5. inspection_expiry (-30d at 07:00 SGT = 2026-06-27T23:00:00.000Z)
 			t.clock.set('2026-06-27T23:00:00.000Z');
 			yield* t.run_due();
-			const inspAlerts = rowsOf(
-				yield* configAdmin.query({
-					fleet_alerts: {
-						where: { vehicle_id: { eq: vInsp.id }, alert_type: { eq: 'compliance_expiry' } },
-						fields: ['severity', 'summary']
-					}
-				}),
-				'fleet_alerts'
-			);
+			const inspAlerts = (yield* configAdmin.query({
+				fleet_alerts: {
+					where: { vehicle_id: { eq: vInsp.id }, alert_type: { eq: 'compliance_expiry' } },
+					fields: ['severity', 'summary']
+				}
+			})).fleet_alerts.rows;
 			expect(inspAlerts).toHaveLength(1);
 			expect(inspAlerts[0]?.['severity']).toBe('warning');
 			expect(String(inspAlerts[0]?.['summary'])).toContain('Inspection due 2026-07-28');
@@ -1625,37 +1536,30 @@ it.effect(
 			// 6. drivers.license_expiry (-30d at 07:00 SGT = 2026-06-29T23:00:00.000Z)
 			t.clock.set('2026-06-29T23:00:00.000Z');
 			yield* t.run_due();
-			const drvAlerts = rowsOf(
-				yield* configAdmin.query({
-					fleet_alerts: {
-						where: { driver_id: { eq: drvId }, alert_type: { eq: 'compliance_expiry' } },
-						fields: ['severity', 'summary']
-					}
-				}),
-				'fleet_alerts'
-			);
+			const drvAlerts = (yield* configAdmin.query({
+				fleet_alerts: {
+					where: { driver_id: { eq: drvId }, alert_type: { eq: 'compliance_expiry' } },
+					fields: ['severity', 'summary']
+				}
+			})).fleet_alerts.rows;
 			expect(drvAlerts).toHaveLength(1);
 			expect(drvAlerts[0]?.['severity']).toBe('warning');
 			expect(String(drvAlerts[0]?.['summary'])).toContain('license expiring 2026-07-30');
 
 			// 7. insurance_expiry +1d expired rung (07:00 SGT on 2026-07-21 = 2026-07-20T23:00:00.000Z)
 			t.clock.set('2026-07-20T23:00:00.000Z');
-			const expiredDue = yield* t.run_due();
-			expect(expiredDue.failed).toHaveLength(0);
-			const insCritical = rowsOf(
-				yield* configAdmin.query({
-					fleet_alerts: {
-						where: {
-							vehicle_id: { eq: vIns.id },
-							driver_id: { is_null: true },
-							alert_type: { eq: 'compliance_expiry' },
-							status: { eq: 'open' }
-						},
-						fields: ['severity', 'summary']
-					}
-				}),
-				'fleet_alerts'
-			);
+			yield* t.run_due();
+			const insCritical = (yield* configAdmin.query({
+				fleet_alerts: {
+					where: {
+						vehicle_id: { eq: vIns.id },
+						driver_id: { is_null: true },
+						alert_type: { eq: 'compliance_expiry' },
+						status: { eq: 'open' }
+					},
+					fields: ['severity', 'summary']
+				}
+			})).fleet_alerts.rows;
 			expect(insCritical).toHaveLength(1);
 			expect(insCritical[0]?.['severity']).toBe('critical');
 			expect(String(insCritical[0]?.['summary'])).toContain('Insurance expired 2026-07-20');

@@ -6,17 +6,15 @@ import { Schema, Effect } from 'effect';
  * never the review ledgers; the review automation writes one transition each.
  */
 import { expect, it } from '@effect/vitest';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 import {
-	committed,
 	CONTRACTOR,
 	CONTROLLER,
 	filePhoto,
 	filesAndAi,
 	person,
-	rootRows,
 	rows,
 	siteWithJob,
-	target,
 	workspace
 } from './kit.ts';
 import { fixtureId } from './test-runtime.js';
@@ -30,13 +28,12 @@ it.live(
 			const theirs = yield* siteWithJob(t);
 			const as = yield* t.as(me);
 			expect(
-				rootRows(
-					yield* as.query({ job_assignments: { output: 'contractor', limit: 50 } }),
-					'job_assignments'
-				).map((r) => r.id)
+				(yield* as.query({
+					job_assignments: { output: 'contractor', limit: 50 }
+				})).job_assignments.rows.map((r) => r.id)
 			).toEqual([mine.job]);
 			expect(
-				rootRows(yield* as.query({ sites: { output: 'contractor', limit: 50 } }), 'sites').map(
+				(yield* as.query({ sites: { output: 'contractor', limit: 50 } })).sites.rows.map(
 					(r) => r.id
 				)
 			).toEqual([mine.site]);
@@ -53,10 +50,8 @@ it.live(
 					]
 				})
 			);
-			const sites = rootRows(
-				yield* as.query({ sites: { output: 'contractor', job_assignments: {} } }),
-				'sites'
-			);
+			const sites = (yield* as.query({ sites: { output: 'contractor', job_assignments: {} } }))
+				.sites.rows;
 			expect(
 				sites.map((r) =>
 					Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ id: Schema.String })))(
@@ -75,7 +70,7 @@ it.live(
 				yield* as.act({
 					'job_assignments.update': [
 						{
-							target: yield* target(t, 'job_assignments', mine.job),
+							target: yield* t.target('job_assignments', mine.job),
 							set: { status: 'completed', summary: 'Installed' }
 						}
 					]
@@ -94,7 +89,7 @@ it.live(
 					as.act({
 						'job_assignments.update': [
 							{
-								target: yield* target(t, 'job_assignments', theirs.job),
+								target: yield* t.target('job_assignments', theirs.job),
 								set: { status: 'completed' }
 							}
 						]
@@ -105,7 +100,7 @@ it.live(
 				yield* Effect.flip(
 					as.act({
 						'job_assignments.update': [
-							{ target: yield* target(t, 'job_assignments', mine.job), set: { title: 'Renamed' } }
+							{ target: yield* t.target('job_assignments', mine.job), set: { title: 'Renamed' } }
 						]
 					})
 				)
@@ -118,7 +113,7 @@ it.live('the review stamps an unchecked job once, and fills a photo’s facts on
 		const { job } = yield* siteWithJob(t);
 		const review = yield* t.as(t.member(['suspicion_review_automation']));
 		const stamp = Effect.fnUntraced(function* () {
-			const at = yield* target(t, 'job_assignments', job);
+			const at = yield* t.target('job_assignments', job);
 			const acts: ActInput<'job_assignments.update'> = [
 				{ target: at, set: { suspicion_checked_at: Instant.make('2026-09-25T10:00:00.000Z') } }
 			];
@@ -130,7 +125,7 @@ it.live('the review stamps an unchecked job once, and fills a photo’s facts on
 			yield* Effect.flip(
 				review.act({
 					'job_assignments.update': [
-						{ target: yield* target(t, 'job_assignments', job), set: { status: 'completed' } }
+						{ target: yield* t.target('job_assignments', job), set: { status: 'completed' } }
 					]
 				})
 			)
@@ -183,17 +178,14 @@ it.live('a contractor files photos on their own jobs only, and no messages', () 
 			{ job_assignment_id: mine.job },
 			{ job_assignment_id: mine.job }
 		]);
-		const contractorPhotos = rootRows(
-			yield* as.query({
-				photo_evidence: {
-					output: 'contractor',
-					where: { job_assignment_id: { eq: mine.job } },
-					fields: ['photo', 'created_at', 'source'],
-					order_by: 'created_at'
-				}
-			}),
-			'photo_evidence'
-		);
+		const contractorPhotos = (yield* as.query({
+			photo_evidence: {
+				output: 'contractor',
+				where: { job_assignment_id: { eq: mine.job } },
+				fields: ['photo', 'created_at', 'source'],
+				order_by: 'created_at'
+			}
+		})).photo_evidence.rows;
 		expect(contractorPhotos).toHaveLength(3);
 		expect(contractorPhotos.every((p) => p['source'] != null && p['photo'] != null)).toBe(true);
 		// messages are the WhatsApp envoy's to file, on any job
@@ -228,7 +220,7 @@ it.live('a photo moves pending, claimed, then inspected with exactly its facts, 
 		type PhotoUpdate = Extract<ActInput<'photo_evidence.update'>, readonly unknown[]>[number];
 		const move = Effect.fnUntraced(function* (set: PhotoUpdate['set']) {
 			return yield* review.act({
-				'photo_evidence.update': [{ target: yield* target(t, 'photo_evidence', photo), set }]
+				'photo_evidence.update': [{ target: yield* t.target('photo_evidence', photo), set }]
 			});
 		});
 		const vector = Array.from({ length: 256 }, (_, i) => (i === 0 ? 1 : 0));

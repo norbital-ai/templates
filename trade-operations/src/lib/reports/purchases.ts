@@ -1,7 +1,7 @@
 // What was bought, line by line, as it was ordered: with the duty and import VAT Kingdee's own list shares out.
 import { BigDecimal, Effect } from 'effect';
-import type { ReadAnswer } from '@norbital-ai/fuselage';
-import { currencyDigits, fixedDecimal } from '../purchase-listing.js';
+import { Decimal, type ReadAnswer } from '@norbital-ai/fuselage';
+import { currencyDigits } from '../purchase-listing.js';
 import { readOrderLines, readOrdersOfKingdee } from './orders.js';
 import { readAllPages, readRelatedKeys, type ReportReader } from './reader.js';
 import type { TradeDays } from './trade.js';
@@ -41,7 +41,7 @@ const entryLines = (
 ) =>
 	periods.flatMap((period) => {
 		const digits = currencyDigits(period.currency);
-		const money = (value: BigDecimal.BigDecimal) => fixedDecimal(value, digits);
+		const money = (value: BigDecimal.BigDecimal) => Decimal.text(value, digits);
 		return period.entries.flatMap((entry): TradeLine[] => {
 			if (from !== null && (entry.ordered_on < from || entry.ordered_on > to)) return [];
 			const order = held.get(`${period.source}:${entry.order_id}`);
@@ -66,7 +66,7 @@ const entryLines = (
 					tax: line?.tax ?? null,
 					total: entry.amount ?? null,
 					moved_qty: entry.received_qty,
-					unmoved_qty: fixedDecimal(
+					unmoved_qty: Decimal.text(
 						BigDecimal.subtract(decimal(entry.quantity), decimal(entry.received_qty)),
 						3
 					),

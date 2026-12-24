@@ -154,7 +154,10 @@ it.live(
 				Effect.gen(function* () {
 					return yield* configurator.act({
 						'commercial_settings.update': [
-							{ target: yield* t.at('commercial_settings', SETTINGS), set: { product_hidden_when } }
+							{
+								target: yield* t.target('commercial_settings', SETTINGS),
+								set: { product_hidden_when }
+							}
 						]
 					});
 				});

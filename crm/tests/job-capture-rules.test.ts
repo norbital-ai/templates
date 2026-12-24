@@ -1,6 +1,7 @@
 import { expect, it } from '@effect/vitest';
-import { workspace, member, required, recordOf, pageOf, targetOf, nativeId } from './workspace.js';
+import { workspace, member, required, nativeId } from './workspace.js';
 import { Effect, Schema } from 'effect';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 import { scriptedDecision } from './model.js';
 import { personalAccount } from './personal-fixture.js';
 it.live('reconsiders captured job messages after rule edits but preserves manual filing', () =>
@@ -8,13 +9,11 @@ it.live('reconsiders captured job messages after rule edits but preserves manual
 		const t = yield* workspace({ ports: scriptedDecision([]).ports });
 		const admin = yield* t.as(t.admin);
 		const customer = yield* admin.act({ 'companies.create': [{ name: 'Example' }] });
-		if (customer.kind !== 'committed') throw new Error(JSON.stringify(customer));
-		const company = recordOf(customer.records, 'companies', 0).id;
+		const company = committed(customer).of('companies').id;
 		const job = yield* admin.act({
 			'projects.create': [{ name: 'Delivery', company_id: company }]
 		});
-		if (job.kind !== 'committed') throw new Error(JSON.stringify(job));
-		const project = recordOf(job.records, 'projects', 0).id;
+		const project = committed(job).of('projects').id;
 		yield* admin.act({
 			'contacts.create': [
 				{
@@ -41,22 +40,19 @@ it.live('reconsiders captured job messages after rule edits but preserves manual
 		// reactive sync_messages captures both messages into activities once the burst settles (2 s)
 		t.clock.advance('2s');
 		yield* t.run_due();
-		const captured = pageOf(
-			yield* admin.query({
-				activities: {
-					where: { source_key: { eq: phone } },
-					order_by: { source_seq: 'asc' }
-				}
-			}),
-			'activities'
-		).rows;
+		const captured = (yield* admin.query({
+			activities: {
+				where: { source_key: { eq: phone } },
+				order_by: { source_seq: 'asc' }
+			}
+		})).activities.rows;
 		expect(captured).toHaveLength(2);
 		const firstId = nativeId('activities', required(captured[0]).id);
 		const secondId = nativeId('activities', required(captured[1]).id);
 		yield* admin.act({
 			'activities.update': [
 				{
-					target: yield* targetOf(t, 'activities', firstId),
+					target: yield* t.target('activities', firstId),
 					set: {
 						project_id: project,
 						classification: 'useful',
@@ -71,16 +67,16 @@ it.live('reconsiders captured job messages after rule edits but preserves manual
 			{ activities: [secondId], company, project },
 			Schema.Unknown
 		);
-		const before = yield* targetOf(t, 'activities', firstId);
+		const before = yield* t.target('activities', firstId);
 		yield* admin.act({
 			'projects.update': [
 				{
-					target: yield* targetOf(t, 'projects', project),
+					target: yield* t.target('projects', project),
 					set: { capture_rules: 'Only capture delivery confirmations.' }
 				}
 			]
 		});
-		expect((yield* t.run_due()).failed).toEqual([]);
+		yield* t.run_due();
 		// The rules rearm the activity before its classifier runs again.
 		const next = before.revision + 1;
 		const revisions = yield* admin.history('activities', firstId, { at: { revision: next } });
@@ -91,20 +87,16 @@ it.live('reconsiders captured job messages after rule edits but preserves manual
 			reason: 'The customer’s jobs changed. Automatic classification will retry.'
 		});
 		expect(
-			pageOf(
-				yield* admin.query({ activities: { where: { id: { eq: firstId } }, limit: 1 } }),
-				'activities'
-			).rows[0] ?? null
+			(yield* admin.query({ activities: { where: { id: { eq: firstId } }, limit: 1 } })).activities
+				.rows[0] ?? null
 		).toMatchObject({
 			classification: 'useful',
 			classified_by: 'hard_filter',
 			project_id: project
 		});
 		expect(
-			pageOf(
-				yield* admin.query({ activities: { where: { id: { eq: secondId } }, limit: 1 } }),
-				'activities'
-			).rows[0] ?? null
+			(yield* admin.query({ activities: { where: { id: { eq: secondId } }, limit: 1 } })).activities
+				.rows[0] ?? null
 		).toMatchObject({
 			classification: 'useful',
 			classified_by: 'manual',

@@ -76,6 +76,8 @@ export default automation({
 	batch: '0s',
 	policies: ['dispatch_automation'],
 	concurrency: { max: 1 },
+	// a write beside this run's reads refuses its next refresh: read again, or the openings are never refreshed
+	retry: { attempts: 5, backoff: '1s' },
 	run: function* (_, ctx) {
 		let next = Infinity;
 		const remember = (starts: readonly string[]) => {

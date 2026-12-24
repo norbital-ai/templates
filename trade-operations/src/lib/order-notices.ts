@@ -4,7 +4,6 @@
 // what was noted off the list, which tells each person everything others did, in one notice for each kind of action. One save writes an order, its
 // batches and its lines apart, and Kingdee's reads bring them in one after another: they are told as one.
 import {
-	id_of,
 	msg,
 	type Actor,
 	type AutomationCtx,
@@ -12,7 +11,7 @@ import {
 	type Id,
 	type Row
 } from '@norbital-ai/fuselage';
-import { Effect, Schema } from 'effect';
+import { Effect } from 'effect';
 import { orderLogisticsTargets } from './logistics.js';
 import { displayUnit, qtyToDisplay } from './unit-display.js';
 
@@ -70,33 +69,6 @@ export const note = Effect.fnUntraced(function* (
 			facts: [...facts]
 		}))
 	});
-});
-
-const isMember = Schema.is(id_of('sys_user'));
-/**
- * An approval that lets a change stand has two people behind it: whoever asked and whoever decided. The save itself is
- * noted in the name of one of them only (the asker's for a new order or an edit, the decider's for a delete), so both
- * are noted here as having taken part in the orders it was of, and neither hears of it.
- */
-export const noteDecision = Effect.fnUntraced(function* (
-	ctx: Pick<EffectCtx, 'schedule' | 'event' | 'actor'>,
-	action: OrderAction,
-	orders: readonly (string | null | undefined)[]
-) {
-	const { event } = ctx;
-	if (event.kind !== 'approval' || event.move !== 'approve' || !event.done) return;
-	const subjects = [...new Set(orders.flatMap((order) => order ?? []))];
-	const people = new Set(
-		[byOf(ctx.actor), event.requester].flatMap((person) =>
-			person !== null && isMember(person) ? [person] : []
-		)
-	);
-	for (const by of people)
-		yield* note(
-			ctx,
-			by,
-			subjects.map((subject) => ({ action, order: null, subject, silent: true }))
-		);
 });
 
 /** A quantity as a notice writes it. Every recipient reads the same list, so its units are the trade's own. */

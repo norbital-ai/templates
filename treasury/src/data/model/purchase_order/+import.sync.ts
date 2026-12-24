@@ -1,4 +1,4 @@
-import { sync, type Finding, type SyncRow } from '@norbital-ai/fuselage';
+import { msg, sync, type Finding, type NoticeMsg, type SyncRow } from '@norbital-ai/fuselage';
 import { paymentDay } from '../../../lib/purchasing.js';
 
 const key = (value: string) => value.trim().toLowerCase();
@@ -44,18 +44,18 @@ export default sync('purchase_order', 'import', {
 		const rows: (Omit<SyncRow<'purchase_order'>, '$id' | '$version'> & { readonly $at: number })[] =
 			[];
 		for (const rec of records) {
-			const refuse = (field: string, message: string) =>
+			const refuse = (field: string, message: NoticeMsg) =>
 				findings.push({ at: rec.$at, field, message, severity: 'refuse' });
 			const po_number = rec.po_number.trim();
 			const named = rec.supplier?.trim() ?? '';
 			const supplier = named === '' ? null : partners.get(key(named));
-			if (po_number === '') refuse('po_number', 'PO number is required.');
+			if (po_number === '') refuse('po_number', 'errors.po_import_number_required');
 			else if (taken.has(po_number))
-				refuse('po_number', `PO number "${po_number}" is already in the book or this file.`);
+				refuse('po_number', msg('errors.po_import_number_taken', { po_number }));
 			else if (supplier === undefined)
-				refuse('supplier', `No business partner is named "${named}".`);
+				refuse('supplier', msg('errors.po_import_supplier_unknown', { name: named }));
 			else if (!paymentDay(rec.payment_date ?? null))
-				refuse('payment_date', 'A payment date is a Tuesday (urgent) or a Friday.');
+				refuse('payment_date', 'errors.po_import_payment_day');
 			else
 				rows.push({
 					$at: rec.$at,

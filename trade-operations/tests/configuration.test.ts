@@ -3,8 +3,9 @@ import { Effect, Exit } from 'effect';
 import { expect, layer } from '@effect/vitest';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { direct } from './synced-kit.js';
-import { committed, SETTINGS, shared, Trade } from './kit.js';
+import { SETTINGS, shared, Trade } from './kit.js';
 import { sourceFixture } from './source-fixture.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 const metadata = sourceFixture(() => ({}));
 /** The `SELECT TOP 0` probes the ledger was asked, and whether it lets them read the stock. */
 const probes: { readonly reads: string[]; canReadStock: boolean } = {
@@ -68,7 +69,7 @@ layer(
 						as.act({
 							'commercial_settings.update': [
 								{
-									target: yield* t.at('commercial_settings', SETTINGS),
+									target: yield* t.target('commercial_settings', SETTINGS),
 									set: { stock_fresh_minutes: 21 }
 								}
 							]
@@ -76,27 +77,25 @@ layer(
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 				committed(
-					'commercial_settings',
 					yield* as.act({
 						'commercial_settings.update': [
 							{
-								target: yield* t.at('commercial_settings', SETTINGS),
+								target: yield* t.target('commercial_settings', SETTINGS),
 								set: { floor_rule: 'refuse' }
 							}
 						]
 					})
-				);
+				).of('commercial_settings');
 				committed(
-					'commercial_settings',
 					yield* (yield* t.as(t.admin)).act({
 						'commercial_settings.update': [
 							{
-								target: yield* t.at('commercial_settings', SETTINGS),
+								target: yield* t.target('commercial_settings', SETTINGS),
 								set: { stock_fresh_minutes: 21 }
 							}
 						]
 					})
-				);
+				).of('commercial_settings');
 				expect(
 					(yield* as.query({ commercial_settings: {} })).commercial_settings.rows
 				).toMatchObject([
@@ -109,13 +108,12 @@ layer(
 			const t = yield* Trade;
 			const kingdee = fixtureId('sys_integration', 'kingdee');
 			committed(
-				'sys_integration',
 				yield* (yield* t.as(t.admin)).act({
 					'sys_integration.update': [
 						{ target: { id: kingdee }, set: { configuration: { maxWindowMinutes: 20 } } }
 					]
 				})
-			);
+			).of('sys_integration');
 			for (const team of ['configuration', 'sales'] as const)
 				expect(
 					yield* Effect.flip(

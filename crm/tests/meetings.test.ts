@@ -1,16 +1,8 @@
-import {
-	recordOf,
-	required,
-	runRows,
-	sharedWorkspace,
-	pageOf,
-	targetOf,
-	nativeId
-} from './workspace.js';
+import { required, runRows, sharedWorkspace, nativeId } from './workspace.js';
 import { DateTime, Effect, Layer, Schema } from 'effect';
 import { Convert, Port } from '@norbital-ai/fuselage/engine';
 import { FacilityFailure, type Unavailable } from '@norbital-ai/fuselage/errors';
-import { TestWorkspace, type Kit, JobResult } from '@norbital-ai/fuselage-cli/test';
+import { committed, TestWorkspace, type Kit, JobResult } from '@norbital-ai/fuselage-cli/test';
 import { Instant, PlainDate, type Id } from '@norbital-ai/fuselage';
 /**
  * A meeting's recording is transcribed by the host's ingest (Norbital Convert; a fake here), each separated voice becomes a speaker to
@@ -32,27 +24,22 @@ const meeting = Effect.fnUntraced(function* (t: Kit) {
 			{ kind: 'meeting', subject: 'Kickoff', happened_on: PlainDate.make('2026-10-01') }
 		]
 	});
-	if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
-	const id = recordOf(created.records, 'activities', 0).id;
+	const id = committed(created).of('activities').id;
 	const recorded = yield* admin.act({
 		'meeting_recordings.create': [{ meeting: id, audio: upload.output }]
 	});
-	if (recorded.kind !== 'committed') throw new Error(JSON.stringify(recorded));
-	return { id, recording: recordOf(recorded.records, 'meeting_recordings', 0).id };
+	return { id, recording: committed(recorded).of('meeting_recordings').id };
 });
 const recordingOf = Effect.fnUntraced(function* (t: Kit, id: Id<'meeting_recordings'>) {
 	const admin = yield* t.as(t.admin);
 	return (
-		pageOf(
-			yield* admin.query({
-				meeting_recordings: {
-					where: { id: { eq: id } },
-					limit: 1,
-					speakers: { fields: ['label', 'name', 'contact', 'voice_enrolled_at'] }
-				}
-			}),
-			'meeting_recordings'
-		).rows[0] ?? null
+		(yield* admin.query({
+			meeting_recordings: {
+				where: { id: { eq: id } },
+				limit: 1,
+				speakers: { fields: ['label', 'name', 'contact', 'voice_enrolled_at'] }
+			}
+		})).meeting_recordings.rows[0] ?? null
 	);
 });
 
@@ -138,23 +125,19 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z', ports }), { excludeTestServ
 					const row = yield* recordingOf(t, recording);
 					expect(row).toMatchObject({ transcription: 'done' });
 					expect(required(row)['segments']).toHaveLength(3);
-					const speakers = pageOf(
-						yield* admin.query({
-							meeting_speakers: { where: { meeting: { eq: id } }, order_by: { label: 'asc' } }
-						}),
-						'meeting_speakers'
-					);
+					const speakers = (yield* admin.query({
+						meeting_speakers: { where: { meeting: { eq: id } }, order_by: { label: 'asc' } }
+					})).meeting_speakers;
 					expect(speakers.rows.map((s) => s['label'])).toEqual(['S1', 'S2']);
 					// the attendee behind S2 is named, and the notes use the name
 					const s2 = required(speakers.rows.find((s) => s['label'] === 'S2'));
 					const person = yield* admin.act({ 'contacts.create': [{ full_name: 'Aaron Lim' }] });
-					if (person.kind !== 'committed') throw new Error(JSON.stringify(person));
-					const contact = recordOf(person.records, 'contacts').id;
+					const contact = committed(person).of('contacts').id;
 					const voice = Array.from({ length: 512 }, (_, i) => (i === 0 ? 1 : 0));
 					yield* admin.act({
 						'contacts.update': [
 							{
-								target: yield* targetOf(t, 'contacts', contact),
+								target: yield* t.target('contacts', contact),
 								set: {
 									voice_embedding: voice,
 									voice_samples: 1,
@@ -167,11 +150,7 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z', ports }), { excludeTestServ
 						(yield* admin.act({
 							'meeting_speakers.update': [
 								{
-									target: yield* targetOf(
-										t,
-										'meeting_speakers',
-										nativeId('meeting_speakers', s2.id)
-									),
+									target: yield* t.target('meeting_speakers', nativeId('meeting_speakers', s2.id)),
 									set: {
 										name: 'Aaron Lim',
 										contact,
@@ -190,17 +169,11 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z', ports }), { excludeTestServ
 					]);
 					expect(model.prompts.at(-1)).toContain('Aaron Lim: Yes. I will send');
 					const noted =
-						pageOf(
-							yield* admin.query({
-								activities: { where: { id: { eq: id } }, fields: ['notes'], limit: 1 }
-							}),
-							'activities'
-						).rows[0] ?? null;
+						(yield* admin.query({
+							activities: { where: { id: { eq: id } }, fields: ['notes'], limit: 1 }
+						})).activities.rows[0] ?? null;
 					expect(String(noted?.['notes'])).toContain('## Decisions\n\n- Sign the SOW next week');
-					const actions = pageOf(
-						yield* admin.query({ tasks: { where: { meeting: { eq: id } } } }),
-						'tasks'
-					);
+					const actions = (yield* admin.query({ tasks: { where: { meeting: { eq: id } } } })).tasks;
 					expect(actions.rows.map((f) => [f['subject'], f['due_on']])).toEqual([
 						['Send the timetable', '2026-10-04']
 					]);
@@ -218,7 +191,7 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z', ports }), { excludeTestServ
 					yield* admin.act({
 						'meeting_recordings.update': [
 							{
-								target: yield* targetOf(t, 'meeting_recordings', recording),
+								target: yield* t.target('meeting_recordings', recording),
 								set: { audio: replacement.output }
 							}
 						]
@@ -240,10 +213,8 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z', ports }), { excludeTestServ
 					]);
 					expect(replacedSpeakers[0]?.id).not.toBe(speakers.rows[0]?.id);
 					expect(
-						pageOf(
-							yield* admin.query({ contacts: { where: { id: { eq: contact } }, limit: 1 } }),
-							'contacts'
-						).rows[0] ?? null
+						(yield* admin.query({ contacts: { where: { id: { eq: contact } }, limit: 1 } }))
+							.contacts.rows[0] ?? null
 					).toMatchObject({
 						voice_samples: 1,
 						voice_embedding: voice
@@ -270,7 +241,7 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z', ports }), { excludeTestServ
 				yield* admin.act({
 					'meeting_recordings.update': [
 						{
-							target: yield* targetOf(t, 'meeting_recordings', recording),
+							target: yield* t.target('meeting_recordings', recording),
 							set: { transcription: 'pending', transcription_error: null }
 						}
 					]
@@ -305,16 +276,12 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z', ports }), { excludeTestServ
 						}
 					]
 				});
-				if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
-				const recordings = pageOf(
-					yield* admin.query({
-						meeting_recordings: {
-							where: { meeting: { eq: recordOf(created.records, 'activities').id } },
-							fields: ['title']
-						}
-					}),
-					'meeting_recordings'
-				).rows;
+				const recordings = (yield* admin.query({
+					meeting_recordings: {
+						where: { meeting: { eq: committed(created).of('activities').id } },
+						fields: ['title']
+					}
+				})).meeting_recordings.rows;
 				expect(recordings.map((row) => row['title'])).toEqual(['call.m4a']);
 				yield* t.run_due();
 				// creating it queued its transcription

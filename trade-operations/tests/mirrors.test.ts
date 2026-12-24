@@ -3,7 +3,8 @@ import { Effect } from 'effect';
 import { direct } from './synced-kit.js';
 import { businessRows } from './business-source.js';
 import { expect, layer } from '@effect/vitest';
-import { committed, confirm, shared, Trade, PRODUCT, NET30 } from './kit.js';
+import { confirm, shared, Trade, PRODUCT, NET30 } from './kit.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 const now = '2026-10-10T00:00:00Z';
 
@@ -71,7 +72,6 @@ layer(shared(), { excludeTestServices: true })('source-owned masters', (test) =>
 					})).products.rows
 				);
 				const order = committed(
-					'orders',
 					yield* as.act({
 						'orders.create': [
 							{
@@ -82,9 +82,8 @@ layer(shared(), { excludeTestServices: true })('source-owned masters', (test) =>
 							}
 						]
 					})
-				);
+				).of('orders').id;
 				committed(
-					'order_lines',
 					yield* as.act({
 						'order_lines.create': [
 							{
@@ -97,7 +96,7 @@ layer(shared(), { excludeTestServices: true })('source-owned masters', (test) =>
 							}
 						]
 					})
-				);
+				).of('order_lines');
 				yield* confirm(t, order);
 				const confirmed = (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } }))
 					.orders.rows[0];

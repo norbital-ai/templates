@@ -1,6 +1,7 @@
 // The deliveries, receipts, returns, invoices and credit notes of each order, audited or not, as its own page lists them.
 import { BigDecimal, Effect } from 'effect';
 import {
+	Decimal,
 	sha256_hex,
 	type Id,
 	type InstanceId,
@@ -10,7 +11,7 @@ import {
 	type SyncCtx
 } from '@norbital-ai/fuselage';
 import { stepRange } from '../../lib/period.js';
-import { currencyDigits, fixedDecimal } from '../../lib/purchase-listing.js';
+import { currencyDigits } from '../../lib/purchase-listing.js';
 import { bills, directionsOf, type Direction } from './bills.js';
 import {
 	kingdeeSettlementRules,
@@ -290,7 +291,7 @@ export function documentRows(
 				unit: line.unit,
 				lot_number,
 				delivery,
-				quantity: fixedDecimal(sum(r.decimal('quantity'), before?.quantity), 3),
+				quantity: Decimal.text(sum(r.decimal('quantity'), before?.quantity), 3),
 				net_amount: net === null ? null : BigDecimal.format(sum(net, before?.net_amount))
 			});
 		}
@@ -313,7 +314,7 @@ export function documentRows(
 							status: statusOf(head),
 							issued_on,
 							due_on: dueOn(direction, kind, issued_on, own, rules),
-							total: kind === 'invoice' ? fixedDecimal(total, currencyDigits(currency)) : null,
+							total: kind === 'invoice' ? Decimal.text(total, currencyDigits(currency)) : null,
 							employee: nullableText(head, 'employee'),
 							items: [...items.values()]
 						}

@@ -2,16 +2,7 @@ import { expect, it } from '@effect/vitest';
 import { Context, Effect, Schema } from 'effect';
 import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, JobResult } from '@norbital-ai/fuselage-cli/test';
-import {
-	workspaceServices,
-	member,
-	recordAt,
-	recordOf,
-	nativeId,
-	pageOf,
-	targetOf,
-	connectedAccount
-} from './workspace.js';
+import { workspaceServices, member, recordAt, nativeId, connectedAccount } from './workspace.js';
 
 it.live('reaches owed reminders after a page of already-reminded follow-ups', () =>
 	Effect.gen(function* () {
@@ -51,7 +42,7 @@ it.live('reaches owed reminders after a page of already-reminded follow-ups', ()
 		const renamed = yield* admin.act({
 			'tasks.update': [
 				{
-					target: yield* targetOf(t, 'tasks', owed),
+					target: yield* t.target('tasks', owed),
 					set: { subject: 'Final row', reminder: 'none' }
 				}
 			]
@@ -66,16 +57,13 @@ it.live('reaches owed reminders after a page of already-reminded follow-ups', ()
 			)(recordAt(sent).message)
 		).toMatchObject({ subject: 'Due tomorrow: Final row', to: ['owner@example.test'] });
 		// only the owed row past the first page moved: the 500 already reminded stay as they were
-		const reminded = pageOf(
-			yield* admin.query({
-				tasks: { where: { reminded_at: { is_null: false } }, fields: ['reminder'], limit: 10 }
-			}),
-			'tasks'
-		).rows;
+		const reminded = (yield* admin.query({
+			tasks: { where: { reminded_at: { is_null: false } }, fields: ['reminder'], limit: 10 }
+		})).tasks.rows;
 		expect(reminded.map((row) => row.id)).toEqual([owed]);
 		expect(
-			pageOf(yield* admin.query({ tasks: { where: { id: { eq: owed } }, limit: 1 } }), 'tasks')
-				.rows[0] ?? null
+			(yield* admin.query({ tasks: { where: { id: { eq: owed } }, limit: 1 } })).tasks.rows[0] ??
+				null
 		).toMatchObject({
 			reminder: 'before',
 			reminded_at: '2026-10-01T01:00:00.000Z'

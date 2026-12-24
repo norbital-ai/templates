@@ -10,19 +10,9 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { expect, layer } from '@effect/vitest';
 import { Files, Port, type Json } from '@norbital-ai/fuselage/engine';
-import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
+import { committed, TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Instant, type Id } from '@norbital-ai/fuselage';
-import {
-	committed,
-	CONTROLLER,
-	rootRows,
-	scriptedAi,
-	rows,
-	shared,
-	siteWithJob,
-	target,
-	type T
-} from './kit.ts';
+import { CONTROLLER, scriptedAi, rows, shared, siteWithJob, type T } from './kit.ts';
 import { fixtureId } from './test-runtime.js';
 const JPEG = readFileSync('tests/fixtures/photo-evidence.jpg');
 /** Bytes the host's image decoder cannot read. */
@@ -137,19 +127,16 @@ layer(scripted)('suspicion review', (it) => {
 				expect(calls.unreadable_reads).toBe(1);
 				// the suspicion panel's evidence query surfaces both flagged photos and failed/unreadable photos
 				const controller = yield* t.as(t.member(CONTROLLER));
-				const evidenceRows = rootRows(
-					yield* controller.query({
-						photo_evidence: {
-							where: {
-								job_assignment_id: { eq: job },
-								or: [{ flags: { ne: [] } }, { inspection: { eq: 'failed' } }]
-							},
-							fields: ['photo', 'flags', 'inspection', 'inspection_failure_reason'],
-							limit: 250
-						}
-					}),
-					'photo_evidence'
-				);
+				const evidenceRows = (yield* controller.query({
+					photo_evidence: {
+						where: {
+							job_assignment_id: { eq: job },
+							or: [{ flags: { ne: [] } }, { inspection: { eq: 'failed' } }]
+						},
+						fields: ['photo', 'flags', 'inspection', 'inspection_failure_reason'],
+						limit: 250
+					}
+				})).photo_evidence.rows;
 				expect(evidenceRows.map((row) => row.id).sort()).toEqual([photo, failed].sort());
 				expect(evidenceRows.find((row) => row.id === failed)).toMatchObject({
 					inspection: 'failed',
@@ -170,7 +157,7 @@ layer(scripted)('suspicion review', (it) => {
 					yield* (yield* t.as(t.member(CONTROLLER))).act({
 						'job_assignments.update': [
 							{
-								target: yield* target(t, 'job_assignments', job),
+								target: yield* t.target('job_assignments', job),
 								set: { summary: 'Installed two bars' }
 							}
 						]
@@ -203,7 +190,7 @@ layer(scripted)('suspicion review', (it) => {
 					yield* (yield* t.as(t.member(CONTROLLER))).act({
 						'job_assignments.update': [
 							{
-								target: yield* target(t, 'job_assignments', job),
+								target: yield* t.target('job_assignments', job),
 								set: {
 									summary: 'Installed',
 									communication_logs: {

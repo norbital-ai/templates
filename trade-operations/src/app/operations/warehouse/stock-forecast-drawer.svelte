@@ -47,7 +47,7 @@
 		type Uncounted
 	} from '../../../lib/projection.js';
 	import { knownThrough } from '../../../lib/past-orders.js';
-	import { addDays, toBaseQty } from '../../../lib/quantities.js';
+	import { toBaseQty } from '../../../lib/quantities.js';
 	import { qtyToDisplay } from '../../../lib/unit-display.js';
 	import {
 		pastDaysRead,
@@ -100,7 +100,7 @@
 	const historyRead = $derived(
 		ctx.catalog?.stock_balance_history
 			? ctx.query(
-					pastDaysRead(addDays(today, -BOOK_DAYS - 1), today, {
+					pastDaysRead(PlainDate.addDays(today, -BOOK_DAYS - 1), today, {
 						source: product.source_id,
 						product: product.$id
 					})
@@ -242,7 +242,7 @@
 	 * The lines of orders the reader may not read are one row a day, by how many they are, where they stand last.
 	 */
 	const sheet = $derived.by(() => {
-		const until = horizon === 'all' ? null : addDays(today, Number(horizon));
+		const until = horizon === 'all' ? null : PlainDate.addDays(today, Number(horizon));
 		type Entry = {
 			readonly $id: string;
 			/** Its own, or what it shares with the lines of others told with it on one row. */

@@ -1,19 +1,10 @@
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
-import { expect } from '@effect/vitest';
 import { Context, Effect, Layer, Schema } from 'effect';
 import { feeds } from '../src/integration/kingdee/connection-status.js';
 import { businessRows } from './business-source.js';
-import {
-	CUSTOMER,
-	NET30,
-	PRODUCT,
-	SUPPLIER,
-	committed,
-	confirm,
-	workspace,
-	type T
-} from './kit.js';
+import { CUSTOMER, NET30, PRODUCT, SUPPLIER, confirm, workspace, type T } from './kit.js';
 import { fixtureId } from './test-runtime.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 // The host binds no Kingdee link in these workspaces (`links: null`): what Kingdee says is written as its reads would
 // write it, and no read of a ledger that is not there runs and fails each time the clock passes one.
@@ -57,13 +48,7 @@ export const listener = Effect.fnUntraced(function* (
 		})).map(({ id }) => id)
 	);
 	return Effect.gen(function* () {
-		const { failed } = yield* t.run_due();
-		// the ledger's own reads have nothing to read from here
-		expect(
-			failed.filter(({ automation }) =>
-				/^(warnings|order_notices|note_order_changes)$/.test(automation)
-			)
-		).toEqual([]);
+		yield* t.run_due();
 		const rows = (yield* t.db.rows(Notice, {
 			text: `SELECT id, member, title, body, recipient #>> '{i18n,title,key}' AS key,
 				coalesce((recipient ->> 'email')::boolean, false) AS email, link ->> 'id' AS "order"
@@ -135,7 +120,6 @@ const order = (
 		const admin = yield* t.as(t.admin);
 		const on = PlainDate.unsafe(due);
 		return committed(
-			'orders',
 			yield* admin.act({
 				'orders.create': [
 					{
@@ -160,7 +144,7 @@ const order = (
 					}
 				]
 			})
-		);
+		).of('orders').id;
 	});
 export const sell = (
 	t: T,

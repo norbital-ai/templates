@@ -14,13 +14,10 @@ export default automation({
 			order_changes: { fields: ['revision'], order_by: { created_at: 'asc' }, limit: 5000 }
 		});
 		if (order_changes.rows.length > 0)
-			yield* ctx.act(
-				{
-					'order_changes.delete': order_changes.rows.map(({ id, revision }) => ({
-						target: { id, revision }
-					}))
-				},
-				{ key: `${ctx.trigger.id}:tell` }
-			);
+			yield* ctx.act({
+				'order_changes.delete': order_changes.rows.map(({ id, revision }) => ({
+					target: { id, revision }
+				}))
+			});
 	}
 });

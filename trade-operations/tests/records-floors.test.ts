@@ -2,8 +2,9 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { expect, layer } from '@effect/vitest';
 import { floorFor, scopedFloors, orderFloorsRead } from '../src/lib/commercial.js';
-import { committed, CUSTOMER, NET30, PRODUCT, shared, Trade } from './kit.js';
+import { CUSTOMER, NET30, PRODUCT, shared, Trade } from './kit.js';
 import { fixtureId } from './test-runtime.js';
+import { committed } from '@norbital-ai/fuselage-cli/test';
 
 // The floor book is read in SQL, not whole: per product, only the newest floor on or before each order's date. The
 // scoped read prices the NORTH region, the act the WEST one, so neither test reads the other's floors.
@@ -30,7 +31,6 @@ layer(shared(), { excludeTestServices: true })('pricing floors', (test) => {
 					tax_inclusive: false
 				});
 				committed(
-					'pricing_floors',
 					yield* as.act({
 						'pricing_floors.create': [
 							floor('NORTH', 'SGD', '2026-06-01', '1'),
@@ -44,7 +44,7 @@ layer(shared(), { excludeTestServices: true })('pricing floors', (test) => {
 							floor('NORTH', 'USD', '2026-08-10', '9')
 						]
 					})
-				);
+				).of('pricing_floors');
 				const scope = (on: string) => ({
 					currency: 'SGD' as const,
 					group_code: 'NORTH',
@@ -102,11 +102,10 @@ layer(shared(), { excludeTestServices: true })('pricing floors', (test) => {
 				tax_inclusive: false
 			});
 			committed(
-				'pricing_floors',
 				yield* as.act({
 					'pricing_floors.create': [price('2026-08-01', '1'), price('2026-09-06', '2')]
 				})
-			);
+			).of('pricing_floors');
 			// twelve sales orders of one line each, dated 1 to 12 September, in one act
 			const created = yield* as.act({
 				'orders.create': Array.from({ length: 12 }, (_, index) => ({
@@ -139,13 +138,12 @@ layer(shared(), { excludeTestServices: true })('pricing floors', (test) => {
 				.toSorted((a, b) => String(a.order?.ordered_on).localeCompare(String(b.order?.ordered_on)))
 				.map(({ id }) => id);
 			expect(lines).toHaveLength(12);
-			const targets = yield* Effect.forEach(lines, (line) => t.at('order_lines', line));
+			const targets = yield* Effect.forEach(lines, (line) => t.target('order_lines', line));
 			committed(
-				'order_lines',
 				yield* as.act({
 					'order_lines.update': targets.map((target) => ({ target, set: { quantity: '12' } }))
 				})
-			);
+			).of('order_lines');
 			const { order_lines } = yield* as.query({
 				order_lines: { where: { id: { in: lines } }, fields: ['floor_on'] }
 			});

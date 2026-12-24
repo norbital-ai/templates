@@ -1,9 +1,9 @@
-import { automation, msg } from '@norbital-ai/fuselage';
+import { Decimal, automation, msg } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect, Hash } from 'effect';
 import { moneyFirst } from '../lib/contract-terms.js';
 import { listed, orderTitles, staffOf, titleFields } from '../lib/order-notices.js';
 import { datedBefore } from '../lib/past-orders.js';
-import { currencyDigits, fixedDecimal } from '../lib/purchase-listing.js';
+import { currencyDigits } from '../lib/purchase-listing.js';
 import { accountsRead, agedAccounts, agedEntries } from '../lib/reports/accounts.js';
 import { decimal } from '../lib/reports/trade-line.js';
 import { stockAvailability, stockAvailabilityRead } from '../lib/stock-availability.js';
@@ -116,7 +116,7 @@ export default automation({
 		};
 		if (!morning) {
 			yield* tell('changed', changed);
-			yield* remember(ctx, changed.memory, trigger.id);
+			yield* remember(ctx, changed.memory);
 			return;
 		}
 
@@ -142,7 +142,7 @@ export default automation({
 				output: 'schedule',
 				as_of: 'approved',
 				where: { reserved: { gt: '0' }, ...datedBefore(today) },
-				fields: ['revision'],
+				fields: ['revision', 'order'],
 				limit: 10_000
 			}
 		});
@@ -197,7 +197,7 @@ export default automation({
 							terms: order.payment_terms.name,
 							total: order.total ?? '0',
 							// a line's share still to go out, of what the line comes to
-							open: fixedDecimal(
+							open: Decimal.text(
 								BigDecimal.sumAll(
 									open.map((line) =>
 										BigDecimal.multiply(
@@ -262,18 +262,23 @@ export default automation({
 				link: { path: '/app/operations/warehouse/stock?tab=stock' },
 				once: `${trigger.id}:old_stock`
 			});
-		yield* remember(ctx, [...changed.memory, unreceived, unpaid, old], trigger.id);
+		yield* remember(ctx, [...changed.memory, unreceived, unpaid, old]);
 
-		const clear = lapsed.rows.filter((row) => !row.$approval);
+		// a line waiting for approval, or one of an order that is, takes no write but its request's: it goes once decided
+		const { orders: theirs } = yield* ctx.query({
+			orders: {
+				where: { id: { in: [...new Set(lapsed.rows.map(({ order }) => order))] } },
+				fields: ['revision']
+			}
+		});
+		const waiting = new Set(theirs.rows.flatMap((order) => (order.$approval ? [order.id] : [])));
+		const clear = lapsed.rows.filter((row) => !row.$approval && !waiting.has(row.order));
 		if (clear.length > 0)
-			yield* ctx.act(
-				{
-					'order_lines.update': clear.map(({ id, revision }) => ({
-						target: { id, revision },
-						set: { reserved: '0' }
-					}))
-				},
-				{ key: `${trigger.id}:clear` }
-			);
+			yield* ctx.act({
+				'order_lines.update': clear.map(({ id, revision }) => ({
+					target: { id, revision },
+					set: { reserved: '0' }
+				}))
+			});
 	}
 });

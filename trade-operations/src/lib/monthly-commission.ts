@@ -1,5 +1,5 @@
-import { PlainDate, type Id, type ReadAnswer, type Row } from '@norbital-ai/fuselage';
-import { BigDecimal, DateTime, Duration, Effect } from 'effect';
+import { Decimal, PlainDate, type Id, type ReadAnswer, type Row } from '@norbital-ai/fuselage';
+import { BigDecimal, DateTime, Effect } from 'effect';
 import { receiptPortions } from './commission-cash.js';
 import { floorFields } from './commercial.js';
 import {
@@ -8,7 +8,7 @@ import {
 	type CommissionRule
 } from './commission-expressions.js';
 import { firstOfMonth } from './period.js';
-import { currencyDigits, fixedDecimal } from './purchase-listing.js';
+import { currencyDigits } from './purchase-listing.js';
 import {
 	commissionFactFields,
 	commissionLines,
@@ -20,7 +20,6 @@ import {
 	type ReportOrder
 } from './reports/commission.js';
 import { readNamed, reportPages, ReportRowsChanged, type ReportReader } from './reports/reader.js';
-import { addDays } from './quantities.js';
 
 /** A rule paid by `thirty_days` counts money that arrives within this many days of the invoice. */
 const PAID_WITHIN_DAYS = 30;
@@ -60,7 +59,9 @@ export const lastDayToPay = (
 	{ paid_by }: Pick<CommissionRule, 'paid_by'>,
 	invoice: { readonly issued_on: PlainDate; readonly due_on: PlainDate | null }
 ): PlainDate | null =>
-	paid_by === 'thirty_days' ? addDays(invoice.issued_on, PAID_WITHIN_DAYS) : invoice.due_on;
+	paid_by === 'thirty_days'
+		? PlainDate.addDays(invoice.issued_on, PAID_WITHIN_DAYS)
+		: invoice.due_on;
 /** The money came in time: by the day it arrived, not the day it was matched to the invoice. */
 const paidInTime = (
 	payment: Pick<Payment, 'settled_on' | 'received_on'>,
@@ -192,7 +193,7 @@ export function commissionReceipts(input: CommissionInput): readonly CommissionL
 			const told = ({ payment, amount }: (typeof parts)[number]) => ({
 				...said(payment, amount),
 				...line,
-				days_to_pay: daysFrom(fact.dated_on, payment.received_on ?? payment.settled_on)
+				days_to_pay: PlainDate.diffDays(payment.received_on ?? payment.settled_on, fact.dated_on)
 			});
 			const [priced] = fact.order_line === null ? [] : commissionLines(order, input.book, [fact]);
 			const worked = {
@@ -223,7 +224,7 @@ export function commissionReceipts(input: CommissionInput): readonly CommissionL
 						...worked,
 						status: 'ineligible',
 						reason: 'paid_late',
-						amount: fixedDecimal(BigDecimal.fromBigInt(0n), digits)
+						amount: Decimal.text(BigDecimal.fromBigInt(0n), digits)
 					});
 				else if (priced === undefined || portions === null)
 					found.push({
@@ -247,15 +248,13 @@ export function commissionReceipts(input: CommissionInput): readonly CommissionL
 						...(priced.reason === 'ineligible'
 							? { status: 'ineligible' as const, reason: 'not_eligible' as const }
 							: { status: 'earned' as const, reason: null }),
-						amount: fixedDecimal(portions[at] ?? BigDecimal.fromBigInt(0n), digits)
+						amount: Decimal.text(portions[at] ?? BigDecimal.fromBigInt(0n), digits)
 					});
 			}
 		}
 	}
 	return found;
 }
-const daysFrom = (from: PlainDate, to: PlainDate) =>
-	Duration.toDays(DateTime.distance(DateTime.makeUnsafe(from), DateTime.makeUnsafe(to)));
 const UNKNOWN_LINE = {
 	invoiced_on: null,
 	due_on: null,
@@ -354,7 +353,7 @@ export function commissionRows(
 			owner_name: names.get(owner) ?? '—',
 			currency,
 			invoices,
-			amount: fixedDecimal(amount, currencyDigits(currency)),
+			amount: Decimal.text(amount, currencyDigits(currency)),
 			unresolved
 		}))
 		.sort(

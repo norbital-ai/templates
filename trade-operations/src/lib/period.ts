@@ -1,6 +1,5 @@
 import { PlainDate } from '@norbital-ai/fuselage';
 import { DateTime, Schema } from 'effect';
-import { addDays } from './quantities.js';
 
 /** The first day of `day`'s month, or of the month `shift` months from it. */
 export const firstOfMonth = (day: PlainDate, shift = 0) =>
@@ -10,7 +9,7 @@ export const firstOfMonth = (day: PlainDate, shift = 0) =>
 		)
 	);
 const monday = (day: PlainDate) =>
-	addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
+	PlainDate.addDays(day, -((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7));
 
 /** How long a period is: a list or report steps through its days by one of these. */
 export const steps = ['day', 'week', 'month', 'year'] as const;
@@ -19,9 +18,9 @@ export type PeriodStep = (typeof steps)[number];
 export function stepRange(step: PeriodStep, on: PlainDate) {
 	switch (step) {
 		case 'day':
-			return { from: on, until: addDays(on, 1) };
+			return { from: on, until: PlainDate.addDays(on, 1) };
 		case 'week':
-			return { from: monday(on), until: addDays(monday(on), 7) };
+			return { from: monday(on), until: PlainDate.addDays(monday(on), 7) };
 		case 'month':
 			return { from: firstOfMonth(on), until: firstOfMonth(on, 1) };
 		case 'year':
@@ -53,6 +52,6 @@ export function shiftPeriod(period: Period, today: PlainDate, by: -1 | 1): Perio
 	const held = stepRange(period.step, period.on ?? today);
 	return {
 		...period,
-		on: by < 0 ? stepRange(period.step, addDays(held.from, -1)).from : held.until
+		on: by < 0 ? stepRange(period.step, PlainDate.addDays(held.from, -1)).from : held.until
 	};
 }

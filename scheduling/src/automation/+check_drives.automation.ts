@@ -80,25 +80,32 @@ export default automation({
 		if (
 			ctx.trigger.kind === 'system' &&
 			ctx.trigger.cause === 'write' &&
-			ctx.trigger.model === 'sys_integration' &&
 			ctx.trigger.overflow !== true
 		) {
-			const { rows } = (yield* ctx.query({
-				sys_integration: {
-					where: {
-						id: { in: ctx.trigger.records },
-						integration: { eq: 'google_routes' },
-						active: { eq: true },
-						owner: { is_null: true }
-					},
-					fields: ['id'],
-					limit: 1
-				}
-			})).sys_integration;
-			if (rows.length === 0) return;
+			const { changes } = ctx.trigger;
+			const connections = changes.flatMap((change) =>
+				change.model === 'sys_integration' ? [change.id] : []
+			);
+			// connections alone changed: only the workspace's Google Routes connection moves a drive time
+			if (connections.length === changes.length) {
+				const { rows } = (yield* ctx.query({
+					sys_integration: {
+						where: {
+							id: { in: connections },
+							integration: { eq: 'google_routes' },
+							active: { eq: true },
+							owner: { is_null: true }
+						},
+						fields: ['id'],
+						limit: 1
+					}
+				})).sys_integration;
+				if (rows.length === 0) return;
+			}
 		}
 		const now = DateTime.makeUnsafe(ctx.now);
-		const { booking_horizon_days, buffer_minutes } = yield* settingsOf(ctx);
+		const settings = yield* settingsOf(ctx);
+		const { booking_horizon_days, buffer_minutes } = settings;
 		const horizon = DateTime.add(now, { days: booking_horizon_days });
 		const until = toInstant(horizon);
 		const pool = yield* loadPool(ctx, ctx.now, until);
@@ -188,7 +195,7 @@ export default automation({
 				)
 			);
 		} else {
-			yield* optimise(ctx, { ...pool, drive }).pipe(
+			yield* optimise(ctx, settings, { ...pool, drive }).pipe(
 				Effect.catchTag('ActConflict', (error) => Effect.logWarning(error))
 			);
 		}
