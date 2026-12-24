@@ -3,10 +3,11 @@
 // is written against.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { DateTime, Effect } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { idOf } from '../../src/lib/reads.ts';
+import { books } from '../books.ts';
 import { pay } from '../pay_kit.ts';
 import {
 	RESIGNED,
@@ -22,7 +23,9 @@ import {
 	leaveCreate,
 	storedQuery,
 	packTerms,
-	withParameters
+	withParameters,
+	Company,
+	type Stage
 } from '../kit.ts';
 
 const NOW = '2026-11-20T02:00:00.000Z';
@@ -56,7 +59,7 @@ const dates = (from: string, count: number) =>
 	Array.from({ length: count }, (_, index) =>
 		DateTime.formatIsoDate(DateTime.add(DateTime.makeUnsafe(from), { days: index }))
 	);
-const take = (t: Kit, code: string, days: readonly string[]) =>
+const take = (t: Stage, code: string, days: readonly string[]) =>
 	t.as(t.admin).pipe(
 		Effect.flatMap((caller) =>
 			caller.act({
@@ -72,7 +75,7 @@ const take = (t: Kit, code: string, days: readonly string[]) =>
 		)
 	);
 /** How many leave entries the workspace holds. */
-const entries = (t: Kit) =>
+const entries = (t: Stage) =>
 	storedQuery(t, { leave_catalog_entry: { fields: ['id'], limit: 10 } }).pipe(
 		Effect.map(({ leave_catalog_entry }) => leave_catalog_entry.rows.length)
 	);
@@ -140,12 +143,12 @@ describe('an unpaid-leave entry', () => {
 			(day) => ![0, 6].includes(DateTime.getPartUtc(DateTime.makeUnsafe(day), 'weekDay'))
 		);
 	const nine = working(dates('2026-11-23', 14)).slice(0, 9);
-	const layer = workspace({ seed, now: NOW });
-	const unpaid = (t: Kit, days: readonly string[]) => take(t, 'NPL', days);
+	const layer = books({ seed, now: NOW });
+	const unpaid = (t: Stage, days: readonly string[]) => take(t, 'NPL', days);
 	it.live('deleted after its run is closed no longer counts against another entitlement', () =>
 		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
-			yield* syncAll(t);
+			const t = yield* Company;
+
 			yield* unpaid(t, working(dates('2026-03-01', 31)));
 			yield* pay(t, '2026-03');
 			const [priced] = (yield* storedQuery(t, { leave_catalog_entry: { limit: 1 } }))

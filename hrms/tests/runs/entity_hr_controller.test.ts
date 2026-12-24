@@ -10,6 +10,7 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
+import { books } from '../books.ts';
 import {
 	ENTITY,
 	leaveCreate,
@@ -21,7 +22,8 @@ import {
 	syncAll,
 	uuid,
 	wholeDays,
-	workspace
+	workspace,
+	Company
 } from '../kit.ts';
 import { closed, settled } from '../pay_kit.ts';
 
@@ -1016,8 +1018,8 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 		'encashes leave using the higher of the exact payout and the rounded daily rate times the days',
 		() =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
-				yield* syncAll(t);
+				const t = yield* Company;
+
 				const admin = yield* t.as(t.admin);
 				// The first daily rate rounds up, the second rounds down.
 				yield* admin.act({
@@ -1079,7 +1081,7 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				assert.equal(encashOf(EMP_B), 922.71);
 			}).pipe(
 				Effect.provide(
-					workspace({
+					books({
 						seed: (() => {
 							const base = lawWith(pack('ZZ', 'Asia/Singapore', packTerms(4000), {}, [], []), {
 								conversions: { rounding: { mode: 'HALF_UP', scale: 2, day_rate: 'AMOUNT' } },

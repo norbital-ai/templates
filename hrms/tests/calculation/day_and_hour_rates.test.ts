@@ -4,9 +4,9 @@
 // lookup.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { payBasis } from '../../src/data/model/payroll_run/service/rates.ts';
+import { books } from '../books.ts';
 import { payslipInput } from './kit.ts';
 import { ownLines, run } from '../pay_kit.ts';
 import {
@@ -16,9 +16,9 @@ import {
 	lawWith,
 	nearestCent as cents,
 	pack,
-	workspace,
 	packTerms,
-	uuid
+	uuid,
+	Company
 } from '../kit.ts';
 
 describe('the day rate', () => {
@@ -107,13 +107,13 @@ describe('the hour rate', () => {
 			}
 		);
 		return Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* run(t, '2026-01');
 			assert.equal(
 				(yield* ownLines(t, '2026-01'))['OVERTIME/EMPLOYEE'],
 				Number(((2 * 3000 + 2 * 6000) / 173).toFixed(2))
 			);
-		}).pipe(Effect.provide(workspace({ seed, now: '2026-01-25T02:00:00.000Z' })));
+		}).pipe(Effect.provide(books({ seed, now: '2026-01-25T02:00:00.000Z' })));
 	});
 
 	it.live('on a FIXED basis is the month over its hours, priced by the overtime row', () => {
@@ -134,13 +134,13 @@ describe('the hour rate', () => {
 			lawAt('MY', '2026-02-25').rows.overtime_catalog.find((row) => row.code === 'OVERTIME')?.lookup
 		);
 		return Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* run(t, '2026-02');
 			// the hour to the cent, its premium to the cent, then the two hours
 			assert.equal(
 				(yield* ownLines(t, '2026-02'))['OVERTIME/EMPLOYEE'],
 				cents(2 * cents(standard_premium * cents(SALARY / HOURS)))
 			);
-		}).pipe(Effect.provide(workspace({ seed, now: '2026-02-20T02:00:00.000Z' })));
+		}).pipe(Effect.provide(books({ seed, now: '2026-02-20T02:00:00.000Z' })));
 	});
 });

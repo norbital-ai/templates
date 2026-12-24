@@ -3,9 +3,9 @@
 // pack is the fixture, its `conversions` varied per test; every expectation is computed from the test's own inputs.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
+import { books } from '../books.ts';
 import { run, slip } from '../pay_kit.ts';
 import {
 	ENTITY,
@@ -17,8 +17,8 @@ import {
 	pack,
 	uuid,
 	wholeDays,
-	workspace,
-	stintOver
+	stintOver,
+	Company
 } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
@@ -46,7 +46,7 @@ const example = (
 /** June's payslip after these whole days of no-pay leave: the NPL line and the checkpoints. */
 const june = (seed: Seed, dates: readonly string[]) =>
 	Effect.gen(function* () {
-		const t = yield* TestWorkspace;
+		const t = yield* Company;
 		yield* (yield* t.as(t.admin)).act({
 			'leave_catalog_entry.create': [
 				leaveCreate({
@@ -63,7 +63,7 @@ const june = (seed: Seed, dates: readonly string[]) =>
 		assert.equal(npl?.direction, 'DEDUCT');
 		const at = (code: string) => breakdown.checkpoints.find((row) => row.code === code)?.value;
 		return { npl: npl?.amount, basic: at('BASIC'), paid: at('PAID_BASIC') };
-	}).pipe(Effect.provide(workspace({ seed, now: NOW })));
+	}).pipe(Effect.provide(books({ seed, now: NOW })));
 const THREE = ['2026-06-10', '2026-06-11', '2026-06-12'];
 
 describe('a no-pay day on a day-rate basis', () => {

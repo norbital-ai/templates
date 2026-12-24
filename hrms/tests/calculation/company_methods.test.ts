@@ -3,11 +3,11 @@
 // with an explicit hourly floor.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
+import { books } from '../books.ts';
 import { ownLines, pay, run } from '../pay_kit.ts';
 import {
 	ENTITY,
@@ -18,10 +18,9 @@ import {
 	lawWith,
 	uuid,
 	wholeDays,
-	workspace,
 	storedQuery,
-	ledgerWhole,
-	packTerms
+	packTerms,
+	Company
 } from '../kit.ts';
 
 // Each method uses the same real payroll engine. The small formulas make the employer input observable.
@@ -107,12 +106,12 @@ const pack = (...args: Parameters<typeof basePack>) => {
 type Seed = ReturnType<typeof pack>;
 const slip = (seed: Seed, period: string, now: string) =>
 	Effect.gen(function* () {
-		const t = yield* TestWorkspace;
+		const t = yield* Company;
 		yield* run(t, period);
 		const payslip = (yield* storedQuery(t, { payslip: { limit: 1 } })).payslip.rows[0];
 		assert.ok(payslip !== undefined, 'the run wrote a payslip');
 		return { payslip, breakdown: Schema.decodeUnknownSync(PayslipBreakdown)(payslip.breakdown) };
-	}).pipe(Effect.provide(workspace({ seed, now })));
+	}).pipe(Effect.provide(books({ seed, now })));
 const withEmployer = (seed: Seed, employer: JsonObject): Seed => ({
 	...seed,
 	entity_change: (seed.entity_change ?? []).map((row) => ({
@@ -382,7 +381,7 @@ describe('contribution split', () => {
 				}))
 			};
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const shares = (period: string) =>
 					Effect.gen(function* () {
 						yield* pay(t, period);
@@ -434,7 +433,7 @@ describe('contribution split', () => {
 					Object.values(second).some(([employee = 0]) => employee < 0),
 					JSON.stringify(second)
 				);
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-03-05T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-03-05T02:00:00.000Z' })));
 		}
 	);
 });
@@ -505,18 +504,16 @@ describe('health insurance billed a month in arrears', () => {
 	};
 	const charged = (billing: 'CURRENT' | 'ARREARS') =>
 		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			const out: (readonly number[])[] = [];
 			for (const month of ['2026-02', '2026-03', '2026-04']) {
 				yield* pay(t, month);
 				const lines = yield* ownLines(t, month);
 				out.push([lines['FUND/EMPLOYEE'] ?? 0, lines['FUND_EMPLOYER/EMPLOYER'] ?? 0]);
 			}
-			yield* ledgerWhole(t);
+
 			return out;
-		}).pipe(
-			Effect.provide(workspace({ seed: billingSeed(billing), now: '2026-04-28T02:00:00.000Z' }))
-		);
+		}).pipe(Effect.provide(books({ seed: billingSeed(billing), now: '2026-04-28T02:00:00.000Z' })));
 
 	it.live(
 		'the joining month charges nothing, the last payslip two months, and the employment pays the same',

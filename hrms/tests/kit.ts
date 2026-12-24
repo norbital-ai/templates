@@ -9,10 +9,11 @@ import {
 	type TestOptions,
 	type TestPorts
 } from '@norbital-ai/fuselage-cli/test';
-import { Effect, Predicate, Schema } from 'effect';
+import { Context, Effect, Predicate, Schema } from 'effect';
 import {
 	PlainDate,
 	input_schema,
+	type ActInput,
 	type Id,
 	type Kind,
 	type ModelName,
@@ -31,6 +32,7 @@ import { isJsonObject } from '../src/lib/foundation.ts';
 import { idOf, type Reader } from '../src/lib/reads.ts';
 import { ALWAYS, inForce } from '../src/lib/dated.ts';
 import { lawsOf, type Law } from '../src/data/model/jurisdiction/service/law.ts';
+import type { InputModel } from '../src/data/model/payroll_run/service/inputs.ts';
 import { verify } from './integrity_oracle.ts';
 
 // Roles and hierarchy belong to the test. A release may change its starter teams independently.
@@ -119,6 +121,72 @@ export const workspace = <P extends TestPorts = never>(
 				})
 	});
 
+/** The models' fields and references, as the running manifest declares them. */
+export interface Shape {
+	readonly models: Readonly<
+		Record<string, { readonly fields?: Readonly<Record<string, Kind>> } | undefined>
+	>;
+	readonly relationships: Readonly<
+		Record<
+			string,
+			| {
+					readonly to: string | readonly string[];
+					readonly inverse?: string;
+					readonly optional?: boolean;
+			  }
+			| undefined
+		>
+	>;
+}
+/** The writes a payroll scenario makes: payroll's inputs, and its runs. */
+export type PayrollActs = {
+	[
+		N in
+			| `${Input}.create`
+			| `${Input}.update`
+			| `${Exclude<Input, 'entity' | 'pay_group' | 'jurisdiction' | 'employee_profile'>}.delete`
+			| `payroll_run.${'create' | 'update' | 'delete'}`
+	]?: ActInput<N>;
+};
+type Input = Exclude<
+	InputModel,
+	| 'leave_catalog_entry_day'
+	| 'ledger_entry'
+	| 'employee_balance'
+	| 'loan_catalog_entry_repayment'
+	| 'payroll_run'
+	| 'statutory_finding'
+	| 'obligation'
+>;
+/**
+ * What a payroll scenario does to a company: keys records, makes and closes runs, and reads the rows back. A workspace is
+ * one; so are books kept on plain objects (`books`).
+ */
+export interface Stage {
+	readonly manifest: Shape;
+	readonly admin: Kit['admin'];
+	readonly clock: Kit['clock'];
+	as(who: Kit['admin']): Effect.Effect<
+		{
+			act(
+				acts: PayrollActs
+			): Effect.Effect<
+				{ readonly records: readonly { readonly id: string }[] },
+				Effect.Error<ReturnType<Caller['act']>>
+			>;
+		},
+		Effect.Error<ReturnType<Kit['as']>>
+	>;
+	stored_query(
+		request: object
+	): Effect.Effect<unknown, Effect.Error<ReturnType<Kit['stored_query']>>>;
+	run_due: Kit['run_due'];
+	quiet: Kit['quiet'];
+}
+/** The company a payroll scenario runs on. */
+export class Company extends Context.Service<Company, Stage>()('hrms/test/Company') {}
+
+const Revisions = Schema.Struct({ rows: Schema.Array(Schema.Struct({ revision: Schema.Int })) });
 const OPTIONS = new Set([
 	'where',
 	'fields',
@@ -135,7 +203,7 @@ const OPTIONS = new Set([
  * ref layer in place of its key (the row or `null`) and a many-layer as its rows. Only a value this schema admits takes the
  * request's static answer type.
  */
-const answer = <R extends ReadRequestBase>(m: EngineManifest, request: R) => {
+const answer = <R extends ReadRequestBase>(m: Shape, request: R) => {
 	const value = (kind: Kind) => Schema.NullOr(Schema.toType(input_schema(kind)));
 	const instant = Schema.toType(input_schema({ kind: 'instant' }));
 	const system: Record<string, Schema.Top> = {
@@ -156,7 +224,7 @@ const answer = <R extends ReadRequestBase>(m: EngineManifest, request: R) => {
 				value(kind)
 			]),
 			...Object.entries(m.relationships).flatMap(([key, spec]): [string, Schema.Top][] =>
-				key.startsWith(`${model}.`) && typeof spec.to === 'string'
+				key.startsWith(`${model}.`) && typeof spec?.to === 'string'
 					? [
 							[
 								key.slice(model.length + 1),
@@ -178,7 +246,7 @@ const answer = <R extends ReadRequestBase>(m: EngineManifest, request: R) => {
 				continue;
 			}
 			const many = Object.entries(m.relationships).find(
-				([key, spec]) => spec.to === model && spec.inverse === relation && key.includes('.')
+				([key, spec]) => spec?.to === model && spec.inverse === relation && key.includes('.')
 			);
 			if (many === undefined) throw new Error(`${model}.${relation}: no relation`);
 			columns[relation] = Schema.Array(row(many[0].slice(0, many[0].indexOf('.')), child));
@@ -201,13 +269,13 @@ const answer = <R extends ReadRequestBase>(m: EngineManifest, request: R) => {
 	return Schema.declare<ReadAnswer<R>>((input): input is ReadAnswer<R> => Schema.is(whole)(input));
 };
 /** A write callback's stored read (`t.stored_query`), answered as the request's typed tree. */
-export const storedQuery = <const R extends ReadRequestBase>(t: Kit, request: ReadRequest<R>) =>
+export const storedQuery = <const R extends ReadRequestBase>(t: Stage, request: ReadRequest<R>) =>
 	t
 		.stored_query(request)
 		.pipe(Effect.flatMap(Schema.decodeUnknownEffect(answer<R>(t.manifest, request))));
 /** A caller's read (`caller.query`), answered as the request's typed tree. */
 export const query = <const R extends ReadRequestBase>(
-	t: Kit,
+	t: Stage,
 	caller: Caller,
 	request: ReadRequest<R>
 ) =>
@@ -216,7 +284,7 @@ export const query = <const R extends ReadRequestBase>(
 		.pipe(Effect.flatMap(Schema.decodeUnknownEffect(answer<R>(t.manifest, request))));
 /** `t.stored_query` as the source's `Reader`: what library reads take in a test. */
 export const storedReader =
-	(t: Kit): Reader =>
+	(t: Stage): Reader =>
 	<const R extends ReadRequestBase>(request: ReadRequest<R>) =>
 		t
 			.stored_query(request)
@@ -226,10 +294,15 @@ export const storedReader =
 				)
 			);
 /** A stored row as a write targets it: its id at its current revision. */
-export const current = <C extends ModelName>(t: Kit, model: C, id: Id<C>) =>
-	t.db
-		.value(Schema.Int, { text: `SELECT revision FROM ${model} WHERE id = $1`, params: [id] })
-		.pipe(Effect.map((revision) => ({ id, revision })));
+export const current = <C extends ModelName>(t: Stage, model: C, id: Id<C>) =>
+	t.stored_query({ [model]: { where: { id: { eq: id } }, fields: ['revision'], limit: 1 } }).pipe(
+		Effect.flatMap(Schema.decodeUnknownEffect(Schema.Record(Schema.String, Revisions))),
+		Effect.map((found) => {
+			const revision = found[model]?.rows[0]?.revision;
+			assert.ok(revision !== undefined, `${model} ${id}`);
+			return { id, revision };
+		})
+	);
 /** The refusal a write fails with: its catalogue `key`, `values` and rendered `message`; anything else fails the test. */
 export const refusal = <A, E>(write: Effect.Effect<A, E>) =>
 	Effect.flip(write).pipe(
@@ -869,7 +942,7 @@ export const stintOver = (seed: Seed, from: string, to: string | null = null): S
 	}))
 });
 /** A stint as stored now (the pack's, unless named): a write's target at its current revision. */
-export const stintOf = (t: Kit, id: Id<'employment'> = idOf('employment', EMPLOYMENT)) =>
+export const stintOf = (t: Stage, id: Id<'employment'> = idOf('employment', EMPLOYMENT)) =>
 	storedQuery(t, { employment: { where: { id: { eq: id } }, limit: 1 } }).pipe(
 		Effect.map(({ employment }) => {
 			const [held] = employment.rows;
@@ -881,7 +954,7 @@ export const stintOf = (t: Kit, id: Id<'employment'> = idOf('employment', EMPLOY
  * A stint's last day is `to`, or none again: the one write an exit, its move and its withdrawal are. A stint that had
  * not ended ends in an exit by resignation; one that had keeps how it ended.
  */
-export const endStint = (t: Kit, to: string | null, reason?: string, id?: Id<'employment'>) =>
+export const endStint = (t: Stage, to: string | null, reason?: string, id?: Id<'employment'>) =>
 	Effect.gen(function* () {
 		const held = yield* stintOf(t, id);
 		return yield* (yield* t.as(t.admin)).act({
@@ -933,7 +1006,7 @@ export const wholeDays = (...dates: readonly string[]) =>
 		{ date, part: 'PM' as const }
 	]);
 /** One person's balance as stored, `account[family][code][period][measure]`: the first when `employee` is not named. */
-export const accountsIn = (t: Kit, employee?: string) =>
+export const accountsIn = (t: Stage, employee?: string) =>
 	storedQuery(t, { employee_balance: { limit: 100 } }).pipe(
 		Effect.map(({ employee_balance }) =>
 			accountsOf(
@@ -949,7 +1022,7 @@ export const measureOf = (accounts: Accounts, family: string, code: string, meas
 		0
 	);
 /** Every ledger row, as stored. */
-export const ledgerRows = (t: Kit) =>
+export const ledgerRows = (t: Stage) =>
 	storedQuery(t, { ledger_entry: { limit: 10000 } }).pipe(
 		Effect.map(({ ledger_entry }) => ledger_entry.rows)
 	);
@@ -959,7 +1032,7 @@ const line = (key: string, value: number) =>
 export const decimalNumber = (value: string | null | undefined): number | null | undefined =>
 	value == null ? value : Number(value);
 /** What the ledger says every key holds, summed by hand. */
-export const projection = (t: Kit) =>
+export const projection = (t: Stage) =>
 	ledgerRows(t).pipe(
 		Effect.map((rows) => {
 			const sums = new Map<string, number>();
@@ -990,12 +1063,12 @@ const held = <Row>(rows: readonly Row[]) => {
 	return row;
 };
 /** The one leave entry a run has sealed. */
-export const sealedLeave = (t: Kit) =>
+export const sealedLeave = (t: Stage) =>
 	storedQuery(t, {
 		leave_catalog_entry: { where: { payroll_run_id: { is_null: false } }, limit: 1 }
 	}).pipe(Effect.map(({ leave_catalog_entry }) => held(leave_catalog_entry.rows).id));
 /** The open stint's dated life events are now these, the way HR records them: on the stint, which triggers sync. */
-export const recordEvents = (t: Kit, events: readonly JsonObject[], by = t.admin) =>
+export const recordEvents = (t: Stage, events: readonly JsonObject[], by = t.admin) =>
 	Effect.gen(function* () {
 		const admin = yield* t.as(by);
 		const { employment } = yield* storedQuery(t, { employment: { limit: 100 } });
@@ -1030,7 +1103,7 @@ export const syncAll = (t: Kit) =>
 		Effect.andThen(t.run_due())
 	);
 /** What is due runs, and only `name` may fail: the errors it failed with. */
-export const dueFailing = (t: Kit, name: string) =>
+export const dueFailing = (t: Stage, name: string) =>
 	t.run_due().pipe(
 		Effect.as<readonly string[]>([]),
 		Effect.catchTag('RunsFailed', (failed) =>
@@ -1040,7 +1113,7 @@ export const dueFailing = (t: Kit, name: string) =>
 		)
 	);
 /** No queued work failed and the ledger holds no hard finding: only the watch for a balance below zero may remain. */
-export const ledgerWhole = (t: Kit) =>
+export const ledgerWhole = (t: Stage) =>
 	Effect.gen(function* () {
 		yield* t.run_due();
 		assert.deepEqual(

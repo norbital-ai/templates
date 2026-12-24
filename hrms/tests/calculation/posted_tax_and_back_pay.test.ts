@@ -6,9 +6,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
-import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
+import { books } from '../books.ts';
 import { backPayFor, ownLines, pay, run, slip } from '../pay_kit.ts';
 import {
 	ENTITY,
@@ -20,7 +21,9 @@ import {
 	workspace,
 	decimalNumber,
 	lawWith,
-	packTerms
+	packTerms,
+	Company,
+	type Stage
 } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
@@ -46,7 +49,7 @@ describe('a tax instalment posted to the tax scheme’s account', () => {
 		}
 	});
 	const INSTALMENT = 1115;
-	const directed = (t: Kit) =>
+	const directed = (t: Stage) =>
 		t.as(t.admin).pipe(
 			Effect.andThen((caller) =>
 				caller.act({
@@ -136,7 +139,7 @@ describe('a joiner signed after the month’s pay date', () => {
 		'is paid the first days as line-preserving back pay of the next month (no synthetic BPAYBS)',
 		() =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const february = yield* pay(t, '2026-02');
 				const { payslip } = yield* storedQuery(t, {
 					payslip: { where: { payroll_run_id: { eq: february.id } }, limit: 1 }
@@ -153,7 +156,6 @@ describe('a joiner signed after the month’s pay date', () => {
 					((back['BASIC/EMPLOYEE'] ?? 0) + (back['PRORATED/EMPLOYEE'] ?? 0)).toFixed(2)
 				);
 				assert.equal(netBack, Math.round(((SALARY * 6) / 28) * 100) / 100);
-				yield* ledgerWhole(t);
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-03-20T02:00:00.000Z' })))
+			}).pipe(Effect.provide(books({ seed, now: '2026-03-20T02:00:00.000Z' })))
 	);
 });

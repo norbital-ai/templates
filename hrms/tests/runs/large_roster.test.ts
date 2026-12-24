@@ -6,6 +6,7 @@ import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { accountsOf } from '../../src/data/model/employee_profile/employee_balance/service/core.ts';
+import { books } from '../books.ts';
 import { pay, run, stateOf } from '../pay_kit.ts';
 import {
 	ENTITY,
@@ -19,7 +20,8 @@ import {
 	storedQuery,
 	uuid,
 	workspace,
-	packTerms
+	packTerms,
+	Company
 } from '../kit.ts';
 
 const MONTH = '2026-03';
@@ -153,7 +155,7 @@ describe('a correction for more people than one step works out', () => {
 		'carries all 241 corrections in the next run and pays each person once',
 		() =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-01');
 				const admin = yield* t.as(t.admin);
 				const { contract_terms } = yield* storedQuery(t, { contract_terms: { limit: 500 } });
@@ -186,7 +188,7 @@ describe('a correction for more people than one step works out', () => {
 				}
 				assert.equal(payslip.rows.filter((row) => Number(row.basic_earnings) === 3220).length, 241);
 			}).pipe(
-				Effect.provide(workspace({ seed: workforce(242, false), now: '2026-02-28T02:00:00.000Z' }))
+				Effect.provide(books({ seed: workforce(242, false), now: '2026-02-28T02:00:00.000Z' }))
 			),
 		180_000
 	);
@@ -197,14 +199,14 @@ describe('a draft with more pages of people than the host lets runs chain', () =
 		'is worked out to its last person',
 		() =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const made = yield* run(t, '2036-01');
 				assert.equal(yield* stateOf(t, made), 'DRAFT');
 				const { payslip } = yield* storedQuery(t, { payslip: { limit: 100 } });
 				assert.equal(payslip.rows.length, HIRED);
 			}).pipe(
 				Effect.provide(
-					workspace({
+					books({
 						seed: { ...stintOver(workforce(HIRED, false), '2036-01-01'), payroll_run: longClosed },
 						now: '2036-01-20T02:00:00.000Z'
 					})
@@ -217,7 +219,7 @@ describe('a draft with more pages of people than the host lets runs chain', () =
 describe('a run over a whole month of rosters', () => {
 	it.live('prices more than a thousand roster days in one step', () =>
 		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* run(t, MONTH);
 			const { payslip } = yield* storedQuery(t, {
 				payslip: { fields: ['breakdown'], limit: 100 }
@@ -232,6 +234,6 @@ describe('a run over a whole month of rosters', () => {
 						.map((line) => [line.code, line.amount]),
 					[['BASIC', 3120]]
 				);
-		}).pipe(Effect.provide(workspace({ seed, now: '2026-04-05T02:00:00.000Z' })))
+		}).pipe(Effect.provide(books({ seed, now: '2026-04-05T02:00:00.000Z' })))
 	);
 });

@@ -11,6 +11,7 @@ import { verify } from '../integrity_oracle.ts';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
+import { books } from '../books.ts';
 import { closed, dropped, pay, run, settled } from '../pay_kit.ts';
 import {
 	EMPLOYMENT,
@@ -33,7 +34,9 @@ import {
 	packTerms,
 	withSecond,
 	stintOf,
-	withParameters
+	withParameters,
+	Company,
+	type Stage
 } from '../kit.ts';
 
 // after the last change of 2026 in the law the template holds (8 July), so no run changes law under a case
@@ -90,7 +93,7 @@ const example = (terms: JsonObject = TERMS, extension: JsonObject = {}): Seed =>
 const twoPeople = (): Seed => withSecond(example());
 const seed = example();
 
-const runOf = (t: Kit, period: string, kind: 'ON_CYCLE' | 'OFF_CYCLE' = 'ON_CYCLE') =>
+const runOf = (t: Stage, period: string, kind: 'ON_CYCLE' | 'OFF_CYCLE' = 'ON_CYCLE') =>
 	storedQuery(t, { payroll_run: { limit: 100 } }).pipe(
 		Effect.map(({ payroll_run }) => {
 			const ran = payroll_run.rows.find((row) => row.period === period && row.kind === kind);
@@ -100,7 +103,7 @@ const runOf = (t: Kit, period: string, kind: 'ON_CYCLE' | 'OFF_CYCLE' = 'ON_CYCL
 	);
 /** One person's payslip of a period's run. */
 const slipOf = (
-	t: Kit,
+	t: Stage,
 	period: string,
 	employee: string = PERSON,
 	kind: 'ON_CYCLE' | 'OFF_CYCLE' = 'ON_CYCLE'
@@ -134,7 +137,7 @@ const basicOf = (slip: { readonly breakdown: unknown }) =>
 	breakdown(slip).checkpoints.find((point) => point.code === 'BASIC')?.value;
 
 /** A raise from the first of a month, keyed as HR keys one: a terms row holding the new rate. Answers its id. */
-const raise = (t: Kit, from: string, amount: number, employment: Id<'employment'> = FIRST) =>
+const raise = (t: Stage, from: string, amount: number, employment: Id<'employment'> = FIRST) =>
 	Effect.gen(function* () {
 		yield* (yield* t.as(t.admin)).act({
 			'contract_terms.create': [
@@ -160,7 +163,7 @@ const raise = (t: Kit, from: string, amount: number, employment: Id<'employment'
 		return made.id;
 	});
 /** A terms row's rate corrected on the row itself. */
-const rated = (t: Kit, row: Id<'contract_terms'>, amount: number) =>
+const rated = (t: Stage, row: Id<'contract_terms'>, amount: number) =>
 	Effect.gen(function* () {
 		yield* (yield* t.as(t.admin)).act({
 			'contract_terms.update': [
@@ -174,18 +177,18 @@ const rated = (t: Kit, row: Id<'contract_terms'>, amount: number) =>
 	});
 
 /** The duties an exit raised on the first stint. */
-const exitDuties = (t: Kit) =>
+const exitDuties = (t: Stage) =>
 	storedQuery(t, { obligation: { limit: 500 } }).pipe(
 		Effect.map(({ obligation }) =>
 			obligation.rows.filter((row) => row.occurrence_key.includes(':exit:'))
 		)
 	);
-const cashOuts = (t: Kit) =>
+const cashOuts = (t: Stage) =>
 	storedQuery(t, { leave_catalog_entry: { where: { encashment: { eq: true } }, limit: 10 } }).pipe(
 		Effect.map(({ leave_catalog_entry }) => leave_catalog_entry.rows)
 	);
 /** The ledger after a case: no queued work failed, and only the watch for a balance below zero may remain. */
-const ledgerWhole = (t: Kit) =>
+const ledgerWhole = (t: Stage) =>
 	Effect.gen(function* () {
 		yield* t.run_due();
 		assert.deepEqual(
@@ -195,7 +198,7 @@ const ledgerWhole = (t: Kit) =>
 			[]
 		);
 	});
-const held = (t: Kit, code: string, employee: string = PERSON, family = 'leave') =>
+const held = (t: Stage, code: string, employee: string = PERSON, family = 'leave') =>
 	accountsIn(t, employee).pipe(
 		Effect.map((accounts) => ({
 			entitled: measureOf(accounts, family, code, 'entitled'),
@@ -203,7 +206,7 @@ const held = (t: Kit, code: string, employee: string = PERSON, family = 'leave')
 		}))
 	);
 const adhoc = (
-	t: Kit,
+	t: Stage,
 	code: string,
 	quantity: number,
 	on: string,
@@ -238,7 +241,7 @@ const adhoc = (
 		assert.ok(made !== undefined, 'No adhoc entry');
 		return made.id;
 	});
-const claim = (t: Kit, quantity: number, on: string) =>
+const claim = (t: Stage, quantity: number, on: string) =>
 	Effect.gen(function* () {
 		const before = new Set(
 			(yield* storedQuery(t, { claim_catalog_entry: { limit: 100 } })).claim_catalog_entry.rows.map(
@@ -312,7 +315,7 @@ const leave = (
 // itself, so nothing is keyed to withdraw; once it is closed, the next run takes the money back.
 describe('a stint ended by mistake', () => {
 	const LAST = '2026-09-15';
-	const ended = (t: Kit, first: Effect.Success<ReturnType<typeof stintOf>>) =>
+	const ended = (t: Stage, first: Effect.Success<ReturnType<typeof stintOf>>) =>
 		t
 			.as(t.admin)
 			.pipe(
@@ -555,7 +558,7 @@ describe('a closed run that needs an adjustment', () => {
 		'an underpayment that cannot wait goes out in an off-cycle run, and the next cycle does not pay it again',
 		() =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-08');
 				const paid = yield* slipOf(t, '2026-08');
 				const arrears = yield* adhoc(t, 'BONUS', 200, '2026-08-31');
@@ -580,7 +583,7 @@ describe('a closed run that needs an adjustment', () => {
 				yield* run(t, '2026-09');
 				assert.equal(signed(yield* slipOf(t, '2026-09'), 'BONUS'), 0);
 				assert.equal(Number((yield* slipOf(t, '2026-08')).net_pay), Number(paid.net_pay));
-			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+			}).pipe(Effect.provide(books({ seed, now: NOW })))
 	);
 });
 
@@ -627,7 +630,7 @@ describe('a dependant keyed wrongly', () => {
 	};
 	const PATERNITY = 'PATERNITY_LEAVE';
 	/** A child keyed on the person, by its birth date. Answers its id. */
-	const child = (t: Kit, born: string) =>
+	const child = (t: Stage, born: string) =>
 		Effect.gen(function* () {
 			yield* (yield* t.as(t.admin)).act({
 				'dependant.create': [
@@ -646,13 +649,13 @@ describe('a dependant keyed wrongly', () => {
 			assert.ok(made !== undefined, 'No child');
 			return made.id;
 		});
-	const noChild = (t: Kit, id: Id<'dependant'>) =>
+	const noChild = (t: Stage, id: Id<'dependant'>) =>
 		Effect.gen(function* () {
 			const target = yield* current(t, 'dependant', id);
 			const admin = yield* t.as(t.admin);
 			return yield* admin.act({ 'dependant.delete': [{ target }] });
 		});
-	const grants = (t: Kit) =>
+	const grants = (t: Stage) =>
 		ledgerRows(t).pipe(
 			Effect.map((rows) =>
 				rows

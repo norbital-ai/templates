@@ -4,21 +4,22 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
-import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { idOf } from '../../src/lib/reads.ts';
+import { books } from '../books.ts';
 import { cents, pay, run } from '../pay_kit.ts';
 import {
 	ENTITY,
 	pack,
 	storedQuery,
 	uuid,
-	workspace,
 	lawWith,
 	packTerms,
-	stintOver
+	stintOver,
+	Company,
+	type Stage
 } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
@@ -50,7 +51,7 @@ const example = (amount: number, from = '2025-01-01', schemes: JsonObject = {}):
 		}),
 		from
 	);
-const enter = (t: Kit, code: string, quantity: number, on: string) =>
+const enter = (t: Stage, code: string, quantity: number, on: string) =>
 	Effect.flatMap(t.as(t.admin), (caller) =>
 		caller.act({
 			'adhoc_catalog_entry.create': [
@@ -65,7 +66,7 @@ const enter = (t: Kit, code: string, quantity: number, on: string) =>
 			]
 		})
 	);
-const slips = (t: Kit) =>
+const slips = (t: Stage) =>
 	storedQuery(t, { payslip: { limit: 100 }, payroll_run: { limit: 100 } }).pipe(
 		Effect.map((got) =>
 			got.payslip.rows
@@ -77,7 +78,7 @@ const slips = (t: Kit) =>
 		)
 	);
 /** What the reading schemes of a period's payslip read, by code. */
-const read = (t: Kit, period: string) =>
+const read = (t: Stage, period: string) =>
 	slips(t).pipe(
 		Effect.map((all) =>
 			Object.fromEntries(
@@ -87,7 +88,7 @@ const read = (t: Kit, period: string) =>
 			)
 		)
 	);
-const taxed = (t: Kit, period: string, code: string) =>
+const taxed = (t: Stage, period: string, code: string) =>
 	slips(t).pipe(
 		Effect.map(
 			(all) =>
@@ -111,7 +112,7 @@ describe('the tax year to date', () => {
 				JANUARY: reading(held('month', '2026-01.BASIC'))
 			});
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-01');
 				// the months still open before a draft count towards it
 				yield* run(t, '2027-02');
@@ -124,7 +125,7 @@ describe('the tax year to date', () => {
 					FEBRUARY: salary,
 					JANUARY: 0
 				});
-			}).pipe(Effect.provide(workspace({ seed, now: '2027-03-01T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2027-03-01T02:00:00.000Z' })));
 		}
 	);
 
@@ -133,7 +134,7 @@ describe('the tax year to date', () => {
 		const seed = example(6000, '2026-11-01');
 		const withheld = (late: boolean) =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				if (!late) yield* enter(t, 'BONUS', 30_000, '2026-11-10');
 				yield* pay(t, '2026-11');
 				if (late) yield* enter(t, 'BONUS', 30_000, '2026-12-10');
@@ -141,7 +142,7 @@ describe('the tax year to date', () => {
 				const november = yield* taxed(t, '2026-11', 'TAX');
 				const december = yield* taxed(t, '2026-12', 'TAX');
 				return { december, total: Number((november + december).toFixed(2)) };
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-12-20T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-12-20T02:00:00.000Z' })));
 		return Effect.gen(function* () {
 			const on = yield* withheld(false);
 			const late = yield* withheld(true);
@@ -160,14 +161,14 @@ describe('a benefit', () => {
 			WITHHELD: reading(held('statutory_contribution', 'TAX.employee'))
 		});
 		return Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* enter(t, 'BONUS', BONUS, '2026-03-10');
 			yield* pay(t, '2026-03');
 			const tax = yield* taxed(t, '2026-03', 'TAX');
 			assert.ok(tax > 0);
 			yield* run(t, '2026-04');
 			assert.deepEqual(yield* read(t, '2026-04'), { BENEFIT: BONUS, WITHHELD: tax });
-		}).pipe(Effect.provide(workspace({ seed, now: '2026-04-20T02:00:00.000Z' })));
+		}).pipe(Effect.provide(books({ seed, now: '2026-04-20T02:00:00.000Z' })));
 	});
 
 	it.live(
@@ -197,7 +198,7 @@ describe('a benefit', () => {
 				'2026-01-01'
 			);
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* enter(t, 'BONUS', PAID, '2026-12-10');
 				yield* pay(t, '2026-12');
 				const first = yield* taxed(t, '2026-12', 'TAX');
@@ -214,7 +215,7 @@ describe('a benefit', () => {
 					SECOND_BENEFIT: PAID,
 					SECOND_TAX: second
 				});
-			}).pipe(Effect.provide(workspace({ seed, now: '2027-02-20T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2027-02-20T02:00:00.000Z' })));
 		}
 	);
 });
@@ -236,7 +237,7 @@ describe('a statutory row below zero with a refund route', () => {
 				}
 			});
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				// a one-month spike withholds at that month's high rate; December settles the year and comes back negative
 				yield* enter(t, 'BONUS', 200_000_000, '2026-10-10');
 				for (const period of ['2026-10', '2026-11', '2026-12']) yield* pay(t, period);
@@ -263,7 +264,7 @@ describe('a statutory row below zero with a refund route', () => {
 						january?.breakdown.lines.find((row) => row.code === code)?.direction,
 						'ADD'
 					);
-			}).pipe(Effect.provide(workspace({ seed, now: '2027-02-20T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2027-02-20T02:00:00.000Z' })));
 		}
 	);
 });

@@ -4,10 +4,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
-import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
+import { books } from '../books.ts';
 import {
 	RESIGNED,
 	ENTITY,
@@ -19,12 +20,14 @@ import {
 	storedQuery,
 	stintOver,
 	refusal,
-	packTerms
+	packTerms,
+	Company,
+	type Stage
 } from '../kit.ts';
 import { closed, dropped, pay, run as drafted, settled, slip } from '../pay_kit.ts';
 
 /** February's payslip lines, by code. */
-const lines = (t: Kit) =>
+const lines = (t: Stage) =>
 	slip(t, '2026-02').pipe(
 		Effect.map(({ breakdown }) =>
 			Object.fromEntries(breakdown.lines.map((line) => [line.code, line.amount]))
@@ -32,10 +35,10 @@ const lines = (t: Kit) =>
 	);
 /** February's payslip lines for this seed, in a workspace of its own. */
 const run = (seed: Seed) =>
-	TestWorkspace.pipe(
+	Company.pipe(
 		Effect.tap((t) => drafted(t, '2026-02')),
 		Effect.flatMap(lines),
-		Effect.provide(workspace({ seed, now: '2026-02-20T02:00:00.000Z' }))
+		Effect.provide(books({ seed, now: '2026-02-20T02:00:00.000Z' }))
 	);
 type Seed = ReturnType<typeof pack>;
 const terms = (salary: number) => ({
@@ -230,7 +233,7 @@ describe('what a run takes', () => {
 		() => {
 			const seed = pack('MY', 'Asia/Kuala_Lumpur', terms(2800), {}, [], []);
 			/** The claim lines on a period's payslip: the period each is for, and its amount. */
-			const paid = (t: Kit, period: string) =>
+			const paid = (t: Stage, period: string) =>
 				slip(t, period).pipe(
 					Effect.map(({ breakdown }) =>
 						breakdown.lines
@@ -239,7 +242,7 @@ describe('what a run takes', () => {
 					)
 				);
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-01');
 				yield* (yield* t.as(t.admin)).act({
 					'claim_catalog_entry.create': [
@@ -261,7 +264,7 @@ describe('what a run takes', () => {
 				assert.equal(claim_catalog_entry.rows[0]?.payroll_run_id, february.id);
 				yield* drafted(t, '2026-03');
 				assert.deepEqual(yield* paid(t, '2026-03'), []);
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-02-20T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-02-20T02:00:00.000Z' })));
 		}
 	);
 
@@ -428,7 +431,7 @@ describe('what a run takes', () => {
 			const seed = pack('MY', 'Asia/Kuala_Lumpur', terms(3120), {}, [], []);
 			const entry = idOf('leave_catalog_entry', uuid(200));
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const stored = storedQuery(t, { leave_catalog_entry: { limit: 1 } }).pipe(
 					Effect.map(({ leave_catalog_entry }) => leave_catalog_entry.rows[0])
 				);
@@ -449,7 +452,7 @@ describe('what a run takes', () => {
 				assert.equal((yield* stored)?.payroll_run_id, february.id);
 			}).pipe(
 				Effect.provide(
-					workspace({
+					books({
 						seed: {
 							...seed,
 							leave_catalog_entry: [

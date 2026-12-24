@@ -8,6 +8,7 @@ import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
+import { books } from '../books.ts';
 import { closed, pay, reopened, settled, stateOf } from '../pay_kit.ts';
 import {
 	EMPLOYMENT,
@@ -22,7 +23,9 @@ import {
 	packTerms,
 	lawWith,
 	stintOver,
-	syncAll
+	syncAll,
+	Company,
+	type Stage
 } from '../kit.ts';
 
 const STINT = idOf('employment', EMPLOYMENT);
@@ -50,7 +53,7 @@ const seedOf = (to: string | null = null): Seed =>
 		'2026-01-01',
 		to
 	);
-const enter = (t: Kit, item: string, quantity: number, on: string, employment_id = STINT) =>
+const enter = (t: Stage, item: string, quantity: number, on: string, employment_id = STINT) =>
 	Effect.flatMap(t.as(t.admin), (caller) =>
 		caller.act({
 			'adhoc_catalog_entry.create': [
@@ -66,7 +69,7 @@ const enter = (t: Kit, item: string, quantity: number, on: string, employment_id
 		})
 	);
 /** The open entry goes out in its own run, a draft worked out; answers its id. */
-const offCycle = (t: Kit, period: string) =>
+const offCycle = (t: Stage, period: string) =>
 	Effect.gen(function* () {
 		const open = (yield* storedQuery(t, {
 			adhoc_catalog_entry: { where: { payroll_run_id: { is_null: true } }, limit: 1 }
@@ -180,10 +183,10 @@ describe('an off-cycle run alone names whom and what it pays', () => {
 			yield* settled(t);
 			return { id: idOf('payroll_run', records[0]?.id), first, second };
 		});
-	const targets = (t: Kit, ...ids: readonly ReturnType<typeof idOf<'adhoc_catalog_entry'>>[]) =>
+	const targets = (t: Stage, ...ids: readonly ReturnType<typeof idOf<'adhoc_catalog_entry'>>[]) =>
 		Effect.forEach(ids, (id) => current(t, 'adhoc_catalog_entry', id));
 	const change = (
-		t: Kit,
+		t: Stage,
 		id: ReturnType<typeof idOf<'payroll_run'>>,
 		set: ActInput<'payroll_run.update'>[number]['set']
 	) =>
@@ -196,7 +199,7 @@ describe('an off-cycle run alone names whom and what it pays', () => {
 			yield* settled(t);
 		});
 	/** What each person of the run is paid of the bonus. */
-	const paid = (t: Kit, id: ReturnType<typeof idOf<'payroll_run'>>) =>
+	const paid = (t: Stage, id: ReturnType<typeof idOf<'payroll_run'>>) =>
 		storedQuery(t, { payslip: { where: { payroll_run_id: { eq: id } }, limit: 10 } }).pipe(
 			Effect.map(({ payslip }) =>
 				Object.fromEntries(
@@ -273,9 +276,9 @@ describe('a leaver with no further on-cycle run', () => {
 		'is paid an adjustment off-cycle on their last period, and the fund is charged on it',
 		() =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				// the leave they leave with is on the ledger before May pays it
-				yield* syncAll(t);
+
 				yield* pay(t, '2026-05');
 				yield* enter(t, 'BONUS', 1000, '2026-05-25');
 				const { id } = yield* offCycle(t, '2026-05');
@@ -290,7 +293,7 @@ describe('a leaver with no further on-cycle run', () => {
 				// May is closed: the bonus and 5% of it are May's, paid now
 				assert.deepEqual(line('BONUS'), [['2026-05', 'ADD', 1000]]);
 				assert.deepEqual(line('FUND'), [['2026-05', 'DEDUCT', 50]]);
-			}).pipe(Effect.provide(workspace({ seed, now: JUNE })))
+			}).pipe(Effect.provide(books({ seed, now: JUNE })))
 	);
 	it.live('cannot be paid on a later period, so the entry is never lost', () =>
 		Effect.gen(function* () {

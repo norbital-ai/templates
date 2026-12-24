@@ -2,10 +2,10 @@
 // month split across stints pays the agreed amount once between them. The synthetic rule set is only the fixture.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
+import { books } from '../books.ts';
 import { run } from '../pay_kit.ts';
 import {
 	lawAt,
@@ -13,10 +13,11 @@ import {
 	pack,
 	storedQuery,
 	uuid,
-	workspace,
 	packTerms,
 	withSister,
-	stintOver
+	stintOver,
+	Company,
+	type Stage
 } from '../kit.ts';
 
 const NOW = '2026-06-20T02:00:00.000Z';
@@ -67,7 +68,7 @@ const split = (stint: Seed[string][number] = {}, terms: Seed[string][number] = {
 	};
 };
 /** Each payslip's SUA lines, summed. */
-const allowance = (t: Kit) =>
+const allowance = (t: Stage) =>
 	storedQuery(t, { payslip: { limit: 12 } }).pipe(
 		Effect.map((got) =>
 			got.payslip.rows.map((slip) =>
@@ -81,10 +82,10 @@ const allowance = (t: Kit) =>
 /** June's run in a workspace of its own: each payslip's allowance. */
 const june = (from: Seed) =>
 	Effect.gen(function* () {
-		const t = yield* TestWorkspace;
+		const t = yield* Company;
 		yield* run(t, '2026-06');
 		return yield* allowance(t);
-	}).pipe(Effect.provide(workspace({ seed: from, now: NOW })));
+	}).pipe(Effect.provide(books({ seed: from, now: NOW })));
 
 describe('an allowance and the share of the period paid', () => {
 	const joiner = (prorate: boolean): Seed => {
@@ -101,7 +102,7 @@ describe('an allowance and the share of the period paid', () => {
 
 	it.live('read, a joiner’s allowance takes the days employed', () =>
 		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* run(t, '2026-06');
 			const { payslip } = yield* storedQuery(t, { payslip: { limit: 1 } });
 			const { checkpoints } = Schema.decodeUnknownSync(PayslipBreakdown)(
@@ -111,7 +112,7 @@ describe('an allowance and the share of the period paid', () => {
 			const part = at('PRORATED') / at('BASIC');
 			assert.ok(part > 0 && part < 1, String(part));
 			assert.deepEqual(yield* allowance(t), [Number((ALLOWANCE * part).toFixed(2))]);
-		}).pipe(Effect.provide(workspace({ seed: joiner(true), now: NOW })))
+		}).pipe(Effect.provide(books({ seed: joiner(true), now: NOW })))
 	);
 
 	it.live('unread, it pays whole', () =>
@@ -151,12 +152,12 @@ describe('an allowance across a month of stints', () => {
 		// the sister company has its own payroll, on the same schedule
 		const moved = withSister(split({ entity_id: OTHER }, { pay_group_id: uuid(908) }));
 		return Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* run(t, '2026-06');
 			yield* run(t, '2026-06', uuid(908), OTHER);
 			const parts = yield* allowance(t);
 			assert.equal(parts.length, 2);
 			shared(parts);
-		}).pipe(Effect.provide(workspace({ seed: moved, now: NOW })));
+		}).pipe(Effect.provide(books({ seed: moved, now: NOW })));
 	});
 });

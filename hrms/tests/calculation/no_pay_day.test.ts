@@ -5,12 +5,21 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
-import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
+import { books } from '../books.ts';
 import { carriedFor, ownLines, pay, run } from '../pay_kit.ts';
-import { ENTITY, leaveCreate, pack, storedQuery, uuid, workspace, packTerms } from '../kit.ts';
+import {
+	ENTITY,
+	leaveCreate,
+	pack,
+	storedQuery,
+	uuid,
+	packTerms,
+	Company,
+	type Stage
+} from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
 const NOW = '2026-06-20T02:00:00.000Z';
@@ -30,7 +39,7 @@ const whole = (date: string) => [
 	{ date, part: 'AM' as const },
 	{ date, part: 'PM' as const }
 ];
-const entry = (t: Kit, days: ReturnType<typeof whole>) =>
+const entry = (t: Stage, days: ReturnType<typeof whole>) =>
 	t.as(t.admin).pipe(
 		Effect.andThen((caller) =>
 			caller.act({
@@ -46,7 +55,7 @@ const entry = (t: Kit, days: ReturnType<typeof whole>) =>
 		)
 	);
 /** A period's BASIC, SUA and NPL lines, signed. */
-const paid = (t: Kit, period: string) =>
+const paid = (t: Stage, period: string) =>
 	storedQuery(t, { payslip: { limit: 12 } }).pipe(
 		Effect.map((got) => {
 			const lines = got.payslip.rows
@@ -67,25 +76,25 @@ describe('a no-pay day', () => {
 	/** What June's run takes for these slots, in a workspace of its own. */
 	const taken = (seed: Seed, days: ReturnType<typeof whole>) =>
 		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* entry(t, days);
 			yield* run(t, '2026-06');
 			return (yield* paid(t, '2026-06'))['NPL'] ?? 0;
-		}).pipe(Effect.provide(workspace({ seed, now: NOW })));
+		}).pipe(Effect.provide(books({ seed, now: NOW })));
 
 	it.live(
 		'comes off as its own line, the salary stands, and a fixed allowance loses the same share',
 		() => {
 			const seed = withAllowances({ SUA: { amount: ALLOWANCE } });
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* entry(t, whole('2026-06-10'));
 				yield* run(t, '2026-06');
 				const { BASIC, NPL = 0, SUA = 0 } = yield* paid(t, '2026-06');
 				assert.equal(BASIC, SALARY);
 				assert.ok(NPL < 0 && -NPL < SALARY, String(NPL));
 				assert.ok(Math.abs(SUA - ALLOWANCE * (1 + NPL / SALARY)) < 0.01, String(SUA));
-			}).pipe(Effect.provide(workspace({ seed, now: NOW })));
+			}).pipe(Effect.provide(books({ seed, now: NOW })));
 		}
 	);
 
@@ -102,14 +111,14 @@ describe('a no-pay day', () => {
 				}))
 			};
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* entry(t, whole('2026-06-10'));
 				yield* run(t, '2026-06');
 				const { BASIC, NPL = 0, SUA = 0 } = yield* paid(t, '2026-06');
 				assert.equal(BASIC, SALARY);
 				assert.equal(NPL, 0);
 				assert.equal(SUA, ALLOWANCE);
-			}).pipe(Effect.provide(workspace({ seed, now: NOW })));
+			}).pipe(Effect.provide(books({ seed, now: NOW })));
 		}
 	);
 
@@ -144,13 +153,13 @@ describe('a no-pay day', () => {
 			}))
 		};
 		return Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* pay(t, '2026-06');
 			yield* entry(t, whole('2026-06-29'));
 			yield* run(t, '2026-07');
 			assert.ok(((yield* carriedFor(t, '2026-07', '2026-06'))['NPL/EMPLOYEE'] ?? 0) < 0);
 			assert.equal((yield* ownLines(t, '2026-07'))['NPL/EMPLOYEE'], undefined);
-		}).pipe(Effect.provide(workspace({ seed, now: '2026-07-20T02:00:00.000Z' })));
+		}).pipe(Effect.provide(books({ seed, now: '2026-07-20T02:00:00.000Z' })));
 	});
 
 	// June has 30 days and July 31, and the rate is raised from July: one rate for both days could not equal this
@@ -167,7 +176,7 @@ describe('a no-pay day', () => {
 					}))
 				};
 			};
-			const raised = (t: Kit) =>
+			const raised = (t: Stage) =>
 				Effect.flatMap(t.as(t.admin), (caller) =>
 					caller.act({
 						'contract_terms.create': [
@@ -182,7 +191,7 @@ describe('a no-pay day', () => {
 			const now = '2026-07-20T02:00:00.000Z';
 			const DAYS = ['2026-06-29', '2026-07-10'];
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* raised(t);
 				yield* pay(t, '2026-06');
 				yield* entry(t, DAYS.flatMap(whole));
@@ -192,10 +201,10 @@ describe('a no-pay day', () => {
 					(yield* ownLines(t, '2026-07'))['NPL/EMPLOYEE']
 				];
 			}).pipe(
-				Effect.provide(workspace({ seed: cutoff(21), now })),
+				Effect.provide(books({ seed: cutoff(21), now })),
 				Effect.flatMap((late) =>
 					Effect.gen(function* () {
-						const t = yield* TestWorkspace;
+						const t = yield* Company;
 						yield* raised(t);
 						yield* entry(t, DAYS.flatMap(whole));
 						yield* pay(t, '2026-06');
@@ -203,7 +212,7 @@ describe('a no-pay day', () => {
 						const [june, july] = [yield* paid(t, '2026-06'), yield* paid(t, '2026-07')];
 						assert.ok((june['NPL'] ?? 0) < 0 && (july['NPL'] ?? 0) < 0);
 						assert.deepEqual(late, [june['NPL'], july['NPL']]);
-					}).pipe(Effect.provide(workspace({ seed: cutoff(1), now })))
+					}).pipe(Effect.provide(books({ seed: cutoff(1), now })))
 				)
 			);
 		}

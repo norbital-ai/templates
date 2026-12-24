@@ -6,7 +6,18 @@ import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { JsonObject } from '../../src/lib/contracts.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
-import { ENTITY, lawWith, pack, packTerms, refusal, storedQuery, uuid, workspace } from '../kit.ts';
+import { books } from '../books.ts';
+import {
+	ENTITY,
+	lawWith,
+	pack,
+	packTerms,
+	refusal,
+	storedQuery,
+	uuid,
+	workspace,
+	Company
+} from '../kit.ts';
 import { pay } from '../pay_kit.ts';
 
 const NOW = '2026-02-20T02:00:00.000Z';
@@ -141,7 +152,7 @@ it.live(
 	'L11: an ad hoc entry on a row whose rule reads what only a run holds is saved for a person it applies to',
 	() =>
 		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* (yield* t.as(t.admin)).act({
 				'adhoc_catalog_entry.create': [
 					{
@@ -154,5 +165,5 @@ it.live(
 					}
 				]
 			});
-		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
+		}).pipe(Effect.provide(books({ seed, now: NOW })))
 );

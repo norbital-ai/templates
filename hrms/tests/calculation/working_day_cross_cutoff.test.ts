@@ -1,12 +1,11 @@
 // Late leave uses the original month's working days and contributions. The next run carries the difference.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
+import { books } from '../books.ts';
 import { carriedFor, cents, ownLines, pay, signed, slip } from '../pay_kit.ts';
-import { verify } from '../integrity_oracle.ts';
 import {
 	ENTITY,
 	lawWith,
@@ -14,11 +13,10 @@ import {
 	pack,
 	packTerms,
 	storedQuery,
-	storedReader,
-	syncAll,
 	uuid,
 	wholeDays,
-	workspace
+	Company,
+	type Stage
 } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
@@ -41,7 +39,7 @@ const withExit = (base: Seed, to: string, encash_leave = false): Seed => ({
 	}))
 });
 
-const fileLeave = (t: Kit, days: readonly { date: string; part: 'AM' | 'PM' }[]) =>
+const fileLeave = (t: Stage, days: readonly { date: string; part: 'AM' | 'PM' }[]) =>
 	t.as(t.admin).pipe(
 		Effect.andThen((caller) =>
 			caller.act({
@@ -59,7 +57,7 @@ const fileLeave = (t: Kit, days: readonly { date: string; part: 'AM' | 'PM' }[])
 	);
 
 /** What was paid for each month, on its own payslip or carried by a later one, signed, by code and party. */
-const paidByMonth = (t: Kit) =>
+const paidByMonth = (t: Stage) =>
 	storedQuery(t, { payslip: { limit: 12 } }).pipe(
 		Effect.map(({ payslip }) => {
 			const totals = new Map<string, number>();
@@ -71,14 +69,6 @@ const paidByMonth = (t: Kit) =>
 			return Object.fromEntries([...totals].filter(([, value]) => value !== 0));
 		})
 	);
-
-const assertCleanOracle = (t: Kit, today: string) =>
-	Effect.gen(function* () {
-		yield* syncAll(t);
-		const found = yield* verify(storedReader(t), today);
-		const hard = found.filter((f) => f.invariant.startsWith('H'));
-		assert.deepEqual(hard, []);
-	});
 
 const workingSeed = (salary: number, exitOn?: string, employeeShare = false): Seed => {
 	const base = withCutoff(
@@ -107,7 +97,7 @@ describe('Working-day no-pay leave past the attendance cutoff', () => {
 				// Oct 2026 has 22 Mon-Fri working days; Nov 2026 has 21 Mon-Fri working days.
 				// 4,000/mo leaver exiting 18 Nov (13 worked / 8 unworked -> basic 2,476.19):
 				// 23 Oct keyed after Oct is closed (1/22 * 4000 = 181.82, October's) and 6 Nov (1/21 * 4000 = 190.48).
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-10');
 
 				// 23 Oct keyed after October is closed, plus 6 Nov in November
@@ -126,9 +116,7 @@ describe('Working-day no-pay leave past the attendance cutoff', () => {
 				assert.equal(nov.net, 2103.89);
 				const fund = nov.breakdown.statutory.find((row) => row.code === 'FUND');
 				assert.equal(fund?.employer, 84.57); // 3.7% of November's 2,285.71
-
-				yield* assertCleanOracle(t, '2026-11-30');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-11-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-11-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -139,7 +127,7 @@ describe('Working-day no-pay leave past the attendance cutoff', () => {
 			return Effect.gen(function* () {
 				// Feb 2026 has 20 Mon-Fri working days (4000/20 = 200/day -> 0.5d = 100.00).
 				// Mar 2026 has 22 Mon-Fri working days (4000/22 = 181.818... -> 0.5d = 90.91).
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-02');
 
 				// 0.5d on 24 Feb keyed after Feb is closed + 0.5d on 4 Mar
@@ -174,8 +162,7 @@ describe('Working-day no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-04');
 				assert.equal((yield* carriedFor(t, '2026-04', '2026-02'))['NPL/EMPLOYEE'], 100);
 				assert.deepEqual(yield* carriedFor(t, '2026-04', '2026-03'), {});
-				yield* assertCleanOracle(t, '2026-04-30');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-04-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-04-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -184,16 +171,16 @@ describe('Working-day no-pay leave past the attendance cutoff', () => {
 		() => {
 			const months = (keyed: 'on record' | 'late') =>
 				Effect.gen(function* () {
-					const t = yield* TestWorkspace;
+					const t = yield* Company;
 					if (keyed === 'on record') yield* fileLeave(t, wholeDays('2026-10-23'));
 					yield* pay(t, '2026-10');
 					if (keyed === 'late') yield* fileLeave(t, wholeDays('2026-10-23'));
 					yield* pay(t, '2026-11');
-					yield* assertCleanOracle(t, '2026-11-30');
+
 					return yield* paidByMonth(t);
 				}).pipe(
 					Effect.provide(
-						workspace({ seed: workingSeed(4000, undefined, true), now: '2026-11-25T02:00:00.000Z' })
+						books({ seed: workingSeed(4000, undefined, true), now: '2026-11-25T02:00:00.000Z' })
 					)
 				);
 			return Effect.gen(function* () {

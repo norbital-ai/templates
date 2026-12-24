@@ -9,6 +9,7 @@ import { DateTime, Duration, Effect, Schema } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
+import { books } from '../books.ts';
 import { carriedFor, cents, dropped, pay, run, settled } from '../pay_kit.ts';
 import {
 	RESIGNED,
@@ -26,7 +27,9 @@ import {
 	wholeDays,
 	workspace,
 	storedQuery,
-	packTerms
+	packTerms,
+	Company,
+	type Stage
 } from '../kit.ts';
 
 type Seed = ReturnType<typeof pack>;
@@ -142,7 +145,7 @@ const withPeople = (seed: Seed, count: number): Seed => {
 const SECOND = { employee: uuid(9014), employment: uuid(9016) };
 
 /** One person's payslip of a period's run: net, checkpoints by code and lines, without the ids a workspace mints. */
-const slipOf = (t: Kit, period = '2026-02', employment: string = uuid(6)) =>
+const slipOf = (t: Stage, period = '2026-02', employment: string = uuid(6)) =>
 	storedQuery(t, { payslip: { limit: 100 }, payroll_run: { limit: 100 } }).pipe(
 		Effect.map((got) => {
 			const ran = got.payroll_run.rows.find((row) => row.period === period);
@@ -178,15 +181,15 @@ const net = (slip: Slip): number => {
 /** February's payslip of a seed, in a workspace of its own, after what HR does first. */
 const paid = <E = never>(
 	seed: Seed,
-	first: (t: Kit) => Effect.Effect<unknown, E> = () => Effect.void
+	first: (t: Stage) => Effect.Effect<unknown, E> = () => Effect.void
 ) =>
 	Effect.gen(function* () {
-		const t = yield* TestWorkspace;
+		const t = yield* Company;
 		yield* first(t);
 		yield* run(t, '2026-02');
 		return yield* slipOf(t);
-	}).pipe(Effect.provide(workspace({ seed, now: NOW })));
-const rosterOn = (t: Kit, date: string) =>
+	}).pipe(Effect.provide(books({ seed, now: NOW })));
+const rosterOn = (t: Stage, date: string) =>
 	storedQuery(t, { roster_entry: { limit: 1000 } }).pipe(
 		Effect.map(({ roster_entry }) => {
 			const row = roster_entry.rows.find(
@@ -264,7 +267,7 @@ describe('an absence, read from the roster by a real run', () => {
 
 	it.live('a clock entered under a draft is in it: the day is paid, on the same payslip', () =>
 		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* run(t, '2026-02');
 			const before = yield* slipOf(t);
 			assert.ok(checkpoint(before, 'PRORATED') < checkpoint(before, 'BASIC'));
@@ -281,7 +284,7 @@ describe('an absence, read from the roster by a real run', () => {
 			const after = yield* slipOf(t);
 			assert.equal(checkpoint(after, 'PRORATED'), checkpoint(after, 'BASIC'));
 			assert.equal((yield* storedQuery(t, { payslip: { limit: 100 } })).payslip.rows.length, 1);
-		}).pipe(Effect.provide(workspace({ seed: seedOf(unclocked), now: NOW })))
+		}).pipe(Effect.provide(books({ seed: seedOf(unclocked), now: NOW })))
 	);
 
 	it.live(
@@ -788,7 +791,7 @@ describe('a work event', () => {
 			}),
 			people
 		);
-	const record = (t: Kit, code: string, from: string, to: string, employment?: string) =>
+	const record = (t: Stage, code: string, from: string, to: string, employment?: string) =>
 		t.as(t.admin).pipe(
 			Effect.flatMap((caller) =>
 				caller.act({
@@ -806,11 +809,11 @@ describe('a work event', () => {
 		);
 	const february = (seed: Seed, events: readonly (readonly [from: string, to: string])[]) =>
 		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			for (const [from, to] of events) yield* record(t, EVENT, from, to);
 			yield* run(t, '2026-02');
 			return yield* slipOf(t);
-		}).pipe(Effect.provide(workspace({ seed, now: NOW })));
+		}).pipe(Effect.provide(books({ seed, now: NOW })));
 
 	it.live(
 		'posts no line of its own: the allowance that reads it pays, inside its dates only',
@@ -847,12 +850,12 @@ describe('a work event', () => {
 	it.live('narrowed to one employment reaches that person alone in the run', () => {
 		const seed = heat(2);
 		return Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* record(t, EVENT, '2026-02-01', '2026-02-28', SECOND.employment);
 			yield* run(t, '2026-02');
 			assert.equal(line(yield* slipOf(t), ALLOWANCE), 0);
 			assert.ok(line(yield* slipOf(t, '2026-02', SECOND.employment), ALLOWANCE) > 0);
-		}).pipe(Effect.provide(workspace({ seed, now: NOW })));
+		}).pipe(Effect.provide(books({ seed, now: NOW })));
 	});
 
 	it.live(
@@ -867,7 +870,7 @@ describe('a work event', () => {
 				}
 			});
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const hr = yield* t.as(t.admin);
 				yield* record(t, 'EMPLOYER_SHUTDOWN', DAY, DAY);
 				yield* hr.act({
@@ -894,7 +897,7 @@ describe('a work event', () => {
 				const correction = yield* carriedFor(t, '2026-03', '2026-02');
 				assert.equal(correction['NPL/EMPLOYEE'], withheld);
 				assert.deepEqual(yield* slipOf(t), original);
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-03-28T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-03-28T02:00:00.000Z' })));
 		}
 	);
 

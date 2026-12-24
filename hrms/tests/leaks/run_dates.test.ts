@@ -6,7 +6,18 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
-import { ENTITY, WORK, lawWith, pack, packTerms, storedQuery, uuid, workspace } from '../kit.ts';
+import { books } from '../books.ts';
+import {
+	ENTITY,
+	WORK,
+	lawWith,
+	pack,
+	packTerms,
+	storedQuery,
+	uuid,
+	workspace,
+	Company
+} from '../kit.ts';
 import { closed, dates, ownLines, run, settled } from '../pay_kit.ts';
 
 const ZONE = 'Asia/Kuala_Lumpur';
@@ -59,7 +70,7 @@ it.live(
 	'B7: a draft of a month still open docks the day that was missed, and none that has not come yet',
 	() =>
 		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			const docked = ownLines(t, '2026-05').pipe(Effect.map((lines) => lines['PRORATED/EMPLOYEE']));
 			yield* run(t, '2026-05');
 			assert.equal(yield* docked, -96.77);
@@ -68,7 +79,7 @@ it.live(
 			yield* t.run_due();
 			yield* settled(t);
 			assert.equal(yield* docked, -193.54);
-		}).pipe(Effect.provide(workspace({ seed: may, now: '2026-05-05T12:00:00.000Z' })))
+		}).pipe(Effect.provide(books({ seed: may, now: '2026-05-05T12:00:00.000Z' })))
 );
 
 it.live('a day that turns while the run is being written goes through it all the same', () =>
@@ -100,7 +111,7 @@ it.live(
 	'L16: an off-cycle run made in December and closed in January is charged under January’s law',
 	() =>
 		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			const admin = yield* t.as(t.admin);
 			yield* admin.act({
 				'adhoc_catalog_entry.create': [
@@ -133,5 +144,5 @@ it.live(
 			t.clock.set('2027-01-05T02:00:00.000Z');
 			yield* closed(t, { id: idOf('payroll_run', early.id) });
 			assert.equal((yield* ownLines(t, '2026-12'))['LEVY/EMPLOYEE'], -200);
-		}).pipe(Effect.provide(workspace({ seed: doubled, now: '2026-12-30T02:00:00.000Z' })))
+		}).pipe(Effect.provide(books({ seed: doubled, now: '2026-12-30T02:00:00.000Z' })))
 );

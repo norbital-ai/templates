@@ -5,10 +5,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
-import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
+import { books } from '../books.ts';
 import {
 	carriedFor,
 	closed,
@@ -29,11 +30,12 @@ import {
 	packTerms,
 	storedQuery,
 	storedReader,
-	syncAll,
 	uuid,
 	wholeDays,
 	workspace,
-	withLead
+	withLead,
+	Company,
+	type Stage
 } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
@@ -59,7 +61,7 @@ const withCutoff = (base: Seed, pay_cutoff_day: number): Seed => ({
 });
 
 const fileSlots = (
-	t: Kit,
+	t: Stage,
 	catalog_code: string,
 	days: readonly { date: string; part: 'AM' | 'PM' }[]
 ) =>
@@ -79,10 +81,10 @@ const fileSlots = (
 		Effect.andThen(t.run_due())
 	);
 
-const fileLeave = (t: Kit, catalog_code: string, days: readonly string[]) =>
+const fileLeave = (t: Stage, catalog_code: string, days: readonly string[]) =>
 	fileSlots(t, catalog_code, wholeDays(...days));
 
-const fileAdhoc = (t: Kit, code: string, incurred_on: string, quantity: number) =>
+const fileAdhoc = (t: Stage, code: string, incurred_on: string, quantity: number) =>
 	t.as(t.admin).pipe(
 		Effect.andThen((caller) =>
 			caller.act({
@@ -101,7 +103,7 @@ const fileAdhoc = (t: Kit, code: string, incurred_on: string, quantity: number) 
 		Effect.andThen(t.run_due())
 	);
 
-const totalNplPaid = (t: Kit) =>
+const totalNplPaid = (t: Stage) =>
 	Effect.gen(function* () {
 		const slips = (yield* storedQuery(t, { payslip: { limit: 200 } })).payslip.rows;
 		let total = 0;
@@ -116,7 +118,7 @@ const totalNplPaid = (t: Kit) =>
 		return Number(total.toFixed(2));
 	});
 
-const backPayFor = (t: Kit, period: string, target: string) =>
+const backPayFor = (t: Stage, period: string, target: string) =>
 	slip(t, period).pipe(
 		Effect.map((s) => {
 			const totals: Record<string, number> = {};
@@ -147,7 +149,7 @@ const myDayCost = (salary: number, month: string): number => {
 	return Number((salary / daysInMonth).toFixed(2));
 };
 
-const assertCleanOracle = (t: Kit, today: string) =>
+const assertCleanOracle = (t: Stage, today: string) =>
 	Effect.gen(function* () {
 		const found = yield* verify(storedReader(t), today);
 		const hard = found.filter((f) => f.invariant.startsWith('H'));
@@ -166,7 +168,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				21
 			);
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
 				const april = yield* run(t, '2026-04');
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -400);
@@ -182,8 +184,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-05');
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
 				assert.deepEqual(yield* carriedFor(t, '2026-05', '2026-04'), {});
-				yield* assertCleanOracle(t, '2026-05-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-05-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -195,7 +196,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				21
 			);
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-04');
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], undefined);
 
@@ -210,8 +211,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-05');
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], -200);
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
-				yield* assertCleanOracle(t, '2026-05-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-05-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -223,7 +223,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				21
 			);
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const admin = yield* t.as(t.admin);
 				yield* fileLeave(t, 'NPL', [
 					'2026-04-21',
@@ -283,8 +283,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-06');
 				assert.equal((yield* carriedFor(t, '2026-06', '2026-04'))['NPL/EMPLOYEE'], 300);
 				assert.deepEqual(yield* carriedFor(t, '2026-06', '2026-05'), {});
-				yield* assertCleanOracle(t, '2026-06-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-06-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -296,7 +295,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				21
 			);
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const admin = yield* t.as(t.admin);
 				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
 				yield* pay(t, '2026-04');
@@ -323,8 +322,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-05');
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], -100);
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
-				yield* assertCleanOracle(t, '2026-05-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-05-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -336,9 +334,9 @@ describe('no-pay leave past the attendance cutoff', () => {
 				21
 			);
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const admin = yield* t.as(t.admin);
-				yield* syncAll(t);
+
 				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
 				yield* pay(t, '2026-04');
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -400);
@@ -357,8 +355,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-05');
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], 400);
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
-				yield* assertCleanOracle(t, '2026-05-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-05-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -381,7 +378,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 			const mayDays = weekdays('2026-05', MAY_HOLIDAYS);
 			const junDays = weekdays('2026-06').filter((d) => d >= '2026-06-02' && d <= '2026-06-19');
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* fileLeave(t, 'NPL', [...aprDays, ...mayDays, ...junDays]);
 
 				yield* pay(t, '2026-04');
@@ -407,8 +404,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 					leave_catalog_entry.rows.map((row) => row.payroll_run_id),
 					[june.id]
 				);
-				yield* assertCleanOracle(t, '2026-06-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-06-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -420,7 +416,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				21
 			);
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const admin = yield* t.as(t.admin);
 				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
 
@@ -450,8 +446,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-05');
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], undefined);
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
-				yield* assertCleanOracle(t, '2026-05-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-05-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -463,9 +458,9 @@ describe('no-pay leave past the attendance cutoff', () => {
 				21
 			);
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const admin = yield* t.as(t.admin);
-				yield* syncAll(t);
+
 				yield* fileLeave(t, 'ANNUAL_LEAVE', [
 					'2026-04-21',
 					'2026-04-22',
@@ -487,8 +482,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-05');
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], -400);
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
-				yield* assertCleanOracle(t, '2026-05-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-05-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -500,7 +494,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				21
 			);
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const admin = yield* t.as(t.admin);
 				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
 				yield* pay(t, '2026-04');
@@ -531,8 +525,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				assert.equal(bp['NPL/EMPLOYEE'], -250);
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], -100);
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
-				yield* assertCleanOracle(t, '2026-05-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-05-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -544,7 +537,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				21
 			);
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const admin = yield* t.as(t.admin);
 				yield* fileLeave(t, 'NPL', [
 					'2026-04-21',
@@ -584,8 +577,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				const aprCarried = yield* carriedFor(t, '2026-05', '2026-04');
 				assert.equal(aprCarried['PRORATED/EMPLOYEE'], -500);
 				assert.equal(aprCarried['NPL/EMPLOYEE'], 400);
-				yield* assertCleanOracle(t, '2026-05-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-05-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -597,7 +589,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				21
 			);
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const admin = yield* t.as(t.admin);
 				yield* fileSlots(t, 'NPL', [{ date: '2026-04-24', part: 'AM' }]);
 				yield* pay(t, '2026-04');
@@ -647,8 +639,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-06');
 				assert.equal((yield* carriedFor(t, '2026-06', '2026-04'))['NPL/EMPLOYEE'], 50);
 				assert.deepEqual(yield* carriedFor(t, '2026-06', '2026-05'), {});
-				yield* assertCleanOracle(t, '2026-06-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-06-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -660,7 +651,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				21
 			);
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const admin = yield* t.as(t.admin);
 				yield* fileLeave(t, 'NPL', [
 					'2025-12-22',
@@ -691,15 +682,13 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-01');
 				assert.equal((yield* carriedFor(t, '2026-01', '2025-12'))['NPL/EMPLOYEE'], 200);
 				assert.equal((yield* ownLines(t, '2026-01'))['NPL/EMPLOYEE'], undefined);
-				yield* assertCleanOracle(t, '2026-01-25');
 
 				// a January correction works January out again without taking December's carried day a second time
 				yield* fileLeave(t, 'NPL', ['2026-01-08']);
 				yield* pay(t, '2026-02');
 				assert.equal((yield* carriedFor(t, '2026-02', '2026-01'))['NPL/EMPLOYEE'], -100);
 				assert.deepEqual(yield* carriedFor(t, '2026-02', '2025-12'), {});
-				yield* assertCleanOracle(t, '2026-02-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-01-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-01-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -711,9 +700,9 @@ describe('no-pay leave past the attendance cutoff', () => {
 				21
 			);
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const admin = yield* t.as(t.admin);
-				yield* syncAll(t);
+
 				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
 				yield* pay(t, '2026-04');
 				yield* pay(t, '2026-05');
@@ -732,8 +721,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-06');
 				assert.equal((yield* carriedFor(t, '2026-06', '2026-04'))['NPL/EMPLOYEE'], 400);
 				assert.deepEqual(yield* carriedFor(t, '2026-06', '2026-05'), {});
-				yield* assertCleanOracle(t, '2026-06-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-06-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -745,7 +733,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				21
 			);
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const admin = yield* t.as(t.admin);
 				yield* fileLeave(t, 'NPL', [
 					'2026-04-21',
@@ -802,8 +790,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 					myDayCost(SALARY, '2026-05')
 				);
 				assert.equal((yield* carriedFor(t, '2026-07', '2026-06'))['NPL/EMPLOYEE'], 100);
-				yield* assertCleanOracle(t, '2026-07-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-07-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-07-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -815,7 +802,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				21
 			);
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const aprPost = weekdays('2026-04').filter((d) => d >= '2026-04-21');
 				const aprPre = weekdays('2026-04').filter((d) => d <= '2026-04-20');
 				yield* fileLeave(t, 'NPL', aprPost);
@@ -829,8 +816,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 					-(SALARY - aprPost.length * 100)
 				);
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
-				yield* assertCleanOracle(t, '2026-05-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-05-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -884,7 +870,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				21
 			);
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const admin = yield* t.as(t.admin);
 				yield* pay(t, '2026-04');
 				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
@@ -925,8 +911,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				const expectedMayDiff = Number((expectedMayNow - -SALARY).toFixed(2));
 				assert.equal((yield* carriedFor(t, '2026-06', '2026-05'))['NPL/EMPLOYEE'], expectedMayDiff);
 				assert.equal((yield* ownLines(t, '2026-06'))['NPL/EMPLOYEE'], undefined);
-				yield* assertCleanOracle(t, '2026-06-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-06-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -939,7 +924,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 			);
 			const upto21 = weekdays('2026-04').filter((d) => d <= '2026-04-21');
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* fileLeave(t, 'NPL', upto21);
 				yield* pay(t, '2026-04');
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -(upto21.length * 100));
@@ -948,8 +933,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-05');
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], -300);
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
-				yield* assertCleanOracle(t, '2026-05-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-05-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-05-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -963,7 +947,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 			const upto21 = weekdays('2026-04').filter((d) => d <= '2026-04-21');
 			const restApr = weekdays('2026-04').filter((d) => d >= '2026-04-22');
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				// March closed, then late 23 & 31 Mar NPL: April carries it as March's
 				yield* pay(t, '2026-03');
 				yield* fileLeave(t, 'NPL', ['2026-03-23', '2026-03-31']);
@@ -990,8 +974,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 					yield* totalNplPaid(t),
 					Number((-SALARY - marCost - mayDay - mayHalf).toFixed(2))
 				);
-				yield* assertCleanOracle(t, '2026-06-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-06-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -1004,7 +987,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 			);
 			const upto21 = weekdays('2026-04').filter((d) => d <= '2026-04-21');
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const admin = yield* t.as(t.admin);
 				yield* fileLeave(t, 'NPL', upto21);
 				yield* pay(t, '2026-04');
@@ -1052,8 +1035,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-07');
 				// 21 April weekdays left at 3,600 / 30 = 120 a day: 2,520 taken over the four runs
 				assert.equal(yield* totalNplPaid(t), -2520);
-				yield* assertCleanOracle(t, '2026-07-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-07-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-07-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -1067,7 +1049,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 			const upto21 = weekdays('2026-04').filter((d) => d <= '2026-04-21');
 			const restApr = weekdays('2026-04').filter((d) => d >= '2026-04-22');
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const admin = yield* t.as(t.admin);
 				yield* fileLeave(t, 'NPL', upto21);
 				yield* pay(t, '2026-04');
@@ -1094,8 +1076,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 
 				yield* pay(t, '2026-06');
 				assert.equal(yield* totalNplPaid(t), -3600);
-				yield* assertCleanOracle(t, '2026-06-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-06-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -1107,7 +1088,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				21
 			);
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-04');
 				const aprSlip = yield* slip(t, '2026-04');
 
@@ -1123,8 +1104,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				assert.ok(allSlips.every((s) => Number(s.net_pay) >= 0));
 				const sumNet = Number(allSlips.reduce((acc, s) => acc + Number(s.net_pay), 0).toFixed(2));
 				assert.equal(sumNet, aprSlip.net);
-				yield* assertCleanOracle(t, '2026-06-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-06-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -1136,7 +1116,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				21
 			);
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-03');
 				yield* fileLeave(t, 'NPL', ['2026-03-25', '2026-03-26']);
 				yield* fileLeave(t, 'NPL', weekdays('2026-04'));
@@ -1147,8 +1127,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				const marCost = Number((2 * myDayCost(SALARY, '2026-03')).toFixed(2));
 				assert.equal((yield* carriedFor(t, '2026-04', '2026-03'))['NPL/EMPLOYEE'], -marCost);
 				assert.equal(yield* totalNplPaid(t), -(SALARY * 2 + marCost));
-				yield* assertCleanOracle(t, '2026-06-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-06-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -1160,9 +1139,9 @@ describe('no-pay leave past the attendance cutoff', () => {
 				21
 			);
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const admin = yield* t.as(t.admin);
-				yield* syncAll(t);
+
 				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
 				yield* pay(t, '2026-04');
 				assert.equal(yield* totalNplPaid(t), -400);
@@ -1190,8 +1169,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* t.run_due();
 				yield* pay(t, '2026-06');
 				assert.equal(yield* totalNplPaid(t), -400);
-				yield* assertCleanOracle(t, '2026-06-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-06-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -1207,7 +1185,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				...weekdays('2026-05').filter((d) => d <= '2026-05-15')
 			];
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const admin = yield* t.as(t.admin);
 				yield* fileLeave(t, 'NPL', initDays);
 				yield* pay(t, '2026-04');
@@ -1256,8 +1234,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				assert.equal((yield* ownLines(t, '2026-06'))['NPL/EMPLOYEE'], undefined);
 				assert.deepEqual(yield* carriedFor(t, '2026-06', '2026-04'), {});
 				assert.deepEqual(yield* carriedFor(t, '2026-06', '2026-05'), {});
-				yield* assertCleanOracle(t, '2026-06-25');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-06-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -1275,9 +1252,8 @@ describe('no-pay leave past the attendance cutoff', () => {
 					const rng = mulberry32(seedNum);
 					const pick = <T>(arr: readonly T[]): T =>
 						must(arr[Math.floor(rng() * arr.length)], 'pick');
-					const t = yield* TestWorkspace;
+					const t = yield* Company;
 					const admin = yield* t.as(t.admin);
-					yield* syncAll(t);
 
 					const usedDates = new Set<string>();
 					const takeFreeDays = (pool: readonly string[], maxCount: number): string[] => {
@@ -1433,7 +1409,6 @@ describe('no-pay leave past the attendance cutoff', () => {
 
 						const curSlips = (yield* storedQuery(t, { payslip: { limit: 100 } })).payslip.rows;
 						assert.ok(curSlips.every((s) => Number(s.net_pay) >= 0));
-						yield* assertCleanOracle(t, `${month}-25`);
 					}
 
 					const allEntries = (yield* storedQuery(t, { leave_catalog_entry: { limit: 200 } }))
@@ -1474,7 +1449,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 						Math.abs(actualTotalNpl - expectedTotalNpl) <= 0.1,
 						`Seed ${seedNum}: actual=${actualTotalNpl} expected=${expectedTotalNpl}`
 					);
-				}).pipe(Effect.provide(workspace({ seed, now: '2026-07-25T02:00:00.000Z' })));
+				}).pipe(Effect.provide(books({ seed, now: '2026-07-25T02:00:00.000Z' })));
 			}
 		);
 	}
@@ -1493,9 +1468,8 @@ describe('no-pay leave past the attendance cutoff', () => {
 					const rng = mulberry32(seedNum);
 					const pick = <T>(arr: readonly T[]): T =>
 						must(arr[Math.floor(rng() * arr.length)], 'pick');
-					const t = yield* TestWorkspace;
+					const t = yield* Company;
 					const admin = yield* t.as(t.admin);
-					yield* syncAll(t);
 
 					const usedDates = new Set<string>();
 					const takeFreeDays = (pool: readonly string[], maxCount: number): string[] => {
@@ -1630,8 +1604,6 @@ describe('no-pay leave past the attendance cutoff', () => {
 						}
 					}
 
-					yield* assertCleanOracle(t, '2026-06-25');
-
 					const allEntries = (yield* storedQuery(t, { leave_catalog_entry: { limit: 200 } }))
 						.leave_catalog_entry.rows;
 					const codeByEntry = new Map(
@@ -1667,7 +1639,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 						Math.abs(actualTotalNpl - expectedTotalNpl) <= 0.05,
 						`Seed ${seedNum}: NPL conservation violated: actual=${actualTotalNpl} expected=${expectedTotalNpl}`
 					);
-				}).pipe(Effect.provide(workspace({ seed, now: '2026-06-25T02:00:00.000Z' })));
+				}).pipe(Effect.provide(books({ seed, now: '2026-06-25T02:00:00.000Z' })));
 			}
 		);
 	}

@@ -5,6 +5,7 @@ import { describe, it } from '@effect/vitest';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
+import { books } from '../books.ts';
 import { carriedFor, dates, ownLines, pay, run, slip } from '../pay_kit.ts';
 import {
 	ENTITY,
@@ -14,7 +15,8 @@ import {
 	storedQuery,
 	syncAll,
 	uuid,
-	workspace
+	workspace,
+	Company
 } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
@@ -184,7 +186,7 @@ it.live(
 			)
 		};
 		return Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* pay(t, '2026-01');
 			// The planned 510 minutes include the first 30 minutes of the break. Floor 100 × 30 / 510 to 5.88.
 			const paid = yield* slip(t, '2026-01');
@@ -215,6 +217,6 @@ it.live(
 			assert.equal((yield* carriedFor(t, '2026-02', '2026-01'))['UNDERTIME/EMPLOYEE'], 5.88);
 			yield* pay(t, '2026-03');
 			assert.equal((yield* carriedFor(t, '2026-03', '2026-01'))['UNDERTIME/EMPLOYEE'], undefined);
-		}).pipe(Effect.provide(workspace({ seed, now: '2026-03-25T02:00:00.000Z' })));
+		}).pipe(Effect.provide(books({ seed, now: '2026-03-25T02:00:00.000Z' })));
 	}
 );

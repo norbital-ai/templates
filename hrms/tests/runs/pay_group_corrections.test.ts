@@ -2,11 +2,11 @@
 // and a pay day corrected after a closed run moves only the cycles still to come.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
+import { books } from '../books.ts';
 import { carriedFor, overtimeKeyed, pay, rosteredNeutral as rostered, run } from '../pay_kit.ts';
-import { EMPLOYMENT, PAY_GROUP, current, storedQuery, uuid, workspace } from '../kit.ts';
+import { EMPLOYMENT, PAY_GROUP, current, storedQuery, uuid, Company } from '../kit.ts';
 
 const GROUP_B = uuid(908);
 
@@ -36,12 +36,12 @@ describe('a change of pay group', () => {
 		'a period the old group paid is worked out on that group, and the new group carries it',
 		() =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-02', PAY_GROUP);
 				yield* overtimeKeyed(t, '2026-02-10');
 				yield* run(t, '2026-03', GROUP_B);
 				assert.ok(((yield* carriedFor(t, '2026-03', '2026-02'))['OVERTIME/EMPLOYEE'] ?? 0) > 0);
-			}).pipe(Effect.provide(workspace({ seed: movedGroup(), now: '2026-03-20T02:00:00.000Z' })))
+			}).pipe(Effect.provide(books({ seed: movedGroup(), now: '2026-03-20T02:00:00.000Z' })))
 	);
 });
 
@@ -50,7 +50,7 @@ describe('a pay group with a wrong pay day', () => {
 		'corrected after a closed run: that run keeps its pay date and coverage, and the next cycle follows the corrected schedule',
 		() =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-08');
 				yield* (yield* t.as(t.admin)).act({
 					'pay_group.update': [
@@ -84,6 +84,6 @@ describe('a pay group with a wrong pay day', () => {
 						['2026-09-28', '2026-09-01', '2026-09-30']
 					]
 				);
-			}).pipe(Effect.provide(workspace({ seed: rostered([]), now: '2026-11-20T02:00:00.000Z' })))
+			}).pipe(Effect.provide(books({ seed: rostered([]), now: '2026-11-20T02:00:00.000Z' })))
 	);
 });

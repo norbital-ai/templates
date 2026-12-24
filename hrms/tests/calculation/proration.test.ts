@@ -3,10 +3,10 @@
 // law is the test fixture's, varied per test; every expected figure is worked from the test's own inputs.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { calculatePayroll } from '../../src/data/model/payroll_run/service/engine.ts';
+import { books } from '../books.ts';
 import { payslipInput, type Written } from './kit.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
@@ -22,10 +22,10 @@ import {
 	pack,
 	storedQuery,
 	uuid,
-	workspace,
 	decimalNumber,
 	packTerms,
-	stintOver
+	stintOver,
+	Company
 } from '../kit.ts';
 
 const payslip = (written: Written) => calculatePayroll(payslipInput(written));
@@ -348,7 +348,7 @@ describe('a leaver on a shift pattern', () => {
 
 	it.live('is paid the working days employed, not the calendar days', () =>
 		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* run(t, '2026-06');
 			const [slip] = (yield* storedQuery(t, { payslip: { limit: 1 } })).payslip.rows;
 			// BASIC is the contract salary; PRORATED is what the days employed leave of it
@@ -359,7 +359,7 @@ describe('a leaver on a shift pattern', () => {
 				checkpoints.find((point) => point.code === 'PRORATED')?.value,
 				(SALARY * 10) / 22
 			);
-		}).pipe(Effect.provide(workspace({ seed, now: '2026-06-20T02:00:00.000Z' })))
+		}).pipe(Effect.provide(books({ seed, now: '2026-06-20T02:00:00.000Z' })))
 	);
 });
 
@@ -404,12 +404,10 @@ describe('a stint that starts inside the period', () => {
 	};
 	const february = (overtimeOn?: string) =>
 		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* run(t, '2026-02');
 			return yield* ownLines(t, '2026-02');
-		}).pipe(
-			Effect.provide(workspace({ seed: raised(overtimeOn), now: '2026-02-20T02:00:00.000Z' }))
-		);
+		}).pipe(Effect.provide(books({ seed: raised(overtimeOn), now: '2026-02-20T02:00:00.000Z' })));
 
 	it.live('pays the days before it at the earlier salary', () =>
 		Effect.gen(function* () {
@@ -423,7 +421,7 @@ describe('a stint that starts inside the period', () => {
 	it.live('prices a no-pay day by the stint in force on its date', () => {
 		const noPayOn = (date: string, employment: string) =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* (yield* t.as(t.admin)).act({
 					'leave_catalog_entry.create': [
 						leaveCreate({
@@ -439,7 +437,7 @@ describe('a stint that starts inside the period', () => {
 				});
 				yield* run(t, '2026-02');
 				return -((yield* ownLines(t, '2026-02'))['NPL/EMPLOYEE'] ?? 0);
-			}).pipe(Effect.provide(workspace({ seed: raised(), now: '2026-02-20T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed: raised(), now: '2026-02-20T02:00:00.000Z' })));
 		return Effect.gen(function* () {
 			const before = yield* noPayOn('2026-02-10', uuid(6));
 			const after = yield* noPayOn('2026-02-18', uuid(60));

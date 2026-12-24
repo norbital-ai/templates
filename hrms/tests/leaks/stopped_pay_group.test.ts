@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { it } from '@effect/vitest';
-import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { real, world } from '../lives/world.ts';
-import { PAY_GROUP, stintOver, uuid, withSecond, workspace } from '../kit.ts';
+import { books } from '../books.ts';
+import { PAY_GROUP, stintOver, uuid, withSecond, Company } from '../kit.ts';
 import {
 	carriedFor,
 	overtimeKeyed,
@@ -63,12 +63,12 @@ const leaver = {
 };
 it.live('L5: the workspace reads such a leaver into the draft that puts them right', () =>
 	Effect.gen(function* () {
-		const t = yield* TestWorkspace;
+		const t = yield* Company;
 		yield* closes(t, '2026-01', PAY_GROUP);
 		yield* run(t, '2026-02', OTHER_GROUP);
 		yield* overtimeKeyed(t, '2026-01-13');
 		yield* settled(t);
 		const carried = yield* carriedFor(t, '2026-02', '2026-01', uuid(4));
 		assert.ok((carried['OVERTIME/EMPLOYEE'] ?? 0) > 0, JSON.stringify(carried));
-	}).pipe(Effect.provide(workspace({ seed: leaver, now: '2026-02-05T02:00:00.000Z' })))
+	}).pipe(Effect.provide(books({ seed: leaver, now: '2026-02-05T02:00:00.000Z' })))
 );

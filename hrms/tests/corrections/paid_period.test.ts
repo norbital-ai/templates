@@ -6,6 +6,7 @@ import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
+import { books } from '../books.ts';
 import {
 	EMPLOYMENT,
 	carriedFor,
@@ -18,7 +19,7 @@ import {
 	run,
 	slip
 } from '../pay_kit.ts';
-import { ENTITY, lawWith, workspace, storedQuery } from '../kit.ts';
+import { ENTITY, lawWith, workspace, storedQuery, Company } from '../kit.ts';
 
 const NOW = '2026-03-20T02:00:00.000Z';
 const OVERTIME_DAY = '2026-02-10';
@@ -28,7 +29,7 @@ const seed = (overtime: boolean) =>
 describe('a closed month corrected at its source', () => {
 	it.live('a draft that carried is deleted, and the one made again is the same payslip', () =>
 		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* pay(t, '2026-02');
 			yield* overtimeKeyed(t, OVERTIME_DAY);
 			const first = yield* run(t, '2026-03');
@@ -36,7 +37,7 @@ describe('a closed month corrected at its source', () => {
 			yield* dropped(t, first);
 			yield* run(t, '2026-03');
 			assert.deepEqual(yield* slip(t, '2026-03'), made);
-		}).pipe(Effect.provide(workspace({ seed: seed(false), now: NOW })))
+		}).pipe(Effect.provide(books({ seed: seed(false), now: NOW })))
 	);
 
 	it.live(
@@ -101,7 +102,7 @@ describe('a closed month corrected at its source', () => {
 				}
 			});
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* (yield* t.as(t.admin)).act({
 					'adhoc_catalog_entry.create': [
 						{
@@ -125,7 +126,7 @@ describe('a closed month corrected at its source', () => {
 				assert.deepEqual(yield* carriedFor(t, '2026-04', '2026-03'), {
 					'RECOVERY_CARRIED/EMPLOYEE': -cents(deferred.amount)
 				});
-			}).pipe(Effect.provide(workspace({ seed: from, now: '2026-04-20T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed: from, now: '2026-04-20T02:00:00.000Z' })));
 		}
 	);
 });

@@ -3,10 +3,10 @@
 // fixture: a test asserts which line a day lands on, and the salary is the fixture's own.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { awardedMinutes } from '../../src/data/model/roster_entry/service/attendance.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
+import { books } from '../books.ts';
 import { run } from '../pay_kit.ts';
 import { idOf } from '../../src/lib/reads.ts';
 import {
@@ -17,9 +17,10 @@ import {
 	leaveCreate,
 	pack,
 	uuid,
-	workspace,
 	storedQuery,
-	packTerms
+	packTerms,
+	Company,
+	type Stage
 } from '../kit.ts';
 
 const HOLIDAY = '2026-02-08';
@@ -41,16 +42,16 @@ const seed = (shift: string, hours: number) =>
 
 const NOW = '2026-02-20T02:00:00.000Z';
 /** February's payslip lines of the one person, by code. */
-const lines = Effect.fnUntraced(function* (t: Kit) {
+const lines = Effect.fnUntraced(function* (t: Stage) {
 	yield* run(t, '2026-02');
 	const payslip = (yield* storedQuery(t, { payslip: { limit: 1 } })).payslip.rows[0];
 	const breakdown = Schema.decodeUnknownSync(PayslipBreakdown)(payslip?.breakdown);
 	return Object.fromEntries(breakdown.lines.map((line) => [line.code, line.amount]));
 });
 const paid = (shift: string, hours: number) =>
-	TestWorkspace.pipe(
+	Company.pipe(
 		Effect.flatMap(lines),
-		Effect.provide(workspace({ seed: seed(shift, hours), now: NOW }))
+		Effect.provide(books({ seed: seed(shift, hours), now: NOW }))
 	);
 /** The day was paid on the holiday line. */
 const holidayPaid = (paid: { readonly [code: string]: number }) =>
@@ -126,7 +127,7 @@ describe('a holiday on the roster', () => {
 			holiday: (base.holiday ?? []).map((holiday) => ({ ...holiday, employee_id: uuid(4) }))
 		};
 		return Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* run(t, '2026-02');
 			const { payslip } = yield* storedQuery(t, { payslip: { limit: 10 } });
 			const linesOf = (employment: string) =>
@@ -140,7 +141,7 @@ describe('a holiday on the roster', () => {
 			holidayPaid(own);
 			assert.equal(colleague.HOLIDAY_WORK, undefined, JSON.stringify(colleague));
 			assert.equal(colleague.OVERTIME, undefined, JSON.stringify(colleague));
-		}).pipe(Effect.provide(workspace({ seed: two, now: NOW })));
+		}).pipe(Effect.provide(books({ seed: two, now: NOW })));
 	});
 });
 
@@ -184,10 +185,7 @@ describe('a weekday in lieu of a Saturday holiday', () => {
 				}
 			]
 		};
-		return TestWorkspace.pipe(
-			Effect.flatMap(lines),
-			Effect.provide(workspace({ seed: inLieu, now: NOW }))
-		);
+		return Company.pipe(Effect.flatMap(lines), Effect.provide(books({ seed: inLieu, now: NOW })));
 	};
 	it.live('is no holiday for a six-day week, which works the Saturday', () =>
 		paidOn(6).pipe(
@@ -202,10 +200,10 @@ describe('a weekday in lieu of a Saturday holiday', () => {
 // A swapped week: the roster's day type decides the band, never the weekday it falls on.
 describe('a day the roster swapped', () => {
 	const swapped = (date: string, shift: string, hours: number, overtime?: number) =>
-		TestWorkspace.pipe(
+		Company.pipe(
 			Effect.flatMap(lines),
 			Effect.provide(
-				workspace({
+				books({
 					seed: pack(
 						'ZX',
 						'Asia/Kuala_Lumpur',
@@ -317,7 +315,7 @@ describe('full-month unpaid leave with a gazetted public holiday', () => {
 		'2026-11-30'
 	];
 
-	const fullMonthNpl = (t: Kit) =>
+	const fullMonthNpl = (t: Stage) =>
 		t.as(t.admin).pipe(
 			Effect.flatMap((caller) =>
 				caller.act({
@@ -340,7 +338,7 @@ describe('full-month unpaid leave with a gazetted public holiday', () => {
 		'A paid holiday rule preserves 1 paid public holiday (deduplicating replacement pair) on full-month approved NPL',
 		() =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* fullMonthNpl(t);
 				yield* t.run_due();
 				yield* run(t, '2026-11');
@@ -350,7 +348,7 @@ describe('full-month unpaid leave with a gazetted public holiday', () => {
 				assert.equal(decimalNumber(slip.gross_earnings), 100);
 			}).pipe(
 				Effect.provide(
-					workspace({
+					books({
 						seed: novSeed('ZH', 'Asia/Kuala_Lumpur'),
 						now: '2026-11-25T02:00:00.000Z'
 					})
@@ -362,14 +360,14 @@ describe('full-month unpaid leave with a gazetted public holiday', () => {
 		'The same rule forfeits the public holiday when the full-month absence is unapproved ABS without consent',
 		() =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* run(t, '2026-11');
 				const slip = (yield* storedQuery(t, { payslip: { limit: 1 } })).payslip.rows[0];
 				assert.ok(slip);
 				assert.equal(decimalNumber(slip.gross_earnings), 0);
 			}).pipe(
 				Effect.provide(
-					workspace({
+					books({
 						seed: novSeed('ZH', 'Asia/Kuala_Lumpur', [
 							{ date: '2026-11-01', shift: REST, hours: 0 }
 						]),
@@ -383,7 +381,7 @@ describe('full-month unpaid leave with a gazetted public holiday', () => {
 		'The base rule pays 0 on full-month approved NPL even when a public holiday falls in the month',
 		() =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* fullMonthNpl(t);
 				yield* t.run_due();
 				yield* run(t, '2026-11');
@@ -392,7 +390,7 @@ describe('full-month unpaid leave with a gazetted public holiday', () => {
 				assert.equal(decimalNumber(slip.gross_earnings), 0);
 			}).pipe(
 				Effect.provide(
-					workspace({
+					books({
 						seed: novSeed('ZZ', 'Asia/Singapore'),
 						now: '2026-11-25T02:00:00.000Z'
 					})

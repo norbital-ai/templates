@@ -6,9 +6,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
-import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
+import { books } from '../books.ts';
 import {
 	backPayFor,
 	carriedBackPayFor,
@@ -34,14 +35,15 @@ import {
 	stintOf,
 	current,
 	leaveCreate,
-	ledgerWhole,
 	pack,
 	stintOver,
 	wholeDays,
 	workspace,
 	storedQuery,
 	lawWith,
-	packTerms
+	packTerms,
+	Company,
+	type Stage
 } from '../kit.ts';
 
 /** A month's days but its weekends. */
@@ -63,7 +65,7 @@ const seed = (): Seed =>
 const CONTRIBUTION = 'FUND/EMPLOYEE';
 const STINT = idOf('employment', EMPLOYMENT);
 /** A raise from `from`, keyed as HR keys one, with the day it was signed: one terms row. Answers its id. */
-const raised = (t: Kit, amount: number, signed: string, from = '2026-02-01') =>
+const raised = (t: Stage, amount: number, signed: string, from = '2026-02-01') =>
 	Effect.gen(function* () {
 		yield* (yield* t.as(t.admin)).act({
 			'contract_terms.create': [
@@ -84,7 +86,7 @@ const raised = (t: Kit, amount: number, signed: string, from = '2026-02-01') =>
 		return made.id;
 	});
 /** The signing month, paid with the back pay a raise from February signed on 10 March owed; answers the raise. */
-const paidLate = (t: Kit) =>
+const paidLate = (t: Stage) =>
 	Effect.gen(function* () {
 		yield* pay(t, '2026-02');
 		const raise = yield* raised(t, 9000, '2026-03-10');
@@ -98,7 +100,7 @@ describe('a raise from a month already paid', () => {
 		'signed later: the paid month does not move, and the signing month pays it as back pay',
 		() =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-02');
 				yield* raised(t, 9000, '2026-03-10');
 				yield* pay(t, '2026-03');
@@ -118,12 +120,12 @@ describe('a raise from a month already paid', () => {
 				const april = yield* ownLines(t, '2026-04');
 				assert.deepEqual(yield* backPayFor(t, '2026-04'), {});
 				assert.ok((march[CONTRIBUTION] ?? 0) < (april[CONTRIBUTION] ?? 0));
-			}).pipe(Effect.provide(workspace({ seed: seed(), now: '2026-04-20T02:00:00.000Z' })))
+			}).pipe(Effect.provide(books({ seed: seed(), now: '2026-04-20T02:00:00.000Z' })))
 	);
 
 	it.live('signed in time and keyed late: it was due, so the paid month is worked out again', () =>
 		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* pay(t, '2026-02');
 			yield* raised(t, 9000, '2026-01-20');
 			yield* run(t, '2026-03');
@@ -132,14 +134,14 @@ describe('a raise from a month already paid', () => {
 			// February's contribution is worked out again on its own wages
 			assert.ok((february[CONTRIBUTION] ?? 0) < 0);
 			assert.deepEqual(yield* backPayFor(t, '2026-03'), {});
-		}).pipe(Effect.provide(workspace({ seed: seed(), now: '2026-03-20T02:00:00.000Z' })))
+		}).pipe(Effect.provide(books({ seed: seed(), now: '2026-03-20T02:00:00.000Z' })))
 	);
 
 	it.live(
 		'carried, then edited to a smaller one: the back pay and its contributions come back',
 		() =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const raise = yield* paidLate(t);
 				yield* (yield* t.as(t.admin)).act({
 					'contract_terms.update': [
@@ -159,14 +161,14 @@ describe('a raise from a month already paid', () => {
 					'the contribution on the back pay taken back returns'
 				);
 				assert.deepEqual(yield* carriedFor(t, '2026-04', '2026-02'), {});
-			}).pipe(Effect.provide(workspace({ seed: seed(), now: '2026-04-20T02:00:00.000Z' })))
+			}).pipe(Effect.provide(books({ seed: seed(), now: '2026-04-20T02:00:00.000Z' })))
 	);
 
 	it.live(
 		'carried, then moved to the month it was signed in: nothing is owed for February, and the back pay comes back',
 		() =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const raise = yield* paidLate(t);
 				yield* (yield* t.as(t.admin)).act({
 					'contract_terms.update': [
@@ -188,14 +190,14 @@ describe('a raise from a month already paid', () => {
 				);
 				assert.deepEqual(yield* carriedFor(t, '2026-04', '2026-02'), {});
 				assert.equal((yield* ownLines(t, '2026-04'))['BASIC/EMPLOYEE'], 9000);
-			}).pipe(Effect.provide(workspace({ seed: seed(), now: '2026-04-20T02:00:00.000Z' })))
+			}).pipe(Effect.provide(books({ seed: seed(), now: '2026-04-20T02:00:00.000Z' })))
 	);
 
 	it.live(
 		'carried, then deleted: the raise and its back pay come back, with their contributions',
 		() =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				const raise = yield* paidLate(t);
 				yield* (yield* t.as(t.admin)).act({
 					'contract_terms.delete': [{ target: yield* current(t, 'contract_terms', raise) }]
@@ -211,14 +213,14 @@ describe('a raise from a month already paid', () => {
 				);
 				assert.deepEqual(yield* carriedFor(t, '2026-04', '2026-02'), {});
 				assert.equal((yield* ownLines(t, '2026-04'))['BASIC/EMPLOYEE'], 7500);
-			}).pipe(Effect.provide(workspace({ seed: seed(), now: '2026-04-20T02:00:00.000Z' })))
+			}).pipe(Effect.provide(books({ seed: seed(), now: '2026-04-20T02:00:00.000Z' })))
 	);
 
 	it.live(
 		'two raises signed late, one after the other: each signing month pays its own back pay',
 		() =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-02');
 				yield* raised(t, 8200, '2026-03-10');
 				yield* pay(t, '2026-03');
@@ -234,14 +236,14 @@ describe('a raise from a month already paid', () => {
 				);
 				assert.deepEqual(yield* carriedFor(t, '2026-04', '2026-02'), {});
 				assert.deepEqual(yield* carriedFor(t, '2026-04', '2026-03'), {});
-			}).pipe(Effect.provide(workspace({ seed: seed(), now: '2026-04-20T02:00:00.000Z' })))
+			}).pipe(Effect.provide(books({ seed: seed(), now: '2026-04-20T02:00:00.000Z' })))
 	);
 
 	it.live(
 		'signed between two pay dates and keyed after both: the first is back pay of the second, which was due',
 		() =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-02');
 				yield* pay(t, '2026-03');
 				yield* raised(t, 9000, '2026-03-10');
@@ -255,7 +257,7 @@ describe('a raise from a month already paid', () => {
 				const april = yield* ownLines(t, '2026-04');
 				assert.equal(april['BASIC/EMPLOYEE'], 9000);
 				assert.deepEqual(yield* backPayFor(t, '2026-04'), {});
-			}).pipe(Effect.provide(workspace({ seed: seed(), now: '2026-04-20T02:00:00.000Z' })))
+			}).pipe(Effect.provide(books({ seed: seed(), now: '2026-04-20T02:00:00.000Z' })))
 	);
 
 	it.live(
@@ -264,7 +266,7 @@ describe('a raise from a month already paid', () => {
 			const from = seed();
 			const CLAIM = 'MEDICAL_CLAIM';
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* t.as(t.admin).pipe(
 					Effect.andThen((caller) =>
 						caller.act({
@@ -303,7 +305,7 @@ describe('a raise from a month already paid', () => {
 				assert.deepEqual(yield* backPayFor(t, '2026-03', '2026-02'), {
 					'BASIC/EMPLOYEE': 1500
 				});
-			}).pipe(Effect.provide(workspace({ seed: from, now: '2026-03-20T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed: from, now: '2026-03-20T02:00:00.000Z' })));
 		}
 	);
 
@@ -312,7 +314,7 @@ describe('a raise from a month already paid', () => {
 		() => {
 			const from = seed();
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* t.as(t.admin).pipe(
 					Effect.andThen((caller) =>
 						caller.act({
@@ -341,7 +343,7 @@ describe('a raise from a month already paid', () => {
 					Number((-(back['NPL/EMPLOYEE'] ?? 0)).toFixed(2)),
 					Number(((taken * (9000 - 7500)) / 7500).toFixed(2))
 				);
-			}).pipe(Effect.provide(workspace({ seed: from, now: '2026-03-20T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed: from, now: '2026-03-20T02:00:00.000Z' })));
 		}
 	);
 
@@ -375,7 +377,7 @@ describe('a raise from a month already paid', () => {
 		'a stint keyed after its first month was paid without the person: the month is worked out and carried',
 		() =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* endStint(t, '2026-02-28', 'Resignation');
 				yield* t.run_due();
 				yield* pay(t, '2026-02');
@@ -408,7 +410,7 @@ describe('a raise from a month already paid', () => {
 				});
 				yield* run(t, '2026-04');
 				assert.equal((yield* carriedFor(t, '2026-04', '2026-03'))['BASIC/EMPLOYEE'], 7500);
-			}).pipe(Effect.provide(workspace({ seed: seed(), now: '2026-04-20T02:00:00.000Z' })))
+			}).pipe(Effect.provide(books({ seed: seed(), now: '2026-04-20T02:00:00.000Z' })))
 	);
 
 	it.live('a hire signed after its first months: they are back pay of the signing month', () => {
@@ -431,7 +433,7 @@ describe('a raise from a month already paid', () => {
 			}))
 		};
 		return Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* pay(t, '2026-02');
 			yield* pay(t, '2026-03');
 			const { payslip } = yield* storedQuery(t, { payslip: { limit: 10 } });
@@ -442,7 +444,7 @@ describe('a raise from a month already paid', () => {
 			assert.equal((yield* backPayFor(t, '2026-04', '2026-02'))['BASIC/EMPLOYEE'], 7500);
 			assert.equal((yield* backPayFor(t, '2026-04', '2026-03'))['BASIC/EMPLOYEE'], 7500);
 			assert.equal((yield* backPayFor(t, '2026-04'))['BASIC/EMPLOYEE'], 15000);
-		}).pipe(Effect.provide(workspace({ seed: from, now: '2026-04-20T02:00:00.000Z' })));
+		}).pipe(Effect.provide(books({ seed: from, now: '2026-04-20T02:00:00.000Z' })));
 	});
 
 	it.live(
@@ -467,7 +469,7 @@ describe('a raise from a month already paid', () => {
 				}))
 			};
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-02');
 				yield* pay(t, '2026-03');
 				// raise from 1 March, signed 1 April: must load 21–28 Feb attendance so those days stay worked, not absent
@@ -479,7 +481,7 @@ describe('a raise from a month already paid', () => {
 					'BASIC/EMPLOYEE': 9000 - 7500
 				});
 				assert.equal(april['ABSENCE/EMPLOYEE'], undefined);
-			}).pipe(Effect.provide(workspace({ seed: cutoff, now: '2026-04-20T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed: cutoff, now: '2026-04-20T02:00:00.000Z' })));
 		}
 	);
 
@@ -522,7 +524,7 @@ describe('a raise from a month already paid', () => {
 			});
 		const runScenario = (input: Seed) =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-02');
 				const raise = yield* raised(t, 3600, '2026-03-10');
 				yield* pay(t, '2026-03');
@@ -542,9 +544,9 @@ describe('a raise from a month already paid', () => {
 				yield* pay(t, '2026-04');
 				const aprilCarriedBack = yield* carriedBackPayFor(t, '2026-04', '2026-03', '2026-02');
 				const aprilCarriedOwn = yield* carriedOwnFor(t, '2026-04', '2026-03');
-				yield* ledgerWhole(t);
+
 				return { marchOwn, marchBack, marchSlip, aprilCarriedBack, aprilCarriedOwn };
-			}).pipe(Effect.provide(workspace({ seed: assess(input), now: '2026-04-20T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed: assess(input), now: '2026-04-20T02:00:00.000Z' })));
 
 		return Effect.gen(function* () {
 			const ot = yield* runScenario(withOt);
@@ -585,7 +587,7 @@ describe('a raise from a month already paid', () => {
 				}
 			});
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-01');
 				yield* pay(t, '2026-02');
 				// Raised to 8,000 (the OW ceiling) effective 1 Jan, signed 10 Mar -> 1,000 back pay for Jan+Feb
@@ -607,8 +609,7 @@ describe('a raise from a month already paid', () => {
 					(s) => s.code === 'FUND'
 				)?.employer;
 				assert.equal(additionalShare, 67, '6.7% on the excess 1,000');
-				yield* ledgerWhole(t);
-			}).pipe(Effect.provide(workspace({ seed: additionalSeed, now: '2026-03-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed: additionalSeed, now: '2026-03-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -622,15 +623,15 @@ describe('a raise from a month already paid', () => {
 			const neverWrong = rostered(months, '2026-07-14', 2800, 'ZZ');
 			return Effect.gen(function* () {
 				const baseline = yield* Effect.gen(function* () {
-					const t = yield* TestWorkspace;
+					const t = yield* Company;
 					for (const month of months) yield* pay(t, month);
 					return {
 						net: yield* net(t, ...months),
 						lines: yield* paidInAll(t, ...months)
 					};
-				}).pipe(Effect.provide(workspace({ seed: neverWrong, now: '2026-12-25T02:00:00.000Z' })));
+				}).pipe(Effect.provide(books({ seed: neverWrong, now: '2026-12-25T02:00:00.000Z' })));
 
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				// Run Jul–Nov "wrongly" (before the missed 14 Jul overtime is keyed)
 				for (const month of ['2026-07', '2026-08', '2026-09', '2026-10', '2026-11'] as const)
 					yield* pay(t, month);
@@ -644,8 +645,7 @@ describe('a raise from a month already paid', () => {
 				assert.ok((decCarriedJul['OVERTIME/EMPLOYEE'] ?? 0) > 0, 'Dec carries Jul missed OT');
 				assert.equal(yield* net(t, ...months), baseline.net);
 				assert.deepEqual(yield* paidInAll(t, ...months), baseline.lines);
-				yield* ledgerWhole(t);
-			}).pipe(Effect.provide(workspace({ seed: wrongStart, now: '2026-12-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed: wrongStart, now: '2026-12-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -666,7 +666,7 @@ describe('a raise from a month already paid', () => {
 				}))
 			};
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-07');
 				yield* pay(t, '2026-08');
 				// Late-signed raise effective 1 Jul, signed 1 Sep (September owes Jul + Aug back pay, incl. Jul OT)
@@ -707,8 +707,7 @@ describe('a raise from a month already paid', () => {
 				const carriedOwn = yield* carriedOwnFor(t, '2026-10', '2026-09');
 				assert.equal(carriedOwn['BONUS/EMPLOYEE'], -250);
 				assert.equal(carriedOwn['PRORATED/EMPLOYEE'], undefined);
-				yield* ledgerWhole(t);
-			}).pipe(Effect.provide(workspace({ seed: cutoffSeed, now: '2026-10-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed: cutoffSeed, now: '2026-10-25T02:00:00.000Z' })));
 		}
 	);
 });

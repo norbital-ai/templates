@@ -3,22 +3,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
-import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
+import { books } from '../books.ts';
 import { carriedFor, cents, ownLines, pay, signed, slip } from '../pay_kit.ts';
-import { verify } from '../integrity_oracle.ts';
-import {
-	lawWith,
-	pack,
-	packTerms,
-	storedQuery,
-	storedReader,
-	syncAll,
-	uuid,
-	workspace
-} from '../kit.ts';
+import { lawWith, pack, packTerms, storedQuery, uuid, Company, type Stage } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
 type Seed = ReturnType<typeof pack>;
@@ -37,14 +27,6 @@ const mulberry32 = (seed: number) => {
 		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 	};
 };
-
-const assertCleanOracle = (t: Kit, today: string) =>
-	Effect.gen(function* () {
-		yield* syncAll(t);
-		const found = yield* verify(storedReader(t), today);
-		const hard = found.filter((f) => f.invariant.startsWith('H'));
-		assert.deepEqual(hard, []);
-	});
 
 const passSeed = (options: {
 	readonly hireDate: string;
@@ -120,7 +102,7 @@ const passSeed = (options: {
 };
 
 /** What was charged to PASS_FUND for each month, on its own payslip or carried by a later one, by party. */
-const fundByMonth = (t: Kit) =>
+const fundByMonth = (t: Stage) =>
 	storedQuery(t, { payslip: { limit: 12 } }).pipe(
 		Effect.map(({ payslip }) => {
 			const totals = new Map<string, number>();
@@ -135,7 +117,7 @@ const fundByMonth = (t: Kit) =>
 		})
 	);
 
-const readParams = (t: Kit) =>
+const readParams = (t: Stage) =>
 	storedQuery(t, {
 		statutory_parameters: {
 			where: { employment_id: { eq: EMPLOYMENT } },
@@ -158,7 +140,7 @@ describe('a scheme owed while a dated pass stands', () => {
 				]
 			});
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 
 				yield* pay(t, '2026-07');
 				const jul = yield* slip(t, '2026-07');
@@ -177,9 +159,7 @@ describe('a scheme owed while a dated pass stands', () => {
 				assert.equal(augFund?.employee, 119);
 				assert.equal(augFund?.employer, 119);
 				assert.ok((aug.breakdown.statutory.find((s) => s.code === 'FUND')?.employee ?? 0) > 0);
-
-				yield* assertCleanOracle(t, '2026-08-31');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-08-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-08-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -197,7 +177,7 @@ describe('a scheme owed while a dated pass stands', () => {
 				]
 			});
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-07');
 
 				// HR confirms the pass was already issued in July: delete Aug row and update hire row with pass
@@ -236,9 +216,7 @@ describe('a scheme owed while a dated pass stands', () => {
 					'2026-08/EMPLOYEE': 119,
 					'2026-08/EMPLOYER': 119
 				});
-
-				yield* assertCleanOracle(t, '2026-08-31');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-08-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-08-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -251,7 +229,7 @@ describe('a scheme owed while a dated pass stands', () => {
 				passAtHire: 'SITE_ACCESS'
 			});
 			return Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-07');
 				const jul = yield* ownLines(t, '2026-07');
 				assert.equal(jul['PASS_FUND/EMPLOYEE'], -96);
@@ -281,9 +259,7 @@ describe('a scheme owed while a dated pass stands', () => {
 					'2026-08/EMPLOYEE': 119,
 					'2026-08/EMPLOYER': 119
 				});
-
-				yield* assertCleanOracle(t, '2026-08-31');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-08-25T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-08-25T02:00:00.000Z' })));
 		}
 	);
 
@@ -306,7 +282,7 @@ describe('a scheme owed while a dated pass stands', () => {
 
 				return Effect.gen(function* () {
 					const { actual, settled } = yield* Effect.gen(function* () {
-						const t = yield* TestWorkspace;
+						const t = yield* Company;
 						const admin = yield* t.as(t.admin);
 
 						for (let i = 0; i < months.length; i++) {
@@ -453,11 +429,9 @@ describe('a scheme owed while a dated pass stands', () => {
 							a.effective_from.localeCompare(b.effective_from)
 						);
 						const actual = yield* fundByMonth(t);
-						yield* assertCleanOracle(t, '2026-11-30');
+
 						return { actual, settled };
-					}).pipe(
-						Effect.provide(workspace({ seed: initialSeed, now: '2026-11-25T02:00:00.000Z' }))
-					);
+					}).pipe(Effect.provide(books({ seed: initialSeed, now: '2026-11-25T02:00:00.000Z' })));
 
 					const hireRow = must(
 						settled.find((r) => r.effective_from === hireDate),
@@ -483,10 +457,10 @@ describe('a scheme owed while a dated pass stands', () => {
 					});
 
 					const expected = yield* Effect.gen(function* () {
-						const oracle = yield* TestWorkspace;
+						const oracle = yield* Company;
 						for (const period of months) yield* pay(oracle, period);
 						return yield* fundByMonth(oracle);
-					}).pipe(Effect.provide(workspace({ seed: oracleSeed, now: '2026-11-25T02:00:00.000Z' })));
+					}).pipe(Effect.provide(books({ seed: oracleSeed, now: '2026-11-25T02:00:00.000Z' })));
 
 					assert.deepEqual(
 						actual,

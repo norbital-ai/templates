@@ -4,10 +4,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { PlainDate } from '@norbital-ai/fuselage';
-import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
+import { books } from '../books.ts';
 import { closed, pay, run, settled } from '../pay_kit.ts';
 import {
 	ENTITY,
@@ -16,11 +16,12 @@ import {
 	storedQuery,
 	uuid,
 	wholeDays,
-	workspace,
 	lawWith,
 	packTerms,
 	withSister,
-	stintOver
+	stintOver,
+	Company,
+	type Stage
 } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
@@ -35,7 +36,7 @@ const reschedule = (seed: Seed, payment_schedule: Schedule): Seed => ({
 	...seed,
 	pay_group: (seed.pay_group ?? []).map((row) => ({ ...row, payment_schedule }))
 });
-const bonus = (t: Kit, amount: number, on: string) =>
+const bonus = (t: Stage, amount: number, on: string) =>
 	Effect.flatMap(t.as(t.admin), (caller) =>
 		caller.act({
 			'adhoc_catalog_entry.create': [
@@ -51,7 +52,7 @@ const bonus = (t: Kit, amount: number, on: string) =>
 		})
 	);
 /** The same bonus paid by an off-cycle run of the period, closed. */
-const offCycle = (t: Kit, amount: number, period: string, on: string) =>
+const offCycle = (t: Stage, amount: number, period: string, on: string) =>
 	Effect.gen(function* () {
 		yield* bonus(t, amount, on);
 		const open = (yield* storedQuery(t, {
@@ -74,7 +75,7 @@ const offCycle = (t: Kit, amount: number, period: string, on: string) =>
 		yield* closed(t, { id: idOf('payroll_run', made.id) });
 	});
 /** Every statutory row the month charged, both sides, across its runs: a refund counts against it. */
-const month = (t: Kit, period: string) =>
+const month = (t: Stage, period: string) =>
 	storedQuery(t, { payslip: { limit: 100 }, payroll_run: { limit: 100 } }).pipe(
 		Effect.map((got) => {
 			const totals = new Map<string, number>();
@@ -106,13 +107,13 @@ const sameMonth = (
 ) => {
 	const seed = seedOf(from);
 	const on = `${period}-10`;
-	const after = (pays: (t: Kit) => Effect.Effect<unknown, unknown>) =>
+	const after = (pays: (t: Stage) => Effect.Effect<unknown, unknown>) =>
 		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			for (const cycle of earlier) yield* pay(t, cycle);
 			yield* pays(t);
 			return yield* month(t, period);
-		}).pipe(Effect.provide(workspace({ seed, now })));
+		}).pipe(Effect.provide(books({ seed, now })));
 	return Effect.gen(function* () {
 		const inside = yield* after((t) => bonus(t, BONUS, on).pipe(Effect.andThen(pay(t, period))));
 		const split = yield* after((t) =>
@@ -140,14 +141,14 @@ describe('a bonus in the month', () => {
 
 	it.live('a second bonus before the salary stacks on the first', () => {
 		const seed = seedOf('2026-04-01');
-		const after = (bonuses: (t: Kit) => Effect.Effect<unknown, unknown>) =>
+		const after = (bonuses: (t: Stage) => Effect.Effect<unknown, unknown>) =>
 			Effect.gen(function* () {
-				const t = yield* TestWorkspace;
+				const t = yield* Company;
 				yield* pay(t, '2026-04');
 				yield* pay(t, '2026-05');
 				yield* bonuses(t);
 				return yield* month(t, '2026-06');
-			}).pipe(Effect.provide(workspace({ seed, now: '2026-06-20T02:00:00.000Z' })));
+			}).pipe(Effect.provide(books({ seed, now: '2026-06-20T02:00:00.000Z' })));
 		return Effect.gen(function* () {
 			const inside = yield* after((t) =>
 				bonus(t, BONUS / 2, '2026-06-10').pipe(
@@ -179,11 +180,11 @@ describe('income tax on a bonus', () => {
 			}
 		});
 		return Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* bonus(t, BONUS, '2026-01-10');
 			yield* pay(t, '2026-01');
 			assert.equal((yield* month(t, '2026-01'))['TAX.employee'], 500.01);
-		}).pipe(Effect.provide(workspace({ seed, now: '2026-01-20T02:00:00.000Z' })));
+		}).pipe(Effect.provide(books({ seed, now: '2026-01-20T02:00:00.000Z' })));
 	});
 });
 
@@ -197,7 +198,7 @@ describe('twice a month', () => {
 	};
 	const NOW = '2026-07-05T02:00:00.000Z';
 	/** What a month's payslips paid as ordinary wages, across its runs. */
-	const wages = (t: Kit, period: string) =>
+	const wages = (t: Stage, period: string) =>
 		storedQuery(t, { payslip: { limit: 100 } }).pipe(
 			Effect.map(({ payslip }) =>
 				payslip.rows
@@ -212,7 +213,7 @@ describe('twice a month', () => {
 					)
 			)
 		);
-	const noPay = (t: Kit, dates: readonly string[]) =>
+	const noPay = (t: Stage, dates: readonly string[]) =>
 		Effect.flatMap(t.as(t.admin), (caller) =>
 			caller.act({
 				'leave_catalog_entry.create': [
@@ -239,21 +240,21 @@ describe('twice a month', () => {
 				const twice = reschedule(seedOf('2026-01-01'), TWICE);
 				return Effect.gen(function* () {
 					const halves = yield* Effect.gen(function* () {
-						const t = yield* TestWorkspace;
+						const t = yield* Company;
 						yield* pay(t, '2026-06-1');
 						if (missed.length > 0) yield* noPay(t, missed);
 						yield* pay(t, '2026-06-2');
 						return { owed: yield* month(t, '2026-06'), wages: yield* wages(t, '2026-06') };
-					}).pipe(Effect.provide(workspace({ seed: twice, now: NOW })));
+					}).pipe(Effect.provide(books({ seed: twice, now: NOW })));
 					// one monthly run of what the two halves paid in wages
 					const once = seedOf('2026-01-01');
 					const whole = yield* Effect.gen(function* () {
-						const t = yield* TestWorkspace;
+						const t = yield* Company;
 						yield* pay(t, '2026-06');
 						return yield* month(t, '2026-06');
 					}).pipe(
 						Effect.provide(
-							workspace({
+							books({
 								seed: {
 									...once,
 									contract_terms: (once.contract_terms ?? []).map((row) => ({
@@ -280,7 +281,7 @@ describe('twice a month', () => {
 		);
 });
 
-const runsIn = (t: Kit, period: string) =>
+const runsIn = (t: Stage, period: string) =>
 	storedQuery(t, { payslip: { limit: 100 }, payroll_run: { limit: 100 } }).pipe(
 		Effect.map((got) =>
 			got.payroll_run.rows
@@ -304,7 +305,7 @@ describe('a second salary in a pay month', () => {
 			pay_days: [1]
 		});
 		return Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* pay(t, '2026-07');
 			yield* pay(t, '2026-08');
 			const runs = (yield* storedQuery(t, { payroll_run: { limit: 2 } })).payroll_run.rows;
@@ -316,7 +317,7 @@ describe('a second salary in a pay month', () => {
 			const owed = (totals: Record<string, number>) =>
 				Object.fromEntries(Object.entries(totals).filter(([key]) => !key.startsWith('TAX.')));
 			assert.deepEqual(owed(yield* month(t, '2026-08')), owed(yield* month(t, '2026-07')));
-		}).pipe(Effect.provide(workspace({ seed, now: '2026-08-20T02:00:00.000Z' })));
+		}).pipe(Effect.provide(books({ seed, now: '2026-08-20T02:00:00.000Z' })));
 	});
 
 	const OTHER = idOf('entity', uuid(900));
@@ -352,7 +353,7 @@ describe('a second salary in a pay month', () => {
 			])
 		};
 	};
-	const transfer = (t: Kit) =>
+	const transfer = (t: Stage) =>
 		Effect.gen(function* () {
 			yield* pay(t, '2026-06');
 			yield* run(t, '2026-06', undefined, OTHER);
@@ -361,18 +362,18 @@ describe('a second salary in a pay month', () => {
 	const JUNE = '2026-06-20T02:00:00.000Z';
 	it.live('from another company in a transfer month is its own employer’s', () =>
 		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			const [first, second] = yield* transfer(t);
 			assert.ok(first !== undefined && second !== undefined);
 			const left = charged(first, 'FUND');
 			const right = charged(second, 'FUND');
 			assert.ok(left && right && left.employer > 0);
 			assert.equal(left.employer, right.employer);
-		}).pipe(Effect.provide(workspace({ seed: moved(), now: JUNE })))
+		}).pipe(Effect.provide(books({ seed: moved(), now: JUNE })))
 	);
 	it.live('from another company pays its own days, and the month pays once', () =>
 		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
+			const t = yield* Company;
 			yield* transfer(t);
 			const { payslip } = yield* storedQuery(t, { payslip: { limit: 10 } });
 			// BASIC is each stint's salary; PRORATED is what its days employed leave of it
@@ -384,6 +385,6 @@ describe('a second salary in a pay month', () => {
 			);
 			assert.equal(first, second);
 			assert.equal((first ?? 0) + (second ?? 0), SALARY);
-		}).pipe(Effect.provide(workspace({ seed: moved(), now: JUNE })))
+		}).pipe(Effect.provide(books({ seed: moved(), now: JUNE })))
 	);
 });
