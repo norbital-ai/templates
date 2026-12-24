@@ -70,5 +70,6 @@ export const commissionRuleWorkbook = {
 	eligibility_expression: { kind: 'text' },
 	amount_expression: { kind: 'text' },
 	parameters: { kind: 'text', optional: true },
+	paid_by: { kind: 'enum', values: ['payment_terms', 'thirty_days'], optional: true },
 	active: { kind: 'bool', optional: true }
 } as const satisfies InputFields;

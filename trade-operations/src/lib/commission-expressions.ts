@@ -1,6 +1,7 @@
-import type { Row } from '@norbital-ai/fuselage';
+import type { PlainDate, Row } from '@norbital-ai/fuselage';
 import { BigDecimal, Predicate, Result } from 'effect';
 import { compile, context, evaluate, formula } from '@norbital-ai/fuselage';
+import { addDays } from './quantities.js';
 
 export const DEFAULT_COMMISSION_EXPRESSION =
 	'basis_quantity * (rule.fixed_rate + max(spread, 0) * rule.spread_pct / 100)';
@@ -164,7 +165,8 @@ export const commissionRuleFields = [
 	'parameters',
 	'basis_unit',
 	'fixed_rate',
-	'spread_pct'
+	'spread_pct',
+	'paid_by'
 ] as const;
 export type CommissionRule = Pick<Row<'commission_rules'>, (typeof commissionRuleFields)[number]>;
 /** The commission rule in force for an order's currency on its day: the latest one that is on. */
@@ -175,3 +177,33 @@ export const commissionRule = (
 	rules
 		.filter((r) => r.active && r.currency === currency && r.effective_on <= ordered_on)
 		.toSorted((a, b) => b.effective_on.localeCompare(a.effective_on))[0];
+
+/**
+ * One currency's rules as the versions they are, newest first: each pays the orders dated from its day until the day
+ * before the next one that is on. Changing one therefore reaches the orders of its own days and no others.
+ */
+export const commissionVersions = <R extends Pick<CommissionRule, 'effective_on' | 'active'>>(
+	rules: readonly R[],
+	today: PlainDate
+) =>
+	rules
+		.toSorted((a, b) => b.effective_on.localeCompare(a.effective_on))
+		.map((rule) => {
+			const next = rules
+				.flatMap(({ active, effective_on }) =>
+					active && effective_on > rule.effective_on ? [effective_on] : []
+				)
+				.toSorted()[0];
+			const until = next === undefined ? null : addDays(next, -1);
+			return {
+				rule,
+				until,
+				state: !rule.active
+					? ('off' as const)
+					: rule.effective_on > today
+						? ('upcoming' as const)
+						: until !== null && until < today
+							? ('ended' as const)
+							: ('in_force' as const)
+			};
+		});

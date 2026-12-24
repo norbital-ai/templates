@@ -2,13 +2,14 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { expect, it } from '@effect/vitest';
 import { BigDecimal as D, Effect, Schema } from 'effect';
 import { receiptPortions } from '../src/lib/commission-cash.js';
-import { commissionRule } from '../src/lib/commission-expressions.js';
+import { commissionRule, commissionVersions } from '../src/lib/commission-expressions.js';
+import { correctionLines, monthLines } from '../src/lib/commission-run.js';
 import {
 	beforeCommissionPlan,
 	commissionReceipts,
 	commissionRows,
 	commissionWatch,
-	paidInTime,
+	lastDayToPay,
 	type CommissionInput
 } from '../src/lib/monthly-commission.js';
 import { firstOfMonth } from '../src/lib/period.js';
@@ -26,6 +27,7 @@ const RULE = {
 	basis_unit: 't',
 	fixed_rate: '0',
 	spread_pct: '0',
+	paid_by: 'thirty_days',
 	eligibility_expression: 'true',
 	amount_expression: 'net * 0.1',
 	parameters: []
@@ -82,23 +84,34 @@ it('conserves cents however a payment is split', () => {
 	}
 });
 
-it('money counts by the day it arrived, up to 30 days after the invoice', () => {
-	const issued = PlainDate.make('2026-10-15');
-	const paid = (received_on: string | null, settled_on: string) =>
-		paidInTime(
-			{
-				received_on: received_on === null ? null : PlainDate.unsafe(received_on),
-				settled_on: PlainDate.unsafe(settled_on)
-			},
-			issued
-		);
-	// the 30th day counts and the 31st does not; money paid in advance is in time
-	expect(paid('2026-11-14', '2026-11-14')).toBe(true);
-	expect(paid('2026-11-15', '2026-11-15')).toBe(false);
-	expect(paid('2026-09-01', '2026-10-20')).toBe(true);
-	// accounting may match it to the invoice weeks later
-	expect(paid('2026-11-10', '2026-12-20')).toBe(true);
-	expect(paid(null, '2026-11-15')).toBe(false);
+it('tells each version with the days of the orders it pays', () => {
+	const rules = [
+		{ ...RULE, effective_on: PlainDate.make('2026-01-01') },
+		{ ...RULE, effective_on: PlainDate.make('2026-05-01') },
+		// turned off, it pays nothing: the one before it goes on
+		{ ...RULE, effective_on: PlainDate.make('2026-06-01'), active: false },
+		{ ...RULE, effective_on: PlainDate.make('2026-11-01') }
+	];
+	expect(
+		commissionVersions(rules, PlainDate.make('2026-10-31')).map(({ rule, until, state }) => [
+			rule.effective_on,
+			until,
+			state
+		])
+	).toEqual([
+		['2026-11-01', null, 'upcoming'],
+		['2026-06-01', '2026-10-31', 'off'],
+		['2026-05-01', '2026-10-31', 'in_force'],
+		['2026-01-01', '2026-04-30', 'ended']
+	]);
+});
+
+it('money counts until the invoice is due, or for 30 days, as the version of the order’s day says', () => {
+	const issued_on = PlainDate.make('2026-10-15');
+	const due_on = PlainDate.make('2026-12-14');
+	expect(lastDayToPay({ paid_by: 'payment_terms' }, { issued_on, due_on })).toBe('2026-12-14');
+	expect(lastDayToPay({ paid_by: 'thirty_days' }, { issued_on, due_on })).toBe('2026-11-14');
+	expect(lastDayToPay({ paid_by: 'payment_terms' }, { issued_on, due_on: null })).toBeNull();
 });
 
 const seller = fixtureId('sys_user', 'seller');
@@ -174,7 +187,8 @@ const sale = (i: number) => {
 			erp_id: `invoice:${i}`,
 			reference: `INV-${i}`,
 			currency: 'SGD' as const,
-			employee: '701'
+			employee: '701',
+			due_on: PlainDate.make('2026-10-25')
 		},
 		pays
 	};
@@ -294,6 +308,72 @@ it('leaves out what earns nothing, and names what it cannot work out yet, never 
 	]);
 });
 
+it('counts the day money arrived, not the day it was matched, up to the day the invoice is due', () => {
+	const { fact, order, invoice, pays } = sale(0);
+	const said = (due_on: string | null, received: string, matched = received) =>
+		commissionReceipts({
+			invoices: [{ ...invoice, due_on: due_on === null ? null : PlainDate.unsafe(due_on) }],
+			facts: [fact],
+			orders: [order],
+			payments: [pays('600.00', received, matched)],
+			sellers: new Map([['701', seller]]),
+			book: book([{ ...RULE, paid_by: 'payment_terms' }])
+		}).map(({ status, reason, due_on, amount }) => [status, reason, due_on, amount]);
+	// sixty-day terms outlast the thirty days, and the day it is due still counts
+	expect(said('2026-12-14', '2026-12-14')).toEqual([['earned', null, '2026-12-14', '60.00']]);
+	expect(said('2026-12-14', '2026-12-15')).toEqual([
+		['ineligible', 'paid_late', '2026-12-14', '0.00']
+	]);
+	// goods paid for first are due before the invoice is issued
+	expect(said('2026-10-11', '2026-10-10')).toEqual([['earned', null, '2026-10-11', '60.00']]);
+	expect(said('2026-10-11', '2026-10-15')).toEqual([
+		['ineligible', 'paid_late', '2026-10-11', '0.00']
+	]);
+	// accounting may match it to the invoice weeks later
+	expect(said('2026-10-25', '2026-10-20', '2026-12-20')).toEqual([
+		['earned', null, '2026-10-25', '60.00']
+	]);
+	// with no due date nobody can say, so the line waits
+	expect(said(null, '2026-10-20')).toEqual([['unresolved', 'due_missing', null, null]]);
+});
+
+it('correcting an earlier version changes what its own orders earned, and no other order', () => {
+	const [old, late] = [sale(0), sale(1)];
+	const orders = [
+		{ ...old.order, ordered_on: PlainDate.make('2026-10-10') },
+		{ ...late.order, ordered_on: PlainDate.make('2026-10-12') }
+	];
+	const october = PlainDate.make('2026-10-01');
+	const receipts = (first: string) =>
+		lines('2026-10-01', {
+			invoices: [old.invoice, late.invoice],
+			facts: [old.fact, late.fact],
+			orders,
+			payments: [old.pays('600.00', '2026-10-20'), late.pays('600.00', '2026-10-20')],
+			book: book([
+				{ ...RULE, amount_expression: first },
+				{ ...RULE, effective_on: PlainDate.make('2026-10-12'), amount_expression: 'net * 0.2' }
+			])
+		});
+	const paid = monthLines(october, receipts('net * 0.1'), []).map(({ owner, line }) => ({
+		...line,
+		owner,
+		amount: line.amount ?? '0'
+	}));
+	expect(paid.map(({ reference, amount }) => [reference, amount])).toEqual([
+		['INV-0', '60.00'],
+		['INV-1', '120.00']
+	]);
+	expect(
+		correctionLines(october, receipts('net * 0.15'), [], paid).map(({ line }) => [
+			line.reference,
+			line.paid_before,
+			line.amount
+		])
+	).toEqual([['INV-0', '60.00', '30.00']]);
+	expect(correctionLines(october, receipts('net * 0.1'), [], paid)).toEqual([]);
+});
+
 it('says why a line earned what it did', () => {
 	const { fact, order, invoice, pays } = sale(0);
 	const all = { invoices: [invoice], facts: [fact], orders: [order] };
@@ -343,7 +423,7 @@ const monthOf = (as: Effect.Success<ReturnType<T['as']>>, of: 'mine' | 'everyone
 	);
 
 it.live(
-	'a salesperson earns on money that came within 30 days of the invoice, and sees only their own; managers and Finance see everyone’s',
+	'a salesperson earns on money that came by the day the invoice was due, and sees only their own; managers and Finance see everyone’s',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* workspace();
@@ -416,9 +496,9 @@ it.live(
 			expect(yield* earned('2026-10-01')).toEqual(['63.00']);
 			const settled = yield* watched;
 
-			// the rest arrived on the 30th day and was matched later; the second invoice was paid a day too late
-			yield* pay(1, '400.00', '2026-11-14', '2026-11-20');
-			yield* pay(2, '1000.00', '2026-11-15', '2026-11-20');
+			// the rest arrived on the day it was due and was matched later; the second invoice was paid a day too late
+			yield* pay(1, '400.00', '2026-11-15', '2026-11-20');
+			yield* pay(2, '1000.00', '2026-11-16', '2026-11-20');
 			expect(yield* earned('2026-10-01')).toEqual(['63.00']);
 			expect(yield* earned('2026-11-01')).toEqual(['42.00']);
 			// a payment of an invoice in another month is seen too: it is part of what the month's share is out of

@@ -23,7 +23,7 @@
 	import { tick } from 'svelte';
 	import { payTotals } from '../../lib/commission-pay.js';
 	import { commissionReport, type CommissionScope } from '../../lib/commission-report.svelte.js';
-	import { PAID_WITHIN_DAYS, type CommissionRow } from '../../lib/monthly-commission.js';
+	import type { CommissionRow } from '../../lib/monthly-commission.js';
 	import { firstOfMonth } from '../../lib/period.js';
 	import ListState from '../../lib/ui/list-state.svelte';
 	import ReportScope from '../../lib/ui/report-scope.svelte';
@@ -242,7 +242,7 @@
 			toolbar={{
 				title: ctx.t('component.commission'),
 				trailing: scope,
-				description: ctx.t('reports.commission.rule', { days: PAID_WITHIN_DAYS }),
+				description: ctx.t('reports.commission.rule'),
 				new: false,
 				actions: exportAction(
 					ctx.t('component.export_xlsx'),

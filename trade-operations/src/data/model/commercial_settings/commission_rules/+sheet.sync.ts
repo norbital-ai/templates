@@ -41,6 +41,7 @@ export default sync('commission_rules', 'sheet', {
 			if (record.basis_unit != null && record.basis_unit.trim() !== '')
 				row.basis_unit = record.basis_unit;
 			if (parameters !== undefined) row.parameters = parameters;
+			if (record.paid_by != null) row.paid_by = record.paid_by;
 			if (record.active !== undefined) row.active = record.active;
 			rows.push(row);
 		}
@@ -59,6 +60,7 @@ export default sync('commission_rules', 'sheet', {
 					'eligibility_expression',
 					'amount_expression',
 					'parameters',
+					'paid_by',
 					'active'
 				],
 				order_by: { effective_on: 'desc' },
@@ -75,6 +77,7 @@ export default sync('commission_rules', 'sheet', {
 			eligibility_expression: rule.eligibility_expression,
 			amount_expression: rule.amount_expression,
 			parameters: JSON.stringify(rule.parameters ?? []),
+			paid_by: rule.paid_by,
 			active: rule.active
 		}));
 	}

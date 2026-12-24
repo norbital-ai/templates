@@ -31,6 +31,7 @@ const statementTree = {
 			'spread',
 			'basis_unit',
 			'receipt',
+			'due_on',
 			'received_on',
 			'days_to_pay',
 			'received',

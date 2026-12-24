@@ -48,6 +48,7 @@ test.effect(
 							basis_unit: 't',
 							fixed_rate: '0',
 							spread_pct: '0',
+							paid_by: 'payment_terms',
 							eligibility_expression: 'true',
 							amount_expression: 'net * 0.05',
 							parameters: []
