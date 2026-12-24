@@ -73,8 +73,8 @@ What to expect:
 | HR or the employee does                                                         | The system writes                                                                   | Where it shows |
 | ------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | -------------- |
 | Nothing, for an office worker                                                   | Nothing. A day with no roster row is a day worked as the agreed shift pattern plans | —              |
-| Plans a shift worker's month, by hand or by importing the roster workbook       | One `roster_entry` per person and day: the shift, and any planned overtime          | Work           |
-| Clocks in and out at the kiosk                                                  | `actual_worked_intervals` on that day's `roster_entry`                              | Work           |
+| Plans a shift worker's month, by hand or by importing the plan sheet            | One `roster_entry` per person and day: the shift, and any planned overtime          | Work           |
+| Clocks in and out at the kiosk                                                  | `actual_worked_intervals` on the work day's `roster_entry`, at the server's time    | Work           |
 | Marks planned overtime as time off instead of pay, where the law has such a row | `overtime_as_time_off` on the day                                                   | Work           |
 
 What the run will do with it:
@@ -193,7 +193,7 @@ In June, the joining month, `PRORATED` was 1,500.00: 15 of 30 calendar days from
 | HR does                                       | The system writes                                                | Where it shows                                |
 | --------------------------------------------- | ---------------------------------------------------------------- | --------------------------------------------- |
 | Opens the run and reads each payslip          | Nothing                                                          | Payroll                                       |
-| Exports the salary listing or overtime report | A spreadsheet built from the run's payslips or attendance        | Payroll runs table, or an open run's payslips |
+| Exports the salary listing or overtime report | A spreadsheet built from the run's saved payslips                | Payroll runs table, or an open run's payslips |
 | Exports a bank file                           | A bank payment file in one of the template's layouts             | Payroll                                       |
 | Reviews annual tax reporting                  | A report of the year's paid items and checks for missing details | The closing run's task under Obligations      |
 
@@ -203,11 +203,21 @@ Payroll groups findings by source run and duty. The task lists the cases and use
 
 Each qualifying closing run creates one annual tax task. It shows the deadlines for the employer filing and individual statements. Several tasks for the same registered employer and year share a filing history. Where two payroll groups have reciprocal `annual_filing_partner` codes, open the standard group with access to both. A reviewer with access to just one group can review only its figures.
 
-1. Choose **Review payroll**. The **Detailed report** shows each employee's items and amounts by month. The dated jurisdiction's registered effect maps items to boxes. Unmapped items and incomplete closing runs block generation. For a period-based return, a correction tagged to a past year revises that year. For a cash-based return, the pay date determines the year.
-2. Enter benefits, identifiers or prior-employer figures in **Additional details**. Import the workbook and resolve the checks. When reopening a return, import the workbook from its archive to restore the same entries.
-3. **Generate package** stores a restricted ZIP version. Singapore includes an IR8A workbook and employee drafts with supported appendices. Malaysia includes EA and CP8D. Indonesia includes BPA1 XML. The Philippines includes 2316 and a 1604-C draft. Japan and Thailand include employee drafts. China, Taiwan and Vietnam include schedules and income summaries. Review the portal instructions in the archive.
+The server works the year out and stores it on the task (`tax_figures`, by the automation of that name): from the closed runs' saved payslips, the records as they stand and the details HR gave. The task's screen lays the stored year out and works nothing out. The stored year follows the records, on an open task and on a completed one:
+
+| What happens                                                           | Worked out again                                         |
+| ---------------------------------------------------------------------- | -------------------------------------------------------- |
+| The task is raised, or HR imports its details                          | That task                                                |
+| A run of the company is closed                                         | Every task of the company                                |
+| Something the forms print of a person, a company or the law is written | Every open task; a completed one when HR chooses Refresh |
+
+What was filed is each archived version, which never changes. A year stays amendable after its task is done: where the stored year differs from the latest archive, the task says so and offers **Create revision**.
+
+1. Read the figures on the task; **Refresh** asks for them again (**Review payroll** on a task that holds none yet). The **Detailed report** shows each employee's items and amounts by month. The dated jurisdiction's registered effect maps items to boxes. Unmapped items and incomplete closing runs block generation. For a period-based return, a correction tagged to a past year revises that year. For a cash-based return, the pay date determines the year.
+2. Enter benefits, identifiers or prior-employer figures in **Additional details**. Import the workbook and resolve the checks. The task keeps what was imported (`tax_inputs`).
+3. **Generate package** stores a restricted ZIP version of the year the task holds; figures worked out again meanwhile are reviewed again first. Singapore includes an IR8A workbook and employee drafts with supported appendices. Malaysia includes EA and CP8D. Indonesia includes BPA1 XML. The Philippines includes 2316 and a 1604-C draft. Japan and Thailand include employee drafts. China, Taiwan and Vietnam include schedules and income summaries. Review the portal instructions in the archive.
 4. To issue approved PDFs, name each file with its employee number, check the displayed matches and choose **Issue privately**. Each linked employee can download their own copy in **My tax statements**. Prior versions stay available. For Coretax, use the certificates returned by the authority.
-5. After filing outside HRMS, attach the acknowledgement to the archived version, enter its reference and date, and complete the task. The receipt locks on save. A revision creates a new archive and requires its own receipt. Check the authority's correction procedure before submitting revised records.
+5. After filing outside HRMS, attach the acknowledgement to the archived version, enter its reference and date, and mark the task as done. The receipt locks on save. A revision creates a new archive and requires its own receipt. Check the authority's correction procedure before submitting revised records.
 
 The salary listing is one main sheet per run, plus a shared **Line details** sheet. Every figure is a payslip's own line or total, so each can be traced. An export reads the run; it changes nothing.
 
@@ -220,6 +230,12 @@ The salary listing is one main sheet per run, plus a shared **Line details** she
 - A `TOTAL` row sums each column.
 - **Line details** names the run sheet, employee, run period, line period, source, catalogue code, description, party, subtotal, direction, quantity, unit, signed amount, currency and company. PCB and CP38 remain separate catalogue columns; tax withheld is a summary, never a second deduction. Intermediate tax-formula steps not saved on the payslip are not invented by the export.
 - All selected rows are read. A missing employment, unreadable breakdown or invalid saved total refuses the export instead of silently dropping a person or substituting zero. Financial values come from the saved payslip; identity and job columns come from linked employment records.
+
+The overtime report is one sheet per run: each person's overtime hours, what the run's payslips paid for each overtime item, and any hours banked as time off. Two shared sheets follow.
+
+- **Daily details** lists each day with overtime, banked hours, or work on a rest day or a holiday.
+- **Line details** lists every overtime line under the period it belongs to, so what a run carried for an earlier month shows there.
+- **The pay is the saved payslips'**; nothing is priced again. **The hours are the approved roster as it stands today**, read as payroll reads a day. So a closed run's hours can differ from what it paid, and the difference is the next run's carried line.
 
 A bank file, the listing and the overtime report can each be made from a draft too: a file is what the payslips say when it is made, and making it changes nothing.
 

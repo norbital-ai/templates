@@ -239,7 +239,7 @@ Every fact has one owner. A value is read from its owner; it is not copied into 
 | Catalogue entries, `roster_entry`     | Dated employee activity and its evidence                                                                                                                          | Pay calculation results                                                  |
 | `ledger_entry`, `employee_balance`    | Posted movements of leave and claims, and what they add up to                                                                                                     | Pay and statutory totals: they are worked out from the months            |
 | `payroll_run`, `payslip`              | Run state, coverage and pay date; each person's totals and the breakdown as calculated                                                                            | What a month should pay: every run works that out again from the records |
-| `obligation`                          | A task or reminder raised by an event, with its state                                                                                                             | Money or balances                                                        |
+| `obligation`                          | A task or reminder raised by an event, with its state; on a yearly filing task, the year's tax figures as the server worked them out and the details HR gave      | Money or balances; what was filed, which is each `tax_filing` archive    |
 
 A person, a company and a law have no lifecycle: a plain field is edited in place, and a dated row is added, edited, moved or deleted ([dated changes](0011-dated-changes.md)). Each model's fields and write rules are in [the model specification](0002-model-specification.md); stints, transfers and exits are in [transfer semantics](transfer-semantics.md).
 
@@ -314,12 +314,16 @@ A run refuses when no law is in force on its pay date. A run and a payslip store
 
 Every write to `jurisdiction_change`, and every finding moved into or out of force, is checked on the folded law at the change's date and at every later change date:
 
+- The law has its one shape, `LawBlocks` and `LawRows` in `src/lib/contracts.ts`: a block, a family or a row field the shape does not name is refused, and so is a value outside a closed set. One refusal names every such problem on every day the write reaches, by row and key, so one edit clears them. A row's `lookup` stays open, but for the keys the code reads by name.
 - Expressions parse and read only their family's context roots.
 - The subtotal chain is linear, and every row posts to a subtotal of the law.
 - Statutory dependencies are acyclic.
 - Every value a row's formulas read from `ctx.lookup` is there, on the row or in the law's shared lookup; one read with `get` or tested for absence may be missing. A wrong type is not caught until a run reads it. A leave share is 0 to 1, and the conversion arms agree.
+- Every statutory parameter a formula reads is one the law declares, and the marital status a leave row asks for is one the law's `marital_status` parameter lists. A row the write leaves as it was is not held for what the law already left undeclared.
 - The first change stays the first.
 - No catalogue code is removed while an entry dated in that span names it.
+
+Only the laws a write touches are checked. A stored law that holds a key the shape does not name is named by its next edit, and an edit that takes the key away passes; `migrations/0020_schema.sql` takes out the two keys earlier seeds held (a leave row's `lookup.window: 'CALENDAR_YEAR'` and a registered rule's `name`).
 
 The entitlement sync follows the write: at once for a change in force today, otherwise on its day. The open payroll runs of the companies under that law are worked out again by themselves, and so is every closed month they go through.
 
@@ -367,7 +371,7 @@ Each family may read only its declared context roots, listed in [the model speci
 
 The engine is one pure pass per person and month. It reads nothing beyond its input and writes nothing. A closed month, a month still open and the run's own month go through the same pass.
 
-What does not change within a run is worked out once: parsed expression ASTs, a time zone's date formatter, a row's decoded object and lookup, a period's list of days, holidays indexed by date (`indexHolidays`), per-terms-reference day/hour rate caches (`enrichWorkDays`), single-pass copy-on-write decimal coercion (`jsonValues`), and the catalogue maps. A roster day's intervals are kept as epoch milliseconds, and `attended` / `enrichWorkDays` are shared by payroll calculation and the overtime report.
+What does not change within a run is worked out once: parsed expression ASTs, a time zone's date formatter, a row's decoded object and lookup, a period's list of days, holidays indexed by date (`indexHolidays`), per-terms-reference day/hour rate caches (`enrichWorkDays`), single-pass copy-on-write decimal coercion (`jsonValues`), and the catalogue maps. A roster day's intervals are kept as epoch milliseconds. `attended` reads a day's hours for payroll and for the overtime report alike; only payroll prices them.
 
 ### Conversions
 
@@ -498,8 +502,11 @@ All run as the system identity under their declared policy. Each is safe to run 
 | `statutory_research`        | Every Saturday at 03:00 SGT; HR                                                                                                                                                                                     | One agent per family (settings, each catalogue, registered rules and effects) of each jurisdiction in use, all at once up to 16 runs; one agent per family a finding touches drafts its dated changes. Agents write nothing                              |
 | `statutory_filing`          | A research agent's answer                                                                                                                                                                                           | Files findings, sources and drafted changes, one answer at a time. A change is not in force until a person confirms its finding                                                                                                                          |
 | `invitation_profile`        | `sys_user` create/update writes                                                                                                                                                                                     | Links an accepted staff invitation to one matching profile or creates a new one. Conflicting matches remain unlinked and alert HR management.                                                                                                            |
+| `kiosk_punch`               | The attendance kiosk, once it matches a face or a name is chosen. A page call                                                                                                                                       | Records a punch. The kiosk says who and at which company; the server stamps the time, finds the work day in the company's zone and opens or closes the clock on that roster day. A rest day, a holiday or a whole day of leave is answered, not recorded |
+| `leave_days`                | The leave form, for the person's own leave or for someone whose company's leave the asker reads. A page call                                                                                                        | Answers what leave the person may take and what is left of each, how each day of the month shown stands, what the half days asked take and whether they fit, by the leave entry's own checks. Writes nothing                                             |
+| `tax_figures`               | A yearly filing task raised or given details; a run closed; a write to a profile, a stint or its dated rows, a dependant, a company or its changes, or a law; HR, with Review payroll or Refresh on the task        | Works out one employer's year from the closed runs' payslips, the records and HR's details, and stores it on the filing task (`tax_figures`), one run a task. Writes only what differs                                                                   |
 
-`ledger`, `payroll_calculation`, `payroll_closed`, `registered_effects`, `late_notice`, `annual_particulars_notice` and `contract_renewal` hold `payroll_execution`. `statutory_research` and `statutory_filing` hold `configuration_execution`. `invitation_profile` holds its own policy. A sync that fails for good raises a task. A run that cannot be worked out stays `PREPARING` and says why on itself (`calculation`). `ledger`, `payroll_calculation`, `statutory_research` and `statutory_filing` retry a transient failure; a drafting agent reads the official pages its finding cites ([the research pipeline](0012-inner-mechanisms-diagrams.md)).
+`ledger`, `payroll_calculation`, `payroll_closed`, `registered_effects`, `late_notice`, `annual_particulars_notice`, `contract_renewal`, `kiosk_punch`, `leave_days` and `tax_figures` hold `payroll_execution`. `statutory_research` and `statutory_filing` hold `configuration_execution`. `invitation_profile` holds its own policy. A sync that fails for good raises a task. A run that cannot be worked out stays `PREPARING` and says why on itself (`calculation`). `ledger`, `payroll_calculation`, `tax_figures`, `statutory_research` and `statutory_filing` retry a transient failure; a drafting agent reads the official pages its finding cites ([the research pipeline](0012-inner-mechanisms-diagrams.md)).
 
 ## 9. Roles and approvals
 
@@ -513,9 +520,9 @@ All run as the system identity under their declared policy. Each is safe to run 
 | Entity HR Controller                   | `employee`, `entity_hr_controller` | HR Controller, Self-service, Work | Operate only explicitly assigned companies, including a confidential company if assigned. Cannot create a company, change the law or assign access                                 |
 | HR Manager                             | `hr_manager`                       | HR Controller, Self-service, Work | All HR records, configuration, loans and payroll runs. May decide a request in place of its steps                                                                                  |
 | Senior Management                      | `senior_management`                | None                              | Nothing: the policy grants no access. The team is the parent of L1 Manager and HR Manager                                                                                          |
-| Attendance Kiosk                       | `kiosk`                            | Attendance Kiosk                  | Record clock times for people of non-confidential companies                                                                                                                        |
+| Attendance Kiosk                       | `kiosk`                            | Attendance Kiosk                  | Recognise the people of non-confidential companies and ask the server to record a punch (`kiosk_punch`). It writes nothing                                                         |
 
-An HR controller may start `statutory_research` and `annual_particulars_notice` by hand. HR Manager may also start `ledger`, `contract_renewal` and `late_notice`.
+An HR controller may start `statutory_research`, `annual_particulars_notice` and `tax_figures` by hand. HR Manager may also start `ledger`, `contract_renewal` and `late_notice`. The leave form's `leave_days` may be asked by HR, an L1 Manager and a holder of `requester`, about the people [its own check](0014-leave-entitlements.md#5-taking-leave) allows; `kiosk_punch` by the kiosk alone.
 
 Employee and Team Leader report to Production Manager. Supervisor and Production Manager report to HR Manager. The seeded employee policy grants no leave or claim submission. If a team is also given `requester`, the approval route looks up eligible managers in its company. Confidential requests go to HR Manager. A member cannot approve their own request.
 
@@ -568,15 +575,17 @@ src/data/model/
     registration_context.ts rule/effect subject & context builder
     rule_reads.ts           typed batch reads for declared `reads`
     programs.ts             per-family allowed `ctx.*` root contracts
-  entity/service/           company.ts (folded entity), holiday_kind.ts, holiday_workbook.ts
+  entity/service/           company.ts (folded entity), holiday_kind.ts
   roster_entry/service/     attendance.ts (scheduled, holidaysForDay, attended),
                             time_evidence.ts, roster_warnings.ts, roster_workbook.ts
-  entry/service/            entries.ts, entry_workbook.ts, deduction_cap.ts (and loan_schedule.ts under loan_catalog_entry/)
+  entry/service/            entries.ts, deduction_cap.ts (and loan_schedule.ts under loan_catalog_entry/)
   statutory_finding/service/ research.ts
+  **/+<name>.sync.ts        file syncs: bank files on payroll_run; the sheets of the entries,
+                            holidays and roster (0012, section 11)
 src/lib/                    foundation.ts, contracts.ts, reads.ts, dated.ts, dated_facts.ts,
                             workbook_rows.ts, deduction_cap.ts,
-                            ui/ (shared shells, pickers, importers)
-src/automation/             the nine automations (section 8)
+                            ui/ (shared shells and pickers)
+src/automation/             the automations (section 8)
 src/access_control/         policies and shared approval/grant helpers
 src/app/                    HR controller apps, Work, employee self-service, attendance kiosk
 ```
@@ -586,8 +595,9 @@ src/app/                    HR controller apps, Work, employee self-service, att
 - HR Controller opens on its Dashboard: what waits on the person, being the requests they may approve and, for the chosen company, the runs to close, the open tasks and the proposed law changes. It also holds Entities, People, Events, Payroll runs, Obligations and Settings.
 - Settings is one screen for a jurisdiction and a day. Its tabs: General (currency, calendar, conversions, ledger, work regions, statutory parameter declarations), Lookup (the shared tables), Catalog (each family's rows, the subtotals last), Registered rules, Registered behaviour and Change log (the timeline of the law's changes; research is the automation that files them, and is started from there). Each shows the law in force on the chosen day. A change opens to show what it changed. Saving a value asks whether it was always so or changes from a date.
 - Events has three pages: **Payroll entries** (`entries`: Leave, Claims, Ad hoc and Loans, a tab each), **Workplace cases** (`cases`) and **Work events** (`work_events`).
-- Payroll runs exports the salary listing and the overtime report, for the runs selected in the table or from the actions menu of an open run's payslips. Only HR and managers are offered them there, and only someone who may close the run, directly or by asking, sees that button. A run being worked out says so, and what is in its way when it cannot be.
-- Work is its own app: the month board of a company's roster, one row per person and one cell per day. HR and L1 Managers choose among the companies they can read. Supervisors, Production Managers and Team Leaders see only the schedules of their current non-confidential companies. A team leader’s changes require review. A day is changed or deleted on its own record; a day waiting for a decision carries the native approval mark on its cell, and an import held for approval names its days in its result.
+- A table imports and exports its own sheet from its toolbar: each Payroll entries tab (Loans has two, loans and repayments), Workplace cases, a company's Holidays, and the Work board (a plan sheet and a work entries sheet). An import that cannot take a row refuses the file and names the row.
+- Payroll runs exports the salary listing and the overtime report, for the runs selected in the table or from the actions menu of an open run's payslips. Only HR and managers are offered them there, and only someone who may close the run, directly or by asking, sees that button. A run being worked out says so, and what is in its way when it cannot be. A payslip lists its own period's lines under the saved subtotal each names, in chain order, each group closed by that subtotal's saved figure, down to net pay.
+- Work is its own app: the month board of a company's roster, one row per person and one cell per day. HR and L1 Managers choose among the companies they can read. Supervisors, Production Managers and Team Leaders see only the schedules of their current non-confidential companies. A team leader’s changes require review. A day is changed or deleted on its own record; a day waiting for a decision carries the native approval mark on its cell.
 - An employee profile's vertical rail has five tabs: **Profile** (face enrolment first, then contact, particulars, documents, statutory parameters and the family, a table of dependants), **Contract** (the stints, newest first, each a line of time), **Entries** (the person's Leave, Claims, Ad hoc and Loans, a tab each), **Workplace cases** (the person's own), and **Balances** (a balance overview of what is left today, and the ledger where HR adds manual adjustments).
 - Dated facts are a line of time, newest first: each change is a row with its day, and opens in place on the facts as they stand from that day, several to a row. A day is written once, on its row; only an edit shows it again, to move it. A change is stored as typed: the facts of one date are one change row, and an emptied value takes the fact away from its day. A stint is named by its company and employee number; the day the person joined is its first change, and holds the stint's own answers (number, credited service, life events); its last day is a row that opens on the exit answers. A company's pay methods are a fact each. The view has one Save. Hire or Rehire, Transfer and Terminate are single sheets on the Contract tab, each one write.
 - A rule's or effect's `reads` show the record id as a variable chip and the rest of the filter in the shared filter editor; every expression is a read-only code block.

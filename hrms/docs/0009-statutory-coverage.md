@@ -50,10 +50,10 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `ORDINARY_WAGES` → `ANNUAL_
 | `CHILDCARE_LEAVE`             | days by region; own statutory test                                                                            | full pay                     | —             |
 | `ELDER_CARE_LEAVE`            | days by region; own statutory test                                                                            | full pay                     | —             |
 | `FAMILY_PLANNING_LEAVE`       | days by region; own statutory test; opened by `ABORTION_13W_PLUS`, `ABORTION_UNDER_13W` and 8 more; per event | paid share by the row’s rule | —             |
-| `HOME_LEAVE_PARENTS`          | 20 days; calendar year                                                                                        | full pay                     | —             |
+| `HOME_LEAVE_PARENTS`          | 20 days                                                                                                       | full pay                     | —             |
 | `HOME_LEAVE_PARENTS_BIENNIAL` | 45 days                                                                                                       | full pay                     | —             |
 | `HOME_LEAVE_PARENTS_MARRIED`  | 20 days                                                                                                       | full pay                     | —             |
-| `HOME_LEAVE_SPOUSE`           | 30 days; calendar year                                                                                        | full pay                     | —             |
+| `HOME_LEAVE_SPOUSE`           | 30 days                                                                                                       | full pay                     | —             |
 | `MARRIAGE_EXTENSION`          | days by region; own statutory test; opened by `MARRIAGE`; per event                                           | full pay                     | —             |
 | `MARRIAGE_LEAVE`              | 1 days; opened by `MARRIAGE`; per event                                                                       | full pay                     | —             |
 | `MATERNITY_EXTENSION`         | days by region; own statutory test; opened by `CHILD_BIRTH`; per event                                        | paid share 0                 | —             |
@@ -69,6 +69,8 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `ORDINARY_WAGES` → `ANNUAL_
 | `SICK_LEAVE`                  | opened by `ILLNESS`                                                                                           | paid share by the row’s rule | 2026-08-15    |
 | `SOCIAL_ACTIVITY`             | no limit                                                                                                      | full pay                     | —             |
 | `WORK_INJURY_LEAVE`           | no limit                                                                                                      | full pay                     | —             |
+
+The home-leave rows count in blocks of months of service: 12 for `HOME_LEAVE_PARENTS` and `HOME_LEAVE_SPOUSE`, 24 for `HOME_LEAVE_PARENTS_BIENNIAL`, 48 for `HOME_LEAVE_PARENTS_MARRIED`. `HOME_LEAVE_PARENTS` and `HOME_LEAVE_PARENTS_BIENNIAL` are for staff whose marital status is `SINGLE`, the other two for `MARRIED` (国发〔1981〕36号 第三条).
 
 ### Overtime, rest-day and holiday work
 
@@ -809,6 +811,8 @@ Chain: `BASIC` → `PRORATED` → `PAID_BASIC` → `BASIC_AFTER_PARENTAL_LEAVE` 
 | `SEVERANCE_TAX`              | tax          | Income tax withheld on a resident's severance or retirement payment: 6% of the part above the f…                | yes      | no       | stops      | 所得稅法 §14(1)(9), §88; 各類所得扣繳率標準 §2(1)(10), §13(1), 所得稅法 §14(1)(9); 扣繳率標準… (+1 more)    | —                      |
 | `WELFARE_FUND`               | contribution | Employees' welfare fund: 0.5% of the worker's monthly salary, deducted only where the company h…                | yes      | no       | stops      | 職工福利金條例, §2(1)(3)                                                                                    | —                      |
 | `SEVERANCE_TAX_NON_RESIDENT` | tax          | Income tax withheld on a non-resident's severance or retirement payment: 18% of the part above…                 | yes      | no       | stops      | 所得稅法 §14(1)(9), §88; 各類所得扣繳率標準 §3(1)(10), 所得稅法 §14(1)(9); 扣繳率標準 §3(1)(1…              | —                      |
+
+`OCC_INJURY` charges the rate of the company's industry class plus the commuting rate. The class is `risk_class`, 1 to 55, a statutory parameter the law declares of a company; a recorded `occ_experience_rate_percent` is charged instead.
 
 ### Leave
 

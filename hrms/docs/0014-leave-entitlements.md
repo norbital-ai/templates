@@ -26,7 +26,7 @@ What a person is owed of each leave row, how the figure is worked out, when it i
                                       ^
                                       |
   a leave entry posts its own days as `used`, in its own write, once the
-  check passes; the leave form runs the same check before it is saved
+  check passes; the leave form asks the server for that check before it saves
 ```
 
 Three things write the balance and nothing else: a record's own posting (a leave entry's days; when a run is closed, its payslips' time off in lieu and an exit's cash-out), the sync (what is owed), and HR's manual adjustment on the Ledger tab.
@@ -183,7 +183,7 @@ A leave row's `lookup` holds its rule:
 | Key                                             | Effect                                                                                        |
 | ----------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | `grant_days`, `service_bands`                   | The figure: flat, or by completed months of service                                           |
-| `window`, `rolling_months`, `per_months`        | Which window it counts in                                                                     |
+| `window`, `rolling_months`, `per_months`        | Which window it counts in. `window`: `SERVICE_YEAR`, `LIFETIME`, `EVENT`; left out, the year  |
 | `eligibility`                                   | Gender, marital status, part-time only or full-time only                                      |
 | `proration: COMPLETED_MONTHS`                   | Before the first band, a share of the first year by completed months                          |
 | `part_time_pro_rata`, `part_time_service_bands` | A part-timer's share, or their own bands                                                      |
@@ -266,7 +266,9 @@ The workspace keeps Singapore time (`src/+workspace.ts`), so "today" and the wak
 
 ## 5. Taking leave
 
-The leave form and the server ask the same question (`leaveShort`) of the same read, so the form shows a refusal before Save and the server cannot be talked past it.
+The leave form checks nothing itself. It asks the server (the `leave_days` call), which runs the leave entry's own checks on the entry's own read and answers what the request takes, what is left before and after it, and the refusal in the save's words. So the form shows a refusal before Save, and the save cannot be talked past it. The same call tells the form what leave is on offer and, for each day of the month shown, whether it is a rest day or a holiday, whether leave may fall on it and which halves other leave covers. It writes nothing.
+
+A person may ask about their own leave. So may whoever already reads all of that company's leave: an administrator, an HR Manager or an L1 Manager for every company, an HR controller for non-confidential companies, an Entity HR Controller for the companies assigned to them. Nobody else is answered.
 
 ```text
   a leave request, in half days
@@ -373,6 +375,7 @@ The tests that hold it, all under `tests/ledger/`:
 | `entitlement_sync.test.ts`                                                            | The wake on a band's day and on a day only a row's own rule knows, failure tasks, unknown event kinds, booking ahead in a year not opened yet and in one already open, an earlier day that would leave a later one short, the months a row asks to qualify                                                                                                                                                                   |
 | `entitlement_plans.test.ts`                                                           | Bands, part-timers, first-year shares, settling and carrying, the law on an event's date, the use-by lapse, why a row gives nothing                                                                                                                                                                                                                                                                                          |
 | `event_periods.test.ts`                                                               | Births and events open their own periods, leave before the date, a day no fact covers is refused, a fact under taken leave cannot be moved                                                                                                                                                                                                                                                                                   |
+| `leave_days.test.ts`                                                                  | What the leave form asks the server: a request that fits says what it takes and what is left; one that does not is refused in the words its save is refused with, for the employee as for HR; a day a closed run paid inside the dates asked is counted once; each day of the month shown says why no leave falls on it; the call answers a person about themselves and whoever already reads their leave, and nobody else   |
 
 ## 8. Why it is cheap
 

@@ -22,7 +22,7 @@ How the code carries out each mechanism, step by step, for an engineer changing 
 
 ## 1. System Topology & Runtime Architecture
 
-The workspace comprises **10 apps**, **32 models**, **3 custom fields**, **9 automations**, and **2 file syncs**, running on Fuselage's host runtime (`UTC` storage, the workspace in Singapore time, each company in its own `time_zone`, bilingual `en` / `zh` UI, `embeddings: ['default']`). Large client-side ML weights (`@vladmandic/human@3.3.6`, the MiniFASNet anti-spoof model, ArcFace and `onnxruntime-web` WASM) load from pinned public URLs rather than shipping inside the workspace bundle; only compact audio clips (`assets/kiosk-voice/{en,zh}/*.mp3`) stay in `assets/`.
+The workspace comprises **10 apps**, **32 models**, **3 custom fields**, **13 automations**, and **11 file syncs**, running on Fuselage's host runtime (`UTC` storage, the workspace in Singapore time, each company in its own `time_zone`, bilingual `en` / `zh` UI, `embeddings: ['default']`). Large client-side ML weights (`@vladmandic/human@3.3.6`, the MiniFASNet anti-spoof model, ArcFace and `onnxruntime-web` WASM) load from pinned public URLs rather than shipping inside the workspace bundle; only compact audio clips (`assets/kiosk-voice/{en,zh}/*.mp3`) stay in `assets/`.
 
 ```text
 +==============================================================================================+
@@ -46,13 +46,14 @@ The workspace comprises **10 apps**, **32 models**, **3 custom fields**, **9 aut
 |                                                                                              |
 |  [Attendance Kiosk Shell: src/app/attendance/  (shell: 'kiosk', policies: ['kiosk'])]        |
 |   +-- clock        (720p camera -> Human WebGL/WASM + MiniFASNet ONNX -> cosine match ->     |
-|                     roster_entry punch; manual fallback; bilingual voice narration)          |
+|                     `kiosk_punch` call; manual fallback; bilingual voice narration)          |
 +==============================================+===============================================+
                                                |
-         ctx.query / ctx.act / ctx.run         |    Client-side ExcelJS & File Syncs
-         (named outputs: default, schedule,    |     - Imports: Holidays, Roster,
-          self_service, kiosk)                 |       Leave, Claims, Ad Hoc,
-                                               |       Loans, Repayments, Cases
+         ctx.query / ctx.act / ctx.run         |    File Syncs & Client-side ExcelJS
+         (named outputs: default, schedule,    |     - Sheets in and out: Holidays,
+          self_service, kiosk)                 |       Roster plan and work entries,
+                                               |       Leave, Claims, Ad Hoc, Loans,
+                                               |       Repayments, Cases
                                                |     - Exports: Salary Listing (.xlsx),
                                                |       Overtime Report (.xlsx)
                                                v
@@ -68,20 +69,24 @@ The workspace comprises **10 apps**, **32 models**, **3 custom fields**, **9 aut
 |   +-- Attendance & Loans                 : attendance, time_evidence, warnings, loan_sched   |
 +======================+===============================================+=======================+
                        |                                               |
-         Scheduled / Event Triggers                       File Syncs (payroll_run)
+     Triggers, Schedules & Page Calls                     File Syncs (payroll_run)
                        v                                               v
 +----------------------------------------------+   +-------------------------------------------+
-|         9 BACKGROUND AUTOMATIONS             |   |          BANK PAYMENT FILE SYNCS          |
+|               13 AUTOMATIONS                 |   |          BANK PAYMENT FILE SYNCS          |
 +----------------------------------------------+   +-------------------------------------------+
-| 1. ledger              (timers + schedule)   |   | +metro_bank.sync.ts -> Metrobank (.txt)   |
-| 2. registered_effects  (leave/claim/profile) |   | +ocbc_fast.sync.ts  -> OCBC FAST (.txt)   |
-| 3. late_notice         (batch + schedule)    |   +-------------------------------------------+
-| 4. annual_particulars  (Jan 1 09:00 by zone) |
-| 5. contract_renewal    (-60d 09:00 timers)   |   +-------------------------------------------+
-| 6. payroll_calculation (keeps drafts right)  |   |   EXTERNAL SOURCES (Research Policy Only) |
-| 7. statutory_research  (Sat 03:00 SGT + HR)  |   |   web_search + cited pages (ctx.web.read) |
-| 8. statutory_filing    (serialized max: 1)   |   |   gov/tax/social-security authorities     |
-| 9. invitation_profile  (sys_user writes)     |   +-------------------------------------------+
+|  1. ledger              (timers + schedule)  |   | +metro_bank.sync.ts -> Metrobank (.txt)   |
+|  2. registered_effects  (leave/claim/profile)|   | +ocbc_fast.sync.ts  -> OCBC FAST (.txt)   |
+|  3. late_notice         (batch + schedule)   |   +-------------------------------------------+
+|  4. annual_particulars  (Jan 1 09:00 by zone)|
+|  5. contract_renewal    (-60d 09:00 timers)  |   +-------------------------------------------+
+|  6. payroll_calculation (keeps drafts right) |   |   EXTERNAL SOURCES (Research Policy Only) |
+|  7. payroll_closed      (a run closed)       |   |   web_search + cited pages (ctx.web.read) |
+|  8. statutory_research  (Sat 03:00 SGT + HR) |   |   gov/tax/social-security authorities     |
+|  9. statutory_filing    (serialized max: 1)  |   +-------------------------------------------+
+| 10. invitation_profile  (sys_user writes)    |
+| 11. tax_figures         (a task's tax year)  |
+| 12. kiosk_punch         (page call: a punch) |
+| 13. leave_days          (page call: the form)|
 +----------------------------------------------+
 ```
 
@@ -633,17 +638,28 @@ An `employment` is one continuous stint of one person with one legal entity (`no
   * Matched on the device against the enrolled gallery loaded live at kiosk open (`prepareGallery`)
   * A clear match (>= 0.60, margin >= 0.15, live >= 0.80) settles on its first frame; otherwise
     the fused probe of 4 frames decides (match >= 0.48, impostor margin >= 0.08)
-  * Only the faces and the shift catalogue load at kiosk open. Once identified by face, or chosen by
-    hand, that person's own day is read: stints, terms, two days of roster, holidays and leave
+  * Only the companies and the station's faces load at kiosk open. The device decides who it is
+    and nothing else; the manual tab finds the person by name instead
           |
           v
-  [punchWork(ctx, station, employment_id, 'FACE' | 'MANUAL') -> planPunch]
-  * Planned from that day, in the zone `entity.time_zone ?? jurisdiction.timezone`
-  * Enforces 60s `PUNCH_COOLDOWN_MS` against last punch timestamp
-  * No roster row for date -> `roster_entry.create` with `[{ start: now, end: null }]`
-  * Open interval exists   -> `roster_entry.update` sets `end: now` (status: 'out')
-  * Closed intervals only  -> `roster_entry.update` appends `{ start: now, end: null }` ('in')
-  * One act; success shows on its acceptance, nothing is read back
+  [ctx.run('kiosk_punch', { employee, entity }) -> +kiosk_punch.automation.ts (`payroll_execution`)]
+  * The station sends who and which company: no time, no day, no shift. The `kiosk` policy holds
+    this one call and no write
+  * Time: `ctx.now`. Today: its date in the zone `entity.time_zone ?? jurisdiction.timezone`
+  * Day: a clock left open on yesterday's row within 18 h (`OVERNIGHT_MS`), on a shift that ends the
+    next day or on no shift, is closed by this punch; any other punch is today's
+  * No stint at the company on that day -> answers `not_employed`
+  * Today is off as leave and payroll read it (`leaveOffDay`: the roster's shift, else the
+    pattern's or the ordinary week's, and the person's holidays) with no planned overtime, or both
+    halves are on leave -> answers `not_rostered { REST | HOLIDAY | LEAVE }`, nothing written
+  * Within 60 s of the last punch (`COOLDOWN_MS`) -> answers `too_soon { seconds }`
+  * No roster row for the day -> `roster_entry.create` with `[{ start: now, end: null }]` and the
+    pattern's shift (`clocked_in`)
+  * Open interval exists      -> `roster_entry.update` sets `end: now` (`clocked_out`)
+  * Closed intervals only     -> `roster_entry.update` appends `{ start: now, end: null }`
+    (`clocked_in`)
+  * One act through `roster_entry`'s own write, under the automation's policy; the answer is what
+    the card shows, and a refused write shows the server's message
   * Speaks bilingual audio clip (`assets/kiosk-voice/{en,zh}/{checked_in,checked_out,...}.mp3`)
           |
           v  (batched triggers: roster_entry/entity/shift/leave/holiday + keyed schedule)
@@ -800,8 +816,8 @@ An `employment` is one continuous stint of one person with one legal entity (`no
 ```text
   payroll_run.state:                    obligation.state:
   +-----------+  worked out  +-------+  +------+  fulfill  +-----------+
-  | PREPARING | -----------> | DRAFT |  | OPEN | --------> | FULFILLED | [LOCKED]
-  |           | <----------- |       |  +--+---+           +-----------+
+  | PREPARING | -----------> | DRAFT |  | OPEN | --------> | FULFILLED | [LOCKED except
+  |           | <----------- |       |  +--+---+           +-----------+  tax_figures, tax_inputs]
   +-----------+  a change    +---+---+     |  ^
    (deletable in either state)   |         |  | reopen
                            close |         v  |
@@ -877,37 +893,57 @@ The seeded teams, their policies and apps are in [the architecture](0001-hrms-ca
 
 **Rate limits (`src/+workspace.ts`):** All member policies allow `act: '600/min'`, `read: '600/min'`, `agent: '100/h'`. All automation policies allow `act: '600/min'`, `read: '600/min'`.
 
-### Reporting, Workbook Imports & Bank File Syncs
+### Reporting, Bank Files & Sheet Syncs
 
 ```text
   CLIENT-SIDE EXCELJS EXPORTS (src/data/model/payroll_run/service/exports/)
   -------------------------------------------------------------------------
   * Shared `xlsx_sheet.ts`: tab naming, header/totals styling, and browser `.xlsx` download
-    (`downloadWorkbook`, also used by `roster_import.ts`). Rows come page by page through
-    `everyRow` (`src/lib/reads.ts`).
+    (`downloadWorkbook`, also used by `src/app/work/roster_download.ts`). Rows come page by page
+    through `everyRow` (`src/lib/reads.ts`).
   * Salary Listing (`salary_listing_export.ts` + `salary_listing_download.ts`): reads saved
     payslips only (NEVER recalculates). 1 sheet per selected run (ordered along subtotal chain,
     signed corrections merged into each catalogue column, employee vs employer separated, saved
     Gross / Tax Withheld / Net / Cost to Company totals) + `Line details` sheet preserving each
     line's own period/back_pay_period.
-  * Overtime Report (`overtime_report_export.ts` + `overtime_report_download.ts`): shares
-    `attended()` (`attendance.ts`) and `enrichWorkDays()` (`engine.ts`) with payroll,
-    evaluating `overtime_catalog` expressions over an attendance cutoff window -> summary per
-    period/pay group + `Daily details` sheet (including `time_off_hours` banked).
+  * Overtime Report (`overtime_report_export.ts` + `overtime_report_download.ts`): for the selected
+    runs. Pay is each saved payslip's `overtime_catalog` lines and is priced by nothing here. Hours
+    are `attended()` (`attendance.ts`) over the run's attendance window, on the roster as approved
+    today. 1 sheet per run (OT hours, a column per overtime item, total, time off banked) +
+    `Daily details` + `Line details` (each line under its own period/back_pay_period).
   * Both run from the Payroll runs table (the selected runs) and from one run's own payslips.
 
-  SERVER FILE SYNCS (src/data/model/payroll_run/; any run: a file is its payslips as they stand)
-  ----------------------------------------------------------------------------------------------
+  BANK FILE SYNCS (src/data/model/payroll_run/; any run: a file is its payslips as they stand)
+  --------------------------------------------------------------------------------------------
   * `+ocbc_fast.sync.ts`  -> Fixed-width `.txt`:
       D | bank_code(8) | acct(20) | cents(15) | name(40) | emp#(20) | ccy(3)
   * `+metro_bank.sync.ts` -> Fixed-width `.txt`:
       PAY | bank_code(4) | acct(18) | cents(12) | ACCT_NAME(30) | emp#(12)
 
-  CLIENT-SIDE WORKBOOK IMPORTS (shared steps: src/lib/ui/workbook/)
-  ------------------------------------------------------------------
-  * Holidays (`src/data/model/entity/service/holiday_workbook.ts`):
-      Multi-entity sheets; skips held dates; lands unpublished.
-  * Roster (`src/app/work/roster_import.ts`) & Entries
-    (`src/lib/ui/workbook/entry_import.svelte.ts`):
-      Work board, Leave, Claims, Ad Hoc, Loans, Repayments, Cases.
+  SHEET SYNCS (`+<name>.sync.ts` beside each model, `with: 'file'`; in the toolbar of the model's table)
+  ----------------------------------------------------------------------------------------------------
+  model                          sync           one row is
+  holiday                        sheet          a company's day, the company by name; lands
+                                                unpublished, a day already held is left out
+  leave_catalog_entry            sheet          a leave entry: a `days` list, or from/to with halves
+  claim_catalog_entry            sheet          a claim
+  adhoc_catalog_entry            sheet          an ad hoc entry
+  loan_catalog_entry             loans          a loan with its repayment period
+  loan_catalog_entry             repayments     a repayment, its loan by code or id
+  workplace_case_catalog_entry   sheet          a case
+  roster_entry                   plan           a person-day's shift, planned overtime, time off, consent
+  roster_entry                   work_entries   a person-day's clock in and clock out
+  * The page passes the context: the company (`entity_id`), and on the Work board the days shown and
+    whether the reader is a team leader. The holiday sheet takes none.
+  * `read` turns the file's rows into the model's: the stint an employee number names on the day, a
+    code however it is typed, by the law in force that day (`src/lib/workbook_rows.ts`; the roster's
+    times and stored-day comparison in `roster_entry/service/roster_workbook.ts`).
+  * A row that cannot be taken refuses the whole file, naming the row. A claim, ad hoc entry, loan,
+    repayment or case an earlier row states, or the model already holds, is refused; a holiday
+    already held is left out.
+  * The rows are written in one act through the model's own write, as the person importing: its
+    checks, the ledger posting and an approval hold apply as to a keyed record.
+  * `plan` and `work_entries` each set only their own fields of a roster day, and only where they
+    differ from the stored day. "Download workbook" on the Work board (`roster_download.ts`) writes
+    the days shown as the two sheets.
 ```

@@ -37,6 +37,7 @@ One row per change: `id`, `jurisdiction_code`, `effective_from` and `law`. A see
 law
   conversions                 day, hour, proration, rounding, optional back_pay
   ledger                      ytd_scope
+  deduction_cap               share, exempt_codes, optional raised and final_pay
   lookup                      <table or constants key> -> value
   work_regions                <region key> -> display name
   employee_statutory_parameters   the statutory data the law asks of a person
@@ -58,6 +59,8 @@ law
 - A row's code is its key. A row holds no `id` and no `code` field.
 - Rows name each other by code: a catalogue row its `subtotal`, a statutory row its `employer_cost_subtotal`, a subtotal its `previous`. The first subtotal has no `previous`.
 - A row's fields are those [the model specification](0002-model-specification.md#4-catalogues) lists for its family.
+- The shape is closed and written once, in `src/lib/contracts.ts`: `LawBlocks` names the blocks above and `LawRows` the fields of a row of each family, with the values of every closed set. A key neither names, a misspelt one included, is refused when the law is saved ([the architecture](0001-hrms-calculation-architecture.md#how-the-law-changes)), and `tests/configuration/seeded_laws.test.ts` holds the shipped laws to it.
+- A row's `lookup` is open but for the keys the code reads by name, which have a set shape: a leave row's `window` (`SERVICE_YEAR`, `LIFETIME`, `EVENT`; left out, the row counts by the year), `unit`, `proration`, `eligibility.gender`, `eligibility.engagement` and `accounts`; a claim row's `window`; an ad hoc row's `accounts`; a statutory row's `below_zero`.
 
 ## 4. Changes
 
@@ -82,8 +85,10 @@ Formulas select an evidenced base and assess an amount. The ledger service owns 
 - Legal distinctions and dated exceptions are preserved. Splitting a formula across more fields does not count as simplification.
 - Minification, opaque helpers and copied orchestration are rejected.
 - A rule or effect validates nothing the model's own write boundary already checks (the agreed rate, normal time, category, work region and shift length). Seed JSON holds law, not guards.
-- The statutory parameter declarations are authored in the seed, on each law's first change. A row's `lookup` declares no shape: the save refuses a formula that reads a value neither the row nor the shared lookup holds, so read an optional one with `get(ctx.lookup, '<key>', <default>)`.
+- The statutory parameter declarations are authored in the seed, on each law's first change, in the part of JSON Schema that `Declared` (`src/lib/contracts.ts`) names: no other keyword. A formula reads only a parameter its law declares, and a leave row's `eligibility.marital_status` is one of the values the `marital_status` parameter lists; the save refuses either otherwise. A value HR records is checked against the same declaration when it is written ([the model specification](0002-model-specification.md#6-employer-employee-and-calendar)).
+- A row's `lookup` declares no shape: the save refuses a formula that reads a value neither the row nor the shared lookup holds, so read an optional one with `get(ctx.lookup, '<key>', <default>)`.
 - An effect on `payroll_run` raises one company `obligation` for its duty. It looks the task up by `occurrence_key` (`limit: 1`) and never loops per payslip.
+- A read of other runs' payslips names closed runs only (`payroll_run_id: { is: { state: { eq: 'CLOSED' } } }`): a draft has paid nothing.
 - An employer filing shared by several pay groups or several months has a single key for the employer and filing period. Its title identifies the work and period. The first run cannot know the final amount. Keep single-run amounts out of these titles and reconcile the closed runs before filing. Preserve existing tasks, titles and evidence on a retry.
 - A closing run groups all its annual employer duties that set `lookup.form` into one task, keeping each deadline. For example, Malaysia groups EA and CP8D. One duty in each jurisdiction holds `year_of` (`PERIOD`: pay counts in the year it was earned for; `PAY_DATE`: in the year it was paid), `boxes` (each box's pay items, by code or, for the rest of a kind, by the payslip line's source; `left_out` for items the form leaves out), `earlier_years` (the box pay for an earlier year goes in instead) and `limits` (what some items may come to in a year, and the box for the rest). Use `review` for items requiring classification. Only explicitly mapped `employer_` boxes take employer contributions. The shape is `FormRules` in `src/data/model/obligation/service/tax_return.ts`.
 - A seed edit or audit across the law packs is one agent per jurisdiction, each with the same brief.

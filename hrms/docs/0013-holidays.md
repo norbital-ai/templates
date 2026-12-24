@@ -19,7 +19,7 @@ HR's procedure for a company's holidays: the calendar, a holiday on a rest or of
 
 | HR does                                                                                                           | The system writes                                                               | Where it shows                    |
 | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | --------------------------------- |
-| Imports the holidays workbook, one sheet per company (date, name, kind, optional replaces), or adds a day by hand | `holiday` rows, unpublished. A day the company already has is skipped           | Entities → the company → Holidays |
+| Imports the holidays sheet, one row per day (company, date, name, kind, optional replaces), or adds a day by hand | `holiday` rows, unpublished. A day the company already has is skipped           | Entities → the company → Holidays |
 | Selects the days and chooses Publish in the actions menu                                                          | `published_at` on each draft. From then rosters, leave and payroll runs read it | Holidays: Publication date        |
 
 What to expect:
@@ -50,7 +50,7 @@ What to expect:
 - **The same for a Sunday holiday.** The substitute replaces the Sunday. Someone whose rest day falls on another weekday works the Sunday, keeps it as their holiday and does not get the substitute.
 - **A rostered person** who is not given the Monday and does not clock is absent that day. Staff with no roster in the cycle are never absent.
 - **Leave is not taken on a person's holiday or rest day.** Five-day staff cannot book leave on the Monday; six-day staff can.
-- **An imported substitute is given to Everyone**: the workbook has no Given to column. Open each one and set "Only if off on the replaced date", or six-day staff get both days.
+- **An imported substitute is given to Everyone**: the sheet has no Given to column. Open each one and set "Only if off on the replaced date", or six-day staff get both days.
 
 ## 3. Someone works a holiday and is paid
 

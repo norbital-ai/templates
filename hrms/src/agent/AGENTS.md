@@ -18,8 +18,9 @@ Read [section 0 of the architecture](../../docs/0001-hrms-calculation-architectu
 ## Surfaces
 
 - Models: `src/data/model/` mirrors ownership. A child model sits inside its owner's folder; only the leaf folder names the model. Top-level folders: `employee_profile` (with `employment`, its `contract_terms` and `statutory_parameters`, `dependant` and `employee_balance`), `entity`, `entry` (the catalogue entry models), `jurisdiction` (with `jurisdiction_change`: a law is data in its rows, not models), `obligation`, `payroll_run`, `roster_entry`, `statutory_finding`, `statutory_source`, `work_event`.
-- Apps: `hr_controller/{dashboard,entities,events,obligations,payroll,people,settings}`, `work` (the month roster board), `hr_employee`, `attendance` (kiosk shell)
-- Automations: `annual_particulars_notice`, `contract_renewal`, `invitation_profile`, `kiosk_punch`, `late_notice`, `leave_days`, `ledger`, `payroll_calculation`, `payroll_closed`, `registered_effects`, `statutory_filing`, `statutory_research`, `tax_figures`
+- Apps: `hr_controller/{dashboard,entities,events,obligations,payroll,people,settings}`, `work` (the month roster board; `roster_download.ts` writes its workbook), `hr_employee`, `attendance` (kiosk shell: it recognises a face and asks `kiosk_punch`)
+- Automations: `annual_particulars_notice`, `contract_renewal`, `invitation_profile`, `kiosk_punch`, `late_notice`, `leave_days`, `ledger`, `payroll_calculation`, `payroll_closed`, `registered_effects`, `statutory_filing`, `statutory_research`, `tax_figures`. `kiosk_punch` and `leave_days` are page calls (`mode: 'call'`)
+- File syncs (`+<name>.sync.ts` beside the model): `ocbc_fast` and `metro_bank` on `payroll_run`; `sheet` on `holiday`, `leave_catalog_entry`, `claim_catalog_entry`, `adhoc_catalog_entry` and `workplace_case_catalog_entry`; `loans` and `repayments` on `loan_catalog_entry`; `plan` and `work_entries` on `roster_entry`
 - Policies: `configuration_execution`, `employee`, `entity_hr_controller`, `hr_controller`, `hr_manager`, `invitation_profile_automation`, `kiosk`, `manager`, `payroll_execution`, `requester`, `senior_management`, `supervisor`, `team_leader`
 - Model services (co-located under each owning model's `service/` folder):
   - `src/data/model/payroll_run/service/` (payroll engine `engine.ts`/`rates.ts`, one month `run_calculation.ts`, every closed month and the draft `months.ts`, their reads `run_loader.ts`, closing `closing.ts`, `pay_cycle.ts`, `payslip_breakdown.ts`, and `exports/` for salary listing, overtime report, bank files, and shared `xlsx_sheet.ts`)
@@ -27,11 +28,11 @@ Read [section 0 of the architecture](../../docs/0001-hrms-calculation-architectu
   - `src/data/model/jurisdiction/service/` (the law on a day `law.ts`, `configuration.ts`, `expressions.ts`, `registrations.ts`/`registration_context.ts`, `rule_reads.ts`, `programs.ts`)
   - `src/data/model/employee_profile/service/` (`person.ts` employment on a day; `dependants.ts` exit tasks and loan handling)
   - `src/data/model/entity/service/` (`company.ts` company on a day; `holiday_kind.ts`)
-  - `src/data/model/roster_entry/service/` (`attendance.ts`, whose `attended` payroll and the overtime report share, `time_evidence.ts`, `roster_warnings.ts`, `roster_workbook.ts`)
+  - `src/data/model/roster_entry/service/` (`attendance.ts`, whose `attended` reads a day's hours for payroll and for the overtime report and whose `leaveOffDay` the leave check and the kiosk punch share, `time_evidence.ts`, `roster_warnings.ts`, and `roster_workbook.ts`, what the roster's two sheets share)
   - `src/data/model/entry/service/` (`entries.ts`) and `src/data/model/entry/loan_catalog_entry/service/` (`loan_schedule.ts`)
-  - `src/data/model/obligation/service/` (tax forms: the year's figures by box `tax_return.ts`/`tax_people.ts`, each form `ir8a.ts`/`form_ea.ts`/`cp8d.ts`, Malaysia's identity and gross-pay figures `lhdn.ts`, the detailed report `tax_report.ts`, `tax_forms.ts`, the yearly package `annual.ts`/`annual_documents.ts`/`annual_workbook.ts`; the authorities' blank files are in `assets/tax-forms/`)
+  - `src/data/model/obligation/service/` (tax forms: the year's figures by box `tax_return.ts`/`tax_people.ts`, each form `ir8a.ts`/`form_ea.ts`/`cp8d.ts`, Malaysia's identity and gross-pay figures `lhdn.ts`, the detailed report `tax_report.ts`, `tax_forms.ts`, the yearly package `annual.ts` (with `TaxFigures`, the year the `tax_figures` automation stores on a filing task)/`annual_documents.ts`/`annual_workbook.ts`; the authorities' blank files are in `assets/tax-forms/`)
   - `src/data/model/statutory_finding/service/` (`research.ts`)
-- Shared cross-cutting code: `src/lib/` (`foundation.ts`, `contracts.ts`, `reads.ts`, `dated.ts`, `dated_facts.ts`, `deduction_cap.ts`, `workbook_rows.ts`, and `ui/` for pages, incl. shared `events/event_page.svelte`, `person/catalog_entry_shell.svelte` and `person/scoped_person_field.svelte`)
+- Shared cross-cutting code: `src/lib/` (`foundation.ts`, `contracts.ts`, `reads.ts`, `dated.ts`, `dated_facts.ts`, `deduction_cap.ts`, `workbook_rows.ts` (what the sheet syncs share), and `ui/` for pages, incl. shared `events/event_page.svelte`, `person/catalog_entry_shell.svelte` and `person/scoped_person_field.svelte`)
 
 ## Gates
 
