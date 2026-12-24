@@ -422,12 +422,13 @@ Inside `calculatePayroll` (`engine.ts` + `rates.ts`), every employee is priced i
         marked `lookup.overtime_as_time_off: true`.
 ```
 
-**Deterministic Expression Sandbox (`expressions.ts` + `programs.ts`):**
+**Deterministic Expression Sandbox (`expressions.ts`):**
 
-- Parsed once via Acorn (ECMA 2022, cached in `parsed` Map; max 64 KiB source) with cached `BigDecimal` numeric literals and single-pass `enrichWorkDays` per-terms-reference rate caching.
-- Bounded AST interpreter: **1,000,000 step limit** (`tick()`), immutable array methods only (mutators like `push`/`sort`/`splice` rejected at parse time), prototype keys blocked, `new`/`while`/`try`/`async`/`this` disallowed.
+- Read once via Acorn (ECMA 2022, up to 10,000 formulas kept; max 64 KiB source) into the work it does, with single-pass `enrichWorkDays` per-terms-reference rate caching.
+- Bounded: **1,000,000 calls and loop turns** (`tick()`), immutable array methods only (`push`/`sort`/`splice` are not in the list), prototype keys blocked, `new`/`while`/`try`/`async`/`this` disallowed.
 - Arithmetic runs on Effect `BigDecimal` (`+`, `-`, `*`, exact `/` rounded at scale 24 `half-from-zero`, comparisons via `BigDecimal.Order`), with fast-path integer/decimal handling where exact.
-- Every catalogue family declares its exact allowed `ctx.*` root list in `PROGRAMS` (`programs.ts`), verified at `jurisdiction_change` write time by `checkLaw`, which also refuses a formula that reads a `ctx.lookup` value nothing holds (`contextReads`).
+- One table of operators, methods and built-ins, and one arm per kind of syntax, read a formula for the save and run it: what is not there is refused at the save.
+- Every catalogue family has its exact allowed `ctx.*` root list in `ROOTS` (`configuration.ts`), verified at `jurisdiction_change` write time by `checkLaw`, which also refuses a formula that reads a `ctx.lookup` value nothing holds (`contextReads`).
 
 ---
 
@@ -763,12 +764,13 @@ An `employment` is one continuous stint of one person with one legal entity (`no
   Model Write (create / update / delete / exit)
           |
           +--> [BEFORE COMMIT: validateRegistered]
-          |      1. `lawsFor` folds law in force on each row's date; `assertPlaced` refuses
-          |         unknown `catalog_code` or priced days outside employment range.
-          |      2. `subjectsOf` resolves employer/employment/employee snapshots in bulk.
-          |      3. `ruleRead` executes ONE typed batch query across all rules' declared `reads`
+          |      1. `lawsFor` folds law in force on each row's date and reads the employer,
+          |         employment and employee of each row in bulk; `assertPlaced` refuses another
+          |         company's stint, an unknown `catalog_code` or priced days outside employment range.
+          |      2. `ruleRead` executes ONE typed batch query across all rules' declared `reads`
           |         (validated against fixed `KEYS` allowlist; merges `range`/`set` bounds).
-          |      4. Evaluates `condition` -> `validate` in `order` sequence.
+          |      3. Evaluates `condition` -> `validate` in `order` sequence.
+          |      4. Refuses an ad hoc or loan entry its catalogue row's `eligibility` says no to.
           |      5. Owner directive (2026-11-15): failing rules log warning (and attach to
           |         `roster_entry.findings`) without blocking the write, except a run being
           |         closed, which a failing rule refuses (owner, 2026-12-08).

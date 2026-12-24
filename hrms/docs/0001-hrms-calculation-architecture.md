@@ -315,7 +315,7 @@ A run refuses when no law is in force on its pay date. A run and a payslip store
 Every write to `jurisdiction_change`, and every finding moved into or out of force, is checked on the folded law at the change's date and at every later change date:
 
 - The law has its one shape, `LawBlocks` and `LawRows` in `src/lib/contracts.ts`: a block, a family or a row field the shape does not name is refused, and so is a value outside a closed set. One refusal names every such problem on every day the write reaches, by row and key, so one edit clears them. A row's `lookup` stays open, but for the keys the code reads by name.
-- Expressions parse and read only their family's context roots.
+- Expressions hold only what a run can work out, and read only what their row is given: their family's context roots, the subtotals before them, the schemes they depend on and the reads they declare.
 - The subtotal chain is linear, and every row posts to a subtotal of the law.
 - Statutory dependencies are acyclic.
 - Every value a row's formulas read from `ctx.lookup` is there, on the row or in the law's shared lookup; one read with `get` or tested for absence may be missing. A wrong type is not caught until a run reads it. A leave share is 0 to 1, and the conversion arms agree.
@@ -371,7 +371,7 @@ Each family may read only its declared context roots, listed in [the model speci
 
 The engine is one pure pass per person and month. It reads nothing beyond its input and writes nothing. A closed month, a month still open and the run's own month go through the same pass.
 
-What does not change within a run is worked out once: parsed expression ASTs, a time zone's date formatter, a row's decoded object and lookup, a period's list of days, holidays indexed by date (`indexHolidays`), per-terms-reference day/hour rate caches (`enrichWorkDays`), single-pass copy-on-write decimal coercion (`jsonValues`), and the catalogue maps. A roster day's intervals are kept as epoch milliseconds. `attended` reads a day's hours for payroll and for the overtime report alike; only payroll prices them.
+What does not change within a run is worked out once: each expression read once, a time zone's date formatter, the law decoded with its rows and their lookups, a period's list of days, holidays indexed by date (`indexHolidays`), per-terms-reference day/hour rate caches (`enrichWorkDays`), single-pass copy-on-write decimal coercion (`jsonValues`), and the catalogue maps. A roster day's intervals are kept as epoch milliseconds. `attended` reads a day's hours for payroll and for the overtime report alike; only payroll prices them.
 
 ### Conversions
 
@@ -479,7 +479,7 @@ Sync takes old periods off the balance through dated movements: a month's figure
 - A declared read (`reads`) names a model a rule may read and a key to find its rows by (`src/data/model/jurisdiction/service/rule_reads.ts` lists both): a stint, a person, a company, a run or an occurrence key, by `eq` or `in`. A law that declares a read with no key is refused when it is written. Every declared read of a batch is one typed request, and each rule's own `where` then picks its rows from the answer.
 - Every read in the source is a typed literal with a `limit`: none is built at run time, none pages through a table, and none filters through a relation its output does not declare. A payroll run reads its companies in one request and everything on record about its people in another, a page of people at a time (`service/run_loader.ts`). The entitlement sync runs per company, in batches of people.
 - For now a registered rule warns and does not refuse (owner, 2026-11-15), except on a run being closed, where a failing rule such as the monthly deduction cap refuses (owner, 2026-12-08). Elsewhere the write stands, a roster day keeps the rule's code in its `findings` (the month board shows it), and any other model's warning is logged by the server only. An on-cycle run before its cycle begins, a hire with no law in force and the ledger's own checks still refuse.
-- A **registered effect** runs after a commit. It names a source model, the events (`create`, `update`, `delete`, `exit`), its reads, a condition and an expression that returns the records to write. Every seeded effect creates an `obligation`.
+- A **registered effect** runs after a commit. It names a source model, the events (`create`, `update`, `delete`, `exit`), its reads, a condition and an expression that returns the `obligation` tasks to raise or change. It writes nothing else.
 - An **obligation** is a task or reminder: entity, optional person and employment, title, `kind`, optional due date, an `occurrence_key` that keeps it to one, and a state. `OPEN → FULFILLED`, `WAIVED` or `SUPERSEDED`; HR may reopen a waived task, the server opens a superseded one again when its fact stands again, and a fulfilled one keeps its record. It holds no money and posts nothing.
 - **The employment in a rule.** A rule or effect on `employment` runs on a write to a stint, to its `contract_terms` or to its `statutory_parameters`. Its entry is the employment on the written row's day (the stint's first day for the stint itself): on the terms and parameters in force that day, with `effective_range` from the first day those terms stood to the stint's last day. `ctx.before` is the employment as it stood without the write, and is null for a hire. `exit` runs when a stint becomes an exit; its entry is the employment on the last day. A declared read of `employment` answers the stints as they stand on the reading row's own day.
 - **The company in a rule.** A rule or effect on `entity_change` reads, as its entry, the folded company on the change's date, with an `effective_range` from that date to the day before the next change. One on `entity` reads an update of the company's own fields. Every other rule reads the company through `ctx.subject.employer`, as it stands on the row's own day.
@@ -569,12 +569,11 @@ src/data/model/
       entitlement_sync.ts   batched entitlement sync (`syncAnswer`) & retention
   jurisdiction/service/
     law.ts                  law on a day (cached per reader)
-    configuration.ts        law write checks
+    configuration.ts        law write checks, and what each family's formulas may read (`ROOTS`)
     expressions.ts          bounded JS/BigDecimal expression interpreter & helpers
     registrations.ts        rule & effect dispatch
     registration_context.ts rule/effect subject & context builder
     rule_reads.ts           typed batch reads for declared `reads`
-    programs.ts             per-family allowed `ctx.*` root contracts
   entity/service/           company.ts (folded entity), holiday_kind.ts
   roster_entry/service/     attendance.ts (scheduled, holidaysForDay, attended),
                             time_evidence.ts, roster_warnings.ts, roster_workbook.ts

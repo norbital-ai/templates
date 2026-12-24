@@ -183,11 +183,11 @@ three layers:
 
 `registered_rule` — a row of the law, keyed by `code`: `description`, `target_collection`, `events` (`create`, `update`, `delete`), `reads`, `condition`, `validate`, `order`, `lookup`, `references`. A model with registry callbacks reads the rules of the law in force for its collection and event; a false condition skips the rule; a false validation refuses the write, though for now most only warn ([the architecture](0001-hrms-calculation-architecture.md#7-rules-effects-and-tasks)).
 
-`registered_effect` — a row of the law, keyed by `code`: `lookup`, `name`, `description`, `references`, `source_collection`, `events` (`create`, `update`, `delete`, `exit`), `reads`, `condition`, `target_collection`, `target_action`, `effects`. After a commit the source model's `tap` reads the effects of the law in force; the expression returns the records its `target_action` writes. A leave or claim entry's effects run in the `registered_effects` automation instead, under `payroll_execution`, once the entry is not pending. No effect targets the ledger or the balance: every seeded effect raises an `obligation`.
+`registered_effect` — a row of the law, keyed by `code`: `lookup`, `name`, `description`, `references`, `source_collection`, `events` (`create`, `update`, `delete`, `exit`), `reads`, `condition`, `target_collection` (always `obligation`), `target_action` (`create` or `update`), `effects`. After a commit the source model's `effect` reads the effects of the law in force; the expression returns the tasks to raise or change. A leave or claim entry's effects run in the `registered_effects` automation instead, under `payroll_execution`, once the entry is not pending. No effect writes the ledger, the balance or any other record: the save refuses one that names another model.
 
 ```text
 write ──► registered_rule (collection, event) ──► refuse | commit
-commit ──► registered_effect (collection, event) ──► target_action write
+commit ──► registered_effect (collection, event) ──► obligation
 ```
 
 `reads` is data: a layer per model with its `where`, `fields` and `limit`. A layer needs a key (the person, stint, company or record it reads by) and should state the window its expression uses, as dates from the row (`{ "var": "add_months(ctx.entry.work_date, -12)" }`, `month_start(…)`, `month_end(…)`, `add_days(…)`). All of a batch's reads go out as one request per model; a bound every reader of that model declares on a date, period, code, kind, state or run is applied in the database, and each rule's own `where` then picks its rows. A read with no window reads the whole history of its key, so leave one out only where the law counts the whole history.

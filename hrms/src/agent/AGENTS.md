@@ -25,7 +25,7 @@ Read [section 0 of the architecture](../../docs/0001-hrms-calculation-architectu
 - Model services (co-located under each owning model's `service/` folder):
   - `src/data/model/payroll_run/service/` (payroll engine `engine.ts`/`rates.ts`, one month `run_calculation.ts`, every closed month and the draft `months.ts`, their reads `run_loader.ts`, closing `closing.ts`, `pay_cycle.ts`, `payslip_breakdown.ts`, and `exports/` for salary listing, overtime report, bank files, and shared `xlsx_sheet.ts`)
   - `src/data/model/employee_profile/employee_balance/service/` (the single ledger service: `core.ts`, `entitlement.ts`, `ledger_store.ts`, `posting_plans.ts`, `entry_postings.ts`, `guards.ts`, `entitlement_sync.ts`)
-  - `src/data/model/jurisdiction/service/` (the law on a day `law.ts`, `configuration.ts`, `expressions.ts`, `registrations.ts`/`registration_context.ts`, `rule_reads.ts`, `programs.ts`)
+  - `src/data/model/jurisdiction/service/` (the law on a day `law.ts`, `configuration.ts`, `expressions.ts`, `registrations.ts`/`registration_context.ts`, `rule_reads.ts`)
   - `src/data/model/employee_profile/service/` (`person.ts` employment on a day; `dependants.ts` exit tasks and a cancelled exit's loans)
   - `src/data/model/entity/service/` (`company.ts` company on a day; `holiday_kind.ts`)
   - `src/data/model/roster_entry/service/` (`attendance.ts`, whose `attended` reads a day's hours for payroll and for the overtime report and whose `leaveOffDay` the leave check and the kiosk punch share, `time_evidence.ts`, `roster_warnings.ts`, and `roster_workbook.ts`, what the roster's two sheets share)
