@@ -217,22 +217,27 @@ export default model('payroll_run', {
 			if (ctx.approving) return changes.map(({ set }) => set);
 			const input = changes.map(({ after }) => ({ ...after, people: after.people ?? [] }));
 			const entityIds = [...new Set(input.map((row) => row.entity_id))];
-			const known = yield* ctx.query({
-				pay_group: {
-					where: { entity_id: { in: entityIds } },
-					fields: ['entity_id', 'name', 'payment_schedule'],
-					limit: 10000
-				},
-				// a company's law is the jurisdiction it names, as it stands on the run's pay date
-				entity: { where: { id: { in: entityIds } }, fields: ['settings_code'], limit: 10000 },
-				payroll_run: {
-					where: { entity_id: { in: entityIds }, kind: { eq: 'ON_CYCLE' } },
-					fields: ['pay_group_id', 'period', 'salary_coverage', 'state'],
-					limit: 10000,
-					as_of: 'approved'
-				}
-			});
-			const records = yield* recordsOf(ctx, input);
+			const [known, records] = yield* Effect.all(
+				[
+					ctx.query({
+						pay_group: {
+							where: { entity_id: { in: entityIds } },
+							fields: ['entity_id', 'name', 'payment_schedule'],
+							limit: 10000
+						},
+						// a company's law is the jurisdiction it names, as it stands on the run's pay date
+						entity: { where: { id: { in: entityIds } }, fields: ['settings_code'], limit: 10000 },
+						payroll_run: {
+							where: { entity_id: { in: entityIds }, kind: { eq: 'ON_CYCLE' } },
+							fields: ['pay_group_id', 'period', 'salary_coverage', 'state'],
+							limit: 10000,
+							as_of: 'approved'
+						}
+					}),
+					recordsOf(ctx, input)
+				],
+				{ concurrency: 'unbounded' }
+			);
 			const { entries, employment } = records;
 			const rows: Run[] = [];
 			for (const [index, row] of input.entries()) {
