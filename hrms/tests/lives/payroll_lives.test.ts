@@ -10,7 +10,7 @@ const lives = process.env.HR_SEED === undefined ? Number(process.env.HR_LIVES ??
 
 it('after any life, every closed month was paid what it should have been', () => {
 	for (let n = 0; n < lives; n++) {
-		const life = live(first + n, real, n % 20 !== 19);
+		const life = live(first + n, real, (first + n) % 20 !== 19);
 		if (life.fault !== undefined) assert.fail(shortest(life, real));
 	}
 });

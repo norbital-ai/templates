@@ -6138,13 +6138,13 @@
 						}
 					],
 					"source_collection": "payroll_run",
-					"events": ["create"],
+					"events": ["update"],
 					"reads": {
 						"obligation": {
 							"where": {
 								"occurrence_key": {
-									"like": {
-										"var": "'SG:LQS_WAGE_FLOOR:' + ctx.entry.id + ':%'"
+									"eq": {
+										"var": "'SG:LQS_WAGE_FLOOR:RUN:' + ctx.entry.id"
 									}
 								},
 								"entity_id": {
@@ -6152,7 +6152,8 @@
 										"var": "ctx.entry.entity_id"
 									}
 								}
-							}
+							},
+							"limit": 1
 						},
 						"payslip": {
 							"where": {
@@ -6171,7 +6172,7 @@
 							"fields": ["id", "employee_id", "effective_range", "terms", "statutory_parameters"]
 						}
 					},
-					"condition": "// MOM, Factsheet on lower-wage workers (3 March 2026) para.10: Raise the task when a local employee's pay is below the Local Qualifying Salary.\nreturn get(ctx, 'reads.obligation', []).length === 0;",
+					"condition": "// MOM, Factsheet on lower-wage workers (3 March 2026) para.10: Raise the task when a local employee's pay is below the Local Qualifying Salary.\nreturn ctx.entry.kind === 'ON_CYCLE' && ctx.entry.state === 'CLOSED' && ctx.reads.obligation.length === 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "const run = ctx.entry;\nconst from = run.salary_coverage.from;\nconst to = run.salary_coverage.to;\nconst contracts = get(ctx, 'reads.employment', []).filter((contract) => {\n\tif (contract.effective_range.from > to) return false;\n\tconst end = get(contract, 'effective_range.to', null);\n\treturn end == null || end >= from;\n});\n// MOM: the LQS binds firms that hold work passes\nconst holdsPasses = contracts.some((contract) =>\n\tctx.lookup.work_pass_categories.includes(get(contract, 'terms.work_authorisation_category', ''))\n);\nif (!holdsPasses) return [];\nreturn get(ctx, 'reads.payslip', []).flatMap((slip) => {\n\tconst contract = contracts.find((row) => row.id === slip.employment_id);\n\tif (contract == null) return [];\n\tconst terms = get(contract, 'terms', {});\n\tif (!ctx.lookup.local_residencies.includes(get(terms, 'residency_status', ''))) return [];\n\tif (get(contract, 'statutory_parameters.pwm_role', '') !== '') return [];\n\t// a month worked in part is no test of a monthly figure\n\tif (contract.effective_range.from > from) return [];\n\tconst end = get(contract, 'effective_range.to', null);\n\tif (end != null && end < to) return [];\n\tconst overtime = sum(\n\t\tget(slip, 'breakdown.lines', []).filter((line) => line.source === 'overtime_catalog').map((line) => line.amount)\n\t);\n\tconst wage = Number(slip.ordinary_wages) - overtime;\n\tconst hours = Number(get(terms, 'normal_hours_per_week', ctx.lookup.full_time_weekly_hours));\n\t// MOM: under 35 hours a week the LQS is hourly, on gross pay over the month's hours\n\tconst floor =\n\t\thours < ctx.lookup.full_time_minimum_hours\n\t\t\t? (ctx.lookup.hourly_floor * hours * ctx.lookup.weeks_per_year) / 12\n\t\t\t: ctx.lookup.monthly_floor;\n\tif (wage >= floor) return [];\n\treturn [{\n\t\tentity_id: run.entity_id,\n\t\temployee_id: slip.employee_id,\n\t\temployment_id: slip.employment_id,\n\t\ttitle: ctx.lookup.title,\n\t\tdue_on: to,\n\t\toccurrence_key: 'SG:LQS_WAGE_FLOOR:' + run.id + ':' + slip.employment_id\n\t}];\n});"

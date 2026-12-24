@@ -272,8 +272,9 @@ interface Worked {
 	readonly paid: boolean;
 }
 
-const reach = (person: Person, { attendance, closes: day }: Month): Person => {
-	if (attendance.from < person.since) person.since = attendance.from;
+const reach = (person: Person, { run, attendance, closes: day }: Month): Person => {
+	// an off-cycle run pays no month's salary, so none of its days is a month the person was here for
+	if (run.kind === 'ON_CYCLE' && attendance.from < person.since) person.since = attendance.from;
 	for (let next = person.ahead.at(-1); next !== undefined && next.effective_on <= day;) {
 		post(person.accounts, [next]);
 		person.ahead.pop();

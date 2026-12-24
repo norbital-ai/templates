@@ -946,7 +946,7 @@ export const wrong = (
  * counted here from the dates alone: a day two months both took, or neither, is the same mistake on both sides of the
  * comparison above.
  */
-const conserved = ({ rows }: World, company: string): string | undefined => {
+const conserved = ({ rows, drafts }: World, company: string): string | undefined => {
 	const cutoffs = new Map(
 		(rows.pay_group ?? []).map((row) => [
 			row.id ?? null,
@@ -969,6 +969,7 @@ const conserved = ({ rows }: World, company: string): string | undefined => {
 			] as const;
 		})
 	);
+	const runs = new Map((rows.payroll_run ?? []).map((run) => [run.id ?? null, run.pay_group_id]));
 	const slips = Map.groupBy(
 		(rows.payslip ?? []).filter((slip) => slip.entity_id === company),
 		(slip) => text(slip.employee_id)
@@ -991,6 +992,18 @@ const conserved = ({ rows }: World, company: string): string | undefined => {
 		if (
 			(rows.contract_terms ?? []).some(
 				(row) => row.employment_id === own.id && text(row.signed_on) !== ''
+			)
+		)
+			continue;
+		// another pay group of theirs that has not paid them yet pays, when its month closes, the days that month holds
+		const paidIn = new Set(paid.map((slip) => runs.get(slip.payroll_run_id ?? null)));
+		if (
+			[...drafts, ...(rows.payroll_run ?? [])].some(
+				({ pay_group_id: group }) =>
+					!paidIn.has(group) &&
+					(rows.contract_terms ?? []).some(
+						(row) => row.employment_id === own.id && row.pay_group_id === group
+					)
 			)
 		)
 			continue;
