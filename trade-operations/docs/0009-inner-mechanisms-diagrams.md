@@ -761,7 +761,8 @@ is calculated live; a commission run keeps what was paid, and the next one pays 
   ====================================================================================
   What counts:
    - Active receipts and refunds matched to an issued invoice of a linked, non-void sales order.
-   - A receipt counts when received_on <= invoice date + 30 days. Later money earns nothing.
+   - A receipt counts when received_on <= the last day its order's version sets: the invoice's due
+     date (payment_terms), or invoice date + 30 days (thirty_days). Later money earns nothing.
    - A refund always takes its share back. Offsets are not money.
    - The month is the one Kingdee matched the payment in (settled_on).
    - Each receipt earns its share of the full commission below, capped at 100% of the line: what is

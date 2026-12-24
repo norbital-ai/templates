@@ -67,6 +67,12 @@ export default model('commission_rules', {
 			min: 0,
 			max: 100
 		},
+		// the day a receipt must arrive by to earn: the invoice's due date, or thirty days after it was issued
+		paid_by: {
+			kind: 'enum',
+			values: ['payment_terms', 'thirty_days'],
+			default: 'payment_terms'
+		},
 		active: {
 			kind: 'bool',
 			default: true
@@ -95,6 +101,7 @@ export default model('commission_rules', {
 			'basis_unit',
 			'fixed_rate',
 			'spread_pct',
+			'paid_by',
 			'active'
 		],
 		transform: function* (changes, ctx) {
@@ -113,8 +120,10 @@ export default model('commission_rules', {
 			'eligibility_expression',
 			'amount_expression',
 			'parameters',
+			'effective_on',
 			'fixed_rate',
 			'spread_pct',
+			'paid_by',
 			'active'
 		],
 		transform: function* (changes, ctx) {

@@ -545,6 +545,10 @@
 					"kind": "int",
 					"optional": true
 				},
+				"due_on": {
+					"kind": "date",
+					"optional": true
+				},
 				"floor_net": {
 					"kind": "decimal",
 					"optional": true,
@@ -589,6 +593,7 @@
 						"floor_missing",
 						"unit_mismatch",
 						"expression_error",
+						"due_missing",
 						"receipt_unmatched"
 					]
 				},
@@ -738,6 +743,14 @@
 					"default": "0",
 					"kind": "money",
 					"scale": 4
+				},
+				"paid_by": {
+					"default": "payment_terms",
+					"kind": "enum",
+					"values": [
+						"payment_terms",
+						"thirty_days"
+					]
 				},
 				"parameters": {
 					"kind": "json",

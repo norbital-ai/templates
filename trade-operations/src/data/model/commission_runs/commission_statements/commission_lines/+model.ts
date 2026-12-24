@@ -22,6 +22,7 @@ export default model('commission_lines', {
 				'floor_missing',
 				'unit_mismatch',
 				'expression_error',
+				'due_missing',
 				'receipt_unmatched'
 			]
 		},
@@ -38,6 +39,8 @@ export default model('commission_lines', {
 		spread: { kind: 'decimal', scale: 8, optional: true },
 		basis_unit: { kind: 'text', optional: true },
 		receipt: { kind: 'text', optional: true },
+		// the last day money for it earned, by the rule of its order's day
+		due_on: { kind: 'date', optional: true },
 		received_on: { kind: 'date', optional: true },
 		days_to_pay: { kind: 'int', optional: true },
 		received: { kind: 'money', currency: 'currency', optional: true },

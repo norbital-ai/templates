@@ -1,7 +1,8 @@
 // Commission as a closed system, lived at random: invoices, money and refunds that come, move and go, salespeople who
 // hand over and leave, and rules put right long after they paid, with a run closed every month and corrections whenever
 // they like. After every closed run, what each person was paid is held to a definition of its own (`truth`): their
-// invoices, each at the rate of its order's day, for the money that came within 30 days. Whatever changed, and when.
+// invoices, each by the version of its order's day: its rate, for the money that came by the invoice's due date or within
+// 30 days, whichever that version counts. Whatever changed, and when.
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { expect, it as test } from '@effect/vitest';
 import { BigDecimal } from 'effect';
@@ -23,7 +24,7 @@ import { fixtureId } from './test-runtime.js';
 
 const START = PlainDate.make('2026-01-01');
 const on = (day: number) => addDays(START, day);
-const LIVES = 400;
+const LIVES = 600;
 const STEPS = 160;
 const CURRENCIES = { SGD: 2, JPY: 0 } as const;
 type Currency = keyof typeof CURRENCIES;
@@ -43,6 +44,8 @@ type Invoice = {
 	readonly currency: Currency;
 	readonly ordered: number;
 	readonly dated: number;
+	/** The day it falls due: before it was issued, for goods paid for first. */
+	readonly due: number;
 	readonly nets: readonly number[];
 	readonly employee: string;
 	/** Its order stands; a voided one earns nothing. */
@@ -57,7 +60,14 @@ type Money = {
 	readonly came: number;
 	readonly matched: number;
 };
-type Rule = { currency: Currency; from: number; percent: number; active: boolean };
+type Rule = {
+	currency: Currency;
+	from: number;
+	percent: number;
+	/** Money counts until the invoice is due; else for 30 days. */
+	terms: boolean;
+	active: boolean;
+};
 type Exception = { owner: string; currency: Currency; period: PlainDate; amount: number };
 type Run = { readonly lines: readonly OwnedLine[]; readonly owed: ReadonlyMap<string, string> };
 
@@ -65,8 +75,8 @@ const life = (whole: (least: number, most: number) => number) => {
 	const invoices = new Map<number, Invoice>();
 	const money = new Map<number, Money>();
 	const rules = new Map<number, Rule>([
-		[-1, { currency: 'SGD', from: 0, percent: 5, active: true }],
-		[-2, { currency: 'JPY', from: 20, percent: 7, active: true }]
+		[-1, { currency: 'SGD', from: 0, percent: 5, terms: false, active: true }],
+		[-2, { currency: 'JPY', from: 20, percent: 7, terms: true, active: true }]
 	]);
 	const exceptions = new Map<number, Exception>();
 	const left = new Set<string>();
@@ -92,6 +102,7 @@ const life = (whole: (least: number, most: number) => number) => {
 				currency: whole(0, 3) === 0 ? 'JPY' : 'SGD',
 				ordered: Math.max(0, dated - whole(0, 40)),
 				dated,
+				due: dated + whole(-6, 60),
 				nets: Array.from({ length: whole(1, 3) }, net),
 				employee: person(),
 				stands: true,
@@ -108,7 +119,7 @@ const life = (whole: (least: number, most: number) => number) => {
 				// part of it, all of it, or more than was billed
 				parts: nets.map((of) => Math.max(1, Math.floor((of * whole(20, 130)) / 100))),
 				refund: false,
-				came: Math.min(matched, dated + whole(-5, 45)),
+				came: Math.min(matched, dated + whole(-8, 65)),
 				matched
 			});
 		},
@@ -142,6 +153,8 @@ const life = (whole: (least: number, most: number) => number) => {
 				...invoice,
 				dated: Math.max(invoice.ordered, invoice.dated + whole(-20, 20))
 			})),
+		'an invoice falling due on another day': () =>
+			change(invoices, (invoice) => ({ ...invoice, due: invoice.dated + whole(-6, 60) })),
 		'an invoice put right': () =>
 			change(invoices, (invoice) => ({ ...invoice, nets: invoice.nets.map(net) })),
 		'the salesperson on an invoice changed': () =>
@@ -151,11 +164,15 @@ const life = (whole: (least: number, most: number) => number) => {
 		'the lines of an invoice read': () =>
 			change(invoices, (invoice) => ({ ...invoice, read: true })),
 		'a rate put right': () => change(rules, (rule) => ({ ...rule, percent: whole(0, 20) })),
+		'when a version counts money put right': () =>
+			change(rules, (rule) => ({ ...rule, terms: !rule.terms })),
+		'a version starting on another day': () => change(rules, (rule) => ({ ...rule, from: back() })),
 		'a new rate from a date': () =>
 			void rules.set(next++, {
 				currency: whole(0, 1) === 0 ? 'SGD' : 'JPY',
 				from: back(),
 				percent: whole(1, 20),
+				terms: whole(0, 1) === 0,
 				active: true
 			}),
 		'a rule turned off, or on': () => change(rules, (rule) => ({ ...rule, active: !rule.active })),
@@ -202,6 +219,7 @@ const life = (whole: (least: number, most: number) => number) => {
 				basis_unit: 't',
 				fixed_rate: '0',
 				spread_pct: '0',
+				paid_by: rule.terms ? ('payment_terms' as const) : ('thirty_days' as const),
 				eligibility_expression: 'true',
 				amount_expression: 'net * params.rate',
 				parameters: [{ name: 'rate', value: text(rule.percent, 2) }]
@@ -213,7 +231,8 @@ const life = (whole: (least: number, most: number) => number) => {
 			erp_id: `invoice:${id}`,
 			reference: `INV-${id}`,
 			currency: invoice.currency,
-			employee: invoice.employee
+			employee: invoice.employee,
+			due_on: on(invoice.due)
 		})),
 		orders: [...invoices].map(([id, invoice]) => ({
 			id: fixtureId('orders', `order-${id}`),
@@ -361,12 +380,12 @@ const life = (whole: (least: number, most: number) => number) => {
 	const counts = ({ stands, currency, ordered }: Invoice) =>
 		stands &&
 		[...rules.values()].some((rule) => rule.currency === currency && rule.from <= ordered);
-	/** What an order of a day earns, in percent; `null` where that has to be put right first. */
-	const rateOf = ({ currency, ordered }: Invoice) => {
+	/** The version an order of a day is paid by; `null` where that has to be put right first. */
+	const versionOf = ({ currency, ordered }: Invoice) => {
 		const [latest] = [...rules.values()]
 			.filter((rule) => rule.currency === currency && rule.active && rule.from <= ordered)
 			.toSorted((a, b) => b.from - a.from);
-		return latest ? latest.percent : null;
+		return latest ?? null;
 	};
 	const inClosed = (day: number) => closed.includes(firstOfMonth(on(day)));
 	/** Nothing is being waited for: every invoice that was paid can be worked out. */
@@ -376,30 +395,29 @@ const life = (whole: (least: number, most: number) => number) => {
 			return (
 				!invoice ||
 				!counts(invoice) ||
-				(invoice.read && known.has(invoice.employee) && rateOf(invoice) !== null)
+				(invoice.read && known.has(invoice.employee) && versionOf(invoice) !== null)
 			);
 		});
 	/**
-	 * THE TRUTH: each line of each invoice that stands, at the rate of its order's day, for the share of it that came in
-	 * time, less what was given back; and what was agreed besides. To whoever the invoice says sold it.
+	 * THE TRUTH: each line of each invoice that stands, by the version of its order's day, for the share of it that came
+	 * in time, less what was given back; and what was agreed besides. To whoever the invoice says sold it.
 	 */
 	const truth = () => {
 		const due = new Map<string, number>();
 		const add = (owner: Id<'sys_user'>, currency: Currency, amount: number) =>
 			void due.set(`${owner} ${currency}`, (due.get(`${owner} ${currency}`) ?? 0) + amount);
 		for (const [id, invoice] of invoices) {
-			const rate = counts(invoice) ? (rateOf(invoice) ?? 0) : 0;
+			const version = counts(invoice) ? versionOf(invoice) : null;
+			const until = version?.terms ? invoice.due : invoice.dated + 30;
 			for (const [at, amount] of invoice.nets.entries()) {
 				const cash = [...money.values()].reduce(
 					(sum, paid) =>
-						paid.invoice === id &&
-						inClosed(paid.matched) &&
-						(paid.refund || paid.came - invoice.dated <= 30)
+						paid.invoice === id && inClosed(paid.matched) && (paid.refund || paid.came <= until)
 							? sum + (paid.parts[at] ?? 0)
 							: sum,
 					0
 				);
-				const full = share(amount, rate, 100);
+				const full = share(amount, version?.percent ?? 0, 100);
 				add(
 					member(invoice.employee),
 					invoice.currency,

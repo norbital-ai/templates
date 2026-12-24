@@ -2,7 +2,11 @@ import { PlainDate, type Id, type ReadAnswer, type Row } from '@norbital-ai/fuse
 import { BigDecimal, DateTime, Duration, Effect } from 'effect';
 import { receiptPortions } from './commission-cash.js';
 import { floorFields } from './commercial.js';
-import { commissionRuleFields, type CommissionRule } from './commission-expressions.js';
+import {
+	commissionRule,
+	commissionRuleFields,
+	type CommissionRule
+} from './commission-expressions.js';
 import { firstOfMonth } from './period.js';
 import { currencyDigits, fixedDecimal } from './purchase-listing.js';
 import {
@@ -18,8 +22,8 @@ import {
 import { readNamed, reportPages, ReportRowsChanged, type ReportReader } from './reports/reader.js';
 import { addDays } from './quantities.js';
 
-/** Commission is paid only on money that arrives within this many days of its invoice; later money earns nothing. */
-export const PAID_WITHIN_DAYS = 30;
+/** A rule paid by `thirty_days` counts money that arrives within this many days of the invoice. */
+const PAID_WITHIN_DAYS = 30;
 
 /**
  * Sold before commission began in its currency: outside it altogether. A rule that was turned off still says when it
@@ -32,7 +36,7 @@ export function beforeCommissionPlan(
 	const own = rules.filter(({ currency }) => currency === order.currency);
 	return own.length > 0 && own.every(({ effective_on }) => order.ordered_on < effective_on);
 }
-const invoiceFields = ['order', 'erp_id', 'reference', 'currency', 'employee'] as const;
+const invoiceFields = ['order', 'erp_id', 'reference', 'currency', 'employee', 'due_on'] as const;
 const paymentFields = [
 	'order',
 	'invoice',
@@ -48,17 +52,27 @@ type Invoice = Pick<Row<'transactions'>, 'id' | (typeof invoiceFields)[number]>;
 type Payment = Pick<Row<'source_payments'>, 'id' | (typeof paymentFields)[number]>;
 type Fact = CommissionFact & Pick<Row<'trade_lines'>, 'external_code' | 'tax'>;
 
+/**
+ * The last day money for an invoice still earns, by the rule of its order's day: the day its payment terms make it due,
+ * or thirty days after it was issued. `null` while Kingdee has not dated it due.
+ */
+export const lastDayToPay = (
+	{ paid_by }: Pick<CommissionRule, 'paid_by'>,
+	invoice: { readonly issued_on: PlainDate; readonly due_on: PlainDate | null }
+): PlainDate | null =>
+	paid_by === 'thirty_days' ? addDays(invoice.issued_on, PAID_WITHIN_DAYS) : invoice.due_on;
 /** The money came in time: by the day it arrived, not the day it was matched to the invoice. */
-export const paidInTime = (
+const paidInTime = (
 	payment: Pick<Payment, 'settled_on' | 'received_on'>,
-	issued_on: PlainDate
-): boolean => (payment.received_on ?? payment.settled_on) <= addDays(issued_on, PAID_WITHIN_DAYS);
+	due_on: PlainDate
+): boolean => (payment.received_on ?? payment.settled_on) <= due_on;
 
 /** Why a line earns nothing, or cannot be worked out yet. */
 type Reason =
 	| Exclude<ReturnType<typeof commissionLines>[number]['reason'], 'resolved' | 'ineligible'>
 	| 'owner_unverified'
 	| 'paid_late'
+	| 'due_missing'
 	| 'not_eligible'
 	| 'receipt_unmatched';
 /** One receipt or refund on one invoice line, in the month Kingdee matched it, and what it earned. */
@@ -81,6 +95,8 @@ export type CommissionLine = {
 	readonly spread: string | null;
 	readonly basis_unit: string | null;
 	readonly receipt: string;
+	/** The last day money for it earned; `null` while no rule or due date says. */
+	readonly due_on: PlainDate | null;
 	readonly received_on: PlainDate;
 	readonly days_to_pay: number | null;
 	readonly received: string;
@@ -111,8 +127,8 @@ const earns = (order: ReportOrder, book: CommissionBook) =>
 /**
  * Every receipt and refund of these invoices, line by line. It is worked out from what the records say now and nothing
  * else, so the same records always give the same commission. An invoice is its own salesperson's, the one Kingdee has on
- * it: whoever takes the customer or the order over later earns on later invoices. Money that came in time earns its
- * share of the line; later money earns nothing; a refund takes its share back whenever it happens. What does not fit yet (a receipt can arrive
+ * it: whoever takes the customer or the order over later earns on later invoices. Money that came by the day the rule of
+ * the order's day sets earns its share of the line; later money earns nothing; a refund takes its share back whenever it happens. What does not fit yet (a receipt can arrive
  * before the lines it settles) is unresolved from that receipt on, never counted as nothing.
  */
 export function commissionReceipts(input: CommissionInput): readonly CommissionLine[] {
@@ -124,6 +140,7 @@ export function commissionReceipts(input: CommissionInput): readonly CommissionL
 		const order = orders.get(invoice.order);
 		if (!order || !earns(order, input.book)) continue;
 		const bill = invoiceOf(invoice.erp_id);
+		const rule = commissionRule(input.book.rules, order);
 		const seller = invoice.employee ? input.sellers.get(invoice.employee) : undefined;
 		const byLine = new Map<Fact, { payment: Payment; amount: string; gross: string }[]>();
 		const said = (payment: Payment, received: string) => ({
@@ -160,10 +177,15 @@ export function commissionReceipts(input: CommissionInput): readonly CommissionL
 			}
 		}
 		for (const [fact, parts] of byLine) {
+			const due_on =
+				rule === undefined
+					? null
+					: lastDayToPay(rule, { issued_on: fact.dated_on, due_on: invoice.due_on });
 			const line = {
 				subject: fact.external_code,
 				reference: fact.reference,
 				invoiced_on: fact.dated_on,
+				due_on,
 				quantity: fact.quantity,
 				unit: fact.unit
 			};
@@ -179,12 +201,13 @@ export function commissionReceipts(input: CommissionInput): readonly CommissionL
 				spread: priced?.spread ? BigDecimal.format(priced.spread) : null,
 				basis_unit: priced?.basis_unit || null
 			};
+			// with no day to hold it to, money is neither in time nor late: the line waits
 			const inTime = parts.filter(
-				({ payment }) => payment.kind === 'refund' || paidInTime(payment, fact.dated_on)
+				({ payment }) => payment.kind === 'refund' || due_on === null || paidInTime(payment, due_on)
 			);
 			const digits = currencyDigits(order.currency);
 			const portions =
-				seller === undefined || priced?.amount == null
+				seller === undefined || priced?.amount == null || due_on === null
 					? null
 					: receiptPortions(
 							priced.amount,
@@ -212,7 +235,9 @@ export function commissionReceipts(input: CommissionInput): readonly CommissionL
 								? 'owner_unverified'
 								: priced && priced.reason !== 'resolved' && priced.reason !== 'ineligible'
 									? priced.reason
-									: 'receipt_unmatched',
+									: priced && due_on === null
+										? 'due_missing'
+										: 'receipt_unmatched',
 						amount: null
 					});
 				else
@@ -233,6 +258,7 @@ const daysFrom = (from: PlainDate, to: PlainDate) =>
 	Duration.toDays(DateTime.distance(DateTime.makeUnsafe(from), DateTime.makeUnsafe(to)));
 const UNKNOWN_LINE = {
 	invoiced_on: null,
+	due_on: null,
 	product: null,
 	quantity: null,
 	unit: null,

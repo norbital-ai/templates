@@ -99,13 +99,16 @@ const october = Effect.fnUntraced(function* () {
 	const { sales, own } = yield* commissionSale(t);
 	yield* bindKingdeeOwner(t, fixtureId('sys_user', sales.id));
 	const parent = yield* sourceOrder(t, own.order);
-	const invoice = Effect.fnUntraced(function* (n: number, employee = '701') {
+	const invoice = Effect.fnUntraced(function* (
+		n: number,
+		{ employee = '701', due_on = '2026-11-15' }: { employee?: string; due_on?: string } = {}
+	) {
 		const { id } = yield* sourceTransaction(t, own, parent, 'invoice', '500', {
 			erp_id: `invoice:${n}`,
 			reference: `INV-${n}`,
 			employee,
 			issued_on: '2026-10-15',
-			due_on: '2026-11-15',
+			due_on,
 			total: '1000.00'
 		});
 		return id;
@@ -132,7 +135,9 @@ const october = Effect.fnUntraced(function* () {
 		);
 	const bills = { 1: yield* invoice(1), 2: yield* invoice(2) };
 	/** Kingdee names another employee on an invoice. */
-	const sell = (n: 1 | 2, employee: string) => invoice(n, employee);
+	const sell = (n: 1 | 2, employee: string) => invoice(n, { employee });
+	/** Kingdee gives an invoice another due date. */
+	const due = (n: 1 | 2, due_on: string) => invoice(n, { due_on });
 	/** Money for an invoice, the day it came; matched the same day unless said. */
 	const pay = (n: 1 | 2, amount: string, on: string, over: Record<string, string | boolean> = {}) =>
 		sourcePayment(t, parent, bills[n], amount, `R-${n}-${on}`, {
@@ -164,6 +169,7 @@ const october = Effect.fnUntraced(function* () {
 		lines,
 		pay,
 		sell,
+		due,
 		finance,
 		manager,
 		seller,
@@ -352,7 +358,7 @@ it.live('what changes in a closed month is paid, or taken back, by the next run,
 				['2026-10', 'INV-2', '0.00', '52.50'],
 				['2026-11', 'INV-1', '42.00'],
 				['2026-11', 'INV-1', '-21.00'],
-				// 36 days after the invoice
+				// after 15 November, the day it was due
 				['2026-11', 'INV-2', 'paid_late', '0.00']
 			]
 		};
@@ -561,11 +567,11 @@ it.live('whatever commission is counted from, a change to it reaches the open ru
 			['an order voided', setKingdeeOrder(s.t, order.source_order_key ?? '', 'void'), ['draft']],
 			['the order restored', setKingdeeOrder(s.t, order.source_order_key ?? '', 'issued'), both],
 			[
-				'an invoice given another date',
-				s.lines(1, { dated_on: '2026-09-01' }),
+				'an invoice falling due before its money came',
+				s.due(1, '2026-10-19'),
 				['draft', ['105.00', 0]]
 			],
-			['its date again', s.lines(1), both]
+			['its due date again', s.due(1, '2026-11-15'), both]
 		] as const) {
 			yield* change;
 			expect(yield* quiet(s.t), what).toBe('prepared');

@@ -291,6 +291,7 @@ layer(shared(), { excludeTestServices: true })('workbooks', (test) => {
 				'Eligibility expression',
 				'Amount expression',
 				'Parameters (JSON)',
+				'Money must arrive',
 				'Active'
 			];
 			const row = (rate: string) =>
@@ -304,6 +305,7 @@ layer(shared(), { excludeTestServices: true })('workbooks', (test) => {
 					'true',
 					'quantity * rule.fixed_rate',
 					'"[{""name"":""tier"",""value"":""1.5""}]"',
+					'thirty_days',
 					'true'
 				].join(',');
 			const upload = yield* as.upload('commission_rules.$import.sheet', {
@@ -329,6 +331,7 @@ layer(shared(), { excludeTestServices: true })('workbooks', (test) => {
 			})).commission_rules.rows[0];
 			expect(sameDecimal(rule?.fixed_rate, '0.25')).toBe(true);
 			expect(rule?.parameters).toEqual([{ name: 'tier', value: '1.5' }]);
+			expect(rule?.paid_by).toBe('thirty_days');
 			const exported = yield* exportRun(t)('commission_rules');
 			expect(exported.text).toContain('quantity * rule.fixed_rate');
 			expect(exported.text).toContain('0.25');
