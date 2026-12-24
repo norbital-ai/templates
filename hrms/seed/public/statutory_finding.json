@@ -69,6 +69,129 @@
 		]
 	},
 	{
+		"id": "019b4fd0-a201-7000-8000-000000020001",
+		"jurisdiction_code": "JP",
+		"instrument_key": "kyokai-kenpo-health-and-care-rates-for-fiscal-2027",
+		"title": "Kyokai Kenpo health and care rates for fiscal 2027",
+		"fit": "VALUE",
+		"families": ["jurisdiction"],
+		"summary": "The rate of each prefecture and the care insurance rate change each March. The seed carries those of March 2026.",
+		"status": "PROPOSED",
+		"missing": "The rates from March 2027, published each February.",
+		"check_by": "2027-02-15",
+		"source_urls": ["https://www.kyoukaikenpo.or.jp/"]
+	},
+	{
+		"id": "019b4fd0-a202-7000-8000-000000020002",
+		"jurisdiction_code": "JP",
+		"instrument_key": "child-support-levy-rate-for-fiscal-2027-and-2028",
+		"title": "Child support levy rate for fiscal 2027 and 2028",
+		"fit": "VALUE",
+		"families": ["jurisdiction", "statutory_contribution_catalog"],
+		"summary": "The seed carries 0.23% from April 2026. The levy rises in steps until fiscal 2028.",
+		"status": "PROPOSED",
+		"missing": "The rate from April 2027 and from April 2028.",
+		"check_by": "2027-02-15",
+		"source_urls": ["https://www.cfa.go.jp/policies/kodomokosodateshienkinseido"]
+	},
+	{
+		"id": "019b4fd0-a203-7000-8000-000000020003",
+		"jurisdiction_code": "JP",
+		"instrument_key": "employment-insurance-rates-for-fiscal-2027",
+		"title": "Employment insurance rates for fiscal 2027",
+		"fit": "VALUE",
+		"families": ["jurisdiction", "statutory_contribution_catalog"],
+		"summary": "The seed carries the rates of fiscal 2026 for each kind of business.",
+		"status": "PROPOSED",
+		"missing": "The rates from April 2027.",
+		"check_by": "2027-03-15",
+		"source_urls": ["https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/0000108634.html"]
+	},
+	{
+		"id": "019b4fd0-a204-7000-8000-000000020004",
+		"jurisdiction_code": "JP",
+		"instrument_key": "workers-accident-insurance-rates-from-april-2027",
+		"title": "Workers' accident insurance rates from April 2027",
+		"fit": "VALUE",
+		"families": ["jurisdiction"],
+		"summary": "The rates by industry are revised every three years, last in April 2024. A company records its own rate.",
+		"status": "PROPOSED",
+		"missing": "Whether the rates change in April 2027, and to what.",
+		"check_by": "2027-03-15",
+		"source_urls": [
+			"https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/koyou_roudou/roudoukijun/rousai/rousaihoken06/rousai_hokenritsu_kaitei.html"
+		]
+	},
+	{
+		"id": "019b4fd0-a205-7000-8000-000000020005",
+		"jurisdiction_code": "JP",
+		"instrument_key": "regional-minimum-wages-for-fiscal-2027",
+		"title": "Regional minimum wages for fiscal 2027",
+		"fit": "VALUE",
+		"families": ["registered_rule", "registered_effect"],
+		"summary": "The seed holds each prefecture's rates to the revision of autumn 2026.",
+		"status": "PROPOSED",
+		"missing": "The rate of each prefecture and the day it takes effect.",
+		"check_by": "2027-09-15",
+		"source_urls": [
+			"https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/koyou_roudou/roudoukijun/minimumichiran/index.html"
+		]
+	},
+	{
+		"id": "019b4fd0-a206-7000-8000-000000020006",
+		"jurisdiction_code": "JP",
+		"instrument_key": "year-end-adjustment-of-a-leaver-from-2028-the-pay-limit",
+		"title": "Year-end adjustment of a leaver from 2028: the pay limit",
+		"fit": "VALUE",
+		"families": ["statutory_contribution_catalog"],
+		"summary": "Someone who leaves during the year is adjusted when the year's pay is within the sum of the least salary deduction and the basic deduction. The seed keeps the limit of 2026 for 2028, when both fall.",
+		"status": "PROPOSED",
+		"missing": "The limit for the 2028 year.",
+		"check_by": "2027-12-15",
+		"source_urls": ["https://www.nta.go.jp/publication/pamph/gensen/2026kaisei.pdf"]
+	},
+	{
+		"id": "019b4fd0-a207-7000-8000-000000020007",
+		"jurisdiction_code": "JP",
+		"instrument_key": "tax-reform-outline-for-fiscal-2027",
+		"title": "Tax reform outline for fiscal 2027",
+		"fit": "VALUE",
+		"families": ["statutory_contribution_catalog"],
+		"summary": "The outline is reported to set a rate of 30% on the part of a non-resident's pay above 40 million yen from January 2028. The seed charges 20.42% on all of it.",
+		"status": "PROPOSED",
+		"missing": "The enacted text, and the rate and date it sets.",
+		"check_by": "2027-04-15",
+		"source_urls": ["https://www.mof.go.jp/tax_policy/tax_reform/outline/index.html"]
+	},
+	{
+		"id": "019b4fd0-a208-7000-8000-000000020008",
+		"jurisdiction_code": "JP",
+		"instrument_key": "health-check-items-from-april-2027",
+		"title": "Health check items from April 2027",
+		"fit": "VALUE",
+		"families": ["registered_effect"],
+		"summary": "The items of the general health check are reported to change on 1 April 2027. The tasks name the check, not its items.",
+		"status": "PROPOSED",
+		"missing": "The amended Ordinance on Industrial Safety and Health and its list of items.",
+		"check_by": "2027-03-15",
+		"source_urls": [
+			"https://www.mhlw.go.jp/stf/seisakunitsuite/bunya/koyou_roudou/roudoukijun/anzen/index.html"
+		]
+	},
+	{
+		"id": "019b4fd0-a209-7000-8000-000000020009",
+		"jurisdiction_code": "JP",
+		"instrument_key": "reform-of-the-labour-standards-act",
+		"title": "Reform of the Labour Standards Act",
+		"fit": "STRUCTURAL",
+		"families": ["registered_rule", "overtime_catalog"],
+		"summary": "The labour policy council is discussing a limit on days worked in a row, a rest period between shifts and naming the statutory rest day in advance.",
+		"status": "PROPOSED",
+		"missing": "A bill, its text and its date.",
+		"check_by": "2027-06-30",
+		"source_urls": ["https://www.mhlw.go.jp/stf/shingi/shingi-rousei_126969.html"]
+	},
+	{
 		"id": "019b4fd0-a004-7000-8000-000000000005",
 		"jurisdiction_code": "MY",
 		"instrument_key": "minimum-wage-of-rm2-000-a-month-from-1-june-2027-the-order-and-its-small-company-exemption",

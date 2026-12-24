@@ -403,4 +403,4 @@ The tests that hold it, all under `tests/ledger/`:
 - **Days booked ahead count as used at once**, so a first year earned by the month can show less than nothing left until the booked days are earned (the example in section 5). No day is taken before it is earned.
 - **Days ahead assume today's facts.** A day ahead is judged by the rule with the person's facts as they stand, with the law and terms dated ahead included. A fact recorded later (a move to part-time) does not undo days already booked; the balance then shows what is short.
 - **An event of a kind the law does not list** raises a task; the write is not refused.
-- **Japan's prenatal and postnatal rows** keep their days in `lookup.days`, which no figure reads: those rows have no limit, and only the row's own eligibility gates an entry on them.
+- **Japan's postnatal, paternity and family care leave** have no limit: the statutory length is in calendar days and an entry holds working days, so the row's description says it and HR checks it. Prenatal leave is held to its window by `JP_PRENATAL_WINDOW`.
