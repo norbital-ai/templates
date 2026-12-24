@@ -104,8 +104,9 @@ const again = (t: Kit) =>
 		for (;;) {
 			const [queued] = yield* t.db.read([
 				{
-					text: `SELECT id::text AS id FROM sys_run WHERE state = 'queued' AND (automation LIKE '%.effect.%' OR automation = 'ledger')`,
-					params: []
+					// due now: the ledger's own next day is queued as well, and does not run in this wake
+					text: `SELECT id::text AS id FROM sys_run WHERE state = 'queued' AND due_at <= $1::timestamptz AND (automation LIKE '%.effect.%' OR automation = 'ledger') ORDER BY due_at, id`,
+					params: [t.clock.now()]
 				}
 			]);
 			const id = (queued?.rows ?? [])
