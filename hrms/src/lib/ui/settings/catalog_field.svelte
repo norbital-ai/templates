@@ -17,6 +17,7 @@
 		ctx,
 		of,
 		dated,
+		law,
 		leftOf = () => null
 	}: {
 		ctx: PageContext;
@@ -29,6 +30,8 @@
 			| 'workplace_case_catalog';
 		/** The form field holding the entry's date; without one the law is today's. */
 		dated?: string;
+		/** The code of the law it is offered from; without one, that of the company the form names. */
+		law?: string | undefined;
 		/** What is left of a row, shown beside it (`null`: no cap); a row with nothing left is not offered. */
 		leftOf?: (row: JsonObject) => number | null;
 	} = $props();
@@ -36,7 +39,6 @@
 	const clock = ctx.clock('day');
 	const form = use_form();
 	const entity = $derived(form?.get('entity_id'));
-	const employment = $derived(form?.get('employment_id'));
 	const company = $derived(
 		typeof entity === 'string'
 			? ctx.query({
@@ -47,19 +49,9 @@
 						limit: 1
 					}
 				})
-			: typeof employment === 'string'
-				? ctx.query({
-						entity: {
-							where: {
-								employment: { some: { id: { eq: idOf('employment', employment) } } }
-							},
-							fields: ['settings_code'],
-							limit: 1
-						}
-					})
-				: null
+			: null
 	);
-	const code = $derived(company?.current?.entity.rows[0]?.settings_code);
+	const code = $derived(law ?? company?.current?.entity.rows[0]?.settings_code);
 	const laws = pageLaws(ctx, () => (code === undefined ? [] : [code]));
 	const day = $derived.by(() => {
 		const on = dated === undefined ? undefined : form?.get(dated);

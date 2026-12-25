@@ -142,7 +142,7 @@
 					"subtotal": "GROSS",
 					"direction": "ADD",
 					"party": "EMPLOYEE",
-					"eligibility": "const end = get(ctx.subject.employment, 'effective_range.to', null);\nconst birth = get(ctx.subject.employment, 'payroll.date_of_birth', null);\nconst age = birth === null ? 0 : age_on(birth, ctx.entry.incurred_on);\nif (ctx.entry.unit !== 'MONEY') return false;\nif (!(ctx.entry.quantity > 0)) return false;\nif (end != null && !(ctx.entry.incurred_on <= end)) return false;\nconst threshold = get(ctx.subject.employment, 'statutory_parameters.mine_worker', null) === null ? 60 : 50;\nif (age < threshold) return false;\nconst from = get(ctx.subject.employment, 'service_started_on', get(ctx.subject.employment, 'effective_range.from', ctx.entry.incurred_on));\nif (calendar_completed_months(from, ctx.entry.incurred_on) < 60) return false;\nreturn get(ctx.subject.employer, 'statutory_parameters.retirement_exempt_establishment', false) !== true;",
+					"eligibility": "const end = get(ctx.subject.employment, 'effective_range.to', null);\nconst birth = get(ctx.subject.employment, 'payroll.date_of_birth', null);\nconst age = birth === null ? 0 : age_on(birth, ctx.entry.incurred_on);\nif (ctx.entry.unit !== 'MONEY') return false;\nif (!(ctx.entry.quantity > 0)) return false;\nif (end != null && !(ctx.entry.incurred_on <= end)) return false;\nconst threshold = get(ctx.subject.employment, 'statutory_parameters.mine_worker', false) ? 50 : 60;\nif (age < threshold) return false;\nconst from = get(ctx.subject.employment, 'service_started_on', get(ctx.subject.employment, 'effective_range.from', ctx.entry.incurred_on));\nif (calendar_completed_months(from, ctx.entry.incurred_on) < 60) return false;\nreturn get(ctx.subject.employer, 'statutory_parameters.retirement_exempt_establishment', false) !== true;",
 					"conversion": "return ctx.entry.quantity;"
 				},
 				"UNIFORM_ALLOWANCE": {
@@ -260,7 +260,7 @@
 					"description": "A meal allowance for a day of overtime or night-shift work, at the amount entered. It is tax-free up to 25% of the region's daily minimum wage for each such day; anything above counts toward the ₱90,000 yearly limit on other benefits (RR 2-98 s.2.78.1(A)(3)(j))."
 				},
 				"KASAMBAHAY_FORFEITURE": {
-					"description": "The entry quantity is the unpaid salary; the deduction is capped at fifteen days at the recorded daily rate.",
+					"description": "Unpaid salary a domestic worker who leaves without a justifiable reason forfeits: the amount entered, at most fifteen days’ pay (RA 10361 s.32). Needs an exit on the ground of resignation.",
 					"lookup": {
 						"forfeiture_days": 15
 					},
@@ -277,11 +277,11 @@
 					"subtotal": "NET",
 					"direction": "DEDUCT",
 					"party": "EMPLOYEE",
-					"eligibility": "const end = get(ctx.subject.employment, 'effective_range.to', null);\nif (ctx.entry.unit !== 'MONEY') return false;\nif (!(ctx.entry.quantity > 0)) return false;\nif (end != null && !(ctx.entry.incurred_on <= end)) return false;\nif (get(ctx.subject.employment, 'terms.statutory_work_category', '') !== 'DOMESTIC') return false;\nreturn get(ctx.subject.employment, 'statutory_parameters.kasambahay_unjustified_departure', false) === true;",
+					"eligibility": "const end = get(ctx.subject.employment, 'effective_range.to', null);\nif (ctx.entry.unit !== 'MONEY') return false;\nif (!(ctx.entry.quantity > 0)) return false;\nif (end != null && !(ctx.entry.incurred_on <= end)) return false;\nif (get(ctx.subject.employment, 'terms.statutory_work_category', '') !== 'DOMESTIC') return false;\nreturn get(ctx.subject.employment, 'ending.ground', '') === 'RESIGNATION';",
 					"conversion": "// RA 10361 s.32: statutory pricing formula.\nconst daily = ctx.day_rate;\nreturn Math.min(ctx.entry.quantity, ctx.lookup.forfeiture_days * daily);"
 				},
 				"KASAMBAHAY_INDEMNITY": {
-					"description": "The entry quantity records the indemnity; the amount is fifteen days at the recorded daily rate.",
+					"description": "Fifteen days’ pay for a domestic worker dismissed without just cause, whatever quantity is entered (RA 10361 s.32). Needs an exit on the ground of dismissal.",
 					"lookup": {
 						"indemnity_days": 15
 					},
@@ -298,8 +298,8 @@
 					"subtotal": "GROSS",
 					"direction": "ADD",
 					"party": "EMPLOYEE",
-					"eligibility": "// RA 10361 s.32: The entry quantity records the indemnity; the amount is fifteen days at the recorded daily rate.\nconst end = get(ctx.subject.employment, 'effective_range.to', null);\nif (ctx.entry.unit !== 'MONEY') return false;\nif (!(ctx.entry.quantity > 0)) return false;\nif (end != null && !(ctx.entry.incurred_on <= end)) return false;\nif (get(ctx.subject.employment, 'terms.statutory_work_category', '') !== 'DOMESTIC') return false;\nreturn get(ctx.subject.employment, 'statutory_parameters.kasambahay_unjust_dismissal', false) === true;",
-					"conversion": "// RA 10361 s.32: The entry quantity records the indemnity; the amount is fifteen days at the recorded daily rate.\nconst daily = ctx.day_rate;\nreturn ctx.lookup.indemnity_days * daily;"
+					"eligibility": "// RA 10361 s.32: a domestic worker dismissed, and not for misconduct.\nconst end = get(ctx.subject.employment, 'effective_range.to', null);\nif (ctx.entry.unit !== 'MONEY') return false;\nif (!(ctx.entry.quantity > 0)) return false;\nif (end != null && !(ctx.entry.incurred_on <= end)) return false;\nif (get(ctx.subject.employment, 'terms.statutory_work_category', '') !== 'DOMESTIC') return false;\nreturn get(ctx.subject.employment, 'ending.ground', '') === 'DISMISSAL';",
+					"conversion": "// RA 10361 s.32: fifteen days' work.\nconst daily = ctx.day_rate;\nreturn ctx.lookup.indemnity_days * daily;"
 				},
 				"STATUTORY_ADJUSTMENT": {
 					"references": [
@@ -621,69 +621,6 @@
 					"eligibility": "const end = get(ctx.subject.employment, 'effective_range.to', null);\nconst birth = get(ctx.subject.employment, 'payroll.date_of_birth', null);\nconst age = birth === null ? 0 : age_on(birth, ctx.entry.incurred_on);\nif (ctx.entry.unit !== 'MONEY') return false;\nif (!(ctx.entry.quantity > 0)) return false;\nif (end != null && !(ctx.entry.incurred_on <= end)) return false;\nif (age < 50) return false;\nconst from = get(ctx.subject.employment, 'service_started_on', get(ctx.subject.employment, 'effective_range.from', ctx.entry.incurred_on));\nif (calendar_completed_months(from, ctx.entry.incurred_on) < 120) return false;\nif (get(ctx.subject.employer, 'statutory_parameters.bir_qualified_retirement_plan', false) !== true) return false;\nreturn get(ctx.subject.employment, 'statutory_parameters.retirement_plan_exemption_availed', false) !== true;",
 					"conversion": "return ctx.entry.quantity;"
 				},
-				"SSS_ADJUSTMENT": {
-					"references": [
-						{
-							"title": "Republic Act No. 11199 (Social Security Act of 2018)",
-							"locator": "s.22",
-							"url": "https://lawphil.net/statutes/repacts/ra2019/ra_11199_2019.html",
-							"quote": "Corrects SSS for a closed month: a wrong rate, not a wrong wage. Dated in the month it corrects.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"description": "Corrects SSS for a closed month: a wrong rate, not a wrong wage. Dated in the month it corrects.",
-					"lookup": {
-						"accounts": [
-							{
-								"account": "statutory",
-								"code": "SSS.employee",
-								"measure": "paid",
-								"operation": "ADD"
-							},
-							{
-								"account": "statutory",
-								"code": "SSS.employee",
-								"measure": "paid",
-								"operation": "ADD",
-								"period": "MONTH"
-							}
-						]
-					},
-					"off_cycle_eligible": true,
-					"subtotal": "NET",
-					"direction": "DEDUCT",
-					"party": "EMPLOYEE",
-					"eligibility": "// A statutory correction is an adhoc entry on this item: Corrects SSS for a closed month: a wrong rate, not a wrong wage.\nconst end = get(ctx.subject.employment, 'effective_range.to', null);\nif (ctx.entry.unit !== 'MONEY') return false;\nif (!(ctx.entry.quantity > 0)) return false;\nif (end != null && !(ctx.entry.incurred_on <= end)) return false;\nreturn true;",
-					"conversion": "return ctx.entry.quantity;"
-				},
-				"SSS_EMPLOYER_ADJUSTMENT": {
-					"references": [
-						{
-							"title": "Republic Act No. 11199 (Social Security Act of 2018)",
-							"locator": "s.22",
-							"url": "https://lawphil.net/statutes/repacts/ra2019/ra_11199_2019.html",
-							"quote": "Corrects the employer's share of SSS for a closed month. Dated in the month it corrects; it changes employer cost only.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"description": "Corrects the employer's share of SSS for a closed month. Dated in the month it corrects; it changes employer cost only.",
-					"lookup": {
-						"accounts": [
-							{
-								"account": "statutory",
-								"code": "SSS.employer",
-								"measure": "paid",
-								"operation": "ADD"
-							}
-						]
-					},
-					"off_cycle_eligible": true,
-					"subtotal": "NET",
-					"direction": "ADD",
-					"party": "EMPLOYER",
-					"eligibility": "// A statutory correction is an adhoc entry on this item: Corrects the employer's share of SSS for a closed month.\nconst end = get(ctx.subject.employment, 'effective_range.to', null);\nif (ctx.entry.unit !== 'MONEY') return false;\nif (!(ctx.entry.quantity > 0)) return false;\nif (end != null && !(ctx.entry.incurred_on <= end)) return false;\nreturn true;",
-					"conversion": "return ctx.entry.quantity;"
-				},
 				"PHIC_REFUND": {
 					"references": [
 						{
@@ -694,7 +631,7 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Corrects PHIC for a closed month: a wrong rate, not a wrong wage. Dated in the month it corrects.",
+					"description": "Gives back the employee's PhilHealth of a month paid before the payroll was kept here. Dated in the month it corrects; a month kept here is worked out again by itself.",
 					"lookup": {
 						"accounts": [
 							{
@@ -722,7 +659,7 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Corrects the employer's share of PHIC for a closed month. Dated in the month it corrects; it changes employer cost only.",
+					"description": "Gives back the employer's PhilHealth of a month paid before the payroll was kept here. Dated in the month it corrects; a month kept here is worked out again by itself.",
 					"lookup": {
 						"accounts": [
 							{
@@ -736,62 +673,6 @@
 					"off_cycle_eligible": true,
 					"subtotal": "NET",
 					"direction": "DEDUCT",
-					"party": "EMPLOYER",
-					"eligibility": "// A statutory correction is an adhoc entry on this item: Corrects the employer's share of PHIC for a closed month.\nconst end = get(ctx.subject.employment, 'effective_range.to', null);\nif (ctx.entry.unit !== 'MONEY') return false;\nif (!(ctx.entry.quantity > 0)) return false;\nif (end != null && !(ctx.entry.incurred_on <= end)) return false;\nreturn true;",
-					"conversion": "return ctx.entry.quantity;"
-				},
-				"PHIC_ADJUSTMENT": {
-					"references": [
-						{
-							"title": "Republic Act No. 11223 (Universal Health Care Act)",
-							"locator": "s.10",
-							"url": "https://lawphil.net/statutes/repacts/ra2019/ra_11223_2019.html",
-							"quote": "Corrects PHIC for a closed month: a wrong rate, not a wrong wage. Dated in the month it corrects.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"description": "Corrects PHIC for a closed month: a wrong rate, not a wrong wage. Dated in the month it corrects.",
-					"lookup": {
-						"accounts": [
-							{
-								"account": "statutory",
-								"code": "PHIC.employee",
-								"measure": "paid",
-								"operation": "ADD"
-							}
-						]
-					},
-					"off_cycle_eligible": true,
-					"subtotal": "NET",
-					"direction": "DEDUCT",
-					"party": "EMPLOYEE",
-					"eligibility": "// A statutory correction is an adhoc entry on this item: Corrects PHIC for a closed month: a wrong rate, not a wrong wage.\nconst end = get(ctx.subject.employment, 'effective_range.to', null);\nif (ctx.entry.unit !== 'MONEY') return false;\nif (!(ctx.entry.quantity > 0)) return false;\nif (end != null && !(ctx.entry.incurred_on <= end)) return false;\nreturn true;",
-					"conversion": "return ctx.entry.quantity;"
-				},
-				"PHIC_EMPLOYER_ADJUSTMENT": {
-					"references": [
-						{
-							"title": "Republic Act No. 11223 (Universal Health Care Act)",
-							"locator": "s.10",
-							"url": "https://lawphil.net/statutes/repacts/ra2019/ra_11223_2019.html",
-							"quote": "Corrects the employer's share of PHIC for a closed month. Dated in the month it corrects; it changes employer cost only.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"description": "Corrects the employer's share of PHIC for a closed month. Dated in the month it corrects; it changes employer cost only.",
-					"lookup": {
-						"accounts": [
-							{
-								"account": "statutory",
-								"code": "PHIC.employer",
-								"measure": "paid",
-								"operation": "ADD"
-							}
-						]
-					},
-					"off_cycle_eligible": true,
-					"subtotal": "NET",
-					"direction": "ADD",
 					"party": "EMPLOYER",
 					"eligibility": "// A statutory correction is an adhoc entry on this item: Corrects the employer's share of PHIC for a closed month.\nconst end = get(ctx.subject.employment, 'effective_range.to', null);\nif (ctx.entry.unit !== 'MONEY') return false;\nif (!(ctx.entry.quantity > 0)) return false;\nif (end != null && !(ctx.entry.incurred_on <= end)) return false;\nreturn true;",
 					"conversion": "return ctx.entry.quantity;"
@@ -3564,11 +3445,12 @@
 						}
 					],
 					"kind": "TAX",
+					"assessed": "PAID",
 					"depends_on": ["SSS", "SSS_MPF", "PHIC", "HDMF"],
 					"subtotal": "NET",
 					"eligibility": "if (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nreturn get(ctx.run, 'kind', '') !== 'OFF_CYCLE';",
 					"employee_amount": "return 0;",
-					"employer_amount": "const now = (code) => Number(get(ctx.subtotals, code, 0));\n// A correction entry that deducts a contribution counts with the run's own, as the tax row counts it.\nconst contributions = sum(['SSS', 'SSS_MPF', 'PHIC', 'HDMF'].map((code) => Number(get(ctx.statutory, code + '.employee', 0)) + Math.max(0, Number(get(ctx.posted, code + '.employee', 0)))));\nreturn Math.max(\n\t0,\n\tnow('ORDINARY_WAGES') - now('DE_MINIMIS_DEPENDANT_MEDICAL') + now('TAXABLE_TERMINATION') - now('DE_MINIMIS_LEAVE') +\n\t\tnow('STATUTORY_WAGES') - contributions - now('FRINGE_BENEFIT') + now('UNION_DUES')\n);",
+					"employer_amount": "const now = (code) => Number(get(ctx.subtotals, code, 0));\nconst contributions = sum(['SSS', 'SSS_MPF', 'PHIC', 'HDMF'].map((code) => Number(get(ctx.statutory, code + '.employee', 0))));\nreturn Math.max(\n\t0,\n\tnow('ORDINARY_WAGES') - now('DE_MINIMIS_DEPENDANT_MEDICAL') + now('TAXABLE_TERMINATION') - now('DE_MINIMIS_LEAVE') +\n\t\tnow('STATUTORY_WAGES') - contributions - now('FRINGE_BENEFIT') + now('UNION_DUES')\n);",
 					"balance_window": "MONTH",
 					"description": "A record of the run's taxable regular pay, kept so that a later run in the same month taxes its pay on the right line of the withholding table. It deducts nothing and pays nothing (RR 11-2018 s.2.79(B)(3))."
 				},
@@ -3815,7 +3697,7 @@
 							"title": "Revenue Regulations 11-2018",
 							"locator": "s.2.79(B)(5)(b)",
 							"url": "https://bir-cdn.bir.gov.ph/local/pdf/RR%20No.%2011-2018.pdf",
-							"quote": "Cash basis. The year is read from `ctx.balances`, the tax year's checkpoint and scheme totals before this run, plus this run. A previous employer's Form 2316 figures count when `previous_employer_year` is this year or unrecorded.",
+							"quote": "Cash basis. The year is read from `ctx.balances`, the tax year's checkpoint and scheme totals before this run, plus this run. A previous employer's Form 2316 figures count in the year the person was hired.",
 							"effective_from": "2025-12-01"
 						},
 						{
@@ -3841,10 +3723,11 @@
 						}
 					],
 					"kind": "TAX",
+					"assessed": "PAID",
 					"depends_on": ["SSS", "SSS_MPF", "PHIC", "HDMF"],
 					"subtotal": "NET",
 					"eligibility": "// A run paying below zero, or a later run of the month paying nothing, still settles what the month withheld.\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nconst gross = Number(get(ctx.subtotals, 'GROSS', ctx.base_pay));\nconst month = get(ctx.balances, 'month', {});\nconst memo = String(ctx.run.pay_date).slice(0, 7) + '.WTAX_TAXABLE_PAY.employer';\nreturn gross !== 0 || (get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && Object.hasOwn(month, memo));",
-					"employee_amount": "const p = ctx.lookup;\nconst employment = ctx.subject.employment;\nconst coverage = ctx.run.salary_coverage;\nconst facts = get(employment, 'statutory_parameters', {});\nconst employer = get(ctx.subject.employer, 'statutory_parameters', {});\nconst category = get(employment.terms, 'statutory_work_category', '');\nif (get(facts, 'statutory.WTAX.treaty_exempt', false) === true) return 0;\nconst now = (code) => Number(get(ctx.subtotals, code, 0));\nconst before = (code) => Number(get(ctx.balances, 'ytd.' + code, 0));\nconst year = (code) => now(code) + before(code);\n// RR 11-2018 s.2.79(B)(5)(b) Step 2(c): a manager's fringe is the FBT scheme's; rank-and-file fringe is compensation.\nconst fringe = ['MANAGERIAL', 'SUPERVISORY'].includes(category) ? 0 : now('FRINGE_BENEFIT') - now('GROSS');\nif (get(employment.terms, 'residency_status', 'RESIDENT') === 'NON_RESIDENT_ALIEN_NETB') {\n\treturn round((now('GROSS') + fringe) * p.nonresident_rate, p.minor_unit, 'HALF_UP');\n}\nconst domestic = category === 'DOMESTIC';\nconst unit = get(employment.terms, 'rate.unit', 'MONTHLY');\nconst region = get(employment, 'terms.work_region', get(employer, 'region', ''));\nconst table = domestic ? p.minimum_wage_domestic : p.minimum_wage_by_region;\nconst rates = table\n\t.filter((entry) => entry.region === region && entry.from <= coverage.to)\n\t.toSorted((a, b) => (a.from > b.from ? -1 : 1));\nconst floor = rates.length === 0 ? 0 : Number(rates[0].monthly);\nconst daysPerYear = 365 - 52 * (7 - Number(get(employment.terms, 'normal_days_per_week', 6)));\n// The table's monthly figure is the wage order's daily rate × 313 ÷ 12: the order fixes the day, whatever the work week.\nconst dailyFloor = (floor * 12) / 313;\nconst monthlyRate = unit === 'MONTHLY' ? ctx.month_wage : (ctx.day_rate * daysPerYear) / 12;\nconst earnsMinimum = domestic ? monthlyRate <= floor + 0.005 : ctx.day_rate <= dailyFloor + 0.005;\nconst minimumWageEarner = floor > 0 && earnsMinimum && get(employer, 'bmbe_certificate_of_authority', false) !== true;\nconst paidOn = String(get(ctx.run, 'pay_date', coverage.to));\nconst days = ctx.calendar_days;\nconst hired = String(get(employment, 'service_started_on', get(employment, 'effective_range.from', paidOn)));\nconst firstMonth = hired.slice(0, 4) === paidOn.slice(0, 4) ? Number(hired.slice(5, 7)) : 1;\nconst lastMonth = Number(paidOn.slice(5, 7));\n// A de minimis class is the gap between its checkpoint and the one before it. Excess enters the PHP90,000 pool.\nconst paid = (row, read) => read(row.subtotal) - read(row.after);\n// A class capped in days (monetised leave) is capped at that many days of the day rate.\nconst amount = (row) => (get(row, 'ceiling_days', null) == null ? row.ceiling : get(row, 'ceiling_days', null) * ctx.day_rate);\nconst yearCeiling = (row) =>\n\tamount(row) * (Math.floor((lastMonth - 1) / row.months) - Math.floor((firstMonth - 1) / row.months) + 1);\nconst zone = get(ctx.subject.employer, 'time_zone', 'Asia/Manila');\nconst night = (d) => clock_window_minutes(get(d, 'intervals', []), zone, p.night_window_start, p.night_window_end, ctx.as_of) > 0;\nconst mealDays = ctx.work.days.filter((d) => Number(get(d, 'overtime_hours', 0)) > 0 || night(d)).length;\nconst meal = now('DE_MINIMIS_OT_MEAL') - now('DE_MINIMIS_CBA');\nconst mealExcess = Math.max(0, meal - p.overtime_meal_minimum_wage_share * dailyFloor * mealDays);\nconst schemes = ['SSS', 'SSS_MPF', 'PHIC', 'HDMF'];\nconst held = get(ctx.balances, 'statutory_contribution', {});\nconst heldOf = (code) => (Object.hasOwn(held, code) ? Number(held[code]) : 0);\n// A correction entry of this run that deducts a contribution is a contribution deducted too; one that gives a closed month's back returns the employee's own money and is not pay.\nconst charged = sum(schemes.map((code) => Number(get(ctx.statutory, code + '.employee', 0)) + Math.max(0, Number(get(ctx.posted, code + '.employee', 0)))));\n// RR 11-2018 s.2.79(A): a minimum wage earner is taxed only on additional compensation, so wages and what they carry drop out.\nconst taxable = (read, contributions) =>\n\tread('ORDINARY_WAGES') - read('DE_MINIMIS_DEPENDANT_MEDICAL') + read('TAXABLE_TERMINATION') - read('DE_MINIMIS_LEAVE') +\n\t(minimumWageEarner ? 0 : read('STATUTORY_WAGES') - contributions - read('FRINGE_BENEFIT') + read('UNION_DUES'));\nconst offCycle = get(ctx.run, 'kind', '') === 'OFF_CYCLE';\nconst months = get(ctx.balances, 'month', {});\nconst heldIn = (month, code) => (Object.hasOwn(months, month + '.' + code) ? Number(months[month + '.' + code]) : 0);\nconst exit = get(employment, 'effective_range.to', null);\n// The year's last pay annualises it: an off-cycle run ahead of that salary is not the last pay.\nconst yearEnds = add_days(paidOn, days).slice(0, 4) !== paidOn.slice(0, 4) && !(offCycle && heldIn(paidOn.slice(0, 7), 'ORDINARY_WAGES') === 0);\nconst final = (exit !== null && exit <= coverage.to) || yearEnds;\nif (!final) {\n\t// RR 2-98 s.2.78.1(A)(3): rice, laundry and dependants' medical to their ceiling for the part of the month this run pays;\n\t// the yearly classes to what is left of the year's ceiling.\n\tconst share = days / (calendar_distance_days(month_start(coverage.from), month_end(coverage.to)) + 1);\n\t// RR 29-2025 s.1(c): monthly dependents' medical cap is floor(ceiling / months) = ₱333/mo for ₱2,000/semester.\nconst ceiling = (row) => (row.months === 12 ? Math.max(0, amount(row) - paid(row, before)) : Math.floor(amount(row) / row.months) * share);\n\tconst excess = mealExcess + sum(p.de_minimis.map((row) => Math.max(0, paid(row, now) - ceiling(row))));\n\tconst taxExcess = get(ctx.subject.employer, 'pay_methods.benefit_exclusion', 'POOLED') === 'EXCESS_TAXED';\n\tconst used = before('ADDITIONAL_WAGES') - before('ORDINARY_WAGES') +\n\t\t(taxExcess ? 0 : sum(p.de_minimis.map((row) => Math.max(0, paid(row, before) - yearCeiling(row)))));\n\tconst benefits = now('ADDITIONAL_WAGES') - now('ORDINARY_WAGES') + excess;\n\tconst pool = p.annual_bonus_and_other_benefits;\n\t// An employer may tax what a benefit pays past its tax-free limit in the month it is paid, leaving the yearly exclusion to the thirteenth month and bonuses; the year's last pay settles it.\n\tconst taxedNow = taxExcess ? excess : 0;\n\tconst period = taxable(now, charged) + fringe + taxedNow + Math.max(0, used + benefits - taxedNow - pool) - Math.max(0, used - pool);\n\tconst bands = days <= 1 ? p.daily_tax : days <= 7 ? p.weekly_tax : days <= 16 ? p.semi_monthly_tax : p.monthly_tax;\n\t// RR 11-2018 s.2.79(B)(3): supplementary pay is taxed with the period's regular pay on its column. An off-cycle run has\n\t// none of its own, so it stands on the taxable pay the memo row kept, plus what this month's earlier bonuses were taxed on.\n\tconst paidMonth = paidOn.slice(0, 7);\n\tconst memo = (month) => heldIn(month, 'WTAX_TAXABLE_PAY.employer');\n\tconst lastTaxable = memo(String(add_months(paidMonth + '-01', -1)).slice(0, 7));\n\tconst earlier = heldIn(paidMonth, 'ADDITIONAL_WAGES') - heldIn(paidMonth, 'ORDINARY_WAGES');\n\tconst taxedEarlier =\n\t\tMath.max(0, used - pool) -\n\t\tMath.max(0, used - earlier - pool);\n\t// A second salary in the pay month is another payroll period, taxed on its own column.\n\tconst separate = !offCycle && days > 16 && heldIn(paidMonth, 'BASIC') > 0;\n\t// RR 11-2018 Annex E: a later run of the month takes the month's total through the monthly column, less what the month\n\t// withheld, so the month's runs withhold what one monthly run does. The month's salary run settles a bonus ahead of it the same way.\n\tif (!separate && (memo(paidMonth) > 0 || (!offCycle && days > 16 && taxedEarlier > 0))) {\n\t\tconst monthTaxable = (minimumWageEarner ? 0 : memo(paidMonth)) + taxedEarlier + period;\n\t\treturn round(ladder(Math.max(0, monthTaxable), days > 7 ? p.monthly_tax : bands), p.minor_unit, 'HALF_UP') - heldIn(paidMonth, 'WTAX.employee');\n\t}\n\tconst regular = !offCycle ? 0 : (minimumWageEarner ? 0 : (lastTaxable > 0 ? lastTaxable : monthlyRate) * share) + taxedEarlier;\n\treturn round(ladder(Math.max(0, regular + period), bands) - ladder(regular, bands), p.minor_unit, 'HALF_UP');\n}\n// RR 11-2018 s.2.79(B)(5)(b): the year's taxable pay with a previous employer's, less the year's withholding.\nconst taxYear = Number(paidOn.slice(0, 4));\nconst sameYear = Number(get(facts, 'previous_employer_year', taxYear)) === taxYear;\nconst previous = (key) => (sameYear ? Number(get(facts, key, 0)) : 0);\nconst yearBenefits = year('ADDITIONAL_WAGES') - year('ORDINARY_WAGES') + mealExcess +\n\tsum(p.de_minimis.map((row) => Math.max(0, paid(row, year) - yearCeiling(row))));\n// NIRC s.33 & RR 11-2018 s.2.79(B)(5)(b): include full-year rank-and-file fringe benefits in annualization.\nconst yearFringe = ['MANAGERIAL', 'SUPERVISORY'].includes(category) ? 0 : year('FRINGE_BENEFIT') - year('GROSS');\nconst yearTaxable = taxable(year, charged + sum(schemes.map((code) => heldOf(code + '.employee')))) + yearFringe +\n\tMath.max(0, yearBenefits - p.annual_bonus_and_other_benefits) + previous('previous_employer_taxable_compensation');\nconst due = round(ladder(Math.max(0, yearTaxable), p.annual_tax), p.minor_unit, 'HALF_UP') -\n\theldOf('WTAX.employee') - previous('previous_employer_tax_withheld');\nreturn due;",
+					"employee_amount": "const p = ctx.lookup;\nconst employment = ctx.subject.employment;\nconst coverage = ctx.run.salary_coverage;\nconst facts = get(employment, 'statutory_parameters', {});\nconst employer = get(ctx.subject.employer, 'statutory_parameters', {});\nconst category = get(employment.terms, 'statutory_work_category', '');\nif (get(facts, 'statutory.WTAX.treaty_exempt', false) === true) return 0;\nconst now = (code) => Number(get(ctx.subtotals, code, 0));\nconst before = (code) => Number(get(ctx.balances, 'ytd.' + code, 0));\nconst year = (code) => now(code) + before(code);\n// RR 11-2018 s.2.79(B)(5)(b) Step 2(c): a manager's fringe is the FBT scheme's; rank-and-file fringe is compensation.\nconst fringe = ['MANAGERIAL', 'SUPERVISORY'].includes(category) ? 0 : now('FRINGE_BENEFIT') - now('GROSS');\nif (get(employment.terms, 'residency_status', 'RESIDENT') === 'NON_RESIDENT_ALIEN_NETB') {\n\treturn round((now('GROSS') + fringe) * p.nonresident_rate, p.minor_unit, 'HALF_UP');\n}\nconst domestic = category === 'DOMESTIC';\nconst unit = get(employment.terms, 'rate.unit', 'MONTHLY');\nconst region = get(employment, 'terms.work_region', get(employer, 'region', ''));\nconst table = domestic ? p.minimum_wage_domestic : p.minimum_wage_by_region;\nconst rates = table\n\t.filter((entry) => entry.region === region && entry.from <= coverage.to)\n\t.toSorted((a, b) => (a.from > b.from ? -1 : 1));\nconst floor = rates.length === 0 ? 0 : Number(rates[0].monthly);\nconst daysPerYear = 365 - 52 * (7 - Number(get(employment.terms, 'normal_days_per_week', 6)));\n// The table's monthly figure is the wage order's daily rate × 313 ÷ 12: the order fixes the day, whatever the work week.\nconst dailyFloor = (floor * 12) / 313;\nconst monthlyRate = unit === 'MONTHLY' ? ctx.month_wage : (ctx.day_rate * daysPerYear) / 12;\nconst earnsMinimum = domestic ? monthlyRate <= floor + 0.005 : ctx.day_rate <= dailyFloor + 0.005;\nconst minimumWageEarner = floor > 0 && earnsMinimum && get(employer, 'bmbe_certificate_of_authority', false) !== true;\nconst paidOn = String(get(ctx.run, 'pay_date', coverage.to));\nconst days = ctx.calendar_days;\nconst hired = String(get(employment, 'service_started_on', get(employment, 'effective_range.from', paidOn)));\nconst firstMonth = hired.slice(0, 4) === paidOn.slice(0, 4) ? Number(hired.slice(5, 7)) : 1;\nconst lastMonth = Number(paidOn.slice(5, 7));\n// A de minimis class is the gap between its checkpoint and the one before it. Excess enters the PHP90,000 pool.\nconst paid = (row, read) => read(row.subtotal) - read(row.after);\n// A class capped in days (monetised leave) is capped at that many days of the day rate.\nconst amount = (row) => (get(row, 'ceiling_days', null) == null ? row.ceiling : get(row, 'ceiling_days', null) * ctx.day_rate);\nconst yearCeiling = (row) =>\n\tamount(row) * (Math.floor((lastMonth - 1) / row.months) - Math.floor((firstMonth - 1) / row.months) + 1);\nconst zone = get(ctx.subject.employer, 'time_zone', 'Asia/Manila');\nconst night = (d) => clock_window_minutes(get(d, 'intervals', []), zone, p.night_window_start, p.night_window_end, ctx.as_of) > 0;\nconst mealDays = ctx.work.days.filter((d) => Number(get(d, 'overtime_hours', 0)) > 0 || night(d)).length;\nconst meal = now('DE_MINIMIS_OT_MEAL') - now('DE_MINIMIS_CBA');\nconst mealExcess = Math.max(0, meal - p.overtime_meal_minimum_wage_share * dailyFloor * mealDays);\nconst schemes = ['SSS', 'SSS_MPF', 'PHIC', 'HDMF'];\nconst held = get(ctx.balances, 'statutory_contribution', {});\nconst heldOf = (code) => (Object.hasOwn(held, code) ? Number(held[code]) : 0);\nconst charged = sum(schemes.map((code) => Number(get(ctx.statutory, code + '.employee', 0))));\n// RR 11-2018 s.2.79(A): a minimum wage earner is taxed only on additional compensation, so wages and what they carry drop out.\nconst taxable = (read, contributions) =>\n\tread('ORDINARY_WAGES') - read('DE_MINIMIS_DEPENDANT_MEDICAL') + read('TAXABLE_TERMINATION') - read('DE_MINIMIS_LEAVE') +\n\t(minimumWageEarner ? 0 : read('STATUTORY_WAGES') - contributions - read('FRINGE_BENEFIT') + read('UNION_DUES'));\nconst offCycle = get(ctx.run, 'kind', '') === 'OFF_CYCLE';\nconst months = get(ctx.balances, 'month', {});\nconst heldIn = (month, code) => (Object.hasOwn(months, month + '.' + code) ? Number(months[month + '.' + code]) : 0);\nconst exit = get(employment, 'effective_range.to', null);\n// The year's last pay annualises it: an off-cycle run ahead of that salary is not the last pay.\nconst yearEnds = add_days(paidOn, days).slice(0, 4) !== paidOn.slice(0, 4) && !(offCycle && heldIn(paidOn.slice(0, 7), 'ORDINARY_WAGES') === 0);\nconst final = (exit !== null && exit <= coverage.to) || yearEnds;\nif (!final) {\n\t// RR 2-98 s.2.78.1(A)(3): rice, laundry and dependants' medical to their ceiling for the part of the month this run pays;\n\t// the yearly classes to what is left of the year's ceiling.\n\tconst share = days / (calendar_distance_days(month_start(coverage.from), month_end(coverage.to)) + 1);\n\t// RR 29-2025 s.1(c): monthly dependents' medical cap is floor(ceiling / months) = ₱333/mo for ₱2,000/semester.\nconst ceiling = (row) => (row.months === 12 ? Math.max(0, amount(row) - paid(row, before)) : Math.floor(amount(row) / row.months) * share);\n\tconst excess = mealExcess + sum(p.de_minimis.map((row) => Math.max(0, paid(row, now) - ceiling(row))));\n\tconst taxExcess = get(ctx.subject.employer, 'pay_methods.benefit_exclusion', 'POOLED') === 'EXCESS_TAXED';\n\tconst used = before('ADDITIONAL_WAGES') - before('ORDINARY_WAGES') +\n\t\t(taxExcess ? 0 : sum(p.de_minimis.map((row) => Math.max(0, paid(row, before) - yearCeiling(row)))));\n\tconst benefits = now('ADDITIONAL_WAGES') - now('ORDINARY_WAGES') + excess;\n\tconst pool = p.annual_bonus_and_other_benefits;\n\t// An employer may tax what a benefit pays past its tax-free limit in the month it is paid, leaving the yearly exclusion to the thirteenth month and bonuses; the year's last pay settles it.\n\tconst taxedNow = taxExcess ? excess : 0;\n\tconst period = taxable(now, charged) + fringe + taxedNow + Math.max(0, used + benefits - taxedNow - pool) - Math.max(0, used - pool);\n\tconst bands = days <= 1 ? p.daily_tax : days <= 7 ? p.weekly_tax : days <= 16 ? p.semi_monthly_tax : p.monthly_tax;\n\t// RR 11-2018 s.2.79(B)(3): supplementary pay is taxed with the period's regular pay on its column. An off-cycle run has\n\t// none of its own, so it stands on the taxable pay the memo row kept, plus what this month's earlier bonuses were taxed on.\n\tconst paidMonth = paidOn.slice(0, 7);\n\tconst memo = (month) => heldIn(month, 'WTAX_TAXABLE_PAY.employer');\n\tconst lastTaxable = memo(String(add_months(paidMonth + '-01', -1)).slice(0, 7));\n\tconst earlier = heldIn(paidMonth, 'ADDITIONAL_WAGES') - heldIn(paidMonth, 'ORDINARY_WAGES');\n\tconst taxedEarlier =\n\t\tMath.max(0, used - pool) -\n\t\tMath.max(0, used - earlier - pool);\n\t// A second salary in the pay month is another payroll period, taxed on its own column.\n\tconst separate = !offCycle && days > 16 && heldIn(paidMonth, 'BASIC') > 0;\n\t// RR 11-2018 Annex E: a later run of the month takes the month's total through the monthly column, less what the month\n\t// withheld, so the month's runs withhold what one monthly run does. The month's salary run settles a bonus ahead of it the same way.\n\tif (!separate && (memo(paidMonth) > 0 || (!offCycle && days > 16 && taxedEarlier > 0))) {\n\t\tconst monthTaxable = (minimumWageEarner ? 0 : memo(paidMonth)) + taxedEarlier + period;\n\t\treturn round(ladder(Math.max(0, monthTaxable), days > 7 ? p.monthly_tax : bands), p.minor_unit, 'HALF_UP') - heldIn(paidMonth, 'WTAX.employee');\n\t}\n\tconst regular = !offCycle ? 0 : (minimumWageEarner ? 0 : (lastTaxable > 0 ? lastTaxable : monthlyRate) * share) + taxedEarlier;\n\treturn round(ladder(Math.max(0, regular + period), bands) - ladder(regular, bands), p.minor_unit, 'HALF_UP');\n}\n// RR 11-2018 s.2.79(B)(5)(b): the year's taxable pay with a previous employer's, less the year's withholding.\nconst joinedThisYear = String(employment.effective_range.from).slice(0, 4) === paidOn.slice(0, 4);\nconst previous = (key) => (joinedThisYear ? Number(get(facts, key, 0)) : 0);\nconst yearBenefits = year('ADDITIONAL_WAGES') - year('ORDINARY_WAGES') + mealExcess +\n\tsum(p.de_minimis.map((row) => Math.max(0, paid(row, year) - yearCeiling(row))));\n// NIRC s.33 & RR 11-2018 s.2.79(B)(5)(b): include full-year rank-and-file fringe benefits in annualization.\nconst yearFringe = ['MANAGERIAL', 'SUPERVISORY'].includes(category) ? 0 : year('FRINGE_BENEFIT') - year('GROSS');\n// what the person was paid as a consultant in the year is a fee with its own withholding, not compensation\nconst fees = minimumWageEarner ? 0 : heldOf('EWT_FEES.employer');\nconst yearTaxable = taxable(year, charged + sum(schemes.map((code) => heldOf(code + '.employee')))) - fees + yearFringe +\n\tMath.max(0, yearBenefits - p.annual_bonus_and_other_benefits) + previous('previous_employer_taxable_compensation');\nconst due = round(ladder(Math.max(0, yearTaxable), p.annual_tax), p.minor_unit, 'HALF_UP') -\n\theldOf('WTAX.employee') - previous('previous_employer_tax_withheld');\nreturn due;",
 					"employer_amount": "return 0;",
 					"balance_window": "MONTH",
 					"description": "Income tax withheld on compensation: the withholding table for the pay period applied to taxable pay after the employee's SSS, PhilHealth and Pag-IBIG contributions, the tax-free small benefits and the ₱90,000 yearly limit on bonuses and other benefits; the year's tax is squared up at year end or on leaving (NIRC s.79; RR 11-2018)."
@@ -3873,6 +3756,7 @@
 						}
 					],
 					"kind": "TAX",
+					"assessed": "PAID",
 					"depends_on": [],
 					"subtotal": "NET",
 					"eligibility": "if (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nconst classification = get(ctx.subject.employment.terms, 'statutory_work_category', '');\nconst base = Math.max(0, ctx.subtotals.FRINGE_BENEFIT - ctx.subtotals.GROSS);\nreturn ['MANAGERIAL', 'SUPERVISORY'].includes(classification) && base > 0;",
@@ -3884,6 +3768,7 @@
 				},
 				"EWT": {
 					"kind": "TAX",
+					"assessed": "PAID",
 					"depends_on": [],
 					"subtotal": "NET",
 					"lookup": {
@@ -3921,6 +3806,27 @@
 							"effective_from": "1998-01-01"
 						}
 					]
+				},
+				"EWT_FEES": {
+					"lookup": {},
+					"references": [
+						{
+							"title": "Revenue Regulations 11-2018",
+							"locator": "s.2.57.2(A); s.2.79(B)(5)(b)",
+							"url": "https://bir-cdn.bir.gov.ph/local/pdf/RR%20No.%2011-2018.pdf",
+							"quote": "Fees for services carry their own creditable withholding; the year-end adjustment is of compensation income.",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"kind": "TAX",
+					"assessed": "PAID",
+					"depends_on": [],
+					"subtotal": "NET",
+					"eligibility": "return ['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''));",
+					"employee_amount": "return 0;",
+					"employer_amount": "return Math.max(0, Number(ctx.subtotals.GROSS));",
+					"balance_window": "YEAR",
+					"description": "A record of the fees paid to a consultant or payee in the year, so that the year-end tax of one who becomes an employee leaves them out. It deducts nothing and pays nothing."
 				}
 			},
 			"work_event_catalog": {
@@ -4444,7 +4350,7 @@
 					"condition": "if (['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', ''))) return false;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"COMPULSORY_RETIREMENT_AGE:\" + ctx.entry.employee_id)) return false;\nreturn get(ctx.entry, 'payroll.date_of_birth', null) !== null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "if (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"COMPULSORY_RETIREMENT_AGE:\" + ctx.entry.employee_id)) return [];\nconst mine = get(ctx.entry, 'statutory_parameters.mine_worker', null) !== null;\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: mine ? \"Compulsory retirement of a mine worker at sixty\" : \"Compulsory retirement at sixty-five\",\n\t\tdue_on: add_years(get(ctx.entry, 'payroll.date_of_birth', null), mine ? ctx.lookup.mine_worker_retirement_age : ctx.lookup.retirement_age),\n\t\toccurrence_key: \"COMPULSORY_RETIREMENT_AGE:\" + ctx.entry.employee_id\n\t}\n];"
+					"effects": "if (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"COMPULSORY_RETIREMENT_AGE:\" + ctx.entry.employee_id)) return [];\nconst mine = get(ctx.entry, 'statutory_parameters.mine_worker', false);\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: mine ? \"Compulsory retirement of a mine worker at sixty\" : \"Compulsory retirement at sixty-five\",\n\t\tdue_on: add_years(get(ctx.entry, 'payroll.date_of_birth', null), mine ? ctx.lookup.mine_worker_retirement_age : ctx.lookup.retirement_age),\n\t\toccurrence_key: \"COMPULSORY_RETIREMENT_AGE:\" + ctx.entry.employee_id\n\t}\n];"
 				},
 				"KASAMBAHAY_TERMINATION_NOTICE": {
 					"description": "Complete and document: five-day notice before a kasambahay's employment ends.",
@@ -4544,7 +4450,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "if (['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', ''))) return false;\nif (ctx.after == null) return false;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"JUST_CAUSE_TWIN_NOTICE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return false;\nreturn get(ctx.entry, 'statutory_parameters.just_cause_dismissal', false) === true;",
+					"condition": "if (['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', ''))) return false;\nif (ctx.after == null) return false;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"JUST_CAUSE_TWIN_NOTICE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return false;\nreturn get(ctx.entry, 'ending.ground', '') === 'MISCONDUCT_DISMISSAL';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "if (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"JUST_CAUSE_TWIN_NOTICE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployee_id: ctx.entry.employee_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: 'Serve twin-notice due process (Notice to Explain + Notice of Decision) for just-cause dismissal',\n\t\tdue_on: add_days(ctx.entry.effective_range.to, -ctx.lookup.advance_notice_days),\n\t\toccurrence_key: \"JUST_CAUSE_TWIN_NOTICE:\" + ctx.entry.id + \":exit:\" + ctx.entry.effective_range.to\n\t}\n];"
@@ -4860,7 +4766,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// NPC Circular 2022-04 s.5: mandatory registration if >=250 employees, >=1,000 sensitive PI, likely risk, or automated profiling.\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === 'NPC_REGISTRATION:' + ctx.entry.entity_id)) return false;\nconst active = get(ctx, 'reads.employment', []).filter((e) => !['CONSULTANT', 'PAYEE'].includes(get(e, 'engagement', '')) && (e.effective_range.to == null || e.effective_range.to >= String(get(ctx.entry, 'effective_range.from', '')))).length;\nif (active >= ctx.lookup.employee_threshold) return true;\nif (get(ctx.entry, 'statutory_parameters.processes_sensitive_pi_1000', null) === true) return true;\nif (get(ctx.entry, 'statutory_parameters.npc_processing_likely_risk', null) === true) return true;\nreturn get(ctx.entry, 'statutory_parameters.npc_automated_decisions_or_profiling', null) === true;",
+					"condition": "// NPC Circular 2022-04 s.5: mandatory from 250 employees, or by what the company processes.\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === 'NPC_REGISTRATION:' + ctx.entry.entity_id)) return false;\nconst active = get(ctx, 'reads.employment', []).filter((e) => !['CONSULTANT', 'PAYEE'].includes(get(e, 'engagement', '')) && (e.effective_range.to == null || e.effective_range.to >= String(get(ctx.entry, 'effective_range.from', '')))).length;\nif (active >= ctx.lookup.employee_threshold) return true;\nreturn get(ctx.entry, 'statutory_parameters.npc_registration_required', false);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "if (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === \"NPC_REGISTRATION:\" + ctx.entry.entity_id)) return [];\nreturn [\n\t{\n\t\tentity_id: ctx.entry.entity_id,\n\t\ttitle: \"Register the data processing systems and DPO with the NPC\",\n\t\tdue_on: add_days(get(ctx.entry, 'effective_range.from', null), ctx.lookup.due_days),\n\t\toccurrence_key: \"NPC_REGISTRATION:\" + ctx.entry.entity_id\n\t}\n];"
@@ -5656,15 +5562,7 @@
 							],
 							"review": ["adhoc_catalog_entry"],
 							"withholding": ["WTAX"],
-							"social": [
-								"SSS",
-								"SSS_MPF",
-								"HDMF",
-								"PHIC",
-								"UNION_DUES",
-								"PHIC_ADJUSTMENT",
-								"PHIC_REFUND"
-							],
+							"social": ["SSS", "SSS_MPF", "HDMF", "PHIC", "UNION_DUES", "PHIC_REFUND"],
 							"bonus": ["THIRTEENTH_MONTH_PAY", "CHRISTMAS_BONUS", "bonus"],
 							"benefits": [
 								"UNIFORM_ALLOWANCE",
@@ -6332,26 +6230,6 @@
 						}
 					]
 				},
-				"WAGE_PAYMENT_PLACE": {
-					"description": "Refuses payment in a bar, club or gaming place unless the employee works there.",
-					"target_collection": "employment",
-					"events": ["create", "update"],
-					"condition": "// Omnibus Rules Implementing the Labor Code, Book III Rule VIII s.4(d): Refuses payment in a bar, club or gaming place unless the employee works there.\nreturn get(get(ctx.entry, 'statutory_parameters', {}), 'wage_payment_place', null) !== null;",
-					"validate": "// Omnibus Rules Implementing the Labor Code, Book III Rule VIII s.4(d): Refuses payment in a bar, club or gaming place unless the employee works there.\nconst extension = get(ctx.entry, 'statutory_parameters', {});\nconst place = get(extension, 'wage_payment_place', null);\nreturn place !== ctx.lookup.prohibited_place ||\n\tget(extension, 'employed_at_payment_place', false) === true;",
-					"order": 12,
-					"lookup": {
-						"prohibited_place": "BAR_CLUB_OR_GAMING_PLACE"
-					},
-					"references": [
-						{
-							"title": "Omnibus Rules Implementing the Labor Code",
-							"locator": "Book III Rule VIII s.4",
-							"url": "https://lawphil.net/statutes/repacts/ra1989/omnibus_labor_1989.html",
-							"quote": "Wages shall not be paid in a bar, night or day club, drinking establishment, massage clinic, dance hall or gaming place unless the employee is employed there.",
-							"effective_from": "2025-12-01"
-						}
-					]
-				},
 				"CONTRACT_CATEGORIES": {
 					"description": "Requires a declared statutory work category and residency status on every employment.",
 					"target_collection": "employment",
@@ -6408,18 +6286,12 @@
 					]
 				},
 				"NPC_REGISTRATION_SCOPE_REVIEW_REQUIRED": {
-					"description": "Requires the three NPC registration-scope declarations on every change to the company.",
+					"description": "Asks the company to say whether its data processing must be registered with the National Privacy Commission.",
 					"target_collection": "entity_change",
 					"events": ["create", "update"],
-					"validate": "// NPC Circular No. 2022-04, ss.5-7: Requires the three NPC registration-scope declarations on every change to the company.\nconst facts = get(ctx.entry, 'statutory_parameters', {});\nreturn ctx.lookup.required_declarations.every((name) => get(facts, name, null) !== null);",
+					"validate": "// NPC Circular No. 2022-04, ss.5-7: the company says whether what it processes must be registered.\nreturn get(ctx.entry, 'statutory_parameters.npc_registration_required', null) !== null;",
 					"order": 30,
-					"lookup": {
-						"required_declarations": [
-							"processes_sensitive_pi_1000",
-							"npc_processing_likely_risk",
-							"npc_automated_decisions_or_profiling"
-						]
-					},
+					"lookup": {},
 					"references": [
 						{
 							"title": "NPC Circular No. 2022-04 (registration of processing systems and Data Protection Officers)",
@@ -6527,25 +6399,95 @@
 					]
 				},
 				"ROSTER_MINOR_HOURS": {
-					"description": "Checks the hours worked by someone under eighteen: at most four hours a day and none from 8 p.m. to 6 a.m. under fifteen; at most eight hours a day and none from 10 p.m. to 6 a.m. from fifteen.",
+					"description": "Checks the hours worked by someone under eighteen: under fifteen at most four hours a day, twenty a week and none from 8 p.m. to 6 a.m.; from fifteen at most eight a day, forty a week and none from 10 p.m. to 6 a.m.",
 					"target_collection": "roster_entry",
 					"events": ["create", "update"],
 					"lookup": {
 						"maximum_age": 18,
 						"child_age": 15,
 						"child_hours": 4,
-						"young_hours": 8
+						"child_week_hours": 20,
+						"young_hours": 8,
+						"young_week_hours": 40
+					},
+					"reads": {
+						"roster_entry": {
+							"where": {
+								"employment_id": {
+									"eq": {
+										"var": "ctx.entry.employment_id"
+									}
+								},
+								"work_date": {
+									"gte": {
+										"var": "add_days(ctx.entry.work_date, -6)"
+									},
+									"lte": {
+										"var": "add_days(ctx.entry.work_date, 6)"
+									}
+								}
+							},
+							"fields": ["work_date", "actual_worked_intervals"],
+							"limit": 13
+						}
 					},
 					"condition": "const born = get(ctx.subject, 'employment.payroll.date_of_birth', null);\nreturn born !== null && age_on(String(born), String(ctx.entry.work_date)) < ctx.lookup.maximum_age;",
-					"validate": "// RA 7610 s.12-A as added by RA 9231 s.3: the hours of a working child.\nconst child = age_on(String(ctx.subject.employment.payroll.date_of_birth), String(ctx.entry.work_date)) < ctx.lookup.child_age;\nconst worked = get(ctx.entry, 'actual_worked_intervals', []);\nif (interval_minutes(worked) > (child ? ctx.lookup.child_hours : ctx.lookup.young_hours) * 60) return false;\nreturn clock_window_minutes(worked, get(ctx.subject.employer, 'time_zone', 'Asia/Manila'), child ? '20:00' : '22:00', '06:00') === 0;",
+					"validate": "// RA 7610 s.12-A as added by RA 9231 s.3: the hours of a working child.\nconst child = age_on(String(ctx.subject.employment.payroll.date_of_birth), String(ctx.entry.work_date)) < ctx.lookup.child_age;\nconst worked = get(ctx.entry, 'actual_worked_intervals', []);\nif (interval_minutes(worked) > (child ? ctx.lookup.child_hours : ctx.lookup.young_hours) * 60) return false;\nconst day = ctx.entry.work_date;\nconst monday = add_days(day, -((weekday(day) + 6) % 7));\nconst week = ctx.reads.roster_entry.filter((row) => row.work_date !== day && row.work_date >= monday && row.work_date <= add_days(monday, 6));\nif (sum([ctx.entry, ...week].map((row) => interval_minutes(get(row, 'actual_worked_intervals', [])))) > (child ? ctx.lookup.child_week_hours : ctx.lookup.young_week_hours) * 60) return false;\nreturn clock_window_minutes(worked, get(ctx.subject.employer, 'time_zone', 'Asia/Manila'), child ? '20:00' : '22:00', '06:00') === 0;",
 					"order": 35,
 					"references": [
 						{
 							"title": "Republic Act No. 9231",
 							"locator": "s.3 (RA 7610 s.12-A)",
 							"url": "https://lawphil.net/statutes/repacts/ra2003/ra_9231_2003.html",
-							"quote": "Sets the longest day and the night hours of a working child under fifteen and of one from fifteen to seventeen.",
+							"quote": "Under fifteen: at most four hours a day and twenty a week. From fifteen to seventeen: at most eight hours a day and forty a week. Neither works at night.",
 							"effective_from": "2003-12-19"
+						}
+					]
+				},
+				"SPECIAL_LEAVE_FOR_WOMEN_YEAR": {
+					"description": "Warns when the special leave for women after gynaecological surgery passes sixty calendar days in a year, all its operations together.",
+					"target_collection": "leave_catalog_entry",
+					"events": ["create", "update"],
+					"reads": {
+						"leave_catalog_entry_day": {
+							"where": {
+								"leave_entry_id": {
+									"is": {
+										"catalog_code": {
+											"eq": "SPECIAL_LEAVE_FOR_WOMEN"
+										},
+										"employment_id": {
+											"is": {
+												"employee_id": {
+													"eq": {
+														"var": "ctx.subject.employment.employee_id"
+													}
+												}
+											}
+										}
+									}
+								},
+								"incurred_on": {
+									"gte": {
+										"var": "first(ctx.entry.leave_catalog_entry_day.map((d) => d.incurred_on).toSorted()).slice(0, 4) + '-01-01'"
+									}
+								}
+							}
+						}
+					},
+					"lookup": {
+						"year_days": 60
+					},
+					"condition": "return ctx.entry.catalog_code === 'SPECIAL_LEAVE_FOR_WOMEN';",
+					"validate": "// RA 9710 s.18; DOLE Department Order 112-A s.2012: every operation, at most sixty calendar days a year in all.\nconst own = get(ctx.entry, 'leave_catalog_entry_day', null) ?? [];\nconst years = own.map((slot) => slot.incurred_on.slice(0, 4));\nconst taken = own.map((slot) => ({ leave: 'this one', day: slot.incurred_on })).concat(\n\tctx.reads.leave_catalog_entry_day.filter((slot) => slot.leave_entry_id !== get(ctx.entry, 'id', null)).map((slot) => ({ leave: slot.leave_entry_id, day: slot.incurred_on }))\n);\n// the law counts every day and leave is entered on working days: each leave runs from its first day to its last\nconst ran = (rows) => {\n\tconst days = rows.map((row) => row.day).toSorted();\n\treturn calendar_distance_days(days[0], days[days.length - 1]) + 1;\n};\nreturn years.every((year) =>\n\tsum(Object.values(group_by(taken.filter((row) => row.day.startsWith(year)), 'leave')).map(ran)) <= ctx.lookup.year_days\n);",
+					"order": 40,
+					"references": [
+						{
+							"title": "DOLE Handbook on Workers’ Statutory Monetary Benefits, 2024 edition",
+							"locator": "ch.12 §E (DOLE Department Order No. 112-A, s.2012)",
+							"url": "https://nwpc.dole.gov.ph/wp-content/uploads/2024/11/Workers-Statutory-Monetary-Benefits-Handbook-2024-Edition.pdf",
+							"quote": "\"for a maximum total period of two months or 60 calendar days per year\"",
+							"effective_from": "2025-12-01"
 						}
 					]
 				},
@@ -6622,80 +6564,64 @@
 				"$schema": "https://json-schema.org/draft/2020-12/schema",
 				"type": "object",
 				"title": "PH entity statutory parameters",
-				"description": "Statutory_parameters. `region` names the workplace key in the WTAX minimum-wage tables: a `minimum_wage_by_region` key, or a `minimum_wage_domestic` key for a household employer.",
+				"description": "Facts Philippine law asks of an employer that no other record holds.",
 				"additionalProperties": false,
 				"properties": {
 					"region": {
 						"type": "string",
-						"title": "Wage-order region key",
-						"description": "The minimum-wage table key for the workplace: a `minimum_wage_by_region` key, or a `minimum_wage_domestic` key for a household employer. Unrecorded, the minimum-wage-earner exemption cannot apply."
+						"title": "Region for the minimum wage",
+						"description": "The workplace’s row in the minimum-wage tables: a wage-order region, or a household region where the employer is a household. Without one nobody is treated as a minimum-wage earner."
 					},
 					"small_establishment": {
 						"type": "boolean",
-						"title": "Under 10 employees",
-						"description": "Labor Code art.95(b); Omnibus Rules Book III Rule V s.1(e): outside service incentive leave."
+						"title": "Regularly under 10 employees",
+						"description": "Outside service incentive leave (Labor Code art.95(b); Omnibus Rules Book III Rule V s.1(e))."
 					},
 					"retirement_exempt_establishment": {
 						"type": "boolean",
-						"title": "≤10 staff (retirement exempt)",
-						"description": "Labor Code art.302 (RA 7641): outside retirement pay."
+						"title": "Exempt from retirement pay",
+						"description": "A retail, service or agricultural establishment regularly employing at most ten (Labor Code art.302 as amended by RA 7641)."
 					},
 					"bmbe_certificate_of_authority": {
 						"type": "boolean",
-						"default": false,
 						"title": "Certified BMBE",
 						"description": "RA 9178 s.8: a Barangay Micro Business Enterprise with a current Certificate of Authority is exempt from the Minimum Wage Law, so its non-household employees are not minimum wage earners for WTAX."
 					},
 					"nsd_small_retail_exempt": {
 						"type": "boolean",
-						"default": false,
-						"title": "≤5 staff (NSD exempt)",
-						"description": "DOLE Handbook 2024 ch.5 §B.2 (Labor Code art.86; Omnibus Rules Book III Rule II s.1): outside the night-shift differential. Unrecorded, the differential is paid."
+						"title": "Exempt from the night-shift differential",
+						"description": "A retail or service establishment regularly employing at most five (Labor Code art.86; Omnibus Rules Book III Rule II s.1). Without it the differential is paid."
 					},
 					"minimum_wage_exemption_approved": {
 						"type": "boolean",
-						"default": false,
-						"title": "Wage-order exempt",
+						"title": "Exempt from the wage order",
 						"description": "RA 6727 s.4(c): an establishment the regional wages board exempted from the wage order in force. Unrecorded, no exemption."
 					},
 					"retail_or_service_establishment": {
 						"type": "boolean",
-						"default": false,
 						"title": "Retail or service establishment",
-						"description": "With the entity’s headcount: holiday pay excludes one regularly employing fewer than ten (Omnibus Rules Book III Rule IV s.1(b)), the night-shift differential one of five or fewer."
+						"description": "One regularly employing fewer than ten owes no holiday pay (Omnibus Rules Book III Rule IV s.1(b))."
 					},
 					"maternity_differential_exempt": {
 						"type": "boolean",
-						"default": false,
-						"title": "Maternity diff. exempt",
+						"title": "Exempt from the maternity salary differential",
 						"description": "RA 11210 s.5(c) and IRR Rule VI: distressed, retail/service of ten or fewer, micro business, or already paying the equivalent."
 					},
 					"bir_qualified_retirement_plan": {
 						"type": "boolean",
-						"default": false,
 						"title": "BIR-qualified retirement plan",
 						"description": "The employer maintains a reasonable private benefit plan the BIR has approved as tax-qualified (NIRC s.32(B)(6)(a), RA 4917)."
 					},
-					"processes_sensitive_pi_1000": {
+					"npc_registration_required": {
 						"type": "boolean",
-						"title": "Sensitive PI ≥ 1,000",
-						"description": "Mandatory NPC registration below 250 employees (NPC Circular 2022-04 s.5)."
+						"title": "Data processing to register",
+						"description": "True where the company processes sensitive personal information of 1,000 people or more, or data likely to put their rights and freedoms at risk, or decides or profiles by automation: it then registers with the National Privacy Commission below 250 employees too (NPC Circular 2022-04 s.5). Data of people who are not on the payroll counts."
 					},
 					"npc_registered_on": {
 						"type": "string",
 						"format": "date",
 						"title": "NPC registration date",
 						"description": "The issue date of the current NPC Certificate of Registration (NPC Circular 2022-04 s.18: valid one year, renewed in the thirty days before it expires)."
-					},
-					"npc_processing_likely_risk": {
-						"type": "boolean",
-						"title": "High-risk NPC processing",
-						"description": "Qualified external review under NPC Circular2022-04 s.5: processing likely poses risk to rights and freedoms; includes non-payroll data subjects and operations."
-					},
-					"npc_automated_decisions_or_profiling": {
-						"type": "boolean",
-						"title": "Automated profiling",
-						"description": "Actual processing qualification under NPC Circular2022-04 s.5(A), not whether payroll merely uses formula calculations. Register and notify the qualifying processing even below population thresholds."
 					}
 				}
 			},
@@ -6703,7 +6629,7 @@
 				"$schema": "https://json-schema.org/draft/2020-12/schema",
 				"type": "object",
 				"title": "PH employee statutory parameters",
-				"description": "Additional compliance data on the employment: previous-employer figures, statutory declarations, contract compliance and departure. Shared salary, allowances, work classifications, dates and work arrangements are native terms and contract fields.",
+				"description": "Facts Philippine law asks of an employee that no other record holds.",
 				"additionalProperties": false,
 				"properties": {
 					"residency_status": {
@@ -6746,26 +6672,19 @@
 					"previous_employer_taxable_compensation": {
 						"type": "number",
 						"minimum": 0,
-						"title": "Prior taxable comp.",
-						"description": "From the previous employer’s BIR Form 2316 (RR 2-98 s.2.79(B)(5)(b) Step 2): added to the year-end annualisation. Its presence also disqualifies substituted filing."
+						"title": "Taxable pay from the previous employer",
+						"description": "From the previous employer’s BIR Form 2316 for the year the person joined: added to that year’s tax at its end or on leaving (RR 2-98 s.2.79(B)(5)(b) Step 2). Its presence also rules out substituted filing."
 					},
 					"previous_employer_tax_withheld": {
 						"type": "number",
 						"minimum": 0,
-						"title": "Prior tax withheld",
-						"description": "From the previous employer’s 2316: credited in the annualisation."
+						"title": "Tax withheld by the previous employer",
+						"description": "From the same Form 2316: taken off that year’s tax."
 					},
 					"retirement_plan_exemption_availed": {
 						"type": "boolean",
-						"default": false,
-						"title": "RA 4917 already availed",
+						"title": "Tax-free retirement benefit already taken",
 						"description": "The employee already received a tax-exempt retirement benefit under a private plan (NIRC s.32(B)(6)(a): the exemption is availed of only once)."
-					},
-					"previous_employer_year": {
-						"type": "integer",
-						"minimum": 1900,
-						"title": "Prior 2316 tax year",
-						"description": "Calendar cash year of reported taxable compensation and withholding; stale prior-year values are excluded."
 					},
 					"statutory": {
 						"type": "object",
@@ -6780,13 +6699,11 @@
 								"properties": {
 									"covered_before_60": {
 										"type": "boolean",
-										"default": false,
 										"title": "Covered before age 60",
 										"description": "SSS standing election (RA 11199 s.9(a)), an override: coverage past sixty is derived from the employment — hired before sixty, or an SSS charge on this payroll in the twelve months before; set this when the member was first covered before sixty through an earlier employer. Nothing is charged from sixty-five (s.12-B)."
 									},
 									"exempt_by_totalisation": {
 										"type": "boolean",
-										"default": false,
 										"title": "Treaty exempt",
 										"description": "SSS standing election: a foreign employee covered by their own system under a Philippine bilateral social security agreement."
 									},
@@ -6804,7 +6721,6 @@
 								"properties": {
 									"treaty_exempt": {
 										"type": "boolean",
-										"default": false,
 										"title": "Tax-treaty exempt",
 										"description": "A resident or non-resident alien whom an applicable Philippine tax treaty relieves from withholding on this compensation or fee."
 									}
@@ -6868,34 +6784,18 @@
 						"description": "RA 12063 (Enterprise-Based Education and Training Framework Act) s.4: the programme an INTERN or APPRENTICE contract is enrolled in — general training (an allowance, no wage floor, s.13(a)), apprenticeship (75% of the floor, s.13(b)), upskilling (the full wage, s.12)."
 					},
 					"mine_worker": {
-						"type": "string",
-						"enum": ["UNDERGROUND", "SURFACE"],
-						"title": "Mine worker",
-						"description": "RA 8558 / RA 10757: retirement from fifty, compulsory at sixty."
-					},
-					"wage_payment_place": {
-						"type": "string",
-						"enum": [
-							"AT_OR_NEAR_WORKPLACE",
-							"ELSEWHERE_EMERGENCY",
-							"ELSEWHERE_FREE_TRANSPORT",
-							"ELSEWHERE_ANALOGOUS",
-							"BAR_CLUB_OR_GAMING_PLACE"
-						],
-						"title": "Wage payment place",
-						"description": "Omnibus Rules Book III Rule VIII s.4: at or near the place of undertaking; elsewhere only when peace and order or a calamity prevents it, the employer gives free transport both ways, or in analogous circumstances (the collecting time is hours worked); never in a bar, club, drinking, massage, dance or gaming place unless the employee works there."
-					},
-					"employed_at_payment_place": {
 						"type": "boolean",
-						"title": "Works at payment venue",
-						"description": "Omnibus Rules Book III Rule VIII s.4(d): the exception for persons employed in those places."
+						"title": "Mine worker",
+						"description": "Underground or on the surface: may retire from fifty and must at sixty (RA 8558, RA 10757)."
 					},
 					"solo_parent": {
 						"type": "boolean",
+						"title": "Solo parent",
 						"description": "A solo parent who presented a valid Solo Parent ID card (RA 8972 as amended by RA 11861 ss.8, 15, 20): solo parent leave and the extra 15 days of maternity leave read it. Absent means not a solo parent."
 					},
 					"termination_cause": {
 						"type": "string",
+						"title": "Authorised cause",
 						"enum": [
 							"LABOR_SAVING_DEVICES",
 							"REDUNDANCY",
@@ -6909,20 +6809,6 @@
 							"SUSPENSION_OVER_SIX_MONTHS"
 						],
 						"description": "Labor Code arts.298–299 and DOLE Handbook 2024 ch.14 §C: the authorised cause. Labour-saving devices, redundancy and an impossible reinstatement pay a month a year; retrenchment, a closure not due to serious losses, disease, a security guard without assignment for six months (DO 150-16) and a contractor’s worker without assignment for three months (DO 174-17 s.13) half a month a year, at least a month; a closure due to serious losses pays none. A bona fide suspension of operations past six months (art.301; DO 215-20) is retrenchment pay, half a month a year."
-					},
-					"kasambahay_unjust_dismissal": {
-						"type": "boolean",
-						"description": "RA 10361 s.32: fifteen days’ pay as indemnity."
-					},
-					"kasambahay_unjustified_departure": {
-						"type": "boolean",
-						"description": "RA 10361 s.32: up to fifteen days’ unpaid salary forfeited."
-					},
-					"just_cause_dismissal": {
-						"type": "boolean",
-						"default": false,
-						"title": "Dismissed for a just cause",
-						"description": "Labor Code art.297 and DOLE Department Order 147-15 s.5.1: a dismissal for serious misconduct, willful disobedience, gross and habitual neglect, fraud or willful breach of trust, loss of confidence, commission of a crime, or an analogous cause. Raises the twin-notice reminder; it does not by itself prove that due process was observed."
 					}
 				}
 			},
@@ -8401,7 +8287,7 @@
 							"title": "Revenue Regulations 11-2018",
 							"locator": "s.2.79(B)(5)(b)",
 							"url": "https://bir-cdn.bir.gov.ph/local/pdf/RR%20No.%2011-2018.pdf",
-							"quote": "Cash basis. The year is read from `ctx.balances`, the tax year's checkpoint and scheme totals before this run, plus this run. A previous employer's Form 2316 figures count when `previous_employer_year` is this year or unrecorded.",
+							"quote": "Cash basis. The year is read from `ctx.balances`, the tax year's checkpoint and scheme totals before this run, plus this run. A previous employer's Form 2316 figures count in the year the person was hired.",
 							"effective_from": "2026-01-06"
 						},
 						{

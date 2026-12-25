@@ -6,7 +6,7 @@ import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { EMPLOYMENT, ENTITY, packTerms, pack, query, uuid, workspace } from '../kit.ts';
 
-const owned = { entity_id: ENTITY, employment_id: EMPLOYMENT };
+const owned = { employment_id: EMPLOYMENT };
 const seed = {
 	...pack('MY', 'Asia/Kuala_Lumpur', packTerms(3000), {}, [], []),
 	leave_catalog_entry: [{ ...owned, id: uuid(500), catalog_code: 'ANNUAL_LEAVE' }],
@@ -46,7 +46,15 @@ const seed = {
 			opened_on: '2026-10-05'
 		}
 	],
-	work_event: [{ ...owned, id: uuid(505), catalog_code: 'EMPLOYER_SHUTDOWN', from: '2026-10-05' }]
+	work_event: [
+		{
+			...owned,
+			entity_id: ENTITY,
+			id: uuid(505),
+			catalog_code: 'EMPLOYER_SHUTDOWN',
+			from: '2026-10-05'
+		}
+	]
 };
 
 it.live("finds every kind of entry by the person's name", () =>

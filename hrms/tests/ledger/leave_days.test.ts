@@ -153,7 +153,6 @@ const counted = (() => {
 })();
 const ask = (date: string) =>
 	leaveCreate({
-		entity_id: ENTITY,
 		employment_id: idOf('employment', EMPLOYMENT),
 		catalog_code: 'ANNUAL_LEAVE',
 		days: wholeDays(date)
@@ -342,7 +341,6 @@ describe('what the leave form asks the server before it saves', () => {
 							by.act({
 								'leave_catalog_entry.create': [
 									leaveCreate({
-										entity_id: ENTITY,
 										employment_id: idOf('employment', EMPLOYMENT),
 										catalog_code: 'ANNUAL_LEAVE',
 										days
@@ -365,7 +363,6 @@ describe('what the leave form asks the server before it saves', () => {
 					hr.act({
 						'leave_catalog_entry.create': [
 							leaveCreate({
-								entity_id: ENTITY,
 								employment_id: idOf('employment', EMPLOYMENT),
 								catalog_code: 'ANNUAL_LEAVE',
 								days: wholeDays(...dates)
@@ -439,7 +436,6 @@ describe('what the leave form asks the server before it saves', () => {
 			};
 			const entry = (employment: Id<'employment'>, ...dates: readonly string[]) =>
 				leaveCreate({
-					entity_id: ENTITY,
 					employment_id: employment,
 					catalog_code: 'ANNUAL_LEAVE',
 					days: wholeDays(...dates)

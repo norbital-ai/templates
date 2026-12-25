@@ -135,11 +135,11 @@ export default automation({
 				limit: 10000
 			}
 		});
-		const own = { company: home, ...(yield* taxYear(ctx.query, home.id, rules, year)) };
+		const own = { company: home, ...(yield* taxYear(ctx.query, home, rules, year)) };
 		const years =
 			peer === undefined
 				? [own]
-				: [own, { company: peer, ...(yield* taxYear(ctx.query, peer.id, rules, year)) }];
+				: [own, { company: peer, ...(yield* taxYear(ctx.query, peer, rules, year)) }];
 		const tasksOf = (company: Company) => tasks.rows.filter((one) => one.entity_id === company.id);
 		// a company's side on a task's details: its partner's, on those of the partner's first task
 		const side = (

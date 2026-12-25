@@ -30,13 +30,11 @@ import {
 export interface CalculatedPayslip {
 	readonly employee_id: string;
 	readonly employment_id: string;
-	readonly entity_id: string;
 	readonly basic_earnings: number;
 	readonly gross_earnings: number;
 	readonly net_pay: number;
 	readonly total_deductions: number;
 	readonly employer_cost: number;
-	readonly period: string;
 	readonly employee_statutory: number;
 	readonly tax_withheld: number;
 	readonly breakdown: PayslipBreakdown;

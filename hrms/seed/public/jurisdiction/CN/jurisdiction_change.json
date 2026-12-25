@@ -237,8 +237,43 @@
 					"eligibility": "// 财税〔2018〕164号 五(三); 国税发〔1999〕58号: eligibility gate.\nreturn !['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', 'EMPLOYEE')) && ctx.entry.quantity > 0;",
 					"conversion": "return ctx.entry.quantity;"
 				},
+				"EQUITY_INCENTIVE": {
+					"description": "The gain from an equity incentive of a listed company (股票期权、股票增值权、限制性股票、股权奖励) that meets 公告2023年第25号: its value when it is taxed less what the person paid, at the amount entered. No cash is paid; IIT_EQUITY_INCENTIVE is withheld from the month's pay. For a non-resident, enter the part earned by work in China. A plan outside the notice is not entered here.",
+					"lookup": {
+						"accounts": [
+							{
+								"account": "statutory",
+								"code": "EQUITY_INCENTIVE.employer",
+								"measure": "paid",
+								"operation": "ADD"
+							},
+							{
+								"account": "statutory",
+								"code": "EQUITY_INCENTIVE.employer",
+								"measure": "paid",
+								"operation": "ADD",
+								"period": "MONTH"
+							}
+						]
+					},
+					"references": [
+						{
+							"title": "财政部 税务总局公告2023年第25号: 上市公司股权激励",
+							"locator": "一、二、三",
+							"url": "https://fgk.chinatax.gov.cn/zcfgk/c102416/c5211082/content.html",
+							"quote": "居民个人取得股票期权、股票增值权、限制性股票、股权奖励等股权激励…不并入当年综合所得，全额单独适用综合所得税率表…一个纳税年度内取得两次以上（含两次）股权激励的，应合并…本公告执行至2027年12月31日。",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"off_cycle_eligible": false,
+					"subtotal": "NET",
+					"direction": "ADD",
+					"party": "EMPLOYER",
+					"eligibility": "// 公告2023年第25号 第一条: shares given to someone in employment.\nreturn !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) && ctx.entry.quantity > 0;",
+					"conversion": "return ctx.entry.quantity;"
+				},
 				"NON_COMPETE_COMPENSATION": {
-					"description": "Monthly post-termination non-compete compensation (max 2 years), taxable as salary income (劳动合同法 arts.23-24; 个人所得税法实施条例 art.6).",
+					"description": "Monthly post-termination non-compete compensation (max 2 years), taxable as salary income (劳动合同法 arts.23-24; 个人所得税法实施条例 art.6). Date each payment on the last day of service: the next payroll of their pay group pays it.",
 					"lookup": {
 						"max_years": 2
 					},
@@ -1514,12 +1549,12 @@
 				"ORDINARY_WAGES": {
 					"name": "Ordinary wages (正常工资)",
 					"previous": "PAID_BASIC",
-					"balance_window": "YEAR"
+					"balance_window": "MONTH"
 				},
 				"ANNUAL_BONUS_WAGES": {
 					"name": "Annual one-time bonus (全年一次性奖金)",
 					"previous": "ORDINARY_WAGES",
-					"balance_window": "YEAR"
+					"balance_window": "MONTH"
 				},
 				"ADDITIONAL_WAGES": {
 					"name": "Additional wages (含奖金的工资总额)",
@@ -1595,7 +1630,7 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"eligibility": "// 工资支付暂行规定 第十三条第三款: Overtime beyond the approved comprehensive-hours review, paid at the statutory multiplier.\nconst review = get(\n\tctx.subject.employment.statutory_parameters,\n\t'comprehensive_overtime_review',\n\tnull\n);\nconst from = ctx.run.salary_coverage.from;\nconst to = ctx.run.salary_coverage.to;\nconst terms = ctx.subject.employment.terms;\nif (get(terms, 'statutory_work_category', '') !== 'COMPREHENSIVE') return false;\nif (['PART_TIME', 'CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', 'EMPLOYEE'))) return false;\nif (review == null) return false;\nif (review.month !== from.slice(0, 7)) return false;\nif (review.reference === '') return false;\nif (!(review.settlement_on >= from)) return false;\nif (!(review.settlement_on <= to)) return false;\nreturn Number(review.excess_nonholiday_hours) > 0;",
+					"eligibility": "// 工资支付暂行规定 第十三条第三款: Overtime beyond the approved comprehensive-hours review, paid at the statutory multiplier.\nconst review = get(\n\tctx.subject.employment.statutory_parameters,\n\t'comprehensive_overtime_review',\n\tnull\n);\nconst from = ctx.run.salary_coverage.from;\nconst to = ctx.run.salary_coverage.to;\nconst terms = ctx.subject.employment.terms;\nif (get(terms, 'statutory_work_category', '') !== 'COMPREHENSIVE') return false;\nif (['PART_TIME', 'CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', 'EMPLOYEE'))) return false;\nif (review == null) return false;\nif (!(review.settlement_on >= from)) return false;\nif (!(review.settlement_on <= to)) return false;\nreturn Number(review.excess_nonholiday_hours) > 0;",
 					"conversion": "// 工资支付暂行规定 第十三条第三款: Overtime beyond the approved comprehensive-hours review, paid at the statutory multiplier.\nconst review = get(\n\tctx.subject.employment.statutory_parameters,\n\t'comprehensive_overtime_review',\n\tnull\n);\nreturn Number(review.excess_nonholiday_hours) * ctx.lookup.multiplier * ctx.hour_rate;",
 					"direction": "ADD",
 					"subtotal": "ORDINARY_WAGES",
@@ -2386,7 +2421,8 @@
 							"personal_pension_annual": 12000,
 							"qualification_annual": 3600,
 							"commercial_health": 200,
-							"annuity_share": 0.04
+							"annuity_share": 0.04,
+							"fee_share": 0.2
 						},
 						"deductible_schemes": [
 							"PENSION",
@@ -2405,6 +2441,13 @@
 							"locator": "第六条、第七条、第九条",
 							"url": "https://www.gov.cn/gongbao/content/2019/content_5386991.htm",
 							"quote": "Wages are withheld on the year to date: income less 5,000 yuan for each month worked, contributions, and the special additional and other deductions added up month by month, less the tax already withheld.",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "个人所得税法实施条例 第二十四条: 工资、薪金在支付时预扣税款, 归入支付的月份",
+							"locator": "第二十四条",
+							"url": "https://www.gov.cn/zhengce/content/2018-12/22/content_5351177.htm",
+							"quote": "扣缴义务人向个人支付应税款项时，应当依照个人所得税法规定预扣或者代扣税款",
 							"effective_from": "2025-12-01"
 						},
 						{
@@ -2427,9 +2470,24 @@
 							"url": "https://www.gov.cn/zhengce/zhengceku/202308/content_6900701.htm",
 							"quote": "To 2027-12-31 a resident foreigner chooses the exempt allowances or the special additional deductions, not both, for the whole year.",
 							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "国家税务总局公告2020年第13号 第二条; 官方解读 三: 实习学生劳务报酬累计预扣法",
+							"locator": "第二条",
+							"url": "https://fgk.chinatax.gov.cn/zcfgk/c100015/c5193926/content.html",
+							"quote": "正在接受全日制学历教育的学生因实习取得劳务报酬所得的，扣缴义务人预扣预缴个人所得税时，可按照…累计预扣法计算并预扣预缴税款…累计减除费用按照5000元/月乘以纳税人在本单位开始实习月份起至本月的实习月份数计算。",
+							"effective_from": "2020-07-01"
+						},
+						{
+							"title": "国家税务总局公告2020年第19号",
+							"locator": "第一条",
+							"url": "https://fgk.chinatax.gov.cn/zcfgk/c100012/c5194953/content.html",
+							"quote": "对上一完整纳税年度内每月均在同一单位预扣预缴工资、薪金所得个人所得税且全年工资、薪金收入不超过6万元的居民个人，扣缴义务人在预扣预缴本年度工资、薪金所得个人所得税时，累计减除费用自1月份起直接按照全年6万元计算扣除。",
+							"effective_from": "2025-12-01"
 						}
 					],
 					"kind": "TAX",
+					"assessed": "PAID",
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
 					"eligibility": "// a fee bears IIT_SERVICE_FEE\nreturn !['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', 'EMPLOYEE'));",
@@ -2441,7 +2499,7 @@
 						"HPF",
 						"HPF_SUPPLEMENTARY"
 					],
-					"employee_amount": "// 个人所得税法 第六条、第十一条; 国家税务总局公告2018年第61号 第六条; 财税〔2013〕103号 第一条; 公告2022年第34号\nconst facts = get(ctx.subject.employment, 'statutory_parameters', {});\nconst elections = get(facts, 'statutory.IIT', {});\nconst term = facts;\nconst paidOn = get(ctx.run, 'pay_date', ctx.run.salary_coverage.to);\nconst year = paidOn.slice(0, 4);\nconst paidMonth = paidOn.slice(0, 7);\nconst d = ctx.lookup.deductions;\nconst residency = get(ctx.subject.employment, 'terms.residency_status', 'RESIDENT');\nconst now = (code) => Number(get(ctx.subtotals, code, 0));\nconst ytd = (code) => Number(get(ctx.balances, 'ytd.' + code, 0));\nconst schemes = get(ctx.balances, 'statutory_contribution', {});\nconst paid = (code) => (Object.hasOwn(schemes, code + '.employee') ? Number(schemes[code + '.employee']) : 0);\nconst tax_bracket = (rows, value) => {\n\tconst row = rows.find((item) => item.up_to == null || value <= item.up_to);\n\treturn row == null ? 0 : Math.max(0, value * Number(row.rate) - Number(row.quick));\n};\n// 财政部 税务总局公告2023年第29号: foreign allowances exempt instead of special additional deductions, never both\nconst foreignExempt = get(elections, 'foreign_allowance_exemption', false) === true && ctx.lookup.foreign_exemption_active !== false;\nconst annualBonus = (read) => read('ANNUAL_BONUS_WAGES') - read('ORDINARY_WAGES');\nconst taxed = (read) => read(foreignExempt ? 'ADDITIONAL_WAGES' : 'FOREIGN_ALLOWANCES');\n// 国税发〔2005〕9号 第三条; 财税〔2018〕164号 第一条; 公告2019年第35号: separate bonus tax once per calendar year only\nconst bonusAllowed = ctx.lookup.annual_bonus_separate_active !== false;\nconst separate = bonusAllowed && get(elections, 'annual_bonus_separate', false) === true && paid('IIT_ANNUAL_BONUS') === 0 && annualBonus(now) > 0;\nconst wages = taxed(now) - (separate ? annualBonus(now) : 0);\nif (residency === 'NON_RESIDENT') {\n\tconst share = Number(get(facts, 'china_workday_share', 1));\n\t// 个人所得税法 第六条第一款第二项: non-resident monthly withholding\n\tconst month = get(ctx, 'balances.month', {});\n\tconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\n\tconst coverage = ctx.run.salary_coverage;\n\tconst wholeMonth = String(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\n\tconst splitRun = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\n\tconst before = (code) => (splitRun ? 0 : heldIn(code));\n\tconst priorBonus = paid('IIT_ANNUAL_BONUS') > 0 ? before('ANNUAL_BONUS_WAGES') - before('ORDINARY_WAGES') : 0;\n\tconst income = wages + Math.max(0, before(foreignExempt ? 'ADDITIONAL_WAGES' : 'FOREIGN_ALLOWANCES') - priorBonus);\n\treturn tax_bracket(ctx.lookup.monthly_ladder, Math.max(0, income * share - d.monthly_standard)) - before('IIT.employee');\n}\nconst split = (flag) => (flag === true ? d.shared_share : 1);\nconst housing =\n\tget(elections, 'housing_loan_interest', false) === true ? d.housing_loan :\n\tget(elections, 'housing_rent', false) === true ? d.housing_rent :\n\t0;\nconst special =\n\tNumber(get(elections, 'children_education_children', 0)) * d.child_education * split(get(elections, 'children_education_split', false)) +\n\tNumber(get(elections, 'infant_care_children', 0)) * d.infant_care * split(get(elections, 'infant_care_split', false)) +\n\t(get(elections, 'continuing_education_degree', false) === true ? d.continuing_education : 0) +\n\thousing +\n\t(get(elections, 'elderly_support_only_child', false) === true\n\t\t? d.elderly_sole\n\t\t: Math.min(Number(get(elections, 'elderly_support_monthly', 0)), d.elderly_shared));\nconst ordinary = now('ORDINARY_WAGES');\nconst regionCode = get(ctx.subject.employer, 'statutory_parameters.region', '');\nconst avgCap = first((ctx.lookup.average_wage_cap || []).filter((row) => row.code === regionCode));\n// 财税〔2013〕103号 第一条第(二)项: employee annuity deductible up to 4% of wage base capped at 300% of local prior-year avg wage\nconst rawAnnuityBase = Number(get(term, 'si_contribution_base', null) != null ? term.si_contribution_base : ordinary);\nconst annuityBase = avgCap != null ? Math.min(rawAnnuityBase, Number(avgCap.monthly)) : rawAnnuityBase;\nconst other =\n\tMath.min(Number(get(elections, 'commercial_health_monthly', 0)), d.commercial_health) +\n\tMath.min(Number(get(elections, 'annuity_employee_monthly', 0)), d.annuity_share * Math.max(0, annuityBase));\nconst additional = (foreignExempt ? 0 : special) + other;\nconst contributions = sum(ctx.lookup.deductible_schemes.map((code) => get(ctx.statutory, code + '.employee', 0)));\nconst total = (rows, field) => rows.reduce((acc, row) => acc + Number(get(row, field, 0)), 0);\nconst priorIncome = taxed(ytd) - (paid('IIT_ANNUAL_BONUS') > 0 ? annualBonus(ytd) : 0);\nconst priorContributions = sum(ctx.lookup.deductible_schemes.map(paid));\nconst start = get(ctx.subject.employment, 'employment_started_on', get(ctx.subject.employment, 'effective_range.from', year + '-01-01'));\nconst from = start > year + '-01-01' ? start : year + '-01-01';\nconst months = Math.max(1, calendar_completed_months(month_start(from), paidOn) + 1);\nconst declaredPrior = get(term, 'prior_employment', []);\nconst sameAgent = (Array.isArray(declaredPrior) ? declaredPrior : []).filter(\n\t(row) => Number(get(row, 'tax_year', 0)) === Number(year) && get(row, 'same_withholding_agent', false) === true\n);\nconst elapsedMonths = Number(paidOn.slice(5, 7));\nconst periods = Math.min(elapsedMonths, months + total(sameAgent, 'months'));\n// 公告2020年第13号: first job in year deducts 5000 x elapsed months of year\nconst standardMonths = get(elections, 'first_job_in_year', false) === true ? Math.max(periods, elapsedMonths) : periods;\n// 公告2018年第61号 第六条: the deductions of each month added up\nconst differed = get(elections, 'deductions_in_other_months', []);\nlet deducted = 0;\nfor (let i = 0; i < periods; i += 1) {\n\tconst month = String(add_months(month_start(paidOn), -i)).slice(0, 7);\n\tconst row = differed.find((one) => one.from <= month && month <= one.to);\n\tdeducted += row == null ? additional : row.monthly_amount;\n}\nconst standard = get(elections, 'prior_year_60000', false) === true ? d.annual_standard : d.monthly_standard * standardMonths;\n// 国家税务总局公告2018年第61号 第六条; 公告2022年第34号: YTD cumulative personal-pension (<=12000) & qualification (3600) relief carries through every subsequent month of the tax year\nconst review = get(elections, 'receipt_deduction_review', null);\nlet annual = 0;\nif (review != null && String(get(review, 'month', '')).slice(0, 4) === year && String(get(review, 'month', '')) <= paidMonth) {\n\tannual = Math.min(d.personal_pension_annual, Number(get(review, 'personal_pension_paid_ytd', 0)));\n\tif (!foreignExempt && Math.trunc(Number(get(review, 'qualification_year', 0))) === Math.trunc(Number(year)))\n\t\tannual += d.qualification_annual;\n}\nconst cumulative = Math.max(\n\t0,\n\tpriorIncome +\n\t\ttotal(sameAgent, 'gross_income') +\n\t\twages -\n\t\tpriorContributions -\n\t\ttotal(sameAgent, 'employee_social_contributions') -\n\t\tcontributions -\n\t\tstandard -\n\t\tdeducted -\n\t\tannual\n);\nreturn tax_bracket(ctx.lookup.annual_ladder, cumulative) - paid('IIT') - total(sameAgent, 'iit_withheld');",
+					"employee_amount": "// 个人所得税法 第六条、第十一条; 实施条例 第二十四条; 国家税务总局公告2018年第61号 第六条; 财税〔2013〕103号 第一条; 公告2022年第34号\nconst facts = get(ctx.subject.employment, 'statutory_parameters', {});\nconst elections = get(facts, 'statutory.IIT', {});\nconst term = facts;\nconst paidOn = get(ctx.run, 'pay_date', ctx.run.salary_coverage.to);\nconst year = paidOn.slice(0, 4);\nconst paidMonth = paidOn.slice(0, 7);\nconst d = ctx.lookup.deductions;\nconst residency = get(ctx.subject.employment, 'terms.residency_status', 'RESIDENT');\nconst now = (code) => Number(get(ctx.subtotals, code, 0));\nconst ytd = (code) => Number(get(ctx.balances, 'ytd.' + code, 0));\nconst schemes = get(ctx.balances, 'statutory_contribution', {});\nconst paid = (code) => (Object.hasOwn(schemes, code + '.employee') ? Number(schemes[code + '.employee']) : 0);\nconst tax_bracket = (rows, value) => {\n\tconst row = rows.find((item) => item.up_to == null || value <= item.up_to);\n\treturn row == null ? 0 : Math.max(0, value * Number(row.rate) - Number(row.quick));\n};\n// 财政部 税务总局公告2023年第29号: foreign allowances exempt instead of special additional deductions, never both\nconst foreignExempt = get(elections, 'foreign_allowance_exemption', false) === true && ctx.lookup.foreign_exemption_active !== false;\nconst annualBonus = (read) => read('ANNUAL_BONUS_WAGES') - read('ORDINARY_WAGES');\n// 个人所得税法 第六条第二款; 公告2020年第13号 第二条: a student intern's pay is a fee (劳务报酬), 20% off, withheld cumulatively\nconst intern = get(ctx.subject.employment, 'engagement', '') === 'INTERN';\nconst taxed = (read) => read(foreignExempt ? 'ADDITIONAL_WAGES' : 'FOREIGN_ALLOWANCES') * (intern ? 1 - d.fee_share : 1);\nconst month = get(ctx.balances, 'month', {});\nconst heldIn = (at, code) => (Object.hasOwn(month, at + '.' + code) ? Number(month[at + '.' + code]) : 0);\n// 国税发〔2005〕9号 第三条; 财税〔2018〕164号 第一条; 公告2019年第35号: the bonus of one month a calendar year is taxed on its own\nconst bonusMonth = Object.keys(month)\n\t.filter((key) => key.startsWith(year) && key.endsWith('.IIT_ANNUAL_BONUS.employee') && month[key] > 0)\n\t.map((key) => key.slice(0, 7))[0];\nconst apart = bonusMonth === undefined ? 0 : annualBonus((code) => heldIn(bonusMonth, code));\nconst bonusAllowed = ctx.lookup.annual_bonus_separate_active !== false;\nconst separate = bonusAllowed && get(elections, 'annual_bonus_separate', false) === true && (bonusMonth === undefined || bonusMonth === paidMonth) && apart + annualBonus(now) > 0;\nconst wages = taxed(now) - (separate ? annualBonus(now) : 0);\nif (residency === 'NON_RESIDENT') {\n\tconst share = Number(get(facts, 'china_workday_share', 1));\n\t// 个人所得税法 第六条第一款第二项: non-resident monthly withholding\n\tconst coverage = ctx.run.salary_coverage;\n\tconst wholeMonth = String(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\n\tconst splitRun = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn(paidMonth, 'BASIC') > 0;\n\tconst before = (code) => (splitRun ? 0 : heldIn(paidMonth, code));\n\tconst priorBonus = bonusMonth === paidMonth ? annualBonus(before) : 0;\n\tconst income = wages + Math.max(0, before(foreignExempt ? 'ADDITIONAL_WAGES' : 'FOREIGN_ALLOWANCES') - priorBonus);\n\treturn tax_bracket(ctx.lookup.monthly_ladder, Math.max(0, income * share - (intern ? 0 : d.monthly_standard))) - before('IIT.employee');\n}\nconst split = (flag) => (flag === true ? d.shared_share : 1);\nconst housing =\n\tget(elections, 'housing_loan_interest', false) === true ? d.housing_loan :\n\tget(elections, 'housing_rent', false) === true ? d.housing_rent :\n\t0;\nconst special =\n\tNumber(get(elections, 'children_education_children', 0)) * d.child_education * split(get(elections, 'children_education_split', false)) +\n\tNumber(get(elections, 'infant_care_children', 0)) * d.infant_care * split(get(elections, 'infant_care_split', false)) +\n\t(get(elections, 'continuing_education_degree', false) === true ? d.continuing_education : 0) +\n\thousing +\n\t(get(elections, 'elderly_support_only_child', false) === true\n\t\t? d.elderly_sole\n\t\t: Math.min(Number(get(elections, 'elderly_support_monthly', 0)), d.elderly_shared));\nconst ordinary = now('ORDINARY_WAGES') - Number(get(ctx.back_pay, 'ORDINARY_WAGES', 0));\nconst regionCode = get(ctx.subject.employer, 'statutory_parameters.region', '');\nconst avgCap = first((ctx.lookup.average_wage_cap || []).filter((row) => row.code === regionCode));\n// 财税〔2013〕103号 第一条第(二)项: employee annuity deductible up to 4% of wage base capped at 300% of local prior-year avg wage\nconst rawAnnuityBase = Number(get(term, 'si_contribution_base', null) != null ? term.si_contribution_base : ordinary);\nconst annuityBase = avgCap != null ? Math.min(rawAnnuityBase, Number(avgCap.monthly)) : rawAnnuityBase;\nconst other =\n\tMath.min(Number(get(elections, 'commercial_health_monthly', 0)), d.commercial_health) +\n\tMath.min(Number(get(elections, 'annuity_employee_monthly', 0)), d.annuity_share * Math.max(0, annuityBase));\nconst additional = (foreignExempt ? 0 : special) + other;\nconst contributions = sum(ctx.lookup.deductible_schemes.map((code) => get(ctx.statutory, code + '.employee', 0)));\nconst total = (rows, field) => rows.reduce((acc, row) => acc + Number(get(row, field, 0)), 0);\nconst priorIncome = taxed(ytd) - apart;\nconst priorContributions = sum(ctx.lookup.deductible_schemes.map(paid));\nconst start = get(ctx.subject.employment, 'employment_started_on', get(ctx.subject.employment, 'effective_range.from', year + '-01-01'));\nconst from = start > year + '-01-01' ? start : year + '-01-01';\nconst months = Math.max(1, calendar_completed_months(month_start(from), paidOn) + 1);\nconst declaredPrior = get(term, 'prior_employment', []);\nconst sameAgent = (Array.isArray(declaredPrior) ? declaredPrior : []).filter(\n\t(row) => Number(get(row, 'tax_year', 0)) === Number(year)\n);\nconst elapsedMonths = Number(paidOn.slice(5, 7));\nconst periods = Math.min(elapsedMonths, months + total(sameAgent, 'months'));\n// 公告2020年第13号: first job in year deducts 5000 x elapsed months of year\nconst standardMonths = get(elections, 'first_job_in_year', false) === true ? Math.max(periods, elapsedMonths) : periods;\n// 公告2018年第61号 第六条: the deductions of each month added up\nconst differed = get(elections, 'deductions_in_other_months', []);\nlet deducted = 0;\nfor (let i = 0; i < periods; i += 1) {\n\tconst month = String(add_months(month_start(paidOn), -i)).slice(0, 7);\n\tconst row = differed.find((one) => one.from <= month && month <= one.to);\n\tdeducted += row == null ? additional : row.monthly_amount;\n}\n// 公告2020年第19号 第一条: here through every month of last year and paid 60,000 or less in all, the year's deduction counts from January\nconst last = String(Number(year) - 1);\nconst lastRows = declaredPrior.filter((row) => row.tax_year === Number(last));\nconst lastSlips = Number(get(ctx.balances, 'years.' + last + '.FOREIGN_ALLOWANCES', 0));\nconst stint = ctx.subject.employment.effective_range;\nconst wholeYear =\n\tstint.from < last + '-02-01' &&\n\t(stint.to == null || stint.to >= last + '-12-01') &&\n\t(lastSlips > 0 || total(lastRows, 'months') === 12) &&\n\tlastSlips + total(lastRows, 'gross_income') <= d.annual_standard;\nconst standard = wholeYear ? d.annual_standard : d.monthly_standard * standardMonths;\n// 国家税务总局公告2018年第61号 第六条; 公告2022年第34号: YTD cumulative personal-pension (<=12000) & qualification (3600) relief carries through every subsequent month of the tax year\nconst review = get(elections, 'receipt_deduction_review', null);\nlet annual = 0;\nif (review != null && String(get(review, 'month', '')).slice(0, 4) === year && String(get(review, 'month', '')) <= paidMonth) {\n\tannual = Math.min(d.personal_pension_annual, Number(get(review, 'personal_pension_paid_ytd', 0)));\n\tif (!foreignExempt && Math.trunc(Number(get(review, 'qualification_year', 0))) === Math.trunc(Number(year)))\n\t\tannual += d.qualification_annual;\n}\nconst cumulative = Math.max(\n\t0,\n\tpriorIncome +\n\t\ttotal(sameAgent, 'gross_income') +\n\t\twages -\n\t\tpriorContributions -\n\t\ttotal(sameAgent, 'employee_social_contributions') -\n\t\tcontributions -\n\t\tstandard -\n\t\tdeducted -\n\t\tannual\n);\nreturn tax_bracket(ctx.lookup.annual_ladder, cumulative) - paid('IIT') - total(sameAgent, 'iit_withheld');",
 					"employer_amount": "\treturn 0;",
 					"balance_window": "MONTH",
 					"description": "Employee income tax withheld from the month’s taxable wages."
@@ -2460,17 +2518,20 @@
 						}
 					],
 					"kind": "TAX",
+					"assessed": "PAID",
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
-					"eligibility": "// 国税发〔2005〕9号 第三条; 财税〔2018〕164号 第一条; 公告2019年第35号: separate bonus tax once per calendar year\nif (ctx.lookup.annual_bonus_separate_active === false) return false;\nconst elections = get(ctx.subject.employment, 'statutory_parameters.statutory.IIT', {});\nif (get(elections, 'annual_bonus_separate', false) !== true) return false;\nconst schemes = get(ctx.balances, 'statutory_contribution', {});\nconst paid = Object.hasOwn(schemes, 'IIT_ANNUAL_BONUS.employee') ? Number(schemes['IIT_ANNUAL_BONUS.employee']) : 0;\nif (paid > 0) return false;\nreturn Number(get(ctx.subtotals, 'ANNUAL_BONUS_WAGES', 0)) > Number(get(ctx.subtotals, 'ORDINARY_WAGES', 0));",
+					"eligibility": "// 国税发〔2005〕9号 第三条; 财税〔2018〕164号 第一条; 公告2019年第35号: separate bonus tax in one month of a calendar year\nif (ctx.lookup.annual_bonus_separate_active === false) return false;\nconst elections = get(ctx.subject.employment, 'statutory_parameters.statutory.IIT', {});\nif (get(elections, 'annual_bonus_separate', false) !== true) return false;\nconst schemes = get(ctx.balances, 'statutory_contribution', {});\nconst paid = Object.hasOwn(schemes, 'IIT_ANNUAL_BONUS.employee') ? Number(schemes['IIT_ANNUAL_BONUS.employee']) : 0;\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to)).slice(0, 7);\nconst month = get(ctx.balances, 'month', {});\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nif (paid > heldIn('IIT_ANNUAL_BONUS.employee')) return false;\nreturn heldIn('ANNUAL_BONUS_WAGES') - heldIn('ORDINARY_WAGES') + Number(get(ctx.subtotals, 'ANNUAL_BONUS_WAGES', 0)) - Number(get(ctx.subtotals, 'ORDINARY_WAGES', 0)) > 0;",
 					"depends_on": [],
-					"employee_amount": "// 财税〔2018〕164号 第一条第(一)项 (居民÷12); 公告2019年第35号 第二条、第三条 (非居民÷6×6)\nconst residency = get(ctx.subject.employment, 'terms.residency_status', 'RESIDENT');\nconst now = Math.max(0, Number(get(ctx.subtotals, 'ANNUAL_BONUS_WAGES', 0)) - Number(get(ctx.subtotals, 'ORDINARY_WAGES', 0)));\nif (now <= 0) return 0;\nif (residency === 'NON_RESIDENT') {\n\tconst share = Number(get(ctx.subject.employment, 'statutory_parameters.china_workday_share', 1));\n\tconst part = (now * share) / 6;\n\tconst row = ctx.lookup.monthly_ladder.find((item) => item.up_to == null || part <= item.up_to);\n\treturn row == null ? 0 : Math.max(0, part * Number(row.rate) - Number(row.quick)) * 6;\n}\nconst row = ctx.lookup.monthly_ladder.find((item) => item.up_to == null || now / 12 <= item.up_to);\nreturn row == null ? 0 : Math.max(0, now * Number(row.rate) - Number(row.quick));",
+					"employee_amount": "// 财税〔2018〕164号 第一条第(一)项 (居民÷12); 公告2019年第35号 第二条、第三条 (非居民÷6×6)\nconst residency = get(ctx.subject.employment, 'terms.residency_status', 'RESIDENT');\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to)).slice(0, 7);\nconst month = get(ctx.balances, 'month', {});\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst bonus = heldIn('ANNUAL_BONUS_WAGES') - heldIn('ORDINARY_WAGES') + Number(get(ctx.subtotals, 'ANNUAL_BONUS_WAGES', 0)) - Number(get(ctx.subtotals, 'ORDINARY_WAGES', 0));\nconst held = heldIn('IIT_ANNUAL_BONUS.employee');\nif (residency === 'NON_RESIDENT') {\n\tconst share = Number(get(ctx.subject.employment, 'statutory_parameters.china_workday_share', 1));\n\tconst part = (bonus * share) / 6;\n\tconst row = ctx.lookup.monthly_ladder.find((item) => item.up_to == null || part <= item.up_to);\n\treturn row == null ? 0 : Math.max(0, part * Number(row.rate) - Number(row.quick)) * 6 - held;\n}\nconst row = ctx.lookup.monthly_ladder.find((item) => item.up_to == null || bonus / 12 <= item.up_to);\nreturn row == null ? 0 : Math.max(0, bonus * Number(row.rate) - Number(row.quick)) - held;",
 					"employer_amount": "\treturn 0;",
-					"balance_window": "YEAR",
+					"balance_window": "MONTH",
 					"description": "Tax on the annual bonus, withheld separately from monthly wages."
 				},
 				"IIT_SEVERANCE": {
-					"lookup": {},
+					"lookup": {
+						"below_zero": "REFUND"
+					},
 					"references": [
 						{
 							"title": "财税〔2018〕164号 第五条第(一)项",
@@ -2481,18 +2542,20 @@
 						}
 					],
 					"kind": "TAX",
+					"assessed": "PAID",
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
 					"eligibility": "// 财税〔2018〕164号 第五条第(一)项: Tax on severance paid, withheld separately.\n\treturn Number(get(ctx.subtotals, 'SEVERANCE', 0)) !== Number(get(ctx.subtotals, 'GROSS', 0));",
 					"depends_on": [],
-					"employee_amount": "// 财税〔2018〕164号 第五条第(一)项: Tax on severance paid, withheld separately.\n\tconst code = get(ctx.subject.employer, 'statutory_parameters.region', '');\n\tconst cap = first(ctx.lookup.average_wage_cap.filter((row) => row.code === code));\n\tconst schemes = get(ctx.balances, 'statutory_contribution', {});\n\tconst paid = Object.hasOwn(schemes, 'IIT_SEVERANCE.employee') ? Number(schemes['IIT_SEVERANCE.employee']) : 0;\n\tconst now = Number(get(ctx.subtotals, 'SEVERANCE', 0)) - Number(get(ctx.subtotals, 'GROSS', 0));\n\tconst before = Number(get(ctx.balances, 'ytd.SEVERANCE', 0)) - Number(get(ctx.balances, 'ytd.GROSS', 0));\n\tconst taxable = Math.max(0, before + now - cap.monthly * 12);\n\tconst row = ctx.lookup.annual_ladder.find((item) => item.up_to == null || taxable <= item.up_to);\n\treturn taxable * row.rate - row.quick - paid;",
+					"employee_amount": "// 财税〔2018〕164号 第五条第(一)项: Tax on severance paid, withheld separately.\n\tconst code = get(ctx.subject.employer, 'statutory_parameters.region', '');\n\tconst cap = first(ctx.lookup.average_wage_cap.filter((row) => row.code === code));\n\t// the exemption is one for the exit, whichever years pay it\n\tconst left = String(get(ctx.subject.employment, 'effective_range.to', get(ctx.run, 'pay_date', ctx.run.salary_coverage.to))).slice(0, 4);\n\tconst years = Object.entries(get(ctx.balances, 'years', {})).filter(([year]) => year >= left).map(([, held]) => held);\n\tconst held = (code) => sum(years.map((year) => (Object.hasOwn(year, code) ? Number(year[code]) : 0)));\n\tconst now = Number(get(ctx.subtotals, 'SEVERANCE', 0)) - Number(get(ctx.subtotals, 'GROSS', 0));\n\tconst before = held('SEVERANCE') - held('GROSS');\n\tconst taxable = Math.max(0, before + now - cap.monthly * 12);\n\tconst row = ctx.lookup.annual_ladder.find((item) => item.up_to == null || taxable <= item.up_to);\n\treturn taxable * row.rate - row.quick - held('IIT_SEVERANCE.employee');",
 					"employer_amount": "\treturn 0;",
 					"balance_window": "YEAR",
 					"description": "Tax on severance paid, withheld separately."
 				},
 				"IIT_EARLY_RETIREMENT": {
 					"lookup": {
-						"annual_standard": 60000
+						"annual_standard": 60000,
+						"below_zero": "REFUND"
 					},
 					"references": [
 						{
@@ -2504,18 +2567,20 @@
 						}
 					],
 					"kind": "TAX",
+					"assessed": "PAID",
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
 					"depends_on": [],
 					"balance_window": "YEAR",
 					"description": "Separate IIT on early-retirement lump sum divided by remaining years to statutory retirement age (财税〔2018〕164号 art.5(2)).",
 					"eligibility": "// 财税〔2018〕164号 第五条第(二)项: 提前退休一次性补贴单独计税\nreturn Number(get(ctx.subtotals, 'EARLY_RETIREMENT', 0)) !== Number(get(ctx.subtotals, 'SEVERANCE', 0));",
-					"employee_amount": "// 财税〔2018〕164号 第五条第(二)项: 按办理提前退休手续至法定离退休年龄之间实际年度数平均分摊, 减除60000元/年后适用综合所得税率表\nconst paidOn = get(ctx.run, 'pay_date', ctx.run.salary_coverage.to);\nconst now = Number(get(ctx.subtotals, 'EARLY_RETIREMENT', 0)) - Number(get(ctx.subtotals, 'SEVERANCE', 0));\nconst before = Number(get(ctx.balances, 'ytd.EARLY_RETIREMENT', 0)) - Number(get(ctx.balances, 'ytd.SEVERANCE', 0));\nconst totalLump = Math.max(0, before + now);\nconst schemes = get(ctx.balances, 'statutory_contribution', {});\nconst paid = Object.hasOwn(schemes, 'IIT_EARLY_RETIREMENT.employee') ? Number(schemes['IIT_EARLY_RETIREMENT.employee']) : 0;\nif (totalLump <= 0) return -paid;\nconst born = get(ctx.subject.employment, 'payroll.date_of_birth', null);\nlet years = 1;\nif (born != null && born !== '') {\n\tconst category = get(ctx.subject.employment, 'payroll.gender', null) === 'FEMALE'\n\t\t? get(ctx.subject.employment, 'statutory_parameters.retirement_category', 'FEMALE_50')\n\t\t: 'MALE';\n\tconst retirement = ctx.lookup.retirement.find((row) => row.category === category);\n\tconst deferred = born < retirement.cutoff\n\t\t? 0\n\t\t: Math.min(retirement.max_deferral_months, Math.trunc(calendar_completed_months(retirement.cutoff, month_start(born)) / retirement.birth_months_per_step) + 1);\n\tconst retires = add_months(born, retirement.base_years * 12 + deferred);\n\tyears = Math.max(1, Math.ceil(Math.max(1, calendar_completed_months(paidOn, retires)) / 12));\n}\nconst taxablePerYear = Math.max(0, totalLump / years - ctx.lookup.annual_standard);\nconst row = ctx.lookup.annual_ladder.find((item) => item.up_to == null || taxablePerYear <= item.up_to);\nconst tax = row == null ? 0 : Math.max(0, taxablePerYear * Number(row.rate) - Number(row.quick)) * years;\nreturn tax - paid;",
+					"employee_amount": "// 财税〔2018〕164号 第五条第(二)项: 按办理提前退休手续至法定离退休年龄之间实际年度数平均分摊, 减除60000元/年后适用综合所得税率表\nconst left = get(ctx.subject.employment, 'effective_range.to', get(ctx.run, 'pay_date', ctx.run.salary_coverage.to));\n// one lump sum, whichever years pay it\nconst held = (code) => sum(Object.values(get(ctx.balances, 'years', {})).map((year) => (Object.hasOwn(year, code) ? Number(year[code]) : 0)));\nconst now = Number(get(ctx.subtotals, 'EARLY_RETIREMENT', 0)) - Number(get(ctx.subtotals, 'SEVERANCE', 0));\nconst before = held('EARLY_RETIREMENT') - held('SEVERANCE');\nconst totalLump = Math.max(0, before + now);\nconst paid = held('IIT_EARLY_RETIREMENT.employee');\nif (totalLump <= 0) return -paid;\nconst born = get(ctx.subject.employment, 'payroll.date_of_birth', null);\nlet years = 1;\nif (born != null && born !== '') {\n\tconst category = get(ctx.subject.employment, 'payroll.gender', null) === 'FEMALE'\n\t\t? get(ctx.subject.employment, 'statutory_parameters.retirement_category', 'FEMALE_50')\n\t\t: 'MALE';\n\tconst retirement = ctx.lookup.retirement.find((row) => row.category === category);\n\tconst deferred = born < retirement.cutoff\n\t\t? 0\n\t\t: Math.min(retirement.max_deferral_months, Math.trunc(calendar_completed_months(retirement.cutoff, month_start(born)) / retirement.birth_months_per_step) + 1);\n\tconst retires = add_months(born, retirement.base_years * 12 + deferred);\n\tyears = Math.max(1, Math.ceil(Math.max(1, calendar_completed_months(left, retires)) / 12));\n}\nconst taxablePerYear = Math.max(0, totalLump / years - ctx.lookup.annual_standard);\nconst row = ctx.lookup.annual_ladder.find((item) => item.up_to == null || taxablePerYear <= item.up_to);\nconst tax = row == null ? 0 : Math.max(0, taxablePerYear * Number(row.rate) - Number(row.quick)) * years;\nreturn tax - paid;",
 					"employer_amount": "return 0;"
 				},
 				"IIT_INTERNAL_RETIREMENT": {
 					"lookup": {
-						"monthly_standard": 5000
+						"monthly_standard": 5000,
+						"below_zero": "REFUND"
 					},
 					"references": [
 						{
@@ -2527,17 +2592,48 @@
 						}
 					],
 					"kind": "TAX",
+					"assessed": "PAID",
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
 					"depends_on": ["IIT"],
 					"balance_window": "YEAR",
 					"description": "IIT on internal-retirement lump sum using remaining months to statutory retirement age to find bracket (财税〔2018〕164号 art.5(3)).",
 					"eligibility": "// 财税〔2018〕164号 第五条第(三)项; 国税发〔1999〕58号: 内部退养一次性收入计税\nreturn Number(get(ctx.subtotals, 'INTERNAL_RETIREMENT', 0)) !== Number(get(ctx.subtotals, 'EARLY_RETIREMENT', 0));",
-					"employee_amount": "// 财税〔2018〕164号 第五条第(三)项; 国税发〔1999〕58号: 按离退休剩余月份数平摊确定税率, 并与当月工资合并减除5000元计税\nconst paidOn = get(ctx.run, 'pay_date', ctx.run.salary_coverage.to);\nconst lump = Math.max(0, Number(get(ctx.subtotals, 'INTERNAL_RETIREMENT', 0)) - Number(get(ctx.subtotals, 'EARLY_RETIREMENT', 0)));\nif (lump <= 0) return 0;\nconst born = get(ctx.subject.employment, 'payroll.date_of_birth', null);\nlet months = 1;\nif (born != null && born !== '') {\n\tconst category = get(ctx.subject.employment, 'payroll.gender', null) === 'FEMALE'\n\t\t? get(ctx.subject.employment, 'statutory_parameters.retirement_category', 'FEMALE_50')\n\t\t: 'MALE';\n\tconst retirement = ctx.lookup.retirement.find((row) => row.category === category);\n\tconst deferred = born < retirement.cutoff\n\t\t? 0\n\t\t: Math.min(retirement.max_deferral_months, Math.trunc(calendar_completed_months(retirement.cutoff, month_start(born)) / retirement.birth_months_per_step) + 1);\n\tconst retires = add_months(born, retirement.base_years * 12 + deferred);\n\tmonths = Math.max(1, calendar_completed_months(paidOn, retires));\n}\nconst ordinary = Number(get(ctx.subtotals, 'ORDINARY_WAGES', 0));\nconst probe = Math.max(0, lump / months + ordinary - ctx.lookup.monthly_standard);\nconst row = ctx.lookup.monthly_ladder.find((item) => item.up_to == null || probe <= item.up_to);\nconst totalTax = row == null ? 0 : Math.max(0, (lump + ordinary - ctx.lookup.monthly_standard) * Number(row.rate) - Number(row.quick));\nconst monthIit = Number(get(ctx.statutory, 'IIT.employee', 0));\nreturn Math.max(0, totalTax - monthIit);",
+					"employee_amount": "// 财税〔2018〕164号 第五条第(三)项; 国税发〔1999〕58号: 按离退休剩余月份数平摊确定税率, 并与当月工资合并减除5000元计税\nconst paidOn = get(ctx.run, 'pay_date', ctx.run.salary_coverage.to);\nconst now = Number(get(ctx.subtotals, 'INTERNAL_RETIREMENT', 0)) - Number(get(ctx.subtotals, 'EARLY_RETIREMENT', 0));\n// one lump sum, whichever years pay it\nconst held = (code) => sum(Object.values(get(ctx.balances, 'years', {})).map((year) => (Object.hasOwn(year, code) ? Number(year[code]) : 0)));\nconst before = held('INTERNAL_RETIREMENT') - held('EARLY_RETIREMENT');\nconst born = get(ctx.subject.employment, 'payroll.date_of_birth', null);\nlet months = 1;\nif (born != null && born !== '') {\n\tconst category = get(ctx.subject.employment, 'payroll.gender', null) === 'FEMALE'\n\t\t? get(ctx.subject.employment, 'statutory_parameters.retirement_category', 'FEMALE_50')\n\t\t: 'MALE';\n\tconst retirement = ctx.lookup.retirement.find((row) => row.category === category);\n\tconst deferred = born < retirement.cutoff\n\t\t? 0\n\t\t: Math.min(retirement.max_deferral_months, Math.trunc(calendar_completed_months(retirement.cutoff, month_start(born)) / retirement.birth_months_per_step) + 1);\n\tconst retires = add_months(born, retirement.base_years * 12 + deferred);\n\tmonths = Math.max(1, calendar_completed_months(paidOn, retires));\n}\nconst ordinary = Number(get(ctx.subtotals, 'ORDINARY_WAGES', 0));\nconst taxOn = (lump) => {\n\tconst probe = Math.max(0, lump / months + ordinary - ctx.lookup.monthly_standard);\n\tconst row = ctx.lookup.monthly_ladder.find((item) => item.up_to == null || probe <= item.up_to);\n\treturn Math.max(0, (lump + ordinary - ctx.lookup.monthly_standard) * Number(row.rate) - Number(row.quick));\n};\n// what is paid after the first part bears only what it adds\nif (before > 0) return taxOn(before + now) - taxOn(before);\nreturn Math.max(0, taxOn(now) - Number(get(ctx.statutory, 'IIT.employee', 0)));",
 					"employer_amount": "return 0;"
+				},
+				"IIT_EQUITY_INCENTIVE": {
+					"lookup": {},
+					"references": [
+						{
+							"title": "财政部 税务总局公告2023年第25号: 上市公司股权激励",
+							"locator": "一、二、三",
+							"url": "https://fgk.chinatax.gov.cn/zcfgk/c102416/c5211082/content.html",
+							"quote": "居民个人取得股票期权、股票增值权、限制性股票、股权奖励等股权激励…不并入当年综合所得，全额单独适用综合所得税率表…一个纳税年度内取得两次以上（含两次）股权激励的，应合并…本公告执行至2027年12月31日。",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "财政部 税务总局公告2019年第35号: 非居民个人股权激励所得",
+							"locator": "三(一)",
+							"url": "https://fgk.chinatax.gov.cn/zcfgk/c102416/c5202332/content.html",
+							"quote": "非居民个人一个月内取得股权激励所得，单独…计算当月收入额，不与当月其他工资薪金合并，按6个月分摊计税…不减除费用，适用月度税率表",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"kind": "TAX",
+					"assessed": "PAID",
+					"subtotal": "NET",
+					"employer_cost_subtotal": "NET",
+					"eligibility": "return get(ctx.posted, 'EQUITY_INCENTIVE.employer', 0) > 0 || Object.hasOwn(ctx.balances.statutory_contribution, 'EQUITY_INCENTIVE.employer');",
+					"depends_on": [],
+					"employee_amount": "// 公告2023年第25号 第一条、第二条: a year's gains together, apart from other income, on the annual table.\n// 公告2019年第35号 三(一): a non-resident's over six months on the monthly table, nothing deducted.\nconst held = (balance, code) => (Object.hasOwn(balance, code) ? Number(balance[code]) : 0);\nconst year = ctx.balances.statutory_contribution;\n// an entry is in the balances from its own day; one dated after the pay day is only in the run\nconst inMonth = held(ctx.balances.month, ctx.run.pay_date.slice(0, 7) + '.EQUITY_INCENTIVE.employer');\nconst gains = held(year, 'EQUITY_INCENTIVE.employer') + Math.max(0, get(ctx.posted, 'EQUITY_INCENTIVE.employer', 0) - inMonth);\nconst foreign = get(ctx.subject.employment, 'terms.residency_status', 'RESIDENT') === 'NON_RESIDENT';\nconst parts = foreign ? 6 : 1;\nconst row = (foreign ? ctx.lookup.monthly_ladder : ctx.lookup.annual_ladder).find((item) => item.up_to == null || gains / parts <= item.up_to);\nreturn gains * row.rate - row.quick * parts - held(year, 'IIT_EQUITY_INCENTIVE.employee');",
+					"employer_amount": "return 0;",
+					"balance_window": "YEAR",
+					"description": "Tax on the gains from a listed company's equity incentives, withheld apart from wages."
 				},
 				"IIT_SERVICE_FEE": {
 					"kind": "TAX",
+					"assessed": "PAID",
 					"depends_on": [],
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
@@ -2833,7 +2929,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 个人所得税法 第十四条第一款 (次月十五日内缴入国库并报送扣缴申报表): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED' || ctx.reads.obligation.length > 0) return false;\nconst total = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"IIT\",\"IIT_ANNUAL_BONUS\",\"IIT_SEVERANCE\",\"IIT_EARLY_RETIREMENT\",\"IIT_INTERNAL_RETIREMENT\",\"IIT_SERVICE_FEE\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nreturn total > 0;",
+					"condition": "// 个人所得税法 第十四条第一款 (次月十五日内缴入国库并报送扣缴申报表): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED' || ctx.reads.obligation.length > 0) return false;\nconst total = sum(\n\tget(ctx, 'reads.payslip', []).flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => [\"IIT\",\"IIT_ANNUAL_BONUS\",\"IIT_SEVERANCE\",\"IIT_EARLY_RETIREMENT\",\"IIT_INTERNAL_RETIREMENT\",\"IIT_EQUITY_INCENTIVE\",\"IIT_SERVICE_FEE\"].includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nreturn total > 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 个人所得税法 第十四条第一款 (次月十五日内缴入国库并报送扣缴申报表): obligation/deadline emission.\nconst run = ctx.entry;\nconst filing = month_start(add_months(month_start(run.pay_date), 1));\nreturn [{\n  entity_id: run.entity_id,\n  title: run.salary_coverage.from.slice(0, 7) + ': ' + ctx.lookup.title,\n  due_on: get(ctx.lookup.filing_dates, filing.slice(0, 7), add_days(filing, ctx.lookup.due_days)),\n  occurrence_key: 'IIT_MONTHLY_DECLARATION:' + run.entity_id + ':' + run.salary_coverage.from.slice(0, 7)\n}];"
@@ -2992,7 +3088,12 @@
 							],
 							"bonus": ["ANNUAL_BONUS", "BONUS"],
 							"bonus_tax": ["IIT_ANNUAL_BONUS"],
-							"separate_tax": ["IIT_SEVERANCE", "IIT_EARLY_RETIREMENT", "IIT_INTERNAL_RETIREMENT"]
+							"separate_tax": [
+								"IIT_SEVERANCE",
+								"IIT_EARLY_RETIREMENT",
+								"IIT_INTERNAL_RETIREMENT",
+								"IIT_EQUITY_INCENTIVE"
+							]
 						}
 					},
 					"references": [
@@ -3295,7 +3396,7 @@
 				},
 				"ECONOMIC_LAYOFF_REPORT": {
 					"name": "Economic layoff: explanation to the union or all staff and report to the labour authority",
-					"description": "Complete and document: 30-day explanation and labour-authority report when an exit is part of a qualifying economic layoff.",
+					"description": "Raised when the redundancies (ending ground RETRENCHMENT) of thirty days reach 20 people or 10% of the staff: the explanation to the union or all staff and the report to the labour authority are due 30 days before.",
 					"lookup": {
 						"title": "Explain economic layoff to union/staff and report to labour bureau",
 						"advance_days": 30,
@@ -3316,25 +3417,30 @@
 					"reads": {
 						"obligation": {
 							"where": {
-								"state": {
-									"eq": "OPEN"
-								},
-								"employment_id": {
+								"occurrence_key": {
 									"eq": {
-										"var": "entry.id"
+										"var": "'ECONOMIC_LAYOFF_REPORT:' + ctx.entry.entity_id + ':' + ctx.entry.effective_range.to"
 									}
-								},
-								"employee_id": {
-									"is_null": false
 								}
 							},
-							"limit": 1000
+							"limit": 1
+						},
+						"employment": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								}
+							},
+							"fields": ["id", "engagement", "effective_range", "ending"],
+							"limit": 10000
 						}
 					},
-					"condition": "// 劳动合同法 第四十一条第一款: trigger condition.\nconst row = ctx.entry;\nif (ctx.after == null) return false;\nif (['CONSULTANT', 'PAYEE'].includes(row.engagement)) return false;\nconst batch = Number(get(row.statutory_parameters, 'layoff_batch_size', 0));\nconst headcount = Number(get(ctx.subject.employer, 'statutory_parameters.prior_year_average_headcount', 0));\nif (!(batch >= ctx.lookup.batch_threshold || (headcount > 0 && batch >= headcount * ctx.lookup.headcount_share))) return false;\nconst key = 'ECONOMIC_LAYOFF_REPORT:' + row.id + ':exit:' + row.effective_range.to;\nreturn !ctx.reads.obligation.some((task) => task.occurrence_key === key);",
+					"condition": "// 劳动合同法 第四十一条第一款: 裁减人员二十人以上, 或者不足二十人但占企业职工总数百分之十以上. Endings within the thirty days' notice of each other are one layoff.\nif (ctx.after == null || ctx.reads.obligation.length > 0 || get(ctx.entry, 'ending.ground', '') !== 'RETRENCHMENT') return false;\nconst last = ctx.entry.effective_range.to;\nconst from = add_days(last, -ctx.lookup.advance_days);\nconst staff = ctx.reads.employment.filter((row) => !['CONSULTANT', 'PAYEE'].includes(row.engagement) && row.effective_range.from <= last && (row.effective_range.to == null || row.effective_range.to > from));\nconst cut = staff.filter((row) => get(row, 'ending.ground', '') === 'RETRENCHMENT' && row.effective_range.to <= last).length;\nreturn cut >= ctx.lookup.batch_threshold || cut >= staff.length * ctx.lookup.headcount_share;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 劳动合同法 第四十一条第一款: obligation/deadline emission.\nconst row = ctx.entry;\nreturn [{\n  entity_id: row.entity_id,\n  employee_id: row.employee_id,\n  employment_id: row.id,\n  title: ctx.lookup.title,\n  due_on: add_days(row.effective_range.to, -ctx.lookup.advance_days),\n  occurrence_key: 'ECONOMIC_LAYOFF_REPORT:' + row.id + ':exit:' + row.effective_range.to\n}];"
+					"effects": "// 劳动合同法 第四十一条第一款: obligation/deadline emission.\nconst row = ctx.entry;\nreturn [{\n  entity_id: row.entity_id,\n  title: ctx.lookup.title,\n  due_on: add_days(row.effective_range.to, -ctx.lookup.advance_days),\n  occurrence_key: 'ECONOMIC_LAYOFF_REPORT:' + row.entity_id + ':' + row.effective_range.to\n}];"
 				},
 				"SI_BASE_ANNUAL_DECLARATION": {
 					"name": "Annual contribution-wage declaration",
@@ -3859,12 +3965,23 @@
 								}
 							},
 							"limit": 10000
+						},
+						"employment": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								}
+							},
+							"fields": ["id", "engagement", "effective_range"],
+							"limit": 10000
 						}
 					},
 					"condition": "// 残疾人就业保障金征收使用管理办法 (财税〔2015〕72号) 第八条、第九条 (比例1.5%): trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst run = ctx.entry;\nif (run == null) return false;\nconst key = 'DISABLED_EMPLOYMENT_FUND:' + run.entity_id + ':' + run.salary_coverage.from.slice(0, 7);\nreturn !ctx.reads.obligation.some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 残疾人就业保障金征收使用管理办法 (财税〔2015〕72号) 第八条、第九条 (比例1.5%): obligation/deadline emission.\nconst run = ctx.entry;\nconst ext = get(ctx.subject.employer, 'statutory_parameters', {});\nconst region = String(get(ext, 'region', ''));\nif (get(ctx.lookup.month_by_region, region, null) !== run.salary_coverage.from.slice(5, 7)) return [];\nconst headcount = Number(get(ext, 'prior_year_average_headcount', 0));\nif (!(headcount > ctx.lookup.employee_count_threshold)) return [];\nreturn [{\n  entity_id: run.entity_id,\n  title: (run.salary_coverage.from.slice(0, 4)) + ': File disabled persons\\' employment security fund declaration',\n  due_on: month_end(run.salary_coverage.from),\n  occurrence_key: 'DISABLED_EMPLOYMENT_FUND:' + run.entity_id + ':' + run.salary_coverage.from.slice(0, 7)\n}];"
+					"effects": "// 残疾人就业保障金征收使用管理办法 (财税〔2015〕72号) 第八条、第九条 (比例1.5%): obligation/deadline emission.\nconst run = ctx.entry;\nconst ext = get(ctx.subject.employer, 'statutory_parameters', {});\nconst region = String(get(ext, 'region', ''));\nif (get(ctx.lookup.month_by_region, region, null) !== run.salary_coverage.from.slice(5, 7)) return [];\n// 第七条、第八条: last year's average number employed, at each month's end\nconst last = Number(run.salary_coverage.from.slice(0, 4)) - 1;\nconst staff = ctx.reads.employment.filter((row) => !['INTERN', 'CONSULTANT', 'PAYEE'].includes(row.engagement)).map((row) => row.effective_range);\nconst ends = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'].map((month) => month_end(last + '-' + month + '-01'));\nconst headcount = sum(ends.map((day) => staff.filter((range) => range.from <= day && (range.to == null || range.to >= day)).length)) / 12;\nif (!(headcount > ctx.lookup.employee_count_threshold)) return [];\nreturn [{\n  entity_id: run.entity_id,\n  title: (run.salary_coverage.from.slice(0, 4)) + ': File disabled persons\\' employment security fund declaration',\n  due_on: month_end(run.salary_coverage.from),\n  occurrence_key: 'DISABLED_EMPLOYMENT_FUND:' + run.entity_id + ':' + run.salary_coverage.from.slice(0, 7)\n}];"
 				},
 				"PERSONAL_DATA_DISPOSAL": {
 					"name": "Delete a former employee's personal information",
@@ -4455,7 +4572,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 劳部发〔1994〕503号: trigger condition.\nconst key = 'CN_COMPREHENSIVE_REVIEW:' + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return false;\nconst run = first(ctx.reads.payroll_run);\nif (run == null) return false;\nconst terms = get(ctx.subject.employment, 'terms', {});\nif (String(get(terms, 'statutory_work_category', '')) !== 'COMPREHENSIVE') return false;\nconst review = get(\n  ctx.subject.employment.statutory_parameters,\n  'comprehensive_overtime_review',\n  null,\n);\nconst period = run.salary_coverage.from.slice(0, 7);\nif (review == null) return true;\nif (String(get(review, 'month', '')) !== period) return true;\nif (String(get(review, 'reference', '')).trim() === '') return true;\nreturn String(get(review, 'settlement_on', '')).slice(0, 7) !== period;",
+					"condition": "// 劳部发〔1994〕503号: trigger condition.\nconst key = 'CN_COMPREHENSIVE_REVIEW:' + ctx.entry.id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return false;\nconst run = first(ctx.reads.payroll_run);\nif (run == null) return false;\nconst terms = get(ctx.subject.employment, 'terms', {});\nif (String(get(terms, 'statutory_work_category', '')) !== 'COMPREHENSIVE') return false;\nconst review = get(\n  ctx.subject.employment.statutory_parameters,\n  'comprehensive_overtime_review',\n  null,\n);\nconst period = run.salary_coverage.from.slice(0, 7);\nreturn String(get(review, 'settlement_on', '')).slice(0, 7) !== period;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 劳部发〔1994〕503号: obligation/deadline emission.\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.employment_id,\n  title: ctx.lookup.title,\n  due_on: first(ctx.reads.payroll_run).pay_date,\n  occurrence_key: 'CN_COMPREHENSIVE_REVIEW:' + ctx.entry.id\n}];"
@@ -4499,17 +4616,16 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 住房公积金管理条例 第十七条: Raises a review task when a hire month has no housing-fund commencement fact.\nconst key = 'CN_HPF_COMMENCEMENT_REVIEW:' + ctx.entry.employment_id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return false;\nconst run = first(ctx.reads.payroll_run);\nif (run == null) return false;\nif (['PART_TIME', 'INTERN', 'CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return false;\nconst start = String(get(ctx.subject.employment.effective_range, 'from', ''));\nif (start.slice(0, 7) !== run.salary_coverage.from.slice(0, 7)) return false;\nreturn get(ctx.subject.employment.statutory_parameters, 'hpf_first_employment', null) == null;",
+					"condition": "// 住房公积金管理条例 第十七条: Raises a review task when a hire month has no housing-fund commencement fact.\nconst key = 'CN_HPF_COMMENCEMENT_REVIEW:' + ctx.entry.employment_id;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return false;\nconst run = first(ctx.reads.payroll_run);\nif (run == null) return false;\nif (['PART_TIME', 'INTERN', 'CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return false;\nconst start = String(get(ctx.subject.employment.effective_range, 'from', ''));\nif (start.slice(0, 7) !== run.salary_coverage.from.slice(0, 7)) return false;\n// service credited from elsewhere answers it: this is no first job\nif (get(ctx.subject.employment, 'service_started_on', start) < get(ctx.subject.employment, 'employment_started_on', start)) return false;\nreturn get(ctx.subject.employment.statutory_parameters, 'hpf_first_employment', null) == null;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 住房公积金管理条例 第十七条: Raises a review task when a hire month has no housing-fund commencement fact.\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.employment_id,\n  title: ctx.lookup.title,\n  due_on: first(ctx.reads.payroll_run).pay_date,\n  occurrence_key: 'CN_HPF_COMMENCEMENT_REVIEW:' + ctx.entry.employment_id\n}];"
 				},
 				"CN_ANNUAL_LEAVE_REVIEW": {
-					"name": "Annual-leave decision missing for this year",
-					"description": "Review a service-qualified employee has no annual-leave decision for the year.",
+					"name": "Annual leave lost for the year, not recorded",
+					"description": "Asks for the year to be recorded as `disqualified` when the leave taken bars it and no decision says so.",
 					"lookup": {
-						"title": "Record annual leave decision for service-qualified employee",
-						"service_months": 12
+						"title": "Record that annual leave is lost"
 					},
 					"references": [
 						{
@@ -4545,12 +4661,58 @@
 								}
 							},
 							"limit": 1
+						},
+						"leave_catalog": {
+							"where": {
+								"code": {
+									"eq": "ANNUAL_LEAVE"
+								}
+							},
+							"fields": ["code", "lookup"],
+							"limit": 1
+						},
+						"leave_catalog_entry": {
+							"where": {
+								"employment_id": {
+									"is": {
+										"employee_id": {
+											"eq": {
+												"var": "ctx.subject.employment.employee_id"
+											}
+										}
+									}
+								},
+								"catalog_code": {
+									"in": ["ANNUAL_LEAVE", "PERSONAL_LEAVE_PAID", "SICK_LEAVE"]
+								}
+							},
+							"fields": ["id", "catalog_code"],
+							"limit": 10000
+						},
+						"leave_catalog_entry_day": {
+							"where": {
+								"leave_entry_id": {
+									"is": {
+										"employment_id": {
+											"is": {
+												"employee_id": {
+													"eq": {
+														"var": "ctx.subject.employment.employee_id"
+													}
+												}
+											}
+										}
+									}
+								}
+							},
+							"fields": ["leave_entry_id", "incurred_on"],
+							"limit": 10000
 						}
 					},
-					"condition": "// 职工带薪年休假条例 第四条; 企业职工带薪年休假实施办法 第八条: trigger condition.\nconst run = first(ctx.reads.payroll_run);\nif (run == null) return false;\nconst key = 'CN_ANNUAL_LEAVE_REVIEW:' + ctx.entry.employment_id + ':' + run.salary_coverage.from.slice(0, 4);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return false;\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return false;\nconst service = calendar_completed_months(\n  get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from),\n  run.salary_coverage.from,\n);\nif (service < ctx.lookup.service_months) return false;\nconst reviews = get(\n  ctx.subject.employment.statutory_parameters,\n  'annual_leave_year_reviews',\n  [],\n);\nconst year = Number(run.salary_coverage.from.slice(0, 4));\nif (!Array.isArray(reviews)) return true;\nreturn reviews.filter((r) => Math.trunc(Number(r.year)) === year).length !== 1;",
+					"condition": "// 职工带薪年休假条例 第四条第(二)至(五)项: paid personal leave of 20 days, or sick leave of 2, 3 or 4 months, bars the year's leave.\n// 企业职工带薪年休假实施办法 第八条: where annual leave had been taken, the following year's instead.\nconst run = first(ctx.reads.payroll_run);\nconst employment = ctx.subject.employment;\nif (run == null || ['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nconst year = Number(run.salary_coverage.to.slice(0, 4));\nconst key = 'CN_ANNUAL_LEAVE_REVIEW:' + ctx.entry.employment_id + ':' + year;\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return false;\nconst reviews = get(employment.statutory_parameters, 'annual_leave_year_reviews', []);\nif (reviews.some((row) => row.year === year && row.disqualified)) return false;\nconst rule = first(ctx.reads.leave_catalog).lookup;\nconst started = get(employment, 'service_started_on', employment.effective_range.from);\nconst taken = (code, at) => {\n\tconst entries = ctx.reads.leave_catalog_entry.filter((row) => row.catalog_code === code).map((row) => row.id);\n\treturn ctx.reads.leave_catalog_entry_day.filter((day) => entries.includes(day.leave_entry_id) && day.incurred_on.startsWith(String(at))).length / 2;\n};\nconst barred = (at) => {\n\tconst band = rule.sick_leave_disqualification_days.filter((row) => row.service_months <= calendar_completed_months(started, at + '-12-31')).at(-1);\n\treturn taken('PERSONAL_LEAVE_PAID', at) >= rule.paid_personal_leave_disqualification_days || (band != null && taken('SICK_LEAVE', at) >= band.days);\n};\nreturn (barred(year) && taken('ANNUAL_LEAVE', year) === 0) || (barred(year - 1) && taken('ANNUAL_LEAVE', year - 1) > 0);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 职工带薪年休假条例 第四条; 企业职工带薪年休假实施办法 第八条: obligation/deadline emission.\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.employment_id,\n  title: ctx.lookup.title,\n  due_on: first(ctx.reads.payroll_run).pay_date,\n  occurrence_key: 'CN_ANNUAL_LEAVE_REVIEW:' + ctx.entry.employment_id + ':' + first(ctx.reads.payroll_run).salary_coverage.from.slice(0, 4)\n}];"
+					"effects": "// 职工带薪年休假条例 第四条; 企业职工带薪年休假实施办法 第八条: obligation/deadline emission.\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.employment_id,\n  title: ctx.lookup.title,\n  due_on: first(ctx.reads.payroll_run).pay_date,\n  occurrence_key: 'CN_ANNUAL_LEAVE_REVIEW:' + ctx.entry.employment_id + ':' + first(ctx.reads.payroll_run).salary_coverage.to.slice(0, 4)\n}];"
 				},
 				"CONTRIBUTION_BASE_UNRECORDED": {
 					"name": "Contribution base not recorded",
@@ -4757,23 +4919,6 @@
 						}
 					]
 				},
-				"SI_WAIVER_VOID": {
-					"description": "Refuses a contract that records a waiver of social insurance, which is void.",
-					"target_collection": "employment",
-					"events": ["create", "update"],
-					"order": 7,
-					"validate": "// Social Insurance Law art.58; SPC Interpretation [2025] 12 art.19 Art.58; SPC [2025] 12 art.19: Refuses a contract that records a waiver of social insurance, which is void.\nreturn get(ctx.entry.statutory_parameters, 'social_insurance_waived', false) !== true;",
-					"lookup": {},
-					"references": [
-						{
-							"title": "Social Insurance Law art.58; SPC Interpretation [2025] 12 art.19",
-							"locator": "Art.58; SPC [2025] 12 art.19",
-							"url": "https://www.gov.cn/guoqing/2021-10/29/content_5647616.htm",
-							"quote": "Any agreement waiving statutory social insurance is void.",
-							"effective_from": "2025-12-01"
-						}
-					]
-				},
 				"STANDARD_WORKING_HOURS": {
 					"description": "For employees on standard hours, keep ordinary working time within 8 hours per day and 40 hours per week. Record overtime separately.",
 					"target_collection": "employment",
@@ -4834,11 +4979,11 @@
 					]
 				},
 				"MEDICAL_PERIOD_EXHAUSTED": {
-					"description": "Enforces statutory medical period by total and current-employer service (national 3-24m; Shanghai 3m+1m/yr, max 24m) unless an approved extension is recorded.",
+					"description": "Enforces statutory medical period by total and current-employer service (national 3-24m; Shanghai 3m+1m/yr, max 24m) unless an approved extension is recorded; past 65 sick days the ILLNESS event it runs from must be recorded.",
 					"target_collection": "leave_catalog_entry",
 					"events": ["create", "update"],
 					"order": 11,
-					"validate": "// 劳部发〔1994〕479号 第三条 (3/6/9/12/18/24个月); 沪府发〔2015〕40号 (上海第1年3个月, 每满1年加1个月, 上限24个月); 劳部发〔1995〕236号\nconst catalog = ctx.reads.leave_catalog.find((row) => row.code === ctx.entry.catalog_code);\nif (catalog == null || catalog.code !== 'SICK_LEAVE') return true;\nconst emp = ctx.subject.employment;\nconst employerRegion = String(get(ctx.subject.employer, 'statutory_parameters.region', ''));\nconst worksite = String(get(emp, 'terms.work_region', ''));\nconst region = worksite !== '' ? worksite : employerRegion;\nconst totalStarted = get(emp, 'service_started_on', emp.effective_range.from);\nconst unitStarted = get(emp, 'employment_started_on', emp.effective_range.from);\nconst maxMonthsAt = (onDate) => {\n\tconst unitYears = Math.floor(calendar_completed_months(unitStarted, onDate) / 12);\n\tif (region === 'SH') return Math.min(24, 3 + Math.max(0, unitYears));\n\tconst totalYears = Math.floor(calendar_completed_months(totalStarted, onDate) / 12);\n\tif (totalYears < 10) return unitYears < 5 ? 3 : 6;\n\tif (unitYears < 5) return 6;\n\tif (unitYears < 10) return 9;\n\tif (unitYears < 15) return 12;\n\tif (unitYears < 20) return 18;\n\treturn 24;\n};\nconst illnesses = get(emp, 'events', []).filter((event) => event.kind === 'ILLNESS');\nconst own = get(ctx.entry, 'leave_catalog_entry_day', []);\nconst expired = own.some((child) => illnesses.some((event) =>\n\tevent.on <= String(child.incurred_on) &&\n\t(get(event, 'ended_on', null) == null || String(child.incurred_on) <= event.ended_on) &&\n\tcalendar_completed_months(event.on, String(child.incurred_on)) >= maxMonthsAt(String(child.incurred_on))\n));\nif (expired && get(emp, 'statutory_parameters.medical_period_extension', null) == null)\n\tthrow 'This illness has run its statutory medical period. Record the approved extension on the contract first.';\nconst used = sum((ctx.reads.leave_catalog_entry ?? []).filter((e) => e.id !== get(ctx.entry, 'id', '') && e.catalog_code === ctx.entry.catalog_code).map((e) => (ctx.reads.leave_catalog_entry_day ?? []).filter((child) => child.leave_entry_id === e.id).length / 2)) + own.length / 2;\nif (used <= ctx.lookup.review_after_days) return true;\nreturn get(emp, 'statutory_parameters.medical_period_review', null) != null;",
+					"validate": "// 劳部发〔1994〕479号 第三条 (3/6/9/12/18/24个月); 沪府发〔2015〕40号 (上海第1年3个月, 每满1年加1个月, 上限24个月); 劳部发〔1995〕236号\nconst catalog = ctx.reads.leave_catalog.find((row) => row.code === ctx.entry.catalog_code);\nif (catalog == null || catalog.code !== 'SICK_LEAVE') return true;\nconst emp = ctx.subject.employment;\nconst employerRegion = String(get(ctx.subject.employer, 'statutory_parameters.region', ''));\nconst worksite = String(get(emp, 'terms.work_region', ''));\nconst region = worksite !== '' ? worksite : employerRegion;\nconst totalStarted = get(emp, 'service_started_on', emp.effective_range.from);\nconst unitStarted = get(emp, 'employment_started_on', emp.effective_range.from);\nconst maxMonthsAt = (onDate) => {\n\tconst unitYears = Math.floor(calendar_completed_months(unitStarted, onDate) / 12);\n\tif (region === 'SH') return Math.min(24, 3 + Math.max(0, unitYears));\n\tconst totalYears = Math.floor(calendar_completed_months(totalStarted, onDate) / 12);\n\tif (totalYears < 10) return unitYears < 5 ? 3 : 6;\n\tif (unitYears < 5) return 6;\n\tif (unitYears < 10) return 9;\n\tif (unitYears < 15) return 12;\n\tif (unitYears < 20) return 18;\n\treturn 24;\n};\nconst illnesses = get(emp, 'events', []).filter((event) => event.kind === 'ILLNESS');\nconst own = get(ctx.entry, 'leave_catalog_entry_day', []);\nconst expired = own.some((child) => illnesses.some((event) =>\n\tevent.on <= String(child.incurred_on) &&\n\t(get(event, 'ended_on', null) == null || String(child.incurred_on) <= event.ended_on) &&\n\tcalendar_completed_months(event.on, String(child.incurred_on)) >= maxMonthsAt(String(child.incurred_on))\n));\nif (expired && get(emp, 'statutory_parameters.medical_period_extension', null) == null)\n\tthrow 'This illness has run its statutory medical period. Record the approved extension on the contract first.';\nconst used = sum((ctx.reads.leave_catalog_entry ?? []).filter((e) => e.id !== get(ctx.entry, 'id', '') && e.catalog_code === ctx.entry.catalog_code).map((e) => (ctx.reads.leave_catalog_entry_day ?? []).filter((child) => child.leave_entry_id === e.id).length / 2)) + own.length / 2;\nif (used <= ctx.lookup.review_after_days) return true;\nconst dated = own.every((child) => illnesses.some((event) => event.on <= child.incurred_on && get(event, 'ended_on', child.incurred_on) >= child.incurred_on));\nif (dated) return true;\nthrow 'Record the ILLNESS event these sick days belong to: its first day starts the medical period.';",
 					"reads": {
 						"leave_catalog": {
 							"where": {
@@ -4962,13 +5107,16 @@
 					]
 				},
 				"TERMINATION_PROTECTED": {
-					"description": "Refuses a contract end date inside a protected period for pregnancy, medical treatment or work injury.",
+					"description": "Refuses a dismissal, a redundancy or the end of a fixed term on a last day inside a recorded pregnancy, the year after a birth, an illness's medical period or a work injury.",
 					"target_collection": "employment",
 					"events": ["create", "update"],
 					"order": 13,
-					"condition": "// Labor Contract Law art.42: trigger condition.\nconst end = get(ctx.entry.effective_range, 'to', null);\nif (end == null) return false;\nif (end === '') return false;\nreturn !['CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement);",
-					"validate": "// Labor Contract Law art.42: compliance validation.\nconst until = get(ctx.entry.statutory_parameters, 'protected_until', null);\nif (until == null) return true;\nreturn String(ctx.entry.effective_range.to) >= String(until);",
-					"lookup": {},
+					"condition": "// 劳动合同法 第四十二条 bars 第四十条 and 第四十一条; 第四十五条 carries an expiring term on until the circumstance ends. 第三十六条, 第三十七条 and 第三十九条 stay open.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nreturn ctx.lookup.barred_grounds.includes(get(ctx.entry, 'ending.ground', ''));",
+					"validate": "// 劳动合同法 第四十二条第(二)至(四)项\nconst day = ctx.entry.effective_range.to;\nconst employment = ctx.entry;\nconst events = get(employment, 'events', []);\nconst running = (event) => event.on <= day && get(event, 'ended_on', day) >= day;\nconst over = (from) => events.some((event) => ['CHILD_BIRTH', 'MISCARRIAGE'].includes(event.kind) && event.on > from && event.on <= day);\nconst female = get(employment, 'payroll.gender', null) === 'FEMALE';\n// 劳部发〔1994〕479号 第三条; 沪府发〔2015〕40号: the medical period\nconst worksite = get(employment, 'terms.work_region', '');\nconst region = worksite !== '' ? worksite : get(ctx.subject.employer, 'statutory_parameters.region', '');\nconst years = (from) => Math.floor(calendar_completed_months(from, day) / 12);\nconst unit = years(get(employment, 'employment_started_on', employment.effective_range.from));\nconst total = years(get(employment, 'service_started_on', employment.effective_range.from));\nconst medical =\n\tregion === 'SH' ? Math.min(24, 3 + unit)\n\t: total < 10 ? (unit < 5 ? 3 : 6)\n\t: unit < 5 ? 6 : unit < 10 ? 9 : unit < 15 ? 12 : unit < 20 ? 18 : 24;\nconst barred = events.find((event) =>\n\tevent.kind === 'PREGNANCY' ? female && running(event) && !over(event.on)\n\t: event.kind === 'CHILD_BIRTH' ? female && event.on <= day && day < add_months(event.on, ctx.lookup.nursing_months)\n\t: event.kind === 'ILLNESS' ? running(event) && calendar_completed_months(event.on, day) < medical\n\t: event.kind === 'WORK_INJURY' && running(event));\nif (barred === undefined) return true;\nthrow '劳动合同法 第四十二条: the ' + barred.kind + ' of ' + barred.on + ' bars this ending on ' + day + '.';",
+					"lookup": {
+						"barred_grounds": ["DISMISSAL", "RETRENCHMENT", "END_OF_CONTRACT"],
+						"nursing_months": 12
+					},
 					"references": [
 						{
 							"title": "Labor Contract Law art.42",
@@ -5059,6 +5207,38 @@
 						}
 					]
 				},
+				"ROSTER_SHIFT_HOURS": {
+					"target_collection": "roster_entry",
+					"events": ["create", "update"],
+					"reads": {
+						"shift_definition": {
+							"where": {
+								"id": {
+									"eq": {
+										"var": "entry.shift_definition_id"
+									}
+								}
+							},
+							"limit": 1
+						}
+					},
+					"lookup": {
+						"daily_hours": 8
+					},
+					"references": [
+						{
+							"title": "国务院关于职工工作时间的规定 第三条; 劳动法 第三十六条",
+							"locator": "第三条",
+							"url": "https://xzfg.moj.gov.cn/front/law/detail?LawID=629",
+							"quote": "职工每日工作8小时，每周工作40小时。",
+							"effective_from": "1995-05-01"
+						}
+					],
+					"condition": "// 国务院关于职工工作时间的规定 第三条、第五条: standard hours; comprehensive and flexible hours need their own approval.\nreturn ctx.reads.shift_definition.length > 0 && ['EMPLOYEE', 'CONTRACTOR'].includes(ctx.subject.employment.engagement) && get(ctx.subject.employment, 'terms.statutory_work_category', '') === 'STANDARD';",
+					"validate": "// 国务院关于职工工作时间的规定 第三条: eight hours a day; the hours past them are overtime, recorded as such.\nconst shift = ctx.reads.shift_definition[0].variant;\nif (shift.day_type !== 'WORK') return true;\nconst clock = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));\nconst span = (from, to) => (clock(to) - clock(from) + 1440) % 1440;\nconst hours = get(shift, 'start_time', null) == null\n\t? Number(get(shift, 'untimed_hours', 0))\n\t: (span(shift.start_time, shift.end_time) - sum((get(shift, 'breaks', null) ?? []).filter((rest) => rest.paid !== true).map((rest) => span(rest.start_time, rest.end_time)))) / 60;\nreturn hours <= ctx.lookup.daily_hours || 'The shift holds ' + Number(hours) + ' working hours; standard hours are ' + ctx.lookup.daily_hours + ' a day. Shorten the shift and record the rest as overtime.';",
+					"order": 18,
+					"description": "Holds a standard-hours worker's rostered shift to eight working hours, breaks left out."
+				},
 				"ROSTER_WEEKLY_REST": {
 					"description": "Refuses a roster that gives a standard-hours worker no rest day in any seven consecutive days.",
 					"target_collection": "roster_entry",
@@ -5132,13 +5312,16 @@
 					]
 				},
 				"ROSTER_PREGNANT_NURSING": {
-					"description": "Refuses overtime and night work during the recorded pregnancy or nursing protection period.",
+					"description": "Refuses overtime and night work from the seventh month of a recorded PREGNANCY and until a CHILD_BIRTH is a year old.",
 					"target_collection": "roster_entry",
 					"events": ["create", "update"],
 					"order": 21,
-					"condition": "// Special Rules on Female Employees arts.6, 9: Refuses overtime and night work during the recorded pregnancy or nursing protection period.\nconst employment = ctx.subject.employment;\nconst until = String(get(employment.statutory_parameters, 'nursing_protection_until', ''));\nreturn until !== '' && until >= ctx.entry.work_date;",
+					"condition": "// 女职工劳动保护特别规定 第六条第二款 (怀孕7个月以上)、第九条 (哺乳未满1周岁婴儿)\nconst day = ctx.entry.work_date;\nconst events = get(ctx.subject.employment, 'events', []);\nconst over = (from) => events.some((event) => ['CHILD_BIRTH', 'MISCARRIAGE'].includes(event.kind) && event.on > from && event.on <= day);\nif (get(ctx.subject.employment, 'payroll.gender', null) !== 'FEMALE') return false;\nreturn events.some((event) =>\n\tevent.on <= day &&\n\t(event.kind === 'PREGNANCY'\n\t\t? calendar_completed_months(event.on, day) >= ctx.lookup.pregnant_months && get(event, 'ended_on', day) >= day && !over(event.on)\n\t\t: event.kind === 'CHILD_BIRTH' && day < add_months(event.on, ctx.lookup.nursing_months)));",
 					"validate": "// Special Rules on Female Employees arts.6, 9: Refuses overtime and night work during the recorded pregnancy or nursing protection period.\nconst zone = String(get(ctx.subject.employer, 'time_zone', 'Asia/Shanghai'));\nconst asOf = ctx.entry.work_date + 'T23:59:59Z';\nconst planned = get(ctx.entry, 'planned_overtime_intervals', []) ?? [];\nconst actual = get(ctx.entry, 'actual_worked_intervals', []) ?? [];\nconst night =\n  clock_window_minutes(planned, zone, '22:00', '06:00', asOf) +\n  clock_window_minutes(actual, zone, '22:00', '06:00', asOf);\nreturn planned.length === 0 && night === 0;",
-					"lookup": {},
+					"lookup": {
+						"pregnant_months": 7,
+						"nursing_months": 12
+					},
 					"references": [
 						{
 							"title": "Special Rules on Female Employees arts.6, 9",
@@ -5359,18 +5542,6 @@
 								"field": "work_injury_rate_percent",
 								"minimum": 0,
 								"maximum": 5
-							},
-							{
-								"field": "prior_year_average_headcount",
-								"minimum": 0
-							},
-							{
-								"field": "prior_year_disabled_employees",
-								"minimum": 0
-							},
-							{
-								"field": "prior_year_average_wage",
-								"minimum": 0
 							}
 						],
 						"wage_zones": ["1", "2", "3"]
@@ -5695,6 +5866,48 @@
 							"effective_from": "2025-12-01"
 						}
 					]
+				},
+				"CHILDCARE_LEAVE_CHILD_YEAR": {
+					"target_collection": "leave_catalog_entry",
+					"events": ["create", "update"],
+					"reads": {
+						"leave_catalog_entry_day": {
+							"where": {
+								"leave_entry_id": {
+									"is": {
+										"catalog_code": {
+											"eq": "CHILDCARE_LEAVE"
+										},
+										"employment_id": {
+											"is": {
+												"employee_id": {
+													"eq": {
+														"var": "ctx.subject.employment.employee_id"
+													}
+												}
+											}
+										}
+									}
+								}
+							}
+						}
+					},
+					"lookup": {
+						"days": 5
+					},
+					"references": [
+						{
+							"title": "上海市计划生育奖励与补助若干规定 (沪府规〔2022〕18号) 第三条",
+							"locator": "第三条",
+							"url": "https://www.shanghai.gov.cn/newshanghai2018/zfgb/202223/ZFGB2223.pdf",
+							"quote": "每年的育儿假从其子女出生之日起计算。育儿假一般应当在每个周期年内使用",
+							"effective_from": "2022-11-01"
+						}
+					],
+					"condition": "const worksite = get(ctx.subject.employment, 'terms.work_region', null) ?? '';\nreturn ctx.entry.catalog_code === 'CHILDCARE_LEAVE' && (worksite === '' ? get(ctx.subject.employer, 'statutory_parameters.region', '') : worksite) === 'SH';",
+					"validate": "// 沪府规〔2022〕18号 第三条: five days for each child in each year counted from its birth, until it is three.\nconst own = get(ctx.entry, 'leave_catalog_entry_day', null) ?? [];\nconst slots = ctx.reads.leave_catalog_entry_day.filter((slot) => slot.leave_entry_id !== get(ctx.entry, 'id', null)).concat(own);\nconst years = (get(ctx.subject.employment, 'events', null) ?? [])\n\t.filter((event) => event.kind === 'CHILD_BIRTH')\n\t.flatMap((event) => [0, 1, 2].map((age) => ({ from: add_months(event.on, 12 * age), until: add_months(event.on, 12 * age + 12) })));\nreturn years\n\t.filter((year) => own.some((slot) => slot.incurred_on >= year.from && slot.incurred_on < year.until))\n\t.every((year) => slots.filter((slot) => slot.incurred_on >= year.from && slot.incurred_on < year.until).length / 2 <= ctx.lookup.days * years.filter((other) => other.from < year.until && other.until > year.from).length);",
+					"order": 48,
+					"description": "Holds Shanghai childcare leave to five days for each child in each year from its birth."
 				}
 			},
 			"conversions": {
@@ -5787,24 +6000,6 @@
 						"title": "Overseas HR data transfer",
 						"description": "促进和规范数据跨境流动规定 第五条(二); 个人信息保护法 第三十九条."
 					},
-					"prior_year_average_headcount": {
-						"type": "number",
-						"minimum": 0,
-						"title": "Prior-year headcount",
-						"description": "财税〔2015〕72号 第八条."
-					},
-					"prior_year_disabled_employees": {
-						"type": "number",
-						"minimum": 0,
-						"title": "Prior-year disabled staff",
-						"description": "财税〔2015〕72号 第八条."
-					},
-					"prior_year_average_wage": {
-						"type": "number",
-						"minimum": 0,
-						"title": "Prior-year avg wage",
-						"description": "财税〔2015〕72号 第八条; capped at 2× the local average."
-					},
 					"wage_zone": {
 						"type": "string",
 						"enum": ["1", "2", "3"],
@@ -5826,30 +6021,10 @@
 						"description": "The person's residency for tax and social security, as the law classes it.",
 						"enum": ["RESIDENT", "NON_RESIDENT"]
 					},
-					"work_authorisation_category": {
-						"type": "string",
-						"title": "Work authorisation",
-						"description": "The work pass or permit the person holds, where the law asks for one."
-					},
-					"work_authorisation_expires_on": {
-						"type": "string",
-						"format": "date",
-						"title": "Work authorisation expires on",
-						"description": "The day the work pass or permit ends, an extension included."
-					},
 					"marital_status": {
 						"type": "string",
 						"title": "Marital status",
 						"enum": ["SINGLE", "MARRIED", "SEPARATED", "DIVORCED", "WIDOWED"]
-					},
-					"nationality": {
-						"type": "string",
-						"title": "Nationality",
-						"description": "ISO 3166-1 alpha-2 country code."
-					},
-					"passport_number": {
-						"type": "string",
-						"title": "Passport number"
 					},
 					"china_workday_share": {
 						"type": "number",
@@ -5886,12 +6061,6 @@
 						"title": "Approved under-16 work",
 						"description": "劳动法 第十五条: an arts, sports or special-crafts unit may employ a person under 16 with approval."
 					},
-					"nursing_protection_until": {
-						"type": "string",
-						"format": "date",
-						"title": "Nursing protection until",
-						"description": "女职工劳动保护特别规定 第九条; 劳动法 第六十一条: no night work or overtime during the protected period."
-					},
 					"protected_work": {
 						"type": "boolean",
 						"default": false,
@@ -5916,12 +6085,6 @@
 						"title": "Lowest wage of the same post",
 						"description": "劳动合同法 第二十条."
 					},
-					"social_insurance_waived": {
-						"type": "boolean",
-						"default": false,
-						"title": "Social insurance waiver (void)",
-						"description": "法释〔2025〕12号 第十九条: refused."
-					},
 					"school_vacation_days": {
 						"type": "number",
 						"minimum": 0,
@@ -5943,18 +6106,12 @@
 						"type": "object",
 						"additionalProperties": false,
 						"title": "Reviewed comprehensive-hours settlement",
-						"description": "Required each payroll month for COMPREHENSIVE hours; unsupported or incomplete cycle history must be reviewed before payroll can proceed.",
+						"description": "For COMPREHENSIVE hours: the last day settled and the hours owed for it. A payroll month without a settlement day in it raises a task; a month in which nothing is settled records its last day and no hours.",
 						"properties": {
-							"month": {
-								"type": "string",
-								"title": "Payroll month reviewed",
-								"description": "YYYY-MM of this review, including a zero-due review in a non-settlement month.",
-								"pattern": "^[0-9]{4}-(0[1-9]|1[0-2])$"
-							},
 							"settlement_on": {
 								"type": "string",
 								"title": "Settlement day",
-								"description": "Cycle end or termination day in the reviewed month. The period covering this day pays the reviewed hours once.",
+								"description": "The day the approved cycle or the employment ends. The period covering this day pays the reviewed hours once.",
 								"format": "date"
 							},
 							"excess_nonholiday_hours": {
@@ -5962,20 +6119,14 @@
 								"title": "Unpaid cycle excess hours",
 								"description": "Actual cycle hours above the lawful standard after holiday/credited-absence treatment, less excess hours already paid. Reviewed from the approval and complete attendance history; never the sum of outside-shift overtime alone.",
 								"minimum": 0
-							},
-							"reference": {
-								"type": "string",
-								"title": "Review evidence",
-								"description": "Reference to the approved cycle and reviewed hours calculation, including incomplete-cycle termination where applicable.",
-								"minLength": 1
 							}
 						},
-						"required": ["month", "settlement_on", "excess_nonholiday_hours", "reference"]
+						"required": ["settlement_on", "excess_nonholiday_hours"]
 					},
 					"annual_leave_year_reviews": {
 						"type": "array",
 						"title": "Annual-leave decisions by calendar year",
-						"description": "One reviewed row per year; retain prior years because current entitlement reads the preceding decision. No matching review blocks payroll/annual-leave availability. https://rsj.sh.gov.cn/trlzyhshbzbgz_17256/20200617/t0035_1388390.html",
+						"description": "One row for a year in which something was decided: no leave that year, days waived or days deferred. A year without a row has the statutory days.",
 						"items": {
 							"type": "object",
 							"additionalProperties": false,
@@ -5990,12 +6141,7 @@
 								"disqualified": {
 									"type": "boolean",
 									"title": "No statutory leave this year",
-									"description": "Reviewed current-year disqualification under 条例第四条 or 实施办法第八条. Already consumed units remain represented; they do not create new availability."
-								},
-								"next_year_disqualified": {
-									"type": "boolean",
-									"title": "Following year disqualified",
-									"description": "实施办法第八条: annual leave was used before the disqualifying paid personal/sick leave occurred; the next year has no new statutory grant."
+									"description": "条例第四条; 实施办法第八条: the year of the long personal or sick leave, or the year after it where annual leave had already been taken."
 								},
 								"waived_days": {
 									"type": "number",
@@ -6010,22 +6156,9 @@
 									"description": "Up to this many current-year unused days, after any valid waiver, deferred by agreement because of work needs (第九条). They leave this year and join the next, and cannot be deferred a second time.",
 									"minimum": 0,
 									"maximum": 15
-								},
-								"reference": {
-									"type": "string",
-									"title": "Decision evidence",
-									"description": "Evidence of annual review, disqualification sequence, employer-arranged leave/personal written refusal or work-need deferral consent, as applicable.",
-									"minLength": 1
 								}
 							},
-							"required": [
-								"year",
-								"disqualified",
-								"next_year_disqualified",
-								"waived_days",
-								"deferred_days",
-								"reference"
-							]
+							"required": ["year", "disqualified", "waived_days", "deferred_days"]
 						}
 					},
 					"job_salary": {
@@ -6034,11 +6167,6 @@
 						"title": "Probation job salary",
 						"description": "劳动合同法 第二十条: the wage for the same post; probation pay must reach 80% of it or the post minimum, whichever applies."
 					},
-					"medical_period_review": {
-						"type": "string",
-						"title": "Medical-period review",
-						"description": "劳部发〔1994〕479号 第三条: reviewed medical-treatment period and its expiry; required once sick leave exceeds 65 days."
-					},
 					"work_injury_leave_extension": {
 						"type": "string",
 						"title": "Injury leave extension",
@@ -6046,8 +6174,8 @@
 					},
 					"prior_employment": {
 						"type": "array",
-						"title": "Prior employment in the tax year (本年内以前任职受雇)",
-						"description": "One row per prior employment period in the tax year. 国家税务总局公告2018年第61号 第六条: only months already withheld by this same withholding agent join the monthly cumulative withholding; another withholding agent's income and tax are combined only at the annual reconciliation (个人所得税法 第十一条) and must not be added to a monthly cumulative base. Do not repeat months already recorded by this payroll's payslips.",
+						"title": "Earlier pay by this company in a tax year",
+						"description": "What this same company paid in a tax year before this payroll's payslips begin (公告2018年第61号 第六条). One row a year. Pay by another employer is left out: the person's annual reconciliation settles it (个人所得税法 第十一条). Last year's pay, on its payslips and its row here, also decides whether the 60,000 deduction applies from January (公告2020年第19号).",
 						"items": {
 							"type": "object",
 							"additionalProperties": false,
@@ -6056,14 +6184,14 @@
 									"type": "integer",
 									"minimum": 2000,
 									"maximum": 2200,
-									"title": "Tax year of the prior period"
+									"title": "Tax year"
 								},
 								"months": {
 									"type": "integer",
 									"minimum": 0,
 									"maximum": 12,
-									"title": "Months withheld",
-									"description": "Months in the tax year during which that withholding agent paid this employee. Used only when same_withholding_agent is true."
+									"title": "Months paid",
+									"description": "Months of the tax year in which this company paid the person."
 								},
 								"gross_income": {
 									"type": "number",
@@ -6074,19 +6202,13 @@
 								"iit_withheld": {
 									"type": "number",
 									"minimum": 0,
-									"title": "IIT withheld by that agent"
+									"title": "IIT withheld"
 								},
 								"employee_social_contributions": {
 									"type": "number",
 									"minimum": 0,
 									"title": "Prior SI & HPF withheld",
 									"description": "Pension, medical, unemployment and housing-fund contributions already deducted from that income."
-								},
-								"same_withholding_agent": {
-									"type": "boolean",
-									"default": false,
-									"title": "Same withholding agent",
-									"description": "True only when the prior period was under this same withholding agent (an earlier contract or a payroll migration), not a different employer. True joins the monthly cumulative withholding; false stays for the annual reconciliation."
 								}
 							},
 							"required": [
@@ -6094,8 +6216,7 @@
 								"months",
 								"gross_income",
 								"iit_withheld",
-								"employee_social_contributions",
-								"same_withholding_agent"
+								"employee_social_contributions"
 							]
 						}
 					},
@@ -6110,18 +6231,6 @@
 						"type": "string",
 						"title": "Medical extension approval",
 						"description": "劳部发〔1995〕236号 第二条: the approval extending the medical period past 24 months for a special illness."
-					},
-					"layoff_batch_size": {
-						"type": "integer",
-						"minimum": 1,
-						"title": "People cut in the same layoff",
-						"description": "劳动合同法 第四十一条: 20 or more, or 10% of the workforce, needs the 30-day explanation and report."
-					},
-					"protected_until": {
-						"type": "string",
-						"format": "date",
-						"title": "Protected period end",
-						"description": "劳动合同法 第四十二条: pregnancy, medical treatment period or work injury; termination is refused before this date."
 					},
 					"statutory": {
 						"type": "object",
@@ -6222,12 +6331,6 @@
 										"title": "Infant care 50% split",
 										"description": "国发〔2022〕8号 第二条."
 									},
-									"prior_year_60000": {
-										"type": "boolean",
-										"default": false,
-										"title": "Prior-year wage ≤ 60k",
-										"description": "The 60,000 deduction applies from January."
-									},
 									"receipt_deduction_review": {
 										"type": "object",
 										"additionalProperties": false,
@@ -6252,15 +6355,9 @@
 												"description": "Year on the qualifying national vocational/professional certificate. One 3600 deduction per tax year, independently of degree continuing education.",
 												"minimum": 0,
 												"maximum": 2200
-											},
-											"reference": {
-												"type": "string",
-												"title": "Review reference",
-												"description": "Personal-pension platform receipt and/or certificate details, plus checked year-to-date deduction history.",
-												"minLength": 1
 											}
 										},
-										"required": ["month", "reference"]
+										"required": ["month"]
 									},
 									"deductions_in_other_months": {
 										"type": "array",
@@ -6290,54 +6387,6 @@
 												}
 											}
 										}
-									}
-								}
-							},
-							"PENSION": {
-								"type": "object",
-								"title": "职工基本养老保险 (basic pension insurance)",
-								"additionalProperties": false,
-								"properties": {
-									"registration_number": {
-										"type": "string",
-										"title": "PENSION registration number",
-										"description": "The employee's registration/membership number as issued; keep leading zeros."
-									}
-								}
-							},
-							"MEDICAL": {
-								"type": "object",
-								"title": "职工基本医疗保险 (含生育保险) (medical insurance, maternity merged)",
-								"additionalProperties": false,
-								"properties": {
-									"registration_number": {
-										"type": "string",
-										"title": "MEDICAL registration number",
-										"description": "The employee's registration/membership number as issued; keep leading zeros."
-									}
-								}
-							},
-							"UNEMPLOYMENT": {
-								"type": "object",
-								"title": "失业保险 (unemployment insurance)",
-								"additionalProperties": false,
-								"properties": {
-									"registration_number": {
-										"type": "string",
-										"title": "Registration number",
-										"description": "The employee's registration/membership number as issued; keep leading zeros."
-									}
-								}
-							},
-							"HPF": {
-								"type": "object",
-								"title": "住房公积金 (housing provident fund)",
-								"additionalProperties": false,
-								"properties": {
-									"registration_number": {
-										"type": "string",
-										"title": "HPF registration number",
-										"description": "The employee's registration/membership number as issued; keep leading zeros."
 									}
 								}
 							}
@@ -6376,8 +6425,8 @@
 			"loan_catalog": {},
 			"leave_catalog": {
 				"ANNUAL_LEAVE": {
-					"description": "Statutory 5/10/15 days. The year someone first qualifies, or joins the employer with 12 months already worked, counts only the calendar days left from that day (a rehire from the rejoining date), less school vacation days (`school_vacation_days`). One `annual_leave_year_reviews` row a year records the decision: `disqualified` and `next_year_disqualified` remove the grant, `waived_days` are spent without pay, and `deferred_days` move across one year only. ANNUAL_LEAVE_FORFEITED refuses leave once personal or sick leave passes the statute's limits. On exit an encashment entry pays the days earned so far at the extra 200% (第十条: 300% including the normal wage already paid); the day is the current day rate.",
-					"payout": "// 职工带薪年休假条例 第五条; 实施办法 第十条、第十二条: 离职按当年度在本单位已过日历天数折算, 不足1整天不支付, 应休未休按额外200%支付\nconst range = ctx.subject.employment.effective_range;\nconst end = get(range, 'to', null);\nconst started = get(ctx.subject.employment, 'service_started_on', range.from);\nconst joined = get(ctx.subject.employment, 'employment_started_on', range.from);\nif (end == null) return ctx.day_rate * ctx.entry.quantity * ctx.lookup.encashment_factor;\nconst band = ctx.lookup.service_bands.filter((row) => row.service_months <= calendar_completed_months(started, end)).at(-1);\nif (band == null) return 0;\nconst start = end.slice(0, 4) + '-01-01';\nconst qualified = add_months(started, ctx.lookup.qualifying_service_months);\nconst later = joined > qualified ? joined : qualified;\nconst from = later > start ? later : start;\nconst part = (to) => Math.floor((band.days * (calendar_distance_days(from, to) + 1)) / ctx.lookup.first_year_proration_days);\nconst facts = get(ctx.subject.employment, 'statutory_parameters', {});\nconst reviews = get(facts, 'annual_leave_year_reviews', []);\nconst yr = Number(end.slice(0, 4));\nconst rev = first(reviews.filter((row) => row.year === yr));\nconst prevRev = first(reviews.filter((row) => row.year === yr - 1));\nconst barred = get(rev, 'disqualified', false) === true || get(prevRev, 'next_year_disqualified', false) === true;\nconst school = get(facts, 'school_vacation_days', 0);\nconst spent = get(rev, 'waived_days', 0) + get(rev, 'deferred_days', 0);\nconst fullGrant = barred ? 0 : Math.max(0, (from === start ? band.days : part(end.slice(0, 4) + '-12-31')) - school - spent);\nconst exitGrant = barred ? 0 : Math.max(0, part(end) - school - spent);\nconst reduction = Math.max(0, fullGrant - exitGrant);\nreturn ctx.day_rate * Math.max(0, ctx.entry.quantity - reduction) * ctx.lookup.encashment_factor;",
+					"description": "Statutory 5/10/15 days. The year someone first qualifies, or joins the employer with 12 months already worked, counts only the calendar days left from that day (a rehire from the rejoining date), less school vacation days (`school_vacation_days`). An `annual_leave_year_reviews` row records what was decided for a year: `disqualified` removes the grant, `waived_days` are spent without pay, and `deferred_days` move across one year only. ANNUAL_LEAVE_FORFEITED refuses leave once personal or sick leave passes the statute's limits. On exit an encashment entry pays the days earned so far at the extra 200% (第十条: 300% including the normal wage already paid); the day is the current day rate.",
+					"payout": "// 职工带薪年休假条例 第五条; 实施办法 第十条、第十二条: 离职按当年度在本单位已过日历天数折算, 不足1整天不支付, 应休未休按额外200%支付\nconst range = ctx.subject.employment.effective_range;\nconst end = get(range, 'to', null);\nconst started = get(ctx.subject.employment, 'service_started_on', range.from);\nconst joined = get(ctx.subject.employment, 'employment_started_on', range.from);\nif (end == null) return ctx.day_rate * ctx.entry.quantity * ctx.lookup.encashment_factor;\nconst band = ctx.lookup.service_bands.filter((row) => row.service_months <= calendar_completed_months(started, end)).at(-1);\nif (band == null) return 0;\nconst start = end.slice(0, 4) + '-01-01';\nconst qualified = add_months(started, ctx.lookup.qualifying_service_months);\nconst later = joined > qualified ? joined : qualified;\nconst from = later > start ? later : start;\nconst part = (to) => Math.floor((band.days * (calendar_distance_days(from, to) + 1)) / ctx.lookup.first_year_proration_days);\nconst facts = get(ctx.subject.employment, 'statutory_parameters', {});\nconst reviews = get(facts, 'annual_leave_year_reviews', []);\nconst yr = Number(end.slice(0, 4));\nconst rev = first(reviews.filter((row) => row.year === yr));\nconst barred = get(rev, 'disqualified', false) === true;\nconst school = get(facts, 'school_vacation_days', 0);\nconst spent = get(rev, 'waived_days', 0) + get(rev, 'deferred_days', 0);\nconst fullGrant = barred ? 0 : Math.max(0, (from === start ? band.days : part(end.slice(0, 4) + '-12-31')) - school - spent);\nconst exitGrant = barred ? 0 : Math.max(0, part(end) - school - spent);\nconst reduction = Math.max(0, fullGrant - exitGrant);\nreturn ctx.day_rate * Math.max(0, ctx.entry.quantity - reduction) * ctx.lookup.encashment_factor;",
 					"lookup": {
 						"qualifying_service_months": 12,
 						"service_bands": [
@@ -6412,7 +6461,7 @@
 						],
 						"paid_personal_leave_disqualification_days": 20,
 						"encashment_factor": 2,
-						"entitlement": "// 职工带薪年休假条例 第三条: 累计工作满1年5天, 满10年10天, 满20年15天. 企业职工带薪年休假实施办法 第五条: 新进用人单位且连续工作满12个月以上的, 当年度按在本单位剩余日历天数折算, 不足1整天不享受.\n// 条例 第四条第(一)项; 实施办法 第七条: 寒暑假抵扣年休假, 多于年休假的不享受. 条例 第四条; 实施办法 第八条: 年度审核认定不享受的, 当年或下一年度无年休假.\n// 条例 第五条; 实施办法 第九条: 跨年度安排只跨1个年度. 实施办法 第十条: 书面不休的天数不再计入.\nconst contract = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(get(contract, 'engagement', 'EMPLOYEE'))) return 0;\nconst started = get(contract, 'service_started_on', contract.effective_range.from);\nconst joined = get(contract, 'employment_started_on', contract.effective_range.from);\nconst facts = get(contract, 'statutory_parameters', {});\nconst reviews = get(facts, 'annual_leave_year_reviews', []);\nconst year = Number(ctx.as_of.slice(0, 4));\nconst review = (at) => first(reviews.filter((row) => row.year === at));\nconst band = ctx.lookup.service_bands.filter((row) => row.service_months <= calendar_completed_months(started, ctx.as_of)).at(-1);\nconst qualified = add_months(started, ctx.lookup.qualifying_service_months);\nconst from = joined > qualified ? joined : qualified;\nconst share = Number(from.slice(0, 4)) < year ? 1 : (calendar_distance_days(from, year + '-12-31') + 1) / ctx.lookup.first_year_proration_days;\nconst grant = band == null ? 0 : Math.floor(band.days * share);\nconst barred = get(review(year), 'disqualified', false) === true || get(review(year - 1), 'next_year_disqualified', false) === true;\nconst statutory = barred ? 0 : Math.max(0, grant - get(facts, 'school_vacation_days', 0));\nconst deferred = sum(reviews.filter((row) => row.year < year && row.year >= year - ctx.lookup.carry_forward_years).map((row) => row.deferred_days));\nconst spent = get(review(year), 'waived_days', 0) + get(review(year), 'deferred_days', 0);\nreturn Math.max(0, statutory + deferred - spent);"
+						"entitlement": "// 职工带薪年休假条例 第三条: 累计工作满1年5天, 满10年10天, 满20年15天. 企业职工带薪年休假实施办法 第五条: 新进用人单位且连续工作满12个月以上的, 当年度按在本单位剩余日历天数折算, 不足1整天不享受.\n// 条例 第四条第(一)项; 实施办法 第七条: 寒暑假抵扣年休假, 多于年休假的不享受. 条例 第四条; 实施办法 第八条: 年度审核认定不享受的, 当年或下一年度无年休假.\n// 条例 第五条; 实施办法 第九条: 跨年度安排只跨1个年度. 实施办法 第十条: 书面不休的天数不再计入.\nconst contract = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(get(contract, 'engagement', 'EMPLOYEE'))) return 0;\nconst started = get(contract, 'service_started_on', contract.effective_range.from);\nconst joined = get(contract, 'employment_started_on', contract.effective_range.from);\nconst facts = get(contract, 'statutory_parameters', {});\nconst reviews = get(facts, 'annual_leave_year_reviews', []);\nconst year = Number(ctx.as_of.slice(0, 4));\nconst review = (at) => first(reviews.filter((row) => row.year === at));\nconst band = ctx.lookup.service_bands.filter((row) => row.service_months <= calendar_completed_months(started, ctx.as_of)).at(-1);\nconst qualified = add_months(started, ctx.lookup.qualifying_service_months);\nconst from = joined > qualified ? joined : qualified;\nconst share = Number(from.slice(0, 4)) < year ? 1 : (calendar_distance_days(from, year + '-12-31') + 1) / ctx.lookup.first_year_proration_days;\nconst grant = band == null ? 0 : Math.floor(band.days * share);\nconst barred = get(review(year), 'disqualified', false) === true;\nconst statutory = barred ? 0 : Math.max(0, grant - get(facts, 'school_vacation_days', 0));\nconst deferred = sum(reviews.filter((row) => row.year < year && row.year >= year - ctx.lookup.carry_forward_years).map((row) => row.deferred_days));\nconst spent = get(review(year), 'waived_days', 0) + get(review(year), 'deferred_days', 0);\nreturn Math.max(0, statutory + deferred - spent);"
 					},
 					"references": [
 						{
@@ -6437,7 +6486,8 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"subtotal": "ADDITIONAL_WAGES"
+					"subtotal": "ADDITIONAL_WAGES",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"SICK_LEAVE": {
 					"description": "Shanghai: the 沪劳保发〔1995〕83号 scale by continuous service, and an ILLNESS event past six months moves to the later scale. Everywhere: at least 80% of the local minimum wage, or the higher `sick_pay_share` agreed by contract, collective contract or handbook.",
@@ -6511,7 +6561,8 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"subtotal": "BASIC"
+					"subtotal": "BASIC",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"MATERNITY_LEAVE": {
 					"description": "Fund-paid (生育津贴): the employer does not pay salary for the days; where the allowance is lower than the salary the city rules decide any top-up (not priced). A CHILD_BIRTH event opens 98 days. A CONFINEMENT event dated the first day off before the birth opens up to 15 of them ahead of it. DIFFICULT_BIRTH and each ADDITIONAL_BABY, on the birth's date, add 15. A MISCARRIAGE event opens 15 days, or 42 where a PREGNANCY event dates it from 4 months. A woman exempt from MEDICAL, and so from the maternity fund, is paid her wage by the employer (第八条).",
@@ -6535,7 +6586,7 @@
 							"ADDITIONAL_BABY": {},
 							"MISCARRIAGE": {}
 						},
-						"entitlement": "// 女职工劳动保护特别规定 第七条: 98天, 其中产前可以休假15天; 难产增加15天; 多胞胎每多生育1个婴儿增加15天; 怀孕未满4个月流产15天, 满4个月流产42天.\nconst kind = ctx.event.kind;\nconst on = ctx.event.on;\nif (kind === 'DIFFICULT_BIRTH') return ctx.lookup.difficult_birth_extra_days;\nif (kind === 'ADDITIONAL_BABY') return ctx.lookup.additional_baby_extra_days;\nconst events = get(ctx.subject.employment, 'events', []);\nconst dates = (name) => events.filter((event) => event.kind === name).map((event) => event.on).toSorted();\nif (kind === 'MISCARRIAGE') {\n\tconst pregnancy = dates('PREGNANCY').filter((date) => date <= on).at(-1);\n\treturn pregnancy != null && calendar_completed_months(pregnancy, on) >= ctx.lookup.miscarriage_month_threshold ? ctx.lookup.miscarriage_from_threshold_days : ctx.lookup.miscarriage_under_threshold_days;\n}\nif (kind === 'CONFINEMENT') {\n\tconst birth = first(dates('CHILD_BIRTH').filter((date) => date >= on));\n\treturn birth == null ? ctx.lookup.prenatal_days : Math.min(ctx.lookup.prenatal_days, calendar_distance_days(on, birth));\n}\nconst start = dates('CONFINEMENT').filter((date) => date < on).at(-1);\nconst earlier = dates('CHILD_BIRTH').filter((date) => date < on).at(-1);\nreturn ctx.lookup.grant_days - (start == null || (earlier != null && start <= earlier) ? 0 : Math.min(ctx.lookup.prenatal_days, calendar_distance_days(start, on)));"
+						"entitlement": "// 女职工劳动保护特别规定 第七条: 98天, 其中产前可以休假15天; 难产增加15天; 多胞胎每多生育1个婴儿增加15天; 怀孕未满4个月流产15天, 满4个月流产42天.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return 0;\nconst kind = ctx.event.kind;\nconst on = ctx.event.on;\nif (kind === 'DIFFICULT_BIRTH') return ctx.lookup.difficult_birth_extra_days;\nif (kind === 'ADDITIONAL_BABY') return ctx.lookup.additional_baby_extra_days;\nconst events = get(ctx.subject.employment, 'events', []);\nconst dates = (name) => events.filter((event) => event.kind === name).map((event) => event.on).toSorted();\nif (kind === 'MISCARRIAGE') {\n\tconst pregnancy = dates('PREGNANCY').filter((date) => date <= on).at(-1);\n\treturn pregnancy != null && calendar_completed_months(pregnancy, on) >= ctx.lookup.miscarriage_month_threshold ? ctx.lookup.miscarriage_from_threshold_days : ctx.lookup.miscarriage_under_threshold_days;\n}\nif (kind === 'CONFINEMENT') {\n\tconst birth = first(dates('CHILD_BIRTH').filter((date) => date >= on));\n\treturn birth == null ? ctx.lookup.prenatal_days : Math.min(ctx.lookup.prenatal_days, calendar_distance_days(on, birth));\n}\nconst start = dates('CONFINEMENT').filter((date) => date < on).at(-1);\nconst earlier = dates('CHILD_BIRTH').filter((date) => date < on).at(-1);\nreturn ctx.lookup.grant_days - (start == null || (earlier != null && start <= earlier) ? 0 : Math.min(ctx.lookup.prenatal_days, calendar_distance_days(start, on)));"
 					},
 					"references": [
 						{
@@ -6546,7 +6597,8 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"subtotal": "NET"
+					"subtotal": "NET",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"MATERNITY_EXTENSION": {
 					"description": "60 days on top of MATERNITY_LEAVE (158 in all), opened by a CHILD_BIRTH event only, with the same fund-paid treatment.",
@@ -6569,7 +6621,7 @@
 						"opened_by": {
 							"CHILD_BIRTH": {}
 						},
-						"entitlement": "// 上海市人口与计划生育条例 第三十一条; 云南省人口与计划生育条例 第十八条: 符合规定生育的女方延长生育假60天.\nconst employerRegion = String(get(ctx.subject.employer, 'statutory_parameters.region', ''));\nconst worksite = String(get(ctx.subject.employment, 'terms.work_region', ''));\nconst region = worksite !== '' ? worksite : employerRegion;\nreturn get(first(ctx.lookup.days_by_region.filter((row) => row.region === region)), 'days', 0);"
+						"entitlement": "// 上海市人口与计划生育条例 第三十一条; 云南省人口与计划生育条例 第十八条: 符合规定生育的女方延长生育假60天.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return 0;\nconst employerRegion = String(get(ctx.subject.employer, 'statutory_parameters.region', ''));\nconst worksite = String(get(ctx.subject.employment, 'terms.work_region', ''));\nconst region = worksite !== '' ? worksite : employerRegion;\nreturn get(first(ctx.lookup.days_by_region.filter((row) => row.region === region)), 'days', 0);"
 					},
 					"references": [
 						{
@@ -6580,7 +6632,8 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"subtotal": "NET"
+					"subtotal": "NET",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"PATERNITY_LEAVE": {
 					"description": "Shanghai 10 days, within the mother's maternity leave; Kunming 30 days. Both at the normal wage.",
@@ -6602,7 +6655,7 @@
 						"opened_by": {
 							"CHILD_BIRTH": {}
 						},
-						"entitlement": "// 上海市人口与计划生育条例 第三十一条: 陪产假10天; 云南省人口与计划生育条例 第十八条: 护理假30天.\nconst employerRegion = String(get(ctx.subject.employer, 'statutory_parameters.region', ''));\nconst worksite = String(get(ctx.subject.employment, 'terms.work_region', ''));\nconst region = worksite !== '' ? worksite : employerRegion;\nreturn get(first(ctx.lookup.days_by_region.filter((row) => row.region === region)), 'days', 0);"
+						"entitlement": "// 上海市人口与计划生育条例 第三十一条: 陪产假10天; 云南省人口与计划生育条例 第十八条: 护理假30天.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return 0;\nconst employerRegion = String(get(ctx.subject.employer, 'statutory_parameters.region', ''));\nconst worksite = String(get(ctx.subject.employment, 'terms.work_region', ''));\nconst region = worksite !== '' ? worksite : employerRegion;\nreturn get(first(ctx.lookup.days_by_region.filter((row) => row.region === region)), 'days', 0);"
 					},
 					"references": [
 						{
@@ -6612,7 +6665,8 @@
 							"quote": "云南省人口与计划生育条例 第十八条 (护理假30天), 按正常出勤工资发给.",
 							"effective_from": "2025-12-01"
 						}
-					]
+					],
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"MARRIAGE_LEAVE": {
 					"description": "1 day at full pay, the statutory minimum: (80)劳总薪字29号 leaves 1–3 days to the employer; a company policy granting more goes on this row.",
@@ -6621,7 +6675,8 @@
 						"window": "EVENT",
 						"opened_by": {
 							"MARRIAGE": {}
-						}
+						},
+						"entitlement": "return ['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) ? 0 : ctx.lookup.grant_days;"
 					},
 					"references": [
 						{
@@ -6630,7 +6685,8 @@
 							"quote": "婚丧假1至3天, 工资照发.",
 							"effective_from": "2025-12-01"
 						}
-					]
+					],
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"MARRIAGE_EXTENSION": {
 					"description": "Shanghai increases marriage leave by 7 days and Kunming by 15, at full pay.",
@@ -6649,7 +6705,7 @@
 						"opened_by": {
 							"MARRIAGE": {}
 						},
-						"entitlement": "// 上海市人口与计划生育条例 第三十一条: 增加婚假7天; 云南省人口与计划生育条例 第十八条: 增加婚假15天.\nconst employerRegion = String(get(ctx.subject.employer, 'statutory_parameters.region', ''));\nconst worksite = String(get(ctx.subject.employment, 'terms.work_region', ''));\nconst region = worksite !== '' ? worksite : employerRegion;\nreturn get(first(ctx.lookup.days_by_region.filter((row) => row.region === region)), 'days', 0);"
+						"entitlement": "// 上海市人口与计划生育条例 第三十一条: 增加婚假7天; 云南省人口与计划生育条例 第十八条: 增加婚假15天.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return 0;\nconst employerRegion = String(get(ctx.subject.employer, 'statutory_parameters.region', ''));\nconst worksite = String(get(ctx.subject.employment, 'terms.work_region', ''));\nconst region = worksite !== '' ? worksite : employerRegion;\nreturn get(first(ctx.lookup.days_by_region.filter((row) => row.region === region)), 'days', 0);"
 					},
 					"references": [
 						{
@@ -6659,7 +6715,8 @@
 							"quote": "云南省人口与计划生育条例 第十八条 (增加婚假15天), 享受婚假同等待遇.",
 							"effective_from": "2025-12-01"
 						}
-					]
+					],
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"CHILDCARE_LEAVE": {
 					"description": "Each parent while a CHILD_BIRTH event is under 3: Shanghai 5 days per child under 3; Kunming 10 days (1 child) or 15 days (2+ children). Full pay.",
@@ -6688,7 +6745,7 @@
 								"days": 15
 							}
 						],
-						"entitlement": "// 上海市人口与计划生育条例 第三十一条: 子女年满3周岁前, 夫妻双方每年各5天 (按子女数累计); 云南省人口与计划生育条例 第十八条: 子女不满3周岁每年10天, 两个以上15天.\nconst employerRegion = String(get(ctx.subject.employer, 'statutory_parameters.region', ''));\nconst worksite = String(get(ctx.subject.employment, 'terms.work_region', ''));\nconst region = worksite !== '' ? worksite : employerRegion;\nconst young = get(ctx.subject.employment, 'events', []).filter((event) => event.kind === 'CHILD_BIRTH' && event.on <= ctx.as_of && age_on(event.on, ctx.as_of) < ctx.lookup.child_age_limit_years).length;\nconst each = first(ctx.lookup.per_child_days_by_region.filter((row) => row.region === region));\nif (each != null) return each.days * young;\nreturn get(ctx.lookup.days_by_children_by_region.filter((row) => row.region === region && row.children <= young).at(-1), 'days', 0);"
+						"entitlement": "// 上海市人口与计划生育条例 第三十一条: 子女年满3周岁前, 夫妻双方每年各5天 (按子女数累计); 云南省人口与计划生育条例 第十八条: 子女不满3周岁每年10天, 两个以上15天.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return 0;\nconst employerRegion = String(get(ctx.subject.employer, 'statutory_parameters.region', ''));\nconst worksite = String(get(ctx.subject.employment, 'terms.work_region', ''));\nconst region = worksite !== '' ? worksite : employerRegion;\nconst young = get(ctx.subject.employment, 'events', []).filter((event) => event.kind === 'CHILD_BIRTH' && event.on <= ctx.as_of && age_on(event.on, ctx.as_of) < ctx.lookup.child_age_limit_years).length;\nconst each = first(ctx.lookup.per_child_days_by_region.filter((row) => row.region === region));\nif (each != null) return each.days * young;\nreturn get(ctx.lookup.days_by_children_by_region.filter((row) => row.region === region && row.children <= young).at(-1), 'days', 0);"
 					},
 					"references": [
 						{
@@ -6705,7 +6762,8 @@
 							"quote": "夫妻双方每年各享受5天育儿假",
 							"effective_from": "2025-12-01"
 						}
-					]
+					],
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"PRENATAL_CHECKUP": {
 					"description": "Counted as working time, full pay.",
@@ -6718,7 +6776,8 @@
 							"quote": "产前检查时间计入劳动时间.",
 							"effective_from": "2025-12-01"
 						}
-					]
+					],
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"BEREAVEMENT_LEAVE": {
 					"description": "1 day at full pay, the statutory minimum: (80)劳总薪字29号 leaves 1–3 days to the employer; a company policy granting more goes on this row.",
@@ -6727,7 +6786,8 @@
 						"window": "EVENT",
 						"opened_by": {
 							"BEREAVEMENT": {}
-						}
+						},
+						"entitlement": "return ['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) ? 0 : ctx.lookup.grant_days;"
 					},
 					"references": [
 						{
@@ -6736,7 +6796,8 @@
 							"quote": "直系亲属死亡, 酌情给予1至3天丧假, 工资照发.",
 							"effective_from": "2025-12-01"
 						}
-					]
+					],
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"NPL": {
 					"description": "Unpaid.",
@@ -6764,7 +6825,8 @@
 							"quote": "请事假累计20天以上且单位不扣工资的, 不享受当年年休假.",
 							"effective_from": "2025-12-01"
 						}
-					]
+					],
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"WORK_INJURY_LEAVE": {
 					"description": "Paid in full by the employer. Record the accident as a WORK_INJURY event on the contract: the entry raises the recognition task, due 30 days from it.",
@@ -6777,7 +6839,8 @@
 							"quote": "停工留薪期内原工资福利待遇不变, 由单位按月支付, 一般不超过12个月; 第十七条: 30日内申请工伤认定.",
 							"effective_from": "2025-12-01"
 						}
-					]
+					],
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"SOCIAL_ACTIVITY": {
 					"description": "Paid as normal work.",
@@ -6790,7 +6853,8 @@
 							"quote": "依法参加社会活动期间视同正常劳动支付工资; 昆明市工资支付条例 第二十三条.",
 							"effective_from": "2025-12-01"
 						}
-					]
+					],
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"NURSING_BREAK": {
 					"description": "Counted as working time, while a CHILD_BIRTH event on the contract is under one year old (NURSING_BREAK_CHILD_AGE).",
@@ -6806,7 +6870,8 @@
 							"quote": "每天1小时哺乳时间, 多胞胎每多1个婴儿每天增加1小时.",
 							"effective_from": "2025-12-01"
 						}
-					]
+					],
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"PRENATAL_LEAVE": {
 					"description": "At most 2.5 months (76 days) per PREGNANCY event; paid at 80%.",
@@ -6831,7 +6896,7 @@
 						"opened_by": {
 							"PREGNANCY": {}
 						},
-						"entitlement": "// 上海市女职工劳动保护办法 第十二条: 产前假2个半月.\nconst employerRegion = String(get(ctx.subject.employer, 'statutory_parameters.region', ''));\nconst worksite = String(get(ctx.subject.employment, 'terms.work_region', ''));\nconst region = worksite !== '' ? worksite : employerRegion;\nreturn get(first(ctx.lookup.days_by_region.filter((row) => row.region === region)), 'days', 0);"
+						"entitlement": "// 上海市女职工劳动保护办法 第十二条: 产前假2个半月.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return 0;\nconst employerRegion = String(get(ctx.subject.employer, 'statutory_parameters.region', ''));\nconst worksite = String(get(ctx.subject.employment, 'terms.work_region', ''));\nconst region = worksite !== '' ? worksite : employerRegion;\nreturn get(first(ctx.lookup.days_by_region.filter((row) => row.region === region)), 'days', 0);"
 					},
 					"references": [
 						{
@@ -6842,7 +6907,8 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"subtotal": "BASIC"
+					"subtotal": "BASIC",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"NURSING_LEAVE": {
 					"description": "At most 6.5 months (198 days) per CHILD_BIRTH event; paid at 80%.",
@@ -6867,7 +6933,7 @@
 						"opened_by": {
 							"CHILD_BIRTH": {}
 						},
-						"entitlement": "// 上海市女职工劳动保护办法 第十六条: 哺乳假6个半月.\nconst employerRegion = String(get(ctx.subject.employer, 'statutory_parameters.region', ''));\nconst worksite = String(get(ctx.subject.employment, 'terms.work_region', ''));\nconst region = worksite !== '' ? worksite : employerRegion;\nreturn get(first(ctx.lookup.days_by_region.filter((row) => row.region === region)), 'days', 0);"
+						"entitlement": "// 上海市女职工劳动保护办法 第十六条: 哺乳假6个半月.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return 0;\nconst employerRegion = String(get(ctx.subject.employer, 'statutory_parameters.region', ''));\nconst worksite = String(get(ctx.subject.employment, 'terms.work_region', ''));\nconst region = worksite !== '' ? worksite : employerRegion;\nreturn get(first(ctx.lookup.days_by_region.filter((row) => row.region === region)), 'days', 0);"
 					},
 					"references": [
 						{
@@ -6878,7 +6944,8 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"subtotal": "BASIC"
+					"subtotal": "BASIC",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"MENSTRUAL_LEAVE": {
 					"description": "At full pay, a calendar month (MENSTRUAL_LEAVE_CONDITIONS). Shanghai: 1 day of 公假 for a woman in the work the 办法 lists (`protected_work`), unless the employer moves her to other work for the period. Kunming: 1 day, the lower bound of the rule's 1–2, for diagnosed severe dysmenorrhoea (`severe_dysmenorrhea_diagnosed`); the Yunnan rule does not state the pay, so the day is paid in full.",
@@ -6912,7 +6979,8 @@
 							"quote": "云南省女职工劳动保护特别规定 第九条第三项 (重度痛经确诊后1至2天), 工资照发.",
 							"effective_from": "2025-12-01"
 						}
-					]
+					],
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"FAMILY_PLANNING_LEAVE": {
 					"description": "Days by the surgery event on the contract, per event. Shanghai at full pay; Kunming without wage: the fund's maternity allowance pays the days.",
@@ -7013,7 +7081,7 @@
 							"TUBAL_RECANALIZATION": {},
 							"VAS_RECANALIZATION": {}
 						},
-						"entitlement": "// 上海市计划生育奖励与补助若干规定 第十九条; 昆明市医保局生育保险政策: 按手术类型给假.\nconst employerRegion = String(get(ctx.subject.employer, 'statutory_parameters.region', ''));\nconst worksite = String(get(ctx.subject.employment, 'terms.work_region', ''));\nconst region = worksite !== '' ? worksite : employerRegion;\nreturn get(first(ctx.lookup.days_by_surgery_by_region.filter((row) => row.region === region && row.surgery === ctx.event.kind)), 'days', 0);"
+						"entitlement": "// 上海市计划生育奖励与补助若干规定 第十九条; 昆明市医保局生育保险政策: 按手术类型给假.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return 0;\nconst employerRegion = String(get(ctx.subject.employer, 'statutory_parameters.region', ''));\nconst worksite = String(get(ctx.subject.employment, 'terms.work_region', ''));\nconst region = worksite !== '' ? worksite : employerRegion;\nreturn get(first(ctx.lookup.days_by_surgery_by_region.filter((row) => row.region === region && row.surgery === ctx.event.kind)), 'days', 0);"
 					},
 					"references": [
 						{
@@ -7024,7 +7092,8 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"subtotal": "BASIC"
+					"subtotal": "BASIC",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"ELDER_CARE_LEAVE": {
 					"description": "Only while a parent is in hospital, recorded as a PARENT_HOSPITALISATION event on the contract (admission `on`, discharge `ended_on`); ELDER_CARE_HOSPITALISATION refuses a day outside one. Shanghai 5 working days a year, 7 for an only child (`statutory.IIT.elderly_support_only_child`), paid as normal attendance; Kunming 10 days, or 20 for an only child, at full pay.",
@@ -7041,7 +7110,7 @@
 								"only_child_days": 20
 							}
 						],
-						"entitlement": "// 上海市老年人权益保障条例 第二十四条: 老年人患病住院治疗期间, 赡养人每年累计不超过5个工作日的陪护假, 独生子女7个工作日.\n// 云南省老年人权益保障条例 第二十四条: 老年人患病住院治疗期间, 独生子女每年累计20天、非独生子女10天的护理时间.\nconst employerRegion = String(get(ctx.subject.employer, 'statutory_parameters.region', ''));\nconst worksite = String(get(ctx.subject.employment, 'terms.work_region', ''));\nconst region = worksite !== '' ? worksite : employerRegion;\nconst held = first(ctx.lookup.days_by_region.filter((row) => row.region === region));\nif (held == null) return 0;\nreturn get(ctx.subject.employment, 'statutory_parameters.statutory.IIT.elderly_support_only_child', false) === true ? held.only_child_days : held.days;"
+						"entitlement": "// 上海市老年人权益保障条例 第二十四条: 老年人患病住院治疗期间, 赡养人每年累计不超过5个工作日的陪护假, 独生子女7个工作日.\n// 云南省老年人权益保障条例 第二十四条: 老年人患病住院治疗期间, 独生子女每年累计20天、非独生子女10天的护理时间.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return 0;\nconst employerRegion = String(get(ctx.subject.employer, 'statutory_parameters.region', ''));\nconst worksite = String(get(ctx.subject.employment, 'terms.work_region', ''));\nconst region = worksite !== '' ? worksite : employerRegion;\nconst held = first(ctx.lookup.days_by_region.filter((row) => row.region === region));\nif (held == null) return 0;\nreturn get(ctx.subject.employment, 'statutory_parameters.statutory.IIT.elderly_support_only_child', false) === true ? held.only_child_days : held.days;"
 					},
 					"references": [
 						{
@@ -7051,7 +7120,8 @@
 							"quote": "老年人患病住院治疗期间, 每年5个工作日, 独生子女7个; 云南省老年人权益保障条例 第二十四条: 老年人患病住院治疗期间, 独生子女每年累计20天, 非独生子女10天, 工资待遇与正常工作期间相同.",
 							"effective_from": "2025-12-01"
 						}
-					]
+					],
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"HOME_LEAVE_SPOUSE": {
 					"description": "30 calendar days a year (rest days and holidays inside), plus the travel days granted; full standard wage; state-owned units only, after a year with the employer.",
@@ -7062,7 +7132,8 @@
 							"marital_status": "MARRIED"
 						},
 						"service_months": 12,
-						"state_owned_employer": true
+						"state_owned_employer": true,
+						"entitlement": "const employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return 0;\nreturn calendar_completed_months(get(employment, 'service_started_on', employment.effective_range.from), ctx.as_of) >= ctx.lookup.service_months ? ctx.lookup.grant_days : 0;"
 					},
 					"references": [
 						{
@@ -7079,7 +7150,8 @@
 							"quote": "after one year’s work, a visit to the spouse once a year, 30 days.",
 							"effective_from": "2025-12-01"
 						}
-					]
+					],
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"HOME_LEAVE_PARENTS": {
 					"description": "20 calendar days a year plus the travel days granted; none while a two-year 45-day visit falls in the last 24 months.",
@@ -7091,7 +7163,8 @@
 							"marital_status": "SINGLE"
 						},
 						"service_months": 12,
-						"state_owned_employer": true
+						"state_owned_employer": true,
+						"entitlement": "const employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return 0;\nreturn calendar_completed_months(get(employment, 'service_started_on', employment.effective_range.from), ctx.as_of) >= ctx.lookup.service_months ? ctx.lookup.grant_days : 0;"
 					},
 					"references": [
 						{
@@ -7108,7 +7181,8 @@
 							"quote": "after one year’s work, an unmarried worker visits parents once a year, 20 days.",
 							"effective_from": "2025-12-01"
 						}
-					]
+					],
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"HOME_LEAVE_PARENTS_BIENNIAL": {
 					"description": "45 calendar days once in 24 months, in place of the yearly 20 (the unit could not grant it, or the employee chose a two-year visit); none after a yearly visit in the last 12 months.",
@@ -7120,7 +7194,8 @@
 							"marital_status": "SINGLE"
 						},
 						"service_months": 12,
-						"state_owned_employer": true
+						"state_owned_employer": true,
+						"entitlement": "const employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return 0;\nreturn calendar_completed_months(get(employment, 'service_started_on', employment.effective_range.from), ctx.as_of) >= ctx.lookup.service_months ? ctx.lookup.grant_days : 0;"
 					},
 					"references": [
 						{
@@ -7130,7 +7205,8 @@
 							"quote": "未婚职工探望父母可两年一次45天, 路程假另给, 按本人标准工资发给.",
 							"effective_from": "2025-12-01"
 						}
-					]
+					],
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"HOME_LEAVE_PARENTS_MARRIED": {
 					"description": "20 calendar days once in 48 months plus the travel days granted.",
@@ -7142,7 +7218,8 @@
 							"marital_status": "MARRIED"
 						},
 						"service_months": 12,
-						"state_owned_employer": true
+						"state_owned_employer": true,
+						"entitlement": "const employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return 0;\nreturn calendar_completed_months(get(employment, 'service_started_on', employment.effective_range.from), ctx.as_of) >= ctx.lookup.service_months ? ctx.lookup.grant_days : 0;"
 					},
 					"references": [
 						{
@@ -7152,7 +7229,8 @@
 							"quote": "已婚职工探望父母每四年一次20天, 路程假另给, 按本人标准工资发给.",
 							"effective_from": "2025-12-01"
 						}
-					]
+					],
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				}
 			}
 		}
@@ -8070,6 +8148,20 @@
 							"url": "https://www.gov.cn/zhengce/zhengceku/202308/content_6900701.htm",
 							"quote": "The exemption of foreign allowances ends on 2027-12-31.",
 							"effective_from": "2028-01-01"
+						},
+						{
+							"title": "国家税务总局公告2020年第13号 第二条; 官方解读 三: 实习学生劳务报酬累计预扣法",
+							"locator": "第二条",
+							"url": "https://fgk.chinatax.gov.cn/zcfgk/c100015/c5193926/content.html",
+							"quote": "正在接受全日制学历教育的学生因实习取得劳务报酬所得的，扣缴义务人预扣预缴个人所得税时，可按照…累计预扣法计算并预扣预缴税款…累计减除费用按照5000元/月乘以纳税人在本单位开始实习月份起至本月的实习月份数计算。",
+							"effective_from": "2020-07-01"
+						},
+						{
+							"title": "国家税务总局公告2020年第19号",
+							"locator": "第一条",
+							"url": "https://fgk.chinatax.gov.cn/zcfgk/c100012/c5194953/content.html",
+							"quote": "对上一完整纳税年度内每月均在同一单位预扣预缴工资、薪金所得个人所得税且全年工资、薪金收入不超过6万元的居民个人，扣缴义务人在预扣预缴本年度工资、薪金所得个人所得税时，累计减除费用自1月份起直接按照全年6万元计算扣除。",
+							"effective_from": "2025-12-01"
 						}
 					]
 				},
@@ -8086,7 +8178,8 @@
 							"effective_from": "2028-01-01"
 						}
 					]
-				}
+				},
+				"IIT_EQUITY_INCENTIVE": null
 			},
 			"registered_effect": {
 				"DISABLED_EMPLOYMENT_FUND": {
@@ -8111,6 +8204,9 @@
 						}
 					]
 				}
+			},
+			"adhoc_catalog": {
+				"EQUITY_INCENTIVE": null
 			}
 		}
 	}

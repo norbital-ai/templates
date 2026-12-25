@@ -209,7 +209,6 @@ describe('a change that waits for approval', () => {
 				caller.act({
 					'claim_catalog_entry.create': [
 						{
-							entity_id: ENTITY,
 							employment_id: FIRST,
 							catalog_code: 'MEDICAL_CLAIM',
 							quantity: String(quantity),
@@ -229,7 +228,6 @@ describe('a change that waits for approval', () => {
 				caller.act({
 					'leave_catalog_entry.create': [
 						leaveCreate({
-							entity_id: ENTITY,
 							employment_id: FIRST,
 							catalog_code: 'NPL',
 							days: wholeDays(date)

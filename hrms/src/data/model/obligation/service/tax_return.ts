@@ -6,8 +6,11 @@ export const LEFT_OUT = 'left_out';
 
 /** What a law's duty says of its yearly form (its `lookup`): the year a payment counts in, and the box each pay item goes in. */
 export const FormRules = Schema.Struct({
-	/** A payment counts in the year it was earned for, or in the year it was paid. */
-	year_of: Schema.Literals(['PERIOD', 'PAY_DATE']),
+	/**
+	 * A payment counts in the year it was earned for (`PERIOD`), in the year it was paid (`PAY_DATE`), or in the year it
+	 * was due (`DUE_DATE`): then what a run puts right of an earlier month counts on that month's pay date.
+	 */
+	year_of: Schema.Literals(['PERIOD', 'PAY_DATE', 'DUE_DATE']),
 	/** Each box's pay items, named by code or, for every other item of a kind, by the kind (`allowance_catalog`). */
 	boxes: Schema.Record(Schema.String, Schema.Array(Schema.String)),
 	/** Where what is paid for an earlier year goes, by the box it would otherwise go in. */
@@ -31,6 +34,10 @@ export type PaidSlip = {
 	readonly period: string;
 	readonly pay_date: string;
 	readonly breakdown: unknown;
+	/** The pay date of an earlier period of the same pay group. */
+	readonly paid_on?: (period: string) => string | undefined;
+	/** The periods whose pay goes on another form: a fee, on the form of a year's wages. */
+	readonly leaves_out?: (period: string) => boolean;
 };
 
 /** One pay item of a person in a box, month by month. A deduction is below zero. */
@@ -108,8 +115,15 @@ export const yearReturn = (
 				line.code === RECOVERY
 			)
 				continue;
+			const earned = line.back_pay_period ?? line.period ?? slip.period;
+			if (slip.leaves_out?.(earned)) continue;
 			// A correction carries its original period. A newly agreed back payment is assessed in the signing period.
-			const on = rules.year_of === 'PERIOD' ? (line.period ?? date) : date;
+			const on =
+				line.period === undefined || rules.year_of === 'PAY_DATE'
+					? date
+					: rules.year_of === 'PERIOD'
+						? line.period
+						: (slip.paid_on?.(line.period) ?? date);
 			if (on.slice(0, 4) !== year) continue;
 			const month = Number(on.slice(5, 7)) - 1;
 			people.set(slip.employee_id, held);
@@ -118,7 +132,6 @@ export const yearReturn = (
 				unplaced.add(line.label);
 				continue;
 			}
-			const earned = line.back_pay_period ?? line.period ?? slip.period;
 			const box = (earned.slice(0, 4) < year ? rules.earlier_years?.[own] : undefined) ?? own;
 			const key = `${box}/${line.source}/${line.code}`;
 			const item = held.get(key) ?? {

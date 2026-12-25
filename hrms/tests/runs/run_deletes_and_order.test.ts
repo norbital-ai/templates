@@ -56,7 +56,6 @@ const bonusOffCycle = (t: Kit, period: string) =>
 		yield* admin.act({
 			'adhoc_catalog_entry.create': [
 				{
-					entity_id: ENTITY,
 					employment_id: FIRST,
 					catalog_code: 'BONUS',
 					description: 'Off-cycle bonus',
@@ -79,13 +78,15 @@ const bonusOffCycle = (t: Kit, period: string) =>
 describe('deleting a run', () => {
 	const left = (t: Kit, bonus: Id<'adhoc_catalog_entry'>) =>
 		Effect.gen(function* () {
-			const { payslip } = yield* storedQuery(t, { payslip: { limit: 10 } });
+			const { payslip } = yield* storedQuery(t, {
+				payslip: { limit: 10, payroll_run_id: { fields: ['period'] } }
+			});
 			const { adhoc_catalog_entry } = yield* storedQuery(t, {
 				adhoc_catalog_entry: { where: { id: { eq: bonus } }, limit: 1 }
 			});
 			return {
 				runs: (yield* runs(t)).map(({ period }) => period),
-				payslips: payslip.rows.map(({ period }) => period),
+				payslips: payslip.rows.map((row) => row.payroll_run_id?.period),
 				named: adhoc_catalog_entry.rows[0]?.payroll_run_id != null
 			};
 		});
@@ -139,7 +140,6 @@ describe('deleting a run', () => {
 										{
 											employee_id: idOf('employee_profile', uuid(904)),
 											employment_id: SECOND,
-											entity_id: ENTITY,
 											net_pay: '1',
 											total_deductions: '0'
 										}
@@ -298,7 +298,6 @@ describe('order of cycles', () => {
 describe('what an off-cycle run may name', () => {
 	const seed = base();
 	const adhoc = (code: string, quantity: number, entity: string = ENTITY) => ({
-		entity_id: idOf('entity', entity),
 		employment_id: FIRST,
 		catalog_code: code,
 		description: code,

@@ -272,7 +272,6 @@ describe('a raise from a month already paid', () => {
 						caller.act({
 							'claim_catalog_entry.create': [
 								{
-									entity_id: ENTITY,
 									employment_id: STINT,
 									catalog_code: CLAIM,
 									quantity: '40',
@@ -320,7 +319,6 @@ describe('a raise from a month already paid', () => {
 						caller.act({
 							'leave_catalog_entry.create': [
 								leaveCreate({
-									entity_id: ENTITY,
 									employment_id: STINT,
 									catalog_code: 'NPL',
 									days: wholeDays('2026-02-12')
@@ -675,7 +673,6 @@ describe('a raise from a month already paid', () => {
 				yield* admin.act({
 					'adhoc_catalog_entry.create': [
 						{
-							entity_id: idOf('entity', ENTITY),
 							employment_id: STINT,
 							catalog_code: 'BONUS',
 							description: 'September bonus',

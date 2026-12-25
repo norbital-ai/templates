@@ -65,7 +65,6 @@ const take = (t: Stage, code: string, days: readonly string[]) =>
 			caller.act({
 				'leave_catalog_entry.create': [
 					leaveCreate({
-						entity_id: ENTITY,
 						employment_id: EMPLOYMENT,
 						catalog_code: code,
 						days: wholeDays(...days)

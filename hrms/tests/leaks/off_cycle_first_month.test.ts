@@ -47,7 +47,6 @@ it('leave without pay of a month only an off-cycle run was made for is not taken
 	const days = Array.from({ length: 31 }, (_, n) => addDays('2026-05-01', n));
 	put(life, 'leave_catalog_entry', {
 		id: id(),
-		entity_id: life.rows.employment?.[0]?.entity_id ?? null,
 		employment_id: own,
 		catalog_code: 'NPL',
 		encashment: false,

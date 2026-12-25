@@ -4,9 +4,8 @@ import { entryDelete, entryWrite } from '../service/entries.js';
 export default model('claim_catalog_entry', {
 	description: 'models.claim_catalog_entry.description',
 	record_label:
-		"record.employment_id.employee_number + ' · ' + record.catalog_code + ' · ' + string(record.quantity) + (record.unit == 'MONEY' ? '' : ' ' + record.unit)",
+		"record.employment_id.employee_number + ' · ' + record.catalog_code + ' · ' + string(record.quantity)",
 	fields: {
-		entity_id: { kind: 'ref', to: 'entity' },
 		employment_id: { kind: 'ref', to: 'employment', inverse: 'claim_catalog_entry' },
 		catalog_code: { kind: 'text' },
 		// the closed run that paid it, for people to see: no calculation reads it
@@ -18,11 +17,6 @@ export default model('claim_catalog_entry', {
 			on_delete: 'set_null'
 		},
 		quantity: { kind: 'decimal', scale: 12, min: 0 },
-		unit: {
-			kind: 'enum',
-			values: ['DAY', 'CALENDAR_DAY', 'HOUR', 'MONEY', 'COUNT'],
-			default: 'MONEY'
-		},
 		incurred_on: { kind: 'date' },
 		evidence_file: {
 			kind: 'file',
@@ -41,14 +35,7 @@ export default model('claim_catalog_entry', {
 		}
 	},
 	create: {
-		fields: [
-			'entity_id',
-			'employment_id',
-			'catalog_code',
-			'quantity',
-			'incurred_on',
-			'evidence_file'
-		],
+		fields: ['employment_id', 'catalog_code', 'quantity', 'incurred_on', 'evidence_file'],
 		transform: function* (changes, ctx) {
 			return yield* entryWrite(ctx, 'claim_catalog_entry', 'create', changes);
 		}

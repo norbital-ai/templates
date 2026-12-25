@@ -30,7 +30,7 @@
 						"new_months_per_year": 0.5,
 						"new_cap_months": 6,
 						"old_months_per_year": 1,
-						"severance_grounds": ["ARTICLE_11", "ARTICLE_13_PROVISO", "ARTICLE_14", "ARTICLE_20"]
+						"severance_grounds": ["RETRENCHMENT", "DISMISSAL", "BREACH_BY_EMPLOYER"]
 					},
 					"references": [
 						{
@@ -45,7 +45,7 @@
 					"subtotal": "RETIREMENT",
 					"direction": "ADD",
 					"party": "EMPLOYEE",
-					"eligibility": "// 勞動基準法 §17(1)(2) with §2: The entry quantity is the average monthly wage under LSA §2(4).\nconst ground = get(\n\tctx.subject.employment,\n\t'statutory_parameters.lsa_termination_ground',\n\tnull\n);\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) || ctx.entry.unit !== 'MONEY') return false;\nif (!(ctx.entry.quantity > 0)) return false;\nif (!ctx.lookup.severance_grounds.includes(ground)) return false;\nreturn ctx.entry.incurred_on >= ctx.subject.employment.effective_range.from;",
+					"eligibility": "// 勞動基準法 §17(1)(2) with §2: The entry quantity is the average monthly wage under LSA §2(4).\n// RETRENCHMENT is §11(1)–(4), the §13 proviso or §20; DISMISSAL is §11(5); BREACH_BY_EMPLOYER is §14. A MISCONDUCT_DISMISSAL (§12) owes none.\nconst ground = get(ctx.subject.employment, 'ending.ground', '');\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) || ctx.entry.unit !== 'MONEY') return false;\nif (!(ctx.entry.quantity > 0)) return false;\nif (!ctx.lookup.severance_grounds.includes(ground)) return false;\nreturn ctx.entry.incurred_on >= ctx.subject.employment.effective_range.from;",
 					"conversion": "const start = get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from);\nconst end = ctx.entry.incurred_on;\nconst month_days = 30;\nconst months = calendar_completed_months(start, add_days(end, 1));\nconst tail = calendar_distance_days(add_months(start, months), add_days(end, 1));\nconst total = months + tail / month_days;\nconst cutoff = ctx.lookup.old_system_cutoff;\nconst cutoffEnd = add_days(cutoff, -1);\nconst oldEnd = end < cutoffEnd ? end : cutoffEnd;\nconst oldMonths = start <= oldEnd\n\t? calendar_completed_months(start, add_days(oldEnd, 1)) +\n\t\tcalendar_distance_days(add_months(start, calendar_completed_months(start, add_days(oldEnd, 1))), add_days(oldEnd, 1)) /\n\t\t\tmonth_days\n\t: 0;\nconst recorded = get(ctx.subject.employment, 'statutory_parameters.old_system_service_months', null);\nconst facts = get(ctx.subject.employment, 'statutory_parameters', {});\n// 勞基法 §17, §55: a worker who kept the LSA pension, or a foreigner outside 勞工退休金條例 §7, is on the Act for the whole service.\nconst residency = get(ctx.subject.employment, 'terms.residency_status', 'CITIZEN');\nconst spouse = get(facts, 'foreign_spouse_of_national', false) === true;\nconst professional = ctx.lookup.foreign_professional_covered === true && get(facts, 'foreign_professional', false) === true;\nconst lsa = get(facts, 'statutory.LABOR_PENSION.pension_system', 'NEW') === 'LSA';\nconst whole = lsa || (residency === 'FOREIGNER' && !spouse && !professional);\nconst served =\n\twhole ? total\n\t: recorded == null ? oldMonths\n\t: recorded;\nconst old = whole || recorded != null || start <= cutoffEnd ? Math.min(total, served) : 0;\nconst fresh = Math.max(0, total - old);\nreturn (\n\tctx.entry.quantity *\n\t((Math.ceil(old) * ctx.lookup.old_months_per_year) / 12 +\n\t\tMath.min(ctx.lookup.new_cap_months, (fresh * ctx.lookup.new_months_per_year) / 12))\n);"
 				},
 				"NOTICE_PAY": {
@@ -65,7 +65,7 @@
 								"days": 30
 							}
 						],
-						"notice_grounds": ["ARTICLE_11", "ARTICLE_13_PROVISO", "ARTICLE_20"]
+						"notice_grounds": ["RETRENCHMENT", "DISMISSAL"]
 					},
 					"references": [
 						{
@@ -80,7 +80,7 @@
 					"subtotal": "RETIREMENT",
 					"direction": "ADD",
 					"party": "EMPLOYEE",
-					"eligibility": "// 勞動基準法 §16(1): The entry quantity is the average daily wage under LSA §2(4).\nconst ground = get(\n\tctx.subject.employment,\n\t'statutory_parameters.lsa_termination_ground',\n\tnull\n);\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) || ctx.entry.unit !== 'MONEY') return false;\nif (!(ctx.entry.quantity > 0)) return false;\nif (!ctx.lookup.notice_grounds.includes(ground)) return false;\nreturn ctx.entry.incurred_on >= ctx.subject.employment.effective_range.from;",
+					"eligibility": "// 勞動基準法 §16(1): The entry quantity is the average daily wage under LSA §2(4).\n// RETRENCHMENT is §11(1)–(4), the §13 proviso or §20; DISMISSAL is §11(5).\nconst ground = get(ctx.subject.employment, 'ending.ground', '');\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) || ctx.entry.unit !== 'MONEY') return false;\nif (!(ctx.entry.quantity > 0)) return false;\nif (!ctx.lookup.notice_grounds.includes(ground)) return false;\nreturn ctx.entry.incurred_on >= ctx.subject.employment.effective_range.from;",
 					"conversion": "// 勞動基準法 §16(1): The entry quantity is the average daily wage under LSA §2(4).\nconst months = calendar_completed_months(\n\tget(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from),\n\tadd_days(ctx.entry.incurred_on, 1)\n);\nconst band = ctx.lookup.service_bands.filter((row) => months >= row.months).at(-1);\nconst daily = Math.max(ctx.entry.quantity, ctx.day_rate);\nreturn daily * (band == null ? 0 : band.days);"
 				},
 				"RETIREMENT_PAY": {
@@ -563,7 +563,7 @@
 					"conversion": "return ctx.entry.quantity;"
 				},
 				"NON_COMPETE_COMPENSATION": {
-					"description": "The entry quantity is the monthly compensation agreed for the post-exit restriction, payable after the contract ends and within the two-year statutory restriction period.",
+					"description": "The entry quantity is the monthly compensation agreed for the post-exit restriction, payable after the contract ends and within the two-year statutory restriction period. Date each payment on the last day of service: the next payroll of their pay group pays it.",
 					"lookup": {
 						"restriction_years": 2
 					},
@@ -584,7 +584,7 @@
 					"conversion": "return ctx.entry.quantity;"
 				},
 				"NON_COMPETE_LUMP_SUM": {
-					"description": "The entry quantity is the one-sum compensation agreed for the post-exit restriction, payable after the contract ends.",
+					"description": "The entry quantity is the one-sum compensation agreed for the post-exit restriction, payable after the contract ends. Date it on the last day of service: the next payroll of their pay group pays it.",
 					"lookup": {},
 					"references": [
 						{
@@ -2045,7 +2045,7 @@
 					],
 					"subtotal": "ORDINARY_WAGES",
 					"eligibility": "// 勞動基準法 §2(1), (6): the hours of workers under a contract of service.\nreturn !['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''));",
-					"conversion": "// 勞動基準法 §24(1): each working day's first two overtime hours at 1⅓ of the hourly wage, each further hour at 1⅔ (the statute's lower bound).\nconst holiday = (day) => {\n\tconst kind = get(day, 'holiday_kind', '');\n\treturn kind !== '' && kind !== 'MAKEUP_WORKDAY';\n};\n// 勞動基準法 §32(2), §36(3); 財政部台財稅第16713號函: working-day and 休息日 hours count toward the month's limit; the hours past it are salary income.\nconst hoursOf = (day) => Math.max(0, Number(get(day, get(day, 'day_type', '') === 'WORK' ? 'overtime_hours' : 'worked_hours', 0)));\nconst counted = ctx.work.days.filter((day) => ['WORK', 'OFF'].includes(get(day, 'day_type', '')) && !holiday(day));\nconst limit = get(ctx.subject.employer, 'statutory_parameters.extended_overtime_agreed', false) === true ? ctx.lookup.agreed_overtime_hours_per_month : ctx.lookup.overtime_hours_per_month;\nconst within = (day) => Math.max(0, Math.min(hoursOf(day), limit - sum(counted.filter((other) => other.date < day.date).map(hoursOf))));\nconst paid = (hours) => {\n\tconst first_hours = Math.min(hours, ctx.lookup.overtime_first_hours);\n\treturn first_hours * ctx.lookup.overtime_first_multiplier + (hours - first_hours) * ctx.lookup.overtime_further_multiplier;\n};\nreturn ctx.hour_rate * sum(counted.filter((day) => day.day_type === 'WORK').map((day) => paid(within(day))));",
+					"conversion": "// 勞動基準法 §24(1): each working day's first two overtime hours at 1⅓ of the hourly wage, each further hour at 1⅔ (the statute's lower bound).\nconst holiday = (day) => {\n\tconst kind = get(day, 'holiday_kind', '');\n\treturn kind !== '' && kind !== 'MAKEUP_WORKDAY';\n};\n// 勞動基準法 §32(2), §36(3); 財政部台財稅第16713號函: working-day and 休息日 hours count toward the month's limit; the hours past it are salary income.\nconst hoursOf = (day) => Math.max(0, Number(get(day, get(day, 'day_type', '') === 'WORK' ? 'overtime_hours' : 'worked_hours', 0)));\nconst counted = ctx.work.days.filter((day) => ['WORK', 'OFF'].includes(get(day, 'day_type', '')) && !holiday(day));\nconst agreed = get(ctx.subject.employer, 'statutory_parameters.extended_overtime_from', '9999-12-31');\nconst limit = counted.some((day) => day.date >= agreed) ? ctx.lookup.agreed_overtime_hours_per_month : ctx.lookup.overtime_hours_per_month;\nconst within = (day) => Math.max(0, Math.min(hoursOf(day), limit - sum(counted.filter((other) => other.date < day.date).map(hoursOf))));\nconst paid = (hours) => {\n\tconst first_hours = Math.min(hours, ctx.lookup.overtime_first_hours);\n\treturn first_hours * ctx.lookup.overtime_first_multiplier + (hours - first_hours) * ctx.lookup.overtime_further_multiplier;\n};\nreturn ctx.hour_rate * sum(counted.filter((day) => day.day_type === 'WORK').map((day) => paid(within(day))));",
 					"direction": "ADD",
 					"description": "Working-day overtime: the hourly wage × 1⅓ for each day’s first two overtime hours and × 1⅔ for every further hour (勞基法 §24(1)). Hours past the month’s limit are in OVERTIME_TAXABLE."
 				},
@@ -2100,7 +2100,7 @@
 					],
 					"subtotal": "ORDINARY_WAGES",
 					"eligibility": "// 勞動基準法 §2(1), (6): the hours of workers under a contract of service.\nreturn !['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''));",
-					"conversion": "// 勞動基準法 §24(2): each 休息日 worked, 1⅓ for the first two hours and 1⅔ to the eighth (standard_daily_hours);\n// MOL: the monthly wage holds eight rest-day hours, so from the ninth the hour’s own wage is added: 2⅔.\n// 勞動基準法 §1(2): the employer's rest-day hourly multiple stands on each day it pays more than the Act.\nconst multiple = Number(get(ctx.subject.employer, 'pay_methods.rest_day_hourly_multiplier', 0));\nconst holiday = (day) => {\n\tconst kind = get(day, 'holiday_kind', '');\n\treturn kind !== '' && kind !== 'MAKEUP_WORKDAY';\n};\n// 勞動基準法 §32(2), §36(3); 財政部台財稅第16713號函: working-day and 休息日 hours count toward the month's limit; the hours past it are salary income.\nconst hoursOf = (day) => Math.max(0, Number(get(day, get(day, 'day_type', '') === 'WORK' ? 'overtime_hours' : 'worked_hours', 0)));\nconst counted = ctx.work.days.filter((day) => ['WORK', 'OFF'].includes(get(day, 'day_type', '')) && !holiday(day));\nconst limit = get(ctx.subject.employer, 'statutory_parameters.extended_overtime_agreed', false) === true ? ctx.lookup.agreed_overtime_hours_per_month : ctx.lookup.overtime_hours_per_month;\nconst within = (day) => Math.max(0, Math.min(hoursOf(day), limit - sum(counted.filter((other) => other.date < day.date).map(hoursOf))));\nconst paid = (hours) => {\n\tconst first_hours = Math.min(hours, ctx.lookup.overtime_first_hours);\n\tconst middle_hours = Math.min(hours, ctx.lookup.standard_daily_hours) - first_hours;\n\tconst late_hours = Math.max(0, hours - ctx.lookup.standard_daily_hours);\n\treturn Math.max(first_hours * ctx.lookup.overtime_first_multiplier + middle_hours * ctx.lookup.overtime_further_multiplier + late_hours * ctx.lookup.rest_day_late_multiplier, hours * multiple);\n};\nreturn ctx.hour_rate * sum(counted.filter((day) => day.day_type === 'OFF').map((day) => paid(within(day))));",
+					"conversion": "// 勞動基準法 §24(2): each 休息日 worked, 1⅓ for the first two hours and 1⅔ to the eighth (standard_daily_hours);\n// MOL: the monthly wage holds eight rest-day hours, so from the ninth the hour’s own wage is added: 2⅔.\n// 勞動基準法 §1(2): the employer's rest-day hourly multiple stands on each day it pays more than the Act.\nconst multiple = Number(get(ctx.subject.employer, 'pay_methods.rest_day_hourly_multiplier', 0));\nconst holiday = (day) => {\n\tconst kind = get(day, 'holiday_kind', '');\n\treturn kind !== '' && kind !== 'MAKEUP_WORKDAY';\n};\n// 勞動基準法 §32(2), §36(3); 財政部台財稅第16713號函: working-day and 休息日 hours count toward the month's limit; the hours past it are salary income.\nconst hoursOf = (day) => Math.max(0, Number(get(day, get(day, 'day_type', '') === 'WORK' ? 'overtime_hours' : 'worked_hours', 0)));\nconst counted = ctx.work.days.filter((day) => ['WORK', 'OFF'].includes(get(day, 'day_type', '')) && !holiday(day));\nconst agreed = get(ctx.subject.employer, 'statutory_parameters.extended_overtime_from', '9999-12-31');\nconst limit = counted.some((day) => day.date >= agreed) ? ctx.lookup.agreed_overtime_hours_per_month : ctx.lookup.overtime_hours_per_month;\nconst within = (day) => Math.max(0, Math.min(hoursOf(day), limit - sum(counted.filter((other) => other.date < day.date).map(hoursOf))));\nconst paid = (hours) => {\n\tconst first_hours = Math.min(hours, ctx.lookup.overtime_first_hours);\n\tconst middle_hours = Math.min(hours, ctx.lookup.standard_daily_hours) - first_hours;\n\tconst late_hours = Math.max(0, hours - ctx.lookup.standard_daily_hours);\n\treturn Math.max(first_hours * ctx.lookup.overtime_first_multiplier + middle_hours * ctx.lookup.overtime_further_multiplier + late_hours * ctx.lookup.rest_day_late_multiplier, hours * multiple);\n};\nreturn ctx.hour_rate * sum(counted.filter((day) => day.day_type === 'OFF').map((day) => paid(within(day))));",
 					"direction": "ADD",
 					"description": "Work on a 休息日: the hourly wage × 1⅓ for the first two hours, × 1⅔ to the eighth and × 2⅔ from the ninth (勞基法 §24(2), MOL reading), up to the month’s limit of overtime hours (the rest is in OVERTIME_TAXABLE), or the employer’s rest-day multiple where it pays more."
 				},
@@ -2172,7 +2172,7 @@
 						}
 					],
 					"eligibility": "// 勞動基準法 §2(1), (6): the hours of workers under a contract of service.\nreturn !['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''));",
-					"conversion": "// 勞動基準法 §24, §32(2); 財政部台財稅第16713號函: what OVERTIME and REST_DAY_WORK leave out, the hours past the month's limit at the same rates.\n// 勞動基準法 §1(2): the employer's rest-day hourly multiple stands on each day it pays more than the Act.\nconst multiple = Number(get(ctx.subject.employer, 'pay_methods.rest_day_hourly_multiplier', 0));\nconst holiday = (day) => {\n\tconst kind = get(day, 'holiday_kind', '');\n\treturn kind !== '' && kind !== 'MAKEUP_WORKDAY';\n};\n// 勞動基準法 §32(2), §36(3); 財政部台財稅第16713號函: working-day and 休息日 hours count toward the month's limit; the hours past it are salary income.\nconst hoursOf = (day) => Math.max(0, Number(get(day, get(day, 'day_type', '') === 'WORK' ? 'overtime_hours' : 'worked_hours', 0)));\nconst counted = ctx.work.days.filter((day) => ['WORK', 'OFF'].includes(get(day, 'day_type', '')) && !holiday(day));\nconst limit = get(ctx.subject.employer, 'statutory_parameters.extended_overtime_agreed', false) === true ? ctx.lookup.agreed_overtime_hours_per_month : ctx.lookup.overtime_hours_per_month;\nconst within = (day) => Math.max(0, Math.min(hoursOf(day), limit - sum(counted.filter((other) => other.date < day.date).map(hoursOf))));\nconst workday = (hours) => {\n\tconst first_hours = Math.min(hours, ctx.lookup.overtime_first_hours);\n\treturn first_hours * ctx.lookup.overtime_first_multiplier + (hours - first_hours) * ctx.lookup.overtime_further_multiplier;\n};\nconst restday = (hours) => {\n\tconst first_hours = Math.min(hours, ctx.lookup.overtime_first_hours);\n\tconst middle_hours = Math.min(hours, ctx.lookup.standard_daily_hours) - first_hours;\n\tconst late_hours = Math.max(0, hours - ctx.lookup.standard_daily_hours);\n\treturn Math.max(first_hours * ctx.lookup.overtime_first_multiplier + middle_hours * ctx.lookup.overtime_further_multiplier + late_hours * ctx.lookup.rest_day_late_multiplier, hours * multiple);\n};\nreturn ctx.hour_rate * sum(counted.map((day) => {\n\tconst paid = day.day_type === 'WORK' ? workday : restday;\n\treturn paid(hoursOf(day)) - paid(within(day));\n}));",
+					"conversion": "// 勞動基準法 §24, §32(2); 財政部台財稅第16713號函: what OVERTIME and REST_DAY_WORK leave out, the hours past the month's limit at the same rates.\n// 勞動基準法 §1(2): the employer's rest-day hourly multiple stands on each day it pays more than the Act.\nconst multiple = Number(get(ctx.subject.employer, 'pay_methods.rest_day_hourly_multiplier', 0));\nconst holiday = (day) => {\n\tconst kind = get(day, 'holiday_kind', '');\n\treturn kind !== '' && kind !== 'MAKEUP_WORKDAY';\n};\n// 勞動基準法 §32(2), §36(3); 財政部台財稅第16713號函: working-day and 休息日 hours count toward the month's limit; the hours past it are salary income.\nconst hoursOf = (day) => Math.max(0, Number(get(day, get(day, 'day_type', '') === 'WORK' ? 'overtime_hours' : 'worked_hours', 0)));\nconst counted = ctx.work.days.filter((day) => ['WORK', 'OFF'].includes(get(day, 'day_type', '')) && !holiday(day));\nconst agreed = get(ctx.subject.employer, 'statutory_parameters.extended_overtime_from', '9999-12-31');\nconst limit = counted.some((day) => day.date >= agreed) ? ctx.lookup.agreed_overtime_hours_per_month : ctx.lookup.overtime_hours_per_month;\nconst within = (day) => Math.max(0, Math.min(hoursOf(day), limit - sum(counted.filter((other) => other.date < day.date).map(hoursOf))));\nconst workday = (hours) => {\n\tconst first_hours = Math.min(hours, ctx.lookup.overtime_first_hours);\n\treturn first_hours * ctx.lookup.overtime_first_multiplier + (hours - first_hours) * ctx.lookup.overtime_further_multiplier;\n};\nconst restday = (hours) => {\n\tconst first_hours = Math.min(hours, ctx.lookup.overtime_first_hours);\n\tconst middle_hours = Math.min(hours, ctx.lookup.standard_daily_hours) - first_hours;\n\tconst late_hours = Math.max(0, hours - ctx.lookup.standard_daily_hours);\n\treturn Math.max(first_hours * ctx.lookup.overtime_first_multiplier + middle_hours * ctx.lookup.overtime_further_multiplier + late_hours * ctx.lookup.rest_day_late_multiplier, hours * multiple);\n};\nreturn ctx.hour_rate * sum(counted.map((day) => {\n\tconst paid = day.day_type === 'WORK' ? workday : restday;\n\treturn paid(hoursOf(day)) - paid(within(day));\n}));",
 					"direction": "ADD",
 					"description": "The part of the month’s working-day and 休息日 overtime past 46 hours (54 where the union or the labour-management conference agreed), at the same rates: salary income, so income tax is withheld on it. Work on a 例假 or a published holiday does not count toward the hours."
 				}
@@ -2238,7 +2238,19 @@
 					"rest_day_late_multiplier": 2.6666666666666665,
 					"premium_free_leave": ["PARENTAL_LEAVE"]
 				},
-				"event_kinds": ["CHILD_BIRTH", "MARRIAGE", "PREGNANCY"],
+				"event_kinds": [
+					"BEREAVEMENT_CHILD",
+					"BEREAVEMENT_GRANDPARENT",
+					"BEREAVEMENT_GRANDPARENT_IN_LAW",
+					"BEREAVEMENT_GREAT_GRANDPARENT",
+					"BEREAVEMENT_PARENT",
+					"BEREAVEMENT_PARENT_IN_LAW",
+					"BEREAVEMENT_SIBLING",
+					"BEREAVEMENT_SPOUSE",
+					"CHILD_BIRTH",
+					"MARRIAGE",
+					"PREGNANCY"
+				],
 				"li_sheltered_grades": [6000, 7500, 8700, 9900]
 			},
 			"allowance_catalog": {
@@ -2317,7 +2329,7 @@
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
 					"eligibility": "// 勞工保險條例 §6、§8、§9、§13–15: eligibility gate.\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nreturn get(ctx.run, 'kind', 'ON_CYCLE') !== 'OFF_CYCLE';",
-					"employee_amount": "// 勞工保險條例 §13–15: 20% of the ordinary-risk premium on the insured grade, less any disability subsidy, by covered days on a 30-day month.\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nif (get(ctx.subject.employer, 'statutory_parameters.li_no_insurance_unit', false) === true) return 0;\nconst born = get(employment, 'payroll.date_of_birth', null);\nconst continued = get(facts, 'statutory.LI.continued_after_65', false) === true;\nif (!continued && born != null && born !== '' && age_on(born, month_start(ctx.as_of)) >= ctx.lookup.maximum_coverage_age_years) return 0;\nconst wage = get(employment, 'terms.rate.unit', 'MONTHLY') === 'MONTHLY'\n  ? round(ctx.month_wage, 0.01)\n  : Math.max(0, get(ctx.subtotals, 'ORDINARY_WAGES', 0));\n// 投保薪資分級表 備註: below the minimum wage a part-time worker has grades from NT$11,100, a worker in sheltered employment from NT$6,000.\nconst sheltered = get(facts, 'worker_category', '') === 'SHELTERED_EMPLOYMENT';\nconst below = (sheltered ? ctx.lookup.li_sheltered_grades : []).concat(sheltered || get(employment, 'engagement', '') === 'PART_TIME' ? ctx.lookup.li_part_time_grades : []);\nconst grades = below.concat(ctx.lookup.li_grades);\nconst grade = grades.find((row) => row >= wage) ?? grades.at(-1);\nconst insured = Number(get(facts, 'statutory.LI.insured_amount', grade));\nconst subsidy = Number(get(facts, 'statutory.LI.disability_subsidy', 0)) / 100;\n// BLI 30-day rule: active past month-end = 30d; exit ON Feb 28/29 bills actual 28/29d; full-month parental leave in short Feb bills 0d.\nconst month = month_start(ctx.as_of);\nconst last = month_end(ctx.as_of);\nconst calDays = Number(last.substring(8));\nconst from = get(employment, 'effective_range.from', month);\nconst rawTo = get(employment, 'effective_range.to', null);\nconst turn65 = !continued && born != null && born !== '' ? add_years(born, ctx.lookup.maximum_coverage_age_years) : null;\nconst eve65 = turn65 == null ? null : add_days(turn65, -1);\nconst effTo = eve65 != null && (rawTo == null || eve65 < rawTo) ? eve65 : rawTo;\nconst month_days = 30;\nconst first_day = from > month ? Math.min(month_days, Number(from.substring(8))) : 1;\nconst last_day = effTo == null || effTo > last ? month_days : effTo < month ? 0 : Math.min(month_days, Number(effTo.substring(8)));\nconst parental = (ctx.leave ?? []).filter((slot) =>\n  ctx.lookup.premium_free_leave.includes(slot.code) && month_start(slot.date) === month\n).length / 2;\nconst fullMonthParental = parental >= Math.min(calDays, ctx.working_days || calDays);\nconst days = fullMonthParental || last_day < first_day ? 0 : Math.max(0, last_day - first_day + 1 - parental);\nreturn round(insured * ctx.lookup.rate * ctx.lookup.insurance_employee_share * (1 - subsidy) * days / month_days, 1, 'HALF_UP');",
+					"employee_amount": "// 勞工保險條例 §13–15: 20% of the ordinary-risk premium on the insured grade, less any disability subsidy, by covered days on a 30-day month.\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nif (get(ctx.subject.employer, 'statutory_parameters.li_no_insurance_unit', false) === true) return 0;\nconst born = get(employment, 'payroll.date_of_birth', null);\nconst continued = get(facts, 'statutory.LI.continued_after_65', false) === true;\nif (!continued && born != null && born !== '' && age_on(born, month_start(ctx.as_of)) >= ctx.lookup.maximum_coverage_age_years) return 0;\nconst wage = get(employment, 'terms.rate.unit', 'MONTHLY') === 'MONTHLY'\n  ? round(ctx.month_wage, 0.01)\n  : Math.max(0, get(ctx.subtotals, 'ORDINARY_WAGES', 0));\n// 投保薪資分級表 備註: below the minimum wage a part-time worker has grades from NT$11,100, a worker in sheltered employment from NT$6,000.\nconst sheltered = get(facts, 'worker_category', '') === 'SHELTERED_EMPLOYMENT';\nconst below = (sheltered ? ctx.lookup.li_sheltered_grades : []).concat(sheltered || get(employment, 'engagement', '') === 'PART_TIME' ? ctx.lookup.li_part_time_grades : []);\nconst grades = below.concat(ctx.lookup.li_grades);\nconst grade = grades.find((row) => row >= wage) ?? grades.at(-1);\nconst insured = Number(get(facts, 'statutory.LI.insured_amount', grade));\nconst subsidy = Number(get(facts, 'disability_subsidy', 0)) / 100;\n// BLI 30-day rule: active past month-end = 30d; exit ON Feb 28/29 bills actual 28/29d; full-month parental leave in short Feb bills 0d.\nconst month = month_start(ctx.as_of);\nconst last = month_end(ctx.as_of);\nconst calDays = Number(last.substring(8));\nconst from = get(employment, 'effective_range.from', month);\nconst rawTo = get(employment, 'effective_range.to', null);\nconst turn65 = !continued && born != null && born !== '' ? add_years(born, ctx.lookup.maximum_coverage_age_years) : null;\nconst eve65 = turn65 == null ? null : add_days(turn65, -1);\nconst effTo = eve65 != null && (rawTo == null || eve65 < rawTo) ? eve65 : rawTo;\nconst month_days = 30;\nconst first_day = from > month ? Math.min(month_days, Number(from.substring(8))) : 1;\nconst last_day = effTo == null || effTo > last ? month_days : effTo < month ? 0 : Math.min(month_days, Number(effTo.substring(8)));\nconst parental = (ctx.leave ?? []).filter((slot) =>\n  ctx.lookup.premium_free_leave.includes(slot.code) && month_start(slot.date) === month\n).length / 2;\nconst fullMonthParental = parental >= Math.min(calDays, ctx.working_days || calDays);\nconst days = fullMonthParental || last_day < first_day ? 0 : Math.max(0, last_day - first_day + 1 - parental);\nreturn round(insured * ctx.lookup.rate * ctx.lookup.insurance_employee_share * (1 - subsidy) * days / month_days, 1, 'HALF_UP');",
 					"employer_amount": "// 勞工保險條例 §13(2): the 70% employer share on the insured grade, by covered days on a 30-day month.\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nif (get(ctx.subject.employer, 'statutory_parameters.li_no_insurance_unit', false) === true) return 0;\nconst born = get(employment, 'payroll.date_of_birth', null);\nconst continued = get(facts, 'statutory.LI.continued_after_65', false) === true;\nif (!continued && born != null && born !== '' && age_on(born, month_start(ctx.as_of)) >= ctx.lookup.maximum_coverage_age_years) return 0;\nconst wage = get(employment, 'terms.rate.unit', 'MONTHLY') === 'MONTHLY'\n  ? round(ctx.month_wage, 0.01)\n  : Math.max(0, get(ctx.subtotals, 'ORDINARY_WAGES', 0));\n// 投保薪資分級表 備註: below the minimum wage a part-time worker has grades from NT$11,100, a worker in sheltered employment from NT$6,000.\nconst sheltered = get(facts, 'worker_category', '') === 'SHELTERED_EMPLOYMENT';\nconst below = (sheltered ? ctx.lookup.li_sheltered_grades : []).concat(sheltered || get(employment, 'engagement', '') === 'PART_TIME' ? ctx.lookup.li_part_time_grades : []);\nconst grades = below.concat(ctx.lookup.li_grades);\nconst grade = grades.find((row) => row >= wage) ?? grades.at(-1);\nconst insured = Number(get(facts, 'statutory.LI.insured_amount', grade));\n// BLI 30-day rule: active past month-end = 30d; exit ON Feb 28/29 bills actual 28/29d; full-month parental leave in short Feb bills 0d.\nconst month = month_start(ctx.as_of);\nconst last = month_end(ctx.as_of);\nconst calDays = Number(last.substring(8));\nconst from = get(employment, 'effective_range.from', month);\nconst rawTo = get(employment, 'effective_range.to', null);\nconst turn65 = !continued && born != null && born !== '' ? add_years(born, ctx.lookup.maximum_coverage_age_years) : null;\nconst eve65 = turn65 == null ? null : add_days(turn65, -1);\nconst effTo = eve65 != null && (rawTo == null || eve65 < rawTo) ? eve65 : rawTo;\nconst month_days = 30;\nconst first_day = from > month ? Math.min(month_days, Number(from.substring(8))) : 1;\nconst last_day = effTo == null || effTo > last ? month_days : effTo < month ? 0 : Math.min(month_days, Number(effTo.substring(8)));\nconst parental = (ctx.leave ?? []).filter((slot) =>\n  ctx.lookup.premium_free_leave.includes(slot.code) && month_start(slot.date) === month\n).length / 2;\nconst fullMonthParental = parental >= Math.min(calDays, ctx.working_days || calDays);\nconst days = fullMonthParental || last_day < first_day ? 0 : Math.max(0, last_day - first_day + 1 - parental);\nreturn round(insured * ctx.lookup.rate * ctx.lookup.insurance_employer_share * days / month_days, 1, 'HALF_UP');",
 					"references": [
 						{
@@ -2375,7 +2387,7 @@
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
 					"eligibility": "// 就業保險法 §5、§8、§40: eligibility gate.\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nreturn get(ctx.run, 'kind', 'ON_CYCLE') !== 'OFF_CYCLE';",
-					"employee_amount": "// 就業保險法 §8, §40–41: 1% of the LI grade, 20% employee, before age 65, by covered days on a 30-day month.\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nconst born = get(employment, 'payroll.date_of_birth', null);\n// 就業保險法 §5: coverage age 15 to day before 65th birthday (mid-month 65th birthday prorates to eve).\nif (born != null && born !== '' && age_on(born, ctx.run.salary_coverage.to) < 15) return 0;\nif (born != null && born !== '' && age_on(born, month_start(ctx.as_of)) >= ctx.lookup.maximum_coverage_age_years) return 0;\nconst residency = get(employment, 'terms.residency_status', 'CITIZEN');\nconst spouse = get(facts, 'foreign_spouse_of_national', false) === true;\nconst professional = ctx.lookup.foreign_professional_covered === true && get(facts, 'foreign_professional', false) === true;\nconst covered = residency === 'CITIZEN' || spouse || (residency === 'PERMANENT_RESIDENT' && professional);\nif (!covered) return 0;\nconst wage = get(employment, 'terms.rate.unit', 'MONTHLY') === 'MONTHLY'\n  ? round(ctx.month_wage, 0.01)\n  : Math.max(0, get(ctx.subtotals, 'ORDINARY_WAGES', 0));\n// 投保薪資分級表 備註: below the minimum wage a part-time worker has grades from NT$11,100, a worker in sheltered employment from NT$6,000.\nconst sheltered = get(facts, 'worker_category', '') === 'SHELTERED_EMPLOYMENT';\nconst below = (sheltered ? ctx.lookup.li_sheltered_grades : []).concat(sheltered || get(employment, 'engagement', '') === 'PART_TIME' ? ctx.lookup.li_part_time_grades : []);\nconst grades = below.concat(ctx.lookup.li_grades);\nconst grade = grades.find((row) => row >= wage) ?? grades.at(-1);\nconst insured = Number(get(facts, 'statutory.LI.insured_amount', grade));\nconst subsidy = Number(get(facts, 'statutory.LI.disability_subsidy', 0)) / 100;\n// BLI 30-day rule: active past month-end = 30d; exit ON Feb 28/29 bills actual 28/29d; full-month parental leave in short Feb bills 0d.\nconst month = month_start(ctx.as_of);\nconst last = month_end(ctx.as_of);\nconst calDays = Number(last.substring(8));\nconst from = get(employment, 'effective_range.from', month);\nconst rawTo = get(employment, 'effective_range.to', null);\nconst turn65 = born == null || born === '' ? null : add_years(born, ctx.lookup.maximum_coverage_age_years);\nconst eve65 = turn65 == null ? null : add_days(turn65, -1);\nconst effTo = eve65 != null && (rawTo == null || eve65 < rawTo) ? eve65 : rawTo;\nconst month_days = 30;\nconst first_day = from > month ? Math.min(month_days, Number(from.substring(8))) : 1;\nconst last_day = effTo == null || effTo > last ? month_days : effTo < month ? 0 : Math.min(month_days, Number(effTo.substring(8)));\nconst parental = (ctx.leave ?? []).filter((slot) =>\n  ctx.lookup.premium_free_leave.includes(slot.code) && month_start(slot.date) === month\n).length / 2;\nconst fullMonthParental = parental >= Math.min(calDays, ctx.working_days || calDays);\nconst days = fullMonthParental || last_day < first_day ? 0 : Math.max(0, last_day - first_day + 1 - parental);\nreturn round(insured * ctx.lookup.rate * ctx.lookup.insurance_employee_share * (1 - subsidy) * days / month_days, 1, 'HALF_UP');",
+					"employee_amount": "// 就業保險法 §8, §40–41: 1% of the LI grade, 20% employee, before age 65, by covered days on a 30-day month.\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nconst born = get(employment, 'payroll.date_of_birth', null);\n// 就業保險法 §5: coverage age 15 to day before 65th birthday (mid-month 65th birthday prorates to eve).\nif (born != null && born !== '' && age_on(born, ctx.run.salary_coverage.to) < 15) return 0;\nif (born != null && born !== '' && age_on(born, month_start(ctx.as_of)) >= ctx.lookup.maximum_coverage_age_years) return 0;\nconst residency = get(employment, 'terms.residency_status', 'CITIZEN');\nconst spouse = get(facts, 'foreign_spouse_of_national', false) === true;\nconst professional = ctx.lookup.foreign_professional_covered === true && get(facts, 'foreign_professional', false) === true;\nconst covered = residency === 'CITIZEN' || spouse || (residency === 'PERMANENT_RESIDENT' && professional);\nif (!covered) return 0;\nconst wage = get(employment, 'terms.rate.unit', 'MONTHLY') === 'MONTHLY'\n  ? round(ctx.month_wage, 0.01)\n  : Math.max(0, get(ctx.subtotals, 'ORDINARY_WAGES', 0));\n// 投保薪資分級表 備註: below the minimum wage a part-time worker has grades from NT$11,100, a worker in sheltered employment from NT$6,000.\nconst sheltered = get(facts, 'worker_category', '') === 'SHELTERED_EMPLOYMENT';\nconst below = (sheltered ? ctx.lookup.li_sheltered_grades : []).concat(sheltered || get(employment, 'engagement', '') === 'PART_TIME' ? ctx.lookup.li_part_time_grades : []);\nconst grades = below.concat(ctx.lookup.li_grades);\nconst grade = grades.find((row) => row >= wage) ?? grades.at(-1);\nconst insured = Number(get(facts, 'statutory.LI.insured_amount', grade));\nconst subsidy = Number(get(facts, 'disability_subsidy', 0)) / 100;\n// BLI 30-day rule: active past month-end = 30d; exit ON Feb 28/29 bills actual 28/29d; full-month parental leave in short Feb bills 0d.\nconst month = month_start(ctx.as_of);\nconst last = month_end(ctx.as_of);\nconst calDays = Number(last.substring(8));\nconst from = get(employment, 'effective_range.from', month);\nconst rawTo = get(employment, 'effective_range.to', null);\nconst turn65 = born == null || born === '' ? null : add_years(born, ctx.lookup.maximum_coverage_age_years);\nconst eve65 = turn65 == null ? null : add_days(turn65, -1);\nconst effTo = eve65 != null && (rawTo == null || eve65 < rawTo) ? eve65 : rawTo;\nconst month_days = 30;\nconst first_day = from > month ? Math.min(month_days, Number(from.substring(8))) : 1;\nconst last_day = effTo == null || effTo > last ? month_days : effTo < month ? 0 : Math.min(month_days, Number(effTo.substring(8)));\nconst parental = (ctx.leave ?? []).filter((slot) =>\n  ctx.lookup.premium_free_leave.includes(slot.code) && month_start(slot.date) === month\n).length / 2;\nconst fullMonthParental = parental >= Math.min(calDays, ctx.working_days || calDays);\nconst days = fullMonthParental || last_day < first_day ? 0 : Math.max(0, last_day - first_day + 1 - parental);\nreturn round(insured * ctx.lookup.rate * ctx.lookup.insurance_employee_share * (1 - subsidy) * days / month_days, 1, 'HALF_UP');",
 					"employer_amount": "// 就業保險法 §8, §40–41: 1% of the LI grade, 70% employer, before age 65, by covered days on a 30-day month.\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nconst born = get(employment, 'payroll.date_of_birth', null);\n// 就業保險法 §5: coverage age 15 to day before 65th birthday (mid-month 65th birthday prorates to eve).\nif (born != null && born !== '' && age_on(born, ctx.run.salary_coverage.to) < 15) return 0;\nif (born != null && born !== '' && age_on(born, month_start(ctx.as_of)) >= ctx.lookup.maximum_coverage_age_years) return 0;\nconst residency = get(employment, 'terms.residency_status', 'CITIZEN');\nconst spouse = get(facts, 'foreign_spouse_of_national', false) === true;\nconst professional = ctx.lookup.foreign_professional_covered === true && get(facts, 'foreign_professional', false) === true;\nconst covered = residency === 'CITIZEN' || spouse || (residency === 'PERMANENT_RESIDENT' && professional);\nif (!covered) return 0;\nconst wage = get(employment, 'terms.rate.unit', 'MONTHLY') === 'MONTHLY'\n  ? round(ctx.month_wage, 0.01)\n  : Math.max(0, get(ctx.subtotals, 'ORDINARY_WAGES', 0));\n// 投保薪資分級表 備註: below the minimum wage a part-time worker has grades from NT$11,100, a worker in sheltered employment from NT$6,000.\nconst sheltered = get(facts, 'worker_category', '') === 'SHELTERED_EMPLOYMENT';\nconst below = (sheltered ? ctx.lookup.li_sheltered_grades : []).concat(sheltered || get(employment, 'engagement', '') === 'PART_TIME' ? ctx.lookup.li_part_time_grades : []);\nconst grades = below.concat(ctx.lookup.li_grades);\nconst grade = grades.find((row) => row >= wage) ?? grades.at(-1);\nconst insured = Number(get(facts, 'statutory.LI.insured_amount', grade));\n// BLI 30-day rule: active past month-end = 30d; exit ON Feb 28/29 bills actual 28/29d; full-month parental leave in short Feb bills 0d.\nconst month = month_start(ctx.as_of);\nconst last = month_end(ctx.as_of);\nconst calDays = Number(last.substring(8));\nconst from = get(employment, 'effective_range.from', month);\nconst rawTo = get(employment, 'effective_range.to', null);\nconst turn65 = born == null || born === '' ? null : add_years(born, ctx.lookup.maximum_coverage_age_years);\nconst eve65 = turn65 == null ? null : add_days(turn65, -1);\nconst effTo = eve65 != null && (rawTo == null || eve65 < rawTo) ? eve65 : rawTo;\nconst month_days = 30;\nconst first_day = from > month ? Math.min(month_days, Number(from.substring(8))) : 1;\nconst last_day = effTo == null || effTo > last ? month_days : effTo < month ? 0 : Math.min(month_days, Number(effTo.substring(8)));\nconst parental = (ctx.leave ?? []).filter((slot) =>\n  ctx.lookup.premium_free_leave.includes(slot.code) && month_start(slot.date) === month\n).length / 2;\nconst fullMonthParental = parental >= Math.min(calDays, ctx.working_days || calDays);\nconst days = fullMonthParental || last_day < first_day ? 0 : Math.max(0, last_day - first_day + 1 - parental);\nreturn round(insured * ctx.lookup.rate * ctx.lookup.insurance_employer_share * days / month_days, 1, 'HALF_UP');",
 					"references": [
 						{
@@ -2401,7 +2413,7 @@
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
 					"eligibility": "// 全民健康保險法; 施行細則 §18、§27、§29、§30; 細則§52: eligibility gate.\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nreturn get(ctx.run, 'kind', 'ON_CYCLE') !== 'OFF_CYCLE';",
-					"employee_amount": "// 全民健康保險法 §18, §27, §29: 30% employee share, subsidised on the worker's own share, plus one full share for each of up to three dependants.\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nif (get(facts, 'statutory.NHI.insured_elsewhere', false) === true) return 0;\nconst exit = get(employment, 'effective_range.to', '');\nif (exit !== '' && !(exit >= ctx.run.salary_coverage.to)) return 0;\n// 性別平等工作法 §16(2): the worker's share of a month on parental leave may be paid three years later; the NHIA bills the worker, so nothing is deducted.\nconst mStart = month_start(ctx.as_of);\nif ((ctx.leave ?? []).some((slot) => ctx.lookup.premium_free_leave.includes(slot.code) && month_start(slot.date) === mStart)) return 0;\nconst wage = get(employment, 'terms.rate.unit', 'MONTHLY') === 'MONTHLY'\n  ? round(ctx.month_wage, 0.01)\n  : Math.max(0, get(ctx.subtotals, 'ORDINARY_WAGES', 0));\nconst grade = ctx.lookup.nhi_grades.find((row) => row >= wage) ?? ctx.lookup.nhi_grades.at(-1);\nconst insured = Number(get(facts, 'statutory.NHI.insured_amount', grade));\nconst dependants = Math.min(ctx.lookup.maximum_employee_dependants, Number(get(facts, 'statutory.NHI.enrolled_dependants', 0)));\nconst subsidy = Number(get(facts, 'statutory.NHI.disability_subsidy', 0)) / 100;\nconst own = round(insured * ctx.lookup.rate * ctx.lookup.employee_share, 1, 'HALF_UP');\nreturn round(own * (1 - subsidy) + own * dependants, 1, 'HALF_UP');",
+					"employee_amount": "// 全民健康保險法 §18, §27, §29: 30% employee share, subsidised on the worker's own share, plus one full share for each of up to three dependants.\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nif (get(facts, 'statutory.NHI.insured_elsewhere', false) === true) return 0;\nconst exit = get(employment, 'effective_range.to', '');\nif (exit !== '' && !(exit >= ctx.run.salary_coverage.to)) return 0;\n// 性別平等工作法 §16(2): the worker's share of a month on parental leave may be paid three years later; the NHIA bills the worker, so nothing is deducted.\nconst mStart = month_start(ctx.as_of);\nif ((ctx.leave ?? []).some((slot) => ctx.lookup.premium_free_leave.includes(slot.code) && month_start(slot.date) === mStart)) return 0;\nconst wage = get(employment, 'terms.rate.unit', 'MONTHLY') === 'MONTHLY'\n  ? round(ctx.month_wage, 0.01)\n  : Math.max(0, get(ctx.subtotals, 'ORDINARY_WAGES', 0));\nconst grade = ctx.lookup.nhi_grades.find((row) => row >= wage) ?? ctx.lookup.nhi_grades.at(-1);\nconst insured = Number(get(facts, 'statutory.NHI.insured_amount', grade));\nconst dependants = Math.min(ctx.lookup.maximum_employee_dependants, Number(get(facts, 'statutory.NHI.enrolled_dependants', 0)));\nconst subsidy = Number(get(facts, 'disability_subsidy', 0)) / 100;\nconst own = round(insured * ctx.lookup.rate * ctx.lookup.employee_share, 1, 'HALF_UP');\nreturn round(own * (1 - subsidy) + own * dependants, 1, 'HALF_UP');",
 					"employer_amount": "// 全民健康保險法 §18, §27: 60% employer share on the insured amount, times the announced 1.56 average dependant factor.\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nif (get(facts, 'statutory.NHI.insured_elsewhere', false) === true) return 0;\nconst exit = get(employment, 'effective_range.to', '');\nif (exit !== '' && !(exit >= ctx.run.salary_coverage.to)) return 0;\n// 性別平等工作法 §16(2): employer NHI share is exempt during parental leave.\nconst mStart = month_start(ctx.as_of);\nif ((ctx.leave ?? []).some((slot) => ctx.lookup.premium_free_leave.includes(slot.code) && month_start(slot.date) === mStart)) return 0;\nconst wage = get(employment, 'terms.rate.unit', 'MONTHLY') === 'MONTHLY'\n  ? round(ctx.month_wage, 0.01)\n  : Math.max(0, get(ctx.subtotals, 'ORDINARY_WAGES', 0));\nconst grade = ctx.lookup.nhi_grades.find((row) => row >= wage) ?? ctx.lookup.nhi_grades.at(-1);\nconst insured = Number(get(facts, 'statutory.NHI.insured_amount', grade));\nreturn round(insured * ctx.lookup.rate * ctx.lookup.employer_share * ctx.lookup.average_dependants, 1, 'HALF_UP');",
 					"references": [
 						{
@@ -2424,6 +2436,7 @@
 				},
 				"NHI_SUPPLEMENT": {
 					"kind": "CONTRIBUTION",
+					"assessed": "PAID",
 					"lookup": {
 						"bonus_salary_multiple": 4,
 						"below_zero": "REFUND"
@@ -2431,7 +2444,7 @@
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
 					"eligibility": "// 全民健康保險法 §31(1)(1): bonuses of the insured employee; a fee bears NHI_SERVICE_FEE.\nreturn !['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''));",
-					"employee_amount": "// 全民健康保險法 §31(1)(1); 扣取及繳納補充保險費辦法 §4, §6: 2.11% on the part of this bonus that takes the year's bonuses past four times the insured amount, at most NT$10,000,000 a payment. §9: what was over-deducted goes back, so a recovery owes what the year's bonuses leave less what they bore.\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\n// §31(1)(1) applies only to employees insured through this unit (insured_elsewhere goes to NHI_PART_TIME §31(1)(2)).\nif (get(facts, 'statutory.NHI.insured_elsewhere', false) === true) return 0;\nconst wage = get(employment, 'terms.rate.unit', 'MONTHLY') === 'MONTHLY'\n  ? round(ctx.month_wage, 0.01)\n  : Math.max(0, get(ctx.subtotals, 'ORDINARY_WAGES', 0));\nconst grade = ctx.lookup.nhi_grades.find((row) => row >= wage) ?? ctx.lookup.nhi_grades.at(-1);\nconst insured = Number(get(facts, 'statutory.NHI.insured_amount', grade));\nconst bonus = get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0);\nconst paid = Number(get(ctx.balances, 'ytd.ADDITIONAL_WAGES', 0)) - Number(get(ctx.balances, 'ytd.ORDINARY_WAGES', 0));\nif (bonus < 0) {\n  const schemes = get(ctx.balances, 'statutory_contribution', {});\n  const bore = Object.hasOwn(schemes, 'NHI_SUPPLEMENT.employee') ? Number(schemes['NHI_SUPPLEMENT.employee']) : 0;\n  const left = Math.max(0, paid + bonus - ctx.lookup.bonus_salary_multiple * insured);\n  return Math.min(0, round(left * ctx.lookup.nhi_supplement_rate, 1, 'HALF_UP') - bore);\n}\nconst excess = Math.max(0, paid + bonus - ctx.lookup.bonus_salary_multiple * insured);\nreturn round(Math.min(excess, bonus, ctx.lookup.nhi_supplement_payment_ceiling) * ctx.lookup.nhi_supplement_rate, 1, 'HALF_UP');",
+					"employee_amount": "// 全民健康保險法 §31(1)(1); 扣取及繳納補充保險費辦法 §4, §6: 2.11% on the part of this bonus that takes the year's bonuses past four times the insured amount, at most NT$10,000,000 a payment. §9: what was over-deducted goes back, so a recovery owes what the year's bonuses leave less what they bore.\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\n// §31(1)(1) applies only to employees insured through this unit (insured_elsewhere goes to NHI_PART_TIME §31(1)(2)).\nif (get(facts, 'statutory.NHI.insured_elsewhere', false) === true) return 0;\nconst wage = get(employment, 'terms.rate.unit', 'MONTHLY') === 'MONTHLY'\n  ? round(ctx.month_wage, 0.01)\n  : Math.max(0, get(ctx.subtotals, 'ORDINARY_WAGES', 0) - ctx.back_pay.ORDINARY_WAGES);\nconst grade = ctx.lookup.nhi_grades.find((row) => row >= wage) ?? ctx.lookup.nhi_grades.at(-1);\nconst insured = Number(get(facts, 'statutory.NHI.insured_amount', grade));\nconst bonus = get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0);\nconst paid = Number(get(ctx.balances, 'ytd.ADDITIONAL_WAGES', 0)) - Number(get(ctx.balances, 'ytd.ORDINARY_WAGES', 0));\nif (bonus < 0) {\n  const schemes = get(ctx.balances, 'statutory_contribution', {});\n  const bore = Object.hasOwn(schemes, 'NHI_SUPPLEMENT.employee') ? Number(schemes['NHI_SUPPLEMENT.employee']) : 0;\n  const left = Math.max(0, paid + bonus - ctx.lookup.bonus_salary_multiple * insured);\n  return Math.min(0, round(left * ctx.lookup.nhi_supplement_rate, 1, 'HALF_UP') - bore);\n}\nconst excess = Math.max(0, paid + bonus - ctx.lookup.bonus_salary_multiple * insured);\nreturn round(Math.min(excess, bonus, ctx.lookup.nhi_supplement_payment_ceiling) * ctx.lookup.nhi_supplement_rate, 1, 'HALF_UP');",
 					"employer_amount": "return 0;",
 					"references": [
 						{
@@ -2440,6 +2453,13 @@
 							"url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=L0060001",
 							"quote": "Bonuses exceeding four times the current insured amount (the year's bonuses above four times the insured grade) attract a 2.11% supplementary premium, limited to the current payment and NT$10 million of assessable bonus per payment.",
 							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "衛生福利部中央健康保險署 二代健保問答集 E013: 離職後發放之獎金比照在職員工, 依退保時之投保金額計算",
+							"locator": "E013",
+							"url": "https://www.nhi.gov.tw/ch/dl-66095-bf2b612a3e734f9da4312142066afb05-1.pdf",
+							"quote": "依其退保時之投保金額計算",
+							"effective_from": "2025-12-01"
 						}
 					],
 					"balance_window": "YEAR",
@@ -2447,11 +2467,12 @@
 				},
 				"NHI_PART_TIME": {
 					"kind": "CONTRIBUTION",
+					"assessed": "PAID",
 					"lookup": {},
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
 					"eligibility": "// 全民健康保險法 §31(1)(2): salary; a fee bears NHI_SERVICE_FEE.\nreturn !['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''));",
-					"employee_amount": "// 全民健康保險法 §31(1)(2): 2.11% on salary/bonus/post-exit non-compete paid to workers insured elsewhere or after exit (>= monthly minimum wage; excl. voluntary LP).\nconst facts = get(ctx.subject.employment, 'statutory_parameters', {});\nif (get(facts, 'statutory.NHI_PART_TIME.exempt', false) === true) return 0;\nconst exit = get(ctx.subject.employment, 'effective_range.to', '');\nconst postExit = exit !== '' && String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to)) > exit;\nif (get(facts, 'statutory.NHI.insured_elsewhere', false) !== true && !postExit) return 0;\nconst bonus = Math.max(0, get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0));\nconst lpEe = Number(get(ctx.statutory, 'LABOR_PENSION.employee', 0));\nconst payment = Math.max(0, get(ctx.subtotals, 'SALARY_INCOME', 0) + bonus - lpEe);\nif (!(payment >= ctx.lookup.monthly_wage)) return 0;\nreturn round(Math.min(payment, ctx.lookup.nhi_supplement_payment_ceiling) * ctx.lookup.nhi_supplement_rate, 1, 'HALF_UP');",
+					"employee_amount": "// 全民健康保險法 §31(1)(2): 2.11% on salary and bonus paid to workers insured elsewhere (>= monthly minimum wage; excl. voluntary LP). A salary the insuring employer pays after the exit bears none, and a bonus bears NHI_SUPPLEMENT.\nconst facts = get(ctx.subject.employment, 'statutory_parameters', {});\nif (get(facts, 'statutory.NHI_PART_TIME.exempt', false) === true) return 0;\nif (get(facts, 'statutory.NHI.insured_elsewhere', false) !== true) return 0;\nconst bonus = Math.max(0, get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0));\nconst lpEe = Number(get(ctx.statutory, 'LABOR_PENSION.employee', 0));\nconst payment = Math.max(0, get(ctx.subtotals, 'SALARY_INCOME', 0) + bonus - lpEe);\nif (!(payment >= ctx.lookup.monthly_wage)) return 0;\nreturn round(Math.min(payment, ctx.lookup.nhi_supplement_payment_ceiling) * ctx.lookup.nhi_supplement_rate, 1, 'HALF_UP');",
 					"employer_amount": "return 0;",
 					"references": [
 						{
@@ -2467,6 +2488,13 @@
 							"url": "https://www.nhi.gov.tw/ch/dl-26429-47de962ef1464d8f91828d4421028290-1.pdf",
 							"quote": "The rate is 2.11% from 1 January 2021; from 1 September 2014 a single payment below the basic (minimum) wage is not withheld on, so a payment at or above the NT$28,590 minimum wage is charged whole;",
 							"effective_from": "2021-01-01"
+						},
+						{
+							"title": "衛生福利部中央健康保險署 二代健保問答集 F016: 離職後始給付之薪資免扣兼職所得補充保險費",
+							"locator": "F016",
+							"url": "https://www.nhi.gov.tw/ch/dl-66095-bf2b612a3e734f9da4312142066afb05-1.pdf",
+							"quote": "仍視為領取投保單位之薪資所得，免扣兼職所得補充保險費",
+							"effective_from": "2025-12-01"
 						}
 					],
 					"balance_window": "YEAR",
@@ -2603,6 +2631,7 @@
 				},
 				"INCOME_TAX": {
 					"kind": "TAX",
+					"assessed": "PAID",
 					"lookup": {
 						"minimum_withholding": 2000,
 						"annual_exemption_per_person": 97000,
@@ -2638,7 +2667,7 @@
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
 					"eligibility": "// 所得稅法 §14(1)(3): salary; a fee bears SERVICE_FEE_TAX.\nreturn !['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''));",
-					"employee_amount": "// 薪資所得扣繳辦法 §6–7: without a 免稅額申報表 the resident salary bears 5% of the whole month, withheld above NT$2,000; with one, annualise the month, deduct the exemptions and the standard and salary deductions, apply the 所得稅法 §5 ladder and withhold a twelfth. A 兼職所得 salary bears 5% from the 起扣標準. SALARY_INCOME holds no exempt meal or §32 overtime (所得稅法 §14(1)(3); 財政部台財稅第16713號).\nconst facts = get(ctx.subject.employment, 'statutory_parameters', {});\nconst elections = get(facts, 'statutory.INCOME_TAX', {});\nconst payDate = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to));\nconst year = payDate.substring(0, 4);\nconst review = get(elections, 'tax_residency_reviews.' + year, null);\nconst person = get(ctx.subject, 'employee.name', 'this worker');\nif (review == null) {\n  if (!(get(ctx.subtotals, 'FINAL_PAY', 0) > 0)) return 0;\n  throw 'Record the ' + year + ' tax residency review of ' + person + ' before paying.';\n}\nif (payDate > get(review, 'valid_through', payDate)) throw 'The ' + year + ' tax residency review of ' + person + ' ended before this pay date.';\nif (get(review, 'reconciliation_required', false) === true) throw 'Complete the tax reconciliation of ' + person + ' offline before paying.';\nconst residentFrom = get(review, 'resident_from', null);\nif (residentFrom === null || residentFrom > payDate) return 0;\nconst payment = Math.max(0, get(ctx.subtotals, 'SALARY_INCOME', 0) - Number(get(ctx.statutory, 'LABOR_PENSION.employee', 0)));\n// §7: 兼職所得 is judged by each payment, 每次給付金額\nif (get(elections, 'part_time_income', false) === true) {\n  if (payment < ctx.lookup.bonus_withholding_threshold) return 0;\n  return round(payment * ctx.lookup.withholding_rate, 1, 'DOWN');\n}\n// §6: a monthly salary bears tax on 全月給付總額: what an earlier run of this month paid is in the balance.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = payDate.slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\nconst wage = Math.max(0, payment + before('SALARY_INCOME') - before('LABOR_PENSION.employee'));\nconst exemptions = get(elections, 'exemptions', null);\nif (exemptions == null) {\n  const flat = round(wage * ctx.lookup.withholding_rate, 1, 'DOWN');\n  return (flat > ctx.lookup.minimum_withholding ? flat : 0) - before('INCOME_TAX.employee');\n}\nconst dependants = Math.max(0, Number(exemptions));\nconst table = wage <= ctx.lookup.monthly_salary_rounding_threshold && dependants <= ctx.lookup.table_maximum_dependants;\nconst stepped = table ? round(wage, ctx.lookup.monthly_salary_rounding_step, 'UP') - ctx.lookup.monthly_salary_rounding_step : wage;\nconst annual = 12 * stepped;\nconst deduction = ctx.lookup.annual_exemption_per_person * (1 + dependants)\n  + ctx.lookup.annual_standard_deduction\n  + Math.min(ctx.lookup.annual_salary_deduction, annual);\nconst yearly = ladder(Math.max(0, annual - deduction), ctx.lookup.bands);\nconst tax = round(yearly / 12, table ? ctx.lookup.monthly_tax_step : 1, 'DOWN');\nreturn (tax > ctx.lookup.minimum_withholding ? tax : 0) - before('INCOME_TAX.employee');",
+					"employee_amount": "// 薪資所得扣繳辦法 §6–7: without a 免稅額申報表 the resident salary bears 5% of the whole month, withheld above NT$2,000; with one, annualise the month, deduct the exemptions and the standard and salary deductions, apply the 所得稅法 §5 ladder and withhold a twelfth. A 兼職所得 salary bears 5% from the 起扣標準. SALARY_INCOME holds no exempt meal or §32 overtime (所得稅法 §14(1)(3); 財政部台財稅第16713號).\nconst facts = get(ctx.subject.employment, 'statutory_parameters', {});\nconst elections = get(facts, 'statutory.INCOME_TAX', {});\nconst payDate = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to));\nconst year = payDate.substring(0, 4);\n// 所得稅法 §7(2)(1); 台財稅字第10104610410號令: a citizen is a resident unless recorded otherwise\nconst review = get(elections, 'tax_residency_reviews.' + year, get(ctx.subject.employment, 'terms.residency_status', '') === 'CITIZEN' ? { resident_from: year + '-01-01' } : null);\nconst person = get(ctx.subject, 'employee.name', 'this worker');\nif (review == null) {\n  if (!(get(ctx.subtotals, 'FINAL_PAY', 0) > 0)) return 0;\n  throw 'Record the ' + year + ' tax residence of ' + person + ' before paying.';\n}\nconst residentFrom = get(review, 'resident_from', null);\nif (residentFrom === null || residentFrom > payDate) return 0;\nconst partTime = get(elections, 'part_time_income', false) === true;\n// 台財稅第25193號: another month's pay handed over in this one bears INCOME_TAX_BONUS\nconst carried = (code) => (!partTime && Object.hasOwn(ctx.back_pay, code) ? ctx.back_pay[code] : 0);\nconst payment = Math.max(0, get(ctx.subtotals, 'SALARY_INCOME', 0) - carried('SALARY_INCOME') - Number(get(ctx.statutory, 'LABOR_PENSION.employee', 0)) + carried('LABOR_PENSION.employee'));\n// §7: 兼職所得 is judged by each payment, 每次給付金額\nif (partTime) {\n  if (payment < ctx.lookup.bonus_withholding_threshold) return 0;\n  return round(payment * ctx.lookup.withholding_rate, 1, 'DOWN');\n}\n// §6: a monthly salary bears tax on 全月給付總額: what an earlier run of this month paid is in the balance.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = payDate.slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\nconst wage = Math.max(0, payment + before('SALARY_INCOME') - before('LABOR_PENSION.employee'));\nconst exemptions = get(elections, 'exemptions', null);\nif (exemptions == null) {\n  const flat = round(wage * ctx.lookup.withholding_rate, 1, 'DOWN');\n  return (flat > ctx.lookup.minimum_withholding ? flat : 0) - before('INCOME_TAX.employee');\n}\nconst dependants = Math.max(0, Number(exemptions));\nconst table = wage <= ctx.lookup.monthly_salary_rounding_threshold && dependants <= ctx.lookup.table_maximum_dependants;\nconst stepped = table ? round(wage, ctx.lookup.monthly_salary_rounding_step, 'UP') - ctx.lookup.monthly_salary_rounding_step : wage;\nconst annual = 12 * stepped;\nconst deduction = ctx.lookup.annual_exemption_per_person * (1 + dependants)\n  + ctx.lookup.annual_standard_deduction\n  + Math.min(ctx.lookup.annual_salary_deduction, annual);\nconst yearly = ladder(Math.max(0, annual - deduction), ctx.lookup.bands);\nconst tax = round(yearly / 12, table ? ctx.lookup.monthly_tax_step : 1, 'DOWN');\nreturn (tax > ctx.lookup.minimum_withholding ? tax : 0) - before('INCOME_TAX.employee');",
 					"employer_amount": "return 0;",
 					"references": [
 						{
@@ -2654,6 +2683,20 @@
 							"url": "https://www.ntbna.gov.tw/download/07959ccf9a7b4628a458e2a7a204c8f2",
 							"quote": "如納稅義務人配偶及受扶養親屬之人數或每月薪資收入超過本表規定之數額，應由扣繳義務人依下列公式計算每月應扣繳稅額 .",
 							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "財政部 59/07/09 台財稅第25193號函: 補發薪資以實際給付日期為準; 補發各月份之數額依非每月給付之薪資扣繳",
+							"locator": "全文",
+							"url": "https://law-out.mof.gov.tw/LawContent.aspx?id=GL005138",
+							"quote": "公司補發薪資，應以實際給付之日期為準",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "財政部 101年9月27日台財稅字第10104610410號令",
+							"locator": "所得稅法 §7(2)(1)",
+							"url": "https://www.etax.nat.gov.tw/etwmain/tax-info/understanding/tax-q-and-a/national/individual-income-tax/alien-tax-question/taxation-scope/Qr67g2B",
+							"quote": "個人於一課稅年度內在中華民國境內設有戶籍，且於一課稅年度內在中華民國境內居住合計滿31天。",
+							"effective_from": "2025-12-01"
 						}
 					],
 					"depends_on": ["LABOR_PENSION"],
@@ -2662,6 +2705,7 @@
 				},
 				"INCOME_TAX_NON_RESIDENT": {
 					"kind": "TAX",
+					"assessed": "PAID",
 					"lookup": {
 						"lower_rate": 0.06,
 						"lower_rate_wage_multiple": 1.5
@@ -2669,7 +2713,7 @@
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
 					"eligibility": "// 所得稅法 §14(1)(3): salary; a fee bears SERVICE_FEE_TAX_NON_RESIDENT.\nreturn !['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''));",
-					"employee_amount": "// 各類所得扣繳率標準 §3: 18% of the non-resident's whole salary, or 6% where 全月薪資給付總額 is at or below 1.5 times the minimum wage, truncated. SALARY_INCOME holds no exempt meal or §32 overtime (所得稅法 §14(1)(3)).\nconst facts = get(ctx.subject.employment, 'statutory_parameters', {});\nconst payDate = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to));\nconst review = get(facts, 'statutory.INCOME_TAX.tax_residency_reviews.' + payDate.substring(0, 4), null);\nconst residentFrom = get(review, 'resident_from', null);\nif (review == null) return 0;\nif (residentFrom !== null && residentFrom <= payDate) return 0;\nconst bonus = get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0);\n// The band reads the month's salary: what an earlier run of this month paid is in the balance.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = payDate.slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\nconst wage = Math.max(\n\t0,\n\tget(ctx.subtotals, 'SALARY_INCOME', 0) + bonus - Number(get(ctx.statutory, 'LABOR_PENSION.employee', 0)) + before('SALARY_INCOME') + before('ADDITIONAL_WAGES') - before('ORDINARY_WAGES') - before('LABOR_PENSION.employee')\n);\nconst low = wage <= ctx.lookup.lower_rate_wage_multiple * ctx.lookup.monthly_wage;\nreturn round(wage * (low ? ctx.lookup.lower_rate : ctx.lookup.non_resident_rate), 1, 'DOWN') - before('INCOME_TAX_NON_RESIDENT.employee');",
+					"employee_amount": "// 各類所得扣繳率標準 §3: 18% of the non-resident's whole salary, or 6% where 全月薪資給付總額 is at or below 1.5 times the minimum wage, truncated. SALARY_INCOME holds no exempt meal or §32 overtime (所得稅法 §14(1)(3)).\nconst facts = get(ctx.subject.employment, 'statutory_parameters', {});\nconst payDate = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to));\nconst review = get(facts, 'statutory.INCOME_TAX.tax_residency_reviews.' + payDate.substring(0, 4), get(ctx.subject.employment, 'terms.residency_status', '') === 'CITIZEN' ? { resident_from: payDate.substring(0, 4) + '-01-01' } : null);\nconst residentFrom = get(review, 'resident_from', null);\nif (review == null) return 0;\nif (residentFrom !== null && residentFrom <= payDate) return 0;\nconst bonus = get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0);\n// The band reads the month's salary: what an earlier run of this month paid is in the balance.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = payDate.slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\nconst wage = Math.max(\n\t0,\n\tget(ctx.subtotals, 'SALARY_INCOME', 0) + bonus - Number(get(ctx.statutory, 'LABOR_PENSION.employee', 0)) + before('SALARY_INCOME') + before('ADDITIONAL_WAGES') - before('ORDINARY_WAGES') - before('LABOR_PENSION.employee')\n);\nconst low = wage <= ctx.lookup.lower_rate_wage_multiple * ctx.lookup.monthly_wage;\nreturn round(wage * (low ? ctx.lookup.lower_rate : ctx.lookup.non_resident_rate), 1, 'DOWN') - before('INCOME_TAX_NON_RESIDENT.employee');",
 					"employer_amount": "return 0;",
 					"references": [
 						{
@@ -2706,13 +2750,14 @@
 				},
 				"INCOME_TAX_BONUS": {
 					"kind": "TAX",
+					"assessed": "PAID",
 					"lookup": {
 						"below_zero": "REFUND"
 					},
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
 					"eligibility": "// 所得稅法 §14(1)(3): salary; a fee bears SERVICE_FEE_TAX.\nreturn !['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''));",
-					"employee_amount": "// 薪資所得扣繳辦法 §6–7: 5% on each non-monthly bonus payment at or above the 起扣標準, truncated. A recovery takes back what the bonus it corrects bore.\nconst facts = get(ctx.subject.employment, 'statutory_parameters', {});\nconst payDate = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to));\nconst review = get(facts, 'statutory.INCOME_TAX.tax_residency_reviews.' + payDate.substring(0, 4), null);\nconst residentFrom = get(review, 'resident_from', null);\nif (residentFrom === null || residentFrom > payDate) return 0;\nconst bonus = get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0);\nif (bonus < 0) {\n  const schemes = get(ctx.balances, 'statutory_contribution', {});\n  const withheld = Object.hasOwn(schemes, 'INCOME_TAX_BONUS.employee') ? Number(schemes['INCOME_TAX_BONUS.employee']) : 0;\n  return -Math.min(withheld, round(-bonus * ctx.lookup.withholding_rate, 1, 'DOWN'));\n}\nif (bonus < ctx.lookup.bonus_withholding_threshold) return 0;\nreturn round(bonus * ctx.lookup.withholding_rate, 1, 'DOWN');",
+					"employee_amount": "// 薪資所得扣繳辦法 §6–7: 5% on each non-monthly payment at or above the 起扣標準, truncated: a bonus, and pay handed over for another month (台財稅第25193號). A recovery takes back what the bonus it corrects bore.\nconst facts = get(ctx.subject.employment, 'statutory_parameters', {});\nconst payDate = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to));\nconst review = get(facts, 'statutory.INCOME_TAX.tax_residency_reviews.' + payDate.substring(0, 4), get(ctx.subject.employment, 'terms.residency_status', '') === 'CITIZEN' ? { resident_from: payDate.substring(0, 4) + '-01-01' } : null);\nconst residentFrom = get(review, 'resident_from', null);\nif (residentFrom === null || residentFrom > payDate) return 0;\nconst bonus = get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0);\n// §7: 兼職所得 bears INCOME_TAX, whichever month it is for\nconst carried = (code) => (Object.hasOwn(ctx.back_pay, code) ? ctx.back_pay[code] : 0);\nconst back = get(facts, 'statutory.INCOME_TAX.part_time_income', false) === true ? 0 : Math.max(0, carried('SALARY_INCOME') - carried('LABOR_PENSION.employee'));\nconst payment = Math.max(0, bonus) + back;\nconst due = payment < ctx.lookup.bonus_withholding_threshold ? 0 : round(payment * ctx.lookup.withholding_rate, 1, 'DOWN');\nif (bonus >= 0) return due;\nconst schemes = get(ctx.balances, 'statutory_contribution', {});\nconst withheld = Object.hasOwn(schemes, 'INCOME_TAX_BONUS.employee') ? Number(schemes['INCOME_TAX_BONUS.employee']) : 0;\nreturn due - Math.min(withheld, round(-bonus * ctx.lookup.withholding_rate, 1, 'DOWN'));",
 					"employer_amount": "return 0;",
 					"references": [
 						{
@@ -2721,21 +2766,30 @@
 							"url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0340013",
 							"quote": "Non-monthly resident salary payments (a bonus or leave-pay line) are withheld separately at 5% of the payment when it reaches the applicable no-dependant salary-table threshold (NT$88,501 in 114年度, NT$90,501 in 115年度);",
 							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "財政部 59/07/09 台財稅第25193號函: 補發薪資以實際給付日期為準; 補發各月份之數額依非每月給付之薪資扣繳",
+							"locator": "全文",
+							"url": "https://law-out.mof.gov.tw/LawContent.aspx?id=GL005138",
+							"quote": "公司補發薪資，應以實際給付之日期為準",
+							"effective_from": "2025-12-01"
 						}
 					],
 					"balance_window": "YEAR",
-					"description": "Income tax withheld on a resident's bonus or other non-monthly pay: 5% of the payment once it reaches the withholding threshold; smaller payments are not withheld (薪資所得扣繳辦法 §6–7)."
+					"description": "Income tax withheld on a resident's bonus or other non-monthly pay, and on pay handed over for another month: 5% of the payment once it reaches the withholding threshold; smaller payments are not withheld (薪資所得扣繳辦法 §6–7)."
 				},
 				"SEVERANCE_TAX": {
 					"kind": "TAX",
+					"assessed": "PAID",
 					"lookup": {
 						"rate": 0.06,
-						"withholding_exemption": 2000
+						"withholding_exemption": 2000,
+						"below_zero": "REFUND"
 					},
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
 					"eligibility": "return true;",
-					"employee_amount": "// 所得稅法 §14(1)(9), 各類所得扣繳率標準 §2(1)(10), §13(1): 3-tier taxable retirement pay (0 <= A*N, 50% of A*N..B*N, 100% > B*N), 6% resident withholding; exempt if <=NT$2,000.\nconst now = get(ctx.subtotals, 'RETIREMENT', 0) - get(ctx.subtotals, 'ADDITIONAL_WAGES', 0);\nif (now === 0) return 0;\nconst pay = Math.max(0, now + Number(get(ctx.balances, 'ytd.RETIREMENT', 0)) - Number(get(ctx.balances, 'ytd.ADDITIONAL_WAGES', 0)));\nconst facts = get(ctx.subject.employment, 'statutory_parameters', {});\nconst payDate = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to));\nconst review = get(facts, 'statutory.INCOME_TAX.tax_residency_reviews.' + payDate.substring(0, 4), null);\nconst residentFrom = get(review, 'resident_from', null);\nif (residentFrom === null || residentFrom > payDate) return 0;\nconst start = get(ctx.subject.employment, 'service_started_on', get(ctx.subject.employment, 'effective_range.from', ctx.run.salary_coverage.from));\nconst end = add_days(get(ctx.subject.employment, 'effective_range.to', payDate), 1);\nconst months = calendar_completed_months(start, end);\nconst tail = months % 12;\nconst part = tail > 0 || add_months(start, months) < end;\nconst tail_years = tail >= ctx.lookup.tail_threshold_months ? ctx.lookup.long_tail_years : part ? ctx.lookup.short_tail_years : 0;\nconst years = Math.floor(months / 12) + tail_years;\nconst low = ctx.lookup.retirement_exemption_per_service_year * years;\nconst high = ctx.lookup.retirement_half_taxable_ceiling_per_service_year * years;\nconst taxable = pay <= low ? 0 : pay <= high ? (pay - low) * 0.5 : (high - low) * 0.5 + (pay - high);\nconst schemes = get(ctx.balances, 'statutory_contribution', {});\nconst withheld = Object.hasOwn(schemes, 'SEVERANCE_TAX.employee') ? Number(schemes['SEVERANCE_TAX.employee']) : 0;\nconst raw = round(taxable * ctx.lookup.rate, 1, 'DOWN');\nconst totalDue = raw <= ctx.lookup.withholding_exemption ? 0 : raw;\nreturn totalDue - withheld;",
+					"employee_amount": "// 所得稅法 §14(1)(9), 各類所得扣繳率標準 §2(1)(10), §13(1): 3-tier taxable retirement pay (0 <= A*N, 50% of A*N..B*N, 100% > B*N), 6% resident withholding; exempt if <=NT$2,000.\nconst now = get(ctx.subtotals, 'RETIREMENT', 0) - get(ctx.subtotals, 'ADDITIONAL_WAGES', 0);\nif (now === 0) return 0;\nconst facts = get(ctx.subject.employment, 'statutory_parameters', {});\nconst payDate = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to));\n// the exemption is one for the service that ended, whichever years pay it\nconst left = String(get(ctx.subject.employment, 'effective_range.to', payDate)).slice(0, 4);\nconst paidYears = Object.entries(get(ctx.balances, 'years', {})).filter(([year]) => year >= left).map(([, held]) => held);\nconst held = (code) => sum(paidYears.map((year) => (Object.hasOwn(year, code) ? Number(year[code]) : 0)));\nconst pay = Math.max(0, now + held('RETIREMENT') - held('ADDITIONAL_WAGES'));\nconst review = get(facts, 'statutory.INCOME_TAX.tax_residency_reviews.' + payDate.substring(0, 4), get(ctx.subject.employment, 'terms.residency_status', '') === 'CITIZEN' ? { resident_from: payDate.substring(0, 4) + '-01-01' } : null);\nconst residentFrom = get(review, 'resident_from', null);\nif (residentFrom === null || residentFrom > payDate) return 0;\nconst start = get(ctx.subject.employment, 'service_started_on', get(ctx.subject.employment, 'effective_range.from', ctx.run.salary_coverage.from));\nconst end = add_days(get(ctx.subject.employment, 'effective_range.to', payDate), 1);\nconst months = calendar_completed_months(start, end);\nconst tail = months % 12;\nconst part = tail > 0 || add_months(start, months) < end;\nconst tail_years = tail >= ctx.lookup.tail_threshold_months ? ctx.lookup.long_tail_years : part ? ctx.lookup.short_tail_years : 0;\nconst years = Math.floor(months / 12) + tail_years;\nconst low = ctx.lookup.retirement_exemption_per_service_year * years;\nconst high = ctx.lookup.retirement_half_taxable_ceiling_per_service_year * years;\nconst taxable = pay <= low ? 0 : pay <= high ? (pay - low) * 0.5 : (high - low) * 0.5 + (pay - high);\nconst raw = round(taxable * ctx.lookup.rate, 1, 'DOWN');\nconst totalDue = raw <= ctx.lookup.withholding_exemption ? 0 : raw;\nreturn totalDue - held('SEVERANCE_TAX.employee');",
 					"employer_amount": "return 0;",
 					"references": [
 						{
@@ -2780,11 +2834,14 @@
 				},
 				"SEVERANCE_TAX_NON_RESIDENT": {
 					"kind": "TAX",
-					"lookup": {},
+					"assessed": "PAID",
+					"lookup": {
+						"below_zero": "REFUND"
+					},
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
 					"eligibility": "return true;",
-					"employee_amount": "// 所得稅法 §14(1)(9), 各類所得扣繳率標準 §3(1)(10): 3-tier taxable retirement pay withheld at 18% for non-residents.\nconst now = get(ctx.subtotals, 'RETIREMENT', 0) - get(ctx.subtotals, 'ADDITIONAL_WAGES', 0);\nif (now === 0) return 0;\nconst pay = Math.max(0, now + Number(get(ctx.balances, 'ytd.RETIREMENT', 0)) - Number(get(ctx.balances, 'ytd.ADDITIONAL_WAGES', 0)));\nconst facts = get(ctx.subject.employment, 'statutory_parameters', {});\nconst payDate = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to));\nconst review = get(facts, 'statutory.INCOME_TAX.tax_residency_reviews.' + payDate.substring(0, 4), null);\nif (review == null) return 0;\nconst residentFrom = get(review, 'resident_from', null);\nif (residentFrom !== null && residentFrom <= payDate) return 0;\nconst start = get(ctx.subject.employment, 'service_started_on', get(ctx.subject.employment, 'effective_range.from', ctx.run.salary_coverage.from));\nconst end = add_days(get(ctx.subject.employment, 'effective_range.to', payDate), 1);\nconst months = calendar_completed_months(start, end);\nconst tail = months % 12;\nconst part = tail > 0 || add_months(start, months) < end;\nconst tail_years = tail >= ctx.lookup.tail_threshold_months ? ctx.lookup.long_tail_years : part ? ctx.lookup.short_tail_years : 0;\nconst years = Math.floor(months / 12) + tail_years;\nconst low = ctx.lookup.retirement_exemption_per_service_year * years;\nconst high = ctx.lookup.retirement_half_taxable_ceiling_per_service_year * years;\nconst taxable = pay <= low ? 0 : pay <= high ? (pay - low) * 0.5 : (high - low) * 0.5 + (pay - high);\nconst schemes = get(ctx.balances, 'statutory_contribution', {});\nconst withheld = Object.hasOwn(schemes, 'SEVERANCE_TAX_NON_RESIDENT.employee') ? Number(schemes['SEVERANCE_TAX_NON_RESIDENT.employee']) : 0;\nreturn round(taxable * ctx.lookup.non_resident_rate, 1, 'DOWN') - withheld;",
+					"employee_amount": "// 所得稅法 §14(1)(9), 各類所得扣繳率標準 §3(1)(10): 3-tier taxable retirement pay withheld at 18% for non-residents.\nconst now = get(ctx.subtotals, 'RETIREMENT', 0) - get(ctx.subtotals, 'ADDITIONAL_WAGES', 0);\nif (now === 0) return 0;\nconst facts = get(ctx.subject.employment, 'statutory_parameters', {});\nconst payDate = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to));\n// the exemption is one for the service that ended, whichever years pay it\nconst left = String(get(ctx.subject.employment, 'effective_range.to', payDate)).slice(0, 4);\nconst paidYears = Object.entries(get(ctx.balances, 'years', {})).filter(([year]) => year >= left).map(([, held]) => held);\nconst held = (code) => sum(paidYears.map((year) => (Object.hasOwn(year, code) ? Number(year[code]) : 0)));\nconst pay = Math.max(0, now + held('RETIREMENT') - held('ADDITIONAL_WAGES'));\nconst review = get(facts, 'statutory.INCOME_TAX.tax_residency_reviews.' + payDate.substring(0, 4), get(ctx.subject.employment, 'terms.residency_status', '') === 'CITIZEN' ? { resident_from: payDate.substring(0, 4) + '-01-01' } : null);\nif (review == null) return 0;\nconst residentFrom = get(review, 'resident_from', null);\nif (residentFrom !== null && residentFrom <= payDate) return 0;\nconst start = get(ctx.subject.employment, 'service_started_on', get(ctx.subject.employment, 'effective_range.from', ctx.run.salary_coverage.from));\nconst end = add_days(get(ctx.subject.employment, 'effective_range.to', payDate), 1);\nconst months = calendar_completed_months(start, end);\nconst tail = months % 12;\nconst part = tail > 0 || add_months(start, months) < end;\nconst tail_years = tail >= ctx.lookup.tail_threshold_months ? ctx.lookup.long_tail_years : part ? ctx.lookup.short_tail_years : 0;\nconst years = Math.floor(months / 12) + tail_years;\nconst low = ctx.lookup.retirement_exemption_per_service_year * years;\nconst high = ctx.lookup.retirement_half_taxable_ceiling_per_service_year * years;\nconst taxable = pay <= low ? 0 : pay <= high ? (pay - low) * 0.5 : (high - low) * 0.5 + (pay - high);\nreturn round(taxable * ctx.lookup.non_resident_rate, 1, 'DOWN') - held('SEVERANCE_TAX_NON_RESIDENT.employee');",
 					"employer_amount": "return 0;",
 					"references": [
 						{
@@ -2800,6 +2857,7 @@
 				},
 				"SERVICE_FEE_TAX": {
 					"kind": "TAX",
+					"assessed": "PAID",
 					"lookup": {
 						"rate": 0.1,
 						"withholding_exemption": 2000
@@ -2816,13 +2874,14 @@
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
 					"eligibility": "// 各類所得扣繳率標準 §2(1)(2), (8): what a person with no contract of service is paid is a commission or professional fee.\nreturn ['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''));",
-					"employee_amount": "// 各類所得扣繳率標準 §2(1)(2), (8), §13: a resident bears 10% of each payment, nothing where that is NT$2,000 or less.\nconst pay = Math.max(0, get(ctx.subtotals, 'ADDITIONAL_WAGES', 0));\nif (pay === 0) return 0;\nconst payDate = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to));\nconst review = get(ctx.subject.employment, 'statutory_parameters.statutory.INCOME_TAX.tax_residency_reviews.' + payDate.substring(0, 4), null);\nif (review == null) throw 'Record the ' + payDate.substring(0, 4) + ' tax residency review of ' + get(ctx.subject, 'employee.name', 'this person') + ' before paying.';\nconst residentFrom = get(review, 'resident_from', null);\nif (residentFrom === null || residentFrom > payDate) return 0;\nconst tax = round(pay * ctx.lookup.rate, 1, 'DOWN');\nreturn tax > ctx.lookup.withholding_exemption ? tax : 0;",
+					"employee_amount": "// 各類所得扣繳率標準 §2(1)(2), (8), §13: a resident bears 10% of each payment, nothing where that is NT$2,000 or less.\nconst pay = Math.max(0, get(ctx.subtotals, 'ADDITIONAL_WAGES', 0));\nif (pay === 0) return 0;\nconst payDate = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to));\nconst review = get(ctx.subject.employment, 'statutory_parameters.statutory.INCOME_TAX.tax_residency_reviews.' + payDate.substring(0, 4), get(ctx.subject.employment, 'terms.residency_status', '') === 'CITIZEN' ? { resident_from: payDate.substring(0, 4) + '-01-01' } : null);\nif (review == null) throw 'Record the ' + payDate.substring(0, 4) + ' tax residence of ' + get(ctx.subject, 'employee.name', 'this person') + ' before paying.';\nconst residentFrom = get(review, 'resident_from', null);\nif (residentFrom === null || residentFrom > payDate) return 0;\nconst tax = round(pay * ctx.lookup.rate, 1, 'DOWN');\nreturn tax > ctx.lookup.withholding_exemption ? tax : 0;",
 					"employer_amount": "return 0;",
 					"balance_window": "YEAR",
 					"description": "Income tax withheld on a commission or professional fee paid to a resident with no contract of service (a consultant or payee): 10% of each payment, nothing where that is NT$2,000 or less (各類所得扣繳率標準 §2, §13)."
 				},
 				"SERVICE_FEE_TAX_NON_RESIDENT": {
 					"kind": "TAX",
+					"assessed": "PAID",
 					"lookup": {
 						"rate": 0.2
 					},
@@ -2838,13 +2897,14 @@
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
 					"eligibility": "// 各類所得扣繳率標準 §3(1)(3), (8): what a person with no contract of service is paid is a commission or professional fee.\nreturn ['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''));",
-					"employee_amount": "// 各類所得扣繳率標準 §3(1)(3), (8): a non-resident bears 20% of each payment. SERVICE_FEE_TAX refuses the run while no review is recorded.\nconst payDate = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to));\nconst review = get(ctx.subject.employment, 'statutory_parameters.statutory.INCOME_TAX.tax_residency_reviews.' + payDate.substring(0, 4), null);\nif (review == null) return 0;\nconst residentFrom = get(review, 'resident_from', null);\nif (residentFrom !== null && residentFrom <= payDate) return 0;\nreturn round(Math.max(0, get(ctx.subtotals, 'ADDITIONAL_WAGES', 0)) * ctx.lookup.rate, 1, 'DOWN');",
+					"employee_amount": "// 各類所得扣繳率標準 §3(1)(3), (8): a non-resident bears 20% of each payment. SERVICE_FEE_TAX refuses the run while no review is recorded.\nconst payDate = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to));\nconst review = get(ctx.subject.employment, 'statutory_parameters.statutory.INCOME_TAX.tax_residency_reviews.' + payDate.substring(0, 4), get(ctx.subject.employment, 'terms.residency_status', '') === 'CITIZEN' ? { resident_from: payDate.substring(0, 4) + '-01-01' } : null);\nif (review == null) return 0;\nconst residentFrom = get(review, 'resident_from', null);\nif (residentFrom !== null && residentFrom <= payDate) return 0;\nreturn round(Math.max(0, get(ctx.subtotals, 'ADDITIONAL_WAGES', 0)) * ctx.lookup.rate, 1, 'DOWN');",
 					"employer_amount": "return 0;",
 					"balance_window": "YEAR",
 					"description": "Income tax withheld on a commission or professional fee paid to a non-resident with no contract of service (a consultant or payee): 20% of each payment (各類所得扣繳率標準 §3)."
 				},
 				"NHI_SERVICE_FEE": {
 					"kind": "CONTRIBUTION",
+					"assessed": "PAID",
 					"lookup": {
 						"minimum_payment": 20000
 					},
@@ -3875,7 +3935,7 @@
 					"name": "Severance payment",
 					"lookup": {
 						"days": 30,
-						"severance_grounds": ["ARTICLE_11", "ARTICLE_13_PROVISO", "ARTICLE_14", "ARTICLE_20"]
+						"severance_grounds": ["RETRENCHMENT", "DISMISSAL", "BREACH_BY_EMPLOYER"]
 					},
 					"references": [
 						{
@@ -3900,7 +3960,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 勞工退休金條例 §12(2): Pays statutory severance within thirty days of an exit on a §11, §13-proviso, §14 or §20 ground.\nif (ctx.after == null || ['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', ''))) return false;\nreturn ctx.lookup.severance_grounds.includes(get(ctx.entry.statutory_parameters, 'lsa_termination_ground', 'OTHER'));",
+					"condition": "// 勞工退休金條例 §12(2): Pays statutory severance within thirty days of an exit on a §11, §13-proviso, §14 or §20 ground.\nif (ctx.after == null || ['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', ''))) return false;\nreturn ctx.lookup.severance_grounds.includes(get(ctx.entry, 'ending.ground', ''));",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 勞工退休金條例 §12(2): Pays statutory severance within thirty days of an exit on a §11, §13-proviso, §14 or §20 ground.\nconst key = 'exit:' + ctx.entry.id + ':SEVERANCE_PAYMENT:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Pay statutory severance within 30 days of termination',\n\tdue_on: add_days(ctx.entry.effective_range.to, ctx.lookup.days),\n\toccurrence_key: key\n}];",
@@ -3910,7 +3970,7 @@
 					"name": "LSA retirement payment",
 					"lookup": {
 						"days": 30,
-						"severance_grounds": ["ARTICLE_11", "ARTICLE_13_PROVISO", "ARTICLE_14", "ARTICLE_20"]
+						"severance_grounds": ["RETRENCHMENT", "DISMISSAL", "BREACH_BY_EMPLOYER"]
 					},
 					"references": [
 						{
@@ -3946,7 +4006,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 勞基法 §53–55: an exit that owes no severance, by a worker with service on the Act who meets a retirement ground, is a retirement to settle.\n// 勞基法 §57: service with the same employer counts, every stint of it.\nif (ctx.after == null || ['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', ''))) return false;\nconst to = ctx.entry.effective_range.to;\nconst extension = get(ctx.entry, 'statutory_parameters', {});\nconst facts = extension;\nif (ctx.lookup.severance_grounds.includes(get(extension, 'lsa_termination_ground', 'OTHER'))) return false;\nconst start = get(first(ctx.reads.employment), 'service_started_on', ctx.entry.effective_range.from);\nconst professional = ctx.lookup.foreign_professional_covered === true && get(facts, 'foreign_professional', false) === true;\nconst spouse = get(facts, 'foreign_spouse_of_national', false) === true;\nconst foreign = get(ctx.entry, 'terms.residency_status', 'CITIZEN') === 'FOREIGNER' && !spouse && !professional;\nconst lsa = get(facts, 'statutory.LABOR_PENSION.pension_system', 'NEW') === 'LSA';\nconst recorded = Number(get(extension, 'old_system_service_months', 0));\nconst on_the_act = lsa || foreign || recorded > 0 || start < ctx.lookup.old_system_cutoff;\nif (!on_the_act) return false;\nif (get(extension, 'retirement_disability', false) === true) return true;\nconst born = get(ctx.entry, 'payroll.date_of_birth', null);\nif (born == null) return false;\nconst age = age_on(born, to);\nconst months = calendar_completed_months(start, add_days(to, 1));\nreturn ctx.lookup.retirement_eligibility.some((band) => {\n\tif (!(months >= band.months)) return false;\n\treturn band.age == null || age >= band.age;\n});",
+					"condition": "// 勞基法 §53–55: an exit that owes no severance, by a worker with service on the Act who meets a retirement ground, is a retirement to settle.\n// 勞基法 §57: service with the same employer counts, every stint of it.\nif (ctx.after == null || ['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', ''))) return false;\nconst to = ctx.entry.effective_range.to;\nconst extension = get(ctx.entry, 'statutory_parameters', {});\nconst facts = extension;\nif (ctx.lookup.severance_grounds.includes(get(ctx.entry, 'ending.ground', ''))) return false;\nconst start = get(first(ctx.reads.employment), 'service_started_on', ctx.entry.effective_range.from);\nconst professional = ctx.lookup.foreign_professional_covered === true && get(facts, 'foreign_professional', false) === true;\nconst spouse = get(facts, 'foreign_spouse_of_national', false) === true;\nconst foreign = get(ctx.entry, 'terms.residency_status', 'CITIZEN') === 'FOREIGNER' && !spouse && !professional;\nconst lsa = get(facts, 'statutory.LABOR_PENSION.pension_system', 'NEW') === 'LSA';\nconst recorded = Number(get(extension, 'old_system_service_months', 0));\nconst on_the_act = lsa || foreign || recorded > 0 || start < ctx.lookup.old_system_cutoff;\nif (!on_the_act) return false;\nif (get(extension, 'retirement_disability', false) === true) return true;\nconst born = get(ctx.entry, 'payroll.date_of_birth', null);\nif (born == null) return false;\nconst age = age_on(born, to);\nconst months = calendar_completed_months(start, add_days(to, 1));\nreturn ctx.lookup.retirement_eligibility.some((band) => {\n\tif (!(months >= band.months)) return false;\n\treturn band.age == null || age >= band.age;\n});",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 勞動基準法 §55(3): Pays LSA retirement pay within thirty days of a §53–§55 retirement.\nconst key = 'exit:' + ctx.entry.id + ':RETIREMENT_PAYMENT:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Pay LSA statutory retirement benefit within 30 days of retirement',\n\tdue_on: add_days(ctx.entry.effective_range.to, ctx.lookup.days),\n\toccurrence_key: key\n}];",
@@ -3956,7 +4016,7 @@
 					"name": "Layoff report to the authority",
 					"lookup": {
 						"days": 10,
-						"notice_grounds": ["ARTICLE_11", "ARTICLE_13_PROVISO", "ARTICLE_20"]
+						"notice_grounds": ["RETRENCHMENT", "DISMISSAL"]
 					},
 					"references": [
 						{
@@ -3981,7 +4041,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 就業服務法 §33(1): Reports a §11, §13-proviso or §20 layoff to the local authority ten days before the exit.\nif (ctx.after == null || ['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', ''))) return false;\nreturn ctx.lookup.notice_grounds.includes(get(ctx.entry.statutory_parameters, 'lsa_termination_ground', 'OTHER'));",
+					"condition": "// 就業服務法 §33(1): Reports a §11, §13-proviso or §20 layoff to the local authority ten days before the exit.\nif (ctx.after == null || ['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', ''))) return false;\nreturn ctx.lookup.notice_grounds.includes(get(ctx.entry, 'ending.ground', ''));",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 就業服務法 §33(1): Reports a §11, §13-proviso or §20 layoff to the local authority ten days before the exit.\nconst key = 'exit:' + ctx.entry.id + ':LAYOFF_REPORT:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'File layoff report with local labour authority at least 10 days before exit',\n\tdue_on: add_days(ctx.entry.effective_range.to, -ctx.lookup.days),\n\toccurrence_key: key\n}];",
@@ -3990,7 +4050,7 @@
 				"TERMINATION_NOTICE": {
 					"name": "Termination notice or pay in lieu",
 					"lookup": {
-						"notice_grounds": ["ARTICLE_11", "ARTICLE_13_PROVISO", "ARTICLE_20"]
+						"notice_grounds": ["RETRENCHMENT", "DISMISSAL"]
 					},
 					"references": [
 						{
@@ -4022,7 +4082,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 勞動基準法 §16(1), (3): Gives the statutory notice or pay in lieu for a §11, §13-proviso or §20 termination.\nif (ctx.after == null || ['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', ''))) return false;\nreturn ctx.lookup.notice_grounds.includes(get(ctx.entry.statutory_parameters, 'lsa_termination_ground', 'OTHER'));",
+					"condition": "// 勞動基準法 §16(1), (3): Gives the statutory notice or pay in lieu for a §11, §13-proviso or §20 termination.\nif (ctx.after == null || ['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', ''))) return false;\nreturn ctx.lookup.notice_grounds.includes(get(ctx.entry, 'ending.ground', ''));",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 勞動基準法 §16(1), (3): Gives the statutory notice or pay in lieu for a §11, §13-proviso or §20 termination.\nconst key = 'exit:' + ctx.entry.id + ':TERMINATION_NOTICE:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Give statutory termination notice or pay in lieu of notice',\n\tdue_on: ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
@@ -4186,7 +4246,7 @@
 				"INVOLUNTARY_SEPARATION_CERTIFICATE": {
 					"name": "Involuntary separation certificate",
 					"lookup": {
-						"severance_grounds": ["ARTICLE_11", "ARTICLE_13_PROVISO", "ARTICLE_14", "ARTICLE_20"]
+						"severance_grounds": ["RETRENCHMENT", "DISMISSAL", "BREACH_BY_EMPLOYER"]
 					},
 					"references": [
 						{
@@ -4211,7 +4271,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// 就業保險法 §11(3), §25(3); 就業服務法施行細則: Issues the involuntary-separation certificate on a severance-ground exit.\nif (ctx.after == null || ['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', ''))) return false;\nreturn ctx.lookup.severance_grounds.includes(get(ctx.entry.statutory_parameters, 'lsa_termination_ground', 'OTHER'));",
+					"condition": "// 就業保險法 §11(3), §25(3); 就業服務法施行細則: Issues the involuntary-separation certificate on a severance-ground exit.\nif (ctx.after == null || ['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', ''))) return false;\nreturn ctx.lookup.severance_grounds.includes(get(ctx.entry, 'ending.ground', ''));",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 就業保險法 §11(3), §25(3); 就業服務法施行細則: Issues the involuntary-separation certificate on a severance-ground exit.\nconst key = 'exit:' + ctx.entry.id + ':INVOLUNTARY_SEPARATION_CERTIFICATE:' + ctx.entry.effective_range.to;\nconst raised = ctx.reads.obligation.some((task) => task.occurrence_key === key);\nreturn raised ? [] : [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Issue Involuntary Separation Certificate for unemployment benefit claim',\n\tdue_on: ctx.entry.effective_range.to,\n\toccurrence_key: key\n}];",
@@ -4383,7 +4443,7 @@
 				"MASS_LAYOFF_PLAN": {
 					"name": "Mass layoff plan notified sixty days before",
 					"lookup": {
-						"grounds": ["ARTICLE_11", "ARTICLE_20"],
+						"grounds": ["RETRENCHMENT", "DISMISSAL"],
 						"window_days": 59,
 						"advance_notice_days": 60,
 						"small_site_upper": 30,
@@ -4436,7 +4496,7 @@
 					"condition": "// 大量解僱勞工保護法 §2 , §4: Raises the mass-layoff plan when layoffs in sixty days cross the §2 thresholds.\nreturn ctx.after != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 大量解僱勞工保護法 §2 , §4: Raises the mass-layoff plan when layoffs in sixty days cross the §2 thresholds.\nconst exit = ctx.entry.effective_range.to;\nconst notice = add_days(exit, -ctx.lookup.advance_notice_days);\nconst windowFrom = add_days(exit, -ctx.lookup.window_days);\nconst employments = ['EMPLOYEE', 'PART_TIME', 'INTERN', 'APPRENTICE', 'CONTRACTOR'];\nconst counted = ctx.reads.employment.filter((row) => {\n\tif (!employments.includes(row.engagement)) return false;\n\tif (get(row, 'statutory_parameters.fixed_term_category', null) == null) return true;\n\treturn !(get(row, 'statutory_parameters.migrant_worker', false) === true || get(row, 'statutory_parameters.foreign_professional', false) === true);\n});\nconst leaverAt = (row) => {\n\tif (!ctx.lookup.grounds.includes(get(row, 'statutory_parameters.lsa_termination_ground', 'OTHER'))) return false;\n\tconst to = row.effective_range.to;\n\treturn to != null && to >= windowFrom && to <= exit;\n};\nconst activeAt = (row) =>\n\trow.effective_range.from <= exit && (row.effective_range.to == null || row.effective_range.to >= exit);\nconst rollingOf = (count) =>\n\tcount < ctx.lookup.small_site_upper ? ctx.lookup.small_site_count\n\t: count < ctx.lookup.medium_site_upper ? Math.floor(count / ctx.lookup.medium_site_divisor)\n\t: count < ctx.lookup.large_site_upper ? Math.floor(count / ctx.lookup.large_site_divisor)\n\t: Math.floor(count / ctx.lookup.largest_site_divisor);\nconst dailyOf = (count) =>\n\tcount < ctx.lookup.medium_site_upper ? ctx.lookup.medium_site_daily\n\t: count < ctx.lookup.large_site_upper ? ctx.lookup.large_site_daily\n\t: ctx.lookup.largest_site_daily;\nconst bySite = group_by(counted, 'terms.worksite');\nconst raised = (ctx.reads.obligation ?? []).map((task) => String(task.occurrence_key));\nreturn Object.entries(bySite).flatMap(([site, list]) => {\n\tif (site === '') return [];\n\tconst staff = list.filter(activeAt);\n\tconst leavers = list.filter(leaverAt);\n\tconst count = staff.length;\n\tconst day = leavers.filter((row) => row.effective_range.to === exit).length;\n\tif (!(leavers.length > rollingOf(count) || (count >= ctx.lookup.small_site_upper && day > dailyOf(count)))) return [];\n\tconst key = 'MASS_LAYOFF_PLAN:' + ctx.entry.entity_id + ':' + site + ':' + notice;\n\treturn raised.includes(key) ? [] : [{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: 'Mass layoff plan for ' + site + ' notified sixty days before',\n\t\tdue_on: notice,\n\t\toccurrence_key: key\n\t}];\n});",
+					"effects": "// 大量解僱勞工保護法 §2 , §4: Raises the mass-layoff plan when layoffs in sixty days cross the §2 thresholds.\nconst exit = ctx.entry.effective_range.to;\nconst notice = add_days(exit, -ctx.lookup.advance_notice_days);\nconst windowFrom = add_days(exit, -ctx.lookup.window_days);\nconst employments = ['EMPLOYEE', 'PART_TIME', 'INTERN', 'APPRENTICE', 'CONTRACTOR'];\nconst counted = ctx.reads.employment.filter((row) => {\n\tif (!employments.includes(row.engagement)) return false;\n\tif (get(row, 'statutory_parameters.fixed_term_category', null) == null) return true;\n\treturn !(get(row, 'statutory_parameters.migrant_worker', false) === true || get(row, 'statutory_parameters.foreign_professional', false) === true);\n});\nconst leaverAt = (row) => {\n\tif (!ctx.lookup.grounds.includes(get(row, 'ending.ground', ''))) return false;\n\tconst to = row.effective_range.to;\n\treturn to != null && to >= windowFrom && to <= exit;\n};\nconst activeAt = (row) =>\n\trow.effective_range.from <= exit && (row.effective_range.to == null || row.effective_range.to >= exit);\nconst rollingOf = (count) =>\n\tcount < ctx.lookup.small_site_upper ? ctx.lookup.small_site_count\n\t: count < ctx.lookup.medium_site_upper ? Math.floor(count / ctx.lookup.medium_site_divisor)\n\t: count < ctx.lookup.large_site_upper ? Math.floor(count / ctx.lookup.large_site_divisor)\n\t: Math.floor(count / ctx.lookup.largest_site_divisor);\nconst dailyOf = (count) =>\n\tcount < ctx.lookup.medium_site_upper ? ctx.lookup.medium_site_daily\n\t: count < ctx.lookup.large_site_upper ? ctx.lookup.large_site_daily\n\t: ctx.lookup.largest_site_daily;\nconst bySite = group_by(counted, 'terms.worksite');\nconst raised = (ctx.reads.obligation ?? []).map((task) => String(task.occurrence_key));\nreturn Object.entries(bySite).flatMap(([site, list]) => {\n\tif (site === '') return [];\n\tconst staff = list.filter(activeAt);\n\tconst leavers = list.filter(leaverAt);\n\tconst count = staff.length;\n\tconst day = leavers.filter((row) => row.effective_range.to === exit).length;\n\tif (!(leavers.length > rollingOf(count) || (count >= ctx.lookup.small_site_upper && day > dailyOf(count)))) return [];\n\tconst key = 'MASS_LAYOFF_PLAN:' + ctx.entry.entity_id + ':' + site + ':' + notice;\n\treturn raised.includes(key) ? [] : [{\n\t\tentity_id: ctx.entry.entity_id,\n\t\temployment_id: ctx.entry.id,\n\t\ttitle: 'Mass layoff plan for ' + site + ' notified sixty days before',\n\t\tdue_on: notice,\n\t\toccurrence_key: key\n\t}];\n});",
 					"description": "Complete and document: mass-layoff plan when layoffs in sixty days cross the §2 thresholds."
 				},
 				"EMERGENCY_OVERTIME_NOTICE": {
@@ -4963,7 +5023,7 @@
 					"name": "Mass layoff plan for the entity-wide threshold",
 					"description": "Complete and document: mass-layoff plan when an entity’s §11/§20 layoffs in sixty days reach the entity-wide thresholds (200 in the window, or 100 in a day) (大量解僱勞工保護法 §2).",
 					"lookup": {
-						"grounds": ["ARTICLE_11", "ARTICLE_20"],
+						"grounds": ["RETRENCHMENT", "DISMISSAL"],
 						"window_days": 59,
 						"advance_notice_days": 60,
 						"small_site_upper": 30,
@@ -5016,7 +5076,7 @@
 					"condition": "// 大量解僱勞工保護法 §2 , §4: trigger condition.\nreturn ctx.after != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 大量解僱勞工保護法 §2 , §4: obligation/deadline emission.\nconst exit = ctx.entry.effective_range.to;\nconst notice = add_days(exit, -ctx.lookup.advance_notice_days);\nconst windowFrom = add_days(exit, -ctx.lookup.window_days);\nconst employments = ['EMPLOYEE', 'PART_TIME', 'INTERN', 'APPRENTICE', 'CONTRACTOR'];\nconst counted = ctx.reads.employment.filter((row) => {\n\tif (!employments.includes(row.engagement)) return false;\n\tif (get(row, 'statutory_parameters.fixed_term_category', null) == null) return true;\n\treturn !(get(row, 'statutory_parameters.migrant_worker', false) === true || get(row, 'statutory_parameters.foreign_professional', false) === true);\n});\nconst leavers = counted.filter((row) => {\n\tif (!ctx.lookup.grounds.includes(get(row, 'statutory_parameters.lsa_termination_ground', 'OTHER'))) return false;\n\tconst to = row.effective_range.to;\n\treturn to != null && to >= windowFrom && to <= exit;\n});\nconst day = leavers.filter((row) => row.effective_range.to === exit).length;\nif (!(leavers.length > ctx.lookup.entity_rolling || day > ctx.lookup.entity_daily)) return [];\nconst key = 'MASS_LAYOFF_PLAN:' + ctx.entry.entity_id + ':' + notice;\nif ((ctx.reads.obligation ?? []).some((task) => String(task.occurrence_key) === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Mass layoff plan notified sixty days before',\n\tdue_on: notice,\n\toccurrence_key: key\n}];"
+					"effects": "// 大量解僱勞工保護法 §2 , §4: obligation/deadline emission.\nconst exit = ctx.entry.effective_range.to;\nconst notice = add_days(exit, -ctx.lookup.advance_notice_days);\nconst windowFrom = add_days(exit, -ctx.lookup.window_days);\nconst employments = ['EMPLOYEE', 'PART_TIME', 'INTERN', 'APPRENTICE', 'CONTRACTOR'];\nconst counted = ctx.reads.employment.filter((row) => {\n\tif (!employments.includes(row.engagement)) return false;\n\tif (get(row, 'statutory_parameters.fixed_term_category', null) == null) return true;\n\treturn !(get(row, 'statutory_parameters.migrant_worker', false) === true || get(row, 'statutory_parameters.foreign_professional', false) === true);\n});\nconst leavers = counted.filter((row) => {\n\tif (!ctx.lookup.grounds.includes(get(row, 'ending.ground', ''))) return false;\n\tconst to = row.effective_range.to;\n\treturn to != null && to >= windowFrom && to <= exit;\n});\nconst day = leavers.filter((row) => row.effective_range.to === exit).length;\nif (!(leavers.length > ctx.lookup.entity_rolling || day > ctx.lookup.entity_daily)) return [];\nconst key = 'MASS_LAYOFF_PLAN:' + ctx.entry.entity_id + ':' + notice;\nif ((ctx.reads.obligation ?? []).some((task) => String(task.occurrence_key) === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\temployment_id: ctx.entry.id,\n\ttitle: 'Mass layoff plan notified sixty days before',\n\tdue_on: notice,\n\toccurrence_key: key\n}];"
 				},
 				"NATIONAL_HOLIDAY_CALENDAR": {
 					"name": "National holidays on the company calendar",
@@ -5334,6 +5394,68 @@
 					"order": 20,
 					"description": "Limits planned overtime to four hours a day so planned work stays within the twelve-hour daily cap."
 				},
+				"ROSTER_AGREED_OVERTIME": {
+					"target_collection": "roster_entry",
+					"events": ["create", "update"],
+					"reads": {
+						"roster_entry": {
+							"where": {
+								"employment_id": {
+									"eq": {
+										"var": "ctx.entry.employment_id"
+									}
+								},
+								"work_date": {
+									"gte": {
+										"var": "add_months(ctx.entry.work_date, -3)"
+									},
+									"lte": {
+										"var": "add_months(ctx.entry.work_date, 3)"
+									}
+								}
+							}
+						},
+						"shift_definition": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.subject.employment.entity_id"
+									}
+								}
+							}
+						}
+					},
+					"lookup": {
+						"agreed_overtime_hours_in_three_months": 138
+					},
+					"references": [
+						{
+							"title": "勞動基準法 §32(2)",
+							"locator": "§32(2)",
+							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030001&flno=32",
+							"quote": "雇主經工會同意，如事業單位無工會者，經勞資會議同意後，延長之工作時間，一個月不得超過五十四小時，每三個月不得超過一百三十八小時。",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "勞動基準法施行細則 §22(1)",
+							"locator": "§22(1)",
+							"url": "https://laws.gov.taipei/Law/LawSearch/LawArticleContent/FL014931",
+							"quote": "本法第三十二條第二項但書所定每三個月，以每連續三個月為一週期，依曆計算，以勞雇雙方約定之起迄日期認定之。",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "勞動基準法施行細則 §20-1",
+							"locator": "§20-1",
+							"url": "https://laws.gov.taipei/Law/LawSearch/LawArticleContent/FL014931",
+							"quote": "Overtime is the time past the normal hours of a working day and the time worked on a 休息日.",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"condition": "// 勞動基準法 §32(2): only an employer whose union or labour-management conference agreed.\nconst responsible = get(ctx.subject.employer, 'statutory_parameters.responsibility_system', false) === true && get(ctx.subject.employment, 'statutory_parameters.responsibility_system_agreement', '') !== '';\nreturn !responsible && get(ctx.subject.employer, 'statutory_parameters.extended_overtime_from', '9999-12-31') <= ctx.entry.work_date;",
+					"validate": "// 勞動基準法 §32(2): 54 overtime hours a month, 138 in three months; 施行細則 §20-1: a working day's overtime and the hours of a 休息日.\nconst on = ctx.entry.work_date;\nconst minutes = (day) => {\n\tconst planned = interval_minutes(get(day, 'planned_overtime_intervals', null) ?? []);\n\tconst type = get(ctx.reads.shift_definition.find((shift) => shift.id === get(day, 'shift_definition_id', null)), 'variant.day_type', 'WORK');\n\treturn type === 'OFF' ? Math.max(planned, interval_minutes(get(day, 'actual_worked_intervals', null) ?? [])) : type === 'WORK' ? planned : 0;\n};\nconst days = ctx.reads.roster_entry.filter((day) => day.work_date !== on).concat([ctx.entry]);\nconst hours = (from, until) => sum(days.filter((day) => day.work_date >= from && day.work_date < until).map(minutes)) / 60;\nconst month = hours(month_start(on), add_months(month_start(on), 1));\nif (month > ctx.lookup.agreed_overtime_hours_per_month) return on.slice(0, 7) + ': ' + Number(month) + ' overtime hours exceed the ' + ctx.lookup.agreed_overtime_hours_per_month + ' a month of 勞動基準法 §32(2).';\n// 施行細則 §22(1): the three months follow each other from the agreed day.\nconst first_day = ctx.subject.employer.statutory_parameters.extended_overtime_from;\nconst from = add_months(first_day, Math.floor(calendar_completed_months(first_day, on) / 3) * 3);\nconst until = add_months(from, 3);\nconst three = hours(from, until);\nreturn three <= ctx.lookup.agreed_overtime_hours_in_three_months || from + ' to ' + add_days(until, -1) + ': ' + Number(three) + ' overtime hours exceed the ' + ctx.lookup.agreed_overtime_hours_in_three_months + ' in three months of 勞動基準法 §32(2).';",
+					"order": 21,
+					"description": "Holds overtime under an agreement of the union or the labour-management conference to 54 hours a month and 138 in each three-month period from the agreed day."
+				},
 				"ROSTER_BREAK_AFTER_FOUR_HOURS": {
 					"target_collection": "roster_entry",
 					"events": ["create", "update"],
@@ -5378,13 +5500,13 @@
 							"title": "Disability Rights Act §40, §41, §42",
 							"locator": "agreed productivity wage only for legally sheltered employment",
 							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=D0050046&flno=40",
-							"quote": "Requires the vocational assessment, signed productivity-wage agreement and local-authority filing before a sheltered employment wage is accepted.",
+							"quote": "The productivity wage agreed with a person in sheltered employment is reported to the local labour authority for the record.",
 							"effective_from": "2025-12-01"
 						}
 					],
-					"validate": "// Disability Rights Act §40(2), §41(1), §42: a sheltered wage needs its assessment,\n// signed agreement and local-authority filing on or before the governed day.\nif (get(ctx.entry, 'statutory_parameters.worker_category', null) !== 'SHELTERED_EMPLOYMENT') return true;\nconst value = (key) => get(ctx.entry, 'statutory_parameters.' + key, null);\nreturn ['sheltered_assessment_reference', 'sheltered_wage_agreement_reference', 'sheltered_wage_filing_reference', 'sheltered_wage_filed_on'].every((key) => typeof value(key) === 'string' && value(key) !== '');",
+					"validate": "// 身心障礙者權益保障法 §40(2): the wage agreed by productivity is filed with the local authority (核備).\nif (get(ctx.entry, 'statutory_parameters.worker_category', null) !== 'SHELTERED_EMPLOYMENT') return true;\nreturn get(ctx.entry, 'statutory_parameters.sheltered_wage_filed_on', null) !== null;",
 					"order": 34,
-					"description": "Requires the vocational assessment, signed productivity-wage agreement and local-authority filing before a sheltered employment wage is accepted."
+					"description": "Requires the filing of the agreed productivity wage with the local authority to be recorded for a sheltered employment."
 				},
 				"CONTRACT_CATEGORIES": {
 					"target_collection": "employment",
@@ -5495,6 +5617,54 @@
 					"order": 37,
 					"description": "Meters ordinary and hospitalised sick leave and menstrual leave against the annual half-pay pool, the two-year hospitalised limit and the monthly menstrual day."
 				},
+				"PERSONAL_LEAVE_POOL": {
+					"target_collection": "leave_catalog_entry",
+					"events": ["create", "update"],
+					"reads": {
+						"leave_catalog_entry_day": {
+							"where": {
+								"leave_entry_id": {
+									"is": {
+										"catalog_code": {
+											"in": ["PERSONAL_LEAVE", "FAMILY_CARE_LEAVE"]
+										},
+										"employment_id": {
+											"is": {
+												"employee_id": {
+													"eq": {
+														"var": "ctx.subject.employment.employee_id"
+													}
+												}
+											}
+										}
+									}
+								},
+								"incurred_on": {
+									"gte": {
+										"var": "add_months(first(ctx.entry.leave_catalog_entry_day.map((d) => d.incurred_on).toSorted()), -12)"
+									}
+								}
+							}
+						}
+					},
+					"lookup": {
+						"pool": ["PERSONAL_LEAVE", "FAMILY_CARE_LEAVE"],
+						"days": 14
+					},
+					"references": [
+						{
+							"title": "勞工請假規則 §7(1); 性別平等工作法 §20(1)",
+							"locator": "§7(1)",
+							"url": "https://laws.gov.taipei/Law/LawSearch/LawArticleContent/FL014935",
+							"quote": "勞工因有事故必須親自處理，得請事假，一年內合計不得超過十四日。Family-care leave counts within the fourteen days.",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"condition": "return ctx.lookup.pool.includes(ctx.entry.catalog_code);",
+					"validate": "// 勞工請假規則 §7(1); 性別平等工作法 §20(1): personal and family-care leave together, at most fourteen days a year.\nconst own = get(ctx.entry, 'leave_catalog_entry_day', null) ?? [];\nconst slots = ctx.reads.leave_catalog_entry_day.filter((slot) => slot.leave_entry_id !== get(ctx.entry, 'id', null)).concat(own);\nreturn own.map((slot) => slot.incurred_on.slice(0, 4)).every((year) => slots.filter((slot) => slot.incurred_on.startsWith(year)).length / 2 <= ctx.lookup.days);",
+					"order": 39,
+					"description": "Holds personal and family-care leave together to 14 days a calendar year."
+				},
 				"MARRIAGE_LEAVE_DAYS": {
 					"target_collection": "leave_catalog_entry",
 					"events": ["create", "update"],
@@ -5584,22 +5754,12 @@
 						"additionalProperties": {
 							"type": "object",
 							"additionalProperties": false,
-							"required": ["amount", "reviewed_on", "evidence_reference"],
+							"required": ["amount"],
 							"properties": {
 								"amount": {
 									"type": "number",
 									"minimum": 0,
 									"description": "Complete 全民健康保險法§34 employee insured-amount total for this insuring unit on the payment month last day, including insured employees receiving no payslip; exclude employer/proprietor insured amounts."
-								},
-								"reviewed_on": {
-									"type": "string",
-									"format": "date",
-									"description": "Date HR reviewed this month-end complete insured roster and its grades."
-								},
-								"evidence_reference": {
-									"type": "string",
-									"minLength": 1,
-									"description": "Reference to the insurer-confirmed roster/insured grades supporting this payment-month total."
 								}
 							}
 						},
@@ -5703,10 +5863,10 @@
 						"type": "boolean",
 						"description": "勞動部 114年10月14日勞動福3字第1140153402A號令: from 2026-04-01 the employer may leave a blue-collar migrant worker with under ten years at the unit out of the §56(1) reserve wage total (其工資可不計入). Unrecorded: they stay in."
 					},
-					"extended_overtime_agreed": {
-						"type": "boolean",
-						"default": false,
-						"description": "勞動基準法 §32(2): the union, or the labour-management conference where there is none, agreed to overtime of up to 54 hours a month and 138 in three months. Overtime pay is then free of income tax up to 54 hours a month instead of 46. Unrecorded is no."
+					"extended_overtime_from": {
+						"type": "string",
+						"format": "date",
+						"description": "勞動基準法 §32(2): the first day of the first three-month period in which the union, or the labour-management conference where there is none, agreed to overtime of up to 54 hours a month and 138 in three months. The periods follow each other from this day. Overtime pay is then free of income tax up to 54 hours a month instead of 46. Unrecorded: no such agreement."
 					}
 				},
 				"description": "Additional local compliance data in the company's parameters, read as statutory_parameters. The 職業災害保險 industry class is the 1–55 class of 勞工職業災害保險適用行業別及費率表, not a fact."
@@ -5723,30 +5883,15 @@
 						"description": "The person's residency for tax and social security, as the law classes it.",
 						"enum": ["CITIZEN", "PERMANENT_RESIDENT", "FOREIGNER"]
 					},
-					"work_authorisation_category": {
-						"type": "string",
-						"title": "Work authorisation",
-						"description": "The work pass or permit the person holds, where the law asks for one."
+					"indigenous": {
+						"type": "boolean",
+						"default": false,
+						"description": "The household registration records indigenous status (原住民身分). It opens the three holidays of the people's yearly rites."
 					},
-					"work_authorisation_expires_on": {
-						"type": "string",
-						"format": "date",
-						"title": "Work authorisation expires on",
-						"description": "The day the work pass or permit ends, an extension included."
-					},
-					"marital_status": {
-						"type": "string",
-						"title": "Marital status",
-						"enum": ["SINGLE", "MARRIED", "SEPARATED", "DIVORCED", "WIDOWED"]
-					},
-					"nationality": {
-						"type": "string",
-						"title": "Nationality",
-						"description": "ISO 3166-1 alpha-2 country code."
-					},
-					"passport_number": {
-						"type": "string",
-						"title": "Passport number"
+					"disability_subsidy": {
+						"type": "number",
+						"enum": [25, 50, 100],
+						"description": "身心障礙者權益保障法 §73; 身心障礙者參加社會保險保險費補助辦法 §5: the percentage of the disabled worker's own labour, employment and health insurance premium the government pays (極重度/重度 100, 中度 50, 輕度 25). Unrecorded is none."
 					},
 					"foreign_spouse_of_national": {
 						"type": "boolean",
@@ -5786,30 +5931,10 @@
 						"type": "string",
 						"description": "勞動基準法 §84-1(2): the reference of the written agreement filed with the local authority for a worker in an approved responsibility-system category; with company facts responsibility_system it lifts the §30, §32, §36, §37 and §49 checks."
 					},
-					"sheltered_assessment_reference": {
-						"type": "string",
-						"minLength": 1,
-						"description": "Disability Rights Act41: vocational assessment establishing sheltered employment eligibility."
-					},
-					"sheltered_wage_agreement_reference": {
-						"type": "string",
-						"minLength": 1,
-						"description": "Disability Rights Act40-41: written agreement for the productivity-based monthly wage."
-					},
-					"sheltered_wage_filing_reference": {
-						"type": "string",
-						"minLength": 1,
-						"description": "Disability Rights Act40: local labour authority filing reference for the agreed productivity wage."
-					},
 					"sheltered_wage_filed_on": {
 						"type": "string",
 						"format": "date",
-						"description": "Date the agreed productivity wage was filed with the local labour authority; must be on or before the governed day."
-					},
-					"lsa_termination_ground": {
-						"type": "string",
-						"enum": ["ARTICLE_11", "ARTICLE_13_PROVISO", "ARTICLE_14", "ARTICLE_20", "OTHER"],
-						"description": "The article the contract ended under. Severance is owed on §11, the §13 proviso, §14 and §20 (勞工退休金條例 §12, 勞基法 §17); notice pay on §11, the §13 proviso (§16) and §20 (which applies the §16 periods). OTHER owes neither. Required where the exit reason alone cannot tell the article: a dismissal (§11 owes severance, §12 does not), a unilateral or mutual termination, and a resignation (§14 owes severance, §15 does not); a redundancy or retrenchment is read as §11, except on a last day inside approved maternity (§50) or occupational injury (§59) leave, where it must be stated. §13 refuses §11 and §20 there; only the §13 proviso may end the contract then. §13 is read as barring employer terminations (§11, §20), not the worker’s own (§14) nor a §12 dismissal, and every maternity leave entry is treated as the §50 stop."
+						"description": "身心障礙者權益保障法 §40(2): the day the productivity wage agreed for sheltered employment was filed with the local labour authority."
 					},
 					"old_system_service_months": {
 						"type": "number",
@@ -5843,20 +5968,10 @@
 										"default": false,
 										"description": "LI — a worker over 65 who has not claimed the old-age benefit and continues in labour insurance (勞工保險條例 §9-1; BLI 年逾65歲繼續工作者得繼續參加勞保): charged the 11.5% ordinary-risk premium (2025–2026; 12% from 2027); employment insurance stopped at 65 until 2026-12-31 and has no upper age from 2027 (就業保險法 §5)."
 									},
-									"disability_subsidy": {
-										"type": "number",
-										"enum": [0, 25, 50, 100],
-										"description": "LI (and EI) or NHI — 身心障礙者權益保障法 §73: the government pays this percentage of the disabled worker’s own premium share (極重度/重度 100, 中度 50, 輕度 25)."
-									},
 									"insured_amount": {
 										"type": "number",
 										"minimum": 0,
 										"description": "LI, NHI, LABOR_PENSION, OCC_INJURY — the insurer-confirmed monthly insured grade (月投保薪資 / 投保金額 / 月提繳工資) declared for that scheme (勞工保險條例 §14, 全民健康保險法 §20, 勞工退休金條例 §14–15, 勞工職業災害保險及保護法 §17). EI and the wage arrears levy read the LI one. Unrecorded is the grade of the month's wage."
-									},
-									"registration_number": {
-										"type": "string",
-										"title": "LI registration number",
-										"description": "The employee's registration/membership number as issued; keep leading zeros."
 									}
 								}
 							},
@@ -5865,11 +5980,6 @@
 								"title": "National Health Insurance (全民健康保險)",
 								"additionalProperties": false,
 								"properties": {
-									"disability_subsidy": {
-										"type": "number",
-										"enum": [0, 25, 50, 100],
-										"description": "LI (and EI) or NHI — 身心障礙者權益保障法 §73: the government pays this percentage of the disabled worker’s own premium share (極重度/重度 100, 中度 50, 輕度 25)."
-									},
 									"enrolled_dependants": {
 										"type": "integer",
 										"minimum": 0,
@@ -5885,11 +5995,6 @@
 										"type": "boolean",
 										"default": false,
 										"description": "NHI — 全民健康保險法 §31(1)(2): the worker is not insured for NHI through this unit (another employer, a union or as a dependant). No regular NHI premium is charged here and every salary payment of at least the minimum wage attracts the 2.11% NHI_PART_TIME premium. Unrecorded is no."
-									},
-									"registration_number": {
-										"type": "string",
-										"title": "NHI registration number",
-										"description": "The employee's registration/membership number as issued; keep leading zeros."
 									}
 								}
 							},
@@ -5963,51 +6068,16 @@
 										"additionalProperties": {
 											"type": "object",
 											"additionalProperties": false,
-											"required": [
-												"basis",
-												"resident_from",
-												"reviewed_on",
-												"valid_through",
-												"evidence_reference",
-												"reconciliation_required"
-											],
+											"required": ["resident_from"],
 											"properties": {
-												"basis": {
-													"type": "string",
-													"enum": [
-														"DOMICILE",
-														"183_DAY_ACTUAL",
-														"183_DAY_SUPPORTED_EXPECTATION",
-														"NON_RESIDENT"
-													],
-													"description": "The reviewed Income Tax Act7 basis. Citizenship or permanent residence alone does not decide tax residence."
-												},
 												"resident_from": {
 													"type": ["string", "null"],
 													"format": "date",
-													"description": "Payments in this tax year on or after this date use resident withholding. Null means nonresident. A supported expectation requires permit/contract evidence and review on early departure."
-												},
-												"reviewed_on": {
-													"type": "string",
-													"format": "date"
-												},
-												"valid_through": {
-													"type": "string",
-													"format": "date",
-													"description": "Last payment day this review covers, within the keyed tax year. Review again when presence or permit facts change."
-												},
-												"evidence_reference": {
-													"type": "string",
-													"minLength": 1,
-													"description": "Domicile/presence, passport, permit and contract evidence supporting the classification and any supported183-day expectation."
-												},
-												"reconciliation_required": {
-													"type": "boolean",
-													"description": "True where early departure, changed residence evidence, prior payments or corrected filings require retrospective reconciliation. Automatic payroll refuses; complete the reviewed offline reconciliation first. No payroll refund of earlier nonresident withholding is inferred."
+													"description": "Payments of the year from this day on bear the resident tax. Empty is a non-resident all year. Move it when the days in Taiwan turn out otherwise."
 												}
 											}
 										},
-										"description": "INCOME_TAX election, required for every salary/bonus/retirement taxpayer. Key by payment year YYYY. Tax schemes read this dated election on pay_date; a review from the previous year is not reused. Earlier nonresident withholding is retained for the employee annual return, not refunded automatically."
+										"description": "By payment year (YYYY). A citizen with no year here is a resident of it: household registration and 31 days in Taiwan (所得稅法 §7(2)(1); 台財稅字第10104610410號令). Record a citizen who is not. Anyone else is a resident at 183 days in the year (§7(2)(2)), and pay waits until the year is recorded. The person's annual return settles tax withheld as a non-resident earlier in the year."
 									},
 									"exemptions": {
 										"type": "integer",
@@ -6018,11 +6088,6 @@
 										"type": "boolean",
 										"default": false,
 										"description": "INCOME_TAX — the salary here is 兼職所得 (a second employer, no 免稅額申報表 here): withheld 5% of each payment reaching the 起扣標準 (薪資所得扣繳辦法 §7)."
-									},
-									"registration_number": {
-										"type": "string",
-										"title": "Registration number",
-										"description": "The employee's registration/membership number as issued; keep leading zeros."
 									}
 								}
 							}
@@ -6182,11 +6247,13 @@
 						}
 					],
 					"subtotal": "ORDINARY_WAGES",
-					"description": "Paid annual leave accrued by service."
+					"description": "Paid annual leave accrued by service.",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"SICK_LEAVE": {
 					"lookup": {
-						"grant_days": 30
+						"grant_days": 30,
+						"entitlement": "return ['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) ? 0 : ctx.lookup.grant_days;"
 					},
 					"references": [
 						{
@@ -6206,11 +6273,13 @@
 					],
 					"subtotal": "SALARY_INCOME",
 					"description": "Paid sick leave.",
-					"paid_share": "// 勞工請假規則 §4(3): half wages for an ordinary sick day; the rule SICK_LEAVE_PAY_POOL holds the thirty days.\nreturn ctx.lookup.half_pay_share;"
+					"paid_share": "// 勞工請假規則 §4(3): half wages for an ordinary sick day; the rule SICK_LEAVE_PAY_POOL holds the thirty days.\nreturn ctx.lookup.half_pay_share;",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"PERSONAL_LEAVE": {
 					"lookup": {
-						"grant_days": 14
+						"grant_days": 14,
+						"entitlement": "return ['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) ? 0 : ctx.lookup.grant_days;"
 					},
 					"references": [
 						{
@@ -6223,7 +6292,8 @@
 					],
 					"subtotal": "NET",
 					"description": "Personal leave: unpaid, at most 14 days a calendar year (勞工請假規則 §7).",
-					"paid_share": "0"
+					"paid_share": "0",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"MARRIAGE_LEAVE": {
 					"lookup": {
@@ -6231,7 +6301,8 @@
 						"grant_days": 8,
 						"opened_by": {
 							"MARRIAGE": {}
-						}
+						},
+						"entitlement": "return ['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) ? 0 : ctx.lookup.grant_days;"
 					},
 					"references": [
 						{
@@ -6249,10 +6320,40 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Marriage leave: 8 days at full pay per marriage."
+					"description": "Marriage leave: 8 days at full pay per marriage.",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"BEREAVEMENT_LEAVE": {
-					"lookup": {},
+					"lookup": {
+						"window": "EVENT",
+						"opened_by": {
+							"BEREAVEMENT_PARENT": {
+								"days": 8
+							},
+							"BEREAVEMENT_SPOUSE": {
+								"days": 8
+							},
+							"BEREAVEMENT_CHILD": {
+								"days": 6
+							},
+							"BEREAVEMENT_GRANDPARENT": {
+								"days": 6
+							},
+							"BEREAVEMENT_PARENT_IN_LAW": {
+								"days": 6
+							},
+							"BEREAVEMENT_GREAT_GRANDPARENT": {
+								"days": 3
+							},
+							"BEREAVEMENT_SIBLING": {
+								"days": 3
+							},
+							"BEREAVEMENT_GRANDPARENT_IN_LAW": {
+								"days": 3
+							}
+						},
+						"entitlement": "// 勞工請假規則 §3: 父母、養父母、繼父母、配偶 八日; 祖父母、子女、配偶之父母、養父母或繼父母 六日; 曾祖父母、兄弟姊妹、配偶之祖父母 三日.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return 0;\nreturn ctx.lookup.opened_by[ctx.event.kind].days;"
+					},
 					"references": [
 						{
 							"title": "勞工請假規則第3條 — 8 days on the death of a parent, adoptive or foster parent, or spouse",
@@ -6262,7 +6363,8 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Bereavement leave at full pay: 8, 6 or 3 days per death by relationship (勞工請假規則 §3)."
+					"description": "Bereavement leave at full pay, for each death recorded among the contract's events: 8 days for a parent (adoptive and step-parents too) or the spouse; 6 for a grandparent, a child or a parent of the spouse; 3 for a great-grandparent, a brother or sister, or a grandparent of the spouse (勞工請假規則 §3).",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"OCCUPATIONAL_INJURY_LEAVE": {
 					"lookup": {},
@@ -6275,7 +6377,8 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Occupational injury leave: full pay for the whole treatment period, no day cap (勞基法 §59)."
+					"description": "Occupational injury leave: full pay for the whole treatment period, no day cap (勞基法 §59).",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"MATERNITY_LEAVE": {
 					"lookup": {
@@ -6299,7 +6402,8 @@
 					],
 					"subtotal": "SALARY_INCOME",
 					"description": "Maternity leave: full pay after six months’ service and half pay before (勞基法 §50(2)); 8 weeks for a birth, 4 for a miscarriage at three months or more, 1 week or 5 days for an earlier one (性平法 §15(1)), all paid on the same rule.",
-					"paid_share": "// 勞動基準法 §50(2): full wages after six months' service, half before.\nconst earliest = ctx.entry.days.map((slot) => slot.date).toSorted()[0];\nreturn calendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), earliest) >= ctx.lookup.full_pay_service_months ? 1 : ctx.lookup.half_pay_share;"
+					"paid_share": "// 勞動基準法 §50(2): full wages after six months' service, half before.\nconst earliest = ctx.entry.days.map((slot) => slot.date).toSorted()[0];\nreturn calendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), earliest) >= ctx.lookup.full_pay_service_months ? 1 : ctx.lookup.half_pay_share;",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"PATERNITY_LEAVE": {
 					"lookup": {
@@ -6307,7 +6411,8 @@
 						"grant_days": 7,
 						"opened_by": {
 							"CHILD_BIRTH": {}
-						}
+						},
+						"entitlement": "return ['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) ? 0 : ctx.lookup.grant_days;"
 					},
 					"references": [
 						{
@@ -6325,7 +6430,8 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Paternity (陪產檢及陪產) leave: 7 days at full pay per pregnancy."
+					"description": "Paternity (陪產檢及陪產) leave: 7 days at full pay per pregnancy.",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"PRENATAL_CHECKUP_LEAVE": {
 					"lookup": {
@@ -6333,7 +6439,8 @@
 						"grant_days": 7,
 						"opened_by": {
 							"PREGNANCY": {}
-						}
+						},
+						"entitlement": "return ['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) ? 0 : ctx.lookup.grant_days;"
 					},
 					"references": [
 						{
@@ -6351,7 +6458,8 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Prenatal checkup leave: 7 days at full pay per pregnancy."
+					"description": "Prenatal checkup leave: 7 days at full pay per pregnancy.",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"MENSTRUAL_LEAVE": {
 					"lookup": {},
@@ -6366,7 +6474,8 @@
 					],
 					"subtotal": "SALARY_INCOME",
 					"description": "Menstrual leave days.",
-					"paid_share": "// 性別平等工作法 §14: half wages; the rule SICK_LEAVE_PAY_POOL holds the monthly day, the three free days and the thirty-day pool.\nreturn ctx.lookup.half_pay_share;"
+					"paid_share": "// 性別平等工作法 §14: half wages; the rule SICK_LEAVE_PAY_POOL holds the monthly day, the three free days and the thirty-day pool.\nreturn ctx.lookup.half_pay_share;",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"MENSTRUAL_LEAVE_UNPAID": {
 					"lookup": {},
@@ -6388,24 +6497,27 @@
 					],
 					"subtotal": "NET",
 					"description": "Menstrual day once the half-paid sick pool is spent: unpaid, one day a month.",
-					"paid_share": "0"
+					"paid_share": "0",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"FAMILY_CARE_LEAVE": {
 					"lookup": {
-						"grant_days": 7
+						"grant_days": 7,
+						"entitlement": "return ['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) ? 0 : ctx.lookup.grant_days;"
 					},
 					"references": [
 						{
 							"title": "性別平等工作法 §20: seven days a year of unpaid family-care leave, counted inside the fourteen days of personal leave",
 							"locator": "§20",
 							"url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0030014",
-							"quote": "seven days a year of unpaid family-care leave, counted inside the fourteen days of personal leave; the row draws its days from the PERSONAL_LEAVE pool.",
+							"quote": "seven days a year of unpaid family-care leave, counted inside the fourteen days of personal leave, which PERSONAL_LEAVE_POOL holds.",
 							"effective_from": "2025-12-01"
 						}
 					],
 					"subtotal": "NET",
 					"description": "Leave to care for a family member.",
-					"paid_share": "0"
+					"paid_share": "0",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"PARENTAL_LEAVE": {
 					"lookup": {},
@@ -6420,7 +6532,8 @@
 					],
 					"subtotal": "BASIC_AFTER_PARENTAL_LEAVE",
 					"description": "Parental leave (育嬰留職停薪): unpaid, until the child is three, at most two years per child.",
-					"paid_share": "0"
+					"paid_share": "0",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"BREASTFEEDING_TIME": {
 					"lookup": {},
@@ -6433,7 +6546,8 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Breastfeeding time: 60 minutes a day for a child under two, counted as paid working time."
+					"description": "Breastfeeding time: 60 minutes a day for a child under two, counted as paid working time.",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"PUBLIC_HOLIDAY_IN_LIEU": {
 					"lookup": {
@@ -6455,7 +6569,8 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "A paid day in lieu of a public holiday worked."
+					"description": "A paid day in lieu of a public holiday worked.",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"HOSPITALISED_SICK_LEAVE": {
 					"lookup": {},
@@ -6470,7 +6585,8 @@
 					],
 					"subtotal": "SALARY_INCOME",
 					"description": "Hospitalised sick leave: half pay inside the 30-day yearly pool shared with SICK_LEAVE; unpaid beyond it.",
-					"paid_share": "// 勞工請假規則 §4(3): half wages inside the thirty-day pool; the rule SICK_LEAVE_PAY_POOL holds it and the days beyond are SICK_LEAVE_UNPAID.\nreturn ctx.lookup.half_pay_share;"
+					"paid_share": "// 勞工請假規則 §4(3): half wages inside the thirty-day pool; the rule SICK_LEAVE_PAY_POOL holds it and the days beyond are SICK_LEAVE_UNPAID.\nreturn ctx.lookup.half_pay_share;",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"OFFICIAL_LEAVE": {
 					"lookup": {},
@@ -6483,7 +6599,8 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Official leave for a legal public duty, at full pay."
+					"description": "Official leave for a legal public duty, at full pay.",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"JOB_SEARCH_LEAVE": {
 					"lookup": {},
@@ -6496,7 +6613,8 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Job-search leave during an employer’s notice: full pay, at most two working days a week."
+					"description": "Job-search leave during an employer’s notice: full pay, at most two working days a week.",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"STATUTORY_REST_IN_LIEU": {
 					"lookup": {
@@ -6511,7 +6629,8 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Rest day owed after a 例假 stopped by disaster: full pay; granted by HR’s manual adjustment only."
+					"description": "Rest day owed after a 例假 stopped by disaster: full pay; granted by HR’s manual adjustment only.",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"COMPENSATORY_TIME_OFF": {
 					"lookup": {
@@ -6529,7 +6648,8 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Paid compensatory time off for overtime hours taken as 補休, counted in hours."
+					"description": "Paid compensatory time off for overtime hours taken as 補休, counted in hours.",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"SICK_LEAVE_UNPAID": {
 					"lookup": {},
@@ -6544,7 +6664,8 @@
 					],
 					"subtotal": "NET",
 					"description": "Sick leave beyond the 30 half-paid days: unpaid.",
-					"paid_share": "0"
+					"paid_share": "0",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"SICK_LEAVE_SUSPENSION": {
 					"lookup": {},
@@ -6559,7 +6680,8 @@
 					],
 					"subtotal": "NET",
 					"description": "Unpaid sickness suspension (留職停薪) of at most one year per illness.",
-					"paid_share": "0"
+					"paid_share": "0",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"CHILDCARE_REDUCED_HOURS": {
 					"lookup": {},
@@ -6574,7 +6696,8 @@
 					],
 					"subtotal": "NET",
 					"description": "Childcare reduced hours: one unpaid hour a day for a child under three, deducted as an eighth of a day.",
-					"paid_share": "0"
+					"paid_share": "0",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"NATURAL_DISASTER_ABSENCE": {
 					"lookup": {},
@@ -6589,11 +6712,13 @@
 					],
 					"subtotal": "NET",
 					"description": "Absence on an authority’s disaster stop-work day: unpaid; not an absence for discipline or the attendance bonus.",
-					"paid_share": "0"
+					"paid_share": "0",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"INDIGENOUS_RITUAL_HOLIDAY": {
 					"lookup": {
-						"grant_days": 3
+						"grant_days": 3,
+						"entitlement": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) && get(ctx.subject.employment, 'statutory_parameters.indigenous', false) === true ? ctx.lookup.grant_days : 0;"
 					},
 					"references": [
 						{
@@ -6625,7 +6750,8 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Indigenous ritual holiday: three days at full pay a calendar year."
+					"description": "Indigenous ritual holiday: three days at full pay a calendar year.",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) && get(ctx.subject.employment, 'statutory_parameters.indigenous', false) === true;"
 				},
 				"NPL": {
 					"lookup": {},
@@ -6715,7 +6841,8 @@
 				},
 				"FAMILY_CARE_LEAVE": {
 					"lookup": {
-						"unit": "HOUR"
+						"unit": "HOUR",
+						"entitlement": "// 性別平等工作法 §20: seven days a year; 勞工請假規則 §7(2): taken by the hour, so counted in the contract's normal hours a day.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return 0;\nreturn ctx.lookup.grant_days * Number(get(ctx.subject.employment, 'terms.normal_hours_per_day', 8));"
 					},
 					"references": [
 						{
@@ -6736,7 +6863,8 @@
 							"CHILD_BIRTH": {
 								"use_within_months": 36
 							}
-						}
+						},
+						"entitlement": "return ['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) ? 0 : ctx.lookup.grant_days;"
 					},
 					"references": [
 						{
@@ -6756,7 +6884,8 @@
 					],
 					"subtotal": "BASIC_AFTER_PARENTAL_LEAVE",
 					"description": "Parental leave taken by the day: unpaid, at most 30 days per child inside the two years.",
-					"paid_share": "0"
+					"paid_share": "0",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"SICK_LEAVE": {
 					"references": [
@@ -6835,6 +6964,20 @@
 							"url": "https://www.ntbna.gov.tw/download/07959ccf9a7b4628a458e2a7a204c8f2",
 							"quote": "如納稅義務人配偶及受扶養親屬之人數或每月薪資收入超過本表規定之數額，應由扣繳義務人依下列公式計算每月應扣繳稅額 .",
 							"effective_from": "2026-01-01"
+						},
+						{
+							"title": "財政部 59/07/09 台財稅第25193號函: 補發薪資以實際給付日期為準; 補發各月份之數額依非每月給付之薪資扣繳",
+							"locator": "全文",
+							"url": "https://law-out.mof.gov.tw/LawContent.aspx?id=GL005138",
+							"quote": "公司補發薪資，應以實際給付之日期為準",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "財政部 101年9月27日台財稅字第10104610410號令",
+							"locator": "所得稅法 §7(2)(1)",
+							"url": "https://www.etax.nat.gov.tw/etwmain/tax-info/understanding/tax-q-and-a/national/individual-income-tax/alien-tax-question/taxation-scope/Qr67g2B",
+							"quote": "個人於一課稅年度內在中華民國境內設有戶籍，且於一課稅年度內在中華民國境內居住合計滿31天。",
+							"effective_from": "2025-12-01"
 						}
 					]
 				},
@@ -6853,6 +6996,13 @@
 							"url": "https://www.nhi.gov.tw/ch/dl-26429-47de962ef1464d8f91828d4421028290-1.pdf",
 							"quote": "The rate is 2.11% from 1 January 2021; from 1 September 2014 a single payment below the basic (minimum) wage is not withheld on, so a payment at or above the NT$29,500 minimum wage is charged whole;",
 							"effective_from": "2021-01-01"
+						},
+						{
+							"title": "衛生福利部中央健康保險署 二代健保問答集 F016: 離職後始給付之薪資免扣兼職所得補充保險費",
+							"locator": "F016",
+							"url": "https://www.nhi.gov.tw/ch/dl-66095-bf2b612a3e734f9da4312142066afb05-1.pdf",
+							"quote": "仍視為領取投保單位之薪資所得，免扣兼職所得補充保險費",
+							"effective_from": "2025-12-01"
 						}
 					]
 				},
@@ -6920,7 +7070,7 @@
 					]
 				},
 				"NHI": {
-					"employee_amount": "// 全民健康保險法 §18, §27, §29: 30% employee share, subsidised on the worker's own share, plus one full share for each of up to three dependants.\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nif (get(facts, 'statutory.NHI.insured_elsewhere', false) === true) return 0;\nconst exit = get(employment, 'effective_range.to', '');\nif (exit !== '' && !(exit >= ctx.run.salary_coverage.to)) return 0;\n// 性別平等工作法 §16(2): the worker's share of a month on parental leave may be paid three years later; the NHIA bills the worker, so nothing is deducted.\nconst month = month_start(ctx.as_of);\nconst leave = (ctx.leave ?? []).filter((slot) => ctx.lookup.premium_free_leave.includes(slot.code) && month_start(slot.date) === month);\nif (leave.some((slot) => slot.code === 'PARENTAL_LEAVE')) return 0;\n// 勞動部 勞動條4字第1140148643號: for leave by the day once only, the month of the first application. A month paid earlier with no employer share was that month.\nconst held = get(ctx, 'balances.month', {});\nconst paidIn = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to)).slice(0, 7);\nconst used = Object.entries(held).some(([key, amount]) => key.endsWith('.BASIC') && key.slice(0, 7) >= '2026-01' && key.slice(0, 7) < paidIn && amount > 0 && !(Object.hasOwn(held, key.slice(0, 7) + '.NHI.employer') && held[key.slice(0, 7) + '.NHI.employer'] > 0));\nif (leave.length > 0 && !used) return 0;\nconst wage = get(employment, 'terms.rate.unit', 'MONTHLY') === 'MONTHLY'\n  ? round(ctx.month_wage, 0.01)\n  : Math.max(0, get(ctx.subtotals, 'ORDINARY_WAGES', 0));\nconst grade = ctx.lookup.nhi_grades.find((row) => row >= wage) ?? ctx.lookup.nhi_grades.at(-1);\nconst insured = Number(get(facts, 'statutory.NHI.insured_amount', grade));\nconst dependants = Math.min(ctx.lookup.maximum_employee_dependants, Number(get(facts, 'statutory.NHI.enrolled_dependants', 0)));\nconst subsidy = Number(get(facts, 'statutory.NHI.disability_subsidy', 0)) / 100;\nconst own = round(insured * ctx.lookup.rate * ctx.lookup.employee_share, 1, 'HALF_UP');\nreturn round(own * (1 - subsidy) + own * dependants, 1, 'HALF_UP');",
+					"employee_amount": "// 全民健康保險法 §18, §27, §29: 30% employee share, subsidised on the worker's own share, plus one full share for each of up to three dependants.\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nif (get(facts, 'statutory.NHI.insured_elsewhere', false) === true) return 0;\nconst exit = get(employment, 'effective_range.to', '');\nif (exit !== '' && !(exit >= ctx.run.salary_coverage.to)) return 0;\n// 性別平等工作法 §16(2): the worker's share of a month on parental leave may be paid three years later; the NHIA bills the worker, so nothing is deducted.\nconst month = month_start(ctx.as_of);\nconst leave = (ctx.leave ?? []).filter((slot) => ctx.lookup.premium_free_leave.includes(slot.code) && month_start(slot.date) === month);\nif (leave.some((slot) => slot.code === 'PARENTAL_LEAVE')) return 0;\n// 勞動部 勞動條4字第1140148643號: for leave by the day once only, the month of the first application. A month paid earlier with no employer share was that month.\nconst held = get(ctx, 'balances.month', {});\nconst paidIn = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to)).slice(0, 7);\nconst used = Object.entries(held).some(([key, amount]) => key.endsWith('.BASIC') && key.slice(0, 7) >= '2026-01' && key.slice(0, 7) < paidIn && amount > 0 && !(Object.hasOwn(held, key.slice(0, 7) + '.NHI.employer') && held[key.slice(0, 7) + '.NHI.employer'] > 0));\nif (leave.length > 0 && !used) return 0;\nconst wage = get(employment, 'terms.rate.unit', 'MONTHLY') === 'MONTHLY'\n  ? round(ctx.month_wage, 0.01)\n  : Math.max(0, get(ctx.subtotals, 'ORDINARY_WAGES', 0));\nconst grade = ctx.lookup.nhi_grades.find((row) => row >= wage) ?? ctx.lookup.nhi_grades.at(-1);\nconst insured = Number(get(facts, 'statutory.NHI.insured_amount', grade));\nconst dependants = Math.min(ctx.lookup.maximum_employee_dependants, Number(get(facts, 'statutory.NHI.enrolled_dependants', 0)));\nconst subsidy = Number(get(facts, 'disability_subsidy', 0)) / 100;\nconst own = round(insured * ctx.lookup.rate * ctx.lookup.employee_share, 1, 'HALF_UP');\nreturn round(own * (1 - subsidy) + own * dependants, 1, 'HALF_UP');",
 					"employer_amount": "// 全民健康保險法 §18, §27: 60% employer share on the insured amount, times the announced 1.56 average dependant factor.\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nif (get(facts, 'statutory.NHI.insured_elsewhere', false) === true) return 0;\nconst exit = get(employment, 'effective_range.to', '');\nif (exit !== '' && !(exit >= ctx.run.salary_coverage.to)) return 0;\n// 性別平等工作法 §16(2): employer NHI share is exempt during parental leave.\nconst month = month_start(ctx.as_of);\nconst leave = (ctx.leave ?? []).filter((slot) => ctx.lookup.premium_free_leave.includes(slot.code) && month_start(slot.date) === month);\nif (leave.some((slot) => slot.code === 'PARENTAL_LEAVE')) return 0;\n// 勞動部 勞動條4字第1140148643號: for leave by the day once only, the month of the first application. A month paid earlier with no employer share was that month.\nconst held = get(ctx, 'balances.month', {});\nconst paidIn = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to)).slice(0, 7);\nconst used = Object.entries(held).some(([key, amount]) => key.endsWith('.BASIC') && key.slice(0, 7) >= '2026-01' && key.slice(0, 7) < paidIn && amount > 0 && !(Object.hasOwn(held, key.slice(0, 7) + '.NHI.employer') && held[key.slice(0, 7) + '.NHI.employer'] > 0));\nif (leave.length > 0 && !used) return 0;\nconst wage = get(employment, 'terms.rate.unit', 'MONTHLY') === 'MONTHLY'\n  ? round(ctx.month_wage, 0.01)\n  : Math.max(0, get(ctx.subtotals, 'ORDINARY_WAGES', 0));\nconst grade = ctx.lookup.nhi_grades.find((row) => row >= wage) ?? ctx.lookup.nhi_grades.at(-1);\nconst insured = Number(get(facts, 'statutory.NHI.insured_amount', grade));\nreturn round(insured * ctx.lookup.rate * ctx.lookup.employer_share * ctx.lookup.average_dependants, 1, 'HALF_UP');",
 					"balance_window": "MONTH"
 				},
@@ -7293,6 +7443,13 @@
 							"url": "https://www.nhi.gov.tw/ch/dl-26429-47de962ef1464d8f91828d4421028290-1.pdf",
 							"quote": "The rate is 2.11% from 1 January 2021; from 1 September 2014 a single payment below the basic (minimum) wage is not withheld on, so a payment at or above the NT$30,900 minimum wage (NT$29,500 in 2026) is charged whole;",
 							"effective_from": "2021-01-01"
+						},
+						{
+							"title": "衛生福利部中央健康保險署 二代健保問答集 F016: 離職後始給付之薪資免扣兼職所得補充保險費",
+							"locator": "F016",
+							"url": "https://www.nhi.gov.tw/ch/dl-66095-bf2b612a3e734f9da4312142066afb05-1.pdf",
+							"quote": "仍視為領取投保單位之薪資所得，免扣兼職所得補充保險費",
+							"effective_from": "2025-12-01"
 						}
 					]
 				},
@@ -7362,7 +7519,7 @@
 					]
 				},
 				"EI": {
-					"employee_amount": "// 就業保險法 §8, §40–41: 1% of the grade, 20% employee, by covered days on a 30-day month.\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nconst born = get(employment, 'payroll.date_of_birth', null);\n// 就業保險法 §5(1), (2)(2): covered from age 15 with no upper age; not once the labour insurance old-age benefit or the 公教人員保險 pension benefit has been drawn.\nif (born != null && born !== '' && age_on(born, ctx.run.salary_coverage.to) < 15) return 0;\nif (get(facts, 'old_age_benefit_claimed', false) === true) return 0;\nconst residency = get(employment, 'terms.residency_status', 'CITIZEN');\nconst spouse = get(facts, 'foreign_spouse_of_national', false) === true;\nconst professional = ctx.lookup.foreign_professional_covered === true && get(facts, 'foreign_professional', false) === true;\nconst covered = residency === 'CITIZEN' || spouse || (residency === 'PERMANENT_RESIDENT' && professional);\nif (!covered) return 0;\nconst wage = get(employment, 'terms.rate.unit', 'MONTHLY') === 'MONTHLY'\n  ? round(ctx.month_wage, 0.01)\n  : Math.max(0, get(ctx.subtotals, 'ORDINARY_WAGES', 0));\n// 投保薪資分級表 備註: below the minimum wage a part-time worker has grades from NT$11,100, a worker in sheltered employment from NT$6,000.\nconst sheltered = get(facts, 'worker_category', '') === 'SHELTERED_EMPLOYMENT';\nconst below = (sheltered ? ctx.lookup.li_sheltered_grades : []).concat(sheltered || get(employment, 'engagement', '') === 'PART_TIME' ? ctx.lookup.li_part_time_grades : []);\nconst grades = below.concat(ctx.lookup.ei_grades);\n// 就業保險法 §9-1: its own grade table, two grades longer. The Bureau moves up a worker at the top labour insurance grade by their occupational accident grade.\nconst recorded = Number(get(facts, 'statutory.LI.insured_amount', 0));\nconst paid = Math.max(recorded, Number(get(facts, 'statutory.OCC_INJURY.insured_amount', wage)));\nconst insured = recorded > 0 && recorded < ctx.lookup.li_grades.at(-1) ? recorded : (grades.find((row) => row >= paid) ?? grades.at(-1));\nconst subsidy = Number(get(facts, 'statutory.LI.disability_subsidy', 0)) / 100;\n// BLI 30-day rule: active past month-end = 30d; exit ON Feb 28/29 bills actual 28/29d; full-month parental leave in short Feb bills 0d.\nconst month = month_start(ctx.as_of);\nconst last = month_end(ctx.as_of);\nconst calDays = Number(last.substring(8));\nconst from = get(employment, 'effective_range.from', month);\nconst effTo = get(employment, 'effective_range.to', null);\nconst month_days = 30;\nconst first_day = from > month ? Math.min(month_days, Number(from.substring(8))) : 1;\nconst last_day = effTo == null || effTo > last ? month_days : effTo < month ? 0 : Math.min(month_days, Number(effTo.substring(8)));\nconst parental = (ctx.leave ?? []).filter((slot) =>\n  ctx.lookup.premium_free_leave.includes(slot.code) && month_start(slot.date) === month\n).length / 2;\nconst fullMonthParental = parental >= Math.min(calDays, ctx.working_days || calDays);\nconst days = fullMonthParental || last_day < first_day ? 0 : Math.max(0, last_day - first_day + 1 - parental);\nreturn round(insured * ctx.lookup.rate * ctx.lookup.insurance_employee_share * (1 - subsidy) * days / month_days, 1, 'HALF_UP');",
+					"employee_amount": "// 就業保險法 §8, §40–41: 1% of the grade, 20% employee, by covered days on a 30-day month.\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nconst born = get(employment, 'payroll.date_of_birth', null);\n// 就業保險法 §5(1), (2)(2): covered from age 15 with no upper age; not once the labour insurance old-age benefit or the 公教人員保險 pension benefit has been drawn.\nif (born != null && born !== '' && age_on(born, ctx.run.salary_coverage.to) < 15) return 0;\nif (get(facts, 'old_age_benefit_claimed', false) === true) return 0;\nconst residency = get(employment, 'terms.residency_status', 'CITIZEN');\nconst spouse = get(facts, 'foreign_spouse_of_national', false) === true;\nconst professional = ctx.lookup.foreign_professional_covered === true && get(facts, 'foreign_professional', false) === true;\nconst covered = residency === 'CITIZEN' || spouse || (residency === 'PERMANENT_RESIDENT' && professional);\nif (!covered) return 0;\nconst wage = get(employment, 'terms.rate.unit', 'MONTHLY') === 'MONTHLY'\n  ? round(ctx.month_wage, 0.01)\n  : Math.max(0, get(ctx.subtotals, 'ORDINARY_WAGES', 0));\n// 投保薪資分級表 備註: below the minimum wage a part-time worker has grades from NT$11,100, a worker in sheltered employment from NT$6,000.\nconst sheltered = get(facts, 'worker_category', '') === 'SHELTERED_EMPLOYMENT';\nconst below = (sheltered ? ctx.lookup.li_sheltered_grades : []).concat(sheltered || get(employment, 'engagement', '') === 'PART_TIME' ? ctx.lookup.li_part_time_grades : []);\nconst grades = below.concat(ctx.lookup.ei_grades);\n// 就業保險法 §9-1: its own grade table, two grades longer. The Bureau moves up a worker at the top labour insurance grade by their occupational accident grade.\nconst recorded = Number(get(facts, 'statutory.LI.insured_amount', 0));\nconst paid = Math.max(recorded, Number(get(facts, 'statutory.OCC_INJURY.insured_amount', wage)));\nconst insured = recorded > 0 && recorded < ctx.lookup.li_grades.at(-1) ? recorded : (grades.find((row) => row >= paid) ?? grades.at(-1));\nconst subsidy = Number(get(facts, 'disability_subsidy', 0)) / 100;\n// BLI 30-day rule: active past month-end = 30d; exit ON Feb 28/29 bills actual 28/29d; full-month parental leave in short Feb bills 0d.\nconst month = month_start(ctx.as_of);\nconst last = month_end(ctx.as_of);\nconst calDays = Number(last.substring(8));\nconst from = get(employment, 'effective_range.from', month);\nconst effTo = get(employment, 'effective_range.to', null);\nconst month_days = 30;\nconst first_day = from > month ? Math.min(month_days, Number(from.substring(8))) : 1;\nconst last_day = effTo == null || effTo > last ? month_days : effTo < month ? 0 : Math.min(month_days, Number(effTo.substring(8)));\nconst parental = (ctx.leave ?? []).filter((slot) =>\n  ctx.lookup.premium_free_leave.includes(slot.code) && month_start(slot.date) === month\n).length / 2;\nconst fullMonthParental = parental >= Math.min(calDays, ctx.working_days || calDays);\nconst days = fullMonthParental || last_day < first_day ? 0 : Math.max(0, last_day - first_day + 1 - parental);\nreturn round(insured * ctx.lookup.rate * ctx.lookup.insurance_employee_share * (1 - subsidy) * days / month_days, 1, 'HALF_UP');",
 					"employer_amount": "// 就業保險法 §8, §40–41: 1% of the grade, 70% employer, by covered days on a 30-day month.\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nconst born = get(employment, 'payroll.date_of_birth', null);\n// 就業保險法 §5(1), (2)(2): covered from age 15 with no upper age; not once the labour insurance old-age benefit or the 公教人員保險 pension benefit has been drawn.\nif (born != null && born !== '' && age_on(born, ctx.run.salary_coverage.to) < 15) return 0;\nif (get(facts, 'old_age_benefit_claimed', false) === true) return 0;\nconst residency = get(employment, 'terms.residency_status', 'CITIZEN');\nconst spouse = get(facts, 'foreign_spouse_of_national', false) === true;\nconst professional = ctx.lookup.foreign_professional_covered === true && get(facts, 'foreign_professional', false) === true;\nconst covered = residency === 'CITIZEN' || spouse || (residency === 'PERMANENT_RESIDENT' && professional);\nif (!covered) return 0;\nconst wage = get(employment, 'terms.rate.unit', 'MONTHLY') === 'MONTHLY'\n  ? round(ctx.month_wage, 0.01)\n  : Math.max(0, get(ctx.subtotals, 'ORDINARY_WAGES', 0));\n// 投保薪資分級表 備註: below the minimum wage a part-time worker has grades from NT$11,100, a worker in sheltered employment from NT$6,000.\nconst sheltered = get(facts, 'worker_category', '') === 'SHELTERED_EMPLOYMENT';\nconst below = (sheltered ? ctx.lookup.li_sheltered_grades : []).concat(sheltered || get(employment, 'engagement', '') === 'PART_TIME' ? ctx.lookup.li_part_time_grades : []);\nconst grades = below.concat(ctx.lookup.ei_grades);\n// 就業保險法 §9-1: its own grade table, two grades longer. The Bureau moves up a worker at the top labour insurance grade by their occupational accident grade.\nconst recorded = Number(get(facts, 'statutory.LI.insured_amount', 0));\nconst paid = Math.max(recorded, Number(get(facts, 'statutory.OCC_INJURY.insured_amount', wage)));\nconst insured = recorded > 0 && recorded < ctx.lookup.li_grades.at(-1) ? recorded : (grades.find((row) => row >= paid) ?? grades.at(-1));\n// BLI 30-day rule: active past month-end = 30d; exit ON Feb 28/29 bills actual 28/29d; full-month parental leave in short Feb bills 0d.\nconst month = month_start(ctx.as_of);\nconst last = month_end(ctx.as_of);\nconst calDays = Number(last.substring(8));\nconst from = get(employment, 'effective_range.from', month);\nconst effTo = get(employment, 'effective_range.to', null);\nconst month_days = 30;\nconst first_day = from > month ? Math.min(month_days, Number(from.substring(8))) : 1;\nconst last_day = effTo == null || effTo > last ? month_days : effTo < month ? 0 : Math.min(month_days, Number(effTo.substring(8)));\nconst parental = (ctx.leave ?? []).filter((slot) =>\n  ctx.lookup.premium_free_leave.includes(slot.code) && month_start(slot.date) === month\n).length / 2;\nconst fullMonthParental = parental >= Math.min(calDays, ctx.working_days || calDays);\nconst days = fullMonthParental || last_day < first_day ? 0 : Math.max(0, last_day - first_day + 1 - parental);\nreturn round(insured * ctx.lookup.rate * ctx.lookup.insurance_employer_share * days / month_days, 1, 'HALF_UP');",
 					"references": [
 						{

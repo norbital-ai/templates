@@ -32,15 +32,14 @@ import {
 	keyOf,
 	refusal,
 	stintOf,
-	withSecond,
-	withSister
+	withSecond
 } from '../kit.ts';
 
 const NOW = '2026-08-20T02:00:00.000Z';
 const EMPLOYMENT = idOf('employment', uuid(6));
 const LOAN = idOf('loan_catalog_entry', uuid(300));
-// `withSister`'s company
-const SISTER = idOf('entity', uuid(900));
+// `withSecond`'s stint
+const SECOND = idOf('employment', uuid(906));
 const FESTIVE = 'LOAN_RECOVERY_FESTIVE_ADVANCE';
 // no leave row pays out, so an exit here raises no cash-out request for a run to wait on
 const base = lawWith(
@@ -60,7 +59,6 @@ const lent = (principal: number): ReturnType<typeof pack> => ({
 	loan_catalog_entry: [
 		{
 			id: LOAN,
-			entity_id: ENTITY,
 			employment_id: uuid(6),
 			catalog_code: FESTIVE,
 			quantity: principal,
@@ -78,7 +76,6 @@ const repay = (t: Kit, amount: number, date: string) =>
 		caller.act({
 			'loan_catalog_entry_repayment.create': [
 				{
-					entity_id: ENTITY,
 					employment_id: EMPLOYMENT,
 					loan_id: LOAN,
 					amount: String(amount),
@@ -106,7 +103,6 @@ describe('a loan and its schedule', () => {
 	// what the loan's create form sends: the loan with the instalments its terms make, nested in its one create
 	const TERMS = { principal: 1000, from: '2026-09-01', to: '2026-11-30' };
 	const schedule = buildLoanSchedule({ ...TERMS, repayments: [] }).create.map((row) => ({
-		entity_id: ENTITY,
 		employment_id: EMPLOYMENT,
 		amount: String(row.amount),
 		paid_on: row.paid_on
@@ -114,7 +110,6 @@ describe('a loan and its schedule', () => {
 	const created = (repayments: typeof schedule) => ({
 		'loan_catalog_entry.create': [
 			{
-				entity_id: ENTITY,
 				employment_id: EMPLOYMENT,
 				catalog_code: FESTIVE,
 				quantity: '1000',
@@ -131,7 +126,7 @@ describe('a loan and its schedule', () => {
 		storedQuery(t, {
 			loan_catalog_entry: { where: { id: { ne: LOAN } }, fields: ['id'], limit: 10 },
 			loan_catalog_entry_repayment: {
-				fields: ['loan_id', 'entity_id', 'employment_id', 'amount', 'paid_on'],
+				fields: ['loan_id', 'employment_id', 'amount', 'paid_on'],
 				limit: 100
 			}
 		});
@@ -150,15 +145,14 @@ describe('a loan and its schedule', () => {
 					.toSorted((left, right) => String(left.paid_on).localeCompare(String(right.paid_on)))
 					.map((row) => [
 						row.loan_id,
-						row.entity_id,
 						row.employment_id,
 						String(row.paid_on),
 						decimalNumber(row.amount)
 					]),
 				[
-					[loan.id, ENTITY, EMPLOYMENT, '2026-09-01', 333.33],
-					[loan.id, ENTITY, EMPLOYMENT, '2026-10-01', 333.33],
-					[loan.id, ENTITY, EMPLOYMENT, '2026-11-01', 333.34]
+					[loan.id, EMPLOYMENT, '2026-09-01', 333.33],
+					[loan.id, EMPLOYMENT, '2026-10-01', 333.33],
+					[loan.id, EMPLOYMENT, '2026-11-01', 333.34]
 				]
 			);
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
@@ -189,20 +183,20 @@ describe('a loan and its schedule', () => {
 	it.live('refused in one instalment, writes neither the loan nor any instalment', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			// the last instalment names another company than its loan: its write callback refuses it
+			// the last instalment names another stint than its loan: its write callback refuses it
 			const last = schedule.length - 1;
 			const failed = yield* refused(
 				(yield* t.as(t.admin)).act(
 					created(
-						schedule.map((row, index) => (index === last ? { ...row, entity_id: SISTER } : row))
+						schedule.map((row, index) => (index === last ? { ...row, employment_id: SECOND } : row))
 					)
 				)
 			);
-			assert.match(failed, /belongs to the employment and company of its loan/);
+			assert.match(failed, /belongs to the employment of its loan/);
 			const after = yield* made(t);
 			assert.deepEqual(after.loan_catalog_entry.rows, []);
 			assert.deepEqual(after.loan_catalog_entry_repayment.rows, []);
-		}).pipe(Effect.provide(workspace({ seed: withSister(seed), now: NOW })))
+		}).pipe(Effect.provide(workspace({ seed: withSecond(seed), now: NOW })))
 	);
 });
 const repayments = (t: Kit) =>
@@ -214,11 +208,11 @@ const repayments = (t: Kit) =>
 		)
 	);
 const slips = (t: Kit) =>
-	storedQuery(t, { payslip: { limit: 100 } }).pipe(
+	storedQuery(t, { payslip: { limit: 100, payroll_run_id: { fields: ['period'] } } }).pipe(
 		Effect.map(({ payslip }) =>
-			payslip.rows.toSorted((left, right) =>
-				String(left.period).localeCompare(String(right.period))
-			)
+			payslip.rows
+				.map((row) => ({ ...row, period: row.payroll_run_id?.period }))
+				.toSorted((left, right) => String(left.period).localeCompare(String(right.period)))
 		)
 	);
 /** Every loan line on a payslip, in period order: `[period, direction, amount]`. */
@@ -597,8 +591,6 @@ describe('a leaver’s loan', () => {
 
 // Whom an off-cycle run names says which period it is of (`payroll_run` create): the page sends none.
 describe('an off-cycle run that names its people and no period', () => {
-	// `withSecond`'s stint
-	const SECOND = idOf('employment', uuid(906));
 	const FIRST = idOf('employee_profile', uuid(4));
 	const naming = (t: Kit, ...people: readonly (typeof FIRST)[]) =>
 		Effect.flatMap(t.as(t.admin), (admin) =>
@@ -654,7 +646,6 @@ describe('a loan row with an eligibility rule', () => {
 			caller.act({
 				'loan_catalog_entry.create': [
 					{
-						entity_id: ENTITY,
 						employment_id: EMPLOYMENT,
 						catalog_code: FESTIVE,
 						quantity: '1000',
@@ -713,7 +704,7 @@ describe('a loan row with an eligibility rule', () => {
 });
 
 describe('a repayment and its loan', () => {
-	it.live('stand under one employment and company: another company’s repayment is refused', () =>
+	it.live('stand under one employment: another stint’s repayment is refused', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
@@ -721,8 +712,7 @@ describe('a repayment and its loan', () => {
 				admin.act({
 					'loan_catalog_entry_repayment.create': [
 						{
-							entity_id: idOf('entity', uuid(999)),
-							employment_id: EMPLOYMENT,
+							employment_id: SECOND,
 							loan_id: LOAN,
 							amount: '100',
 							paid_on: PlainDate.make('2026-08-31')
@@ -730,20 +720,7 @@ describe('a repayment and its loan', () => {
 					]
 				})
 			);
-			assert.match(failed, /belongs to the employment and company of its loan/);
-		}).pipe(
-			Effect.provide(
-				workspace({
-					seed: {
-						...seed,
-						entity: [
-							...(seed.entity ?? []),
-							{ ...seed.entity?.[0], id: uuid(999), code: 'E2', name: 'Another' }
-						]
-					},
-					now: NOW
-				})
-			)
-		)
+			assert.match(failed, /belongs to the employment of its loan/);
+		}).pipe(Effect.provide(workspace({ seed: withSecond(seed), now: NOW })))
 	);
 });

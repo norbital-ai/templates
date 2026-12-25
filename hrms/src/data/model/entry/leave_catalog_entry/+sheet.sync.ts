@@ -98,7 +98,6 @@ export default sync('leave_catalog_entry', 'sheet', {
 			const slots = yield* slotsOf(ctx, record, index);
 			typed.push({
 				$at: record.$at,
-				entity_id: context.entity_id,
 				employment_id: yield* stintOn(ctx, stints, record, index, slots[0].incurred_on),
 				catalog_code: record.catalog_code,
 				leave_catalog_entry_day: slots
@@ -119,7 +118,7 @@ export default sync('leave_catalog_entry', 'sheet', {
 			{
 				leave_catalog_entry: {
 					// a cash-out's days are placeholders: it is keyed by hand
-					where: { entity_id: { eq: context.entity_id }, encashment: { eq: false } },
+					where: { employment_id: { is: { entity_id: { eq: context.entity_id } } }, encashment: { eq: false } },
 					fields: ['catalog_code'],
 					employment_id: { fields: ['employee_number'] },
 					leave_catalog_entry_day: { fields: ['incurred_on', 'part'] }

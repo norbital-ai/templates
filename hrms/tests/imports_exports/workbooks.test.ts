@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { it } from '@effect/vitest';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
-import { ENTITY, pack, storedQuery, uuid, withSister, workspace } from '../kit.ts';
+import { EMPLOYMENT, ENTITY, pack, storedQuery, uuid, withSister, workspace } from '../kit.ts';
 import { exported, imported, type Sheet } from './sheets.ts';
 
 const company = { entity_id: ENTITY };
@@ -74,8 +74,8 @@ it.layer(
 				claim_catalog_entry: { limit: 10 }
 			});
 			assert.deepEqual(
-				stored.rows.map((row) => [row.entity_id, row.catalog_code, row.incurred_on, row.quantity]),
-				[[ENTITY, 'MEDICAL_CLAIM', '2026-03-02', '80']]
+				stored.rows.map((row) => [row.employment_id, row.catalog_code, row.incurred_on, row.quantity]),
+				[[EMPLOYMENT, 'MEDICAL_CLAIM', '2026-03-02', '80']]
 			);
 			// what is already recorded is not planned twice, nor what the file states twice
 			assert.equal((yield* claims(t, [CLAIM, good])).refused, 'Row 2: Already recorded.');
@@ -218,8 +218,8 @@ it.layer(
 				loan_catalog_entry_repayment: { limit: 10 }
 			});
 			assert.deepEqual(
-				instalments.rows.map((row) => [row.loan_id, row.entity_id, row.amount, row.paid_on]),
-				[[held.rows[0]?.id, ENTITY, '200', '2026-03-25']]
+				instalments.rows.map((row) => [row.loan_id, row.employment_id, row.amount, row.paid_on]),
+				[[held.rows[0]?.id, EMPLOYMENT, '200', '2026-03-25']]
 			);
 			assert.equal((yield* repayments(t, [REPAYMENT, paid])).refused, 'Row 2: Already recorded.');
 			assert.equal(

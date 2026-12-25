@@ -104,15 +104,18 @@ it.live('separates a filing and its receipt from an issued personal copy', () =>
 		const file = yield* hr.upload('tax_certificate.certificate', pdf);
 		assert.ok(file.kind === 'committed');
 		const personal = {
-			tax_certificate: { output: 'personal', fields: ['year', 'version', 'certificate'], limit: 10 }
+			tax_certificate: {
+				output: 'personal',
+				fields: ['certificate'],
+				filing_id: { fields: ['year', 'version'] },
+				limit: 10
+			}
 		} as const;
 		assert.equal((yield* query(t, me, personal)).tax_certificate.rows.length, 0);
 		const copy = {
 			entity_id: ENTITY,
 			employee_id: idOf('employee_profile', uuid(4)),
-			filing_id: filing.id,
-			year: '2026',
-			version: 1
+			filing_id: filing.id
 		};
 		const theirs = yield* outsider.upload('tax_certificate.certificate', pdf);
 		assert.ok(theirs.kind === 'committed');
@@ -124,7 +127,12 @@ it.live('separates a filing and its receipt from an issued personal copy', () =>
 		);
 		assert.deepEqual([refiled.key, issued.key], Array(2).fill('errors.entity_not_assigned'));
 		yield* hr.act({ 'tax_certificate.create': [{ ...copy, certificate: file.output }] });
-		assert.equal((yield* query(t, me, personal)).tax_certificate.rows.length, 1);
+		const [mine] = (yield* query(t, me, personal)).tax_certificate.rows;
+		assert.deepEqual(
+			[mine?.filing_id?.year, mine?.filing_id?.version],
+			['2026', 1],
+			'a certificate says its filing without the filing being readable'
+		);
 		assert.equal((yield* query(t, them, personal)).tax_certificate.rows.length, 0);
 		yield* Effect.flip(me.query({ tax_certificate: { fields: ['filing_id'], limit: 10 } }));
 		assert.equal((yield* refusal(close())).key, 'errors.tax_receipt');

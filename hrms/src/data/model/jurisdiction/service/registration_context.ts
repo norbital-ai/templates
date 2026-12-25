@@ -307,7 +307,7 @@ type Place = { readonly entity: string; readonly on: string };
  * Where each written row stands, whatever its model. A dated record stands at its company on its own day. A record with
  * no day of its own stands where its stint starts, else where each of its person's stints starts, else where each of
  * its company's changes starts. One read: what the rows do not carry, and the law code of every company it names
- * (`codes`).
+ * (`codes`). `whole` are the rows with the company and month they do not hold themselves.
  */
 const placesOf = Effect.fnUntraced(function* (
 	read: Reader,
@@ -385,7 +385,7 @@ const placesOf = Effect.fnUntraced(function* (
 					)
 				}
 			},
-			fields: ['id', 'entity_id', 'pay_date'],
+			fields: ['id', 'entity_id', 'period', 'pay_date'],
 			limit: 10000,
 			entity_id: { fields: ['settings_code'] }
 		}
@@ -408,16 +408,27 @@ const placesOf = Effect.fnUntraced(function* (
 		const company = refId(entity);
 		return company !== undefined && typeof on === 'string' ? [{ entity: company, on }] : [];
 	};
-	const places = rows.map((row): readonly Place[] => {
-		const held = stint.get(String(stintOf(row)));
-		if (dated !== undefined) {
-			const paid =
-				collection === 'payslip' ? run.get(String(refId(row.payroll_run_id))) : undefined;
+	const paidIn = (row: JsonObject) =>
+		collection === 'payslip' ? run.get(String(refId(row.payroll_run_id))) : undefined;
+	/** A row with what its run or its stint holds for it: its company, and a payslip's month. */
+	const whole = rows.map((row): JsonObject => {
+		const paid = paidIn(row);
+		const company = refId((paid ?? stint.get(String(stintOf(row))))?.entity_id);
+		return {
+			...(company === undefined ? {} : { entity_id: company }),
+			...(paid === undefined ? {} : { period: paid.period ?? null }),
+			...row
+		};
+	});
+	const places = whole.map((row): readonly Place[] => {
+		if (dated !== undefined)
 			return at(
-				entityOf(row) ?? held?.entity_id ?? paid?.entity_id,
-				ownDay(row) ?? paid?.pay_date ?? firstSlot({ days: slots.get(refId(row.id)) ?? [] })
+				entityOf(row),
+				ownDay(row) ??
+					paidIn(row)?.pay_date ??
+					firstSlot({ days: slots.get(refId(row.id)) ?? [] })
 			);
-		}
+		const held = stint.get(String(stintOf(row)));
 		if (stintOf(row) !== undefined)
 			return held === undefined ? [] : at(held.entity_id, startOf(held));
 		const person = personOf(row);
@@ -427,7 +438,7 @@ const placesOf = Effect.fnUntraced(function* (
 					at(change.entity_id, change.effective_from)
 				);
 	});
-	return { places, codes };
+	return { places, codes, whole };
 });
 
 /** A day after every change: a row with no day of its own reads its company and its employment as they last stand. */
@@ -437,7 +448,8 @@ export type UnderLaw = { readonly law: Law; readonly at: number[] };
 /**
  * The laws a batch of written rows answers to, each with the rows under it, and of each row the day it is its own (`on`; a
  * row with none reads what last stands), its stint and its subject: its stint, its company and its person as they stand
- * that day. Two reads: where the rows stand with their companies' law codes, then those laws (unless the invocation has
+ * that day. `rows` are the batch as the law reads it: an entry with its stint's company, a payslip with its run's
+ * company and month. Two reads: where the rows stand with their companies' law codes, then those laws (unless the invocation has
  * read them) with all the subjects are made of. A law is its company's jurisdiction as it stands on the row's day; rows
  * on either side of a change in the law stand under different laws.
  */
@@ -447,7 +459,7 @@ export const lawsFor = Effect.fnUntraced(function* (
 	operation: Operation,
 	rows: Rows
 ) {
-	const { places, codes } = yield* placesOf(read, collection, operation, rows);
+	const { places, codes, whole } = yield* placesOf(read, collection, operation, rows);
 	const id = idsIn(rows.map((row) => refId(row.employment_id)));
 	const { got, laws } = yield* lawsWith(
 		read,
@@ -504,5 +516,5 @@ export const lawsFor = Effect.fnUntraced(function* (
 					: Object.fromEntries(SUBJECT_EMPLOYEE.map((field) => [field, person[field] ?? null]))
 		};
 	};
-	return { laws: [...groups.values()], on, stintOf, subjectOf };
+	return { rows: whole, laws: [...groups.values()], on, stintOf, subjectOf };
 });

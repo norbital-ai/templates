@@ -1,19 +1,20 @@
 import { model } from '@norbital-ai/fuselage';
 export default model('tax_certificate', {
 	description: 'models.tax_certificate.description',
-	record_label: "record.year + ' · ' + string(record.version)",
+	record_label: "record.filing_id.year + ' · ' + string(record.filing_id.version)",
 	fields: {
 		entity_id: { kind: 'ref', to: 'entity' },
 		employee_id: { kind: 'ref', to: 'employee_profile' },
 		filing_id: { kind: 'ref', to: 'tax_filing', on_delete: 'restrict' },
-		year: { kind: 'text' },
-		version: { kind: 'int', min: 1 },
 		certificate: { kind: 'file', accept: ['application/pdf'], max: '20MiB' }
 	},
 	constraints: { one_copy: { unique: ['filing_id', 'employee_id'] } },
-	outputs: { default: { fields: 'all' }, personal: { fields: ['year', 'version', 'certificate'] } },
+	outputs: {
+		default: { fields: 'all' },
+		personal: { fields: ['certificate'], filing_id: { fields: ['year', 'version'] } }
+	},
 	create: {
-		fields: ['entity_id', 'employee_id', 'filing_id', 'year', 'version', 'certificate'],
+		fields: ['entity_id', 'employee_id', 'filing_id', 'certificate'],
 		transform: function* (changes, ctx) {
 			const sets = changes.map((c) => c.set);
 			const ids = sets.map((r) => r.employee_id);
@@ -51,8 +52,6 @@ export default model('tax_certificate', {
 				const f = tax_filing.rows.find((f) => f.id === r.filing_id);
 				if (
 					!f ||
-					f.year !== r.year ||
-					f.version !== r.version ||
 					(f.entity_id !== r.entity_id && f.partner_id !== r.entity_id) ||
 					f.$approval != null ||
 					all.next !== null ||
@@ -63,7 +62,7 @@ export default model('tax_certificate', {
 						(run) =>
 							run.$approval == null &&
 							run.entity_id === r.entity_id &&
-							(period ? run.period : run.pay_date).startsWith(r.year + '-') &&
+							(period ? run.period : run.pay_date).startsWith(f.year + '-') &&
 							run.payslips.some((s) => s.employee_id === r.employee_id)
 					)
 				)

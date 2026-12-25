@@ -81,7 +81,10 @@ const FORMULAS = [
 	'employer_amount',
 	'condition',
 	'validate',
-	'effects'
+	'effects',
+	// a FIXED conversion's divisor
+	'days',
+	'hours'
 ] as const;
 
 /** What a period's day, hour and month are worth. */
@@ -93,6 +96,7 @@ const REGISTERED = ['entry', 'before', 'event', 'subject', 'reads', 'lookup'];
  * is given other values than the rest of its row.
  */
 const ROOTS: Readonly<Record<string, readonly string[]>> = {
+	conversions: ['subject', 'lookup'],
 	subtotal: [
 		...PERIOD,
 		'base_pay',
@@ -106,7 +110,7 @@ const ROOTS: Readonly<Record<string, readonly string[]>> = {
 		'leave'
 	],
 	allowance_catalog: [...PERIOD, 'subtotals', 'paid_share'],
-	overtime_catalog: [...PERIOD, 'base_pay', 'subtotals', 'work'],
+	overtime_catalog: [...PERIOD, 'base_pay', 'subtotals', 'work', 'balances'],
 	statutory_contribution_catalog: [
 		...PERIOD,
 		'base_pay',
@@ -188,7 +192,7 @@ const declared = (told: Declarations, of: Told | undefined, path: readonly strin
  * formulas read, each with the formula that reads it and whose it reads: nobody's where the formula does not say.
  */
 const checkRow = (
-	family: LawFamily,
+	family: LawFamily | 'conversions',
 	row: JsonObject,
 	chain: readonly string[],
 	shared: JsonObject
@@ -350,6 +354,18 @@ export const checkLaw = (law: Law, seen: Set<string> = new Set(), before?: Law):
 					),
 					entity: Option.getOrUndefined(declarationOf(before.settings.entity_statutory_parameters))
 				};
+	const { conversions } = law.settings;
+	for (const code of ['day', 'hour']) {
+		const divisor = isJsonObject(conversions) ? conversions[code] : undefined;
+		if (!isJsonObject(divisor)) continue;
+		const read = checkRow('conversions', { ...divisor, code }, chain, shared).find(
+			({ of, path }) => !declared(told, of, path)
+		);
+		if (read !== undefined)
+			throw new Refusal({
+				message: `conversions: ${code}.${read.field}: reads ${PARAMETERS}.${read.path.join('.')}, which the law does not declare.`
+			});
+	}
 	/** What the law declared before the write, for a row the write leaves as it was, whatever the order of its keys. */
 	const leftAs = (family: LawFamily, row: JsonObject) => {
 		const was = before?.rows[family].find((one) => one.code === row.code);
@@ -677,7 +693,11 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 	 */
 	// ponytail: every lost code of a family is asked from the family's first lost day; ask per code if a write ever
 	// takes two codes away on different days
-	const naming = <Dated>(family: LawFamily, dated: (since: PlainDate) => Dated) =>
+	const naming = <Of, Dated>(
+		family: LawFamily,
+		of: (entities: readonly Id<'entity'>[]) => Of,
+		dated: (since: PlainDate) => Dated
+	) =>
 		({
 			where: {
 				or: asked.flatMap(({ entities, lost }) => {
@@ -686,7 +706,7 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 						? []
 						: [
 								{
-									entity_id: { in: [...entities] },
+									...of([...entities]),
 									catalog_code: { in: [...gone.codes] },
 									...dated(PlainDate.unsafe(gone.from))
 								}
@@ -696,19 +716,23 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 			fields: ['catalog_code'],
 			limit: 1
 		}) as const;
+	/** An entry stands at its stint's company; a work event names its own. */
+	const byStint = (entities: readonly Id<'entity'>[]) => ({
+		employment_id: { is: { entity_id: { in: entities } } }
+	});
 	const named = yield* read({
-		leave_catalog_entry: naming('leave_catalog', (gte) => ({
+		leave_catalog_entry: naming('leave_catalog', byStint, (gte) => ({
 			leave_catalog_entry_day: { some: { incurred_on: { gte } } }
 		})),
-		claim_catalog_entry: naming('claim_catalog', (gte) => ({ incurred_on: { gte } })),
-		adhoc_catalog_entry: naming('adhoc_catalog', (gte) => ({ incurred_on: { gte } })),
-		loan_catalog_entry: naming('loan_catalog', (from) => ({
+		claim_catalog_entry: naming('claim_catalog', byStint, (gte) => ({ incurred_on: { gte } })),
+		adhoc_catalog_entry: naming('adhoc_catalog', byStint, (gte) => ({ incurred_on: { gte } })),
+		loan_catalog_entry: naming('loan_catalog', byStint, (from) => ({
 			repayment_period: { overlaps: { from, to: null } }
 		})),
-		workplace_case_catalog_entry: naming('workplace_case_catalog', (gte) => ({
+		workplace_case_catalog_entry: naming('workplace_case_catalog', byStint, (gte) => ({
 			opened_on: { gte }
 		})),
-		work_event: naming('work_event_catalog', (gte) => ({
+		work_event: naming('work_event_catalog', (entities) => ({ entity_id: { in: entities } }), (gte) => ({
 			or: [{ to: { gte } }, { to: { is_null: true } }]
 		}))
 	});

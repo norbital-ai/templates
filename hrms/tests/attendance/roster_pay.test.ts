@@ -241,7 +241,6 @@ describe('an absence, read from the roster by a real run', () => {
 						caller.act({
 							'leave_catalog_entry.create': [
 								leaveCreate({
-									entity_id: ENTITY,
 									employment_id: EMPLOYMENT,
 									catalog_code: 'NPL',
 									days: wholeDays(DAY)
@@ -525,7 +524,6 @@ describe('a late clock-in', () => {
 					yield* hr.act({
 						'leave_catalog_entry.create': [
 							leaveCreate({
-								entity_id: ENTITY,
 								employment_id: EMPLOYMENT,
 								catalog_code: 'ANNUAL_LEAVE',
 								days: wholeDays(DAY)
@@ -876,7 +874,6 @@ describe('a work event', () => {
 				yield* hr.act({
 					'leave_catalog_entry.create': [
 						leaveCreate({
-							entity_id: ENTITY,
 							employment_id: EMPLOYMENT,
 							catalog_code: 'NPL',
 							days: wholeDays(DAY)
@@ -1033,7 +1030,6 @@ describe('a holiday and the days around it', () => {
 				yield* admin.act({
 					'leave_catalog_entry.create': [
 						leaveCreate({
-							entity_id: ENTITY,
 							employment_id: EMPLOYMENT,
 							catalog_code: 'MEDICAL_LEAVE',
 							days: wholeDays('2026-02-09', HOLIDAY, '2026-02-11')

@@ -255,8 +255,6 @@
 							filing_id: version.id,
 							entity_id: entry.origin,
 							employee_id: entry.employee,
-							year,
-							version: version.version,
 							certificate
 						}))
 					),

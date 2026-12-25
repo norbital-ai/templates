@@ -48,7 +48,6 @@ it('leave a month without pay left over is priced later by the events of its own
 				for (const part of ['AM', 'PM']) days.push({ id: id(), incurred_on: day, part });
 		put(life, 'leave_catalog_entry', {
 			id: id(),
-			entity_id: life.rows.pay_group?.[0]?.entity_id ?? null,
 			employment_id: own,
 			catalog_code: code,
 			encashment: false,

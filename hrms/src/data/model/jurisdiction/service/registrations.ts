@@ -41,9 +41,8 @@ type Batch = Effect.Success<ReturnType<typeof lawsFor>>;
 const dutyKind = (key: unknown) => (`:${String(key)}`.includes(':exit:') ? 'EXIT_DUTY' : 'DUTY');
 
 /**
- * An entry stands at its stint's company, names a row that company's law holds, and the days payroll prices fall in
- * the stint: another company's law would judge it, and on neither of the others it would save and post nothing. The
- * stints are those `lawsFor` read: no read.
+ * An entry names a row its company's law holds, and the days payroll prices fall in its stint: else it would save and
+ * post nothing. The stints are those `lawsFor` read: no read.
  */
 const assertPlaced = Effect.fnUntraced(function* (
 	collection: string,
@@ -53,11 +52,6 @@ const assertPlaced = Effect.fnUntraced(function* (
 ) {
 	const { catalog, priced, after_last_day } = DATED[collection] ?? {};
 	if (catalog === undefined) return;
-	for (const row of rows) {
-		const stint = stintOf(row)?.parts.stint;
-		if (stint !== undefined && refId(row.entity_id) !== refId(stint.entity_id))
-			return yield* new Refusal({ message: 'An entry belongs to the company of its employment.' });
-	}
 	for (const { law, at } of laws) {
 		const codes = new Set(law.rows[catalog].map((row) => String(row.code)));
 		const unknown = at.find((index) => !codes.has(String(rows[index]?.catalog_code)));
@@ -91,8 +85,7 @@ const SAVE_ROOTS = new Set(['entry', 'subject', 'lookup', UNNAMED]);
  */
 const refuseIneligible = Effect.fnUntraced(function* (
 	catalog: keyof Law['rows'],
-	rows: readonly JsonObject[],
-	{ laws, on, subjectOf }: Batch,
+	{ rows, laws, on, subjectOf }: Batch,
 	before: readonly (JsonObject | undefined)[] = []
 ) {
 	const refused: string[] = [];
@@ -134,8 +127,7 @@ const registered = Effect.fnUntraced(function* (
 	read: Reader,
 	family: 'registered_rule' | 'registered_effect',
 	event: { readonly operation: Operation; readonly collection: string },
-	rows: readonly JsonObject[],
-	{ laws, on, subjectOf }: Batch
+	{ rows, laws, on, subjectOf }: Batch
 ) {
 	const side = family === 'registered_rule' ? 'target_collection' : 'source_collection';
 	const applied = laws.flatMap(({ law, at }) =>
@@ -190,7 +182,7 @@ export const validateRegistered = Effect.fn('payroll.validateRegistered')(functi
 	// a row stops at its first refusing rule, in rule order; the other rows go on
 	const refused = new Map<number, { readonly code: string; readonly message: string }>();
 	const event = { operation, collection };
-	const rules = yield* registered(read, 'registered_rule', event, rows, batch);
+	const rules = yield* registered(read, 'registered_rule', event, batch);
 	for (const { rule, index, context: read } of rules) {
 		if (refused.has(index)) continue;
 		const context = {
@@ -214,7 +206,7 @@ export const validateRegistered = Effect.fn('payroll.validateRegistered')(functi
 	}
 	const { catalog, gated } = DATED[collection] ?? {};
 	if (written && gated === true && catalog !== undefined)
-		yield* refuseIneligible(catalog, rows, batch, before);
+		yield* refuseIneligible(catalog, batch, before);
 	// owner, 2026-11-15: for now a rule that answers no warns and the write stands. Each warning names its row.
 	const warnings = [...refused]
 		.toSorted(([left], [right]) => left - right)
@@ -263,7 +255,7 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 		string,
 		{ entity: string; year: string; duties: Map<string, { due: string; form: string }> }
 	>();
-	const effects = yield* registered(ctx.query, 'registered_effect', event, entries, batch);
+	const effects = yield* registered(ctx.query, 'registered_effect', event, batch);
 	for (const { rule: effect, law, index, context: read } of effects) {
 		const code = String(effect.code);
 		const action = effect.target_action;

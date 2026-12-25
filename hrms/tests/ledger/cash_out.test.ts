@@ -83,7 +83,6 @@ const enter = (
 		yield* (yield* t.as(t.admin)).act({
 			'leave_catalog_entry.create': [
 				leaveCreate({
-					entity_id: ENTITY,
 					employment_id: EMPLOYMENT,
 					catalog_code: code,
 					encashment: options.encashment ?? true,
@@ -102,9 +101,10 @@ const net = (lines: readonly (readonly unknown[])[]) =>
 	);
 /** Every payslip line of a code, in period order: `[period, direction, amount, days]`. */
 const paid = (t: Kit, code = IN_LIEU) =>
-	storedQuery(t, { payslip: { limit: 100 } }).pipe(
+	storedQuery(t, { payslip: { limit: 100, payroll_run_id: { fields: ['period'] } } }).pipe(
 		Effect.map(({ payslip }) =>
 			payslip.rows
+				.map((row) => ({ ...row, period: row.payroll_run_id?.period }))
 				.toSorted((left, right) => String(left.period).localeCompare(String(right.period)))
 				.flatMap((slip) =>
 					Schema.decodeUnknownSync(PayslipBreakdown)(slip.breakdown)

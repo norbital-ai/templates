@@ -41,7 +41,6 @@ const bonus = (t: Stage, amount: number, on: string) =>
 		caller.act({
 			'adhoc_catalog_entry.create': [
 				{
-					entity_id: ENTITY,
 					employment_id: EMPLOYMENT,
 					catalog_code: 'BONUS',
 					description: 'Bonus',
@@ -199,10 +198,10 @@ describe('twice a month', () => {
 	const NOW = '2026-07-05T02:00:00.000Z';
 	/** What a month's payslips paid as ordinary wages, across its runs. */
 	const wages = (t: Stage, period: string) =>
-		storedQuery(t, { payslip: { limit: 100 } }).pipe(
+		storedQuery(t, { payslip: { limit: 100, payroll_run_id: { fields: ['period'] } } }).pipe(
 			Effect.map(({ payslip }) =>
 				payslip.rows
-					.filter((row) => row.period?.startsWith(period) === true)
+					.filter((row) => row.payroll_run_id?.period?.startsWith(period) === true)
 					.reduce(
 						(total, row) =>
 							total +
@@ -218,7 +217,6 @@ describe('twice a month', () => {
 			caller.act({
 				'leave_catalog_entry.create': [
 					leaveCreate({
-						entity_id: ENTITY,
 						employment_id: EMPLOYMENT,
 						catalog_code: 'NPL',
 						days: wholeDays(...dates)

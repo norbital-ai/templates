@@ -55,7 +55,6 @@ describe('a tax instalment posted to the tax scheme’s account', () => {
 				caller.act({
 					'adhoc_catalog_entry.create': [
 						{
-							entity_id: ENTITY,
 							employment_id: EMPLOYMENT,
 							catalog_code: 'EXTRA_TAX_INSTALMENT',
 							description: 'Directed instalment',
@@ -90,7 +89,7 @@ describe('a tax instalment posted to the tax scheme’s account', () => {
 					'the tax is worked out as without it'
 				);
 				const { payslip } = yield* storedQuery(t, {
-					payslip: { where: { period: { eq: '2026-02' } }, limit: 1 }
+					payslip: { where: { payroll_run_id: { is: { period: { eq: '2026-02' } } } }, limit: 1 }
 				});
 				assert.equal(
 					decimalNumber(payslip.rows[0]?.tax_withheld),

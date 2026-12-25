@@ -223,7 +223,6 @@ const adhoc = (
 				caller.act({
 					'adhoc_catalog_entry.create': [
 						{
-							entity_id: ENTITY,
 							employment_id: employment,
 							catalog_code: code,
 							description: code,
@@ -253,7 +252,6 @@ const claim = (t: Stage, quantity: number, on: string) =>
 				caller.act({
 					'claim_catalog_entry.create': [
 						{
-							entity_id: ENTITY,
 							employment_id: FIRST,
 							catalog_code: 'MEDICAL_CLAIM',
 							quantity: String(quantity),
@@ -288,7 +286,6 @@ const leave = (
 				caller.act({
 					'leave_catalog_entry.create': [
 						leaveCreate({
-							entity_id: ENTITY,
 							employment_id: options.employment ?? FIRST,
 							catalog_code: code,
 							encashment: false,

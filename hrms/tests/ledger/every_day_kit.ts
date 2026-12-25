@@ -235,7 +235,6 @@ export const everyDay = (who: 'newcomer' | 'long-server') => {
 								return admin.act({
 									'leave_catalog_entry.create': [
 										leaveCreate({
-											entity_id: ENTITY,
 											employment_id: EMPLOYMENT,
 											catalog_code: 'ANNUAL_LEAVE',
 											days: wholeDays(taken)

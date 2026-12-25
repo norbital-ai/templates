@@ -131,7 +131,6 @@ return [{ entity_id: ctx.entry.entity_id, title: 'File', occurrence_key: key }];
 	leave_catalog_entry: [
 		{
 			id: uuid(701),
-			entity_id: ENTITY,
 			employment_id: EMPLOYMENT,
 			catalog_code: 'NPL',
 			encashment: false
@@ -146,7 +145,6 @@ return [{ entity_id: ctx.entry.entity_id, title: 'File', occurrence_key: key }];
 	claim_catalog_entry: [
 		{
 			id: uuid(705),
-			entity_id: ENTITY,
 			employment_id: EMPLOYMENT,
 			catalog_code: 'MEDICAL_CLAIM',
 			quantity: 40,
@@ -156,7 +154,6 @@ return [{ entity_id: ctx.entry.entity_id, title: 'File', occurrence_key: key }];
 	adhoc_catalog_entry: [
 		{
 			id: uuid(706),
-			entity_id: ENTITY,
 			employment_id: EMPLOYMENT,
 			catalog_code: 'BONUS',
 			description: 'Bonus',
@@ -167,7 +164,6 @@ return [{ entity_id: ctx.entry.entity_id, title: 'File', occurrence_key: key }];
 	loan_catalog_entry: [
 		{
 			id: uuid(707),
-			entity_id: ENTITY,
 			employment_id: EMPLOYMENT,
 			catalog_code: 'LOAN_RECOVERY_FESTIVE_ADVANCE',
 			quantity: 100,
@@ -176,7 +172,6 @@ return [{ entity_id: ctx.entry.entity_id, title: 'File', occurrence_key: key }];
 	],
 	loan_catalog_entry_repayment: ['2026-03-20', '2026-04-20'].map((paid_on, n) => ({
 		id: uuid(708 + n),
-		entity_id: ENTITY,
 		employment_id: EMPLOYMENT,
 		loan_id: uuid(707),
 		paid_on,
@@ -255,7 +250,6 @@ const bonus = (t: Kit, on: string) =>
 		const { records } = yield* (yield* t.as(t.admin)).act({
 			'adhoc_catalog_entry.create': [
 				{
-					entity_id: ENTITY,
 					employment_id: STINT,
 					catalog_code: 'BONUS',
 					description: 'Bonus',

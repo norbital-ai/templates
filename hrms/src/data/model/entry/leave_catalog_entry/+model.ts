@@ -27,7 +27,6 @@ export default model('leave_catalog_entry', {
 	description: 'models.leave_catalog_entry.description',
 	record_label: "record.employment_id.employee_number + ' · ' + record.catalog_code",
 	fields: {
-		entity_id: { kind: 'ref', to: 'entity' },
 		employment_id: { kind: 'ref', to: 'employment', inverse: 'leave_catalog_entry' },
 		catalog_code: { kind: 'text' },
 		// the closed run that settled its last day, for people to see: no calculation reads it
@@ -57,12 +56,12 @@ export default model('leave_catalog_entry', {
 			leave_catalog_entry_day: { fields: 'all' }
 		},
 		kiosk: {
-			fields: ['entity_id', 'employment_id', 'encashment'],
+			fields: ['employment_id', 'encashment'],
 			leave_catalog_entry_day: { fields: ['incurred_on', 'part'] }
 		}
 	},
 	create: {
-		fields: ['entity_id', 'employment_id', 'catalog_code', 'evidence_file', 'encashment'],
+		fields: ['employment_id', 'catalog_code', 'evidence_file', 'encashment'],
 		leave_catalog_entry_day: { fields: ['incurred_on', 'part'] },
 		transform: function* (changes, ctx) {
 			const entries = changes.map(({ after }) => {

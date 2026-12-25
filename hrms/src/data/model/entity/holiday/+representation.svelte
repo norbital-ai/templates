@@ -29,7 +29,7 @@
 		{...record === null
 			? { values: view.mode === 'create' ? view.values : {} }
 			: { id: record.id, record }}
-		confirm={paid.confirm(['date'], 'entity_id')}
+		confirm={paid.confirm(['date'], (row) => row['entity_id'])}
 	>
 		{#snippet children()}
 			<Grid minimum="compact">

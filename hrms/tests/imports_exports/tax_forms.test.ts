@@ -115,6 +115,31 @@ describe('a yearly tax form', () => {
 		assert.equal(boxTotal(itemsOf(rules, slips, '2027'), 'pay'), 1020);
 		assert.equal(boxTotal(itemsOf({ ...rules, year_of: 'PAY_DATE' }, slips, '2027'), 'pay'), 1050);
 	});
+	it('counts a correction on the pay date of the month it corrects, where the law goes by the day pay was due', () => {
+		const paid_on = (period: string) => ({ '2026-11': '2026-12-05', '2026-12': '2027-01-05' })[period];
+		const slips = [
+			slip('2026-12', '2027-01-05', [basic(1000)]),
+			{
+				...slip('2027-01', '2027-02-05', [
+					basic(1000),
+					basic(30, { period: '2026-11' }),
+					basic(20, { period: '2026-12' })
+				]),
+				paid_on
+			}
+		];
+		const due: FormRules = { ...rules, year_of: 'DUE_DATE' };
+		assert.equal(boxTotal(itemsOf(due, slips, '2026'), 'pay'), 30);
+		assert.equal(boxTotal(itemsOf(due, slips, '2027'), 'pay'), 2020);
+	});
+	it('leaves out what goes on another form, month by month and correction by correction', () => {
+		const leaves_out = (period: string) => period < '2026-03';
+		const slips = [
+			{ ...slip('2026-02', '2026-02-25', [basic(700)]), leaves_out },
+			{ ...slip('2026-03', '2026-03-25', [basic(1000), basic(50, { period: '2026-02' })]), leaves_out }
+		];
+		assert.equal(boxTotal(itemsOf(rules, slips), 'pay'), 1000);
+	});
 	it('puts what is paid for an earlier year in its own box', () => {
 		const of: FormRules = { ...rules, year_of: 'PAY_DATE', earlier_years: { pay: 'arrears' } };
 		const items = itemsOf(of, [
@@ -210,6 +235,7 @@ describe('a person on a tax form', () => {
 		assert.deepEqual(found?.employment, {
 			statutory_parameters: {},
 			signed_contract_period: {},
+			effective_range: { from: '2020-01-01' },
 			terms: { job_title: 'Clerk' },
 			payroll: {}
 		});

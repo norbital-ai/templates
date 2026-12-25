@@ -141,7 +141,7 @@ export default automation({
 		/** The entry with these half days, as its write's checks read it. */
 		const entryWith = (halves: typeof days) =>
 			jsonObject({
-				...(stored ?? { entity_id: company.id, employment_id: employment }),
+				...(stored ?? { employment_id: employment }),
 				...(code == null ? {} : { catalog_code: code }),
 				days: halves,
 				leave_catalog_entry_day: halves.map(({ date, part }) => ({ incurred_on: date, part }))

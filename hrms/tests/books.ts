@@ -72,12 +72,23 @@ const id = () => uuid(++made);
 const objectOf = (value: unknown): JsonObject => (isJsonObject(value) ? value : {});
 const plain = (row: unknown) => jsonObject(JSON.parse(JSON.stringify(row)));
 
-/** Whether a stored row is one a read asks for. */
-const met = (row: JsonObject, where: unknown): boolean =>
+/** Whether a stored row is one a read asks for; `named` is the row its ref of a name is to. */
+const met = (
+	row: JsonObject,
+	where: unknown,
+	named: (ref: string, id: JsonObject[string]) => JsonObject | undefined
+): boolean =>
 	Object.entries(objectOf(where)).every(([name, wanted]) => {
-		if (name === 'or') return objectsOf(wanted).some((one) => met(row, one));
+		if (name === 'or') return objectsOf(wanted).some((one) => met(row, one, named));
 		const value = row[name] ?? null;
 		return Object.entries(objectOf(wanted)).every(([test, against]) => {
+			if (test === 'is') {
+				const to = named(name, value);
+				return (
+					to !== undefined &&
+					met(to, against, () => assert.fail('books: a ref of a ref: this test needs a workspace'))
+				);
+			}
 			if (test === 'eq') return String(value) === String(against);
 			if (test === 'ne') return String(value) !== String(against);
 			if (test === 'in')
@@ -239,7 +250,9 @@ const onBooks = (seed: Seed, now: string): Stage => {
 	};
 	const page = (model: string, node: JsonObject): { readonly rows: readonly object[] } => {
 		const [[by, order] = []] = Object.entries(objectOf(node.order_by));
-		const found = stored(model).filter((row) => met(row, node.where));
+		const named = (ref: string, id: JsonObject[string]) =>
+			stored(text(manifest.relationships[`${model}.${ref}`]?.to)).find((row) => row.id === id);
+		const found = stored(model).filter((row) => met(row, node.where, named));
 		const sorted =
 			by === undefined
 				? found

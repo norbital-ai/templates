@@ -182,7 +182,7 @@ describe('the leave an exit settles', () => {
 		)
 	);
 
-	it.live('declined by HR on the stint, or a dismissal for misconduct: nothing is paid out', () =>
+	it.live('HR decides, whatever the ground: declined, nothing is paid; a dismissal for misconduct HR pays out is paid', () =>
 		at(
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -192,11 +192,13 @@ describe('the leave an exit settles', () => {
 				const first = yield* run(t, '2026-10');
 				assert.deepEqual(yield* settled(t, '2026-10'), { paid: 0, days: [] });
 				assert.equal(yield* left(t), days);
-				// the same exit as a dismissal for misconduct, with HR's switch back on
+				// the same exit as a dismissal for misconduct, with HR's switch on
 				yield* dropped(t, first);
 				yield* ended(t, { encash_leave: true, ground: 'MISCONDUCT_DISMISSAL' });
 				yield* run(t, '2026-10');
-				assert.deepEqual(yield* settled(t, '2026-10'), { paid: 0, days: [] });
+				const paid = yield* settled(t, '2026-10');
+				assert.ok(paid.paid > 0);
+				assert.deepEqual(paid.days, [[LEAVE, days]]);
 			})
 		)
 	);
@@ -382,7 +384,7 @@ describe('the leave an exit settles', () => {
 					]);
 					yield* run(t, '2026-11');
 					const { payslip } = yield* storedQuery(t, {
-						payslip: { where: { period: { eq: '2026-11' } }, limit: 10 }
+						payslip: { where: { payroll_run_id: { is: { period: { eq: '2026-11' } } } }, limit: 10 }
 					});
 					assert.deepEqual(payslip.rows, []);
 				}),
@@ -411,7 +413,7 @@ describe('the leave an exit settles', () => {
 						assert.deepEqual((yield* stintOf(t, EMPLOYMENT)).ending, stint.ending);
 						yield* run(t, '2026-11');
 						const { payslip } = yield* storedQuery(t, {
-							payslip: { where: { period: { eq: '2026-11' } }, limit: 10 }
+							payslip: { where: { payroll_run_id: { is: { period: { eq: '2026-11' } } } }, limit: 10 }
 						});
 						// November pays the new stint where it has begun, and nobody anything for October
 						assert.equal(payslip.rows.length, again === '2026-11-01' ? 1 : 0);

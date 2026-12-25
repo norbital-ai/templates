@@ -169,7 +169,7 @@ describe('a correction for more people than one step works out', () => {
 				});
 				yield* run(t, '2026-02');
 				const { payslip } = yield* storedQuery(t, {
-					payslip: { where: { period: { eq: '2026-02' } }, limit: 500 }
+					payslip: { where: { payroll_run_id: { is: { period: { eq: '2026-02' } } } }, limit: 500 }
 				});
 				assert.equal(payslip.rows.length, 242);
 				assert.equal(new Set(payslip.rows.map((row) => row.employee_id)).size, 242);

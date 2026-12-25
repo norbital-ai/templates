@@ -8,7 +8,7 @@ import {
 	type Json,
 	type JsonObject
 } from '../../../../lib/foundation.js';
-import { queryRows, refId, type Reader } from '../../../../lib/reads.js';
+import { objectValue, queryRows, refId, type Reader } from '../../../../lib/reads.js';
 import { contextReads, evaluate } from './expressions.js';
 import { LAW_ROWS } from './law.js';
 
@@ -50,8 +50,28 @@ const THROUGH: Readonly<Record<string, object>> = {
 		}
 	},
 	// a draft's payslip is a calculation: a read that counts what was paid asks for a closed run by `state`
-	payslip: { payroll_run_id: { fields: ['entity_id', 'pay_date', 'state'] } },
-	roster_entry: STINT
+	payslip: { payroll_run_id: { fields: ['entity_id', 'period', 'pay_date', 'state'] } },
+	roster_entry: STINT,
+	workplace_case_catalog_entry: STINT
+};
+/** What a law reads of a model that a ref of `THROUGH` holds for it: an entry's company, a payslip's company and month. */
+const HELD: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+	leave_catalog_entry: { entity_id: 'employment_id' },
+	payslip: { entity_id: 'payroll_run_id', period: 'payroll_run_id' },
+	workplace_case_catalog_entry: { entity_id: 'employment_id' }
+};
+/** A `where` as the tables hold it: a test of what a ref holds asks the ref, unless the ref is named itself. */
+const storedWhere = (model: string, where: JsonObject): JsonObject => {
+	const held = Object.entries(HELD[model] ?? {}).filter(([field]) => where[field] !== undefined);
+	const stored: Record<string, Json> = Object.fromEntries(
+		Object.entries(where).filter(([field]) => !held.some(([own]) => own === field))
+	);
+	for (const [field, ref] of held) {
+		const { is } = objectValue(stored[ref]);
+		if (stored[ref] === undefined || isJsonObject(is))
+			stored[ref] = { is: { ...objectValue(is), [field]: where[field] ?? null } };
+	}
+	return stored;
 };
 
 export const pathValue = (value: unknown, path: string): unknown => {
@@ -245,7 +265,12 @@ export const ruleRead = Effect.fnUntraced(function* (
 	read: Reader,
 	needs: readonly { readonly model: string; readonly where: JsonObject }[]
 ) {
-	const asked = needs.map(({ model, where }) => ({ model, where, ...keyOf(model, where) }));
+	const asked = needs.map(({ model, where }) => ({
+		model,
+		where,
+		stored: storedWhere(model, where),
+		...keyOf(model, where)
+	}));
 	const request: ReadRequestBase = Object.fromEntries(
 		[
 			...Map.groupBy(
@@ -258,7 +283,7 @@ export const ruleRead = Effect.fnUntraced(function* (
 				where: {
 					or: [...Map.groupBy(own, ({ key }) => key).values()].flatMap((alike) =>
 						Arr.chunksOf(
-							[...new Map(alike.map(({ where }) => [stableJson(where), where])).values()],
+							[...new Map(alike.map(({ stored }) => [stableJson(stored), stored])).values()],
 							1000
 						).map(widest)
 					)
@@ -268,8 +293,22 @@ export const ruleRead = Effect.fnUntraced(function* (
 			}
 		])
 	);
-	const found: Readonly<Record<string, readonly JsonObject[]>> =
+	const answer: Readonly<Record<string, readonly JsonObject[]>> =
 		Object.keys(request).length === 0 ? {} : yield* queryRows(read, request);
+	const found: Readonly<Record<string, readonly JsonObject[]>> = Object.fromEntries(
+		Object.entries(answer).map(([model, rows]) => {
+			const held = Object.entries(HELD[model] ?? {});
+			return [
+				model,
+				rows.map((row) => ({
+					...row,
+					...Object.fromEntries(
+						held.map(([field, ref]) => [field, objectValue(row[ref])[field] ?? null])
+					)
+				}))
+			];
+		})
+	);
 	// each read tests only the rows its key finds
 	const byKey = new Map<string, Map<Json, JsonObject[]>>();
 	return asked.map(({ model, where, key, values }): readonly JsonObject[] => {

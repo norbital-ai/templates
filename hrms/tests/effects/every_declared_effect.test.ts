@@ -202,7 +202,6 @@ describe('a month’s runs run every effect they declare', () => {
 				yield* admin.act({
 					'adhoc_catalog_entry.create': [
 						{
-							entity_id: ENTITY,
 							employment_id: EMPLOYMENT,
 							catalog_code: String(bonus.code),
 							description: 'Sweep',

@@ -68,7 +68,6 @@ const returning = (
 	for (const day of taken)
 		put(life, 'leave_catalog_entry', {
 			id: id(),
-			entity_id: held(life, 'employment', left).entity_id ?? null,
 			employment_id: left,
 			catalog_code: LEAVE,
 			encashment: false,
@@ -86,7 +85,13 @@ const TAKEN = ['2026-01-12', '2026-01-13', '2026-01-14', '2026-01-15'];
 it.each([
 	['paid out by the exit: gone', [RESIGNED, RESIGNED], 1, [], [400, 300, 300]],
 	['not paid out: with who is back, once', [REFUSED, RESIGNED], 1, [], [0, 400, 300]],
-	['a dismissal for misconduct pays none out either', [DISMISSED, RESIGNED], 1, [], [0, 400, 300]],
+	[
+		'a dismissal for misconduct HR pays out: gone too',
+		[DISMISSED, RESIGNED],
+		1,
+		[],
+		[400, 300, 300]
+	],
 	['from one employment to the next until one pays', [REFUSED, REFUSED], 1, [], [0, 0, 400]],
 	['as far as they are left', [REFUSED, RESIGNED], 2, TAKEN, [0, 400, 300]],
 	['none is left', [REFUSED, RESIGNED], 1, TAKEN, [0, 300, 300]],

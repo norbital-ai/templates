@@ -421,7 +421,10 @@ export const entryPlans = (
 		return law === undefined || row === undefined
 			? undefined
 			: adhocWanted(entry, rowOfCatalog(row), {
-					scope: totalsScope(law.settings, entry.entity_id),
+					scope: totalsScope(
+						law.settings,
+						known.parts.get(String(entry.employment_id))?.stint.entity_id
+					),
 					taxYearStart: Number(law.settings.tax_year_start_month ?? 1)
 				});
 	};

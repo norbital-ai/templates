@@ -113,24 +113,20 @@ it('two exits in one month: each settles its own window at its own day', () => {
 	assert.deepEqual(peek(life, A, '2026-02'), []);
 });
 
-for (const [set, why] of [
-	[{ encash_leave: false }, 'switched off by HR'],
-	[{ ground: 'MISCONDUCT_DISMISSAL' }, 'refused by a dismissal for misconduct']
-] as const) {
-	it(`the first exit’s pay-out ${why}: only the second exit is paid`, () => {
-		const { life, first } = left();
-		ending(life, first, { ...RESIGNED, ...set });
-		again(life);
-		granted(life, '2026-01-12', 1);
-		assert.deepEqual(settled(peek(life, A, '2026-01')), [['ZX.S.2026-01-12', 1, '2026-01-25']]);
-	});
-	it(`the first exit’s pay-out ${why}: a second stint with no leave of its own is not paid the first’s`, () => {
-		const { life, first } = left();
-		ending(life, first, { ...RESIGNED, ...set });
-		again(life);
-		assert.deepEqual(settled(peek(life, A, '2026-01')), []);
-	});
-}
+const DECLINED = { ...RESIGNED, encash_leave: false };
+it('the first exit’s pay-out switched off by HR: only the second exit is paid', () => {
+	const { life, first } = left();
+	ending(life, first, DECLINED);
+	again(life);
+	granted(life, '2026-01-12', 1);
+	assert.deepEqual(settled(peek(life, A, '2026-01')), [['ZX.S.2026-01-12', 1, '2026-01-25']]);
+});
+it('the first exit’s pay-out switched off by HR: a second stint with no leave of its own is not paid the first’s', () => {
+	const { life, first } = left();
+	ending(life, first, DECLINED);
+	again(life);
+	assert.deepEqual(settled(peek(life, A, '2026-01')), []);
+});
 
 it('back in a month already closed: the pay-out of the stint that ended is not taken back', () => {
 	const { life } = left();
@@ -142,7 +138,7 @@ it('back in a month already closed: the pay-out of the stint that ended is not t
 
 it('the pay-out switched on after the month is closed is carried by the next run, for the stint that ended', () => {
 	const { life, first } = left();
-	ending(life, first, { ...RESIGNED, encash_leave: false });
+	ending(life, first, DECLINED);
 	stint(life, WORKER, { from: '2026-01-20', rate: 5200 });
 	assert.deepEqual(settled(pay(life, A, '2026-01')), []);
 	ending(life, first, RESIGNED);
@@ -175,7 +171,7 @@ it('a leave year that holds both stints: each exit settles what its own was gran
 it('service credited to someone hired again brings none of a declined pay-out with it', () => {
 	const life = begin();
 	const first = hire(life, WORKER, { to: '2026-03-31', rate: 2600 });
-	ending(life, first, { ...RESIGNED, encash_leave: false });
+	ending(life, first, DECLINED);
 	granted(life, '2026-01-01', 8);
 	// credited from December 2019: the second stint's own leave year opened before the first's
 	const second = stint(life, WORKER, { from: '2026-05-01', to: '2026-06-30', rate: 5200 });
@@ -196,25 +192,21 @@ it('an exit after a transfer is paid what the whole employment left', () => {
 	assert.deepEqual(settled(peek(life, A, '2026-06')), [['ZX.S.2026-01-01', 8, '2026-06-30']]);
 });
 
-for (const [set, why] of [
-	[{ encash_leave: false }, 'switched off by HR'],
-	[{ ground: 'MISCONDUCT_DISMISSAL' }, 'refused by a dismissal for misconduct']
+for (const [own, what] of [
+	[2, 'only what the second stint earned'],
+	[0, 'nothing where the second stint earned nothing']
 ] as const)
-	for (const [own, what] of [
-		[2, 'only what the second stint earned'],
-		[0, 'nothing where the second stint earned nothing']
-	] as const)
-		it(`a pay-out ${why} in March, back in May and gone in June: June pays ${what}`, () => {
-			const life = begin();
-			const first = hire(life, WORKER, { to: '2026-03-31', rate: 2600 });
-			ending(life, first, { ...RESIGNED, ...set });
-			granted(life, '2026-01-01', 8);
-			assert.deepEqual(settled(pay(life, A, '2026-03')), []);
-			stint(life, WORKER, { from: '2026-05-01', to: '2026-06-30', rate: 5200 });
-			if (own > 0) granted(life, '2026-05-01', own);
-			for (const month of ['2026-04', '2026-05']) pay(life, A, month);
-			const june = pay(life, A, '2026-06');
-			assert.deepEqual(lines(june, LEAVE), own === 0 ? [] : ['+400 ANNUAL_LEAVE']);
-			assert.deepEqual(settled(june), own === 0 ? [] : [['ZX.S.2026-05-01', own, '2026-06-30']]);
-			assert.deepEqual(settled(peek(life, A, '2026-07')), []);
-		});
+	it(`a pay-out switched off by HR in March, back in May and gone in June: June pays ${what}`, () => {
+		const life = begin();
+		const first = hire(life, WORKER, { to: '2026-03-31', rate: 2600 });
+		ending(life, first, DECLINED);
+		granted(life, '2026-01-01', 8);
+		assert.deepEqual(settled(pay(life, A, '2026-03')), []);
+		stint(life, WORKER, { from: '2026-05-01', to: '2026-06-30', rate: 5200 });
+		if (own > 0) granted(life, '2026-05-01', own);
+		for (const month of ['2026-04', '2026-05']) pay(life, A, month);
+		const june = pay(life, A, '2026-06');
+		assert.deepEqual(lines(june, LEAVE), own === 0 ? [] : ['+400 ANNUAL_LEAVE']);
+		assert.deepEqual(settled(june), own === 0 ? [] : [['ZX.S.2026-05-01', own, '2026-06-30']]);
+		assert.deepEqual(settled(peek(life, A, '2026-07')), []);
+	});

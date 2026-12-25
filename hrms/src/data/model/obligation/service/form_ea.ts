@@ -56,7 +56,7 @@ export const eaAnswers = (
 		[person.number, ...RIGHT_COLUMN, 135.2],
 		[identityCard(person), ...LEFT_COLUMN, 149.4],
 		[passport(person), ...RIGHT_COLUMN, 149.4],
-		[registration(person, 'EPF') || registration(person, 'EPF_NON_CITIZEN'), ...LEFT_COLUMN, 163.7],
+		[registration(person, 'EPF'), ...LEFT_COLUMN, 163.7],
 		[registration(person, 'SOCSO'), ...RIGHT_COLUMN, 163.7],
 		[String(child.count), 176, 283, 189.5],
 		[lhdnDay(person.joined), ...RIGHT_COLUMN, 192],

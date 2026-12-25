@@ -64,7 +64,6 @@ const seed = {
 	...pack('MY', 'Asia/Kuala_Lumpur', packTerms(3000, 'MANUAL_LABOUR'), {}, [], []),
 	leave_catalog_entry: Object.keys(taken).map((id) => ({
 		id,
-		entity_id: ENTITY,
 		employment_id: EMPLOYMENT,
 		catalog_code: 'ANNUAL_LEAVE',
 		encashment: id === PAID_OUT
@@ -119,7 +118,7 @@ describe('the dates a leave list reads', () => {
 			const apart = yield* hr
 				.query({
 					leave_catalog_entry: {
-						where: { entity_id: { eq: ENTITY }, ...LEAVE_APART },
+						where: { employment_id: { is: { entity_id: { eq: ENTITY } } }, ...LEAVE_APART },
 						...LEAVE_SPAN
 					}
 				})

@@ -86,7 +86,6 @@ it.live(
 			yield* admin.act({
 				'adhoc_catalog_entry.create': [
 					{
-						entity_id: ENTITY,
 						employment_id: idOf('employment', uuid(6)),
 						catalog_code: 'BONUS',
 						description: 'Bonus',

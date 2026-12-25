@@ -84,15 +84,15 @@ export const paidPeriods = (ctx: Pick<PageContext, 'query' | 't'>) => {
 		};
 	};
 	const confirm =
-		(dates: readonly string[], company?: string): FormConfirm =>
+		(
+			dates: readonly string[],
+			companyOf: (row: Parameters<FormConfirm>[0]['values']) => unknown = () => undefined
+		): FormConfirm =>
 		({ values, before }) =>
 			question(
 				dates.flatMap((name) => [
-					{
-						day: values[name],
-						entity: company === undefined ? undefined : (values[company] ?? before[company])
-					},
-					{ day: before[name], entity: company === undefined ? undefined : before[company] }
+					{ day: values[name], entity: companyOf({ ...before, ...values }) },
+					{ day: before[name], entity: companyOf(before) }
 				])
 			);
 	return { question, confirm };

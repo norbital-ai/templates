@@ -25,10 +25,10 @@ const reading =
 type Line = CalculatedPayslip['breakdown']['lines'][number];
 /** A payslip without some of its lines, and its pay without them. */
 const leavingOut =
-	(out: (line: Line, slip: CalculatedPayslip) => boolean): Payroll =>
+	(out: (line: Line, period: string) => boolean): Payroll =>
 	(companies, records, run) =>
 		real(companies, records, run).map((slip) => {
-			const lines = slip.breakdown.lines.filter((line) => !out(line, slip));
+			const lines = slip.breakdown.lines.filter((line) => !out(line, String(run.period)));
 			const net = lines
 				.filter((line) => line.party === 'EMPLOYEE' && line.code !== RECOVERY)
 				.reduce((sum, line) => sum + (line.direction === 'DEDUCT' ? -1 : 1) * line.amount, 0);
@@ -53,10 +53,10 @@ const latest = (rows: readonly JsonObject[]) =>
 
 const FAULTS: Readonly<Record<string, Payroll>> = {
 	'a closed month is never looked at again': leavingOut(
-		(line, slip) => line.period !== undefined && line.period !== slip.period
+		(line, period) => line.period !== undefined && line.period !== period
 	),
 	'only the last month is corrected': leavingOut(
-		(line, slip) => line.period !== undefined && line.period < monthsBefore(slip.period, 1)
+		(line, period) => line.period !== undefined && line.period < monthsBefore(period, 1)
 	),
 	'pay is corrected, the contributions on it are not': leavingOut(
 		(line) => line.period !== undefined && line.source === 'statutory_contribution_catalog'

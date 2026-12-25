@@ -23,35 +23,14 @@ import { pageLaws } from './law.svelte.js';
 export function pageDeductionCap(
 	ctx: Pick<PageContext, 'query'>,
 	of: () => {
-		readonly entity: string | undefined;
+		/** The code of the law the stint's company follows. */
+		readonly law: string | undefined;
 		readonly employment: string | undefined;
 		readonly days: readonly string[];
 	}
 ) {
 	const target = $derived(of());
-	const company = $derived(
-		target.entity !== undefined
-			? ctx.query({
-					entity: {
-						output: 'self_service',
-						where: { id: { eq: idOf('entity', target.entity) } },
-						fields: ['settings_code'],
-						limit: 1
-					}
-				})
-			: target.employment !== undefined
-				? ctx.query({
-						entity: {
-							where: {
-								employment: { some: { id: { eq: idOf('employment', target.employment) } } }
-							},
-							fields: ['settings_code'],
-							limit: 1
-						}
-					})
-				: null
-	);
-	const code = $derived(company?.current?.entity.rows[0]?.settings_code);
+	const code = $derived(target.law);
 	const laws = pageLaws(ctx, () => (code === undefined ? [] : [code]));
 	const months = $derived([...new Set(target.days.map(monthOf))].toSorted());
 	const stored = $derived.by(() => {

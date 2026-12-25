@@ -1,5 +1,5 @@
 import { Effect, Schema } from 'effect';
-import { id_of, type Id } from '@norbital-ai/fuselage';
+import { id_of, type Id, type Row } from '@norbital-ai/fuselage';
 import { JsonObject } from '../../../../lib/contracts.js';
 import { covers } from '../../../../lib/dated.js';
 import { getErrorMessage, isJsonObject, Refusal, type Json } from '../../../../lib/foundation.js';
@@ -68,15 +68,39 @@ const printed = (fact: Json | undefined, ...fields: readonly string[]): JsonObje
 		})
 	);
 
-/** One person from their stints with the company: their dates in the year, and the stint they ended it on. */
+/** The stints begun by a day, in order. */
+const stintsBy = (stints: readonly Parts[], day: string) =>
+	stints
+		.filter(({ stint }) => daysOf(stint).starts <= day)
+		.toSorted((a, b) => daysOf(a.stint).starts.localeCompare(daysOf(b.stint).starts));
+
+/** Whose pay is taxed as a fee, off the yearly form of wages. Singapore's takes a board member's fees. */
+const FEES: Readonly<Record<string, readonly string[]>> = {
+	SG: ['CONSULTANT'],
+	ID: ['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE']
+};
+export const paysFee = (country: string, engagement: string) =>
+	(FEES[country] ?? ['CONSULTANT', 'PAYEE']).includes(engagement);
+/** How a person was engaged at the end of a payroll period's month. */
+const engagedIn = (stints: readonly Parts[], period: string): string => {
+	const end = `${period.slice(0, 7)}-31`;
+	const last = stintsBy(stints, end).at(-1);
+	if (last === undefined) return '';
+	const { to } = daysOf(last.stint);
+	return text(employmentOn(last, to !== null && to < end ? to : end).engagement);
+};
+
+/**
+ * One person from their stints with the company: their dates in the year, and the stint they ended it on. `wages` is how
+ * they were engaged when last paid wages, where they ended the year on a fee.
+ */
 export const personIn = (
 	stints: readonly Parts[],
 	year: string,
-	items: readonly BoxItem[]
+	items: readonly BoxItem[],
+	wages?: string
 ): TaxPerson | undefined => {
-	const ordered = stints
-		.filter(({ stint }) => daysOf(stint).starts <= `${year}-12-31`)
-		.toSorted((a, b) => daysOf(a.stint).starts.localeCompare(daysOf(b.stint).starts));
+	const ordered = stintsBy(stints, `${year}-12-31`);
 	const last = ordered.at(-1);
 	if (last === undefined) return undefined;
 	const working = ordered.filter(({ stint }) => {
@@ -97,6 +121,8 @@ export const personIn = (
 		left: left?.startsWith(year) ? left : null,
 		employment: {
 			...printed(stint, 'engagement', 'statutory_parameters'),
+			...(wages === undefined ? {} : { engagement: wages }),
+			effective_range: printed(stint.effective_range, 'from'),
 			signed_contract_period: printed(stint.signed_contract_period, 'to'),
 			terms: printed(
 				stint.terms,
@@ -141,7 +167,7 @@ const stintsOf = Effect.fn('tax.stints')(function* (
 /** A company's year read from its closed runs' saved payslips, and the pay items the law gives no box. */
 export const taxYear = Effect.fn('tax.year')(function* (
 	read: AnyReader,
-	entity: Id<'entity'>,
+	{ id: entity, settings_code: country }: Pick<Row<'entity'>, 'id' | 'settings_code'>,
 	rules: FormRules,
 	year: string
 ) {
@@ -150,7 +176,7 @@ export const taxYear = Effect.fn('tax.year')(function* (
 		entity_change: { where: { entity_id: { eq: entity } }, limit: 10000 },
 		payroll_run: {
 			where: { entity_id: { eq: entity }, state: { eq: 'CLOSED' } },
-			fields: ['period', 'pay_date', 'kind', 'salary_coverage'],
+			fields: ['period', 'pay_date', 'pay_group_id', 'kind', 'salary_coverage'],
 			limit: 1000,
 			// a run whose closing waits for approval has paid nothing yet, and one whose reopening waits still has
 			as_of: 'approved'
@@ -159,7 +185,7 @@ export const taxYear = Effect.fn('tax.year')(function* (
 	const candidates = first.payroll_run.filter(
 		(run) =>
 			countedOn(rules, run).startsWith(year) ||
-			(rules.year_of === 'PERIOD' && run.period.slice(0, 4) > year)
+			(rules.year_of !== 'PAY_DATE' && countedOn(rules, run).slice(0, 4) > year)
 	);
 	const runs = candidates.filter((run) => countedOn(rules, run).startsWith(year));
 	const slips =
@@ -173,6 +199,31 @@ export const taxYear = Effect.fn('tax.year')(function* (
 					}
 				})).payslip;
 	const runOf = new Map(candidates.map((run) => [run.id, run]));
+	const paidOn = new Map(
+		first.payroll_run
+			.filter((run) => run.kind === 'ON_CYCLE')
+			.map((run) => [`${run.pay_group_id} ${run.period}`, run.pay_date])
+	);
+	const everyone = idsOf(
+		'employee_profile',
+		slips.map((slip) => slip.employee_id)
+	);
+	const stints = Map.groupBy(
+		everyone.length === 0 ? [] : yield* stintsOf(read, entity, everyone),
+		({ stint }) => text(stint.employee_id)
+	);
+	// whoever was paid both wages and a fee in the year is on the form for the wages alone
+	const waged = new Map(
+		runs
+			.toSorted((a, b) => a.period.localeCompare(b.period))
+			.flatMap((run) =>
+				slips.flatMap((slip) => {
+					if (slip.payroll_run_id !== run.id) return [];
+					const engaged = engagedIn(stints.get(slip.employee_id) ?? [], run.period);
+					return paysFee(country, engaged) ? [] : [[slip.employee_id, engaged] as const];
+				})
+			)
+	);
 	const paid = yield* Effect.try({
 		try: () =>
 			yearReturn(
@@ -186,7 +237,11 @@ export const taxYear = Effect.fn('tax.year')(function* (
 									employee_id: slip.employee_id,
 									period: run.period,
 									pay_date: run.pay_date,
-									breakdown: slip.breakdown
+									breakdown: slip.breakdown,
+									paid_on: (period) => paidOn.get(`${run.pay_group_id} ${period}`),
+									leaves_out: (period) =>
+										waged.has(slip.employee_id) &&
+										paysFee(country, engagedIn(stints.get(slip.employee_id) ?? [], period))
 								}
 							];
 				}),
@@ -195,13 +250,9 @@ export const taxYear = Effect.fn('tax.year')(function* (
 		catch: (cause) => new Refusal({ message: getErrorMessage(cause) })
 	});
 	const people = idsOf('employee_profile', paid.people.keys());
-	const stints = Map.groupBy(
-		people.length === 0 ? [] : yield* stintsOf(read, entity, people),
-		({ stint }) => text(stint.employee_id)
-	);
 	const company = first.entity[0];
 	const members = people.map((id) =>
-		personIn(stints.get(id) ?? [], year, paid.people.get(id) ?? [])
+		personIn(stints.get(id) ?? [], year, paid.people.get(id) ?? [], waged.get(id))
 	);
 	if (!company || members.some((p) => !p?.name) || members.length !== paid.people.size)
 		return yield* Effect.fail(

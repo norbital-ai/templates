@@ -166,7 +166,6 @@ describe('eighty people under the same test rules', () => {
 						yield* admin.act({
 							'leave_catalog_entry.create': [
 								leaveCreate({
-									entity_id: ENTITY,
 									employment_id: ONE,
 									catalog_code: 'ANNUAL_LEAVE',
 									encashment: false,
@@ -183,7 +182,6 @@ describe('eighty people under the same test rules', () => {
 						yield* admin.act({
 							'claim_catalog_entry.create': [
 								{
-									entity_id: ENTITY,
 									employment_id: ONE,
 									catalog_code: 'MEDICAL_CLAIM',
 									quantity: '120',
@@ -200,7 +198,6 @@ describe('eighty people under the same test rules', () => {
 						yield* admin.act({
 							'adhoc_catalog_entry.create': [
 								{
-									entity_id: ENTITY,
 									employment_id: ONE,
 									catalog_code: 'BONUS',
 									description: 'BONUS',

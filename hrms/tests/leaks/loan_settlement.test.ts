@@ -20,7 +20,6 @@ const seed = {
 	loan_catalog_entry: [
 		{
 			id: LOAN,
-			entity_id: ENTITY,
 			employment_id: uuid(6),
 			catalog_code: 'LOAN_RECOVERY_FESTIVE_ADVANCE',
 			quantity: 900,
@@ -29,7 +28,6 @@ const seed = {
 	],
 	loan_catalog_entry_repayment: ['02', '03', '04'].map((month, index) => ({
 		id: uuid(301 + index),
-		entity_id: ENTITY,
 		employment_id: uuid(6),
 		loan_id: LOAN,
 		amount: 300,

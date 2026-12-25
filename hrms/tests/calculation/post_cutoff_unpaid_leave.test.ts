@@ -70,7 +70,6 @@ const fileSlots = (
 			caller.act({
 				'leave_catalog_entry.create': [
 					leaveCreate({
-						entity_id: ENTITY,
 						employment_id: EMPLOYMENT,
 						catalog_code,
 						days
@@ -90,7 +89,6 @@ const fileAdhoc = (t: Stage, code: string, incurred_on: string, quantity: number
 			caller.act({
 				'adhoc_catalog_entry.create': [
 					{
-						entity_id: ENTITY,
 						employment_id: EMPLOYMENT,
 						catalog_code: code,
 						incurred_on: PlainDate.unsafe(incurred_on),
@@ -839,7 +837,6 @@ describe('no-pay leave past the attendance cutoff', () => {
 				const asked = yield* me.act({
 					'leave_catalog_entry.create': [
 						leaveCreate({
-							entity_id: ENTITY,
 							employment_id: EMPLOYMENT,
 							catalog_code: 'NPL',
 							days: wholeDays('2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24')

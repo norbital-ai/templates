@@ -24,6 +24,7 @@
 	import { asked } from '../../../../lib/ui/asked.js';
 	import { isJsonObject, numberOf } from '../../../../lib/foundation.js';
 	import CatalogField from '../../../../lib/ui/settings/catalog_field.svelte';
+	import { entryCompany } from '../../../../lib/ui/person/entry_company.svelte.js';
 	import ScopedPersonField from '../../../../lib/ui/person/scoped_person_field.svelte';
 	import {
 		buildLoanSchedule,
@@ -113,7 +114,6 @@
 	const canEditSchedule = $derived(loadState.status === 'create' || loadState.status === 'ready');
 
 	const given = create_values<InsertOf<'loan_catalog_entry'>>();
-	const fixedEntity = $derived(record?.entity_id ?? given.entity_id ?? null);
 
 	const termsOf = (
 		quantityVal: Value | undefined,
@@ -167,7 +167,6 @@
 				return null;
 			return {
 				form: liveForm,
-				entity_id: liveForm.get('entity_id'),
 				employment_id: liveForm.get('employment_id'),
 				items: shown
 			};
@@ -179,7 +178,6 @@
 				next.items.map((row) => ({
 					action: 'create' as const,
 					values: {
-						entity_id: next.entity_id,
 						employment_id: next.employment_id,
 						amount: row.amount,
 						paid_on: row.paid_on
@@ -227,14 +225,12 @@
 	// the cap the server holds each instalment to (`capBreach`), told before the Save: the schedule shown, against the
 	// stint's month as stored with this loan's own stored instalments left out
 	const stint = $derived(record?.employment_id ?? liveForm?.get('employment_id'));
-	const deductionCap = pageDeductionCap(ctx, () => {
-		const entity = fixedEntity ?? liveForm?.get('entity_id');
-		return {
-			entity: typeof entity === 'string' ? entity : undefined,
-			employment: typeof stint === 'string' ? stint : undefined,
-			days: shown.flatMap((row) => (row.paid_on === null ? [] : [row.paid_on]))
-		};
-	});
+	const company = entryCompany(ctx, () => stint);
+	const deductionCap = pageDeductionCap(ctx, () => ({
+		law: company.law,
+		employment: typeof stint === 'string' ? stint : undefined,
+		days: shown.flatMap((row) => (row.paid_on === null ? [] : [row.paid_on]))
+	}));
 	const capProblem = (code: Value | undefined) => {
 		if (typeof code !== 'string' || typeof stint !== 'string') return [];
 		const breach = deductionCap.breach(
@@ -388,7 +384,6 @@
 			row.id === null
 				? [
 						{
-							entity_id: record.entity_id,
 							employment_id: record.employment_id,
 							loan_id: record.id,
 							amount: row.amount,
@@ -488,9 +483,8 @@
 			{/snippet}
 			<Stack gap="lg">
 				<Grid minimum="compact">
-					{#if record === null && fixedEntity === null}<Field {ctx} name="entity_id" />{/if}
-					{#if record === null}<ScopedPersonField {ctx} entityId={fixedEntity} />{/if}
-					<CatalogField {ctx} of="loan_catalog" />
+					{#if record === null}<ScopedPersonField {ctx} entityId={company.id} />{/if}
+					<CatalogField {ctx} of="loan_catalog" law={company.law} />
 					{#each ['quantity', 'repayment_period', 'evidence_file'] as name (name)}<Field
 							{ctx}
 							{name}

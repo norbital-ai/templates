@@ -1,7 +1,7 @@
 import { model, type WriteCtx } from '@norbital-ai/fuselage';
 import { isJsonObject, jsonObject, type JsonObject } from '../../../../lib/foundation.js';
 import type { Reader } from '../../../../lib/reads.js';
-import { lawOn } from '../../jurisdiction/service/law.js';
+import { lawsFor } from '../../jurisdiction/service/registration_context.js';
 import { Effect } from 'effect';
 import {
 	applyRegisteredEffects,
@@ -13,13 +13,15 @@ import { refusing } from '../../payroll_run/service/refusals.js';
  * A case carries the inputs its catalogue row marks as required: one rule for every jurisdiction. The row is the one
  * its code names in the law in force the day the case opened.
  */
-const missingInputs = Effect.fnUntraced(function* (read: Reader, entries: readonly JsonObject[]) {
-	const laws = yield* lawOn(
-		read,
-		entries.map((entry) => ({ entity: entry.entity_id, on: entry.opened_on }))
-	);
+const missingInputs = Effect.fnUntraced(function* (
+	read: Reader,
+	verb: 'create' | 'update',
+	entries: readonly JsonObject[]
+) {
+	const { laws } = yield* lawsFor(read, 'workplace_case_catalog_entry', verb, entries);
+	const lawAt = new Map(laws.flatMap(({ law, at }) => at.map((index) => [index, law] as const)));
 	for (const [index, entry] of entries.entries()) {
-		const row = laws[index]?.rows.workplace_case_catalog.find(
+		const row = lawAt.get(index)?.rows.workplace_case_catalog.find(
 			(held) => held.code === entry.catalog_code
 		);
 		const schema = jsonObject(jsonObject(row?.lookup ?? {}).input_schema ?? {});
@@ -38,7 +40,7 @@ const complete = Effect.fnUntraced(function* (
 	verb: 'create' | 'update',
 	rows: readonly JsonObject[]
 ) {
-	const missing = yield* missingInputs(ctx.query, rows);
+	const missing = yield* missingInputs(ctx.query, verb, rows);
 	if (missing !== undefined)
 		return yield* ctx.refuse('errors.workplace_case_missing_inputs', {
 			row: missing.row,
@@ -53,7 +55,6 @@ const complete = Effect.fnUntraced(function* (
 /** A case's fields a writer sets. */
 const columns = [
 	'catalog_code',
-	'entity_id',
 	'employment_id',
 	'severity',
 	'occurred_on',
@@ -72,7 +73,6 @@ export default model('workplace_case_catalog_entry', {
 	record_label: "record.catalog_code + ' · ' + string(record.opened_on)",
 	fields: {
 		catalog_code: { kind: 'text' },
-		entity_id: { kind: 'ref', to: 'entity', inverse: 'workplace_case_catalog_entries' },
 		employment_id: {
 			kind: 'ref',
 			to: 'employment',

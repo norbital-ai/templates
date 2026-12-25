@@ -350,7 +350,6 @@ describe('people outside HR', () => {
 						const asked = yield* asker.act({
 							'leave_catalog_entry.create': [
 								leaveCreate({
-									entity_id: idOf('entity', entity),
 									employment_id: idOf('employment', employment),
 									catalog_code: 'NPL',
 									days: wholeDays(day)

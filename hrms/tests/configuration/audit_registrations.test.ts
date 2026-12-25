@@ -44,7 +44,6 @@ describe('a registered rule whose expression breaks at run time', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const claim: JsonObject = {
-				entity_id: ENTITY,
 				employment_id: EMPLOYMENT,
 				catalog_code: 'MEDICAL_CLAIM',
 				incurred_on: DAY,
@@ -68,7 +67,6 @@ describe('a registered effect', () => {
 			const written = yield* (yield* t.as(t.admin)).act({
 				'leave_catalog_entry.create': [
 					leaveCreate({
-						entity_id: ENTITY,
 						employment_id: EMPLOYMENT,
 						catalog_code: 'ANNUAL_LEAVE',
 						days: wholeDays(DAY)

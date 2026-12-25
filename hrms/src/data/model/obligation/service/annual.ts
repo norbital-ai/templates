@@ -5,7 +5,7 @@ import { Option, Schema } from 'effect';
 import { JsonObject } from '../../../../lib/contracts.js';
 import { isJsonObject, numberOf, stableJson } from '../../../../lib/foundation.js';
 import type { Law } from '../../jurisdiction/service/law.js';
-import { at, text, TaxYear, type TaxPerson } from './tax_people.js';
+import { at, paysFee, text, TaxYear, type TaxPerson } from './tax_people.js';
 import { boxTotal, cents, FormRules } from './tax_return.js';
 import { idTypeOf } from './ir8a.js';
 import { digits, identityCard, passport, marital, registration, grossOf } from './lhdn.js';
@@ -120,22 +120,19 @@ export const combine = (a: TaxYear, b: TaxYear): TaxYear | null => {
 export const amount = (p: TaxPerson, ...boxes: string[]) =>
 	cents(boxes.reduce((s, b) => s + boxTotal(p.items, b), 0));
 const PAID =
-	'salary allowances overtime bonus commission lump_sum director_fees loss_of_office benefits commute shares'.split(
+	'salary allowances overtime bonus commission lump_sum director_fees loss_of_office benefits employer_benefits commute shares'.split(
 		' '
 	);
 export const pay = (c: string, p: TaxPerson) =>
 	c === 'MY' ? cents(grossOf(p) + amount(p, 'F')) : amount(p, ...PAID);
 export const withheld = (c: string, p: TaxPerson) =>
 	-amount(p, ...(c === 'MY' ? ['D1', 'D2'] : ['withholding', 'bonus_tax', 'separate_tax']));
+/** Whose income IRAS cleared on Form IR21: whoever left the country in the service, or left the company in the year. */
 export const cleared = (p: TaxPerson) =>
-	!!text(at(p.employment, 'statutory_parameters', 'ir21_departure_clearance_on'));
-/** Whose pay is taxed as a fee, off the yearly form of wages. Singapore's takes a board member's fees. */
-const FEES: Readonly<Record<string, readonly string[]>> = {
-	SG: ['CONSULTANT'],
-	ID: ['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE']
-};
+	!!text(at(p.employment, 'statutory_parameters', 'ir21_departure_clearance_on')) ||
+	(p.left !== null && !!text(at(p.employment, 'statutory_parameters', 'ir21_clearance_on')));
 export const included = (country: string, p: TaxPerson) =>
-	!(FEES[country] ?? ['CONSULTANT', 'PAYEE']).includes(text(p.employment.engagement)) &&
+	!paysFee(country, text(p.employment.engagement)) &&
 	(country === 'SG' ? !cleared(p) : !(country === 'ID' && p.left && p.left.slice(5) !== '12-31'));
 export const tin = (c: string, p: TaxPerson) =>
 	c === 'SG'
@@ -312,8 +309,9 @@ export const phFigures = (r: Review, p: TaxPerson, v: Record<string, string>) =>
 		free = cents(exempt + other + social + exemptBasic),
 		taxable = cents(gross - free);
 	const params = at(p.employment, 'statutory_parameters');
-	const sameYear = String(at(params, 'previous_employer_year') ?? r.tax.year) === r.tax.year;
-	const priorValue = (key: string) => (sameYear ? Number(at(params, key) ?? 0) : 0);
+	// what an earlier employer paid counts in the year the person joined this one
+	const joined = text(at(p.employment, 'effective_range', 'from')).startsWith(r.tax.year);
+	const priorValue = (key: string) => (joined ? Number(at(params, key) ?? 0) : 0);
 	const prior = Number(v['Prior taxable'] || priorValue('previous_employer_taxable_compensation')),
 		tax = withheld('PH', p),
 		priorTax = Number(v['Prior tax'] || priorValue('previous_employer_tax_withheld'));

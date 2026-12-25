@@ -50,7 +50,6 @@ describe('a closed month corrected at its source', () => {
 				yield* (yield* t.as(t.admin)).act({
 					'adhoc_catalog_entry.create': [
 						{
-							entity_id: ENTITY,
 							employment_id: EMPLOYMENT,
 							catalog_code: 'BONUS',
 							description: 'Paid by mistake',
@@ -106,7 +105,6 @@ describe('a closed month corrected at its source', () => {
 				yield* (yield* t.as(t.admin)).act({
 					'adhoc_catalog_entry.create': [
 						{
-							entity_id: ENTITY,
 							employment_id: EMPLOYMENT,
 							catalog_code: 'NOTICE_INDEMNITY',
 							description: 'Notice not served',

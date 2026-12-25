@@ -296,7 +296,7 @@ export default messages({
 	'contract.exit_ground_help':
 		'The statutory ground for ending the employment. It decides severance eligibility and exit duties; reason carries the narrative.',
 	'contract.encash_leave_help':
-		'At an exit, leave left on a row with a payout is paid out on the last payslip. Switch it off and it is not; leave taken beyond what the last day earned is taken back either way.',
+		'At an exit, leave left on a row with a payout is paid out on the last payslip. Switch it off and it is not; leave taken beyond what the last day earned is taken back either way. A dismissal for misconduct switches it off; switch it on again to pay the leave all the same.',
 	'contract.final_pay_due_help':
 		'The actual contractual date the final settlement becomes payable. This differs from the maximum statutory deadline and the run’s actual payment date.',
 	'contract.reason_help': 'Why the employment ended.',
@@ -755,7 +755,6 @@ export default messages({
 	'models.obligation.fields.state': 'Status',
 	'models.obligation.fields.fulfilled_on': 'Completed on',
 	'models.workplace_case_catalog_entry.fields.scheduled_on': 'Scheduled event date',
-	'models.workplace_case_catalog_entry.fields.entity_id': 'Legal entity',
 	'v2.on_cycle': 'On-cycle payroll',
 	'v2.off_cycle': 'Off-cycle payroll',
 	'v2.settings_help':

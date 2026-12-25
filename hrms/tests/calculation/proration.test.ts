@@ -425,7 +425,6 @@ describe('a stint that starts inside the period', () => {
 				yield* (yield* t.as(t.admin)).act({
 					'leave_catalog_entry.create': [
 						leaveCreate({
-							entity_id: ENTITY,
 							employment_id: idOf('employment', employment),
 							catalog_code: 'NPL',
 							days: [

@@ -58,12 +58,10 @@ export const REFERS: Readonly<Record<string, ModelName>> = {
 /** What is read of a claim or an ad hoc entry. */
 const ENTRY = [
 	'id',
-	'entity_id',
 	'employment_id',
 	'catalog_code',
 	'incurred_on',
 	'quantity',
-	'unit',
 	'payroll_run_id'
 ] as const;
 const STINT = { person: ['employment_id', 'employee_id'] } as const;
@@ -107,7 +105,7 @@ export const INPUTS = {
 		reaches: STINT
 	},
 	leave_catalog_entry: {
-		reads: ['id', 'entity_id', 'employment_id', 'catalog_code', 'encashment', 'payroll_run_id'],
+		reads: ['id', 'employment_id', 'catalog_code', 'encashment', 'payroll_run_id'],
 		dated: 'leave_catalog_entry_day.incurred_on',
 		reaches: STINT
 	},
@@ -117,7 +115,11 @@ export const INPUTS = {
 		reaches: { person: ['leave_entry_id', 'employment_id', 'employee_id'] }
 	},
 	claim_catalog_entry: { reads: ENTRY, dated: 'incurred_on', reaches: STINT },
-	adhoc_catalog_entry: { reads: [...ENTRY, 'description'], dated: 'incurred_on', reaches: STINT },
+	adhoc_catalog_entry: {
+		reads: [...ENTRY, 'unit', 'description'],
+		dated: 'incurred_on',
+		reaches: STINT
+	},
 	loan_catalog_entry: {
 		reads: ['id', 'employment_id', 'catalog_code'],
 		dated: 'repayment_period.from',

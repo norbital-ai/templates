@@ -184,7 +184,7 @@ Folder layout under `src/data/model/` mirrors ownership. Every fact has exactly 
   +-----------------------------------------+               v
   |               obligation                |    +----------------------------+
   | occurrence_key UNIQUE (import_key),     |    |          payslip           |
-  | kind; state: OPEN -> FULFILLED,         |    | (run, emp, ent) UNIQUE,    |
+  | kind; state: OPEN -> FULFILLED,         |    | (run, employee) UNIQUE,    |
   | OPEN <-> WAIVED, OPEN <-> SUPERSEDED    |    | read-only once run CLOSED  |
   +-----------------------------------------+    +----------------------------+
 
@@ -403,8 +403,13 @@ Inside `calculatePayroll` (`engine.ts` + `rates.ts`), every employee is priced i
       Example:   [EPF / CPF / SSS] ----+----> [INCOME TAX / PCB / IIT]
                  [SOCSO / EIS    ] ----+
       For each scheme in topological order:
-        * If scheme.assessed == 'PAID', ctx.subtotals are the wages handed over in the month:
-            each checkpoint (left out when `wages.own` is false) + cumulative `wages.paid`
+        * If scheme.assessed == 'PAID', its whole context is the month's pay as handed over:
+            subtotals : each checkpoint (left out when `wages.own` is false) + cumulative `wages.paid`
+            back_pay  : the part that was another month's (`wages.carried`), cumulative, and what the
+                        EARNED schemes took of it (`<CODE>.employee`, `<CODE>.employer`)
+            statutory : what each EARNED scheme took in the month, corrections included
+                        (`wages.charged`); another PAID scheme as it is charged
+            balances  : the totals by the month pay was handed over (`Standing.handed`)
         * Context exposes: subtotals, back_pay, statutory (earlier schemes only), posted,
           encashment, overtime, leave, balances, work, work_events
         * Check eligibility -> evaluate `employee_amount` & `employer_amount`
@@ -460,7 +465,9 @@ A closed payslip stands as it was paid. Every run works out every closed month o
         since    : the first attendance day; no-pay slots from it on are taken once
         attended : the last day of each stint a month attended; the next goes on from there
       `frame.wages` for `assessed: 'PAID'` schemes: a CLOSED month is charged on what its closed
-      runs handed over (`own: false`); the own month on its own pay + the wages it carries
+      runs handed over (`own: false`); the own month on its own pay + the wages it carries. Where a
+      law has such a scheme, each month also posts what it handed over to `standing.handed`, and
+      charges those it pays nothing of its own on what it carried to them (`chargeHandedOver`)
           |
           v
   [3] DIFFERENCE, per closed period of this company
@@ -626,8 +633,7 @@ An `employment` is one continuous stint of one person with one legal entity (`no
                    On the on-cycle run where `exit == true` and `lastDay in salary_coverage`:
                    For every `leave_catalog` row declaring a non-empty `payout`:
                      Read `latestWindow(balance, 'leave', code, jur)` (rounded to 0.5d):
-                     * days > 0 & ending.encash_leave != false
-                       & ending.ground != MISCONDUCT_DISMISSAL:
+                     * days > 0 & ending.encash_leave != false:
                          emit synthetic encashment line (`payout`) + `cash_out` (+days -> 0)
                      * days < 0 (over-taken beyond earned):
                          ALWAYS recover (`take_back: true` at `payout`) + `cash_out` (-days)

@@ -63,7 +63,6 @@ const take = (t: Kit, dates: readonly string[]) =>
 		caller.act({
 			'leave_catalog_entry.create': [
 				leaveCreate({
-					entity_id: ENTITY,
 					employment_id: idOf('employment', uuid(6)),
 					catalog_code: CODE,
 					days: wholeDays(...dates)
@@ -192,7 +191,6 @@ describe('a workplace case', () => {
 			yield* (yield* t.as(t.admin)).act({
 				'workplace_case_catalog_entry.create': [
 					{
-						entity_id: ENTITY,
 						employment_id: idOf('employment', uuid(6)),
 						catalog_code: 'REPORT',
 						opened_on: PlainDate.make('2026-03-02'),

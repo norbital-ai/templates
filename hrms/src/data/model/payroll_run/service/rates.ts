@@ -56,14 +56,22 @@ export interface ProjectedDay {
 	readonly work: boolean;
 }
 
-/**
- * The wages handed over in a month, by checkpoint code, signed: all of them, or (`own`) what was handed over beside this
- * month's own pay, such as a correction for an earlier month. A scheme assessed in the month paid charges on them; every
- * other scheme is worked out for the month the pay was earned.
- */
-export interface PayWages {
-	readonly own: boolean;
+/** What payslips handed over, signed. */
+export interface Handed {
+	/** The pay, by checkpoint. */
 	readonly paid: Readonly<Record<string, number>>;
+	/** The part of both that was another month's: a correction or back pay, by checkpoint, and what a scheme took on it. */
+	readonly carried: Readonly<Record<string, number>>;
+	/** What the schemes took and cost, by `CODE.employee` and `CODE.employer`. */
+	readonly charged: Readonly<Record<string, number>>;
+}
+/**
+ * What was handed over in a month: all of it, or (`own`) what was handed over beside this month's own pay, such as a
+ * correction for an earlier month. A scheme assessed in the month paid is worked out on it; every other scheme is worked
+ * out for the month the pay was earned.
+ */
+export interface PayWages extends Handed {
+	readonly own: boolean;
 }
 
 export type LeaveRow = PayLaw['rows']['leave_catalog'][number];
@@ -104,6 +112,8 @@ export interface PayrollInput {
 	readonly balance: {
 		/** The totals a formula reads, as `viewOf` lays them out. */
 		readonly account: JsonObject;
+		/** The same totals by the month each was handed over in: what a scheme assessed in the month paid reads. */
+		readonly handed?: JsonObject;
 		/** What was taken of a leave row in a half-day's window before it, for a `paid_share` that reads it. */
 		readonly used: (code: string, slot: Slot) => number;
 	};
@@ -381,14 +391,30 @@ const plannedDays = (
 	}));
 };
 
-type Proration = NonNullable<PayLaw['settings']['conversions']>['proration'];
-/** A 30-day divisor prices every calendar day, so a missed day is one of the month's thirty. */
-const dayRateCalendar = ({ law }: PayrollInput): boolean => {
-	const day = law.settings.conversions?.day;
-	return day?.basis === 'FIXED' && day.days === 30;
+/** What the FIXED arm divides a month by: its number, or its formula worked out for this person and company. */
+const divisorOf = (
+	{ law, employee, employment, employer }: PayrollInput,
+	stated: number | string,
+	field: string
+): number => {
+	if (typeof stated === 'number') return stated;
+	const divisor = evaluateNumber(
+		stated,
+		{ subject: { employee, employment, employer }, lookup: law.constants },
+		field
+	);
+	if (divisor <= 0) throw new LawInvalid({ message: `${field}: must be more than 0.` });
+	return divisor;
 };
 
-/** The days a period's share counts, by `proration_basis`: its calendar days, or the person's own working days. */
+type Proration = NonNullable<PayLaw['settings']['conversions']>['proration'];
+/** A 30-day divisor prices every calendar day, so a missed day is one of the month's thirty. */
+const dayRateCalendar = (input: PayrollInput): boolean => {
+	const day = input.law.settings.conversions?.day;
+	return day?.basis === 'FIXED' && divisorOf(input, day.days, 'conversions.day.days') === 30;
+};
+
+/** The days a period's share counts, by `conversions.proration`: its calendar days, or the person's own working days. */
 export const basisDays = (
 	input: PayrollInput,
 	coverage: { from: string; to: string },
@@ -431,7 +457,7 @@ export const ownMonthWeight = (
 };
 
 /**
- * The share of a period someone is paid for, by the jurisdiction's `proration_basis`. Joiners, leavers,
+ * The share of a period someone is paid for, by the jurisdiction's `conversions.proration`. Joiners, leavers,
  * the unpaid part of leave and ABS all pass through this one rule.
  */
 export const paidShare = (
@@ -551,7 +577,7 @@ export const payBasis = (input: PayrollInput, coverage: { from: string; to: stri
 			: unit === 'HOURLY'
 				? rate
 				: hour?.basis === 'FIXED'
-					? month_wage / hour.hours
+					? month_wage / divisorOf(input, hour.hours, 'conversions.hour.hours')
 					: hour?.basis === 'CONTRACT_WEEKLY'
 						? (month_wage * 12) / (52 * weeklyHours)
 						: 0;
@@ -568,7 +594,10 @@ export const payBasis = (input: PayrollInput, coverage: { from: string; to: stri
 							? (month_wage * 12) / (365 - 52 * (7 - daysPerWeek))
 							: day?.basis === 'HOUR'
 								? hour_rate * hoursPerDay
-								: month_wage / (day?.basis === 'FIXED' ? day.days : monthWorking);
+								: month_wage /
+									(day?.basis === 'FIXED'
+										? divisorOf(input, day.days, 'conversions.day.days')
+										: monthWorking);
 	if (hour_rate === 0 && day_rate !== 0) hour_rate = day_rate / hoursPerDay;
 	// the listing rounds the hourly rate to the currency's minor unit before it multiplies hours
 	const overtime_hour_rate = round(

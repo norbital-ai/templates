@@ -246,6 +246,55 @@
 					"eligibility": "// 賃金の支払の確保等に関する法律 6条1項、施行令1条（遅延利息）: The entry quantity is the unpaid wage left after exit.\nif (!(ctx.entry.quantity > 0)) return false;\nconst due = get(ctx.subject.employment, 'ending.final_pay_due_on', null);\nif (due == null) return false;\nreturn ctx.entry.incurred_on > due;",
 					"conversion": "// 賃金の支払の確保等に関する法律 6条1項、施行令1条（遅延利息）: The entry quantity is the unpaid wage left after exit.\nconst days = calendar_distance_days(get(ctx.subject.employment, 'ending.final_pay_due_on', null), ctx.entry.incurred_on);\nreturn (ctx.entry.quantity * ctx.lookup.annual_rate * days) / 365;"
 				},
+				"BENEFIT_IN_KIND": {
+					"description": "The month's taxable value of a benefit in kind, such as a company car or staff housing, at the amount entered, one entry a month: its value in law less what the person pays. Nothing is entered for staff housing let at half its 賃貸料相当額 or more, or for meals the person pays half of within the monthly limit. Income tax is worked out on it with the month's pay, and the year-end adjustment counts it. No cash is paid. Health and pension premiums value it by their own table: the REMUNERATION_IN_KIND term.",
+					"lookup": {
+						"accounts": [
+							{
+								"account": "statutory",
+								"code": "BENEFIT.employer",
+								"measure": "paid",
+								"operation": "ADD"
+							},
+							{
+								"account": "statutory",
+								"code": "BENEFIT.employer",
+								"measure": "paid",
+								"operation": "ADD",
+								"period": "MONTH"
+							}
+						]
+					},
+					"references": [
+						{
+							"title": "所得税法",
+							"locator": "36条1項、2項; 183条1項",
+							"url": "https://laws.e-gov.go.jp/api/1/lawdata/340AC0000000033",
+							"quote": "Income received in something other than money counts at its value on the day it is received, and the payer withholds on it.",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "国税庁 タックスアンサー No.2597 使用人に社宅や寮などを貸したとき",
+							"locator": "社宅を貸与する場合",
+							"url": "https://www.nta.go.jp/taxes/shiraberu/taxanswer/gensen/2597.htm",
+							"quote": "Rent below half the 賃貸料相当額 leaves the difference taxable as salary, and free housing the whole of it.",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "国税庁 タックスアンサー No.2594 食事を支給したとき",
+							"locator": "概要",
+							"url": "https://www.nta.go.jp/taxes/shiraberu/taxanswer/gensen/2594.htm",
+							"quote": "Meals are free of tax where the person pays at least half and the employer's part is within the monthly limit, 7,500 yen without tax from April 2026; otherwise their value less what the person pays is salary.",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"off_cycle_eligible": false,
+					"subtotal": "NET",
+					"direction": "ADD",
+					"party": "EMPLOYER",
+					"eligibility": "// 所得税法 art.36(1): a benefit received instead of money by someone on salary.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return false;\nconst exit = get(ctx.subject.employment, 'effective_range.to', null);\nreturn ctx.entry.quantity > 0 && (exit === null || ctx.entry.incurred_on <= exit);",
+					"conversion": "return ctx.entry.quantity;"
+				},
 				"COMMUTER_PASS": {
 					"description": "The entry quantity is the taxable commuter-pass amount after the exemption. A pass for several months is exempt up to the monthly limit multiplied by the months it covers.",
 					"lookup": {},
@@ -1760,6 +1809,30 @@
 					"conversion": "// 健康保険法 art.3(5) and 厚生年金保険法 art.3(1)(iii) (報酬), 雇用保険法 art.4(4) (賃金): statutory pricing formula.\nreturn Number(get(ctx.subject.employment, 'terms.allowances.FIXED_ALLOWANCE.amount', 0)) * ctx.paid_share;",
 					"include_in_rate": true
 				},
+				"REMUNERATION_IN_KIND": {
+					"description": "Meals, housing and other pay in kind the terms provide: a month's value by the Minister's table for the prefecture of the workplace, less what the person pays, and nothing for meals the person pays two thirds or more of. No cash is paid. Health, care, pension and child-support premiums count it with the month's pay until the standard monthly remuneration is recorded, and so does the check for a change of grade. Income tax values a benefit by rules of its own: the BENEFIT_IN_KIND entry.",
+					"lookup": {},
+					"references": [
+						{
+							"title": "健康保険法; 厚生年金保険法",
+							"locator": "健保法46条; 厚年法25条",
+							"url": "https://laws.e-gov.go.jp/api/1/lawdata/211AC0000000070",
+							"quote": "Remuneration paid in something other than money is valued by the Minister at the local price; a health insurance society may set its own.",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "日本年金機構: 全国現物給与価額一覧表",
+							"locator": "食事; 住宅; Q&A",
+							"url": "https://www.nenkin.go.jp/service/kounen/hokenryo/hoshu/20150511.html",
+							"quote": "The table values meals a person a month and housing by its floor; what the person pays comes off, and a meal paid for at two thirds of its value or more counts nothing.",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"subtotal": "ORDINARY_WAGES",
+					"eligibility": "return Number(get(ctx.subject.employment, 'terms.allowances.REMUNERATION_IN_KIND.amount', 0)) > 0;",
+					"conversion": "// terms.allowances.REMUNERATION_IN_KIND is a value the premium rows read, and no cash.\nreturn 0;",
+					"include_in_rate": false
+				},
 				"HOUSING_ALLOWANCE": {
 					"description": "Contractual housing allowance that varies with the housing cost: the contract amount, paid in full each month (not prorated). Remuneration and salary income, but left out of the hour and day rate (労働基準法施行規則 art.21(iii)). A flat amount paid to everyone belongs on FIXED_ALLOWANCE.",
 					"lookup": {},
@@ -1793,14 +1866,21 @@
 					"employer_cost_subtotal": "NET",
 					"lookup": {},
 					"eligibility": "// The monthly premium goes with the salary: an off-cycle run pays none, and the bonus rows carry what it pays.\nif (get(ctx.run, 'kind', '') === 'OFF_CYCLE') return false;\nconst category = ['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', '')) ? 'NONE' : get(ctx.subject.employment.terms, 'statutory_work_category', 'NONE');\nconst facts = ctx.subject.employment.statutory_parameters;\n// 高齢者医療確保法 arts.50, 52: cover ends on the 75th birthday itself, not its eve (the pension and care ages).\nconst age = age_on(get(ctx.subject.employment, 'payroll.date_of_birth', ''), ctx.run.salary_coverage.to);\nif (!['SOCIAL_AND_EMPLOYMENT', 'SOCIAL_ONLY'].includes(category)) return false;\nif (get(facts, 'statutory.HEALTH.social_security_agreement_exempt', false) === true) return false;\nif (!(age < ctx.lookup.health_maximum_age_years)) return false;\nconst end = get(ctx.subject.employment, 'effective_range.to', null);\n// 健康保険法 art.156(3), 厚生年金保険法 art.19(1): cover is lost the day after the exit, and that month is not charged.\n// 健保法 art.156(3) proviso / 厚年法 art.19(2): charge 1 month on same-month hire & exit (同月得喪).\nconst sameMonthExit = end != null && String(get(ctx.subject.employment, 'effective_range.from', '')).slice(0, 7) === String(end).slice(0, 7);\nif (end != null && end < ctx.run.salary_coverage.to && !sameMonthExit) return false;\n// 健康保険法 arts.159, 159の3: a month that ends in maternity or childcare leave is free, and one that 14 days of a childcare leave begin and end in.\nconst leaves = ctx.lookup.premium_free_leave;\nconst rests = get(ctx.subject.employer, 'payment_schedule.non_working_weekdays', [0, 6]);\nconst lastMonth = add_months(String(ctx.run.pay_date).slice(0, 7) + '-01', -1).slice(0, 7);\n// a leave the month opens in began earlier when last month was free as well\nlet begun = Object.hasOwn(get(ctx.balances, 'month', {}), lastMonth + '.HEALTH.employee');\nlet away = false;\nlet childcare = 0;\nlet resting = 0;\nfor (let date = ctx.run.salary_coverage.from; date <= ctx.run.salary_coverage.to; date = add_days(date, 1)) {\n\tconst code = get(first(ctx.leave.filter((slot) => slot.date === date)) ?? {}, 'code', '');\n\tconst day = ctx.work.days.find((row) => row.date === date);\n\t// no leave is filed on a rest day: one inside a leave is part of it\n\tconst rest = code === '' && (day == null ? rests.includes(weekday(date)) : day.day_type !== 'WORK');\n\tif (leaves.childcare.includes(code)) {\n\t\tchildcare += 1 + (away ? resting : 0);\n\t\taway = true;\n\t\tresting = 0;\n\t} else if (leaves.maternity.includes(code)) {\n\t\taway = true;\n\t\tresting = 0;\n\t} else if (rest) resting += 1;\n\telse {\n\t\tif (childcare === 0) begun = true;\n\t\taway = false;\n\t\tresting = 0;\n\t}\n}\n// a month with no paid day at all ends in the leave taken last, whatever holidays close it\nconst last = ctx.leave.toSorted((a, b) => (a.date < b.date ? -1 : 1)).at(-1);\nif (last != null && get(ctx.subtotals, 'PAID_BASIC', 0) === 0 && [...leaves.maternity, ...leaves.childcare].includes(last.code)) away = true;\nreturn !away && !(begun && childcare >= ctx.lookup.childcare_free_days);",
-					"employee_amount": "const facts = ctx.subject.employment.statutory_parameters;\nconst region = get(facts, 'insured_office_region', get(ctx.subject.employer.statutory_parameters, 'region', ''));\nconst society = get(ctx.subject.employer.statutory_parameters, 'health_insurer', 'KYOKAI') === 'SOCIETY';\nconst age = age_on(get(ctx.subject.employment, 'payroll.date_of_birth', ''), add_days(ctx.run.salary_coverage.to, 1));\nconst nursing = age >= ctx.lookup.nursing_minimum_age_years && age < ctx.lookup.nursing_maximum_age_years && get(facts, 'statutory.HEALTH.care_exempt', false) !== true;\nconst share = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_employee_share', ctx.lookup.employee_share)) : ctx.lookup.employee_share;\nconst healthRate = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_health_rate_percent', 0)) : ctx.lookup.prefecture_rate_percent[region];\nlet careRate = 0;\nif (nursing) careRate = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_care_rate_percent', 0)) : ctx.lookup.nursing_percent;\nconst rate = healthRate + careRate;\nconst elected = get(facts, 'statutory.HEALTH.standard_monthly_remuneration', null);\nconst base = elected !== null ? Number(elected) : bracket(round(get(ctx.subtotals, 'ORDINARY_WAGES', 0), 1000, 'DOWN'), ctx.lookup.remuneration_grades);\nconst total = base * rate / 100 * Number(get(facts, 'statutory.HEALTH.apportionment_ratio', 1));\n// 保険料調整制度: a company that uses it bears more of a short-time worker's premium, for 24 months in full and 12 at half.\nconst since = get(ctx.subject.employer.statutory_parameters, 'short_time_relief_from', null);\nconst months = since === null || since > ctx.run.salary_coverage.from ? 36 : calendar_completed_months(since, ctx.run.salary_coverage.from);\nconst weekly = ctx.lookup.standard_weekly_hours;\nconst eased = months < 36 && Number(get(ctx.subject.employment.terms, 'normal_hours_per_week', weekly)) < weekly * 0.75;\nconst relief = eased ? round(base * healthRate / 100 * Number(get(facts, 'statutory.HEALTH.apportionment_ratio', 1)) * bracket(base, ctx.lookup.short_time_relief) * (months < 24 ? 1 : 0.5), 1, 'HALF_UP') : 0;\n// The employee share: 50 sen or less is dropped, above 50 sen rounds up (通貨の単位及び貨幣の発行等に関する法律 art.3).\nreturn round(total * share - 0.0001, 1, 'HALF_UP') - relief;",
-					"employer_amount": "// 健康保険法 40条、41〜43条、45条、156条、160条、161条、167条: employer statutory calculation.\nconst facts = ctx.subject.employment.statutory_parameters;\nconst region = get(facts, 'insured_office_region', get(ctx.subject.employer.statutory_parameters, 'region', ''));\nconst society = get(ctx.subject.employer.statutory_parameters, 'health_insurer', 'KYOKAI') === 'SOCIETY';\nconst age = age_on(get(ctx.subject.employment, 'payroll.date_of_birth', ''), add_days(ctx.run.salary_coverage.to, 1));\nconst nursing = age >= ctx.lookup.nursing_minimum_age_years && age < ctx.lookup.nursing_maximum_age_years && get(facts, 'statutory.HEALTH.care_exempt', false) !== true;\nconst share = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_employee_share', ctx.lookup.employee_share)) : ctx.lookup.employee_share;\nconst healthRate = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_health_rate_percent', 0)) : ctx.lookup.prefecture_rate_percent[region];\nlet careRate = 0;\nif (nursing) careRate = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_care_rate_percent', 0)) : ctx.lookup.nursing_percent;\nconst rate = healthRate + careRate;\nconst elected = get(facts, 'statutory.HEALTH.standard_monthly_remuneration', null);\nconst base = elected !== null ? Number(elected) : bracket(round(get(ctx.subtotals, 'ORDINARY_WAGES', 0), 1000, 'DOWN'), ctx.lookup.remuneration_grades);\nconst total = base * rate / 100 * Number(get(facts, 'statutory.HEALTH.apportionment_ratio', 1));\n// 保険料調整制度: a company that uses it bears more of a short-time worker's premium, for 24 months in full and 12 at half.\nconst since = get(ctx.subject.employer.statutory_parameters, 'short_time_relief_from', null);\nconst months = since === null || since > ctx.run.salary_coverage.from ? 36 : calendar_completed_months(since, ctx.run.salary_coverage.from);\nconst weekly = ctx.lookup.standard_weekly_hours;\nconst eased = months < 36 && Number(get(ctx.subject.employment.terms, 'normal_hours_per_week', weekly)) < weekly * 0.75;\nconst relief = eased ? round(base * healthRate / 100 * Number(get(facts, 'statutory.HEALTH.apportionment_ratio', 1)) * bracket(base, ctx.lookup.short_time_relief) * (months < 24 ? 1 : 0.5), 1, 'HALF_UP') : 0;\nreturn round(total, 1, 'DOWN') - round(total * share - 0.0001, 1, 'HALF_UP') + relief;",
+					"employee_amount": "const facts = ctx.subject.employment.statutory_parameters;\nconst region = get(facts, 'insured_office_region', get(ctx.subject.employer.statutory_parameters, 'region', ''));\nconst society = get(ctx.subject.employer.statutory_parameters, 'society_health_rate_percent', null) !== null;\nconst age = age_on(get(ctx.subject.employment, 'payroll.date_of_birth', ''), add_days(ctx.run.salary_coverage.to, 1));\nconst nursing = age >= ctx.lookup.nursing_minimum_age_years && age < ctx.lookup.nursing_maximum_age_years && get(facts, 'statutory.HEALTH.care_exempt', false) !== true;\nconst share = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_employee_share', ctx.lookup.employee_share)) : ctx.lookup.employee_share;\nconst healthRate = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_health_rate_percent', 0)) : ctx.lookup.prefecture_rate_percent[region];\nlet careRate = 0;\nif (nursing) careRate = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_care_rate_percent', 0)) : ctx.lookup.nursing_percent;\nconst rate = healthRate + careRate;\n// 健康保険法 arts.41–43: until the grade is recorded it follows the month's pay, in kind too (art.46), less a backdated raise's difference.\nconst elected = get(facts, 'statutory.HEALTH.standard_monthly_remuneration', null);\nconst base = elected !== null ? Number(elected) : bracket(round(ctx.subtotals.ORDINARY_WAGES + Number(get(ctx.subject.employment.terms, 'allowances.REMUNERATION_IN_KIND.amount', 0)) - ctx.back_pay.ORDINARY_WAGES, 1000, 'DOWN'), ctx.lookup.remuneration_grades);\nconst total = base * rate / 100 * Number(get(facts, 'statutory.HEALTH.apportionment_ratio', 1));\n// 保険料調整制度: a company that uses it bears more of a short-time worker's premium, for 24 months in full and 12 at half.\nconst since = get(ctx.subject.employer.statutory_parameters, 'short_time_relief_from', null);\nconst months = since === null || since > ctx.run.salary_coverage.from ? 36 : calendar_completed_months(since, ctx.run.salary_coverage.from);\nconst weekly = ctx.lookup.standard_weekly_hours;\nconst eased = months < 36 && Number(get(ctx.subject.employment.terms, 'normal_hours_per_week', weekly)) < weekly * 0.75;\nconst relief = eased ? round(base * healthRate / 100 * Number(get(facts, 'statutory.HEALTH.apportionment_ratio', 1)) * bracket(base, ctx.lookup.short_time_relief) * (months < 24 ? 1 : 0.5), 1, 'HALF_UP') : 0;\n// The employee share: 50 sen or less is dropped, above 50 sen rounds up (通貨の単位及び貨幣の発行等に関する法律 art.3).\nreturn round(total * share - 0.0001, 1, 'HALF_UP') - relief;",
+					"employer_amount": "// 健康保険法 40条、41〜43条、45条、156条、160条、161条、167条: employer statutory calculation.\nconst facts = ctx.subject.employment.statutory_parameters;\nconst region = get(facts, 'insured_office_region', get(ctx.subject.employer.statutory_parameters, 'region', ''));\nconst society = get(ctx.subject.employer.statutory_parameters, 'society_health_rate_percent', null) !== null;\nconst age = age_on(get(ctx.subject.employment, 'payroll.date_of_birth', ''), add_days(ctx.run.salary_coverage.to, 1));\nconst nursing = age >= ctx.lookup.nursing_minimum_age_years && age < ctx.lookup.nursing_maximum_age_years && get(facts, 'statutory.HEALTH.care_exempt', false) !== true;\nconst share = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_employee_share', ctx.lookup.employee_share)) : ctx.lookup.employee_share;\nconst healthRate = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_health_rate_percent', 0)) : ctx.lookup.prefecture_rate_percent[region];\nlet careRate = 0;\nif (nursing) careRate = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_care_rate_percent', 0)) : ctx.lookup.nursing_percent;\nconst rate = healthRate + careRate;\n// 健康保険法 arts.41–43: until the grade is recorded it follows the month's pay, in kind too (art.46), less a backdated raise's difference.\nconst elected = get(facts, 'statutory.HEALTH.standard_monthly_remuneration', null);\nconst base = elected !== null ? Number(elected) : bracket(round(ctx.subtotals.ORDINARY_WAGES + Number(get(ctx.subject.employment.terms, 'allowances.REMUNERATION_IN_KIND.amount', 0)) - ctx.back_pay.ORDINARY_WAGES, 1000, 'DOWN'), ctx.lookup.remuneration_grades);\nconst total = base * rate / 100 * Number(get(facts, 'statutory.HEALTH.apportionment_ratio', 1));\n// 保険料調整制度: a company that uses it bears more of a short-time worker's premium, for 24 months in full and 12 at half.\nconst since = get(ctx.subject.employer.statutory_parameters, 'short_time_relief_from', null);\nconst months = since === null || since > ctx.run.salary_coverage.from ? 36 : calendar_completed_months(since, ctx.run.salary_coverage.from);\nconst weekly = ctx.lookup.standard_weekly_hours;\nconst eased = months < 36 && Number(get(ctx.subject.employment.terms, 'normal_hours_per_week', weekly)) < weekly * 0.75;\nconst relief = eased ? round(base * healthRate / 100 * Number(get(facts, 'statutory.HEALTH.apportionment_ratio', 1)) * bracket(base, ctx.lookup.short_time_relief) * (months < 24 ? 1 : 0.5), 1, 'HALF_UP') : 0;\nreturn round(total, 1, 'DOWN') - round(total * share - 0.0001, 1, 'HALF_UP') + relief;",
 					"references": [
 						{
 							"title": "健康保険法",
 							"locator": "40条、41〜43条、45条、156条、160条、161条、167条",
 							"url": "https://www.kyoukaikenpo.or.jp/about/business/insurance_rate/",
 							"quote": "標準報酬月額 grades 1–50, 58,000–1,390,000; 標準賞与額: the bonus with fractions under 1,000 yen dropped, at most 5,730,000 in a fiscal year.",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "日本年金機構: 随時改定（月額変更届）",
+							"locator": "さかのぼって昇給があり、昇給差額が支給された場合",
+							"url": "https://www.nenkin.go.jp/service/kounen/hokenryo/hoshu/20150515-02.html",
+							"quote": "Where a backdated raise's difference is paid, the month that pays it is the month of change, and the three months' average leaves the difference out.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -1817,8 +1897,8 @@
 						"below_zero": "REFUND"
 					},
 					"eligibility": "const category = ['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', '')) ? 'NONE' : get(ctx.subject.employment.terms, 'statutory_work_category', 'NONE');\nconst facts = ctx.subject.employment.statutory_parameters;\n// 高齢者医療確保法 arts.50, 52: cover ends on the 75th birthday itself, not its eve (the pension and care ages).\nconst age = age_on(get(ctx.subject.employment, 'payroll.date_of_birth', ''), ctx.run.salary_coverage.to);\nif (!['SOCIAL_AND_EMPLOYMENT', 'SOCIAL_ONLY'].includes(category)) return false;\nif (get(facts, 'statutory.HEALTH.social_security_agreement_exempt', false) === true) return false;\nif (!(age < ctx.lookup.health_maximum_age_years)) return false;\nconst end = get(ctx.subject.employment, 'effective_range.to', null);\n// 健康保険法 art.156(3), 厚生年金保険法 art.19(1): cover is lost the day after the exit, and that month is not charged.\nconst sameMonthExit = end != null && String(get(ctx.subject.employment, 'effective_range.from', '')).slice(0, 7) === String(end).slice(0, 7);\nif (end != null && !(end >= ctx.run.salary_coverage.to) && !sameMonthExit) return false;\nif (get(ctx.subject.employment.statutory_parameters, 'statutory.HEALTH.bonus_as_remuneration', false) === true) return false;\n// 健康保険法 arts.159, 159の3: a month free of the premium frees a bonus as well, but a childcare leave of a month or less does not: last month was still charged then.\nif (get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && !Object.hasOwn(ctx.statutory, 'HEALTH')) {\n\tconst last = ctx.leave.toSorted((a, b) => (a.date < b.date ? -1 : 1)).at(-1);\n\tconst lastMonth = add_months(String(ctx.run.pay_date).slice(0, 7) + '-01', -1).slice(0, 7);\n\tif (ctx.lookup.premium_free_leave.maternity.includes(get(last ?? {}, 'code', ''))) return false;\n\tif (!Object.hasOwn(get(ctx.balances, 'month', {}), lastMonth + '.HEALTH.employee')) return false;\n}\nreturn get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0) !== 0;",
-					"employee_amount": "const facts = ctx.subject.employment.statutory_parameters;\nconst region = get(facts, 'insured_office_region', get(ctx.subject.employer.statutory_parameters, 'region', ''));\nconst society = get(ctx.subject.employer.statutory_parameters, 'health_insurer', 'KYOKAI') === 'SOCIETY';\nconst age = age_on(get(ctx.subject.employment, 'payroll.date_of_birth', ''), add_days(ctx.run.salary_coverage.to, 1));\nconst nursing = age >= ctx.lookup.nursing_minimum_age_years && age < ctx.lookup.nursing_maximum_age_years && get(facts, 'statutory.HEALTH.care_exempt', false) !== true;\nconst share = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_employee_share', ctx.lookup.employee_share)) : ctx.lookup.employee_share;\nconst healthRate = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_health_rate_percent', 0)) : ctx.lookup.prefecture_rate_percent[region];\nlet careRate = 0;\nif (nursing) careRate = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_care_rate_percent', 0)) : ctx.lookup.nursing_percent;\nconst rate = healthRate + careRate;\nconst month = get(ctx.balances, 'month', {});\nconst heldIn = (paid, code) => (Object.hasOwn(month, paid + '.' + code) ? Number(month[paid + '.' + code]) : 0);\nconst paidMonth = String(ctx.run.pay_date).slice(0, 7);\n// 健康保険法 art.45: the ceiling runs April to March, on each month's bonus to the thousand.\nconst paidIn = Number(paidMonth.slice(5, 7));\nconst april = String(Number(paidMonth.slice(0, 4)) - (paidIn < 4 ? 1 : 0)) + '-04';\nlet prior = 0;\nfor (let paid = april; paid < paidMonth; paid = add_months(paid + '-01', 1).slice(0, 7)) {\n\tprior += round(heldIn(paid, 'ADDITIONAL_WAGES') - heldIn(paid, 'ORDINARY_WAGES'), 1000, 'DOWN');\n}\nconst remaining = Math.max(0, ctx.lookup.annual_bonus_salary_ceiling - prior);\n// 健康保険法 art.45: every bonus paid in the month together, to the thousand.\nconst earlier = heldIn(paidMonth, 'ADDITIONAL_WAGES') - heldIn(paidMonth, 'ORDINARY_WAGES');\nconst now = get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0);\n// The employee share: 50 sen or less is dropped, above 50 sen rounds up (通貨の単位及び貨幣の発行等に関する法律 art.3).\nconst owed = (bonus) => round(Math.min(round(bonus, 1000, 'DOWN'), remaining) * rate / 100 * share - 0.0001, 1, 'HALF_UP');\nreturn owed(earlier + now) - owed(earlier);",
-					"employer_amount": "const facts = ctx.subject.employment.statutory_parameters;\nconst region = get(facts, 'insured_office_region', get(ctx.subject.employer.statutory_parameters, 'region', ''));\nconst society = get(ctx.subject.employer.statutory_parameters, 'health_insurer', 'KYOKAI') === 'SOCIETY';\nconst age = age_on(get(ctx.subject.employment, 'payroll.date_of_birth', ''), add_days(ctx.run.salary_coverage.to, 1));\nconst nursing = age >= ctx.lookup.nursing_minimum_age_years && age < ctx.lookup.nursing_maximum_age_years && get(facts, 'statutory.HEALTH.care_exempt', false) !== true;\nconst share = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_employee_share', ctx.lookup.employee_share)) : ctx.lookup.employee_share;\nconst healthRate = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_health_rate_percent', 0)) : ctx.lookup.prefecture_rate_percent[region];\nlet careRate = 0;\nif (nursing) careRate = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_care_rate_percent', 0)) : ctx.lookup.nursing_percent;\nconst rate = healthRate + careRate;\nconst month = get(ctx.balances, 'month', {});\nconst heldIn = (paid, code) => (Object.hasOwn(month, paid + '.' + code) ? Number(month[paid + '.' + code]) : 0);\nconst paidMonth = String(ctx.run.pay_date).slice(0, 7);\n// 健康保険法 art.45: the ceiling runs April to March, on each month's bonus to the thousand.\nconst paidIn = Number(paidMonth.slice(5, 7));\nconst april = String(Number(paidMonth.slice(0, 4)) - (paidIn < 4 ? 1 : 0)) + '-04';\nlet prior = 0;\nfor (let paid = april; paid < paidMonth; paid = add_months(paid + '-01', 1).slice(0, 7)) {\n\tprior += round(heldIn(paid, 'ADDITIONAL_WAGES') - heldIn(paid, 'ORDINARY_WAGES'), 1000, 'DOWN');\n}\nconst remaining = Math.max(0, ctx.lookup.annual_bonus_salary_ceiling - prior);\n// 健康保険法 art.45: every bonus paid in the month together, to the thousand.\nconst earlier = heldIn(paidMonth, 'ADDITIONAL_WAGES') - heldIn(paidMonth, 'ORDINARY_WAGES');\nconst now = get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0);\nconst owed = (bonus) => {\n\tconst total = Math.min(round(bonus, 1000, 'DOWN'), remaining) * rate / 100;\n\treturn round(total, 1, 'DOWN') - round(total * share - 0.0001, 1, 'HALF_UP');\n};\nreturn Math.max(0, owed(earlier + now) - owed(earlier));",
+					"employee_amount": "const facts = ctx.subject.employment.statutory_parameters;\nconst region = get(facts, 'insured_office_region', get(ctx.subject.employer.statutory_parameters, 'region', ''));\nconst society = get(ctx.subject.employer.statutory_parameters, 'society_health_rate_percent', null) !== null;\nconst age = age_on(get(ctx.subject.employment, 'payroll.date_of_birth', ''), add_days(ctx.run.salary_coverage.to, 1));\nconst nursing = age >= ctx.lookup.nursing_minimum_age_years && age < ctx.lookup.nursing_maximum_age_years && get(facts, 'statutory.HEALTH.care_exempt', false) !== true;\nconst share = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_employee_share', ctx.lookup.employee_share)) : ctx.lookup.employee_share;\nconst healthRate = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_health_rate_percent', 0)) : ctx.lookup.prefecture_rate_percent[region];\nlet careRate = 0;\nif (nursing) careRate = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_care_rate_percent', 0)) : ctx.lookup.nursing_percent;\nconst rate = healthRate + careRate;\nconst month = get(ctx.balances, 'month', {});\nconst heldIn = (paid, code) => (Object.hasOwn(month, paid + '.' + code) ? Number(month[paid + '.' + code]) : 0);\nconst paidMonth = String(ctx.run.pay_date).slice(0, 7);\n// 健康保険法 art.45: the ceiling runs April to March, on each month's bonus to the thousand.\nconst paidIn = Number(paidMonth.slice(5, 7));\nconst april = String(Number(paidMonth.slice(0, 4)) - (paidIn < 4 ? 1 : 0)) + '-04';\nlet prior = 0;\nfor (let paid = april; paid < paidMonth; paid = add_months(paid + '-01', 1).slice(0, 7)) {\n\tprior += round(heldIn(paid, 'ADDITIONAL_WAGES') - heldIn(paid, 'ORDINARY_WAGES'), 1000, 'DOWN');\n}\nconst remaining = Math.max(0, ctx.lookup.annual_bonus_salary_ceiling - prior);\n// 健康保険法 art.45: every bonus paid in the month together, to the thousand.\nconst earlier = heldIn(paidMonth, 'ADDITIONAL_WAGES') - heldIn(paidMonth, 'ORDINARY_WAGES');\nconst now = get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0);\n// The employee share: 50 sen or less is dropped, above 50 sen rounds up (通貨の単位及び貨幣の発行等に関する法律 art.3).\nconst owed = (bonus) => round(Math.min(round(bonus, 1000, 'DOWN'), remaining) * rate / 100 * share - 0.0001, 1, 'HALF_UP');\nreturn owed(earlier + now) - owed(earlier);",
+					"employer_amount": "const facts = ctx.subject.employment.statutory_parameters;\nconst region = get(facts, 'insured_office_region', get(ctx.subject.employer.statutory_parameters, 'region', ''));\nconst society = get(ctx.subject.employer.statutory_parameters, 'society_health_rate_percent', null) !== null;\nconst age = age_on(get(ctx.subject.employment, 'payroll.date_of_birth', ''), add_days(ctx.run.salary_coverage.to, 1));\nconst nursing = age >= ctx.lookup.nursing_minimum_age_years && age < ctx.lookup.nursing_maximum_age_years && get(facts, 'statutory.HEALTH.care_exempt', false) !== true;\nconst share = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_employee_share', ctx.lookup.employee_share)) : ctx.lookup.employee_share;\nconst healthRate = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_health_rate_percent', 0)) : ctx.lookup.prefecture_rate_percent[region];\nlet careRate = 0;\nif (nursing) careRate = society ? Number(get(ctx.subject.employer.statutory_parameters, 'society_care_rate_percent', 0)) : ctx.lookup.nursing_percent;\nconst rate = healthRate + careRate;\nconst month = get(ctx.balances, 'month', {});\nconst heldIn = (paid, code) => (Object.hasOwn(month, paid + '.' + code) ? Number(month[paid + '.' + code]) : 0);\nconst paidMonth = String(ctx.run.pay_date).slice(0, 7);\n// 健康保険法 art.45: the ceiling runs April to March, on each month's bonus to the thousand.\nconst paidIn = Number(paidMonth.slice(5, 7));\nconst april = String(Number(paidMonth.slice(0, 4)) - (paidIn < 4 ? 1 : 0)) + '-04';\nlet prior = 0;\nfor (let paid = april; paid < paidMonth; paid = add_months(paid + '-01', 1).slice(0, 7)) {\n\tprior += round(heldIn(paid, 'ADDITIONAL_WAGES') - heldIn(paid, 'ORDINARY_WAGES'), 1000, 'DOWN');\n}\nconst remaining = Math.max(0, ctx.lookup.annual_bonus_salary_ceiling - prior);\n// 健康保険法 art.45: every bonus paid in the month together, to the thousand.\nconst earlier = heldIn(paidMonth, 'ADDITIONAL_WAGES') - heldIn(paidMonth, 'ORDINARY_WAGES');\nconst now = get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0);\nconst owed = (bonus) => {\n\tconst total = Math.min(round(bonus, 1000, 'DOWN'), remaining) * rate / 100;\n\treturn round(total, 1, 'DOWN') - round(total * share - 0.0001, 1, 'HALF_UP');\n};\nreturn Math.max(0, owed(earlier + now) - owed(earlier));",
 					"references": [
 						{
 							"title": "健康保険法",
@@ -1845,8 +1925,8 @@
 					"employer_cost_subtotal": "NET",
 					"lookup": {},
 					"eligibility": "// The monthly premium goes with the salary: an off-cycle run pays none, and the bonus rows carry what it pays.\nif (get(ctx.run, 'kind', '') === 'OFF_CYCLE') return false;\nconst category = ['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', '')) ? 'NONE' : get(ctx.subject.employment.terms, 'statutory_work_category', 'NONE');\nconst exempt = get(ctx.subject.employment.statutory_parameters, 'statutory.PENSION.social_security_agreement_exempt', false) === true;\nconst age = age_on(get(ctx.subject.employment, 'payroll.date_of_birth', ''), add_days(ctx.run.salary_coverage.to, 1));\nif (!['SOCIAL_AND_EMPLOYMENT', 'SOCIAL_ONLY'].includes(category)) return false;\nif (exempt) return false;\nif (!(age < ctx.lookup.pension_maximum_age_years)) return false;\nconst end = get(ctx.subject.employment, 'effective_range.to', null);\n// 健康保険法 art.156(3), 厚生年金保険法 art.19(1): cover is lost the day after the exit, and that month is not charged.\n// 健保法 art.156(3) proviso / 厚年法 art.19(2): charge 1 month on same-month hire & exit (同月得喪).\nconst sameMonthExit = end != null && String(get(ctx.subject.employment, 'effective_range.from', '')).slice(0, 7) === String(end).slice(0, 7);\nif (end != null && end < ctx.run.salary_coverage.to && !sameMonthExit) return false;\n// 厚生年金保険法 arts.81の2, 81の2の2: a month that ends in maternity or childcare leave is free, and one that 14 days of a childcare leave begin and end in.\nconst leaves = ctx.lookup.premium_free_leave;\nconst rests = get(ctx.subject.employer, 'payment_schedule.non_working_weekdays', [0, 6]);\nconst lastMonth = add_months(String(ctx.run.pay_date).slice(0, 7) + '-01', -1).slice(0, 7);\n// a leave the month opens in began earlier when last month was free as well\nlet begun = Object.hasOwn(get(ctx.balances, 'month', {}), lastMonth + '.PENSION.employee');\nlet away = false;\nlet childcare = 0;\nlet resting = 0;\nfor (let date = ctx.run.salary_coverage.from; date <= ctx.run.salary_coverage.to; date = add_days(date, 1)) {\n\tconst code = get(first(ctx.leave.filter((slot) => slot.date === date)) ?? {}, 'code', '');\n\tconst day = ctx.work.days.find((row) => row.date === date);\n\t// no leave is filed on a rest day: one inside a leave is part of it\n\tconst rest = code === '' && (day == null ? rests.includes(weekday(date)) : day.day_type !== 'WORK');\n\tif (leaves.childcare.includes(code)) {\n\t\tchildcare += 1 + (away ? resting : 0);\n\t\taway = true;\n\t\tresting = 0;\n\t} else if (leaves.maternity.includes(code)) {\n\t\taway = true;\n\t\tresting = 0;\n\t} else if (rest) resting += 1;\n\telse {\n\t\tif (childcare === 0) begun = true;\n\t\taway = false;\n\t\tresting = 0;\n\t}\n}\n// a month with no paid day at all ends in the leave taken last, whatever holidays close it\nconst last = ctx.leave.toSorted((a, b) => (a.date < b.date ? -1 : 1)).at(-1);\nif (last != null && get(ctx.subtotals, 'PAID_BASIC', 0) === 0 && [...leaves.maternity, ...leaves.childcare].includes(last.code)) away = true;\nreturn !away && !(begun && childcare >= ctx.lookup.childcare_free_days);",
-					"employee_amount": "const facts = ctx.subject.employment.statutory_parameters;\nconst elected = get(facts, 'statutory.HEALTH.standard_monthly_remuneration', null);\nconst grade = elected !== null ? Number(elected) : bracket(round(get(ctx.subtotals, 'ORDINARY_WAGES', 0), 1000, 'DOWN'), ctx.lookup.remuneration_grades);\nconst base = clamp(grade, ctx.lookup.pension_minimum_grade, ctx.lookup.pension_maximum_grade);\nconst total = base * ctx.lookup.pension_rate * Number(get(facts, 'statutory.PENSION.apportionment_ratio', 1));\n// 保険料調整制度: a company that uses it bears more of a short-time worker's premium, for 24 months in full and 12 at half.\nconst since = get(ctx.subject.employer.statutory_parameters, 'short_time_relief_from', null);\nconst months = since === null || since > ctx.run.salary_coverage.from ? 36 : calendar_completed_months(since, ctx.run.salary_coverage.from);\nconst weekly = ctx.lookup.standard_weekly_hours;\nconst eased = months < 36 && Number(get(ctx.subject.employment.terms, 'normal_hours_per_week', weekly)) < weekly * 0.75;\nconst relief = eased ? round(base * ctx.lookup.pension_rate * Number(get(facts, 'statutory.PENSION.apportionment_ratio', 1)) * bracket(base, ctx.lookup.short_time_relief) * (months < 24 ? 1 : 0.5), 1, 'HALF_UP') : 0;\n// The employee share: 50 sen or less is dropped, above 50 sen rounds up (通貨の単位及び貨幣の発行等に関する法律 art.3).\nreturn round(total * ctx.lookup.employee_share - 0.0001, 1, 'HALF_UP') - relief;",
-					"employer_amount": "// 厚生年金保険法 9条、14条5項、19条1項、20条、24条の4、81条4項、82条、84条: employer statutory calculation.\nconst facts = ctx.subject.employment.statutory_parameters;\nconst elected = get(facts, 'statutory.HEALTH.standard_monthly_remuneration', null);\nconst grade = elected !== null ? Number(elected) : bracket(round(get(ctx.subtotals, 'ORDINARY_WAGES', 0), 1000, 'DOWN'), ctx.lookup.remuneration_grades);\nconst base = clamp(grade, ctx.lookup.pension_minimum_grade, ctx.lookup.pension_maximum_grade);\nconst total = base * ctx.lookup.pension_rate * Number(get(facts, 'statutory.PENSION.apportionment_ratio', 1));\n// 保険料調整制度: a company that uses it bears more of a short-time worker's premium, for 24 months in full and 12 at half.\nconst since = get(ctx.subject.employer.statutory_parameters, 'short_time_relief_from', null);\nconst months = since === null || since > ctx.run.salary_coverage.from ? 36 : calendar_completed_months(since, ctx.run.salary_coverage.from);\nconst weekly = ctx.lookup.standard_weekly_hours;\nconst eased = months < 36 && Number(get(ctx.subject.employment.terms, 'normal_hours_per_week', weekly)) < weekly * 0.75;\nconst relief = eased ? round(base * ctx.lookup.pension_rate * Number(get(facts, 'statutory.PENSION.apportionment_ratio', 1)) * bracket(base, ctx.lookup.short_time_relief) * (months < 24 ? 1 : 0.5), 1, 'HALF_UP') : 0;\nreturn round(total, 1, 'DOWN') - round(total * ctx.lookup.employee_share - 0.0001, 1, 'HALF_UP') + relief;",
+					"employee_amount": "const facts = ctx.subject.employment.statutory_parameters;\n// 健康保険法 arts.41–43: until the grade is recorded it follows the month's pay, in kind too (art.46), less a backdated raise's difference.\nconst elected = get(facts, 'statutory.HEALTH.standard_monthly_remuneration', null);\nconst grade = elected !== null ? Number(elected) : bracket(round(ctx.subtotals.ORDINARY_WAGES + Number(get(ctx.subject.employment.terms, 'allowances.REMUNERATION_IN_KIND.amount', 0)) - ctx.back_pay.ORDINARY_WAGES, 1000, 'DOWN'), ctx.lookup.remuneration_grades);\nconst base = clamp(grade, ctx.lookup.pension_minimum_grade, ctx.lookup.pension_maximum_grade);\nconst total = base * ctx.lookup.pension_rate * Number(get(facts, 'statutory.HEALTH.apportionment_ratio', 1));\n// 保険料調整制度: a company that uses it bears more of a short-time worker's premium, for 24 months in full and 12 at half.\nconst since = get(ctx.subject.employer.statutory_parameters, 'short_time_relief_from', null);\nconst months = since === null || since > ctx.run.salary_coverage.from ? 36 : calendar_completed_months(since, ctx.run.salary_coverage.from);\nconst weekly = ctx.lookup.standard_weekly_hours;\nconst eased = months < 36 && Number(get(ctx.subject.employment.terms, 'normal_hours_per_week', weekly)) < weekly * 0.75;\nconst relief = eased ? round(base * ctx.lookup.pension_rate * Number(get(facts, 'statutory.HEALTH.apportionment_ratio', 1)) * bracket(base, ctx.lookup.short_time_relief) * (months < 24 ? 1 : 0.5), 1, 'HALF_UP') : 0;\n// The employee share: 50 sen or less is dropped, above 50 sen rounds up (通貨の単位及び貨幣の発行等に関する法律 art.3).\nreturn round(total * ctx.lookup.employee_share - 0.0001, 1, 'HALF_UP') - relief;",
+					"employer_amount": "// 厚生年金保険法 9条、14条5項、19条1項、20条、24条の4、81条4項、82条、84条: employer statutory calculation.\nconst facts = ctx.subject.employment.statutory_parameters;\n// 健康保険法 arts.41–43: until the grade is recorded it follows the month's pay, in kind too (art.46), less a backdated raise's difference.\nconst elected = get(facts, 'statutory.HEALTH.standard_monthly_remuneration', null);\nconst grade = elected !== null ? Number(elected) : bracket(round(ctx.subtotals.ORDINARY_WAGES + Number(get(ctx.subject.employment.terms, 'allowances.REMUNERATION_IN_KIND.amount', 0)) - ctx.back_pay.ORDINARY_WAGES, 1000, 'DOWN'), ctx.lookup.remuneration_grades);\nconst base = clamp(grade, ctx.lookup.pension_minimum_grade, ctx.lookup.pension_maximum_grade);\nconst total = base * ctx.lookup.pension_rate * Number(get(facts, 'statutory.HEALTH.apportionment_ratio', 1));\n// 保険料調整制度: a company that uses it bears more of a short-time worker's premium, for 24 months in full and 12 at half.\nconst since = get(ctx.subject.employer.statutory_parameters, 'short_time_relief_from', null);\nconst months = since === null || since > ctx.run.salary_coverage.from ? 36 : calendar_completed_months(since, ctx.run.salary_coverage.from);\nconst weekly = ctx.lookup.standard_weekly_hours;\nconst eased = months < 36 && Number(get(ctx.subject.employment.terms, 'normal_hours_per_week', weekly)) < weekly * 0.75;\nconst relief = eased ? round(base * ctx.lookup.pension_rate * Number(get(facts, 'statutory.HEALTH.apportionment_ratio', 1)) * bracket(base, ctx.lookup.short_time_relief) * (months < 24 ? 1 : 0.5), 1, 'HALF_UP') : 0;\nreturn round(total, 1, 'DOWN') - round(total * ctx.lookup.employee_share - 0.0001, 1, 'HALF_UP') + relief;",
 					"references": [
 						{
 							"title": "厚生年金保険法",
@@ -1899,7 +1979,7 @@
 					},
 					"eligibility": "// 子ども・子育て支援法 art.70: on the monthly remuneration and the bonus the pension premium is charged on.\nreturn Object.hasOwn(ctx.statutory, 'PENSION') || Object.hasOwn(ctx.statutory, 'PENSION_BONUS');",
 					"employee_amount": "return 0;",
-					"employer_amount": "const facts = ctx.subject.employment.statutory_parameters;\nconst elected = get(facts, 'statutory.HEALTH.standard_monthly_remuneration', null);\nconst grade = elected !== null ? Number(elected) : bracket(round(get(ctx.subtotals, 'ORDINARY_WAGES', 0), 1000, 'DOWN'), ctx.lookup.remuneration_grades);\nconst base = !Object.hasOwn(ctx.statutory, 'PENSION') ? 0 : clamp(grade, ctx.lookup.pension_minimum_grade, ctx.lookup.pension_maximum_grade);\nconst month = get(ctx.balances, 'month', {});\nconst heldIn = (code) => {\n\tconst key = String(ctx.run.pay_date).slice(0, 7) + '.' + code;\n\treturn Object.hasOwn(month, key) ? Number(month[key]) : 0;\n};\nconst earlier = heldIn('ADDITIONAL_WAGES') - heldIn('ORDINARY_WAGES');\nconst paid = get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0);\n// 厚生年金保険法 art.24の4: the ceiling takes every bonus paid in the month together.\nconst capped = (bonus) => Math.min(round(bonus, 1000, 'DOWN'), ctx.lookup.bonus_salary_ceiling);\nconst bonus = !Object.hasOwn(ctx.statutory, 'PENSION_BONUS') ? 0 : capped(earlier + paid) - capped(earlier);\nreturn Math.max(0, round((base + bonus) * ctx.lookup.employer_rate, 1, 'DOWN'));",
+					"employer_amount": "const facts = ctx.subject.employment.statutory_parameters;\n// 健康保険法 arts.41–43: until the grade is recorded it follows the month's pay, in kind too (art.46), less a backdated raise's difference.\nconst elected = get(facts, 'statutory.HEALTH.standard_monthly_remuneration', null);\nconst grade = elected !== null ? Number(elected) : bracket(round(ctx.subtotals.ORDINARY_WAGES + Number(get(ctx.subject.employment.terms, 'allowances.REMUNERATION_IN_KIND.amount', 0)) - ctx.back_pay.ORDINARY_WAGES, 1000, 'DOWN'), ctx.lookup.remuneration_grades);\nconst base = !Object.hasOwn(ctx.statutory, 'PENSION') ? 0 : clamp(grade, ctx.lookup.pension_minimum_grade, ctx.lookup.pension_maximum_grade);\nconst month = get(ctx.balances, 'month', {});\nconst heldIn = (code) => {\n\tconst key = String(ctx.run.pay_date).slice(0, 7) + '.' + code;\n\treturn Object.hasOwn(month, key) ? Number(month[key]) : 0;\n};\nconst earlier = heldIn('ADDITIONAL_WAGES') - heldIn('ORDINARY_WAGES');\nconst paid = get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0);\n// 厚生年金保険法 art.24の4: the ceiling takes every bonus paid in the month together.\nconst capped = (bonus) => Math.min(round(bonus, 1000, 'DOWN'), ctx.lookup.bonus_salary_ceiling);\nconst bonus = !Object.hasOwn(ctx.statutory, 'PENSION_BONUS') ? 0 : capped(earlier + paid) - capped(earlier);\nreturn Math.max(0, round((base + bonus) * ctx.lookup.employer_rate, 1, 'DOWN'));",
 					"references": [
 						{
 							"title": "子ども・子育て支援法; 子ども・子育て支援法施行令",
@@ -4412,8 +4492,8 @@
 						],
 						"below_zero": "REFUND"
 					},
-					"eligibility": "// 所得税法; 復興財源確保法 所得税法183条、185条、186条; 復興財源確保法28〜31条: Employee income tax withheld for the pay period.\nconst residency = get(ctx.subject.employment.terms, 'residency_status', 'RESIDENT');\n// a fee bears FEE_TAX\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', '')) || get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) === 0) return false;\nif (get(ctx.subject.employment.statutory_parameters, 'statutory.INCOME_TAX.treaty_exempt', false) === true) return false;\nreturn residency !== '';",
-					"employee_amount": "const pick = (rows, value) => {\n\tfor (const row of rows) if (row.up_to == null || value <= row.up_to) return row;\n\treturn rows[rows.length - 1];\n};\nconst facts = ctx.subject.employment.statutory_parameters;\nconst terms = ctx.subject.employment.terms;\nconst elections = get(facts, 'statutory.INCOME_TAX', {});\nif (get(elections, 'treaty_exempt', false) === true) return 0;\n// 所得税法 art.9(1)(v), 所得税基本通達 28-1: pay in NON_TAXABLE_PAY, above BASIC, is outside the base.\nconst month = get(ctx.balances, 'month', {});\nconst paidMonth = String(ctx.run.pay_date).slice(0, 7);\nconst heldIn = (paid, code) => (Object.hasOwn(month, paid + '.' + code) ? Number(month[paid + '.' + code]) : 0);\n// 労働基準法 art.24(2): each wage month stands alone, so a whole-month salary already in this pay month is another wage month's or another employer's.\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth = String(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn(paidMonth, 'BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(paidMonth, code));\n// 所得税法 art.185(1)(i): the table reads the month's pay, so a later payment in the month reads it on the total and withholds the difference. Art.190 settles the year.\nconst exempt = get(ctx.subtotals, 'NON_TAXABLE_PAY', 0) - get(ctx.subtotals, 'PAID_BASIC', 0) + Math.max(0, before('NON_TAXABLE_PAY') - before('PAID_BASIC'));\nconst ordinary = get(ctx.subtotals, 'ORDINARY_WAGES', 0) + before('ORDINARY_WAGES');\nconst salary = ordinary - exempt;\nconst bonus = get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) + before('ADDITIONAL_WAGES') - ordinary;\nif (get(terms, 'residency_status', 'RESIDENT') === 'NON_RESIDENT') return round((salary + bonus) * ctx.lookup.nonresident_rate, 1, 'DOWN') - before('INCOME_TAX.employee');\nconst declared = get(elections, 'dependency_declaration_filed', false) === true;\nconst dependants = Number(get(elections, 'withholding_dependants', 0));\nconst social = (code) => get(ctx.statutory, code + '.employee', 0) + before(code + '.employee');\nconst salaryCodes = ['HEALTH', 'PENSION', 'EI', 'CHILD_SUPPORT', 'DC_PREMIUM'];\n// 所得税法 art.74: the premiums the month's pay owes, so a recovery's overcharge stays out.\nconst kind = get(ctx.subject.employer.statutory_parameters, 'ei_industry_class', 'GENERAL');\n// The employee share: 50 sen or less is dropped, above 50 sen rounds up (通貨の単位及び貨幣の発行等に関する法律 art.3).\nconst owedEi = round(ordinary * ctx.lookup.employee_rate[kind] - 0.0001, 1, 'HALF_UP');\nconst salarySocial = sum(['HEALTH', 'PENSION', 'CHILD_SUPPORT', 'DC_PREMIUM'].map(social)) + Math.min(social('EI'), owedEi);\nconst bonusSocial = sum(['HEALTH_BONUS', 'PENSION_BONUS', 'EI_BONUS', 'CHILD_SUPPORT_BONUS'].map(social));\n// 甲欄 by the 電算機計算の特例 (平成24年財務省告示第116号).\nconst ko = (net) => {\n\tconst deduction = pick(ctx.lookup.salary_income_deduction, net);\n\tconst basic = pick(ctx.lookup.basic_deduction, net);\n\tconst taxable = net - round(net * deduction.rate + deduction.offset, 1, 'UP') - (net * basic.rate + basic.offset) - ctx.lookup.dependant_monthly_deduction * dependants;\n\tif (taxable <= 0) return 0;\n\tconst band = pick(ctx.lookup.monthly_tax, taxable);\n\treturn round(taxable * band.rate + band.offset, ctx.lookup.ten_units, 'HALF_UP');\n};\n// 乙欄 and 丙欄: under the first row a share, then the table, then a fixed sum plus a rate on the excess.\nconst banded = (amount, table, excess) => {\n\t// 月額表/日額表 excess rows are inclusive at exact threshold (amount >= row.from).\n\tconst top = excess.filter((row) => amount >= row.from).at(-1);\n\tif (top != null) return round(top.base + (amount - top.from) * top.rate, 1, 'DOWN');\n\treturn bracket(amount, table);\n};\nconst otsu = (net) => {\n\tconst amount = round(net, 1, 'DOWN');\n\t// 月額表 備考2: secondary dependants deduction (1,610 yen/dependant) applies even below otsu_small_salary_ceiling.\n\tconst rawTax = amount < ctx.lookup.otsu_small_salary_ceiling\n\t\t? round(amount * ctx.lookup.otsu_small_salary_rate, 1, 'DOWN')\n\t\t: banded(amount, ctx.lookup.otsu_monthly_tax, ctx.lookup.otsu_excess);\n\treturn Math.max(0, rawTax - Number(get(elections, 'secondary_dependants', 0)) * ctx.lookup.otsu_dependant_deduction);\n};\nconst table = (net) => {\n\tif (net <= 0) return 0;\n\treturn declared ? ko(net) : otsu(net);\n};\nconst salaryTax = () => {\n\tif (salary <= 0) return 0;\n\tif (get(facts, 'daily_wage_earner', false) !== true) return table(salary - salarySocial);\n\t// 所得税法 art.185(1)(iii): 日雇 pay is taxed day by day on the 丙欄.\n\tconst worked = get(ctx, 'work.days', []).filter((day) => get(day, 'worked', false) === true).length;\n\tconst rate = Number(get(terms, 'rate.amount', 0));\n\tconst days = get(terms, 'rate.unit', '') === 'DAILY' && rate > 0 ? round(salary / rate, 1, 'UP') : Math.max(worked, 1);\n\tconst perDay = round((salary - salarySocial) / days, 1, 'DOWN');\n\tif (perDay <= 0) return 0;\n\treturn days * banded(perDay, ctx.lookup.hei_daily_tax, ctx.lookup.hei_excess);\n};\n// 所得税法 art.186: the bonus rate turns on the previous month's pay after premiums.\nconst lastMonth = add_months(paidMonth + '-01', -1).slice(0, 7);\nconst heldLast = (code) => heldIn(lastMonth, code);\nconst prior = heldLast('ORDINARY_WAGES') - Math.max(0, heldLast('NON_TAXABLE_PAY') - heldLast('PAID_BASIC')) - sum(salaryCodes.map((code) => heldLast(code + '.employee')));\nconst bonusTax = () => {\n\tconst net = bonus - bonusSocial;\n\tif (net <= 0) return 0;\n\tif (prior > 0 && net <= prior * ctx.lookup.bonus_prior_pay_multiple) {\n\t\tconst rows = declared ? ctx.lookup.bonus_rate_ko[Math.min(dependants, ctx.lookup.bonus_rate_ko.length - 1)] : ctx.lookup.bonus_rate_otsu;\n\t\treturn round(net * bracket(round(prior, 1, 'DOWN'), rows), 1, 'DOWN');\n\t}\n\t// No prior pay, or over ten times it: the 月額表 on a sixth of the bonus, a twelfth for a period over six months.\n\tconst long = get(ctx.subtotals, 'LONG_PERIOD_BONUS', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0) > 0;\n\tconst months = long ? ctx.lookup.bonus_long_period_divisor : ctx.lookup.bonus_divisor;\n\tconst base = Math.max(0, prior);\n\treturn months * (table(round(net / months, 1, 'DOWN') + base) - table(base));\n};\nreturn round(salaryTax() + bonusTax(), 1, 'DOWN') - before('INCOME_TAX.employee');",
+					"eligibility": "// 所得税法; 復興財源確保法 所得税法183条、185条、186条; 復興財源確保法28〜31条: Employee income tax withheld for the pay period.\nconst residency = get(ctx.subject.employment.terms, 'residency_status', 'RESIDENT');\n// a fee bears FEE_TAX\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', '')) || (get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) === 0 && get(ctx.posted, 'BENEFIT.employer', 0) === 0)) return false;\nif (get(ctx.subject.employment.statutory_parameters, 'statutory.INCOME_TAX.treaty_exempt', false) === true) return false;\nreturn residency !== '';",
+					"employee_amount": "const pick = (rows, value) => {\n\tfor (const row of rows) if (row.up_to == null || value <= row.up_to) return row;\n\treturn rows[rows.length - 1];\n};\nconst facts = ctx.subject.employment.statutory_parameters;\nconst terms = ctx.subject.employment.terms;\nconst elections = get(facts, 'statutory.INCOME_TAX', {});\nif (get(elections, 'treaty_exempt', false) === true) return 0;\n// 所得税法 art.9(1)(v), 所得税基本通達 28-1: pay in NON_TAXABLE_PAY, above BASIC, is outside the base.\nconst month = get(ctx.balances, 'month', {});\nconst paidMonth = String(ctx.run.pay_date).slice(0, 7);\nconst heldIn = (paid, code) => (Object.hasOwn(month, paid + '.' + code) ? Number(month[paid + '.' + code]) : 0);\n// 労働基準法 art.24(2): each wage month stands alone, so a whole-month salary already in this pay month is another wage month's or another employer's.\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth = String(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn(paidMonth, 'BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(paidMonth, code));\n// 所得税法 art.185(1)(i): the table reads the month's pay, so a later payment in the month reads it on the total and withholds the difference. Art.190 settles the year.\nconst exempt = get(ctx.subtotals, 'NON_TAXABLE_PAY', 0) - get(ctx.subtotals, 'PAID_BASIC', 0) + Math.max(0, before('NON_TAXABLE_PAY') - before('PAID_BASIC'));\nconst ordinary = get(ctx.subtotals, 'ORDINARY_WAGES', 0) + before('ORDINARY_WAGES');\n// 所得税法 art.36(1): a benefit in kind is salary of the month, at its value. An entry is in the balances from its own day, so only a payment beside the month's run reads them.\nconst benefit = get(ctx.run, 'kind', '') === 'OFF_CYCLE' ? before('BENEFIT.employer') : get(ctx.posted, 'BENEFIT.employer', 0);\nconst salary = ordinary - exempt + benefit;\nconst bonus = get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) + before('ADDITIONAL_WAGES') - ordinary;\nif (get(terms, 'residency_status', 'RESIDENT') === 'NON_RESIDENT') return round((salary + bonus) * ctx.lookup.nonresident_rate, 1, 'DOWN') - before('INCOME_TAX.employee');\nconst declared = get(elections, 'dependency_declaration_filed', false) === true;\nconst dependants = Number(get(elections, 'withholding_dependants', 0));\nconst social = (code) => get(ctx.statutory, code + '.employee', 0) + before(code + '.employee');\nconst salaryCodes = ['HEALTH', 'PENSION', 'EI', 'CHILD_SUPPORT', 'DC_PREMIUM'];\n// 所得税法 art.74: the premiums the month's pay owes, so a recovery's overcharge stays out.\nconst kind = get(ctx.subject.employer.statutory_parameters, 'ei_industry_class', 'GENERAL');\n// The employee share: 50 sen or less is dropped, above 50 sen rounds up (通貨の単位及び貨幣の発行等に関する法律 art.3).\nconst owedEi = round(ordinary * ctx.lookup.employee_rate[kind] - 0.0001, 1, 'HALF_UP');\nconst salarySocial = sum(['HEALTH', 'PENSION', 'CHILD_SUPPORT', 'DC_PREMIUM'].map(social)) + Math.min(social('EI'), owedEi);\nconst bonusSocial = sum(['HEALTH_BONUS', 'PENSION_BONUS', 'EI_BONUS', 'CHILD_SUPPORT_BONUS'].map(social));\n// 甲欄 by the 電算機計算の特例 (平成24年財務省告示第116号).\nconst ko = (net) => {\n\tconst deduction = pick(ctx.lookup.salary_income_deduction, net);\n\tconst basic = pick(ctx.lookup.basic_deduction, net);\n\tconst taxable = net - round(net * deduction.rate + deduction.offset, 1, 'UP') - (net * basic.rate + basic.offset) - ctx.lookup.dependant_monthly_deduction * dependants;\n\tif (taxable <= 0) return 0;\n\tconst band = pick(ctx.lookup.monthly_tax, taxable);\n\treturn round(taxable * band.rate + band.offset, ctx.lookup.ten_units, 'HALF_UP');\n};\n// 乙欄 and 丙欄: under the first row a share, then the table, then a fixed sum plus a rate on the excess.\nconst banded = (amount, table, excess) => {\n\t// 月額表/日額表 excess rows are inclusive at exact threshold (amount >= row.from).\n\tconst top = excess.filter((row) => amount >= row.from).at(-1);\n\tif (top != null) return round(top.base + (amount - top.from) * top.rate, 1, 'DOWN');\n\treturn bracket(amount, table);\n};\nconst otsu = (net) => {\n\tconst amount = round(net, 1, 'DOWN');\n\t// 月額表 備考2: secondary dependants deduction (1,610 yen/dependant) applies even below otsu_small_salary_ceiling.\n\tconst rawTax = amount < ctx.lookup.otsu_small_salary_ceiling\n\t\t? round(amount * ctx.lookup.otsu_small_salary_rate, 1, 'DOWN')\n\t\t: banded(amount, ctx.lookup.otsu_monthly_tax, ctx.lookup.otsu_excess);\n\treturn Math.max(0, rawTax - Number(get(elections, 'secondary_dependants', 0)) * ctx.lookup.otsu_dependant_deduction);\n};\nconst table = (net) => {\n\tif (net <= 0) return 0;\n\treturn declared ? ko(net) : otsu(net);\n};\nconst salaryTax = () => {\n\tif (salary <= 0) return 0;\n\tif (get(facts, 'daily_wage_earner', false) !== true) return table(salary - salarySocial);\n\t// 所得税法 art.185(1)(iii): 日雇 pay is taxed day by day on the 丙欄.\n\tconst worked = get(ctx, 'work.days', []).filter((day) => get(day, 'worked', false) === true).length;\n\tconst rate = Number(get(terms, 'rate.amount', 0));\n\tconst days = get(terms, 'rate.unit', '') === 'DAILY' && rate > 0 ? round((salary - benefit) / rate, 1, 'UP') : Math.max(worked, 1);\n\tconst perDay = round((salary - salarySocial) / days, 1, 'DOWN');\n\tif (perDay <= 0) return 0;\n\treturn days * banded(perDay, ctx.lookup.hei_daily_tax, ctx.lookup.hei_excess);\n};\n// 所得税法 art.186: the bonus rate turns on the previous month's pay after premiums.\nconst lastMonth = add_months(paidMonth + '-01', -1).slice(0, 7);\nconst heldLast = (code) => heldIn(lastMonth, code);\nconst prior = heldLast('ORDINARY_WAGES') + heldLast('BENEFIT.employer') - Math.max(0, heldLast('NON_TAXABLE_PAY') - heldLast('PAID_BASIC')) - sum(salaryCodes.map((code) => heldLast(code + '.employee')));\nconst bonusTax = () => {\n\tconst net = bonus - bonusSocial;\n\tif (net <= 0) return 0;\n\tif (prior > 0 && net <= prior * ctx.lookup.bonus_prior_pay_multiple) {\n\t\tconst rows = declared ? ctx.lookup.bonus_rate_ko[Math.min(dependants, ctx.lookup.bonus_rate_ko.length - 1)] : ctx.lookup.bonus_rate_otsu;\n\t\treturn round(net * bracket(round(prior, 1, 'DOWN'), rows), 1, 'DOWN');\n\t}\n\t// No prior pay, or over ten times it: the 月額表 on a sixth of the bonus, a twelfth for a period over six months.\n\tconst long = get(ctx.subtotals, 'LONG_PERIOD_BONUS', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0) > 0;\n\tconst months = long ? ctx.lookup.bonus_long_period_divisor : ctx.lookup.bonus_divisor;\n\tconst base = Math.max(0, prior);\n\treturn months * (table(round(net / months, 1, 'DOWN') + base) - table(base));\n};\nreturn round(salaryTax() + bonusTax(), 1, 'DOWN') - before('INCOME_TAX.employee');",
 					"employer_amount": "return 0;",
 					"references": [
 						{
@@ -4421,6 +4501,13 @@
 							"locator": "所得税法183条、185条、186条; 復興財源確保法28〜31条",
 							"url": "https://www.nta.go.jp/publication/pamph/gensen/zeigakuhyo2024/data/15-16.pdf",
 							"quote": "令和7年分 月額表: 甲欄 when the 給与所得者の扶養控除等申告書 is filed with this employer (art.194), by the 電算機計算の特例 (財務大臣 告示 method for pay in 2025); without it the 乙欄, less 1,610 yen for each dependant on a 従たる給与 declaration; 日雇 pay on the 丙欄 (art.185(1)(iii)).",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "所得税基本通達",
+							"locator": "36-9(1), (3); 183~193共-5",
+							"url": "https://www.nta.go.jp/law/tsutatsu/kihon/shotoku/05/01.htm",
+							"quote": "Pay is income of its own pay day, so a corrected month is taxed in its own month; the difference of a raise agreed later and dated back is income of the day it is paid, and is taxed with that month's pay.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -4516,12 +4603,21 @@
 							}
 						],
 						"midyear_salary_limit": 1230000,
+						"income_adjustment_from": 8500000,
+						"income_adjustment_to": 10000000,
 						"below_zero": "REFUND"
 					},
-					"eligibility": "if (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', '')) || get(ctx.subject.employment.terms, 'residency_status', 'RESIDENT') !== 'RESIDENT') return false;\nconst facts = ctx.subject.employment.statutory_parameters;\nif (get(facts, 'statutory.INCOME_TAX.dependency_declaration_filed', false) !== true) return false;\n// 所得税法 art.190: the year's last pay falls in December. The balance turns over by pay date, so this reads the pay date too.\nif (ctx.run.pay_date.substring(5, 7) === '12') return true;\n// 年末調整のしかた: a leaver is adjusted at the exit on departure abroad, or with no further salary expected after a disability exit or on low pay.\nconst end = get(ctx.subject.employment, 'effective_range.to', null);\nif (end == null) return false;\nif (end < ctx.run.salary_coverage.from || end > ctx.run.salary_coverage.to) return false;\nif (get(facts, 'departure_abroad', false) === true) return true;\nif (get(facts, 'further_salary_expected_this_year', true) !== false) return false;\nif (get(facts, 'severe_disability_prevents_reemployment', false) === true) return true;\nif (get(ctx.subject.employment, 'ending.ground', '') === 'DEATH') return true;\nconst earned = (code) => get(ctx, 'balances.ytd.' + code, 0) + get(ctx.subtotals, code, 0);\nreturn earned('ADDITIONAL_WAGES') - earned('NON_TAXABLE_PAY') + earned('PAID_BASIC') <= ctx.lookup.midyear_salary_limit;",
-					"employee_amount": "const pick = (rows, value) => {\n\tfor (const row of rows) if (row.up_to == null || value <= row.up_to) return row;\n\treturn rows[rows.length - 1];\n};\nconst elections = get(ctx.subject.employment.statutory_parameters, 'statutory.YEAR_END_ADJUSTMENT', {});\nconst held = get(ctx, 'balances.statutory_contribution', {});\nconst earned = (code) => get(ctx, 'balances.ytd.' + code, 0) + get(ctx.subtotals, code, 0);\nconst paid = (code) => (Object.hasOwn(held, code + '.employee') ? held[code + '.employee'] : 0) + get(ctx.statutory, code + '.employee', 0);\n// 所得税法 art.9(1)(v): NON_TAXABLE_PAY sits above PAID_BASIC (not BASIC), so proration/ABS/NPL stay excluded.\nconst salary = earned('ADDITIONAL_WAGES') - earned('NON_TAXABLE_PAY') + earned('PAID_BASIC') + Number(get(elections, 'prior_employer_income', 0));\n// 所得税法 art.190: pay above 20,000,000 is settled on the employee's own return.\nif (salary <= 0 || salary > 20000000) return 0;\nconst band = pick(ctx.lookup.annual_salary_income_deduction, salary);\n// 所得税法 別表第五: under 6,600,000 the graduated bands apply to the lower bound of the table's 4,000-yen row.\nconst stepped = band.rate > 0 && band.rate < 1 && salary < 6600000;\nconst row = stepped ? round(salary / 4, 1000, 'DOWN') * 4 : salary;\nconst income = Math.max(0, row - round(row * band.rate + band.offset, 1, 'UP') - Number(get(elections, 'yea_income_adjustment', 0)));\nconst basic = pick(ctx.lookup.annual_basic_deduction, income + Number(get(elections, 'yea_other_income', 0)));\n// 所得税法 art.74: what was paid back was never borne, what was collected late was. Both sit alone above FINAL_PAY.\nconst social = sum(['HEALTH', 'HEALTH_BONUS', 'PENSION', 'PENSION_BONUS', 'EI', 'EI_BONUS', 'CHILD_SUPPORT', 'CHILD_SUPPORT_BONUS', 'DC_PREMIUM'].map(paid)) - (earned('SOCIAL_INSURANCE_REFUND') - earned('FINAL_PAY'));\nconst declared = sum(['prior_employer_social_insurance', 'yea_other_social_insurance', 'yea_insurance_deductions', 'yea_spouse_deduction', 'yea_specific_relative_deduction', 'yea_dependant_deduction', 'yea_personal_deductions'].map((key) => Number(get(elections, key, 0))));\n// The balance keeps each scheme apart, so resident tax never counts as income tax withheld.\nconst withheld = paid('INCOME_TAX') + paid('YEAR_END_ADJUSTMENT') + Number(get(elections, 'prior_employer_tax', 0));\nconst taxable = round(income - social - declared - basic.offset, 1000, 'DOWN');\nconst tax = pick(ctx.lookup.annual_tax, taxable);\nconst adjusted = taxable <= 0 ? 0 : Math.max(0, taxable * tax.rate + tax.offset - Number(get(elections, 'yea_housing_loan_credit', 0)));\nconst difference = round(adjusted * ctx.lookup.reconstruction_multiplier, 100, 'DOWN') - withheld;\nreturn difference;",
+					"eligibility": "if (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', '')) || get(ctx.subject.employment.terms, 'residency_status', 'RESIDENT') !== 'RESIDENT') return false;\nconst facts = ctx.subject.employment.statutory_parameters;\nif (get(facts, 'statutory.INCOME_TAX.dependency_declaration_filed', false) !== true) return false;\n// 所得税法 art.190: the year's last pay falls in December. The balance turns over by pay date, so this reads the pay date too.\nif (ctx.run.pay_date.substring(5, 7) === '12') return true;\n// 年末調整のしかた: a leaver is adjusted at the exit on departure abroad, or with no further salary expected after a disability exit or on low pay.\nconst end = get(ctx.subject.employment, 'effective_range.to', null);\nif (end == null) return false;\nif (end < ctx.run.salary_coverage.from || end > ctx.run.salary_coverage.to) return false;\nif (get(facts, 'departure_abroad', false) === true) return true;\nif (get(facts, 'further_salary_expected_this_year', true) !== false) return false;\nif (get(facts, 'severe_disability_prevents_reemployment', false) === true) return true;\nif (get(ctx.subject.employment, 'ending.ground', '') === 'DEATH') return true;\nconst earned = (code) => get(ctx, 'balances.ytd.' + code, 0) + get(ctx.subtotals, code, 0);\n// An entry is in the balances from its own day; one dated after the pay day is only in the run.\nconst held = get(ctx, 'balances.statutory_contribution', {});\nconst inBalance = (row, key) => (Object.hasOwn(row, key) ? row[key] : 0);\nconst benefit = inBalance(held, 'BENEFIT.employer') + Math.max(0, get(ctx.posted, 'BENEFIT.employer', 0) - inBalance(get(ctx.balances, 'month', {}), String(ctx.run.pay_date).slice(0, 7) + '.BENEFIT.employer'));\nreturn earned('ADDITIONAL_WAGES') - earned('NON_TAXABLE_PAY') + earned('PAID_BASIC') + benefit <= ctx.lookup.midyear_salary_limit;",
+					"employee_amount": "const pick = (rows, value) => {\n\tfor (const row of rows) if (row.up_to == null || value <= row.up_to) return row;\n\treturn rows[rows.length - 1];\n};\nconst elections = get(ctx.subject.employment.statutory_parameters, 'statutory.YEAR_END_ADJUSTMENT', {});\nconst held = get(ctx, 'balances.statutory_contribution', {});\nconst earned = (code) => get(ctx, 'balances.ytd.' + code, 0) + get(ctx.subtotals, code, 0);\nconst paid = (code) => (Object.hasOwn(held, code + '.employee') ? held[code + '.employee'] : 0) + get(ctx.statutory, code + '.employee', 0);\n// 所得税法 art.9(1)(v): NON_TAXABLE_PAY sits above PAID_BASIC (not BASIC), so proration/ABS/NPL stay excluded.\n// art.36(1): a benefit in kind is salary at its value. An entry is in the balances from its own day; one dated after the pay day is only in the run.\nconst inBalance = (row, key) => (Object.hasOwn(row, key) ? row[key] : 0);\nconst benefit = inBalance(held, 'BENEFIT.employer') + Math.max(0, get(ctx.posted, 'BENEFIT.employer', 0) - inBalance(get(ctx.balances, 'month', {}), String(ctx.run.pay_date).slice(0, 7) + '.BENEFIT.employer'));\nconst salary = earned('ADDITIONAL_WAGES') - earned('NON_TAXABLE_PAY') + earned('PAID_BASIC') + benefit + Number(get(elections, 'prior_employer_income', 0));\n// 所得税法 art.190: pay above 20,000,000 is settled on the employee's own return.\nif (salary <= 0 || salary > 20000000) return 0;\nconst band = pick(ctx.lookup.annual_salary_income_deduction, salary);\n// 所得税法 別表第五: under 6,600,000 the graduated bands apply to the lower bound of the table's 4,000-yen row.\nconst stepped = band.rate > 0 && band.rate < 1 && salary < 6600000;\nconst row = stepped ? round(salary / 4, 1000, 'DOWN') * 4 : salary;\n// 租税特別措置法 art.41の3の11(1): a tenth of the salary between the two amounts, for one who declares it.\nconst adjustment = get(elections, 'income_adjustment_declared', false) === true ? round(Math.max(0, Math.min(salary, ctx.lookup.income_adjustment_to) - ctx.lookup.income_adjustment_from) / 10, 1, 'UP') : 0;\nconst income = Math.max(0, row - round(row * band.rate + band.offset, 1, 'UP') - adjustment);\nconst basic = pick(ctx.lookup.annual_basic_deduction, income + Number(get(elections, 'yea_other_income', 0)));\n// 所得税法 art.74: what was paid back was never borne, what was collected late was. Both sit alone above FINAL_PAY.\nconst social = sum(['HEALTH', 'HEALTH_BONUS', 'PENSION', 'PENSION_BONUS', 'EI', 'EI_BONUS', 'CHILD_SUPPORT', 'CHILD_SUPPORT_BONUS', 'DC_PREMIUM'].map(paid)) - (earned('SOCIAL_INSURANCE_REFUND') - earned('FINAL_PAY'));\nconst declared = sum(['prior_employer_social_insurance', 'yea_other_social_insurance', 'yea_insurance_deductions', 'yea_spouse_deduction', 'yea_specific_relative_deduction', 'yea_dependant_deduction', 'yea_personal_deductions'].map((key) => Number(get(elections, key, 0))));\n// The balance keeps each scheme apart, so resident tax never counts as income tax withheld.\nconst withheld = paid('INCOME_TAX') + paid('YEAR_END_ADJUSTMENT') + Number(get(elections, 'prior_employer_tax', 0));\nconst taxable = round(income - social - declared - basic.offset, 1000, 'DOWN');\nconst tax = pick(ctx.lookup.annual_tax, taxable);\nconst adjusted = taxable <= 0 ? 0 : Math.max(0, taxable * tax.rate + tax.offset - Number(get(elections, 'yea_housing_loan_credit', 0)));\nconst difference = round(adjusted * ctx.lookup.reconstruction_multiplier, 100, 'DOWN') - withheld;\nreturn difference;",
 					"employer_amount": "return 0;",
 					"references": [
+						{
+							"title": "国税庁 タックスアンサー No.1411 所得金額調整控除",
+							"locator": "子ども・特別障害者等を有する者等の所得金額調整控除",
+							"url": "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/1411.htm",
+							"quote": "A tenth of the salary above 8,500,000 yen, counted to 10,000,000 and rounded up to the yen, comes off the employment income of one who files the declaration.",
+							"effective_from": "2025-12-01"
+						},
 						{
 							"title": "所得税法",
 							"locator": "190〜193条",
@@ -5240,7 +5336,7 @@
 					"lookup": {
 						"date_offset_days": 30,
 						"form": "Gensen",
-						"year_of": "PAY_DATE",
+						"year_of": "DUE_DATE",
 						"boxes": {
 							"salary": ["employment", "roster_entry", "leave_catalog_entry"],
 							"allowances": ["allowance_catalog"],
@@ -5263,6 +5359,7 @@
 							],
 							"bonus": ["BONUS", "BONUS_OVER_SIX_MONTHS"],
 							"commute": ["COMMUTER_PASS"],
+							"employer_benefits": ["BENEFIT_IN_KIND"],
 							"separate_tax": ["RETIREMENT_TAX"]
 						}
 					},
@@ -5767,14 +5864,27 @@
 							},
 							"fields": ["occurrence_key"],
 							"limit": 10000
+						},
+						"employment": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								}
+							},
+							"fields": ["engagement", "effective_range", "signed_contract_period", "terms"],
+							"limit": 10000
 						}
 					},
-					"condition": "// 障害者の雇用の促進等に関する法律 art.43(7) with 施行規則 art.8: Raises the annual disability-employment report for a bound employer in the June run.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn ctx.entry.period.substring(5, 7) === '06' && Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) >= ctx.lookup.employee_count_threshold;",
+					"condition": "// 障害者の雇用の促進等に関する法律 art.43(7) with 施行規則 art.8: Raises the annual disability-employment report for a bound employer in the June run.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nif (ctx.entry.period.substring(5, 7) !== '06') return false;\n// 常時雇用する労働者: a contract without a term, or one that reaches a year from the hire; an officer is no worker.\n// art.43(3), (8): one of 20 to 30 hours a week counts a half, one under 20 hours nothing.\nconst on = ctx.entry.salary_coverage.to;\nconst workers = ctx.reads.employment.filter((row) => row.effective_range.from <= on && get(row, 'effective_range.to', on) >= on && !['CONSULTANT', 'PAYEE'].includes(get(row, 'engagement', '')) && get(row, 'terms.work_classification', 'ORDINARY') !== 'OFFICER' && get(row, 'signed_contract_period.to', '9999-12-31') >= add_days(add_years(row.effective_range.from, 1), -1));\nconst hours = (row) => Number(get(row, 'terms.normal_hours_per_week', 0));\nconst count = sum(workers.map((row) => (hours(row) >= ctx.lookup.full_count_weekly_hours ? 1 : hours(row) >= ctx.lookup.half_count_weekly_hours ? 0.5 : 0)));\nreturn count >= ctx.lookup.employee_count_threshold;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 障害者の雇用の促進等に関する法律 art.43(7) with 施行規則 art.8: Raises the annual disability-employment report for a bound employer in the June run.\nconst due = add_working_days(add_days(add_days(month_end(ctx.entry.salary_coverage.from), ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'DISABILITY_EMPLOYMENT_REPORT', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': File annual Disability Employment Status Report (障害者雇用状況報告)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
 					"lookup": {
 						"employee_count_threshold": 40,
+						"full_count_weekly_hours": 30,
+						"half_count_weekly_hours": 20,
 						"date_offset_days": 15
 					},
 					"references": [
@@ -5876,14 +5986,27 @@
 							},
 							"fields": ["occurrence_key"],
 							"limit": 10000
+						},
+						"employment": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								}
+							},
+							"fields": ["engagement", "effective_range", "signed_contract_period", "terms"],
+							"limit": 10000
 						}
 					},
-					"condition": "// 障害者の雇用の促進等に関する法律 arts.53, 56(1) with 施行規則 art.18: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn ctx.entry.period.substring(5, 7) === '05' && Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) > ctx.lookup.employee_count_threshold;",
+					"condition": "// 障害者の雇用の促進等に関する法律 arts.53, 56(1) with 施行規則 art.18: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nif (ctx.entry.period.substring(5, 7) !== '05') return false;\n// 常時雇用する労働者: a contract without a term, or one that reaches a year from the hire; an officer is no worker.\n// art.43(3), (8): one of 20 to 30 hours a week counts a half, one under 20 hours nothing.\nconst on = ctx.entry.salary_coverage.to;\nconst workers = ctx.reads.employment.filter((row) => row.effective_range.from <= on && get(row, 'effective_range.to', on) >= on && !['CONSULTANT', 'PAYEE'].includes(get(row, 'engagement', '')) && get(row, 'terms.work_classification', 'ORDINARY') !== 'OFFICER' && get(row, 'signed_contract_period.to', '9999-12-31') >= add_days(add_years(row.effective_range.from, 1), -1));\nconst hours = (row) => Number(get(row, 'terms.normal_hours_per_week', 0));\nconst count = sum(workers.map((row) => (hours(row) >= ctx.lookup.full_count_weekly_hours ? 1 : hours(row) >= ctx.lookup.half_count_weekly_hours ? 0.5 : 0)));\nreturn count > ctx.lookup.employee_count_threshold;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 障害者の雇用の促進等に関する法律 arts.53, 56(1) with 施行規則 art.18: obligation/deadline emission.\nconst due = add_working_days(add_days(add_days(ctx.entry.salary_coverage.from, ctx.lookup.date_offset_days), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'DISABILITY_LEVY_DECLARATION', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': File Disability Employment Levy Declaration (障害者雇用納付金申告)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
 					"lookup": {
 						"employee_count_threshold": 100,
+						"full_count_weekly_hours": 30,
+						"half_count_weekly_hours": 20,
 						"date_offset_days": 14
 					},
 					"references": [
@@ -6463,9 +6586,20 @@
 							},
 							"fields": ["occurrence_key"],
 							"limit": 10000
+						},
+						"employment": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								}
+							},
+							"fields": ["engagement", "effective_range", "signed_contract_period", "terms"],
+							"limit": 10000
 						}
 					},
-					"condition": "// 女性の職業生活における活躍の推進に関する法律 art.20 (as amended, from 1 April 2026: Raises the annual women's-advancement information publication for a large employer.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) > ctx.lookup.employee_count_threshold && Number(ctx.entry.period.substring(5, 7)) === (ctx.lookup.business_year_end_month % 12) + 1;",
+					"condition": "// 女性の職業生活における活躍の推進に関する法律 art.20 (as amended, from 1 April 2026: Raises the annual women's-advancement information publication for a large employer.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nif (Number(ctx.entry.period.substring(5, 7)) !== (ctx.lookup.business_year_end_month % 12) + 1) return false;\n// 常時雇用する労働者: a contract without a term, or one that reaches a year from the hire; an officer is no worker.\nconst on = ctx.entry.salary_coverage.to;\nconst workers = ctx.reads.employment.filter((row) => row.effective_range.from <= on && get(row, 'effective_range.to', on) >= on && !['CONSULTANT', 'PAYEE'].includes(get(row, 'engagement', '')) && get(row, 'terms.work_classification', 'ORDINARY') !== 'OFFICER' && get(row, 'signed_contract_period.to', '9999-12-31') >= add_days(add_years(row.effective_range.from, 1), -1));\nreturn workers.length > ctx.lookup.employee_count_threshold;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 女性の職業生活における活躍の推進に関する法律 art.20 (as amended, from 1 April 2026: Raises the annual women's-advancement information publication for a large employer.\nconst due = add_working_days(add_days(month_end(add_months(ctx.entry.salary_coverage.from, ctx.lookup.date_offset_months)), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'WOMEN_ADVANCEMENT_PUBLICATION', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': Publish annual Women\\'s Advancement metrics (女性の活躍に関する情報公表)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -7302,9 +7436,20 @@
 							},
 							"fields": ["occurrence_key"],
 							"limit": 10000
+						},
+						"employment": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								}
+							},
+							"fields": ["engagement", "effective_range", "terms"],
+							"limit": 10000
 						}
 					},
-					"condition": "// 労働基準法 arts.89–90: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) >= ctx.lookup.employee_count_threshold && get(ctx.subject.employer, 'statutory_parameters.work_rules_filed_on', '') === '';",
+					"condition": "// 労働基準法 arts.89–90: trigger condition.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\n// Everyone under a contract of employment on the month's last day, part-time and fixed-term too; an officer is no worker.\nconst on = ctx.entry.salary_coverage.to;\nconst workers = ctx.reads.employment.filter((row) => row.effective_range.from <= on && get(row, 'effective_range.to', on) >= on && !['CONSULTANT', 'PAYEE'].includes(get(row, 'engagement', '')) && get(row, 'terms.work_classification', 'ORDINARY') !== 'OFFICER');\nreturn workers.length >= ctx.lookup.employee_count_threshold && get(ctx.subject.employer, 'statutory_parameters.work_rules_filed_on', '') === '';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 労働基準法 arts.89–90: obligation/deadline emission.\nconst due = add_working_days(add_days(ctx.entry.salary_coverage.to, -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'WORK_RULES_FILING', ctx.entry.entity_id]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': File Work Rules (就業規則) with Labour Standards Inspection Office',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -7680,9 +7825,20 @@
 							},
 							"fields": ["occurrence_key"],
 							"limit": 10000
+						},
+						"employment": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								}
+							},
+							"fields": ["engagement", "effective_range", "signed_contract_period", "terms"],
+							"limit": 10000
 						}
 					},
-					"condition": "// 育児・介護休業法 art.22の2 with 施行規則 arts.71の3–71の4: Raises the annual publication of men's childcare-leave uptake for a large employer.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) > ctx.lookup.employee_count_threshold && Number(ctx.entry.period.substring(5, 7)) === (ctx.lookup.business_year_end_month % 12) + 1;",
+					"condition": "// 育児・介護休業法 art.22の2 with 施行規則 arts.71の3–71の4: Raises the annual publication of men's childcare-leave uptake for a large employer.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nif (Number(ctx.entry.period.substring(5, 7)) !== (ctx.lookup.business_year_end_month % 12) + 1) return false;\n// 常時雇用する労働者: a contract without a term, or one that reaches a year from the hire; an officer is no worker.\nconst on = ctx.entry.salary_coverage.to;\nconst workers = ctx.reads.employment.filter((row) => row.effective_range.from <= on && get(row, 'effective_range.to', on) >= on && !['CONSULTANT', 'PAYEE'].includes(get(row, 'engagement', '')) && get(row, 'terms.work_classification', 'ORDINARY') !== 'OFFICER' && get(row, 'signed_contract_period.to', '9999-12-31') >= add_days(add_years(row.effective_range.from, 1), -1));\nreturn workers.length > ctx.lookup.employee_count_threshold;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 育児・介護休業法 art.22の2 with 施行規則 arts.71の3–71の4: Raises the annual publication of men's childcare-leave uptake for a large employer.\nconst due = add_working_days(add_days(month_end(add_months(ctx.entry.salary_coverage.from, ctx.lookup.date_offset_months)), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'MALE_CHILDCARE_LEAVE_PUBLICATION', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': Publish annual Men\\'s Childcare Leave uptake rate (男性育休取得状況の公表)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -7736,9 +7892,20 @@
 							},
 							"fields": ["occurrence_key"],
 							"limit": 10000
+						},
+						"employment": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								}
+							},
+							"fields": ["engagement", "effective_range", "signed_contract_period", "terms"],
+							"limit": 10000
 						}
 					},
-					"condition": "// 次世代育成支援対策推進法 arts.12, 12の2 (as amended 2024): Raises the next-generation action-plan filing reminder for an employer over the threshold.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst profile = ctx.subject.employer;\nif (!(Number(get(profile, 'statutory_parameters.regular_employee_count', 0)) > ctx.lookup.employee_count_threshold)) return false;\nconst until = get(profile, 'statutory_parameters.next_generation_plan_until', '');\nreturn until === '' || until < ctx.entry.salary_coverage.from;",
+					"condition": "// 次世代育成支援対策推進法 arts.12, 12の2 (as amended 2024): Raises the next-generation action-plan filing reminder for an employer over the threshold.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst profile = ctx.subject.employer;\n// 常時雇用する労働者: a contract without a term, or one that reaches a year from the hire; an officer is no worker.\nconst on = ctx.entry.salary_coverage.to;\nconst workers = ctx.reads.employment.filter((row) => row.effective_range.from <= on && get(row, 'effective_range.to', on) >= on && !['CONSULTANT', 'PAYEE'].includes(get(row, 'engagement', '')) && get(row, 'terms.work_classification', 'ORDINARY') !== 'OFFICER' && get(row, 'signed_contract_period.to', '9999-12-31') >= add_days(add_years(row.effective_range.from, 1), -1));\nif (!(workers.length > ctx.lookup.employee_count_threshold)) return false;\nconst until = get(profile, 'statutory_parameters.next_generation_plan_until', '');\nreturn until === '' || until < ctx.entry.salary_coverage.from;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 次世代育成支援対策推進法 arts.12, 12の2 (as amended 2024): Raises the next-generation action-plan filing reminder for an employer over the threshold.\nconst due = add_working_days(add_days(ctx.entry.salary_coverage.to, -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'NEXT_GENERATION_ACTION_PLAN', ctx.entry.entity_id, get(ctx.subject.employer, 'statutory_parameters.next_generation_plan_until', '')]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Renew and file Next-Generation Action Plan (次世代法 一般事業主行動計画)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -7790,9 +7957,20 @@
 							},
 							"fields": ["occurrence_key"],
 							"limit": 10000
+						},
+						"employment": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								}
+							},
+							"fields": ["engagement", "effective_range", "signed_contract_period", "terms"],
+							"limit": 10000
 						}
 					},
-					"condition": "// 女性の職業生活における活躍の推進に関する法律 art.8: Raises the women's-advancement action-plan filing reminder for an employer over the threshold.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst profile = ctx.subject.employer;\nif (!(Number(get(profile, 'statutory_parameters.regular_employee_count', 0)) > ctx.lookup.employee_count_threshold)) return false;\nconst until = get(profile, 'statutory_parameters.women_action_plan_until', '');\nreturn until === '' || until < ctx.entry.salary_coverage.from;",
+					"condition": "// 女性の職業生活における活躍の推進に関する法律 art.8: Raises the women's-advancement action-plan filing reminder for an employer over the threshold.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst profile = ctx.subject.employer;\n// 常時雇用する労働者: a contract without a term, or one that reaches a year from the hire; an officer is no worker.\nconst on = ctx.entry.salary_coverage.to;\nconst workers = ctx.reads.employment.filter((row) => row.effective_range.from <= on && get(row, 'effective_range.to', on) >= on && !['CONSULTANT', 'PAYEE'].includes(get(row, 'engagement', '')) && get(row, 'terms.work_classification', 'ORDINARY') !== 'OFFICER' && get(row, 'signed_contract_period.to', '9999-12-31') >= add_days(add_years(row.effective_range.from, 1), -1));\nif (!(workers.length > ctx.lookup.employee_count_threshold)) return false;\nconst until = get(profile, 'statutory_parameters.women_action_plan_until', '');\nreturn until === '' || until < ctx.entry.salary_coverage.from;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 女性の職業生活における活躍の推進に関する法律 art.8: Raises the women's-advancement action-plan filing reminder for an employer over the threshold.\nconst due = add_working_days(add_days(ctx.entry.salary_coverage.to, -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'WOMEN_ACTION_PLAN', ctx.entry.entity_id, get(ctx.subject.employer, 'statutory_parameters.women_action_plan_until', '')]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Renew and file Women\\'s Advancement Action Plan (女性活躍推進法 行動計画)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -7844,9 +8022,20 @@
 							},
 							"fields": ["occurrence_key"],
 							"limit": 10000
+						},
+						"employment": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								}
+							},
+							"fields": ["engagement", "effective_range", "signed_contract_period", "terms"],
+							"limit": 10000
 						}
 					},
-					"condition": "// 労働施策の総合的な推進並びに労働者の雇用の安定及び職業生活の充実等に関する法律 art.27の2 with 施行規則 art.9の2: Raises the annual mid-career hiring-ratio publication for a large employer.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) > ctx.lookup.employee_count_threshold && Number(ctx.entry.period.substring(5, 7)) === (ctx.lookup.business_year_end_month % 12) + 1;",
+					"condition": "// 労働施策の総合的な推進並びに労働者の雇用の安定及び職業生活の充実等に関する法律 art.27の2 with 施行規則 art.9の2: Raises the annual mid-career hiring-ratio publication for a large employer.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nif (Number(ctx.entry.period.substring(5, 7)) !== (ctx.lookup.business_year_end_month % 12) + 1) return false;\n// 常時雇用する労働者: a contract without a term, or one that reaches a year from the hire; an officer is no worker.\nconst on = ctx.entry.salary_coverage.to;\nconst workers = ctx.reads.employment.filter((row) => row.effective_range.from <= on && get(row, 'effective_range.to', on) >= on && !['CONSULTANT', 'PAYEE'].includes(get(row, 'engagement', '')) && get(row, 'terms.work_classification', 'ORDINARY') !== 'OFFICER' && get(row, 'signed_contract_period.to', '9999-12-31') >= add_days(add_years(row.effective_range.from, 1), -1));\nreturn workers.length > ctx.lookup.employee_count_threshold;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 労働施策の総合的な推進並びに労働者の雇用の安定及び職業生活の充実等に関する法律 art.27の2 with 施行規則 art.9の2: Raises the annual mid-career hiring-ratio publication for a large employer.\nconst due = add_working_days(add_days(month_end(add_months(ctx.entry.salary_coverage.from, ctx.lookup.date_offset_months)), -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'MID_CAREER_HIRING_PUBLICATION', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': Publish annual Mid-Career Hiring Ratio (中途採用比率の公表)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -8113,9 +8302,20 @@
 							},
 							"fields": ["occurrence_key"],
 							"limit": 10000
+						},
+						"employment": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								}
+							},
+							"fields": ["engagement", "effective_range", "terms"],
+							"limit": 10000
 						}
 					},
-					"condition": "// 労働安全衛生規則 art.52: Raises the annual health-check result report for an employer at or above the threshold.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) >= ctx.lookup.employee_count_threshold && Number(ctx.entry.period.substring(5, 7)) === Number(get(ctx.subject.employer, 'statutory_parameters.health_check_month', 0));",
+					"condition": "// 労働安全衛生規則 art.52: Raises the annual health-check result report for an employer at or above the threshold.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nif (Number(ctx.entry.period.substring(5, 7)) !== Number(get(ctx.subject.employer, 'statutory_parameters.health_check_month', 0))) return false;\n// Everyone under a contract of employment on the month's last day, part-time and fixed-term too; an officer is no worker.\nconst on = ctx.entry.salary_coverage.to;\nconst workers = ctx.reads.employment.filter((row) => row.effective_range.from <= on && get(row, 'effective_range.to', on) >= on && !['CONSULTANT', 'PAYEE'].includes(get(row, 'engagement', '')) && get(row, 'terms.work_classification', 'ORDINARY') !== 'OFFICER');\nreturn workers.length >= ctx.lookup.employee_count_threshold;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 労働安全衛生規則 art.52: Raises the annual health-check result report for an employer at or above the threshold.\nconst due = add_working_days(add_days(ctx.entry.salary_coverage.to, -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'HEALTH_CHECK_REPORT', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': Submit Periodic Health Check Result Report (定期健康診断結果報告書)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -8167,9 +8367,20 @@
 							},
 							"fields": ["occurrence_key"],
 							"limit": 10000
+						},
+						"employment": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								}
+							},
+							"fields": ["engagement", "effective_range", "terms"],
+							"limit": 10000
 						}
 					},
-					"condition": "// 労働安全衛生法 art.66の10 with 労働安全衛生規則 arts.52の9, 52の21: Raises the annual stress-check and report obligation for an employer at or above the threshold.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn Number(get(ctx.subject.employer, 'statutory_parameters.regular_employee_count', 0)) >= ctx.lookup.employee_count_threshold && Number(ctx.entry.period.substring(5, 7)) === Number(get(ctx.subject.employer, 'statutory_parameters.health_check_month', 0));",
+					"condition": "// 労働安全衛生法 art.66の10 with 労働安全衛生規則 arts.52の9, 52の21: Raises the annual stress-check and report obligation for an employer at or above the threshold.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nif (Number(ctx.entry.period.substring(5, 7)) !== Number(get(ctx.subject.employer, 'statutory_parameters.health_check_month', 0))) return false;\n// Everyone under a contract of employment on the month's last day, part-time and fixed-term too; an officer is no worker.\nconst on = ctx.entry.salary_coverage.to;\nconst workers = ctx.reads.employment.filter((row) => row.effective_range.from <= on && get(row, 'effective_range.to', on) >= on && !['CONSULTANT', 'PAYEE'].includes(get(row, 'engagement', '')) && get(row, 'terms.work_classification', 'ORDINARY') !== 'OFFICER');\nreturn workers.length >= ctx.lookup.employee_count_threshold;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 労働安全衛生法 art.66の10 with 労働安全衛生規則 arts.52の9, 52の21: Raises the annual stress-check and report obligation for an employer at or above the threshold.\nconst due = add_working_days(add_days(ctx.entry.salary_coverage.to, -1), 1, ctx.reads.holiday, [0, 6]);\nconst key = occurrence_key(['JP', 'STRESS_CHECK', ctx.entry.entity_id, ctx.entry.period]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.period.slice(0, 4)) + ': Conduct annual Stress Check and file report if ≥50 workers (ストレスチェック)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -8714,7 +8925,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// 高年齢者等の雇用の安定等に関する法律 art.9(1)(ii): Raises the continued-employment confirmation before the worker reaches the retirement age.\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', '')) || get(ctx.entry, 'payroll.date_of_birth', '') === '') return false;\nreturn get(ctx.subject.employer, 'statutory_parameters.continued_employment_measure', '') !== '';",
+					"condition": "// 高年齢者等の雇用の安定等に関する法律 art.9(1)(ii): Raises the continued-employment confirmation before the worker reaches the retirement age.\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', '')) || get(ctx.entry, 'payroll.date_of_birth', '') === '') return false;\nreturn get(ctx.subject.employer, 'statutory_parameters.continued_employment_measure', '') === 'CONTINUED_EMPLOYMENT';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 高年齢者等の雇用の安定等に関する法律 art.9(1)(ii): Raises the continued-employment confirmation before the worker reaches the retirement age.\nconst due = add_days(add_years(get(ctx.entry, 'payroll.date_of_birth', ''), ctx.lookup.retirement_age), -1);\nconst key = occurrence_key(['JP', 'CONTINUED_EMPLOYMENT_CONFIRMATION', ctx.entry.id, ctx.lookup.retirement_age]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id, employee_id: ctx.entry.employee_id, employment_id: ctx.entry.id,\n\ttitle: 'Confirm employee intention for continued employment before retirement age',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -8747,9 +8958,20 @@
 							},
 							"fields": ["occurrence_key"],
 							"limit": 1
+						},
+						"employment": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								}
+							},
+							"fields": ["id", "engagement", "effective_range", "terms"],
+							"limit": 10000
 						}
 					},
-					"condition": "// 労働安全衛生法 arts.12, 13, 18 with 労働安全衛生規則 arts.7(1)(i), 13(1)(i) and: trigger condition.\nconst profile = ctx.subject.employer;\nif (!(Number(get(profile, 'statutory_parameters.regular_employee_count', 0)) >= ctx.lookup.employee_count_threshold)) return false;\nreturn get(profile, 'statutory_parameters.industrial_physician_appointed_on', '') === '';",
+					"condition": "// 労働安全衛生法 arts.12, 13, 18 with 労働安全衛生規則 arts.7(1)(i), 13(1)(i) and: trigger condition.\nconst profile = ctx.subject.employer;\n// Everyone under a contract of employment on the day, part-time and fixed-term too; an officer is no worker.\nconst on = ctx.entry.effective_range.from;\nconst workers = [ctx.entry, ...ctx.reads.employment.filter((row) => row.id !== ctx.entry.id)].filter((row) => row.effective_range.from <= on && get(row, 'effective_range.to', on) >= on && !['CONSULTANT', 'PAYEE'].includes(get(row, 'engagement', '')) && get(row, 'terms.work_classification', 'ORDINARY') !== 'OFFICER');\nif (!(workers.length >= ctx.lookup.employee_count_threshold)) return false;\nreturn get(profile, 'statutory_parameters.industrial_physician_appointed_on', '') === '';",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 労働安全衛生法 arts.12, 13, 18 with 労働安全衛生規則 arts.7(1)(i), 13(1)(i) and: obligation/deadline emission.\nconst due = add_days(ctx.entry.effective_range.from, ctx.lookup.date_offset_days);\nconst key = occurrence_key(['JP', 'INDUSTRIAL_HEALTH_STAFF', ctx.entry.entity_id]);\nif (ctx.reads.obligation.some((task) => task.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id, employee_id: ctx.entry.employee_id, employment_id: ctx.entry.id,\n\ttitle: 'Appoint industrial physician and health supervisor (50+ workers threshold)',\n\tdue_on: due,\n\toccurrence_key: key\n}];",
@@ -8859,7 +9081,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "if (ctx.reads.obligation.length > 0 || ['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nconst terms = ctx.subject.employment.terms;\n// 労基法 arts.36(11), 139-141: exempt MANAGERIAL/OFFICER, NEW_TECH_RD, DRIVER, DOCTOR_A/BC, and disaster recovery work.\nif (['MANAGERIAL', 'OFFICER', 'NEW_TECH_RD', 'DRIVER', 'DOCTOR_A', 'DOCTOR_BC'].includes(get(terms, 'work_classification', 'ORDINARY'))) return false;\nif (get(ctx.subject.employer, 'statutory_parameters.disaster_recovery_work', false) === true) return false;\nconst shifts = ctx.reads.shift_definition;\nconst onRest = (row) => get(shifts.find((shift) => shift.id === row.shift_definition_id) ?? {}, 'variant.day_type', 'WORK') === 'REST';\n// 労基法 art.36: on REST days all actual_worked_intervals count as rest-day work; on WORK days count planned_overtime_intervals.\nconst taken = (row) => {\n\tconst actual = get(row, 'actual_worked_intervals', []);\n\tif (actual.length === 0) return 0;\n\treturn onRest(row) ? interval_minutes(actual) / 60 : interval_minutes(get(row, 'planned_overtime_intervals', [])) / 60;\n};\nconst hours = ctx.reads.roster_entry.map((row) => ({ date: row.work_date, month: row.work_date.substring(0, 7), rest: onRest(row), taken: taken(row) })).filter((row) => row.taken > 0);\nconst overtime = group_sum(hours.filter((row) => !row.rest), 'month', 'taken');\nconst month = ctx.entry.period;\nconst inMonth = (table) => Number(get(table, month, 0));\nconst employer = get(ctx.subject.employer, 'statutory_parameters', {});\nconst end = month_end(month + '-01');\nconst from = get(employer, 'overtime_agreement_from', null);\nconst start = from == null || from > end ? month.substring(0, 4) + '-01-01' : add_months(from, Math.floor(calendar_completed_months(from, end) / 12) * 12);\nconst months = Object.entries(overtime).filter((pair) => pair[0] >= start.substring(0, 7) && pair[0] <= month);\nif (!(inMonth(overtime) > ctx.lookup.monthly_overtime_hours_threshold)) return false;\nif (get(employer, 'overtime_special_clause', false) !== true) return true;\nreturn months.filter((pair) => pair[1] > ctx.lookup.monthly_overtime_hours_threshold).length > ctx.lookup.maximum_months_over_limit;",
+					"condition": "if (ctx.reads.obligation.length > 0 || ['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nconst terms = ctx.subject.employment.terms;\nif (['MANAGERIAL', 'OFFICER'].includes(get(terms, 'work_classification', 'ORDINARY'))) return false;\n// 労基法 art.36(11): art.36(3)-(5) does not bind research and development.\nconst sector = get(ctx.subject.employer, 'statutory_parameters.overtime_sector', 'GENERAL');\nif (sector === 'NEW_TECH_RD') return false;\nif (get(ctx.subject.employer, 'statutory_parameters.disaster_recovery_work', false) === true) return false;\nconst shifts = ctx.reads.shift_definition;\nconst onRest = (row) => get(shifts.find((shift) => shift.id === row.shift_definition_id) ?? {}, 'variant.day_type', 'WORK') === 'REST';\n// 労基法 art.36: on REST days all actual_worked_intervals count as rest-day work; on WORK days count planned_overtime_intervals.\nconst taken = (row) => {\n\tconst actual = get(row, 'actual_worked_intervals', []);\n\tif (actual.length === 0) return 0;\n\treturn onRest(row) ? interval_minutes(actual) / 60 : interval_minutes(get(row, 'planned_overtime_intervals', [])) / 60;\n};\nconst hours = ctx.reads.roster_entry.map((row) => ({ date: row.work_date, month: row.work_date.substring(0, 7), rest: onRest(row), taken: taken(row) })).filter((row) => row.taken > 0);\nconst overtime = group_sum(hours.filter((row) => !row.rest), 'month', 'taken');\nconst month = ctx.entry.period;\nconst inMonth = (table) => Number(get(table, month, 0));\nconst employer = get(ctx.subject.employer, 'statutory_parameters', {});\nconst end = month_end(month + '-01');\nconst from = get(employer, 'overtime_agreement_from', null);\nconst start = from == null || from > end ? month.substring(0, 4) + '-01-01' : add_months(from, Math.floor(calendar_completed_months(from, end) / 12) * 12);\nconst months = Object.entries(overtime).filter((pair) => pair[0] >= start.substring(0, 7) && pair[0] <= month);\nif (!(inMonth(overtime) > ctx.lookup.monthly_overtime_hours_threshold)) return false;\nif (get(employer, 'overtime_special_clause', false) !== true) return true;\n// arts.140, 141: the six months of art.36(5) do not bind drivers or doctors.\nif (['DRIVER', 'DOCTOR_A', 'DOCTOR_BC'].includes(sector)) return false;\nreturn months.filter((pair) => pair[1] > ctx.lookup.monthly_overtime_hours_threshold).length > ctx.lookup.maximum_months_over_limit;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 労働基準法 art.36(3)–(5): Raises the monthly 45-hour overtime-limit warning from the run's payslip.\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\temployee_id: ctx.entry.employee_id,\n\temployment_id: ctx.entry.employment_id,\n\ttitle: ctx.lookup.message,\n\toccurrence_key: occurrence_key(['JP', 'OVERTIME_MONTHLY_45H', ctx.entry.id])\n}];",
@@ -8935,7 +9157,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "if (ctx.reads.obligation.length > 0 || ['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nconst terms = ctx.subject.employment.terms;\n// 労基法 arts.36(11), 139-141: exempt MANAGERIAL/OFFICER, NEW_TECH_RD, DRIVER, DOCTOR_A/BC, and disaster recovery work.\nif (['MANAGERIAL', 'OFFICER', 'NEW_TECH_RD', 'DRIVER', 'DOCTOR_A', 'DOCTOR_BC'].includes(get(terms, 'work_classification', 'ORDINARY'))) return false;\nif (get(ctx.subject.employer, 'statutory_parameters.disaster_recovery_work', false) === true) return false;\nconst shifts = ctx.reads.shift_definition;\nconst onRest = (row) => get(shifts.find((shift) => shift.id === row.shift_definition_id) ?? {}, 'variant.day_type', 'WORK') === 'REST';\n// 労基法 art.36: on REST days all actual_worked_intervals count as rest-day work; on WORK days count planned_overtime_intervals.\nconst taken = (row) => {\n\tconst actual = get(row, 'actual_worked_intervals', []);\n\tif (actual.length === 0) return 0;\n\treturn onRest(row) ? interval_minutes(actual) / 60 : interval_minutes(get(row, 'planned_overtime_intervals', [])) / 60;\n};\nconst hours = ctx.reads.roster_entry.map((row) => ({ date: row.work_date, month: row.work_date.substring(0, 7), rest: onRest(row), taken: taken(row) })).filter((row) => row.taken > 0);\nconst overtime = group_sum(hours.filter((row) => !row.rest), 'month', 'taken');\nconst restWork = group_sum(hours.filter((row) => row.rest), 'month', 'taken');\nconst month = ctx.entry.period;\nconst inMonth = (table) => Number(get(table, month, 0));\nreturn inMonth(overtime) + inMonth(restWork) >= ctx.lookup.monthly_hours_limit;",
+					"condition": "if (ctx.reads.obligation.length > 0 || ['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nconst terms = ctx.subject.employment.terms;\nif (['MANAGERIAL', 'OFFICER'].includes(get(terms, 'work_classification', 'ORDINARY'))) return false;\n// 労基法 arts.36(11), 140, 141: art.36(6)(ii) does not bind research and development, drivers or doctors.\nif (['NEW_TECH_RD', 'DRIVER', 'DOCTOR_A', 'DOCTOR_BC'].includes(get(ctx.subject.employer, 'statutory_parameters.overtime_sector', 'GENERAL'))) return false;\nif (get(ctx.subject.employer, 'statutory_parameters.disaster_recovery_work', false) === true) return false;\nconst shifts = ctx.reads.shift_definition;\nconst onRest = (row) => get(shifts.find((shift) => shift.id === row.shift_definition_id) ?? {}, 'variant.day_type', 'WORK') === 'REST';\n// 労基法 art.36: on REST days all actual_worked_intervals count as rest-day work; on WORK days count planned_overtime_intervals.\nconst taken = (row) => {\n\tconst actual = get(row, 'actual_worked_intervals', []);\n\tif (actual.length === 0) return 0;\n\treturn onRest(row) ? interval_minutes(actual) / 60 : interval_minutes(get(row, 'planned_overtime_intervals', [])) / 60;\n};\nconst hours = ctx.reads.roster_entry.map((row) => ({ date: row.work_date, month: row.work_date.substring(0, 7), rest: onRest(row), taken: taken(row) })).filter((row) => row.taken > 0);\nconst overtime = group_sum(hours.filter((row) => !row.rest), 'month', 'taken');\nconst restWork = group_sum(hours.filter((row) => row.rest), 'month', 'taken');\nconst month = ctx.entry.period;\nconst inMonth = (table) => Number(get(table, month, 0));\nreturn inMonth(overtime) + inMonth(restWork) >= ctx.lookup.monthly_hours_limit;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// 労働基準法 art.36(6)(ii): Raises the monthly 100-hour overtime and rest-day limit warning from the run's payslip.\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\temployee_id: ctx.entry.employee_id,\n\temployment_id: ctx.entry.employment_id,\n\ttitle: ctx.lookup.message,\n\toccurrence_key: occurrence_key(['JP', 'OVERTIME_REST_DAY_100H', ctx.entry.id])\n}];",
@@ -10226,7 +10448,7 @@
 					"condition": "return ctx.entry.state === 'CLOSED' && ctx.entry.kind === 'ON_CYCLE' && ctx.reads.obligation.length === 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 最低賃金法 arts.4, 7 with 施行規則 art.2: the hourly value of the contract's rate against the prefecture's minimum.\nconst on = ctx.entry.salary_coverage.to;\nconst facts = get(ctx.subject.employer, 'statutory_parameters', {});\nconst below = ctx.reads.employment.filter((row) => {\n\tconst to = get(row, 'effective_range.to', null);\n\tconst terms = get(row, 'terms', {});\n\tconst rate = get(terms, 'rate', null);\n\tif (row.effective_range.from > on || (to !== null && to < on) || ['CONSULTANT', 'PAYEE'].includes(get(row, 'engagement', ''))) return false;\n\tif (get(terms, 'work_classification', 'ORDINARY') === 'OFFICER' || rate == null || !(rate.amount > 0)) return false;\n\tconst own = get(row, 'statutory_parameters', {});\n\tconst region = get(own, 'insured_office_region', get(facts, 'region', ''));\n\tconst band = ctx.lookup.minimum_wage.filter((one) => one.region === region && one.from <= on).toSorted((a, b) => (a.from < b.from ? -1 : 1)).at(-1);\n\tif (band == null) return false;\n\tconst annual = get(own, 'normal_hours_per_year', null);\n\t// a monthly rate under variable, flex or deemed hours has no hourly value until its yearly hours are recorded\n\tif (annual === null && !['HOURLY', 'DAILY'].includes(rate.unit) && ['VARIABLE', 'FLEX', 'DEEMED'].includes(get(facts, 'working_time_regime', 'STANDARD'))) return false;\n\tconst monthly = annual !== null ? Number(annual) / 12 : get(terms, 'normal_hours_per_week', ctx.lookup.standard_weekly_hours) * 52 / 12;\n\tconst hours = rate.unit === 'HOURLY' ? 1 : rate.unit === 'DAILY' ? get(terms, 'normal_hours_per_day', ctx.lookup.standard_daily_hours) : monthly;\n\treturn rate.amount / hours < band.amount * (1 - get(own, 'minimum_wage_reduction_rate', 0));\n});\nif (below.length === 0) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: ctx.entry.period + ': Raise basic pay below the regional minimum wage (最低賃金), unless fixed allowances other than commuting and family ones make up the difference, for ' + below.map((row) => row.employee_number).join(', '),\n\tdue_on: on,\n\toccurrence_key: occurrence_key(['JP', 'MINIMUM_WAGE_STANDING_PAY', ctx.entry.entity_id, ctx.entry.period])\n}];",
+					"effects": "// 最低賃金法 arts.4, 7 with 施行規則 art.2: the hourly value of the contract's rate against the prefecture's minimum.\nconst on = ctx.entry.salary_coverage.to;\nconst facts = get(ctx.subject.employer, 'statutory_parameters', {});\nconst below = ctx.reads.employment.filter((row) => {\n\tconst to = get(row, 'effective_range.to', null);\n\tconst terms = get(row, 'terms', {});\n\tconst rate = get(terms, 'rate', null);\n\tif (row.effective_range.from > on || (to !== null && to < on) || ['CONSULTANT', 'PAYEE'].includes(get(row, 'engagement', ''))) return false;\n\tif (get(terms, 'work_classification', 'ORDINARY') === 'OFFICER' || rate == null || !(rate.amount > 0)) return false;\n\tconst own = get(row, 'statutory_parameters', {});\n\tconst region = get(terms, 'work_region', get(own, 'insured_office_region', get(facts, 'region', '')));\n\tconst band = ctx.lookup.minimum_wage.filter((one) => one.region === region && one.from <= on).toSorted((a, b) => (a.from < b.from ? -1 : 1)).at(-1);\n\tif (band == null) return false;\n\tconst annual = get(own, 'normal_hours_per_year', null);\n\t// a monthly rate under variable, flex or deemed hours has no hourly value until its yearly hours are recorded\n\tif (annual === null && !['HOURLY', 'DAILY'].includes(rate.unit) && ['VARIABLE', 'FLEX', 'DEEMED'].includes(get(facts, 'working_time_regime', 'STANDARD'))) return false;\n\t// the month's hours `conversions.hour` divides by\n\tconst monthly = (annual ?? get(terms, 'normal_hours_per_week', ctx.lookup.standard_weekly_hours) * 52) / 12;\n\tconst hours = rate.unit === 'HOURLY' ? 1 : rate.unit === 'DAILY' ? get(terms, 'normal_hours_per_day', ctx.lookup.standard_daily_hours) : monthly;\n\treturn rate.amount / hours < band.amount * (1 - get(own, 'minimum_wage_reduction_rate', 0));\n});\nif (below.length === 0) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: ctx.entry.period + ': Raise basic pay below the regional minimum wage (最低賃金), unless fixed allowances other than commuting and family ones make up the difference, for ' + below.map((row) => row.employee_number).join(', '),\n\tdue_on: on,\n\toccurrence_key: occurrence_key(['JP', 'MINIMUM_WAGE_STANDING_PAY', ctx.entry.entity_id, ctx.entry.period])\n}];",
 					"lookup": {},
 					"references": [
 						{
@@ -10301,7 +10523,7 @@
 					"condition": "return ctx.entry.state === 'CLOSED' && ctx.entry.kind === 'ON_CYCLE';",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// 健康保険法 arts.41–43, 厚生年金保険法 arts.21–23: the grade the pension office decided, and its revision (随時改定).\nconst run = ctx.entry;\nconst ago = (count) => add_months(run.period + '-01', -count).slice(0, 7);\nconst at = (slip, code) => Number(get(get(slip, 'breakdown.checkpoints', []).find((row) => row.code === code) ?? {}, 'value', 0));\nconst slips = ctx.reads.payslip;\nconst insured = slips.filter((slip) => slip.payroll_run_id === run.id && get(slip, 'breakdown.statutory', []).some((row) => row.code === 'HEALTH'));\nconst staff = insured.map((slip) => {\n\tconst person = ctx.reads.employment.find((row) => row.id === slip.employment_id) ?? {};\n\tconst theirs = slips.filter((one) => one.employment_id === slip.employment_id);\n\tconst total = (period, code) => sum(theirs.filter((one) => one.period === period).map((one) => at(one, code)));\n\treturn { number: get(person, 'employee_number', ''), hourly: ['HOURLY', 'DAILY'].includes(get(person, 'terms.rate.unit', '')), grade: Number(get(person, 'statutory_parameters.statutory.HEALTH.standard_monthly_remuneration', 0)), total: total };\n});\nconst step = (amount) => ctx.lookup.remuneration_grades.filter((row) => row.amount <= amount).length;\nconst missing = staff.filter((one) => one.grade === 0);\nconst moved = staff.filter((one) => {\n\tconst change = one.total(ago(2), 'BASIC') - one.total(ago(3), 'BASIC');\n\tconst months = [2, 1, 0].map((count) => one.total(ago(count), 'ORDINARY_WAGES'));\n\t// an hourly or daily worker's basic pay follows the hours, which is no change in fixed pay\n\tif (one.grade === 0 || one.hourly || change === 0 || one.total(ago(3), 'BASIC') === 0 || months.some((pay) => pay === 0)) return false;\n\tconst steps = step(bracket(round(sum(months) / 3, 1000, 'DOWN'), ctx.lookup.remuneration_grades)) - step(one.grade);\n\treturn change > 0 ? steps >= ctx.lookup.revision_grades : steps <= -ctx.lookup.revision_grades;\n});\nconst task = (code, people, title) => {\n\tconst key = occurrence_key(['JP', code, run.entity_id, run.period]);\n\tif (people.length === 0 || ctx.reads.obligation.some((row) => row.occurrence_key === key)) return [];\n\treturn [{ entity_id: run.entity_id, title: run.period + ': ' + title + people.map((one) => one.number).join(', '), due_on: add_days(run.salary_coverage.to, ctx.lookup.due_days), occurrence_key: key }];\n};\nreturn [\n\t...task('STANDARD_REMUNERATION_UNRECORDED', missing, 'Record the standard monthly remuneration (標準報酬月額) the pension office decided for '),\n\t...task('STANDARD_REMUNERATION_REVISION', moved, 'Check and file the change of standard monthly remuneration (月額変更届) for ')\n];",
+					"effects": "// 健康保険法 arts.41–43, 厚生年金保険法 arts.21–23: the grade the pension office decided, and its revision (随時改定).\nconst run = ctx.entry;\nconst ago = (count) => add_months(run.period + '-01', -count).slice(0, 7);\n// a backdated raise's difference is left out of the month that pays it, the month the change counts from\nconst late = (slip, code) => sum(get(slip, 'breakdown.lines', []).filter((line) => get(line, 'back_pay_period', '') !== '' && line.party === 'EMPLOYEE' && (code !== 'BASIC' || line.code === code)).map((line) => (line.direction === 'DEDUCT' ? -line.amount : line.amount)));\nconst at = (slip, code) => Number(get(get(slip, 'breakdown.checkpoints', []).find((row) => row.code === code) ?? {}, 'value', 0)) - late(slip, code);\nconst slips = ctx.reads.payslip;\nconst insured = slips.filter((slip) => slip.payroll_run_id === run.id && get(slip, 'breakdown.statutory', []).some((row) => row.code === 'HEALTH'));\nconst staff = insured.map((slip) => {\n\tconst person = ctx.reads.employment.find((row) => row.id === slip.employment_id) ?? {};\n\tconst theirs = slips.filter((one) => one.employment_id === slip.employment_id);\n\tconst total = (period, code) => sum(theirs.filter((one) => one.period === period).map((one) => at(one, code)));\n\treturn { number: get(person, 'employee_number', ''), hourly: ['HOURLY', 'DAILY'].includes(get(person, 'terms.rate.unit', '')), grade: Number(get(person, 'statutory_parameters.statutory.HEALTH.standard_monthly_remuneration', 0)), in_kind: Number(get(person, 'terms.allowances.REMUNERATION_IN_KIND.amount', 0)), total: total };\n});\nconst step = (amount) => ctx.lookup.remuneration_grades.filter((row) => row.amount <= amount).length;\nconst missing = staff.filter((one) => one.grade === 0);\nconst moved = staff.filter((one) => {\n\tconst change = one.total(ago(2), 'BASIC') - one.total(ago(3), 'BASIC');\n\tconst months = [2, 1, 0].map((count) => one.total(ago(count), 'ORDINARY_WAGES'));\n\t// an hourly or daily worker's basic pay follows the hours, which is no change in fixed pay\n\tif (one.grade === 0 || one.hourly || change === 0 || one.total(ago(3), 'BASIC') === 0 || months.some((pay) => pay === 0)) return false;\n\tconst steps = step(bracket(round(sum(months) / 3 + one.in_kind, 1000, 'DOWN'), ctx.lookup.remuneration_grades)) - step(one.grade);\n\treturn change > 0 ? steps >= ctx.lookup.revision_grades : steps <= -ctx.lookup.revision_grades;\n});\nconst task = (code, people, title) => {\n\tconst key = occurrence_key(['JP', code, run.entity_id, run.period]);\n\tif (people.length === 0 || ctx.reads.obligation.some((row) => row.occurrence_key === key)) return [];\n\treturn [{ entity_id: run.entity_id, title: run.period + ': ' + title + people.map((one) => one.number).join(', '), due_on: add_days(run.salary_coverage.to, ctx.lookup.due_days), occurrence_key: key }];\n};\nreturn [\n\t...task('STANDARD_REMUNERATION_UNRECORDED', missing, 'Record the standard monthly remuneration (標準報酬月額) the pension office decided for '),\n\t...task('STANDARD_REMUNERATION_REVISION', moved, 'Check and file the change of standard monthly remuneration (月額変更届) for ')\n];",
 					"lookup": {
 						"revision_grades": 2,
 						"due_days": 10
@@ -10312,6 +10534,13 @@
 							"locator": "第41条〜第43条",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/211AC0000000070",
 							"quote": "The grade is decided at enrolment and each year from April to June pay, and revised when three months' pay after a change in fixed pay moves it markedly.",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "日本年金機構: 随時改定（月額変更届）",
+							"locator": "さかのぼって昇給があり、昇給差額が支給された場合",
+							"url": "https://www.nenkin.go.jp/service/kounen/hokenryo/hoshu/20150515-02.html",
+							"quote": "Where a backdated raise's difference is paid, the month that pays it is the month of change, and the three months' average leaves the difference out.",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -10483,10 +10712,9 @@
 					"description": "Refuses a contract whose hourly, daily or monthly rate is below the regional minimum wage in force on the contract's first day.",
 					"target_collection": "employment",
 					"events": ["create", "update"],
-					"validate": "// 最低賃金法 arts.4, 7, 13 with 施行規則 arts.1–2: compliance validation.\nconst terms = get(ctx.entry, 'terms', {});\nconst ext = get(ctx.entry, 'statutory_parameters', {});\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', '')) || get(terms, 'work_classification', 'ORDINARY') === 'OFFICER') return true;\nconst rate = get(terms, 'rate', null);\nif (rate == null || rate.amount <= 0) return true;\nconst entity = ctx.subject.employer;\nconst entityExt = get(entity, 'statutory_parameters', {});\nconst region = get(ext, 'insured_office_region', get(entityExt, 'region', null));\nif (region == null) return false;\nlet band = null;\nfor (const row of ctx.lookup.minimum_wage) if (row.region === region && row.from <= ctx.entry.effective_range.from && (band == null || row.from > band.from)) band = row;\n// terms agreed before the oldest rate held here are checked each month against the rate in force\nif (band == null) return true;\nconst hoursPerYear = get(ext, 'normal_hours_per_year', null);\nif (!['HOURLY', 'DAILY'].includes(rate.unit) && ['VARIABLE', 'FLEX', 'DEEMED'].includes(get(entityExt, 'working_time_regime', 'STANDARD')) && hoursPerYear == null) return true;\nconst monthlyHours = hoursPerYear != null ? Number(hoursPerYear) / 12 : (get(terms, 'normal_hours_per_week', ctx.lookup.standard_weekly_hours) * ctx.lookup.weeks_per_month);\nconst floor = band.amount * (1 - get(ext, 'minimum_wage_reduction_rate', 0));\nif (rate.unit === 'HOURLY') return rate.amount >= floor;\nif (rate.unit === 'DAILY') return rate.amount / get(terms, 'normal_hours_per_day', ctx.lookup.standard_daily_hours) >= floor;\nreturn rate.amount / monthlyHours >= floor;",
+					"validate": "// 最低賃金法 arts.4, 7, 13 with 施行規則 arts.1–2: compliance validation.\nconst terms = get(ctx.entry, 'terms', {});\nconst ext = get(ctx.entry, 'statutory_parameters', {});\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', '')) || get(terms, 'work_classification', 'ORDINARY') === 'OFFICER') return true;\nconst rate = get(terms, 'rate', null);\nif (rate == null || rate.amount <= 0) return true;\nconst entity = ctx.subject.employer;\nconst entityExt = get(entity, 'statutory_parameters', {});\n// art.10: the prefecture the work is done in\nconst region = get(terms, 'work_region', get(ext, 'insured_office_region', get(entityExt, 'region', null)));\nif (region == null) return false;\nlet band = null;\nfor (const row of ctx.lookup.minimum_wage) if (row.region === region && row.from <= ctx.entry.effective_range.from && (band == null || row.from > band.from)) band = row;\n// terms agreed before the oldest rate held here are checked each month against the rate in force\nif (band == null) return true;\nconst agreed = get(ext, 'normal_hours_per_year', null);\nif (!['HOURLY', 'DAILY'].includes(rate.unit) && ['VARIABLE', 'FLEX', 'DEEMED'].includes(get(entityExt, 'working_time_regime', 'STANDARD')) && agreed == null) return true;\n// the month's hours `conversions.hour` divides by\nconst monthlyHours = (agreed ?? get(terms, 'normal_hours_per_week', ctx.lookup.standard_weekly_hours) * 52) / 12;\nconst floor = band.amount * (1 - get(ext, 'minimum_wage_reduction_rate', 0));\nif (rate.unit === 'HOURLY') return rate.amount >= floor;\nif (rate.unit === 'DAILY') return rate.amount / get(terms, 'normal_hours_per_day', ctx.lookup.standard_daily_hours) >= floor;\nreturn rate.amount / monthlyHours >= floor;",
 					"order": 15,
 					"lookup": {
-						"weeks_per_month": 4.333333333333333,
 						"standard_daily_hours": 8,
 						"standard_weekly_hours": 40
 					},
@@ -11423,23 +11651,6 @@
 						}
 					]
 				},
-				"PAYROLL_OFFICE_EVENT_DATE_REQUIRED": {
-					"description": "Requires the registered salary-payment office opening date when the entity names a withholding tax office.",
-					"target_collection": "entity_change",
-					"events": ["create", "update"],
-					"validate": "// 所得税法 230条（給与支払事務所等の開設届出）: compliance validation.\nconst ext = get(ctx.entry, 'statutory_parameters', {});\nif (get(ext, 'withholding_tax_office', '') === '') return true;\nconst opened = get(ext, 'payroll_office_opened_on', null);\nreturn opened != null && opened !== '';",
-					"order": 46,
-					"lookup": {},
-					"references": [
-						{
-							"title": "所得税法",
-							"locator": "230条（給与支払事務所等の開設届出）",
-							"url": "https://laws.e-gov.go.jp/api/1/lawdata/340AC0000000033",
-							"quote": "給与支払事務所等を開設した日から一月以内に届け出る。",
-							"effective_from": "2025-12-01"
-						}
-					]
-				},
 				"BUSINESS_CASE_SUBJECT_AND_REFERENCE": {
 					"description": "Requires the employee and a source or request reference on the listed employee business cases.",
 					"target_collection": "workplace_case_catalog_entry",
@@ -11583,13 +11794,15 @@
 					"basis": "HOUR"
 				},
 				"hour": {
-					"basis": "CONTRACT_WEEKLY"
+					"basis": "FIXED",
+					"hours": "// 労働基準法施行規則 art.19(1)(iv): a monthly wage over the month's agreed hours, a month's average of the year's where they differ (https://laws.e-gov.go.jp/api/1/lawdata/322M40000100023).\nconst person = ctx.subject.employment;\nreturn get(person, 'statutory_parameters.normal_hours_per_year', person.terms.normal_hours_per_week * 52) / 12;"
 				},
 				"proration": "WORKING_DAYS",
 				"rounding": {
 					"mode": "HALF_UP",
 					"scale": 0
-				}
+				},
+				"back_pay": true
 			},
 			"entity_statutory_parameters": {
 				"$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -11629,7 +11842,7 @@
 						"type": "boolean",
 						"default": false,
 						"title": "源泉所得税の納期の特例",
-						"description": "所得税法 art.216: approved semi-annual payment for an office paying fewer than 10 employees; raises WITHHOLDING_TAX_SEMIANNUAL instead of WITHHOLDING_TAX_PAYMENT."
+						"description": "所得税法 art.216: approved semi-annual payment for an office paying fewer than 10 employees; the tax is then due twice a year instead of each month."
 					},
 					"resident_tax_semiannual_special": {
 						"type": "boolean",
@@ -11637,29 +11850,12 @@
 						"title": "住民税の納期の特例",
 						"description": "地方税法 art.321の5の2: approved semi-annual payment for an office paying fewer than 10 employees (常時十人未満)."
 					},
-					"withholding_tax_office": {
-						"type": "string",
-						"title": "所轄税務署"
-					},
-					"regular_employee_count": {
-						"type": "number",
-						"minimum": 0,
-						"title": "常時雇用する労働者の数",
-						"description": "Regular employees for the headcount-bound duties: the disability employment report (障害者雇用促進法 art.43(7); a short-time worker of 20–30 hours counts 0.5), the disability levy (100+). Unrecorded, the entity's employments in force (headcount) are counted."
-					},
-					"health_insurer": {
-						"type": "string",
-						"enum": ["KYOKAI", "SOCIETY"],
-						"default": "KYOKAI",
-						"title": "健康保険の保険者",
-						"description": "協会けんぽ (KYOKAI) or a 健康保険組合 (SOCIETY); a society employer records its own rates below."
-					},
 					"society_health_rate_percent": {
 						"type": "number",
 						"minimum": 3,
 						"maximum": 13,
 						"title": "健康保険組合の一般保険料率 (%)",
-						"description": "健康保険法 art.160(13): the society's rate, within 3%–13%."
+						"description": "健康保険法 art.160(13): the society's rate, within 3%–13%. Recorded only where a 健康保険組合 insures the company; without it 協会けんぽ's rate of the prefecture is charged."
 					},
 					"society_care_rate_percent": {
 						"type": "number",
@@ -11688,7 +11884,7 @@
 						"type": "string",
 						"format": "date",
 						"title": "36協定 有効期間の末日",
-						"description": "労働基準法 art.36: the filed agreement's last day; raises OVERTIME_AGREEMENT_RENEWAL and dates OVERTIME_WITHOUT_AGREEMENT."
+						"description": "労働基準法 art.36: the filed agreement's last day: its renewal is asked for by then, and overtime worked after it is reported."
 					},
 					"overtime_special_clause": {
 						"type": "boolean",
@@ -11787,7 +11983,7 @@
 						"type": "string",
 						"format": "date",
 						"title": "産業医・衛生管理者 選任日",
-						"description": "労働安全衛生法 arts.12–13: the day both were appointed (stops INDUSTRIAL_HEALTH_STAFF)."
+						"description": "労働安全衛生法 arts.12–13: the day both were appointed; unrecorded, the appointment is asked for at 50 workers."
 					},
 					"social_insurance_applicable_on": {
 						"type": "string",
@@ -11902,30 +12098,10 @@
 						"description": "The person's residency for tax and social security, as the law classes it.",
 						"enum": ["RESIDENT", "NON_RESIDENT"]
 					},
-					"work_authorisation_category": {
-						"type": "string",
-						"title": "Work authorisation",
-						"description": "The work pass or permit the person holds, where the law asks for one."
-					},
-					"work_authorisation_expires_on": {
-						"type": "string",
-						"format": "date",
-						"title": "Work authorisation expires on",
-						"description": "The day the work pass or permit ends, an extension included."
-					},
-					"marital_status": {
-						"type": "string",
-						"title": "Marital status",
-						"enum": ["SINGLE", "MARRIED", "SEPARATED", "DIVORCED", "WIDOWED"]
-					},
 					"nationality": {
 						"type": "string",
 						"title": "Nationality",
 						"description": "ISO 3166-1 alpha-2 country code."
-					},
-					"passport_number": {
-						"type": "string",
-						"title": "Passport number"
 					},
 					"family_care_recipients": {
 						"type": "integer",
@@ -11952,32 +12128,32 @@
 								"properties": {
 									"registration_number": {
 										"type": "string",
-										"title": "HEALTH registration number",
+										"title": "健康保険 被保険者番号",
 										"description": "The employee's registration/membership number as issued; keep leading zeros."
 									},
 									"apportionment_ratio": {
 										"type": "number",
 										"title": "二以上事業所勤務の按分割合",
-										"description": "HEALTH / PENSION: this employer's share of the combined premium (健保則 art.1の2 notice).",
+										"description": "This employer's share of the combined premium (健保則 art.1の2 notice).",
 										"minimum": 0,
 										"maximum": 1
 									},
 									"bonus_as_remuneration": {
 										"type": "boolean",
 										"title": "年4回以上の賞与（報酬扱い）",
-										"description": "HEALTH: bonuses paid four or more times a year are 報酬 (健保法 art.3(5)); stops the bonus assessment.",
+										"description": "Bonuses paid four or more times a year are 報酬 (健保法 art.3(5)); stops the bonus assessment.",
 										"default": false
 									},
 									"care_exempt": {
 										"type": "boolean",
 										"title": "介護保険適用除外",
-										"description": "HEALTH: a 40–64 insured person not domiciled in Japan (介護保険適用除外等該当届; 介護保険法 art.9(2)).",
+										"description": "A 40–64 insured person not domiciled in Japan (介護保険適用除外等該当届; 介護保険法 art.9(2)).",
 										"default": false
 									},
 									"social_security_agreement_exempt": {
 										"type": "boolean",
 										"title": "社会保障協定による適用除外",
-										"description": "HEALTH / PENSION: covered by a 適用証明書 under a social security agreement.",
+										"description": "Covered by a 適用証明書 under a social security agreement.",
 										"default": false
 									},
 									"standard_monthly_remuneration": {
@@ -11985,7 +12161,7 @@
 										"minimum": 58000,
 										"maximum": 1390000,
 										"title": "標準報酬月額 (health)",
-										"description": "HEALTH (read by every social insurance scheme). The health insurance standard monthly remuneration the pension office decided (資格取得時決定, 定時決定, 随時改定; 健康保険法 arts.41–43). The welfare pension grade is the same amount within 88,000–650,000 (rising to 750,000 by 2029-09-01). Unrecorded, each month's own pay is graded, overtime included, so record it as soon as it is decided."
+										"description": "The health insurance standard monthly remuneration the pension office decided (資格取得時決定, 定時決定, 随時改定; 健康保険法 arts.41–43). The welfare pension grade is the same amount within 88,000–650,000 (rising to 750,000 by 2029-09-01). Unrecorded, each month's own pay is graded, overtime included, so record it as soon as it is decided."
 									}
 								}
 							},
@@ -11996,20 +12172,13 @@
 								"properties": {
 									"registration_number": {
 										"type": "string",
-										"title": "PENSION registration number",
+										"title": "基礎年金番号",
 										"description": "The employee's registration/membership number as issued; keep leading zeros."
-									},
-									"apportionment_ratio": {
-										"type": "number",
-										"title": "二以上事業所勤務の按分割合",
-										"description": "HEALTH / PENSION: this employer's share of the combined premium (健保則 art.1の2 notice).",
-										"minimum": 0,
-										"maximum": 1
 									},
 									"social_security_agreement_exempt": {
 										"type": "boolean",
 										"title": "社会保障協定による適用除外",
-										"description": "HEALTH / PENSION: covered by a 適用証明書 under a social security agreement.",
+										"description": "Covered by a 適用証明書 under a social security agreement.",
 										"default": false
 									}
 								}
@@ -12021,7 +12190,7 @@
 								"properties": {
 									"registration_number": {
 										"type": "string",
-										"title": "EI registration number",
+										"title": "雇用保険 被保険者番号",
 										"description": "The employee's registration/membership number as issued; keep leading zeros."
 									}
 								}
@@ -12040,18 +12209,18 @@
 										"type": "boolean",
 										"default": false,
 										"title": "Dependency form filed",
-										"description": "INCOME_TAX. 所得税法 art.194: the 給与所得者の扶養控除等(異動)申告書 filed with this employer (the main employer) — withholding by the 甲欄 and the bonus 甲 rates. Unfiled is the 乙欄."
+										"description": "所得税法 art.194: the 給与所得者の扶養控除等(異動)申告書 filed with this employer (the main employer) — withholding by the 甲欄 and the bonus 甲 rates. Unfiled is the 乙欄."
 									},
 									"secondary_dependants": {
 										"type": "integer",
 										"minimum": 0,
 										"title": "従たる給与の扶養親族等の数",
-										"description": "INCOME_TAX: dependants on a 従たる給与についての扶養控除等申告書 (乙欄, 1,610 yen each; 月額表 備考2)."
+										"description": "Dependants on a 従たる給与についての扶養控除等申告書 (乙欄, 1,610 yen each; 月額表 備考2)."
 									},
 									"treaty_exempt": {
 										"type": "boolean",
 										"title": "租税条約による免除",
-										"description": "INCOME_TAX: a non-resident's pay exempt under a tax treaty on the 租税条約に関する届出書.",
+										"description": "A non-resident's pay exempt under a tax treaty on the 租税条約に関する届出書.",
 										"default": false
 									},
 									"withholding_dependants": {
@@ -12059,7 +12228,7 @@
 										"minimum": 0,
 										"default": 0,
 										"title": "扶養親族等の数",
-										"description": "INCOME_TAX. The number the declaration gives for the tables: 源泉控除対象配偶者 and 源泉控除対象親族 (including 特定親族 from 2026), plus one for each of the employee being a disabled person, widow, single parent or working student, and one for each disabled or co-resident specially disabled family member (月額表 備考 1(4))."
+										"description": "The number the declaration gives for the tables: 源泉控除対象配偶者 and 源泉控除対象親族 (including 特定親族 from 2026), plus one for each of the employee being a disabled person, widow, single parent or working student, and one for each disabled or co-resident specially disabled family member (月額表 備考 1(4))."
 									}
 								}
 							},
@@ -12071,73 +12240,73 @@
 									"prior_employer_income": {
 										"type": "number",
 										"title": "前職の給与収入",
-										"description": "YEAR_END_ADJUSTMENT: from the previous employer's 源泉徴収票 this year.",
+										"description": "From the previous employer's 源泉徴収票 this year.",
 										"minimum": 0
 									},
 									"prior_employer_social_insurance": {
 										"type": "number",
 										"title": "前職の社会保険料",
-										"description": "YEAR_END_ADJUSTMENT: from the previous employer's 源泉徴収票.",
+										"description": "From the previous employer's 源泉徴収票.",
 										"minimum": 0
 									},
 									"prior_employer_tax": {
 										"type": "number",
 										"title": "前職の源泉徴収税額",
-										"description": "YEAR_END_ADJUSTMENT: from the previous employer's 源泉徴収票.",
+										"description": "From the previous employer's 源泉徴収票.",
 										"minimum": 0
 									},
 									"yea_dependant_deduction": {
 										"type": "number",
 										"title": "扶養控除額",
-										"description": "YEAR_END_ADJUSTMENT: from the 扶養控除等申告書.",
+										"description": "From the 扶養控除等申告書.",
 										"minimum": 0
 									},
 									"yea_housing_loan_credit": {
 										"type": "number",
 										"title": "住宅借入金等特別控除額",
-										"description": "YEAR_END_ADJUSTMENT: the credit from the 住宅借入金等特別控除申告書.",
+										"description": "The credit from the 住宅借入金等特別控除申告書.",
 										"minimum": 0
 									},
-									"yea_income_adjustment": {
-										"type": "number",
-										"title": "所得金額調整控除額",
-										"description": "YEAR_END_ADJUSTMENT: 租税特別措置法 art.41の3の11 (salary over 8,500,000 with a dependant under 23 or disabled).",
-										"minimum": 0
+									"income_adjustment_declared": {
+										"type": "boolean",
+										"default": false,
+										"title": "所得金額調整控除申告書 提出",
+										"description": "The employee filed the declaration: specially disabled, or with a dependant under 23 or a specially disabled spouse or dependant (租税特別措置法 art.41の3の11(1)). The amount is worked out from the year's salary above 8,500,000."
 									},
 									"yea_insurance_deductions": {
 										"type": "number",
 										"title": "生命保険料・地震保険料・小規模企業共済等掛金控除額",
-										"description": "YEAR_END_ADJUSTMENT: from the 保険料控除申告書; leave out a premium already taken from pay (DC_PREMIUM).",
+										"description": "From the 保険料控除申告書; leave out a premium already taken from pay (DC_PREMIUM).",
 										"minimum": 0
 									},
 									"yea_other_income": {
 										"type": "number",
 										"title": "給与以外の所得",
-										"description": "YEAR_END_ADJUSTMENT: other income on the 基礎控除申告書, for the basic deduction tier.",
+										"description": "Other income on the 基礎控除申告書, for the basic deduction tier.",
 										"minimum": 0
 									},
 									"yea_other_social_insurance": {
 										"type": "number",
 										"title": "申告による社会保険料控除額",
-										"description": "YEAR_END_ADJUSTMENT: social insurance paid directly (国民年金 etc.).",
+										"description": "Social insurance paid directly (国民年金 etc.).",
 										"minimum": 0
 									},
 									"yea_personal_deductions": {
 										"type": "number",
 										"title": "障害者・寡婦・ひとり親・勤労学生控除額",
-										"description": "YEAR_END_ADJUSTMENT: the personal deductions on the 扶養控除等申告書.",
+										"description": "The personal deductions on the 扶養控除等申告書.",
 										"minimum": 0
 									},
 									"yea_specific_relative_deduction": {
 										"type": "number",
 										"title": "特定親族特別控除額",
-										"description": "YEAR_END_ADJUSTMENT: from the 特定親族特別控除申告書 (from 2025).",
+										"description": "From the 特定親族特別控除申告書 (from 2025).",
 										"minimum": 0
 									},
 									"yea_spouse_deduction": {
 										"type": "number",
 										"title": "配偶者（特別）控除額",
-										"description": "YEAR_END_ADJUSTMENT: from the 配偶者控除等申告書.",
+										"description": "From the 配偶者控除等申告書.",
 										"minimum": 0
 									}
 								}
@@ -12150,7 +12319,7 @@
 									"not_domiciled_on_january_1": {
 										"type": "boolean",
 										"title": "1月1日に国内に住所なし",
-										"description": "RESIDENT_TAX_RETIREMENT: no resident tax on the retirement income.",
+										"description": "No resident tax on the retirement income.",
 										"default": false
 									}
 								}
@@ -12164,19 +12333,19 @@
 										"type": "number",
 										"minimum": 0,
 										"title": "住民税 特別徴収 June amount",
-										"description": "RESIDENT_TAX. 地方税法 art.321の4: the June amount on the municipality's 特別徴収税額決定通知書."
+										"description": "地方税法 art.321の4: the June amount on the municipality's 特別徴収税額決定通知書."
 									},
 									"lump_sum_on_exit": {
 										"type": "boolean",
 										"title": "一括徴収の申出",
-										"description": "RESIDENT_TAX: the leaver (June–December) asks for the rest of the year to be collected from the final pay (地方税法 art.321の5(2)).",
+										"description": "The leaver (June–December) asks for the rest of the year to be collected from the final pay (地方税法 art.321の5(2)).",
 										"default": false
 									},
 									"monthly_amount": {
 										"type": "number",
 										"minimum": 0,
 										"title": "Monthly amount (Jul–May)",
-										"description": "RESIDENT_TAX. 地方税法 art.321の4: the monthly amount from July to May on the notice; replaced each June. Unrecorded is no special collection."
+										"description": "地方税法 art.321の4: the monthly amount from July to May on the notice; replaced each June. Unrecorded is no special collection."
 									}
 								}
 							},
@@ -12188,7 +12357,7 @@
 									"outside_article_204": {
 										"type": "boolean",
 										"title": "源泉徴収の対象外の業務",
-										"description": "FEE_TAX: the work of this consultant or payee is not among the fees 所得税法 art.204 lists (such as writing, design, lecturing, and the work of lawyers, tax accountants, architects or business diagnosticians), so nothing is withheld. Unrecorded, tax is withheld.",
+										"description": "The work of this consultant or payee is not among the fees 所得税法 art.204 lists (such as writing, design, lecturing, and the work of lawyers, tax accountants, architects or business diagnosticians), so nothing is withheld. Unrecorded, tax is withheld.",
 										"default": false
 									}
 								}
@@ -12202,7 +12371,7 @@
 										"type": "number",
 										"minimum": 0,
 										"title": "給与から控除する掛金（月額）",
-										"description": "DC_PREMIUM: the matching contribution to the company defined contribution plan, or the iDeCo premium the employer pays over, taken from each month's salary. It is deducted before income tax. Unrecorded, nothing is taken."
+										"description": "The matching contribution to the company defined contribution plan, or the iDeCo premium the employer pays over, taken from each month's salary. It is deducted before income tax. Unrecorded, nothing is taken."
 									}
 								}
 							}
@@ -12302,7 +12471,7 @@
 					"older_worker_continuation_benefit": {
 						"type": "boolean",
 						"title": "高年齢雇用継続給付 受給中",
-						"description": "雇用保険法 art.61: the 60–64 worker’s wage fell below 75% of the 60歳到達時賃金 and the benefit is claimed (raises the two-monthly applications).",
+						"description": "雇用保険法 art.61: the 60–64 worker’s wage fell below 75% of the 60歳到達時賃金 and the benefit is claimed: asks for the first application.",
 						"default": false
 					},
 					"daily_wage_earner": {
@@ -12341,9 +12510,9 @@
 					},
 					"normal_hours_per_year": {
 						"type": "number",
-						"minimum": 0,
+						"exclusiveMinimum": 0,
 						"title": "年間所定労働時間",
-						"description": "Annual prescribed hours where the monthly schedule varies; the minimum-wage conversion divides it by twelve."
+						"description": "The hours agreed for the year under the person's own calendar. A twelfth of them is the month a monthly wage is divided by, for overtime and for the minimum wage; without it, 52 of the contract's weeks are the year."
 					}
 				}
 			},
@@ -12632,11 +12801,12 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Paid annual leave accrued by service. Paid as a normal day (paid_share 1)."
+					"description": "Paid annual leave accrued by service. Paid as a normal day (paid_share 1).",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"PRENATAL_LEAVE": {
 					"subtotal": "NET",
-					"eligibility": "// 労働基準法 art.65(1): Leave before childbirth.\nreturn get(ctx.subject.employment, 'payroll.gender', null) === 'FEMALE';",
+					"eligibility": "// 労働基準法 art.65(1): Leave before childbirth.\nreturn !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) && get(ctx.subject.employment, 'payroll.gender', null) === 'FEMALE';",
 					"lookup": {
 						"days": 42,
 						"multiple_pregnancy_days": 98
@@ -12655,7 +12825,7 @@
 				},
 				"POSTNATAL_LEAVE": {
 					"subtotal": "NET",
-					"eligibility": "// 労働基準法 art.65(2): Leave after childbirth.\nreturn get(ctx.subject.employment, 'payroll.gender', null) === 'FEMALE';",
+					"eligibility": "// 労働基準法 art.65(2): Leave after childbirth.\nreturn !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) && get(ctx.subject.employment, 'payroll.gender', null) === 'FEMALE';",
 					"lookup": {},
 					"references": [
 						{
@@ -12682,7 +12852,8 @@
 					],
 					"lookup": {},
 					"description": "Childcare leave, until the child is 1, or 1½ or 2 where no nursery place is found, in up to two parts (育児・介護休業法 arts.5–9). Unpaid by the employer; the benefit comes from social insurance. File every working day of it: the months it covers the end of are free of health and pension premiums.",
-					"paid_share": "0"
+					"paid_share": "0",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"POSTNATAL_PATERNITY_LEAVE": {
 					"subtotal": "NET",
@@ -12697,7 +12868,8 @@
 						}
 					],
 					"description": "Paternity leave: up to 4 weeks within the 8 weeks after the birth, in up to two parts (育児・介護休業法 art.9の2). Unpaid by the employer; the benefit comes from social insurance. File every working day of it: the months it covers the end of are free of health and pension premiums.",
-					"paid_share": "0"
+					"paid_share": "0",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"FAMILY_CARE_LEAVE": {
 					"subtotal": "NET",
@@ -12712,14 +12884,15 @@
 						}
 					],
 					"description": "Leave to care for a family member who needs it: up to 93 days for each, in up to three parts (育児・介護休業法 arts.11, 15). Unpaid by the employer; the benefit comes from social insurance.",
-					"paid_share": "0"
+					"paid_share": "0",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"CHILD_NURSING_LEAVE": {
 					"subtotal": "NET",
 					"lookup": {
 						"days_one_child": 5,
 						"school_age_limit_years": 9,
-						"entitlement": "// 育児・介護休業法 art.16の2(1): days a business year by the children in third year of elementary school or below; 学校教育法 art.17(1): that is a child not yet the limiting age on the 1 April the school year opens.\nconst month = Number(ctx.as_of.substring(5, 7));\nconst opens = add_months(month_start(ctx.as_of), -((month + 12 - ctx.lookup.fiscal_year_start_month) % 12));\nconst children = get(ctx.subject.employment, 'family', []).filter((member) => member.relation === 'CHILD' && get(member, 'born_on', null) != null && member.born_on <= ctx.as_of && age_on(member.born_on, opens) < ctx.lookup.school_age_limit_years);\nreturn children.length === 0 ? 0 : children.length === 1 ? ctx.lookup.days_one_child : ctx.lookup.days_two_or_more;",
+						"entitlement": "// 育児・介護休業法 art.16の2(1): days a business year by the children in third year of elementary school or below; 学校教育法 art.17(1): that is a child not yet the limiting age on the 1 April the school year opens.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return 0;\nconst month = Number(ctx.as_of.substring(5, 7));\nconst opens = add_months(month_start(ctx.as_of), -((month + 12 - ctx.lookup.fiscal_year_start_month) % 12));\nconst children = get(ctx.subject.employment, 'family', []).filter((member) => member.relation === 'CHILD' && get(member, 'born_on', null) != null && member.born_on <= ctx.as_of && age_on(member.born_on, opens) < ctx.lookup.school_age_limit_years);\nreturn children.length === 0 ? 0 : children.length === 1 ? ctx.lookup.days_one_child : ctx.lookup.days_two_or_more;",
 						"fiscal_year_start_month": 4,
 						"days_two_or_more": 10
 					},
@@ -12733,14 +12906,15 @@
 						}
 					],
 					"description": "Nursing breaks or leave for a child. Unpaid by the employer (paid_share 0); any benefit comes from social insurance, not payroll.",
-					"paid_share": "0"
+					"paid_share": "0",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"FAMILY_CARE_DAYS": {
 					"subtotal": "NET",
 					"lookup": {
 						"days_one_recipient": 5,
 						"recipient_threshold": 2,
-						"entitlement": "// 育児・介護休業法 art.16の5(1): days a business year by the family members in need of care the worker looks after.\nconst recipients = Number(get(ctx.subject.employment, 'statutory_parameters.family_care_recipients', 0));\nreturn recipients === 0 ? 0 : recipients >= ctx.lookup.recipient_threshold ? ctx.lookup.days_two_or_more : ctx.lookup.days_one_recipient;",
+						"entitlement": "// 育児・介護休業法 art.16の5(1): days a business year by the family members in need of care the worker looks after.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return 0;\nconst recipients = Number(get(ctx.subject.employment, 'statutory_parameters.family_care_recipients', 0));\nreturn recipients === 0 ? 0 : recipients >= ctx.lookup.recipient_threshold ? ctx.lookup.days_two_or_more : ctx.lookup.days_one_recipient;",
 						"fiscal_year_start_month": 4,
 						"days_two_or_more": 10
 					},
@@ -12754,11 +12928,12 @@
 						}
 					],
 					"description": "Days to care for a family member. Unpaid by the employer (paid_share 0); any benefit comes from social insurance, not payroll.",
-					"paid_share": "0"
+					"paid_share": "0",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"MENSTRUAL_LEAVE": {
 					"subtotal": "NET",
-					"eligibility": "// 労働基準法 art.68: Menstrual leave days.\nreturn get(ctx.subject.employment, 'payroll.gender', null) === 'FEMALE';",
+					"eligibility": "// 労働基準法 art.68: Menstrual leave days.\nreturn !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) && get(ctx.subject.employment, 'payroll.gender', null) === 'FEMALE';",
 					"references": [
 						{
 							"title": "労働基準法 art.68",
@@ -12785,7 +12960,8 @@
 					],
 					"lookup": {},
 					"description": "Leave for civic duty. Unpaid by the employer (paid_share 0); any benefit comes from social insurance, not payroll.",
-					"paid_share": "0"
+					"paid_share": "0",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"SICKNESS_ABSENCE": {
 					"subtotal": "NET",
@@ -12800,7 +12976,8 @@
 					],
 					"lookup": {},
 					"description": "Unpaid sickness absence. Unpaid by the employer (paid_share 0); any benefit comes from social insurance, not payroll.",
-					"paid_share": "0"
+					"paid_share": "0",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"OCCUPATIONAL_INJURY_ABSENCE": {
 					"subtotal": "NET",
@@ -12815,7 +12992,8 @@
 					],
 					"lookup": {},
 					"description": "Absence from an occupational injury. Unpaid by the employer (paid_share 0); any benefit comes from social insurance, not payroll.",
-					"paid_share": "0"
+					"paid_share": "0",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"NPL": {
 					"subtotal": "PAID_BASIC",
@@ -12853,7 +13031,8 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Annual leave taken in hours. Paid as a normal day (paid_share 1)."
+					"description": "Annual leave taken in hours. Paid as a normal day (paid_share 1).",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"NURSING_TIME": {
 					"subtotal": "NET",
@@ -12868,11 +13047,12 @@
 					],
 					"lookup": {},
 					"description": "Nursing time. Unpaid by the employer (paid_share 0); any benefit comes from social insurance, not payroll.",
-					"paid_share": "0"
+					"paid_share": "0",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"MATERNAL_HEALTH_CHECK": {
 					"subtotal": "NET",
-					"eligibility": "// 男女雇用機会均等法 arts.12–13 with 施行規則 art.2の4: Maternal health-check leave.\nreturn get(ctx.subject.employment, 'payroll.gender', null) === 'FEMALE';",
+					"eligibility": "// 男女雇用機会均等法 arts.12–13 with 施行規則 art.2の4: Maternal health-check leave.\nreturn !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) && get(ctx.subject.employment, 'payroll.gender', null) === 'FEMALE';",
 					"references": [
 						{
 							"title": "男女雇用機会均等法 arts.12–13 with 施行規則 art.2の4",
@@ -12906,7 +13086,8 @@
 					"lookup": {
 						"grant_days": 0
 					},
-					"description": "Time off in lieu of overtime. Paid as a normal day (paid_share 1)."
+					"description": "Time off in lieu of overtime. Paid as a normal day (paid_share 1).",
+					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				}
 			}
 		}
@@ -15229,6 +15410,13 @@
 							"url": "https://www.nta.go.jp/publication/pamph/gensen/zeigakuhyo2026/data/18.pdf",
 							"quote": "2026 月額表: 甲欄 when the 給与所得者の扶養控除等申告書 is filed with this employer (art.194), by the 電算機計算の特例; without it the 乙欄, less 1,610 yen for each dependant on a 従たる給与 declaration; 日雇 pay on the 丙欄 (art.185(1)(iii)).",
 							"effective_from": "2026-01-01"
+						},
+						{
+							"title": "所得税基本通達",
+							"locator": "36-9(1), (3); 183~193共-5",
+							"url": "https://www.nta.go.jp/law/tsutatsu/kihon/shotoku/05/01.htm",
+							"quote": "Pay is income of its own pay day, so a corrected month is taxed in its own month; the difference of a raise agreed later and dated back is income of the day it is paid, and is taxed with that month's pay.",
+							"effective_from": "2025-12-01"
 						}
 					]
 				}
@@ -15420,8 +15608,8 @@
 						"below_zero": "REFUND"
 					},
 					"eligibility": "// 健康保険法 art.156(1): part of the health insurance premium on the bonus, owed whenever that is.\nreturn Object.hasOwn(ctx.statutory, 'HEALTH_BONUS');",
-					"employee_amount": "const month = get(ctx.balances, 'month', {});\nconst heldIn = (paid, code) => (Object.hasOwn(month, paid + '.' + code) ? Number(month[paid + '.' + code]) : 0);\nconst paidMonth = String(ctx.run.pay_date).slice(0, 7);\n// 健康保険法 art.45: the ceiling runs April to March, on each month's bonus to the thousand.\nconst paidIn = Number(paidMonth.slice(5, 7));\nconst april = String(Number(paidMonth.slice(0, 4)) - (paidIn < 4 ? 1 : 0)) + '-04';\nlet prior = 0;\nfor (let paid = april; paid < paidMonth; paid = add_months(paid + '-01', 1).slice(0, 7)) {\n\tprior += round(heldIn(paid, 'ADDITIONAL_WAGES') - heldIn(paid, 'ORDINARY_WAGES'), 1000, 'DOWN');\n}\nconst remaining = Math.max(0, ctx.lookup.annual_bonus_salary_ceiling - prior);\nconst levy = get(ctx.subject.employer.statutory_parameters, 'health_insurer', 'KYOKAI') === 'SOCIETY' ? Number(get(ctx.subject.employer.statutory_parameters, 'society_support_levy_rate_percent', ctx.lookup.support_rate * 100)) / 100 : ctx.lookup.support_rate;\n// 健康保険法 art.45: every bonus paid in the month together, to the thousand.\nconst earlier = heldIn(paidMonth, 'ADDITIONAL_WAGES') - heldIn(paidMonth, 'ORDINARY_WAGES');\nconst now = get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0);\n// The employee share: 50 sen or less is dropped, above 50 sen rounds up (通貨の単位及び貨幣の発行等に関する法律 art.3).\nconst owed = (bonus) => round(Math.min(round(bonus, 1000, 'DOWN'), remaining) * levy * ctx.lookup.employee_share - 0.0001, 1, 'HALF_UP');\nreturn owed(earlier + now) - owed(earlier);",
-					"employer_amount": "const month = get(ctx.balances, 'month', {});\nconst heldIn = (paid, code) => (Object.hasOwn(month, paid + '.' + code) ? Number(month[paid + '.' + code]) : 0);\nconst paidMonth = String(ctx.run.pay_date).slice(0, 7);\n// 健康保険法 art.45: the ceiling runs April to March, on each month's bonus to the thousand.\nconst paidIn = Number(paidMonth.slice(5, 7));\nconst april = String(Number(paidMonth.slice(0, 4)) - (paidIn < 4 ? 1 : 0)) + '-04';\nlet prior = 0;\nfor (let paid = april; paid < paidMonth; paid = add_months(paid + '-01', 1).slice(0, 7)) {\n\tprior += round(heldIn(paid, 'ADDITIONAL_WAGES') - heldIn(paid, 'ORDINARY_WAGES'), 1000, 'DOWN');\n}\nconst remaining = Math.max(0, ctx.lookup.annual_bonus_salary_ceiling - prior);\nconst levy = get(ctx.subject.employer.statutory_parameters, 'health_insurer', 'KYOKAI') === 'SOCIETY' ? Number(get(ctx.subject.employer.statutory_parameters, 'society_support_levy_rate_percent', ctx.lookup.support_rate * 100)) / 100 : ctx.lookup.support_rate;\n// 健康保険法 art.45: every bonus paid in the month together, to the thousand.\nconst earlier = heldIn(paidMonth, 'ADDITIONAL_WAGES') - heldIn(paidMonth, 'ORDINARY_WAGES');\nconst now = get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0);\nconst owed = (bonus) => {\n\tconst total = Math.min(round(bonus, 1000, 'DOWN'), remaining) * levy;\n\treturn round(total, 1, 'DOWN') - round(total * ctx.lookup.employee_share - 0.0001, 1, 'HALF_UP');\n};\nreturn Math.max(0, owed(earlier + now) - owed(earlier));",
+					"employee_amount": "const month = get(ctx.balances, 'month', {});\nconst heldIn = (paid, code) => (Object.hasOwn(month, paid + '.' + code) ? Number(month[paid + '.' + code]) : 0);\nconst paidMonth = String(ctx.run.pay_date).slice(0, 7);\n// 健康保険法 art.45: the ceiling runs April to March, on each month's bonus to the thousand.\nconst paidIn = Number(paidMonth.slice(5, 7));\nconst april = String(Number(paidMonth.slice(0, 4)) - (paidIn < 4 ? 1 : 0)) + '-04';\nlet prior = 0;\nfor (let paid = april; paid < paidMonth; paid = add_months(paid + '-01', 1).slice(0, 7)) {\n\tprior += round(heldIn(paid, 'ADDITIONAL_WAGES') - heldIn(paid, 'ORDINARY_WAGES'), 1000, 'DOWN');\n}\nconst remaining = Math.max(0, ctx.lookup.annual_bonus_salary_ceiling - prior);\nconst levy = get(ctx.subject.employer.statutory_parameters, 'society_health_rate_percent', null) !== null ? Number(get(ctx.subject.employer.statutory_parameters, 'society_support_levy_rate_percent', ctx.lookup.support_rate * 100)) / 100 : ctx.lookup.support_rate;\n// 健康保険法 art.45: every bonus paid in the month together, to the thousand.\nconst earlier = heldIn(paidMonth, 'ADDITIONAL_WAGES') - heldIn(paidMonth, 'ORDINARY_WAGES');\nconst now = get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0);\n// The employee share: 50 sen or less is dropped, above 50 sen rounds up (通貨の単位及び貨幣の発行等に関する法律 art.3).\nconst owed = (bonus) => round(Math.min(round(bonus, 1000, 'DOWN'), remaining) * levy * ctx.lookup.employee_share - 0.0001, 1, 'HALF_UP');\nreturn owed(earlier + now) - owed(earlier);",
+					"employer_amount": "const month = get(ctx.balances, 'month', {});\nconst heldIn = (paid, code) => (Object.hasOwn(month, paid + '.' + code) ? Number(month[paid + '.' + code]) : 0);\nconst paidMonth = String(ctx.run.pay_date).slice(0, 7);\n// 健康保険法 art.45: the ceiling runs April to March, on each month's bonus to the thousand.\nconst paidIn = Number(paidMonth.slice(5, 7));\nconst april = String(Number(paidMonth.slice(0, 4)) - (paidIn < 4 ? 1 : 0)) + '-04';\nlet prior = 0;\nfor (let paid = april; paid < paidMonth; paid = add_months(paid + '-01', 1).slice(0, 7)) {\n\tprior += round(heldIn(paid, 'ADDITIONAL_WAGES') - heldIn(paid, 'ORDINARY_WAGES'), 1000, 'DOWN');\n}\nconst remaining = Math.max(0, ctx.lookup.annual_bonus_salary_ceiling - prior);\nconst levy = get(ctx.subject.employer.statutory_parameters, 'society_health_rate_percent', null) !== null ? Number(get(ctx.subject.employer.statutory_parameters, 'society_support_levy_rate_percent', ctx.lookup.support_rate * 100)) / 100 : ctx.lookup.support_rate;\n// 健康保険法 art.45: every bonus paid in the month together, to the thousand.\nconst earlier = heldIn(paidMonth, 'ADDITIONAL_WAGES') - heldIn(paidMonth, 'ORDINARY_WAGES');\nconst now = get(ctx.subtotals, 'ADDITIONAL_WAGES', 0) - get(ctx.subtotals, 'ORDINARY_WAGES', 0);\nconst owed = (bonus) => {\n\tconst total = Math.min(round(bonus, 1000, 'DOWN'), remaining) * levy;\n\treturn round(total, 1, 'DOWN') - round(total * ctx.lookup.employee_share - 0.0001, 1, 'HALF_UP');\n};\nreturn Math.max(0, owed(earlier + now) - owed(earlier));",
 					"references": [
 						{
 							"title": "健康保険法",
@@ -15463,8 +15651,8 @@
 						"health_minimum_grade": 58000
 					},
 					"eligibility": "// 健康保険法 art.156(1): part of the health insurance premium, owed whenever that is.\nreturn Object.hasOwn(ctx.statutory, 'HEALTH');",
-					"employee_amount": "const facts = ctx.subject.employment.statutory_parameters;\nconst elected = get(facts, 'statutory.HEALTH.standard_monthly_remuneration', null);\nconst grade = elected !== null ? Number(elected) : bracket(round(get(ctx.subtotals, 'ORDINARY_WAGES', 0), 1000, 'DOWN'), ctx.lookup.remuneration_grades);\nconst base = clamp(grade, ctx.lookup.health_minimum_grade, ctx.lookup.health_maximum_grade);\nconst levy = get(ctx.subject.employer.statutory_parameters, 'health_insurer', 'KYOKAI') === 'SOCIETY' ? Number(get(ctx.subject.employer.statutory_parameters, 'society_support_levy_rate_percent', ctx.lookup.support_rate * 100)) / 100 : ctx.lookup.support_rate;\nconst total = base * levy * Number(get(facts, 'statutory.HEALTH.apportionment_ratio', 1));\n// The employee share: 50 sen or less is dropped, above 50 sen rounds up (通貨の単位及び貨幣の発行等に関する法律 art.3).\nreturn round(total * ctx.lookup.employee_share - 0.0001, 1, 'HALF_UP');",
-					"employer_amount": "// 健康保険法; 子ども・子育て支援法 健保法156条1項、160条の2、161条; 子ども・子育て支援法71条の3: employer statutory calculation.\nconst facts = ctx.subject.employment.statutory_parameters;\nconst elected = get(facts, 'statutory.HEALTH.standard_monthly_remuneration', null);\nconst grade = elected !== null ? Number(elected) : bracket(round(get(ctx.subtotals, 'ORDINARY_WAGES', 0), 1000, 'DOWN'), ctx.lookup.remuneration_grades);\nconst base = clamp(grade, ctx.lookup.health_minimum_grade, ctx.lookup.health_maximum_grade);\nconst levy = get(ctx.subject.employer.statutory_parameters, 'health_insurer', 'KYOKAI') === 'SOCIETY' ? Number(get(ctx.subject.employer.statutory_parameters, 'society_support_levy_rate_percent', ctx.lookup.support_rate * 100)) / 100 : ctx.lookup.support_rate;\nconst total = base * levy * Number(get(facts, 'statutory.HEALTH.apportionment_ratio', 1));\nreturn round(total, 1, 'DOWN') - round(total * ctx.lookup.employee_share - 0.0001, 1, 'HALF_UP');",
+					"employee_amount": "const facts = ctx.subject.employment.statutory_parameters;\n// 健康保険法 arts.41–43: until the grade is recorded it follows the month's pay, in kind too (art.46), less a backdated raise's difference.\nconst elected = get(facts, 'statutory.HEALTH.standard_monthly_remuneration', null);\nconst grade = elected !== null ? Number(elected) : bracket(round(ctx.subtotals.ORDINARY_WAGES + Number(get(ctx.subject.employment.terms, 'allowances.REMUNERATION_IN_KIND.amount', 0)) - ctx.back_pay.ORDINARY_WAGES, 1000, 'DOWN'), ctx.lookup.remuneration_grades);\nconst base = clamp(grade, ctx.lookup.health_minimum_grade, ctx.lookup.health_maximum_grade);\nconst levy = get(ctx.subject.employer.statutory_parameters, 'society_health_rate_percent', null) !== null ? Number(get(ctx.subject.employer.statutory_parameters, 'society_support_levy_rate_percent', ctx.lookup.support_rate * 100)) / 100 : ctx.lookup.support_rate;\nconst total = base * levy * Number(get(facts, 'statutory.HEALTH.apportionment_ratio', 1));\n// The employee share: 50 sen or less is dropped, above 50 sen rounds up (通貨の単位及び貨幣の発行等に関する法律 art.3).\nreturn round(total * ctx.lookup.employee_share - 0.0001, 1, 'HALF_UP');",
+					"employer_amount": "// 健康保険法; 子ども・子育て支援法 健保法156条1項、160条の2、161条; 子ども・子育て支援法71条の3: employer statutory calculation.\nconst facts = ctx.subject.employment.statutory_parameters;\n// 健康保険法 arts.41–43: until the grade is recorded it follows the month's pay, in kind too (art.46), less a backdated raise's difference.\nconst elected = get(facts, 'statutory.HEALTH.standard_monthly_remuneration', null);\nconst grade = elected !== null ? Number(elected) : bracket(round(ctx.subtotals.ORDINARY_WAGES + Number(get(ctx.subject.employment.terms, 'allowances.REMUNERATION_IN_KIND.amount', 0)) - ctx.back_pay.ORDINARY_WAGES, 1000, 'DOWN'), ctx.lookup.remuneration_grades);\nconst base = clamp(grade, ctx.lookup.health_minimum_grade, ctx.lookup.health_maximum_grade);\nconst levy = get(ctx.subject.employer.statutory_parameters, 'society_health_rate_percent', null) !== null ? Number(get(ctx.subject.employer.statutory_parameters, 'society_support_levy_rate_percent', ctx.lookup.support_rate * 100)) / 100 : ctx.lookup.support_rate;\nconst total = base * levy * Number(get(facts, 'statutory.HEALTH.apportionment_ratio', 1));\nreturn round(total, 1, 'DOWN') - round(total * ctx.lookup.employee_share - 0.0001, 1, 'HALF_UP');",
 					"references": [
 						{
 							"title": "健康保険法; 子ども・子育て支援法",
@@ -15523,6 +15711,7 @@
 							],
 							"bonus": ["BONUS", "BONUS_OVER_SIX_MONTHS"],
 							"commute": ["COMMUTER_PASS"],
+							"employer_benefits": ["BENEFIT_IN_KIND"],
 							"separate_tax": ["RETIREMENT_TAX"]
 						}
 					}
@@ -15673,6 +15862,13 @@
 							"url": "https://www.nenkin.go.jp/service/kounen/hokenryo/hokenryochosei/keisan.html",
 							"quote": "標準報酬月額 88,000円 25%, 98,000円 20%, 104,000円 14%, 110,000円 9%, 118,000円 5%, 126,000円 2%; half of it in the third year. 賞与, 介護保険料 and 子ども・子育て支援金 are outside it.",
 							"effective_from": "2026-10-01"
+						},
+						{
+							"title": "日本年金機構: 随時改定（月額変更届）",
+							"locator": "さかのぼって昇給があり、昇給差額が支給された場合",
+							"url": "https://www.nenkin.go.jp/service/kounen/hokenryo/hoshu/20150515-02.html",
+							"quote": "Where a backdated raise's difference is paid, the month that pays it is the month of change, and the three months' average leaves the difference out.",
+							"effective_from": "2025-12-01"
 						}
 					]
 				},
@@ -15792,6 +15988,13 @@
 						"midyear_salary_limit": 1360000
 					},
 					"references": [
+						{
+							"title": "国税庁 タックスアンサー No.1411 所得金額調整控除",
+							"locator": "子ども・特別障害者等を有する者等の所得金額調整控除",
+							"url": "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/1411.htm",
+							"quote": "A tenth of the salary above 8,500,000 yen, counted to 10,000,000 and rounded up to the yen, comes off the employment income of one who files the declaration.",
+							"effective_from": "2025-12-01"
+						},
 						{
 							"title": "NTA — 令和8年分 年末調整のしかた (2026 YEA Guide)",
 							"locator": "pp.5–6; basic/salary deductions; 1,360,000 midyear limit",
@@ -18149,6 +18352,13 @@
 							"url": "https://www.nta.go.jp/publication/pamph/gensen/2026kaisei.pdf",
 							"quote": "令和９年１月１日以後に生ずる所得に対する所得税について適用",
 							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "所得税基本通達",
+							"locator": "36-9(1), (3); 183~193共-5",
+							"url": "https://www.nta.go.jp/law/tsutatsu/kihon/shotoku/05/01.htm",
+							"quote": "Pay is income of its own pay day, so a corrected month is taxed in its own month; the difference of a raise agreed later and dated back is income of the day it is paid, and is taxed with that month's pay.",
+							"effective_from": "2025-12-01"
 						}
 					]
 				}
@@ -18191,6 +18401,13 @@
 							"url": "https://www.mhlw.go.jp/hourei/doc/tsuchi/T260925T0010.pdf",
 							"quote": "以上の取扱いは、令和９年１月１日から適用する。",
 							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "日本年金機構: 随時改定（月額変更届）",
+							"locator": "さかのぼって昇給があり、昇給差額が支給された場合",
+							"url": "https://www.nenkin.go.jp/service/kounen/hokenryo/hoshu/20150515-02.html",
+							"quote": "Where a backdated raise's difference is paid, the month that pays it is the month of change, and the three months' average leaves the difference out.",
+							"effective_from": "2025-12-01"
 						}
 					]
 				}
@@ -18340,6 +18557,13 @@
 						]
 					},
 					"references": [
+						{
+							"title": "国税庁 タックスアンサー No.1411 所得金額調整控除",
+							"locator": "子ども・特別障害者等を有する者等の所得金額調整控除",
+							"url": "https://www.nta.go.jp/taxes/shiraberu/taxanswer/shotoku/1411.htm",
+							"quote": "A tenth of the salary above 8,500,000 yen, counted to 10,000,000 and rounded up to the yen, comes off the employment income of one who files the declaration.",
+							"effective_from": "2025-12-01"
+						},
 						{
 							"title": "所得税法",
 							"locator": "190〜193条",

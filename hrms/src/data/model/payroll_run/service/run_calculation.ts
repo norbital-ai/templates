@@ -46,6 +46,8 @@ import { covers } from '../../../../lib/dated.js';
 /** Where a person stands as a month begins: what the months before it add up to, and what they already priced. */
 export interface Standing {
 	readonly accounts: Accounts;
+	/** The totals by the month each was handed over in, where a law assesses a scheme in the month paid. */
+	readonly handed?: Accounts | undefined;
 	/** Their leave: what the law gives them on a day, and what was taken or moved, with what the months before gave or settled. */
 	readonly kept: Kept;
 	/** The claims, ad hoc entries and leave slots an earlier month priced. */
@@ -93,7 +95,7 @@ interface RunFrame {
 	readonly pays?: ReadonlySet<string>;
 	/** Back-pay lines this period owes each person from later-signed terms, with each item's own catalogue and subtotal. */
 	readonly backPay?: ReadonlyMap<string, readonly BackPayLine[]>;
-	/** The wages handed over in the month, for a scheme charged on them. */
+	/** What was handed over in the month, for a scheme charged on it. */
 	readonly wages?: ReadonlyMap<string, PayWages>;
 	/** The day by which a stint's agreed terms were signed to count. */
 	readonly signedBy: (stint: string) => string;
@@ -115,6 +117,97 @@ interface Took {
 	/** The last day it attended of each stint it answers for: none off cycle. */
 	readonly attended: ReadonlyMap<string, string>;
 }
+
+/**
+ * The employer as a month sees it: the company as it stands on the salary period's last day, on the schedule of the pay
+ * group it pays.
+ */
+const employerIn = ({ entity, entity_change, pay_group }: MonthRecords, run: Cycle) =>
+	Result.mapError(
+		readEmployer({
+			...employerOn(entity ?? {}, entity_change, run.salary_coverage.to),
+			...(pay_group === undefined ? {} : { payment_schedule: pay_group.payment_schedule })
+		}),
+		({ at, why }) =>
+			new InputMissing({ message: `entity ${run.entity_id}: ${at.join('.')} ${why}.` })
+	);
+
+/** A formula reads the employment, not the stretch: it ends only at an exit, on its stint's last day. */
+const employmentIn =
+	(stints: readonly Stretch[]) =>
+	({ exit: _exit, ...version }: Stretch) => ({
+		...version,
+		effective_range: {
+			...version.effective_range,
+			to: stints.find((row) => row.id === version.id && row.exit)?.effective_range.to ?? null
+		}
+	});
+
+/**
+ * What the schemes assessed in the month paid take of people a month pays nothing of its own, on what it handed over to
+ * them for other months: someone who has left, or whom an off-cycle run only puts right. They stand on the last terms
+ * they had by then.
+ */
+export const chargeHandedOver = (
+	records: MonthRecords,
+	run: Cycle,
+	{
+		standing,
+		wages
+	}: {
+		readonly standing: ReadonlyMap<string, Standing>;
+		readonly wages: ReadonlyMap<string, PayWages>;
+	}
+): Result.Result<readonly Priced[], PayrollFailure> =>
+	Result.gen(function* () {
+		const { law } = records;
+		const { to } = run.salary_coverage;
+		const employer = yield* employerIn(records, run);
+		const schemes = law.schemes.filter((row) => row.assessed === 'PAID');
+		const charged: Priced[] = [];
+		for (const { profile, stints } of records.people) {
+			const contract = stints
+				.filter((row) => row.effective_range.from <= to)
+				.toSorted((a, b) => a.effective_range.from.localeCompare(b.effective_range.from))
+				.at(-1);
+			const held = standing.get(profile.id);
+			if (contract === undefined || held === undefined) continue;
+			const result = yield* orFailure(() =>
+				calculatePayroll({
+					run: { ...run, kind: 'OFF_CYCLE' },
+					law: { ...law, schemes },
+					employee: profile,
+					employment: employmentIn(stints)(contract),
+					employer,
+					wages: wages.get(profile.id),
+					back_pay: [],
+					balance: { ...totalsOf(held, law, run), used: () => 0 },
+					entries: {
+						leave_catalog_entry: [],
+						claim_catalog_entry: [],
+						adhoc_catalog_entry: [],
+						loan_catalog_entry: [],
+						loan_catalog_entry_repayment: []
+					},
+					work: { days: [] },
+					work_events: []
+				})
+			);
+			charged.push({
+				employee_id: profile.id,
+				employment_id: contract.id,
+				breakdown: breakdownOf(result)
+			});
+		}
+		return charged;
+	});
+
+/** The totals a formula reads, by the month pay was earned in and, where a law asks, by the month it was handed over in. */
+const totalsOf = ({ accounts, handed }: Standing, law: PayLaw, run: Cycle) => {
+	const view = (held: Accounts) =>
+		viewOf(held, law.totalsScope(run.entity_id), law.settings.tax_year_start_month, run.pay_date);
+	return { account: view(accounts), ...(handed === undefined ? {} : { handed: view(handed) }) };
+};
 
 /**
  * One month's payslips, for everyone with a standing: pure calculation, one pass per person. It reads the records and
@@ -172,17 +265,7 @@ export const calculateRun = (
 			people.push({ ...person, stints });
 		}
 		const employment = people.flatMap((person) => person.stints);
-		// the employer as this run sees it: the company as it stands on the salary period's last day, on the run's pay
-		// group's schedule
-		const employer = yield* Result.mapError(
-			readEmployer({
-				...employerOn(records.entity ?? {}, records.entity_change, to),
-				...(records.pay_group === undefined
-					? {}
-					: { payment_schedule: records.pay_group.payment_schedule })
-			}),
-			({ at, why }) => new InputMissing({ message: `entity ${companyId}: ${at.join('.')} ${why}.` })
-		);
+		const employer = yield* employerIn(records, run);
 		// one payslip a person, on the stretch of theirs `contractsPaid` chose
 		const contracts = contractsPaid(
 			employment.filter((row) => frame.standing.has(row.employee_id)),
@@ -451,17 +534,7 @@ export const calculateRun = (
 								row.paid_on >= startOf(row.employment_id) &&
 								row.paid_on <= lastAttended
 						);
-			// expressions read the employment, not the stretch: it ends only at an exit, on its stint's last day
-			const read = ({ exit: _exit, ...version }: Stretch) => ({
-				...version,
-				effective_range: {
-					...version.effective_range,
-					to:
-						contractsOfEmployee.find(
-							(row) => row.id === version.id && row.exit && row.effective_range.from <= to
-						)?.effective_range.to ?? null
-				}
-			});
+			const read = employmentIn(contractsOfEmployee);
 			// the exits whose last day this salary period holds, oldest first: someone may leave, come back and leave again
 			const exits =
 				pays !== undefined
@@ -615,7 +688,7 @@ export const calculateRun = (
 				law.rows.work_event_catalog
 			);
 			// Each exit settles its leave on the payslip that covers its last day, as that day saw it: what is left of a row
-			// with a payout is paid out unless HR declined it or the exit is a dismissal for misconduct, and what was taken
+			// with a payout is paid out unless HR declined it, whatever the ground of the exit, and what was taken
 			// beyond what the last day earned is taken back at the same rate. Nothing is keyed: correct the contract or the
 			// leave, and the next run carries the difference.
 			const settled = yield* orFailure(() =>
@@ -639,7 +712,6 @@ export const calculateRun = (
 							{
 								entry: {
 									id: `cash_out:${stint.id}:${code}`,
-									entity_id: companyId,
 									employment_id: stint.id,
 									catalog_code: code,
 									encashment: true,
@@ -674,12 +746,7 @@ export const calculateRun = (
 						? { full_period_unpaid_paid_holidays: paidHolidaysInFullUnpaid }
 						: {}),
 					balance: {
-						account: viewOf(
-							accounts,
-							law.totalsScope(companyId),
-							settings.tax_year_start_month,
-							run.pay_date
-						),
+						...totalsOf(standing, law, run),
 						used: (code, slot) => usedBefore(kept, code, slot)
 					},
 					entries: {

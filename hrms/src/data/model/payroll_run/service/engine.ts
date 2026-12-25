@@ -30,6 +30,7 @@ import {
 	type LeaveDue,
 	type LeaveRow,
 	type PayLine,
+	type PayWages,
 	type PayrollInput,
 	type PayrollResult,
 	type Slot,
@@ -113,6 +114,8 @@ type Priced =
 /** Leave entries present the derived half-day quantity to catalogue expressions: it is derived, never stored. */
 const withDays = (entry: LeaveDue): LeaveDue =>
 	entry.days === undefined ? entry : { ...entry, quantity: entry.days.length / 2, unit: 'DAY' };
+
+const NOTHING_BESIDE: PayWages = { own: true, paid: {}, carried: {}, charged: {} };
 
 export function calculatePayroll(input: PayrollInput): PayrollResult {
 	const { law, run, employer } = input;
@@ -640,11 +643,12 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
 				},
 				raw
 			);
-		for (const entry of input.entries.claim_catalog_entry)
+		// a claim is money: said to the row, never stored
+		for (const claim of input.entries.claim_catalog_entry)
 			price({
 				family: 'claim_catalog',
-				row: named(law.claim, entry.catalog_code, 'entry', entry.incurred_on),
-				entry
+				row: named(law.claim, claim.catalog_code, 'entry', claim.incurred_on),
+				entry: { ...claim, unit: 'MONEY' }
 			});
 		for (const entry of input.entries.adhoc_catalog_entry)
 			price({
@@ -779,13 +783,31 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
 
 	const statutory: StatutoryResult[] = [];
 	const statutoryValues: Record<string, { employee: number; employer: number }> = {};
-	// pay handed over enters the chain where it was earned: its checkpoint and every one after it
+	// a scheme assessed in the month paid reads all of its month as it was handed over. Pay handed over enters the chain
+	// where it was earned: its checkpoint and every one after it
+	const { own: beside, paid: handed, carried, charged } = input.wages ?? NOTHING_BESIDE;
+	const mine = beside ? 1 : 0;
 	let handedSoFar = 0;
+	let carriedSoFar = 0;
 	const handedOver: Record<string, number> = {};
-	for (const r of results) {
-		handedSoFar += input.wages?.paid[r.code] ?? 0;
-		handedOver[r.code] = round(rounding, (input.wages?.own === false ? 0 : r.value) + handedSoFar);
+	const handedBack: Record<string, number> = { ...carried };
+	for (const { code, value } of results) {
+		handedSoFar += handed[code] ?? 0;
+		carriedSoFar += carried[code] ?? 0;
+		handedOver[code] = round(rounding, mine * value + handedSoFar);
+		handedBack[code] = round(rounding, mine * (backPayAt.get(code) ?? 0) + carriedSoFar);
 	}
+	const chargedBy = (code: string, own = { employee: 0, employer: 0 }) => ({
+		employee: round(rounding, mine * own.employee + (charged[`${code}.employee`] ?? 0)),
+		employer: round(rounding, mine * own.employer + (charged[`${code}.employer`] ?? 0))
+	});
+	const handedValues: typeof statutoryValues = Object.fromEntries(
+		law.rows.statutory_contribution_catalog.flatMap(({ code, assessed }) =>
+			assessed !== 'PAID' && (`${code}.employee` in charged || `${code}.employer` in charged)
+				? [[code, chargedBy(code)]]
+				: []
+		)
+	);
 	let overtimeTotal = 0;
 	for (const row of lines)
 		if (row.source_id.model === 'overtime_catalog')
@@ -797,12 +819,14 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
 		const { code } = scheme;
 		if (scheme.subtotal === undefined || !places.has(scheme.subtotal))
 			throw new LawInvalid({ message: `${code}: its subtotal is not in this law.` });
-		const wages = scheme.assessed === 'PAID' ? handedOver : subtotalsObj;
+		const byPayment = scheme.assessed === 'PAID';
+		const wages = byPayment ? handedOver : subtotalsObj;
 		const context = {
 			...base(wages[scheme.subtotal] ?? 0, scheme.lookup),
+			balances: byPayment ? (input.balance.handed ?? balance) : balance,
 			subtotals: wages,
-			back_pay: backPayContext,
-			statutory: statutoryValues,
+			back_pay: byPayment ? handedBack : backPayContext,
+			statutory: byPayment ? handedValues : statutoryValues,
 			posted,
 			encashment,
 			overtime: overtimeTotal
@@ -819,7 +843,9 @@ export function calculatePayroll(input: PayrollInput): PayrollResult {
 			refunds && employerOwed < 0
 				? -round(rounding, -employerOwed)
 				: round(rounding, Math.max(0, employerOwed));
-		statutoryValues[code] = { employee, employer: employerShare };
+		const taken = { employee, employer: employerShare };
+		statutoryValues[code] = taken;
+		handedValues[code] = byPayment ? taken : chargedBy(code, taken);
 		const employeeYtd = Number(statutoryPaid[`${code}.employee`] ?? 0) + employee;
 		const employerYtd = Number(statutoryPaid[`${code}.employer`] ?? 0) + employerShare;
 		statutory.push({

@@ -48,7 +48,6 @@ export default model('adhoc_catalog_entry', {
 	record_label:
 		"record.employment_id.employee_number + ' · ' + record.catalog_code + ' · ' + string(record.quantity)",
 	fields: {
-		entity_id: { kind: 'ref', to: 'entity' },
 		employment_id: { kind: 'ref', to: 'employment', inverse: 'adhoc_catalog_entry' },
 		catalog_code: { kind: 'text' },
 		// the off-cycle run HR named to pay it, or the closed run that paid it
@@ -85,7 +84,6 @@ export default model('adhoc_catalog_entry', {
 	},
 	create: {
 		fields: [
-			'entity_id',
 			'employment_id',
 			'catalog_code',
 			'description',

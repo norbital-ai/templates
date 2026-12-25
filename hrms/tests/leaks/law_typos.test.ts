@@ -44,6 +44,24 @@ for (const [whose, patch] of TOP_LEVEL)
 		assert.throws(() => saved(patch, '2026-03-01'));
 	});
 
+const DIVISORS: readonly (readonly [string, string, RegExp])[] = [
+	['no formula', 'return (', /conversions: hour\.hours/],
+	[
+		'reads what a rate is not given',
+		'return ctx.subtotals.BASIC;',
+		/ctx\.subtotals is not available here/
+	],
+	[
+		'reads a parameter the law does not declare',
+		'return ctx.subject.employment.statutory_parameters.agreed_hours;',
+		/hour\.hours: reads statutory_parameters\.agreed_hours, which the law does not declare/
+	]
+];
+for (const [why, hours, message] of DIVISORS)
+	it(`an hour divisor that is ${why} is refused`, () => {
+		assert.throws(() => saved({ conversions: { hour: { basis: 'FIXED', hours } } }), { message });
+	});
+
 // A row has one shape too. A field no row has was kept and read by nothing; a leave window nobody counts by meant the
 // calendar year; a share written as a number paid a whole day; a leave row could ask for a marital status nobody can be
 // told as; a formula could read a statutory parameter no form offers; and a declaration could hold a keyword no write

@@ -19,6 +19,7 @@
 	import { idOf } from '../../reads.js';
 	import CatalogField from '../settings/catalog_field.svelte';
 	import { paidPeriods } from '../payroll/paid_period.svelte.js';
+	import { entryCompany } from './entry_company.svelte.js';
 	import ScopedPersonField from './scoped_person_field.svelte';
 	import { pageDeductionCap } from '../deduction_cap.svelte.js';
 
@@ -36,20 +37,17 @@
 	const paid = paidPeriods(ctx);
 	const given = create_values<InsertOf<'adhoc_catalog_entry' | 'claim_catalog_entry'>>();
 	const record = $derived(view.mode === 'create' ? null : view.record);
-	const fixedEntity = $derived(record?.entity_id ?? given.entity_id ?? null);
 	// an ad hoc deduction is held to the cap the server holds it to (`capBreach`), told before the Save
 	const controller = use_record_controller();
 	const liveForm = $derived(controller?.current ?? null);
 	const stint = $derived(record?.employment_id ?? liveForm?.get('employment_id'));
 	const day = $derived(liveForm?.get('incurred_on') ?? record?.incurred_on);
-	const deductionCap = pageDeductionCap(ctx, () => {
-		const entity = fixedEntity ?? liveForm?.get('entity_id');
-		return {
-			entity: typeof entity === 'string' ? entity : undefined,
-			employment: typeof stint === 'string' ? stint : undefined,
-			days: typeof day === 'string' ? [day] : []
-		};
-	});
+	const company = entryCompany(ctx, () => stint);
+	const deductionCap = pageDeductionCap(ctx, () => ({
+		law: company.law,
+		employment: typeof stint === 'string' ? stint : undefined,
+		days: typeof day === 'string' ? [day] : []
+	}));
 	const validateDeduction = (values: Readonly<Record<string, Value>>) => {
 		const code = values['catalog_code'],
 			on = values['incurred_on'],
@@ -115,17 +113,17 @@
 		size="content"
 		{...record === null ? { values: given } : { id: record.id, record }}
 		validate={validateDeduction}
-		confirm={paid.confirm(['incurred_on'], 'entity_id')}
+		confirm={paid.confirm(['incurred_on'], () => company.id)}
 	>
 		{#snippet children()}
 			<Stack gap="md">
 				<Grid minimum="compact">
-					{#if record === null && fixedEntity === null}<Field {ctx} name="entity_id" />{/if}
-					{#if record === null}<ScopedPersonField {ctx} entityId={fixedEntity} />{/if}
+					{#if record === null}<ScopedPersonField {ctx} entityId={company.id} />{/if}
 					<CatalogField
 						{ctx}
 						of={view.model === 'claim_catalog_entry' ? 'claim_catalog' : 'adhoc_catalog'}
 						dated="incurred_on"
+						law={company.law}
 						{leftOf}
 					/>
 					{#each gridFields as name (name)}<Field {ctx} {name} />{/each}

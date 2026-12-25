@@ -89,7 +89,6 @@ const takeLeave = (t: Kit, dates: readonly string[]) =>
 		yield* (yield* t.as(t.admin)).act({
 			'leave_catalog_entry.create': [
 				leaveCreate({
-					entity_id: ENTITY,
 					employment_id: STINT,
 					catalog_code: LEAVE,
 					days: wholeDays(...dates)
@@ -129,7 +128,7 @@ const offCycle = (t: Kit) =>
 	corrected(t, '2026-05', uuid(4)).pipe(Effect.flatMap((draft) => closed(t, draft)));
 /** What each payslip of a period pays. */
 const paidIn = (t: Kit, period: string) =>
-	storedQuery(t, { payslip: { where: { period: { eq: period } }, limit: 10 } }).pipe(
+	storedQuery(t, { payslip: { where: { payroll_run_id: { is: { period: { eq: period } } } }, limit: 10 } }).pipe(
 		Effect.map(({ payslip }) => payslip.rows.map((row) => Number(row.net_pay)))
 	);
 /** The tasks that name what a leaver still owes. */

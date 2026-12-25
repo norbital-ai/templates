@@ -38,7 +38,6 @@ export default sync('loan_catalog_entry', 'loans', {
 				});
 			typed.push({
 				$at: record.$at,
-				entity_id: context.entity_id,
 				employment_id: yield* stintOn(ctx, stints, record, index, record.repayment_from),
 				catalog_code: record.catalog_code,
 				quantity: record.quantity,
@@ -66,7 +65,7 @@ export default sync('loan_catalog_entry', 'loans', {
 		yield* ctx.query(
 			{
 				loan_catalog_entry: {
-					where: { entity_id: { eq: context.entity_id } },
+					where: { employment_id: { is: { entity_id: { eq: context.entity_id } } } },
 					fields: ['catalog_code', 'quantity', 'repayment_period'],
 					employment_id: { fields: ['employee_number'] }
 				}

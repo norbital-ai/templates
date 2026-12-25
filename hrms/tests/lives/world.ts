@@ -536,7 +536,7 @@ export const paidFor = (world: World) => {
 		const run = runs.get(text(slip.payroll_run_id));
 		for (const line of linesIn(slip)) {
 			if (line.code === RECOVERY) continue;
-			const at = [slip.employee_id, slip.entity_id, line.period ?? run?.period].join(' ');
+			const at = [slip.employee_id, run?.entity_id, line.period ?? run?.period].join(' ');
 			const month = totals.get(at) ?? new Map<string, number>();
 			totals.set(at, month);
 			const item = [line.code, line.party, line.back_pay_period ?? ''].join(' ');

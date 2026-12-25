@@ -24,7 +24,6 @@ describe('an entry raises what its effects declare', () => {
 							'workplace_case_catalog_entry.create': [
 								{
 									catalog_code: String(row.code),
-									entity_id: ENTITY,
 									employment_id: EMPLOYMENT,
 									opened_on: PlainDate.make(ON),
 									inputs: {}
@@ -40,7 +39,6 @@ describe('an entry raises what its effects declare', () => {
 						admin.act({
 							'leave_catalog_entry.create': [
 								leaveCreate({
-									entity_id: ENTITY,
 									employment_id: EMPLOYMENT,
 									catalog_code: String(row.code),
 									days: [
@@ -59,7 +57,6 @@ describe('an entry raises what its effects declare', () => {
 						admin.act({
 							'adhoc_catalog_entry.create': [
 								{
-									entity_id: ENTITY,
 									employment_id: EMPLOYMENT,
 									catalog_code: String(row.code),
 									description: 'Sweep',

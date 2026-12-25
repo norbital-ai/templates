@@ -47,7 +47,7 @@ const company = () => {
 /** A loan of a stint with an instalment on each of these days. */
 const lent = (life: World, employment: string, on: readonly (readonly [string, number])[]) => {
 	const loan = id();
-	const of = { employment_id: employment, entity_id: companyOf(groupOf(life, employment)) };
+	const of = { employment_id: employment };
 	const days = on.map(([day]) => day).toSorted();
 	put(life, 'loan_catalog_entry', {
 		id: loan,
@@ -66,7 +66,6 @@ const unpaid = (life: World, employment: string, day: string) => {
 	const own = id();
 	put(life, 'leave_catalog_entry', {
 		id: own,
-		entity_id: companyOf(groupOf(life, employment)),
 		employment_id: employment,
 		catalog_code: 'NPL',
 		encashment: false
@@ -330,7 +329,6 @@ const generated = (seed: number) => {
 				const range = rangeOf(own);
 				const on = [day(), range.from].toSorted().at(-1) ?? '';
 				const set = {
-					entity_id: idOf('entity', text(own.entity_id)),
 					employment_id: idOf('employment', text(own.id)),
 					incurred_on: PlainDate.unsafe(range.to !== null && range.to < on ? range.to : on)
 				};

@@ -58,7 +58,6 @@ const enter = (t: Stage, item: string, quantity: number, on: string, employment_
 		caller.act({
 			'adhoc_catalog_entry.create': [
 				{
-					entity_id: ENTITY,
 					employment_id,
 					catalog_code: item,
 					description: 'Correction',

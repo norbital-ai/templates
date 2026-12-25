@@ -155,7 +155,6 @@ describe('direct-manager team hierarchy routing & employee past-leave edits', ()
 				const submitted = yield* me.act({
 					'leave_catalog_entry.create': [
 						leaveCreate({
-							entity_id: ENTITY,
 							employment_id: EMPLOYMENT,
 							catalog_code: 'NPL',
 							days: wholeDays('2026-04-09', '2026-04-10')
@@ -259,7 +258,6 @@ describe('Shared leave exhaustion registered effect & statutory parameter config
 				yield* admin.act({
 					'leave_catalog_entry.create': [
 						leaveCreate({
-							entity_id: ENTITY,
 							employment_id: EMPLOYMENT,
 							catalog_code: 'SHARED_PARENTAL_LEAVE',
 							days: [
@@ -283,7 +281,6 @@ describe('Shared leave exhaustion registered effect & statutory parameter config
 				yield* admin.act({
 					'leave_catalog_entry.create': [
 						leaveCreate({
-							entity_id: ENTITY,
 							employment_id: EMPLOYMENT,
 							catalog_code: 'SHARED_PARENTAL_LEAVE',
 							days: wholeDays('2026-03-06')
@@ -656,11 +653,11 @@ describe('payroll run lifecycle invariant fuzzing & newcomer back-pay guarantee'
 				yield* settled(t);
 				const { payroll_run, payslip } = yield* storedQuery(t, {
 					payroll_run: { limit: 10 },
-					payslip: { limit: 10 }
+					payslip: { limit: 10, payroll_run_id: { fields: ['period'] } }
 				});
 				// The newcomer signed on 28 Apr, after April's pay date: April pays nothing and May pays both.
 				assert.deepEqual(
-					payslip.rows.map(({ period }) => period),
+					payslip.rows.map((row) => row.payroll_run_id?.period),
 					['2026-05']
 				);
 				const aprilBackPay = slip(t, '2026-05').pipe(

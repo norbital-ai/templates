@@ -35,7 +35,6 @@ export default sync('adhoc_catalog_entry', 'sheet', {
 			const { employee_number: _number, ...entry } = record;
 			typed.push({
 				...entry,
-				entity_id: context.entity_id,
 				employment_id: yield* stintOn(ctx, stints, record, index, entry.incurred_on)
 			});
 		}
@@ -63,7 +62,7 @@ export default sync('adhoc_catalog_entry', 'sheet', {
 		yield* ctx.query(
 			{
 				adhoc_catalog_entry: {
-					where: { entity_id: { eq: context.entity_id } },
+					where: { employment_id: { is: { entity_id: { eq: context.entity_id } } } },
 					fields: ['catalog_code', 'description', 'incurred_on', 'quantity'],
 					employment_id: { fields: ['employee_number'] }
 				}

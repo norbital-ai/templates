@@ -102,7 +102,6 @@ describe('contract_terms.dock_undertime', () => {
 						caller.act({
 							'leave_catalog_entry.create': [
 								leaveCreate({
-									entity_id: ENTITY,
 									employment_id: EMPLOYMENT,
 									catalog_code: 'ANNUAL_LEAVE',
 									days: [

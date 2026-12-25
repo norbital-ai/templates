@@ -75,7 +75,6 @@ const halfDay = (t: Kit, by: Member, part: 'AM' | 'PM') =>
 			caller.act({
 				'leave_catalog_entry.create': [
 					leaveCreate({
-						entity_id: ENTITY,
 						employment_id: idOf('employment', uuid(6)),
 						catalog_code: IN_LIEU,
 						days: [{ date: '2026-11-04', part }]

@@ -99,7 +99,6 @@ describe('back pay, the deduction cap and an exit recorded late', () => {
 				yield* admin.act({
 					'leave_catalog_entry.create': [
 						leaveCreate({
-							entity_id: ENTITY,
 							employment_id: EMPLOYMENT,
 							catalog_code: 'NPL',
 							days: wholeDays('2026-03-23', '2026-03-24')
@@ -153,7 +152,6 @@ describe('back pay, the deduction cap and an exit recorded late', () => {
 				yield* admin.act({
 					'leave_catalog_entry.create': [
 						leaveCreate({
-							entity_id: ENTITY,
 							employment_id: EMPLOYMENT,
 							catalog_code: 'MEDICAL_LEAVE',
 							days: wholeDays('2026-04-10')
@@ -191,7 +189,6 @@ describe('back pay, the deduction cap and an exit recorded late', () => {
 				yield* admin.act({
 					'adhoc_catalog_entry.create': [
 						{
-							entity_id: ENTITY,
 							employment_id: EMPLOYMENT,
 							catalog_code: 'BONUS',
 							description: 'Overpaid bonus',
@@ -240,7 +237,6 @@ describe('back pay, the deduction cap and an exit recorded late', () => {
 				yield* admin.act({
 					'leave_catalog_entry.create': [
 						leaveCreate({
-							entity_id: ENTITY,
 							employment_id: EMPLOYMENT,
 							catalog_code: 'NPL',
 							days: wholeDays('2026-04-22', '2026-04-23', '2026-04-24')

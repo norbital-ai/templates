@@ -53,7 +53,6 @@ const bonus = (t: Kit, quantity: string, day: Parameters<typeof PlainDate.make>[
 			admin.act({
 				'adhoc_catalog_entry.create': [
 					{
-						entity_id: ENTITY,
 						employment_id: FIRST,
 						catalog_code: 'BONUS',
 						description: 'Bonus',

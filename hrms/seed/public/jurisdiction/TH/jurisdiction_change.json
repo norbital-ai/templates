@@ -585,35 +585,35 @@
 					},
 					"references": [
 						{
-							"title": "Labour Protection Act B.E. 2541 (1998) ss.61, 65, 68",
-							"locator": "ss.61, 65, 68",
+							"title": "Labour Protection Act B.E. 2541 (1998) ss.5, 61, 65, 68",
+							"locator": "ss.5, 61, 65, 68",
 							"url": "https://web.archive.org/web/20260421085211id_/https://www.mol.go.th/wp-content/uploads/sites/2/1998/01/Labour_Protection_Act_BE2541.pdf",
-							"quote": "Working-day overtime is at least 1.5 times the hourly wage; the monthly hourly wage is the monthly wage divided by 30 times the normal hours a day; s.65(2)-(8) work is paid 1 time; a s.65(1) manager gets none.",
+							"quote": "A working day is a day scheduled for regular work. Working-day overtime is at least 1.5 times the hourly wage; the monthly hourly wage is the monthly wage divided by 30 times the normal hours a day; s.65(2)-(8) work is paid 1 time; a s.65(1) manager gets none.",
 							"effective_from": "2025-12-01"
 						}
 					],
 					"subtotal": "ADDITIONAL_WAGES",
 					"eligibility": "// Labour Protection Act B.E. 2541 (1998) ss.61, 65, 68: Normal working-day overtime hours, paid at the statutory multiplier.\nreturn !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) && get(ctx.subject.employment, 'statutory_parameters.overtime_category', '') !== 'MANAGER';",
-					"conversion": "const overtime_category = get(ctx.subject.employment, 'statutory_parameters.overtime_category', '');\nconst multiple =\n\tovertime_category === 'SECTION_65_OTHER' ? 1 : ctx.lookup.multiplier;\n// Every holiday kind except MAKEUP_WORKDAY earns the premium; a makeup workday is a plain working day.\nconst holiday = (day) => {\n\tconst kind = get(day, 'holiday_kind', '');\n\treturn kind !== '' && kind !== 'MAKEUP_WORKDAY';\n};\n// LPA s.61: hours past the normal day, every hour of a day off.\nconst plain = get(ctx, 'work.days', []).filter((day) => !holiday(day) && ['WORK', 'OFF'].includes(day.day_type));\nconst quantity = sum(plain.map((day) => Number(get(day, day.day_type === 'OFF' ? 'worked_hours' : 'overtime_hours', 0))));\nreturn ctx.hour_rate * multiple * quantity;",
+					"conversion": "const overtime_category = get(ctx.subject.employment, 'statutory_parameters.overtime_category', '');\nconst multiple =\n\tovertime_category === 'SECTION_65_OTHER' ? 1 : ctx.lookup.multiplier;\n// Every holiday kind except MAKEUP_WORKDAY earns the premium; a makeup workday is a plain working day.\nconst holiday = (day) => {\n\tconst kind = get(day, 'holiday_kind', '');\n\treturn kind !== '' && kind !== 'MAKEUP_WORKDAY';\n};\n// LPA s.61: hours past the normal hours of a working day. A day off each week is a weekly holiday (HOLIDAY_WORK).\nconst plain = get(ctx, 'work.days', []).filter((day) => !holiday(day) && day.day_type === 'WORK');\nconst quantity = sum(plain.map((day) => Number(get(day, 'overtime_hours', 0))));\nreturn ctx.hour_rate * multiple * quantity;",
 					"direction": "ADD",
-					"description": "Normal working-day overtime hours, paid at the statutory multiplier."
+					"description": "Hours past the normal hours of a working day, paid at the statutory multiplier."
 				},
 				"HOLIDAY_WORK": {
 					"lookup": {},
 					"references": [
 						{
-							"title": "Labour Protection Act B.E. 2541 (1998) ss.62, 66",
-							"locator": "ss.62, 66",
+							"title": "Labour Protection Act B.E. 2541 (1998) ss.5, 28, 62, 66",
+							"locator": "ss.5, 28, 62, 66",
 							"url": "https://web.archive.org/web/20260421085211id_/https://www.mol.go.th/wp-content/uploads/sites/2/1998/01/Labour_Protection_Act_BE2541.pdf",
-							"quote": "Holiday work in normal hours is at least 1 time the hourly wage when the holiday is paid and 2 times when it is unpaid; a s.65(1) manager gets none unless agreed.",
+							"quote": "A holiday is a day scheduled for a weekly, traditional or annual holiday, the weekly one not less than one day a week. Holiday work in normal hours is at least 1 time the hourly wage when the holiday is paid and 2 times when it is unpaid; a s.65(1) manager gets none unless agreed.",
 							"effective_from": "2025-12-01"
 						}
 					],
 					"subtotal": "ADDITIONAL_WAGES",
 					"eligibility": "// Labour Protection Act B.E. 2541 (1998) ss.62, 66: Hours worked on a statutory holiday, paid at the statutory holiday multiplier.\nreturn !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) && get(ctx.subject.employment, 'statutory_parameters.overtime_category', '') !== 'MANAGER';",
-					"conversion": "// LPA ss.56(1)-(2), 62(1)-(2): traditional public holidays are paid for all workers (add 1x normal hours); weekly rest days are unpaid for DAILY/HOURLY workers (add 2x)\nconst terms = get(ctx.subject.employment, 'terms', {});\nconst day_hours = Number(terms.normal_hours_per_day);\nconst holiday = (day) => {\n\tconst kind = get(day, 'holiday_kind', '');\n\treturn kind !== '' && kind !== 'MAKEUP_WORKDAY';\n};\nconst off = (day) => day.day_type === 'REST' || holiday(day);\nconst monthly = get(terms, 'rate.unit', 'MONTHLY') === 'MONTHLY';\nconst rest = Number(get(ctx.subject.employer, 'pay_methods.rest_day_hourly_multiplier', 0));\nconst times = (day) => {\n\tif (holiday(day)) return ctx.lookup.paid_multiple;\n\tconst base = monthly ? ctx.lookup.paid_multiple : ctx.lookup.unpaid_multiple;\n\treturn Math.max(base, rest);\n};\nconst paid = sum(get(ctx, 'work.days', []).filter(off).map((day) => Math.min(Number(get(day, 'worked_hours', 0)), day_hours) * times(day)));\nreturn ctx.hour_rate * paid;",
+					"conversion": "// LPA ss.56(1)-(2), 62(1)-(2): traditional public holidays are paid for all workers (add 1x normal hours); weekly rest days are unpaid for DAILY/HOURLY workers (add 2x)\nconst terms = get(ctx.subject.employment, 'terms', {});\nconst day_hours = Number(terms.normal_hours_per_day);\nconst holiday = (day) => {\n\tconst kind = get(day, 'holiday_kind', '');\n\treturn kind !== '' && kind !== 'MAKEUP_WORKDAY';\n};\n// LPA ss.5, 28: every day of the week set aside for no work is a weekly holiday, the second as the first.\nconst off = (day) => ['REST', 'OFF'].includes(day.day_type) || holiday(day);\nconst monthly = get(terms, 'rate.unit', 'MONTHLY') === 'MONTHLY';\nconst rest = Number(get(ctx.subject.employer, 'pay_methods.rest_day_hourly_multiplier', 0));\nconst times = (day) => {\n\tif (holiday(day)) return ctx.lookup.paid_multiple;\n\tconst base = monthly ? ctx.lookup.paid_multiple : ctx.lookup.unpaid_multiple;\n\treturn Math.max(base, rest);\n};\nconst paid = sum(get(ctx, 'work.days', []).filter(off).map((day) => Math.min(Number(get(day, 'worked_hours', 0)), day_hours) * times(day)));\nreturn ctx.hour_rate * paid;",
 					"direction": "ADD",
-					"description": "Hours worked on a statutory holiday, paid at the statutory holiday multiplier."
+					"description": "Hours worked on a weekly, traditional or annual holiday, up to the normal hours of a day, paid at the statutory holiday multiplier. Every weekly day off is a weekly holiday, the second as the first."
 				},
 				"HOLIDAY_OVERTIME": {
 					"lookup": {
@@ -621,8 +621,8 @@
 					},
 					"references": [
 						{
-							"title": "Labour Protection Act B.E. 2541 (1998) ss.63, 65",
-							"locator": "ss.63, 65",
+							"title": "Labour Protection Act B.E. 2541 (1998) ss.5, 28, 63, 65",
+							"locator": "ss.5, 28, 63, 65",
 							"url": "https://web.archive.org/web/20260421085211id_/https://www.mol.go.th/wp-content/uploads/sites/2/1998/01/Labour_Protection_Act_BE2541.pdf",
 							"quote": "Overtime on a holiday is at least 3 times the hourly wage; s.65(2)-(8) work is paid 1 time; a s.65(1) manager gets none.",
 							"effective_from": "2025-12-01"
@@ -630,9 +630,9 @@
 					],
 					"subtotal": "ADDITIONAL_WAGES",
 					"eligibility": "// Labour Protection Act B.E. 2541 (1998) ss.63, 65: Overtime hours worked on a statutory holiday, paid at the holiday-overtime multiplier.\nreturn !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement) && get(ctx.subject.employment, 'statutory_parameters.overtime_category', '') !== 'MANAGER';",
-					"conversion": "const terms = get(ctx.subject.employment, 'terms', {});\nconst overtime_category = get(ctx.subject.employment, 'statutory_parameters.overtime_category', '');\nconst day_hours = Number(terms.normal_hours_per_day);\nconst multiple =\n\tovertime_category === 'SECTION_65_OTHER' ? 1 : ctx.lookup.multiplier;\n// Every holiday kind except MAKEUP_WORKDAY earns the premium; a makeup workday is a plain working day.\nconst holiday = (day) => {\n\tconst kind = get(day, 'holiday_kind', '');\n\treturn kind !== '' && kind !== 'MAKEUP_WORKDAY';\n};\nconst off = (day) => day.day_type === 'REST' || holiday(day);\n// LPA s.63: hours past the normal day on a holiday or rest day.\n// The employer's rest-day hourly multiple stands on each weekly-holiday hour where it pays more than s.63.\nconst rest = Number(get(ctx.subject.employer, 'pay_methods.rest_day_hourly_multiplier', 0));\nconst times = (day) => (day.day_type === 'REST' && !holiday(day) ? Math.max(multiple, rest) : multiple);\nconst paid = sum(get(ctx, 'work.days', []).filter(off).map((day) => Math.max(0, Number(get(day, 'worked_hours', 0)) - day_hours) * times(day)));\nreturn ctx.hour_rate * paid;",
+					"conversion": "const terms = get(ctx.subject.employment, 'terms', {});\nconst overtime_category = get(ctx.subject.employment, 'statutory_parameters.overtime_category', '');\nconst day_hours = Number(terms.normal_hours_per_day);\nconst multiple =\n\tovertime_category === 'SECTION_65_OTHER' ? 1 : ctx.lookup.multiplier;\n// Every holiday kind except MAKEUP_WORKDAY earns the premium; a makeup workday is a plain working day.\nconst holiday = (day) => {\n\tconst kind = get(day, 'holiday_kind', '');\n\treturn kind !== '' && kind !== 'MAKEUP_WORKDAY';\n};\nconst off = (day) => ['REST', 'OFF'].includes(day.day_type) || holiday(day);\n// LPA s.63: hours past the normal day on a holiday or rest day.\n// The employer's rest-day hourly multiple stands on each weekly-holiday hour where it pays more than s.63.\nconst rest = Number(get(ctx.subject.employer, 'pay_methods.rest_day_hourly_multiplier', 0));\nconst times = (day) => (holiday(day) ? multiple : Math.max(multiple, rest));\nconst paid = sum(get(ctx, 'work.days', []).filter(off).map((day) => Math.max(0, Number(get(day, 'worked_hours', 0)) - day_hours) * times(day)));\nreturn ctx.hour_rate * paid;",
 					"direction": "ADD",
-					"description": "Overtime hours worked on a statutory holiday, paid at the holiday-overtime multiplier."
+					"description": "Hours past the normal hours of a day on a weekly, traditional or annual holiday, paid at the holiday-overtime multiplier."
 				}
 			},
 			"lookup": {
@@ -966,9 +966,9 @@
 					"employer_cost_subtotal": "NET",
 					"kind": "CONTRIBUTION",
 					"depends_on": [],
-					"eligibility": "// SSA s.5: an insured employee works under a contract of service; a consultant or other payee does not.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return false;\nconst data = get(ctx.subject.employment, 'statutory_parameters', {});\nif (get(data, 'sso_excluded_category', null) !== null) return false;\n// Wages here are pay for normal hours (SSA s.5, WCA s.5): overtime and holiday-work pay sit in ADDITIONAL_WAGES.\nconst base = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay);\nif (base === 0) return false;\nconst dob = get(ctx.subject.employment, 'payroll.date_of_birth', null);\nif (dob === null) return true;\nconst age = age_on(dob, ctx.run.salary_coverage.from);\nif (age < ctx.lookup.minimum_age) return false;\nif (age <= ctx.lookup.maximum_age) return true;\nreturn get(data, 'sso_continuing_insured', false) === true;\n",
-					"employee_amount": "const entity = get(ctx.subject.employer, 'statutory_parameters', {});\nconst from = ctx.run.salary_coverage.from;\n// SSA s.46: the contribution is on the month's wages, so one month's runs are one month: what an earlier run of this month paid is in the balance.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.from)).slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\n// Wages here are pay for normal hours (SSA s.5, WCA s.5): overtime and holiday-work pay sit in ADDITIONAL_WAGES.\nconst wages = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay) + before('ORDINARY_WAGES');\nconst owed = () => {\nif (wages <= 0) return 0;\nconst base = clamp(wages, ctx.lookup.minimum_wage_base, ctx.lookup.maximum_wage_base);\nconst ordinary = round(base * ctx.lookup.rate, ctx.lookup.rounding_unit, 'HALF_UP');\nif (!ctx.lookup.relief_regions.includes(get(entity, 'region', ''))) return ordinary;\nif (from < ctx.lookup.relief_from) return ordinary;\nif (from > ctx.lookup.relief_to) return ordinary;\n// Ministry of Labour notification B.E. 2569: employers registered in the nine southern provinces\n// pay 3 percent a side for December 2025 to May 2026, without any application.\nconst relief = round((base * ctx.lookup.relief_percent) / 100, ctx.lookup.rounding_unit, 'HALF_UP');\n// An SSO assessment of 5 percent for this month means the employer is registered elsewhere.\nif (Number(get(entity, 'sso_reviewed_rate_percent', 0)) !== ctx.lookup.rate * 100) return relief;\nif (get(entity, 'sso_rate_review_month', null) !== from.slice(0, 7)) return relief;\nif (get(entity, 'sso_rate_review_reference', '') === '') return relief;\nreturn ordinary;\n};\nreturn owed() - before('SSO.employee');\n",
-					"employer_amount": "const entity = get(ctx.subject.employer, 'statutory_parameters', {});\nconst from = ctx.run.salary_coverage.from;\n// SSA s.46: the contribution is on the month's wages, so one month's runs are one month: what an earlier run of this month paid is in the balance.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.from)).slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\n// Wages here are pay for normal hours (SSA s.5, WCA s.5): overtime and holiday-work pay sit in ADDITIONAL_WAGES.\nconst wages = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay) + before('ORDINARY_WAGES');\nconst owed = () => {\nif (wages <= 0) return 0;\nconst base = clamp(wages, ctx.lookup.minimum_wage_base, ctx.lookup.maximum_wage_base);\nconst ordinary = round(base * ctx.lookup.rate, ctx.lookup.rounding_unit, 'HALF_UP');\nif (!ctx.lookup.relief_regions.includes(get(entity, 'region', ''))) return ordinary;\nif (from < ctx.lookup.relief_from) return ordinary;\nif (from > ctx.lookup.relief_to) return ordinary;\n// Ministry of Labour notification B.E. 2569: employers registered in the nine southern provinces\n// pay 3 percent a side for December 2025 to May 2026, without any application.\nconst relief = round((base * ctx.lookup.relief_percent) / 100, ctx.lookup.rounding_unit, 'HALF_UP');\n// An SSO assessment of 5 percent for this month means the employer is registered elsewhere.\nif (Number(get(entity, 'sso_reviewed_rate_percent', 0)) !== ctx.lookup.rate * 100) return relief;\nif (get(entity, 'sso_rate_review_month', null) !== from.slice(0, 7)) return relief;\nif (get(entity, 'sso_rate_review_reference', '') === '') return relief;\nreturn ordinary;\n};\nreturn Math.max(0, owed() - before('SSO.employer'));\n",
+					"eligibility": "// SSA s.5: an insured employee works under a contract of service; a consultant or other payee does not.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return false;\nconst data = get(ctx.subject.employment, 'statutory_parameters', {});\nif (get(data, 'sso_excluded', false) === true) return false;\n// Wages here are pay for normal hours (SSA s.5, WCA s.5): overtime and holiday-work pay sit in ADDITIONAL_WAGES.\nconst base = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay);\nif (base === 0) return false;\nconst dob = get(ctx.subject.employment, 'payroll.date_of_birth', null);\nif (dob === null) return true;\nif (age_on(dob, ctx.run.salary_coverage.from) < ctx.lookup.minimum_age) return false;\n// SSA s.33 para 2: someone insured before 60 stays insured for as long as the employment lasts.\nconst joined = get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from);\nif (age_on(dob, joined) <= ctx.lookup.maximum_age) return true;\nreturn get(data, 'sso_continuing_insured', false) === true;\n",
+					"employee_amount": "const entity = get(ctx.subject.employer, 'statutory_parameters', {});\nconst from = ctx.run.salary_coverage.from;\n// SSA s.46: the contribution is on the month's wages, so one month's runs are one month: what an earlier run of this month paid is in the balance.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.from)).slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\n// Wages here are pay for normal hours (SSA s.5, WCA s.5): overtime and holiday-work pay sit in ADDITIONAL_WAGES.\nconst wages = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay) + before('ORDINARY_WAGES');\nconst owed = () => {\nif (wages <= 0) return 0;\nconst base = clamp(wages, ctx.lookup.minimum_wage_base, ctx.lookup.maximum_wage_base);\nconst ordinary = round(base * ctx.lookup.rate, ctx.lookup.rounding_unit, 'HALF_UP');\nif (!ctx.lookup.relief_regions.includes(get(entity, 'region', ''))) return ordinary;\nif (from < ctx.lookup.relief_from) return ordinary;\nif (from > ctx.lookup.relief_to) return ordinary;\n// Ministry of Labour notification B.E. 2569: employers registered in the nine southern provinces\n// pay 3 percent a side for December 2025 to May 2026, without any application.\nconst relief = round((base * ctx.lookup.relief_percent) / 100, ctx.lookup.rounding_unit, 'HALF_UP');\n// An SSO assessment of 5 percent means the employer is registered elsewhere.\nreturn get(entity, 'sso_outside_relief', false) === true ? ordinary : relief;\n};\nreturn owed() - before('SSO.employee');\n",
+					"employer_amount": "const entity = get(ctx.subject.employer, 'statutory_parameters', {});\nconst from = ctx.run.salary_coverage.from;\n// SSA s.46: the contribution is on the month's wages, so one month's runs are one month: what an earlier run of this month paid is in the balance.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.from)).slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\n// Wages here are pay for normal hours (SSA s.5, WCA s.5): overtime and holiday-work pay sit in ADDITIONAL_WAGES.\nconst wages = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay) + before('ORDINARY_WAGES');\nconst owed = () => {\nif (wages <= 0) return 0;\nconst base = clamp(wages, ctx.lookup.minimum_wage_base, ctx.lookup.maximum_wage_base);\nconst ordinary = round(base * ctx.lookup.rate, ctx.lookup.rounding_unit, 'HALF_UP');\nif (!ctx.lookup.relief_regions.includes(get(entity, 'region', ''))) return ordinary;\nif (from < ctx.lookup.relief_from) return ordinary;\nif (from > ctx.lookup.relief_to) return ordinary;\n// Ministry of Labour notification B.E. 2569: employers registered in the nine southern provinces\n// pay 3 percent a side for December 2025 to May 2026, without any application.\nconst relief = round((base * ctx.lookup.relief_percent) / 100, ctx.lookup.rounding_unit, 'HALF_UP');\n// An SSO assessment of 5 percent means the employer is registered elsewhere.\nreturn get(entity, 'sso_outside_relief', false) === true ? ordinary : relief;\n};\nreturn Math.max(0, owed() - before('SSO.employer'));\n",
 					"balance_window": "MONTH",
 					"description": "Social security contribution: 5% each from the employee and the employer on the month's wage, counted between 1,650 and 15,000 baht, for employees aged 15 to 60 (and older employees insured without a break before 60); a lower rate applies in the relief period recorded on this row (Social Security Act B.E. 2533 ss.33, 46–47)."
 				},
@@ -5357,7 +5357,7 @@
 					"depends_on": [],
 					"eligibility": "// WCA s.5: the Fund covers employees; a consultant or other payee has no contract of service.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return false;\nconst entity = get(ctx.subject.employer, 'statutory_parameters', {});\nconst code = String(get(entity, 'risk_class', ''));\nconst notified = get(entity, 'wcf_rate_percent', null);\nconst found = ctx.lookup.rates.find((row) => row.code === code);\nif (notified === null && found === undefined)\n  throw 'Thailand WCF needs the employer business code (risk_class) or the notified wcf_rate_percent.';\n// Wages here are pay for normal hours (SSA s.5, WCA s.5): overtime and holiday-work pay sit in ADDITIONAL_WAGES.\nconst base = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay);\nif (base <= 0) return false;\nreturn true;\n",
 					"employee_amount": "return 0;",
-					"employer_amount": "const entity = get(ctx.subject.employer, 'statutory_parameters', {});\nconst data = get(ctx.subject.employment, 'statutory_parameters', {});\nconst wcf = get(get(data, 'statutory', {}), 'WCF', {});\nconst code = String(get(entity, 'risk_class', ''));\nconst notified = get(entity, 'wcf_rate_percent', null);\nconst found = ctx.lookup.rates.find((row) => row.code === code);\nconst percent = notified === null ? found.percent : Number(notified);\n// WCA s.44: the contribution is on the wages paid, so one month's runs are one month: what an earlier run of this month paid is in the balance.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.from)).slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\nconst from = ctx.run.salary_coverage.from;\nconst start = get(ctx.subject.employment, 'employment_started_on', get(ctx.subject.employment, 'effective_range.from', ''));\nconst end = get(ctx.subject.employment, 'effective_range.to', null);\nconst year = from.slice(0, 4);\n// Notification cl.11 para 4: someone employed for part of the year has a part of the ceiling, a twelfth for each month\n// employed and a part month by its days, unless the Social Security Office has assessed another for the year.\nconst months = sum(\n\t['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'].map((month) => {\n\t\tconst opens = year + '-' + month + '-01';\n\t\tconst closes = month_end(opens);\n\t\tconst joined = start > opens ? start : opens;\n\t\tconst left = end !== null && end < closes ? end : closes;\n\t\treturn joined > left ? 0 : (calendar_distance_days(joined, left) + 1) / (calendar_distance_days(opens, closes) + 1);\n\t})\n);\nconst assessed = get(wcf, 'wcf_ceiling_review_tax_year', '') === year && get(wcf, 'wcf_ceiling_review_reference', '') !== '' ? get(wcf, 'wcf_reviewed_annual_wage_ceiling', null) : null;\nconst ceiling = assessed === null ? (ctx.lookup.annual_wage_ceiling * months) / 12 : Number(assessed);\n// The ceiling is a calendar year's (notification cl.11): the balance holds this year's contributions only.\nconst paid = get(ctx.balances, 'statutory_contribution', {});\nconst prior = Object.hasOwn(paid, 'WCF.employer') ? paid['WCF.employer'] : 0;\nconst cap = round((ceiling * percent) / 100, ctx.lookup.rounding_step, 'HALF_UP');\n// Wages here are pay for normal hours (SSA s.5, WCA s.5): overtime and holiday-work pay sit in ADDITIONAL_WAGES.\nconst wages = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay) + before('ORDINARY_WAGES');\nconst charged = round((wages * percent) / 100, ctx.lookup.rounding_step, 'HALF_UP');\nreturn Math.max(0, Math.min(Number(cap) - prior + before('WCF.employer'), Number(charged)) - before('WCF.employer'));",
+					"employer_amount": "const entity = get(ctx.subject.employer, 'statutory_parameters', {});\nconst data = get(ctx.subject.employment, 'statutory_parameters', {});\nconst wcf = get(get(data, 'statutory', {}), 'WCF', {});\nconst code = String(get(entity, 'risk_class', ''));\nconst notified = get(entity, 'wcf_rate_percent', null);\nconst found = ctx.lookup.rates.find((row) => row.code === code);\nconst percent = notified === null ? found.percent : Number(notified);\n// WCA s.44: the contribution is on the wages paid, so one month's runs are one month: what an earlier run of this month paid is in the balance.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.from)).slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\nconst from = ctx.run.salary_coverage.from;\nconst start = get(ctx.subject.employment, 'employment_started_on', get(ctx.subject.employment, 'effective_range.from', ''));\nconst end = get(ctx.subject.employment, 'effective_range.to', null);\nconst year = from.slice(0, 4);\n// Notification cl.11 para 4: someone employed for part of the year has a part of the ceiling, a twelfth for each month\n// employed and a part month by its days, unless the Social Security Office has assessed another for the year.\nconst months = sum(\n\t['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'].map((month) => {\n\t\tconst opens = year + '-' + month + '-01';\n\t\tconst closes = month_end(opens);\n\t\tconst joined = start > opens ? start : opens;\n\t\tconst left = end !== null && end < closes ? end : closes;\n\t\treturn joined > left ? 0 : (calendar_distance_days(joined, left) + 1) / (calendar_distance_days(opens, closes) + 1);\n\t})\n);\nconst assessed = get(wcf, 'wcf_ceiling_review_tax_year', '') === year ? get(wcf, 'wcf_reviewed_annual_wage_ceiling', null) : null;\nconst ceiling = assessed === null ? (ctx.lookup.annual_wage_ceiling * months) / 12 : Number(assessed);\n// The ceiling is a calendar year's (notification cl.11): the balance holds this year's contributions only.\nconst paid = get(ctx.balances, 'statutory_contribution', {});\nconst prior = Object.hasOwn(paid, 'WCF.employer') ? paid['WCF.employer'] : 0;\nconst cap = round((ceiling * percent) / 100, ctx.lookup.rounding_step, 'HALF_UP');\n// Wages here are pay for normal hours (SSA s.5, WCA s.5): overtime and holiday-work pay sit in ADDITIONAL_WAGES.\nconst wages = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay) + before('ORDINARY_WAGES');\nconst charged = round((wages * percent) / 100, ctx.lookup.rounding_step, 'HALF_UP');\nreturn Math.max(0, Math.min(Number(cap) - prior + before('WCF.employer'), Number(charged)) - before('WCF.employer'));",
 					"balance_window": "MONTH",
 					"description": "Workmen's Compensation Fund contribution, paid by the employer only: the rate for the company's business type (0.20% to 1.00%) on wages up to 240,000 baht a year for each employee, 20,000 for each month employed in a part year (the yearly wage statement settles the difference) (Workmen's Compensation Act B.E. 2537)."
 				},
@@ -5386,7 +5386,7 @@
 					"employer_cost_subtotal": "NET",
 					"kind": "CONTRIBUTION",
 					"depends_on": [],
-					"eligibility": "// Provident Fund Act s.3: a member is an employee; a consultant or other payee has no contract of service.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return false;\nconst data = get(ctx.subject.employment, 'statutory_parameters', {});\nconst pvd = get(get(data, 'statutory', {}), 'PVD', {});\nif (get(pvd, 'kind', '') !== 'MEMBER') return false;\n// PVD Act s.3: wages exclude overtime and holiday pay.\nconst base = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay);\nif (base === 0) return false;\nconst employee = Number(get(pvd, 'employee_percent', 0));\nconst employer = Number(get(ctx.subject.employer, 'statutory_parameters.pvd_employer_percent', 0));\nconst refused = 'Thailand PVD members require registered employee and employer rates of 2%-15%.';\nif (employee < ctx.lookup.pvd_minimum_percent) throw refused;\nif (employee > ctx.lookup.pvd_maximum_percent) throw refused;\nif (employer < ctx.lookup.pvd_minimum_percent) throw refused;\nif (employer > ctx.lookup.pvd_maximum_percent) throw refused;\nreturn true;\n",
+					"eligibility": "// Provident Fund Act s.3: a member is an employee; a consultant or other payee has no contract of service.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return false;\nconst data = get(ctx.subject.employment, 'statutory_parameters', {});\nconst pvd = get(get(data, 'statutory', {}), 'PVD', {});\n// A member has a rate recorded.\nif (get(pvd, 'employee_percent', null) === null) return false;\n// PVD Act s.3: wages exclude overtime and holiday pay.\nconst base = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay);\nif (base === 0) return false;\nconst employee = Number(get(pvd, 'employee_percent', 0));\nconst employer = Number(get(ctx.subject.employer, 'statutory_parameters.pvd_employer_percent', 0));\nconst refused = 'Thailand PVD members require registered employee and employer rates of 2%-15%.';\nif (employee < ctx.lookup.pvd_minimum_percent) throw refused;\nif (employee > ctx.lookup.pvd_maximum_percent) throw refused;\nif (employer < ctx.lookup.pvd_minimum_percent) throw refused;\nif (employer > ctx.lookup.pvd_maximum_percent) throw refused;\nreturn true;\n",
 					"employee_amount": "const data = get(ctx.subject.employment, 'statutory_parameters', {});\nconst pvd = get(get(data, 'statutory', {}), 'PVD', {});\nconst percent = Number(get(pvd, 'employee_percent', 0));\nconst base = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay);\nreturn round((base * percent) / 100, ctx.lookup.rounding_step, 'HALF_UP');",
 					"employer_amount": "const percent = Number(get(ctx.subject.employer, 'statutory_parameters.pvd_employer_percent', 0));\nconst base = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay);\nreturn Math.max(0, round((base * percent) / 100, ctx.lookup.rounding_step, 'HALF_UP'));",
 					"balance_window": "YEAR",
@@ -5402,12 +5402,14 @@
 						"disabled_dependant_allowance": 60000,
 						"parent_health_insurance_limit": 15000,
 						"life_insurance_limit": 100000,
+						"health_insurance_limit": 25000,
 						"home_loan_interest_limit": 100000,
 						"pension_insurance_income_share_limit": 0.15,
 						"pension_insurance_limit": 200000,
 						"combined_retirement_savings_limit": 500000,
 						"elderly_or_disabled_exemption": 190000,
-						"ltr_flat_rate": 0.17
+						"ltr_flat_rate": 0.17,
+						"non_resident_fee_rate": 0.15
 					},
 					"references": [
 						{
@@ -5421,7 +5423,28 @@
 							"title": "Revenue Department Order Por.96/2543 on withholding under s.50(1)",
 							"locator": "cl.1(1)-(5), cl.3",
 							"url": "https://www.rd.go.th/3558.html",
-							"quote": "Regular pay is annualised over the payments actually due in the year; the tax a bonus or overtime adds is withheld whole in the month it is paid; in the last month of work the payer may recompute on actual deductions.",
+							"quote": "Regular pay is annualised over the payments actually due in the year; the tax a payment outside the regular pay adds is withheld whole in the month it is paid; in the last month of work the payer may set the year’s tax against what earlier months withheld.",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "Revenue Code s.50(1)",
+							"locator": "s.50 para 1, (1) para 4",
+							"url": "https://www.rd.go.th/5937.html",
+							"quote": "The payer withholds each time it pays assessable income; a fee for work done (s.40(2)) paid to someone not resident in Thailand bears 15 percent.",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "Revenue Department ruling Kor Kor 0811/09662 of 14 September 1999",
+							"locator": "answers 1.1-1.2",
+							"url": "https://www.rd.go.th/23727.html",
+							"quote": "Someone employed from January is projected over twelve payments though the work ends in June; someone who joined in the year, over the payments from joining to the last month of the tax year, whenever the work ends.",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "Revenue Department ruling Kor Kor 0706/3367 of 4 March 2005",
+							"locator": "answer 1",
+							"url": "https://www.rd.go.th/28991.html",
+							"quote": "Wages for the months between a dismissal and reinstatement, paid together later, are s.40(1) income: the payer withholds on them under s.50(1).",
 							"effective_from": "2025-12-01"
 						},
 						{
@@ -5458,6 +5481,13 @@
 							"url": "https://ltr.boi.go.th/documents/Royal%20Decree%20issued%20under%20the%20Revenue%20Code%20No.743%20(EN).pdf",
 							"quote": "Withholding at 17 percent of the assessable income of a Highly-Skilled Professional with a Long-Term Resident Visa in a targeted industry.",
 							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "Ministerial Regulation No. 126 (B.E. 2509) as amended by No. 365 (B.E. 2563)",
+							"locator": "cl.2(97)",
+							"url": "https://www.rd.go.th/2502.html",
+							"quote": "Premiums for the taxpayer’s own health insurance are exempt as paid up to 25,000 baht, and up to 100,000 baht together with the life insurance deduction of s.47(1)(d) and its exemption.",
+							"effective_from": "2025-12-01"
 						}
 					],
 					"subtotal": "NET",
@@ -5465,10 +5495,11 @@
 					"kind": "TAX",
 					"depends_on": ["SSO", "PVD", "PND1_SEVERANCE"],
 					"eligibility": "// Revenue Code s.50(1): SEVERANCE is the last cumulative checkpoint; run PND1 on any pay.\nreturn get(ctx.subtotals, 'SEVERANCE', 0) !== 0;\n",
-					"employee_amount": "const employment = ctx.subject.employment;\nconst from = ctx.run.salary_coverage.from;\n// The tax year is cash: the year of the pay date, when the balances reset.\nconst pay_date = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to));\nconst tax_year = pay_date.slice(0, 4);\nconst off_cycle = get(ctx.run, 'kind', '') === 'OFF_CYCLE';\nconst wages = get(ctx.subtotals, 'ORDINARY_WAGES', 0);\n// Overtime, a bonus and all of an off-cycle run are extra payments of their month, never projected over the year (Por.96/2543 cl.1(5)).\nconst ordinary = off_cycle ? 0 : wages;\n// Pay in lieu of notice joins them: s.40(1) income, not a s.48(5) lump sum (ruling Kor Kor 0702/760).\nconst notice_total = get(ctx.subtotals, 'NOTICE_PAY', wages);\nconst extra = notice_total - ordinary;\n// Severance is exempt to 400 days' wages and 600,000 baht, never on retirement, the end of a contract or a\n// resignation (MR 126 cl.2(51), MR 394). The taxed part joins the year unless PND1_SEVERANCE takes it apart.\nconst ground = get(employment, 'ending.ground', '');\nconst exempt = ctx.lookup.severance_taxed_grounds.includes(ground)\n  ? 0\n  : Math.min(ctx.lookup.severance_daily_wages_limit * ctx.day_rate, ctx.lookup.severance_exemption_limit);\nconst separate = get(ctx.statutory, 'PND1_SEVERANCE', null) !== null;\nconst taxed = (severance) => (separate ? 0 : Math.max(0, severance - exempt));\n// Actual income and tax this employer already paid in the tax year; reimbursed travel is exempt (s.42(1)).\nconst ytd = get(ctx.balances, 'ytd', {});\nconst paid_income = get(ytd, 'NOTICE_PAY', get(ytd, 'GROSS', 0));\nconst paid_severance = get(ytd, 'SEVERANCE', paid_income) - paid_income;\nconst paid_taxed = taxed(paid_severance);\nconst severance = get(ctx.subtotals, 'SEVERANCE', notice_total) - notice_total;\nconst severance_taxed = taxed(paid_severance + severance) - paid_taxed;\nif (ordinary + extra + severance_taxed === 0) return 0;\nconst pnd1 = get(get(get(employment, 'statutory_parameters', {}), 'statutory', {}), 'PND1', {});\nconst benefit = Number(get(employment, 'terms.allowances.BENEFIT_IN_KIND.amount', 0));\n// Royal Decree No. 743 s.3: 17% of each payment, nothing deducted from it and no part of the year's tax.\nif (get(pnd1, 'ltr_highly_skilled', false) === true)\n  return round((ordinary + extra + severance_taxed + (off_cycle ? 0 : benefit)) * ctx.lookup.ltr_flat_rate, ctx.lookup.rounding_step, 'HALF_UP');\nconst paid = get(ctx.balances, 'statutory_contribution', {});\nconst paid_scheme = (key) => (Object.hasOwn(paid, key) ? paid[key] : 0);\nconst month = Number(pay_date.slice(5, 7));\n// The payments actually due (Por.96/2543 cl.1(1)): none past December or the last month of the contract.\nconst end = get(employment, 'effective_range.to', null);\nconst months_left = end === null ? 12 : calendar_completed_months(month_start(from), end) + 1;\nconst remaining = Math.max(1, Math.min(13 - month, months_left));\n// An off-cycle run pays extras only: the year still projects on the contract's month, and this month's salary counts\n// once, in the year to date once the on-cycle run has paid it. Someone leaving earns no more months.\nconst held_month = get(ctx.balances, 'month', {});\nconst salary_key = pay_date.slice(0, 7) + '.BASIC';\nconst salary_paid = Object.hasOwn(held_month, salary_key) && Number(held_month[salary_key]) > 0;\nconst to_come = off_cycle && salary_paid ? remaining - 1 : remaining;\nconst projected =\n  !off_cycle ? ordinary\n  : end !== null && end <= ctx.as_of ? 0\n  : ctx.month_wage;\nconst data = get(employment, 'statutory_parameters', {});\n// Earlier-employer income and tax join this PND1 only when the same withholding\n// agent/declaration continues; otherwise they are reconciled in the annual return.\nconst same_agent = get(pnd1, 'same_withholding_agent', false) === true;\nconst previous_income = same_agent ? Number(get(pnd1, 'previous_employer_income', 0)) : 0;\nconst previous_tax = same_agent ? Number(get(pnd1, 'previous_employer_tax', 0)) : 0;\n// Benefits in kind are taxable but not paid, so no payslip carries them: the year counts\n// them over the months of this employment inside it.\nconst start = String(get(employment, 'employment_started_on', get(employment, 'effective_range.from', '')));\nconst first_month = start.slice(0, 4) === tax_year ? Number(start.slice(5, 7)) : 1;\nconst last_month =\n  end === null || end.slice(0, 4) > tax_year\n    ? 12\n    : end.slice(0, 4) < tax_year\n      ? 0\n      : Number(end.slice(5, 7));\nconst bik =\n  benefit *\n  Math.max(0, last_month - first_month + 1);\n// Actual year-to-date income and the current ordinary pay projected over the payments left.\nconst regular = paid_income + paid_taxed + previous_income + projected * to_come + bik;\n// Revenue Code s.47(3): a non-resident deducts only a spouse and children in Thailand. No input\n// records that, so payroll gives neither and the annual return claims them.\nconst resident = get(employment, 'terms.residency_status', 'RESIDENT') !== 'NON_RESIDENT';\nconst marital = get(employment, 'payroll.marital_status', 'SINGLE');\nconst spouse =\n  resident && marital === 'MARRIED' && get(employment, 'family', []).some((member) => member.relation === 'SPOUSE' && get(member, 'has_income', null) === false)\n    ? ctx.lookup.personal_allowance\n    : 0;\nconst children = resident\n  ? (Number(get(pnd1, 'child_allowance_count', 0)) +\n      Number(get(pnd1, 'second_child_from_2018_count', 0))) *\n    ctx.lookup.child_allowance\n  : 0;\nconst parents =\n  Math.min(Number(get(pnd1, 'parents_count', 0)), 4) * ctx.lookup.parent_allowance;\nconst disabled =\n  Number(get(pnd1, 'disabled_dependants_count', 0)) *\n  ctx.lookup.disabled_dependant_allowance;\nconst health = Math.min(\n  Number(get(pnd1, 'parents_health_insurance', 0)),\n  ctx.lookup.parent_health_insurance_limit\n);\nconst life = Math.min(Number(get(pnd1, 'life_insurance', 0)), ctx.lookup.life_insurance_limit);\nconst home = Math.min(\n  Number(get(pnd1, 'home_loan_interest', 0)),\n  ctx.lookup.home_loan_interest_limit\n);\nconst other = Number(get(pnd1, 'other_annual_deductions', 0));\nconst dob = get(employment, 'payroll.date_of_birth', null);\nconst age = dob === null ? 0 : age_on(dob, tax_year + '-12-31');\nconst elderly =\n  age >= 65 || get(data, 'disabled', false) === true\n    ? Math.max(\n        0,\n        ctx.lookup.elderly_or_disabled_exemption -\n          Number(get(pnd1, 'exempt_190k_used_elsewhere', 0))\n      )\n    : 0;\n// Each scheme is relieved by its own rule: social security as paid (s.47(1)), the provident fund\n// inside the combined retirement limit. Employee Welfare Fund savings have no relief.\nconst months_paid = Math.max(\n  1,\n  Object.keys(held_month).filter((key) => key.startsWith(tax_year) && key.endsWith('.BASIC')).length\n);\nconst scheme_month = (code) =>\n  off_cycle\n    ? paid_scheme(code + '.employee') / months_paid\n    : Number(get(get(ctx.statutory, code, {}), 'employee', 0));\nconst scheme_now = (code) => (off_cycle ? Number(get(get(ctx.statutory, code, {}), 'employee', 0)) : 0);\nconst sso = paid_scheme('SSO.employee') + scheme_now('SSO') + scheme_month('SSO') * to_come;\nconst pvd = paid_scheme('PVD.employee') + scheme_now('PVD') + scheme_month('PVD') * to_come;\nconst paid_pension = Number(get(pnd1, 'pension_insurance', 0));\nconst allowance =\n  ctx.lookup.personal_allowance +\n  spouse +\n  children +\n  parents +\n  disabled +\n  health +\n  life +\n  home +\n  other;\n// RC s.42(17); MR 126 cl.2(35),(72),(81): deduct exempt elderly/disabled 190k & PVD excess (>10k, up to 490k) from gross BEFORE 50% expense & 15% pension cap\nconst annual_tax = (gross) => {\n  const pvd_capped = Math.min(pvd, gross * 0.15, ctx.lookup.combined_retirement_savings_limit);\n  const pvd_deductible = Math.min(pvd_capped, 10000);\n  const pvd_exempt = Math.min(Math.max(0, pvd_capped - 10000), 490000);\n  const assessable_gross = Math.max(0, gross - elderly - pvd_exempt);\n  const expense = Math.min(\n    assessable_gross * ctx.lookup.employment_expense_share,\n    ctx.lookup.employment_expense_limit\n  );\n  const pension = Math.min(\n    paid_pension,\n    assessable_gross * ctx.lookup.pension_insurance_income_share_limit,\n    ctx.lookup.pension_insurance_limit,\n    Math.max(0, ctx.lookup.combined_retirement_savings_limit - pvd_capped)\n  );\n  const taxable = Math.max(0, assessable_gross - expense - allowance - sso - pvd_deductible - pension);\n  return ladder(taxable, ctx.lookup.ladder);\n};\nconst regular_tax = annual_tax(regular);\nconst credited = paid_scheme('PND1.employee') + previous_tax;\n// Por.96/2543 cl.1(5): the tax an extra payment adds is withheld whole in the month it is paid.\nconst extra_tax = annual_tax(regular + extra + severance_taxed) - regular_tax;\nreturn round((off_cycle ? 0 : (regular_tax - credited) / remaining) + extra_tax, ctx.lookup.rounding_step, 'HALF_UP');\n",
+					"employee_amount": "const employment = ctx.subject.employment;\n// The tax year is cash: the year of the pay date, when the balances reset.\nconst pay_date = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.to));\nconst tax_year = pay_date.slice(0, 4);\nconst off_cycle = get(ctx.run, 'kind', '') === 'OFF_CYCLE';\nconst wages = get(ctx.subtotals, 'ORDINARY_WAGES', 0);\n// Overtime, a bonus, pay for another month and all of an off-cycle run are extra payments of the month they are paid in,\n// never projected over the year (s.50(1): withheld each time income is paid; Por.96/2543 cl.1(5)).\nconst ordinary = off_cycle ? 0 : wages - get(ctx.back_pay, 'ORDINARY_WAGES', 0);\n// Pay in lieu of notice joins them: s.40(1) income, not a s.48(5) lump sum (ruling Kor Kor 0702/760).\nconst notice_total = get(ctx.subtotals, 'NOTICE_PAY', wages);\nconst extra = notice_total - ordinary;\n// Severance is exempt to 400 days' wages and 600,000 baht, never on retirement, the end of a contract or a\n// resignation (MR 126 cl.2(51), MR 394). The taxed part joins the year unless PND1_SEVERANCE takes it apart.\nconst ground = get(employment, 'ending.ground', '');\nconst exempt = ctx.lookup.severance_taxed_grounds.includes(ground)\n  ? 0\n  : Math.min(ctx.lookup.severance_daily_wages_limit * ctx.day_rate, ctx.lookup.severance_exemption_limit);\nconst separate = get(ctx.statutory, 'PND1_SEVERANCE', null) !== null;\nconst taxed = (severance) => (separate ? 0 : Math.max(0, severance - exempt));\n// Actual income and tax this employer already paid in the tax year; reimbursed travel is exempt (s.42(1)).\nconst ytd = get(ctx.balances, 'ytd', {});\nconst paid_income = get(ytd, 'NOTICE_PAY', get(ytd, 'GROSS', 0));\nconst paid_severance = get(ytd, 'SEVERANCE', paid_income) - paid_income;\nconst paid_taxed = taxed(paid_severance);\nconst severance = get(ctx.subtotals, 'SEVERANCE', notice_total) - notice_total;\nconst severance_taxed = taxed(paid_severance + severance) - paid_taxed;\nif (ordinary + extra + severance_taxed === 0) return 0;\nconst pnd1 = get(get(get(employment, 'statutory_parameters', {}), 'statutory', {}), 'PND1', {});\nconst benefit = Number(get(employment, 'terms.allowances.BENEFIT_IN_KIND.amount', 0));\nconst resident = get(employment, 'terms.residency_status', 'RESIDENT') !== 'NON_RESIDENT';\n// s.50(1): a fee for work done (s.40(2)) paid to someone not resident in Thailand: 15% of each payment.\nif (!resident && ['CONSULTANT', 'PAYEE'].includes(employment.engagement))\n  return round((ordinary + extra) * ctx.lookup.non_resident_fee_rate, ctx.lookup.rounding_step, 'HALF_UP');\n// Royal Decree No. 743 s.3: 17% of each payment, nothing deducted from it and no part of the year's tax.\nif (get(pnd1, 'ltr_highly_skilled', false) === true)\n  return round((ordinary + extra + severance_taxed + (off_cycle ? 0 : benefit)) * ctx.lookup.ltr_flat_rate, ctx.lookup.rounding_step, 'HALF_UP');\nconst paid = get(ctx.balances, 'statutory_contribution', {});\nconst paid_scheme = (key) => (Object.hasOwn(paid, key) ? paid[key] : 0);\nconst month = Number(pay_date.slice(5, 7));\n// The payments due run to December, whenever the work ends (ruling Kor Kor 0811/09662). The last month's pay settles\n// the tax of the year on what was paid (Por.96/2543 cl.3).\nconst end = get(employment, 'effective_range.to', null);\nconst leaving = end !== null && end <= ctx.run.salary_coverage.to;\nconst remaining = leaving ? 1 : 13 - month;\n// An off-cycle run pays extras only: the year still projects on the contract's month, and this month's salary counts\n// once, in the year to date once the on-cycle run has paid it. Someone leaving earns no more months.\nconst held_month = get(ctx.balances, 'month', {});\nconst salary_key = pay_date.slice(0, 7) + '.BASIC';\nconst salary_paid = Object.hasOwn(held_month, salary_key) && Number(held_month[salary_key]) > 0;\nconst to_come = off_cycle && salary_paid ? remaining - 1 : remaining;\nconst projected =\n  !off_cycle ? ordinary\n  : leaving ? 0\n  : ctx.month_wage;\nconst data = get(employment, 'statutory_parameters', {});\n// Recorded only where the same withholding agent or declaration continues; other earlier pay is for the annual return.\nconst previous_income = Number(get(pnd1, 'previous_employer_income', 0));\nconst previous_tax = Number(get(pnd1, 'previous_employer_tax', 0));\n// Benefits in kind are taxable but not paid, so no payslip carries them: the year counts\n// them over the months of this employment inside it.\nconst start = String(get(employment, 'employment_started_on', get(employment, 'effective_range.from', '')));\nconst first_month = start.slice(0, 4) === tax_year ? Number(start.slice(5, 7)) : 1;\nconst last_month = !leaving ? 12 : end.slice(0, 4) < tax_year ? 0 : Number(end.slice(5, 7));\nconst bik =\n  benefit *\n  Math.max(0, last_month - first_month + 1);\n// Actual year-to-date income and the current ordinary pay projected over the payments left.\nconst regular = paid_income + paid_taxed + previous_income + projected * to_come + bik;\n// Revenue Code s.47(3): a non-resident deducts only a spouse and children in Thailand. No input\n// records that, so payroll gives neither and the annual return claims them.\nconst marital = get(employment, 'payroll.marital_status', 'SINGLE');\nconst spouse =\n  resident && marital === 'MARRIED' && get(employment, 'family', []).some((member) => member.relation === 'SPOUSE' && get(member, 'has_income', null) === false)\n    ? ctx.lookup.personal_allowance\n    : 0;\nconst children = resident\n  ? (Number(get(pnd1, 'child_allowance_count', 0)) +\n      Number(get(pnd1, 'second_child_from_2018_count', 0))) *\n    ctx.lookup.child_allowance\n  : 0;\nconst parents =\n  Math.min(Number(get(pnd1, 'parents_count', 0)), 4) * ctx.lookup.parent_allowance;\nconst disabled =\n  Number(get(pnd1, 'disabled_dependants_count', 0)) *\n  ctx.lookup.disabled_dependant_allowance;\nconst health = Math.min(\n  Number(get(pnd1, 'parents_health_insurance', 0)),\n  ctx.lookup.parent_health_insurance_limit\n);\n// MR 126 cl.2(97): own health insurance, inside the one limit it shares with life insurance.\nconst life = Math.min(\n  Number(get(pnd1, 'life_insurance', 0)) +\n    Math.min(Number(get(pnd1, 'health_insurance', 0)), ctx.lookup.health_insurance_limit),\n  ctx.lookup.life_insurance_limit\n);\nconst home = Math.min(\n  Number(get(pnd1, 'home_loan_interest', 0)),\n  ctx.lookup.home_loan_interest_limit\n);\nconst other = Number(get(pnd1, 'other_annual_deductions', 0));\nconst dob = get(employment, 'payroll.date_of_birth', null);\nconst age = dob === null ? 0 : age_on(dob, tax_year + '-12-31');\nconst elderly =\n  age >= 65 || get(data, 'disabled', false) === true\n    ? Math.max(\n        0,\n        ctx.lookup.elderly_or_disabled_exemption -\n          Number(get(pnd1, 'exempt_190k_used_elsewhere', 0))\n      )\n    : 0;\n// Each scheme is relieved by its own rule: social security as paid (s.47(1)), the provident fund\n// inside the combined retirement limit. Employee Welfare Fund savings have no relief.\nconst months_paid = Math.max(\n  1,\n  Object.keys(held_month).filter((key) => key.startsWith(tax_year) && key.endsWith('.BASIC')).length\n);\n// What the month took for other months is relieved once, never projected.\nconst scheme_taken = (code) => Number(get(get(ctx.statutory, code, {}), 'employee', 0));\nconst scheme_back = (key) => (Object.hasOwn(ctx.back_pay, key) ? ctx.back_pay[key] : 0);\nconst scheme_now = (code) => (off_cycle ? scheme_taken(code) : scheme_back(code + '.employee'));\nconst scheme_month = (code) =>\n  off_cycle ? paid_scheme(code + '.employee') / months_paid : scheme_taken(code) - scheme_now(code);\nconst relief = (code, now) =>\n  paid_scheme(code + '.employee') + scheme_month(code) * to_come + (now ? scheme_now(code) : 0);\nconst paid_pension = Number(get(pnd1, 'pension_insurance', 0));\nconst allowance =\n  ctx.lookup.personal_allowance +\n  spouse +\n  children +\n  parents +\n  disabled +\n  health +\n  life +\n  home +\n  other;\n// RC s.42(17); MR 126 cl.2(35),(72),(81): deduct exempt elderly/disabled 190k & PVD excess (>10k, up to 490k) from gross BEFORE 50% expense & 15% pension cap\nconst annual_tax = (gross, now) => {\n  const pvd = relief('PVD', now);\n  const pvd_capped = Math.min(pvd, gross * 0.15, ctx.lookup.combined_retirement_savings_limit);\n  const pvd_deductible = Math.min(pvd_capped, 10000);\n  const pvd_exempt = Math.min(Math.max(0, pvd_capped - 10000), 490000);\n  const assessable_gross = Math.max(0, gross - elderly - pvd_exempt);\n  const expense = Math.min(\n    assessable_gross * ctx.lookup.employment_expense_share,\n    ctx.lookup.employment_expense_limit\n  );\n  const pension = Math.min(\n    paid_pension,\n    assessable_gross * ctx.lookup.pension_insurance_income_share_limit,\n    ctx.lookup.pension_insurance_limit,\n    Math.max(0, ctx.lookup.combined_retirement_savings_limit - pvd_capped)\n  );\n  const taxable = Math.max(0, assessable_gross - expense - allowance - relief('SSO', now) - pvd_deductible - pension);\n  return ladder(taxable, ctx.lookup.ladder);\n};\nconst regular_tax = annual_tax(regular, false);\nconst credited = paid_scheme('PND1.employee') + previous_tax;\n// Por.96/2543 cl.1(5): the tax an extra payment adds is withheld whole in the month it is paid.\nconst extra_tax = annual_tax(regular + extra + severance_taxed, true) - regular_tax;\nreturn round((off_cycle ? 0 : (regular_tax - credited) / remaining) + extra_tax, ctx.lookup.rounding_step, 'HALF_UP');\n",
 					"employer_amount": "return 0;",
 					"balance_window": "YEAR",
-					"description": "Income tax withheld from pay: the year's regular pay is projected, expenses (50%, up to 100,000 baht) and allowances are taken off, and the year's tax is spread over the pay dates; the tax a bonus or overtime adds is withheld in the month it is paid (Revenue Code s.50(1)). A consultant’s or other payee’s fees for work done (s.40(2)) are withheld the same way. A Long-Term Resident highly-skilled professional pays a flat 17% of pay instead (Royal Decree No. 743)."
+					"description": "Income tax withheld from pay: the year's regular pay is projected, expenses (50%, up to 100,000 baht) and allowances are taken off, and the year's tax is spread over the pay dates; the tax a bonus, overtime or pay for an earlier month adds is withheld in the month it is paid (Revenue Code s.50(1)). A consultant’s or other payee’s fees for work done (s.40(2)) are withheld the same way, at 15% of each payment if they are not resident in Thailand. A Long-Term Resident highly-skilled professional pays a flat 17% of pay instead (Royal Decree No. 743).",
+					"assessed": "PAID"
 				},
 				"PND1_SEVERANCE": {
 					"lookup": {
@@ -5508,7 +5539,8 @@
 					"employee_amount": "const employment = ctx.subject.employment;\nconst ytd = get(ctx.balances, 'ytd', {});\nconst notice_total = get(ctx.subtotals, 'NOTICE_PAY', 0);\nconst paid_income = get(ytd, 'NOTICE_PAY', 0);\nconst total =\n  get(ytd, 'SEVERANCE', paid_income) - paid_income + get(ctx.subtotals, 'SEVERANCE', notice_total) - notice_total;\n// Exempt as in PND1. Severance on these grounds has no exemption and counts under cl.1(d) of Notification No. 45.\nconst ground = get(employment, 'ending.ground', '');\nconst unexempt = ctx.lookup.severance_taxed_grounds.includes(ground);\nconst exempt = unexempt\n  ? 0\n  : Math.min(ctx.lookup.severance_daily_wages_limit * ctx.day_rate, ctx.lookup.severance_exemption_limit);\nconst income = Math.max(0, total - exempt);\nconst paid = get(ctx.balances, 'statutory_contribution', {});\nconst withheld = Object.hasOwn(paid, 'PND1_SEVERANCE.employee') ? paid['PND1_SEVERANCE.employee'] : 0;\nif (income <= 0) return -withheld;\nconst start = get(employment, 'service_started_on', employment.effective_range.from);\nconst end = add_days(get(employment, 'effective_range.to', ctx.as_of), 1);\nconst whole = Math.trunc(calendar_completed_months(start, end) / 12);\n// s.48(5) para 4: 183 days of a part year count as a year; fewer are dropped.\nconst years = whole + (calendar_distance_days(add_years(start, whole), end) >= ctx.lookup.part_year_days ? 1 : 0);\n// Notification No. 45 cl.3(2): cl.1(d) income earns expenses only up to the last month's pay × years.\nconst base = unexempt ? Math.min(income, ctx.month_wage * years) : income;\nconst service = Math.min(ctx.lookup.expense_per_year * years, base);\nconst expense = service + (base - service) * ctx.lookup.expense_share;\n// No 150,000 baht exemption here (Royal Decree No. 470), so the 0 percent band of the ladder drops out.\nconst tax = ladder(income - expense, ctx.lookup.ladder.slice(1));\nreturn round(tax - withheld, ctx.lookup.rounding_step, 'HALF_UP');\n",
 					"employer_amount": "return 0;",
 					"balance_window": "YEAR",
-					"description": "Income tax on a lump sum paid on leaving after at least five years of service, taxed apart from other pay: 7,000 baht for each year of service comes off, then half of the rest, and the tax rates apply to what remains (Revenue Code s.48(5))."
+					"description": "Income tax on a lump sum paid on leaving after at least five years of service, taxed apart from other pay: 7,000 baht for each year of service comes off, then half of the rest, and the tax rates apply to what remains (Revenue Code s.48(5)).",
+					"assessed": "PAID"
 				}
 			},
 			"work_event_catalog": {
@@ -5849,7 +5881,7 @@
 							}
 						}
 					},
-					"condition": "// SDPA B.E. 2545 s.30; MOL Scope Notice: average monthly employee headcount across Jan-Dec >= 100\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst entry = ctx.entry;\nconst month = entry.salary_coverage.from.substring(5, 7);\nif (!['12'].includes(month)) return false;\nconst yr = entry.salary_coverage.from.substring(0, 4);\nconst contracts = get(ctx, 'reads.employment', []).filter((c) => c.entity_id === entry.entity_id && !['CONSULTANT', 'PAYEE'].includes(c.engagement));\nconst months = ['01','02','03','04','05','06','07','08','09','10','11','12'];\nconst avg = sum(months.map((m) => {\n\tconst at = yr + '-' + m + '-01';\n\tconst active = contracts.filter((c) => {\n\t\tconst from = get(c, 'effective_range.from', null);\n\t\tconst to = get(c, 'effective_range.to', null);\n\t\treturn from !== null && from <= at && (to === null || at <= to);\n\t});\n\treturn Object.keys(Object.fromEntries(active.map((c) => [String(c.employee_id), true]))).length;\n})) / 12;\nconst facts = get(ctx.subject.employer, 'statutory_parameters', {});\nreturn avg >= ctx.lookup.employee_count_threshold && get(facts, 'sdf_exemption', 'NONE') === 'NONE';",
+					"condition": "// SDPA B.E. 2545 s.30; MOL Scope Notice: average monthly employee headcount across Jan-Dec >= 100\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst entry = ctx.entry;\nconst month = entry.salary_coverage.from.substring(5, 7);\nif (!['12'].includes(month)) return false;\nconst yr = entry.salary_coverage.from.substring(0, 4);\nconst contracts = get(ctx, 'reads.employment', []).filter((c) => c.entity_id === entry.entity_id && !['CONSULTANT', 'PAYEE'].includes(c.engagement));\nconst months = ['01','02','03','04','05','06','07','08','09','10','11','12'];\nconst avg = sum(months.map((m) => {\n\tconst at = yr + '-' + m + '-01';\n\tconst active = contracts.filter((c) => {\n\t\tconst from = get(c, 'effective_range.from', null);\n\t\tconst to = get(c, 'effective_range.to', null);\n\t\treturn from !== null && from <= at && (to === null || at <= to);\n\t});\n\treturn Object.keys(Object.fromEntries(active.map((c) => [String(c.employee_id), true]))).length;\n})) / 12;\nconst facts = get(ctx.subject.employer, 'statutory_parameters', {});\nreturn avg >= ctx.lookup.employee_count_threshold && get(facts, 'sdf_exempt', false) !== true;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "const entry = ctx.entry;\nconst key = 'SKILL_DEVELOPMENT_FUND_PAYMENT:' + entry.entity_id + ':' + entry.salary_coverage.from.slice(0, 4);\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  title: (entry.salary_coverage.from.slice(0, 4)) + ': File Skill Development Fund return and pay shortfall contribution',\n  due_on: month_end(add_months(entry.salary_coverage.from, ctx.lookup.date_offset_months)),\n  occurrence_key: key\n}];",
@@ -6127,7 +6159,7 @@
 					"target_action": "create",
 					"effects": "// Social Security Act B.E. 2533 s.34: Raises registration of a new employee as an insured person within 30 days (SSA s.34).\nconst entry = ctx.entry;\nconst key = \"SSO_REGISTRATION\" + \":\" + entry.entity_id + \":\" + entry.employee_id;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  employee_id: entry.employee_id,\n  employment_id: entry.id,\n  title: 'Register new employee with Social Security Office (SSO Form 1-03) within 30 days',\n  due_on: add_days(entry.effective_range.from, ctx.lookup.date_offset_days),\n  occurrence_key: key\n}];",
 					"description": "Register a new employee as an insured person within 30 days (SSA s.34).",
-					"condition": "// SSA ss.4, 5: work under a contract of service, outside the kinds the Act leaves out.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nreturn get(ctx.entry, 'statutory_parameters.sso_excluded_category', null) === null;"
+					"condition": "// SSA ss.4, 5: work under a contract of service, outside the kinds the Act leaves out.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nreturn get(ctx.entry, 'statutory_parameters.sso_excluded', false) !== true;"
 				},
 				"SSO_EXIT_NOTIFICATION": {
 					"name": "Notify the Social Security Office of the employee leaving (Sor Por Sor 6-09)",
@@ -6164,7 +6196,7 @@
 							}
 						}
 					},
-					"condition": "// Social Security Act B.E. 2533 s.44 para 1 (as amended by the SSA s.44 para 1 (as amended by the SSA (No: Raises the SSO exit notification by the 15th of the month after the employee leaves (SSA s.44).\nif (ctx.after == null) return false;\nconst entry = ctx.entry;\nconst exited = get(entry, \"effective_range.to\", null) !== null;\nif (['CONSULTANT', 'PAYEE'].includes(entry.engagement)) return false;\nreturn exited && get(entry, 'statutory_parameters.sso_excluded_category', null) === null;",
+					"condition": "// Social Security Act B.E. 2533 s.44 para 1 (as amended by the SSA s.44 para 1 (as amended by the SSA (No: Raises the SSO exit notification by the 15th of the month after the employee leaves (SSA s.44).\nif (ctx.after == null) return false;\nconst entry = ctx.entry;\nconst exited = get(entry, \"effective_range.to\", null) !== null;\nif (['CONSULTANT', 'PAYEE'].includes(entry.engagement)) return false;\nreturn exited && get(entry, 'statutory_parameters.sso_excluded', false) !== true;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Social Security Act B.E. 2533 s.44 para 1 (as amended by the SSA s.44 para 1 (as amended by the SSA (No: Raises the SSO exit notification by the 15th of the month after the employee leaves (SSA s.44).\nconst entry = ctx.entry;\nconst key = \"SSO_EXIT_NOTIFICATION\" + \":\" + entry.id + \":exit:\" + entry.effective_range.to;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  employee_id: entry.employee_id,\n  employment_id: entry.id,\n  title: 'File Social Security exit notice (SSO Form 6-09) by 15th of following month',\n  due_on: add_days(month_end(entry.effective_range.to), ctx.lookup.date_offset_days),\n  occurrence_key: key\n}];",
@@ -6294,7 +6326,7 @@
 							}
 						}
 					},
-					"condition": "const entry = ctx.entry;\nconst employeeFacts = get(entry, \"statutory_parameters\", {});\nconst nationality = get(entry, 'payroll.nationality', \"\");\nconst permitBasis = get(employeeFacts, \"work_permit_basis\", \"\");\nif (nationality === \"\") return false;\nif (nationality === \"TH\") return false;\nreturn permitBasis !== \"SECTION_62\";",
+					"condition": "const entry = ctx.entry;\nconst employeeFacts = get(entry, \"statutory_parameters\", {});\nconst nationality = get(entry, 'payroll.nationality', \"\");\nif (nationality === \"\") return false;\nif (nationality === \"TH\") return false;\nreturn get(employeeFacts, \"section_62_permit\", false) !== true;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "const entry = ctx.entry;\nconst key = \"FOREIGN_WORKER_HIRE_NOTIFICATION\" + \":\" + entry.id;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  employee_id: entry.employee_id,\n  employment_id: entry.id,\n  title: 'Notify Department of Employment registrar of foreign worker hire within 15 days',\n  due_on: add_days(entry.effective_range.from, ctx.lookup.date_offset_days),\n  occurrence_key: key\n}];",
@@ -6335,7 +6367,7 @@
 							}
 						}
 					},
-					"condition": "if (ctx.after == null) return false;\nconst entry = ctx.entry;\nconst exited = get(entry, \"effective_range.to\", null) !== null;\nconst employeeFacts = get(entry, \"statutory_parameters\", {});\nconst nationality = get(entry, 'payroll.nationality', \"\");\nconst permitBasis = get(employeeFacts, \"work_permit_basis\", \"\");\nif (!exited) return false;\nif (nationality === \"\") return false;\nif (nationality === \"TH\") return false;\nreturn permitBasis !== \"SECTION_62\";",
+					"condition": "if (ctx.after == null) return false;\nconst entry = ctx.entry;\nconst exited = get(entry, \"effective_range.to\", null) !== null;\nconst employeeFacts = get(entry, \"statutory_parameters\", {});\nconst nationality = get(entry, 'payroll.nationality', \"\");\nif (!exited) return false;\nif (nationality === \"\") return false;\nif (nationality === \"TH\") return false;\nreturn get(employeeFacts, \"section_62_permit\", false) !== true;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "const entry = ctx.entry;\nconst key = \"FOREIGN_WORKER_EXIT_NOTIFICATION\" + \":\" + entry.id + \":exit:\" + entry.effective_range.to;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  employee_id: entry.employee_id,\n  employment_id: entry.id,\n  title: 'Notify Department of Employment registrar of foreign worker exit within 15 days',\n  due_on: add_days(entry.effective_range.to, ctx.lookup.date_offset_days),\n  occurrence_key: key\n}];",
@@ -6988,7 +7020,7 @@
 							}
 						}
 					},
-					"condition": "// Skill Development Promotion Act B.E: Raises Skill Development Fund registration for an employer reaching 100 employees (SDPA).\nconst entry = ctx.entry;\nconst at = entry.effective_range.from;\nconst on = (contract) => {\n\tconst from = get(contract, 'effective_range.from', null);\n\tconst to = get(contract, 'effective_range.to', null);\n\treturn from !== null && from <= at && (to === null || at <= to);\n};\nconst people = get(ctx, 'reads.employment', []).filter(\n\t(contract) =>\n\t\tcontract.entity_id === entry.entity_id &&\n\t\t!['CONSULTANT', 'PAYEE'].includes(contract.engagement) &&\n\t\ton(contract)\n);\nconst byEmployee = Object.fromEntries(\n\tpeople.map((contract) => [String(contract.employee_id), true])\n);\nconst headcount = Object.keys(byEmployee).length;\nif (headcount < ctx.lookup.employee_count_threshold) return false;\nconst facts = get(ctx.subject.employer, \"statutory_parameters\", {});\nif (get(facts, \"sdf_exemption\", \"NONE\") !== \"NONE\") return false;\nreturn get(facts, \"sdf_registration_reference\", \"\") === \"\";",
+					"condition": "// Skill Development Promotion Act B.E: Raises Skill Development Fund registration for an employer reaching 100 employees (SDPA).\nconst entry = ctx.entry;\nconst at = entry.effective_range.from;\nconst on = (contract) => {\n\tconst from = get(contract, 'effective_range.from', null);\n\tconst to = get(contract, 'effective_range.to', null);\n\treturn from !== null && from <= at && (to === null || at <= to);\n};\nconst people = get(ctx, 'reads.employment', []).filter(\n\t(contract) =>\n\t\tcontract.entity_id === entry.entity_id &&\n\t\t!['CONSULTANT', 'PAYEE'].includes(contract.engagement) &&\n\t\ton(contract)\n);\nconst byEmployee = Object.fromEntries(\n\tpeople.map((contract) => [String(contract.employee_id), true])\n);\nconst headcount = Object.keys(byEmployee).length;\nif (headcount < ctx.lookup.employee_count_threshold) return false;\nconst facts = get(ctx.subject.employer, \"statutory_parameters\", {});\nreturn get(facts, \"sdf_exempt\", false) !== true;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Skill Development Promotion Act B.E: Raises Skill Development Fund registration for an employer reaching 100 employees (SDPA).\nconst entry = ctx.entry;\nconst key = \"SKILL_DEVELOPMENT_REGISTRATION\" + \":\" + entry.entity_id;\nif (get(ctx, \"reads.obligation\", []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  title: 'Register company with Department of Skill Development (100+ employees)',\n  due_on: entry.effective_range.from,\n  occurrence_key: key\n}];",
@@ -7047,7 +7079,7 @@
 							}
 						}
 					},
-					"condition": "if (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst entry = ctx.entry;\nconst month = entry.salary_coverage.from.substring(5, 7);\nif (![\"01\"].includes(month)) return false;\nconst at = entry.salary_coverage.from;\nconst on = (contract) => {\n\tconst from = get(contract, 'effective_range.from', null);\n\tconst to = get(contract, 'effective_range.to', null);\n\treturn from !== null && from <= at && (to === null || at <= to);\n};\nconst people = get(ctx, 'reads.employment', []).filter(\n\t(contract) =>\n\t\tcontract.entity_id === entry.entity_id &&\n\t\t!['CONSULTANT', 'PAYEE'].includes(contract.engagement) &&\n\t\ton(contract)\n);\nconst byEmployee = Object.fromEntries(\n\tpeople.map((contract) => [String(contract.employee_id), true])\n);\nconst headcount = Object.keys(byEmployee).length;\nconst facts = get(ctx.subject.employer, \"statutory_parameters\", {});\nreturn headcount >= ctx.lookup.employee_count_threshold && get(facts, \"sdf_exemption\", \"NONE\") === \"NONE\";",
+					"condition": "if (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst entry = ctx.entry;\nconst month = entry.salary_coverage.from.substring(5, 7);\nif (![\"01\"].includes(month)) return false;\nconst at = entry.salary_coverage.from;\nconst on = (contract) => {\n\tconst from = get(contract, 'effective_range.from', null);\n\tconst to = get(contract, 'effective_range.to', null);\n\treturn from !== null && from <= at && (to === null || at <= to);\n};\nconst people = get(ctx, 'reads.employment', []).filter(\n\t(contract) =>\n\t\tcontract.entity_id === entry.entity_id &&\n\t\t!['CONSULTANT', 'PAYEE'].includes(contract.engagement) &&\n\t\ton(contract)\n);\nconst byEmployee = Object.fromEntries(\n\tpeople.map((contract) => [String(contract.employee_id), true])\n);\nconst headcount = Object.keys(byEmployee).length;\nconst facts = get(ctx.subject.employer, \"statutory_parameters\", {});\nreturn headcount >= ctx.lookup.employee_count_threshold && get(facts, \"sdf_exempt\", false) !== true;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// SDPC Notice 21 Sep 2016 cl.4: review outstanding training applications by 15 January\nconst entry = ctx.entry;\nconst key = 'SKILL_DEVELOPMENT_COURSE_CERTIFICATION:' + entry.entity_id + ':' + entry.salary_coverage.from.slice(0, 4);\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: entry.entity_id,\n  title: (String(Number(entry.salary_coverage.from.slice(0, 4)) - 1)) + ': Submit outstanding Skill Development training-course certifications',\n  due_on: add_days(month_start(entry.salary_coverage.from), ctx.lookup.date_offset_days),\n  occurrence_key: key\n}];",
@@ -7934,7 +7966,7 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"validate": "// The recorded PVD election and overtime category must meet the terms in force on the date.\nconst data = get(ctx.entry, 'statutory_parameters', {});\nconst pvd = get(get(data, 'statutory', {}), 'PVD', {});\nconst percent = get(pvd, 'employee_percent', null);\nconst member = get(pvd, 'kind', '') === 'MEMBER';\nif (member && typeof percent !== 'number') return false;\nif (member && percent < ctx.lookup.pvd_minimum_percent) return false;\nif (member && percent > ctx.lookup.pvd_maximum_percent) return false;\nconst overtime = get(data, 'overtime_category', null);\nreturn overtime === null || ctx.lookup.overtime_categories.includes(overtime);",
+					"validate": "// The recorded PVD election and overtime category must meet the terms in force on the date.\nconst data = get(ctx.entry, 'statutory_parameters', {});\nconst pvd = get(get(data, 'statutory', {}), 'PVD', {});\nconst percent = get(pvd, 'employee_percent', null);\nif (percent !== null && percent < ctx.lookup.pvd_minimum_percent) return false;\nif (percent !== null && percent > ctx.lookup.pvd_maximum_percent) return false;\nconst overtime = get(data, 'overtime_category', null);\nreturn overtime === null || ctx.lookup.overtime_categories.includes(overtime);",
 					"order": 26,
 					"description": "A PVD member's contribution rate must be 2-15 percent and the overtime-exempt category must be one the law allows (Provident Fund Act s.10; LPA s.65)."
 				},
@@ -8289,42 +8321,17 @@
 						"title": "WCF instalments",
 						"description": "Ministry of Labour notification of 21 February 2019 cl.16-18: a 25% deposit in January and four quarterly instalments."
 					},
-					"sdf_exemption": {
-						"type": "string",
-						"enum": [
-							"NONE",
-							"SEASONAL_AGRICULTURE",
-							"PRIVATE_SCHOOL",
-							"PRIVATE_HIGHER_EDUCATION",
-							"NON_PROFIT",
-							"STATE_BODY"
-						],
-						"default": "NONE",
+					"sdf_exempt": {
+						"type": "boolean",
+						"default": false,
 						"title": "SDF exempt",
-						"description": "Select only with evidence of the legal employer category. Seasonal agriculture covers cultivation, fishing, forestry, animal husbandry or salt production without year-round employees and without related activities. Private schools and private higher education must fall under their respective laws. Non-profit foundations, charitable organisations or organisations established by law must not seek economic profit. State ministries, departments, agencies and organisations are outside Act section 4. Ministry scope notice 9 April 2015 clause 4; DSD official manual กสพ.-01-2568 appendix p.25. NONE retains the ordinary employer duties. Existing unpaid obligations remain payable even if the current category changes."
+						"description": "Yes: the Act leaves the company out. Seasonal agriculture covers cultivation, fishing, forestry, animal husbandry or salt production without year-round employees and without related activities. Private schools and private higher education must fall under their respective laws. Non-profit foundations, charitable organisations or organisations established by law must not seek economic profit. State ministries, departments, agencies and organisations are outside Act section 4. Ministry scope notice 9 April 2015 clause 4; DSD official manual กสพ.-01-2568 appendix p.25. Obligations unpaid from before stay payable."
 					},
-					"sdf_registration_reference": {
-						"type": "string",
-						"minLength": 1,
-						"description": "Verified Department of Skill Development employer registration reference (Sor Tor 1/Sor Tor 4). Record only after checking the registration evidence. An absent reference leaves the company registration task open at headcount >=100; this reference does not prove annual training or fund-payment compliance."
-					},
-					"sso_reviewed_rate_percent": {
-						"type": "number",
-						"enum": [3, 5],
-						"title": "SSO relief rate (%)",
-						"description": "The nine-province rate of 3 percent for December 2025 to May 2026 applies without any entry (Ministry of Labour notification B.E. 2569, Royal Gazette 8 January 2026). Enter 5 only with an SSO assessment showing the employer is registered outside those provinces; the month and reference below must match it."
-					},
-					"sso_rate_review_month": {
-						"type": "string",
-						"pattern": "^[0-9]{4}-[0-9]{2}$",
-						"title": "SSO review month",
-						"description": "Salary month of regional-rate review."
-					},
-					"sso_rate_review_reference": {
-						"type": "string",
-						"minLength": 1,
-						"title": "SSO review evidence",
-						"description": "Enacted notification or SSO assessment evidence."
+					"sso_outside_relief": {
+						"type": "boolean",
+						"default": false,
+						"title": "SSO office outside the relief",
+						"description": "The nine-province rate of 3 percent for December 2025 to May 2026 follows the workplace province (Ministry of Labour notification B.E. 2569, Royal Gazette 8 January 2026). Yes: the Social Security Office has assessed the company at 5 percent, because it is registered outside those provinces."
 					},
 					"region": {
 						"type": "string",
@@ -8364,17 +8371,6 @@
 						"description": "The person's residency for tax and social security, as the law classes it.",
 						"enum": ["RESIDENT", "NON_RESIDENT"]
 					},
-					"work_authorisation_category": {
-						"type": "string",
-						"title": "Work authorisation",
-						"description": "The work pass or permit the person holds, where the law asks for one."
-					},
-					"work_authorisation_expires_on": {
-						"type": "string",
-						"format": "date",
-						"title": "Work authorisation expires on",
-						"description": "The day the work pass or permit ends, an extension included."
-					},
 					"marital_status": {
 						"type": "string",
 						"title": "Marital status",
@@ -8385,34 +8381,23 @@
 						"title": "Nationality",
 						"description": "ISO 3166-1 alpha-2 country code."
 					},
-					"passport_number": {
-						"type": "string",
-						"title": "Passport number"
+					"section_62_permit": {
+						"type": "boolean",
+						"default": false,
+						"title": "Permit under s.62",
+						"description": "Royal Ordinance on the Management of the Employment of Foreign Workers B.E. 2560 s.62: the worker is permitted under the investment-promotion, petroleum or another law the section names, so the employer gives no s.13 notices."
 					},
-					"work_permit_basis": {
-						"type": "string",
-						"enum": ["ROYAL_ORDINANCE", "SECTION_62"],
-						"title": "Work permit basis",
-						"description": "Royal Ordinance on the Management of the Employment of Foreign Workers B.E. 2560 s.62: SECTION_62 when the worker is permitted under the investment-promotion, petroleum or another law the section names; the employer is then exempt from the s.13 notices."
-					},
-					"sso_excluded_category": {
-						"type": "string",
-						"enum": [
-							"FOREIGN_GOVERNMENT_OR_INTERNATIONAL",
-							"POSTED_FROM_ABROAD",
-							"PRIVATE_SCHOOL_TEACHER",
-							"HOUSEHOLD_NO_BUSINESS",
-							"SEASONAL_AGRICULTURE",
-							"OTHER_EXCLUDED"
-						],
-						"title": "SSA s.4 excluded",
-						"description": "SSA s.4 and the Royal Decree under it: employment the Act does not cover. https://web.archive.org/web/20250617180601id_/https://www.mol.go.th/wp-content/uploads/sites/2/2019/07/social_security_act_2533_sso_1.pdf"
+					"sso_excluded": {
+						"type": "boolean",
+						"default": false,
+						"title": "Outside the SSA (s.4)",
+						"description": "SSA s.4 and the Royal Decree under it: employment the Act does not cover, such as a foreign government or international organisation, work here for an employer abroad, a private-school teacher, a household without a business, or seasonal farm work. https://web.archive.org/web/20250617180601id_/https://www.mol.go.th/wp-content/uploads/sites/2/2019/07/social_security_act_2533_sso_1.pdf"
 					},
 					"sso_continuing_insured": {
 						"type": "boolean",
 						"default": false,
-						"title": "SSA s.33 insured before 60",
-						"description": "SSA s.33 para 2: an employee who was an insured person before reaching 60 and joins this employer without a break in insured employment stays insured after 60; true registers and charges them whatever their age at this contract’s start."
+						"title": "Insured before 60 elsewhere",
+						"description": "SSA s.33 para 2, for someone who joined this company after 60: insured before 60 and without a break in insured employment since, so still insured. Someone who joined before 60 stays insured without it."
 					},
 					"overtime_category": {
 						"type": "string",
@@ -8434,6 +8419,7 @@
 					},
 					"disabled": {
 						"type": "boolean",
+						"title": "Disabled",
 						"description": "A disabled person: the 190,000 exemption of the aged or disabled in PND1 (Revenue Code s.42(17))."
 					},
 					"section_119_ground": {
@@ -8465,12 +8451,6 @@
 								"title": "Workmen's Compensation Fund (กองทุนเงินทดแทน)",
 								"additionalProperties": false,
 								"properties": {
-									"wcf_ceiling_review_reference": {
-										"type": "string",
-										"minLength": 1,
-										"title": "Ceiling review evidence",
-										"description": "SSO assessment or proportional-ceiling review evidence."
-									},
 									"wcf_ceiling_review_tax_year": {
 										"type": "string",
 										"pattern": "^[0-9]{4}$",
@@ -8482,7 +8462,7 @@
 										"minimum": 0,
 										"maximum": 240000,
 										"title": "Annual wage ceiling (THB)",
-										"description": "Only where the Social Security Office has assessed a wage ceiling for a part year of work: it takes the place of the 20,000 baht payroll counts for each month employed, a part month by its days (Ministry of Labour notification of 21 February 2019, clause 11). It needs its year and the assessment below."
+										"description": "Only where the Social Security Office has assessed a wage ceiling for a part year of work: it takes the place of the 20,000 baht payroll counts for each month employed, a part month by its days (Ministry of Labour notification of 21 February 2019, clause 11). It needs its year."
 									}
 								}
 							},
@@ -8491,21 +8471,14 @@
 								"title": "Provident fund (กองทุนสำรองเลี้ยงชีพ)",
 								"additionalProperties": false,
 								"properties": {
-									"kind": {
-										"type": "string",
-										"title": "Registration status",
-										"pattern": "\\S",
-										"description": "MEMBER is charged at the rates of the fund. While contributions stand suspended, as the Ministry of Finance allowed flood-hit employers from November 2025 to October 2026, record SUSPENDED from the first month and MEMBER again from the month they resume."
-									},
 									"employee_percent": {
 										"type": "number",
 										"minimum": 2,
 										"maximum": 15,
 										"title": "Employee rate (%)",
-										"description": "Provident Fund Act B.E. 2530 (1987) s.10: a member contributes 2% to 15% of wages to the registered fund the employer set up."
+										"description": "Provident Fund Act B.E. 2530 (1987) s.10: a member contributes 2% to 15% of wages to the registered fund the employer set up. Recorded for a member only. While contributions stand suspended, as the Ministry of Finance allowed flood-hit employers from November 2025 to October 2026, no rate stands: take it out from the first month and record it again from the month they resume."
 									}
-								},
-								"required": ["kind"]
+								}
 							},
 							"PND1": {
 								"type": "object",
@@ -8551,14 +8524,21 @@
 										"minimum": 0,
 										"default": 0,
 										"title": "Life insurance",
-										"description": "Up to 100,000."
+										"description": "Up to 100,000, with own health insurance."
+									},
+									"health_insurance": {
+										"type": "number",
+										"minimum": 0,
+										"default": 0,
+										"title": "Health insurance",
+										"description": "Own health insurance: up to 25,000, and within 100,000 with life insurance."
 									},
 									"other_annual_deductions": {
 										"type": "number",
 										"minimum": 0,
 										"default": 0,
 										"title": "Other Lor Yor 01 deductions",
-										"description": "Revenue Code s.47: deductions the employee declares that have no input of their own here, such as health insurance, prenatal costs, RMF and donations, in baht for the year after their own limits. Everything with its own input (spouse, children, parents, disabled dependants, life, pension and parents’ health insurance, home-loan interest) and social security and the provident fund, which payroll computes, must not be repeated here."
+										"description": "Revenue Code s.47: deductions the employee declares that have no input of their own here, such as prenatal costs, RMF and donations, in baht for the year after their own limits. Everything with its own input (spouse, children, parents, disabled dependants, life, health, pension and parents’ health insurance, home-loan interest) and social security and the provident fund, which payroll computes, must not be repeated here."
 									},
 									"parents_count": {
 										"type": "integer",
@@ -8587,20 +8567,14 @@
 										"minimum": 0,
 										"default": 0,
 										"title": "Prior employer income",
-										"description": "Tor Por 4/2528: joins the annual estimate (50 Tawi of the earlier employer) only when same_withholding_agent is true; otherwise it is used for annual reconciliation only."
+										"description": "Tor Por 4/2528: what the earlier employer paid this year (its 50 Tawi), recorded only where the same withholding agent or declaration continues: it joins the year’s estimate. Any other earlier pay is left to the employee’s annual return."
 									},
 									"previous_employer_tax": {
 										"type": "number",
 										"minimum": 0,
 										"default": 0,
 										"title": "Prior employer tax",
-										"description": "Credited against the year's tax only when same_withholding_agent is true; otherwise it is used for annual reconciliation only."
-									},
-									"same_withholding_agent": {
-										"type": "boolean",
-										"default": false,
-										"title": "Same withholding agent",
-										"description": "Tor Por 4/2528: earlier-employer income and tax join this PND1 estimate only when the same withholding agent/declaration continues; otherwise they are left to the employee's annual reconciliation."
+										"description": "The tax the earlier employer withheld on that income, credited against the year’s tax."
 									},
 									"second_child_from_2018_count": {
 										"type": "integer",
@@ -8608,11 +8582,6 @@
 										"default": 0,
 										"title": "2nd+ child born 2018+",
 										"description": "Revenue Code s.47(1)(c) as amended by the Revenue Code Amendment Act (No. 49) B.E. 2562: a further 30,000 baht (60,000 in all) for the second and each later legitimate child born on or after 1 January 2018; adopted children do not count (\"ยกเว้นบุตรบุญธรรม\", Revenue Department https://www.rd.go.th/62777.html)."
-									},
-									"registration_number": {
-										"type": "string",
-										"title": "PND1 registration number",
-										"description": "The employee's registration/membership number as issued; keep leading zeros."
 									},
 									"ltr_highly_skilled": {
 										"type": "boolean",
@@ -8629,21 +8598,9 @@
 								"properties": {
 									"kind": {
 										"type": "string",
-										"enum": ["MEMBER", "VOLUNTARY", "EXEMPT"],
+										"enum": ["VOLUNTARY", "EXEMPT"],
 										"title": "Registration status",
-										"description": "Labour Protection Act B.E. 2541 s.130. Nothing recorded: the employee follows the company, a member where the Fund covers it unless a member of its provident fund. MEMBER: a member under s.130 para 1, which needs the company to have recorded that the Fund covers it. VOLUNTARY: a member by consent with the employer (s.130 para 4), in a company the Fund does not cover or beside the provident fund; contributions are charged. EXEMPT: outside the Fund though it covers the company, such as a teacher of a private school; nothing is charged."
-									}
-								}
-							},
-							"SSO": {
-								"type": "object",
-								"title": "Social Security Office (สำนักงานประกันสังคม)",
-								"additionalProperties": false,
-								"properties": {
-									"registration_number": {
-										"type": "string",
-										"title": "SSO registration number",
-										"description": "The employee's registration/membership number as issued; keep leading zeros."
+										"description": "Labour Protection Act B.E. 2541 s.130. Nothing recorded: the employee follows the company, a member where the Fund covers it unless a member of its provident fund. VOLUNTARY: a member by consent with the employer (s.130 para 4), in a company the Fund does not cover or beside the provident fund; contributions are charged. EXEMPT: outside the Fund though it covers the company, such as a teacher of a private school; nothing is charged."
 									}
 								}
 							}
@@ -8730,8 +8687,8 @@
 						}
 					],
 					"subtotal": "ADDITIONAL_WAGES",
-					"description": "Six paid working days a year after one year of service. At exit, carried-over untaken days are always paid at the day rate; this year's untaken days are paid in proportion to the months served only when the employer ends the employment for a reason outside s.119 (LPA ss.30, 67).",
-					"payout": "// LPA s.67 para 1-2: prorated current-year untaken annual leave on non-s.119 dismissal + carried-over untaken days on any exit (inclusive end date; negative quantity recovers overtaken leave)\nif (ctx.entry.quantity < 0) return ctx.day_rate * ctx.entry.quantity;\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nconst end = get(employment, 'effective_range.to', ctx.as_of);\nconst started = get(employment, 'service_started_on', employment.effective_range.from);\nconst endPlus = add_days(end, 1);\nconst year = Math.floor(calendar_completed_months(started, endPlus) / 12);\nconst grant = year * 12 >= ctx.lookup.service_months ? ctx.lookup.grant_days : 0;\nconst current = Math.min(ctx.entry.quantity, grant);\nconst dismissed =\n  ['DISMISSAL', 'MISCONDUCT_DISMISSAL', 'RETRENCHMENT', 'RETIREMENT', 'END_OF_CONTRACT'].includes(get(employment, 'ending.ground', '')) &&\n  get(facts, 'section_119_ground', false) !== true;\nconst served = calendar_completed_months(add_months(started, 12 * year), endPlus);\nconst owed = dismissed ? Math.max(0, current - (grant * (12 - served)) / 12) : 0;\nreturn ctx.day_rate * (ctx.entry.quantity - current + owed);",
+					"description": "Six paid working days a year after one year of service. At exit, carried-over untaken days are always paid at the day rate; this year's untaken days are paid in proportion to the months served only when the employer ends the employment for a reason outside s.119 (LPA ss.30, 67). A dismissal on a s.119 ground gives no right to them: on a dismissal for misconduct HR decides whether they are paid, in the same proportion.",
+					"payout": "// LPA s.67: carried-over days on any exit; this year's in proportion when the employer ends the work for no s.119 ground\n// (inclusive end date; a negative quantity recovers overtaken leave). On a dismissal for misconduct HR decides.\nif (ctx.entry.quantity < 0) return ctx.day_rate * ctx.entry.quantity;\nconst employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nconst end = get(employment, 'effective_range.to', ctx.as_of);\nconst started = get(employment, 'service_started_on', employment.effective_range.from);\nconst endPlus = add_days(end, 1);\nconst year = Math.floor(calendar_completed_months(started, endPlus) / 12);\nconst grant = year * 12 >= ctx.lookup.service_months ? ctx.lookup.grant_days : 0;\nconst current = Math.min(ctx.entry.quantity, grant);\nconst ground = get(employment, 'ending.ground', '');\nconst dismissed =\n  ground === 'MISCONDUCT_DISMISSAL' ||\n  (['DISMISSAL', 'RETRENCHMENT', 'RETIREMENT', 'END_OF_CONTRACT'].includes(ground) &&\n    get(facts, 'section_119_ground', false) !== true);\nconst served = calendar_completed_months(add_months(started, 12 * year), endPlus);\nconst owed = dismissed ? Math.max(0, current - (grant * (12 - served)) / 12) : 0;\nreturn ctx.day_rate * (ctx.entry.quantity - current + owed);",
 					"eligibility": "return !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);"
 				},
 				"SICK_LEAVE": {
@@ -9609,7 +9566,7 @@
 					"employer_cost_subtotal": "NET",
 					"kind": "CONTRIBUTION",
 					"depends_on": [],
-					"eligibility": "// LPA s.5: an employee works under a contract of service; a consultant or other payee does not.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return false;\n// Royal Decree B.E. 2569 s.4: savings and contributions are collected from 1 January 2027.\nif (ctx.run.salary_coverage.from < ctx.lookup.collection_from) return false;\nconst base = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay);\nif (base === 0) return false;\nconst standing = get(ctx.subject.employment, 'statutory_parameters.statutory', {});\nconst ewf = get(get(standing, 'EWF', {}), 'kind', '');\n// Labour Protection Act s.130 para 4: a member by consent, in an undertaking outside the Fund or beside its provident fund.\nif (ewf === 'VOLUNTARY') return true;\nif (ewf === 'EXEMPT') return false;\n// s.130 paras 1-2: the Fund covers an undertaking of ten or more employees, unless all of them are in its provident\n// fund or it provides the prescribed welfare. The company records which (ewf_exempt); until it does, nothing is charged.\nconst exempt = get(ctx.subject.employer, 'statutory_parameters.ewf_exempt', null);\nif (exempt === null && ewf === 'MEMBER')\n  throw 'Record whether the Employee Welfare Fund covers the company (ewf_exempt): ' + get(ctx.subject, 'employee.name', 'an employee') + ' is recorded as a member.';\nif (exempt !== false) return false;\n// Every employee of a covered undertaking is a member; one in the employer's provident fund stays outside the Fund.\nreturn get(get(standing, 'PVD', {}), 'kind', '') !== 'MEMBER';\n",
+					"eligibility": "// LPA s.5: an employee works under a contract of service; a consultant or other payee does not.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement)) return false;\n// Royal Decree B.E. 2569 s.4: savings and contributions are collected from 1 January 2027.\nif (ctx.run.salary_coverage.from < ctx.lookup.collection_from) return false;\nconst base = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay);\nif (base === 0) return false;\nconst standing = get(ctx.subject.employment, 'statutory_parameters.statutory', {});\nconst ewf = get(get(standing, 'EWF', {}), 'kind', '');\n// Labour Protection Act s.130 para 4: a member by consent, in an undertaking outside the Fund or beside its provident fund.\nif (ewf === 'VOLUNTARY') return true;\nif (ewf === 'EXEMPT') return false;\n// s.130 paras 1-2: the Fund covers an undertaking of ten or more employees, unless all of them are in its provident\n// fund or it provides the prescribed welfare. The company records which (ewf_exempt); until it does, nothing is charged.\nconst exempt = get(ctx.subject.employer, 'statutory_parameters.ewf_exempt', null);\nif (exempt !== false) return false;\n// Every employee of a covered undertaking is a member; one in the employer's provident fund stays outside the Fund.\nreturn get(get(standing, 'PVD', {}), 'employee_percent', null) === null;\n",
 					"employee_amount": "// Labour Protection Act s.131 para 1; Ministerial Regulation on Employee Welfare Fund rates B.E. 2569 cl.3: the employee's savings, deducted at each wage payment.\nconst wages = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay);\nreturn round(wages * ctx.lookup.rate, ctx.lookup.rounding_step, 'HALF_UP');\n",
 					"employer_amount": "// Labour Protection Act s.131 para 1; Ministerial Regulation on Employee Welfare Fund rates B.E. 2569 cl.3: the employer's contribution, equal to the savings.\nconst wages = get(ctx.subtotals, 'ORDINARY_WAGES', ctx.base_pay);\nreturn Math.max(0, round(wages * ctx.lookup.rate, ctx.lookup.rounding_step, 'HALF_UP'));\n",
 					"balance_window": "YEAR",

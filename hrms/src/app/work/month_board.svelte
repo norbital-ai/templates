@@ -152,7 +152,7 @@
 			leave_catalog_entry: {
 				...(scheduleMode ? { output: 'kiosk' as const } : {}),
 				where: {
-					entity_id: { eq: companyId },
+					employment_id: { is: { entity_id: { eq: companyId } } },
 					encashment: { eq: false },
 					leave_catalog_entry_day: { some: { incurred_on: { gte: fromDate, lte: toDate } } }
 				},

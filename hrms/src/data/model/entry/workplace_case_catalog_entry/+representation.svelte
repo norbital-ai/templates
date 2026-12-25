@@ -16,9 +16,9 @@
 	} from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
 	import { isJsonObject } from '../../../../lib/foundation.js';
-	import { idOf } from '../../../../lib/reads.js';
 	import { pageLaws } from '../../../../lib/ui/law.svelte.js';
 	import CatalogField from '../../../../lib/ui/settings/catalog_field.svelte';
+	import { entryCompany } from '../../../../lib/ui/person/entry_company.svelte.js';
 	import ScopedPersonField from '../../../../lib/ui/person/scoped_person_field.svelte';
 
 	let { view, ctx }: { view: RecordView<'workplace_case_catalog_entry'>; ctx: PageContext } =
@@ -29,25 +29,11 @@
 	const liveForm = $derived(controller?.current ?? null);
 
 	const given = create_values<InsertOf<'workplace_case_catalog_entry'>>();
-	const fixedEntity = $derived(record?.entity_id ?? given.entity_id ?? null);
-	const scopedEntity = $derived.by(() => {
-		const raw = liveForm?.get('entity_id');
-		return typeof raw === 'string' ? raw : fixedEntity;
-	});
-
-	const companyQuery = $derived(
-		scopedEntity === null
-			? null
-			: ctx.query({
-					entity: {
-						where: { id: { eq: idOf('entity', scopedEntity) } },
-						fields: ['settings_code'],
-						limit: 1
-					}
-				})
+	const company = entryCompany(
+		ctx,
+		() => liveForm?.get('employment_id') ?? record?.employment_id
 	);
-	const settingsCode = $derived(companyQuery?.current?.entity.rows[0]?.settings_code);
-	const laws = pageLaws(ctx, () => (settingsCode === undefined ? [] : [settingsCode]));
+	const laws = pageLaws(ctx, () => (company.law === undefined ? [] : [company.law]));
 	const openedDay = $derived.by(() => {
 		const on = liveForm?.get('opened_on') ?? record?.opened_on;
 		return typeof on === 'string' && on !== '' ? on : String(clock.today);
@@ -57,9 +43,9 @@
 		return typeof raw === 'string' && raw !== '' ? raw : null;
 	});
 	const inputSchema = $derived.by<JsonSchema | undefined>(() => {
-		if (settingsCode === undefined || selectedCode === null) return undefined;
+		if (selectedCode === null) return undefined;
 		const row = laws
-			.on(settingsCode, openedDay)
+			.on(company.law, openedDay)
 			?.rows.workplace_case_catalog.find((held) => held.code === selectedCode);
 		const candidate = isJsonObject(row?.lookup) ? row.lookup.input_schema : undefined;
 		return is_json_schema(candidate) ? candidate : undefined;
@@ -109,9 +95,8 @@
 			{@const hasInputs = isJsonObject(inputsVal) && Object.keys(inputsVal).length > 0}
 			<Stack gap="md">
 				<Grid minimum="compact">
-					{#if record === null && fixedEntity === null}<Field {ctx} name="entity_id" />{/if}
-					<CatalogField {ctx} of="workplace_case_catalog" dated="opened_on" />
-					<ScopedPersonField {ctx} entityId={fixedEntity} />
+					<CatalogField {ctx} of="workplace_case_catalog" dated="opened_on" law={company.law} />
+					<ScopedPersonField {ctx} entityId={company.id} />
 					{#each ['severity', 'opened_on', 'occurred_on', 'scheduled_on', 'closed_on', 'location', 'reference'] as name (name)}<Field
 							{ctx}
 							{name}

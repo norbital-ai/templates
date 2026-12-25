@@ -13,7 +13,6 @@ type Repayment = {
 	readonly id: Id<'loan_catalog_entry_repayment'>;
 	readonly loan_id: Id<'loan_catalog_entry'>;
 	readonly employment_id: string;
-	readonly entity_id: string;
 	readonly paid_on?: string | null | undefined;
 	readonly amount: string;
 };
@@ -28,7 +27,7 @@ const assertInstalments = Effect.fnUntraced(function* (
 	const { loan_catalog_entry: loans } = yield* ctx.query({
 		loan_catalog_entry: {
 			where: { id: { in: rows.map((row) => row.loan_id) } },
-			fields: ['employment_id', 'entity_id', 'catalog_code'],
+			fields: ['employment_id', 'catalog_code'],
 			as_of: 'act',
 			limit: 10000
 		}
@@ -89,7 +88,6 @@ export default model('loan_catalog_entry_repayment', {
 	record_label:
 		"record.employment_id.employee_number + ' · ' + string(record.amount) + (record.paid_on != null ? ' · ' + string(record.paid_on) : '')",
 	fields: {
-		entity_id: { kind: 'ref', to: 'entity' },
 		employment_id: {
 			kind: 'ref',
 			to: 'employment',
@@ -124,7 +122,7 @@ export default model('loan_catalog_entry_repayment', {
 		}
 	},
 	create: {
-		fields: ['entity_id', 'employment_id', 'loan_id', 'amount', 'paid_on', 'payment_reference'],
+		fields: ['employment_id', 'loan_id', 'amount', 'paid_on', 'payment_reference'],
 		transform: function* (changes, ctx) {
 			yield* checked(
 				ctx,
@@ -138,7 +136,7 @@ export default model('loan_catalog_entry_repayment', {
 		}
 	},
 	update: {
-		fields: ['amount', 'paid_on', 'payment_reference', 'entity_id', 'employment_id'],
+		fields: ['amount', 'paid_on', 'payment_reference', 'employment_id'],
 		transform: function* (changes, ctx) {
 			yield* checked(
 				ctx,

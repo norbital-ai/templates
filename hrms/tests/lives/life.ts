@@ -218,7 +218,6 @@ export const chance = (
 		return [
 			put(model, {
 				id: id(),
-				entity_id: own.entity_id ?? null,
 				employment_id: own.id ?? null,
 				catalog_code: code,
 				...(model === 'adhoc_catalog_entry' ? { description: code } : {}),
@@ -270,7 +269,6 @@ export const chance = (
 			: [
 					put('leave_catalog_entry', {
 						id: id(),
-						entity_id: own.entity_id ?? null,
 						employment_id: own.id ?? null,
 						catalog_code: die.chance(0.25) ? 'ANNUAL_LEAVE' : 'NPL',
 						encashment: false,
@@ -871,12 +869,17 @@ export const wrong = (
 	const { rows } = life;
 	const company = text(run.entity_id);
 	const runs = new Map((rows.payroll_run ?? []).map((row) => [row.id ?? null, row]));
+	const rightly = new Map((right.rows.payroll_run ?? []).map((row) => [row.id ?? null, row]));
 	const held = Map.groupBy(
-		(rows.payslip ?? []).filter((slip) => slip.entity_id === company),
+		(rows.payslip ?? []).filter(
+			(slip) => runs.get(slip.payroll_run_id ?? null)?.entity_id === company
+		),
 		(slip) => text(slip.employee_id)
 	);
 	const never = Map.groupBy(
-		(right.rows.payslip ?? []).filter((slip) => slip.entity_id === company),
+		(right.rows.payslip ?? []).filter(
+			(slip) => rightly.get(slip.payroll_run_id ?? null)?.entity_id === company
+		),
 		(slip) => text(slip.employee_id)
 	);
 	for (const slip of right.rows.payslip ?? [])
@@ -929,7 +932,9 @@ export const wrong = (
 				(held.get(person) ?? []).filter(
 					(slip) => runs.get(slip.payroll_run_id ?? null)?.period === period
 				),
-				(never.get(person) ?? []).filter((slip) => slip.period === period),
+				(never.get(person) ?? []).filter(
+					(slip) => rightly.get(slip.payroll_run_id ?? null)?.period === period
+				),
 				runs
 			);
 			for (const [item, want] of Object.entries(charged))
@@ -969,9 +974,11 @@ const conserved = ({ rows, drafts }: World, company: string): string | undefined
 			] as const;
 		})
 	);
-	const runs = new Map((rows.payroll_run ?? []).map((run) => [run.id ?? null, run.pay_group_id]));
+	const runs = new Map((rows.payroll_run ?? []).map((run) => [run.id ?? null, run]));
 	const slips = Map.groupBy(
-		(rows.payslip ?? []).filter((slip) => slip.entity_id === company),
+		(rows.payslip ?? []).filter(
+			(slip) => runs.get(slip.payroll_run_id ?? null)?.entity_id === company
+		),
 		(slip) => text(slip.employee_id)
 	);
 	for (const [person, paid] of slips) {
@@ -996,7 +1003,7 @@ const conserved = ({ rows, drafts }: World, company: string): string | undefined
 		)
 			continue;
 		// another pay group of theirs that has not paid them yet pays, when its month closes, the days that month holds
-		const paidIn = new Set(paid.map((slip) => runs.get(slip.payroll_run_id ?? null)));
+		const paidIn = new Set(paid.map((slip) => runs.get(slip.payroll_run_id ?? null)?.pay_group_id));
 		if (
 			[...drafts, ...(rows.payroll_run ?? [])].some(
 				({ pay_group_id: group }) =>
@@ -1070,22 +1077,28 @@ const paidSchemes = (life: World) =>
 		return Object.keys(schemes).filter((code) => within(schemes, code).assessed === 'PAID');
 	});
 
-/** What `HANDED_OVER` comes to for a month: a share of the ordinary wages every payslip of the month handed over. */
+/**
+ * What `HANDED_OVER` comes to for a month: a share of the ordinary wages its payslips handed over, group by group, to
+ * someone the group pays in it and to someone it only puts right.
+ */
 const chargedOnHanded = (
 	slips: readonly JsonObject[],
 	months: readonly JsonObject[],
 	runs: ReadonlyMap<JsonObject[string], JsonObject>
 ) => {
 	const charged = { 'HANDED_OVER EMPLOYEE ': 0, 'HANDED_OVER_EMPLOYER EMPLOYER ': 0 };
-	for (const month of months) {
-		const group = runs.get(month.payroll_run_id ?? null)?.pay_group_id;
-		const points = within(month, 'breakdown').checkpoints;
-		const codes = (Array.isArray(points) ? points : []).flatMap((point) =>
+	const groupOf = (slip: JsonObject) => runs.get(slip.payroll_run_id ?? null)?.pay_group_id;
+	const codesOf = (slip: JsonObject) => {
+		const points = within(slip, 'breakdown').checkpoints;
+		return (Array.isArray(points) ? points : []).flatMap((point) =>
 			isJsonObject(point) ? [point.code] : []
 		);
+	};
+	for (const [group, own] of Map.groupBy([...months, ...slips], groupOf)) {
+		const codes = own.map(codesOf).find((held) => held.length > 0) ?? [];
 		const ordinary = new Set(codes.slice(0, codes.indexOf('ORDINARY_WAGES') + 1));
 		const wages = slips
-			.filter((slip) => runs.get(slip.payroll_run_id ?? null)?.pay_group_id === group)
+			.filter((slip) => groupOf(slip) === group)
 			.flatMap(linesIn)
 			.filter((line) => line.party === 'EMPLOYEE' && ordinary.has(line.subtotal ?? null))
 			.reduce((sum, line) => sum + (line.direction === 'DEDUCT' ? -1 : 1) * Number(line.amount), 0);

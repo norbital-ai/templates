@@ -49,7 +49,7 @@ flowchart LR
 
 Leave is jurisdiction law, not a portable company currency. Periods are keyed by jurisdiction, so the new law's keys start empty and sync opens them from the new stint.
 
-A move to a company under another jurisdiction is an exit from the old law, and the old jurisdiction's last payslip settles its leave as [section 0](0001-hrms-calculation-architecture.md#exits) says. The misconduct ground is `MISCONDUCT_DISMISSAL`.
+A move to a company under another jurisdiction is an exit from the old law, and the old jurisdiction's last payslip settles its leave as [section 0](0001-hrms-calculation-architecture.md#exits) says.
 
 ### 3.2 Loans
 

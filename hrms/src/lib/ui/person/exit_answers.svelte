@@ -9,6 +9,7 @@
 		readonly final_pay_due_on?: PlainDate | null | undefined;
 		readonly reason?: string | null | undefined;
 	};
+	const MISCONDUCT = 'MISCONDUCT_DISMISSAL' satisfies (typeof EXIT_GROUNDS)[number];
 	/** Each answer's label and its standing help. */
 	const TEXT = {
 		ground: ['contract.exit_ground', 'contract.exit_ground_help'],
@@ -80,10 +81,16 @@
 	'ground',
 	{ kind: 'enum', values: [...EXIT_GROUNDS] },
 	value.ground ?? null,
-	(next) => ({
-		...value,
-		ground: EXIT_GROUNDS.find((ground) => ground === next) ?? null
-	})
+	(next) => {
+		const ground = EXIT_GROUNDS.find((one) => one === next) ?? null;
+		// a dismissal for misconduct starts with the pay-out off, any other ground with it on: HR's switch decides
+		const usual = ground !== MISCONDUCT;
+		return {
+			...value,
+			ground,
+			...(usual === (value.ground !== MISCONDUCT) ? {} : { encash_leave: usual })
+		};
+	}
 )}
 {@render field('encash_leave', { kind: 'bool' }, value.encash_leave !== false, (next) => ({
 	...value,

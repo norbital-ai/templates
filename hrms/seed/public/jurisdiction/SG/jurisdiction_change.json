@@ -2696,7 +2696,7 @@
 					"depends_on": [],
 					"subtotal": "NET",
 					"lookup": {},
-					"eligibility": "// CPF Act 1953 First Schedule; CPF Board AW Ceiling Examples: eligibility gate.\nconst facts = ctx.subject.employment.statutory_parameters;\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nif (Number(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) === 0) return false;\nconst approved =\n\tget(facts, 'student_training_class', 'NONE') === 'LOCAL_APPROVED_TRAINING' &&\n\tget(facts, 'student_training_approved', false) === true &&\n\tget(facts, 'student_training_moe_subsidised', false) === true &&\n\tget(facts, 'student_training_evidence', '') !== '';\nif (approved) return false;\nreturn ['CITIZEN', 'PERMANENT_RESIDENT'].includes(\n\tget(ctx.subject.employment.terms, 'residency_status', '')\n);",
+					"eligibility": "// CPF Act 1953 First Schedule; CPF Board AW Ceiling Examples: eligibility gate.\nconst facts = ctx.subject.employment.statutory_parameters;\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nif (Number(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) === 0) return false;\nconst approved =\n\tget(facts, 'student_training_approved', false) === true &&\n\tget(facts, 'student_training_moe_subsidised', false) === true;\nif (approved) return false;\nreturn ['CITIZEN', 'PERMANENT_RESIDENT'].includes(\n\tget(ctx.subject.employment.terms, 'residency_status', '')\n);",
 					"employee_amount": "return 0;",
 					"employer_amount": "// CPF Act First Schedule: additional wages attract CPF up to the AW ceiling, the annual limit less the year's OW that attracted CPF, each month's OW at its own ceiling.\n// CPF Board: at each AW payment estimate the year's OW from this month's; in the last month of the year or of the employment settle on the actual OW.\nconst terms = ctx.subject.employment.terms;\nconst from = ctx.run.salary_coverage.from;\nconst year = String(from).slice(0, 4);\nconst held = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', from)).slice(0, 7);\nconst heldIn = (paid, code) => (Object.hasOwn(held, paid + '.' + code) ? Number(held[paid + '.' + code]) : 0);\nconst wholeMonth =\n\tString(from) === String(month_start(from)) && String(ctx.run.salary_coverage.to) === String(month_end(from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn(paidMonth, 'BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(paidMonth, code));\nconst earlierOrdinary = before('ORDINARY_WAGES');\nconst ordinary = Math.min(\n\tNumber(get(ctx, 'subtotals.ORDINARY_WAGES', 0)) + earlierOrdinary,\n\tctx.lookup.ordinary_ceiling\n);\n// Ahead of the month's salary an off-cycle run sits on last month's OW, or the contract's before any is paid.\nconst lastOrdinary = heldIn(String(add_months(paidMonth + '-01', -1)).slice(0, 7), 'ORDINARY_WAGES');\nconst under =\n\tget(ctx.run, 'kind', '') === 'OFF_CYCLE' && ordinary === 0\n\t\t? Math.min(lastOrdinary > 0 ? lastOrdinary : ctx.month_wage, ctx.lookup.ordinary_ceiling)\n\t\t: 0;\nconst monthAdditional =\n\tMath.max(0, before('ADDITIONAL_WAGES') - earlierOrdinary) +\n\tMath.max(\n\t\t0,\n\t\tNumber(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) -\n\t\t\tNumber(get(ctx, 'subtotals.ORDINARY_WAGES', 0))\n\t);\nconst leaving = String(get(ctx.subject.employment, 'effective_range.to', ''));\nconst last = leaving.slice(0, 4) === year ? Number(leaving.slice(5, 7)) : 12;\nconst month = Number(String(from).slice(5, 7));\nconst earlier = (suffix) =>\n\tObject.keys(held).filter(\n\t\t(code) => code.startsWith(year + '-') && code.endsWith(suffix) && !code.startsWith(paidMonth + '.')\n\t);\nconst ordinaryBefore = earlier('.ORDINARY_WAGES').reduce(\n\t(total, code) => total + Math.min(Number(held[code]), ctx.lookup.ordinary_ceiling),\n\t0\n);\nconst attracted = earlier('.CPF_AW.employer').reduce((total, code) => total + Number(held[code]), 0);\nconst paidEarlier = earlier('.ADDITIONAL_WAGES').reduce(\n\t(total, code) => total + Math.max(0, Number(held[code]) - heldIn(code.slice(0, 7), 'ORDINARY_WAGES')),\n\t0\n);\nconst room = Math.max(\n\t0,\n\tctx.lookup.annual_ceiling - ordinaryBefore - (ordinary + under) * Math.max(1, last - month + 1) - attracted\n);\nconst pending = month === last ? paidEarlier - attracted + monthAdditional : monthAdditional;\nreturn Math.max(0, Math.min(pending, room) - before('CPF_AW.employer'));",
 					"references": [
@@ -2731,7 +2731,7 @@
 						"employee_rounding": "DOWN",
 						"total_rounding": "HALF_UP"
 					},
-					"eligibility": "// CPF Act 1953 s.7 and First Schedule; CPF Board contribution tables s.7; First Schedule; Tables 1–5: eligibility gate.\nconst facts = ctx.subject.employment.statutory_parameters;\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nif (Number(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) === 0) return false;\nconst approved =\n\tget(facts, 'student_training_class', 'NONE') === 'LOCAL_APPROVED_TRAINING' &&\n\tget(facts, 'student_training_approved', false) === true &&\n\tget(facts, 'student_training_moe_subsidised', false) === true &&\n\tget(facts, 'student_training_evidence', '') !== '';\nif (approved) return false;\nreturn ['CITIZEN', 'PERMANENT_RESIDENT'].includes(\n\tget(ctx.subject.employment.terms, 'residency_status', '')\n);",
+					"eligibility": "// CPF Act 1953 s.7 and First Schedule; CPF Board contribution tables s.7; First Schedule; Tables 1–5: eligibility gate.\nconst facts = ctx.subject.employment.statutory_parameters;\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nif (Number(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) === 0) return false;\nconst approved =\n\tget(facts, 'student_training_approved', false) === true &&\n\tget(facts, 'student_training_moe_subsidised', false) === true;\nif (approved) return false;\nreturn ['CITIZEN', 'PERMANENT_RESIDENT'].includes(\n\tget(ctx.subject.employment.terms, 'residency_status', '')\n);",
 					"employee_amount": "const terms = ctx.subject.employment.terms;\nconst facts = ctx.subject.employment.statutory_parameters;\nconst status = get(terms, 'residency_status', '');\nif (!['CITIZEN', 'PERMANENT_RESIDENT'].includes(status)) return 0;\nconst dob = get(ctx.subject.employment.payroll, 'date_of_birth', '');\nif (dob === '') return 0;\nconst age = age_on(dob, add_days(month_start(ctx.run.salary_coverage.from), -1));\nconst elections = get(facts, 'statutory.CPF', {});\nconst full = get(elections, 'spr_full_rates', false) === true;\nconst employerFull = get(elections, 'spr_employer_full_rates', false) === true;\nconst since = get(facts, 'residency_since', '');\nconst from = ctx.run.salary_coverage.from;\nlet phase = 'full';\nif (status === 'PERMANENT_RESIDENT' && !full && since !== '') {\n\tif (from <= String(month_end(add_years(since, 1)))) phase = employerFull ? 'first_year_full_employer' : 'first_year';\n\telse if (from <= String(month_end(add_years(since, 2)))) phase = employerFull ? 'second_year_full_employer' : 'second_year';\n}\nconst bands = ctx.lookup.cpf_bands.filter((band) => band.phase === phase);\nlet key = bands[0].key;\nfor (const band of bands) if (age >= band.age) key = band.key;\nconst midRate = get(ctx.lookup.cpf_rates, key + '_mid', 0);\nconst highRate = get(ctx.lookup.cpf_rates, key + '_high', 0);\nconst year = String(ctx.run.salary_coverage.from).slice(0, 4);\nconst held = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', from)).slice(0, 7);\nconst heldIn = (paid, code) => (Object.hasOwn(held, paid + '.' + code) ? Number(held[paid + '.' + code]) : 0);\nconst wholeMonth =\n\tString(from) === String(month_start(from)) && String(ctx.run.salary_coverage.to) === String(month_end(from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn(paidMonth, 'BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(paidMonth, code));\nconst earlierOrdinary = before('ORDINARY_WAGES');\nconst ordinary = Math.min(\n\tNumber(get(ctx, 'subtotals.ORDINARY_WAGES', 0)) + earlierOrdinary,\n\tctx.lookup.ordinary_ceiling\n);\n// Ahead of the month's salary an off-cycle run sits on last month's OW, or the contract's before any is paid.\nconst lastOrdinary = heldIn(String(add_months(paidMonth + '-01', -1)).slice(0, 7), 'ORDINARY_WAGES');\nconst under =\n\tget(ctx.run, 'kind', '') === 'OFF_CYCLE' && ordinary === 0\n\t\t? Math.min(lastOrdinary > 0 ? lastOrdinary : ctx.month_wage, ctx.lookup.ordinary_ceiling)\n\t\t: 0;\n// The AW that attracted CPF is on record; the last month of the year or of the employment settles it on the actual OW.\nconst leaving = String(get(ctx.subject.employment, 'effective_range.to', ''));\nconst last = leaving.slice(0, 4) === year ? Number(leaving.slice(5, 7)) : 12;\nconst earlier = (suffix) =>\n\tObject.keys(held).filter(\n\t\t(code) => code.startsWith(year + '-') && code.endsWith(suffix) && !code.startsWith(paidMonth + '.')\n\t);\nconst ordinaryBefore = earlier('.ORDINARY_WAGES').reduce(\n\t(total, code) => total + Math.min(Number(held[code]), ctx.lookup.ordinary_ceiling),\n\t0\n);\nconst attracted = earlier('.CPF_AW.employer').reduce((total, code) => total + Number(held[code]), 0);\nconst excess =\n\tNumber(String(from).slice(5, 7)) === last\n\t\t? Math.max(0, attracted - Math.max(0, ctx.lookup.annual_ceiling - ordinaryBefore - ordinary - under))\n\t\t: 0;\nconst additional = before('CPF_AW.employer') + Number(get(ctx, 'statutory.CPF_AW.employer', 0));\nconst owed = (wage) => {\n\tif (wage <= ctx.lookup.employee_threshold) return 0;\n\tif (wage <= ctx.lookup.full_rate_threshold)\n\t\treturn round(\n\t\t\tmidRate * (wage - ctx.lookup.employee_threshold),\n\t\t\tctx.lookup.rounding_step,\n\t\t\tctx.lookup.employee_rounding\n\t\t);\n\treturn round(wage * highRate, ctx.lookup.rounding_step, ctx.lookup.employee_rounding);\n};\nreturn owed(ordinary + under + additional) - owed(under) - before('CPF.employee') - round(excess * highRate, ctx.lookup.rounding_step, ctx.lookup.employee_rounding);",
 					"employer_amount": "const terms = ctx.subject.employment.terms;\nconst facts = ctx.subject.employment.statutory_parameters;\nconst status = get(terms, 'residency_status', '');\nif (!['CITIZEN', 'PERMANENT_RESIDENT'].includes(status)) return 0;\nconst dob = get(ctx.subject.employment.payroll, 'date_of_birth', '');\nif (dob === '') return 0;\nconst age = age_on(dob, add_days(month_start(ctx.run.salary_coverage.from), -1));\nconst elections = get(facts, 'statutory.CPF', {});\nconst full = get(elections, 'spr_full_rates', false) === true;\nconst employerFull = get(elections, 'spr_employer_full_rates', false) === true;\nconst since = get(facts, 'residency_since', '');\nconst from = ctx.run.salary_coverage.from;\nlet phase = 'full';\nif (status === 'PERMANENT_RESIDENT' && !full && since !== '') {\n\tif (from <= String(month_end(add_years(since, 1)))) phase = employerFull ? 'first_year_full_employer' : 'first_year';\n\telse if (from <= String(month_end(add_years(since, 2)))) phase = employerFull ? 'second_year_full_employer' : 'second_year';\n}\nconst bands = ctx.lookup.cpf_bands.filter((band) => band.phase === phase);\nlet key = bands[0].key;\nfor (const band of bands) if (age >= band.age) key = band.key;\nconst lowRate = get(ctx.lookup.cpf_rates, key + '_low', 0);\nconst midRate = get(ctx.lookup.cpf_rates, key + '_mid', 0);\nconst highRate = get(ctx.lookup.cpf_rates, key + '_high', 0);\nconst totalRate = get(ctx.lookup.cpf_rates, key + '_total', 0);\nconst year = String(ctx.run.salary_coverage.from).slice(0, 4);\nconst held = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', from)).slice(0, 7);\nconst heldIn = (paid, code) => (Object.hasOwn(held, paid + '.' + code) ? Number(held[paid + '.' + code]) : 0);\nconst wholeMonth =\n\tString(from) === String(month_start(from)) && String(ctx.run.salary_coverage.to) === String(month_end(from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn(paidMonth, 'BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(paidMonth, code));\nconst earlierOrdinary = before('ORDINARY_WAGES');\nconst ordinary = Math.min(\n\tNumber(get(ctx, 'subtotals.ORDINARY_WAGES', 0)) + earlierOrdinary,\n\tctx.lookup.ordinary_ceiling\n);\n// Ahead of the month's salary an off-cycle run sits on last month's OW, or the contract's before any is paid.\nconst lastOrdinary = heldIn(String(add_months(paidMonth + '-01', -1)).slice(0, 7), 'ORDINARY_WAGES');\nconst under =\n\tget(ctx.run, 'kind', '') === 'OFF_CYCLE' && ordinary === 0\n\t\t? Math.min(lastOrdinary > 0 ? lastOrdinary : ctx.month_wage, ctx.lookup.ordinary_ceiling)\n\t\t: 0;\n// The AW that attracted CPF is on record; the last month of the year or of the employment settles it on the actual OW.\nconst leaving = String(get(ctx.subject.employment, 'effective_range.to', ''));\nconst last = leaving.slice(0, 4) === year ? Number(leaving.slice(5, 7)) : 12;\nconst earlier = (suffix) =>\n\tObject.keys(held).filter(\n\t\t(code) => code.startsWith(year + '-') && code.endsWith(suffix) && !code.startsWith(paidMonth + '.')\n\t);\nconst ordinaryBefore = earlier('.ORDINARY_WAGES').reduce(\n\t(total, code) => total + Math.min(Number(held[code]), ctx.lookup.ordinary_ceiling),\n\t0\n);\nconst attracted = earlier('.CPF_AW.employer').reduce((total, code) => total + Number(held[code]), 0);\nconst excess =\n\tNumber(String(from).slice(5, 7)) === last\n\t\t? Math.max(0, attracted - Math.max(0, ctx.lookup.annual_ceiling - ordinaryBefore - ordinary - under))\n\t\t: 0;\nconst additional = before('CPF_AW.employer') + Number(get(ctx, 'statutory.CPF_AW.employer', 0));\nconst owed = (wage) => {\n\tif (wage <= ctx.lookup.minimum_wage) return 0;\n\tif (wage <= ctx.lookup.employee_threshold)\n\t\treturn round(wage * lowRate, ctx.lookup.rounding_step, ctx.lookup.total_rounding);\n\tif (wage <= ctx.lookup.full_rate_threshold) {\n\t\tconst share = midRate * (wage - ctx.lookup.employee_threshold);\n\t\tconst total = round(wage * lowRate + share, ctx.lookup.rounding_step, ctx.lookup.total_rounding);\n\t\treturn total - round(share, ctx.lookup.rounding_step, ctx.lookup.employee_rounding);\n\t}\n\tconst total = round(wage * totalRate, ctx.lookup.rounding_step, ctx.lookup.total_rounding);\n\treturn total - round(wage * highRate, ctx.lookup.rounding_step, ctx.lookup.employee_rounding);\n};\nconst returned =\n\tround(excess * totalRate, ctx.lookup.rounding_step, ctx.lookup.total_rounding) -\n\tround(excess * highRate, ctx.lookup.rounding_step, ctx.lookup.employee_rounding);\nreturn Math.max(0, owed(ordinary + under + additional) - owed(under) - before('CPF.employer') - returned);",
 					"references": [
@@ -2789,7 +2789,7 @@
 						],
 						"races": ["CHINESE", "SINO INDIAN", "SINO JAPANESE", "SINO KADAZAN"]
 					},
-					"eligibility": "// CDAC Rules 1992 r.2; CPF Board, Contributions to self-help groups: eligibility gate.\nconst facts = ctx.subject.employment.statutory_parameters;\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nif (Number(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) === 0) return false;\nconst approved =\n\tget(facts, 'student_training_class', 'NONE') === 'LOCAL_APPROVED_TRAINING' &&\n\tget(facts, 'student_training_approved', false) === true &&\n\tget(facts, 'student_training_moe_subsidised', false) === true &&\n\tget(facts, 'student_training_evidence', '') !== '';\nif (approved) return false;\nconst status = get(ctx.subject.employment.terms, 'residency_status', '');\nif (!['CITIZEN', 'PERMANENT_RESIDENT'].includes(status)) return false;\nconst rawRace = String(get(facts, 'race', ''))\n\t.trim()\n\t.toUpperCase()\n\t.split(' ')\n\t.filter((part) => part !== '')\n\t.join(' ');\nconst primaryRace = rawRace.split('-')[0].split('/')[0].trim();\nconst raceMatched =\n\tctx.lookup.races.includes(rawRace) ||\n\tctx.lookup.races.includes(rawRace.split('-').join(' ')) ||\n\tctx.lookup.races.includes(primaryRace);\nif (!raceMatched) return false;\nreturn get(facts, 'statutory.CDAC.shg_opted_out', false) !== true;",
+					"eligibility": "// CDAC Rules 1992 r.2; CPF Board, Contributions to self-help groups: eligibility gate.\nconst facts = ctx.subject.employment.statutory_parameters;\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nif (Number(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) === 0) return false;\nconst approved =\n\tget(facts, 'student_training_approved', false) === true &&\n\tget(facts, 'student_training_moe_subsidised', false) === true;\nif (approved) return false;\nconst status = get(ctx.subject.employment.terms, 'residency_status', '');\nif (!['CITIZEN', 'PERMANENT_RESIDENT'].includes(status)) return false;\nconst rawRace = String(get(facts, 'race', ''))\n\t.trim()\n\t.toUpperCase()\n\t.split(' ')\n\t.filter((part) => part !== '')\n\t.join(' ');\nconst primaryRace = rawRace.split('-')[0].split('/')[0].trim();\nconst raceMatched =\n\tctx.lookup.races.includes(rawRace) ||\n\tctx.lookup.races.includes(rawRace.split('-').join(' ')) ||\n\tctx.lookup.races.includes(primaryRace);\nif (!raceMatched) return false;\nreturn get(facts, 'statutory.CDAC.shg_opted_out', false) !== true;",
 					"employee_amount": "// CDAC Rules 1992 r.2; CPF Board, Contributions to self-help groups: employee statutory calculation.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.from)).slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\nconst facts = ctx.subject.employment.statutory_parameters;\nconst declared = get(\n\tfacts,\n\t'statutory.CDAC.shg_monthly_amount',\n\tnull\n);\nconst owed =\n\tdeclared != null\n\t\t? Number(declared)\n\t\t: bracket(\n\t\t\t\tNumber(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) + before('ADDITIONAL_WAGES'),\n\t\t\t\tctx.lookup.brackets\n\t\t\t);\nreturn owed - before('CDAC.employee');",
 					"employer_amount": "return 0;",
 					"references": [
@@ -2856,7 +2856,7 @@
 							"ANGLO THAI"
 						]
 					},
-					"eligibility": "// CPF (Contributions to Community Fund r.2: eligibility gate.\nconst facts = ctx.subject.employment.statutory_parameters;\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nif (Number(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) === 0) return false;\nconst approved =\n\tget(facts, 'student_training_class', 'NONE') === 'LOCAL_APPROVED_TRAINING' &&\n\tget(facts, 'student_training_approved', false) === true &&\n\tget(facts, 'student_training_moe_subsidised', false) === true &&\n\tget(facts, 'student_training_evidence', '') !== '';\nif (approved) return false;\nconst status = get(ctx.subject.employment.terms, 'residency_status', '');\nif (!['CITIZEN', 'PERMANENT_RESIDENT'].includes(status)) return false;\nconst rawRace = String(get(facts, 'race', ''))\n\t.trim()\n\t.toUpperCase()\n\t.split(' ')\n\t.filter((part) => part !== '')\n\t.join(' ');\nconst primaryRace = rawRace.split('-')[0].split('/')[0].trim();\nconst raceMatched =\n\tctx.lookup.races.includes(rawRace) ||\n\tctx.lookup.races.includes(rawRace.split('-').join(' ')) ||\n\tctx.lookup.races.includes(primaryRace);\nif (!raceMatched) return false;\nreturn get(facts, 'statutory.ECF.shg_opted_out', false) !== true;",
+					"eligibility": "// CPF (Contributions to Community Fund r.2: eligibility gate.\nconst facts = ctx.subject.employment.statutory_parameters;\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nif (Number(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) === 0) return false;\nconst approved =\n\tget(facts, 'student_training_approved', false) === true &&\n\tget(facts, 'student_training_moe_subsidised', false) === true;\nif (approved) return false;\nconst status = get(ctx.subject.employment.terms, 'residency_status', '');\nif (!['CITIZEN', 'PERMANENT_RESIDENT'].includes(status)) return false;\nconst rawRace = String(get(facts, 'race', ''))\n\t.trim()\n\t.toUpperCase()\n\t.split(' ')\n\t.filter((part) => part !== '')\n\t.join(' ');\nconst primaryRace = rawRace.split('-')[0].split('/')[0].trim();\nconst raceMatched =\n\tctx.lookup.races.includes(rawRace) ||\n\tctx.lookup.races.includes(rawRace.split('-').join(' ')) ||\n\tctx.lookup.races.includes(primaryRace);\nif (!raceMatched) return false;\nreturn get(facts, 'statutory.ECF.shg_opted_out', false) !== true;",
 					"employee_amount": "// CPF (Contributions to Community Fund r.2: employee statutory calculation.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.from)).slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\nconst facts = ctx.subject.employment.statutory_parameters;\nconst declared = get(\n\tfacts,\n\t'statutory.ECF.shg_monthly_amount',\n\tnull\n);\nconst owed =\n\tdeclared != null\n\t\t? Number(declared)\n\t\t: bracket(\n\t\t\t\tNumber(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) + before('ADDITIONAL_WAGES'),\n\t\t\t\tctx.lookup.brackets\n\t\t\t);\nreturn owed - before('ECF.employee');",
 					"employer_amount": "return 0;",
 					"references": [
@@ -2919,7 +2919,7 @@
 						],
 						"exempt_institutions": ["ITE", "NP", "NTU", "NUS", "NYP", "RP", "SMU", "SP", "TP"]
 					},
-					"eligibility": "const facts = ctx.subject.employment.statutory_parameters;\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nif (Number(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) === 0) return false;\n// MUIS student-pay basis: approved training at one of the nine named local institutions (no MOE-subsidy condition)\nconst approved =\n\tget(facts, 'student_training_class', 'NONE') === 'LOCAL_APPROVED_TRAINING' &&\n\tget(facts, 'student_training_approved', false) === true &&\n\tget(facts, 'student_training_evidence', '') !== '';\nconst institution = get(facts, 'student_training_institution', '');\nif (approved && ctx.lookup.exempt_institutions.includes(institution)) return false;\nconst religion = String(get(facts, 'religion', '')).trim().toUpperCase();\nif (religion !== 'ISLAM' && religion !== 'MUSLIM') return false;\nreturn get(facts, 'statutory.MBMF.shg_opted_out', false) !== true;",
+					"eligibility": "const facts = ctx.subject.employment.statutory_parameters;\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nif (Number(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) === 0) return false;\n// MUIS student-pay basis: approved training at one of the nine named local institutions (no MOE-subsidy condition)\nconst approved = get(facts, 'student_training_approved', false) === true;\nconst institution = get(facts, 'student_training_institution', '');\nif (approved && ctx.lookup.exempt_institutions.includes(institution)) return false;\nconst religion = String(get(facts, 'religion', '')).trim().toUpperCase();\nif (religion !== 'ISLAM' && religion !== 'MUSLIM') return false;\nreturn get(facts, 'statutory.MBMF.shg_opted_out', false) !== true;",
 					"employee_amount": "// Mosque Building and Mendaki Fund Rules; CPF Board, Contributions to MBMF: employee statutory calculation.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.from)).slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\nconst facts = ctx.subject.employment.statutory_parameters;\nconst declared = get(\n\tfacts,\n\t'statutory.MBMF.shg_monthly_amount',\n\tnull\n);\nconst owed =\n\tdeclared != null\n\t\t? Number(declared)\n\t\t: bracket(\n\t\t\t\tNumber(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) + before('ADDITIONAL_WAGES'),\n\t\t\t\tctx.lookup.brackets\n\t\t\t);\nreturn owed - before('MBMF.employee');",
 					"employer_amount": "return 0;",
 					"references": [
@@ -3022,7 +3022,7 @@
 							"TELEGU"
 						]
 					},
-					"eligibility": "// SINDA Fund Rules; CPF Act 1953 s.76(3); CPF Board, Contributions to: eligibility gate.\nconst facts = ctx.subject.employment.statutory_parameters;\nconst terms = ctx.subject.employment.terms;\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nif (Number(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) === 0) return false;\nconst approved =\n\tget(facts, 'student_training_class', 'NONE') === 'LOCAL_APPROVED_TRAINING' &&\n\tget(facts, 'student_training_approved', false) === true &&\n\tget(facts, 'student_training_moe_subsidised', false) === true &&\n\tget(facts, 'student_training_evidence', '') !== '';\nif (approved) return false;\nconst status = get(terms, 'residency_status', '');\nconst pass = get(terms, 'work_authorisation_category', '');\nif (!['CITIZEN', 'PERMANENT_RESIDENT'].includes(status) && pass !== 'EMPLOYMENT_PASS') return false;\nconst rawRace = String(get(facts, 'race', ''))\n\t.trim()\n\t.toUpperCase()\n\t.split(' ')\n\t.filter((part) => part !== '')\n\t.join(' ');\nconst primaryRace = rawRace.split('-')[0].split('/')[0].trim();\nconst raceMatched =\n\tctx.lookup.races.includes(rawRace) ||\n\tctx.lookup.races.includes(rawRace.split('-').join(' ')) ||\n\tctx.lookup.races.includes(primaryRace);\nif (!raceMatched) return false;\nreturn get(facts, 'statutory.SINDA.shg_opted_out', false) !== true;",
+					"eligibility": "// SINDA Fund Rules; CPF Act 1953 s.76(3); CPF Board, Contributions to: eligibility gate.\nconst facts = ctx.subject.employment.statutory_parameters;\nconst terms = ctx.subject.employment.terms;\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nif (Number(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) === 0) return false;\nconst approved =\n\tget(facts, 'student_training_approved', false) === true &&\n\tget(facts, 'student_training_moe_subsidised', false) === true;\nif (approved) return false;\nconst status = get(terms, 'residency_status', '');\nconst pass = get(terms, 'work_authorisation_category', '');\nif (!['CITIZEN', 'PERMANENT_RESIDENT'].includes(status) && pass !== 'EMPLOYMENT_PASS') return false;\nconst rawRace = String(get(facts, 'race', ''))\n\t.trim()\n\t.toUpperCase()\n\t.split(' ')\n\t.filter((part) => part !== '')\n\t.join(' ');\nconst primaryRace = rawRace.split('-')[0].split('/')[0].trim();\nconst raceMatched =\n\tctx.lookup.races.includes(rawRace) ||\n\tctx.lookup.races.includes(rawRace.split('-').join(' ')) ||\n\tctx.lookup.races.includes(primaryRace);\nif (!raceMatched) return false;\nreturn get(facts, 'statutory.SINDA.shg_opted_out', false) !== true;",
 					"employee_amount": "// SINDA Fund Rules; CPF Act 1953 s.76(3); CPF Board, Contributions to: employee statutory calculation.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.from)).slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\nconst facts = ctx.subject.employment.statutory_parameters;\nconst declared = get(\n\tfacts,\n\t'statutory.SINDA.shg_monthly_amount',\n\tnull\n);\nconst owed =\n\tdeclared != null\n\t\t? Number(declared)\n\t\t: bracket(\n\t\t\t\tNumber(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) + before('ADDITIONAL_WAGES'),\n\t\t\t\tctx.lookup.brackets\n\t\t\t);\nreturn owed - before('SINDA.employee');",
 					"employer_amount": "return 0;",
 					"references": [
@@ -3068,7 +3068,7 @@
 						"sdl_minimum": 2,
 						"sdl_maximum": 11.25
 					},
-					"eligibility": "// Skills Development Levy Act 1979 s.3: eligibility gate.\nconst facts = ctx.subject.employment.statutory_parameters;\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nif (!(Number(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) > 0)) return false;\nconst approved =\n\tget(facts, 'student_training_class', 'NONE') === 'LOCAL_APPROVED_TRAINING' &&\n\tget(facts, 'student_training_approved', false) === true &&\n\tget(facts, 'student_training_evidence', '') !== '';\nconst institution = get(facts, 'student_training_institution', '');\nif (approved && ctx.lookup.exempt_institutions.includes(institution)) return false;\nconst role = get(facts, 'statutory.SDL.sdl_household_role', null);\nif (role == null || !['DOMESTIC_SERVANT', 'GARDENER', 'CHAUFFEUR'].includes(role)) return true;\nif (get(facts, 'statutory.SDL.sdl_wholly_exclusive', false) !== true) return true;\nreturn get(facts, 'statutory.SDL.sdl_nonbusiness', false) !== true;",
+					"eligibility": "// Skills Development Levy Act 1979 s.3: eligibility gate.\nconst facts = ctx.subject.employment.statutory_parameters;\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nif (!(Number(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) > 0)) return false;\nconst approved = get(facts, 'student_training_approved', false) === true;\nconst institution = get(facts, 'student_training_institution', '');\nif (approved && ctx.lookup.exempt_institutions.includes(institution)) return false;\nreturn get(facts, 'statutory.SDL.household_staff', false) !== true;",
 					"employee_amount": "return 0;",
 					"employer_amount": "// Skills Development Levy Act 1979 s.3: employer statutory calculation.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.from)).slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\nconst wage = Number(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0));\nif (wage <= 0) return 0;\nconst total = wage + before('ADDITIONAL_WAGES');\nreturn Math.max(0, clamp(total * ctx.lookup.sdl_rate, ctx.lookup.sdl_minimum, ctx.lookup.sdl_maximum) - before('SDL.employer'));",
 					"references": [
@@ -3332,10 +3332,10 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// Central Provident Fund Act 1953 ss.7, 9; Skills Development Levy Act 1979; CPF Board SHG collection.\nconst run = ctx.entry;\nif (run == null || run.state !== 'CLOSED') return false;\nconst key = 'SG:CPF_MONTHLY_SUBMISSION_AND_PAYMENT:' + run.id;\nif (get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key)) return false;\nconst slips = get(ctx, 'reads.payslip', []);\nconst cpf = sum(\n\tslips.flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => s.code === 'CPF')\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nconst sdlRaw = sum(\n\tslips.flatMap((slip) => {\n\t\tconst sdl = get(slip, 'breakdown.statutory', []).find((s) => s.code === 'SDL');\n\t\tif (sdl == null) return [];\n\t\tif (sdl.employer != null) return [Number(sdl.employer)];\n\t\tconst wage = get(slip, 'breakdown.checkpoints', []).find((row) => row.code === 'ADDITIONAL_WAGES');\n\t\treturn [clamp(Number(get(wage, 'value', 0)) * ctx.lookup.sdl_rate, ctx.lookup.sdl_minimum, ctx.lookup.sdl_maximum)];\n\t})\n);\nconst shgCodes = ['CDAC', 'ECF', 'MBMF', 'SINDA'];\nconst shg = sum(\n\tslips.flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => shgCodes.includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nreturn cpf > 0 || round(sdlRaw, 1, 'DOWN') > 0 || shg > 0;",
+					"condition": "// Central Provident Fund Act 1953 ss.7, 9; Skills Development Levy Act 1979; CPF Board SHG collection.\nconst run = ctx.entry;\nif (run == null || run.state !== 'CLOSED') return false;\nconst key = 'SG:CPF_MONTHLY_SUBMISSION_AND_PAYMENT:' + run.id;\nif (get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key)) return false;\nconst slips = get(ctx, 'reads.payslip', []);\nconst cpf = sum(\n\tslips.flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => s.code === 'CPF')\n\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t)\n);\nconst sdlRaw = sum(\n\tslips.flatMap((slip) => {\n\t\tconst sdl = get(slip, 'breakdown.statutory', []).find((s) => s.code === 'SDL');\n\t\tif (sdl == null) return [];\n\t\tif (sdl.employer != null) return [Number(sdl.employer)];\n\t\tconst wage = get(slip, 'breakdown.checkpoints', []).find((row) => row.code === 'ADDITIONAL_WAGES');\n\t\treturn [clamp(Number(get(wage, 'value', 0)) * ctx.lookup.sdl_rate, ctx.lookup.sdl_minimum, ctx.lookup.sdl_maximum)];\n\t})\n);\nconst shgCodes = ['CDAC', 'ECF', 'MBMF', 'MBMF_MENDAKI', 'SINDA'];\nconst shg = sum(\n\tslips.flatMap((slip) =>\n\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t.filter((s) => shgCodes.includes(s.code))\n\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t)\n);\nreturn cpf > 0 || round(sdlRaw, 1, 'DOWN') > 0 || shg > 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Central Provident Fund Act 1953 ss.7, 9; SDL Act 1979 (employer-month SDL floored to whole dollars); CPF Board SHG collection; due 14th next month.\nconst run = ctx.entry;\nconst key = 'SG:CPF_MONTHLY_SUBMISSION_AND_PAYMENT:' + run.id;\nif (get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key)) return [];\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nconst dueOn = add_working_days(add_days(month_end(run.salary_coverage.to), ctx.lookup.offset_days - 1), 1, holidays, [0, 6]);\nconst slips = get(ctx, 'reads.payslip', []);\nconst cpf = round(\n\tsum(\n\t\tslips.flatMap((slip) =>\n\t\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t\t.filter((s) => s.code === 'CPF')\n\t\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t\t)\n\t),\n\t0.01,\n\t'HALF_UP'\n);\nconst sdl = round(\n\tsum(\n\t\tslips.flatMap((slip) => {\n\t\t\tconst row = get(slip, 'breakdown.statutory', []).find((s) => s.code === 'SDL');\n\t\t\tif (row == null) return [];\n\t\t\tif (row.employer != null) return [Number(row.employer)];\n\t\t\tconst wage = get(slip, 'breakdown.checkpoints', []).find((c) => c.code === 'ADDITIONAL_WAGES');\n\t\t\treturn [clamp(Number(get(wage, 'value', 0)) * ctx.lookup.sdl_rate, ctx.lookup.sdl_minimum, ctx.lookup.sdl_maximum)];\n\t\t})\n\t),\n\t1,\n\t'DOWN'\n);\nconst shgCodes = ['CDAC', 'ECF', 'MBMF', 'SINDA'];\nconst shg = round(\n\tsum(\n\t\tslips.flatMap((slip) =>\n\t\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t\t.filter((s) => shgCodes.includes(s.code))\n\t\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t\t)\n\t),\n\t0.01,\n\t'HALF_UP'\n);\nconst parts = [\n\t...(cpf > 0 ? ['CPF $' + cpf.toFixed(2)] : []),\n\t...(sdl > 0 ? ['SDL $' + sdl.toFixed(0)] : []),\n\t...(shg > 0 ? ['SHG $' + shg.toFixed(2)] : [])\n];\nif (parts.length === 0) return [];\nconst period = run.salary_coverage.to.slice(0, 7);\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: period + ': Submit and pay ' + parts.join(', ') + ' via CPF EZPay',\n\tdue_on: dueOn,\n\toccurrence_key: key\n}];"
+					"effects": "// Central Provident Fund Act 1953 ss.7, 9; SDL Act 1979 (employer-month SDL floored to whole dollars); CPF Board SHG collection; due 14th next month.\nconst run = ctx.entry;\nconst key = 'SG:CPF_MONTHLY_SUBMISSION_AND_PAYMENT:' + run.id;\nif (get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key)) return [];\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nconst dueOn = add_working_days(add_days(month_end(run.salary_coverage.to), ctx.lookup.offset_days - 1), 1, holidays, [0, 6]);\nconst slips = get(ctx, 'reads.payslip', []);\nconst cpf = round(\n\tsum(\n\t\tslips.flatMap((slip) =>\n\t\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t\t.filter((s) => s.code === 'CPF')\n\t\t\t\t.map((s) => Number(get(s, 'employee', 0)) + Number(get(s, 'employer', 0)))\n\t\t)\n\t),\n\t0.01,\n\t'HALF_UP'\n);\nconst sdl = round(\n\tsum(\n\t\tslips.flatMap((slip) => {\n\t\t\tconst row = get(slip, 'breakdown.statutory', []).find((s) => s.code === 'SDL');\n\t\t\tif (row == null) return [];\n\t\t\tif (row.employer != null) return [Number(row.employer)];\n\t\t\tconst wage = get(slip, 'breakdown.checkpoints', []).find((c) => c.code === 'ADDITIONAL_WAGES');\n\t\t\treturn [clamp(Number(get(wage, 'value', 0)) * ctx.lookup.sdl_rate, ctx.lookup.sdl_minimum, ctx.lookup.sdl_maximum)];\n\t\t})\n\t),\n\t1,\n\t'DOWN'\n);\nconst shgCodes = ['CDAC', 'ECF', 'MBMF', 'MBMF_MENDAKI', 'SINDA'];\nconst shg = round(\n\tsum(\n\t\tslips.flatMap((slip) =>\n\t\t\tget(slip, 'breakdown.statutory', [])\n\t\t\t\t.filter((s) => shgCodes.includes(s.code))\n\t\t\t\t.map((s) => Number(get(s, 'employee', 0)))\n\t\t)\n\t),\n\t0.01,\n\t'HALF_UP'\n);\nconst parts = [\n\t...(cpf > 0 ? ['CPF $' + cpf.toFixed(2)] : []),\n\t...(sdl > 0 ? ['SDL $' + sdl.toFixed(0)] : []),\n\t...(shg > 0 ? ['SHG $' + shg.toFixed(2)] : [])\n];\nif (parts.length === 0) return [];\nconst period = run.salary_coverage.to.slice(0, 7);\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: period + ': Submit and pay ' + parts.join(', ') + ' via CPF EZPay',\n\tdue_on: dueOn,\n\toccurrence_key: key\n}];"
 				},
 				"NR_DIRECTOR_WITHHOLDING": {
 					"description": "File the S45 withholding tax form on myTax Portal and pay IRAS the tax withheld from non-resident directors’ fees and non-resident professionals’ fees by the 15th of the second month after the payment date.",
@@ -3545,7 +3545,7 @@
 							"lump_sum": ["SALARY_IN_LIEU_OF_NOTICE"],
 							"loss_of_office": ["RETRENCHMENT_BENEFIT", "EMPLOYMENT_ASSISTANCE_PAYMENT"],
 							"cpf": ["CPF", "CPF_MISSED_SHARE_RECOVERY"],
-							"donations": ["CDAC", "ECF", "SINDA", "COMMUNITY_CHEST"],
+							"donations": ["CDAC", "ECF", "MBMF_MENDAKI", "SINDA", "COMMUNITY_CHEST"],
 							"mosque_fund": ["MBMF"],
 							"left_out": [
 								"claim_catalog_entry",
@@ -3762,11 +3762,10 @@
 					"effects": "// Personal Data Protection Act 2012 ss.13 (consent required), 14, 15 Second Schedules (without consent), 18 (limitation of purpose), 20 including s: Raise the PDPA purpose notification task when an employment is recorded.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: row.effective_range.from,\n\toccurrence_key: 'SG:PDPA_CONSENT_PURPOSE_NOTIFICATION:' + row.id\n}];"
 				},
 				"FINAL_SALARY_PAYMENT": {
-					"description": "Pay the final salary on the last day of employment. Where that is not possible on a dismissal or termination by the employer, pay within 3 working days; an employee who leaves without serving notice is paid within 7 days (EA ss.21–23). A foreign employee’s money is held for tax clearance.",
+					"description": "Pay the final salary on the last day of employment. Where that is not possible on a dismissal or termination by the employer, pay within 3 working days; an employee who leaves without serving notice is paid within 7 days (EA ss.21–23): enter that day as the final pay date of the exit. A foreign employee’s money is held for tax clearance.",
 					"name": "Final salary payment",
 					"lookup": {
-						"title": "Pay final salary on exit by statutory deadline",
-						"working_days": 3
+						"title": "Pay final salary on exit by statutory deadline"
 					},
 					"references": [
 						{
@@ -3803,26 +3802,12 @@
 									}
 								}
 							}
-						},
-						"holiday": {
-							"where": {
-								"entity_id": {
-									"eq": {
-										"var": "ctx.entry.entity_id"
-									}
-								},
-								"date": {
-									"gt": {
-										"var": "ctx.entry.effective_range.to"
-									}
-								}
-							}
 						}
 					},
 					"condition": "// Employment Act 1968 ss.21–24; MOM Paying salary ss.21(3), 22, 23, 24: Raise the final salary payment task on exit, with the notice or dismissal deadline.\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', ''))) return false;\nconst row = ctx.entry;\nif (ctx.after == null) return false;\nif (get(row, 'statutory_parameters', null) == null) return false;\nconst key = 'SG:FINAL_SALARY_PAYMENT:' + row.id + ':exit:' + row.effective_range.to;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Employment Act 1968 ss.21–24; MOM Paying salary ss.21(3), 22, 23, 24: Raise the final salary payment task on exit, with the notice or dismissal deadline.\nconst row = ctx.entry;\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nconst impossible = get(row, 'statutory_parameters.final_pay_not_possible', false) === true;\nconst dueOn = get(row, 'ending.final_pay_due_on', null) ?? (impossible\n\t? add_working_days(row.effective_range.to, ctx.lookup.working_days, holidays, [0, 6])\n\t: row.effective_range.to);\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: dueOn,\n\toccurrence_key: 'SG:FINAL_SALARY_PAYMENT:' + row.id + ':exit:' + row.effective_range.to\n}];"
+					"effects": "// Employment Act 1968 ss.21–24; MOM Paying salary ss.21(3), 22, 23, 24: Raise the final salary payment task on exit, with the notice or dismissal deadline.\nconst row = ctx.entry;\nconst dueOn = get(row, 'ending.final_pay_due_on', null) ?? row.effective_range.to;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: dueOn,\n\toccurrence_key: 'SG:FINAL_SALARY_PAYMENT:' + row.id + ':exit:' + row.effective_range.to\n}];"
 				},
 				"TAX_CLEARANCE_AND_WITHHOLDING": {
 					"description": "File Form IR21 via IRAS myTax Portal at least 1 month before the foreign employee leaves employment or Singapore, and withhold all monies due until IRAS issues the clearance directive.",
@@ -4195,7 +4180,7 @@
 					"effects": "// Workplace Safety and Health (Incident Reporting) Regulations and: Raise the MOM work accident report task for work-injury leave.\nconst row = ctx.entry;\nconst opening = ctx.reads.leave_catalog_entry_day.map((slot) => slot.incurred_on).toSorted().at(0);\nreturn [{\n\tentity_id: row.entity_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_days(opening, ctx.lookup.offset_days),\n\toccurrence_key: 'SG:WORK_ACCIDENT_REPORT:' + row.id\n}];"
 				},
 				"CPF_SUBMISSION_NUMBER": {
-					"description": "Register for a CPF Submission Number (CSN) on cpf.gov.sg before the first monthly CPF deadline, then record it under Company → Statutory parameters → Registrations (scheme code CPF).",
+					"description": "Register for a CPF Submission Number (CSN) on cpf.gov.sg before the first monthly CPF deadline, then record it under Company → Statutory parameters.",
 					"name": "CPF Submission Number registration",
 					"lookup": {
 						"title": "Apply for CPF Submission Number (CSN) and record it under Company → Statutory parameters",
@@ -4254,10 +4239,10 @@
 							}
 						}
 					},
-					"condition": "// CPF Board: Raise the CPF submission number task when a CPF-liable run has no CPF registration.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst run = ctx.entry;\nif (run == null) return false;\nconst active = get(ctx, 'reads.employment', []).some((contract) => {\n\tif (contract.entity_id !== run.entity_id) return false;\n\tif (['CONSULTANT', 'PAYEE'].includes(get(contract, 'engagement', ''))) return false;\n\tif (!(contract.effective_range.from <= run.salary_coverage.to)) return false;\n\tconst end = contract.effective_range.to;\n\tif (end != null && !(end >= run.salary_coverage.from)) return false;\n\treturn ['CITIZEN', 'PERMANENT_RESIDENT'].includes(get(contract, 'terms.residency_status', ''));\n});\nif (!active) return false;\nconst registered = get(ctx.subject.employer, 'statutory_parameters.registrations', []).some((registration) => registration.scheme_code === 'CPF');\nif (registered) return false;\nconst key = 'SG:CPF_SUBMISSION_NUMBER:' + run.entity_id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// CPF Board: Raise the CPF submission number task when a CPF-liable run has no number on file.\nif (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nconst run = ctx.entry;\nif (run == null) return false;\nconst active = get(ctx, 'reads.employment', []).some((contract) => {\n\tif (contract.entity_id !== run.entity_id) return false;\n\tif (['CONSULTANT', 'PAYEE'].includes(get(contract, 'engagement', ''))) return false;\n\tif (!(contract.effective_range.from <= run.salary_coverage.to)) return false;\n\tconst end = contract.effective_range.to;\n\tif (end != null && !(end >= run.salary_coverage.from)) return false;\n\treturn ['CITIZEN', 'PERMANENT_RESIDENT'].includes(get(contract, 'terms.residency_status', ''));\n});\nif (!active) return false;\nif (get(ctx.subject.employer, 'statutory_parameters.cpf_submission_number', '') !== '') return false;\nconst key = 'SG:CPF_SUBMISSION_NUMBER:' + run.entity_id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// CPF Board: Raise the CPF submission number task when a CPF-liable run has no CPF registration.\nconst run = ctx.entry;\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nconst dueOn = add_working_days(add_days(month_end(run.salary_coverage.to), ctx.lookup.offset_days - 1), 1, holidays, [0, 6]);\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: dueOn,\n\toccurrence_key: 'SG:CPF_SUBMISSION_NUMBER:' + run.entity_id\n}];"
+					"effects": "// CPF Board: Raise the CPF submission number task when a CPF-liable run has no number on file.\nconst run = ctx.entry;\nconst holidays = get(ctx, 'reads.holiday', []).map((h) => h.date);\nconst dueOn = add_working_days(add_days(month_end(run.salary_coverage.to), ctx.lookup.offset_days - 1), 1, holidays, [0, 6]);\nreturn [{\n\tentity_id: run.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: dueOn,\n\toccurrence_key: 'SG:CPF_SUBMISSION_NUMBER:' + run.entity_id\n}];"
 				},
 				"REEMPLOYMENT_OFFER": {
 					"description": "Discuss and issue a written re-employment offer (or Employment Assistance Payment if unable to re-employ) at least 3 months (recommended 6 months) before the employee reaches statutory retirement age.",
@@ -4367,7 +4352,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// ITA 1947 s.68(5)-(7): IR21 applies to foreign/SPR employees leaving SG >3m or posted overseas; Citizens and IRAS-exempt cases excluded.\nconst row = ctx.entry;\nif (row == null || row.catalog_code !== 'OVERSEAS_DEPARTURE_NOTICE' || row.closed_on != null || row.scheduled_on == null) return false;\nconst emp = first(get(ctx, 'reads.employment', []));\nif (emp != null) {\n\tif (get(emp, 'terms.residency_status', '') === 'CITIZEN') return false;\n\tif (get(emp, 'statutory_parameters.ir21_exemption', null) != null) return false;\n\tif (get(emp, 'statutory_parameters.ir21_departure_exemption_evidence', '') !== '') return false;\n}\nconst key = 'SG:IR21_LEAVING_SINGAPORE:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// ITA 1947 s.68(5)-(7): IR21 applies to foreign/SPR employees leaving SG >3m or posted overseas; Citizens and IRAS-exempt cases excluded.\nconst row = ctx.entry;\nif (row == null || row.catalog_code !== 'OVERSEAS_DEPARTURE_NOTICE' || row.closed_on != null || row.scheduled_on == null) return false;\nconst emp = first(get(ctx, 'reads.employment', []));\nif (emp != null) {\n\tif (get(emp, 'terms.residency_status', '') === 'CITIZEN') return false;\n\tif (get(emp, 'statutory_parameters.ir21_exemption', null) != null) return false;\n}\nconst key = 'SG:IR21_LEAVING_SINGAPORE:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Income Tax Act 1947 s.68(5); IRAS, Tax clearance for employees: Raise the IR21 task for an overseas posting or a departure of more than three months.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: add_months(row.scheduled_on, -ctx.lookup.advance_months),\n\toccurrence_key: 'SG:IR21_LEAVING_SINGAPORE:' + row.id\n}];"
@@ -4449,7 +4434,7 @@
 							}
 						}
 					},
-					"condition": "// Employment of Foreign Manpower (Work Passes) Regulations 2012 Fourth Schedule: Raise the security bond task for a non-Malaysian Work Permit holder.\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', ''))) return false;\nconst row = ctx.entry;\nif (row == null) return false;\nif (['CITIZEN', 'PERMANENT_RESIDENT'].includes(get(row, 'terms.residency_status', ''))) return false;\n// a foreigner whose pass is not recorded yet is asked for too\nif (!['', 'WORK_PERMIT'].includes(get(row, 'terms.work_authorisation_category', ''))) return false;\nif (get(row, 'statutory_parameters.malaysian', false) === true) return false;\nconst key = 'SG:WORK_PERMIT_SECURITY_BOND:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Employment of Foreign Manpower (Work Passes) Regulations 2012 Fourth Schedule: Raise the security bond task for a non-Malaysian Work Permit holder.\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', ''))) return false;\nconst row = ctx.entry;\nif (row == null) return false;\nif (['CITIZEN', 'PERMANENT_RESIDENT'].includes(get(row, 'terms.residency_status', ''))) return false;\n// a foreigner whose pass is not recorded yet is asked for too\nif (!['', 'WORK_PERMIT'].includes(get(row, 'terms.work_authorisation_category', ''))) return false;\nif (get(row, 'payroll.nationality', '') === 'MY') return false;\nconst key = 'SG:WORK_PERMIT_SECURITY_BOND:' + row.id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Employment of Foreign Manpower (Work Passes) Regulations 2012 Fourth Schedule: Raise the security bond task for a non-Malaysian Work Permit holder.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: row.effective_range.from,\n\toccurrence_key: 'SG:WORK_PERMIT_SECURITY_BOND:' + row.id\n}];"
@@ -4554,10 +4539,10 @@
 					"effects": "// Employment Act 1968 s.14(1)–(2): Raise the due inquiry task when a contract ends for misconduct.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.id,\n\ttitle: ctx.lookup.title,\n\tdue_on: row.effective_range.to,\n\toccurrence_key: 'SG:MISCONDUCT_DUE_INQUIRY:' + row.id + ':exit:' + row.effective_range.to\n}];"
 				},
 				"PDPA_DATA_PROTECTION_OFFICER": {
-					"description": "Designate at least one Data Protection Officer (DPO), make their business contact information publicly available (and register via ACRA BizFile+), then record the DPO under Company → Statutory parameters.",
+					"description": "Designate at least one Data Protection Officer (DPO), make their business contact information publicly available (and register via ACRA BizFile+). Attach the appointment to this task.",
 					"name": "Designate a data protection officer",
 					"lookup": {
-						"title": "Appoint Data Protection Officer (DPO), publish contact info, and record on company"
+						"title": "Appoint Data Protection Officer (DPO) and publish contact info"
 					},
 					"references": [
 						{
@@ -4596,10 +4581,10 @@
 							}
 						}
 					},
-					"condition": "// Personal Data Protection Act 2012 s.11(3)–(5): Raise the data protection officer designation task when the company's parameters record none.\nconst row = ctx.entry;\nif (row == null) return false;\nif (get(row, 'statutory_parameters.data_protection_officer_contact', '') !== '') return false;\nconst key = 'SG:PDPA_DATA_PROTECTION_OFFICER:' + row.entity_id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
+					"condition": "// Personal Data Protection Act 2012 s.11(3)–(5): Raise the data protection officer designation task once for each company.\nconst row = ctx.entry;\nif (row == null) return false;\nconst key = 'SG:PDPA_DATA_PROTECTION_OFFICER:' + row.entity_id;\nreturn !get(ctx, 'reads.obligation', []).some((task) => task.occurrence_key === key);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Personal Data Protection Act 2012 s.11(3)–(5): Raise the data protection officer designation task when the company's parameters record none.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: row.effective_range.from,\n\toccurrence_key: 'SG:PDPA_DATA_PROTECTION_OFFICER:' + row.entity_id\n}];"
+					"effects": "// Personal Data Protection Act 2012 s.11(3)–(5): Raise the data protection officer designation task once for each company.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: row.effective_range.from,\n\toccurrence_key: 'SG:PDPA_DATA_PROTECTION_OFFICER:' + row.entity_id\n}];"
 				},
 				"CPF_CONDITIONAL_WAGE_REFUND": {
 					"description": "Submit a CPF refund application via CPF Board within 1 year of the employee repaying conditional wages (such as a sign-on bonus clawback).",
@@ -5122,7 +5107,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// IRAS Tax Clearance for Employees: Raise the hold on a foreign employee's final pay until IRAS clears the IR21.\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nconst contract = ctx.subject.employment;\nif (get(contract, 'ending.final_pay_due_on', null) == null) return false;\nconst employment = ctx.subject.employment;\nif (get(employment, 'terms.residency_status', '') === 'CITIZEN') return false;\nconst exit = get(employment, 'statutory_parameters', {});\nif (get(exit, 'ir21_clearance_on', null) != null) return false;\nif (get(exit, 'ir21_exemption', null) != null) return false;\nreturn get(ctx, 'reads.obligation', []).length === 0;",
+					"condition": "// IRAS Tax Clearance for Employees: Raise the hold on a foreign employee's final pay until IRAS clears the IR21.\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nconst contract = ctx.subject.employment;\nif (get(contract, 'ending.kind', null) !== 'exit') return false;\nif (String(ctx.entry.period).slice(0, 7) < String(contract.effective_range.to).slice(0, 7)) return false;\nconst employment = ctx.subject.employment;\nif (get(employment, 'terms.residency_status', '') === 'CITIZEN') return false;\nconst exit = get(employment, 'statutory_parameters', {});\nif (get(exit, 'ir21_clearance_on', null) != null) return false;\nif (get(exit, 'ir21_exemption', null) != null) return false;\nreturn get(ctx, 'reads.obligation', []).length === 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// IRAS Tax Clearance for Employees: Raise the hold on a foreign employee's final pay until IRAS clears the IR21.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:IR21_FINAL_PAY_HOLD:' + row.id\n}];"
@@ -5607,7 +5592,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Income Tax Act 1947 s.68(7); IRAS Tax clearance: Raise the hold on a payment after IR21 clearance until IRAS clears the additional payment.\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nconst exit = get(ctx.subject, 'employment.statutory_parameters', {});\nif (get(exit, 'ir21_clearance_on', null) == null) return false;\nif (get(exit, 'ir21_exemption', null) != null) return false;\nconst open = get(ctx, 'reads.obligation', []).length === 0;\nif (get(exit, 'ir21_additional_clearance_on', null) == null) return open;\nif (get(exit, 'ir21_additional_cleared_month', '') !== String(ctx.entry.period).slice(0, 7)) return open;\nif (Number(ctx.entry.gross_earnings) > Number(get(exit, 'ir21_additional_cleared_month_gross', 0))) return open;\nreturn false;",
+					"condition": "// Income Tax Act 1947 s.68(7); IRAS Tax clearance: Raise the hold on a payment after IR21 clearance until IRAS clears the additional payment.\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nconst exit = get(ctx.subject, 'employment.statutory_parameters', {});\nif (get(exit, 'ir21_clearance_on', null) == null) return false;\nif (get(exit, 'ir21_exemption', null) != null) return false;\nreturn get(ctx, 'reads.obligation', []).length === 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Income Tax Act 1947 s.68(7); IRAS Tax clearance: Raise the hold on a payment after IR21 clearance until IRAS clears the additional payment.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:IR21_ADDITIONAL_PAYMENT_HOLD:' + row.id\n}];"
@@ -5816,7 +5801,7 @@
 					"effects": "// Employment Act 1968 s.2(1); MOM Incomplete month salary s.2(1) daily rate: Raise the task when a daily-rate line needs the contract's normal days per week.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:DAILY_RATE_WORKING_WEEK_MISSING:' + row.id\n}];"
 				},
 				"PART_TIME_LEAVE_INPUTS_REQUIRED": {
-					"description": "Part-time leave proration requires both the employee’s normal weekly hours and comparable full-time weekly hours. Update the contract terms.",
+					"description": "Part-time leave proration requires both the employee’s normal weekly hours and comparable full-time weekly hours. Record both; where no similar full-time employee exists, record 8 hours a day and 44 a week (reg.2(2)).",
 					"name": "Part-time leave without contract hours",
 					"lookup": {
 						"title": "Record part-time and comparable full-time weekly hours on contract terms"
@@ -5855,7 +5840,7 @@
 							"fields": ["id"]
 						}
 					},
-					"condition": "// Employment (Part-Time Employees) Regulations regs.2, 7–8 regs.2(2), 7–8: Raise the task when part-time leave is paid without the contract or comparable full-time hours.\nconst employment = ctx.subject.employment;\nif (get(employment, 'engagement', '') !== 'PART_TIME') return false;\nif (get(ctx, 'reads.leave_catalog_entry', []).length === 0) return false;\nconst open = get(ctx, 'reads.obligation', []).length === 0;\nconst extension = get(employment, 'statutory_parameters', {});\nif (get(employment, 'terms.normal_hours_per_week', null) == null) return open;\nif (get(employment, 'terms.normal_days_per_week', null) == null) return open;\nif (get(extension, 'no_similar_full_time_employee', false) === true) return false;\nif (get(extension, 'comparable_full_time_hours_per_day', null) == null) return open;\nif (get(extension, 'comparable_full_time_hours_per_week', null) == null) return open;\nreturn false;",
+					"condition": "// Employment (Part-Time Employees) Regulations regs.2, 7–8 regs.2(2), 7–8: Raise the task when part-time leave is paid without the contract or comparable full-time hours.\nconst employment = ctx.subject.employment;\nif (get(employment, 'engagement', '') !== 'PART_TIME') return false;\nif (get(ctx, 'reads.leave_catalog_entry', []).length === 0) return false;\nconst open = get(ctx, 'reads.obligation', []).length === 0;\nconst extension = get(employment, 'statutory_parameters', {});\nif (get(employment, 'terms.normal_hours_per_week', null) == null) return open;\nif (get(employment, 'terms.normal_days_per_week', null) == null) return open;\nif (get(extension, 'comparable_full_time_hours_per_day', null) == null) return open;\nif (get(extension, 'comparable_full_time_hours_per_week', null) == null) return open;\nreturn false;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Employment (Part-Time Employees) Regulations regs.2, 7–8 regs.2(2), 7–8: Raise the task when part-time leave is paid without the contract or comparable full-time hours.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:PART_TIME_LEAVE_INPUTS_REQUIRED:' + row.id\n}];"
@@ -5985,44 +5970,10 @@
 							"limit": 1
 						}
 					},
-					"condition": "// A consultant or a payee has no contract of service.\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nconst employment = ctx.subject.employment;\nif (get(employment, 'terms.residency_status', '') === 'CITIZEN') return false;\nconst facts = get(employment, 'statutory_parameters', {});\nif (get(facts, 'ir21_departure_exemption_evidence', '') !== '') return false;\n// a departure case names no employee: the contract's clearance facts say who is leaving\nif (get(facts, 'ir21_departure_clearance_on', null) == null) return false;\nconst open = get(ctx, 'reads.obligation', []).length === 0;\nconst through = get(facts, 'ir21_departure_clearance_through', null);\nif (through == null) return open;\nif (month_end(String(ctx.entry.period).slice(0, 7) + '-01') > String(through)) return open;\nif (get(facts, 'ir21_departure_clearance_evidence', '') === '') return open;\nreturn false;",
+					"condition": "// A consultant or a payee has no contract of service.\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nconst employment = ctx.subject.employment;\nif (get(employment, 'terms.residency_status', '') === 'CITIZEN') return false;\nconst facts = get(employment, 'statutory_parameters', {});\nif (get(facts, 'ir21_exemption', null) != null) return false;\n// a departure case names no employee: the contract's clearance facts say who is leaving\nif (get(facts, 'ir21_departure_clearance_on', null) == null) return false;\nconst open = get(ctx, 'reads.obligation', []).length === 0;\nconst through = get(facts, 'ir21_departure_clearance_through', null);\nif (through == null) return open;\nreturn month_end(String(ctx.entry.period).slice(0, 7) + '-01') > String(through) && open;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Income Tax Act 1947 s.68(7); IRAS Tax clearance: Raise the hold on pay that the departure clearance does not cover.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:IR21_DEPARTURE_PAY_HOLD:' + row.id\n}];"
-				},
-				"UNPAID_QUALIFYING_SERVICE_REVIEW": {
-					"description": "Confirm the excluded unpaid-leave period under Employment Act s.88A(4) and adjust annual leave entitlement manually if company policy credits it.",
-					"name": "Unpaid service excluded from annual leave",
-					"lookup": {
-						"title": "Review unpaid service period excluded from annual leave entitlement"
-					},
-					"references": [
-						{
-							"title": "MOM, Annual leave eligibility and entitlement",
-							"locator": "Statutory provision",
-							"url": "https://www.mom.gov.sg/employment-practices/leave/annual-leave/eligibility-and-entitlement",
-							"quote": "EA88A(4): disregard employee-requested approved unpaid absence. CDCA12D(9): unpaid infant-care leave counts as service despite EA. Do not infer exclusion from paid_share=0 or working-day debit alone.",
-							"effective_from": "2025-12-01"
-						}
-					],
-					"source_collection": "payslip",
-					"events": ["create"],
-					"reads": {
-						"obligation": {
-							"where": {
-								"occurrence_key": {
-									"eq": {
-										"var": "'SG:UNPAID_QUALIFYING_SERVICE_REVIEW:' + ctx.entry.employment_id"
-									}
-								}
-							},
-							"limit": 1
-						}
-					},
-					"condition": "// EA88A(4): Raise the review task when unpaid service is excluded from annual leave.\nconst fact = get(ctx.subject, 'employment.statutory_parameters.annual_leave_unpaid_service_policy', '');\nif (fact !== 'EXCLUDE_REQUIRES_REVIEW') return false;\nreturn get(ctx, 'reads.obligation', []).length === 0;",
-					"target_collection": "obligation",
-					"target_action": "create",
-					"effects": "// EA88A(4): Raise the review task when unpaid service is excluded from annual leave.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:UNPAID_QUALIFYING_SERVICE_REVIEW:' + row.employment_id\n}];"
 				},
 				"MIXED_LEAVE_YEAR_REVIEW": {
 					"description": "The employee switched between full-time and part-time within the leave year. Review prorated annual leave entitlement against MOM guidance.",
@@ -6046,17 +5997,28 @@
 							"where": {
 								"occurrence_key": {
 									"eq": {
-										"var": "'SG:MIXED_LEAVE_YEAR_REVIEW:' + ctx.entry.employment_id"
+										"var": "'SG:MIXED_LEAVE_YEAR_REVIEW:' + ctx.entry.employment_id + ':' + ctx.entry.period.slice(0, 4)"
 									}
 								}
 							},
 							"limit": 1
+						},
+						"contract_terms": {
+							"where": {
+								"employment_id": {
+									"eq": {
+										"var": "ctx.entry.employment_id"
+									}
+								}
+							},
+							"fields": ["effective_from", "engagement"],
+							"limit": 1000
 						}
 					},
-					"condition": "// MOM official FAQ: Raise the review task for a leave year spanning full-time and part-time service.\nconst fact = get(ctx.subject, 'employment.statutory_parameters.leave_year_employment_basis', '');\nif (fact !== 'MIXED_REQUIRES_REVIEW') return false;\nreturn get(ctx, 'reads.obligation', []).length === 0;",
+					"condition": "// MOM official FAQ: Raise the review task for a leave year spanning full-time and part-time service.\nif (get(ctx, 'reads.obligation', []).length > 0) return false;\nconst month = String(ctx.entry.period).slice(0, 7);\nconst terms = get(ctx, 'reads.contract_terms', [])\n\t.filter((row) => get(row, 'engagement', null) != null && String(row.effective_from).slice(0, 7) <= month)\n\t.toSorted((a, b) => (a.effective_from < b.effective_from ? -1 : 1));\nreturn terms.some(\n\t(row, at) =>\n\t\tat > 0 &&\n\t\trow.effective_from > month.slice(0, 4) + '-01-01' &&\n\t\t(row.engagement === 'PART_TIME') !== (terms[at - 1].engagement === 'PART_TIME')\n);",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// MOM official FAQ: Raise the review task for a leave year spanning full-time and part-time service.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:MIXED_LEAVE_YEAR_REVIEW:' + row.employment_id\n}];"
+					"effects": "// MOM official FAQ: Raise the review task for a leave year spanning full-time and part-time service.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:MIXED_LEAVE_YEAR_REVIEW:' + row.employment_id + ':' + row.period.slice(0, 4)\n}];"
 				},
 				"PART_TIME_INCOMPLETE_MONTH_REVIEW": {
 					"description": "Verify the incomplete-month salary calculation for this part-time employee against Employment Act s.20A.",
@@ -6093,7 +6055,7 @@
 					"effects": "// Employment Act 1968 s.20A; MOM Incomplete month salary: Raise the review task for a part-time salary covering part of a month.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:PART_TIME_INCOMPLETE_MONTH_REVIEW:' + row.id\n}];"
 				},
 				"PART_TIME_HOURLY_ALLOWANCE_REVIEW": {
-					"description": "Confirm the part-time employee’s contract explicitly provides for annual leave encashment via hourly allowance under the Part-Time Employees Regulations.",
+					"description": "A part-timer who works at least 5 days and 30 to 34 hours a week cannot have annual leave paid into the hourly wage: take the allowance off the contract and give the leave.",
 					"name": "Annual leave paid in hourly wages",
 					"lookup": {
 						"title": "Review annual leave paid via hourly allowance",
@@ -6107,7 +6069,7 @@
 							"title": "MOM, Part-time employment: leave",
 							"locator": "Employment (Part-Time Employees) Regulations regs.6–7",
 							"url": "https://www.mom.gov.sg/employment-practices/part-time-employment/leave",
-							"quote": "Hourly-paid part-time annual leave/public holiday encashment uplift requires documented agreement and statutory review.",
+							"quote": "You cannot encash your annual leave if you work at least 5 days a week, and your weekly hours are between 30 and 34 hours inclusive.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -6125,10 +6087,10 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Employment (Part-Time Employees) Regulations regs.6–7: Raise the review task when annual leave is paid as hourly wages.\nconst terms = get(ctx.subject, 'employment.terms', {});\nconst paid = Object.entries(get(terms, 'allowances', {})).some(\n\t([code, allowance]) => ctx.lookup.codes.includes(code) && Number(get(allowance, 'amount', 0)) > 0\n);\nif (!paid) return false;\nconst open = get(ctx, 'reads.obligation', []).length === 0;\nconst days = Number(get(terms, 'normal_days_per_week', 0));\nconst hours = Number(get(terms, 'normal_hours_per_week', 0));\nconst banned = hours >= ctx.lookup.hours_threshold && hours <= ctx.lookup.hours_threshold_ceiling;\nif (days >= ctx.lookup.days_threshold && banned) return open;\nconst facts = get(ctx.subject, 'employment.statutory_parameters', {});\nif (get(facts, 'part_time_annual_encashment_agreed', false) !== true) return open;\nif (get(facts, 'pt_leave_hourly_uplift_evidence', '') === '') return open;\nreturn false;",
+					"condition": "// Employment (Part-Time Employees) Regulations regs.6–7: Raise the review task when annual leave is paid as hourly wages to a part-timer whose hours do not allow it.\nconst terms = get(ctx.subject, 'employment.terms', {});\nconst paid = Object.entries(get(terms, 'allowances', {})).some(\n\t([code, allowance]) => ctx.lookup.codes.includes(code) && Number(get(allowance, 'amount', 0)) > 0\n);\nif (!paid) return false;\nconst open = get(ctx, 'reads.obligation', []).length === 0;\nconst days = Number(get(terms, 'normal_days_per_week', 0));\nconst hours = Number(get(terms, 'normal_hours_per_week', 0));\nconst barred = days >= ctx.lookup.days_threshold && hours >= ctx.lookup.hours_threshold && hours <= ctx.lookup.hours_threshold_ceiling;\nreturn barred && open;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "// Employment (Part-Time Employees) Regulations regs.6–7: Raise the review task when annual leave is paid as hourly wages.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:PART_TIME_HOURLY_ALLOWANCE_REVIEW:' + row.employment_id\n}];"
+					"effects": "// Employment (Part-Time Employees) Regulations regs.6–7: Raise the review task when annual leave is paid as hourly wages to a part-timer whose hours do not allow it.\nconst row = ctx.entry;\nreturn [{\n\tentity_id: row.entity_id,\n\temployee_id: row.employee_id,\n\temployment_id: row.employment_id,\n\ttitle: ctx.lookup.title,\n\tdue_on: month_end(String(row.period).slice(0, 7) + '-01'),\n\toccurrence_key: 'SG:PART_TIME_HOURLY_ALLOWANCE_REVIEW:' + row.employment_id\n}];"
 				},
 				"LQS_WAGE_FLOOR": {
 					"description": "Because the company employs foreign work pass holders, local employees must be paid at least the Local Qualifying Salary (LQS) floor to count toward foreign worker quota. Review and adjust pay.",
@@ -6691,24 +6653,17 @@
 					]
 				},
 				"SHARED_STRUCTURED_ENTITY_INPUTS": {
-					"description": "Require the entity registration number.",
+					"description": "Ask for the employer's tax reference number, which Form IR8A prints.",
 					"target_collection": "entity_change",
 					"events": ["create", "update"],
 					"order": 39,
-					"validate": "// PDPA 2012 s.11; CPF Act 1953 Entity statutory parameters: Require the entity registration number.\nconst extension = get(ctx.entry, 'statutory_parameters', {});\nconst limits = get(ctx.lookup, 'entity', {});\nreturn Object.keys(limits).every((key) => {\n\tconst rule = limits[key];\n\tconst value = get(extension, key, null);\n\tif (value == null) return get(rule, 'required', false) !== true;\n\tif (typeof value === 'string') return value !== '';\n\tconst number = Number(value);\n\tif (get(rule, 'integer', false) === true && number !== Math.trunc(number)) return false;\n\tconst floor = get(rule, 'exclusive_minimum', null);\n\tif (floor !== null && !(number > floor)) return false;\n\tconst maximum = get(rule, 'maximum', null);\n\treturn maximum === null || number <= maximum;\n});",
-					"lookup": {
-						"entity": {
-							"registration_number": {
-								"required": true
-							}
-						}
-					},
+					"validate": "// IRAS, explanatory notes on Form IR8A: the employer's tax reference number heads every form.\nreturn get(ctx.entry, 'statutory_parameters.tax_registration_number', '') !== '';",
 					"references": [
 						{
-							"title": "PDPA 2012 s.11; CPF Act 1953 — Statutory entity inputs",
-							"locator": "Entity statutory parameters",
-							"url": "https://www.mom.gov.sg",
-							"quote": "Validates structured SG entity parameters (CSN/statutory registrations, DPO contact, industrial undertaking).",
+							"title": "IRAS, Explanatory Notes for Completion of Form IR8A and Appendix 8A for the Year Ended 31 Dec 2026",
+							"locator": "Form IR8A, Employer's Tax Ref. No. / UEN",
+							"url": "https://www.iras.gov.sg/docs/default-source/individual-income-tax/employers/explanatory-notes-on-form-ir8a-and-appendix-8a-for-ya2027.pdf",
+							"quote": "The form is headed by the employer's tax reference number or UEN.",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -6770,6 +6725,31 @@
 							"effective_from": "2025-12-01"
 						}
 					]
+				},
+				"FATHER_MARRIED_TO_MOTHER": {
+					"description": "Paternity leave and a father's shared parental leave ask that he was married to the child's mother between conception and 12 months after the birth; this employee is recorded as single. Correct the marital status, or withdraw the leave.",
+					"target_collection": "leave_catalog_entry",
+					"events": ["create"],
+					"lookup": {
+						"codes": ["PATERNITY_LEAVE", "SHARED_PARENTAL_LEAVE"]
+					},
+					"references": [
+						{
+							"title": "MOM, Paternity leave",
+							"locator": "Eligibility",
+							"url": "https://www.mom.gov.sg/employment-practices/leave/paternity-leave",
+							"quote": "You are or had been lawfully married to the child’s mother between conception and birth, or within 12 months from your child's date of birth.",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "MOM, Shared parental leave",
+							"locator": "Eligibility",
+							"url": "https://www.mom.gov.sg/employment-practices/leave/shared-parental-leave",
+							"quote": "All mothers are eligible for SPL; fathers if they are or had been lawfully married to the child’s mother.",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"validate": "// CDCSA 2001 ss.12DA–12J: a father by birth was married to the child's mother; an adoptive father need not be.\nconst employment = ctx.subject.employment;\nif (!ctx.lookup.codes.includes(ctx.entry.catalog_code)) return true;\nif (get(employment, 'payroll.gender', null) !== 'MALE' || get(employment, 'payroll.marital_status', null) !== 'SINGLE') return true;\nreturn (get(employment, 'events', null) ?? []).some((event) => event.kind === 'ADOPTION');"
 				},
 				"SICK_WITHIN_HOSPITALISATION": {
 					"description": "Refuse sick and hospitalisation leave together above the year's hospitalisation entitlement.",
@@ -6973,28 +6953,17 @@
 						"type": "boolean",
 						"description": "The entity is an industrial undertaking (EA s.2) for the young-person notification."
 					},
-					"data_protection_officer_contact": {
+					"cpf_submission_number": {
 						"type": "string",
 						"minLength": 1,
-						"description": "Name and contact of the designated data protection officer (PDPA 2012 s.11(3))."
+						"title": "CPF submission number",
+						"description": "The number the CPF Board gave this employer for its monthly contributions."
 					},
-					"registrations": {
-						"type": "array",
-						"title": "Statutory registrations",
-						"description": "Scheme registration numbers this entity holds, by scheme code.",
-						"items": {
-							"type": "object",
-							"additionalProperties": false,
-							"properties": {
-								"scheme_code": {
-									"type": "string"
-								},
-								"number": {
-									"type": "string"
-								}
-							},
-							"required": ["scheme_code", "number"]
-						}
+					"tax_registration_number": {
+						"type": "string",
+						"minLength": 1,
+						"title": "Tax reference number",
+						"description": "The employer's tax reference with IRAS, usually its UEN, as printed on Form IR8A."
 					},
 					"financial_services": {
 						"type": "boolean",
@@ -7052,23 +7021,20 @@
 						"title": "Shared parental leave (weeks)",
 						"description": "Weeks of Singapore Shared Parental Leave allocated to this employee from the shared pool (0–6 weeks for births/adoptions before 1 Apr 2026; 0–10 weeks from 1 Apr 2026). Leave empty for the default 50/50 split. Converted to working days using the employee's normal working days per week (full-time and part-time)."
 					},
+					"citizen_children": {
+						"type": "integer",
+						"minimum": 0,
+						"title": "Children who are Singapore citizens",
+						"description": "How many of the person's recorded children are Singapore citizens. Leave it empty when all of them are. Record 0 when none is: childcare leave is then 2 days a year while a child is under 7 (Employment Act 1968 s.87A), maternity leave 8 paid weeks (s.76), and there is no paternity, shared parental or unpaid infant care leave."
+					},
 					"nationality": {
 						"type": "string",
 						"title": "Nationality",
-						"description": "ISO 3166-1 alpha-2 country code."
-					},
-					"passport_number": {
-						"type": "string",
-						"title": "Passport number"
+						"description": "ISO 3166-1 alpha-2 country code. A Malaysian (MY) Work Permit holder needs no security bond (Employment of Foreign Manpower (Work Passes) Regulations 2012, Fourth Schedule)."
 					},
 					"tax_resident": {
 						"type": "boolean",
 						"description": "Income Tax Act 1947 s.2: Singapore tax resident. A non-resident director’s fees are withheld at 24% (WHT_NR_DIRECTOR)."
-					},
-					"student_training_class": {
-						"type": "string",
-						"enum": ["NONE", "LOCAL_APPROVED_TRAINING", "OTHER_REQUIRES_REVIEW"],
-						"description": "Required for INTERN. NONE means no student-training exemption is claimed; an internship label alone does not exempt. LOCAL_APPROVED_TRAINING requires the institution approval, MOE-subsidy answer, dates and documentary reference below. Other student exemption classes require separately reviewed treatment. OTHER_REQUIRES_REVIEW covers other claimed student exemptions, including overseas-required training or school-holiday cases: their evidence/wage allocation is reviewed before payroll."
 					},
 					"student_training_institution": {
 						"type": "string",
@@ -7084,10 +7050,9 @@
 							"SP",
 							"SUSS",
 							"SUTD",
-							"TP",
-							"OTHER"
+							"TP"
 						],
-						"description": "Institution of a registered/matriculated student in documented institution-approved training. SDL uses the twelve named local institutions; MBMF uses the nine local institutions in MUIS Student Pay guidance. OTHER does not infer either exemption."
+						"description": "Institution of a registered/matriculated student in documented institution-approved training. SDL uses the twelve named local institutions; MBMF uses the nine local institutions in MUIS Student Pay guidance. Leave it empty for any other institution: neither exemption applies."
 					},
 					"student_training_moe_subsidised": {
 						"type": "boolean",
@@ -7095,43 +7060,18 @@
 					},
 					"student_training_approved": {
 						"type": "boolean",
-						"description": "The educational institution has approved this training (including an evidenced approved extension). A claimed approved-training exemption requires true."
-					},
-					"student_training_evidence": {
-						"type": "string",
-						"minLength": 1,
-						"description": "Retained institutional approval/registration document reference. Classification and dates without this evidence do not exempt."
-					},
-					"no_similar_full_time_employee": {
-						"type": "boolean",
-						"description": "True only when no similar full-time employee exists: Part-Time Regulations reg.2(2) then supplies 8 daily/44 weekly hours. Otherwise declare the actual comparable full-time daily and weekly hours."
-					},
-					"part_time_annual_encashment_agreed": {
-						"type": "boolean",
-						"description": "Clear contractual agreement to include earned annual leave in hourly gross pay. Does not permit ongoing encashment for a worker on at least five days/week and 30-34 hours/week."
+						"description": "The person is a student of the institution, which approved this training or its extension, and its approval or registration document is kept. Without it the internship is charged CPF, the self-help groups and SDL like any other job."
 					},
 					"ir21_departure_clearance_on": {
 						"type": "string",
-						"format": "date"
+						"format": "date",
+						"title": "IRAS clearance for a departure",
+						"description": "The day IRAS cleared an employee who leaves Singapore while the employment continues (an overseas posting, or away for more than three months)."
 					},
 					"ir21_departure_clearance_through": {
 						"type": "string",
 						"format": "date",
-						"description": "Last salary-period date/income covered by the documentary IRAS departure clearance."
-					},
-					"ir21_departure_clearance_evidence": {
-						"type": "string",
-						"minLength": 1
-					},
-					"ir21_departure_exemption_evidence": {
-						"type": "string",
-						"minLength": 1,
-						"description": "Documented IRAS departure exception, including its conditions. A mere immigration label is not an exemption."
-					},
-					"pt_leave_hourly_uplift_evidence": {
-						"type": "string",
-						"minLength": 1,
-						"description": "Documented agreed annual-leave hourly uplift computation and OW/AW classification for the PT_ANNUAL_HOURLY allowance; statutory leave is not silently forfeited."
+						"description": "The last day of pay the departure clearance covers; pay for a later month is held."
 					},
 					"residency_since": {
 						"type": "string",
@@ -7212,36 +7152,17 @@
 						"type": "string",
 						"description": "Employee's religion (case-insensitive; ISLAM or MUSLIM triggers Mosque Building and Mendaki Fund [MBMF] deduction unless opted out)."
 					},
-					"annual_leave_unpaid_service_policy": {
-						"type": "string",
-						"enum": ["COUNT_APPROVED_UNPAID", "EXCLUDE_REQUIRES_REVIEW"],
-						"description": "COUNT_APPROVED_UNPAID expressly grants the more generous entitlement. The excluded-service path requires reviewed qualifying-service allocation and is refused instead of using raw calendar months. The seed otherwise grants the more generous calendar-service annual entitlement, counting approved unpaid service; it never silently applies an exclusion."
-					},
-					"leave_year_employment_basis": {
-						"type": "string",
-						"enum": ["CONTINUOUS_SAME_BASIS", "MIXED_REQUIRES_REVIEW"],
-						"description": "Mixed full/part-time service in a leave year needs reviewed entitlement allocation, including a worker now full-time."
-					},
 					"comparable_full_time_hours_per_day": {
 						"type": "number",
 						"exclusiveMinimum": 0,
 						"maximum": 24,
-						"description": "Normal daily hours of a comparable full-time employee (default 8, EA s.38(1)(b))."
+						"description": "Normal daily hours of a comparable full-time employee; 8 where there is none (Employment (Part-Time Employees) Regulations reg.2(2))."
 					},
 					"comparable_full_time_hours_per_week": {
 						"type": "number",
 						"exclusiveMinimum": 0,
 						"maximum": 168,
-						"description": "Weekly hours of a comparable full-time employee: the divisor for part-time leave entitlement (Employment (Part-Time Employees) Regulations reg.7)."
-					},
-					"malaysian": {
-						"type": "boolean",
-						"description": "Malaysian Work Permit holder: exempt from the security bond (Employment of Foreign Manpower (Work Passes) Regulations 2012 Fourth Schedule)."
-					},
-					"final_pay_not_possible": {
-						"type": "boolean",
-						"title": "Same-day final pay impossible",
-						"description": "Employment Act 1968 s.22: then within 3 days, excluding rest days and public holidays."
+						"description": "Weekly hours of a comparable full-time employee: the divisor for part-time leave entitlement (Employment (Part-Time Employees) Regulations reg.7); 44 where there is none (reg.2(2))."
 					},
 					"ir21_clearance_on": {
 						"type": "string",
@@ -7259,22 +7180,6 @@
 						],
 						"description": "IRAS, Tax clearance for employees: no IR21 for an SPR not leaving Singapore permanently who gives a letter of undertaking, for an employment of 60 days or less (not a director), or for income below $21,000 a year under the IRAS conditions. Recorded, the IR21 task is not raised and the final pay is released."
 					},
-					"ir21_additional_clearance_on": {
-						"type": "string",
-						"format": "date",
-						"title": "Amended IR21 clearance",
-						"description": "Income Tax Act 1947 s.68(7); IRAS, Tax clearance for employees: a payment after the IR21 clearance waits for clearance of an Additional/Amended Form IR21; until this is recorded such a payment is held (IR21_ADDITIONAL_PAYMENT_HOLD)."
-					},
-					"ir21_additional_cleared_month": {
-						"type": "string",
-						"pattern": "^[0-9]{4}-[0-9]{2}$",
-						"description": "Salary month whose cumulative gross additional/final income is covered by the Additional/Amended IR21 directive."
-					},
-					"ir21_additional_cleared_month_gross": {
-						"type": "number",
-						"minimum": 0,
-						"description": "Maximum cumulative gross wages in that salary month covered by the directive, including earlier slips of the month."
-					},
 					"statutory": {
 						"type": "object",
 						"title": "Statutory declarations",
@@ -7286,16 +7191,11 @@
 								"title": "Central Provident Fund",
 								"additionalProperties": false,
 								"properties": {
-									"registration_number": {
-										"type": "string",
-										"title": "CPF registration number",
-										"description": "The employee's registration/membership number as issued; keep leading zeros."
-									},
 									"spr_employer_full_rates": {
 										"type": "boolean",
 										"default": false,
 										"title": "SPR employer full rate",
-										"description": "CPF Board Tables 4–5: the employer of an SPR in the first or second year of status may apply to contribute at the full employer rate while the employee stays on the graduated rate; record it on the CPF standing from the month the Board approves. spr_full_rates (both full) takes precedence."
+										"description": "CPF Board Tables 4–5: the employer of an SPR in the first or second year of status may apply to contribute at the full employer rate while the employee stays on the graduated rate; record it from the month the Board approves. spr_full_rates (both full) takes precedence."
 									},
 									"spr_full_rates": {
 										"type": "boolean",
@@ -7310,20 +7210,15 @@
 								"title": "Chinese Development Assistance Council Fund",
 								"additionalProperties": false,
 								"properties": {
-									"registration_number": {
-										"type": "string",
-										"title": "CDAC registration number",
-										"description": "The employee's registration/membership number as issued; keep leading zeros."
-									},
 									"shg_monthly_amount": {
 										"type": "number",
 										"minimum": 0,
-										"description": "A changed monthly contribution the employee instructed through the fund, in place of the schedule amount, on that fund’s standing."
+										"description": "A changed monthly contribution the employee instructed through the fund, in place of the scheduled amount."
 									},
 									"shg_opted_out": {
 										"type": "boolean",
 										"default": false,
-										"description": "CPF Board, Contributions to self-help groups: an employee who opts out of a fund in writing (the fund’s form) stops its deduction from the effective date recorded as the standing’s effective_range.from. Set on that fund’s standing (CDAC, ECF, MBMF or SINDA)."
+										"description": "CPF Board, Contributions to self-help groups: an employee who opts out of a fund in writing (the fund’s form) stops its deduction from the day this is recorded."
 									}
 								}
 							},
@@ -7332,32 +7227,15 @@
 								"title": "Eurasian Community Fund",
 								"additionalProperties": false,
 								"properties": {
-									"registration_number": {
-										"type": "string",
-										"title": "ECF registration number",
-										"description": "The employee's registration/membership number as issued; keep leading zeros."
-									},
 									"shg_monthly_amount": {
 										"type": "number",
 										"minimum": 0,
-										"description": "A changed monthly contribution the employee instructed through the fund, in place of the schedule amount, on that fund’s standing."
+										"description": "A changed monthly contribution the employee instructed through the fund, in place of the scheduled amount."
 									},
 									"shg_opted_out": {
 										"type": "boolean",
 										"default": false,
-										"description": "CPF Board, Contributions to self-help groups: an employee who opts out of a fund in writing (the fund’s form) stops its deduction from the effective date recorded as the standing’s effective_range.from. Set on that fund’s standing (CDAC, ECF, MBMF or SINDA)."
-									}
-								}
-							},
-							"IRAS": {
-								"type": "object",
-								"title": "Inland Revenue Authority of Singapore",
-								"additionalProperties": false,
-								"properties": {
-									"registration_number": {
-										"type": "string",
-										"title": "IRAS registration number",
-										"description": "The employee's registration/membership number as issued; keep leading zeros."
+										"description": "CPF Board, Contributions to self-help groups: an employee who opts out of a fund in writing (the fund’s form) stops its deduction from the day this is recorded."
 									}
 								}
 							},
@@ -7366,20 +7244,33 @@
 								"title": "Mosque Building and Mendaki Fund",
 								"additionalProperties": false,
 								"properties": {
-									"registration_number": {
-										"type": "string",
-										"title": "MBMF registration number",
-										"description": "The employee's registration/membership number as issued; keep leading zeros."
-									},
 									"shg_monthly_amount": {
 										"type": "number",
 										"minimum": 0,
-										"description": "A changed monthly contribution the employee instructed through the fund, in place of the schedule amount, on that fund’s standing."
+										"description": "A changed monthly contribution the employee instructed through the fund, in place of the scheduled amount."
 									},
 									"shg_opted_out": {
 										"type": "boolean",
 										"default": false,
-										"description": "CPF Board, Contributions to self-help groups: an employee who opts out of a fund in writing (the fund’s form) stops its deduction from the effective date recorded as the standing’s effective_range.from. Set on that fund’s standing (CDAC, ECF, MBMF or SINDA)."
+										"description": "CPF Board, Contributions to self-help groups: an employee who opts out of a fund in writing (the fund’s form) stops its deduction from the day this is recorded."
+									}
+								}
+							},
+							"MBMF_MENDAKI": {
+								"type": "object",
+								"title": "Mendaki part of the MBMF",
+								"additionalProperties": false,
+								"properties": {
+									"shg_monthly_amount": {
+										"type": "number",
+										"minimum": 0,
+										"title": "Changed monthly amount",
+										"description": "From January 2027, when the Mendaki part is deducted by itself: a changed monthly contribution to it, in place of the scheduled amount. Leave it empty when the change recorded for the Mosque Building Fund is the amount for both parts."
+									},
+									"shg_opted_out": {
+										"type": "boolean",
+										"title": "Opted out",
+										"description": "From January 2027, when the Mendaki part is deducted by itself: whether the employee opted out of it in writing (MUIS change form). Leave it empty when it goes with the Mosque Building Fund."
 									}
 								}
 							},
@@ -7388,20 +7279,15 @@
 								"title": "Singapore Indian Development Association Fund",
 								"additionalProperties": false,
 								"properties": {
-									"registration_number": {
-										"type": "string",
-										"title": "SINDA registration number",
-										"description": "The employee's registration/membership number as issued; keep leading zeros."
-									},
 									"shg_monthly_amount": {
 										"type": "number",
 										"minimum": 0,
-										"description": "A changed monthly contribution the employee instructed through the fund, in place of the schedule amount, on that fund’s standing."
+										"description": "A changed monthly contribution the employee instructed through the fund, in place of the scheduled amount."
 									},
 									"shg_opted_out": {
 										"type": "boolean",
 										"default": false,
-										"description": "CPF Board, Contributions to self-help groups: an employee who opts out of a fund in writing (the fund’s form) stops its deduction from the effective date recorded as the standing’s effective_range.from. Set on that fund’s standing (CDAC, ECF, MBMF or SINDA)."
+										"description": "CPF Board, Contributions to self-help groups: an employee who opts out of a fund in writing (the fund’s form) stops its deduction from the day this is recorded."
 									}
 								}
 							},
@@ -7410,18 +7296,11 @@
 								"title": "Skills Development Levy",
 								"additionalProperties": false,
 								"properties": {
-									"sdl_household_role": {
-										"type": "string",
-										"enum": ["NONE", "DOMESTIC_SERVANT", "GARDENER", "CHAUFFEUR"],
-										"description": "SDL Act 1979 s.2: a domestic servant, gardener or chauffeur wholly and exclusively employed by an individual otherwise than in connection with a trade, business, profession or vocation is not an “employee” (with sdl_wholly_exclusive and sdl_nonbusiness true)."
-									},
-									"sdl_nonbusiness": {
+									"household_staff": {
 										"type": "boolean",
-										"description": "Employed otherwise than in connection with the employer’s trade, business, profession or vocation (SDL Act s.2)."
-									},
-									"sdl_wholly_exclusive": {
-										"type": "boolean",
-										"description": "Wholly and exclusively employed by the individual employer (SDL Act s.2)."
+										"default": false,
+										"title": "Household staff",
+										"description": "A domestic servant, gardener or chauffeur whom an individual employs wholly and exclusively, and not for a trade, business, profession or vocation: no Skills Development Levy is due (SDL Act 1979 s.2)."
 									}
 								}
 							}
@@ -7689,7 +7568,7 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Paid annual leave at full pay: 7 days in the first year, one more for each further year to 14; from 3 months’ service; a first or leaving year prorated by completed months; unused days paid out at the gross daily rate (12 × monthly basic plus fixed allowance ÷ (52 × days a week)) except on dismissal for misconduct (EA s.88A).",
+					"description": "Paid annual leave at full pay: 7 days in the first year, one more for each further year to 14; from 3 months’ service; a first or leaving year prorated by completed months; unused days paid out on exit at the gross daily rate (12 × monthly basic plus fixed allowance ÷ (52 × days a week)). The law gives no right to that payment on a dismissal for misconduct; HR decides (EA s.88A).",
 					"payout": "const terms = ctx.subject.employment.terms;\nconst basic = ctx.month_wage;\nconst allowance = get(terms, 'allowances.FIXED_MONTHLY.amount', 0);\nconst fixed = typeof allowance === 'number' ? allowance : get(allowance, 'value', 0);\nconst daily =\n\tget(terms, 'rate.unit', 'MONTHLY') !== 'MONTHLY' || !(basic > 0)\n\t\t? ctx.day_rate\n\t\t: ctx.day_rate * ((basic + fixed) / basic);\n// MOM gross rate of pay for salary in lieu of annual leave (EA s.88A): the larger of the exact amount and the one at a daily rate rounded to cents, so no rounding underpays\nreturn Math.max(daily * ctx.entry.quantity, round(daily, 0.01, 'HALF_UP') * ctx.entry.quantity);\n"
 				},
 				"SICK_LEAVE": {
@@ -7795,7 +7674,7 @@
 							}
 						},
 						"eligibility_months": 3,
-						"entitlement": "// Child Development Co-Savings Act 2001 s.9: 16 weeks for a mother with at least 3 months' continuous service right before the birth, counted in her working days.\nconst employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(get(employment, 'engagement', ''))) return 0;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', ctx.as_of));\nif (calendar_completed_months(start, String(get(ctx, 'event.on', ctx.as_of))) < ctx.lookup.eligibility_months) return 0;\nreturn (ctx.lookup.grant_days / 7) * get(employment, 'terms.normal_days_per_week', 5);"
+						"entitlement": "// Child Development Co-Savings Act 2001 s.9: 16 weeks for a mother with at least 3 months' continuous service right before the birth, counted in her working days.\nconst employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(get(employment, 'engagement', ''))) return 0;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', ctx.as_of));\nif (calendar_completed_months(start, String(get(ctx, 'event.on', ctx.as_of))) < ctx.lookup.eligibility_months) return 0;\nconst days = get(employment, 'terms.normal_days_per_week', 5);\n// EA s.76: for a child who is not a citizen the employer pays 8 weeks, and none to a mother who already has 2 children\nif (get(employment, 'statutory_parameters.citizen_children', null) === 0) {\n\tconst on = String(get(ctx, 'event.on', ctx.as_of));\n\tconst elder = get(employment, 'family', []).filter((member) => member.relation === 'CHILD' && get(member, 'born_on', null) != null && member.born_on < on).length;\n\treturn elder < 2 ? 8 * days : 0;\n}\nreturn (ctx.lookup.grant_days / 7) * days;"
 					},
 					"eligibility": "// Child Development Co-Savings Act 2001 s.9: eligibility gate.\nreturn (\n\t!['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', '')) &&\n\tget(ctx.subject.employment, 'payroll.gender', null) === 'FEMALE' &&\n\tcalendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), ctx.as_of) >=\n\t\tctx.lookup.eligibility_months\n);",
 					"references": [
@@ -7819,9 +7698,16 @@
 							"url": "https://www.profamilyleave.msf.gov.sg/schemes/maternity-leave",
 							"quote": "to be taken within 12 months from the child's date of birth",
 							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "MOM, Maternity leave eligibility and entitlement",
+							"locator": "Child who is not a Singapore citizen",
+							"url": "https://www.mom.gov.sg/employment-practices/leave/maternity-leave/eligibility-and-entitlement",
+							"quote": "12 weeks of maternity leave where the child is not a Singapore citizen; the employer pays the first 8 weeks when the mother has served 3 months and has fewer than 2 living children (excluding the newborn).",
+							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Maternity leave at full pay: 16 weeks per birth for a mother with 3 months’ service right before it, counted in her working days (16 × days a week), taken within 12 months of the birth (CDCSA s.9); granted for every birth because the child’s citizenship is not recorded."
+					"description": "Maternity leave at full pay: 16 weeks per birth for a mother with 3 months’ service right before it, counted in her working days (16 × days a week), taken within 12 months of the birth (CDCSA s.9). For a child who is not a citizen, 8 weeks (EA s.76); the last 4 of those 12 weeks are unpaid: record them as no-pay leave."
 				},
 				"PATERNITY_LEAVE": {
 					"lookup": {
@@ -7837,7 +7723,7 @@
 							"ADOPTION": {}
 						},
 						"eligibility_months": 3,
-						"entitlement": "// Child Development Co-Savings Act 2001 ss.12H–12J: 4 weeks for a father with at least 3 months' continuous service right before the birth or the formal intent to adopt; 4 weeks × working days a week, capped at 6 a week.\nconst employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(get(employment, 'engagement', ''))) return 0;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', ctx.as_of));\nif (calendar_completed_months(start, String(get(ctx, 'event.on', ctx.as_of))) < ctx.lookup.eligibility_months) return 0;\nreturn (ctx.lookup.grant_days / 7) * Math.min(6, get(employment, 'terms.normal_days_per_week', 5));"
+						"entitlement": "// Child Development Co-Savings Act 2001 ss.12H–12J: 4 weeks for a father with at least 3 months' continuous service right before the birth or the formal intent to adopt; 4 weeks × working days a week, capped at 6 a week.\nconst employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(get(employment, 'engagement', ''))) return 0;\n// only for a child who is a citizen\nif (get(employment, 'statutory_parameters.citizen_children', null) === 0) return 0;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', ctx.as_of));\nif (calendar_completed_months(start, String(get(ctx, 'event.on', ctx.as_of))) < ctx.lookup.eligibility_months) return 0;\nreturn (ctx.lookup.grant_days / 7) * Math.min(6, get(employment, 'terms.normal_days_per_week', 5));"
 					},
 					"eligibility": "// Child Development Co-Savings Act 2001 ss.12H–12J: eligibility gate.\nreturn (\n\t!['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', '')) &&\n\tget(ctx.subject.employment, 'payroll.gender', null) === 'MALE' &&\n\tcalendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), ctx.as_of) >=\n\t\tctx.lookup.eligibility_months\n);",
 					"references": [
@@ -7870,7 +7756,7 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Paternity leave at full pay: 4 weeks per birth or adoption for a father with 3 months’ service right before it, counted in his working days (4 × days a week, at most 6 a week), taken within 12 months of the birth (CDCSA ss.12H–12J)."
+					"description": "Paternity leave at full pay: 4 weeks per birth or adoption for a father with 3 months’ service right before it, counted in his working days (4 × days a week, at most 6 a week), taken within 12 months of the birth (CDCSA ss.12H–12J); none for a child who is not a citizen."
 				},
 				"CHILDCARE_LEAVE": {
 					"lookup": {
@@ -7897,7 +7783,7 @@
 							}
 						],
 						"child_age_limit_years": 7,
-						"entitlement": "// CDCSA s.12B & EA s.87A: 6d GPCL if youngest child is <7 during the year; else 2d ECL up to calendar year child turns 12 (age on Dec 31 <= 12).\nconst employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(get(employment, 'engagement', ''))) return 0;\nconst yr = String(ctx.as_of).slice(0, 4);\nconst yearStart = yr + '-01-01';\nconst yearEnd = yr + '-12-31';\nconst children = get(employment, 'family', []).filter((m) => m.relation === 'CHILD' && get(m, 'born_on', null) != null && m.born_on <= ctx.as_of);\nif (children.length === 0) return 0;\nconst minStartAge = Math.min(...children.map((m) => (m.born_on > yearStart ? 0 : age_on(m.born_on, yearStart))));\nconst minEndAge = Math.min(...children.map((m) => age_on(m.born_on, yearEnd)));\nif (minEndAge > 12) return 0;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', ctx.as_of));\nconst months = calendar_completed_months(start, ctx.as_of);\nconst bands = ctx.lookup.service_bands.filter((band) => band.service_months <= months);\nif (bands.length === 0) return 0;\nconst full = minStartAge < ctx.lookup.child_age_limit_years ? 6 : 2;\nreturn Math.min(full, Math.max(2, bands[bands.length - 1].days));"
+						"entitlement": "// CDCSA s.12B & EA s.87A: 6d GPCL if youngest child is <7 during the year; else 2d ECL up to calendar year child turns 12 (age on Dec 31 <= 12).\nconst employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(get(employment, 'engagement', ''))) return 0;\nconst yr = String(ctx.as_of).slice(0, 4);\nconst yearStart = yr + '-01-01';\nconst yearEnd = yr + '-12-31';\nconst children = get(employment, 'family', []).filter((m) => m.relation === 'CHILD' && get(m, 'born_on', null) != null && m.born_on <= ctx.as_of);\nif (children.length === 0) return 0;\nconst minStartAge = Math.min(...children.map((m) => (m.born_on > yearStart ? 0 : age_on(m.born_on, yearStart))));\nconst minEndAge = Math.min(...children.map((m) => age_on(m.born_on, yearEnd)));\nif (minEndAge > 12) return 0;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', ctx.as_of));\nconst months = calendar_completed_months(start, ctx.as_of);\nconst bands = ctx.lookup.service_bands.filter((band) => band.service_months <= months);\nif (bands.length === 0) return 0;\nconst young = minStartAge < ctx.lookup.child_age_limit_years;\n// EA s.87A: 2 days while a child who is not a citizen is under 7, and no extended childcare leave\nif (get(employment, 'statutory_parameters.citizen_children', null) === 0) return young ? 2 : 0;\nconst full = young ? 6 : 2;\nreturn Math.min(full, Math.max(2, bands[bands.length - 1].days));"
 					},
 					"references": [
 						{
@@ -7915,14 +7801,14 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Childcare leave at full pay: 6 days a calendar year while a child is under 7, else 2 days (extended childcare leave) while the youngest is 7 to 12; from 3 months’ service, a first year prorated by completed months but never below 2 days (CDCSA s.12B; EA s.87A)."
+					"description": "Childcare leave at full pay: 6 days a calendar year while a child is under 7, else 2 days (extended childcare leave) while the youngest is 7 to 12; 2 days while one is under 7 where none of the children is a citizen; from 3 months’ service, a first year prorated by completed months but never below 2 days (CDCSA s.12B; EA s.87A)."
 				},
 				"UNPAID_INFANT_CARE_LEAVE": {
 					"lookup": {
 						"grant_days": 12,
 						"eligibility_months": 3,
 						"child_age_limit_years": 2,
-						"entitlement": "// Child Development Co-Savings Act 2001 s.12D: 12 days a year for a parent of a child under 2, from 3 months' service.\nconst employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(get(employment, 'engagement', ''))) return 0;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', ctx.as_of));\nif (calendar_completed_months(start, ctx.as_of) < ctx.lookup.eligibility_months) return 0;\nconst yearStart = String(ctx.as_of).slice(0, 4) + '-01-01';\nconst young = get(employment, 'family', []).some((member) => member.relation === 'CHILD' && get(member, 'born_on', null) != null && member.born_on <= ctx.as_of && (member.born_on > yearStart ? 0 : age_on(member.born_on, yearStart)) < ctx.lookup.child_age_limit_years);\nreturn young ? ctx.lookup.grant_days : 0;"
+						"entitlement": "// Child Development Co-Savings Act 2001 s.12D: 12 days a year for a parent of a child under 2, from 3 months' service.\nconst employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(get(employment, 'engagement', ''))) return 0;\n// only for a child who is a citizen\nif (get(employment, 'statutory_parameters.citizen_children', null) === 0) return 0;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', ctx.as_of));\nif (calendar_completed_months(start, ctx.as_of) < ctx.lookup.eligibility_months) return 0;\nconst yearStart = String(ctx.as_of).slice(0, 4) + '-01-01';\nconst young = get(employment, 'family', []).some((member) => member.relation === 'CHILD' && get(member, 'born_on', null) != null && member.born_on <= ctx.as_of && (member.born_on > yearStart ? 0 : age_on(member.born_on, yearStart)) < ctx.lookup.child_age_limit_years);\nreturn young ? ctx.lookup.grant_days : 0;"
 					},
 					"subtotal": "NET",
 					"references": [
@@ -7987,7 +7873,7 @@
 							"ADOPTION": {}
 						},
 						"eligibility_months": 3,
-						"entitlement": "// CDCSA 2001 ss.12DA–12DD: a pool of weeks both parents share, set by the child's date of birth or estimated delivery date, whichever is later, or the formal intent to adopt; none for a child dated before the scheme began.\n// Each parent takes half the pool, or the weeks recorded under Statutory parameters → Shared parental leave (weeks); at least 3 months' continuous service right before the birth or the intent to adopt; counted in working days.\nconst employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(get(employment, 'engagement', ''))) return 0;\nconst on = String(get(ctx, 'event.on', ctx.as_of));\nconst child = get(employment, 'births', []).find((child) => child.born_on === on);\nconst expected = get(child, 'expected_on', null);\nconst dated = expected != null && expected > on ? expected : on;\nconst steps = ctx.lookup.pool_weeks.filter((step) => step.from <= dated);\nif (steps.length === 0) return 0;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', on));\nif (calendar_completed_months(start, on) < ctx.lookup.eligibility_months) return 0;\nconst pool = steps[steps.length - 1].weeks;\nconst declared = get(employment, 'statutory_parameters.shared_parental_leave_weeks', null);\nconst weeks = declared == null ? pool / 2 : Math.min(pool, Math.max(0, declared));\nreturn weeks * get(employment, 'terms.normal_days_per_week', 5);",
+						"entitlement": "// CDCSA 2001 ss.12DA–12DD: a pool of weeks both parents share, set by the child's date of birth or estimated delivery date, whichever is later, or the formal intent to adopt; none for a child dated before the scheme began.\n// Each parent takes half the pool, or the weeks recorded under Statutory parameters → Shared parental leave (weeks); at least 3 months' continuous service right before the birth or the intent to adopt; counted in working days.\nconst employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(get(employment, 'engagement', ''))) return 0;\n// only for a child who is a citizen\nif (get(employment, 'statutory_parameters.citizen_children', null) === 0) return 0;\nconst on = String(get(ctx, 'event.on', ctx.as_of));\nconst child = get(employment, 'births', []).find((child) => child.born_on === on);\nconst expected = get(child, 'expected_on', null);\nconst dated = expected != null && expected > on ? expected : on;\nconst steps = ctx.lookup.pool_weeks.filter((step) => step.from <= dated);\nif (steps.length === 0) return 0;\nconst start = get(employment, 'service_started_on', get(employment, 'effective_range.from', on));\nif (calendar_completed_months(start, on) < ctx.lookup.eligibility_months) return 0;\nconst pool = steps[steps.length - 1].weeks;\nconst declared = get(employment, 'statutory_parameters.shared_parental_leave_weeks', null);\nconst weeks = declared == null ? pool / 2 : Math.min(pool, Math.max(0, declared));\nreturn weeks * get(employment, 'terms.normal_days_per_week', 5);",
 						"pool_weeks": [
 							{
 								"from": "2025-04-01",
@@ -8044,7 +7930,7 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "Shared parental leave at full pay per birth or adoption: a pool of weeks both parents share, 6 weeks for a child born, due or adopted from 1 April 2025 and 10 weeks from 1 April 2026; each parent takes half unless their share is recorded under Statutory parameters → Shared parental leave (weeks); for a parent with 3 months’ service right before the birth, counted in working days (weeks × days a week), taken within 12 months of the birth (CDCSA ss.12DA–12DD)."
+					"description": "Shared parental leave at full pay per birth or adoption: a pool of weeks both parents share, 6 weeks for a child born, due or adopted from 1 April 2025 and 10 weeks from 1 April 2026; each parent takes half unless their share is recorded under Statutory parameters → Shared parental leave (weeks); for a parent with 3 months’ service right before the birth, counted in working days (weeks × days a week), taken within 12 months of the birth (CDCSA ss.12DA–12DD); none for a child who is not a citizen."
 				},
 				"NS_LEAVE": {
 					"lookup": {},
@@ -8165,7 +8051,7 @@
 						}
 					],
 					"description": "Part-time annual leave at full pay: the comparable full-timer’s EA s.88A days in proportion to weekly hours, in the part-timer’s own days, rounded up to a half day (PT Regulations reg.7); unused days paid out at the hourly gross rate.",
-					"payout": "// Employment (Part-Time Employees) Regulations reg.7(2): EA s.88A(8) pays annual leave not taken on dismissal otherwise than for misconduct at the part-timer's hourly gross rate; a day is the part-timer's own normal hours.\nconst terms = ctx.subject.employment.terms;\nconst basic = ctx.month_wage;\nif (get(terms, 'rate.unit', 'MONTHLY') !== 'MONTHLY' || !(basic > 0)) return ctx.day_rate * ctx.entry.quantity;\nconst allowance = get(terms, 'allowances.FIXED_MONTHLY.amount', 0);\nconst fixed = typeof allowance === 'number' ? allowance : get(allowance, 'value', 0);\nreturn ctx.day_rate * ((basic + fixed) / basic) * ctx.entry.quantity;\n"
+					"payout": "// Employment (Part-Time Employees) Regulations reg.7(2): annual leave not taken at the exit, at the part-timer's hourly gross rate; a day is the part-timer's own normal hours. EA s.88A(8) gives no right to it on a dismissal for misconduct; HR decides.\nconst terms = ctx.subject.employment.terms;\nconst basic = ctx.month_wage;\nif (get(terms, 'rate.unit', 'MONTHLY') !== 'MONTHLY' || !(basic > 0)) return ctx.day_rate * ctx.entry.quantity;\nconst allowance = get(terms, 'allowances.FIXED_MONTHLY.amount', 0);\nconst fixed = typeof allowance === 'number' ? allowance : get(allowance, 'value', 0);\nreturn ctx.day_rate * ((basic + fixed) / basic) * ctx.entry.quantity;\n"
 				},
 				"SICK_LEAVE_PART_TIME": {
 					"lookup": {
@@ -9250,6 +9136,124 @@
 				}
 			},
 			"statutory_contribution_catalog": {
+				"MBMF": {
+					"lookup": {
+						"brackets": [
+							{
+								"up_to": 1000,
+								"amount": 1.75
+							},
+							{
+								"up_to": 2000,
+								"amount": 3
+							},
+							{
+								"up_to": 3000,
+								"amount": 5
+							},
+							{
+								"up_to": 4000,
+								"amount": 11
+							},
+							{
+								"up_to": 6000,
+								"amount": 13.5
+							},
+							{
+								"up_to": 8000,
+								"amount": 14.5
+							},
+							{
+								"up_to": 10000,
+								"amount": 16
+							},
+							{
+								"up_to": null,
+								"amount": 17.5
+							}
+						]
+					},
+					"references": [
+						{
+							"title": "MUIS, MBMF: employer information",
+							"locator": "Table 1, allocation to each component",
+							"url": "https://www.muis.gov.sg/give-back/mbmf/employer-information/",
+							"quote": "Monthly contribution $3.00, $4.50, $6.50, $15.00, $19.50, $22.00, $24.00, $26.00; to Mosque and Religious Education $1.75, $3.00, $5.00, $11.00, $13.50, $14.50, $16.00, $17.50; to Mendaki $1.25, $1.50, $1.50, $4.00, $6.00, $7.50, $8.00, $8.50.",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "IRAS, Explanatory Notes for Completion of Form IR8A and Appendix 8A for the Year Ended 31 Dec 2026",
+							"locator": "Item 10(II) and (III)",
+							"url": "https://www.iras.gov.sg/docs/default-source/individual-income-tax/employers/explanatory-notes-on-form-ir8a-and-appendix-8a-for-ya2027.pdf",
+							"quote": "Donations deducted from salary include the Yayasan Mendaki Fund; contributions to the Mosque Building Fund are stated apart.",
+							"effective_from": "2027-01-01"
+						}
+					],
+					"description": "The mosque and religious education part of the monthly contribution to the Mosque Building and Mendaki Fund, deducted from the employee by the band of the month's total wages. The Mendaki part is MBMF_MENDAKI. The employer pays nothing."
+				},
+				"MBMF_MENDAKI": {
+					"kind": "CONTRIBUTION",
+					"depends_on": [],
+					"subtotal": "NET",
+					"lookup": {
+						"brackets": [
+							{
+								"up_to": 1000,
+								"amount": 1.25
+							},
+							{
+								"up_to": 2000,
+								"amount": 1.5
+							},
+							{
+								"up_to": 3000,
+								"amount": 1.5
+							},
+							{
+								"up_to": 4000,
+								"amount": 4
+							},
+							{
+								"up_to": 6000,
+								"amount": 6
+							},
+							{
+								"up_to": 8000,
+								"amount": 7.5
+							},
+							{
+								"up_to": 10000,
+								"amount": 8
+							},
+							{
+								"up_to": null,
+								"amount": 8.5
+							}
+						],
+						"exempt_institutions": ["ITE", "NP", "NTU", "NUS", "NYP", "RP", "SMU", "SP", "TP"]
+					},
+					"eligibility": "const facts = ctx.subject.employment.statutory_parameters;\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.subject.employment, 'engagement', ''))) return false;\nif (Number(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) === 0) return false;\n// MUIS student-pay basis: approved training at one of the nine named local institutions (no MOE-subsidy condition)\nconst approved = get(facts, 'student_training_approved', false) === true;\nconst institution = get(facts, 'student_training_institution', '');\nif (approved && ctx.lookup.exempt_institutions.includes(institution)) return false;\nconst religion = String(get(facts, 'religion', '')).trim().toUpperCase();\nif (religion !== 'ISLAM' && religion !== 'MUSLIM') return false;\nreturn get(facts, 'statutory.MBMF_MENDAKI.shg_opted_out', get(facts, 'statutory.MBMF.shg_opted_out', false)) !== true;",
+					"employee_amount": "// Mosque Building and Mendaki Fund Rules; CPF Board, Contributions to MBMF: employee statutory calculation.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.from)).slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\nconst facts = ctx.subject.employment.statutory_parameters;\n// a change recorded for the fund alone is the amount for both parts\nconst whole = get(facts, 'statutory.MBMF.shg_monthly_amount', null);\nconst declared = get(facts, 'statutory.MBMF_MENDAKI.shg_monthly_amount', whole == null ? null : 0);\nconst owed =\n\tdeclared != null\n\t\t? Number(declared)\n\t\t: bracket(\n\t\t\t\tNumber(get(ctx, 'subtotals.ADDITIONAL_WAGES', 0)) + before('ADDITIONAL_WAGES'),\n\t\t\t\tctx.lookup.brackets\n\t\t\t);\nreturn owed - before('MBMF_MENDAKI.employee');",
+					"employer_amount": "return 0;",
+					"references": [
+						{
+							"title": "MUIS, MBMF: employer information",
+							"locator": "Table 1, allocation to each component",
+							"url": "https://www.muis.gov.sg/give-back/mbmf/employer-information/",
+							"quote": "Monthly contribution $3.00, $4.50, $6.50, $15.00, $19.50, $22.00, $24.00, $26.00; to Mosque and Religious Education $1.75, $3.00, $5.00, $11.00, $13.50, $14.50, $16.00, $17.50; to Mendaki $1.25, $1.50, $1.50, $4.00, $6.00, $7.50, $8.00, $8.50.",
+							"effective_from": "2027-01-01"
+						},
+						{
+							"title": "IRAS, Explanatory Notes for Completion of Form IR8A and Appendix 8A for the Year Ended 31 Dec 2026",
+							"locator": "Item 10(II) and (III)",
+							"url": "https://www.iras.gov.sg/docs/default-source/individual-income-tax/employers/explanatory-notes-on-form-ir8a-and-appendix-8a-for-ya2027.pdf",
+							"quote": "Donations deducted from salary include the Yayasan Mendaki Fund; contributions to the Mosque Building Fund are stated apart.",
+							"effective_from": "2027-01-01"
+						}
+					],
+					"balance_window": "MONTH",
+					"description": "The Mendaki part of the monthly contribution to the Mosque Building and Mendaki Fund, deducted from the employee by the band of the month's total wages and paid together with the mosque part. The employer pays nothing."
+				},
 				"CPF": {
 					"references": [
 						{
@@ -9897,7 +9901,7 @@
 						"type": "integer",
 						"minimum": 0,
 						"title": "Children who are Singapore citizens",
-						"description": "How many of the person's recorded children aged 12 and below are Singapore citizens: from 1 January 2028 childcare leave is 8, 10 or 12 days by their number (NPTD and MSF, 11 December 2026). Leave empty when all of them are. Record 0 when none is: the leave is then the 2 days a year of the Employment Act 1968 s.87A while a child is under 7."
+						"description": "How many of the person's recorded children aged 12 and below are Singapore citizens: childcare leave is 8, 10 or 12 days a year by their number (NPTD and MSF, 11 December 2026). Leave it empty when all of them are. Record 0 when none is: childcare leave is then 2 days a year while a child is under 7 (Employment Act 1968 s.87A), maternity leave 8 paid weeks (s.76), and there is no paternity, shared parental or unpaid infant care leave."
 					}
 				}
 			}

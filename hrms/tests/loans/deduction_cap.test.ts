@@ -135,14 +135,12 @@ describe('an instalment past the cap', () => {
 			return yield* (yield* t.as(t.admin)).act({
 				'loan_catalog_entry.create': [
 					{
-						entity_id: ENTITY,
 						employment_id: EMPLOYMENT,
 						catalog_code: FESTIVE,
 						quantity: amount,
 						repayment_period: { from: PlainDate.unsafe(on), to: PlainDate.unsafe(on) },
 						repayments: [
 							{
-								entity_id: ENTITY,
 								employment_id: EMPLOYMENT,
 								amount,
 								paid_on: PlainDate.unsafe(on)
@@ -207,14 +205,12 @@ describe('the cap, as the write leaves the month', () => {
 			caller.act({
 				'loan_catalog_entry.create': [
 					{
-						entity_id: ENTITY,
 						employment_id: EMPLOYMENT,
 						catalog_code: code,
 						quantity: amount,
 						repayment_period: { from: PlainDate.unsafe(on), to: PlainDate.unsafe(on) },
 						repayments: [
 							{
-								entity_id: ENTITY,
 								employment_id: EMPLOYMENT,
 								amount,
 								paid_on: PlainDate.unsafe(on)
@@ -236,7 +232,6 @@ describe('the cap, as the write leaves the month', () => {
 			caller.act({
 				'adhoc_catalog_entry.create': [
 					{
-						entity_id: ENTITY,
 						employment_id: EMPLOYMENT,
 						catalog_code: WITHHELD,
 						description: 'Withheld',
@@ -272,7 +267,6 @@ describe('the cap, as the write leaves the month', () => {
 						'loan_catalog_entry_repayment.delete': [{ target: held }],
 						'loan_catalog_entry_repayment.create': [
 							{
-								entity_id: ENTITY,
 								employment_id: EMPLOYMENT,
 								loan_id: held.loan_id,
 								amount: '1500',
@@ -295,7 +289,6 @@ describe('the cap, as the write leaves the month', () => {
 							'loan_catalog_entry_repayment.update': [{ target, set: { amount } }],
 							'loan_catalog_entry_repayment.create': [
 								{
-									entity_id: ENTITY,
 									employment_id: EMPLOYMENT,
 									loan_id: kept.loan_id,
 									amount: beside,
@@ -362,7 +355,6 @@ describe('the cap, as the write leaves the month', () => {
 					],
 					'loan_catalog_entry.create': [
 						{
-							entity_id: ENTITY,
 							employment_id: EMPLOYMENT,
 							catalog_code: FESTIVE,
 							quantity: '2500',
@@ -372,7 +364,6 @@ describe('the cap, as the write leaves the month', () => {
 							},
 							repayments: [
 								{
-									entity_id: ENTITY,
 									employment_id: EMPLOYMENT,
 									amount: '2500',
 									paid_on: PlainDate.make('2026-09-30')

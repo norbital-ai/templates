@@ -57,7 +57,7 @@ export const reconcile = Effect.fn('dependants.reconcile')(function* (
 	const found = yield* queryRows(ctx.query, {
 		loan_catalog_entry: {
 			where: mine,
-			fields: ['id', 'entity_id', 'employment_id', 'quantity', 'repayment_period'],
+			fields: ['id', 'employment_id', 'quantity', 'repayment_period'],
 			limit: 10000
 		},
 		loan_catalog_entry_repayment: {
@@ -123,7 +123,6 @@ export const reconcile = Effect.fn('dependants.reconcile')(function* (
 		remove.push(...plan.remove);
 		instalments.push(
 			...plan.create.map((item) => ({
-				entity_id: loan.entity_id,
 				employment_id: loan.employment_id,
 				loan_id: loan.id,
 				amount: item.amount,

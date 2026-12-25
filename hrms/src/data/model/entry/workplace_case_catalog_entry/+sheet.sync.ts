@@ -65,7 +65,6 @@ export default sync('workplace_case_catalog_entry', 'sheet', {
 				...opened,
 				...(severity == null ? {} : { severity }),
 				inputs: inputs.value,
-				entity_id: context.entity_id,
 				employment_id: yield* stintOn(ctx, stints, record, index, opened.opened_on)
 			});
 		}
@@ -93,7 +92,7 @@ export default sync('workplace_case_catalog_entry', 'sheet', {
 		yield* ctx.query(
 			{
 				workplace_case_catalog_entry: {
-					where: { entity_id: { eq: context.entity_id } },
+					where: { employment_id: { is: { entity_id: { eq: context.entity_id } } } },
 					fields: ['catalog_code', 'severity', 'opened_on', 'scheduled_on', 'closed_on', 'inputs'],
 					employment_id: { fields: ['employee_number'] }
 				}

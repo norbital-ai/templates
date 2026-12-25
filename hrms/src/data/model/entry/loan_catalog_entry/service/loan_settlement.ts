@@ -182,7 +182,6 @@ export const loansOnLastDay = Effect.fnUntraced(function* (
 			}),
 		catch: (error) => new Refusal({ message: getErrorMessage(error) })
 	});
-	const under = (stint: Stint) => ({ entity_id: stint.entity_id, employment_id: stint.id });
 	const targetOf = <I extends string>(row: { readonly id: I; readonly revision: number }) => ({
 		id: row.id,
 		revision: row.revision
@@ -192,13 +191,13 @@ export const loansOnLastDay = Effect.fnUntraced(function* (
 			update: plans.flatMap((plan): ActInput<'loan_catalog_entry.update'> => {
 				const target = targetOf(plan.loan);
 				const gone = { repayments: { delete: plan.open.map(targetOf) } };
-				if (plan.goes === 'carried') return [{ target, set: under(plan.next) }];
+				if (plan.goes === 'carried') return [{ target, set: { employment_id: plan.next.id } }];
 				if (plan.goes === 'reopened')
 					return [
 						{
 							target,
 							set: {
-								...under(plan.next),
+								employment_id: plan.next.id,
 								repayment_period: { from: plan.loan.repayment_period.from, to: plan.until },
 								...gone
 							}
@@ -213,14 +212,14 @@ export const loansOnLastDay = Effect.fnUntraced(function* (
 					? []
 					: plan.goes === 'reopened'
 						? plan.schedule.map((row) => ({
-								...under(plan.next),
+								employment_id: plan.next.id,
 								loan_id: plan.loan.id,
 								amount: BigDecimal.format(BigDecimal.fromNumberUnsafe(row.amount)),
 								paid_on: PlainDate.unsafe(row.paid_on)
 							}))
 						: [
 								{
-									...under(plan.stint),
+									employment_id: plan.stint.id,
 									loan_id: plan.loan.id,
 									amount: BigDecimal.format(plan.owed),
 									paid_on: plan.last,
@@ -230,7 +229,7 @@ export const loansOnLastDay = Effect.fnUntraced(function* (
 			),
 			update: plans.flatMap((plan) =>
 				plan.goes === 'carried'
-					? plan.open.map((row) => ({ target: targetOf(row), set: under(plan.next) }))
+					? plan.open.map((row) => ({ target: targetOf(row), set: { employment_id: plan.next.id } }))
 					: []
 			)
 		}

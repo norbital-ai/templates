@@ -38,31 +38,14 @@ export const ROUNDING_MODES = {
 } as const satisfies Record<Rounding['mode'], BigDecimal.RoundingMode>;
 
 /**
- * The constants one settings row gives an expression: its shared rate tables plus the typed conversions under the names
- * the stored formulas already use. `ctx.lookup` is this view.
+ * The constants one settings row gives an expression: its shared rate tables, and the monthly deduction cap
+ * (`DeductionCap`, deduction_cap.ts) as the rules that enforce it read it. `ctx.lookup` is this view.
  */
 export const settingsConstants = (settings: JsonObject): Lookup => {
 	const lookup = isJsonObject(settings.lookup) ? settings.lookup : {};
-	const constants = isJsonObject(lookup.constants) ? lookup.constants : {};
-	const conversions = isJsonObject(settings.conversions) ? settings.conversions : {};
-	const day = isJsonObject(conversions.day) ? conversions.day : null;
-	const hour = isJsonObject(conversions.hour) ? conversions.hour : null;
-	const rounding =
-		conversions.rounding == null
-			? ({ mode: 'HALF_UP', scale: 2, day_rate: 'RATE' } as const)
-			: Schema.decodeUnknownSync(RoundingConfig)(conversions.rounding);
-	const ledger = isJsonObject(settings.ledger) ? settings.ledger : {};
 	return {
 		...lookup,
-		...constants,
-		day_basis: day,
-		hour_basis: hour,
-		proration_basis: conversions.proration ?? null,
-		rounding: rounding.mode,
-		rounding_scale: rounding.scale,
-		day_rate_rounding: rounding.day_rate === 'AMOUNT' ? 'AMOUNT' : 'RATE',
-		ytd_scope: ledger.ytd_scope === 'EMPLOYER' ? 'EMPLOYER' : 'JURISDICTION',
-		// the jurisdiction's monthly deduction cap (`DeductionCap`, deduction_cap.ts), as the rules that enforce it read it
+		...(isJsonObject(lookup.constants) ? lookup.constants : {}),
 		deduction_cap: isJsonObject(settings.deduction_cap) ? settings.deduction_cap : null
 	};
 };
@@ -141,6 +124,8 @@ export const Declared: Schema.Codec<Declared> = Schema.Struct({
 const Positive = Schema.Number.check(Schema.isGreaterThan(0));
 const DAY_BASES = ['CALENDAR_DAYS', 'WORKING_DAYS', 'YEAR', 'YEAR_REST_DAYS', 'HOUR'] as const;
 const HOUR_BASES = ['CONTRACT_HOURS', 'CONTRACT_WEEKLY'] as const;
+/** The FIXED arm's divisor: a number, or a formula over the person and the company where the law's figure depends on them. */
+const Divisor = Schema.Union([Positive, Schema.NonEmptyString]);
 const BalanceWindow = Schema.Literals(['MONTH', 'YEAR']);
 const Side = Schema.Literals(['ADD', 'DEDUCT']);
 /** A balance a row posts to: the tax year's, or the month's with `period`. */
@@ -190,13 +175,13 @@ export const LawBlocks = Schema.Struct({
 			// one arm a basis, so a value is read as its own arm alone: only the FIXED arm owns its divisor
 			day: Schema.optional(
 				Schema.Union([
-					Schema.Struct({ basis: Schema.Literal('FIXED'), days: Positive }),
+					Schema.Struct({ basis: Schema.Literal('FIXED'), days: Divisor }),
 					...DAY_BASES.map((basis) => Schema.Struct({ basis: Schema.Literal(basis) }))
 				]).annotate({ expected: `a basis of FIXED with its days, ${DAY_BASES.join(', ')}` })
 			),
 			hour: Schema.optional(
 				Schema.Union([
-					Schema.Struct({ basis: Schema.Literal('FIXED'), hours: Positive }),
+					Schema.Struct({ basis: Schema.Literal('FIXED'), hours: Divisor }),
 					...HOUR_BASES.map((basis) => Schema.Struct({ basis: Schema.Literal(basis) }))
 				]).annotate({ expected: `a basis of FIXED with its hours, ${HOUR_BASES.join(', ')}` })
 			),

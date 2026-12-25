@@ -54,7 +54,6 @@ const seed = lawWith(pack('MY', 'Asia/Kuala_Lumpur', packTerms(8000), {}, [], []
 	}
 });
 const entry = (quantity: number) => ({
-	entity_id: ENTITY,
 	employment_id: EMPLOYMENT,
 	catalog_code: 'MEDICAL_CLAIM',
 	quantity: String(quantity),
@@ -242,7 +241,7 @@ describe('what cannot be done to the ledger, an admin included', () => {
 					Effect.flatMap((caller) =>
 						caller.act({
 							'leave_catalog_entry.create': [
-								{ entity_id: ENTITY, employment_id: EMPLOYMENT, catalog_code: 'MEDICAL_LEAVE' }
+								{ employment_id: EMPLOYMENT, catalog_code: 'MEDICAL_LEAVE' }
 							]
 						})
 					)
@@ -253,7 +252,6 @@ describe('what cannot be done to the ledger, an admin included', () => {
 	);
 	const OCTOBER = '2026-10-05';
 	const sick = (date: string, set: object = {}) => ({
-		entity_id: ENTITY,
 		employment_id: EMPLOYMENT,
 		catalog_code: 'MEDICAL_LEAVE',
 		days: wholeDays(date),

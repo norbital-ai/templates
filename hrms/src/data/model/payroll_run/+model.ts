@@ -15,13 +15,11 @@ import { refusing } from './service/refusals.js';
 const payslipFields = [
 	'employee_id',
 	'employment_id',
-	'entity_id',
 	'basic_earnings',
 	'gross_earnings',
 	'net_pay',
 	'total_deductions',
 	'employer_cost',
-	'period',
 	'employee_statutory',
 	'tax_withheld',
 	'breakdown'

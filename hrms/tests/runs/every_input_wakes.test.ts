@@ -63,7 +63,7 @@ const base = withSecond(
 );
 const law = lawWith(ruleFixture('ZX'), { work_event_catalog: HARD_LAW.work_event_catalog });
 const other = ruleFixture('ZZ');
-const entry = { entity_id: ENTITY, employment_id: EMPLOYMENT };
+const entry = { employment_id: EMPLOYMENT };
 const seed = {
 	...base,
 	jurisdiction: [

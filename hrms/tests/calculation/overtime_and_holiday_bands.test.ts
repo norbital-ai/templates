@@ -321,7 +321,6 @@ describe('full-month unpaid leave with a gazetted public holiday', () => {
 				caller.act({
 					'leave_catalog_entry.create': [
 						leaveCreate({
-							entity_id: ENTITY,
 							employment_id: idOf('employment', uuid(6)),
 							catalog_code: 'NPL',
 							days: NOV_WORKDAYS_EX_PH.flatMap((date) => [

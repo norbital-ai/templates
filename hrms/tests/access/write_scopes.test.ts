@@ -113,7 +113,6 @@ describe('a write outside its scope', () => {
 		loan_catalog_entry: [
 			{
 				id: LOAN,
-				entity_id: ENTITY,
 				employment_id: EMPLOYMENT,
 				catalog_code: 'LOAN_RECOVERY_FESTIVE_ADVANCE',
 				quantity: 1200,
@@ -123,7 +122,6 @@ describe('a write outside its scope', () => {
 		claim_catalog_entry: [
 			{
 				id: uuid(81),
-				entity_id: SISTER,
 				employment_id: uuid(sister.stint),
 				catalog_code: 'MEDICAL_CLAIM',
 				quantity: 40,
@@ -133,7 +131,6 @@ describe('a write outside its scope', () => {
 		leave_catalog_entry: [
 			{
 				id: uuid(82),
-				entity_id: SISTER,
 				employment_id: uuid(sister.stint),
 				catalog_code: 'ANNUAL_LEAVE'
 			}
@@ -174,7 +171,6 @@ describe('a write outside its scope', () => {
 					"a stint's leave or claim": hr.act({
 						'claim_catalog_entry.create': [
 							{
-								entity_id,
 								employment_id,
 								catalog_code: 'MEDICAL_CLAIM',
 								quantity: '10',
@@ -232,7 +228,7 @@ describe('a write outside its scope', () => {
 			const t = yield* TestWorkspace;
 			// the worker, who also reads everyone's: naming a colleague's stint is what is refused
 			const me = yield* t.as(t.member(['manager', 'requester'], { id: uuid(3) }));
-			const colleague = { entity_id: SISTER, employment_id: idOf('employment', uuid(906)) };
+			const colleague = { employment_id: idOf('employment', uuid(906)) };
 			const claim = yield* current(t, 'claim_catalog_entry', idOf('claim_catalog_entry', uuid(81)));
 			const leave = yield* current(t, 'leave_catalog_entry', idOf('leave_catalog_entry', uuid(82)));
 			for (const [key, write] of Object.entries<Write>({
@@ -325,7 +321,6 @@ describe('a kiosk', () => {
 
 describe('a loan', () => {
 	const loan = {
-		entity_id: ENTITY,
 		employment_id: STINT,
 		catalog_code: 'LOAN_RECOVERY_FESTIVE_ADVANCE',
 		quantity: '1000',

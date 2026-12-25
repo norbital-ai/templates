@@ -231,6 +231,48 @@ it.live(
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 );
 
+it.live('the form of a year’s wages holds no month the person was paid a fee', () => {
+	const months = rosteredNeutral(['2026-11', '2026-12']);
+	/** On one engagement until December, and on the other from it. */
+	const turned = (before: string, after: string) => ({
+		...lawWith(months, seed.jurisdiction_change?.[0]?.law ?? {}),
+		contract_terms: (months.contract_terms ?? []).flatMap((row) => [
+			{ ...row, engagement: before },
+			{
+				id: uuid(7100),
+				employment_id: row.employment_id,
+				effective_from: '2026-12-01',
+				engagement: after
+			}
+		])
+	});
+	const formOf = (before: string, after: string) =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			yield* pay(t, '2026-11');
+			yield* pay(t, '2026-12');
+			const { figures, wages: paid } = yield* taskOf(t);
+			const month = (period: string) =>
+				slip(t, period).pipe(Effect.map(({ breakdown }) => wages(breakdown.lines)));
+			return {
+				paid,
+				engaged: figures.tax.people[0]?.employment.engagement,
+				fee: yield* month(before === 'CONSULTANT' ? '2026-11' : '2026-12'),
+				wage: yield* month(before === 'CONSULTANT' ? '2026-12' : '2026-11')
+			};
+		}).pipe(Effect.provide(workspace({ seed: turned(before, after), now: NOW })));
+	return Effect.gen(function* () {
+		for (const [before, after] of [
+			['CONSULTANT', 'EMPLOYEE'],
+			['EMPLOYEE', 'CONSULTANT']
+		] as const) {
+			const { paid, engaged, fee, wage } = yield* formOf(before, after);
+			assert.ok(fee > 0 && wage > 0);
+			assert.deepEqual([paid, engaged], [wage, 'EMPLOYEE']);
+		}
+	});
+});
+
 const SISTER = idOf('entity', uuid(900));
 /** The pack's company and a sister that keeps its pay to itself, one person each, each naming the other to file with. */
 const paired = (() => {

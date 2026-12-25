@@ -116,9 +116,15 @@ describe('the hour rate', () => {
 		}).pipe(Effect.provide(books({ seed, now: '2026-01-25T02:00:00.000Z' })));
 	});
 
-	it.live('on a FIXED basis is the month over its hours, priced by the overtime row', () => {
+	it.live.each([
+		['its hours', 173, 173],
+		[
+			'the hours its formula gives the person',
+			'return ctx.subject.employment.terms.normal_hours_per_week * 4;',
+			160
+		]
+	] as const)('on a FIXED basis is the month over %s, priced by the overtime row', ([, stated, HOURS]) => {
 		const SALARY = 1927;
-		const HOURS = 173;
 		const base = pack(
 			'MY',
 			'Asia/Kuala_Lumpur',
@@ -127,7 +133,7 @@ describe('the hour rate', () => {
 			[{ date: '2026-02-02', shift: WORK, hours: 10, overtime: 2 }],
 			[]
 		);
-		const seed = lawWith(base, { conversions: { hour: { basis: 'FIXED', hours: HOURS } } });
+		const seed = lawWith(base, { conversions: { hour: { basis: 'FIXED', hours: stated } } });
 		const { standard_premium } = Schema.decodeUnknownSync(
 			Schema.Struct({ standard_premium: Schema.Number })
 		)(

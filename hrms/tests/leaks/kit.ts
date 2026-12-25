@@ -209,7 +209,6 @@ export const entry = (
 	const own = id();
 	put(life, model, {
 		id: own,
-		entity_id: held(life, 'employment', employment).entity_id ?? null,
 		employment_id: employment,
 		catalog_code: code,
 		...(model === 'adhoc_catalog_entry' ? { description: code } : {}),

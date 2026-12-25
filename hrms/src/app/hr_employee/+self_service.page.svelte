@@ -40,12 +40,21 @@
 		}
 	});
 	const certificates = ctx.query({
-		tax_certificate: { output: 'personal', fields: ['year', 'version', 'certificate'], limit: 1000 }
+		tax_certificate: {
+			output: 'personal',
+			fields: ['certificate'],
+			filing_id: { fields: ['year', 'version'] },
+			limit: 1000
+		}
 	});
 	const mine = $derived(
-		(certificates.current?.tax_certificate.rows ?? []).toSorted(
-			(a, b) => b.year.localeCompare(a.year) || b.version - a.version
-		)
+		(certificates.current?.tax_certificate.rows ?? [])
+			.flatMap(({ id, certificate, filing_id: filing }) =>
+				filing === null
+					? []
+					: [{ id, certificate, year: filing.year, version: filing.version }]
+			)
+			.toSorted((a, b) => b.year.localeCompare(a.year) || b.version - a.version)
 	);
 	const me = $derived(employee.current?.employee_profile.rows[0] ?? null);
 	const year = $derived(today.slice(0, 4));

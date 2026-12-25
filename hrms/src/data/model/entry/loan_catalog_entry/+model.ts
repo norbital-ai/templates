@@ -12,7 +12,6 @@ export default model('loan_catalog_entry', {
 	description: 'models.loan_catalog_entry.description',
 	record_label: "record.employment_id.employee_number + ' · ' + record.catalog_code",
 	fields: {
-		entity_id: { kind: 'ref', to: 'entity' },
 		employment_id: { kind: 'ref', to: 'employment', inverse: 'loan_catalog_entry' },
 		catalog_code: { kind: 'text' },
 		quantity: { kind: 'decimal', scale: 12, min: 0 },
@@ -33,17 +32,10 @@ export default model('loan_catalog_entry', {
 		}
 	},
 	create: {
-		fields: [
-			'entity_id',
-			'employment_id',
-			'catalog_code',
-			'quantity',
-			'repayment_period',
-			'evidence_file'
-		],
+		fields: ['employment_id', 'catalog_code', 'quantity', 'repayment_period', 'evidence_file'],
 		// a loan arrives with its schedule: one write, so none is left without instalments
 		repayments: {
-			fields: ['entity_id', 'employment_id', 'amount', 'paid_on', 'payment_reference']
+			fields: ['employment_id', 'amount', 'paid_on', 'payment_reference']
 		},
 		transform: function* (changes, ctx) {
 			yield* validateRegistered(
@@ -59,23 +51,16 @@ export default model('loan_catalog_entry', {
 		}
 	},
 	update: {
-		fields: [
-			'catalog_code',
-			'quantity',
-			'repayment_period',
-			'evidence_file',
-			'entity_id',
-			'employment_id'
-		],
+		fields: ['catalog_code', 'quantity', 'repayment_period', 'evidence_file', 'employment_id'],
 		// a stint's last day takes away the schedule its final settlement replaces (`loansOnLastDay`)
 		repayments: { fields: [] },
 		transform: function* (changes, ctx) {
 			const proposed = changes.map((change) => jsonObject(change.after));
 			// the loan's catalogue row says which cap each instalment meets
 			const moved = changes.filter((c) => c.changed('catalog_code'));
-			// a loan moved to another stint or company (a transfer) takes the instalments no closed run has taken, in this
-			// same write: a repayment stands where its loan does; one taken keeps the stint and company that took it
-			const relocated = changes.filter((c) => c.changed('employment_id') || c.changed('entity_id'));
+			// a loan moved to another stint (a transfer) takes the instalments no closed run has taken, in this same write:
+			// a repayment stands where its loan does; one taken keeps the stint that took it
+			const relocated = changes.filter((c) => c.changed('employment_id'));
 			// either way each instalment, as the act leaves it, takes its month no further than the cap: under its loan's
 			// code, where it will stand
 			const rechecked = [...new Set([...moved, ...relocated])];
@@ -107,14 +92,7 @@ export default model('loan_catalog_entry', {
 										.query({
 											loan_catalog_entry_repayment: {
 												where: { loan_id: { in: rechecked.map((c) => c.before.id) } },
-												fields: [
-													'id',
-													'loan_id',
-													'entity_id',
-													'employment_id',
-													'amount',
-													'paid_on'
-												],
+												fields: ['id', 'loan_id', 'employment_id', 'amount', 'paid_on'],
 												as_of: 'act',
 												limit: 10000
 											}
@@ -133,7 +111,7 @@ export default model('loan_catalog_entry', {
 					: [
 							{
 								target: { id: row.id, revision: row.revision },
-								set: { entity_id: loan.entity_id, employment_id: loan.employment_id }
+								set: { employment_id: loan.employment_id }
 							}
 						];
 			});

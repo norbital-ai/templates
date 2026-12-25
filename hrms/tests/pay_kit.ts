@@ -89,7 +89,7 @@ export const pay = (t: Stage, period: string, group?: string, entity: string = E
 export const slip = (t: Stage, period: string, employee?: string) =>
 	Effect.gen(function* () {
 		const { payslip } = yield* storedQuery(t, {
-			payslip: { where: { period: { eq: period } }, limit: 100 }
+			payslip: { where: { payroll_run_id: { is: { period: { eq: period } } } }, limit: 100 }
 		});
 		const row = payslip.rows.find((one) => employee === undefined || one.employee_id === employee);
 		assert.ok(row !== undefined, `the ${period} payslip`);
@@ -290,7 +290,6 @@ export const claimed = (t: Stage, quantity: number, on: string) =>
 		yield* (yield* t.as(t.admin)).act({
 			'claim_catalog_entry.create': [
 				{
-					entity_id: ENTITY,
 					employment_id: EMPLOYMENT,
 					catalog_code: 'MEDICAL_CLAIM',
 					quantity: String(quantity),

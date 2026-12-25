@@ -27,7 +27,7 @@
 			? null
 			: ctx.query({
 					leave_catalog_entry: {
-						where: { entity_id: { eq: scope.id }, ...LEAVE_APART },
+						where: { employment_id: { is: { entity_id: { eq: scope.id } } }, ...LEAVE_APART },
 						...LEAVE_SPAN
 					}
 				})
@@ -65,12 +65,10 @@
 				{ctx}
 				of="leave_catalog_entry"
 				key="leave-requests"
-				where={{ entity_id: { eq: entity_id } }}
+				where={{ employment_id: { is: { entity_id: { eq: entity_id } } } }}
 				order_by={{ created_at: 'desc' }}
 				toolbar={{
-					new: manages
-						? () => open_record('leave_catalog_entry', 'new', { values: { entity_id } })
-						: false,
+					new: manages ? () => open_record('leave_catalog_entry', 'new') : false,
 					title: ctx.t('v2.leave_requests'),
 					description: ctx.t('v2.leave_help'),
 					context: { entity_id }
@@ -86,13 +84,13 @@
 				{ctx}
 				of="claim_catalog_entry"
 				key="claim_catalog_entry"
-				where={{ entity_id: { eq: entity_id } }}
+				where={{ employment_id: { is: { entity_id: { eq: entity_id } } } }}
 				order_by={{ incurred_on: 'desc' }}
 				toolbar={{
 					new: manages
 						? () =>
 								open_record('claim_catalog_entry', 'new', {
-									values: { entity_id, incurred_on: clock.today }
+									values: { incurred_on: clock.today }
 								})
 						: false,
 					title: ctx.t('app.claims.title'),
@@ -112,12 +110,10 @@
 				{ctx}
 				of="adhoc_catalog_entry"
 				key="adhoc_catalog_entry"
-				where={{ entity_id: { eq: entity_id } }}
+				where={{ employment_id: { is: { entity_id: { eq: entity_id } } } }}
 				order_by={{ incurred_on: 'desc' }}
 				toolbar={{
-					new: manages
-						? () => open_record('adhoc_catalog_entry', 'new', { values: { entity_id } })
-						: false,
+					new: manages ? () => open_record('adhoc_catalog_entry', 'new') : false,
 					title: ctx.t('app.adhoc.title'),
 					description: ctx.t('app.adhoc.description'),
 					context: { entity_id }
@@ -136,12 +132,10 @@
 				{ctx}
 				of="loan_catalog_entry"
 				key="loans"
-				where={{ entity_id: { eq: entity_id } }}
+				where={{ employment_id: { is: { entity_id: { eq: entity_id } } } }}
 				order_by={{ created_at: 'desc' }}
 				toolbar={{
-					new: manages
-						? () => open_record('loan_catalog_entry', 'new', { values: { entity_id } })
-						: false,
+					new: manages ? () => open_record('loan_catalog_entry', 'new') : false,
 					title: ctx.t('app.loans.title'),
 					description: ctx.t('v2.loans_help'),
 					context: { entity_id }

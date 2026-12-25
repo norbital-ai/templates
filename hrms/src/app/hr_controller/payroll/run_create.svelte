@@ -118,7 +118,7 @@
 					},
 					adhoc_catalog_entry: {
 						where: {
-							entity_id: { eq: companyId },
+							employment_id: { is: { entity_id: { eq: companyId } } },
 							payroll_run_id: { is_null: true },
 							catalog_code: { in: [...offCycleCodes.keys()] }
 						},

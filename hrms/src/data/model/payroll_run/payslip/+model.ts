@@ -3,7 +3,7 @@ import { model } from '@norbital-ai/fuselage';
 export default model('payslip', {
 	description: 'models.payslip.description',
 	record_label:
-		"(has(record.employee_id.name) ? record.employee_id.name + ' · ' : '') + (record.period != null ? record.period : '')",
+		"(has(record.employee_id.name) ? record.employee_id.name + ' · ' : '') + record.payroll_run_id.period",
 	fields: {
 		payroll_run_id: {
 			kind: 'ref',
@@ -14,13 +14,11 @@ export default model('payslip', {
 		},
 		employee_id: { kind: 'ref', to: 'employee_profile', inverse: 'payslips' },
 		employment_id: { kind: 'ref', to: 'employment', inverse: 'payslips' },
-		entity_id: { kind: 'ref', to: 'entity' },
 		basic_earnings: { kind: 'decimal', scale: 12, optional: true },
 		gross_earnings: { kind: 'decimal', scale: 12, optional: true },
 		net_pay: { kind: 'decimal', scale: 12, default: 0 },
 		total_deductions: { kind: 'decimal', scale: 12, min: 0, default: 0 },
 		employer_cost: { kind: 'decimal', scale: 12, min: 0, default: 0 },
-		period: { kind: 'text', optional: true },
 		employee_statutory: { kind: 'decimal', scale: 12, min: 0, default: 0 },
 		tax_withheld: { kind: 'decimal', scale: 12, min: 0, default: 0 },
 		breakdown: {
@@ -29,7 +27,7 @@ export default model('payslip', {
 			default: {}
 		}
 	},
-	constraints: { run_person: { unique: ['payroll_run_id', 'employee_id', 'entity_id'] } },
+	constraints: { run_person: { unique: ['payroll_run_id', 'employee_id'] } },
 	outputs: {
 		default: {
 			fields: 'all',
@@ -40,9 +38,8 @@ export default model('payslip', {
 			},
 			// a person's payslips are found by any of their stints
 			employee_id: { fields: ['name', 'user_id'], employment: { fields: ['id'] } },
-			payroll_run_id: { fields: 'all' },
-			// the payslip's law and currency are those of its company's jurisdiction
-			entity_id: { fields: ['settings_code'] }
+			// the payslip's law and currency are those of its run's company
+			payroll_run_id: { fields: 'all', entity_id: { fields: ['settings_code'] } }
 		}
 	}
 });

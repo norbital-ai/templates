@@ -1,7 +1,6 @@
 import { policy } from '@norbital-ai/fuselage';
 import { OWN, OWN_EMPLOYEE, OWN_EMPLOYMENT, requestReview } from './grants.js';
 const claimColumns = [
-	'entity_id',
 	'employment_id',
 	'catalog_code',
 	'quantity',
@@ -9,7 +8,7 @@ const claimColumns = [
 	'evidence_file'
 ] as const;
 const claimUpdateColumns = ['quantity', 'incurred_on', 'evidence_file'] as const;
-const leaveColumns = ['entity_id', 'employment_id', 'catalog_code', 'evidence_file'] as const;
+const leaveColumns = ['employment_id', 'catalog_code', 'evidence_file'] as const;
 const leaveUpdateColumns = ['catalog_code', 'evidence_file'] as const;
 export default policy({
 	description:

@@ -72,7 +72,6 @@ export default sync('loan_catalog_entry', 'repayments', {
 				);
 			rows.push({
 				$at: record.$at,
-				entity_id: context.entity_id,
 				employment_id,
 				loan_id: loan.id,
 				amount: record.amount,
@@ -89,7 +88,7 @@ export default sync('loan_catalog_entry', 'repayments', {
 		yield* ctx.query(
 			{
 				loan_catalog_entry_repayment: {
-					where: { entity_id: { eq: context.entity_id }, paid_on: { is_null: false } },
+					where: { employment_id: { is: { entity_id: { eq: context.entity_id } } }, paid_on: { is_null: false } },
 					fields: ['amount', 'paid_on'],
 					employment_id: { fields: ['employee_number'] },
 					loan_id: { fields: ['catalog_code'] }

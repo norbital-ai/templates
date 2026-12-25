@@ -250,7 +250,7 @@ export default messages({
 	'contract.exit_ground_help':
 		'结束雇佣关系的法定事由。它决定遣散费资格和离职义务；原因字段承载具体说明。',
 	'contract.encash_leave_help':
-		'离职时，带有折现规则的休假行所剩余的假期将在最后一张工资单中折现支付。关闭后则不支付；无论是否开启，超过最后一天应得额度的已休假期都会被扣回。',
+		'离职时，带有折现规则的休假行所剩余的假期将在最后一张工资单中折现支付。关闭后则不支付；无论是否开启，超过最后一天应得额度的已休假期都会被扣回。因不当行为解雇时默认关闭；如仍要支付，可重新开启。',
 	'contract.final_pay_due_help':
 		'最终结算实际应付的合同日期。它不同于法定最晚期限，也不同于薪资批次的实际支付日期。',
 	'contract.reason_help': '雇佣关系结束的原因。',
@@ -681,7 +681,6 @@ export default messages({
 	'models.workplace_case_catalog_entry.fields.opened_on': '立案日期',
 	'models.workplace_case_catalog_entry.fields.closed_on': '结案日期',
 	'models.workplace_case_catalog_entry.fields.scheduled_on': '计划事件日期',
-	'models.workplace_case_catalog_entry.fields.entity_id': '法人实体',
 	'v2.on_cycle': '周期内工资',
 	'v2.off_cycle': '周期外工资',
 	'v2.settings_help': '管理法定生效版本、工资基准、福利、法定计划及原始事件规则。',
@@ -1344,12 +1343,6 @@ export default messages({
 	'models.adhoc_catalog_entry.fields.unit.COUNT': '次数',
 	'models.adhoc_catalog_entry.fields.incurred_on': '发生日期',
 	'models.adhoc_catalog_entry.fields.evidence_file': '凭证文件',
-	'models.claim_catalog_entry.fields.unit': '单位',
-	'models.claim_catalog_entry.fields.unit.DAY': '天',
-	'models.claim_catalog_entry.fields.unit.CALENDAR_DAY': '日历日',
-	'models.claim_catalog_entry.fields.unit.HOUR': '小时',
-	'models.claim_catalog_entry.fields.unit.MONEY': '金额',
-	'models.claim_catalog_entry.fields.unit.COUNT': '次数',
 	'models.claim_catalog_entry.fields.incurred_on': '发生日期',
 	'models.claim_catalog_entry.fields.evidence_file': '凭证文件',
 	'models.leave_catalog_entry.fields.evidence_file': '凭证文件',
@@ -1404,7 +1397,6 @@ export default messages({
 	'models.payslip.fields.net_pay': '实发工资',
 	'models.payslip.fields.total_deductions': '扣除合计',
 	'models.payslip.fields.employer_cost': '雇主成本',
-	'models.payslip.fields.period': '周期',
 	'models.payslip.fields.employee_statutory': '雇员法定扣款',
 	'models.payslip.fields.tax_withheld': '代扣税',
 	'models.payslip.fields.breakdown': '明细',

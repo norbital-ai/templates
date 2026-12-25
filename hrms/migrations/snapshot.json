@@ -15,10 +15,6 @@
 					"kind": "ref",
 					"to": "employment"
 				},
-				"entity_id": {
-					"kind": "ref",
-					"to": "entity"
-				},
 				"evidence_file": {
 					"accept": [
 						"application/pdf",
@@ -176,10 +172,6 @@
 					"kind": "ref",
 					"to": "employment"
 				},
-				"entity_id": {
-					"kind": "ref",
-					"to": "entity"
-				},
 				"evidence_file": {
 					"accept": [
 						"application/pdf",
@@ -203,20 +195,9 @@
 					"kind": "decimal",
 					"min": 0,
 					"scale": 12
-				},
-				"unit": {
-					"default": "MONEY",
-					"kind": "enum",
-					"values": [
-						"DAY",
-						"CALENDAR_DAY",
-						"HOUR",
-						"MONEY",
-						"COUNT"
-					]
 				}
 			},
-			"record_label": "record.employment_id.employee_number + ' · ' + record.catalog_code + ' · ' + string(record.quantity) + (record.unit == 'MONEY' ? '' : ' ' + record.unit)",
+			"record_label": "record.employment_id.employee_number + ' · ' + record.catalog_code + ' · ' + string(record.quantity)",
 			"search": {
 				"text": [
 					"employment_id"
@@ -1109,10 +1090,6 @@
 					"hidden": true,
 					"kind": "bool"
 				},
-				"entity_id": {
-					"kind": "ref",
-					"to": "entity"
-				},
 				"evidence_file": {
 					"accept": [
 						"application/pdf",
@@ -1265,10 +1242,6 @@
 					"kind": "ref",
 					"to": "employment"
 				},
-				"entity_id": {
-					"kind": "ref",
-					"to": "entity"
-				},
 				"evidence_file": {
 					"accept": [
 						"application/pdf",
@@ -1307,10 +1280,6 @@
 					"inverse": "loan_catalog_entry_repayment",
 					"kind": "ref",
 					"to": "employment"
-				},
-				"entity_id": {
-					"kind": "ref",
-					"to": "entity"
 				},
 				"kind": {
 					"default": "INSTALMENT",
@@ -1825,10 +1794,6 @@
 					"kind": "ref",
 					"to": "employment"
 				},
-				"entity_id": {
-					"kind": "ref",
-					"to": "entity"
-				},
 				"gross_earnings": {
 					"kind": "decimal",
 					"optional": true,
@@ -1845,10 +1810,6 @@
 					"owned": true,
 					"to": "payroll_run"
 				},
-				"period": {
-					"kind": "text",
-					"optional": true
-				},
 				"tax_withheld": {
 					"default": 0,
 					"kind": "decimal",
@@ -1862,13 +1823,12 @@
 					"scale": 12
 				}
 			},
-			"record_label": "(has(record.employee_id.name) ? record.employee_id.name + ' · ' : '') + (record.period != null ? record.period : '')",
+			"record_label": "(has(record.employee_id.name) ? record.employee_id.name + ' · ' : '') + record.payroll_run_id.period",
 			"unique": [
 				{
 					"fields": [
 						"payroll_run_id",
-						"employee_id",
-						"entity_id"
+						"employee_id"
 					],
 					"name": "run_person"
 				}
@@ -4339,16 +4299,9 @@
 					"kind": "ref",
 					"on_delete": "restrict",
 					"to": "tax_filing"
-				},
-				"version": {
-					"kind": "int",
-					"min": 1
-				},
-				"year": {
-					"kind": "text"
 				}
 			},
-			"record_label": "record.year + ' · ' + string(record.version)",
+			"record_label": "record.filing_id.year + ' · ' + string(record.filing_id.version)",
 			"unique": [
 				{
 					"fields": [
@@ -4498,11 +4451,6 @@
 					"kind": "ref",
 					"on_delete": "restrict",
 					"to": "employment"
-				},
-				"entity_id": {
-					"inverse": "workplace_case_catalog_entries",
-					"kind": "ref",
-					"to": "entity"
 				},
 				"evidence_file": {
 					"accept": [

@@ -267,11 +267,11 @@
 					],
 					"off_cycle_eligible": true,
 					"subtotal": "SEVERANCE",
-					"eligibility": "const employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nconst end = get(employment, 'effective_range.to', null);\nif (end != null && !(ctx.entry.incurred_on <= end)) return false;\nif (get(employment, 'terms.rate.amount', null) == null) return false;\nif (get(employment, 'signed_contract_period.to', null) != null) return false;\nreturn ctx.lookup.pesangon_causes.includes(get(employment, 'statutory_parameters.termination_cause', null));",
-					"conversion": "const terms = get(ctx.subject.employment, 'terms', {});\n// a daily wage's month is 30 days' wage (UU 13/2003 art.157(2) as amended); month_wage is salary plus fixed allowances, so a day rate's allowance part is the difference\nconst monthly =\n\tget(get(terms, 'rate', {}), 'unit', 'MONTHLY') === 'DAILY'\n\t\t? ctx.day_rate * 30 + (ctx.month_wage - ctx.day_rate * ctx.working_days)\n\t\t: ctx.month_wage;\n\n// UU 13/2003 art.157(4) as amended: a month below the worksite minimum wage counts at the minimum wage (not for a micro or small enterprise)\nconst facts = get(ctx.subject.employer, 'statutory_parameters', {});\nconst region = get(ctx.subject.employment, 'terms.work_region', '') || get(facts, 'region', '');\nconst floor = get(facts, 'enterprise_size_class', '') === 'MICRO_OR_SMALL' ? 0 : get(ctx.lookup.by_region, region, 0);\n// UU 13/2003 art.157(3) as amended: piece work counts at the average of the last twelve months with pay\nconst month = get(ctx.balances, 'month', {});\nconst recent = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]\n\t.map((back) => add_months(month_start(ctx.run.pay_date), -back).slice(0, 7) + '.ORDINARY_WAGES')\n\t.filter((paid) => Object.hasOwn(month, paid) && Number(month[paid]) > 0)\n\t.map((paid) => Number(month[paid]));\nconst output = ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', ''));\nconst wage = Math.max(output && recent.length > 0 ? sum(recent) / recent.length : monthly, floor);\nconst months = calendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), add_days(get(ctx.subject.employment, 'effective_range.to', null) ?? ctx.as_of, 1));\nconst agreed = get(ctx.subject.employment, 'statutory_parameters.agreed_pesangon_amount', null);\nif (get(ctx.subject.employment, 'statutory_parameters.micro_small_enterprise', false) && agreed != null) return agreed;\nconst cause = String(get(ctx.subject.employment, 'statutory_parameters.termination_cause', null));\n// every listed cause has its factor in the lookup\nreturn wage * bracket(months, ctx.lookup.schedule) * get(ctx.lookup.cause_multiplier, cause, 0.5);",
+					"eligibility": "const employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nconst end = get(employment, 'effective_range.to', null);\nif (end != null && !(ctx.entry.incurred_on <= end)) return false;\nif (get(employment, 'terms.rate.amount', null) == null) return false;\nif (get(employment, 'signed_contract_period.to', null) != null) return false;\nreturn ctx.lookup.pesangon_causes.includes(get(ctx.lookup.cause_of_ground, get(employment, 'ending.ground', 'NONE'), get(employment, 'statutory_parameters.termination_cause', null)));",
+					"conversion": "const terms = get(ctx.subject.employment, 'terms', {});\n// a daily wage's month is 30 days' wage (UU 13/2003 art.157(2) as amended); month_wage is salary plus fixed allowances, so a day rate's allowance part is the difference\nconst monthly =\n\tget(get(terms, 'rate', {}), 'unit', 'MONTHLY') === 'DAILY'\n\t\t? ctx.day_rate * 30 + (ctx.month_wage - ctx.day_rate * ctx.working_days)\n\t\t: ctx.month_wage;\n\n// UU 13/2003 art.157(4) as amended: a month below the worksite minimum wage counts at the minimum wage (not for a micro or small enterprise)\nconst facts = get(ctx.subject.employer, 'statutory_parameters', {});\nconst region = get(ctx.subject.employment, 'terms.work_region', '') || get(facts, 'region', '');\nconst floor = get(facts, 'enterprise_size_class', '') === 'MICRO_OR_SMALL' ? 0 : get(ctx.lookup.by_region, region, 0);\n// UU 13/2003 art.157(3) as amended: piece work counts at the average of the last twelve months with pay\nconst month = get(ctx.balances, 'month', {});\nconst recent = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]\n\t.map((back) => add_months(month_start(ctx.run.pay_date), -back).slice(0, 7) + '.ORDINARY_WAGES')\n\t.filter((paid) => Object.hasOwn(month, paid) && Number(month[paid]) > 0)\n\t.map((paid) => Number(month[paid]));\nconst output = ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', ''));\nconst wage = Math.max(output && recent.length > 0 ? sum(recent) / recent.length : monthly, floor);\nconst months = calendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), add_days(get(ctx.subject.employment, 'effective_range.to', null) ?? ctx.as_of, 1));\n// PP 35/2021 art.59(1): a micro or small enterprise pays the amount agreed, which an entry in money states\nif (get(facts, 'enterprise_size_class', '') === 'MICRO_OR_SMALL' && ctx.entry.unit === 'MONEY') return ctx.entry.quantity;\nconst cause = String(get(ctx.lookup.cause_of_ground, get(ctx.subject.employment, 'ending.ground', 'NONE'), get(ctx.subject.employment, 'statutory_parameters.termination_cause', null)));\n// every listed cause has its factor in the lookup\nreturn wage * bracket(months, ctx.lookup.schedule) * get(ctx.lookup.cause_multiplier, cause, 0.5);",
 					"direction": "ADD",
 					"party": "EMPLOYEE",
-					"description": "Severance pay on termination: one month's wage (basic plus fixed allowances, at least the worksite minimum wage) for each year of service, up to nine, times the factor for the cause listed in the lookup — 2 for long illness, disability or death, 1.75 for retirement, 0.75 for force majeure without closure, 1 or 0.5 for the business causes (PP 35/2021 arts.40–57). A micro or small enterprise pays the agreed amount."
+					"description": "Severance pay on termination: one month's wage (basic plus fixed allowances, at least the worksite minimum wage) for each year of service, up to nine, times the factor for the cause listed in the lookup — 2 for long illness, disability or death, 1.75 for retirement, 0.75 for force majeure without closure, 1 or 0.5 for the business causes (PP 35/2021 arts.40–57). A micro or small enterprise pays the amount agreed: enter it in money."
 				},
 				"UPMK": {
 					"lookup": {
@@ -353,11 +353,11 @@
 					],
 					"off_cycle_eligible": true,
 					"subtotal": "SEVERANCE",
-					"eligibility": "const employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nconst end = get(employment, 'effective_range.to', null);\nif (end != null && !(ctx.entry.incurred_on <= end)) return false;\nif (get(employment, 'terms.rate.amount', null) == null) return false;\nif (get(employment, 'signed_contract_period.to', null) != null) return false;\nif (!ctx.lookup.upmk_causes.includes(get(employment, 'statutory_parameters.termination_cause', null))) return false;\nreturn calendar_completed_months(get(employment, 'service_started_on', employment.effective_range.from), add_days(end ?? ctx.as_of, 1)) >= 36;",
-					"conversion": "const terms = get(ctx.subject.employment, 'terms', {});\n// a daily wage's month is 30 days' wage (UU 13/2003 art.157(2) as amended); month_wage is salary plus fixed allowances, so a day rate's allowance part is the difference\nconst monthly =\n\tget(get(terms, 'rate', {}), 'unit', 'MONTHLY') === 'DAILY'\n\t\t? ctx.day_rate * 30 + (ctx.month_wage - ctx.day_rate * ctx.working_days)\n\t\t: ctx.month_wage;\n\n// UU 13/2003 art.157(4) as amended: a month below the worksite minimum wage counts at the minimum wage (not for a micro or small enterprise)\nconst facts = get(ctx.subject.employer, 'statutory_parameters', {});\nconst region = get(ctx.subject.employment, 'terms.work_region', '') || get(facts, 'region', '');\nconst floor = get(facts, 'enterprise_size_class', '') === 'MICRO_OR_SMALL' ? 0 : get(ctx.lookup.by_region, region, 0);\n// UU 13/2003 art.157(3) as amended: piece work counts at the average of the last twelve months with pay\nconst month = get(ctx.balances, 'month', {});\nconst recent = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]\n\t.map((back) => add_months(month_start(ctx.run.pay_date), -back).slice(0, 7) + '.ORDINARY_WAGES')\n\t.filter((paid) => Object.hasOwn(month, paid) && Number(month[paid]) > 0)\n\t.map((paid) => Number(month[paid]));\nconst output = ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', ''));\nconst wage = Math.max(output && recent.length > 0 ? sum(recent) / recent.length : monthly, floor);\nconst months = calendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), add_days(get(ctx.subject.employment, 'effective_range.to', null) ?? ctx.as_of, 1));\nconst agreed = get(ctx.subject.employment, 'statutory_parameters.agreed_upmk_amount', null);\nif (get(ctx.subject.employment, 'statutory_parameters.micro_small_enterprise', false) && agreed != null) return agreed;\nreturn wage * bracket(months, ctx.lookup.schedule);",
+					"eligibility": "const employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nconst end = get(employment, 'effective_range.to', null);\nif (end != null && !(ctx.entry.incurred_on <= end)) return false;\nif (get(employment, 'terms.rate.amount', null) == null) return false;\nif (get(employment, 'signed_contract_period.to', null) != null) return false;\nif (!ctx.lookup.upmk_causes.includes(get(ctx.lookup.cause_of_ground, get(employment, 'ending.ground', 'NONE'), get(employment, 'statutory_parameters.termination_cause', null)))) return false;\nreturn calendar_completed_months(get(employment, 'service_started_on', employment.effective_range.from), add_days(end ?? ctx.as_of, 1)) >= 36;",
+					"conversion": "const terms = get(ctx.subject.employment, 'terms', {});\n// a daily wage's month is 30 days' wage (UU 13/2003 art.157(2) as amended); month_wage is salary plus fixed allowances, so a day rate's allowance part is the difference\nconst monthly =\n\tget(get(terms, 'rate', {}), 'unit', 'MONTHLY') === 'DAILY'\n\t\t? ctx.day_rate * 30 + (ctx.month_wage - ctx.day_rate * ctx.working_days)\n\t\t: ctx.month_wage;\n\n// UU 13/2003 art.157(4) as amended: a month below the worksite minimum wage counts at the minimum wage (not for a micro or small enterprise)\nconst facts = get(ctx.subject.employer, 'statutory_parameters', {});\nconst region = get(ctx.subject.employment, 'terms.work_region', '') || get(facts, 'region', '');\nconst floor = get(facts, 'enterprise_size_class', '') === 'MICRO_OR_SMALL' ? 0 : get(ctx.lookup.by_region, region, 0);\n// UU 13/2003 art.157(3) as amended: piece work counts at the average of the last twelve months with pay\nconst month = get(ctx.balances, 'month', {});\nconst recent = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]\n\t.map((back) => add_months(month_start(ctx.run.pay_date), -back).slice(0, 7) + '.ORDINARY_WAGES')\n\t.filter((paid) => Object.hasOwn(month, paid) && Number(month[paid]) > 0)\n\t.map((paid) => Number(month[paid]));\nconst output = ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', ''));\nconst wage = Math.max(output && recent.length > 0 ? sum(recent) / recent.length : monthly, floor);\nconst months = calendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), add_days(get(ctx.subject.employment, 'effective_range.to', null) ?? ctx.as_of, 1));\n// PP 35/2021 art.59(1): a micro or small enterprise pays the amount agreed, which an entry in money states\nif (get(facts, 'enterprise_size_class', '') === 'MICRO_OR_SMALL' && ctx.entry.unit === 'MONEY') return ctx.entry.quantity;\nreturn wage * bracket(months, ctx.lookup.schedule);",
 					"direction": "ADD",
 					"party": "EMPLOYEE",
-					"description": "Long-service pay on termination: from two months' wage after three years of service up to ten months' after 24 years (at least the worksite minimum wage a month), for the causes that carry it (PP 35/2021 art.40(3)). A micro or small enterprise pays the agreed amount."
+					"description": "Long-service pay on termination: from two months' wage after three years of service up to ten months' after 24 years (at least the worksite minimum wage a month), for the causes that carry it (PP 35/2021 art.40(3)). A micro or small enterprise pays the amount agreed: enter it in money."
 				},
 				"PKWT_COMPENSATION": {
 					"lookup": {},
@@ -373,10 +373,10 @@
 					"off_cycle_eligible": true,
 					"subtotal": "SEVERANCE",
 					"eligibility": "// PP 35/2021 arts.15-17: Indonesian PKWT worker with >=1 completed month of actual service (min of actual exit and signed term end).\nconst employment = ctx.subject.employment;\nif (['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nconst end = get(employment, 'effective_range.to', null);\nconst signedEnd = get(employment, 'signed_contract_period.to', null);\nif (end != null && !(ctx.entry.incurred_on <= end)) return false;\nif (get(employment, 'terms.rate.amount', null) == null) return false;\nif (signedEnd == null) return false;\nconst actualEnd = end != null && end < signedEnd ? end : signedEnd;\nif (calendar_completed_months(get(employment, 'signed_contract_period.from', employment.effective_range.from), add_days(actualEnd, 1)) < 1) return false;\nreturn get(employment, 'payroll.nationality', 'ID') === 'ID';",
-					"conversion": "// PP 35/2021 art.16-17: 1 month wage per 12 months of actual service (min of effective_range.to and signed_contract_period.to); partial month /30.\nconst terms = get(ctx.subject.employment, 'terms', {});\nconst monthly = get(get(terms, 'rate', {}), 'unit', 'MONTHLY') === 'DAILY'\n\t? ctx.day_rate * 30 + (ctx.month_wage - ctx.day_rate * ctx.working_days)\n\t: ctx.month_wage;\nconst agreed = get(ctx.subject.employment, 'statutory_parameters.agreed_pkwt_compensation_amount', null);\nif (get(ctx.subject.employment, 'statutory_parameters.micro_small_enterprise', false) && agreed != null) return agreed;\nconst effEnd = get(ctx.subject.employment, 'effective_range.to', null);\nconst signedEnd = get(ctx.subject.employment, 'signed_contract_period.to', null);\nconst end = (effEnd != null && signedEnd != null) ? (effEnd < signedEnd ? effEnd : signedEnd) : (effEnd ?? signedEnd ?? ctx.as_of);\nconst start = get(ctx.subject.employment, 'signed_contract_period.from', ctx.subject.employment.effective_range.from);\nconst completed = calendar_completed_months(start, add_days(end, 1));\nconst months = completed + Math.max(0, calendar_distance_days(add_months(start, completed), end)) / 30;\nreturn monthly * months / 12;",
+					"conversion": "// PP 35/2021 art.16-17: 1 month wage per 12 months of actual service (min of effective_range.to and signed_contract_period.to); partial month /30.\nconst terms = get(ctx.subject.employment, 'terms', {});\nconst monthly = get(get(terms, 'rate', {}), 'unit', 'MONTHLY') === 'DAILY'\n\t? ctx.day_rate * 30 + (ctx.month_wage - ctx.day_rate * ctx.working_days)\n\t: ctx.month_wage;\n// PP 35/2021 art.59(1): a micro or small enterprise pays the amount agreed, which an entry in money states\nif (get(ctx.subject.employer, 'statutory_parameters.enterprise_size_class', '') === 'MICRO_OR_SMALL' && ctx.entry.unit === 'MONEY') return ctx.entry.quantity;\nconst effEnd = get(ctx.subject.employment, 'effective_range.to', null);\nconst signedEnd = get(ctx.subject.employment, 'signed_contract_period.to', null);\nconst end = (effEnd != null && signedEnd != null) ? (effEnd < signedEnd ? effEnd : signedEnd) : (effEnd ?? signedEnd ?? ctx.as_of);\nconst start = get(ctx.subject.employment, 'signed_contract_period.from', ctx.subject.employment.effective_range.from);\nconst completed = calendar_completed_months(start, add_days(end, 1));\nconst months = completed + Math.max(0, calendar_distance_days(add_months(start, completed), end)) / 30;\nreturn monthly * months / 12;",
 					"direction": "ADD",
 					"party": "EMPLOYEE",
-					"description": "Compensation when a fixed-term contract ends: one month's wage (basic plus fixed allowances) for every 12 months served, pro rata. Not for a foreign worker (PP 35/2021 arts.15–17)."
+					"description": "Compensation when a fixed-term contract ends: one month's wage (basic plus fixed allowances) for every 12 months served, pro rata. A micro or small enterprise pays the amount agreed: enter it in money. Not for a foreign worker (PP 35/2021 arts.15–17)."
 				},
 				"UANG_PISAH": {
 					"lookup": {
@@ -399,7 +399,7 @@
 					],
 					"off_cycle_eligible": true,
 					"subtotal": "SEVERANCE",
-					"eligibility": "const employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nconst end = get(employment, 'effective_range.to', null);\nif (ctx.entry.unit !== 'MONEY') return false;\nif (end == null) return false;\nif (ctx.entry.incurred_on !== end) return false;\nif (get(employment, 'signed_contract_period.to', null) != null) return false;\nreturn ctx.lookup.separation_pay_causes.includes(get(employment, 'statutory_parameters.termination_cause', null));",
+					"eligibility": "const employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nconst end = get(employment, 'effective_range.to', null);\nif (ctx.entry.unit !== 'MONEY') return false;\nif (end == null) return false;\nif (ctx.entry.incurred_on !== end) return false;\nif (get(employment, 'signed_contract_period.to', null) != null) return false;\nreturn ctx.lookup.separation_pay_causes.includes(get(ctx.lookup.cause_of_ground, get(employment, 'ending.ground', 'NONE'), get(employment, 'statutory_parameters.termination_cause', null)));",
 					"conversion": "return ctx.entry.quantity;",
 					"direction": "ADD",
 					"party": "EMPLOYEE",
@@ -417,7 +417,7 @@
 					],
 					"off_cycle_eligible": false,
 					"subtotal": "NET",
-					"eligibility": "const employment = ctx.subject.employment;\nconst end = get(employment, 'effective_range.to', null);\nif (ctx.entry.unit !== 'MONEY') return false;\nif (end == null) return false;\nif (ctx.entry.incurred_on !== end) return false;\nif (get(employment, 'signed_contract_period.to', null) != null) return false;\nreturn get(employment, 'statutory_parameters.pension_offset_applies', false) === true;",
+					"eligibility": "const employment = ctx.subject.employment;\nconst end = get(employment, 'effective_range.to', null);\nif (ctx.entry.unit !== 'MONEY') return false;\nif (end == null) return false;\nif (ctx.entry.incurred_on !== end) return false;\nreturn get(employment, 'signed_contract_period.to', null) == null;",
 					"conversion": "return ctx.entry.quantity;",
 					"direction": "DEDUCT",
 					"party": "EMPLOYEE",
@@ -435,7 +435,7 @@
 					],
 					"off_cycle_eligible": false,
 					"subtotal": "SEVERANCE",
-					"eligibility": "const employment = ctx.subject.employment;\nconst end = get(employment, 'effective_range.to', null);\nif (ctx.entry.unit !== 'MONEY') return false;\nif (end == null) return false;\nif (ctx.entry.incurred_on !== end) return false;\nreturn get(employment, 'statutory_parameters.hired_at_other_place', false) === true;",
+					"eligibility": "const employment = ctx.subject.employment;\nconst end = get(employment, 'effective_range.to', null);\nif (ctx.entry.unit !== 'MONEY') return false;\nif (end == null) return false;\nreturn ctx.entry.incurred_on === end;",
 					"conversion": "return ctx.entry.quantity;",
 					"direction": "ADD",
 					"party": "EMPLOYEE",
@@ -1990,17 +1990,24 @@
 						},
 						{
 							"title": "PP 35/2021 art.27(2)–(5): no overtime wage for a golongan jabatan tertentu",
-							"locator": "Art.33(2)–(3)",
+							"locator": "art.27(2)–(5)",
 							"url": "https://jdih.kemnaker.go.id/asset/data_puu/PP352021.pdf",
 							"quote": "No overtime is due to a senior group only where the employment agreement, company regulation or collective agreement defines that group.",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "PP 35/2021 art.33(2)–(3): the month of piece work",
+							"locator": "art.33(2)–(3)",
+							"url": "https://jdih.kemnaker.go.id/asset/data_puu/PP352021.pdf",
+							"quote": "The month's wage of a worker paid by output is the average income of the last twelve months, or the minimum wage of the place of work where that is higher.",
 							"effective_from": "2025-12-01"
 						}
 					],
 					"subtotal": "ORDINARY_WAGES",
 					"eligibility": "// PP 35/2021 arts.31–32: Normal working-day overtime hours, paid at the statutory multiplier.\nconst exempt =\n\tget(ctx.subject.employment, 'terms.statutory_work_category', '') === 'MANAGERIAL' &&\n\tget(ctx.subject.employer, 'statutory_parameters.managerial_group_defined', false) === true;\nreturn !exempt && !['CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);",
-					"conversion": "const days = get(ctx, 'work.days', []);\nif (days.length === 0) return 0;\nconst terms = get(ctx.subject.employment, 'terms', {});\nconst unit = get(get(terms, 'rate', {}), 'unit', 'MONTHLY');\nconst sixDay = Number(get(terms, 'normal_days_per_week', 0)) === 6;\n// month_wage is salary plus fixed allowances, so a day rate's allowance part is the difference\nconst monthly =\n\tunit === 'DAILY'\n\t\t? ctx.day_rate * (sixDay ? ctx.lookup.daily_paid_days_six_day : ctx.lookup.daily_paid_days_five_day) +\n\t\t\t(ctx.month_wage - ctx.day_rate * ctx.working_days)\n\t\t: ctx.month_wage;\n// PP 35/2021 art.32(4): the hour is worth at least 75% of the month’s whole wage; every allowance in a contract is a fixed one, so the month’s wage is that whole.\nconst hourly = Math.max(\n\t// art.32(2): the hour is 1/173 of the month, unrounded, a daily wage's month being its day × 25 or × 21; an hourly contract's or the employer's own quoted hour stands\n\tunit === 'HOURLY' || get(ctx.subject.employer, 'pay_methods.overtime_hour_basis', 'STATUTORY') !== 'STATUTORY' ? ctx.hour_rate : monthly / 173,\n\t(ctx.lookup.wage_floor_factor * monthly) / 173\n);\nconst premium = (day) => {\n\tconst kind = String(get(day, 'holiday_kind', ''));\n\treturn kind !== '' && kind !== 'MAKEUP_WORKDAY';\n};\nconst ordinary = (day) =>\n\tString(get(day, 'holiday_kind', '')) === 'MAKEUP_WORKDAY' ||\n\t(['WORK', ''].includes(String(get(day, 'day_type', ''))) && !premium(day));\nconst bandsOf = (day) => {\n\tif (ordinary(day)) return ctx.lookup.ordinary_bands;\n\tif (!sixDay) return ctx.lookup.five_day_bands;\n\treturn String(get(day, 'day_type', '')) === 'WORK' &&\n\t\tNumber(get(day, 'scheduled_hours', 0)) <= ctx.lookup.short_day_hours\n\t\t? ctx.lookup.six_day_short_bands\n\t\t: ctx.lookup.six_day_bands;\n};\n// the employer's rest-day hourly multiple stands on each weekly rest day it pays more than art.31(2)–(3)\nconst multiple = Number(get(ctx.subject.employer, 'pay_methods.rest_day_hourly_multiplier', 0));\nconst price = (day) => {\n\tconst hours = ordinary(day)\n\t\t? Number(get(day, 'overtime_hours', 0))\n\t\t: Number(get(day, 'worked_hours', 0)) - Number(get(day, 'banked_hours', 0));\n\tif (hours <= 0) return 0;\n\tconst statutory = ladder(hours, bandsOf(day)) * hourly;\n\treturn ordinary(day) || premium(day) ? statutory : Math.max(statutory, hours * multiple * hourly);\n};\n// each day's overtime is a rupiah amount of its own\nreturn sum(days.map((day) => round(price(day), 1, 'HALF_UP')));",
+					"conversion": "const days = get(ctx, 'work.days', []);\nif (days.length === 0) return 0;\nconst terms = get(ctx.subject.employment, 'terms', {});\nconst unit = get(get(terms, 'rate', {}), 'unit', 'MONTHLY');\nconst sixDay = Number(get(terms, 'normal_days_per_week', 0)) === 6;\n// month_wage is salary plus fixed allowances, so a day rate's allowance part is the difference\nconst contract =\n\tunit === 'DAILY'\n\t\t? ctx.day_rate * (sixDay ? ctx.lookup.daily_paid_days_six_day : ctx.lookup.daily_paid_days_five_day) +\n\t\t\t(ctx.month_wage - ctx.day_rate * ctx.working_days)\n\t\t: ctx.month_wage;\n// PP 35/2021 art.33(2)–(3): piece work's month is the average of the last twelve months, of those there are, at least the worksite minimum wage (none binds a micro or small enterprise). The regulation gives a worker with no month yet nothing but that floor, under what the contract agrees.\nconst facts = get(ctx.subject.employer, 'statutory_parameters', {});\nconst region = get(terms, 'work_region', '') || get(facts, 'region', '');\nconst floor = get(facts, 'enterprise_size_class', '') === 'MICRO_OR_SMALL' ? 0 : get(ctx.lookup.by_region, region, 0);\nconst month = get(ctx.balances, 'month', {});\nconst recent = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]\n\t.map((back) => add_months(month_start(ctx.run.pay_date), -back).slice(0, 7) + '.ORDINARY_WAGES')\n\t.filter((paid) => Object.hasOwn(month, paid) && Number(month[paid]) > 0)\n\t.map((paid) => Number(month[paid]));\nconst output = ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', ''));\nconst monthly = output ? Math.max(recent.length > 0 ? sum(recent) / recent.length : contract, floor) : contract;\n// PP 35/2021 art.32(4): the hour is worth at least 75% of the month’s whole wage; every allowance in a contract is a fixed one, so the month’s wage is that whole.\nconst hourly = Math.max(\n\t// art.32(2): the hour is 1/173 of the month, unrounded, a daily wage's month being its day × 25 or × 21; an hourly contract's or the employer's own quoted hour stands\n\tunit === 'HOURLY' || get(ctx.subject.employer, 'pay_methods.overtime_hour_basis', 'STATUTORY') !== 'STATUTORY' ? ctx.hour_rate : monthly / 173,\n\t(ctx.lookup.wage_floor_factor * monthly) / 173\n);\nconst premium = (day) => {\n\tconst kind = String(get(day, 'holiday_kind', ''));\n\treturn kind !== '' && kind !== 'MAKEUP_WORKDAY';\n};\nconst ordinary = (day) =>\n\tString(get(day, 'holiday_kind', '')) === 'MAKEUP_WORKDAY' ||\n\t(['WORK', ''].includes(String(get(day, 'day_type', ''))) && !premium(day));\nconst bandsOf = (day) => {\n\tif (ordinary(day)) return ctx.lookup.ordinary_bands;\n\tif (!sixDay) return ctx.lookup.five_day_bands;\n\treturn String(get(day, 'day_type', '')) === 'WORK' &&\n\t\tNumber(get(day, 'scheduled_hours', 0)) <= ctx.lookup.short_day_hours\n\t\t? ctx.lookup.six_day_short_bands\n\t\t: ctx.lookup.six_day_bands;\n};\n// the employer's rest-day hourly multiple stands on each weekly rest day it pays more than art.31(2)–(3)\nconst multiple = Number(get(ctx.subject.employer, 'pay_methods.rest_day_hourly_multiplier', 0));\nconst price = (day) => {\n\tconst hours = ordinary(day)\n\t\t? Number(get(day, 'overtime_hours', 0))\n\t\t: Number(get(day, 'worked_hours', 0)) - Number(get(day, 'banked_hours', 0));\n\tif (hours <= 0) return 0;\n\tconst statutory = ladder(hours, bandsOf(day)) * hourly;\n\treturn ordinary(day) || premium(day) ? statutory : Math.max(statutory, hours * multiple * hourly);\n};\n// each day's overtime is a rupiah amount of its own\nreturn sum(days.map((day) => round(price(day), 1, 'HALF_UP')));",
 					"direction": "ADD",
-					"description": "Normal working-day overtime hours, paid at the statutory multiplier."
+					"description": "Normal working-day overtime hours, paid at the statutory multiplier, on an hour of 1/173 of the month; piece work’s month is its average over the last twelve (PP 35/2021 arts.31–33)."
 				}
 			},
 			"lookup": {
@@ -2544,7 +2551,14 @@
 					"bpjs_daily_wage_days": 25,
 					"whole_unit": 1,
 					"missing_tax_id_multiplier": 1.2,
-					"service_months_cap": 12
+					"service_months_cap": 12,
+					"employer_borne_tax_is_income": false,
+					"cause_of_ground": {
+						"RESIGNATION": "VOLUNTARY_RESIGNATION",
+						"RETIREMENT": "RETIREMENT",
+						"DEATH": "DEATH",
+						"BREACH_BY_EMPLOYER": "EMPLOYEE_REQUEST_EMPLOYER_MISCONDUCT"
+					}
 				},
 				"event_kinds": [
 					"BEREAVEMENT",
@@ -3134,7 +3148,7 @@
 						"employee_rate": 0.02,
 						"employer_rate": 0.037
 					},
-					"eligibility": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst unit = get(terms, 'rate.unit', '');\nconst casualBuilder = get(ctx.subject.employer, 'statutory_parameters.construction_services', false) === true &&\n\t(unit === 'DAILY' || ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', '')));\nconst facts = get(employment, 'statutory_parameters', {});\nconst nationality = get(employment, 'payroll.nationality', 'ID');\nconst planned = get(facts, 'indonesia_work_months_planned', null);\nconst foreign = nationality !== '' && nationality !== 'ID';\nconst short = foreign && planned != null && Number(planned) < ctx.lookup.foreign_employee_minimum_months;\nif (['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nif (get(ctx.run, 'kind', '') === 'OFF_CYCLE') return false;\nif (casualBuilder) return false;\nif (short) return false;\nreturn ctx.subtotals.ORDINARY_WAGES > 0;",
+					"eligibility": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst unit = get(terms, 'rate.unit', '');\nconst casualBuilder = get(ctx.subject.employer, 'statutory_parameters.construction_services', false) === true &&\n\t(unit === 'DAILY' || ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', '')));\nconst nationality = get(employment, 'payroll.nationality', 'ID');\nconst foreign = nationality !== '' && nationality !== 'ID';\nconst signedTo = get(employment, 'signed_contract_period.to', null);\n// UU 13/2003 art.42(4), UU 27/2026 art.62(5): a foreign worker is employed only for a fixed term, which is how long they work here\nconst short = foreign && signedTo != null &&\n\tcalendar_completed_months(get(employment, 'service_started_on', employment.effective_range.from), add_days(signedTo, 1)) < ctx.lookup.foreign_employee_minimum_months;\nif (['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nif (get(ctx.run, 'kind', '') === 'OFF_CYCLE') return false;\nif (casualBuilder) return false;\nif (short) return false;\nreturn ctx.subtotals.ORDINARY_WAGES > 0;",
 					"employee_amount": "// PP 44/2015 art.19: upah sebulan is the contract's wage plus fixed allowances, a day's wage × 25, piece work its average.\nconst employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst unit = get(terms, 'rate.unit', 'MONTHLY');\nconst output = ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', ''));\n// month_wage is salary plus fixed allowances, so a day/hour rate's allowance part is the difference\nconst fixed =\n\tunit === 'DAILY' || unit === 'HOURLY' ? ctx.month_wage - ctx.day_rate * ctx.working_days : 0;\n// art.19(4): the average of the last three months with pay\nconst month = get(ctx.balances, 'month', {});\nconst recent = [1, 2, 3]\n\t.map((back) => add_months(month_start(ctx.run.pay_date), -back).slice(0, 7) + '.ORDINARY_WAGES')\n\t.filter((paid) => Object.hasOwn(month, paid) && Number(month[paid]) > 0)\n\t.map((paid) => Number(month[paid]));\nconst wage = () => {\n\tif (unit === 'HOURLY') return Number(get(ctx.subtotals, 'BASIC', 0)) + fixed;\n\tif (output && recent.length > 0) return sum(recent) / recent.length;\n\tif (output) return Number(get(ctx.subtotals, 'ORDINARY_WAGES', 0));\n\tif (unit === 'DAILY') return ctx.day_rate * ctx.lookup.bpjs_daily_wage_days + fixed;\n\treturn ctx.month_wage;\n};\nreturn round(Math.max(0, wage()) * ctx.lookup.employee_rate, ctx.lookup.whole_unit, 'HALF_UP');\n",
 					"employer_amount": "// PP 44/2015 art.19: upah sebulan is the contract's wage plus fixed allowances, a day's wage × 25, piece work its average.\nconst employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst unit = get(terms, 'rate.unit', 'MONTHLY');\nconst output = ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', ''));\n// month_wage is salary plus fixed allowances, so a day/hour rate's allowance part is the difference\nconst fixed =\n\tunit === 'DAILY' || unit === 'HOURLY' ? ctx.month_wage - ctx.day_rate * ctx.working_days : 0;\n// art.19(4): the average of the last three months with pay\nconst month = get(ctx.balances, 'month', {});\nconst recent = [1, 2, 3]\n\t.map((back) => add_months(month_start(ctx.run.pay_date), -back).slice(0, 7) + '.ORDINARY_WAGES')\n\t.filter((paid) => Object.hasOwn(month, paid) && Number(month[paid]) > 0)\n\t.map((paid) => Number(month[paid]));\nconst wage = () => {\n\tif (unit === 'HOURLY') return Number(get(ctx.subtotals, 'BASIC', 0)) + fixed;\n\tif (output && recent.length > 0) return sum(recent) / recent.length;\n\tif (output) return Number(get(ctx.subtotals, 'ORDINARY_WAGES', 0));\n\tif (unit === 'DAILY') return ctx.day_rate * ctx.lookup.bpjs_daily_wage_days + fixed;\n\treturn ctx.month_wage;\n};\nreturn round(Math.max(0, wage()) * ctx.lookup.employer_rate, ctx.lookup.whole_unit, 'HALF_UP');\n",
 					"references": [
@@ -3283,7 +3297,7 @@
 						],
 						"reduced_through": "2026-01"
 					},
-					"eligibility": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst facts = get(employment, 'statutory_parameters', {});\nconst nationality = get(employment, 'payroll.nationality', 'ID');\nconst planned = get(facts, 'indonesia_work_months_planned', null);\nconst foreign = nationality !== '' && nationality !== 'ID';\nconst short = foreign && planned != null && Number(planned) < ctx.lookup.foreign_employee_minimum_months;\nif (['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nif (get(ctx.run, 'kind', '') === 'OFF_CYCLE') return false;\nif (short) return false;\nif (!(ctx.subtotals.ORDINARY_WAGES > 0)) return false;\nconst entity = get(ctx.subject.employer, 'statutory_parameters', {});\nconst unit = get(get(terms, 'rate', {}), 'unit', '');\nconst construction = get(entity, 'construction_services', false) === true &&\n\t(get(employment, 'engagement', '') === 'CONTRACTOR' || get(employment, 'signed_contract_period.to', null) != null || unit === 'DAILY' ||\n\t\t['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', '')));\nreturn construction || get(ctx.lookup.risk_rates, get(entity, 'risk_class', ''), null) != null;",
+					"eligibility": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst nationality = get(employment, 'payroll.nationality', 'ID');\nconst foreign = nationality !== '' && nationality !== 'ID';\nconst signedTo = get(employment, 'signed_contract_period.to', null);\n// UU 13/2003 art.42(4), UU 27/2026 art.62(5): a foreign worker is employed only for a fixed term, which is how long they work here\nconst short = foreign && signedTo != null &&\n\tcalendar_completed_months(get(employment, 'service_started_on', employment.effective_range.from), add_days(signedTo, 1)) < ctx.lookup.foreign_employee_minimum_months;\nif (['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nif (get(ctx.run, 'kind', '') === 'OFF_CYCLE') return false;\nif (short) return false;\nif (!(ctx.subtotals.ORDINARY_WAGES > 0)) return false;\nconst entity = get(ctx.subject.employer, 'statutory_parameters', {});\nconst unit = get(get(terms, 'rate', {}), 'unit', '');\nconst construction = get(entity, 'construction_services', false) === true &&\n\t(get(employment, 'engagement', '') === 'CONTRACTOR' || get(employment, 'signed_contract_period.to', null) != null || unit === 'DAILY' ||\n\t\t['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', '')));\nreturn construction || get(ctx.lookup.risk_rates, get(entity, 'risk_class', ''), null) != null;",
 					"employee_amount": "return 0;",
 					"employer_amount": "// PP 44/2015 art.19: upah sebulan is the contract's wage plus fixed allowances, a day's wage × 25, piece work its average.\nconst employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst unit = get(terms, 'rate.unit', 'MONTHLY');\nconst output = ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', ''));\n// month_wage is salary plus fixed allowances, so a day/hour rate's allowance part is the difference\nconst fixed =\n\tunit === 'DAILY' || unit === 'HOURLY' ? ctx.month_wage - ctx.day_rate * ctx.working_days : 0;\n// art.19(4): the average of the last three months with pay\nconst month = get(ctx.balances, 'month', {});\nconst recent = [1, 2, 3]\n\t.map((back) => add_months(month_start(ctx.run.pay_date), -back).slice(0, 7) + '.ORDINARY_WAGES')\n\t.filter((paid) => Object.hasOwn(month, paid) && Number(month[paid]) > 0)\n\t.map((paid) => Number(month[paid]));\nconst wage = () => {\n\tif (unit === 'HOURLY') return Number(get(ctx.subtotals, 'BASIC', 0)) + fixed;\n\tif (output && recent.length > 0) return sum(recent) / recent.length;\n\tif (output) return Number(get(ctx.subtotals, 'ORDINARY_WAGES', 0));\n\tif (unit === 'DAILY') return ctx.day_rate * ctx.lookup.bpjs_daily_wage_days + fixed;\n\treturn ctx.month_wage;\n};\nconst entity = get(ctx.subject.employer, 'statutory_parameters', {});\nconst construction = get(entity, 'construction_services', false) === true &&\n\t(get(employment, 'engagement', '') === 'CONTRACTOR' || get(employment, 'signed_contract_period.to', null) != null ||\n\t\tunit === 'DAILY' ||\n\t\t['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', '')));\nconst base = Math.max(0, wage());\nif (construction) return base * ctx.lookup.risk_rates.V;\nconst intensive = ctx.lookup.labour_intensive_industries.includes(get(entity, 'jkk_labour_intensive_industry', '')) &&\n\tctx.run.salary_coverage.from.slice(0, 7) <= ctx.lookup.reduced_through;\nconst rates = intensive ? ctx.lookup.reduced_risk_rates : ctx.lookup.risk_rates;\nreturn base * get(rates, get(entity, 'risk_class', ''), 0);\n",
 					"references": [
@@ -3341,7 +3355,7 @@
 					"lookup": {
 						"employer_rate": 0.003
 					},
-					"eligibility": "const employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nconst nationality = get(employment, 'payroll.nationality', 'ID');\nconst planned = get(facts, 'indonesia_work_months_planned', null);\nconst foreign = nationality !== '' && nationality !== 'ID';\nconst short = foreign && planned != null && Number(planned) < ctx.lookup.foreign_employee_minimum_months;\nif (['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nif (get(ctx.run, 'kind', '') === 'OFF_CYCLE') return false;\nif (short) return false;\nreturn ctx.subtotals.ORDINARY_WAGES > 0;",
+					"eligibility": "const employment = ctx.subject.employment;\nconst nationality = get(employment, 'payroll.nationality', 'ID');\nconst foreign = nationality !== '' && nationality !== 'ID';\nconst signedTo = get(employment, 'signed_contract_period.to', null);\n// UU 13/2003 art.42(4), UU 27/2026 art.62(5): a foreign worker is employed only for a fixed term, which is how long they work here\nconst short = foreign && signedTo != null &&\n\tcalendar_completed_months(get(employment, 'service_started_on', employment.effective_range.from), add_days(signedTo, 1)) < ctx.lookup.foreign_employee_minimum_months;\nif (['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nif (get(ctx.run, 'kind', '') === 'OFF_CYCLE') return false;\nif (short) return false;\nreturn ctx.subtotals.ORDINARY_WAGES > 0;",
 					"employee_amount": "return 0;",
 					"employer_amount": "// PP 44/2015 art.19: upah sebulan is the contract's wage plus fixed allowances, a day's wage × 25, piece work its average.\nconst employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst unit = get(terms, 'rate.unit', 'MONTHLY');\nconst output = ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', ''));\n// month_wage is salary plus fixed allowances, so a day/hour rate's allowance part is the difference\nconst fixed =\n\tunit === 'DAILY' || unit === 'HOURLY' ? ctx.month_wage - ctx.day_rate * ctx.working_days : 0;\n// art.19(4): the average of the last three months with pay\nconst month = get(ctx.balances, 'month', {});\nconst recent = [1, 2, 3]\n\t.map((back) => add_months(month_start(ctx.run.pay_date), -back).slice(0, 7) + '.ORDINARY_WAGES')\n\t.filter((paid) => Object.hasOwn(month, paid) && Number(month[paid]) > 0)\n\t.map((paid) => Number(month[paid]));\nconst wage = () => {\n\tif (unit === 'HOURLY') return Number(get(ctx.subtotals, 'BASIC', 0)) + fixed;\n\tif (output && recent.length > 0) return sum(recent) / recent.length;\n\tif (output) return Number(get(ctx.subtotals, 'ORDINARY_WAGES', 0));\n\tif (unit === 'DAILY') return ctx.day_rate * ctx.lookup.bpjs_daily_wage_days + fixed;\n\treturn ctx.month_wage;\n};\nreturn round(Math.max(0, wage()) * ctx.lookup.employer_rate, ctx.lookup.whole_unit, 'HALF_UP');\n",
 					"references": [
@@ -3415,7 +3429,7 @@
 						"employer_rate": 0.04,
 						"monthly_salary_ceiling": 12000000
 					},
-					"eligibility": "const employment = ctx.subject.employment;\nconst facts = get(employment, 'statutory_parameters', {});\nconst nationality = get(employment, 'payroll.nationality', 'ID');\nconst planned = get(facts, 'indonesia_work_months_planned', null);\nconst foreign = nationality !== '' && nationality !== 'ID';\nconst short = foreign && planned != null && Number(planned) < ctx.lookup.foreign_employee_minimum_months;\nif (['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nif (get(ctx.run, 'kind', '') === 'OFF_CYCLE') return false;\nif (short) return false;\nreturn ctx.subtotals.ORDINARY_WAGES > 0;",
+					"eligibility": "const employment = ctx.subject.employment;\nconst nationality = get(employment, 'payroll.nationality', 'ID');\nconst foreign = nationality !== '' && nationality !== 'ID';\nconst signedTo = get(employment, 'signed_contract_period.to', null);\n// UU 13/2003 art.42(4), UU 27/2026 art.62(5): a foreign worker is employed only for a fixed term, which is how long they work here\nconst short = foreign && signedTo != null &&\n\tcalendar_completed_months(get(employment, 'service_started_on', employment.effective_range.from), add_days(signedTo, 1)) < ctx.lookup.foreign_employee_minimum_months;\nif (['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nif (get(ctx.run, 'kind', '') === 'OFF_CYCLE') return false;\nif (short) return false;\nreturn ctx.subtotals.ORDINARY_WAGES > 0;",
 					"employee_amount": "// PP 44/2015 art.19: upah sebulan is the contract's wage plus fixed allowances, a day's wage × 25, piece work its average.\nconst employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst unit = get(terms, 'rate.unit', 'MONTHLY');\nconst output = ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', ''));\n// month_wage is salary plus fixed allowances, so a day/hour rate's allowance part is the difference\nconst fixed =\n\tunit === 'DAILY' || unit === 'HOURLY' ? ctx.month_wage - ctx.day_rate * ctx.working_days : 0;\n// art.19(4): the average of the last three months with pay\nconst month = get(ctx.balances, 'month', {});\nconst recent = [1, 2, 3]\n\t.map((back) => add_months(month_start(ctx.run.pay_date), -back).slice(0, 7) + '.ORDINARY_WAGES')\n\t.filter((paid) => Object.hasOwn(month, paid) && Number(month[paid]) > 0)\n\t.map((paid) => Number(month[paid]));\nconst wage = () => {\n\tif (unit === 'HOURLY') return Number(get(ctx.subtotals, 'BASIC', 0)) + fixed;\n\tif (output && recent.length > 0) return sum(recent) / recent.length;\n\tif (output) return Number(get(ctx.subtotals, 'ORDINARY_WAGES', 0));\n\tif (unit === 'DAILY') return ctx.day_rate * ctx.lookup.bpjs_daily_wage_days + fixed;\n\treturn ctx.month_wage;\n};\nconst facts = get(employment, 'statutory_parameters', {});\nconst entity = get(ctx.subject.employer, 'statutory_parameters', {});\nconst region = get(employment, 'terms.work_region', '') || get(entity, 'region', '');\nconst small = get(entity, 'enterprise_size_class', '') === 'MICRO_OR_SMALL';\nconst floor = get(ctx.lookup.by_region, region, null);\nconst capped = Math.min(Math.max(0, wage()), ctx.lookup.monthly_salary_ceiling);\nconst base = !small && floor != null ? Math.min(ctx.lookup.monthly_salary_ceiling, Math.max(capped, floor)) : capped;\nconst extra = Number(get(facts, 'kesehatan_extra_members', 0));\n// Company method (pay_methods.health_billing ARREARS): a month's contribution is charged on the next month's payslip,\n// so the month the employment starts charges nothing and its last payslip charges two months.\nconst arrears = get(ctx.subject.employer, 'pay_methods.health_billing', 'CURRENT') === 'ARREARS';\nconst joinedNow = String(get(employment, 'employment_started_on', '')) >= String(ctx.run.salary_coverage.from);\nconst endsOn = get(employment, 'effective_range.to', null);\nconst leavesNow = endsOn != null && String(endsOn) <= String(ctx.run.salary_coverage.to);\nconst months = arrears ? (joinedNow ? 0 : 1) + (leavesNow ? 1 : 0) : 1;\nreturn (round(base * ctx.lookup.employee_rate, ctx.lookup.whole_unit, 'HALF_UP') * (1 + extra)) * months;",
 					"employer_amount": "// PP 44/2015 art.19: upah sebulan is the contract's wage plus fixed allowances, a day's wage × 25, piece work its average.\nconst employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst unit = get(terms, 'rate.unit', 'MONTHLY');\nconst output = ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', ''));\n// month_wage is salary plus fixed allowances, so a day/hour rate's allowance part is the difference\nconst fixed =\n\tunit === 'DAILY' || unit === 'HOURLY' ? ctx.month_wage - ctx.day_rate * ctx.working_days : 0;\n// art.19(4): the average of the last three months with pay\nconst month = get(ctx.balances, 'month', {});\nconst recent = [1, 2, 3]\n\t.map((back) => add_months(month_start(ctx.run.pay_date), -back).slice(0, 7) + '.ORDINARY_WAGES')\n\t.filter((paid) => Object.hasOwn(month, paid) && Number(month[paid]) > 0)\n\t.map((paid) => Number(month[paid]));\nconst wage = () => {\n\tif (unit === 'HOURLY') return Number(get(ctx.subtotals, 'BASIC', 0)) + fixed;\n\tif (output && recent.length > 0) return sum(recent) / recent.length;\n\tif (output) return Number(get(ctx.subtotals, 'ORDINARY_WAGES', 0));\n\tif (unit === 'DAILY') return ctx.day_rate * ctx.lookup.bpjs_daily_wage_days + fixed;\n\treturn ctx.month_wage;\n};\nconst facts = get(employment, 'statutory_parameters', {});\nconst entity = get(ctx.subject.employer, 'statutory_parameters', {});\nconst region = get(employment, 'terms.work_region', '') || get(entity, 'region', '');\nconst small = get(entity, 'enterprise_size_class', '') === 'MICRO_OR_SMALL';\nconst floor = get(ctx.lookup.by_region, region, null);\nconst capped = Math.min(Math.max(0, wage()), ctx.lookup.monthly_salary_ceiling);\nconst base = !small && floor != null ? Math.min(ctx.lookup.monthly_salary_ceiling, Math.max(capped, floor)) : capped;\nconst extra = Number(get(facts, 'kesehatan_extra_members', 0));\nconst share = (rate) => round(base * rate, ctx.lookup.whole_unit, 'HALF_UP');\n// UU 24/2011 art.19(1)–(2): the employer remits the whole contribution, the worker's share deducted from the wage; never below its own 4% (Perpres 82/2018 art.30).\n// Company method (pay_methods.health_billing ARREARS): a month's contribution is charged on the next month's payslip,\n// so the month the employment starts charges nothing and its last payslip charges two months.\nconst arrears = get(ctx.subject.employer, 'pay_methods.health_billing', 'CURRENT') === 'ARREARS';\nconst joinedNow = String(get(employment, 'employment_started_on', '')) >= String(ctx.run.salary_coverage.from);\nconst endsOn = get(employment, 'effective_range.to', null);\nconst leavesNow = endsOn != null && String(endsOn) <= String(ctx.run.salary_coverage.to);\nconst months = arrears ? (joinedNow ? 0 : 1) + (leavesNow ? 1 : 0) : 1;\nreturn (Math.max(share(ctx.lookup.employer_rate), share(ctx.lookup.employer_rate + ctx.lookup.employee_rate * (1 + extra)) - share(ctx.lookup.employee_rate) * (1 + extra))) * months;",
 					"references": [
@@ -3530,6 +3544,7 @@
 				},
 				"PPH21": {
 					"kind": "TAX",
+					"assessed": "PAID",
 					"depends_on": ["JHT", "JP", "JKK", "JKM", "KESEHATAN"],
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
@@ -4079,7 +4094,7 @@
 						"below_zero": "REFUND"
 					},
 					"eligibility": "// PP 58/2023 art.2–3, art.3(4)–(6): Income tax withheld from the employee (PPh 21).\nconst employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nif (['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nif (!['CITIZEN', 'RESIDENT_FOREIGNER'].includes(get(terms, 'residency_status', ''))) return false;\nreturn ctx.subtotals.ADDITIONAL_WAGES !== 0;",
-					"employee_amount": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst facts = get(employment, 'statutory_parameters', {});\nconst unit = get(terms, 'rate.unit', 'MONTHLY');\n// PMK 168/2023 art.1(11): paid only for the days, units or tasks worked.\nconst casual = ['DAILY', 'HOURLY'].includes(unit) ||\n\t['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', '')) ||\n\tget(employment, 'engagement', '') === 'PART_TIME';\nconst wages = Number(get(ctx.subtotals, 'ADDITIONAL_WAGES', 0));\nconst premiums =\n\tNumber(get(ctx.statutory, 'JKK.employer', 0)) +\n\tNumber(get(ctx.statutory, 'JKM.employer', 0)) +\n\tNumber(get(ctx.statutory, 'KESEHATAN.employer', 0)) +\n\tNumber(get(ctx.posted, 'BENEFIT.employer', 0));\n// art.5(3)(d)–(e) puts employer premiums in a permanent employee's income only.\nconst current = casual ? wages : wages + premiums;\nconst surcharge = get(facts, 'tax_id_validated', true) === false ? ctx.lookup.missing_tax_id_multiplier : 1;\nconst periodEnd = String(get(get(ctx.run, 'salary_coverage', {}), 'to', ctx.as_of));\n// balances close by pay date, so the tax year and its last period do too\nconst payDate = String(get(ctx.run, 'pay_date', ctx.as_of));\nconst taxYear = payDate.slice(0, 4);\nconst yearStart = taxYear + '-01-01';\nconst subjectFrom = String(get(facts, 'tax_subject_from', ''));\nconst subjectUntil = String(get(facts, 'tax_subject_until', ''));\nconst arrived = subjectFrom.slice(0, 4) === taxYear && subjectFrom.slice(5, 7) > '01';\nconst leaving = subjectUntil.slice(0, 4) === taxYear && subjectUntil.slice(5, 7) < '12';\n// art.9(4)–(5): PTKP stands as at 1 January, or the first of a new resident's arrival month.\nconst standingDate = arrived ? month_start(subjectFrom) : yearStart;\nconst standings = get(facts, 'ptkp_standings', []).filter((row) => get(row, 'as_of', '') === standingDate);\nif (standings.length > 1) throw 'Two PTKP standings on ' + standingDate + '.';\nconst standing = first(standings);\nconst marital = get(employment, 'payroll.marital_status', 'SINGLE');\nconst gender = get(employment, 'payroll.gender', '');\nconst husband = get(standing, 'husband_no_income_certified', get(employment, 'family', []).some((member) => member.relation === 'SPOUSE' && get(member, 'has_income', null) === false)) === true;\nconst marriedFemale = marital === 'MARRIED' && gender === 'FEMALE' && !husband;\nconst dependents = Math.min(\n\tMath.max(0, Math.trunc(Number(get(standing, 'ptkp_dependents_count', get(employment, 'family', []).filter((member) => member.relation !== 'SPOUSE' && get(member, 'has_income', null) !== true).length)))),\n\tctx.lookup.maximum_dependants\n);\nconst status = marriedFemale ? 'TK/0' : (marital === 'MARRIED' ? 'K/' : 'TK/') + String(dependents);\nconst category = get(ctx.lookup.ptkp_ter_table, status, '1');\nconst table = category === '1' ? ctx.lookup.ter_1 : category === '2' ? ctx.lookup.ter_2 : ctx.lookup.ter_3;\n// PMK 168/2023 art.5(1): the month's gross is all its regular and irregular pay, so a month's runs are one month of income.\nconst heldMonth = get(ctx, 'balances.month', {});\nconst heldIn = (code) => {\n\tconst key = payDate.slice(0, 7) + '.' + code;\n\treturn Object.hasOwn(heldMonth, key) ? Number(heldMonth[key]) : 0;\n};\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\nconst monthGross =\n\tcurrent +\n\tbefore('ADDITIONAL_WAGES') +\n\t(casual ? 0 : before('JKK.employer') + before('JKM.employer') + before('KESEHATAN.employer'));\nconst monthly =\n\tround(bracket(monthGross, table) * monthGross * surcharge, ctx.lookup.whole_unit, 'HALF_UP') - before('PPH21.employee');\nconst cadence = get(facts, 'pph21_payment_cadence', 'MONTHLY');\n// arts.12(2), 16(2): no non-permanent worker has a year-end reckoning.\nif (casual && cadence === 'MONTHLY') return monthly;\nif (casual) {\n\tconst worked = get(ctx, 'work.days', []).filter((day) => get(day, 'worked', false) === true).length;\n\tconst rate = Number(get(terms, 'rate.amount', 0));\n\tconst paidDays = unit === 'DAILY' && rate > 0 ? Number(get(ctx.subtotals, 'BASIC', 0)) / rate : 1;\n\tconst days = worked > 0 ? worked : Math.max(1, paidDays);\n\tconst perDay = current / days;\n\tif (perDay <= ctx.lookup.daily_ter_ceiling)\n\t\treturn round(bracket(perDay, ctx.lookup.ter_daily) * current * surcharge, ctx.lookup.whole_unit, 'HALF_UP');\n\treturn round(ladder(perDay * ctx.lookup.daily_taxable_share, ctx.lookup.annual_ladder) * days * surcharge, ctx.lookup.whole_unit, 'HALF_UP');\n}\nconst exit = get(employment, 'effective_range.to', null);\n// December reckons the year on its salary: an off-cycle run ahead of that salary is not the last period.\nconst december = payDate.slice(5, 7) === '12' && (get(ctx.run, 'kind', '') !== 'OFF_CYCLE' || before('ORDINARY_WAGES') > 0);\nconst last = december || (exit != null && exit <= periodEnd) || (leaving && subjectUntil <= periodEnd);\nif (!last) return monthly;\nconst ptkp = ctx.lookup.ptkp_amount[status];\nconst employedFrom = get(employment, 'service_started_on', get(employment, 'effective_range.from', yearStart));\nconst joined = employedFrom > yearStart ? employedFrom : yearStart;\nconst opening = arrived && subjectFrom > joined ? subjectFrom : joined;\nconst closing = [exit, leaving ? subjectUntil : null].reduce(\n\t(end, date) => (date != null && date < end ? date : end),\n\tpayDate\n);\nconst months = Math.min(\n\t12,\n\tMath.max(\n\t\t1,\n\t\t(Number(closing.slice(0, 4)) - Number(opening.slice(0, 4))) * 12 +\n\t\t\tNumber(closing.slice(5, 7)) -\n\t\t\tNumber(opening.slice(5, 7)) +\n\t\t\t1\n\t)\n);\nconst paid = (code) => {\n\tconst held = get(ctx.balances, 'statutory_contribution', {});\n\treturn Object.hasOwn(held, code) ? held[code] : 0;\n};\nconst annualGross =\n\tNumber(get(ctx.balances, 'ytd.ADDITIONAL_WAGES', 0)) +\n\tpaid('JKK.employer') +\n\tpaid('JKM.employer') +\n\tpaid('KESEHATAN.employer') +\n\t// the year's benefits in kind, as each month taxed them; this run's entry is already in `current`\n\tpaid('BENEFIT.employer') -\n\tNumber(get(ctx.posted, 'BENEFIT.employer', 0)) +\n\tcurrent;\nconst expense = Math.min(\n\tannualGross * ctx.lookup.employment_expense_share,\n\tctx.lookup.monthly_employment_expense_limit * months\n);\nconst contributions =\n\tpaid('JHT.employee') +\n\tpaid('JP.employee') +\n\tNumber(get(ctx.statutory, 'JHT.employee', 0)) +\n\tNumber(get(ctx.statutory, 'JP.employee', 0));\nconst ownDeductions = (Number(get(facts, 'dplk_employee_monthly', 0)) + Number(get(facts, 'zakat_monthly', 0))) * months;\nconst net = annualGross - expense - contributions - ownDeductions;\n// art.15(3): a part-year resident's net income is annualised and the tax taken back to the months.\n// PMK 168/2023 art.15(3) & Lampiran Contoh I.6: annualize on mid-year arrival, emigration, or DEATH; use actual months worked on mid-year exit.\nconst died = get(employment, 'ending.ground', get(facts, 'termination_cause', '')) === 'DEATH' && exit != null && exit.slice(0, 4) === taxYear;\nconst partYear = arrived || leaving || died;\nconst partMonths = partYear ? months : 12;\nconst taxable = Math.max(0, (partYear ? (net * 12) / partMonths : net) - ptkp);\nconst yearTax = ladder(round(taxable, ctx.lookup.thousand_units, 'DOWN'), ctx.lookup.annual_ladder);\nconst due = round((partYear ? (yearTax * partMonths) / 12 : yearTax) * surcharge, ctx.lookup.whole_unit, 'HALF_UP');\nconst withheld = paid('PPH21.employee');\n// art.21(1)–(2): the excess goes back, never the part the government bore.\nif (due >= withheld) return due - withheld;\nreturn -Math.min(withheld - due, withheld - paid('PPH21_DTP.employer'));\n",
+					"employee_amount": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst facts = get(employment, 'statutory_parameters', {});\nconst unit = get(terms, 'rate.unit', 'MONTHLY');\n// PMK 168/2023 art.1(11): paid only for the days, units or tasks worked.\nconst casual = ['DAILY', 'HOURLY'].includes(unit) ||\n\t['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', '')) ||\n\tget(employment, 'engagement', '') === 'PART_TIME';\nconst wages = Number(get(ctx.subtotals, 'ADDITIONAL_WAGES', 0));\nconst premiums =\n\tNumber(get(ctx.statutory, 'JKK.employer', 0)) +\n\tNumber(get(ctx.statutory, 'JKM.employer', 0)) +\n\tNumber(get(ctx.statutory, 'KESEHATAN.employer', 0)) +\n\tNumber(get(ctx.posted, 'BENEFIT.employer', 0));\n// art.5(3)(d)–(e) puts employer premiums in a permanent employee's income only.\nconst income = casual ? wages : wages + premiums;\nconst surcharge = get(facts, 'tax_id_validated', true) === false ? ctx.lookup.missing_tax_id_multiplier : 1;\nconst periodEnd = String(get(get(ctx.run, 'salary_coverage', {}), 'to', ctx.as_of));\n// balances close by pay date, so the tax year and its last period do too\nconst payDate = String(get(ctx.run, 'pay_date', ctx.as_of));\nconst taxYear = payDate.slice(0, 4);\nconst yearStart = taxYear + '-01-01';\nconst subjectFrom = String(get(facts, 'tax_subject_from', ''));\nconst subjectUntil = String(get(facts, 'tax_subject_until', ''));\nconst arrived = subjectFrom.slice(0, 4) === taxYear && subjectFrom.slice(5, 7) > '01';\nconst leaving = subjectUntil.slice(0, 4) === taxYear && subjectUntil.slice(5, 7) < '12';\n// art.9(4)–(5): PTKP stands as at 1 January, or the first of a new resident's arrival month.\nconst standingDate = arrived ? month_start(subjectFrom) : yearStart;\nconst standings = get(facts, 'ptkp_standings', []).filter((row) => get(row, 'as_of', '') === standingDate);\nif (standings.length > 1) throw 'Two PTKP standings on ' + standingDate + '.';\nconst standing = first(standings);\nconst marital = get(employment, 'payroll.marital_status', 'SINGLE');\nconst gender = get(employment, 'payroll.gender', '');\nconst husband = get(standing, 'husband_no_income_certified', get(employment, 'family', []).some((member) => member.relation === 'SPOUSE' && get(member, 'has_income', null) === false)) === true;\nconst marriedFemale = marital === 'MARRIED' && gender === 'FEMALE' && !husband;\nconst dependents = Math.min(\n\tMath.max(0, Math.trunc(Number(get(standing, 'ptkp_dependents_count', get(employment, 'family', []).filter((member) => member.relation !== 'SPOUSE' && get(member, 'has_income', null) !== true && (get(member, 'born_on', null) ?? '') <= standingDate).length)))),\n\tctx.lookup.maximum_dependants\n);\nconst status = marriedFemale ? 'TK/0' : (marital === 'MARRIED' ? 'K/' : 'TK/') + String(dependents);\nconst category = get(ctx.lookup.ptkp_ter_table, status, '1');\nconst table = category === '1' ? ctx.lookup.ter_1 : category === '2' ? ctx.lookup.ter_2 : ctx.lookup.ter_3;\nconst bears = get(terms, 'employer_bears_income_tax', false) === true;\nconst borneCounts = bears && ctx.lookup.employer_borne_tax_is_income;\nconst taxOn = (current) => {\n\t// PMK 168/2023 art.5(1): the month's gross is all its regular and irregular pay, so a month's runs are one month of income.\n\tconst heldMonth = get(ctx, 'balances.month', {});\n\tconst heldIn = (code) => {\n\t\tconst key = payDate.slice(0, 7) + '.' + code;\n\t\treturn Object.hasOwn(heldMonth, key) ? Number(heldMonth[key]) : 0;\n\t};\n\tconst coverage = ctx.run.salary_coverage;\n\tconst wholeMonth =\n\t\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\n\tconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\n\tconst before = (code) => (separate ? 0 : heldIn(code));\n\tconst monthGross =\n\t\tcurrent +\n\t\tbefore('ADDITIONAL_WAGES') +\n\t\t(casual ? 0 : before('JKK.employer') + before('JKM.employer') + before('KESEHATAN.employer')) +\n\t\t(ctx.lookup.employer_borne_tax_is_income ? before('PPH21_EMPLOYER_BORNE.employer') : 0);\n\tconst monthly =\n\t\tround(bracket(monthGross, table) * monthGross * surcharge, ctx.lookup.whole_unit, 'HALF_UP') - before('PPH21.employee');\n\tconst cadence = get(facts, 'pph21_payment_cadence', 'MONTHLY');\n\t// arts.12(2), 16(2): no non-permanent worker has a year-end reckoning.\n\tif (casual && cadence === 'MONTHLY') return monthly;\n\tif (casual) {\n\t\tconst worked = get(ctx, 'work.days', []).filter((day) => get(day, 'worked', false) === true).length;\n\t\tconst rate = Number(get(terms, 'rate.amount', 0));\n\t\tconst paidDays = unit === 'DAILY' && rate > 0 ? Number(get(ctx.subtotals, 'BASIC', 0)) / rate : 1;\n\t\tconst days = worked > 0 ? worked : Math.max(1, paidDays);\n\t\tconst perDay = current / days;\n\t\tif (perDay <= ctx.lookup.daily_ter_ceiling)\n\t\t\treturn round(bracket(perDay, ctx.lookup.ter_daily) * current * surcharge, ctx.lookup.whole_unit, 'HALF_UP');\n\t\treturn round(ladder(perDay * ctx.lookup.daily_taxable_share, ctx.lookup.annual_ladder) * days * surcharge, ctx.lookup.whole_unit, 'HALF_UP');\n\t}\n\tconst exit = get(employment, 'effective_range.to', null);\n\t// December reckons the year on its salary: an off-cycle run ahead of that salary is not the last period.\n\tconst december = payDate.slice(5, 7) === '12' && (get(ctx.run, 'kind', '') !== 'OFF_CYCLE' || before('ORDINARY_WAGES') > 0);\n\tconst last = december || (exit != null && exit <= periodEnd) || (leaving && subjectUntil <= periodEnd);\n\tif (!last) return monthly;\n\tconst ptkp = ctx.lookup.ptkp_amount[status];\n\tconst employedFrom = get(employment, 'service_started_on', get(employment, 'effective_range.from', yearStart));\n\tconst joined = employedFrom > yearStart ? employedFrom : yearStart;\n\tconst opening = arrived && subjectFrom > joined ? subjectFrom : joined;\n\tconst closing = [exit, leaving ? subjectUntil : null].reduce(\n\t\t(end, date) => (date != null && date < end ? date : end),\n\t\tpayDate\n\t);\n\tconst months = Math.min(\n\t\t12,\n\t\tMath.max(\n\t\t\t1,\n\t\t\t(Number(closing.slice(0, 4)) - Number(opening.slice(0, 4))) * 12 +\n\t\t\t\tNumber(closing.slice(5, 7)) -\n\t\t\t\tNumber(opening.slice(5, 7)) +\n\t\t\t\t1\n\t\t)\n\t);\n\tconst paid = (code) => {\n\t\tconst held = get(ctx.balances, 'statutory_contribution', {});\n\t\treturn Object.hasOwn(held, code) ? held[code] : 0;\n\t};\n\tconst annualGross =\n\t\tNumber(get(ctx.balances, 'ytd.ADDITIONAL_WAGES', 0)) +\n\t\tpaid('JKK.employer') +\n\t\tpaid('JKM.employer') +\n\t\tpaid('KESEHATAN.employer') +\n\t\t// the year's benefits in kind, as each month taxed them; this run's entry is already in `current`\n\t\tpaid('BENEFIT.employer') -\n\t\tNumber(get(ctx.posted, 'BENEFIT.employer', 0)) +\n\t\t(ctx.lookup.employer_borne_tax_is_income ? paid('PPH21_EMPLOYER_BORNE.employer') : 0) -\n\t\t// arts.5(1), 8(2)(a): what the person was paid before as a non-employee or a trainee was taxed by itself and is no pay of the post\n\t\tpaid('PPH21_BUKAN_PEGAWAI_INCOME.employer') +\n\t\tcurrent;\n\tconst expense = Math.min(\n\t\tannualGross * ctx.lookup.employment_expense_share,\n\t\tctx.lookup.monthly_employment_expense_limit * months\n\t);\n\tconst contributions =\n\t\tpaid('JHT.employee') +\n\t\tpaid('JP.employee') +\n\t\tNumber(get(ctx.statutory, 'JHT.employee', 0)) +\n\t\tNumber(get(ctx.statutory, 'JP.employee', 0));\n\tconst ownDeductions = (Number(get(facts, 'dplk_employee_monthly', 0)) + Number(get(facts, 'zakat_monthly', 0))) * months;\n\tconst net = annualGross - expense - contributions - ownDeductions;\n\t// art.15(3): a part-year resident's net income is annualised and the tax taken back to the months.\n\t// PMK 168/2023 art.15(3) & Lampiran Contoh I.6: annualize on mid-year arrival, emigration, or DEATH; use actual months worked on mid-year exit.\n\tconst died = get(employment, 'ending.ground', '') === 'DEATH' && exit != null && exit.slice(0, 4) === taxYear;\n\tconst partYear = arrived || leaving || died;\n\tconst partMonths = partYear ? months : 12;\n\tconst taxable = Math.max(0, (partYear ? (net * 12) / partMonths : net) - ptkp);\n\tconst yearTax = ladder(round(taxable, ctx.lookup.thousand_units, 'DOWN'), ctx.lookup.annual_ladder);\n\tconst due = round((partYear ? (yearTax * partMonths) / 12 : yearTax) * surcharge, ctx.lookup.whole_unit, 'HALF_UP');\n\tconst withheld = paid('PPH21.employee');\n\t// art.21(1)–(2): the excess goes back, never the part the government bore.\n\tif (due >= withheld) return due - withheld;\n\treturn -Math.min(withheld - due, withheld - paid('PPH21_DTP.employer'));\n};\nif (!borneCounts) return taxOn(income);\n// UU PPh art.4(1)(a); PMK 168/2023 art.5(2) and Lampiran I.4: tax the employer bears is income of the worker, so it is taxed too.\nconst items = get(ctx.run, 'kind', '') === 'OFF_CYCLE'\n\t? 0\n\t: sum(get(terms, 'employee_borne_tax_items', []).map((code) => Number(get(terms, 'allowances.' + code + '.amount', 0))));\nconst borneOn = (gross) => {\n\tconst tax = taxOn(gross);\n\treturn tax - (gross > 0 ? round((tax * Math.min(items, gross)) / gross, ctx.lookup.whole_unit, 'HALF_UP') : 0);\n};\n// each round taxes what the last one added; under rates of at most 35% sixty settle it to the rupiah\nlet borne = 0;\nfor (let step = 0; step < 60; step += 1) borne = borneOn(income + borne);\nreturn taxOn(income + borne);",
 					"employer_amount": "return 0;",
 					"references": [
 						{
@@ -4169,6 +4184,7 @@
 				},
 				"PPH21_DTP": {
 					"kind": "TAX",
+					"assessed": "PAID",
 					"depends_on": ["PPH21", "JKK", "JKM", "KESEHATAN"],
 					"subtotal": "NET",
 					"lookup": {
@@ -4329,6 +4345,7 @@
 				},
 				"PPH21_FINAL_SEVERANCE": {
 					"kind": "TAX",
+					"assessed": "PAID",
 					"depends_on": [],
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
@@ -4353,8 +4370,8 @@
 						],
 						"below_zero": "REFUND"
 					},
-					"eligibility": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst facts = get(employment, 'statutory_parameters', {});\nif (['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nif (!['CITIZEN', 'RESIDENT_FOREIGNER'].includes(get(terms, 'residency_status', ''))) return false;\nif (ctx.subtotals.SEVERANCE === ctx.subtotals.ADDITIONAL_WAGES) return false;\nconst year = Number(String(get(ctx.run, 'pay_date', ctx.as_of)).slice(0, 4));\nconst years = get(ctx, 'balances.years', {});\nconst paidBefore = Object.keys(years).some((key) => Number(key) < year && Number(get(years[key], 'SEVERANCE', 0)) > Number(get(years[key], 'ADDITIONAL_WAGES', 0)));\n// PP 68/2009 arts.2(2), 5, 6: the year of the first payment decides final or not. With none paid in an earlier year, this payment is the first.\nconst firstYear = get(facts, 'severance_tax_history.first_payment_year', paidBefore ? null : year);\nif (firstYear == null) throw 'Record severance_tax_history.first_payment_year: part of this benefit was paid in an earlier year.';\nif (firstYear < year - 1) return false;\nreturn firstYear <= year;\n",
-					"employee_amount": "// PP 68/2009: the ladder falls on the benefit paid, so one month's runs are one payment: what an earlier run of this month paid is in the balance.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.from)).slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\n// PP 68/2009 arts.2(2), 6: the first two calendar years are one benefit. What each earlier year paid stays on the balance.\nconst years = get(ctx, 'balances.years', {});\nconst firstYear = String(get(ctx.subject.employment, 'statutory_parameters.severance_tax_history.first_payment_year', ''));\nconst held = (code) => sum(Object.keys(years).filter((key) => key >= firstYear && key <= paidMonth.slice(0, 4)).map((key) => (Object.hasOwn(years[key], code) ? Number(years[key][code]) : 0)));\nconst earlier = (code) => held(code) - heldIn(code);\nconst base = Math.max(0, ctx.subtotals.SEVERANCE + before('SEVERANCE') - ctx.subtotals.ADDITIONAL_WAGES - before('ADDITIONAL_WAGES') + earlier('SEVERANCE') - earlier('ADDITIONAL_WAGES'));\nreturn round(ladder(base, ctx.lookup.ladder), ctx.lookup.whole_unit, 'HALF_UP') - before('PPH21_FINAL_SEVERANCE.employee') - earlier('PPH21_FINAL_SEVERANCE.employee');\n",
+					"eligibility": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst facts = get(employment, 'statutory_parameters', {});\nif (['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nif (!['CITIZEN', 'RESIDENT_FOREIGNER'].includes(get(terms, 'residency_status', ''))) return false;\nif (ctx.subtotals.SEVERANCE === ctx.subtotals.ADDITIONAL_WAGES) return false;\nconst year = Number(String(get(ctx.run, 'pay_date', ctx.as_of)).slice(0, 4));\nconst years = get(ctx, 'balances.years', {});\n// PP 68/2009 arts.2(2), 5, 6: the year of the first payment decides final or not: the one recorded, or the first this employment paid it in.\nconst began = String(get(employment, 'employment_started_on', employment.effective_range.from)).slice(0, 4);\nconst paidIn = Object.keys(years).filter((key) => key >= began && Number(get(years[key], 'SEVERANCE', 0)) > Number(get(years[key], 'ADDITIONAL_WAGES', 0))).map(Number);\nconst firstYear = get(facts, 'severance_tax_history.first_payment_year', Math.min(year, ...paidIn));\nreturn firstYear >= year - 1 && firstYear <= year;\n",
+					"employee_amount": "// PP 68/2009: the ladder falls on the benefit paid, so one month's runs are one payment: what an earlier run of this month paid is in the balance.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.from)).slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\n// PP 68/2009 arts.2(2), 6: the first two calendar years are one benefit. What each earlier year paid stays on the balance.\nconst years = get(ctx, 'balances.years', {});\nconst firstYear = String(get(ctx.subject.employment, 'statutory_parameters.severance_tax_history.first_payment_year', get(ctx.subject.employment, 'employment_started_on', ctx.subject.employment.effective_range.from))).slice(0, 4);\nconst held = (code) => sum(Object.keys(years).filter((key) => key >= firstYear && key <= paidMonth.slice(0, 4)).map((key) => (Object.hasOwn(years[key], code) ? Number(years[key][code]) : 0)));\nconst earlier = (code) => held(code) - heldIn(code);\nconst base = Math.max(0, ctx.subtotals.SEVERANCE + before('SEVERANCE') - ctx.subtotals.ADDITIONAL_WAGES - before('ADDITIONAL_WAGES') + earlier('SEVERANCE') - earlier('ADDITIONAL_WAGES'));\nreturn round(ladder(base, ctx.lookup.ladder), ctx.lookup.whole_unit, 'HALF_UP') - before('PPH21_FINAL_SEVERANCE.employee') - earlier('PPH21_FINAL_SEVERANCE.employee');\n",
 					"employer_amount": "return 0;",
 					"references": [
 						{
@@ -4377,6 +4394,7 @@
 				},
 				"PPH21_FINAL_PENSION": {
 					"kind": "TAX",
+					"assessed": "PAID",
 					"depends_on": [],
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
@@ -4393,8 +4411,8 @@
 						],
 						"below_zero": "REFUND"
 					},
-					"eligibility": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst facts = get(employment, 'statutory_parameters', {});\nif (['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nif (!['CITIZEN', 'RESIDENT_FOREIGNER'].includes(get(terms, 'residency_status', ''))) return false;\nif (ctx.subtotals.PENSION_BENEFIT === ctx.subtotals.SEVERANCE) return false;\nconst year = Number(String(get(ctx.run, 'pay_date', ctx.as_of)).slice(0, 4));\nconst years = get(ctx, 'balances.years', {});\nconst paidBefore = Object.keys(years).some((key) => Number(key) < year && Number(get(years[key], 'PENSION_BENEFIT', 0)) > Number(get(years[key], 'SEVERANCE', 0)));\n// PP 68/2009 arts.2(2), 5, 6: the year of the first payment decides final or not. With none paid in an earlier year, this payment is the first.\nconst firstYear = get(facts, 'pension_tax_history.first_payment_year', paidBefore ? null : year);\nif (firstYear == null) throw 'Record pension_tax_history.first_payment_year: part of this benefit was paid in an earlier year.';\nif (firstYear < year - 1) return false;\nreturn firstYear <= year;\n",
-					"employee_amount": "// PP 68/2009: the ladder falls on the benefit paid, so one month's runs are one payment: what an earlier run of this month paid is in the balance.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.from)).slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\n// PP 68/2009 arts.2(2), 6: the first two calendar years are one benefit. What each earlier year paid stays on the balance.\nconst years = get(ctx, 'balances.years', {});\nconst firstYear = String(get(ctx.subject.employment, 'statutory_parameters.pension_tax_history.first_payment_year', ''));\nconst held = (code) => sum(Object.keys(years).filter((key) => key >= firstYear && key <= paidMonth.slice(0, 4)).map((key) => (Object.hasOwn(years[key], code) ? Number(years[key][code]) : 0)));\nconst earlier = (code) => held(code) - heldIn(code);\nconst base = Math.max(0, ctx.subtotals.PENSION_BENEFIT + before('PENSION_BENEFIT') - ctx.subtotals.SEVERANCE - before('SEVERANCE') + earlier('PENSION_BENEFIT') - earlier('SEVERANCE'));\nreturn round(ladder(base, ctx.lookup.ladder), ctx.lookup.whole_unit, 'HALF_UP') - before('PPH21_FINAL_PENSION.employee') - earlier('PPH21_FINAL_PENSION.employee');\n",
+					"eligibility": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst facts = get(employment, 'statutory_parameters', {});\nif (['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nif (!['CITIZEN', 'RESIDENT_FOREIGNER'].includes(get(terms, 'residency_status', ''))) return false;\nif (ctx.subtotals.PENSION_BENEFIT === ctx.subtotals.SEVERANCE) return false;\nconst year = Number(String(get(ctx.run, 'pay_date', ctx.as_of)).slice(0, 4));\nconst years = get(ctx, 'balances.years', {});\n// PP 68/2009 arts.2(2), 5, 6: the year of the first payment decides final or not: the one recorded, or the first this employment paid it in.\nconst began = String(get(employment, 'employment_started_on', employment.effective_range.from)).slice(0, 4);\nconst paidIn = Object.keys(years).filter((key) => key >= began && Number(get(years[key], 'PENSION_BENEFIT', 0)) > Number(get(years[key], 'SEVERANCE', 0))).map(Number);\nconst firstYear = get(facts, 'pension_tax_history.first_payment_year', Math.min(year, ...paidIn));\nreturn firstYear >= year - 1 && firstYear <= year;\n",
+					"employee_amount": "// PP 68/2009: the ladder falls on the benefit paid, so one month's runs are one payment: what an earlier run of this month paid is in the balance.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.from)).slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\n// PP 68/2009 arts.2(2), 6: the first two calendar years are one benefit. What each earlier year paid stays on the balance.\nconst years = get(ctx, 'balances.years', {});\nconst firstYear = String(get(ctx.subject.employment, 'statutory_parameters.pension_tax_history.first_payment_year', get(ctx.subject.employment, 'employment_started_on', ctx.subject.employment.effective_range.from))).slice(0, 4);\nconst held = (code) => sum(Object.keys(years).filter((key) => key >= firstYear && key <= paidMonth.slice(0, 4)).map((key) => (Object.hasOwn(years[key], code) ? Number(years[key][code]) : 0)));\nconst earlier = (code) => held(code) - heldIn(code);\nconst base = Math.max(0, ctx.subtotals.PENSION_BENEFIT + before('PENSION_BENEFIT') - ctx.subtotals.SEVERANCE - before('SEVERANCE') + earlier('PENSION_BENEFIT') - earlier('SEVERANCE'));\nreturn round(ladder(base, ctx.lookup.ladder), ctx.lookup.whole_unit, 'HALF_UP') - before('PPH21_FINAL_PENSION.employee') - earlier('PPH21_FINAL_PENSION.employee');\n",
 					"employer_amount": "return 0;",
 					"references": [
 						{
@@ -4417,6 +4435,7 @@
 				},
 				"PPH21_BUKAN_PEGAWAI": {
 					"kind": "TAX",
+					"assessed": "PAID",
 					"depends_on": [],
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
@@ -4425,7 +4444,7 @@
 						"below_zero": "REFUND"
 					},
 					"eligibility": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nif (!['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nif (!['CITIZEN', 'RESIDENT_FOREIGNER'].includes(get(terms, 'residency_status', ''))) return false;\nreturn ctx.subtotals.ADDITIONAL_WAGES !== 0;",
-					"employee_amount": "// PMK 168/2023 arts.12(3), 12(6), 16(3)–(4): each payment is taxed by itself at the yearly rates, on half of it for a non-employee and on the whole of it for a trainee.\nconst employment = ctx.subject.employment;\nconst surcharge = get(employment, 'statutory_parameters.tax_id_validated', true) === false ? ctx.lookup.missing_tax_id_multiplier : 1;\nconst share = ['INTERN', 'APPRENTICE'].includes(employment.engagement) ? 1 : ctx.lookup.taxable_income_share;\nreturn round(ladder(Math.max(0, Number(ctx.subtotals.ADDITIONAL_WAGES)) * share, ctx.lookup.annual_ladder) * surcharge, ctx.lookup.whole_unit, 'HALF_UP');",
+					"employee_amount": "// PMK 168/2023 arts.12(3), 12(6), 16(3)–(4): each payment is taxed by itself at the yearly rates, on half of it for a non-employee and on the whole of it for a trainee.\nconst employment = ctx.subject.employment;\nconst surcharge = get(employment, 'statutory_parameters.tax_id_validated', true) === false ? ctx.lookup.missing_tax_id_multiplier : 1;\nconst share = ['INTERN', 'APPRENTICE'].includes(employment.engagement) ? 1 : ctx.lookup.taxable_income_share;\nconst income = Number(ctx.subtotals.ADDITIONAL_WAGES);\nconst taxOn = (gross) => round(ladder(Math.max(0, gross) * share, ctx.lookup.annual_ladder) * surcharge, ctx.lookup.whole_unit, 'HALF_UP');\nconst terms = get(employment, 'terms', {});\nconst borneCounts = get(terms, 'employer_bears_income_tax', false) === true && ctx.lookup.employer_borne_tax_is_income;\nif (!borneCounts) return taxOn(income);\n// UU PPh art.4(1)(a); PMK 168/2023 art.5(2): tax the employer bears is income of the worker, so it is taxed too.\nconst items = get(ctx.run, 'kind', '') === 'OFF_CYCLE'\n\t? 0\n\t: sum(get(terms, 'employee_borne_tax_items', []).map((code) => Number(get(terms, 'allowances.' + code + '.amount', 0))));\nconst borneOn = (gross) => {\n\tconst tax = taxOn(gross);\n\treturn tax - (gross > 0 ? round((tax * Math.min(items, gross)) / gross, ctx.lookup.whole_unit, 'HALF_UP') : 0);\n};\n// each round taxes what the last one added; under rates of at most 35% sixty settle it to the rupiah\nlet borne = 0;\nfor (let step = 0; step < 60; step += 1) borne = borneOn(income + borne);\nreturn taxOn(income + borne);",
 					"employer_amount": "return 0;",
 					"references": [
 						{
@@ -4460,8 +4479,30 @@
 					"balance_window": "MONTH",
 					"description": "Income tax on what is paid to an individual who is not an employee: the yearly rates on 50% of each payment to a consultant or another payee, and on the whole of each payment to an intern or apprentice, with no personal allowance; 20% more without a valid tax number (PMK 168/2023 arts.12 and 16)."
 				},
+				"PPH21_BUKAN_PEGAWAI_INCOME": {
+					"lookup": {},
+					"references": [
+						{
+							"title": "PMK 168/2023",
+							"locator": "art.5(1); art.8(2)(a), (5)",
+							"url": "https://perpajakan.ddtc.co.id/sumber-hukum/peraturan-pusat/peraturan-menteri-keuangan-168-tahun-2023",
+							"quote": "A permanent employee's year counts the income received as a permanent employee; a non-employee's fee and a trainee's allowance are income of another kind, each taxed by itself.",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"kind": "TAX",
+					"assessed": "PAID",
+					"depends_on": ["JKK", "JKM", "KESEHATAN", "PPH21_EMPLOYER_BORNE"],
+					"subtotal": "NET",
+					"eligibility": "return ['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE'].includes(ctx.subject.employment.engagement);",
+					"employee_amount": "return 0;",
+					"employer_amount": "const held = (code) => Number(get(ctx.statutory, code + '.employer', 0));\nreturn Number(ctx.subtotals.ADDITIONAL_WAGES) + held('JKK') + held('JKM') + held('KESEHATAN') + (ctx.lookup.employer_borne_tax_is_income ? held('PPH21_EMPLOYER_BORNE') : 0);",
+					"balance_window": "YEAR",
+					"description": "A record of what a consultant, payee, intern or apprentice was paid in the year, so that the December tax of one who becomes an employee leaves it out. It deducts nothing and pays nothing."
+				},
 				"PPH26": {
 					"kind": "TAX",
+					"assessed": "PAID",
 					"depends_on": [],
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
@@ -4469,7 +4510,7 @@
 						"ordinary_rate": 0.2
 					},
 					"eligibility": "return get(get(ctx.subject.employment, 'terms', {}), 'residency_status', '') === 'NON_RESIDENT' &&\n\tctx.subtotals.GROSS !== 0;",
-					"employee_amount": "const facts = get(ctx.subject.employment, 'statutory_parameters', {});\nconst rate = Number(get(facts, 'pph26_treaty_rate', ctx.lookup.ordinary_rate));\nreturn round(ctx.subtotals.GROSS * rate, ctx.lookup.whole_unit, 'HALF_UP');",
+					"employee_amount": "const facts = get(ctx.subject.employment, 'statutory_parameters', {});\nconst rate = Number(get(facts, 'pph26_treaty_rate', ctx.lookup.ordinary_rate));\nconst income = Number(ctx.subtotals.GROSS);\nconst taxOn = (gross) => round(gross * rate, ctx.lookup.whole_unit, 'HALF_UP');\nconst terms = get(ctx.subject.employment, 'terms', {});\nconst borneCounts = get(terms, 'employer_bears_income_tax', false) === true && ctx.lookup.employer_borne_tax_is_income;\nif (!borneCounts) return taxOn(income);\n// UU PPh art.4(1)(a); PMK 168/2023 art.5(2): tax the employer bears is income of the worker, so it is taxed too.\nconst items = get(ctx.run, 'kind', '') === 'OFF_CYCLE'\n\t? 0\n\t: sum(get(terms, 'employee_borne_tax_items', []).map((code) => Number(get(terms, 'allowances.' + code + '.amount', 0))));\nconst borneOn = (gross) => {\n\tconst tax = taxOn(gross);\n\treturn tax - (gross > 0 ? round((tax * Math.min(items, gross)) / gross, ctx.lookup.whole_unit, 'HALF_UP') : 0);\n};\n// each round taxes what the last one added; under rates of at most 35% sixty settle it to the rupiah\nlet borne = 0;\nfor (let step = 0; step < 60; step += 1) borne = borneOn(income + borne);\nreturn taxOn(income + borne);",
 					"employer_amount": "return 0;",
 					"references": [
 						{
@@ -4522,14 +4563,15 @@
 				},
 				"PPH21_BENEFIT_NONFINAL": {
 					"kind": "TAX",
-					"depends_on": ["PPH21", "PPH21_BUKAN_PEGAWAI", "PPH26"],
+					"assessed": "PAID",
+					"depends_on": [],
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
 					"lookup": {
 						"below_zero": "REFUND"
 					},
-					"eligibility": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst facts = get(employment, 'statutory_parameters', {});\nif (['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nif (!['CITIZEN', 'RESIDENT_FOREIGNER'].includes(get(terms, 'residency_status', ''))) return false;\nconst severance = Number(get(facts, 'severance_tax_history.first_payment_year', 0));\nconst pension = Number(get(facts, 'pension_tax_history.first_payment_year', 0));\nconst firstYear = Math.max(severance, pension);\nconst year = Number(String(get(ctx.run, 'pay_date', ctx.as_of)).slice(0, 4));\nconst other = Number(get(ctx.statutory, 'PPH21.employee', 0)) +\n\tNumber(get(ctx.statutory, 'PPH21_BUKAN_PEGAWAI.employee', 0)) +\n\tNumber(get(ctx.statutory, 'PPH26.employee', 0));\nif (!(firstYear > 0)) return false;\nif (!(firstYear < year - 1)) return false;\nif (other !== 0) return false;\nreturn ctx.subtotals.PENSION_BENEFIT !== ctx.subtotals.ADDITIONAL_WAGES;",
-					"employee_amount": "// PMK 16/PMK.03/2010 art.5: the ladder falls on the instalment paid, so one month's runs are one payment: what an earlier run of this month paid is in the balance.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.from)).slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\nconst base = Math.max(0, ctx.subtotals.PENSION_BENEFIT + before('PENSION_BENEFIT') - ctx.subtotals.ADDITIONAL_WAGES - before('ADDITIONAL_WAGES'));\nconst facts = get(ctx.subject.employment, 'statutory_parameters', {});\nconst surcharge = get(facts, 'tax_id_validated', true) === false ? ctx.lookup.missing_tax_id_multiplier : 1;\nreturn round(ladder(base, ctx.lookup.annual_ladder) * surcharge, ctx.lookup.whole_unit, 'HALF_UP') - before('PPH21_BENEFIT_NONFINAL.employee');",
+					"eligibility": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst facts = get(employment, 'statutory_parameters', {});\nif (['CONSULTANT', 'PAYEE'].includes(employment.engagement)) return false;\nif (!['CITIZEN', 'RESIDENT_FOREIGNER'].includes(get(terms, 'residency_status', ''))) return false;\nconst year = Number(String(get(ctx.run, 'pay_date', ctx.as_of)).slice(0, 4));\nconst years = get(ctx, 'balances.years', {});\nconst began = String(get(employment, 'employment_started_on', employment.effective_range.from)).slice(0, 4);\n// the year each benefit was first paid in: the one recorded, or the first this employment paid it in\nconst first_paid = (history, code, below) =>\n\tget(facts, history + '.first_payment_year', Math.min(year, ...Object.keys(years).filter((key) => key >= began && Number(get(years[key], code, 0)) > Number(get(years[key], below, 0))).map(Number)));\nconst severance = ctx.subtotals.SEVERANCE !== ctx.subtotals.ADDITIONAL_WAGES && first_paid('severance_tax_history', 'SEVERANCE', 'ADDITIONAL_WAGES') < year - 1;\nconst pension = ctx.subtotals.PENSION_BENEFIT !== ctx.subtotals.SEVERANCE && first_paid('pension_tax_history', 'PENSION_BENEFIT', 'SEVERANCE') < year - 1;\nreturn severance || pension;",
+					"employee_amount": "// PMK 16/PMK.03/2010 art.5: one month's runs are one payment: what an earlier run of this month paid is in the balance.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.from)).slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\n// art.5(1): the rates fall on all of it paid in the calendar year\nconst year = get(ctx, 'balances.years.' + paidMonth.slice(0, 4), {});\nconst earlier = (code) => (Object.hasOwn(year, code) ? Number(year[code]) : 0) - heldIn(code);\nconst base = Math.max(0, ctx.subtotals.PENSION_BENEFIT + before('PENSION_BENEFIT') + earlier('PENSION_BENEFIT') - ctx.subtotals.ADDITIONAL_WAGES - before('ADDITIONAL_WAGES') - earlier('ADDITIONAL_WAGES'));\nconst facts = get(ctx.subject.employment, 'statutory_parameters', {});\nconst surcharge = get(facts, 'tax_id_validated', true) === false ? ctx.lookup.missing_tax_id_multiplier : 1;\nreturn round(ladder(base, ctx.lookup.annual_ladder) * surcharge, ctx.lookup.whole_unit, 'HALF_UP') - before('PPH21_BENEFIT_NONFINAL.employee') - earlier('PPH21_BENEFIT_NONFINAL.employee');",
 					"employer_amount": "return 0;",
 					"references": [
 						{
@@ -4552,15 +4594,16 @@
 				},
 				"PPH21_EMPLOYER_BORNE": {
 					"kind": "TAX",
-					"depends_on": ["PPH21", "PPH21_DTP", "JKK", "JKM", "KESEHATAN", "PPH21_BUKAN_PEGAWAI"],
+					"assessed": "PAID",
+					"depends_on": ["PPH21", "JKK", "JKM", "KESEHATAN", "PPH21_BUKAN_PEGAWAI", "PPH26"],
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
 					"lookup": {
 						"below_zero": "REFUND"
 					},
-					"eligibility": "if (get(ctx.subject.employment, 'terms.employer_bears_income_tax', false) !== true) return false;\nreturn Number(get(ctx.statutory, 'PPH21.employee', 0)) + Number(get(ctx.statutory, 'PPH21_DTP.employee', 0)) + Number(get(ctx.statutory, 'PPH21_BUKAN_PEGAWAI.employee', 0)) !== 0;",
-					"employee_amount": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst tax = Number(get(ctx.statutory, 'PPH21.employee', 0)) + Number(get(ctx.statutory, 'PPH21_DTP.employee', 0)) + Number(get(ctx.statutory, 'PPH21_BUKAN_PEGAWAI.employee', 0));\nconst casual = ['DAILY', 'HOURLY'].includes(get(terms, 'rate.unit', 'MONTHLY')) ||\n\t['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', '')) ||\n\t!['EMPLOYEE', 'CONTRACTOR'].includes(get(employment, 'engagement', ''));\nconst premiums =\n\tNumber(get(ctx.statutory, 'JKK.employer', 0)) +\n\tNumber(get(ctx.statutory, 'JKM.employer', 0)) +\n\tNumber(get(ctx.statutory, 'KESEHATAN.employer', 0)) +\n\tNumber(get(ctx.posted, 'BENEFIT.employer', 0));\n// PMK 168/2023 art.5(3)(d)–(e): a permanent employee's income carries the employer premiums.\nconst income = Number(get(ctx.subtotals, 'ADDITIONAL_WAGES', 0)) + (casual ? 0 : premiums);\nconst items = get(ctx.run, 'kind', '') === 'OFF_CYCLE'\n\t? 0\n\t: sum(get(terms, 'employee_borne_tax_items', []).map((code) => Number(get(terms, 'allowances.' + code + '.amount', 0))));\nconst own = income > 0 ? round((tax * Math.min(items, income)) / income, ctx.lookup.whole_unit, 'HALF_UP') : 0;\nreturn own - tax;",
-					"employer_amount": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\nconst tax = Number(get(ctx.statutory, 'PPH21.employee', 0)) + Number(get(ctx.statutory, 'PPH21_DTP.employee', 0)) + Number(get(ctx.statutory, 'PPH21_BUKAN_PEGAWAI.employee', 0));\nconst casual = ['DAILY', 'HOURLY'].includes(get(terms, 'rate.unit', 'MONTHLY')) ||\n\t['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', '')) ||\n\t!['EMPLOYEE', 'CONTRACTOR'].includes(get(employment, 'engagement', ''));\nconst premiums =\n\tNumber(get(ctx.statutory, 'JKK.employer', 0)) +\n\tNumber(get(ctx.statutory, 'JKM.employer', 0)) +\n\tNumber(get(ctx.statutory, 'KESEHATAN.employer', 0)) +\n\tNumber(get(ctx.posted, 'BENEFIT.employer', 0));\n// PMK 168/2023 art.5(3)(d)–(e): a permanent employee's income carries the employer premiums.\nconst income = Number(get(ctx.subtotals, 'ADDITIONAL_WAGES', 0)) + (casual ? 0 : premiums);\nconst items = get(ctx.run, 'kind', '') === 'OFF_CYCLE'\n\t? 0\n\t: sum(get(terms, 'employee_borne_tax_items', []).map((code) => Number(get(terms, 'allowances.' + code + '.amount', 0))));\nconst own = income > 0 ? round((tax * Math.min(items, income)) / income, ctx.lookup.whole_unit, 'HALF_UP') : 0;\n// Allow employer to recover December over-withheld PPh 21 that employer bore during the year.\nreturn tax - own;",
+					"eligibility": "if (get(ctx.subject.employment, 'terms.employer_bears_income_tax', false) !== true) return false;\nreturn Number(get(ctx.statutory, 'PPH21.employee', 0)) + Number(get(ctx.statutory, 'PPH21_BUKAN_PEGAWAI.employee', 0)) + Number(get(ctx.statutory, 'PPH26.employee', 0)) !== 0;",
+					"employee_amount": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\n// PMK 105/2025 art.5(1): what the government bears (PPH21_DTP) is the worker's in cash also where the employer bears the tax.\nconst tax = Number(get(ctx.statutory, 'PPH21.employee', 0)) + Number(get(ctx.statutory, 'PPH21_BUKAN_PEGAWAI.employee', 0)) + Number(get(ctx.statutory, 'PPH26.employee', 0));\nconst casual = ['DAILY', 'HOURLY'].includes(get(terms, 'rate.unit', 'MONTHLY')) ||\n\t['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', '')) ||\n\t!['EMPLOYEE', 'CONTRACTOR'].includes(get(employment, 'engagement', ''));\nconst premiums =\n\tNumber(get(ctx.statutory, 'JKK.employer', 0)) +\n\tNumber(get(ctx.statutory, 'JKM.employer', 0)) +\n\tNumber(get(ctx.statutory, 'KESEHATAN.employer', 0)) +\n\tNumber(get(ctx.posted, 'BENEFIT.employer', 0));\n// PMK 168/2023 art.5(3)(d)–(e): a permanent employee's income carries the employer premiums; a non-resident's is the whole gross.\nconst income = Number(get(ctx.statutory, 'PPH26.employee', 0)) === 0\n\t? Number(get(ctx.subtotals, 'ADDITIONAL_WAGES', 0)) + (casual ? 0 : premiums)\n\t: Number(get(ctx.subtotals, 'GROSS', 0));\nconst items = get(ctx.run, 'kind', '') === 'OFF_CYCLE'\n\t? 0\n\t: sum(get(terms, 'employee_borne_tax_items', []).map((code) => Number(get(terms, 'allowances.' + code + '.amount', 0))));\nconst borneOn = (gross) => tax - (gross > 0 ? round((tax * Math.min(items, gross)) / gross, ctx.lookup.whole_unit, 'HALF_UP') : 0);\nlet borne = borneOn(income);\n// the tax borne is income too, as the tax rows count it\nif (ctx.lookup.employer_borne_tax_is_income) for (let step = 0; step < 60; step += 1) borne = borneOn(income + borne);\nreturn -borne;",
+					"employer_amount": "const employment = ctx.subject.employment;\nconst terms = get(employment, 'terms', {});\n// PMK 105/2025 art.5(1): what the government bears (PPH21_DTP) is the worker's in cash also where the employer bears the tax.\nconst tax = Number(get(ctx.statutory, 'PPH21.employee', 0)) + Number(get(ctx.statutory, 'PPH21_BUKAN_PEGAWAI.employee', 0)) + Number(get(ctx.statutory, 'PPH26.employee', 0));\nconst casual = ['DAILY', 'HOURLY'].includes(get(terms, 'rate.unit', 'MONTHLY')) ||\n\t['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', '')) ||\n\t!['EMPLOYEE', 'CONTRACTOR'].includes(get(employment, 'engagement', ''));\nconst premiums =\n\tNumber(get(ctx.statutory, 'JKK.employer', 0)) +\n\tNumber(get(ctx.statutory, 'JKM.employer', 0)) +\n\tNumber(get(ctx.statutory, 'KESEHATAN.employer', 0)) +\n\tNumber(get(ctx.posted, 'BENEFIT.employer', 0));\n// PMK 168/2023 art.5(3)(d)–(e): a permanent employee's income carries the employer premiums; a non-resident's is the whole gross.\nconst income = Number(get(ctx.statutory, 'PPH26.employee', 0)) === 0\n\t? Number(get(ctx.subtotals, 'ADDITIONAL_WAGES', 0)) + (casual ? 0 : premiums)\n\t: Number(get(ctx.subtotals, 'GROSS', 0));\nconst items = get(ctx.run, 'kind', '') === 'OFF_CYCLE'\n\t? 0\n\t: sum(get(terms, 'employee_borne_tax_items', []).map((code) => Number(get(terms, 'allowances.' + code + '.amount', 0))));\nconst borneOn = (gross) => tax - (gross > 0 ? round((tax * Math.min(items, gross)) / gross, ctx.lookup.whole_unit, 'HALF_UP') : 0);\nlet borne = borneOn(income);\n// the tax borne is income too, as the tax rows count it\nif (ctx.lookup.employer_borne_tax_is_income) for (let step = 0; step < 60; step += 1) borne = borneOn(income + borne);\n// December's excess of the tax the employer bore during the year goes back to the employer.\nreturn borne;",
 					"references": [
 						{
 							"title": "UU 7/1983 on Income Tax as amended by UU 7/2021 (HPP); PMK 168/2023",
@@ -4568,10 +4611,24 @@
 							"url": "https://perpajakan.ddtc.co.id/sumber-hukum/peraturan-pusat/undang-undang-7-tahun-2021",
 							"quote": "The employer withholds and pays PPh 21 on employment income; the employment agreement decides who bears it.",
 							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "PMK 168/2023, Lampiran I.4",
+							"locator": "art.5(2); Lampiran I.4",
+							"url": "https://perpajakan.ddtc.co.id/sumber-hukum/peraturan-pusat/peraturan-menteri-keuangan-168-tahun-2023",
+							"quote": "Tax on a salary of Rp51,827,997 borne in full by the employer is a benefit in kind of the employee and itself taxed: the gross becomes Rp65,605,059 and the tax, at 21%, Rp13,777,062.",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "PMK 105/2025",
+							"locator": "art.5(1)–(2)",
+							"url": "https://perpajakan.ddtc.co.id/sumber-hukum/peraturan-pusat/peraturan-menteri-keuangan-105-tahun-2025",
+							"quote": "The tax the government bears is paid to the employee in cash also where the employer gives a tax allowance or bears the tax, and is no taxable income.",
+							"effective_from": "2025-12-01"
 						}
 					],
-					"balance_window": "YEAR",
-					"description": "Where the contract says the employer bears the income tax, moves the month's PPh 21 from the employee to the employer, except the share that falls on the pay items the contract leaves with the employee."
+					"balance_window": "MONTH",
+					"description": "Where the contract says the employer bears the income tax, moves the month's PPh 21 or PPh 26 from the employee to the employer, except the share that falls on the pay items the contract leaves with the employee."
 				}
 			},
 			"work_event_catalog": {
@@ -5153,7 +5210,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "if (['CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nconst planned = get(ctx.entry, 'statutory_parameters.indonesia_work_months_planned', null);\nreturn planned == null || planned >= ctx.lookup.foreign_employee_minimum_months;",
+					"condition": "if (['CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nconst signedTo = get(ctx.entry, 'signed_contract_period.to', null);\n// UU 24/2011 art.14: a foreign worker is insured from six months of work in Indonesia; they are employed only for a fixed term\nif (!['', 'ID'].includes(get(ctx.entry, 'payroll.nationality', 'ID')) && signedTo != null &&\n\tcalendar_completed_months(get(ctx.entry, 'service_started_on', ctx.entry.effective_range.from), add_days(signedTo, 1)) < ctx.lookup.foreign_employee_minimum_months) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "const key = occurrence_key(['ID', 'BPJS_KETENAGAKERJAAN_REGISTRATION', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Register new employee with BPJS Ketenagakerjaan (within 30 days)',\n  due_on: add_days(ctx.entry.effective_range.from, ctx.lookup.date_offset_days),\n  occurrence_key: key,\n}];"
@@ -5193,7 +5250,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "if (['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nconst planned = get(ctx.entry, 'statutory_parameters.indonesia_work_months_planned', null);\nreturn planned == null || planned >= ctx.lookup.foreign_employee_minimum_months;",
+					"condition": "if (['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nconst signedTo = get(ctx.entry, 'signed_contract_period.to', null);\n// UU 24/2011 art.14: a foreign worker is insured from six months of work in Indonesia; they are employed only for a fixed term\nif (!['', 'ID'].includes(get(ctx.entry, 'payroll.nationality', 'ID')) && signedTo != null &&\n\tcalendar_completed_months(get(ctx.entry, 'service_started_on', ctx.entry.effective_range.from), add_days(signedTo, 1)) < ctx.lookup.foreign_employee_minimum_months) return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "const key = occurrence_key(['ID', 'BPJS_KESEHATAN_REGISTRATION', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Register new employee with BPJS Kesehatan',\n  due_on: ctx.entry.effective_range.from,\n  occurrence_key: key,\n}];"
@@ -5384,7 +5441,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// PER-11/PJ/2025 art.7(2): Raises the leaver's BPA1 task for the month after the employment ends.\nif (ctx.after == null) return false;\nif (['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nconst exit = get(ctx.entry, 'statutory_parameters', {});\nif (get(exit, 'termination_cause', null) == null) return false;\nreturn ctx.entry.effective_range.to != null;",
+					"condition": "// PER-11/PJ/2025 art.7(2): Raises the leaver's BPA1 task for the month after the employment ends.\nif (ctx.after == null) return false;\nif (['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nreturn ctx.entry.effective_range.to != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// PER-11/PJ/2025 art.7(2): Raises the leaver's BPA1 task for the month after the employment ends.\nconst key = 'PPH21_BPA1_EXIT:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to;\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Issue Bukti Potong 1721-A1 (BPA1) withholding certificate to departing employee',\n  due_on: month_end(add_months(ctx.entry.effective_range.to, 1)),\n  occurrence_key: key,\n}];"
@@ -5448,7 +5505,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "if (ctx.after == null) return false;\nif (['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nconst exit = get(ctx.entry, 'statutory_parameters', {});\nconst birth = get(ctx.entry, 'payroll.date_of_birth', null);\nconst cause = get(exit, 'termination_cause', null);\nif (cause == null) return false;\nif (ctx.entry.effective_range.to == null) return false;\n// PP 37/2021 art.4: JKP covers Indonesian citizens (WNI) only.\nconst nat = get(ctx.entry, 'payroll.nationality', 'ID');\nif ((nat !== '' && nat !== 'ID') || get(ctx.entry, 'terms.residency_status', 'CITIZEN') !== 'CITIZEN') return false;\nif (['VOLUNTARY_RESIGNATION', 'RETIREMENT', 'DEATH', 'LONG_ILLNESS_OR_WORK_ACCIDENT_DISABILITY'].includes(cause)) return false;\nif (birth == null || birth === '') return true;\nreturn age_on(birth, ctx.entry.effective_range.from) < ctx.lookup.employee_age_years_threshold;",
+					"condition": "if (ctx.after == null) return false;\nif (['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nconst birth = get(ctx.entry, 'payroll.date_of_birth', null);\nif (ctx.entry.effective_range.to == null) return false;\n// PP 37/2021 art.4: JKP covers Indonesian citizens (WNI) only.\nconst nat = get(ctx.entry, 'payroll.nationality', 'ID');\nif ((nat !== '' && nat !== 'ID') || get(ctx.entry, 'terms.residency_status', 'CITIZEN') !== 'CITIZEN') return false;\n// PP 37/2021 art.20: none for a resignation, a retirement, a death, a lasting total disability or a fixed term that ran out\nif (['RESIGNATION', 'RETIREMENT', 'DEATH', 'END_OF_CONTRACT'].includes(get(ctx.entry, 'ending.ground', ''))) return false;\nif (get(ctx.entry, 'statutory_parameters.termination_cause', '') === 'LONG_ILLNESS_OR_WORK_ACCIDENT_DISABILITY') return false;\nif (birth == null || birth === '') return true;\nreturn age_on(birth, ctx.entry.effective_range.from) < ctx.lookup.employee_age_years_threshold;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "const key = 'JKP_PHK_NOTIFICATION:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to;\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Submit JKP termination notice to BPJS Ketenagakerjaan',\n  due_on: add_working_days(ctx.entry.effective_range.to, ctx.lookup.working_day_offset, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
@@ -5488,7 +5545,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// PP 35/2021 art.38: Raises the employment-termination report unless the worker resigned or died.\nif (ctx.after == null) return false;\nif (['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nconst exit = get(ctx.entry, 'statutory_parameters', {});\nconst cause = get(exit, 'termination_cause', null);\nif (cause == null) return false;\nif (ctx.entry.effective_range.to == null) return false;\nreturn !['VOLUNTARY_RESIGNATION', 'DEATH'].includes(cause);",
+					"condition": "// PP 35/2021 art.38: Raises the employment-termination report unless the worker resigned or died or the fixed term ran out.\nif (ctx.after == null) return false;\nif (['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nif (ctx.entry.effective_range.to == null) return false;\nreturn !['RESIGNATION', 'DEATH', 'END_OF_CONTRACT'].includes(get(ctx.entry, 'ending.ground', ''));",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// PP 35/2021 art.38: Raises the employment-termination report unless the worker resigned or died.\nconst key = 'TERMINATION_REPORT:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to;\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Report employment termination (PHK) to local manpower office',\n  due_on: ctx.entry.effective_range.to,\n  occurrence_key: key,\n}];"
@@ -6082,7 +6139,7 @@
 					"condition": "if (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "if (get(ctx.subject.employer, 'statutory_parameters.lks_bipartit_formed_on', null) != null) return [];\nconst onPayroll = (c) => {\n  if (['CONSULTANT', 'PAYEE'].includes(get(c, 'engagement', null))) return false;\n  if (!(c.effective_range.from <= ctx.entry.salary_coverage.to)) return false;\n  return c.effective_range.to == null || c.effective_range.to >= ctx.entry.salary_coverage.from;\n};\nconst headcount = ctx.reads.employment.filter(onPayroll).length;\nif (headcount < ctx.lookup.employee_count_threshold) return [];\nconst key = occurrence_key(['ID', 'LKS_BIPARTIT_FORMATION', ctx.entry.entity_id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Establish Bipartite Cooperation Body (LKS Bipartit) and register with Manpower Office',\n  due_on: ctx.entry.salary_coverage.to,\n  occurrence_key: key,\n}];"
+					"effects": "const onPayroll = (c) => {\n  if (['CONSULTANT', 'PAYEE'].includes(get(c, 'engagement', null))) return false;\n  if (!(c.effective_range.from <= ctx.entry.salary_coverage.to)) return false;\n  return c.effective_range.to == null || c.effective_range.to >= ctx.entry.salary_coverage.from;\n};\nconst headcount = ctx.reads.employment.filter(onPayroll).length;\nif (headcount < ctx.lookup.employee_count_threshold) return [];\nconst key = occurrence_key(['ID', 'LKS_BIPARTIT_FORMATION', ctx.entry.entity_id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Establish Bipartite Cooperation Body (LKS Bipartit) and register with Manpower Office',\n  due_on: ctx.entry.salary_coverage.to,\n  occurrence_key: key,\n}];"
 				},
 				"K3_SMK3_P2K3": {
 					"description": "Establish the mandatory Occupational Safety & Health Committee (Komite K3) and implement SMK3 if employing ≥100 workers or in high-hazard operations.",
@@ -6095,21 +6152,21 @@
 							"title": "UU 1/1970",
 							"locator": "art.10",
 							"url": "https://jdih.kemnaker.go.id/peraturan/detail/49/undang-undang-nomor-1-tahun-1970",
-							"quote": "Raises a one-time task to establish SMK3 and form P2K3 when the entity reaches 100 workers or declares high hazard.",
+							"quote": "Raises a one-time task to establish SMK3 and form P2K3 when the entity reaches 100 workers.",
 							"effective_from": "2025-12-01"
 						},
 						{
 							"title": "PP 50/2012",
 							"locator": "art.5(2)",
 							"url": "https://jdih.kemnaker.go.id/asset/data_puu/PPNOMOR50_TAHUN_2012.pdf",
-							"quote": "Raises a one-time task to establish SMK3 and form P2K3 when the entity reaches 100 workers or declares high hazard.",
+							"quote": "Raises a one-time task to establish SMK3 and form P2K3 when the entity reaches 100 workers.",
 							"effective_from": "2025-12-01"
 						},
 						{
 							"title": "Permenaker 13/2025",
 							"locator": "art.3(2)",
 							"url": "https://jdih.kemnaker.go.id/peraturan/detail/2788/peraturan-menteri-ketenagakerjaan-nomor-13-tahun-2025",
-							"quote": "Raises a one-time task to establish SMK3 and form P2K3 when the entity reaches 100 workers or declares high hazard.",
+							"quote": "Raises a one-time task to establish SMK3 and form P2K3 when the entity reaches 100 workers.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -6148,7 +6205,7 @@
 					"condition": "if (ctx.entry == null || ctx.entry.state !== 'CLOSED') return false;\nreturn true;",
 					"target_collection": "obligation",
 					"target_action": "create",
-					"effects": "const profile = ctx.subject.employer;\nconst onPayroll = (c) => {\n  if (['CONSULTANT', 'PAYEE'].includes(get(c, 'engagement', null))) return false;\n  if (!(c.effective_range.from <= ctx.entry.salary_coverage.to)) return false;\n  return c.effective_range.to == null || c.effective_range.to >= ctx.entry.salary_coverage.from;\n};\nconst headcount = ctx.reads.employment.filter(onPayroll).length;\nconst highHazard = get(profile, 'statutory_parameters.k3_high_hazard', false) === true;\nif (headcount < ctx.lookup.employee_count_threshold && !highHazard) return [];\nconst key = occurrence_key(['ID', 'K3_SMK3_P2K3', ctx.entry.entity_id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Establish Occupational Safety Committee (Komite K3 / SMK3)',\n  due_on: ctx.entry.salary_coverage.to,\n  occurrence_key: key,\n}];"
+					"effects": "const onPayroll = (c) => {\n  if (['CONSULTANT', 'PAYEE'].includes(get(c, 'engagement', null))) return false;\n  if (!(c.effective_range.from <= ctx.entry.salary_coverage.to)) return false;\n  return c.effective_range.to == null || c.effective_range.to >= ctx.entry.salary_coverage.from;\n};\nconst headcount = ctx.reads.employment.filter(onPayroll).length;\nif (headcount < ctx.lookup.employee_count_threshold) return [];\nconst key = occurrence_key(['ID', 'K3_SMK3_P2K3', ctx.entry.entity_id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  title: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Establish Occupational Safety Committee (Komite K3 / SMK3)',\n  due_on: ctx.entry.salary_coverage.to,\n  occurrence_key: key,\n}];"
 				},
 				"WORKER_HEALTH_EXAMINATION": {
 					"description": "Schedule annual periodic occupational health examinations for all employees and report results to the labour office.",
@@ -6322,7 +6379,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// PP 44/2015 art.9(3): Raises the BPJS Ketenagakerjaan wage-change report when the monthly rate changes.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nconst planned = get(ctx.entry, 'statutory_parameters.indonesia_work_months_planned', null);\nif (planned != null && planned < ctx.lookup.foreign_employee_minimum_months) return false;\nconst previous = ctx.before;\nif (previous == null) return false;\nconst before = get(previous, 'terms.rate.amount', null);\nif (before == null) return false;\nconst after = get(ctx.entry, 'terms.rate.amount', null);\nif (after == null) return false;\nreturn before !== after;",
+					"condition": "// PP 44/2015 art.9(3): Raises the BPJS Ketenagakerjaan wage-change report when the monthly rate changes.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nconst signedTo = get(ctx.entry, 'signed_contract_period.to', null);\n// UU 24/2011 art.14: a foreign worker is insured from six months of work in Indonesia; they are employed only for a fixed term\nif (!['', 'ID'].includes(get(ctx.entry, 'payroll.nationality', 'ID')) && signedTo != null &&\n\tcalendar_completed_months(get(ctx.entry, 'service_started_on', ctx.entry.effective_range.from), add_days(signedTo, 1)) < ctx.lookup.foreign_employee_minimum_months) return false;\nconst previous = ctx.before;\nif (previous == null) return false;\nconst before = get(previous, 'terms.rate.amount', null);\nif (before == null) return false;\nconst after = get(ctx.entry, 'terms.rate.amount', null);\nif (after == null) return false;\nreturn before !== after;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// PP 44/2015 art.9(3): Raises the BPJS Ketenagakerjaan wage-change report when the monthly rate changes.\nconst key = occurrence_key(['ID', 'BPJS_KETENAGAKERJAAN_WAGE_CHANGE', ctx.entry.entity_id, ctx.entry.employee_id, ctx.entry.effective_range.from, get(ctx.entry, 'terms.rate.amount', null)]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Report employee wage change to BPJS Ketenagakerjaan',\n  due_on: add_working_days(ctx.entry.effective_range.from, ctx.lookup.working_day_offset, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
@@ -6379,7 +6436,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// PP 44/2015 art.9(3): Raises the BPJS Ketenagakerjaan exit report when a covered worker leaves.\nif (ctx.after == null) return false;\nif (['CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nconst exit = get(ctx.entry, 'statutory_parameters', {});\nif (get(exit, 'termination_cause', null) == null) return false;\nif (ctx.entry.effective_range.to == null) return false;\nconst planned = get(exit, 'indonesia_work_months_planned', null);\nreturn planned == null || planned >= ctx.lookup.foreign_employee_minimum_months;",
+					"condition": "// PP 44/2015 art.9(3): Raises the BPJS Ketenagakerjaan exit report when a covered worker leaves.\nif (ctx.after == null) return false;\nif (['CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nconst signedTo = get(ctx.entry, 'signed_contract_period.to', null);\n// UU 24/2011 art.14: a foreign worker is insured from six months of work in Indonesia; they are employed only for a fixed term\nif (!['', 'ID'].includes(get(ctx.entry, 'payroll.nationality', 'ID')) && signedTo != null &&\n\tcalendar_completed_months(get(ctx.entry, 'service_started_on', ctx.entry.effective_range.from), add_days(signedTo, 1)) < ctx.lookup.foreign_employee_minimum_months) return false;\nreturn ctx.entry.effective_range.to != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// PP 44/2015 art.9(3): Raises the BPJS Ketenagakerjaan exit report when a covered worker leaves.\nconst key = 'BPJS_KETENAGAKERJAAN_EXIT_REPORT:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to;\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Report employee exit to BPJS Ketenagakerjaan',\n  due_on: add_working_days(ctx.entry.effective_range.to, ctx.lookup.working_day_offset, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
@@ -6577,7 +6634,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// PP 44/2015 art.9(1)–(2): Raises the BPJS Ketenagakerjaan family-data change when marital status or dependants change.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nconst planned = get(ctx.entry, 'statutory_parameters.indonesia_work_months_planned', null);\nif (planned != null && planned < ctx.lookup.foreign_employee_minimum_months) return false;\nconst previous = ctx.before;\nif (previous == null) return false;\nconst beforeMarital = get(previous, 'payroll.marital_status', null);\nconst afterMarital = get(ctx.entry, 'payroll.marital_status', null);\nconst beforeDependents = get(previous, 'family', []).length;\nconst afterDependents = get(ctx.entry, 'family', []).length;\nreturn beforeMarital !== afterMarital || beforeDependents !== afterDependents;",
+					"condition": "// PP 44/2015 art.9(1)–(2): Raises the BPJS Ketenagakerjaan family-data change when marital status or dependants change.\nif (['CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nconst signedTo = get(ctx.entry, 'signed_contract_period.to', null);\n// UU 24/2011 art.14: a foreign worker is insured from six months of work in Indonesia; they are employed only for a fixed term\nif (!['', 'ID'].includes(get(ctx.entry, 'payroll.nationality', 'ID')) && signedTo != null &&\n\tcalendar_completed_months(get(ctx.entry, 'service_started_on', ctx.entry.effective_range.from), add_days(signedTo, 1)) < ctx.lookup.foreign_employee_minimum_months) return false;\nconst previous = ctx.before;\nif (previous == null) return false;\nconst beforeMarital = get(previous, 'payroll.marital_status', null);\nconst afterMarital = get(ctx.entry, 'payroll.marital_status', null);\nconst beforeDependents = get(previous, 'family', []).length;\nconst afterDependents = get(ctx.entry, 'family', []).length;\nreturn beforeMarital !== afterMarital || beforeDependents !== afterDependents;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// PP 44/2015 art.9(1)–(2): Raises the BPJS Ketenagakerjaan family-data change when marital status or dependants change.\nconst key = occurrence_key(['ID', 'BPJS_KETENAGAKERJAAN_FAMILY_DATA_CHANGE', ctx.entry.entity_id, ctx.entry.employee_id, ctx.entry.effective_range.from, get(ctx.entry, 'payroll.marital_status', null), get(ctx.entry, 'family', []).length]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Report employee marital or dependant change to BPJS Ketenagakerjaan',\n  due_on: add_working_days(ctx.entry.effective_range.from, ctx.lookup.working_day_offset, ctx.reads.holiday, [0, 6]),\n  occurrence_key: key,\n}];"
@@ -6627,7 +6684,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "// UU 27/2022 arts.42(1)(a), 44(1)(a), 45: Raises the task to dispose of a leaver's personal data after the ten-year retention period.\nif (ctx.after == null) return false;\nconst exit = get(ctx.entry, 'statutory_parameters', {});\nif (get(exit, 'termination_cause', null) == null) return false;\nreturn ctx.entry.effective_range.to != null;",
+					"condition": "// UU 27/2022 arts.42(1)(a), 44(1)(a), 45: Raises the task to dispose of a leaver's personal data after the ten-year retention period.\nif (ctx.after == null) return false;\nreturn ctx.entry.effective_range.to != null;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// UU 27/2022 arts.42(1)(a), 44(1)(a), 45: Raises the task to dispose of a leaver's personal data after the ten-year retention period.\nconst key = 'PERSONAL_DATA_DISPOSAL:' + ctx.entry.id + ':exit:' + ctx.entry.effective_range.to;\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Delete or anonymise former employee personal data after 10-year retention',\n  due_on: add_years(ctx.entry.effective_range.to.substring(0, 4) + ctx.lookup.annual_due_month_day, ctx.lookup.retention_years),\n  occurrence_key: key,\n}];"
@@ -6668,7 +6725,7 @@
 							"limit": 10000
 						}
 					},
-					"condition": "if (['CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nconst exam = get(ctx.entry, 'statutory_parameters.pre_employment_exam_on', null);\nconst accepted = get(ctx.entry, 'statutory_parameters.pre_employment_exam_accepted', null);\nif (exam == null || exam === '' || accepted !== true) return true;\nconst from = ctx.entry.effective_range.from;\nreturn !(exam >= add_months(from, -ctx.lookup.advance_notice_months) && exam <= from);",
+					"condition": "if (['CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nconst exam = get(ctx.entry, 'statutory_parameters.pre_employment_exam_on', null);\nif (exam == null || exam === '') return true;\nconst from = ctx.entry.effective_range.from;\nreturn !(exam >= add_months(from, -ctx.lookup.advance_notice_months) && exam <= from);",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "const key = occurrence_key(['ID', 'PRE_EMPLOYMENT_HEALTH_EXAMINATION', ctx.entry.entity_id, ctx.entry.id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n  entity_id: ctx.entry.entity_id,\n  employee_id: ctx.entry.employee_id,\n  employment_id: ctx.entry.id,\n  title: 'Arrange pre-employment health examination for new worker',\n  due_on: ctx.entry.effective_range.from,\n  occurrence_key: key,\n}];"
@@ -6836,6 +6893,13 @@
 							"url": "https://jdih.kemnaker.go.id/asset/data_puu/PP352021.pdf",
 							"quote": "Employer must issue written termination notice at least 14 working days before PHK effective date (7 working days during probation).",
 							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "UU 13/2003 art.151A as inserted by UU 6/2023",
+							"locator": "UU 6/2023 Lampiran art.81 angka 41",
+							"url": "https://jdih.kemnaker.go.id/asset/data_puu/2023UU06_Klaster%20Ketenagakerjaan.pdf",
+							"quote": "No notice of termination is needed for a resignation, the end of a fixed-term contract, a retirement at the agreed age or a death.",
+							"effective_from": "2025-12-01"
 						}
 					],
 					"source_collection": "employment",
@@ -6852,7 +6916,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// PP 35/2021 art.37(3)-(4): employer-initiated PHK requires 14 working days' advance written notice.\nif (ctx.after == null || ctx.entry.effective_range.to == null) return false;\nif (['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nconst cause = get(ctx.entry, 'statutory_parameters.termination_cause', '');\nif (['VOLUNTARY_RESIGNATION', 'DEATH'].includes(cause)) return false;\nreturn get(ctx, 'reads.obligation', []).length === 0;",
+					"condition": "// PP 35/2021 art.37(3)-(4): employer-initiated PHK requires 14 working days' advance written notice.\nif (ctx.after == null || ctx.entry.effective_range.to == null) return false;\nif (['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\n// UU 13/2003 art.151A as inserted by UU 6/2023: no notice of these\nif (['RESIGNATION', 'END_OF_CONTRACT', 'RETIREMENT', 'DEATH'].includes(get(ctx.entry, 'ending.ground', ''))) return false;\nreturn get(ctx, 'reads.obligation', []).length === 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// PP 35/2021 art.37(3): issue written PHK notice at least 14 working days prior to exit (7 working days during probation).\nconst r = ctx.entry;\nconst prob = get(r, 'terms.probation_period', null);\nconst inProbation = prob != null && get(prob, 'from', '') <= r.effective_range.to && r.effective_range.to <= get(prob, 'to', '');\nconst days = inProbation ? ctx.lookup.probation_working_days : ctx.lookup.working_days;\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Issue written PHK notice (' + days + ' working days prior; PP 35/2021 art.37)',\n\tdue_on: add_days(r.effective_range.to, -Math.ceil(days * 7 / 5)),\n\toccurrence_key: 'ID:PHK_ADVANCE_WRITTEN_NOTICE:' + r.id + ':exit:' + r.effective_range.to,\n}];"
@@ -6886,7 +6950,7 @@
 							"limit": 1
 						}
 					},
-					"condition": "// Perpres 59/2024 art.27: report eligible PHK to BPJS Kesehatan for 6-month free JKN continuation.\nif (ctx.after == null || ctx.entry.effective_range.to == null) return false;\nif (['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nconst cause = get(ctx.entry, 'statutory_parameters.termination_cause', '');\nif (['VOLUNTARY_RESIGNATION', 'DEATH'].includes(cause)) return false;\nreturn get(ctx, 'reads.obligation', []).length === 0;",
+					"condition": "// Perpres 59/2024 art.27: report eligible PHK to BPJS Kesehatan for 6-month free JKN continuation.\nif (ctx.after == null || ctx.entry.effective_range.to == null) return false;\nif (['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE'].includes(ctx.entry.engagement)) return false;\nif (['RESIGNATION', 'DEATH'].includes(get(ctx.entry, 'ending.ground', ''))) return false;\nreturn get(ctx, 'reads.obligation', []).length === 0;",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// Perpres 59/2024 art.27: submit PHK proof to BPJS Kesehatan.\nconst r = ctx.entry;\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Submit PHK proof to BPJS Kesehatan (6-month JKN continuation)',\n\tdue_on: add_days(r.effective_range.to, ctx.lookup.offset_days),\n\toccurrence_key: 'ID:BPJS_KESEHATAN_POST_PHK_COVERAGE:' + r.id + ':exit:' + r.effective_range.to,\n}];"
@@ -7209,23 +7273,6 @@
 						}
 					]
 				},
-				"FOREIGN_WORKER_PERSONNEL_POSITION": {
-					"description": "Refuses a foreign worker declared to hold a personnel position.",
-					"target_collection": "employment",
-					"events": ["create", "update"],
-					"condition": "// PP 34/2021 art.11(1): Refuses a foreign worker declared to hold a personnel position.\nconst residency = get(ctx.entry, 'terms.residency_status', '');\nif (residency === '') return false;\nif (residency === 'CITIZEN') return false;\nreturn get(ctx.entry, 'statutory_parameters.personnel_position', null) != null;",
-					"validate": "// PP 34/2021 art.11(1): Refuses a foreign worker declared to hold a personnel position.\nreturn get(ctx.entry, 'statutory_parameters.personnel_position', false) !== true;",
-					"order": 9,
-					"references": [
-						{
-							"title": "PP 34/2021",
-							"locator": "art.11(1)",
-							"url": "https://jdih.kemnaker.go.id/asset/data_puu/PP342021.pdf",
-							"quote": "Refuses a foreign worker declared to hold a personnel position.",
-							"effective_from": "2025-12-01"
-						}
-					]
-				},
 				"MINIMUM_AGE": {
 					"description": "Refuses a contract for a worker under 13 on the contract start date.",
 					"target_collection": "employment",
@@ -7317,25 +7364,6 @@
 							"locator": "Entity statutory parameters",
 							"url": "https://www.bpjsketenagakerjaan.go.id/assets/uploads/peraturan/15122015_104557_PP%2044%20Tahun%202015.pdf",
 							"quote": "Validates structured ID entity inputs (KLU, JKK risk class, enterprise size, WLKP, LKS Bipartit).",
-							"effective_from": "2025-12-01"
-						}
-					]
-				},
-				"ESTABLISHMENT_EVENT_DATE_REQUIRED": {
-					"description": "Requires an establishment date when the entity declares its first worker or the start of operations.",
-					"target_collection": "entity_change",
-					"events": ["create", "update"],
-					"validate": "const data = get(ctx.entry, 'statutory_parameters', {});\nconst triggers = ctx.lookup.triggers;\nconst hasTrigger = triggers.some((key) => get(data, key, null) != null);\nreturn !hasTrigger || get(data, 'established_on', null) != null;\n",
-					"order": 18,
-					"lookup": {
-						"triggers": ["first_employed_on", "operations_started_on"]
-					},
-					"references": [
-						{
-							"title": "UU 7/1981",
-							"locator": "art.6(1)",
-							"url": "https://jdih.kemnaker.go.id/asset/data_puu/peraturan_file_31.pdf",
-							"quote": "Requires an establishment date when the entity declares its first worker or the start of operations.",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -7443,13 +7471,13 @@
 				"type": "object",
 				"title": "ID entity statutory parameters",
 				"additionalProperties": false,
-				"description": "Stored as statutory_parameters. The region is a key of the minimum-wage rule by_region map (the BPJS Kesehatan floor and the art.157 output floor), and risk_class is the JKK group I–V (PP 44/2015 art.16(1)); both are read from this data.",
+				"description": "Facts Indonesian law asks of an employer that no other record holds.",
 				"properties": {
 					"enterprise_size_class": {
 						"type": "string",
 						"enum": ["OTHER", "MICRO_OR_SMALL"],
-						"title": "Enterprise size for BPJS",
-						"description": "Perpres 82/2018 art.32(4)–(5) as amended by Perpres 59/2024: micro and small enterprises are outside the ordinary UMP/UMK contribution floor. Perpres 109/2013 art.6(3), PP 37/2021 art.4(3) as amended: they are outside JP."
+						"title": "Enterprise size",
+						"description": "A micro or small enterprise is outside the minimum wage and its BPJS Kesehatan floor and outside JP, and pays the severance it agrees with the worker (Perpres 82/2018 art.32(4)–(5) as amended by Perpres 59/2024; Perpres 109/2013 art.6(3); PP 35/2021 art.59)."
 					},
 					"wlkp_first_reported_on": {
 						"type": "string",
@@ -7465,25 +7493,21 @@
 					},
 					"umsp_export_oriented": {
 						"type": "boolean",
-						"default": false,
 						"title": "Exporter (sector minimum wage)",
 						"description": "A Keterangan condition of the DKI Kep. Gubernur 33/2026 Lampiran; record it only where the employer meets it."
 					},
 					"umsp_assets_over_1_trillion": {
 						"type": "boolean",
-						"default": false,
 						"title": "Assets > Rp1T (UMSP)",
 						"description": "A Keterangan condition of the DKI Kep. Gubernur 33/2026 Lampiran; record it only where the employer meets it."
 					},
 					"umsp_astra_group": {
 						"type": "boolean",
-						"default": false,
 						"title": "Astra group (UMSP)",
 						"description": "A Keterangan condition of the DKI Kep. Gubernur 33/2026 Lampiran; record it only where the employer meets it."
 					},
 					"umsp_class_a_private_hospital": {
 						"type": "boolean",
-						"default": false,
 						"title": "Class A hospital (UMSP)",
 						"description": "A Keterangan condition of the DKI Kep. Gubernur 33/2026 Lampiran; record it only where the employer meets it."
 					},
@@ -7491,31 +7515,19 @@
 						"type": "integer",
 						"minimum": 0,
 						"maximum": 5,
-						"default": 0,
 						"title": "Hotel star class (UMSP)",
 						"description": "DKI Kep. Gubernur 33/2026 Lampiran row 60: star hotels of 4 and 5 stars; Banten Kep. 704/2025 Lampiran V (Kota Tangerang sector 3): 3, 4 and 5 stars. Sumatera Utara Kep. 188.44/909/KPTS/2025 annex XI (Medan): exact 3-, 4- or 5-star class selects a separate rate."
 					},
 					"klu": {
 						"type": "string",
 						"pattern": "^[0-9]{5}$",
-						"title": "Main KLU (DJP)",
+						"title": "Main business code (KLU)",
 						"description": "The main business classification code in the DJP database (on 1 January of the year, or the registration day): selects the PPh 21 DTP incentive (PMK 105/2025 art.3; PMK 10/2025 art.3)."
 					},
 					"managerial_group_defined": {
 						"type": "boolean",
 						"title": "Managerial group defined",
 						"description": "The employment agreement, company regulation or collective agreement defines the art.27(2) managerial group exempt from overtime pay (PP 35/2021 art.27(4)–(5))."
-					},
-					"lks_bipartit_formed_on": {
-						"type": "string",
-						"format": "date",
-						"title": "LKS Bipartit formed on",
-						"description": "The day the bipartite cooperation body was formed (UU 13/2003 art.106; UU 27/2026 art.171)."
-					},
-					"k3_high_hazard": {
-						"type": "boolean",
-						"title": "High hazard potential",
-						"description": "The workplace has a high hazard potential: SMK3 applies whatever the headcount (PP 50/2012 art.5(2))."
 					},
 					"dkptka_usd_idr_rate": {
 						"type": "number",
@@ -7530,13 +7542,11 @@
 					},
 					"umsp_rayon_viscose": {
 						"type": "boolean",
-						"default": false,
 						"title": "Rayon viscose (UMSP)",
 						"description": "Kep. Gubernur Jawa Barat 561.7/Kep.876-Kesra/2025, Purwakarta: KBLI 20302 rayon viscose (5,193,876) rather than polyester (5,062,344); record it only where the worksite makes rayon viscose."
 					},
 					"umsp_freeport_area": {
 						"type": "boolean",
-						"default": false,
 						"title": "Freeport area (UMSP)",
 						"description": "Kep. Gubernur Papua Tengah 100.3.3.1/337/2025 diktum KETIGA (2026: any company) and 258/2024 diktum KESATU 3 (2025: a construction company): a company working in the PT Freeport Indonesia area pays the Mimika mining sector minimum wage. Unrecorded is false."
 					},
@@ -7569,24 +7579,6 @@
 						"maxLength": 16,
 						"title": "Tax registration number (NPWP)",
 						"description": "The employer NPWP: 15 digits in the legacy format, or 16 digits where it uses the NIK-based number."
-					},
-					"established_on": {
-						"type": "string",
-						"format": "date",
-						"title": "Date of establishment",
-						"description": "The actual date the employer was established."
-					},
-					"operations_started_on": {
-						"type": "string",
-						"format": "date",
-						"title": "Date operations started",
-						"description": "The actual date this establishment began operating, distinct from incorporation and the date of the company's change."
-					},
-					"first_employed_on": {
-						"type": "string",
-						"format": "date",
-						"title": "First employed date",
-						"description": "The actual date the business first employed a worker, including employment before this workspace."
 					},
 					"jkk_labour_intensive_industry": {
 						"type": "string",
@@ -7661,25 +7653,26 @@
 					"pph21_dtp_reference_gross": {
 						"type": "number",
 						"minimum": 0,
-						"title": "DTP reference gross",
+						"title": "January pay for the tax incentive (DTP)",
 						"description": "The fixed and regular gross of January of the incentive year, or of the first month worked in it (PMK 105/2025 art.4(2)(b); PMK 10/2025 art.4(2)(b))."
 					},
 					"pph21_dtp_reference_year": {
 						"type": "integer",
 						"minimum": 2025,
-						"title": "DTP reference year",
-						"description": "The year the DTP reference gross was measured in."
+						"title": "Year of that January pay",
+						"description": "The incentive year the pay above belongs to."
 					},
 					"severance_tax_history": {
 						"type": "object",
 						"additionalProperties": false,
-						"title": "Severance original benefit payment year",
-						"description": "Raw original first-payment year of one benefit lineage. Must match the earliest native paid capture. Gross/tax totals are derived from original captures. Missing/external openings and multiple lineages refuse; no calculated annual history declaration is accepted.",
+						"title": "Severance paid outside this system",
+						"description": "Where part of this severance was paid before the payroll was kept here: the year of its first payment, which decides final or ordinary tax (PP 68/2009 arts.2(2), 5, 6). What is paid here is counted by itself.",
 						"properties": {
 							"first_payment_year": {
 								"type": "integer",
 								"minimum": 2009,
-								"description": "Calendar year the first part of this same benefit was paid, including payments before imported payroll history."
+								"description": "The calendar year the first part was paid in.",
+								"title": "First paid in"
 							}
 						},
 						"required": ["first_payment_year"]
@@ -7687,22 +7680,22 @@
 					"pension_tax_history": {
 						"type": "object",
 						"additionalProperties": false,
-						"title": "Pension original benefit payment year",
-						"description": "Raw original first-payment year of one benefit lineage. Must match the earliest native paid capture. Gross/tax totals are derived from original captures. Missing/external openings and multiple lineages refuse; no calculated annual history declaration is accepted.",
+						"title": "Pension benefit paid outside this system",
+						"description": "Where part of this pension benefit was paid before the payroll was kept here: the year of its first payment, which decides final or ordinary tax (PP 68/2009 arts.2(2), 5, 6). What is paid here is counted by itself.",
 						"properties": {
 							"first_payment_year": {
 								"type": "integer",
 								"minimum": 2009,
-								"description": "Calendar year the first part of this same benefit was paid, including payments before imported payroll history."
+								"description": "The calendar year the first part was paid in.",
+								"title": "First paid in"
 							}
 						},
 						"required": ["first_payment_year"]
 					},
 					"jp_continue_after_pension_age": {
 						"type": "boolean",
-						"default": false,
 						"title": "Continue JP after pension age",
-						"description": "JP only: for an Indonesian citizen still employed at age59–61 who has notified BPJS of the choice to defer pension benefits and continue contributions. Record true only for the confirmed election. Contributions must stop no later than three years after pension age (age62 in2026). Permenaker29/2015 art3(3)–(4); PP45/2015 art15(4)."
+						"description": "The worker has chosen to put the pension off and to keep contributing to JP while still employed, and has told BPJS: for at most three years after the pension age (PP 45/2015 art.15(4); Permenaker 29/2015 art.3(3)–(4))."
 					},
 					"kesehatan_extra_members": {
 						"type": "integer",
@@ -7712,8 +7705,8 @@
 					},
 					"ptkp_standings": {
 						"type": "array",
-						"title": "Reviewed historical PTKP standings",
-						"description": "PTKP stands as at 1 January of the payment year, or the first of the arrival month for a new resident (PMK 168/2023 art.9(4)–(5)). Record actual historical facts at exactly that date where they differ from the contract in force: a run sees no earlier contract. A single reviewed entry must match the exact date; duplicates refuse payroll.",
+						"title": "PTKP status on its fixed day",
+						"description": "The year's allowance follows the family as it stood on 1 January, or on the first of the month a new resident arrived (PMK 168/2023 art.9(4)–(5)). Record it only where that differs from what the person's record says now, as after a marriage during the year; one entry for that exact day.",
 						"items": {
 							"type": "object",
 							"additionalProperties": false,
@@ -7721,7 +7714,7 @@
 								"as_of": {
 									"type": "string",
 									"format": "date",
-									"title": "Actual standing date"
+									"title": "Day it stood"
 								},
 								"ptkp_dependents_count": {
 									"type": "integer",
@@ -7731,8 +7724,8 @@
 								},
 								"husband_no_income_certified": {
 									"type": "boolean",
-									"title": "Husband no-income cert.",
-									"description": "Required for a married female employee; true requires the actual local-government statement reference."
+									"title": "Husband without income, certified",
+									"description": "For a married woman: the local government has certified that her husband has no income."
 								}
 							},
 							"required": ["as_of", "ptkp_dependents_count"]
@@ -7767,22 +7760,11 @@
 						"title": "PKWT written in Indonesian",
 						"description": "The PKWT is in writing in Indonesian and Latin script (UU 13/2003 art.57(1) as amended)."
 					},
-					"indonesia_work_months_planned": {
-						"type": "number",
-						"minimum": 0,
-						"title": "Planned months in ID",
-						"description": "For a foreign worker: the planned period of work in Indonesia; under 6 months the worker is insured privately, not by BPJS (UU 24/2011 art.14; PP 34/2021 art.8)."
-					},
 					"dplk_employee_monthly": {
 						"type": "number",
 						"minimum": 0,
 						"title": "Monthly DPLK (employee)",
 						"description": "The employee’s own monthly contribution to an OJK-approved pension fund (DPLK/DPPK), deducted from the year’s gross for PPh 21 (PMK 168/2023 art.10(1)(b))."
-					},
-					"personnel_position": {
-						"type": "boolean",
-						"title": "Personnel (HR) position",
-						"description": "The position handles personnel; a foreign worker may not hold it (PP 34/2021 art.11)."
 					},
 					"dkptka_exempt": {
 						"type": "boolean",
@@ -7792,13 +7774,8 @@
 					"pre_employment_exam_on": {
 						"type": "string",
 						"format": "date",
-						"title": "Pre-employment exam date",
-						"description": "PER.02/MEN/1980 art.2(7): an examination within the previous three calendar months can remove the need for another pre-employment examination."
-					},
-					"pre_employment_exam_accepted": {
-						"type": "boolean",
-						"title": "Prior exam accepted",
-						"description": "A physician satisfying art.1(d) performed the recorded examination and there is no doubt about its suitability (art.2(7)). A date alone does not qualify."
+						"title": "Accepted prior examination on",
+						"description": "The day of an earlier examination a qualified physician made and nobody doubts: within three months before the start, no other is needed (PER.02/MEN/1980 art.2(7)). Record it only where it is accepted."
 					},
 					"pph21_payment_cadence": {
 						"type": "string",
@@ -7822,53 +7799,16 @@
 							"DEBT_SUSPENSION_LOSS",
 							"DEBT_SUSPENSION_NO_LOSS",
 							"BANKRUPTCY",
-							"EMPLOYEE_REQUEST_EMPLOYER_MISCONDUCT",
 							"EMPLOYEE_REQUEST_REJECTED",
-							"VOLUNTARY_RESIGNATION",
 							"UNEXCUSED_ABSENCE",
 							"VIOLATION_AFTER_WARNINGS",
 							"URGENT_VIOLATION",
 							"DETENTION_CAUSED_LOSS",
 							"DETENTION_NO_LOSS",
-							"LONG_ILLNESS_OR_WORK_ACCIDENT_DISABILITY",
-							"RETIREMENT",
-							"DEATH"
+							"LONG_ILLNESS_OR_WORK_ACCIDENT_DISABILITY"
 						],
 						"title": "Statutory termination cause",
-						"description": "The statutory ground (PP 35/2021 arts.41–57; from 28 October 2026 UU 27/2026 arts.236–249); it chooses the pesangon and UPMK multipliers and whether UPMK or uang pisah is owed. MERGER_CONSOLIDATION_SEPARATION: the worker will not continue after a merger, consolidation or separation; MERGER_EMPLOYER_UNWILLING: the employer will not take the worker on. Required for a PKWTT exit."
-					},
-					"micro_small_enterprise": {
-						"type": "boolean",
-						"title": "Micro or small enterprise",
-						"description": "PP 35/2021 art.59: a micro or small enterprise pays the severance agreed with the worker instead of the statutory formula."
-					},
-					"agreed_pesangon_amount": {
-						"type": "number",
-						"minimum": 0,
-						"title": "Agreed pesangon amount",
-						"description": "PP 35/2021 art.59(1)."
-					},
-					"agreed_upmk_amount": {
-						"type": "number",
-						"minimum": 0,
-						"title": "Agreed service-award amount",
-						"description": "PP 35/2021 art.59(1)."
-					},
-					"agreed_pkwt_compensation_amount": {
-						"type": "number",
-						"minimum": 0,
-						"title": "Agreed fixed-term compensation",
-						"description": "PP 35/2021 art.59(1)."
-					},
-					"pension_offset_applies": {
-						"type": "boolean",
-						"title": "Pension offset applies",
-						"description": "PP 35/2021 art.58: an employer pension programme's benefit is set against the separation pay."
-					},
-					"hired_at_other_place": {
-						"type": "boolean",
-						"title": "Hired away from home",
-						"description": "The worker was taken on somewhere other than the place of work, so the cost or fare home for the worker and family is part of uang penggantian hak (PP 35/2021 art.40(4)(b))."
+						"description": "The statutory ground (PP 35/2021 arts.41–57; from 28 October 2026 UU 27/2026 arts.236–249); it chooses the pesangon and UPMK multipliers and whether UPMK or uang pisah is owed. MERGER_CONSOLIDATION_SEPARATION: the worker will not continue after a merger, consolidation or separation; MERGER_EMPLOYER_UNWILLING: the employer will not take the worker on. Not asked for a resignation, a retirement, a death or a breach by the employer: the exit's ground says it."
 					},
 					"statutory": {
 						"type": "object",
@@ -7927,7 +7867,7 @@
 						}
 					}
 				},
-				"description": "Additional Indonesian compliance facts on the employment, stored as statutory_parameters. Current shared personal data remains structured. PPh21 uses a real contract covering 1 January or the new-resident arrival-month start; where no contract covers that date, a reviewed PTKP historical standing records the actual dated external facts. Shared salary, allowances, work classifications, dates and work arrangements are native fields."
+				"description": "Facts Indonesian law asks of an employee that no other record holds."
 			},
 			"ledger": {
 				"ytd_scope": "EMPLOYER"
@@ -17225,7 +17165,7 @@
 						},
 						{
 							"title": "PP 35/2021 art.27(2)–(5): no overtime wage for a golongan jabatan tertentu",
-							"locator": "Art.33(2)–(3)",
+							"locator": "art.27(2)–(5)",
 							"url": "https://jdih.kemnaker.go.id/asset/data_puu/PP352021.pdf",
 							"quote": "No overtime is due to a senior group only where the employment agreement, company regulation or collective agreement defines that group.",
 							"effective_from": "2026-10-28"
@@ -17235,6 +17175,13 @@
 							"locator": "art.116(1)(c), (3)",
 							"url": "https://jdih.kemnaker.go.id/asset/data_puu/2026uu027.pdf",
 							"quote": "Overtime at most 4 hours a day and 18 hours a week; the hourly wage is the fixed wage ÷ 173; the PP 35/2021 rates stay in force (art.310).",
+							"effective_from": "2026-10-28"
+						},
+						{
+							"title": "PP 35/2021 art.33(2)–(3): the month of piece work",
+							"locator": "art.33(2)–(3)",
+							"url": "https://jdih.kemnaker.go.id/asset/data_puu/PP352021.pdf",
+							"quote": "The month's wage of a worker paid by output is the average income of the last twelve months, or the minimum wage of the place of work where that is higher.",
 							"effective_from": "2026-10-28"
 						}
 					]
@@ -17808,8 +17755,8 @@
 							"effective_from": "2026-10-28"
 						}
 					],
-					"description": "Severance pay on termination: one month’s wage (basic plus fixed allowances, at least the worksite minimum wage) for each year of service, up to nine, times the factor for the cause listed in the lookup — 2 for retirement, death, long illness or disability, an acquisition or a merger where the employer does not keep the worker, or a worker’s request for the employer’s misconduct; 0.5 for efficiency after losses, which the Act does not list (PP 35/2021 art.43(1)); 1 for every other cause (UU 27/2026 arts.232, 236–249). A micro or small enterprise pays the agreed amount.",
-					"conversion": "const terms = get(ctx.subject.employment, 'terms', {});\n// a daily wage's month is 30 days' wage (UU 27/2026 art.234(2)); month_wage is salary plus fixed allowances, so a day rate's allowance part is the difference\nconst monthly =\n\tget(get(terms, 'rate', {}), 'unit', 'MONTHLY') === 'DAILY'\n\t\t? ctx.day_rate * 30 + (ctx.month_wage - ctx.day_rate * ctx.working_days)\n\t\t: ctx.month_wage;\n\n// UU 27/2026 art.234(4): a month below the worksite minimum wage counts at the minimum wage (not for a micro or small enterprise)\nconst facts = get(ctx.subject.employer, 'statutory_parameters', {});\nconst region = get(ctx.subject.employment, 'terms.work_region', '') || get(facts, 'region', '');\nconst floor = get(facts, 'enterprise_size_class', '') === 'MICRO_OR_SMALL' ? 0 : get(ctx.lookup.by_region, region, 0);\n// UU 27/2026 art.234(3): piece work counts at the average of the last twelve months with pay\nconst month = get(ctx.balances, 'month', {});\nconst recent = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]\n\t.map((back) => add_months(month_start(ctx.run.pay_date), -back).slice(0, 7) + '.ORDINARY_WAGES')\n\t.filter((paid) => Object.hasOwn(month, paid) && Number(month[paid]) > 0)\n\t.map((paid) => Number(month[paid]));\nconst output = ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', ''));\nconst wage = Math.max(output && recent.length > 0 ? sum(recent) / recent.length : monthly, floor);\nconst months = calendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), add_days(get(ctx.subject.employment, 'effective_range.to', null) ?? ctx.as_of, 1));\nconst agreed = get(ctx.subject.employment, 'statutory_parameters.agreed_pesangon_amount', null);\nif (get(ctx.subject.employment, 'statutory_parameters.micro_small_enterprise', false) && agreed != null) return agreed;\nconst cause = String(get(ctx.subject.employment, 'statutory_parameters.termination_cause', null));\n// every listed cause has its factor in the lookup\nreturn wage * bracket(months, ctx.lookup.schedule) * get(ctx.lookup.cause_multiplier, cause, 1);"
+					"description": "Severance pay on termination: one month’s wage (basic plus fixed allowances, at least the worksite minimum wage) for each year of service, up to nine, times the factor for the cause listed in the lookup — 2 for retirement, death, long illness or disability, an acquisition or a merger where the employer does not keep the worker, or a worker’s request for the employer’s misconduct; 0.5 for efficiency after losses, which the Act does not list (PP 35/2021 art.43(1)); 1 for every other cause (UU 27/2026 arts.232, 236–249). A micro or small enterprise pays the amount agreed: enter it in money.",
+					"conversion": "const terms = get(ctx.subject.employment, 'terms', {});\n// a daily wage's month is 30 days' wage (UU 27/2026 art.234(2)); month_wage is salary plus fixed allowances, so a day rate's allowance part is the difference\nconst monthly =\n\tget(get(terms, 'rate', {}), 'unit', 'MONTHLY') === 'DAILY'\n\t\t? ctx.day_rate * 30 + (ctx.month_wage - ctx.day_rate * ctx.working_days)\n\t\t: ctx.month_wage;\n\n// UU 27/2026 art.234(4): a month below the worksite minimum wage counts at the minimum wage (not for a micro or small enterprise)\nconst facts = get(ctx.subject.employer, 'statutory_parameters', {});\nconst region = get(ctx.subject.employment, 'terms.work_region', '') || get(facts, 'region', '');\nconst floor = get(facts, 'enterprise_size_class', '') === 'MICRO_OR_SMALL' ? 0 : get(ctx.lookup.by_region, region, 0);\n// UU 27/2026 art.234(3): piece work counts at the average of the last twelve months with pay\nconst month = get(ctx.balances, 'month', {});\nconst recent = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]\n\t.map((back) => add_months(month_start(ctx.run.pay_date), -back).slice(0, 7) + '.ORDINARY_WAGES')\n\t.filter((paid) => Object.hasOwn(month, paid) && Number(month[paid]) > 0)\n\t.map((paid) => Number(month[paid]));\nconst output = ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', ''));\nconst wage = Math.max(output && recent.length > 0 ? sum(recent) / recent.length : monthly, floor);\nconst months = calendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), add_days(get(ctx.subject.employment, 'effective_range.to', null) ?? ctx.as_of, 1));\n// PP 35/2021 art.59(1): a micro or small enterprise pays the amount agreed, which an entry in money states\nif (get(facts, 'enterprise_size_class', '') === 'MICRO_OR_SMALL' && ctx.entry.unit === 'MONEY') return ctx.entry.quantity;\nconst cause = String(get(ctx.lookup.cause_of_ground, get(ctx.subject.employment, 'ending.ground', 'NONE'), get(ctx.subject.employment, 'statutory_parameters.termination_cause', null)));\n// every listed cause has its factor in the lookup\nreturn wage * bracket(months, ctx.lookup.schedule) * get(ctx.lookup.cause_multiplier, cause, 1);"
 				},
 				"UPMK": {
 					"lookup": {
@@ -17879,8 +17826,8 @@
 							"effective_from": "2026-10-28"
 						}
 					],
-					"description": "Long-service pay on termination: from two months' wage after three years of service up to ten months' after 24 years, times the factor for the cause listed in the lookup — 1.5 for a closure by the owner's decision, 2 for long illness or disability, 1 otherwise (UU 27/2026 arts.232(3), 238, 246). A micro or small enterprise pays the agreed amount.",
-					"conversion": "const terms = get(ctx.subject.employment, 'terms', {});\n// a daily wage's month is 30 days' wage (UU 27/2026 art.234(2)); month_wage is salary plus fixed allowances, so a day rate's allowance part is the difference\nconst monthly =\n\tget(get(terms, 'rate', {}), 'unit', 'MONTHLY') === 'DAILY'\n\t\t? ctx.day_rate * 30 + (ctx.month_wage - ctx.day_rate * ctx.working_days)\n\t\t: ctx.month_wage;\n\n// UU 27/2026 art.234(4): a month below the worksite minimum wage counts at the minimum wage (not for a micro or small enterprise)\nconst facts = get(ctx.subject.employer, 'statutory_parameters', {});\nconst region = get(ctx.subject.employment, 'terms.work_region', '') || get(facts, 'region', '');\nconst floor = get(facts, 'enterprise_size_class', '') === 'MICRO_OR_SMALL' ? 0 : get(ctx.lookup.by_region, region, 0);\n// UU 27/2026 art.234(3): piece work counts at the average of the last twelve months with pay\nconst month = get(ctx.balances, 'month', {});\nconst recent = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]\n\t.map((back) => add_months(month_start(ctx.run.pay_date), -back).slice(0, 7) + '.ORDINARY_WAGES')\n\t.filter((paid) => Object.hasOwn(month, paid) && Number(month[paid]) > 0)\n\t.map((paid) => Number(month[paid]));\nconst output = ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', ''));\nconst wage = Math.max(output && recent.length > 0 ? sum(recent) / recent.length : monthly, floor);\nconst months = calendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), add_days(get(ctx.subject.employment, 'effective_range.to', null) ?? ctx.as_of, 1));\nconst agreed = get(ctx.subject.employment, 'statutory_parameters.agreed_upmk_amount', null);\nif (get(ctx.subject.employment, 'statutory_parameters.micro_small_enterprise', false) && agreed != null) return agreed;\nconst cause = String(get(ctx.subject.employment, 'statutory_parameters.termination_cause', null));\n// UU 27/2026 arts.238, 246: the UPMK factor of the cause, 1 unless the lookup names another\nreturn wage * bracket(months, ctx.lookup.schedule) * get(ctx.lookup.cause_multiplier, cause, 1);"
+					"description": "Long-service pay on termination: from two months' wage after three years of service up to ten months' after 24 years, times the factor for the cause listed in the lookup — 1.5 for a closure by the owner's decision, 2 for long illness or disability, 1 otherwise (UU 27/2026 arts.232(3), 238, 246). A micro or small enterprise pays the amount agreed: enter it in money.",
+					"conversion": "const terms = get(ctx.subject.employment, 'terms', {});\n// a daily wage's month is 30 days' wage (UU 27/2026 art.234(2)); month_wage is salary plus fixed allowances, so a day rate's allowance part is the difference\nconst monthly =\n\tget(get(terms, 'rate', {}), 'unit', 'MONTHLY') === 'DAILY'\n\t\t? ctx.day_rate * 30 + (ctx.month_wage - ctx.day_rate * ctx.working_days)\n\t\t: ctx.month_wage;\n\n// UU 27/2026 art.234(4): a month below the worksite minimum wage counts at the minimum wage (not for a micro or small enterprise)\nconst facts = get(ctx.subject.employer, 'statutory_parameters', {});\nconst region = get(ctx.subject.employment, 'terms.work_region', '') || get(facts, 'region', '');\nconst floor = get(facts, 'enterprise_size_class', '') === 'MICRO_OR_SMALL' ? 0 : get(ctx.lookup.by_region, region, 0);\n// UU 27/2026 art.234(3): piece work counts at the average of the last twelve months with pay\nconst month = get(ctx.balances, 'month', {});\nconst recent = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]\n\t.map((back) => add_months(month_start(ctx.run.pay_date), -back).slice(0, 7) + '.ORDINARY_WAGES')\n\t.filter((paid) => Object.hasOwn(month, paid) && Number(month[paid]) > 0)\n\t.map((paid) => Number(month[paid]));\nconst output = ['PIECE_RATE', 'TASK_BASIS'].includes(get(terms, 'statutory_work_category', ''));\nconst wage = Math.max(output && recent.length > 0 ? sum(recent) / recent.length : monthly, floor);\nconst months = calendar_completed_months(get(ctx.subject.employment, 'service_started_on', ctx.subject.employment.effective_range.from), add_days(get(ctx.subject.employment, 'effective_range.to', null) ?? ctx.as_of, 1));\n// PP 35/2021 art.59(1): a micro or small enterprise pays the amount agreed, which an entry in money states\nif (get(facts, 'enterprise_size_class', '') === 'MICRO_OR_SMALL' && ctx.entry.unit === 'MONEY') return ctx.entry.quantity;\nconst cause = String(get(ctx.lookup.cause_of_ground, get(ctx.subject.employment, 'ending.ground', 'NONE'), get(ctx.subject.employment, 'statutory_parameters.termination_cause', null)));\n// UU 27/2026 arts.238, 246: the UPMK factor of the cause, 1 unless the lookup names another\nreturn wage * bracket(months, ctx.lookup.schedule) * get(ctx.lookup.cause_multiplier, cause, 1);"
 				},
 				"PKWT_EARLY_TERMINATION": {
 					"references": [
@@ -17913,7 +17860,7 @@
 					"lookup": {
 						"employee_count_threshold": 10
 					},
-					"effects": "// UU 27/2026 art.171(1)-(2): non-micro/small enterprises with >=10 workers must form LKS Bipartit.\nif (get(ctx.subject.employer, 'statutory_parameters.lks_bipartit_formed_on', null) != null) return [];\nif (get(ctx.subject.employer, 'statutory_parameters.enterprise_size_class', '') === 'MICRO_OR_SMALL') return [];\nconst onPayroll = (c) => {\n\tif (['CONSULTANT', 'PAYEE'].includes(get(c, 'engagement', null))) return false;\n\tif (!(c.effective_range.from <= ctx.entry.salary_coverage.to)) return false;\n\treturn c.effective_range.to == null || c.effective_range.to >= ctx.entry.salary_coverage.from;\n};\nif (ctx.reads.employment.filter(onPayroll).length < ctx.lookup.employee_count_threshold) return [];\nconst key = occurrence_key(['ID', 'LKS_BIPARTIT_FORMATION', ctx.entry.entity_id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Establish Bipartite Cooperation Body (LKS Bipartit) and register with Manpower Office',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key,\n}];",
+					"effects": "// UU 27/2026 art.171(1)-(2): non-micro/small enterprises with >=10 workers must form LKS Bipartit.\nif (get(ctx.subject.employer, 'statutory_parameters.enterprise_size_class', '') === 'MICRO_OR_SMALL') return [];\nconst onPayroll = (c) => {\n\tif (['CONSULTANT', 'PAYEE'].includes(get(c, 'engagement', null))) return false;\n\tif (!(c.effective_range.from <= ctx.entry.salary_coverage.to)) return false;\n\treturn c.effective_range.to == null || c.effective_range.to >= ctx.entry.salary_coverage.from;\n};\nif (ctx.reads.employment.filter(onPayroll).length < ctx.lookup.employee_count_threshold) return [];\nconst key = occurrence_key(['ID', 'LKS_BIPARTIT_FORMATION', ctx.entry.entity_id]);\nif (ctx.reads.obligation.some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: (ctx.entry.salary_coverage.to.slice(0, 7)) + ': Establish Bipartite Cooperation Body (LKS Bipartit) and register with Manpower Office',\n\tdue_on: month_end(ctx.entry.salary_coverage.from),\n\toccurrence_key: key,\n}];",
 					"references": [
 						{
 							"title": "UU 27/2026 Pelindungan Ketenagakerjaan art.171(1)–(2)",
@@ -17926,7 +17873,7 @@
 				},
 				"K3_SMK3_P2K3": {
 					"name": "Komite K3 and SMK3 establishment",
-					"description": "Establish the mandatory Occupational Safety & Health Committee (Komite K3) and implement SMK3 if employing ≥100 workers or in high-hazard operations.",
+					"description": "Form the company’s safety committee (Komite K3), which every company has; one with 100 workers or more, or with a high hazard, also applies the safety management system SMK3 (UU 27/2026 arts.130(3), 131(1)).",
 					"lookup": {
 						"employee_count_threshold": 100
 					},
@@ -18049,6 +17996,77 @@
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "return [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Set a policy against sexual harassment and violence at work, and a room for nursing mothers',\n\tdue_on: ctx.entry.salary_coverage.to,\n\toccurrence_key: occurrence_key(['ID', 'HARASSMENT_POLICY', ctx.entry.entity_id])\n}];"
+				},
+				"WOMEN_NIGHT_WORK": {
+					"name": "Food, transport and safety for women on night work",
+					"description": "Give women who work between 23:00 and 07:00 nutritious food and drink, transport there and back, and safety at work. Raised once, at the first payroll of a month with a woman rostered or at work in those hours (UU 27/2026 art.114(3)).",
+					"lookup": {
+						"night_from": "23:00",
+						"night_to": "07:00"
+					},
+					"references": [
+						{
+							"title": "UU 27/2026 on Pelindungan Ketenagakerjaan",
+							"locator": "art.114(3)",
+							"url": "https://jdih.kemnaker.go.id/asset/data_puu/2026uu027.pdf",
+							"quote": "An employer of women between 23:00 and 07:00 must give nutritious food and drink, provide transport there and back, and keep them secure and safe at work.",
+							"effective_from": "2026-10-28"
+						}
+					],
+					"source_collection": "payslip",
+					"events": ["create"],
+					"reads": {
+						"obligation": {
+							"where": {
+								"occurrence_key": {
+									"eq": {
+										"var": "occurrence_key(['ID', 'WOMEN_NIGHT_WORK', ctx.entry.entity_id])"
+									}
+								}
+							},
+							"fields": ["id"],
+							"limit": 1
+						},
+						"roster_entry": {
+							"where": {
+								"employment_id": {
+									"eq": {
+										"var": "ctx.entry.employment_id"
+									}
+								},
+								"work_date": {
+									"gte": {
+										"var": "ctx.entry.period + '-01'"
+									},
+									"lte": {
+										"var": "month_end(ctx.entry.period + '-01')"
+									}
+								}
+							},
+							"fields": [
+								"work_date",
+								"shift_definition_id",
+								"actual_worked_intervals",
+								"planned_overtime_intervals"
+							],
+							"limit": 31
+						},
+						"shift_definition": {
+							"where": {
+								"entity_id": {
+									"eq": {
+										"var": "ctx.entry.entity_id"
+									}
+								}
+							},
+							"fields": ["id", "variant"],
+							"limit": 10000
+						}
+					},
+					"condition": "if (ctx.reads.obligation.length > 0) return false;\nif (get(ctx.subject.employment, 'payroll.gender', '') !== 'FEMALE') return false;\nconst zone = get(ctx.subject.employer, 'time_zone', 'Asia/Jakarta');\nconst night = (spans) => clock_window_minutes(spans.filter((span) => get(span, 'end', null) !== null), zone, ctx.lookup.night_from, ctx.lookup.night_to);\n// a shift that starts before the night ends, or ends after it begins, reaches into it\nconst reaches = (shift) => {\n\tconst start = get(shift, 'variant.start_time', null);\n\tconst end = get(shift, 'variant.end_time', null);\n\treturn start !== null && end !== null &&\n\t\t(get(shift, 'variant.ends_next_day', false) === true || start.slice(0, 5) < ctx.lookup.night_to || end.slice(0, 5) > ctx.lookup.night_from);\n};\nconst nightShifts = ctx.reads.shift_definition.filter(reaches).map((shift) => shift.id);\nreturn ctx.reads.roster_entry.some((row) =>\n\tnightShifts.includes(get(row, 'shift_definition_id', null)) ||\n\tnight(get(row, 'actual_worked_intervals', [])) + night(get(row, 'planned_overtime_intervals', [])) > 0\n);",
+					"target_collection": "obligation",
+					"target_action": "create",
+					"effects": "return [{\n\tentity_id: ctx.entry.entity_id,\n\ttitle: 'Give women on night work (23:00 to 07:00) food and drink, transport there and back, and safety at work',\n\tdue_on: month_end(ctx.entry.period + '-01'),\n\toccurrence_key: occurrence_key(['ID', 'WOMEN_NIGHT_WORK', ctx.entry.entity_id])\n}];"
 				},
 				"SUPPLY_CHAIN_CHILD_LABOUR": {
 					"name": "Audit the supply chain for child labour",
@@ -18963,6 +18981,14 @@
 					"Provinsi Sumatera Utara/Kota Sibolga": 3822201.23,
 					"Provinsi Sumatera Utara/Kota Tanjungbalai": 3580083,
 					"Provinsi Sumatera Utara/Kota Tebing Tinggi": 3411691
+				},
+				"constants": {
+					"employer_borne_tax_is_income": true
+				}
+			},
+			"statutory_contribution_catalog": {
+				"PPH21_EMPLOYER_BORNE": {
+					"description": "Where the contract says the employer bears the income tax, moves the month's PPh 21 or PPh 26 from the employee to the employer, except the share that falls on the pay items the contract leaves with the employee. The tax borne is income of the employee and is itself taxed: the tax is worked out on the pay and the tax together (UU PPh art.4(1)(a); PMK 168/2023 Lampiran I.4)."
 				}
 			}
 		}

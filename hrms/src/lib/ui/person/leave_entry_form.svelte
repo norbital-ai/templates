@@ -1,11 +1,10 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { Id } from '@norbital-ai/fuselage';
-	import { Field, Form, RecordShell } from '@norbital-ai/ui';
+	import { Form, RecordShell } from '@norbital-ai/ui';
 	import LeaveEntryDays from './leave_entry_days.svelte';
 	type LeaveEntryFormProps = {
 		ctx: PageContext;
-		entityId?: Id<'entity'> | null;
 		employmentId?: Id<'employment'> | null;
 		person?: boolean;
 	} & (
@@ -14,7 +13,6 @@
 	);
 	let {
 		ctx,
-		entityId = null,
 		employmentId = null,
 		entry,
 		person = false,
@@ -35,25 +33,13 @@
 		mode={entryId === null ? 'create' : 'update'}
 		{...entryId === null
 			? {
-					values: {
-						...(entityId === null ? {} : { entity_id: entityId }),
-						...(employmentId == null ? {} : { employment_id: employmentId })
-					}
+					values: employmentId == null ? {} : { employment_id: employmentId }
 				}
 			: { id: entryId }}
 		readonly={locked}
 	>
-		{#snippet children(form)}
-			{@const entity = form.id<'entity'>('entity_id')}
-			{#if entryId === null && entityId === null}<Field {ctx} name="entity_id" />{/if}
-			{#if entity !== null}<LeaveEntryDays
-					{ctx}
-					entityId={entity}
-					{employmentId}
-					entry={entryId}
-					{person}
-					{locked}
-				/>{/if}
+		{#snippet children()}
+			<LeaveEntryDays {ctx} {employmentId} entry={entryId} {person} {locked} />
 		{/snippet}
 	</Form>
 </RecordShell>

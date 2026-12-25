@@ -50,7 +50,6 @@ const june = (seed: Seed, dates: readonly string[]) =>
 		yield* (yield* t.as(t.admin)).act({
 			'leave_catalog_entry.create': [
 				leaveCreate({
-					entity_id: ENTITY,
 					employment_id: EMPLOYMENT,
 					catalog_code: 'NPL',
 					days: wholeDays(...dates)

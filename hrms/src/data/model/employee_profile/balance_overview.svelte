@@ -143,9 +143,9 @@
 					payslip: {
 						where: {
 							employee_id: { eq: idOf('employee_profile', profile.id) },
-							entity_id: { is: { settings_code: { eq: scope } } },
 							payroll_run_id: {
 								is: {
+									entity_id: { is: { settings_code: { eq: scope } } },
 									state: { eq: 'CLOSED' },
 									pay_date: { gte: PlainDate.unsafe(year.slice(-10)) }
 								}

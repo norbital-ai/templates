@@ -20,7 +20,6 @@ const EMPLOYMENT = idOf('employment', uuid(6));
 const seed = pack('ZZ', 'Asia/Kuala_Lumpur', packTerms(8000), {}, [], []);
 const leave = (days: ReturnType<typeof wholeDays>) =>
 	leaveCreate({
-		entity_id: ENTITY,
 		employment_id: EMPLOYMENT,
 		catalog_code: 'NPL',
 		days

@@ -45,7 +45,6 @@ const fileLeave = (t: Stage, days: readonly { date: string; part: 'AM' | 'PM' }[
 			caller.act({
 				'leave_catalog_entry.create': [
 					leaveCreate({
-						entity_id: ENTITY,
 						employment_id: EMPLOYMENT,
 						catalog_code: 'NPL',
 						days
@@ -58,12 +57,12 @@ const fileLeave = (t: Stage, days: readonly { date: string; part: 'AM' | 'PM' }[
 
 /** What was paid for each month, on its own payslip or carried by a later one, signed, by code and party. */
 const paidByMonth = (t: Stage) =>
-	storedQuery(t, { payslip: { limit: 12 } }).pipe(
+	storedQuery(t, { payslip: { limit: 12, payroll_run_id: { fields: ['period'] } } }).pipe(
 		Effect.map(({ payslip }) => {
 			const totals = new Map<string, number>();
 			for (const row of payslip.rows)
 				for (const line of Schema.decodeUnknownSync(PayslipBreakdown)(row.breakdown).lines) {
-					const key = `${line.period ?? row.period}/${line.code}/${line.party}`;
+					const key = `${line.period ?? row.payroll_run_id?.period}/${line.code}/${line.party}`;
 					totals.set(key, cents((totals.get(key) ?? 0) + signed(line)));
 				}
 			return Object.fromEntries([...totals].filter(([, value]) => value !== 0));

@@ -36,7 +36,6 @@ const withLoan = (principal: number, catalogCode = 'LOAN_RECOVERY_FESTIVE_ADVANC
 		loan_catalog_entry: [
 			{
 				id: LOAN,
-				entity_id: ENTITY,
 				employment_id: EMPLOYMENT,
 				catalog_code: catalogCode,
 				quantity: principal,
@@ -61,7 +60,6 @@ const withExemption = (monthly: number, withAdvance = false) => {
 		loan_catalog_entry: [
 			{
 				id: LOAN,
-				entity_id: ENTITY,
 				employment_id: EMPLOYMENT,
 				catalog_code: 'SALARY_ADVANCE',
 				quantity: 4000,
@@ -76,7 +74,6 @@ const cappedFinal = () => ({
 	loan_catalog_entry: [
 		{
 			id: LOAN,
-			entity_id: ENTITY,
 			employment_id: EMPLOYMENT,
 			catalog_code: 'STAFF_LOAN',
 			quantity: 20_000_000,
@@ -104,7 +101,6 @@ describe('monthly deduction cap validation flow', () => {
 						return yield* (yield* t.as(t.admin)).act({
 							'loan_catalog_entry_repayment.create': [
 								{
-									entity_id: ENTITY,
 									employment_id: STINT,
 									loan_id: LOAN,
 									amount,
@@ -123,7 +119,6 @@ describe('monthly deduction cap validation flow', () => {
 				yield* (yield* t.as(t.admin)).act({
 					'leave_catalog_entry.create': [
 						leaveCreate({
-							entity_id: ENTITY,
 							employment_id: STINT,
 							catalog_code: 'NPL',
 							days: wholeDays('2026-08-11', '2026-08-12', '2026-08-13')
@@ -186,7 +181,6 @@ describe('monthly deduction cap validation flow', () => {
 			yield* (yield* t.as(t.admin)).act({
 				'loan_catalog_entry_repayment.create': [
 					{
-						entity_id: ENTITY,
 						employment_id: STINT,
 						loan_id: LOAN,
 						amount: '2000',
@@ -213,7 +207,6 @@ describe('monthly deduction cap validation flow', () => {
 						return yield* (yield* t.as(t.admin)).act({
 							'adhoc_catalog_entry.create': [
 								{
-									entity_id: ENTITY,
 									employment_id: STINT,
 									catalog_code: 'DAMAGE_RECOVERY',
 									description: 'Damaged equipment recovery',
@@ -233,7 +226,6 @@ describe('monthly deduction cap validation flow', () => {
 				yield* (yield* t.as(t.admin)).act({
 					'loan_catalog_entry_repayment.create': [
 						{
-							entity_id: ENTITY,
 							employment_id: STINT,
 							loan_id: LOAN,
 							amount: '1600',
@@ -260,7 +252,6 @@ describe('monthly deduction cap validation flow', () => {
 						return yield* (yield* t.as(t.admin)).act({
 							'adhoc_catalog_entry.create': [
 								{
-									entity_id: ENTITY,
 									employment_id: STINT,
 									catalog_code: 'DAMAGE_RECOVERY',
 									description: 'Damaged equipment recovery',
@@ -294,7 +285,6 @@ describe('monthly deduction cap validation flow', () => {
 						return yield* (yield* t.as(t.admin)).act({
 							'loan_catalog_entry_repayment.create': [
 								{
-									entity_id: ENTITY,
 									employment_id: STINT,
 									loan_id: LOAN,
 									amount,
@@ -353,7 +343,6 @@ describe('the cap check at a large company', () => {
 		employee_id: `person-${i}`,
 		// the payslips belong to the last stints, so a search from the front walks nearly all of them
 		employment_id: `stint-${STINTS - 1 - i}`,
-		period: '2026-01',
 		gross_earnings: 3000,
 		total_deductions: 300 + loan,
 		net_pay: 2700 - loan,

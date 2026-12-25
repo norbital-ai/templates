@@ -352,7 +352,10 @@ export const SCHEDULE_READ_GRANTS = {
 	leave_catalog_entry: {
 		outputs: {
 			kiosk: {
-				where: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY }, encashment: { eq: false } }
+				where: {
+					employment_id: { is: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } },
+					encashment: { eq: false }
+				}
 			}
 		}
 	},
@@ -577,7 +580,7 @@ export const scopedReadGrants = <W extends EntityWhere>(entityWhere: W) => {
 		shift_definition: { outputs: entityOut },
 		shift_pattern: { outputs: entityOut },
 		work_event: { outputs: entityOut },
-		workplace_case_catalog_entry: { outputs: entityOut },
+		workplace_case_catalog_entry: { outputs: empOut },
 		tax_filing: { outputs: { default: { where: byFilers } } },
 		tax_certificate: {
 			outputs: {
@@ -637,7 +640,7 @@ export const scopedReadGrants = <W extends EntityWhere>(entityWhere: W) => {
 			outputs: {
 				default: {
 					history: true,
-					where: byEntity,
+					where: { payroll_run_id: { is: byEntity } },
 					employment_id: { employee_id: { where: scopedPerson } },
 					employee_id: profile
 				}
@@ -704,8 +707,8 @@ export const scopedHrGrants = <W extends EntityWhere>(
 		work_event: { ...reads.work_event, ...byCompany },
 		workplace_case_catalog_entry: {
 			...reads.workplace_case_catalog_entry,
-			create: company,
-			update: movedCompany
+			create: stint,
+			update: movedStint
 		},
 		tax_filing: { ...reads.tax_filing, create: filers, update: filers },
 		tax_certificate: {

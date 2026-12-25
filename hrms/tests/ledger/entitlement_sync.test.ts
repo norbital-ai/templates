@@ -87,7 +87,6 @@ const take = (t: Kit, code: string, date: string, as = t.admin) =>
 			caller.act({
 				'leave_catalog_entry.create': [
 					leaveCreate({
-						entity_id: ENTITY,
 						employment_id: EMPLOYMENT,
 						catalog_code: code,
 						days: wholeDays(date)

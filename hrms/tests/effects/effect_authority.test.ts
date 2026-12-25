@@ -60,7 +60,6 @@ const ask = (by: Caller, date: string) =>
 	by.act({
 		'leave_catalog_entry.create': [
 			leaveCreate({
-				entity_id: ENTITY,
 				employment_id: EMPLOYMENT,
 				catalog_code: LEAVE,
 				days: wholeDays(date)

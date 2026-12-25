@@ -566,7 +566,6 @@ describe('an off-cycle run and the pay groups', () => {
 				yield* (yield* t.as(t.admin)).act({
 					'adhoc_catalog_entry.create': [
 						{
-							entity_id: ENTITY,
 							employment_id: SECOND,
 							catalog_code: 'BONUS',
 							description: 'Bonus',

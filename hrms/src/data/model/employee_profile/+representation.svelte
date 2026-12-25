@@ -297,7 +297,7 @@
 					new: false,
 					title: t('app.cases.title')
 				}}
-				columns={[{ field: 'catalog_code', cell: caseCell }, 'entity_id', 'opened_on', 'closed_on']}
+				columns={[{ field: 'catalog_code', cell: caseCell }, 'opened_on', 'closed_on']}
 			/>{/if}{/if}{/snippet}
 {#snippet overviewTab()}{#if held && record}<BalanceOverview
 			{ctx}

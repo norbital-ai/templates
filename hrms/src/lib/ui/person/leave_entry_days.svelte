@@ -21,17 +21,16 @@
 	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { paidPeriods } from '../payroll/paid_period.svelte.js';
 	import { isHr } from '../scopes/hr_viewer.js';
+	import { entryCompany } from './entry_company.svelte.js';
 
 	let {
 		ctx,
-		entityId,
 		employmentId: initialEmployment,
 		entry = null,
 		person = false,
 		locked = false
 	}: {
 		ctx: PageContext;
-		entityId: Id<'entity'>;
 		employmentId?: Id<'employment'> | null;
 		/** A filed entry: its half-days change in place. One a run paid may go too: the next run carries the difference. */
 		entry?: Id<'leave_catalog_entry'> | null;
@@ -51,6 +50,9 @@
 	/** The first day of last year: a person who left before it is not offered. */
 	const recent = $derived(`${Number(clock.today.slice(0, 4)) - 1}-01-01`);
 	const chosen = $derived(form.id<'employment'>('employment_id'));
+	const company = entryCompany(ctx, () => chosen);
+	/** Whose leave a member may file is their own: HR's list is the page's company. */
+	const entityId = $derived(isHr(ctx) ? company.id : null);
 	const catalog = $derived(
 		typeof form.get('catalog_code') === 'string' ? String(form.get('catalog_code')) : null
 	);
@@ -259,7 +261,7 @@
 					id="leave-entry-employment"
 					of="employment"
 					where={{
-						entity_id: { eq: entityId },
+						...(entityId === null ? {} : { entity_id: { eq: entityId } }),
 						// who is employed, and who left since the start of last year: older leavers are not offered
 						effective_range: { overlaps: { from: PlainDate.unsafe(recent), to: null } }
 					}}

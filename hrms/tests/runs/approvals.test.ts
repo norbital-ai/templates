@@ -72,7 +72,6 @@ const leave = (by: Caller, ...dates: readonly string[]) =>
 		.act({
 			'leave_catalog_entry.create': [
 				leaveCreate({
-					entity_id: ENTITY,
 					employment_id: STINT,
 					catalog_code: 'MEDICAL_LEAVE',
 					days: wholeDays(...dates)
@@ -88,7 +87,6 @@ const leave = (by: Caller, ...dates: readonly string[]) =>
 			})
 		);
 const claimOf = (quantity: number) => ({
-	entity_id: ENTITY,
 	employment_id: STINT,
 	catalog_code: 'MEDICAL_CLAIM',
 	quantity: String(quantity),
@@ -169,7 +167,6 @@ describe('who may decide a request', () => {
 					claimOf(10),
 					{
 						...claimOf(20),
-						entity_id: sister,
 						employment_id: previous,
 						incurred_on: PlainDate.make('2026-01-10')
 					}
@@ -392,7 +389,6 @@ describe('an HR person asks like anyone', () => {
 				const keyed = yield* payroll.act({
 					'leave_catalog_entry.create': [
 						leaveCreate({
-							entity_id: ENTITY,
 							employment_id: STINT,
 							catalog_code: 'MEDICAL_LEAVE',
 							days: wholeDays('2026-02-11')
@@ -427,7 +423,6 @@ describe('an HR person asks like anyone', () => {
 					alone.act({
 						'leave_catalog_entry.create': [
 							leaveCreate({
-								entity_id: ENTITY,
 								employment_id: STINT,
 								catalog_code: 'MEDICAL_LEAVE',
 								days: wholeDays(DAY)
@@ -668,7 +663,6 @@ describe('a request and the balance', () => {
 		by.act({
 			'leave_catalog_entry.create': [
 				leaveCreate({
-					entity_id: ENTITY,
 					employment_id: STINT,
 					catalog_code: IN_LIEU,
 					days: wholeDays(date)
@@ -826,7 +820,6 @@ describe('a request and the payroll run', () => {
 					const asked = yield* me.act({
 						'leave_catalog_entry.create': [
 							leaveCreate({
-								entity_id: ENTITY,
 								employment_id: STINT,
 								catalog_code: 'NPL',
 								days: wholeDays(DAY)
@@ -992,7 +985,6 @@ describe('approval to close a run, and employee isolation', () => {
 				yield* payroll.act({
 					'adhoc_catalog_entry.create': [
 						{
-							entity_id: ENTITY,
 							employment_id: STINT,
 							catalog_code: 'BONUS',
 							description: 'Bonus',

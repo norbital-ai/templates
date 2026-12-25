@@ -164,7 +164,7 @@
 							"effective_from": "2025-12-01"
 						}
 					],
-					"description": "The month's wage of an employee paid by the task (statutory_work_category TASK_BASIS), at the amount entered. Ordinary wages."
+					"description": "The month's wage of an employee paid by the task (statutory_work_category TASK_BASIS), at the amount entered. Ordinary wages. A month below the minimum wage is made up by MINIMUM_WAGE_TOP_UP."
 				},
 				"COMMISSION_MONTHLY": {
 					"lookup": {},
@@ -919,6 +919,24 @@
 					"conversion": "const coverage = ctx.run.salary_coverage;\nconst amount = Number(\n\tget(ctx.subject.employment.terms, 'allowances.' + ctx.lookup.allowance + '.amount', 0)\n);\nconst month_days = calendar_distance_days(month_start(coverage.from), month_end(coverage.to)) + 1;\n// monthly amount × calendar days in the period ÷ calendar days in the month × paid share (days employed, less unpaid leave and absence)\nreturn ((amount * ctx.calendar_days) / month_days) * ctx.paid_share;",
 					"include_in_rate": true
 				},
+				"MINIMUM_WAGE_TOP_UP": {
+					"description": "What an employee paid only by the piece, tonnage, task, trip or commission (statutory_work_category TASK_BASIS) is paid on top when the month's results come to less than the RM1,700 minimum monthly wage: nothing entered for a month pays all of it. Reduced for days not employed, unpaid leave and absence. EPF, SOCSO and EIS wages, taxed in the month as additional remuneration. Not worked out for a payroll that pays the month in parts.",
+					"lookup": {
+						"monthly_wage": 1700
+					},
+					"references": [
+						{
+							"title": "Minimum Wages Order 2024 [P.U.(A) 376/2024]",
+							"locator": "para 5(2)",
+							"url": "https://amcham.com.my/wp-content/uploads/PUA-376.pdf",
+							"quote": "an employee who is not paid basic wages but is paid wages based only on piece rate, tonnage, task, trip or commission, the rate of monthly wages payable … shall not be less than RM1,700.00.",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"subtotal": "IRREGULAR_COMMISSION",
+					"eligibility": "// Minimum Wages Order 2024 para 5(2): an employee paid only by the piece, tonnage, task, trip or commission.\nconst employment = ctx.subject.employment;\nif (get(employment, 'terms.statutory_work_category', '') !== 'TASK_BASIS') return false;\nif (['PART_TIME', 'CONSULTANT', 'PAYEE'].includes(get(employment, 'engagement', 'EMPLOYEE'))) return false;\nif (get(employment, 'statutory_parameters.industrial_training_student', false) === true) return false;\n// the runs of a month paid in parts cannot see here what the earlier ones paid\nreturn get(ctx.subject.employer, 'payment_schedule.frequency', 'MONTHLY') === 'MONTHLY';",
+					"conversion": "const coverage = ctx.run.salary_coverage;\nconst month_days = calendar_distance_days(month_start(coverage.from), month_end(coverage.to)) + 1;\n// the results: pay by the task and the month's commission, without allowances or arrears\nconst results = ctx.subtotals.REGULAR_PAY + ctx.subtotals.COMMISSION - ctx.subtotals.WAGE_ARREARS;\nreturn Math.max(0, ((ctx.lookup.monthly_wage * ctx.calendar_days) / month_days) * ctx.paid_share - results);"
+				},
 				"MEAL_ALLOWANCE": {
 					"description": "Contractual meal allowance: the monthly amount on the contract, prorated by calendar days for days not employed and for unpaid leave or absence days in the period. Exempt from tax when paid regularly at the same rate to all employees; EPF, SOCSO, EIS and HRD wages.",
 					"lookup": {
@@ -1668,6 +1686,7 @@
 						}
 					],
 					"kind": "TAX",
+					"assessed": "PAID",
 					"depends_on": ["EPF", "EPF_PR", "EPF_NON_CITIZEN", "SOCSO", "EIS"],
 					"subtotal": "NET",
 					"employer_cost_subtotal": "NET",
@@ -1744,10 +1763,10 @@
 						"gratuity_full_years": 10
 					},
 					"eligibility": "// Income Tax (Deduction from Remuneration) Rules 1994: tax is deducted from an employee's pay, not from a fee.\nconst employment = ctx.subject.employment;\nreturn !['CONSULTANT', 'PAYEE'].includes(get(employment, 'engagement', ''));",
-					"employee_amount": "const employment = ctx.subject.employment;\nconst elections = get(employment, 'statutory_parameters.statutory.PCB', {});\nconst residency = get(employment, 'terms.residency_status', '');\nconst declared = get(elections, 'tax_residency', '');\nconst resident =\n\tdeclared === 'NON_RESIDENT' ? false\n\t: declared === 'RESIDENT' ? true\n\t: residency === 'CITIZEN' || residency === 'PERMANENT_RESIDENT';\n// D note, ITA s.25(1): taxed when received, so the pay date decides the month and year.\nconst period = String(\n\tget(ctx.run, 'pay_date', '') || get(ctx.run, 'period', '') || get(ctx.run, 'salary_coverage.from', '')\n);\nconst offCycle = get(ctx.run, 'kind', '') === 'OFF_CYCLE';\nconst months = get(ctx, 'balances.month', {});\n// MTD is a month's: a payroll that pays the month in two halves reckons the month to date. What the first half paid\n// and withheld counts as this month's, not as earlier months'.\nconst halves = !offCycle && get(ctx.subject.employer, 'payment_schedule.frequency', '') === 'SEMI_MONTHLY';\nconst held = (code) => {\n\tconst key = period.slice(0, 7) + '.' + code;\n\treturn halves && Object.hasOwn(months, key) ? Number(months[key]) : 0;\n};\n// What this month's entries put on an account of their own: this run's, or the month's once a first half has paid.\nconst inMonth = (code) => Math.max(Number(get(ctx.posted, code, 0)), held(code));\nconst moved = (value, by) => (halves ? round(Number(value) + by, ctx.lookup.minor_unit, 'HALF_UP') : value);\nconst run = ctx.subtotals;\nconst now = Object.fromEntries(Object.keys(run).map((code) => [code, moved(get(run, code, 0), held(code))]));\nconst paid = get(ctx, 'balances.ytd', {});\nconst ytd = Object.fromEntries(Object.keys(paid).map((code) => [code, moved(paid[code], -held(code))]));\nconst contributed = get(ctx, 'balances.statutory_contribution', {});\n// MTD E(11)-(12): the month's benefits in kind and living accommodation are normal pay, for the tax alone.\nconst benefits = inMonth('BENEFIT.employer');\nconst before = (code) => Math.max(0, Number(get(contributed, code, 0)) - inMonth(code));\nconst running = Object.fromEntries(\n\tObject.keys(now).map((code) => [code, Number(get(now, code, 0)) + Number(get(ytd, code, 0))])\n);\n// A pay class is the step between two checkpoints, in the month or over the tax year.\nconst step = (totals, to, from) =>\n\tObject.hasOwn(totals, to) && Object.hasOwn(totals, from) ? Number(totals[to]) - Number(totals[from]) : 0;\nconst meal = (totals) => step(totals, 'EXEMPT_ALLOWANCES', 'REGULAR_PAY');\nconst childcare = (totals) => step(totals, 'CHILDCARE', 'EXEMPT_ALLOWANCES');\nconst arrears = (totals) => step(totals, 'WAGE_ARREARS', 'CHILDCARE');\nconst irregular = (totals) => step(totals, 'IRREGULAR_COMMISSION', 'COMMISSION');\nconst excellence = (totals) => step(totals, 'AWARDS', 'IRREGULAR_COMMISSION');\nconst longService = (totals) => step(totals, 'LONG_SERVICE', 'AWARDS');\nconst incentive = (totals) => step(totals, 'INCENTIVE_OT', 'LONG_SERVICE');\nconst lump = (totals) => step(totals, 'ADDITIONAL_WAGES', 'ORDINARY_WAGES');\nconst compensation = (totals) => step(totals, 'SEPARATION_PAY', 'ADDITIONAL_WAGES');\nconst travel = (totals) => step(totals, 'OFFICIAL_TRAVEL', 'SEPARATION_PAY');\nconst hired = get(employment, 'service_started_on', get(employment, 'effective_range.from', ''));\nconst lastDay = () => {\n\tconst left = get(employment, 'effective_range.to', null);\n\treturn left !== null && left < ctx.as_of ? left : ctx.as_of;\n};\n// ITA Sch.6 para 25C: a long service award counts after more than ten years with the employer.\nconst longServed =\n\tlongService(running) > 0 && add_years(hired, ctx.lookup.long_service_years) < lastDay();\nconst awards = (totals) => excellence(totals) + (longServed ? longService(totals) : 0);\n// Para 15(1)(b): RM10,000 for each completed year of service.\nconst compensationCap =\n\tcompensation(running) > 0\n\t\t? ctx.lookup.compensation_exempt_per_year *\n\t\t\tMath.floor(calendar_completed_months(hired, lastDay()) / 12)\n\t\t: 0;\n// Sch.6 paras 25(1)(b), 25D: all of a gratuity on retirement at 55 after ten years, or RM1,000 for each completed year.\nconst gratuity = inMonth('GRATUITY.employee');\nconst priorGratuity = before('GRATUITY.employee');\nconst servedYears = gratuity + priorGratuity > 0 ? Math.floor(calendar_completed_months(hired, lastDay()) / 12) : 0;\nconst born = get(employment, 'payroll.date_of_birth', null);\nconst gratuityCap =\n\tget(employment, 'ending.ground', '') === 'RETIREMENT' && servedYears >= ctx.lookup.gratuity_full_years && born !== null && age_on(born, lastDay()) >= ctx.lookup.gratuity_full_age\n\t\t? gratuity + priorGratuity\n\t\t: ctx.lookup.gratuity_exempt_per_year * servedYears;\n// MTD E(9), PR 5/2019 para 7.5: none of these for an employee who controls the employer.\nconst relief =\n\tget(employment, 'statutory_parameters.controls_employer', false) === true ? 0 : 1;\nconst exemptPart = (part, cap) => relief * Math.min(part, cap);\nconst exemptIn = (totals) =>\n\trelief * meal(totals) +\n\texemptPart(childcare(totals), ctx.lookup.childcare_exempt) +\n\texemptPart(travel(totals), ctx.lookup.travel_exempt) +\n\texemptPart(awards(totals), ctx.lookup.award_exempt) +\n\tMath.min(compensation(totals), compensationCap);\n// An annual limit falls on the year's total, so the month is exempt by what the total adds.\nconst exemptNow = (part, cap) => exemptPart(part(running), cap) - exemptPart(part(ytd), cap);\nconst bp = get(ctx, 'back_pay', {});\n// Back-pay lines from later-signed terms keep each item's own subtotal (so overtime arrears stay outside EPF/HRDF);\n// under LHDN MTD D(2), all prior-period arrears enter P once as additional remuneration, never recurring monthly pay.\nconst backPayOrdinary =\n\tNumber(get(bp, 'ORDINARY_WAGES', 0)) -\n\tincentive(bp) -\n\tarrears(bp) -\n\tirregular(bp) -\n\texcellence(bp) -\n\tlongService(bp) -\n\trelief * meal(bp) -\n\t(childcare(bp) > 0 ? Math.min(childcare(bp), exemptNow(childcare, ctx.lookup.childcare_exempt)) : 0);\n// MTD D(1): normal pay recurs. D(2): one-off pay, arrears and final settlements enter P once.\nconst ordinary = Math.max(\n\t0,\n\tNumber(get(now, 'ORDINARY_WAGES', 0)) - incentive(now) -\n\t\tarrears(now) -\n\t\tirregular(now) -\n\t\texcellence(now) -\n\t\tlongService(now) -\n\t\trelief * meal(now) -\n\t\texemptNow(childcare, ctx.lookup.childcare_exempt) +\n\t\ttravel(now) -\n\t\texemptNow(travel, ctx.lookup.travel_exempt) -\n\t\tbackPayOrdinary\n);\n// an incentive is additional remuneration: taxed in the month it is paid, not spread over the year\nconst bonus = Math.max(\n\t0,\n\tlump(now) +\n\t\tincentive(now) +\n\t\tarrears(now) +\n\t\tirregular(now) +\n\t\texcellence(now) +\n\t\tlongService(now) -\n\t\texemptNow(awards, ctx.lookup.award_exempt) +\n\t\tcompensation(now) -\n\t\t(Math.min(compensation(running), compensationCap) -\n\t\t\tMath.min(compensation(ytd), compensationCap)) +\n\t\tstep(now, 'FINAL_PAY', 'OFFICIAL_TRAVEL') -\n\t\t(Math.min(gratuity + priorGratuity, gratuityCap) - Math.min(priorGratuity, gratuityCap)) +\n\t\tbackPayOrdinary\n);\nconst total = ordinary + benefits + bonus;\nif (!resident) {\n\tconst amount = round(total * ctx.lookup.nonresident_rate, ctx.lookup.five_minor_units, 'UP');\n\treturn Math.max(0, (amount < ctx.lookup.minimum ? 0 : amount) - held('PCB.employee'));\n}\nconst year = period.slice(0, 4);\nconst month = Number(period.slice(5, 7));\nconst remaining = month >= 1 && month <= 12 ? 13 - month : 12;\nconst subsequent = remaining - 1;\n// D(2): an off-cycle run pays one-offs, so the year still projects on the contract's month, and this month's\n// normal pay counts once: in Y once the on-cycle run has paid it, in Y1 until then. Someone leaving earns no more months.\nconst leaving = get(employment, 'effective_range.to', null);\n// The first half stands for the month: twice its normal pay, and half the month's MTD on it. The second half settles\n// the month on what it paid. Someone whose last day is in the first half has no second.\nconst coverage = get(ctx.run, 'salary_coverage', {});\nconst share =\n\thalves &&\n\tNumber(String(get(coverage, 'to', '')).slice(8, 10)) <= 15 &&\n\t!(leaving !== null && leaving <= get(coverage, 'to', ''))\n\t\t? 2\n\t\t: 1;\nconst normal =\n\t!offCycle ? ordinary * share + benefits\n\t: leaving !== null && leaving <= ctx.as_of ? 0\n\t: ctx.month_wage;\nconst paidBasic = period.slice(0, 7) + '.BASIC';\nconst thisMonth =\n\toffCycle && Object.hasOwn(months, paidBasic) && Number(months[paidBasic]) > 0 ? 0 : 1;\n// MTD Specification 2026 E(10): Form TP3 figures from earlier employers this year enter Y, K, X, Z and LP.\nconst tp3 = (field) =>\n\tString(get(elections, 'tp3_year', '')) === year ? Number(get(elections, field, 0)) : 0;\nconst priorGross =\n\tNumber(get(ytd, 'FINAL_PAY', 0)) -\n\texemptIn(ytd) -\n\tMath.min(priorGratuity, gratuityCap) +\n\tbefore('BENEFIT.employer') +\n\ttp3('tp3_prior_remuneration');\nconst priorScheme = (code) =>\n\tmoved(\n\t\tObject.hasOwn(contributed, code + '.employee') ? Number(contributed[code + '.employee']) : 0,\n\t\t-held(code + '.employee')\n\t);\nconst priorEpf = Math.min(\n\tctx.lookup.epf_relief_cap,\n\tpriorScheme('EPF') + priorScheme('EPF_PR') + priorScheme('EPF_NON_CITIZEN') + tp3('tp3_prior_epf')\n);\nconst priorTax = priorScheme('PCB') + tp3('tp3_prior_mtd');\n// Z: zakat and rebates of earlier months reduce the year's tax for good; ZAKAT is the payroll deduction.\nconst priorZakat =\n\tNumber(get(elections, 'tp1_zakat_prior', 0)) +\n\ttp3('tp3_prior_zakat') +\n\tstep(ytd, 'FINAL_PAY', 'ZAKAT');\nconst employee = (code) =>\n\tmoved(Object.hasOwn(ctx.statutory, code) ? ctx.statutory[code].employee : 0, held(code + '.employee'));\nconst extra =\n\tget(elections, 'socso_eis_relief', false) === true\n\t\t? Math.min(\n\t\t\t\tctx.lookup.socso_eis_relief_cap,\n\t\t\t\tpriorScheme('SOCSO') +\n\t\t\t\t\tpriorScheme('EIS') +\n\t\t\t\t\tpriorScheme('SKBBK') +\n\t\t\t\t\temployee('SOCSO') +\n\t\t\t\t\temployee('EIS') +\n\t\t\t\t\temployee('SKBBK')\n\t\t\t)\n\t\t: 0;\nconst children =\n\tctx.lookup.child_reliefs.under_18_or_studying *\n\t\tNumber(get(elections, 'children_under_18_or_studying', 0)) +\n\tctx.lookup.child_reliefs.under_18_or_studying_half *\n\t\tNumber(get(elections, 'children_under_18_or_studying_half', 0)) +\n\tctx.lookup.child_reliefs.tertiary_or_disabled *\n\t\tNumber(get(elections, 'children_tertiary_or_disabled', 0)) +\n\tctx.lookup.child_reliefs.tertiary_or_disabled_half *\n\t\tNumber(get(elections, 'children_tertiary_or_disabled_half', 0)) +\n\tctx.lookup.child_reliefs.disabled_tertiary *\n\t\tNumber(get(elections, 'children_disabled_tertiary', 0)) +\n\tctx.lookup.child_reliefs.disabled_tertiary_half *\n\t\tNumber(get(elections, 'children_disabled_tertiary_half', 0));\nconst reliefs =\n\tctx.lookup.personal_relief +\n\t(get(employment, 'statutory_parameters.disabled', false) === true\n\t\t? ctx.lookup.employee_disabled_relief\n\t\t: 0) +\n\t(get(employment, 'family', []).some((member) => member.relation === 'SPOUSE' && get(member, 'has_income', null) === false) ? ctx.lookup.spouse_relief : 0) +\n\t(get(employment, 'family', []).some((member) => member.relation === 'SPOUSE' && get(member, 'disabled', false) === true && get(member, 'has_income', null) === false) ? ctx.lookup.spouse_disabled_relief : 0) +\n\tchildren;\nconst tp1 =\n\tNumber(get(elections, 'tp1_accumulated_deductions', 0)) +\n\tNumber(get(elections, 'tp1_monthly_deductions', 0)) +\n\ttp3('tp3_prior_deductions') +\n\textra;\nconst currentEpf = employee('EPF') + employee('EPF_PR') + employee('EPF_NON_CITIZEN');\nconst declaredNormal = Number(get(elections, 'pcb_epf_normal_month', 0));\n// E(13): EPF on exempt pay is K1, EPF on one-off pay is Kt (INCENTIVE_OT is EPF wages).\nconst epfWages = lump(now) + Number(get(now, 'AWARDS', 0)) + incentive(now);\nconst backPayEpf = Number(get(bp, 'AWARDS', 0)) - arrears(bp) - irregular(bp) - excellence(bp);\nconst epfOneOff = lump(now) + incentive(now) + arrears(now) + irregular(now) + excellence(now) + backPayEpf;\nconst normalEpf =\n\toffCycle ?\n\t\tMath.min(\n\t\t\tnormal,\n\t\t\tdeclaredNormal > 0 ? declaredNormal\n\t\t\t: epfWages > 0 ? (currentEpf * normal) / epfWages\n\t\t\t: 0\n\t\t)\n\t: bonus <= 0 || epfWages <= 0 ? currentEpf\n\t: declaredNormal > 0 ? Math.min(declaredNormal, currentEpf)\n\t: (currentEpf * (epfWages - epfOneOff)) / epfWages;\nconst room = ctx.lookup.epf_relief_cap - priorEpf;\nconst k1 = Math.min(normalEpf * share, room);\nconst kNow = k1 * thisMonth;\nconst kt = Math.min(offCycle ? currentEpf : currentEpf - normalEpf, room - kNow);\n// E(1) and the worked examples: K2 is cut to the sen (RM3,395 / 11 = 308.63).\nconst k2 = (left) =>\n\tsubsequent > 0\n\t\t? Math.min(round(left / subsequent, ctx.lookup.minor_unit, 'TRUNCATE'), k1)\n\t\t: 0;\nconst k2Normal = k2(room - kNow);\nconst k2Total = k2(room - kNow - kt);\nconst base = priorGross - priorEpf - reliefs - tp1 + (normal - k1) * thisMonth;\nconst normalP = Math.max(0, base + (normal - k2Normal) * subsequent);\nconst totalP = Math.max(0, base + (normal - k2Total) * subsequent + bonus - kt);\n// MTD D(3)-(5): an approved scheme is taxed at 15%; the C-suite scheme gives no rebate.\nconst scheme = get(elections, 'approved_scheme', '');\nconst taxOn = (p) =>\n\tMath.max(\n\t\t0,\n\t\t(scheme === '' ? ladder(p, ctx.lookup.tax_bands) : p * ctx.lookup.flat_rate) -\n\t\t\t(p <= ctx.lookup.rebate_threshold && scheme !== 'C_SUITE'\n\t\t\t\t? ctx.lookup.rebate *\n\t\t\t\t\t(get(employment, 'family', []).some((member) => member.relation === 'SPOUSE' && get(member, 'has_income', null) === false) ? 2 : 1)\n\t\t\t\t: 0)\n\t);\n// E(1), E(3): each MTD is cut to the sen, and normal and additional MTD each fall away below RM10.\nconst mtd = (amount) => {\n\tconst cut = round(amount, ctx.lookup.minor_unit, 'TRUNCATE');\n\treturn cut < ctx.lookup.minimum ? 0 : cut;\n};\n// E(2): the amount deducted is rounded up to 5 sen, once.\nconst deducted = (amount) => round(Math.max(0, amount), ctx.lookup.five_minor_units, 'UP');\nconst left = subsequent + thisMonth;\nconst normalMtd = left > 0 ? mtd(Math.max(0, taxOn(normalP) - priorTax - priorZakat) / left) : 0;\nconst additional =\n\tbonus > 0\n\t\t? mtd(Math.max(0, taxOn(totalP) - priorTax - priorZakat - normalMtd * left))\n\t\t: 0;\nconst zakat = Number(get(elections, 'tp1_zakat_current', 0)) + step(now, 'FINAL_PAY', 'ZAKAT');\n// E(5)(ii): current-month zakat also offsets off-cycle additional-remuneration MTD.\nreturn offCycle\n\t? deducted(additional - zakat)\n\t: Math.max(\n\t\t\t0,\n\t\t\tdeducted(round(normalMtd / share, ctx.lookup.minor_unit, 'TRUNCATE') + additional - zakat) -\n\t\t\t\theld('PCB.employee')\n\t\t);",
+					"employee_amount": "const employment = ctx.subject.employment;\nconst elections = get(employment, 'statutory_parameters.statutory.PCB', {});\nconst residency = get(employment, 'terms.residency_status', '');\nconst declared = get(elections, 'tax_residency', '');\nconst resident =\n\tdeclared === 'NON_RESIDENT' ? false\n\t: declared === 'RESIDENT' ? true\n\t: residency === 'CITIZEN' || residency === 'PERMANENT_RESIDENT';\n// D note, ITA s.25(1): taxed when received, so the pay date decides the month and year.\nconst period = String(\n\tget(ctx.run, 'pay_date', '') || get(ctx.run, 'period', '') || get(ctx.run, 'salary_coverage.from', '')\n);\nconst offCycle = get(ctx.run, 'kind', '') === 'OFF_CYCLE';\nconst months = get(ctx, 'balances.month', {});\n// MTD is a month's: a payroll that pays the month in two halves reckons the month to date. What the first half paid\n// and withheld counts as this month's, not as earlier months'.\nconst halves = !offCycle && get(ctx.subject.employer, 'payment_schedule.frequency', '') === 'SEMI_MONTHLY';\nconst held = (code) => {\n\tconst key = period.slice(0, 7) + '.' + code;\n\treturn halves && Object.hasOwn(months, key) ? Number(months[key]) : 0;\n};\n// What this month's entries put on an account of their own: this run's, or the month's once a first half has paid.\nconst inMonth = (code) => Math.max(Number(get(ctx.posted, code, 0)), held(code));\nconst moved = (value, by) => (halves ? round(Number(value) + by, ctx.lookup.minor_unit, 'HALF_UP') : value);\nconst run = ctx.subtotals;\nconst now = Object.fromEntries(Object.keys(run).map((code) => [code, moved(get(run, code, 0), held(code))]));\nconst paid = get(ctx, 'balances.ytd', {});\nconst ytd = Object.fromEntries(Object.keys(paid).map((code) => [code, moved(paid[code], -held(code))]));\nconst contributed = get(ctx, 'balances.statutory_contribution', {});\n// MTD E(11)-(12): the month's benefits in kind and living accommodation are normal pay, for the tax alone.\nconst benefits = inMonth('BENEFIT.employer');\nconst before = (code) => Math.max(0, Number(get(contributed, code, 0)) - inMonth(code));\nconst running = Object.fromEntries(\n\tObject.keys(now).map((code) => [code, Number(get(now, code, 0)) + Number(get(ytd, code, 0))])\n);\n// A pay class is the step between two checkpoints, in the month or over the tax year.\nconst step = (totals, to, from) =>\n\tObject.hasOwn(totals, to) && Object.hasOwn(totals, from) ? Number(totals[to]) - Number(totals[from]) : 0;\nconst meal = (totals) => step(totals, 'EXEMPT_ALLOWANCES', 'REGULAR_PAY');\nconst childcare = (totals) => step(totals, 'CHILDCARE', 'EXEMPT_ALLOWANCES');\nconst arrears = (totals) => step(totals, 'WAGE_ARREARS', 'CHILDCARE');\nconst irregular = (totals) => step(totals, 'IRREGULAR_COMMISSION', 'COMMISSION');\nconst excellence = (totals) => step(totals, 'AWARDS', 'IRREGULAR_COMMISSION');\nconst longService = (totals) => step(totals, 'LONG_SERVICE', 'AWARDS');\nconst incentive = (totals) => step(totals, 'INCENTIVE_OT', 'LONG_SERVICE');\nconst lump = (totals) => step(totals, 'ADDITIONAL_WAGES', 'ORDINARY_WAGES');\nconst compensation = (totals) => step(totals, 'SEPARATION_PAY', 'ADDITIONAL_WAGES');\nconst travel = (totals) => step(totals, 'OFFICIAL_TRAVEL', 'SEPARATION_PAY');\nconst hired = get(employment, 'service_started_on', get(employment, 'effective_range.from', ''));\nconst lastDay = () => {\n\tconst left = get(employment, 'effective_range.to', null);\n\treturn left !== null && left < ctx.as_of ? left : ctx.as_of;\n};\n// ITA Sch.6 para 25C: a long service award counts after more than ten years with the employer.\nconst longServed =\n\tlongService(running) > 0 && add_years(hired, ctx.lookup.long_service_years) < lastDay();\nconst awards = (totals) => excellence(totals) + (longServed ? longService(totals) : 0);\n// Para 15(1)(b): RM10,000 for each completed year of service.\nconst compensationCap =\n\tcompensation(running) > 0\n\t\t? ctx.lookup.compensation_exempt_per_year *\n\t\t\tMath.floor(calendar_completed_months(hired, lastDay()) / 12)\n\t\t: 0;\n// Sch.6 paras 25(1)(b), 25D: all of a gratuity on retirement at 55 after ten years, or RM1,000 for each completed year.\nconst gratuity = inMonth('GRATUITY.employee');\nconst priorGratuity = before('GRATUITY.employee');\nconst servedYears = gratuity + priorGratuity > 0 ? Math.floor(calendar_completed_months(hired, lastDay()) / 12) : 0;\nconst born = get(employment, 'payroll.date_of_birth', null);\nconst gratuityCap =\n\tget(employment, 'ending.ground', '') === 'RETIREMENT' && servedYears >= ctx.lookup.gratuity_full_years && born !== null && age_on(born, lastDay()) >= ctx.lookup.gratuity_full_age\n\t\t? gratuity + priorGratuity\n\t\t: ctx.lookup.gratuity_exempt_per_year * servedYears;\n// MTD E(9), PR 5/2019 para 7.5: none of these for an employee who controls the employer.\nconst relief =\n\tget(employment, 'statutory_parameters.controls_employer', false) === true ? 0 : 1;\nconst exemptPart = (part, cap) => relief * Math.min(part, cap);\nconst exemptIn = (totals) =>\n\trelief * meal(totals) +\n\texemptPart(childcare(totals), ctx.lookup.childcare_exempt) +\n\texemptPart(travel(totals), ctx.lookup.travel_exempt) +\n\texemptPart(awards(totals), ctx.lookup.award_exempt) +\n\tMath.min(compensation(totals), compensationCap);\n// An annual limit falls on the year's total, so the month is exempt by what the total adds.\nconst exemptNow = (part, cap) => exemptPart(part(running), cap) - exemptPart(part(ytd), cap);\nconst bp = get(ctx, 'back_pay', {});\n// Back-pay lines from later-signed terms keep each item's own subtotal (so overtime arrears stay outside EPF/HRDF);\n// under LHDN MTD D(2), all prior-period arrears enter P once as additional remuneration, never recurring monthly pay.\nconst backPayOrdinary =\n\tNumber(get(bp, 'ORDINARY_WAGES', 0)) -\n\tincentive(bp) -\n\tarrears(bp) -\n\tirregular(bp) -\n\texcellence(bp) -\n\tlongService(bp) -\n\trelief * meal(bp) -\n\t(childcare(bp) > 0 ? Math.min(childcare(bp), exemptNow(childcare, ctx.lookup.childcare_exempt)) : 0);\n// MTD D(1): normal pay recurs. D(2): one-off pay, arrears and final settlements enter P once.\nconst ordinary = Math.max(\n\t0,\n\tNumber(get(now, 'ORDINARY_WAGES', 0)) - incentive(now) -\n\t\tarrears(now) -\n\t\tirregular(now) -\n\t\texcellence(now) -\n\t\tlongService(now) -\n\t\trelief * meal(now) -\n\t\texemptNow(childcare, ctx.lookup.childcare_exempt) +\n\t\ttravel(now) -\n\t\texemptNow(travel, ctx.lookup.travel_exempt) -\n\t\tbackPayOrdinary\n);\n// an incentive is additional remuneration: taxed in the month it is paid, not spread over the year\nconst bonus = Math.max(\n\t0,\n\tlump(now) +\n\t\tincentive(now) +\n\t\tarrears(now) +\n\t\tirregular(now) +\n\t\texcellence(now) +\n\t\tlongService(now) -\n\t\texemptNow(awards, ctx.lookup.award_exempt) +\n\t\tcompensation(now) -\n\t\t(Math.min(compensation(running), compensationCap) -\n\t\t\tMath.min(compensation(ytd), compensationCap)) +\n\t\tstep(now, 'FINAL_PAY', 'OFFICIAL_TRAVEL') -\n\t\t(Math.min(gratuity + priorGratuity, gratuityCap) - Math.min(priorGratuity, gratuityCap)) +\n\t\tbackPayOrdinary\n);\nconst total = ordinary + benefits + bonus;\nif (!resident) {\n\tconst amount = round(total * ctx.lookup.nonresident_rate, ctx.lookup.five_minor_units, 'UP');\n\treturn Math.max(0, (amount < ctx.lookup.minimum ? 0 : amount) - held('PCB.employee'));\n}\nconst year = period.slice(0, 4);\nconst month = Number(period.slice(5, 7));\nconst remaining = month >= 1 && month <= 12 ? 13 - month : 12;\nconst subsequent = remaining - 1;\n// D(2): an off-cycle run pays one-offs, so the year still projects on the contract's month, and this month's\n// normal pay counts once: in Y once the on-cycle run has paid it, in Y1 until then. Someone leaving earns no more months.\nconst leaving = get(employment, 'effective_range.to', null);\n// The first half stands for the month: twice its normal pay, and half the month's MTD on it. The second half settles\n// the month on what it paid. Someone whose last day is in the first half has no second.\nconst coverage = get(ctx.run, 'salary_coverage', {});\nconst share =\n\thalves &&\n\tNumber(String(get(coverage, 'to', '')).slice(8, 10)) <= 15 &&\n\t!(leaving !== null && leaving <= get(coverage, 'to', ''))\n\t\t? 2\n\t\t: 1;\nconst normal =\n\t!offCycle ? ordinary * share + benefits\n\t: leaving !== null && leaving <= ctx.as_of ? 0\n\t: ctx.month_wage;\nconst paidBasic = period.slice(0, 7) + '.BASIC';\nconst thisMonth =\n\toffCycle && Object.hasOwn(months, paidBasic) && Number(months[paidBasic]) > 0 ? 0 : 1;\n// MTD Specification 2026 E(10): Form TP3 figures from earlier employers this year enter Y, K, X, Z and LP.\nconst tp3 = (field) =>\n\tString(get(elections, 'tp3_year', '')) === year ? Number(get(elections, field, 0)) : 0;\nconst priorGross =\n\tNumber(get(ytd, 'FINAL_PAY', 0)) -\n\texemptIn(ytd) -\n\tMath.min(priorGratuity, gratuityCap) +\n\tbefore('BENEFIT.employer') +\n\ttp3('tp3_prior_remuneration');\nconst priorScheme = (code) =>\n\tmoved(\n\t\tObject.hasOwn(contributed, code + '.employee') ? Number(contributed[code + '.employee']) : 0,\n\t\t-held(code + '.employee')\n\t);\nconst priorEpf = Math.min(\n\tctx.lookup.epf_relief_cap,\n\tpriorScheme('EPF') + priorScheme('EPF_PR') + priorScheme('EPF_NON_CITIZEN') + tp3('tp3_prior_epf')\n);\nconst priorTax = priorScheme('PCB') + tp3('tp3_prior_mtd');\n// Z: zakat and rebates of earlier months reduce the year's tax for good; ZAKAT is the payroll deduction.\nconst priorZakat =\n\tNumber(get(elections, 'tp1_zakat_prior', 0)) +\n\ttp3('tp3_prior_zakat') +\n\tstep(ytd, 'FINAL_PAY', 'ZAKAT');\nconst employee = (code) =>\n\tmoved(Object.hasOwn(ctx.statutory, code) ? ctx.statutory[code].employee : 0, held(code + '.employee'));\nconst extra =\n\tget(elections, 'socso_eis_relief', false) === true\n\t\t? Math.min(\n\t\t\t\tctx.lookup.socso_eis_relief_cap,\n\t\t\t\tpriorScheme('SOCSO') +\n\t\t\t\t\tpriorScheme('EIS') +\n\t\t\t\t\tpriorScheme('SKBBK') +\n\t\t\t\t\temployee('SOCSO') +\n\t\t\t\t\temployee('EIS') +\n\t\t\t\t\temployee('SKBBK')\n\t\t\t)\n\t\t: 0;\nconst children =\n\tctx.lookup.child_reliefs.under_18_or_studying *\n\t\tNumber(get(elections, 'children_under_18_or_studying', 0)) +\n\tctx.lookup.child_reliefs.under_18_or_studying_half *\n\t\tNumber(get(elections, 'children_under_18_or_studying_half', 0)) +\n\tctx.lookup.child_reliefs.tertiary_or_disabled *\n\t\tNumber(get(elections, 'children_tertiary_or_disabled', 0)) +\n\tctx.lookup.child_reliefs.tertiary_or_disabled_half *\n\t\tNumber(get(elections, 'children_tertiary_or_disabled_half', 0)) +\n\tctx.lookup.child_reliefs.disabled_tertiary *\n\t\tNumber(get(elections, 'children_disabled_tertiary', 0)) +\n\tctx.lookup.child_reliefs.disabled_tertiary_half *\n\t\tNumber(get(elections, 'children_disabled_tertiary_half', 0));\nconst reliefs =\n\tctx.lookup.personal_relief +\n\t(get(employment, 'statutory_parameters.disabled', false) === true\n\t\t? ctx.lookup.employee_disabled_relief\n\t\t: 0) +\n\t(get(employment, 'family', []).some((member) => member.relation === 'SPOUSE' && get(member, 'has_income', null) === false) ? ctx.lookup.spouse_relief : 0) +\n\t(get(employment, 'family', []).some((member) => member.relation === 'SPOUSE' && get(member, 'disabled', false) === true && get(member, 'has_income', null) === false) ? ctx.lookup.spouse_disabled_relief : 0) +\n\tchildren;\nconst tp1 =\n\tNumber(get(elections, 'tp1_deductions', 0)) +\n\ttp3('tp3_prior_deductions') +\n\textra;\nconst currentEpf = employee('EPF') + employee('EPF_PR') + employee('EPF_NON_CITIZEN');\n// E(13): EPF on exempt pay is K1, EPF on one-off pay is Kt (INCENTIVE_OT is EPF wages).\nconst epfWages = lump(now) + Number(get(now, 'AWARDS', 0)) + incentive(now);\nconst backPayEpf = Number(get(bp, 'AWARDS', 0)) - arrears(bp) - irregular(bp) - excellence(bp);\nconst epfOneOff = lump(now) + incentive(now) + arrears(now) + irregular(now) + excellence(now) + backPayEpf;\nconst normalEpf =\n\toffCycle ? Math.min(normal, epfWages > 0 ? (currentEpf * normal) / epfWages : 0)\n\t: bonus <= 0 || epfWages <= 0 ? currentEpf\n\t: (currentEpf * (epfWages - epfOneOff)) / epfWages;\nconst room = ctx.lookup.epf_relief_cap - priorEpf;\nconst k1 = Math.min(normalEpf * share, room);\nconst kNow = k1 * thisMonth;\nconst kt = Math.min(offCycle ? currentEpf : currentEpf - normalEpf, room - kNow);\n// E(1) and the worked examples: K2 is cut to the sen (RM3,395 / 11 = 308.63).\nconst k2 = (left) =>\n\tsubsequent > 0\n\t\t? Math.min(round(left / subsequent, ctx.lookup.minor_unit, 'TRUNCATE'), k1)\n\t\t: 0;\nconst k2Normal = k2(room - kNow);\nconst k2Total = k2(room - kNow - kt);\nconst base = priorGross - priorEpf - reliefs - tp1 + (normal - k1) * thisMonth;\nconst normalP = Math.max(0, base + (normal - k2Normal) * subsequent);\nconst totalP = Math.max(0, base + (normal - k2Total) * subsequent + bonus - kt);\n// MTD D(3)-(5): an approved scheme is taxed at 15%; the C-suite scheme gives no rebate.\nconst scheme = get(elections, 'approved_scheme', '');\nconst taxOn = (p) =>\n\tMath.max(\n\t\t0,\n\t\t(scheme === '' ? ladder(p, ctx.lookup.tax_bands) : p * ctx.lookup.flat_rate) -\n\t\t\t(p <= ctx.lookup.rebate_threshold && scheme !== 'C_SUITE'\n\t\t\t\t? ctx.lookup.rebate *\n\t\t\t\t\t(get(employment, 'family', []).some((member) => member.relation === 'SPOUSE' && get(member, 'has_income', null) === false) ? 2 : 1)\n\t\t\t\t: 0)\n\t);\n// E(1), E(3): each MTD is cut to the sen, and normal and additional MTD each fall away below RM10.\nconst mtd = (amount) => {\n\tconst cut = round(amount, ctx.lookup.minor_unit, 'TRUNCATE');\n\treturn cut < ctx.lookup.minimum ? 0 : cut;\n};\n// E(2): the amount deducted is rounded up to 5 sen, once.\nconst deducted = (amount) => round(Math.max(0, amount), ctx.lookup.five_minor_units, 'UP');\nconst left = subsequent + thisMonth;\nconst normalMtd = left > 0 ? mtd(Math.max(0, taxOn(normalP) - priorTax - priorZakat) / left) : 0;\nconst additional =\n\tbonus > 0\n\t\t? mtd(Math.max(0, taxOn(totalP) - priorTax - priorZakat - normalMtd * left))\n\t\t: 0;\nconst zakat = Number(get(elections, 'tp1_zakat_current', 0)) + step(now, 'FINAL_PAY', 'ZAKAT');\n// E(5)(ii): current-month zakat also offsets off-cycle additional-remuneration MTD.\nreturn offCycle\n\t? deducted(additional - zakat)\n\t: Math.max(\n\t\t\t0,\n\t\t\tdeducted(round(normalMtd / share, ctx.lookup.minor_unit, 'TRUNCATE') + additional - zakat) -\n\t\t\t\theld('PCB.employee')\n\t\t);",
 					"employer_amount": "return 0;",
 					"balance_window": "MONTH",
-					"description": "Monthly tax deduction from the employee's pay: the year's tax is worked out from pay to date, reliefs, EPF and the amounts declared on Forms TP1 and TP3, then spread over the months left; a bonus or other additional pay is taxed in the month it is paid. A non-resident pays 30% (Income Tax Act 1967 s.107; LHDN MTD specification)."
+					"description": "Monthly tax deduction from the employee's pay: the year's tax is worked out from pay to date, reliefs, EPF and the amounts declared on Forms TP1 and TP3, then spread over the months left; a bonus or other additional pay is taxed in the month it is paid. A spouse who elects joint assessment is recorded in the family as having no income. A non-resident pays 30% (Income Tax Act 1967 s.107; LHDN MTD specification)."
 				},
 				"HRDF": {
 					"references": [
@@ -2049,6 +2068,7 @@
 								"leave_catalog_entry",
 								"INCENTIVE_OT",
 								"TASK_MONTHLY_WAGE",
+								"MINIMUM_WAGE_TOP_UP",
 								"PIECE_HOLIDAY_WORK",
 								"PIECE_HOLIDAY_OVERTIME"
 							],
@@ -2917,8 +2937,11 @@
 					"effects": "// Pembangunan Sumber Manusia Berhad Act 2001 and its Registration of: Raises a task to notify HRD Corp within thirty days of the employer's recorded cessation.\nconst r = ctx.entry;\nconst key = 'MY:HRD_CESSATION_NOTICE:' + r.id;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\ttitle: 'Notify HRD Corp of a cessation',\n\tdue_on: add_days(get(r.statutory_parameters, 'ceased_on', r.effective_range.from), ctx.lookup.offset_days),\n\toccurrence_key: key\n}];"
 				},
 				"MATERNITY_PROTECTION_REVIEW": {
-					"description": "Review maternity protection when the employment of a pregnant employee ends.",
+					"description": "Review maternity protection when an employment ends, other than by resignation, while a child is expected or within 188 days of the birth.",
 					"name": "MATERNITY_PROTECTION_REVIEW",
+					"lookup": {
+						"protected_days": 188
+					},
 					"references": [
 						{
 							"title": "EA",
@@ -2942,7 +2965,7 @@
 							"limit": 10
 						}
 					},
-					"condition": "// A consultant or a payee has no contract of service.\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', ''))) return false;\n// EA ss.41A and 42: Raises a review of maternity protection when the employment of a pregnant employee ends.\nconst r = ctx.entry;\nif (ctx.after == null) return false;\nreturn get(r.statutory_parameters, 'pregnant_or_pregnancy_illness', false) === true;",
+					"condition": "// A consultant or a payee has no contract of service.\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', ''))) return false;\n// EA s.41A(1): an employer may not end the service of an employee who is pregnant or ill from it; s.42(1): nor of one ill\n// from it in the ninety days after her ninety-eight of maternity leave. A resignation is her own act.\nconst r = ctx.entry;\nif (ctx.after == null) return false;\nif (get(r, 'payroll.gender', '') !== 'FEMALE' || get(r, 'ending.ground', '') === 'RESIGNATION') return false;\nconst children = get(r, 'births', []).concat(get(r, 'family', []).filter((member) => member.relation === 'CHILD'));\nconst days = children\n\t.map((child) => get(child, 'born_on', null) || get(child, 'expected_on', null) || '')\n\t.concat(get(r, 'events', []).filter((event) => String(event.kind).startsWith('CHILD_BIRTH')).map((event) => event.on));\nreturn days.some((day) => day >= add_days(r.effective_range.to, -ctx.lookup.protected_days));",
 					"target_collection": "obligation",
 					"target_action": "create",
 					"effects": "// EA ss.41A and 42: Raises a review of maternity protection when the employment of a pregnant employee ends.\nconst r = ctx.entry;\nconst key = 'MY:MATERNITY_PROTECTION_REVIEW:' + r.id + ':exit:' + r.effective_range.to;\nif (get(ctx, 'reads.obligation', []).some((o) => o.occurrence_key === key)) return [];\nreturn [{\n\tentity_id: r.entity_id,\n\temployee_id: r.employee_id,\n\temployment_id: r.id,\n\ttitle: 'Review maternity protection on an exit',\n\tdue_on: get(r, 'effective_range.to', r.effective_range.from),\n\toccurrence_key: key\n}];"
@@ -3784,7 +3807,7 @@
 					"order": 4
 				},
 				"NORMAL_HOURS_WEEK": {
-					"description": "Checks that agreed normal weekly hours do not exceed 45, except for shift work averaged over three weeks.",
+					"description": "Checks that agreed normal weekly hours do not exceed 45, for shift work on the average over three weeks.",
 					"target_collection": "employment",
 					"events": ["create", "update"],
 					"lookup": {
@@ -3795,18 +3818,18 @@
 							"title": "Employment Act 1955 s.60A(1)(d)",
 							"locator": "the normal hours of work may not exceed 45 in one week.",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
-							"quote": "Checks that agreed normal weekly hours do not exceed 45, except for shift work averaged over three weeks.",
+							"quote": "Checks that agreed normal weekly hours do not exceed 45, for shift work on the average over three weeks.",
 							"effective_from": "2025-12-01"
 						},
 						{
 							"title": "Employment Act 1955 s.60C(1)",
-							"locator": "shift work may average the normal hours over three weeks.",
+							"locator": "the average over three weeks, of shift work, shall not exceed 45 a week.",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
-							"quote": "Checks that agreed normal weekly hours do not exceed 45, except for shift work averaged over three weeks.",
+							"quote": "Checks that agreed normal weekly hours do not exceed 45, for shift work on the average over three weeks.",
 							"effective_from": "2025-12-01"
 						}
 					],
-					"validate": "// EA 1955 s.60A(1)(d) & 1st Sch. paras 2(4)-(5): <=45h/wk (excl. shift work, DOMESTIC, VESSEL_CREW).\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', ''))) return true;\nif (['DOMESTIC', 'VESSEL_CREW'].includes(get(ctx.entry, 'terms.statutory_work_category', ''))) return true;\nconst hours = get(ctx.entry, 'terms.normal_hours_per_week', null);\nif (hours == null) return true;\nif (get(ctx.entry, 'statutory_parameters.shift_work', false) === true) return true;\nreturn hours <= ctx.lookup.normal_hours_per_week;",
+					"validate": "// EA 1955 s.60A(1)(d), s.60C(1) & 1st Sch. paras 2(4)-(5): <=45h/wk, for shift work on average (excl. DOMESTIC, VESSEL_CREW).\nif (['CONSULTANT', 'PAYEE'].includes(get(ctx.entry, 'engagement', ''))) return true;\nif (['DOMESTIC', 'VESSEL_CREW'].includes(get(ctx.entry, 'terms.statutory_work_category', ''))) return true;\nconst hours = get(ctx.entry, 'terms.normal_hours_per_week', null);\nif (hours == null) return true;\nreturn hours <= ctx.lookup.normal_hours_per_week;",
 					"order": 9
 				},
 				"MINIMUM_WAGE_DAILY": {
@@ -4606,40 +4629,11 @@
 						"title": "Controls employer",
 						"description": "LHDN PR 5/2019 para 7.5 and MTD Specification 2026 E(9): the exempt allowances and awards do not apply to an employee with control over the employer."
 					},
-					"paternity_confinements": {
-						"type": "array",
-						"title": "Verified paternity confinement history",
-						"description": "One record per confinement, including earlier employers/spouses. Set event_id to the date of its CHILD_BIRTH event. Record the actual lifetime ordinal and whether the s60FA notification requirement was met: at least thirty days before the expected confinement, or as early as possible after the birth.",
-						"items": {
-							"type": "object",
-							"additionalProperties": false,
-							"required": ["event_id", "lifetime_number", "notification_requirement_met"],
-							"properties": {
-								"event_id": {
-									"type": "string",
-									"minLength": 1
-								},
-								"lifetime_number": {
-									"type": "integer",
-									"minimum": 1
-								},
-								"notification_requirement_met": {
-									"type": "boolean"
-								}
-							}
-						}
-					},
 					"overtime_by_contract": {
 						"type": "boolean",
 						"default": false,
 						"title": "Statutory premia by contract",
 						"description": "First Schedule para 1A takes ss.60(3), 60A(3), 60D(3) from a non-manual employee above RM4,000; true where the contract grants them anyway."
-					},
-					"shift_work": {
-						"type": "boolean",
-						"default": false,
-						"title": "Shift work",
-						"description": "EA s.60C: normal hours averaged over three weeks."
 					},
 					"wage_payment_dg_approval": {
 						"type": "string",
@@ -4672,10 +4666,9 @@
 							"LIGHT_FAMILY",
 							"LICENSED_ENTERTAINMENT",
 							"SCHOOL_APPROVED",
-							"APPROVED_APPRENTICESHIP",
-							"OTHER"
+							"APPROVED_APPRENTICESHIP"
 						],
-						"description": "Act 350 s.2(2): light work in a family undertaking; public entertainment licensed by the Director General; work approved by the government for a school or training institution; apprenticeship approved by the Director General. Declare OTHER for work outside these permitted categories."
+						"description": "Act 350 s.2(2): light work in a family undertaking; public entertainment licensed by the Director General; work approved by the government for a school or training institution; apprenticeship approved by the Director General. Leave it empty for any other work."
 					},
 					"hazardous_work": {
 						"type": "boolean",
@@ -4699,17 +4692,13 @@
 					},
 					"receiving_pension": {
 						"type": "boolean",
+						"title": "Invalidity pension",
 						"description": "A certified invalid receiving an invalidity pension: SOCSO charges the employment injury scheme only (Act 4 First Schedule para 12)."
 					},
 					"disabled": {
 						"type": "boolean",
+						"title": "Registered disabled",
 						"description": "A disabled individual registered with JKM: the RM7,000 disabled-individual relief in PCB (Income Tax Act 1967 s.46(1)(e))."
-					},
-					"pregnant_or_pregnancy_illness": {
-						"type": "boolean",
-						"default": false,
-						"title": "Pregnant at notice",
-						"description": "Pregnant or ill from the pregnancy at notice (EA s.41A)."
 					},
 					"statutory": {
 						"type": "object",
@@ -4726,20 +4715,20 @@
 										"type": "boolean",
 										"default": false,
 										"title": "Domestic servant notice",
-										"description": "EPF standing only. ACT 452 First Schedule paras (2)–(3): a domestic servant is a member only after one month’s notice in the prescribed form to the Board and the employer."
+										"description": "ACT 452 First Schedule paras (2)–(3): a domestic servant is a member only after one month’s notice in the prescribed form to the Board and the employer."
 									},
 									"elected_before_1998": {
 										"type": "boolean",
 										"default": false,
 										"title": "Elected before Aug 1998",
-										"description": "EPF standing only. ACT 452 Third Schedule Part A para 1(c) and Part C para 1(c): a non-citizen who elected to contribute before 1 August 1998 contributes at the Part A rates below 60 and Part C from 60, not Part F."
+										"description": "ACT 452 Third Schedule Part A para 1(c) and Part C para 1(c): a non-citizen who elected to contribute before 1 August 1998 contributes at the Part A rates below 60 and Part C from 60, not Part F."
 									},
 									"employee_rate": {
 										"type": "number",
 										"minimum": 0,
 										"maximum": 1,
 										"title": "Elected employee rate",
-										"description": "Form KWSP 17A (Khas). EPF standing only. A share above the Third Schedule the employee elected; never below it."
+										"description": "Form KWSP 17A (Khas). A share above the Third Schedule the employee elected; never below it."
 									},
 									"registration_number": {
 										"type": "string",
@@ -4757,7 +4746,7 @@
 										"type": "boolean",
 										"default": false,
 										"title": "Approved other scheme",
-										"description": "EPF_NON_CITIZEN standing only. ACT 452 First Schedule para (8): a person domiciled outside Malaysia with the Board’s prior written approval to participate in another scheme is not an employee."
+										"description": "ACT 452 First Schedule para (8): a person domiciled outside Malaysia with the Board’s prior written approval to participate in another scheme is not an employee."
 									}
 								}
 							},
@@ -4770,7 +4759,7 @@
 										"type": "boolean",
 										"default": false,
 										"title": "First insured at 55+",
-										"description": "SOCSO standing only. Act 4 First Schedule para 12(i): no contribution was payable for the employee before 55, so the employee is in the Second Category (employment injury only)."
+										"description": "Act 4 First Schedule para 12(i): no contribution was payable for the employee before 55, so the employee is in the Second Category (employment injury only)."
 									},
 									"registration_number": {
 										"type": "string",
@@ -4788,18 +4777,13 @@
 										"type": "boolean",
 										"default": false,
 										"title": "First insured at 57+",
-										"description": "EIS standing only. Act 800 First Schedule para 9: no contribution was payable for the employee before 57, so from 57 the employee is outside EIS."
+										"description": "Act 800 First Schedule para 9: no contribution was payable for the employee before 57, so from 57 the employee is outside EIS."
 									},
 									"mykas_resident": {
 										"type": "boolean",
 										"default": false,
 										"title": "MyKAS resident card",
-										"description": "EIS standing only. Act 800 First Schedule para 10(a)–(c): a foreign employee with a permanent-resident, MyKAS or similar identity card under the National Registration Regulations 1990 is covered."
-									},
-									"registration_number": {
-										"type": "string",
-										"title": "Registration number",
-										"description": "The employee's registration/membership number as issued; keep leading zeros."
+										"description": "Act 800 First Schedule para 10(a)–(c): a foreign employee with a permanent-resident, MyKAS or similar identity card under the National Registration Regulations 1990 is covered."
 									}
 								}
 							},
@@ -4850,17 +4834,11 @@
 										"title": "Child under 18 / pre-U (half)",
 										"description": "RM2,000 relief (half share): child under 18, or 18+ in full-time A-level/matriculation study. Income Tax Act 1967 s.48 as declared for MTD (Specification 2026 D, Q × C): the count of qualifying children at this relief amount; a `_half` count is a child whose relief is shared under s.48(4). Family records alone grant no relief."
 									},
-									"pcb_epf_normal_month": {
-										"type": "number",
-										"minimum": 0,
-										"title": "Employee EPF normal (K1)",
-										"description": "Actual/verified expected employee EPF for this month’s normal remuneration, including EPF on tax-exempt cash allowances.0 for an excluded employee. Retain the allocation evidence; the combined contribution remains the statutory scheme’s amount."
-									},
 									"socso_eis_relief": {
 										"type": "boolean",
 										"default": false,
 										"title": "SOCSO/EIS TP1 relief",
-										"description": "Form TP1 2026 item C14 (Income Tax Act 1967 s.46(1)(n); MTD Specification 2026 D.2(ii) item k): the employee claims the SOCSO, EIS and LINDUNG 24 Jam (SKBBK) employee contributions deducted this year as LP1, up to RM350 a year; the relief follows the contributions this payroll actually charged. Payroll never relieves them unclaimed, so the default is false; do not also include them in tp1_monthly_deductions."
+										"description": "Form TP1 2026 item C14 (Income Tax Act 1967 s.46(1)(n); MTD Specification 2026 D.2(ii) item k): the employee claims the SOCSO, EIS and LINDUNG 24 Jam (SKBBK) employee contributions deducted this year as LP1, up to RM350 a year; the relief follows the contributions this payroll actually charged. Payroll never relieves them unclaimed; do not also include them in the TP1 deductions."
 									},
 									"tax_residency": {
 										"type": "string",
@@ -4868,30 +4846,23 @@
 										"title": "MTD tax residence",
 										"description": "Income Tax Act 1967 s.7: residence for the basis year. Unrecorded, a citizen or permanent resident is charged as resident and a FOREIGNER as non-resident at 30% (s.107(2); MTD Specification 2026 D(a))."
 									},
-									"tp1_accumulated_deductions": {
+									"tp1_deductions": {
 										"type": "number",
 										"minimum": 0,
-										"title": "Prior TP1 deductions (ΣLP)",
-										"description": "Actual allowable claims from this employment before the declaration month. Enter 0 explicitly if none. Previous-employer amounts belong to tp3_prior_deductions. Respect each deduction category’s remaining annual limit."
-									},
-									"tp1_monthly_deductions": {
-										"type": "number",
-										"minimum": 0,
-										"default": 0,
-										"title": "Monthly TP1 deductions (LP1)",
-										"description": "Actual allowable TP1 deductions claimed for the stated declaration month (LP1), excluding separately claimed SOCSO/EIS and rebates. Enter actual earlier-year claims in tp1_accumulated_deductions; never multiply this amount by the month number."
+										"title": "TP1 deductions this year (LP)",
+										"description": "What the employee has claimed on Form TP1 with this employer since 1 January, this month included (ΣLP + LP1), each deduction within its yearly limit. Leave out the SOCSO, EIS and SKBBK relief, rebates, and claims with earlier employers, which have their own fields. Start again from 0 each January."
 									},
 									"tp1_zakat_current": {
 										"type": "number",
 										"minimum": 0,
 										"title": "Monthly TP1 zakat rebate",
-										"description": "Actual zakat paid directly by the employee, and qualifying departure-levy rebate, claimed through TP1 in tp1_declaration_month. Excludes the ZAKAT payroll deduction and TP3 previous-employer rebate."
+										"description": "Actual zakat paid directly by the employee, and qualifying departure-levy rebate, claimed on Form TP1 for this month. Excludes the ZAKAT payroll deduction and TP3 previous-employer rebate."
 									},
 									"tp1_zakat_prior": {
 										"type": "number",
 										"minimum": 0,
 										"title": "Prior TP1 zakat rebates",
-										"description": "Actual previous-month TP1 zakat/departure-levy rebates in this employment, excluding payroll ZAKAT deductions and tp3_prior_zakat. Must be updated with tp1_declaration_month."
+										"description": "Actual previous-month TP1 zakat/departure-levy rebates in this employment, excluding payroll ZAKAT deductions and the TP3 rebate. Add each month’s rebate once the month is over."
 									},
 									"tp3_prior_deductions": {
 										"type": "number",
@@ -4918,7 +4889,7 @@
 										"minimum": 0,
 										"default": 0,
 										"title": "TP3 prior remuneration",
-										"description": "Taxable gross normal and additional remuneration from previous employers in tp3_year, AFTER the applicable exemptions; excludes the separately recorded tp3_prior_exempt_remuneration. Retain Form TP3 C1/C2 reconciliation."
+										"description": "Taxable gross normal and additional remuneration from previous employers in tp3_year, after the applicable exemptions."
 									},
 									"tp3_prior_zakat": {
 										"type": "number",
@@ -4951,19 +4922,19 @@
 								"title": "Non-Employment Injury Security Scheme (LINDUNG 24 Jam)",
 								"additionalProperties": false,
 								"properties": {
-									"kind": {
-										"type": "string",
-										"title": "Registration status",
-										"pattern": "\\S"
+									"released": {
+										"type": "boolean",
+										"default": false,
+										"title": "Released",
+										"description": "PERKESO released this citizen, permanent resident or MyKAS holder from the scheme at their own request (FAQ Q9, Q11): nothing is deducted from the July 2026 wage month."
 									},
 									"designated_employer": {
 										"type": "boolean",
 										"default": true,
 										"title": "Designated employer",
-										"description": "SKBBK standing only. PERKESO LINDUNG 24 Jam FAQ Q21: contributions are deducted through one employer only, the one the employee chose; false at every other employer."
+										"description": "PERKESO LINDUNG 24 Jam FAQ Q21: contributions are deducted through one employer only, the one the employee chose; false at every other employer."
 									}
-								},
-								"required": ["kind"]
+								}
 							}
 						}
 					},
@@ -5335,7 +5306,7 @@
 					"description": "Emergency leave the employer grants; a day taken is paid as a normal day. The Employment Act 1955 grants no emergency leave, so the days are the employer's own."
 				},
 				"PATERNITY_LEAVE": {
-					"description": "Seven consecutive days of paid paternity leave per confinement for a married male employee with twelve months' service, for at most five confinements in his lifetime, with the pregnancy notified at least 30 days before or as early as possible after the birth (Employment Act 1955 s.60FA). Record earlier confinements, including those with other employers, in paternity_confinements, using the CHILD_BIRTH date as event_id.",
+					"description": "Seven consecutive days of paid paternity leave per confinement for a married male employee with twelve months' service, for at most five confinements in his lifetime, with the pregnancy notified at least 30 days before or as early as possible after the birth (Employment Act 1955 s.60FA). Confinements are counted from the children on file: record every child, those born before he joined included.",
 					"lookup": {
 						"unit": "CALENDAR_DAY",
 						"window": "EVENT",
@@ -5350,7 +5321,7 @@
 						"opened_by": {
 							"CHILD_BIRTH": {}
 						},
-						"entitlement": "// EA First Schedule para 2(5): s.60FA does not apply to a domestic employee.\nconst employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(get(employment, 'engagement', ''))) return 0;\nconst on = ctx.event.on;\nif (on < get(employment, 'service_started_on', get(employment, 'effective_range.from'))) return 0;\nif (ctx.lookup.eligibility.excluded_employment_types.includes(get(employment, 'terms.statutory_work_category', ''))) return 0;\nconst births = get(employment, 'events', []).concat(get(employment, 'births', []).map((child) => ({ kind: 'CHILD_BIRTH', on: child.born_on }))).filter((event) => event.kind === 'CHILD_BIRTH' && event.on <= on);\nconst confinements = births.map((event) => event.on).filter((date, index, all) => all.indexOf(date) === index);\nconst record = get(employment, 'statutory_parameters.paternity_confinements', []).find((item) => item.event_id === on);\n// EA s.60FA(2): five confinements, irrespective of the number of spouses; a verified record counts those of earlier employers.\nif (get(record, 'lifetime_number', confinements.length) > ctx.lookup.eligibility.max_lifetime_confinements) return 0;\n// EA s.60FA(3)(b): he has notified the employer of the pregnancy; HR records the finding on the record.\nif (get(record, 'notification_requirement_met', true) === false) return 0;\n// EA s.60FA(1): seven consecutive days for each confinement, however many children it brought.\nreturn ctx.lookup.grant_days / Math.max(1, get(employment, 'events', []).filter((event) => event.kind === 'CHILD_BIRTH' && event.on === on).length);"
+						"entitlement": "// EA First Schedule para 2(5): s.60FA does not apply to a domestic employee.\nconst employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(get(employment, 'engagement', ''))) return 0;\nconst on = ctx.event.on;\nif (on < get(employment, 'service_started_on', get(employment, 'effective_range.from'))) return 0;\nif (ctx.lookup.eligibility.excluded_employment_types.includes(get(employment, 'terms.statutory_work_category', ''))) return 0;\nconst births = get(employment, 'events', []).concat(get(employment, 'births', []).map((child) => ({ kind: 'CHILD_BIRTH', on: child.born_on }))).filter((event) => event.kind === 'CHILD_BIRTH' && event.on <= on);\nconst confinements = births.map((event) => event.on).filter((date, index, all) => all.indexOf(date) === index);\n// EA s.60FA(2): five confinements, irrespective of the number of spouses.\nif (confinements.length > ctx.lookup.eligibility.max_lifetime_confinements) return 0;\n// EA s.60FA(1): seven consecutive days for each confinement, however many children it brought.\nreturn ctx.lookup.grant_days / Math.max(1, get(employment, 'events', []).filter((event) => event.kind === 'CHILD_BIRTH' && event.on === on).length);"
 					},
 					"references": [
 						{
@@ -5908,7 +5879,7 @@
 						"below_zero": "REFUND",
 						"phase_wages_from": "2026-06-01"
 					},
-					"eligibility": "// Act A1788 (Act 4 s.6(4)-(5),(11), 1st Sch. para 12A): LINDUNG 24 Jam covers employees with valid pass; local/PR/MyKAS voluntary opt-out after 2026-07-08.\nconst employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(get(employment, 'engagement', ''))) return false;\n// Act A1788 Third Schedule para 2: wage periods ending in the month, so May 2026 wages paid in June are not charged.\nif (get(ctx.lookup, 'phase_before', null) === null && String(ctx.run.salary_coverage.to) < ctx.lookup.phase_wages_from) return false;\nif (get(employment, 'statutory_parameters.statutory.SKBBK.designated_employer', true) === false) return false;\nif (get(employment, 'statutory_parameters.industrial_training_student', false) === true) return false;\nconst residency = get(employment, 'terms.residency_status', '');\nif (residency === 'FOREIGNER') {\n\tconst passEnds = String(get(employment, 'terms.work_authorisation_expires_on', ''));\n\tif (passEnds !== '' && String(month_start(ctx.run.salary_coverage.from)) > passEnds) return false;\n}\nconst localOrMykas = residency === 'CITIZEN' || residency === 'PERMANENT_RESIDENT' || get(employment, 'statutory_parameters.statutory.EIS.mykas_resident', false) === true;\nif (ctx.lookup.released_exclusion === true && localOrMykas && get(employment, 'statutory_parameters.statutory.SKBBK.kind', '') === 'RELEASED') return false;\nreturn get(employment, 'payroll.date_of_birth', '') !== '';",
+					"eligibility": "// Act A1788 (Act 4 s.6(4)-(5),(11), 1st Sch. para 12A): LINDUNG 24 Jam covers employees with valid pass; local/PR/MyKAS voluntary opt-out after 2026-07-08.\nconst employment = ctx.subject.employment;\nif (['CONSULTANT', 'PAYEE'].includes(get(employment, 'engagement', ''))) return false;\n// Act A1788 Third Schedule para 2: wage periods ending in the month, so May 2026 wages paid in June are not charged.\nif (get(ctx.lookup, 'phase_before', null) === null && String(ctx.run.salary_coverage.to) < ctx.lookup.phase_wages_from) return false;\nif (get(employment, 'statutory_parameters.statutory.SKBBK.designated_employer', true) === false) return false;\nif (get(employment, 'statutory_parameters.industrial_training_student', false) === true) return false;\nconst residency = get(employment, 'terms.residency_status', '');\nif (residency === 'FOREIGNER') {\n\tconst passEnds = String(get(employment, 'terms.work_authorisation_expires_on', ''));\n\tif (passEnds !== '' && String(month_start(ctx.run.salary_coverage.from)) > passEnds) return false;\n}\nconst localOrMykas = residency === 'CITIZEN' || residency === 'PERMANENT_RESIDENT' || get(employment, 'statutory_parameters.statutory.EIS.mykas_resident', false) === true;\nif (ctx.lookup.released_exclusion === true && localOrMykas && get(employment, 'statutory_parameters.statutory.SKBBK.released', false) === true) return false;\nreturn get(employment, 'payroll.date_of_birth', '') !== '';",
 					"employee_amount": "// Employees’ Social Security (Amendment) Act 2026 (Act A1788) s.3 (Act 4 s.6(4)-(5), (11)); s.17, Third Schedule column (4)(B): the phase in force for the wage month.\nconst month = get(ctx, 'balances.month', {});\nconst paidMonth = String(get(ctx.run, 'pay_date', ctx.run.salary_coverage.from)).slice(0, 7);\nconst heldIn = (code) => (Object.hasOwn(month, paidMonth + '.' + code) ? Number(month[paidMonth + '.' + code]) : 0);\nconst coverage = ctx.run.salary_coverage;\nconst wholeMonth =\n\tString(coverage.from) === String(month_start(coverage.from)) && String(coverage.to) === String(month_end(coverage.from));\nconst separate = get(ctx.run, 'kind', '') !== 'OFF_CYCLE' && wholeMonth && heldIn('BASIC') > 0;\nconst before = (code) => (separate ? 0 : heldIn(code));\n// Wages of a month before the phase began, paid after it, are charged at the phase before.\nconst phase = String(coverage.to) < ctx.lookup.phase_wages_from ? get(ctx.lookup, 'phase_before', ctx.lookup) : ctx.lookup;\nconst charge = (w) => {\nif (w <= 0) return 0;\nif (w <= ctx.lookup.salary_class_step) return bracket(w, phase.bands);\nconst midpoint =\n\tw >= ctx.lookup.salary_ceiling\n\t\t? ctx.lookup.highest_midpoint\n\t\t: round(w, ctx.lookup.hundred_units, 'UP') - ctx.lookup.midpoint_offset;\nconst total =\n\tphase.round_to_half_step === true\n\t\t? round(midpoint * phase.total_rate, ctx.lookup.half_step, 'HALF_EVEN')\n\t\t: midpoint * phase.total_rate;\nreturn total - midpoint * phase.own_rate;\n};\nreturn charge(Math.min(ctx.subtotals.ORDINARY_WAGES + before('ORDINARY_WAGES'), ctx.lookup.salary_ceiling)) - before('SKBBK.employee');",
 					"employer_amount": "return 0;",
 					"balance_window": "MONTH",
@@ -6225,6 +6196,32 @@
 		"jurisdiction_code": "MY",
 		"effective_from": "2027-06-01",
 		"law": {
+			"allowance_catalog": {
+				"MINIMUM_WAGE_TOP_UP": {
+					"description": "What an employee paid only by the piece, tonnage, task, trip or commission (statutory_work_category TASK_BASIS) is paid on top when the month's results come to less than the minimum monthly wage: RM2,000 from 1 June 2027, or RM1,700 at a micro, small or medium enterprise with annual sales below RM50 million: nothing entered for a month pays all of it. Reduced for days not employed, unpaid leave and absence. EPF, SOCSO and EIS wages, taxed in the month as additional remuneration. The increase is announced and its gazetted order is awaited. Not worked out for a payroll that pays the month in parts.",
+					"lookup": {
+						"monthly_wage": 2000,
+						"exempt_monthly_wage": 1700
+					},
+					"references": [
+						{
+							"title": "Budget 2027 speech of 9 October 2026 (the Supply Bill (2027)), Ministry of Finance",
+							"locator": "para. 32",
+							"url": "https://mof.gov.my/portal/images/2026/10/09/Budget-2027-Speech.pdf",
+							"quote": "The minimum wage rises from 1,700 ringgit to 2,000 ringgit from June 2027; MSMEs with annual sales below 50 million ringgit are exempted. The gazetted Minimum Wages Order that carries it is awaited.",
+							"effective_from": "2027-06-01"
+						},
+						{
+							"title": "Minimum Wages Order 2024 [P.U.(A) 376/2024]",
+							"locator": "para 5(2)",
+							"url": "https://amcham.com.my/wp-content/uploads/PUA-376.pdf",
+							"quote": "an employee who is not paid basic wages but is paid wages based only on piece rate, tonnage, task, trip or commission, the rate of monthly wages payable … shall not be less than RM1,700.00.",
+							"effective_from": "2025-08-01"
+						}
+					],
+					"conversion": "const coverage = ctx.run.salary_coverage;\nconst month_days = calendar_distance_days(month_start(coverage.from), month_end(coverage.to)) + 1;\n// the results: pay by the task and the month's commission, without allowances or arrears\nconst results = ctx.subtotals.REGULAR_PAY + ctx.subtotals.COMMISSION - ctx.subtotals.WAGE_ARREARS;\nconst exempt = get(ctx.subject.employer, 'statutory_parameters.msme_sales_below_50_million', false) === true;\nconst floor = exempt ? ctx.lookup.exempt_monthly_wage : ctx.lookup.monthly_wage;\nreturn Math.max(0, ((floor * ctx.calendar_days) / month_days) * ctx.paid_share - results);"
+				}
+			},
 			"entity_statutory_parameters": {
 				"properties": {
 					"msme_sales_below_50_million": {

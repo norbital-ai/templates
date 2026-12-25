@@ -52,7 +52,6 @@ const lent = (seed: Seed, period = PERIOD): Seed => ({
 	loan_catalog_entry: [
 		{
 			id: ADVANCE,
-			entity_id: ENTITY,
 			employment_id: EMPLOYMENT,
 			catalog_code: 'LOAN_RECOVERY_FESTIVE_ADVANCE',
 			quantity: 1200,
@@ -65,7 +64,6 @@ const lent = (seed: Seed, period = PERIOD): Seed => ({
 		repayments: []
 	}).create.map((row, index) => ({
 		id: uuid(310 + index),
-		entity_id: ENTITY,
 		employment_id: EMPLOYMENT,
 		loan_id: ADVANCE,
 		amount: row.amount,
@@ -153,11 +151,11 @@ const stored = (t: Kit) =>
 	storedQuery(t, {
 		employment: { fields: ['id', 'entity_id', 'effective_range', 'ending'], limit: 10 },
 		loan_catalog_entry: {
-			fields: ['id', 'entity_id', 'employment_id', 'catalog_code', 'quantity', 'repayment_period'],
+			fields: ['id', 'employment_id', 'catalog_code', 'quantity', 'repayment_period'],
 			limit: 100
 		},
 		loan_catalog_entry_repayment: {
-			fields: ['id', 'entity_id', 'employment_id', 'loan_id', 'amount', 'paid_on', 'kind'],
+			fields: ['id', 'employment_id', 'loan_id', 'amount', 'paid_on', 'kind'],
 			limit: 100
 		}
 	}).pipe(
@@ -174,7 +172,6 @@ const stored = (t: Kit) =>
 			loans: byId(
 				found.loan_catalog_entry.rows.map((row) => ({
 					id: row.id,
-					entity_id: row.entity_id,
 					employment_id: row.employment_id,
 					catalog_code: row.catalog_code,
 					quantity: decimalNumber(row.quantity),
@@ -185,7 +182,6 @@ const stored = (t: Kit) =>
 			instalments: byId(
 				found.loan_catalog_entry_repayment.rows.map((row) => ({
 					id: row.id,
-					entity_id: row.entity_id,
 					employment_id: row.employment_id,
 					loan_id: row.loan_id,
 					amount: decimalNumber(row.amount),
@@ -231,8 +227,8 @@ describe('a transfer under the same law', () => {
 				const left = after.stints.find((row) => row.id === FIRST);
 				assert.deepEqual([left?.to, left?.ending], [LAST, TRANSFERRED]);
 				assert.deepEqual([made.entity_id, made.from, made.to], [SISTER, NEXT, null]);
-				// the loan and every instalment stand under the next stint and its company, otherwise as they were
-				const under = { entity_id: SISTER, employment_id: made.id };
+				// the loan and every instalment stand under the next stint, otherwise as they were
+				const under = { employment_id: made.id };
 				assert.deepEqual(
 					after.loans,
 					before.loans.map((row) => ({ ...row, ...under }))
@@ -259,12 +255,12 @@ describe('a transfer under the same law', () => {
 				[made.id]
 			);
 			assert.deepEqual(
-				after.instalments.map((row) => [row.paid_on, row.employment_id, row.entity_id]).toSorted(),
+				after.instalments.map((row) => [row.paid_on, row.employment_id]).toSorted(),
 				[
-					['2026-08-01', FIRST, ENTITY],
-					['2026-09-01', made.id, SISTER],
-					['2026-10-01', made.id, SISTER],
-					['2026-11-01', made.id, SISTER]
+					['2026-08-01', FIRST],
+					['2026-09-01', made.id],
+					['2026-10-01', made.id],
+					['2026-11-01', made.id]
 				]
 			);
 		}).pipe(
@@ -333,8 +329,8 @@ describe('a transfer across jurisdictions', () => {
 	/** The loan's instalments as stored: where each stands, what it takes and when. */
 	const instalments = (after: Stored) =>
 		after.instalments
-			.map((row) => [row.employment_id, row.entity_id, row.amount, row.paid_on, row.kind])
-			.toSorted((left, right) => String(left[3]).localeCompare(String(right[3])));
+			.map((row) => [row.employment_id, row.amount, row.paid_on, row.kind])
+			.toSorted((left, right) => String(left[2]).localeCompare(String(right[2])));
 
 	it.live(
 		'is an exit under the old law; where HR has final pay settle the loan, it stays with the old employer, settled whole on its last day',
@@ -353,7 +349,7 @@ describe('a transfer across jurisdictions', () => {
 				assert.deepEqual([left?.to, left?.ending], [LAST, MOVED]);
 				// of its instalments only the settlement is left, and nothing is opened under the next stint
 				assert.deepEqual(after.loans, before.loans);
-				assert.deepEqual(instalments(after), [[FIRST, ENTITY, 1200, LAST, 'FINAL_SETTLEMENT']]);
+				assert.deepEqual(instalments(after), [[FIRST, 1200, LAST, 'FINAL_SETTLEMENT']]);
 				yield* t.run_due();
 				assert.deepEqual(yield* stored(t), after);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
@@ -374,19 +370,18 @@ describe('a transfer across jurisdictions', () => {
 				assert.deepEqual(
 					after.loans.map((row) => [
 						row.employment_id,
-						row.entity_id,
 						row.quantity,
 						row.from,
 						row.to
 					]),
-					[[MADE, SISTER, 1200, '2026-08-01', '2026-11-30']]
+					[[MADE, 1200, '2026-08-01', '2026-11-30']]
 				);
 				// August's 300 was taken by the old employer; the 900 owed is spread over the months left of the period
 				assert.deepEqual(instalments(after), [
-					[FIRST, ENTITY, 300, '2026-08-01', 'INSTALMENT'],
-					[MADE, SISTER, 300, '2026-09-01', 'INSTALMENT'],
-					[MADE, SISTER, 300, '2026-10-01', 'INSTALMENT'],
-					[MADE, SISTER, 300, '2026-11-01', 'INSTALMENT']
+					[FIRST, 300, '2026-08-01', 'INSTALMENT'],
+					[MADE, 300, '2026-09-01', 'INSTALMENT'],
+					[MADE, 300, '2026-10-01', 'INSTALMENT'],
+					[MADE, 300, '2026-11-01', 'INSTALMENT']
 				]);
 				yield* t.run_due();
 				assert.deepEqual(yield* stored(t), after);
@@ -441,7 +436,7 @@ describe('a transfer across jurisdictions', () => {
 				'committed'
 			);
 			assert.deepEqual(instalments(yield* stored(t)), [
-				[FIRST, ENTITY, 1200, LAST, 'FINAL_SETTLEMENT']
+				[FIRST, 1200, LAST, 'FINAL_SETTLEMENT']
 			]);
 		}).pipe(
 			Effect.provide(

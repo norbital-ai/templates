@@ -66,7 +66,7 @@ export const closing = Effect.fn('payroll.closing')(function* (
 				},
 				payslip: {
 					where: { payroll_run_id: { in: ids } },
-					fields: ['payroll_run_id', 'employee_id', 'employment_id', 'entity_id', 'breakdown'],
+					fields: ['payroll_run_id', 'employee_id', 'employment_id', 'breakdown'],
 					limit: 10000
 				}
 			}),

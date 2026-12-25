@@ -268,7 +268,7 @@ const reworked = Effect.fnUntraced(function* (
 	made: readonly string[]
 ) {
 	const people = reach === undefined ? undefined : [...reach.people];
-	const { payroll_run, employment, payslip } = yield* ctx.query({
+	const { payroll_run, employment } = yield* ctx.query({
 		payroll_run: {
 			where:
 				only === undefined
@@ -281,22 +281,14 @@ const reworked = Effect.fnUntraced(function* (
 			// changed meanwhile; sent back, it catches up
 			as_of: 'approved'
 		},
-		// where the people reached work, or were paid by a stint that is gone: a change is taken into those companies' runs
+		// where the people reached work or worked: a change is taken into those companies' runs
 		employment: {
 			where: { employee_id: { in: idsOf('employee_profile', people ?? []) } },
 			fields: ['entity_id'],
 			limit: 10_000
-		},
-		payslip: {
-			where: { employee_id: { in: idsOf('employee_profile', people ?? []) } },
-			aggregate: { by: ['entity_id'], count: true },
-			limit: 10_000
 		}
 	});
-	const companies = new Set([
-		...employment.rows.map((stint) => stint.entity_id),
-		...payslip.rows.map(({ key }) => key.entity_id)
-	]);
+	const companies = new Set(employment.rows.map((stint) => stint.entity_id));
 	/** Everyone a run pays is reached: by its law, or by a change that can be anyone's. */
 	const whole = (law: string | undefined) => reach === undefined || reach.laws.has(law ?? '');
 	const runs = payroll_run.rows.filter(
@@ -410,8 +402,9 @@ const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>) {
 			paid: ctx.query({
 				payslip: {
 					where: {
-						entity_id: { is: { settings_code: { eq: law } } },
-						payroll_run_id: { is: { state: { eq: 'CLOSED' } } }
+						payroll_run_id: {
+							is: { entity_id: { is: { settings_code: { eq: law } } }, state: { eq: 'CLOSED' } }
+						}
 					},
 					aggregate: { by: ['employee_id'], count: true },
 					limit: 10_000
@@ -532,8 +525,6 @@ const AMOUNTS = [
 const written = (slip: CalculatedPayslip) => ({
 	employee_id: idOf('employee_profile', slip.employee_id),
 	employment_id: idOf('employment', slip.employment_id),
-	entity_id: idOf('entity', slip.entity_id),
-	period: slip.period,
 	basic_earnings: AMOUNT.format(slip.basic_earnings),
 	gross_earnings: AMOUNT.format(slip.gross_earnings),
 	net_pay: AMOUNT.format(slip.net_pay),
@@ -545,7 +536,6 @@ const written = (slip: CalculatedPayslip) => ({
 });
 const sameSlip = (stored: Row<'payslip'>, slip: CalculatedPayslip) =>
 	stored.employment_id === slip.employment_id &&
-	stored.period === slip.period &&
 	AMOUNTS.every((name) => Number(stored[name] ?? 0) === Number(AMOUNT.format(slip[name]))) &&
 	stableJson(stored.breakdown) === stableJson(jsonObject(slip.breakdown));
 

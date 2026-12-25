@@ -444,8 +444,7 @@ return 1 - ctx.lookup.pay_steps.find((step) => step.until_month == null || month
 						catalog_code: 'MEDICAL',
 						incurred_on: '2026-03-31',
 						quantity: 80,
-						unit: 'MONEY'
-					}
+						}
 				]
 			}
 		}).lines.filter((row) => row.code === 'MEDICAL');

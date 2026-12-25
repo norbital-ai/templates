@@ -133,7 +133,6 @@ it.live('an ad hoc entry on a row that does not apply to the person is refused a
 			(yield* t.as(t.admin)).act({
 				'adhoc_catalog_entry.create': [
 					{
-						entity_id: ENTITY,
 						employment_id: idOf('employment', uuid(6)),
 						catalog_code: 'PIECE_BONUS',
 						description: 'Bonus',
@@ -156,7 +155,6 @@ it.live(
 			yield* (yield* t.as(t.admin)).act({
 				'adhoc_catalog_entry.create': [
 					{
-						entity_id: ENTITY,
 						employment_id: idOf('employment', uuid(6)),
 						catalog_code: 'LOW_WAGE_AWARD',
 						description: 'Award',

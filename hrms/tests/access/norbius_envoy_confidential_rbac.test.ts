@@ -435,7 +435,6 @@ const buildSeed = () => {
 		adhoc_catalog_entry: [
 			{
 				id: idOf('adhoc_catalog_entry', uuid(738)),
-				entity_id: ENTITY_CONF,
 				employment_id: EXEC_EMP,
 				catalog_code: 'BONUS',
 				quantity: 99999,

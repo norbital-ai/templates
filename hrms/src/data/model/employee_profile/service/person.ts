@@ -273,12 +273,9 @@ export const termsBy = (parts: Parts, payDate: string): Parts => ({
  */
 export const isExit = (stint: Stint): boolean =>
 	isDynObject(stint.ending) && stint.ending.kind === 'exit';
-/** Whether an exit pays out the leave that is left: HR did not switch it off, and it is no dismissal for misconduct. */
+/** Whether an exit pays out the leave that is left: HR's decision, whatever the ground. */
 export const paysLeaveOut = (stint: Stint): boolean =>
-	isExit(stint) &&
-	isDynObject(stint.ending) &&
-	stint.ending.encash_leave !== false &&
-	stint.ending.ground !== 'MISCONDUCT_DISMISSAL';
+	isExit(stint) && isDynObject(stint.ending) && stint.ending.encash_leave !== false;
 
 /** When a person's service began, and when their current unbroken employment did, as expressions read them. */
 export type Starts = {

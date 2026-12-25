@@ -9,7 +9,6 @@ import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import {
 	RESIGNED,
-	ENTITY,
 	pack,
 	dueFailing,
 	syncAll,
@@ -430,7 +429,7 @@ describe('a person asking for leave', () => {
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* syncAll(t);
-				const mine = { entity_id: ENTITY, employment_id: idOf('employment', uuid(6)) };
+				const mine = { employment_id: idOf('employment', uuid(6)) };
 				const leave = leaveCreate({
 					...mine,
 					catalog_code: 'MEDICAL_LEAVE',

@@ -103,13 +103,13 @@ const passSeed = (options: {
 
 /** What was charged to PASS_FUND for each month, on its own payslip or carried by a later one, by party. */
 const fundByMonth = (t: Stage) =>
-	storedQuery(t, { payslip: { limit: 12 } }).pipe(
+	storedQuery(t, { payslip: { limit: 12, payroll_run_id: { fields: ['period'] } } }).pipe(
 		Effect.map(({ payslip }) => {
 			const totals = new Map<string, number>();
 			for (const row of payslip.rows)
 				for (const line of Schema.decodeUnknownSync(PayslipBreakdown)(row.breakdown).lines) {
 					if (line.code !== 'PASS_FUND' && line.code !== 'PASS_FUND_EMPLOYER') continue;
-					const key = `${line.period ?? row.period}/${line.party}`;
+					const key = `${line.period ?? row.payroll_run_id?.period}/${line.party}`;
 					const charge = line.party === 'EMPLOYER' ? signed(line) : -signed(line);
 					totals.set(key, cents((totals.get(key) ?? 0) + charge));
 				}

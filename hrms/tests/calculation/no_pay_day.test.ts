@@ -45,7 +45,6 @@ const entry = (t: Stage, days: ReturnType<typeof whole>) =>
 			caller.act({
 				'leave_catalog_entry.create': [
 					leaveCreate({
-						entity_id: ENTITY,
 						employment_id: EMPLOYMENT,
 						catalog_code: 'NPL',
 						days
@@ -56,10 +55,10 @@ const entry = (t: Stage, days: ReturnType<typeof whole>) =>
 	);
 /** A period's BASIC, SUA and NPL lines, signed. */
 const paid = (t: Stage, period: string) =>
-	storedQuery(t, { payslip: { limit: 12 } }).pipe(
+	storedQuery(t, { payslip: { limit: 12, payroll_run_id: { fields: ['period'] } } }).pipe(
 		Effect.map((got) => {
 			const lines = got.payslip.rows
-				.filter((slip) => slip.period === period)
+				.filter((slip) => slip.payroll_run_id?.period === period)
 				.flatMap((slip) => Schema.decodeUnknownSync(PayslipBreakdown)(slip.breakdown).lines);
 			return Object.fromEntries(
 				lines

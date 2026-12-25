@@ -93,7 +93,6 @@ const take = (t: Kit, code: string, dates: readonly string[], employment = EMPLO
 		caller.act({
 			'leave_catalog_entry.create': [
 				leaveCreate({
-					entity_id: ENTITY,
 					employment_id: employment,
 					catalog_code: code,
 					days: wholeDays(...dates)

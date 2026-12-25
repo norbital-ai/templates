@@ -410,7 +410,6 @@ describe('contribution split', () => {
 						caller.act({
 							'leave_catalog_entry.create': [
 								leaveCreate({
-									entity_id: ENTITY,
 									employment_id: idOf('employment', uuid(6)),
 									catalog_code: 'NPL',
 									days: wholeDays('2026-02-17', '2026-02-18', '2026-02-19')

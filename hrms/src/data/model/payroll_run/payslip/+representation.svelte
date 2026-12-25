@@ -54,20 +54,23 @@
 			: ctx.query({
 					payslip: {
 						where: { id: { eq: record.id } },
-						fields: ['entity_id', 'payroll_run_id'],
+						fields: ['payroll_run_id'],
 						limit: 1,
-						entity_id: { fields: ['settings_code'] },
-						payroll_run_id: { fields: ['kind', 'pay_date', 'salary_coverage'] }
+						payroll_run_id: {
+							fields: ['kind', 'pay_date', 'salary_coverage'],
+							entity_id: { fields: ['settings_code'] }
+						}
 					}
 				})
 	);
 	const slip = $derived(owner?.current?.payslip.rows[0]);
+	const law = $derived(slip?.payroll_run_id?.entity_id?.settings_code);
 	const paidIn = $derived(
-		slip?.entity_id == null
+		law === undefined
 			? null
 			: ctx.query({
 					jurisdiction: {
-						where: { code: { eq: slip.entity_id.settings_code } },
+						where: { code: { eq: law } },
 						fields: ['currency'],
 						limit: 1
 					}

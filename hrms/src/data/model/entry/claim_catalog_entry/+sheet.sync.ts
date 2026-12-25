@@ -31,7 +31,6 @@ export default sync('claim_catalog_entry', 'sheet', {
 				});
 			typed.push({
 				...claim,
-				entity_id: context.entity_id,
 				employment_id: yield* stintOn(ctx, stints, record, index, claim.incurred_on)
 			});
 		}
@@ -59,7 +58,7 @@ export default sync('claim_catalog_entry', 'sheet', {
 		yield* ctx.query(
 			{
 				claim_catalog_entry: {
-					where: { entity_id: { eq: context.entity_id } },
+					where: { employment_id: { is: { entity_id: { eq: context.entity_id } } } },
 					fields: ['catalog_code', 'incurred_on', 'quantity'],
 					employment_id: { fields: ['employee_number'] }
 				}

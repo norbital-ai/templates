@@ -209,7 +209,6 @@ describe('what a run takes', () => {
 				leave_catalog_entry: [
 					{
 						id: uuid(300),
-						entity_id: ENTITY,
 						employment_id: uuid(6),
 						catalog_code: 'NPL'
 					}
@@ -247,7 +246,6 @@ describe('what a run takes', () => {
 				yield* (yield* t.as(t.admin)).act({
 					'claim_catalog_entry.create': [
 						{
-							entity_id: ENTITY,
 							employment_id: idOf('employment', uuid(6)),
 							catalog_code: 'MEDICAL_CLAIM',
 							quantity: '45',
@@ -285,7 +283,6 @@ describe('what a run takes', () => {
 			yield* (yield* t.as(t.admin)).act({
 				'adhoc_catalog_entry.create': [
 					{
-						entity_id: ENTITY,
 						employment_id: idOf('employment', uuid(6)),
 						catalog_code: 'BONUS',
 						description: 'Performance bonus',
@@ -342,7 +339,6 @@ describe('what a run takes', () => {
 				yield* admin.act({
 					'claim_catalog_entry.create': [
 						{
-							entity_id: ENTITY,
 							employment_id: idOf('employment', uuid(6)),
 							catalog_code: 'MEDICAL_CLAIM',
 							quantity: '45',
@@ -438,10 +434,12 @@ describe('what a run takes', () => {
 				yield* pay(t, '2026-01');
 				assert.equal((yield* stored)?.payroll_run_id, null);
 				const february = yield* pay(t, '2026-02');
-				const got = yield* storedQuery(t, { payslip: { limit: 10 } });
+				const got = yield* storedQuery(t, {
+					payslip: { limit: 10, payroll_run_id: { fields: ['period'] } }
+				});
 				const line = (period: string, code: string) =>
 					got.payslip.rows
-						.filter((row) => row.period === period)
+						.filter((row) => row.payroll_run_id?.period === period)
 						.flatMap((row) => Schema.decodeUnknownSync(PayslipBreakdown)(row.breakdown).lines)
 						.find((row) => row.code === code)?.amount ?? 0;
 				// February's half day, from the entry January took a day of: its own line, less than January's whole day, and
@@ -458,7 +456,6 @@ describe('what a run takes', () => {
 							leave_catalog_entry: [
 								{
 									id: entry,
-									entity_id: ENTITY,
 									employment_id: uuid(6),
 									catalog_code: 'NPL'
 								}
@@ -481,7 +478,6 @@ describe('an entry dated after the last day', () => {
 	// keyed while the person was still employed: on file when the last day was recorded
 	const held = (id: number, incurred_on: string, quantity: number) => ({
 		id: uuid(id),
-		entity_id: ENTITY,
 		employment_id: uuid(6),
 		catalog_code: 'BONUS',
 		description: 'Bonus',
@@ -499,7 +495,6 @@ describe('an entry dated after the last day', () => {
 							admin.act({
 								'adhoc_catalog_entry.create': [
 									{
-										entity_id: ENTITY,
 										employment_id: idOf('employment', uuid(6)),
 										catalog_code: 'BONUS',
 										description: 'Bonus',

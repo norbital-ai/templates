@@ -61,7 +61,6 @@ const found = (t: Kit) =>
 		Effect.map((rows) => rows.map((row) => [row.invariant, row.subject]))
 	);
 const entry = (quantity: number, on: string) => ({
-	entity_id: ENTITY,
 	employment_id: EMPLOYMENT,
 	quantity: String(quantity),
 	incurred_on: PlainDate.unsafe(on)
@@ -100,7 +99,6 @@ describe('a workspace worked through its real acts', () => {
 			yield* admin.act({
 				'leave_catalog_entry.create': [
 					leaveCreate({
-						entity_id: ENTITY,
 						employment_id: EMPLOYMENT,
 						catalog_code: 'ANNUAL_LEAVE',
 						days: wholeDays('2026-08-11')
@@ -236,7 +234,6 @@ describe('a broken invariant yields exactly its finding', () => {
 				claim_catalog_entry: [
 					{
 						id: uuid(721),
-						entity_id: ENTITY,
 						employment_id: uuid(6),
 						catalog_code: 'MEDICAL_CLAIM',
 						quantity: 40,

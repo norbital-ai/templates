@@ -29,7 +29,6 @@ describe('a leave request taken back', () => {
 			const asked = yield* me.act({
 				'leave_catalog_entry.create': [
 					leaveCreate({
-						entity_id: ENTITY,
 						employment_id: idOf('employment', uuid(6)),
 						catalog_code: 'ANNUAL_LEAVE',
 						days: wholeDays('2026-07-20')

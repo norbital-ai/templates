@@ -70,7 +70,6 @@ const company = (count: number, days: readonly string[]) => {
 			})),
 			adhoc_catalog_entry: many((n) => ({
 				id: uuid(n + 6),
-				entity_id: ENTITY,
 				employment_id: uuid(n + 3),
 				catalog_code: 'BONUS',
 				description: 'Bonus',

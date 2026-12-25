@@ -202,7 +202,7 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 					employment: { fields: ['id', 'entity_id'], limit: 10 },
 					contract_terms: { fields: ['id', 'employment_id', 'rate'], limit: 10 },
 					payroll_run: { fields: ['id', 'entity_id', 'period'], limit: 10 },
-					payslip: { fields: ['id', 'entity_id', 'net_pay'], limit: 10 },
+					payslip: { fields: ['id', 'net_pay'], payroll_run_id: { fields: ['entity_id'] }, limit: 10 },
 					employee_balance: { fields: ['id', 'employee_id'], limit: 10 },
 					pay_group: { fields: ['id', 'entity_id'], limit: 10 }
 				});
@@ -224,7 +224,7 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 					[ENTITY]
 				);
 				assert.deepEqual(
-					aliceData.payslip.rows.map((r) => r.entity_id),
+					aliceData.payslip.rows.map((r) => r.payroll_run_id?.entity_id),
 					[ENTITY]
 				);
 				assert.deepEqual(
@@ -237,7 +237,7 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				const bobData = yield* query(t, bob, {
 					entity: { fields: ['id'], limit: 10 },
 					employee_profile: { fields: ['id'], limit: 10 },
-					payslip: { fields: ['id', 'entity_id'], limit: 10 }
+					payslip: { fields: ['id'], payroll_run_id: { fields: ['entity_id'] }, limit: 10 }
 				});
 				assert.equal(bobData.entity.rows.length, 2);
 				assert.equal(bobData.employee_profile.rows.length, 2);
@@ -278,7 +278,6 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 					alice.act({
 						'leave_catalog_entry.create': [
 							leaveCreate({
-								entity_id: ENTITY_B,
 								employment_id: EMP_B,
 								catalog_code: 'NPL',
 								days: wholeDays('2026-04-06')
@@ -522,7 +521,7 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 							employee_id: { fields: ['email'], dependants: { fields: ['name'] } }
 						},
 						payslip: {
-							where: { entity_id: { eq: ENTITY } },
+							where: { payroll_run_id: { is: { entity_id: { eq: ENTITY } } } },
 							fields: ['id'],
 							limit: 5,
 							employment_id: { fields: ['id'], employee_id: { fields: ['identity_number'] } },
@@ -661,13 +660,13 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 						entity: { fields: ['id', 'confidential'], limit: 10 },
 						employee_profile: { fields: ['id'], limit: 10 },
 						contract_terms: { fields: ['id', 'employment_id'], limit: 10 },
-						payslip: { fields: ['id', 'entity_id'], limit: 10 },
+						payslip: { fields: ['id'], payroll_run_id: { fields: ['entity_id'] }, limit: 10 },
 						payroll_run: { fields: ['id', 'entity_id'], limit: 10 }
 					});
 					assert.ok(got.entity.rows.some((r) => r.id === ENTITY_CONF && r.confidential));
 					assert.ok(got.employee_profile.rows.some((r) => r.id === EXEC_PERSON));
 					assert.ok(got.contract_terms.rows.some((r) => r.employment_id === EXEC_EMP));
-					assert.ok(got.payslip.rows.some((r) => r.entity_id === ENTITY_CONF));
+					assert.ok(got.payslip.rows.some((r) => r.payroll_run_id?.entity_id === ENTITY_CONF));
 					assert.ok(got.payroll_run.rows.some((r) => r.entity_id === ENTITY_CONF));
 				}
 
@@ -679,7 +678,7 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 						employment: { fields: ['id', 'entity_id'], limit: 10 },
 						contract_terms: { fields: ['id', 'employment_id'], limit: 10 },
 						statutory_parameters: { fields: ['id', 'employment_id'], limit: 10 },
-						payslip: { fields: ['id', 'entity_id'], limit: 10 },
+						payslip: { fields: ['id'], payroll_run_id: { fields: ['entity_id'] }, limit: 10 },
 						payroll_run: { fields: ['id', 'entity_id'], limit: 10 },
 						employee_balance: { fields: ['id', 'employee_id'], limit: 10 },
 						pay_group: { fields: ['id', 'entity_id'], limit: 10 }
@@ -689,7 +688,7 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 					assert.ok(got.employment.rows.every((r) => r.entity_id !== ENTITY_CONF));
 					assert.ok(got.contract_terms.rows.every((r) => r.employment_id !== EXEC_EMP));
 					assert.ok(got.statutory_parameters.rows.every((r) => r.employment_id !== EXEC_EMP));
-					assert.ok(got.payslip.rows.every((r) => r.entity_id !== ENTITY_CONF));
+					assert.ok(got.payslip.rows.every((r) => r.payroll_run_id?.entity_id !== ENTITY_CONF));
 					assert.ok(got.payroll_run.rows.every((r) => r.entity_id !== ENTITY_CONF));
 					assert.ok(got.employee_balance.rows.every((r) => r.employee_id !== EXEC_PERSON));
 					assert.ok(got.pay_group.rows.every((r) => r.entity_id !== ENTITY_CONF));
@@ -926,7 +925,6 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				yield* admin.act({
 					'adhoc_catalog_entry.create': [
 						{
-							entity_id: ENTITY,
 							employment_id: EMP_A,
 							catalog_code: 'BONUS',
 							quantity: '1000',
@@ -1026,7 +1024,6 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 					'leave_catalog_entry.create': [
 						{
 							...leaveCreate({
-								entity_id: ENTITY,
 								employment_id: EMP_A,
 								catalog_code: 'ANNUAL_LEAVE',
 								days: wholeDays('2026-11-12', '2026-11-13', '2026-11-16', '2026-11-17')
@@ -1035,7 +1032,6 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 						},
 						{
 							...leaveCreate({
-								entity_id: ENTITY,
 								employment_id: EMP_B,
 								catalog_code: 'ANNUAL_LEAVE',
 								days: wholeDays(

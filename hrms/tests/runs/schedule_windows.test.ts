@@ -112,7 +112,6 @@ const unpaidLeave = (t: Kit, ...dates: readonly string[]) =>
 			caller.act({
 				'leave_catalog_entry.create': [
 					leaveCreate({
-						entity_id: ENTITY,
 						employment_id: STINT,
 						catalog_code: 'NPL',
 						days: wholeDays(...dates)
@@ -165,7 +164,6 @@ describe('a leaver', () => {
 						caller.act({
 							'adhoc_catalog_entry.create': [
 								{
-									entity_id: ENTITY,
 									employment_id: STINT,
 									catalog_code: 'BONUS',
 									description: 'Last half',
@@ -344,7 +342,6 @@ describe('attendance a run has priced', () => {
 				loan_catalog_entry: [
 					{
 						id: LOAN,
-						entity_id: ENTITY,
 						employment_id: uuid(6),
 						catalog_code: 'LOAN_RECOVERY_FESTIVE_ADVANCE',
 						quantity: 1000,
@@ -358,7 +355,6 @@ describe('attendance a run has priced', () => {
 						caller.act({
 							'loan_catalog_entry_repayment.create': [
 								{
-									entity_id: ENTITY,
 									employment_id: STINT,
 									loan_id: idOf('loan_catalog_entry', LOAN),
 									amount,
@@ -402,7 +398,6 @@ describe('a claim entered after its run', () => {
 						caller.act({
 							'claim_catalog_entry.create': [
 								{
-									entity_id: ENTITY,
 									employment_id: STINT,
 									catalog_code: 'MEDICAL_CLAIM',
 									quantity: '500',
@@ -534,7 +529,6 @@ describe('monthly cutoff boundaries and a cancelled exit', () => {
 				yield* admin.act({
 					'claim_catalog_entry.create': [
 						{
-							entity_id: ENTITY,
 							employment_id: STINT,
 							catalog_code: 'MEDICAL_CLAIM',
 							quantity: '100',
@@ -550,7 +544,6 @@ describe('monthly cutoff boundaries and a cancelled exit', () => {
 				yield* admin.act({
 					'claim_catalog_entry.create': [
 						{
-							entity_id: ENTITY,
 							employment_id: STINT,
 							catalog_code: 'MEDICAL_CLAIM',
 							quantity: '150',
@@ -580,7 +573,6 @@ describe('monthly cutoff boundaries and a cancelled exit', () => {
 				loan_catalog_entry: [
 					{
 						id: LOAN,
-						entity_id: ENTITY,
 						employment_id: uuid(6),
 						catalog_code: 'LOAN_RECOVERY_FESTIVE_ADVANCE',
 						quantity: 600,
@@ -590,7 +582,6 @@ describe('monthly cutoff boundaries and a cancelled exit', () => {
 				loan_catalog_entry_repayment: [
 					{
 						id: REPAY,
-						entity_id: ENTITY,
 						employment_id: uuid(6),
 						loan_id: LOAN,
 						amount: 200,

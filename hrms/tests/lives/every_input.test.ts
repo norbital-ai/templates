@@ -58,7 +58,6 @@ const start = () => {
 	for (const employment of [office, left]) {
 		put(life, 'leave_catalog_entry', {
 			id: id(),
-			entity_id: COMPANY,
 			employment_id: employment,
 			catalog_code: 'NPL',
 			encashment: false,

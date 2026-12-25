@@ -39,16 +39,11 @@
 			{ctx}
 			of="workplace_case_catalog_entry"
 			key={`workplace_case_catalog_entry-${companyId}`}
-			where={{ entity_id: { eq: companyId } }}
+			where={{ employment_id: { is: { entity_id: { eq: companyId } } } }}
 			order_by={{ opened_on: 'desc' }}
 			toolbar={{
 				title: t('app.cases.title'),
-				new: canManageHr(ctx)
-					? () =>
-							open_record('workplace_case_catalog_entry', 'new', {
-								values: { entity_id: companyId }
-							})
-					: false,
+				new: canManageHr(ctx) ? () => open_record('workplace_case_catalog_entry', 'new') : false,
 				context: { entity_id: companyId }
 			}}
 			columns={[
