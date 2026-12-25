@@ -3,9 +3,10 @@ import { Effect, Exit } from 'effect';
 import { expect, layer } from '@effect/vitest';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { direct } from './synced-kit.js';
-import { SETTINGS, shared, Trade } from './kit.js';
+import { SETTINGS, shared, Trade, workspace } from './kit.js';
 import { sourceFixture } from './source-fixture.js';
 import { committed } from '@norbital-ai/fuselage-cli/test';
+import { kingdeeFixture } from './kingdee-fixture.js';
 const metadata = sourceFixture(() => ({}));
 /** The `SELECT TOP 0` probes the ledger was asked, and whether it lets them read the stock. */
 const probes: { readonly reads: string[]; canReadStock: boolean } = {
@@ -122,6 +123,105 @@ layer(
 						})
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
+		})
+	);
+	test.effect('full Kingdee connection test stays within the guest crossing budget', () =>
+		Effect.gen(function* () {
+			const fixture = kingdeeFixture();
+			let crossings = 0;
+			const t = yield* workspace({
+				source: (op) => {
+					crossings += 1;
+					if (op.op !== 'call') return fixture.request(op);
+					const stmt = String(op.arguments.stmt);
+					if (stmt.includes('kingdee-org-credit'))
+						return Effect.succeed({
+							rows: [
+								{
+									fingerprint: '0'.repeat(64),
+									oversized: false,
+									entries: JSON.stringify({
+										credit_enabled: '1',
+										options: [{ mask: '83271', control_range: '1', control: 3, credit_object: 1 }],
+										fields: [],
+										customers: []
+									}),
+									observed_at: '2026-10-10T00:00:00.000Z'
+								}
+							]
+						});
+					if (stmt.includes('kingdee-credit-write'))
+						return Effect.succeed({ rows: [{ outcome: 'granted' }] });
+					if (stmt.includes('kingdee-purchase-listing-checkpoint'))
+						return Effect.succeed({
+							rows: [
+								{
+									__key: 'pl',
+									observed_at: '2026-10-10T00:00:00.000Z',
+									shared: 's1',
+									months: '[]'
+								}
+							]
+						});
+					if (stmt.includes('kingdee-accounts-checkpoint'))
+						return Effect.succeed({ rows: [{ __key: 'ac', months: '[]' }] });
+					if (
+						stmt.includes('kingdee-documents') ||
+						stmt.includes('kingdee-payments') ||
+						stmt.includes('kingdee-trade-lines') ||
+						stmt.includes('kingdee-purchase-listing-') ||
+						stmt.includes('kingdee-accounts-entries')
+					)
+						return Effect.succeed({ rows: [] });
+					if (
+						stmt.includes('kingdee-stock-commitments') ||
+						stmt.includes('kingdee-stock-days') ||
+						stmt.includes('kingdee-stock-lot-costs')
+					)
+						return Effect.succeed({
+							rows: [
+								{
+									fingerprint: '0'.repeat(64),
+									oversized: false,
+									entries: '[]',
+									observed_at: '2026-10-10T00:00:00.000Z'
+								}
+							]
+						});
+					return fixture.request(op);
+				}
+			});
+			const base = fixture.configuration();
+			const account = base.writeAccount;
+			const kingdee = fixtureId('sys_integration', 'kingdee');
+			committed(
+				yield* (yield* t.as(t.admin)).act({
+					'sys_integration.update': [
+						{
+							target: { id: kingdee },
+							set: {
+								configuration: {
+									...base,
+									creditPolicy: 'kis-org-credit-v1',
+									creditAccount: account,
+									directWriteCreditLimit: true,
+									purchaseAccount: account,
+									invoiceAnalysisAccount: account,
+									purchaseListingAccount: account,
+									receivablesAccount: account,
+									payablesAccount: account,
+									stockAvailabilityAccount: account,
+									stockLotCostAccount: account
+								}
+							}
+						}
+					]
+				})
+			).of('sys_integration');
+			crossings = 0;
+			yield* t.syncs.test('kingdee');
+			expect(crossings).toBeGreaterThan(15);
+			expect(crossings).toBeLessThanOrEqual(30);
 		})
 	);
 });

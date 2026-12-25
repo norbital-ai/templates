@@ -114,6 +114,18 @@ const nativeSql = Effect.fnUntraced(function* (
 		}
 	});
 });
+/** Checks table, column and SELECT permissions for one or more projections in a single SQL Server round-trip. */
+export const probeNative = Effect.fnUntraced(function* (
+	ctx: DatabaseContext,
+	sources: readonly NativeProjection[],
+	values: { readonly account?: string } = {}
+) {
+	if (sources.length === 0) return;
+	const statement = sources
+		.map((source, index) => `SELECT TOP 0 * FROM (${source.sql}) AS _probe_${index}`)
+		.join(';\n');
+	yield* nativeSql(ctx, statement, values);
+});
 /** Native SQL statements return at most one bounded key page, including the re-read lookahead. */
 export const readNativeRows = Effect.fnUntraced(function* (
 	ctx: DatabaseContext,

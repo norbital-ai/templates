@@ -1,5 +1,5 @@
 import { integration } from '@norbital-ai/fuselage';
-import { sourceState, SourceUnavailable } from './polling.js';
+import { testSourceStates, SourceUnavailable } from './polling.js';
 import {
 	kingdeeConfiguration,
 	orderSetup,
@@ -71,13 +71,13 @@ export default integration('kingdee', {
 		const directions = directionsOf(ctx.configuration);
 		yield* testDocuments(ctx, directions);
 		yield* testPayments(ctx, directions);
+		const state = yield* testSourceStates(ctx, Object.values(bindings));
+		if (
+			ctx.configuration.writeAccount?.trim() &&
+			kingdeeWriteAccount(ctx.configuration)?.toLowerCase() !== state.account
+		)
+			return yield* new SourceUnavailable({ reason: WRONG_ACCOUNT });
 		for (const source of Object.values(bindings)) {
-			const state = yield* sourceState(ctx, source);
-			if (
-				ctx.configuration.writeAccount?.trim() &&
-				kingdeeWriteAccount(ctx.configuration)?.toLowerCase() !== state.account
-			)
-				return yield* new SourceUnavailable({ reason: WRONG_ACCOUNT });
 			// SQL Server checks columns and SELECT permissions even when the projection returns no rows.
 			yield* sourcePage(ctx, source, { limit: 0 });
 		}

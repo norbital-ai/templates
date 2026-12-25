@@ -138,20 +138,23 @@ UNION ALL SELECT 'currency',CONVERT(varchar(32),FCurrencyID),FName,FNumber FROM 
 UNION ALL SELECT 'term',FNumber,FName,'' FROM dbo.t_Settle WHERE FDeleted=0 AND FItemID>0
 ORDER BY kind,name`
 	);
-/** One SQL request establishes the account identity, marker schema and safe polling ceiling. */
-export const sourceCheckpoint = (ctx: DatabaseContext, source: SourceProjection) => {
-	const p = parameters(),
-		markers = sourceMarkers(source);
-	const selects = relations(source).flatMap((relation) => {
-		const columns = markers.filter((column) => column.tableAlias === relation.alias);
-		return (columns.length === 0 ? [null] : columns).map((column) => {
-			const alias = p.bind(relation.alias),
-				marker = p.bind(column?.name ?? null);
-			const schema = p.bind(relation.table.schema),
-				name = p.bind(relation.table.name);
-			return `SELECT ${alias} AS [alias],${marker} AS [column],obj.object_id,CONVERT(varchar(33),obj.create_date,121) AS created,col.system_type_id AS rowversion_type
+/** One SQL request establishes the account identity, marker schema and safe polling ceiling for one or more projections. */
+export const sourceCheckpoints = (ctx: DatabaseContext, sources: readonly SourceProjection[]) => {
+	const p = parameters();
+	const prefixed = sources.length > 1;
+	const selects = sources.flatMap((source, index) => {
+		const markers = sourceMarkers(source);
+		return relations(source).flatMap((relation) => {
+			const columns = markers.filter((column) => column.tableAlias === relation.alias);
+			return (columns.length === 0 ? [null] : columns).map((column) => {
+				const alias = p.bind(prefixed ? `${index}:${relation.alias}` : relation.alias),
+					marker = p.bind(column?.name ?? null);
+				const schema = p.bind(relation.table.schema),
+					name = p.bind(relation.table.name);
+				return `SELECT ${alias} AS [alias],${marker} AS [column],obj.object_id,CONVERT(varchar(33),obj.create_date,121) AS created,col.system_type_id AS rowversion_type
 FROM sys.objects obj LEFT JOIN sys.columns col ON col.object_id=obj.object_id AND col.name=${marker}
 WHERE obj.schema_id=SCHEMA_ID(${schema}) AND obj.name=${name} AND obj.type IN ('U','V')`;
+			});
 		});
 	});
 	return execute(
@@ -165,6 +168,10 @@ FROM sys.database_recovery_status WHERE database_id=DB_ID()`,
 		p.values
 	);
 };
+
+/** One SQL request establishes the account identity, marker schema and safe polling ceiling. */
+export const sourceCheckpoint = (ctx: DatabaseContext, source: SourceProjection) =>
+	sourceCheckpoints(ctx, [source]);
 
 /** SQL Server 2019: bounded keyset paging and XML, without native CDC objects. */
 const projection = (source: SourceProjection, bind: (value: Scalar) => string) => {

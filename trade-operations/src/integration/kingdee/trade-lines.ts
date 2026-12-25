@@ -26,6 +26,7 @@ import {
 	inChunks,
 	isoCurrency,
 	nullableText,
+	probeNative,
 	readNativeRows,
 	sourceDate,
 	text,
@@ -205,7 +206,11 @@ export const readBooks = (
 
 export const testTradeLines = Effect.fnUntraced(function* (ctx: DatabaseContext, account: string) {
 	// SQL Server checks every table, column and SELECT permission even where no row is returned
-	for (const book of books) yield* readNativeRows(ctx, linesRead(book, ['1900-01']), { account });
+	yield* probeNative(
+		ctx,
+		books.map((book) => linesRead(book, ['1900-01'])),
+		{ account }
+	);
 });
 
 export const readTradeLines = Effect.fnUntraced(function* (

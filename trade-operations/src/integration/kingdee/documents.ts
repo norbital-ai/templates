@@ -26,6 +26,7 @@ import {
 	inChunks,
 	isoCurrency,
 	nullableText,
+	probeNative,
 	readNativeRows,
 	sourceDate,
 	text
@@ -102,9 +103,12 @@ export const testDocuments = Effect.fnUntraced(function* (
 	directions: readonly Direction[]
 ) {
 	// SQL Server checks every table, column and SELECT permission even where no row is returned
-	for (const book of books)
-		if (directions.includes(book.direction))
-			yield* readNativeRows(ctx, documentsRead(book, ['1900-01']));
+	yield* probeNative(
+		ctx,
+		books
+			.filter((book) => directions.includes(book.direction))
+			.map((book) => documentsRead(book, ['1900-01']))
+	);
 });
 
 export const readDocuments = Effect.fnUntraced(function* (

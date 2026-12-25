@@ -22,6 +22,7 @@ import {
 	inChunks,
 	isoCurrency,
 	nullableText,
+	probeNative,
 	readNativeRows,
 	sourceDate,
 	text
@@ -96,8 +97,10 @@ export const testPayments = Effect.fnUntraced(function* (
 	ctx: DatabaseContext,
 	directions: readonly Direction[]
 ) {
-	for (const direction of directions)
-		yield* readNativeRows(ctx, matchesRead(direction, ['1900-01']));
+	yield* probeNative(
+		ctx,
+		directions.map((direction) => matchesRead(direction, ['1900-01']))
+	);
 });
 
 export const readPayments = Effect.fnUntraced(function* (

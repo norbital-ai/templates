@@ -25,6 +25,7 @@ import {
 	relations,
 	sourceCeiling,
 	sourceCheckpoint,
+	sourceCheckpoints,
 	sourceFingerprint,
 	sourcePage,
 	sourceMarkers
@@ -241,6 +242,59 @@ const ceilingOf = Effect.fnUntraced(function* (current: {
 		now: current.observed_at
 	};
 });
+export const testSourceStates = Effect.fnUntraced(function* (
+	ctx: DatabaseContext,
+	projections: readonly Projection[]
+) {
+	const checkpoint = yield* sourceCheckpoints(ctx, projections);
+	const current = yield* Schema.decodeUnknownEffect(
+		Schema.Struct({
+			...Ceiling,
+			metadata: Schema.fromJsonString(
+				Schema.Array(
+					Schema.Struct({
+						alias: Schema.String,
+						column: Schema.NullOr(Schema.String),
+						object_id: Schema.Int,
+						created: Schema.String,
+						rowversion_type: Schema.NullOr(Schema.Int)
+					})
+				)
+			)
+		})
+	)(checkpoint[0]).pipe(
+		Effect.mapError((cause) => new SourceUnavailable({ reason: String(cause) }))
+	);
+	const { metadata } = current;
+	const prefixed = projections.length > 1;
+	const expected = projections.flatMap((projection, index) => {
+		const declared = sourceMarkers(projection);
+		return relations(projection).flatMap((relation) => {
+			const markers = declared.filter((marker) => marker.tableAlias === relation.alias);
+			return (markers.length === 0 ? [null] : markers).map((marker) => ({
+				alias: prefixed ? `${index}:${relation.alias}` : relation.alias,
+				column: marker?.name ?? null
+			}));
+		});
+	});
+	if (
+		metadata.length !== expected.length ||
+		expected.some(
+			(entry) =>
+				!metadata.some(
+					(row) =>
+						row.alias === entry.alias &&
+						row.column === entry.column &&
+						(entry.column === null || row.rowversion_type === 189)
+				)
+		)
+	)
+		return yield* new SourceUnavailable({
+			reason: 'A declared Kingdee table or native rowversion column is unavailable'
+		});
+	return yield* ceilingOf(current);
+});
+
 export const sourceState = Effect.fnUntraced(function* (
 	ctx: DatabaseContext,
 	projection: Projection

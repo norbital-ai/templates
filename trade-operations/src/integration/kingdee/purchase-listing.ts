@@ -29,6 +29,7 @@ import {
 	cleanText,
 	exactId,
 	flag,
+	probeNative,
 	readNativeRows,
 	sourceDate,
 	text,
@@ -400,10 +401,16 @@ export const testPurchaseListing = Effect.fnUntraced(function* (
 ) {
 	yield* sourceCheckpoint(ctx, account);
 	// SQL Server checks every table, column and SELECT permission even with 0 rows returned.
-	yield* readNativeRows(ctx, listingLines(' AND 1=0'), { account });
-	yield* readNativeRows(ctx, listingInvoiceNumbers(' AND 1=0'), { account });
-	yield* readNativeRows(ctx, expenseLines(' AND 1=0'), { account });
-	yield* readNativeRows(ctx, hookWeights(' AND 1=0'), { account });
+	yield* probeNative(
+		ctx,
+		[
+			listingLines(' AND 1=0'),
+			listingInvoiceNumbers(' AND 1=0'),
+			expenseLines(' AND 1=0'),
+			hookWeights(' AND 1=0')
+		],
+		{ account }
+	);
 });
 
 const Cursor = Schema.Struct({
