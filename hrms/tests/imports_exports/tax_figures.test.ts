@@ -25,7 +25,7 @@ import {
 } from '../kit.ts';
 
 const WAGES = ['employment', 'roster_entry', 'overtime_catalog', 'allowance_catalog'];
-const seed = lawWith(rosteredNeutral(['2026-12', '2027-01', '2027-02']), {
+const FORM = {
 	registered_effect: {
 		YEAR_FORM: {
 			name: 'Year form',
@@ -46,7 +46,8 @@ const seed = lawWith(rosteredNeutral(['2026-12', '2027-01', '2027-02']), {
 				"return [{entity_id:ctx.entry.entity_id,title:ctx.lookup.form,due_on:'2027-01-31',occurrence_key:ctx.lookup.form+':'+ctx.entry.id}];"
 		}
 	}
-});
+};
+const seed = lawWith(rosteredNeutral(['2026-12', '2027-01', '2027-02']), FORM);
 const NOW = '2027-01-13T01:00:00.000Z';
 const UNREGISTERED = 'Check the employer tax registration.';
 
@@ -232,18 +233,13 @@ it.live(
 );
 
 it.live('the form of a year’s wages holds no month the person was paid a fee', () => {
-	const months = rosteredNeutral(['2026-11', '2026-12']);
+	const months = lawWith(rosteredNeutral(['2026-11', '2026-12']), FORM);
 	/** On one engagement until December, and on the other from it. */
 	const turned = (before: string, after: string) => ({
-		...lawWith(months, seed.jurisdiction_change?.[0]?.law ?? {}),
-		contract_terms: (months.contract_terms ?? []).flatMap((row) => [
-			{ ...row, engagement: before },
-			{
-				id: uuid(7100),
-				employment_id: row.employment_id,
-				effective_from: '2026-12-01',
-				engagement: after
-			}
+		...months,
+		contract_terms: (months.contract_terms ?? []).flatMap(({ employment_id = null, ...row }) => [
+			{ ...row, employment_id, engagement: before },
+			{ id: uuid(7100), employment_id, effective_from: '2026-12-01', engagement: after }
 		])
 	});
 	const formOf = (before: string, after: string) =>

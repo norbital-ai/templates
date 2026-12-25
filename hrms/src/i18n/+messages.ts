@@ -319,7 +319,7 @@ export default messages({
 		'What final pay cannot cover is carried forward on the last payslip, and HR gets a task to recover it outside payroll.',
 	'contract.allowances': 'Allowances',
 	'contract.termination_help':
-		'Set the last working day and the ground the employment ends on. This is an exit: encashable leave is paid in the final payroll, and a later rehire does not undo it.',
+		'Set the last working day and the ground the employment ends on. This is an exit: the last payslip settles the leave, and a later rehire does not undo it.',
 	'contract.last_working_day': 'Last working day',
 	'contract.reason': 'Reason',
 	'contract.takes_effect': 'Takes effect from',

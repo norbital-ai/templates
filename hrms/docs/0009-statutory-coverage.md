@@ -96,7 +96,7 @@ Overtime on an `OFF` day is priced as on a rest day. Own health insurance is rec
 
 ## Taiwan (TW)
 
-From 2027-01-01 paternity leave is 14 days and parental leave by the day 60; that leave no longer suspends any premium or pension contribution. Labour insurance, injury insurance and pension read the 2027 grade tables of the November 2026 orders; health insurance reads its announced 2027 table, whose order is an open point. Employment insurance has no upper age and leaves out only a worker recorded as having drawn an old-age benefit (`old_age_benefit_claimed`). Two effects on a closing run raise one task each, for the paternity leave and the by-day leave of children born before 2027.
+From 2027-01-01 paternity leave is 14 days and parental leave by the day 60; that leave no longer suspends any premium or pension contribution. Labour insurance, injury insurance and pension read the 2027 grade tables of the November 2026 orders; health insurance and employment insurance read their announced 2027 tables, whose orders are open points. Employment insurance has no upper age and leaves out only a worker recorded as having drawn an old-age benefit (`old_age_benefit_claimed`). Two effects on a closing run raise one task each, for the paternity leave and the by-day leave of children born before 2027.
 
 `OCC_INJURY` charges the rate of the company's industry class plus the commuting rate. The class is `risk_class`, 1 to 55, a statutory parameter the law declares of a company; a recorded `occ_experience_rate_percent` is charged instead.
 

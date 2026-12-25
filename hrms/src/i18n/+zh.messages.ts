@@ -270,7 +270,7 @@ export default messages({
 		'最后一期薪资不足扣回的部分在最后一张工资单上结转，并生成任务由人事在薪资外追回。',
 	'contract.allowances': '津贴',
 	'contract.termination_help':
-		'设置最后工作日和雇佣结束的事由。这是离职：可折现的假期在最后一期薪资中支付，日后重新入职也不会撤销。',
+		'设置最后工作日和雇佣结束的事由。这是离职：最后一期薪资结清假期，日后重新入职也不会撤销。',
 	'contract.last_working_day': '最后工作日',
 	'contract.reason': '原因',
 	'contract.takes_effect': '生效月份',
