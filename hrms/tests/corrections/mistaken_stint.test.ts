@@ -31,7 +31,9 @@ describe('a stint keyed by mistake, already paid', () => {
 				payslip: { limit: 10, payroll_run_id: { fields: ['period'] } },
 				employment: { limit: 10 }
 			});
-			const paid = Number(payslip.rows.find((row) => row.payroll_run_id?.period === '2026-01')?.net_pay);
+			const paid = Number(
+				payslip.rows.find((row) => row.payroll_run_id?.period === '2026-01')?.net_pay
+			);
 			const february = yield* slip(t, '2026-02');
 			assert.ok(paid > 0);
 			assert.equal(february.net, 0);

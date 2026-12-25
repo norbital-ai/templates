@@ -29,10 +29,7 @@
 	const liveForm = $derived(controller?.current ?? null);
 
 	const given = create_values<InsertOf<'workplace_case_catalog_entry'>>();
-	const company = entryCompany(
-		ctx,
-		() => liveForm?.get('employment_id') ?? record?.employment_id
-	);
+	const company = entryCompany(ctx, () => liveForm?.get('employment_id') ?? record?.employment_id);
 	const laws = pageLaws(ctx, () => (company.law === undefined ? [] : [company.law]));
 	const openedDay = $derived.by(() => {
 		const on = liveForm?.get('opened_on') ?? record?.opened_on;

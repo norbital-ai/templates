@@ -107,9 +107,7 @@ const seed = {
 			replaces: '2026-12-13'
 		}
 	],
-	leave_catalog_entry: [
-		{ id: uuid(300), employment_id: EMPLOYMENT, catalog_code: 'ANNUAL' }
-	],
+	leave_catalog_entry: [{ id: uuid(300), employment_id: EMPLOYMENT, catalog_code: 'ANNUAL' }],
 	leave_catalog_entry_day: [
 		{ id: uuid(310), leave_entry_id: uuid(300), incurred_on: '2026-12-15', part: 'AM' },
 		{ id: uuid(311), leave_entry_id: uuid(300), incurred_on: '2026-12-15', part: 'PM' }

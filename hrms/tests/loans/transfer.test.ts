@@ -368,12 +368,7 @@ describe('a transfer across jurisdictions', () => {
 				);
 				const after = yield* stored(t);
 				assert.deepEqual(
-					after.loans.map((row) => [
-						row.employment_id,
-						row.quantity,
-						row.from,
-						row.to
-					]),
+					after.loans.map((row) => [row.employment_id, row.quantity, row.from, row.to]),
 					[[MADE, 1200, '2026-08-01', '2026-11-30']]
 				);
 				// August's 300 was taken by the old employer; the 900 owed is spread over the months left of the period
@@ -435,9 +430,7 @@ describe('a transfer across jurisdictions', () => {
 				(yield* send(t, yield* planned(t, { ...MOVED, loans_to: MADE }), crypto.randomUUID())).kind,
 				'committed'
 			);
-			assert.deepEqual(instalments(yield* stored(t)), [
-				[FIRST, 1200, LAST, 'FINAL_SETTLEMENT']
-			]);
+			assert.deepEqual(instalments(yield* stored(t)), [[FIRST, 1200, LAST, 'FINAL_SETTLEMENT']]);
 		}).pipe(
 			Effect.provide(
 				workspace({

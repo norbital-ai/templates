@@ -118,7 +118,10 @@ export default sync('leave_catalog_entry', 'sheet', {
 			{
 				leave_catalog_entry: {
 					// a cash-out's days are placeholders: it is keyed by hand
-					where: { employment_id: { is: { entity_id: { eq: context.entity_id } } }, encashment: { eq: false } },
+					where: {
+						employment_id: { is: { entity_id: { eq: context.entity_id } } },
+						encashment: { eq: false }
+					},
 					fields: ['catalog_code'],
 					employment_id: { fields: ['employee_number'] },
 					leave_catalog_entry_day: { fields: ['incurred_on', 'part'] }

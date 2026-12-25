@@ -202,7 +202,11 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 					employment: { fields: ['id', 'entity_id'], limit: 10 },
 					contract_terms: { fields: ['id', 'employment_id', 'rate'], limit: 10 },
 					payroll_run: { fields: ['id', 'entity_id', 'period'], limit: 10 },
-					payslip: { fields: ['id', 'net_pay'], payroll_run_id: { fields: ['entity_id'] }, limit: 10 },
+					payslip: {
+						fields: ['id', 'net_pay'],
+						payroll_run_id: { fields: ['entity_id'] },
+						limit: 10
+					},
 					employee_balance: { fields: ['id', 'employee_id'], limit: 10 },
 					pay_group: { fields: ['id', 'entity_id'], limit: 10 }
 				});

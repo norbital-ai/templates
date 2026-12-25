@@ -21,9 +21,9 @@ const missingInputs = Effect.fnUntraced(function* (
 	const { laws } = yield* lawsFor(read, 'workplace_case_catalog_entry', verb, entries);
 	const lawAt = new Map(laws.flatMap(({ law, at }) => at.map((index) => [index, law] as const)));
 	for (const [index, entry] of entries.entries()) {
-		const row = lawAt.get(index)?.rows.workplace_case_catalog.find(
-			(held) => held.code === entry.catalog_code
-		);
+		const row = lawAt
+			.get(index)
+			?.rows.workplace_case_catalog.find((held) => held.code === entry.catalog_code);
 		const schema = jsonObject(jsonObject(row?.lookup ?? {}).input_schema ?? {});
 		const inputs = isJsonObject(entry.inputs) ? entry.inputs : {};
 		const missing = (Array.isArray(schema.required) ? schema.required.map(String) : []).filter(

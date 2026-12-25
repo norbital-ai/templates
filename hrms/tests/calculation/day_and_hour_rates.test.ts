@@ -123,30 +123,34 @@ describe('the hour rate', () => {
 			'return ctx.subject.employment.terms.normal_hours_per_week * 4;',
 			160
 		]
-	] as const)('on a FIXED basis is the month over %s, priced by the overtime row', ([, stated, HOURS]) => {
-		const SALARY = 1927;
-		const base = pack(
-			'MY',
-			'Asia/Kuala_Lumpur',
-			packTerms(SALARY, 'MANUAL_LABOUR'),
-			{},
-			[{ date: '2026-02-02', shift: WORK, hours: 10, overtime: 2 }],
-			[]
-		);
-		const seed = lawWith(base, { conversions: { hour: { basis: 'FIXED', hours: stated } } });
-		const { standard_premium } = Schema.decodeUnknownSync(
-			Schema.Struct({ standard_premium: Schema.Number })
-		)(
-			lawAt('MY', '2026-02-25').rows.overtime_catalog.find((row) => row.code === 'OVERTIME')?.lookup
-		);
-		return Effect.gen(function* () {
-			const t = yield* Company;
-			yield* run(t, '2026-02');
-			// the hour to the cent, its premium to the cent, then the two hours
-			assert.equal(
-				(yield* ownLines(t, '2026-02'))['OVERTIME/EMPLOYEE'],
-				cents(2 * cents(standard_premium * cents(SALARY / HOURS)))
+	] as const)(
+		'on a FIXED basis is the month over %s, priced by the overtime row',
+		([, stated, HOURS]) => {
+			const SALARY = 1927;
+			const base = pack(
+				'MY',
+				'Asia/Kuala_Lumpur',
+				packTerms(SALARY, 'MANUAL_LABOUR'),
+				{},
+				[{ date: '2026-02-02', shift: WORK, hours: 10, overtime: 2 }],
+				[]
 			);
-		}).pipe(Effect.provide(books({ seed, now: '2026-02-20T02:00:00.000Z' })));
-	});
+			const seed = lawWith(base, { conversions: { hour: { basis: 'FIXED', hours: stated } } });
+			const { standard_premium } = Schema.decodeUnknownSync(
+				Schema.Struct({ standard_premium: Schema.Number })
+			)(
+				lawAt('MY', '2026-02-25').rows.overtime_catalog.find((row) => row.code === 'OVERTIME')
+					?.lookup
+			);
+			return Effect.gen(function* () {
+				const t = yield* Company;
+				yield* run(t, '2026-02');
+				// the hour to the cent, its premium to the cent, then the two hours
+				assert.equal(
+					(yield* ownLines(t, '2026-02'))['OVERTIME/EMPLOYEE'],
+					cents(2 * cents(standard_premium * cents(SALARY / HOURS)))
+				);
+			}).pipe(Effect.provide(books({ seed, now: '2026-02-20T02:00:00.000Z' })));
+		}
+	);
 });

@@ -732,9 +732,13 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 		workplace_case_catalog_entry: naming('workplace_case_catalog', byStint, (gte) => ({
 			opened_on: { gte }
 		})),
-		work_event: naming('work_event_catalog', (entities) => ({ entity_id: { in: entities } }), (gte) => ({
-			or: [{ to: { gte } }, { to: { is_null: true } }]
-		}))
+		work_event: naming(
+			'work_event_catalog',
+			(entities) => ({ entity_id: { in: entities } }),
+			(gte) => ({
+				or: [{ to: { gte } }, { to: { is_null: true } }]
+			})
+		)
 	});
 	for (const [model, { rows }] of Object.entries(named))
 		for (const { catalog_code } of rows)

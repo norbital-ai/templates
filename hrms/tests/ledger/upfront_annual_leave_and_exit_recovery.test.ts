@@ -128,9 +128,9 @@ const offCycle = (t: Kit) =>
 	corrected(t, '2026-05', uuid(4)).pipe(Effect.flatMap((draft) => closed(t, draft)));
 /** What each payslip of a period pays. */
 const paidIn = (t: Kit, period: string) =>
-	storedQuery(t, { payslip: { where: { payroll_run_id: { is: { period: { eq: period } } } }, limit: 10 } }).pipe(
-		Effect.map(({ payslip }) => payslip.rows.map((row) => Number(row.net_pay)))
-	);
+	storedQuery(t, {
+		payslip: { where: { payroll_run_id: { is: { period: { eq: period } } } }, limit: 10 }
+	}).pipe(Effect.map(({ payslip }) => payslip.rows.map((row) => Number(row.net_pay))));
 /** The tasks that name what a leaver still owes. */
 const recoveries = (t: Kit) =>
 	storedQuery(t, { obligation: { limit: 500 } }).pipe(

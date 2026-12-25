@@ -424,9 +424,7 @@ const placesOf = Effect.fnUntraced(function* (
 		if (dated !== undefined)
 			return at(
 				entityOf(row),
-				ownDay(row) ??
-					paidIn(row)?.pay_date ??
-					firstSlot({ days: slots.get(refId(row.id)) ?? [] })
+				ownDay(row) ?? paidIn(row)?.pay_date ?? firstSlot({ days: slots.get(refId(row.id)) ?? [] })
 			);
 		const held = stint.get(String(stintOf(row)));
 		if (stintOf(row) !== undefined)

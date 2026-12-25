@@ -116,7 +116,8 @@ describe('a yearly tax form', () => {
 		assert.equal(boxTotal(itemsOf({ ...rules, year_of: 'PAY_DATE' }, slips, '2027'), 'pay'), 1050);
 	});
 	it('counts a correction on the pay date of the month it corrects, where the law goes by the day pay was due', () => {
-		const paid_on = (period: string) => ({ '2026-11': '2026-12-05', '2026-12': '2027-01-05' })[period];
+		const paid_on = (period: string) =>
+			({ '2026-11': '2026-12-05', '2026-12': '2027-01-05' })[period];
 		const slips = [
 			slip('2026-12', '2027-01-05', [basic(1000)]),
 			{
@@ -136,7 +137,10 @@ describe('a yearly tax form', () => {
 		const leaves_out = (period: string) => period < '2026-03';
 		const slips = [
 			{ ...slip('2026-02', '2026-02-25', [basic(700)]), leaves_out },
-			{ ...slip('2026-03', '2026-03-25', [basic(1000), basic(50, { period: '2026-02' })]), leaves_out }
+			{
+				...slip('2026-03', '2026-03-25', [basic(1000), basic(50, { period: '2026-02' })]),
+				leaves_out
+			}
 		];
 		assert.equal(boxTotal(itemsOf(rules, slips), 'pay'), 1000);
 	});

@@ -60,9 +60,7 @@ describe('a leave entry', () => {
 			const admin = yield* t.as(t.admin);
 			const refused = yield* refusal(
 				admin.act({
-					'leave_catalog_entry.create': [
-						{ employment_id: EMPLOYMENT, catalog_code: LEAVE }
-					]
+					'leave_catalog_entry.create': [{ employment_id: EMPLOYMENT, catalog_code: LEAVE }]
 				})
 			);
 			assert.equal(refused.key, 'errors.leave_entry_needs_day');

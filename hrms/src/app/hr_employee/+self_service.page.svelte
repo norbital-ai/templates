@@ -50,9 +50,7 @@
 	const mine = $derived(
 		(certificates.current?.tax_certificate.rows ?? [])
 			.flatMap(({ id, certificate, filing_id: filing }) =>
-				filing === null
-					? []
-					: [{ id, certificate, year: filing.year, version: filing.version }]
+				filing === null ? [] : [{ id, certificate, year: filing.year, version: filing.version }]
 			)
 			.toSorted((a, b) => b.year.localeCompare(a.year) || b.version - a.version)
 	);

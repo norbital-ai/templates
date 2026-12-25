@@ -229,7 +229,10 @@ export const loansOnLastDay = Effect.fnUntraced(function* (
 			),
 			update: plans.flatMap((plan) =>
 				plan.goes === 'carried'
-					? plan.open.map((row) => ({ target: targetOf(row), set: { employment_id: plan.next.id } }))
+					? plan.open.map((row) => ({
+							target: targetOf(row),
+							set: { employment_id: plan.next.id }
+						}))
 					: []
 			)
 		}

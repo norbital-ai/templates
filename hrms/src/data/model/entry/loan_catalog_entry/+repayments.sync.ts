@@ -88,7 +88,10 @@ export default sync('loan_catalog_entry', 'repayments', {
 		yield* ctx.query(
 			{
 				loan_catalog_entry_repayment: {
-					where: { employment_id: { is: { entity_id: { eq: context.entity_id } } }, paid_on: { is_null: false } },
+					where: {
+						employment_id: { is: { entity_id: { eq: context.entity_id } } },
+						paid_on: { is_null: false }
+					},
 					fields: ['amount', 'paid_on'],
 					employment_id: { fields: ['employee_number'] },
 					loan_id: { fields: ['catalog_code'] }

@@ -74,7 +74,12 @@ it.layer(
 				claim_catalog_entry: { limit: 10 }
 			});
 			assert.deepEqual(
-				stored.rows.map((row) => [row.employment_id, row.catalog_code, row.incurred_on, row.quantity]),
+				stored.rows.map((row) => [
+					row.employment_id,
+					row.catalog_code,
+					row.incurred_on,
+					row.quantity
+				]),
 				[[EMPLOYMENT, 'MEDICAL_CLAIM', '2026-03-02', '80']]
 			);
 			// what is already recorded is not planned twice, nor what the file states twice
