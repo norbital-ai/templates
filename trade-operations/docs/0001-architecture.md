@@ -108,7 +108,8 @@ draft --(Link to Kingdee, once)--> linked --(saved change: follows to Kingdee)--
 - `credit_snapshots` is read-only: each customer's limit, used and available credit in Kingdee. A sales order warns
   (`orderCreditAssessment`) when the customer is on hold or over the limit, or a draft would take it over.
 - `credit_releases` holds each delivery Kingdee's credit control blocks. Its sync owns `source_status` (`blocked`,
-  `released`, `cleared`, `withdrawn`, `bypassed`; a DO changed or un-audited in Kingdee is `blocked` again); members own
+  `released`, `cleared`, `withdrawn`, `bypassed`; applied `released` and `bypassed` rows are permanently locked, and a
+  DO blocked again later opens a new cycle row); members own
   the request (`approval_status`, `route`, `reason`), which a Commercial Manager approves, and what a raise may
   come to is worked out with it (`raise_from`, `raise_to`). The `logistics` policy alone reads it through the price-free `logistics` output. [Credit](0002-integration.md#9-credit) has the policies and what is written to Kingdee.
 - `products` holds the SKU, code, category (`FComCategoryID`, class 2037), base unit and tax rate.

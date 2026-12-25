@@ -37,6 +37,7 @@ import { openStockMonth, requireWriteAccount } from './sql.js';
 const outcomes = [
 	'audited',
 	'already_audited',
+	'already_used',
 	'denied',
 	'gone',
 	'void',
@@ -53,6 +54,8 @@ const outcomes = [
 type Refusal = Exclude<(typeof outcomes)[number], 'audited' | 'already_audited'>;
 /** Why Kingdee was left as it is, for the logs and whoever reads them; `errors.credit_write.*` says it to a person. */
 const refusals: Readonly<Record<Refusal, string>> = {
+	already_used:
+		'This credit release approval was already used to audit the delivery order in Kingdee. Ask for approval again.',
 	denied: 'The Kingdee login may not write credit limits or audit delivery orders.',
 	gone: 'Kingdee no longer holds this delivery order.',
 	void: 'The delivery order is void in Kingdee.',
@@ -82,6 +85,7 @@ const grants = (policy: KingdeeCreditPolicy) =>
 		['SEOrder', 'UPDATE'],
 		['ICCreditInstant', 'UPDATE'],
 		['ICCreditInstantEntry', 'UPDATE'],
+		['t_Log', 'SELECT'],
 		['t_Log', 'INSERT']
 	] as const;
 const missingGrant = (policy: KingdeeCreditPolicy) =>
@@ -113,16 +117,17 @@ SET XACT_ABORT ON;
 SET LOCK_TIMEOUT 5000;
 ${requireWriteAccount}
 IF ${missingGrant(policy)} ${say('denied')}
-DECLARE @id int=CONVERT(int,@fid),@customer int=CONVERT(int,@party),@user int=CONVERT(int,@auditor),@locked int,@number nvarchar(255),@checker int,@void int,@sign int,@on datetime,@contents varchar(64),@at_save bit,@opens datetime,
- @typed varchar(100),@limit decimal(28,4),@owed decimal(28,2),@needed decimal(28,2),@raise decimal(28,2);
+DECLARE @id int=CONVERT(int,@fid),@customer int=CONVERT(int,@party),@user int=CONVERT(int,@auditor),@locked int,@number nvarchar(255),@status int,@checker int,@void int,@sign int,@on datetime,@contents varchar(64),@at_save bit,@opens datetime,
+ @typed varchar(100),@limit decimal(28,4),@owed decimal(28,2),@needed decimal(28,2),@raise decimal(28,2),@tag nvarchar(80)=N'[release:'+@release_id+N']';
 -- one release of a customer at a time: the next one sees the limit and the audits this one leaves
 SELECT @locked=FItemID FROM dbo.t_Organization WITH (UPDLOCK,HOLDLOCK) WHERE FItemID=@customer;
-SELECT @number=b.FBillNo,@checker=ISNULL(b.FCheckerID,0),@void=b.FCancellation,@sign=b.FROB,@on=b.FDate,@at_save=ISNULL(b.FUpStockWhenSave,0),
+SELECT @number=b.FBillNo,@status=ISNULL(b.FStatus,0),@checker=ISNULL(b.FCheckerID,0),@void=b.FCancellation,@sign=b.FROB,@on=b.FDate,@at_save=ISNULL(b.FUpStockWhenSave,0),
  @contents=${deliveryContents}
 FROM dbo.ICStockBill b WITH (UPDLOCK,HOLDLOCK) WHERE b.FInterID=@id AND b.FTranType=21;
 IF @number IS NULL ${say('gone')}
 IF @void<>0 ${say('void')}
-IF @checker>0 ${say('already_audited')}
+IF @status>0 OR @checker>0 ${say('already_audited')}
+IF EXISTS(SELECT 1 FROM dbo.t_Log WHERE FFunctionID='K030501' AND CHARINDEX(@tag,FDescription)>0) ${say('already_used')}
 IF @contents<>@seen ${say('changed')}
 IF @sign<>1 ${say('return')}
 IF NOT EXISTS(SELECT 1 FROM dbo.t_User WHERE FUserID=@user) ${say('no_user')}
@@ -185,7 +190,7 @@ CROSS APPLY (SELECT ${deliveryTotal} AS total) d JOIN ${creditTotals} WHERE b.FI
 UPDATE l SET FEntryQtyPara1=l.FEntryQtyPara1-n.quantity,FEntryQtyPara2=l.FEntryQtyPara2+n.quantity FROM dbo.ICStockBill b
 JOIN ${creditTotals} JOIN dbo.ICCreditInstantEntry l ON l.FInterID=t.FInterID
 JOIN (SELECT item,SUM(quantity) AS quantity FROM @need GROUP BY item) n ON n.item=l.FItemID WHERE b.FInterID=@id;
-INSERT INTO dbo.t_Log (FDate,FUserID,FFunctionID,FStatement,FDescription,FMachineName,FIPAddress) VALUES (GETDATE(),@user,'K030501',3,N'编号为'+@number+N'的单据审核成功！','Trade Operations','');
+INSERT INTO dbo.t_Log (FDate,FUserID,FFunctionID,FStatement,FDescription,FMachineName,FIPAddress) VALUES (GETDATE(),@user,'K030501',3,LEFT(N'编号为'+@number+N'的单据审核成功！',180)+N' '+@tag,'Trade Operations','');
 SELECT 'audited' AS outcome;`;
 
 /** Proves, changing nothing, that the login may write what a release writes. */
@@ -235,6 +240,14 @@ const Connection = Schema.Struct({
 	baseCurrency: Schema.String,
 	creditPolicy: Schema.optionalKey(Schema.NullOr(Schema.String))
 });
+const releaseId = (value: string) => {
+	if (!/^[A-Za-z0-9_-]{1,64}$/.test(value))
+		throw new SourceRowInvalid({
+			column: 'id',
+			reason: 'Credit release identifier must be 1-64 ASCII identifier characters'
+		});
+	return value;
+};
 const invalid = (message: string) => new FacilityFailure({ kind: 'invalid', message });
 /** What cannot be sent as it stands is refused; a dropped link stays as it is, and the release is sent again. */
 const refusing = <A, R>(
@@ -277,14 +290,18 @@ export const creditWriter = Effect.fnUntraced(function* (
 	);
 	/** Lets `delivery` through; `approved` is every DO of its customer that is approved and not audited yet, it included. */
 	return Effect.fnUntraced(function* (
-		delivery: ApprovedDelivery & { readonly bill: string; readonly customer: string },
+		delivery: ApprovedDelivery & {
+			readonly id: string;
+			readonly bill: string;
+			readonly customer: string;
+		},
 		approved: readonly ApprovedDelivery[]
 	) {
 		const { account, policy, auditor } = yield* connection;
 		const arguments_ = {
 			stmt: releaseSql(policy),
 			params:
-				'@write_account nvarchar(73),@fid varchar(20),@party varchar(20),@seen varchar(64),@auditor varchar(20),@approved xml,@formula xml',
+				'@write_account nvarchar(73),@fid varchar(20),@party varchar(20),@seen varchar(64),@auditor varchar(20),@release_id nvarchar(64),@approved xml,@formula xml',
 			write_account: account,
 			...(yield* Effect.try({
 				try: () => ({
@@ -292,6 +309,7 @@ export const creditWriter = Effect.fnUntraced(function* (
 					party: sourceInteger(delivery.customer, 'FSupplyID'),
 					seen: delivery.contents,
 					auditor: sourceInteger(auditor, 'approverId'),
+					release_id: releaseId(delivery.id),
 					approved: `<dos>${approved
 						.map(
 							({ fid, contents, raise }) =>

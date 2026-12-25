@@ -528,12 +528,17 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 						fid,
 						party: '101',
 						seen: 'A'.repeat(64),
+						release_id: release.id,
 						approved: expect.stringContaining(
 							`<do id="${fid}" contents="${'A'.repeat(64)}" from="100000.00" to="`
 						),
 						formula: expect.stringContaining('<item name="invoices_paid" sign="-1"/>')
 					});
 					expect(write?.arguments.stmt).toContain(table);
+					expect(write?.arguments.stmt).toContain('IF @status>0 OR @checker>0');
+					expect(write?.arguments.stmt).toContain(
+						"IF EXISTS(SELECT 1 FROM dbo.t_Log WHERE FFunctionID='K030501' AND CHARINDEX(@tag,FDescription)>0)"
+					);
 					// under either policy the limit Kingdee holds deliveries to is raised, never lowered
 					expect(write?.arguments.stmt).toContain(
 						'UPDATE dbo.ICCreditObject SET FAmount=@raise WHERE FItemID=@customer AND ISNULL(FCreditClass,0)=0 AND FAmount<@raise;'

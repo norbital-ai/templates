@@ -6,7 +6,8 @@ import { fromSource } from '../../../integration/kingdee/polling.js';
 
 /**
  * A release once approved: its DO is audited, and where that was agreed its customer's limit is raised to fit, in one
- * Kingdee transaction. Kingdee looks first whether the DO is audited, so sending a release again changes nothing more.
+ * Kingdee transaction. Kingdee checks first whether the DO is already audited and whether this release ID was already
+ * logged in `t_Log`, so retries change nothing more and an un-audit before readback cannot apply one approval twice.
  */
 export default sync('credit_releases', 'kingdee', {
 	with: 'kingdee',

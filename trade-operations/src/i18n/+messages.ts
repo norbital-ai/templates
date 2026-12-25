@@ -1048,6 +1048,8 @@ export default messages({
 		'{bill}: the customer’s limit was lowered in Kingdee after the approval. Ask for approval again.',
 	'errors.credit_write.more_needed':
 		'{bill}: the customer now needs a higher limit than was approved. Ask for approval again.',
+	'errors.credit_write.already_used':
+		'{bill}: this credit release approval was already used in Kingdee. Ask for approval again.',
 	'component.credit_release_needed': 'Owed after release',
 	'component.credit_release_together': 'Release together with',
 	'component.credit_release_once_hint': 'It is audited this once. The credit limit stays {limit}.',
@@ -1057,6 +1059,13 @@ export default messages({
 		'The customer now needs a higher limit than was asked for, so Kingdee will not be changed. Ask again.',
 	'errors.credit_release_not_blocked':
 		'Only a currently blocked delivery can be submitted for credit release.',
+	'errors.credit_release_locked': 'An applied credit release is locked and cannot be changed.',
+	'errors.credit_release_sync_field':
+		'Kingdee fields on a credit release are owned by sync and cannot be edited.',
+	'errors.credit_release_changed':
+		'This delivery order changed after the release was requested. Ask for approval again.',
+	'errors.credit_release_outgrown':
+		'The customer now needs a higher credit limit than was requested, or its limit was lowered. Ask for approval again.',
 	'errors.credit_release_approval_only':
 		'Credit releases can only move to approved through formal approval.',
 	'component.order_credit_hold': 'Customer is on Kingdee credit hold.',

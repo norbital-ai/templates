@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { model, type EffectCtx, type Row, type WriteCtx } from '@norbital-ai/fuselage';
-import { raiseToFit } from '../../../lib/credit-release.js';
+import { creditNeeded, raiseAgreed, raiseToFit } from '../../../lib/credit-release.js';
 import {
 	logisticsCreditRelease,
 	logisticsDocument,
@@ -18,6 +18,26 @@ const APPROVAL_FIELDS = [
 	'approved_content_hash'
 ] as const;
 
+const SYNC_FIELDS = [
+	'source',
+	'source_status',
+	'released_by',
+	'released_at',
+	'content_hash',
+	'approved_content_hash',
+	'bill_amount',
+	'block_reasons',
+	'delivery_fid',
+	'bill_number',
+	'bill_on',
+	'party',
+	'order',
+	'delivery',
+	'currency',
+	'external_code',
+	'observed_at'
+] as const;
+
 /** What is known of the customers a release is asked for: their other releases approved or asked for, and their credit. */
 const customersOf = Effect.fnUntraced(function* (
 	ctx: Pick<WriteCtx<'credit_releases'>, 'query'>,
@@ -32,7 +52,7 @@ const customersOf = Effect.fnUntraced(function* (
 				source_status: { eq: 'blocked' },
 				approval_status: { eq: 'approved' }
 			},
-			fields: ['party', 'bill_amount'],
+			fields: ['party', 'bill_amount', 'raise_from', 'raise_to'],
 			limit: 5000
 		},
 		credit_snapshots: {
@@ -113,13 +133,11 @@ export default model('credit_releases', {
 			kind: 'enum',
 			values: ['blocked', 'released', 'cleared', 'withdrawn', 'bypassed'],
 			default: 'blocked',
-			// a DO un-audited or changed in Kingdee can be blocked again, whatever its release came to
+			// applied releases stay locked; a DO un-audited later opens a new cycle row
 			transitions: {
 				blocked: ['released', 'cleared', 'withdrawn', 'bypassed'],
-				released: ['blocked'],
 				cleared: ['blocked'],
-				withdrawn: ['blocked'],
-				bypassed: ['blocked']
+				withdrawn: ['blocked']
 			}
 		},
 		approval_status: {
@@ -169,7 +187,17 @@ export default model('credit_releases', {
 			delivery: { fields: logisticsDocument }
 		}
 	},
-	constraints: { natural_key: { unique: ['source', 'external_code'], import_key: true } },
+	constraints: {
+		natural_key: { unique: ['source', 'external_code'], import_key: true },
+		one_open_per_delivery: {
+			unique: ['source', 'delivery_fid'],
+			where: { source_status: { eq: 'blocked' } }
+		},
+		applied_release: {
+			locked: { source_status: { in: ['released', 'bypassed'] } },
+			message: 'errors.credit_release_locked'
+		}
+	},
 	indexes: {
 		search: { text: ['bill_number', 'delivery_fid', 'released_by'] }
 	},
@@ -191,7 +219,54 @@ export default model('credit_releases', {
 	update: {
 		fields: 'all',
 		transform: function* (changes, ctx) {
+			if (ctx.approving) {
+				const permanent = changes.flatMap(({ before }) =>
+					before.approval_status === 'approved' && before.route === 'permanent' ? [before] : []
+				);
+				const { others, credits } = yield* customersOf(ctx, permanent);
+				const approvingIds = new Set(changes.map(({ before }) => before.id));
+				for (const [i, { before }] of changes.entries()) {
+					if (before.source_status !== 'blocked')
+						return yield* ctx.refuse('errors.credit_release_not_blocked', { row: i });
+					if (before.approval_status !== 'approved') continue;
+					if (before.content_hash !== before.approved_content_hash)
+						return yield* ctx.refuse('errors.credit_release_changed', { row: i });
+					if (before.route !== 'permanent') continue;
+					if (before.raise_from === null || before.raise_to === null)
+						return yield* ctx.refuse('errors.credit_release_outgrown', { row: i, field: 'route' });
+					const credit = credits.find(({ party }) => party === before.party);
+					if (!credit || credit.credit_limit === null || credit.credit_used === null)
+						return yield* ctx.refuse('errors.credit_limit_unknown', { row: i, field: 'route' });
+					const partyApproved = others.filter(
+						(row) => row.party === before.party && (!row.$approval || approvingIds.has(row.id))
+					);
+					const needed = creditNeeded(
+						credit.credit_used,
+						partyApproved.flatMap(({ bill_amount }) => bill_amount ?? [])
+					);
+					const agreed = partyApproved.flatMap(({ raise_from, raise_to }) =>
+						raise_from !== null && raise_to !== null ? [{ raise_from, raise_to }] : []
+					);
+					if (!raiseAgreed(credit.credit_limit, needed, agreed))
+						return yield* ctx.refuse('errors.credit_release_outgrown', { row: i, field: 'route' });
+				}
+				return changes.map(({ set }) => set);
+			}
 			const isSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;
+			if (!isSync) {
+				for (const [i, { before, set }] of changes.entries()) {
+					if (before.source_status === 'released' || before.source_status === 'bypassed')
+						return yield* ctx.refuse('errors.credit_release_locked', { row: i });
+					if (before.source_status !== 'blocked')
+						return yield* ctx.refuse('errors.credit_release_not_blocked', { row: i });
+					const forbidden = SYNC_FIELDS.find((field) => set[field] !== undefined);
+					if (forbidden !== undefined)
+						return yield* ctx.refuse('errors.credit_release_sync_field', {
+							row: i,
+							field: forbidden
+						});
+				}
+			}
 			const asked = changes.flatMap(({ before, after }) =>
 				before.approval_status === 'none' && after.approval_status === 'approved' ? [after] : []
 			);
@@ -199,15 +274,35 @@ export default model('credit_releases', {
 			const sets = [];
 			for (const [i, { before, set, after }] of changes.entries()) {
 				// Only Kingdee sync may change source_status or reset a prior approval when a DO is edited/re-blocked.
-				if (isSync && after.approval_status === 'none') {
+				if (isSync) {
+					if (before.approval_status === 'none' && after.approval_status === 'approved')
+						return yield* ctx.refuse('errors.credit_release_approval_only', { row: i });
+					// If an approval committed during a poll whose DO had already changed in Kingdee, supersede it.
+					if (
+						before.approval_status === 'approved' &&
+						after.approval_status === 'approved' &&
+						after.source_status === 'blocked' &&
+						set.content_hash !== undefined &&
+						set.content_hash !== before.approved_content_hash
+					) {
+						sets.push({
+							...set,
+							approval_status: 'none' as const,
+							route: null,
+							raise_from: null,
+							raise_to: null,
+							approved_content_hash: null
+						});
+						continue;
+					}
 					sets.push(set);
 					continue;
 				}
-				if (!isSync && before.approval_status === 'approved' && after.approval_status === 'none')
+				if (before.approval_status === 'approved' && after.approval_status === 'none')
 					return yield* ctx.refuse('errors.credit_release_approval_only', { row: i });
 				if (before.approval_status === 'none' && after.approval_status === 'approved') {
-					if (before.source_status !== 'blocked')
-						return yield* ctx.refuse('errors.credit_release_not_blocked', { row: i });
+					if (set.raise_from !== undefined || set.raise_to !== undefined)
+						return yield* ctx.refuse('errors.credit_release_approval_only', { row: i });
 					if (after.route !== 'one_time' && after.route !== 'permanent')
 						return yield* ctx.refuse('errors.credit_route_required', { row: i, field: 'route' });
 					const approved = others.filter(({ party }) => party === after.party);
@@ -236,18 +331,11 @@ export default model('credit_releases', {
 					});
 					continue;
 				}
-				if (!isSync && set.ageing_note !== undefined && before.approval_status === 'approved')
+				if (set.ageing_note !== undefined && before.approval_status === 'approved')
 					return yield* ctx.refuse('errors.credit_release_approval_only', { row: i });
-				if (
-					!isSync &&
-					(set.route !== undefined || set.raise_from !== undefined || set.raise_to !== undefined)
-				)
+				if (set.route !== undefined || set.raise_from !== undefined || set.raise_to !== undefined)
 					return yield* ctx.refuse('errors.credit_release_approval_only', { row: i });
-				if (
-					!isSync &&
-					set.audit_asked_at !== undefined &&
-					(before.approval_status !== 'approved' || before.source_status !== 'blocked')
-				)
+				if (set.audit_asked_at !== undefined && before.approval_status !== 'approved')
 					return yield* ctx.refuse('errors.credit_release_not_approved', { row: i });
 				sets.push(set);
 			}

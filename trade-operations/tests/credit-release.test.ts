@@ -1,15 +1,18 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, layer } from '@effect/vitest';
-import { Instant } from '@norbital-ai/fuselage';
+import { Instant, type SnapshotQuery, type SyncCtx } from '@norbital-ai/fuselage';
 import type { DatabaseResult } from '@norbital-ai/fuselage/engine';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
-import { held } from '@norbital-ai/fuselage-cli/test';
+import { committed, held } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import {
 	kingdeeCreditPolicy,
 	kingdeeOrgCreditPolicy
 } from '../src/integration/kingdee/configuration.js';
-import { judge } from '../src/integration/kingdee/credit-release-source.js';
+import {
+	judge,
+	readCreditReleaseSource
+} from '../src/integration/kingdee/credit-release-source.js';
 import {
 	computeCreditExposure,
 	creditBlockReasons,
@@ -134,6 +137,7 @@ type Do = {
 	amount: string;
 	/** How often it was saved: Kingdee stamps every save, whether or not anything on it changed. */
 	saves: number;
+	status: number;
 	checker: number;
 	cancelled: boolean;
 };
@@ -164,6 +168,8 @@ const fresh = () => ({
 	control: 3,
 	customers: { '101': account(), '102': account() },
 	dos: new Array<Do>(),
+	/** Release IDs already stamped in `t_Log.FDescription` by an earlier audit. */
+	auditLog: new Set<string>(),
 	stock: true,
 	/** How often a DO really was audited, and a limit really raised. */
 	audits: 0,
@@ -205,13 +211,15 @@ const credit = (customer_id: string, holds: Account) => ({
 	oldest_days: holds.oldest,
 	invalid_terms: 0
 });
-const waiting = (one: Do) => one.checker === 0 && !one.cancelled;
+const waiting = (one: Do) => one.status === 0 && one.checker === 0 && !one.cancelled;
 /** What the write does in Kingdee, by the rule its SQL goes by. */
 const release = (args: Readonly<Record<string, unknown>>) => {
 	const one = kingdee.dos.find(({ fid }) => fid === args['fid']);
 	if (!one) return 'gone';
 	if (one.cancelled) return 'void';
-	if (one.checker > 0) return 'already_audited';
+	if (one.status > 0 || one.checker > 0) return 'already_audited';
+	const tag = `[release:${String(args['release_id'])}]`;
+	if (kingdee.auditLog.has(tag)) return 'already_used';
 	if (args['seen'] !== contents(one)) return 'changed';
 	if (!kingdee.stock) return 'no_stock';
 	const holds = kingdee.customers[one.customer];
@@ -237,7 +245,9 @@ const release = (args: Readonly<Record<string, unknown>>) => {
 			kingdee.raises += 1;
 		}
 	}
+	one.status = 1;
 	one.checker = Number(args['auditor']);
+	kingdee.auditLog.add(tag);
 	holds.owed = (Number(holds.owed) + Number(one.amount)).toFixed(2);
 	kingdee.audits += 1;
 	return 'audited';
@@ -295,6 +305,7 @@ const releasing = ledger({
 		if (statement.includes('kingdee-credit-release')) {
 			// Kingdee moves a DO's stamp at every save: nothing here goes by it
 			expect(statement).not.toContain('FOperDate');
+			expect(op.transaction).toBe('serializable');
 			const watched = new Set(
 				[...String(args['ids']).matchAll(/<id>(\d+)<\/id>/g)].map(([, fid]) => fid)
 			);
@@ -311,8 +322,11 @@ const releasing = ledger({
 			});
 		}
 		if (statement.includes('/* kingdee-credit-write */')) {
-			// the limit and the audit are one Kingdee transaction
+			// the limit and the audit are one Kingdee transaction, guarded against reuse across un-audits
 			expect(op.transaction).toBe('serializable');
+			expect(statement).toContain('IF @status>0 OR @checker>0');
+			expect(statement).toContain("FFunctionID='K030501' AND CHARINDEX(@tag,FDescription)>0");
+			expect(args['release_id']).toEqual(expect.any(String));
 			const outcome = release(args);
 			if (!kingdee.losesReply) return Effect.succeed({ rows: [{ outcome }] });
 			kingdee.losesReply = false;
@@ -348,13 +362,13 @@ const setup = Effect.fnUntraced(function* (over: { policy?: string; writes?: boo
 	/** The DOs this test made: it reads only their releases. */
 	const mine = new Set<string>();
 	const add = (fid: string, amount = '200.00', customer: Customer = '101') => {
-		const one: Do = { fid, customer, amount, saves: 1, checker: 0, cancelled: false };
+		const one: Do = { fid, customer, amount, saves: 1, status: 0, checker: 0, cancelled: false };
 		kingdee.dos.push(one);
 		mine.add(fid);
 		return one;
 	};
 	const releases = admin
-		.query({ credit_releases: { order_by: { delivery_fid: 'asc' } } })
+		.query({ credit_releases: { order_by: [{ delivery_fid: 'asc' }, { external_code: 'asc' }] } })
 		.pipe(
 			Effect.map(({ credit_releases }) =>
 				credit_releases.rows.filter(({ delivery_fid }) => mine.has(delivery_fid))
@@ -369,7 +383,9 @@ const setup = Effect.fnUntraced(function* (over: { policy?: string; writes?: boo
 		return yield* stands;
 	});
 	const one = Effect.fnUntraced(function* (fid: string) {
-		return firstRow((yield* releases).filter(({ delivery_fid }) => delivery_fid === fid));
+		const matching = (yield* releases).filter(({ delivery_fid }) => delivery_fid === fid);
+		const active = matching.find(({ source_status }) => source_status === 'blocked');
+		return firstRow(active ? [active] : matching.slice(-1));
 	});
 	/** Asks for these DOs' release, together. */
 	const ask = Effect.fnUntraced(function* (
@@ -413,6 +429,8 @@ const setup = Effect.fnUntraced(function* (over: { policy?: string; writes?: boo
 	const { '101': customer } = kingdee.customers;
 	return {
 		t,
+		fixture,
+		instance,
 		kingdee,
 		customer,
 		add,
@@ -744,25 +762,396 @@ layer(releasing, { excludeTestServices: true })('a credit release', (it) => {
 			})
 	);
 
+	it.effect('un-auditing leaves applied releases locked and opens a fresh block cycle', () =>
+		Effect.gen(function* () {
+			const s = yield* setup();
+			const [audited, voided, paid, releasedDo] = [
+				s.add('9901'),
+				s.add('9902'),
+				s.add('9903'),
+				s.add('9905')
+			];
+			expect(yield* s.read).toEqual([
+				'9901 blocked',
+				'9902 blocked',
+				'9903 blocked',
+				'9905 blocked'
+			]);
+			// 9905 is formally approved and audited in Kingdee
+			yield* s.approve(['9905']);
+			yield* s.t.deliver();
+			// 9901 is audited in Kingdee without approval here; 9904 was never seen before audit
+			audited.status = 1;
+			audited.checker = 7;
+			const neverBlocked = s.add('9904');
+			neverBlocked.status = 1;
+			neverBlocked.checker = 7;
+			voided.cancelled = true;
+			expect(yield* s.read).toEqual([
+				'9901 bypassed',
+				'9902 withdrawn',
+				'9903 blocked',
+				'9905 released'
+			]);
+			const firstBypass = yield* s.one('9901');
+			const firstRelease = yield* s.one('9905');
+			s.customer.owed = '0';
+			expect(yield* s.read).toEqual([
+				'9901 bypassed',
+				'9902 withdrawn',
+				'9903 cleared',
+				'9905 released'
+			]);
+			// an audited DO is never judged by what its customer owes later; un-auditing opens fresh cycles
+			s.customer.owed = '99999.00';
+			paid.status = 1;
+			paid.checker = 7;
+			audited.status = 0;
+			audited.checker = 0;
+			releasedDo.status = 0;
+			releasedDo.checker = 0;
+			expect(yield* s.read).toEqual([
+				'9901 bypassed',
+				'9901 blocked',
+				'9902 withdrawn',
+				'9903 cleared',
+				'9905 released',
+				'9905 blocked'
+			]);
+			const all9901 = (yield* s.releases).filter(({ delivery_fid }) => delivery_fid === '9901');
+			const all9905 = (yield* s.releases).filter(({ delivery_fid }) => delivery_fid === '9905');
+			expect(
+				all9901.map(({ external_code, source_status }) => [external_code, source_status])
+			).toEqual([
+				['do:9901', 'bypassed'],
+				['do:9901:2', 'blocked']
+			]);
+			expect(
+				all9905.map(({ external_code, source_status, approval_status }) => [
+					external_code,
+					source_status,
+					approval_status
+				])
+			).toEqual([
+				['do:9905', 'released', 'approved'],
+				['do:9905:2', 'blocked', 'none']
+			]);
+			expect(all9901[0]?.id).toBe(firstBypass.id);
+			expect(all9905[0]?.id).toBe(firstRelease.id);
+			expect(all9905[1]?.id).not.toBe(firstRelease.id);
+			// the new cycle has a fresh release ID, so approving it audits Kingdee once more without touching cycle 1
+			yield* s.approve(['9905']);
+			yield* s.t.deliver();
+			expect(yield* s.read).toEqual([
+				'9901 bypassed',
+				'9901 blocked',
+				'9902 withdrawn',
+				'9903 cleared',
+				'9905 released',
+				'9905 released'
+			]);
+			expect(s.kingdee.audits).toBe(2);
+		})
+	);
+
 	it.effect(
-		'a release closes on what Kingdee shows, and its DO blocked once more opens the same one',
+		'locks applied releases and sync fields against administrators, sync writes, and duplicate open blocks',
 		() =>
 			Effect.gen(function* () {
 				const s = yield* setup();
-				const [audited, voided, paid] = [s.add('9901'), s.add('9902'), s.add('9903')];
-				expect(yield* s.read).toEqual(['9901 blocked', '9902 blocked', '9903 blocked']);
-				// audited in Kingdee with nobody's approval here, and one never seen before its audit
-				audited.checker = 7;
-				s.add('9904').checker = 7;
-				voided.cancelled = true;
-				expect(yield* s.read).toEqual(['9901 bypassed', '9902 withdrawn', '9903 blocked']);
-				s.customer.owed = '0';
-				expect(yield* s.read).toEqual(['9901 bypassed', '9902 withdrawn', '9903 cleared']);
-				// an audited DO is never judged by what its customer owes later
-				s.customer.owed = '99999.00';
-				paid.checker = 7;
-				audited.checker = 0;
-				expect(yield* s.read).toEqual(['9901 blocked', '9902 withdrawn', '9903 cleared']);
+				const [releasedDo, bypassedDo, blockedDo] = [s.add('9921'), s.add('9922'), s.add('9923')];
+				yield* s.read;
+				yield* s.approve(['9921']);
+				yield* s.t.deliver();
+				bypassedDo.status = 1;
+				bypassedDo.checker = 7;
+				expect(yield* s.read).toEqual(['9921 released', '9922 bypassed', '9923 blocked']);
+
+				const releasedRow = yield* s.one('9921');
+				const bypassedRow = yield* s.one('9922');
+				const blockedRow = yield* s.one('9923');
+
+				// Administrator cannot edit released or bypassed rows
+				expect(
+					yield* Effect.flip(
+						s.admin.act({
+							'credit_releases.update': [
+								{
+									target: yield* s.t.target('credit_releases', releasedRow.id),
+									set: { reason: 'tamper' }
+								}
+							]
+						})
+					)
+				).toMatchObject({ _tag: 'ActRefused', key: 'errors.credit_release_locked' });
+				expect(
+					yield* Effect.flip(
+						s.admin.act({
+							'credit_releases.update': [
+								{
+									target: yield* s.t.target('credit_releases', bypassedRow.id),
+									set: { source_status: 'blocked' }
+								}
+							]
+						})
+					)
+				).toMatchObject({ _tag: 'ActRefused', key: 'errors.credit_release_locked' });
+
+				// Administrator cannot edit sync-owned fields on an open blocked row
+				for (const set of [
+					{ source_status: 'cleared' as const },
+					{ bill_amount: '1.00' },
+					{ released_by: 'someone' },
+					{ content_hash: '0'.repeat(64) },
+					{ approved_content_hash: '0'.repeat(64) },
+					{ external_code: 'do:9923:fake' }
+				]) {
+					expect(
+						yield* Effect.flip(
+							s.admin.act({
+								'credit_releases.update': [
+									{ target: yield* s.t.target('credit_releases', blockedRow.id), set }
+								]
+							})
+						)
+					).toMatchObject({ _tag: 'ActRefused', key: 'errors.credit_release_sync_field' });
+				}
+
+				// Even sync writes are stopped by the database lock on released and bypassed rows
+				expect(
+					yield* Effect.flip(
+						s.t.syncs.write('credit_releases.sync.kingdee', [
+							{
+								$id: releasedRow.external_code,
+								external_code: releasedRow.external_code,
+								source: s.instance,
+								bill_amount: '1.00',
+								observed_at: '2026-10-15T06:00:00.000Z'
+							}
+						])
+					)
+				).toMatchObject({
+					_tag: 'ActRefused',
+					code: 'locked',
+					key: 'errors.credit_release_locked'
+				});
+				expect(
+					yield* Effect.flip(
+						s.t.syncs.write('credit_releases.sync.kingdee', [
+							{
+								$id: bypassedRow.external_code,
+								external_code: bypassedRow.external_code,
+								source: s.instance,
+								bill_amount: '1.00',
+								observed_at: '2026-10-15T06:00:00.000Z'
+							}
+						])
+					)
+				).toMatchObject({
+					_tag: 'ActRefused',
+					code: 'locked',
+					key: 'errors.credit_release_locked'
+				});
+				expect(
+					yield* Effect.flip(
+						s.t.syncs.write('credit_releases.sync.kingdee', [
+							{
+								$id: bypassedRow.external_code,
+								external_code: bypassedRow.external_code,
+								source: s.instance,
+								source_status: 'blocked',
+								observed_at: '2026-10-15T06:00:00.000Z'
+							}
+						])
+					)
+				).toMatchObject({ _tag: 'ActRefused', code: 'invalid_input' });
+
+				// Partial unique constraint allows at most one open blocked cycle per (source, delivery_fid)
+				expect(
+					yield* Effect.flip(
+						s.admin.act({
+							'credit_releases.create': [
+								{
+									external_code: 'do:9923:dup',
+									source: blockedRow.source,
+									delivery_fid: blockedDo.fid,
+									bill_number: `XOUT${blockedDo.fid}`,
+									party: blockedRow.party,
+									currency: 'CNY',
+									source_status: 'blocked',
+									observed_at: Instant.unsafe('2026-10-15T06:00:00.000Z')
+								}
+							]
+						})
+					)
+				).toMatchObject({ _tag: 'ActRefused', code: 'unique' });
+
+				// Live credit_snapshots are re-checked when the manager approves a held permanent request
+				// (after 9921 audited for 200, customer.owed is 1100.00, so 9923 asks for raise_from 1000 -> raise_to 1300)
+				const request = held(yield* s.ask(['9923'], 'permanent'));
+				s.customer.owed = '1160.00';
+				yield* s.t.pull('credit_snapshots');
+				expect(
+					yield* Effect.flip(s.manager.approvals.decide(request, { decision: 'approve' }))
+				).toMatchObject({
+					_tag: 'ActRefused',
+					code: 'refused',
+					field: 'route',
+					message: expect.stringContaining('higher credit limit')
+				});
+				// A limit lowered below raise_from while awaiting approval is also refused
+				s.customer.owed = '1100.00';
+				s.customer.limit = '950.00';
+				yield* s.t.pull('credit_snapshots');
+				expect(
+					yield* Effect.flip(s.manager.approvals.decide(request, { decision: 'approve' }))
+				).toMatchObject({
+					_tag: 'ActRefused',
+					code: 'refused',
+					field: 'route',
+					message: expect.stringContaining('higher credit limit')
+				});
+				// Once live figures return within what was agreed, approval succeeds
+				s.customer.limit = '1000.00';
+				yield* s.t.pull('credit_snapshots');
+				yield* s.manager.approvals.decide(request, { decision: 'approve' });
+				yield* s.t.deliver();
+				expect(yield* s.read).toEqual(['9921 released', '9922 bypassed', '9923 released']);
+				expect(releasedDo.checker > 0).toBe(true);
+			})
+	);
+
+	it.effect('preserves a concurrent approval committed during readCreditReleaseSource', () =>
+		Effect.gen(function* () {
+			const s = yield* setup();
+			const concurrentDo = s.add('9931');
+			expect(yield* s.read).toEqual(['9931 blocked']);
+			const row = yield* s.one('9931');
+			let approvedMidPoll = false;
+			const config: SyncCtx<'kingdee'>['configuration'] = {
+				...s.fixture.configuration(),
+				creditAccount: s.fixture.configuration().writeAccount,
+				creditPolicy: kingdeeOrgCreditPolicy,
+				directWriteCreditLimit: true
+			};
+			const query: SnapshotQuery['query'] = (request) =>
+				Effect.gen(function* () {
+					// Right after openReleases (before where approvedBefore used to query), approve the release.
+					if (!approvedMidPoll && 'parties' in request) {
+						approvedMidPoll = true;
+						committed(
+							yield* s.admin
+								.act({
+									'credit_releases.update': [
+										{
+											target: yield* s.t.target('credit_releases', row.id).pipe(Effect.orDie),
+											set: {
+												approval_status: 'approved',
+												route: 'one_time',
+												reason: 'Approved mid-poll'
+											}
+										}
+									]
+								})
+								.pipe(Effect.orDie)
+						);
+					}
+					return yield* s.admin.query(request).pipe(Effect.orDie);
+				});
+			const fakeCtx: Pick<SyncCtx<'kingdee'>, 'configuration' | 'request'> & SnapshotQuery = {
+				configuration: config,
+				query,
+				request: (op) => {
+					if (op.op !== 'call') return s.fixture.request(op);
+					expect(op.transaction).toBe('serializable');
+					const entries = JSON.stringify({
+						credit_enabled: s.kingdee.enabled,
+						options: [
+							{
+								mask: '83271',
+								control_range: s.kingdee.range,
+								control: s.kingdee.control,
+								credit_object: 1
+							}
+						],
+						fields,
+						customers: [credit('101', s.customer)],
+						unaudited: [shown(concurrentDo)],
+						watched: [shown(concurrentDo)]
+					});
+					return Effect.succeed({
+						rows: [
+							{
+								fingerprint: sha(entries),
+								oversized: false,
+								entries,
+								observed_at: '2026-10-15T06:30:00.000Z'
+							}
+						]
+					});
+				}
+			};
+
+			const page = yield* readCreditReleaseSource(row.source, null, fakeCtx);
+			expect(approvedMidPoll).toBe(true);
+			const emitted = page.rows.find((one) => one.external_code === row.external_code);
+			if (!emitted) throw new Error('Expected emitted row for 9931');
+			expect(emitted).not.toHaveProperty('approval_status');
+			expect(emitted).not.toHaveProperty('route');
+			expect(emitted).not.toHaveProperty('approved_content_hash');
+
+			// Applying the emitted row via sync must keep the concurrently committed approval intact
+			yield* s.t.syncs.write('credit_releases.sync.kingdee', [
+				{ ...emitted, $version: 'force-write', source: row.source }
+			]);
+			expect(yield* s.one('9931')).toMatchObject({
+				source_status: 'blocked',
+				approval_status: 'approved',
+				route: 'one_time',
+				approved_content_hash: contents(concurrentDo)
+			});
+		})
+	);
+
+	it.effect(
+		'refuses reusing the same release ID after an out-of-band Kingdee un-audit before readback',
+		() =>
+			Effect.gen(function* () {
+				const s = yield* setup();
+				const targetDo = s.add('9941');
+				const statusOnlyDo = s.add('9942');
+				yield* s.read;
+				yield* s.approve(['9941'], 'permanent');
+				// Audit succeeds in Kingdee (stamping the release ID in t_Log), then the reply is lost before readback
+				s.kingdee.losesReply = true;
+				yield* s.t.deliver();
+				expect([s.kingdee.audits, s.kingdee.raises, s.customer.limit]).toEqual([1, 1, '1100.00']);
+				expect(targetDo.status).toBe(1);
+				expect(targetDo.checker > 0).toBe(true);
+
+				// Before readback, someone un-audits the DO in Kingdee
+				targetDo.status = 0;
+				targetDo.checker = 0;
+
+				// Retrying with the same release ID is refused instead of auditing a second time
+				s.t.clock.advance('1h');
+				yield* s.t.deliver();
+				expect([s.kingdee.audits, s.kingdee.raises]).toEqual([1, 1]);
+				expect([targetDo.status, targetDo.checker]).toEqual([0, 0]);
+				expect(yield* s.refusal('9941')).toContain('already used');
+
+				// Clicking "Audit again" on the same release row is also refused
+				yield* s.again('9941');
+				expect([s.kingdee.audits, s.kingdee.raises]).toEqual([1, 1]);
+				expect(yield* s.refusal('9941')).toContain('already used');
+
+				// A DO with FStatus > 0 (even if FCheckerID = 0) is treated as already_audited, matching deliveryWaits
+				yield* s.approve(['9942'], 'one_time');
+				statusOnlyDo.status = 1;
+				statusOnlyDo.checker = 0;
+				yield* s.t.deliver();
+				expect(s.kingdee.audits).toBe(1);
+				expect(yield* s.refusal('9942')).toBeNull();
 			})
 	);
 

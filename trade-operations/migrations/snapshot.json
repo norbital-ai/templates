@@ -1240,6 +1240,18 @@
 					]
 				}
 			},
+			"locks": {
+				"applied_release": {
+					"where": {
+						"source_status": {
+							"in": [
+								"released",
+								"bypassed"
+							]
+						}
+					}
+				}
+			},
 			"record_label": "record.bill_number",
 			"search": {
 				"text": [
@@ -1256,6 +1268,18 @@
 					],
 					"import_key": true,
 					"name": "natural_key"
+				},
+				{
+					"fields": [
+						"source",
+						"delivery_fid"
+					],
+					"name": "one_open_per_delivery",
+					"where": {
+						"source_status": {
+							"eq": "blocked"
+						}
+					}
 				}
 			]
 		},

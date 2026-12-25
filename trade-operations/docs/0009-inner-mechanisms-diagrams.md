@@ -603,10 +603,10 @@ never says that it refused an audit, so each unaudited DO is judged here as King
    needed than agreed]         matches approval]        differs]
      |                           |                       |
      v                           v                       v
-  source_status stays         'released'              'bypassed'
+  source_status stays         'released' (locked)     'bypassed' (locked)
   'blocked', approval_status
-  back to 'none': it needs     A DO changed or un-audited in Kingdee later can be
-  another approval             'blocked' again, whatever its release came to.
+  back to 'none': it needs     A DO un-audited or blocked again in Kingdee later opens a
+  another approval             new cycle row (do:<fid>:<cycle>); applied rows stay locked.
 ```
 
 ---

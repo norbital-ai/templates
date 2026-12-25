@@ -2,7 +2,14 @@
 // is judged here as Kingdee would: by its own setting (the credit balance, overdue receivables, or both), for customers
 // whose credit switch is on, against what they owe now. One release stands for one DO until the DO is audited.
 import { BigDecimal, Effect, Schema } from 'effect';
-import type { Id, InstanceId, Json, PlainDate, SyncCtx } from '@norbital-ai/fuselage';
+import type {
+	Id,
+	InstanceId,
+	Json,
+	PlainDate,
+	SnapshotQuery,
+	SyncCtx
+} from '@norbital-ai/fuselage';
 import { hash } from '../../lib/commercial.js';
 import {
 	computeCreditExposure,
@@ -188,6 +195,7 @@ export const testCreditReleaseSource = (
 	query(ctx, {
 		op: 'call',
 		procedure: { schema: 'sys', name: 'sp_executesql' },
+		transaction: 'serializable',
 		max_rows: 1,
 		arguments: {
 			stmt: releaseSnapshot(kept),
@@ -235,7 +243,7 @@ export const judge = (
 export const readCreditReleaseSource = Effect.fnUntraced(function* (
 	instance: InstanceId<'kingdee'>,
 	cursor: Json | null,
-	ctx: SyncCtx<'kingdee'>
+	ctx: Pick<SyncCtx<'kingdee'>, 'configuration' | 'request'> & SnapshotQuery
 ) {
 	const account = kingdeeCreditAccount(ctx.configuration);
 	const policy = kingdeeCreditPolicyOf(ctx.configuration.creditPolicy);
@@ -254,6 +262,7 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 		credit_releases: {
 			where: { source: { eq: instance }, source_status: { eq: 'blocked' } },
 			fields: [
+				'external_code',
 				'delivery_fid',
 				'approval_status',
 				'approved_content_hash',
@@ -270,6 +279,7 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 	const [row] = yield* query(ctx, {
 		op: 'call',
 		procedure: { schema: 'sys', name: 'sp_executesql' },
+		transaction: 'serializable',
 		max_rows: 1,
 		arguments: {
 			stmt: releaseSnapshot(kept),
@@ -446,29 +456,42 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 			)
 		)
 	);
-	// a DO keeps one release: one blocked again takes back the approval it had
-	const approvedBefore = new Set(
-		(yield* chunked(
-			blocked.map(({ fid }) => fid),
-			(fids) =>
-				ctx.query({
-					credit_releases: {
-						where: {
-							source: { eq: instance },
-							delivery_fid: { in: fids },
-							approval_status: { eq: 'approved' }
-						},
-						fields: ['delivery_fid'],
-						limit: fids.length
-					}
-				})
-		)).flatMap(({ credit_releases: { rows } }) => rows.map(({ delivery_fid }) => delivery_fid))
-	);
+	// a previously closed DO blocked again starts a new cycle row; applied rows remain permanently locked
+	const openingFids = blocked.filter(({ fid }) => !open.has(fid)).map(({ fid }) => fid);
+	const priorCodes = new Map<string, Set<string>>();
+	for (const {
+		credit_releases: { rows }
+	} of yield* chunked(openingFids, (fids) =>
+		ctx.query({
+			credit_releases: {
+				where: { source: { eq: instance }, delivery_fid: { in: fids } },
+				fields: ['delivery_fid', 'external_code'],
+				limit: 5000
+			}
+		})
+	)) {
+		for (const { delivery_fid, external_code } of rows) {
+			const codes = priorCodes.get(delivery_fid) ?? new Set<string>();
+			codes.add(external_code);
+			priorCodes.set(delivery_fid, codes);
+		}
+	}
+	const nextCode = (fid: string) => {
+		const existing = priorCodes.get(fid);
+		const base = `do:${fid}`;
+		if (!existing || !existing.has(base)) return base;
+		let cycle = existing.size + 1;
+		while (existing.has(`${base}:${cycle}`)) cycle += 1;
+		return `${base}:${cycle}`;
+	};
 	const billDate = (value: string | null): PlainDate | null =>
 		value === null || value <= '1901-01-01' ? null : decodePlainDate(value);
 
-	const identity = (fid: string) => ({ $id: `do:${fid}`, external_code: `do:${fid}`, observed_at });
+	const identity = (code: string) => ({ $id: code, external_code: code, observed_at });
+	const done = new Set<string>();
 	const closed = moves.flatMap(({ fid, move, delivery }) => {
+		const code = open.get(fid)?.external_code;
+		if (!code) return [];
 		const source_status =
 			move === 'clear'
 				? ('cleared' as const)
@@ -479,18 +502,18 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 						: move === 'bypass'
 							? ('bypassed' as const)
 							: null;
-		return source_status === null
-			? []
-			: [
-					{
-						...identity(fid),
-						$version: hash([source_status]),
-						source_status,
-						...(move === 'release' || move === 'bypass'
-							? { released_by: delivery?.checker || null, released_at: observed_at }
-							: {})
-					}
-				];
+		if (source_status === null) return [];
+		done.add(fid);
+		return [
+			{
+				...identity(code),
+				$version: hash([source_status]),
+				source_status,
+				...(move === 'release' || move === 'bypass'
+					? { released_by: delivery?.checker || null, released_at: observed_at }
+					: {})
+			}
+		];
 	});
 	// the highest limit seen since a raise was agreed: one lower than it was lowered on purpose
 	const seenLimits = [...approved].flatMap(([customer_id, own]) => {
@@ -504,7 +527,13 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 						BigDecimal.fromStringUnsafe(limit),
 						BigDecimal.fromStringUnsafe(release.raise_from)
 					)
-						? [{ ...identity(fid), $version: hash(['raise_from', limit]), raise_from: limit }]
+						? [
+								{
+									...identity(release.external_code),
+									$version: hash(['raise_from', limit]),
+									raise_from: limit
+								}
+							]
 						: []
 				);
 	});
@@ -536,13 +565,17 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 				released_by: null,
 				released_at: null
 			};
+			const held = open.get(fid);
+			const code = held?.external_code ?? nextCode(fid);
+			// Derive approval resets from openReleases alone so a concurrent approval committed during the poll is not wiped.
+			const resetApproval = held?.approval_status === 'approved';
 			return [
 				{
-					...identity(fid),
+					...identity(code),
 					// an approval may be taken back twice for the same reason, and each time is news
-					$version: hash([said, approvedBefore.has(fid) ? observed_at : null]),
+					$version: hash([said, resetApproval ? observed_at : null]),
 					...said,
-					...(approvedBefore.has(fid)
+					...(resetApproval
 						? {
 								approval_status: 'none' as const,
 								route: null,
@@ -555,7 +588,6 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 			];
 		})
 	);
-	const done = new Set(closed.map(({ external_code }) => external_code));
 	return {
 		rows: [...closed, ...seenLimits, ...opened],
 		cursor: {
@@ -566,8 +598,8 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 				issues.length > 0 || releases.rows.some(({ $approval }) => $approval)
 					? ''
 					: seen.fingerprint,
-			watched: [...new Set([...watched, ...opened.map(({ delivery_fid }) => delivery_fid)])]
-				.filter((fid) => !done.has(`do:${fid}`))
+			watched: [...new Set([...open.keys(), ...opened.map(({ delivery_fid }) => delivery_fid)])]
+				.filter((fid) => !done.has(fid))
 				.sort()
 		},
 		more: false,

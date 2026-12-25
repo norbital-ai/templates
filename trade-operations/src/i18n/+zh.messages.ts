@@ -1057,6 +1057,7 @@ export default messages({
 	'errors.credit_write.no_limit': '{bill}：该客户在金蝶的信用额度不是有效金额。',
 	'errors.credit_write.limit_lowered': '{bill}：批准后该客户的额度在金蝶被调低，请重新申请审批。',
 	'errors.credit_write.more_needed': '{bill}：该客户现在所需额度高于已批准的额度，请重新申请审批。',
+	'errors.credit_write.already_used': '{bill}：该信用放行审批已在金蝶使用过，请重新申请审批。',
 	'component.credit_release_needed': '放行后已用额度',
 	'component.credit_release_together': '一并放行',
 	'component.credit_release_once_hint': '仅审核本次，信用额度保持 {limit}。',
@@ -1064,6 +1065,11 @@ export default messages({
 	'component.credit_release_outgrown':
 		'该客户现在所需额度高于申请的额度，金蝶不会被修改。请重新申请。',
 	'errors.credit_release_not_blocked': '只有当前处于拦截状态的出库单才能发起放行审批。',
+	'errors.credit_release_locked': '已生效的信用放行记录已锁定，无法修改。',
+	'errors.credit_release_sync_field': '信用放行上的金蝶字段由同步维护，无法手动修改。',
+	'errors.credit_release_changed': '该出库单在申请放行后已发生变化，请重新申请审批。',
+	'errors.credit_release_outgrown':
+		'该客户现在所需额度高于申请额度，或其额度已被调低，请重新申请审批。',
 	'errors.credit_release_approval_only': '信用放行状态只能通过正式审批流转为已批准。',
 	'component.order_credit_hold': '该客户当前处于金蝶信用拦截状态。',
 	'component.order_credit_over_limit':

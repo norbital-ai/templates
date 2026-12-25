@@ -369,9 +369,10 @@ Kingdee must check deliveries at audit for one to wait (信用管理 → 工具 
 - **A raise** also lapses when the customer needs more than was agreed, or has had its limit lowered since: `raise_from`
   follows the highest limit the read has seen since it was asked for.
 - **The outcome.** An audited delivery closes as `released` when it was audited as approved, and as `bypassed`
-  without a matching approval. One whose approval lapsed and that is still blocked is `blocked` again and needs
+  without a matching approval. Applied `released` and `bypassed` rows are permanently locked (at most one `blocked` row
+  exists per delivery). One whose approval lapsed and that is still blocked is `blocked` again and needs
   another. One that no longer needs a release closes as `cleared`, and a deleted or voided one as
-  `withdrawn`. A DO changed or un-audited in Kingdee can be blocked again, whatever its release came to.
+  `withdrawn`. A previously closed DO un-audited or blocked again in Kingdee opens a new cycle row (`do:<fid>:<cycle>`).
 
 A release only requested changes nothing in Kingdee and reads **Waiting for approval**. A Commercial Manager
 approves it; when a manager asks, another manager decides.
@@ -389,14 +390,16 @@ open at a time.
 
 `directWriteCreditLimit` lets an approved release reach Kingdee, with `writeAccount` set. The connection test checks
 every right a release needs (`UPDATE` on `ICStockBill`, `ICInventory`, `SEOrderEntry`, `SEOrder`, `ICCreditObject`,
-`ICCreditInstant` and `ICCreditInstantEntry`, `SELECT` on `ICCreditObject`, `INSERT` on `t_Log`, and `UPDATE` on
+`ICCreditInstant` and `ICCreditInstantEntry`, `SELECT` on `ICCreditObject`, `SELECT` and `INSERT` on `t_Log`, and `UPDATE` on
 `t_Organization` on the card policy) and names the grants to give. Off, someone sets the limit in Kingdee, or releases
 the delivery there with the credit manager's password.
 
 An approved release is one Kingdee transaction (`src/integration/kingdee/credit-limit-write.ts`), under a lock on the
 customer, so two releases of a customer go one after the other:
 
-1. A DO already audited changes nothing, so a release sent twice, or whose reply was lost, is done once.
+1. A DO already audited (`FStatus > 0 OR FCheckerID > 0`) changes nothing, so a release sent twice, or whose reply was
+   lost, is done once. Each audit stamps `[release:<id>]` into `t_Log.FDescription`; if the DO is un-audited before
+   readback, retrying or asking to audit again with the same release ID is refused (`already_used`).
 2. It is refused when the DO is gone, void or changed since it was approved, is a return, is dated in a month Kingdee has
    closed, takes more than a lot holds, or would take stock locked for another order.
 3. For a raise, the limit is worked out there and then: `needed` is what the customer owes by Kingdee's formula, plus every
