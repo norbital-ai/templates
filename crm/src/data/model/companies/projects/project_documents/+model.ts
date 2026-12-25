@@ -1,8 +1,12 @@
 import { model } from '@norbital-ai/fuselage';
 import { projectCustomerRows } from '../../../../../lib/customer.js';
-import { deriveFrom } from '../../../../../lib/derive.js';
+import { deriveFrom, readable } from '../../../../../lib/derive.js';
+import { wrongLink } from '../../../../../lib/google-doc.js';
 
-/** Files filed against a project: a brief or supporting material. The job's own document is its `google_doc`. */
+/**
+ * A document of a company or of one of its jobs: a Google Doc by its link, a file, or text. `write_meeting_document`
+ * adds each meeting to the Google Docs marked `meeting_notes`: the job's, else the company's own.
+ */
 export default model('project_documents', {
 	description: 'models.project_documents.description',
 	icon: 'lucide:file-text',
@@ -11,6 +15,8 @@ export default model('project_documents', {
 		title: { kind: 'text' },
 		kind: { kind: 'enum', values: ['brief', 'supporting'], optional: true },
 		markdown_body: { kind: 'text', format: 'markdown', optional: true },
+		google_doc: { kind: 'text', format: 'url', optional: true },
+		meeting_notes: { kind: 'bool', default: false },
 		attachment: { kind: 'file', accept: ['*/*'], max: '20MiB', optional: true },
 		received_on: { kind: 'date', optional: true },
 		company: { kind: 'ref', to: 'companies', inverse: 'project_documents', optional: true },
@@ -27,19 +33,22 @@ export default model('project_documents', {
 		fields: 'all',
 		filled: { fields: ['company'] },
 		transform: function* (changes, ctx) {
+			const row = wrongLink(changes);
+			if (row >= 0)
+				return yield* ctx.refuse('errors.google_doc_link', { field: 'google_doc', row });
 			return yield* projectCustomerRows(changes, ctx);
 		},
 		// an uploaded document extracts its job's scope and customer's profile
 		effect: function* (changes, ctx) {
-			yield* deriveFrom(
-				changes.map(({ after }) => after),
-				ctx
-			);
+			yield* deriveFrom(changes.map(({ after }) => after).filter(readable), ctx);
 		}
 	},
 	update: {
 		fields: 'all',
 		transform: function* (changes, ctx) {
+			const row = wrongLink(changes);
+			if (row >= 0)
+				return yield* ctx.refuse('errors.google_doc_link', { field: 'google_doc', row });
 			return yield* projectCustomerRows(changes, ctx);
 		},
 		// a changed document re-extracts its job's scope and customer's profile; a moved one also the ones it left
@@ -54,7 +63,8 @@ export default model('project_documents', {
 							before.project_id !== after.project_id ||
 							before.company !== after.company
 					)
-					.flatMap(({ before, after }) => [before, after]),
+					.flatMap(({ before, after }) => [before, after])
+					.filter(readable),
 				ctx
 			);
 		}

@@ -1015,15 +1015,6 @@
 					"kind": "text",
 					"optional": true
 				},
-				"documents": {
-					"accept": [
-						"*/*"
-					],
-					"kind": "file",
-					"many": true,
-					"max": "20MiB",
-					"optional": true
-				},
 				"domain": {
 					"kind": "text",
 					"optional": true
@@ -1033,11 +1024,6 @@
 					"kind": "int",
 					"max": 90,
 					"min": 1
-				},
-				"google_doc": {
-					"format": "url",
-					"kind": "text",
-					"optional": true
 				},
 				"industry": {
 					"kind": "text",
@@ -1861,6 +1847,11 @@
 					"optional": true,
 					"to": "companies"
 				},
+				"google_doc": {
+					"format": "url",
+					"kind": "text",
+					"optional": true
+				},
 				"kind": {
 					"kind": "enum",
 					"optional": true,
@@ -1873,6 +1864,10 @@
 					"format": "markdown",
 					"kind": "text",
 					"optional": true
+				},
+				"meeting_notes": {
+					"default": false,
+					"kind": "bool"
 				},
 				"project_id": {
 					"inverse": "documents",
@@ -2037,11 +2032,6 @@
 					}
 				},
 				"generation_error": {
-					"kind": "text",
-					"optional": true
-				},
-				"google_doc": {
-					"format": "url",
 					"kind": "text",
 					"optional": true
 				},

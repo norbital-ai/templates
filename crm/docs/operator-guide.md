@@ -9,7 +9,7 @@ Do these in order. Only the first is needed to start.
 | Step                              | Where                                                                           | Who           | What it turns on                                                                                                                                 |
 | --------------------------------- | ------------------------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 1. Add clients and their contacts | **CRM → Leads & clients**                                                       | Sales         | Messages and meetings are matched by a contact's email, phone, or Telegram, Slack or Discord handle                                              |
-| 2. Link your Google Docs          | **Google Doc** on the company or the job                                        | Sales         | The document in the record's **Document** tab, and a section in it after each recorded meeting                                                   |
+| 2. Link your Google Docs          | **Documents** on the company or the job                                         | Sales         | The documents open inside the record, and a section after each recorded meeting in the ones that take meeting notes                              |
 | 3. Describe what you sell         | **Configuration → Products**, and **Seller & research focus** there             | Sales         | Research on new leads judged against your products                                                                                               |
 | 4. Connect shared accounts        | **Settings → Connections → Channels**                                           | Administrator | Filing from the shared inbox and chats, sending replies, and reminders by message                                                                |
 | 5. Connect your own accounts      | **My connections**                                                              | Each person   | Filing from your WhatsApp and email, and your Google Calendar                                                                                    |
@@ -50,24 +50,24 @@ If many messages from one client wait, the sender is usually missing from the cl
 
 ## Work in a client's Google Doc
 
-1. Copy the document's link from Google Docs. It starts with `https://docs.google.com/document/d/`. Each company and each job holds one document.
-2. Edit the company or the job, paste the link into **Google Doc** and save.
-3. Open **Document** to read and edit it in place. **Open in Google Docs** opens it in its own tab. You see what the Google account signed in to this browser may see.
-4. After a recorded meeting, look for its dated section. A meeting on a job goes into the job's document, or into the company's when the job has none. **Refresh minutes** brings the section up to date.
+1. Copy the document's link from Google Docs. It starts with `https://docs.google.com/document/d/`. A company or a job can hold several.
+2. Open **Documents** on the company or the job, choose **New document**, name it and paste the link. A file goes there too.
+3. Open a row to read and edit the document in place. The arrow beside it opens it in Google Docs. You see what the Google account signed in to this browser may see.
+4. After a recorded meeting, look for its dated section. It goes into every Google Doc with **Add meeting notes to this Google Doc** on: the job's, or the company's when the job has none. The first one you link has it on. **Refresh minutes** brings the section up to date.
 
 When a lead signs or says yes, move the company's **Stage** to **Client**. Only an administrator can move it back.
 
 ## When something does not work
 
-| What you see                                             | What to do                                                                                                                                 |
-| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| A connected account files nothing                        | Check **Auto-process messages** and **Import start** on the connection, and its **Activity** tab for errors                                |
-| A WhatsApp code expired                                  | Choose **Get a new code**, then scan it from **Linked devices** on the phone                                                               |
-| A calendar event is not on a job                         | Save a guest's email on a contact of the client. With several active jobs, choose the job on the activity                                  |
-| A calendar edit was undone                               | Google's copy had changed first. Make the edit again on the new version                                                                    |
-| A transcription failed                                   | Choose **Retry transcription**. If it says transcription is not available, your host has none set up                                       |
-| **Send** is refused                                      | The contact has no email address, or no shared mailbox is connected                                                                        |
-| The **Document** tab asks you to sign in, or stays blank | Choose **Open in Google Docs** and sign in there. If the browser blocks third-party cookies, allow them for `docs.google.com`              |
-| **Google Doc not updated**                               | Norbius has no Google Docs connection it can use by itself. Ask an administrator to add one (step 7), or copy the minutes from the meeting |
-| A follow-up **Add … to the Google Doc by hand**          | Norbius could not read or change the document. The follow-up says why: usually the connected Google account may not edit it                |
-| A new lead has no research                               | Choose **Research unresearched**. If it fails again, the company shows why                                                                 |
+| What you see                                   | What to do                                                                                                                                 |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| A connected account files nothing              | Check **Auto-process messages** and **Import start** on the connection, and its **Activity** tab for errors                                |
+| A WhatsApp code expired                        | Choose **Get a new code**, then scan it from **Linked devices** on the phone                                                               |
+| A calendar event is not on a job               | Save a guest's email on a contact of the client. With several active jobs, choose the job on the activity                                  |
+| A calendar edit was undone                     | Google's copy had changed first. Make the edit again on the new version                                                                    |
+| A transcription failed                         | Choose **Retry transcription**. If it says transcription is not available, your host has none set up                                       |
+| **Send** is refused                            | The contact has no email address, or no shared mailbox is connected                                                                        |
+| A document asks you to sign in, or stays blank | Choose the arrow beside it and sign in there. If the browser blocks third-party cookies, allow them for `docs.google.com`                  |
+| **Google Doc not updated**                     | Norbius has no Google Docs connection it can use by itself. Ask an administrator to add one (step 7), or copy the minutes from the meeting |
+| A follow-up **Add … to … by hand**             | Norbius could not read or change the document. The follow-up says why: usually the connected Google account may not edit it                |
+| A new lead has no research                     | Choose **Research unresearched**. If it fails again, the company shows why                                                                 |

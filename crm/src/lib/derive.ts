@@ -6,6 +6,16 @@ type Assigned = {
 	readonly company?: Id<'companies'> | null;
 };
 
+/** What extraction reads of a document: its text and its file. A linked Google Doc alone gives it nothing. */
+export const readable = (row: {
+	readonly markdown_body: string | null;
+	readonly attachment: object | null;
+}) => row.markdown_body !== null || row.attachment !== null;
+/** The same, asked of the database. */
+export const EVIDENCE = {
+	or: [{ markdown_body: { is_null: false } }, { attachment: { is_null: false } }]
+} as const;
+
 /** How long new evidence settles before its job and customer are extracted again: a busy thread is read once. */
 const DERIVE_AFTER = Duration.minutes(10);
 

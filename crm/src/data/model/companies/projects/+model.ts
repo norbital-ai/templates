@@ -14,7 +14,6 @@ import {
 	markManual,
 	SOW_FIELDS
 } from '../../../../lib/extracted.js';
-import { wrongLink } from '../../../../lib/google-doc.js';
 
 type Edit = Pick<
 	CreateInput<'projects'> | UpdateInput<'projects'>,
@@ -89,8 +88,7 @@ const signersBelong = Effect.fnUntraced(function* (
 /**
  * A delivery engagement for a customer: its PIC (`lead_contact_id`) and who signs for it (`signatory`), and the
  * structured scope of work and decisions `update_requirements` extracts from the job's filed activities and documents, images
- * and voice notes included. `google_doc` links the job's document in Google Docs, where the team writes it and
- * `write_meeting_document` adds each meeting.
+ * and voice notes included. Its documents, Google Docs and files, are `project_documents`.
  * `manual_fields` and each item's `origin` mark what a person wrote, which extraction never replaces.
  * `generation_error` is the last extraction failure, cleared on success.
  */
@@ -112,7 +110,6 @@ export default model('projects', {
 			optional: true
 		},
 		target_on: { kind: 'date', optional: true },
-		google_doc: { kind: 'text', format: 'url', optional: true },
 		summary: { kind: 'text', optional: true },
 		company_id: { kind: 'ref', to: 'companies', inverse: 'projects' },
 		lead_contact_id: { kind: 'ref', to: 'contacts', inverse: 'led_projects', optional: true },
@@ -136,9 +133,6 @@ export default model('projects', {
 	create: {
 		fields: 'all',
 		transform: function* (changes, ctx) {
-			const wrong = wrongLink(changes);
-			if (wrong >= 0)
-				return yield* ctx.refuse('errors.google_doc_link', { field: 'google_doc', row: wrong });
 			const rows = changes.map(({ set }) => set);
 			yield* signersBelong(
 				rows.flatMap((input, row) =>
@@ -165,9 +159,6 @@ export default model('projects', {
 			);
 			if (row >= 0)
 				return yield* ctx.refuse('errors.job_customer_fixed', { field: 'company_id', row });
-			const wrong = wrongLink(changes);
-			if (wrong >= 0)
-				return yield* ctx.refuse('errors.google_doc_link', { field: 'google_doc', row: wrong });
 			yield* signersBelong(
 				changes.flatMap(({ set, after }, row) =>
 					set.signatory == null

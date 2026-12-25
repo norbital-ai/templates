@@ -568,6 +568,7 @@
 							first
 							name="capture"
 							title={t('activities.choice.recording')}
+							problems={problem === null ? [] : [problem]}
 						>
 							<Stack gap="sm">
 								<input
@@ -679,9 +680,6 @@
 									<p class="text-xs text-muted-foreground" role="status">
 										{t('meetings.uploading')}
 									</p>
-								{/if}
-								{#if problem !== null}
-									<p role="alert" class="text-sm text-destructive">{problem}</p>
 								{/if}
 								<p class="text-xs text-muted-foreground">{t('meetings.auto_transcribe')}</p>
 							</Stack>

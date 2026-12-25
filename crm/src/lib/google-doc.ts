@@ -1,4 +1,4 @@
-/** A Google Docs document's link: what a record's `google_doc` holds, the viewer shows and a meeting is written into. */
+/** A Google Docs document's link: what a document's `google_doc` holds, the viewer shows and a meeting is written into. */
 const LINK = /^https:\/\/docs\.google\.com\/document\/d\/[\w-]{20,}/;
 
 /** Where Google's editor opens the document a link names, or `null` when it is no Google Docs document link. */

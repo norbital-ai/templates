@@ -7,6 +7,7 @@ import {
 	type Id
 } from '@norbital-ai/fuselage';
 import { cap, PROMPT_MAX } from '../lib/ai.js';
+import { EVIDENCE } from '../lib/derive.js';
 import { mergeGenerated, PROFILE_ANSWER } from '../lib/extracted.js';
 import { apolloAccount, EMAIL_GUIDANCE } from '../lib/outreach.js';
 
@@ -430,7 +431,6 @@ const processCompany = Effect.fnUntraced(function* (
 					'industry',
 					'description',
 					'preferences',
-					'documents',
 					'manual_fields',
 					'profiled_at',
 					'revision'
@@ -447,17 +447,16 @@ const processCompany = Effect.fnUntraced(function* (
 			limit: PROFILE_ACTIVITIES
 		},
 		project_documents: {
-			where: { company: { eq: companyId } },
+			where: { company: { eq: companyId }, ...EVIDENCE },
 			fields: ['title', 'markdown_body', 'attachment']
 		}
 	});
-	const customerDocs = customer.documents ?? [];
 	const manual = customer.manual_fields ?? [];
 	const keep = {
 		industry: manual.includes('industry'),
 		description: manual.includes('description')
 	};
-	if (activities.rows.length === 0 && documents.rows.length === 0 && customerDocs.length === 0) {
+	if (activities.rows.length === 0 && documents.rows.length === 0) {
 		if (customer.profiled_at != null)
 			yield* ctx.act({
 				'companies.update': [
@@ -494,8 +493,7 @@ const processCompany = Effect.fnUntraced(function* (
 	const cited = new Set([...activities.rows.map((r) => r.id), ...documents.rows.map((r) => r.id)]);
 	const allFiles = [
 		...activities.rows.flatMap((row) => row.attachments ?? []),
-		...documents.rows.flatMap((row) => (row.attachment === null ? [] : [row.attachment])),
-		...customerDocs
+		...documents.rows.flatMap((row) => (row.attachment === null ? [] : [row.attachment]))
 	].filter((file) => READABLE.test(file.mime));
 	const material = cap(
 		JSON.stringify({
@@ -513,20 +511,12 @@ const processCompany = Effect.fnUntraced(function* (
 					files: row.attachments?.map((file) => file.name) ?? []
 				};
 			}),
-			documents: [
-				...documents.rows.map((row) => ({
-					source: row.id,
-					title: row.title,
-					text: row.markdown_body,
-					file: row.attachment?.name ?? null
-				})),
-				...customerDocs.map((file) => ({
-					source: companyId,
-					title: file.name,
-					text: null,
-					file: file.name
-				}))
-			],
+			documents: documents.rows.map((row) => ({
+				source: row.id,
+				title: row.title,
+				text: row.markdown_body,
+				file: row.attachment?.name ?? null
+			})),
 			manual: {
 				industry: keep.industry ? customer.industry : null,
 				description: keep.description ? customer.description : null,

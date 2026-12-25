@@ -789,63 +789,65 @@
 				}
 			}}
 		/>
-		<Cluster gap="sm" align="center">
-			{#if captureState.kind === 'draft'}
-				<Button disabled={isBusy} onclick={resume_}>{t('meetings.resume')}</Button>
-				<Button variant="outline" disabled={isBusy} onclick={save_}>
-					{t('meetings.save_recording')}
-				</Button>
-				<Button variant="ghost" disabled={isBusy} onclick={discard_}>
-					{t('meetings.discard')}
-				</Button>
-				<span class="text-sm tabular-nums" role="status">
-					{t('meetings.paused')}
-					{clock.format(Duration.parts(Duration.seconds(captureState.draft.elapsedSeconds)))}
-				</span>
-			{:else if captureState.kind === 'recording' || captureState.kind === 'paused'}
-				{#if captureState.kind === 'paused'}
+		<Section
+			name="capture"
+			icon="lucide:mic"
+			title={t('activities.choice.recording')}
+			problems={problem === null ? [] : [problem]}
+			first
+		>
+			<Cluster gap="sm" align="center">
+				{#if captureState.kind === 'draft'}
 					<Button disabled={isBusy} onclick={resume_}>{t('meetings.resume')}</Button>
+					<Button variant="outline" disabled={isBusy} onclick={save_}>
+						{t('meetings.save_recording')}
+					</Button>
+					<Button variant="ghost" disabled={isBusy} onclick={discard_}>
+						{t('meetings.discard')}
+					</Button>
+					<span class="text-sm tabular-nums" role="status">
+						{t('meetings.paused')}
+						{clock.format(Duration.parts(Duration.seconds(captureState.draft.elapsedSeconds)))}
+					</span>
+				{:else if captureState.kind === 'recording' || captureState.kind === 'paused'}
+					{#if captureState.kind === 'paused'}
+						<Button disabled={isBusy} onclick={resume_}>{t('meetings.resume')}</Button>
+					{:else}
+						<Button variant="outline" disabled={isBusy} onclick={pause_}>
+							{t('meetings.pause')}
+						</Button>
+					{/if}
+					<Button disabled={isBusy} onclick={save_}>
+						{t('meetings.stop_and_save')}
+					</Button>
+					<Button variant="ghost" disabled={isBusy} onclick={discard_}>
+						{t('meetings.discard')}
+					</Button>
+					<span class="text-sm tabular-nums" role="status">
+						{t(captureState.kind === 'paused' ? 'meetings.paused' : 'meetings.recording')}
+						{clock.format(Duration.parts(Duration.seconds(captureState.seconds)))}
+					</span>
 				{:else}
-					<Button variant="outline" disabled={isBusy} onclick={pause_}>
-						{t('meetings.pause')}
+					<Button disabled={isBusy} onclick={() => record_(null)}>
+						<Icon name="lucide:mic" class="mr-1.5 size-3.5" />
+						{t('meetings.record_start')}
+					</Button>
+					<Button variant="outline" disabled={isBusy} onclick={() => fileInput?.click()}>
+						<Icon name="lucide:upload" class="mr-1.5 size-3.5" />
+						{t('meetings.upload_audio')}
 					</Button>
 				{/if}
-				<Button disabled={isBusy} onclick={save_}>
-					{t('meetings.stop_and_save')}
-				</Button>
-				<Button variant="ghost" disabled={isBusy} onclick={discard_}>
-					{t('meetings.discard')}
-				</Button>
-				<span class="text-sm tabular-nums" role="status">
-					{t(captureState.kind === 'paused' ? 'meetings.paused' : 'meetings.recording')}
-					{clock.format(Duration.parts(Duration.seconds(captureState.seconds)))}
-				</span>
-			{:else}
-				<Button disabled={isBusy} onclick={() => record_(null)}>
-					<Icon name="lucide:mic" class="mr-1.5 size-3.5" />
-					{t('meetings.record_start')}
-				</Button>
-				<Button variant="outline" disabled={isBusy} onclick={() => fileInput?.click()}>
-					<Icon name="lucide:upload" class="mr-1.5 size-3.5" />
-					{t('meetings.upload_audio')}
-				</Button>
-			{/if}
-			{#if captureState.kind === 'uploading'}<span class="text-meta" role="status">
-					{t('meetings.uploading')}
-				</span>{/if}
-		</Cluster>
-		{#if problem !== null}<p class="text-sm text-destructive">{problem}</p>{/if}
+				{#if captureState.kind === 'uploading'}<span class="text-meta" role="status">
+						{t('meetings.uploading')}
+					</span>{/if}
+			</Cluster>
+		</Section>
 
-		{#each recordingItems as item, at (item.id)}
+		{#each recordingItems as item (item.id)}
 			{@const labelMap = speakerLabels(item.speakers)}
 			{@const namesMap = resolvedSpeakerNames(item.speakers, labelMap)}
 			{@const contacts = contactsQuery?.current?.contacts.rows ?? []}
-			<Section
-				name={`recording-${item.id}`}
-				icon="lucide:audio-lines"
-				title={item.title}
-				first={at === 0}
-			>
+			<Section name={`recording-${item.id}`} icon="lucide:audio-lines" title={item.title}>
 				{#snippet trailing()}
 					<Badge
 						variant={item.transcription === 'done'

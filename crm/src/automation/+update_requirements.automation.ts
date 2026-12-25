@@ -1,6 +1,7 @@
 import { DateTime, Duration, Effect, Result } from 'effect';
 import { automation, Instant, type FileRef, type Id } from '@norbital-ai/fuselage';
 import { cap, PROMPT_MAX } from '../lib/ai.js';
+import { EVIDENCE } from '../lib/derive.js';
 import { JOB_ANSWER, mergeGenerated } from '../lib/extracted.js';
 
 /** Tries per extraction before the failure stays on the record for a person to retry. */
@@ -137,7 +138,7 @@ export default automation({
 				limit: EVIDENCE_ACTIVITIES
 			},
 			project_documents: {
-				where: { project_id: { eq: project } },
+				where: { project_id: { eq: project }, ...EVIDENCE },
 				fields: ['title', 'markdown_body', 'attachment'],
 				order_by: { created_at: 'desc' },
 				limit: EVIDENCE_DOCUMENTS

@@ -14,7 +14,7 @@ Your team keeps using WhatsApp, email and Google Calendar. Messages, voice notes
 
 ### Meetings become notes, tasks and scope
 
-Record a discovery call right in the browser or upload audio and video files. The workspace transcribes the call with speaker separation, writes structured meeting minutes and creates follow-up tasks. When the job or company has a Google Doc linked, Norbius also adds the meeting to it. As messages, transcripts and files are filed to a project, its **Scope of Work** and customer profile update automatically with source links.
+Record a discovery call right in the browser or upload audio and video files. The workspace transcribes the call with speaker separation, writes structured meeting minutes and creates follow-up tasks. When the job or company has a Google Doc for meeting notes, Norbius also adds the meeting to it. As messages, transcripts and files are filed to a project, its **Scope of Work** and customer profile update automatically with source links.
 
 - Anything your team edits by hand is never overwritten when new messages or transcripts arrive.
 - Contact voice recognition is optional and only runs after explicit consent is recorded.
@@ -25,9 +25,9 @@ Import leads from Excel, CSV or Apollo without creating duplicate companies. Eve
 
 ### Your Google Docs, inside the workspace
 
-Link a Google Doc to a company or a job and open it in the **Document** tab. It is Google's own editor, so you read and edit the document beside the client's record without leaving the workspace.
+Link the Google Docs of a company or a job in its **Documents** tab, beside its files, and open any of them in place. It is Google's own editor, so you read and edit a document beside the client's record without leaving the workspace.
 
-- After each recorded meeting, Norbius adds a dated section to the linked document: who met, a summary, the decisions, the requirements heard and the next steps.
+- After each recorded meeting, Norbius adds a dated section to the document you chose for meeting notes: who met, a summary, the decisions, the requirements heard and the next steps.
 - When it could not, the meeting's owner gets a notice that says what to connect or check.
 - The workspace keeps the link, not a copy. Google decides who may open and edit the document.
 
@@ -35,11 +35,11 @@ Link a Google Doc to a company or a job and open it in the **Document** tab. It 
 
 ### CRM
 
-| Page                | What it is for                                                                                                                                                                                                    |
-| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Dashboard**       | Counts of clients, leads, open and overdue tasks, and a calendar of your Google Calendar and task dates.                                                                                                          |
-| **Leads & Clients** | Every company, with its contacts, research, jobs, activities, Google Doc, potential projects and tasks, and the outreach **Cohorts**. Each job holds its scope of work, activities, Google Doc, files and issues. |
-| **Tasks**           | Sales follow-ups and meeting action items, with owners and due dates, and the **Messages** that can be filed to a job.                                                                                            |
+| Page                | What it is for                                                                                                                                                                                           |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Dashboard**       | Counts of clients, leads, open and overdue tasks, and a calendar of your Google Calendar and task dates.                                                                                                 |
+| **Leads & Clients** | Every company, with its contacts, research, jobs, activities, documents, potential projects and tasks, and the outreach **Cohorts**. Each job holds its scope of work, activities, documents and issues. |
+| **Tasks**           | Sales follow-ups and meeting action items, with owners and due dates, and the **Messages** that can be filed to a job.                                                                                   |
 
 ### Configuration
 

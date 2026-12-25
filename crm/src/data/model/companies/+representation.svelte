@@ -1,8 +1,8 @@
 <script lang="ts">
 	/**
-	 * A company — a lead in the pipeline or a converted client: its general view (customer details, contacts,
-	 * uploaded files, cited Markdown research & formatted use cases, profile, and notes), plus its Jobs,
-	 * Activities, Document (its Google Doc), Potential projects, and Tasks tabs.
+	 * A company — a lead in the pipeline or a converted client: its general view (customer details, contacts, cited
+	 * Markdown research & formatted use cases, profile, and notes), plus its Jobs, Activities, Documents (Google Docs
+	 * and files), Potential projects, and Tasks tabs.
 	 */
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
@@ -21,7 +21,7 @@
 	} from '@norbital-ai/ui';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
 	import ActivityTimeline from '../../../lib/ActivityTimeline.svelte';
-	import GoogleDoc from '../../../lib/GoogleDoc.svelte';
+	import Documents from '../../../lib/Documents.svelte';
 	import ResearchView from '../../../lib/ResearchView.svelte';
 
 	let { view, ctx }: { view: RecordView<'companies'>; ctx: PageContext } = $props();
@@ -38,12 +38,10 @@
 		'website',
 		'domain',
 		'region',
-		'follow_up_days',
-		'google_doc'
+		'follow_up_days'
 	] as const;
 	const fields = [
 		...customerFields,
-		'documents',
 		'industry',
 		'description',
 		'preferences',
@@ -143,21 +141,12 @@
 					/>
 				</Section>
 				<Section
-					icon="lucide:file-text"
-					name="documents"
-					title={t('models.companies.fields.documents')}
-				>
-					<Field {ctx} name="documents" />
-				</Section>
-				<Section
 					icon="lucide:search"
 					name="research"
 					title={t('lead.research')}
 					hint={t('lead.research_hint')}
+					problems={record.research_error ? [record.research_error] : []}
 				>
-					{#if record.research_error}<p role="alert" class="text-sm text-destructive">
-							{record.research_error}
-						</p>{/if}
 					<Field {ctx} name="research" view={researchFieldView} />
 					<Field {ctx} name="use_cases" view={useCasesFieldView} />
 				</Section>
@@ -166,10 +155,8 @@
 					name="profile"
 					title={t('customer.profile')}
 					hint={t('customer.profile_hint')}
+					problems={record.profile_error ? [record.profile_error] : []}
 				>
-					{#if record.profile_error}<p role="alert" class="text-sm text-destructive">
-							{record.profile_error}
-						</p>{/if}
 					<Grid minimum="compact">
 						<Field {ctx} name="industry" />
 						<Field {ctx} name="description" />
@@ -200,8 +187,8 @@
 	{#if record}{#key record.id}<ActivityTimeline {ctx} company={record.id} />{/key}{/if}
 {/snippet}
 
-{#snippet document()}
-	{#if record}<GoogleDoc {ctx} link={record.google_doc} name={record.name} />{/if}
+{#snippet documents()}
+	{#if record}{#key record.id}<Documents {ctx} company={record.id} />{/key}{/if}
 {/snippet}
 
 {#snippet potentialProjects()}
@@ -257,12 +244,6 @@
 				icon: 'lucide:user-round',
 				title: t('models.companies.singular'),
 				fields: [...customerFields, 'notes']
-			},
-			{
-				name: 'documents',
-				icon: 'lucide:file-text',
-				title: t('models.companies.fields.documents'),
-				fields: ['documents']
 			}
 		]}
 	/>
@@ -287,10 +268,10 @@
 				body: activities
 			},
 			{
-				name: 'google_doc',
-				title: t('google_doc.title'),
+				name: 'documents',
+				title: t('models.project_documents.label'),
 				icon: 'lucide:file-pen-line',
-				body: document,
+				body: documents,
 				keep_alive: true
 			},
 			{

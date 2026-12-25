@@ -54,6 +54,7 @@ export default messages({
 	'models.companies.fields.source.apollo': 'Apollo',
 	'models.companies.fields.address': 'Registered address',
 	'models.companies.fields.follow_up_days': 'Follow up every (days)',
+	'models.companies.fields.research': 'Findings',
 	'models.companies.fields.use_cases': 'Proposed use cases',
 	'models.companies.fields.researched_at': 'Researched',
 	'models.companies.fields.research_error': 'Research problem',
@@ -132,7 +133,6 @@ export default messages({
 	'models.project_documents.fields.company': 'Customer',
 	'crm.section.contacts': 'Contacts',
 	'crm.section.activities': 'Activities',
-	'crm.section.documents': 'Files',
 	'meetings.record_start': 'Start recording',
 	'meetings.recording': 'Recording',
 	'meetings.uploading': 'Uploading…',
@@ -216,8 +216,11 @@ export default messages({
 	'models.issues.fields.resolved_on': 'Resolved',
 	'models.issues.fields.project_id': 'Job',
 	'models.issues.fields.owner_id': 'Owner',
-	'models.project_documents.label': 'Files',
-	'models.project_documents.singular': 'File',
+	'models.project_documents.label': 'Documents',
+	'models.project_documents.singular': 'Document',
+	'models.project_documents.fields.google_doc': 'Google Doc link',
+	'models.project_documents.fields.meeting_notes': 'Add meeting notes to this Google Doc',
+	'models.project_documents.fields.attachment': 'File',
 	'models.project_documents.fields.kind.brief': 'Brief',
 	'models.project_documents.fields.kind.supporting': 'Supporting',
 	'models.project_documents.fields.markdown_body': 'Text',
@@ -252,7 +255,6 @@ export default messages({
 	'voice.remove': 'Remove voice profile',
 	'models.projects.fields.lead_contact_id': 'PIC',
 	'models.projects.fields.signatory': 'SOW signer',
-	'models.projects.fields.google_doc': 'Google Doc',
 	'models.projects.fields.overview': 'Project overview',
 	'models.projects.fields.implementation_scope': 'Requirements (implementation scope)',
 	'models.projects.fields.data_migration': 'Historical data migration',
@@ -269,12 +271,13 @@ export default messages({
 	'jobs.origin.manual': 'Edited',
 	'jobs.origin.generated': 'Extracted',
 	'jobs.sources': 'Sources',
-	'google_doc.title': 'Document',
 	'google_doc.open': 'Open in Google Docs',
 	'google_doc.frame': 'Google Doc of {name}',
-	'google_doc.none': 'No document linked',
-	'google_doc.none_hint':
-		'Edit the record and paste the document’s link into the Google Doc field.',
+	'documents.new': 'New document',
+	'documents.edit': 'Edit document',
+	'documents.meeting_notes': 'Takes meeting notes',
+	'documents.none': 'No documents yet',
+	'documents.none_hint': 'Link a Google Doc to read and edit it here, or add a file.',
 	'models.companies.fields.industry': 'Business nature',
 	'models.companies.fields.description': 'What they do',
 	'models.companies.fields.manual_fields': 'Edited by a person',
@@ -478,8 +481,6 @@ export default messages({
 	'models.tasks.fields.status.cancelled': 'Cancelled',
 	'errors.cohort_company': 'Choose a contact belonging to this company.',
 	'errors.task_context': 'The task company, job and contact must belong to the same company.',
-	'models.companies.fields.documents': 'Files',
-	'models.companies.fields.google_doc': 'Google Doc',
 	'models.activities.fields.kind.recording': 'Recording',
 	'activities.choose_type': 'Choose what kind of activity to create.',
 	'activities.change_type': 'Change activity type',
@@ -576,7 +577,8 @@ export default messages({
 	'models.meeting_speakers.description':
 		'A separated speaker in a meeting transcript and the attendee it is.',
 	'models.issues.description': 'An issue raised against a project.',
-	'models.project_documents.description': 'A brief or supporting file linked to a project.',
+	'models.project_documents.description':
+		'A document of a company or one of its jobs: a linked Google Doc, a file or text.',
 	'models.message_filing.description':
 		'How far captured messages have been filed; the backlog scan resumes past it.',
 	'models.notes.description': 'A free-form note written in this workspace.',
@@ -598,7 +600,7 @@ export default messages({
 	'automations.launch_cohort.description':
 		'Launches a cohort: pushes its sequence to Apollo, sets each lead’s potential projects and enrols them.',
 	'automations.meeting_notes.description':
-		'Writes a meeting’s notes, decisions, requirements and action items from its transcripts, then has them written into its Google Doc.',
+		'Writes a meeting’s notes, decisions, requirements and action items from its transcripts, then has them written into its Google Docs.',
 	'automations.meeting_speakers_save_voice.description':
 		'Saves a tagged speaker to a consenting contact’s voice profile once per meeting.',
 	'automations.refresh_job_capture_rules.description':
@@ -624,7 +626,7 @@ export default messages({
 	'automations.update_requirements.description':
 		'Extracts a job’s requirements, scope of work, dates and decisions from filed activities and documents.',
 	'automations.write_meeting_document.description':
-		'Has Norbius add a meeting to the Google Doc of its job or company. Without a Google Docs connection it can use, a person is told once; when it cannot write, it leaves a follow-up.',
+		'Has Norbius add a meeting to the Google Docs marked for meeting notes, of its job or else its company. Without a Google Docs connection it can use, a person is told once; when it cannot write, it leaves a follow-up.',
 	'integrations.apollo.description':
 		'Apollo.io account: saved contacts become leads, leads are enriched, cohorts are sent its sequences.',
 	'integrations.google_calendar.description':

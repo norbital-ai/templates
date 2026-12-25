@@ -2,8 +2,8 @@
 	/**
 	 * A job. Its Record is the scope of work and decisions extracted from its activities (images and voice notes
 	 * included) and documents: each item says whether it was extracted or edited and which activities it came from;
-	 * editing makes it manual, which re-extraction keeps. The Document tab is the job's Google Doc; Activities is where
-	 * meetings are recorded.
+	 * editing makes it manual, which re-extraction keeps. Documents holds the job's Google Docs and files; Activities
+	 * is where meetings are recorded.
 	 */
 	import RunProgress from '../../../../lib/RunProgress.svelte';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
@@ -26,10 +26,10 @@
 	} from '@norbital-ai/ui';
 	import { Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import ActivityTimeline from '../../../../lib/ActivityTimeline.svelte';
-	import GoogleDoc from '../../../../lib/GoogleDoc.svelte';
+	import Documents from '../../../../lib/Documents.svelte';
 	let { view, ctx }: { view: RecordView<'projects'>; ctx: PageContext } = $props();
 	const t = ctx.t;
-	let creating = $state<'document' | 'issue' | null>(null);
+	let creating = $state(false);
 	const sowFields = [
 		'overview',
 		'definitions',
@@ -41,14 +41,7 @@
 		'decisions'
 	] as const;
 	/** The job's own facts; its customer is picked on create only (the update refuses moving a job). */
-	const jobFields = [
-		'name',
-		'lead_contact_id',
-		'signatory',
-		'status',
-		'target_on',
-		'google_doc'
-	] as const;
+	const jobFields = ['name', 'lead_contact_id', 'signatory', 'status', 'target_on'] as const;
 	const createFields = ['company_id', ...jobFields] as const;
 	const fields = [...jobFields, 'capture_rules', ...sowFields] as const;
 	const jobSection: RecordSection = {
@@ -296,10 +289,8 @@
 					name="sow"
 					title={t('jobs.sow_content')}
 					hint={t('jobs.generate_help')}
+					problems={record.generation_error ? [record.generation_error] : []}
 				>
-					{#if record.generation_error}
-						<p role="alert" class="text-sm text-destructive">{record.generation_error}</p>
-					{/if}
 					{#if shown.mode !== 'edit' && !record.overview && sowLists.every((list) => list.rows.length === 0)}
 						<EmptyState variant="inset" title={t('jobs.outputs_empty')} />
 					{:else}
@@ -320,25 +311,19 @@
 				project={record.id}
 			/>{/key}{/if}
 {/snippet}
-{#snippet document()}
-	{#if record}<GoogleDoc {ctx} link={record.google_doc} name={record.name} />{/if}
-{/snippet}
 {#snippet documents()}
-	{#if record}<Table
-			{ctx}
-			of="project_documents"
-			key="job-documents"
-			toolbar={{ new: () => (creating = 'document') }}
-			where={{ project_id: { eq: record.id } }}
-			columns={['title', 'kind', 'received_on']}
-		/>{/if}
+	{#if record}{#key record.id}<Documents
+				{ctx}
+				company={record.company_id}
+				project={record.id}
+			/>{/key}{/if}
 {/snippet}
 {#snippet issues()}
 	{#if record}<Table
 			{ctx}
 			of="issues"
 			key="job-issues"
-			toolbar={{ title: false, new: () => (creating = 'issue') }}
+			toolbar={{ title: false, new: () => (creating = true) }}
 			where={{ project_id: { eq: record.id } }}
 			order_by={{ raised_on: 'desc' }}
 			columns={['title', 'severity', 'status', 'owner_id', 'raised_on', 'resolved_on']}
@@ -370,17 +355,11 @@
 				body: activities
 			},
 			{
-				name: 'google_doc',
-				title: t('google_doc.title'),
-				icon: 'lucide:file-pen-line',
-				body: document,
-				keep_alive: true
-			},
-			{
 				name: 'documents',
-				title: t('crm.section.documents'),
-				icon: 'lucide:file-text',
-				body: documents
+				title: t('models.project_documents.label'),
+				icon: 'lucide:file-pen-line',
+				body: documents,
+				keep_alive: true
 			},
 			{
 				name: 'issues',
@@ -393,23 +372,8 @@
 	/>
 {/if}
 
-<Sheet
-	open={creating !== null}
-	on_open_change={(open) => {
-		if (!open) creating = null;
-	}}
-	title={creating === 'issue' ? t('jobs.new_issue') : t('crm.section.documents')}
->
-	{#if record?.company_id && creating === 'document'}
-		<RecordShell
-			{ctx}
-			of="project_documents"
-			mode="create"
-			values={{ company: record.company_id, project_id: record.id }}
-			fields={['title', 'kind', 'attachment', 'markdown_body', 'received_on']}
-			on_done={() => (creating = null)}
-		/>
-	{:else if record?.company_id && creating === 'issue'}
+<Sheet open={creating} on_open_change={(open) => (creating = open)} title={t('jobs.new_issue')}>
+	{#if record?.company_id && creating}
 		<RecordShell
 			{ctx}
 			of="issues"
@@ -424,7 +388,7 @@
 				'resolved_on',
 				'description'
 			]}
-			on_done={() => (creating = null)}
+			on_done={() => (creating = false)}
 		/>
 	{/if}
 </Sheet>

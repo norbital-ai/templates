@@ -47,7 +47,7 @@ Keep a new model in the branch of the record that owns it. Moving a model folder
 
 ## Invariants
 
-- A job's or company's document lives in Google Docs. The record stores its link alone (`google_doc`, checked by `lib/google-doc.ts`), `lib/GoogleDoc.svelte` shows Google's own editor, and `write_meeting_document` has a system agent add each meeting. Source never names a Google Docs tool: the agent sees the ones an administrator connected.
+- The documents of a company and of its jobs are `project_documents`: Google Docs by their link alone (`google_doc`, checked by `lib/google-doc.ts`), files and text. `lib/Documents.svelte` lists them and opens each in place, a Google Doc in Google's own editor. `write_meeting_document` has a system agent add each meeting to the ones marked `meeting_notes`. Source never names a Google Docs tool: the agent sees the ones an administrator connected.
 - A company is a lead (`stage`) until a person makes it a client; only clients show as clients. One company per domain, one PIC per email.
 - Personal connections and calendar sources are private to their owner.
 - An activity is routed from a source message or calendar entry by its source identity; manual notes survive a re-route.

@@ -1,6 +1,7 @@
 /**
- * A record links its Google Doc, and a meeting's minutes are written into it by a system agent (scripted here). The
- * agent starts only when a connection it could use exists; without one a person is told once what to connect.
+ * Documents link Google Docs, and a meeting's minutes are written into the ones marked for them by a system agent
+ * (scripted here). The agent starts only when a connection it could use exists; without one a person is told once what
+ * to connect.
  */
 import { expect, it } from '@effect/vitest';
 import { Effect, Schema } from 'effect';
@@ -11,18 +12,21 @@ import { member, runRows, webSearch, wireAct, workspace } from './workspace.js';
 
 const DOCUMENT = 'https://docs.google.com/document/d/1SyntheticDocumentForTheTests_0-aB';
 
-it.live('a record links only a Google Docs document', () =>
+it.live('a document links only a Google Docs document', () =>
 	Effect.gen(function* () {
 		const t = yield* workspace();
 		const admin = yield* t.as(t.admin);
-		const made = yield* admin.act({
-			'companies.create': [{ name: 'Harbour', google_doc: `${DOCUMENT}/edit?tab=t.0` }]
+		const made = yield* admin.act({ 'companies.create': [{ name: 'Harbour' }] });
+		const company = committed(made).of('companies').id;
+		const linked = yield* admin.act({
+			'project_documents.create': [
+				{ title: 'Notes', company, google_doc: `${DOCUMENT}/edit?tab=t.0` }
+			]
 		});
-		const company = yield* t.target('companies', committed(made).of('companies').id);
-		const job = yield* admin.act({
-			'projects.create': [{ name: 'Portal', company_id: company.id, google_doc: DOCUMENT }]
-		});
-		const project = yield* t.target('projects', committed(job).of('projects').id);
+		const document = yield* t.target(
+			'project_documents',
+			committed(linked).of('project_documents').id
+		);
 		for (const link of [
 			'https://docs.google.com/spreadsheets/d/1SyntheticDocumentForTheTests_0-aB/edit',
 			'https://docs.google.com.example.test/document/d/1SyntheticDocumentForTheTests_0-aB',
@@ -30,46 +34,81 @@ it.live('a record links only a Google Docs document', () =>
 			'https://example.test/?to=https://docs.google.com/document/d/1SyntheticDocumentForTheTests_0-aB'
 		])
 			for (const [callable, input] of [
-				['companies.create', [{ name: 'Quay', google_doc: link }]],
-				['companies.update', [{ target: company, set: { google_doc: link } }]],
-				['projects.create', [{ name: 'App', company_id: company.id, google_doc: link }]],
-				['projects.update', [{ target: project, set: { google_doc: link } }]]
+				['project_documents.create', [{ title: 'Plan', company, google_doc: link }]],
+				['project_documents.update', [{ target: document, set: { google_doc: link } }]]
 			] as const)
 				expect(yield* Effect.flip(wireAct(t, t.admin, callable, input))).toMatchObject({
 					_tag: 'ActRefused',
 					message: expect.stringContaining('https://docs.google.com/document/d/')
 				});
 		// a link is removed like any other value
-		yield* admin.act({ 'companies.update': [{ target: company, set: { google_doc: null } }] });
+		yield* admin.act({
+			'project_documents.update': [{ target: document, set: { google_doc: null } }]
+		});
 	}).pipe(Effect.scoped)
 );
 
-/** A client meeting with a transcript, on a job: `linked` says whose document is linked, `owned` whether a member owns it. */
+it.live('a linked Google Doc alone starts no extraction; a document with text does', () =>
+	Effect.gen(function* () {
+		const t = yield* workspace({ now: '2026-10-01T02:00:00Z' });
+		const admin = yield* t.as(t.admin);
+		const made = yield* admin.act({ 'companies.create': [{ name: 'Harbour' }] });
+		const company = committed(made).of('companies').id;
+		const job = yield* admin.act({
+			'projects.create': [{ name: 'Portal', company_id: company }]
+		});
+		const project_id = committed(job).of('projects').id;
+		const extracted = Effect.fnUntraced(function* (
+			set: { readonly google_doc: string } | { readonly markdown_body: string }
+		) {
+			yield* admin.act({
+				'project_documents.create': [{ title: 'Plan', company, project_id, ...set }]
+			});
+			t.clock.advance('10min');
+			yield* t.run_due();
+			return (yield* runRows(t, 'update_requirements')).length;
+		});
+		expect(yield* extracted({ google_doc: DOCUMENT })).toBe(0);
+		expect(yield* extracted({ markdown_body: 'Go live in March.' })).toBe(1);
+	}).pipe(Effect.scoped)
+);
+
+/** What is linked: whose document, its name (the end of its link), and whether it takes the meetings. */
+type Linked = {
+	readonly of: 'job' | 'company' | 'another job';
+	readonly name: string;
+	readonly takes: boolean;
+};
+/** A client meeting with a transcript, on a job with `linked` documents about; `owned` says whether a member owns it. */
 const meeting = Effect.fnUntraced(function* (
 	t: Kit,
-	input: { readonly linked: 'job' | 'company' | 'none'; readonly owned: boolean }
+	input: { readonly linked: readonly Linked[]; readonly owned: boolean }
 ) {
 	const owner = yield* member(t, ['sales', 'crm']);
 	const admin = yield* t.as(t.admin);
-	const made = yield* admin.act({
-		'companies.create': [
-			{
-				name: 'Harbour',
-				...(input.linked === 'none' ? {} : { google_doc: `${DOCUMENT}-company/edit` })
-			}
-		]
-	});
+	const made = yield* admin.act({ 'companies.create': [{ name: 'Harbour' }] });
 	const company = committed(made).of('companies').id;
-	const job = yield* admin.act({
-		'projects.create': [
-			{
-				name: 'Portal',
-				company_id: company,
-				...(input.linked === 'job' ? { google_doc: `${DOCUMENT}-job/edit` } : {})
-			}
-		]
-	});
-	if (job.kind !== 'committed') throw new Error(JSON.stringify(job));
+	const jobs = {
+		job: committed(
+			yield* admin.act({ 'projects.create': [{ name: 'Portal', company_id: company }] })
+		).of('projects').id,
+		'another job': committed(
+			yield* admin.act({ 'projects.create': [{ name: 'Depot', company_id: company }] })
+		).of('projects').id,
+		company: null
+	};
+	for (const one of input.linked)
+		yield* admin.act({
+			'project_documents.create': [
+				{
+					title: one.name,
+					company,
+					project_id: jobs[one.of],
+					google_doc: `${DOCUMENT}-${one.name}/edit`,
+					meeting_notes: one.takes
+				}
+			]
+		});
 	const upload = yield* admin.upload('meeting_recordings.audio', {
 		name: 'kickoff.m4a',
 		mime: 'audio/mp4',
@@ -81,7 +120,7 @@ const meeting = Effect.fnUntraced(function* (
 			{
 				kind: 'meeting',
 				subject: 'Kickoff',
-				project_id: committed(job).of('projects').id,
+				project_id: jobs.job,
 				attendees: ['ana@harbour.test'],
 				owner: input.owned ? owner.id : null
 			}
@@ -101,6 +140,8 @@ const meeting = Effect.fnUntraced(function* (
 	yield* t.run_due();
 	return { id, owner };
 });
+const JOB_NOTES: Linked = { of: 'job', name: 'job', takes: true };
+const COMPANY_NOTES: Linked = { of: 'company', name: 'company', takes: true };
 
 /** Writes the minutes and lets the document run finish; answers who was told what of the document. */
 const minutes = Effect.fnUntraced(function* (t: Kit, activity: Id<'activities'>) {
@@ -170,14 +211,17 @@ it.live('the minutes are written into the job’s document once, and nobody is t
 			host: webSearch
 		});
 		yield* connection(t, { account: 'workspace', policies: ['hq_automation'] });
-		const made = yield* meeting(t, { linked: 'job', owned: true });
+		const made = yield* meeting(t, {
+			linked: [{ of: 'job', name: 'proposal', takes: false }, JOB_NOTES, COMPANY_NOTES],
+			owned: true
+		});
 		expect(yield* minutes(t, made.id)).toEqual([]);
 
 		expect(yield* tasks(t)).toHaveLength(1);
 		const [prompt, ...more] = documentPrompts(model);
 		expect(more).toEqual([]);
-		// the job's own document, not its company's
-		expect(prompt).toContain(`Document: ${DOCUMENT}-job/edit`);
+		// the job's own document that takes them: not its proposal, nor its company's
+		expect(prompt).toContain(`Document: "job" ${DOCUMENT}-job/edit`);
 		expect(prompt).toContain('Meeting: "Kickoff" on 2026-10-01');
 		expect(prompt).toContain('Who met: ana@harbour.test');
 		expect(prompt).toContain('## Requirements\n\n- Works offline');
@@ -190,23 +234,42 @@ it.live('the minutes are written into the job’s document once, and nobody is t
 	}).pipe(Effect.scoped)
 );
 
-it.live('a meeting whose job has no document goes into its company’s', () =>
-	Effect.gen(function* () {
-		const model = scripted();
-		const t = yield* workspace({ ports: model.ports, host: webSearch });
-		yield* connection(t, { account: 'workspace', policies: ['hq_automation'] });
-		const made = yield* meeting(t, { linked: 'company', owned: true });
-		yield* minutes(t, made.id);
-		expect(documentPrompts(model)[0]).toContain(`Document: ${DOCUMENT}-company/edit`);
-	}).pipe(Effect.scoped)
+it.live(
+	'a meeting whose job has no document for it goes into every one of its company’s that takes them',
+	() =>
+		Effect.gen(function* () {
+			const model = scripted();
+			const t = yield* workspace({ ports: model.ports, host: webSearch });
+			yield* connection(t, { account: 'workspace', policies: ['hq_automation'] });
+			const made = yield* meeting(t, {
+				linked: [
+					{ of: 'job', name: 'proposal', takes: false },
+					{ of: 'another job', name: 'depot', takes: true },
+					COMPANY_NOTES,
+					{ of: 'company', name: 'minutes', takes: true }
+				],
+				owned: true
+			});
+			yield* minutes(t, made.id);
+			expect(
+				documentPrompts(model)
+					.map((prompt) => /^Document: .*$/m.exec(prompt)?.[0])
+					.toSorted()
+			).toEqual(
+				['company', 'minutes'].map((name) => `Document: "${name}" ${DOCUMENT}-${name}/edit`)
+			);
+		}).pipe(Effect.scoped)
 );
 
-it.live('with no document linked, no agent starts and nobody is told', () =>
+it.live('with no document that takes the meetings, no agent starts and nobody is told', () =>
 	Effect.gen(function* () {
 		const model = scripted();
 		const t = yield* workspace({ ports: model.ports, host: webSearch });
 		yield* connection(t, { account: 'workspace', policies: ['hq_automation'] });
-		const made = yield* meeting(t, { linked: 'none', owned: true });
+		const made = yield* meeting(t, {
+			linked: [{ of: 'job', name: 'proposal', takes: false }],
+			owned: true
+		});
 		expect(yield* minutes(t, made.id)).toEqual([]);
 		expect(yield* tasks(t)).toEqual([]);
 	}).pipe(Effect.scoped)
@@ -222,7 +285,7 @@ it.live(
 			yield* connection(t, { account: 'personal', policies: ['hq_automation'] });
 			yield* connection(t, { account: 'workspace', policies: ['sales'] });
 			yield* connection(t, { account: 'workspace', policies: ['hq_automation'] }, 'unpaired');
-			const first = yield* meeting(t, { linked: 'job', owned: true });
+			const first = yield* meeting(t, { linked: [JOB_NOTES], owned: true });
 			const told = [{ member: first.owner.id, title: 'Google Doc not updated: Kickoff' }];
 			expect(yield* minutes(t, first.id)).toEqual(told);
 			expect(yield* tasks(t)).toEqual([]);
@@ -235,7 +298,7 @@ it.live(
 it.live('whoever works the CRM is told of a meeting nobody owns', () =>
 	Effect.gen(function* () {
 		const t = yield* workspace({ ports: scripted().ports, host: webSearch });
-		const made = yield* meeting(t, { linked: 'job', owned: false });
+		const made = yield* meeting(t, { linked: [JOB_NOTES], owned: false });
 		expect(yield* minutes(t, made.id)).toEqual([
 			{ member: made.owner.id, title: 'Google Doc not updated: Kickoff' }
 		]);
