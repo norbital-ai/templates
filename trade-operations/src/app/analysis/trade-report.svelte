@@ -104,7 +104,10 @@
 	const uncosted = $derived(
 		sales && scope.basis !== 'order' ? linesWithoutCost.live(ctx, scope) : null
 	);
-	const failure = $derived((days.error ?? groups.error)?.message ?? null);
+	// asked with the figures, not once they have come: every read is named here, before the first row shows
+	const failure = $derived(
+		(days.error ?? groups.error ?? billed?.error ?? uncosted?.error)?.message ?? null
+	);
 
 	// ── the figures above ──
 	const amount = (value: string | null | undefined, currency: string) =>

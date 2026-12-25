@@ -38,8 +38,6 @@
 	const disconnected = $derived(
 		kingdeeInstances !== null && workspaceKingdeeSummary(kingdeeInstances).state !== 'connected'
 	);
-	const anyProductRead = ctx.query({ products: { fields: ['id'], limit: 1 } });
-	const hasProducts = $derived((anyProductRead.current?.products.rows.length ?? 0) > 0);
 	const stockTabs = new Set(['stock', 'products', 'warehouses']);
 	const initialTab = (() => {
 		if (typeof location === 'undefined') return 'stock';
@@ -66,6 +64,10 @@
 		}
 	}
 	const logistics = $derived(ctx.catalog?.products?.output === 'logistics');
+	const anyProductRead = $derived(
+		tab === 'products' ? ctx.query({ products: { fields: ['id'], limit: 1 } }) : null
+	);
+	const hasProducts = $derived((anyProductRead?.current?.products.rows.length ?? 0) > 0);
 	const inventory = $derived(stockVisited ? stockReadFor(ctx) : null);
 	const book = $derived(inventory?.current ?? null);
 	const failure = $derived(inventory?.error);
@@ -255,7 +257,13 @@
 			opened = { product: row.$id, on: 'overview' };
 		}}
 		toolbar={{
-			title: false,
+			title: !supply
+				? ctx.t('models.stock_snapshots.label')
+				: readAt
+					? ctx.t('stock.availability.read_at', {
+							time: format({ kind: 'instant' }, readAt, { locale: ctx.locale })
+						})
+					: ctx.t('stock.availability.unconfirmed'),
 			new: false,
 			trailing: regionPicker,
 			actions: exportAction(ctx.t('component.export_xlsx'), 'stock', day.today, stockColumns, rows)
@@ -299,13 +307,7 @@
 		{/snippet}
 	</Table>{/snippet}
 <AppShell
-	description={supply
-		? readAt
-			? ctx.t('stock.availability.read_at', {
-					time: format({ kind: 'instant' }, readAt, { locale: ctx.locale })
-				})
-			: ctx.t('stock.availability.unconfirmed')
-		: ctx.t('app.warehouse.description')}
+	description={ctx.t('app.warehouse.description')}
 	icon="lucide:package"
 	title={ctx.t('component.stock')}
 	variant="full"

@@ -16,10 +16,10 @@ type PricedOrder = {
 export function orderFloors(ctx: PageContext, order: () => PricedOrder | null) {
 	const priced = $derived(order());
 	const regionRead = $derived(
-		priced
+		priced?.warehouse
 			? ctx.query({
 					warehouses: {
-						where: { id: { in: priced.warehouse ? [priced.warehouse] : [] } },
+						where: { id: { eq: priced.warehouse } },
 						fields: ['group_code'],
 						limit: 1
 					}
@@ -39,7 +39,7 @@ export function orderFloors(ctx: PageContext, order: () => PricedOrder | null) {
 	);
 	const floorsRead = $derived(scope ? ctx.query(orderFloorsRead(scope)) : null);
 	const book = $derived.by((): FloorBook | null => {
-		if (!priced?.products || !regionRead?.current) return null;
+		if (!priced?.products || (regionRead !== null && !regionRead.current)) return null;
 		const answered = floorsRead?.current?.products.rows ?? [];
 		return {
 			groups: groupCode === null ? [] : [groupCode],
