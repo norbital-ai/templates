@@ -38,7 +38,7 @@ const infer = (request: AiRequest) =>
 					{
 						id: 'call',
 						name: 'run_js',
-						input: { code: `return await tools.act(${JSON.stringify({ acts: decoded })});` }
+						input: { code: `return await ctx.act(${JSON.stringify(decoded)});` }
 					}
 				])
 			);
