@@ -180,11 +180,12 @@ layer(Layer.effect(Ledgers, ledgers()), { excludeTestServices: true })(
 						next_attempt_at: Schema.String,
 						submitted: Schema.Boolean
 					});
+					// the other ledger is offered the change too, and has nothing to write
 					const state = Effect.fnUntraced(function* () {
 						return firstRow(
 							yield* t.db.rows(Outbox, {
-								text: "SELECT status,attempts,key,error,next_attempt_at::text,result->>'$id' IS NOT NULL AS submitted FROM sys_outbox WHERE model='orders' AND sync='orders.sync.kingdee' AND record=$1 ORDER BY seq DESC",
-								params: [own.order]
+								text: "SELECT status,attempts,key,error,next_attempt_at::text,result->>'$id' IS NOT NULL AS submitted FROM sys_outbox WHERE model='orders' AND sync='orders.sync.kingdee' AND record=$1 AND instance=$2 ORDER BY seq DESC",
+								params: [own.order, first]
 							})
 						);
 					});
