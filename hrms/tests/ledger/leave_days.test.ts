@@ -92,6 +92,17 @@ describe('the day leave may fall on', () => {
 		assert.equal(leaveOffDay(MONDAY, days({ holidays: [inLieu] })), 'HOLIDAY');
 		assert.equal(leaveOffDay(MONDAY, days({ week: 6, holidays: [inLieu] })), undefined);
 	});
+	it('is no holiday of a person given another day for it, who keeps that day instead', () => {
+		const given = (employee_id: string) =>
+			days({
+				holidays: [holiday(MONDAY), holiday('2026-07-21', { employee_id, replaces: MONDAY })]
+			});
+		assert.equal(leaveOffDay(MONDAY, given('p1')), undefined);
+		assert.equal(leaveOffDay('2026-07-21', given('p1')), 'HOLIDAY');
+		// someone else's day moves nothing of theirs
+		assert.equal(leaveOffDay(MONDAY, given('p2')), 'HOLIDAY');
+		assert.equal(leaveOffDay('2026-07-21', given('p2')), undefined);
+	});
 });
 
 const NOW = '2026-08-05T02:00:00.000Z';

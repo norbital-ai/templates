@@ -99,7 +99,10 @@ export const overtimeReportForRuns = Effect.fn('payroll.overtimeReportForRuns')(
 			entity_change: { where: { entity_id: companies }, limit: 10000 },
 			shift_definition: { where: { entity_id: companies }, limit: 10000 },
 			shift_pattern: { where: { entity_id: companies }, limit: 10000 },
-			holiday: { where: { entity_id: companies, date: days }, limit: 10000 },
+			holiday: {
+				where: { entity_id: companies, or: [{ date: days }, { replaces: days }] },
+				limit: 10000
+			},
 			employment: { where: { employee_id: who }, limit: 10000 },
 			contract_terms: { where: theirs, limit: 10000 },
 			employee_profile: {

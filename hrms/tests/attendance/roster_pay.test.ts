@@ -991,6 +991,28 @@ describe('a holiday and the days around it', () => {
 		})
 	);
 
+	it.live(
+		'a person given another day for a holiday keeps that day, and works the holiday as any other',
+		() =>
+			Effect.gen(function* () {
+				const days = [HOLIDAY, WEEKDAY].map((date) => ({ date, shift: WORK, hours: 8 }));
+				const given = (...own: readonly JsonObject[]): Seed => ({
+					...contract(5, days),
+					holiday: [
+						{ ...published, id: uuid(20), date: HOLIDAY, name: 'Public' },
+						...own.map((row) => ({ ...published, id: uuid(21), name: 'Kept by one', ...row }))
+					]
+				});
+				const company = yield* paid(given());
+				assert.ok(line(company, 'HOLIDAY_WORK') > 0);
+				// both days worked: one of them is their holiday, whichever it is
+				const moved = { date: WEEKDAY, replaces: HOLIDAY, employee_id: uuid(4) };
+				assert.deepEqual(yield* paid(given(moved)), company);
+				// someone else's day moves nothing of theirs
+				assert.deepEqual(yield* paid(given({ ...moved, employee_id: uuid(904) })), company);
+			})
+	);
+
 	const kept = (hours: number, personal: boolean): Seed => ({
 		...contract(5, [{ date: HOLIDAY, shift: WORK, hours }]),
 		holiday: [

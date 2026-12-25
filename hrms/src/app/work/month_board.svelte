@@ -144,9 +144,12 @@
 				where: {
 					entity_id: { eq: companyId },
 					published_at: { is_null: false },
-					date: { gte: fromDate, lte: toDate }
+					or: [
+						{ date: { gte: fromDate, lte: toDate } },
+						{ replaces: { gte: fromDate, lte: toDate } }
+					]
 				},
-				fields: ['date', 'name', 'published_at', 'employee_id'],
+				fields: ['date', 'name', 'published_at', 'employee_id', 'replaces'],
 				limit: 10000
 			},
 			leave_catalog_entry: {

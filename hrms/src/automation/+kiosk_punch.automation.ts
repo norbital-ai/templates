@@ -121,7 +121,8 @@ export default automation({
 			holiday: {
 				where: {
 					entity_id: { eq: entity },
-					date: { eq: today },
+					// a person's own holiday takes the company's off them on the date it replaces
+					or: [{ date: { eq: today } }, { replaces: { eq: today } }],
 					published_at: { is_null: false },
 					kind: { ne: 'MAKEUP_WORKDAY' }
 				},
@@ -207,7 +208,9 @@ export default automation({
 							? named
 							: reason === 'HOLIDAY'
 								? (days.holiday.rows.find(
-										(held) => held.employee_id === null || held.employee_id === employee
+										(held) =>
+											held.date === day &&
+											(held.employee_id === null || held.employee_id === employee)
 									)?.name ?? null)
 								: null
 				};

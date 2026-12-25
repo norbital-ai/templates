@@ -84,7 +84,8 @@ const holiday = (day: string, employee: string) => ({
 	name: `Kept by ${employee}`,
 	kind: 'PUBLIC_HOLIDAY',
 	published_at: Instant.make('2026-01-01T00:00:00Z'),
-	employee_id: idOf('employee_profile', employee)
+	employee_id: idOf('employee_profile', employee),
+	replaces: null
 });
 const holidays = [holiday('2026-03-06', 'p1'), holiday('2026-03-09', 'p2')];
 const stint = {

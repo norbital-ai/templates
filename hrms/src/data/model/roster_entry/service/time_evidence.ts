@@ -264,7 +264,10 @@ export function addWorkingDays(
 	return day;
 }
 
-/** The published holidays observed on a day. */
+/**
+ * The published holidays observed on a day. One that names a person and the date it replaces is where that person keeps
+ * the holiday: the date it replaces is an ordinary day of theirs.
+ */
 export function holidaysForDay<Holiday extends JsonObject>(
 	day: string,
 	data: {
@@ -277,14 +280,22 @@ export function holidaysForDay<Holiday extends JsonObject>(
 ): readonly Holiday[] {
 	const candidates =
 		data.holidays_by_date !== undefined ? (data.holidays_by_date.get(day) ?? []) : data.holidays;
-	return candidates.filter(
+	const theirs = (holiday: Holiday) =>
+		holiday.employee_id != null && String(holiday.employee_id) === data.employee;
+	const observed = candidates.filter(
 		(holiday) =>
 			holiday.date === day &&
 			holiday.published_at != null &&
-			(holiday.employee_id == null || String(holiday.employee_id) === data.employee) &&
+			(holiday.employee_id == null || theirs(holiday)) &&
 			(holiday.given_to !== 'ONLY_IF_OFF_ON_REPLACED_DATE' ||
 				data.roster_day_types?.[String(holiday.replaces)] !== 'WORK')
 	);
+	const moved =
+		observed.length > 0 &&
+		data.holidays.some(
+			(holiday) => theirs(holiday) && holiday.published_at != null && holiday.replaces === day
+		);
+	return moved ? observed.filter(theirs) : observed;
 }
 
 const WEEKDAYS = [

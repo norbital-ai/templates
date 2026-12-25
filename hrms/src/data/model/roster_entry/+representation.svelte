@@ -154,9 +154,9 @@
 						where: {
 							entity_id: { eq: entityId },
 							published_at: { is_null: false },
-							date: { eq: validDate }
+							or: [{ date: { eq: validDate } }, { replaces: { eq: validDate } }]
 						},
-						fields: ['date', 'name', 'published_at', 'employee_id'],
+						fields: ['date', 'name', 'published_at', 'employee_id', 'replaces'],
 						limit: 100
 					},
 					leave_catalog_entry: {

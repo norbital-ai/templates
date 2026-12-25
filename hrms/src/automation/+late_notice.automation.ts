@@ -8,6 +8,7 @@ import {
 } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { expectedShiftSpans, scheduled } from '../data/model/roster_entry/service/attendance.js';
+import { holidaysForDay } from '../data/model/roster_entry/service/time_evidence.js';
 import { addDays, dayIn, jsonObject } from '../lib/foundation.js';
 
 const clocked = (day: { readonly actual_worked_intervals: readonly unknown[] | null }) =>
@@ -39,7 +40,10 @@ export default automation({
 		},
 		{ model: 'shift_definition', verbs: ['update'], changed: ['variant'] },
 		{ model: 'leave_catalog_entry_day' },
-		{ model: 'holiday', changed: ['entity_id', 'employee_id', 'date', 'kind', 'published_at'] }
+		{
+			model: 'holiday',
+			changed: ['entity_id', 'employee_id', 'date', 'replaces', 'kind', 'published_at']
+		}
 	],
 	batch: '0s',
 	policies: ['payroll_execution'],
@@ -154,11 +158,11 @@ export default automation({
 			holiday: {
 				where: {
 					entity_id: { in: ids },
-					date: { in: dates },
+					or: [{ date: { in: dates } }, { replaces: { in: dates } }],
 					published_at: { is_null: false },
 					kind: { ne: 'MAKEUP_WORKDAY' }
 				},
-				fields: ['entity_id', 'employee_id', 'date']
+				fields: ['entity_id', 'employee_id', 'date', 'published_at', 'replaces']
 			}
 		});
 		const profiles = new Map(employee_profile.rows.map((row) => [row.id, row]));
@@ -209,12 +213,10 @@ export default automation({
 			}
 
 			if (
-				holiday.rows.some(
-					(row) =>
-						row.entity_id === stint.entity_id &&
-						row.date === day.work_date &&
-						(row.employee_id === null || row.employee_id === stint.employee_id)
-				)
+				holidaysForDay(day.work_date, {
+					holidays: holiday.rows.filter((row) => row.entity_id === stint.entity_id),
+					employee: stint.employee_id
+				}).length > 0
 			)
 				continue;
 			const deadline = start + company.minutes * 60_000;

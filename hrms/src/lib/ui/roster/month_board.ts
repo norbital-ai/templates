@@ -26,7 +26,10 @@ export type ShiftRow = Pick<Row<'shift_definition'>, 'id' | 'code' | 'variant'>;
 
 export type PatternRow = Pick<Row<'shift_pattern'>, 'id' | 'pattern' | 'effective_range'>;
 
-type HolidayRow = Pick<Row<'holiday'>, 'date' | 'name' | 'published_at' | 'employee_id'>;
+type HolidayRow = Pick<
+	Row<'holiday'>,
+	'date' | 'name' | 'published_at' | 'employee_id' | 'replaces'
+>;
 
 type LeaveRow = {
 	readonly employment_id: string;
