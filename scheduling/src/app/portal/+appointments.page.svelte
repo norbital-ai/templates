@@ -30,49 +30,46 @@
 		ctx.t(`models.appointments.fields.status.${value}`);
 
 	// Upcoming and completed are read apart so a long history never crowds out what is next.
-	const reads = $derived(
+	const next = $derived(
 		me
-			? ctx.query({
-					appointments: {
-						output: 'customer',
-						where: { status: { in: ['scheduled', 'in_progress'] } },
-						fields: ['number', 'slot', 'address', 'status', 'eta_minutes', 'provider', 'booking'],
-						limit: 100,
-						provider: { fields: ['name'] },
-						booking: { service: { fields: ['name'] } }
-					},
-					customer_notices: {
-						output: 'customer',
-						fields: ['subject', 'body'],
-						order_by: { created_at: 'desc' },
-						limit: 10
-					}
+			? ctx.query.appointments({
+					name: 'customer',
+					where: { status: { in: ['scheduled', 'in_progress'] } },
+					limit: 100,
+					omit: ['booking.customer']
+				})
+			: null
+	);
+	const notices = $derived(
+		me
+			? ctx.query.customer_notices({
+					name: 'customer',
+					order_by: { created_at: 'desc' },
+					limit: 10,
+					omit: ['customer', 'appointment']
 				})
 			: null
 	);
 	const history = $derived(
 		me
-			? ctx.query({
-					appointments: {
-						output: 'customer',
-						where: { status: { eq: 'completed' } },
-						fields: ['revision', 'slot', 'booking', 'completed_at', 'rating'],
-						order_by: { completed_at: 'desc' },
-						limit: 10,
-						booking: { service: { fields: ['name'] } }
-					},
-					scheduling_settings: { output: 'customer', limit: 1 }
+			? ctx.query.appointments({
+					name: 'customer',
+					where: { status: { eq: 'completed' } },
+					order_by: { completed_at: 'desc' },
+					limit: 10,
+					omit: ['provider', 'booking.customer']
 				})
 			: null
 	);
-	const answer = $derived(reads?.current);
-	const upcoming = $derived(
-		[...(answer?.appointments?.rows ?? [])].sort(
-			(a, b) => epochMs(a.slot.start) - epochMs(b.slot.start)
-		)
+	const settings = $derived(
+		me ? ctx.query.scheduling_settings({ name: 'customer', limit: 1 }) : null
 	);
-	const completed = $derived(history?.current?.appointments.rows ?? []);
-	const rules = $derived(history?.current?.scheduling_settings.rows[0]);
+	const failure = $derived(next?.error ?? notices?.error ?? history?.error ?? settings?.error);
+	const upcoming = $derived(
+		[...(next?.current?.rows ?? [])].sort((a, b) => epochMs(a.slot.start) - epochMs(b.slot.start))
+	);
+	const completed = $derived(history?.current?.rows ?? []);
+	const rules = $derived(settings?.current?.rows[0]);
 	const clock = $derived(ctx.clock('minute'));
 	const eligible = $derived(
 		rules && rules.rating_prompt !== 'off'
@@ -118,11 +115,9 @@
 					onclick={() => {
 						if (selection?.id !== a.id) return;
 						save.run(
-							ctx.act({
-								'appointments.update': [
-									{ target: { id: a.id, revision: a.revision }, set: { rating: selection.score } }
-								]
-							})
+							ctx.update.appointments([
+								{ target: { id: a.id, revision: a.revision }, set: { rating: selection.score } }
+							])
 						);
 					}}
 				>
@@ -158,9 +153,9 @@
 				{#if !me}
 					<p class="text-sm text-muted-foreground">{t('app.portal.verify_to_see')}</p>
 					<PhoneVerify {ctx} session={ctx.session} />
-				{:else if reads?.error || history?.error}
+				{:else if failure}
 					<Alert.Root variant="destructive">
-						<Alert.Title>{(reads?.error ?? history?.error)?.message}</Alert.Title>
+						<Alert.Title>{failure.message}</Alert.Title>
 					</Alert.Root>
 				{:else}
 					{#if eligible && rules?.rating_prompt === 'top'}
@@ -168,7 +163,7 @@
 					{/if}
 					<Stack gap="sm">
 						<h2 class="text-overline">{t('app.portal.appointments_upcoming')}</h2>
-						{#if answer?.appointments == null}
+						{#if next?.current === undefined}
 							<Surface tone="subtle" padding="md" radius="control" role="status" aria-busy="true">
 								<Inline gap="sm" align="center">
 									<Spinner />
@@ -225,10 +220,10 @@
 						</Stack>
 					{/if}
 
-					{#if (answer?.customer_notices?.rows.length ?? 0) > 0}
+					{#if (notices?.current?.rows.length ?? 0) > 0}
 						<Stack gap="sm">
 							<h2 class="text-overline">{t('app.portal.appointments_messages')}</h2>
-							{#each answer?.customer_notices?.rows ?? [] as n (n.id)}
+							{#each notices?.current?.rows ?? [] as n (n.id)}
 								<Surface tone="subtle" padding="sm" radius="control">
 									<Stack gap="xs">
 										<p class="text-sm font-medium">{n.subject}</p>

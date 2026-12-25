@@ -180,25 +180,21 @@ const draftWithLine = Effect.fnUntraced(function* (
 ) {
 	const as = yield* t.as(t.admin);
 	const order = committed(
-		yield* as.act({
-			'orders.create': [
-				{
-					trade: { kind: 'foreign' },
-					direction: 'sales',
-					party: CUSTOMER,
-					warehouse: EAST,
-					currency: 'SGD',
-					payment_terms: NET30
-				}
-			]
-		})
+		yield* as.create.orders([
+			{
+				trade: { kind: 'foreign' },
+				direction: 'sales',
+				party: CUSTOMER,
+				warehouse: EAST,
+				currency: 'SGD',
+				payment_terms: NET30
+			}
+		])
 	).of('orders').id;
 	const line = committed(
-		yield* as.act({
-			'order_lines.create': [
-				{ order, product: PRODUCT, quantity: '10', unit_price, discount_pct: '0', tax_rate: '9' }
-			]
-		})
+		yield* as.create.order_lines([
+			{ order, product: PRODUCT, quantity: '10', unit_price, discount_pct: '0', tax_rate: '9' }
+		])
 	).of('order_lines').id;
 	return { as, order, line };
 });
@@ -210,7 +206,7 @@ const orderOf = Effect.fnUntraced(function* (
 	as: Effect.Success<ReturnType<Effect.Success<ReturnType<typeof syncWorkspace>>['as']>>,
 	order: Id<'orders'>
 ) {
-	return (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } })).orders.rows[0];
+	return (yield* as.query.orders({ name: 'row', where: { id: { eq: order } }, limit: 1 })).rows[0];
 });
 
 layer(Layer.effect(Orders, syncWorkspace()), { excludeTestServices: true })(
@@ -221,33 +217,29 @@ layer(Layer.effect(Orders, syncWorkspace()), { excludeTestServices: true })(
 				const t = yield* Orders;
 				const { as, order, line } = yield* draftWithLine(t);
 				committed(
-					yield* as.act({
-						'orders.update': [{ target: yield* t.target('orders', order), set: { linked: true } }]
-					})
+					yield* as.update.orders([
+						{ target: yield* t.target('orders', order), set: { linked: true } }
+					])
 				).of('orders');
 				const synced = yield* orderOf(as, order);
 				expect(synced).toMatchObject({ linked: true, payment_terms: NET30 });
 				expect(sameDecimal(synced?.total, '21.80')).toBe(true);
 				committed(
-					yield* as.act({
-						'orders.update': [
-							{
-								target: yield* t.target('orders', order),
-								set: {
-									currency: 'USD',
-									payment_terms: NET60,
-									trade: { kind: 'foreign', shipping_terms: 'fob' }
-								}
+					yield* as.update.orders([
+						{
+							target: yield* t.target('orders', order),
+							set: {
+								currency: 'USD',
+								payment_terms: NET60,
+								trade: { kind: 'foreign', shipping_terms: 'fob' }
 							}
-						]
-					})
+						}
+					])
 				).of('orders');
 				committed(
-					yield* as.act({
-						'order_lines.update': [
-							{ target: yield* t.target('order_lines', line), set: { unit_price: '3' } }
-						]
-					})
+					yield* as.update.order_lines([
+						{ target: yield* t.target('order_lines', line), set: { unit_price: '3' } }
+					])
 				).of('order_lines');
 				const edited = yield* orderOf(as, order);
 				expect(edited).toMatchObject({
@@ -265,18 +257,19 @@ layer(Layer.effect(Orders, syncWorkspace()), { excludeTestServices: true })(
 				const t = yield* Orders;
 				const { as, order, line } = yield* draftWithLine(t);
 				committed(
-					yield* as.act({
-						'orders.update': [
-							{
-								target: yield* t.target('orders', order),
-								set: { tax_inclusive: true, warehouse: WEST }
-							}
-						]
-					})
+					yield* as.update.orders([
+						{
+							target: yield* t.target('orders', order),
+							set: { tax_inclusive: true, warehouse: WEST }
+						}
+					])
 				).of('orders');
 				expect(sameDecimal((yield* orderOf(as, order))?.total, '20.00')).toBe(true);
-				const priced = (yield* as.query({ order_lines: { where: { id: { eq: line } }, limit: 1 } }))
-					.order_lines.rows[0];
+				const priced = (yield* as.query.order_lines({
+					name: 'row',
+					where: { id: { eq: line } },
+					limit: 1
+				})).rows[0];
 				// the West group has no floor
 				expect(priced).toMatchObject({ floor_net: null, floor_on: null });
 			})
@@ -293,29 +286,25 @@ layer(Layer.effect(Orders, syncWorkspace()), { excludeTestServices: true })(
 						party: CUSTOMER,
 						currency: 'SGD'
 					} as const;
-					expect(yield* Effect.flip(as.act({ 'orders.create': [header] }))).toMatchObject({
+					expect(yield* Effect.flip(as.create.orders([header]))).toMatchObject({
 						_tag: 'ActRefused',
 						key: 'errors.payment_terms_required'
 					});
 					const empty = committed(
-						yield* as.act({ 'orders.create': [{ ...header, payment_terms: NET30 }] })
+						yield* as.create.orders([{ ...header, payment_terms: NET30 }])
 					).of('orders').id;
 					expect(
 						yield* Effect.flip(
-							as.act({
-								'orders.update': [
-									{ target: yield* t.target('orders', empty), set: { payment_terms: null } }
-								]
-							})
+							as.update.orders([
+								{ target: yield* t.target('orders', empty), set: { payment_terms: null } }
+							])
 						)
 					).toMatchObject({ _tag: 'ActRefused', key: 'errors.payment_terms_required' });
 					expect(
 						yield* Effect.flip(
-							as.act({
-								'orders.update': [
-									{ target: yield* t.target('orders', empty), set: { linked: true } }
-								]
-							})
+							as.update.orders([
+								{ target: yield* t.target('orders', empty), set: { linked: true } }
+							])
 						)
 					).toMatchObject({ _tag: 'ActRefused', key: 'errors.lines_required' });
 				})
@@ -330,20 +319,20 @@ layer(Layer.effect(Orders, syncWorkspace()), { excludeTestServices: true })(
 				const seller = fixtureId('sys_user', sales.id);
 				// the picker's list: a seller sees the Logistics staff, not other sellers
 				const reader = yield* t.as(sales);
-				const { sys_team } = yield* reader.query({
-					sys_team: { where: { policies: { has: 'logistics' } }, fields: ['id'] }
+				const sys_team = yield* reader.query.sys_team({
+					name: 'default',
+					where: { policies: { has: 'logistics' } }
 				});
-				const staff = yield* reader.query({
-					sys_user: { where: { team: { in: sys_team.rows.map((team) => team.id) } } }
+				const staff = yield* reader.query.sys_user({
+					name: 'default',
+					where: { team: { in: sys_team.rows.map((team) => team.id) } }
 				});
-				expect(staff.sys_user.rows.map((u) => u.id)).toEqual([handler]);
+				expect(staff.rows.map((u) => u.id)).toEqual([handler]);
 				const set = (logistics_handler: typeof handler) =>
 					Effect.gen(function* () {
-						return yield* as.act({
-							'orders.update': [
-								{ target: yield* t.target('orders', order), set: { logistics_handler } }
-							]
-						});
+						return yield* as.update.orders([
+							{ target: yield* t.target('orders', order), set: { logistics_handler } }
+						]);
 					});
 				committed(yield* set(handler)).of('orders');
 				expect(yield* Effect.flip(set(seller))).toMatchObject({
@@ -372,78 +361,68 @@ layer(Layer.effect(Orders, syncWorkspace()), { excludeTestServices: true })(
 					const as = yield* t.as(t.admin);
 					// Self-pickup sales order takes the warehouse's synced address instead of the customer's address.
 					const sale = committed(
-						yield* as.act({
-							'orders.create': [
-								{
-									direction: 'sales',
-									party: CUSTOMER,
-									warehouse: ADDRESSED_WH,
-									currency: 'CNY',
-									payment_terms: SELF_PICKUP,
-									trade: { kind: 'domestic' }
-								}
-							]
-						})
+						yield* as.create.orders([
+							{
+								direction: 'sales',
+								party: CUSTOMER,
+								warehouse: ADDRESSED_WH,
+								currency: 'CNY',
+								payment_terms: SELF_PICKUP,
+								trade: { kind: 'domestic' }
+							}
+						])
 					).of('orders').id;
 					expect(yield* orderOf(as, sale)).toMatchObject({
 						delivery_address: 'No. 88 Harbor Logistics Park'
 					});
 					// Switching to a warehouse with no Kingdee address falls back to the warehouse name.
-					yield* as.act({
-						'orders.update': [{ target: yield* t.target('orders', sale), set: { warehouse: WEST } }]
-					});
+					yield* as.update.orders([
+						{ target: yield* t.target('orders', sale), set: { warehouse: WEST } }
+					]);
 					expect(yield* orderOf(as, sale)).toMatchObject({
 						delivery_address: 'West warehouse'
 					});
 					// Switching back to non-pickup terms flips delivery_address to the customer address.
-					yield* as.act({
-						'orders.update': [
-							{ target: yield* t.target('orders', sale), set: { payment_terms: NET30 } }
-						]
-					});
+					yield* as.update.orders([
+						{ target: yield* t.target('orders', sale), set: { payment_terms: NET30 } }
+					]);
 					expect(yield* orderOf(as, sale)).toMatchObject({
 						delivery_address: '1 Test Road, Singapore'
 					});
 					// Switching back to self-pickup with ADDRESSED_WH restores the warehouse address, until typed over.
-					yield* as.act({
-						'orders.update': [
-							{
-								target: yield* t.target('orders', sale),
-								set: { payment_terms: SELF_PICKUP, warehouse: ADDRESSED_WH }
-							}
-						]
-					});
+					yield* as.update.orders([
+						{
+							target: yield* t.target('orders', sale),
+							set: { payment_terms: SELF_PICKUP, warehouse: ADDRESSED_WH }
+						}
+					]);
 					expect(yield* orderOf(as, sale)).toMatchObject({
 						delivery_address: 'No. 88 Harbor Logistics Park'
 					});
-					yield* as.act({
-						'orders.update': [
-							{
-								target: yield* t.target('orders', sale),
-								set: { delivery_address: 'Custom Gate 3' }
-							}
-						]
-					});
-					yield* as.act({
-						'orders.update': [{ target: yield* t.target('orders', sale), set: { warehouse: WEST } }]
-					});
+					yield* as.update.orders([
+						{
+							target: yield* t.target('orders', sale),
+							set: { delivery_address: 'Custom Gate 3' }
+						}
+					]);
+					yield* as.update.orders([
+						{ target: yield* t.target('orders', sale), set: { warehouse: WEST } }
+					]);
 					expect(yield* orderOf(as, sale)).toMatchObject({
 						delivery_address: 'Custom Gate 3'
 					});
 					// Purchasing order also auto-populates delivery_address from the warehouse's synced address.
 					const purchase = committed(
-						yield* as.act({
-							'orders.create': [
-								{
-									direction: 'purchasing',
-									party: SUPPLIER,
-									warehouse: ADDRESSED_WH,
-									currency: 'CNY',
-									payment_terms: NET30,
-									trade: { kind: 'domestic' }
-								}
-							]
-						})
+						yield* as.create.orders([
+							{
+								direction: 'purchasing',
+								party: SUPPLIER,
+								warehouse: ADDRESSED_WH,
+								currency: 'CNY',
+								payment_terms: NET30,
+								trade: { kind: 'domestic' }
+							}
+						])
 					).of('orders').id;
 					expect(yield* orderOf(as, purchase)).toMatchObject({
 						delivery_address: 'No. 88 Harbor Logistics Park'
@@ -457,20 +436,18 @@ layer(Layer.effect(Orders, syncWorkspace()), { excludeTestServices: true })(
 				Effect.gen(function* () {
 					const t = yield* Orders;
 					const { as, order } = yield* draftWithLine(t);
-					yield* as.act({
-						'orders.update': [
-							{
-								target: yield* t.target('orders', order),
-								set: {
-									estimated_delivery_date: PlainDate.make('2026-10-25'),
-									trade: { kind: 'foreign', shipping_terms: 'fob' }
-								}
+					yield* as.update.orders([
+						{
+							target: yield* t.target('orders', order),
+							set: {
+								estimated_delivery_date: PlainDate.make('2026-10-25'),
+								trade: { kind: 'foreign', shipping_terms: 'fob' }
 							}
-						]
-					});
-					yield* as.act({
-						'orders.update': [{ target: yield* t.target('orders', order), set: { linked: true } }]
-					});
+						}
+					]);
+					yield* as.update.orders([
+						{ target: yield* t.target('orders', order), set: { linked: true } }
+					]);
 					const document = yield* documentOf(as, { order });
 					expect(document.html).toContain('Net 30');
 					expect(document.html).toContain('FOB');
@@ -484,25 +461,21 @@ layer(Layer.effect(Orders, syncWorkspace()), { excludeTestServices: true })(
 				const { as, order } = yield* draftWithLine(t);
 				const trade = { kind: 'domestic' } as const;
 				const deliveryDate = PlainDate.make('2026-11-09');
-				yield* as.act({
-					'orders.update': [
-						{
-							target: yield* t.target('orders', order),
-							set: { trade, estimated_delivery_date: deliveryDate, delivery_address: 'Gate 2' }
-						}
-					]
-				});
+				yield* as.update.orders([
+					{
+						target: yield* t.target('orders', order),
+						set: { trade, estimated_delivery_date: deliveryDate, delivery_address: 'Gate 2' }
+					}
+				]);
 				expect((yield* orderOf(as, order))?.trade).toEqual(trade);
 				expect((yield* orderOf(as, order))?.estimated_delivery_date).toBe(deliveryDate);
-				yield* as.act({
-					'orders.update': [{ target: yield* t.target('orders', order), set: { linked: true } }]
-				});
+				yield* as.update.orders([
+					{ target: yield* t.target('orders', order), set: { linked: true } }
+				]);
 				expect((yield* documentOf(as, { order })).html).toContain('2026-11-09');
 				const mixed = { ...trade, shipping_terms: 'fob' } as const;
 				yield* Effect.flip(
-					as.act({
-						'orders.update': [{ target: yield* t.target('orders', order), set: { trade: mixed } }]
-					})
+					as.update.orders([{ target: yield* t.target('orders', order), set: { trade: mixed } }])
 				);
 				expect((yield* orderOf(as, order))?.trade).toEqual(trade);
 			})
@@ -520,9 +493,7 @@ test.live('the refuse floor rule refuses a sales line below or without its floor
 		// moving the order to a group with no floor re-prices its line, which the rule refuses
 		expect(
 			yield* Effect.flip(
-				as.act({
-					'orders.update': [{ target: yield* t.target('orders', order), set: { warehouse: WEST } }]
-				})
+				as.update.orders([{ target: yield* t.target('orders', order), set: { warehouse: WEST } }])
 			)
 		).toMatchObject({ _tag: 'ActRefused', key: 'errors.floor_missing' });
 	})

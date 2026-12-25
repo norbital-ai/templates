@@ -52,24 +52,16 @@
 	const catalog = $derived(
 		me !== null
 			? null
-			: ctx.query({
-					services: {
-						output: 'portal',
-						fields: ['name', 'category', 'duration_minutes', 'price', 'description'],
-						order_by: { name: 'asc' },
-						limit: 50
-					},
-					openings: {
-						output: 'portal',
-						fields: ['service', 'day', 'starts'],
-						order_by: { day: 'asc' },
-						limit: 500
-					}
-				})
+			: ctx.query.services({ name: 'portal', order_by: { name: 'asc' }, limit: 50 })
+	);
+	const openings = $derived(
+		me !== null
+			? null
+			: ctx.query.openings({ name: 'portal', order_by: { day: 'asc' }, limit: 500 })
 	);
 	const openingSummary = $derived.by(() => {
 		const by = new Map<Id<'services'>, { count: number; nextDay: string | null }>();
-		for (const row of catalog?.current?.openings.rows ?? []) {
+		for (const row of openings?.current?.rows ?? []) {
 			if (row.starts.length === 0) continue;
 			const cur = by.get(row.service);
 			if (cur === undefined) by.set(row.service, { count: row.starts.length, nextDay: row.day });
@@ -78,29 +70,31 @@
 		return by;
 	});
 
-	const reads = $derived(
+	const customers = $derived(
+		me === null ? null : ctx.query.customers({ name: 'customer', limit: 1 })
+	);
+	const services = $derived(
 		me === null
 			? null
-			: ctx.query({
-					customers: { output: 'customer', fields: ['name', 'address', 'location'], limit: 1 },
-					services: {
-						output: 'customer',
-						fields: ['name', 'duration_minutes', 'description', 'skill'],
-						order_by: { name: 'asc' },
-						limit: 50
-					},
-					providers: { output: 'customer', fields: ['name', 'skills'], limit: 100 }
+			: ctx.query.services({
+					name: 'customer',
+					order_by: { name: 'asc' },
+					limit: 50,
+					omit: ['category', 'price']
 				})
 	);
-	const answer = $derived(reads?.current);
-	const known = $derived(answer?.customers?.rows[0]);
+	const providers = $derived(
+		me === null ? null : ctx.query.providers({ name: 'customer', limit: 100 })
+	);
+	const failure = $derived(customers?.error ?? services?.error ?? providers?.error);
+	const known = $derived(customers?.current?.rows[0]);
 
 	let service = $state<Id<'services'> | null>(null);
 	const serviceGroup = create_radio_group({
-		items: () => (catalog?.current?.services.rows ?? []).map((item) => item.id),
+		items: () => (catalog?.current?.rows ?? []).map((item) => item.id),
 		value: () => service ?? undefined,
 		on_change: (next) => {
-			const match = catalog?.current?.services.rows.find((item) => item.id === next);
+			const match = catalog?.current?.rows.find((item) => item.id === next);
 			if (match !== undefined) service = match.id;
 		},
 		orientation: 'both'
@@ -152,21 +146,18 @@
 	const settled = $derived(
 		wizard._tag !== 'done'
 			? null
-			: ctx.query({
-					booking_requests: {
-						output: 'customer',
-						where: { id: { eq: wizard.request } },
-						fields: ['status', 'number', 'start', 'booking'],
-						limit: 1
-					}
+			: ctx.query.booking_requests({
+					name: 'customer',
+					where: { id: { eq: wizard.request } },
+					limit: 1
 				})
 	);
-	const settledRow = $derived(settled?.current?.booking_requests.rows[0]);
-	const chosen = $derived(answer?.services?.rows.find((s) => s.id === service));
+	const settledRow = $derived(settled?.current?.rows[0]);
+	const chosen = $derived(services?.current?.rows.find((s) => s.id === service));
 	const mismatch = $derived.by(() => {
 		if (providerChoice.kind !== 'preferred' || chosen === undefined) return false;
 		const preferredId = providerChoice.provider;
-		const row = answer?.providers?.rows.find((p) => p.id === preferredId);
+		const row = providers?.current?.rows.find((p) => p.id === preferredId);
 		if (row === undefined) return false;
 		const want = normalizeSkill(chosen.skill);
 		return !row.skills.some((s) => normalizeSkill(s) === want);
@@ -176,22 +167,19 @@
 		const booking = settledRow?.booking;
 		return booking == null
 			? null
-			: ctx.query({
-					appointments: {
-						output: 'customer',
-						where: { booking: { eq: booking } },
-						fields: ['slot', 'provider'],
-						order_by: { number: 'asc' },
-						limit: 1,
-						provider: { fields: ['name'] }
-					}
+			: ctx.query.appointments({
+					name: 'customer',
+					where: { booking: { eq: booking } },
+					order_by: { number: 'asc' },
+					limit: 1,
+					omit: ['booking']
 				});
 	});
 
 	const summary = $derived.by(() => {
 		const r = settledRow;
 		if (r == null) return [];
-		const appt = first?.current?.appointments.rows[0];
+		const appt = first?.current?.rows[0];
 		return [
 			{ icon: 'lucide:briefcase', label: t('app.portal.row_service'), value: chosen?.name ?? '' },
 			{
@@ -230,7 +218,7 @@
 	});
 
 	function addToCalendar(reference: string) {
-		const slot = first?.current?.appointments.rows[0]?.slot;
+		const slot = first?.current?.rows[0]?.slot;
 		if (slot == null) return;
 		const end =
 			slot.end ??
@@ -294,20 +282,18 @@
 		const availability = wizard.quote;
 		if (phone == null || selectedService === null || selectedStart === undefined) return;
 		save.run(
-			ctx.act({
-				'booking_requests.create': [
-					{
-						availability,
-						name: name.trim(),
-						phone,
-						address: address.trim(),
-						service: selectedService,
-						start: selectedStart,
-						repeat,
-						...(notes.trim() === '' ? {} : { notes: notes.trim() })
-					}
-				]
-			}),
+			ctx.create.booking_requests([
+				{
+					availability,
+					name: name.trim(),
+					phone,
+					address: address.trim(),
+					service: selectedService,
+					start: selectedStart,
+					repeat,
+					...(notes.trim() === '' ? {} : { notes: notes.trim() })
+				}
+			]),
 			{
 				then: (outcome) => {
 					const record =
@@ -354,18 +340,18 @@
 				{#if wizard._tag === 'details'}
 					{#if me === null}
 						<Stack gap="lg">
-							{#if catalog?.error}
+							{#if catalog?.error || openings?.error}
 								<Alert.Root variant="destructive">
-									<Alert.Title>{catalog.error.message}</Alert.Title>
+									<Alert.Title>{(catalog?.error ?? openings?.error)?.message}</Alert.Title>
 								</Alert.Root>
-							{:else if catalog?.current === undefined}
+							{:else if catalog?.current === undefined || openings?.current === undefined}
 								<Surface tone="subtle" padding="md" radius="control" role="status" aria-busy="true">
 									<Inline gap="sm" align="center">
 										<Spinner />
 										<span class="text-sm text-muted-foreground">{t('component.loading')}</span>
 									</Inline>
 								</Surface>
-							{:else if catalog.current.services.rows.length > 0}
+							{:else if catalog.current.rows.length > 0}
 								<Stack gap="sm">
 									<h2 class="text-overline">{t('app.portal.browse_services')}</h2>
 									<Grid
@@ -374,7 +360,7 @@
 										{...serviceGroup.root_attrs()}
 										aria-label={t('app.portal.browse_services')}
 									>
-										{#each catalog.current.services.rows as item (item.id)}
+										{#each catalog.current.rows as item (item.id)}
 											{@const stats = openingSummary.get(item.id)}
 											{@const selected = service === item.id}
 											<Bound
@@ -430,11 +416,11 @@
 								<PhoneVerify {ctx} session={ctx.session} />
 							</Stack>
 						</Stack>
-					{:else if reads?.error}
+					{:else if failure}
 						<Alert.Root variant="destructive">
-							<Alert.Title>{reads.error.message}</Alert.Title>
+							<Alert.Title>{failure.message}</Alert.Title>
 						</Alert.Root>
-					{:else if answer === undefined}
+					{:else if customers?.current === undefined || services?.current === undefined || providers?.current === undefined}
 						<Surface tone="subtle" padding="md" radius="control" role="status" aria-busy="true">
 							<Inline gap="sm" align="center">
 								<Spinner />
@@ -460,7 +446,7 @@
 										value={service}
 										clearable
 										placeholder={t('app.booking.select_service')}
-										options={(answer.services?.rows ?? []).map((s) => ({
+										options={services.current.rows.map((s) => ({
 											value: s.id,
 											label: s.name
 										}))}
@@ -520,7 +506,7 @@
 										value={providerChoice.kind === 'preferred' ? providerChoice.provider : null}
 										clearable
 										placeholder={t('app.booking.no_preference')}
-										options={(answer.providers?.rows ?? []).map((p) => ({
+										options={providers.current.rows.map((p) => ({
 											value: p.id,
 											label: p.name
 										}))}

@@ -33,7 +33,7 @@ export default model('source_stock_commitments', {
 			}
 		}
 	},
-	outputs: { default: { fields: 'all', source: { fields: ['name'] } } },
+	queries: { default: { fields: 'all', source: { fields: ['name'] } } },
 	constraints: { one_per_source: { unique: ['source'], import_key: true } },
 	create: { fields: 'all' },
 	update: { fields: 'all' }

@@ -34,18 +34,18 @@ it.effect(
 				}
 			});
 			const admin = yield* t.as(t.admin);
-			const setup = yield* admin.act({
-				'sys_integration.create': [
+			const setup = yield* admin.transaction([
+				admin.create.sys_integration([
 					{ integration: 'whatsapp', name: 'Driver WhatsApp', owner: null }
-				],
-				'vehicles.create': [
+				]),
+				admin.create.vehicles([
 					{
 						registration_no: 'SYNPLATE77',
 						vehicle_name: 'Synthetic Van',
 						transponder_id: 'SYN-XPDR-077'
 					}
-				]
-			});
+				])
+			]);
 			const whatsapp = committed(setup).of('sys_integration').id;
 
 			yield* t.receive(whatsapp, {
@@ -77,8 +77,7 @@ it.effect(
 			expect(JSON.stringify(t.fakes.ai?.requests)).not.toContain('SYNPLATE77');
 
 			// ignored casual chatter raises no operational alerts
-			const ignoredAlerts = (yield* admin.query({ fleet_alerts: { fields: ['summary'] } }))
-				.fleet_alerts.rows;
+			const ignoredAlerts = (yield* admin.query.fleet_alerts({ name: 'row' })).rows;
 			expect(ignoredAlerts).toHaveLength(0);
 		}).pipe(Effect.scoped)
 );
@@ -116,18 +115,18 @@ it.effect(
 				}
 			});
 			const admin = yield* t.as(t.admin);
-			const setup = yield* admin.act({
-				'sys_integration.create': [
+			const setup = yield* admin.transaction([
+				admin.create.sys_integration([
 					{ integration: 'whatsapp', name: 'Driver WhatsApp', owner: null }
-				],
-				'drivers.create': [
+				]),
+				admin.create.drivers([
 					{
 						employee_code: 'SYN-D-UNMATCHED',
 						full_name: 'Rajesh Kumar',
 						phone: '+65 8111 2233'
 					}
-				]
-			});
+				])
+			]);
 			const whatsapp = committed(setup).of('sys_integration').id;
 			const driverId = committed(setup).of('drivers').id;
 
@@ -175,12 +174,10 @@ it.effect(
 				summary: Schema.String
 			});
 			const alertRows = Schema.decodeUnknownSync(Schema.Array(AlertRow))(
-				(yield* admin.query({
-					fleet_alerts: {
-						fields: ['alert_type', 'severity', 'status', 'driver_id', 'summary'],
-						order_by: { recorded_at: 'asc' }
-					}
-				})).fleet_alerts.rows
+				(yield* admin.query.fleet_alerts({
+					name: 'row',
+					order_by: { recorded_at: 'asc' }
+				})).rows
 			);
 			expect(alertRows).toHaveLength(3);
 			expect(alertRows.map((row) => row.alert_type).sort()).toEqual([
@@ -218,9 +215,9 @@ it.effect('reads every message of a burst, and raises one alert for all it canno
 			fakes: { ai: { cassette: { default: [] } } }
 		});
 		const admin = yield* t.as(t.admin);
-		const setup = yield* admin.act({
-			'sys_integration.create': [{ integration: 'whatsapp', name: 'Driver WhatsApp', owner: null }]
-		});
+		const setup = yield* admin.create.sys_integration([
+			{ integration: 'whatsapp', name: 'Driver WhatsApp', owner: null }
+		]);
 		const whatsapp = committed(setup).of('sys_integration').id;
 		const send = (id: string) =>
 			t.receive(whatsapp, {
@@ -232,9 +229,7 @@ it.effect('reads every message of a burst, and raises one alert for all it canno
 				attachments: []
 			});
 		const intakeAlerts = Effect.fnUntraced(function* () {
-			return (yield* admin.query({
-				fleet_alerts: { fields: ['alert_type', 'status', 'occurrence_count', 'summary'] }
-			})).fleet_alerts.rows;
+			return (yield* admin.query.fleet_alerts({ name: 'row' })).rows;
 		});
 
 		for (const id of ['syn-burst-1', 'syn-burst-2', 'syn-burst-3']) yield* send(id);
@@ -273,7 +268,7 @@ it.effect('reads every message of a burst, and raises one alert for all it canno
 			const target = Schema.decodeUnknownSync(
 				Schema.Struct({ id: id_of('fleet_alerts'), revision: Schema.Number })
 			)(row);
-			yield* admin.act({ 'fleet_alerts.update': [{ target, set: { status } }] });
+			yield* admin.update.fleet_alerts([{ target, set: { status } }]);
 		});
 		yield* settle('acknowledged');
 		yield* send('syn-burst-4');
@@ -304,22 +299,22 @@ it.effect("raises a driver's licence alert on the driver alone, once, never on s
 		const configAdmin = yield* t.as(
 			t.member(['fleet_read', 'fleet_operations', 'fleet_configuration'])
 		);
-		const setup = yield* configAdmin.act({
-			'drivers.create': [
+		const setup = yield* configAdmin.transaction([
+			configAdmin.create.drivers([
 				{
 					employee_code: 'SYN-D-LIC',
 					full_name: 'Synthetic Licence Holder',
 					license_expiry: PlainDate.make('2026-06-25')
 				}
-			],
-			'vehicles.create': [
+			]),
+			configAdmin.create.vehicles([
 				{
 					registration_no: 'SYNLIC01',
 					vehicle_name: 'Unassigned Lorry',
 					transponder_id: 'SYN-XPDR-LIC'
 				}
-			]
-		});
+			])
+		]);
 		const driverId = committed(setup).of('drivers').id;
 		yield* t.db.write({
 			text: `INSERT INTO sys_user (id, email, name, kind, admin, team) VALUES ('syn-desk', 'desk@fleet.test', 'Desk', 'staff', false, 'dispatch_test')`,
@@ -332,12 +327,10 @@ it.effect("raises a driver's licence alert on the driver alone, once, never on s
 			yield* t.run_due();
 		}
 
-		const alerts = (yield* dispatcher.query({
-			fleet_alerts: {
-				where: { alert_type: { eq: 'compliance_expiry' }, driver_id: { eq: driverId } },
-				fields: ['vehicle_id', 'driver_id']
-			}
-		})).fleet_alerts.rows;
+		const alerts = (yield* dispatcher.query.fleet_alerts({
+			name: 'row',
+			where: { alert_type: { eq: 'compliance_expiry' }, driver_id: { eq: driverId } }
+		})).rows;
 		expect(alerts).toHaveLength(1);
 		expect(alerts[0]?.['vehicle_id']).toBeNull();
 		// the dispatcher's notice opens the alert it is about
@@ -357,26 +350,22 @@ it.effect(
 			const configAdmin = yield* t.as(
 				t.member(['fleet_read', 'fleet_operations', 'fleet_configuration'])
 			);
-			const people = yield* configAdmin.act({
-				'drivers.create': [
-					{ employee_code: 'SYN-D-EARLY', full_name: 'Early Driver' },
-					{ employee_code: 'SYN-D-NOW', full_name: 'Current Driver' }
-				]
-			});
+			const people = yield* configAdmin.create.drivers([
+				{ employee_code: 'SYN-D-EARLY', full_name: 'Early Driver' },
+				{ employee_code: 'SYN-D-NOW', full_name: 'Current Driver' }
+			]);
 			if (people.kind !== 'committed') throw new Error('Drivers failed');
 			const earlyDriver = recordOf(people.records, 'drivers', 0).id;
 			const currentDriver = recordOf(people.records, 'drivers', 1).id;
 
-			const vehicle = yield* dispatcher.act({
-				'vehicles.create': [
-					{
-						registration_no: 'SYNSUM01',
-						vehicle_name: 'Summons Lorry',
-						transponder_id: 'SYN-XPDR-SUM',
-						driver_id: currentDriver
-					}
-				]
-			});
+			const vehicle = yield* dispatcher.create.vehicles([
+				{
+					registration_no: 'SYNSUM01',
+					vehicle_name: 'Summons Lorry',
+					transponder_id: 'SYN-XPDR-SUM',
+					driver_id: currentDriver
+				}
+			]);
 			const vehicleId = committed(vehicle).of('vehicles').id;
 
 			const leg = (driver: typeof earlyDriver, day: number) => ({
@@ -391,37 +380,31 @@ it.effect(
 				planned_arrival: Instant.unsafe(`2026-05-${String(day).padStart(2, '0')}T09:30:00.000Z`)
 			});
 			// the summons' route, then more later routes than a "latest N routes" read would hold
-			const routes = yield* dispatcher.act({
-				'routes.create': [
-					leg(earlyDriver, 1),
-					...Array.from({ length: 25 }, (_, i) => leg(currentDriver, i + 2))
-				]
-			});
+			const routes = yield* dispatcher.create.routes([
+				leg(earlyDriver, 1),
+				...Array.from({ length: 25 }, (_, i) => leg(currentDriver, i + 2))
+			]);
 			const summonsRoute = committed(routes).of('routes').id;
 
-			const summons = yield* dispatcher.act({
-				'vehicle_logs.create': [
-					{
+			const summons = yield* dispatcher.create.vehicle_logs([
+				{
+					kind: 'incident',
+					vehicle_id: vehicleId,
+					occurred_at: Instant.make('2026-05-01T08:45:00.000Z'),
+					summary: 'Late camera summons',
+					details: {
 						kind: 'incident',
-						vehicle_id: vehicleId,
-						occurred_at: Instant.make('2026-05-01T08:45:00.000Z'),
-						summary: 'Late camera summons',
-						details: {
-							kind: 'incident',
-							incident_type: 'traffic_summons',
-							reference_no: 'SYN-TP-1'
-						}
+						incident_type: 'traffic_summons',
+						reference_no: 'SYN-TP-1'
 					}
-				]
-			});
+				}
+			]);
 			if (summons.kind !== 'committed') throw new Error('Summons failed');
 
-			const logs = (yield* dispatcher.query({
-				vehicle_logs: {
-					where: { id: { eq: committed(summons).of('vehicle_logs').id } },
-					fields: ['driver_id', 'route_id']
-				}
-			})).vehicle_logs.rows;
+			const logs = (yield* dispatcher.query.vehicle_logs({
+				name: 'row',
+				where: { id: { eq: committed(summons).of('vehicle_logs').id } }
+			})).rows;
 			expect(logs[0]?.['driver_id']).toBe(earlyDriver);
 			expect(logs[0]?.['route_id']).toBe(summonsRoute);
 		}).pipe(Effect.scoped)
@@ -441,34 +424,30 @@ it.effect(
 				(rows) => rows[0]?.n
 			);
 			const serviceAlerts = Effect.map(
-				dispatcher.query({
-					fleet_alerts: {
-						where: { alert_type: { eq: 'maintenance_due' } },
-						fields: ['revision', 'vehicle_id', 'status', 'summary'],
-						order_by: { recorded_at: 'asc' }
-					}
+				dispatcher.query.fleet_alerts({
+					name: 'row',
+					where: { alert_type: { eq: 'maintenance_due' } },
+					order_by: { recorded_at: 'asc' }
 				}),
-				(answer) => answer.fleet_alerts.rows
+				(answer) => answer.rows
 			);
 			const move = Effect.fnUntraced(function* (
 				vehicle: { readonly id: Id<'vehicles'>; readonly revision: number },
 				set: { readonly odometer_km?: string; readonly next_service_km?: string }
 			) {
-				const moved = yield* dispatcher.act({ 'vehicles.update': [{ target: vehicle, set }] });
+				const moved = yield* dispatcher.update.vehicles([{ target: vehicle, set }]);
 				return committed(moved).of('vehicles');
 			});
 
-			const created = yield* dispatcher.act({
-				'vehicles.create': [
-					{
-						registration_no: 'SYNSVC01',
-						vehicle_name: 'Service Lorry',
-						transponder_id: 'SYN-XPDR-SVC',
-						odometer_km: '19000.0',
-						next_service_km: '20300.0'
-					}
-				]
-			});
+			const created = yield* dispatcher.create.vehicles([
+				{
+					registration_no: 'SYNSVC01',
+					vehicle_name: 'Service Lorry',
+					transponder_id: 'SYN-XPDR-SVC',
+					odometer_km: '19000.0',
+					next_service_km: '20300.0'
+				}
+			]);
 			let vehicle = committed(created).of('vehicles');
 			expect(yield* t.quiet('check_fleet_health')).toBe(true);
 
@@ -488,14 +467,12 @@ it.effect(
 			// serviced: the alert is resolved and the next service moves out of reach
 			const [open] = yield* serviceAlerts;
 			if (open === undefined) throw new Error('Expected the service alert');
-			const resolved = yield* dispatcher.act({
-				'fleet_alerts.update': [
-					{
-						target: { id: open.id, revision: open.revision },
-						set: { status: 'resolved' }
-					}
-				]
-			});
+			const resolved = yield* dispatcher.update.fleet_alerts([
+				{
+					target: { id: open.id, revision: open.revision },
+					set: { status: 'resolved' }
+				}
+			]);
 			if (resolved.kind !== 'committed') throw new Error('Resolve failed');
 			vehicle = yield* move(vehicle, { next_service_km: '34950.0' });
 			expect(yield* t.quiet('check_fleet_health')).toBe(true);

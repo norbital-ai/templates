@@ -28,11 +28,9 @@ it.layer(
 				const treasury = yield* t.as(t.member(['treasury']));
 				const purchasing = yield* t.as(t.member(['purchasing']));
 
-				const supplierRes = yield* treasury.act({
-					'business_partner.create': [
-						{ name: 'Synthetic Polymers Ltd', aliases: ['SynPoly'], role: 'supplier' }
-					]
-				});
+				const supplierRes = yield* treasury.create.business_partner([
+					{ name: 'Synthetic Polymers Ltd', aliases: ['SynPoly'], role: 'supplier' }
+				]);
 				const supplierId = supplierRes.records[0]?.id;
 				if (supplierId === undefined) throw new Error('Expected supplier.');
 
@@ -90,41 +88,30 @@ it.layer(
 				expect(goodRun[0]?.output.applied).toBe(true);
 				expect(goodRun[0]?.output.findings).toEqual([]);
 
-				const imported = yield* purchasing.query({
-					purchase_order: {
-						where: { po_number: { in: ['PO-BULK-001', 'PO-BULK-002'] } },
-						fields: [
-							'po_number',
-							'supplier',
-							'currency',
-							'lc_requested',
-							'payment_date',
-							'ship_to_country'
-						],
-						order_by: { po_number: 'asc' }
-					}
+				const imported = yield* purchasing.query.purchase_order({
+					name: 'row',
+					where: { po_number: { in: ['PO-BULK-001', 'PO-BULK-002'] } },
+					order_by: { po_number: 'asc' }
 				});
 				expect(imported).toMatchObject({
-					purchase_order: {
-						rows: [
-							{
-								po_number: 'PO-BULK-001',
-								supplier: supplierId,
-								currency: 'USD',
-								lc_requested: false,
-								payment_date: '2026-11-24',
-								ship_to_country: 'Vietnam'
-							},
-							{
-								po_number: 'PO-BULK-002',
-								supplier: supplierId,
-								currency: 'EUR',
-								lc_requested: true,
-								payment_date: '2026-11-27',
-								ship_to_country: 'Malaysia'
-							}
-						]
-					}
+					rows: [
+						{
+							po_number: 'PO-BULK-001',
+							supplier: supplierId,
+							currency: 'USD',
+							lc_requested: false,
+							payment_date: '2026-11-24',
+							ship_to_country: 'Vietnam'
+						},
+						{
+							po_number: 'PO-BULK-002',
+							supplier: supplierId,
+							currency: 'EUR',
+							lc_requested: true,
+							payment_date: '2026-11-27',
+							ship_to_country: 'Malaysia'
+						}
+					]
 				});
 
 				// Re-importing an existing PO number is refused cleanly

@@ -24,7 +24,11 @@ export default model('document_templates', {
 			states: { draft: { to: ['published'] }, published: {} }
 		}
 	},
-	outputs: { default: { fields: 'all' } },
+	queries: {
+		default: { fields: 'all' },
+		// which version of a case's layout comes next
+		versions: { fields: ['kind', 'locale', 'version'] }
+	},
 	indexes: { search: { text: ['title'] } },
 	create: {
 		fields: [
@@ -54,13 +58,11 @@ export default model('document_templates', {
 						field: 'version'
 					});
 			}
-			const { document_templates: existing } = yield* ctx.query({
-				document_templates: {
-					where: { kind: { in: changes.map(({ after }) => after.kind) } },
-					fields: ['kind', 'locale', 'version']
-				}
+			const existing = yield* ctx.query.document_templates({
+				name: 'versions',
+				where: { kind: { in: changes.map(({ after }) => after.kind) } }
 			});
-			const taken = existing.rows.map((row) => ({ ...row }));
+			const taken = existing.rows.map(({ kind, locale, version }) => ({ kind, locale, version }));
 			return changes.map(({ set, after }) => {
 				if (after.version) {
 					taken.push({ ...after, version: after.version });

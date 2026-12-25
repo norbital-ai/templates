@@ -28,12 +28,13 @@ export default model('suspicion_reviews', {
 		reviewed_at: { on: ['reviewed_at'] },
 		search: { text: ['reason'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			job_assignment_id: { fields: ['title'] },
 			evidence_id: { fields: ['source'] }
-		}
+		},
+		row: { fields: 'all' }
 	},
 	create: { fields: 'all' }
 });

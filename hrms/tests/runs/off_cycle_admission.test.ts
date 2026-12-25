@@ -3,7 +3,7 @@
 // bonuses.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { PlainDate, type ActInput } from '@norbital-ai/fuselage';
+import { PlainDate, type WriteInput } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
@@ -16,7 +16,6 @@ import {
 	current,
 	pack,
 	refusal,
-	storedQuery,
 	uuid,
 	withSecond,
 	workspace,
@@ -55,35 +54,33 @@ const seedOf = (to: string | null = null): Seed =>
 	);
 const enter = (t: Stage, item: string, quantity: number, on: string, employment_id = STINT) =>
 	Effect.flatMap(t.as(t.admin), (caller) =>
-		caller.act({
-			'adhoc_catalog_entry.create': [
-				{
-					employment_id,
-					catalog_code: item,
-					description: 'Correction',
-					quantity: String(quantity),
-					incurred_on: PlainDate.unsafe(on)
-				}
-			]
-		})
+		caller.create.adhoc_catalog_entry([
+			{
+				employment_id,
+				catalog_code: item,
+				description: 'Correction',
+				quantity: String(quantity),
+				incurred_on: PlainDate.unsafe(on)
+			}
+		])
 	);
 /** The open entry goes out in its own run, a draft worked out; answers its id. */
 const offCycle = (t: Stage, period: string) =>
 	Effect.gen(function* () {
-		const open = (yield* storedQuery(t, {
-			adhoc_catalog_entry: { where: { payroll_run_id: { is_null: true } }, limit: 1 }
-		})).adhoc_catalog_entry.rows[0];
+		const open = (yield* t.stored_query.adhoc_catalog_entry({
+			name: 'row',
+			where: { payroll_run_id: { is_null: true } },
+			limit: 1
+		})).rows[0];
 		assert.ok(open !== undefined);
-		const { records } = yield* (yield* t.as(t.admin)).act({
-			'payroll_run.create': [
-				{
-					entity_id: ENTITY,
-					period,
-					kind: 'OFF_CYCLE',
-					adhoc: [{ id: idOf('adhoc_catalog_entry', open.id), revision: open.revision }]
-				}
-			]
-		});
+		const { records } = yield* (yield* t.as(t.admin)).create.payroll_run([
+			{
+				entity_id: ENTITY,
+				period,
+				kind: 'OFF_CYCLE',
+				adhoc: [{ id: idOf('adhoc_catalog_entry', open.id), revision: open.revision }]
+			}
+		]);
 		yield* settled(t);
 		const [made] = records;
 		assert.ok(made !== undefined);
@@ -169,38 +166,36 @@ describe('an off-cycle run alone names whom and what it pays', () => {
 				yield* bonus(1000),
 				yield* bonus(2000, idOf('employment', uuid(906)))
 			];
-			const { records } = yield* (yield* t.as(t.admin)).act({
-				'payroll_run.create': [
-					{
-						entity_id: ENTITY,
-						kind: 'OFF_CYCLE',
-						people: [FIRST],
-						adhoc: yield* targets(t, first, second)
-					}
-				]
-			});
+			const { records } = yield* (yield* t.as(t.admin)).create.payroll_run([
+				{
+					entity_id: ENTITY,
+					kind: 'OFF_CYCLE',
+					people: [FIRST],
+					adhoc: yield* targets(t, first, second)
+				}
+			]);
 			yield* settled(t);
 			return { id: idOf('payroll_run', records[0]?.id), first, second };
 		});
 	const targets = (t: Stage, ...ids: readonly ReturnType<typeof idOf<'adhoc_catalog_entry'>>[]) =>
-		Effect.forEach(ids, (id) => current(t, 'adhoc_catalog_entry', id));
+		Effect.forEach(ids, (id) => current(t.stored_query.adhoc_catalog_entry, id));
 	const change = (
 		t: Stage,
 		id: ReturnType<typeof idOf<'payroll_run'>>,
-		set: ActInput<'payroll_run.update'>[number]['set']
+		set: WriteInput<'payroll_run.update'>[number]['set']
 	) =>
 		Effect.gen(function* () {
-			yield* (yield* t.as(t.admin)).act({
-				'payroll_run.update': [{ target: yield* current(t, 'payroll_run', id), set }]
-			});
+			yield* (yield* t.as(t.admin)).update.payroll_run([
+				{ target: yield* current(t.stored_query.payroll_run, id), set }
+			]);
 			// what it came to is no draft's any more: nobody closes it on what it named before
 			assert.equal(yield* stateOf(t, { id }), 'PREPARING');
 			yield* settled(t);
 		});
 	/** What each person of the run is paid of the bonus. */
 	const paid = (t: Stage, id: ReturnType<typeof idOf<'payroll_run'>>) =>
-		storedQuery(t, { payslip: { where: { payroll_run_id: { eq: id } }, limit: 10 } }).pipe(
-			Effect.map(({ payslip }) =>
+		t.stored_query.payslip({ name: 'row', where: { payroll_run_id: { eq: id } }, limit: 10 }).pipe(
+			Effect.map((payslip) =>
 				Object.fromEntries(
 					payslip.rows.map((slip): [Id, number] => [
 						slip.employee_id,
@@ -246,10 +241,21 @@ describe('an off-cycle run alone names whom and what it pays', () => {
 				assert.equal((yield* refusal(change(t, id, set))).key, 'errors.payroll_run_names');
 			yield* reopened(t, { id });
 			assert.deepEqual(yield* paid(t, id), once);
-			const got = yield* storedQuery(t, {
-				payroll_run: { where: { id: { eq: id } }, limit: 1 },
-				adhoc_catalog_entry: { where: { payroll_run_id: { eq: id } }, limit: 10 }
-			});
+			const got = yield* Effect.all(
+				{
+					payroll_run: t.stored_query.payroll_run({
+						name: 'row',
+						where: { id: { eq: id } },
+						limit: 1
+					}),
+					adhoc_catalog_entry: t.stored_query.adhoc_catalog_entry({
+						name: 'row',
+						where: { payroll_run_id: { eq: id } },
+						limit: 10
+					})
+				},
+				{ concurrency: 'unbounded' }
+			);
 			assert.equal(got.payroll_run.rows[0]?.state, 'DRAFT');
 			assert.deepEqual(got.payroll_run.rows[0].people, [FIRST]);
 			assert.equal(got.adhoc_catalog_entry.rows.length, 2);
@@ -258,11 +264,13 @@ describe('an off-cycle run alone names whom and what it pays', () => {
 			assert.deepEqual(yield* paid(t, id), { [FIRST]: 1000 });
 			yield* closed(t, { id });
 			assert.deepEqual(yield* paid(t, id), { [FIRST]: 1000 });
-			const free = yield* storedQuery(t, {
-				adhoc_catalog_entry: { where: { payroll_run_id: { is_null: true } }, limit: 10 }
+			const free = yield* t.stored_query.adhoc_catalog_entry({
+				name: 'row',
+				where: { payroll_run_id: { is_null: true } },
+				limit: 10
 			});
 			assert.deepEqual(
-				free.adhoc_catalog_entry.rows.map((entry) => entry.id),
+				free.rows.map((entry) => entry.id),
 				[second]
 			);
 		}).pipe(Effect.provide(workspace({ seed, now: JUNE })))
@@ -281,8 +289,10 @@ describe('a leaver with no further on-cycle run', () => {
 				yield* pay(t, '2026-05');
 				yield* enter(t, 'BONUS', 1000, '2026-05-25');
 				const { id } = yield* offCycle(t, '2026-05');
-				const { payslip } = yield* storedQuery(t, {
-					payslip: { where: { payroll_run_id: { eq: id } }, limit: 10 }
+				const payslip = yield* t.stored_query.payslip({
+					name: 'row',
+					where: { payroll_run_id: { eq: id } },
+					limit: 10
 				});
 				const { lines } = Schema.decodeUnknownSync(PayslipBreakdown)(payslip.rows[0]?.breakdown);
 				const line = (code: string) =>

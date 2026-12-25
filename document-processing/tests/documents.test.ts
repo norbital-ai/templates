@@ -143,14 +143,12 @@ layer(TestWorkspace.layer({ root, ports }), { excludeTestServices: true })('a do
 				box: { x: 0.1, y: 0.2, w: 0.3, h: 0.1 },
 				by: 'person' as const
 			};
-			yield* processor.act({
-				'documents.update': [
-					{
-						target: before,
-						set: { corrections: [{ path: 'claim.total', value: 130 }], places: [mark] }
-					}
-				]
-			});
+			yield* processor.update.documents([
+				{
+					target: before,
+					set: { corrections: [{ path: 'claim.total', value: 130 }], places: [mark] }
+				}
+			]);
 			// checked again at once, without the reader
 			expect(problems(yield* documentOf(processor, id))).toEqual({});
 
@@ -164,12 +162,10 @@ layer(TestWorkspace.layer({ root, ports }), { excludeTestServices: true })('a do
 			expect(after.places?.filter((place) => place.path === 'claim.total')).toHaveLength(1);
 
 			expect(
-				yield* processor
-					.act({
-						'documents.update': [
-							{ target: after, set: { corrections: [{ path: 'claim.total', value: 'a lot' }] } }
-						]
-					})
+				yield* processor.update
+					.documents([
+						{ target: after, set: { corrections: [{ path: 'claim.total', value: 'a lot' }] } }
+					])
 					.pipe(Effect.flip)
 			).toMatchObject({ _tag: 'ActRefused', field: 'corrections' });
 		})
@@ -182,9 +178,7 @@ layer(TestWorkspace.layer({ root, ports }), { excludeTestServices: true })('a do
 			const id = yield* added(t, processor, 'claim.pdf');
 			ai.asked.length = 0;
 			const file = yield* uploaded(processor, 'late.pdf');
-			yield* processor.act({
-				'source_files.create': [{ document_id: id, title: 'late.pdf', file }]
-			});
+			yield* processor.create.source_files([{ document_id: id, title: 'late.pdf', file }]);
 			yield* t.run_due();
 			expect(ai.asked).toHaveLength(1);
 			expect(ai.asked[0]?.files).toHaveLength(4);
@@ -203,49 +197,45 @@ layer(TestWorkspace.layer({ root, ports }), { excludeTestServices: true })('a do
 					})
 				);
 				const id = yield* added(t, processor, 'claim.pdf');
-				const approve = (target: { id: typeof id; revision: number }, review_note?: string) => ({
-					'documents.update': [
-						{
-							target,
-							set: {
-								status: 'approved' as const,
-								...(review_note === undefined ? {} : { review_note })
-							}
+				const approve = (target: { id: typeof id; revision: number }, review_note?: string) => [
+					{
+						target,
+						set: {
+							status: 'approved' as const,
+							...(review_note === undefined ? {} : { review_note })
 						}
-					]
-				});
+					}
+				];
 				const waiting = yield* documentOf(reviewer, id);
-				expect(yield* processor.act(approve(waiting)).pipe(Effect.flip)).toMatchObject({
-					_tag: 'ActRefused'
-				});
-				expect(yield* reviewer.act(approve(waiting)).pipe(Effect.flip)).toMatchObject({
+				expect(yield* processor.update.documents(approve(waiting)).pipe(Effect.flip)).toMatchObject(
+					{
+						_tag: 'ActRefused'
+					}
+				);
+				expect(yield* reviewer.update.documents(approve(waiting)).pipe(Effect.flip)).toMatchObject({
 					_tag: 'ActRefused',
 					field: 'review_note'
 				});
-				yield* reviewer.act(approve(waiting, 'The limit was raised.'));
+				yield* reviewer.update.documents(approve(waiting, 'The limit was raised.'));
 				const approved = yield* documentOf(reviewer, id);
 				expect(approved.status).toBe('approved');
 				expect(approved.reviewed_by).not.toBeNull();
 
 				expect(
-					yield* processor
-						.act({
-							'documents.update': [
-								{ target: approved, set: { corrections: [{ path: 'claim.total', value: 1 }] } }
-							]
-						})
+					yield* processor.update
+						.documents([
+							{ target: approved, set: { corrections: [{ path: 'claim.total', value: 1 }] } }
+						])
 						.pipe(Effect.flip)
 				).toMatchObject({ _tag: 'ActRefused' });
 				const file = yield* uploaded(processor, 'more.pdf');
 				expect(
-					yield* processor
-						.act({ 'source_files.create': [{ document_id: id, title: 'more.pdf', file }] })
+					yield* processor.create
+						.source_files([{ document_id: id, title: 'more.pdf', file }])
 						.pipe(Effect.flip)
 				).toMatchObject({ _tag: 'ActRefused', key: 'errors.document_closed' });
 
-				yield* reviewer.act({
-					'documents.update': [{ target: approved, set: { status: 'needs_review' } }]
-				});
+				yield* reviewer.update.documents([{ target: approved, set: { status: 'needs_review' } }]);
 				expect(yield* documentOf(reviewer, id)).toMatchObject({
 					status: 'needs_review',
 					reviewed_by: null
@@ -307,12 +297,10 @@ layer(TestWorkspace.layer({ root, ports }), { excludeTestServices: true })('a do
 			const { processor } = yield* people;
 			const file = yield* uploaded(processor, 'claim.pdf');
 			const create = (document_type_id: typeof CLAIM, files: readonly (typeof file)[]) =>
-				processor
-					.act({
-						'documents.create': [
-							{ document_type_id, sources: files.map((one) => ({ title: one.name, file: one })) }
-						]
-					})
+				processor.create
+					.documents([
+						{ document_type_id, sources: files.map((one) => ({ title: one.name, file: one })) }
+					])
 					.pipe(Effect.flip);
 			expect(yield* create(CLAIM, [])).toMatchObject({ key: 'errors.no_files' });
 			expect(yield* create(UNFINISHED, [file])).toMatchObject({ key: 'errors.type_unpublished' });
@@ -324,15 +312,18 @@ layer(TestWorkspace.layer({ root, ports }), { excludeTestServices: true })('a do
 			const { t, processor } = yield* people;
 			const configurator = yield* t.as(t.member(['configuration']));
 			const sections = [{ title: 'Note', fields: [{ title: 'Total', type: 'number' as const }] }];
-			const draft = { 'document_types.create': [{ key: 'note', name: 'Note', sections }] };
-			expect(yield* processor.act(draft).pipe(Effect.flip)).toMatchObject({ _tag: 'ActRefused' });
-			const type = yield* created(yield* configurator.act(draft), 'document_types');
+			const draft = [{ key: 'note', name: 'Note', sections }];
+			expect(yield* processor.create.document_types(draft).pipe(Effect.flip)).toMatchObject({
+				_tag: 'ActRefused'
+			});
+			const type = yield* created(
+				yield* configurator.create.document_types(draft),
+				'document_types'
+			);
 			const set = (more: object) =>
-				configurator.act({
-					'document_types.update': [
-						{ target: type, set: { status: 'published' as const, ...more } }
-					]
-				});
+				configurator.update.document_types([
+					{ target: type, set: { status: 'published' as const, ...more } }
+				]);
 			expect(
 				yield* set({ rules: [{ name: 'R', formula: 'nowhere > 1', severity: 'error' }] }).pipe(
 					Effect.flip
@@ -343,7 +334,7 @@ layer(TestWorkspace.layer({ root, ports }), { excludeTestServices: true })('a do
 					.kind
 			).toBe('committed');
 			expect(
-				yield* configurator.query({ documents: { limit: 1 } }).pipe(Effect.flip)
+				yield* configurator.query.documents({ name: 'default', limit: 1 }).pipe(Effect.flip)
 			).toBeDefined();
 		})
 	);
@@ -351,20 +342,11 @@ layer(TestWorkspace.layer({ root, ports }), { excludeTestServices: true })('a do
 	it.effect('is checked against entries imported from a sheet', () =>
 		Effect.gen(function* () {
 			const { t, admin } = yield* people;
-			const { lookup_tables } = yield* admin
-				.query({ lookup_tables: { where: { key: { eq: 'prices' } }, limit: 1 } })
-				.pipe(
-					Effect.flatMap(
-						Schema.decodeUnknownEffect(
-							Schema.Struct({
-								lookup_tables: Schema.Struct({
-									rows: Schema.Array(Schema.Struct({ id: id_of('lookup_tables') }))
-								})
-							})
-						)
-					)
-				);
-			const [table] = lookup_tables.rows;
+			const [table] = (yield* admin.query.lookup_tables({
+				name: 'default',
+				where: { key: { eq: 'prices' } },
+				limit: 1
+			})).rows;
 			if (table === undefined) throw new Error('no such table');
 			const load = Effect.fnUntraced(function* (csv: string) {
 				const upload = yield* admin.upload('lookup_entries.$import.entries', {

@@ -32,13 +32,11 @@ const Line = Schema.Struct({
 });
 const lines = Effect.fnUntraced(function* (t: Kit) {
 	const admin = yield* t.as(t.admin);
-	const page = yield* admin.query({
-		drawdown: {
-			fields: ['status', 'discrepancy_note', 'converted_from', 'product', 'revision'],
-			order_by: { created_at: 'asc' }
-		}
+	const page = yield* admin.query.drawdown({
+		name: 'row',
+		order_by: { created_at: 'asc' }
 	});
-	return Schema.decodeUnknownSync(Schema.Struct({ drawdown: rows(Line) }))(page).drawdown.rows;
+	return Schema.decodeUnknownSync(rows(Line))(page).rows;
 });
 /** A read's answer for one root, decoded to the fields an assertion uses. */
 const rows = <S extends Schema.Top>(row: S) => Schema.Struct({ rows: Schema.Array(row) });
@@ -62,38 +60,34 @@ it.layer(
 				const treasury = yield* t.as(t.member(['treasury'], { teams: ['treasury'] }));
 				const finance = yield* t.as(t.member(['finance']));
 				const bank = created(
-					(yield* treasury.act({ 'bank.create': [{ code: 'AAA', name: 'Bank A' }] })).records
+					(yield* treasury.create.bank([{ code: 'AAA', name: 'Bank A' }])).records
 				);
 				const facility = Schema.decodeUnknownSync(id_of('facility'))(
 					created(
-						(yield* treasury.act({
-							'facility.create': [
-								{
-									bank: Schema.decodeUnknownSync(id_of('bank'))(bank),
-									name: 'Bank A line',
-									limit: '5000000.00',
-									max_tenor_days: 150,
-									interest_rounding: 'down_to_cent'
-								}
-							]
-						})).records
+						(yield* treasury.create.facility([
+							{
+								bank: Schema.decodeUnknownSync(id_of('bank'))(bank),
+								name: 'Bank A line',
+								limit: '5000000.00',
+								max_tenor_days: 150,
+								interest_rounding: 'down_to_cent'
+							}
+						])).records
 					)
 				);
 				const refused = yield* Effect.exit(
-					finance.act({ 'drawdown.create': [{ status: 'active', amount: '1000.00' }] })
+					finance.create.drawdown([{ status: 'active', amount: '1000.00' }])
 				);
 				expect(Exit.isFailure(refused)).toBe(true);
 				const earmark = Schema.decodeUnknownSync(id_of('drawdown'))(
 					created(
-						(yield* finance.act({
-							'drawdown.create': [
-								{
-									status: 'earmarked',
-									amount: '100000.00',
-									expected_draw_date: PlainDate.make('2026-03-12')
-								}
-							]
-						})).records
+						(yield* finance.create.drawdown([
+							{
+								status: 'earmarked',
+								amount: '100000.00',
+								expected_draw_date: PlainDate.make('2026-03-12')
+							}
+						])).records
 					)
 				);
 				yield* treasury.run(
@@ -145,14 +139,12 @@ it.layer(
 					throw new Error('Expected Treasury approval for the settlement.');
 				yield* treasury.approvals.decide(settled.$approval.request_id, { decision: 'approve' });
 				const sealed = yield* Effect.exit(
-					treasury.act({
-						'drawdown.update': [
-							{
-								target: { id: earmark, revision: settled?.revision ?? 0 },
-								set: { amount: '1.00' }
-							}
-						]
-					})
+					treasury.update.drawdown([
+						{
+							target: { id: earmark, revision: settled?.revision ?? 0 },
+							set: { amount: '1.00' }
+						}
+					])
 				);
 				expect(Exit.isFailure(sealed)).toBe(true);
 			})
@@ -165,7 +157,7 @@ it.layer(
 			const purchasing = yield* t.as(t.member(['purchasing']));
 			const finance = yield* t.as(t.member(['finance']));
 			const supplier = created(
-				(yield* treasury.act({ 'business_partner.create': [{ name: 'Supplier Pay' }] })).records
+				(yield* treasury.create.business_partner([{ name: 'Supplier Pay' }])).records
 			);
 			const order = (payment_date: PlainDate) => ({
 				po_number: `PO-PAY-${payment_date}`,
@@ -178,31 +170,25 @@ it.layer(
 			expect(
 				Exit.isFailure(
 					yield* Effect.exit(
-						purchasing.act({ 'purchase_order.create': [order(PlainDate.make('2026-11-25'))] })
+						purchasing.create.purchase_order([order(PlainDate.make('2026-11-25'))])
 					)
 				)
 			).toBe(true);
 			const po = Schema.decodeUnknownSync(id_of('purchase_order'))(
 				created(
-					(yield* purchasing.act({
-						'purchase_order.create': [order(PlainDate.make('2026-11-24'))]
-					})).records
+					(yield* purchasing.create.purchase_order([order(PlainDate.make('2026-11-24'))])).records
 				)
 			);
 			const earmark = () => finance.run('drawdown_earmark_po', { po }, Schema.Unknown);
 			yield* earmark();
 			expect(
-				yield* finance.query({
-					po_financing: {
-						where: { purchase_order: { eq: po } },
-						fields: ['drawdown'],
-						drawdown: { fields: ['status', 'amount', 'currency'] }
-					}
+				yield* finance.query.po_financing({
+					name: 'default',
+					where: { purchase_order: { eq: po } },
+					omit: ['purchase_order']
 				})
 			).toMatchObject({
-				po_financing: {
-					rows: [{ drawdown: { status: 'earmarked', amount: '1500.00', currency: 'USD' } }]
-				}
+				rows: [{ drawdown: { status: 'earmarked', amount: '1500.00', currency: 'USD' } }]
 			});
 			// covered now; and a purchaser never earmarks
 			expect(yield* Effect.flip(earmark())).toBeInstanceOf(ActRefused);
@@ -220,52 +206,41 @@ it.layer(
 			const treasury = yield* t.as(t.member(['treasury']));
 			const purchasing = yield* t.as(t.member(['purchasing']));
 			const supplier = Schema.decodeUnknownSync(id_of('business_partner'))(
-				created(
-					(yield* treasury.act({ 'business_partner.create': [{ name: 'Supplier One' }] })).records
-				)
+				created((yield* treasury.create.business_partner([{ name: 'Supplier One' }])).records)
 			);
 			const po = Schema.decodeUnknownSync(id_of('purchase_order'))(
 				created(
-					(yield* purchasing.act({
-						'purchase_order.create': [
-							{
-								po_number: 'PO-1',
-								po_date: PlainDate.make('2026-03-01'),
-								supplier,
-								lc_requested: true,
-								lines: [{ item: 'Grade A', quantity: '1000', amount: '50000' }]
-							}
-						]
-					})).records
+					(yield* purchasing.create.purchase_order([
+						{
+							po_number: 'PO-1',
+							po_date: PlainDate.make('2026-03-01'),
+							supplier,
+							lc_requested: true,
+							lines: [{ item: 'Grade A', quantity: '1000', amount: '50000' }]
+						}
+					])).records
 				)
 			);
 			const lc = Schema.decodeUnknownSync(id_of('drawdown'))(
 				created(
-					(yield* treasury.act({
-						'drawdown.create': [
-							{
-								product: 'lc',
-								status: 'active',
-								bank_reference: 'LC-9',
-								amount: '50000.00',
-								supplier,
-								due_date: PlainDate.make('2026-03-20')
-							}
-						]
-					})).records
+					(yield* treasury.create.drawdown([
+						{
+							product: 'lc',
+							status: 'active',
+							bank_reference: 'LC-9',
+							amount: '50000.00',
+							supplier,
+							due_date: PlainDate.make('2026-03-20')
+						}
+					])).records
 				)
 			);
-			yield* treasury.act({ 'po_financing.create': [{ purchase_order: po, drawdown: lc }] });
-			const linked = yield* treasury.query({
-				purchase_order: {
-					where: { id: { eq: po } },
-					fields: [],
-					financings: { fields: ['drawdown'] }
-				}
+			yield* treasury.create.po_financing([{ purchase_order: po, drawdown: lc }]);
+			const linked = yield* treasury.query.purchase_order({
+				name: 'default',
+				where: { id: { eq: po } }
 			});
-			expect(linked).toMatchObject({
-				purchase_order: { rows: [{ financings: [{ drawdown: lc }] }] }
-			});
+			expect(linked).toMatchObject({ rows: [{ financings: [{ drawdown: { id: lc } }] }] });
 
 			yield* treasury.run(
 				'drawdown_close_bill',
@@ -287,12 +262,13 @@ it.layer(
 			const loan = after.find((l) => l.converted_from === lc);
 			expect(bill?.status).toBe('settled');
 			expect(loan).toMatchObject({ status: 'active', product: 'if' });
-			const links = yield* treasury.query({
-				po_financing: { where: { purchase_order: { eq: po } }, fields: ['drawdown'] }
+			const links = yield* treasury.query.po_financing({
+				name: 'row',
+				where: { purchase_order: { eq: po } }
 			});
-			const linkRows = Schema.decodeUnknownSync(
-				Schema.Struct({ po_financing: rows(Schema.Struct({ drawdown: Schema.String })) })
-			)(links).po_financing.rows;
+			const linkRows = Schema.decodeUnknownSync(rows(Schema.Struct({ drawdown: Schema.String })))(
+				links
+			).rows;
 			expect(linkRows.map((r) => r.drawdown)).toContain(loan?.id);
 		})
 	);
@@ -302,31 +278,27 @@ it.layer(
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
 			const treasury = yield* t.as(t.member(['treasury']));
-			const saved = (yield* admin.act({
-				'month_end.create': [
-					{
-						month: PlainDate.make('2026-01-01'),
-						source: 'excel',
-						is_locked: true,
-						bank_borrowings: '100'
-					}
-				]
-			})).records[0];
+			const saved = (yield* admin.create.month_end([
+				{
+					month: PlainDate.make('2026-01-01'),
+					source: 'excel',
+					is_locked: true,
+					bank_borrowings: '100'
+				}
+			])).records[0];
 			if (saved === undefined) throw new Error('Expected historical report.');
 			expect(
 				Exit.isFailure(
 					yield* Effect.exit(
-						admin.act({
-							'month_end.update': [
-								{
-									target: {
-										id: Schema.decodeUnknownSync(id_of('month_end'))(saved.id),
-										revision: saved.revision
-									},
-									set: { is_locked: false }
-								}
-							]
-						})
+						admin.update.month_end([
+							{
+								target: {
+									id: Schema.decodeUnknownSync(id_of('month_end'))(saved.id),
+									revision: saved.revision
+								},
+								set: { is_locked: false }
+							}
+						])
 					)
 				)
 			).toBe(true);
@@ -350,15 +322,11 @@ it.layer(
 				)
 			).toBe(true);
 			expect(
-				yield* treasury.query({
-					month_end: {
-						where: { month: { eq: '2026-01-01' } },
-						fields: ['source', 'is_locked', 'bank_borrowings']
-					}
+				yield* treasury.query.month_end({
+					name: 'row',
+					where: { month: { eq: '2026-01-01' } }
 				})
-			).toMatchObject({
-				month_end: { rows: [{ source: 'excel', is_locked: true, bank_borrowings: '100' }] }
-			});
+			).toMatchObject({ rows: [{ source: 'excel', is_locked: true, bank_borrowings: '100' }] });
 		})
 	);
 
@@ -366,49 +334,42 @@ it.layer(
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const treasury = yield* t.as(t.member(['treasury']));
-			const created = yield* treasury.act({
-				'drawdown.create': [
-					{
-						bank_reference: 'M-1',
-						amount: '360000.00',
-						interest_rate_pct: '10',
-						rate_source: 'manual',
-						start_date: PlainDate.make('2026-02-01'),
-						due_date: PlainDate.make('2026-04-02')
-					}
-				]
-			});
+			const created = yield* treasury.create.drawdown([
+				{
+					bank_reference: 'M-1',
+					amount: '360000.00',
+					interest_rate_pct: '10',
+					rate_source: 'manual',
+					start_date: PlainDate.make('2026-02-01'),
+					due_date: PlainDate.make('2026-04-02')
+				}
+			]);
 			yield* treasury.run(
 				'month_end_lock',
 				{ month: PlainDate.make('2026-02-01') },
 				Schema.Unknown
 			);
-			const read = yield* treasury.query({
-				month_end: {
-					where: { month: { eq: '2026-02-01' } },
-					fields: ['is_locked', 'accrued_interest', 'bank_borrowings', 'revision'],
-					lines: { fields: ['accrued_days', 'accrued_interest'] }
-				}
+			const read = yield* treasury.query.month_end({
+				name: 'default',
+				where: { month: { eq: '2026-02-01' } }
 			});
 			const month = Schema.decodeUnknownSync(
-				Schema.Struct({
-					month_end: rows(
-						Schema.Struct({
-							id: Schema.String,
-							revision: Schema.Number,
-							is_locked: Schema.Boolean,
-							accrued_interest: Schema.NullOr(Schema.String),
-							bank_borrowings: Schema.NullOr(Schema.String),
-							lines: Schema.Array(
-								Schema.Struct({
-									accrued_days: Schema.NullOr(Schema.Number),
-									accrued_interest: Schema.NullOr(Schema.String)
-								})
-							)
-						})
-					)
-				})
-			)(read).month_end.rows[0];
+				rows(
+					Schema.Struct({
+						id: Schema.String,
+						revision: Schema.Number,
+						is_locked: Schema.Boolean,
+						accrued_interest: Schema.NullOr(Schema.String),
+						bank_borrowings: Schema.NullOr(Schema.String),
+						lines: Schema.Array(
+							Schema.Struct({
+								accrued_days: Schema.NullOr(Schema.Number),
+								accrued_interest: Schema.NullOr(Schema.String)
+							})
+						)
+					})
+				)
+			)(read).rows[0];
 			// 360000 × 10% × 28 / 360 = 2800.00
 			expect(month).toMatchObject({
 				is_locked: true,
@@ -418,32 +379,28 @@ it.layer(
 			expect(month?.lines).toMatchObject([{ accrued_days: 28, accrued_interest: '2800' }]);
 			if (month === undefined) throw new Error('Expected the locked month.');
 			const frozen = yield* Effect.exit(
-				treasury.act({
-					'month_end.update': [
-						{
-							target: {
-								id: Schema.decodeUnknownSync(id_of('month_end'))(month.id),
-								revision: month.revision
-							},
-							set: { accrued_interest: '1' }
-						}
-					]
-				})
+				treasury.update.month_end([
+					{
+						target: {
+							id: Schema.decodeUnknownSync(id_of('month_end'))(month.id),
+							revision: month.revision
+						},
+						set: { accrued_interest: '1' }
+					}
+				])
 			);
 			expect(Exit.isFailure(frozen)).toBe(true);
 			const source = created.records[0];
 			if (source === undefined) throw new Error('Expected the source financing.');
-			yield* treasury.act({
-				'drawdown.update': [
-					{
-						target: {
-							id: Schema.decodeUnknownSync(id_of('drawdown'))(source.id),
-							revision: source.revision
-						},
-						set: { amount: '720000' }
-					}
-				]
-			});
+			yield* treasury.update.drawdown([
+				{
+					target: {
+						id: Schema.decodeUnknownSync(id_of('drawdown'))(source.id),
+						revision: source.revision
+					},
+					set: { amount: '720000' }
+				}
+			]);
 			const exported = Effect.fnUntraced(function* () {
 				const started = yield* treasury.sync_control('month_end_line', 'sheet', {
 					mode: 'export',
@@ -505,58 +462,49 @@ it.live(
 			const t = yield* TestWorkspace;
 			const treasury = yield* t.as(t.member(['treasury']));
 			const admin = yield* t.as(t.admin);
-			const bank = (yield* treasury.act({
-				'bank.create': [{ code: 'LEDGER', name: 'Ledger bank' }]
-			})).records[0];
+			const bank = (yield* treasury.create.bank([{ code: 'LEDGER', name: 'Ledger bank' }]))
+				.records[0];
 			if (bank === undefined) throw new Error('Expected bank.');
-			const facility = (yield* treasury.act({
-				'facility.create': [
-					{
-						bank: Schema.decodeUnknownSync(id_of('bank'))(bank.id),
-						name: 'Ledger facility',
-						limit: '1000000'
-					}
-				]
-			})).records[0];
+			const facility = (yield* treasury.create.facility([
+				{
+					bank: Schema.decodeUnknownSync(id_of('bank'))(bank.id),
+					name: 'Ledger facility',
+					limit: '1000000'
+				}
+			])).records[0];
 			if (facility === undefined) throw new Error('Expected facility.');
-			const rate = (yield* treasury.act({
-				'fx_rate.create': [
-					{ currency: 'EUR', rate_date: PlainDate.make('2026-02-28'), usd_per_unit: '0.5' }
-				]
-			})).records[0];
+			const rate = (yield* treasury.create.fx_rate([
+				{ currency: 'EUR', rate_date: PlainDate.make('2026-02-28'), usd_per_unit: '0.5' }
+			])).records[0];
 			if (rate === undefined) throw new Error('Expected FX rate.');
-			const source = (yield* treasury.act({
-				'drawdown.create': [
-					{
-						facility: Schema.decodeUnknownSync(id_of('facility'))(facility.id),
-						bank_reference: 'LEDGER-1',
-						currency: 'EUR',
-						amount: '360000',
-						fx_rate_to_usd: '0.5',
-						start_date: PlainDate.make('2026-02-01'),
-						due_date: PlainDate.make('2026-04-02'),
-						interest_rate_pct: '10',
-						rate_source: 'manual',
-						charges: [{ charge_type: 'cable', stage: 'drawdown', amount: '20' }]
-					}
-				]
-			})).records[0];
+			const source = (yield* treasury.create.drawdown([
+				{
+					facility: Schema.decodeUnknownSync(id_of('facility'))(facility.id),
+					bank_reference: 'LEDGER-1',
+					currency: 'EUR',
+					amount: '360000',
+					fx_rate_to_usd: '0.5',
+					start_date: PlainDate.make('2026-02-01'),
+					due_date: PlainDate.make('2026-04-02'),
+					interest_rate_pct: '10',
+					rate_source: 'manual',
+					charges: [{ charge_type: 'cable', stage: 'drawdown', amount: '20' }]
+				}
+			])).records[0];
 			if (source === undefined) throw new Error('Expected financing.');
 			// An administrator cannot bypass the calculated closing run with invented figures.
 			expect(
 				Exit.isFailure(
 					yield* Effect.exit(
-						admin.act({
-							'month_end.create': [
-								{
-									month: PlainDate.make('2026-02-15'),
-									is_locked: true,
-									credit_line: '1',
-									bank_borrowings: '1',
-									lines: [{ bank_code: 'INVENTED', amount: '1' }]
-								}
-							]
-						})
+						admin.create.month_end([
+							{
+								month: PlainDate.make('2026-02-15'),
+								is_locked: true,
+								credit_line: '1',
+								bank_borrowings: '1',
+								lines: [{ bank_code: 'INVENTED', amount: '1' }]
+							}
+						])
 					)
 				)
 			).toBe(true);
@@ -566,64 +514,55 @@ it.live(
 				Schema.Unknown
 			);
 			const snapshot = () =>
-				treasury.query({
-					month_end: {
-						where: { month: { eq: '2026-02-01' } },
-						fields: ['revision', 'credit_line', 'bank_borrowings', 'accrued_interest'],
-						lines: { fields: ['revision', 'amount', 'fx_rate_to_usd', 'charges'] }
-					}
+				treasury.query.month_end({
+					name: 'default',
+					where: { month: { eq: '2026-02-01' } }
 				});
 			const frozen = yield* snapshot();
 			expect(frozen).toMatchObject({
-				month_end: {
-					rows: [
-						{
-							credit_line: '1000000',
-							bank_borrowings: '180000',
-							accrued_interest: '1400',
-							lines: [{ amount: '360000', fx_rate_to_usd: '0.5', charges: '20' }]
-						}
-					]
-				}
+				rows: [
+					{
+						credit_line: '1000000',
+						bank_borrowings: '180000',
+						accrued_interest: '1400',
+						lines: [{ amount: '360000', fx_rate_to_usd: '0.5', charges: '20' }]
+					}
+				]
 			});
 			const report = Schema.decodeUnknownSync(
-				Schema.Struct({
-					month_end: rows(
-						Schema.Struct({
-							id: id_of('month_end'),
-							revision: Schema.Number,
-							lines: Schema.Array(
-								Schema.Struct({ id: id_of('month_end_line'), revision: Schema.Number })
-							)
-						})
-					)
-				})
-			)(frozen).month_end.rows[0];
+				rows(
+					Schema.Struct({
+						id: id_of('month_end'),
+						revision: Schema.Number,
+						lines: Schema.Array(
+							Schema.Struct({ id: id_of('month_end_line'), revision: Schema.Number })
+						)
+					})
+				)
+			)(frozen).rows[0];
 			if (report === undefined || report.lines[0] === undefined)
 				throw new Error('Expected ledger detail.');
 			expect(
 				Exit.isFailure(
 					yield* Effect.exit(
-						admin.act({ 'month_end.update': [{ target: report, set: { bank_borrowings: '1' } }] })
+						admin.update.month_end([{ target: report, set: { bank_borrowings: '1' } }])
 					)
 				)
 			).toBe(true);
 			expect(
 				Exit.isFailure(
 					yield* Effect.exit(
-						admin.act({
-							'month_end.update': [
-								{
-									target: report,
-									set: { lines: { update: [{ target: report.lines[0], set: { amount: '1' } }] } }
-								}
-							]
-						})
+						admin.update.month_end([
+							{
+								target: report,
+								set: { lines: { update: [{ target: report.lines[0], set: { amount: '1' } }] } }
+							}
+						])
 					)
 				)
 			).toBe(true);
-			yield* treasury.act({
-				'facility.update': [
+			yield* treasury.transaction([
+				treasury.update.facility([
 					{
 						target: {
 							id: Schema.decodeUnknownSync(id_of('facility'))(facility.id),
@@ -631,8 +570,8 @@ it.live(
 						},
 						set: { limit: '2000000' }
 					}
-				],
-				'fx_rate.update': [
+				]),
+				treasury.update.fx_rate([
 					{
 						target: {
 							id: Schema.decodeUnknownSync(id_of('fx_rate'))(rate.id),
@@ -640,8 +579,8 @@ it.live(
 						},
 						set: { usd_per_unit: '0.75' }
 					}
-				],
-				'drawdown.update': [
+				]),
+				treasury.update.drawdown([
 					{
 						target: {
 							id: Schema.decodeUnknownSync(id_of('drawdown'))(source.id),
@@ -654,32 +593,29 @@ it.live(
 							}
 						}
 					}
-				]
-			});
+				])
+			]);
 			expect(yield* snapshot()).toEqual(frozen);
 			expect(
 				Exit.isFailure(
 					yield* Effect.exit(
-						admin.act({ 'month_end.update': [{ target: report, set: { is_locked: false } }] })
+						admin.update.month_end([{ target: report, set: { is_locked: false } }])
 					)
 				)
 			).toBe(true);
 
 			yield* treasury.run('month_end_unlock', { report: [report.id] }, Schema.Unknown);
-			const unlocked = yield* treasury.query({
-				month_end: { where: { id: { eq: report.id } }, fields: ['revision'] }
+			const unlocked = yield* treasury.query.month_end({
+				name: 'row',
+				where: { id: { eq: report.id } }
 			});
 			const target = Schema.decodeUnknownSync(
-				Schema.Struct({
-					month_end: rows(Schema.Struct({ id: id_of('month_end'), revision: Schema.Number }))
-				})
-			)(unlocked).month_end.rows[0];
+				rows(Schema.Struct({ id: id_of('month_end'), revision: Schema.Number }))
+			)(unlocked).rows[0];
 			if (target === undefined) throw new Error('Expected reopened report.');
 			expect(
 				Exit.isFailure(
-					yield* Effect.exit(
-						admin.act({ 'month_end.update': [{ target, set: { bank_borrowings: '1' } }] })
-					)
+					yield* Effect.exit(admin.update.month_end([{ target, set: { bank_borrowings: '1' } }]))
 				)
 			).toBe(true);
 
@@ -689,16 +625,14 @@ it.live(
 				Schema.Unknown
 			);
 			expect(yield* snapshot()).toMatchObject({
-				month_end: {
-					rows: [
-						{
-							credit_line: '2000000',
-							bank_borrowings: '540000',
-							accrued_interest: '4200',
-							lines: [{ amount: '720000', fx_rate_to_usd: '0.75', charges: '100' }]
-						}
-					]
-				}
+				rows: [
+					{
+						credit_line: '2000000',
+						bank_borrowings: '540000',
+						accrued_interest: '4200',
+						lines: [{ amount: '720000', fx_rate_to_usd: '0.75', charges: '100' }]
+					}
+				]
 			});
 		}).pipe(
 			Effect.provide(
@@ -716,33 +650,36 @@ it.live('closing reads all source pages and replaces all previous snapshot pages
 	Effect.gen(function* () {
 		const t = yield* TestWorkspace;
 		const treasury = yield* t.as(t.member(['treasury']));
-		const bank = (yield* treasury.act({
-			'bank.create': [{ code: 'PAGES', name: 'Pagination bank' }]
-		})).records[0];
+		const bank = (yield* treasury.create.bank([{ code: 'PAGES', name: 'Pagination bank' }]))
+			.records[0];
 		if (bank === undefined) throw new Error('Expected bank.');
-		const facility = (yield* treasury.act({
-			'facility.create': [
-				{
-					bank: Schema.decodeUnknownSync(id_of('bank'))(bank.id),
-					name: 'Pagination facility',
-					limit: '1000'
-				}
-			]
-		})).records[0];
+		const facility = (yield* treasury.create.facility([
+			{
+				bank: Schema.decodeUnknownSync(id_of('bank'))(bank.id),
+				name: 'Pagination facility',
+				limit: '1000'
+			}
+		])).records[0];
 		if (facility === undefined) throw new Error('Expected facility.');
-		yield* treasury.act({
-			'drawdown.create': Array.from({ length: 501 }, () => ({
+		yield* treasury.create.drawdown(
+			Array.from({ length: 501 }, () => ({
 				facility: Schema.decodeUnknownSync(id_of('facility'))(facility.id),
 				amount: '1',
 				start_date: PlainDate.make('2026-02-01'),
 				due_date: PlainDate.make('2026-04-02')
 			}))
-		});
+		);
 		const report = () =>
-			treasury.query({
-				month_end: { fields: ['revision', 'bank_borrowings'] },
-				month_end_line: { aggregate: { count: true } }
-			});
+			Effect.all(
+				{
+					month_end: treasury.query.month_end({ name: 'row' }),
+					month_end_line: treasury.query.month_end_line({
+						name: 'default',
+						aggregate: { count: true }
+					})
+				},
+				{ concurrency: 'unbounded' }
+			);
 		yield* treasury.run('month_end_lock', { month: PlainDate.make('2026-02-01') }, Schema.Unknown);
 		const frozen = yield* report();
 		expect(frozen).toMatchObject({

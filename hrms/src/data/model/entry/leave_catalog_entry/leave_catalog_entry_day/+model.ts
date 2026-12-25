@@ -15,7 +15,7 @@ export default model('leave_catalog_entry_day', {
 		part: { kind: 'enum', values: ['AM', 'PM'] }
 	},
 	constraints: { slot: { unique: ['leave_entry_id', 'incurred_on', 'part'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			// a person's leave days are found through the entry and its stint
@@ -23,7 +23,8 @@ export default model('leave_catalog_entry_day', {
 				fields: ['id', 'employment_id', 'catalog_code', 'payroll_run_id'],
 				employment_id: { fields: ['employee_id'] }
 			}
-		}
+		},
+		row: { fields: 'all' }
 	},
 	// a slot arrives and leaves through its leave, whose write checks the balance and posts to the ledger: no policy
 	// grants these directly

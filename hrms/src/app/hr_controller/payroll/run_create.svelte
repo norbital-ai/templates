@@ -5,7 +5,7 @@
 	 * them, and the open ad hoc entries picked, and no salary.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import type { ActInput, Id } from '@norbital-ai/fuselage';
+	import type { WriteInput, Id } from '@norbital-ai/fuselage';
 	import {
 		Button,
 		Combobox,
@@ -30,18 +30,18 @@
 	}: { ctx: PageContext; companyId: Id<'entity'>; open?: boolean } = $props();
 
 	const today = ctx.clock().today;
-	const known = $derived(
-		ctx.query({
-			pay_group: {
-				where: { entity_id: { eq: companyId } },
-				fields: ['name', 'payment_schedule'],
-				order_by: { name: 'asc' },
-				limit: 100
-			},
-			entity: { where: { id: { eq: companyId } }, fields: ['settings_code'], limit: 1 }
+	const payGroups = $derived(
+		ctx.query.pay_group({
+			name: 'row',
+			where: { entity_id: { eq: companyId } },
+			order_by: { name: 'asc' },
+			limit: 100
 		})
 	);
-	const code = $derived(known?.current?.entity.rows[0]?.settings_code);
+	const entity = $derived(
+		ctx.query.entity({ name: 'self_service', where: { id: { eq: companyId } }, limit: 1 })
+	);
+	const code = $derived(entity.current?.rows[0]?.settings_code);
 	const laws = pageLaws(ctx, () => (code === undefined ? [] : [code]));
 	// the ad hoc rows of the company's law today that an off-cycle run may pay, each with its description
 	const offCycleCodes = $derived(
@@ -55,7 +55,7 @@
 		)
 	);
 	// the run is for one pay group: the company's only one is chosen for HR, several are a choice
-	const groups = $derived(known?.current?.pay_group.rows ?? []);
+	const groups = $derived(payGroups.current?.rows ?? []);
 	let chosen = $state<Id<'pay_group'> | null>(null);
 	const group = $derived(
 		groups.find((row) => row.id === chosen) ?? (groups.length === 1 ? groups[0] : undefined)
@@ -66,16 +66,14 @@
 	const runs = $derived(
 		group === undefined
 			? null
-			: ctx.query({
-					payroll_run: {
-						where: { pay_group_id: { eq: group.id }, kind: { eq: 'ON_CYCLE' } },
-						fields: ['period', 'state'],
-						order_by: { period: 'desc' },
-						limit: 1000
-					}
+			: ctx.query.payroll_run({
+					name: 'payroll',
+					where: { pay_group_id: { eq: group.id }, kind: { eq: 'ON_CYCLE' } },
+					order_by: { period: 'desc' },
+					limit: 1000
 				})
 	);
-	const taken = $derived(runs?.current?.payroll_run.rows);
+	const taken = $derived(runs?.current?.rows);
 	const cycles = $derived.by(() => {
 		if (taken === undefined) return [];
 		const closed = taken.find((run) => run.state === 'CLOSED')?.period ?? '';
@@ -105,32 +103,35 @@
 	// everyone the group has paid under its terms, and the open ad hoc entries an off-cycle run may pay
 	const listed = $derived(
 		open && group !== undefined
-			? ctx.query({
-					employment: {
-						where: {
-							entity_id: { eq: companyId },
-							terms: { some: { pay_group_id: { eq: group.id } } }
-						},
-						fields: ['employee_number', 'employee_id'],
-						order_by: { employee_number: 'asc' },
-						limit: 10000,
-						employee_id: { fields: ['name'] }
+			? ctx.query.employment({
+					name: 'names',
+					where: {
+						entity_id: { eq: companyId },
+						terms: { some: { pay_group_id: { eq: group.id } } }
 					},
-					adhoc_catalog_entry: {
-						where: {
-							employment_id: { is: { entity_id: { eq: companyId } } },
-							payroll_run_id: { is_null: true },
-							catalog_code: { in: [...offCycleCodes.keys()] }
-						},
-						fields: ['catalog_code', 'employment_id', 'revision'],
-						limit: 10000
-					}
+					omit: ['entity_id', 'terms'],
+					order_by: { employee_number: 'asc' },
+					limit: 10000
+				})
+			: null
+	);
+	const unpaid = $derived(
+		open && group !== undefined
+			? ctx.query.adhoc_catalog_entry({
+					name: 'open',
+					where: {
+						employment_id: { is: { entity_id: { eq: companyId } } },
+						payroll_run_id: { is_null: true },
+						catalog_code: { in: [...offCycleCodes.keys()] }
+					},
+					omit: ['payroll_run_id'],
+					limit: 10000
 				})
 			: null
 	);
 	let who = $state<string[]>([]);
 	let what = $state<string[]>([]);
-	const stints = $derived(listed?.current?.employment.rows ?? []);
+	const stints = $derived(listed?.current?.rows ?? []);
 	// a person once, however many stints they had here
 	const people = $derived(
 		[...Map.groupBy(stints, (stint) => stint.employee_id?.id)].flatMap(([id, theirs]) =>
@@ -146,9 +147,9 @@
 	);
 	const named = $derived(people.flatMap(({ value }) => (who.includes(value) ? [value] : [])));
 	const entries = $derived(
-		(listed?.current?.adhoc_catalog_entry.rows ?? []).filter((row) =>
+		(unpaid?.current?.rows ?? []).filter((row) =>
 			stints.some(
-				(stint) => stint.id === row.employment_id && who.includes(stint.employee_id?.id ?? '')
+				(stint) => stint.id === row.employment_id?.id && who.includes(stint.employee_id?.id ?? '')
 			)
 		)
 	);
@@ -162,8 +163,8 @@
 
 	const creation = use_act(ctx);
 	const saving = $derived(creation.pending);
-	const create = (row: ActInput<'payroll_run.create'>[number]) =>
-		creation.run(ctx.act({ 'payroll_run.create': [row] }), {
+	const create = (row: WriteInput<'payroll_run.create'>[number]) =>
+		creation.run(ctx.create.payroll_run([row]), {
 			then: (outcome) => {
 				if (outcome.kind !== 'committed') return;
 				open = false;

@@ -90,11 +90,18 @@ it.live('every Kingdee-updated header and line field appears in Trade Operations
 		yield* t.pull('orders');
 		yield* t.pull('order_lines');
 
-		const { orders, order_lines, products } = yield* as.query({
-			orders: { where: { id: { eq: sale.order } }, limit: 1 },
-			order_lines: { where: { order: { eq: sale.order } } },
-			products: { where: { external_code: { eq: '302' } }, limit: 1 }
-		});
+		const { orders, order_lines, products } = yield* Effect.all(
+			{
+				orders: as.query.orders({ name: 'row', where: { id: { eq: sale.order } }, limit: 1 }),
+				order_lines: as.query.order_lines({ name: 'row', where: { order: { eq: sale.order } } }),
+				products: as.query.products({
+					name: 'row',
+					where: { external_code: { eq: '302' } },
+					limit: 1
+				})
+			},
+			{ concurrency: 'unbounded' }
+		);
 		const secondProduct = products.rows[0]?.id;
 		expect(secondProduct).toBeTruthy();
 		expect(orders.rows[0]).toMatchObject({
@@ -147,14 +154,12 @@ it.live('price, discount and tax amend Kingdee while atomic line replacement is 
 
 		// 1. Update quantity, unit_price, discount_pct and tax_rate on existing line (effective price = 9)
 		committed(
-			yield* as.act({
-				'order_lines.update': [
-					{
-						target: yield* t.target('order_lines', sale.line),
-						set: { quantity: '5', unit_price: '10', discount_pct: '10', tax_rate: '6' }
-					}
-				]
-			})
+			yield* as.update.order_lines([
+				{
+					target: yield* t.target('order_lines', sale.line),
+					set: { quantity: '5', unit_price: '10', discount_pct: '10', tax_rate: '6' }
+				}
+			])
 		).of('order_lines');
 		yield* t.deliver();
 		let entries = (fixture.tables.SEOrderEntry ?? []).filter((row) => row.fid === fid);
@@ -169,13 +174,15 @@ it.live('price, discount and tax amend Kingdee while atomic line replacement is 
 		expect(fixture.tables.ICOrderAlter).toHaveLength(1);
 
 		// Replacing an unshipped line in a composite write (add + delete) succeeds and amends Kingdee.
-		const secondProduct = (yield* as.query({
-			products: { where: { external_code: { eq: '302' } }, limit: 1 }
-		})).products.rows[0]?.id;
+		const secondProduct = (yield* as.query.products({
+			name: 'row',
+			where: { external_code: { eq: '302' } },
+			limit: 1
+		})).rows[0]?.id;
 		if (!secondProduct) throw new Error('Second product required');
 		const replaced = committed(
-			yield* as.act({
-				'order_lines.create': [
+			yield* as.transaction([
+				as.create.order_lines([
 					{
 						order: sale.order,
 						product: secondProduct,
@@ -184,15 +191,15 @@ it.live('price, discount and tax amend Kingdee while atomic line replacement is 
 						discount_pct: '0',
 						tax_rate: '13'
 					}
-				],
-				'order_lines.delete': [{ target: yield* t.target('order_lines', sale.line) }]
-			})
+				]),
+				as.delete.order_lines([{ target: yield* t.target('order_lines', sale.line) }])
+			])
 		).of('order_lines').id;
 		yield* t.deliver();
 		expect(
-			(yield* as.query({
-				order_lines: { where: { order: { eq: sale.order } } }
-			})).order_lines.rows.map((l) => l.id)
+			(yield* as.query.order_lines({ name: 'row', where: { order: { eq: sale.order } } })).rows.map(
+				(l) => l.id
+			)
 		).toEqual([replaced]);
 		expect(fixture.tables.SEOrder?.find((row) => row.fid === fid)?.version).toBe('002');
 		expect(fixture.tables.ICOrderAlter).toHaveLength(2);
@@ -207,28 +214,25 @@ it.live('an order Kingdee cannot take leaves the others of its batch', () =>
 		const good = yield* kingdeeDraft(t, fixture);
 		const bad = yield* kingdeeDraft(t, fixture);
 		committed(
-			yield* as.act({
-				'orders.update': [
-					{ target: yield* t.target('orders', bad.order), set: { payment_terms: PROBE_NET60 } }
-				]
-			})
+			yield* as.update.orders([
+				{ target: yield* t.target('orders', bad.order), set: { payment_terms: PROBE_NET60 } }
+			])
 		).of('orders');
 		// Both were valid when confirmed. Removing one term before delivery must only block that order.
 		yield* confirm(t, bad.order);
 		yield* confirm(t, good.order);
 		const { settlementRules, ...configuration } = fixture.configuration();
 		const { 'PROBE-NET60': _, ...rules } = JSON.parse(settlementRules);
-		yield* as.act({
-			'sys_integration.update': [
-				{
-					target: { id: fixtureId('sys_integration', 'kingdee') },
-					set: { configuration: { ...configuration, settlementRules: JSON.stringify(rules) } }
-				}
-			]
-		});
+		yield* as.update.sys_integration([
+			{
+				target: { id: fixtureId('sys_integration', 'kingdee') },
+				set: { configuration: { ...configuration, settlementRules: JSON.stringify(rules) } }
+			}
+		]);
 		yield* t.deliver();
-		const { orders } = yield* as.query({
-			orders: { where: { id: { in: [good.order, bad.order] } }, fields: ['number'] }
+		const orders = yield* as.query.orders({
+			name: 'row',
+			where: { id: { in: [good.order, bad.order] } }
 		});
 		const status = (id: string) => orders.rows.find((row) => row.id === id)?.$sync?.kingdee?.status;
 		expect([status(good.order), status(bad.order)]).toEqual(['ok', 'failed']);
@@ -278,10 +282,17 @@ it.live('a customer changed on the Kingdee SO moves the order to that customer',
 			party_id: '102'
 		}));
 		yield* t.pull('orders');
-		const { orders, parties } = yield* as.query({
-			orders: { where: { id: { eq: sale.order } }, limit: 1 },
-			parties: { where: { external_code: { eq: '102' } }, limit: 1 }
-		});
+		const { orders, parties } = yield* Effect.all(
+			{
+				orders: as.query.orders({ name: 'row', where: { id: { eq: sale.order } }, limit: 1 }),
+				parties: as.query.parties({
+					name: 'default',
+					where: { external_code: { eq: '102' } },
+					limit: 1
+				})
+			},
+			{ concurrency: 'unbounded' }
+		);
 		expect(parties.rows[0]?.id).toBeTruthy();
 		expect(orders.rows[0]).toMatchObject({
 			party: parties.rows[0]?.id,
@@ -369,14 +380,12 @@ it.live(
 				}
 			});
 			const as = yield* t.as(t.admin);
-			yield* as.act({
-				'sys_integration.update': [
-					{
-						target: { id: fixtureId('sys_integration', 'kingdee') },
-						set: { configuration: fixture.configuration() }
-					}
-				]
-			});
+			yield* as.update.sys_integration([
+				{
+					target: { id: fixtureId('sys_integration', 'kingdee') },
+					set: { configuration: fixture.configuration() }
+				}
+			]);
 			yield* t.pull('parties');
 			yield* t.pull('products');
 			yield* t.pull('warehouses');
@@ -447,9 +456,10 @@ it.live(
 			yield* t.pull('orders');
 			yield* t.pull('order_lines');
 
-			const imported = (yield* as.query({
-				orders: { where: { kingdee: { contains: { reference: 'KIS-NO-UUID' } } } }
-			})).orders.rows;
+			const imported = (yield* as.query.orders({
+				name: 'row',
+				where: { kingdee: { contains: { reference: 'KIS-NO-UUID' } } }
+			})).rows;
 			expect(imported).toHaveLength(1);
 			const order = imported[0];
 			if (!order) throw new Error('Expected imported FUUID=NULL order');
@@ -459,9 +469,10 @@ it.live(
 				kingdee: { fid: '77000', reference: 'KIS-NO-UUID', status: 'draft', closed: false }
 			});
 			expect(sameDecimal(order.total, '296818.08')).toBe(true);
-			const lines = (yield* as.query({
-				order_lines: { where: { order: { eq: order.id } } }
-			})).order_lines.rows;
+			const lines = (yield* as.query.order_lines({
+				name: 'row',
+				where: { order: { eq: order.id } }
+			})).rows;
 			expect(lines).toHaveLength(2);
 			const line = lines.find((row) => row.source_entry_id === '1');
 			expect(sameDecimal(line?.quantity ?? null, '8')).toBe(true);
@@ -526,14 +537,12 @@ it.live(
 
 			// 1. Unaudited SO: editing orders.estimated_delivery_date pushes updated FDate/FAdviceConsignDate (no longer silent no-op!)
 			committed(
-				yield* as.act({
-					'orders.update': [
-						{
-							target: yield* t.target('orders', sale.order),
-							set: { estimated_delivery_date: PlainDate('2026-11-20') }
-						}
-					]
-				})
+				yield* as.update.orders([
+					{
+						target: yield* t.target('orders', sale.order),
+						set: { estimated_delivery_date: PlainDate('2026-11-20') }
+					}
+				])
 			).of('orders');
 			yield* t.deliver();
 			expect(writes).toHaveLength(1);
@@ -544,14 +553,12 @@ it.live(
 			// 2. Unaudited SO: editing ordered_on & payment_terms succeeds and pushes header XML to Kingdee
 			writes.length = 0;
 			committed(
-				yield* as.act({
-					'orders.update': [
-						{
-							target: yield* t.target('orders', sale.order),
-							set: { ordered_on: PlainDate('2026-10-18'), payment_terms: PROBE_NET60 }
-						}
-					]
-				})
+				yield* as.update.orders([
+					{
+						target: yield* t.target('orders', sale.order),
+						set: { ordered_on: PlainDate('2026-10-18'), payment_terms: PROBE_NET60 }
+					}
+				])
 			).of('orders');
 			yield* t.deliver();
 			expect(writes).toHaveLength(1);
@@ -574,14 +581,12 @@ it.live(
 			yield* t.pull('orders');
 			writes.length = 0;
 			committed(
-				yield* as.act({
-					'orders.update': [
-						{
-							target: yield* t.target('orders', sale.order),
-							set: { ordered_on: PlainDate('2026-10-25') }
-						}
-					]
-				})
+				yield* as.update.orders([
+					{
+						target: yield* t.target('orders', sale.order),
+						set: { ordered_on: PlainDate('2026-10-25') }
+					}
+				])
 			).of('orders');
 			yield* t.deliver();
 			expect(writes).toHaveLength(1);
@@ -593,14 +598,12 @@ it.live(
 
 			writes.length = 0;
 			committed(
-				yield* as.act({
-					'orders.update': [
-						{
-							target: yield* t.target('orders', sale.order),
-							set: { estimated_delivery_date: PlainDate('2026-12-01') }
-						}
-					]
-				})
+				yield* as.update.orders([
+					{
+						target: yield* t.target('orders', sale.order),
+						set: { estimated_delivery_date: PlainDate('2026-12-01') }
+					}
+				])
 			).of('orders');
 			yield* t.deliver();
 			expect(writes).toHaveLength(1);
@@ -623,10 +626,13 @@ it.live(
 			moveInKingdee('2027-01-05', true);
 			yield* t.pull('orders');
 			yield* t.pull('order_lines');
-			const { orders, order_lines } = yield* as.query({
-				orders: { where: { id: { eq: sale.order } }, limit: 1 },
-				order_lines: { where: { order: { eq: sale.order } } }
-			});
+			const { orders, order_lines } = yield* Effect.all(
+				{
+					orders: as.query.orders({ name: 'row', where: { id: { eq: sale.order } }, limit: 1 }),
+					order_lines: as.query.order_lines({ name: 'row', where: { order: { eq: sale.order } } })
+				},
+				{ concurrency: 'unbounded' }
+			);
 			expect(orders.rows[0]?.estimated_delivery_date).toBe('2027-01-05');
 			expect(orders.rows[0]?.trade).toEqual({ kind: 'domestic' });
 			const line = order_lines.rows[0];
@@ -752,7 +758,7 @@ it.live(
 				Schema.Unknown
 			);
 			expect(
-				(yield* admin.query({ orders: { where: { id: { eq: sale1.order } }, limit: 1 } })).orders
+				(yield* admin.query.orders({ name: 'row', where: { id: { eq: sale1.order } }, limit: 1 }))
 					.rows[0]?.kingdee
 			).toMatchObject({ fid: fid1, status: 'issued', closed: false });
 
@@ -763,7 +769,7 @@ it.live(
 				Schema.Unknown
 			);
 			expect(
-				(yield* admin.query({ orders: { where: { id: { eq: sale1.order } }, limit: 1 } })).orders
+				(yield* admin.query.orders({ name: 'row', where: { id: { eq: sale1.order } }, limit: 1 }))
 					.rows[0]?.kingdee
 			).toMatchObject({ fid: fid1, status: 'issued', closed: true });
 
@@ -783,7 +789,7 @@ it.live(
 				Schema.Unknown
 			);
 			expect(
-				(yield* admin.query({ orders: { where: { id: { eq: sale2.order } }, limit: 1 } })).orders
+				(yield* admin.query.orders({ name: 'row', where: { id: { eq: sale2.order } }, limit: 1 }))
 					.rows[0]?.kingdee
 			).toMatchObject({ fid: fid2, status: 'void', closed: false });
 			expect(statusCalls).toEqual([
@@ -838,20 +844,18 @@ layer(
 			const seller = s.t.member(['sales']);
 			const owner = fixtureId('sys_user', seller.id);
 			yield* bindKingdeeOwner(s.t, owner, '702');
-			yield* s.as.act({
-				'orders.update': [{ target: yield* s.t.target('orders', s.sale.order), set: { owner } }]
-			});
+			yield* s.as.update.orders([
+				{ target: yield* s.t.target('orders', s.sale.order), set: { owner } }
+			]);
 			yield* s.t.deliver();
 			yield* s.pull;
 			const request = held(
-				yield* (yield* s.t.as(seller)).act({
-					'orders.update': [
-						{
-							target: yield* s.t.target('orders', s.sale.order),
-							set: { contract_remarks: 'Hold it' }
-						}
-					]
-				})
+				yield* (yield* s.t.as(seller)).update.orders([
+					{
+						target: yield* s.t.target('orders', s.sale.order),
+						set: { contract_remarks: 'Hold it' }
+					}
+				])
 			);
 			const finance = yield* s.t.as(s.t.member(['finance'], { teams: ['finance'] }));
 			const close = finance.run(
@@ -943,7 +947,7 @@ it.live(
 			if (!fid) throw new Error('Expected submitted SO');
 			yield* t.pull('orders');
 			expect(
-				(yield* as.query({ orders: { where: { id: { eq: sale.order } }, limit: 1 } })).orders
+				(yield* as.query.orders({ name: 'row', where: { id: { eq: sale.order } }, limit: 1 }))
 					.rows[0]?.kingdee
 			).toMatchObject({ fid, status: 'draft', closed: false });
 
@@ -955,7 +959,7 @@ it.live(
 
 			yield* t.pull('orders');
 			expect(
-				(yield* as.query({ orders: { where: { id: { eq: sale.order } }, limit: 1 } })).orders
+				(yield* as.query.orders({ name: 'row', where: { id: { eq: sale.order } }, limit: 1 }))
 					.rows[0]?.kingdee
 			).toMatchObject({ fid, status: 'void', closed: false });
 		})
@@ -967,28 +971,22 @@ it.live('a missing settlement blocks confirmation while the order is still an ed
 		const t = yield* workspace({ source: fixture.request });
 		const as = yield* t.as(t.admin);
 		const { order } = yield* kingdeeDraft(t, fixture);
-		yield* as.act({
-			'sys_integration.update': [
-				{
-					target: { id: fixtureId('sys_integration', 'kingdee') },
-					set: {
-						configuration: {
-							...fixture.configuration(),
-							settlementRules: JSON.stringify({ OTHER: { creditDays: 4, fromMonthEnd: false } })
-						}
+		yield* as.update.sys_integration([
+			{
+				target: { id: fixtureId('sys_integration', 'kingdee') },
+				set: {
+					configuration: {
+						...fixture.configuration(),
+						settlementRules: JSON.stringify({ OTHER: { creditDays: 4, fromMonthEnd: false } })
 					}
 				}
-			]
-		});
+			}
+		]);
 		const refusal = yield* Effect.flip(
-			as.act({
-				'orders.update': [{ target: yield* t.target('orders', order), set: { linked: true } }]
-			})
+			as.update.orders([{ target: yield* t.target('orders', order), set: { linked: true } }])
 		);
 		expect(refusal).toMatchObject({ key: 'errors.kingdee_setup_settlementRules' });
-		const { orders } = yield* as.query({
-			orders: { where: { id: { eq: order } }, fields: ['linked'] }
-		});
+		const orders = yield* as.query.orders({ name: 'row', where: { id: { eq: order } } });
 		expect(orders.rows[0]?.linked).toBe(false);
 		yield* t.deliver();
 		expect(fixture.submissions.size).toBe(0);
@@ -1012,14 +1010,12 @@ it.live(
 			yield* t.pull('orders');
 			const fresh = yield* kingdeeDraft(t, fixture);
 			const setup = { ...fixture.configuration(), approverId: '88' };
-			yield* admin.act({
-				'sys_integration.update': [
-					{
-						target: { id: fixtureId('sys_integration', 'kingdee') },
-						set: { configuration: setup }
-					}
-				]
-			});
+			yield* admin.update.sys_integration([
+				{
+					target: { id: fixtureId('sys_integration', 'kingdee') },
+					set: { configuration: setup }
+				}
+			]);
 			yield* confirm(t, fresh.order);
 			yield* t.deliver();
 			yield* t.pull('orders');
@@ -1037,8 +1033,9 @@ it.live(
 				FCheckerID: '88',
 				FCheckDate: '2026-10-10T00:00:00'
 			});
-			const { orders } = yield* admin.query({
-				orders: { where: { id: { in: [fresh.order, old.order] } }, fields: ['kingdee'] }
+			const orders = yield* admin.query.orders({
+				name: 'row',
+				where: { id: { in: [fresh.order, old.order] } }
 			});
 			expect(orders.rows.find((row) => row.id === fresh.order)?.kingdee).toMatchObject({
 				status: 'issued',
@@ -1048,7 +1045,7 @@ it.live(
 				status: 'draft',
 				closed: false
 			});
-			const queue = yield* admin.query({ orders: { where: followUpOrders, fields: ['number'] } });
-			expect(queue.orders.rows.map((row) => row.id)).toEqual([old.order]);
+			const queue = yield* admin.query.orders({ name: 'row', where: followUpOrders });
+			expect(queue.rows.map((row) => row.id)).toEqual([old.order]);
 		})
 );

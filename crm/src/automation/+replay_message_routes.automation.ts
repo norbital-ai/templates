@@ -32,32 +32,29 @@ export default automation({
 		if (ctx.trigger.kind === 'system' && ctx.trigger.cause === 'write') {
 			const ids = ctx.trigger.changes.map(({ id }) => id);
 			if (ids.length === 0) return;
-			const changed = (yield* ctx.query({
-				sys_integration: {
-					where: { id: { in: ids }, integration: { in: [...CHANNELS] } },
-					fields: ['integration'],
-					limit: ids.length
-				}
-			})).sys_integration.rows;
+			const changed = (yield* ctx.query.sys_integration({
+				name: 'default',
+				where: { id: { in: ids }, integration: { in: [...CHANNELS] } },
+				limit: ids.length,
+				omit: ['status']
+			})).rows;
 			if (changed.length === 0) return;
-			const total = yield* ctx.query(
+			const total = yield* ctx.query.activities(
 				{
-					activities: {
-						where: {
-							kind: { eq: 'message' },
-							classification: { in: ['ignored', 'review'] },
-							classified_by: { ne: 'manual' },
-							source_message: { is_null: false },
-							source_key: { in: changed.map((c) => c.id) }
-						},
-						fields: ['revision'],
-						limit: REPLAY_BATCH
-					}
+					name: 'filing',
+					where: {
+						kind: { eq: 'message' },
+						classification: { in: ['ignored', 'review'] },
+						classified_by: { ne: 'manual' },
+						source_message: { is_null: false },
+						source_key: { in: changed.map((c) => c.id) }
+					},
+					limit: REPLAY_BATCH
 				},
 				function* (rows, { acc }) {
 					yield* skipRacedWrite(
-						ctx.act({
-							'activities.update': rows.map((row) => ({
+						ctx.update.activities(
+							rows.map((row) => ({
 								target: { id: row.id, revision: row.revision },
 								set: {
 									classification: 'pending' as const,
@@ -66,7 +63,7 @@ export default automation({
 									reason: 'Connection classifier changed. Automatic classification will retry.'
 								}
 							}))
-						})
+						)
 					);
 					return acc + rows.length;
 				},
@@ -78,28 +75,23 @@ export default automation({
 		if (contacts == null || contacts.length === 0)
 			return yield* ctx.refuse('errors.record_unavailable');
 		const changed = new Set(contacts);
-		const people = (yield* ctx.query({
-			contacts: {
-				output: 'crm',
-				where: { id: { in: contacts } },
-				fields: ['email_key', 'phone_key', 'telegram_key', 'slack_key', 'discord_key'],
-				limit: contacts.length
-			}
-		})).contacts.rows;
+		const people = (yield* ctx.query.contacts({
+			name: 'handles',
+			where: { id: { in: contacts } },
+			limit: contacts.length
+		})).rows;
 		// candidates: System 1's ignored and unclear messages no contact holds, or one of these holds; a handle decides which of them
-		const total = yield* ctx.query(
+		const total = yield* ctx.query.activities(
 			{
-				activities: {
-					where: {
-						kind: { eq: 'message' },
-						classification: { in: ['ignored', 'review'] },
-						classified_by: { eq: 'model' },
-						source_message: { is_null: false },
-						or: [{ contact_id: { is_null: true } }, { contact_id: { in: contacts } }]
-					},
-					fields: ['handle', 'contact_id', 'revision'],
-					limit: REPLAY_BATCH
-				}
+				name: 'filing',
+				where: {
+					kind: { eq: 'message' },
+					classification: { in: ['ignored', 'review'] },
+					classified_by: { eq: 'model' },
+					source_message: { is_null: false },
+					or: [{ contact_id: { is_null: true } }, { contact_id: { in: contacts } }]
+				},
+				limit: REPLAY_BATCH
 			},
 			function* (rows, { acc }) {
 				const affected = rows.filter(
@@ -109,8 +101,8 @@ export default automation({
 				);
 				if (affected.length > 0)
 					yield* skipRacedWrite(
-						ctx.act({
-							'activities.update': affected.map((row) => ({
+						ctx.update.activities(
+							affected.map((row) => ({
 								target: { id: row.id, revision: row.revision },
 								set: {
 									classification: 'pending' as const,
@@ -119,7 +111,7 @@ export default automation({
 									reason: 'Customer contacts changed. Automatic classification will retry.'
 								}
 							}))
-						})
+						)
 					);
 				return acc + affected.length;
 			},

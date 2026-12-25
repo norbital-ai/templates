@@ -29,7 +29,6 @@ import {
 	wholeDays,
 	workspace,
 	leaveCreate,
-	storedQuery,
 	decimalNumber,
 	packTerms,
 	agreedTerms,
@@ -84,15 +83,13 @@ const ledgerRows = (t: Kit) =>
 const take = (t: Kit, code: string, date: string, as = t.admin) =>
 	t.as(as).pipe(
 		Effect.andThen((caller) =>
-			caller.act({
-				'leave_catalog_entry.create': [
-					leaveCreate({
-						employment_id: EMPLOYMENT,
-						catalog_code: code,
-						days: wholeDays(date)
-					})
-				]
-			})
+			caller.create.leave_catalog_entry([
+				leaveCreate({
+					employment_id: EMPLOYMENT,
+					catalog_code: code,
+					days: wholeDays(date)
+				})
+			])
 		)
 	);
 
@@ -124,14 +121,12 @@ describe('run by hand', () => {
 			yield* compute(t);
 			const first = yield* ledgerRows(t);
 			const held = yield* accountsIn(t);
-			const [before] = (yield* storedQuery(t, { employee_balance: { limit: 1 } })).employee_balance
-				.rows;
+			const [before] = (yield* t.stored_query.employee_balance({ name: 'row', limit: 1 })).rows;
 			yield* compute(t);
 			yield* compute(t);
 			assert.equal((yield* ledgerRows(t)).length, first.length);
 			assert.deepEqual(yield* accountsIn(t), held);
-			const [after] = (yield* storedQuery(t, { employee_balance: { limit: 1 } })).employee_balance
-				.rows;
+			const [after] = (yield* t.stored_query.employee_balance({ name: 'row', limit: 1 })).rows;
 			assert.equal(after?.revision, before?.revision);
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })));
 	});
@@ -199,13 +194,13 @@ describe('run by hand', () => {
 				const own = { entitled: band('ANNUAL_LEAVE', SERVED) };
 				assert.deepEqual(yield* annual, { 'ZL.S.2026-01-01': own });
 				// the day HR moves it back, the year before is worked out too
-				const { employee_balance } = yield* storedQuery(t, { employee_balance: { limit: 1 } });
-				yield* (yield* t.as(t.member(['hr_controller']))).act({
-					'employee_balance.update': employee_balance.rows.map((target) => ({
+				const employee_balance = yield* t.stored_query.employee_balance({ name: 'row', limit: 1 });
+				yield* (yield* t.as(t.member(['hr_controller']))).update.employee_balance(
+					employee_balance.rows.map((target) => ({
 						target,
 						set: { kept_from: PlainDate.make('2025-06-01') }
 					}))
-				});
+				);
 				yield* t.run_due();
 				const before = band('ANNUAL_LEAVE', SERVED - 12);
 				assert.deepEqual(yield* annual, {
@@ -259,7 +254,7 @@ describe('run by hand', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* compute(t);
-			const { employee_balance } = yield* storedQuery(t, { employee_balance: { limit: 1 } });
+			const employee_balance = yield* t.stored_query.employee_balance({ name: 'row', limit: 1 });
 			const { leave } = yield* accountsIn(t);
 			return { since: employee_balance.rows[0]?.kept_from, leave };
 		}).pipe(Effect.provide(workspace({ seed, now: '2026-01-15T02:00:00.000Z' })));
@@ -375,14 +370,14 @@ describe('a write to the stint', () => {
 		return Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			assert.equal((yield* ledgerRows(t)).length, 0);
-			const [stint] = (yield* storedQuery(t, {
-				employment: { where: { id: { eq: EMPLOYMENT } }, limit: 1 }
-			})).employment.rows;
+			const [stint] = (yield* t.stored_query.employment({
+				name: 'row',
+				where: { id: { eq: EMPLOYMENT } },
+				limit: 1
+			})).rows;
 			assert.ok(stint !== undefined);
 			const admin = yield* t.as(t.admin);
-			yield* admin.act({
-				'employment.update': [{ target: stint, set: { employee_number: 'W1-R' } }]
-			});
+			yield* admin.update.employment([{ target: stint, set: { employee_number: 'W1-R' } }]);
 			yield* t.run_due();
 			assert.equal(yield* entitled(t, 'MEDICAL_LEAVE'), band('MEDICAL_LEAVE', SERVED));
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })));
@@ -395,52 +390,50 @@ describe('the events that call it', () => {
 		return Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
-			yield* admin.act({
-				'employee_profile.create': [
-					{
-						name: 'New',
-						email: 'new@example.test',
-						date_of_birth: PlainDate.make('1990-01-01'),
-						gender: 'MALE',
-						bank: {
-							bank_name: 'Bank',
-							bank_code: '001',
-							bank_account_number: '2',
-							bank_account_name: 'New'
-						}
+			yield* admin.create.employee_profile([
+				{
+					name: 'New',
+					email: 'new@example.test',
+					date_of_birth: PlainDate.make('1990-01-01'),
+					gender: 'MALE',
+					bank: {
+						bank_name: 'Bank',
+						bank_code: '001',
+						bank_account_number: '2',
+						bank_account_name: 'New'
 					}
-				]
-			});
-			const person = (yield* storedQuery(t, {
-				employee_profile: { where: { name: { eq: 'New' } }, limit: 1 }
-			})).employee_profile.rows[0];
+				}
+			]);
+			const person = (yield* t.stored_query.employee_profile({
+				name: 'row',
+				where: { name: { eq: 'New' } },
+				limit: 1
+			})).rows[0];
 			assert.ok(person !== undefined);
 			// a hire is one write: the stint with its first terms and what the law is told
-			yield* admin.act({
-				'employment.create': [
-					{
-						employee_id: person.id,
-						entity_id: ENTITY,
-						employee_number: 'W2',
-						service_started_on: PlainDate.make('2026-11-02'),
-						effective_range: { from: PlainDate.make('2026-11-02'), to: null },
-						terms: [
-							{
-								effective_from: PlainDate.make('2026-11-02'),
-								engagement: 'EMPLOYEE',
-								pay_group_id: idOf('pay_group', PAY_GROUP),
-								...agreedTerms(3120, 'MANUAL_LABOUR')
-							}
-						],
-						parameters: [
-							{
-								effective_from: PlainDate.make('2026-11-02'),
-								parameters: { residency_status: 'CITIZEN', marital_status: 'SINGLE' }
-							}
-						]
-					}
-				]
-			});
+			yield* admin.create.employment([
+				{
+					employee_id: person.id,
+					entity_id: ENTITY,
+					employee_number: 'W2',
+					service_started_on: PlainDate.make('2026-11-02'),
+					effective_range: { from: PlainDate.make('2026-11-02'), to: null },
+					terms: [
+						{
+							effective_from: PlainDate.make('2026-11-02'),
+							engagement: 'EMPLOYEE',
+							pay_group_id: idOf('pay_group', PAY_GROUP),
+							...agreedTerms(3120, 'MANUAL_LABOUR')
+						}
+					],
+					parameters: [
+						{
+							effective_from: PlainDate.make('2026-11-02'),
+							parameters: { residency_status: 'CITIZEN', marital_status: 'SINGLE' }
+						}
+					]
+				}
+			]);
 			yield* t.run_due();
 			assert.equal(yield* entitled(t, 'MEDICAL_LEAVE', person.id), band('MEDICAL_LEAVE', 0));
 			assert.equal(yield* entitled(t, 'NPL', person.id), 0);
@@ -520,15 +513,15 @@ describe('the events that call it', () => {
 				yield* compute(t);
 				assert.equal(yield* entitled(t, 'HOSPITALIZATION_LEAVE'), 0);
 				assert.equal(yield* entitled(t, 'MEDICAL_LEAVE'), band('MEDICAL_LEAVE', SERVED));
-				const tasks = (yield* storedQuery(t, {
-					obligation: { limit: 100 }
-				})).obligation.rows.filter((row) => row.occurrence_key.startsWith('entitlement-failure:'));
+				const tasks = (yield* t.stored_query.obligation({ name: 'row', limit: 100 })).rows.filter(
+					(row) => row.occurrence_key.startsWith('entitlement-failure:')
+				);
 				assert.equal(tasks.length, 1);
 				assert.match(String(tasks[0]?.title), /HOSPITALIZATION_LEAVE/);
 				// the next pass raises it no second time
 				yield* compute(t);
 				assert.equal(
-					(yield* storedQuery(t, { obligation: { limit: 100 } })).obligation.rows.filter((row) =>
+					(yield* t.stored_query.obligation({ name: 'row', limit: 100 })).rows.filter((row) =>
 						row.occurrence_key.startsWith('entitlement-failure:')
 					).length,
 					1
@@ -565,9 +558,9 @@ describe('the events that call it', () => {
 				yield* admin.run('ledger', {}, JobResult);
 				yield* dueFailing(t, 'ledger');
 			}
-			const tasks = (yield* storedQuery(t, {
-				obligation: { limit: 100 }
-			})).obligation.rows.filter((row) => row.occurrence_key.startsWith('ledger-failure:'));
+			const tasks = (yield* t.stored_query.obligation({ name: 'row', limit: 100 })).rows.filter(
+				(row) => row.occurrence_key.startsWith('ledger-failure:')
+			);
 			assert.deepEqual(
 				tasks.map((row) => row.title),
 				['Ledger sync failed. Ask the HR manager to review the failed run.']
@@ -631,11 +624,9 @@ describe('posting', () => {
 				yield* compute(t);
 				yield* take(t, 'MEDICAL_LEAVE', '2026-11-03', member);
 				yield* t.run_due();
-				const [entry] = (yield* storedQuery(t, { leave_catalog_entry: { limit: 1 } }))
-					.leave_catalog_entry.rows;
+				const [entry] = (yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 1 })).rows;
 				const [posted] = (yield* ledgerRows(t)).filter((row) => row.measure === 'used');
-				const [balance] = (yield* storedQuery(t, { employee_balance: { limit: 1 } }))
-					.employee_balance.rows;
+				const [balance] = (yield* t.stored_query.employee_balance({ name: 'row', limit: 1 })).rows;
 				assert.ok(entry !== undefined && posted !== undefined && balance !== undefined);
 				assert.equal(entry.created_by, member.id);
 				assert.equal(posted.created_by, member.id);
@@ -644,7 +635,7 @@ describe('posting', () => {
 				assert.match(
 					String(
 						yield* Effect.flip(
-							hr.act({ 'employee_balance.update': [{ target: balance, set: { account: {} } }] })
+							hr.update.employee_balance([{ target: balance, set: { account: {} } }])
 						)
 					),
 					/You may not write account/
@@ -652,22 +643,20 @@ describe('posting', () => {
 				assert.match(
 					String(
 						yield* Effect.flip(
-							hr.act({
-								'ledger_entry.create': [
-									{
-										balance_id: balance.id,
-										operation: 'ADD',
-										account: 'leave',
-										code: 'MEDICAL_LEAVE',
-										period: posted.period,
-										measure: 'used',
-										amount: '1',
-										unit: 'DAY',
-										effective_on: PlainDate.make('2026-11-03'),
-										source: 'by hand'
-									}
-								]
-							})
+							hr.create.ledger_entry([
+								{
+									balance_id: balance.id,
+									operation: 'ADD',
+									account: 'leave',
+									code: 'MEDICAL_LEAVE',
+									period: posted.period,
+									measure: 'used',
+									amount: '1',
+									unit: 'DAY',
+									effective_on: PlainDate.make('2026-11-03'),
+									source: 'by hand'
+								}
+							])
 						)
 					),
 					/Its period and source are worked out, never typed/
@@ -844,15 +833,12 @@ describe('the person’s dependants', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
-			const [person] = (yield* storedQuery(t, { employee_profile: { limit: 1 } })).employee_profile
-				.rows;
+			const [person] = (yield* t.stored_query.employee_profile({ name: 'row', limit: 1 })).rows;
 			assert.ok(person !== undefined);
 			const born = (born_on: string) =>
-				admin.act({
-					'dependant.create': [
-						{ employee_id: person.id, relation: 'CHILD', born_on: PlainDate.unsafe(born_on) }
-					]
-				});
+				admin.create.dependant([
+					{ employee_id: person.id, relation: 'CHILD', born_on: PlainDate.unsafe(born_on) }
+				]);
 			const refused = yield* Effect.flip(born('2026-12-25'));
 			assert.equal(refused._tag, 'ActRefused');
 			yield* born('2026-11-20');
@@ -875,9 +861,9 @@ describe('the person’s dependants', () => {
 					{ kind: 'CHILD_BIRTH', on: '2026-08-15' }
 				]);
 				yield* t.run_due();
-				const tasks = (yield* storedQuery(t, {
-					obligation: { limit: 100 }
-				})).obligation.rows.filter((row) => row.occurrence_key.startsWith('event-kind:'));
+				const tasks = (yield* t.stored_query.obligation({ name: 'row', limit: 100 })).rows.filter(
+					(row) => row.occurrence_key.startsWith('event-kind:')
+				);
 				assert.deepEqual(
 					tasks.map((row) => row.occurrence_key.split(':').slice(2).join(':')),
 					['Child birth:2026-07-15']

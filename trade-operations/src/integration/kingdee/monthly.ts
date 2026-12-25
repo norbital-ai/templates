@@ -131,17 +131,15 @@ export const ordersHere = Effect.fnUntraced(function* (
 	ids: readonly string[]
 ) {
 	const answers = yield* Effect.forEach(inChunks([...new Set(ids)]), (fids) =>
-		ctx.query({
-			orders: {
-				where: { ledger: { eq: instance }, kingdee_fid: { in: fids } },
-				fields: ['direction', 'kingdee_fid'],
-				limit: 2 * fids.length
-			}
+		ctx.query.orders({
+			name: 'row',
+			where: { ledger: { eq: instance }, kingdee_fid: { in: fids } },
+			limit: 2 * fids.length
 		})
 	);
 	return new Map(
-		answers.flatMap(({ orders }) =>
-			orders.rows.map((order) => [`${order.direction}:${order.kingdee_fid}`, order.id] as const)
+		answers.flatMap(({ rows }) =>
+			rows.map((order) => [`${order.direction}:${order.kingdee_fid}`, order.id] as const)
 		)
 	);
 });
@@ -152,19 +150,13 @@ export const settlementsHere = Effect.fnUntraced(function* (
 	codes: readonly string[]
 ) {
 	const answers = yield* Effect.forEach(inChunks([...new Set(codes)]), (chunk) =>
-		ctx.query({
-			settlements: {
-				where: { source: { eq: instance }, code: { in: chunk } },
-				fields: ['code'],
-				limit: chunk.length
-			}
+		ctx.query.settlements({
+			name: 'default',
+			where: { source: { eq: instance }, code: { in: chunk } },
+			limit: chunk.length
 		})
 	);
-	return new Map(
-		answers.flatMap(({ settlements }) =>
-			settlements.rows.map(({ id, code }) => [code, id] as const)
-		)
-	);
+	return new Map(answers.flatMap(({ rows }) => rows.map(({ id, code }) => [code, id] as const)));
 });
 /** The customers and suppliers held here by their Kingdee ids, of those ids. */
 export const partiesHere = Effect.fnUntraced(function* (
@@ -173,17 +165,13 @@ export const partiesHere = Effect.fnUntraced(function* (
 	ids: readonly string[]
 ) {
 	const answers = yield* Effect.forEach(inChunks([...new Set(ids)]), (codes) =>
-		ctx.query({
-			parties: {
-				where: { source: { eq: instance }, external_code: { in: codes } },
-				fields: ['external_code'],
-				limit: codes.length
-			}
+		ctx.query.parties({
+			name: 'default',
+			where: { source: { eq: instance }, external_code: { in: codes } },
+			limit: codes.length
 		})
 	);
 	return new Map(
-		answers.flatMap(({ parties }) =>
-			parties.rows.map(({ id, external_code }) => [external_code, id] as const)
-		)
+		answers.flatMap(({ rows }) => rows.map(({ id, external_code }) => [external_code, id] as const))
 	);
 });

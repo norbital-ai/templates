@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
-import { JobResult, TestWorkspace } from '@norbital-ai/fuselage-cli/test';
+import { JobResult, TestWorkspace, type Caller } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import { pay, run, settled, slip } from '../pay_kit.ts';
@@ -21,12 +21,11 @@ import {
 	REST,
 	WORK,
 	agreedTerms,
+	asking,
 	keyOf,
 	pack,
 	packTerms,
-	query,
 	refusal,
-	storedQuery,
 	uuid,
 	withSister,
 	workspace
@@ -243,64 +242,47 @@ const buildSeed = () => {
 	};
 };
 
+/** A read by a field its query does not declare: a filter is as near as a request comes to one. */
+const by = (caller: Caller, model: string, name: string, field: string) =>
+	asking(caller, model, { name, where: { [field]: { is_null: false } }, limit: 5 });
+
 describe('Work board schedule upload, approval, and strict zero-leak RBAC', () => {
 	it.live('kiosks cannot retrieve photos or former staff details', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const kiosk = yield* t.as(t.member(['kiosk']));
-			const request = {
-				employee_profile: { output: 'kiosk', fields: ['name'], limit: 100 }
-			} as const;
-			assert.ok(
-				(yield* query(t, kiosk, request)).employee_profile.rows.some((r) => r.id === PROF_WORKER)
-			);
-			const gallery = yield* query(t, kiosk, {
-				employee_profile: {
-					output: 'faces',
-					fields: ['face_templates'],
-					limit: 100
-				}
-			});
-			assert.equal(
-				gallery.employee_profile.rows.length,
-				0,
-				'no unapproved profiles in face matching'
-			);
+			const listed = kiosk.query.employee_profile({ name: 'kiosk', limit: 100 });
+			const people = (yield* listed).rows;
+			assert.ok(people.some((r) => r.id === PROF_WORKER));
+			const gallery = yield* kiosk.query.employee_profile({ name: 'faces', limit: 100 });
+			assert.equal(gallery.rows.length, 0, 'no unapproved profiles in face matching');
 			t.clock.set('2026-08-16T00:00:00.000Z');
-			assert.ok(
-				!(yield* query(t, kiosk, request)).employee_profile.rows.some((r) => r.id === PROF_WORKER)
-			);
+			assert.ok(!(yield* listed).rows.some((r) => r.id === PROF_WORKER));
 			const denied = yield* refusal(
-				kiosk.act({
-					'roster_entry.create': [
-						{
-							employment_id: EMP_WORKER,
-							work_date: PlainDate.make('2026-08-07'),
-							actual_worked_intervals: [{ start: Instant.make('2026-08-07T01:00:00.000Z') }]
-						}
-					]
-				})
+				kiosk.create.roster_entry([
+					{
+						employment_id: EMP_WORKER,
+						work_date: PlainDate.make('2026-08-07'),
+						actual_worked_intervals: [{ start: Instant.make('2026-08-07T01:00:00.000Z') }]
+					}
+				])
 			);
 			assert.ok(
 				['forbidden', 'not_found'].includes(denied.code) ||
 					denied.key === 'errors.entity_not_assigned',
 				denied.message
 			);
-			const nested: Parameters<typeof kiosk.query>[0] = JSON.parse(
-				JSON.stringify({
-					entity: {
-						output: 'kiosk',
-						fields: ['name'],
-						limit: 10,
-						employment: { fields: ['id'], employee_id: { fields: ['face_photo'] } }
-					}
-				})
-			);
 			assert.equal(
-				(yield* Effect.result(kiosk.query(nested)))._tag,
+				(yield* Effect.result(kiosk.query.entity({ name: 'default', limit: 10 })))._tag,
 				'Failure',
 				'no photos via company'
 			);
+			for (const name of ['default', 'row', 'named', 'facts', 'particulars'] as const)
+				assert.equal(
+					(yield* Effect.result(kiosk.query.employee_profile({ name, limit: 5 })))._tag,
+					'Failure',
+					name
+				);
 			for (const field of [
 				'phone',
 				'email',
@@ -308,10 +290,12 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 				'face_enrollment_status',
 				'face_photo'
 			]) {
-				const raw: Parameters<typeof kiosk.query>[0] = JSON.parse(
-					JSON.stringify({ employee_profile: { output: 'kiosk', fields: [field], limit: 5 } })
+				assert.ok(!people.some((row) => field in row), field);
+				assert.equal(
+					(yield* Effect.result(by(kiosk, 'employee_profile', 'kiosk', field)))._tag,
+					'Failure',
+					field
 				);
-				assert.equal((yield* Effect.result(kiosk.query(raw)))._tag, 'Failure');
 			}
 		}).pipe(
 			Effect.provide(
@@ -341,40 +325,34 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 				['supervisor', USER_APPROVER]
 			] as const) {
 				const caller = yield* t.as(t.member(['employee', policy], { id }));
-				const readable = [];
-				for (const [model, output, field] of [
+				const board = yield* Effect.all(
+					{
+						employment: caller.query.employment({ name: 'schedule', limit: 100 }),
+						roster_entry: caller.query.roster_entry({ name: 'schedule', limit: 100 }),
+						leave_catalog_entry: caller.query.leave_catalog_entry({ name: 'kiosk', limit: 100 })
+					},
+					{ concurrency: 'unbounded' }
+				);
+				const readable: string[] = [];
+				for (const [model, name, field] of [
 					['roster_entry', 'schedule', 'findings'],
 					['roster_entry', 'schedule', 'consent'],
 					['leave_catalog_entry', 'kiosk', 'catalog_code'],
 					['leave_catalog_entry', 'kiosk', 'evidence_file']
 				] as const) {
-					const request: Parameters<typeof caller.query>[0] = JSON.parse(
-						JSON.stringify({ [model]: { output, fields: [field], limit: 5 } })
-					);
-					if ((yield* Effect.result(caller.query(request)))._tag === 'Success')
-						readable.push([model, field]);
+					if (board[model].rows.some((row) => field in row)) readable.push(`${model} ${field}`);
+					if ((yield* Effect.result(by(caller, model, name, field)))._tag === 'Success')
+						readable.push(`${model} by ${field}`);
+				}
+				// the whole rows, and the month board as HR reads it
+				for (const name of ['default', 'row', 'board'] as const) {
+					if ((yield* Effect.result(caller.query.roster_entry({ name })))._tag === 'Success')
+						readable.push(`roster_entry ${name}`);
+					if ((yield* Effect.result(caller.query.leave_catalog_entry({ name })))._tag === 'Success')
+						readable.push(`leave_catalog_entry ${name}`);
 				}
 				assert.deepEqual(readable, []);
-				const board = yield* query(t, caller, {
-					employment: {
-						output: 'schedule',
-						fields: ['id'],
-						limit: 100,
-						roster_entry: {
-							where: {
-								work_date: { gte: PlainDate.make('2026-08-01'), lte: PlainDate.make('2026-08-31') }
-							},
-							fields: ['work_date'],
-							limit: 1
-						}
-					},
-					leave_catalog_entry: {
-						output: 'kiosk',
-						fields: ['employment_id'],
-						leave_catalog_entry_day: { fields: ['part', 'incurred_on'] },
-						limit: 100
-					}
-				});
+				assert.ok(board.roster_entry.rows.length > 0);
 				assert.deepEqual(
 					board.employment.rows.filter((r) => r.roster_entry.length > 0).map((r) => r.id),
 					[EMP_WORKER]
@@ -420,129 +398,119 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 					['employee', worker, PROF_WORKER, EMP_WORKER]
 				] as const) {
 					// 1. employee_profile: strictly own row only — zero other employees' profiles!
-					const profs = yield* query(t, caller, {
-						employee_profile: { fields: ['name', 'email', 'identity_number'], limit: 100 }
-					});
+					const profs = yield* caller.query.employee_profile({ name: 'row', limit: 100 });
 					assert.deepEqual(
-						profs.employee_profile.rows.map((r) => r.id),
+						profs.rows.map((r) => r.id),
 						[ownProfId],
 						`${label} must see ONLY their own employee_profile`
 					);
 
 					assert.ok(
-						yield* Effect.flip(caller.query({ contract_terms: { limit: 10 } })),
+						yield* Effect.flip(caller.query.contract_terms({ name: 'row', limit: 10 })),
 						label + ' denied contract_terms'
 					);
 					assert.ok(
-						yield* Effect.flip(caller.query({ statutory_parameters: { limit: 10 } })),
+						yield* Effect.flip(caller.query.statutory_parameters({ name: 'row', limit: 10 })),
 						label + ' denied statutory_parameters'
 					);
 					assert.ok(
-						yield* Effect.flip(caller.query({ payslip: { limit: 10 } })),
+						yield* Effect.flip(caller.query.payslip({ name: 'row', limit: 10 })),
 						label + ' denied payslip'
 					);
 					assert.ok(
-						yield* Effect.flip(caller.query({ payroll_run: { limit: 10 } })),
+						yield* Effect.flip(caller.query.payroll_run({ name: 'row', limit: 10 })),
 						label + ' denied payroll_run'
 					);
 					assert.ok(
-						yield* Effect.flip(caller.query({ obligation: { limit: 10 } })),
+						yield* Effect.flip(caller.query.obligation({ name: 'row', limit: 10 })),
 						label + ' denied obligation'
 					);
 					assert.ok(
-						yield* Effect.flip(caller.query({ employee_balance: { limit: 10 } })),
+						yield* Effect.flip(caller.query.employee_balance({ name: 'row', limit: 10 })),
 						label + ' denied employee_balance'
 					);
 					assert.ok(
-						yield* Effect.flip(caller.query({ ledger_entry: { limit: 10 } })),
+						yield* Effect.flip(caller.query.ledger_entry({ name: 'row', limit: 10 })),
 						label + ' denied ledger_entry'
 					);
 					assert.ok(
-						yield* Effect.flip(caller.query({ loan_catalog_entry: { limit: 10 } })),
+						yield* Effect.flip(caller.query.loan_catalog_entry({ name: 'row', limit: 10 })),
 						label + ' denied loan_catalog_entry'
 					);
 					assert.ok(
-						yield* Effect.flip(caller.query({ employment: { limit: 10 } })),
+						yield* Effect.flip(caller.query.employment({ name: 'row', limit: 10 })),
 						label + ' denied employment'
 					);
 					assert.ok(
-						yield* Effect.flip(caller.query({ claim_catalog_entry: { limit: 10 } })),
+						yield* Effect.flip(caller.query.claim_catalog_entry({ name: 'row', limit: 10 })),
 						label + ' denied claim_catalog_entry'
 					);
 					assert.ok(
-						yield* Effect.flip(caller.query({ leave_catalog_entry: { limit: 10 } })),
+						yield* Effect.flip(caller.query.leave_catalog_entry({ name: 'row', limit: 10 })),
 						label + ' denied leave_catalog_entry'
 					);
-					// 6. kiosk output on employee_profile & contract_terms MUST be denied!
-					const deniedKioskProfile = yield* Effect.flip(
-						caller.query({ employee_profile: { output: 'kiosk', fields: ['name'], limit: 10 } })
+					// 6. the kiosk query answers a profile of theirs alone, as `employee` lets anyone read their own, and no terms
+					const profiles = yield* caller.query.employee_profile({ name: 'kiosk', limit: 10 });
+					assert.deepEqual(
+						profiles.rows.map((row) => row.id),
+						[ownProfId],
+						`${label} must read no other kiosk employee_profile`
 					);
 					assert.ok(
-						deniedKioskProfile !== undefined,
-						`${label} must be denied kiosk employee_profile`
+						yield* Effect.flip(caller.query.contract_terms({ name: 'kiosk', limit: 10 })),
+						`${label} must be denied kiosk contract_terms`
 					);
 				}
 
-				// 7. Team leader & supervisor can read own-entity `employment` (`schedule` output) — NEVER sister company!
+				// 7. Team leader & supervisor can read own-entity `employment` (`schedule` query) — NEVER sister company!
 				for (const [label, caller] of [
 					['team_leader', leader],
 					['supervisor', approver]
 				] as const) {
-					const stints = yield* query(t, caller, {
-						employment: {
-							output: 'schedule',
-							fields: ['employee_number', 'entity_id'],
-							employee_id: { fields: ['name'] },
-							limit: 100
-						}
+					const stints = yield* caller.query.employment({
+						name: 'schedule',
+						limit: 100
 					});
-					const numbers = stints.employment.rows.map((r) => r.employee_number).toSorted();
+					const numbers = stints.rows.map((r) => r.employee_number).toSorted();
 					assert.deepEqual(
 						numbers,
 						['PM1', 'TL1', 'W1'],
 						`${label} sees own company staff numbers/names only (never sister SW1)`
 					);
-					// Attempting to request salary (`rate`) via `schedule` output MUST fail at runtime too!
-					const rawRateQuery: Parameters<typeof caller.query>[0] = JSON.parse(
-						JSON.stringify({
-							employment: {
-								output: 'schedule',
-								fields: ['employee_number'],
-								terms: { fields: ['rate'] },
-								limit: 10
-							}
+					// Attempting to request salary (`rate`) via the `schedule` query MUST fail at runtime too!
+					const deniedRate = yield* Effect.flip(
+						asking(caller, 'employment', {
+							name: 'schedule',
+							where: { terms: { some: { rate: { is_null: false } } } },
+							limit: 10
 						})
 					);
-					const deniedRate = yield* Effect.flip(caller.query(rawRateQuery));
-					assert.ok(deniedRate !== undefined, `${label} cannot select rate via schedule output`);
+					assert.ok(deniedRate !== undefined, `${label} cannot reach rate via the schedule query`);
+					assert.ok(stints.rows.some((r) => r.terms.length > 0));
+					assert.ok(!stints.rows.some((r) => r.terms.some((terms) => 'rate' in terms)));
 
-					// Attempting to request PII (`identity_number`) via `schedule` output MUST fail at runtime too!
-					const rawPiiQuery: Parameters<typeof caller.query>[0] = JSON.parse(
-						JSON.stringify({
-							employment: {
-								output: 'schedule',
-								fields: ['employee_number'],
-								employee_id: { fields: ['identity_number'] },
-								limit: 10
-							}
+					// Attempting to request PII (`identity_number`) via the `schedule` query MUST fail at runtime too!
+					const deniedPii = yield* Effect.flip(
+						asking(caller, 'employment', {
+							name: 'schedule',
+							where: { employee_id: { is: { identity_number: { is_null: false } } } },
+							limit: 10
 						})
 					);
-					const deniedPii = yield* Effect.flip(caller.query(rawPiiQuery));
 					assert.ok(
 						deniedPii !== undefined,
-						`${label} cannot select identity_number via schedule output`
+						`${label} cannot reach identity_number via the schedule query`
 					);
+					assert.ok(!stints.rows.some((r) => r.employee_id && 'identity_number' in r.employee_id));
 				}
 
-				// 8. A regular employee CANNOT read `employment` `schedule` output at all!
+				// 8. A regular employee CANNOT read `employment` `schedule` query at all!
 				const workerDeniedSchedule = yield* Effect.flip(
-					worker.query({
-						employment: { output: 'schedule', fields: ['employee_number'], limit: 10 }
-					})
+					worker.query.employment({ name: 'schedule', limit: 10 })
 				);
 				assert.ok(
 					workerDeniedSchedule !== undefined,
-					'normal employee cannot read schedule output'
+					'normal employee cannot read the schedule query'
 				);
 			}).pipe(Effect.provide(workspace({ seed: buildSeed(), now: NOW })))
 	);
@@ -558,17 +526,17 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 				]) {
 					const caller = yield* t.as(member);
 					// the reads of `roster_entry/+representation.svelte` for a viewer who is not HR
-					const { employment, entity } = yield* query(t, caller, {
-						employment: {
-							output: 'schedule',
-							where: { id: { eq: EMP_WORKER } },
-							fields: ['entity_id', 'employee_number', 'effective_range'],
-							limit: 1,
-							employee_id: { fields: ['name'] },
-							terms: { fields: ['effective_from', 'shift_pattern_id', 'clears'], limit: 10 }
+					const { employment, entity } = yield* Effect.all(
+						{
+							employment: caller.query.employment({
+								name: 'schedule',
+								where: { id: { eq: EMP_WORKER } },
+								limit: 1
+							}),
+							entity: caller.query.entity({ name: 'self_service', limit: 10 })
 						},
-						entity: { output: 'self_service', fields: ['time_zone'], limit: 10 }
-					});
+						{ concurrency: 'unbounded' }
+					);
 					const stint = employment.rows[0];
 					assert.ok(stint?.employee_id?.name);
 					const company = entity.rows.find((row) => row.id === stint.entity_id);
@@ -595,15 +563,13 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 
 				// 1. Cross-company upload by team_leader MUST be refused
 				const crossCompany = yield* refusal(
-					leader.act({
-						'roster_entry.create': [
-							{
-								employment_id: EMP_SISTER,
-								work_date: PlainDate.make('2026-08-20'),
-								shift_definition_id: idOf('shift_definition', WORK)
-							}
-						]
-					})
+					leader.create.roster_entry([
+						{
+							employment_id: EMP_SISTER,
+							work_date: PlainDate.make('2026-08-20'),
+							shift_definition_id: idOf('shift_definition', WORK)
+						}
+					])
 				);
 				assert.ok(
 					crossCompany.code === 'forbidden' || crossCompany.code === 'not_found',
@@ -612,52 +578,46 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 
 				// 2. Writing clock punches (`actual_worked_intervals`) by team_leader MUST be refused
 				const punchesDenied = yield* refusal(
-					leader.act({
-						'roster_entry.create': [
-							{
-								employment_id: EMP_WORKER,
-								work_date: PlainDate.make('2026-08-20'),
-								shift_definition_id: idOf('shift_definition', WORK),
-								actual_worked_intervals: [
-									{
-										start: Instant.make('2026-08-20T00:00:00.000Z'),
-										end: Instant.make('2026-08-20T08:00:00.000Z')
-									}
-								]
-							}
-						]
-					})
+					leader.create.roster_entry([
+						{
+							employment_id: EMP_WORKER,
+							work_date: PlainDate.make('2026-08-20'),
+							shift_definition_id: idOf('shift_definition', WORK),
+							actual_worked_intervals: [
+								{
+									start: Instant.make('2026-08-20T00:00:00.000Z'),
+									end: Instant.make('2026-08-20T08:00:00.000Z')
+								}
+							]
+						}
+					])
 				);
 				assert.equal(punchesDenied.code, 'forbidden');
 
 				// 3. Normal employee & supervisor (approver) CANNOT create roster_entry directly
 				for (const caller of [worker, approver]) {
 					const denied = yield* refusal(
-						caller.act({
-							'roster_entry.create': [
-								{
-									employment_id: EMP_WORKER,
-									work_date: PlainDate.make('2026-08-20'),
-									shift_definition_id: idOf('shift_definition', WORK)
-								}
-							]
-						})
-					);
-					assert.equal(denied.code, caller === worker ? 'not_found' : 'forbidden');
-				}
-
-				// 4. Team Leader uploads schedule via roster_entry.import -> HELD for Production Manager approval!
-				const uploaded = yield* leader.act({
-					'roster_entry.import': {
-						on_conflict: 'update',
-						rows: [
+						caller.create.roster_entry([
 							{
 								employment_id: EMP_WORKER,
 								work_date: PlainDate.make('2026-08-20'),
 								shift_definition_id: idOf('shift_definition', WORK)
 							}
-						]
-					}
+						])
+					);
+					assert.equal(denied.code, caller === worker ? 'not_found' : 'forbidden');
+				}
+
+				// 4. Team Leader uploads schedule via roster_entry.import -> HELD for Production Manager approval!
+				const uploaded = yield* leader.import.roster_entry({
+					on_conflict: 'update',
+					rows: [
+						{
+							employment_id: EMP_WORKER,
+							work_date: PlainDate.make('2026-08-20'),
+							shift_definition_id: idOf('shift_definition', WORK)
+						}
+					]
 				});
 				assert.ok(
 					uploaded.kind === 'pending_approval' && uploaded.request_id !== undefined,
@@ -673,38 +633,36 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 				// 5. The Production Manager approves the held request -> schedule commits!
 				yield* approver.approvals.decide(uploaded.request_id, { decision: 'approve' });
 
-				const afterApprove = yield* storedQuery(t, {
-					roster_entry: { where: { work_date: { eq: PlainDate.make('2026-08-20') } }, limit: 10 }
+				const afterApprove = yield* t.stored_query.roster_entry({
+					name: 'row',
+					where: { work_date: { eq: PlainDate.make('2026-08-20') } },
+					limit: 10
 				});
-				assert.equal(afterApprove.roster_entry.rows.length, 1);
-				assert.equal(afterApprove.roster_entry.rows[0]?.employment_id, EMP_WORKER);
+				assert.equal(afterApprove.rows.length, 1);
+				assert.equal(afterApprove.rows[0]?.employment_id, EMP_WORKER);
 
 				// 6. Second upload rejected by Production Manager -> provisional row is completely rolled back!
-				const uploaded2 = yield* leader.act({
-					'roster_entry.import': {
-						on_conflict: 'update',
-						rows: [
-							{
-								employment_id: EMP_WORKER,
-								work_date: PlainDate.make('2026-08-21'),
-								shift_definition_id: idOf('shift_definition', WORK)
-							}
-						]
-					}
+				const uploaded2 = yield* leader.import.roster_entry({
+					on_conflict: 'update',
+					rows: [
+						{
+							employment_id: EMP_WORKER,
+							work_date: PlainDate.make('2026-08-21'),
+							shift_definition_id: idOf('shift_definition', WORK)
+						}
+					]
 				});
 				assert.ok(uploaded2.kind === 'pending_approval' && uploaded2.request_id !== undefined);
 				yield* approver.approvals.decide(uploaded2.request_id, {
 					decision: 'reject',
 					reason: 'Wrong shift'
 				});
-				const afterReject = yield* storedQuery(t, {
-					roster_entry: { where: { work_date: { eq: PlainDate.make('2026-08-21') } }, limit: 10 }
+				const afterReject = yield* t.stored_query.roster_entry({
+					name: 'row',
+					where: { work_date: { eq: PlainDate.make('2026-08-21') } },
+					limit: 10
 				});
-				assert.equal(
-					afterReject.roster_entry.rows.length,
-					0,
-					'rejected schedule must be rolled back'
-				);
+				assert.equal(afterReject.rows.length, 0, 'rejected schedule must be rolled back');
 			}).pipe(Effect.provide(workspace({ seed: buildSeed(), now: NOW })))
 	);
 
@@ -723,14 +681,18 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 					t.member(['employee'], { id: USER_WORKER, teams: ['employee'] })
 				);
 				const dayOn = (date: Parameters<typeof PlainDate.make>[0]) =>
-					storedQuery(t, {
-						roster_entry: { where: { work_date: { eq: PlainDate.make(date) } }, limit: 1 }
-					}).pipe(Effect.map(({ roster_entry }) => roster_entry.rows[0]));
+					t.stored_query
+						.roster_entry({
+							name: 'row',
+							where: { work_date: { eq: PlainDate.make(date) } },
+							limit: 1
+						})
+						.pipe(Effect.map((roster_entry) => roster_entry.rows[0]));
 
 				// 1. A team leader's delete is held for the Production Manager; the day stays until approved
 				const loose = yield* dayOn(LOOSE_DAY);
 				assert.ok(loose !== undefined);
-				const held = yield* leader.act({ 'roster_entry.delete': [{ target: loose }] });
+				const held = yield* leader.delete.roster_entry([{ target: loose }]);
 				assert.ok(
 					held.kind === 'pending_approval' && held.request_id !== undefined,
 					'a team leader delete must be held for approval'
@@ -749,25 +711,21 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 				const priced = yield* dayOn(PRICED_DAY);
 				assert.ok(priced !== undefined);
 				const changed = yield* refusal(
-					leader.act({
-						'roster_entry.update': [
-							{ target: priced, set: { shift_definition_id: idOf('shift_definition', REST) } }
-						]
-					})
+					leader.update.roster_entry([
+						{ target: priced, set: { shift_definition_id: idOf('shift_definition', REST) } }
+					])
 				);
 				assert.equal(keyOf(changed), 'errors.roster_day_priced');
-				const deleted = yield* refusal(leader.act({ 'roster_entry.delete': [{ target: priced }] }));
+				const deleted = yield* refusal(leader.delete.roster_entry([{ target: priced }]));
 				assert.equal(keyOf(deleted), 'errors.roster_day_priced');
 				const planned = (date: Parameters<typeof PlainDate.make>[0]) =>
-					leader.act({
-						'roster_entry.create': [
-							{
-								employment_id: EMP_WORKER,
-								work_date: PlainDate.make(date),
-								shift_definition_id: idOf('shift_definition', WORK)
-							}
-						]
-					});
+					leader.create.roster_entry([
+						{
+							employment_id: EMP_WORKER,
+							work_date: PlainDate.make(date),
+							shift_definition_id: idOf('shift_definition', WORK)
+						}
+					]);
 				assert.equal(keyOf(yield* refusal(planned(LOOSE_DAY))), 'errors.roster_day_priced');
 				assert.equal((yield* planned('2026-09-01')).kind, 'pending_approval');
 			}).pipe(Effect.provide(workspace({ seed: buildSeed(), now: NOW })))
@@ -785,26 +743,28 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 					t.member(['employee', 'supervisor'], { id: USER_APPROVER, teams: ['production_manager'] })
 				);
 				const dayOn = (date: Parameters<typeof PlainDate.make>[0]) =>
-					storedQuery(t, {
-						roster_entry: { where: { work_date: { eq: PlainDate.make(date) } }, limit: 1 }
-					}).pipe(Effect.map(({ roster_entry }) => roster_entry.rows[0]));
+					t.stored_query
+						.roster_entry({
+							name: 'row',
+							where: { work_date: { eq: PlainDate.make(date) } },
+							limit: 1
+						})
+						.pipe(Effect.map((roster_entry) => roster_entry.rows[0]));
 				const shiftOf = (shift: string) => idOf('shift_definition', shift);
 
 				const day = yield* dayOn(LOOSE_DAY);
 				assert.ok(day !== undefined);
-				const held = yield* leader.act({
-					'roster_entry.update': [{ target: day, set: { shift_definition_id: shiftOf(REST) } }]
-				});
+				const held = yield* leader.update.roster_entry([
+					{ target: day, set: { shift_definition_id: shiftOf(REST) } }
+				]);
 				assert.ok(held.kind === 'pending_approval' && held.request_id !== undefined);
 				// while it waits, the team leader cannot change the day again
 				const waiting = yield* dayOn(LOOSE_DAY);
 				assert.ok(waiting !== undefined);
 				const locked = yield* refusal(
-					leader.act({
-						'roster_entry.update': [
-							{ target: waiting, set: { shift_definition_id: shiftOf(WORK) } }
-						]
-					})
+					leader.update.roster_entry([
+						{ target: waiting, set: { shift_definition_id: shiftOf(WORK) } }
+					])
 				);
 				assert.match(locked.message, /Under approval/);
 				// asked for changes, the team leader's next save goes back into the same request
@@ -814,9 +774,9 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 				});
 				const asked = yield* dayOn(LOOSE_DAY);
 				assert.ok(asked !== undefined);
-				const resubmitted = yield* leader.act({
-					'roster_entry.update': [{ target: asked, set: { shift_definition_id: shiftOf(WORK) } }]
-				});
+				const resubmitted = yield* leader.update.roster_entry([
+					{ target: asked, set: { shift_definition_id: shiftOf(WORK) } }
+				]);
 				assert.ok(resubmitted.kind === 'pending_approval');
 				assert.equal(resubmitted.request_id, held.request_id);
 				yield* approver.approvals.decide(held.request_id, { decision: 'approve' });
@@ -836,9 +796,13 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 					t.member(['employee', 'supervisor'], { id: USER_APPROVER, teams: ['production_manager'] })
 				);
 				const dayOn = (date: Parameters<typeof PlainDate.make>[0]) =>
-					storedQuery(t, {
-						roster_entry: { where: { work_date: { eq: PlainDate.make(date) } }, limit: 1 }
-					}).pipe(Effect.map(({ roster_entry }) => roster_entry.rows[0]));
+					t.stored_query
+						.roster_entry({
+							name: 'row',
+							where: { work_date: { eq: PlainDate.make(date) } },
+							limit: 1
+						})
+						.pipe(Effect.map((roster_entry) => roster_entry.rows[0]));
 
 				// a draft of the month as approved: the team leader may still change its days
 				yield* run(t, '2026-08');
@@ -848,20 +812,16 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 				const changing = yield* dayOn(PRICED_DAY);
 				const deleting = yield* dayOn(LOOSE_DAY);
 				assert.ok(changing !== undefined && deleting !== undefined);
-				const changed = yield* leader.act({
-					'roster_entry.update': [
-						{ target: changing, set: { shift_definition_id: idOf('shift_definition', REST) } }
-					]
-				});
-				const deleted = yield* leader.act({ 'roster_entry.delete': [{ target: deleting }] });
+				const changed = yield* leader.update.roster_entry([
+					{ target: changing, set: { shift_definition_id: idOf('shift_definition', REST) } }
+				]);
+				const deleted = yield* leader.delete.roster_entry([{ target: deleting }]);
 				assert.ok(changed.kind === 'pending_approval' && changed.request_id !== undefined);
 				assert.ok(deleted.kind === 'pending_approval' && deleted.request_id !== undefined);
 				// the board's own read carries the request on each held day: what its cells mark
-				const board = yield* query(t, approver, {
-					roster_entry: { output: 'schedule', fields: ['work_date'], limit: 100 }
-				});
+				const board = yield* approver.query.roster_entry({ name: 'schedule', limit: 100 });
 				assert.deepEqual(
-					board.roster_entry.rows.flatMap((row) =>
+					board.rows.flatMap((row) =>
 						row.$approval == null
 							? []
 							: [
@@ -900,16 +860,14 @@ describe('Work board schedule upload, approval, and strict zero-leak RBAC', () =
 					t.member(['employee', 'team_leader'], { id: USER_LEADER, teams: ['team_leader'] })
 				);
 				const held = (dates: readonly Parameters<typeof PlainDate.make>[0][]) =>
-					leader
-						.act({
-							'roster_entry.import': {
-								on_conflict: 'update',
-								rows: dates.map((date) => ({
-									employment_id: EMP_WORKER,
-									work_date: PlainDate.make(date),
-									shift_definition_id: idOf('shift_definition', WORK)
-								}))
-							}
+					leader.import
+						.roster_entry({
+							on_conflict: 'update',
+							rows: dates.map((date) => ({
+								employment_id: EMP_WORKER,
+								work_date: PlainDate.make(date),
+								shift_definition_id: idOf('shift_definition', WORK)
+							}))
 						})
 						.pipe(Effect.map((made) => made.kind));
 				yield* run(t, '2026-08');

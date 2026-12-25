@@ -3,14 +3,15 @@ import {
 	Instant,
 	type AutomationCtx,
 	type Id,
-	type ReadRequestBase,
+	type Page,
 	type Row,
 	type WriteTrigger,
 	type Written
 } from '@norbital-ai/fuselage';
-import { Cause, Effect } from 'effect';
-import { dayIn, jsonObject, stableJson, type JsonObject } from '../lib/foundation.js';
-import { idOf, idsOf, objectValue, queryRows, refId } from '../lib/reads.js';
+import type { ReadFailed } from '@norbital-ai/fuselage/errors';
+import { Cause, Effect, Record as Records } from 'effect';
+import { dayIn, isJsonObject, jsonObject, stableJson, type JsonObject } from '../lib/foundation.js';
+import { idOf, idsOf, objectValue, queryRows, refId, type Reader } from '../lib/reads.js';
 import {
 	INPUTS,
 	PAY_WRITES,
@@ -34,7 +35,7 @@ const ATTEMPTS = 3;
 /** The most people a pass names: more are everyone. */
 const NAMED = 1_000;
 
-type Ctx = Pick<AutomationCtx, 'query' | 'act' | 'schedule' | 'now' | 'attempt'> & {
+type Ctx = Pick<AutomationCtx, 'query' | 'update' | 'schedule' | 'now' | 'attempt'> & {
 	readonly trigger: { readonly id: string };
 };
 /** Whom a pass goes through: these people, or everyone the run pays. */
@@ -142,6 +143,65 @@ const go = (ctx: Ctx, run: Id<'payroll_run'>) =>
 /** Whom writes reach: these people and everyone under these laws, or `undefined` for anyone. */
 type Reach =
 	{ readonly people: ReadonlySet<string>; readonly laws: ReadonlySet<string> } | undefined;
+/** The rows a window of writes names, by input, each with the references that lead to whom it reaches. */
+const namedRows = (
+	read: Reader,
+	ids: ReadonlyMap<string, { readonly ids: ReadonlySet<string> }>
+) => {
+	const of = <M extends InputModel>(model: M) =>
+		({ where: { id: { in: idsOf(model, ids.get(model)?.ids ?? []) } }, limit: 10_000 }) as const;
+	const input = <M extends InputModel>(model: M) => ({ name: 'payroll', ...of(model) }) as const;
+	const reads = {
+		employee_profile: () =>
+			read.employee_profile({ ...input('employee_profile'), omit: ['employment'] }),
+		dependant: () => read.dependant({ ...input('dependant') }),
+		employment: () => read.employment({ ...input('employment') }),
+		contract_terms: () => read.contract_terms({ ...input('contract_terms') }),
+		statutory_parameters: () => read.statutory_parameters({ ...input('statutory_parameters') }),
+		roster_entry: () => read.roster_entry({ ...input('roster_entry') }),
+		leave_catalog_entry: () =>
+			read.leave_catalog_entry({
+				...input('leave_catalog_entry'),
+				omit: ['leave_catalog_entry_day']
+			}),
+		leave_catalog_entry_day: () =>
+			read.leave_catalog_entry_day({
+				name: 'default',
+				...of('leave_catalog_entry_day')
+			}),
+		claim_catalog_entry: () => read.claim_catalog_entry({ ...input('claim_catalog_entry') }),
+		adhoc_catalog_entry: () => read.adhoc_catalog_entry({ ...input('adhoc_catalog_entry') }),
+		loan_catalog_entry: () => read.loan_catalog_entry({ ...input('loan_catalog_entry') }),
+		loan_catalog_entry_repayment: () =>
+			read.loan_catalog_entry_repayment({ ...input('loan_catalog_entry_repayment') }),
+		employee_balance: () => read.employee_balance({ ...input('employee_balance') }),
+		ledger_entry: () => read.ledger_entry({ ...input('ledger_entry') }),
+		entity: () => read.entity({ ...input('entity') }),
+		entity_change: () => read.entity_change({ ...input('entity_change') }),
+		pay_group: () => read.pay_group({ ...input('pay_group') }),
+		shift_definition: () => read.shift_definition({ ...input('shift_definition') }),
+		shift_pattern: () => read.shift_pattern({ ...input('shift_pattern') }),
+		holiday: () => read.holiday({ ...input('holiday') }),
+		work_event: () => read.work_event({ ...input('work_event') }),
+		jurisdiction: () => read.jurisdiction({ name: 'default', ...of('jurisdiction') }),
+		jurisdiction_change: () =>
+			read.jurisdiction_change({ name: 'row', ...of('jurisdiction_change'), omit: ['law'] }),
+		statutory_finding: () =>
+			read.statutory_finding({ name: 'standing', ...of('statutory_finding') }),
+		payroll_run: () => read.payroll_run({ ...input('payroll_run') }),
+		obligation: () => read.obligation({ ...input('obligation') })
+	} satisfies {
+		readonly [M in InputModel]: () => Effect.Effect<Page<unknown>, ReadFailed>;
+	};
+	return queryRows(
+		Records.map(
+			Records.filter<string, () => Effect.Effect<Page<unknown>, ReadFailed>>(reads, (_, model) =>
+				ids.has(model)
+			),
+			(read) => read()
+		)
+	);
+};
 /** Whom a window of writes to the inputs reaches, as the list says (`INPUTS`). */
 const reachedBy = Effect.fnUntraced(function* (
 	{ query }: Ctx,
@@ -185,32 +245,17 @@ const reachedBy = Effect.fnUntraced(function* (
 		)
 			return undefined;
 	}
-	const request: ReadRequestBase = Object.fromEntries(
-		[...reads].map(([model, { ids, path }]) => [
-			model,
-			{
-				where: { id: { in: [...ids] } },
-				limit: 10_000,
-				...path
-					.slice(0, -1)
-					.reduceRight<JsonObject>((inner, ref) => ({ fields: [ref], [ref]: inner }), {
-						fields: [path.at(-1) ?? 'id']
-					})
-			}
-		])
-	);
-	const [found, { payslip }] = yield* Effect.all(
+	const [found, payslip] = yield* Effect.all(
 		[
 			// a read names at least one model: a window of runs closed or reopened names none
 			reads.size === 0
 				? Effect.succeed<Readonly<Record<string, readonly JsonObject[]>>>({})
-				: queryRows(query, request),
-			query({
-				payslip: {
-					where: { payroll_run_id: { in: idsOf('payroll_run', paid) } },
-					fields: ['employee_id'],
-					limit: 10_000
-				}
+				: namedRows(query, reads),
+			query.payslip({
+				name: 'payroll',
+				where: { payroll_run_id: { in: idsOf('payroll_run', paid) } },
+				omit: ['payroll_run_id', 'employment_id', 'breakdown'],
+				limit: 10_000
 			})
 		],
 		{ concurrency: 'unbounded' }
@@ -218,7 +263,7 @@ const reachedBy = Effect.fnUntraced(function* (
 	if (payslip.next != null) return undefined;
 	for (const slip of payslip.rows) reach.person.add(slip.employee_id);
 	for (const [model, { to, path, ids }] of reads) {
-		const rows: readonly JsonObject[] = found[model] ?? [];
+		const rows = (found[model] ?? []).filter(isJsonObject);
 		// a row deleted since may have been anyone's
 		if (rows.length < ids.size) return undefined;
 		for (const row of rows) {
@@ -268,26 +313,29 @@ const reworked = Effect.fnUntraced(function* (
 	made: readonly string[]
 ) {
 	const people = reach === undefined ? undefined : [...reach.people];
-	const { payroll_run, employment } = yield* ctx.query({
-		payroll_run: {
-			where:
-				only === undefined
-					? { state: { ne: 'CLOSED' } }
-					: { id: { eq: only }, state: { ne: 'CLOSED' } },
-			fields: ['state', 'calculation', 'revision', 'updated_at'],
-			entity_id: { fields: ['settings_code'] },
-			limit: 10_000,
-			// a run whose closing waits for approval is closed as it was asked for: agreed to, the next run pays what
-			// changed meanwhile; sent back, it catches up
-			as_of: 'approved'
+	const { payroll_run, employment } = yield* Effect.all(
+		{
+			payroll_run: ctx.query.payroll_run({
+				name: 'default',
+				where:
+					only === undefined
+						? { state: { ne: 'CLOSED' } }
+						: { id: { eq: only }, state: { ne: 'CLOSED' } },
+				limit: 10_000,
+				// a run whose closing waits for approval is closed as it was asked for: agreed to, the next run pays what
+				// changed meanwhile; sent back, it catches up
+				as_of: 'approved',
+				omit: ['payslips', 'pay_group_id']
+			}),
+			// where the people reached work or worked: a change is taken into those companies' runs
+			employment: ctx.query.employment({
+				name: 'kiosk',
+				where: { employee_id: { in: idsOf('employee_profile', people ?? []) } },
+				limit: 10_000
+			})
 		},
-		// where the people reached work or worked: a change is taken into those companies' runs
-		employment: {
-			where: { employee_id: { in: idsOf('employee_profile', people ?? []) } },
-			fields: ['entity_id'],
-			limit: 10_000
-		}
-	});
+		{ concurrency: 'unbounded' }
+	);
 	const companies = new Set(employment.rows.map((stint) => stint.entity_id));
 	/** Everyone a run pays is reached: by its law, or by a change that can be anyone's. */
 	const whole = (law: string | undefined) => reach === undefined || reach.laws.has(law ?? '');
@@ -314,10 +362,7 @@ const reworked = Effect.fnUntraced(function* (
 				];
 	});
 	if (marks.length > 0)
-		yield* ctx.act(
-			{ 'payroll_run.update': marks },
-			{ key: `${ctx.trigger.id}:${ctx.attempt}:reached` }
-		);
+		yield* ctx.update.payroll_run(marks, { key: `${ctx.trigger.id}:${ctx.attempt}:reached` });
 	yield* Effect.forEach(
 		runs.filter((run) => run.$approval == null),
 		(run) => go(ctx, run.id),
@@ -327,24 +372,28 @@ const reworked = Effect.fnUntraced(function* (
 
 /** Works a run out for the next page of the people its pass has left, and writes what comes out differently. */
 const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>) {
-	const { payroll_run, adhoc_catalog_entry } = yield* ctx.query({
-		payroll_run: {
-			where: { id: { eq: id } },
-			limit: 1,
-			// a run whose closing waits for approval is a draft here: it stands still
-			as_of: 'approved',
-			entity_id: { fields: ['settings_code', 'time_zone'] }
+	const { payroll_run, adhoc_catalog_entry } = yield* Effect.all(
+		{
+			payroll_run: ctx.query.payroll_run({
+				name: 'default',
+				where: { id: { eq: id } },
+				limit: 1,
+				// a run whose closing waits for approval is a draft here: it stands still
+				as_of: 'approved',
+				omit: ['payslips']
+			}),
+			// what HR named for an off-cycle run, beside the people the run names itself
+			adhoc_catalog_entry: ctx.query.adhoc_catalog_entry({
+				name: 'payroll',
+				where: { payroll_run_id: { eq: id } },
+				limit: 10_000
+			})
 		},
-		// what HR named for an off-cycle run, beside the people the run names itself
-		adhoc_catalog_entry: {
-			where: { payroll_run_id: { eq: id } },
-			fields: ['employment_id'],
-			limit: 10_000,
-			employment_id: { fields: ['employee_id'] }
-		}
-	});
+		{ concurrency: 'unbounded' }
+	);
 	const run = payroll_run.rows[0];
-	if (run?.entity_id == null || run.state === 'CLOSED') return;
+	if (run?.entity_id == null || run.pay_group_id == null || run.state === 'CLOSED') return;
+	const group = run.pay_group_id.id;
 	// a step that has its turn is the run's next pass. A run that says it failed, with no reason of the law's, says so
 	// of the pass before, or of half an hour without one: this one goes through everyone again
 	const held: Calculation =
@@ -360,7 +409,7 @@ const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>) {
 	const pay_date = offCycle ? today : run.pay_date;
 	const companies = yield* loadCompanies(ctx.query, law);
 	const row = yield* Effect.fromResult(
-		runOf(jsonObject({ ...run, entity_id: run.entity_id.id, pay_date }))
+		runOf(jsonObject({ ...run, entity_id: run.entity_id.id, pay_group_id: group, pay_date }))
 	);
 	const ran = companies.data.payroll_run.filter((other) => other.entity_id === row.entity_id);
 	const carrier = carrierOf(ran.filter((other) => other.state !== 'CLOSED'));
@@ -368,47 +417,51 @@ const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>) {
 		{
 			// whom the run pays: everyone its pay group's terms name, or a run of it paid, or of a group whose people it
 			// puts right; off cycle, whom HR named, and whom its payslips still hold
-			found: ctx.query({
-				employment: {
-					where: offCycle
-						? { id: { in: [] } }
-						: { terms: { some: { pay_group_id: { eq: run.pay_group_id } } } },
-					fields: ['employee_id'],
-					limit: 10_000
-				},
-				payslip: {
-					where: {
-						payroll_run_id: {
-							is: offCycle
-								? { id: { eq: id } }
-								: {
-										pay_group_id: {
-											in: idsOf('pay_group', [
-												run.pay_group_id,
-												...ran.flatMap(({ pay_group_id: group }) =>
-													carrier(group) === id ? [group] : []
-												)
-											])
+			found: Effect.all(
+				{
+					employment: ctx.query.employment({
+						name: 'groups',
+						where: offCycle
+							? { id: { in: [] } }
+							: { terms: { some: { pay_group_id: { eq: group } } } },
+						omit: ['terms'],
+						limit: 10_000
+					}),
+					payslip: ctx.query.payslip({
+						name: 'default',
+						where: {
+							payroll_run_id: {
+								is: offCycle
+									? { id: { eq: id } }
+									: {
+											pay_group_id: {
+												in: idsOf('pay_group', [
+													group,
+													...ran.flatMap(({ pay_group_id: other }) =>
+														carrier(other) === id ? [other] : []
+													)
+												])
+											}
 										}
-									}
-						}
-					},
-					aggregate: { by: ['employee_id'], count: true },
-					limit: 10_000
-				}
-			}),
+							}
+						},
+						aggregate: { by: ['employee_id'], count: true },
+						limit: 10_000
+					})
+				},
+				{ concurrency: 'unbounded' }
+			),
 			// the months each person was paid for under this law, whichever pay group or company paid them: a step works
 			// every one of them out again
-			paid: ctx.query({
-				payslip: {
-					where: {
-						payroll_run_id: {
-							is: { entity_id: { is: { settings_code: { eq: law } } }, state: { eq: 'CLOSED' } }
-						}
-					},
-					aggregate: { by: ['employee_id'], count: true },
-					limit: 10_000
-				}
+			paid: ctx.query.payslip({
+				name: 'default',
+				where: {
+					payroll_run_id: {
+						is: { entity_id: { is: { settings_code: { eq: law } } }, state: { eq: 'CLOSED' } }
+					}
+				},
+				aggregate: { by: ['employee_id'], count: true },
+				limit: 10_000
 			})
 		},
 		{ concurrency: 'unbounded' }
@@ -439,7 +492,7 @@ const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>) {
 		.toSorted();
 	// a page is the people whose months fit a step: those each was paid for, and those still open, the run's own among them
 	const open = months.filter(({ stage }) => stage !== 'CLOSED').length;
-	const closed = new Map(paid.payslip.rows.map(({ key, count }) => [key.employee_id, count]));
+	const closed = new Map(paid.rows.map(({ key, count }) => [key.employee_id, count]));
 	let room = MONTHS_A_STEP;
 	const page = left.filter((person, at) => {
 		room -= open + (closed.get(person) ?? 0);
@@ -451,11 +504,10 @@ const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>) {
 				from: span.toSorted()[0] ?? '',
 				to: ends.toSorted().at(-1) ?? ''
 			}),
-			stored: ctx.query({
-				payslip: {
-					where: { payroll_run_id: { eq: id }, employee_id: { in: page } },
-					limit: 10_000
-				}
+			stored: ctx.query.payslip({
+				name: 'row',
+				where: { payroll_run_id: { eq: id }, employee_id: { in: page } },
+				limit: 10_000
 			})
 		},
 		{ concurrency: 'unbounded' }
@@ -463,7 +515,7 @@ const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>) {
 	const slips = yield* Effect.suspend(() =>
 		Effect.fromResult(workOut(companies, data, row, today))
 	).pipe(Effect.withSpan('payroll.workOut'));
-	const before = new Map(stored.payslip.rows.map((slip) => [String(slip.employee_id), slip]));
+	const before = new Map(stored.rows.map((slip) => [String(slip.employee_id), slip]));
 	const create = [];
 	const update = [];
 	for (const slip of slips) {
@@ -489,24 +541,22 @@ const step = Effect.fnUntraced(function* (ctx: Ctx, id: Id<'payroll_run'>) {
 			: pass.next != null
 				? { kind: 'working', ...named(pass.next.people ?? undefined), since }
 				: { kind: 'current' };
-	yield* ctx.act(
-		{
-			'payroll_run.update': [
-				{
-					target: { id, revision: run.revision },
-					// a page's payslips and where the run then stands are one write: no run closes between its last page and
-					// its being a draft again
-					set: {
-						state: calculation.kind === 'current' ? 'DRAFT' : 'PREPARING',
-						calculation,
-						pay_date,
-						...(create.length + update.length + gone.length === 0
-							? {}
-							: { payslips: { create, update, delete: gone } })
-					}
+	yield* ctx.update.payroll_run(
+		[
+			{
+				target: { id, revision: run.revision },
+				// a page's payslips and where the run then stands are one write: no run closes between its last page and
+				// its being a draft again
+				set: {
+					state: calculation.kind === 'current' ? 'DRAFT' : 'PREPARING',
+					calculation,
+					pay_date,
+					...(create.length + update.length + gone.length === 0
+						? {}
+						: { payslips: { create, update, delete: gone } })
 				}
-			]
-		},
+			}
+		],
 		{ key: `${ctx.trigger.id}:${ctx.attempt}:page` }
 	);
 	if (calculation.kind === 'working') yield* go(ctx, id);
@@ -550,14 +600,12 @@ const stuck = Effect.fnUntraced(function* (
 	ids: readonly Id<'payroll_run'>[],
 	reason?: string
 ) {
-	const { payroll_run } = yield* ctx.query({
-		payroll_run: {
-			where: { id: { in: ids }, state: { eq: 'PREPARING' } },
-			fields: ['calculation', 'revision'],
-			limit: 10_000,
-			// one whose reopening waits for approval is still closed
-			as_of: 'approved'
-		}
+	const payroll_run = yield* ctx.query.payroll_run({
+		name: 'row',
+		where: { id: { in: ids }, state: { eq: 'PREPARING' } },
+		limit: 10_000,
+		// one whose reopening waits for approval is still closed
+		as_of: 'approved'
 	});
 	// a draft is as it should be, and a run that has said why keeps its word unless the law now says another
 	const marks = payroll_run.rows.flatMap(({ id, revision, calculation: held }) =>
@@ -574,8 +622,5 @@ const stuck = Effect.fnUntraced(function* (
 				]
 	);
 	if (marks.length > 0)
-		yield* ctx.act(
-			{ 'payroll_run.update': marks },
-			{ key: `${ctx.trigger.id}:${ctx.attempt}:stuck` }
-		);
+		yield* ctx.update.payroll_run(marks, { key: `${ctx.trigger.id}:${ctx.attempt}:stuck` });
 });

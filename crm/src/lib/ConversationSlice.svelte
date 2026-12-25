@@ -14,17 +14,14 @@
 	const details = $derived(
 		visibleIds.length === 0
 			? null
-			: ctx.query({
-					activities: {
-						where: { id: { in: visibleIds } },
-						fields: ['detail', 'company', 'contact_id', 'project_id'],
-						limit: visibleIds.length
-					}
+			: ctx.query.activities({
+					name: 'message',
+					where: { id: { in: visibleIds } },
+					limit: visibleIds.length,
+					omit: ['source_message', 'attachments']
 				})
 	);
-	const byId = $derived(
-		new Map((details?.current?.activities.rows ?? []).map((row) => [row.id, row]))
-	);
+	const byId = $derived(new Map((details?.current?.rows ?? []).map((row) => [row.id, row])));
 	const reassigned = $derived(reassigning === null ? undefined : byId.get(reassigning));
 </script>
 

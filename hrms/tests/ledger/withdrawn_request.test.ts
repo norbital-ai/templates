@@ -26,15 +26,13 @@ describe('a leave request taken back', () => {
 			const me = yield* t.as(
 				t.member(['employee', 'requester'], { id: uuid(3), teams: ['employee'] })
 			);
-			const asked = yield* me.act({
-				'leave_catalog_entry.create': [
-					leaveCreate({
-						employment_id: idOf('employment', uuid(6)),
-						catalog_code: 'ANNUAL_LEAVE',
-						days: wholeDays('2026-07-20')
-					})
-				]
-			});
+			const asked = yield* me.create.leave_catalog_entry([
+				leaveCreate({
+					employment_id: idOf('employment', uuid(6)),
+					catalog_code: 'ANNUAL_LEAVE',
+					days: wholeDays('2026-07-20')
+				})
+			]);
 			assert.equal(asked.kind, 'pending_approval');
 			assert.ok(asked.kind === 'pending_approval' && asked.request_id !== undefined);
 			yield* me.approvals.decide(asked.request_id, { decision: 'withdraw' });

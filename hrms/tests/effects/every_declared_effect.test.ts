@@ -6,16 +6,7 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
-import {
-	ENTITY,
-	PAY_GROUP,
-	agreedTerms,
-	current,
-	lawAt,
-	storedQuery,
-	uuid,
-	workspace
-} from '../kit.ts';
+import { ENTITY, PAY_GROUP, agreedTerms, current, lawAt, uuid, workspace } from '../kit.ts';
 import { closed, pay, settled } from '../pay_kit.ts';
 import { EXAMPLES, EMPLOYMENT, NOW, ON, attempt, seedOf } from './every_declared_effect_kit.ts';
 
@@ -48,93 +39,85 @@ describe('a person’s employment raises what its effects declare', () => {
 				yield* attempt(
 					t,
 					'hire',
-					admin.act({
-						'employment.create': [
-							{
-								employee_id: HIRE,
-								entity_id: ENTITY,
-								effective_range: { from: PlainDate.make(ON), to: null },
-								terms: [
-									{
-										effective_from: PlainDate.make(ON),
-										engagement: 'EMPLOYEE',
-										pay_group_id: idOf('pay_group', PAY_GROUP),
-										...agreedTerms(5000)
+					admin.create.employment([
+						{
+							employee_id: HIRE,
+							entity_id: ENTITY,
+							effective_range: { from: PlainDate.make(ON), to: null },
+							terms: [
+								{
+									effective_from: PlainDate.make(ON),
+									engagement: 'EMPLOYEE',
+									pay_group_id: idOf('pay_group', PAY_GROUP),
+									...agreedTerms(5000)
+								}
+							],
+							parameters: [
+								{
+									effective_from: PlainDate.make(ON),
+									parameters: {
+										residency_status: 'CITIZEN',
+										marital_status: 'SINGLE'
 									}
-								],
-								parameters: [
-									{
-										effective_from: PlainDate.make(ON),
-										parameters: {
-											residency_status: 'CITIZEN',
-											marital_status: 'SINGLE'
-										}
-									}
-								]
-							}
-						]
-					}),
+								}
+							]
+						}
+					]),
 					failed
 				);
 				// what was agreed, and what the law is told, change from the first of a month
 				yield* attempt(
 					t,
 					'contract_terms',
-					admin.act({
-						'contract_terms.create': [
-							{
-								employment_id: EMPLOYMENT,
-								effective_from: PlainDate.make('2026-11-01'),
-								rate: { amount: 6000, unit: 'MONTHLY' }
-							}
-						]
-					}),
+					admin.create.contract_terms([
+						{
+							employment_id: EMPLOYMENT,
+							effective_from: PlainDate.make('2026-11-01'),
+							rate: { amount: 6000, unit: 'MONTHLY' }
+						}
+					]),
 					failed
 				);
 				yield* attempt(
 					t,
 					'statutory_parameters',
-					admin.act({
-						'statutory_parameters.create': [
-							{
-								employment_id: EMPLOYMENT,
-								effective_from: PlainDate.make('2026-11-01'),
-								parameters: { marital_status: 'MARRIED' }
-							}
-						]
-					}),
+					admin.create.statutory_parameters([
+						{
+							employment_id: EMPLOYMENT,
+							effective_from: PlainDate.make('2026-11-01'),
+							parameters: { marital_status: 'MARRIED' }
+						}
+					]),
 					failed
 				);
-				const { employment } = yield* storedQuery(t, { employment: { limit: 10 } });
+				const employment = yield* t.stored_query.employment({ name: 'row', limit: 10 });
 				const hired = employment.rows.find((row) => row.employee_id === HIRE);
 				// the stint ends: an exit
 				yield* attempt(
 					t,
 					'exit',
-					admin.act({
-						'employment.update': [
-							{
-								target: yield* current(t, 'employment', EMPLOYMENT),
-								set: {
-									effective_range: {
-										from: PlainDate.make('2025-01-01'),
-										to: PlainDate.make('2026-11-30')
-									},
-									ending: {
-										kind: 'exit',
-										ground: 'RESIGNATION',
-										encash_leave: true,
-										reason: 'Resignation'
-									}
+					admin.update.employment([
+						{
+							target: yield* current(t.stored_query.employment, EMPLOYMENT),
+							set: {
+								effective_range: {
+									from: PlainDate.make('2025-01-01'),
+									to: PlainDate.make('2026-11-30')
+								},
+								ending: {
+									kind: 'exit',
+									ground: 'RESIGNATION',
+									encash_leave: true,
+									reason: 'Resignation'
 								}
 							}
-						]
-					}),
+						}
+					]),
 					failed
 				);
 				assert.deepEqual(failed, []);
 				// a rule may refuse the bare hire; one that stands raised what its unconditional effects declare
-				const raised = (yield* storedQuery(t, { obligation: { limit: 1000 } })).obligation.rows;
+				const raised = (yield* t.stored_query.obligation({ name: 'row', limit: 1000 })).rows;
 				if (declared && hired !== undefined)
 					assert.ok(
 						raised.some((row) => row.employment_id === hired.id),
@@ -155,33 +138,29 @@ describe('a company raises what its effects declare', () => {
 				yield* attempt(
 					t,
 					'entity_change',
-					admin.act({
-						'entity_change.create': [
-							{
-								entity_id: ENTITY,
-								effective_from: PlainDate.make(ON),
-								statutory_parameters: {}
-							}
-						]
-					}),
+					admin.create.entity_change([
+						{
+							entity_id: ENTITY,
+							effective_from: PlainDate.make(ON),
+							statutory_parameters: {}
+						}
+					]),
 					failed
 				);
 				// the company's particulars: their effects read the day of the write
 				yield* attempt(
 					t,
 					'entity',
-					admin.act({
-						'entity.update': [
-							{
-								target: yield* current(t, 'entity', ENTITY),
-								set: {
-									name: 'Renamed',
-									representative_name: 'Representative',
-									registered_address: 'Address'
-								}
+					admin.update.entity([
+						{
+							target: yield* current(t.stored_query.entity, ENTITY),
+							set: {
+								name: 'Renamed',
+								representative_name: 'Representative',
+								registered_address: 'Address'
 							}
-						]
-					}),
+						}
+					]),
 					failed
 				);
 				assert.deepEqual(failed, []);
@@ -199,30 +178,26 @@ describe('a month’s runs run every effect they declare', () => {
 				const t = yield* TestWorkspace;
 				const admin = yield* t.as(t.admin);
 				yield* pay(t, '2026-11');
-				yield* admin.act({
-					'adhoc_catalog_entry.create': [
-						{
-							employment_id: EMPLOYMENT,
-							catalog_code: String(bonus.code),
-							description: 'Sweep',
-							quantity: '100',
-							incurred_on: PlainDate.make(ON)
-						}
-					]
-				});
-				const entry = (yield* storedQuery(t, { adhoc_catalog_entry: { limit: 1 } }))
-					.adhoc_catalog_entry.rows[0];
+				yield* admin.create.adhoc_catalog_entry([
+					{
+						employment_id: EMPLOYMENT,
+						catalog_code: String(bonus.code),
+						description: 'Sweep',
+						quantity: '100',
+						incurred_on: PlainDate.make(ON)
+					}
+				]);
+				const entry = (yield* t.stored_query.adhoc_catalog_entry({ name: 'row', limit: 1 }))
+					.rows[0];
 				assert.ok(entry !== undefined);
-				const { records } = yield* admin.act({
-					'payroll_run.create': [
-						{
-							entity_id: ENTITY,
-							period: '2026-11',
-							kind: 'OFF_CYCLE',
-							adhoc: [{ id: entry.id, revision: entry.revision }]
-						}
-					]
-				});
+				const { records } = yield* admin.create.payroll_run([
+					{
+						entity_id: ENTITY,
+						period: '2026-11',
+						kind: 'OFF_CYCLE',
+						adhoc: [{ id: entry.id, revision: entry.revision }]
+					}
+				]);
 				yield* settled(t);
 				const [made] = records;
 				assert.ok(made !== undefined);

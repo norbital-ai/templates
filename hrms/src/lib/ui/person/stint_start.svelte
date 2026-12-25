@@ -7,7 +7,7 @@
 	 * that says: carried under the same law; under another, opened again there or settled from final pay, as HR chooses.
 	 * A write whose outcome is unknown goes again as it was, under its key.
 	 */
-	import { new_id, PlainDate, type Id } from '@norbital-ai/fuselage';
+	import { new_id, PlainDate, type Id, type WriteInput } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
@@ -23,17 +23,18 @@
 	} from '@norbital-ai/ui';
 	import { fork } from '@norbital-ai/ui/effect';
 	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
-	import { BigDecimal, DateTime, Effect } from 'effect';
+	import { BigDecimal, DateTime, Effect, Schema } from 'effect';
 	import { inForce } from '../../dated.js';
 	import {
 		parametersChange,
 		termsChange
 	} from '../../../data/model/employee_profile/service/person.js';
-	import { jsonObject, type Json, type JsonObject } from '../../foundation.js';
+	import { jsonObject, type JsonObject } from '../../foundation.js';
 	import { pageLaws } from '../law.svelte.js';
 	import { paidPeriods } from '../payroll/paid_period.svelte.js';
 	import { categoryValues } from './contract_categories.js';
 	import ContractTermsEditor, { datedKind } from './contract_terms_editor.svelte';
+	import { FAMILY } from './dated_family.svelte.js';
 	import ExitAnswers, { type ExitAnswers as Answers } from './exit_answers.svelte';
 	import { lastDayOf } from './last_day.svelte.js';
 	import type { PersonRead, StintRow } from './person_read.svelte.js';
@@ -80,7 +81,12 @@
 	// a move to a company under another law is an exit under the old one: its answers, and what becomes of the loans
 	let exit = $state<Answers>({ ground: null, encash_leave: true, final_pay_due_on: null });
 	let settleLoans = $state(false);
-	type SentRequest = { readonly acts: Record<string, Json[]>; readonly key: string };
+	type SentRequest = {
+		readonly started: WriteInput<'employment.create'>;
+		/** The stint a transfer leaves, as it ends. */
+		readonly ended: WriteInput<'employment.update'>;
+		readonly key: string;
+	};
 	type WriteState =
 		| { readonly _tag: 'idle' }
 		| { readonly _tag: 'sending'; readonly request: SentRequest | null }
@@ -169,22 +175,29 @@
 		termsEdit = null;
 		parametersEdit = null;
 	}
-	/** The sheet as one act map under a fresh key, or none while it is incomplete or HR declines to amend a paid period. */
+	/** The sheet as one write under a fresh key, or none while it is incomplete or HR declines to amend a paid period. */
 	const prepared = Effect.fnUntraced(function* () {
 		if (!valid || entity === null || firstDay === null) return null;
 		// a stint that starts in a paid period amends it: HR is asked first, as on an entry
 		const question = paid.question([{ day: firstDay, entity, onwards: true }]);
 		if (question && !(yield* confirm_action(question))) return null;
-		const told = jsonObject(parameters);
+		// each family as typed: a value not complete yet (a rate without its amount) is refused here
+		const agreed = yield* Schema.decodeUnknownEffect(FAMILY.contract_terms)(jsonObject(terms), {
+			onExcessProperty: 'error'
+		});
+		const told = yield* Schema.decodeUnknownEffect(FAMILY.statutory_parameters)(
+			jsonObject(parameters),
+			{ onExcessProperty: 'error' }
+		);
 		// a transfer names the stint it starts, so the old one can say where it went: transferred to it under the same
 		// law; under another an exit, with its loans opened again there unless final pay is to settle them
 		const started = new_id('employment');
 		const ending = sameLaw
-			? { kind: 'transfer', to: started }
+			? { kind: 'transfer' as const, to: started }
 			: exit.ground == null
 				? null
 				: {
-						kind: 'exit',
+						kind: 'exit' as const,
 						ground: exit.ground,
 						encash_leave: exit.encash_leave !== false,
 						...(exit.final_pay_due_on == null ? {} : { final_pay_due_on: exit.final_pay_due_on }),
@@ -192,7 +205,7 @@
 						...(settleLoans || loanTotal === 0 ? {} : { loans_to: started })
 					};
 		if (from !== null && ending === null) return null;
-		const next = jsonObject({
+		const next = {
 			...(from === null ? {} : { id: started }),
 			employee_id: person,
 			entity_id: entity,
@@ -208,25 +221,24 @@
 							: {}),
 						...(sameLaw && from.events != null ? { events: from.events } : {})
 					}),
-			terms: [{ ...jsonObject(terms), effective_from: firstDay }],
+			terms: [{ ...agreed, effective_from: firstDay }],
 			...(Object.keys(told).length === 0
 				? {}
 				: { parameters: [{ ...told, effective_from: firstDay }] })
-		});
-		const acts: SentRequest['acts'] =
-			from === null || lastDay === null || ending === null
-				? { 'employment.create': [next] }
-				: {
-						// the next stint first: the old one names it
-						'employment.create': [next],
-						'employment.update': [
+		};
+		return {
+			started: [next],
+			ended:
+				from === null || lastDay === null || ending === null
+					? []
+					: [
 							{
 								target: { id: from.id, revision: from.revision },
 								set: { effective_range: { from: from.effective_range.from, to: lastDay }, ending }
 							}
-						]
-					};
-		return { acts, key: crypto.randomUUID() };
+						],
+			key: crypto.randomUUID()
+		};
 	});
 	function commit() {
 		if (writeState._tag === 'sending') return;
@@ -240,13 +252,22 @@
 					return;
 				}
 				writeState = { _tag: 'sending', request };
-				const outcome = yield* ctx.act(request.acts, { key: request.key }).pipe(
-					Effect.catchTags({
-						ActRefused: ({ message }) => Effect.succeed({ kind: 'refused' as const, message }),
-						ActConflict: () => Effect.succeed({ kind: 'conflict' as const }),
-						ActUnknown: () => Effect.succeed({ kind: 'unknown' as const })
-					})
-				);
+				const outcome = yield* ctx
+					.transaction(
+						[
+							// the next stint first: the old one names it
+							ctx.create.employment(request.started),
+							...(request.ended.length === 0 ? [] : [ctx.update.employment(request.ended)])
+						],
+						{ key: request.key }
+					)
+					.pipe(
+						Effect.catchTags({
+							ActRefused: ({ message }) => Effect.succeed({ kind: 'refused' as const, message }),
+							ActConflict: () => Effect.succeed({ kind: 'conflict' as const }),
+							ActUnknown: () => Effect.succeed({ kind: 'unknown' as const })
+						})
+					);
 				notify_outcome(ctx, outcome);
 				// not known yet: the same write goes again under its key, and answers from its commit if it made one
 				if (outcome.kind === 'unknown' || outcome.kind === 'running') {

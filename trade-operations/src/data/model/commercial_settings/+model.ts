@@ -43,7 +43,7 @@ export default model('commercial_settings', {
 		product_hidden_when: { kind: 'text', default: DEFAULT_HIDDEN_WHEN },
 		product_new_when: { kind: 'text', default: DEFAULT_NEW_WHEN }
 	},
-	outputs: {
+	queries: {
 		default: { fields: 'all' },
 		logistics: {
 			fields: ['code', 'stock_fresh_minutes', 'product_hidden_when', 'product_new_when']

@@ -116,7 +116,7 @@ export const member = Effect.fnUntraced(function* (
 		.filter((team) => team.policies.some((policy) => policies.includes(policy)))
 		.map((team) => team.id);
 	const holder = t.member(policies, { teams, ...over });
-	const row = (yield* (yield* t.as(t.admin)).query({ sys_user: {} })).sys_user.rows.find(
+	const row = (yield* (yield* t.as(t.admin)).query.sys_user({ name: 'default' })).rows.find(
 		(row) => row.id === holder.id
 	);
 	if (row === undefined) throw new Error('Missing created fixture member');
@@ -149,9 +149,7 @@ export const connectedAccount = Effect.fnUntraced(function* (
 	integration: 'email' | 'whatsapp',
 	name: string
 ) {
-	const created = yield* (yield* t.as(t.admin)).act({
-		'sys_integration.create': [{ integration, name }]
-	});
+	const created = yield* (yield* t.as(t.admin)).create.sys_integration([{ integration, name }]);
 	const { id } = committed(created).of('sys_integration');
 	yield* t.db.write({
 		text: 'UPDATE sys_integration SET status = $2::jsonb WHERE id = $1',
@@ -174,9 +172,8 @@ export const instance_id = Effect.fnUntraced(function* <D extends string>(
 	id: Id<'sys_integration'>
 ) {
 	const row =
-		(yield* caller.query({
-			sys_integration: { where: { id: { eq: id } }, fields: ['integration'], limit: 1 }
-		})).sys_integration.rows[0] ?? null;
+		(yield* caller.query.sys_integration({ name: 'default', where: { id: { eq: id } }, limit: 1 }))
+			.rows[0] ?? null;
 	if (row === null)
 		return yield* Effect.fail(new KitInvalid({ message: `Missing integration ${id}` }));
 	const integration = yield* Schema.decodeUnknownEffect(Schema.Literal(definition))(

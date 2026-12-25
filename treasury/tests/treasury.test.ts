@@ -17,53 +17,45 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname }))
 					const t = yield* TestWorkspace;
 					const treasury = yield* t.as(t.member(['treasury']));
 
-					const bank = yield* treasury.act({
-						'bank.create': [{ code: 'BKA', name: 'Bank A' }]
-					});
+					const bank = yield* treasury.create.bank([{ code: 'BKA', name: 'Bank A' }]);
 					const bankRow = bank.records[0];
 					if (bankRow === undefined) throw new Error('Expected the created bank.');
 
 					const duplicate = yield* Effect.exit(
-						treasury.act({ 'bank.create': [{ code: 'BKA', name: 'Bank A again' }] })
+						treasury.create.bank([{ code: 'BKA', name: 'Bank A again' }])
 					);
 					expect(Exit.isFailure(duplicate)).toBe(true);
 
-					const facility = yield* treasury.act({
-						'facility.create': [
-							{
-								bank: Schema.decodeUnknownSync(id_of('bank'))(bankRow.id),
-								name: 'Bank A trade line',
-								limit: '5000000.00',
-								max_tenor_days: 150
-							}
-						]
-					});
+					const facility = yield* treasury.create.facility([
+						{
+							bank: Schema.decodeUnknownSync(id_of('bank'))(bankRow.id),
+							name: 'Bank A trade line',
+							limit: '5000000.00',
+							max_tenor_days: 150
+						}
+					]);
 					const facilityRow = facility.records[0];
 					if (facilityRow === undefined) throw new Error('Expected the created facility.');
 
-					const supplier = yield* treasury.act({
-						'business_partner.create': [{ name: 'Acme Polymers' }]
-					});
+					const supplier = yield* treasury.create.business_partner([{ name: 'Acme Polymers' }]);
 					const supplierRow = supplier.records[0];
 					if (supplierRow === undefined) throw new Error('Expected the created supplier.');
 
-					const line = yield* treasury.act({
-						'drawdown.create': [
-							{
-								facility: Schema.decodeUnknownSync(id_of('facility'))(facilityRow.id),
-								supplier: Schema.decodeUnknownSync(id_of('business_partner'))(supplierRow.id),
-								product: 'if',
-								status: 'active',
-								bank_reference: 'IF-0001',
-								amount: '250000.00',
-								start_date: PlainDate.make('2026-11-01'),
-								due_date: PlainDate.make('2026-12-01'),
-								interest_rate_pct: '5.25',
-								rate_source: 'manual',
-								charges: [{ charge_type: 'commission', amount: '125.00' }]
-							}
-						]
-					});
+					const line = yield* treasury.create.drawdown([
+						{
+							facility: Schema.decodeUnknownSync(id_of('facility'))(facilityRow.id),
+							supplier: Schema.decodeUnknownSync(id_of('business_partner'))(supplierRow.id),
+							product: 'if',
+							status: 'active',
+							bank_reference: 'IF-0001',
+							amount: '250000.00',
+							start_date: PlainDate.make('2026-11-01'),
+							due_date: PlainDate.make('2026-12-01'),
+							interest_rate_pct: '5.25',
+							rate_source: 'manual',
+							charges: [{ charge_type: 'commission', amount: '125.00' }]
+						}
+					]);
 					expect(line.records).toHaveLength(2);
 				})
 		);
@@ -73,42 +65,38 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname }))
 				const t = yield* TestWorkspace;
 				const treasury = yield* t.as(t.member(['treasury']));
 
-				const created = yield* treasury.act({
-					'drawdown.create': [{ bank_reference: 'IF-0002', amount: '1000.00', status: 'active' }]
-				});
+				const created = yield* treasury.create.drawdown([
+					{ bank_reference: 'IF-0002', amount: '1000.00', status: 'active' }
+				]);
 				const line = created.records[0];
 				if (line === undefined) throw new Error('Expected the created line.');
 
-				const settled = yield* treasury.act({
-					'drawdown.update': [
-						{
-							target: {
-								id: Schema.decodeUnknownSync(id_of('drawdown'))(line.id),
-								revision: line.revision
-							},
-							set: {
-								status: 'settled',
-								settlement_date: PlainDate.make('2026-11-15'),
-								settled_by: 'repaid'
-							}
+				const settled = yield* treasury.update.drawdown([
+					{
+						target: {
+							id: Schema.decodeUnknownSync(id_of('drawdown'))(line.id),
+							revision: line.revision
+						},
+						set: {
+							status: 'settled',
+							settlement_date: PlainDate.make('2026-11-15'),
+							settled_by: 'repaid'
 						}
-					]
-				});
+					}
+				]);
 				const afterSettle = settled.records[0];
 				if (afterSettle === undefined) throw new Error('Expected the settled line.');
 
 				const refused = yield* Effect.exit(
-					treasury.act({
-						'drawdown.update': [
-							{
-								target: {
-									id: Schema.decodeUnknownSync(id_of('drawdown'))(afterSettle.id),
-									revision: afterSettle.revision
-								},
-								set: { status: 'active' }
-							}
-						]
-					})
+					treasury.update.drawdown([
+						{
+							target: {
+								id: Schema.decodeUnknownSync(id_of('drawdown'))(afterSettle.id),
+								revision: afterSettle.revision
+							},
+							set: { status: 'active' }
+						}
+					])
 				);
 				expect(Exit.isFailure(refused)).toBe(true);
 			})
@@ -120,9 +108,7 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname }))
 				const purchasing = yield* t.as(t.member(['purchasing']));
 
 				const refused = yield* Effect.exit(
-					purchasing.act({
-						'drawdown.create': [{ bank_reference: 'IF-0003', amount: '500.00' }]
-					})
+					purchasing.create.drawdown([{ bank_reference: 'IF-0003', amount: '500.00' }])
 				);
 				expect(Exit.isFailure(refused)).toBe(true);
 			})
@@ -134,26 +120,22 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname }))
 				const treasury = yield* t.as(t.member(['treasury']));
 				const purchasing = yield* t.as(t.member(['purchasing']));
 
-				const supplier = yield* treasury.act({
-					'business_partner.create': [{ name: 'Supplier Two' }]
-				});
+				const supplier = yield* treasury.create.business_partner([{ name: 'Supplier Two' }]);
 				const supplierRow = supplier.records[0];
 				if (supplierRow === undefined) throw new Error('Expected the created supplier.');
 
-				const po = yield* purchasing.act({
-					'purchase_order.create': [
-						{
-							po_number: 'PO-2002',
-							po_date: PlainDate.make('2026-11-02'),
-							supplier: Schema.decodeUnknownSync(id_of('business_partner'))(supplierRow.id),
-							lc_requested: true,
-							lines: [
-								{ item: 'Grade A natural', quantity: '18000.000', amount: '25000.00' },
-								{ item: 'Grade A black', quantity: '2000.000', amount: '3000.00' }
-							]
-						}
-					]
-				});
+				const po = yield* purchasing.create.purchase_order([
+					{
+						po_number: 'PO-2002',
+						po_date: PlainDate.make('2026-11-02'),
+						supplier: Schema.decodeUnknownSync(id_of('business_partner'))(supplierRow.id),
+						lc_requested: true,
+						lines: [
+							{ item: 'Grade A natural', quantity: '18000.000', amount: '25000.00' },
+							{ item: 'Grade A black', quantity: '2000.000', amount: '3000.00' }
+						]
+					}
+				]);
 				expect(po.records).toHaveLength(3);
 			})
 		);
@@ -164,31 +146,26 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname }))
 				const treasury = yield* t.as(t.member(['treasury']));
 				const owner = yield* t.as(t.member(['purchasing']));
 				const other = yield* t.as(t.member(['purchasing']));
-				const supplier = (yield* treasury.act({
-					'business_partner.create': [{ name: 'Scope supplier' }]
-				})).records[0];
+				const supplier = (yield* treasury.create.business_partner([{ name: 'Scope supplier' }]))
+					.records[0];
 				if (supplier === undefined) throw new Error('Expected supplier.');
-				const order = (yield* owner.act({
-					'purchase_order.create': [
-						{
-							po_number: 'SCOPE-001',
-							po_date: PlainDate.make('2026-11-01'),
-							supplier: Schema.decodeUnknownSync(id_of('business_partner'))(supplier.id),
-							lines: [{ item: 'Private item', quantity: '1', amount: '100' }]
-						}
-					]
-				})).records[0];
+				const order = (yield* owner.create.purchase_order([
+					{
+						po_number: 'SCOPE-001',
+						po_date: PlainDate.make('2026-11-01'),
+						supplier: Schema.decodeUnknownSync(id_of('business_partner'))(supplier.id),
+						lines: [{ item: 'Private item', quantity: '1', amount: '100' }]
+					}
+				])).records[0];
 				if (order === undefined) throw new Error('Expected order.');
-				const read = yield* other.query({ po_line: { fields: ['item'] } });
-				expect(read).toMatchObject({ po_line: { rows: [] } });
+				const read = yield* other.query.po_line({ name: 'default' });
+				expect(read).toMatchObject({ rows: [] });
 				expect(
-					yield* owner.query({
-						po_line: {
-							where: { po: { eq: Schema.decodeUnknownSync(id_of('purchase_order'))(order.id) } },
-							fields: ['item']
-						}
+					yield* owner.query.po_line({
+						name: 'default',
+						where: { po: { eq: Schema.decodeUnknownSync(id_of('purchase_order'))(order.id) } }
 					})
-				).toMatchObject({ po_line: { rows: [{ item: 'Private item' }] } });
+				).toMatchObject({ rows: [{ item: 'Private item' }] });
 				const file = yield* owner.upload('po_document.file', {
 					name: 'scope.pdf',
 					mime: 'application/pdf',
@@ -200,50 +177,44 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname }))
 					kind: 'supporting' as const,
 					file: file.output
 				};
-				const saved = (yield* owner.act({ 'po_document.create': [document] })).records[0];
+				const saved = (yield* owner.create.po_document([document])).records[0];
 				if (saved === undefined) throw new Error('Expected document.');
-				expect(yield* other.query({ po_document: { fields: ['kind'] } })).toMatchObject({
-					po_document: { rows: [] }
+				expect(yield* other.query.po_document({ name: 'row' })).toMatchObject({
+					rows: []
 				});
-				expect(
-					Exit.isFailure(yield* Effect.exit(other.act({ 'po_document.create': [document] })))
-				).toBe(true);
+				expect(Exit.isFailure(yield* Effect.exit(other.create.po_document([document])))).toBe(true);
 				expect(
 					Exit.isFailure(
 						yield* Effect.exit(
-							other.act({
-								'po_document.update': [
-									{
-										target: {
-											id: Schema.decodeUnknownSync(id_of('po_document'))(saved.id),
-											revision: saved.revision
-										},
-										set: { kind: 'other' }
-									}
-								]
-							})
+							other.update.po_document([
+								{
+									target: {
+										id: Schema.decodeUnknownSync(id_of('po_document'))(saved.id),
+										revision: saved.revision
+									},
+									set: { kind: 'other' }
+								}
+							])
 						)
 					)
 				).toBe(true);
 				const refused = yield* Effect.exit(
-					other.act({
-						'purchase_order.update': [
-							{
-								target: {
-									id: Schema.decodeUnknownSync(id_of('purchase_order'))(order.id),
-									revision: order.revision
-								},
-								set: { notes: 'Changed by somebody else' }
-							}
-						]
-					})
+					other.update.purchase_order([
+						{
+							target: {
+								id: Schema.decodeUnknownSync(id_of('purchase_order'))(order.id),
+								revision: order.revision
+							},
+							set: { notes: 'Changed by somebody else' }
+						}
+					])
 				);
 				expect(Exit.isFailure(refused)).toBe(true);
 				// the issued LC is Accounts' to file; a purchaser removes only what they filed
 				expect(
 					Exit.isFailure(
 						yield* Effect.exit(
-							owner.act({ 'po_document.create': [{ ...document, kind: 'issued_lc' as const }] })
+							owner.create.po_document([{ ...document, kind: 'issued_lc' as const }])
 						)
 					)
 				).toBe(true);
@@ -251,12 +222,12 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname }))
 					id: Schema.decodeUnknownSync(id_of('po_document'))(saved.id),
 					revision: saved.revision
 				};
-				expect(
-					Exit.isFailure(yield* Effect.exit(other.act({ 'po_document.delete': [{ target }] })))
-				).toBe(true);
-				yield* owner.act({ 'po_document.delete': [{ target }] });
-				expect(yield* owner.query({ po_document: { fields: ['kind'] } })).toMatchObject({
-					po_document: { rows: [] }
+				expect(Exit.isFailure(yield* Effect.exit(other.delete.po_document([{ target }])))).toBe(
+					true
+				);
+				yield* owner.delete.po_document([{ target }]);
+				expect(yield* owner.query.po_document({ name: 'row' })).toMatchObject({
+					rows: []
 				});
 				const lc = yield* treasury.upload('po_document.file', {
 					name: 'issued-lc.pdf',
@@ -264,9 +235,9 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname }))
 					bytes: new TextEncoder().encode('%PDF synthetic issued LC')
 				});
 				if (lc.kind !== 'committed') throw new Error('Expected issued LC file.');
-				const issued = (yield* treasury.act({
-					'po_document.create': [{ ...document, kind: 'issued_lc', file: lc.output }]
-				})).records[0];
+				const issued = (yield* treasury.create.po_document([
+					{ ...document, kind: 'issued_lc', file: lc.output }
+				])).records[0];
 				if (issued === undefined) throw new Error('Expected issued LC record.');
 				const issuedTarget = {
 					id: Schema.decodeUnknownSync(id_of('po_document'))(issued.id),
@@ -275,14 +246,12 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname }))
 				expect(
 					Exit.isFailure(
 						yield* Effect.exit(
-							owner.act({
-								'po_document.update': [{ target: issuedTarget, set: { kind: 'supporting' } }]
-							})
+							owner.update.po_document([{ target: issuedTarget, set: { kind: 'supporting' } }])
 						)
 					)
 				).toBe(true);
-				expect(yield* owner.query({ po_document: { fields: ['kind'] } })).toMatchObject({
-					po_document: { rows: [{ kind: 'issued_lc' }] }
+				expect(yield* owner.query.po_document({ name: 'row' })).toMatchObject({
+					rows: [{ kind: 'issued_lc' }]
 				});
 			})
 		);
@@ -296,15 +265,13 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname }))
 					expect(
 						Exit.isFailure(
 							yield* Effect.exit(
-								caller.act({
-									'month_end.create': [
-										{
-											month: PlainDate.make('2026-10-01'),
-											is_locked: true,
-											bank_borrowings: '1250000'
-										}
-									]
-								})
+								caller.create.month_end([
+									{
+										month: PlainDate.make('2026-10-01'),
+										is_locked: true,
+										bank_borrowings: '1250000'
+									}
+								])
 							)
 						)
 					).toBe(true);

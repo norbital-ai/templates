@@ -28,14 +28,13 @@ import {
 	leaveCreate,
 	pack,
 	packTerms,
-	storedQuery,
-	storedReader,
 	uuid,
 	wholeDays,
 	workspace,
 	withLead,
 	Company,
-	type Stage
+	type Stage,
+	storedReader
 } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
@@ -67,15 +66,13 @@ const fileSlots = (
 ) =>
 	t.as(t.admin).pipe(
 		Effect.andThen((caller) =>
-			caller.act({
-				'leave_catalog_entry.create': [
-					leaveCreate({
-						employment_id: EMPLOYMENT,
-						catalog_code,
-						days
-					})
-				]
-			})
+			caller.create.leave_catalog_entry([
+				leaveCreate({
+					employment_id: EMPLOYMENT,
+					catalog_code,
+					days
+				})
+			])
 		),
 		Effect.andThen(t.run_due())
 	);
@@ -86,24 +83,22 @@ const fileLeave = (t: Stage, catalog_code: string, days: readonly string[]) =>
 const fileAdhoc = (t: Stage, code: string, incurred_on: string, quantity: number) =>
 	t.as(t.admin).pipe(
 		Effect.andThen((caller) =>
-			caller.act({
-				'adhoc_catalog_entry.create': [
-					{
-						employment_id: EMPLOYMENT,
-						catalog_code: code,
-						incurred_on: PlainDate.unsafe(incurred_on),
-						quantity: String(quantity),
-						description: 'Test adhoc'
-					}
-				]
-			})
+			caller.create.adhoc_catalog_entry([
+				{
+					employment_id: EMPLOYMENT,
+					catalog_code: code,
+					incurred_on: PlainDate.unsafe(incurred_on),
+					quantity: String(quantity),
+					description: 'Test adhoc'
+				}
+			])
 		),
 		Effect.andThen(t.run_due())
 	);
 
 const totalNplPaid = (t: Stage) =>
 	Effect.gen(function* () {
-		const slips = (yield* storedQuery(t, { payslip: { limit: 200 } })).payslip.rows;
+		const slips = (yield* t.stored_query.payslip({ name: 'row', limit: 200 })).rows;
 		let total = 0;
 		for (const s of slips) {
 			const breakdown = Schema.decodeUnknownSync(PayslipBreakdown)(s.breakdown);
@@ -236,46 +231,52 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-04');
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -800);
 
-				const q1 = yield* storedQuery(t, {
-					leave_catalog_entry: { limit: 5 },
-					leave_catalog_entry_day: { limit: 50 }
-				});
+				const q1 = yield* Effect.all(
+					{
+						leave_catalog_entry: t.stored_query.leave_catalog_entry({ name: 'row', limit: 5 }),
+						leave_catalog_entry_day: t.stored_query.leave_catalog_entry_day({
+							name: 'row',
+							limit: 50
+						})
+					},
+					{ concurrency: 'unbounded' }
+				);
 				const entry1 = must(q1.leave_catalog_entry.rows[0], 'entry1');
 				const delLateApr = q1.leave_catalog_entry_day.rows.filter(
 					(r) => r.incurred_on >= '2026-04-27'
 				);
-				yield* admin.act({
-					'leave_catalog_entry.update': [
-						{ target: entry1, set: { leave_catalog_entry_day: { delete: delLateApr } } }
-					]
-				});
+				yield* admin.update.leave_catalog_entry([
+					{ target: entry1, set: { leave_catalog_entry_day: { delete: delLateApr } } }
+				]);
 				yield* t.run_due();
 
 				const may = yield* run(t, '2026-05');
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], 400);
 
 				yield* dropped(t, may);
-				const q2 = yield* storedQuery(t, {
-					leave_catalog_entry: { limit: 5 },
-					leave_catalog_entry_day: { limit: 50 }
-				});
+				const q2 = yield* Effect.all(
+					{
+						leave_catalog_entry: t.stored_query.leave_catalog_entry({ name: 'row', limit: 5 }),
+						leave_catalog_entry_day: t.stored_query.leave_catalog_entry_day({
+							name: 'row',
+							limit: 50
+						})
+					},
+					{ concurrency: 'unbounded' }
+				);
 				const entry2 = must(q2.leave_catalog_entry.rows[0], 'entry2');
 				const del24 = q2.leave_catalog_entry_day.rows.filter((r) => r.incurred_on === '2026-04-24');
-				yield* admin.act({
-					'leave_catalog_entry.update': [
-						{ target: entry2, set: { leave_catalog_entry_day: { delete: del24 } } }
-					]
-				});
+				yield* admin.update.leave_catalog_entry([
+					{ target: entry2, set: { leave_catalog_entry_day: { delete: del24 } } }
+				]);
 				yield* t.run_due();
 
 				yield* pay(t, '2026-05');
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], 500);
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
 
-				const q3 = yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } });
-				yield* admin.act({
-					'leave_catalog_entry.delete': [{ target: must(q3.leave_catalog_entry.rows[0], 'entry3') }]
-				});
+				const q3 = yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 5 });
+				yield* admin.delete.leave_catalog_entry([{ target: must(q3.rows[0], 'entry3') }]);
 				yield* t.run_due();
 
 				yield* pay(t, '2026-06');
@@ -299,22 +300,20 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-04');
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -400);
 
-				const q = yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } });
-				yield* admin.act({
-					'leave_catalog_entry.update': [
-						{
-							target: must(q.leave_catalog_entry.rows[0], 'entry'),
-							set: {
-								leave_catalog_entry_day: {
-									create: [
-										{ incurred_on: PlainDate.make('2026-04-27'), part: 'AM' },
-										{ incurred_on: PlainDate.make('2026-04-27'), part: 'PM' }
-									]
-								}
+				const q = yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 5 });
+				yield* admin.update.leave_catalog_entry([
+					{
+						target: must(q.rows[0], 'entry'),
+						set: {
+							leave_catalog_entry_day: {
+								create: [
+									{ incurred_on: PlainDate.make('2026-04-27'), part: 'AM' },
+									{ incurred_on: PlainDate.make('2026-04-27'), part: 'PM' }
+								]
 							}
 						}
-					]
-				});
+					}
+				]);
 				yield* t.run_due();
 
 				yield* pay(t, '2026-05');
@@ -339,15 +338,13 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-04');
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -400);
 
-				const q = yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } });
-				yield* admin.act({
-					'leave_catalog_entry.update': [
-						{
-							target: must(q.leave_catalog_entry.rows[0], 'entry'),
-							set: { catalog_code: 'ANNUAL_LEAVE' }
-						}
-					]
-				});
+				const q = yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 5 });
+				yield* admin.update.leave_catalog_entry([
+					{
+						target: must(q.rows[0], 'entry'),
+						set: { catalog_code: 'ANNUAL_LEAVE' }
+					}
+				]);
 				yield* t.run_due();
 
 				yield* pay(t, '2026-05');
@@ -395,8 +392,9 @@ describe('no-pay leave past the attendance cutoff', () => {
 				assert.deepEqual(yield* carriedFor(t, '2026-06', '2026-04'), {});
 				assert.deepEqual(yield* carriedFor(t, '2026-06', '2026-05'), {});
 
-				const { leave_catalog_entry } = yield* storedQuery(t, {
-					leave_catalog_entry: { limit: 5 }
+				const leave_catalog_entry = yield* t.stored_query.leave_catalog_entry({
+					name: 'row',
+					limit: 5
 				});
 				assert.deepEqual(
 					leave_catalog_entry.rows.map((row) => row.payroll_run_id),
@@ -421,11 +419,10 @@ describe('no-pay leave past the attendance cutoff', () => {
 				const april = yield* run(t, '2026-04');
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -400);
 				const underDraft = must(
-					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
-						.rows[0],
+					(yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 5 })).rows[0],
 					'underDraft'
 				);
-				yield* admin.act({ 'leave_catalog_entry.delete': [{ target: underDraft }] });
+				yield* admin.delete.leave_catalog_entry([{ target: underDraft }]);
 				yield* settled(t);
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], undefined);
 				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
@@ -433,11 +430,10 @@ describe('no-pay leave past the attendance cutoff', () => {
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -400);
 
 				const afterClosing = must(
-					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
-						.rows[0],
+					(yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 5 })).rows[0],
 					'afterClosing'
 				);
-				yield* admin.act({ 'leave_catalog_entry.delete': [{ target: afterClosing }] });
+				yield* admin.delete.leave_catalog_entry([{ target: afterClosing }]);
 				yield* t.run_due();
 				yield* fileLeave(t, 'NPL', ['2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24']);
 
@@ -469,12 +465,10 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-04');
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], undefined);
 
-				const q = yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } });
-				yield* admin.act({
-					'leave_catalog_entry.update': [
-						{ target: must(q.leave_catalog_entry.rows[0], 'entry'), set: { catalog_code: 'NPL' } }
-					]
-				});
+				const q = yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 5 });
+				yield* admin.update.leave_catalog_entry([
+					{ target: must(q.rows[0], 'entry'), set: { catalog_code: 'NPL' } }
+				]);
 				yield* t.run_due();
 
 				yield* pay(t, '2026-05');
@@ -500,20 +494,18 @@ describe('no-pay leave past the attendance cutoff', () => {
 
 				yield* fileLeave(t, 'NPL', ['2026-04-28']);
 				const group = must(
-					(yield* storedQuery(t, { pay_group: { limit: 5 } })).pay_group.rows[0],
+					(yield* t.stored_query.pay_group({ name: 'row', limit: 5 })).rows[0],
 					'group'
 				);
-				yield* admin.act({
-					'contract_terms.create': [
-						{
-							employment_id: EMPLOYMENT,
-							effective_from: PlainDate.make('2026-04-01'),
-							signed_on: PlainDate.make('2026-05-10'),
-							pay_group_id: group.id,
-							rate: { unit: 'MONTHLY', amount: 4500 }
-						}
-					]
-				});
+				yield* admin.create.contract_terms([
+					{
+						employment_id: EMPLOYMENT,
+						effective_from: PlainDate.make('2026-04-01'),
+						signed_on: PlainDate.make('2026-05-10'),
+						pay_group_id: group.id,
+						rate: { unit: 'MONTHLY', amount: 4500 }
+					}
+				]);
 				yield* t.run_due();
 
 				yield* pay(t, '2026-05');
@@ -551,23 +543,21 @@ describe('no-pay leave past the attendance cutoff', () => {
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -800);
 
 				const emp = must(
-					(yield* storedQuery(t, { employment: { limit: 5 } })).employment.rows[0],
+					(yield* t.stored_query.employment({ name: 'row', limit: 5 })).rows[0],
 					'employment'
 				);
-				yield* admin.act({
-					'employment.update': [
-						{
-							target: emp,
-							set: {
-								effective_range: {
-									from: PlainDate.make('2025-01-01'),
-									to: PlainDate.make('2026-04-25')
-								},
-								ending: { kind: 'exit', ground: 'RESIGNATION', encash_leave: true }
-							}
+				yield* admin.update.employment([
+					{
+						target: emp,
+						set: {
+							effective_range: {
+								from: PlainDate.make('2025-01-01'),
+								to: PlainDate.make('2026-04-25')
+							},
+							ending: { kind: 'exit', ground: 'RESIGNATION', encash_leave: true }
 						}
-					]
-				});
+					}
+				]);
 				yield* t.run_due();
 
 				yield* closed(t, yield* corrected(t, '2026-05', uuid(4)));
@@ -594,22 +584,19 @@ describe('no-pay leave past the attendance cutoff', () => {
 				assert.equal((yield* ownLines(t, '2026-04'))['NPL/EMPLOYEE'], -50);
 
 				const entry1 = must(
-					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
-						.rows[0],
+					(yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 5 })).rows[0],
 					'entry1'
 				);
-				yield* admin.act({
-					'leave_catalog_entry.update': [
-						{
-							target: entry1,
-							set: {
-								leave_catalog_entry_day: {
-									create: [{ incurred_on: PlainDate.make('2026-04-24'), part: 'PM' }]
-								}
+				yield* admin.update.leave_catalog_entry([
+					{
+						target: entry1,
+						set: {
+							leave_catalog_entry_day: {
+								create: [{ incurred_on: PlainDate.make('2026-04-24'), part: 'PM' }]
 							}
 						}
-					]
-				});
+					}
+				]);
 				yield* t.run_due();
 
 				yield* pay(t, '2026-05');
@@ -617,21 +604,18 @@ describe('no-pay leave past the attendance cutoff', () => {
 				assert.equal((yield* ownLines(t, '2026-05'))['NPL/EMPLOYEE'], undefined);
 
 				const entry2 = must(
-					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
-						.rows[0],
+					(yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 5 })).rows[0],
 					'entry2'
 				);
 				const amSlot = must(
-					(yield* storedQuery(t, {
-						leave_catalog_entry_day: { limit: 20 }
-					})).leave_catalog_entry_day.rows.find((r) => r.part === 'AM'),
+					(yield* t.stored_query.leave_catalog_entry_day({ name: 'row', limit: 20 })).rows.find(
+						(r) => r.part === 'AM'
+					),
 					'amSlot'
 				);
-				yield* admin.act({
-					'leave_catalog_entry.update': [
-						{ target: entry2, set: { leave_catalog_entry_day: { delete: [amSlot] } } }
-					]
-				});
+				yield* admin.update.leave_catalog_entry([
+					{ target: entry2, set: { leave_catalog_entry_day: { delete: [amSlot] } } }
+				]);
 				yield* t.run_due();
 
 				yield* pay(t, '2026-06');
@@ -662,18 +646,16 @@ describe('no-pay leave past the attendance cutoff', () => {
 				assert.equal((yield* ownLines(t, '2025-12'))['NPL/EMPLOYEE'], -500);
 
 				const entry = must(
-					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
-						.rows[0],
+					(yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 5 })).rows[0],
 					'entry'
 				);
-				const toDel = (yield* storedQuery(t, {
-					leave_catalog_entry_day: { limit: 50 }
-				})).leave_catalog_entry_day.rows.filter((r) => r.incurred_on >= '2025-12-29');
-				yield* admin.act({
-					'leave_catalog_entry.update': [
-						{ target: entry, set: { leave_catalog_entry_day: { delete: toDel } } }
-					]
-				});
+				const toDel = (yield* t.stored_query.leave_catalog_entry_day({
+					name: 'row',
+					limit: 50
+				})).rows.filter((r) => r.incurred_on >= '2025-12-29');
+				yield* admin.update.leave_catalog_entry([
+					{ target: entry, set: { leave_catalog_entry_day: { delete: toDel } } }
+				]);
 				yield* t.run_due();
 				yield* fileLeave(t, 'NPL', ['2025-12-24']);
 
@@ -706,13 +688,12 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-05');
 
 				const entry = must(
-					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
-						.rows[0],
+					(yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 5 })).rows[0],
 					'entry'
 				);
-				yield* admin.act({
-					'leave_catalog_entry.update': [{ target: entry, set: { catalog_code: 'ANNUAL_LEAVE' } }]
-				});
+				yield* admin.update.leave_catalog_entry([
+					{ target: entry, set: { catalog_code: 'ANNUAL_LEAVE' } }
+				]);
 				yield* t.run_due();
 
 				yield* dropped(t, yield* run(t, '2026-06'));
@@ -749,36 +730,30 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-06');
 
 				const entry = must(
-					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
-						.rows[0],
+					(yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 5 })).rows[0],
 					'entry'
 				);
-				const toDel = (yield* storedQuery(t, {
-					leave_catalog_entry_day: { limit: 50 }
-				})).leave_catalog_entry_day.rows.filter((r) =>
-					['2026-04-24', '2026-05-22', '2026-06-24'].includes(r.incurred_on)
-				);
-				yield* admin.act({
-					'leave_catalog_entry.update': [
-						{ target: entry, set: { leave_catalog_entry_day: { delete: toDel } } }
-					]
-				});
+				const toDel = (yield* t.stored_query.leave_catalog_entry_day({
+					name: 'row',
+					limit: 50
+				})).rows.filter((r) => ['2026-04-24', '2026-05-22', '2026-06-24'].includes(r.incurred_on));
+				yield* admin.update.leave_catalog_entry([
+					{ target: entry, set: { leave_catalog_entry_day: { delete: toDel } } }
+				]);
 				yield* t.run_due();
 
 				yield* dropped(t, yield* run(t, '2026-07'));
 				const entry2 = must(
-					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
-						.rows[0],
+					(yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 5 })).rows[0],
 					'entry2'
 				);
-				const toDel2 = (yield* storedQuery(t, {
-					leave_catalog_entry_day: { limit: 50 }
-				})).leave_catalog_entry_day.rows.filter((r) => r.incurred_on === '2026-04-23');
-				yield* admin.act({
-					'leave_catalog_entry.update': [
-						{ target: entry2, set: { leave_catalog_entry_day: { delete: toDel2 } } }
-					]
-				});
+				const toDel2 = (yield* t.stored_query.leave_catalog_entry_day({
+					name: 'row',
+					limit: 50
+				})).rows.filter((r) => r.incurred_on === '2026-04-23');
+				yield* admin.update.leave_catalog_entry([
+					{ target: entry2, set: { leave_catalog_entry_day: { delete: toDel2 } } }
+				]);
 				yield* t.run_due();
 
 				yield* pay(t, '2026-07');
@@ -834,15 +809,13 @@ describe('no-pay leave past the attendance cutoff', () => {
 				);
 				const lead = yield* t.as(yield* t.sign_in('lead@example.test'));
 
-				const asked = yield* me.act({
-					'leave_catalog_entry.create': [
-						leaveCreate({
-							employment_id: EMPLOYMENT,
-							catalog_code: 'NPL',
-							days: wholeDays('2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24')
-						})
-					]
-				});
+				const asked = yield* me.create.leave_catalog_entry([
+					leaveCreate({
+						employment_id: EMPLOYMENT,
+						catalog_code: 'NPL',
+						days: wholeDays('2026-04-21', '2026-04-22', '2026-04-23', '2026-04-24')
+					})
+				]);
 				assert.equal(asked.kind, 'pending_approval');
 
 				yield* pay(t, '2026-04');
@@ -879,28 +852,25 @@ describe('no-pay leave past the attendance cutoff', () => {
 				assert.equal((yield* carriedFor(t, '2026-05', '2026-04'))['NPL/EMPLOYEE'], -400);
 
 				// May's entry is the one that holds its days
-				const toDel = (yield* storedQuery(t, {
-					leave_catalog_entry_day: {
-						where: {
-							incurred_on: {
-								gte: PlainDate.make('2026-05-04'),
-								lte: PlainDate.make('2026-05-08')
-							}
-						},
-						limit: 100
-					}
-				})).leave_catalog_entry_day.rows;
+				const toDel = (yield* t.stored_query.leave_catalog_entry_day({
+					name: 'row',
+					where: {
+						incurred_on: {
+							gte: PlainDate.make('2026-05-04'),
+							lte: PlainDate.make('2026-05-08')
+						}
+					},
+					limit: 100
+				})).rows;
 				const mayEntry = must(
-					(yield* storedQuery(t, {
-						leave_catalog_entry: { limit: 10 }
-					})).leave_catalog_entry.rows.find((e) => e.id === toDel[0]?.leave_entry_id),
+					(yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 10 })).rows.find(
+						(e) => e.id === toDel[0]?.leave_entry_id
+					),
 					'mayEntry'
 				);
-				yield* admin.act({
-					'leave_catalog_entry.update': [
-						{ target: mayEntry, set: { leave_catalog_entry_day: { delete: toDel } } }
-					]
-				});
+				yield* admin.update.leave_catalog_entry([
+					{ target: mayEntry, set: { leave_catalog_entry_day: { delete: toDel } } }
+				]);
 				yield* t.run_due();
 
 				yield* pay(t, '2026-06');
@@ -996,37 +966,34 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-06');
 				assert.equal(yield* totalNplPaid(t), -SALARY);
 
-				const entries = (yield* storedQuery(t, { leave_catalog_entry: { limit: 20 } }))
-					.leave_catalog_entry.rows;
-				const slot27 = (yield* storedQuery(t, {
-					leave_catalog_entry_day: { limit: 100 }
-				})).leave_catalog_entry_day.rows.filter((s) => s.incurred_on === '2026-04-27');
+				const entries = (yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 20 }))
+					.rows;
+				const slot27 = (yield* t.stored_query.leave_catalog_entry_day({
+					name: 'row',
+					limit: 100
+				})).rows.filter((s) => s.incurred_on === '2026-04-27');
 				const entry27 = must(
 					entries.find((e) => e.id === slot27[0]?.leave_entry_id),
 					'entry27'
 				);
-				yield* admin.act({
-					'leave_catalog_entry.update': [
-						{ target: entry27, set: { leave_catalog_entry_day: { delete: slot27 } } }
-					]
-				});
+				yield* admin.update.leave_catalog_entry([
+					{ target: entry27, set: { leave_catalog_entry_day: { delete: slot27 } } }
+				]);
 				yield* t.run_due();
 
 				const group = must(
-					(yield* storedQuery(t, { pay_group: { limit: 5 } })).pay_group.rows[0],
+					(yield* t.stored_query.pay_group({ name: 'row', limit: 5 })).rows[0],
 					'group'
 				);
-				yield* admin.act({
-					'contract_terms.create': [
-						{
-							employment_id: EMPLOYMENT,
-							effective_from: PlainDate.make('2026-04-01'),
-							signed_on: PlainDate.make('2026-07-10'),
-							pay_group_id: group.id,
-							rate: { unit: 'MONTHLY', amount: 3600 }
-						}
-					]
-				});
+				yield* admin.create.contract_terms([
+					{
+						employment_id: EMPLOYMENT,
+						effective_from: PlainDate.make('2026-04-01'),
+						signed_on: PlainDate.make('2026-07-10'),
+						pay_group_id: group.id,
+						rate: { unit: 'MONTHLY', amount: 3600 }
+					}
+				]);
 				yield* t.run_due();
 
 				yield* pay(t, '2026-07');
@@ -1055,20 +1022,18 @@ describe('no-pay leave past the attendance cutoff', () => {
 				assert.equal(yield* totalNplPaid(t), -SALARY);
 
 				const group = must(
-					(yield* storedQuery(t, { pay_group: { limit: 5 } })).pay_group.rows[0],
+					(yield* t.stored_query.pay_group({ name: 'row', limit: 5 })).rows[0],
 					'group'
 				);
-				yield* admin.act({
-					'contract_terms.create': [
-						{
-							employment_id: EMPLOYMENT,
-							effective_from: PlainDate.make('2026-04-01'),
-							signed_on: PlainDate.make('2026-06-10'),
-							pay_group_id: group.id,
-							rate: { unit: 'MONTHLY', amount: 3600 }
-						}
-					]
-				});
+				yield* admin.create.contract_terms([
+					{
+						employment_id: EMPLOYMENT,
+						effective_from: PlainDate.make('2026-04-01'),
+						signed_on: PlainDate.make('2026-06-10'),
+						pay_group_id: group.id,
+						rate: { unit: 'MONTHLY', amount: 3600 }
+					}
+				]);
 				yield* t.run_due();
 
 				yield* pay(t, '2026-06');
@@ -1097,7 +1062,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 				assert.ok(maySlip.breakdown.lines.some((l) => l.code === 'RECOVERY_CARRIED'));
 
 				yield* pay(t, '2026-06');
-				const allSlips = (yield* storedQuery(t, { payslip: { limit: 20 } })).payslip.rows;
+				const allSlips = (yield* t.stored_query.payslip({ name: 'row', limit: 20 })).rows;
 				assert.ok(allSlips.every((s) => Number(s.net_pay) >= 0));
 				const sumNet = Number(allSlips.reduce((acc, s) => acc + Number(s.net_pay), 0).toFixed(2));
 				assert.equal(sumNet, aprSlip.net);
@@ -1144,25 +1109,21 @@ describe('no-pay leave past the attendance cutoff', () => {
 				assert.equal(yield* totalNplPaid(t), -400);
 
 				const e1 = must(
-					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
-						.rows[0],
+					(yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 5 })).rows[0],
 					'e1'
 				);
-				yield* admin.act({
-					'leave_catalog_entry.update': [{ target: e1, set: { catalog_code: 'ANNUAL_LEAVE' } }]
-				});
+				yield* admin.update.leave_catalog_entry([
+					{ target: e1, set: { catalog_code: 'ANNUAL_LEAVE' } }
+				]);
 				yield* t.run_due();
 				yield* pay(t, '2026-05');
 				assert.equal(yield* totalNplPaid(t), 0);
 
 				const e2 = must(
-					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
-						.rows[0],
+					(yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 5 })).rows[0],
 					'e2'
 				);
-				yield* admin.act({
-					'leave_catalog_entry.update': [{ target: e2, set: { catalog_code: 'NPL' } }]
-				});
+				yield* admin.update.leave_catalog_entry([{ target: e2, set: { catalog_code: 'NPL' } }]);
 				yield* t.run_due();
 				yield* pay(t, '2026-06');
 				assert.equal(yield* totalNplPaid(t), -400);
@@ -1188,35 +1149,31 @@ describe('no-pay leave past the attendance cutoff', () => {
 				yield* pay(t, '2026-04');
 
 				const entry = must(
-					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
-						.rows[0],
+					(yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 5 })).rows[0],
 					'entry'
 				);
-				const delSlots = (yield* storedQuery(t, {
-					leave_catalog_entry_day: { limit: 100 }
-				})).leave_catalog_entry_day.rows.filter(
-					(r) => r.incurred_on >= '2026-04-27' && r.incurred_on <= '2026-04-30'
-				);
-				yield* admin.act({
-					'leave_catalog_entry.update': [
-						{
-							target: entry,
-							set: {
-								leave_catalog_entry_day: {
-									delete: delSlots,
-									create: [
-										{ incurred_on: PlainDate.make('2026-05-21'), part: 'AM' },
-										{ incurred_on: PlainDate.make('2026-05-21'), part: 'PM' },
-										{ incurred_on: PlainDate.make('2026-05-22'), part: 'AM' },
-										{ incurred_on: PlainDate.make('2026-05-22'), part: 'PM' },
-										{ incurred_on: PlainDate.make('2026-05-25'), part: 'AM' },
-										{ incurred_on: PlainDate.make('2026-05-25'), part: 'PM' }
-									]
-								}
+				const delSlots = (yield* t.stored_query.leave_catalog_entry_day({
+					name: 'row',
+					limit: 100
+				})).rows.filter((r) => r.incurred_on >= '2026-04-27' && r.incurred_on <= '2026-04-30');
+				yield* admin.update.leave_catalog_entry([
+					{
+						target: entry,
+						set: {
+							leave_catalog_entry_day: {
+								delete: delSlots,
+								create: [
+									{ incurred_on: PlainDate.make('2026-05-21'), part: 'AM' },
+									{ incurred_on: PlainDate.make('2026-05-21'), part: 'PM' },
+									{ incurred_on: PlainDate.make('2026-05-22'), part: 'AM' },
+									{ incurred_on: PlainDate.make('2026-05-22'), part: 'PM' },
+									{ incurred_on: PlainDate.make('2026-05-25'), part: 'AM' },
+									{ incurred_on: PlainDate.make('2026-05-25'), part: 'PM' }
+								]
 							}
 						}
-					]
-				});
+					}
+				]);
 				yield* t.run_due();
 
 				yield* pay(t, '2026-05');
@@ -1340,9 +1297,10 @@ describe('no-pay leave past the attendance cutoff', () => {
 								yield* fileAdhoc(t, 'BONUS', `${targetM}-10`, 100 + Math.floor(rng() * 3) * 50);
 							}
 							for (let step = 0; step < 2; step++) {
-								const allSlotsNow = (yield* storedQuery(t, {
-									leave_catalog_entry_day: { limit: 500 }
-								})).leave_catalog_entry_day.rows;
+								const allSlotsNow = (yield* t.stored_query.leave_catalog_entry_day({
+									name: 'row',
+									limit: 500
+								})).rows;
 								const firstDateOf = new Map<string, string>();
 								for (const s of allSlotsNow) {
 									const key = String(s.leave_entry_id);
@@ -1351,8 +1309,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 									if (cur === undefined || d < cur) firstDateOf.set(key, d);
 								}
 								const entries = [
-									...(yield* storedQuery(t, { leave_catalog_entry: { limit: 100 } }))
-										.leave_catalog_entry.rows
+									...(yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 100 })).rows
 								].sort((a, b) =>
 									`${firstDateOf.get(String(a.id)) ?? ''}:${String(a.catalog_code)}`.localeCompare(
 										`${firstDateOf.get(String(b.id)) ?? ''}:${String(b.catalog_code)}`
@@ -1361,12 +1318,11 @@ describe('no-pay leave past the attendance cutoff', () => {
 								if (entries.length === 0 || rng() > 0.7) continue;
 								const target = pick(entries);
 								const slots = [
-									...(yield* storedQuery(t, {
-										leave_catalog_entry_day: {
-											where: { leave_entry_id: { eq: target.id } },
-											limit: 100
-										}
-									})).leave_catalog_entry_day.rows
+									...(yield* t.stored_query.leave_catalog_entry_day({
+										name: 'row',
+										where: { leave_entry_id: { eq: target.id } },
+										limit: 100
+									})).rows
 								].sort((a, b) =>
 									`${String(a.incurred_on)}:${String(a.part)}`.localeCompare(
 										`${String(b.incurred_on)}:${String(b.part)}`
@@ -1375,11 +1331,9 @@ describe('no-pay leave past the attendance cutoff', () => {
 								const action = rng();
 								if (action < 0.4 && slots.length > 1) {
 									const delSlot = pick(slots);
-									yield* admin.act({
-										'leave_catalog_entry.update': [
-											{ target, set: { leave_catalog_entry_day: { delete: [delSlot] } } }
-										]
-									});
+									yield* admin.update.leave_catalog_entry([
+										{ target, set: { leave_catalog_entry_day: { delete: [delSlot] } } }
+									]);
 									yield* t.run_due();
 								} else if (action < 0.7) {
 									const recreatedDates = slots.map((s) => ({
@@ -1387,16 +1341,14 @@ describe('no-pay leave past the attendance cutoff', () => {
 										part: s.part === 'AM' ? ('AM' as const) : ('PM' as const)
 									}));
 									const code = String(target.catalog_code);
-									yield* admin.act({ 'leave_catalog_entry.delete': [{ target }] });
+									yield* admin.delete.leave_catalog_entry([{ target }]);
 									yield* t.run_due();
 									if (rng() < 0.4) yield* fileSlots(t, code, recreatedDates);
 								} else {
 									const nextCode = target.catalog_code === 'NPL' ? 'ANNUAL_LEAVE' : 'NPL';
 									if (nextCode === 'NPL' || slots.length <= 4) {
-										const res = yield* admin
-											.act({
-												'leave_catalog_entry.update': [{ target, set: { catalog_code: nextCode } }]
-											})
+										const res = yield* admin.update
+											.leave_catalog_entry([{ target, set: { catalog_code: nextCode } }])
 											.pipe(Effect.result);
 										if (res._tag === 'Success') yield* t.run_due();
 									}
@@ -1404,17 +1356,21 @@ describe('no-pay leave past the attendance cutoff', () => {
 							}
 						}
 
-						const curSlips = (yield* storedQuery(t, { payslip: { limit: 100 } })).payslip.rows;
+						const curSlips = (yield* t.stored_query.payslip({ name: 'row', limit: 100 })).rows;
 						assert.ok(curSlips.every((s) => Number(s.net_pay) >= 0));
 					}
 
-					const allEntries = (yield* storedQuery(t, { leave_catalog_entry: { limit: 200 } }))
-						.leave_catalog_entry.rows;
+					const allEntries = (yield* t.stored_query.leave_catalog_entry({
+						name: 'row',
+						limit: 200
+					})).rows;
 					const codeByEntry = new Map(
 						allEntries.map((e) => [String(e.id), String(e.catalog_code)])
 					);
-					const allSlots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 500 } }))
-						.leave_catalog_entry_day.rows;
+					const allSlots = (yield* t.stored_query.leave_catalog_entry_day({
+						name: 'row',
+						limit: 500
+					})).rows;
 
 					const nplByDate = new Map<string, Set<string>>();
 					for (const slot of allSlots) {
@@ -1536,9 +1492,10 @@ describe('no-pay leave past the attendance cutoff', () => {
 								if (ds.length > 0) yield* fileLeave(t, 'NPL', ds);
 							}
 							for (let step = 0; step < 2; step++) {
-								const allSlotsNow = (yield* storedQuery(t, {
-									leave_catalog_entry_day: { limit: 500 }
-								})).leave_catalog_entry_day.rows;
+								const allSlotsNow = (yield* t.stored_query.leave_catalog_entry_day({
+									name: 'row',
+									limit: 500
+								})).rows;
 								const firstDateOf = new Map<string, string>();
 								for (const s of allSlotsNow) {
 									const key = String(s.leave_entry_id);
@@ -1547,8 +1504,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 									if (cur === undefined || d < cur) firstDateOf.set(key, d);
 								}
 								const entries = [
-									...(yield* storedQuery(t, { leave_catalog_entry: { limit: 100 } }))
-										.leave_catalog_entry.rows
+									...(yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 100 })).rows
 								].sort((a, b) =>
 									`${firstDateOf.get(String(a.id)) ?? ''}:${String(a.catalog_code)}`.localeCompare(
 										`${firstDateOf.get(String(b.id)) ?? ''}:${String(b.catalog_code)}`
@@ -1557,12 +1513,11 @@ describe('no-pay leave past the attendance cutoff', () => {
 								if (entries.length === 0 || rng() > 0.75) continue;
 								const target = pick(entries);
 								const slots = [
-									...(yield* storedQuery(t, {
-										leave_catalog_entry_day: {
-											where: { leave_entry_id: { eq: target.id } },
-											limit: 100
-										}
-									})).leave_catalog_entry_day.rows
+									...(yield* t.stored_query.leave_catalog_entry_day({
+										name: 'row',
+										where: { leave_entry_id: { eq: target.id } },
+										limit: 100
+									})).rows
 								].sort((a, b) =>
 									`${String(a.incurred_on)}:${String(a.part)}`.localeCompare(
 										`${String(b.incurred_on)}:${String(b.part)}`
@@ -1571,11 +1526,9 @@ describe('no-pay leave past the attendance cutoff', () => {
 								const action = rng();
 								if (action < 0.35 && slots.length > 1) {
 									const delSlot = pick(slots);
-									yield* admin.act({
-										'leave_catalog_entry.update': [
-											{ target, set: { leave_catalog_entry_day: { delete: [delSlot] } } }
-										]
-									});
+									yield* admin.update.leave_catalog_entry([
+										{ target, set: { leave_catalog_entry_day: { delete: [delSlot] } } }
+									]);
 									yield* t.run_due();
 								} else if (action < 0.65) {
 									const recreatedDates = slots.map((s) => ({
@@ -1583,16 +1536,14 @@ describe('no-pay leave past the attendance cutoff', () => {
 										part: s.part === 'AM' ? ('AM' as const) : ('PM' as const)
 									}));
 									const code = String(target.catalog_code);
-									yield* admin.act({ 'leave_catalog_entry.delete': [{ target }] });
+									yield* admin.delete.leave_catalog_entry([{ target }]);
 									yield* t.run_due();
 									if (rng() < 0.45) yield* fileSlots(t, code, recreatedDates);
 								} else {
 									const nextCode = target.catalog_code === 'NPL' ? 'ANNUAL_LEAVE' : 'NPL';
 									if (nextCode === 'NPL' || slots.length <= 4) {
-										const res = yield* admin
-											.act({
-												'leave_catalog_entry.update': [{ target, set: { catalog_code: nextCode } }]
-											})
+										const res = yield* admin.update
+											.leave_catalog_entry([{ target, set: { catalog_code: nextCode } }])
 											.pipe(Effect.result);
 										if (res._tag === 'Success') yield* t.run_due();
 									}
@@ -1601,13 +1552,17 @@ describe('no-pay leave past the attendance cutoff', () => {
 						}
 					}
 
-					const allEntries = (yield* storedQuery(t, { leave_catalog_entry: { limit: 200 } }))
-						.leave_catalog_entry.rows;
+					const allEntries = (yield* t.stored_query.leave_catalog_entry({
+						name: 'row',
+						limit: 200
+					})).rows;
 					const codeByEntry = new Map(
 						allEntries.map((e) => [String(e.id), String(e.catalog_code)])
 					);
-					const allSlots = (yield* storedQuery(t, { leave_catalog_entry_day: { limit: 500 } }))
-						.leave_catalog_entry_day.rows;
+					const allSlots = (yield* t.stored_query.leave_catalog_entry_day({
+						name: 'row',
+						limit: 500
+					})).rows;
 
 					const nplHalfDaysByMonth = new Map<string, number>();
 					for (const slot of allSlots) {
@@ -1616,7 +1571,7 @@ describe('no-pay leave past the attendance cutoff', () => {
 						nplHalfDaysByMonth.set(m, (nplHalfDaysByMonth.get(m) ?? 0) + 1);
 					}
 
-					const slips = (yield* storedQuery(t, { payslip: { limit: 100 } })).payslip.rows;
+					const slips = (yield* t.stored_query.payslip({ name: 'row', limit: 100 })).rows;
 					let actualTotalNpl = 0;
 					for (const s of slips) {
 						const breakdown = Schema.decodeUnknownSync(PayslipBreakdown)(s.breakdown);

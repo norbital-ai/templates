@@ -20,7 +20,7 @@ export default model('po_financing', {
 	constraints: {
 		one_link: { unique: ['purchase_order', 'drawdown'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			purchase_order: {
@@ -38,7 +38,8 @@ export default model('po_financing', {
 					'due_date'
 				]
 			}
-		}
+		},
+		row: { fields: 'all' }
 	},
 	create: { fields: 'all' },
 	delete: {}

@@ -10,13 +10,10 @@ export default sync('documents', 'report', {
 		language: { kind: 'enum', values: ['en', 'zh'] }
 	},
 	write: function* ({ context }, ctx) {
-		const { documents } = yield* ctx.query({
-			documents: {
-				where: { id: { eq: context.document } },
-				document_type_id: { fields: ['title', 'sections'] },
-				reviewed_by: { fields: ['name'] },
-				limit: 1
-			}
+		const documents = yield* ctx.query.documents({
+			name: 'default',
+			where: { id: { eq: context.document } },
+			limit: 1
 		});
 		const [document] = documents.rows;
 		if (document?.document_type_id == null) return yield* ctx.refuse('errors.document_gone');

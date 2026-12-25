@@ -9,7 +9,7 @@
  * Flow: one union from loading the model to done or failed. `advanceEnrollment` never returns to an earlier
  * step; only `restart`, from done or failed, begins a new capture.
  */
-import type { ActInput, FileRef } from '@norbital-ai/fuselage';
+import type { WriteInput, FileRef } from '@norbital-ai/fuselage';
 import type { QualityFailureReason } from '../../../app/attendance/align.js';
 import {
 	ARCFACE_MODEL_ID,
@@ -238,7 +238,7 @@ export const photoCrop = (
 	};
 };
 
-type ProfileChange = ActInput<'employee_profile.update'>[number]['set'];
+type ProfileChange = WriteInput<'employee_profile.update'>[number]['set'];
 
 /** What a completed capture writes on the profile: the templates, the enrolled photo (the avatar) and the approval. */
 export const enrollmentChange = (capture: Complete, photo: FileRef): ProfileChange | null => {

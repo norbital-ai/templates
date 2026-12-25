@@ -31,25 +31,17 @@ export const notRostered = (
 /** The faces a station matches against: the approved enrollments of people who work at its legal employer. */
 export const stationFacesRead = (entity: Id<'entity'>) =>
 	({
-		employee_profile: {
-			output: 'faces',
-			where: {
-				employment: { some: { entity_id: { eq: entity } } }
-			},
-			fields: ['name', 'face_templates'],
-			limit: 10000
-		}
+		name: 'faces',
+		where: { employment: { some: { entity_id: { eq: entity } } } },
+		omit: ['employment'],
+		limit: 10000
 	}) as const;
 
 /** The people a station's manual search lists: only people with an employment at its legal employer. */
 export const stationPeopleSearchRead = (entity: Id<'entity'>, search: string) =>
 	({
-		employee_profile: {
-			output: 'kiosk',
-			where: { employment: { some: { entity_id: { eq: entity } } } },
-			search,
-			fields: ['name'],
-			employment: { where: { entity_id: { eq: entity } }, fields: ['employee_number'] },
-			limit: 20
-		}
+		name: 'kiosk',
+		where: { employment: { some: { entity_id: { eq: entity } } } },
+		search,
+		limit: 20
 	}) as const;

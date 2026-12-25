@@ -30,8 +30,23 @@ export default model('stock_snapshots', {
 		product: { kind: 'ref', to: 'products' },
 		warehouse: { kind: 'ref', to: 'warehouses' }
 	},
-	outputs: {
+	queries: {
 		default: { fields: 'all', product: 'all', warehouse: 'all' },
+		row: { fields: 'all' },
+		// the lots in stock by age: many at once, so no more than that
+		lots: {
+			fields: [
+				'source',
+				'lot_number',
+				'unit',
+				'on_hand',
+				'received_on',
+				'arrived_on',
+				'shipped_on'
+			],
+			product: { fields: ['external_code', 'source_number', 'name'] },
+			warehouse: { fields: ['name', 'group_code', 'group_name'] }
+		},
 		logistics: {
 			fields: 'all',
 			product: { fields: logisticsProduct },

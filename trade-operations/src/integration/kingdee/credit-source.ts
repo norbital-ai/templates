@@ -481,13 +481,11 @@ export const readCreditSource = Effect.fnUntraced(function* (
 		StoredRow<'credit_snapshots'>,
 		'id' | 'external_code' | 'party' | 'currency'
 	>[] = [];
-	yield* ctx.query(
+	yield* ctx.query.credit_snapshots(
 		{
-			credit_snapshots: {
-				where: { source: { eq: instance } },
-				fields: ['external_code', 'party', 'currency'],
-				limit: 1000
-			}
+			name: 'row',
+			where: { source: { eq: instance } },
+			limit: 1000
 		},
 		function* (batch) {
 			existing.push(...batch);
@@ -495,18 +493,16 @@ export const readCreditSource = Effect.fnUntraced(function* (
 	);
 	// a party is unique by its code: one row at most per customer
 	const parties = (yield* Effect.forEach(inChunks(customerIds), (codes) =>
-		ctx.query({
-			parties: {
-				where: {
-					source: { eq: instance },
-					active: { eq: true },
-					external_code: { in: codes }
-				},
-				fields: ['external_code', 'kind', 'currency'],
-				limit: codes.length
-			}
+		ctx.query.parties({
+			name: 'default',
+			where: {
+				source: { eq: instance },
+				active: { eq: true },
+				external_code: { in: codes }
+			},
+			limit: codes.length
 		})
-	)).flatMap(({ parties: page }) => page.rows);
+	)).flatMap(({ rows }) => rows);
 	const rows = yield* checked(() =>
 		native.map((row) => {
 			const party = parties.filter(

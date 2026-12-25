@@ -62,17 +62,15 @@ it.live('a draft worked out follows another pay group’s draft made in the same
 		const t = yield* TestWorkspace;
 		const admin = yield* t.as(t.admin);
 		const made = (period: string, group: string) =>
-			admin
-				.act({
-					'payroll_run.create': [
-						{
-							entity_id: ENTITY,
-							period,
-							kind: 'ON_CYCLE',
-							pay_group_id: idOf('pay_group', group)
-						}
-					]
-				})
+			admin.create
+				.payroll_run([
+					{
+						entity_id: ENTITY,
+						period,
+						kind: 'ON_CYCLE',
+						pay_group_id: idOf('pay_group', group)
+					}
+				])
 				.pipe(
 					Effect.map(({ records: [record] }) => {
 						assert.ok(record !== undefined, `the ${period} run`);

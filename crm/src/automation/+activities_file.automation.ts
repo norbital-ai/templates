@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { automation } from '@norbital-ai/fuselage';
 
 export default automation({
@@ -16,10 +17,20 @@ export default automation({
 			(item) => item.kind !== 'message' && item.source_calendar == null
 		);
 		if (row >= 0) return yield* ctx.refuse('errors.file_captured_only', { row });
-		const read = yield* ctx.query({
-			contacts: { where: { id: { in: input.contact == null ? [] : [input.contact] } } },
-			projects: { where: { id: { eq: input.project } }, limit: 1 }
-		});
+		const read = yield* Effect.all(
+			{
+				contacts: ctx.query.contacts({
+					name: 'card',
+					where: { id: { in: input.contact == null ? [] : [input.contact] } }
+				}),
+				projects: ctx.query.projects({
+					name: 'card',
+					where: { id: { eq: input.project } },
+					limit: 1
+				})
+			},
+			{ concurrency: 'unbounded' }
+		);
 		const chosenContact = read.contacts.rows[0] ?? null;
 		const chosenProject = read.projects.rows[0] ?? null;
 		if (
@@ -29,8 +40,8 @@ export default automation({
 			return yield* ctx.refuse('errors.contact_not_customer');
 		if (chosenProject === null || chosenProject.company_id !== input.company)
 			return yield* ctx.refuse('errors.project_not_customer');
-		yield* ctx.act({
-			'activities.update': input.activities.map((target) => ({
+		yield* ctx.update.activities(
+			input.activities.map((target) => ({
 				target,
 				set: {
 					company: input.company,
@@ -43,6 +54,6 @@ export default automation({
 					classified_at: ctx.now
 				}
 			}))
-		});
+		);
 	}
 });

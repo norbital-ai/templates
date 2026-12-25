@@ -10,9 +10,9 @@
 	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
 
 	const kingdeeRead = $derived(
-		ctx.catalog?.sys_integration ? ctx.query(kingdeeIntegrationRead) : null
+		ctx.catalog?.sys_integration ? ctx.query.sys_integration(kingdeeIntegrationRead) : null
 	);
-	const kingdeeInstances = $derived(kingdeeRead?.current?.sys_integration.rows ?? null);
+	const kingdeeInstances = $derived(kingdeeRead?.current?.rows ?? null);
 	const disconnected = $derived(
 		kingdeeInstances !== null && workspaceKingdeeSummary(kingdeeInstances).state !== 'connected'
 	);

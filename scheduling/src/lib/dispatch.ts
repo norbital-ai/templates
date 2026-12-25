@@ -2,7 +2,7 @@ import { DateTime, Effect } from 'effect';
 import {
 	instance_id,
 	msg,
-	type ActInput,
+	type WriteInput,
 	type AutomationCtx,
 	type CreateInput,
 	type EffectCtx,
@@ -26,20 +26,19 @@ import {
 } from './matching.js';
 
 type Reads = Pick<AutomationCtx, 'query' | 'tz' | 'now' | 'refuse'>;
-type Writes = Reads & Pick<AutomationCtx, 'act' | 'notify'>;
+type Writes = Reads & Pick<AutomationCtx, 'create' | 'update' | 'transaction' | 'notify'>;
 
 /** Single active shared integration account of `definition`, else `null`. */
 const accountOf = Effect.fnUntraced(function* (
 	ctx: Pick<AutomationCtx, 'query'>,
 	definition: string
 ) {
-	const { rows } = (yield* ctx.query({
-		sys_integration: {
-			where: { integration: { eq: definition }, active: { eq: true }, owner: { is_null: true } },
-			fields: ['integration'],
-			limit: 2
-		}
-	})).sys_integration;
+	const { rows } = yield* ctx.query.sys_integration({
+		name: 'default',
+		where: { integration: { eq: definition }, active: { eq: true }, owner: { is_null: true } },
+		limit: 2,
+		omit: ['name', 'configuration', 'import_start', 'listen', 'classifier', 'status']
+	});
 	const [only] = rows;
 	if (rows.length !== 1 || only === undefined) {
 		yield* Effect.logWarning(`No single active ${definition} account: skipping outbound call.`);
@@ -62,7 +61,7 @@ export const routesAccount = (ctx: Pick<AutomationCtx, 'query'>) =>
 
 /** Workspace scheduling thresholds, falling back to `DEFAULTS`. */
 export const settingsOf = Effect.fnUntraced(function* (ctx: Pick<AutomationCtx, 'query'>) {
-	const { rows } = (yield* ctx.query({ scheduling_settings: { limit: 1 } })).scheduling_settings;
+	const { rows } = yield* ctx.query.scheduling_settings({ name: 'default', limit: 1 });
 	return rows[0] ?? DEFAULTS;
 });
 
@@ -102,16 +101,10 @@ function windowOf(from: string, to: string, zone: string) {
 export const poolRequest = (from: string, to: string, zone: string) => {
 	const { start, end, firstDay, lastDay } = windowOf(from, to, zone);
 	return {
-		scheduling_settings: {
-			fields: ['buffer_minutes', 'slot_interval_minutes'],
-			limit: 1
-		},
-		providers: {
-			where: { status: { eq: 'active' } },
-			fields: ['name', 'skills', 'home_location', 'work_days', 'day_start', 'day_end', 'status'],
-			limit: 500
-		},
+		scheduling_settings: { name: 'default', limit: 1 },
+		providers: { name: 'matching', where: { status: { eq: 'active' } }, limit: 500 },
 		appointments: {
+			name: 'dispatch',
 			where: {
 				or: [
 					{
@@ -126,20 +119,12 @@ export const poolRequest = (from: string, to: string, zone: string) => {
 					}
 				]
 			},
-			fields: [
-				'provider',
-				'slot',
-				'location',
-				'status',
-				'attention',
-				'proposed_provider',
-				'proposed_slot'
-			],
-			limit: 2000
+			limit: 2000,
+			omit: ['booking', 'skill', 'shift_check']
 		},
 		provider_time_off: {
+			name: 'matching',
 			where: { period: { overlaps: { from: firstDay, to: lastDay } } },
-			fields: ['provider', 'period'],
 			limit: 1000
 		}
 	} as const;
@@ -217,9 +202,7 @@ export function poolOf(answer: PoolAnswer, from: string, to: string, zone: strin
 
 /** Query shape for cached Google Routes legs. */
 export const driveRequest = (legs: readonly string[]) =>
-	({
-		drive_times: { where: { leg: { in: legs } }, fields: ['leg', 'minutes'], limit: 2000 }
-	}) as const;
+	({ name: 'default', where: { leg: { in: legs } }, limit: 2000 }) as const;
 
 /** Attach cached drive times to `pool`. */
 export const withDrive = (
@@ -238,7 +221,16 @@ export const loadPool = Effect.fnUntraced(function* (
 	to: string,
 	spots: readonly (Point | null)[] = []
 ) {
-	const answer = yield* ctx.query(poolRequest(from, to, ctx.tz));
+	const request = poolRequest(from, to, ctx.tz);
+	const answer = yield* Effect.all(
+		{
+			scheduling_settings: ctx.query.scheduling_settings(request.scheduling_settings),
+			providers: ctx.query.providers(request.providers),
+			appointments: ctx.query.appointments(request.appointments),
+			provider_time_off: ctx.query.provider_time_off(request.provider_time_off)
+		},
+		{ concurrency: 'unbounded' }
+	);
 	if (
 		answer.providers.next !== null ||
 		answer.appointments.next !== null ||
@@ -249,7 +241,7 @@ export const loadPool = Effect.fnUntraced(function* (
 	const legs = lookups(pool, spots, ctx.tz);
 	return withDrive(
 		pool,
-		legs.length === 0 ? [] : (yield* ctx.query(driveRequest(legs))).drive_times.rows
+		legs.length === 0 ? [] : (yield* ctx.query.drive_times(driveRequest(legs))).rows
 	);
 });
 
@@ -324,16 +316,9 @@ export const learnLegs = Effect.fnUntraced(function* (
 	return [...learned].map(([leg, minutes]) => ({ leg, minutes }));
 });
 
-/** Projection read when reassigning or proposing coverage for appointments. */
-export const appointmentsToMove = (where: Where<'appointments'>) =>
-	({
-		appointments: {
-			where,
-			fields: ['provider', 'revision', 'number', 'slot', 'location', 'skill', 'booking'],
-			limit: 500,
-			booking: { fields: ['preference', 'customer'] }
-		}
-	}) as const;
+/** The read of the appointments to reassign or propose coverage for. */
+export const appointmentsToMove = (where: Where<'appointments', 'dispatch'>) =>
+	({ name: 'dispatch', where, limit: 500 }) as const;
 
 type AppointmentMove = {
 	readonly id: Id<'appointments'>;
@@ -387,7 +372,7 @@ const planReassignment = Effect.fnUntraced(function* (
 	const moving = new Set<string>(appointments.map((a) => a.id));
 	const busy = pool.busy.filter((b) => !moving.has(b.id));
 	const names = new Map(pool.providers.map((p) => [p.id, p.name]));
-	const updates: Extract<ActInput<'appointments.update'>, readonly unknown[]>[number][] = [];
+	const updates: Extract<WriteInput<'appointments.update'>, readonly unknown[]>[number][] = [];
 	const notices: CreateInput<'customer_notices'>[] = [];
 	let unassigned = 0;
 	for (const a of appointments) {
@@ -422,17 +407,17 @@ const planReassignment = Effect.fnUntraced(function* (
 	return { updates, notices, assigned: appointments.length - unassigned, unassigned };
 });
 
-/** Reassign every appointment away from its current provider in one act. */
+/** Reassign every appointment away from its current provider in one transaction. */
 export const reassign = Effect.fnUntraced(function* (
 	ctx: Writes,
 	appointments: readonly AppointmentMove[]
 ) {
 	if (appointments.length === 0) return { assigned: 0, unassigned: 0 };
 	const { updates, notices, assigned, unassigned } = yield* planReassignment(ctx, appointments);
-	yield* ctx.act({
-		'appointments.update': updates,
-		...(notices.length > 0 ? { 'customer_notices.create': notices } : {})
-	});
+	yield* ctx.transaction([
+		ctx.update.appointments(updates),
+		...(notices.length > 0 ? [ctx.create.customer_notices(notices)] : [])
+	]);
 	if (unassigned > 0)
 		yield* ctx.notify({
 			title:
@@ -497,7 +482,7 @@ export const recommend = Effect.fnUntraced(function* (
 			}
 		];
 	});
-	yield* ctx.act({ 'appointments.update': updates });
+	yield* ctx.update.appointments(updates);
 	yield* ctx.notify({
 		title: 'notifications.recommend.title',
 		description:
@@ -522,20 +507,17 @@ export const optimise = Effect.fnUntraced(function* (
 	const fromInstant = DateTime.add(DateTime.makeUnsafe(ctx.now), { hours: free_change_hours });
 	const from = toInstant(fromInstant);
 	const to = toInstant(DateTime.add(DateTime.makeUnsafe(ctx.now), { days: booking_horizon_days }));
-	const { rows } = (yield* ctx.query({
-		appointments: {
-			where: {
-				status: { eq: 'scheduled' },
-				provider: { is_null: false },
-				attention: { eq: 'none' },
-				shift_check: HELD_SHIFT,
-				slot: { overlaps: { start: from, end: to } }
-			},
-			fields: ['revision', 'slot', 'location', 'skill', 'booking'],
-			limit: 500,
-			booking: { fields: ['preference'] }
-		}
-	})).appointments;
+	const { rows } = yield* ctx.query.appointments({
+		name: 'dispatch',
+		where: {
+			status: { eq: 'scheduled' },
+			provider: { is_null: false },
+			attention: { eq: 'none' },
+			shift_check: HELD_SHIFT,
+			slot: { overlaps: { start: from, end: to } }
+		},
+		limit: 500
+	});
 	const movable = rows
 		.filter(
 			(a) =>
@@ -560,12 +542,12 @@ export const optimise = Effect.fnUntraced(function* (
 	const result = improve(pool, movable, ctx.tz);
 	if (result.moves.length === 0) return;
 	const read = new Map(rows.map((a) => [a.id, a]));
-	yield* ctx.act({
-		'appointments.update': result.moves.flatMap((m) => {
+	yield* ctx.update.appointments(
+		result.moves.flatMap((m) => {
 			const row = read.get(m.appointment);
 			return row === undefined ? [] : [{ target: targetOf(row), set: { provider: m.to } }];
 		})
-	});
+	);
 	yield* ctx.notify({
 		title:
 			result.moves.length === 1
@@ -590,19 +572,17 @@ export const alertProviders = Effect.fnUntraced(function* (
 	ctx: EffectCtx
 ) {
 	if (ids.length === 0) return;
-	const { rows } = (yield* ctx.query({
-		appointments: {
-			where: {
-				id: { in: ids },
-				status: { eq: 'scheduled' },
-				provider: { is_null: false },
-				slot: { overlaps: { start: ctx.now, end: null } }
-			},
-			fields: ['number', 'slot', 'address', 'provider'],
-			limit: 200,
-			provider: { fields: ['phone', 'user'] }
-		}
-	})).appointments;
+	const { rows } = yield* ctx.query.appointments({
+		name: 'default',
+		where: {
+			id: { in: ids },
+			status: { eq: 'scheduled' },
+			provider: { is_null: false },
+			slot: { overlaps: { start: ctx.now, end: null } }
+		},
+		limit: 200,
+		omit: ['unavailable_provider', 'booking', 'proposed_provider']
+	});
 	yield* ctx.notify(
 		rows.flatMap((a) =>
 			a.provider === null || a.provider.user === null

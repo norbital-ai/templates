@@ -69,9 +69,11 @@ it.live(
 				expect(yield* t.integrations.may(bob, instance)).toBe(false);
 				yield* t.integrations.pair(instance, { account });
 				expect(
-					(yield* (yield* t.as(alice)).query({
-						sys_integration: { where: { id: { eq: instance } }, limit: 1 }
-					})).sys_integration.rows[0] ?? null
+					(yield* (yield* t.as(alice)).query.sys_integration({
+						name: 'default',
+						where: { id: { eq: instance } },
+						limit: 1
+					})).rows[0] ?? null
 				).toMatchObject({ owner: alice.id, status: { state: 'connected', account } });
 			}
 			// a workspace connection is no member's to manage
@@ -83,9 +85,7 @@ it.live(
 			yield* t.run_due();
 			yield* (yield* t.as(t.admin)).run('sync_messages', {}, JobResult);
 			yield* t.run_due();
-			const filed = (yield* (yield* t.as(t.admin)).query({
-				activities: { fields: ['source_user', 'source_key', 'transport'] }
-			})).activities;
+			const filed = yield* (yield* t.as(t.admin)).query.activities({ name: 'row' });
 			expect(filed.rows.map((r) => [r.source_key, r.transport, r.source_user]).sort()).toEqual(
 				[
 					[phone, 'whatsapp', alice.id],
@@ -93,18 +93,18 @@ it.live(
 				].sort()
 			);
 			// a colleague's personal accounts are not readable, and neither are the workspace's connections
+			expect((yield* (yield* t.as(bob)).query.sys_integration({ name: 'default' })).rows).toEqual(
+				[]
+			);
 			expect(
-				(yield* (yield* t.as(bob)).query({ sys_integration: {} })).sys_integration.rows
-			).toEqual([]);
-			expect(
-				(yield* (yield* t.as(bob)).query({
-					sys_integration: { where: { id: { eq: phone } }, limit: 1 }
-				})).sys_integration.rows[0] ?? null
+				(yield* (yield* t.as(bob)).query.sys_integration({
+					name: 'default',
+					where: { id: { eq: phone } },
+					limit: 1
+				})).rows[0] ?? null
 			).toBeNull();
 			expect(
-				(yield* (yield* t.as(alice)).query({
-					sys_integration: { fields: ['name'] }
-				})).sys_integration.rows
+				(yield* (yield* t.as(alice)).query.sys_integration({ name: 'default' })).rows
 					.map((r) => r.id)
 					.sort()
 			).toEqual([phone, mailbox].sort());
@@ -121,20 +121,18 @@ it.live(
 			const phone = yield* personalAccount(t, alice, 'personal_whatsapp');
 			expect(
 				yield* Effect.flip(
-					as.act({
-						'sys_integration.create': [
-							{
-								integration: 'personal_whatsapp',
-								name: 'Bob',
-								owner: bob.id
-							}
-						]
-					})
+					as.create.sys_integration([
+						{
+							integration: 'personal_whatsapp',
+							name: 'Bob',
+							owner: bob.id
+						}
+					])
 				)
 			).toMatchObject({ _tag: 'ActRefused' });
 			expect(
 				yield* Effect.flip(
-					as.act({ 'sys_integration.create': [{ integration: 'whatsapp', name: 'Workspace' }] })
+					as.create.sys_integration([{ integration: 'whatsapp', name: 'Workspace' }])
 				)
 			).toMatchObject({ _tag: 'ActRefused' });
 			const shared = yield* connectedAccount(t, 'email', 'Client mailbox');
@@ -154,19 +152,15 @@ it.live(
 			).toMatchObject({ _tag: 'ActRefused' });
 			expect(
 				yield* Effect.flip(
-					(yield* t.as(bob)).act({
-						'sys_integration.update': [
-							{ target: yield* t.target('sys_integration', phone), set: { active: false } }
-						]
-					})
+					(yield* t.as(bob)).update.sys_integration([
+						{ target: yield* t.target('sys_integration', phone), set: { active: false } }
+					])
 				)
 			).toMatchObject({ _tag: 'ActRefused' });
 			expect(
-				(yield* as.act({
-					'sys_integration.update': [
-						{ target: yield* t.target('sys_integration', phone), set: { name: 'Work phone' } }
-					]
-				})).kind
+				(yield* as.update.sys_integration([
+					{ target: yield* t.target('sys_integration', phone), set: { name: 'Work phone' } }
+				])).kind
 			).toBe('committed');
 		}).pipe(Effect.scoped)
 );
@@ -175,15 +169,13 @@ it.live('a member owns one Google Calendar account, and only a member’s own ac
 		const services = yield* workspaceServices();
 		const t = Context.get(services, TestWorkspace);
 		const alice = yield* member(t, ['sales', 'crm']);
-		const created = yield* (yield* t.as(alice)).act({
-			'sys_integration.create': [
-				{
-					integration: 'google_calendar',
-					name: 'Google Calendar',
-					owner: alice.id
-				}
-			]
-		});
+		const created = yield* (yield* t.as(alice)).create.sys_integration([
+			{
+				integration: 'google_calendar',
+				name: 'Google Calendar',
+				owner: alice.id
+			}
+		]);
 		if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
 		const first = yield* instance_id(
 			yield* t.as(alice),
@@ -196,36 +188,34 @@ it.live('a member owns one Google Calendar account, and only a member’s own ac
 		// one per member: the data refuses a second
 		expect(
 			yield* Effect.flip(
-				(yield* t.as(alice)).act({
-					'sys_integration.create': [
-						{
-							integration: 'google_calendar',
-							name: 'Another calendar',
-							owner: alice.id
-						}
-					]
-				})
+				(yield* t.as(alice)).create.sys_integration([
+					{
+						integration: 'google_calendar',
+						name: 'Another calendar',
+						owner: alice.id
+					}
+				])
 			)
 		).toMatchObject({ _tag: 'ActRefused' });
 		// the definition's default selects the primary calendar
 		expect(
-			(yield* (yield* t.as(alice)).query({
-				sys_integration: { where: { id: { eq: first } }, limit: 1 }
-			})).sys_integration.rows[0] ?? null
+			(yield* (yield* t.as(alice)).query.sys_integration({
+				name: 'default',
+				where: { id: { eq: first } },
+				limit: 1
+			})).rows[0] ?? null
 		).toMatchObject({
 			configuration: { calendars: ['primary'] }
 		});
 		// a personal-only integration (`scope: 'personal'`) refuses an unowned workspace instance even as admin
 		expect(
 			yield* Effect.flip(
-				(yield* t.as(t.admin)).act({
-					'sys_integration.create': [
-						{
-							integration: 'google_calendar',
-							name: 'Shared'
-						}
-					]
-				})
+				(yield* t.as(t.admin)).create.sys_integration([
+					{
+						integration: 'google_calendar',
+						name: 'Shared'
+					}
+				])
 			)
 		).toMatchObject({ _tag: 'ActRefused' });
 		// alice's own calendar imports cleanly
@@ -249,9 +239,7 @@ it.live('a member owns one Google Calendar account, and only a member’s own ac
 			};
 		});
 		yield* t.syncs.read('calendar_entries.sync.google_calendar');
-		const entries = (yield* (yield* t.as(t.admin)).query({
-			calendar_entries: { fields: ['account', 'source_user'] }
-		})).calendar_entries;
+		const entries = yield* (yield* t.as(t.admin)).query.calendar_entries({ name: 'default' });
 		expect(entries.rows.map((r) => [r.account, r.source_user])).toEqual([[first, alice.id]]);
 	}).pipe(Effect.scoped)
 );

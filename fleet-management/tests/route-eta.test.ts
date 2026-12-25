@@ -20,20 +20,18 @@ it.effect('refreshes every active route, however many, and alerts each delay onc
 	Effect.gen(function* () {
 		const t = yield* acquireWorkspace({ root, now: '2026-06-15T09:00:00.000Z' });
 		const dispatcher = yield* t.as(t.member(['fleet_read', 'fleet_operations']));
-		const vehicle = yield* dispatcher.act({
-			'vehicles.create': [
-				{
-					registration_no: 'SYN-ETA-01',
-					vehicle_name: 'Trip Van',
-					vehicle_type: 'van',
-					transponder_id: 'XP-ETA-1'
-				}
-			]
-		});
+		const vehicle = yield* dispatcher.create.vehicles([
+			{
+				registration_no: 'SYN-ETA-01',
+				vehicle_name: 'Trip Van',
+				vehicle_type: 'van',
+				transponder_id: 'XP-ETA-1'
+			}
+		]);
 		const vehicleId = committed(vehicle).of('vehicles').id;
 		// trips under way across the island, an hour's drive each, at an ETA of nothing; the first is due in a minute
-		const trips = yield* dispatcher.act({
-			'routes.create': Array.from({ length: ROUTES }, (_, i) => ({
+		const trips = yield* dispatcher.create.routes(
+			Array.from({ length: ROUTES }, (_, i) => ({
 				title: `Trip ${i}`,
 				kind: 'unscheduled_trip' as const,
 				vehicle_id: vehicleId,
@@ -47,7 +45,7 @@ it.effect('refreshes every active route, however many, and alerts each delay onc
 				),
 				eta_minutes: 0
 			}))
-		});
+		);
 		if (trips.kind !== 'committed') throw new Error('Trips failed');
 		// each departs by its own move, once opened
 		yield* t.run_due();
@@ -58,9 +56,11 @@ it.effect('refreshes every active route, however many, and alerts each delay onc
 			delay_alerts_created: 1,
 			used_google_routes: false
 		});
-		const stale = (yield* dispatcher.query({
-			routes: { where: { eta_minutes: { eq: 0 } }, fields: [], limit: ROUTES }
-		})).routes.rows;
+		const stale = (yield* dispatcher.query.routes({
+			name: 'row',
+			where: { eta_minutes: { eq: 0 } },
+			limit: ROUTES
+		})).rows;
 		expect(stale).toHaveLength(0);
 
 		const again = yield* dispatcher.run('refresh_route_eta', {}, Refreshed);

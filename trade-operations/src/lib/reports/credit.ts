@@ -1,19 +1,16 @@
 // How each customer stands against its credit limit.
 import { BigDecimal } from 'effect';
-import { Decimal, type ReadAnswer } from '@norbital-ai/fuselage';
+import { Decimal, type QueryRow } from '@norbital-ai/fuselage';
 import { currencyDigits } from '../purchase-listing.js';
 import { type AgedAccount, accountKey } from './accounts.js';
 import { decimal } from './trade-line.js';
 
 /** Every customer's Kingdee credit position. */
 export const creditRead = {
-	credit_snapshots: {
-		fields: ['currency', 'credit_limit', 'credit_used', 'credit_hold'],
-		party: { fields: ['name', 'related_party'] },
-		limit: 10_000
-	}
+	name: 'standing',
+	limit: 10_000
 } as const;
-type Snapshot = ReadAnswer<typeof creditRead>['credit_snapshots']['rows'][number];
+type Snapshot = QueryRow<'credit_snapshots', 'standing'>;
 
 const standingOf = ({ party, currency, credit_hold, credit_limit, credit_used }: Snapshot) => {
 	if (!party) return [];

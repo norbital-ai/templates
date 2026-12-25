@@ -38,12 +38,10 @@ export default automation({
 	},
 	policies: ['kingdee_sync'],
 	run: function* (input, ctx) {
-		const { sys_integration } = yield* ctx.query({
-			sys_integration: {
-				where: { id: { eq: input.connection }, integration: { eq: 'kingdee' } },
-				fields: ['integration'],
-				limit: 1
-			}
+		const sys_integration = yield* ctx.query.sys_integration({
+			name: 'default',
+			where: { id: { eq: input.connection }, integration: { eq: 'kingdee' } },
+			limit: 1
 		});
 		const [instance] = sys_integration.rows;
 		if (!instance) return yield* ctx.refuse('errors.kingdee_choices_unread');

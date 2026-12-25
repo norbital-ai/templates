@@ -34,15 +34,13 @@ documents at once are followed here.
 	let into = $state<'one' | 'each'>('one');
 	let made = $state.raw<readonly Id<'documents'>[]>([]);
 
-	const types = ctx.query({
-		document_types: { where: { status: { eq: 'published' } }, fields: ['name'], limit: 2 }
+	const types = ctx.query.document_types({
+		name: 'default',
+		where: { status: { eq: 'published' } },
+		limit: 2
 	});
 	/** The only kind of document there is needs no choosing. */
-	const only = $derived(
-		types.current?.document_types.rows.length === 1
-			? types.current.document_types.rows[0]?.id
-			: null
-	);
+	const only = $derived(types.current?.rows.length === 1 ? types.current.rows[0]?.id : null);
 	const type = $derived(
 		Option.getOrNull(Schema.decodeUnknownOption(id_of('document_types'))(picked ?? only))
 	);
@@ -56,12 +54,12 @@ documents at once are followed here.
 		if (type === null || files.length === 0) return;
 		const groups = into === 'each' ? files.map((file) => [file]) : [files];
 		creating.run(
-			ctx.act({
-				'documents.create': groups.map((group) => ({
+			ctx.create.documents(
+				groups.map((group) => ({
 					document_type_id: type,
 					sources: group.map((file) => ({ title: file.name, file }))
 				}))
-			}),
+			),
 			{
 				then: (outcome) => {
 					if (outcome.kind !== 'committed') return;
@@ -83,7 +81,7 @@ documents at once are followed here.
 	{ctx}
 	of="documents"
 	mode="create"
-	create={made.length > 0 || types.current?.document_types.rows.length === 0
+	create={made.length > 0 || types.current?.rows.length === 0
 		? false
 		: {
 				label: t('create.action'),
@@ -101,7 +99,7 @@ documents at once are followed here.
 			toolbar={{ title: t('create.reading', { count: made.length }), new: false, search: false }}
 			columns={['title', 'status', 'issues', 'read_error']}
 		/>
-	{:else if types.current?.document_types.rows.length === 0}
+	{:else if types.current?.rows.length === 0}
 		<EmptyState
 			title={t('create.no_types')}
 			hint={t('create.no_types_hint')}

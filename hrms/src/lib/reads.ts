@@ -1,102 +1,52 @@
-import { Effect, Predicate, Record as Records, Schema } from 'effect';
+import { Effect, Record as Records, Schema } from 'effect';
 import {
 	id_of,
 	type Cursor,
 	type Id,
 	type Page,
-	type ReadAnswer,
-	type ReadRequest,
-	type ReadRequestBase,
+	type QueryAnswer,
 	type SnapshotQuery
 } from '@norbital-ai/fuselage';
-import type { ReadFailed } from '@norbital-ai/fuselage/errors';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { JsonObject } from './contracts.js';
-import { calculated, getErrorMessage, isJsonObject, jsonValues, Refusal } from './foundation.js';
+import {
+	calculated,
+	getErrorMessage,
+	isJsonObject,
+	jsonValues,
+	Refusal,
+	type CalculatedRoots
+} from './foundation.js';
 
 const decodeRows = Schema.decodeUnknownSync(Schema.Record(Schema.String, Schema.Array(JsonObject)));
 const decodeObject = Schema.decodeUnknownSync(JsonObject);
 export type IdModel = Parameters<typeof id_of>[0];
 
-/** A server body's typed read: every request is a literal over model names, bounded by its `limit`. */
+/** A server body's reads: every one is a literal over a model's named query, bounded by its `limit`. */
 export type Reader = SnapshotQuery['query'];
 type PageReadFailed = Effect.Error<ReturnType<PageContext['refresh']>>;
-/** A typed read made on a page or by a server body. */
-export type AnyReader = <const R extends ReadRequestBase>(
-	request: ReadRequest<R>
-) => Effect.Effect<ReadAnswer<R>, PageReadFailed>;
-const isPage = (page: unknown): page is Page<unknown> =>
-	Predicate.hasProperty(page, 'rows') && Array.isArray(page.rows);
-const pageOf = (name: string, page: unknown): Effect.Effect<Page<unknown>, Refusal> =>
-	isPage(page)
-		? Effect.succeed(page)
-		: Effect.fail(new Refusal({ message: `${name}: the read answered no rows.` }));
-/** An answer's roots as plain objects, each typed as its read layer; `rest` reads what a root has past its page. */
-const rowsOf = <R extends ReadRequestBase, E>(
-	answer: Effect.Effect<ReadAnswer<R>, E>,
-	rest: (
-		name: keyof R & string,
-		page: Page<unknown>,
-		pages: ReadAnswer<R>
-	) => Effect.Effect<readonly unknown[], E | Refusal>
-) =>
-	answer.pipe(
-		Effect.flatMap((pages) =>
-			Effect.forEach(
-				Records.toEntries(
-					Records.map<keyof R & string, unknown, Effect.Effect<readonly unknown[], E | Refusal>>(
-						pages,
-						(held, name) =>
-							Effect.flatMap(pageOf(name, held), (page) =>
-								page.next == null
-									? Effect.succeed(page.rows)
-									: Effect.map(rest(name, page, pages), (later) => [...page.rows, ...later])
-							)
-					)
-				),
-				([name, rows]) => Effect.map(rows, (all) => [name, jsonValues(all)] as const),
-				{ concurrency: 'unbounded' }
-			).pipe(
-				Effect.flatMap((roots) =>
-					Effect.try({
-						try: () => {
-							const copies = decodeRows(Object.fromEntries(roots));
-							if (!calculated(copies, pages))
-								throw new Refusal({ message: 'A decimal fact did not read as a number.' });
-							return copies;
-						},
-						catch: (error) =>
-							error instanceof Refusal ? error : new Refusal({ message: getErrorMessage(error) })
-					})
-				)
-			)
-		)
-	);
+/** Where a page starts: nowhere for the first, the last one's `next` for each after it. */
+type From = { readonly after?: Cursor };
+/** The reads a page and a server body both make: `ctx.query` of either. */
+export type AnyReader = {
+	readonly [C in keyof Reader]: {
+		read<const R extends Parameters<Reader[C]>[0]>(
+			read: R
+		): Effect.Effect<QueryAnswer<C, R>, PageReadFailed>;
+	}['read'];
+};
 /**
- * One typed, bounded read, its rows as the calculation's plain objects, each typed as its read layer. A root that did
- * not fit its `limit` is refused: no calculation works on a cut page. A root a calculation may outgrow one page of reads
- * on by cursor (`rest`, with `restOf`): its first page crosses with the request, the others follow it.
+ * One read of `queryRows`: a page, refused where rows are left past it (no calculation works on a cut page), or, for one
+ * that may outgrow a page, a read of each page from the last one's cursor.
  */
-export const queryRows = <const R extends ReadRequestBase>(
-	read: Reader,
-	request: ReadRequest<R>,
-	rest: {
-		readonly [N in keyof R]?: (
-			answer: ReadAnswer<R>
-		) => Effect.Effect<readonly unknown[], ReadFailed>;
-	} = {}
-) =>
-	rowsOf<R, ReadFailed>(read(request), (name, _, pages) => {
-		const more = rest[name];
-		return more === undefined
-			? Effect.fail(
-					new Refusal({
-						message: `${name}: more rows than its read's limit; calculation cannot use an incomplete page.`
-					})
-				)
-			: more(pages);
-	});
-/** The rows after a page, each next page read by the last one's cursor: a root a run may outgrow one page of. */
+type Read<E> = Effect.Effect<Page<unknown>, E> | ((from: From) => Effect.Effect<Page<unknown>, E>);
+type Answers<R> = {
+	readonly [N in keyof R]: R[N] extends (from: From) => infer P
+		? Effect.Success<P>
+		: Effect.Success<R[N]>;
+};
+
+/** The rows after a page, each next page read by the last one's cursor: a read a run may outgrow one page of. */
 export const restOf = Effect.fnUntraced(function* <Row, E>(
 	first: Page<Row>,
 	page: (after: Cursor) => Effect.Effect<Page<Row>, E>
@@ -109,19 +59,73 @@ export const restOf = Effect.fnUntraced(function* <Row, E>(
 	}
 	return rows;
 });
-/** `queryRows` for a report, on a page or a server: every root reads on past its `limit`, so none is cut. */
-export const everyRow = <const R extends ReadRequestBase>(
-	read: AnyReader,
-	request: ReadRequest<R>
-) =>
-	rowsOf<R, PageReadFailed>(read(request), (name, first) =>
-		restOf(first, (after) => {
-			const next: ReadRequestBase = { [name]: { ...request[name], after } };
-			return read(next).pipe(
-				Effect.flatMap((pages: Readonly<Record<string, unknown>>) => pageOf(name, pages[name]))
+/** Every row of a read: its one page, or all its pages. */
+const rowsOf = <E>(name: string, read: Read<E>) =>
+	typeof read === 'function'
+		? Effect.flatMap(read({}), (first) =>
+				Effect.map(
+					restOf(first, (after) => read({ after })),
+					(later) => [...first.rows, ...later]
+				)
+			)
+		: Effect.flatMap(read, (page) =>
+				page.next === null
+					? Effect.succeed(page.rows)
+					: Effect.fail(
+							new Refusal({
+								message: `${name}: more rows than its read's limit; calculation cannot use an incomplete page.`
+							})
+						)
 			);
-		})
+/**
+ * Several reads in one request, their rows as the calculation's plain objects, each typed as its query's. The first pages
+ * cross together; the others of a read by cursor follow.
+ */
+export const queryRows = <const R extends Readonly<Record<string, Read<unknown>>>, E>(
+	reads: R & Readonly<Record<string, Read<E>>>
+) =>
+	Effect.forEach(
+		Records.toEntries<string, Read<E>>(reads),
+		([name, read]) => Effect.map(rowsOf(name, read), (rows) => [name, jsonValues(rows)] as const),
+		{ concurrency: 'unbounded' }
+	).pipe(
+		Effect.flatMap((roots) =>
+			Effect.try({
+				try: (): CalculatedRoots<Answers<R>> => {
+					const copies = decodeRows(Object.fromEntries(roots));
+					if (!calculated<Answers<R>>(copies))
+						throw new Refusal({ message: 'A decimal fact did not read as a number.' });
+					return copies;
+				},
+				catch: (error) =>
+					error instanceof Refusal ? error : new Refusal({ message: getErrorMessage(error) })
+			})
+		)
 	);
+/**
+ * A row naming its stint by id, as the calculation holds it: a query joins the link so that a read's `where` may cross it,
+ * and answers the stint as its row.
+ */
+export const byStint = <
+	Row extends { readonly employment_id: { readonly id: Id<'employment'> } | null }
+>({
+	employment_id,
+	...row
+}: Row) => ({ ...row, employment_id: employment_id?.id ?? null });
+/** `byStint` for a row's company. */
+export const byCompany = <
+	Row extends { readonly entity_id: { readonly id: Id<'entity'> } | null }
+>({
+	entity_id,
+	...row
+}: Row) => ({ ...row, entity_id: entity_id?.id ?? null });
+/** `byStint` for a row's run. */
+export const byRun = <
+	Row extends { readonly payroll_run_id: { readonly id: Id<'payroll_run'> } | null }
+>({
+	payroll_run_id,
+	...row
+}: Row) => ({ ...row, payroll_run_id: payroll_run_id?.id ?? null });
 /** The id a ref holds, read as its id or as its row. */
 export const refId = (value: unknown): string | undefined =>
 	typeof value === 'string'

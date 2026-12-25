@@ -1,4 +1,4 @@
-import { BigDecimal, DateTime } from 'effect';
+import { BigDecimal, DateTime, Effect } from 'effect';
 import { model, type Instant, type PlainDate } from '@norbital-ai/fuselage';
 import { formatBigDecimal, haversineMeters, parseInstant, toDecimal } from '../../../../lib/geo.js';
 
@@ -86,13 +86,16 @@ export default model('vehicle_logs', {
 		by_status: { on: ['status'] },
 		find: { text: ['log_number', 'summary', 'notes'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			vehicle_id: { fields: ['registration_no', 'vehicle_name'] },
 			driver_id: { fields: ['employee_code', 'full_name'] },
 			route_id: { fields: ['route_number', 'title'] }
-		}
+		},
+		row: { fields: 'all' },
+		/** The message each was filed from. */
+		filed: { fields: ['source_message_id'] }
 	},
 	create: {
 		fields: { exclude: ['status'] },
@@ -118,79 +121,66 @@ export default model('vehicle_logs', {
 					c.after.details.fuel_liters > 0
 			);
 
-			const { vehicles } = yield* ctx.query({
-				vehicles: {
-					where: { id: { in: vehicleIds } },
-					fields: ['driver_id', 'odometer_km'],
-					limit: vehicleIds.length + 5,
-					as_of: 'act'
-				}
+			const vehicles = yield* ctx.query.vehicles({
+				name: 'row',
+				where: { id: { in: vehicleIds } },
+				limit: vehicleIds.length + 5,
+				as_of: 'write'
 			});
 			const vehicleById = new Map(vehicles.rows.map((v) => [v.id, v]));
 
 			// the routes that covered each unattributed incident's moment (actual times over planned ones)
 			const routesList =
 				unattributed.length > 0
-					? (yield* ctx.query({
-							routes: {
-								where: {
-									driver_id: { is_null: false },
-									or: unattributed.map(
-										({ after }) =>
-											({
-												vehicle_id: { eq: after.vehicle_id },
-												and: [
-													{
-														or: [
-															{ actual_departure: { lte: after.occurred_at } },
-															{
-																actual_departure: { is_null: true },
-																planned_departure: { lte: after.occurred_at }
-															}
-														]
-													},
-													{
-														or: [
-															{ actual_arrival: { gte: after.occurred_at } },
-															{
-																actual_arrival: { is_null: true },
-																planned_arrival: { gte: after.occurred_at }
-															}
-														]
-													}
-												]
-											}) as const
-									)
-								},
-								fields: [
-									'vehicle_id',
-									'driver_id',
-									'planned_departure',
-									'planned_arrival',
-									'actual_departure',
-									'actual_arrival'
-								],
-								order_by: { planned_departure: 'desc' },
-								limit: unattributed.length * 10,
-								as_of: 'act'
-							}
-						})).routes.rows
+					? (yield* ctx.query.routes({
+							name: 'row',
+							where: {
+								driver_id: { is_null: false },
+								or: unattributed.map(
+									({ after }) =>
+										({
+											vehicle_id: { eq: after.vehicle_id },
+											and: [
+												{
+													or: [
+														{ actual_departure: { lte: after.occurred_at } },
+														{
+															actual_departure: { is_null: true },
+															planned_departure: { lte: after.occurred_at }
+														}
+													]
+												},
+												{
+													or: [
+														{ actual_arrival: { gte: after.occurred_at } },
+														{
+															actual_arrival: { is_null: true },
+															planned_arrival: { gte: after.occurred_at }
+														}
+													]
+												}
+											]
+										}) as const
+								)
+							},
+							order_by: { planned_departure: 'desc' },
+							limit: unattributed.length * 10,
+							as_of: 'write'
+						})).rows
 					: [];
 
 			const priorFuels = needPriorFuel
-				? (yield* ctx.query({
-						vehicle_logs: {
-							where: {
-								vehicle_id: { in: vehicleIds },
-								kind: { eq: 'fuel' },
-								odometer_km: { is_null: false }
-							},
-							fields: ['vehicle_id', 'occurred_at', 'odometer_km'],
-							order_by: { occurred_at: 'desc' },
-							limit: vehicleIds.length * 10,
-							as_of: 'act'
-						}
-					})).vehicle_logs.rows
+				? (yield* ctx.query.vehicle_logs({
+						name: 'row',
+						where: {
+							vehicle_id: { in: vehicleIds },
+							kind: { eq: 'fuel' },
+							odometer_km: { is_null: false }
+						},
+						order_by: { occurred_at: 'desc' },
+						limit: vehicleIds.length * 10,
+						as_of: 'write'
+					})).rows
 				: [];
 
 			return changes.map(({ set, after }) => {
@@ -257,21 +247,10 @@ export default model('vehicle_logs', {
 		},
 		effect: function* (changes, ctx) {
 			const vehicleIds = [...new Set(changes.map((c) => c.after.vehicle_id))];
-			const { vehicles } = yield* ctx.query({
-				vehicles: {
-					where: { id: { in: vehicleIds } },
-					fields: [
-						'revision',
-						'registration_no',
-						'status',
-						'odometer_km',
-						'tank_capacity_l',
-						'service_interval_km',
-						'last_location',
-						'last_ping_at'
-					],
-					limit: vehicleIds.length + 5
-				}
+			const vehicles = yield* ctx.query.vehicles({
+				name: 'row',
+				where: { id: { in: vehicleIds } },
+				limit: vehicleIds.length + 5
 			});
 			const vehicleById = new Map(vehicles.rows.map((v) => [v.id, v]));
 
@@ -409,10 +388,10 @@ export default model('vehicle_logs', {
 
 			const vehList = [...vehicleUpdates.values()];
 			if (vehList.length > 0 || alerts.length > 0) {
-				yield* ctx.act({
-					...(vehList.length > 0 ? { 'vehicles.update': vehList } : {}),
-					...(alerts.length > 0 ? { 'fleet_alerts.create': alerts } : {})
-				});
+				yield* ctx.transaction([
+					...(vehList.length > 0 ? [ctx.update.vehicles(vehList)] : []),
+					...(alerts.length > 0 ? [ctx.create.fleet_alerts(alerts)] : [])
+				]);
 			}
 		}
 	},
@@ -447,21 +426,24 @@ export default model('vehicle_logs', {
 			const vehicleIds = [
 				...new Set([...maintChanges, ...defectEscalations].map((c) => c.after.vehicle_id))
 			];
-			const { vehicles, vehicle_logs } = yield* ctx.query({
-				vehicles: {
-					where: { id: { in: vehicleIds } },
-					fields: ['revision', 'registration_no', 'status', 'odometer_km', 'service_interval_km'],
-					limit: vehicleIds.length + 5
+			const { vehicles, vehicle_logs } = yield* Effect.all(
+				{
+					vehicles: ctx.query.vehicles({
+						name: 'row',
+						where: { id: { in: vehicleIds } },
+						limit: vehicleIds.length + 5
+					}),
+					vehicle_logs: ctx.query.vehicle_logs({
+						name: 'row',
+						where: {
+							vehicle_id: { in: vehicleIds },
+							status: { in: ['open', 'in_progress'] }
+						},
+						limit: vehicleIds.length * 10
+					})
 				},
-				vehicle_logs: {
-					where: {
-						vehicle_id: { in: vehicleIds },
-						status: { in: ['open', 'in_progress'] }
-					},
-					fields: ['vehicle_id', 'kind', 'status', 'details'],
-					limit: vehicleIds.length * 10
-				}
-			});
+				{ concurrency: 'unbounded' }
+			);
 			const vehicleById = new Map(vehicles.rows.map((v) => [v.id, v]));
 
 			const vehicleUpdates = new Map<
@@ -548,10 +530,10 @@ export default model('vehicle_logs', {
 
 			const vehList = [...vehicleUpdates.values()];
 			if (vehList.length > 0 || alerts.length > 0) {
-				yield* ctx.act({
-					...(vehList.length > 0 ? { 'vehicles.update': vehList } : {}),
-					...(alerts.length > 0 ? { 'fleet_alerts.create': alerts } : {})
-				});
+				yield* ctx.transaction([
+					...(vehList.length > 0 ? [ctx.update.vehicles(vehList)] : []),
+					...(alerts.length > 0 ? [ctx.create.fleet_alerts(alerts)] : [])
+				]);
 			}
 		}
 	},

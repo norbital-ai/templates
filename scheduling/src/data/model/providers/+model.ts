@@ -58,8 +58,13 @@ export default model('providers', {
 		hours: { check: { day_end: { gt: { field: 'day_start' } } } }
 	},
 	indexes: { find: { text: ['name', 'phone', 'email'] } },
-	outputs: {
+	queries: {
 		default: 'all',
+		board: { fields: ['name', 'skills', 'status'] },
+		/** What matching asks of a provider: a position ping moves none of it, so a plan stands while Google is asked. */
+		matching: {
+			fields: ['name', 'skills', 'home_location', 'work_days', 'day_start', 'day_end', 'status']
+		},
 		customer: { fields: ['name', 'skills'] },
 		provider: { fields: { exclude: ['home_location', 'inactive_since'] } }
 	},

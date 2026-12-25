@@ -19,24 +19,23 @@
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const canExtract = $derived(ctx.catalog?.project_messages?.update !== undefined);
 	/** What this message updated: the records its extraction wrote, by kind. */
-	const made = $derived(
-		record &&
-			ctx.query({
-				tasks: { where: { source_message_id: { eq: record.id } }, aggregate: { count: true } },
-				activities: {
-					where: { source_message_id: { eq: record.id } },
-					aggregate: { count: true }
-				},
-				contracts: { where: { source_message_id: { eq: record.id } }, aggregate: { count: true } },
-				commercial_documents: {
-					where: { source_message_id: { eq: record.id } },
-					aggregate: { count: true }
-				}
-			})
-	);
+	const made = $derived.by(() => {
+		if (!record) return null;
+		const count = {
+			name: 'default',
+			where: { source_message_id: { eq: record.id } },
+			aggregate: { count: true }
+		} as const;
+		return {
+			tasks: ctx.query.tasks(count),
+			activities: ctx.query.activities(count),
+			contracts: ctx.query.contracts(count),
+			commercial_documents: ctx.query.commercial_documents(count)
+		};
+	});
 	const madeModels = $derived(
 		(['tasks', 'activities', 'contracts', 'commercial_documents'] as const).filter(
-			(model) => (made?.current?.[model].count ?? 0) > 0
+			(model) => (made?.[model].current?.count ?? 0) > 0
 		)
 	);
 	const extract = use_act(ctx);
@@ -130,11 +129,9 @@
 			disabled={extract.pending}
 			onclick={() =>
 				extract.run(
-					ctx.act({
-						'project_messages.update': [
-							{ target: { id: record.id, revision: record.revision }, set: again }
-						]
-					}),
+					ctx.update.project_messages([
+						{ target: { id: record.id, revision: record.revision }, set: again }
+					]),
 					{ saved: ctx.t('messages.retry_queued') }
 				)}
 		>

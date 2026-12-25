@@ -25,15 +25,13 @@
 	const apart = $derived(
 		scope.id === null
 			? null
-			: ctx.query({
-					leave_catalog_entry: {
-						where: { employment_id: { is: { entity_id: { eq: scope.id } } }, ...LEAVE_APART },
-						...LEAVE_SPAN
-					}
+			: ctx.query.leave_catalog_entry({
+					where: { employment_id: { is: { entity_id: { eq: scope.id } } }, ...LEAVE_APART },
+					...LEAVE_SPAN
 				})
 	);
 	const datesApart = $derived(
-		apart?.current === undefined ? null : leaveDatesOf(ctx, apart.current.leave_catalog_entry.rows)
+		apart?.current === undefined ? null : leaveDatesOf(ctx, apart.current.rows)
 	);
 </script>
 

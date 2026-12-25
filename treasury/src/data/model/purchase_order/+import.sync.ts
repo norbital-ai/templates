@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { msg, sync, type Finding, type NoticeMsg, type SyncRow } from '@norbital-ai/fuselage';
 import { paymentDay } from '../../../lib/purchasing.js';
 
@@ -23,13 +24,16 @@ export default sync('purchase_order', 'import', {
 		notes: { kind: 'text', optional: true }
 	},
 	read: function* ({ records }, ctx) {
-		const { purchase_order, business_partner } = yield* ctx.query({
-			purchase_order: {
-				where: { po_number: { in: records.map((r) => r.po_number.trim()) } },
-				fields: ['po_number']
+		const { purchase_order, business_partner } = yield* Effect.all(
+			{
+				purchase_order: ctx.query.purchase_order({
+					name: 'row',
+					where: { po_number: { in: records.map((r) => r.po_number.trim()) } }
+				}),
+				business_partner: ctx.query.business_partner({ name: 'row' })
 			},
-			business_partner: { fields: ['name', 'aliases'] }
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const taken = new Set(purchase_order.rows.map((po) => po.po_number));
 		// a partner's own name before another's alias
 		const partners = new Map(
@@ -74,22 +78,11 @@ export default sync('purchase_order', 'import', {
 		return { rows, findings };
 	},
 	write: function* (_input, ctx) {
-		const { purchase_order } = yield* ctx.query({
-			purchase_order: {
-				where: { is_cancelled: { eq: false }, po_number: { is_null: false } },
-				fields: [
-					'po_number',
-					'po_date',
-					'salesperson',
-					'currency',
-					'ship_to_country',
-					'lc_requested',
-					'payment_date',
-					'notes'
-				],
-				supplier: { fields: ['name'] },
-				order_by: { po_date: 'desc' }
-			}
+		const purchase_order = yield* ctx.query.purchase_order({
+			name: 'default',
+			where: { is_cancelled: { eq: false }, po_number: { is_null: false } },
+			order_by: { po_date: 'desc' },
+			omit: ['lines', 'invoices', 'documents', 'financings']
 		});
 		return purchase_order.rows.map((po) => ({
 			...po,

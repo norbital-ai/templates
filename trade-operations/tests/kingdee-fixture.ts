@@ -772,51 +772,56 @@ export const kingdeeDraft = Effect.fnUntraced(function* (
 	instance: Id<'sys_integration'> = fixtureId('sys_integration', 'kingdee')
 ) {
 	const as = yield* t.as(t.admin);
-	const masters = yield* as.query({
-		parties: { where: { source: { eq: instance }, external_code: { eq: '101' } }, limit: 1 },
-		products: { where: { source: { eq: instance }, external_code: { eq: '301' } }, limit: 1 }
-	});
+	const masters = yield* Effect.all(
+		{
+			parties: as.query.parties({
+				name: 'default',
+				where: { source: { eq: instance }, external_code: { eq: '101' } },
+				limit: 1
+			}),
+			products: as.query.products({
+				name: 'row',
+				where: { source: { eq: instance }, external_code: { eq: '301' } },
+				limit: 1
+			})
+		},
+		{ concurrency: 'unbounded' }
+	);
 	const party = masters.parties.rows[0];
 	const product = masters.products.rows[0];
 	if (!party || !product)
 		throw new Error('seed/test must hold the source-bound party 101 and product 301');
 	const order = committed(
-		yield* as.act({
-			'orders.create': [
-				{
-					direction: 'sales',
-					party: party.id,
-					currency: 'CNY',
-					payment_terms: PROBE_NET30,
-					ordered_on: PlainDate.make('2026-10-10'),
-					tax_inclusive: false
-				}
-			]
-		})
+		yield* as.create.orders([
+			{
+				direction: 'sales',
+				party: party.id,
+				currency: 'CNY',
+				payment_terms: PROBE_NET30,
+				ordered_on: PlainDate.make('2026-10-10'),
+				tax_inclusive: false
+			}
+		])
 	).of('orders').id;
 	const line = committed(
-		yield* as.act({
-			'order_lines.create': [
-				{
-					order,
-					product: product.id,
-					quantity: '10',
-					unit_price: '2',
-					discount_pct: '0',
-					tax_rate: '13'
-				}
-			]
-		})
+		yield* as.create.order_lines([
+			{
+				order,
+				product: product.id,
+				quantity: '10',
+				unit_price: '2',
+				discount_pct: '0',
+				tax_rate: '13'
+			}
+		])
 	).of('order_lines').id;
-	const header = (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } })).orders
+	const header = (yield* as.query.orders({ name: 'row', where: { id: { eq: order } }, limit: 1 }))
 		.rows[0];
 	if (!header) throw new Error('The draft was not committed');
 	yield* bindKingdeeOwner(t, header.owner);
-	yield* as.act({
-		'sys_integration.update': [
-			{ target: { id: instance }, set: { configuration: fixture.configuration() } }
-		]
-	});
+	yield* as.update.sys_integration([
+		{ target: { id: instance }, set: { configuration: fixture.configuration() } }
+	]);
 	// the draft's own writes reach no ledger
 	yield* t.deliver();
 	return { order, line, party: party.id, product: product.id };
@@ -829,54 +834,59 @@ export const kingdeePurchase = Effect.fnUntraced(function* (
 ) {
 	const as = yield* t.as(t.admin);
 	yield* t.pull('parties');
-	const masters = yield* as.query({
-		parties: { where: { source: { eq: instance }, external_code: { eq: '201' } }, limit: 1 },
-		products: { where: { source: { eq: instance }, external_code: { eq: '301' } }, limit: 1 }
-	});
+	const masters = yield* Effect.all(
+		{
+			parties: as.query.parties({
+				name: 'default',
+				where: { source: { eq: instance }, external_code: { eq: '201' } },
+				limit: 1
+			}),
+			products: as.query.products({
+				name: 'row',
+				where: { source: { eq: instance }, external_code: { eq: '301' } },
+				limit: 1
+			})
+		},
+		{ concurrency: 'unbounded' }
+	);
 	const party = masters.parties.rows[0];
 	const product = masters.products.rows[0];
 	if (!party || !product)
 		throw new Error('The catalogue supplier 201 and product 301 are required');
 	const order = committed(
-		yield* as.act({
-			'orders.create': [
-				{
-					direction: 'purchasing',
-					party: party.id,
-					currency: 'CNY',
-					payment_terms: PROBE_NET30,
-					ordered_on: PlainDate.make('2026-10-10'),
-					tax_inclusive: false
-				}
-			]
-		})
+		yield* as.create.orders([
+			{
+				direction: 'purchasing',
+				party: party.id,
+				currency: 'CNY',
+				payment_terms: PROBE_NET30,
+				ordered_on: PlainDate.make('2026-10-10'),
+				tax_inclusive: false
+			}
+		])
 	).of('orders').id;
 	const line = committed(
-		yield* as.act({
-			'order_lines.create': [
-				{
-					order,
-					product: product.id,
-					quantity: '10',
-					unit_price: '2',
-					discount_pct: '0',
-					tax_rate: '13'
-				}
-			]
-		})
+		yield* as.create.order_lines([
+			{
+				order,
+				product: product.id,
+				quantity: '10',
+				unit_price: '2',
+				discount_pct: '0',
+				tax_rate: '13'
+			}
+		])
 	).of('order_lines').id;
-	const header = (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } })).orders
+	const header = (yield* as.query.orders({ name: 'row', where: { id: { eq: order } }, limit: 1 }))
 		.rows[0];
 	if (!header) throw new Error('The draft was not committed');
 	yield* bindKingdeeOwner(t, header.owner);
-	yield* as.act({
-		'sys_integration.update': [
-			{
-				target: { id: instance },
-				set: { configuration: fixture.configuration(true) }
-			}
-		]
-	});
+	yield* as.update.sys_integration([
+		{
+			target: { id: instance },
+			set: { configuration: fixture.configuration(true) }
+		}
+	]);
 	yield* t.deliver();
 	yield* confirm(t, order);
 	return { order, line, party: party.id, product: product.id };
@@ -944,10 +954,13 @@ export const syncedSale = Effect.fnUntraced(function* () {
 	});
 	yield* pull;
 	const read = () =>
-		as.query({
-			orders: { where: { id: { eq: sale.order } }, limit: 1 },
-			order_lines: { where: { order: { eq: sale.order } } }
-		});
+		Effect.all(
+			{
+				orders: as.query.orders({ name: 'row', where: { id: { eq: sale.order } }, limit: 1 }),
+				order_lines: as.query.order_lines({ name: 'row', where: { order: { eq: sale.order } } })
+			},
+			{ concurrency: 'unbounded' }
+		);
 	const entries = () => (fixture.tables.SEOrderEntry ?? []).filter((row) => row.fid === fid);
 	const setEntries = (rows: readonly SqlRow[]) => {
 		fixture.tables.SEOrderEntry = [
@@ -967,11 +980,9 @@ export const setQuantity = Effect.fnUntraced(function* (
 ) {
 	const as = yield* t.as(t.admin);
 	committed(
-		yield* as.act({
-			'order_lines.update': [
-				{ target: yield* t.target('order_lines', line), set: { quantity: value } }
-			]
-		})
+		yield* as.update.order_lines([
+			{ target: yield* t.target('order_lines', line), set: { quantity: value } }
+		])
 	).of('order_lines');
 });
 /** Kingdee's own quantity on every entry of the sale's SO. */

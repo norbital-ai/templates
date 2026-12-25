@@ -17,8 +17,10 @@ const read = (cursor: Json) => {
 	const prior: string[] = [];
 	const ctx = decodeCtx({
 		configuration: { branchNo: '0', baseCurrency: 'CNY', stockAvailabilityAccount: ACCOUNT },
-		query: () =>
-			Effect.succeed({ sys_integration: { rows: [] }, orders: { rows: [], count: 0, max: null } }),
+		query: {
+			sys_integration: () => Effect.succeed({ rows: [] }),
+			orders: () => Effect.succeed({ rows: [], count: 0, max: null })
+		},
 		request: (op: { readonly arguments: { readonly prior: string } }) => {
 			prior.push(op.arguments.prior);
 			return Effect.succeed({
@@ -82,16 +84,16 @@ it.effect(
 			});
 			const ctx = decodeCtx({
 				configuration: { branchNo: '0', baseCurrency: 'CNY', stockAvailabilityAccount: ACCOUNT },
-				query: (
-					_asked: unknown,
-					each?: (batch: readonly ReturnType<typeof held>[]) => Generator<never, void>
-				) =>
-					each
-						? Effect.gen(() => each([held('1', false), held('2', true)]))
-						: Effect.succeed({
-								sys_integration: { rows: [] },
-								orders: { rows: [], count: 2, max: null }
-							}),
+				query: {
+					sys_integration: () => Effect.succeed({ rows: [] }),
+					orders: (
+						_asked: unknown,
+						each?: (batch: readonly ReturnType<typeof held>[]) => Generator<never, void>
+					) =>
+						each
+							? Effect.gen(() => each([held('1', false), held('2', true)]))
+							: Effect.succeed({ rows: [], count: 2, max: null })
+				},
 				request: () =>
 					Effect.succeed({
 						rows: [

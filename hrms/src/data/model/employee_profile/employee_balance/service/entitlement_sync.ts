@@ -10,7 +10,15 @@ import {
 	stableJson,
 	type JsonObject
 } from '../../../../../lib/foundation.js';
-import { idOf, idsOf, objectValue, queryRows } from '../../../../../lib/reads.js';
+import {
+	byCompany,
+	byStint,
+	idOf,
+	idsOf,
+	objectValue,
+	queryRows,
+	refId
+} from '../../../../../lib/reads.js';
 import {
 	NEVER,
 	accountsOf,
@@ -25,7 +33,6 @@ import {
 } from './core.js';
 import { lawsWith, standing, type Law } from '../../../jurisdiction/service/law.js';
 import {
-	FIELDS,
 	LEAVE,
 	MANUAL,
 	heldBy,
@@ -99,9 +106,12 @@ export const syncEntitlements = Effect.fn('ledger.syncEntitlements')(function* (
 	if (employees !== undefined) return yield* sync(idsOf('employee_profile', employees));
 	const initial: { readonly boundary: string | null } = { boundary: null };
 	// only the last page of the scan can be small enough to sync here
-	const done = yield* ctx.query(
+	const done = yield* ctx.query.employee_profile(
 		{
-			employee_profile: { where: { employment: { some: {} } }, fields: ['id'], limit: 1000 }
+			name: 'kiosk',
+			where: { employment: { some: {} } },
+			omit: ['name', 'employment'],
+			limit: 1000
 		},
 		function* (rows, { acc }) {
 			return { boundary: (yield* sync(rows.map((row) => row.id))) ?? acc.boundary };
@@ -119,26 +129,27 @@ const syncPeople = Effect.fnUntraced(function* (
 	if (employees.length === 0) return undefined;
 	// their stints and balances, and what moved the leave in them: their leave, the rows HR keyed by hand and what
 	// payslips gave or settled
-	const own = yield* queryRows(ctx.query, {
-		...stintsRead(employees),
-		employee_balance: {
+	const own = yield* queryRows({
+		...stintsRead(ctx.query, employees),
+		employee_balance: ctx.query.employee_balance({
+			name: 'row',
 			where: { employee_id: { in: employees } },
-			fields: ['employee_id', 'kept_from', 'account', 'revision'],
 			limit: 10000
-		},
-		leave_catalog_entry: {
+		}),
+		leave_catalog_entry: ctx.query.leave_catalog_entry({
+			name: 'payroll',
 			// what waits for approval has posted nothing
 			as_of: 'approved',
 			where: { employment_id: { is: { employee_id: { in: employees } } } },
-			fields: ['employment_id', 'catalog_code'],
-			limit: 10000,
-			leave_catalog_entry_day: { fields: ['incurred_on', 'part'], limit: 10000 }
-		},
-		ledger_entry: {
-			where: { ...MANUAL, balance_id: { is: { employee_id: { in: employees } } } },
-			fields: FIELDS,
+			omit: ['encashment', 'payroll_run_id', 'employment_id.employee_id'],
 			limit: 10000
-		}
+		}),
+		ledger_entry: ctx.query.ledger_entry({
+			name: 'default',
+			where: { ...MANUAL, balance_id: { is: { employee_id: { in: employees } } } },
+			omit: ['note', 'balance_id.employee_id'],
+			limit: 10000
+		})
 	});
 	const employee_balance = yield* openBalances(ctx, employees, own.employee_balance);
 	const named = own.employment.flatMap((row) =>
@@ -152,26 +163,42 @@ const syncPeople = Effect.fnUntraced(function* (
 		ctx.query,
 		named.map((row) => row.settings_code),
 		(law) =>
-			queryRows(ctx.query, {
+			queryRows({
 				...law,
-				entity: { where: { id: { in: companies } }, fields: ['id', 'settings_code'], limit: 10000 },
-				entity_change: { where: { entity_id: { in: companies } }, limit: 10000 },
-				work_event: {
-					where: { entity_id: { in: companies } },
-					fields: ['entity_id', 'employment_id', 'catalog_code', 'from', 'to', 'location'],
+				entity: ctx.query.entity({
+					name: 'payroll',
+					where: { id: { in: companies } },
+					omit: ['true_as_of', 'time_zone'],
 					limit: 10000
-				}
+				}),
+				entity_change: ctx.query.entity_change({
+					name: 'row',
+					where: { entity_id: { in: companies } },
+					limit: 10000
+				}),
+				work_event: ctx.query.work_event({
+					name: 'payroll',
+					where: { entity_id: { is: { id: { in: companies } } } },
+					omit: ['entity_id.settings_code'],
+					limit: 10000
+				})
 			})
 	);
 	const { plans, failed, boundary } = syncAnswer(
-		{ ...own, ...got, employee_balance },
+		{
+			...own,
+			...got,
+			employee_balance,
+			leave_catalog_entry: own.leave_catalog_entry.map(byStint),
+			work_event: got.work_event.map(byCompany)
+		},
 		laws,
 		ctx.today
 	);
 	yield* settle(ctx, plans);
 	if (failed.length > 0)
-		yield* ctx.act(
-			{ 'obligation.import': { rows: failed, on_conflict: 'keep' } },
+		yield* ctx.import.obligation(
+			{ rows: failed, on_conflict: 'keep' },
 			{ key: `ledger:tasks:${ctx.today}:${Hash.string(stableJson(failed))}` }
 		);
 	return boundary;
@@ -203,17 +230,18 @@ const openBalances = Effect.fnUntraced(function* (
 	const given =
 		undated.length === 0
 			? []
-			: (yield* queryRows(ctx.query, {
-					ledger_entry: {
+			: (yield* queryRows({
+					ledger_entry: ctx.query.ledger_entry({
+						name: 'row',
 						where: {
 							balance_id: { in: undated.map((row) => row.id) },
 							account: { eq: 'leave' },
 							measure: { eq: 'entitled' },
 							source: { like: 'entitlement:%' }
 						},
-						fields: FIELDS,
+						omit: ['note'],
 						limit: 10000
-					}
+					})
 				})).ledger_entry;
 	const held = heldBy(given);
 	const uncounted = undated.map((row) => ({
@@ -224,11 +252,11 @@ const openBalances = Effect.fnUntraced(function* (
 	// settle's write keeps its place
 	const first = opened[0]?.id ?? uncounted[0]?.target.id;
 	if (first !== undefined)
-		yield* ctx.act(
-			{
-				...(opened.length === 0 ? {} : { 'employee_balance.create': opened }),
-				...(uncounted.length === 0 ? {} : { 'employee_balance.update': uncounted })
-			},
+		yield* ctx.transaction(
+			[
+				...(opened.length === 0 ? [] : [ctx.create.employee_balance(opened)]),
+				...(uncounted.length === 0 ? [] : [ctx.update.employee_balance(uncounted)])
+			],
 			{ key: `ledger:open:${first}` }
 		);
 	return [
@@ -263,7 +291,7 @@ export const syncAnswer = (found: Found, laws: Known['laws'], day: string) => {
 		),
 		(row) => String(known.parts.get(String(row.employment_id))?.stint.employee_id)
 	);
-	const moves = Map.groupBy(found.ledger_entry ?? [], (row) => String(row.balance_id));
+	const moves = Map.groupBy(found.ledger_entry ?? [], (row) => String(refId(row.balance_id)));
 	const retired = retiredBy(day, YEARS_HELD);
 	const plans: Plan[] = [];
 	const failed: {
@@ -423,20 +451,17 @@ export const syncAnswer = (found: Found, laws: Known['laws'], day: string) => {
 export const retire = Effect.fn('ledger.retire')(function* (ctx: Ctx) {
 	const today = ctx.today;
 	// every balance, a keyset batch at a time: each batch writes what of it has expired
-	yield* ctx.query(
-		{ employee_balance: { fields: ['account', 'revision'], limit: 1000 } },
-		function* (rows) {
-			const due = rows.flatMap((row) => {
-				const movements = expired(accountsOf(row.account), today, YEARS_HELD);
-				return movements.length === 0 ? [] : [moved(jsonObject(row), movements)];
-			});
-			if (due.length === 0) return;
-			yield* ctx.act({
-				'ledger_entry.create': due.flatMap((one) => one.rows),
-				'employee_balance.update': due.map((one) => one.balance)
-			});
-		}
-	);
+	yield* ctx.query.employee_balance({ name: 'row', limit: 1000 }, function* (rows) {
+		const due = rows.flatMap((row) => {
+			const movements = expired(accountsOf(row.account), today, YEARS_HELD);
+			return movements.length === 0 ? [] : [moved(jsonObject(row), movements)];
+		});
+		if (due.length === 0) return;
+		yield* ctx.transaction([
+			ctx.create.ledger_entry(due.flatMap((one) => one.rows)),
+			ctx.update.employee_balance(due.map((one) => one.balance))
+		]);
+	});
 });
 
 /**
@@ -450,13 +475,13 @@ export const syncLate = Effect.fn('ledger.syncLate')(function* (
 	const recorded = sources.filter((source) => /^(leave_catalog_entry|manual):/.test(source));
 	// an approval move runs the effect with no change list, and a sync's own grants change nothing that carried
 	if (recorded.length === 0) return;
-	const { ledger_entry: posted } = yield* queryRows(ctx.query, {
-		ledger_entry: {
+	const { ledger_entry: posted } = yield* queryRows({
+		ledger_entry: ctx.query.ledger_entry({
+			name: 'payroll',
 			where: postedBy([...new Set(recorded)]),
-			fields: ['period', 'balance_id'],
-			limit: 10000,
-			balance_id: { fields: ['employee_id'] }
-		}
+			omit: ['operation', 'account', 'code', 'measure', 'amount', 'effective_on', 'source'],
+			limit: 10000
+		})
 	});
 	// a window lasts a year: one that began a year ago or more has closed, whatever day of the year it opens on
 	const closed = addMonths(ctx.today, -12);
@@ -476,21 +501,19 @@ export const raiseFailure = Effect.fn('ledger.raiseFailure')(function* (ctx: Ctx
 	// This workspace-wide incident can land in an unrelated entity. Keep all error
 	// details in the failed run, even if an exception includes confidential values.
 	// any one company carries the task: the first page is enough, however many there are
-	const { entity } = yield* ctx.query({ entity: { fields: ['id'], limit: 1 } });
+	const entity = yield* ctx.query.entity({ name: 'self_service', limit: 1 });
 	const first = entity.rows[0];
 	if (first === undefined) return;
 	// a second failure the same day finds the task the first raised
-	yield* ctx.act({
-		'obligation.import': {
-			rows: [
-				{
-					entity_id: first.id,
-					kind: 'SYNC_FAILURE',
-					title: 'Ledger sync failed. Ask the HR manager to review the failed run.',
-					occurrence_key: `ledger-failure:${ctx.today}:entitlement sync`
-				}
-			],
-			on_conflict: 'keep'
-		}
+	yield* ctx.import.obligation({
+		rows: [
+			{
+				entity_id: first.id,
+				kind: 'SYNC_FAILURE',
+				title: 'Ledger sync failed. Ask the HR manager to review the failed run.',
+				occurrence_key: `ledger-failure:${ctx.today}:entitlement sync`
+			}
+		],
+		on_conflict: 'keep'
 	});
 });

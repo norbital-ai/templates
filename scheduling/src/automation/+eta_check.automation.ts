@@ -16,18 +16,15 @@ export default automation({
 		const { settings, current } = yield* Effect.all(
 			{
 				settings: settingsOf(ctx),
-				current: ctx.query({
-					appointments: {
-						where: { id: { eq: appointment } },
-						fields: ['revision', 'number', 'status', 'slot', 'location', 'attention', 'provider'],
-						limit: 1,
-						provider: { fields: ['name', 'last_location', 'last_location_at'] }
-					}
+				current: ctx.query.appointments({
+					name: 'eta',
+					where: { id: { eq: appointment } },
+					limit: 1
 				})
 			},
 			{ concurrency: 'unbounded' }
 		);
-		const a = current.appointments.rows[0];
+		const a = current.rows[0];
 		if (
 			a === undefined ||
 			a.status !== 'scheduled' ||
@@ -62,13 +59,9 @@ export default automation({
 				: late
 					? 'eta_risk'
 					: 'none';
-		const written = yield* ctx
-			.act(
-				{
-					'appointments.update': [
-						{ target: targetOf(a), set: { eta_minutes: eta, eta_checked_at: ctx.now, attention } }
-					]
-				},
+		const written = yield* ctx.update
+			.appointments(
+				[{ target: targetOf(a), set: { eta_minutes: eta, eta_checked_at: ctx.now, attention } }],
 				{ key: `eta-check:${a.id}:${a.revision}` }
 			)
 			.pipe(

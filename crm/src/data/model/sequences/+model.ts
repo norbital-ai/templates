@@ -12,7 +12,7 @@ export default model('sequences', {
 	icon: 'lucide:list-ordered',
 	record_label: 'record.name',
 	fields: { name: { kind: 'text' }, steps: STEPS_FIELD },
-	outputs: { default: 'all' },
+	queries: { default: 'all' },
 	create: { fields: 'all' },
 	update: { fields: 'all' },
 	delete: {}

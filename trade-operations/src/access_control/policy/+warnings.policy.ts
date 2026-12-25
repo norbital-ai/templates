@@ -7,6 +7,6 @@ export default policy({
 		sys_user: { read: true },
 		sys_team: { read: true },
 		check_alerts: { crud: true },
-		order_lines: { outputs: { default: {} }, update: { fields: ['reserved'] } }
+		order_lines: { queries: { default: {} }, update: { fields: ['reserved'] } }
 	}
 });

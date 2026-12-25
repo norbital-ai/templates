@@ -328,10 +328,10 @@ export default automation({
 			const maintenanceAlerts = found.maintenanceAlerts.map(identified);
 			const newAlerts = [...offlineAlerts, ...complianceAlerts, ...maintenanceAlerts];
 			if (vehicleUpdates.length > 0 || newAlerts.length > 0) {
-				yield* ctx.act({
-					...(vehicleUpdates.length > 0 ? { 'vehicles.update': vehicleUpdates } : {}),
-					...(newAlerts.length > 0 ? { 'fleet_alerts.create': newAlerts } : {})
-				});
+				yield* ctx.transaction([
+					...(vehicleUpdates.length > 0 ? [ctx.update.vehicles(vehicleUpdates)] : []),
+					...(newAlerts.length > 0 ? [ctx.create.fleet_alerts(newAlerts)] : [])
+				]);
 			}
 
 			const dueItems = [...complianceAlerts, ...maintenanceAlerts];
@@ -377,26 +377,30 @@ export default automation({
 			if (trigger.model === 'drivers') {
 				const ids = trigger.records;
 				if (ids.length === 0) return ZERO_TOTALS;
-				const loaded = yield* ctx.query({
-					drivers: {
-						where: {
-							id: { in: ids },
-							status: { eq: 'active' },
-							license_expiry: { is_null: false }
-						},
-						fields: ['employee_code', 'full_name', 'license_expiry'],
-						limit: ids.length
+				const loaded = yield* Effect.all(
+					{
+						drivers: ctx.query.drivers({
+							name: 'default',
+							where: {
+								id: { in: ids },
+								status: { eq: 'active' },
+								license_expiry: { is_null: false }
+							},
+							limit: ids.length
+						}),
+						fleet_alerts: ctx.query.fleet_alerts({
+							name: 'default',
+							where: {
+								driver_id: { in: ids },
+								alert_type: { eq: 'compliance_expiry' },
+								status: { in: ['open', 'acknowledged'] }
+							},
+							aggregate: { by: 'driver_id' },
+							limit: ids.length
+						})
 					},
-					fleet_alerts: {
-						where: {
-							driver_id: { in: ids },
-							alert_type: { eq: 'compliance_expiry' },
-							status: { in: ['open', 'acknowledged'] }
-						},
-						aggregate: { by: 'driver_id' },
-						limit: ids.length
-					}
-				});
+					{ concurrency: 'unbounded' }
+				);
 				const openComplianceDrv = new Set(
 					loaded.fleet_alerts.rows.flatMap((a) =>
 						a.key.driver_id === null ? [] : [a.key.driver_id]
@@ -417,30 +421,26 @@ export default automation({
 			if (ids.length === 0) return ZERO_TOTALS;
 			switch (trigger.field) {
 				case 'last_ping_at': {
-					const loaded = yield* ctx.query({
-						vehicles: {
-							where: { id: { in: ids }, status: { in: ['en_route', 'idle'] } },
-							fields: [
-								'revision',
-								'registration_no',
-								'transponder_id',
-								'status',
-								'driver_id',
-								'last_location',
-								'last_ping_at'
-							],
-							limit: ids.length
+					const loaded = yield* Effect.all(
+						{
+							vehicles: ctx.query.vehicles({
+								name: 'row',
+								where: { id: { in: ids }, status: { in: ['en_route', 'idle'] } },
+								limit: ids.length
+							}),
+							fleet_alerts: ctx.query.fleet_alerts({
+								name: 'default',
+								where: {
+									vehicle_id: { in: ids },
+									alert_type: { eq: 'offline' },
+									status: { in: ['open', 'acknowledged'] }
+								},
+								aggregate: { by: 'vehicle_id' },
+								limit: ids.length
+							})
 						},
-						fleet_alerts: {
-							where: {
-								vehicle_id: { in: ids },
-								alert_type: { eq: 'offline' },
-								status: { in: ['open', 'acknowledged'] }
-							},
-							aggregate: { by: 'vehicle_id' },
-							limit: ids.length
-						}
-					});
+						{ concurrency: 'unbounded' }
+					);
 					const openOffline = new Set(
 						loaded.fleet_alerts.rows.flatMap((a) =>
 							a.key.vehicle_id === null ? [] : [a.key.vehicle_id]
@@ -450,22 +450,26 @@ export default automation({
 					return yield* commit(loaded.vehicles.rows.length, { ...NONE, ...res });
 				}
 				case 'next_service_date': {
-					const loaded = yield* ctx.query({
-						vehicles: {
-							where: { id: { in: ids } },
-							fields: ['registration_no', 'odometer_km', 'next_service_km', 'next_service_date'],
-							limit: ids.length
+					const loaded = yield* Effect.all(
+						{
+							vehicles: ctx.query.vehicles({
+								name: 'row',
+								where: { id: { in: ids } },
+								limit: ids.length
+							}),
+							fleet_alerts: ctx.query.fleet_alerts({
+								name: 'default',
+								where: {
+									vehicle_id: { in: ids },
+									alert_type: { eq: 'maintenance_due' },
+									status: { in: ['open', 'acknowledged'] }
+								},
+								aggregate: { by: 'vehicle_id' },
+								limit: ids.length
+							})
 						},
-						fleet_alerts: {
-							where: {
-								vehicle_id: { in: ids },
-								alert_type: { eq: 'maintenance_due' },
-								status: { in: ['open', 'acknowledged'] }
-							},
-							aggregate: { by: 'vehicle_id' },
-							limit: ids.length
-						}
-					});
+						{ concurrency: 'unbounded' }
+					);
 					const openMaintenance = new Set(
 						loaded.fleet_alerts.rows.flatMap((a) =>
 							a.key.vehicle_id === null ? [] : [a.key.vehicle_id]
@@ -485,28 +489,27 @@ export default automation({
 				case 'insurance_expiry':
 				case 'road_tax_expiry':
 				case 'inspection_expiry': {
-					const loaded = yield* ctx.query({
-						vehicles: {
-							where: { id: { in: ids } },
-							fields: [
-								'registration_no',
-								'insurance_expiry',
-								'road_tax_expiry',
-								'inspection_expiry'
-							],
-							limit: ids.length
+					const loaded = yield* Effect.all(
+						{
+							vehicles: ctx.query.vehicles({
+								name: 'row',
+								where: { id: { in: ids } },
+								limit: ids.length
+							}),
+							fleet_alerts: ctx.query.fleet_alerts({
+								name: 'default',
+								where: {
+									vehicle_id: { in: ids },
+									alert_type: { eq: 'compliance_expiry' },
+									driver_id: { is_null: true },
+									status: { in: ['open', 'acknowledged'] }
+								},
+								aggregate: { by: 'vehicle_id' },
+								limit: ids.length
+							})
 						},
-						fleet_alerts: {
-							where: {
-								vehicle_id: { in: ids },
-								alert_type: { eq: 'compliance_expiry' },
-								driver_id: { is_null: true },
-								status: { in: ['open', 'acknowledged'] }
-							},
-							aggregate: { by: 'vehicle_id' },
-							limit: ids.length
-						}
-					});
+						{ concurrency: 'unbounded' }
+					);
 					const openComplianceVeh = new Set(
 						loaded.fleet_alerts.rows.flatMap((a) =>
 							a.key.vehicle_id === null ? [] : [a.key.vehicle_id]
@@ -531,24 +534,23 @@ export default automation({
 			vehicles: readonly (HeartbeatVehicle & ComplianceVehicle & MaintenanceVehicle)[]
 		) {
 			const ids = vehicles.map((v) => v.id);
-			const open = yield* ctx.query({
-				fleet_alerts: {
-					where: {
-						vehicle_id: { in: ids },
-						status: { in: ['open', 'acknowledged'] },
-						or: [
-							{ alert_type: { in: ['offline', 'maintenance_due'] } },
-							{ alert_type: { eq: 'compliance_expiry' }, driver_id: { is_null: true } }
-						]
-					},
-					aggregate: { by: ['vehicle_id', 'alert_type'] },
-					// at most one bucket per vehicle and type
-					limit: ids.length * 3
-				}
+			const open = yield* ctx.query.fleet_alerts({
+				name: 'default',
+				where: {
+					vehicle_id: { in: ids },
+					status: { in: ['open', 'acknowledged'] },
+					or: [
+						{ alert_type: { in: ['offline', 'maintenance_due'] } },
+						{ alert_type: { eq: 'compliance_expiry' }, driver_id: { is_null: true } }
+					]
+				},
+				aggregate: { by: ['vehicle_id', 'alert_type'] },
+				// at most one bucket per vehicle and type
+				limit: ids.length * 3
 			});
 			const openOf = (type: 'offline' | 'compliance_expiry' | 'maintenance_due') =>
 				new Set(
-					open.fleet_alerts.rows.flatMap((a) =>
+					open.rows.flatMap((a) =>
 						a.key.alert_type === type && a.key.vehicle_id !== null ? [a.key.vehicle_id] : []
 					)
 				);
@@ -575,19 +577,18 @@ export default automation({
 		/** One sweep batch of drivers with their open licence alerts read by id. */
 		const sweepDrivers = Effect.fnUntraced(function* (drivers: readonly DriverComplianceRow[]) {
 			const ids = drivers.map((d) => d.id);
-			const open = yield* ctx.query({
-				fleet_alerts: {
-					where: {
-						driver_id: { in: ids },
-						alert_type: { eq: 'compliance_expiry' },
-						status: { in: ['open', 'acknowledged'] }
-					},
-					aggregate: { by: 'driver_id' },
-					limit: ids.length
-				}
+			const open = yield* ctx.query.fleet_alerts({
+				name: 'default',
+				where: {
+					driver_id: { in: ids },
+					alert_type: { eq: 'compliance_expiry' },
+					status: { in: ['open', 'acknowledged'] }
+				},
+				aggregate: { by: 'driver_id' },
+				limit: ids.length
 			});
 			const openComplianceDrv = new Set(
-				open.fleet_alerts.rows.flatMap((a) => (a.key.driver_id === null ? [] : [a.key.driver_id]))
+				open.rows.flatMap((a) => (a.key.driver_id === null ? [] : [a.key.driver_id]))
 			);
 			return yield* commit(0, {
 				...NONE,
@@ -604,22 +605,26 @@ export default automation({
 		if (trigger.kind === 'system' && trigger.cause === 'write' && !trigger.overflow) {
 			const ids = trigger.changes.map(({ id }) => id);
 			if (ids.length === 0) return ZERO_TOTALS;
-			const loaded = yield* ctx.query({
-				vehicles: {
-					where: { id: { in: ids }, next_service_km: { is_null: false } },
-					fields: ['registration_no', 'odometer_km', 'next_service_km', 'next_service_date'],
-					limit: ids.length
+			const loaded = yield* Effect.all(
+				{
+					vehicles: ctx.query.vehicles({
+						name: 'row',
+						where: { id: { in: ids }, next_service_km: { is_null: false } },
+						limit: ids.length
+					}),
+					fleet_alerts: ctx.query.fleet_alerts({
+						name: 'default',
+						where: {
+							vehicle_id: { in: ids },
+							alert_type: { eq: 'maintenance_due' },
+							status: { in: ['open', 'acknowledged'] }
+						},
+						aggregate: { by: 'vehicle_id' },
+						limit: ids.length
+					})
 				},
-				fleet_alerts: {
-					where: {
-						vehicle_id: { in: ids },
-						alert_type: { eq: 'maintenance_due' },
-						status: { in: ['open', 'acknowledged'] }
-					},
-					aggregate: { by: 'vehicle_id' },
-					limit: ids.length
-				}
-			});
+				{ concurrency: 'unbounded' }
+			);
 			const openMaintenance = new Set(
 				loaded.fleet_alerts.rows.flatMap((a) =>
 					a.key.vehicle_id === null ? [] : [a.key.vehicle_id]
@@ -638,42 +643,24 @@ export default automation({
 		}
 
 		// A manual start, a seeded initial pass or an overflowing write burst: the whole fleet, batch by batch.
-		const vehicleTotals = yield* ctx.query(
+		const vehicleTotals = yield* ctx.query.vehicles(
 			{
-				vehicles: {
-					fields: [
-						'revision',
-						'registration_no',
-						'transponder_id',
-						'status',
-						'driver_id',
-						'odometer_km',
-						'next_service_km',
-						'next_service_date',
-						'insurance_expiry',
-						'road_tax_expiry',
-						'inspection_expiry',
-						'last_location',
-						'last_ping_at'
-					],
-					limit: 250
-				}
+				name: 'row',
+				limit: 250
 			},
 			function* (rows, { acc }) {
 				return add(acc, yield* sweepVehicles(rows));
 			},
 			{ initial: ZERO_TOTALS }
 		);
-		return yield* ctx.query(
+		return yield* ctx.query.drivers(
 			{
-				drivers: {
-					where: {
-						status: { eq: 'active' },
-						license_expiry: { is_null: false, lte: expiryHorizon }
-					},
-					fields: ['employee_code', 'full_name', 'license_expiry'],
-					limit: 250
-				}
+				name: 'default',
+				where: {
+					status: { eq: 'active' },
+					license_expiry: { is_null: false, lte: expiryHorizon }
+				},
+				limit: 250
 			},
 			function* (rows, { acc }) {
 				return add(acc, yield* sweepDrivers(rows));

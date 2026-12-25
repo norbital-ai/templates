@@ -86,12 +86,10 @@
 
 	const known = $derived(
 		oversees
-			? ctx.query({
-					commission_runs: {
-						fields: ['kind', 'period', 'status'],
-						order_by: [{ period: 'desc' }, { prepared_at: 'desc' }],
-						limit: 25
-					}
+			? ctx.query.commission_runs({
+					name: 'row',
+					order_by: [{ period: 'desc' }, { prepared_at: 'desc' }],
+					limit: 25
 				})
 			: null
 	);
@@ -99,18 +97,16 @@
 	let paidIn = $state.raw<readonly Id<'commission_runs'>[]>([]);
 	const paidRunsRead = $derived(
 		paidIn.length > 0
-			? ctx.query({
-					commission_runs: {
-						where: { id: { in: paidIn } },
-						fields: ['kind', 'period'],
-						limit: paidIn.length
-					}
+			? ctx.query.commission_runs({
+					name: 'row',
+					where: { id: { in: paidIn } },
+					limit: paidIn.length
 				})
 			: null
 	);
 	const paidRuns = $derived(
 		new Map<unknown, Pick<Row<'commission_runs'>, 'kind' | 'period'>>(
-			paidRunsRead?.current?.commission_runs.rows.map((run) => [run.id, run])
+			paidRunsRead?.current?.rows.map((run) => [run.id, run])
 		)
 	);
 	/** What a run would pay next. */
@@ -122,7 +118,7 @@
 		| { readonly state: 'waiting' }
 		| { readonly state: 'ready'; readonly month: PlainDate };
 	const next = $derived.by((): Next => {
-		const runs = known?.current?.commission_runs.rows;
+		const runs = known?.current?.rows;
 		if (!runs) return { state: 'unknown' };
 		// a closing that waits for approval still has its run open
 		if (runs.some((run) => run.status !== 'closed' || run.$approval)) return { state: 'open' };

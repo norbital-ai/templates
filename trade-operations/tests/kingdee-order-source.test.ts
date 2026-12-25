@@ -27,6 +27,23 @@ type OnBatch = (
 	rows: readonly unknown[],
 	meta: { readonly index: number; readonly last: boolean }
 ) => Effect.fn.Return<void>;
+/** The reads of a sync's context, each answered by the model it is of. */
+const queries = (
+	answer: (model: string, read: unknown, onBatch?: OnBatch) => Effect.Effect<unknown>
+) =>
+	Schema.decodeUnknownSync(
+		Schema.declare<OrderSourceContext['query']>(
+			(input): input is OrderSourceContext['query'] => typeof input === 'object'
+		)
+	)(
+		new Proxy(
+			{},
+			{
+				get: (_reads, model) => (read: unknown, onBatch?: OnBatch) =>
+					answer(String(model), read, onBatch)
+			}
+		)
+	);
 const order = fixtureId('orders', '11111111-1111-4111-8111-111111111111');
 const ownedLine = {
 	id: 'line-owned',
@@ -442,11 +459,6 @@ test.effect(
 					(input): input is InstanceId<'kingdee'> => typeof input === 'string' && input.length > 0
 				)
 			)('kingdee');
-			const decodeQuery = Schema.decodeUnknownSync(
-				Schema.declare<OrderSourceContext['query']>(
-					(input): input is OrderSourceContext['query'] => typeof input === 'function'
-				)
-			);
 			const partyId = fixtureId('parties', '10000000-0000-4000-8000-000000000002');
 			const settleId = fixtureId('settlements', '20000000-0000-4000-8000-000000000002');
 			const ownedOrder = {
@@ -480,31 +492,23 @@ test.effect(
 
 					directWriteCreditLimit: false
 				},
-				query: decodeQuery((spec: unknown, onBatch?: OnBatch) => {
-					const req = Predicate.isObject(spec) ? spec : {};
-					reads.push(req);
-					const out: Record<string, unknown> = {};
-					for (const [model, q] of Object.entries(req))
-						out[model] =
-							Predicate.isObject(q) && Predicate.isObject(q['aggregate'])
-								? { count: 1 }
-								: model === 'orders' && onBatch
-									? { rows: [ownedOrder] }
-									: model === 'parties'
-										? {
-												rows: [
-													{ id: partyId, external_code: '110', name: 'Cust', kind: 'customer' }
-												]
-											}
-										: model === 'settlements'
-											? { rows: [{ id: settleId, code: 'NET30' }] }
-											: { rows: [] };
-					if (!onBatch) return Effect.succeed(out);
-					const [root] = Object.values(out);
-					const rows = Predicate.isObject(root) && Array.isArray(root['rows']) ? root['rows'] : [];
-					return Effect.gen(function* () {
-						yield* onBatch(rows, { index: 0, last: true });
-					});
+				query: queries((model, read, onBatch) => {
+					const asked = Predicate.isObject(read) ? read : {};
+					reads.push({ [model]: asked });
+					const rows =
+						model === 'orders' && onBatch
+							? [ownedOrder]
+							: model === 'parties'
+								? [{ id: partyId, external_code: '110', name: 'Cust', kind: 'customer' }]
+								: model === 'settlements'
+									? [{ id: settleId, code: 'NET30' }]
+									: [];
+					if (Predicate.isObject(asked['aggregate'])) return Effect.succeed({ count: 1 });
+					return onBatch
+						? Effect.gen(function* () {
+								yield* onBatch(rows, { index: 0, last: true });
+							})
+						: Effect.succeed({ rows });
 				}),
 				request: (op: DatabaseRequest) => {
 					const stmt =
@@ -556,11 +560,6 @@ test.effect(
 
 test.effect('a write batch reads its orders and their owners once, whatever its size', () =>
 	Effect.gen(function* () {
-		const decodeQuery = Schema.decodeUnknownSync(
-			Schema.declare<OrderSourceContext['query']>(
-				(input): input is OrderSourceContext['query'] => typeof input === 'function'
-			)
-		);
 		const sourceKey = importedOrderKey(
 			'11111111-1111-1111-1111-111111111111/22222222-2222-2222-2222-222222222222',
 			'0',
@@ -600,14 +599,9 @@ test.effect('a write batch reads its orders and their owners once, whatever its 
 
 				directWriteCreditLimit: false
 			},
-			query: decodeQuery((spec: unknown) => {
-				const roots = Object.keys(Predicate.isObject(spec) ? spec : {});
-				reads.push(...roots);
-				return Effect.succeed(
-					Object.fromEntries(
-						roots.map((root) => [root, { rows: root === 'orders' ? [imported] : [] }])
-					)
-				);
+			query: queries((model) => {
+				reads.push(model);
+				return Effect.succeed({ rows: model === 'orders' ? [imported] : [] });
 			}),
 			request: () => Effect.die(new Error('loading a write batch asks Kingdee nothing'))
 		};

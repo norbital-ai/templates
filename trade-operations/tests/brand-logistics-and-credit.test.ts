@@ -45,9 +45,9 @@ it('whoever handles most of the order’s brands is offered first, and leads onl
 	);
 	if (!alpha || !beta || !gamma || !ada || !ben) throw new Error('fixture ids');
 	const handles = [
-		{ brand: alpha, profile: { user_id: ada } },
-		{ brand: beta, profile: { user_id: ben } },
-		{ brand: gamma, profile: { user_id: ben } }
+		{ brand: { id: alpha }, profile: { user_id: { id: ada } } },
+		{ brand: { id: beta }, profile: { user_id: { id: ben } } },
+		{ brand: { id: gamma }, profile: { user_id: { id: ben } } }
 	];
 	expect(brandHandlers([alpha, alpha, beta, gamma], handles)).toEqual({
 		all: [ben, ada],
@@ -74,31 +74,34 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (test
 				const managerAs = yield* t.as(manager);
 
 				const instance = fixtureId('sys_integration', 'kingdee');
-				yield* admin.act({
-					'sys_integration.update': [
-						{ target: { id: instance }, set: { configuration: fixture.configuration() } }
-					]
-				});
+				yield* admin.update.sys_integration([
+					{ target: { id: instance }, set: { configuration: fixture.configuration() } }
+				]);
 				yield* t.pull('parties');
 				// a product whose brand is not here yet waits for the brands
 				yield* t.pull('products');
 				const synced = { external_code: { in: ['301', '302'] } };
 				expect(
-					(yield* admin.query({
-						products: { where: { external_code: { eq: '302' } }, limit: 1 }
-					})).products.rows
+					(yield* admin.query.products({
+						name: 'row',
+						where: { external_code: { eq: '302' } },
+						limit: 1
+					})).rows
 				).toEqual([]);
 				yield* t.pull('brands');
 				yield* t.pull('products');
-				const { products, brands } = yield* admin.query({
-					products: {
-						where: synced,
-						fields: ['external_code'],
-						brand: { fields: ['name'] },
-						limit: 10
+				const { products, brands } = yield* Effect.all(
+					{
+						products: admin.query.products({
+							name: 'default',
+							where: synced,
+							limit: 10,
+							omit: ['source', 'pricing_floors']
+						}),
+						brands: admin.query.brands({ name: 'row', limit: 10 })
 					},
-					brands: { fields: ['name'], limit: 10 }
-				});
+					{ concurrency: 'unbounded' }
+				);
 				expect(
 					products.rows.map(({ external_code, brand }) => [external_code, brand?.name]).sort()
 				).toEqual([
@@ -115,105 +118,97 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (test
 				const logisticsCId = fixtureId('sys_user', logisticsC.id);
 				// each member's Kingdee identity and the brands they handle, kept on their profile: anyone may handle one
 				committed(
-					yield* managerAs.act({
-						'user_profiles.create': [
-							{
-								user_id: sellerId,
-								kingdee_employee_id: '701',
-								kingdee_department_id: '601',
-								kingdee_biller_id: '900',
-								brands: [{ brand: brandNamed('BrandAlpha') }]
-							},
-							{
-								user_id: logisticsAId,
-								kingdee_biller_id: '777',
-								brands: [{ brand: brandNamed('BrandAlpha') }, { brand: brandNamed('BrandBeta') }]
-							},
-							{
-								user_id: logisticsBId,
-								kingdee_biller_id: '778',
-								brands: [{ brand: brandNamed('BrandBeta') }]
-							},
-							{ user_id: logisticsCId }
-						]
-					})
+					yield* managerAs.create.user_profiles([
+						{
+							user_id: sellerId,
+							kingdee_employee_id: '701',
+							kingdee_department_id: '601',
+							kingdee_biller_id: '900',
+							brands: [{ brand: brandNamed('BrandAlpha') }]
+						},
+						{
+							user_id: logisticsAId,
+							kingdee_biller_id: '777',
+							brands: [{ brand: brandNamed('BrandAlpha') }, { brand: brandNamed('BrandBeta') }]
+						},
+						{
+							user_id: logisticsBId,
+							kingdee_biller_id: '778',
+							brands: [{ brand: brandNamed('BrandBeta') }]
+						},
+						{ user_id: logisticsCId }
+					])
 				).of('user_profiles');
 				// a salesperson reads who in logistics handles what, and gives nobody a brand
-				const { brand_assignments: seen } = yield* salesAs.query({
-					brand_assignments: logisticsAssignments
-				});
-				expect(seen.rows.map(({ profile }) => profile?.user_id).sort()).toEqual(
+				const seen = yield* salesAs.query.brand_assignments(logisticsAssignments);
+				expect(seen.rows.map(({ profile }) => profile?.user_id?.id).sort()).toEqual(
 					[logisticsAId, logisticsAId, logisticsBId].sort()
 				);
 				const own = firstRow(
-					(yield* admin.query({
-						user_profiles: { where: { user_id: { eq: sellerId } }, fields: ['revision'] }
-					})).user_profiles.rows
+					(yield* admin.query.user_profiles({ name: 'row', where: { user_id: { eq: sellerId } } }))
+						.rows
 				);
 				expect(
 					yield* Effect.flip(
-						salesAs.act({
-							'user_profiles.update': [
-								{
-									target: { id: own.id, revision: own.revision },
-									set: { brands: { create: [{ brand: brandNamed('BrandBeta') }] } }
-								}
-							]
-						})
+						salesAs.update.user_profiles([
+							{
+								target: { id: own.id, revision: own.revision },
+								set: { brands: { create: [{ brand: brandNamed('BrandBeta') }] } }
+							}
+						])
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 
 				const party = firstRow(
-					(yield* admin.query({ parties: { where: { external_code: { eq: '101' } } } })).parties
+					(yield* admin.query.parties({ name: 'default', where: { external_code: { eq: '101' } } }))
 						.rows
 				);
 				const prodAlpha = firstRow(
-					(yield* admin.query({ products: { where: { external_code: { eq: '301' } } } })).products
+					(yield* admin.query.products({ name: 'row', where: { external_code: { eq: '301' } } }))
 						.rows
 				);
 				const prodBeta = firstRow(
-					(yield* admin.query({ products: { where: { external_code: { eq: '302' } } } })).products
+					(yield* admin.query.products({ name: 'row', where: { external_code: { eq: '302' } } }))
 						.rows
 				);
 
 				// Sales creates an SO with both BrandAlpha and BrandBeta lines, without specifying logistics_handler
 				const createReq = held(
-					yield* salesAs.act({
-						'orders.create': [
-							{
-								contract_remarks: 'Multi-brand SO',
-								direction: 'sales',
-								party: party.id,
-								currency: 'CNY',
-								payment_terms: PROBE_NET30,
-								lines: [
-									{
-										product: prodAlpha.id,
-										quantity: '10',
-										unit_price: '5',
-										discount_pct: '0',
-										tax_rate: '13'
-									},
-									{
-										product: prodBeta.id,
-										quantity: '8',
-										unit_price: '6',
-										discount_pct: '0',
-										tax_rate: '13'
-									}
-								]
-							}
-						]
-					})
+					yield* salesAs.create.orders([
+						{
+							contract_remarks: 'Multi-brand SO',
+							direction: 'sales',
+							party: party.id,
+							currency: 'CNY',
+							payment_terms: PROBE_NET30,
+							lines: [
+								{
+									product: prodAlpha.id,
+									quantity: '10',
+									unit_price: '5',
+									discount_pct: '0',
+									tax_rate: '13'
+								},
+								{
+									product: prodBeta.id,
+									quantity: '8',
+									unit_price: '6',
+									discount_pct: '0',
+									tax_rate: '13'
+								}
+							]
+						}
+					])
 				);
 				yield* managerAs.approvals.decide(createReq, { decision: 'approve' });
 				yield* t.run_due();
 
 				// logisticsA handles both brands and logisticsB one
 				const created = firstRow(
-					(yield* admin.query({
-						orders: { where: { contract_remarks: { eq: 'Multi-brand SO' } } }
-					})).orders.rows
+					(yield* admin.query.orders({
+						name: 'row',
+						where: { contract_remarks: { eq: 'Multi-brand SO' } }
+					})).rows
 				);
 				expect(created.logistics_handler).toBe(logisticsAId);
 
@@ -233,11 +228,9 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (test
 
 				// Link SO to Kingdee -> writes logisticsA's kingdee_biller_id ('777') as FBillerID (制单), not owner's ('900')
 				committed(
-					yield* salesAs.act({
-						'orders.update': [
-							{ target: yield* t.target('orders', created.id), set: { linked: true } }
-						]
-					})
+					yield* salesAs.update.orders([
+						{ target: yield* t.target('orders', created.id), set: { linked: true } }
+					])
 				).of('orders');
 				yield* t.run_due();
 				yield* t.deliver();
@@ -260,7 +253,7 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (test
 				// someone else takes over the logistics: Kingdee's 制单 follows in place, its 业务员 stays, and no version is made
 				const handTo = (logistics_handler: Id<'sys_user'>) =>
 					Effect.flatMap(t.target('orders', created.id), (target) =>
-						salesAs.act({ 'orders.update': [{ target, set: { logistics_handler } }] })
+						salesAs.update.orders([{ target, set: { logistics_handler } }])
 					);
 				yield* managerAs.approvals.decide(held(yield* handTo(logisticsBId)), {
 					decision: 'approve'
@@ -299,96 +292,90 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (test
 
 				// the ledger's customer: a pull leaves a party it no longer lists inactive
 				const party = firstRow(
-					(yield* admin.query({ parties: { where: { external_code: { eq: '101' } } } })).parties
+					(yield* admin.query.parties({ name: 'default', where: { external_code: { eq: '101' } } }))
 						.rows
 				);
 				const ledger = firstRow(
-					(yield* admin.query({
-						sys_integration: {
-							where: { integration: { eq: 'kingdee' } },
-							fields: ['integration'],
-							limit: 1
-						}
-					})).sys_integration.rows
+					(yield* admin.query.sys_integration({
+						name: 'default',
+						where: { integration: { eq: 'kingdee' } },
+						limit: 1
+					})).rows
 				);
 				const instance = instance_id('kingdee', ledger);
 				const order = committed(
-					yield* admin.act({
-						'orders.create': [
-							{
-								contract_remarks: 'Credit test SO',
-								direction: 'sales',
-								party: party.id,
-								owner: fixtureId('sys_user', seller.id),
-								currency: 'CNY',
-								payment_terms: PROBE_NET30
-							}
-						]
-					})
+					yield* admin.create.orders([
+						{
+							contract_remarks: 'Credit test SO',
+							direction: 'sales',
+							party: party.id,
+							owner: fixtureId('sys_user', seller.id),
+							currency: 'CNY',
+							payment_terms: PROBE_NET30
+						}
+					])
 				).of('orders').id;
 				const releaseId = committed(
-					yield* admin.act({
-						'credit_releases.create': [
-							{
-								external_code: 'do:99001',
-								source: instance,
-								delivery_fid: '99001',
-								bill_number: 'XOUT-CREDIT-1',
-								bill_on: PlainDate.make('2026-10-15'),
-								party: party.id,
-								order,
-								currency: 'CNY',
-								source_status: 'blocked',
-								bill_amount: '50000.00',
-								block_reasons: ['over_limit', 'overdue'],
-								observed_at: Instant.make('2026-10-15T04:00:00.000Z')
-							}
-						]
-					})
+					yield* admin.create.credit_releases([
+						{
+							external_code: 'do:99001',
+							source: instance,
+							delivery_fid: '99001',
+							bill_number: 'XOUT-CREDIT-1',
+							bill_on: PlainDate.make('2026-10-15'),
+							party: party.id,
+							order,
+							currency: 'CNY',
+							source_status: 'blocked',
+							bill_amount: '50000.00',
+							block_reasons: ['over_limit', 'overdue'],
+							observed_at: Instant.make('2026-10-15T04:00:00.000Z')
+						}
+					])
 				).of('credit_releases').id;
 
 				// Finance can record an AR ageing note directly without approval
 				committed(
-					yield* financeAs.act({
-						'credit_releases.update': [
-							{
-								target: yield* t.target('credit_releases', releaseId),
-								set: {
-									ageing_note: 'Customer has 12d overdue INV-OLD-1; remittance confirmed for Friday'
-								}
+					yield* financeAs.update.credit_releases([
+						{
+							target: yield* t.target('credit_releases', releaseId),
+							set: {
+								ageing_note: 'Customer has 12d overdue INV-OLD-1; remittance confirmed for Friday'
 							}
-						]
-					})
+						}
+					])
 				).of('credit_releases');
 				expect(
 					firstRow(
-						(yield* financeAs.query({ credit_releases: { where: { id: { eq: releaseId } } } }))
-							.credit_releases.rows
+						(yield* financeAs.query.credit_releases({
+							name: 'row',
+							where: { id: { eq: releaseId } }
+						})).rows
 					).ageing_note
 				).toBe('Customer has 12d overdue INV-OLD-1; remittance confirmed for Friday');
 
 				// Sales asks for the release
 				const req = held(
-					yield* salesAs.act({
-						'credit_releases.update': [
-							{
-								target: yield* t.target('credit_releases', releaseId),
-								set: {
-									approval_status: 'approved',
-									route: 'one_time',
-									reason: 'Confirmed with sales rep'
-								}
+					yield* salesAs.update.credit_releases([
+						{
+							target: yield* t.target('credit_releases', releaseId),
+							set: {
+								approval_status: 'approved',
+								route: 'one_time',
+								reason: 'Confirmed with sales rep'
 							}
-						]
-					})
+						}
+					])
 				);
 				yield* Effect.flip(financeAs.approvals.decide(req, { decision: 'approve' }));
 				yield* managerAs.approvals.decide(req, { decision: 'approve' });
 
 				expect(
 					firstRow(
-						(yield* financeAs.query({ credit_releases: { where: { id: { eq: releaseId } } } }))
-							.credit_releases.rows
+						(yield* financeAs.query.credit_releases({
+							name: 'row',
+							where: { id: { eq: releaseId } }
+						})).rows
 					)
 				).toMatchObject({ status: 'approved', approval_status: 'approved' });
 			})

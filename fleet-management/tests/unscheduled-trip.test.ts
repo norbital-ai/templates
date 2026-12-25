@@ -35,32 +35,28 @@ const dispatcherOf = (t: T) => t.as(t.member(['fleet_read', 'fleet_operations'])
 /** A vehicle parked at the yard, where its last ping was. */
 const parked = Effect.fnUntraced(function* (t: T, n: number) {
 	const dispatcher = yield* dispatcherOf(t);
-	const made = yield* dispatcher.act({
-		'vehicles.create': [
-			{
-				registration_no: `SYN-TRIP-${n}`,
-				vehicle_name: `Trip Van ${n}`,
-				vehicle_type: 'van',
-				transponder_id: `XP-TRIP-${n}`,
-				speed_limit_kmh: '70.0',
-				odometer_km: '1000.0'
-			}
-		]
-	});
+	const made = yield* dispatcher.create.vehicles([
+		{
+			registration_no: `SYN-TRIP-${n}`,
+			vehicle_name: `Trip Van ${n}`,
+			vehicle_type: 'van',
+			transponder_id: `XP-TRIP-${n}`,
+			speed_limit_kmh: '70.0',
+			odometer_km: '1000.0'
+		}
+	]);
 	if (made.kind !== 'committed') throw new Error('Vehicle failed');
-	const fixed = yield* dispatcher.act({
-		'vehicles.update': [
-			{
-				target: committed(made).of('vehicles'),
-				set: {
-					last_ping_at: Instant.make(PARKED_AT),
-					last_location: YARD,
-					current_speed_kmh: '0.0',
-					ignition_on: false
-				}
+	const fixed = yield* dispatcher.update.vehicles([
+		{
+			target: committed(made).of('vehicles'),
+			set: {
+				last_ping_at: Instant.make(PARKED_AT),
+				last_location: YARD,
+				current_speed_kmh: '0.0',
+				ignition_on: false
 			}
-		]
-	});
+		}
+	]);
 	yield* t.run_due();
 	return committed(fixed).of('vehicles');
 });
@@ -74,12 +70,10 @@ const driving = (speed: string) => ({
 });
 const routesOf = Effect.fnUntraced(function* (t: T, vehicle: Id<'vehicles'>) {
 	const dispatcher = yield* dispatcherOf(t);
-	return (yield* dispatcher.query({
-		routes: {
-			where: { vehicle_id: { eq: vehicle } },
-			fields: ['kind', 'status', 'track', 'actual_departure', 'start_odometer_km', 'revision']
-		}
-	})).routes.rows;
+	return (yield* dispatcher.query.routes({
+		name: 'row',
+		where: { vehicle_id: { eq: vehicle } }
+	})).rows;
 });
 
 it.effect(
@@ -91,37 +85,32 @@ it.effect(
 			const stray = yield* parked(t, 1);
 			const routed = yield* parked(t, 2);
 			// the second vehicle drives a dispatched route
-			const planned = yield* dispatcher.act({
-				'routes.create': [
-					{
-						title: 'Harbour run',
-						vehicle_id: routed.id,
-						origin_name: 'Yard',
-						origin_location: YARD,
-						destination_name: 'Harbour',
-						destination_location: { lat: 1.36, lng: 103.9 },
-						planned_departure: Instant.make(PARKED_AT),
-						planned_arrival: Instant.make('2026-06-15T10:00:00.000Z')
-					}
-				]
-			});
-			yield* dispatcher.act({
-				'routes.update': [{ target: committed(planned).of('routes'), set: { status: 'en_route' } }]
-			});
+			const planned = yield* dispatcher.create.routes([
+				{
+					title: 'Harbour run',
+					vehicle_id: routed.id,
+					origin_name: 'Yard',
+					origin_location: YARD,
+					destination_name: 'Harbour',
+					destination_location: { lat: 1.36, lng: 103.9 },
+					planned_departure: Instant.make(PARKED_AT),
+					planned_arrival: Instant.make('2026-06-15T10:00:00.000Z')
+				}
+			]);
+			yield* dispatcher.update.routes([
+				{ target: committed(planned).of('routes'), set: { status: 'en_route' } }
+			]);
 			yield* t.run_due();
 			const revision = Number(
-				(yield* dispatcher.query({
-					vehicles: { where: { id: { eq: routed.id } }, fields: ['revision'] }
-				})).vehicles.rows[0]?.['revision']
+				(yield* dispatcher.query.vehicles({ name: 'row', where: { id: { eq: routed.id } } }))
+					.rows[0]?.['revision']
 			);
 
 			// one batch of pings: the stray one drives off past its speed limit, the routed one along its route
-			const pinged = yield* dispatcher.act({
-				'vehicles.update': [
-					{ target: stray, set: driving('90.0') },
-					{ target: { id: routed.id, revision }, set: driving('50.0') }
-				]
-			});
+			const pinged = yield* dispatcher.update.vehicles([
+				{ target: stray, set: driving('90.0') },
+				{ target: { id: routed.id, revision }, set: driving('50.0') }
+			]);
 			expect(pinged.kind).toBe('committed');
 			yield* t.run_due();
 
@@ -138,13 +127,12 @@ it.effect(
 					{ ...AWAY, at: DRIVEN_AT }
 				]
 			});
-			const [moving] = (yield* dispatcher.query({
-				vehicles: { where: { id: { eq: stray.id } }, fields: ['status'] }
-			})).vehicles.rows;
+			const [moving] = (yield* dispatcher.query.vehicles({
+				name: 'row',
+				where: { id: { eq: stray.id } }
+			})).rows;
 			expect(moving?.['status']).toBe('en_route');
-			const alerts = (yield* dispatcher.query({
-				fleet_alerts: { fields: ['vehicle_id', 'alert_type', 'status'] }
-			})).fleet_alerts.rows;
+			const alerts = (yield* dispatcher.query.fleet_alerts({ name: 'row' })).rows;
 			expect(alerts).toHaveLength(1);
 			expect(alerts[0]).toMatchObject({
 				vehicle_id: stray.id,
@@ -165,9 +153,9 @@ it.effect('the transponder sync opens a trip under its own authority', () =>
 			providers: [fakeHttpProvider]
 		});
 		const vehicle = yield* parked(t, 1);
-		const connected = yield* (yield* t.as(t.admin)).act({
-			'sys_integration.create': [{ integration: 'gps_transponder', name: 'Gateway', owner: null }]
-		});
+		const connected = yield* (yield* t.as(t.admin)).create.sys_integration([
+			{ integration: 'gps_transponder', name: 'Gateway', owner: null }
+		]);
 		const gateway = committed(connected).of('sys_integration').id;
 		t.fakes.links.answer = () =>
 			Effect.succeed({
@@ -199,9 +187,7 @@ it.effect('a ping handled again opens no second trip, even once the first was cl
 		const dispatcher = yield* dispatcherOf(t);
 		const vehicle = yield* parked(t, 1);
 		// past its speed limit: handled again, the ping finds its alert open, so its writes differ from the first time's
-		const pinged = yield* dispatcher.act({
-			'vehicles.update': [{ target: vehicle, set: driving('90.0') }]
-		});
+		const pinged = yield* dispatcher.update.vehicles([{ target: vehicle, set: driving('90.0') }]);
 		expect(pinged.kind).toBe('committed');
 		const [queued] = yield* t.db.rows(Schema.Struct({ id: Schema.String }), {
 			text: `SELECT id::text AS id FROM sys_run WHERE state = 'queued' AND automation = 'vehicles.effect.update'`,
@@ -213,14 +199,12 @@ it.effect('a ping handled again opens no second trip, even once the first was cl
 		const [trip] = yield* routesOf(t, vehicle.id);
 		if (trip === undefined) throw new Error('The trip was not opened');
 		// meanwhile a dispatcher calls the trip off
-		const closed = yield* dispatcher.act({
-			'routes.update': [
-				{
-					target: { id: trip.id, revision: trip.revision },
-					set: { status: 'cancelled' }
-				}
-			]
-		});
+		const closed = yield* dispatcher.update.routes([
+			{
+				target: { id: trip.id, revision: trip.revision },
+				set: { status: 'cancelled' }
+			}
+		]);
 		expect(closed.kind).toBe('committed');
 		t.clock.advance('31min');
 		yield* t.run_due();

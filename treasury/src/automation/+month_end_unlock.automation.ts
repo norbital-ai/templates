@@ -9,8 +9,6 @@ export default automation({
 	run: function* ({ report }, ctx) {
 		if (report.some((r) => r.source !== 'portal'))
 			return yield* ctx.refuse('errors.month_imported');
-		yield* ctx.act({
-			'month_end.update': report.map((target) => ({ target, set: { is_locked: false } }))
-		});
+		yield* ctx.update.month_end(report.map((target) => ({ target, set: { is_locked: false } })));
 	}
 });

@@ -3,7 +3,7 @@ import { describe, expect, it } from '@effect/vitest';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.js';
-import { pack, packTerms, query, refusal, storedQuery, uuid, workspace } from '../kit.js';
+import { pack, packTerms, refusal, uuid, workspace } from '../kit.js';
 import {
 	ARCFACE_DST_112,
 	assessFaceQuality,
@@ -386,52 +386,54 @@ describe('live workspace policies for self-help enrollment and kiosk reads', () 
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const self = yield* t.as(t.member(['employee'], { id: USER }));
-				const target = (yield* storedQuery(t, {
-					employee_profile: { where: { id: { eq: PROFILE } }, limit: 1 }
-				})).employee_profile.rows[0];
+				const target = (yield* t.stored_query.employee_profile({
+					name: 'row',
+					where: { id: { eq: PROFILE } },
+					limit: 1
+				})).rows[0];
 				assert.ok(target !== undefined);
 
 				const emb = unitVec(12);
-				const enrolled = yield* self.act({
-					'employee_profile.update': [
-						{
-							target,
-							set: {
-								face_templates: {
-									model: ARCFACE_MODEL_ID,
-									vectors: [{ tag: 'frontal', embedding: emb, quality: 0.94 }]
-								},
-								face_enrollment_status: 'APPROVED'
-							}
+				const enrolled = yield* self.update.employee_profile([
+					{
+						target,
+						set: {
+							face_templates: {
+								model: ARCFACE_MODEL_ID,
+								vectors: [{ tag: 'frontal', embedding: emb, quality: 0.94 }]
+							},
+							face_enrollment_status: 'APPROVED'
 						}
-					]
-				});
+					}
+				]);
 				expect(enrolled.kind).toBe('committed');
 
 				// Employee cannot self-suspend or bypass a HR suspension
-				const current = (yield* storedQuery(t, {
-					employee_profile: { where: { id: { eq: PROFILE } }, limit: 1 }
-				})).employee_profile.rows[0];
+				const current = (yield* t.stored_query.employee_profile({
+					name: 'row',
+					where: { id: { eq: PROFILE } },
+					limit: 1
+				})).rows[0];
 				assert.ok(current !== undefined);
 				const suspendRefusal = yield* refusal(
-					self.act({
-						'employee_profile.update': [
-							{ target: current, set: { face_enrollment_status: 'SUSPENDED' } }
-						]
-					})
+					self.update.employee_profile([
+						{ target: current, set: { face_enrollment_status: 'SUSPENDED' } }
+					])
 				);
 				expect(suspendRefusal.key).toBe('errors.kiosk_face_enrollment_undo');
 
 				// Kiosk can list non-confidential entities sorted by name and read face_templates; the day is the server's to read
 				const kiosk = yield* t.as(t.member(['kiosk']));
-				const got = yield* query(t, kiosk, {
-					entity: { output: 'kiosk', fields: ['name'], order_by: { name: 'asc' }, limit: 20 },
-					employee_profile: {
-						output: 'faces',
-						fields: ['name', 'face_templates'],
-						limit: 20
-					}
-				});
+				const got = yield* Effect.all(
+					{
+						entity: kiosk.query.entity({ name: 'kiosk', order_by: { name: 'asc' }, limit: 20 }),
+						employee_profile: kiosk.query.employee_profile({
+							name: 'faces',
+							limit: 20
+						})
+					},
+					{ concurrency: 'unbounded' }
+				);
 				expect(got.entity.rows.length).toBeGreaterThanOrEqual(1);
 				expect(got.employee_profile.rows.length).toBe(1);
 				expect(got.employee_profile.rows[0]?.face_templates).toMatchObject({

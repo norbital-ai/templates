@@ -10,14 +10,14 @@ it.live('reaches owed reminders after a page of already-reminded follow-ups', ()
 		const t = Context.get(services, TestWorkspace);
 		const owner = yield* member(t, [], { email: 'owner@example.test', admin: true });
 		const admin = yield* t.as(t.admin);
-		const created = yield* admin.act({
-			'tasks.create': Array.from({ length: 501 }, (_, i) => ({
+		const created = yield* admin.create.tasks(
+			Array.from({ length: 501 }, (_, i) => ({
 				kind: 'follow_up' as const,
 				subject: `Reminder ${i}`,
 				due_on: PlainDate.make('2026-10-02'),
 				owner: owner.id
 			}))
-		});
+		);
 		if (created.kind !== 'committed') throw new Error('Missing follow-ups');
 		const owed = nativeId(
 			'tasks',
@@ -28,25 +28,23 @@ it.live('reaches owed reminders after a page of already-reminded follow-ups', ()
 			).id
 		);
 		expect(
-			(yield* admin.act({
-				'tasks.update': created.records
+			(yield* admin.update.tasks(
+				created.records
 					.filter((r) => r.model === 'tasks')
 					.map((r) => ({
 						target: { id: nativeId('tasks', r.id), revision: r.revision },
 						set: { reminder: 'before' as const }
 					}))
-			})).kind
+			)).kind
 		).toBe('committed');
 		// the workspace channel reminders reach members through (no owner: no member's personal account)
 		const mail = yield* connectedAccount(t, 'email', 'Client mailbox');
-		const renamed = yield* admin.act({
-			'tasks.update': [
-				{
-					target: yield* t.target('tasks', owed),
-					set: { subject: 'Final row', reminder: 'none' }
-				}
-			]
-		});
+		const renamed = yield* admin.update.tasks([
+			{
+				target: yield* t.target('tasks', owed),
+				set: { subject: 'Final row', reminder: 'none' }
+			}
+		]);
 		yield* admin.run('remind_follow_ups', {}, JobResult);
 		yield* t.run_due();
 		const sent = t.fakes.links.sent.filter((message) => message.instance === mail);
@@ -57,13 +55,15 @@ it.live('reaches owed reminders after a page of already-reminded follow-ups', ()
 			)(recordAt(sent).message)
 		).toMatchObject({ subject: 'Due tomorrow: Final row', to: ['owner@example.test'] });
 		// only the owed row past the first page moved: the 500 already reminded stay as they were
-		const reminded = (yield* admin.query({
-			tasks: { where: { reminded_at: { is_null: false } }, fields: ['reminder'], limit: 10 }
-		})).tasks.rows;
+		const reminded = (yield* admin.query.tasks({
+			name: 'default',
+			where: { reminded_at: { is_null: false } },
+			limit: 10
+		})).rows;
 		expect(reminded.map((row) => row.id)).toEqual([owed]);
 		expect(
-			(yield* admin.query({ tasks: { where: { id: { eq: owed } }, limit: 1 } })).tasks.rows[0] ??
-				null
+			(yield* admin.query.tasks({ name: 'default', where: { id: { eq: owed } }, limit: 1 }))
+				.rows[0] ?? null
 		).toMatchObject({
 			reminder: 'before',
 			reminded_at: '2026-10-01T01:00:00.000Z'

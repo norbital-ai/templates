@@ -309,26 +309,24 @@ export const readAccounts = Effect.fnUntraced(function* (
 				native.flatMap(({ row }) => nullableText(row, 'settlement_code') ?? [])
 			);
 			const held: string[] = [];
-			yield* ctx.query(
+			yield* ctx.query.account_entries(
 				{
-					account_entries: {
-						where: {
-							source: { eq: instance },
-							or: page.map((key) => {
-								const { from, until } = stepRange('month', PlainDate(`${key.slice(0, 7)}-01`));
-								const accrual = key.endsWith(':accrual');
-								return {
-									direction: {
-										eq: key.endsWith(':sales') ? ('sales' as const) : ('purchasing' as const)
-									},
-									kind: accrual ? { eq: 'accrual' as const } : { ne: 'accrual' as const },
-									dated_on: { gte: from, lt: until }
-								};
-							})
-						},
-						fields: ['external_code'],
-						limit: 1000
-					}
+					name: 'row',
+					where: {
+						source: { eq: instance },
+						or: page.map((key) => {
+							const { from, until } = stepRange('month', PlainDate(`${key.slice(0, 7)}-01`));
+							const accrual = key.endsWith(':accrual');
+							return {
+								direction: {
+									eq: key.endsWith(':sales') ? ('sales' as const) : ('purchasing' as const)
+								},
+								kind: accrual ? { eq: 'accrual' as const } : { ne: 'accrual' as const },
+								dated_on: { gte: from, lt: until }
+							};
+						})
+					},
+					limit: 1000
 				},
 				function* (batch) {
 					held.push(...batch.map(({ external_code }) => external_code));

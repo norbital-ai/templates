@@ -20,7 +20,6 @@ import {
 	REST,
 	WORK,
 	pack,
-	storedQuery,
 	uuid,
 	decimalNumber,
 	packTerms,
@@ -350,7 +349,7 @@ describe('a leaver on a shift pattern', () => {
 		Effect.gen(function* () {
 			const t = yield* Company;
 			yield* run(t, '2026-06');
-			const [slip] = (yield* storedQuery(t, { payslip: { limit: 1 } })).payslip.rows;
+			const [slip] = (yield* t.stored_query.payslip({ name: 'row', limit: 1 })).rows;
 			// BASIC is the contract salary; PRORATED is what the days employed leave of it
 			assert.equal(decimalNumber(slip?.basic_earnings), SALARY);
 			const { checkpoints } = Schema.decodeUnknownSync(PayslipBreakdown)(slip?.breakdown);
@@ -422,18 +421,16 @@ describe('a stint that starts inside the period', () => {
 		const noPayOn = (date: string, employment: string) =>
 			Effect.gen(function* () {
 				const t = yield* Company;
-				yield* (yield* t.as(t.admin)).act({
-					'leave_catalog_entry.create': [
-						leaveCreate({
-							employment_id: idOf('employment', employment),
-							catalog_code: 'NPL',
-							days: [
-								{ date, part: 'AM' },
-								{ date, part: 'PM' }
-							]
-						})
-					]
-				});
+				yield* (yield* t.as(t.admin)).create.leave_catalog_entry([
+					leaveCreate({
+						employment_id: idOf('employment', employment),
+						catalog_code: 'NPL',
+						days: [
+							{ date, part: 'AM' },
+							{ date, part: 'PM' }
+						]
+					})
+				]);
 				yield* run(t, '2026-02');
 				return -((yield* ownLines(t, '2026-02'))['NPL/EMPLOYEE'] ?? 0);
 			}).pipe(Effect.provide(books({ seed: raised(), now: '2026-02-20T02:00:00.000Z' })));

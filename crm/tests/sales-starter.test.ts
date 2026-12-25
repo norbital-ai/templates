@@ -39,18 +39,16 @@ it.effect('activities_file files only for a start whose member sells', () =>
 		/** Whether `who` files a fresh unfiled message under the customer. An envoy hears no reason, so the row tells. */
 		const files = Effect.fnUntraced(function* (who: Caller) {
 			const message = committed(
-				yield* admin.act({
-					'activities.create': [
-						{
-							kind: 'message',
-							classification: 'review',
-							subject: 'Unfiled note',
-							handle: '6599990001@s.whatsapp.net',
-							detail: 'Which job is this for?',
-							source_seq: ++seq
-						}
-					]
-				})
+				yield* admin.create.activities([
+					{
+						kind: 'message',
+						classification: 'review',
+						subject: 'Unfiled note',
+						handle: '6599990001@s.whatsapp.net',
+						detail: 'Which job is this for?',
+						source_seq: ++seq
+					}
+				])
 			).of('activities').id;
 			yield* Effect.ignore(
 				who.run(
@@ -59,8 +57,9 @@ it.effect('activities_file files only for a start whose member sells', () =>
 					Schema.Unknown
 				)
 			);
-			const { activities } = yield* admin.query({
-				activities: { where: { id: { eq: message } }, fields: ['company'] }
+			const activities = yield* admin.query.activities({
+				name: 'row',
+				where: { id: { eq: message } }
 			});
 			return activities.rows[0]?.company === single;
 		});

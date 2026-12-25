@@ -43,13 +43,11 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 	const own = $derived(
 		id === null
 			? null
-			: ctx.query({
-					order_lines: {
-						...openLinesRead,
-						where: {
-							...openLinesRead.where,
-							order: { is: { ...openLinesRead.where.order.is, id: { eq: id } } }
-						}
+			: ctx.query.order_lines({
+					...openLinesRead,
+					where: {
+						...openLinesRead.where,
+						order: { is: { ...openLinesRead.where.order.is, id: { eq: id } } }
 					}
 				})
 	);
@@ -61,7 +59,7 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 					today: day.today,
 					now: Date.parse(clock.now),
 					others: read.current.others.rows,
-					stored: own?.current?.order_lines.rows
+					stored: own?.current?.rows
 				})
 			: null
 	);

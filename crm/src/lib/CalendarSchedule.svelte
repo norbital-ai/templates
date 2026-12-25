@@ -31,67 +31,58 @@
 		PlainDate.unsafe(
 			`${String(at.getFullYear()).padStart(4, '0')}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`
 		);
-	const read = $derived(
-		ctx.query({
-			// end dates are exclusive: an entry shows when it starts before the window ends and ends after it starts
-			calendar_entries: {
-				where: {
-					or: [
-						{
-							start_at: { lt: Instant.unsafe(shown.to.toISOString()) },
-							end_at: { gt: Instant.unsafe(shown.from.toISOString()) }
-						},
-						{ start_on: { lt: dateOf(shown.to) }, end_on: { gt: dateOf(shown.from) } }
-					]
-				},
-				fields: ['subject', 'event_status', 'start_at', 'end_at', 'start_on', 'end_on'],
-				limit: WINDOW_LIMIT
+	const entries = $derived(
+		// end dates are exclusive: an entry shows when it starts before the window ends and ends after it starts
+		ctx.query.calendar_entries({
+			name: 'calendar',
+			where: {
+				or: [
+					{
+						start_at: { lt: Instant.unsafe(shown.to.toISOString()) },
+						end_at: { gt: Instant.unsafe(shown.from.toISOString()) }
+					},
+					{ start_on: { lt: dateOf(shown.to) }, end_on: { gt: dateOf(shown.from) } }
+				]
 			},
-			tasks: {
-				where: {
-					status: { eq: 'open' },
-					due_on: { gte: dateOf(shown.from), lt: dateOf(shown.to) }
-				},
-				fields: ['subject', 'due_on'],
-				limit: WINDOW_LIMIT
-			}
+			limit: WINDOW_LIMIT
 		})
 	);
+	const dueTasks = $derived(
+		ctx.query.tasks({
+			name: 'due',
+			where: {
+				status: { eq: 'open' },
+				due_on: { gte: dateOf(shown.from), lt: dateOf(shown.to) }
+			},
+			limit: WINDOW_LIMIT
+		})
+	);
+	const windowError = $derived(entries.error ?? dueTasks.error);
 	// One read per metric: each filters in its own query and counts every match in `total`.
-	const clients = ctx.query({
-		companies: {
-			where: { stage: { eq: 'client' } },
-			fields: ['name'],
-			order_by: { name: 'asc' },
-			limit: METRIC_LIMIT
-		}
+	const clients = ctx.query.companies({
+		name: 'card',
+		where: { stage: { eq: 'client' } },
+		order_by: { name: 'asc' },
+		limit: METRIC_LIMIT
 	});
-	const leads = ctx.query({
-		companies: {
-			where: { stage: { in: ['lead', 'qualified'] } },
-			fields: ['name'],
-			order_by: { name: 'asc' },
-			limit: METRIC_LIMIT
-		}
+	const leads = ctx.query.companies({
+		name: 'card',
+		where: { stage: { in: ['lead', 'qualified'] } },
+		order_by: { name: 'asc' },
+		limit: METRIC_LIMIT
 	});
-	const openTasks = ctx.query({
-		tasks: {
-			where: { status: { eq: 'open' } },
-			fields: ['subject', 'due_on'],
-			company: { fields: ['name'] },
-			order_by: { due_on: 'asc' },
-			limit: METRIC_LIMIT
-		}
+	const openTasks = ctx.query.tasks({
+		name: 'due',
+		where: { status: { eq: 'open' } },
+		order_by: { due_on: 'asc' },
+		limit: METRIC_LIMIT
 	});
 	const overdueTasks = $derived(
-		ctx.query({
-			tasks: {
-				where: { status: { eq: 'open' }, due_on: { lt: day.today } },
-				fields: ['subject', 'due_on'],
-				company: { fields: ['name'] },
-				order_by: { due_on: 'asc' },
-				limit: METRIC_LIMIT
-			}
+		ctx.query.tasks({
+			name: 'due',
+			where: { status: { eq: 'open' }, due_on: { lt: day.today } },
+			order_by: { due_on: 'asc' },
+			limit: METRIC_LIMIT
 		})
 	);
 	const metricsError = $derived(
@@ -101,14 +92,15 @@
 	);
 	const metricsLoading = $derived.by(() => {
 		// the calendar is drawn once the figures are here, and asked with them
-		void read.current;
+		void entries.current;
+		void dueTasks.current;
 		return [clients.current, leads.current, openTasks.current, overdueTasks.current].some(
 			(answer) => answer === undefined
 		);
 	});
 	const events = $derived.by(() => {
 		const result: CalendarEvent[] = [];
-		for (const entry of read.current?.calendar_entries.rows ?? []) {
+		for (const entry of entries.current?.rows ?? []) {
 			const allDay = entry.start_on != null;
 			const start = allDay
 				? new Date(`${entry.start_on}T00:00`)
@@ -143,7 +135,7 @@
 				...(entry.event_status === 'cancelled' ? { color: 'var(--muted-foreground)' } : {})
 			});
 		}
-		for (const task of read.current?.tasks.rows ?? []) {
+		for (const task of dueTasks.current?.rows ?? []) {
 			const start = new Date(`${task.due_on}T00:00`);
 			const end = new Date(start);
 			end.setDate(end.getDate() + 1);
@@ -159,9 +151,7 @@
 		}
 		return result;
 	});
-	const incomplete = $derived(
-		read.current?.calendar_entries.next != null || read.current?.tasks.next != null
-	);
+	const incomplete = $derived(entries.current?.next != null || dueTasks.current?.next != null);
 
 	type PopoverItem = {
 		readonly id: string;
@@ -191,26 +181,26 @@
 		{
 			key: 'clients',
 			label: t('dashboard.clients'),
-			value: clients.current?.companies.total ?? 0,
-			items: companyItems(clients.current?.companies.rows ?? [])
+			value: clients.current?.total ?? 0,
+			items: companyItems(clients.current?.rows ?? [])
 		},
 		{
 			key: 'leads',
 			label: t('dashboard.leads'),
-			value: leads.current?.companies.total ?? 0,
-			items: companyItems(leads.current?.companies.rows ?? [])
+			value: leads.current?.total ?? 0,
+			items: companyItems(leads.current?.rows ?? [])
 		},
 		{
 			key: 'open_tasks',
 			label: t('dashboard.open_tasks'),
-			value: openTasks.current?.tasks.total ?? 0,
-			items: taskItems(openTasks.current?.tasks.rows ?? [])
+			value: openTasks.current?.total ?? 0,
+			items: taskItems(openTasks.current?.rows ?? [])
 		},
 		{
 			key: 'overdue',
 			label: t('dashboard.overdue'),
-			value: overdueTasks.current?.tasks.total ?? 0,
-			items: taskItems(overdueTasks.current?.tasks.rows ?? [])
+			value: overdueTasks.current?.total ?? 0,
+			items: taskItems(overdueTasks.current?.rows ?? [])
 		}
 	]);
 
@@ -306,8 +296,8 @@
 					</Popover.Root>
 				{/each}
 			</Grid>
-			{#if read.error}<p role="alert" class="text-sm text-destructive">
-					{t('dashboard.error')}: {read.error.message}
+			{#if windowError}<p role="alert" class="text-sm text-destructive">
+					{t('dashboard.error')}: {windowError.message}
 				</p>{:else if incomplete}<p role="status" class="text-meta">
 					{t('reports.incomplete')}
 				</p>{/if}

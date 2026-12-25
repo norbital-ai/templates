@@ -60,22 +60,14 @@
 	const captures = $derived(
 		entry == null
 			? null
-			: ctx.query({
-					leave_catalog_entry: {
-						where: { id: { eq: entry } },
-						fields: ['catalog_code'],
-						limit: 1,
-						leave_catalog_entry_day: {
-							fields: ['id', 'revision', 'incurred_on', 'part'],
-							order_by: { incurred_on: 'asc' },
-							limit: 10000
-						}
-					}
+			: ctx.query.leave_catalog_entry({
+					name: 'default',
+					where: { id: { eq: entry } },
+					limit: 1,
+					omit: ['employment_id', 'payroll_run_id']
 				})
 	);
-	const capturedDays = $derived(
-		captures?.current?.leave_catalog_entry.rows[0]?.leave_catalog_entry_day ?? []
-	);
+	const capturedDays = $derived(captures?.current?.rows[0]?.leave_catalog_entry_day ?? []);
 	let pickedMonth = $state<string | null>(null);
 	const at = $derived(
 		DateTime.startOf(

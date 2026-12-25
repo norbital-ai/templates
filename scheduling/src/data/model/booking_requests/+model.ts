@@ -43,8 +43,9 @@ export default model('booking_requests', {
 		status: { on: ['status'] },
 		find: { text: ['phone', 'address'] }
 	},
-	outputs: {
+	queries: {
 		default: { fields: 'all', service: { fields: ['name'] } },
+		row: { fields: 'all' },
 		customer: {
 			fields: ['number', 'phone', 'service', 'start', 'repeat', 'address', 'status', 'booking']
 		}
@@ -58,13 +59,12 @@ export default model('booking_requests', {
 			const quotes =
 				ids.length === 0
 					? []
-					: (yield* ctx.query({
-							availability_requests: {
-								as_of: 'act',
-								where: { id: { in: ids } },
-								limit: ids.length + 1
-							}
-						})).availability_requests.rows;
+					: (yield* ctx.query.availability_requests({
+							name: 'row',
+							as_of: 'write',
+							where: { id: { in: ids } },
+							limit: ids.length + 1
+						})).rows;
 			const now = DateTime.makeUnsafe(ctx.now);
 			for (const [row, { after: r }] of changes.entries()) {
 				if (DateTime.isLessThanOrEqualTo(DateTime.makeUnsafe(r.start), now))

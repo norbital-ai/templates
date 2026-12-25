@@ -49,22 +49,19 @@
 	});
 
 	const activityQuery = $derived(
-		ctx.query({
-			activities: {
-				where: whereClause,
-				fields: ['about', 'title', 'description', 'occurred_at', 'attachments'],
-				order_by: { occurred_at: 'desc' },
-				limit: 200,
-				author: { fields: ['name'] },
-				source_message_id: { fields: ['transport', 'sender_name'] }
-			}
+		ctx.query.activities({
+			name: 'default',
+			where: whereClause,
+			order_by: { occurred_at: 'desc' },
+			limit: 200,
+			omit: ['project_id']
 		})
 	);
 
-	type ActivityRow = NonNullable<typeof activityQuery.current>['activities']['rows'][number];
+	type ActivityRow = NonNullable<typeof activityQuery.current>['rows'][number];
 	type ActivityTimelineEntry = TimelineEntry & { readonly row: ActivityRow };
 
-	const rows = $derived<readonly ActivityRow[]>(activityQuery.current?.activities.rows ?? []);
+	const rows = $derived<readonly ActivityRow[]>(activityQuery.current?.rows ?? []);
 
 	const entries = $derived<ActivityTimelineEntry[]>(
 		rows.map((row) => {

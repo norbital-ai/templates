@@ -12,7 +12,7 @@ export default model('report_subscription', {
 		user: { kind: 'ref', to: 'sys_user', default: { var: 'actor.id' } }
 	},
 	constraints: { one_per_user: { unique: ['user'], message: 'errors.already_subscribed' } },
-	outputs: { default: { fields: 'all', user: { fields: ['name'] } } },
+	queries: { default: { fields: 'all', user: { fields: ['name'] } }, row: { fields: 'all' } },
 	create: { fields: 'all' },
 	delete: {}
 });

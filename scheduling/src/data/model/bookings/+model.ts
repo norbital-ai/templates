@@ -32,12 +32,13 @@ export default model('bookings', {
 		status: { on: ['status'] },
 		find: { text: ['number', 'customer', 'service'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			customer: { fields: ['name', 'phone', 'email', 'address'] },
 			service: { fields: ['name'] }
 		},
+		row: { fields: 'all' },
 		customer: {
 			fields: ['number', 'customer', 'service', 'repeat', 'status', 'appointment_count'],
 			customer: { fields: ['name', 'phone', 'email', 'address'] },

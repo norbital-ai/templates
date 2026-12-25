@@ -11,13 +11,10 @@ import {
 	type PastOthers
 } from '../src/lib/past-orders.js';
 import { formatQty } from '../src/lib/quantities.js';
-import {
-	othersRead,
-	stockAvailabilityRead,
-	stockProjection
-} from '../src/lib/stock-availability.js';
+import { othersRead, stockProjection } from '../src/lib/stock-availability.js';
 import { CUSTOMER, workspace, type T } from './kit.js';
 import { LAST_WEEK, NEXT_WEEK, TODAY, orderOf, stock } from './stock-kit.js';
+import { stockOf } from './reads.js';
 import { firstRow, fixtureId } from './test-runtime.js';
 import { committed } from '@norbital-ai/fuselage-cli/test';
 
@@ -32,15 +29,13 @@ const sell = (
 ) =>
 	Effect.gen(function* () {
 		const order = orderOf(quantity, due, reserved === undefined ? {} : { reserved });
-		const outcome = yield* (yield* t.as(t.admin)).act({
-			'orders.create': [
-				{
-					...order,
-					owner: fixtureId('sys_user', owner.id),
-					lines: order.lines.map((line) => ({ ...line, unit_price: price }))
-				}
-			]
-		});
+		const outcome = yield* (yield* t.as(t.admin)).create.orders([
+			{
+				...order,
+				owner: fixtureId('sys_user', owner.id),
+				lines: order.lines.map((line) => ({ ...line, unit_price: price }))
+			}
+		]);
 		return committed(outcome).of('orders').id;
 	});
 
@@ -48,21 +43,21 @@ const sell = (
 const seenBy = (t: T, reader: Member) =>
 	Effect.gen(function* () {
 		const as = yield* t.as(reader);
-		const answer = yield* as.query(stockAvailabilityRead);
-		const sums = yield* as.query(othersRead);
+		const answer = yield* stockOf(as);
+		const sums = yield* as.query.order_lines(othersRead);
 		const range = { from: LAST_WEEK, until: TODAY };
-		const past = yield* as.query({ order_lines: pastLinesRead(TODAY, range) });
-		const pastSums = yield* as.query(pastOthersRead(TODAY, range));
-		const pastOthers = pastOthersOf(pastSums.order_lines.rows, past.order_lines.rows, TODAY);
+		const past = yield* as.query.order_lines(pastLinesRead(TODAY, range));
+		const pastSums = yield* as.query.order_lines(pastOthersRead(TODAY, range));
+		const pastOthers = pastOthersOf(pastSums.rows, past.rows, TODAY);
 		const [product] = stockProjection(answer, {
 			today: TODAY,
-			others: sums.order_lines.rows
+			others: sums.rows
 		}).products;
 		if (!product) throw new Error('Expected the product');
 		const { projection } = product;
 		const board = boardDays(
 			projection,
-			{ lines: past.order_lines.rows, others: pastOthers, from: LAST_WEEK },
+			{ lines: past.rows, others: pastOthers, from: LAST_WEEK },
 			new Map(),
 			'kg',
 			TODAY
@@ -111,14 +106,21 @@ it.live(
 				yield* sell(t, ben, '15', TODAY, { price: '9.87' }),
 				yield* sell(t, ben, '20', LAST_WEEK, { price: '9.87' })
 			];
-			const { orders, order_lines } = yield* (yield* t.as(t.admin)).query({
-				orders: {
-					where: { id: { in: [own, ownPast, ...theirs] } },
-					fields: ['number', 'party_name', 'net', 'total'],
-					limit: 5
+			const { orders, order_lines } = yield* Effect.all(
+				{
+					orders: (yield* t.as(t.admin)).query.orders({
+						name: 'row',
+						where: { id: { in: [own, ownPast, ...theirs] } },
+						limit: 5
+					}),
+					order_lines: (yield* t.as(t.admin)).query.order_lines({
+						name: 'row',
+						where: { order: { in: theirs } },
+						limit: 5
+					})
 				},
-				order_lines: { where: { order: { in: theirs } }, fields: ['net', 'total'], limit: 5 }
-			});
+				{ concurrency: 'unbounded' }
+			);
 			const numberOf = (order: Id<'orders'>) =>
 				orders.rows.find(({ id }) => id === order)?.number ?? '';
 
@@ -162,7 +164,7 @@ it.live(
 		})
 );
 
-it.live("a salesperson reads colleagues' lines only in sums: no output names their orders", () =>
+it.live("a salesperson reads colleagues' lines only in sums: no query names their orders", () =>
 	Effect.gen(function* () {
 		const t = yield* workspace();
 		yield* stock(t, '100');
@@ -172,18 +174,12 @@ it.live("a salesperson reads colleagues' lines only in sums: no output names the
 		const theirs = yield* sell(t, ben, '40', NEXT_WEEK, { price: '9.87' });
 		const as = yield* t.as(anna);
 		// the lines and batches of the schedule are their own only
-		const { order_lines: scheduled } = yield* as.query({
-			order_lines: { output: 'schedule', fields: ['order'], limit: 100 }
-		});
-		const { order_groups } = yield* as.query({
-			order_groups: { output: 'schedule', fields: ['order'], limit: 100 }
-		});
+		const scheduled = yield* as.query.order_lines({ name: 'schedule', limit: 100 });
+		const order_groups = yield* as.query.order_groups({ name: 'schedule', limit: 100 });
 		for (const { order } of [...scheduled.rows, ...order_groups.rows])
-			expect(order).not.toBe(theirs);
+			expect(order?.id).not.toBe(theirs);
 		// what the sums are read from holds how much moves which way and when, and nothing of whose order it is
-		const { order_lines: flow } = yield* as.query({
-			order_lines: { output: 'flow', order: {}, group: {}, limit: 100 }
-		});
+		const flow = yield* as.query.order_lines({ name: 'flow', limit: 100 });
 		expect(flow.rows.length).toBeGreaterThan(0);
 		const keys = new Set(
 			flow.rows.flatMap(({ order, ...line }) => [
@@ -216,26 +212,19 @@ it.live(
 			yield* sell(t, anna, '30', NEXT_WEEK);
 			const theirs = yield* sell(t, ben, '40', NEXT_WEEK);
 			const as = yield* t.as(anna);
-			const { order_lines } = yield* as.query({
-				order_lines: { output: 'schedule', fields: ['order'], limit: 100 }
-			});
-			expect(order_lines.rows.map(({ order }) => order)).toContain(theirs);
-			const { orders } = yield* as.query({
-				orders: { where: { id: { eq: theirs } }, fields: ['number'] }
-			});
+			const order_lines = yield* as.query.order_lines({ name: 'schedule', limit: 100 });
+			expect(order_lines.rows.map(({ order }) => order?.id)).toContain(theirs);
+			const orders = yield* as.query.orders({ name: 'row', where: { id: { eq: theirs } } });
 			expect(orders.rows).toHaveLength(1);
 			// Logistics holding it reads the same order with its prices, but nobody's commission
 			const vera = yield* t.as(t.member(['logistics', 'all_orders'], { teams: ['logistics'] }));
-			const priced = yield* vera.query({
-				orders: {
-					where: { id: { eq: theirs } },
-					fields: ['number'],
-					lines: { fields: ['unit_price'] }
-				}
+			const priced = yield* vera.query.orders({
+				name: 'default',
+				where: { id: { eq: theirs } }
 			});
-			expect(Number(firstRow(firstRow(priced.orders.rows).lines).unit_price)).toBeGreaterThan(0);
-			expect(
-				(yield* Effect.exit(vera.query({ commission_runs: { fields: ['id'], limit: 1 } })))._tag
-			).toBe('Failure');
+			expect(Number(firstRow(firstRow(priced.rows).lines).unit_price)).toBeGreaterThan(0);
+			expect((yield* Effect.exit(vera.query.commission_runs({ name: 'row', limit: 1 })))._tag).toBe(
+				'Failure'
+			);
 		})
 );

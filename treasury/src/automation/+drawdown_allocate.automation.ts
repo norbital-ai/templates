@@ -20,14 +20,16 @@ export default automation({
 	run: function* ({ earmark, facility, product, interest_rate_pct, charge_rate_pct }, ctx) {
 		const row = earmark.findIndex((d) => d.status !== 'earmarked');
 		if (row >= 0) return yield* ctx.refuse('errors.not_earmark', { row });
-		const { facility: found } = yield* ctx.query({
-			facility: { where: { id: { eq: facility } }, fields: ['day_count_basis', 'status'], limit: 1 }
+		const found = yield* ctx.query.facility({
+			name: 'row',
+			where: { id: { eq: facility } },
+			limit: 1
 		});
 		const terms = found.rows[0];
 		if (terms === undefined || terms.status !== 'active')
 			return yield* ctx.refuse('errors.facility_inactive');
-		yield* ctx.act({
-			'drawdown.update': earmark.map((target) => ({
+		yield* ctx.update.drawdown(
+			earmark.map((target) => ({
 				target,
 				set: {
 					facility,
@@ -39,6 +41,6 @@ export default automation({
 					charge_rate_pct: charge_rate_pct ?? null
 				}
 			}))
-		});
+		);
 	}
 });

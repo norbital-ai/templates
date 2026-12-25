@@ -8,17 +8,7 @@ import { TestWorkspace, type Caller, type Kit } from '@norbital-ai/fuselage-cli/
 import { Effect } from 'effect';
 import { rosterSheets } from '../../src/data/model/roster_entry/service/roster_workbook.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import {
-	EMPLOYMENT,
-	ENTITY,
-	WORK,
-	lawWith,
-	pack,
-	storedQuery,
-	uuid,
-	withLead,
-	workspace
-} from '../kit.ts';
+import { EMPLOYMENT, ENTITY, WORK, lawWith, pack, uuid, withLead, workspace } from '../kit.ts';
 import { exported, imported, workbookOf, type Sheet } from './sheets.ts';
 
 const NIGHT = uuid(70);
@@ -126,15 +116,16 @@ const PLAN = ['employee_number', 'work_date', 'shift_code', 'planned_ot_start', 
 const WORKED = ['employee_number', 'work_date', 'clock_in', 'clock_out'];
 /** W1's stored day, by its date. */
 const day = (t: Kit, date: string) =>
-	storedQuery(t, {
-		roster_entry: {
+	t.stored_query
+		.roster_entry({
+			name: 'row',
 			where: {
 				employment_id: { eq: idOf('employment', EMPLOYMENT) },
 				work_date: { eq: PlainDate.unsafe(date) }
 			},
 			limit: 1
-		}
-	}).pipe(Effect.map(({ roster_entry }) => roster_entry.rows[0]));
+		})
+		.pipe(Effect.map((roster_entry) => roster_entry.rows[0]));
 
 it.layer(workspace({ seed, now: '2026-03-20T02:00:00.000Z' }), { excludeTestServices: true })(
 	'the roster sheets',

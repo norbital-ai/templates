@@ -20,41 +20,37 @@ layer(shared(), { excludeTestServices: true })('selling limits', (test) => {
 	) =>
 		Effect.gen(function* () {
 			const as = yield* t.as(t.admin);
-			return yield* as.act({
-				'orders.create': [
-					{
-						direction,
-						party: direction === 'sales' ? CUSTOMER : SUPPLIER,
-						owner,
-						currency: 'SGD',
-						payment_terms: NET30,
-						ordered_on: PlainDate.unsafe(on),
-						lines: lines.map(({ product = PRODUCT, quantity }) => ({
-							product,
-							quantity,
-							unit_price: '4',
-							tax_rate: '9'
-						}))
-					}
-				]
-			});
+			return yield* as.create.orders([
+				{
+					direction,
+					party: direction === 'sales' ? CUSTOMER : SUPPLIER,
+					owner,
+					currency: 'SGD',
+					payment_terms: NET30,
+					ordered_on: PlainDate.unsafe(on),
+					lines: lines.map(({ product = PRODUCT, quantity }) => ({
+						product,
+						quantity,
+						unit_price: '4',
+						tax_rate: '9'
+					}))
+				}
+			]);
 		});
 	/** The Sales team's limit, in tonnes. */
 	const limited = Effect.fnUntraced(function* (t: T, daily_quantity: string) {
 		const as = yield* t.as(t.member(['configuration']));
-		const { selling_limits } = yield* as.query({
-			selling_limits: { where: { team: { eq: SALES } }, fields: ['revision'], limit: 1 }
+		const selling_limits = yield* as.query.selling_limits({
+			name: 'row',
+			where: { team: { eq: SALES } },
+			limit: 1
 		});
 		const [set] = selling_limits.rows;
-		return yield* as.act(
-			set
-				? {
-						'selling_limits.update': [
-							{ target: { id: set.id, revision: set.revision }, set: { daily_quantity } }
-						]
-					}
-				: { 'selling_limits.create': [{ team: SALES, daily_quantity }] }
-		);
+		return yield* set
+			? as.update.selling_limits([
+					{ target: { id: set.id, revision: set.revision }, set: { daily_quantity } }
+				])
+			: as.create.selling_limits([{ team: SALES, daily_quantity }]);
 	});
 	const people = Effect.gen(function* () {
 		const t = yield* Trade;
@@ -108,9 +104,9 @@ layer(shared(), { excludeTestServices: true })('selling limits', (test) => {
 				ordered_on: PlainDate.unsafe('2026-10-03'),
 				lines: [{ product: PRODUCT, quantity, unit_price: '4', tax_rate: '9' }]
 			});
-			expect(
-				yield* Effect.flip(as.act({ 'orders.create': [order('60000'), order('50000')] }))
-			).toMatchObject(refused('100', '110', '2026-10-03'));
+			expect(yield* Effect.flip(as.create.orders([order('60000'), order('50000')]))).toMatchObject(
+				refused('100', '110', '2026-10-03')
+			);
 		})
 	);
 
@@ -128,9 +124,9 @@ layer(shared(), { excludeTestServices: true })('selling limits', (test) => {
 				ordered_on: PlainDate.unsafe('2026-10-04'),
 				lines: [{ product: PRODUCT, quantity, unit_price: '4', tax_rate: '9' }]
 			});
-			const held = yield* asDan.act({ 'orders.create': [order('70000')] });
+			const held = yield* asDan.create.orders([order('70000')]);
 			if (held.kind !== 'pending_approval') throw new Error('Expected it to wait');
-			expect(yield* Effect.flip(asDan.act({ 'orders.create': [order('40000')] }))).toMatchObject(
+			expect(yield* Effect.flip(asDan.create.orders([order('40000')]))).toMatchObject(
 				refused('30', '40', '2026-10-04')
 			);
 			// a limit lowered since does not stop the manager from agreeing to what was within it
@@ -147,12 +143,10 @@ layer(shared(), { excludeTestServices: true })('selling limits', (test) => {
 			const order = committed(
 				yield* sell(t, eve, '2026-10-05', [{ quantity: '60000' }, { quantity: '30000' }])
 			).of('orders').id;
-			const { order_lines } = yield* as.query({
-				order_lines: {
-					where: { order: { eq: order } },
-					fields: ['quantity', 'revision'],
-					order_by: { quantity: 'desc' }
-				}
+			const order_lines = yield* as.query.order_lines({
+				name: 'row',
+				where: { order: { eq: order } },
+				order_by: { quantity: 'desc' }
 			});
 			const [big, small] = order_lines.rows;
 			if (!big || !small) throw new Error('Expected both lines');
@@ -160,36 +154,30 @@ layer(shared(), { excludeTestServices: true })('selling limits', (test) => {
 				t.target('order_lines', row.id).pipe(Effect.map((target) => ({ target, set })));
 			// more on one line, a new line, and the same through the order's own save
 			expect(
-				yield* Effect.flip(
-					as.act({ 'order_lines.update': [yield* line(big, { quantity: '75000' })] })
-				)
+				yield* Effect.flip(as.update.order_lines([yield* line(big, { quantity: '75000' })]))
 			).toMatchObject(refused('70', '75', '2026-10-05'));
 			expect(
 				yield* Effect.flip(
-					as.act({
-						'order_lines.create': [
-							{ order, product: PRODUCT, quantity: '10001', unit_price: '4', tax_rate: '9' }
-						]
-					})
+					as.create.order_lines([
+						{ order, product: PRODUCT, quantity: '10001', unit_price: '4', tax_rate: '9' }
+					])
 				)
 			).toMatchObject(refused('10', '10.001', '2026-10-05'));
 			// what one line gives up another may take
 			committed(
-				yield* as.act({
-					'order_lines.update': [
-						yield* line(big, { quantity: '75000' }),
-						yield* line(small, { quantity: '20000' })
-					]
-				})
+				yield* as.update.order_lines([
+					yield* line(big, { quantity: '75000' }),
+					yield* line(small, { quantity: '20000' })
+				])
 			).of('order_lines');
 			// over a limit lowered since: a price is still changed and less is still sold
 			yield* limited(t, '50');
-			committed(
-				yield* as.act({ 'order_lines.update': [yield* line(big, { unit_price: '5' })] })
-			).of('order_lines');
-			committed(
-				yield* as.act({ 'order_lines.update': [yield* line(big, { quantity: '74000' })] })
-			).of('order_lines');
+			committed(yield* as.update.order_lines([yield* line(big, { unit_price: '5' })])).of(
+				'order_lines'
+			);
+			committed(yield* as.update.order_lines([yield* line(big, { quantity: '74000' })])).of(
+				'order_lines'
+			);
 		})
 	);
 
@@ -206,36 +194,33 @@ layer(shared(), { excludeTestServices: true })('selling limits', (test) => {
 				set: { ordered_on?: PlainDate; owner?: Id<'sys_user'>; archived?: boolean }
 			) =>
 				Effect.gen(function* () {
-					return yield* as.act({
-						'orders.update': [{ target: yield* t.target('orders', order), set }]
-					});
+					return yield* as.update.orders([{ target: yield* t.target('orders', order), set }]);
 				});
 			const [there] = [PlainDate.unsafe('2026-10-06')];
 			expect(yield* Effect.flip(change(other, { ordered_on: there }))).toMatchObject(
 				refused('10', '20', '2026-10-06')
 			);
 			// less of it fits, in the one save that moves it
-			const { order_lines } = yield* as.query({
-				order_lines: { where: { order: { eq: other } }, fields: ['revision'] }
+			const order_lines = yield* as.query.order_lines({
+				name: 'row',
+				where: { order: { eq: other } }
 			});
 			const [line] = order_lines.rows;
 			if (!line) throw new Error('Expected the line');
 			committed(
-				yield* as.act({
-					'orders.update': [
-						{
-							target: yield* t.target('orders', other),
-							set: {
-								ordered_on: there,
-								lines: {
-									update: [
-										{ target: { id: line.id, revision: line.revision }, set: { quantity: '10000' } }
-									]
-								}
+				yield* as.update.orders([
+					{
+						target: yield* t.target('orders', other),
+						set: {
+							ordered_on: there,
+							lines: {
+								update: [
+									{ target: { id: line.id, revision: line.revision }, set: { quantity: '10000' } }
+								]
 							}
 						}
-					]
-				})
+					}
+				])
 			).of('orders');
 			// a manager's own order handed to a salesperson
 			const managers = committed(yield* sell(t, gus, '2026-10-06', [{ quantity: '1000' }])).of(
@@ -267,8 +252,10 @@ layer(shared(), { excludeTestServices: true })('selling limits', (test) => {
 					source_updated_at: '2026-10-09T00:00:00Z'
 				}
 			]);
-			const { products } = yield* as.query({
-				products: { where: { external_code: { eq: 'PALLET' } }, fields: ['id'], limit: 1 }
+			const products = yield* as.query.products({
+				name: 'row',
+				where: { external_code: { eq: 'PALLET' } },
+				limit: 1
 			});
 			const [pallet] = products.rows;
 			if (!pallet) throw new Error('Expected the product');
@@ -311,15 +298,12 @@ layer(shared(), { excludeTestServices: true })('selling limits', (test) => {
 			const { t, as } = yield* people;
 			const sales = yield* t.as(t.member(['sales'], { teams: ['sales'] }));
 			const manager = yield* t.as(t.member(['manager'], { teams: ['commercial_managers'] }));
-			const create = { 'selling_limits.create': [{ team: SALES, daily_quantity: '1' }] } as const;
-			yield* Effect.flip(sales.act(create));
-			yield* Effect.flip(manager.act(create));
-			yield* Effect.flip(as.act(create));
+			for (const who of [sales, manager, as])
+				yield* Effect.flip(who.create.selling_limits([{ team: SALES, daily_quantity: '1' }]));
 			// whoever sells reads it
-			expect(
-				(yield* sales.query({ selling_limits: { fields: ['daily_quantity'], limit: 1 } }))
-					.selling_limits.rows
-			).toMatchObject([{ daily_quantity: '100' }]);
+			expect((yield* sales.query.selling_limits({ name: 'row', limit: 1 })).rows).toMatchObject([
+				{ daily_quantity: '100' }
+			]);
 		})
 	);
 });

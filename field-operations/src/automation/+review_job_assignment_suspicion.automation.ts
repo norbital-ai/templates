@@ -9,7 +9,6 @@ import {
 	messageOf,
 	nextRetrySlot,
 	reviewAssignment,
-	UNCHECKED_FIELDS,
 	withEvidence
 } from '../lib/suspicion-review.js';
 /** Reviews in flight at once: bounded by the provider's rate, not by the run. */
@@ -86,16 +85,15 @@ export default automation({
 			failures: []
 		};
 		// the unchecked worklist in keyset batches: stamps shrink it as reviews succeed
-		const tally = yield* ctx.query(
+		const tally = yield* ctx.query.job_assignments(
 			{
-				job_assignments: {
-					where: {
-						suspicion_checked_at: { is_null: true },
-						...(only === undefined ? {} : { id: { in: only } })
-					},
-					fields: [...UNCHECKED_FIELDS],
-					limit: REVIEW_BATCH
-				}
+				name: 'unchecked',
+				where: {
+					suspicion_checked_at: { is_null: true },
+					...(only === undefined ? {} : { id: { in: only } })
+				},
+				omit: ['suspicion_checked_at'],
+				limit: REVIEW_BATCH
 			},
 			function* (rows, { acc }) {
 				const counts: Record<string, number> = { ...acc.counts };

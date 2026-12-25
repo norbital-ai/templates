@@ -30,13 +30,11 @@ export default automation({
 	policies: ['operations'],
 	run: function* (input, ctx) {
 		if (input.request == null) return yield* bookService(input, ctx);
-		const [request] = (yield* ctx.query({
-			booking_requests: {
-				where: { id: { eq: input.request }, status: { eq: 'follow_up' } },
-				fields: ['revision'],
-				limit: 1
-			}
-		})).booking_requests.rows;
+		const [request] = (yield* ctx.query.booking_requests({
+			name: 'row',
+			where: { id: { eq: input.request }, status: { eq: 'follow_up' } },
+			limit: 1
+		})).rows;
 		if (request === undefined)
 			return yield* ctx.refuse('errors.request_not_follow_up', { field: 'request' });
 		const booking = new_id('bookings');

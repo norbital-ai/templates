@@ -40,36 +40,32 @@
 		act.run(handle);
 	};
 
-	const read = ctx.query({ report: { order_by: { for_date: 'desc' }, limit: 1 } });
+	const read = ctx.query.report({ name: 'default', order_by: { for_date: 'desc' }, limit: 1 });
 	/** The trend plots three figures a report: only those cross for the last 90. */
-	const trendRead = ctx.query({
-		report: {
-			fields: ['for_date', 'net_assets', 'invested', 'cash'],
-			order_by: { for_date: 'desc' },
-			limit: 90
-		}
+	const trendRead = ctx.query.report({
+		name: 'trend',
+		order_by: { for_date: 'desc' },
+		limit: 90
 	});
 	const failed = $derived(read.error ?? trendRead.error);
-	const latest = $derived(read.current?.report.rows[0]);
+	const latest = $derived(read.current?.rows[0]);
 	/** The holdings the report's positions name, read only to open them; one renamed since is found by its ticker. */
 	const names = $derived((latest?.positions ?? []).map((one) => one.instrument));
 	const tickers = $derived((latest?.positions ?? []).flatMap((one) => one.symbol ?? []));
 	const held = $derived(
 		names.length === 0
 			? null
-			: ctx.query({
-					holding: {
-						where: { or: [{ instrument: { in: names } }, { symbol: { in: tickers } }] },
-						fields: ['instrument', 'symbol'],
-						limit: 2 * names.length
-					}
+			: ctx.query.holding({
+					name: 'names',
+					where: { or: [{ instrument: { in: names } }, { symbol: { in: tickers } }] },
+					limit: 2 * names.length
 				})
 	);
 	const openPosition = (position: {
 		readonly instrument: string;
 		readonly symbol?: string | null;
 	}) => {
-		const rows = held?.current?.holding.rows ?? [];
+		const rows = held?.current?.rows ?? [];
 		const holding =
 			rows.find((row) => row.instrument === position.instrument) ??
 			rows.find((row) => row.symbol !== null && row.symbol === position.symbol);
@@ -83,7 +79,7 @@
 	});
 	const warningCount = $derived(mayManage ? (latest?.warnings?.length ?? 0) : 0);
 	const trend = $derived(
-		(trendRead.current?.report.rows ?? [])
+		(trendRead.current?.rows ?? [])
 			.map((one) => ({
 				date: day.format(new Date(`${one.for_date}T00:00:00Z`)),
 				net_assets: Number(one.net_assets),

@@ -35,17 +35,15 @@ export default sync('vehicles', 'gps_csv', {
 		];
 		const transponders = spellings(records.map((r) => r.transponder_id));
 		const plates = spellings(records.map((r) => r.registration_no));
-		const { vehicles } =
+		const vehicles =
 			transponders.length + plates.length === 0
-				? { vehicles: { rows: [] } }
-				: yield* ctx.query({
-						vehicles: {
-							where: {
-								or: [{ transponder_id: { in: transponders } }, { registration_no: { in: plates } }]
-							},
-							fields: ['registration_no', 'vehicle_name', 'transponder_id'],
-							limit: transponders.length + plates.length
-						}
+				? { rows: [] }
+				: yield* ctx.query.vehicles({
+						name: 'row',
+						where: {
+							or: [{ transponder_id: { in: transponders } }, { registration_no: { in: plates } }]
+						},
+						limit: transponders.length + plates.length
 					});
 		const byTransponder = new Map(vehicles.rows.map((v) => [v.transponder_id.toUpperCase(), v]));
 		const byReg = new Map(vehicles.rows.map((v) => [v.registration_no.toUpperCase(), v]));

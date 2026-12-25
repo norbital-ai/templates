@@ -440,32 +440,28 @@ it.live(
 			const instance = fixtureId('sys_integration', 'kingdee');
 
 			// Opt-in gating: unset purchaseListingAccount performs zero SQL reads
-			yield* as.act({
-				'sys_integration.update': [
-					{ target: { id: instance }, set: { configuration: fixture.configuration() } }
-				]
-			});
+			yield* as.update.sys_integration([
+				{ target: { id: instance }, set: { configuration: fixture.configuration() } }
+			]);
 			yield* t.pull('source_purchase_orders');
 			expect(state.checkpointCalls).toBe(0);
 
 			// Enable purchaseListingAccount + pull parties so supplier 201 exists locally
 			const config = fixture.configuration();
-			yield* as.act({
-				'sys_integration.update': [
-					{
-						target: { id: instance },
-						set: {
-							configuration: {
-								...config,
-								purchaseListingAccount: config.writeAccount,
-								settlementRules: JSON.stringify({
-									'PROBE-NET30': { creditDays: 30, fromMonthEnd: false }
-								})
-							}
+			yield* as.update.sys_integration([
+				{
+					target: { id: instance },
+					set: {
+						configuration: {
+							...config,
+							purchaseListingAccount: config.writeAccount,
+							settlementRules: JSON.stringify({
+								'PROBE-NET30': { creditDays: 30, fromMonthEnd: false }
+							})
 						}
 					}
-				]
-			});
+				}
+			]);
 			yield* t.pull('parties');
 			yield* t.pull('source_purchase_orders');
 			expect(state.checkpointCalls).toBe(2);
@@ -478,19 +474,16 @@ it.live(
 
 			// Mark supplier 201 as related party via Finance (no Kingdee re-sync needed)
 			const supplier201 = firstRow(
-				(yield* as.query({
-					parties: {
-						where: { source: { eq: instance }, external_code: { eq: '201' } },
-						limit: 1
-					}
-				})).parties.rows
+				(yield* as.query.parties({
+					name: 'default',
+					where: { source: { eq: instance }, external_code: { eq: '201' } },
+					limit: 1
+				})).rows
 			);
 			committed(
-				yield* finance.act({
-					'parties.update': [
-						{ target: yield* t.target('parties', supplier201.id), set: { related_party: true } }
-					]
-				})
+				yield* finance.update.parties([
+					{ target: yield* t.target('parties', supplier201.id), set: { related_party: true } }
+				])
 			).of('parties');
 
 			const year = { from: PlainDate.make('2025-01-01'), to: PlainDate.make('2025-12-31') };
@@ -568,12 +561,12 @@ it.live(
 
 			// Role scoping: finance, manager, procurement can read; sales and logistics cannot
 			for (const allowed of [finance, manager, procurement]) {
-				const answer = yield* allowed.query({ source_purchase_orders: {} });
-				expect(answer.source_purchase_orders.rows.length).toBeGreaterThan(0);
+				const answer = yield* allowed.query.source_purchase_orders({ name: 'row' });
+				expect(answer.rows.length).toBeGreaterThan(0);
 			}
 			for (const denied of [sales, logistics]) {
 				expect(
-					Exit.isFailure(yield* Effect.exit(denied.query({ source_purchase_orders: {} })))
+					Exit.isFailure(yield* Effect.exit(denied.query.source_purchase_orders({ name: 'row' })))
 				).toBe(true);
 			}
 		})
@@ -588,11 +581,9 @@ it.live(
 			const purchase = yield* draft(t, 'purchasing', undefined, '2026-09-10');
 			yield* confirm(t, purchase.order);
 			committed(
-				yield* finance.act({
-					'parties.update': [
-						{ target: yield* t.target('parties', SUPPLIER), set: { related_party: true } }
-					]
-				})
+				yield* finance.update.parties([
+					{ target: yield* t.target('parties', SUPPLIER), set: { related_party: true } }
+				])
 			).of('parties');
 			const parent = yield* sourceOrder(t, purchase.order);
 			yield* sourceTransaction(t, purchase, parent, 'delivery', '6', {
@@ -806,14 +797,12 @@ it.live(
 			const finance = yield* t.as(t.member(['finance']));
 			const instance = fixtureId('sys_integration', 'kingdee');
 			const config = fixture.configuration();
-			yield* as.act({
-				'sys_integration.update': [
-					{
-						target: { id: instance },
-						set: { configuration: { ...config, purchaseListingAccount: config.writeAccount } }
-					}
-				]
-			});
+			yield* as.update.sys_integration([
+				{
+					target: { id: instance },
+					set: { configuration: { ...config, purchaseListingAccount: config.writeAccount } }
+				}
+			]);
 			// Initial read pulls all periods
 			yield* t.pull('source_purchase_orders');
 			expect(listingStatements).toHaveLength(1);

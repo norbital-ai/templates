@@ -29,7 +29,7 @@ export default model('fx_fixing', {
 		note: { kind: 'text', optional: true }
 	},
 	indexes: { by_date: { on: ['fixing_date'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			deal: {

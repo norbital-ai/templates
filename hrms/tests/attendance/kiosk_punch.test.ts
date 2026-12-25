@@ -14,10 +14,8 @@ import {
 	WORK,
 	pack,
 	packTerms,
-	query,
 	refusal,
 	stintOver,
-	storedQuery,
 	uuid,
 	workspace
 } from '../kit.js';
@@ -120,38 +118,41 @@ const punch = (caller: Caller) =>
 	caller.run('kiosk_punch', { employee: PERSON, entity: ENTITY }, Answer);
 /** The worker's roster days as stored: each day's shift and its clock, an interval as `[start, end]`. */
 const roster = (t: Kit) =>
-	storedQuery(t, {
-		roster_entry: {
+	t.stored_query
+		.roster_entry({
+			name: 'row',
 			where: { employment_id: { eq: idOf('employment', EMPLOYMENT) } },
-			fields: ['work_date', 'shift_definition_id', 'actual_worked_intervals'],
 			limit: 100
-		}
-	}).pipe(
-		Effect.map(({ roster_entry }) =>
-			Object.fromEntries(
-				roster_entry.rows.map((row) => [
-					row.work_date,
-					{
-						shift: row.shift_definition_id,
-						clock: (row.actual_worked_intervals ?? []).map(({ start, end }) => [start, end ?? null])
-					}
-				])
+		})
+		.pipe(
+			Effect.map((roster_entry) =>
+				Object.fromEntries(
+					roster_entry.rows.map((row) => [
+						row.work_date,
+						{
+							shift: row.shift_definition_id,
+							clock: (row.actual_worked_intervals ?? []).map(({ start, end }) => [
+								start,
+								end ?? null
+							])
+						}
+					])
+				)
 			)
-		)
-	);
+		);
 /** Each stint's open clock: the days the roster day of a clock still open counts for. */
 const openClocks = (t: Kit) =>
-	storedQuery(t, {
-		roster_entry: {
+	t.stored_query
+		.roster_entry({
+			name: 'row',
 			where: { open_clock: { is_null: false } },
-			fields: ['employment_id', 'open_clock'],
 			limit: 100
-		}
-	}).pipe(
-		Effect.map(({ roster_entry }) =>
-			Object.fromEntries(roster_entry.rows.map((row) => [row.employment_id, row.open_clock]))
-		)
-	);
+		})
+		.pipe(
+			Effect.map((roster_entry) =>
+				Object.fromEntries(roster_entry.rows.map((row) => [row.employment_id, row.open_clock]))
+			)
+		);
 const seeded = {
 	'2026-12-08': { shift: WORK, clock: [] },
 	'2026-12-09': { shift: REST, clock: [] },
@@ -322,12 +323,12 @@ describe('a kiosk punch', () => {
 	/** The names on a station's two lists, read fresh as a reloaded tablet reads them: its faces, its manual search. */
 	const lists = (t: Kit, kiosk: Caller) =>
 		Effect.all([
-			query(t, kiosk, stationFacesRead(ENTITY)),
-			query(t, kiosk, stationPeopleSearchRead(ENTITY, 'Worker'))
+			kiosk.query.employee_profile(stationFacesRead(ENTITY)),
+			kiosk.query.employee_profile(stationPeopleSearchRead(ENTITY, 'Worker'))
 		]).pipe(
 			Effect.map(([faces, found]) => ({
-				faces: faces.employee_profile.rows.map(({ name }) => name).toSorted(),
-				search: found.employee_profile.rows.map(({ name }) => name).toSorted()
+				faces: faces.rows.map(({ name }) => name).toSorted(),
+				search: found.rows.map(({ name }) => name).toSorted()
 			}))
 		);
 	const both = (...names: readonly string[]) => ({ faces: names, search: names });
@@ -342,15 +343,13 @@ describe('a kiosk punch', () => {
 			// Thursday night, the worker's last: they clock in, and HR keys Hidden's clock-in at the sister company
 			t.clock.set(kl('2026-12-10', '22:00'));
 			assert.equal((yield* punch(kiosk))['outcome'], 'clocked_in');
-			yield* (yield* t.as(t.admin)).act({
-				'roster_entry.create': [
-					{
-						employment_id: HIDDEN_STINT,
-						work_date: PlainDate.make('2026-12-10'),
-						actual_worked_intervals: [{ start: Instant.unsafe(kl('2026-12-10', '22:00')) }]
-					}
-				]
-			});
+			yield* (yield* t.as(t.admin)).create.roster_entry([
+				{
+					employment_id: HIDDEN_STINT,
+					work_date: PlainDate.make('2026-12-10'),
+					actual_worked_intervals: [{ start: Instant.unsafe(kl('2026-12-10', '22:00')) }]
+				}
+			]);
 			// the day's own write says how long its open clock counts: its date and the next
 			assert.deepEqual(yield* openClocks(t), {
 				[LATE_STINT]: { from: '2026-12-08', to: '2026-12-09' },
@@ -364,14 +363,12 @@ describe('a kiosk punch', () => {
 			t.clock.set(kl('2026-12-11', '06:05'));
 			assert.deepEqual(yield* lists(t, kiosk), both('Worker', 'Worker Stays'));
 			// a confidential company's person is on no list of any kiosk, open shift or not
-			for (const output of ['faces', 'kiosk'] as const) {
-				const readable = yield* query(t, kiosk, {
-					employee_profile: { output, fields: ['name'], limit: 100 }
-				});
+			for (const name of ['faces', 'kiosk'] as const) {
+				const readable = yield* kiosk.query.employee_profile({ name, limit: 100 });
 				assert.deepEqual(
-					readable.employee_profile.rows.map(({ name }) => name).toSorted(),
+					readable.rows.map((row) => row.name).toSorted(),
 					['Worker', 'Worker Stays'],
-					output
+					name
 				);
 			}
 			// the punch closes the shift begun on the last day, and with it the person leaves both lists

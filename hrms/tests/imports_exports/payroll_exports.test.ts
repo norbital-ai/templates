@@ -21,16 +21,7 @@ import { jsonObject } from '../../src/lib/foundation.ts';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
 import { termsChange } from '../../src/data/model/employee_profile/service/person.ts';
-import {
-	pack,
-	storedQuery,
-	storedReader,
-	workspace,
-	decimalNumber,
-	packTerms,
-	current,
-	TERMS
-} from '../kit.ts';
+import { pack, workspace, decimalNumber, packTerms, current, TERMS, storedReader } from '../kit.ts';
 import { closed, pay, run, settled } from '../pay_kit.ts';
 
 const terms = { ...packTerms(8000), job_title: 'Engineer', department: 'Operations' };
@@ -41,36 +32,15 @@ describe('the salary listing', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const draft = yield* run(t, '2026-02');
-			const { payroll_run, payslip, jurisdiction } = yield* storedQuery(t, {
-				payroll_run: {
-					fields: ['period', 'kind', 'entity_id', 'salary_coverage'],
-					limit: 10,
-					entity_id: { fields: ['name', 'settings_code'] }
+			const { payroll_run, payslip, jurisdiction } = yield* Effect.all(
+				{
+					payroll_run: t.stored_query.payroll_run({ name: 'report', limit: 10 }),
+					jurisdiction: t.stored_query.jurisdiction({ name: 'default', limit: 1000 }),
+					payslip: t.stored_query.payslip({ name: 'report', limit: 100 })
 				},
-				jurisdiction: { fields: ['code', 'currency'], limit: 1000 },
-				payslip: {
-					fields: [
-						'payroll_run_id',
-						'employee_id',
-						'employment_id',
-						'gross_earnings',
-						'net_pay',
-						'tax_withheld',
-						'employee_statutory',
-						'employer_cost',
-						'breakdown'
-					],
-					limit: 100,
-					employment_id: {
-						fields: ['employee_number', 'employee_id', 'service_started_on'],
-						employee_id: { fields: ['name', 'identity_number'] },
-						terms: { fields: ['effective_from', 'clears', 'job_title', 'department'] }
-					}
-				}
-			});
-			const { employment } = yield* storedQuery(t, {
-				employment: { fields: ['employee_id', 'effective_range'], limit: 100 }
-			});
+				{ concurrency: 'unbounded' }
+			);
+			const employment = yield* t.stored_query.employment({ name: 'row', limit: 100 });
 			const closes = new Map(
 				payroll_run.rows.map((run) => [run.id, String(run.salary_coverage.to ?? '')])
 			);
@@ -192,14 +162,12 @@ describe('the salary listing', () => {
 			const before = workbookOf(sheetsOf(yield* read())).getWorksheet('FEB 2026');
 			assert.ok(before);
 			yield* closed(t, draft);
-			yield* (yield* t.as(t.admin)).act({
-				'contract_terms.update': [
-					{
-						target: yield* current(t, 'contract_terms', idOf('contract_terms', TERMS)),
-						set: { rate: { unit: 'MONTHLY', amount: 9000 } }
-					}
-				]
-			});
+			yield* (yield* t.as(t.admin)).update.contract_terms([
+				{
+					target: yield* current(t.stored_query.contract_terms, idOf('contract_terms', TERMS)),
+					set: { rate: { unit: 'MONTHLY', amount: 9000 } }
+				}
+			]);
 			yield* settled(t);
 			const after = workbookOf(sheetsOf(yield* read())).getWorksheet('FEB 2026');
 			assert.ok(after);
@@ -232,7 +200,7 @@ describe('a run’s payments, as the bank files and the listing rows read them',
 				// a file holds no state: a draft's is its payslips as they stand
 				const drafted = yield* exportRows(storedReader(t), id);
 				yield* closed(t, draft);
-				const { payslip } = yield* storedQuery(t, { payslip: { limit: 10 } });
+				const payslip = yield* t.stored_query.payslip({ name: 'row', limit: 10 });
 				const [slip, ...more] = payslip.rows;
 				assert.ok(slip !== undefined);
 				assert.deepEqual(more, []);

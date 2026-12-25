@@ -19,7 +19,7 @@ export default model('products', {
 		by_category: { on: ['category', 'name'] },
 		find: { text: ['name', 'category', 'summary', 'fit_criteria'] }
 	},
-	outputs: { default: 'all' },
+	queries: { default: 'all' },
 	create: { fields: 'all' },
 	update: { fields: 'all' },
 	delete: {}

@@ -42,38 +42,25 @@
 	const read = $derived.by(() => {
 		const id = record?.id;
 		if (id === undefined) return null;
-		return ctx.query({
-			purchase_order: {
-				where: { id: { eq: id } },
-				fields: ['currency', 'supplier', 'is_cancelled', 'no_financing'],
-				lines: { fields: ['item', 'quantity', 'amount', 'invoiced_quantity'] },
-				invoices: {
-					fields: ['invoice_number', 'currency', 'amount', 'drawdown'],
-					lines: { fields: ['po_line', 'quantity', 'amount'] },
-					drawdown: { fields: ['supplier', 'amount', 'invoiced_amount'] }
-				},
-				financings: {
-					fields: ['drawdown'],
-					drawdown: { fields: ['bank_reference', 'product', 'status', 'lc_number', 'due_date'] }
-				},
-				limit: 1
-			}
+		return ctx.query.purchase_order({
+			name: 'default',
+			where: { id: { eq: id } },
+			limit: 1,
+			omit: ['documents']
 		});
 	});
-	const po = $derived(read?.current?.purchase_order.rows[0]);
+	const po = $derived(read?.current?.rows[0]);
 	const filed = $derived(
 		record === null
 			? null
-			: ctx.query({
-					po_document: {
-						where: { po: { eq: record.id } },
-						fields: ['kind', 'file', 'read_status', 'printed'],
-						order_by: { created_at: 'desc' },
-						limit: 50
-					}
+			: ctx.query.po_document({
+					name: 'row',
+					where: { po: { eq: record.id } },
+					order_by: { created_at: 'desc' },
+					limit: 50
 				})
 	);
-	const documents = $derived(filed?.current?.po_document.rows ?? []);
+	const documents = $derived(filed?.current?.rows ?? []);
 	/** The PO itself: the newest one filed is what the order was read from. */
 	const source = $derived(documents.find((one) => one.kind === 'purchase_order'));
 	const status = $derived(po === undefined ? null : poStatus(po));
@@ -83,7 +70,7 @@
 			: po.invoices.flatMap((inv) =>
 					invoiceFindings(
 						inv,
-						po,
+						{ ...po, supplier: po.supplier?.id ?? null },
 						inv.drawdown === null
 							? null
 							: {
@@ -193,11 +180,9 @@
 		{sections}
 		create={(start, files, opened) =>
 			start.run(
-				ctx.act({
-					'purchase_order.create': [
-						{ documents: files.map((file) => ({ kind: 'purchase_order', file })) }
-					]
-				}),
+				ctx.create.purchase_order([
+					{ documents: files.map((file) => ({ kind: 'purchase_order', file })) }
+				]),
 				{ then: opened }
 			)}
 	/>

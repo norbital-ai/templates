@@ -118,7 +118,7 @@ export default model('companies', {
 	},
 	indexes: { by_stage: { on: ['stage'] }, find: { text: ['name', 'uen', 'domain'] } },
 	// an owner shows by name, as every member reads the directory
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			owner: { fields: ['name'] },
@@ -127,6 +127,29 @@ export default model('companies', {
 				cohort: { fields: ['name', 'status'] },
 				contact: { fields: ['full_name'] }
 			}
+		},
+		// companies by name, as a message's customer is chosen
+		directory: { fields: ['name'] },
+		// a company in a list, or matched to a message or an import: without its research and profile
+		card: {
+			fields: ['name', 'company_key', 'domain', 'stage', 'owner', 'follow_up_days']
+		},
+		// what research and profile extraction start from: an edit elsewhere on the company never undoes a run
+		research: {
+			fields: [
+				'name',
+				'domain',
+				'website',
+				'address',
+				'industry',
+				'description',
+				'stage',
+				'owner',
+				'researched_at',
+				'preferences',
+				'manual_fields',
+				'profiled_at'
+			]
 		}
 	},
 	create: {
@@ -143,18 +166,16 @@ export default model('companies', {
 			}));
 			// a company already on file is named back to its writer (the constraints refuse a racing duplicate)
 			const domains = rows.flatMap((row) => (row.domain == null ? [] : [row.domain]));
-			const existing = (yield* ctx.query({
-				companies: {
-					where: {
-						or: [
-							{ company_key: { in: rows.map((row) => companyKey(row.name)) } },
-							...(domains.length > 0 ? [{ domain: { in: domains } }] : [])
-						]
-					},
-					fields: ['name', 'company_key', 'domain'],
-					limit: 1
-				}
-			})).companies.rows[0];
+			const existing = (yield* ctx.query.companies({
+				name: 'card',
+				where: {
+					or: [
+						{ company_key: { in: rows.map((row) => companyKey(row.name)) } },
+						...(domains.length > 0 ? [{ domain: { in: domains } }] : [])
+					]
+				},
+				limit: 1
+			})).rows[0];
 			if (existing === undefined) return rows;
 			const row = rows.findIndex(
 				(one) => companyKey(one.name) === existing.company_key || one.domain === existing.domain

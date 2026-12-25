@@ -237,7 +237,7 @@ accounting date. A credit note's goods are those of the invoice it corrects, and
 names. Where `deliveryCostAccount` names the same verified account, each delivery carries Kingdee's own cost
 (`ICStockBillEntry.FAmount`) and each invoice line that cost shared out by quantity; margin is in the cost's currency,
 converting a sale in another currency at the exchange rate on its Kingdee document. Sales reads its own lines through
-the `commercial` output, which leaves cost and margin out. A line Kingdee has not costed yet is left out of the margin,
+the `commercial` query, which leaves cost and margin out. A line Kingdee has not costed yet is left out of the margin,
 and counted.
 
 ### Stock availability

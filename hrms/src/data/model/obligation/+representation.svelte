@@ -33,8 +33,10 @@
 	const entityRead = $derived(
 		record === null
 			? null
-			: ctx.query({
-					entity: { where: { id: { eq: record.entity_id } }, fields: ['settings_code'], limit: 1 }
+			: ctx.query.entity({
+					name: 'self_service',
+					where: { id: { eq: record.entity_id } },
+					limit: 1
 				})
 	);
 	// a task of one run ends its key with that run, or with a payslip of it
@@ -42,21 +44,20 @@
 		const last = record?.occurrence_key.split(':').at(-1) ?? '';
 		if (record === null || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(last))
 			return null;
-		return ctx.query({
-			payroll_run: {
-				where: {
-					entity_id: { eq: record.entity_id },
-					or: [
-						{ id: { eq: idOf('payroll_run', last) } },
-						{ payslips: { some: { id: { eq: idOf('payslip', last) } } } }
-					]
-				},
-				fields: ['run_number', 'period'],
-				limit: 1
-			}
+		return ctx.query.payroll_run({
+			name: 'default',
+			where: {
+				entity_id: { eq: record.entity_id },
+				or: [
+					{ id: { eq: idOf('payroll_run', last) } },
+					{ payslips: { some: { id: { eq: idOf('payslip', last) } } } }
+				]
+			},
+			omit: ['entity_id', 'pay_group_id', 'payslips'],
+			limit: 1
 		});
 	});
-	const run = $derived(runRead?.current?.payroll_run.rows[0]);
+	const run = $derived(runRead?.current?.rows[0]);
 	const cases = $derived(record?.cases ?? []);
 	const people = $derived.by(() => {
 		const ids = idsOf(
@@ -64,34 +65,28 @@
 			cases.flatMap((c) => (c.employee_id ? [c.employee_id] : []))
 		);
 		if (!ids.length) return null;
-		return ctx.query({
-			employee_profile: {
-				where: {
-					or: Array.from({ length: Math.ceil(ids.length / 1000) }, (_, i) => ({
-						id: { in: ids.slice(i * 1000, (i + 1) * 1000) }
-					}))
-				},
-				fields: ['name'],
-				limit: 10000
-			}
+		return ctx.query.employee_profile({
+			name: 'named',
+			where: {
+				or: Array.from({ length: Math.ceil(ids.length / 1000) }, (_, i) => ({
+					id: { in: ids.slice(i * 1000, (i + 1) * 1000) }
+				}))
+			},
+			limit: 10000
 		});
 	});
-	const names = $derived(
-		new Map<string, string>(people?.current?.employee_profile.rows.map((r) => [r.id, r.name]))
-	);
+	const names = $derived(new Map<string, string>(people?.current?.rows.map((r) => [r.id, r.name])));
 	const employeeRead = $derived(
 		record === null || record.employee_id === null
 			? null
-			: ctx.query({
-					employee_profile: {
-						where: { id: { eq: record.employee_id } },
-						fields: ['name'],
-						limit: 1
-					}
+			: ctx.query.employee_profile({
+					name: 'named',
+					where: { id: { eq: record.employee_id } },
+					limit: 1
 				})
 	);
-	const employeeName = $derived(employeeRead?.current?.employee_profile.rows[0]?.name ?? null);
-	const jurisdictionCode = $derived(entityRead?.current?.entity.rows[0]?.settings_code ?? null);
+	const employeeName = $derived(employeeRead?.current?.rows[0]?.name ?? null);
+	const jurisdictionCode = $derived(entityRead?.current?.rows[0]?.settings_code ?? null);
 	const laws = pageLaws(ctx, () => (jurisdictionCode === null ? [] : [jurisdictionCode]));
 	const law = $derived(
 		laws.on(
@@ -150,7 +145,7 @@
 			() => {
 				if (record === null) return;
 				const target = { id: record.id, revision: record.revision };
-				done.run(ctx.act({ 'obligation.update': [{ target, set: { state: 'FULFILLED' } }] }));
+				done.run(ctx.update.obligation([{ target, set: { state: 'FULFILLED' } }]));
 			}
 		);
 	const REFERENCES_KIND: Kind = { kind: 'custom', of: 'references' };

@@ -64,27 +64,17 @@
 	const past = $derived(
 		pastWhere === null
 			? null
-			: ctx.query({
-					appointments: {
-						where: pastWhere,
-						fields: [
-							'number',
-							'slot',
-							'skill',
-							'status',
-							'completed_at',
-							'completion_notes',
-							'late_cancellation'
-						],
-						order_by: { number: 'desc' },
-						limit: 100,
-						provider: { fields: ['name'] }
-					}
+			: ctx.query.appointments({
+					name: 'default',
+					where: pastWhere,
+					order_by: { number: 'desc' },
+					limit: 100,
+					omit: ['unavailable_provider', 'booking', 'proposed_provider']
 				})
 	);
 
 	const historyEntries = $derived<TimelineEntry[]>(
-		(past?.current?.appointments.rows ?? []).map((a) => ({
+		(past?.current?.rows ?? []).map((a) => ({
 			key: a.id,
 			icon: a.status === 'completed' ? 'lucide:check-circle-2' : 'lucide:x-circle',
 			tone: a.status === 'completed' ? 'success' : 'danger',
@@ -120,10 +110,14 @@
 	const tally = $derived(
 		pastWhere === null
 			? null
-			: ctx.query({ appointments: { where: pastWhere, aggregate: { by: 'status', count: true } } })
+			: ctx.query.appointments({
+					name: 'default',
+					where: pastWhere,
+					aggregate: { by: 'status', count: true }
+				})
 	);
 	const countOf = (status: 'completed' | 'cancelled') =>
-		tally?.current?.appointments.rows.find((row) => row.key.status === status)?.count ?? 0;
+		tally?.current?.rows.find((row) => row.key.status === status)?.count ?? 0;
 	const completedCount = $derived(countOf('completed'));
 	const cancelledCount = $derived(countOf('cancelled'));
 

@@ -1,4 +1,4 @@
-import { automation, type ActInput, type Id } from '@norbital-ai/fuselage';
+import { automation, type WriteInput, type Id } from '@norbital-ai/fuselage';
 import { Effect, Result } from 'effect';
 import { CITE, PRINTED, blank, documentSource } from '../lib/documents.js';
 
@@ -43,29 +43,20 @@ export default automation({
 	input: { po: { kind: 'ref', to: 'purchase_order', many: true } },
 	policies: ['purchase_orders'],
 	run: function* ({ po }, ctx) {
-		const { purchase_order, po_document } = yield* ctx.query({
-			purchase_order: {
-				where: { id: { in: po } },
-				fields: [
-					'revision',
-					'po_number',
-					'po_date',
-					'supplier',
-					'salesperson',
-					'currency',
-					'ship_to_country',
-					'notes',
-					'created_by',
-					'invoice_count'
-				],
-				lines: { fields: ['item'] }
+		const { purchase_order, po_document } = yield* Effect.all(
+			{
+				purchase_order: ctx.query.purchase_order({
+					name: 'reading',
+					where: { id: { in: po } }
+				}),
+				po_document: ctx.query.po_document({
+					name: 'row',
+					where: { po: { in: po }, kind: { eq: 'purchase_order' } },
+					order_by: { created_at: 'desc' }
+				})
 			},
-			po_document: {
-				where: { po: { in: po }, kind: { eq: 'purchase_order' } },
-				fields: ['revision', 'po', 'file', 'read_status'],
-				order_by: { created_at: 'desc' }
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		// a person's start reaches only the orders they may change themselves, as purchasing's policy has it
 		if (ctx.trigger.kind === 'person') {
 			const starter = ctx.starter;
@@ -78,7 +69,7 @@ export default automation({
 			}
 		}
 		const readings = [];
-		const read_documents: Extract<ActInput<'po_document.update'>, readonly unknown[]>[number][] =
+		const read_documents: Extract<WriteInput<'po_document.update'>, readonly unknown[]>[number][] =
 			[];
 		const failures = [];
 		const newest = purchase_order.rows.flatMap((order) => {
@@ -90,12 +81,12 @@ export default automation({
 		const waiting =
 			failed.length === 0
 				? []
-				: (yield* ctx.act({
-						'po_document.update': failed.map(({ document }) => ({
+				: (yield* ctx.update.po_document(
+						failed.map(({ document }) => ({
 							target: document,
 							set: { read_status: 'uploaded' as const }
 						}))
-					})).records;
+					)).records;
 		for (const { order, document } of newest) {
 			const target = {
 				id: document.id,
@@ -139,8 +130,8 @@ export default automation({
 		const partners =
 			wanted.size === 0
 				? none
-				: yield* ctx.query(
-						{ business_partner: { fields: ['name', 'aliases'], limit: 1000 } },
+				: yield* ctx.query.business_partner(
+						{ name: 'row', limit: 1000 },
 						function* (rows, { acc }) {
 							const found = { ...acc };
 							for (const p of rows)
@@ -160,13 +151,11 @@ export default automation({
 		const takenNumbers = new Set(
 			candidatePoNumbers.length === 0
 				? []
-				: (yield* ctx.query({
-						purchase_order: {
-							where: { po_number: { in: candidatePoNumbers } },
-							fields: ['po_number'],
-							limit: candidatePoNumbers.length
-						}
-					})).purchase_order.rows.flatMap((row) => (row.po_number === null ? [] : [row.po_number]))
+				: (yield* ctx.query.purchase_order({
+						name: 'row',
+						where: { po_number: { in: candidatePoNumbers } },
+						limit: candidatePoNumbers.length
+					})).rows.flatMap((row) => (row.po_number === null ? [] : [row.po_number]))
 		);
 		const updates = readings.map(({ order, read }) => {
 			const canClaim =
@@ -187,10 +176,10 @@ export default automation({
 				}
 			};
 		});
-		yield* ctx.act({
-			'po_document.update': read_documents,
-			...(updates.length === 0 ? {} : { 'purchase_order.update': updates })
-		});
+		yield* ctx.transaction([
+			ctx.update.po_document(read_documents),
+			...(updates.length === 0 ? [] : [ctx.update.purchase_order(updates)])
+		]);
 		if (failures[0] !== undefined) return yield* Effect.fail(failures[0]);
 	}
 });

@@ -20,20 +20,28 @@ export default sync('calendar_entries', 'google_calendar', {
 		// a quiet calendar reads nothing, so the database stays asleep
 		if (items.length === 0) return { rows: [] };
 		const calendar_id = partition;
-		const { sys_integration, calendar_entries: cancelled } = yield* ctx.query({
-			sys_integration: { where: { id: { eq: instance } }, fields: ['owner'], limit: 1 },
-			// a cancellation only marks an entry HQ holds: an event it never saw stays unknown
-			calendar_entries: {
-				where: {
-					account: { eq: instance },
-					calendar_id: { eq: calendar_id },
-					external_id: {
-						in: items.flatMap((event) => (event.status === 'cancelled' ? [event.id] : []))
+		const { sys_integration, calendar_entries: cancelled } = yield* Effect.all(
+			{
+				sys_integration: ctx.query.sys_integration({
+					name: 'default',
+					where: { id: { eq: instance } },
+					limit: 1,
+					omit: ['status']
+				}),
+				// a cancellation only marks an entry HQ holds: an event it never saw stays unknown
+				calendar_entries: ctx.query.calendar_entries({
+					name: 'default',
+					where: {
+						account: { eq: instance },
+						calendar_id: { eq: calendar_id },
+						external_id: {
+							in: items.flatMap((event) => (event.status === 'cancelled' ? [event.id] : []))
+						}
 					}
-				},
-				fields: ['external_id']
-			}
-		});
+				})
+			},
+			{ concurrency: 'unbounded' }
+		);
 		// a member's own account (one per member): its owner is whose calendar this is
 		const source_user = sys_integration.rows[0]?.owner;
 		if (source_user == null) return yield* ctx.refuse('errors.calendar_not_personal');

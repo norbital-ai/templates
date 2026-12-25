@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
 export default model('tax_certificate', {
 	description: 'models.tax_certificate.description',
@@ -9,7 +10,7 @@ export default model('tax_certificate', {
 		certificate: { kind: 'file', accept: ['application/pdf'], max: '20MiB' }
 	},
 	constraints: { one_copy: { unique: ['filing_id', 'employee_id'] } },
-	outputs: {
+	queries: {
 		default: { fields: 'all' },
 		personal: { fields: ['certificate'], filing_id: { fields: ['year', 'version'] } }
 	},
@@ -18,34 +19,34 @@ export default model('tax_certificate', {
 		transform: function* (changes, ctx) {
 			const sets = changes.map((c) => c.set);
 			const ids = sets.map((r) => r.employee_id);
-			const { tax_filing, payroll_run, entity } = yield* ctx.query({
-				tax_filing: {
-					where: { id: { in: sets.map((r) => r.filing_id) } },
-					fields: ['entity_id', 'partner_id', 'year', 'version'],
-					limit: 10000
+			const { tax_filing, payroll_run, entity } = yield* Effect.all(
+				{
+					tax_filing: ctx.query.tax_filing({
+						name: 'default',
+						where: { id: { in: sets.map((r) => r.filing_id) } },
+						limit: 10000
+					}),
+					entity: ctx.query.entity({
+						name: 'self_service',
+						where: { id: { in: sets.map((r) => r.entity_id) } },
+						limit: 10000
+					}),
+					payroll_run: ctx.query.payroll_run({
+						name: 'paid',
+						where: {
+							entity_id: { in: sets.map((r) => r.entity_id) },
+							state: { eq: 'CLOSED' },
+							payslips: { some: { employee_id: { in: ids } } }
+						},
+						limit: 10000
+					})
 				},
-				entity: {
-					where: { id: { in: sets.map((r) => r.entity_id) } },
-					fields: ['settings_code'],
-					limit: 10000
-				},
-				payroll_run: {
-					where: {
-						entity_id: { in: sets.map((r) => r.entity_id) },
-						state: { eq: 'CLOSED' },
-						payslips: { some: { employee_id: { in: ids } } }
-					},
-					fields: ['entity_id', 'pay_date', 'period'],
-					payslips: { where: { employee_id: { in: ids } }, fields: ['employee_id'] },
-					limit: 10000
-				}
-			});
-			const { tax_filing: all } = yield* ctx.query({
-				tax_filing: {
-					where: { entity_id: { in: tax_filing.rows.map((f) => f.entity_id) } },
-					fields: ['entity_id', 'year', 'version'],
-					limit: 10000
-				}
+				{ concurrency: 'unbounded' }
+			);
+			const all = yield* ctx.query.tax_filing({
+				name: 'default',
+				where: { entity_id: { in: tax_filing.rows.map((f) => f.entity_id) } },
+				limit: 10000
 			});
 			for (const [row, r] of sets.entries()) {
 				const period = entity.rows.find((e) => e.id === r.entity_id)?.settings_code === 'SG';

@@ -31,38 +31,33 @@
 		on_open: (photo: { name: string; url: string }) => void;
 	} = $props();
 	const t = ctx.t;
-	/** A contractor reads the `contractor` outputs: messages without their provenance, members by name only. */
-	const contractor = ctx.catalog?.['communication_logs']?.output === 'contractor';
+	/** A contractor reads the `contractor` queries: messages without their provenance, members by name only. */
+	const contractor = ctx.catalog?.['communication_logs']?.query === 'contractor';
 	const traceable = $derived(
 		contractor
 			? null
-			: ctx.query({
-					communication_logs: {
-						where: { job_assignment_id: { eq: job } },
-						fields: ['message', 'sent_at', 'sender', 'source_message_id'],
-						order_by: 'sent_at',
-						limit: 250
-					}
+			: ctx.query.communication_logs({
+					name: 'row',
+					where: { job_assignment_id: { eq: job } },
+					order_by: 'sent_at',
+					limit: 250
 				})
 	);
 	const untraceable = $derived(
 		contractor
-			? ctx.query({
-					communication_logs: {
-						output: 'contractor',
-						where: { job_assignment_id: { eq: job } },
-						fields: ['message', 'sent_at', 'sender'],
-						order_by: 'sent_at',
-						limit: 250
-					}
+			? ctx.query.communication_logs({
+					name: 'contractor',
+					where: { job_assignment_id: { eq: job } },
+					order_by: 'sent_at',
+					limit: 250
 				})
 			: null
 	);
 	const logs = $derived({
 		error: traceable?.error ?? untraceable?.error,
 		rows: [
-			...(traceable?.current?.communication_logs.rows ?? []),
-			...(untraceable?.current?.communication_logs.rows ?? []).map((m) => ({
+			...(traceable?.current?.rows ?? []),
+			...(untraceable?.current?.rows ?? []).map((m) => ({
 				...m,
 				source_message_id: null
 			}))
@@ -70,29 +65,24 @@
 	});
 	/** A contractor's output omits forensic flags; query their named output explicitly. */
 	const locale = ctx.locale;
-	const photoContractor = ctx.catalog?.['photo_evidence']?.output === 'contractor';
+	const photoContractor = ctx.catalog?.['photo_evidence']?.query === 'contractor';
 	const traced = $derived(
 		photoContractor
 			? null
-			: ctx.query({
-					photo_evidence: {
-						where: { job_assignment_id: { eq: job } },
-						fields: ['photo', 'created_at', 'source', 'flags'],
-						order_by: 'created_at',
-						limit: 250
-					}
+			: ctx.query.photo_evidence({
+					name: 'evidence',
+					where: { job_assignment_id: { eq: job } },
+					order_by: 'created_at',
+					limit: 250
 				})
 	);
 	const untraced = $derived(
 		photoContractor
-			? ctx.query({
-					photo_evidence: {
-						output: 'contractor',
-						where: { job_assignment_id: { eq: job } },
-						fields: ['photo', 'created_at', 'source'],
-						order_by: 'created_at',
-						limit: 250
-					}
+			? ctx.query.photo_evidence({
+					name: 'contractor',
+					where: { job_assignment_id: { eq: job } },
+					order_by: 'created_at',
+					limit: 250
 				})
 			: null
 	);
@@ -100,10 +90,10 @@
 	const senders = $derived(
 		memberKeys([
 			...logs.rows.map((m) => m.sender),
-			...(traced?.current?.photo_evidence.rows ?? []).flatMap((row) =>
+			...(traced?.current?.rows ?? []).flatMap((row) =>
 				row.source.kind === 'message' ? [row.source.sender_id] : []
 			),
-			...(untraced?.current?.photo_evidence.rows ?? []).flatMap((row) =>
+			...(untraced?.current?.rows ?? []).flatMap((row) =>
 				row.source.kind === 'message' ? [row.source.sender_id] : []
 			)
 		])
@@ -112,37 +102,37 @@
 	const staff = $derived(
 		contractor || senders === null
 			? null
-			: ctx.query({
-					sys_user: { where: senders.where, fields: ['name', 'email', 'phone'], limit: 1000 }
+			: ctx.query.sys_user({
+					name: 'default',
+					where: senders.where,
+					omit: ['telegram', 'slack', 'discord', 'preferences'],
+					limit: 1000
 				})
 	);
 	const directory = $derived(
 		!contractor || senders === null
 			? null
-			: ctx.query({
-					sys_user: {
-						output: 'directory',
-						where: { id: { in: senders.ids } },
-						fields: ['name'],
-						limit: 1000
-					}
+			: ctx.query.sys_user({
+					name: 'directory',
+					where: { id: { in: senders.ids } },
+					limit: 1000
 				})
 	);
 	const members = $derived([
-		...(staff?.current?.sys_user.rows ?? []),
-		...(directory?.current?.sys_user.rows ?? []).map((m) => ({ ...m, email: null, phone: null }))
+		...(staff?.current?.rows ?? []),
+		...(directory?.current?.rows ?? []).map((m) => ({ ...m, email: null, phone: null }))
 	]);
 	const nameOf = (sender: string) => senderName(sender, members) ?? '—';
 	const zonedOf = (instant: string) =>
 		Option.getOrUndefined(DateTime.makeZoned(instant, { timeZone: ctx.tz }));
 	const photos = $derived<Photo[]>(
 		[
-			...(traced?.current?.photo_evidence.rows ?? []).map((row) => ({
+			...(traced?.current?.rows ?? []).map((row) => ({
 				row,
 				source: row.source,
 				flags: [...row.flags]
 			})),
-			...(untraced?.current?.photo_evidence.rows ?? []).map((row) => ({
+			...(untraced?.current?.rows ?? []).map((row) => ({
 				row,
 				source: row.source,
 				flags: []

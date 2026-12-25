@@ -149,7 +149,7 @@ Providers get their own alert, in the app and on WhatsApp, when an upcoming appo
 | `provider_shift`      | Confirm and decline shift    | Set the shift check, after the automation checks the appointments belong to the person who started it                                         |
 | `notice_mail`         | The email sync               | Record delivery on a notice                                                                                                                   |
 
-Each audience reads a named output of a model (`customer`, `provider`, `portal`), so private fields never reach it.
+Each audience reads a named query of a model (`customer`, `provider`, `portal`), so private fields never reach it.
 Operations cannot delete bookings, appointments or providers: they are cancelled or deactivated, and the history stays.
 Request rates per policy are in `src/+workspace.ts`.
 

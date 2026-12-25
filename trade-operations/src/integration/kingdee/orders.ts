@@ -117,20 +117,26 @@ const sameLine = (line: Terms, entry: KingdeeLine, inclusive: boolean) =>
 	);
 /** When an order of this ledger last changed here: an approval's decision changes what it held. */
 const decidedAt = (ctx: OrderSourceContext, instance: InstanceId<'kingdee'>) =>
-	ctx
-		.query({
-			orders: { where: { ledger: { eq: instance } }, aggregate: { max: ['updated_at'] } },
-			order_lines: {
+	Effect.all(
+		{
+			orders: ctx.query.orders({
+				name: 'default',
+				where: { ledger: { eq: instance } },
+				aggregate: { max: ['updated_at'] }
+			}),
+			order_lines: ctx.query.order_lines({
+				name: 'default',
 				where: { order: { is: { ledger: { eq: instance } } } },
 				aggregate: { max: ['updated_at'] }
-			}
-		})
-		.pipe(
-			Effect.map(({ orders, order_lines }) => [
-				orders.max?.updated_at ?? null,
-				order_lines.max?.updated_at ?? null
-			])
-		);
+			})
+		},
+		{ concurrency: 'unbounded' }
+	).pipe(
+		Effect.map(({ orders, order_lines }) => [
+			orders.max?.updated_at ?? null,
+			order_lines.max?.updated_at ?? null
+		])
+	);
 /** The state of a record's last write that Kingdee has yet to take, or refused. */
 type Unsettled = 'pending' | 'failed';
 /** The records whose last write stands so: found by a filter, since a delivery moves no row a read could notice. */
@@ -149,38 +155,37 @@ const unsettledGroups = Effect.fnUntraced(function* (
 		Row<'order_groups'>,
 		'id' | 'order' | 'revision' | 'estimated_delivery_date' | 'source_key'
 	> & { readonly write: Unsettled; readonly entries: Set<string> })[] = [];
-	yield* ctx.query(
+	yield* ctx.query.order_groups(
 		{
-			order_groups: {
-				where: {
-					order: { is: { ledger: { eq: instance }, archived: { eq: false } } },
-					...whoseWrite(['pending', 'failed'])
-				},
-				fields: ['order', 'revision', 'estimated_delivery_date', 'source_key'],
-				limit: 1000
-			}
+			name: 'default',
+			omit: ['lines'],
+			where: {
+				order: { is: { ledger: { eq: instance }, archived: { eq: false } } },
+				...whoseWrite(['pending', 'failed'])
+			},
+			limit: 1000
 		},
 		function* (batch) {
-			for (const group of batch)
-				groups.push({
-					...group,
-					write: group.$sync?.kingdee?.status === 'failed' ? 'failed' : 'pending',
-					entries: new Set()
-				});
+			for (const { order, ...group } of batch)
+				if (order)
+					groups.push({
+						...group,
+						order: order.id,
+						write: group.$sync?.kingdee?.status === 'failed' ? 'failed' : 'pending',
+						entries: new Set()
+					});
 		}
 	);
 	const byId = new Map(groups.map((group) => [group.id, group]));
 	if (groups.length > 0)
-		yield* ctx.query(
+		yield* ctx.query.order_lines(
 			{
-				order_lines: {
-					where: {
-						or: inChunks([...byId.keys()]).map((ids) => ({ group: { in: ids } })),
-						source_entry_id: { is_null: false }
-					},
-					fields: ['group', 'source_entry_id'],
-					limit: 1000
-				}
+				name: 'row',
+				where: {
+					or: inChunks([...byId.keys()]).map((ids) => ({ group: { in: ids } })),
+					source_entry_id: { is_null: false }
+				},
+				limit: 1000
 			},
 			function* (batch) {
 				for (const { group, source_entry_id } of batch)
@@ -271,31 +276,36 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 		parties: partyCount,
 		settlements: settlementCount,
 		user_profiles
-	} = yield* ctx.query({
-		orders: {
-			where: {
-				ledger: { eq: instance },
-				direction: { in: [...directions] },
-				linked: { eq: false },
-				source_order_key: { is_null: false }
-			},
-			fields: ['source_order_key'],
-			limit: STAGED
+	} = yield* Effect.all(
+		{
+			orders: ctx.query.orders({
+				name: 'row',
+				where: {
+					ledger: { eq: instance },
+					direction: { in: [...directions] },
+					linked: { eq: false },
+					source_order_key: { is_null: false }
+				},
+				limit: STAGED
+			}),
+			parties: ctx.query.parties({
+				name: 'default',
+				where: { source: { eq: instance }, active: { eq: true } },
+				aggregate: { count: true }
+			}),
+			settlements: ctx.query.settlements({
+				name: 'default',
+				where: { source: { eq: instance } },
+				aggregate: { count: true }
+			}),
+			user_profiles: ctx.query.user_profiles({
+				name: 'row',
+				where: { kingdee_employee_id: { is_null: false } },
+				limit: 10_000
+			})
 		},
-		parties: {
-			where: { source: { eq: instance }, active: { eq: true } },
-			aggregate: { count: true }
-		},
-		settlements: {
-			where: { source: { eq: instance } },
-			aggregate: { count: true }
-		},
-		user_profiles: {
-			where: { kingdee_employee_id: { is_null: false } },
-			fields: ['user_id', 'kingdee_employee_id'],
-			limit: 10_000
-		}
-	});
+		{ concurrency: 'unbounded' }
+	);
 	const staged = new Map(
 		drafts.rows.flatMap((row) => {
 			const uuid = importedOrderIdentity(row.source_order_key ?? '')?.uuid;
@@ -306,13 +316,11 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	// change, even if an earlier import succeeded via the default owner. Keep the source bookmark.
 	const profiled = user_profiles.rows.map((profile) => profile.user_id);
 	const activeUsers = profiled.length
-		? (yield* ctx.query({
-				sys_user: {
-					where: { active: { eq: true }, id: { in: profiled } },
-					fields: ['id', 'name'],
-					limit: profiled.length
-				}
-			})).sys_user.rows
+		? (yield* ctx.query.sys_user({
+				name: 'default',
+				where: { active: { eq: true }, id: { in: profiled } },
+				limit: profiled.length
+			})).rows
 		: [];
 	const active = new Set(activeUsers.map((user) => user.id));
 	const ownerNameById = new Map(activeUsers.map((user) => [user.id, user.name]));
@@ -351,8 +359,10 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 	) {
 		return { rows: [], ...(yield* close([], window.drafts)) };
 	}
-	const { settlements } = yield* ctx.query({
-		settlements: { where: { source: { eq: instance } }, fields: ['code'], limit: 10_000 }
+	const settlements = yield* ctx.query.settlements({
+		name: 'default',
+		where: { source: { eq: instance } },
+		limit: 10_000
 	});
 	const target = kingdeeWriteTarget(ctx.configuration);
 	const sentinelDeletedFids = new Set<string>();
@@ -557,17 +567,15 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 		)
 	];
 	const partyRows = (yield* Effect.forEach(inChunks(referencedPartyCodes), (codes) =>
-		ctx.query({
-			parties: {
-				where: {
-					source: { eq: instance },
-					external_code: { in: codes }
-				},
-				fields: ['external_code', 'name', 'kind'],
-				limit: codes.length
-			}
+		ctx.query.parties({
+			name: 'default',
+			where: {
+				source: { eq: instance },
+				external_code: { in: codes }
+			},
+			limit: codes.length
 		})
-	)).flatMap(({ parties }) => parties.rows);
+	)).flatMap(({ rows }) => rows);
 	// a customer for an SO, a supplier for a PO
 	const counterparty = (direction: Direction, code: string) =>
 		partyRows.find(
@@ -881,24 +889,23 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 		Pick<Row<'order_groups'>, 'estimated_delivery_date' | 'source_key'>[]
 	>();
 	if (window.first && !initialSweep)
-		yield* ctx.query(
+		yield* ctx.query.order_groups(
 			{
-				order_groups: {
-					where: {
-						// only an order still open has its lines moved between batches
-						order: {
-							is: { ledger: { eq: instance }, linked: { eq: true }, active: { eq: true } }
-						},
-						lines: { none: {} },
-						created_by: { is_null: true }
+				name: 'default',
+				omit: ['lines'],
+				where: {
+					// only an order still open has its lines moved between batches
+					order: {
+						is: { ledger: { eq: instance }, linked: { eq: true }, active: { eq: true } }
 					},
-					fields: ['order', 'estimated_delivery_date', 'source_key'],
-					limit: 1000
-				}
+					lines: { none: {} },
+					created_by: { is_null: true }
+				},
+				limit: 1000
 			},
 			function* (batch) {
-				for (const group of batch)
-					vacated.set(group.order, [...(vacated.get(group.order) ?? []), group]);
+				for (const { order, ...group } of batch)
+					if (order) vacated.set(order.id, [...(vacated.get(order.id) ?? []), group]);
 			}
 		);
 	const outdated =
@@ -958,13 +965,11 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 		Pick<Row<'order_groups'>, 'id' | 'estimated_delivery_date' | 'source_key'>[]
 	>();
 	if (anchorBatch.length > 0)
-		yield* ctx.query(
+		yield* ctx.query.order_groups(
 			{
-				order_groups: {
-					where: { order: { in: anchorBatch.map(({ anchor }) => anchor.order) } },
-					fields: ['order', 'estimated_delivery_date', 'source_key'],
-					limit: 1000
-				}
+				name: 'row',
+				where: { order: { in: anchorBatch.map(({ anchor }) => anchor.order) } },
+				limit: 1000
 			},
 			function* (batch) {
 				for (const group of batch)
@@ -1085,13 +1090,21 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 	});
 	if (unchanged && window.quiet) return quietOwnedPage(cursor);
 	const edited = yield* unsettledGroups(ctx, instance);
-	const { products: productCount, packagings } = yield* ctx.query({
-		products: {
-			where: { source: { eq: instance } },
-			aggregate: { count: true }
+	const { products: productCount, packagings } = yield* Effect.all(
+		{
+			products: ctx.query.products({
+				name: 'default',
+				where: { source: { eq: instance } },
+				aggregate: { count: true }
+			}),
+			packagings: ctx.query.packagings({
+				name: 'default',
+				where: { source: { eq: instance } },
+				limit: 1000
+			})
 		},
-		packagings: { where: { source: { eq: instance } }, fields: ['external_code'], limit: 1000 }
-	});
+		{ concurrency: 'unbounded' }
+	);
 	const packagingByCode = new Map(packagings.rows.map((row) => [row.external_code, row.id]));
 	// a waiting order waits on an item or its packaging arriving, an approval's decision, or a batch's date being sent
 	const { retry, close } = window.with(
@@ -1121,43 +1134,40 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 	// batch Kingdee refused, or one still in the currency its order left, is read again
 	const behind = new Set(edited.flatMap(({ order, write }) => (write === 'failed' ? [order] : [])));
 	if (window.first && !initialSweep) {
-		yield* ctx.query(
+		yield* ctx.query.order_lines(
 			{
-				order_lines: {
-					where: {
-						order: {
-							is: {
-								ledger: { eq: instance },
-								direction: { in: [...directions] },
-								archived: { eq: false }
-							}
-						},
-						...whoseWrite(['failed'])
-					},
-					fields: ['order'],
-					limit: 1000
-				}
-			},
-			function* (batch) {
-				for (const { order } of batch) behind.add(order);
-			}
-		);
-		yield* ctx.query(
-			{
-				order_lines: {
-					where: {
-						order: {
-							is: {
-								ledger: { eq: instance },
-								direction: { in: [...directions] },
-								active: { eq: true }
-							}
+				name: 'default',
+				omit: ['product', 'group'],
+				where: {
+					order: {
+						is: {
+							ledger: { eq: instance },
+							direction: { in: [...directions] },
+							archived: { eq: false }
 						}
 					},
-					fields: ['currency'],
-					order: { fields: ['currency'] },
-					limit: 1000
-				}
+					...whoseWrite(['failed'])
+				},
+				limit: 1000
+			},
+			function* (batch) {
+				for (const { order } of batch) if (order) behind.add(order.id);
+			}
+		);
+		yield* ctx.query.order_lines(
+			{
+				name: 'default',
+				where: {
+					order: {
+						is: {
+							ledger: { eq: instance },
+							direction: { in: [...directions] },
+							active: { eq: true }
+						}
+					}
+				},
+				limit: 1000,
+				omit: ['product', 'group']
 			},
 			function* (batch) {
 				for (const { order, currency } of batch)
@@ -1257,13 +1267,11 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 	// the orders their approvers hold, whole or by a line: nobody writes them until it is decided
 	const heldOrders = new Set(ownedOrders.filter((order) => order.held).map((order) => order.id));
 	if (batchIds.length > 0) {
-		yield* ctx.query(
+		yield* ctx.query.order_groups(
 			{
-				order_groups: {
-					where: { order: { in: batchIds } },
-					fields: ['order', 'estimated_delivery_date'],
-					limit: 1000
-				}
+				name: 'row',
+				where: { order: { in: batchIds } },
+				limit: 1000
 			},
 			function* (batch) {
 				for (const g of batch) {
@@ -1271,28 +1279,11 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 				}
 			}
 		);
-		yield* ctx.query(
+		yield* ctx.query.order_lines(
 			{
-				order_lines: {
-					where: { order: { in: batchIds } },
-					fields: [
-						'order',
-						'group',
-						'revision',
-						'line_key',
-						'source_entry_id',
-						'product',
-						'quantity',
-						'product_code',
-						'product_name',
-						'product_spec',
-						'unit_price',
-						'discount_pct',
-						'floor_net',
-						'floor_on'
-					],
-					limit: 1000
-				}
+				name: 'row',
+				where: { order: { in: batchIds } },
+				limit: 1000
 			},
 			function* (batch) {
 				for (const line of batch) {
@@ -1332,15 +1323,13 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 	];
 	const productByCode = new Map(
 		(yield* Effect.forEach(inChunks(items), (codes) =>
-			ctx.query({
-				products: {
-					where: { source: { eq: instance }, external_code: { in: codes } },
-					fields: ['external_code', 'name', 'spec', 'unit'],
-					limit: codes.length
-				}
+			ctx.query.products({
+				name: 'row',
+				where: { source: { eq: instance }, external_code: { in: codes } },
+				limit: codes.length
 			})
 		))
-			.flatMap(({ products }) => products.rows)
+			.flatMap(({ rows }) => rows)
 			.map((product) => [product.external_code, product] as const)
 	);
 	for (const { direction, order: ownedId, reference, source } of sources) {
@@ -1520,37 +1509,27 @@ export const orderWriter = Effect.fnUntraced(function* (
 	const regrouped = (line: string) => edits.get(line)?.includes('group') === true;
 	// a line carries where its own write stands, which only a root read answers
 	const batch = yield* Effect.forEach(inChunks([...new Set(ids)]), (chunk) =>
-		ctx.query({
-			orders: {
-				where: { id: { in: chunk } },
-				fields: [
-					'number',
-					'owner',
-					'logistics_handler',
-					'direction',
-					'linked',
-					'ledger',
-					'source_order_key',
-					'write_target',
-					'kingdee',
-					'currency',
-					'tax_inclusive',
-					'trade',
-					'ordered_on',
-					'estimated_delivery_date',
-					'party_order_no'
-				],
-				limit: chunk.length,
-				party: { fields: ['external_code'] },
-				payment_terms: { fields: ['code'] }
+		Effect.all(
+			{
+				orders: ctx.query.orders({
+					name: 'kingdee',
+					omit: ['groups', 'lines'],
+					where: { id: { in: chunk } },
+					limit: chunk.length
+				}),
+				order_groups: ctx.query.order_groups({
+					name: 'row',
+					where: { order: { in: chunk } },
+					limit: 10_000
+				}),
+				order_lines: ctx.query.order_lines({
+					name: 'row',
+					where: { order: { in: chunk } },
+					limit: 10_000
+				})
 			},
-			order_groups: {
-				where: { order: { in: chunk } },
-				fields: ['order', 'estimated_delivery_date'],
-				limit: 10_000
-			},
-			order_lines: { where: { order: { in: chunk } }, limit: 10_000 }
-		})
+			{ concurrency: 'unbounded' }
+		)
 	);
 	const orders = new Map(
 		batch.flatMap((page) => page.orders.rows).map((order) => [order.id, order] as const)
@@ -1571,15 +1550,13 @@ export const orderWriter = Effect.fnUntraced(function* (
 	];
 	const profiles = new Map(
 		(yield* Effect.forEach(inChunks(profileUserIds), (chunk) =>
-			ctx.query({
-				user_profiles: {
-					where: { user_id: { in: chunk } },
-					fields: ['user_id', 'kingdee_employee_id', 'kingdee_department_id', 'kingdee_biller_id'],
-					limit: chunk.length
-				}
+			ctx.query.user_profiles({
+				name: 'row',
+				where: { user_id: { in: chunk } },
+				limit: chunk.length
 			})
 		))
-			.flatMap(({ user_profiles }) => user_profiles.rows)
+			.flatMap(({ rows }) => rows)
 			.map((profile) => [profile.user_id, profile] as const)
 	);
 	const push = Effect.fnUntraced(function* (
@@ -1810,13 +1787,11 @@ export const orderWriter = Effect.fnUntraced(function* (
 			const packagings =
 				named.length === 0
 					? []
-					: (yield* ctx.query({
-							packagings: {
-								where: { id: { in: named } },
-								fields: ['external_code'],
-								limit: named.length
-							}
-						})).packagings.rows;
+					: (yield* ctx.query.packagings({
+							name: 'default',
+							where: { id: { in: named } },
+							limit: named.length
+						})).rows;
 			const notes = own
 				.map(({ line, entry }) => {
 					return {

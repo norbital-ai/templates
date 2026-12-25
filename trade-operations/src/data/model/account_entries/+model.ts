@@ -53,15 +53,48 @@ export default model('account_entries', {
 		// an invoice entered with no delivery behind it, as the VAT invoice that replaces a month-end estimate is
 		standalone: { kind: 'bool', hidden: true, default: false }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			source: { fields: ['name'] },
 			party: { fields: ['name', 'related_party'] },
 			settlement: { fields: ['name'] },
-			// the trade report adds up what is unpaid of a period's orders
 			order: { fields: 'all' }
-		}
+		},
+		// what the aging is worked out from: many entries at once, so no more than that
+		aging: {
+			fields: [
+				'external_code',
+				'direction',
+				'kind',
+				'party',
+				'reference',
+				'dated_on',
+				'due_on',
+				'delivered_on',
+				'staff_name',
+				'currency',
+				'remaining',
+				'settled_on',
+				'settlements',
+				'reverses',
+				'offsets',
+				'standalone'
+			],
+			source: { fields: ['name'] },
+			party: { fields: ['name', 'related_party'] },
+			settlement: { fields: ['name'] },
+			order: { fields: ['number', 'owner', 'owner_name'] }
+		},
+		// what the trade report adds up: what is unpaid of a period's orders
+		unpaid: {
+			fields: ['direction', 'kind', 'currency', 'remaining'],
+			order: {
+				fields: ['direction', 'linked', 'voided', 'ordered_on', 'currency', 'party'],
+				party: { fields: ['related_party'] }
+			}
+		},
+		row: { fields: 'all' }
 	},
 	constraints: { natural_key: { unique: ['source', 'external_code'], import_key: true } },
 	indexes: {

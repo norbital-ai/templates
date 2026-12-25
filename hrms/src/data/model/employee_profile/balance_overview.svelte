@@ -139,26 +139,25 @@
 	const slips = $derived(
 		year === undefined
 			? null
-			: ctx.query({
-					payslip: {
-						where: {
-							employee_id: { eq: idOf('employee_profile', profile.id) },
-							payroll_run_id: {
-								is: {
-									entity_id: { is: { settings_code: { eq: scope } } },
-									state: { eq: 'CLOSED' },
-									pay_date: { gte: PlainDate.unsafe(year.slice(-10)) }
-								}
+			: ctx.query.payslip({
+					name: 'paid',
+					where: {
+						employee_id: { eq: idOf('employee_profile', profile.id) },
+						payroll_run_id: {
+							is: {
+								entity_id: { is: { settings_code: { eq: scope } } },
+								state: { eq: 'CLOSED' },
+								pay_date: { gte: PlainDate.unsafe(year.slice(-10)) }
 							}
-						},
-						fields: ['gross_earnings', 'net_pay', 'breakdown'],
-						limit: 1000,
-						as_of: 'approved'
-					}
+						}
+					},
+					omit: ['payroll_run_id'],
+					limit: 1000,
+					as_of: 'approved'
 				})
 	);
 	const paid = $derived.by(() => {
-		const rows = slips?.current?.payslip.rows ?? [];
+		const rows = slips?.current?.rows ?? [];
 		if (year === undefined || rows.length === 0) return [];
 		const schemes = new Map<string, number>();
 		for (const line of rows.flatMap(({ breakdown }) => linesOf(breakdown))) {

@@ -41,16 +41,14 @@ const recordsOf = Effect.fnUntraced(function* (
 	ctx: WriteCtx<'payroll_run'>,
 	runs: readonly Names[]
 ) {
-	const { adhoc_catalog_entry } = yield* ctx.query({
-		adhoc_catalog_entry: {
-			where: { id: { in: runs.flatMap(({ adhoc }) => adhoc.map(({ id }) => id)) } },
-			fields: ['employment_id', 'payroll_run_id', 'catalog_code'],
-			limit: 10000,
-			employment_id: { fields: ['employee_id'] }
-		}
+	const adhoc_catalog_entry = yield* ctx.query.adhoc_catalog_entry({
+		name: 'payroll',
+		where: { id: { in: runs.flatMap(({ adhoc }) => adhoc.map(({ id }) => id)) } },
+		limit: 10000
 	});
-	const { employment } = yield* queryRows(ctx.query, {
-		employment: {
+	const { employment } = yield* queryRows({
+		employment: ctx.query.employment({
+			name: 'groups',
 			where: {
 				employee_id: {
 					in: [
@@ -59,10 +57,8 @@ const recordsOf = Effect.fnUntraced(function* (
 					]
 				}
 			},
-			fields: ['employee_id', 'entity_id', 'effective_range'],
-			limit: 10000,
-			terms: { fields: ['pay_group_id'], limit: 1000 }
-		}
+			limit: 10000
+		})
 	}).pipe(refusing(ctx));
 	return { entries: new Map(adhoc_catalog_entry.rows.map((row) => [row.id, row])), employment };
 });
@@ -189,12 +185,43 @@ export default model('payroll_run', {
 		// correct the record where it was recorded: the next run carries the difference. It can only be reopened
 		closed_run: { locked: { state: { eq: 'CLOSED' } }, except: ['state', 'calculation'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			payslips: { fields: 'all' },
 			entity_id: { fields: 'all' },
 			pay_group_id: { fields: 'all' }
+		},
+		row: { fields: 'all' },
+		payroll: {
+			fields: [
+				'pay_group_id',
+				'period',
+				'kind',
+				'salary_coverage',
+				'pay_date',
+				'state',
+				'run_number',
+				'updated_at'
+			],
+			entity_id: { fields: ['settings_code'] }
+		},
+		// the salary listing and the overtime report
+		report: {
+			fields: ['period', 'kind', 'salary_coverage'],
+			entity_id: { fields: ['name', 'settings_code'] },
+			pay_group_id: { fields: ['name', 'payment_schedule'] }
+		},
+		// whom each run pays
+		paid: {
+			fields: ['entity_id', 'period', 'pay_date', 'state', 'updated_at'],
+			payslips: { fields: ['employee_id'] }
+		},
+		// the closed cycles that paid these people, each on its pay group's schedule
+		cycles: {
+			fields: ['state', 'kind', 'salary_coverage'],
+			pay_group_id: { fields: ['payment_schedule'] },
+			payslips: { fields: ['employee_id'] }
 		}
 	},
 	create: {
@@ -217,21 +244,28 @@ export default model('payroll_run', {
 			const entityIds = [...new Set(input.map((row) => row.entity_id))];
 			const [known, records] = yield* Effect.all(
 				[
-					ctx.query({
-						pay_group: {
-							where: { entity_id: { in: entityIds } },
-							fields: ['entity_id', 'name', 'payment_schedule'],
-							limit: 10000
+					Effect.all(
+						{
+							pay_group: ctx.query.pay_group({
+								name: 'row',
+								where: { entity_id: { in: entityIds } },
+								limit: 10000
+							}),
+							// a company's law is the jurisdiction it names, as it stands on the run's pay date
+							entity: ctx.query.entity({
+								name: 'row',
+								where: { id: { in: entityIds } },
+								limit: 10000
+							}),
+							payroll_run: ctx.query.payroll_run({
+								name: 'row',
+								where: { entity_id: { in: entityIds }, kind: { eq: 'ON_CYCLE' } },
+								limit: 10000,
+								as_of: 'approved'
+							})
 						},
-						// a company's law is the jurisdiction it names, as it stands on the run's pay date
-						entity: { where: { id: { in: entityIds } }, fields: ['settings_code'], limit: 10000 },
-						payroll_run: {
-							where: { entity_id: { in: entityIds }, kind: { eq: 'ON_CYCLE' } },
-							fields: ['pay_group_id', 'period', 'salary_coverage', 'state'],
-							limit: 10000,
-							as_of: 'approved'
-						}
-					}),
+						{ concurrency: 'unbounded' }
+					),
 					recordsOf(ctx, input)
 				],
 				{ concurrency: 'unbounded' }
@@ -414,7 +448,7 @@ export default model('payroll_run', {
 						]
 			);
 			if (renamed.length > 0) {
-				const [records, laws, { payroll_run }] = yield* Effect.all(
+				const [records, laws, payroll_run] = yield* Effect.all(
 					[
 						recordsOf(
 							ctx,
@@ -425,16 +459,14 @@ export default model('payroll_run', {
 							renamed.map(({ after }) => ({ entity: after.entity_id, on: ctx.today }))
 						).pipe(refusing(ctx)),
 						// one whose reopening waits for approval is still closed
-						ctx.query({
-							payroll_run: {
-								where: {
-									id: { in: renamed.map(({ after }) => after.id) },
-									state: { eq: 'CLOSED' }
-								},
-								fields: ['id'],
-								limit: 10000,
-								as_of: 'approved'
-							}
+						ctx.query.payroll_run({
+							name: 'row',
+							where: {
+								id: { in: renamed.map(({ after }) => after.id) },
+								state: { eq: 'CLOSED' }
+							},
+							limit: 10000,
+							as_of: 'approved'
 						})
 					],
 					{ concurrency: 'unbounded' }
@@ -479,8 +511,12 @@ export default model('payroll_run', {
 				before.state !== 'CLOSED' && after.state === 'CLOSED' ? [after.id] : []
 			);
 			if (closed.length === 0) return;
-			const { payslip: payslips } = yield* queryRows(ctx.query, {
-				payslip: { where: { payroll_run_id: { in: closed } }, limit: 10000 }
+			const { payslip: payslips } = yield* queryRows({
+				payslip: ctx.query.payslip({
+					name: 'row',
+					where: { payroll_run_id: { in: closed } },
+					limit: 10000
+				})
 			});
 			// the law's own effects, and nothing else: one that fails on the data stops only these. What every close
 			// needs beside them is started by the close itself: the drafts that hold anyone it paid are gone through again
@@ -505,13 +541,11 @@ export default model('payroll_run', {
 		transform: function* (changes, ctx) {
 			const open = changes.flatMap(({ before }) => (before.state === 'CLOSED' ? [] : [before.id]));
 			if (open.length === 0) return;
-			const { payroll_run } = yield* ctx.query({
-				payroll_run: {
-					where: { id: { in: open }, state: { eq: 'CLOSED' } },
-					fields: ['period'],
-					limit: 1,
-					as_of: 'approved'
-				}
+			const payroll_run = yield* ctx.query.payroll_run({
+				name: 'row',
+				where: { id: { in: open }, state: { eq: 'CLOSED' } },
+				limit: 1,
+				as_of: 'approved'
 			});
 			const [waiting] = payroll_run.rows;
 			if (waiting !== undefined)

@@ -45,43 +45,44 @@ export default automation({
 		/** Plans the next follow-up of each qualified lead in a page that has none open. */
 		const planBatch = Effect.fnUntraced(function* (leads: Parameters<typeof leadFollowUps>[0]) {
 			const ids = leads.map((lead) => lead.id);
-			// two aggregates of one model: two reads (a read request names a model once)
-			const touched = (yield* ctx.query({
-				activities: {
-					where: { company: { in: ids } },
-					aggregate: { by: 'company', max: ['occurred_at'] }
-				}
-			})).activities.rows;
-			const open = (yield* ctx.query({
-				tasks: {
-					where: { company: { in: ids }, kind: { eq: 'follow_up' }, status: { eq: 'open' } },
-					aggregate: { by: 'company' }
-				}
-			})).tasks.rows;
+			const [touched, open] = yield* Effect.all(
+				[
+					ctx.query.activities({
+						name: 'timeline',
+						where: { company: { in: ids } },
+						aggregate: { by: 'company', max: ['occurred_at'] }
+					}),
+					ctx.query.tasks({
+						name: 'due',
+						where: { company: { in: ids }, kind: { eq: 'follow_up' }, status: { eq: 'open' } },
+						aggregate: { by: 'company' }
+					})
+				],
+				{ concurrency: 'unbounded' }
+			);
 			const planned = leadFollowUps(
 				leads,
-				new Map(touched.map((row) => [row.key.company, row.max?.occurred_at ?? null])),
-				new Set(open.map((row) => row.key.company)),
+				new Map(touched.rows.map((row) => [row.key.company, row.max?.occurred_at ?? null])),
+				new Set(open.rows.map((row) => row.key.company)),
 				ctx.today,
 				ctx.tz
 			);
-			if (planned.length > 0) yield* ctx.act({ 'tasks.create': planned });
+			if (planned.length > 0) yield* ctx.create.tasks(planned);
 			return planned.length;
 		});
 		/** Plans the qualified leads named (every one with `null`), a page of leads at a time. */
 		const planLeads = Effect.fnUntraced(function* (companyIds: readonly Id<'companies'>[] | null) {
 			if (companyIds !== null && companyIds.length === 0) return 0;
 			const initial: number = 0;
-			return yield* ctx.query(
+			return yield* ctx.query.companies(
 				{
-					companies: {
-						where:
-							companyIds === null
-								? { stage: { eq: 'qualified' } }
-								: { id: { in: companyIds }, stage: { eq: 'qualified' } },
-						fields: ['name', 'owner', 'follow_up_days'],
-						limit: 250
-					}
+					name: 'card',
+					where:
+						companyIds === null
+							? { stage: { eq: 'qualified' } }
+							: { id: { in: companyIds }, stage: { eq: 'qualified' } },
+					limit: 250,
+					omit: ['company_key', 'domain']
 				},
 				function* (leads, { acc }) {
 					return acc + (yield* planBatch(leads));
@@ -135,12 +136,12 @@ export default automation({
 			});
 			if (notices.length > 0) yield* ctx.notify(notices);
 			if (owed.length > 0)
-				yield* ctx.act({
-					'tasks.update': owed.map(({ f, step }) => ({
+				yield* ctx.update.tasks(
+					owed.map(({ f, step }) => ({
 						target: { id: f.id, revision: f.revision },
 						set: { reminder: step satisfies Step, reminded_at: ctx.now }
 					}))
-				});
+				);
 			return owed.length;
 		});
 
@@ -148,18 +149,15 @@ export default automation({
 			const offset = ctx.trigger.offset;
 			const via = yield* workspaceChannels(ctx);
 			const initial: number = 0;
-			const total = yield* ctx.query(
+			const total = yield* ctx.query.tasks(
 				{
-					tasks: {
-						where: {
-							id: { in: [...ctx.trigger.records] },
-							kind: { eq: 'follow_up' },
-							status: { eq: 'open' }
-						},
-						fields: ['subject', 'due_on', 'reminder', 'created_by', 'owner', 'revision'],
-						limit: 500,
-						company: { fields: ['name'] }
-					}
+					name: 'due',
+					where: {
+						id: { in: [...ctx.trigger.records] },
+						kind: { eq: 'follow_up' },
+						status: { eq: 'open' }
+					},
+					limit: 500
 				},
 				function* (rows, { acc }) {
 					return acc + (yield* notifyRows(rows, via, (f) => reminderStep(offset, f.reminder)));
@@ -182,17 +180,15 @@ export default automation({
 				const activities =
 					touched.length === 0
 						? []
-						: (yield* ctx.query({
-								activities: {
-									where: { id: { in: touched } },
-									fields: ['company'],
-									limit: touched.length
-								}
-							})).activities.rows;
+						: (yield* ctx.query.activities({
+								name: 'timeline',
+								where: { id: { in: touched } },
+								limit: touched.length
+							})).rows;
 				planned = yield* planLeads([
 					...new Set([
 						...changes.flatMap((change) => (change.model === 'companies' ? [change.id] : [])),
-						...activities.flatMap((row) => (row.company == null ? [] : [row.company]))
+						...activities.flatMap((row) => (row.company == null ? [] : [row.company.id]))
 					])
 				]);
 			}
@@ -207,19 +203,16 @@ export default automation({
 		);
 		const via = yield* workspaceChannels(ctx);
 		const initial: number = 0;
-		const total = yield* ctx.query(
+		const total = yield* ctx.query.tasks(
 			{
-				tasks: {
-					where: {
-						kind: { eq: 'follow_up' },
-						status: { eq: 'open' },
-						due_on: { lte: tomorrow },
-						reminder: { ne: 'escalated' }
-					},
-					fields: ['subject', 'due_on', 'reminder', 'created_by', 'owner', 'revision'],
-					limit: 500,
-					company: { fields: ['name'] }
-				}
+				name: 'due',
+				where: {
+					kind: { eq: 'follow_up' },
+					status: { eq: 'open' },
+					due_on: { lte: tomorrow },
+					reminder: { ne: 'escalated' }
+				},
+				limit: 500
 			},
 			function* (rows, { acc }) {
 				return (

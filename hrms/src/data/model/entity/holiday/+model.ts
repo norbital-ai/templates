@@ -50,13 +50,14 @@ export default model('holiday', {
 		// when their shift put it on another date (a night guard whose holiday shift starts as the holiday ends)
 		employee_id: { kind: 'ref', to: 'employee_profile', inverse: 'holiday', optional: true }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			entity_id: { fields: ['settings_code'] },
 			// the person a holiday is for alone shows by name
 			employee_id: { fields: ['name'] }
 		},
+		row: { fields: 'all' },
 		kiosk: {
 			fields: [
 				'entity_id',
@@ -68,6 +69,10 @@ export default model('holiday', {
 				'replaces',
 				'given_to'
 			]
+		},
+		payroll: {
+			fields: ['employee_id', 'date', 'name', 'kind', 'published_at', 'replaces', 'given_to'],
+			entity_id: { fields: ['settings_code'] }
 		}
 	},
 	create: {

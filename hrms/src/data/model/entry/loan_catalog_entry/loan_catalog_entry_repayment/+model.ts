@@ -24,13 +24,11 @@ const assertInstalments = Effect.fnUntraced(function* (
 	ctx: WriteCtx<'loan_catalog_entry_repayment'>,
 	rows: readonly Repayment[]
 ) {
-	const { loan_catalog_entry: loans } = yield* ctx.query({
-		loan_catalog_entry: {
-			where: { id: { in: rows.map((row) => row.loan_id) } },
-			fields: ['employment_id', 'catalog_code'],
-			as_of: 'act',
-			limit: 10000
-		}
+	const loans = yield* ctx.query.loan_catalog_entry({
+		name: 'row',
+		where: { id: { in: rows.map((row) => row.loan_id) } },
+		as_of: 'write',
+		limit: 10000
 	});
 	const loanOf = (row: Repayment | undefined) => loans.rows.find(({ id }) => id === row?.loan_id);
 	for (const [index, row] of rows.entries()) {
@@ -113,12 +111,24 @@ export default model('loan_catalog_entry_repayment', {
 		// an instalment, or what its stint's last day takes of the loan whole: the stint's own write makes that one
 		kind: { kind: 'enum', values: ['INSTALMENT', 'FINAL_SETTLEMENT'], default: 'INSTALMENT' }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			employment_id: { fields: 'all' },
 			loan_id: { fields: 'all' },
 			payroll_run_id: { fields: 'all' }
+		},
+		row: { fields: 'all' },
+		payroll: {
+			fields: ['loan_id', 'paid_on', 'amount', 'payroll_run_id'],
+			employment_id: { fields: ['employee_id'] }
+		},
+		// which run it is shown on
+		paid: { fields: ['payroll_run_id'], payroll_run_id: { fields: ['state'] } },
+		// what a loan still takes, found by the loan's stint or the instalment's own
+		owed: {
+			fields: ['employment_id', 'amount', 'paid_on'],
+			loan_id: { fields: ['employment_id', 'catalog_code'] }
 		}
 	},
 	create: {

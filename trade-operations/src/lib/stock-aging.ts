@@ -1,4 +1,4 @@
-import { Decimal, PlainDate, type ReadAnswer, type Row } from '@norbital-ai/fuselage';
+import { Decimal, PlainDate, type QueryRow, type Row } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import { unitRatio } from './commercial.js';
 import { currencyDigits } from './purchase-listing.js';
@@ -15,23 +15,15 @@ type StockAge = (typeof stockAges)[number];
 export const stockAgeOf = (days: number | null): StockAge =>
 	days === null ? 'unknown' : (AGE_GROUPS.find(([, upTo]) => days <= upTo)?.[0] ?? 'over_180');
 
-const lots = {
-	fields: ['source', 'lot_number', 'unit', 'on_hand', 'received_on', 'arrived_on', 'shipped_on'],
+export const stockAgingRead = {
+	name: 'lots',
 	where: { on_hand: { ne: '0' } },
-	product: { fields: ['external_code', 'source_number', 'name'] },
-	warehouse: { fields: ['name', 'group_code', 'group_name'] },
 	limit: 10_000
 } as const;
-export const stockAgingRead = { stock_snapshots: lots } as const;
-export const logisticsStockAgingRead = {
-	stock_snapshots: { ...lots, output: 'logistics' }
-} as const;
 /** What each lot was bought for, for people who may see costs. */
-export const lotPricesRead = {
-	source_lot_costs: { fields: ['source', 'currency', 'entries'], limit: 1000 }
-} as const;
+export const lotPricesRead = { name: 'row', limit: 1000 } as const;
 
-type StockLot = ReadAnswer<typeof logisticsStockAgingRead>['stock_snapshots']['rows'][number];
+type StockLot = QueryRow<'stock_snapshots', 'lots'>;
 type LotPrices = Pick<Row<'source_lot_costs'>, 'source' | 'currency' | 'entries'>;
 
 /** Every lot in stock, oldest first, then those whose receipt is not known. */

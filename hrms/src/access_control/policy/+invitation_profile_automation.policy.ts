@@ -3,10 +3,10 @@ import { policy } from '@norbital-ai/fuselage';
 export default policy({
 	description: 'Create employee profiles for staff invitations and link them when members join.',
 	grants: {
-		sys_invitation: { outputs: { default: {} } },
-		sys_user: { outputs: { default: {} } },
+		sys_invitation: { queries: { default: {} } },
+		sys_user: { queries: { default: {} } },
 		employee_profile: {
-			outputs: { default: {} },
+			queries: { default: {} },
 			create: {
 				fields: ['name', 'email', 'phone', 'invitation_id', 'user_id']
 			},

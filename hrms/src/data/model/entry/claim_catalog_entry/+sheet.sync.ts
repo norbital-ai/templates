@@ -42,26 +42,22 @@ export default sync('claim_catalog_entry', 'sheet', {
 			(row) => row.incurred_on
 		);
 		// every claim the sheet could repeat, or none: unlimited, a read past its bound fails
-		const { claim_catalog_entry: held } = yield* ctx.query({
-			claim_catalog_entry: {
-				where: {
-					employment_id: { in: rows.map((row) => row.employment_id) },
-					incurred_on: { in: rows.map((row) => row.incurred_on) }
-				},
-				fields: ['employment_id', 'catalog_code', 'incurred_on', 'quantity']
+		const held = yield* ctx.query.claim_catalog_entry({
+			name: 'row',
+			where: {
+				employment_id: { in: rows.map((row) => row.employment_id) },
+				incurred_on: { in: rows.map((row) => row.incurred_on) }
 			}
 		});
 		yield* refuseRepeats(ctx, rows, new Set(held.rows.map(keyOf)), keyOf);
 		return { rows };
 	},
 	write: function* ({ context, emit }, ctx) {
-		yield* ctx.query(
+		yield* ctx.query.claim_catalog_entry(
 			{
-				claim_catalog_entry: {
-					where: { employment_id: { is: { entity_id: { eq: context.entity_id } } } },
-					fields: ['catalog_code', 'incurred_on', 'quantity'],
-					employment_id: { fields: ['employee_number'] }
-				}
+				name: 'default',
+				where: { employment_id: { is: { entity_id: { eq: context.entity_id } } } },
+				omit: ['employment_id.employee_id', 'payroll_run_id']
 			},
 			function* (batch) {
 				// a claim is read through its stint: none without one

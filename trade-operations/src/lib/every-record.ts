@@ -12,7 +12,7 @@ export const everyRecord = {
 	transactions: read,
 	source_payments: read,
 	trade_lines: { read: true },
-	account_entries: { read: true },
+	account_entries: { read: true, queries: { unpaid: {} } },
 	parties: read,
 	contacts: read,
 	settlements: { read: true },
@@ -30,8 +30,10 @@ export const everyRecord = {
 	selling_limits: { read: true },
 	pricing_floors: read,
 	orders: read,
-	order_groups: { outputs: { default: { history: true }, schedule: { where: active } } },
-	order_lines: { outputs: { default: { history: true }, schedule: { where: active } } },
+	order_groups: { queries: { default: { history: true }, schedule: { where: active } } },
+	order_lines: {
+		queries: { default: { history: true }, schedule: { where: active }, traded: {} }
+	},
 	order_amendments: read,
 	order_files: read,
 	activities: read

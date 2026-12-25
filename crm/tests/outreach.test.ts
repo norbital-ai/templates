@@ -97,16 +97,14 @@ const fakeApollo = (messages: Json[] = []) => {
 };
 
 const setup = Effect.fnUntraced(function* (admin: Caller) {
-	const apollo = yield* admin.act({
-		'sys_integration.create': [
-			{ integration: 'apollo', name: 'Apollo', configuration: { email_account_id: 'mailbox-1' } }
-		]
-	});
+	const apollo = yield* admin.create.sys_integration([
+		{ integration: 'apollo', name: 'Apollo', configuration: { email_account_id: 'mailbox-1' } }
+	]);
 	if (apollo.kind !== 'committed') throw new Error(JSON.stringify(apollo));
-	const created = yield* admin.act({
-		'outreach_settings.create': [{ projects_prompt: PROMPT, sender_name: 'Wen' }],
-		'sequences.create': [{ name: 'Cold', steps: [...STEPS] }],
-		'companies.create': [
+	const created = yield* admin.transaction([
+		admin.create.outreach_settings([{ projects_prompt: PROMPT, sender_name: 'Wen' }]),
+		admin.create.sequences([{ name: 'Cold', steps: [...STEPS] }]),
+		admin.create.companies([
 			{
 				name: 'Harbour',
 				domain: 'harbour.test',
@@ -119,8 +117,8 @@ const setup = Effect.fnUntraced(function* (admin: Caller) {
 				domain: 'quay.test',
 				contacts: [{ full_name: 'Ben Tan', email: 'ben@quay.test', job_title: 'Owner', phone: '2' }]
 			}
-		]
-	});
+		])
+	]);
 	if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
 	const harbour = recordAt(
 		created.records.filter((record) => record.model === 'companies'),
@@ -131,18 +129,17 @@ const setup = Effect.fnUntraced(function* (admin: Caller) {
 		1
 	).id;
 	const sequence = committed(created).of('sequences').id;
-	const [ana, ben] = (yield* admin.query({
-		contacts: { output: 'crm', fields: ['email'], order_by: { email: 'asc' } }
-	})).contacts.rows.map((row) => Schema.decodeUnknownSync(idOf('contacts'))(row.id));
+	const [ana, ben] = (yield* admin.query.contacts({
+		name: 'card',
+		order_by: { email: 'asc' }
+	})).rows.map((row) => Schema.decodeUnknownSync(idOf('contacts'))(row.id));
 	if (ana === undefined || ben === undefined) throw new Error('Missing fixture PICs');
-	yield* admin.act({
-		'potential_projects.create': [
-			{ company: harbour, summary: 'Berth booking board', rank: 2, status: 'kept' },
-			{ company: harbour, summary: 'Crane maintenance log', rank: 1, status: 'kept' },
-			{ company: harbour, summary: 'Discarded idea', rank: 3, status: 'discarded' },
-			{ company: quay, summary: 'Driver dispatch board', rank: 1, status: 'kept' }
-		]
-	});
+	yield* admin.create.potential_projects([
+		{ company: harbour, summary: 'Berth booking board', rank: 2, status: 'kept' },
+		{ company: harbour, summary: 'Crane maintenance log', rank: 1, status: 'kept' },
+		{ company: harbour, summary: 'Discarded idea', rank: 3, status: 'discarded' },
+		{ company: quay, summary: 'Driver dispatch board', rank: 1, status: 'kept' }
+	]);
 	return { harbour, quay, sequence, ana, ben };
 });
 
@@ -152,26 +149,22 @@ const cohortOf = Effect.fnUntraced(function* (
 	sequence: Id<'sequences'>,
 	contacts: readonly Id<'contacts'>[]
 ) {
-	const created = yield* admin.act({ 'cohorts.create': [{ name, sequence }] });
+	const created = yield* admin.create.cohorts([{ name, sequence }]);
 	const cohort = committed(created).of('cohorts').id;
 	if (contacts.length > 0)
-		yield* admin.act({
-			'cohort_members.create': contacts.map((contact) => ({ cohort, contact }))
-		});
+		yield* admin.create.cohort_members(contacts.map((contact) => ({ cohort, contact })));
 	return cohort;
 });
 
 const members = (admin: Caller) =>
 	Effect.map(
-		admin.query({
-			cohort_members: {
-				fields: ['enrolled_on', 'step', 'replied', 'stopped', 'projects_sent', 'apollo_contact_id'],
-				contact: { fields: ['full_name'] }
-			}
+		admin.query.cohort_members({
+			name: 'default',
+			omit: ['cohort', 'company']
 		}),
 		(answer) =>
 			Object.fromEntries(
-				answer.cohort_members.rows.map((row) => [
+				answer.rows.map((row) => [
 					Schema.decodeUnknownSync(Schema.Struct({ full_name: Schema.String }))(row['contact'])
 						.full_name,
 					row
@@ -223,22 +216,18 @@ it.live('research proposes potential projects through the runtime prompt', () =>
 		);
 		const t = yield* workspace({ ports: model.ports, host: webSearch });
 		const admin = yield* t.as(t.admin);
-		const settings = yield* admin.act({
-			'outreach_settings.create': [{ projects_prompt: PROMPT }]
-		});
+		const settings = yield* admin.create.outreach_settings([{ projects_prompt: PROMPT }]);
 		if (settings.kind !== 'committed') throw new Error(JSON.stringify(settings));
-		const created = yield* admin.act({ 'companies.create': [{ name: 'Harbour' }] });
+		const created = yield* admin.create.companies([{ name: 'Harbour' }]);
 		const company = committed(created).of('companies').id;
 		yield* t.run_due();
 		const projects = () =>
 			Effect.map(
-				admin.query({
-					potential_projects: {
-						fields: ['summary', 'rank', 'status', 'prompt_version'],
-						order_by: { rank: 'asc' }
-					}
+				admin.query.potential_projects({
+					name: 'row',
+					order_by: { rank: 'asc' }
 				}),
-				(answer) => answer.potential_projects.rows
+				(answer) => answer.rows
 			);
 		const first = yield* projects();
 		expect(first.map((row) => [row['summary'], row['status'], row['prompt_version']])).toEqual([
@@ -250,23 +239,18 @@ it.live('research proposes potential projects through the runtime prompt', () =>
 
 		// a kept proposal survives re-research; the rest are replaced under the edited prompt's version
 		const kept = Schema.decodeUnknownSync(idOf('potential_projects'))(first[0]?.id);
-		yield* admin.act({
-			'potential_projects.update': [
-				{ target: yield* t.target('potential_projects', kept), set: { status: 'kept' } }
-			]
-		});
+		yield* admin.update.potential_projects([
+			{ target: yield* t.target('potential_projects', kept), set: { status: 'kept' } }
+		]);
 		const row = Schema.decodeUnknownSync(idOf('outreach_settings'))(
-			(yield* admin.query({ outreach_settings: { fields: ['prompt_version'] } })).outreach_settings
-				.rows[0]?.id
+			(yield* admin.query.outreach_settings({ name: 'default' })).rows[0]?.id
 		);
-		yield* admin.act({
-			'outreach_settings.update': [
-				{
-					target: yield* t.target('outreach_settings', row),
-					set: { projects_prompt: `${PROMPT} Edited.` }
-				}
-			]
-		});
+		yield* admin.update.outreach_settings([
+			{
+				target: yield* t.target('outreach_settings', row),
+				set: { projects_prompt: `${PROMPT} Edited.` }
+			}
+		]);
 		version = 2;
 		yield* admin.run('research_lead', { company, force: true }, JobResult);
 		yield* t.run_due();
@@ -291,24 +275,23 @@ it.live(
 			}));
 			const t = yield* workspace({ ports: model.ports, host: webSearch });
 			const admin = yield* t.as(t.admin);
-			yield* admin.act({ 'companies.create': [{ name: 'Harbour' }] });
+			yield* admin.create.companies([{ name: 'Harbour' }]);
 			yield* t.run_due();
 			expect(model.prompts.at(-1)).toContain(EMAIL_GUIDANCE);
 
-			yield* admin.act({
-				'outreach_settings.create': [
-					{ projects_prompt: PROMPT, email_guidance: 'Three sentences, offer a site visit.' }
-				]
-			});
-			yield* admin.act({ 'companies.create': [{ name: 'Quay' }] });
+			yield* admin.create.outreach_settings([
+				{ projects_prompt: PROMPT, email_guidance: 'Three sentences, offer a site visit.' }
+			]);
+			yield* admin.create.companies([{ name: 'Quay' }]);
 			yield* t.run_due();
 			expect(model.prompts.at(-1)).toContain('Three sentences, offer a site visit.');
 			expect(model.prompts.at(-1)).not.toContain(EMAIL_GUIDANCE);
 
 			expect(
-				(yield* admin.query({
-					tasks: { fields: ['subject', 'detail'], company: { fields: ['name'] } }
-				})).tasks.rows.map((task) => [task['subject'], task['detail']])
+				(yield* admin.query.tasks({ name: 'default' })).rows.map((task) => [
+					task['subject'],
+					task['detail']
+				])
 			).toEqual([
 				['Send outreach: An idea for the terminal', 'Hi Ana, …'],
 				['Send outreach: An idea for the terminal', 'Hi Ana, …']
@@ -326,29 +309,21 @@ it.live('launching pushes the steps, sets each lead’s projects on Apollo and e
 		const cohort = yield* cohortOf(admin, 'November', sequence, [ana, ben]);
 		// The company directory reads both relations needed by a membership's native label.
 		expect(
-			yield* admin.query({
-				companies: {
-					fields: ['name'],
-					cohort_memberships: {
-						fields: ['cohort', 'contact'],
-						cohort: { fields: ['name'] },
-						contact: { fields: ['full_name'] }
-					}
-				}
+			yield* admin.query.companies({
+				name: 'default',
+				omit: ['owner']
 			})
 		).toMatchObject({
-			companies: {
-				rows: expect.arrayContaining([
-					expect.objectContaining({
-						cohort_memberships: expect.arrayContaining([
-							expect.objectContaining({
-								cohort: expect.objectContaining({ name: 'November' }),
-								contact: expect.objectContaining({ full_name: 'Ana Lim' })
-							})
-						])
-					})
-				])
-			}
+			rows: expect.arrayContaining([
+				expect.objectContaining({
+					cohort_memberships: expect.arrayContaining([
+						expect.objectContaining({
+							cohort: expect.objectContaining({ name: 'November' }),
+							contact: expect.objectContaining({ full_name: 'Ana Lim' })
+						})
+					])
+				})
+			])
 		});
 
 		yield* t.run_due();
@@ -388,11 +363,11 @@ it.live('launching pushes the steps, sets each lead’s projects on Apollo and e
 			projects_sent: '- Crane maintenance log\n- Berth booking board'
 		});
 		expect(rows['Ben Tan']?.['enrolled_on']).not.toBeNull();
-		expect(
-			(yield* admin.query({
-				cohorts: { fields: ['status', 'apollo_sequence_id', 'member_count'] }
-			})).cohorts.rows[0]
-		).toMatchObject({ status: 'launched', apollo_sequence_id: 'seq-1', member_count: 2 });
+		expect((yield* admin.query.cohorts({ name: 'row' })).rows[0]).toMatchObject({
+			status: 'launched',
+			apollo_sequence_id: 'seq-1',
+			member_count: 2
+		});
 	}).pipe(Effect.scoped)
 );
 
@@ -425,11 +400,10 @@ it.live('the sync brings back each lead’s step, reply, bounce and unsubscribe'
 		const rows = yield* members(admin);
 		expect(rows['Ana Lim']).toMatchObject({ step: 1, replied: true, stopped: null });
 		expect(rows['Ben Tan']).toMatchObject({ step: 1, replied: false, stopped: 'bounced' });
-		expect(
-			(yield* admin.query({
-				cohorts: { fields: ['replied_count', 'stopped_count', 'synced_at'] }
-			})).cohorts.rows[0]
-		).toMatchObject({ replied_count: 1, stopped_count: 1 });
+		expect((yield* admin.query.cohorts({ name: 'row' })).rows[0]).toMatchObject({
+			replied_count: 1,
+			stopped_count: 1
+		});
 	}).pipe(Effect.scoped)
 );
 
@@ -442,24 +416,22 @@ it.live('a lead is in one active cohort at a time', () =>
 
 		// the same lead twice in the active cohort
 		expect(
-			yield* Effect.flip(admin.act({ 'cohort_members.create': [{ cohort: first, contact: ana }] }))
+			yield* Effect.flip(admin.create.cohort_members([{ cohort: first, contact: ana }]))
 		).toMatchObject({ _tag: 'ActRefused' });
 
 		// the lead in a second active cohort, while a free lead joins it
 		const second = yield* cohortOf(admin, 'December', sequence, [ben]);
 		const refused = yield* Effect.flip(
-			admin.act({ 'cohort_members.create': [{ cohort: second, contact: ana }] })
+			admin.create.cohort_members([{ cohort: second, contact: ana }])
 		);
 		expect(refused).toMatchObject({ _tag: 'ActRefused' });
 		expect(refused.message).toContain('active cohort');
 
 		// once the first cohort is done the lead may join another
-		yield* admin.act({
-			'cohorts.update': [{ target: yield* t.target('cohorts', first), set: { status: 'done' } }]
-		});
-		const joined = yield* admin.act({
-			'cohort_members.create': [{ cohort: second, contact: ana }]
-		});
+		yield* admin.update.cohorts([
+			{ target: yield* t.target('cohorts', first), set: { status: 'done' } }
+		]);
+		const joined = yield* admin.create.cohort_members([{ cohort: second, contact: ana }]);
 		expect(joined.kind).toBe('committed');
 	}).pipe(Effect.scoped)
 );
@@ -512,42 +484,34 @@ it.live('leads join a cohort together, never a done one, and only under the CRM 
 
 		// outsider without crm policy is refused
 		expect(
-			yield* Effect.flip(outsider.act({ 'cohort_members.create': [{ cohort, contact: ana }] }))
+			yield* Effect.flip(outsider.create.cohort_members([{ cohort, contact: ana }]))
 		).toMatchObject({ _tag: 'ActRefused' });
 
 		// sales enrolls multiple leads in one atomic write
-		const enrolled = yield* sales.act({
-			'cohort_members.create': [
-				{ cohort, contact: ana },
-				{ cohort, contact: ben }
-			]
-		});
+		const enrolled = yield* sales.create.cohort_members([
+			{ cohort, contact: ana },
+			{ cohort, contact: ben }
+		]);
 		expect(enrolled.kind).toBe('committed');
 		expect(
-			(yield* sales.query({
-				cohorts: { where: { id: { eq: cohort } }, fields: ['member_count'], limit: 1 }
-			})).cohorts.rows[0]
+			(yield* sales.query.cohorts({ name: 'row', where: { id: { eq: cohort } }, limit: 1 })).rows[0]
 		).toMatchObject({ member_count: 2 });
 
 		// a company in an active cohort is no longer offered to another
-		const offered = yield* sales.query({
-			contacts: {
-				where: {
-					id: { in: [ana, ben] },
-					company_id: { is: { cohort_memberships: { none: { active: { eq: true } } } } }
-				},
-				fields: ['full_name']
+		const offered = yield* sales.query.contacts({
+			name: 'default',
+			where: {
+				id: { in: [ana, ben] },
+				company_id: { is: { cohort_memberships: { none: { active: { eq: true } } } } }
 			}
 		});
-		expect(offered.contacts.rows).toEqual([]);
+		expect(offered.rows).toEqual([]);
 
 		// marking a cohort done refuses enrolling new leads into it
-		yield* sales.act({
-			'cohorts.update': [{ target: yield* t.target('cohorts', cohort), set: { status: 'done' } }]
-		});
-		const intoDone = yield* Effect.flip(
-			sales.act({ 'cohort_members.create': [{ cohort, contact: ana }] })
-		);
+		yield* sales.update.cohorts([
+			{ target: yield* t.target('cohorts', cohort), set: { status: 'done' } }
+		]);
+		const intoDone = yield* Effect.flip(sales.create.cohort_members([{ cohort, contact: ana }]));
 		expect(intoDone).toMatchObject({ _tag: 'ActRefused', field: 'cohort' });
 		expect(intoDone.message).toContain('done');
 	}).pipe(Effect.scoped)

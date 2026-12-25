@@ -25,36 +25,27 @@
 
 	const clock = ctx.clock('day');
 	const today = $derived(clock.today);
-	const employee = ctx.query({
+	const employee = ctx.query.employee_profile(
 		// what the page shows of the viewer and what enrolment targets; the profile tab's shell reads the rest
-		employee_profile: {
+		{
+			name: 'particulars',
 			where: { user_id: { eq: { var: 'actor.id' } } },
-			fields: [
-				'revision',
-				'name',
-				'face_photo',
-				'face_enrollment_status',
-				'particulars_confirmed_on'
-			],
+			omit: ['user_id', 'employment'],
 			limit: 1
 		}
-	});
-	const certificates = ctx.query({
-		tax_certificate: {
-			output: 'personal',
-			fields: ['certificate'],
-			filing_id: { fields: ['year', 'version'] },
-			limit: 1000
-		}
+	);
+	const certificates = ctx.query.tax_certificate({
+		name: 'personal',
+		limit: 1000
 	});
 	const mine = $derived(
-		(certificates.current?.tax_certificate.rows ?? [])
+		(certificates.current?.rows ?? [])
 			.flatMap(({ id, certificate, filing_id: filing }) =>
 				filing === null ? [] : [{ id, certificate, year: filing.year, version: filing.version }]
 			)
 			.toSorted((a, b) => b.year.localeCompare(a.year) || b.version - a.version)
 	);
-	const me = $derived(employee.current?.employee_profile.rows[0] ?? null);
+	const me = $derived(employee.current?.rows[0] ?? null);
 	const year = $derived(today.slice(0, 4));
 	const confirming = use_act(ctx);
 	const confirmedOn = $derived(me?.particulars_confirmed_on);
@@ -81,9 +72,7 @@
 			() => {
 				if (requestedYear === year)
 					confirming.run(
-						ctx.act({
-							'employee_profile.update': [{ target, set: { particulars_confirmed_on: today } }]
-						})
+						ctx.update.employee_profile([{ target, set: { particulars_confirmed_on: today } }])
 					);
 			}
 		);

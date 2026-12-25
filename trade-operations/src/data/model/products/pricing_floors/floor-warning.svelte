@@ -2,11 +2,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { FormState } from '@norbital-ai/ui';
 	import { BigDecimal, Option } from 'effect';
-	import {
-		inventoryCost,
-		inventoryCostRead,
-		purchaseLotCostRead
-	} from '../../../../lib/lot-cost.js';
+	import { inventoryCost, inventoryReads, purchaseLotCostRead } from '../../../../lib/lot-cost.js';
 
 	let {
 		form,
@@ -15,7 +11,6 @@
 		form: FormState;
 		ctx: PageContext;
 	} = $props();
-	const warehouseGroup = $derived(String(form.row.group_code ?? '').trim());
 	const basis = $derived.by(() => {
 		const product = form.id<'products'>('product'),
 			unit = String(form.row.unit ?? ''),
@@ -42,24 +37,26 @@
 	});
 	// the product's lots are read once per product; the comparison follows the edited price
 	const product = $derived(basis?.product ?? null);
-	const lots = $derived(
-		product === null ? null : ctx.query(inventoryCostRead(product, warehouseGroup))
-	);
-	const productSource = $derived(lots?.current?.products.rows[0]?.source?.id ?? null);
+	const held = $derived(product === null ? null : inventoryReads(ctx, product));
+	const priced = $derived(held?.products.current?.rows[0]);
+	const productSource = $derived(priced?.source ?? null);
 	const purchaseRead = $derived.by(() => {
 		if (productSource === null || !ctx.catalog?.source_lot_costs) return null;
 		// fuselage-check:allow page-read-waterfall -- the lot costs are of the product's own source, which only the product read names
-		return ctx.query(purchaseLotCostRead(productSource));
+		return ctx.query.source_lot_costs(purchaseLotCostRead(productSource));
 	});
-	const purchaseCosts = $derived(purchaseRead?.current?.source_lot_costs.rows[0]);
+	const purchaseCosts = $derived(purchaseRead?.current?.rows[0]);
 	const below = $derived(
-		basis !== null && lots?.current
-			? inventoryCost(lots.current, basis, purchaseCosts).below
+		basis !== null && held?.products.current && held.lots.current
+			? inventoryCost(priced, held.lots.current.rows, basis, purchaseCosts).below
 			: false
 	);
 </script>
 
-{#if lots?.error || purchaseRead?.error}<p role="status" class="text-sm text-muted-foreground">
+{#if held?.products.error || held?.lots.error || purchaseRead?.error}<p
+		role="status"
+		class="text-sm text-muted-foreground"
+	>
 		{ctx.t('component.inventory_cost_unavailable')}
 	</p>{:else if below}<p role="status" class="text-sm text-foreground">
 		{ctx.t('component.below_inventory_cost')}

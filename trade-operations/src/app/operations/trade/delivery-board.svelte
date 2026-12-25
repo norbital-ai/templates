@@ -107,17 +107,15 @@
 	// never shows a day before its rows are there ──
 	const historyRead = $derived(
 		ctx.catalog?.stock_balance_history
-			? ctx.query(pastDaysRead(PlainDate.addDays(earliest, -1), day.today))
+			? ctx.query.stock_balance_history(pastDaysRead(PlainDate.addDays(earliest, -1), day.today))
 			: null
 	);
-	const history = $derived(historyRead?.current?.stock_balance_history.rows ?? []);
+	const history = $derived(historyRead?.current?.rows ?? []);
 	const historyOf = $derived(Map.groupBy(history, (row): string => row.product));
 	/** Why the past days cannot be shown: a read that failed, or one that was cut short and so says too little. */
 	const pastFailure = $derived(
 		historyRead?.error?.message ??
-			(historyRead?.current?.stock_balance_history.next
-				? ctx.t('stock.availability.incomplete')
-				: null)
+			(historyRead?.current?.next ? ctx.t('stock.availability.incomplete') : null)
 	);
 	const halves = $derived([
 		{ name: 'past', dates: dates.filter((date) => date < day.today) },

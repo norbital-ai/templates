@@ -15,7 +15,6 @@ import {
 	leaveCreate,
 	pack,
 	packTerms,
-	storedQuery,
 	uuid,
 	wholeDays,
 	Company,
@@ -43,15 +42,13 @@ const withCutoff = (base: Seed, pay_cutoff_day: number): Seed => ({
 const fileLeave = (t: Stage, catalog_code: string, days: readonly string[]) =>
 	t.as(t.admin).pipe(
 		Effect.andThen((caller) =>
-			caller.act({
-				'leave_catalog_entry.create': [
-					leaveCreate({
-						employment_id: EMPLOYMENT,
-						catalog_code,
-						days: wholeDays(...days)
-					})
-				]
-			})
+			caller.create.leave_catalog_entry([
+				leaveCreate({
+					employment_id: EMPLOYMENT,
+					catalog_code,
+					days: wholeDays(...days)
+				})
+			])
 		),
 		Effect.andThen(t.run_due())
 	);
@@ -222,27 +219,31 @@ describe('full-period 0-eligible-day unpaid leave', () => {
 				assert.equal(checkpoint((yield* slip(t, '2026-05')).breakdown, 'PAID_BASIC'), 0);
 
 				// Delete 25–29 May slots (employee returned early): May is no longer full-unpaid
-				const { leave_catalog_entry, leave_catalog_entry_day } = yield* storedQuery(t, {
-					leave_catalog_entry: { limit: 1 },
-					leave_catalog_entry_day: { limit: 200 }
-				});
+				const { leave_catalog_entry, leave_catalog_entry_day } = yield* Effect.all(
+					{
+						leave_catalog_entry: t.stored_query.leave_catalog_entry({ name: 'row', limit: 1 }),
+						leave_catalog_entry_day: t.stored_query.leave_catalog_entry_day({
+							name: 'row',
+							limit: 200
+						})
+					},
+					{ concurrency: 'unbounded' }
+				);
 				const entry = leave_catalog_entry.rows[0];
 				assert.ok(entry !== undefined);
 				const toDelete = leave_catalog_entry_day.rows.filter(
 					(row) => row.incurred_on >= '2026-05-25'
 				);
-				yield* (yield* t.as(t.admin)).act({
-					'leave_catalog_entry.update': [
-						{
-							target: entry,
-							set: {
-								leave_catalog_entry_day: {
-									delete: toDelete.map(({ id, revision }) => ({ id, revision }))
-								}
+				yield* (yield* t.as(t.admin)).update.leave_catalog_entry([
+					{
+						target: entry,
+						set: {
+							leave_catalog_entry_day: {
+								delete: toDelete.map(({ id, revision }) => ({ id, revision }))
 							}
 						}
-					]
-				});
+					}
+				]);
 				yield* t.run_due();
 
 				// June carries what May gives back, 25–29 May and the weekends, and does not take 21–22 May again

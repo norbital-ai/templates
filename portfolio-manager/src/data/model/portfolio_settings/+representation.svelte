@@ -14,22 +14,29 @@
 	const CHAT_DRIVERS = new Set(['whatsapp', 'telegram', 'slack', 'discord']);
 	const AUTO = '__auto__';
 
-	const accounts = ctx.query({
-		sys_envoy: { where: { active: { eq: true } }, fields: ['name'], limit: 100 },
-		sys_envoy_channel: {
-			where: { active: { eq: true } },
-			fields: ['envoy', 'integration'],
-			limit: 100
-		},
-		sys_integration: {
-			where: { active: { eq: true }, owner: { is_null: true } },
-			fields: ['name', 'integration', 'status'],
-			limit: 100
-		}
+	const envoyRead = ctx.query.sys_envoy({
+		name: 'default',
+		where: { active: { eq: true } },
+		limit: 100,
+		omit: ['task', 'policies']
 	});
+	const deploymentRead = ctx.query.sys_envoy_channel({
+		name: 'default',
+		where: { active: { eq: true } },
+		limit: 100
+	});
+	const accountRead = ctx.query.sys_integration({
+		name: 'default',
+		where: { active: { eq: true }, owner: { is_null: true } },
+		limit: 100
+	});
+	const failure = $derived(envoyRead.error ?? deploymentRead.error ?? accountRead.error);
 	const channels = $derived.by(() => {
-		if (accounts.current === undefined) return [];
-		const { sys_envoy, sys_envoy_channel, sys_integration } = accounts.current;
+		const sys_envoy = envoyRead.current;
+		const sys_envoy_channel = deploymentRead.current;
+		const sys_integration = accountRead.current;
+		if (sys_envoy === undefined || sys_envoy_channel === undefined || sys_integration === undefined)
+			return [];
 		const envoys = new Map(sys_envoy.rows.map((envoy) => [envoy.id, envoy.name]));
 		return sys_integration.rows
 			.filter((account) => CHAT_DRIVERS.has(account.integration))
@@ -80,8 +87,8 @@
 			</Grid>
 		</Section>
 		<Section name="delivery" icon="lucide:send" title={t('component.subscribers.delivery_channel')}>
-			{#if accounts.error}
-				<p role="alert" class="text-sm text-destructive">{accounts.error.message}</p>
+			{#if failure}
+				<p role="alert" class="text-sm text-destructive">{failure.message}</p>
 			{:else}
 				<Field {ctx} name="report_channel">
 					{#snippet editor({ id, disabled, on_change })}

@@ -28,7 +28,6 @@
 		pointsToWeigh,
 		scenarios,
 		watch,
-		FX_DEAL_READ,
 		fxRates,
 		type Odds
 	} from '../../../lib/fx.js';
@@ -101,16 +100,19 @@
 	];
 	const record = $derived(view.mode === 'create' ? null : view.record);
 	const pair = $derived(record?.pair ?? null);
-	const read = $derived.by(() =>
-		record === null || pair === null
+	const found = $derived(
+		record === null
 			? null
-			: ctx.query({
-					fx_deal: { ...FX_DEAL_READ.fx_deal, where: { id: { eq: record.id } }, limit: 1 },
-					fx_rate: fxRates([pair.slice(0, 3), pair.slice(3, 6)])
-				})
+			: ctx.query.fx_deal({ name: 'position', where: { id: { eq: record.id } }, limit: 1 })
 	);
-	const rows = $derived(read?.current?.fx_rate.rows ?? []);
-	const deal = $derived(read?.current?.fx_deal.rows[0] ?? null);
+	const rated = $derived(
+		pair === null
+			? null
+			: ctx.query.fx_rate({ name: 'rates', ...fxRates([pair.slice(0, 3), pair.slice(3, 6)]) })
+	);
+	const rows = $derived(rated?.current?.rows ?? []);
+	// worked out only once its rates are here too
+	const deal = $derived(rated?.current === undefined ? null : (found?.current?.rows[0] ?? null));
 	const v = $derived(deal === null ? null : dealView(deal, rows, day.today));
 	const num = (n: number | null, scale = 0) =>
 		n === null ? '—' : format({ kind: 'decimal', scale }, n.toFixed(scale), { locale: ctx.locale });
@@ -217,7 +219,7 @@
 	const act = use_act(ctx);
 	const move = (status: 'draft' | 'live') => {
 		if (record === null) return;
-		act.run(ctx.act({ 'fx_deal.update': [{ target: record, set: { status } }] }));
+		act.run(ctx.update.fx_deal([{ target: record, set: { status } }]));
 	};
 </script>
 

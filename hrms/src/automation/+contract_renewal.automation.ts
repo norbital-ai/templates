@@ -29,18 +29,13 @@ export default automation({
 		const horizon = addDays(today, NOTICE_DAYS);
 		const { trigger } = ctx;
 		// the stints in force today, each with its person, its company and its terms
-		const { employment } = yield* ctx.query({
-			employment: {
-				where: {
-					effective_range: { contains: today },
-					...(trigger.kind === 'system' && trigger.cause === 'time'
-						? { terms: { some: { id: { in: trigger.records } } } }
-						: {})
-				},
-				fields: ['employee_number', 'effective_range'],
-				entity_id: { fields: ['confidential'] },
-				employee_id: { fields: ['name'] },
-				terms: { fields: ['effective_from', 'engagement', 'signed_contract_period', 'clears'] }
+		const employment = yield* ctx.query.employment({
+			name: 'renewal',
+			where: {
+				effective_range: { contains: today },
+				...(trigger.kind === 'system' && trigger.cause === 'time'
+					? { terms: { some: { id: { in: trigger.records } } } }
+					: {})
 			}
 		});
 		const obligations = [];
@@ -89,9 +84,7 @@ export default automation({
 		}
 
 		if (obligations.length > 0) {
-			yield* ctx.act({
-				'obligation.import': { rows: obligations, on_conflict: 'keep' }
-			});
+			yield* ctx.import.obligation({ rows: obligations, on_conflict: 'keep' });
 		}
 		if (notices.length > 0) {
 			yield* ctx.notify(notices);

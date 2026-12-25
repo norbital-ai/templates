@@ -7,17 +7,7 @@ import { describe, it } from '@effect/vitest';
 import { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
-import {
-	ENTITY,
-	WORK,
-	leaveCreate,
-	pack,
-	packTerms,
-	storedQuery,
-	uuid,
-	wholeDays,
-	workspace
-} from '../kit.ts';
+import { ENTITY, WORK, leaveCreate, pack, packTerms, uuid, wholeDays, workspace } from '../kit.ts';
 import { closed, pay, reopened, run, settled, stateOf } from '../pay_kit.ts';
 import { idOf } from '../../src/lib/reads.ts';
 
@@ -163,78 +153,69 @@ describe('eighty people under the same test rules', () => {
 				yield* measured(
 					'leave create',
 					Effect.gen(function* () {
-						yield* admin.act({
-							'leave_catalog_entry.create': [
-								leaveCreate({
-									employment_id: ONE,
-									catalog_code: 'ANNUAL_LEAVE',
-									encashment: false,
-									days: wholeDays('2026-03-09', '2026-03-10')
-								})
-							]
-						});
+						yield* admin.create.leave_catalog_entry([
+							leaveCreate({
+								employment_id: ONE,
+								catalog_code: 'ANNUAL_LEAVE',
+								encashment: false,
+								days: wholeDays('2026-03-09', '2026-03-10')
+							})
+						]);
 						yield* settled(t);
 					})
 				);
 				yield* measured(
 					'claim create',
 					Effect.gen(function* () {
-						yield* admin.act({
-							'claim_catalog_entry.create': [
-								{
-									employment_id: ONE,
-									catalog_code: 'MEDICAL_CLAIM',
-									quantity: '120',
-									incurred_on: PlainDate.make('2026-03-11')
-								}
-							]
-						});
+						yield* admin.create.claim_catalog_entry([
+							{
+								employment_id: ONE,
+								catalog_code: 'MEDICAL_CLAIM',
+								quantity: '120',
+								incurred_on: PlainDate.make('2026-03-11')
+							}
+						]);
 						yield* settled(t);
 					})
 				);
 				yield* measured(
 					'ad hoc create',
 					Effect.gen(function* () {
-						yield* admin.act({
-							'adhoc_catalog_entry.create': [
-								{
-									employment_id: ONE,
-									catalog_code: 'BONUS',
-									description: 'BONUS',
-									quantity: '50',
-									incurred_on: PlainDate.make('2026-03-12')
-								}
-							]
-						});
+						yield* admin.create.adhoc_catalog_entry([
+							{
+								employment_id: ONE,
+								catalog_code: 'BONUS',
+								description: 'BONUS',
+								quantity: '50',
+								incurred_on: PlainDate.make('2026-03-12')
+							}
+						]);
 						yield* settled(t);
 					})
 				);
 				yield* measured(
 					'roster day update',
 					Effect.gen(function* () {
-						const { roster_entry } = yield* storedQuery(t, {
-							roster_entry: {
-								where: { employment_id: { eq: ONE }, work_date: { eq: '2026-03-13' } },
-								limit: 1
-							}
+						const roster_entry = yield* t.stored_query.roster_entry({
+							name: 'row',
+							where: { employment_id: { eq: ONE }, work_date: { eq: '2026-03-13' } },
+							limit: 1
 						});
 						const [one] = roster_entry.rows;
 						assert.ok(one !== undefined);
-						yield* admin.act({
-							'roster_entry.update': [
-								{
-									target: one,
-									set: {
-										actual_worked_intervals: [
-											{
-												start: Instant.make('2026-03-13T00:00:00.000Z'),
-												end: Instant.make('2026-03-13T09:00:00.000Z')
-											}
-										]
-									}
+						yield* admin.update.roster_entry([
+							{
+								target: one,
+								set: {
+									actual_worked_intervals: [
+										{
+											start: Instant.make('2026-03-13T00:00:00.000Z'),
+											end: Instant.make('2026-03-13T09:00:00.000Z')
+										}
+									]
 								}
-							]
-						});
+							}
+						]);
 						yield* settled(t);
 					})
 				);
@@ -249,23 +230,23 @@ describe('eighty people under the same test rules', () => {
 				yield* measured(
 					'holiday create, a full page worked out again',
 					Effect.gen(function* () {
-						yield* admin.act({
-							'holiday.create': [
-								{
-									entity_id: ENTITY,
-									date: PlainDate.make('2026-02-18'),
-									name: 'Declared late',
-									kind: 'PUBLIC_HOLIDAY',
-									given_to: 'EVERYONE',
-									published_at: Instant.make('2026-04-01T02:00:00.000Z')
-								}
-							]
-						});
+						yield* admin.create.holiday([
+							{
+								entity_id: ENTITY,
+								date: PlainDate.make('2026-02-18'),
+								name: 'Declared late',
+								kind: 'PUBLIC_HOLIDAY',
+								given_to: 'EVERYONE',
+								published_at: Instant.make('2026-04-01T02:00:00.000Z')
+							}
+						]);
 						yield* settled(t);
 					})
 				);
-				const { payslip } = yield* storedQuery(t, {
-					payslip: { where: { payroll_run_id: { eq: april.id } }, fields: ['id'], limit: 100 }
+				const payslip = yield* t.stored_query.payslip({
+					name: 'row',
+					where: { payroll_run_id: { eq: april.id } },
+					limit: 100
 				});
 				assert.equal(payslip.rows.length, PEOPLE);
 			}).pipe(

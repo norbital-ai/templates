@@ -1,5 +1,5 @@
 import { automation, id_of } from '@norbital-ai/fuselage';
-import { Schema } from 'effect';
+import { Effect, Schema } from 'effect';
 import { note } from '../lib/order-notices.js';
 
 const isMember = Schema.is(id_of('sys_user'));
@@ -35,28 +35,29 @@ export default automation({
 	run: function* (_input, ctx) {
 		if (ctx.trigger.kind !== 'system' || ctx.trigger.cause !== 'write') return;
 		// a decision closes one request
-		const { approval_request } = yield* ctx.query({
-			approval_request: {
-				where: { id: { in: ctx.trigger.changes.map(({ id }) => id) } },
-				fields: ['model', 'action', 'requester', 'closed_by', 'created_at'],
-				limit: 1
-			}
+		const approval_request = yield* ctx.query.approval_request({
+			name: 'default',
+			where: { id: { in: ctx.trigger.changes.map(({ id }) => id) } },
+			limit: 1
 		});
 		const [request] = approval_request.rows;
 		if (!request) return;
 		const { model, action, requester, closed_by, created_at, $records } = request;
-		const { order_lines, order_groups } = yield* ctx.query({
-			order_lines: {
-				where: { id: { in: model === 'order_lines' ? $records.filter(isLine) : [] } },
-				fields: ['order'],
-				// deleted lines are gone: their orders are read as the lines stood when their delete was asked for
-				...(action === 'delete' ? { as_of: created_at } : {})
+		const { order_lines, order_groups } = yield* Effect.all(
+			{
+				order_lines: ctx.query.order_lines({
+					name: 'row',
+					where: { id: { in: model === 'order_lines' ? $records.filter(isLine) : [] } },
+					// deleted lines are gone: their orders are read as the lines stood when their delete was asked for
+					...(action === 'delete' ? { as_of: created_at } : {})
+				}),
+				order_groups: ctx.query.order_groups({
+					name: 'row',
+					where: { id: { in: model === 'order_groups' ? $records.filter(isBatch) : [] } }
+				})
 			},
-			order_groups: {
-				where: { id: { in: model === 'order_groups' ? $records.filter(isBatch) : [] } },
-				fields: ['order']
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const subjects =
 			model === 'orders'
 				? $records

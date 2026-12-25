@@ -22,7 +22,7 @@ report_subscription/      (+model.ts)
 - App `configuration` (setup & distribution; `portfolio_manage` only): `settings` (tabs: Book and report, Subscribers)
 - Automations: `portfolio_agent` (daily, 08:00 in the workspace zone, `src/+workspace.ts` `tz`; records structured `warnings` on `report` when FX, quotes, benchmarks, research, model calls, or delivery partially fail), `report_pdf` (a report printed for download, as the agent sends it)
 - File sync: `holding/+statement.sync.ts` (`with: 'file'`, CSV/XLSX bulk statement import/export, upserts by `(instrument, currency)` `import_key` with ticker/ISIN resolution; never listed in `capabilities.syncs`)
-- Policies: `portfolio_manage`, `portfolio_read` (reads `portfolio_settings` via narrow `currency` output only; no `configuration` app), `portfolio_automation`
+- Policies: `portfolio_manage`, `portfolio_read` (reads `portfolio_settings` via narrow `currency` query only; no `configuration` app), `portfolio_automation`
 - Teams: `sys_team` rows; seeded `investors` (holds `portfolio_manage`) and `portfolio_viewers` (holds `portfolio_read`)
 - Shared modules: `src/lib/portfolio/book.ts` (the totals), `src/lib/portfolio/market.ts` (rate, quote and headline readers, browser research, sources and citations), `src/lib/portfolio/channel.ts` (whether an account is connected)
 - Record views:
@@ -41,7 +41,7 @@ generated: commit SQL, `snapshot.json`, `migrations.lock.json` and `physical.jso
 
 - Four models. Cash and facilities are `holding` lines; a facility's base value is never positive.
 - Holding valuation arithmetic (`cost_value`, `market_value`, `value_base`, `unrealised_pl`) is auto-derived in `holding` create/update transforms (`valuation.ts`) from unit inputs unless explicitly overridden; a foreign line whose rate nobody knows is refused, never valued one to one.
-- `portfolio_settings` exposes a narrow `currency` output (`base_currency` only) so read-only viewers (`portfolio_read`) format Holdings cleanly without accessing configuration or delivery channels.
+- `portfolio_settings` exposes a narrow `currency` query (`base_currency` only) so read-only viewers (`portfolio_read`) format Holdings cleanly without accessing configuration or delivery channels.
 - Currency, benchmarks, `report_focus`, and `report_channel` live on the single `portfolio_settings` row; subscribers are `report_subscription` rows, one per user, each client's own: configuration, not code.
 - Every claim in a report links its source (`cite` in `market.ts`); an uncited section is dropped.
 - Partial failures during a run are stored in `report.warnings` and shown to owners, counted on the Dashboard and listed on the report.

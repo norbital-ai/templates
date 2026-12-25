@@ -1,5 +1,5 @@
 import { automation, is_instance } from '@norbital-ai/fuselage';
-import { conversationId, workspaceMail } from '../lib/conversations.js';
+import { conversationId, TURN_STATE, workspaceMail } from '../lib/conversations.js';
 
 /**
  * A message to a client: a reply in a thread (by mail in its mail thread, by WhatsApp in its chat), or a new mail to a
@@ -21,14 +21,11 @@ export default automation({
 			if (input.contact != null || input.subject != null)
 				return yield* ctx.refuse('errors.invalid_message_mode');
 			const thread =
-				(yield* ctx.query({
-					activities: {
-						where: { id: { eq: input.activity } },
-						fields: ['subject', 'handle'],
-						limit: 1,
-						source_message: { fields: ['conversation', 'integration'] }
-					}
-				})).activities.rows[0] ?? null;
+				(yield* ctx.query.activities({
+					name: 'message',
+					where: { id: { eq: input.activity } },
+					limit: 1
+				})).rows[0] ?? null;
 			if (thread === null || thread.source_message == null)
 				return yield* ctx.refuse('errors.conversation_missing');
 			// a reply goes out through the workspace connection the conversation is on, never another account
@@ -36,13 +33,12 @@ export default automation({
 			const account =
 				on === null
 					? undefined
-					: (yield* ctx.query({
-							sys_integration: {
-								where: { id: { eq: on }, owner: { is_null: true } },
-								fields: ['integration'],
-								limit: 1
-							}
-						})).sys_integration.rows[0];
+					: (yield* ctx.query.sys_integration({
+							name: 'default',
+							where: { id: { eq: on }, owner: { is_null: true } },
+							limit: 1,
+							omit: ['status']
+						})).rows[0];
 			if (
 				account === undefined ||
 				!(is_instance('email', account) || is_instance('whatsapp', account))
@@ -53,13 +49,12 @@ export default automation({
 			const chat =
 				key === null
 					? undefined
-					: (yield* ctx.query({
-							sys_conversation: {
-								where: { id: { eq: conversationId(key) } },
-								fields: ['thread'],
-								limit: 1
-							}
-						})).sys_conversation.rows[0];
+					: (yield* ctx.query.sys_conversation({
+							name: 'default',
+							where: { id: { eq: conversationId(key) } },
+							limit: 1,
+							omit: ['inputs', ...TURN_STATE]
+						})).rows[0];
 			if (chat === undefined) return yield* ctx.refuse('errors.conversation_missing');
 			const conversation = chat.id;
 			if (is_instance('whatsapp', account)) {
@@ -77,14 +72,11 @@ export default automation({
 		}
 		if (input.contact == null) return yield* ctx.refuse('errors.recipient_missing');
 		const contact =
-			(yield* ctx.query({
-				contacts: {
-					output: 'crm',
-					where: { id: { eq: input.contact } },
-					fields: ['email'],
-					limit: 1
-				}
-			})).contacts.rows[0] ?? null;
+			(yield* ctx.query.contacts({
+				name: 'card',
+				where: { id: { eq: input.contact } },
+				limit: 1
+			})).rows[0] ?? null;
 		if (!contact?.email) return yield* ctx.refuse('errors.contact_no_email');
 		const mailbox = yield* workspaceMail(ctx);
 		if (mailbox === null) return yield* ctx.refuse('errors.mailbox_missing');

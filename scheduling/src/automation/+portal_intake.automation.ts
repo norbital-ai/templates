@@ -12,26 +12,29 @@ export default automation({
 	input: { ids: { kind: 'ref', to: 'booking_requests', many: true, min_items: 1 } },
 	policies: ['dispatch_automation'],
 	run: function* ({ ids }, ctx) {
-		const { rows } = (yield* ctx.query({
-			booking_requests: {
-				where: { id: { in: ids }, status: { eq: 'received' } },
-				limit: ids.length
-			}
-		})).booking_requests;
+		const { rows } = yield* ctx.query.booking_requests({
+			name: 'row',
+			where: { id: { in: ids }, status: { eq: 'received' } },
+			limit: ids.length
+		});
 		const { unbooked } = yield* bookRequests(rows, ctx);
 		if (unbooked.length === 0) return;
-		yield* ctx.act(
-			{
-				'booking_requests.update': unbooked.map(({ request, reason }) => ({
-					target: targetOf(request),
-					set: { status: 'follow_up' as const, outcome: reason }
-				})),
-				'customer_notices.create': unbooked.map(({ request, customer }) => ({
-					customer,
-					subject: `We received your booking request ${request.number}`,
-					body: `Thank you, ${request.name}. No provider is available at ${formatInstant(request.start, ctx.tz)}, so our scheduling team will reach out shortly with the nearest open times.`
-				}))
-			},
+		yield* ctx.transaction(
+			[
+				ctx.update.booking_requests(
+					unbooked.map(({ request, reason }) => ({
+						target: targetOf(request),
+						set: { status: 'follow_up' as const, outcome: reason }
+					}))
+				),
+				ctx.create.customer_notices(
+					unbooked.map(({ request, customer }) => ({
+						customer,
+						subject: `We received your booking request ${request.number}`,
+						body: `Thank you, ${request.name}. No provider is available at ${formatInstant(request.start, ctx.tz)}, so our scheduling team will reach out shortly with the nearest open times.`
+					}))
+				)
+			],
 			{
 				key: `intake-followup:${unbooked
 					.map(({ request }) => `${request.id}:${request.revision}`)

@@ -70,12 +70,10 @@ const noteEdits = Effect.fnUntraced(function* (
 			)
 		)
 	];
-	const { order_groups } = yield* ctx.query({
-		order_groups: {
-			where: { id: { in: batches } },
-			fields: ['estimated_delivery_date'],
-			limit: Math.max(1, batches.length)
-		}
+	const order_groups = yield* ctx.query.order_groups({
+		name: 'row',
+		where: { id: { in: batches } },
+		limit: Math.max(1, batches.length)
 	});
 	const dates = new Map(
 		order_groups.rows.map(({ id, estimated_delivery_date }) => [id, estimated_delivery_date])
@@ -138,49 +136,36 @@ const priced = Effect.fnUntraced(function* (
 		products,
 		commercial_settings: settings,
 		selling_limits
-	} = yield* ctx.query({
-		orders: {
-			where: { id: { in: ids } },
-			fields: [
-				'archived',
-				'linked',
-				'kingdee',
-				'source_order_key',
-				'ledger',
-				'currency',
-				'direction',
-				'warehouse',
-				'owner',
-				'ordered_on',
-				'estimated_delivery_date',
-				'trade',
-				'tax_inclusive'
-			],
-			as_of: 'act',
-			limit: Math.max(1, ids.length)
+	} = yield* Effect.all(
+		{
+			orders: ctx.query.orders({
+				name: 'row',
+				where: { id: { in: ids } },
+				as_of: 'write',
+				limit: Math.max(1, ids.length)
+			}),
+			products: ctx.query.products({
+				name: 'row',
+				where: { id: { in: productIds } },
+				limit: Math.max(1, productIds.length)
+			}),
+			commercial_settings: ctx.query.commercial_settings({
+				name: 'default',
+				where: { code: { eq: 'default' } },
+				limit: 1
+			}),
+			selling_limits: ctx.query.selling_limits(sellingLimitsRead)
 		},
-		products: {
-			where: { id: { in: productIds } },
-			fields: ['active', 'source', 'tax_rate', 'unit', 'external_code', 'name', 'spec'],
-			limit: Math.max(1, productIds.length)
-		},
-		commercial_settings: {
-			where: { code: { eq: 'default' } },
-			fields: ['floor_rule'],
-			limit: 1
-		},
-		selling_limits: sellingLimitsRead
-	});
+		{ concurrency: 'unbounded' }
+	);
 	const needGroups = groupIds.length > 0 || lines.some((l) => l.batch_sequence != null);
 	const groups = needGroups
-		? (yield* ctx.query({
-				order_groups: {
-					where: { order: { in: ids } },
-					fields: ['order', 'sequence', 'estimated_delivery_date'],
-					as_of: 'act',
-					limit: 10_000
-				}
-			})).order_groups.rows
+		? (yield* ctx.query.order_groups({
+				name: 'row',
+				where: { order: { in: ids } },
+				as_of: 'write',
+				limit: 10_000
+			})).rows
 		: [];
 	const groupById = new Map(groups.map((g) => [g.id, g]));
 	const groupByOrderSeq = new Map(groups.map((g) => [`${g.order}:${g.sequence}`, g]));
@@ -190,15 +175,13 @@ const priced = Effect.fnUntraced(function* (
 	// a sales order's lines are priced against the floors of its warehouse's region
 	const sales = orders.filter((order) => order.direction === 'sales');
 	const warehouseIds = [...new Set(sales.flatMap((order) => order.warehouse ?? []))];
-	const { warehouses } = warehouseIds.length
-		? yield* ctx.query({
-				warehouses: {
-					where: { id: { in: warehouseIds } },
-					fields: ['group_code'],
-					limit: warehouseIds.length
-				}
+	const warehouses = warehouseIds.length
+		? yield* ctx.query.warehouses({
+				name: 'row',
+				where: { id: { in: warehouseIds } },
+				limit: warehouseIds.length
 			})
-		: { warehouses: { rows: [] } };
+		: { rows: [] };
 	const groupOf = (warehouse: Id<'warehouses'> | null) =>
 		warehouses.rows.find((v) => v.id === warehouse)?.group_code;
 	const floors = yield* scopedFloors(
@@ -526,7 +509,7 @@ export default model('order_lines', {
 			optional: true
 		}
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			product: { fields: ['name', 'external_code', 'brand'] },
@@ -556,20 +539,26 @@ export default model('order_lines', {
 			},
 			group: { fields: ['sequence', 'estimated_delivery_date'] }
 		},
+		row: { fields: 'all' },
+		// what the trade report adds up: the goods and money of a line, and whose order it is of
+		traded: {
+			fields: ['product', 'product_name', 'product_spec', 'currency', 'unit', 'quantity', 'net'],
+			order: {
+				fields: [
+					'direction',
+					'linked',
+					'voided',
+					'ordered_on',
+					'currency',
+					'party',
+					'party_name',
+					'owner_name'
+				],
+				party: { fields: ['related_party'] }
+			}
+		},
 		schedule: {
-			fields: [
-				'order',
-				'group',
-				'product',
-				'product_code',
-				'product_name',
-				'unit',
-				'quantity',
-				'shipped_quantity',
-				'line_closed',
-				'open_qty',
-				'reserved'
-			],
+			fields: ['order', 'group', 'product', 'unit', 'open_qty', 'reserved', 'created_at'],
 			order: {
 				fields: [
 					'number',
@@ -577,12 +566,30 @@ export default model('order_lines', {
 					'ledger',
 					'warehouse',
 					'linked',
-					'archived',
 					'active',
 					'unaudited',
 					'owner',
 					'owner_name',
 					'ordered_on',
+					'estimated_delivery_date'
+				]
+			},
+			group: { fields: ['sequence', 'estimated_delivery_date'] }
+		},
+		// whose brands an order holds: who in logistics handles it
+		brands: { fields: ['order'], product: { fields: ['brand'] } },
+		// the lines planned on days that have passed, and what came of each
+		past: {
+			fields: ['group', 'product', 'unit', 'quantity', 'shipped_quantity', 'line_closed'],
+			order: {
+				fields: [
+					'number',
+					'direction',
+					'linked',
+					'archived',
+					'voided',
+					'active',
+					'owner_name',
 					'estimated_delivery_date'
 				]
 			},
@@ -618,6 +625,8 @@ export default model('order_lines', {
 			},
 			group: { fields: ['estimated_delivery_date'] }
 		},
+		// a line alone, without its prices
+		unpriced: { fields: logisticsLine },
 		logistics: {
 			fields: logisticsLine,
 			product: { fields: ['name', 'external_code'] },
@@ -771,12 +780,10 @@ export default model('order_lines', {
 		},
 		effect: function* (changes, ctx) {
 			const ids = [...new Set(changes.map(({ after }) => after.order))];
-			const { orders } = yield* ctx.query({
-				orders: {
-					where: { id: { in: ids } },
-					fields: ['created_at', 'ordered_on', 'active'],
-					limit: ids.length
-				}
+			const orders = yield* ctx.query.orders({
+				name: 'row',
+				where: { id: { in: ids } },
+				limit: ids.length
 			});
 			const byId = new Map(orders.rows.map((order) => [order.id, order]));
 			const isSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;
@@ -944,12 +951,10 @@ export default model('order_lines', {
 				return BigDecimal.isLessThan(most, kept) ? [{ id: after.id, most }] : [];
 			});
 			if (lowered.length > 0) {
-				const { order_lines: now } = yield* ctx.query({
-					order_lines: {
-						where: { id: { in: lowered.map(({ id }) => id) } },
-						fields: ['revision', 'reserved'],
-						limit: lowered.length
-					}
+				const now = yield* ctx.query.order_lines({
+					name: 'row',
+					where: { id: { in: lowered.map(({ id }) => id) } },
+					limit: lowered.length
 				});
 				// against what is reserved now, so a run that is tried again lowers nothing twice
 				const updates = now.rows.flatMap(({ id, revision, reserved }) => {
@@ -958,7 +963,7 @@ export default model('order_lines', {
 						? [{ target: { id, revision }, set: { reserved: fixedQty3(most) } }]
 						: [];
 				});
-				if (updates.length > 0) yield* ctx.act({ 'order_lines.update': updates });
+				if (updates.length > 0) yield* ctx.update.order_lines(updates);
 			}
 			// a DO for more than its order says: Kingdee allows it, so it is told once it is read
 			const beyond = (line: Pick<StoredRow<'order_lines'>, 'quantity' | 'shipped_quantity'>) =>

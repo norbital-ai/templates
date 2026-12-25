@@ -100,7 +100,11 @@ export default model('bim_settings', {
 		valid_confidence: { check: { min_confidence: { gte: 0.1, lte: 0.99 } } },
 		valid_variance: { check: { variance_flag_pct: { gte: 1, lte: 100 } } }
 	},
-	outputs: { default: 'all' },
+	queries: {
+		default: 'all',
+		/** What a BIM analysis is set to, without the setting's name and notes. */
+		analysis: { fields: { exclude: ['name', 'notes', 'updated_at', 'updated_by'] } }
+	},
 	create: {
 		fields: 'all',
 		transform: function* (changes, ctx) {

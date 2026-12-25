@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { workingNow } from '../../lib/matching.js';
 import { policy } from '@norbital-ai/fuselage';
 
@@ -15,24 +16,28 @@ export default policy({
 		automations: ['appointments_confirm_shift', 'appointments_decline_shift']
 	},
 	grants: {
-		scheduling_settings: { outputs: { provider: {} } },
+		scheduling_settings: { queries: { provider: {} } },
 		providers: {
-			outputs: { provider: { where: SELF } },
+			queries: { provider: { where: SELF } },
 			update: {
 				fields: ['last_location'],
 				where: SELF,
 				refuse: 'errors.own_position',
 				verdict: function* (changes, ctx) {
-					const { scheduling_settings, provider_time_off } = yield* ctx.query({
-						scheduling_settings: { fields: ['share_location'], limit: 1 },
-						provider_time_off: {
-							where: {
-								provider: { in: changes.map((c) => c.before.id) },
-								period: { overlaps: { from: ctx.today, to: ctx.today } }
-							},
-							limit: 1
-						}
-					});
+					const { scheduling_settings, provider_time_off } = yield* Effect.all(
+						{
+							scheduling_settings: ctx.query.scheduling_settings({ name: 'default', limit: 1 }),
+							provider_time_off: ctx.query.provider_time_off({
+								name: 'row',
+								where: {
+									provider: { in: changes.map((c) => c.before.id) },
+									period: { overlaps: { from: ctx.today, to: ctx.today } }
+								},
+								limit: 1
+							})
+						},
+						{ concurrency: 'unbounded' }
+					);
 					if (
 						scheduling_settings.rows[0]?.share_location === false ||
 						provider_time_off.rows.length ||
@@ -44,9 +49,9 @@ export default policy({
 			}
 		},
 		provider_time_off: { read: { where: OWN } },
-		services: { outputs: { provider: {} } },
+		services: { queries: { provider: {} } },
 		appointments: {
-			outputs: {
+			queries: {
 				provider: {
 					where: OWN,
 					unavailable_provider: { where: SELF }
@@ -60,10 +65,10 @@ export default policy({
 			}
 		},
 		bookings: {
-			outputs: { provider: { where: { appointments: { some: OWN } } } }
+			queries: { provider: { where: { appointments: { some: OWN } } } }
 		},
 		customers: {
-			outputs: {
+			queries: {
 				provider: { where: { bookings: { some: { appointments: { some: OWN } } } } }
 			}
 		}

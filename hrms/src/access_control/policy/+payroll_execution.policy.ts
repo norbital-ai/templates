@@ -1,6 +1,6 @@
 import { policy } from '@norbital-ai/fuselage';
 import { READ_ALL, HR_OPERATIONS } from './grants.js';
-// System jobs do not receive the HR filing archive or the employee's personal output.
+// System jobs do not receive the HR filing archive or the employee's `personal` query.
 const {
 	tax_filing: _filing,
 	tax_certificate: _certificate,
@@ -12,13 +12,13 @@ export default policy({
 	grants: {
 		...jobs,
 		payroll_run: {
-			outputs: { default: {} },
+			queries: { default: {} },
 			create: {},
 			update: { moves: 'all' },
 			delete: {}
 		},
-		payslip: { outputs: { default: {} } },
-		employee_balance: { outputs: { default: {} }, create: {}, update: {} },
-		ledger_entry: { outputs: { default: {} }, create: {} }
+		payslip: { queries: { default: {} } },
+		employee_balance: { queries: { default: {} }, create: {}, update: {} },
+		ledger_entry: { queries: { default: {} }, create: {} }
 	}
 });

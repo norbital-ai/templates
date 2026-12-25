@@ -9,12 +9,10 @@
 
 	const kinds = ['quotation', 'sales_contract', 'purchase_contract'] as const;
 	const locales = ['en', 'zh'] as const;
-	const read = ctx.query({
-		document_templates: {
-			fields: ['kind', 'locale', 'status', 'version', 'title'],
-			// fuselage-check:allow page-read-limit -- every version of six documents: the one in force is the newest, which only all of them tell
-			limit: 1000
-		}
+	const read = ctx.query.document_templates({
+		name: 'default',
+		// fuselage-check:allow page-read-limit -- every version of six documents: the one in force is the newest, which only all of them tell
+		limit: 1000
 	});
 	const newest = <T extends Pick<Row<'document_templates'>, 'id' | 'version'>>(
 		rows: readonly T[]
@@ -23,7 +21,7 @@
 	type Locale = (typeof locales)[number];
 	// in each case and language, the version orders print now and a revision not yet published
 	const slot = (kind: Kind, locale: Locale) => {
-		const rows = (read.current?.document_templates.rows ?? []).filter(
+		const rows = (read.current?.rows ?? []).filter(
 			(row) => row.kind === kind && row.locale === locale
 		);
 		return {

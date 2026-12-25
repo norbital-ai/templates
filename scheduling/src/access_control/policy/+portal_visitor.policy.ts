@@ -4,7 +4,7 @@ import { policy } from '@norbital-ai/fuselage';
 export default policy({
 	description: 'Portal visitors: active services and published open start times.',
 	grants: {
-		services: { outputs: { portal: { where: { active: { eq: true } } } } },
-		openings: { outputs: { portal: {} } }
+		services: { queries: { portal: { where: { active: { eq: true } } } } },
+		openings: { queries: { portal: {} } }
 	}
 });

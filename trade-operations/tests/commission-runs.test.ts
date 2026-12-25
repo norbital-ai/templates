@@ -12,58 +12,41 @@ import { fixtureId } from './test-runtime.js';
 type Reader = Pick<Caller, 'query'>;
 const runsOf = (as: Reader) =>
 	Effect.map(
-		as.query({
-			commission_runs: {
-				fields: ['revision', 'number', 'kind', 'period', 'status'],
-				order_by: [{ prepared_at: 'asc' }]
-			}
+		as.query.commission_runs({
+			name: 'row',
+			order_by: [{ prepared_at: 'asc' }]
 		}),
-		({ commission_runs }) => commission_runs.rows
+		(commission_runs) => commission_runs.rows
 	);
 const money = (amount: string) => (Number(amount) === 0 ? '0' : amount);
 /** What the last run says, a salesperson at a time, each line with its month and what it came to. */
 const lastRun = Effect.fnUntraced(function* (as: Reader) {
-	const { commission_runs } = yield* as.query({
-		commission_runs: {
-			fields: ['kind', 'period', 'status'],
-			order_by: [{ prepared_at: 'desc' }],
-			limit: 1,
-			statements: {
-				fields: [
-					'owner',
-					'currency',
-					'invoices',
-					'earned',
-					'adjustments',
-					'carried_in',
-					'amount',
-					'carried_out',
-					'to_recover',
-					'unresolved'
-				]
-			}
-		}
+	const commission_runs = yield* as.query.commission_runs({
+		name: 'default',
+		order_by: [{ prepared_at: 'desc' }],
+		limit: 1,
+		omit: ['prepared_by', 'closings']
 	});
 	const run = commission_runs.rows[0];
 	if (!run) throw new Error('Expected a run');
-	const { commission_lines } = yield* as.query({
-		commission_lines: {
-			where: { statement: { is: { run: { eq: run.id } } } },
-			fields: ['statement', 'period', 'reference', 'reason', 'paid_before', 'amount'],
-			order_by: [{ period: 'asc' }, { reference: 'asc' }, { amount: 'desc' }]
-		}
+	const commission_lines = yield* as.query.commission_lines({
+		name: 'default',
+		where: { statement: { is: { run: { eq: run.id } } } },
+		order_by: [{ period: 'asc' }, { reference: 'asc' }, { amount: 'desc' }],
+		omit: ['order']
 	});
 	return {
 		kind: run.kind,
 		period: run.period,
 		status: run.status,
-		statements: run.statements.map(({ id, ...figures }) => ({
+		statements: run.statements.map(({ id, owner, ...figures }) => ({
 			...figures,
+			owner: owner?.id,
 			amount: money(figures.amount),
 			carried_out: money(figures.carried_out),
 			to_recover: money(figures.to_recover),
 			lines: commission_lines.rows
-				.filter(({ statement }) => statement === id)
+				.filter(({ statement }) => statement?.id === id)
 				.map(({ period, reference, reason, paid_before, amount }) =>
 					[period.slice(0, 7), reference, reason, paid_before, amount].filter((v) => v !== null)
 				)
@@ -155,9 +138,9 @@ const october = Effect.fnUntraced(function* () {
 		const run = (yield* runsOf(manager)).at(-1);
 		if (!run) throw new Error('Expected a run');
 		const target = yield* t.target('commission_runs', run.id);
-		committed(
-			yield* manager.act({ 'commission_runs.update': [{ target, set: { status: 'closed' } }] })
-		).of('commission_runs');
+		committed(yield* manager.update.commission_runs([{ target, set: { status: 'closed' } }])).of(
+			'commission_runs'
+		);
 		// a run after it is later than it
 		t.clock.advance('1min');
 	});
@@ -255,11 +238,9 @@ it.live('a month is prepared by Finance, closed by a manager, and only then seen
 
 		// Finance asks; the manager agrees; nothing shows to sales before that
 		const request = held(
-			yield* s.finance.act({
-				'commission_runs.update': [
-					{ target: yield* s.t.target('commission_runs', draft.id), set: { status: 'closed' } }
-				]
-			})
+			yield* s.finance.update.commission_runs([
+				{ target: yield* s.t.target('commission_runs', draft.id), set: { status: 'closed' } }
+			])
 		);
 		expect(yield* runsOf(s.seller)).toEqual([]);
 		yield* s.manager.approvals.decide(request, { decision: 'approve' });
@@ -273,11 +254,8 @@ it.live('a month is prepared by Finance, closed by a manager, and only then seen
 
 		// closed is closed
 		const target = yield* s.t.target('commission_runs', draft.id);
-		for (const act of [
-			{ 'commission_runs.update': [{ target, set: { note: 'later' } }] },
-			{ 'commission_runs.delete': [{ target }] }
-		] as const)
-			yield* Effect.flip(s.finance.act(act));
+		yield* Effect.flip(s.finance.update.commission_runs([{ target, set: { note: 'later' } }]));
+		yield* Effect.flip(s.finance.delete.commission_runs([{ target }]));
 		yield* s.pay(1, '100.00', '2026-10-21');
 		expect(yield* quiet(s.t)).toBe('prepared');
 		expect(yield* lastRun(s.seller)).toMatchObject({ ...drafted, status: 'closed' });
@@ -311,9 +289,9 @@ it.live('what changes in a closed month is paid, or taken back, by the next run,
 		const [, idle] = yield* runsOf(s.finance);
 		if (!idle) throw new Error('Expected a run');
 		committed(
-			yield* s.finance.act({
-				'commission_runs.delete': [{ target: yield* s.t.target('commission_runs', idle.id) }]
-			})
+			yield* s.finance.delete.commission_runs([
+				{ target: yield* s.t.target('commission_runs', idle.id) }
+			])
 		).of('commission_runs');
 
 		// the late invoice lines arrive, more money and a refund come in November, and a manager agrees to an exception
@@ -322,30 +300,26 @@ it.live('what changes in a closed month is paid, or taken back, by the next run,
 		yield* s.pay(1, '-200.00', '2026-11-25');
 		yield* s.pay(2, '500.00', '2026-11-20');
 		const exception = held(
-			yield* s.finance.act({
-				'commission_overrides.create': [
-					{
-						owner: s.owner,
-						period: PlainDate.make('2026-10-31'),
-						currency: 'SGD',
-						amount: '25',
-						reason: 'Trade fair bonus'
-					}
-				]
-			})
+			yield* s.finance.create.commission_overrides([
+				{
+					owner: s.owner,
+					period: PlainDate.make('2026-10-31'),
+					currency: 'SGD',
+					amount: '25',
+					reason: 'Trade fair bonus'
+				}
+			])
 		);
 		yield* Effect.flip(
-			s.finance.act({
-				'commission_overrides.create': [
-					{
-						owner: s.owner,
-						period: PlainDate.make('2026-09-30'),
-						currency: 'SGD',
-						amount: '25',
-						reason: 'Before commission began'
-					}
-				]
-			})
+			s.finance.create.commission_overrides([
+				{
+					owner: s.owner,
+					period: PlainDate.make('2026-09-30'),
+					currency: 'SGD',
+					amount: '25',
+					reason: 'Before commission began'
+				}
+			])
 		);
 		s.t.clock.set('2026-12-03T02:00:00Z');
 		const november = {
@@ -416,11 +390,9 @@ it.live('what changes in a closed month is paid, or taken back, by the next run,
 		]);
 		const admin = yield* s.t.as(s.t.admin);
 		committed(
-			yield* admin.act({
-				'sys_user.update': [
-					{ target: yield* s.t.target('sys_user', s.owner), set: { active: false } }
-				]
-			})
+			yield* admin.update.sys_user([
+				{ target: yield* s.t.target('sys_user', s.owner), set: { active: false } }
+			])
 		).of('sys_user');
 		yield* quiet(s.t);
 		expect((yield* lastRun(s.finance)).statements).toMatchObject([
@@ -468,7 +440,7 @@ it.live('an open run follows every change; closed runs are put right by the next
 		if (!open) throw new Error('Expected a run');
 		const target = yield* s.t.target('commission_runs', open.id);
 		const request = held(
-			yield* s.finance.act({ 'commission_runs.update': [{ target, set: { status: 'closed' } }] })
+			yield* s.finance.update.commission_runs([{ target, set: { status: 'closed' } }])
 		);
 		yield* s.pay(1, '1000.00', '2026-10-20', { active: false });
 		s.t.clock.advance('2min');
@@ -482,14 +454,14 @@ it.live('an open run follows every change; closed runs are put right by the next
 		// the invoice goes back to the first salesperson, and October's rate turns out to have been twice as high
 		yield* s.sell(2, '701');
 		const admin = yield* s.t.as(s.t.admin);
-		const { commission_rules } = yield* admin.query({ commission_rules: { fields: ['revision'] } });
+		const commission_rules = yield* admin.query.commission_rules({ name: 'default' });
 		committed(
-			yield* admin.act({
-				'commission_rules.update': commission_rules.rows.map((rule) => ({
+			yield* admin.update.commission_rules(
+				commission_rules.rows.map((rule) => ({
 					target: rule,
 					set: { amount_expression: 'net * decimal("0.2")' }
 				}))
-			})
+			)
 		).of('commission_rules');
 		yield* prepare(s.t, s.finance, { kind: 'off_cycle' });
 		const [, ...moved] = yield* paid;
@@ -519,15 +491,21 @@ it.live('whatever commission is counted from, a change to it reaches the open ru
 			status,
 			...statements.map(({ amount, unresolved }) => [amount, unresolved])
 		]);
-		const { pricing_floors, user_profiles, warehouses, orders } = yield* admin.query({
-			pricing_floors: { fields: ['id'] },
-			user_profiles: { where: { user_id: { eq: s.owner } }, fields: ['id'] },
-			warehouses: {
-				where: { id: { eq: WEST } },
-				fields: ['external_code', 'source_number', 'name', 'group_name', 'active']
+		const { pricing_floors, user_profiles, warehouses, orders } = yield* Effect.all(
+			{
+				pricing_floors: admin.query.pricing_floors({ name: 'row' }),
+				user_profiles: admin.query.user_profiles({
+					name: 'row',
+					where: { user_id: { eq: s.owner } }
+				}),
+				warehouses: admin.query.warehouses({
+					name: 'row',
+					where: { id: { eq: WEST } }
+				}),
+				orders: admin.query.orders({ name: 'row', where: { id: { eq: s.own.order } } })
 			},
-			orders: { where: { id: { eq: s.own.order } }, fields: ['source_order_key'] }
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const [floor, profile, west, order] = [
 			pricing_floors.rows[0],
 			user_profiles.rows[0],
@@ -537,17 +515,17 @@ it.live('whatever commission is counted from, a change to it reaches the open ru
 		if (!floor || !profile || !west || !order) throw new Error('Expected the fixture rows');
 		const price = Effect.fnUntraced(function* (floor_price: string) {
 			const target = yield* s.t.target('pricing_floors', floor.id);
-			yield* admin.act({ 'pricing_floors.update': [{ target, set: { floor_price } }] });
+			yield* admin.update.pricing_floors([{ target, set: { floor_price } }]);
 		});
 		const employee = Effect.fnUntraced(function* (kingdee_employee_id: string) {
 			const target = yield* s.t.target('user_profiles', profile.id);
-			yield* admin.act({ 'user_profiles.update': [{ target, set: { kingdee_employee_id } }] });
+			yield* admin.update.user_profiles([{ target, set: { kingdee_employee_id } }]);
 		});
 		const twin = s.t.member(['sales'], { teams: ['sales'] });
 		const second = bindKingdeeOwner(s.t, fixtureId('sys_user', twin.id));
 		const switchedOff = Effect.gen(function* () {
 			const target = yield* s.t.target('sys_user', fixtureId('sys_user', twin.id));
-			yield* admin.act({ 'sys_user.update': [{ target, set: { active: false } }] });
+			yield* admin.update.sys_user([{ target, set: { active: false } }]);
 		});
 		const region = ({ id: _, ...warehouse }: typeof west, group_code: string) =>
 			businessRows(s.t, 'warehouses', [{ ...warehouse, group_code }]);

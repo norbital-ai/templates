@@ -22,7 +22,6 @@ import {
 	leaveCreate,
 	flat,
 	projection,
-	storedQuery,
 	current,
 	decimalNumber,
 	packTerms,
@@ -64,15 +63,13 @@ const HOLDS = seedOf({ leave: { ANNUAL_LEAVE: { [WINDOW]: { entitled: 12 } } } }
 const EMPTY = seedOf({});
 const take = (t: Kit, code: string, ...dates: string[]) =>
 	Effect.flatMap(t.as(t.admin), (admin) =>
-		admin.act({
-			'leave_catalog_entry.create': [
-				leaveCreate({
-					employment_id: EMPLOYMENT,
-					catalog_code: code,
-					days: wholeDays(...dates)
-				})
-			]
-		})
+		admin.create.leave_catalog_entry([
+			leaveCreate({
+				employment_id: EMPLOYMENT,
+				catalog_code: code,
+				days: wholeDays(...dates)
+			})
+		])
 	);
 const used = (t: Kit) =>
 	accountsIn(t).pipe(
@@ -88,8 +85,8 @@ const leaveRows = (t: Kit, code: string) =>
 		)
 	);
 const firstEntry = (t: Kit) =>
-	storedQuery(t, { leave_catalog_entry: { limit: 1 } }).pipe(
-		Effect.map(({ leave_catalog_entry }) => {
+	t.stored_query.leave_catalog_entry({ name: 'row', limit: 1 }).pipe(
+		Effect.map((leave_catalog_entry) => {
 			const row = leave_catalog_entry.rows[0];
 			assert.ok(row !== undefined);
 			return row;
@@ -139,9 +136,7 @@ describe('a posting that runs again', () => {
 			yield* take(t, 'ANNUAL_LEAVE', '2026-09-08', '2026-09-09');
 			yield* run(t, '2026-09');
 			assert.equal(yield* used(t), 2);
-			yield* (yield* t.as(t.admin)).act({
-				'leave_catalog_entry.delete': [{ target: yield* firstEntry(t) }]
-			});
+			yield* (yield* t.as(t.admin)).delete.leave_catalog_entry([{ target: yield* firstEntry(t) }]);
 			yield* again(t);
 			assert.equal(yield* used(t), 0);
 		}).pipe(Effect.provide(workspace({ seed: HOLDS, now: NOW })))
@@ -165,9 +160,9 @@ describe('a posting that runs again', () => {
 				yield* again(t);
 				assert.equal(yield* used(t), 1);
 				assert.deepEqual(yield* leaveRows(t, DRAWS), []);
-				yield* (yield* t.as(t.admin)).act({
-					'leave_catalog_entry.delete': [{ target: yield* firstEntry(t) }]
-				});
+				yield* (yield* t.as(t.admin)).delete.leave_catalog_entry([
+					{ target: yield* firstEntry(t) }
+				]);
 				yield* again(t);
 				assert.equal(yield* used(t), 0);
 			}).pipe(Effect.provide(workspace({ seed: HOLDS, now: NOW })))
@@ -177,25 +172,23 @@ describe('a posting that runs again', () => {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
 			yield* syncAll(t);
-			yield* admin.act({
-				'employment.update': [
-					{
-						target: yield* current(t, 'employment', EMPLOYMENT),
-						set: {
-							effective_range: {
-								from: PlainDate.make('2025-01-01'),
-								to: PlainDate.make('2026-09-30')
-							},
-							ending: {
-								kind: 'exit',
-								ground: 'RESIGNATION',
-								encash_leave: true,
-								reason: 'Resignation'
-							}
+			yield* admin.update.employment([
+				{
+					target: yield* current(t.stored_query.employment, EMPLOYMENT),
+					set: {
+						effective_range: {
+							from: PlainDate.make('2025-01-01'),
+							to: PlainDate.make('2026-09-30')
+						},
+						ending: {
+							kind: 'exit',
+							ground: 'RESIGNATION',
+							encash_leave: true,
+							reason: 'Resignation'
 						}
 					}
-				]
-			});
+				}
+			]);
 			const draft = yield* run(t, '2026-09');
 			const settled = (yield* slip(t, '2026-09')).breakdown.cash_out?.[0]?.amount ?? 0;
 			assert.ok(settled > 0);
@@ -203,11 +196,9 @@ describe('a posting that runs again', () => {
 				Effect.map((rows) => rows.filter((row) => row.includes(' used ')))
 			);
 			assert.deepEqual(yield* usedRows, [], 'a draft posts nothing');
-			yield* admin.act({
-				'payroll_run.update': [
-					{ target: yield* current(t, 'payroll_run', draft.id), set: { state: 'CLOSED' } }
-				]
-			});
+			yield* admin.update.payroll_run([
+				{ target: yield* current(t.stored_query.payroll_run, draft.id), set: { state: 'CLOSED' } }
+			]);
 			yield* again(t);
 			assert.deepEqual(yield* usedRows, [`ADD used ${settled}`]);
 		}).pipe(Effect.provide(workspace({ seed: EMPTY, now: NOW })))
@@ -224,12 +215,10 @@ describe('a balance is its ledger', () => {
 			yield* t.run_due();
 			const first = yield* firstEntry(t);
 			yield* take(t, 'ANNUAL_LEAVE', '2026-08-06');
-			const { leave_catalog_entry: later } = yield* storedQuery(t, {
-				leave_catalog_entry: { limit: 2 }
-			});
+			const later = yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 2 });
 			const second = later.rows.find((row) => row.id !== first.id);
 			assert.ok(second !== undefined);
-			yield* admin.act({ 'leave_catalog_entry.delete': [{ target: second }] });
+			yield* admin.delete.leave_catalog_entry([{ target: second }]);
 			yield* t.run_due();
 			yield* recordEvents(t, [
 				{ kind: 'CHILD_BIRTH', on: '2026-09-02' },

@@ -41,7 +41,23 @@ export default model('ledger_entry', {
 		}
 	},
 	// a person's ledger rows are found through their balance
-	outputs: { default: { fields: 'all', balance_id: { fields: ['employee_id'] } } },
+	queries: {
+		default: { fields: 'all', balance_id: { fields: ['employee_id'] } },
+		row: { fields: 'all' },
+		payroll: {
+			fields: [
+				'operation',
+				'account',
+				'code',
+				'period',
+				'measure',
+				'amount',
+				'effective_on',
+				'source'
+			],
+			balance_id: { fields: ['employee_id'] }
+		}
+	},
 	create: {
 		fields: [
 			'balance_id',

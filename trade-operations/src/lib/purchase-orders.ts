@@ -10,15 +10,13 @@ export const purchaseOrdersNamed = (
 ) => {
 	const named = [...new Set(numbers.flatMap((number) => (number?.trim() ? [number.trim()] : [])))];
 	return named.length > 0 && ctx.catalog?.orders?.fields?.kingdee
-		? ctx.query({
-				orders: {
-					where: {
-						direction: { eq: 'purchasing' },
-						or: named.map((reference) => ({ kingdee: { contains: { reference } } }))
-					},
-					fields: ['kingdee'],
-					limit: 500
-				}
+		? ctx.query.orders({
+				name: 'row',
+				where: {
+					direction: { eq: 'purchasing' },
+					or: named.map((reference) => ({ kingdee: { contains: { reference } } }))
+				},
+				limit: 500
 			})
 		: null;
 };
@@ -27,7 +25,7 @@ export const purchaseOrderOf = (
 	read: ReturnType<typeof purchaseOrdersNamed>,
 	number: string | null | undefined
 ) => {
-	const found = (read?.current?.orders.rows ?? []).filter(
+	const found = (read?.current?.rows ?? []).filter(
 		(order) => order.kingdee?.reference === number?.trim()
 	);
 	return found.length === 1 ? found[0]?.id : undefined;

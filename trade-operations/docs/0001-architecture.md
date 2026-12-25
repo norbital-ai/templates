@@ -111,7 +111,7 @@ draft --(Link to Kingdee, once)--> linked --(saved change: follows to Kingdee)--
   `released`, `cleared`, `withdrawn`, `bypassed`; applied `released` and `bypassed` rows are permanently locked, and a
   DO blocked again later opens a new cycle row); members own
   the request (`approval_status`, `route`, `reason`), which a Commercial Manager approves, and what a raise may
-  come to is worked out with it (`raise_from`, `raise_to`). The `logistics` policy alone reads it through the price-free `logistics` output. [Credit](0002-integration.md#9-credit) has the policies and what is written to Kingdee.
+  come to is worked out with it (`raise_from`, `raise_to`). The `logistics` policy alone reads it through the price-free `logistics` query. [Credit](0002-integration.md#9-credit) has the policies and what is written to Kingdee.
 - `products` holds the SKU, code, category (`FComCategoryID`, class 2037), base unit and tax rate.
 - `warehouses` holds warehouse rows, their `group_code` and `group_name`; a price floor is keyed by the region (`group_code`), not a single
   warehouse.
@@ -286,7 +286,7 @@ hold `all_orders` beside it:
 | Procurement         | `procurement`   | Supplier commitments and their changes                                                                      |
 | Commercial Managers | `manager`       | Their team's sales orders and every purchase order, approvals, Analysis, order audit/void/close in Kingdee  |
 | Finance             | `finance`       | Payments, invoices, credit and aging notes, receivables, commission runs, order audit/void/close in Kingdee |
-| Logistics           | `logistics`     | Operational quantities; commercial fields masked via an output                                              |
+| Logistics           | `logistics`     | Operational quantities; commercial fields masked via a query                                                |
 | Configurators       | `configuration` | Business defaults, floors, rules, selling limits, layouts, member profiles and the brands they handle       |
 
 The table is what each policy gives on its own. `all_orders` opens every order, price, cost, invoice, payment and
@@ -294,7 +294,7 @@ credit figure to a team, read-only, whoever owns the record; without it a team i
 is pay and stays personal: a salesperson reads their own; managers and Finance read everyone's. Every approval is a
 Commercial Manager's, and never the requester's own.
 
-Policies filter rows and choose read outputs; they never reshape a model. The `logistics` output removes
+Policies filter rows and choose queries; they never reshape a model. The `logistics` query removes
 commercial prices and totals while preserving quantities, dates and references. Direct permission executes; a
 matching policy's approval flow holds a provisional write when direct permission is absent. What Kingdee keeps of a
 linked order and the floor rule are enforced by the model and policies, not by a UI rule alone.
@@ -369,7 +369,7 @@ its goods ship. Other models declare no post-commit effects; ordinary writes, ap
 The model folder mirrors the owner. A child sits under its parent; only the leaf folder names the model. A sync sits
 beside its model. The tree is in [`src/agent/AGENTS.md`](../src/agent/AGENTS.md).
 
-The output/write inventory is [the source reference](0003-source-reference.md); the workspace brief is
+The query/write inventory is [the source reference](0003-source-reference.md); the workspace brief is
 [`src/agent/+agent.md`](../src/agent/+agent.md).
 
 ## 10. Invariants

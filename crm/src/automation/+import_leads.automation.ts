@@ -1,4 +1,4 @@
-import { Option, Schema } from 'effect';
+import { Effect, Option, Schema } from 'effect';
 import { automation } from '@norbital-ai/fuselage';
 import { companyKey, IngestSheets, leadsFromSheet, planLeads, type Lead } from '../lib/leads.js';
 
@@ -45,22 +45,11 @@ export default automation({
 		} else if (trigger.kind === 'system' && trigger.cause === 'write') {
 			// one sync page (at most 100 contacts) per run
 			const ids = trigger.changes.map(({ id }) => id);
-			const synced = (yield* ctx.query({
-				apollo_contacts: {
-					where: { id: { in: ids } },
-					fields: [
-						'company',
-						'domain',
-						'website',
-						'industry',
-						'full_name',
-						'job_title',
-						'email',
-						'phone'
-					],
-					limit: ids.length
-				}
-			})).apollo_contacts.rows;
+			const synced = (yield* ctx.query.apollo_contacts({
+				name: 'default',
+				where: { id: { in: ids } },
+				limit: ids.length
+			})).rows;
 			leads.push(...synced);
 		} else return yield* ctx.refuse('errors.leads_file_required');
 		if (leads.length === 0) return;
@@ -70,19 +59,21 @@ export default automation({
 		const keys = [...new Set(leads.map((lead) => companyKey(lead.company)))];
 		const emails = [...new Set(leads.flatMap((lead) => (lead.email === null ? [] : [lead.email])))];
 		// each lead names at most one stored company (unique domain and key) and one stored PIC (unique email)
-		const stored = yield* ctx.query({
-			companies: {
-				where: { or: [{ domain: { in: domains } }, { company_key: { in: keys } }] },
-				fields: ['company_key', 'domain'],
-				limit: domains.length + keys.length
+		const stored = yield* Effect.all(
+			{
+				companies: ctx.query.companies({
+					name: 'card',
+					where: { or: [{ domain: { in: domains } }, { company_key: { in: keys } }] },
+					limit: domains.length + keys.length
+				}),
+				contacts: ctx.query.contacts({
+					name: 'handles',
+					where: { email_key: { in: emails } },
+					limit: Math.max(emails.length, 1)
+				})
 			},
-			contacts: {
-				output: 'crm',
-				where: { email_key: { in: emails } },
-				fields: ['email_key'],
-				limit: Math.max(emails.length, 1)
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const plan = planLeads(
 			leads,
 			{
@@ -94,7 +85,10 @@ export default automation({
 			{ source: input.file != null ? 'csv' : 'apollo', owner }
 		);
 		if (plan.companies.length > 0 || plan.contacts.length > 0)
-			yield* ctx.act({ 'companies.create': plan.companies, 'contacts.create': plan.contacts });
+			yield* ctx.transaction([
+				...(plan.companies.length > 0 ? [ctx.create.companies(plan.companies)] : []),
+				...(plan.contacts.length > 0 ? [ctx.create.contacts(plan.contacts)] : [])
+			]);
 		yield* ctx.progress({
 			text: `${plan.companies.length} new leads, ${plan.contacts.length} PICs added to known companies, ${plan.skipped} duplicates skipped`
 		});

@@ -6,11 +6,11 @@ import { Effect, Option, Schema } from 'effect';
 import { Base64 } from 'effect/encoding';
 import {
 	new_id,
-	type ActInput,
 	type AutomationCtx,
 	type CurrencyCode,
 	type FileRef,
-	type Id
+	type Id,
+	type WriteInput
 } from '@norbital-ai/fuselage';
 import { cap, PROMPT_MAX } from '../ai.js';
 import { TRADE_SPECIALTIES } from '../trades.js';
@@ -154,34 +154,20 @@ export const recallAssetMappings = Effect.fnUntraced(function* (
 	ctx: Pick<AutomationCtx, 'query'>
 ) {
 	if (signatures.length === 0) return new Map<string, RememberedMapping>();
-	const rows = (yield* ctx.query({
-		asset_mappings: {
-			where: { signature: { in: [...signatures] } },
-			fields: [
-				'revision',
-				'signature',
-				'source',
-				'review_status',
-				'ifc_class',
-				'continuity',
-				'service',
-				'picture',
-				'item_id'
-			],
-			limit: signatures.length
-		}
-	})).asset_mappings.rows;
+	const rows = (yield* ctx.query.asset_mappings({
+		name: 'memory',
+		where: { signature: { in: [...signatures] } },
+		limit: signatures.length
+	})).rows;
 	const itemIds = [...new Set(rows.flatMap((r) => (r.item_id == null ? [] : [r.item_id])))];
 	const items =
 		itemIds.length === 0
 			? []
-			: (yield* ctx.query({
-					item_matrix: {
-						where: { id: { in: itemIds } },
-						fields: ['code', 'active'],
-						limit: itemIds.length
-					}
-				})).item_matrix.rows;
+			: (yield* ctx.query.item_matrix({
+					name: 'codes',
+					where: { id: { in: itemIds } },
+					limit: itemIds.length
+				})).rows;
 	return new Map(
 		rows.map((r) => {
 			const item = items.find((i) => i.id === r.item_id);
@@ -435,7 +421,7 @@ export const persistAssetMappings = Effect.fnUntraced(function* (input: {
 	readonly warnedArchetypes: ReadonlySet<string>;
 	readonly config: BimConfig;
 	readonly idempotencyKey: string;
-	readonly ctx: Pick<AutomationCtx, 'files' | 'act'>;
+	readonly ctx: Pick<AutomationCtx, 'files' | 'create' | 'update' | 'transaction'>;
 }) {
 	// Archetypes share a signature when they are the same asset: one mapping each, from the surest decision.
 	const confidence = (a: BimArchetype) => input.decisions[a.archetype_id]?.confidence ?? -1;
@@ -474,8 +460,8 @@ export const persistAssetMappings = Effect.fnUntraced(function* (input: {
 	);
 	const pictureBySig = new Map<string, FileRef | null>(copiedPairs);
 	const flagFloor = Math.min(0.95, input.config.min_confidence + 0.12);
-	const creates: ActInput<'asset_mappings.create'>[number][] = [];
-	const updates: ActInput<'asset_mappings.update'>[number][] = [];
+	const creates: WriteInput<'asset_mappings.create'>[number][] = [];
+	const updates: WriteInput<'asset_mappings.update'>[number][] = [];
 
 	for (const a of freshWithSigs) {
 		const d = input.decisions[a.archetype_id];
@@ -514,8 +500,8 @@ export const persistAssetMappings = Effect.fnUntraced(function* (input: {
 			});
 	}
 	if (creates.length > 0 || updates.length > 0) {
-		yield* input.ctx.act(
-			{ 'asset_mappings.create': creates, 'asset_mappings.update': updates },
+		yield* input.ctx.transaction(
+			[input.ctx.create.asset_mappings(creates), input.ctx.update.asset_mappings(updates)],
 			{ key: input.idempotencyKey }
 		);
 	}
@@ -553,7 +539,7 @@ export const proposeUnseenItems = Effect.fnUntraced(function* (
 	matrix: readonly MatrixItem[],
 	currency: CurrencyCode,
 	maxProposals: number,
-	ctx: Pick<AutomationCtx, 'ai' | 'act' | 'progress'>,
+	ctx: Pick<AutomationCtx, 'ai' | 'create' | 'update' | 'transaction' | 'progress'>,
 	runScope?: string
 ) {
 	const assets = unknown
@@ -691,11 +677,8 @@ export const proposeUnseenItems = Effect.fnUntraced(function* (
 		}
 	}
 	if (itemCreates.length === 0) return 0;
-	yield* ctx.act(
-		{
-			'item_matrix.create': itemCreates,
-			'asset_mappings.update': mappingUpdates
-		},
+	yield* ctx.transaction(
+		[ctx.create.item_matrix(itemCreates), ctx.update.asset_mappings(mappingUpdates)],
 		{
 			key: `bim-proposal:${runScope ? `${runScope}:` : ''}${allSignatures.join(',')}`
 		}

@@ -201,137 +201,121 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 				const asManager = yield* t.as(manager);
 				const admin = yield* t.as(t.admin);
 				const instance = fixtureId('sys_integration', 'kingdee');
-				const profiles = (yield* asManager.query({ user_profiles: {} })).user_profiles.rows.length;
+				const profiles = (yield* asManager.query.user_profiles({ name: 'row' })).rows.length;
 
 				// Reject invalid non-numeric Kingdee ID even for a profile manager
 				expect(
 					yield* Effect.flip(
-						asManager.act({
-							'user_profiles.create': [{ user_id: salesAId, kingdee_employee_id: 'abc' }]
-						})
+						asManager.create.user_profiles([{ user_id: salesAId, kingdee_employee_id: 'abc' }])
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 
 				// Reject creating someone else's profile as sales
 				expect(
 					yield* Effect.flip(
-						asA.act({
-							'user_profiles.create': [{ user_id: salesBId, kingdee_employee_id: '701' }]
-						})
+						asA.create.user_profiles([{ user_id: salesBId, kingdee_employee_id: '701' }])
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 
 				// Self-service cannot claim an ERP identity when creating a profile.
 				expect(
 					yield* Effect.flip(
-						asA.act({
-							'user_profiles.create': [{ user_id: salesAId, kingdee_employee_id: '701' }]
-						})
+						asA.create.user_profiles([{ user_id: salesAId, kingdee_employee_id: '701' }])
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 				// A seller may still maintain their own notes.
 				const profileId = committed(
-					yield* asA.act({
-						'user_profiles.create': [
-							{
-								user_id: salesAId,
-								notes: 'Primary export desk'
-							}
-						]
-					})
+					yield* asA.create.user_profiles([
+						{
+							user_id: salesAId,
+							notes: 'Primary export desk'
+						}
+					])
 				).of('user_profiles').id;
 
 				expect(
 					yield* Effect.flip(
-						asA.act({
-							'user_profiles.update': [
-								{
-									target: yield* t.target('user_profiles', profileId),
-									set: { kingdee_employee_id: '701' }
-								}
-							]
-						})
+						asA.update.user_profiles([
+							{
+								target: yield* t.target('user_profiles', profileId),
+								set: { kingdee_employee_id: '701' }
+							}
+						])
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
-				yield* asManager.act({
-					'user_profiles.update': [
-						{
-							target: yield* t.target('user_profiles', profileId),
-							set: {
-								kingdee_employee_id: '701',
-								kingdee_department_id: '601',
-								kingdee_biller_id: '1'
-							}
+				yield* asManager.update.user_profiles([
+					{
+						target: yield* t.target('user_profiles', profileId),
+						set: {
+							kingdee_employee_id: '701',
+							kingdee_department_id: '601',
+							kingdee_biller_id: '1'
 						}
-					]
-				});
+					}
+				]);
 				// Sales B cannot see or update Sales A's profile
-				expect((yield* asB.query({ user_profiles: {} })).user_profiles.rows).toHaveLength(0);
+				expect((yield* asB.query.user_profiles({ name: 'row' })).rows).toHaveLength(0);
 				expect(
 					yield* Effect.flip(
-						asB.act({
-							'user_profiles.update': [
-								{ target: yield* t.target('user_profiles', profileId), set: { notes: 'Tampered' } }
-							]
-						})
+						asB.update.user_profiles([
+							{ target: yield* t.target('user_profiles', profileId), set: { notes: 'Tampered' } }
+						])
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 
 				// Manager sees all profiles
-				expect((yield* asManager.query({ user_profiles: {} })).user_profiles.rows).toHaveLength(
+				expect((yield* asManager.query.user_profiles({ name: 'row' })).rows).toHaveLength(
 					profiles + 1
 				);
 
 				// order push resolves the owner from user_profiles
-				yield* admin.act({
-					'sys_integration.update': [
-						{ target: { id: instance }, set: { configuration: fixture.configuration() } }
-					]
-				});
+				yield* admin.update.sys_integration([
+					{ target: { id: instance }, set: { configuration: fixture.configuration() } }
+				]);
 				yield* t.pull('parties');
 				yield* t.pull('products');
 				yield* t.pull('settlements');
 				const party = firstRow(
-					(yield* admin.query({
-						parties: { where: { source: { eq: instance }, external_code: { eq: '101' } } }
-					})).parties.rows
+					(yield* admin.query.parties({
+						name: 'default',
+						where: { source: { eq: instance }, external_code: { eq: '101' } }
+					})).rows
 				);
 				const product = firstRow(
-					(yield* admin.query({
-						products: { where: { source: { eq: instance }, external_code: { eq: '301' } } }
-					})).products.rows
+					(yield* admin.query.products({
+						name: 'row',
+						where: { source: { eq: instance }, external_code: { eq: '301' } }
+					})).rows
 				);
-				const created = yield* asA.act({
-					'orders.create': [
-						{
-							contract_remarks: 'Profile-bound SO',
-							direction: 'sales',
-							party: party.id,
-							currency: 'CNY',
-							payment_terms: PROBE_NET30
-						}
-					]
-				});
+				const created = yield* asA.create.orders([
+					{
+						contract_remarks: 'Profile-bound SO',
+						direction: 'sales',
+						party: party.id,
+						currency: 'CNY',
+						payment_terms: PROBE_NET30
+					}
+				]);
 				if (created.kind !== 'pending_approval') throw new Error(JSON.stringify(created));
 				yield* asManager.approvals.decide(created.request_id, { decision: 'approve' });
 				const order = firstRow(
-					(yield* asA.query({
-						orders: { where: { contract_remarks: { eq: 'Profile-bound SO' } }, limit: 1 }
-					})).orders.rows
+					(yield* asA.query.orders({
+						name: 'row',
+						where: { contract_remarks: { eq: 'Profile-bound SO' } },
+						limit: 1
+					})).rows
 				).id;
 				const lineReq = held(
-					yield* asA.act({
-						'order_lines.create': [
-							{
-								order,
-								product: product.id,
-								quantity: '10',
-								unit_price: '5',
-								discount_pct: '0',
-								tax_rate: '13'
-							}
-						]
-					})
+					yield* asA.create.order_lines([
+						{
+							order,
+							product: product.id,
+							quantity: '10',
+							unit_price: '5',
+							discount_pct: '0',
+							tax_rate: '13'
+						}
+					])
 				);
 				yield* asManager.approvals.decide(lineReq, { decision: 'approve' });
 				yield* confirm(t, order);
@@ -357,43 +341,40 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 				const admin = yield* t.as(t.admin);
 				const instance = fixtureId('sys_integration', 'kingdee');
 				const cfg = fixture.configuration();
-				yield* admin.act({
-					'sys_integration.update': [
-						{
-							target: { id: instance },
-							set: {
-								configuration: {
-									...cfg,
-									creditAccount: cfg.writeAccount,
-									creditPolicy: kingdeeOrgCreditPolicy,
-									directWriteCreditLimit: true
-								}
+				yield* admin.update.sys_integration([
+					{
+						target: { id: instance },
+						set: {
+							configuration: {
+								...cfg,
+								creditAccount: cfg.writeAccount,
+								creditPolicy: kingdeeOrgCreditPolicy,
+								directWriteCreditLimit: true
 							}
 						}
-					]
-				});
+					}
+				]);
 				yield* t.pull('parties');
 				const customer = firstRow(
-					(yield* admin.query({
-						parties: { where: { source: { eq: instance }, external_code: { eq: '101' } } }
-					})).parties.rows
+					(yield* admin.query.parties({
+						name: 'default',
+						where: { source: { eq: instance }, external_code: { eq: '101' } }
+					})).rows
 				);
 
 				// what Finance says of a partner survives the next read of Kingdee
 				const asFinance = yield* t.as(t.member(['finance']));
 				committed(
-					yield* asFinance.act({
-						'parties.update': [
-							{
-								target: yield* t.target('parties', customer.id),
-								set: { related_party: true }
-							}
-						]
-					})
+					yield* asFinance.update.parties([
+						{
+							target: yield* t.target('parties', customer.id),
+							set: { related_party: true }
+						}
+					])
 				).of('parties');
 				yield* t.pull('parties');
 				const afterPull = firstRow(
-					(yield* admin.query({ parties: { where: { id: { eq: customer.id } } } })).parties.rows
+					(yield* admin.query.parties({ name: 'default', where: { id: { eq: customer.id } } })).rows
 				);
 				expect(afterPull.related_party).toBe(true);
 
@@ -438,27 +419,26 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 						observed_at: '2026-10-15T04:00:00.000Z'
 					}
 				]);
-				const releases = (yield* admin.query({
-					credit_releases: { where: { source: { eq: instance } } }
-				})).credit_releases.rows;
+				const releases = (yield* admin.query.credit_releases({
+					name: 'row',
+					where: { source: { eq: instance } }
+				})).rows;
 				const firstRelease = releases.find((r) => r.bill_number === 'XOUT-8001');
 				const secondRelease = releases.find((r) => r.bill_number === 'XOUT-8002');
 				if (!firstRelease || !secondRelease) throw new Error('Expected seeded credit releases');
 
 				// A manager asks for a raise, which another manager agrees to, and then it is sent to Kingdee
 				const raiseReq = held(
-					yield* asManager.act({
-						'credit_releases.update': [
-							{
-								target: yield* t.target('credit_releases', firstRelease.id),
-								set: {
-									approval_status: 'approved',
-									route: 'permanent',
-									reason: 'Customer volume grew'
-								}
+					yield* asManager.update.credit_releases([
+						{
+							target: yield* t.target('credit_releases', firstRelease.id),
+							set: {
+								approval_status: 'approved',
+								route: 'permanent',
+								reason: 'Customer volume grew'
 							}
-						]
-					})
+						}
+					])
 				);
 				yield* Effect.flip(asManager.approvals.decide(raiseReq, { decision: 'approve' }));
 				yield* asColleague.approvals.decide(raiseReq, { decision: 'approve' });
@@ -467,14 +447,12 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 
 				// Editing a partner's own fields sends no release
 				committed(
-					yield* asFinance.act({
-						'parties.update': [
-							{
-								target: yield* t.target('parties', customer.id),
-								set: { related_party: false }
-							}
-						]
-					})
+					yield* asFinance.update.parties([
+						{
+							target: yield* t.target('parties', customer.id),
+							set: { related_party: false }
+						}
+					])
 				).of('parties');
 				yield* t.deliver();
 				expect(creditWrites.sent).toHaveLength(1);
@@ -482,24 +460,23 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 				// A right the database administrator has not given is said on the release
 				creditWrites.deny = true;
 				committed(
-					yield* admin.act({
-						'credit_releases.update': [
-							{
-								target: yield* t.target('credit_releases', secondRelease.id),
-								set: {
-									approval_status: 'approved',
-									route: 'permanent',
-									reason: 'The login has no right to write it'
-								}
+					yield* admin.update.credit_releases([
+						{
+							target: yield* t.target('credit_releases', secondRelease.id),
+							set: {
+								approval_status: 'approved',
+								route: 'permanent',
+								reason: 'The login has no right to write it'
 							}
-						]
-					})
+						}
+					])
 				).of('credit_releases');
 				yield* t.deliver();
 				const failedRelease = firstRow(
-					(yield* admin.query({
-						credit_releases: { where: { id: { eq: secondRelease.id } } }
-					})).credit_releases.rows
+					(yield* admin.query.credit_releases({
+						name: 'row',
+						where: { id: { eq: secondRelease.id } }
+					})).rows
 				);
 				expect(failedRelease.$sync?.kingdee?.status).toBe('failed');
 				expect(failedRelease.$sync?.kingdee?.message).toContain(

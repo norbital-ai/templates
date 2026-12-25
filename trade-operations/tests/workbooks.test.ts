@@ -68,8 +68,11 @@ layer(shared(), { excludeTestServices: true })('workbooks', (test) => {
 			const t = yield* Trade;
 			const as = yield* t.as(t.admin);
 			const { order } = yield* draft(t);
-			const number = (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } }))
-				.orders.rows[0]?.number;
+			const number = (yield* as.query.orders({
+				name: 'row',
+				where: { id: { eq: order } },
+				limit: 1
+			})).rows[0]?.number;
 			if (!number) throw new Error('The draft needs a number');
 			const load = (lines: readonly string[]) =>
 				Effect.gen(function* () {
@@ -107,8 +110,11 @@ layer(shared(), { excludeTestServices: true })('workbooks', (test) => {
 			expect(yield* load([updated])).toMatchObject([
 				{ state: 'succeeded', output: { applied: true, updated: 1 } }
 			]);
-			const current = (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } }))
-				.orders.rows[0];
+			const current = (yield* as.query.orders({
+				name: 'row',
+				where: { id: { eq: order } },
+				limit: 1
+			})).rows[0];
 			expect(current).toMatchObject({
 				contract_remarks: 'Sheet remark',
 				payment_terms: NET60,
@@ -142,16 +148,19 @@ layer(shared(), { excludeTestServices: true })('workbooks', (test) => {
 				{ state: 'succeeded', output: { applied: false, findings: [{ at: 3 }] } }
 			]);
 			expect(
-				(yield* as.query({
-					orders: { where: { contract_remarks: { eq: 'Imported commitment' } } }
-				})).orders.rows
+				(yield* as.query.orders({
+					name: 'row',
+					where: { contract_remarks: { eq: 'Imported commitment' } }
+				})).rows
 			).toEqual([]);
 			expect(yield* load([created])).toMatchObject([
 				{ state: 'succeeded', output: { applied: true, created: 1 } }
 			]);
-			const imported = (yield* as.query({
-				orders: { where: { contract_remarks: { eq: 'Imported commitment' } }, limit: 1 }
-			})).orders.rows[0];
+			const imported = (yield* as.query.orders({
+				name: 'row',
+				where: { contract_remarks: { eq: 'Imported commitment' } },
+				limit: 1
+			})).rows[0];
 			expect(imported).toMatchObject({
 				direction: 'purchasing',
 				currency: 'SGD',
@@ -212,11 +221,16 @@ layer(shared(), { excludeTestServices: true })('workbooks', (test) => {
 			const t = yield* Trade;
 			const as = yield* t.as(t.admin);
 			const { order, line } = yield* draft(t);
-			const number = (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } }))
-				.orders.rows[0]?.number;
-			const stored = (yield* as.query({
-				order_lines: { where: { id: { eq: line } }, fields: ['line_key'], limit: 1 }
-			})).order_lines.rows[0]?.line_key;
+			const number = (yield* as.query.orders({
+				name: 'row',
+				where: { id: { eq: order } },
+				limit: 1
+			})).rows[0]?.number;
+			const stored = (yield* as.query.order_lines({
+				name: 'row',
+				where: { id: { eq: line } },
+				limit: 1
+			})).rows[0]?.line_key;
 			if (!number || !stored) throw new Error('The draft needs a number and line key');
 			const header = [
 				'Order number',
@@ -249,17 +263,18 @@ layer(shared(), { excludeTestServices: true })('workbooks', (test) => {
 			expect(
 				yield* load([[number, stored, 'RESIN-A', '12', '2.5', '0', '9'].join(',')])
 			).toMatchObject([{ state: 'succeeded', output: { applied: true, updated: 1 } }]);
-			const updated = (yield* as.query({
-				order_lines: { where: { id: { eq: line } }, limit: 1 }
-			})).order_lines.rows[0];
+			const updated = (yield* as.query.order_lines({
+				name: 'row',
+				where: { id: { eq: line } },
+				limit: 1
+			})).rows[0];
 			expect(sameDecimal(updated?.quantity, '12')).toBe(true);
 			expect(sameDecimal(updated?.unit_price, '2.5')).toBe(true);
 			expect(yield* load([[number, '', 'RESIN-A', '3', '1', '0', '9'].join(',')])).toMatchObject([
 				{ state: 'succeeded', output: { applied: true, created: 1 } }
 			]);
-			const lines = (yield* as.query({
-				order_lines: { where: { order: { eq: order } }, fields: ['line_key', 'quantity'] }
-			})).order_lines.rows;
+			const lines = (yield* as.query.order_lines({ name: 'row', where: { order: { eq: order } } }))
+				.rows;
 			expect(lines).toHaveLength(2);
 			expect(
 				lines.every((row) => typeof row.line_key === 'string' && row.line_key.length > 0)
@@ -281,19 +296,17 @@ layer(shared(), { excludeTestServices: true })('workbooks', (test) => {
 		Effect.gen(function* () {
 			const t = yield* Trade;
 			const as = yield* t.as(t.admin);
-			yield* as.act({
-				'commission_rules.create': [
-					{
-						code: 'default',
-						currency: 'SGD',
-						effective_on: PlainDate.make('2026-10-01'),
-						fixed_rate: '0.10',
-						spread_pct: '0',
-						eligibility_expression: 'true',
-						amount_expression: 'quantity * rule.fixed_rate'
-					}
-				]
-			});
+			yield* as.create.commission_rules([
+				{
+					code: 'default',
+					currency: 'SGD',
+					effective_on: PlainDate.make('2026-10-01'),
+					fixed_rate: '0.10',
+					spread_pct: '0',
+					eligibility_expression: 'true',
+					amount_expression: 'quantity * rule.fixed_rate'
+				}
+			]);
 			const header = [
 				'Code',
 				'Currency',
@@ -339,9 +352,11 @@ layer(shared(), { excludeTestServices: true })('workbooks', (test) => {
 					params: [run.output.id]
 				})
 			).toMatchObject([{ state: 'succeeded', output: { applied: true, updated: 1 } }]);
-			const rule = (yield* as.query({
-				commission_rules: { where: { code: { eq: 'default' } }, limit: 1 }
-			})).commission_rules.rows[0];
+			const rule = (yield* as.query.commission_rules({
+				name: 'default',
+				where: { code: { eq: 'default' } },
+				limit: 1
+			})).rows[0];
 			expect(sameDecimal(rule?.fixed_rate, '0.25')).toBe(true);
 			expect(rule?.parameters).toEqual([{ name: 'tier', value: '1.5' }]);
 			expect(rule?.paid_by).toBe('thirty_days');
@@ -355,28 +370,24 @@ layer(shared(), { excludeTestServices: true })('workbooks', (test) => {
 		Effect.gen(function* () {
 			const t = yield* Trade;
 			const as = yield* t.as(t.admin);
-			const { products } = yield* as.query({
-				products: {
-					where: { id: { eq: PRODUCT } },
-					fields: ['source', 'external_code', 'source_number', 'unit']
-				}
+			const products = yield* as.query.products({
+				name: 'row',
+				where: { id: { eq: PRODUCT } }
 			});
 			const [product] = products.rows;
 			if (!product?.unit) throw new Error('Fixture product required');
-			yield* as.act({
-				'pricing_floors.create': [
-					{
-						product: PRODUCT,
-						group_code: 'BOOK',
-						currency: 'SGD',
-						effective_on: PlainDate.make('2026-11-01'),
-						unit: product.unit,
-						floor_price: '15',
-						tax_inclusive: false,
-						tax_rate: '0'
-					}
-				]
-			});
+			yield* as.create.pricing_floors([
+				{
+					product: PRODUCT,
+					group_code: 'BOOK',
+					currency: 'SGD',
+					effective_on: PlainDate.make('2026-11-01'),
+					unit: product.unit,
+					floor_price: '15',
+					tax_inclusive: false,
+					tax_rate: '0'
+				}
+			]);
 			const run = yield* as.sync_control('pricing_floors', 'price_book', {
 				mode: 'export',
 				to: 'csv'

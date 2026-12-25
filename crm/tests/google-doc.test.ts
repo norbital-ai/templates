@@ -16,13 +16,11 @@ it.live('a document links only a Google Docs document', () =>
 	Effect.gen(function* () {
 		const t = yield* workspace();
 		const admin = yield* t.as(t.admin);
-		const made = yield* admin.act({ 'companies.create': [{ name: 'Harbour' }] });
+		const made = yield* admin.create.companies([{ name: 'Harbour' }]);
 		const company = committed(made).of('companies').id;
-		const linked = yield* admin.act({
-			'project_documents.create': [
-				{ title: 'Notes', company, google_doc: `${DOCUMENT}/edit?tab=t.0` }
-			]
-		});
+		const linked = yield* admin.create.project_documents([
+			{ title: 'Notes', company, google_doc: `${DOCUMENT}/edit?tab=t.0` }
+		]);
 		const document = yield* t.target(
 			'project_documents',
 			committed(linked).of('project_documents').id
@@ -42,9 +40,7 @@ it.live('a document links only a Google Docs document', () =>
 					message: expect.stringContaining('https://docs.google.com/document/d/')
 				});
 		// a link is removed like any other value
-		yield* admin.act({
-			'project_documents.update': [{ target: document, set: { google_doc: null } }]
-		});
+		yield* admin.update.project_documents([{ target: document, set: { google_doc: null } }]);
 	}).pipe(Effect.scoped)
 );
 
@@ -52,18 +48,14 @@ it.live('a linked Google Doc alone starts no extraction; a document with text do
 	Effect.gen(function* () {
 		const t = yield* workspace({ now: '2026-10-01T02:00:00Z' });
 		const admin = yield* t.as(t.admin);
-		const made = yield* admin.act({ 'companies.create': [{ name: 'Harbour' }] });
+		const made = yield* admin.create.companies([{ name: 'Harbour' }]);
 		const company = committed(made).of('companies').id;
-		const job = yield* admin.act({
-			'projects.create': [{ name: 'Portal', company_id: company }]
-		});
+		const job = yield* admin.create.projects([{ name: 'Portal', company_id: company }]);
 		const project_id = committed(job).of('projects').id;
 		const extracted = Effect.fnUntraced(function* (
 			set: { readonly google_doc: string } | { readonly markdown_body: string }
 		) {
-			yield* admin.act({
-				'project_documents.create': [{ title: 'Plan', company, project_id, ...set }]
-			});
+			yield* admin.create.project_documents([{ title: 'Plan', company, project_id, ...set }]);
 			t.clock.advance('10min');
 			yield* t.run_due();
 			return (yield* runRows(t, 'update_requirements')).length;
@@ -86,57 +78,51 @@ const meeting = Effect.fnUntraced(function* (
 ) {
 	const owner = yield* member(t, ['sales', 'crm']);
 	const admin = yield* t.as(t.admin);
-	const made = yield* admin.act({ 'companies.create': [{ name: 'Harbour' }] });
+	const made = yield* admin.create.companies([{ name: 'Harbour' }]);
 	const company = committed(made).of('companies').id;
 	const jobs = {
-		job: committed(
-			yield* admin.act({ 'projects.create': [{ name: 'Portal', company_id: company }] })
-		).of('projects').id,
+		job: committed(yield* admin.create.projects([{ name: 'Portal', company_id: company }])).of(
+			'projects'
+		).id,
 		'another job': committed(
-			yield* admin.act({ 'projects.create': [{ name: 'Depot', company_id: company }] })
+			yield* admin.create.projects([{ name: 'Depot', company_id: company }])
 		).of('projects').id,
 		company: null
 	};
 	for (const one of input.linked)
-		yield* admin.act({
-			'project_documents.create': [
-				{
-					title: one.name,
-					company,
-					project_id: jobs[one.of],
-					google_doc: `${DOCUMENT}-${one.name}/edit`,
-					meeting_notes: one.takes
-				}
-			]
-		});
+		yield* admin.create.project_documents([
+			{
+				title: one.name,
+				company,
+				project_id: jobs[one.of],
+				google_doc: `${DOCUMENT}-${one.name}/edit`,
+				meeting_notes: one.takes
+			}
+		]);
 	const upload = yield* admin.upload('meeting_recordings.audio', {
 		name: 'kickoff.m4a',
 		mime: 'audio/mp4',
 		bytes: new Uint8Array([1, 2, 3])
 	});
 	if (upload.kind !== 'committed') throw new Error(JSON.stringify(upload));
-	const created = yield* admin.act({
-		'activities.create': [
-			{
-				kind: 'meeting',
-				subject: 'Kickoff',
-				project_id: jobs.job,
-				attendees: ['ana@harbour.test'],
-				owner: input.owned ? owner.id : null
-			}
-		]
-	});
+	const created = yield* admin.create.activities([
+		{
+			kind: 'meeting',
+			subject: 'Kickoff',
+			project_id: jobs.job,
+			attendees: ['ana@harbour.test'],
+			owner: input.owned ? owner.id : null
+		}
+	]);
 	const id = committed(created).of('activities').id;
-	yield* admin.act({
-		'meeting_recordings.create': [
-			{
-				meeting: id,
-				audio: upload.output,
-				transcription: 'done',
-				segments: [{ speaker: 'S1', start: 0, end: 3, text: 'Drivers need an offline mode.' }]
-			}
-		]
-	});
+	yield* admin.create.meeting_recordings([
+		{
+			meeting: id,
+			audio: upload.output,
+			transcription: 'done',
+			segments: [{ speaker: 'S1', start: 0, end: 3, text: 'Drivers need an offline mode.' }]
+		}
+	]);
 	yield* t.run_due();
 	return { id, owner };
 });
@@ -163,16 +149,14 @@ const connection = Effect.fnUntraced(function* (
 	},
 	state = 'connected'
 ) {
-	const made = yield* (yield* t.as(t.admin)).act({
-		'sys_integration.create': [
-			{
-				integration: 'mcp',
-				name: 'Google Docs',
-				owner: null,
-				configuration: { url: 'https://docs.example.test/mcp', ...configuration }
-			}
-		]
-	});
+	const made = yield* (yield* t.as(t.admin)).create.sys_integration([
+		{
+			integration: 'mcp',
+			name: 'Google Docs',
+			owner: null,
+			configuration: { url: 'https://docs.example.test/mcp', ...configuration }
+		}
+	]);
 	yield* t.db.write({
 		text: 'UPDATE sys_integration SET status = $2::jsonb WHERE id = $1',
 		params: [committed(made).of('sys_integration').id, JSON.stringify({ state })]

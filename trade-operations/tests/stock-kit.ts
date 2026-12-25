@@ -48,8 +48,10 @@ export const region = (t: T, code: string, name = code) =>
 				source_updated_at: '2026-10-09T00:00:00Z'
 			}
 		]);
-		const { warehouses } = yield* (yield* t.as(t.admin)).query({
-			warehouses: { where: { external_code: { eq: code } }, fields: ['id'], limit: 1 }
+		const warehouses = yield* (yield* t.as(t.admin)).query.warehouses({
+			name: 'row',
+			where: { external_code: { eq: code } },
+			limit: 1
 		});
 		const [found] = warehouses.rows;
 		if (!found) throw new Error(`Expected the ${code} warehouse`);
@@ -93,6 +95,6 @@ export const seller = (t: T, name = 'holder') =>
 	t.as(t.member(['manager'], { teams: ['commercial_managers'], email: `${name}@test.example` }));
 export type Actor = Effect.Success<ReturnType<typeof seller>>;
 export const place = (as: Actor, ...order: Parameters<typeof orderOf>) =>
-	as
-		.act({ 'orders.create': [orderOf(...order)] })
+	as.create
+		.orders([orderOf(...order)])
 		.pipe(Effect.map((outcome) => committed(outcome).of('orders').id));

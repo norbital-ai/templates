@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { applyRegisteredEffects } from '../jurisdiction/service/registrations.js';
 import { model } from '@norbital-ai/fuselage';
 import { ALWAYS } from '../../../lib/dated.js';
@@ -46,7 +47,7 @@ export default model('entity', {
 	},
 	constraints: { code: { unique: ['code'] } },
 	indexes: { search: { text: ['code', 'name'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			changes: { fields: 'all' },
@@ -59,10 +60,12 @@ export default model('entity', {
 				leave_catalog_entry: { fields: 'all' }
 			}
 		},
+		row: { fields: 'all' },
 		self_service: {
 			fields: ['name', 'settings_code', 'time_zone']
 		},
-		kiosk: { fields: ['name', 'settings_code', 'time_zone'] }
+		kiosk: { fields: ['name', 'settings_code', 'time_zone'] },
+		payroll: { fields: ['true_as_of', 'settings_code', 'time_zone'] }
 	},
 	create: {
 		fields: columns,
@@ -71,12 +74,10 @@ export default model('entity', {
 			const blank = changes.findIndex(({ set }) => set.code != null && set.code.trim() === '');
 			if (blank >= 0)
 				return yield* ctx.refuse('errors.entity_code_blank', { row: blank, field: 'code' });
-			const { jurisdiction } = yield* ctx.query({
-				jurisdiction: {
-					where: { code: { in: changes.map(({ set }) => set.settings_code) } },
-					fields: ['code', 'timezone'],
-					limit: 1000
-				}
+			const jurisdiction = yield* ctx.query.jurisdiction({
+				name: 'default',
+				where: { code: { in: changes.map(({ set }) => set.settings_code) } },
+				limit: 1000
 			});
 			const sets = [];
 			for (const [row, { set }] of changes.entries()) {
@@ -104,12 +105,10 @@ export default model('entity', {
 				({ before, after }) => !before.confidential && after.confidential
 			);
 			if (restricting.length) {
-				const { entity_hr_controller } = yield* ctx.query({
-					entity_hr_controller: {
-						where: { entity_id: { in: restricting.map(({ before }) => before.id) } },
-						fields: ['entity_id'],
-						limit: 1
-					}
+				const entity_hr_controller = yield* ctx.query.entity_hr_controller({
+					name: 'row',
+					where: { entity_id: { in: restricting.map(({ before }) => before.id) } },
+					limit: 1
 				});
 				const held = entity_hr_controller.rows[0];
 				if (held)
@@ -125,17 +124,20 @@ export default model('entity', {
 			// one change or stint of each company is enough to know it has any
 			const linked = new Set<string>();
 			if (moving.length > 0) {
-				const { entity } = yield* ctx.query({
-					entity: {
-						where: { id: { in: moving } },
-						fields: ['id'],
-						limit: 10000,
-						changes: { fields: ['id'], limit: 1 },
-						employment: { fields: ['id'], limit: 1 }
-					}
-				});
-				for (const row of entity.rows)
-					if (row.changes.length > 0 || row.employment.length > 0) linked.add(row.id);
+				const theirs = {
+					where: { entity_id: { in: moving } },
+					aggregate: { by: ['entity_id'], count: true },
+					limit: 10000
+				} as const;
+				const { changed, employed } = yield* Effect.all(
+					{
+						changed: ctx.query.entity_change({ name: 'row', ...theirs }),
+						employed: ctx.query.employment({ name: 'kiosk', ...theirs })
+					},
+					{ concurrency: 'unbounded' }
+				);
+				for (const { key } of changed.rows) linked.add(key.entity_id);
+				for (const { key } of employed.rows) linked.add(key.entity_id);
 			}
 			const row = changes.findIndex(({ before }) => linked.has(before.id));
 			if (row >= 0)

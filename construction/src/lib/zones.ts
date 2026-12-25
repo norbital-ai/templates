@@ -4,7 +4,7 @@ type ZonedModel = 'tasks' | 'project_files';
 
 /**
  * Validates that every non-null `zone` in a write batch matches a declared `projects.zones[].code`
- * on its parent project (when the project defines spatial zones). Reads with `as_of: 'act'` in one batch.
+ * on its parent project (when the project defines spatial zones). Reads with `as_of: 'write'` in one batch.
  */
 export function* validateProjectZones<M extends ZonedModel>(
 	changes: readonly {
@@ -26,13 +26,11 @@ export function* validateProjectZones<M extends ZonedModel>(
 		.filter((entry) => entry.after.zone != null && entry.after.zone.trim() !== '');
 	if (indexed.length === 0) return;
 	const projectIds = [...new Set(indexed.map((entry) => entry.after.project_id))];
-	const { projects } = yield* ctx.query({
-		projects: {
-			where: { id: { in: projectIds } },
-			fields: ['zones'],
-			limit: projectIds.length,
-			as_of: 'act'
-		}
+	const projects = yield* ctx.query.projects({
+		name: 'directory',
+		where: { id: { in: projectIds } },
+		limit: projectIds.length,
+		as_of: 'write'
 	});
 	const allowedByProject = new Map<string, Set<string>>();
 	for (const p of projects.rows) {

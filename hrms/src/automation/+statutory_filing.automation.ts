@@ -1,9 +1,8 @@
-import { automation, new_id } from '@norbital-ai/fuselage';
+import { automation, new_id, PlainDate, type WriteInput } from '@norbital-ai/fuselage';
 import { Effect, Hash, Schema } from 'effect';
-import type { JsonObject } from '../lib/contracts.js';
 import { lawRead, lawsOf, standing } from '../data/model/jurisdiction/service/law.js';
 import { queryRows } from '../lib/reads.js';
-import { jsonObject, Refusal, stableJson } from '../lib/foundation.js';
+import { Refusal, stableJson } from '../lib/foundation.js';
 import {
 	FAMILIES,
 	planChanges,
@@ -60,6 +59,19 @@ const Answer = Schema.Struct({
 	refused: Text
 });
 
+/** What one write files, by model and verb: the parts it leaves out write nothing. */
+type Filing = {
+	readonly [
+		C in
+			| 'jurisdiction_change.create'
+			| 'jurisdiction_change.update'
+			| 'statutory_finding.create'
+			| 'statutory_finding.update'
+			| 'statutory_source.create'
+			| 'statutory_source.update'
+	]?: WriteInput<C>;
+};
+
 /**
  * Files one research agent's answer: its findings and sources, or the changes it drafted for one finding. One answer at
  * a time across every jurisdiction, so no two filings refuse each other's writes; a filing is a few reads and writes,
@@ -91,30 +103,55 @@ export default automation({
 				() => new Refusal({ message: `${code}/${family}: not an answer a research agent gives.` })
 			)
 		);
-		const lawQuery = lawRead([code]);
-		const held = yield* queryRows(ctx.query, {
-			...lawQuery,
-			jurisdiction_change: {
-				...lawQuery.jurisdiction_change,
-				fields: [...lawQuery.jurisdiction_change.fields, 'revision']
-			},
-			statutory_finding: { where: { jurisdiction_code: { eq: code } }, limit: 10000 },
-			statutory_source: { where: { jurisdiction_code: { eq: code } }, limit: 10000 }
+		const held = yield* queryRows({
+			...lawRead(ctx.query, [code]),
+			statutory_finding: ctx.query.statutory_finding({
+				name: 'row',
+				where: { jurisdiction_code: { eq: code } },
+				limit: 10000
+			}),
+			statutory_source: ctx.query.statutory_source({
+				name: 'default',
+				where: { jurisdiction_code: { eq: code } },
+				limit: 10000
+			})
 		});
 		const { jurisdiction_change: changes, statutory_finding: findings } = held;
 		const law = lawsOf(held)(code, ctx.today);
 		if (law === undefined)
 			return yield* Effect.fail(new Refusal({ message: `${code}: unknown jurisdiction.` }));
 
-		const targetOf = ({ id, revision }: { readonly id: string; readonly revision: number }) => ({
+		const targetOf = <I extends string>({
+			id,
+			revision
+		}: {
+			readonly id: I;
+			readonly revision: number;
+		}) => ({
 			id,
 			revision
 		});
-		const write = Effect.fnUntraced(function* (acts: JsonObject) {
-			if (Object.keys(acts).length === 0) return [];
-			// a retried run answers an act it already committed from that commit, and makes one it did not
-			const written = yield* ctx.act(acts, {
-				key: `${ctx.trigger.id}:${Hash.string(stableJson(acts))}`
+		const write = Effect.fnUntraced(function* (filing: Filing) {
+			const {
+				'jurisdiction_change.create': changed = [],
+				'jurisdiction_change.update': grown = [],
+				'statutory_finding.create': found = [],
+				'statutory_finding.update': noted = [],
+				'statutory_source.create': opened = [],
+				'statutory_source.update': moved = []
+			} = filing;
+			const writes = [
+				...(changed.length === 0 ? [] : [ctx.create.jurisdiction_change(changed)]),
+				...(grown.length === 0 ? [] : [ctx.update.jurisdiction_change(grown)]),
+				...(found.length === 0 ? [] : [ctx.create.statutory_finding(found)]),
+				...(noted.length === 0 ? [] : [ctx.update.statutory_finding(noted)]),
+				...(opened.length === 0 ? [] : [ctx.create.statutory_source(opened)]),
+				...(moved.length === 0 ? [] : [ctx.update.statutory_source(moved)])
+			];
+			if (writes.length === 0) return [];
+			// a retried run answers a write it already committed from that commit, and makes one it did not
+			const written = yield* ctx.transaction(writes, {
+				key: `${ctx.trigger.id}:${Hash.string(stableJson(filing))}`
 			});
 			if (written.kind !== 'committed')
 				return yield* Effect.fail(
@@ -187,23 +224,13 @@ export default automation({
 				lacked === null &&
 				instrument.families.every((name) => name === family);
 			yield* write({
-				...(fresh.length === 0
-					? {}
-					: {
-							'jurisdiction_change.create': fresh.map((patch) => ({
-								...patch,
-								finding_id: finding,
-								jurisdiction_code: code
-							}))
-						}),
-				...(grown.length === 0
-					? {}
-					: {
-							'jurisdiction_change.update': grown.map(({ target, law }) => ({
-								target,
-								set: { law }
-							}))
-						}),
+				'jurisdiction_change.create': fresh.map(({ effective_from, law }) => ({
+					effective_from: PlainDate.unsafe(effective_from),
+					law,
+					finding_id: instrument.id,
+					jurisdiction_code: code
+				})),
+				'jurisdiction_change.update': grown.map(({ target, law }) => ({ target, set: { law } })),
 				...(noted.length === 0 && !waits
 					? {}
 					: {
@@ -225,7 +252,7 @@ export default automation({
 											: planned.length > 0 && lacked !== null
 												? { missing: null }
 												: {}),
-										...(closes ? { status: 'REJECTED' } : {})
+										...(closes ? { status: 'REJECTED' as const } : {})
 									}
 								}
 							]
@@ -257,7 +284,7 @@ export default automation({
 		// an earlier attempt of this run filed its findings: what is left is to ask for their drafts
 		const filed = findings.filter((row) => !others(row));
 		if (filed.length > 0) return yield* ask(filed);
-		// what it filed of sources alone is filed again from the same reads: those acts answer from their commits
+		// what it filed of sources alone is filed again from the same reads: those writes answer from their commits
 		const kept = held.statutory_source.filter(others);
 		const live = kept.filter((row) => row.status === 'ACTIVE');
 		// an activated replacement takes over from the page it replaces
@@ -287,92 +314,74 @@ export default automation({
 		const onFile = new Map<string, (typeof findings)[number]>(findings.map((row) => [row.id, row]));
 		// what the reads decide is one write: retired pages, findings and their sources
 		const written = yield* write({
-			...(retired.length === 0
-				? {}
-				: {
-						'statutory_source.update': retired.map((row) => ({
-							target: targetOf(row),
-							set: { status: 'RETIRED' }
-						}))
-					}),
-			...(born.length === 0
-				? {}
-				: {
-						'statutory_finding.create': born.map((row) =>
-							jsonObject({ ...row, jurisdiction_code: code, ...researchRun })
-						)
-					}),
-			...(merged.length + completed.length === 0
-				? {}
-				: {
-						'statutory_finding.update': [
-							...merged.flatMap(([id, source_urls]) => {
-								const row = onFile.get(id);
-								return row === undefined ? [] : [{ target: targetOf(row), set: { source_urls } }];
-							}),
-							// a memo whose missing part is out is proposed as the finding that completes it
-							...completed.flatMap(([id, { notes, ...row }]) => {
-								const memo = onFile.get(id);
-								return memo === undefined
-									? []
-									: [
-											{
-												target: targetOf(memo),
-												set: jsonObject({
-													...Object.fromEntries(
-														Object.entries(row).filter(([, value]) => value != null)
-													),
-													notes: [text(memo.notes), text(notes)]
-														.filter((line) => line !== null)
-														.join('\n'),
-													missing: null,
-													check_by: null,
-													...researchRun
-												})
-											}
-										];
-							})
-						]
-					}),
-			...(opened.length + proposedSources.size === 0
-				? {}
-				: {
-						'statutory_source.create': [
-							...opened.map(({ id, title, url }) =>
-								jsonObject({
-									id,
-									title,
-									url,
-									jurisdiction_code: code,
-									origin: 'REFERENCE',
-									...researchRun
-								})
-							),
-							...[...proposedSources.values()].map((row) =>
-								jsonObject({
-									...row,
-									jurisdiction_code: code,
-									origin: 'AGENT',
-									...researchRun
-								})
-							)
-						]
-					})
+			'statutory_source.update': retired.map((row) => ({
+				target: targetOf(row),
+				set: { status: 'RETIRED' as const }
+			})),
+			'statutory_finding.create': born.map((row) => ({
+				...row,
+				summary: row.summary ?? null,
+				source_quote: row.source_quote ?? null,
+				notes: row.notes ?? null,
+				jurisdiction_code: code,
+				...researchRun
+			})),
+			'statutory_finding.update': [
+				...merged.flatMap(([id, source_urls]) => {
+					const row = onFile.get(id);
+					return row === undefined ? [] : [{ target: targetOf(row), set: { source_urls } }];
+				}),
+				// a memo whose missing part is out is proposed as the finding that completes it
+				...completed.flatMap(([id, { notes, summary, announced_on, source_quote, ...row }]) => {
+					const memo = onFile.get(id);
+					return memo === undefined
+						? []
+						: [
+								{
+									target: targetOf(memo),
+									set: {
+										...row,
+										...(summary == null ? {} : { summary }),
+										...(announced_on === null ? {} : { announced_on }),
+										...(source_quote == null ? {} : { source_quote }),
+										notes: [text(memo.notes), text(notes)]
+											.filter((line) => line !== null)
+											.join('\n'),
+										missing: null,
+										check_by: null,
+										...researchRun
+									}
+								}
+							];
+				})
+			],
+			'statutory_source.create': [
+				...opened.map(({ id, title, url }) => ({
+					id,
+					title,
+					url,
+					jurisdiction_code: code,
+					origin: 'REFERENCE' as const,
+					...researchRun
+				})),
+				...[...proposedSources.values()].map((row) => ({
+					...row,
+					jurisdiction_code: code,
+					origin: 'AGENT' as const,
+					...researchRun
+				}))
+			]
 		});
 		// a new row starts proposed: an official citation the law already carries needs no second review, so it is
 		// activated at the revision its creation answered
-		const revisions = new Map(written.map((row) => [String(row.id), row.revision]));
-		const activated = opened.filter((row) => row.status === 'ACTIVE');
-		yield* write(
-			activated.length === 0
-				? {}
-				: {
-						'statutory_source.update': activated.map(({ id }) => ({
-							target: { id, revision: revisions.get(id) ?? null },
-							set: { status: 'ACTIVE' }
-						}))
-					}
-		);
+		const official = new Set(opened.flatMap((row) => (row.status === 'ACTIVE' ? [row.id] : [])));
+		yield* write({
+			'statutory_source.update': written.flatMap((row) =>
+				row.model === 'statutory_source' && official.has(row.id)
+					? [{ target: targetOf(row), set: { status: 'ACTIVE' as const } }]
+					: []
+			)
+		});
 		yield* ask([...born, ...completed.map(([id, row]) => ({ ...row, id }))]);
 	}
 });

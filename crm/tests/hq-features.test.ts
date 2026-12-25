@@ -91,32 +91,27 @@ it.live(
 				})
 			]);
 			if (u1.kind !== 'committed' || u2.kind !== 'committed') throw new Error('upload failed');
-			const created = yield* admin.act({
-				'activities.create': [
-					{
-						kind: 'meeting',
-						subject: 'Multi-part call',
-						occurred_at: Instant.make('2026-10-01T02:00:00Z')
-					}
-				]
-			});
+			const created = yield* admin.create.activities([
+				{
+					kind: 'meeting',
+					subject: 'Multi-part call',
+					occurred_at: Instant.make('2026-10-01T02:00:00Z')
+				}
+			]);
 			const meetingId = committed(created).of('activities').id;
 
-			const recs = yield* admin.act({
-				'meeting_recordings.create': [
-					{ meeting: meetingId, title: 'Part 1', audio: u1.output },
-					{ meeting: meetingId, title: 'Part 2', audio: u2.output }
-				]
-			});
+			const recs = yield* admin.create.meeting_recordings([
+				{ meeting: meetingId, title: 'Part 1', audio: u1.output },
+				{ meeting: meetingId, title: 'Part 2', audio: u2.output }
+			]);
 			expect(recs.kind).toBe('committed');
 			yield* t.run_due();
 
-			const recRows = (yield* admin.query({
-				meeting_recordings: {
-					where: { meeting: { eq: meetingId } },
-					speakers: { fields: ['label'] }
-				}
-			})).meeting_recordings.rows;
+			const recRows = (yield* admin.query.meeting_recordings({
+				name: 'default',
+				where: { meeting: { eq: meetingId } },
+				omit: ['speakers.contact']
+			})).rows;
 			expect(recRows).toHaveLength(2);
 			expect(recRows.every((r) => r['transcription'] === 'done')).toBe(true);
 			const speakersShape = Schema.Array(Schema.Struct({ label: Schema.String }));
@@ -131,9 +126,10 @@ it.live(
 			expect(notesRuns.length).toBeGreaterThanOrEqual(1);
 			expect(model.prompts.at(-1)).toContain('wholesale shipping');
 			expect(model.prompts.at(-1)).toContain('USD and EUR FX settlements');
-			const actRow = (yield* admin.query({
-				activities: { where: { id: { eq: meetingId } }, fields: ['notes'] }
-			})).activities.rows[0];
+			const actRow = (yield* admin.query.activities({
+				name: 'row',
+				where: { id: { eq: meetingId } }
+			})).rows[0];
 			expect(String(actRow?.['notes'] ?? '')).toContain('Proceed with FX account review');
 			expect(String(actRow?.['notes'] ?? '')).toContain(
 				'## Requirements\n\n- Settle suppliers in USD and EUR'
@@ -157,15 +153,15 @@ it.live('research_lead evaluates the runtime products and offering_settings', ()
 			host: webSearch
 		});
 		const admin = yield* t.as(t.admin);
-		yield* admin.act({
-			'offering_settings.create': [
+		yield* admin.transaction([
+			admin.create.offering_settings([
 				{
 					seller_name: 'Example Payments',
 					offering_summary: 'Global business accounts, FX and cross-border payments.',
 					research_focus: 'Check cross-border trade volume and foreign currency exposure.'
 				}
-			],
-			'products.create': [
+			]),
+			admin.create.products([
 				{
 					name: 'FX & Cross-Border Payments',
 					category: 'Treasury & FX',
@@ -173,19 +169,17 @@ it.live('research_lead evaluates the runtime products and offering_settings', ()
 					fit_criteria:
 						'Ideal for wholesale trading companies moving large quantities of goods across borders.'
 				}
-			]
-		});
-		const comp = yield* admin.act({ 'companies.create': [{ name: 'Pacific Wholesale' }] });
+			])
+		]);
+		const comp = yield* admin.create.companies([{ name: 'Pacific Wholesale' }]);
 		const companyId = committed(comp).of('companies').id;
 
 		yield* t.run_due();
 
-		const updated = (yield* admin.query({
-			companies: {
-				where: { id: { eq: companyId } },
-				fields: ['research', 'research_error', 'use_cases']
-			}
-		})).companies.rows[0];
+		const updated = (yield* admin.query.companies({
+			name: 'default',
+			where: { id: { eq: companyId } }
+		})).rows[0];
 		expect(updated?.['research_error']).toBeNull();
 		expect(model.prompts[0]).toContain('Example Payments');
 		expect(model.prompts[0]).toContain('FX & Cross-Border Payments');
@@ -230,18 +224,17 @@ it.live(
 				host: webSearch
 			});
 			const admin = yield* t.as(t.admin);
-			yield* admin.act({
-				'offering_settings.create': [
-					{
-						seller_name: 'Example Payments',
-						offering_summary: 'Global accounts and FX.',
-						research_focus: 'Cross-border trade flows.'
-					}
-				]
-			});
-			const two = yield* admin.act({
-				'companies.create': [{ name: 'Already Researched Co' }, { name: 'Unresearched Co' }]
-			});
+			yield* admin.create.offering_settings([
+				{
+					seller_name: 'Example Payments',
+					offering_summary: 'Global accounts and FX.',
+					research_focus: 'Cross-border trade flows.'
+				}
+			]);
+			const two = yield* admin.create.companies([
+				{ name: 'Already Researched Co' },
+				{ name: 'Unresearched Co' }
+			]);
 			if (two.kind !== 'committed') throw new Error('create failed');
 			const alreadyId = recordAt(
 				two.records.filter((record) => record.model === 'companies'),
@@ -255,8 +248,8 @@ it.live(
 			// Reset Unresearched Co to unresearched and add an activity, while keeping Already Researched Co researched.
 			const unresearched = yield* t.target('companies', unresearchedId);
 			const already = yield* t.target('companies', alreadyId);
-			yield* admin.act({
-				'companies.update': [
+			yield* admin.transaction([
+				admin.update.companies([
 					{
 						target: already,
 						set: { research: 'Existing', researched_at: Instant.make('2026-09-01T00:00:00Z') }
@@ -265,26 +258,24 @@ it.live(
 						target: unresearched,
 						set: { research: null, researched_at: null, profiled_at: null, industry: null }
 					}
-				],
-				'activities.create': [
+				]),
+				admin.create.activities([
 					{
 						kind: 'note',
 						subject: 'FX needs',
 						company: unresearchedId,
 						detail: 'Settles in USD and SGD.'
 					}
-				]
-			});
+				])
+			]);
 			// the evidence's effects queue its customer's profile, which waits for the evidence to settle
 			yield* t.run_due();
 			t.clock.advance('10min');
 			yield* t.run_due();
-			const refreshed = (yield* admin.query({
-				companies: {
-					where: { id: { eq: unresearchedId } },
-					fields: ['research', 'industry', 'description', 'researched_at', 'profiled_at']
-				}
-			})).companies.rows[0];
+			const refreshed = (yield* admin.query.companies({
+				name: 'default',
+				where: { id: { eq: unresearchedId } }
+			})).rows[0];
 			expect(refreshed?.['researched_at']).not.toBeNull();
 			expect(refreshed?.['profiled_at']).not.toBeNull();
 			expect(refreshed?.['industry']).toBe('Electronics wholesale');
@@ -326,46 +317,41 @@ it.live(
 				host: webSearch
 			});
 			const admin = yield* t.as(t.admin);
-			yield* admin.act({
-				'outreach_settings.create': [{ projects_prompt: 'Propose 2–3 FX/payment projects.' }]
-			});
-			const created = yield* admin.act({
-				'companies.create': [
-					{
-						name: 'Vessel Co',
-						contacts: [
-							{
-								full_name: 'Alex Tan',
-								job_title: 'Managing Director',
-								email: 'alex@vessel.example.com',
-								is_primary: true
-							}
-						]
-					}
-				]
-			});
+			yield* admin.create.outreach_settings([
+				{ projects_prompt: 'Propose 2–3 FX/payment projects.' }
+			]);
+			const created = yield* admin.create.companies([
+				{
+					name: 'Vessel Co',
+					contacts: [
+						{
+							full_name: 'Alex Tan',
+							job_title: 'Managing Director',
+							email: 'alex@vessel.example.com',
+							is_primary: true
+						}
+					]
+				}
+			]);
 			const companyId = committed(created).of('companies').id;
 			yield* t.run_due();
 
 			// Exactly ONE infer call handled the research, PIC seniority, potential projects and outreach draft.
 			expect(model.prompts).toHaveLength(1);
-			const [companyRow] = (yield* admin.query({
-				companies: {
-					where: { id: { eq: companyId } },
-					fields: ['research', 'researched_at']
-				}
-			})).companies.rows;
+			const [companyRow] = (yield* admin.query.companies({
+				name: 'default',
+				where: { id: { eq: companyId } }
+			})).rows;
 			expect(companyRow?.['researched_at']).not.toBeNull();
 			expect(String(companyRow?.['research'] ?? '')).toContain('V1 operates regional vessels');
 			expect(
-				(yield* admin.query({
-					potential_projects: { where: { company: { eq: companyId } }, fields: ['summary'] }
-				})).potential_projects.rows
+				(yield* admin.query.potential_projects({
+					name: 'row',
+					where: { company: { eq: companyId } }
+				})).rows
 			).toHaveLength(2);
 			expect(
-				(yield* admin.query({
-					tasks: { where: { company: { eq: companyId } }, fields: ['subject'] }
-				})).tasks.rows
+				(yield* admin.query.tasks({ name: 'due', where: { company: { eq: companyId } } })).rows
 			).toHaveLength(1);
 
 			// The sweep `{}` skips a researched company and `force` on a list is refused: neither researches it again.
@@ -393,16 +379,14 @@ it.live('researches a new lead on a workspace with no products or offering setti
 		}));
 		const t = yield* workspace({ ports: model.ports, host: webSearch });
 		const admin = yield* t.as(t.admin);
-		const created = yield* admin.act({
-			'companies.create': [{ name: 'Crane Works', website: 'https://cranes.example.com' }]
-		});
+		const created = yield* admin.create.companies([
+			{ name: 'Crane Works', website: 'https://cranes.example.com' }
+		]);
 		if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
 		yield* t.run_due();
 		expect(model.prompts).toHaveLength(1);
 		expect(model.prompts[0]).toContain('Research Crane Works (https://cranes.example.com)');
-		const row = (yield* admin.query({
-			companies: { fields: ['research', 'research_error', 'researched_at', 'use_cases'] }
-		})).companies.rows[0];
+		const row = (yield* admin.query.companies({ name: 'default' })).rows[0];
 		expect(row).toMatchObject({
 			research_error: null,
 			use_cases: ['Maintenance log: One record per crane [1].']

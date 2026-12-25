@@ -12,33 +12,29 @@
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const canEditRule = $derived(ctx.catalog?.sop_rules?.update !== undefined);
 
-	const settingsQuery = ctx.query({
-		bim_settings: {
-			fields: ['code'],
-			order_by: { code: 'asc' },
-			limit: 5
-		}
+	const settingsQuery = ctx.query.bim_settings({
+		name: 'default',
+		order_by: { code: 'asc' },
+		limit: 5
 	});
 	const defaultSetting = $derived.by(() => {
-		const rows = settingsQuery.current?.bim_settings.rows ?? [];
+		const rows = settingsQuery.current?.rows ?? [];
 		return rows.find((r) => r.code === 'default') ?? rows[0] ?? null;
 	});
 
 	const toggleActive = (ids: readonly Id<'sop_rules'>[]) =>
 		Effect.gen(function* () {
-			const rows = (yield* ctx.query({
-				sop_rules: {
-					where: { id: { in: [...ids] } },
-					fields: ['revision', 'active'],
-					limit: ids.length
-				}
-			})).sop_rules.rows;
-			return yield* ctx.act({
-				'sop_rules.update': rows.map((row) => ({
+			const rows = (yield* ctx.query.sop_rules({
+				name: 'checks',
+				where: { id: { in: [...ids] } },
+				limit: ids.length
+			})).rows;
+			return yield* ctx.update.sop_rules(
+				rows.map((row) => ({
 					target: { id: row.id, revision: row.revision },
 					set: { active: !row.active }
 				}))
-			});
+			);
 		});
 </script>
 

@@ -16,7 +16,7 @@ export default model('jurisdiction', {
 		tax_year_start_month: { kind: 'int', min: 1, max: 12 }
 	},
 	constraints: { code: { unique: ['code'] } },
-	outputs: { default: { fields: 'all' } },
+	queries: { default: { fields: 'all' } },
 	create: {
 		fields: ['code', 'name', 'true_as_of', 'currency', 'timezone', 'tax_year_start_month']
 	},

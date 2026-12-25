@@ -81,7 +81,11 @@ export default model('sop_rules', {
 		by_authority: { on: ['authority', 'active'] },
 		find: { text: ['code', 'name', 'clause_ref', 'remediation'] }
 	},
-	outputs: { default: 'all' },
+	queries: {
+		default: 'all',
+		/** A rule's measure and limit, as findings are judged and resolved against it. */
+		checks: { fields: ['code', 'metric', 'threshold_num', 'ifc_classes', 'active'] }
+	},
 	create: { fields: 'all' },
 	update: { fields: 'all' },
 	delete: {}

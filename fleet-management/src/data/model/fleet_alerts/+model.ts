@@ -97,7 +97,7 @@ export default model('fleet_alerts', {
 		by_type_status: { on: ['alert_type', 'status'] },
 		find: { text: ['alert_number', 'summary', 'resolution_notes'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			vehicle_id: { fields: ['registration_no', 'vehicle_name'] },
@@ -105,7 +105,8 @@ export default model('fleet_alerts', {
 			route_id: { fields: ['route_number', 'title'] },
 			delivery_id: { fields: ['delivery_number', 'consignee_name'] },
 			geofence_id: { fields: ['code', 'name'] }
-		}
+		},
+		row: { fields: 'all' }
 	},
 	create: {
 		fields: { exclude: ['status', 'resolved_at'] },

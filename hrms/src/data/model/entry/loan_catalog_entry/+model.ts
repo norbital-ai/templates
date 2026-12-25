@@ -25,11 +25,13 @@ export default model('loan_catalog_entry', {
 	},
 	// found by the employment's search text: its number or the person's name
 	indexes: { search: { text: ['employment_id'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			employment_id: { fields: 'all', employee_id: { fields: ['name'] } }
-		}
+		},
+		row: { fields: 'all' },
+		payroll: { fields: ['catalog_code'], employment_id: { fields: ['employee_id'] } }
 	},
 	create: {
 		fields: ['employment_id', 'catalog_code', 'quantity', 'repayment_period', 'evidence_file'],
@@ -74,30 +76,26 @@ export default model('loan_catalog_entry', {
 						[
 							relocated.length === 0
 								? Effect.succeed([])
-								: ctx
-										.query({
-											loan_catalog_entry_repayment: {
-												where: {
-													loan_id: { in: relocated.map((c) => c.before.id) },
-													payroll_run_id: { is_null: true }
-												},
-												fields: ['id', 'revision', 'loan_id'],
-												limit: 10000
-											}
+								: ctx.query
+										.loan_catalog_entry_repayment({
+											name: 'row',
+											where: {
+												loan_id: { in: relocated.map((c) => c.before.id) },
+												payroll_run_id: { is_null: true }
+											},
+											limit: 10000
 										})
-										.pipe(Effect.map((got) => got.loan_catalog_entry_repayment.rows)),
+										.pipe(Effect.map((got) => got.rows)),
 							rechecked.length === 0
 								? Effect.succeed([])
-								: ctx
-										.query({
-											loan_catalog_entry_repayment: {
-												where: { loan_id: { in: rechecked.map((c) => c.before.id) } },
-												fields: ['id', 'loan_id', 'employment_id', 'amount', 'paid_on'],
-												as_of: 'act',
-												limit: 10000
-											}
+								: ctx.query
+										.loan_catalog_entry_repayment({
+											name: 'row',
+											where: { loan_id: { in: rechecked.map((c) => c.before.id) } },
+											as_of: 'write',
+											limit: 10000
 										})
-										.pipe(Effect.map((got) => got.loan_catalog_entry_repayment.rows))
+										.pipe(Effect.map((got) => got.rows))
 						],
 						{ concurrency: 'unbounded' }
 					)

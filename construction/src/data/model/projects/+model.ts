@@ -192,12 +192,34 @@ export default model('projects', {
 		}
 	},
 	indexes: { find: { text: ['project_name', 'project_number'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			client_id: { fields: ['full_name', 'company_name'] },
 			project_manager: { fields: ['name'] }
-		}
+		},
+		row: { fields: 'all' },
+		/** What names a project and places work in it: a message is routed by it, a task's zone checked against it. */
+		directory: {
+			fields: ['project_name', 'project_number', 'status', 'currency', 'zones'],
+			client_id: { fields: ['full_name', 'company_name'] }
+		},
+		/** What a BIM analysis works from: it waits on AI for minutes, and an edit of anything here meanwhile stops its write. */
+		analysis: {
+			fields: [
+				'project_name',
+				'currency',
+				'bim_file',
+				'bim_version',
+				'bim_takeoff',
+				'bim_takeoff_views',
+				'bim_compliance',
+				'bim_costing_dirty',
+				'bim_costing_error'
+			]
+		},
+		/** The Autodesk project each syncs with. */
+		autodesk: { fields: ['autodesk_project_id'] }
 	},
 	create: {
 		fields: {
@@ -248,22 +270,18 @@ export default model('projects', {
 			const swapped = changes.filter((c) => c.changed('bim_file'));
 			const changedProjectIds = swapped.map((c) => c.after.id);
 			if (changedProjectIds.length === 0) return;
-			const existing = (yield* ctx.query({
-				cost_estimates: {
-					where: { project_id: { in: changedProjectIds }, status: { ne: 'void' } },
-					fields: ['revision', 'project_id', 'status'],
-					limit: changedProjectIds.length + 10
-				}
-			})).cost_estimates.rows;
+			const existing = (yield* ctx.query.cost_estimates({
+				name: 'summary',
+				where: { project_id: { in: changedProjectIds }, status: { ne: 'void' } },
+				limit: changedProjectIds.length + 10
+			})).rows;
 			if (existing.length === 0) return;
-			yield* ctx
-				.act(
-					{
-						'cost_estimates.update': existing.map((est) => ({
-							target: { id: est.id, revision: est.revision },
-							set: { status: 'void' as const }
-						}))
-					},
+			yield* ctx.update
+				.cost_estimates(
+					existing.map((est) => ({
+						target: { id: est.id, revision: est.revision },
+						set: { status: 'void' as const }
+					})),
 					{
 						// one key per model swap (old file → new file), so a rerun of this effect voids nothing twice
 						key: `bim-void-${swapped

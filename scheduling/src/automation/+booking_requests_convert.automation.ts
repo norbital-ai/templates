@@ -14,12 +14,12 @@ export default automation({
 			return yield* ctx.refuse('errors.request_not_follow_up');
 		const { unbooked } = yield* bookRequests(targets, ctx);
 		if (unbooked.length > 0)
-			yield* ctx.act({
-				'booking_requests.update': unbooked.map(({ request, reason }) => ({
+			yield* ctx.update.booking_requests(
+				unbooked.map(({ request, reason }) => ({
 					target: targetOf(request),
 					set: { outcome: reason }
 				}))
-			});
+			);
 		return { booked: targets.length - unbooked.length, waiting: unbooked.length };
 	}
 });

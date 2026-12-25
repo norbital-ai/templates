@@ -16,7 +16,7 @@
 
 	const t = (key: Parameters<PageContext['t']>[0]) => ctx.t?.(key) ?? key;
 	const lines = $derived<readonly NormalizedPricedLine[]>(view.value ?? []);
-	const hasShell = $derived(typeof ctx.query === 'function');
+	const hasShell = $derived(ctx.query !== undefined);
 	const editorCtx = $derived(ctx.query && ctx.t ? { query: ctx.query, t: ctx.t } : null);
 
 	type PricedLineRow = {

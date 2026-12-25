@@ -144,13 +144,13 @@
 						description: t('cohorts.add_members_hint'),
 						requires_selection: true as const,
 						run: (contacts: readonly Id<'contacts'>[]) =>
-							ctx
-								.act({
-									'cohort_members.create': contacts.map((contact) => ({
+							ctx.create
+								.cohort_members(
+									contacts.map((contact) => ({
 										cohort: record.id,
 										contact
 									}))
-								})
+								)
 								.pipe(Effect.tap(() => Effect.sync(() => (adding = false))))
 					}
 				]

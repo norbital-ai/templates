@@ -136,18 +136,22 @@ export default automation({
 		// the sites the sheet names, the work already filed on them on the sheet's days (a same-work match needs the day),
 		// and any job already holding a sheet reference
 		const MATCHED = { or: [{ site_key: { in: keys } }, { site_code: { in: codes } }] } as const;
-		const { sites, job_assignments: work } = yield* ctx.query({
-			sites: { where: MATCHED, fields: ['site_code', 'site_key'] },
-			job_assignments: {
-				where: {
-					or: [
-						{ site_id: { is: MATCHED }, scheduled_for: { in: days } },
-						{ external_ref: { in: [...refs] } }
-					]
-				},
-				fields: ['site_id', 'scheduled_for', 'title', 'external_ref']
-			}
-		});
+		const { sites, job_assignments: work } = yield* Effect.all(
+			{
+				sites: ctx.query.sites({ name: 'row', where: MATCHED }),
+				job_assignments: ctx.query.job_assignments({
+					name: 'default',
+					omit: ['photo_evidence'],
+					where: {
+						or: [
+							{ site_id: { is: MATCHED }, scheduled_for: { in: days } },
+							{ external_ref: { in: [...refs] } }
+						]
+					}
+				})
+			},
+			{ concurrency: 'unbounded' }
+		);
 		const byCode = new Map(
 			sites.rows.flatMap((s) => (s.site_code == null ? [] : [[s.site_code, s.id] as const]))
 		);
@@ -164,7 +168,9 @@ export default automation({
 		}
 		const filed = new Set([
 			...work.rows.flatMap((job) => (job.external_ref == null ? [] : [job.external_ref])),
-			...work.rows.map((job) => sameWork(String(job.site_id), String(job.scheduled_for), job.title))
+			...work.rows.map((job) =>
+				sameWork(String(job.site_id?.id), String(job.scheduled_for), job.title)
+			)
 		]);
 		const job = (row: Row) => {
 			const contact = row.assignee_contact?.trim() ?? '';
@@ -263,10 +269,10 @@ export default automation({
 		}));
 		// Fresh sites carry their own jobs; the other jobs name existing sites. Both settle together.
 		if (newSites.length > 0 || onSites.length > 0)
-			yield* ctx.act({
-				...(newSites.length > 0 ? { 'sites.create': newSites } : {}),
-				...(onSites.length > 0 ? { 'job_assignments.create': onSites } : {})
-			});
+			yield* ctx.transaction([
+				...(newSites.length > 0 ? [ctx.create.sites(newSites)] : []),
+				...(onSites.length > 0 ? [ctx.create.job_assignments(onSites)] : [])
+			]);
 		return { created, sites: fresh.size, skipped, unlocated };
 	}
 });

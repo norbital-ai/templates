@@ -29,7 +29,7 @@ import {
 	weightedRate,
 	type FacilityRow,
 	type FeeRow,
-	type LineRow
+	type RepaidRow
 } from '../src/lib/treasury.js';
 
 /** Synthetic figures with known answers; no customer, bank or rate from any real book. */
@@ -50,7 +50,7 @@ const facility = (
 	bank: { code },
 	...extra
 });
-const line = (id: string, extra: Partial<LineRow>): LineRow => ({
+const line = (id: string, extra: Partial<RepaidRow>): RepaidRow => ({
 	id,
 	status: 'active',
 	product: 'if',
@@ -405,7 +405,7 @@ describe('month-end', () => {
 		facility('f2', 'BBB', '1000000', { interest_rounding: 'down_to_cent' })
 	];
 	const rates = [{ currency: 'JPY', rate_date: '2026-01-31', usd_per_unit: '0.0065' }];
-	const row = (id: string, extra: Partial<LineRow>) => ({
+	const row = (id: string, extra: Partial<RepaidRow>) => ({
 		...line(id, extra),
 		bank_reference: id,
 		fx_rate_to_usd: '1',
@@ -647,6 +647,7 @@ it('combines overlapping attention conditions into one record', () => {
 				rows: [
 					{
 						id: Schema.decodeUnknownSync(id_of('drawdown'))('019b76e5-c3c0-7000-814f-d6132ad883a8'),
+						revision: 1,
 						status: 'active',
 						product: 'lc',
 						currency: 'USD',
@@ -743,7 +744,7 @@ it('monitors failed, pending and review states across bank_document, facility_fo
 						advice_reference: 'ADV-INCOMPLETE',
 						doc_type: 'settlement_advice',
 						advice_date: PlainDate.make('2026-03-10'),
-						drawdown: lineId,
+						drawdown: { id: lineId, revision: 1, status: 'active' },
 						extracted: { due_date: PlainDate.make('2026-03-10'), principal: '100000' },
 						read_status: 'checked'
 					}
@@ -755,23 +756,25 @@ it('monitors failed, pending and review states across bank_document, facility_fo
 				rows: [
 					{
 						id: formFailedId,
+						revision: 1,
 						po_number: 'PO-FORM-FAIL',
 						currency: 'USD',
 						amount: '15000.00',
 						pay_by_date: PlainDate.make('2026-03-12'),
 						facility_required: 'tt',
 						read_status: 'failed',
-						attachments: [{ id: attId }]
+						attachments: [{ id: attId, revision: 1 }]
 					},
 					{
 						id: formMismatchId,
+						revision: 1,
 						po_number: 'PO-FORM-DIFF',
 						currency: 'USD',
 						amount: '20000.00',
 						pay_by_date: null,
 						facility_required: 'lc',
 						read_status: 'differs',
-						attachments: [{ id: attId }]
+						attachments: [{ id: attId, revision: 1 }]
 					}
 				],
 				next: null,
@@ -797,7 +800,8 @@ it('monitors failed, pending and review states across bank_document, facility_fo
 						id: proposalFailedId,
 						revision: 4,
 						title: 'DBS USDSGD TRF',
-						read_status: 'failed'
+						read_status: 'failed',
+						read_note: null
 					}
 				],
 				next: null,

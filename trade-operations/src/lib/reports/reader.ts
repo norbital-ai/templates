@@ -1,12 +1,7 @@
 // How the reports read: whole answers a page at a time, or a failure, never a part of one.
 import { Effect, Option, Schema, Stream } from 'effect';
-import {
-	type Cursor,
-	type Page,
-	type ReadAnswer,
-	type ReadRequest,
-	type ReadRequestBase
-} from '@norbital-ai/fuselage';
+import type { Cursor, Page } from '@norbital-ai/fuselage';
+import type { Reader } from '../reads.js';
 
 export class ReportRowsChanged extends Schema.TaggedError<ReportRowsChanged>()(
 	'ReportRowsChanged',
@@ -70,9 +65,6 @@ export const readAllPages = <A extends { readonly id: string }, E>(
 		)
 	);
 
-export type ReportReader<E> = {
-	query<const R extends ReadRequestBase>(request: ReadRequest<R>): Effect.Effect<ReadAnswer<R>, E>;
-};
 /** Every row that `keys` name, read in batches small enough for one request and each batch whole. */
 export const readNamed = <K, A extends { readonly id: string }, E>(
 	keys: Iterable<K>,
@@ -84,19 +76,14 @@ export const readNamed = <K, A extends { readonly id: string }, E>(
 		{ concurrency: 4 }
 	).pipe(Effect.map((pages) => pages.flat()));
 /** Every related party, as `<ledger>:<Kingdee code>` and `<ledger>:<id>`: the reports tell their amounts apart. */
-export const readRelatedKeys = <E>(reader: ReportReader<E>) =>
+export const readRelatedKeys = <E>(reader: Reader<E>) =>
 	readAllPages((after) =>
-		Effect.map(
-			reader.query({
-				parties: {
-					where: { related_party: { eq: true } },
-					fields: ['source', 'external_code'],
-					limit: 1000,
-					...(after ? { after } : {})
-				}
-			}),
-			(page) => page.parties
-		)
+		reader.query.parties({
+			name: 'default',
+			where: { related_party: { eq: true } },
+			limit: 1000,
+			...(after ? { after } : {})
+		})
 	).pipe(
 		Effect.map(
 			(parties): ReadonlySet<string> =>

@@ -50,24 +50,10 @@ export default sync('commission_rules', 'sheet', {
 		return { rows, findings };
 	},
 	write: function* (_input, ctx) {
-		const { commission_rules: rules } = yield* ctx.query({
-			commission_rules: {
-				fields: [
-					'code',
-					'currency',
-					'effective_on',
-					'basis_unit',
-					'fixed_rate',
-					'spread_pct',
-					'eligibility_expression',
-					'amount_expression',
-					'parameters',
-					'paid_by',
-					'active'
-				],
-				order_by: { effective_on: 'desc' },
-				limit: 10000
-			}
+		const rules = yield* ctx.query.commission_rules({
+			name: 'default',
+			order_by: { effective_on: 'desc' },
+			limit: 10000
 		});
 		return rules.rows.map((rule) => ({
 			code: rule.code,

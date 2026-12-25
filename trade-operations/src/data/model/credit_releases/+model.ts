@@ -45,22 +45,25 @@ const customersOf = Effect.fnUntraced(function* (
 ) {
 	const parties = [...new Set(asked.map(({ party }) => party))];
 	if (parties.length === 0) return { others: [], credits: [] };
-	const { credit_releases, credit_snapshots } = yield* ctx.query({
-		credit_releases: {
-			where: {
-				party: { in: parties },
-				source_status: { eq: 'blocked' },
-				approval_status: { eq: 'approved' }
-			},
-			fields: ['party', 'bill_amount', 'raise_from', 'raise_to'],
-			limit: 5000
+	const { credit_releases, credit_snapshots } = yield* Effect.all(
+		{
+			credit_releases: ctx.query.credit_releases({
+				name: 'row',
+				where: {
+					party: { in: parties },
+					source_status: { eq: 'blocked' },
+					approval_status: { eq: 'approved' }
+				},
+				limit: 5000
+			}),
+			credit_snapshots: ctx.query.credit_snapshots({
+				name: 'row',
+				where: { party: { in: parties } },
+				limit: parties.length
+			})
 		},
-		credit_snapshots: {
-			where: { party: { in: parties } },
-			fields: ['party', 'credit_limit', 'credit_used'],
-			limit: parties.length
-		}
-	});
+		{ concurrency: 'unbounded' }
+	);
 	return { others: credit_releases.rows, credits: credit_snapshots.rows };
 });
 
@@ -82,12 +85,10 @@ const noteReleases = Effect.fnUntraced(function* (
 	const parties = [
 		...new Set(news.flatMap(({ release }) => (release.order ? [] : [release.party])))
 	];
-	const { parties: named } = yield* ctx.query({
-		parties: {
-			where: { id: { in: parties } },
-			fields: ['name'],
-			limit: Math.max(1, parties.length)
-		}
+	const named = yield* ctx.query.parties({
+		name: 'default',
+		where: { id: { in: parties } },
+		limit: Math.max(1, parties.length)
 	});
 	const names = new Map(named.rows.map(({ id, name }) => [id, name]));
 	yield* note(
@@ -172,7 +173,7 @@ export default model('credit_releases', {
 		released_at: { kind: 'instant', optional: true },
 		observed_at: { kind: 'instant' }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			party: { fields: ['name', 'external_code'] },
@@ -180,6 +181,22 @@ export default model('credit_releases', {
 			delivery: { fields: ['reference', 'status'] },
 			source: { fields: ['name'] }
 		},
+		row: { fields: 'all' },
+		// a customer's held deliveries, as one of them is decided beside the rest
+		blocked: {
+			fields: [
+				'party',
+				'source_status',
+				'bill_number',
+				'bill_amount',
+				'block_reasons',
+				'approval_status',
+				'raise_from',
+				'raise_to'
+			]
+		},
+		// a release alone, without its amounts
+		released: { fields: logisticsCreditRelease },
 		logistics: {
 			fields: logisticsCreditRelease,
 			party: { fields: ['name'] },

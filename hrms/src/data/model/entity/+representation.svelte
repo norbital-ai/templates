@@ -4,9 +4,9 @@
 	 * law declares), shown as in force on a day and edited in place. Saving writes what
 	 * differs from that day: on the change already dated that day, else on a new one. One Save for the view.
 	 */
-	import { Instant, type Id } from '@norbital-ai/fuselage';
+	import { id_of, Instant, type Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Clock, DateTime, Effect } from 'effect';
+	import { Clock, DateTime, Effect, Schema } from 'effect';
 	import {
 		Badge,
 		Button,
@@ -29,8 +29,9 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
-	import { factWrites, factsOf, type Fact } from '../../../lib/dated_facts.js';
-	import { jsonObject, type Json } from '../../../lib/foundation.js';
+	import { Day, JsonObject, mayHold } from '../../../lib/contracts.js';
+	import { factRows, factWrites, factsOf, type Fact } from '../../../lib/dated_facts.js';
+	import { jsonObject } from '../../../lib/foundation.js';
 	import DatedFacts from '../../../lib/ui/dated/dated_facts.svelte';
 	import { declaredParameters } from '../../../lib/ui/dated/parameter_facts.js';
 	import { pageLaws } from '../../../lib/ui/law.svelte.js';
@@ -47,29 +48,29 @@
 	/** Publishes the selected days still drafts, asking first when one falls in a paid period. */
 	const publish = (ids: readonly Id<'holiday'>[]) =>
 		Effect.gen(function* () {
-			const drafts = (yield* ctx.query({
-				holiday: {
-					where: { id: { in: [...ids] }, published_at: { is_null: true } },
-					fields: ['date', 'entity_id', 'revision'],
-					limit: ids.length
-				}
-			})).holiday.rows;
+			const drafts = (yield* ctx.query.holiday({
+				name: 'row',
+				where: { id: { in: [...ids] }, published_at: { is_null: true } },
+				limit: ids.length
+			})).rows;
 			if (drafts.length === 0) return;
 			const question = paid.question(
 				drafts.map((row) => ({ day: row.date, entity: row.entity_id }))
 			);
 			if (question && !(yield* confirm_action(question))) return;
 			const at = Instant.fromEpochMillis(yield* Clock.currentTimeMillis);
-			return yield* ctx.act({
-				'holiday.update': drafts.map((row) => ({
+			return yield* ctx.update.holiday(
+				drafts.map((row) => ({
 					target: { id: row.id, revision: row.revision },
 					set: { published_at: at }
 				}))
-			});
+			);
 		});
 	const laws = pageLaws(ctx, () => (record === null ? [] : [record.settings_code]));
-	const jurisdictions = ctx.query({
-		jurisdiction: { fields: ['code', 'name'], order_by: { name: 'asc' }, limit: 1000 }
+	const jurisdictions = ctx.query.jurisdiction({
+		name: 'default',
+		order_by: { name: 'asc' },
+		limit: 1000
 	});
 	const zones = Intl.supportedValuesOf('timeZone').map((value) => ({
 		value,
@@ -78,7 +79,7 @@
 	}));
 	/** The fields picked from a list: the workspace's laws by name, the zones the platform knows. */
 	const choices = $derived<Record<string, readonly ComboboxOption[]>>({
-		settings_code: (jurisdictions.current?.jurisdiction.rows ?? []).map((row) => ({
+		settings_code: (jurisdictions.current?.rows ?? []).map((row) => ({
 			value: row.code,
 			label: row.name,
 			description: row.code
@@ -88,7 +89,11 @@
 	const changes = $derived(
 		record == null
 			? null
-			: ctx.query({ entity_change: { where: { entity_id: { eq: record.id } }, limit: 10000 } })
+			: ctx.query.entity_change({
+					name: 'row',
+					where: { entity_id: { eq: record.id } },
+					limit: 10000
+				})
 	);
 	const canManageAccess = $derived(
 		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('hr_manager')
@@ -96,17 +101,15 @@
 	const assignments = $derived(
 		record == null || !canManageAccess
 			? null
-			: ctx.query({
-					entity_hr_controller: {
-						where: { entity_id: { eq: record.id } },
-						fields: ['id', 'revision', 'user_id'],
-						limit: 1000,
-						user_id: { fields: ['name', 'email'] }
-					}
+			: ctx.query.entity_hr_controller({
+					name: 'default',
+					where: { entity_id: { eq: record.id } },
+					limit: 1000,
+					omit: ['entity_id']
 				})
 	);
 	const isConfidential = $derived(record?.confidential === true);
-	const storedAssignments = $derived(assignments?.current?.entity_hr_controller.rows ?? []);
+	const storedAssignments = $derived(assignments?.current?.rows ?? []);
 	let controllerDraft = $state<readonly Id<'sys_user'>[] | null>(null);
 	const assignedUserIds = $derived(
 		controllerDraft ??
@@ -116,17 +119,14 @@
 	const named = $derived(
 		assignedUserIds.length === 0
 			? null
-			: ctx.query({
-					sys_user: {
-						where: { id: { in: [...assignedUserIds] } },
-						fields: ['id', 'name', 'email'],
-						limit: assignedUserIds.length
-					}
+			: ctx.query.sys_user({
+					name: 'default',
+					where: { id: { in: [...assignedUserIds] } },
+					omit: ['telegram', 'slack', 'discord', 'preferences'],
+					limit: assignedUserIds.length
 				})
 	);
-	const userById = $derived(
-		new Map((named?.current?.sys_user.rows ?? []).map((u) => [u.id, u] as const))
-	);
+	const userById = $derived(new Map((named?.current?.rows ?? []).map((u) => [u.id, u] as const)));
 	const addController = (next: Id<'sys_user'> | null) => {
 		if (next === null || assignedUserIds.includes(next)) return;
 		controllerDraft = [...assignedUserIds, next];
@@ -134,8 +134,27 @@
 	const removeController = (id: Id<'sys_user'>) => {
 		controllerDraft = assignedUserIds.filter((item) => item !== id);
 	};
-	const rows = $derived((changes?.current?.entity_change.rows ?? []).map(jsonObject));
+	const rows = $derived((changes?.current?.rows ?? []).map(jsonObject));
 	const shape = { fields: [], record: 'statutory_parameters', keyed: ['pay_methods'] };
+	const PayMethods = Schema.Struct({
+		overtime_hour_basis: mayHold(Schema.Literals(['STATUTORY', 'CONTRACT_WEEKLY'])),
+		rest_day_hourly_multiplier: mayHold(Schema.Number),
+		night_differential_basis: mayHold(Schema.Literals(['WORKED', 'CLOCK_SPAN', 'WHOLE_NIGHT'])),
+		contribution_split: mayHold(Schema.Literals(['EVEN', 'FIRST_RUN'])),
+		health_billing: mayHold(Schema.Literals(['CURRENT', 'ARREARS'])),
+		benefit_exclusion: mayHold(Schema.Literals(['POOLED', 'EXCESS_TAXED'])),
+		paid_leave: mayHold(Schema.Array(Schema.String))
+	});
+	const Changes = Schema.Struct({
+		pay_methods: mayHold(PayMethods),
+		statutory_parameters: mayHold(JsonObject),
+		clears: mayHold(Schema.Array(Schema.String))
+	});
+	const changeRows = factRows(
+		'entity_change',
+		Schema.Struct({ entity_id: id_of('entity'), effective_from: Day, ...Changes.fields }),
+		Changes
+	);
 	let draft = $state<readonly Fact[] | null>(null);
 	const facts = $derived(draft ?? factsOf(rows, shape));
 	const fields = $derived(ctx.ui.kinds.catalog?.['entity_change']?.fields ?? {});
@@ -162,35 +181,45 @@
 			: undefined;
 		return method === undefined ? declared(fact.from)[fact.name] : { kind: method };
 	};
-	const writes = $derived(
+	/** The company's dated rows as edited, as their writes take them. */
+	const dated = $derived(
 		record === null || draft === null
 			? null
 			: factWrites(rows, draft, { entity_id: record.id }, shape)
 	);
-	const acts = (): Readonly<Record<string, readonly Json[]>> => {
-		if (record === null) return {};
-		const entries: [string, readonly Json[]][] = [];
-		if (writes !== null) {
-			for (const verb of ['create', 'update', 'delete'] as const)
-				if (writes[verb].length > 0) entries.push([`entity_change.${verb}`, writes[verb]]);
-		}
-		if (controllerDraft !== null && canManageAccess) {
-			const nextDraft = controllerDraft;
-			const existingByUser = new Map(
-				storedAssignments.flatMap((row) =>
-					row.user_id === null ? [] : ([[row.user_id.id, row]] as const)
-				)
-			);
-			const toCreate = nextDraft
-				.filter((uid) => !existingByUser.has(uid))
-				.map((user_id) => ({ entity_id: record.id, user_id }));
-			const toDelete = storedAssignments
-				.filter((row) => row.user_id !== null && !nextDraft.includes(row.user_id.id))
-				.map((row) => ({ target: { id: row.id, revision: row.revision } }));
-			if (toCreate.length > 0) entries.push(['entity_hr_controller.create', toCreate]);
-			if (toDelete.length > 0) entries.push(['entity_hr_controller.delete', toDelete]);
-		}
-		return Object.fromEntries(entries);
+	const typed = $derived(dated === null ? null : changeRows(dated));
+	const problems = () =>
+		typed?.unfinished === true ? [{ field: 'entity_change', message: t('dated.unfinished') }] : [];
+	const writes = () => {
+		if (record === null) return [];
+		const changed =
+			typed === null
+				? []
+				: [
+						ctx.create.entity_change(typed.create),
+						ctx.update.entity_change(typed.update),
+						ctx.delete.entity_change(typed.delete)
+					];
+		if (controllerDraft === null || !canManageAccess) return changed;
+		const nextDraft = controllerDraft;
+		const existingByUser = new Map(
+			storedAssignments.flatMap((row) =>
+				row.user_id === null ? [] : ([[row.user_id.id, row]] as const)
+			)
+		);
+		return [
+			...changed,
+			ctx.create.entity_hr_controller(
+				nextDraft
+					.filter((uid) => !existingByUser.has(uid))
+					.map((user_id) => ({ entity_id: record.id, user_id }))
+			),
+			ctx.delete.entity_hr_controller(
+				storedAssignments
+					.filter((row) => row.user_id !== null && !nextDraft.includes(row.user_id.id))
+					.map((row) => ({ target: { id: row.id, revision: row.revision } }))
+			)
+		];
 	};
 </script>
 
@@ -220,7 +249,7 @@
 					record,
 					confirm: (edited) =>
 						paid.question([
-							...(writes?.dates ?? []).map((day) => ({
+							...(dated?.dates ?? []).map((day) => ({
 								day,
 								entity: record.id,
 								onwards: true as const
@@ -228,7 +257,8 @@
 							...undatedChanges(edited, ['settings_code', 'time_zone'], [record.id])
 						])
 				}}
-		{acts}
+		{writes}
+		validate={problems}
 		on_reset={() => {
 			draft = null;
 			controllerDraft = null;

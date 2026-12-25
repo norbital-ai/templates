@@ -1,7 +1,7 @@
 // What customers owe and suppliers are owed: how the entries of an account add up on a day, how the feed keeps them,
 // and who may see them.
 import { describe, expect, it } from '@effect/vitest';
-import { PlainDate, type ReadAnswer } from '@norbital-ai/fuselage';
+import { PlainDate, type QueryRow } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect } from 'effect';
 import type { SqlRow } from '../src/integration/kingdee/polling.js';
 import {
@@ -15,23 +15,26 @@ import {
 	openInvoices,
 	overdueBuckets
 } from '../src/lib/reports/accounts.js';
-import { creditPositions, creditRead, overLimits } from '../src/lib/reports/credit.js';
+import { creditPositions, overLimits } from '../src/lib/reports/credit.js';
 import { kingdeeFixture } from './kingdee-fixture.js';
 import { CUSTOMER, SUPPLIER, confirm, draft, workspace } from './kit.js';
 import { sourceOrder } from './synced-kit.js';
 import { firstRow, fixtureId } from './test-runtime.js';
 
-type Entry = ReadAnswer<ReturnType<typeof accountsRead>>['account_entries']['rows'][number];
+type Entry = QueryRow<'account_entries', 'aging'>;
 const TODAY = PlainDate.make('2026-11-22');
-const ledger = { id: fixtureId('sys_integration', 'ledger'), name: 'Ledger' };
+const ledger = { id: fixtureId('sys_integration', 'ledger'), revision: 1, name: 'Ledger' };
 const customer = (name: string, related_party = false) => ({
 	id: fixtureId('parties', name),
+	revision: 1,
 	name,
 	related_party
 });
 const entry = (code: string, remaining: string, over: Partial<Entry> = {}): Entry => ({
 	id: fixtureId('account_entries', code),
+	revision: 1,
 	external_code: code,
+	direction: 'sales',
 	kind: 'invoice',
 	reference: `INV-${code}`,
 	dated_on: PlainDate.make('2026-10-01'),
@@ -41,6 +44,7 @@ const entry = (code: string, remaining: string, over: Partial<Entry> = {}): Entr
 	staff_name: null,
 	currency: 'CNY',
 	remaining,
+	settled_on: null,
 	settlements: [],
 	reverses: null,
 	offsets: null,
@@ -56,6 +60,7 @@ const receipt = (code: string, amount: string, over: Partial<Entry> = {}) =>
 	entry(code, amount, { kind: 'receipt', due_on: null, ...over });
 const order = (name: string) => ({
 	id: fixtureId('orders', name),
+	revision: 1,
 	number: name,
 	owner: fixtureId('sys_user', 'seller'),
 	owner_name: 'Sample Seller'
@@ -352,13 +357,14 @@ it('whatever is taken off what, an account comes to its invoices less its credit
 it('credit puts what a customer owes beside their limit, the held and the most overdue first', () => {
 	const limit = (name: string, credit_limit: string | null, credit_used: string, held = false) => ({
 		id: fixtureId('credit_snapshots', name),
+		revision: 1,
 		currency: 'CNY' as const,
 		credit_limit,
 		credit_used,
 		credit_hold: held,
 		party: customer(name)
 	});
-	const snapshots: ReadAnswer<typeof creditRead>['credit_snapshots']['rows'] = [
+	const snapshots: readonly QueryRow<'credit_snapshots', 'standing'>[] = [
 		limit('A', '100.00', '130.00'),
 		limit('B', null, '0.00'),
 		limit('C', '50.00', '20.00', true)
@@ -521,34 +527,21 @@ it.live('a month of the accounts is read when its sums move, and no other', () =
 		const as = yield* t.as(t.admin);
 		const config = source.fixture.configuration();
 		const configure = (set: Record<string, unknown>) =>
-			as.act({
-				'sys_integration.update': [
-					{
-						target: { id: fixtureId('sys_integration', 'kingdee') },
-						set: { configuration: { ...config, ...set } }
-					}
-				]
-			});
+			as.update.sys_integration([
+				{
+					target: { id: fixtureId('sys_integration', 'kingdee') },
+					set: { configuration: { ...config, ...set } }
+				}
+			]);
 		const held = () =>
-			as
-				.query({
-					account_entries: {
-						fields: [
-							'external_code',
-							'direction',
-							'kind',
-							'remaining',
-							'settled_on',
-							'due_on',
-							'staff_name',
-							'reverses'
-						],
-						party: { fields: ['name'] },
-						order_by: 'external_code',
-						limit: 50
-					}
+			as.query
+				.account_entries({
+					name: 'default',
+					order_by: 'external_code',
+					limit: 50,
+					omit: ['source', 'settlement', 'order']
 				})
-				.pipe(Effect.map(({ account_entries }) => account_entries.rows));
+				.pipe(Effect.map((account_entries) => account_entries.rows));
 		source.state.rows = [
 			sent('sales', '501', '70.5', {
 				settlements: '[{"on":"2026-10-02","amount":"30.00"}]',
@@ -601,10 +594,7 @@ it.live('a month of the accounts is read when its sums move, and no other', () =
 			{ external_code: 'accrual:2026-10', remaining: '44.40' }
 		]);
 		const on = (value: string, direction: 'sales' | 'purchasing' = 'sales') =>
-			Effect.map(
-				as.query(accountsRead(direction, day(value))),
-				({ account_entries }) => account_entries.rows
-			);
+			Effect.map(as.query.account_entries(accountsRead(direction, day(value))), ({ rows }) => rows);
 		// the day before its receipt an invoice was whole, and the credit note was not written yet
 		expect(left(yield* on('2026-09-30'), day('2026-09-30'))).toEqual({ 501: 100.5 });
 		expect(agedAccounts(agedEntries(yield* on('2026-10-31'), day('2026-10-31')))).toMatchObject([
@@ -640,13 +630,11 @@ it.live('a month of the accounts is read when its sums move, and no other', () =
 		source.state.rows = [...source.state.rows, sent('sales', '504', '8', { party: 'NEW-1' })];
 		const health = () =>
 			Effect.map(
-				as.query({
-					sys_integration: {
-						where: { id: { eq: fixtureId('sys_integration', 'kingdee') } },
-						fields: ['status']
-					}
+				as.query.sys_integration({
+					name: 'default',
+					where: { id: { eq: fixtureId('sys_integration', 'kingdee') } }
 				}),
-				({ sys_integration }) => JSON.stringify(firstRow(sys_integration.rows).status)
+				(sys_integration) => JSON.stringify(firstRow(sys_integration.rows).status)
 			);
 		yield* t.pull('account_entries');
 		source.state.asked = [];
@@ -699,8 +687,10 @@ it.effect('each role sees the accounts its work needs', () =>
 				const reader = yield* t.as(
 					policies.length === 1 && policies[0] === 'sales' ? sales : t.member([...policies])
 				);
-				const { account_entries } = yield* reader.query({
-					account_entries: { fields: ['external_code'], order_by: 'external_code', limit: 20 }
+				const account_entries = yield* reader.query.account_entries({
+					name: 'row',
+					order_by: 'external_code',
+					limit: 20
 				});
 				return account_entries.rows.map(({ external_code }) => external_code);
 			});
@@ -714,7 +704,7 @@ it.effect('each role sees the accounts its work needs', () =>
 		expect(yield* seen(['sales', 'all_orders'])).toEqual(all);
 		expect(
 			agedAccounts(
-				agedEntries((yield* as.query(accountsRead('sales', TODAY))).account_entries.rows, TODAY)
+				agedEntries((yield* as.query.account_entries(accountsRead('sales', TODAY))).rows, TODAY)
 			)
 		).toMatchObject([{ owed: '10.00', '31_60': '10.00' }]);
 	})

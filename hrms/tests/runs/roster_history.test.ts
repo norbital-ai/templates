@@ -16,10 +16,9 @@ import {
 	WORK,
 	pack,
 	packTerms,
-	storedQuery,
-	storedReader,
 	uuid,
-	workspace
+	workspace,
+	storedReader
 } from '../kit.ts';
 import { run } from '../pay_kit.ts';
 
@@ -92,22 +91,17 @@ const paid = (days: readonly string[]) =>
 	Effect.gen(function* () {
 		const t = yield* TestWorkspace;
 		yield* run(t, PERIOD);
-		const { payslip } = yield* storedQuery(t, {
-			payslip: {
-				fields: [
-					'employee_id',
-					'basic_earnings',
-					'gross_earnings',
-					'net_pay',
-					'total_deductions',
-					'employer_cost',
-					'breakdown'
-				],
-				limit: 100
-			}
-		});
+		const payslip = yield* t.stored_query.payslip({ name: 'row', limit: 100 });
 		return payslip.rows
-			.map(({ id: _, ...row }) => row)
+			.map((row) => ({
+				employee_id: row.employee_id,
+				basic_earnings: row.basic_earnings,
+				gross_earnings: row.gross_earnings,
+				net_pay: row.net_pay,
+				total_deductions: row.total_deductions,
+				employer_cost: row.employer_cost,
+				breakdown: row.breakdown
+			}))
 			.toSorted((a, b) => a.employee_id.localeCompare(b.employee_id));
 	}).pipe(Effect.provide(workspace({ seed: company(16, days).seed, now: NOW })));
 

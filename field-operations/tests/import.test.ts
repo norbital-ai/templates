@@ -180,7 +180,7 @@ layer(shared({ ports: Layer.merge(TestAi, SheetConvert) }))('work-order sheet im
 				]);
 				expect(
 					present(
-						(yield* as.query({ sites: { where: { site_key: { eq: '520412#07-221' } } } })).sites
+						(yield* as.query.sites({ name: 'row', where: { site_key: { eq: '520412#07-221' } } }))
 							.rows[0]
 					)
 				).toMatchObject({
@@ -309,14 +309,12 @@ layer(shared({ ports: Layer.merge(TestAi, SheetConvert) }))('work-order sheet im
 				const as = yield* t.as(yield* person(t, CONTROLLER));
 				const assignee = yield* person(t, CONTRACTOR, '+6591234567');
 				committed(
-					yield* as.act({
-						'sites.create': [
-							{
-								address: '10 Existing Road, Singapore 500001',
-								location: { lat: 1.3, lng: 103.8 }
-							}
-						]
-					})
+					yield* as.create.sites([
+						{
+							address: '10 Existing Road, Singapore 500001',
+							location: { lat: 1.3, lng: 103.8 }
+						}
+					])
 				);
 				const started = yield* importSheet(as, {
 					columns: [

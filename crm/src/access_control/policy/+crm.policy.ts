@@ -22,7 +22,7 @@ export default policy({
 				}
 			}
 		},
-		contacts: { outputs: { default: {}, crm: {} }, create: {}, update: {} },
+		contacts: { queries: { default: {}, crm: {} }, create: {}, update: {} },
 		projects: { read: true, create: {}, update: {} },
 		activities: {
 			read: true,
@@ -77,6 +77,6 @@ export default policy({
 			update: { fields: ['meeting_booked'] }
 		},
 		// runs holding this policy name members (a follow-up's owner) by the directory
-		sys_user: { outputs: { directory: {} } }
+		sys_user: { queries: { directory: {} } }
 	}
 });

@@ -12,18 +12,16 @@ export default model('order_files', {
 			max: '20MiB'
 		}
 	},
-	outputs: { default: 'all' },
+	queries: { default: 'all' },
 	create: {
 		fields: 'all',
 		transform: function* (changes, ctx) {
 			const orderIds = [...new Set(changes.map(({ after }) => after.order))];
-			const { orders } = yield* ctx.query({
-				orders: {
-					where: { id: { in: orderIds } },
-					fields: ['archived'],
-					as_of: 'act',
-					limit: orderIds.length
-				}
+			const orders = yield* ctx.query.orders({
+				name: 'row',
+				where: { id: { in: orderIds } },
+				as_of: 'write',
+				limit: orderIds.length
 			});
 			for (const [index, { after: row }] of changes.entries()) {
 				const order = orders.rows.find((candidate) => candidate.id === row.order);

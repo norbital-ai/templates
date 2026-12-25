@@ -19,6 +19,41 @@ const parseInstant = (raw: string): Effect.Effect<DateTime.Utc, InvalidMessageIn
 		onSome: Effect.succeed
 	});
 
+/**
+ * What a `sys_message` holds beside its text, mail, sender and times: no read here needs it, and a reply, a receipt or an
+ * edit moves it while a run files the message.
+ */
+export const MESSAGE_PARTS = [
+	'preview',
+	'content',
+	'message',
+	'meta',
+	'as',
+	'about',
+	'delivery',
+	'role',
+	'author',
+	'mode',
+	'state',
+	'turn',
+	'read_by',
+	'delivered_turn',
+	'provider_id',
+	'version',
+	'invocation',
+	'addressed',
+	'refused',
+	'deleted_at',
+	'edited_at',
+	'status',
+	'attempts',
+	'next_attempt_at',
+	'claimed_at',
+	'error',
+	'epoch',
+	'presume_at'
+] as const;
+
 const IMPORT_OPTIONS = { refuse_key: 'errors.invalid_import_start' } as const;
 
 export const messageImportAllows = (

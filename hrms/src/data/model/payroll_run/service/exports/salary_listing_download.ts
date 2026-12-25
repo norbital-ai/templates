@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import type { Id } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { inForce } from '../../../../../lib/dated.js';
-import { everyRow, type AnyReader } from '../../../../../lib/reads.js';
+import { queryRows, type AnyReader } from '../../../../../lib/reads.js';
 import { jsonObject } from '../../../../../lib/foundation.js';
 import { termsChange } from '../../../employee_profile/service/person.js';
 import { sheetsOf, workbookOf } from './salary_listing_export.js';
@@ -20,34 +20,23 @@ export const listingRead = Effect.fn('payroll.listingRead')(function* (
 		payroll_run: runs,
 		payslip: slips,
 		jurisdiction: laws
-	} = yield* everyRow(read, {
-		payroll_run: {
-			where: { id: { in: [...ids] } },
-			fields: ['period', 'kind', 'entity_id', 'salary_coverage'],
-			limit: 1000,
-			entity_id: { fields: ['name', 'settings_code'] }
-		},
-		payslip: {
-			where: { payroll_run_id: { in: [...ids] } },
-			fields: [
-				'payroll_run_id',
-				'employee_id',
-				'employment_id',
-				'gross_earnings',
-				'net_pay',
-				'tax_withheld',
-				'employee_statutory',
-				'employer_cost',
-				'breakdown'
-			],
-			limit: 100,
-			employment_id: {
-				fields: ['employee_number', 'employee_id', 'service_started_on'],
-				employee_id: { fields: ['name', 'identity_number'] },
-				terms: { fields: ['effective_from', 'clears', 'job_title', 'department'] }
-			}
-		},
-		jurisdiction: { fields: ['code', 'currency'], limit: 1000 }
+	} = yield* queryRows({
+		payroll_run: (from) =>
+			read.payroll_run({
+				name: 'report',
+				where: { id: { in: [...ids] } },
+				omit: ['pay_group_id'],
+				limit: 1000,
+				...from
+			}),
+		payslip: (from) =>
+			read.payslip({
+				name: 'report',
+				where: { payroll_run_id: { in: [...ids] } },
+				limit: 100,
+				...from
+			}),
+		jurisdiction: (from) => read.jurisdiction({ name: 'default', limit: 1000, ...from })
 	});
 	if (runs.length !== new Set(ids).size)
 		return yield* Effect.fail(
@@ -55,12 +44,14 @@ export const listingRead = Effect.fn('payroll.listingRead')(function* (
 				'Some selected payroll runs could not be read; the salary listing was not exported.'
 			)
 		);
-	const { employment: stints } = yield* everyRow(read, {
-		employment: {
-			where: { employee_id: { in: [...new Set(slips.map((slip) => slip.employee_id))] } },
-			fields: ['employee_id', 'effective_range'],
-			limit: 1000
-		}
+	const { employment: stints } = yield* queryRows({
+		employment: (from) =>
+			read.employment({
+				name: 'kiosk',
+				where: { employee_id: { in: [...new Set(slips.map((slip) => slip.employee_id))] } },
+				limit: 1000,
+				...from
+			})
 	});
 	const closes = new Map(runs.map((run) => [run.id, run.salary_coverage.to ?? '']));
 	// a run is paid in the currency of its company's jurisdiction

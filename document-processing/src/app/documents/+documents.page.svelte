@@ -8,9 +8,9 @@
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 
-	const counts = ctx.query({ documents: { aggregate: { count: true, by: 'status' } } });
+	const counts = ctx.query.documents({ name: 'row', aggregate: { count: true, by: 'status' } });
 	const counted = (...states: readonly string[]) =>
-		(counts.current?.documents.rows ?? [])
+		(counts.current?.rows ?? [])
 			.filter((row) => states.includes(row.key.status))
 			.reduce((sum, row) => sum + row.count, 0);
 
@@ -35,20 +35,16 @@
 
 	type Selected = readonly Id<'documents'>[];
 	const approve = (ids: Selected) =>
-		ctx
-			.query({
-				documents: { where: { id: { in: [...ids] } }, fields: ['revision'], limit: ids.length }
-			})
-			.pipe(
-				Effect.flatMap(({ documents }) =>
-					ctx.act({
-						'documents.update': documents.rows.map((target) => ({
-							target,
-							set: { status: 'approved' }
-						}))
-					})
+		ctx.query.documents({ name: 'row', where: { id: { in: [...ids] } }, limit: ids.length }).pipe(
+			Effect.flatMap((documents) =>
+				ctx.update.documents(
+					documents.rows.map((target) => ({
+						target,
+						set: { status: 'approved' }
+					}))
 				)
-			);
+			)
+		);
 	const language = $derived(ctx.locale.startsWith('zh') ? ('zh' as const) : ('en' as const));
 	const exportReport = (to: 'pdf' | 'docx') => ({
 		icon: 'lucide:file-down',

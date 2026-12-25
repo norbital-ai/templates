@@ -33,7 +33,21 @@ export default model('drivers', {
 		by_phone_key: { on: ['phone_key'] },
 		find: { text: ['employee_code', 'full_name', 'license_number', 'phone', 'email'] }
 	},
-	outputs: { default: 'all' },
+	queries: {
+		default: 'all',
+		/** Who a driver is, how a message names them and what they may drive. */
+		roster: {
+			fields: [
+				'employee_code',
+				'full_name',
+				'phone_key',
+				'email',
+				'status',
+				'license_class',
+				'license_expiry'
+			]
+		}
+	},
 	create: { fields: 'all' },
 	update: { fields: 'all' },
 	delete: {}

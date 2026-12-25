@@ -1,4 +1,4 @@
-import { automation, type ActInput, type CreateInput } from '@norbital-ai/fuselage';
+import { automation, type WriteInput, type CreateInput } from '@norbital-ai/fuselage';
 import { DateTime } from 'effect';
 import { settingsOf, targetOf } from '../lib/dispatch.js';
 
@@ -14,24 +14,22 @@ export default automation({
 		const { free_change_hours } = yield* settingsOf(ctx);
 		const cutoff = DateTime.add(DateTime.makeUnsafe(ctx.now), { hours: free_change_hours });
 		const isLate = (start: string) => DateTime.isLessThan(DateTime.makeUnsafe(start), cutoff);
-		const updates: Extract<ActInput<'appointments.update'>, readonly unknown[]>[number][] = [];
+		const updates: Extract<WriteInput<'appointments.update'>, readonly unknown[]>[number][] = [];
 		const notices: CreateInput<'customer_notices'>[] = [];
-		const bookingUpdates: Extract<ActInput<'bookings.update'>, readonly unknown[]>[number][] = [];
+		const bookingUpdates: Extract<WriteInput<'bookings.update'>, readonly unknown[]>[number][] = [];
 		let cancelled = 0;
 		let lateCount = 0;
 		for (const booking of targets) {
 			if (booking.status === 'cancelled') return yield* ctx.refuse('errors.booking_cancelled');
 		}
-		const { rows: allAppointments, next } = (yield* ctx.query({
-			appointments: {
-				where: {
-					booking: { in: targets.map((booking) => booking.id) },
-					status: { eq: 'scheduled' }
-				},
-				fields: ['booking', 'slot', 'revision'],
-				limit: 2000
-			}
-		})).appointments;
+		const { rows: allAppointments, next } = yield* ctx.query.appointments({
+			name: 'row',
+			where: {
+				booking: { in: targets.map((booking) => booking.id) },
+				status: { eq: 'scheduled' }
+			},
+			limit: 2000
+		});
 		// Every scheduled appointment is cancelled with its booking; none may be left behind.
 		if (next !== null) return yield* ctx.refuse('errors.schedule_too_large');
 		const appointmentsByBooking = new Map<string, (typeof allAppointments)[number][]>();
@@ -65,12 +63,12 @@ export default automation({
 			.map((b) => `${b.target.id}:${b.target.revision}`)
 			.sort()
 			.join(',');
-		yield* ctx.act(
-			{
-				...(updates.length > 0 ? { 'appointments.update': updates } : {}),
-				'bookings.update': bookingUpdates,
-				'customer_notices.create': notices
-			},
+		yield* ctx.transaction(
+			[
+				...(updates.length > 0 ? [ctx.update.appointments(updates)] : []),
+				ctx.update.bookings(bookingUpdates),
+				ctx.create.customer_notices(notices)
+			],
 			{ key: `cancel-bookings:${bookingKey}` }
 		);
 		return { cancelled, late: lateCount };

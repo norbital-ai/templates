@@ -9,7 +9,7 @@ import { JobResult, TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/te
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { current, storedQuery, syncAll, workspace } from '../kit.ts';
+import { current, syncAll, workspace } from '../kit.ts';
 import { A, B, SISTER_GROUP, WORKER, entry, hire, id, law, put, stint } from '../leaks/kit.ts';
 import { dice } from '../lives/life.ts';
 import {
@@ -91,19 +91,22 @@ const opened = (life: World, now: string) =>
 		now
 	});
 
-const all = { limit: 10_000 } as const;
+const all = { name: 'row', limit: 10_000 } as const;
 /** Every entry with the run it names, and the run whose payslip paid it, as the payslip's own lines say. */
 const read = (t: Kit) =>
 	Effect.gen(function* () {
-		const got = yield* storedQuery(t, {
-			payroll_run: all,
-			payslip: all,
-			employment: all,
-			adhoc_catalog_entry: all,
-			claim_catalog_entry: all,
-			leave_catalog_entry: all,
-			loan_catalog_entry_repayment: all
-		});
+		const got = yield* Effect.all(
+			{
+				payroll_run: t.stored_query.payroll_run(all),
+				payslip: t.stored_query.payslip(all),
+				employment: t.stored_query.employment(all),
+				adhoc_catalog_entry: t.stored_query.adhoc_catalog_entry(all),
+				claim_catalog_entry: t.stored_query.claim_catalog_entry(all),
+				leave_catalog_entry: t.stored_query.leave_catalog_entry(all),
+				loan_catalog_entry_repayment: t.stored_query.loan_catalog_entry_repayment(all)
+			},
+			{ concurrency: 'unbounded' }
+		);
 		const personOf = new Map(got.employment.rows.map((row) => [row.id, row.employee_id]));
 		const entries = [
 			...got.adhoc_catalog_entry.rows.map((row) => ({
@@ -222,17 +225,15 @@ describe('an entry its run paid is shown as paid by it', () => {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
 			yield* syncAll(t);
-			yield* admin.act({
-				'payroll_run.create': [
-					{
-						entity_id: idOf('entity', COMPANY),
-						pay_group_id: idOf('pay_group', A),
-						period: '2026-07',
-						kind: 'OFF_CYCLE',
-						adhoc: [yield* current(t, 'adhoc_catalog_entry', named)]
-					}
-				]
-			});
+			yield* admin.create.payroll_run([
+				{
+					entity_id: idOf('entity', COMPANY),
+					pay_group_id: idOf('pay_group', A),
+					period: '2026-07',
+					kind: 'OFF_CYCLE',
+					adhoc: [yield* current(t.stored_query.adhoc_catalog_entry, named)]
+				}
+			]);
 			yield* settled(t);
 			yield* pay(t, '2026-07', A);
 			const entries = yield* read(t);
@@ -332,19 +333,19 @@ const generated = (seed: number) => {
 					employment_id: idOf('employment', text(own.id)),
 					incurred_on: PlainDate.unsafe(range.to !== null && range.to < on ? range.to : on)
 				};
-				yield* admin.act({
-					'adhoc_catalog_entry.create': [
+				yield* admin.transaction([
+					admin.create.adhoc_catalog_entry([
 						{
 							...set,
 							catalog_code: 'INCENTIVE',
 							description: 'Late',
 							quantity: String(amount(person, 'INCENTIVE'))
 						}
-					],
-					'claim_catalog_entry.create': [
+					]),
+					admin.create.claim_catalog_entry([
 						{ ...set, catalog_code: 'TRAVEL', quantity: String(amount(person, 'TRAVEL')) }
-					]
-				});
+					])
+				]);
 			}
 		assert.ok(paidOf(yield* read(t)).length > who.length);
 	}).pipe(Effect.provide(opened(life, '2026-01-28T02:00:00.000Z')), Effect.scoped);

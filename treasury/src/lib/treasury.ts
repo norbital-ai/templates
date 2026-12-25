@@ -3,7 +3,7 @@
  * maturities, the cost of funds, charge estimates from fee rules, the month-end report, bank cost comparison and
  * a line's warnings. All amounts are USD (the reporting currency); every function takes the day it reports on.
  */
-import type { MessageKey, PlainDate, ReadAnswer } from '@norbital-ai/fuselage';
+import type { MessageKey, PlainDate, QueryAnswer } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import {
 	ZERO,
@@ -50,9 +50,10 @@ export type LineRow = {
 	readonly start_date: string | null;
 	readonly due_date: string | null;
 	readonly application_date: string | null;
-	readonly settlement_date: string | null;
 	readonly facility: string | null;
 };
+/** A line with the day it was repaid, for figures that look back. */
+export type RepaidRow = LineRow & { readonly settlement_date: string | null };
 type FeeRowBase = {
 	readonly facility: string;
 	readonly fee_type: string;
@@ -146,31 +147,6 @@ export function subLimitUsage(
 			)
 		}));
 }
-
-/** The fields a `LineRow` read names; facilities add their bank's code as a layer. */
-export const LINE_FIELDS = [
-	'status',
-	'product',
-	'currency',
-	'amount',
-	'amount_usd',
-	'interest_rate_pct',
-	'day_count_basis',
-	'start_date',
-	'due_date',
-	'application_date',
-	'settlement_date',
-	'facility'
-] as const;
-export const FACILITY_FIELDS = [
-	'name',
-	'status',
-	'limit',
-	'max_tenor_days',
-	'day_count_basis',
-	'interest_rounding',
-	'margin_pct'
-] as const;
 
 const OPEN: readonly Status[] = ['applied', 'active'];
 const usd = (line: Pick<LineRow, 'amount_usd'>) => decimal(line.amount_usd);
@@ -381,7 +357,7 @@ export function maturityLadder(lines: readonly LineRow[], as_of: string, months 
  * The lines that were open, each with the span it was open: from its start (application when unknown) until repaid
  * (due date when not recorded). A line without a due date is not owed.
  */
-const owedLines = <L extends LineRow>(lines: readonly L[]) =>
+const owedLines = <L extends RepaidRow>(lines: readonly L[]) =>
 	lines.flatMap((l) =>
 		(OPEN.includes(l.status) || l.status === 'settled') && l.due_date !== null
 			? [
@@ -395,7 +371,7 @@ const owedLines = <L extends LineRow>(lines: readonly L[]) =>
 	);
 
 /** The weighted and simple rate of everything outstanding at each month-end. */
-export function costOfFundsTrend(lines: readonly LineRow[], as_of: string, months = 24) {
+export function costOfFundsTrend(lines: readonly RepaidRow[], as_of: string, months = 24) {
 	const owed = owedLines(lines);
 	return Array.from({ length: months }, (_, i) => monthEnd(addMonths(as_of, i - months + 1))).map(
 		(end) => {
@@ -422,7 +398,7 @@ export function costOfFundsTrend(lines: readonly LineRow[], as_of: string, month
 
 /** The cost of funds over a period, each line weighted by its amount × the days it was open in it. */
 export function periodCost(
-	lines: readonly LineRow[],
+	lines: readonly RepaidRow[],
 	banks: ReadonlyMap<string, string>,
 	start: string,
 	end: string
@@ -498,7 +474,7 @@ export const rateDates = (on: PlainDate) =>
  * is none to read.
  */
 export function ratesRead(
-	found: ReadAnswer<{ fx_rate: ReturnType<typeof rateDates> }>['fx_rate']['rows'],
+	found: QueryAnswer<'fx_rate', { name: 'rates' } & ReturnType<typeof rateDates>>['rows'],
 	after?: { readonly day: PlainDate; readonly currencies: readonly Uppercase<string>[] }
 ) {
 	const or = [
@@ -514,7 +490,6 @@ export function ratesRead(
 		? null
 		: ({
 				where: { or },
-				fields: ['currency', 'rate_date', 'usd_per_unit'],
 				limit: 10000
 			} as const);
 }
@@ -630,7 +605,7 @@ type MonthEndLine<Line extends string = string, DateT extends string = string> =
  * month-end rate, with its accrued interest, interest to maturity and charges; and the headline figures by product line.
  */
 export function monthEndReport<
-	L extends LineRow & {
+	L extends RepaidRow & {
 		readonly bank_reference: string | null;
 		readonly fx_rate_to_usd: string;
 		readonly supplier_name: string | null;
@@ -756,7 +731,7 @@ export function monthEndReport<
 
 /** The month-end report from a read of the lines (with supplier and charges layers), facilities and FX rates. */
 export function monthEndFrom<
-	L extends LineRow & {
+	L extends RepaidRow & {
 		readonly bank_reference: string | null;
 		readonly fx_rate_to_usd: string;
 		readonly supplier: { readonly name: string } | null;
@@ -788,8 +763,6 @@ export function monthEndFrom<
 	);
 }
 
-/** What a month-end read names for its lines. */
-export const MONTH_END_LINE_FIELDS = [...LINE_FIELDS, 'bank_reference', 'fx_rate_to_usd'] as const;
 /** The lines a month's report can hold: those open, and those settled but repaid after the month-end. */
 export const monthEndLines = (month: string) =>
 	({

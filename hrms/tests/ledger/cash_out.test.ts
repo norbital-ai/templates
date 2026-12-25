@@ -24,7 +24,6 @@ import {
 	wholeDays,
 	workspace,
 	refusal,
-	storedQuery,
 	decimalNumber,
 	packTerms
 } from '../kit.ts';
@@ -55,21 +54,19 @@ const refused = <A, E>(effect: Effect.Effect<A, E>) =>
 const grant = (t: Kit, days: number, on = '2026-08-03') =>
 	t.as(t.member(['hr_controller'])).pipe(
 		Effect.andThen((caller) =>
-			caller.act({
-				'ledger_entry.create': [
-					{
-						balance_id: BALANCE,
-						operation: 'ADD',
-						account: 'leave',
-						code: IN_LIEU,
-						measure: 'entitled',
-						amount: String(days),
-						unit: 'DAY',
-						effective_on: PlainDate.unsafe(on),
-						note: 'worked the holiday'
-					}
-				]
-			})
+			caller.create.ledger_entry([
+				{
+					balance_id: BALANCE,
+					operation: 'ADD',
+					account: 'leave',
+					code: IN_LIEU,
+					measure: 'entitled',
+					amount: String(days),
+					unit: 'DAY',
+					effective_on: PlainDate.unsafe(on),
+					note: 'worked the holiday'
+				}
+			])
 		)
 	);
 /** A leave entry on a row, a cash-out unless told otherwise. */
@@ -80,16 +77,14 @@ const enter = (
 	options: { encashment?: boolean } = {}
 ) =>
 	Effect.gen(function* () {
-		yield* (yield* t.as(t.admin)).act({
-			'leave_catalog_entry.create': [
-				leaveCreate({
-					employment_id: EMPLOYMENT,
-					catalog_code: code,
-					encashment: options.encashment ?? true,
-					days: wholeDays(...dates)
-				})
-			]
-		});
+		yield* (yield* t.as(t.admin)).create.leave_catalog_entry([
+			leaveCreate({
+				employment_id: EMPLOYMENT,
+				catalog_code: code,
+				encashment: options.encashment ?? true,
+				days: wholeDays(...dates)
+			})
+		]);
 		yield* t.run_due();
 	});
 const cashOut = (t: Kit, ...dates: readonly string[]) => enter(t, IN_LIEU, dates);
@@ -101,8 +96,8 @@ const net = (lines: readonly (readonly unknown[])[]) =>
 	);
 /** Every payslip line of a code, in period order: `[period, direction, amount, days]`. */
 const paid = (t: Kit, code = IN_LIEU) =>
-	storedQuery(t, { payslip: { limit: 100, payroll_run_id: { fields: ['period'] } } }).pipe(
-		Effect.map(({ payslip }) =>
+	t.stored_query.payslip({ name: 'facts', limit: 100 }).pipe(
+		Effect.map((payslip) =>
 			payslip.rows
 				.map((row) => ({ ...row, period: row.payroll_run_id?.period }))
 				.toSorted((left, right) => String(left.period).localeCompare(String(right.period)))
@@ -121,9 +116,9 @@ const held = (t: Kit, code = IN_LIEU) =>
 		}))
 	);
 const entries = (t: Kit) =>
-	storedQuery(t, { leave_catalog_entry: { limit: 100 } }).pipe(
-		Effect.map(({ leave_catalog_entry }) => leave_catalog_entry.rows)
-	);
+	t.stored_query
+		.leave_catalog_entry({ name: 'row', limit: 100 })
+		.pipe(Effect.map((leave_catalog_entry) => leave_catalog_entry.rows));
 /** What one entry's own postings have drawn of `used`, net. */
 const drawnBy = (t: Kit, entry: string) =>
 	ledgerRows(t).pipe(
@@ -254,7 +249,7 @@ describe('a cash-out deleted', () => {
 			assert.deepEqual(yield* paid(t), [['2026-08', 'ADD', 2 * PAYOUT, 2]]);
 			const [open] = yield* entries(t);
 			assert.ok(open !== undefined);
-			yield* (yield* t.as(t.admin)).act({ 'leave_catalog_entry.delete': [{ target: open }] });
+			yield* (yield* t.as(t.admin)).delete.leave_catalog_entry([{ target: open }]);
 			yield* settled(t);
 			assert.deepEqual(yield* held(t), { entitled: 2, used: 0 });
 			assert.equal(yield* drawnBy(t, open.id), 0);
@@ -274,7 +269,7 @@ describe('a cash-out deleted', () => {
 				const [original] = yield* entries(t);
 				assert.ok(original !== undefined);
 				assert.ok(original.payroll_run_id != null);
-				yield* (yield* t.as(t.admin)).act({ 'leave_catalog_entry.delete': [{ target: original }] });
+				yield* (yield* t.as(t.admin)).delete.leave_catalog_entry([{ target: original }]);
 				yield* t.run_due();
 				// the movement is undone at once; the money follows in the next run, and the closed payslip stands
 				assert.deepEqual(yield* held(t), { entitled: 2, used: 0 });
@@ -306,7 +301,7 @@ describe('a day in lieu held both ways for one person and date', () => {
 			yield* syncAll(t);
 			yield* before(t);
 			yield* run(t, '2026-02');
-			const [slip, ...more] = (yield* storedQuery(t, { payslip: { limit: 10 } })).payslip.rows;
+			const [slip, ...more] = (yield* t.stored_query.payslip({ name: 'row', limit: 10 })).rows;
 			assert.equal(more.length, 0);
 			return {
 				lines: Object.fromEntries(

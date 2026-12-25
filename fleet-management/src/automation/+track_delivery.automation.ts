@@ -57,16 +57,10 @@ export default automation({
 	run: function* (input, ctx) {
 		const token = input.token.trim();
 		if (token === '') return { delivery: null };
-		const { deliveries } = yield* ctx.query({
-			deliveries: {
-				output: 'tracking',
-				where: { tracking_token: { eq: token } },
-				route_id: {
-					fields: ['eta_minutes', 'vehicle_id'],
-					vehicle_id: { fields: ['registration_no'] }
-				},
-				limit: 1
-			}
+		const deliveries = yield* ctx.query.deliveries({
+			name: 'tracking',
+			where: { tracking_token: { eq: token } },
+			limit: 1
 		});
 		const [found] = deliveries.rows;
 		if (found === undefined) return { delivery: null };

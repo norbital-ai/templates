@@ -35,7 +35,7 @@ export default model('meeting_speakers', {
 		}
 	},
 	indexes: { find: { text: ['label', 'name', 'contact'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			contact: {
@@ -43,6 +43,7 @@ export default model('meeting_speakers', {
 				company_id: { fields: ['name', 'uen'] }
 			}
 		},
+		row: { fields: 'all' },
 		// a speaker's contact by name: the voice profile stays with the Sales policy
 		crm: { fields: 'all', contact: { fields: ['full_name'] } }
 	},

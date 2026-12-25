@@ -56,16 +56,18 @@ export interface Law {
  * What `lawsOf` reads, to spread into a request. Name the codes: a law's chain is about 400 KB, and a workspace holds
  * every seeded jurisdiction, so only a sync over every company reads them all.
  */
-export const lawRead = (codes: readonly string[]) =>
-	({
-		jurisdiction: { where: { code: { in: [...new Set(codes)] } }, limit: 20 },
-		jurisdiction_change: {
-			where: { jurisdiction_code: { in: [...new Set(codes)] } },
-			fields: ['id', 'jurisdiction_code', 'effective_from', 'finding_id', 'law'],
-			limit: 500,
-			finding_id: { fields: ['status'] }
-		}
-	}) as const;
+export const lawRead = (read: Reader, codes: readonly string[]) => ({
+	jurisdiction: read.jurisdiction({
+		name: 'default',
+		where: { code: { in: [...new Set(codes)] } },
+		limit: 20
+	}),
+	jurisdiction_change: read.jurisdiction_change({
+		name: 'default',
+		where: { jurisdiction_code: { in: [...new Set(codes)] } },
+		limit: 500
+	})
+});
 
 /** A change written by research is in force only while its finding is confirmed. */
 export const standing = (row: JsonObject): boolean =>
@@ -196,7 +198,7 @@ export const lawsWith = Effect.fnUntraced(function* <A extends LawRows>(
 	const own = Deferred.makeUnsafe<Laws, LawFailure>();
 	for (const code of fresh) held.set(code, own);
 	const answers = wanted.map((code) => [code, held.get(code) ?? own] as const);
-	const got = yield* Effect.suspend(() => ask(lawRead(fresh), fresh)).pipe(
+	const got = yield* Effect.suspend(() => ask(lawRead(read, fresh), fresh)).pipe(
 		Effect.onExit((exit) => {
 			if (Exit.isFailure(exit)) for (const code of fresh) held.delete(code);
 			return Effect.asVoid(Deferred.done(own, Exit.map(exit, lawsOf)));
@@ -209,7 +211,7 @@ export const lawsWith = Effect.fnUntraced(function* <A extends LawRows>(
 /** `lawsWith` with nothing else to read: no trip when every code is already read. */
 export const lawsAt = (read: Reader, codes: Iterable<unknown>) =>
 	lawsWith(read, codes, (law, fresh): Effect.Effect<LawRows, LawFailure> =>
-		fresh.length === 0 ? Effect.succeed(NO_LAW) : queryRows(read, law)
+		fresh.length === 0 ? Effect.succeed(NO_LAW) : queryRows(law)
 	).pipe(Effect.map(({ laws }) => laws));
 
 /**
@@ -222,12 +224,12 @@ export const lawOn = Effect.fn('payroll.lawOn')(function* (
 ) {
 	const entities = [...new Set(asked.flatMap(({ entity }) => refId(entity) ?? []))];
 	if (entities.length === 0) return asked.map((): Law | undefined => undefined);
-	const { entity: companies } = yield* queryRows(read, {
-		entity: {
+	const { entity: companies } = yield* queryRows({
+		entity: read.entity({
+			name: 'self_service',
 			where: { id: { in: entities.map((id) => idOf('entity', id)) } },
-			fields: ['id', 'settings_code'],
 			limit: 50
-		}
+		})
 	});
 	const code = new Map(companies.map((row) => [String(row.id), row.settings_code]));
 	const laws = yield* lawsAt(read, code.values());

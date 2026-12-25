@@ -51,53 +51,50 @@
 	let reportOpen = $state(false);
 
 	// The project's whole scope, unpaged: a project past the read cap fails loudly rather than dropping rows.
-	const dataQuery = $derived(
-		ctx.query({
-			adhoc_costs: {
-				where: { project_id: { eq: record.id }, status: { ne: 'cancelled' } },
-				fields: ['status', 'qty', 'catalog_item_id']
-			},
-			sustainability_logs: {
-				where: { project_id: { eq: record.id } },
-				aggregate: {
-					sum: [
-						'electricity_kwh',
-						'diesel_litres',
-						'transport_tco2e',
-						'waste_generated_t',
-						'waste_diverted_t'
-					]
-				}
+	const adhocQuery = $derived(
+		ctx.query.adhoc_costs({
+			name: 'row',
+			where: { project_id: { eq: record.id }, status: { ne: 'cancelled' } }
+		})
+	);
+	const siteQuery = $derived(
+		ctx.query.sustainability_logs({
+			name: 'default',
+			where: { project_id: { eq: record.id } },
+			aggregate: {
+				sum: [
+					'electricity_kwh',
+					'diesel_litres',
+					'transport_tco2e',
+					'waste_generated_t',
+					'waste_diverted_t'
+				]
 			}
 		})
 	);
 	/** Only the catalogue items the project's ad-hoc costs name, for their carbon factors. */
 	const adhocItemIds = $derived([
-		...new Set((dataQuery.current?.adhoc_costs.rows ?? []).map((c) => c.catalog_item_id))
+		...new Set((adhocQuery.current?.rows ?? []).map((c) => c.catalog_item_id))
 	]);
 	const adhocItemsQuery = $derived(
 		adhocItemIds.length === 0
 			? null
-			: ctx.query({
-					item_matrix: {
-						where: { id: { in: adhocItemIds } },
-						fields: ['code', 'name', 'discipline', 'unit', 'carbon_factor']
-					}
+			: ctx.query.item_matrix({
+					name: 'carbon',
+					where: { id: { in: adhocItemIds } }
 				})
 	);
 
-	const readError = $derived(dataQuery.error ?? adhocItemsQuery?.error ?? null);
+	const readError = $derived(adhocQuery.error ?? siteQuery.error ?? adhocItemsQuery?.error ?? null);
 
 	const adhocItemById = $derived(
-		new Map(
-			(adhocItemsQuery?.current?.item_matrix.rows ?? []).map((item) => [item.id, item] as const)
-		)
+		new Map((adhocItemsQuery?.current?.rows ?? []).map((item) => [item.id, item] as const))
 	);
 
 	const carbon = $derived(
 		computeProjectCarbon({
 			bim_assets: lines,
-			adhoc_costs: (dataQuery.current?.adhoc_costs.rows ?? []).map((c) => ({
+			adhoc_costs: (adhocQuery.current?.rows ?? []).map((c) => ({
 				status: c.status,
 				qty: c.qty,
 				item: adhocItemById.get(c.catalog_item_id) ?? null
@@ -120,7 +117,7 @@
 	});
 
 	const siteMetrics = $derived.by(() => {
-		const sums = dataQuery.current?.sustainability_logs.sum;
+		const sums = siteQuery.current?.sum;
 		const elec = toNumber(sums?.electricity_kwh);
 		const diesel = toNumber(sums?.diesel_litres);
 		const haulageT = toNumber(sums?.transport_tco2e);

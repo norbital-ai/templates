@@ -49,18 +49,18 @@
 	} = $props();
 	const day = ctx.clock('day');
 	const told = $derived(on >= earliestCutoff && on <= day.today);
-	const read = $derived(told ? ctx.query(accountsRead(direction, on)) : null);
+	const read = $derived(told ? ctx.query.account_entries(accountsRead(direction, on)) : null);
 	// a limit is today's: it says nothing of an earlier day
 	const limits = $derived(
 		direction === 'sales' && on === day.today && ctx.catalog?.credit_snapshots
-			? ctx.query(creditRead)
+			? ctx.query.credit_snapshots(creditRead)
 			: null
 	);
 	let basis = $state<'left' | 'invoiced'>('left');
 	let picked = $state<{ readonly key: string; readonly name: string } | null>(null);
 	let view = $state<'accounts' | 'entries'>('accounts');
 
-	const answer = $derived(read?.current?.account_entries ?? null);
+	const answer = $derived(read?.current ?? null);
 	const failure = $derived(
 		on > day.today
 			? ctx.t('errors.report_future')
@@ -80,7 +80,7 @@
 	// the limits colour the names: the list waits for them, so no name changes once it is there
 	const accounts = $derived(
 		entries && (!limits || limits.current || limits.error)
-			? agedAccounts(entries, overLimits(limits?.current?.credit_snapshots.rows ?? []))
+			? agedAccounts(entries, overLimits(limits?.current?.rows ?? []))
 			: null
 	);
 	const manyLedgers = $derived(new Set(entries?.map((row) => row.ledger_name)).size > 1);

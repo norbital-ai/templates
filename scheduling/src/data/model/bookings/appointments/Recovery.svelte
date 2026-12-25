@@ -47,30 +47,10 @@
 	);
 
 	const stored = $derived(
-		ctx.query({
-			appointments: {
-				where: { id: { eq: appointment } },
-				fields: [
-					'number',
-					'slot',
-					'status',
-					'provider',
-					'address',
-					'location',
-					'skill',
-					'attention',
-					'proposed_provider',
-					'unavailable_provider',
-					'booking'
-				],
-				limit: 1,
-				unavailable_provider: { fields: ['name'] },
-				booking: {
-					fields: ['customer', 'service'],
-					customer: { fields: ['name'] },
-					service: { fields: ['name'] }
-				}
-			}
+		ctx.query.appointments({
+			name: 'default',
+			where: { id: { eq: appointment } },
+			limit: 1
 		})
 	);
 	type Rematch = {
@@ -153,12 +133,17 @@
 		);
 	}
 
-	const a = $derived(stored.current?.appointments.rows[0]);
+	const a = $derived(stored.current?.rows[0]);
 	const closed = $derived(a === undefined ? null : closedSlot(a.slot));
 	const rematch = $derived<Rematch | undefined>(
 		a === undefined || closed === null
 			? undefined
-			: { ...a, slot: closed, unavailable_provider: a.unavailable_provider?.id ?? null }
+			: {
+					...a,
+					slot: closed,
+					provider: a.provider?.id ?? null,
+					unavailable_provider: a.unavailable_provider?.id ?? null
+				}
 	);
 
 	type RecoveryTiming =
@@ -197,7 +182,7 @@
 	const best = $derived(
 		candidates?.find((c) => c.provider === chosen) ??
 			(timing.mode === 'current'
-				? candidates?.find((c) => c.provider === a?.proposed_provider)
+				? candidates?.find((c) => c.provider === a?.proposed_provider?.id)
 				: undefined) ??
 			candidates?.[0]
 	);

@@ -154,19 +154,19 @@ export function evaluateCommission(
 }
 
 /** What tells which commission rule an order falls under, and what that rule pays. */
-export const commissionRuleFields = [
-	'currency',
-	'effective_on',
-	'active',
-	'eligibility_expression',
-	'amount_expression',
-	'parameters',
-	'basis_unit',
-	'fixed_rate',
-	'spread_pct',
-	'paid_by'
-] as const;
-export type CommissionRule = Pick<Row<'commission_rules'>, (typeof commissionRuleFields)[number]>;
+export type CommissionRule = Pick<
+	Row<'commission_rules'>,
+	| 'currency'
+	| 'effective_on'
+	| 'active'
+	| 'eligibility_expression'
+	| 'amount_expression'
+	| 'parameters'
+	| 'basis_unit'
+	| 'fixed_rate'
+	| 'spread_pct'
+	| 'paid_by'
+>;
 /** The commission rule in force for an order's currency on its day: the latest one that is on. */
 export const commissionRule = (
 	rules: readonly CommissionRule[],

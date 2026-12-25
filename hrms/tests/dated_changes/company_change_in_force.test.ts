@@ -12,7 +12,7 @@ import { type JsonObject } from '../../src/lib/foundation.ts';
 import { idOf } from '../../src/lib/reads.ts';
 import { books } from '../books.ts';
 import { carriedFor, ownLines, pay, run, settled, working } from '../pay_kit.ts';
-import { ENTITY, WORK, pack, storedQuery, uuid, Company, type Stage } from '../kit.ts';
+import { ENTITY, WORK, pack, uuid, Company, type Stage } from '../kit.ts';
 
 const wage = {
 	lookup: { I: 5300000, IV: 3500000 },
@@ -148,8 +148,8 @@ const scenario = (from: string, body: (t: Stage) => Effect.Effect<void, unknown>
 	}).pipe(Effect.provide(books({ seed: seedOf(from), now: NOW })));
 /** The company's change as stored now. */
 const filed = (t: Stage) =>
-	storedQuery(t, { entity_change: { where: { id: { eq: CHANGE } }, limit: 1 } }).pipe(
-		Effect.map(({ entity_change }) => {
+	t.stored_query.entity_change({ name: 'row', where: { id: { eq: CHANGE } }, limit: 1 }).pipe(
+		Effect.map((entity_change) => {
 			const [row] = entity_change.rows;
 			assert.ok(row !== undefined, 'No change is filed');
 			return row;
@@ -157,16 +157,14 @@ const filed = (t: Stage) =>
 	);
 const moved = (t: Stage, to: string) =>
 	Effect.gen(function* () {
-		yield* (yield* t.as(t.admin)).act({
-			'entity_change.update': [
-				{ target: yield* filed(t), set: { effective_from: PlainDate.unsafe(to) } }
-			]
-		});
+		yield* (yield* t.as(t.admin)).update.entity_change([
+			{ target: yield* filed(t), set: { effective_from: PlainDate.unsafe(to) } }
+		]);
 		yield* t.run_due();
 	});
 const deleted = (t: Stage) =>
 	Effect.gen(function* () {
-		yield* (yield* t.as(t.admin)).act({ 'entity_change.delete': [{ target: yield* filed(t) }] });
+		yield* (yield* t.as(t.admin)).delete.entity_change([{ target: yield* filed(t) }]);
 		yield* t.run_due();
 	});
 /** What a period's own payslip paid for its overtime. */

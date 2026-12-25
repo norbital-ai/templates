@@ -3,7 +3,7 @@
  * BIM Compliance (BCA CORENET X IFC+SG / ISO 19650-2 / BCA / SCDF / PUB / URA / Company SOP)
  * report builder, HTML print-layout renderer, and fallback A4 stylesheet.
  */
-import type { FileRef, Id, ReadAnswer, Row } from '@norbital-ai/fuselage';
+import type { FileRef, Id, QueryAnswer, Row } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect, Schema } from 'effect';
 import * as Base64 from 'effect/encoding/Base64';
 import { computeProjectCarbon } from '../commercial/analytics.js';
@@ -136,75 +136,41 @@ function wrapFallbackPage(
 	return `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><title>${escapeHtml(title)}</title><style>${BASE_STYLES}</style></head><body><h1>${escapeHtml(title)}</h1><p class="subtitle">${escapeHtml(standard)}</p>${content}</body></html>`;
 }
 
-export const projectReportRead = (projectId: Id<'projects'>) =>
+/** What a project's report reads of each model, made together. */
+export const projectReportReads = (projectId: Id<'projects'>) =>
 	({
-		projects: {
-			where: { id: { eq: projectId } },
-			fields: [
-				'project_name',
-				'project_number',
-				'project_role',
-				'status',
-				'schedule_range',
-				'currency',
-				'address',
-				'bim_version',
-				'bim_file',
-				'bim_summary',
-				'bim_compliance',
-				'gfa_m2',
-				'building_typology',
-				'green_mark_target',
-				'sustainability_assessor',
-				'bca_project_ref',
-				'submission_gateway',
-				'qualified_person',
-				'bim_manager',
-				'bep_version',
-				'conquas_band_target'
-			],
-			client_id: { fields: ['company_name', 'full_name'] },
-			project_manager: { fields: ['name'] },
-			limit: 1
-		},
-		cost_estimates: {
-			where: { project_id: { eq: projectId } },
-			fields: ['estimate_number', 'status', 'bim_assets', 'analyzed_at', 'carbon_total'],
-			limit: 1
-		},
+		projects: { name: 'default', where: { id: { eq: projectId } }, limit: 1 },
+		cost_estimates: { name: 'takeoff', where: { project_id: { eq: projectId } }, limit: 1 },
 		// Every ad-hoc cost and site log of the project, unpaged: past the read cap the report fails rather than
 		// leaving rows out of its totals.
 		adhoc_costs: {
-			where: { project_id: { eq: projectId }, status: { ne: 'cancelled' } },
-			fields: ['status', 'qty', 'catalog_item_id']
+			name: 'row',
+			where: { project_id: { eq: projectId }, status: { ne: 'cancelled' } }
 		},
 		sustainability_logs: {
+			name: 'default',
 			where: { project_id: { eq: projectId } },
-			fields: [
-				'reporting_period',
-				'electricity_kwh',
-				'diesel_litres',
-				'transport_tco2e',
-				'water_m3',
-				'newater_m3',
-				'waste_generated_t',
-				'waste_diverted_t',
-				'waste_hazardous_t',
-				'notes'
-			]
+			omit: ['project_id', 'created_at', 'created_by', 'updated_at', 'updated_by']
 		},
-		sop_rules: {
-			where: { active: { eq: true } },
-			fields: ['code', 'metric', 'threshold_num', 'ifc_classes'],
-			limit: 200
-		},
-		report_templates: {
-			where: { status: { eq: 'published' } },
-			limit: 100
-		}
+		sop_rules: { name: 'checks', where: { active: { eq: true } }, limit: 200 },
+		report_templates: { name: 'default', where: { status: { eq: 'published' } }, limit: 100 }
 	}) as const;
 
-type ProjectReportAnswer = ReadAnswer<ReturnType<typeof projectReportRead>>;
+type ProjectReportReads = ReturnType<typeof projectReportReads>;
+type ProjectReportAnswer = {
+	readonly projects: QueryAnswer<'projects', ProjectReportReads['projects']>;
+	readonly cost_estimates: QueryAnswer<'cost_estimates', ProjectReportReads['cost_estimates']>;
+	readonly adhoc_costs: QueryAnswer<'adhoc_costs', ProjectReportReads['adhoc_costs']>;
+	readonly sustainability_logs: QueryAnswer<
+		'sustainability_logs',
+		ProjectReportReads['sustainability_logs']
+	>;
+	readonly sop_rules: QueryAnswer<'sop_rules', ProjectReportReads['sop_rules']>;
+	readonly report_templates: QueryAnswer<
+		'report_templates',
+		ProjectReportReads['report_templates']
+	>;
+};
 
 /** The estimate's takeoff lines a report counts: none from a void estimate. */
 const reportBimAssets = (answer: ProjectReportAnswer) => {
@@ -213,42 +179,31 @@ const reportBimAssets = (answer: ProjectReportAnswer) => {
 };
 
 /**
- * The catalogue items a report names, read after `projectReportRead`: its ad-hoc costs' items and its takeoff's matrix
+ * The catalogue items a report names, read after `projectReportReads`: its ad-hoc costs' items and its takeoff's matrix
  * codes, never the whole catalogue.
  */
 export const projectReportCatalogRead = (answer: ProjectReportAnswer) =>
 	({
-		item_matrix: {
-			where: {
-				or: [
-					{ id: { in: [...new Set(answer.adhoc_costs.rows.map((c) => c.catalog_item_id))] } },
-					{
-						code: {
-							in: [
-								...new Set(
-									reportBimAssets(answer).flatMap((line) =>
-										line.matrix_code ? [line.matrix_code] : []
-									)
+		name: 'carbon',
+		where: {
+			or: [
+				{ id: { in: [...new Set(answer.adhoc_costs.rows.map((c) => c.catalog_item_id))] } },
+				{
+					code: {
+						in: [
+							...new Set(
+								reportBimAssets(answer).flatMap((line) =>
+									line.matrix_code ? [line.matrix_code] : []
 								)
-							]
-						}
+							)
+						]
 					}
-				]
-			},
-			fields: [
-				'code',
-				'name',
-				'discipline',
-				'unit',
-				'carbon_factor',
-				'carbon_stage',
-				'epd_reference',
-				'recycled_content_pct'
+				}
 			]
 		}
 	}) as const;
 
-type ProjectReportCatalog = ReadAnswer<ReturnType<typeof projectReportCatalogRead>>;
+type ProjectReportCatalog = QueryAnswer<'item_matrix', ReturnType<typeof projectReportCatalogRead>>;
 
 export type BuiltReportDocument = {
 	readonly kind: ReportKind;
@@ -419,8 +374,8 @@ export const buildProjectReport = Effect.fnUntraced(function* (
 	const zh = locale === 'zh';
 
 	if (kind === 'sustainability_report') {
-		const matrixById = new Map(catalog.item_matrix.rows.map((m) => [m.id, m] as const));
-		const matrixByCode = new Map(catalog.item_matrix.rows.map((m) => [m.code, m] as const));
+		const matrixById = new Map(catalog.rows.map((m) => [m.id, m] as const));
+		const matrixByCode = new Map(catalog.rows.map((m) => [m.code, m] as const));
 		const carbon = computeProjectCarbon({
 			bim_assets: reportBimAssets(answer),
 			adhoc_costs: answer.adhoc_costs.rows.map((c) => ({

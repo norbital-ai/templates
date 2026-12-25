@@ -26,7 +26,7 @@ export default model('activities', {
 			optional: true
 		}
 	},
-	outputs: { default: 'all' },
+	queries: { default: 'all' },
 	indexes: { search: { text: ['title', 'kind'] } },
 	create: { fields: 'all' },
 	update: { fields: { exclude: ['order', 'owner'] } }

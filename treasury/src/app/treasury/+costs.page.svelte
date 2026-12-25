@@ -28,8 +28,6 @@
 	import { addMonths } from '../../lib/calculations.js';
 	import { PRODUCTS, PRODUCT_CODES, type Product } from '../../lib/products.js';
 	import {
-		FACILITY_FIELDS,
-		LINE_FIELDS,
 		QUOTE_NOTES,
 		bankSummary,
 		chargesSummary,
@@ -50,55 +48,39 @@
 
 	// the twelve months the charges and monthly rates cover
 	const since = $derived(addMonths(day.today, -11));
-	const read = $derived(
-		ctx.query({
-			facility: { fields: [...FACILITY_FIELDS], bank: { fields: ['code'] }, limit: 1000 },
-			drawdown: {
-				where: {
-					or: [
-						{ status: { in: ['earmarked', 'applied', 'active', 'unclear'] } },
-						{
-							status: { eq: 'settled' },
-							or: [
-								{ start_date: { gte: since } },
-								{ start_date: { is_null: true }, application_date: { gte: since } }
-							]
-						}
-					]
-				},
-				fields: [...LINE_FIELDS, 'charge_rate_pct', 'supplier'],
-				charges: { fields: ['amount', 'fx_rate_to_usd', 'charge_type', 'stage'] },
-				limit: 10000
+	const facility = $derived(ctx.query.facility({ name: 'terms', limit: 1000 }));
+	const drawdown = $derived(
+		ctx.query.drawdown({
+			name: 'figures',
+			where: {
+				or: [
+					{ status: { in: ['earmarked', 'applied', 'active', 'unclear'] } },
+					{
+						status: { eq: 'settled' },
+						or: [
+							{ start_date: { gte: since } },
+							{ start_date: { is_null: true }, application_date: { gte: since } }
+						]
+					}
+				]
 			},
-			facility_fee: {
-				fields: [
-					'facility',
-					'fee_type',
-					'product',
-					'stage',
-					'method',
-					'currency',
-					'rate_pct',
-					'amount',
-					'minimum_amount',
-					'minimum_currency',
-					'include_in_estimates'
-				],
-				limit: 1000
-			},
-			fx_rate: rateDates(since),
-			sub_limit: { fields: ['facility', 'name', 'product', 'supplier', 'limit'], limit: 1000 }
+			limit: 10000,
+			omit: ['settlement_date']
 		})
 	);
+	const facility_fee = $derived(ctx.query.facility_fee({ name: 'row', limit: 1000 }));
+	const rate_date = $derived(ctx.query.fx_rate({ name: 'rates', ...rateDates(since) }));
+	const sub_limit = $derived(ctx.query.sub_limit({ name: 'row', limit: 1000 }));
+	const reads = $derived([facility, drawdown, facility_fee, rate_date, sub_limit]);
 	// the fee currencies over the window: each one's latest rate on or before it, then every later one
 	const rateRead = $derived(
-		read.current === undefined
+		rate_date.current === undefined || facility_fee.current === undefined
 			? null
-			: ratesRead(read.current.fx_rate.rows, {
+			: ratesRead(rate_date.current.rows, {
 					day: since,
 					currencies: [
 						...new Set(
-							read.current.facility_fee.rows.flatMap((f) =>
+							facility_fee.current.rows.flatMap((f) =>
 								[f.currency, f.minimum_currency].flatMap((c) =>
 									c === null || c === 'USD' ? [] : [c]
 								)
@@ -107,23 +89,22 @@
 					]
 				})
 	);
-	const rated = $derived(rateRead === null ? null : ctx.query({ fx_rate: rateRead }));
-	const fxRows = $derived(rated?.current?.fx_rate.rows ?? []);
-	const failed = $derived(read.error ?? rated?.error);
+	const rated = $derived(
+		rateRead === null ? null : ctx.query.fx_rate({ name: 'rates', ...rateRead })
+	);
+	const fxRows = $derived(rated?.current?.rows ?? []);
+	const failed = $derived(reads.find((read) => read.error)?.error ?? rated?.error);
 	const loading = $derived(
-		read.current === undefined || (rated !== null && rated.current === undefined)
+		reads.some((read) => read.current === undefined) ||
+			(rated !== null && rated.current === undefined)
 	);
-	const facilities = $derived(read.current?.facility.rows ?? []);
+	const facilities = $derived(facility.current?.rows ?? []);
 	const facilityNames = $derived(new Map<string, string>(facilities.map((f) => [f.id, f.name])));
-	const incomplete = $derived(
-		[...Object.values(read.current ?? {}), rated?.current?.fx_rate].some(
-			(page) => page?.next != null
-		)
-	);
-	const lines = $derived(read.current?.drawdown.rows ?? []);
+	const incomplete = $derived([...reads, rated].some((read) => read?.current?.next != null));
+	const lines = $derived(drawdown.current?.rows ?? []);
 	const banks = $derived(new Map(facilities.map((f) => [f.id, f.bank?.code ?? '—'])));
 	const fees = $derived(
-		(read.current?.facility_fee.rows ?? []).flatMap((row) => {
+		(facility_fee.current?.rows ?? []).flatMap((row) => {
 			const decoded = decodeFeeRow(row);
 			return decoded === null ? [] : [decoded];
 		})
@@ -136,17 +117,14 @@
 	const chosen = $derived(
 		supplier === null
 			? null
-			: ctx.query({
-					business_partner: {
-						where: { id: { eq: supplier } },
-						fields: [],
-						eligible_banks: { fields: ['bank'], bank: { fields: ['code'] } },
-						limit: 1
-					}
+			: ctx.query.business_partner({
+					name: 'default',
+					where: { id: { eq: supplier } },
+					limit: 1
 				})
 	);
 	const eligible = $derived.by(() => {
-		const partner = chosen?.current?.business_partner.rows[0];
+		const partner = chosen?.current?.rows[0];
 		return partner === undefined
 			? null
 			: new Set(
@@ -168,7 +146,7 @@
 					lines,
 					fees,
 					fxRows,
-					read.current?.sub_limit.rows ?? []
+					sub_limit.current?.rows ?? []
 				).map((q) => ({
 					...q,
 					facility_name: facilityNames.get(q.facility) ?? '—',

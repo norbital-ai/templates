@@ -3,7 +3,7 @@
  * recurring booking atomicity, portal intake, and RBAC isolation tests through the real Fuselage engine.
  */
 import { expect, layer } from '@effect/vitest';
-import { Instant, PlainDate, type ActInput, type Id } from '@norbital-ai/fuselage';
+import { Instant, PlainDate, type WriteInput, type Id } from '@norbital-ai/fuselage';
 import {
 	committed,
 	JobResult,
@@ -33,31 +33,29 @@ const address = '100 Market Street, Suite 101';
 const desk = (t: Kit) => t.as(t.member(['operations']));
 
 const AppointmentPage = Schema.Struct({
-	appointments: Schema.Struct({
-		rows: Schema.Array(
-			Schema.Struct({
-				id: Schema.String,
-				revision: Schema.Int,
-				status: Schema.String,
-				attention: Schema.String,
-				eta_minutes: Schema.NullOr(Schema.Number),
-				shift_check: Schema.String,
-				provider: Schema.NullOr(Schema.String),
-				proposed_provider: Schema.NullOr(Schema.String),
-				started_at: Schema.NullOr(Schema.String),
-				completed_at: Schema.NullOr(Schema.String),
-				late_cancellation: Schema.Boolean
-			})
-		)
-	})
+	rows: Schema.Array(
+		Schema.Struct({
+			id: Schema.String,
+			revision: Schema.Int,
+			status: Schema.String,
+			attention: Schema.String,
+			eta_minutes: Schema.NullOr(Schema.Number),
+			shift_check: Schema.String,
+			provider: Schema.NullOr(Schema.String),
+			proposed_provider: Schema.NullOr(Schema.String),
+			started_at: Schema.NullOr(Schema.String),
+			completed_at: Schema.NullOr(Schema.String),
+			late_cancellation: Schema.Boolean
+		})
+	)
 });
 
 const appointmentRow = Effect.fnUntraced(function* (t: Kit, target: Id<'appointments'>) {
 	const admin = yield* t.as(t.admin);
 	const page = yield* Schema.decodeUnknownEffect(AppointmentPage)(
-		yield* admin.query({ appointments: { where: { id: { eq: target } }, limit: 1 } })
+		yield* admin.query.appointments({ name: 'row', where: { id: { eq: target } }, limit: 1 })
 	);
-	return present(page.appointments.rows[0]);
+	return present(page.rows[0]);
 });
 
 const Rows = Schema.Struct({ rows: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)) });
@@ -140,10 +138,10 @@ layer(
 				proposed_provider: CHARLIE,
 				attention: 'awaiting_approval'
 			});
-			const timeOff = yield* Schema.decodeUnknownEffect(Schema.Struct({ provider_time_off: Rows }))(
-				yield* admin.query({ provider_time_off: { where: { provider: { eq: ALPHA } } } })
+			const timeOff = yield* Schema.decodeUnknownEffect(Rows)(
+				yield* admin.query.provider_time_off({ name: 'row', where: { provider: { eq: ALPHA } } })
 			);
-			expect(timeOff.provider_time_off.rows).toMatchObject([{ reason: 'unavailable' }]);
+			expect(timeOff.rows).toMatchObject([{ reason: 'unavailable' }]);
 
 			yield* (yield* desk(t)).run(
 				'appointments_accept_proposal',
@@ -170,22 +168,14 @@ layer(
 					Effect.gen(function* () {
 						const member = t.member(['provider']);
 						const user = fixtureId('sys_user', member.id);
-						const { providers } = yield* Schema.decodeUnknownEffect(
+						const providers = yield* Schema.decodeUnknownEffect(
 							Schema.Struct({
-								providers: Schema.Struct({
-									rows: Schema.Array(Schema.Struct({ revision: Schema.Int }))
-								})
+								rows: Schema.Array(Schema.Struct({ revision: Schema.Int }))
 							})
-						)(
-							yield* admin.query({
-								providers: { where: { id: { eq: row } }, fields: ['revision'] }
-							})
-						);
+						)(yield* admin.query.providers({ name: 'default', where: { id: { eq: row } } }));
 						const revision = present(providers.rows[0]).revision;
 						committed(
-							yield* admin.act({
-								'providers.update': [{ target: { id: row, revision }, set: { user } }]
-							})
+							yield* admin.update.providers([{ target: { id: row, revision }, set: { user } }])
 						);
 						return yield* t.as(member);
 					});
@@ -207,26 +197,19 @@ layer(
 				const charlieRev = present(
 					(yield* Schema.decodeUnknownEffect(
 						Schema.Struct({
-							providers: Schema.Struct({
-								rows: Schema.Array(Schema.Struct({ revision: Schema.Int }))
-							})
+							rows: Schema.Array(Schema.Struct({ revision: Schema.Int }))
 						})
-					)(
-						yield* admin.query({
-							providers: { where: { id: { eq: CHARLIE } }, fields: ['revision'] }
-						})
-					)).providers.rows[0]
+					)(yield* admin.query.providers({ name: 'default', where: { id: { eq: CHARLIE } } })))
+						.rows[0]
 				).revision;
 				expect(
 					yield* Effect.flip(
-						alpha.act({
-							'providers.update': [
-								{
-									target: { id: CHARLIE, revision: charlieRev },
-									set: { last_location: { lat: 40.75, lng: -73.99 } }
-								}
-							]
-						})
+						alpha.update.providers([
+							{
+								target: { id: CHARLIE, revision: charlieRev },
+								set: { last_location: { lat: 40.75, lng: -73.99 } }
+							}
+						])
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 
@@ -236,28 +219,24 @@ layer(
 
 				const drivenBefore = yield* appointmentRow(t, DRIVEN);
 				committed(
-					yield* charlie.act({
-						'appointments.update': [
-							{
-								target: { id: DRIVEN, revision: drivenBefore.revision },
-								set: { status: 'in_progress' }
-							}
-						]
-					})
+					yield* charlie.update.appointments([
+						{
+							target: { id: DRIVEN, revision: drivenBefore.revision },
+							set: { status: 'in_progress' }
+						}
+					])
 				);
 				const inProgress = yield* appointmentRow(t, DRIVEN);
 				expect(inProgress.status).toBe('in_progress');
 				expect(inProgress.started_at).not.toBeNull();
 
 				committed(
-					yield* charlie.act({
-						'appointments.update': [
-							{
-								target: { id: DRIVEN, revision: inProgress.revision },
-								set: { status: 'completed', completion_notes: 'System inspected and tuned.' }
-							}
-						]
-					})
+					yield* charlie.update.appointments([
+						{
+							target: { id: DRIVEN, revision: inProgress.revision },
+							set: { status: 'completed', completion_notes: 'System inspected and tuned.' }
+						}
+					])
 				);
 				const done = yield* appointmentRow(t, DRIVEN);
 				expect(done.status).toBe('completed');
@@ -276,51 +255,47 @@ layer(
 				// Direct bookings.create with an ineligible skill for Alpha is refused by appointments.create.transform
 				expect(
 					yield* Effect.flip(
-						ops.act({
-							'bookings.create': [
-								{
-									customer: CUSTOMER,
-									service: SERVICE,
-									address,
-									location: { lat: 40.7128, lng: -74.006 },
-									preference: 'any',
-									repeat: 'once',
-									appointments: [
-										{
-											slot: {
-												start: Instant.make('2026-10-01T10:00:00.000Z'),
-												end: Instant.make('2026-10-01T13:00:00.000Z')
-											},
-											address,
-											location: { lat: 40.7128, lng: -74.006 },
-											skill: 'unheld_specialty',
-											provider: ALPHA,
-											attention: 'none'
-										}
-									]
-								}
-							]
-						})
+						ops.create.bookings([
+							{
+								customer: CUSTOMER,
+								service: SERVICE,
+								address,
+								location: { lat: 40.7128, lng: -74.006 },
+								preference: 'any',
+								repeat: 'once',
+								appointments: [
+									{
+										slot: {
+											start: Instant.make('2026-10-01T10:00:00.000Z'),
+											end: Instant.make('2026-10-01T13:00:00.000Z')
+										},
+										address,
+										location: { lat: 40.7128, lng: -74.006 },
+										skill: 'unheld_specialty',
+										provider: ALPHA,
+										attention: 'none'
+									}
+								]
+							}
+						])
 					)
 				).toMatchObject({ _tag: 'ActRefused', key: 'errors.provider.skill' });
 
 				// Block Alpha on 2026-10-08 so a 2-week preferred recurring booking cannot cover week 2
 				committed(
-					yield* ops.act({
-						'provider_time_off.create': [
-							{
-								provider: ALPHA,
-								period: { from: PlainDate.make('2026-10-08'), to: PlainDate.make('2026-10-08') },
-								reason: 'leave'
-							}
-						]
-					})
+					yield* ops.create.provider_time_off([
+						{
+							provider: ALPHA,
+							period: { from: PlainDate.make('2026-10-08'), to: PlainDate.make('2026-10-08') },
+							reason: 'leave'
+						}
+					])
 				);
 				const countBookings = Effect.fnUntraced(function* () {
-					const page = yield* Schema.decodeUnknownEffect(Schema.Struct({ bookings: Rows }))(
-						yield* admin.query({ bookings: { limit: 100 } })
+					const page = yield* Schema.decodeUnknownEffect(Rows)(
+						yield* admin.query.bookings({ name: 'row', limit: 100 })
 					);
-					return page.bookings.rows.length;
+					return page.rows.length;
 				});
 				const beforeCount = yield* countBookings();
 				const refused = yield* Effect.flip(
@@ -365,10 +340,14 @@ layer(
 				// Cancel the booking and verify both appointments move to cancelled
 				yield* ops.run('bookings_cancel', { targets: [bookingId] }, Schema.Unknown);
 				const appts = yield* Schema.decodeUnknownEffect(AppointmentPage)(
-					yield* admin.query({ appointments: { where: { booking: { eq: bookingId } }, limit: 10 } })
+					yield* admin.query.appointments({
+						name: 'row',
+						where: { booking: { eq: bookingId } },
+						limit: 10
+					})
 				);
-				expect(appts.appointments.rows).toHaveLength(2);
-				expect(appts.appointments.rows.every((r) => r.status === 'cancelled')).toBe(true);
+				expect(appts.rows).toHaveLength(2);
+				expect(appts.rows.every((r) => r.status === 'cancelled')).toBe(true);
 			})
 	);
 
@@ -397,14 +376,12 @@ layer(
 				// Put CHECKED into recovery (attention = unassigned) -> rebook now succeeds
 				const cur = yield* appointmentRow(t, CHECKED);
 				committed(
-					yield* admin.act({
-						'appointments.update': [
-							{
-								target: { id: CHECKED, revision: cur.revision },
-								set: { attention: 'unassigned', provider: null }
-							}
-						]
-					})
+					yield* admin.update.appointments([
+						{
+							target: { id: CHECKED, revision: cur.revision },
+							set: { attention: 'unassigned', provider: null }
+						}
+					])
 				);
 				yield* ops.run(
 					'appointments_rebook',
@@ -431,11 +408,9 @@ layer(
 				const admin = yield* t.as(t.admin);
 
 				// Create active Google Routes integration instance and stub matrix to return 90 min (5400s)
-				const routesRes = yield* admin.act({
-					'sys_integration.create': [
-						{ integration: 'google_routes', name: 'Google Routes', owner: null }
-					]
-				});
+				const routesRes = yield* admin.create.sys_integration([
+					{ integration: 'google_routes', name: 'Google Routes', owner: null }
+				]);
 				committed(routesRes);
 				const routesId = present(routesRes.records.find((r) => r.model === 'sys_integration')).id;
 				t.fakes.links.answer = (instance) =>
@@ -459,52 +434,50 @@ layer(
 				// Under Haversine (close spots), 30 min gap is fine; under 90-min cached Google Routes leg, the 2nd is unreachable.
 				const spotA = { lat: 40.7128, lng: -74.006 };
 				const spotB = { lat: 40.7306, lng: -73.9866 };
-				const created = yield* ops.act({
-					'bookings.create': [
-						{
-							customer: CUSTOMER,
-							service: SERVICE,
-							address,
-							location: spotA,
-							preference: 'any',
-							repeat: 'once',
-							appointments: [
-								{
-									slot: {
-										start: Instant.make('2026-10-03T08:00:00.000Z'),
-										end: Instant.make('2026-10-03T10:00:00.000Z')
-									},
-									address,
-									location: spotA,
-									skill: 'hvac_service',
-									provider: ALPHA,
-									attention: 'none'
-								}
-							]
-						},
-						{
-							customer: CUSTOMER_TWO,
-							service: SERVICE,
-							address: '200 Harbor Road, Unit 202',
-							location: spotB,
-							preference: 'any',
-							repeat: 'once',
-							appointments: [
-								{
-									slot: {
-										start: Instant.make('2026-10-03T10:30:00.000Z'),
-										end: Instant.make('2026-10-03T12:30:00.000Z')
-									},
-									address: '200 Harbor Road, Unit 202',
-									location: spotB,
-									skill: 'hvac_service',
-									provider: ALPHA,
-									attention: 'none'
-								}
-							]
-						}
-					]
-				});
+				const created = yield* ops.create.bookings([
+					{
+						customer: CUSTOMER,
+						service: SERVICE,
+						address,
+						location: spotA,
+						preference: 'any',
+						repeat: 'once',
+						appointments: [
+							{
+								slot: {
+									start: Instant.make('2026-10-03T08:00:00.000Z'),
+									end: Instant.make('2026-10-03T10:00:00.000Z')
+								},
+								address,
+								location: spotA,
+								skill: 'hvac_service',
+								provider: ALPHA,
+								attention: 'none'
+							}
+						]
+					},
+					{
+						customer: CUSTOMER_TWO,
+						service: SERVICE,
+						address: '200 Harbor Road, Unit 202',
+						location: spotB,
+						preference: 'any',
+						repeat: 'once',
+						appointments: [
+							{
+								slot: {
+									start: Instant.make('2026-10-03T10:30:00.000Z'),
+									end: Instant.make('2026-10-03T12:30:00.000Z')
+								},
+								address: '200 Harbor Road, Unit 202',
+								location: spotB,
+								skill: 'hvac_service',
+								provider: ALPHA,
+								attention: 'none'
+							}
+						]
+					}
+				]);
 				committed(created);
 				const apptIds = created.records
 					.filter((r) => r.model === 'appointments')
@@ -514,10 +487,10 @@ layer(
 				yield* t.run_due();
 
 				// Google Routes legs were cached in drive_times
-				const legs = yield* Schema.decodeUnknownEffect(Schema.Struct({ drive_times: Rows }))(
-					yield* admin.query({ drive_times: { limit: 100 } })
+				const legs = yield* Schema.decodeUnknownEffect(Rows)(
+					yield* admin.query.drive_times({ name: 'default', limit: 100 })
 				);
-				expect(legs.drive_times.rows.length).toBeGreaterThan(0);
+				expect(legs.rows.length).toBeGreaterThan(0);
 
 				// Second appointment was moved off Alpha because real 90m travel made 10:30 unreachable
 				const moved = yield* appointmentRow(t, secondAppt);
@@ -541,23 +514,24 @@ layer(
 				const publicData = yield* Schema.decodeUnknownEffect(
 					Schema.Struct({ services: Rows, openings: Rows })
 				)(
-					yield* visitor.query({
-						services: { output: 'portal', limit: 20 },
-						openings: { output: 'portal', limit: 200 }
-					})
+					yield* Effect.all(
+						{
+							services: visitor.query.services({ name: 'portal', limit: 20 }),
+							openings: visitor.query.openings({ name: 'portal', limit: 200 })
+						},
+						{ concurrency: 'unbounded' }
+					)
 				);
 				expect(publicData.services.rows.length).toBeGreaterThan(0);
 				expect(publicData.openings.rows.length).toBeGreaterThan(0);
 				expect(
-					yield* Effect.flip(visitor.query({ customers: { output: 'customer', limit: 1 } }))
+					yield* Effect.flip(visitor.query.customers({ name: 'customer', limit: 1 }))
 				).toMatchObject({ _tag: 'ReadFailed' });
 				expect(
 					yield* Effect.flip(
-						visitor.act({
-							'services.create': [
-								{ name: 'Unauthorized', skill: 'hvac', duration_minutes: 60, price: '10.00' }
-							]
-						})
+						visitor.create.services([
+							{ name: 'Unauthorized', skill: 'hvac', duration_minutes: 60, price: '10.00' }
+						])
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 
@@ -572,21 +546,29 @@ layer(
 				const c2Read = yield* Schema.decodeUnknownEffect(
 					Schema.Struct({
 						bookings: Schema.Struct({
-							rows: Schema.Array(Schema.Struct({ customer: Schema.String }))
+							rows: Schema.Array(Schema.Struct({ customer: Schema.Struct({ id: Schema.String }) }))
 						}),
 						appointments: Rows
 					})
 				)(
-					yield* customerTwo.query({
-						bookings: { output: 'customer', limit: 50 },
-						appointments: {
-							output: 'customer',
-							where: { id: { in: [CHECKED, DRIVEN] } },
-							limit: 50
-						}
-					})
+					yield* Effect.all(
+						{
+							bookings: customerTwo.query.bookings({
+								name: 'customer',
+								limit: 50,
+								omit: ['service']
+							}),
+							appointments: customerTwo.query.appointments({
+								name: 'customer',
+								where: { id: { in: [CHECKED, DRIVEN] } },
+								limit: 50,
+								omit: ['provider', 'booking']
+							})
+						},
+						{ concurrency: 'unbounded' }
+					)
 				);
-				expect(c2Read.bookings.rows.every((r) => r.customer === CUSTOMER_TWO)).toBe(true);
+				expect(c2Read.bookings.rows.every((r) => r.customer.id === CUSTOMER_TWO)).toBe(true);
 				expect(c2Read.appointments.rows).toHaveLength(0);
 				expect(
 					yield* Effect.flip(
@@ -603,8 +585,8 @@ layer(
 					})
 				);
 				const request = (
-					over: Partial<ActInput<'booking_requests.create'>[number]> = {}
-				): ActInput<'booking_requests.create'>[number] => ({
+					over: Partial<WriteInput<'booking_requests.create'>[number]> = {}
+				): WriteInput<'booking_requests.create'>[number] => ({
 					name: 'Fixture Customer One',
 					phone,
 					address,
@@ -618,13 +600,11 @@ layer(
 				// Denied: mismatched address and spoofed phone are refused with zero rows created
 				expect(
 					yield* Effect.flip(
-						customer.act({ 'booking_requests.create': [request({ address: 'Another address' })] })
+						customer.create.booking_requests([request({ address: 'Another address' })])
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 				expect(
-					yield* Effect.flip(
-						customer.act({ 'booking_requests.create': [request({ phone: '+15550199999' })] })
-					)
+					yield* Effect.flip(customer.create.booking_requests([request({ phone: '+15550199999' })]))
 				).toMatchObject({ _tag: 'ActRefused', field: 'phone' });
 
 				// A live quote, then fill all providers on that day before submitting -> follow_up
@@ -635,16 +615,14 @@ layer(
 				);
 				const liveQuoteId = fixtureId('availability_requests', liveQuote.quote);
 				// the customer's own number is on it: no one else's call can write one for them
-				const kept = yield* Schema.decodeUnknownEffect(
-					Schema.Struct({ availability_requests: Rows })
-				)(
-					yield* admin.query({
-						availability_requests: { where: { id: { eq: liveQuoteId } }, limit: 1 }
+				const kept = yield* Schema.decodeUnknownEffect(Rows)(
+					yield* admin.query.availability_requests({
+						name: 'row',
+						where: { id: { eq: liveQuoteId } },
+						limit: 1
 					})
 				);
-				expect(kept.availability_requests.rows).toMatchObject([
-					{ phone, starts: liveQuote.starts }
-				]);
+				expect(kept.rows).toMatchObject([{ phone, starts: liveQuote.starts }]);
 				expect(
 					yield* Effect.flip(
 						ops.run('portal_quote', { address, service: SERVICE, repeat: 'once' }, Schema.Unknown)
@@ -653,16 +631,15 @@ layer(
 				expect(liveQuote.starts.length).toBeGreaterThan(0);
 
 				// Valid bound request against seeded QUOTE succeeds automatically
-				committed(yield* customer.act({ 'booking_requests.create': [request()] }));
+				committed(yield* customer.create.booking_requests([request()]));
 				yield* t.run_due();
-				const firstReq = yield* Schema.decodeUnknownEffect(
-					Schema.Struct({ booking_requests: Rows })
-				)(
-					yield* admin.query({
-						booking_requests: { where: { availability: { eq: QUOTE } } }
+				const firstReq = yield* Schema.decodeUnknownEffect(Rows)(
+					yield* admin.query.booking_requests({
+						name: 'row',
+						where: { availability: { eq: QUOTE } }
 					})
 				);
-				expect(firstReq.booking_requests.rows).toMatchObject([{ status: 'booked' }]);
+				expect(firstReq.rows).toMatchObject([{ status: 'booked' }]);
 
 				// Now mark both providers off on 2026-10-05 and submit a request against liveQuote -> falls back to follow_up
 				const targetStart = Instant.unsafe(
@@ -672,33 +649,28 @@ layer(
 				);
 				const targetDay = PlainDate.unsafe(targetStart.slice(0, 10));
 				committed(
-					yield* ops.act({
-						'provider_time_off.create': [
-							{ provider: ALPHA, period: { from: targetDay, to: targetDay }, reason: 'leave' },
-							{ provider: CHARLIE, period: { from: targetDay, to: targetDay }, reason: 'leave' }
-						]
-					})
+					yield* ops.create.provider_time_off([
+						{ provider: ALPHA, period: { from: targetDay, to: targetDay }, reason: 'leave' },
+						{ provider: CHARLIE, period: { from: targetDay, to: targetDay }, reason: 'leave' }
+					])
 				);
 				committed(
-					yield* customer.act({
-						'booking_requests.create': [request({ start: targetStart, availability: liveQuoteId })]
-					})
+					yield* customer.create.booking_requests([
+						request({ start: targetStart, availability: liveQuoteId })
+					])
 				);
 				yield* t.run_due();
-				const fallbackReq = yield* Schema.decodeUnknownEffect(
-					Schema.Struct({ booking_requests: Rows })
-				)(
-					yield* admin.query({
-						booking_requests: { where: { availability: { eq: liveQuoteId } } }
+				const fallbackReq = yield* Schema.decodeUnknownEffect(Rows)(
+					yield* admin.query.booking_requests({
+						name: 'row',
+						where: { availability: { eq: liveQuoteId } }
 					})
 				);
-				expect(fallbackReq.booking_requests.rows).toMatchObject([{ status: 'follow_up' }]);
+				expect(fallbackReq.rows).toMatchObject([{ status: 'follow_up' }]);
 
 				// Quote expires after 15 minutes
 				t.clock.advance('16min');
-				expect(
-					yield* Effect.flip(customer.act({ 'booking_requests.create': [request()] }))
-				).toMatchObject({
+				expect(yield* Effect.flip(customer.create.booking_requests([request()]))).toMatchObject({
 					_tag: 'ActRefused',
 					key: 'errors.availability_changed'
 				});
@@ -716,61 +688,58 @@ layer(
 				// Service skill normalization and blank refusal
 				expect(
 					yield* Effect.flip(
-						ops.act({
-							'services.create': [
-								{ name: 'Invalid Service', skill: '   ', duration_minutes: 60, price: '50.00' }
-							]
-						})
+						ops.create.services([
+							{ name: 'Invalid Service', skill: '   ', duration_minutes: 60, price: '50.00' }
+						])
 					)
 				).toMatchObject({ _tag: 'ActRefused', key: 'errors.skill_required' });
 				committed(
-					yield* ops.act({
-						'services.create': [
-							{
-								name: 'Electrical Safety Audit',
-								category: 'Electrical',
-								skill: '  Electrical Audit ',
-								duration_minutes: 60,
-								price: '95.00'
-							}
-						]
-					})
+					yield* ops.create.services([
+						{
+							name: 'Electrical Safety Audit',
+							category: 'Electrical',
+							skill: '  Electrical Audit ',
+							duration_minutes: 60,
+							price: '95.00'
+						}
+					])
 				);
 				const createdService = yield* Schema.decodeUnknownEffect(
 					Schema.Struct({
-						services: Schema.Struct({
-							rows: Schema.Array(Schema.Struct({ skill: Schema.String }))
-						})
+						rows: Schema.Array(Schema.Struct({ skill: Schema.String }))
 					})
-				)(yield* admin.query({ services: { where: { name: { eq: 'Electrical Safety Audit' } } } }));
-				expect(present(createdService.services.rows[0]).skill).toBe('electrical_audit');
+				)(
+					yield* admin.query.services({
+						name: 'default',
+						where: { name: { eq: 'Electrical Safety Audit' } }
+					})
+				);
+				expect(present(createdService.rows[0]).skill).toBe('electrical_audit');
 
 				// Late cancellation within 24h free_change_hours flags late_cancellation = true
-				const soonBooking = yield* ops.act({
-					'bookings.create': [
-						{
-							customer: CUSTOMER,
-							service: SERVICE,
-							address,
-							location: { lat: 40.7128, lng: -74.006 },
-							preference: 'any',
-							repeat: 'once',
-							appointments: [
-								{
-									slot: {
-										start: Instant.make('2026-09-29T14:00:00.000Z'),
-										end: Instant.make('2026-09-29T15:30:00.000Z')
-									},
-									address,
-									location: { lat: 40.7128, lng: -74.006 },
-									skill: 'hvac_service',
-									provider: CHARLIE,
-									attention: 'none'
-								}
-							]
-						}
-					]
-				});
+				const soonBooking = yield* ops.create.bookings([
+					{
+						customer: CUSTOMER,
+						service: SERVICE,
+						address,
+						location: { lat: 40.7128, lng: -74.006 },
+						preference: 'any',
+						repeat: 'once',
+						appointments: [
+							{
+								slot: {
+									start: Instant.make('2026-09-29T14:00:00.000Z'),
+									end: Instant.make('2026-09-29T15:30:00.000Z')
+								},
+								address,
+								location: { lat: 40.7128, lng: -74.006 },
+								skill: 'hvac_service',
+								provider: CHARLIE,
+								attention: 'none'
+							}
+						]
+					}
+				]);
 				committed(soonBooking);
 				const soonApptId = fixtureId(
 					'appointments',
@@ -790,17 +759,15 @@ layer(
 				);
 				const alphaRow = yield* Schema.decodeUnknownEffect(
 					Schema.Struct({
-						providers: Schema.Struct({
-							rows: Schema.Array(
-								Schema.Struct({
-									status: Schema.String,
-									inactive_since: Schema.NullOr(Schema.String)
-								})
-							)
-						})
+						rows: Schema.Array(
+							Schema.Struct({
+								status: Schema.String,
+								inactive_since: Schema.NullOr(Schema.String)
+							})
+						)
 					})
-				)(yield* admin.query({ providers: { where: { id: { eq: ALPHA } } } }));
-				expect(present(alphaRow.providers.rows[0])).toEqual({
+				)(yield* admin.query.providers({ name: 'default', where: { id: { eq: ALPHA } } }));
+				expect(present(alphaRow.rows[0])).toEqual({
 					status: 'inactive',
 					inactive_since: '2026-09-29'
 				});
@@ -828,22 +795,18 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-09-29T08:00:00
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
-			const { providers } = yield* Schema.decodeUnknownEffect(
+			const providers = yield* Schema.decodeUnknownEffect(
 				Schema.Struct({
-					providers: Schema.Struct({
-						rows: Schema.Array(Schema.Struct({ revision: Schema.Int }))
-					})
+					rows: Schema.Array(Schema.Struct({ revision: Schema.Int }))
 				})
-			)(yield* admin.query({ providers: { where: { id: { eq: CHARLIE } } } }));
+			)(yield* admin.query.providers({ name: 'default', where: { id: { eq: CHARLIE } } }));
 			committed(
-				yield* admin.act({
-					'providers.update': [
-						{
-							target: { id: CHARLIE, revision: present(providers.rows[0]).revision },
-							set: { last_location: { lat: 40.71, lng: -74.0 } }
-						}
-					]
-				})
+				yield* admin.update.providers([
+					{
+						target: { id: CHARLIE, revision: present(providers.rows[0]).revision },
+						set: { last_location: { lat: 40.71, lng: -74.0 } }
+					}
+				])
 			);
 			yield* t.run_due();
 			expect((yield* appointmentRow(t, DRIVEN)).eta_minutes).not.toBeNull();
@@ -863,28 +826,26 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-09-29T08:00:00
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const ops = yield* desk(t);
-			const booking = yield* ops.act({
-				'bookings.create': [
-					{
-						customer: CUSTOMER,
-						service: SERVICE,
-						address,
-						preference: 'any',
-						repeat: 'once',
-						appointments: [
-							{
-								slot: {
-									start: Instant.make('2026-09-30T11:00:00.000Z'),
-									end: Instant.make('2026-09-30T12:00:00.000Z')
-								},
-								address,
-								skill: 'hvac_service',
-								provider: ALPHA
-							}
-						]
-					}
-				]
-			});
+			const booking = yield* ops.create.bookings([
+				{
+					customer: CUSTOMER,
+					service: SERVICE,
+					address,
+					preference: 'any',
+					repeat: 'once',
+					appointments: [
+						{
+							slot: {
+								start: Instant.make('2026-09-30T11:00:00.000Z'),
+								end: Instant.make('2026-09-30T12:00:00.000Z')
+							},
+							address,
+							skill: 'hvac_service',
+							provider: ALPHA
+						}
+					]
+				}
+			]);
 			committed(booking);
 			const id = fixtureId(
 				'appointments',
@@ -936,77 +897,63 @@ layer(TestWorkspace.layer({ root: process.cwd() + '/', now: '2026-09-29T08:00:00
 			const revisionOf = Effect.fnUntraced(function* () {
 				const page = yield* Schema.decodeUnknownEffect(
 					Schema.Struct({
-						providers: Schema.Struct({
-							rows: Schema.Array(Schema.Struct({ revision: Schema.Int }))
-						})
+						rows: Schema.Array(Schema.Struct({ revision: Schema.Int }))
 					})
-				)(
-					yield* admin.query({
-						providers: { where: { id: { eq: CHARLIE } }, fields: ['revision'] }
-					})
-				);
-				return present(page.providers.rows[0]).revision;
+				)(yield* admin.query.providers({ name: 'default', where: { id: { eq: CHARLIE } } }));
+				return present(page.rows[0]).revision;
 			});
 			committed(
-				yield* admin.act({
-					'providers.update': [
-						{
-							target: { id: CHARLIE, revision: yield* revisionOf() },
-							set: { user: fixtureId('sys_user', member.id) }
-						}
-					]
-				})
+				yield* admin.update.providers([
+					{
+						target: { id: CHARLIE, revision: yield* revisionOf() },
+						set: { user: fixtureId('sys_user', member.id) }
+					}
+				])
 			);
 			const charlie = yield* t.as(member);
 			const report = (revision: number) =>
-				charlie.act({
-					'providers.update': [
-						{
-							target: { id: CHARLIE, revision },
-							set: { last_location: { lat: 40.7, lng: -74 } }
-						}
-					]
-				});
+				charlie.update.providers([
+					{
+						target: { id: CHARLIE, revision },
+						set: { last_location: { lat: 40.7, lng: -74 } }
+					}
+				]);
 			committed(yield* report(yield* revisionOf()));
 			const charlieRev = yield* revisionOf();
 			for (const status of ['in_progress', 'completed'] as const) {
 				const { revision } = yield* appointmentRow(t, DRIVEN);
 				committed(
-					yield* charlie.act({
-						'appointments.update': [{ target: { id: DRIVEN, revision }, set: { status } }]
-					})
+					yield* charlie.update.appointments([
+						{ target: { id: DRIVEN, revision }, set: { status } }
+					])
 				);
 			}
 			const done = yield* appointmentRow(t, DRIVEN);
-			const rate = (revision: number): ActInput<'appointments.update'> => [
+			const rate = (revision: number): WriteInput<'appointments.update'> => [
 				{ target: { id: DRIVEN, revision }, set: { rating: 2 } }
 			];
 			const updateRules = Effect.fnUntraced(function* (delay: number, url: string) {
 				const page = yield* Schema.decodeUnknownEffect(
 					Schema.Struct({
-						scheduling_settings: Schema.Struct({
-							rows: Schema.Array(Schema.Struct({ revision: Schema.Int }))
-						})
+						rows: Schema.Array(Schema.Struct({ revision: Schema.Int }))
 					})
-				)(yield* admin.query({ scheduling_settings: { limit: 1 } }));
-				return yield* admin.act({
-					'scheduling_settings.update': [
-						{
-							target: {
-								id: fixtureId('scheduling_settings', '019b76dc-1b18-7000-9fb2-8d92cb205fc3'),
-								revision: present(page.scheduling_settings.rows[0]).revision
-							},
-							set: {
-								rating_prompt: 'history',
-								rating_delay_hours: delay,
-								google_review_url: url,
-								share_location: false
-							}
+				)(yield* admin.query.scheduling_settings({ name: 'default', limit: 1 }));
+				return yield* admin.update.scheduling_settings([
+					{
+						target: {
+							id: fixtureId('scheduling_settings', '019b76dc-1b18-7000-9fb2-8d92cb205fc3'),
+							revision: present(page.rows[0]).revision
+						},
+						set: {
+							rating_prompt: 'history',
+							rating_delay_hours: delay,
+							google_review_url: url,
+							share_location: false
 						}
-					]
-				});
+					}
+				]);
 			});
-			const submit = () => customer.act({ 'appointments.update': rate(done.revision) });
+			const submit = () => customer.update.appointments(rate(done.revision));
 			expect(yield* Effect.flip(submit())).toMatchObject({ _tag: 'ActRefused' });
 			expect(
 				yield* Effect.flip(updateRules(0, 'https://g.page.example.com/r/test/review'))
@@ -1019,19 +966,21 @@ layer(TestWorkspace.layer({ root: process.cwd() + '/', now: '2026-09-29T08:00:00
 				key: 'app.provider.sharing_paused'
 			});
 			committed(yield* updateRules(0, link));
-			expect(
-				yield* Effect.flip(other.act({ 'appointments.update': rate(done.revision) }))
-			).toMatchObject({ _tag: 'ActRefused' });
+			expect(yield* Effect.flip(other.update.appointments(rate(done.revision)))).toMatchObject({
+				_tag: 'ActRefused'
+			});
 			committed(yield* submit());
 			const rated = yield* appointmentRow(t, DRIVEN);
+			expect(yield* Effect.flip(customer.update.appointments(rate(rated.revision)))).toMatchObject({
+				_tag: 'ActRefused'
+			});
 			expect(
-				yield* Effect.flip(customer.act({ 'appointments.update': rate(rated.revision) }))
-			).toMatchObject({ _tag: 'ActRefused' });
-			expect(
-				yield* customer.query({
-					appointments: { output: 'customer', where: { id: { eq: DRIVEN } }, fields: ['rating'] }
+				yield* customer.query.appointments({
+					name: 'customer',
+					where: { id: { eq: DRIVEN } },
+					omit: ['provider', 'booking']
 				})
-			).toMatchObject({ appointments: { rows: [{ rating: 2 }] } });
+			).toMatchObject({ rows: [{ rating: 2 }] });
 		})
 	);
 });

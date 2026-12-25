@@ -278,27 +278,25 @@ const linesHere = Effect.fnUntraced(function* (
 	months: readonly string[]
 ) {
 	const codes: string[] = [];
-	yield* ctx.query(
+	yield* ctx.query.trade_lines(
 		{
-			trade_lines: {
-				where: {
-					source: { eq: instance },
-					or: months.flatMap((key) => {
-						const book = bookOf(key);
-						if (!book) return [];
-						const { from, until } = stepRange('month', PlainDate.unsafe(`${book.month}-01`));
-						return [
-							{
-								direction: { eq: book.direction },
-								kind: { eq: book.kind },
-								dated_on: { gte: from, lt: until }
-							}
-						];
-					})
-				},
-				fields: ['external_code'],
-				limit: 1000
-			}
+			name: 'row',
+			where: {
+				source: { eq: instance },
+				or: months.flatMap((key) => {
+					const book = bookOf(key);
+					if (!book) return [];
+					const { from, until } = stepRange('month', PlainDate.unsafe(`${book.month}-01`));
+					return [
+						{
+							direction: { eq: book.direction },
+							kind: { eq: book.kind },
+							dated_on: { gte: from, lt: until }
+						}
+					];
+				})
+			},
+			limit: 1000
 		},
 		function* (batch) {
 			codes.push(...batch.map(({ external_code }) => external_code));
@@ -318,29 +316,25 @@ const namedHere = Effect.fnUntraced(function* (
 	ctx: Reader,
 	instance: InstanceId<'kingdee'>,
 	lines: readonly { readonly book: Book; readonly row: SqlRow }[]
-): Effect.fn.Return<Named, Effect.Error<ReturnType<Reader['query']>>> {
+): Effect.fn.Return<Named, Effect.Error<ReturnType<Reader['query']['orders']>>> {
 	const ids = (name: string) => [
 		...new Set(lines.flatMap(({ row }) => nullableText(row, name) ?? []))
 	];
 	const orders = yield* ordersHere(ctx, instance, ids('order'));
 	const order_lines = (yield* Effect.forEach(inChunks([...orders.values()]), (held) =>
-		ctx.query({
-			order_lines: {
-				where: { order: { in: held }, source_entry_id: { is_null: false } },
-				fields: ['order', 'source_entry_id'],
-				limit: 10_000
-			}
+		ctx.query.order_lines({
+			name: 'row',
+			where: { order: { in: held }, source_entry_id: { is_null: false } },
+			limit: 10_000
 		})
-	)).flatMap((answer) => answer.order_lines.rows);
+	)).flatMap(({ rows }) => rows);
 	const products = (yield* Effect.forEach(inChunks(ids('product')), (codes) =>
-		ctx.query({
-			products: {
-				where: { source: { eq: instance }, external_code: { in: codes } },
-				fields: ['external_code'],
-				limit: codes.length
-			}
+		ctx.query.products({
+			name: 'row',
+			where: { source: { eq: instance }, external_code: { in: codes } },
+			limit: codes.length
 		})
-	)).flatMap((answer) => answer.products.rows);
+	)).flatMap(({ rows }) => rows);
 	return {
 		orders,
 		lines: new Map(

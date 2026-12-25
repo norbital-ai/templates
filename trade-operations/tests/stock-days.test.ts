@@ -7,14 +7,10 @@ import { knownThrough } from '../src/lib/past-orders.js';
 import { firstOfMonth } from '../src/lib/period.js';
 import { closingOn, leftBy } from '../src/lib/projection.js';
 import { formatQty } from '../src/lib/quantities.js';
-import {
-	daysAheadRead,
-	pastDaysRead,
-	stockAvailabilityRead,
-	stockProjection
-} from '../src/lib/stock-availability.js';
+import { daysAheadRead, pastDaysRead, stockProjection } from '../src/lib/stock-availability.js';
 import { businessRows } from './business-source.js';
 import { workspace } from './kit.js';
+import { stockOf } from './reads.js';
 import { fixtureId } from './test-runtime.js';
 
 const BEGAN = PlainDate.make('2026-01-20');
@@ -269,11 +265,9 @@ test.live(
 				}
 			]);
 			const history = Effect.gen(function* () {
-				const { stock_balance_history } = yield* admin.query({
-					stock_balance_history: {
-						fields: ['region_key', 'on_date', 'closing_on_hand'],
-						order_by: [{ region_key: 'asc' }, { on_date: 'asc' }]
-					}
+				const stock_balance_history = yield* admin.query.stock_balance_history({
+					name: 'default',
+					order_by: [{ region_key: 'asc' }, { on_date: 'asc' }]
 				});
 				return stock_balance_history.rows.map(
 					(row) =>
@@ -358,10 +352,10 @@ test.live(
 				}))
 			);
 			const eleventh = PlainDate.make('2026-10-11');
-			const answer = yield* admin.query({
-				...stockAvailabilityRead,
-				...daysAheadRead(eleventh)
-			});
+			const answer = {
+				...(yield* stockOf(admin)),
+				stock_balance_history: yield* admin.query.stock_balance_history(daysAheadRead(eleventh))
+			};
 			const resin = stockProjection(answer, { today: eleventh }).products.find(
 				({ code }) => code === 'H-501'
 			);
@@ -399,10 +393,16 @@ test.live(
 			yield* closing;
 			expect(asked.at(-1)?.sent).toBe(false);
 			const of502 = Effect.gen(function* () {
-				const { products, stock_balance_history } = yield* admin.query({
-					products: { where: { external_code: { eq: '502' } }, fields: ['external_code'] },
-					stock_balance_history: { fields: ['product', 'on_date', 'closing_on_hand'] }
-				});
+				const { products, stock_balance_history } = yield* Effect.all(
+					{
+						products: admin.query.products({
+							name: 'row',
+							where: { external_code: { eq: '502' } }
+						}),
+						stock_balance_history: admin.query.stock_balance_history({ name: 'default' })
+					},
+					{ concurrency: 'unbounded' }
+				);
 				return stock_balance_history.rows
 					.filter((row) => products.rows.some(({ id }) => id === row.product))
 					.map((row) => `${row.on_date} ${Number(row.closing_on_hand)}`)
@@ -432,17 +432,16 @@ test.live(
 			opens = '2026-06-01';
 			entries = [at('71', 46), ...both.slice(1), at('71', -4, '2026-06-20')];
 			yield* closing;
-			const { products } = yield* admin.query({
-				products: { where: { external_code: { eq: '501' } }, fields: ['external_code'] }
+			const products = yield* admin.query.products({
+				name: 'row',
+				where: { external_code: { eq: '501' } }
 			});
 			const resinH = products.rows[0]?.id;
 			if (!resinH) throw new Error('Expected the product');
-			const { stock_balance_history: kept } = yield* admin.query({
-				stock_balance_history: {
-					where: { product: { eq: resinH }, region_key: { eq: 'group:EAST' } },
-					fields: ['on_date', 'closing_on_hand'],
-					order_by: [{ on_date: 'asc' }]
-				}
+			const kept = yield* admin.query.stock_balance_history({
+				name: 'default',
+				where: { product: { eq: resinH }, region_key: { eq: 'group:EAST' } },
+				order_by: [{ on_date: 'asc' }]
 			});
 			expect(kept.rows.map((row) => `EAST ${row.on_date} ${Number(row.closing_on_hand)}`)).toEqual([
 				'EAST 2026-06-01 60',
@@ -457,10 +456,10 @@ test.live(
 				'EAST 2026-10-12 49'
 			]);
 			// a page that shows September reads September's rows and no older one, and is told the same
-			const september = yield* admin.query(
+			const september = yield* admin.query.stock_balance_history(
 				pastDaysRead(PlainDate.make('2026-09-15'), PlainDate.make('2026-10-01'))
 			);
-			const read = september.stock_balance_history.rows;
+			const read = september.rows;
 			expect(read.map((row) => row.on_date).sort()).toEqual(['2026-09-01', '2026-09-01']);
 			const held = closingOn(
 				read.filter((row) => row.product === resinH),

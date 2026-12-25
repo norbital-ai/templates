@@ -19,7 +19,6 @@ import {
 	packTerms,
 	refusal,
 	stintOf,
-	storedQuery,
 	uuid,
 	wholeDays,
 	workspace
@@ -84,10 +83,8 @@ const cappedFinal = () => ({
 
 const close = (t: Kit, ran: { readonly id: Id<'payroll_run'> }) =>
 	Effect.gen(function* () {
-		const target = yield* current(t, 'payroll_run', ran.id);
-		return yield* (yield* t.as(t.admin)).act({
-			'payroll_run.update': [{ target, set: { state: 'CLOSED' } }]
-		});
+		const target = yield* current(t.stored_query.payroll_run, ran.id);
+		return yield* (yield* t.as(t.admin)).update.payroll_run([{ target, set: { state: 'CLOSED' } }]);
 	});
 
 describe('monthly deduction cap validation flow', () => {
@@ -98,16 +95,14 @@ describe('monthly deduction cap validation flow', () => {
 				const t = yield* TestWorkspace;
 				const repay = (amount: string) =>
 					Effect.gen(function* () {
-						return yield* (yield* t.as(t.admin)).act({
-							'loan_catalog_entry_repayment.create': [
-								{
-									employment_id: STINT,
-									loan_id: LOAN,
-									amount,
-									paid_on: PlainDate.make('2026-08-15')
-								}
-							]
-						});
+						return yield* (yield* t.as(t.admin)).create.loan_catalog_entry_repayment([
+							{
+								employment_id: STINT,
+								loan_id: LOAN,
+								amount,
+								paid_on: PlainDate.make('2026-08-15')
+							}
+						]);
 					});
 				// RM2,000 against the agreed RM3,000 = 66.7% > the 50% cap (RM1,500): refused as it is keyed
 				const entered = yield* refusal(repay('2000'));
@@ -116,15 +111,13 @@ describe('monthly deduction cap validation flow', () => {
 
 				// RM1,400 is within the agreed wage's cap, but three days of unpaid leave leave August earning less
 				assert.equal((yield* repay('1400')).kind, 'committed');
-				yield* (yield* t.as(t.admin)).act({
-					'leave_catalog_entry.create': [
-						leaveCreate({
-							employment_id: STINT,
-							catalog_code: 'NPL',
-							days: wholeDays('2026-08-11', '2026-08-12', '2026-08-13')
-						})
-					]
-				});
+				yield* (yield* t.as(t.admin)).create.leave_catalog_entry([
+					leaveCreate({
+						employment_id: STINT,
+						catalog_code: 'NPL',
+						days: wholeDays('2026-08-11', '2026-08-12', '2026-08-13')
+					})
+				]);
 				yield* t.run_due();
 
 				// Closing the run meets the cap on what it pays
@@ -135,19 +128,18 @@ describe('monthly deduction cap validation flow', () => {
 				assert.match(blocked.message, /1400\.00 > 50% cap/);
 
 				// HR lowers the August repayment to RM1,000: the draft follows it, and closes
-				const { loan_catalog_entry_repayment } = yield* storedQuery(t, {
-					loan_catalog_entry_repayment: { limit: 10 }
+				const loan_catalog_entry_repayment = yield* t.stored_query.loan_catalog_entry_repayment({
+					name: 'row',
+					limit: 10
 				});
 				const repayment = loan_catalog_entry_repayment.rows[0];
 				assert.ok(repayment !== undefined);
-				yield* (yield* t.as(t.admin)).act({
-					'loan_catalog_entry_repayment.update': [
-						{
-							target: yield* current(t, 'loan_catalog_entry_repayment', repayment.id),
-							set: { amount: '1000' }
-						}
-					]
-				});
+				yield* (yield* t.as(t.admin)).update.loan_catalog_entry_repayment([
+					{
+						target: yield* current(t.stored_query.loan_catalog_entry_repayment, repayment.id),
+						set: { amount: '1000' }
+					}
+				]);
 				yield* settled(t);
 				assert.equal((yield* close(t, august)).kind, 'committed');
 				yield* settled(t);
@@ -159,35 +151,31 @@ describe('monthly deduction cap validation flow', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			// End employment in August so 2026-08 is the final-pay termination slip
-			yield* (yield* t.as(t.admin)).act({
-				'employment.update': [
-					{
-						target: yield* current(t, 'employment', STINT),
-						set: {
-							effective_range: {
-								from: PlainDate.make('2025-01-01'),
-								to: PlainDate.make('2026-08-31')
-							},
-							ending: {
-								kind: 'exit',
-								ground: 'RESIGNATION',
-								encash_leave: false,
-								reason: 'Resignation'
-							}
+			yield* (yield* t.as(t.admin)).update.employment([
+				{
+					target: yield* current(t.stored_query.employment, STINT),
+					set: {
+						effective_range: {
+							from: PlainDate.make('2025-01-01'),
+							to: PlainDate.make('2026-08-31')
+						},
+						ending: {
+							kind: 'exit',
+							ground: 'RESIGNATION',
+							encash_leave: false,
+							reason: 'Resignation'
 						}
 					}
-				]
-			});
-			yield* (yield* t.as(t.admin)).act({
-				'loan_catalog_entry_repayment.create': [
-					{
-						employment_id: STINT,
-						loan_id: LOAN,
-						amount: '2000',
-						paid_on: PlainDate.make('2026-08-15')
-					}
-				]
-			});
+				}
+			]);
+			yield* (yield* t.as(t.admin)).create.loan_catalog_entry_repayment([
+				{
+					employment_id: STINT,
+					loan_id: LOAN,
+					amount: '2000',
+					paid_on: PlainDate.make('2026-08-15')
+				}
+			]);
 			yield* t.run_due();
 
 			const finalRun = yield* run(t, '2026-08');
@@ -204,17 +192,15 @@ describe('monthly deduction cap validation flow', () => {
 				const t = yield* TestWorkspace;
 				const recover = (quantity: string) =>
 					Effect.gen(function* () {
-						return yield* (yield* t.as(t.admin)).act({
-							'adhoc_catalog_entry.create': [
-								{
-									employment_id: STINT,
-									catalog_code: 'DAMAGE_RECOVERY',
-									description: 'Damaged equipment recovery',
-									quantity,
-									incurred_on: PlainDate.make('2026-08-15')
-								}
-							]
-						});
+						return yield* (yield* t.as(t.admin)).create.adhoc_catalog_entry([
+							{
+								employment_id: STINT,
+								catalog_code: 'DAMAGE_RECOVERY',
+								description: 'Damaged equipment recovery',
+								quantity,
+								incurred_on: PlainDate.make('2026-08-15')
+							}
+						]);
 					});
 				// S$1,800 DAMAGE_RECOVERY against the agreed S$3,000 = 60% > the 50% cap (S$1,500): refused as it is keyed
 				const entered = yield* refusal(recover('1800'));
@@ -223,16 +209,14 @@ describe('monthly deduction cap validation flow', () => {
 
 				// S$700 is within it; an S$1,600 SALARY_ADVANCE repayment (> 50% alone) is exempt
 				assert.equal((yield* recover('700')).kind, 'committed');
-				yield* (yield* t.as(t.admin)).act({
-					'loan_catalog_entry_repayment.create': [
-						{
-							employment_id: STINT,
-							loan_id: LOAN,
-							amount: '1600',
-							paid_on: PlainDate.make('2026-08-15')
-						}
-					]
-				});
+				yield* (yield* t.as(t.admin)).create.loan_catalog_entry_repayment([
+					{
+						employment_id: STINT,
+						loan_id: LOAN,
+						amount: '1600',
+						paid_on: PlainDate.make('2026-08-15')
+					}
+				]);
 				yield* t.run_due();
 
 				const ran = yield* run(t, '2026-08');
@@ -249,17 +233,15 @@ describe('monthly deduction cap validation flow', () => {
 				const t = yield* TestWorkspace;
 				const recover = (quantity: string, on: string) =>
 					Effect.gen(function* () {
-						return yield* (yield* t.as(t.admin)).act({
-							'adhoc_catalog_entry.create': [
-								{
-									employment_id: STINT,
-									catalog_code: 'DAMAGE_RECOVERY',
-									description: 'Damaged equipment recovery',
-									quantity,
-									incurred_on: PlainDate.unsafe(on)
-								}
-							]
-						});
+						return yield* (yield* t.as(t.admin)).create.adhoc_catalog_entry([
+							{
+								employment_id: STINT,
+								catalog_code: 'DAMAGE_RECOVERY',
+								description: 'Damaged equipment recovery',
+								quantity,
+								incurred_on: PlainDate.unsafe(on)
+							}
+						]);
 					});
 				yield* pay(t, '2026-08');
 				// S$1,400 keyed in closed August and S$1,400 in September: each month's own inputs stay within S$1,500
@@ -282,16 +264,14 @@ describe('monthly deduction cap validation flow', () => {
 				const t = yield* TestWorkspace;
 				const repay = (amount: string, on: string) =>
 					Effect.gen(function* () {
-						return yield* (yield* t.as(t.admin)).act({
-							'loan_catalog_entry_repayment.create': [
-								{
-									employment_id: STINT,
-									loan_id: LOAN,
-									amount,
-									paid_on: PlainDate.unsafe(on)
-								}
-							]
-						});
+						return yield* (yield* t.as(t.admin)).create.loan_catalog_entry_repayment([
+							{
+								employment_id: STINT,
+								loan_id: LOAN,
+								amount,
+								paid_on: PlainDate.unsafe(on)
+							}
+						]);
 					});
 				// Rp6,000,000 against the agreed Rp10,000,000 = 60% > the 50% cap (Rp5,000,000): refused as it is keyed
 				const entered = yield* refusal(repay('6000000', '2026-08-15'));
@@ -301,25 +281,23 @@ describe('monthly deduction cap validation flow', () => {
 				// the stint ends in August: ID's law caps the final pay too (deduction_cap.final_pay = capped), so the final
 				// month is held to the same 50% at entry as at closing (no leave paid out: the agreed wage)
 				const stint = yield* stintOf(t);
-				yield* (yield* t.as(t.admin)).act({
-					'employment.update': [
-						{
-							target: { id: stint.id, revision: stint.revision },
-							set: {
-								effective_range: {
-									from: stint.effective_range.from,
-									to: PlainDate.make('2026-08-31')
-								},
-								ending: {
-									kind: 'exit',
-									ground: 'RESIGNATION',
-									encash_leave: false,
-									reason: 'Resignation'
-								}
+				yield* (yield* t.as(t.admin)).update.employment([
+					{
+						target: { id: stint.id, revision: stint.revision },
+						set: {
+							effective_range: {
+								from: stint.effective_range.from,
+								to: PlainDate.make('2026-08-31')
+							},
+							ending: {
+								kind: 'exit',
+								ground: 'RESIGNATION',
+								encash_leave: false,
+								reason: 'Resignation'
 							}
 						}
-					]
-				});
+					}
+				]);
 				const final = yield* refusal(repay('6000000', '2026-08-31'));
 				assert.equal(final.key, 'errors.deduction_cap_exceeded');
 				assert.match(final.message, /6000000\.00.*50%.*5000000\.00/);

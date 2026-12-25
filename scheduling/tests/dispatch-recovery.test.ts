@@ -18,72 +18,66 @@ const address = '100 Market Street, Suite 101';
 const location = { lat: 40.7128, lng: -74.006 };
 
 const Appointments = Schema.Struct({
-	appointments: Schema.Struct({
-		rows: Schema.Array(
-			Schema.Struct({
-				provider: Schema.NullOr(Schema.String),
-				attention: Schema.String,
-				shift_check: Schema.String
-			})
-		)
-	})
+	rows: Schema.Array(
+		Schema.Struct({
+			provider: Schema.NullOr(Schema.String),
+			attention: Schema.String,
+			shift_check: Schema.String
+		})
+	)
 });
 const Requests = Schema.Struct({
-	booking_requests: Schema.Struct({
-		rows: Schema.Array(
-			Schema.Struct({
-				id: Schema.String,
-				revision: Schema.Int,
-				status: Schema.String,
-				outcome: Schema.NullOr(Schema.String),
-				booking: Schema.NullOr(Schema.String)
-			})
-		)
-	})
+	rows: Schema.Array(
+		Schema.Struct({
+			id: Schema.String,
+			revision: Schema.Int,
+			status: Schema.String,
+			outcome: Schema.NullOr(Schema.String),
+			booking: Schema.NullOr(Schema.String)
+		})
+	)
 });
 
 const appointmentOf = Effect.fnUntraced(function* (t: Kit, id: Id<'appointments'>) {
 	const admin = yield* t.as(t.admin);
 	const page = yield* Schema.decodeUnknownEffect(Appointments)(
-		yield* admin.query({ appointments: { where: { id: { eq: id } }, limit: 1 } })
+		yield* admin.query.appointments({ name: 'row', where: { id: { eq: id } }, limit: 1 })
 	);
-	return present(page.appointments.rows[0]);
+	return present(page.rows[0]);
 });
 
 const requestOf = Effect.fnUntraced(function* (t: Kit, id: Id<'booking_requests'>) {
 	const admin = yield* t.as(t.admin);
 	const page = yield* Schema.decodeUnknownEffect(Requests)(
-		yield* admin.query({ booking_requests: { where: { id: { eq: id } }, limit: 1 } })
+		yield* admin.query.booking_requests({ name: 'row', where: { id: { eq: id } }, limit: 1 })
 	);
-	return present(page.booking_requests.rows[0]);
+	return present(page.rows[0]);
 });
 
 const bookUnassigned = Effect.fnUntraced(function* (t: Kit) {
 	const ops = yield* t.as(t.member(['operations']));
-	const booked = yield* ops.act({
-		'bookings.create': [
-			{
-				customer: CUSTOMER,
-				service: SERVICE,
-				address,
-				location,
-				preference: 'any',
-				repeat: 'once',
-				appointments: [
-					{
-						slot: {
-							start: Instant.make('2026-09-30T10:00:00.000Z'),
-							end: Instant.make('2026-09-30T11:00:00.000Z')
-						},
-						address,
-						location,
-						skill: 'hvac_service',
-						attention: 'unassigned'
-					}
-				]
-			}
-		]
-	});
+	const booked = yield* ops.create.bookings([
+		{
+			customer: CUSTOMER,
+			service: SERVICE,
+			address,
+			location,
+			preference: 'any',
+			repeat: 'once',
+			appointments: [
+				{
+					slot: {
+						start: Instant.make('2026-09-30T10:00:00.000Z'),
+						end: Instant.make('2026-09-30T11:00:00.000Z')
+					},
+					address,
+					location,
+					skill: 'hvac_service',
+					attention: 'unassigned'
+				}
+			]
+		}
+	]);
 	return fixtureId(
 		'appointments',
 		present(booked.records.find((r) => r.model === 'appointments')).id
@@ -152,15 +146,15 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-09-29T08:00:00
 			const start = Instant.unsafe(present(starts[0]));
 			const another = Instant.unsafe(present(starts.at(-1)));
 			const day = PlainDate.unsafe(start.slice(0, 10));
-			const leave = yield* ops.act({
-				'provider_time_off.create': [ALPHA, CHARLIE].map((provider) => ({
+			const leave = yield* ops.create.provider_time_off(
+				[ALPHA, CHARLIE].map((provider) => ({
 					provider,
 					period: { from: day, to: day },
 					reason: 'leave' as const
 				}))
-			});
-			const requested = yield* customer.act({
-				'booking_requests.create': Array.from({ length: 3 }, () => ({
+			);
+			const requested = yield* customer.create.booking_requests(
+				Array.from({ length: 3 }, () => ({
 					name: 'Fixture Customer One',
 					phone,
 					address,
@@ -169,7 +163,7 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-09-29T08:00:00
 					start,
 					availability
 				}))
-			});
+			);
 			yield* t.run_due();
 			const ids = requested.records
 				.filter((r) => r.model === 'booking_requests')
@@ -185,11 +179,9 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-09-29T08:00:00
 
 			// one provider is back: one request gets the time, the others stay in follow-up with the reason
 			const back = present(leave.records.find((r) => r.model === 'provider_time_off'));
-			yield* ops.act({
-				'provider_time_off.delete': [
-					{ target: { id: fixtureId('provider_time_off', back.id), revision: 1 } }
-				]
-			});
+			yield* ops.delete.provider_time_off([
+				{ target: { id: fixtureId('provider_time_off', back.id), revision: 1 } }
+			]);
 			const some = yield* runAutomation(
 				t,
 				ops.run('booking_requests_convert', { targets: ids }, JobResult)
@@ -233,11 +225,9 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-09-29T08:00:00
 
 			// the third is dismissed unbooked
 			const { revision } = yield* requestOf(t, present(third));
-			yield* ops.act({
-				'booking_requests.update': [
-					{ target: { id: present(third), revision }, set: { status: 'closed' } }
-				]
-			});
+			yield* ops.update.booking_requests([
+				{ target: { id: present(third), revision }, set: { status: 'closed' } }
+			]);
 			expect((yield* requestOf(t, present(third))).status).toBe('closed');
 		})
 	);

@@ -19,14 +19,7 @@
 	import { AppShell, Cluster, Cover, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { addMonths, monthEnd, monthStart } from '../../lib/calculations.js';
 	import type { Product } from '../../lib/products.js';
-	import {
-		FACILITY_FIELDS,
-		MONTH_END_LINE_FIELDS,
-		monthEndFrom,
-		monthEndLines,
-		rateDates,
-		ratesRead
-	} from '../../lib/treasury.js';
+	import { monthEndFrom, monthEndLines, rateDates, ratesRead } from '../../lib/treasury.js';
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
@@ -35,73 +28,56 @@
 	// last month by default: the one to close
 	const month = $derived(monthStart(picked ?? addMonths(day.today, -1)));
 	const stored = $derived(
-		ctx.query({
-			month_end: {
-				where: { month: { eq: month } },
-				fields: [
-					'source',
-					'is_locked',
-					'locked_at',
-					'credit_line',
-					'bank_borrowings',
-					'letters_of_credit',
-					'term_bills',
-					'banker_guarantee',
-					'total_utilised',
-					'available',
-					'accrued_interest',
-					'weighted_average_rate_pct',
-					'simple_average_rate_pct',
-					'highest_rate_pct',
-					'lowest_rate_pct',
-					'average_tenor_days'
-				],
-				limit: 1
-			}
+		ctx.query.month_end({
+			name: 'row',
+			where: { month: { eq: month } },
+			limit: 1
 		})
 	);
-	const storedReport = $derived(stored.current?.month_end.rows[0]);
+	const storedReport = $derived(stored.current?.rows[0]);
 	const live = $derived(
 		stored.current === undefined || storedReport?.is_locked === true
 			? null
-			: ctx.query({
-					drawdown: {
-						where: monthEndLines(month),
-						fields: [...MONTH_END_LINE_FIELDS],
-						supplier: { fields: ['name'] },
-						charges: { fields: ['amount', 'fx_rate_to_usd', 'stage'] }
-					},
-					facility: { fields: [...FACILITY_FIELDS], bank: { fields: ['code'] } },
-					fx_rate: rateDates(monthEnd(month))
-				})
+			: {
+					drawdown: ctx.query.drawdown({ name: 'month_end', where: monthEndLines(month) }),
+					facility: ctx.query.facility({ name: 'terms' }),
+					rate_date: ctx.query.fx_rate({ name: 'rates', ...rateDates(monthEnd(month)) })
+				}
 	);
 	// each currency's month-end rate: its latest on or before the month-end
 	const rateRead = $derived(
-		live?.current === undefined ? undefined : ratesRead(live.current.fx_rate.rows)
+		live?.rate_date.current === undefined ? null : ratesRead(live.rate_date.current.rows)
 	);
 	const rated = $derived(
-		rateRead === undefined || rateRead === null ? null : ctx.query({ fx_rate: rateRead })
+		rateRead === null ? null : ctx.query.fx_rate({ name: 'rates', ...rateRead })
 	);
 	const view = $derived.by(() => {
-		if (stored.error || live?.error || rated?.error)
-			return { kind: 'error' as const, error: stored.error ?? live?.error ?? rated?.error };
+		const failed = [stored, live?.drawdown, live?.facility, live?.rate_date, rated].find(
+			(read) => read?.error
+		);
+		if (failed) return { kind: 'error' as const, error: failed.error };
 		if (stored.current === undefined) return { kind: 'loading' as const };
-		const report = stored.current.month_end.rows[0];
+		const report = stored.current.rows[0];
 		if (report?.is_locked === true) {
 			return report.source === 'excel'
 				? { kind: 'locked_imported' as const, report }
 				: { kind: 'locked' as const, report };
 		}
-		if (live?.current === undefined || (rated !== null && rated.current === undefined))
+		if (
+			live?.drawdown.current === undefined ||
+			live.facility.current === undefined ||
+			live.rate_date.current === undefined ||
+			(rated !== null && rated.current === undefined)
+		)
 			return { kind: 'loading_live' as const, report };
 		return {
 			kind: 'live' as const,
 			report,
 			computed: monthEndFrom(
 				month,
-				live.current.drawdown.rows,
-				live.current.facility.rows,
-				rated?.current?.fx_rate.rows ?? []
+				live.drawdown.current.rows,
+				live.facility.current.rows,
+				rated?.current?.rows ?? []
 			)
 		};
 	});

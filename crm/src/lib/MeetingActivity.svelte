@@ -90,80 +90,66 @@
 	const recordingsQuery = $derived(
 		record === null
 			? null
-			: ctx.query({
+			: ctx.query.meeting_recordings(
 					// fuselage-check:allow page-read-limit -- one meeting's recordings, each shown, and the minutes are written from all of them
-					meeting_recordings: {
+					{
+						name: 'row',
 						where: { meeting: { eq: record.id } },
-						fields: [
-							'title',
-							'audio',
-							'transcription',
-							'transcription_error',
-							'segments',
-							'revision'
-						],
-						order_by: { created_at: 'asc' },
-						speakers: {
-							fields: ['label', 'name', 'contact', 'voice_enrolled_at', 'revision'],
-							order_by: { label: 'asc' },
-							contact: { fields: ['full_name'] }
-						}
+						order_by: { created_at: 'asc' }
 					}
-				})
+				)
 	);
 
 	const contactsQuery = $derived(
 		record === null
 			? null
-			: ctx.query({
-					contacts: {
-						...(record.company ? { where: { company_id: { eq: record.company } } } : {}),
-						fields: ['full_name'],
-						order_by: { full_name: 'asc' },
-						limit: 100
-					}
+			: ctx.query.contacts({
+					name: 'card',
+					...(record.company ? { where: { company_id: { eq: record.company } } } : {}),
+					order_by: { full_name: 'asc' },
+					limit: 100
 				})
 	);
 
-	/**
-	 * Read once for every recording on the page: each separated speaker with its contact's consent, and the consenting
-	 * voice profiles compared (the customer's contacts; the most recently enrolled in the workspace without one).
-	 */
-	const voicesQuery = $derived(
+	/** Read once for every recording on the page: each separated speaker, with its contact's consent. */
+	const speakersQuery = $derived(
 		record === null
 			? null
-			: ctx.query({
-					meeting_speakers: {
-						where: { meeting: { eq: record.id }, recording: { is_null: false } },
-						fields: ['label', 'recording', 'voice_enrolled_at', 'revision'],
-						order_by: { label: 'asc' },
-						limit: 500,
-						contact: { fields: ['full_name', 'voice_consent_at'] }
-					},
-					contacts: {
-						where: {
-							voice_samples: { gt: 0 },
-							voice_consent_at: { is_null: false },
-							...(record.company ? { company_id: { eq: record.company } } : {})
-						},
-						fields: ['full_name', 'voice_embedding'],
-						order_by: { voice_enrolled_at: 'desc' },
-						limit: VOICE_PROFILE_LIMIT
-					}
+			: ctx.query.meeting_speakers({
+					name: 'default',
+					where: { meeting: { eq: record.id }, recording: { is_null: false } },
+					order_by: { label: 'asc' },
+					limit: 500,
+					omit: ['contact.company_id']
 				})
 	);
-	const voicesByRecording = $derived(
-		Map.groupBy(voicesQuery?.current?.meeting_speakers.rows ?? [], (speaker) => speaker.recording)
+	const speakersByRecording = $derived(
+		Map.groupBy(speakersQuery?.current?.rows ?? [], (speaker) => speaker.recording)
+	);
+	/** The consenting voice profiles compared (the customer's contacts; the most recently enrolled in the workspace without one). */
+	const profilesQuery = $derived(
+		record === null
+			? null
+			: ctx.query.contacts({
+					name: 'voice',
+					where: {
+						voice_samples: { gt: 0 },
+						voice_consent_at: { is_null: false },
+						...(record.company ? { company_id: { eq: record.company } } : {})
+					},
+					order_by: { voice_enrolled_at: 'desc' },
+					limit: VOICE_PROFILE_LIMIT
+				})
 	);
 	const voiceProfiles = $derived(
-		(voicesQuery?.current?.contacts.rows ?? []).flatMap((p) =>
+		(profilesQuery?.current?.rows ?? []).flatMap((p) =>
 			p.voice_embedding == null
 				? []
 				: [{ id: p.id, name: p.full_name, embedding: p.voice_embedding }]
 		)
 	);
 	/** Every consenting profile was read: only then may a voice be assigned without a person confirming it. */
-	const voiceProfilesComplete = $derived(voicesQuery?.current?.contacts.next == null);
+	const voiceProfilesComplete = $derived(profilesQuery?.current?.next === null);
 
 	type SpeakerRow = {
 		readonly id: Id<'meeting_speakers'>;
@@ -186,7 +172,7 @@
 
 	const recordingItems = $derived.by((): readonly RecordingItem[] => {
 		const list: RecordingItem[] = [];
-		for (const rec of recordingsQuery?.current?.meeting_recordings.rows ?? []) {
+		for (const rec of recordingsQuery?.current?.rows ?? []) {
 			list.push({
 				id: rec.id,
 				title: rec.title ?? rec.audio.name,
@@ -194,7 +180,7 @@
 				transcription: rec.transcription,
 				transcription_error: rec.transcription_error ?? null,
 				segments: rec.segments ?? [],
-				speakers: rec.speakers,
+				speakers: speakersByRecording.get(rec.id) ?? [],
 				revision: rec.revision
 			});
 		}
@@ -365,14 +351,12 @@
 
 	function retryRecording(item: RecordingItem): void {
 		act.run(
-			ctx.act({
-				'meeting_recordings.update': [
-					{
-						target: { id: item.id, revision: item.revision },
-						set: { transcription: 'pending', transcription_error: null }
-					}
-				]
-			})
+			ctx.update.meeting_recordings([
+				{
+					target: { id: item.id, revision: item.revision },
+					set: { transcription: 'pending', transcription_error: null }
+				}
+			])
 		);
 	}
 
@@ -386,9 +370,7 @@
 				Effect.map((yes) => {
 					if (yes)
 						act.run(
-							ctx.act({
-								'meeting_recordings.delete': [{ target: { id: item.id, revision: item.revision } }]
-							})
+							ctx.delete.meeting_recordings([{ target: { id: item.id, revision: item.revision } }])
 						);
 				})
 			)
@@ -397,14 +379,12 @@
 
 	function assignSpeakerContact(speaker: SpeakerRow, contactId: Id<'contacts'> | null): void {
 		act.run(
-			ctx.act({
-				'meeting_speakers.update': [
-					{
-						target: { id: speaker.id, revision: speaker.revision },
-						set: { contact: contactId }
-					}
-				]
-			})
+			ctx.update.meeting_speakers([
+				{
+					target: { id: speaker.id, revision: speaker.revision },
+					set: { contact: contactId }
+				}
+			])
 		);
 	}
 
@@ -639,7 +619,7 @@
 						.pipe(Effect.map((audio) => ({ meeting: meeting.id, title: file.name, audio }))),
 				{ concurrency: 2 }
 			).pipe(
-				Effect.flatMap((rows) => ctx.act({ 'meeting_recordings.create': rows })),
+				Effect.flatMap((rows) => ctx.create.meeting_recordings(rows)),
 				Effect.tap((outcome) =>
 					Effect.sync(() => {
 						if (outcome.kind === 'committed') return;
@@ -701,9 +681,9 @@
 				captureState = { kind: 'uploading', priorDraft: draft };
 				const file = yield* buildRecordingFile(draft, meeting.subject || 'recording');
 				const audio = yield* ctx.upload(file, 'meeting_recordings.audio');
-				const outcome = yield* ctx.act({
-					'meeting_recordings.create': [{ meeting: meeting.id, title: file.name, audio }]
-				});
+				const outcome = yield* ctx.create.meeting_recordings([
+					{ meeting: meeting.id, title: file.name, audio }
+				]);
 				if (outcome.kind !== 'committed') {
 					notify_outcome(ctx, outcome);
 					problem = t('meetings.failed');
@@ -846,7 +826,7 @@
 		{#each recordingItems as item (item.id)}
 			{@const labelMap = speakerLabels(item.speakers)}
 			{@const namesMap = resolvedSpeakerNames(item.speakers, labelMap)}
-			{@const contacts = contactsQuery?.current?.contacts.rows ?? []}
+			{@const contacts = contactsQuery?.current?.rows ?? []}
 			<Section name={`recording-${item.id}`} icon="lucide:audio-lines" title={item.title}>
 				{#snippet trailing()}
 					<Badge
@@ -901,7 +881,7 @@
 								{ctx}
 								audio={item.audio}
 								segments={item.segments}
-								speakers={voicesByRecording.get(item.id) ?? []}
+								speakers={speakersByRecording.get(item.id) ?? []}
 								known={voiceProfiles}
 								knownComplete={voiceProfilesComplete}
 								{voiceModel}

@@ -1,25 +1,18 @@
-import { Decimal, PlainDate, type Id, type ReadAnswer, type Row } from '@norbital-ai/fuselage';
+import { Decimal, PlainDate, type Id, type QueryRow, type Row } from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime, Effect } from 'effect';
+import type { Floor } from './commercial.js';
 import { receiptPortions } from './commission-cash.js';
-import { floorFields } from './commercial.js';
-import {
-	commissionRule,
-	commissionRuleFields,
-	type CommissionRule
-} from './commission-expressions.js';
+import { commissionRule, type CommissionRule } from './commission-expressions.js';
 import { firstOfMonth } from './period.js';
 import { currencyDigits } from './purchase-listing.js';
 import {
-	commissionFactFields,
 	commissionLines,
-	reportFields,
-	reportLayers,
 	type CommissionBook,
 	type CommissionFact,
-	type CommissionFloor,
 	type ReportOrder
 } from './reports/commission.js';
-import { readNamed, reportPages, ReportRowsChanged, type ReportReader } from './reports/reader.js';
+import type { Reader } from './reads.js';
+import { readAllPages, readNamed, type ReportRowsChanged } from './reports/reader.js';
 
 /** A rule paid by `thirty_days` counts money that arrives within this many days of the invoice. */
 const PAID_WITHIN_DAYS = 30;
@@ -35,20 +28,23 @@ export function beforeCommissionPlan(
 	const own = rules.filter(({ currency }) => currency === order.currency);
 	return own.length > 0 && own.every(({ effective_on }) => order.ordered_on < effective_on);
 }
-const invoiceFields = ['order', 'erp_id', 'reference', 'currency', 'employee', 'due_on'] as const;
-const paymentFields = [
-	'order',
-	'invoice',
-	'allocations',
-	'kind',
-	'reference',
-	'amount',
-	'settled_on',
-	'received_on',
-	'active'
-] as const;
-type Invoice = Pick<Row<'transactions'>, 'id' | (typeof invoiceFields)[number]>;
-type Payment = Pick<Row<'source_payments'>, 'id' | (typeof paymentFields)[number]>;
+type Invoice = Pick<
+	Row<'transactions'>,
+	'id' | 'order' | 'erp_id' | 'reference' | 'currency' | 'employee' | 'due_on'
+>;
+type Payment = Pick<
+	Row<'source_payments'>,
+	| 'id'
+	| 'order'
+	| 'invoice'
+	| 'allocations'
+	| 'kind'
+	| 'reference'
+	| 'amount'
+	| 'settled_on'
+	| 'received_on'
+	| 'active'
+>;
 type Fact = CommissionFact & Pick<Row<'trade_lines'>, 'external_code' | 'tax'>;
 
 /**
@@ -362,11 +358,11 @@ export function commissionRows(
 }
 
 const orderFloors = <E>(
-	reader: ReportReader<E>,
+	reader: Reader<E>,
 	orders: readonly ReportOrder[],
 	warehouses: CommissionBook['warehouses'],
 	pageLimit: number
-): Effect.Effect<readonly CommissionFloor[], E | ReportRowsChanged> => {
+): Effect.Effect<readonly Floor[], E | ReportRowsChanged> => {
 	const products = [
 		...new Set(orders.flatMap((order) => order.lines.flatMap((line) => line.product ?? [])))
 	];
@@ -387,111 +383,64 @@ const orderFloors = <E>(
 		);
 	if (latest === null || groups.length === 0) return Effect.succeed([]);
 	return readNamed(products, (batch, page) =>
-		Effect.map(
-			reader.query({
-				pricing_floors: {
-					where: {
-						product: { in: batch },
-						currency: { in: currencies },
-						group_code: { in: groups },
-						effective_on: { lte: latest }
-					},
-					fields: floorFields,
-					limit: Math.max(pageLimit, 1),
-					...page
-				}
-			}),
-			(answer) => answer.pricing_floors
-		)
+		reader.query.pricing_floors({
+			name: 'book',
+			where: {
+				product: { in: batch },
+				currency: { in: currencies },
+				group_code: { in: groups },
+				effective_on: { lte: latest }
+			},
+			limit: Math.max(pageLimit, 1),
+			...page
+		})
 	);
 };
 
 /** How many rows a read matches, and their latest change. */
 const changeMarks = { count: true, max: ['updated_at'] as const } as const;
-/**
- * What a month's table starts from: the money matched in it, the orders it is for, the book it is counted with, and
- * what tells that a floor was corrected, which changes a month without another receipt. `limit` is every read's page, an
- * invoice line's with its order and that order's lines.
- */
-export const commissionRead = (period: PlainDate, limit = 500) => {
-	const through = PlainDate.unsafe(
-		DateTime.formatIsoDateUtc(DateTime.endOf(DateTime.makeUnsafe(period), 'month'))
-	);
-	return {
-		pricing_floors: { aggregate: changeMarks },
-		commission_rules: { fields: commissionRuleFields, limit },
-		user_profiles: {
-			output: 'employees' as const,
-			where: { kingdee_employee_id: { is_null: false } },
-			fields: ['kingdee_employee_id'] as const,
-			user_id: { fields: ['active'] as const },
-			limit
-		},
-		sys_user: { output: 'directory' as const, fields: ['name'] as const, limit },
-		warehouses: { fields: ['group_code'] as const, limit },
-		source_payments: {
-			where: {
-				active: { eq: true },
-				kind: { in: ['receipt', 'refund'] as const },
-				invoice: { is_null: false },
-				settled_on: { gte: period, lte: through },
-				order: { is: { direction: { eq: 'sales' as const }, linked: { eq: true } } }
-			},
-			fields: ['invoice', 'updated_at'] as const,
-			// an order changed since (its status, its rule, its owner) changes what its money earned
-			order: { fields: ['updated_at'] as const },
-			limit
-		}
-	} as const;
-};
-type CommissionRead = ReturnType<typeof commissionRead>;
-
-const issuedInvoices = (ids: readonly Id<'transactions'>[]) => ({
-	id: { in: ids },
-	kind: { eq: 'invoice' as const },
-	status: { eq: 'issued' as const }
-});
-const invoicePayments = (ids: readonly Id<'transactions'>[]) => ({
+/** The money of sales orders matched to their invoices in a month. */
+const matchedIn = (period: PlainDate) => ({
 	active: { eq: true },
 	kind: { in: ['receipt', 'refund'] as const },
-	invoice: { in: ids }
-});
-const invoiceLines = (orders: readonly Id<'orders'>[]) => ({
-	direction: { eq: 'sales' as const },
-	kind: { eq: 'invoice' as const },
-	order: { in: orders }
+	invoice: { is_null: false },
+	settled_on: {
+		gte: period,
+		lte: PlainDate.unsafe(
+			DateTime.formatIsoDateUtc(DateTime.endOf(DateTime.makeUnsafe(period), 'month'))
+		)
+	},
+	order: { is: { direction: { eq: 'sales' as const }, linked: { eq: true } } }
 });
 /**
  * What tells a page that a month may have changed: the money matched in it with its orders, and how many payments,
  * invoices, invoice lines and floors there are and their latest change. A receipt can arrive one read before its invoice
- * lines, and a payment matched in another month changes what this month's share is out of.
+ * lines, a payment matched in another month changes what this month's share is out of, and a floor corrected changes a
+ * month without another receipt.
  */
-export const commissionWatch = (period: PlainDate, commercial: boolean) => {
-	const { source_payments, pricing_floors } = commissionRead(period, 5000);
-	return {
-		matched: { source_payments },
-		counted: {
-			pricing_floors,
-			source_payments: {
-				where: {
-					active: { eq: true },
-					kind: { in: ['receipt', 'refund'] as const },
-					invoice: { is_null: false }
-				},
-				aggregate: changeMarks
-			},
-			transactions: {
-				where: { kind: { eq: 'invoice' as const }, status: { eq: 'issued' as const } },
-				aggregate: changeMarks
-			},
-			trade_lines: {
-				...(commercial ? { output: 'commercial' as const } : {}),
-				where: { direction: { eq: 'sales' as const }, kind: { eq: 'invoice' as const } },
-				aggregate: changeMarks
-			}
-		}
-	};
-};
+export const commissionWatch = <E>({ query }: Reader<E>, period: PlainDate) => ({
+	matched: query.source_payments({ name: 'matched', where: matchedIn(period), limit: 5000 }),
+	payments: query.source_payments({
+		name: 'row',
+		where: {
+			active: { eq: true },
+			kind: { in: ['receipt', 'refund'] },
+			invoice: { is_null: false }
+		},
+		aggregate: changeMarks
+	}),
+	invoices: query.transactions({
+		name: 'row',
+		where: { kind: { eq: 'invoice' }, status: { eq: 'issued' } },
+		aggregate: changeMarks
+	}),
+	lines: query.trade_lines({
+		name: 'commission',
+		where: { direction: { eq: 'sales' }, kind: { eq: 'invoice' } },
+		aggregate: changeMarks
+	}),
+	floors: query.pricing_floors({ name: 'book', aggregate: changeMarks })
+});
 /** A month's table, and every receipt and refund matched in it, line by line. */
 export type MonthCommission = {
 	readonly receipts: readonly CommissionLine[];
@@ -502,7 +451,7 @@ export type MonthCommission = {
  * Who each Kingdee employee is here: the one member who signs in as them, or the one who did until they left. Nobody
  * while two claim the same employee.
  */
-const sellersOf = (profiles: ReadAnswer<CommissionRead>['user_profiles']['rows']) =>
+const sellersOf = (profiles: readonly QueryRow<'user_profiles', 'employees'>[]) =>
 	new Map(
 		[...Map.groupBy(profiles, (profile) => profile.kingdee_employee_id)].flatMap(
 			([employee, claims]) => {
@@ -517,80 +466,46 @@ const sellersOf = (profiles: ReadAnswer<CommissionRead>['user_profiles']['rows']
 	);
 
 /**
- * A month's commission from its first read: everyone's the reader may see, or one salesperson's alone. The order they
- * hold may have invoices from before it was theirs.
+ * A month's commission: everyone's the reader may see, or one salesperson's alone. The order they hold may have
+ * invoices from before it was theirs. `limit` is every read's page, an invoice line's with its order and that order's
+ * lines.
  */
 export const readCommission = <E>(
-	reader: ReportReader<E>,
-	request: CommissionRead,
-	first: ReadAnswer<CommissionRead>,
+	reader: Reader<E>,
 	period: PlainDate,
-	{ owner }: { readonly owner?: Id<'sys_user'> | null } = {}
+	{ owner, limit = 500 }: { readonly owner?: Id<'sys_user'> | null; readonly limit?: number } = {}
 ) =>
 	Effect.gen(function* () {
-		const limit = request.source_payments.limit;
+		const { query } = reader;
 		const [rules, profiles, users, warehouses, matched] = yield* Effect.all(
 			[
-				reportPages(
-					first.commission_rules,
-					(after) =>
-						Effect.map(
-							reader.query({ commission_rules: { ...request.commission_rules, after } }),
-							(page) => page.commission_rules
-						),
-					() =>
-						Effect.map(
-							reader.query({ commission_rules: request.commission_rules }),
-							(page) => page.commission_rules
-						)
+				readAllPages((after) =>
+					query.commission_rules({ name: 'default', limit, ...(after ? { after } : {}) })
 				),
-				reportPages(
-					first.user_profiles,
-					(after) =>
-						Effect.map(
-							reader.query({ user_profiles: { ...request.user_profiles, after } }),
-							(page) => page.user_profiles
-						),
-					() =>
-						Effect.map(
-							reader.query({ user_profiles: request.user_profiles }),
-							(page) => page.user_profiles
-						)
+				readAllPages((after) =>
+					query.user_profiles({
+						name: 'employees',
+						where: { kingdee_employee_id: { is_null: false } },
+						limit,
+						...(after ? { after } : {})
+					})
 				),
-				reportPages(
-					first.sys_user,
-					(after) =>
-						Effect.map(
-							reader.query({ sys_user: { ...request.sys_user, after } }),
-							(page) => page.sys_user
-						),
-					() => Effect.map(reader.query({ sys_user: request.sys_user }), (page) => page.sys_user)
+				readAllPages((after) =>
+					query.sys_user({ name: 'directory', limit, ...(after ? { after } : {}) })
 				),
-				reportPages(
-					first.warehouses,
-					(after) =>
-						Effect.map(
-							reader.query({ warehouses: { ...request.warehouses, after } }),
-							(page) => page.warehouses
-						),
-					() =>
-						Effect.map(reader.query({ warehouses: request.warehouses }), (page) => page.warehouses)
+				readAllPages((after) =>
+					query.warehouses({ name: 'row', limit, ...(after ? { after } : {}) })
 				),
-				reportPages(
-					first.source_payments,
-					(after) =>
-						Effect.map(
-							reader.query({ source_payments: { ...request.source_payments, after } }),
-							(page) => page.source_payments
-						),
-					() =>
-						Effect.map(
-							reader.query({ source_payments: request.source_payments }),
-							(page) => page.source_payments
-						)
+				readAllPages((after) =>
+					query.source_payments({
+						name: 'matched',
+						where: matchedIn(period),
+						limit,
+						...(after ? { after } : {})
+					})
 				)
 			],
-			{ concurrency: 5 }
+			{ concurrency: 'unbounded' }
 		);
 		const ids = [...new Set(matched.flatMap((payment) => payment.invoice ?? []))];
 		// an invoice's lines are read by the order its money is for, beside the invoice: what does not fit is left out
@@ -598,57 +513,39 @@ export const readCommission = <E>(
 		const [orders, invoices, payments, facts] = yield* Effect.all(
 			[
 				readNamed(owing, (batch, page) =>
-					Effect.map(
-						reader.query({
-							orders: {
-								where: { id: { in: batch } },
-								fields: [...reportFields, 'kingdee'] as const,
-								...reportLayers,
-								limit,
-								...page
-							}
-						}),
-						(answer) => answer.orders
-					)
+					query.orders({ name: 'commission', where: { id: { in: batch } }, limit, ...page })
 				),
 				readNamed(ids, (batch, page) =>
-					Effect.map(
-						reader.query({
-							transactions: {
-								where: issuedInvoices(batch),
-								fields: [...invoiceFields],
-								limit,
-								...page
-							}
-						}),
-						(answer) => answer.transactions
-					)
+					query.transactions({
+						name: 'commission',
+						where: { id: { in: batch }, kind: { eq: 'invoice' }, status: { eq: 'issued' } },
+						limit,
+						...page
+					})
 				),
 				readNamed(ids, (batch, page) =>
-					Effect.map(
-						reader.query({
-							source_payments: {
-								where: invoicePayments(batch),
-								fields: [...paymentFields],
-								limit,
-								...page
-							}
-						}),
-						(answer) => answer.source_payments
-					)
+					query.source_payments({
+						name: 'row',
+						where: {
+							active: { eq: true },
+							kind: { in: ['receipt', 'refund'] },
+							invoice: { in: batch }
+						},
+						limit,
+						...page
+					})
 				),
 				readNamed(owing, (batch, page) =>
-					Effect.map(
-						reader.query({
-							trade_lines: {
-								where: invoiceLines(batch),
-								fields: [...commissionFactFields],
-								limit,
-								...page
-							}
-						}),
-						(answer) => answer.trade_lines
-					)
+					query.trade_lines({
+						name: 'commission',
+						where: {
+							direction: { eq: 'sales' },
+							kind: { eq: 'invoice' },
+							order: { in: batch }
+						},
+						limit,
+						...page
+					})
 				)
 			],
 			{ concurrency: 4 }

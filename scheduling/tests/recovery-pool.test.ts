@@ -16,24 +16,22 @@ const address = '100 Market Street, Suite 101';
 const location = { lat: 40.7128, lng: -74.006 };
 
 const AppointmentPage = Schema.Struct({
-	appointments: Schema.Struct({
-		rows: Schema.Array(
-			Schema.Struct({
-				id: Schema.String,
-				provider: Schema.NullOr(Schema.String),
-				proposed_provider: Schema.NullOr(Schema.String),
-				attention: Schema.String
-			})
-		)
-	})
+	rows: Schema.Array(
+		Schema.Struct({
+			id: Schema.String,
+			provider: Schema.NullOr(Schema.String),
+			proposed_provider: Schema.NullOr(Schema.String),
+			attention: Schema.String
+		})
+	)
 });
 
 const appointmentRow = Effect.fnUntraced(function* (t: Kit, target: Id<'appointments'>) {
 	const admin = yield* t.as(t.admin);
 	const page = yield* Schema.decodeUnknownEffect(AppointmentPage)(
-		yield* admin.query({ appointments: { where: { id: { eq: target } }, limit: 1 } })
+		yield* admin.query.appointments({ name: 'row', where: { id: { eq: target } }, limit: 1 })
 	);
-	return present(page.appointments.rows[0]);
+	return present(page.rows[0]);
 });
 
 /** Book one appointment over `start`–`end`, held by `provider` or unassigned. */
@@ -44,29 +42,27 @@ const book = Effect.fnUntraced(function* (
 	provider: Id<'providers'> | null
 ) {
 	const ops = yield* t.as(t.member(['operations']));
-	const result = yield* ops.act({
-		'bookings.create': [
-			{
-				customer: CUSTOMER,
-				service: SERVICE,
-				address,
-				location,
-				preference: 'any',
-				repeat: 'once',
-				appointments: [
-					{
-						slot: { start: Instant.make(start), end: Instant.make(end) },
-						address,
-						location,
-						skill: 'hvac_service',
-						...(provider === null
-							? { attention: 'unassigned' as const }
-							: { provider, attention: 'none' as const })
-					}
-				]
-			}
-		]
-	});
+	const result = yield* ops.create.bookings([
+		{
+			customer: CUSTOMER,
+			service: SERVICE,
+			address,
+			location,
+			preference: 'any',
+			repeat: 'once',
+			appointments: [
+				{
+					slot: { start: Instant.make(start), end: Instant.make(end) },
+					address,
+					location,
+					skill: 'hvac_service',
+					...(provider === null
+						? { attention: 'unassigned' as const }
+						: { provider, attention: 'none' as const })
+				}
+			]
+		}
+	]);
 	if (result.kind !== 'committed') throw new Error(JSON.stringify(result));
 	return fixtureId(
 		'appointments',

@@ -43,28 +43,12 @@
 	let tasksView = $state<'timeline' | 'table' | 'board'>('timeline');
 
 	const tasksQuery = $derived(
-		ctx.query({
-			tasks: {
-				where: { project_id: { eq: record.id } },
-				fields: [
-					'task_code',
-					'wbs_path',
-					'title',
-					'kind',
-					'is_milestone',
-					'zone',
-					'trade_specialty',
-					'subcontractor_id',
-					'status',
-					'priority',
-					'progress_pct',
-					'schedule_range',
-					'bim_express_ids',
-					'last_updated_on'
-				],
-				order_by: { wbs_path: 'asc' },
-				limit: 2000
-			}
+		ctx.query.tasks({
+			name: 'programme',
+			where: { project_id: { eq: record.id } },
+			order_by: { wbs_path: 'asc' },
+			limit: 2000,
+			omit: ['project_id']
 		})
 	);
 
@@ -130,15 +114,7 @@
 	</div>
 {/snippet}
 
-{#snippet taskTitleCell({
-	row
-}: {
-	row: {
-		readonly title: string;
-		readonly is_milestone?: boolean | null;
-		readonly wbs_path?: string | null;
-	};
-})}
+{#snippet taskTitleCell({ row }: { row: RowOf<'tasks'> })}
 	<div class="flex min-w-0 items-center gap-1.5">
 		{#if row.is_milestone}
 			<Icon name="lucide:diamond" class="size-3 shrink-0 text-tone-warning-text" />
@@ -150,15 +126,7 @@
 	</div>
 {/snippet}
 
-{#snippet taskProgressCell({
-	row
-}: {
-	row: {
-		readonly progress_pct: string;
-		readonly status: string;
-		readonly is_milestone?: boolean | null;
-	};
-})}
+{#snippet taskProgressCell({ row }: { row: RowOf<'tasks'> })}
 	{@const pct = Math.round(toNumber(row.progress_pct))}
 	<div class="flex items-center justify-end gap-1.5 tabular-nums">
 		{#if !row.is_milestone}
@@ -241,7 +209,7 @@
 	<CustomView
 		{ctx}
 		model="tasks"
-		of={tasksQuery.current?.tasks.rows ?? []}
+		of={tasksQuery.current?.rows ?? []}
 		fields={['task_code', 'title', 'trade_specialty', 'zone', 'status', 'priority']}
 		key={`project:timeline:${record.id}`}
 		empty={false}

@@ -27,18 +27,22 @@ export default automation({
 	run: function* (input, ctx) {
 		const apollo = yield* apolloAccount(ctx);
 		if (apollo === null) return yield* ctx.refuse('errors.apollo_account');
-		const read = yield* ctx.query({
-			cohorts: {
-				where: { id: { eq: input.cohort } },
-				fields: ['apollo_sequence_id', 'revision'],
-				limit: 1
+		const read = yield* Effect.all(
+			{
+				cohorts: ctx.query.cohorts({
+					name: 'row',
+					where: { id: { eq: input.cohort } },
+					limit: 1
+				}),
+				cohort_members: ctx.query.cohort_members({
+					name: 'row',
+					where: { cohort: { eq: input.cohort } },
+					limit: COHORT_MEMBERS,
+					omit: ['projects_sent']
+				})
 			},
-			cohort_members: {
-				where: { cohort: { eq: input.cohort } },
-				fields: ['apollo_contact_id', 'step', 'replied', 'stopped', 'revision'],
-				limit: COHORT_MEMBERS
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const cohort = read.cohorts.rows[0];
 		if (cohort === undefined) return yield* ctx.refuse('errors.record_unavailable');
 		if (read.cohort_members.next !== null)
@@ -84,12 +88,12 @@ export default automation({
 						}
 					];
 		});
-		yield* ctx.act({
-			'cohort_members.update': updates,
-			'cohorts.update': [
+		yield* ctx.transaction([
+			...(updates.length > 0 ? [ctx.update.cohort_members(updates)] : []),
+			ctx.update.cohorts([
 				{ target: { id: cohort.id, revision: cohort.revision }, set: { synced_at: ctx.now } }
-			]
-		});
+			])
+		]);
 		yield* ctx.progress({ text: `${updates.length} leads updated` });
 	}
 });

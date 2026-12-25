@@ -21,6 +21,6 @@ export default policy({
 		},
 		sites: { read: true },
 		communication_logs: { create: {} },
-		sys_user: { outputs: { directory: {} } }
+		sys_user: { queries: { directory: {} } }
 	}
 });

@@ -38,23 +38,19 @@
 	let note = $state('');
 	const adjustment = use_act(ctx);
 	const saving = $derived(adjustment.pending);
-	const stints = ctx.query({
-		employment: {
-			where: { employee_id: { eq: employeeId } },
-			fields: ['effective_range', 'entity_id'],
-			limit: 1000,
-			entity_id: { fields: ['settings_code'] }
-		}
+	const stints = ctx.query.employment({
+		name: 'chain',
+		where: { employee_id: { eq: employeeId } },
+		omit: ['employee_id'],
+		limit: 1000
 	});
 	const laws = pageLaws(ctx, () => [
-		...new Set(
-			(stints.current?.employment.rows ?? []).flatMap((row) => row.entity_id?.settings_code ?? [])
-		)
+		...new Set((stints.current?.rows ?? []).flatMap((row) => row.entity_id?.settings_code ?? []))
 	]);
 	/** The law of the stint covering the date: its rows are the ones a balance can be adjusted on. */
 	const law = $derived.by(() => {
 		const day = String(date);
-		const stint = (stints.current?.employment.rows ?? []).find(
+		const stint = (stints.current?.rows ?? []).find(
 			(row) =>
 				String(row.effective_range.from) <= day &&
 				(row.effective_range.to == null || day <= String(row.effective_range.to))
@@ -99,24 +95,22 @@
 	function save() {
 		if (!valid || chosen === null || amount === null) return;
 		adjustment.run(
-			ctx.act({
-				'ledger_entry.create': [
-					{
-						balance_id: balanceId,
-						operation: amount < 0 ? 'DEDUCT' : 'ADD',
-						account,
-						code: chosen.slice(chosen.indexOf(':') + 1),
-						measure: account === 'claim' ? 'limit' : 'entitled',
-						amount: new Intl.NumberFormat('en', {
-							useGrouping: false,
-							maximumFractionDigits: 20
-						}).format(Math.abs(amount)),
-						unit,
-						effective_on: date,
-						note: note.trim()
-					}
-				]
-			}),
+			ctx.create.ledger_entry([
+				{
+					balance_id: balanceId,
+					operation: amount < 0 ? 'DEDUCT' : 'ADD',
+					account,
+					code: chosen.slice(chosen.indexOf(':') + 1),
+					measure: account === 'claim' ? 'limit' : 'entitled',
+					amount: new Intl.NumberFormat('en', {
+						useGrouping: false,
+						maximumFractionDigits: 20
+					}).format(Math.abs(amount)),
+					unit,
+					effective_on: date,
+					note: note.trim()
+				}
+			]),
 			{
 				saved: t('balance.adjusted'),
 				then: (outcome) => {

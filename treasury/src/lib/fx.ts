@@ -1115,54 +1115,8 @@ export function watch(deal: FxDealRow, view: ReturnType<typeof dealView>, today:
 	return out;
 }
 
-/** The read every hedging page shares: each deal to confirm or live, with its fixings and bank. */
-export const FX_DEAL_READ = {
-	fx_deal: {
-		where: { status: { in: ['draft', 'live'] } },
-		fields: [
-			'status',
-			'bank_reference',
-			'structure',
-			'pair',
-			'side',
-			'trade_date',
-			'notional_currency',
-			'notional',
-			'leveraged_notional',
-			'strike',
-			'knock_out',
-			'knock_out_type',
-			'knock_in',
-			'spot_reference',
-			'forward_reference',
-			'forward_reference_date',
-			'target',
-			'target_rule',
-			'dci_deposit_currency',
-			'dci_deposit_amount',
-			'dci_yield_pct',
-			'ended_on'
-		],
-		bank: { fields: ['code'] },
-		fixings: {
-			fields: [
-				'fixing_date',
-				'settlement_date',
-				'notional',
-				'leveraged_notional',
-				'strike',
-				'firm',
-				'condition',
-				'condition_side',
-				'condition_level',
-				'fixing_rate',
-				'outcome',
-				'settled_amount'
-			]
-		},
-		limit: 1000
-	}
-} as const;
+/** The deals every hedging page shares: each to confirm or live. */
+export const OPEN_DEALS = { where: { status: { in: ['draft', 'live'] } }, limit: 1000 } as const;
 const isCurrency = (code: string): code is Uppercase<string> => /^[A-Z]{3}$/.test(code);
 /**
  * The official rates deals in these currencies are valued with, newest first: today's rates are always in it and the
@@ -1171,7 +1125,6 @@ const isCurrency = (code: string): code is Uppercase<string> => /^[A-Z]{3}$/.tes
 export const fxRates = (currencies: readonly string[]) =>
 	({
 		where: { currency: { in: [...new Set(currencies)].filter(isCurrency) } },
-		fields: ['currency', 'rate_date', 'usd_per_unit'],
 		order_by: { rate_date: 'desc' },
 		limit: 10000
 	}) as const;

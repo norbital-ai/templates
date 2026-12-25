@@ -24,7 +24,7 @@ export default policy({
 	capabilities: { apps: ['attendance'], automations: ['kiosk_punch'] },
 	grants: {
 		employee_profile: {
-			outputs: {
+			queries: {
 				faces: {
 					where: {
 						face_enrollment_status: { eq: 'APPROVED' },
@@ -38,6 +38,6 @@ export default policy({
 				}
 			}
 		},
-		entity: { outputs: { kiosk: { where: { confidential: { eq: false } } } } }
+		entity: { queries: { kiosk: { where: { confidential: { eq: false } } } } }
 	}
 });

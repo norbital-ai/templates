@@ -20,9 +20,9 @@ export default automation({
 			ctx
 		);
 		if (updates.length > 0)
-			yield* ctx.act({
-				'appointments.update': updates,
-				...(notices.length > 0 ? { 'customer_notices.create': notices } : {})
-			});
+			yield* ctx.transaction([
+				ctx.update.appointments(updates),
+				...(notices.length > 0 ? [ctx.create.customer_notices(notices)] : [])
+			]);
 	}
 });

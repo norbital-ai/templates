@@ -1,12 +1,7 @@
 import { BigDecimal, Duration, Effect } from 'effect';
 import type { AutomationCtx, Id, PlainDate, WriteCtx } from '@norbital-ai/fuselage';
 import { project, type OpenLine } from './projection.js';
-import {
-	openLinesRead,
-	stockAvailabilityRead,
-	stockParts,
-	type ProductParts
-} from './stock-availability.js';
+import { openLinesRead, stockParts, stockReads, type ProductParts } from './stock-availability.js';
 import { DEFAULT_STOCK_FRESH_MINUTES, formatQty } from './quantities.js';
 import { displayUnit, qtyToDisplay } from './unit-display.js';
 
@@ -31,19 +26,8 @@ export type Reserving = {
 
 const ZERO = BigDecimal.fromBigInt(0n);
 /** The stock, approved open lines and Kingdee-only orders of some products. */
-const stockOf = (products: readonly Id<'products'>[]) =>
-	({
-		...stockAvailabilityRead,
-		products: { ...stockAvailabilityRead.products, where: { id: { in: products } } },
-		stock_snapshots: {
-			...stockAvailabilityRead.stock_snapshots,
-			where: { product: { in: products } }
-		},
-		order_lines: {
-			...stockAvailabilityRead.order_lines,
-			where: { ...stockAvailabilityRead.order_lines.where, product: { in: products } }
-		}
-	}) as const;
+const stockOf = (ctx: Pick<ReserveCtx, 'query'>, products: readonly Id<'products'>[]) =>
+	Effect.all(stockReads(ctx, products), { concurrency: 'unbounded' });
 
 /**
  * What a write may not do to stock: reserve goods that are not Available in the region its order ships from.
@@ -70,7 +54,7 @@ export const checkReserve = Effect.fnUntraced(function* (
 			field: 'reserved'
 		});
 
-	const answer = yield* ctx.query(stockOf([...new Set(holding.map((row) => row.product))]));
+	const answer = yield* stockOf(ctx, [...new Set(holding.map((row) => row.product))]);
 	const { products, regionOf, regionLabel } = stockParts(answer);
 	const fresh = Duration.toMillis(
 		Duration.minutes(
@@ -169,20 +153,18 @@ export const reservedGone = Effect.fnUntraced(function* (
 		{ readonly orders: readonly Id<'orders'>[] } | { readonly lines: readonly Id<'order_lines'>[] }
 ) {
 	const { where } = openLinesRead;
-	const { order_lines } = yield* ctx.query({
-		order_lines: {
-			...openLinesRead,
-			where:
-				'orders' in held
-					? { ...where, order: { is: { ...where.order.is, id: { in: held.orders } } } }
-					: { ...where, id: { in: held.lines } }
-		}
+	const order_lines = yield* ctx.query.order_lines({
+		...openLinesRead,
+		where:
+			'orders' in held
+				? { ...where, order: { is: { ...where.order.is, id: { in: held.orders } } } }
+				: { ...where, id: { in: held.lines } }
 	});
 	const holding = order_lines.rows.filter((row) =>
 		BigDecimal.isPositive(BigDecimal.fromStringUnsafe(row.reserved))
 	);
 	if (holding.length === 0) return;
-	const answer = yield* ctx.query(stockOf([...new Set(holding.map((row) => row.product))]));
+	const answer = yield* stockOf(ctx, [...new Set(holding.map((row) => row.product))]);
 	const ids = new Set<string>('orders' in held ? held.orders : held.lines);
 	const approved = stockParts(answer);
 	const { products, regionOf, regionLabel } = stockParts(answer, {

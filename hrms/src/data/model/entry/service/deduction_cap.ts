@@ -17,7 +17,7 @@ import { lawsFor } from '../../jurisdiction/service/registration_context.js';
 /**
  * The first input of a write that takes its month past its jurisdiction's deduction cap (`law.deduction_cap`), decided
  * by `firstBreach` on the stints' terms and the months' loan instalments and ad hoc deductions as the act leaves them
- * (`as_of: 'act'`), each of `rows` (this write's `collection` rows, with their ids) counted once, as proposed. Four
+ * (`as_of: 'write'`), each of `rows` (this write's `collection` rows, with their ids) counted once, as proposed. Four
  * reads: the rows' laws (two), then the stints, their terms and the months' inputs, then the instalments' loans.
  */
 export const capBreach = Effect.fnUntraced(function* (
@@ -48,35 +48,36 @@ export const capBreach = Effect.fnUntraced(function* (
 	};
 	const stints = idsOf('employment', new Set(proposed.map(({ input }) => input.employment_id)));
 	// what the act leaves: a stint ended, terms agreed or instalments replaced in the same write count as written
-	const held = yield* queryRows(read, {
-		employment: {
+	const held = yield* queryRows({
+		employment: read.employment({
+			name: 'kiosk',
 			where: { id: { in: stints } },
-			fields: ['id', 'effective_range'],
 			limit: 10000,
-			as_of: 'act'
-		},
-		contract_terms: {
+			as_of: 'write'
+		}),
+		contract_terms: read.contract_terms({
+			name: 'row',
 			where: { employment_id: { in: stints } },
-			fields: ['employment_id', 'effective_from', 'rate', 'clears'],
 			limit: 10000,
-			as_of: 'act'
-		},
-		loan_catalog_entry_repayment: {
+			as_of: 'write'
+		}),
+		loan_catalog_entry_repayment: read.loan_catalog_entry_repayment({
+			name: 'row',
 			where: { employment_id: { in: stints }, paid_on: window },
-			fields: ['id', 'employment_id', 'loan_id', 'amount', 'paid_on'],
 			limit: 10000,
-			as_of: 'act'
-		},
-		adhoc_catalog_entry: {
+			as_of: 'write'
+		}),
+		adhoc_catalog_entry: read.adhoc_catalog_entry({
+			name: 'row',
 			where: { employment_id: { in: stints }, incurred_on: window },
-			fields: ['id', 'employment_id', 'catalog_code', 'quantity', 'incurred_on'],
 			limit: 10000,
-			as_of: 'act'
-		}
+			as_of: 'write'
+		})
 	});
-	// an act's read names no layers: each instalment's code is its loan's, as the act leaves the loan
-	const { loan_catalog_entry: loans } = yield* queryRows(read, {
-		loan_catalog_entry: {
+	// an act's read joins nothing: each instalment's code is its loan's, as the act leaves the loan
+	const { loan_catalog_entry: loans } = yield* queryRows({
+		loan_catalog_entry: read.loan_catalog_entry({
+			name: 'row',
 			where: {
 				id: {
 					in: idsOf(
@@ -85,10 +86,9 @@ export const capBreach = Effect.fnUntraced(function* (
 					)
 				}
 			},
-			fields: ['id', 'catalog_code'],
 			limit: 10000,
-			as_of: 'act'
-		}
+			as_of: 'write'
+		})
 	});
 	const codeOf = new Map(loans.map((loan) => [String(loan.id), loan.catalog_code]));
 	// the act's read holds the proposed rows too: they count as proposed, not again

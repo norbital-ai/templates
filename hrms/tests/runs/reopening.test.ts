@@ -26,7 +26,6 @@ import {
 	packTerms,
 	projection,
 	refusal,
-	storedQuery,
 	syncAll,
 	uuid,
 	withSecond,
@@ -183,19 +182,22 @@ const hashed = (duty: 'LEVY' | 'FILE', of: string) => occurrenceKey(['ZX', duty,
 const owed = (month: string) => [`LEVY:${month} OPEN`, `REMIT:${ENTITY}:${month} OPEN`];
 const live = (rows: typeof seed = seed, now = NOW) => workspace({ seed: rows, now });
 
-const all = { limit: 1000 } as const;
+const all = { name: 'row', limit: 1000 } as const;
 /** What a close leaves behind, without the ids and counters that no two databases share. */
 const standing = (t: Kit) =>
 	Effect.gen(function* () {
-		const got = yield* storedQuery(t, {
-			payroll_run: all,
-			payslip: all,
-			obligation: all,
-			leave_catalog_entry: all,
-			claim_catalog_entry: all,
-			adhoc_catalog_entry: all,
-			loan_catalog_entry_repayment: all
-		});
+		const got = yield* Effect.all(
+			{
+				payroll_run: t.stored_query.payroll_run(all),
+				payslip: t.stored_query.payslip(all),
+				obligation: t.stored_query.obligation(all),
+				leave_catalog_entry: t.stored_query.leave_catalog_entry(all),
+				claim_catalog_entry: t.stored_query.claim_catalog_entry(all),
+				adhoc_catalog_entry: t.stored_query.adhoc_catalog_entry(all),
+				loan_catalog_entry_repayment: t.stored_query.loan_catalog_entry_repayment(all)
+			},
+			{ concurrency: 'unbounded' }
+		);
 		const periods = new Map<string, string>(
 			got.payroll_run.rows.map(({ id, period, kind }) => [id, `${kind} ${period}`])
 		);
@@ -232,32 +234,30 @@ const standing = (t: Kit) =>
 		};
 	});
 const tasks = (t: Kit, like: string) =>
-	storedQuery(t, { obligation: { ...all, where: { occurrence_key: { like } } } }).pipe(
-		Effect.map(({ obligation }) => obligation.rows)
-	);
+	t.stored_query
+		.obligation({ ...all, where: { occurrence_key: { like } } })
+		.pipe(Effect.map((obligation) => obligation.rows));
 const ticked = (t: Kit, like: string, set: JsonObject = { state: 'FULFILLED' }) =>
 	Effect.gen(function* () {
 		const [task] = yield* tasks(t, like);
 		assert.ok(task !== undefined, like);
-		yield* (yield* t.as(t.admin)).act({
-			'obligation.update': [{ target: yield* current(t, 'obligation', task.id), set }]
-		});
+		yield* (yield* t.as(t.admin)).update.obligation([
+			{ target: yield* current(t.stored_query.obligation, task.id), set }
+		]);
 		yield* settled(t);
 	});
 /** A bonus of 300 dated on a day, once the drafts have it; answers its id. */
 const bonus = (t: Kit, on: string) =>
 	Effect.gen(function* () {
-		const { records } = yield* (yield* t.as(t.admin)).act({
-			'adhoc_catalog_entry.create': [
-				{
-					employment_id: STINT,
-					catalog_code: 'BONUS',
-					description: 'Bonus',
-					quantity: '300',
-					incurred_on: PlainDate.unsafe(on)
-				}
-			]
-		});
+		const { records } = yield* (yield* t.as(t.admin)).create.adhoc_catalog_entry([
+			{
+				employment_id: STINT,
+				catalog_code: 'BONUS',
+				description: 'Bonus',
+				quantity: '300',
+				incurred_on: PlainDate.unsafe(on)
+			}
+		]);
 		yield* settled(t);
 		return idOf('adhoc_catalog_entry', String(records[0]?.id));
 	});
@@ -332,11 +332,11 @@ describe('a closed run is reopened', () => {
 			const before = yield* standing(t);
 			const march = yield* pay(t, '2026-03');
 			assert.equal((yield* tasks(t, `recovery:${STINT}:2026-03`)).length, 1);
-			const target = yield* current(t, 'payroll_run', march.id);
-			yield* admin.act({ 'payroll_run.update': [{ target, set: { state: 'PREPARING' } }] });
-			yield* admin.act({
-				'payroll_run.delete': [{ target: yield* current(t, 'payroll_run', march.id) }]
-			});
+			const target = yield* current(t.stored_query.payroll_run, march.id);
+			yield* admin.update.payroll_run([{ target, set: { state: 'PREPARING' } }]);
+			yield* admin.delete.payroll_run([
+				{ target: yield* current(t.stored_query.payroll_run, march.id) }
+			]);
 			yield* settled(t);
 			assert.deepEqual(yield* standing(t), {
 				...before,
@@ -357,9 +357,9 @@ describe('a closed run is reopened', () => {
 				text: 'UPDATE adhoc_catalog_entry SET payroll_run_id = $1 WHERE id = $2',
 				params: [march.id, moved]
 			});
-			const shown = storedQuery(t, {
-				adhoc_catalog_entry: { where: { id: { eq: moved } }, limit: 1 }
-			}).pipe(Effect.map((got) => got.adhoc_catalog_entry.rows[0]?.payroll_run_id));
+			const shown = t.stored_query
+				.adhoc_catalog_entry({ name: 'row', where: { id: { eq: moved } }, limit: 1 })
+				.pipe(Effect.map((got) => got.rows[0]?.payroll_run_id));
 			assert.equal(yield* shown, march.id);
 			yield* closed(t, march);
 			assert.equal(yield* shown, null);
@@ -411,15 +411,15 @@ describe('a closed run is reopened', () => {
 			yield* pay(t, '2026-02');
 			const entry = yield* bonus(t, '2026-02-10');
 			const named = Effect.gen(function* () {
-				const adhoc = [yield* current(t, 'adhoc_catalog_entry', entry)];
-				return yield* (yield* t.as(t.admin)).act({
-					'payroll_run.create': [{ entity_id: ENTITY, period: '2026-02', kind: 'OFF_CYCLE', adhoc }]
-				});
+				const adhoc = [yield* current(t.stored_query.adhoc_catalog_entry, entry)];
+				return yield* (yield* t.as(t.admin)).create.payroll_run([
+					{ entity_id: ENTITY, period: '2026-02', kind: 'OFF_CYCLE', adhoc }
+				]);
 			});
 			const off = { id: idOf('payroll_run', String((yield* named).records[0]?.id)) };
-			const held = storedQuery(t, {
-				adhoc_catalog_entry: { where: { id: { eq: entry } }, limit: 1 }
-			}).pipe(Effect.map((got) => got.adhoc_catalog_entry.rows[0]?.payroll_run_id));
+			const held = t.stored_query
+				.adhoc_catalog_entry({ name: 'row', where: { id: { eq: entry } }, limit: 1 })
+				.pipe(Effect.map((got) => got.rows[0]?.payroll_run_id));
 			yield* closed(t, off);
 			yield* reopened(t, off);
 			assert.equal(yield* held, off.id);
@@ -476,31 +476,28 @@ describe('a closed run stays closed', () => {
 			const march = yield* pay(t, '2026-03');
 			const stood = yield* standing(t);
 			const ask = Effect.fn(function* (state: 'PREPARING' | 'CLOSED') {
-				const target = yield* current(t, 'payroll_run', march.id);
-				const asked = yield* controller.act({
-					'payroll_run.update': [{ target, set: { state } }]
-				});
+				const target = yield* current(t.stored_query.payroll_run, march.id);
+				const asked = yield* controller.update.payroll_run([{ target, set: { state } }]);
 				assert.ok(asked.kind === 'pending_approval');
 				return asked.request_id;
 			});
 			const first = yield* ask('PREPARING');
 			const april = yield* run(t, '2026-04');
 			const next = yield* slip(t, '2026-04');
-			const removed = chief.act({
-				'payroll_run.delete': [{ target: yield* current(t, 'payroll_run', march.id) }]
-			});
+			const removed = chief.delete.payroll_run([
+				{ target: yield* current(t.stored_query.payroll_run, march.id) }
+			]);
 			assert.equal(keyOf(yield* refusal(removed)), 'errors.payroll_run_waiting');
-			const { adhoc_catalog_entry: paid } = yield* storedQuery(t, {
-				adhoc_catalog_entry: { ...all, where: { payroll_run_id: { eq: march.id } } }
+			const paid = yield* t.stored_query.adhoc_catalog_entry({
+				...all,
+				where: { payroll_run_id: { eq: march.id } }
 			});
-			const unmarked = chief.act({
-				'payroll_run.update': [
-					{
-						target: yield* current(t, 'payroll_run', march.id),
-						set: { adhoc: { unlink: paid.rows } }
-					}
-				]
-			});
+			const unmarked = chief.update.payroll_run([
+				{
+					target: yield* current(t.stored_query.payroll_run, march.id),
+					set: { adhoc: { unlink: paid.rows } }
+				}
+			]);
 			assert.equal(keyOf(yield* refusal(unmarked)), 'errors.payroll_run_names');
 			// a change to a closed month has April worked out again, still on top of March as paid
 			yield* bonus(t, '2026-02-10');
@@ -596,15 +593,13 @@ describe('a closed run stays closed', () => {
 			const march = yield* pay(t, '2026-03');
 			const april = yield* run(t, '2026-04');
 			const [last, next] = [
-				yield* current(t, 'payroll_run', march.id),
-				yield* current(t, 'payroll_run', april.id)
+				yield* current(t.stored_query.payroll_run, march.id),
+				yield* current(t.stored_query.payroll_run, april.id)
 			];
-			const both = (yield* t.as(t.admin)).act({
-				'payroll_run.update': [
-					{ target: last, set: { state: 'PREPARING' } },
-					{ target: next, set: { state: 'CLOSED' } }
-				]
-			});
+			const both = (yield* t.as(t.admin)).update.payroll_run([
+				{ target: last, set: { state: 'PREPARING' } },
+				{ target: next, set: { state: 'CLOSED' } }
+			]);
 			assert.equal(keyOf(yield* refusal(both)), 'errors.payroll_run_close_or_reopen');
 		}).pipe(Effect.provide(live()))
 	);

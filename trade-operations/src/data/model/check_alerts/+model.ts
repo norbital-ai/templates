@@ -14,7 +14,7 @@ export default model('check_alerts', {
 		// the age limit it had passed when last told: a further one is told again. 0 for what has none
 		stage: { kind: 'text' }
 	},
-	outputs: { default: { fields: 'all' } },
+	queries: { default: { fields: 'all' } },
 	constraints: { one_per_subject: { unique: ['check', 'subject'], import_key: true } },
 	create: { fields: 'all' },
 	update: { fields: ['stage'] },

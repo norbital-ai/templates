@@ -21,6 +21,7 @@
 	import {
 		open_alerts,
 		open_routes,
+		open_stops,
 		route_color,
 		select_alert,
 		select_route,
@@ -46,13 +47,14 @@
 	let selection = $state<BoardSelection | null>(null);
 
 	const routesRead = $derived(open_routes(ctx));
+	const stopsRead = $derived(open_stops(ctx));
 	const queueRead = $derived(unrouted_stops(ctx));
 	const alertsRead = $derived(open_alerts(ctx));
-	const routes = $derived(routesRead.current?.routes.rows ?? []);
-	const stops = $derived(routesRead.current?.deliveries.rows ?? []);
-	const queue = $derived(queueRead.current?.deliveries.rows ?? []);
-	const queued = $derived(queueRead.current?.deliveries.total ?? 0);
-	const alerts = $derived(alertsRead.current?.fleet_alerts.rows ?? []);
+	const routes = $derived(routesRead.current?.rows ?? []);
+	const stops = $derived(stopsRead.current?.rows ?? []);
+	const queue = $derived(queueRead.current?.rows ?? []);
+	const queued = $derived(queueRead.current?.total ?? 0);
+	const alerts = $derived(alertsRead.current?.rows ?? []);
 
 	// the stop being added: where the map was clicked, and its address once looked up
 	let placed = $state<Point | null>(null);
@@ -106,7 +108,7 @@
 			if (selection !== null && selection.route_id !== route.id) return [];
 			const left = stops.filter(
 				(stop) =>
-					stop.route_id === route.id && ['pending', 'en_route', 'arrived'].includes(stop.status)
+					stop.route_id?.id === route.id && ['pending', 'en_route', 'arrived'].includes(stop.status)
 			);
 			const from =
 				(route.status === 'planned' ? null : route.vehicle_id?.last_location) ??
@@ -198,13 +200,9 @@
 {/snippet}
 
 {#snippet map()}
-	{#if routesRead.error}
-		<EmptyState
-			variant="inset"
-			tone="danger"
-			title={t('board.load_error')}
-			hint={routesRead.error.message}
-		/>
+	{@const failed = routesRead.error ?? stopsRead.error}
+	{#if failed}
+		<EmptyState variant="inset" tone="danger" title={t('board.load_error')} hint={failed.message} />
 	{:else}
 		<Map
 			{ctx}
@@ -276,7 +274,7 @@
 			{routes}
 			{stops}
 			{alerts}
-			alertCount={alertsRead.current?.fleet_alerts.total ?? 0}
+			alertCount={alertsRead.current?.total ?? 0}
 			bind:tab={liveTab}
 			bind:selection
 		/>

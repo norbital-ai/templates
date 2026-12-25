@@ -51,29 +51,25 @@
 	);
 	// the papers name prices, so whoever reads no prices sees what became of a line without the day
 	const dated = $derived(ctx.catalog?.transactions?.fields?.items !== undefined);
-	const orders = $derived([
-		...new Set(read.current?.order_lines.rows.flatMap(({ order }) => order?.id ?? []))
-	]);
+	const orders = $derived([...new Set(read.current?.rows.flatMap(({ order }) => order?.id ?? []))]);
 	const moved = $derived.by(() => {
 		if (!dated || orders.length === 0) return null;
-		// fuselage-check:allow page-read-waterfall -- the papers are of the orders the day's lines name, under the reader's own grants: the lines' output carries none
-		return ctx.query({
-			transactions: {
-				where: {
-					kind: { eq: 'delivery' },
-					status: { eq: 'issued' },
-					order: { in: orders }
-				},
-				fields: ['items', 'issued_on'],
-				order_by: { issued_on: 'desc' },
-				// fuselage-check:allow page-read-limit -- every delivery of the day's orders: a line's last move is the newest paper that carries it
-				limit: 1000
-			}
+		// fuselage-check:allow page-read-waterfall -- the papers are of the orders the day's lines name, under the reader's own grants: the lines' query carries none
+		return ctx.query.transactions({
+			name: 'row',
+			where: {
+				kind: { eq: 'delivery' },
+				status: { eq: 'issued' },
+				order: { in: orders }
+			},
+			order_by: { issued_on: 'desc' },
+			// fuselage-check:allow page-read-limit -- every delivery of the day's orders: a line's last move is the newest paper that carries it
+			limit: 1000
 		});
 	});
-	// fuselage-check:allow page-read-waterfall -- the totals are of the orders the day's lines name, under the reader's own grants: the lines' output carries none
+	// fuselage-check:allow page-read-waterfall -- the totals are of the orders the day's lines name, under the reader's own grants: the lines' query carries none
 	const totals = $derived(orderTotalsFor(ctx, orders));
-	const totalOf = $derived(new Map(totals?.current?.orders.rows.map((order) => [order.id, order])));
+	const totalOf = $derived(new Map(totals?.current?.rows.map((order) => [order.id, order])));
 	const tones = {
 		fulfilled: 'success',
 		part: 'destructive',
@@ -82,8 +78,8 @@
 	} as const;
 	const rows = $derived.by(() => {
 		if (!read.current || !sums.current || (moved && !moved.current)) return null;
-		const movedOn = lastMovedOn(moved?.current?.transactions.rows ?? []);
-		const lines = read.current.order_lines.rows;
+		const movedOn = lastMovedOn(moved?.current?.rows ?? []);
+		const lines = read.current.rows;
 		const own = lines.flatMap((line) => {
 			const { group, order, unit } = line;
 			if (!order) return [];
@@ -110,7 +106,7 @@
 		// of the orders the reader may not open, one row each way: how many, of how much, and what came of them
 		const others = [
 			...Map.groupBy(
-				pastOthersOf(sums.current.order_lines.rows, lines, day.today),
+				pastOthersOf(sums.current.rows, lines, day.today),
 				({ direction, unit }) => `${direction}:${unit}`
 			).values()
 		].flatMap((alike) => {

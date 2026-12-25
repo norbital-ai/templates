@@ -36,7 +36,10 @@ export default model('cohorts', {
 		sent: { locked: { status: { ne: 'draft' } }, except: ['name', 'status', 'synced_at'] }
 	},
 	indexes: { find: { text: ['name'] } },
-	outputs: { default: { fields: 'all', sequence: { fields: ['name', 'steps'] } } },
+	queries: {
+		default: { fields: 'all', sequence: { fields: ['name', 'steps'] } },
+		row: { fields: 'all' }
+	},
 	create: { fields: ['name', 'sequence', 'apollo_sequence_id'] },
 	update: {
 		fields: { exclude: ['launched_at', 'done_at'] },
@@ -47,12 +50,11 @@ export default model('cohorts', {
 			);
 			const sets = changes.map(({ set }) => set);
 			if (done.length === 0) return sets;
-			const members = (yield* ctx.query({
-				cohort_members: {
-					where: { cohort: { in: done }, active: { eq: true } },
-					fields: ['revision']
-				}
-			})).cohort_members.rows;
+			const members = (yield* ctx.query.cohort_members({
+				name: 'row',
+				where: { cohort: { in: done }, active: { eq: true } },
+				omit: ['projects_sent']
+			})).rows;
 			return {
 				sets,
 				with: {

@@ -57,11 +57,9 @@ type WorkspaceKingdeeSummary =
 	  };
 
 export const kingdeeIntegrationRead = {
-	sys_integration: {
-		where: { integration: { eq: 'kingdee' } },
-		// Strict read. An oversized result must fail instead of reporting partial health.
-		fields: ['name', 'active', 'status', 'configuration']
-	}
+	name: 'default',
+	// Strict read. An oversized result must fail instead of reporting partial health.
+	where: { integration: { eq: 'kingdee' } }
 } as const;
 
 export function kingdeeStatusDetail(instance: Pick<KingdeeInstance, 'status'>): string | null {

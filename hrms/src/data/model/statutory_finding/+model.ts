@@ -54,7 +54,12 @@ export default model('statutory_finding', {
 		confirmed_finding: { locked: { status: { eq: 'CONFIRMED' } }, except: ['status', 'notes'] },
 		decided_finding: { locked: { status: { eq: 'REJECTED' } } }
 	},
-	outputs: { default: { fields: 'all', law_changes: { fields: 'all' } } },
+	queries: {
+		default: { fields: 'all', law_changes: { fields: 'all' } },
+		row: { fields: 'all' },
+		// which findings a law stands on, and whose law
+		standing: { fields: ['jurisdiction_code', 'status'] }
+	},
 	create: {
 		fields: [
 			'jurisdiction_code',
@@ -124,23 +129,27 @@ export default model('statutory_finding', {
 			}
 			if (ctx.actor.kind !== 'member')
 				return yield* ctx.refuse('errors.statutory_finding_person_verifies');
-			const got = yield* ctx.query({
-				jurisdiction_change: {
-					where: { finding_id: { in: confirming.map(({ before }) => before.id) } },
-					fields: ['finding_id'],
-					limit: 10000
+			const got = yield* Effect.all(
+				{
+					jurisdiction_change: ctx.query.jurisdiction_change({
+						name: 'row',
+						omit: ['law'],
+						where: { finding_id: { in: confirming.map(({ before }) => before.id) } },
+						limit: 10000
+					}),
+					statutory_source: ctx.query.statutory_source({
+						name: 'default',
+						where: {
+							status: { eq: 'ACTIVE' },
+							jurisdiction_code: {
+								in: [...new Set(confirming.map(({ after }) => after.jurisdiction_code))]
+							}
+						},
+						limit: 10000
+					})
 				},
-				statutory_source: {
-					where: {
-						status: { eq: 'ACTIVE' },
-						jurisdiction_code: {
-							in: [...new Set(confirming.map(({ after }) => after.jurisdiction_code))]
-						}
-					},
-					fields: ['jurisdiction_code', 'url'],
-					limit: 10000
-				}
-			});
+				{ concurrency: 'unbounded' }
+			);
 			for (const [index, { before, set, after: row }] of changes.entries()) {
 				if (set.status !== 'CONFIRMED') continue;
 				if (row.fit === 'STRUCTURAL')
@@ -163,12 +172,13 @@ export default model('statutory_finding', {
 		effect: function* (changes, ctx) {
 			const moved = changes.filter(decided);
 			if (moved.length === 0) return;
-			const { jurisdiction_change: rows = [] } = yield* queryRows(ctx.query, {
-				jurisdiction_change: {
+			const { jurisdiction_change: rows } = yield* queryRows({
+				jurisdiction_change: ctx.query.jurisdiction_change({
+					name: 'row',
 					where: { finding_id: { in: moved.map(({ before }) => before.id) } },
-					fields: ['effective_from'],
+					omit: ['law'],
 					limit: 10000
-				}
+				})
 			});
 			if (rows.some((row) => row.effective_from <= ctx.today)) {
 				yield* ctx.schedule('ledger', {}, { key: 'ledger' });

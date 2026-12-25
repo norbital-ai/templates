@@ -12,7 +12,7 @@ export default policy({
 		holding: { crud: true },
 		/** Reports are what the agent saw on a day: read and delete them, never edit them. */
 		report: { read: true, delete: {} },
-		portfolio_settings: { crud: true, outputs: { default: {}, currency: {} } },
+		portfolio_settings: { crud: true, queries: { default: {}, currency: {} } },
 		sys_integration: { read: true },
 		sys_envoy: { read: true },
 		sys_envoy_channel: { read: true },

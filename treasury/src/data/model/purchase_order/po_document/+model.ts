@@ -26,8 +26,9 @@ export default model('po_document', {
 		read_note: { kind: 'text', optional: true },
 		printed: PRINTED
 	},
-	outputs: {
-		default: { fields: 'all', po: { fields: ['po_number'] } }
+	queries: {
+		default: { fields: 'all', po: { fields: ['po_number'] } },
+		row: { fields: 'all' }
 	},
 	create: {
 		fields: ['po', 'kind', 'file'],

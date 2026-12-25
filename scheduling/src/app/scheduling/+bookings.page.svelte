@@ -31,40 +31,43 @@
 
 	const dismiss = (ids: readonly Id<'booking_requests'>[]) =>
 		Effect.gen(function* () {
-			const { booking_requests } = yield* ctx.query({
-				booking_requests: { where: { id: { in: ids } }, fields: ['revision'], limit: ids.length }
+			const booking_requests = yield* ctx.query.booking_requests({
+				name: 'row',
+				where: { id: { in: ids } },
+				limit: ids.length
 			});
-			return yield* ctx.act({
-				'booking_requests.update': booking_requests.rows.map((target) => ({
+			return yield* ctx.update.booking_requests(
+				booking_requests.rows.map((target) => ({
 					target,
 					set: { status: 'closed' as const }
 				}))
-			});
+			);
 		});
 
 	/** Opens the booking composer on the request's customer, service and address; booking there settles it. */
 	const bookAnotherTime = (id: Id<'booking_requests'>) =>
 		Effect.gen(function* () {
-			const request = (yield* ctx.query({
-				booking_requests: {
-					where: { id: { eq: id } },
-					fields: ['phone', 'service', 'address', 'repeat', 'notes', 'availability'],
-					limit: 1
-				}
-			})).booking_requests.rows[0];
+			const request = (yield* ctx.query.booking_requests({
+				name: 'row',
+				where: { id: { eq: id } },
+				limit: 1
+			})).rows[0];
 			if (request === undefined) return;
-			const { customers, availability_requests } = yield* ctx.query({
-				customers: {
-					where: { phone: { eq: request.phone } },
-					fields: ['address', 'location'],
-					limit: 1
+			const { customers, availability_requests } = yield* Effect.all(
+				{
+					customers: ctx.query.customers({
+						name: 'default',
+						where: { phone: { eq: request.phone } },
+						limit: 1
+					}),
+					availability_requests: ctx.query.availability_requests({
+						name: 'row',
+						where: { id: { in: request.availability === null ? [] : [request.availability] } },
+						limit: 1
+					})
 				},
-				availability_requests: {
-					where: { id: { in: request.availability === null ? [] : [request.availability] } },
-					fields: ['location'],
-					limit: 1
-				}
-			});
+				{ concurrency: 'unbounded' }
+			);
 			const customer = customers.rows[0];
 			open_record('bookings', 'new', {
 				values: {
@@ -112,10 +115,12 @@
 			: [])
 	]);
 
-	const waiting = ctx.query({
-		booking_requests: { where: { status: { eq: 'follow_up' } }, aggregate: { count: true } }
+	const waiting = ctx.query.booking_requests({
+		name: 'default',
+		where: { status: { eq: 'follow_up' } },
+		aggregate: { count: true }
 	});
-	const waitingCount = $derived(waiting.current?.booking_requests.count ?? 0);
+	const waitingCount = $derived(waiting.current?.count ?? 0);
 </script>
 
 {#snippet all()}

@@ -42,16 +42,14 @@
 	);
 	const mine = $derived(
 		me
-			? ctx.query({
-					user_profiles: {
-						where: { user_id: { eq: me } },
-						fields: ['kingdee_employee_id', 'kingdee_department_id'],
-						limit: 1
-					}
+			? ctx.query.user_profiles({
+					name: 'row',
+					where: { user_id: { eq: me } },
+					limit: 1
 				})
 			: null
 	);
-	const myProfile = $derived(mine?.current?.user_profiles.rows[0]);
+	const myProfile = $derived(mine?.current?.rows[0]);
 	// Kingdee takes an order only from an owner bound to its employee and department
 	const unbound = $derived(
 		Boolean(
@@ -65,15 +63,15 @@
 		else open_record('user_profiles', 'new', { values: { user_id: me } });
 	}
 	const kingdeeRead = $derived(
-		ctx.catalog?.sys_integration ? ctx.query(kingdeeIntegrationRead) : null
+		ctx.catalog?.sys_integration ? ctx.query.sys_integration(kingdeeIntegrationRead) : null
 	);
-	const kingdeeInstances = $derived(kingdeeRead?.current?.sys_integration.rows ?? null);
+	const kingdeeInstances = $derived(kingdeeRead?.current?.rows ?? null);
 	const kingdeeSummary = $derived(
 		kingdeeInstances === null ? null : workspaceKingdeeSummary(kingdeeInstances)
 	);
 	const orders = $derived(ctx.catalog?.orders);
-	// a narrower output (logistics) carries no commercial terms: drafts and sales are commercial work
-	const commercial = $derived(Boolean(orders && orders.output === undefined));
+	// a narrower query (logistics) carries no commercial terms: drafts and sales are commercial work
+	const commercial = $derived(Boolean(orders && orders.query === undefined));
 	const ages = $derived(Boolean(ctx.catalog?.account_entries));
 	const shown = $derived({
 		drafts: commercial,
@@ -102,23 +100,22 @@
 
 	const draft = { linked: { eq: false }, archived: { eq: false } } as const;
 	const drafts = $derived(
-		commercial ? ctx.query({ orders: { where: draft, fields: ['number'], limit: 1 } }) : null
+		commercial ? ctx.query.orders({ name: 'row', where: draft, limit: 1 }) : null
 	);
-	const output = $derived(orders?.output === 'logistics' ? { output: 'logistics' as const } : {});
 	// counted, not listed: a count reads no row
 	const followUp = $derived(
 		orders
-			? ctx.query({ orders: { ...output, where: followUpOrders, aggregate: { count: true } } })
+			? ctx.query.orders({ name: 'logistics', where: followUpOrders, aggregate: { count: true } })
 			: null
 	);
 	const failed = $derived(
 		orders
-			? ctx.query({ orders: { ...output, where: failedOrders, aggregate: { count: true } } })
+			? ctx.query.orders({ name: 'logistics', where: failedOrders, aggregate: { count: true } })
 			: null
 	);
 	const kingdeeCounts = $derived.by(() => {
-		const all = followUp?.current?.orders.count;
-		const gone = failed?.current?.orders.count;
+		const all = followUp?.current?.count;
+		const gone = failed?.current?.count;
 		return all === undefined || gone === undefined ? undefined : { all, failed: gone };
 	});
 
@@ -148,11 +145,11 @@
 		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('manager')
 	);
 	// what customers the viewer may see owe past its due date, on the receivables report's own figures
-	const owing = $derived(ages ? ctx.query(accountsRead('sales', day.today)) : null);
+	const owing = $derived(ages ? ctx.query.account_entries(accountsRead('sales', day.today)) : null);
 	const overdue = $derived(
 		owing?.current
 			? accountTotals(
-					agedAccounts(agedEntries(owing.current.account_entries.rows, day.today)).filter(
+					agedAccounts(agedEntries(owing.current.rows, day.today)).filter(
 						(account) => account.overdue !== null
 					),
 					['overdue']
@@ -162,21 +159,16 @@
 	// how many releases stand blocked or bypassed in Kingdee, counted per status in the read
 	const creditReleases = $derived(
 		ctx.catalog?.credit_releases
-			? ctx.query({
-					credit_releases: {
-						...(ctx.catalog.credit_releases.output === 'logistics'
-							? { output: 'logistics' as const }
-							: {}),
-						where: { source_status: { in: ['blocked', 'bypassed'] as const } },
-						aggregate: { by: ['source_status'] as const },
-						limit: 2
-					}
+			? ctx.query.credit_releases({
+					name: 'released',
+					where: { source_status: { in: ['blocked', 'bypassed'] as const } },
+					aggregate: { by: ['source_status'] as const },
+					limit: 2
 				})
 			: null
 	);
 	const releasesIn = (status: 'blocked' | 'bypassed') =>
-		creditReleases?.current?.credit_releases.rows.find((row) => row.key.source_status === status)
-			?.count ?? 0;
+		creditReleases?.current?.rows.find((row) => row.key.source_status === status)?.count ?? 0;
 	const blockedReleases = $derived(releasesIn('blocked'));
 	const bypassedReleases = $derived(releasesIn('bypassed'));
 	const creditHeadline = $derived(
@@ -357,7 +349,7 @@
 						title={ctx.t('dashboard.drafts')}
 						icon="lucide:file-pen"
 						selected={opened === 'drafts'}
-						{...counted(drafts?.current?.orders.total, drafts?.error)}
+						{...counted(drafts?.current?.total, drafts?.error)}
 					/>
 				{/if}
 				{#if shown.approvals}
@@ -402,7 +394,7 @@
 								amount: figures[0]?.value ?? null,
 								note: ctx.t('dashboard.customers_count', { count: accounts })
 							})) ?? null,
-							owing?.error ?? owing?.current?.account_entries.next
+							owing?.error ?? owing?.current?.next
 						)}
 						{...kingdeeTrouble ? { note: kingdeeTrouble, alert: true } : {}}
 					/>

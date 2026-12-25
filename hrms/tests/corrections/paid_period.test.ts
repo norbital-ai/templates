@@ -19,7 +19,7 @@ import {
 	run,
 	slip
 } from '../pay_kit.ts';
-import { ENTITY, lawWith, workspace, storedQuery, Company } from '../kit.ts';
+import { ENTITY, lawWith, workspace, Company } from '../kit.ts';
 
 const NOW = '2026-03-20T02:00:00.000Z';
 const OVERTIME_DAY = '2026-02-10';
@@ -47,26 +47,25 @@ describe('a closed month corrected at its source', () => {
 			const now = '2026-04-20T02:00:00.000Z';
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				yield* (yield* t.as(t.admin)).act({
-					'adhoc_catalog_entry.create': [
-						{
-							employment_id: EMPLOYMENT,
-							catalog_code: 'BONUS',
-							description: 'Paid by mistake',
-							quantity: '4000',
-							unit: 'MONEY',
-							incurred_on: PlainDate.make('2026-02-20')
-						}
-					]
-				});
+				yield* (yield* t.as(t.admin)).create.adhoc_catalog_entry([
+					{
+						employment_id: EMPLOYMENT,
+						catalog_code: 'BONUS',
+						description: 'Paid by mistake',
+						quantity: '4000',
+						unit: 'MONEY',
+						incurred_on: PlainDate.make('2026-02-20')
+					}
+				]);
 				yield* t.run_due();
 				yield* pay(t, '2026-02');
-				const { adhoc_catalog_entry } = yield* storedQuery(t, {
-					adhoc_catalog_entry: { limit: 10 }
+				const adhoc_catalog_entry = yield* t.stored_query.adhoc_catalog_entry({
+					name: 'row',
+					limit: 10
 				});
 				const [bonus] = adhoc_catalog_entry.rows;
 				assert.ok(bonus !== undefined);
-				yield* (yield* t.as(t.admin)).act({ 'adhoc_catalog_entry.delete': [{ target: bonus }] });
+				yield* (yield* t.as(t.admin)).delete.adhoc_catalog_entry([{ target: bonus }]);
 				const march = yield* run(t, '2026-03');
 				// taking the 4000 back at once is past the month's 50% deduction cap: the run cannot be closed, and HR
 				// spreads the correction by hand (owner, 2026-12-08)
@@ -74,8 +73,10 @@ describe('a closed month corrected at its source', () => {
 					String(yield* Effect.flip(closed(t, march))),
 					/monthly deduction cap exceeded/
 				);
-				const { payroll_run } = yield* storedQuery(t, {
-					payroll_run: { where: { period: { eq: '2026-03' } }, limit: 5 }
+				const payroll_run = yield* t.stored_query.payroll_run({
+					name: 'row',
+					where: { period: { eq: '2026-03' } },
+					limit: 5
 				});
 				assert.deepEqual(
 					payroll_run.rows.map((row) => row.state),
@@ -102,18 +103,16 @@ describe('a closed month corrected at its source', () => {
 			});
 			return Effect.gen(function* () {
 				const t = yield* Company;
-				yield* (yield* t.as(t.admin)).act({
-					'adhoc_catalog_entry.create': [
-						{
-							employment_id: EMPLOYMENT,
-							catalog_code: 'NOTICE_INDEMNITY',
-							description: 'Notice not served',
-							quantity: '5000',
-							unit: 'MONEY',
-							incurred_on: PlainDate.make('2026-03-20')
-						}
-					]
-				});
+				yield* (yield* t.as(t.admin)).create.adhoc_catalog_entry([
+					{
+						employment_id: EMPLOYMENT,
+						catalog_code: 'NOTICE_INDEMNITY',
+						description: 'Notice not served',
+						quantity: '5000',
+						unit: 'MONEY',
+						incurred_on: PlainDate.make('2026-03-20')
+					}
+				]);
 				yield* t.run_due();
 				yield* pay(t, '2026-03');
 				const march = yield* slip(t, '2026-03');

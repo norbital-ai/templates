@@ -43,15 +43,14 @@
 	const paid = $derived(
 		run === null || run.status === 'preparing'
 			? null
-			: ctx.query({
-					commission_statements: {
-						where: { run: { eq: run.id } },
-						aggregate: { by: ['currency'], sum: [...FIGURES, 'unresolved'] }
-					}
+			: ctx.query.commission_statements({
+					name: 'default',
+					where: { run: { eq: run.id } },
+					aggregate: { by: ['currency'], sum: [...FIGURES, 'unresolved'] }
 				})
 	);
 	const totals = $derived(
-		(paid?.current?.commission_statements.rows ?? []).map(({ key, sum }) => ({
+		(paid?.current?.rows ?? []).map(({ key, sum }) => ({
 			currency: key.currency,
 			earned: sum?.earned ?? '0',
 			adjustments: sum?.adjustments ?? '0',
@@ -103,7 +102,7 @@
 				cancel_label: ctx.t('component.cancel')
 			}).pipe(
 				Effect.map((agreed) => {
-					if (agreed) act.run(ctx.act({ 'commission_runs.update': [{ target, set }] }));
+					if (agreed) act.run(ctx.update.commission_runs([{ target, set }]));
 				})
 			)
 		);

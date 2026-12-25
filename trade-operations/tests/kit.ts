@@ -131,33 +131,29 @@ export const draft = Effect.fnUntraced(function* (
 ) {
 	const as = yield* t.as(t.admin);
 	const order = committed(
-		yield* as.act({
-			'orders.create': [
-				{
-					direction,
-					party: direction === 'sales' ? CUSTOMER : SUPPLIER,
-					currency: 'SGD',
-					payment_terms: NET30,
-					...(owner ? { owner } : {}),
-					...(warehouse ? { warehouse } : {}),
-					...(ordered_on ? { ordered_on: PlainDate.unsafe(ordered_on) } : {})
-				}
-			]
-		})
+		yield* as.create.orders([
+			{
+				direction,
+				party: direction === 'sales' ? CUSTOMER : SUPPLIER,
+				currency: 'SGD',
+				payment_terms: NET30,
+				...(owner ? { owner } : {}),
+				...(warehouse ? { warehouse } : {}),
+				...(ordered_on ? { ordered_on: PlainDate.unsafe(ordered_on) } : {})
+			}
+		])
 	).of('orders').id;
 	const line = committed(
-		yield* as.act({
-			'order_lines.create': [
-				{
-					order,
-					product: PRODUCT,
-					quantity: '10',
-					unit_price: '2',
-					discount_pct: '0',
-					tax_rate: '9'
-				}
-			]
-		})
+		yield* as.create.order_lines([
+			{
+				order,
+				product: PRODUCT,
+				quantity: '10',
+				unit_price: '2',
+				discount_pct: '0',
+				tax_rate: '9'
+			}
+		])
 	).of('order_lines').id;
 	return { order, line };
 });
@@ -169,27 +165,25 @@ export const bindKingdeeOwner = Effect.fnUntraced(function* (
 	department = '601'
 ) {
 	const as = yield* t.as(t.admin);
-	const { user_profiles } = yield* as.query({
-		user_profiles: { where: { user_id: { eq: user } }, fields: ['id'], limit: 1 }
+	const user_profiles = yield* as.query.user_profiles({
+		name: 'row',
+		where: { user_id: { eq: user } },
+		limit: 1
 	});
 	if (user_profiles.rows.length === 0)
 		committed(
-			yield* as.act({
-				'user_profiles.create': [
-					{
-						user_id: user,
-						kingdee_employee_id: employee,
-						kingdee_department_id: department
-					}
-				]
-			})
+			yield* as.create.user_profiles([
+				{
+					user_id: user,
+					kingdee_employee_id: employee,
+					kingdee_department_id: department
+				}
+			])
 		).of('user_profiles');
 });
 export const confirm = Effect.fnUntraced(function* (t: T, order: Id<'orders'>) {
 	const as = yield* t.as(t.admin);
 	return committed(
-		yield* as.act({
-			'orders.update': [{ target: yield* t.target('orders', order), set: { linked: true } }]
-		})
+		yield* as.update.orders([{ target: yield* t.target('orders', order), set: { linked: true } }])
 	).of('orders').id;
 });

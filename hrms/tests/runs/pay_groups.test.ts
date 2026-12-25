@@ -15,7 +15,6 @@ import {
 	pack,
 	uuid,
 	workspace,
-	storedQuery,
 	keyOf,
 	current,
 	packTerms,
@@ -70,16 +69,14 @@ const run = (t: Kit, group: Id<'pay_group'> | null, period: string) =>
 		.as(t.admin)
 		.pipe(
 			Effect.flatMap((caller) =>
-				caller.act({
-					'payroll_run.create': [
-						{
-							entity_id: ENTITY,
-							...(group === null ? {} : { pay_group_id: group }),
-							period,
-							kind: 'ON_CYCLE'
-						}
-					]
-				})
+				caller.create.payroll_run([
+					{
+						entity_id: ENTITY,
+						...(group === null ? {} : { pay_group_id: group }),
+						period,
+						kind: 'ON_CYCLE'
+					}
+				])
 			)
 		)
 		.pipe(Effect.andThen(settled(t)));
@@ -90,13 +87,15 @@ const pay = (t: Kit, group: Id<'pay_group'>, period: string) =>
 		yield* closed(t, yield* runOf(t, group, period));
 	});
 const runs = (t: Kit) =>
-	storedQuery(t, { payroll_run: { limit: 100 } }).pipe(
-		Effect.map((got) =>
-			[...got.payroll_run.rows].sort((a, b) =>
-				`${a.period} ${a.pay_group_id}`.localeCompare(`${b.period} ${b.pay_group_id}`)
+	t.stored_query
+		.payroll_run({ name: 'row', limit: 100 })
+		.pipe(
+			Effect.map((got) =>
+				[...got.rows].sort((a, b) =>
+					`${a.period} ${a.pay_group_id}`.localeCompare(`${b.period} ${b.pay_group_id}`)
+				)
 			)
-		)
-	);
+		);
 const runOf = (t: Kit, group: Id<'pay_group'>, period: string) =>
 	runs(t).pipe(
 		Effect.map((rows) => {
@@ -106,7 +105,7 @@ const runOf = (t: Kit, group: Id<'pay_group'>, period: string) =>
 		})
 	);
 const slips = (t: Kit) =>
-	storedQuery(t, { payslip: { limit: 100 } }).pipe(Effect.map((got) => got.payslip.rows));
+	t.stored_query.payslip({ name: 'row', limit: 100 }).pipe(Effect.map((got) => got.rows));
 /** The stints a group's run of a period pays. */
 const paidBy = (t: Kit, group: Id<'pay_group'>, period: string) =>
 	Effect.gen(function* () {
@@ -117,31 +116,35 @@ const paidBy = (t: Kit, group: Id<'pay_group'>, period: string) =>
 			.sort();
 	});
 const failures = (t: Kit) =>
-	storedQuery(t, { obligation: { limit: 500 } }).pipe(
-		Effect.map(({ obligation }) =>
-			obligation.rows.map((row) => row.title).filter((title) => /failed/i.test(title))
-		)
-	);
+	t.stored_query
+		.obligation({ name: 'row', limit: 500 })
+		.pipe(
+			Effect.map((obligation) =>
+				obligation.rows.map((row) => row.title).filter((title) => /failed/i.test(title))
+			)
+		);
 /** A change of terms from the first of a month: the group that pays the person, or none (their group taken away). */
 const moveTo = (t: Kit, from: string, group: Id<'pay_group'> | null) =>
 	t.as(t.admin).pipe(
 		Effect.flatMap((caller) =>
-			caller.act({
-				'contract_terms.create': [
-					{
-						employment_id: FIRST,
-						effective_from: PlainDate.unsafe(from),
-						...(group === null ? { clears: ['pay_group_id'] } : { pay_group_id: group })
-					}
-				]
-			})
+			caller.create.contract_terms([
+				{
+					employment_id: FIRST,
+					effective_from: PlainDate.unsafe(from),
+					...(group === null ? { clears: ['pay_group_id'] } : { pay_group_id: group })
+				}
+			])
 		)
 	);
 /** The terms rows dated a day. */
 const termsFrom = (t: Kit, from: string) =>
-	storedQuery(t, {
-		contract_terms: { where: { effective_from: { eq: PlainDate.unsafe(from) } }, limit: 10 }
-	}).pipe(Effect.map(({ contract_terms }) => contract_terms.rows));
+	t.stored_query
+		.contract_terms({
+			name: 'row',
+			where: { effective_from: { eq: PlainDate.unsafe(from) } },
+			limit: 10
+		})
+		.pipe(Effect.map((contract_terms) => contract_terms.rows));
 /** A stint given its last day. */
 const end = (t: Kit, stint: Id<'employment'>, to: string) => endStint(t, to, undefined, stint);
 
@@ -254,11 +257,13 @@ it.live(
 		return Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const filings = () =>
-				storedQuery(t, { obligation: { limit: 20 } }).pipe(
-					Effect.map(({ obligation }) =>
-						obligation.rows.filter((r) => r.title.startsWith('File contributions for '))
-					)
-				);
+				t.stored_query
+					.obligation({ name: 'row', limit: 20 })
+					.pipe(
+						Effect.map((obligation) =>
+							obligation.rows.filter((r) => r.title.startsWith('File contributions for '))
+						)
+					);
 			for (const period of ['2026-02', '2026-03']) {
 				const before = yield* filings();
 				let first: (typeof before)[number] | undefined;
@@ -332,22 +337,20 @@ describe('two schedules in one company', () => {
 			const t = yield* TestWorkspace;
 			yield* run(t, A, '2026-02');
 			const rescheduled = yield* Effect.result(
-				Effect.all([t.as(t.admin), current(t, 'pay_group', A)]).pipe(
+				Effect.all([t.as(t.admin), current(t.stored_query.pay_group, A)]).pipe(
 					Effect.flatMap(([caller, target]) =>
-						caller.act({
-							'pay_group.update': [
-								{
-									target,
-									set: {
-										payment_schedule: {
-											...SEMI_MONTHLY,
-											frequency: 'SEMI_MONTHLY',
-											business_day: 'PREVIOUS'
-										}
+						caller.update.pay_group([
+							{
+								target,
+								set: {
+									payment_schedule: {
+										...SEMI_MONTHLY,
+										frequency: 'SEMI_MONTHLY',
+										business_day: 'PREVIOUS'
 									}
 								}
-							]
-						})
+							}
+						])
 					)
 				)
 			);
@@ -371,46 +374,44 @@ describe('two schedules in one company', () => {
 				const t = yield* TestWorkspace;
 				yield* pay(t, A, '2026-02');
 				const refused = yield* Effect.flip(
-					Effect.all([t.as(t.admin), current(t, 'pay_group', A)]).pipe(
+					Effect.all([t.as(t.admin), current(t.stored_query.pay_group, A)]).pipe(
 						Effect.flatMap(([caller, target]) =>
-							caller.act({
-								'pay_group.update': [
-									{
-										target,
-										set: {
-											payment_schedule: {
-												...SEMI_MONTHLY,
-												frequency: 'SEMI_MONTHLY',
-												business_day: 'PREVIOUS'
-											}
+							caller.update.pay_group([
+								{
+									target,
+									set: {
+										payment_schedule: {
+											...SEMI_MONTHLY,
+											frequency: 'SEMI_MONTHLY',
+											business_day: 'PREVIOUS'
 										}
 									}
-								]
-							})
+								}
+							])
 						)
 					)
 				);
 				assert.equal(keyOf(refused), 'errors.pay_group_paid_schedule');
-				yield* (yield* t.as(t.admin)).act({
-					'pay_group.update': [
-						{
-							target: yield* current(t, 'pay_group', A),
-							set: {
-								name: 'Monthly staff',
-								payment_schedule: {
-									...MONTHLY,
-									frequency: 'MONTHLY',
-									business_day: 'PREVIOUS',
-									pay_days: [28],
-									pay_cutoff_day: 16,
-									non_working_weekdays: [0]
-								}
+				yield* (yield* t.as(t.admin)).update.pay_group([
+					{
+						target: yield* current(t.stored_query.pay_group, A),
+						set: {
+							name: 'Monthly staff',
+							payment_schedule: {
+								...MONTHLY,
+								frequency: 'MONTHLY',
+								business_day: 'PREVIOUS',
+								pay_days: [28],
+								pay_cutoff_day: 16,
+								non_working_weekdays: [0]
 							}
 						}
-					]
-				});
-				const { pay_group } = yield* storedQuery(t, {
-					pay_group: { where: { id: { eq: A } }, limit: 1 }
+					}
+				]);
+				const pay_group = yield* t.stored_query.pay_group({
+					name: 'row',
+					where: { id: { eq: A } },
+					limit: 1
 				});
 				assert.equal(pay_group.rows[0]?.name, 'Monthly staff');
 			}).pipe(Effect.provide(workspace({ seed: twoGroups(), now: NOW })))
@@ -430,17 +431,15 @@ describe('a group whose every weekday is non-working, with its pay day moved off
 			const t = yield* TestWorkspace;
 			const caller = yield* t.as(t.admin);
 			const created = yield* Effect.flip(
-				caller.act({
-					'pay_group.create': [
-						{ entity_id: ENTITY, name: 'Never paid', payment_schedule: schedule }
-					]
-				})
+				caller.create.pay_group([
+					{ entity_id: ENTITY, name: 'Never paid', payment_schedule: schedule }
+				])
 			);
 			assert.equal(keyOf(created), 'errors.pay_group_no_pay_day');
 			const updated = yield* Effect.flip(
-				current(t, 'pay_group', A).pipe(
+				current(t.stored_query.pay_group, A).pipe(
 					Effect.flatMap((target) =>
-						caller.act({ 'pay_group.update': [{ target, set: { payment_schedule: schedule } }] })
+						caller.update.pay_group([{ target, set: { payment_schedule: schedule } }])
 					)
 				)
 			);
@@ -529,20 +528,18 @@ describe('a person’s terms and their pay group', () => {
 describe('an off-cycle run and the pay groups', () => {
 	const seed = twoGroups();
 	const offCycle = (t: Kit, group: Id<'pay_group'>, entry: Id<'adhoc_catalog_entry'>) =>
-		Effect.all([t.as(t.admin), current(t, 'adhoc_catalog_entry', entry)])
+		Effect.all([t.as(t.admin), current(t.stored_query.adhoc_catalog_entry, entry)])
 			.pipe(
 				Effect.flatMap(([caller, adhoc]) =>
-					caller.act({
-						'payroll_run.create': [
-							{
-								entity_id: ENTITY,
-								pay_group_id: group,
-								period: '2026-02',
-								kind: 'OFF_CYCLE',
-								adhoc: [adhoc]
-							}
-						]
-					})
+					caller.create.payroll_run([
+						{
+							entity_id: ENTITY,
+							pay_group_id: group,
+							period: '2026-02',
+							kind: 'OFF_CYCLE',
+							adhoc: [adhoc]
+						}
+					])
 				)
 			)
 			.pipe(Effect.andThen(settled(t)));
@@ -563,24 +560,21 @@ describe('an off-cycle run and the pay groups', () => {
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
-				yield* (yield* t.as(t.admin)).act({
-					'adhoc_catalog_entry.create': [
-						{
-							employment_id: SECOND,
-							catalog_code: 'BONUS',
-							description: 'Bonus',
-							quantity: '500',
-							incurred_on: PlainDate.make('2026-02-10')
-						}
-					]
-				});
-				const [entry] = (yield* storedQuery(t, { adhoc_catalog_entry: { limit: 1 } }))
-					.adhoc_catalog_entry.rows;
+				yield* (yield* t.as(t.admin)).create.adhoc_catalog_entry([
+					{
+						employment_id: SECOND,
+						catalog_code: 'BONUS',
+						description: 'Bonus',
+						quantity: '500',
+						incurred_on: PlainDate.make('2026-02-10')
+					}
+				]);
+				const [entry] = (yield* t.stored_query.adhoc_catalog_entry({ name: 'row', limit: 1 })).rows;
 				assert.ok(entry !== undefined);
 				const refused = yield* Effect.flip(offCycle(t, A, entry.id));
 				assert.equal((yield* runs(t)).length, 0);
-				const [waiting] = (yield* storedQuery(t, { adhoc_catalog_entry: { limit: 1 } }))
-					.adhoc_catalog_entry.rows;
+				const [waiting] = (yield* t.stored_query.adhoc_catalog_entry({ name: 'row', limit: 1 }))
+					.rows;
 				assert.equal(waiting?.payroll_run_id, null);
 				// the way out: the run of the group that pays them
 				yield* offCycle(t, B, entry.id);

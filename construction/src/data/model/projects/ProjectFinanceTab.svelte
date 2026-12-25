@@ -63,34 +63,37 @@
 
 	const IN_FORCE = ['active', 'completed'] as const;
 	// Every figure is a SQL aggregate over the project's whole history, never a page of rows.
-	const kpiQuery = $derived(
-		ctx.query({
-			contracts: {
-				where: { project_id: { eq: record.id }, status: { in: [...IN_FORCE] } },
-				aggregate: { by: ['direction'], sum: ['contract_value'] }
-			},
-			tasks: {
-				where: { project_id: { eq: record.id }, status: { ne: 'cancelled' } },
-				aggregate: { avg: ['progress_pct'] }
-			},
-			...billsRead(record.id)
+	const contractSumQuery = $derived(
+		ctx.query.contracts({
+			name: 'default',
+			where: { project_id: { eq: record.id }, status: { in: [...IN_FORCE] } },
+			aggregate: { by: ['direction'], sum: ['contract_value'] }
 		})
 	);
-	const negativeCreditQuery = $derived(ctx.query(negativeCreditsRead(record.id)));
+	const progressQuery = $derived(
+		ctx.query.tasks({
+			name: 'default',
+			where: { project_id: { eq: record.id }, status: { ne: 'cancelled' } },
+			aggregate: { avg: ['progress_pct'] }
+		})
+	);
+	const billsQuery = $derived(ctx.query.commercial_documents(billsRead(record.id)));
+	const negativeCreditQuery = $derived(
+		ctx.query.commercial_documents(negativeCreditsRead(record.id))
+	);
 	/** Project-wide 3-way match variance count so exceptions surface without opening each contract. */
 	const varianceCountQuery = $derived(
-		ctx.query({
-			commercial_documents: {
-				where: {
-					project_id: { eq: record.id },
-					match_status: { eq: 'variance' },
-					status: { ne: 'cancelled' }
-				},
-				aggregate: { count: true }
-			}
+		ctx.query.commercial_documents({
+			name: 'default',
+			where: {
+				project_id: { eq: record.id },
+				match_status: { eq: 'variance' },
+				status: { ne: 'cancelled' }
+			},
+			aggregate: { count: true }
 		})
 	);
-	const varianceCount = $derived(varianceCountQuery.current?.commercial_documents.count ?? 0);
+	const varianceCount = $derived(varianceCountQuery.current?.count ?? 0);
 	const docFilterOptions = $derived<readonly SegmentedOption<DocFilter>[]>([
 		{ value: 'all', label: t('timeline.filter_all') },
 		{
@@ -118,51 +121,59 @@
 	});
 	// The catalog ledger reads priced lines (JSON), which no aggregate can sum: every row in scope, unpaged, so a
 	// project past the read cap fails loudly rather than dropping documents.
-	const ledgerQuery = $derived(
-		ctx.query({
-			contracts: {
-				where: { project_id: { eq: record.id }, status: { in: [...IN_FORCE] } },
-				fields: ['direction', 'status', 'lines']
-			},
-			commercial_documents: {
-				where: { project_id: { eq: record.id }, status: { in: STANDING } },
-				fields: ['doc_type', 'direction', 'status', 'lines']
-			},
-			adhoc_costs: {
-				where: { project_id: { eq: record.id }, status: { ne: 'cancelled' } },
-				fields: ['status', 'title', 'unit', 'amount'],
-				catalog_item_id: { fields: ['code', 'name'] }
-			},
-			cost_estimates: {
-				where: { project_id: { eq: record.id } },
-				fields: ['status', 'bim_assets'],
-				limit: 1
-			}
+	const contractLinesQuery = $derived(
+		ctx.query.contracts({
+			name: 'ledger',
+			where: { project_id: { eq: record.id }, status: { in: [...IN_FORCE] } }
 		})
+	);
+	const documentLinesQuery = $derived(
+		ctx.query.commercial_documents({
+			name: 'ledger',
+			where: { project_id: { eq: record.id }, status: { in: STANDING } }
+		})
+	);
+	const adhocCostsQuery = $derived(
+		ctx.query.adhoc_costs({
+			name: 'default',
+			where: { project_id: { eq: record.id }, status: { ne: 'cancelled' } },
+			omit: ['project_id', 'contact_id']
+		})
+	);
+	const takeoffQuery = $derived(
+		ctx.query.cost_estimates({
+			name: 'takeoff',
+			where: { project_id: { eq: record.id } },
+			limit: 1
+		})
+	);
+	const ledgerError = $derived(
+		contractLinesQuery.error ??
+			documentLinesQuery.error ??
+			adhocCostsQuery.error ??
+			takeoffQuery.error
 	);
 
 	const overview = $derived.by(() => {
-		const kpi = kpiQuery.current;
+		const contracts = contractSumQuery.current;
+		const progress = progressQuery.current;
+		const bills = billsQuery.current;
 		const negative = negativeCreditQuery.current;
-		if (!kpi || !negative) return null;
+		if (!contracts || !progress || !bills || !negative) return null;
 		const contractSum = (direction: Row<'contracts'>['direction']) =>
-			toDecimal(kpi.contracts.rows.find((r) => r.key.direction === direction)?.sum?.contract_value);
+			toDecimal(contracts.rows.find((r) => r.key.direction === direction)?.sum?.contract_value);
 		const revised = contractSum('upstream');
 		const downstream = contractSum('downstream');
 		const marginPct = BigDecimal.isPositive(revised)
 			? BigDecimal.multiply(divSafe(BigDecimal.subtract(revised, downstream), revised), HUNDRED)
 			: ZERO;
 
-		const cash = projectCashflow(
-			kpi.commercial_documents.rows,
-			negative.commercial_documents.rows,
-			today
-		);
+		const cash = projectCashflow(bills.rows, negative.rows, today);
 		return {
 			revised_contract_sum: moneyStr(revised),
 			committed_downstream: moneyStr(downstream),
 			projected_margin_pct: formatTrimmed(marginPct, 1),
-			overall_progress_pct: formatTrimmed(clampPct(toDecimal(kpi.tasks.avg?.progress_pct)), 1),
+			overall_progress_pct: formatTrimmed(clampPct(toDecimal(progress.avg?.progress_pct)), 1),
 			net_projected_cashflow: cash.net,
 			months: cash.months.map(({ month, inflow, outflow }) => ({
 				month,
@@ -171,15 +182,25 @@
 			}))
 		};
 	});
-	const overviewError = $derived(kpiQuery.error ?? negativeCreditQuery.error);
+	const overviewError = $derived(
+		contractSumQuery.error ?? progressQuery.error ?? billsQuery.error ?? negativeCreditQuery.error
+	);
+	const ledger = $derived.by(() => {
+		const contracts = contractLinesQuery.current;
+		const documents = documentLinesQuery.current;
+		const adhoc = adhocCostsQuery.current;
+		const takeoff = takeoffQuery.current;
+		return contracts && documents && adhoc && takeoff
+			? { contracts, documents, adhoc, takeoff }
+			: null;
+	});
 	const catalogLedgerRows = $derived.by(() => {
-		const data = ledgerQuery.current;
-		if (!data) return [];
-		const est = data.cost_estimates.rows[0];
+		if (!ledger) return [];
+		const est = ledger.takeoff.rows[0];
 		const bimAssets = est && est.status !== 'void' ? (est.bim_assets ?? []) : [];
 		const breakdown = computeCatalogCashflowBreakdown({
 			bim_assets: bimAssets,
-			adhoc_costs: data.adhoc_costs.rows.map((c) => ({
+			adhoc_costs: ledger.adhoc.rows.map((c) => ({
 				status: c.status,
 				catalog_code: c.catalog_item_id?.code ?? null,
 				catalog_name: c.catalog_item_id?.name ?? null,
@@ -187,8 +208,8 @@
 				unit: c.unit,
 				amount: c.amount
 			})),
-			contracts: data.contracts.rows,
-			documents: data.commercial_documents.rows
+			contracts: ledger.contracts.rows,
+			documents: ledger.documents.rows
 		});
 		return breakdown.rows.map((r) => ({
 			...r,
@@ -314,18 +335,18 @@
 {/snippet}
 
 {#snippet cashflowLedgerTab()}
-	{#if ledgerQuery.loading && !ledgerQuery.current}
+	{#if ledgerError}
+		<Bound size="content" inset>
+			<Alert.Root variant="destructive">
+				<Alert.Title>{ledgerError.message}</Alert.Title>
+			</Alert.Root>
+		</Bound>
+	{:else if ledger === null}
 		<Bound size="content" inset>
 			<Inline gap="sm" align="center" aria-busy="true">
 				<Spinner />
 				<span class="text-sm text-muted-foreground">{t('component.loading_summary')}</span>
 			</Inline>
-		</Bound>
-	{:else if ledgerQuery.error}
-		<Bound size="content" inset>
-			<Alert.Root variant="destructive">
-				<Alert.Title>{ledgerQuery.error.message}</Alert.Title>
-			</Alert.Root>
 		</Bound>
 	{:else}
 		<Table

@@ -114,18 +114,15 @@ export default sync('leave_catalog_entry', 'sheet', {
 		};
 	},
 	write: function* ({ context, emit }, ctx) {
-		yield* ctx.query(
+		yield* ctx.query.leave_catalog_entry(
 			{
-				leave_catalog_entry: {
-					// a cash-out's days are placeholders: it is keyed by hand
-					where: {
-						employment_id: { is: { entity_id: { eq: context.entity_id } } },
-						encashment: { eq: false }
-					},
-					fields: ['catalog_code'],
-					employment_id: { fields: ['employee_number'] },
-					leave_catalog_entry_day: { fields: ['incurred_on', 'part'] }
-				}
+				name: 'default',
+				// a cash-out's days are placeholders: it is keyed by hand
+				where: {
+					employment_id: { is: { entity_id: { eq: context.entity_id } } },
+					encashment: { eq: false }
+				},
+				omit: ['employment_id.employee_id', 'payroll_run_id']
 			},
 			function* (batch) {
 				// leave is read through its stint: none without one

@@ -8,7 +8,7 @@ export default model('commission_closings', {
 	description: 'models.commission_closings.description',
 	record_label: 'record.run.number',
 	fields: { run: { kind: 'ref', to: 'commission_runs', inverse: 'closings' } },
-	outputs: { default: { fields: 'all', run: { fields: ['number', 'period'] } } },
+	queries: { default: { fields: 'all', run: { fields: ['number', 'period'] } } },
 	constraints: { closed_once: { unique: ['run'] } },
 	create: { fields: ['run'] }
 });

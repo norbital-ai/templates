@@ -87,16 +87,14 @@
 	const attached = $derived(
 		record === null
 			? null
-			: ctx.query({
-					facility_attachment: {
-						where: { form: { eq: record.id } },
-						fields: ['title', 'file', 'printed'],
-						order_by: { created_at: 'desc' },
-						limit: 50
-					}
+			: ctx.query.facility_attachment({
+					name: 'row',
+					where: { form: { eq: record.id } },
+					order_by: { created_at: 'desc' },
+					limit: 50
 				})
 	);
-	const attachments = $derived(attached?.current?.facility_attachment.rows ?? []);
+	const attachments = $derived(attached?.current?.rows ?? []);
 	let packRun = $state<string | null>(null);
 	const downloadPack = () => {
 		if (record === null) return;
@@ -138,10 +136,9 @@
 		values={view.mode === 'create' ? view.values : {}}
 		{sections}
 		create={(start, files, opened) =>
-			start.run(
-				ctx.act({ 'facility_form.create': [{ attachments: files.map((file) => ({ file })) }] }),
-				{ then: opened }
-			)}
+			start.run(ctx.create.facility_form([{ attachments: files.map((file) => ({ file })) }]), {
+				then: opened
+			})}
 	/>
 {:else}
 	<RecordShell

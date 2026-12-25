@@ -26,27 +26,27 @@ export default automation({
 	policies: ['reports', 'order_notices'],
 	run: function* ({ by, notes }, ctx) {
 		const named = [...new Set(notes.flatMap(({ order }) => order ?? []))];
-		const { orders } = yield* ctx.query({
-			orders: { where: { id: { in: named } }, fields: ['number'], limit: Math.max(1, named.length) }
+		const orders = yield* ctx.query.orders({
+			name: 'row',
+			where: { id: { in: named } },
+			limit: Math.max(1, named.length)
 		});
 		// an order deleted since takes its lines' news with it: its own deletion is told
 		const there = new Set(orders.rows.map(({ id }) => id));
 		const kept = notes.filter(({ order }) => !order || there.has(order));
 		if (kept.length > 0)
-			yield* ctx.act({
-				'order_changes.create': kept.map(
-					({ action, order, release, facts, former_owner, named, subject, silent }) => ({
-						action,
-						by: by ?? null,
-						order: order ?? null,
-						release: release ?? null,
-						facts: [...facts],
-						former_owner: former_owner ?? null,
-						named: named ?? null,
-						subject: subject ?? null,
-						silent: silent ?? false
-					})
-				)
-			});
+			yield* ctx.create.order_changes(
+				kept.map(({ action, order, release, facts, former_owner, named, subject, silent }) => ({
+					action,
+					by: by ?? null,
+					order: order ?? null,
+					release: release ?? null,
+					facts: [...facts],
+					former_owner: former_owner ?? null,
+					named: named ?? null,
+					subject: subject ?? null,
+					silent: silent ?? false
+				}))
+			);
 	}
 });

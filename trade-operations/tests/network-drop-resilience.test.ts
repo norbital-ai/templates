@@ -51,7 +51,7 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 				expect(fixture.state.lostReceipts - lost).toBe(1);
 				expect(added()).toHaveLength(1);
 				const afterDrop = firstRow(
-					(yield* admin.query({ orders: { where: { id: { eq: sale.order } }, limit: 1 } })).orders
+					(yield* admin.query.orders({ name: 'row', where: { id: { eq: sale.order } }, limit: 1 }))
 						.rows
 				);
 				expect(afterDrop.$sync?.kingdee?.status).toBe('pending');
@@ -63,7 +63,7 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 				expect(fixture.tables.SEOrder?.slice(bills)).toHaveLength(1);
 				yield* t.pull('orders');
 				const bound = firstRow(
-					(yield* admin.query({ orders: { where: { id: { eq: sale.order } }, limit: 1 } })).orders
+					(yield* admin.query.orders({ name: 'row', where: { id: { eq: sale.order } }, limit: 1 }))
 						.rows
 				);
 				expect(bound.$sync?.kingdee?.status).toBe('ok');
@@ -102,26 +102,26 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 				const managerAs = yield* t.as(manager);
 				const instance = fixtureId('sys_integration', 'kingdee');
 				const cfg = fixture.configuration();
-				yield* admin.act({
-					'sys_integration.update': [
-						{
-							target: { id: instance },
-							set: {
-								configuration: {
-									...cfg,
-									creditAccount: cfg.writeAccount,
-									creditPolicy: kingdeeOrgCreditPolicy,
-									directWriteCreditLimit: true
-								}
+				yield* admin.update.sys_integration([
+					{
+						target: { id: instance },
+						set: {
+							configuration: {
+								...cfg,
+								creditAccount: cfg.writeAccount,
+								creditPolicy: kingdeeOrgCreditPolicy,
+								directWriteCreditLimit: true
 							}
 						}
-					]
-				});
+					}
+				]);
 				yield* t.pull('parties');
 				const customer = firstRow(
-					(yield* admin.query({
-						parties: { where: { source: { eq: instance }, external_code: { eq: '101' } }, limit: 1 }
-					})).parties.rows
+					(yield* admin.query.parties({
+						name: 'default',
+						where: { source: { eq: instance }, external_code: { eq: '101' } },
+						limit: 1
+					})).rows
 				);
 				yield* t.syncs.write('credit_snapshots.sync.kingdee', [
 					{
@@ -151,23 +151,23 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 					}
 				]);
 				const release = firstRow(
-					(yield* admin.query({
-						credit_releases: { where: { source: { eq: instance } }, limit: 1 }
-					})).credit_releases.rows
+					(yield* admin.query.credit_releases({
+						name: 'row',
+						where: { source: { eq: instance } },
+						limit: 1
+					})).rows
 				);
 				const req = held(
-					yield* financeAs.act({
-						'credit_releases.update': [
-							{
-								target: yield* t.target('credit_releases', release.id),
-								set: {
-									approval_status: 'approved',
-									route: 'permanent',
-									reason: 'Raise across a network drop'
-								}
+					yield* financeAs.update.credit_releases([
+						{
+							target: yield* t.target('credit_releases', release.id),
+							set: {
+								approval_status: 'approved',
+								route: 'permanent',
+								reason: 'Raise across a network drop'
 							}
-						]
-					})
+						}
+					])
 				);
 				yield* managerAs.approvals.decide(req, { decision: 'approve' });
 
@@ -175,9 +175,11 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 				yield* t.deliver();
 				expect(writeAttempts).toBe(1);
 				const afterDrop1 = firstRow(
-					(yield* admin.query({
-						credit_releases: { where: { id: { eq: release.id } }, limit: 1 }
-					})).credit_releases.rows
+					(yield* admin.query.credit_releases({
+						name: 'row',
+						where: { id: { eq: release.id } },
+						limit: 1
+					})).rows
 				);
 				expect(afterDrop1.$sync?.kingdee?.status).toBe('pending');
 
@@ -185,9 +187,11 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 				yield* t.deliver();
 				expect(writeAttempts).toBe(2);
 				const afterDrop2 = firstRow(
-					(yield* admin.query({
-						credit_releases: { where: { id: { eq: release.id } }, limit: 1 }
-					})).credit_releases.rows
+					(yield* admin.query.credit_releases({
+						name: 'row',
+						where: { id: { eq: release.id } },
+						limit: 1
+					})).rows
 				);
 				expect(afterDrop2.$sync?.kingdee?.status).toBe('pending');
 
@@ -196,9 +200,11 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 				yield* t.deliver();
 				expect(writeAttempts).toBe(3);
 				const recovered = firstRow(
-					(yield* admin.query({
-						credit_releases: { where: { id: { eq: release.id } }, limit: 1 }
-					})).credit_releases.rows
+					(yield* admin.query.credit_releases({
+						name: 'row',
+						where: { id: { eq: release.id } },
+						limit: 1
+					})).rows
 				);
 				expect(recovered.$sync?.kingdee?.status).toBe('ok');
 			})
@@ -211,33 +217,28 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 				const { t, fixture } = yield* Ledger;
 				const admin = yield* t.as(t.admin);
 				const instance = fixtureId('sys_integration', 'kingdee');
-				yield* admin.act({
-					'sys_integration.update': [
-						{
-							target: { id: instance },
-							set: { configuration: fixture.configuration() }
-						}
-					]
-				});
+				yield* admin.update.sys_integration([
+					{
+						target: { id: instance },
+						set: { configuration: fixture.configuration() }
+					}
+				]);
 				yield* t.pull('settlements');
 				const net60 = firstRow(
-					(yield* admin.query({
-						settlements: {
-							where: { source: { eq: instance }, code: { eq: 'PROBE-NET60' } },
-							limit: 1
-						}
-					})).settlements.rows
+					(yield* admin.query.settlements({
+						name: 'default',
+						where: { source: { eq: instance }, code: { eq: 'PROBE-NET60' } },
+						limit: 1
+					})).rows
 				);
 				expect(net60.active).toBe(true);
 
 				// Bind a confirmed order to NET60 so a hard DELETE would violate FK RESTRICT.
 				const own = yield* kingdeeDraft(t, fixture);
 				committed(
-					yield* admin.act({
-						'orders.update': [
-							{ target: yield* t.target('orders', own.order), set: { payment_terms: net60.id } }
-						]
-					})
+					yield* admin.update.orders([
+						{ target: yield* t.target('orders', own.order), set: { payment_terms: net60.id } }
+					])
 				).of('orders');
 				yield* confirm(t, own.order);
 
@@ -248,8 +249,11 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 				);
 				yield* t.pull('settlements');
 				const after = firstRow(
-					(yield* admin.query({ settlements: { where: { id: { eq: net60.id } }, limit: 1 } }))
-						.settlements.rows
+					(yield* admin.query.settlements({
+						name: 'default',
+						where: { id: { eq: net60.id } },
+						limit: 1
+					})).rows
 				);
 				expect(after.active).toBe(false);
 			})
@@ -275,9 +279,9 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 					'configuration'
 				] as const) {
 					const member = yield* t.as(t.member([role]));
-					const res = yield* member.query(kingdeeIntegrationRead);
-					expect(res.sys_integration.rows).toHaveLength(1);
-					expect(workspaceKingdeeSummary(res.sys_integration.rows).state).toBe('off');
+					const res = yield* member.query.sys_integration(kingdeeIntegrationRead);
+					expect(res.rows).toHaveLength(1);
+					expect(workspaceKingdeeSummary(res.rows).state).toBe('off');
 				}
 			})
 	);

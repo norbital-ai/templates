@@ -53,8 +53,9 @@ test.live(
 			const read = Effect.fnUntraced(function* () {
 				asked.length = 0;
 				yield* t.pull('order_amendments');
-				const { order_amendments } = yield* as.query({
-					order_amendments: { aggregate: { count: true } }
+				const order_amendments = yield* as.query.order_amendments({
+					name: 'default',
+					aggregate: { count: true }
 				});
 				return [asked.join(' '), order_amendments.count];
 			});
@@ -98,8 +99,9 @@ test.live('an order linked after the change log was read asks for its own entrie
 		const as = yield* t.as(t.admin);
 		const held = Effect.gen(function* () {
 			yield* t.pull('order_amendments');
-			const { order_amendments } = yield* as.query({
-				order_amendments: { fields: ['external_code'], order_by: { external_code: 'asc' } }
+			const order_amendments = yield* as.query.order_amendments({
+				name: 'row',
+				order_by: { external_code: 'asc' }
 			});
 			return order_amendments.rows.map((row) => row.external_code);
 		});
@@ -109,9 +111,7 @@ test.live('an order linked after the change log was read asks for its own entrie
 		expect(yield* held).toEqual(['alter:1', 'alter:3']);
 		const second = yield* draft(t);
 		yield* confirm(t, second.order);
-		const { orders } = yield* as.query({
-			orders: { where: { id: { eq: second.order } }, fields: ['source_order_key'] }
-		});
+		const orders = yield* as.query.orders({ name: 'row', where: { id: { eq: second.order } } });
 		yield* setKingdeeOrder(t, orders.rows[0]?.source_order_key ?? '', 'issued', '1', true, {
 			fid: '9002',
 			version: '001'

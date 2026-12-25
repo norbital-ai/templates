@@ -5,17 +5,7 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
-import {
-	ENTITY,
-	current,
-	lawWith,
-	pack,
-	packTerms,
-	storedQuery,
-	uuid,
-	workspace,
-	dueFailing
-} from '../kit.ts';
+import { ENTITY, current, lawWith, pack, packTerms, uuid, workspace, dueFailing } from '../kit.ts';
 import { carriedFor, pay, run, settled } from '../pay_kit.ts';
 
 const NOW = '2026-02-20T02:00:00.000Z';
@@ -83,46 +73,41 @@ it.live(
 			const admin = yield* t.as(t.admin);
 			yield* pay(t, '2026-02');
 			// a bonus keyed late: the next draft carries it, until a run off cycle pays it first
-			yield* admin.act({
-				'adhoc_catalog_entry.create': [
-					{
-						employment_id: idOf('employment', uuid(6)),
-						catalog_code: 'BONUS',
-						description: 'Bonus',
-						quantity: '200',
-						incurred_on: PlainDate.make('2026-02-10')
-					}
-				]
-			});
-			const { adhoc_catalog_entry } = yield* storedQuery(t, {
-				adhoc_catalog_entry: { limit: 1 }
+			yield* admin.create.adhoc_catalog_entry([
+				{
+					employment_id: idOf('employment', uuid(6)),
+					catalog_code: 'BONUS',
+					description: 'Bonus',
+					quantity: '200',
+					incurred_on: PlainDate.make('2026-02-10')
+				}
+			]);
+			const adhoc_catalog_entry = yield* t.stored_query.adhoc_catalog_entry({
+				name: 'row',
+				limit: 1
 			});
 			yield* run(t, '2026-03');
 			const carried = carriedFor(t, '2026-03', '2026-02').pipe(
 				Effect.map((lines) => lines['BONUS/EMPLOYEE'])
 			);
 			assert.equal(yield* carried, 200);
-			const made = yield* admin.act({
-				'payroll_run.create': [
-					{
-						entity_id: ENTITY,
-						period: '2026-02',
-						kind: 'OFF_CYCLE',
-						adhoc: adhoc_catalog_entry.rows
-					}
-				]
-			});
+			const made = yield* admin.create.payroll_run([
+				{
+					entity_id: ENTITY,
+					period: '2026-02',
+					kind: 'OFF_CYCLE',
+					adhoc: adhoc_catalog_entry.rows
+				}
+			]);
 			yield* settled(t);
 			const [early] = made.records;
 			assert.ok(early !== undefined);
-			yield* admin.act({
-				'payroll_run.update': [
-					{
-						target: yield* current(t, 'payroll_run', idOf('payroll_run', early.id)),
-						set: { state: 'CLOSED' }
-					}
-				]
-			});
+			yield* admin.update.payroll_run([
+				{
+					target: yield* current(t.stored_query.payroll_run, idOf('payroll_run', early.id)),
+					set: { state: 'CLOSED' }
+				}
+			]);
 			const failed: string[] = [];
 			for (let step = 0; step < 6; step++) {
 				failed.push(...(yield* dueFailing(t, 'payroll_run.effect.update')));
@@ -139,7 +124,7 @@ it.live(
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* pay(t, '2026-02');
-			const { obligation } = yield* storedQuery(t, { obligation: { limit: 100 } });
+			const obligation = yield* t.stored_query.obligation({ name: 'row', limit: 100 });
 			assert.equal(
 				obligation.rows.filter((row) => row.occurrence_key.includes(':YEAR_FLOOR:')).length,
 				1

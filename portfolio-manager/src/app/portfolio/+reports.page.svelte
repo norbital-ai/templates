@@ -9,16 +9,18 @@
 		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('portfolio_manage')
 	);
 	/** The reader's own subscription row, if any: the one button's state. */
-	const mine = ctx.query({
-		report_subscription: { where: { user: { eq: { var: 'actor.id' } } }, limit: 1 }
+	const mine = ctx.query.report_subscription({
+		name: 'row',
+		where: { user: { eq: { var: 'actor.id' } } },
+		limit: 1
 	});
-	const subscription = $derived(mine.current?.report_subscription.rows[0] ?? null);
+	const subscription = $derived(mine.current?.rows[0] ?? null);
 	/** The query is live: the button follows the row once the write commits. */
 	const save = use_act(ctx);
 	const toggle = () =>
 		subscription === null
-			? save.run(ctx.act({ 'report_subscription.create': [{}] }))
-			: save.run(ctx.act({ 'report_subscription.delete': [{ target: subscription }] }));
+			? save.run(ctx.create.report_subscription([{}]))
+			: save.run(ctx.delete.report_subscription([{ target: subscription }]));
 </script>
 
 {#snippet subscribe()}

@@ -1,10 +1,11 @@
 import { printAmounts } from './print-amounts.js';
 import { BigDecimal, Effect, Schema } from 'effect';
-import type { AutomationCtx, Id, ReadAnswer, Row } from '@norbital-ai/fuselage';
+import type { AutomationCtx, Id, Row } from '@norbital-ai/fuselage';
 import * as Base64 from 'effect/encoding/Base64';
 import { numeric, snapshot, type Terms } from '../commercial.js';
 import { paymentTiming } from '../contract-terms.js';
 import { orderLocale } from '../order-trade.js';
+import type { Reader } from '../reads.js';
 import { displayUnit, qtyToDisplay } from '../unit-display.js';
 import { DEFAULT_VALIDITY_MONTHS } from '../workspace-defaults.js';
 import { commercialDocument, escape, paragraphs } from './commercial-document.js';
@@ -222,48 +223,29 @@ export function renderPrintLayout(
 }
 
 /** The orders' terms, parties, lines, and the published layouts: one read for every document printed together. */
-export const documentRead = (orders: readonly Id<'orders'>[]) =>
-	({
-		orders: {
-			where: { id: { in: [...orders] } },
-			fields: [
-				'number',
-				'direction',
-				'party',
-				'warehouse',
-				'currency',
-				'ordered_on',
-				'estimated_delivery_date',
-				'tax_inclusive',
-				'trade',
-				'party_order_no',
-				'delivery_address',
-				'contract_remarks',
-				'owner',
-				'logistics_handler'
-			],
-			limit: Math.max(1, orders.length),
-			party: { fields: ['name', 'external_code', 'source_number', 'address', 'phone'] },
-			payment_terms: { fields: ['name'] },
-			contact: { fields: ['name', 'phone', 'email'] },
-			lines: {
-				product: {
-					fields: ['source_number', 'brand', 'brand_en', 'producing_area'],
-					brand: { fields: ['name'] }
-				},
-				packaging: { fields: ['name'] }
-			},
-			groups: { fields: ['estimated_delivery_date'], order_by: { estimated_delivery_date: 'asc' } }
+export const readDocuments = <E>({ query }: Reader<E>, orders: readonly Id<'orders'>[]) =>
+	Effect.all(
+		{
+			orders: query.orders({
+				name: 'document',
+				where: { id: { in: [...orders] } },
+				limit: Math.max(1, orders.length)
+			}),
+			document_templates: query.document_templates({
+				name: 'default',
+				where: { status: { eq: 'published' } }
+			}),
+			commercial_settings: query.commercial_settings({
+				name: 'default',
+				where: { code: { eq: 'default' } },
+				limit: 1
+			}),
+			// the seller's people by name: every member reads the directory
+			sys_user: query.sys_user({ name: 'directory' })
 		},
-		document_templates: { where: { status: { eq: 'published' } } },
-		commercial_settings: {
-			where: { code: { eq: 'default' } },
-			fields: ['validity_months'],
-			limit: 1
-		},
-		// the seller's people by name: every member reads the directory
-		sys_user: { output: 'directory', fields: ['name'] }
-	}) as const;
+		{ concurrency: 'unbounded' }
+	);
+export type DocumentAnswer = Effect.Success<ReturnType<typeof readDocuments>>;
 /** A quantity grouped, to every place it has, without trailing zeros. */
 const grouped = new Intl.NumberFormat('en', { maximumFractionDigits: 100 });
 /** `2026-12-04 (1,990 MT), 2026-12-11 (5 MT)`: what ships when, or `null` where the order ships on one date. */
@@ -302,7 +284,7 @@ export function batchDates(
 }
 /** An order's current terms in the chosen published layout (`quotation` or `contract`), independent of link state. */
 export const orderDocument = Effect.fnUntraced(function* (
-	answer: ReadAnswer<ReturnType<typeof documentRead>>,
+	answer: DocumentAnswer,
 	id: Id<'orders'>,
 	mode: OrderPreviewMode = 'contract'
 ) {
@@ -379,7 +361,13 @@ export const orderDocument = Effect.fnUntraced(function* (
 			logistics_handler: (order.logistics_handler && names.get(order.logistics_handler)) ?? '',
 			party_address: order.party.address ?? '',
 			party_phone: order.party.phone ?? '',
-			batch_dates: batchDates(order.groups, order.lines, template.locale),
+			batch_dates: batchDates(
+				order.groups.toSorted((a, b) =>
+					a.estimated_delivery_date.localeCompare(b.estimated_delivery_date)
+				),
+				order.lines,
+				template.locale
+			),
 			products: new Map(
 				order.lines.flatMap(({ product }) =>
 					product

@@ -1,13 +1,5 @@
 import { BigDecimal, Effect, Option, Schema } from 'effect';
-import {
-	Decimal,
-	sha256_hex,
-	type Id,
-	type ReadAnswer,
-	type ReadRequest,
-	type ReadRequestBase,
-	type Row
-} from '@norbital-ai/fuselage';
+import { Decimal, sha256_hex, type Id, type Row, type SnapshotQuery } from '@norbital-ai/fuselage';
 import { validUntil } from './contract-terms.js';
 import { currencyDigits } from './purchase-listing.js';
 import { KILOGRAMS, TONNES } from './unit-display.js';
@@ -186,7 +178,8 @@ export function floorNetInUnit(
 	return BigDecimal.format(BigDecimal.scale(BigDecimal.round(converted, { scale: 8 }), 8));
 }
 
-type Floor = Pick<
+/** What a floor is picked and priced by. */
+export type Floor = Pick<
 	Row<'pricing_floors'>,
 	'product' | 'currency' | 'group_code' | 'effective_on' | 'unit' | 'floor_net'
 >;
@@ -226,15 +219,6 @@ export type FloorBook = {
 export const floorsFor = (book: FloorBook | null, group: string, product: string) =>
 	book?.groups.includes(group) && book.products.includes(product) ? book.floors : null;
 
-/** What a floor is picked and priced by. */
-export const floorFields = [
-	'product',
-	'currency',
-	'group_code',
-	'effective_on',
-	'unit',
-	'floor_net'
-] as const;
 /** Where a sales order's lines find their floors: its currency and warehouse region, on or before its date. */
 export type FloorScope = {
 	readonly currency: Row<'pricing_floors'>['currency'];
@@ -243,38 +227,27 @@ export type FloorScope = {
 	/** The products it prices; every product priced there when absent. */
 	readonly products?: readonly Id<'products'>[];
 };
-/** A per-product limit, never a global latest date. Historical drafts keep their own as-of price. */
-export const orderFloorsRead = (
-	scope: FloorScope & { readonly products: readonly Id<'products'>[] }
-) =>
+type PricedScope = FloorScope & { readonly products: readonly Id<'products'>[] };
+/** The floors one order's lines are priced against, the newest first: `floorFor` takes each product's from them. */
+export const orderFloorsRead = ({ currency, group_code, on, products }: PricedScope) =>
 	({
-		products: {
-			where: { id: { in: scope.products } },
-			fields: ['id'],
-			limit: scope.products.length,
-			pricing_floors: {
-				where: {
-					currency: { eq: scope.currency },
-					group_code: { eq: scope.group_code },
-					effective_on: { lte: scope.on }
-				},
-				fields: floorFields,
-				order_by: { effective_on: 'desc' },
-				limit: 1
-			}
-		}
+		name: 'book',
+		where: {
+			product: { in: products },
+			currency: { eq: currency },
+			group_code: { eq: group_code },
+			effective_on: { lte: on }
+		},
+		order_by: { effective_on: 'desc' },
+		limit: 10_000
 	}) as const;
 /**
  * The floors `floorFor` picks from for every scope, in two reads however many scopes there are: per product, the newest
  * row as of the earliest date, then that row with the ones since, up to the latest.
  */
-export const scopedFloors = Effect.fnUntraced(function* <E>(
-	ctx: {
-		query<const R extends ReadRequestBase>(
-			request: ReadRequest<R>
-		): Effect.Effect<ReadAnswer<R>, E>;
-	},
-	scopes: readonly (FloorScope & { readonly products: readonly Id<'products'>[] })[]
+export const scopedFloors = Effect.fnUntraced(function* (
+	{ query }: SnapshotQuery,
+	scopes: readonly PricedScope[]
 ) {
 	const dates = scopes.map((scope) => scope.on).toSorted();
 	const [from, to] = [dates[0], dates.at(-1)];
@@ -296,13 +269,13 @@ export const scopedFloors = Effect.fnUntraced(function* <E>(
 			: [];
 	});
 	if (books.length === 0) return [];
-	const oldest = (yield* ctx.query({
-		pricing_floors: {
-			where: { or: books, effective_on: { lte: from } },
-			aggregate: { by: ['product', 'currency', 'group_code'], max: ['effective_on'] },
-			limit: 10_000
-		}
-	})).pricing_floors.rows.flatMap(({ key, max }) =>
+	const dated = yield* query.pricing_floors({
+		name: 'book',
+		where: { or: books, effective_on: { lte: from } },
+		aggregate: { by: ['product', 'currency', 'group_code'], max: ['effective_on'] },
+		limit: 10_000
+	});
+	const oldest = dated.rows.flatMap(({ key, max }) =>
 		max?.effective_on
 			? [
 					{
@@ -317,9 +290,12 @@ export const scopedFloors = Effect.fnUntraced(function* <E>(
 	const since =
 		from === to ? [] : books.map((book) => ({ ...book, effective_on: { gt: from, lte: to } }));
 	if (oldest.length === 0 && since.length === 0) return [];
-	return (yield* ctx.query({
-		pricing_floors: { where: { or: [...oldest, ...since] }, fields: floorFields, limit: 10_000 }
-	})).pricing_floors.rows;
+	const floors = yield* query.pricing_floors({
+		name: 'book',
+		where: { or: [...oldest, ...since] },
+		limit: 10_000
+	});
+	return floors.rows;
 });
 
 /**

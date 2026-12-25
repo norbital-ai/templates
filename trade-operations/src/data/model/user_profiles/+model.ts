@@ -50,12 +50,13 @@ export default model('user_profiles', {
 	constraints: { user: { unique: ['user_id'] } },
 	indexes: { search: { text: ['kingdee_employee_id'] } },
 	// a profile shows its member by name in its own read
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			user_id: { fields: ['name'] },
 			brands: { fields: ['brand'], brand: { fields: ['name'] } }
 		},
+		row: { fields: 'all' },
 		// who a Kingdee employee is here, and whether they still sign in: an invoice names its salesperson by it
 		employees: { fields: ['user_id', 'kingdee_employee_id'], user_id: { fields: ['active'] } }
 	},

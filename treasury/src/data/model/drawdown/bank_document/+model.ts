@@ -70,11 +70,23 @@ export default model('bank_document', {
 			message: 'errors.advice_unmatched'
 		}
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			bank: { fields: ['code'] },
 			drawdown: { fields: ['bank_reference', 'product', 'currency', 'amount', 'status'] }
+		},
+		row: { fields: 'all' },
+		attention: {
+			fields: [
+				'advice_reference',
+				'doc_type',
+				'advice_date',
+				'drawdown',
+				'extracted',
+				'read_status'
+			],
+			drawdown: { fields: ['status'] }
 		}
 	},
 	create: {

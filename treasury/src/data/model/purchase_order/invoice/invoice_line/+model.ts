@@ -10,7 +10,7 @@ export default model('invoice_line', {
 		quantity: { kind: 'decimal', scale: 3, min: 0 },
 		amount: { kind: 'decimal', scale: 2, min: 0 }
 	},
-	outputs: {
+	queries: {
 		default: { fields: 'all', po_line: { fields: ['item'] } }
 	}
 });

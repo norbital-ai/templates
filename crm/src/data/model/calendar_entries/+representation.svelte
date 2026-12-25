@@ -18,23 +18,19 @@
 	const linked = $derived(
 		record === null
 			? null
-			: ctx.query({
-					activities: {
-						where: {
-							source_calendar: { eq: record.id },
-							external_id: { eq: record.external_id }
-						},
-						fields: ['subject', 'occurred_at', 'classification', 'calendar_status'],
-						order_by: { occurred_at: 'desc' },
-						// one activity per calendar event (`one_activity_per_calendar_event`)
-						limit: 1,
-						company: { fields: ['name'] },
-						project_id: { fields: ['name'] }
-					}
+			: ctx.query.activities({
+					name: 'timeline',
+					where: {
+						source_calendar: { eq: record.id },
+						external_id: { eq: record.external_id }
+					},
+					order_by: { occurred_at: 'desc' },
+					// one activity per calendar event (`one_activity_per_calendar_event`)
+					limit: 1
 				})
 	);
 	const timelineEntries = $derived<TimelineEntry[]>(
-		(linked?.current?.activities.rows ?? []).map((row) => ({
+		(linked?.current?.rows ?? []).map((row) => ({
 			key: row.id,
 			icon: 'lucide:calendar-days',
 			tone:

@@ -14,7 +14,6 @@ import {
 	pack,
 	packTerms,
 	ruleFixture,
-	storedQuery,
 	uuid,
 	workspace,
 	dueFailing
@@ -37,21 +36,21 @@ const seed = {
 };
 const raise = (t: Kit, amount: number) =>
 	Effect.gen(function* () {
-		const { contract_terms } = yield* storedQuery(t, {
-			contract_terms: { where: { employment_id: { eq: FIRST } }, limit: 1 }
+		const contract_terms = yield* t.stored_query.contract_terms({
+			name: 'row',
+			where: { employment_id: { eq: FIRST } },
+			limit: 1
 		});
 		const [target] = contract_terms.rows;
 		assert.ok(target !== undefined);
-		yield* (yield* t.as(t.admin)).act({
-			'contract_terms.update': [{ target, set: { rate: { amount, unit: 'MONTHLY' } } }]
-		});
+		yield* (yield* t.as(t.admin)).update.contract_terms([
+			{ target, set: { rate: { amount, unit: 'MONTHLY' } } }
+		]);
 	});
 /** Where a run says its calculation stands. */
 const standing = (t: Kit, { id }: { readonly id: Id<'payroll_run'> }) =>
-	storedQuery(t, {
-		payroll_run: { where: { id: { eq: id } }, fields: ['calculation'], limit: 1 }
-	}).pipe(
-		Effect.map(({ payroll_run }) => {
+	t.stored_query.payroll_run({ name: 'row', where: { id: { eq: id } }, limit: 1 }).pipe(
+		Effect.map((payroll_run) => {
 			const [held] = payroll_run.rows;
 			assert.ok(held !== undefined);
 			return held.calculation;
@@ -59,9 +58,9 @@ const standing = (t: Kit, { id }: { readonly id: Id<'payroll_run'> }) =>
 	);
 /** The tasks that name a run: one that cannot be worked out raises none. */
 const told = (t: Kit, draft: { readonly id: string }) =>
-	storedQuery(t, {
-		obligation: { where: { occurrence_key: { like: `%${draft.id}%` } }, limit: 10 }
-	}).pipe(Effect.map(({ obligation }) => obligation.rows.length));
+	t.stored_query
+		.obligation({ name: 'row', where: { occurrence_key: { like: `%${draft.id}%` } }, limit: 10 })
+		.pipe(Effect.map((obligation) => obligation.rows.length));
 const basic = (t: Kit) =>
 	slip(t, '2026-02').pipe(
 		Effect.map(({ breakdown }) => breakdown.checkpoints.find((row) => row.code === 'BASIC')?.value)
@@ -84,10 +83,13 @@ it.live(
 			}
 			assert.deepEqual(failed, ['The database went away.']);
 			// the failure was that pass's: the same read goes through now
-			yield* storedQuery(t, {
-				payroll_run: { limit: 1 },
-				adhoc_catalog_entry: { limit: 1 }
-			});
+			yield* Effect.all(
+				{
+					payroll_run: t.stored_query.payroll_run({ name: 'row', limit: 1 }),
+					adhoc_catalog_entry: t.stored_query.adhoc_catalog_entry({ name: 'row', limit: 1 })
+				},
+				{ concurrency: 'unbounded' }
+			);
 			const waits =
 				(yield* stateOf(t, draft)) === 'PREPARING' && (yield* standing(t, draft)).kind === 'stuck';
 			assert.ok(waits || (yield* basic(t)) === 3500);
@@ -104,7 +106,7 @@ it.live(
 			// the change is taken in: the run says whom it has to go through again, on the payslips it had
 			t.clock.advance('10s');
 			yield* t.run_due();
-			const reached = yield* current(t, 'payroll_run', draft.id);
+			const reached = yield* current(t.stored_query.payroll_run, draft.id);
 			assert.equal(reached.revision, draft.revision + 1);
 			assert.equal(yield* stateOf(t, draft), 'PREPARING');
 			assert.equal((yield* standing(t, draft)).kind, 'working');
@@ -117,7 +119,10 @@ it.live(
 			assert.equal((yield* standing(t, draft)).kind, 'current');
 			// between two writes another run of the same people could close, and this one become a draft that knows
 			// nothing of it
-			assert.equal((yield* current(t, 'payroll_run', draft.id)).revision, reached.revision + 1);
+			assert.equal(
+				(yield* current(t.stored_query.payroll_run, draft.id)).revision,
+				reached.revision + 1
+			);
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 );
 
@@ -143,9 +148,9 @@ it.live(
 	() =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			const { records } = yield* (yield* t.as(t.admin)).act({
-				'payroll_run.create': [{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }]
-			});
+			const { records } = yield* (yield* t.as(t.admin)).create.payroll_run([
+				{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }
+			]);
 			const [made] = records;
 			assert.ok(made !== undefined);
 			const draft = { id: idOf('payroll_run', made.id) };

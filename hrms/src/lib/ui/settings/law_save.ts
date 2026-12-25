@@ -6,17 +6,12 @@ import { isJsonObject, jsonObject, type JsonObject } from '../../foundation.js';
 
 /** One law's changes, live: every row, whether or not its finding stands. */
 export const lawChain = (ctx: PageContext, code: string) =>
-	ctx.query({
-		jurisdiction_change: {
-			where: { jurisdiction_code: { eq: code } },
-			fields: ['jurisdiction_code', 'effective_from', 'finding_id', 'law', 'revision'],
-			limit: 10000,
-			finding_id: { fields: ['status'] }
-		}
+	ctx.query.jurisdiction_change({
+		name: 'default',
+		where: { jurisdiction_code: { eq: code } },
+		limit: 10000
 	});
-export type LawChange = NonNullable<
-	ReturnType<typeof lawChain>['current']
->['jurisdiction_change']['rows'][number];
+export type LawChange = NonNullable<ReturnType<typeof lawChain>['current']>['rows'][number];
 
 /** A row as the fold reads it. */
 export const changeOf = (row: LawChange): Change => ({

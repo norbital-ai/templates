@@ -9,11 +9,11 @@ export default automation({
 	run: function* ({ earmark }, ctx) {
 		const row = earmark.findIndex((d) => d.status !== 'earmarked');
 		if (row >= 0) return yield* ctx.refuse('errors.not_earmark', { row });
-		yield* ctx.act({
-			'drawdown.update': earmark.map((target) => ({
+		yield* ctx.update.drawdown(
+			earmark.map((target) => ({
 				target,
 				set: { status: 'cancelled' as const }
 			}))
-		});
+		);
 	}
 });

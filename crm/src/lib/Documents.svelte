@@ -28,25 +28,16 @@
 	}: { ctx: PageContext; company: Id<'companies'>; project?: Id<'projects'> | null } = $props();
 	const t = ctx.t;
 	const read = $derived(
-		ctx.query({
-			project_documents: {
-				where: project === null ? { company: { eq: company } } : { project_id: { eq: project } },
-				fields: [
-					'title',
-					'google_doc',
-					'meeting_notes',
-					'attachment',
-					'markdown_body',
-					'project_id'
-				],
-				project_id: { fields: ['name'] },
-				order_by: { created_at: 'asc' },
-				limit: 50
-			}
+		ctx.query.project_documents({
+			name: 'default',
+			where: project === null ? { company: { eq: company } } : { project_id: { eq: project } },
+			order_by: { created_at: 'asc' },
+			limit: 50,
+			omit: ['company']
 		})
 	);
 	const documents = $derived(
-		(read.current?.project_documents.rows ?? []).map((row) => ({
+		(read.current?.rows ?? []).map((row) => ({
 			...row,
 			editor: row.google_doc === null ? null : editorOf(row.google_doc),
 			// a company's list says which job a document belongs to, and any list which ones take the meetings

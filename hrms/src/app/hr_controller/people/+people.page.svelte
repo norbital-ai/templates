@@ -35,21 +35,20 @@
 		const to = months.at(-1)?.end;
 		return scope.id == null || from === undefined || to === undefined
 			? null
-			: ctx.query({
-					employment: {
-						where: { entity_id: { eq: scope.id }, effective_range: { overlaps: { from, to } } },
-						fields: ['employee_id', 'effective_range'],
-						limit: 10000
-					}
+			: ctx.query.employment({
+					name: 'kiosk',
+					where: { entity_id: { eq: scope.id }, effective_range: { overlaps: { from, to } } },
+					omit: ['entity_id', 'employee_number'],
+					limit: 10000
 				});
 	});
 	const error = $derived(
 		stints?.error?.message ??
-			(stints?.current?.employment.next != null ? ctx.t('app.people.stints_cut') : undefined)
+			(stints?.current?.next != null ? ctx.t('app.people.stints_cut') : undefined)
 	);
 	// a hire is a stint's first day and a leaver its last; an open stint runs to the end of time
 	const ranges = $derived(
-		(stints?.current?.employment.rows ?? []).map((row) => ({
+		(stints?.current?.rows ?? []).map((row) => ({
 			employee: row.employee_id,
 			start: String(row.effective_range.from),
 			end: String(row.effective_range.to ?? '9999-12-31'),
@@ -173,11 +172,11 @@
 	row
 }: {
 	row: {
-		readonly name: string;
+		readonly name?: string;
 		readonly face_photo?: FileRef | null;
 		readonly face_enrollment_status?: string | null;
 	};
-})}<ProfileAvatar {ctx} name={row.name} photo={profilePhoto(row)} />{/snippet}
+})}<ProfileAvatar {ctx} name={row.name ?? ''} photo={profilePhoto(row)} />{/snippet}
 
 {#snippet profiles()}
 	{#if scope.id == null}

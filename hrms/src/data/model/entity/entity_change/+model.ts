@@ -17,12 +17,12 @@ type Change = { readonly before: object | null; readonly after: object | null };
 
 /**
  * The companies a write touches, in one read: every change of theirs as it stands with the write (`now`) and as it stood
- * without it (`was`). A write reads its own rows as its act leaves them (`as_of: 'act'`).
+ * without it (`was`). A write reads its own rows as its act leaves them (`as_of: 'write'`).
  */
 const companies = Effect.fnUntraced(function* (
 	read: Reader,
 	written: readonly Change[],
-	act: { readonly as_of?: 'act' } = {}
+	act: { readonly as_of?: 'write' } = {}
 ) {
 	const row = (value: object | null) => (value === null ? undefined : jsonObject(value));
 	const changes = written.map(({ before, after }) => ({ before: row(before), after: row(after) }));
@@ -31,21 +31,29 @@ const companies = Effect.fnUntraced(function* (
 		'entity',
 		rows.map((change) => change?.entity_id)
 	);
-	const { entity, entity_change: now } = yield* queryRows(read, {
-		entity: {
+	const { entity, entity_change: now } = yield* queryRows({
+		entity: read.entity({
+			name: 'row',
 			where: { id: { in: ids } },
-			fields: [
-				'id',
-				'settings_code',
-				'name',
-				'representative_name',
-				'registered_address',
-				'time_zone',
-				'bank'
+			omit: [
+				'code',
+				'confidential',
+				'true_as_of',
+				'late_notice_minutes',
+				'late_notice_policies',
+				'created_at',
+				'created_by',
+				'updated_at',
+				'updated_by'
 			],
 			limit: 10000
-		},
-		entity_change: { where: { entity_id: { in: ids } }, limit: 10000, ...act }
+		}),
+		entity_change: read.entity_change({
+			name: 'row',
+			where: { entity_id: { in: ids } },
+			limit: 10000,
+			...act
+		})
 	});
 	const own = new Set(rows.map((change) => change?.id));
 	const others = now.filter((change) => !own.has(change.id));
@@ -85,7 +93,7 @@ const companyWrite = Effect.fnUntraced(function* (
 	verb: Verb,
 	written: readonly Change[]
 ) {
-	const got = yield* companies(read, written, { as_of: 'act' });
+	const got = yield* companies(read, written, { as_of: 'write' });
 	const told = (row: JsonObject | undefined) =>
 		isJsonObject(row?.statutory_parameters) ? row.statutory_parameters : {};
 	yield* declaredWrite(
@@ -210,7 +218,14 @@ export default model('entity_change', {
 		clears: { kind: 'text', many: true, optional: true }
 	},
 	constraints: { one_change: { unique: ['entity_id', 'effective_from'] } },
-	outputs: { default: { fields: 'all', entity_id: { fields: ['settings_code'] } } },
+	queries: {
+		default: { fields: 'all', entity_id: { fields: ['settings_code'] } },
+		row: { fields: 'all' },
+		payroll: {
+			fields: ['effective_from', 'clears', ...COMPANY_FIELDS],
+			entity_id: { fields: ['settings_code'] }
+		}
+	},
 	// every write is checked on the company it leaves, on its date and at every later change
 	create: {
 		fields: ['entity_id', 'effective_from', ...COMPANY_FIELDS, 'clears'],

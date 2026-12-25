@@ -3,20 +3,15 @@
 import { BigDecimal, Effect } from 'effect';
 import { Decimal, PlainDate, type Id } from '@norbital-ai/fuselage';
 import type { Caller } from '@norbital-ai/fuselage-cli/test';
-import { commissionRead, readCommission } from '../src/lib/monthly-commission.js';
+import { readCommission } from '../src/lib/monthly-commission.js';
 import { firstOfMonth } from '../src/lib/period.js';
 import {
-	documentRead,
 	orderDocument,
+	readDocuments,
 	type OrderPreviewMode
 } from '../src/lib/order-document/order-document.js';
-import {
-	logisticsStockAvailabilityRead,
-	stockAvailabilityRead
-} from '../src/lib/stock-availability.js';
-import { floorFields } from '../src/lib/commercial.js';
-import { commissionRuleFields } from '../src/lib/commission-expressions.js';
-import { commissionLines, reportFields, reportLayers } from '../src/lib/reports/commission.js';
+import { stockReads } from '../src/lib/stock-availability.js';
+import { commissionLines } from '../src/lib/reports/commission.js';
 import {
 	tradeGroups,
 	type TradeBy,
@@ -28,31 +23,29 @@ export const documentOf = Effect.fnUntraced(function* (
 	as: Reader,
 	input: { order: Id<'orders'>; mode?: OrderPreviewMode }
 ) {
-	return yield* orderDocument(
-		yield* as.query(documentRead([input.order])),
-		input.order,
-		input.mode
-	);
+	return yield* orderDocument(yield* readDocuments(as, [input.order]), input.order, input.mode);
 });
 /** Each synced sales order's commission on its agreed lines, under the rule of its day. */
 export const commissionOf = Effect.fnUntraced(function* (
 	as: Reader,
 	input: { order?: Id<'orders'> | null } = {}
 ) {
-	const { orders, commission_rules, pricing_floors, warehouses } = yield* as.query({
-		orders: {
-			where: {
-				direction: { eq: 'sales' },
-				linked: { eq: true },
-				...(input.order ? { id: { eq: input.order } } : {})
-			},
-			fields: reportFields,
-			...reportLayers
+	const { orders, commission_rules, pricing_floors, warehouses } = yield* Effect.all(
+		{
+			orders: as.query.orders({
+				name: 'commission',
+				where: {
+					direction: { eq: 'sales' },
+					linked: { eq: true },
+					...(input.order ? { id: { eq: input.order } } : {})
+				}
+			}),
+			commission_rules: as.query.commission_rules({ name: 'default' }),
+			pricing_floors: as.query.pricing_floors({ name: 'row' }),
+			warehouses: as.query.warehouses({ name: 'row' })
 		},
-		commission_rules: { fields: commissionRuleFields },
-		pricing_floors: { fields: floorFields },
-		warehouses: { fields: ['group_code'] }
-	});
+		{ concurrency: 'unbounded' }
+	);
 	return orders.rows.map((order) => {
 		const lines = commissionLines(order, {
 			rules: commission_rules.rows,
@@ -72,23 +65,17 @@ export const tradeOf = (
 	as: Reader,
 	scope: TradeDays & Pick<TradeScope, 'direction' | 'basis'>,
 	by: TradeBy = 'party'
-) => {
-	const asked = { ...scope, parties: null };
-	return tradeGroups(asked, by).read(as, asked);
-};
+) => tradeGroups(as, { ...scope, parties: null }, by).once;
 /** Stock and its product identities come from the same snapshot, including commitment-only products. */
-export const stockOf = Effect.fnUntraced(function* (as: Reader, logistics = false) {
-	if (logistics) return yield* as.query(logisticsStockAvailabilityRead);
-	return yield* as.query(stockAvailabilityRead);
-});
+export const stockOf = (as: Reader) => Effect.all(stockReads(as), { concurrency: 'unbounded' });
 /** A month's commission table, as whoever may read what it is worked out from works it out. */
 export const commissionTableOf = Effect.fnUntraced(function* (
 	as: Reader,
 	input: { period: string; owner?: Id<'sys_user'>; limit?: number }
 ) {
 	const period = firstOfMonth(PlainDate.unsafe(input.period));
-	const request = commissionRead(period, input.limit);
-	return (yield* readCommission(as, request, yield* as.query(request), period, {
-		owner: input.owner ?? null
+	return (yield* readCommission(as, period, {
+		owner: input.owner ?? null,
+		...(input.limit === undefined ? {} : { limit: input.limit })
 	})).rows;
 });

@@ -42,11 +42,30 @@ export default model('pricing_floors', {
 			computed: 'round(tax_inclusive ? floor_price / (1 + tax_rate / 100) : floor_price, 8)'
 		}
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			product: { fields: ['name', 'external_code', 'source_number', 'source'] }
-		}
+		},
+		// what a floor is picked and priced by
+		book: {
+			fields: ['product', 'currency', 'group_code', 'effective_on', 'unit', 'floor_net']
+		},
+		// the prices a price book shows, exports and imports: a month's or more at once
+		prices: {
+			fields: [
+				'product',
+				'currency',
+				'group_code',
+				'effective_on',
+				'unit',
+				'floor_price',
+				'tax_inclusive',
+				'tax_rate',
+				'updated_at'
+			]
+		},
+		row: { fields: 'all' }
 	},
 	constraints: {
 		natural_key: {

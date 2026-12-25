@@ -138,13 +138,18 @@ export default policy({
 			}
 		},
 		order_groups: {
-			outputs: { default: { where: own, history: true }, schedule: scheduled },
+			queries: { default: { where: own, history: true }, schedule: scheduled },
 			create: reviewed,
 			update: reviewed,
 			delete: reviewed
 		},
 		order_lines: {
-			outputs: { default: { where: own, history: true }, schedule: scheduled, flow: flowing },
+			queries: {
+				default: { where: own, history: true },
+				schedule: scheduled,
+				flow: flowing,
+				traded: { where: own }
+			},
 			// Any line addition, edit or deletion on an existing SO requires manager approval.
 			create: reviewed,
 			update: {
@@ -168,8 +173,8 @@ export default policy({
 			update: { where: own, refuse: 'errors.sales_scope' }
 		},
 		source_payments: { read: { where: own, history: true } },
-		trade_lines: { outputs: { commercial: { where: own } } },
-		account_entries: { read: { where: own } },
-		user_profiles: { ...ownProfile, outputs: { employees: {} } }
+		trade_lines: { queries: { commercial: { where: own } } },
+		account_entries: { read: { where: own }, queries: { unpaid: { where: own } } },
+		user_profiles: { ...ownProfile, queries: { employees: {} } }
 	}
 });

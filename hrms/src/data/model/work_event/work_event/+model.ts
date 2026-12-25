@@ -39,11 +39,15 @@ export default model('work_event', {
 	},
 	// found by the employment's search text: its number or the person's name
 	indexes: { search: { text: ['employment_id'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			entity_id: { fields: 'all' },
 			employment_id: { fields: 'all', employee_id: { fields: ['name'] } }
+		},
+		payroll: {
+			fields: ['employment_id', 'catalog_code', 'from', 'to', 'location'],
+			entity_id: { fields: ['settings_code'] }
 		}
 	},
 	create: {

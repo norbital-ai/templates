@@ -14,6 +14,7 @@ import {
 	planFloorMatrixImport,
 	priceBookExportMonthRead,
 	priceBookExportPriorRead,
+	priceBookExportProductsRead,
 	priceBookImportFloorsRead,
 	priceBookImportTermsRead,
 	priceBookImportProductsRead
@@ -212,31 +213,31 @@ it.live(
 				text: "UPDATE warehouses SET group_name = '华东仓' WHERE group_code = 'WEST'",
 				params: []
 			});
-			yield* actor.act({
-				'pricing_floors.create': [
-					{
-						product: PRODUCT,
-						group_code: 'WEST',
-						currency: 'CNY',
-						effective_on: PlainDate.make('2026-10-01'),
-						unit: '吨',
-						floor_price: '21000',
-						tax_inclusive: true,
-						tax_rate: '13'
-					}
-				]
-			});
-			const warehouses = (yield* actor.query({
-				warehouses: { fields: ['name', 'group_code', 'group_name', 'active'] }
-			})).warehouses.rows;
-			const monthAnswer = yield* actor.query(priceBookExportMonthRead('CNY', '2026-10'));
-			const priorAnswer = yield* actor.query(priceBookExportPriorRead('CNY', '2026-10'));
+			yield* actor.create.pricing_floors([
+				{
+					product: PRODUCT,
+					group_code: 'WEST',
+					currency: 'CNY',
+					effective_on: PlainDate.make('2026-10-01'),
+					unit: '吨',
+					floor_price: '21000',
+					tax_inclusive: true,
+					tax_rate: '13'
+				}
+			]);
+			const warehouses = (yield* actor.query.warehouses({ name: 'row' })).rows;
+			const monthAnswer = yield* actor.query.pricing_floors(
+				priceBookExportMonthRead('CNY', '2026-10')
+			);
+			const priorAnswer = yield* actor.query.pricing_floors(
+				priceBookExportPriorRead('CNY', '2026-10')
+			);
 			const exportRows = buildFloorMatrixExportRows({
 				month: '2026-10',
 				warehouses,
-				products: monthAnswer.products.rows,
-				monthFloors: monthAnswer.pricing_floors.rows,
-				priorFloors: priorAnswer.pricing_floors.rows
+				products: (yield* actor.query.products(priceBookExportProductsRead)).rows,
+				monthFloors: monthAnswer.rows,
+				priorFloors: priorAnswer.rows
 			});
 			expect(exportRows).toMatchObject([
 				{
@@ -262,13 +263,13 @@ it.live(
 				{ stamp: '2099-01-01T00:00:00.000Z' }
 			);
 			const parsed = yield* parseFloorMatrixXlsx(editedBytes, '2026-10');
-			const products = (yield* actor.query(priceBookImportProductsRead(['RESIN-A']))).products.rows;
-			const existing = (yield* actor.query(
+			const products = (yield* actor.query.products(priceBookImportProductsRead(['RESIN-A']))).rows;
+			const existing = (yield* actor.query.pricing_floors(
 				priceBookImportFloorsRead(
 					'CNY',
 					products.map((p) => p.id)
 				)
-			)).pricing_floors.rows;
+			)).rows;
 			const plan = planFloorMatrixImport({
 				parsed,
 				currency: 'CNY',
@@ -313,9 +314,7 @@ it.live(
 					tax_rate: '13'
 				}
 			]);
-			yield* actor.act({
-				'pricing_floors.import': { rows: plan.rows, on_conflict: 'update' }
-			});
+			yield* actor.import.pricing_floors({ rows: plan.rows, on_conflict: 'update' });
 
 			// A stale workbook (older stamp than existing row updated_at) modifying 2026-10-02 is refused
 			const staleBytes = yield* buildFloorMatrixXlsx(
@@ -324,12 +323,12 @@ it.live(
 				{ stamp: '2020-01-01T00:00:00.000Z' }
 			);
 			const parsedStale = yield* parseFloorMatrixXlsx(staleBytes, '2026-10');
-			const existingAfter = (yield* actor.query(
+			const existingAfter = (yield* actor.query.pricing_floors(
 				priceBookImportFloorsRead(
 					'CNY',
 					products.map((p) => p.id)
 				)
-			)).pricing_floors.rows;
+			)).rows;
 			const stalePlan = planFloorMatrixImport({
 				parsed: parsedStale,
 				currency: 'CNY',
@@ -341,28 +340,25 @@ it.live(
 			expect(stalePlan.issues).toMatchObject([{ rowNo: 2, column: '2026-10-02', reason: 'stale' }]);
 
 			// Upserting the same day overwrites in place (strictly 1 price per SKU/region/currency/day)
-			yield* actor.act({
-				'pricing_floors.import': {
-					rows: [
-						{
-							product: PRODUCT,
-							group_code: 'WEST',
-							currency: 'CNY',
-							effective_on: PlainDate.make('2026-10-02'),
-							unit: '吨',
-							floor_price: '21800',
-							tax_inclusive: true,
-							tax_rate: '13'
-						}
-					],
-					on_conflict: 'update'
-				}
+			yield* actor.import.pricing_floors({
+				rows: [
+					{
+						product: PRODUCT,
+						group_code: 'WEST',
+						currency: 'CNY',
+						effective_on: PlainDate.make('2026-10-02'),
+						unit: '吨',
+						floor_price: '21800',
+						tax_inclusive: true,
+						tax_rate: '13'
+					}
+				],
+				on_conflict: 'update'
 			});
-			const finalRows = (yield* actor.query({
-				pricing_floors: {
-					where: { group_code: { eq: 'WEST' }, effective_on: { eq: '2026-10-02' } }
-				}
-			})).pricing_floors.rows;
+			const finalRows = (yield* actor.query.pricing_floors({
+				name: 'row',
+				where: { group_code: { eq: 'WEST' }, effective_on: { eq: '2026-10-02' } }
+			})).rows;
 			expect(finalRows).toHaveLength(1);
 			expect(sameDecimal(finalRows[0]?.floor_price, '21800')).toBe(true);
 
@@ -396,10 +392,11 @@ it.live(
 			const blocked = planFloorMatrixImport(absent);
 			expect(blocked.issues).toMatchObject([{ reason: 'missing_terms' }]);
 			expect(blocked.rows).toHaveLength(0);
-			const terms = (yield* actor.query(priceBookImportTermsRead('CNY', [PRODUCT]))).pricing_floors;
+			const terms = yield* actor.query.pricing_floors(priceBookImportTermsRead('CNY', [PRODUCT]));
 			expect(terms.next).toBeFalsy();
-			const later = (yield* actor.query(priceBookImportFloorsRead('CNY', [PRODUCT], '2026-11')))
-				.pricing_floors;
+			const later = yield* actor.query.pricing_floors(
+				priceBookImportFloorsRead('CNY', [PRODUCT], '2026-11')
+			);
 			expect(later.rows).toHaveLength(0);
 			const inherited = planFloorMatrixImport({
 				...absent,

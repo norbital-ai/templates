@@ -21,15 +21,13 @@ export default sync('deliveries', 'stops_csv', {
 	},
 	read: function* ({ records }, ctx) {
 		const references = [...new Set(records.flatMap((row) => row.do_reference?.trim() || []))];
-		const { deliveries } = yield* ctx.query({
-			deliveries: {
-				where: {
-					do_reference: { in: references },
-					status: { in: ['pending', 'en_route', 'arrived'] }
-				},
-				fields: ['do_reference'],
-				limit: Math.max(1, references.length * 2)
-			}
+		const deliveries = yield* ctx.query.deliveries({
+			name: 'row',
+			where: {
+				do_reference: { in: references },
+				status: { in: ['pending', 'en_route', 'arrived'] }
+			},
+			limit: Math.max(1, references.length * 2)
 		});
 		const waiting = new Set(deliveries.rows.map((row) => row.do_reference));
 

@@ -1,7 +1,7 @@
 import { PlainDate } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
 import type { JsonObject } from '../src/lib/foundation.ts';
-import { queryRows, type Reader } from '../src/lib/reads.ts';
+import { byRun, queryRows, type Reader } from '../src/lib/reads.ts';
 import { exitsIn } from '../src/data/model/employee_profile/service/dependants.ts';
 import {
 	accountsOf,
@@ -186,30 +186,18 @@ export const findings = (rows: Workspace, today: string): readonly Finding[] => 
 
 /** Reads the workspace in one request, every root in pages, and answers its findings. */
 export const verify = Effect.fn('integrity.verify')(function* (read: Reader, today: string) {
-	const entries = { fields: ['id', 'employment_id', 'payroll_run_id'], limit: 10000 } as const;
-	const rows = yield* queryRows(read, {
-		employee_balance: { fields: ['id', 'employee_id', 'account'], limit: 10000 },
+	const all = { name: 'row', limit: 10000 } as const;
+	const rows = yield* queryRows({
+		employee_balance: read.employee_balance(all),
 		// a test workspace is read whole: this oracle never runs in the product
-		ledger_entry: {
-			fields: [
-				'id',
-				'balance_id',
-				'source',
-				'operation',
-				'account',
-				'code',
-				'period',
-				'measure',
-				'amount',
-				'effective_on'
-			],
-			limit: 10000
-		},
-		leave_catalog_entry: entries,
-		claim_catalog_entry: entries,
-		adhoc_catalog_entry: entries,
-		payroll_run: { fields: ['id', 'state', 'pay_date'], limit: 10000 },
-		payslip: {
+		ledger_entry: read.ledger_entry(all),
+		leave_catalog_entry: read.leave_catalog_entry(all),
+		claim_catalog_entry: read.claim_catalog_entry(all),
+		adhoc_catalog_entry: read.adhoc_catalog_entry(all),
+		payroll_run: read.payroll_run(all),
+		payslip: read.payslip({
+			name: 'paid',
+			omit: ['breakdown'],
 			where: {
 				payroll_run_id: {
 					is: {
@@ -223,18 +211,13 @@ export const verify = Effect.fn('integrity.verify')(function* (read: Reader, tod
 					}
 				}
 			},
-			fields: ['payroll_run_id', 'employee_id'],
 			limit: 10000
-		},
-		employment: {
-			fields: ['id', 'employee_id', 'effective_range', 'ending'],
-			limit: 10000
-		},
-		obligation: {
-			where: { state: { eq: 'OPEN' }, employment_id: { is_null: false } },
-			fields: ['id', 'employment_id', 'kind', 'occurrence_key'],
-			limit: 10000
-		}
+		}),
+		employment: read.employment(all),
+		obligation: read.obligation({
+			...all,
+			where: { state: { eq: 'OPEN' }, employment_id: { is_null: false } }
+		})
 	});
-	return findings(rows, today);
+	return findings({ ...rows, payslip: rows.payslip.map(byRun) }, today);
 });

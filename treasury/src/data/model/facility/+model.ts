@@ -36,7 +36,7 @@ export default model('facility', {
 	constraints: {
 		facility_name_per_bank: { unique: ['bank', 'name'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			bank: { fields: ['code', 'name', 'cut_off_time', 'offered_products'] },
@@ -58,6 +58,21 @@ export default model('facility', {
 			drawdowns: { fields: ['bank_reference', 'status', 'currency', 'amount', 'due_date'] },
 			letters_of_offer: { fields: ['title', 'next_review_date'] },
 			watch_points: { fields: ['category', 'text'] }
+		},
+		row: { fields: 'all' },
+		/** What the figures in `lib/treasury.ts` read of a facility, with its bank's code and what the bank does. */
+		terms: {
+			fields: [
+				'name',
+				'status',
+				'limit',
+				'max_tenor_days',
+				'day_count_basis',
+				'interest_rounding',
+				'margin_pct',
+				'review_date'
+			],
+			bank: { fields: ['code', 'offered_products'] }
 		}
 	},
 	create: {

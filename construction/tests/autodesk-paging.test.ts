@@ -91,8 +91,8 @@ it.effect('reads an Autodesk listing to its last page, within the limit Autodesk
 			providers: [fakeHttp]
 		});
 		const admin = yield* t.as(t.admin);
-		const setup = yield* admin.act({
-			'projects.create': [
+		const setup = yield* admin.transaction([
+			admin.create.projects([
 				{
 					project_name: 'Synthetic Paging Tower',
 					project_number: 'SPT-001',
@@ -100,9 +100,11 @@ it.effect('reads an Autodesk listing to its last page, within the limit Autodesk
 					autodesk_project_id: 'acc-paging',
 					currency: 'SGD'
 				}
-			],
-			'sys_integration.create': [{ integration: 'autodesk_acc', name: 'Autodesk ACC', owner: null }]
-		});
+			]),
+			admin.create.sys_integration([
+				{ integration: 'autodesk_acc', name: 'Autodesk ACC', owner: null }
+			])
+		]);
 		const acc = committed(setup).of('sys_integration').id;
 
 		// two full pages and no more: only `pagination` tells the second is the last
@@ -128,9 +130,9 @@ it.effect('reads an Autodesk listing to its last page, within the limit Autodesk
 			{ limit: 100, offset: 100, since: false }
 		]);
 		const files = () =>
-			admin
-				.query({ project_files: { fields: ['document_number', 'current_version'], limit: 1000 } })
-				.pipe(Effect.map((page) => page.project_files.rows));
+			admin.query
+				.project_files({ name: 'default', limit: 1000 })
+				.pipe(Effect.map((page) => page.rows));
 		const first = yield* files();
 		expect(first).toHaveLength(200);
 		expect(new Set(first.map((row) => row['current_version']))).toEqual(new Set(['Tender Set']));

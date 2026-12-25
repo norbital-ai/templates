@@ -9,19 +9,8 @@ import {
 	type TestOptions,
 	type TestPorts
 } from '@norbital-ai/fuselage-cli/test';
-import { Context, Effect, Predicate, Schema } from 'effect';
-import {
-	PlainDate,
-	input_schema,
-	type ActInput,
-	type Id,
-	type Kind,
-	type ModelName,
-	type ReadAnswer,
-	type ReadRequest,
-	type ReadRequestBase
-} from '@norbital-ai/fuselage';
-import type { EngineManifest } from '@norbital-ai/fuselage/engine';
+import { Context, Effect, Schema } from 'effect';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { ActRefused } from '@norbital-ai/fuselage/errors';
 import {
 	accountsOf,
@@ -29,10 +18,9 @@ import {
 } from '../src/data/model/employee_profile/employee_balance/service/core.ts';
 import { JsonObject } from '../src/lib/contracts.ts';
 import { isJsonObject } from '../src/lib/foundation.ts';
-import { idOf, type Reader } from '../src/lib/reads.ts';
+import { idOf } from '../src/lib/reads.ts';
 import { ALWAYS, inForce } from '../src/lib/dated.ts';
 import { lawsOf, type Law } from '../src/data/model/jurisdiction/service/law.ts';
-import type { InputModel } from '../src/data/model/payroll_run/service/inputs.ts';
 import { verify } from './integrity_oracle.ts';
 
 // Roles and hierarchy belong to the test. A release may change its starter teams independently.
@@ -121,188 +109,74 @@ export const workspace = <P extends TestPorts = never>(
 				})
 	});
 
-/** The models' fields and references, as the running manifest declares them. */
-export interface Shape {
-	readonly models: Readonly<
-		Record<string, { readonly fields?: Readonly<Record<string, Kind>> } | undefined>
-	>;
-	readonly relationships: Readonly<
-		Record<
-			string,
-			| {
-					readonly to: string | readonly string[];
-					readonly inverse?: string;
-					readonly optional?: boolean;
-			  }
-			| undefined
-		>
-	>;
-}
-/** The writes a payroll scenario makes: payroll's inputs, and its runs. */
-export type PayrollActs = {
-	[
-		N in
-			| `${Input}.create`
-			| `${Input}.update`
-			| `${Exclude<Input, 'entity' | 'pay_group' | 'jurisdiction' | 'employee_profile'>}.delete`
-			| `payroll_run.${'create' | 'update' | 'delete'}`
-	]?: ActInput<N>;
-};
-type Input = Exclude<
-	InputModel,
-	| 'leave_catalog_entry_day'
-	| 'ledger_entry'
-	| 'employee_balance'
-	| 'loan_catalog_entry_repayment'
-	| 'payroll_run'
-	| 'statutory_finding'
-	| 'obligation'
->;
+/** Who writes, from a workspace or on its books. */
+type Writer = Pick<Caller, 'create' | 'update' | 'delete' | 'transaction'>;
 /**
  * What a payroll scenario does to a company: keys records, makes and closes runs, and reads the rows back. A workspace is
  * one; so are books kept on plain objects (`books`).
  */
 export interface Stage {
-	readonly manifest: Shape;
 	readonly admin: Kit['admin'];
 	readonly clock: Kit['clock'];
-	as(who: Kit['admin']): Effect.Effect<
-		{
-			act(
-				acts: PayrollActs
-			): Effect.Effect<
-				{ readonly records: readonly { readonly id: string }[] },
-				Effect.Error<ReturnType<Caller['act']>>
-			>;
-		},
-		Effect.Error<ReturnType<Kit['as']>>
-	>;
-	stored_query(
-		request: object
-	): Effect.Effect<unknown, Effect.Error<ReturnType<Kit['stored_query']>>>;
+	as(who: Kit['admin']): Effect.Effect<Writer, Effect.Error<ReturnType<Kit['as']>>>;
+	readonly stored_query: Kit['stored_query'];
 	run_due: Kit['run_due'];
 	quiet: Kit['quiet'];
 }
 /** The company a payroll scenario runs on. */
 export class Company extends Context.Service<Company, Stage>()('hrms/test/Company') {}
 
-const Revisions = Schema.Struct({ rows: Schema.Array(Schema.Struct({ revision: Schema.Int })) });
-const OPTIONS = new Set([
-	'where',
-	'fields',
-	'order_by',
-	'limit',
-	'search',
-	'aggregate',
-	'output',
-	'after',
-	'as_of'
-]);
 /**
- * The request's answer as the running manifest shapes it: each root a page of rows, each field by its kind's own codec, a
- * ref layer in place of its key (the row or `null`) and a many-layer as its rows. Only a value this schema admits takes the
- * request's static answer type.
+ * `t.stored_query` as one invocation's reader, as the source's library reads take it: a law is read and folded once for
+ * each reader (`lawsWith`), so what is asked after a write asks through its own.
  */
-const answer = <R extends ReadRequestBase>(m: Shape, request: R) => {
-	const value = (kind: Kind) => Schema.NullOr(Schema.toType(input_schema(kind)));
-	const instant = Schema.toType(input_schema({ kind: 'instant' }));
-	const system: Record<string, Schema.Top> = {
-		revision: Schema.Int,
-		created_at: instant,
-		updated_at: instant,
-		created_by: Schema.NullOr(Schema.String),
-		updated_by: Schema.NullOr(Schema.String)
-	};
-	const row = (model: string, node: unknown): Schema.Top => {
-		const layer = Predicate.isObject(node) ? node : {};
-		const named = Array.isArray(layer['fields']) ? new Set(layer['fields'].map(String)) : undefined;
-		const columns: Record<string, Schema.Top> = { id: Schema.String };
-		const own: [string, Schema.Top][] = [
-			...Object.entries(system),
-			...Object.entries(m.models[model]?.fields ?? {}).map(([name, kind]): [string, Schema.Top] => [
-				name,
-				value(kind)
-			]),
-			...Object.entries(m.relationships).flatMap(([key, spec]): [string, Schema.Top][] =>
-				key.startsWith(`${model}.`) && typeof spec?.to === 'string'
-					? [
-							[
-								key.slice(model.length + 1),
-								spec.optional === true ? Schema.NullOr(Schema.String) : Schema.String
-							]
-						]
-					: []
-			)
-		];
-		for (const [name, value] of own)
-			if (named === undefined || named.has(name))
-				columns[name] = named === undefined ? Schema.optionalKey(value) : value;
-		for (const [relation, child] of Object.entries(layer)) {
-			if (OPTIONS.has(relation)) continue;
-			const ref = m.relationships[`${model}.${relation}`];
-			if (typeof ref?.to === 'string') {
-				columns[relation] =
-					ref.optional === true ? Schema.NullOr(row(ref.to, child)) : row(ref.to, child);
-				continue;
-			}
-			const many = Object.entries(m.relationships).find(
-				([key, spec]) => spec?.to === model && spec.inverse === relation && key.includes('.')
-			);
-			if (many === undefined) throw new Error(`${model}.${relation}: no relation`);
-			columns[relation] = Schema.Array(row(many[0].slice(0, many[0].indexOf('.')), child));
-		}
-		return Schema.StructWithRest(Schema.Struct(columns), [
-			Schema.Record(Schema.String, Schema.Unknown)
-		]);
-	};
-	const root = (model: string, node: unknown): Schema.Top =>
-		Predicate.isObject(node) && 'aggregate' in node
-			? Schema.Record(Schema.String, Schema.Unknown)
-			: Schema.Struct({
-					rows: Schema.Array(row(model, node)),
-					next: Schema.optionalKey(Schema.NullOr(Schema.String)),
-					total: Schema.optionalKey(Schema.Number)
-				});
-	const whole = Schema.Struct(
-		Object.fromEntries(Object.entries(request).map(([name, node]) => [name, root(name, node)]))
-	);
-	return Schema.declare<ReadAnswer<R>>((input): input is ReadAnswer<R> => Schema.is(whole)(input));
-};
-/** A write callback's stored read (`t.stored_query`), answered as the request's typed tree. */
-export const storedQuery = <const R extends ReadRequestBase>(t: Stage, request: ReadRequest<R>) =>
-	t
-		.stored_query(request)
-		.pipe(Effect.flatMap(Schema.decodeUnknownEffect(answer<R>(t.manifest, request))));
-/** A caller's read (`caller.query`), answered as the request's typed tree. */
-export const query = <const R extends ReadRequestBase>(
-	t: Stage,
-	caller: Caller,
-	request: ReadRequest<R>
-) =>
-	caller
-		.query(request)
-		.pipe(Effect.flatMap(Schema.decodeUnknownEffect(answer<R>(t.manifest, request))));
-/** `t.stored_query` as the source's `Reader`: what library reads take in a test. */
-export const storedReader =
-	(t: Stage): Reader =>
-	<const R extends ReadRequestBase>(request: ReadRequest<R>) =>
-		t
-			.stored_query(request)
-			.pipe(
-				Effect.flatMap((found) =>
-					Schema.decodeUnknownEffect(answer<R>(t.manifest, request))(found).pipe(Effect.orDie)
-				)
-			);
+export const storedReader = (t: Pick<Stage, 'stored_query'>): Kit['stored_query'] =>
+	new Proxy(t.stored_query, {});
+
 /** A stored row as a write targets it: its id at its current revision. */
-export const current = <C extends ModelName>(t: Stage, model: C, id: Id<C>) =>
-	t.stored_query({ [model]: { where: { id: { eq: id } }, fields: ['revision'], limit: 1 } }).pipe(
-		Effect.flatMap(Schema.decodeUnknownEffect(Schema.Record(Schema.String, Revisions))),
-		Effect.map((found) => {
-			const revision = found[model]?.rows[0]?.revision;
-			assert.ok(revision !== undefined, `${model} ${id}`);
-			return { id, revision };
+export const current = <I extends string, E>(
+	read: (one: {
+		readonly name: 'default';
+		readonly where: { readonly id: { readonly eq: I } };
+		readonly limit: 1;
+	}) => Effect.Effect<{ readonly rows: readonly { readonly revision: number }[] }, E>,
+	id: I
+) =>
+	read({ name: 'default', where: { id: { eq: id } }, limit: 1 }).pipe(
+		Effect.map(({ rows: [row] }) => {
+			assert.ok(row !== undefined, id);
+			return { id, revision: row.revision };
 		})
 	);
+type Made = Parameters<Writer['transaction']>[0][number];
+const takesRows = (write: unknown): write is (rows: readonly JsonObject[]) => Made =>
+	typeof write === 'function';
+/** Rows of whichever models written together, by `<model>.<verb>`: the workspace itself checks them. */
+export const written = (
+	by: Writer,
+	writes: Readonly<Record<string, readonly JsonObject[]>>,
+	options?: { readonly key: string }
+) =>
+	by.transaction(
+		Object.entries(writes).map(([name, rows]) => {
+			const [model = '', verb] = name.split('.');
+			assert.ok(verb === 'create' || verb === 'update' || verb === 'delete', name);
+			const makes: Readonly<Record<string, unknown>> = by[verb];
+			const write = makes[model];
+			assert.ok(takesRows(write), name);
+			return write(rows);
+		}),
+		options
+	);
+type Asked = Effect.Effect<unknown, Effect.Error<ReturnType<Caller['query']['sys_user']>>>;
+const takesRead = (read: unknown): read is (asked: object) => Asked => typeof read === 'function';
+/** A read of whichever model and query, or of a field its query does not declare: what no typed read says. */
+export const asking = (caller: Caller, model: string, asked: object) => {
+	const reads: Readonly<Record<string, unknown>> = caller.query;
+	const read = reads[model];
+	assert.ok(takesRead(read), model);
+	return read(asked);
+};
 /** The refusal a write fails with: its catalogue `key`, `values` and rendered `message`; anything else fails the test. */
 export const refusal = <A, E>(write: Effect.Effect<A, E>) =>
 	Effect.flip(write).pipe(
@@ -943,9 +817,8 @@ export const stintOver = (seed: Seed, from: string, to: string | null = null): S
 });
 /** A stint as stored now (the pack's, unless named): a write's target at its current revision. */
 export const stintOf = (t: Stage, id: Id<'employment'> = idOf('employment', EMPLOYMENT)) =>
-	storedQuery(t, { employment: { where: { id: { eq: id } }, limit: 1 } }).pipe(
-		Effect.map(({ employment }) => {
-			const [held] = employment.rows;
+	t.stored_query.employment({ name: 'row', where: { id: { eq: id } }, limit: 1 }).pipe(
+		Effect.map(({ rows: [held] }) => {
 			if (held === undefined) throw new Error('No such stint');
 			return held;
 		})
@@ -957,30 +830,28 @@ export const stintOf = (t: Stage, id: Id<'employment'> = idOf('employment', EMPL
 export const endStint = (t: Stage, to: string | null, reason?: string, id?: Id<'employment'>) =>
 	Effect.gen(function* () {
 		const held = yield* stintOf(t, id);
-		return yield* (yield* t.as(t.admin)).act({
-			'employment.update': [
-				{
-					target: held,
-					set: {
-						effective_range: {
-							from: held.effective_range.from,
-							to: to === null ? null : PlainDate.unsafe(to)
-						},
-						...(to === null
-							? {}
-							: {
-									ending:
-										held.ending?.kind === 'transfer'
-											? held.ending
-											: {
-													...(held.ending ?? RESIGNED),
-													...(reason === undefined ? {} : { reason })
-												}
-								})
-					}
+		return yield* (yield* t.as(t.admin)).update.employment([
+			{
+				target: held,
+				set: {
+					effective_range: {
+						from: held.effective_range.from,
+						to: to === null ? null : PlainDate.unsafe(to)
+					},
+					...(to === null
+						? {}
+						: {
+								ending:
+									held.ending?.kind === 'transfer'
+										? held.ending
+										: {
+												...(held.ending ?? RESIGNED),
+												...(reason === undefined ? {} : { reason })
+											}
+							})
 				}
-			]
-		});
+			}
+		]);
 	});
 
 /** A leave request carries `days`; the model stores them as owned child slots. */
@@ -1007,14 +878,15 @@ export const wholeDays = (...dates: readonly string[]) =>
 	]);
 /** One person's balance as stored, `account[family][code][period][measure]`: the first when `employee` is not named. */
 export const accountsIn = (t: Stage, employee?: string) =>
-	storedQuery(t, { employee_balance: { limit: 100 } }).pipe(
-		Effect.map(({ employee_balance }) =>
-			accountsOf(
-				employee_balance.rows.find((row) => employee === undefined || row.employee_id === employee)
-					?.account
+	t.stored_query
+		.employee_balance({ name: 'row', limit: 100 })
+		.pipe(
+			Effect.map(({ rows }) =>
+				accountsOf(
+					rows.find((row) => employee === undefined || row.employee_id === employee)?.account
+				)
 			)
-		)
-	);
+		);
 /** What a code holds of a measure, across its periods. */
 export const measureOf = (accounts: Accounts, family: string, code: string, measure: string) =>
 	Object.values(accounts[family]?.[code] ?? {}).reduce(
@@ -1023,9 +895,7 @@ export const measureOf = (accounts: Accounts, family: string, code: string, meas
 	);
 /** Every ledger row, as stored. */
 export const ledgerRows = (t: Stage) =>
-	storedQuery(t, { ledger_entry: { limit: 10000 } }).pipe(
-		Effect.map(({ ledger_entry }) => ledger_entry.rows)
-	);
+	t.stored_query.ledger_entry({ name: 'row', limit: 10000 }).pipe(Effect.map(({ rows }) => rows));
 const line = (key: string, value: number) =>
 	Math.abs(value) < 1e-6 ? [] : [`${key} ${value.toFixed(6)}`];
 /** A decimal field's exact text as a number; a missing value stays missing. */
@@ -1064,36 +934,34 @@ const held = <Row>(rows: readonly Row[]) => {
 };
 /** The one leave entry a run has sealed. */
 export const sealedLeave = (t: Stage) =>
-	storedQuery(t, {
-		leave_catalog_entry: { where: { payroll_run_id: { is_null: false } }, limit: 1 }
-	}).pipe(Effect.map(({ leave_catalog_entry }) => held(leave_catalog_entry.rows).id));
+	t.stored_query
+		.leave_catalog_entry({ name: 'row', where: { payroll_run_id: { is_null: false } }, limit: 1 })
+		.pipe(Effect.map(({ rows }) => held(rows).id));
 /** The open stint's dated life events are now these, the way HR records them: on the stint, which triggers sync. */
 export const recordEvents = (t: Stage, events: readonly JsonObject[], by = t.admin) =>
 	Effect.gen(function* () {
 		const admin = yield* t.as(by);
-		const { employment } = yield* storedQuery(t, { employment: { limit: 100 } });
-		const held = employment.rows.find((row) => row.effective_range.to === null);
+		const { rows } = yield* t.stored_query.employment({ name: 'row', limit: 100 });
+		const held = rows.find((row) => row.effective_range.to === null);
 		if (held === undefined) throw new Error('No open stint');
-		yield* admin.act({
-			'employment.update': [
-				{
-					target: held,
-					set: {
-						events: events.map((event) => ({
-							...event,
-							kind: String(event.kind ?? ''),
-							on: PlainDate.unsafe(String(event.on ?? '')),
-							...(event.opened_on == null
-								? {}
-								: { opened_on: PlainDate.unsafe(String(event.opened_on)) }),
-							...(event.ended_on == null
-								? {}
-								: { ended_on: PlainDate.unsafe(String(event.ended_on)) })
-						}))
-					}
+		yield* admin.update.employment([
+			{
+				target: held,
+				set: {
+					events: events.map((event) => ({
+						...event,
+						kind: String(event.kind ?? ''),
+						on: PlainDate.unsafe(String(event.on ?? '')),
+						...(event.opened_on == null
+							? {}
+							: { opened_on: PlainDate.unsafe(String(event.opened_on)) }),
+						...(event.ended_on == null
+							? {}
+							: { ended_on: PlainDate.unsafe(String(event.ended_on)) })
+					}))
 				}
-			]
-		});
+			}
+		]);
 		return held.id;
 	});
 /** Runs the `ledger` automation for everyone, and whatever it schedules. */

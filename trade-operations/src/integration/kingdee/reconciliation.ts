@@ -45,22 +45,21 @@ export const preserveSource = ({
 	Effect.fnUntraced(function* (after: string) {
 		const page = {
 			where: { source: { eq: instance }, external_code: { gt: after } },
-			fields: ['external_code', 'active'],
 			order_by: 'external_code',
 			limit: PAGE
 		} as const;
 		const local =
 			model === 'parties'
-				? (yield* ctx.query({ parties: page })).parties
+				? yield* ctx.query.parties({ name: 'default', ...page })
 				: model === 'products'
-					? (yield* ctx.query({ products: page })).products
+					? yield* ctx.query.products({ name: 'row', ...page })
 					: model === 'brands'
-						? (yield* ctx.query({ brands: page })).brands
+						? yield* ctx.query.brands({ name: 'row', ...page })
 						: model === 'warehouses'
-							? (yield* ctx.query({ warehouses: page })).warehouses
+							? yield* ctx.query.warehouses({ name: 'row', ...page })
 							: model === 'settlements'
-								? (yield* ctx.query({ settlements: page })).settlements
-								: (yield* ctx.query({ packagings: page })).packagings;
+								? yield* ctx.query.settlements({ name: 'default', ...page })
+								: yield* ctx.query.packagings({ name: 'default', ...page });
 		const keys = local.rows.map((row) => row.external_code);
 		const present = yield* presentKeys(ctx, projection, keys);
 		return {

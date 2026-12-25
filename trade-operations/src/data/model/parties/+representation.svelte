@@ -33,53 +33,36 @@
 	);
 	const creditQuery = $derived(
 		id && isCustomer && ctx.catalog?.credit_snapshots
-			? ctx.query({
-					credit_snapshots: {
-						where: { party: { eq: id } },
-						fields: [
-							'currency',
-							'credit_limit',
-							'credit_days',
-							'credit_used',
-							'credit_available',
-							'credit_hold',
-							'credit_managed',
-							'credit_object_present',
-							'day_control',
-							'control_mode',
-							'control_scope',
-							'as_of'
-						],
-						order_by: { as_of: 'desc' },
-						limit: 1
-					}
+			? ctx.query.credit_snapshots({
+					name: 'row',
+					where: { party: { eq: id } },
+					order_by: { as_of: 'desc' },
+					limit: 1
 				})
 			: null
 	);
-	const latestCredit = $derived(creditQuery?.current?.credit_snapshots.rows[0] ?? null);
+	const latestCredit = $derived(creditQuery?.current?.rows[0] ?? null);
 	const creditControlQuery = $derived(
 		id && isCustomer && ctx.catalog?.credit_controls
-			? ctx.query({
-					credit_controls: {
-						...(view.mode !== 'create' && view.record.source
-							? { where: { source: { eq: view.record.source } } }
-							: {}),
-						fields: ['enforcement', 'control_scope', 'customer_targeted', 'observed_at'],
-						limit: 1
-					}
+			? ctx.query.credit_controls({
+					name: 'row',
+					...(view.mode !== 'create' && view.record.source
+						? { where: { source: { eq: view.record.source } } }
+						: {}),
+					limit: 1
 				})
 			: null
 	);
-	const creditControl = $derived(creditControlQuery?.current?.credit_controls.rows[0] ?? null);
+	const creditControl = $derived(creditControlQuery?.current?.rows[0] ?? null);
 	const effectiveMode = $derived(latestCredit?.control_mode ?? creditControl?.enforcement ?? null);
-	// a narrower output (logistics) carries no commercial terms
-	const commercial = $derived(ctx.catalog?.orders?.output === undefined);
+	// a narrower query (logistics) carries no commercial terms
+	const commercial = $derived(ctx.catalog?.orders?.query === undefined);
 	const canClassify = $derived(Boolean(ctx.catalog?.parties?.update));
 	const kingdeeRead = $derived(
-		ctx.catalog?.sys_integration ? ctx.query(kingdeeIntegrationRead) : null
+		ctx.catalog?.sys_integration ? ctx.query.sys_integration(kingdeeIntegrationRead) : null
 	);
 	const kingdeeSummary = $derived.by(() => {
-		const rows = kingdeeRead?.current?.sys_integration.rows;
+		const rows = kingdeeRead?.current?.rows;
 		if (!rows) return null;
 		const sourceId = view.mode !== 'create' ? view.record.source : null;
 		const matched = sourceId ? rows.filter((r) => r.id === sourceId) : rows;

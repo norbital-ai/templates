@@ -75,12 +75,21 @@ export default model('adhoc_catalog_entry', {
 	},
 	// found by the employment's search text: its number or the person's name
 	indexes: { search: { text: ['employment_id'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			employment_id: { fields: 'all', employee_id: { fields: ['name'] } },
 			payroll_run_id: { fields: 'all' }
-		}
+		},
+		row: { fields: 'all' },
+		payroll: {
+			fields: ['catalog_code', 'incurred_on', 'quantity', 'payroll_run_id', 'unit', 'description'],
+			employment_id: { fields: ['employee_id'] }
+		},
+		// which run it is shown on
+		paid: { fields: ['payroll_run_id'], payroll_run_id: { fields: ['state'] } },
+		// what an off-cycle run may still pay, found by its company
+		open: { fields: ['catalog_code', 'payroll_run_id'], employment_id: { fields: ['entity_id'] } }
 	},
 	create: {
 		fields: [

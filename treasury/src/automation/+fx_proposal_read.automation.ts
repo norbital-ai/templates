@@ -1,4 +1,4 @@
-import { automation, type ActInput } from '@norbital-ai/fuselage';
+import { automation, type WriteInput } from '@norbital-ai/fuselage';
 import { Effect, Result } from 'effect';
 import { CITE, PRINTED, blank, documentSource } from '../lib/documents.js';
 import { dealFrom, FX_PROPOSAL_READ, refKey, schedule } from '../lib/fx.js';
@@ -24,28 +24,29 @@ export default automation({
 	input: { proposal: { kind: 'ref', to: 'fx_proposal', many: true, optional: true } },
 	policies: ['fx_reader'],
 	run: function* ({ proposal }, ctx) {
-		const { fx_proposal, bank } = yield* ctx.query({
-			fx_proposal: {
-				where: proposal == null ? { read_status: { eq: 'uploaded' } } : { id: { in: proposal } },
-				fields: ['revision', 'title', 'bank', 'text', 'file'],
-				limit: 100
+		const { fx_proposal, bank } = yield* Effect.all(
+			{
+				fx_proposal: ctx.query.fx_proposal({
+					name: 'row',
+					where: proposal == null ? { read_status: { eq: 'uploaded' } } : { id: { in: proposal } },
+					limit: 100
+				}),
+				bank: ctx.query.bank({ name: 'codes', limit: 200 })
 			},
-			bank: { fields: ['code', 'name'], limit: 200 }
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const banks = bank.rows.map((b) => `${b.code}: ${b.name}`).join('\n');
 		const existingDeals =
 			fx_proposal.rows.length === 0
 				? []
-				: (yield* ctx.query({
-						fx_deal: {
-							where: {
-								proposal: { in: fx_proposal.rows.map((p) => p.id) },
-								status: { eq: 'proposal' }
-							},
-							fields: ['revision', 'proposal'],
-							limit: Math.max(500, fx_proposal.rows.length * 20)
-						}
-					})).fx_deal.rows;
+				: (yield* ctx.query.fx_deal({
+						name: 'row',
+						where: {
+							proposal: { in: fx_proposal.rows.map((p) => p.id) },
+							status: { eq: 'proposal' }
+						},
+						limit: Math.max(500, fx_proposal.rows.length * 20)
+					})).rows;
 		const dealsByProposal = new Map<string, (typeof existingDeals)[number][]>();
 		for (const deal of existingDeals) {
 			if (deal.proposal === null) continue;
@@ -54,9 +55,9 @@ export default automation({
 			dealsByProposal.set(deal.proposal, list);
 		}
 		const failures = [];
-		const dealDeletes: Extract<ActInput<'fx_deal.delete'>, readonly unknown[]>[number][] = [];
-		const dealCreates: Extract<ActInput<'fx_deal.create'>, readonly unknown[]>[number][] = [];
-		const proposalUpdates: Extract<ActInput<'fx_proposal.update'>, readonly unknown[]>[number][] =
+		const dealDeletes: Extract<WriteInput<'fx_deal.delete'>, readonly unknown[]>[number][] = [];
+		const dealCreates: Extract<WriteInput<'fx_deal.create'>, readonly unknown[]>[number][] = [];
+		const proposalUpdates: Extract<WriteInput<'fx_proposal.update'>, readonly unknown[]>[number][] =
 			[];
 		for (const p of fx_proposal.rows) {
 			const parsed = yield* Effect.gen(function* () {
@@ -138,11 +139,11 @@ export default automation({
 			});
 		}
 		if (dealDeletes.length > 0 || dealCreates.length > 0 || proposalUpdates.length > 0) {
-			yield* ctx.act({
-				...(dealDeletes.length > 0 ? { 'fx_deal.delete': dealDeletes } : {}),
-				...(dealCreates.length > 0 ? { 'fx_deal.create': dealCreates } : {}),
-				...(proposalUpdates.length > 0 ? { 'fx_proposal.update': proposalUpdates } : {})
-			});
+			yield* ctx.transaction([
+				...(dealDeletes.length > 0 ? [ctx.delete.fx_deal(dealDeletes)] : []),
+				...(dealCreates.length > 0 ? [ctx.create.fx_deal(dealCreates)] : []),
+				...(proposalUpdates.length > 0 ? [ctx.update.fx_proposal(proposalUpdates)] : [])
+			]);
 		}
 		if (failures[0] !== undefined) return yield* Effect.fail(failures[0]);
 	}

@@ -24,14 +24,15 @@
 	type Locale = (typeof locales)[number];
 
 	// Every version's slot fields, never its body or files: a revision reads its source row when it opens.
-	const read = ctx.query({
-		report_templates: { fields: ['kind', 'locale', 'status', 'version', 'title'] }
+	const read = ctx.query.report_templates({
+		name: 'default',
+		omit: ['body', 'print_layout', 'letterhead', 'company_stamp']
 	});
-	type Template = NonNullable<typeof read.current>['report_templates']['rows'][number];
+	type Template = NonNullable<typeof read.current>['rows'][number];
 	const newest = (rows: readonly Template[]) => [...rows].sort(newestReportTemplateFirst)[0];
 
 	const slot = (kind: Kind, locale: Locale) => {
-		const rows = (read.current?.report_templates.rows ?? []).filter(
+		const rows = (read.current?.rows ?? []).filter(
 			(row) => row.kind === kind && row.locale === locale
 		);
 		return {
@@ -64,20 +65,11 @@
 				const source =
 					from === undefined
 						? undefined
-						: (yield* ctx.query({
-								report_templates: {
-									where: { id: { eq: from } },
-									fields: [
-										'title',
-										'standard_ref',
-										'body',
-										'print_layout',
-										'letterhead',
-										'company_stamp'
-									],
-									limit: 1
-								}
-							})).report_templates.rows[0];
+						: (yield* ctx.query.report_templates({
+								name: 'default',
+								where: { id: { eq: from } },
+								limit: 1
+							})).rows[0];
 				open_record('report_templates', 'new', {
 					values: {
 						kind,

@@ -4,9 +4,7 @@ import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 
 const PortalOpenings = Schema.Struct({
-	openings: Schema.Struct({
-		rows: Schema.Array(Schema.Struct({ day: Schema.String, starts: Schema.Array(Schema.String) }))
-	})
+	rows: Schema.Array(Schema.Struct({ day: Schema.String, starts: Schema.Array(Schema.String) }))
 });
 const TimeInput = input_schema({ kind: 'time' });
 const time = (value: string) =>
@@ -24,8 +22,8 @@ layer(
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
-			const result = yield* admin.act({
-				'providers.create': [
+			const result = yield* admin.transaction([
+				admin.create.providers([
 					{
 						name: 'Morning Provider',
 						phone: '+15550100255',
@@ -35,19 +33,19 @@ layer(
 						day_start: time('08:15'),
 						day_end: time('09:15')
 					}
-				],
-				'services.create': [
+				]),
+				admin.create.services([
 					{ name: 'Inspection', skill: 'maintenance', duration_minutes: 15, price: '20.00' }
-				]
-			});
+				])
+			]);
 			expect(result.kind).toBe('committed');
 			yield* t.run_due();
 			const visitor = yield* t.visitor('portal');
 			const openings = () =>
-				visitor
-					.query({ openings: { output: 'portal', order_by: { day: 'asc' }, limit: 20 } })
+				visitor.query
+					.openings({ name: 'portal', order_by: { day: 'asc' }, limit: 20 })
 					.pipe(Effect.flatMap(Schema.decodeUnknownEffect(PortalOpenings)));
-			const { openings: initial } = yield* openings();
+			const initial = yield* openings();
 			expect(initial.rows.at(0)).toEqual({
 				day: '2026-09-29',
 				starts: ['2026-09-29T08:15:00.000Z', '2026-09-29T08:45:00.000Z']
@@ -56,7 +54,7 @@ layer(
 
 			t.clock.advance('15min');
 			yield* t.run_due();
-			const { openings: expired } = yield* openings();
+			const expired = yield* openings();
 			expect(expired.rows.at(0)).toEqual({
 				day: '2026-09-29',
 				starts: ['2026-09-29T08:45:00.000Z']
@@ -65,7 +63,7 @@ layer(
 
 			t.clock.set('2026-09-30T00:00:00.000Z');
 			yield* t.run_due();
-			const { openings: rolled } = yield* openings();
+			const rolled = yield* openings();
 			expect(rolled.rows.at(0)?.day).toBe('2026-09-30');
 			expect(rolled.rows.at(-1)?.day).toBe('2026-10-13');
 		})

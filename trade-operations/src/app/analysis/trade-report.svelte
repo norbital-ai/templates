@@ -90,20 +90,18 @@
 		if (picked?.by === 'date') picked = null;
 		on_change(next);
 	};
-	const days = $derived(tradeGroups(scope, 'date').live(ctx, scope));
+	const days = $derived(tradeGroups(ctx, scope, 'date'));
 	const groups = $derived(
-		view !== 'lines' && view !== 'date' ? tradeGroups(scope, view).live(ctx, scope) : days
+		view !== 'lines' && view !== 'date' ? tradeGroups(ctx, scope, view) : days
 	);
 	const billed = $derived(
-		scope.basis === 'order' && ctx.catalog?.account_entries ? unpaidOfOrders.live(ctx, scope) : null
+		scope.basis === 'order' && ctx.catalog?.account_entries ? unpaidOfOrders(ctx, scope) : null
 	);
 	const unpaid = (currency: string) => {
 		const left = billed?.current?.get(currency);
 		return left ? amount(left.amount, left.currency) : '—';
 	};
-	const uncosted = $derived(
-		sales && scope.basis !== 'order' ? linesWithoutCost.live(ctx, scope) : null
-	);
+	const uncosted = $derived(sales && scope.basis !== 'order' ? linesWithoutCost(ctx, scope) : null);
 	// asked with the figures, not once they have come: every read is named here, before the first row shows
 	const failure = $derived(
 		(days.error ?? groups.error ?? billed?.error ?? uncosted?.error)?.message ?? null

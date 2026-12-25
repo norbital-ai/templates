@@ -31,9 +31,14 @@ export default model('shift_definition', {
 		}
 	},
 	constraints: { entity_code: { unique: ['entity_id', 'code'] } },
-	outputs: {
+	queries: {
 		default: { fields: 'all', entity_id: { fields: ['settings_code'] } },
-		kiosk: { fields: ['entity_id', 'code', 'name', 'effective_range', 'variant'] }
+		row: { fields: 'all' },
+		kiosk: { fields: ['entity_id', 'code', 'name', 'effective_range', 'variant'] },
+		payroll: {
+			fields: ['code', 'effective_range', 'variant'],
+			entity_id: { fields: ['settings_code'] }
+		}
 	},
 	create: {
 		fields: columns,

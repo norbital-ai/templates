@@ -129,7 +129,30 @@ export default model('holding', {
 	indexes: {
 		find: { text: ['instrument', 'symbol', 'detail', 'research_direction', 'research_summary'] }
 	},
-	outputs: { default: 'all' },
+	queries: {
+		default: 'all',
+		names: { fields: ['instrument', 'symbol'] },
+		statement: {
+			fields: [
+				'instrument',
+				'symbol',
+				'isin',
+				'asset_class',
+				'currency',
+				'quantity',
+				'avg_cost',
+				'unit_price',
+				'fx_rate',
+				'cost_value',
+				'market_value',
+				'value_base',
+				'accrued_interest',
+				'price_date',
+				'detail',
+				'research_direction'
+			]
+		}
+	},
 	create: {
 		fields: 'all',
 		filled: { fields: ['value_base'] },

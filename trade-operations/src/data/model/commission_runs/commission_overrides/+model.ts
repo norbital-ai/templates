@@ -14,21 +14,20 @@ export default model('commission_overrides', {
 		order: { kind: 'ref', to: 'orders', optional: true, on_delete: 'set_null' },
 		reason: { kind: 'text' }
 	},
-	outputs: {
-		default: { fields: 'all', owner: { fields: ['name'] }, order: { fields: ['number'] } }
+	queries: {
+		default: { fields: 'all', owner: { fields: ['name'] }, order: { fields: ['number'] } },
+		row: { fields: 'all' }
 	},
 	constraints: { an_amount: { check: { amount: { ne: '0' } } } },
 	indexes: { by_period: { on: ['period'] } },
 	create: {
 		fields: 'all',
 		transform: function* (changes, ctx) {
-			const { commission_runs } = yield* ctx.query({
-				commission_runs: {
-					where: { kind: { eq: 'monthly' } },
-					fields: ['period'],
-					order_by: [{ period: 'asc' }],
-					limit: 1
-				}
+			const commission_runs = yield* ctx.query.commission_runs({
+				name: 'row',
+				where: { kind: { eq: 'monthly' } },
+				order_by: [{ period: 'asc' }],
+				limit: 1
 			});
 			// a month before commission was first run here is never paid here
 			const [first] = commission_runs.rows;

@@ -9,6 +9,29 @@ import {
 } from '@norbital-ai/fuselage';
 import { ActConflict, ActRefused } from '@norbital-ai/fuselage/errors';
 
+/** How a `sys_message` is sent and read, and its stored forms beside its text: they move while a run works on the message. */
+export const DELIVERY = [
+	'content',
+	'preview',
+	'message',
+	'meta',
+	'state',
+	'status',
+	'delivery',
+	'attempts',
+	'next_attempt_at',
+	'claimed_at',
+	'presume_at',
+	'error',
+	'read_by',
+	'delivered_turn',
+	'provider_id',
+	'addressed',
+	'refused'
+] as const;
+/** What a `sys_message` read leaves out when it asks where a message came from and when, not what it says. */
+export const BEYOND_SOURCE = ['text', 'email', ...DELIVERY] as const;
+
 const IMPORT_OPTIONS = { refuse_key: 'errors.invalid_import_start' } as const;
 
 export const messageImportAllows = (

@@ -21,7 +21,7 @@ export default model('issues', {
 		project_id: { kind: 'ref', to: 'projects', inverse: 'issues', optional: true },
 		owner_id: { kind: 'ref', to: 'contacts', inverse: 'owned_issues', optional: true }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			company: { fields: ['name'] },

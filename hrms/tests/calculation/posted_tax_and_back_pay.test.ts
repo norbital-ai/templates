@@ -15,7 +15,6 @@ import {
 	ENTITY,
 	ledgerRows,
 	pack,
-	storedQuery,
 	ledgerWhole,
 	uuid,
 	workspace,
@@ -52,18 +51,16 @@ describe('a tax instalment posted to the tax scheme’s account', () => {
 	const directed = (t: Stage) =>
 		t.as(t.admin).pipe(
 			Effect.andThen((caller) =>
-				caller.act({
-					'adhoc_catalog_entry.create': [
-						{
-							employment_id: EMPLOYMENT,
-							catalog_code: 'EXTRA_TAX_INSTALMENT',
-							description: 'Directed instalment',
-							quantity: String(INSTALMENT),
-							unit: 'MONEY',
-							incurred_on: PlainDate.make('2026-02-01')
-						}
-					]
-				})
+				caller.create.adhoc_catalog_entry([
+					{
+						employment_id: EMPLOYMENT,
+						catalog_code: 'EXTRA_TAX_INSTALMENT',
+						description: 'Directed instalment',
+						quantity: String(INSTALMENT),
+						unit: 'MONEY',
+						incurred_on: PlainDate.make('2026-02-01')
+					}
+				])
 			)
 		);
 
@@ -88,8 +85,10 @@ describe('a tax instalment posted to the tax scheme’s account', () => {
 					plain[0]?.['TAX/EMPLOYEE'],
 					'the tax is worked out as without it'
 				);
-				const { payslip } = yield* storedQuery(t, {
-					payslip: { where: { payroll_run_id: { is: { period: { eq: '2026-02' } } } }, limit: 1 }
+				const payslip = yield* t.stored_query.payslip({
+					name: 'facts',
+					where: { payroll_run_id: { is: { period: { eq: '2026-02' } } } },
+					limit: 1
 				});
 				assert.equal(
 					decimalNumber(payslip.rows[0]?.tax_withheld),
@@ -140,8 +139,10 @@ describe('a joiner signed after the month’s pay date', () => {
 			Effect.gen(function* () {
 				const t = yield* Company;
 				const february = yield* pay(t, '2026-02');
-				const { payslip } = yield* storedQuery(t, {
-					payslip: { where: { payroll_run_id: { eq: february.id } }, limit: 1 }
+				const payslip = yield* t.stored_query.payslip({
+					name: 'row',
+					where: { payroll_run_id: { eq: february.id } },
+					limit: 1
 				});
 				assert.deepEqual(payslip.rows, [], 'nothing was signed by February’s pay date');
 				yield* run(t, '2026-03');

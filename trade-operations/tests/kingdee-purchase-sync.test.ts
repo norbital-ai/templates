@@ -37,10 +37,13 @@ const syncedPurchase = Effect.fnUntraced(function* (legacyDraft = false) {
 	});
 	yield* pull;
 	const read = () =>
-		as.query({
-			orders: { where: { id: { eq: purchase.order } }, limit: 1 },
-			order_lines: { where: { order: { eq: purchase.order } } }
-		});
+		Effect.all(
+			{
+				orders: as.query.orders({ name: 'row', where: { id: { eq: purchase.order } }, limit: 1 }),
+				order_lines: as.query.order_lines({ name: 'row', where: { order: { eq: purchase.order } } })
+			},
+			{ concurrency: 'unbounded' }
+		);
 	/** The bills Kingdee holds in `table` that it did not before this PO was confirmed. */
 	const made = (table: 'POOrder' | 'SEOrder') => bills(table) - before[table];
 	const entries = () => (fixture.tables.POOrderEntry ?? []).filter((row) => row.fid === fid);
@@ -58,11 +61,9 @@ const syncedPurchase = Effect.fnUntraced(function* (legacyDraft = false) {
 	const setQuantity = (line: Id<'order_lines'>, quantity: string) =>
 		Effect.gen(function* () {
 			committed(
-				yield* as.act({
-					'order_lines.update': [
-						{ target: yield* t.target('order_lines', line), set: { quantity } }
-					]
-				})
+				yield* as.update.order_lines([
+					{ target: yield* t.target('order_lines', line), set: { quantity } }
+				])
 			).of('order_lines');
 		});
 	return {
@@ -132,14 +133,12 @@ layer(ledger(), { excludeTestServices: true })('a purchase and its Kingdee PO', 
 				// the first order read brings it in as a draft, the second confirms it
 				yield* s.t.pull('orders');
 				yield* s.pull;
-				const read = s.as.query({
-					orders: {
-						where: { kingdee: { contains: { reference: 'KINGDEE-PO' } } },
-						lines: {},
-						limit: 2
-					}
+				const read = s.as.query.orders({
+					name: 'default',
+					where: { kingdee: { contains: { reference: 'KINGDEE-PO' } } },
+					limit: 2
 				});
-				const [order, ...others] = (yield* read).orders.rows;
+				const [order, ...others] = (yield* read).rows;
 				expect(others).toEqual([]);
 				expect(order).toMatchObject({
 					direction: 'purchasing',
@@ -165,7 +164,7 @@ layer(ledger(), { excludeTestServices: true })('a purchase and its Kingdee PO', 
 						: row
 				);
 				yield* s.pull;
-				expect(sameDecimal((yield* read).orders.rows[0]?.lines[0]?.quantity, '14')).toBe(true);
+				expect(sameDecimal((yield* read).rows[0]?.lines[0]?.quantity, '14')).toBe(true);
 			})
 	);
 
@@ -182,9 +181,9 @@ layer(ledger(), { excludeTestServices: true })('a purchase and its Kingdee PO', 
 				t.clock.advance('2min');
 			}
 			const status = () =>
-				as
-					.query({ orders: { where: { id: { eq: purchase.order } }, limit: 1 } })
-					.pipe(Effect.map(({ orders }) => orders.rows[0]?.$sync?.kingdee?.status));
+				as.query
+					.orders({ name: 'row', where: { id: { eq: purchase.order } }, limit: 1 })
+					.pipe(Effect.map((orders) => orders.rows[0]?.$sync?.kingdee?.status));
 			expect(yield* status()).toBe('pending');
 			expect(bills()).toBe(before);
 			yield* t.deliver();
@@ -226,18 +225,16 @@ layer(ledger(), { excludeTestServices: true })('a purchase and its Kingdee PO', 
 				expect(s.made('POOrder')).toBe(1);
 				expect(s.entries().map((row) => sameDecimal(String(row.quantity), '12'))).toEqual([true]);
 				const added = committed(
-					yield* s.as.act({
-						'order_lines.create': [
-							{
-								order: s.purchase.order,
-								product: s.purchase.product,
-								quantity: '4',
-								unit_price: '2',
-								discount_pct: '0',
-								tax_rate: '13'
-							}
-						]
-					})
+					yield* s.as.create.order_lines([
+						{
+							order: s.purchase.order,
+							product: s.purchase.product,
+							quantity: '4',
+							unit_price: '2',
+							discount_pct: '0',
+							tax_rate: '13'
+						}
+					])
 				).of('order_lines').id;
 				s.fixture.state.loseNextReceipt = true;
 				yield* s.t.deliver();
@@ -329,17 +326,15 @@ layer(ledger(), { excludeTestServices: true })('a purchase and its Kingdee PO', 
 				const manager = yield* s.t.as(s.t.member(['manager']));
 				expect(
 					yield* Effect.flip(
-						manager.act({
-							'orders.delete': [{ target: yield* s.t.target('orders', s.purchase.order) }]
-						})
+						manager.delete.orders([{ target: yield* s.t.target('orders', s.purchase.order) }])
 					)
 				).toMatchObject({ _tag: 'ActRefused', key: 'errors.order_sealed' });
 				s.setHeader({ checker: '42', checked_on: '2026-10-11' });
 				yield* s.pull;
 				committed(
-					yield* manager.act({
-						'order_lines.delete': [{ target: yield* s.t.target('order_lines', s.purchase.line) }]
-					})
+					yield* manager.delete.order_lines([
+						{ target: yield* s.t.target('order_lines', s.purchase.line) }
+					])
 				).of('order_lines');
 			})
 	);
@@ -379,16 +374,14 @@ it.live('a Kingdee PO edit racing ours makes ours read again and land on top of 
 		yield* t.pull('order_lines');
 		race = true;
 		committed(
-			yield* as.act({
-				'order_lines.update': [
-					{ target: yield* t.target('order_lines', purchase.line), set: { quantity: '12' } }
-				]
-			})
+			yield* as.update.order_lines([
+				{ target: yield* t.target('order_lines', purchase.line), set: { quantity: '12' } }
+			])
 		).of('order_lines');
 		yield* t.deliver();
 		expect(
-			(yield* as.query({ order_lines: { where: { id: { eq: purchase.line } } } })).order_lines
-				.rows[0]?.$sync?.kingdee?.status
+			(yield* as.query.order_lines({ name: 'row', where: { id: { eq: purchase.line } } })).rows[0]
+				?.$sync?.kingdee?.status
 		).toBe('pending');
 		t.clock.advance('2min');
 		yield* t.deliver();
@@ -502,9 +495,7 @@ const kingdeeCreatedPurchase = Effect.fnUntraced(function* (
 		yield* t.pull('order_lines');
 	});
 	const read = () =>
-		as.query({
-			orders: { where: { kingdee: { contains: { reference } } }, lines: {} }
-		});
+		as.query.orders({ name: 'default', where: { kingdee: { contains: { reference } } } });
 	const setHeader = (change: SqlRow) => {
 		fixture.tables.POOrder = (fixture.tables.POOrder ?? []).map((row) =>
 			row.fid === fid ? { ...row, ...change } : row
@@ -535,7 +526,7 @@ layer(twoSuppliers, { excludeTestServices: true })('a PO created in Kingdee', (i
 			Effect.gen(function* () {
 				const s = yield* kingdeeCreatedPurchase();
 				yield* s.pull;
-				const [order, ...others] = (yield* s.read()).orders.rows;
+				const [order, ...others] = (yield* s.read()).rows;
 				expect(others).toHaveLength(0);
 				expect(order).toMatchObject({
 					direction: 'purchasing',
@@ -544,7 +535,7 @@ layer(twoSuppliers, { excludeTestServices: true })('a PO created in Kingdee', (i
 				});
 				expect(order?.lines.map((line) => line.source_entry_id).sort()).toEqual(['1', '2']);
 				yield* s.pull;
-				expect((yield* s.read()).orders.rows).toHaveLength(1);
+				expect((yield* s.read()).rows).toHaveLength(1);
 				expect((yield* s.t.deliver()).delivered).toBe(0);
 				// ours and the one a Kingdee user created, no other
 				expect(s.made()).toBe(2);
@@ -564,15 +555,25 @@ layer(twoSuppliers, { excludeTestServices: true })('a PO created in Kingdee', (i
 			s.setHeader({ settlement: 'PROBE-NET60', ordered_on: '2026-10-13', party_id: '202' });
 			yield* s.t.pull('orders');
 			yield* s.t.pull('order_lines');
-			const { orders, parties } = yield* s.as.query({
-				orders: { where: { kingdee: { contains: { reference: s.reference } } }, lines: {} },
-				parties: { where: { external_code: { eq: '202' } }, limit: 1 }
-			});
+			const { orders, parties } = yield* Effect.all(
+				{
+					orders: s.as.query.orders({
+						name: 'default',
+						where: { kingdee: { contains: { reference: s.reference } } }
+					}),
+					parties: s.as.query.parties({
+						name: 'default',
+						where: { external_code: { eq: '202' } },
+						limit: 1
+					})
+				},
+				{ concurrency: 'unbounded' }
+			);
 			const order = orders.rows[0];
 			expect(order).toMatchObject({
-				payment_terms: PROBE_NET60,
+				payment_terms: { id: PROBE_NET60 },
 				ordered_on: '2026-10-13',
-				party: parties.rows[0]?.id,
+				party: { id: parties.rows[0]?.id },
 				party_name: 'Second supplier'
 			});
 			const line = order?.lines.find((row) => row.source_entry_id === '2');
@@ -586,16 +587,12 @@ layer(twoSuppliers, { excludeTestServices: true })('a PO created in Kingdee', (i
 		Effect.gen(function* () {
 			const s = yield* kingdeeCreatedPurchase();
 			yield* s.pull;
-			const line = (yield* s.read()).orders.rows[0]?.lines.find(
-				(row) => row.source_entry_id === '1'
-			);
+			const line = (yield* s.read()).rows[0]?.lines.find((row) => row.source_entry_id === '1');
 			if (!line) throw new Error('Imported line required');
 			committed(
-				yield* s.as.act({
-					'order_lines.update': [
-						{ target: yield* s.t.target('order_lines', line.id), set: { quantity: '6' } }
-					]
-				})
+				yield* s.as.update.order_lines([
+					{ target: yield* s.t.target('order_lines', line.id), set: { quantity: '6' } }
+				])
 			).of('order_lines');
 			yield* s.t.deliver();
 			const entries = (s.fixture.tables.POOrderEntry ?? []).filter((row) => row.fid === s.fid);
@@ -616,16 +613,14 @@ layer(twoSuppliers, { excludeTestServices: true })('a PO created in Kingdee', (i
 			const s = yield* kingdeeCreatedPurchase();
 			s.setHeader({ party_order_no: 'SUP-1' });
 			yield* s.pull;
-			const order = (yield* s.read()).orders.rows[0];
+			const order = (yield* s.read()).rows[0];
 			expect(order?.party_order_no).toBe('SUP-1');
 			if (!order) throw new Error('Imported PO required');
 			for (const party_order_no of ['SUP-2', null]) {
 				committed(
-					yield* s.as.act({
-						'orders.update': [
-							{ target: yield* s.t.target('orders', order.id), set: { party_order_no } }
-						]
-					})
+					yield* s.as.update.orders([
+						{ target: yield* s.t.target('orders', order.id), set: { party_order_no } }
+					])
 				).of('orders');
 				yield* s.t.deliver();
 				// Kingdee holds none as an empty text, where an SO holds a dash
@@ -641,9 +636,9 @@ layer(twoSuppliers, { excludeTestServices: true })('a PO created in Kingdee', (i
 			const s = yield* kingdeeCreatedPurchase({ cancelled: true });
 			yield* s.pull;
 			yield* s.pull;
-			expect(
-				(yield* s.read()).orders.rows.map((order) => [order.kingdee?.status, order.active])
-			).toEqual([['void', false]]);
+			expect((yield* s.read()).rows.map((order) => [order.kingdee?.status, order.active])).toEqual([
+				['void', false]
+			]);
 		})
 	);
 
@@ -654,10 +649,10 @@ layer(twoSuppliers, { excludeTestServices: true })('a PO created in Kingdee', (i
 				const s = yield* kingdeeCreatedPurchase();
 				s.interrupt();
 				expect((yield* Effect.exit(s.t.pull('orders')))._tag).toBe('Failure');
-				expect((yield* s.read()).orders.rows).toHaveLength(0);
+				expect((yield* s.read()).rows).toHaveLength(0);
 				yield* s.pull;
 				yield* s.pull;
-				const orders = (yield* s.read()).orders.rows;
+				const orders = (yield* s.read()).rows;
 				expect(orders.map((order) => order.lines.length)).toEqual([2]);
 			})
 	);
@@ -669,11 +664,7 @@ layer(twoSuppliers, { excludeTestServices: true })('a PO created in Kingdee', (i
 			yield* s.pull;
 			yield* s.pull;
 			expect(
-				(yield* s.read()).orders.rows.map((order) => [
-					order.linked,
-					order.kingdee?.closed,
-					order.active
-				])
+				(yield* s.read()).rows.map((order) => [order.linked, order.kingdee?.closed, order.active])
 			).toEqual([[true, true, false]]);
 		})
 	);

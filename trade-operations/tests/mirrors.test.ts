@@ -41,19 +41,17 @@ layer(shared(), { excludeTestServices: true })('source-owned masters', (test) =>
 				};
 				yield* businessRows(t, 'parties', [customer]);
 				const first = firstRow(
-					(yield* as.query({
-						parties: {
-							where: { external_code: { eq: customer.external_code } }
-						}
-					})).parties.rows
+					(yield* as.query.parties({
+						name: 'default',
+						where: { external_code: { eq: customer.external_code } }
+					})).rows
 				);
 				yield* businessRows(t, 'parties', [customer]);
 				expect(
-					(yield* as.query({
-						parties: {
-							where: { external_code: { eq: customer.external_code } }
-						}
-					})).parties.rows.map((row) => row.id)
+					(yield* as.query.parties({
+						name: 'default',
+						where: { external_code: { eq: customer.external_code } }
+					})).rows.map((row) => row.id)
 				).toEqual([first.id]);
 				const sourceProduct = {
 					external_code: 'ERP-P',
@@ -65,43 +63,43 @@ layer(shared(), { excludeTestServices: true })('source-owned masters', (test) =>
 				};
 				yield* businessRows(t, 'products', [sourceProduct]);
 				const product = firstRow(
-					(yield* as.query({
-						products: {
-							where: { external_code: { eq: sourceProduct.external_code } }
-						}
-					})).products.rows
+					(yield* as.query.products({
+						name: 'row',
+						where: { external_code: { eq: sourceProduct.external_code } }
+					})).rows
 				);
 				const order = committed(
-					yield* as.act({
-						'orders.create': [
-							{
-								direction: 'sales',
-								party: first.id,
-								currency: 'SGD',
-								payment_terms: NET30
-							}
-						]
-					})
+					yield* as.create.orders([
+						{
+							direction: 'sales',
+							party: first.id,
+							currency: 'SGD',
+							payment_terms: NET30
+						}
+					])
 				).of('orders').id;
 				committed(
-					yield* as.act({
-						'order_lines.create': [
-							{
-								order,
-								product: product.id,
-								quantity: '10',
-								unit_price: '2',
-								tax_rate: '9',
-								discount_pct: '0'
-							}
-						]
-					})
+					yield* as.create.order_lines([
+						{
+							order,
+							product: product.id,
+							quantity: '10',
+							unit_price: '2',
+							tax_rate: '9',
+							discount_pct: '0'
+						}
+					])
 				).of('order_lines');
 				yield* confirm(t, order);
-				const confirmed = (yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } }))
-					.orders.rows[0];
-				const lines = (yield* as.query({ order_lines: { where: { order: { eq: order } } } }))
-					.order_lines.rows;
+				const confirmed = (yield* as.query.orders({
+					name: 'row',
+					where: { id: { eq: order } },
+					limit: 1
+				})).rows[0];
+				const lines = (yield* as.query.order_lines({
+					name: 'row',
+					where: { order: { eq: order } }
+				})).rows;
 				yield* businessRows(t, 'products', [
 					{
 						...sourceProduct,
@@ -113,27 +111,25 @@ layer(shared(), { excludeTestServices: true })('source-owned masters', (test) =>
 					{ ...customer, name: 'Inactive source customer', active: false }
 				]);
 				expect(
-					(yield* as.query({ orders: { where: { id: { eq: order } }, limit: 1 } })).orders.rows[0]
+					(yield* as.query.orders({ name: 'row', where: { id: { eq: order } }, limit: 1 })).rows[0]
 				).toEqual(confirmed);
 				expect(
-					(yield* as.query({ order_lines: { where: { order: { eq: order } } } })).order_lines.rows
+					(yield* as.query.order_lines({ name: 'row', where: { order: { eq: order } } })).rows
 				).toEqual(lines);
 				expect(
-					(yield* as.query({ parties: { where: { id: { eq: first.id } }, limit: 1 } })).parties
+					(yield* as.query.parties({ name: 'default', where: { id: { eq: first.id } }, limit: 1 }))
 						.rows[0]
 				).toMatchObject({ active: false });
 				expect(
 					yield* Effect.flip(
-						as.act({
-							'orders.create': [
-								{
-									direction: 'sales',
-									party: first.id,
-									currency: 'SGD',
-									payment_terms: NET30
-								}
-							]
-						})
+						as.create.orders([
+							{
+								direction: 'sales',
+								party: first.id,
+								currency: 'SGD',
+								payment_terms: NET30
+							}
+						])
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 				expect(

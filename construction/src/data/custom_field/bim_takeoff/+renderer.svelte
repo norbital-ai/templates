@@ -38,7 +38,7 @@
 		return vars ? ctx.t(key, vars) : ctx.t(key);
 	};
 
-	const hasShell = $derived(typeof ctx.query === 'function');
+	const hasShell = $derived(ctx.query !== undefined);
 	const rows = $derived<readonly BimTakeoffLine[]>(view.value ?? []);
 	const HUNDRED = BigDecimal.fromBigInt(100n);
 	const ONE = BigDecimal.fromBigInt(1n);

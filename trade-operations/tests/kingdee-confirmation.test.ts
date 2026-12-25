@@ -17,11 +17,9 @@ it.live(
 			yield* confirm(t, own.order);
 			expect(fixture.submissions.size).toBe(0);
 			committed(
-				yield* as.act({
-					'orders.update': [
-						{ target: yield* t.target('orders', own.order), set: { archived: true } }
-					]
-				})
+				yield* as.update.orders([
+					{ target: yield* t.target('orders', own.order), set: { archived: true } }
+				])
 			).of('orders');
 			yield* t.deliver();
 			expect(fixture.submissions.size).toBe(1);

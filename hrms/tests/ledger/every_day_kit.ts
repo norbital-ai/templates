@@ -27,7 +27,6 @@ import {
 	pack,
 	packTerms,
 	recordEvents,
-	storedQuery,
 	dueFailing,
 	syncAll,
 	uuid,
@@ -107,8 +106,7 @@ export const everyDay = (who: 'newcomer' | 'long-server') => {
 				return Effect.gen(function* () {
 					const t = yield* TestWorkspace;
 					const admin = yield* t.as(t.admin);
-					const [person] = (yield* storedQuery(t, { employee_profile: { limit: 1 } }))
-						.employee_profile.rows;
+					const [person] = (yield* t.stored_query.employee_profile({ name: 'row', limit: 1 })).rows;
 					assert.ok(person !== undefined);
 					const events: { kind: string; on: string }[] = [];
 					// the weekly research needs a model no test gives it: nothing else may fail
@@ -176,26 +174,22 @@ export const everyDay = (who: 'newcomer' | 'long-server') => {
 						const nextMonth = `${addDays(`${day.slice(0, 8)}01`, 32).slice(0, 8)}01`;
 						switch (roll.below(6)) {
 							case 0:
-								return admin.act({
-									'dependant.create': [
-										{
-											employee_id: person.id,
-											relation: 'CHILD',
-											born_on: PlainDate.unsafe(addDays(day, -roll.below(1100)))
-										}
-									]
-								});
+								return admin.create.dependant([
+									{
+										employee_id: person.id,
+										relation: 'CHILD',
+										born_on: PlainDate.unsafe(addDays(day, -roll.below(1100)))
+									}
+								]);
 							case 1:
 								// the record as it stands now: an earlier change moved its revision
-								return storedQuery(t, { employee_profile: { limit: 1 } }).pipe(
-									Effect.flatMap(({ employee_profile }) => {
+								return t.stored_query.employee_profile({ name: 'row', limit: 1 }).pipe(
+									Effect.flatMap((employee_profile) => {
 										const [target] = employee_profile.rows;
 										assert.ok(target !== undefined);
-										return admin.act({
-											'employee_profile.update': [
-												{ target, set: { gender: roll.next() < 0.5 ? 'MALE' : 'FEMALE' } }
-											]
-										});
+										return admin.update.employee_profile([
+											{ target, set: { gender: roll.next() < 0.5 ? 'MALE' : 'FEMALE' } }
+										]);
 									})
 								);
 							case 2: {
@@ -208,39 +202,33 @@ export const everyDay = (who: 'newcomer' | 'long-server') => {
 							}
 							case 3:
 								watch(nextMonth);
-								return admin.act({
-									'contract_terms.create': [
-										{
-											employment_id: EMPLOYMENT,
-											effective_from: PlainDate.unsafe(nextMonth),
-											annual_leave_carry_limit_days: roll.below(8)
-										}
-									]
-								});
+								return admin.create.contract_terms([
+									{
+										employment_id: EMPLOYMENT,
+										effective_from: PlainDate.unsafe(nextMonth),
+										annual_leave_carry_limit_days: roll.below(8)
+									}
+								]);
 							case 4:
 								watch(nextMonth);
-								return admin.act({
-									'statutory_parameters.create': [
-										{
-											employment_id: EMPLOYMENT,
-											effective_from: PlainDate.unsafe(nextMonth),
-											parameters: { marital_status: roll.next() < 0.5 ? 'MARRIED' : 'SINGLE' }
-										}
-									]
-								});
+								return admin.create.statutory_parameters([
+									{
+										employment_id: EMPLOYMENT,
+										effective_from: PlainDate.unsafe(nextMonth),
+										parameters: { marital_status: roll.next() < 0.5 ? 'MARRIED' : 'SINGLE' }
+									}
+								]);
 							default: {
 								// a day of annual leave: today's, or one up to a year ahead, in a leave year not opened yet
 								const taken = roll.next() < 0.4 ? day : addDays(day, 1 + roll.below(400));
 								watch(taken);
-								return admin.act({
-									'leave_catalog_entry.create': [
-										leaveCreate({
-											employment_id: EMPLOYMENT,
-											catalog_code: 'ANNUAL_LEAVE',
-											days: wholeDays(taken)
-										})
-									]
-								});
+								return admin.create.leave_catalog_entry([
+									leaveCreate({
+										employment_id: EMPLOYMENT,
+										catalog_code: 'ANNUAL_LEAVE',
+										days: wholeDays(taken)
+									})
+								]);
 							}
 						}
 					};

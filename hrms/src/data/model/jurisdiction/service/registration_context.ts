@@ -12,8 +12,6 @@ import { keyOf, matches, resolveRead, ruleRead, unreadable, whereOf } from './ru
 import { LAW_ROWS, lawsWith, type Law, type LawFamily } from './law.js';
 import { employerOn } from '../../entity/service/company.js';
 import {
-	PROFILE_FIELDS,
-	STINT_FIELDS,
 	chainOf,
 	employmentOn,
 	partsIn,
@@ -122,10 +120,10 @@ const SUBJECT_EMPLOYEE = ['id', 'name', 'email', 'phone', 'user_id'] as const;
 /** The stints a read is of, each named by id, person or company. */
 type StintKeys = Readonly<Record<'id' | 'employee_id' | 'entity_id', Iterable<string>>>;
 /**
- * The five roots that say how the stints these keys name stand: every stint of their people (the starts count them
+ * The five reads that say how the stints these keys name stand: every stint of their people (the starts count them
  * all), the named stints' dated rows, the people, with `people` beside them, and their dependants.
  */
-const stintLayers = (keys: StintKeys, people: readonly string[] = []) => {
+const stintLayers = (read: Reader, keys: StintKeys, people: readonly string[] = []) => {
 	const named = {
 		or: [
 			{ id: { in: idsOf('employment', keys.id) } },
@@ -133,26 +131,32 @@ const stintLayers = (keys: StintKeys, people: readonly string[] = []) => {
 			{ entity_id: { in: idsOf('entity', keys.entity_id) } }
 		]
 	};
+	const ofStints = {
+		name: 'facts',
+		where: { employment_id: { is: named } },
+		limit: 10000
+	} as const;
+	const ofPeople = {
+		where: { employee_id: { is: { employment: { some: named } } } },
+		omit: ['employee_id.employment'],
+		limit: 10000
+	} as const;
 	return {
-		employment: {
-			where: { employee_id: { is: { employment: { some: named } } } },
-			fields: [...STINT_FIELDS],
-			entity_id: { fields: ['settings_code'] as const },
-			limit: 10000
-		},
-		contract_terms: { where: { employment_id: { is: named } }, limit: 10000 },
-		statutory_parameters: { where: { employment_id: { is: named } }, limit: 10000 },
-		dependant: { where: { employee_id: { is: { employment: { some: named } } } }, limit: 10000 },
-		employee_profile: {
+		employment: read.employment({ name: 'chain', ...ofPeople }),
+		contract_terms: read.contract_terms(ofStints),
+		statutory_parameters: read.statutory_parameters(ofStints),
+		dependant: read.dependant({ name: 'facts', ...ofPeople }),
+		employee_profile: read.employee_profile({
+			name: 'facts',
 			where: {
 				or: [{ id: { in: idsOf('employee_profile', people) } }, { employment: { some: named } }]
 			},
-			fields: [...new Set([...PROFILE_FIELDS, ...SUBJECT_EMPLOYEE])],
+			omit: ['employment'],
 			limit: 10000
-		}
+		})
 	};
 };
-/** The stints an answer to `stintLayers` holds, by id. */
+/** The stints `stintLayers` found, by id. */
 const stintsIn = (found: Answer): ReadonlyMap<string, Held> => {
 	const { chain, lineage } = chainOf(found.employment ?? []);
 	const stints = chain.map((row): JsonObject => ({
@@ -172,20 +176,12 @@ const stintOn = ({ parts, starts }: Held, day: string): JsonObject => {
 	return { ...contract, ...starts(contract) };
 };
 /** What a subject reads of its company: its plain fields, its dated changes and its pay groups. */
-const companyLayers = (companies: Iterable<string>) => {
+const companyLayers = (read: Reader, companies: Iterable<string>) => {
 	const ids = { in: idsOf('entity', companies) };
 	return {
-		entity: {
-			where: { id: ids },
-			fields: ['id', 'settings_code', 'time_zone'] as const,
-			limit: 50
-		},
-		entity_change: { where: { entity_id: ids }, limit: 10000 },
-		pay_group: {
-			where: { entity_id: ids },
-			fields: ['entity_id', 'name', 'payment_schedule'] as const,
-			limit: 1000
-		}
+		entity: read.entity({ name: 'payroll', where: { id: ids }, limit: 50 }),
+		entity_change: read.entity_change({ name: 'row', where: { entity_id: ids }, limit: 10000 }),
+		pay_group: read.pay_group({ name: 'row', where: { entity_id: ids }, limit: 1000 })
 	};
 };
 /** The company of a subject on its day, from an answer to `companyLayers`. */
@@ -266,7 +262,7 @@ export const declaredReads = Effect.fnUntraced(function* (
 		[
 			ruleRead(read, stored),
 			all.some(({ model }) => model === 'employment')
-				? queryRows(read, stintLayers(named)).pipe(Effect.map(stintsIn))
+				? queryRows(stintLayers(read, named)).pipe(Effect.map(stintsIn))
 				: Effect.succeed(stintsIn({}))
 		],
 		{ concurrency: 'unbounded' }
@@ -329,24 +325,25 @@ const placesOf = Effect.fnUntraced(function* (
 		needs: (row: JsonObject) => boolean = () => true
 	) => idsIn(rows.filter(needs).map(of));
 	const loose = (row: JsonObject) => dated === undefined && stintOf(row) === undefined;
-	const found = yield* queryRows(read, {
-		entity: {
+	const found = yield* queryRows({
+		entity: read.entity({
+			name: 'self_service',
 			where: { id: { in: idsOf('entity', ids(entityOf)) } },
-			fields: ['settings_code'],
 			limit: 50
-		},
-		employment: {
+		}),
+		employment: read.employment({
+			name: 'chain',
 			where: {
 				or: [
 					{ id: { in: idsOf('employment', ids(stintOf)) } },
 					{ employee_id: { in: idsOf('employee_profile', ids(personOf, loose)) } }
 				]
 			},
-			fields: ['id', 'employee_id', 'entity_id', 'effective_range'],
-			limit: 10000,
-			entity_id: { fields: ['settings_code'] }
-		},
-		entity_change: {
+			omit: ['employee_id.employment'],
+			limit: 10000
+		}),
+		entity_change: read.entity_change({
+			name: 'row',
 			where: {
 				entity_id: {
 					in: idsOf(
@@ -355,10 +352,10 @@ const placesOf = Effect.fnUntraced(function* (
 					)
 				}
 			},
-			fields: ['entity_id', 'effective_from'],
 			limit: 10000
-		},
-		leave_catalog_entry_day: {
+		}),
+		leave_catalog_entry_day: read.leave_catalog_entry_day({
+			name: 'row',
 			where: {
 				leave_entry_id: {
 					in: idsOf(
@@ -370,10 +367,10 @@ const placesOf = Effect.fnUntraced(function* (
 					)
 				}
 			},
-			fields: ['leave_entry_id', 'incurred_on'],
 			limit: 10000
-		},
-		payroll_run: {
+		}),
+		payroll_run: read.payroll_run({
+			name: 'payroll',
 			where: {
 				id: {
 					in: idsOf(
@@ -385,10 +382,8 @@ const placesOf = Effect.fnUntraced(function* (
 					)
 				}
 			},
-			fields: ['id', 'entity_id', 'period', 'pay_date'],
-			limit: 10000,
-			entity_id: { fields: ['settings_code'] }
-		}
+			limit: 10000
+		})
 	});
 	// the law code of each company: the rows' own, and those of the stints and runs they reach
 	const codes = new Map<string, Json>([
@@ -474,14 +469,15 @@ export const lawsFor = Effect.fnUntraced(function* (
 						jurisdiction: [],
 						jurisdiction_change: []
 					})
-				: queryRows(read, {
+				: queryRows({
 						...law,
 						// an employment row is its own stint: its person is the row's
 						...stintLayers(
+							read,
 							{ id, employee_id: [], entity_id: [] },
 							idsIn(rows.map((row) => refId(row.employee_id)))
 						),
-						...companyLayers(codes.keys())
+						...companyLayers(read, codes.keys())
 					})
 	);
 	// a law's rows are one object for every day between two changes

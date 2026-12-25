@@ -54,7 +54,11 @@ export default model('contacts', {
 		by_trade: { on: ['trade_specialty', 'role'] },
 		find: { text: ['full_name', 'company_name', 'phone', 'email', 'registration_no'] }
 	},
-	outputs: { default: 'all' },
+	queries: {
+		default: 'all',
+		/** The mail and phone keys a sender is matched by. */
+		handles: { fields: ['email_key', 'phone_key'] }
+	},
 	create: {
 		fields: 'all',
 		// only the messages from the new partner's own addresses can route differently now

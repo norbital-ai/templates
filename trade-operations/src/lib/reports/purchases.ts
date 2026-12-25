@@ -1,28 +1,14 @@
 // What was bought, line by line, as it was ordered: with the duty and import VAT Kingdee's own list shares out.
 import { BigDecimal, Effect } from 'effect';
-import { Decimal, type ReadAnswer } from '@norbital-ai/fuselage';
+import { Decimal, type QueryRow } from '@norbital-ai/fuselage';
 import { currencyDigits } from '../purchase-listing.js';
 import { readOrderLines, readOrdersOfKingdee } from './orders.js';
-import { readAllPages, readRelatedKeys, type ReportReader } from './reader.js';
+import type { Reader } from '../reads.js';
+import { readAllPages, readRelatedKeys } from './reader.js';
 import type { TradeDays } from './trade.js';
 import { decimal, type TradeLine } from './trade-line.js';
 
-const headRead = {
-	source_purchase_orders: {
-		fields: ['source', 'period', 'currency', 'expense_notice'],
-		source: { fields: ['name'] },
-		limit: 500
-	}
-} as const;
-const periodRead = ({ from, to }: TradeDays) =>
-	({
-		source_purchase_orders: {
-			where: from === null ? {} : { period: { gte: from.slice(0, 7), lte: to.slice(0, 7) } },
-			fields: ['source', 'period', 'currency', 'entries'],
-			limit: 500
-		}
-	}) as const;
-type Period = ReadAnswer<ReturnType<typeof periodRead>>['source_purchase_orders']['rows'][number];
+type Period = QueryRow<'source_purchase_orders', 'row'>;
 
 /** Customs duty and import VAT a ledger holds that no order of the list carries. */
 export type BorderNotice = {
@@ -111,36 +97,35 @@ const importVat = (
 
 /** The purchase lines ordered in `range`: from each ledger's own list where it has one, else from the orders here. */
 export const readPurchaseOrderLines = <E>(
-	reader: ReportReader<E>,
+	reader: Reader<E>,
 	range: TradeDays,
 	may: { readonly orders: boolean }
 ) =>
 	Effect.gen(function* () {
-		const request = periodRead(range).source_purchase_orders;
+		const { from, to } = range;
 		const [heads, periods, related] = yield* Effect.all(
 			[
 				readAllPages((after) =>
-					Effect.map(
-						reader.query({
-							source_purchase_orders: {
-								...headRead.source_purchase_orders,
-								...(after ? { after } : {})
-							}
-						}),
-						(page) => page.source_purchase_orders
-					)
+					reader.query.source_purchase_orders({
+						name: 'row',
+						omit: ['entries'],
+						limit: 500,
+						...(after ? { after } : {})
+					})
 				),
 				readAllPages((after) =>
-					Effect.map(
-						reader.query({ source_purchase_orders: { ...request, ...(after ? { after } : {}) } }),
-						(page) => page.source_purchase_orders
-					)
+					reader.query.source_purchase_orders({
+						name: 'row',
+						where: from === null ? {} : { period: { gte: from.slice(0, 7), lte: to.slice(0, 7) } },
+						limit: 500,
+						...(after ? { after } : {})
+					})
 				),
 				readRelatedKeys(reader)
 			],
 			{ concurrency: 3 }
 		);
-		const covered = [...new Set(heads.flatMap(({ source }) => source?.id ?? []))];
+		const covered = [...new Set(heads.map(({ source }) => source))];
 		const [held, own] = yield* Effect.all(
 			[
 				may.orders

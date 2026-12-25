@@ -1,4 +1,4 @@
-import { PlainDate, type ActInput, type Id, type ReadAnswer } from '@norbital-ai/fuselage';
+import { PlainDate, type Id, type QueryAnswer, type WriteInput } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect } from 'effect';
 import { addMonths, getErrorMessage, jsonObject, Refusal } from '../../../../../lib/foundation.js';
 import type { Reader } from '../../../../../lib/reads.js';
@@ -8,30 +8,54 @@ import { buildLoanSchedule, type LoanScheduleRepayment } from './loan_schedule.j
 
 type Person = Id<'employee_profile'>;
 
-/** The closed cycles that paid these people, each with its pay group's schedule and the stints it paid. */
+/** The reads of the closed cycles that paid these people, each with its pay group's schedule, and of the stints they paid. */
 export const closedCycles = (people: readonly Person[]) =>
 	({
-		where: {
-			state: { eq: 'CLOSED' },
-			kind: { eq: 'ON_CYCLE' },
-			payslips: { some: { employee_id: { in: people } } }
+		payroll_run: {
+			name: 'cycles',
+			where: {
+				state: { eq: 'CLOSED' },
+				kind: { eq: 'ON_CYCLE' },
+				payslips: { some: { employee_id: { in: people } } }
+			},
+			omit: ['payslips'],
+			limit: 10000,
+			as_of: 'approved'
 		},
-		fields: ['salary_coverage'],
-		limit: 10000,
-		as_of: 'approved',
-		pay_group_id: { fields: ['payment_schedule'] },
-		payslips: { where: { employee_id: { in: people } }, fields: ['employment_id'], limit: 10000 }
+		payslip: {
+			name: 'payroll',
+			where: {
+				employee_id: { in: people },
+				payroll_run_id: { is: { state: { eq: 'CLOSED' }, kind: { eq: 'ON_CYCLE' } } }
+			},
+			omit: ['breakdown'],
+			limit: 10000,
+			as_of: 'approved'
+		}
 	}) as const;
-type Cycles = ReadAnswer<{ payroll_run: ReturnType<typeof closedCycles> }>['payroll_run']['rows'];
+type Closed = ReturnType<typeof closedCycles>;
+/** What `closedCycles` answers. */
+export type Cycles = {
+	readonly payroll_run: QueryAnswer<'payroll_run', Closed['payroll_run']>;
+	readonly payslip: QueryAnswer<'payslip', Closed['payslip']>;
+};
 
 /**
  * How far closed months reach into a stint: each closed cycle that paid it reaches its attendance cutoff, or the
  * stint's last day where that falls in the cycle or before it. A repayment dated up to there is repaid, whichever run
  * it names.
  */
-export const closedTo = (cycles: Cycles, stint: string, last: string | null): string =>
-	cycles
-		.filter(({ payslips }) => payslips.some((slip) => slip.employment_id === stint))
+export const closedTo = (
+	{ payroll_run, payslip }: Cycles,
+	stint: string,
+	last: string | null
+): string =>
+	payslip.rows
+		.flatMap((slip) =>
+			slip.employment_id === stint
+				? payroll_run.rows.filter(({ id }) => id === slip.payroll_run_id?.id)
+				: []
+		)
 		.map(({ salary_coverage: { from, to }, pay_group_id }) =>
 			last !== null && last <= String(to)
 				? last
@@ -51,39 +75,48 @@ export const owedOf = (quantity: string, taken: readonly { readonly amount: stri
 	);
 
 /**
- * The loans standing on these stints with every repayment of theirs, and the closed cycles that paid these people:
- * what `owing` reads, in a stint's own write and on the sheet that shows HR the figures before it.
+ * The reads of the loans standing on these stints with every repayment of theirs, and of the closed cycles that paid
+ * these people: what `owing` reads, in a stint's own write and on the sheet that shows HR the figures before it.
  */
 export const loansOf = (stints: readonly Id<'employment'>[], people: readonly Person[]) =>
 	({
 		loan_catalog_entry: {
+			name: 'row',
 			where: { employment_id: { in: stints } },
-			fields: ['revision', 'employment_id', 'catalog_code', 'quantity', 'repayment_period'],
 			limit: 10000
 		},
 		// a loan carried here left behind, on the stint that paid them, the repayments taken there
 		loan_catalog_entry_repayment: {
+			name: 'owed',
 			where: { loan_id: { is: { employment_id: { in: stints } } } },
-			fields: ['revision', 'employment_id', 'loan_id', 'amount', 'paid_on'],
 			limit: 10000
 		},
-		payroll_run: closedCycles(people)
+		...closedCycles(people)
 	}) as const;
+type Loans = ReturnType<typeof loansOf>;
 
 /**
  * Each loan still owed, against what closed months took of it: the principal less the repayments they reached is
  * `owed`, and the repayments they have not reached are `open`. `lastOf` is each stint's last day as it will stand.
  */
 export const owing = (
-	held: ReadAnswer<ReturnType<typeof loansOf>>,
+	held: Cycles & {
+		readonly loan_catalog_entry: QueryAnswer<'loan_catalog_entry', Loans['loan_catalog_entry']>;
+		readonly loan_catalog_entry_repayment: QueryAnswer<
+			'loan_catalog_entry_repayment',
+			Loans['loan_catalog_entry_repayment']
+		>;
+	},
 	lastOf: (stint: Id<'employment'>) => string | null
 ) =>
 	held.loan_catalog_entry.rows.flatMap((loan) => {
-		const rows = held.loan_catalog_entry_repayment.rows.filter((row) => row.loan_id === loan.id);
+		const rows = held.loan_catalog_entry_repayment.rows.filter(
+			(row) => row.loan_id?.id === loan.id
+		);
 		const taken = rows.filter(
 			(row) =>
 				row.paid_on != null &&
-				row.paid_on <= closedTo(held.payroll_run.rows, row.employment_id, lastOf(row.employment_id))
+				row.paid_on <= closedTo(held, row.employment_id, lastOf(row.employment_id))
 		);
 		const owed = owedOf(loan.quantity, taken);
 		return BigDecimal.isPositive(owed)
@@ -107,19 +140,28 @@ export const loansOnLastDay = Effect.fnUntraced(function* (
 ) {
 	if (ended.length === 0) return {};
 	const people = [...new Set(ended.map((stint) => stint.employee_id))];
-	const held = yield* read({
-		// the person's stints as this write leaves them: a transfer starts the next in the same act
-		employment: {
-			where: { employee_id: { in: people } },
-			fields: ['entity_id', 'effective_range', 'ending'],
-			limit: 10000,
-			as_of: 'act'
+	const loans = loansOf(
+		ended.map((stint) => stint.id),
+		people
+	);
+	const held = yield* Effect.all(
+		{
+			// the person's stints as this write leaves them: a transfer starts the next in the same act
+			employment: read.employment({
+				name: 'payroll',
+				where: { employee_id: { in: people } },
+				limit: 10000,
+				as_of: 'write'
+			}),
+			loan_catalog_entry: read.loan_catalog_entry(loans.loan_catalog_entry),
+			loan_catalog_entry_repayment: read.loan_catalog_entry_repayment(
+				loans.loan_catalog_entry_repayment
+			),
+			payroll_run: read.payroll_run(loans.payroll_run),
+			payslip: read.payslip(loans.payslip)
 		},
-		...loansOf(
-			ended.map((stint) => stint.id),
-			people
-		)
-	});
+		{ concurrency: 'unbounded' }
+	);
 	const stints = new Map(held.employment.rows.map((stint) => [stint.id, stint]));
 	type Stint = (typeof held.employment.rows)[number];
 	const owed = owing(held, (stint) => stints.get(stint)?.effective_range.to ?? null).flatMap(
@@ -188,7 +230,7 @@ export const loansOnLastDay = Effect.fnUntraced(function* (
 	});
 	return {
 		loan_catalog_entry: {
-			update: plans.flatMap((plan): ActInput<'loan_catalog_entry.update'> => {
+			update: plans.flatMap((plan): WriteInput<'loan_catalog_entry.update'> => {
 				const target = targetOf(plan.loan);
 				const gone = { repayments: { delete: plan.open.map(targetOf) } };
 				if (plan.goes === 'carried') return [{ target, set: { employment_id: plan.next.id } }];

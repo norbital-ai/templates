@@ -174,18 +174,21 @@ export const readStockDays = Effect.fnUntraced(function* (
 			'The verified stock account changed. Review its days before resetting.'
 		);
 	const readMasters = Effect.gen(function* () {
-		const { products, warehouses } = yield* ctx.query({
-			products: {
-				where: { source: { eq: instance } },
-				fields: ['external_code'],
-				limit: 10_000
+		const { products, warehouses } = yield* Effect.all(
+			{
+				products: ctx.query.products({
+					name: 'row',
+					where: { source: { eq: instance } },
+					limit: 10_000
+				}),
+				warehouses: ctx.query.warehouses({
+					name: 'row',
+					where: { source: { eq: instance } },
+					limit: 10_000
+				})
 			},
-			warehouses: {
-				where: { source: { eq: instance } },
-				fields: ['external_code', 'group_code'],
-				limit: 10_000
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		return {
 			productByCode: new Map(products.rows.map((row) => [row.external_code, row.id])),
 			regionByCode: new Map(warehouses.rows.map((row) => [row.external_code, regionKeyOf(row)]))
@@ -220,12 +223,10 @@ export const readStockDays = Effect.fnUntraced(function* (
 	const back = PlainDate.addDays(ctx.today, -BOOK_DAYS);
 	const first = opens < back ? PlainDate.unsafe(opens) : back;
 	const { productByCode, regionByCode } = known ?? (yield* readMasters);
-	const { stock_balance_history: stored } = yield* ctx.query({
-		stock_balance_history: {
-			where: { source: { eq: instance }, on_date: { gte: firstOfMonth(first) } },
-			fields: ['product', 'region_key', 'on_date', 'closing_on_hand', 'unit'],
-			limit: 10_000
-		}
+	const stored = yield* ctx.query.stock_balance_history({
+		name: 'default',
+		where: { source: { eq: instance }, on_date: { gte: firstOfMonth(first) } },
+		limit: 10_000
 	});
 	if (stored.next)
 		return yield* invalid(

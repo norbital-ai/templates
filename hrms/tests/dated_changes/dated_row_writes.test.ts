@@ -25,12 +25,11 @@ import {
 	lawWith,
 	pack,
 	refusal,
-	storedQuery,
-	storedReader,
 	syncAll,
 	uuid,
 	workspace,
-	agreedTerms
+	agreedTerms,
+	storedReader
 } from '../kit.ts';
 
 const NOW = '2026-03-20T02:00:00.000Z';
@@ -65,9 +64,9 @@ const withCompany = (seed: Seed, code: string, zone: string): Seed => ({
 });
 
 const runs = (t: Kit) =>
-	storedQuery(t, { payroll_run: { limit: 100 } }).pipe(
-		Effect.map((got) => [...got.payroll_run.rows].sort((a, b) => a.period.localeCompare(b.period)))
-	);
+	t.stored_query
+		.payroll_run({ name: 'row', limit: 100 })
+		.pipe(Effect.map((got) => [...got.rows].sort((a, b) => a.period.localeCompare(b.period))));
 const runOf = (t: Kit, period: string, entity: Id<'entity'> = ENTITY) =>
 	runs(t).pipe(
 		Effect.map((rows) => {
@@ -80,7 +79,7 @@ const runOf = (t: Kit, period: string, entity: Id<'entity'> = ENTITY) =>
 const slipsOf = (t: Kit, period: string, entity: Id<'entity'> = ENTITY) =>
 	Effect.gen(function* () {
 		const ran = yield* runOf(t, period, entity);
-		const { payslip } = yield* storedQuery(t, { payslip: { limit: 100 } });
+		const payslip = yield* t.stored_query.payslip({ name: 'row', limit: 100 });
 		return payslip.rows.filter((slip) => slip.payroll_run_id === ran.id);
 	});
 const breakdown = (slip: { readonly breakdown: unknown } | undefined) =>
@@ -91,16 +90,18 @@ const reached = (slip: { readonly breakdown: unknown } | undefined, code: string
 /** The contract salary a payslip opened with. */
 const basicOf = (slip: { readonly breakdown: unknown } | undefined) => reached(slip, 'BASIC');
 const failures = (t: Kit) =>
-	storedQuery(t, { obligation: { limit: 500 } }).pipe(
-		Effect.map(({ obligation }) =>
-			obligation.rows.map((row) => row.title).filter((title) => /failed/i.test(title))
-		)
-	);
+	t.stored_query
+		.obligation({ name: 'row', limit: 500 })
+		.pipe(
+			Effect.map((obligation) =>
+				obligation.rows.map((row) => row.title).filter((title) => /failed/i.test(title))
+			)
+		);
 
 const stints = (t: Kit) =>
-	storedQuery(t, { employment: { limit: 100 } }).pipe(
-		Effect.map(({ employment }) => employment.rows)
-	);
+	t.stored_query
+		.employment({ name: 'row', limit: 100 })
+		.pipe(Effect.map((employment) => employment.rows));
 type Stint = Effect.Success<ReturnType<typeof stints>>[number];
 /** The person's open stint. */
 const openOf = (t: Kit) =>
@@ -114,9 +115,9 @@ const openOf = (t: Kit) =>
 		})
 	);
 const termsRows = (t: Kit) =>
-	storedQuery(t, { contract_terms: { limit: 100 } }).pipe(
-		Effect.map(({ contract_terms }) => contract_terms.rows)
-	);
+	t.stored_query
+		.contract_terms({ name: 'row', limit: 100 })
+		.pipe(Effect.map((contract_terms) => contract_terms.rows));
 /**
  * A new stint of the person from `from`, with the same company or another: its first terms and statutory parameters
  * on its first day, in the one write a hire, a rehire and a transfer are.
@@ -133,37 +134,33 @@ const hire = (
 ) =>
 	Effect.gen(function* () {
 		const before = new Set((yield* stints(t)).map((row) => row.id));
-		yield* (yield* t.as(t.admin)).act({
-			'employment.create': [
-				{
-					employee_id: PROFILE,
-					entity_id: entity,
-					employee_number: 'W1',
-					effective_range: { from: PlainDate.unsafe(from), to: null },
-					...(set.service === undefined
-						? {}
-						: { service_started_on: PlainDate.unsafe(set.service) }),
-					terms: [
-						{
-							effective_from: PlainDate.unsafe(from),
-							engagement: 'EMPLOYEE',
-							pay_group_id: entity === OTHER ? OTHER_GROUP : idOf('pay_group', PAY_GROUP),
-							...(set.agreed ?? AGREED)
+		yield* (yield* t.as(t.admin)).create.employment([
+			{
+				employee_id: PROFILE,
+				entity_id: entity,
+				employee_number: 'W1',
+				effective_range: { from: PlainDate.unsafe(from), to: null },
+				...(set.service === undefined ? {} : { service_started_on: PlainDate.unsafe(set.service) }),
+				terms: [
+					{
+						effective_from: PlainDate.unsafe(from),
+						engagement: 'EMPLOYEE',
+						pay_group_id: entity === OTHER ? OTHER_GROUP : idOf('pay_group', PAY_GROUP),
+						...(set.agreed ?? AGREED)
+					}
+				],
+				parameters: [
+					{
+						effective_from: PlainDate.unsafe(from),
+						parameters: {
+							residency_status: 'CITIZEN',
+							marital_status: 'SINGLE',
+							...set.parameters
 						}
-					],
-					parameters: [
-						{
-							effective_from: PlainDate.unsafe(from),
-							parameters: {
-								residency_status: 'CITIZEN',
-								marital_status: 'SINGLE',
-								...set.parameters
-							}
-						}
-					]
-				}
-			]
-		});
+					}
+				]
+			}
+		]);
 		const made = (yield* stints(t)).find((row) => !before.has(row.id));
 		assert.ok(made !== undefined, 'No new stint');
 		return made.id;
@@ -171,22 +168,20 @@ const hire = (
 const end = (t: Kit, held: Stint, to: string) =>
 	t.as(t.admin).pipe(
 		Effect.flatMap((caller) =>
-			caller.act({
-				'employment.update': [
-					{
-						target: held,
-						set: {
-							effective_range: { from: held.effective_range.from, to: PlainDate.unsafe(to) },
-							ending: {
-								kind: 'exit',
-								ground: 'RESIGNATION',
-								encash_leave: true,
-								reason: 'Replaced'
-							}
+			caller.update.employment([
+				{
+					target: held,
+					set: {
+						effective_range: { from: held.effective_range.from, to: PlainDate.unsafe(to) },
+						ending: {
+							kind: 'exit',
+							ground: 'RESIGNATION',
+							encash_leave: true,
+							reason: 'Replaced'
 						}
 					}
-				]
-			})
+				}
+			])
 		)
 	);
 /** What a terms row of these tests may hold. */
@@ -200,15 +195,15 @@ type Change = {
 const RAISE: Change = { rate: { amount: RAISED, unit: 'MONTHLY' } };
 /** A terms row for the first stint from `from`, holding only what it changes. */
 const dated = (t: Kit, from: string, change: Change) =>
-	t.as(t.admin).pipe(
-		Effect.flatMap((caller) =>
-			caller.act({
-				'contract_terms.create': [
+	t
+		.as(t.admin)
+		.pipe(
+			Effect.flatMap((caller) =>
+				caller.create.contract_terms([
 					{ employment_id: FIRST, effective_from: PlainDate.unsafe(from), ...change }
-				]
-			})
-		)
-	);
+				])
+			)
+		);
 /** A raise from the first of a month: one terms row holding the new rate. */
 const raise = (t: Kit, from: string) => dated(t, from, RAISE).pipe(Effect.andThen(t.run_due()));
 
@@ -262,29 +257,32 @@ describe('the stints of one person', () => {
 			// a first day moved past a later terms row would leave that row before the stint
 			yield* dated(t, '2026-02-01', RAISE);
 			const past = yield* refusal(
-				admin.act({
-					'employment.update': [
-						{
-							target: yield* current(t, 'employment', FIRST),
-							set: { effective_range: { from: PlainDate.make('2026-02-10'), to: null } }
-						}
-					]
-				})
+				admin.update.employment([
+					{
+						target: yield* current(t.stored_query.employment, FIRST),
+						set: { effective_range: { from: PlainDate.make('2026-02-10'), to: null } }
+					}
+				])
 			);
 			assert.equal(past.key, 'errors.employment_change_date');
-			yield* admin.act({
-				'employment.update': [
-					{
-						target: yield* current(t, 'employment', FIRST),
-						set: { effective_range: { from: PlainDate.make('2025-02-10'), to: null } }
-					}
-				]
-			});
-			const stored = yield* storedQuery(t, {
-				employment: { limit: 10 },
-				contract_terms: { where: { id: { eq: FIRST_TERMS } }, limit: 10 },
-				statutory_parameters: { limit: 10 }
-			});
+			yield* admin.update.employment([
+				{
+					target: yield* current(t.stored_query.employment, FIRST),
+					set: { effective_range: { from: PlainDate.make('2025-02-10'), to: null } }
+				}
+			]);
+			const stored = yield* Effect.all(
+				{
+					employment: t.stored_query.employment({ name: 'row', limit: 10 }),
+					contract_terms: t.stored_query.contract_terms({
+						name: 'row',
+						where: { id: { eq: FIRST_TERMS } },
+						limit: 10
+					}),
+					statutory_parameters: t.stored_query.statutory_parameters({ name: 'row', limit: 10 })
+				},
+				{ concurrency: 'unbounded' }
+			);
 			assert.deepEqual(
 				[
 					...stored.employment.rows.map((row) => row.effective_range.from),
@@ -302,34 +300,39 @@ describe('the stints of one person', () => {
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const admin = yield* t.as(t.admin);
-				yield* admin.act({
-					'dependant.create': [
-						{ employee_id: PROFILE, relation: 'SPOUSE', name: 'Spouse' },
-						{
-							employee_id: PROFILE,
-							relation: 'CHILD',
-							name: 'Born since',
-							born_on: PlainDate.make('2025-06-10')
-						},
-						{
-							employee_id: PROFILE,
-							relation: 'CHILD',
-							name: 'Expected',
-							expected_on: PlainDate.make('2026-06-10')
-						},
-						{
-							employee_id: PROFILE,
-							relation: 'PARENT',
-							name: 'Dated by HR',
-							effective_range: { from: PlainDate.make('2025-09-01'), to: null }
-						}
-					]
-				});
+				yield* admin.create.dependant([
+					{ employee_id: PROFILE, relation: 'SPOUSE', name: 'Spouse' },
+					{
+						employee_id: PROFILE,
+						relation: 'CHILD',
+						name: 'Born since',
+						born_on: PlainDate.make('2025-06-10')
+					},
+					{
+						employee_id: PROFILE,
+						relation: 'CHILD',
+						name: 'Expected',
+						expected_on: PlainDate.make('2026-06-10')
+					},
+					{
+						employee_id: PROFILE,
+						relation: 'PARENT',
+						name: 'Dated by HR',
+						effective_range: { from: PlainDate.make('2025-09-01'), to: null }
+					}
+				]);
 				const facts = Effect.gen(function* () {
-					const { employee_profile, dependant } = yield* storedQuery(t, {
-						employee_profile: { where: { id: { eq: PROFILE } }, limit: 1 },
-						dependant: { limit: 10 }
-					});
+					const { employee_profile, dependant } = yield* Effect.all(
+						{
+							employee_profile: t.stored_query.employee_profile({
+								name: 'row',
+								where: { id: { eq: PROFILE } },
+								limit: 1
+							}),
+							dependant: t.stored_query.dependant({ name: 'row', limit: 10 })
+						},
+						{ concurrency: 'unbounded' }
+					);
 					return {
 						person: employee_profile.rows[0]?.true_as_of,
 						family: Object.fromEntries(
@@ -346,17 +349,15 @@ describe('the stints of one person', () => {
 					person: '2025-01-01',
 					family: { ...family, Spouse: '2025-01-01' }
 				});
-				yield* admin.act({
-					'employment.update': [
-						{
-							target: yield* current(t, 'employment', FIRST),
-							set: {
-								effective_range: { from: PlainDate.make('2024-11-04'), to: null },
-								service_started_on: PlainDate.make('2024-11-04')
-							}
+				yield* admin.update.employment([
+					{
+						target: yield* current(t.stored_query.employment, FIRST),
+						set: {
+							effective_range: { from: PlainDate.make('2024-11-04'), to: null },
+							service_started_on: PlainDate.make('2024-11-04')
 						}
-					]
-				});
+					}
+				]);
 				assert.deepEqual(yield* facts, {
 					person: '2024-11-04',
 					family: { ...family, Spouse: '2024-11-04' }
@@ -375,15 +376,13 @@ describe('a dated row is checked when it is written', () => {
 				const midMonth = yield* refusal(dated(t, '2026-02-16', RAISE));
 				assert.equal(midMonth.key, 'errors.employment_change_date');
 				const told = yield* refusal(
-					admin.act({
-						'statutory_parameters.create': [
-							{
-								employment_id: FIRST,
-								effective_from: PlainDate.make('2026-02-16'),
-								parameters: { marital_status: 'MARRIED' }
-							}
-						]
-					})
+					admin.create.statutory_parameters([
+						{
+							employment_id: FIRST,
+							effective_from: PlainDate.make('2026-02-16'),
+							parameters: { marital_status: 'MARRIED' }
+						}
+					])
 				);
 				assert.equal(told.key, 'errors.employment_change_date');
 				yield* end(t, yield* openOf(t), '2026-02-13');
@@ -400,15 +399,13 @@ describe('a dated row is checked when it is written', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const cleared = yield* refusal(
-				(yield* t.as(t.admin)).act({
-					'contract_terms.create': [
-						{
-							employment_id: FIRST,
-							effective_from: PlainDate.make('2026-04-01'),
-							clears: ['engagement']
-						}
-					]
-				})
+				(yield* t.as(t.admin)).create.contract_terms([
+					{
+						employment_id: FIRST,
+						effective_from: PlainDate.make('2026-04-01'),
+						clears: ['engagement']
+					}
+				])
 			);
 			assert.equal(cleared.key, 'errors.contract_terms_required');
 			yield* end(t, yield* openOf(t), '2026-03-31');
@@ -528,9 +525,9 @@ describe('a raise dated ahead and a run made before its month', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* raise(t, '2026-02-01');
-			yield* (yield* t.as(t.admin)).act({
-				'payroll_run.create': [{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }]
-			});
+			yield* (yield* t.as(t.admin)).create.payroll_run([
+				{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }
+			]);
 			yield* settled(t);
 			const early = yield* runOf(t, '2026-02');
 			const [slip, ...others] = yield* slipsOf(t, '2026-02');
@@ -552,11 +549,9 @@ describe('a raise dated ahead and a run made before its month', () => {
 			yield* raise(t, '2026-02-01');
 			const filed = (yield* termsRows(t)).find((row) => row.id !== FIRST_TERMS);
 			assert.ok(filed !== undefined);
-			yield* (yield* t.as(t.admin)).act({
-				'contract_terms.update': [
-					{ target: filed, set: { effective_from: PlainDate.make('2026-03-01') } }
-				]
-			});
+			yield* (yield* t.as(t.admin)).update.contract_terms([
+				{ target: filed, set: { effective_from: PlainDate.make('2026-03-01') } }
+			]);
 			yield* reach(t, '2026-02-01T01:00:00.000Z');
 			yield* pay(t, '2026-02');
 			yield* reach(t, '2026-03-01T01:00:00.000Z');
@@ -574,14 +569,12 @@ describe('a mistake in a stint', () => {
 	it.live('wrong terms are edited on the row that set them, and the next run pays them', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			yield* (yield* t.as(t.admin)).act({
-				'contract_terms.update': [
-					{
-						target: yield* current(t, 'contract_terms', FIRST_TERMS),
-						set: { rate: { amount: RAISED, unit: 'MONTHLY' } }
-					}
-				]
-			});
+			yield* (yield* t.as(t.admin)).update.contract_terms([
+				{
+					target: yield* current(t.stored_query.contract_terms, FIRST_TERMS),
+					set: { rate: { amount: RAISED, unit: 'MONTHLY' } }
+				}
+			]);
 			yield* t.run_due();
 			assert.equal((yield* termsRows(t)).length, 1);
 			yield* run(t, '2026-02');
@@ -618,8 +611,8 @@ describe('a mistake in a stint', () => {
 				])
 			};
 			const remove = (t: Kit, id: Id<'employment'>) =>
-				Effect.all([t.as(t.admin), current(t, 'employment', id)]).pipe(
-					Effect.flatMap(([caller, target]) => caller.act({ 'employment.delete': [{ target }] }))
+				Effect.all([t.as(t.admin), current(t.stored_query.employment, id)]).pipe(
+					Effect.flatMap(([caller, target]) => caller.delete.employment([{ target }]))
 				);
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -634,8 +627,10 @@ describe('a mistake in a stint', () => {
 					(yield* termsRows(t)).map((row) => row.employment_id),
 					[NEXT]
 				);
-				const { leave_catalog_entry } = yield* storedQuery(t, {
-					leave_catalog_entry: { where: { encashment: { eq: true } }, limit: 10 }
+				const leave_catalog_entry = yield* t.stored_query.leave_catalog_entry({
+					name: 'row',
+					where: { encashment: { eq: true } },
+					limit: 10
 				});
 				assert.deepEqual(leave_catalog_entry.rows, []);
 				yield* run(t, '2026-02');
@@ -661,11 +656,11 @@ describe('a company before its first change', () => {
 				code: string,
 				settings_code: string,
 				own: { readonly time_zone?: Zone } = {}
-			) => admin.act({ 'entity.create': [{ code, name: code, settings_code, ...own }] });
+			) => admin.create.entity([{ code, name: code, settings_code, ...own }]);
 			yield* create('LAW', 'MY');
 			yield* create('OWN', 'MY', { time_zone: 'Asia/Singapore' });
 			assert.equal((yield* refusal(create('NONE', 'XX'))).key, 'errors.employment_no_law');
-			const { entity } = yield* storedQuery(t, { entity: { limit: 10 } });
+			const entity = yield* t.stored_query.entity({ name: 'row', limit: 10 });
 			const zones = new Map(entity.rows.map((row) => [row.code, row.time_zone]));
 			assert.equal(zones.get('LAW'), 'Asia/Kuala_Lumpur');
 			assert.equal(zones.get('OWN'), 'Asia/Singapore');
@@ -740,9 +735,9 @@ describe('a transfer across jurisdictions, in one flow', () => {
 		'Asia/Singapore'
 	);
 	const cashOuts = (t: Kit) =>
-		storedQuery(t, {
-			leave_catalog_entry: { where: { encashment: { eq: true } }, limit: 10 }
-		}).pipe(Effect.map(({ leave_catalog_entry }) => leave_catalog_entry.rows));
+		t.stored_query
+			.leave_catalog_entry({ name: 'row', where: { encashment: { eq: true } }, limit: 10 })
+			.pipe(Effect.map((leave_catalog_entry) => leave_catalog_entry.rows));
 	const annualLines = (slips: readonly { readonly breakdown: unknown }[]) =>
 		slips.flatMap((slip) => breakdown(slip).lines.filter((line) => line.code === 'ANNUAL_LEAVE'));
 	/** What the annual-leave keys of one scope hold of a measure. */

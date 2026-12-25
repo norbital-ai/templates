@@ -32,10 +32,10 @@
 	const pastSums = $derived(
 		from < day.today ? pastOthersFor(ctx, day.today, { from, until: day.today }) : null
 	);
-	const past = $derived(pastRead?.current?.order_lines.rows ?? []);
+	const past = $derived(pastRead?.current?.rows ?? []);
 	const pastOthers = $derived(
 		pastRead?.current && pastSums?.current
-			? pastOthersOf(pastSums.current.order_lines.rows, past, day.today)
+			? pastOthersOf(pastSums.current.rows, past, day.today)
 			: []
 	);
 	const supply = $derived(
@@ -50,7 +50,7 @@
 	// the lines of the past days read in part would leave orders out: then nothing is shown, and the reason is
 	const failure = $derived(
 		(read.error ?? pastRead?.error ?? pastSums?.error)?.message ??
-			(pastRead?.current?.order_lines.next || pastSums?.current?.order_lines.next
+			(pastRead?.current?.next || pastSums?.current?.next
 				? ctx.t('stock.availability.incomplete')
 				: null)
 	);

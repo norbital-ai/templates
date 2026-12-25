@@ -52,37 +52,32 @@ layer(masters, { excludeTestServices: true })('Kingdee masters', (it) => {
 				catalogue = () => ({ ...kingdeeCatalogue(), '/contacts': contacts });
 				const as = yield* t.as(t.admin);
 				const instance = fixtureId('sys_integration', 'kingdee');
-				yield* as.act({
-					'sys_integration.update': [
-						{ target: { id: instance }, set: { configuration: fixture.configuration() } }
-					]
-				});
+				yield* as.update.sys_integration([
+					{ target: { id: instance }, set: { configuration: fixture.configuration() } }
+				]);
 				yield* t.pull('parties');
 				yield* t.pull('contacts');
 				const partyOf = (code: string) =>
-					as
-						.query({
-							parties: {
-								where: { source: { eq: instance }, external_code: { eq: code } },
-								limit: 1
-							}
+					as.query
+						.parties({
+							name: 'default',
+							where: { source: { eq: instance }, external_code: { eq: code } },
+							limit: 1
 						})
-						.pipe(Effect.map(({ parties }) => firstRow(parties.rows).id));
+						.pipe(Effect.map((parties) => firstRow(parties.rows).id));
 				const customer = yield* partyOf('101');
 				const supplier = yield* partyOf('201');
-				committed(
-					yield* as.act({ 'contacts.create': [{ party: customer, name: 'Local buyer' }] })
-				).of('contacts');
+				committed(yield* as.create.contacts([{ party: customer, name: 'Local buyer' }])).of(
+					'contacts'
+				);
 				const read = (party: typeof customer) =>
-					as
-						.query({
-							contacts: {
-								where: { party: { eq: party } },
-								fields: ['name', 'phone', 'email', 'primary'],
-								order_by: [{ primary: 'desc' }, { name: 'asc' }]
-							}
+					as.query
+						.contacts({
+							name: 'row',
+							where: { party: { eq: party } },
+							order_by: [{ primary: 'desc' }, { name: 'asc' }]
 						})
-						.pipe(Effect.map(({ contacts }) => contacts.rows));
+						.pipe(Effect.map((contacts) => contacts.rows));
 				// a mobile is preferred to the landline
 				expect(yield* read(customer)).toMatchObject([
 					{ name: '王经理', phone: '13800000000', email: 'wang@example.com', primary: true },
@@ -117,22 +112,18 @@ layer(masters, { excludeTestServices: true })('Kingdee masters', (it) => {
 			catalogue = () => ({ ...kingdeeCatalogue(), '/settlements': settlements });
 			const as = yield* t.as(t.admin);
 			const instance = fixtureId('sys_integration', 'kingdee');
-			yield* as.act({
-				'sys_integration.update': [
-					{ target: { id: instance }, set: { configuration: fixture.configuration() } }
-				]
-			});
+			yield* as.update.sys_integration([
+				{ target: { id: instance }, set: { configuration: fixture.configuration() } }
+			]);
 			yield* t.pull('settlements');
 			const read = () =>
-				as
-					.query({
-						settlements: {
-							where: { source: { eq: instance }, code: { in: ['PROBE-NET30', 'JF17'] } },
-							fields: ['code', 'name', 'active'],
-							order_by: { code: 'asc' }
-						}
+				as.query
+					.settlements({
+						name: 'default',
+						where: { source: { eq: instance }, code: { in: ['PROBE-NET30', 'JF17'] } },
+						order_by: { code: 'asc' }
 					})
-					.pipe(Effect.map(({ settlements }) => settlements.rows));
+					.pipe(Effect.map((settlements) => settlements.rows));
 			// the test pack's PROBE-NET30 row is the same method: the read keeps its identity and takes Kingdee's name
 			expect(yield* read()).toMatchObject([
 				{ code: 'JF17', name: '月结30天收180天承兑汇票', active: true },
@@ -173,34 +164,28 @@ layer(masters, { excludeTestServices: true })('Kingdee masters', (it) => {
 				const procurement = yield* t.as(t.member(['procurement']));
 				const manager = yield* t.as(t.member(['manager']));
 				const instance = fixtureId('sys_integration', 'kingdee');
-				yield* as.act({
-					'sys_integration.update': [
-						{ target: { id: instance }, set: { configuration: fixture.configuration() } }
-					]
-				});
+				yield* as.update.sys_integration([
+					{ target: { id: instance }, set: { configuration: fixture.configuration() } }
+				]);
 				yield* t.pull('parties');
 				yield* t.pull('products');
 
 				const readParty = (code: string) =>
-					as
-						.query({
-							parties: {
-								where: { source: { eq: instance }, external_code: { eq: code } },
-								fields: ['name', 'phone', 'related_party'],
-								limit: 1
-							}
+					as.query
+						.parties({
+							name: 'default',
+							where: { source: { eq: instance }, external_code: { eq: code } },
+							limit: 1
 						})
-						.pipe(Effect.map(({ parties }) => firstRow(parties.rows)));
+						.pipe(Effect.map((parties) => firstRow(parties.rows)));
 				const readProduct = () =>
-					as
-						.query({
-							products: {
-								where: { source: { eq: instance }, external_code: { eq: '301' } },
-								fields: ['name', 'category'],
-								limit: 1
-							}
+					as.query
+						.products({
+							name: 'row',
+							where: { source: { eq: instance }, external_code: { eq: '301' } },
+							limit: 1
 						})
-						.pipe(Effect.map(({ products }) => firstRow(products.rows)));
+						.pipe(Effect.map((products) => firstRow(products.rows)));
 
 				const customer = yield* readParty('101');
 				const supplier = yield* readParty('201');
@@ -210,20 +195,16 @@ layer(masters, { excludeTestServices: true })('Kingdee masters', (it) => {
 
 				// Finance marks supplier as a related party, but cannot touch Kingdee-mirrored fields.
 				committed(
-					yield* finance.act({
-						'parties.update': [
-							{ target: yield* t.target('parties', supplier.id), set: { related_party: true } }
-						]
-					})
+					yield* finance.update.parties([
+						{ target: yield* t.target('parties', supplier.id), set: { related_party: true } }
+					])
 				).of('parties');
 				expect(yield* readParty('201')).toMatchObject({ related_party: true });
 				expect(
 					yield* Effect.flip(
-						finance.act({
-							'parties.update': [
-								{ target: yield* t.target('parties', customer.id), set: { name: 'Edited' } }
-							]
-						})
+						finance.update.parties([
+							{ target: yield* t.target('parties', customer.id), set: { name: 'Edited' } }
+						])
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 
@@ -231,11 +212,9 @@ layer(masters, { excludeTestServices: true })('Kingdee masters', (it) => {
 				for (const actor of [sales, procurement, manager]) {
 					expect(
 						yield* Effect.flip(
-							actor.act({
-								'parties.update': [
-									{ target: yield* t.target('parties', customer.id), set: { related_party: true } }
-								]
-							})
+							actor.update.parties([
+								{ target: yield* t.target('parties', customer.id), set: { related_party: true } }
+							])
 						)
 					).toMatchObject({ _tag: 'ActRefused' });
 				}
@@ -269,22 +248,18 @@ layer(masters, { excludeTestServices: true })('Kingdee masters', (it) => {
 			};
 			const as = yield* t.as(t.admin);
 			const instance = fixtureId('sys_integration', 'kingdee');
-			yield* as.act({
-				'sys_integration.update': [
-					{ target: { id: instance }, set: { configuration: fixture.configuration() } }
-				]
-			});
+			yield* as.update.sys_integration([
+				{ target: { id: instance }, set: { configuration: fixture.configuration() } }
+			]);
 			yield* t.pull('warehouses');
 			const readWarehouse = () =>
-				as
-					.query({
-						warehouses: {
-							where: { source: { eq: instance }, external_code: { eq: '502' } },
-							fields: ['name', 'address'],
-							limit: 1
-						}
+				as.query
+					.warehouses({
+						name: 'row',
+						where: { source: { eq: instance }, external_code: { eq: '502' } },
+						limit: 1
 					})
-					.pipe(Effect.map(({ warehouses }) => firstRow(warehouses.rows)));
+					.pipe(Effect.map((warehouses) => firstRow(warehouses.rows)));
 			expect(yield* readWarehouse()).toMatchObject({ address: 'No. 88 Logistics Park Road' });
 			address = '   ';
 			yield* t.pull('warehouses');

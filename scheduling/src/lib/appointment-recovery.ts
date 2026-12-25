@@ -1,6 +1,6 @@
 import { DateTime, Duration, Effect } from 'effect';
 import type {
-	ActInput,
+	WriteInput,
 	AutomationCtx,
 	CreateInput,
 	Id,
@@ -22,19 +22,22 @@ export const ownAppointments = Effect.fnUntraced(function* (
 	const by = ctx.trigger;
 	const user = by.kind === 'person' && by.actor.kind === 'member' ? by.actor.id : null;
 	if (user === null) return yield* ctx.refuse('errors.unreadable', { field: 'targets' });
-	const { appointments, providers } = yield* ctx.query({
-		appointments: {
-			output: 'provider',
-			where: { id: { in: targets } },
-			fields: ['provider'],
-			limit: targets.length + 1
+	const { appointments, providers } = yield* Effect.all(
+		{
+			appointments: ctx.query.appointments({
+				name: 'provider',
+				where: { id: { in: targets } },
+				limit: targets.length + 1,
+				omit: ['unavailable_provider', 'booking']
+			}),
+			providers: ctx.query.providers({ name: 'default', where: { user: { eq: user } }, limit: 1 })
 		},
-		providers: { where: { user: { eq: user } }, fields: ['id'], limit: 1 }
-	});
+		{ concurrency: 'unbounded' }
+	);
 	const mine = new Set(providers.rows.map((p) => p.id));
 	if (
 		appointments.rows.length !== new Set(targets).size ||
-		appointments.rows.some((a) => a.provider === null || !mine.has(a.provider))
+		appointments.rows.some((a) => a.provider === null || !mine.has(a.provider.id))
 	)
 		return yield* ctx.refuse('errors.unreadable', { field: 'targets' });
 });
@@ -43,22 +46,21 @@ export const ownAppointments = Effect.fnUntraced(function* (
 export const answerShift = (shift_check: 'confirmed' | 'declined') =>
 	function* (
 		{ targets }: { readonly targets: readonly Id<'appointments'>[] },
-		ctx: Pick<AutomationCtx, 'query' | 'act' | 'tz' | 'refuse'>
+		ctx: Pick<AutomationCtx, 'query' | 'update' | 'tz' | 'refuse'>
 	) {
-		const { rows } = (yield* ctx.query({
-			appointments: {
-				output: 'provider',
-				where: { id: { in: targets } },
-				limit: targets.length + 1
-			}
-		})).appointments;
+		const { rows } = yield* ctx.query.appointments({
+			name: 'provider',
+			where: { id: { in: targets } },
+			limit: targets.length + 1,
+			omit: ['unavailable_provider', 'booking']
+		});
 		if (rows.length !== targets.length)
 			return yield* ctx.refuse('errors.unreadable', { field: 'targets' });
 		const day = yield* sameDays(ctx, rows);
 		if (day.length > 0)
-			yield* ctx.act({
-				'appointments.update': day.map((row) => ({ target: targetOf(row), set: { shift_check } }))
-			});
+			yield* ctx.update.appointments(
+				day.map((row) => ({ target: targetOf(row), set: { shift_check } }))
+			);
 	};
 
 /** The customer of each booking, read once for every notice a run files. */
@@ -68,9 +70,11 @@ export const customersOf = Effect.fnUntraced(function* (
 ) {
 	const ids = [...new Set(bookings)];
 	if (ids.length === 0) return new Map<Id<'bookings'>, Id<'customers'>>();
-	const { rows } = (yield* ctx.query({
-		bookings: { where: { id: { in: ids } }, fields: ['customer'], limit: ids.length }
-	})).bookings;
+	const { rows } = yield* ctx.query.bookings({
+		name: 'row',
+		where: { id: { in: ids } },
+		limit: ids.length
+	});
 	return new Map(rows.map((b) => [b.id, b.customer]));
 });
 
@@ -78,7 +82,7 @@ export const customersOf = Effect.fnUntraced(function* (
 const sameDays = Effect.fnUntraced(function* (
 	ctx: Pick<AutomationCtx, 'query' | 'tz' | 'refuse'>,
 	targets: readonly {
-		readonly provider: Id<'providers'> | null;
+		readonly provider: { readonly id: Id<'providers'> } | null;
 		readonly status: string;
 		readonly slot: { readonly start: Instant };
 	}[]
@@ -87,22 +91,20 @@ const sameDays = Effect.fnUntraced(function* (
 	for (const a of targets) {
 		if (a.provider === null || a.status !== 'scheduled')
 			return yield* ctx.refuse('errors.no_shift');
-		held.push({ provider: a.provider, start: a.slot.start });
+		held.push({ provider: a.provider.id, start: a.slot.start });
 	}
-	const { rows, next } = (yield* ctx.query({
-		appointments: {
-			output: 'provider',
-			where: {
-				status: { eq: 'scheduled' },
-				or: held.map((a) => ({
-					provider: { eq: a.provider },
-					slot: { overlaps: dayOf(a.start, ctx.tz) }
-				}))
-			},
-			fields: ['shift_check', 'revision'],
-			limit: 500
-		}
-	})).appointments;
+	const { rows, next } = yield* ctx.query.appointments({
+		name: 'provider',
+		where: {
+			status: { eq: 'scheduled' },
+			or: held.map((a) => ({
+				provider: { eq: a.provider },
+				slot: { overlaps: dayOf(a.start, ctx.tz) }
+			}))
+		},
+		limit: 500,
+		omit: ['provider', 'unavailable_provider', 'booking']
+	});
 	if (next !== null) return yield* ctx.refuse('errors.schedule_too_large');
 	return rows;
 });
@@ -177,7 +179,7 @@ export const planRebookings = Effect.fnUntraced(function* (
 	);
 	const moving = new Set<string>(plans.map((p) => p.rebooking.appointment.id));
 	const busy = pool.busy.filter((b) => !moving.has(b.id));
-	const updates: Extract<ActInput<'appointments.update'>, readonly unknown[]>[number][] = [];
+	const updates: Extract<WriteInput<'appointments.update'>, readonly unknown[]>[number][] = [];
 	const notices: CreateInput<'customer_notices'>[] = [];
 	for (const {
 		rebooking: { appointment: a, provider },

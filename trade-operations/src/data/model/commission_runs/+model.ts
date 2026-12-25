@@ -68,13 +68,14 @@ export default model('commission_runs', {
 		prepared_at: { kind: 'instant' },
 		note: { kind: 'text', optional: true }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			prepared_by: { fields: ['name'] },
 			statements: { fields: 'all', owner: { fields: ['name'] } },
 			closings: { fields: ['created_at', 'created_by'] }
-		}
+		},
+		row: { fields: 'all' }
 	},
 	constraints: {
 		one_run_a_month: {

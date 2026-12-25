@@ -60,11 +60,9 @@
 		row: { readonly id: Id<'potential_projects'>; readonly revision: number },
 		status: 'kept' | 'discarded'
 	) =>
-		ctx.act({
-			'potential_projects.update': [
-				{ target: { id: row.id, revision: row.revision }, set: { status } }
-			]
-		});
+		ctx.update.potential_projects([
+			{ target: { id: row.id, revision: row.revision }, set: { status } }
+		]);
 	const createTitle = $derived(
 		creating === 'project'
 			? t('customer.new_job')

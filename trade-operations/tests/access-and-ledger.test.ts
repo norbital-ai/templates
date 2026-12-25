@@ -23,34 +23,30 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 				const as = yield* t.as(sales);
 				const mine = yield* draft(t, 'sales', fixtureId('sys_user', sales.id));
 				const other = yield* draft(t);
-				expect((yield* as.query({ orders: {} })).orders.rows.map((r) => r.id)).toEqual([
+				expect((yield* as.query.orders({ name: 'row' })).rows.map((r) => r.id)).toEqual([
 					mine.order
 				]);
-				expect((yield* as.query({ order_lines: {} })).order_lines.rows.map((r) => r.id)).toEqual([
+				expect((yield* as.query.order_lines({ name: 'row' })).rows.map((r) => r.id)).toEqual([
 					mine.line
 				]);
 				expect(
 					yield* Effect.flip(
-						as.act({
-							'order_lines.update': [
-								{
-									target: yield* t.target('order_lines', other.line),
-									set: { unit_price: '1' }
-								}
-							]
-						})
+						as.update.order_lines([
+							{
+								target: yield* t.target('order_lines', other.line),
+								set: { unit_price: '1' }
+							}
+						])
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 				expect(
 					yield* Effect.flip(
-						as.act({
-							'activities.create': [{ order: other.order, title: 'Sneak in', kind: 'note' }]
-						})
+						as.create.activities([{ order: other.order, title: 'Sneak in', kind: 'note' }])
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 				yield* rejects(documentOf(as, { order: other.order }));
-				yield* rejects(as.query({ source_lot_costs: { fields: ['currency'], limit: 1 } }));
-				yield* rejects((yield* t.as(t.member(['configuration']))).query({ orders: {} }));
+				yield* rejects(as.query.source_lot_costs({ name: 'row', limit: 1 }));
+				yield* rejects((yield* t.as(t.member(['configuration']))).query.orders({ name: 'row' }));
 				expect(
 					yield* direct(t, as.authority, {
 						model: 'products',
@@ -66,7 +62,7 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 			})
 	);
 	test.effect(
-		'logistics reads quantities through its output but not prices; with sales it reads no terms of a colleague’s order, and no commission rules',
+		'logistics reads quantities through its query but not prices; with sales it reads no terms of a colleague’s order, and no commission rules',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* Trade;
@@ -74,12 +70,15 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 				const foreign = yield* draft(t, 'sales', undefined, undefined, WEST);
 				yield* confirm(t, foreign.order);
 				const logistics = yield* t.as(t.member(['logistics']));
-				const line = (yield* logistics.query({
-					order_lines: { output: 'logistics', where: { id: { eq: foreign.line } }, limit: 1 }
-				})).order_lines.rows[0];
+				const line = (yield* logistics.query.order_lines({
+					name: 'logistics',
+					where: { id: { eq: foreign.line } },
+					limit: 1,
+					omit: ['product', 'order', 'group']
+				})).rows[0];
 				expect(sameDecimal(line?.quantity, '10')).toBe(true);
 				expect(line).not.toHaveProperty('unit_price');
-				yield* rejects(logistics.query({ order_lines: {} }));
+				yield* rejects(logistics.query.order_lines({ name: 'row' }));
 				expect(
 					yield* direct(t, logistics.authority, {
 						model: 'transactions',
@@ -89,38 +88,42 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 				).not.toMatchObject({ kind: 'committed' });
 				const mixed = t.member(['sales', 'logistics']);
 				const actor = yield* t.as(mixed);
-				// sales' default output admits only its own orders; the logistics output carries no terms
+				// sales' default query admits only its own orders; the logistics query carries no terms
 				expect(
-					(yield* actor.query({ orders: { where: { id: { eq: foreign.order } } } })).orders.rows
+					(yield* actor.query.orders({ name: 'row', where: { id: { eq: foreign.order } } })).rows
 				).toEqual([]);
-				const shipped = (yield* actor.query({
-					orders: { output: 'logistics', where: { id: { eq: foreign.order } }, limit: 1 }
-				})).orders.rows[0];
+				const shipped = (yield* actor.query.orders({
+					name: 'logistics',
+					where: { id: { eq: foreign.order } },
+					limit: 1,
+					omit: ['owner', 'party', 'groups', 'lines', 'transactions', 'warehouse']
+				})).rows[0];
 				expect(shipped).toMatchObject({ id: foreign.order, linked: true });
 				expect(shipped).not.toHaveProperty('payment_terms');
 				expect(shipped).not.toHaveProperty('commission');
 				yield* rejects(documentOf(actor, { order: foreign.order }));
 				yield* rejects(commissionOf(actor, {}));
 				// Logistics filters orders by archived=false (Orders & Dashboard pages) and resolves owner names
-				const activeLogisticsOrders = (yield* logistics.query({
-					orders: {
-						output: 'logistics',
-						where: { archived: { eq: false }, id: { eq: foreign.order } },
-						limit: 1
-					}
-				})).orders.rows;
+				const activeLogisticsOrders = (yield* logistics.query.orders({
+					name: 'logistics',
+					where: { archived: { eq: false }, id: { eq: foreign.order } },
+					limit: 1,
+					omit: ['owner', 'party', 'groups', 'lines', 'transactions', 'warehouse']
+				})).rows;
 				expect(activeLogisticsOrders).toHaveLength(1);
 				expect(activeLogisticsOrders[0]?.archived).toBe(false);
 				const salesUser = t.member(['sales'], { teams: ['sales'] });
 				const salesUserId = fixtureId('sys_user', salesUser.id);
 				const manager = yield* t.as(t.member(['manager'], { teams: ['commercial_managers'] }));
-				const managerUsers = (yield* manager.query({
-					sys_user: { where: { id: { eq: salesUserId } }, fields: ['name'] }
-				})).sys_user.rows;
+				const managerUsers = (yield* manager.query.sys_user({
+					name: 'default',
+					where: { id: { eq: salesUserId } }
+				})).rows;
 				expect(managerUsers.map((u) => u.id)).toEqual([salesUserId]);
-				const logisticsUsers = (yield* logistics.query({
-					sys_user: { where: { id: { eq: salesUserId } }, fields: ['name'] }
-				})).sys_user.rows;
+				const logisticsUsers = (yield* logistics.query.sys_user({
+					name: 'default',
+					where: { id: { eq: salesUserId } }
+				})).rows;
 				expect(logisticsUsers.map((u) => u.id)).toEqual([salesUserId]);
 			})
 	);
@@ -146,18 +149,17 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 				const all = [theirs, colleagues, others, managers, bought];
 				const reads = (who: Parameters<typeof t.as>[0]) =>
 					t.as(who).pipe(
-						Effect.flatMap((as) =>
-							as.query({ orders: { where: { id: { in: all } }, fields: ['direction'] } })
-						),
-						Effect.map((answer) => new Set(answer.orders.rows.map((row) => row.id)))
+						Effect.flatMap((as) => as.query.orders({ name: 'row', where: { id: { in: all } } })),
+						Effect.map((answer) => new Set(answer.rows.map((row) => row.id)))
 					);
 				expect(yield* reads(seller)).toEqual(new Set([theirs]));
 				// purchasing is the managers' own desk, whoever wrote the order
 				expect(yield* reads(manager)).toEqual(new Set([theirs, colleagues, managers, bought]));
 				// the lines and whatever else hangs on an order follow it
-				const lines = (yield* (yield* t.as(manager)).query({
-					order_lines: { where: { order: { in: all } }, fields: ['order'] }
-				})).order_lines.rows.map((row) => row.order);
+				const lines = (yield* (yield* t.as(manager)).query.order_lines({
+					name: 'row',
+					where: { order: { in: all } }
+				})).rows.map((row) => row.order);
 				expect(new Set(lines)).toEqual(new Set([theirs, colleagues, managers, bought]));
 			})
 	);
@@ -168,22 +170,20 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 			const owner = fixtureId('sys_user', sales.id);
 			const as = yield* t.as(sales);
 			const select = Effect.fnUntraced(function* (ids: readonly Id<'orders'>[]) {
-				return (yield* as.query({
-					orders: {
-						where: { id: { in: ids } },
-						fields: ['revision', 'linked'],
-						limit: ids.length
-					}
-				})).orders.rows;
+				return (yield* as.query.orders({
+					name: 'row',
+					where: { id: { in: ids } },
+					limit: ids.length
+				})).rows;
 			});
 			const link = (drafts: Effect.Success<ReturnType<typeof select>>) =>
 				linkDrafts(drafts, (some) =>
-					as.act({
-						'orders.update': some.map((target) => ({
+					as.update.orders(
+						some.map((target) => ({
 							target,
 							set: { linked: true }
 						}))
-					})
+					)
 				);
 			const ready = [
 				(yield* draft(t, 'sales', owner)).order,
@@ -191,17 +191,15 @@ layer(shared(), { excludeTestServices: true })('access and ledger', (test) => {
 			];
 			const admin = yield* t.as(t.admin);
 			const empty = committed(
-				yield* admin.act({
-					'orders.create': [
-						{
-							direction: 'sales',
-							party: CUSTOMER,
-							owner,
-							currency: 'SGD',
-							payment_terms: NET30
-						}
-					]
-				})
+				yield* admin.create.orders([
+					{
+						direction: 'sales',
+						party: CUSTOMER,
+						owner,
+						currency: 'SGD',
+						payment_terms: NET30
+					}
+				])
 			).of('orders').id;
 			const selected = yield* select([...ready, empty]);
 			expect((yield* link(selected)).unlinked).toMatchObject([

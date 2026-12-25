@@ -27,16 +27,14 @@ export default sync('pricing_floors', 'price_book', {
 			StoredRow<'products'>,
 			'id' | 'source' | 'external_code' | 'source_number' | 'unit'
 		>[] = [];
-		yield* ctx.query(
+		yield* ctx.query.products(
 			{
-				products: {
-					where: {
-						active: { eq: true },
-						or: [{ source_number: { in: codes } }, { external_code: { in: ids } }]
-					},
-					fields: ['source', 'external_code', 'source_number', 'unit'],
-					limit: 1000
-				}
+				name: 'row',
+				where: {
+					active: { eq: true },
+					or: [{ source_number: { in: codes } }, { external_code: { in: ids } }]
+				},
+				limit: 1000
 			},
 			function* (batch) {
 				products.push(...batch);
@@ -85,22 +83,10 @@ export default sync('pricing_floors', 'price_book', {
 	},
 	// the whole book, streamed a batch at a time: it grows daily per product, region and currency
 	write: function* ({ emit }, ctx) {
-		yield* ctx.query(
+		yield* ctx.query.pricing_floors(
 			{
-				pricing_floors: {
-					fields: [
-						'revision',
-						'group_code',
-						'effective_on',
-						'currency',
-						'unit',
-						'floor_price',
-						'tax_inclusive',
-						'tax_rate'
-					],
-					product: { fields: ['source', 'external_code', 'source_number'] },
-					limit: 1000
-				}
+				name: 'default',
+				limit: 1000
 			},
 			function* (batch) {
 				yield* emit(

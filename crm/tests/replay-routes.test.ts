@@ -27,9 +27,11 @@ it.live(
 			// intake files the burst once it settles
 			t.clock.advance('2s');
 			yield* t.run_due();
-			const captured = (yield* admin.query({
-				activities: { where: { source_key: { eq: phone } }, order_by: { source_seq: 'asc' } }
-			})).activities.rows;
+			const captured = (yield* admin.query.activities({
+				name: 'row',
+				where: { source_key: { eq: phone } },
+				order_by: { source_seq: 'asc' }
+			})).rows;
 			expect(captured).toHaveLength(2);
 			const pic = nativeId('activities', required(captured[0]).id);
 			const stranger = nativeId('activities', required(captured[1]).id);
@@ -39,29 +41,25 @@ it.live(
 				classified_by: 'model' as const,
 				reason: 'System 1 classified unrelated or personal content.'
 			};
-			yield* admin.act({
-				'activities.update': [
-					{ target: yield* t.target('activities', pic), set: ignored },
-					{ target: yield* t.target('activities', stranger), set: ignored }
-				]
-			});
+			yield* admin.update.activities([
+				{ target: yield* t.target('activities', pic), set: ignored },
+				{ target: yield* t.target('activities', stranger), set: ignored }
+			]);
 			const row = (id: typeof pic) =>
-				admin
-					.query({ activities: { where: { id: { eq: id } }, limit: 1 } })
-					.pipe(Effect.map((answer) => answer.activities.rows[0] ?? null));
+				admin.query
+					.activities({ name: 'row', where: { id: { eq: id } }, limit: 1 })
+					.pipe(Effect.map((answer) => answer.rows[0] ?? null));
 
 			// the sender becomes a PIC: its message is routed again, the stranger's stays ignored
-			const customer = yield* admin.act({ 'companies.create': [{ name: 'Replay example' }] });
+			const customer = yield* admin.create.companies([{ name: 'Replay example' }]);
 			if (customer.kind !== 'committed') throw new Error(JSON.stringify(customer));
-			yield* admin.act({
-				'contacts.create': [
-					{
-						full_name: 'New PIC',
-						phone: '+65 8123 4577',
-						company_id: committed(customer).of('companies').id
-					}
-				]
-			});
+			yield* admin.create.contacts([
+				{
+					full_name: 'New PIC',
+					phone: '+65 8123 4577',
+					company_id: committed(customer).of('companies').id
+				}
+			]);
 			yield* t.run_due();
 			expect(yield* row(pic)).not.toMatchObject(ignored);
 			expect(yield* row(stranger)).toMatchObject(ignored);

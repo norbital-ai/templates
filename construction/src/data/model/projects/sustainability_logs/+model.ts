@@ -47,7 +47,7 @@ export default model('sustainability_logs', {
 	indexes: {
 		by_project: { on: ['project_id'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			project_id: { fields: ['project_name', 'project_number'] }

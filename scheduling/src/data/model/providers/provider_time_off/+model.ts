@@ -11,7 +11,12 @@ export default model('provider_time_off', {
 		reason: { kind: 'enum', values: ['leave', 'sick', 'unavailable'] }
 	},
 	constraints: { one_absence: { no_overlap: 'period', per: ['provider'] } },
-	outputs: { default: { fields: 'all', provider: { fields: ['name'] } } },
+	queries: {
+		default: { fields: 'all', provider: { fields: ['name'] } },
+		row: { fields: 'all' },
+		/** Who is away when. */
+		matching: { fields: ['provider', 'period'] }
+	},
 	create: { fields: 'all' },
 	update: { fields: 'all' },
 	delete: {}

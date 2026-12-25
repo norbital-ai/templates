@@ -508,22 +508,20 @@ export function alertNotices(
 
 /** What a run remembers of what it told; once, however often it is tried again. */
 export const remember = Effect.fnUntraced(function* (
-	ctx: Pick<AutomationCtx, 'act'>,
+	ctx: Pick<AutomationCtx, 'create' | 'update' | 'delete' | 'transaction'>,
 	memory: readonly Memory[]
 ) {
 	const added = memory.flatMap((one) => one.added);
 	const moved = memory.flatMap((one) => one.moved);
 	const gone = memory.flatMap((one) => one.gone);
 	if (added.length + moved.length + gone.length === 0) return;
-	yield* ctx.act({
-		...(added.length > 0 ? { 'check_alerts.create': added } : {}),
-		...(moved.length > 0 ? { 'check_alerts.update': moved } : {}),
+	yield* ctx.transaction([
+		...(added.length > 0 ? [ctx.create.check_alerts(added)] : []),
+		...(moved.length > 0 ? [ctx.update.check_alerts(moved)] : []),
 		...(gone.length > 0
-			? {
-					'check_alerts.delete': gone.map(({ id, revision }) => ({ target: { id, revision } }))
-				}
-			: {})
-	});
+			? [ctx.delete.check_alerts(gone.map(({ id, revision }) => ({ target: { id, revision } })))]
+			: [])
+	]);
 });
 
 /** A connected ledger whose read asks for a person while it succeeds. Fuselage tells of one that fails. */

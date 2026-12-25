@@ -87,7 +87,7 @@ export const filePhoto = Effect.fnUntraced(function* (as: Caller, job: Id<'job_a
 		bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9])
 	});
 	if (up.kind !== 'committed') throw new Error(JSON.stringify(up));
-	return yield* as.act({ 'photo_evidence.create': [{ job_assignment_id: job, photo: up.output }] });
+	return yield* as.create.photo_evidence([{ job_assignment_id: job, photo: up.output }]);
 });
 export const workspace = <P extends TestPorts = never>(options: Options<P> = {}) => {
 	const { ports, fakes, ...rest } = options;
@@ -111,27 +111,23 @@ export const siteWithJob = Effect.fnUntraced(function* (
 ) {
 	const as = yield* t.as(t.member(CONTROLLER));
 	const site = committed(
-		yield* as.act({
-			'sites.create': [
-				{
-					location: { lat: 1.34, lng: 103.77 },
-					address: `12 Sample Avenue, Singapore ${++postal}`
-				}
-			]
-		})
+		yield* as.create.sites([
+			{
+				location: { lat: 1.34, lng: 103.77 },
+				address: `12 Sample Avenue, Singapore ${++postal}`
+			}
+		])
 	).of('sites').id;
 	const job = committed(
-		yield* as.act({
-			'job_assignments.create': [
-				{
-					site_id: site,
-					title: 'Installation — Sample Avenue',
-					scheduled_for: PlainDate.make('2026-09-25'),
-					description: 'Grab bars',
-					...over
-				}
-			]
-		})
+		yield* as.create.job_assignments([
+			{
+				site_id: site,
+				title: 'Installation — Sample Avenue',
+				scheduled_for: PlainDate.make('2026-09-25'),
+				description: 'Grab bars',
+				...over
+			}
+		])
 	).of('job_assignments').id;
 	return { site, job };
 });

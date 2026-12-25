@@ -124,7 +124,7 @@ export default model('photo_evidence', {
 			probe: (input) => ({ vector: input.vector })
 		}
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			/**
@@ -133,8 +133,38 @@ export default model('photo_evidence', {
 			 */
 			job_assignment_id: { fields: ['title', 'site_id'], site_id: { fields: ['location'] } }
 		},
-		/** A contractor's view of their photos: the picture and where it came from, never its forensic facts. */
-		contractor: { fields: ['job_assignment_id', 'photo', 'source'] }
+		row: { fields: 'all' },
+		/** What an inspection or a review compares a photo by: it waits on AI for minutes, and an edit of anything here meanwhile stops its write. */
+		facts: {
+			fields: [
+				'job_assignment_id',
+				'photo',
+				'created_at',
+				'inspection',
+				'sha256',
+				'perceptual_embedding',
+				'scene_embedding',
+				'flags',
+				'matched_evidence_ids'
+			]
+		},
+		/** A photo, where it came from and what its inspection found, without the vectors it is matched by. */
+		evidence: {
+			fields: [
+				'job_assignment_id',
+				'photo',
+				'source',
+				'created_at',
+				'sha256',
+				'flags',
+				'inspection',
+				'inspection_failure_reason'
+			]
+		},
+		/** A photo shown beside the one it matches, with the job it was filed against. */
+		matched: { fields: ['photo', 'flags'], job_assignment_id: { fields: ['title'] } },
+		/** A contractor's view of their photos: the picture, when it was filed and where it came from, never its forensic facts. */
+		contractor: { fields: ['job_assignment_id', 'photo', 'source', 'created_at'] }
 	},
 	create: {
 		fields: ['job_assignment_id', 'photo'],

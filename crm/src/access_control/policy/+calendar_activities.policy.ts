@@ -9,7 +9,7 @@ export default policy({
 		// a synced meeting names its Google Calendar account (`calendar_account`): the ref must be readable
 		sys_integration: { read: true },
 		calendar_entries: { read: true },
-		contacts: { outputs: { crm: {} } },
+		contacts: { queries: { crm: {} } },
 		projects: { read: true },
 		activities: {
 			read: true,

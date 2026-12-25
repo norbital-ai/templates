@@ -27,8 +27,6 @@ import {
 	wholeDays,
 	workspace,
 	refusal,
-	storedQuery,
-	storedReader,
 	current,
 	decimalNumber,
 	packTerms,
@@ -36,7 +34,8 @@ import {
 	stintOf,
 	withParameters,
 	Company,
-	type Stage
+	type Stage,
+	storedReader
 } from '../kit.ts';
 
 // after the last change of 2026 in the law the template holds (8 July), so no run changes law under a case
@@ -94,8 +93,8 @@ const twoPeople = (): Seed => withSecond(example());
 const seed = example();
 
 const runOf = (t: Stage, period: string, kind: 'ON_CYCLE' | 'OFF_CYCLE' = 'ON_CYCLE') =>
-	storedQuery(t, { payroll_run: { limit: 100 } }).pipe(
-		Effect.map(({ payroll_run }) => {
+	t.stored_query.payroll_run({ name: 'row', limit: 100 }).pipe(
+		Effect.map((payroll_run) => {
 			const ran = payroll_run.rows.find((row) => row.period === period && row.kind === kind);
 			assert.ok(ran !== undefined, `${period} did not run`);
 			return ran;
@@ -110,7 +109,7 @@ const slipOf = (
 ) =>
 	Effect.gen(function* () {
 		const ran = yield* runOf(t, period, kind);
-		const { payslip } = yield* storedQuery(t, { payslip: { limit: 100 } });
+		const payslip = yield* t.stored_query.payslip({ name: 'row', limit: 100 });
 		const slip = payslip.rows.find(
 			(row) => row.payroll_run_id === ran.id && row.employee_id === employee
 		);
@@ -139,24 +138,21 @@ const basicOf = (slip: { readonly breakdown: unknown }) =>
 /** A raise from the first of a month, keyed as HR keys one: a terms row holding the new rate. Answers its id. */
 const raise = (t: Stage, from: string, amount: number, employment: Id<'employment'> = FIRST) =>
 	Effect.gen(function* () {
-		yield* (yield* t.as(t.admin)).act({
-			'contract_terms.create': [
-				{
-					employment_id: employment,
-					effective_from: PlainDate.unsafe(from),
-					rate: { unit: 'MONTHLY', amount }
-				}
-			]
-		});
-		yield* t.run_due();
-		const { contract_terms } = yield* storedQuery(t, {
-			contract_terms: {
-				where: {
-					employment_id: { eq: employment },
-					effective_from: { eq: PlainDate.unsafe(from) }
-				},
-				limit: 1
+		yield* (yield* t.as(t.admin)).create.contract_terms([
+			{
+				employment_id: employment,
+				effective_from: PlainDate.unsafe(from),
+				rate: { unit: 'MONTHLY', amount }
 			}
+		]);
+		yield* t.run_due();
+		const contract_terms = yield* t.stored_query.contract_terms({
+			name: 'row',
+			where: {
+				employment_id: { eq: employment },
+				effective_from: { eq: PlainDate.unsafe(from) }
+			},
+			limit: 1
 		});
 		const [made] = contract_terms.rows;
 		assert.ok(made !== undefined, 'No raise');
@@ -165,28 +161,28 @@ const raise = (t: Stage, from: string, amount: number, employment: Id<'employmen
 /** A terms row's rate corrected on the row itself. */
 const rated = (t: Stage, row: Id<'contract_terms'>, amount: number) =>
 	Effect.gen(function* () {
-		yield* (yield* t.as(t.admin)).act({
-			'contract_terms.update': [
-				{
-					target: yield* current(t, 'contract_terms', row),
-					set: { rate: { unit: 'MONTHLY', amount } }
-				}
-			]
-		});
+		yield* (yield* t.as(t.admin)).update.contract_terms([
+			{
+				target: yield* current(t.stored_query.contract_terms, row),
+				set: { rate: { unit: 'MONTHLY', amount } }
+			}
+		]);
 		yield* t.run_due();
 	});
 
 /** The duties an exit raised on the first stint. */
 const exitDuties = (t: Stage) =>
-	storedQuery(t, { obligation: { limit: 500 } }).pipe(
-		Effect.map(({ obligation }) =>
-			obligation.rows.filter((row) => row.occurrence_key.includes(':exit:'))
-		)
-	);
+	t.stored_query
+		.obligation({ name: 'row', limit: 500 })
+		.pipe(
+			Effect.map((obligation) =>
+				obligation.rows.filter((row) => row.occurrence_key.includes(':exit:'))
+			)
+		);
 const cashOuts = (t: Stage) =>
-	storedQuery(t, { leave_catalog_entry: { where: { encashment: { eq: true } }, limit: 10 } }).pipe(
-		Effect.map(({ leave_catalog_entry }) => leave_catalog_entry.rows)
-	);
+	t.stored_query
+		.leave_catalog_entry({ name: 'row', where: { encashment: { eq: true } }, limit: 10 })
+		.pipe(Effect.map((leave_catalog_entry) => leave_catalog_entry.rows));
 /** The ledger after a case: no queued work failed, and only the watch for a balance below zero may remain. */
 const ledgerWhole = (t: Stage) =>
 	Effect.gen(function* () {
@@ -214,57 +210,53 @@ const adhoc = (
 ) =>
 	Effect.gen(function* () {
 		const before = new Set(
-			(yield* storedQuery(t, { adhoc_catalog_entry: { limit: 100 } })).adhoc_catalog_entry.rows.map(
+			(yield* t.stored_query.adhoc_catalog_entry({ name: 'row', limit: 100 })).rows.map(
 				(row) => row.id
 			)
 		);
 		yield* t.as(t.admin).pipe(
 			Effect.andThen((caller) =>
-				caller.act({
-					'adhoc_catalog_entry.create': [
-						{
-							employment_id: employment,
-							catalog_code: code,
-							description: code,
-							quantity: String(quantity),
-							incurred_on: PlainDate.unsafe(on)
-						}
-					]
-				})
+				caller.create.adhoc_catalog_entry([
+					{
+						employment_id: employment,
+						catalog_code: code,
+						description: code,
+						quantity: String(quantity),
+						incurred_on: PlainDate.unsafe(on)
+					}
+				])
 			)
 		);
 		yield* t.run_due();
-		const made = (yield* storedQuery(t, {
-			adhoc_catalog_entry: { limit: 100 }
-		})).adhoc_catalog_entry.rows.find((row) => !before.has(row.id));
+		const made = (yield* t.stored_query.adhoc_catalog_entry({ name: 'row', limit: 100 })).rows.find(
+			(row) => !before.has(row.id)
+		);
 		assert.ok(made !== undefined, 'No adhoc entry');
 		return made.id;
 	});
 const claim = (t: Stage, quantity: number, on: string) =>
 	Effect.gen(function* () {
 		const before = new Set(
-			(yield* storedQuery(t, { claim_catalog_entry: { limit: 100 } })).claim_catalog_entry.rows.map(
+			(yield* t.stored_query.claim_catalog_entry({ name: 'row', limit: 100 })).rows.map(
 				(row) => row.id
 			)
 		);
 		yield* t.as(t.admin).pipe(
 			Effect.andThen((caller) =>
-				caller.act({
-					'claim_catalog_entry.create': [
-						{
-							employment_id: FIRST,
-							catalog_code: 'MEDICAL_CLAIM',
-							quantity: String(quantity),
-							incurred_on: PlainDate.unsafe(on)
-						}
-					]
-				})
+				caller.create.claim_catalog_entry([
+					{
+						employment_id: FIRST,
+						catalog_code: 'MEDICAL_CLAIM',
+						quantity: String(quantity),
+						incurred_on: PlainDate.unsafe(on)
+					}
+				])
 			)
 		);
 		yield* t.run_due();
-		const made = (yield* storedQuery(t, {
-			claim_catalog_entry: { limit: 100 }
-		})).claim_catalog_entry.rows.find((row) => !before.has(row.id));
+		const made = (yield* t.stored_query.claim_catalog_entry({ name: 'row', limit: 100 })).rows.find(
+			(row) => !before.has(row.id)
+		);
 		assert.ok(made !== undefined, 'No claim entry');
 		return made.id;
 	});
@@ -277,22 +269,20 @@ const leave = (
 ) =>
 	Effect.gen(function* () {
 		const before = new Set(
-			(yield* storedQuery(t, { leave_catalog_entry: { limit: 100 } })).leave_catalog_entry.rows.map(
+			(yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 100 })).rows.map(
 				(row) => row.id
 			)
 		);
 		const result = yield* t.as(t.admin).pipe(
 			Effect.andThen((caller) =>
-				caller.act({
-					'leave_catalog_entry.create': [
-						leaveCreate({
-							employment_id: options.employment ?? FIRST,
-							catalog_code: code,
-							encashment: false,
-							days: wholeDays(...dates)
-						})
-					]
-				})
+				caller.create.leave_catalog_entry([
+					leaveCreate({
+						employment_id: options.employment ?? FIRST,
+						catalog_code: code,
+						encashment: false,
+						days: wholeDays(...dates)
+					})
+				])
 			)
 		);
 		if (result.kind === 'pending_approval')
@@ -300,9 +290,9 @@ const leave = (
 				decision: 'approve'
 			});
 		yield* t.run_due();
-		const made = (yield* storedQuery(t, {
-			leave_catalog_entry: { limit: 100 }
-		})).leave_catalog_entry.rows.find((row) => !before.has(row.id));
+		const made = (yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 100 })).rows.find(
+			(row) => !before.has(row.id)
+		);
 		assert.ok(made !== undefined, 'No leave entry');
 		return made.id;
 	});
@@ -317,26 +307,24 @@ describe('a stint ended by mistake', () => {
 			.as(t.admin)
 			.pipe(
 				Effect.andThen((caller) =>
-					caller.act({
-						'employment.update': [
-							{
-								target: first,
-								set: {
-									effective_range: {
-										from: first.effective_range.from,
-										to: PlainDate.make(LAST)
-									},
-									ending: {
-										kind: 'exit',
-										ground: 'RESIGNATION',
-										encash_leave: true,
-										final_pay_due_on: PlainDate.make('2026-09-22'),
-										reason: 'Resignation'
-									}
+					caller.update.employment([
+						{
+							target: first,
+							set: {
+								effective_range: {
+									from: first.effective_range.from,
+									to: PlainDate.make(LAST)
+								},
+								ending: {
+									kind: 'exit',
+									ground: 'RESIGNATION',
+									encash_leave: true,
+									final_pay_due_on: PlainDate.make('2026-09-22'),
+									reason: 'Resignation'
 								}
 							}
-						]
-					})
+						}
+					])
 				)
 			)
 			.pipe(Effect.andThen(t.run_due()));
@@ -364,16 +352,14 @@ describe('a stint ended by mistake', () => {
 				assert.deepEqual(yield* cashOuts(t), []);
 
 				// the correction: the last day comes off the stint, and how it ended with it
-				yield* (yield* t.as(t.admin)).act({
-					'employment.update': [
-						{
-							target: yield* current(t, 'employment', FIRST),
-							set: {
-								effective_range: { from: first.effective_range.from, to: null }
-							}
+				yield* (yield* t.as(t.admin)).update.employment([
+					{
+						target: yield* current(t.stored_query.employment, FIRST),
+						set: {
+							effective_range: { from: first.effective_range.from, to: null }
 						}
-					]
-				});
+					}
+				]);
 				yield* t.run_due();
 				const reopened = yield* stintOf(t);
 				assert.equal(reopened.effective_range.to, null);
@@ -413,16 +399,14 @@ describe('a stint ended by mistake', () => {
 			yield* ended(t, first);
 			yield* run(t, '2026-09');
 			assert.ok(signed(yield* slipOf(t, '2026-09'), 'ANNUAL_LEAVE') > 0);
-			yield* (yield* t.as(t.admin)).act({
-				'employment.update': [
-					{
-						target: yield* current(t, 'employment', FIRST),
-						set: {
-							effective_range: { from: first.effective_range.from, to: null }
-						}
+			yield* (yield* t.as(t.admin)).update.employment([
+				{
+					target: yield* current(t.stored_query.employment, FIRST),
+					set: {
+						effective_range: { from: first.effective_range.from, to: null }
 					}
-				]
-			});
+				}
+			]);
 			yield* settled(t);
 			const september = yield* slipOf(t, '2026-09');
 			assert.ok((decimalNumber(september.gross_earnings) ?? 0) >= RATE);
@@ -453,16 +437,14 @@ describe('a stint ended by mistake', () => {
 				// the closed run itself is never deleted
 				assert.match((yield* refusal(dropped(t, ran))).message, /This record is locked/);
 				// the correction: the last day comes off the stint, and how it ended with it
-				yield* (yield* t.as(t.admin)).act({
-					'employment.update': [
-						{
-							target: yield* current(t, 'employment', FIRST),
-							set: {
-								effective_range: { from: first.effective_range.from, to: null }
-							}
+				yield* (yield* t.as(t.admin)).update.employment([
+					{
+						target: yield* current(t.stored_query.employment, FIRST),
+						set: {
+							effective_range: { from: first.effective_range.from, to: null }
 						}
-					]
-				});
+					}
+				]);
 				yield* t.run_due();
 				assert.equal((yield* stintOf(t)).effective_range.to, null);
 				assert.deepEqual(
@@ -513,7 +495,7 @@ describe('a closed run that needs an adjustment', () => {
 							.as(t.admin)
 							.pipe(
 								Effect.andThen((caller) =>
-									caller.act({ 'payroll_run.update': [{ target: ran, set: { state: 'DRAFT' } }] })
+									caller.update.payroll_run([{ target: ran, set: { state: 'DRAFT' } }])
 								)
 							)
 					),
@@ -523,16 +505,18 @@ describe('a closed run that needs an adjustment', () => {
 
 				// the correction: each entry is keyed as it should have been, on the entry itself
 				const admin = yield* t.as(t.admin);
-				yield* admin.act({
-					'adhoc_catalog_entry.update': [
-						{ target: yield* current(t, 'adhoc_catalog_entry', bonus), set: { quantity: '300' } }
-					]
-				});
-				yield* admin.act({
-					'claim_catalog_entry.update': [
-						{ target: yield* current(t, 'claim_catalog_entry', medical), set: { quantity: '60' } }
-					]
-				});
+				yield* admin.update.adhoc_catalog_entry([
+					{
+						target: yield* current(t.stored_query.adhoc_catalog_entry, bonus),
+						set: { quantity: '300' }
+					}
+				]);
+				yield* admin.update.claim_catalog_entry([
+					{
+						target: yield* current(t.stored_query.claim_catalog_entry, medical),
+						set: { quantity: '60' }
+					}
+				]);
 				yield* t.run_due();
 				// the balance follows the edit
 				assert.equal((yield* held(t, 'MEDICAL_CLAIM', PERSON, 'claim')).used, 60);
@@ -559,19 +543,17 @@ describe('a closed run that needs an adjustment', () => {
 				yield* pay(t, '2026-08');
 				const paid = yield* slipOf(t, '2026-08');
 				const arrears = yield* adhoc(t, 'BONUS', 200, '2026-08-31');
-				const owed = yield* current(t, 'adhoc_catalog_entry', arrears);
+				const owed = yield* current(t.stored_query.adhoc_catalog_entry, arrears);
 				yield* t.as(t.admin).pipe(
 					Effect.andThen((caller) =>
-						caller.act({
-							'payroll_run.create': [
-								{
-									entity_id: ENTITY,
-									period: '2026-08',
-									kind: 'OFF_CYCLE',
-									adhoc: [owed]
-								}
-							]
-						})
+						caller.create.payroll_run([
+							{
+								entity_id: ENTITY,
+								period: '2026-08',
+								kind: 'OFF_CYCLE',
+								adhoc: [owed]
+							}
+						])
 					)
 				);
 				yield* settled(t);
@@ -629,18 +611,18 @@ describe('a dependant keyed wrongly', () => {
 	/** A child keyed on the person, by its birth date. Answers its id. */
 	const child = (t: Stage, born: string) =>
 		Effect.gen(function* () {
-			yield* (yield* t.as(t.admin)).act({
-				'dependant.create': [
-					{
-						employee_id: idOf('employee_profile', PERSON),
-						relation: 'CHILD',
-						born_on: PlainDate.unsafe(born)
-					}
-				]
-			});
+			yield* (yield* t.as(t.admin)).create.dependant([
+				{
+					employee_id: idOf('employee_profile', PERSON),
+					relation: 'CHILD',
+					born_on: PlainDate.unsafe(born)
+				}
+			]);
 			yield* t.run_due();
-			const { dependant } = yield* storedQuery(t, {
-				dependant: { where: { relation: { eq: 'CHILD' } }, limit: 1 }
+			const dependant = yield* t.stored_query.dependant({
+				name: 'row',
+				where: { relation: { eq: 'CHILD' } },
+				limit: 1
 			});
 			const [made] = dependant.rows;
 			assert.ok(made !== undefined, 'No child');
@@ -648,9 +630,9 @@ describe('a dependant keyed wrongly', () => {
 		});
 	const noChild = (t: Stage, id: Id<'dependant'>) =>
 		Effect.gen(function* () {
-			const target = yield* current(t, 'dependant', id);
+			const target = yield* current(t.stored_query.dependant, id);
 			const admin = yield* t.as(t.admin);
-			return yield* admin.act({ 'dependant.delete': [{ target }] });
+			return yield* admin.delete.dependant([{ target }]);
 		});
 	const grants = (t: Stage) =>
 		ledgerRows(t).pipe(
@@ -722,11 +704,9 @@ describe('a dependant keyed wrongly', () => {
 				// the child cannot go while days taken stand on it
 				assert.match((yield* refusal(noChild(t, wrong))).message, /days taken stand on a fact/);
 				// the way out: the entry a closed run priced is deleted, which gives the days back; then the child is deleted
-				yield* (yield* t.as(t.admin)).act({
-					'leave_catalog_entry.delete': [
-						{ target: yield* current(t, 'leave_catalog_entry', taken) }
-					]
-				});
+				yield* (yield* t.as(t.admin)).delete.leave_catalog_entry([
+					{ target: yield* current(t.stored_query.leave_catalog_entry, taken) }
+				]);
 				yield* t.run_due();
 				assert.equal((yield* held(t, PATERNITY)).used, 0);
 				yield* noChild(t, wrong);
@@ -756,28 +736,27 @@ describe('an entry keyed wrongly', () => {
 				const annual = yield* held(t, 'ANNUAL_LEAVE');
 				// the wrong person: the entry is deleted and keyed on the right one
 				const bonus = yield* adhoc(t, 'BONUS', 500, '2026-08-10', FIRST);
-				yield* admin.act({
-					'adhoc_catalog_entry.delete': [
-						{ target: yield* current(t, 'adhoc_catalog_entry', bonus) }
-					]
-				});
+				yield* admin.delete.adhoc_catalog_entry([
+					{ target: yield* current(t.stored_query.adhoc_catalog_entry, bonus) }
+				]);
 				yield* adhoc(t, 'BONUS', 500, '2026-08-10', SECOND);
 				// the wrong amount: the balance follows the edit
 				const medical = yield* claim(t, 80, '2026-08-11');
 				assert.equal((yield* held(t, 'MEDICAL_CLAIM', PERSON, 'claim')).used, 80);
-				yield* admin.act({
-					'claim_catalog_entry.update': [
-						{ target: yield* current(t, 'claim_catalog_entry', medical), set: { quantity: '60' } }
-					]
-				});
+				yield* admin.update.claim_catalog_entry([
+					{
+						target: yield* current(t.stored_query.claim_catalog_entry, medical),
+						set: { quantity: '60' }
+					}
+				]);
 				yield* t.run_due();
 				assert.equal((yield* held(t, 'MEDICAL_CLAIM', PERSON, 'claim')).used, 60);
 				// the wrong date: the day comes back with the entry, and the right one draws it again
 				const day = yield* leave(t, 'ANNUAL_LEAVE', ['2026-08-10']);
 				assert.equal((yield* held(t, 'ANNUAL_LEAVE')).used, annual.used + 1);
-				yield* admin.act({
-					'leave_catalog_entry.delete': [{ target: yield* current(t, 'leave_catalog_entry', day) }]
-				});
+				yield* admin.delete.leave_catalog_entry([
+					{ target: yield* current(t.stored_query.leave_catalog_entry, day) }
+				]);
 				yield* t.run_due();
 				assert.equal((yield* held(t, 'ANNUAL_LEAVE')).used, annual.used);
 				yield* leave(t, 'ANNUAL_LEAVE', ['2026-08-11']);
@@ -786,27 +765,23 @@ describe('an entry keyed wrongly', () => {
 				const sick = yield* held(t, 'MEDICAL_LEAVE');
 				const typed = yield* leave(t, 'ANNUAL_LEAVE', ['2026-08-12']);
 				assert.equal((yield* held(t, 'ANNUAL_LEAVE')).used, annual.used + 2);
-				yield* admin.act({
-					'leave_catalog_entry.update': [
-						{
-							target: yield* current(t, 'leave_catalog_entry', typed),
-							set: { catalog_code: 'MEDICAL_LEAVE' }
-						}
-					]
-				});
+				yield* admin.update.leave_catalog_entry([
+					{
+						target: yield* current(t.stored_query.leave_catalog_entry, typed),
+						set: { catalog_code: 'MEDICAL_LEAVE' }
+					}
+				]);
 				yield* t.run_due();
 				assert.equal((yield* held(t, 'ANNUAL_LEAVE')).used, annual.used + 1);
 				assert.equal((yield* held(t, 'MEDICAL_LEAVE')).used, sick.used + 1);
 				// an ad hoc payment keyed as the wrong item is changed where it stands
 				const award = yield* adhoc(t, 'BONUS', 200, '2026-08-13', FIRST);
-				yield* admin.act({
-					'adhoc_catalog_entry.update': [
-						{
-							target: yield* current(t, 'adhoc_catalog_entry', award),
-							set: { catalog_code: 'EXCELLENCE_AWARD' }
-						}
-					]
-				});
+				yield* admin.update.adhoc_catalog_entry([
+					{
+						target: yield* current(t.stored_query.adhoc_catalog_entry, award),
+						set: { catalog_code: 'EXCELLENCE_AWARD' }
+					}
+				]);
 				// the ledger keeps the mistake and its inverse: nothing was erased
 				const posted = (yield* ledgerRows(t)).filter(
 					(row) => row.source === `leave_catalog_entry:${day}` && row.measure === 'used'
@@ -835,21 +810,19 @@ describe('an entry keyed wrongly', () => {
 					days: number,
 					note: string
 				) =>
-					hr.act({
-						'ledger_entry.create': [
-							{
-								balance_id: balance,
-								operation,
-								account: 'leave',
-								code: IN_LIEU,
-								measure: 'entitled',
-								amount: String(days),
-								unit: 'DAY',
-								effective_on: PlainDate.make('2026-11-02'),
-								note
-							}
-						]
-					});
+					hr.create.ledger_entry([
+						{
+							balance_id: balance,
+							operation,
+							account: 'leave',
+							code: IN_LIEU,
+							measure: 'entitled',
+							amount: String(days),
+							unit: 'DAY',
+							effective_on: PlainDate.make('2026-11-02'),
+							note
+						}
+					]);
 				yield* syncAll(t);
 				yield* adjust(BALANCE, 'ADD', 5, 'worked the holiday');
 				assert.equal((yield* held(t, IN_LIEU)).entitled, 5);

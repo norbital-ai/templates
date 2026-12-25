@@ -52,16 +52,13 @@
 	const matchedQuery = $derived(
 		matchedIds.length === 0
 			? null
-			: ctx.query({
-					photo_evidence: {
-						where: { id: { in: matchedIds } },
-						fields: ['photo', 'flags', 'job_assignment_id'],
-						job_assignment_id: { fields: ['title'] },
-						limit: 25
-					}
+			: ctx.query.photo_evidence({
+					name: 'matched',
+					where: { id: { in: matchedIds } },
+					limit: 25
 				})
 	);
-	const matchedRows = $derived(matchedQuery?.current?.photo_evidence.rows ?? []);
+	const matchedRows = $derived(matchedQuery?.current?.rows ?? []);
 
 	const inspectionVariant = (
 		state: 'pending' | 'claimed' | 'inspected' | 'failed'

@@ -76,26 +76,25 @@ export default model('adhoc_costs', {
 		by_project_status: { on: ['project_id', 'status'] },
 		find: { text: ['cost_number', 'title', 'notes'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			project_id: { fields: ['project_name', 'project_number'] },
 			catalog_item_id: { fields: ['code', 'name', 'unit', 'currency', 'unit_rate'] },
 			contact_id: { fields: ['full_name', 'company_name'] }
-		}
+		},
+		row: { fields: 'all' }
 	},
 	create: {
 		fields: { exclude: ['status', 'amount'] },
 		transform: function* (changes, ctx) {
 			const catalogIds = [...new Set(changes.map(({ after }) => after.catalog_item_id))];
-			const catalogs = (yield* ctx.query({
-				item_matrix: {
-					where: { id: { in: catalogIds } },
-					fields: ['code', 'name', 'category', 'unit', 'currency', 'unit_rate', 'active'],
-					limit: catalogIds.length + 10,
-					as_of: 'act'
-				}
-			})).item_matrix.rows;
+			const catalogs = (yield* ctx.query.item_matrix({
+				name: 'price_list',
+				where: { id: { in: catalogIds } },
+				limit: catalogIds.length + 10,
+				as_of: 'write'
+			})).rows;
 			const catalogById = new Map(catalogs.map((c) => [c.id, c] as const));
 
 			const out = [];
@@ -136,14 +135,12 @@ export default model('adhoc_costs', {
 			const catalogs =
 				catalogIds.length === 0
 					? []
-					: (yield* ctx.query({
-							item_matrix: {
-								where: { id: { in: catalogIds } },
-								fields: ['code', 'name', 'category', 'unit', 'currency', 'unit_rate', 'active'],
-								limit: catalogIds.length + 10,
-								as_of: 'act'
-							}
-						})).item_matrix.rows;
+					: (yield* ctx.query.item_matrix({
+							name: 'price_list',
+							where: { id: { in: catalogIds } },
+							limit: catalogIds.length + 10,
+							as_of: 'write'
+						})).rows;
 			const catalogById = new Map(catalogs.map((c) => [c.id, c] as const));
 
 			const out = [];

@@ -21,7 +21,6 @@ import {
 	wholeDays,
 	workspace,
 	leaveCreate,
-	storedQuery,
 	packTerms
 } from '../kit.ts';
 
@@ -60,22 +59,22 @@ const seedOf = (events: readonly JsonObject[] = []): Seed => {
 const PLAIN = seedOf();
 const take = (t: Kit, dates: readonly string[]) =>
 	Effect.flatMap(t.as(t.admin), (caller) =>
-		caller.act({
-			'leave_catalog_entry.create': [
-				leaveCreate({
-					employment_id: idOf('employment', uuid(6)),
-					catalog_code: CODE,
-					days: wholeDays(...dates)
-				})
-			]
-		})
+		caller.create.leave_catalog_entry([
+			leaveCreate({
+				employment_id: idOf('employment', uuid(6)),
+				catalog_code: CODE,
+				days: wholeDays(...dates)
+			})
+		])
 	);
 const breakdowns = (t: Kit) =>
-	storedQuery(t, { payslip: { limit: 12 } }).pipe(
-		Effect.map(({ payslip }) =>
-			payslip.rows.map((slip) => Schema.decodeUnknownSync(PayslipBreakdown)(slip.breakdown))
-		)
-	);
+	t.stored_query
+		.payslip({ name: 'row', limit: 12 })
+		.pipe(
+			Effect.map((payslip) =>
+				payslip.rows.map((slip) => Schema.decodeUnknownSync(PayslipBreakdown)(slip.breakdown))
+			)
+		);
 /** What the unpaid part of the days took off the salary: the leave row's own line, which PAID_BASIC falls by. */
 const taken = (t: Kit) =>
 	breakdowns(t).pipe(
@@ -137,17 +136,17 @@ describe('pay that steps down, on one row', () => {
 			const t = yield* TestWorkspace;
 			yield* take(t, JUNE);
 			yield* t.run_due();
-			yield* (yield* t.as(t.admin)).act({
-				'contract_terms.create': [
-					{
-						employment_id: idOf('employment', uuid(6)),
-						effective_from: PlainDate.make('2026-07-01'),
-						job_title: 'Reviewed'
-					}
-				]
-			});
-			const { contract_terms } = yield* storedQuery(t, {
-				contract_terms: { where: { effective_from: { eq: '2026-07-01' } }, limit: 1 }
+			yield* (yield* t.as(t.admin)).create.contract_terms([
+				{
+					employment_id: idOf('employment', uuid(6)),
+					effective_from: PlainDate.make('2026-07-01'),
+					job_title: 'Reviewed'
+				}
+			]);
+			const contract_terms = yield* t.stored_query.contract_terms({
+				name: 'row',
+				where: { effective_from: { eq: '2026-07-01' } },
+				limit: 1
 			});
 			assert.equal(contract_terms.rows.length, 1);
 		}).pipe(Effect.provide(workspace({ seed: ill, now: NOW })));
@@ -173,10 +172,9 @@ describe('pay that steps down, on one row', () => {
 				yield* pay(t, '2026-06');
 				const before = yield* taken(t);
 				assert.ok(before > 0 && before < DAY);
-				const [first] = (yield* storedQuery(t, { leave_catalog_entry: { limit: 1 } }))
-					.leave_catalog_entry.rows;
+				const [first] = (yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 1 })).rows;
 				assert.ok(first !== undefined);
-				yield* (yield* t.as(t.admin)).act({ 'leave_catalog_entry.delete': [{ target: first }] });
+				yield* (yield* t.as(t.admin)).delete.leave_catalog_entry([{ target: first }]);
 				yield* run(t, '2026-07');
 				near(yield* refunded(t, '2026-06'), before);
 			}).pipe(Effect.provide(workspace({ seed: ill, now: NOW })));
@@ -188,16 +186,14 @@ describe('a workplace case', () => {
 	it.live('moves no balance', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			yield* (yield* t.as(t.admin)).act({
-				'workplace_case_catalog_entry.create': [
-					{
-						employment_id: idOf('employment', uuid(6)),
-						catalog_code: 'REPORT',
-						opened_on: PlainDate.make('2026-03-02'),
-						inputs: {}
-					}
-				]
-			});
+			yield* (yield* t.as(t.admin)).create.workplace_case_catalog_entry([
+				{
+					employment_id: idOf('employment', uuid(6)),
+					catalog_code: 'REPORT',
+					opened_on: PlainDate.make('2026-03-02'),
+					inputs: {}
+				}
+			]);
 			yield* t.run_due();
 			assert.deepEqual(yield* ledgerRows(t), []);
 		}).pipe(

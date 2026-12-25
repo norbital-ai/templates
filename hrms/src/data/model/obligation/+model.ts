@@ -109,12 +109,17 @@ export default model('obligation', {
 			message: 'errors.obligation_superseded'
 		}
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			employee_id: { fields: ['name'] },
 			employment_id: { fields: ['employee_id'] },
 			entity_id: { fields: ['name', 'settings_code'] }
+		},
+		row: { fields: 'all' },
+		payroll: {
+			fields: ['kind', 'employee_id', 'occurrence_key', 'state', 'cases'],
+			entity_id: { fields: ['settings_code'] }
 		}
 	},
 	create: {
@@ -152,15 +157,13 @@ export default model('obligation', {
 				row.employment_id == null ? [] : [row.employment_id]
 			);
 			if (!employees.length && !stints.length) return sets;
-			const { employment } = yield* ctx.query({
-				employment: {
-					where: {
-						entity_id: { in: [...new Set(sets.map((row) => row.entity_id))] },
-						or: [{ id: { in: stints } }, { employee_id: { in: employees } }]
-					},
-					fields: ['entity_id', 'employee_id'],
-					limit: 10000
-				}
+			const employment = yield* ctx.query.employment({
+				name: 'row',
+				where: {
+					entity_id: { in: [...new Set(sets.map((row) => row.entity_id))] },
+					or: [{ id: { in: stints } }, { employee_id: { in: employees } }]
+				},
+				limit: 10000
 			});
 			const invalid = subjects.findIndex(
 				(row) =>
@@ -196,12 +199,10 @@ export default model('obligation', {
 				.filter(({ change }) => change.before.kind === 'ANNUAL_FILING');
 			if (annual.length) {
 				const ids = annual.map(({ change }) => change.before.entity_id);
-				const { tax_filing } = yield* ctx.query({
-					tax_filing: {
-						where: { or: [{ entity_id: { in: ids } }, { partner_id: { in: ids } }] },
-						fields: ['year', 'entity_id', 'partner_id', 'version', 'filed_on'],
-						limit: 10000
-					}
+				const tax_filing = yield* ctx.query.tax_filing({
+					name: 'default',
+					where: { or: [{ entity_id: { in: ids } }, { partner_id: { in: ids } }] },
+					limit: 10000
 				});
 				for (const { change, row } of annual) {
 					const o = change.before;
@@ -242,23 +243,20 @@ export default model('obligation', {
 						: [{ row, amount: null, ...before }]
 			);
 			if (owed.length === 0) return sets;
-			const { payslip } = yield* ctx.query({
-				payslip: {
-					where: {
-						employee_id: {
-							in: idsOf(
-								'employee_profile',
-								owed.map((one) => one.employee_id)
-							)
-						},
-						payroll_run_id: { is: { state: { eq: 'CLOSED' } } }
+			const payslip = yield* ctx.query.payslip({
+				name: 'payroll',
+				where: {
+					employee_id: {
+						in: idsOf(
+							'employee_profile',
+							owed.map((one) => one.employee_id)
+						)
 					},
-					fields: ['employee_id', 'employment_id', 'breakdown'],
-					payroll_run_id: { fields: ['kind', 'period'] },
-					limit: 10000,
-					// a run whose closing waits for approval has paid nothing yet
-					as_of: 'approved'
-				}
+					payroll_run_id: { is: { state: { eq: 'CLOSED' } } }
+				},
+				limit: 10000,
+				// a run whose closing waits for approval has paid nothing yet
+				as_of: 'approved'
 			});
 			if (payslip.next) return yield* ctx.refuse('errors.obligation_company', { row: 0 });
 			for (const { row, employee_id, occurrence_key, amount } of owed) {

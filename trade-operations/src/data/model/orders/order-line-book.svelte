@@ -69,45 +69,46 @@
 	// the products the order's stored lines name (in line order, excluding pending deletions)
 	const storedRead = $derived(
 		order
-			? ctx.query({
-					order_lines: {
-						where: { order: { eq: order } },
-						fields: ['product'],
-						order_by: { created_at: 'asc' },
-						// fuselage-check:allow page-read-limit -- one order's lines, all of them: each product they name needs its unit and floor
-						limit: 1000
-					}
+			? ctx.query.order_lines({
+					name: 'brands',
+					where: { order: { eq: order } },
+					order_by: { created_at: 'asc' },
+					// fuselage-check:allow page-read-limit -- one order's lines, all of them: each product they name needs its unit and floor
+					limit: 1000
 				})
 			: null
 	);
 	const orderedProductIds = $derived.by(() => {
-		const stored = (storedRead?.current?.order_lines.rows ?? [])
+		const stored = (storedRead?.current?.rows ?? [])
 			.filter((line) => !deletedLineIds.has(line.id))
-			.map((line) => line.product);
+			.flatMap((line) => line.product?.id ?? []);
 		return [...new Set([...stored, ...pending])];
 	});
 	const productsRead = $derived.by(() => {
 		if (orderedProductIds.length === 0) return null;
 		// fuselage-check:allow page-read-waterfall -- the products are those the order's stored lines name, which only the lines read tells
-		return ctx.query({
-			products: {
-				where: { id: { in: orderedProductIds } },
-				fields: ['unit', 'tax_rate', 'brand'],
-				limit: orderedProductIds.length
-			},
-			brand_assignments: logisticsAssignments
+		return ctx.query.products({
+			name: 'row',
+			where: { id: { in: orderedProductIds } },
+			limit: orderedProductIds.length
 		});
 	});
+	const assignmentsRead = $derived.by(() => {
+		if (orderedProductIds.length === 0) return null;
+		// fuselage-check:allow page-read-waterfall -- nobody handles an order of no product, which only the lines read tells
+		return ctx.query.brand_assignments(logisticsAssignments);
+	});
 	const units = $derived(
-		new Map((productsRead?.current?.products.rows ?? []).map((row) => [row.id, row.unit]))
+		new Map((productsRead?.current?.rows ?? []).map((row) => [row.id, row.unit]))
 	);
 	const matchedLogistics = $derived.by((): ReturnType<typeof brandHandlers> => {
-		const read = productsRead?.current;
-		if (!read) return { all: [], lead: null };
-		const brandOf = new Map(read.products.rows.map(({ id, brand }) => [id, brand]));
+		const products = productsRead?.current;
+		const assignments = assignmentsRead?.current;
+		if (!products || !assignments) return { all: [], lead: null };
+		const brandOf = new Map(products.rows.map(({ id, brand }) => [id, brand]));
 		return brandHandlers(
 			orderedProductIds.map((id) => brandOf.get(id) ?? null),
-			read.brand_assignments.rows
+			assignments.rows
 		);
 	});
 	let lastAutoLogistics: Id<'sys_user'> | null = null;

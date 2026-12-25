@@ -1,9 +1,10 @@
 // An order's lines and how far each has got, out of the orders held here: the same for a sale and a purchase.
 import { BigDecimal, Effect } from 'effect';
-import { Decimal, PlainDate, type Id, type ReadAnswer, type Row } from '@norbital-ai/fuselage';
+import { Decimal, PlainDate, type Id, type QueryRow, type Row } from '@norbital-ai/fuselage';
 import { historyFrom } from '../history.js';
 import { currencyDigits, purchasePaymentStatus } from '../purchase-listing.js';
-import { readAllPages, readNamed, type ReportReader } from './reader.js';
+import type { Reader } from '../reads.js';
+import { readAllPages, readNamed } from './reader.js';
 import type { TradeDays, TradeDirection } from './trade.js';
 import { decimal, type TradeLine } from './trade-line.js';
 
@@ -20,54 +21,26 @@ const ordersRead = (
 	covered: readonly Id<'sys_integration'>[]
 ) =>
 	({
-		orders: {
-			where: {
-				direction: { eq: direction },
-				linked: { eq: true },
-				voided: { eq: false },
-				...(days.from === null ? {} : { ordered_on: { gte: days.from, lte: days.to } }),
-				// a ledger whose own list is read is left to it, but for the years before that list begins
-				...(covered.length
-					? {
-							or: [
-								{ not: { ledger: { in: covered } } },
-								{ ordered_on: { lt: PlainDate.unsafe(historyFrom) } }
-							]
-						}
-					: {})
-			},
-			fields: [
-				'number',
-				'ordered_on',
-				'currency',
-				'ledger',
-				'party',
-				'owner_name',
-				'contract_remarks'
-			],
-			party: { fields: ['name', 'related_party'] },
-			payment_terms: { fields: ['name'] },
-			lines: {
-				fields: [
-					'product',
-					'product_name',
-					'product_spec',
-					'unit',
-					'quantity',
-					'shipped_quantity',
-					'net',
-					'tax',
-					'total'
-				]
-			},
-			transactions: {
-				fields: ['kind', 'reference', 'status', 'issued_on', 'due_on', 'total', 'items']
-			},
-			order_by: [{ ordered_on: 'desc' }, { number: 'asc' }],
-			limit: 500
-		}
+		name: 'report',
+		where: {
+			direction: { eq: direction },
+			linked: { eq: true },
+			voided: { eq: false },
+			...(days.from === null ? {} : { ordered_on: { gte: days.from, lte: days.to } }),
+			// a ledger whose own list is read is left to it, but for the years before that list begins
+			...(covered.length
+				? {
+						or: [
+							{ not: { ledger: { in: covered } } },
+							{ ordered_on: { lt: PlainDate.unsafe(historyFrom) } }
+						]
+					}
+				: {})
+		},
+		order_by: [{ ordered_on: 'desc' }, { number: 'asc' }],
+		limit: 500
 	}) as const;
-type Order = ReadAnswer<ReturnType<typeof ordersRead>>['orders']['rows'][number];
+type Order = QueryRow<'orders', 'report'>;
 type Payment = Pick<Row<'source_payments'>, 'invoice' | 'amount' | 'settled_on'>;
 
 /** `amount` over some lines by their weight, to the cent: the last takes what rounding leaves, so it adds up again. */
@@ -233,14 +206,9 @@ export function orderLines(
 }
 
 /** The categories of some products, by id. */
-const readCategories = <E>(reader: ReportReader<E>, products: Iterable<Id<'products'>>) =>
+const readCategories = <E>(reader: Reader<E>, products: Iterable<Id<'products'>>) =>
 	readNamed(products, (batch, page) =>
-		Effect.map(
-			reader.query({
-				products: { where: { id: { in: batch } }, fields: ['category'], limit: 500, ...page }
-			}),
-			(answer) => answer.products
-		)
+		reader.query.products({ name: 'row', where: { id: { in: batch } }, limit: 500, ...page })
 	).pipe(
 		Effect.map(
 			(rows): ReadonlyMap<string, string | null> =>
@@ -253,18 +221,15 @@ const readCategories = <E>(reader: ReportReader<E>, products: Iterable<Id<'produ
  * is read instead.
  */
 export const readOrderLines = <E>(
-	reader: ReportReader<E>,
+	reader: Reader<E>,
 	direction: TradeDirection,
 	range: TradeDays,
 	covered: readonly Id<'sys_integration'>[] = []
 ) =>
 	Effect.gen(function* () {
-		const request = ordersRead(direction, range, covered).orders;
+		const request = ordersRead(direction, range, covered);
 		const orders = yield* readAllPages((after) =>
-			Effect.map(
-				reader.query({ orders: { ...request, ...(after ? { after } : {}) } }),
-				(page) => page.orders
-			)
+			reader.query.orders({ ...request, ...(after ? { after } : {}) })
 		);
 		const invoices = orders.flatMap(({ transactions }) =>
 			transactions.flatMap(({ id, kind, status }) =>
@@ -278,17 +243,12 @@ export const readOrderLines = <E>(
 					orders.flatMap(({ lines }) => lines.map(({ product }) => product))
 				),
 				readNamed(invoices, (batch, page) =>
-					Effect.map(
-						reader.query({
-							source_payments: {
-								where: { invoice: { in: batch }, active: { eq: true } },
-								fields: ['invoice', 'amount', 'settled_on'],
-								limit: 1000,
-								...page
-							}
-						}),
-						(answer) => answer.source_payments
-					)
+					reader.query.source_payments({
+						name: 'row',
+						where: { invoice: { in: batch }, active: { eq: true } },
+						limit: 1000,
+						...page
+					})
 				)
 			],
 			{ concurrency: 2 }
@@ -298,7 +258,7 @@ export const readOrderLines = <E>(
 
 /** The orders held here of some Kingdee orders, by `<ledger>:<Kingdee id>`. */
 export const readOrdersOfKingdee = <E>(
-	reader: ReportReader<E>,
+	reader: Reader<E>,
 	direction: TradeDirection,
 	keys: readonly { readonly ledger: Id<'sys_integration'>; readonly fid: string }[]
 ) => {
@@ -306,22 +266,16 @@ export const readOrdersOfKingdee = <E>(
 	return readNamed(
 		keys.map(({ fid }) => fid),
 		(batch, page) =>
-			Effect.map(
-				reader.query({
-					orders: {
-						where: {
-							direction: { eq: direction },
-							ledger: { in: ledgers },
-							kingdee_fid: { in: batch }
-						},
-						fields: ['ledger', 'kingdee_fid', 'owner_name'],
-						lines: { fields: ['source_entry_id', 'product', 'net', 'tax'] },
-						limit: 500,
-						...page
-					}
-				}),
-				(answer) => answer.orders
-			)
+			reader.query.orders({
+				name: 'kingdee_lines',
+				where: {
+					direction: { eq: direction },
+					ledger: { in: ledgers },
+					kingdee_fid: { in: batch }
+				},
+				limit: 500,
+				...page
+			})
 	).pipe(
 		Effect.map(
 			(orders) => new Map(orders.map((order) => [`${order.ledger}:${order.kingdee_fid}`, order]))

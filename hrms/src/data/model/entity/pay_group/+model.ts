@@ -45,7 +45,14 @@ export default model('pay_group', {
 	},
 	constraints: { entity_name: { unique: ['entity_id', 'name'] } },
 	indexes: { search: { text: ['name'] } },
-	outputs: { default: { fields: 'all', entity_id: { fields: ['settings_code'] } } },
+	queries: {
+		default: { fields: 'all', entity_id: { fields: ['settings_code'] } },
+		row: { fields: 'all' },
+		payroll: {
+			fields: ['true_as_of', 'payment_schedule'],
+			entity_id: { fields: ['settings_code'] }
+		}
+	},
 	create: {
 		fields: ['name', 'true_as_of', 'payment_schedule', 'entity_id'],
 		transform: function* (changes, ctx) {

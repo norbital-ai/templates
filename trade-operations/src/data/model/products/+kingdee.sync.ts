@@ -33,15 +33,13 @@ export default sync('products', 'kingdee', {
 		const codes = [
 			...new Set(page.rows.flatMap((row) => ('brand_code' in row ? (row.brand_code ?? []) : [])))
 		];
-		const { brands } = codes.length
-			? yield* ctx.query({
-					brands: {
-						where: { source: { eq: instance }, external_code: { in: codes } },
-						fields: ['external_code'],
-						limit: codes.length
-					}
+		const brands = codes.length
+			? yield* ctx.query.brands({
+					name: 'row',
+					where: { source: { eq: instance }, external_code: { in: codes } },
+					limit: codes.length
 				})
-			: { brands: { rows: [] } };
+			: { rows: [] };
 		const brandByCode = new Map(brands.rows.map((brand) => [brand.external_code, brand.id]));
 		// Kingdee's brands are read beside its products: a page naming one not here yet waits for that read
 		if (codes.some((code) => !brandByCode.has(code))) return { rows: [], cursor, more: false };

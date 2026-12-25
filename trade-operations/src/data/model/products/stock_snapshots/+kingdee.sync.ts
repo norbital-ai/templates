@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { sync } from '@norbital-ai/fuselage';
 import {
 	columns,
@@ -25,18 +26,21 @@ export default sync('stock_snapshots', 'kingdee', {
 		);
 		const productCodes = [...new Set(codes.map((code) => code.product))];
 		const warehouseCodes = [...new Set(codes.map((code) => code.warehouse))];
-		const { products, warehouses } = yield* ctx.query({
-			products: {
-				where: { source: { eq: instance }, external_code: { in: productCodes } },
-				fields: ['external_code'],
-				limit: productCodes.length
+		const { products, warehouses } = yield* Effect.all(
+			{
+				products: ctx.query.products({
+					name: 'row',
+					where: { source: { eq: instance }, external_code: { in: productCodes } },
+					limit: productCodes.length
+				}),
+				warehouses: ctx.query.warehouses({
+					name: 'row',
+					where: { source: { eq: instance }, external_code: { in: warehouseCodes } },
+					limit: warehouseCodes.length
+				})
 			},
-			warehouses: {
-				where: { source: { eq: instance }, external_code: { in: warehouseCodes } },
-				fields: ['external_code'],
-				limit: warehouseCodes.length
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const productByCode = new Map(products.rows.map((p) => [p.external_code, p.id]));
 		const datesOf = yield* readLotDates(ctx);
 		const warehouseByCode = new Map(warehouses.rows.map((w) => [w.external_code, w.id]));

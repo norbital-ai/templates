@@ -47,25 +47,23 @@ export default automation({
 		const nowMs = epochMs(ctx.now);
 		const lead = settings.shift_check_lead_minutes * 60_000;
 		const reply = settings.shift_reply_minutes * 60_000;
-		const { rows: soon } = (yield* ctx.query({
-			appointments: {
-				where: {
-					status: { eq: 'scheduled' },
-					provider: { is_null: false },
-					shift_check: { eq: 'not_due' },
-					slot: {
-						starts_within: {
-							start: ctx.now,
-							end: Instant.fromEpochMillis(nowMs + lead + 1)
-						}
+		const { rows: soon } = yield* ctx.query.appointments({
+			name: 'default',
+			where: {
+				status: { eq: 'scheduled' },
+				provider: { is_null: false },
+				shift_check: { eq: 'not_due' },
+				slot: {
+					starts_within: {
+						start: ctx.now,
+						end: Instant.fromEpochMillis(nowMs + lead + 1)
 					}
-				},
-				fields: ['revision', 'number', 'slot', 'provider'],
-				order_by: { number: 'asc' },
-				limit: 500,
-				provider: { fields: ['user', 'name', 'phone'] }
-			}
-		})).appointments;
+				}
+			},
+			order_by: { number: 'asc' },
+			limit: 500,
+			omit: ['unavailable_provider', 'booking', 'proposed_provider']
+		});
 		const first = new Map<
 			string,
 			{
@@ -80,13 +78,11 @@ export default automation({
 		}
 		const ask = [...first.values()];
 		if (ask.length > 0) {
-			yield* ctx.act(
-				{
-					'appointments.update': ask.map(({ appointment: a }) => ({
-						target: targetOf(a),
-						set: { shift_check: 'asked' as const, shift_asked_at: ctx.now }
-					}))
-				},
+			yield* ctx.update.appointments(
+				ask.map(({ appointment: a }) => ({
+					target: targetOf(a),
+					set: { shift_check: 'asked' as const, shift_asked_at: ctx.now }
+				})),
 				{
 					key: `shift-ask:${ask
 						.map(({ appointment: a }) => `${a.id}:${a.revision}`)
@@ -117,31 +113,27 @@ export default automation({
 						text: `Your first appointment today, ${a.number}, starts at ${formatInstant(a.slot.start, ctx.tz)}. Open My Day to confirm your shift or report unavailability.`
 					});
 		}
-		const { rows: silent } = (yield* ctx.query({
-			appointments: {
-				where: {
-					status: { eq: 'scheduled' },
-					provider: { is_null: false },
-					shift_check: { eq: 'asked' },
-					shift_asked_at: {
-						lte: toInstant(DateTime.subtract(now, { minutes: settings.shift_reply_minutes }))
-					}
-				},
-				fields: ['provider', 'slot'],
-				limit: 500
-			}
-		})).appointments;
-		const { rows: declined } = (yield* ctx.query({
-			appointments: {
-				where: {
-					status: { eq: 'scheduled' },
-					provider: { is_null: false },
-					shift_check: { eq: 'declined' }
-				},
-				fields: ['provider', 'slot'],
-				limit: 500
-			}
-		})).appointments;
+		const { rows: silent } = yield* ctx.query.appointments({
+			name: 'row',
+			where: {
+				status: { eq: 'scheduled' },
+				provider: { is_null: false },
+				shift_check: { eq: 'asked' },
+				shift_asked_at: {
+					lte: toInstant(DateTime.subtract(now, { minutes: settings.shift_reply_minutes }))
+				}
+			},
+			limit: 500
+		});
+		const { rows: declined } = yield* ctx.query.appointments({
+			name: 'row',
+			where: {
+				status: { eq: 'scheduled' },
+				provider: { is_null: false },
+				shift_check: { eq: 'declined' }
+			},
+			limit: 500
+		});
 		const days = new Map<string, { provider: Id<'providers'>; day: Slot; lapsed: boolean }>();
 		for (const [rows, lapsed] of [
 			[silent, true],
@@ -170,23 +162,21 @@ export default automation({
 			);
 			const minDate = dayEntries.reduce((acc, d) => (d.date < acc ? d.date : acc), firstDay.date);
 			const maxDate = dayEntries.reduce((acc, d) => (d.date > acc ? d.date : acc), firstDay.date);
-			const [{ appointments: allMove }, { provider_time_off: allOff }] = yield* Effect.all([
-				ctx.query(
+			const [allMove, allOff] = yield* Effect.all([
+				ctx.query.appointments(
 					appointmentsToMove({
 						provider: { in: dayProviders },
 						status: { eq: 'scheduled' },
 						slot: { overlaps: { start: minStart, end: maxEnd } }
 					})
 				),
-				ctx.query({
-					provider_time_off: {
-						where: {
-							provider: { in: dayProviders },
-							period: { overlaps: { from: minDate, to: maxDate } }
-						},
-						fields: ['provider', 'period'],
-						limit: 1000
-					}
+				ctx.query.provider_time_off({
+					name: 'row',
+					where: {
+						provider: { in: dayProviders },
+						period: { overlaps: { from: minDate, to: maxDate } }
+					},
+					limit: 1000
 				})
 			]);
 			const timeOffCreates = dayEntries
@@ -205,16 +195,13 @@ export default automation({
 					reason: 'unavailable' as const
 				}));
 			if (timeOffCreates.length > 0) {
-				yield* ctx
-					.act(
-						{ 'provider_time_off.create': timeOffCreates },
-						{
-							key: `time-off:${timeOffCreates
-								.map((t) => `${t.provider}:${t.period.from}`)
-								.sort()
-								.join(',')}`
-						}
-					)
+				yield* ctx.create
+					.provider_time_off(timeOffCreates, {
+						key: `time-off:${timeOffCreates
+							.map((t) => `${t.provider}:${t.period.from}`)
+							.sort()
+							.join(',')}`
+					})
 					.pipe(
 						// Optimistic concurrency: another write may have recorded time off concurrently; log and continue to recovery.
 						Effect.catchTag('ActConflict', (error) => Effect.logWarning(error))
@@ -238,23 +225,21 @@ export default automation({
 		// A period neither sorts nor aggregates, so unasked appointments are scanned one week ahead of their
 		// lead; anything later wakes the run when that week has passed.
 		const edge = Instant.fromEpochMillis(nowMs + lead + 7 * 86_400_000);
-		yield* ctx.query(
+		yield* ctx.query.appointments(
 			{
-				appointments: {
-					where: {
-						status: { eq: 'scheduled' },
-						provider: { is_null: false },
-						or: [
-							{ shift_check: { in: ['asked', 'declined'] } },
-							{
-								shift_check: { eq: 'not_due' },
-								slot: { starts_within: { start: ctx.now, end: edge } }
-							}
-						]
-					},
-					fields: ['slot', 'shift_check', 'shift_asked_at'],
-					limit: 500
-				}
+				name: 'row',
+				where: {
+					status: { eq: 'scheduled' },
+					provider: { is_null: false },
+					or: [
+						{ shift_check: { in: ['asked', 'declined'] } },
+						{
+							shift_check: { eq: 'not_due' },
+							slot: { starts_within: { start: ctx.now, end: edge } }
+						}
+					]
+				},
+				limit: 500
 			},
 			function* (rows) {
 				for (const a of rows) {
@@ -265,18 +250,16 @@ export default automation({
 				}
 			}
 		);
-		const { rows: beyond } = (yield* ctx.query({
-			appointments: {
-				where: {
-					status: { eq: 'scheduled' },
-					provider: { is_null: false },
-					shift_check: { eq: 'not_due' },
-					slot: { starts_within: { start: edge, end: null } }
-				},
-				fields: ['id'],
-				limit: 1
-			}
-		})).appointments;
+		const { rows: beyond } = yield* ctx.query.appointments({
+			name: 'row',
+			where: {
+				status: { eq: 'scheduled' },
+				provider: { is_null: false },
+				shift_check: { eq: 'not_due' },
+				slot: { starts_within: { start: edge, end: null } }
+			},
+			limit: 1
+		});
 		if (beyond.length > 0) next = Math.min(next, epochMs(edge) - lead);
 		if (Number.isFinite(next))
 			yield* ctx.schedule(

@@ -93,15 +93,15 @@ it.live(
 			});
 			const t = yield* workspace({ ports });
 			const admin = yield* t.as(t.admin);
-			const customer = yield* admin.act({ 'companies.create': [{ name: 'Acme' }] });
+			const customer = yield* admin.create.companies([{ name: 'Acme' }]);
 			const company = committed(customer).of('companies').id;
-			const made = yield* admin.act({
-				'contacts.create': [{ full_name: 'Ana', phone: '+65 8123 4500', company_id: company }],
-				'projects.create': [
+			const made = yield* admin.transaction([
+				admin.create.contacts([{ full_name: 'Ana', phone: '+65 8123 4500', company_id: company }]),
+				admin.create.projects([
 					{ name: 'Stock', company_id: company },
 					{ name: 'Payroll', company_id: company }
-				]
-			});
+				])
+			]);
 			const stock = committed(made).of('projects').id;
 			const phone = yield* personalAccount(
 				t,
@@ -131,9 +131,10 @@ it.live(
 				);
 			yield* settle;
 			const filed = Effect.gen(function* () {
-				const { rows } = (yield* admin.query({
-					activities: { where: { source_key: { eq: phone } } }
-				})).activities;
+				const { rows } = yield* admin.query.activities({
+					name: 'row',
+					where: { source_key: { eq: phone } }
+				});
 				return (text: string) => required(rows.find((row) => row.detail === text));
 			});
 			const at = yield* filed;
@@ -167,9 +168,7 @@ it.live(
 				});
 
 			// the job the message was about is opened: it files itself, and what is still unclear keeps waiting
-			const opened = yield* admin.act({
-				'projects.create': [{ name: 'Booking', company_id: company }]
-			});
+			const opened = yield* admin.create.projects([{ name: 'Booking', company_id: company }]);
 			if (opened.kind !== 'committed') throw new Error(JSON.stringify(opened));
 			yield* settle;
 			const after = yield* filed;

@@ -47,26 +47,24 @@ export default automation({
 			change.model === 'appointments' ? [change.id] : []
 		);
 		const locationChange = changes.length > 0 && providers.length === changes.length;
-		yield* ctx.query(
+		yield* ctx.query.appointments(
 			{
-				appointments: {
-					where: {
-						status: { eq: 'scheduled' },
-						provider: locationChange ? { in: providers } : { is_null: false },
-						...(changes.length > 0 && appointments.length === changes.length
-							? { id: { in: appointments } }
-							: {}),
-						slot: {
-							starts_within: {
-								start: ctx.now,
-								end: locationChange ? Instant.fromEpochMillis(now + lead + 1) : null
-							}
+				name: 'default',
+				where: {
+					status: { eq: 'scheduled' },
+					provider: locationChange ? { in: providers } : { is_null: false },
+					...(changes.length > 0 && appointments.length === changes.length
+						? { id: { in: appointments } }
+						: {}),
+					slot: {
+						starts_within: {
+							start: ctx.now,
+							end: locationChange ? Instant.fromEpochMillis(now + lead + 1) : null
 						}
-					},
-					fields: ['slot', 'eta_minutes', 'eta_checked_at'],
-					provider: { fields: ['last_location_at'] },
-					limit: 500
-				}
+					}
+				},
+				limit: 500,
+				omit: ['unavailable_provider', 'booking', 'proposed_provider']
 			},
 			function* (rows) {
 				yield* Effect.forEach(

@@ -1,11 +1,11 @@
+import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
 import {
 	amount,
 	orderActions,
 	orderNews,
 	orderTitles,
-	staffOf,
-	titleFields
+	staffOf
 } from '../../../lib/order-notices.js';
 
 /**
@@ -30,7 +30,7 @@ export default model('order_changes', {
 		// noted only to say that `by` took part in what an approval let stand: it tells nobody anything
 		silent: { kind: 'bool', default: false }
 	},
-	outputs: { default: { fields: 'all' } },
+	queries: { default: { fields: 'all' } },
 	create: { fields: 'all' },
 	delete: {
 		effect: function* (gone, ctx) {
@@ -41,19 +41,22 @@ export default model('order_changes', {
 			// an order deleted for good takes its changes with it: its own deletion is told
 			if (!first) return;
 			const ids = [...new Set(changes.flatMap(({ order }) => order ?? []))];
-			const { orders, sys_user, sys_team } = yield* ctx.query({
-				orders: {
-					where: { id: { in: ids } },
-					fields: [...titleFields],
-					lines: {
-						fields: ['product_name', 'quantity', 'unit'],
-						group: { fields: ['estimated_delivery_date'] }
-					},
-					limit: Math.max(1, ids.length)
+			const { orders, sys_user, sys_team } = yield* Effect.all(
+				{
+					orders: ctx.query.orders({
+						name: 'told',
+						where: { id: { in: ids } },
+						limit: Math.max(1, ids.length)
+					}),
+					sys_user: ctx.query.sys_user({
+						name: 'default',
+						where: { active: { eq: true } },
+						limit: 10_000
+					}),
+					sys_team: ctx.query.sys_team({ name: 'default', limit: 1000 })
 				},
-				sys_user: { where: { active: { eq: true } }, fields: ['name', 'team'], limit: 10_000 },
-				sys_team: { fields: ['policies'], limit: 1000 }
-			});
+				{ concurrency: 'unbounded' }
+			);
 			const titles = yield* orderTitles(ctx, orders.rows, sys_user.rows);
 			const news = orderNews(
 				changes,

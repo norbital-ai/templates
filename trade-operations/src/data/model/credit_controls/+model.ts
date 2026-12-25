@@ -24,11 +24,12 @@ export default model('credit_controls', {
 			kind: 'instant'
 		}
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			source: { fields: ['name'] }
-		}
+		},
+		row: { fields: 'all' }
 	},
 	constraints: { natural_key: { unique: ['source', 'external_code'], import_key: true } },
 	create: { fields: 'all' },

@@ -27,10 +27,10 @@ import {
 	refusal,
 	ruleFixture,
 	stintOf,
-	storedQuery,
 	uuid,
 	withSister,
-	workspace
+	workspace,
+	written
 } from '../kit.ts';
 
 const NOW = '2026-08-20T02:00:00.000Z';
@@ -142,23 +142,26 @@ const planned = (t: Kit, ending: JsonObject = TRANSFERRED, group: Id<'pay_group'
 		]
 	}));
 const send = (t: Kit, acts: Acts, key: string) =>
-	Effect.flatMap(t.as(t.admin), (admin) => admin.act(acts, { key }));
+	Effect.flatMap(t.as(t.admin), (admin) => written(admin, acts, { key }));
 
 const byId = <R extends { readonly id: string }>(rows: readonly R[]) =>
 	rows.toSorted((left, right) => left.id.localeCompare(right.id));
 /** The stints, loans and instalments as stored, each as the fields a transfer may move. */
 const stored = (t: Kit) =>
-	storedQuery(t, {
-		employment: { fields: ['id', 'entity_id', 'effective_range', 'ending'], limit: 10 },
-		loan_catalog_entry: {
-			fields: ['id', 'employment_id', 'catalog_code', 'quantity', 'repayment_period'],
-			limit: 100
+	Effect.all(
+		{
+			employment: t.stored_query.employment({ name: 'row', limit: 10 }),
+			loan_catalog_entry: t.stored_query.loan_catalog_entry({
+				name: 'row',
+				limit: 100
+			}),
+			loan_catalog_entry_repayment: t.stored_query.loan_catalog_entry_repayment({
+				name: 'row',
+				limit: 100
+			})
 		},
-		loan_catalog_entry_repayment: {
-			fields: ['id', 'employment_id', 'loan_id', 'amount', 'paid_on', 'kind'],
-			limit: 100
-		}
-	}).pipe(
+		{ concurrency: 'unbounded' }
+	).pipe(
 		Effect.map((found) => ({
 			stints: byId(
 				found.employment.rows.map((row) => ({
@@ -309,14 +312,12 @@ describe('a transfer under the same law', () => {
 				const acts = yield* planned(t);
 				const [instalment] = (yield* stored(t)).instalments;
 				assert.ok(instalment !== undefined);
-				yield* (yield* t.as(t.admin)).act({
-					'loan_catalog_entry_repayment.update': [
-						{
-							target: yield* current(t, 'loan_catalog_entry_repayment', instalment.id),
-							set: { payment_reference: 'Agreed by phone' }
-						}
-					]
-				});
+				yield* (yield* t.as(t.admin)).update.loan_catalog_entry_repayment([
+					{
+						target: yield* current(t.stored_query.loan_catalog_entry_repayment, instalment.id),
+						set: { payment_reference: 'Agreed by phone' }
+					}
+				]);
 				assert.equal((yield* send(t, acts, crypto.randomUUID())).kind, 'committed');
 				const after = yield* stored(t);
 				assert.ok(after.instalments.every((row) => row.employment_id === nextOf(after).id));
@@ -461,11 +462,12 @@ describe('a transfer that cannot commit whole', () => {
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const acts = yield* planned(t);
-				yield* (yield* t.as(t.admin)).act({
-					'employment.update': [
-						{ target: yield* current(t, 'employment', FIRST), set: { employee_number: 'W9' } }
-					]
-				});
+				yield* (yield* t.as(t.admin)).update.employment([
+					{
+						target: yield* current(t.stored_query.employment, FIRST),
+						set: { employee_number: 'W9' }
+					}
+				]);
 				const before = yield* stored(t);
 				const failed = yield* Effect.flip(send(t, acts, crypto.randomUUID()));
 				assert.equal(failed._tag, 'ActConflict');

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
-import { lawWith, pack, storedQuery, workspace, packTerms } from '../kit.ts';
+import { lawWith, pack, workspace, packTerms } from '../kit.ts';
 import { closed, run } from '../pay_kit.ts';
 
 const NOW = '2026-11-06T02:00:00.000Z';
@@ -49,11 +49,13 @@ const seedOf = (engagement: string) => ({
 const remittances = (engagement: string) =>
 	Effect.gen(function* () {
 		const t = yield* TestWorkspace;
-		const raised = storedQuery(t, { obligation: { limit: 1000 } }).pipe(
-			Effect.map(({ obligation }) =>
-				obligation.rows.filter((row) => row.occurrence_key.includes(`:${EFFECT}:`))
-			)
-		);
+		const raised = t.stored_query
+			.obligation({ name: 'row', limit: 1000 })
+			.pipe(
+				Effect.map((obligation) =>
+					obligation.rows.filter((row) => row.occurrence_key.includes(`:${EFFECT}:`))
+				)
+			);
 		const draft = yield* run(t, '2026-11');
 		assert.deepEqual(yield* raised, [], 'a draft raises nothing');
 		yield* closed(t, draft);

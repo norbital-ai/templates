@@ -62,9 +62,9 @@ it.effect(
 	() =>
 		Effect.gen(function* () {
 			const t = yield* workspace;
-			const booked = yield* (yield* t.as(t.member(['operations']))).act({
-				'bookings.create': [visit('2026-10-20', 10)]
-			});
+			const booked = yield* (yield* t.as(t.member(['operations']))).create.bookings([
+				visit('2026-10-20', 10)
+			]);
 			yield* t.run_due();
 			expect(yield* states(t, 'check_drives')).toEqual(['succeeded']);
 			expect(yield* waiting(t, 'check_drives', 'check_drives:deadline')).toBe(true);
@@ -82,11 +82,9 @@ it.effect(
 			const t = yield* workspace;
 			const admin = yield* t.as(t.admin);
 			const routes = committed(
-				yield* admin.act({
-					'sys_integration.create': [
-						{ integration: 'google_routes', name: 'Google Routes', owner: null }
-					]
-				})
+				yield* admin.create.sys_integration([
+					{ integration: 'google_routes', name: 'Google Routes', owner: null }
+				])
 			).of('sys_integration').id;
 			// the drive check has read the settings and the pool by the time it asks Google Routes: hold it there
 			const asked = yield* Deferred.make<void>(),
@@ -108,26 +106,22 @@ it.effect(
 								]
 							})
 						);
-			yield* (yield* t.as(t.member(['operations']))).act({
-				'bookings.create': [
-					visit('2026-10-03', 8, { lat: 40.7128, lng: -74.006 }),
-					visit('2026-10-03', 12, { lat: 40.7306, lng: -73.9866 })
-				]
-			});
+			yield* (yield* t.as(t.member(['operations']))).create.bookings([
+				visit('2026-10-03', 8, { lat: 40.7128, lng: -74.006 }),
+				visit('2026-10-03', 12, { lat: 40.7306, lng: -73.9866 })
+			]);
 			const drained = yield* t.run_due().pipe(Effect.forkScoped);
 			yield* Deferred.await(asked);
 			// a setting the drive check reads but does not listen to: nothing else would start it again
-			yield* admin.act({
-				'scheduling_settings.update': [
-					{
-						target: yield* t.target(
-							'scheduling_settings',
-							fixtureId('scheduling_settings', '019b76dc-1b18-7000-9fb2-8d92cb205fc3')
-						),
-						set: { eta_limit_minutes: 45 }
-					}
-				]
-			});
+			yield* admin.update.scheduling_settings([
+				{
+					target: yield* t.target(
+						'scheduling_settings',
+						fixtureId('scheduling_settings', '019b76dc-1b18-7000-9fb2-8d92cb205fc3')
+					),
+					set: { eta_limit_minutes: 45 }
+				}
+			]);
 			yield* Deferred.succeed(answer, undefined);
 			yield* Fiber.join(drained);
 			yield* t.run_due();

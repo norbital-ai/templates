@@ -1,78 +1,49 @@
-import type { Id } from '@norbital-ai/fuselage';
+import type { Id, QueryRow } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import type { GeoPoint } from '../../lib/geo.js';
 
 /** The unrouted queue: stops no route makes yet. */
 export const QUEUE = { route_id: { is_null: true }, status: { eq: 'pending' } } as const;
 
-/** The routes still to finish, drafts included, and the stops on them. */
+/** The routes still to finish, drafts included. */
 export const open_routes = (ctx: PageContext) =>
-	ctx.query({
-		routes: {
-			where: { status: { in: ['planned', 'dispatched', 'en_route'] } },
-			fields: [
-				'revision',
-				'route_number',
-				'title',
-				'status',
-				'origin_location',
-				'destination_name',
-				'destination_location',
-				'eta_minutes',
-				'vehicle_id',
-				'driver_id'
-			],
-			vehicle_id: { fields: ['registration_no', 'last_location'] },
-			driver_id: { fields: ['full_name'] },
-			order_by: { planned_departure: 'asc' },
-			limit: 200
-		},
-		deliveries: {
-			where: { route_id: { is: { status: { in: ['planned', 'dispatched', 'en_route'] } } } },
-			fields: [
-				'route_id',
-				'stop_sequence',
-				'consignee_name',
-				'status',
-				'pod_verification_status',
-				'location'
-			],
-			order_by: { stop_sequence: 'asc' },
-			limit: 2_000
-		}
+	ctx.query.routes({
+		name: 'board',
+		where: { status: { in: ['planned', 'dispatched', 'en_route'] } },
+		order_by: { planned_departure: 'asc' },
+		limit: 200
+	});
+
+/** The stops on those routes. */
+export const open_stops = (ctx: PageContext) =>
+	ctx.query.deliveries({
+		name: 'stop',
+		where: { route_id: { is: { status: { in: ['planned', 'dispatched', 'en_route'] } } } },
+		order_by: { stop_sequence: 'asc' },
+		limit: 2_000
 	});
 
 /** The unrouted queue's pins; its table pages the rest. */
 export const unrouted_stops = (ctx: PageContext) =>
-	ctx.query({
-		deliveries: {
-			where: QUEUE,
-			fields: ['consignee_name', 'location'],
-			order_by: { created_at: 'asc' },
-			limit: 300
-		}
+	ctx.query.deliveries({
+		name: 'stop',
+		where: QUEUE,
+		order_by: { created_at: 'asc' },
+		limit: 300
 	});
 
 /** The open alerts' pins; their table pages the rest. */
 export const open_alerts = (ctx: PageContext) =>
-	ctx.query({
-		fleet_alerts: {
-			where: { status: { in: ['open', 'acknowledged'] } },
-			fields: ['alert_number', 'alert_type', 'severity', 'location', 'vehicle_id', 'route_id'],
-			order_by: { recorded_at: 'desc' },
-			limit: 200
-		}
+	ctx.query.fleet_alerts({
+		name: 'row',
+		where: { status: { in: ['open', 'acknowledged'] } },
+		order_by: { recorded_at: 'desc' },
+		limit: 200
 	});
 
-type OpenRoutes = NonNullable<ReturnType<typeof open_routes>['current']>;
-export type BoardRoute = OpenRoutes['routes']['rows'][number];
-export type BoardStop = OpenRoutes['deliveries']['rows'][number];
-export type QueuedStop = NonNullable<
-	ReturnType<typeof unrouted_stops>['current']
->['deliveries']['rows'][number];
-export type BoardAlert = NonNullable<
-	ReturnType<typeof open_alerts>['current']
->['fleet_alerts']['rows'][number];
+export type BoardRoute = QueryRow<'routes', 'board'>;
+export type BoardStop = QueryRow<'deliveries', 'stop'>;
+export type BoardAlert = QueryRow<'fleet_alerts', 'row'>;
 
 /** The record in focus, on the map and in the panel beside it. */
 export type BoardSelection = {
@@ -97,10 +68,7 @@ export const select_route = (route: BoardRoute): BoardSelection => ({
 	vehicle_id: route.vehicle_id?.id ?? null
 });
 
-export const select_stop = (
-	stop: QueuedStop | BoardStop,
-	route: BoardRoute | undefined
-): BoardSelection => ({
+export const select_stop = (stop: BoardStop, route: BoardRoute | undefined): BoardSelection => ({
 	model: 'deliveries',
 	id: stop.id,
 	label: stop.consignee_name,

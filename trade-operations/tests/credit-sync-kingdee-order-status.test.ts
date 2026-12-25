@@ -58,9 +58,9 @@ const statusSetup = Effect.fnUntraced(function* (
 	);
 	yield* t.pull('orders');
 	const kingdee = () =>
-		admin
-			.query({ orders: { where: { id: { eq: sale.order } }, limit: 1 } })
-			.pipe(Effect.map(({ orders }) => orders.rows[0]?.kingdee));
+		admin.query
+			.orders({ name: 'row', where: { id: { eq: sale.order } }, limit: 1 })
+			.pipe(Effect.map((orders) => orders.rows[0]?.kingdee));
 	return { fixture, statusCalls, finance, manager, admin, sale, kingdee };
 });
 
@@ -73,14 +73,12 @@ layer(statuses, { excludeTestServices: true })('a Kingdee order status change', 
 			Effect.gen(function* () {
 				const s = yield* statusSetup(() => []);
 				// a non-numeric approver is a configuration problem found before the write
-				yield* s.admin.act({
-					'sys_integration.update': [
-						{
-							target: { id: fixtureId('sys_integration', 'kingdee') },
-							set: { configuration: { ...s.fixture.configuration(), approverId: 'kis-approver' } }
-						}
-					]
-				});
+				yield* s.admin.update.sys_integration([
+					{
+						target: { id: fixtureId('sys_integration', 'kingdee') },
+						set: { configuration: { ...s.fixture.configuration(), approverId: 'kis-approver' } }
+					}
+				]);
 				const refused = yield* Effect.flip(
 					s.finance.run(
 						'kingdee_order_status',

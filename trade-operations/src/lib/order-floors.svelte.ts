@@ -1,5 +1,5 @@
-// The floors an order's lines are priced against, as a page holds them: the newest of each product in its warehouse's
-// region and its currency, on or before its date.
+// The floors an order's lines are priced against, as a page holds them: those of its products in its warehouse's region
+// and its currency, on or before its date.
 import type { Id, PlainDate } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { orderFloorsRead, type FloorBook, type FloorScope } from './commercial.js';
@@ -17,16 +17,10 @@ export function orderFloors(ctx: PageContext, order: () => PricedOrder | null) {
 	const priced = $derived(order());
 	const regionRead = $derived(
 		priced?.warehouse
-			? ctx.query({
-					warehouses: {
-						where: { id: { eq: priced.warehouse } },
-						fields: ['group_code'],
-						limit: 1
-					}
-				})
+			? ctx.query.warehouses({ name: 'row', where: { id: { eq: priced.warehouse } }, limit: 1 })
 			: null
 	);
-	const groupCode = $derived(regionRead?.current?.warehouses.rows[0]?.group_code || null);
+	const groupCode = $derived(regionRead?.current?.rows[0]?.group_code || null);
 	const scope = $derived(
 		priced && groupCode !== null && priced.currency !== null && priced.products?.length
 			? {
@@ -37,14 +31,14 @@ export function orderFloors(ctx: PageContext, order: () => PricedOrder | null) {
 				}
 			: null
 	);
-	const floorsRead = $derived(scope ? ctx.query(orderFloorsRead(scope)) : null);
+	const floorsRead = $derived(scope ? ctx.query.pricing_floors(orderFloorsRead(scope)) : null);
 	const book = $derived.by((): FloorBook | null => {
 		if (!priced?.products || (regionRead !== null && !regionRead.current)) return null;
-		const answered = floorsRead?.current?.products.rows ?? [];
+		const answered = floorsRead?.current;
 		return {
 			groups: groupCode === null ? [] : [groupCode],
-			products: answered.map((product) => product.id),
-			floors: answered.flatMap((product) => product.pricing_floors)
+			products: answered && scope ? scope.products : [],
+			floors: answered?.rows ?? []
 		};
 	});
 	return {

@@ -31,15 +31,15 @@
 	import CatalogTabs from './catalog_tabs.svelte';
 
 	let { ctx }: { ctx: PageContext } = $props();
-	const all = ctx.query({ jurisdiction: { order_by: { code: 'asc' }, limit: 1000 } });
+	const all = ctx.query.jurisdiction({ name: 'default', order_by: { code: 'asc' }, limit: 1000 });
 	const clock = ctx.clock('day');
 	let chosen = $state<string | null>(null);
 	let picked = $state<string | null>(null);
 	const day = $derived(picked ?? clock.today);
-	const heads = $derived(all.current?.jurisdiction.rows ?? []);
+	const heads = $derived(all.current?.rows ?? []);
 	const head = $derived(heads.find((row) => row.code === chosen) ?? heads[0]);
 	const read = $derived(head === undefined ? null : lawChain(ctx, head.code));
-	const chain = $derived(read?.current?.jurisdiction_change.rows ?? []);
+	const chain = $derived(read?.current?.rows ?? []);
 	const law = $derived(
 		head === undefined
 			? undefined
@@ -63,7 +63,7 @@
 	const CALENDAR = ['name', 'currency', 'timezone', 'tax_year_start_month', 'true_as_of'] as const;
 	const paid = paidPeriods(ctx);
 
-	// a view's law blocks are drafts its one Save commits, with the jurisdiction's own fields, as one act
+	// a view's law blocks are drafts its one Save commits, with the jurisdiction's own fields, as one write
 	let drafts = $state<Partial<Record<Family, Json>>>({});
 	let always = $state(false);
 	let changesOn = $state<string | null>(null);
@@ -81,13 +81,13 @@
 	};
 	const FAMILIES: readonly Family[] = [...blocks.map(([family]) => family), 'lookup'];
 	const patch = $derived(patchFor(FAMILIES));
-	const acts = () => {
-		if (law === undefined || Object.keys(patch).length === 0) return {};
-		const writes = lawWrites(chain, law, patch, always ? null : (changesOn ?? law.on));
-		return {
-			'jurisdiction_change.create': writes.create,
-			'jurisdiction_change.update': writes.update
-		};
+	const writes = () => {
+		if (law === undefined || Object.keys(patch).length === 0) return [];
+		const changes = lawWrites(chain, law, patch, always ? null : (changesOn ?? law.on));
+		return [
+			ctx.create.jurisdiction_change(changes.create),
+			ctx.update.jurisdiction_change(changes.update)
+		];
 	};
 	const reset = () => {
 		drafts = {};
@@ -112,7 +112,7 @@
 			of="jurisdiction"
 			id={head.id}
 			fields={CALENDAR}
-			{acts}
+			{writes}
 			confirm={(draft) =>
 				paid.question(
 					undatedChanges(draft, ['currency', 'timezone', 'tax_year_start_month'], [undefined])
@@ -190,7 +190,7 @@
 			of="jurisdiction"
 			id={head.id}
 			fields={CALENDAR}
-			{acts}
+			{writes}
 			on_outcome={settled}
 			on_reset={reset}
 		>

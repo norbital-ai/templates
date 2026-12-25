@@ -91,16 +91,14 @@
 	const where = $derived({ slot: { overlaps: span }, status: { ne: 'cancelled' as const } });
 
 	const providers = $derived(
-		ctx.query({
-			providers: {
-				where: { status: { eq: 'active' } },
-				fields: ['name', 'skills'],
-				order_by: { name: 'asc' }
-			}
+		ctx.query.providers({
+			name: 'board',
+			where: { status: { eq: 'active' } },
+			order_by: { name: 'asc' }
 		})
 	);
 	const lanes = $derived.by(() => {
-		const rows = providers.current?.providers.rows ?? [];
+		const rows = providers.current?.rows ?? [];
 		const names = new globalThis.Map<string, number>();
 		for (const { name } of rows) names.set(name, (names.get(name) ?? 0) + 1);
 		return [
@@ -122,19 +120,15 @@
 	const bookings = $derived(
 		shownBookings.size === 0
 			? null
-			: ctx.query({
-					bookings: {
-						where: { id: { in: [...shownBookings] } },
-						fields: [],
-						limit: shownBookings.size,
-						customer: { fields: ['name'] },
-						service: { fields: ['name'] }
-					}
+			: ctx.query.bookings({
+					name: 'default',
+					where: { id: { in: [...shownBookings] } },
+					limit: shownBookings.size
 				})
 	);
 	const forWhom = $derived(
 		new globalThis.Map(
-			(bookings?.current?.bookings.rows ?? []).map((b) => [
+			(bookings?.current?.rows ?? []).map((b) => [
 				b.id,
 				`${b.customer?.name ?? '—'} · ${b.service?.name ?? '—'}`
 			])
@@ -155,14 +149,10 @@
 		]
 	});
 	const live = $derived(
-		ctx.query({
-			appointments: {
-				where: underWay,
-				fields: ['number', 'slot', 'status', 'address', 'location', 'attention'],
-				limit: 500,
-				provider: { fields: ['name', 'last_location'] },
-				booking: { fields: [], customer: { fields: ['name'] } }
-			}
+		ctx.query.appointments({
+			name: 'live',
+			where: underWay,
+			limit: 500
 		})
 	);
 
@@ -178,7 +168,7 @@
 		focus !== null && focus.id === (focus.kind === 'appointment' ? id : provider);
 
 	const stops = $derived(
-		(live.current?.appointments.rows ?? [])
+		(live.current?.rows ?? [])
 			.filter((a) => focus === null || focusedOn(a.id, a.provider?.id ?? null))
 			.sort((a, b) => epochMs(a.slot.start) - epochMs(b.slot.start))
 	);
@@ -233,11 +223,15 @@
 		status: { eq: 'scheduled' as const },
 		shift_check: { eq: 'asked' as const }
 	};
-	const attentionRead = ctx.query({
-		appointments: { where: attention, aggregate: { count: true } }
+	const attentionRead = ctx.query.appointments({
+		name: 'default',
+		where: attention,
+		aggregate: { count: true }
 	});
-	const unansweredRead = ctx.query({
-		appointments: { where: unanswered, aggregate: { count: true } }
+	const unansweredRead = ctx.query.appointments({
+		name: 'default',
+		where: unanswered,
+		aggregate: { count: true }
 	});
 	const counted = (count: number | undefined) =>
 		count === undefined || count === 0 ? {} : { count };
@@ -508,14 +502,14 @@
 				title: t('app.schedule.needs_attention'),
 				icon: 'lucide:siren',
 				body: attentionList,
-				...counted(attentionRead.current?.appointments.count)
+				...counted(attentionRead.current?.count)
 			},
 			{
 				name: 'shifts',
 				title: t('app.schedule.open_shift_checks'),
 				icon: 'lucide:user-check',
 				body: shiftList,
-				...counted(unansweredRead.current?.appointments.count)
+				...counted(unansweredRead.current?.count)
 			}
 		]}
 	/>

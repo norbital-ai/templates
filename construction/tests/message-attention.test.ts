@@ -39,37 +39,26 @@ it.effect('a voice note heard on a retry is routed and extracted for its project
 			bytes: new Uint8Array([1, 2, 3])
 		});
 		if (recording.kind !== 'committed') throw new Error('Recording upload failed');
-		const setup = yield* admin.act({
-			'projects.create': [
+		const setup = yield* admin.transaction([
+			admin.create.projects([
 				{ project_name: 'Synthetic Annex', project_number: 'SVN-01' },
 				{ project_name: 'Synthetic Block', project_number: 'SVN-02' }
-			],
-			'project_messages.create': [
+			]),
+			admin.create.project_messages([
 				{ subject: 'Voice note', recording: recording.output, transcription: 'pending' }
-			]
-		});
+			])
+		]);
 		if (setup.kind !== 'committed') throw new Error('Setup failed');
 		const block = recordOf(setup.records, 'projects', 1).id;
 		const message = committed(setup).of('project_messages').id;
 		const read = (where: Where<'project_messages'>) =>
-			admin
-				.query({
-					project_messages: {
-						where,
-						fields: [
-							'revision',
-							'detail',
-							'recording',
-							'transcription',
-							'transcription_error',
-							'classification',
-							'extraction_status',
-							'project_id'
-						],
-						limit: 1
-					}
+			admin.query
+				.project_messages({
+					name: 'row',
+					where,
+					limit: 1
 				})
-				.pipe(Effect.map(({ project_messages }) => project_messages.rows[0]));
+				.pipe(Effect.map((project_messages) => project_messages.rows[0]));
 		const waiting = read(needsAttention);
 
 		yield* t.run_due();
@@ -86,7 +75,7 @@ it.effect('a voice note heard on a retry is routed and extracted for its project
 		reachable = true;
 		const again = refile(unheard);
 		if (again === null) throw new Error('The unheard voice note cannot be retried');
-		yield* admin.act({ 'project_messages.update': [{ target: unheard, set: again }] });
+		yield* admin.update.project_messages([{ target: unheard, set: again }]);
 		yield* t.run_due();
 		// heard, routed to the project it names, and handed on to extract that project's updates
 		expect(yield* waiting).toBeUndefined();
@@ -112,9 +101,7 @@ it.effect('a voice note heard on a retry is routed and extracted for its project
 		expect(failed).toMatchObject({ id: message, extraction_status: 'failed' });
 		expect(refile(failed)).toEqual({ classification: 'useful', extraction_status: 'pending' });
 		// a person who wants none of it ignores it
-		yield* admin.act({
-			'project_messages.update': [{ target: failed, set: { classification: 'ignored' } }]
-		});
+		yield* admin.update.project_messages([{ target: failed, set: { classification: 'ignored' } }]);
 		expect(yield* waiting).toBeUndefined();
 	}).pipe(Effect.scoped)
 );
@@ -125,13 +112,13 @@ it.effect(
 		Effect.gen(function* () {
 			const t = yield* acquireWorkspace({ root, now: '2026-06-15T06:00:00.000Z' });
 			const admin = yield* t.as(t.admin);
-			const account = yield* admin.act({
-				'sys_integration.create': [{ integration: 'whatsapp', name: 'Site line', owner: null }]
-			});
+			const account = yield* admin.create.sys_integration([
+				{ integration: 'whatsapp', name: 'Site line', owner: null }
+			]);
 			const line = committed(account).of('sys_integration');
-			const setup = yield* admin.act({
-				'projects.create': [{ project_name: 'Synthetic Block', project_number: 'SVN-02' }],
-				'project_messages.create': [
+			const setup = yield* admin.transaction([
+				admin.create.projects([{ project_name: 'Synthetic Block', project_number: 'SVN-02' }]),
+				admin.create.project_messages([
 					{
 						subject: 'SVN-02 lunch order',
 						handle: '6590001111@s.whatsapp.net',
@@ -140,38 +127,30 @@ it.effect(
 						classified_by: 'model',
 						extraction_status: 'none'
 					}
-				]
-			});
+				])
+			]);
 			if (setup.kind !== 'committed') throw new Error('Setup failed');
-			yield* admin.act({
-				'project_messages.update': [
-					{
-						target: committed(setup).of('project_messages'),
-						set: { classification: 'ignored' }
-					}
-				]
-			});
-			const classification = admin
-				.query({
-					project_messages: { fields: ['classification'], limit: 1 }
-				})
-				.pipe(Effect.map(({ project_messages }) => project_messages.rows[0]?.classification));
+			yield* admin.update.project_messages([
+				{
+					target: committed(setup).of('project_messages'),
+					set: { classification: 'ignored' }
+				}
+			]);
+			const classification = admin.query
+				.project_messages({ name: 'row', limit: 1 })
+				.pipe(Effect.map((project_messages) => project_messages.rows[0]?.classification));
 			expect(yield* classification).toBe('ignored');
 
-			yield* admin.act({
-				'sys_integration.update': [
-					{
-						target: line,
-						set: { classifier: { enabled: true, guidance: 'Keep every site message.' } }
-					}
-				]
-			});
+			yield* admin.update.sys_integration([
+				{
+					target: line,
+					set: { classifier: { enabled: true, guidance: 'Keep every site message.' } }
+				}
+			]);
 			yield* t.run_due();
 			expect(yield* classification).toBe('ignored');
 
-			yield* admin.act({
-				'contacts.create': [{ full_name: 'Synthetic Foreman', phone: '+65 9000 1111' }]
-			});
+			yield* admin.create.contacts([{ full_name: 'Synthetic Foreman', phone: '+65 9000 1111' }]);
 			yield* t.run_due();
 			expect(yield* classification).toBe('ignored');
 		}).pipe(Effect.scoped)

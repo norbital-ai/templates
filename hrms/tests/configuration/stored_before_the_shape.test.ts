@@ -22,7 +22,6 @@ import {
 	pack,
 	packTerms,
 	ruleFixture,
-	storedQuery,
 	uuid,
 	workspace
 } from '../kit.ts';
@@ -109,11 +108,9 @@ const refused = <A, E>(write: Effect.Effect<A, E>) => Effect.flip(write).pipe(Ef
 /** A change of a law from a day: an ordinary edit. */
 const edit = (t: Kit, code: string, on: string, law: JsonObject) =>
 	Effect.flatMap(t.as(t.admin), (admin) =>
-		admin.act({
-			'jurisdiction_change.create': [
-				{ jurisdiction_code: code, effective_from: PlainDate.unsafe(on), law }
-			]
-		})
+		admin.create.jurisdiction_change([
+			{ jurisdiction_code: code, effective_from: PlainDate.unsafe(on), law }
+		])
 	);
 const LIMIT = (limit: number) => ({
 	claim_catalog: { MEDICAL_CLAIM: { lookup: { annual_limit: limit } } }
@@ -144,20 +141,20 @@ it.live(
 			assert.match(theirs, /leave_catalog: MEDICAL_LEAVE\.no_such_field is no part of a law\./);
 			assert.doesNotMatch(theirs, /NPL|notes/);
 			// one edit corrects them where they were written
-			const { jurisdiction_change } = yield* storedQuery(t, {
-				jurisdiction_change: { where: { jurisdiction_code: { eq: 'ZZ' } }, limit: 100 }
+			const jurisdiction_change = yield* t.stored_query.jurisdiction_change({
+				name: 'row',
+				where: { jurisdiction_code: { eq: 'ZZ' } },
+				limit: 100
 			});
 			const [first, later] = jurisdiction_change.rows.toSorted((a, b) =>
 				a.effective_from.localeCompare(b.effective_from)
 			);
 			const law = clean.jurisdiction_change?.[0]?.law;
 			assert.ok(first !== undefined && later !== undefined && isJsonObject(law));
-			yield* admin.act({
-				'jurisdiction_change.update': [
-					{ target: first, set: { law } },
-					{ target: later, set: { law: LATER } }
-				]
-			});
+			yield* admin.update.jurisdiction_change([
+				{ target: first, set: { law } },
+				{ target: later, set: { law: LATER } }
+			]);
 			// and a stray is taken away from a day on by a change that names it as gone
 			yield* edit(t, 'ZY', '2026-05-01', {
 				leave_catalog: { MEDICAL_LEAVE: { no_such_field: null } }
@@ -202,25 +199,20 @@ it.live(
 			const admin = yield* t.as(t.admin);
 			const told = Effect.fnUntraced(function* (parameters: JsonObject) {
 				const target = yield* current(
-					t,
-					'statutory_parameters',
+					t.stored_query.statutory_parameters,
 					idOf('statutory_parameters', PARAMETERS)
 				);
-				return yield* admin.act({
-					'statutory_parameters.update': [{ target, set: { parameters } }]
-				});
+				return yield* admin.update.statutory_parameters([{ target, set: { parameters } }]);
 			});
 			// B25: what a write tells the law is what the law declares, a value written past the form included
 			const dated = (parameters: JsonObject) =>
-				admin.act({
-					'statutory_parameters.create': [
-						{
-							employment_id: idOf('employment', EMPLOYMENT),
-							effective_from: PlainDate.make('2026-09-01'),
-							parameters
-						}
-					]
-				});
+				admin.create.statutory_parameters([
+					{
+						employment_id: idOf('employment', EMPLOYMENT),
+						effective_from: PlainDate.make('2026-09-01'),
+						parameters
+					}
+				]);
 			for (const [parameters, why] of [
 				[{ marital_status: 'UNMARRIED' }, /marital_status must be one of SINGLE, MARRIED/],
 				[{ hat_size: 7 }, /hat_size is not declared by the law/],
@@ -268,12 +260,14 @@ it.live(
 			yield* told({ residency_status: 'CITIZEN', marital_status: 'MARRIED' });
 
 			const filed = Effect.fnUntraced(function* (set: JsonObject) {
-				const { entity_change } = yield* storedQuery(t, {
-					entity_change: { where: { entity_id: { eq: ENTITY } }, limit: 10 }
+				const entity_change = yield* t.stored_query.entity_change({
+					name: 'row',
+					where: { entity_id: { eq: ENTITY } },
+					limit: 10
 				});
 				const [target] = entity_change.rows;
 				assert.ok(target !== undefined);
-				return yield* admin.act({ 'entity_change.update': [{ target, set }] });
+				return yield* admin.update.entity_change([{ target, set }]);
 			});
 			// the company's own: a method and a declared parameter are written beside the one the law does not name
 			yield* filed({ pay_methods: { overtime_hour_basis: 'CONTRACT_WEEKLY' } });

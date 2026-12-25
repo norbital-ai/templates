@@ -3,13 +3,14 @@
 import { PlainDate } from '@norbital-ai/fuselage';
 import { expect, it } from '@effect/vitest';
 import { Effect, Result } from 'effect';
+import type { Caller } from '@norbital-ai/fuselage-cli/test';
 import {
 	DEFAULT_HIDDEN_WHEN,
 	DEFAULT_NEW_WHEN,
 	listedProducts,
 	monthsBetween,
 	NEVER,
-	productListRead,
+	productListReads,
 	productMarks,
 	productRuleFault,
 	productRulesOf
@@ -17,6 +18,9 @@ import {
 import { draft, PRODUCT, SETTINGS, workspace } from './kit.js';
 import { fixtureId } from './test-runtime.js';
 
+/** The products as whoever writes orders reads them. */
+const productsOf = (as: Pick<Caller, 'query'>) =>
+	Effect.all(productListReads(as), { concurrency: 'unbounded' });
 const day = PlainDate.make;
 const TODAY = day('2026-12-24');
 const defaults = { hidden_when: DEFAULT_HIDDEN_WHEN, new_when: DEFAULT_NEW_WHEN };
@@ -138,9 +142,7 @@ it.live(
 			yield* draft(t, 'sales', undefined, '2026-12-01');
 			// the months come from the orders the reader may read: here everybody reads every order, as the teams do
 			for (const policy of ['sales', 'procurement', 'manager'] as const) {
-				const answer = yield* (yield* t.as(t.member([policy, 'all_orders']))).query(
-					productListRead
-				);
+				const answer = yield* productsOf(yield* t.as(t.member([policy, 'all_orders'])));
 				expect(productRulesOf(answer)).toEqual(defaults);
 				const mine = listedProducts(answer, TODAY).find(({ id }) => id === PRODUCT);
 				// the order just drafted is a sale of this month
@@ -152,21 +154,20 @@ it.live(
 			const configurator = yield* t.as(t.member(['configuration']));
 			const set = (product_hidden_when: string) =>
 				Effect.gen(function* () {
-					return yield* configurator.act({
-						'commercial_settings.update': [
-							{
-								target: yield* t.target('commercial_settings', SETTINGS),
-								set: { product_hidden_when }
-							}
-						]
-					});
+					return yield* configurator.update.commercial_settings([
+						{
+							target: yield* t.target('commercial_settings', SETTINGS),
+							set: { product_hidden_when }
+						}
+					]);
 				});
 			expect(yield* Effect.flip(set('months_since_last_sael > 6'))).toMatchObject({
 				_tag: 'ActRefused'
 			});
 			yield* set('months_since_last_order >= 6');
-			expect(
-				productRulesOf(yield* (yield* t.as(t.member(['sales']))).query(productListRead))
-			).toEqual({ ...defaults, hidden_when: 'months_since_last_order >= 6' });
+			expect(productRulesOf(yield* productsOf(yield* t.as(t.member(['sales']))))).toEqual({
+				...defaults,
+				hidden_when: 'months_since_last_order >= 6'
+			});
 		})
 );

@@ -69,12 +69,10 @@ const signersBelong = Effect.fnUntraced(function* (
 	ctx: WriteCtx<'projects'>
 ) {
 	if (signers.length === 0) return;
-	const contacts = (yield* ctx.query({
-		contacts: {
-			where: { id: { in: [...new Set(signers.map((s) => s.signatory))] } },
-			fields: ['company_id']
-		}
-	})).contacts;
+	const contacts = yield* ctx.query.contacts({
+		name: 'card',
+		where: { id: { in: [...new Set(signers.map((s) => s.signatory))] } }
+	});
 	const wrong = signers.find(
 		(s) => contacts.rows.find((row) => row.id === s.signatory)?.company_id !== s.customer
 	);
@@ -122,12 +120,29 @@ export default model('projects', {
 		}
 	},
 	indexes: { find: { text: ['name', 'company_id'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			company_id: { fields: ['name', 'uen'] },
 			lead_contact_id: { fields: ['full_name'] },
 			signatory: { fields: ['full_name'] }
+		},
+		// a job as messages and appointments are filed to it: without its scope of work
+		card: { fields: ['name', 'company_id', 'capture_rules', 'status'] },
+		// the scope of work an extraction starts from: an edit elsewhere on the job never undoes a run
+		scope: {
+			fields: [
+				'name',
+				'overview',
+				'definitions',
+				'implementation_scope',
+				'data_migration',
+				'milestones',
+				'uat_tests',
+				'fees',
+				'decisions',
+				'manual_fields'
+			]
 		}
 	},
 	create: {

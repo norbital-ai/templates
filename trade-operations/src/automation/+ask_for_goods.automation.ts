@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { automation, msg } from '@norbital-ai/fuselage';
 import { regionKeyOf, regionLabelOf } from '../lib/quantities.js';
 
@@ -25,22 +26,28 @@ export default automation({
 				? ctx.trigger.actor.id
 				: null;
 		if (asker === null) return { notified: false };
-		const { order_lines, warehouses, products, sys_user } = yield* ctx.query({
-			order_lines: {
-				where: {
-					product: { eq: input.product },
-					reserved: { gt: '0' },
-					order: { is: { direction: { eq: 'sales' }, active: { eq: true } } }
-				},
-				fields: ['product'],
-				order: { fields: ['owner', 'warehouse', 'estimated_delivery_date'] },
-				group: { fields: ['estimated_delivery_date'] },
-				limit: 10_000
+		const { order_lines, warehouses, products, sys_user } = yield* Effect.all(
+			{
+				order_lines: ctx.query.order_lines({
+					name: 'default',
+					where: {
+						product: { eq: input.product },
+						reserved: { gt: '0' },
+						order: { is: { direction: { eq: 'sales' }, active: { eq: true } } }
+					},
+					limit: 10_000,
+					omit: ['product']
+				}),
+				warehouses: ctx.query.warehouses({ name: 'row', limit: 10_000 }),
+				products: ctx.query.products({
+					name: 'row',
+					where: { id: { eq: input.product } },
+					limit: 1
+				}),
+				sys_user: ctx.query.sys_user({ name: 'default', where: { id: { eq: asker } }, limit: 1 })
 			},
-			warehouses: { fields: ['name', 'group_code', 'group_name'], limit: 10_000 },
-			products: { where: { id: { eq: input.product } }, fields: ['name'], limit: 1 },
-			sys_user: { where: { id: { eq: asker } }, fields: ['name', 'email'], limit: 1 }
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const regionOf = new Map(
 			warehouses.rows.map((warehouse) => [warehouse.id, regionKeyOf(warehouse)])
 		);

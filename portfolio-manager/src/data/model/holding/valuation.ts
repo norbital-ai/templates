@@ -96,9 +96,7 @@ export function* withTotals<S extends Figures>(
 ) {
 	if (changes.every(({ set }) => FIGURES.every((key) => set[key] === undefined)))
 		return changes.map(({ set }) => set);
-	const { portfolio_settings } = yield* ctx.query({
-		portfolio_settings: { fields: ['base_currency'], limit: 1 }
-	});
+	const portfolio_settings = yield* ctx.query.portfolio_settings({ name: 'default', limit: 1 });
 	const base = portfolio_settings.rows[0]?.base_currency ?? 'USD';
 	const worked = changes.map((change) => totals(change, base));
 	const row = worked.indexOf(null);

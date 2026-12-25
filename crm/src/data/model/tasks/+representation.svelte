@@ -36,8 +36,7 @@
 			variant="outline"
 			disabled={act.pending}
 			onclick={() => {
-				if (record !== null)
-					act.run(ctx.act({ 'tasks.update': [{ target: record, set: { status } }] }));
+				if (record !== null) act.run(ctx.update.tasks([{ target: record, set: { status } }]));
 			}}
 		>
 			{ctx.t(label)}

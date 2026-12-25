@@ -32,8 +32,10 @@ The checks made on a document's values: rules, lookups, and questions the reader
 	const t = ctx.t;
 	const prefix = $props.id();
 
-	const tables = ctx.query({
-		lookup_tables: { fields: ['key', 'name'], order_by: { name: 'asc' }, limit: 500 }
+	const tables = ctx.query.lookup_tables({
+		name: 'default',
+		order_by: { name: 'asc' },
+		limit: 500
 	});
 	const paths = $derived(valuePaths(sections));
 	const values = $derived(
@@ -44,7 +46,7 @@ The checks made on a document's values: rules, lookups, and questions the reader
 		}))
 	);
 	const named = $derived(
-		(tables.current?.lookup_tables.rows ?? []).map((table) => ({
+		(tables.current?.rows ?? []).map((table) => ({
 			value: table.key,
 			label: table.name
 		}))

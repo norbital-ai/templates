@@ -31,7 +31,6 @@ import {
 	syncAll,
 	uuid,
 	workspace,
-	storedQuery,
 	stintOf,
 	ledgerWhole,
 	packTerms,
@@ -67,33 +66,31 @@ const ended = (
 	Effect.gen(function* () {
 		const { to, ...answers } = set;
 		const held = yield* stintOf(t, EMPLOYMENT);
-		yield* (yield* t.as(t.admin)).act({
-			'employment.update': [
-				{
-					target: held,
-					set: {
-						...(to === undefined
-							? {}
-							: {
-									effective_range: {
-										from: PlainDate.make('2025-01-01'),
-										to: to === null ? null : PlainDate.unsafe(to)
-									}
-								}),
-						...(to === null
-							? {}
-							: {
-									ending: {
-										...RESIGNED,
-										reason: 'Resignation',
-										...(held.ending?.kind === 'exit' ? held.ending : {}),
-										...answers
-									}
-								})
-					}
+		yield* (yield* t.as(t.admin)).update.employment([
+			{
+				target: held,
+				set: {
+					...(to === undefined
+						? {}
+						: {
+								effective_range: {
+									from: PlainDate.make('2025-01-01'),
+									to: to === null ? null : PlainDate.unsafe(to)
+								}
+							}),
+					...(to === null
+						? {}
+						: {
+								ending: {
+									...RESIGNED,
+									reason: 'Resignation',
+									...(held.ending?.kind === 'exit' ? held.ending : {}),
+									...answers
+								}
+							})
 				}
-			]
-		});
+			}
+		]);
 		yield* t.run_due();
 	});
 /** The same person hired again by the same company from a day on; with a last day, gone again by an exit on it. */
@@ -101,31 +98,29 @@ const hiredAgain = (t: Kit, from: string, to: string | null = null, amount = 312
 	Effect.gen(function* () {
 		const { employee_id, entity_id, employee_number } = yield* stintOf(t, EMPLOYMENT);
 		const effective_from = PlainDate.unsafe(from);
-		yield* (yield* t.as(t.admin)).act({
-			'employment.create': [
-				{
-					employee_id,
-					entity_id,
-					employee_number,
-					effective_range: { from: effective_from, to: to === null ? null : PlainDate.unsafe(to) },
-					...(to === null ? {} : { ending: { ...RESIGNED, reason: 'Resignation' } }),
-					terms: [
-						{
-							effective_from,
-							engagement: 'EMPLOYEE',
-							pay_group_id: idOf('pay_group', PAY_GROUP),
-							...agreedTerms(amount, 'MANUAL_LABOUR')
-						}
-					],
-					parameters: [
-						{
-							effective_from,
-							parameters: { residency_status: 'CITIZEN', marital_status: 'SINGLE' }
-						}
-					]
-				}
-			]
-		});
+		yield* (yield* t.as(t.admin)).create.employment([
+			{
+				employee_id,
+				entity_id,
+				employee_number,
+				effective_range: { from: effective_from, to: to === null ? null : PlainDate.unsafe(to) },
+				...(to === null ? {} : { ending: { ...RESIGNED, reason: 'Resignation' } }),
+				terms: [
+					{
+						effective_from,
+						engagement: 'EMPLOYEE',
+						pay_group_id: idOf('pay_group', PAY_GROUP),
+						...agreedTerms(amount, 'MANUAL_LABOUR')
+					}
+				],
+				parameters: [
+					{
+						effective_from,
+						parameters: { residency_status: 'CITIZEN', marital_status: 'SINGLE' }
+					}
+				]
+			}
+		]);
 		yield* t.run_due();
 	});
 /** The leave line a payslip carries of its own, signed, and what it posts as days. */
@@ -141,7 +136,13 @@ const settled = (t: Kit, period: string) =>
 		}))
 	);
 const nothingKeyed = (t: Kit) =>
-	storedQuery(t, { leave_catalog_entry: { limit: 10 }, approval_request: { limit: 10 } }).pipe(
+	Effect.all(
+		{
+			leave_catalog_entry: t.stored_query.leave_catalog_entry({ name: 'row', limit: 10 }),
+			approval_request: t.stored_query.approval_request({ name: 'default', limit: 10 })
+		},
+		{ concurrency: 'unbounded' }
+	).pipe(
 		Effect.map((found) =>
 			assert.deepEqual(
 				[found.leave_catalog_entry.rows, found.approval_request.rows],
@@ -211,21 +212,19 @@ describe('the leave an exit settles', () => {
 				const t = yield* TestWorkspace;
 				yield* syncAll(t);
 				// HR's hand: what the year gave is cut until one day more was taken than earned
-				yield* (yield* t.as(t.member(['hr_controller']))).act({
-					'ledger_entry.create': [
-						{
-							balance_id: BALANCE,
-							operation: 'DEDUCT',
-							account: 'leave',
-							code: LEAVE,
-							measure: 'entitled',
-							amount: String((yield* left(t)) + 1),
-							unit: 'DAY',
-							effective_on: PlainDate.make('2026-10-02'),
-							note: 'earned to the last day'
-						}
-					]
-				});
+				yield* (yield* t.as(t.member(['hr_controller']))).create.ledger_entry([
+					{
+						balance_id: BALANCE,
+						operation: 'DEDUCT',
+						account: 'leave',
+						code: LEAVE,
+						measure: 'entitled',
+						amount: String((yield* left(t)) + 1),
+						unit: 'DAY',
+						effective_on: PlainDate.make('2026-10-02'),
+						note: 'earned to the last day'
+					}
+				]);
 				assert.equal(yield* left(t), -1);
 				yield* ended(t, { to: '2026-10-31', encash_leave: false });
 				// the last day earns less of the year still
@@ -263,7 +262,7 @@ describe('the leave an exit settles', () => {
 					// the payslip ends at zero and one task names what they owe
 					yield* ended(t, { encash_leave: false });
 					yield* offCycle;
-					const { obligation } = yield* storedQuery(t, { obligation: { limit: 500 } });
+					const obligation = yield* t.stored_query.obligation({ name: 'row', limit: 500 });
 					assert.equal(
 						obligation.rows.filter((row) => row.occurrence_key.startsWith('recovery:')).length,
 						1
@@ -351,21 +350,19 @@ describe('the leave an exit settles', () => {
 					assert.ok(earned > 0);
 					yield* hiredAgain(t, '2026-10-12', '2026-10-25', 6240);
 					// a fortnight earns nothing: HR gives the second stint a day by hand
-					yield* (yield* t.as(t.member(['hr_controller']))).act({
-						'ledger_entry.create': [
-							{
-								balance_id: BALANCE,
-								operation: 'ADD',
-								account: 'leave',
-								code: LEAVE,
-								measure: 'entitled',
-								amount: '1',
-								unit: 'DAY',
-								effective_on: PlainDate.make('2026-10-20'),
-								note: 'agreed on hiring'
-							}
-						]
-					});
+					yield* (yield* t.as(t.member(['hr_controller']))).create.ledger_entry([
+						{
+							balance_id: BALANCE,
+							operation: 'ADD',
+							account: 'leave',
+							code: LEAVE,
+							measure: 'entitled',
+							amount: '1',
+							unit: 'DAY',
+							effective_on: PlainDate.make('2026-10-20'),
+							note: 'agreed on hiring'
+						}
+					]);
 					assert.deepEqual(yield* windows, [
 						['MY.S.2026-01-01', earned],
 						['MY.S.2026-10-12', 1]
@@ -385,8 +382,10 @@ describe('the leave an exit settles', () => {
 						['MY.S.2026-10-12', 0]
 					]);
 					yield* run(t, '2026-11');
-					const { payslip } = yield* storedQuery(t, {
-						payslip: { where: { payroll_run_id: { is: { period: { eq: '2026-11' } } } }, limit: 10 }
+					const payslip = yield* t.stored_query.payslip({
+						name: 'facts',
+						where: { payroll_run_id: { is: { period: { eq: '2026-11' } } } },
+						limit: 10
 					});
 					assert.deepEqual(payslip.rows, []);
 				}),
@@ -414,11 +413,10 @@ describe('the leave an exit settles', () => {
 						// a rehire is a new employment: the first stint's exit is as HR recorded it
 						assert.deepEqual((yield* stintOf(t, EMPLOYMENT)).ending, stint.ending);
 						yield* run(t, '2026-11');
-						const { payslip } = yield* storedQuery(t, {
-							payslip: {
-								where: { payroll_run_id: { is: { period: { eq: '2026-11' } } } },
-								limit: 10
-							}
+						const payslip = yield* t.stored_query.payslip({
+							name: 'facts',
+							where: { payroll_run_id: { is: { period: { eq: '2026-11' } } } },
+							limit: 10
 						});
 						// November pays the new stint where it has begun, and nobody anything for October
 						assert.equal(payslip.rows.length, again === '2026-11-01' ? 1 : 0);

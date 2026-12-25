@@ -104,13 +104,12 @@ const ApolloConfiguration = Schema.Struct({
 export const COHORT_MEMBERS = 2_000;
 
 export const apolloAccount = Effect.fnUntraced(function* (ctx: Pick<AutomationCtx, 'query'>) {
-	const accounts = (yield* ctx.query({
-		sys_integration: {
-			where: { integration: { eq: 'apollo' }, active: { eq: true } },
-			fields: ['integration', 'configuration'],
-			limit: 2
-		}
-	})).sys_integration.rows;
+	const accounts = (yield* ctx.query.sys_integration({
+		name: 'default',
+		where: { integration: { eq: 'apollo' }, active: { eq: true } },
+		limit: 2,
+		omit: ['name', 'owner', 'import_start', 'listen', 'classifier', 'status']
+	})).rows;
 	const [account] = accounts;
 	if (account === undefined || accounts.length > 1) return null;
 	return {

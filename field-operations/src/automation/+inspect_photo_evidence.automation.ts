@@ -12,14 +12,12 @@ export default automation({
 	concurrency: { max: 1 },
 	run: function* (_input, ctx) {
 		const { inspected, failures, settled } = yield* inspectPendingPhotos(ctx);
-		const { job_assignments: waiting } = settled.length
-			? yield* ctx.query({
-					job_assignments: {
-						where: { id: { in: settled }, suspicion_checked_at: { is_null: true } },
-						fields: ['id']
-					}
+		const waiting = settled.length
+			? yield* ctx.query.job_assignments({
+					name: 'row',
+					where: { id: { in: settled }, suspicion_checked_at: { is_null: true } }
 				})
-			: { job_assignments: { rows: [] } };
+			: { rows: [] };
 		if (waiting.rows.length > 0)
 			yield* ctx.schedule('review_job_assignment_suspicion', {
 				ids: waiting.rows.map((job) => job.id)

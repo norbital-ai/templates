@@ -60,18 +60,17 @@
 	const duties = $derived(filingDuties(law, occurrence));
 	const write = $derived(canManageHr(ctx) && taskState !== 'WAIVED');
 	const versions = $derived(
-		ctx.query({
-			tax_filing: {
-				where: {
-					or: [{ entity_id: { eq: entity } }, { partner_id: { eq: entity } }],
-					year: { eq: year }
-				},
-				limit: 1000
-			}
+		ctx.query.tax_filing({
+			name: 'default',
+			where: {
+				or: [{ entity_id: { eq: entity } }, { partner_id: { eq: entity } }],
+				year: { eq: year }
+			},
+			limit: 1000
 		})
 	);
 	const history = $derived(
-		(versions.current?.tax_filing.rows ?? []).toSorted((a, b) => b.version - a.version)
+		(versions.current?.rows ?? []).toSorted((a, b) => b.version - a.version)
 	);
 	const current = $derived(history[0]);
 	type Filed = NonNullable<typeof current>;
@@ -81,16 +80,14 @@
 	const beside = $derived(
 		partner === null
 			? null
-			: ctx.query({
-					obligation: {
-						where: { ...filingsOf(year), entity_id: { eq: partner } },
-						fields: ['revision', 'tax_figures', 'tax_inputs'],
-						order_by: { occurrence_key: 'asc' },
-						limit: 1
-					}
+			: ctx.query.obligation({
+					name: 'row',
+					where: { ...filingsOf(year), entity_id: { eq: partner } },
+					order_by: { occurrence_key: 'asc' },
+					limit: 1
 				})
 	);
-	const theirs = $derived(beside?.current?.obligation.rows[0] ?? null);
+	const theirs = $derived(beside?.current?.rows[0] ?? null);
 	const sheet = $derived(own === null ? null : laidOut(own, details ?? {}, theirs));
 	const people = $derived(sheet?.review.tax.people ?? []);
 	const eligible = $derived(people.filter((p) => included(law.code, p)));
@@ -162,27 +159,25 @@
 						return p.origin !== company || answers === undefined ? [] : [[p.id, answers]];
 					})
 				);
-			const outcome = yield* ctx.act({
-				'obligation.update': [
-					{
-						target: { id: task, revision },
-						set: {
-							tax_inputs: {
-								...from(entity),
-								...(given.company === undefined ? {} : { company: given.company })
-							}
+			const outcome = yield* ctx.update.obligation([
+				{
+					target: { id: task, revision },
+					set: {
+						tax_inputs: {
+							...from(entity),
+							...(given.company === undefined ? {} : { company: given.company })
 						}
-					},
-					...(theirs === null || partner === null
-						? []
-						: [
-								{
-									target: { id: theirs.id, revision: theirs.revision },
-									set: { tax_inputs: from(partner) }
-								}
-							])
-				]
-			});
+					}
+				},
+				...(theirs === null || partner === null
+					? []
+					: [
+							{
+								target: { id: theirs.id, revision: theirs.revision },
+								set: { tax_inputs: from(partner) }
+							}
+						])
+			]);
 			return outcome.kind === 'committed' ? '' : ctx.t('offboarding.pending');
 		});
 	const archive = (s: Sheet, print: string) =>
@@ -195,19 +190,17 @@
 				type: 'application/zip'
 			});
 			const kept = yield* ctx.upload(file, 'tax_filing.archive');
-			const outcome = yield* ctx.act({
-				'tax_filing.create': [
-					{
-						entity_id: entity,
-						partner_id: partner,
-						obligation_id: task,
-						year,
-						version,
-						fingerprint: print,
-						archive: kept
-					}
-				]
-			});
+			const outcome = yield* ctx.create.tax_filing([
+				{
+					entity_id: entity,
+					partner_id: partner,
+					obligation_id: task,
+					year,
+					version,
+					fingerprint: print,
+					archive: kept
+				}
+			]);
 			if (outcome.kind !== 'committed') return ctx.t('offboarding.pending');
 			download_blob(bytes, { name: file.name, mime: file.type });
 			held = { kind: 'reviewing' };
@@ -260,7 +253,7 @@
 					),
 				{ concurrency: 3 }
 			);
-			const outcome = yield* ctx.act({ 'tax_certificate.create': rows });
+			const outcome = yield* ctx.create.tax_certificate(rows);
 			if (outcome.kind !== 'committed') return ctx.t('offboarding.pending');
 			held = { kind: 'reviewing' };
 			return ctx.t('annual.issued');
@@ -284,18 +277,16 @@
 			)
 				return '';
 			const proof = yield* ctx.upload(entry.receipt, 'tax_filing.receipt');
-			const outcome = yield* ctx.act({
-				'tax_filing.update': [
-					{
-						target: { id: version.id, revision: version.revision },
-						set: {
-							receipt: proof,
-							reference: entry.reference.trim(),
-							filed_on: PlainDate.unsafe(entry.filed)
-						}
+			const outcome = yield* ctx.update.tax_filing([
+				{
+					target: { id: version.id, revision: version.revision },
+					set: {
+						receipt: proof,
+						reference: entry.reference.trim(),
+						filed_on: PlainDate.unsafe(entry.filed)
 					}
-				]
-			});
+				}
+			]);
 			if (outcome.kind !== 'committed') return ctx.t('offboarding.pending');
 			held = { kind: 'reviewing' };
 			return ctx.t('annual.recorded');

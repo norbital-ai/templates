@@ -34,14 +34,12 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, ports: scriptedDecision([
 					detail,
 					source_seq: seq
 				});
-				const created = yield* admin.act({
-					'activities.create': [
-						message(1, 'Casey', '6591000001@s.whatsapp.net', 'Can we talk tomorrow?'),
-						message(2, 'Re: website rebuild timeline', 'Dana <dana@two.test>', 'Dates attached.'),
-						message(3, 'Quick question', 'dana@two.test', 'Are you free?'),
-						message(4, 'Another question', 'dana@two.test', 'Still free?')
-					]
-				});
+				const created = yield* admin.create.activities([
+					message(1, 'Casey', '6591000001@s.whatsapp.net', 'Can we talk tomorrow?'),
+					message(2, 'Re: website rebuild timeline', 'Dana <dana@two.test>', 'Dates attached.'),
+					message(3, 'Quick question', 'dana@two.test', 'Are you free?'),
+					message(4, 'Another question', 'dana@two.test', 'Still free?')
+				]);
 				if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
 				const [only, named, unclear, filed] = [0, 1, 2, 3].map(
 					(index) =>
@@ -51,21 +49,19 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, ports: scriptedDecision([
 						).id
 				);
 				expect(
-					(yield* (yield* t.as(sales)).act({
-						'activities.update': [
-							{
-								target: yield* t.target('activities', required(filed)),
-								set: { project_id: payroll }
-							}
-						]
-					})).kind
+					(yield* (yield* t.as(sales)).update.activities([
+						{
+							target: yield* t.target('activities', required(filed)),
+							set: { project_id: payroll }
+						}
+					])).kind
 				).toBe('committed');
 				const firstAttempt = t.clock.now();
 				yield* drainClassification;
 				const row = (id: typeof only) =>
-					admin
-						.query({ activities: { where: { id: { eq: required(id) } }, limit: 1 } })
-						.pipe(Effect.map((answer) => answer.activities.rows[0] ?? null));
+					admin.query
+						.activities({ name: 'row', where: { id: { eq: required(id) } }, limit: 1 })
+						.pipe(Effect.map((answer) => answer.rows[0] ?? null));
 				expect(yield* row(only)).toMatchObject({
 					classification: 'useful',
 					company: single,
@@ -92,9 +88,9 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, ports: scriptedDecision([
 
 				t.clock.advance('1min');
 				const laterAttempt = t.clock.now();
-				const later = yield* admin.act({
-					'activities.create': [message(5, 'Unclear request', 'dana@two.test', 'Can you help?')]
-				});
+				const later = yield* admin.create.activities([
+					message(5, 'Unclear request', 'dana@two.test', 'Can you help?')
+				]);
 				const laterId = committed(later).of('activities').id;
 				yield* drainClassification;
 				expect(yield* row(laterId)).toMatchObject({ classified_at: laterAttempt });
@@ -118,28 +114,26 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, ports: scriptedDecision([
 				const admin = yield* t.as(t.admin);
 				const sales = yield* t.as(yield* member(t, ['sales', 'crm']));
 				const outsider = yield* t.as(yield* member(t, ['crm']));
-				const created = yield* admin.act({
-					'activities.create': [
-						{
-							kind: 'message',
-							classification: 'review',
-							subject: 'Ambiguous WhatsApp note',
-							handle: '6599990001@s.whatsapp.net',
-							detail: 'Which project should this invoice go under?',
-							reason: 'No matching PIC on file.',
-							source_seq: 901
-						},
-						{
-							kind: 'message',
-							classification: 'review',
-							subject: 'Second unfiled WhatsApp note',
-							handle: '6599990001@s.whatsapp.net',
-							detail: 'Following up on the earlier message.',
-							reason: 'No matching PIC on file.',
-							source_seq: 902
-						}
-					]
-				});
+				const created = yield* admin.create.activities([
+					{
+						kind: 'message',
+						classification: 'review',
+						subject: 'Ambiguous WhatsApp note',
+						handle: '6599990001@s.whatsapp.net',
+						detail: 'Which project should this invoice go under?',
+						reason: 'No matching PIC on file.',
+						source_seq: 901
+					},
+					{
+						kind: 'message',
+						classification: 'review',
+						subject: 'Second unfiled WhatsApp note',
+						handle: '6599990001@s.whatsapp.net',
+						detail: 'Following up on the earlier message.',
+						reason: 'No matching PIC on file.',
+						source_seq: 902
+					}
+				]);
 				if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
 				const first = recordAt(
 					created.records.filter((record) => record.model === 'activities'),
@@ -178,12 +172,10 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, ports: scriptedDecision([
 					{ activities: [first, second], company: single, project: portal, contact: casey },
 					Schema.Unknown
 				);
-				const filedRows = (yield* sales.query({
-					activities: {
-						where: { id: { in: [first, second] } },
-						fields: ['classification', 'classified_by', 'company', 'project_id', 'contact_id']
-					}
-				})).activities.rows;
+				const filedRows = (yield* sales.query.activities({
+					name: 'row',
+					where: { id: { in: [first, second] } }
+				})).rows;
 				expect(filedRows).toHaveLength(2);
 				for (const row of filedRows) {
 					expect(row).toMatchObject({

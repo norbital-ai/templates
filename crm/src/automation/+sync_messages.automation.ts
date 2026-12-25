@@ -5,10 +5,13 @@ import {
 	conversationId,
 	jsonField,
 	sentMailHandle,
+	TURN_STATE,
 	voiceNote,
 	wordsOf
 } from '../lib/conversations.js';
 import {
+	BEYOND_SOURCE,
+	DELIVERY,
 	messageImportWhere,
 	newestOf,
 	selectBatch,
@@ -47,13 +50,12 @@ export default automation({
 	retry: { attempts: 5, backoff: '1s' },
 	run: function* (input, ctx) {
 		const batch = Math.min(input.batch ?? BATCH, BATCH);
-		const connections = (yield* ctx.query({
-			sys_integration: {
-				// a member's own accounts and the workspace's (Telegram, Slack and Discord bots are always the workspace's)
-				where: { integration: { in: [...TRANSPORTS] } },
-				fields: ['integration', 'import_start', 'classifier']
-			}
-		})).sys_integration;
+		const connections = yield* ctx.query.sys_integration({
+			name: 'default',
+			// a member's own accounts and the workspace's (Telegram, Slack and Discord bots are always the workspace's)
+			where: { integration: { in: [...TRANSPORTS] } },
+			omit: ['status']
+		});
 		const owned = yield* Effect.filter(connections.rows, (r) =>
 			readClassifier(r.classifier).pipe(Effect.map((cfg) => cfg.enabled))
 		);
@@ -64,38 +66,25 @@ export default automation({
 			...(yield* messageImportWhere(owned, ctx)),
 			deleted_at: { is_null: true }
 		} as const;
-		const fields = [
-			'seq',
-			'integration',
-			'direction',
-			'sender',
-			'sender_name',
-			'source_at',
-			'sent_at',
-			'created_at'
-		] as const;
 		/** The candidates an activity already names (filed past the prefix, or by a run since): not filed again. */
 		const filedOf = Effect.fnUntraced(function* (candidates: readonly Id<'sys_message'>[]) {
 			return new Set(
-				(yield* ctx.query({
-					activities: {
-						where: { source_message: { in: candidates } },
-						fields: ['source_message'],
-						limit: Math.max(candidates.length, 1)
-					}
-				})).activities.rows.map((row) => row.source_message)
+				(yield* ctx.query.activities({
+					name: 'filing',
+					where: { source_message: { in: candidates } },
+					limit: Math.max(candidates.length, 1)
+				})).rows.map((row) => row.source_message?.id ?? null)
 			);
 		});
 		/** The messages just captured, oldest first: the run reads no history (a raced or larger burst queues the backlog scan). */
 		const intake = Effect.fnUntraced(function* (records: readonly Id<'sys_message'>[]) {
-			const fresh = (yield* ctx.query({
-				sys_message: {
-					where: { ...boundary, id: { in: records } },
-					fields,
-					order_by: { seq: 'asc' },
-					limit: Math.max(records.length, 1)
-				}
-			})).sys_message.rows;
+			const fresh = (yield* ctx.query.sys_message({
+				name: 'default',
+				where: { ...boundary, id: { in: records } },
+				order_by: { seq: 'asc' },
+				limit: Math.max(records.length, 1),
+				omit: BEYOND_SOURCE
+			})).rows;
 			const taken = yield* filedOf(fresh.map((row) => row.id));
 			const unfiled = fresh.filter((row) => !taken.has(row.id));
 			return { messages: unfiled.slice(0, batch), more: unfiled.length > batch };
@@ -110,28 +99,42 @@ export default automation({
 			/** Whether every message of the boundary past `from` up to `seq` is filed: as many activities name one as there are. */
 			const filedThrough = Effect.fnUntraced(function* (seq: number) {
 				const span = { gt: from, lte: seq };
-				const counts = yield* ctx.query({
-					sys_message: { where: { ...boundary, seq: span }, aggregate: { count: true } },
-					activities: { where: { ...filed, source_seq: span }, aggregate: { count: true } }
-				});
+				const counts = yield* Effect.all(
+					{
+						sys_message: ctx.query.sys_message({
+							name: 'default',
+							where: { ...boundary, seq: span },
+							aggregate: { count: true }
+						}),
+						activities: ctx.query.activities({
+							name: 'filing',
+							where: { ...filed, source_seq: span },
+							aggregate: { count: true }
+						})
+					},
+					{ concurrency: 'unbounded' }
+				);
 				return counts.sys_message.count === counts.activities.count;
 			});
-			const page = (yield* ctx.query({
-				sys_message: {
-					where: { ...boundary, seq: { gt: from } },
-					fields: ['seq'],
-					order_by: { seq: 'asc' },
-					limit: OLDEST_PAGE
-				}
-			})).sys_message.rows;
+			const page = (yield* ctx.query.sys_message({
+				name: 'default',
+				where: { ...boundary, seq: { gt: from } },
+				order_by: { seq: 'asc' },
+				limit: OLDEST_PAGE,
+				omit: BEYOND_SOURCE
+			})).rows;
 			const last = page.at(-1);
 			if (last === undefined) return { messages: [], more: false, through: from };
 			// a whole page of filed history: every lane reads past the longest filed prefix (by sequence), so it never fills one
 			let low = from;
 			if (page.length === OLDEST_PAGE && (yield* filedThrough(last.seq))) {
-				const newest = (yield* ctx.query({
-					sys_message: { where: boundary, fields: ['seq'], order_by: { seq: 'desc' }, limit: 1 }
-				})).sys_message.rows[0];
+				const newest = (yield* ctx.query.sys_message({
+					name: 'default',
+					where: boundary,
+					order_by: { seq: 'desc' },
+					limit: 1,
+					omit: BEYOND_SOURCE
+				})).rows[0];
 				const top = newest?.seq ?? last.seq;
 				if (yield* filedThrough(top)) return { messages: [], more: false, through: top };
 				let high = top;
@@ -150,48 +153,36 @@ export default automation({
 			});
 			const [oldest, recent] = yield* Effect.all(
 				[
-					ctx
-						.query({
-							sys_message: {
-								where: narrowed({ integration: { in: owned.map((r) => r.id) } }),
-								fields,
-								order_by: { seq: 'asc' },
-								limit: OLDEST_PAGE
-							}
-						})
-						.pipe(Effect.map((answer) => answer.sys_message)),
+					ctx.query.sys_message({
+						name: 'default',
+						where: narrowed({ integration: { in: owned.map((r) => r.id) } }),
+						order_by: { seq: 'asc' },
+						limit: OLDEST_PAGE,
+						omit: BEYOND_SOURCE
+					}),
 					Effect.forEach(
 						[...new Set(owned.map((r) => r.integration))],
 						Effect.fnUntraced(function* (provider) {
 							const integration = {
 								in: owned.filter((r) => r.integration === provider).map((r) => r.id)
 							};
-							// Two differently ordered pages: a read request names a model once.
+							// the newest by the source's own time, and by arrival where it gave none
 							const [dated, undated] = yield* Effect.all(
 								[
-									ctx
-										.query({
-											sys_message: {
-												where: narrowed({ integration, source_at: { is_null: false } }),
-												fields,
-												order_by: [{ source_at: 'desc' }, { seq: 'desc' }],
-												limit: 4
-											}
-										})
-										.pipe(Effect.map((answer) => answer.sys_message)),
-									ctx
-										.query({
-											sys_message: {
-												where: narrowed({
-													integration,
-													source_at: { is_null: true }
-												}),
-												fields,
-												order_by: [{ created_at: 'desc' }, { seq: 'desc' }],
-												limit: 4
-											}
-										})
-										.pipe(Effect.map((answer) => answer.sys_message))
+									ctx.query.sys_message({
+										name: 'default',
+										where: narrowed({ integration, source_at: { is_null: false } }),
+										order_by: [{ source_at: 'desc' }, { seq: 'desc' }],
+										limit: 4,
+										omit: BEYOND_SOURCE
+									}),
+									ctx.query.sys_message({
+										name: 'default',
+										where: narrowed({ integration, source_at: { is_null: true } }),
+										order_by: [{ created_at: 'desc' }, { seq: 'desc' }],
+										limit: 4,
+										omit: BEYOND_SOURCE
+									})
 								],
 								{ concurrency: 3 }
 							);
@@ -229,9 +220,8 @@ export default automation({
 		const watermark =
 			captured !== null
 				? 0
-				: ((yield* ctx.query({
-						message_filing: { fields: ['filed_through'], limit: 1 }
-					})).message_filing.rows[0]?.filed_through ?? 0);
+				: ((yield* ctx.query.message_filing({ name: 'default', limit: 1 })).rows[0]
+						?.filed_through ?? 0);
 		const { messages, more, through } =
 			captured !== null
 				? { ...(yield* intake(captured)), through: watermark }
@@ -241,25 +231,22 @@ export default automation({
 		const filing =
 			through === watermark
 				? null
-				: {
-						'message_filing.import': {
-							rows: [{ scope: 'workspace' as const, filed_through: through }],
-							on_conflict: 'update' as const
-						}
-					};
+				: ctx.import.message_filing({
+						rows: [{ scope: 'workspace', filed_through: through }],
+						on_conflict: 'update'
+					});
 		if (messages.length === 0) {
-			if (filing !== null) yield* ctx.act(filing);
+			if (filing !== null) yield* filing;
 			if (more) yield* ctx.schedule('sync_messages', input, { key: 'crm-message-sync-backlog' });
 			return;
 		}
 		const messageIds = messages.map((m) => m.id);
-		const contentRows = (yield* ctx.query({
-			sys_message: {
-				where: { id: { in: messageIds } },
-				fields: ['text', 'email', 'conversation'],
-				limit: messageIds.length
-			}
-		})).sys_message.rows;
+		const contentRows = (yield* ctx.query.sys_message({
+			name: 'default',
+			where: { id: { in: messageIds } },
+			limit: messageIds.length,
+			omit: DELIVERY
+		})).rows;
 		const contentById = new Map(contentRows.map((row) => [row.id, row]));
 		const convIds = [
 			...new Set(
@@ -271,13 +258,12 @@ export default automation({
 		const convRows =
 			convIds.length === 0
 				? []
-				: (yield* ctx.query({
-						sys_conversation: {
-							where: { id: { in: convIds } },
-							fields: ['inputs'],
-							limit: convIds.length
-						}
-					})).sys_conversation.rows;
+				: (yield* ctx.query.sys_conversation({
+						name: 'default',
+						where: { id: { in: convIds } },
+						limit: convIds.length,
+						omit: TURN_STATE
+					})).rows;
 		const convById = new Map(convRows.map((row) => [row.id, row]));
 
 		const creates = [];
@@ -286,14 +272,11 @@ export default automation({
 			note: NonNullable<ReturnType<typeof voiceNote>>;
 			words: string;
 		}[] = [];
-		for (const metadata of messages) {
-			const content = contentById.get(metadata.id);
-			if (content === undefined) continue;
+		for (const { id: messageId } of messages) {
+			const m = contentById.get(messageId);
+			if (m === undefined) continue;
 			const conversation =
-				content.conversation === null
-					? undefined
-					: convById.get(conversationId(content.conversation));
-			const m = { ...metadata, ...content };
+				m.conversation === null ? undefined : convById.get(conversationId(m.conversation));
 			const transport = m.integration === null ? undefined : transportOf.get(m.integration);
 			if (transport === undefined) {
 				yield* Effect.logWarning(
@@ -343,10 +326,10 @@ export default automation({
 			// the import selection may change after this run read it: that batch is skipped, not the run
 			const outcome = yield* skipRacedWrite(
 				// the watermark moves with the messages it passes, or not at all
-				ctx.act({
-					...(creates.length > 0 ? { 'activities.create': creates } : {}),
-					...(filing ?? {})
-				})
+				ctx.transaction([
+					...(creates.length > 0 ? [ctx.create.activities(creates)] : []),
+					...(filing === null ? [] : [filing])
+				])
 			);
 			raced = outcome === null;
 			if (outcome !== null) {
@@ -391,7 +374,7 @@ export default automation({
 						});
 					}
 					if (voiceUpdates.length > 0) {
-						yield* ctx.act({ 'activities.update': voiceUpdates });
+						yield* ctx.update.activities(voiceUpdates);
 					}
 				}
 			}

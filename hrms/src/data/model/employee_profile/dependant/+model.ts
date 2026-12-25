@@ -9,10 +9,18 @@ import { idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
 
 /** A dependant taken away or moved must not leave days taken under it with nothing behind them. */
 const factsHold = Effect.fnUntraced(function* (read: Reader, people: readonly unknown[]) {
-	const stints = stintsRead(idsOf('employee_profile', people));
-	// the dependants as this write leaves them
+	const ids = idsOf('employee_profile', people);
 	const { parts: held } = stintsOf(
-		yield* queryRows(read, { ...stints, dependant: { ...stints.dependant, as_of: 'act' } })
+		yield* queryRows({
+			...stintsRead(read, ids),
+			// the dependants as this write leaves them
+			dependant: read.dependant({
+				name: 'payroll',
+				where: { employee_id: { in: ids } },
+				as_of: 'write',
+				limit: 10000
+			})
+		})
 	);
 	yield* assertFactsHold(
 		read,
@@ -51,11 +59,18 @@ export default model('dependant', {
 		has_income: { kind: 'bool', optional: true },
 		disabled: { kind: 'bool', optional: true }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			// a read reaches a person's dependants through the person and their stints
 			employee_id: { fields: 'all', employment: { fields: 'all' } }
+		},
+		row: { fields: 'all' },
+		payroll: { fields: ['employee_id', 'effective_range', ...FAMILY] },
+		// what a law's rules read, found by any stint of the person
+		facts: {
+			fields: 'all',
+			employee_id: { fields: ['id'], employment: { fields: ['employee_id', 'entity_id'] } }
 		}
 	},
 	create: {
@@ -64,12 +79,11 @@ export default model('dependant', {
 		transform: function* (changes, ctx) {
 			if (bornAhead(changes, ctx.today))
 				return yield* ctx.refuse('errors.dependant_born_ahead', { field: 'born_on' });
-			const { employee_profile } = yield* ctx.query({
-				employee_profile: {
-					where: { id: { in: [...new Set(changes.map(({ set }) => set.employee_id))] } },
-					fields: ['true_as_of'],
-					limit: 10000
-				}
+			const employee_profile = yield* ctx.query.employee_profile({
+				name: 'household',
+				where: { id: { in: [...new Set(changes.map(({ set }) => set.employee_id))] } },
+				omit: ['dependants'],
+				limit: 10000
 			});
 			const since = new Map(employee_profile.rows.map((row) => [row.id, row.true_as_of]));
 			return changes.map(({ set }) => ({

@@ -138,37 +138,14 @@ function runWorkerRequest(
 function loadWorkspaceBimConfig(
 	ctx: Pick<PageContext, 'query'>
 ): Effect.Effect<BimConfig, BimStreamError> {
-	return ctx
-		.query({
-			bim_settings: {
-				fields: [
-					'code',
-					'min_confidence',
-					'duplicate_center_tol_m',
-					'shape_tolerance_pct',
-					'size_band_step_mm',
-					'connection_gap_tol_m',
-					'variance_flag_pct',
-					'auto_reclassify_generic',
-					'auto_split_multi_storey',
-					'auto_deduplicate',
-					'exclude_ifc_classes',
-					'size_bands_mm',
-					'material_densities',
-					'service_aliases',
-					'extra_property_keys',
-					'max_visual_archetypes',
-					'max_proposals',
-					'max_candidates'
-				],
-				limit: 10
-			}
+	return ctx.query
+		.bim_settings({
+			name: 'default',
+			limit: 10
 		})
 		.pipe(
 			Effect.map((res) =>
-				resolveBimConfig(
-					res.bim_settings.rows.find((r) => r.code === 'default') ?? res.bim_settings.rows[0]
-				)
+				resolveBimConfig(res.rows.find((r) => r.code === 'default') ?? res.rows[0])
 			),
 			Effect.mapError(
 				(error) =>
@@ -189,7 +166,7 @@ export const takeoffProgressText = (t: PageContext['t'], progress: BimTakeoffPro
 				});
 
 export const storeProjectTakeoff = (
-	ctx: Pick<PageContext, 'upload' | 'query' | 'act'>,
+	ctx: Pick<PageContext, 'upload' | 'query' | 'update' | 'transaction'>,
 	project: Id<'projects'>,
 	source: File | string,
 	onProgress?: (progress: BimTakeoffProgress) => void
@@ -201,16 +178,15 @@ export const storeProjectTakeoff = (
 		): Effect.Effect<ReadonlySet<string>, BimStreamError> =>
 			signatures.length === 0
 				? Effect.succeed(new Set<string>())
-				: ctx
-						.query({
-							asset_mappings: {
-								where: { signature: { in: [...signatures] }, picture: { is_null: false } },
-								fields: ['signature'],
-								limit: signatures.length
-							}
+				: ctx.query
+						.asset_mappings({
+							name: 'memory',
+							where: { signature: { in: [...signatures] }, picture: { is_null: false } },
+							limit: signatures.length,
+							omit: ['picture', 'item_id']
 						})
 						.pipe(
-							Effect.map((res) => new Set(res.asset_mappings.rows.map((r) => r.signature))),
+							Effect.map((res) => new Set(res.rows.map((r) => r.signature))),
 							Effect.mapError(
 								(error) =>
 									new BimStreamError({
@@ -288,18 +264,21 @@ export const storeProjectTakeoff = (
 			'projects.bim_takeoff'
 		);
 		// The tasks bound by GlobalId follow the new takeoff's express ids in the same commit as the takeoff itself.
-		const current = yield* ctx.query({
-			projects: { where: { id: { eq: project } }, fields: ['revision'], limit: 1 },
-			// unlimited: past 10,000 bound tasks the read fails rather than leaving some unmapped
-			tasks: {
-				where: {
-					project_id: { eq: project },
-					kind: { eq: 'bim' },
-					bim_global_ids: { is_null: false }
-				},
-				fields: ['revision', 'bim_express_ids', 'bim_global_ids']
-			}
-		});
+		const current = yield* Effect.all(
+			{
+				projects: ctx.query.projects({ name: 'row', where: { id: { eq: project } }, limit: 1 }),
+				// unlimited: past 10,000 bound tasks the read fails rather than leaving some unmapped
+				tasks: ctx.query.tasks({
+					name: 'elements',
+					where: {
+						project_id: { eq: project },
+						kind: { eq: 'bim' },
+						bim_global_ids: { is_null: false }
+					}
+				})
+			},
+			{ concurrency: 'unbounded' }
+		);
 		const row = current.projects.rows[0];
 		if (row === undefined) {
 			return yield* Effect.fail(
@@ -310,21 +289,23 @@ export const storeProjectTakeoff = (
 			current.tasks.rows,
 			extracted.element_global_ids
 		);
-		yield* ctx.act({
-			'projects.update': [
+		yield* ctx.transaction([
+			ctx.update.projects([
 				{
 					target: { id: row.id, revision: row.revision },
 					set: { bim_takeoff: ref, bim_takeoff_views: views.map(([, view]) => view) }
 				}
-			],
+			]),
 			...(remaps.length > 0
-				? {
-						'tasks.update': remaps.map((r) => ({
-							target: { id: r.id, revision: r.revision },
-							set: { bim_express_ids: r.bim_express_ids }
-						}))
-					}
-				: {})
-		});
+				? [
+						ctx.update.tasks(
+							remaps.map((r) => ({
+								target: { id: r.id, revision: r.revision },
+								set: { bim_express_ids: r.bim_express_ids }
+							}))
+						)
+					]
+				: [])
+		]);
 		return taken;
 	});

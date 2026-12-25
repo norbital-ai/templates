@@ -57,14 +57,12 @@ layer(sharedWorkspace({ ports: model.ports }), { excludeTestServices: true })(
 						})(prompt);
 					const t = yield* TestWorkspace;
 					const admin = yield* t.as(t.admin);
-					const customer = yield* admin.act({ 'companies.create': [{ name: 'Example' }] });
+					const customer = yield* admin.create.companies([{ name: 'Example' }]);
 					const company = committed(customer).of('companies').id;
-					const jobs = yield* admin.act({
-						'projects.create': [
-							{ name: 'Job A', company_id: company },
-							{ name: 'Job B', company_id: company }
-						]
-					});
+					const jobs = yield* admin.create.projects([
+						{ name: 'Job A', company_id: company },
+						{ name: 'Job B', company_id: company }
+					]);
 					if (jobs.kind !== 'committed') throw new Error(JSON.stringify(jobs));
 					const project = recordAt(
 						jobs.records.filter((record) => record.model === 'projects'),
@@ -74,26 +72,22 @@ layer(sharedWorkspace({ ports: model.ports }), { excludeTestServices: true })(
 						jobs.records.filter((record) => record.model === 'projects'),
 						1
 					).id;
-					yield* admin.act({
-						'activities.create': [
-							{
-								kind: 'note',
-								subject: 'Other job secret',
-								project_id: other,
-								detail: 'Unrelated job.'
-							}
-						]
-					});
-					const activity = yield* admin.act({
-						'activities.create': [
-							{
-								kind: 'call',
-								subject: 'Delivery discovery call',
-								project_id: project,
-								detail: 'Delivery confirmations are manual; they want POD photos.'
-							}
-						]
-					});
+					yield* admin.create.activities([
+						{
+							kind: 'note',
+							subject: 'Other job secret',
+							project_id: other,
+							detail: 'Unrelated job.'
+						}
+					]);
+					const activity = yield* admin.create.activities([
+						{
+							kind: 'call',
+							subject: 'Delivery discovery call',
+							project_id: project,
+							detail: 'Delivery confirmations are manual; they want POD photos.'
+						}
+					]);
 					activityId = committed(activity).of('activities').id;
 					// the evidence's effects queue its job's extraction, which waits for the evidence to settle
 					yield* t.run_due();
@@ -103,9 +97,11 @@ layer(sharedWorkspace({ ports: model.ports }), { excludeTestServices: true })(
 					expect(runs.length).toBeGreaterThan(0);
 					expect(runs.every((row) => row.state === 'succeeded' && row.error === null)).toBe(true);
 					const job = required(
-						(yield* admin.query({
-							projects: { where: { id: { eq: project } }, limit: 1 }
-						})).projects.rows[0] ?? null
+						(yield* admin.query.projects({
+							name: 'default',
+							where: { id: { eq: project } },
+							limit: 1
+						})).rows[0] ?? null
 					);
 					expect(job).toMatchObject({
 						overview: 'Delivery tracking for Example.',
@@ -150,50 +146,50 @@ layer(sharedWorkspace({ ports: model.ports }), { excludeTestServices: true })(
 					})(prompt);
 				const t = yield* TestWorkspace;
 				const admin = yield* t.as(t.admin);
-				const customer = yield* admin.act({ 'companies.create': [{ name: 'Edited example' }] });
+				const customer = yield* admin.create.companies([{ name: 'Edited example' }]);
 				if (customer.kind !== 'committed') throw new Error(JSON.stringify(customer));
-				const job = yield* admin.act({
-					'projects.create': [
-						{
-							name: 'Job',
-							company_id: committed(customer).of('companies').id
-						}
-					]
-				});
+				const job = yield* admin.create.projects([
+					{
+						name: 'Job',
+						company_id: committed(customer).of('companies').id
+					}
+				]);
 				const project = committed(job).of('projects').id;
-				yield* admin.act({
-					'activities.create': [{ kind: 'note', subject: 'Scope', project_id: project }]
-				});
+				yield* admin.create.activities([{ kind: 'note', subject: 'Scope', project_id: project }]);
 				yield* t.run_due();
 				t.clock.advance('10min');
 				yield* t.run_due();
 				const first = required(
-					(yield* admin.query({ projects: { where: { id: { eq: project } }, limit: 1 } })).projects
-						.rows[0] ?? null
+					(yield* admin.query.projects({
+						name: 'default',
+						where: { id: { eq: project } },
+						limit: 1
+					})).rows[0] ?? null
 				);
 				expect(scopeOf(first)?.map((item) => item.origin)).toEqual(['generated', 'generated']);
 				// a person rewrites one requirement and adds their own milestone
 				const [reporting, alerts] = required(scopeOf(first));
 				expect(
-					(yield* admin.act({
-						'projects.update': [
-							{
-								target: yield* t.target('projects', project),
-								set: {
-									implementation_scope: [
-										required(reporting),
-										{ ...required(alerts), included: ['SMS and email alerts'] }
-									],
-									milestones: [{ timeline: 'Week 8', milestone: 'Handover' }],
-									overview: 'Written by the owner'
-								}
+					(yield* admin.update.projects([
+						{
+							target: yield* t.target('projects', project),
+							set: {
+								implementation_scope: [
+									required(reporting),
+									{ ...required(alerts), included: ['SMS and email alerts'] }
+								],
+								milestones: [{ timeline: 'Week 8', milestone: 'Handover' }],
+								overview: 'Written by the owner'
 							}
-						]
-					})).kind
+						}
+					])).kind
 				).toBe('committed');
 				const edited = required(
-					(yield* admin.query({ projects: { where: { id: { eq: project } }, limit: 1 } })).projects
-						.rows[0] ?? null
+					(yield* admin.query.projects({
+						name: 'default',
+						where: { id: { eq: project } },
+						limit: 1
+					})).rows[0] ?? null
 				);
 				expect(scopeOf(edited)?.map((item) => item.origin)).toEqual(['generated', 'manual']);
 				expect(edited.milestones).toMatchObject([{ timeline: 'Week 8', origin: 'manual' }]);
@@ -202,8 +198,11 @@ layer(sharedWorkspace({ ports: model.ports }), { excludeTestServices: true })(
 				yield* admin.run('update_requirements', { project }, JobResult);
 				yield* t.run_due();
 				const again = required(
-					(yield* admin.query({ projects: { where: { id: { eq: project } }, limit: 1 } })).projects
-						.rows[0] ?? null
+					(yield* admin.query.projects({
+						name: 'default',
+						where: { id: { eq: project } },
+						limit: 1
+					})).rows[0] ?? null
 				);
 				expect(again.overview).toBe('Written by the owner');
 				expect(again.implementation_scope).toMatchObject([
@@ -212,17 +211,18 @@ layer(sharedWorkspace({ ports: model.ports }), { excludeTestServices: true })(
 				]);
 				expect(again.milestones).toMatchObject([{ timeline: 'Week 8', origin: 'manual' }]);
 				// clearing the overview hands it back to extraction
-				yield* admin.act({
-					'projects.update': [
-						{ target: yield* t.target('projects', project), set: { overview: null } }
-					]
-				});
+				yield* admin.update.projects([
+					{ target: yield* t.target('projects', project), set: { overview: null } }
+				]);
 				yield* admin.run('update_requirements', { project }, JobResult);
 				yield* t.run_due();
 				expect(
 					(
-						(yield* admin.query({ projects: { where: { id: { eq: project } }, limit: 1 } }))
-							.projects.rows[0] ?? null
+						(yield* admin.query.projects({
+							name: 'default',
+							where: { id: { eq: project } },
+							limit: 1
+						})).rows[0] ?? null
 					)?.overview
 				).toBe('Second extraction');
 			})
@@ -233,21 +233,17 @@ layer(sharedWorkspace({ ports: model.ports }), { excludeTestServices: true })(
 				answer = extraction({});
 				const t = yield* TestWorkspace;
 				const admin = yield* t.as(t.admin);
-				const customer = yield* admin.act({ 'companies.create': [{ name: 'Busy example' }] });
-				const job = yield* admin.act({
-					'projects.create': [
-						{ name: 'Busy job', company_id: committed(customer).of('companies').id }
-					]
-				});
+				const customer = yield* admin.create.companies([{ name: 'Busy example' }]);
+				const job = yield* admin.create.projects([
+					{ name: 'Busy job', company_id: committed(customer).of('companies').id }
+				]);
 				const project = committed(job).of('projects').id;
 				const extractions = () =>
 					model.prompts.filter(
 						(prompt) => prompt.includes('the project overview') && prompt.includes('Busy job')
 					).length;
 				for (const subject of ['First call', 'Second call', 'Third call']) {
-					yield* admin.act({
-						'activities.create': [{ kind: 'call', subject, project_id: project }]
-					});
+					yield* admin.create.activities([{ kind: 'call', subject, project_id: project }]);
 					yield* t.run_due();
 				}
 				expect(extractions()).toBe(0);
@@ -262,35 +258,34 @@ layer(sharedWorkspace({ ports: model.ports }), { excludeTestServices: true })(
 				answer = extraction({});
 				const t = yield* TestWorkspace;
 				const admin = yield* t.as(t.admin);
-				const customer = yield* admin.act({ 'companies.create': [{ name: 'Long example' }] });
-				const job = yield* admin.act({
-					'projects.create': [
-						{ name: 'Long job', company_id: committed(customer).of('companies').id }
-					]
-				});
+				const customer = yield* admin.create.companies([{ name: 'Long example' }]);
+				const job = yield* admin.create.projects([
+					{ name: 'Long job', company_id: committed(customer).of('companies').id }
+				]);
 				const project = committed(job).of('projects').id;
-				yield* admin.act({
-					'activities.create': [
-						{
-							kind: 'note',
-							subject: 'Old minutes',
-							project_id: project,
-							occurred_at: Instant.make('2026-01-05T02:00:00Z'),
-							detail: 'Earlier discussion. '.repeat(3_000)
-						},
-						{
-							kind: 'call',
-							subject: 'Latest call',
-							project_id: project,
-							detail: 'They want a weekly report.'
-						}
-					]
-				});
+				yield* admin.create.activities([
+					{
+						kind: 'note',
+						subject: 'Old minutes',
+						project_id: project,
+						occurred_at: Instant.make('2026-01-05T02:00:00Z'),
+						detail: 'Earlier discussion. '.repeat(3_000)
+					},
+					{
+						kind: 'call',
+						subject: 'Latest call',
+						project_id: project,
+						detail: 'They want a weekly report.'
+					}
+				]);
 				yield* admin.run('update_requirements', { project }, JobResult);
 				yield* t.run_due();
 				const extracted = required(
-					(yield* admin.query({ projects: { where: { id: { eq: project } }, limit: 1 } })).projects
-						.rows[0] ?? null
+					(yield* admin.query.projects({
+						name: 'default',
+						where: { id: { eq: project } },
+						limit: 1
+					})).rows[0] ?? null
 				);
 				expect(extracted.generation_error).toBeNull();
 				expect(

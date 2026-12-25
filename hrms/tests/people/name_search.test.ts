@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { it } from '@effect/vitest';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
-import { EMPLOYMENT, ENTITY, packTerms, pack, query, uuid, workspace } from '../kit.ts';
+import { EMPLOYMENT, ENTITY, packTerms, pack, uuid, workspace } from '../kit.ts';
 
 const owned = { employment_id: EMPLOYMENT };
 const seed = {
@@ -62,14 +62,32 @@ it.live("finds every kind of entry by the person's name", () =>
 		const t = yield* TestWorkspace;
 		const hr = yield* t.as(t.member(['hr_controller']));
 		const found = (text: string) =>
-			query(t, hr, {
-				leave_catalog_entry: { where: { $search: text }, fields: ['id'] },
-				claim_catalog_entry: { where: { $search: text }, fields: ['id'] },
-				adhoc_catalog_entry: { where: { $search: text }, fields: ['id'] },
-				loan_catalog_entry: { where: { $search: text }, fields: ['id'] },
-				workplace_case_catalog_entry: { where: { $search: text }, fields: ['id'] },
-				work_event: { where: { $search: text }, fields: ['id'] }
-			}).pipe(
+			Effect.all(
+				{
+					leave_catalog_entry: hr.query.leave_catalog_entry({
+						name: 'default',
+						where: { $search: text }
+					}),
+					claim_catalog_entry: hr.query.claim_catalog_entry({
+						name: 'default',
+						where: { $search: text }
+					}),
+					adhoc_catalog_entry: hr.query.adhoc_catalog_entry({
+						name: 'default',
+						where: { $search: text }
+					}),
+					loan_catalog_entry: hr.query.loan_catalog_entry({
+						name: 'default',
+						where: { $search: text }
+					}),
+					workplace_case_catalog_entry: hr.query.workplace_case_catalog_entry({
+						name: 'default',
+						where: { $search: text }
+					}),
+					work_event: hr.query.work_event({ name: 'default', where: { $search: text } })
+				},
+				{ concurrency: 'unbounded' }
+			).pipe(
 				Effect.map((got) =>
 					Object.fromEntries(Object.entries(got).map(([model, page]) => [model, page.rows.length]))
 				)

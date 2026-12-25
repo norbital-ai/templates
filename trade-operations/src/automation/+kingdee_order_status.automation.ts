@@ -32,22 +32,10 @@ export default automation({
 	},
 	policies: ['kingdee_sync'],
 	run: function* (input, ctx) {
-		const { orders } = yield* ctx.query({
-			orders: {
-				where: { id: { eq: input.order } },
-				fields: [
-					'revision',
-					'direction',
-					'linked',
-					'archived',
-					'ledger',
-					'source_order_key',
-					'write_target',
-					'kingdee',
-					'owner'
-				],
-				limit: 1
-			}
+		const orders = yield* ctx.query.orders({
+			name: 'row',
+			where: { id: { eq: input.order } },
+			limit: 1
 		});
 		const order = orders.rows[0];
 		if (
@@ -69,15 +57,13 @@ export default automation({
 			order.owner !== ctx.trigger.actor.id
 		) {
 			const teams = ctx.trigger.actor.teams;
-			const { sys_team } = teams.length
-				? yield* ctx.query({
-						sys_team: {
-							where: { id: { in: [...teams] } },
-							fields: ['policies'],
-							limit: teams.length
-						}
+			const sys_team = teams.length
+				? yield* ctx.query.sys_team({
+						name: 'default',
+						where: { id: { in: [...teams] } },
+						limit: teams.length
 					})
-				: { sys_team: { rows: [] } };
+				: { rows: [] };
 			const isFinance = sys_team.rows.some((team) => team.policies.includes('finance'));
 			if (!isFinance) return yield* ctx.refuse('errors.manager_own_so_only');
 		}
@@ -88,18 +74,21 @@ export default automation({
 		// not be mirrored here
 		if (order.$approval) return yield* ctx.refuse('errors.kingdee_status_pending_approval');
 
-		const { sys_integration, user_profiles } = yield* ctx.query({
-			sys_integration: {
-				where: { id: { eq: order.ledger }, integration: { eq: 'kingdee' } },
-				fields: ['integration', 'active', 'configuration'],
-				limit: 1
+		const { sys_integration, user_profiles } = yield* Effect.all(
+			{
+				sys_integration: ctx.query.sys_integration({
+					name: 'default',
+					where: { id: { eq: order.ledger }, integration: { eq: 'kingdee' } },
+					limit: 1
+				}),
+				user_profiles: ctx.query.user_profiles({
+					name: 'row',
+					where: { user_id: { eq: order.owner } },
+					limit: 1
+				})
 			},
-			user_profiles: {
-				where: { user_id: { eq: order.owner } },
-				fields: ['kingdee_biller_id'],
-				limit: 1
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const ledger = sys_integration.rows[0];
 		const target = ledger?.active ? kingdeeWriteTarget(ledger.configuration) : null;
 		if (
@@ -141,14 +130,12 @@ export default automation({
 			)
 		);
 
-		yield* ctx.act({
-			'orders.update': [
-				{
-					target: { id: order.id, revision: order.revision },
-					set: { kingdee: { ...order.kingdee, ...nextKingdee } }
-				}
-			]
-		});
+		yield* ctx.update.orders([
+			{
+				target: { id: order.id, revision: order.revision },
+				set: { kingdee: { ...order.kingdee, ...nextKingdee } }
+			}
+		]);
 		if (input.action !== 'approve')
 			yield* note(ctx, ctx.trigger.kind === 'person' ? byOf(ctx.trigger.actor) : null, [
 				{ action: 'ended', order: order.id }

@@ -23,8 +23,9 @@ export default model('facility_attachment', {
 		},
 		printed: PRINTED
 	},
-	outputs: {
-		default: { fields: 'all', form: { fields: ['po_number'] } }
+	queries: {
+		default: { fields: 'all', form: { fields: ['po_number'] } },
+		row: { fields: 'all' }
 	},
 	create: {
 		fields: ['form', 'kind', 'title', 'file'],

@@ -1,5 +1,6 @@
+import { Effect } from 'effect';
 import { automation } from '@norbital-ai/fuselage';
-import { commissionRead, readCommission } from '../lib/monthly-commission.js';
+import { readCommission } from '../lib/monthly-commission.js';
 import { staffOf } from '../lib/order-notices.js';
 import { firstOfMonth } from '../lib/period.js';
 
@@ -40,19 +41,20 @@ export default automation({
 			return yield* ctx.refuse('errors.commission_scope');
 		const { id } = trigger.actor;
 		if (of === 'everyone') {
-			const { sys_user, sys_team } = yield* ctx.query({
-				sys_user: { where: { id: { eq: id } }, fields: ['team', 'admin'], limit: 1 },
-				sys_team: { fields: ['policies'], limit: 1000 }
-			});
+			const { sys_user, sys_team } = yield* Effect.all(
+				{
+					sys_user: ctx.query.sys_user({ name: 'default', where: { id: { eq: id } }, limit: 1 }),
+					sys_team: ctx.query.sys_team({ name: 'default', limit: 1000 })
+				},
+				{ concurrency: 'unbounded' }
+			);
 			if (
 				!sys_user.rows[0]?.admin &&
 				staffOf(sys_user.rows, sys_team.rows)('manager', 'finance').length === 0
 			)
 				return yield* ctx.refuse('errors.commission_scope');
 		}
-		const period = firstOfMonth(month);
-		const request = commissionRead(period);
-		const { rows } = yield* readCommission(ctx, request, yield* ctx.query(request), period, {
+		const { rows } = yield* readCommission(ctx, firstOfMonth(month), {
 			owner: of === 'mine' ? id : null
 		});
 		return { rows: [...rows] };

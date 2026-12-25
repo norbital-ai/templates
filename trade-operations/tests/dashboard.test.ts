@@ -13,15 +13,13 @@ test.live('Kingdee follow-up counts every failed and unaudited order, for logist
 		yield* t.deliver();
 		// Kingdee takes no order whose owner, bound as it was linked, is bound to none of its employees by now
 		yield* confirm(t, (yield* kingdeeDraft(t, fixture)).order);
-		const { user_profiles } = yield* admin.query({
-			user_profiles: { fields: ['revision'], limit: 1 }
-		});
-		yield* admin.act({
-			'user_profiles.update': user_profiles.rows.map((target) => ({
+		const user_profiles = yield* admin.query.user_profiles({ name: 'row', limit: 1 });
+		yield* admin.update.user_profiles(
+			user_profiles.rows.map((target) => ({
 				target,
 				set: { kingdee_employee_id: null }
 			}))
-		});
+		);
 		yield* t.deliver();
 		yield* draft(t);
 		yield* ownedBySales(t);
@@ -33,15 +31,20 @@ test.live('Kingdee follow-up counts every failed and unaudited order, for logist
 			[failedOrders, 1]
 		] as const) {
 			const listed = [
-				manager.query({ orders: { where, fields: ['number'], limit: 1 } }),
-				logistics.query({ orders: { output: 'logistics', where, fields: ['number'], limit: 1 } })
+				manager.query.orders({ name: 'row', where, limit: 1 }),
+				logistics.query.orders({
+					name: 'logistics',
+					where,
+					limit: 1,
+					omit: ['owner', 'party', 'groups', 'lines', 'transactions', 'warehouse']
+				})
 			];
 			const counted = [
-				manager.query({ orders: { where, aggregate: { count: true } } }),
-				logistics.query({ orders: { output: 'logistics', where, aggregate: { count: true } } })
+				manager.query.orders({ name: 'default', where, aggregate: { count: true } }),
+				logistics.query.orders({ name: 'logistics', where, aggregate: { count: true } })
 			];
-			for (const read of listed) expect((yield* read).orders.total).toBe(count);
-			for (const read of counted) expect((yield* read).orders.count).toBe(count);
+			for (const read of listed) expect((yield* read).total).toBe(count);
+			for (const read of counted) expect((yield* read).count).toBe(count);
 		}
 	})
 );

@@ -1,14 +1,8 @@
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { daysIn } from '../foundation.js';
 
-/** What a read of leave entries adds to tell each one's dates (`leaveDatesOf`): its first and last day, its half days. */
-export const LEAVE_SPAN = {
-	fields: ['encashment'],
-	limit: 10000,
-	leave_catalog_entry_day: {
-		aggregate: { count: true, min: ['incurred_on'], max: ['incurred_on'] }
-	}
-} as const;
+/** How leave entries are read to tell each one's dates (`leaveDatesOf`): its half days, and whether they are paid out. */
+export const LEAVE_SPAN = { name: 'dates', omit: ['employment_id'], limit: 10000 } as const;
 
 /**
  * The entries whose dates a table's own cell cannot tell: it reads an entry's first 20 half days, and not whether they
@@ -22,11 +16,7 @@ type Words = Pick<PageContext, 'locale' | 't'>;
 type Entry = {
 	readonly id: string;
 	readonly encashment: boolean | null;
-	readonly leave_catalog_entry_day: {
-		readonly count?: number;
-		readonly min?: { readonly incurred_on?: string | null };
-		readonly max?: { readonly incurred_on?: string | null };
-	};
+	readonly leave_catalog_entry_day: readonly { readonly incurred_on: string }[];
 };
 
 const DATE = { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' } as const;
@@ -72,10 +62,8 @@ export const leaveDates = (
 /** Each entry's dates by its id. Days paid out have none: theirs are placeholders. */
 export const leaveDatesOf = (ctx: Words, entries: readonly Entry[]): ReadonlyMap<string, string> =>
 	new Map(
-		entries.map(({ id, encashment, leave_catalog_entry_day: { count, min, max } }) => [
+		entries.map(({ id, encashment, leave_catalog_entry_day: days }) => [
 			id,
-			encashment === true || count === undefined || !min?.incurred_on || !max?.incurred_on
-				? '—'
-				: written(ctx, min.incurred_on, max.incurred_on, count)
+			encashment === true || days.length === 0 ? '—' : leaveDates(ctx, days)
 		])
 	);

@@ -30,15 +30,16 @@
 		buildFloorMatrixExportRows,
 		monthDays,
 		planFloorMatrixImport,
-		priceBookCatalogRead,
+		priceBookCountsRead,
 		priceBookExportMonthRead,
 		priceBookExportPriorRead,
+		priceBookExportProductsRead,
 		priceBookFloors,
 		priceBookImportFloorsRead,
 		priceBookImportTermsRead,
 		priceBookImportProductsRead,
 		priceBookMonths,
-		priceBookRead,
+		priceBookReads,
 		priceBookRows,
 		priceBookTermsRead,
 		warehouseRegionLabels,
@@ -52,35 +53,37 @@
 	import ListState from '../../lib/ui/list-state.svelte';
 	import { downloadWorkbook } from '../../lib/xlsx.js';
 
-	const settings = ctx.query({
-		commercial_settings: { where: { code: { eq: 'default' } }, limit: 1 }
+	const settings = ctx.query.commercial_settings({
+		name: 'default',
+		where: { code: { eq: 'default' } },
+		limit: 1
 	});
-	const rules = $derived(settings.current?.commercial_settings.rows[0]);
+	const rules = $derived(settings.current?.rows[0]);
 	const setFloorRule = (floor_rule: 'warn' | 'approve' | 'refuse') =>
 		rules &&
 		save.run(
-			ctx.act({
-				'commercial_settings.update': [
-					{ target: { id: rules.id, revision: rules.revision }, set: { floor_rule } }
-				]
-			})
+			ctx.update.commercial_settings([
+				{ target: { id: rules.id, revision: rules.revision }, set: { floor_rule } }
+			])
 		);
 	const clock = ctx.clock('day');
 	const today = clock.today;
 	const currentMonth = today.slice(0, 7);
-	const catalog = ctx.query(priceBookCatalogRead);
+	const counts = ctx.query.pricing_floors(priceBookCountsRead);
+	// fuselage-check:allow page-read-limit -- every warehouse: the regions a book may be of, and their names
+	const warehouses = ctx.query.warehouses({ name: 'row', limit: 10_000 });
 	const groups = $derived.by(() => {
-		const warehouses = catalog.current?.warehouses.rows ?? [];
-		const regionLabels = warehouseRegionLabels(warehouses);
+		const regions = warehouses.current?.rows ?? [];
+		const regionLabels = warehouseRegionLabels(regions);
 		const names = new Map<string, string[]>();
-		for (const warehouse of warehouses) {
+		for (const warehouse of regions) {
 			if (!warehouse.group_code) continue;
 			const list = names.get(warehouse.group_code) ?? [];
 			list.push(warehouse.name);
 			names.set(warehouse.group_code, list);
 		}
 		const codes = new Set(names.keys());
-		for (const row of catalog.current?.pricing_floors.rows ?? []) codes.add(row.key.group_code);
+		for (const row of counts.current?.rows ?? []) codes.add(row.key.group_code);
 		return [...codes].sort().map((code) => {
 			const groupLabel = regionLabels.get(code);
 			const list = names.get(code);
@@ -97,16 +100,16 @@
 	});
 	/** The group and currency that already hold the most prices, so the book opens on a real pair. */
 	const defaultPair = $derived.by(() => {
-		const counts = new Map<string, { group: string; currency: CurrencyCode; count: number }>();
-		for (const bucket of catalog.current?.pricing_floors.rows ?? []) {
+		const pairs = new Map<string, { group: string; currency: CurrencyCode; count: number }>();
+		for (const bucket of counts.current?.rows ?? []) {
 			const row = bucket.key;
 			const key = JSON.stringify([row.group_code, row.currency]);
-			const found = counts.get(key);
+			const found = pairs.get(key);
 			if (found) found.count += bucket.count;
-			else counts.set(key, { group: row.group_code, currency: row.currency, count: bucket.count });
+			else pairs.set(key, { group: row.group_code, currency: row.currency, count: bucket.count });
 		}
 		return (
-			[...counts.values()].sort(
+			[...pairs.values()].sort(
 				(a, b) =>
 					b.count - a.count ||
 					a.group.localeCompare(b.group) ||
@@ -121,7 +124,7 @@
 	const currencies = $derived(
 		[
 			...new Set(
-				(catalog.current?.pricing_floors.rows ?? [])
+				(counts.current?.rows ?? [])
 					.filter((row) => row.key.group_code === group)
 					.map((row) => row.key.currency)
 			)
@@ -140,22 +143,26 @@
 			: (currencies.find((value) => value === workspaceCurrency) ?? currencies[0] ?? null)
 	);
 	const activeCurrency = $derived<CurrencyCode>(currency ?? workspaceCurrency);
-	const months = $derived(catalog.current ? priceBookMonths(catalog.current, group, currency) : []);
+	const months = $derived(counts.current ? priceBookMonths(counts.current, group, currency) : []);
 	const month = $derived(
 		chosenMonth ?? (months.includes(currentMonth) ? currentMonth : (months[0] ?? currentMonth))
 	);
 	const book = $derived.by(() => {
 		if (group === null || currency === null) return null;
 		// fuselage-check:allow page-read-waterfall -- the book opens on the region and currency that hold the most prices, which only the catalog tells
-		return ctx.query(priceBookRead(group, currency, month));
+		return priceBookReads(ctx, group, currency, month);
 	});
 	const days = $derived(monthDays(month));
 	const weekday = $derived(
 		new Intl.DateTimeFormat(ctx.locale, { weekday: 'narrow', timeZone: 'UTC' })
 	);
 	const rows = $derived(
-		book?.current && group !== null && currency !== null
-			? priceBookRows(book.current, { group_code: group, currency, month })
+		book?.products.current && book.pricing_floors.current && group !== null && currency !== null
+			? priceBookRows(book.products.current.rows, book.pricing_floors.current.rows, {
+					group_code: group,
+					currency,
+					month
+				})
 			: []
 	);
 
@@ -189,11 +196,14 @@
 				const day = PlainDate.parse(column);
 				return row && day ? [{ row, day, price: value }] : [];
 			});
-			const floors = priceBookFloors(edits, yield* ctx.query(priceBookTermsRead(edits)));
+			const floors = priceBookFloors(
+				edits,
+				yield* ctx.query.pricing_floors(priceBookTermsRead(edits))
+			);
 			if (floors.length === 0) return;
 			notify_outcome(
 				ctx,
-				yield* ctx.act({ 'pricing_floors.import': { rows: floors, on_conflict: 'update' } })
+				yield* ctx.import.pricing_floors({ rows: floors, on_conflict: 'update' })
 			);
 		});
 	function create() {
@@ -212,17 +222,19 @@
 			const targetDays = monthDays(targetMonth);
 			const stamp = DateTime.formatIso(yield* DateTime.now);
 			const read = priceBookExportMonthRead(targetCurrency, targetMonth);
-			const monthAnswer = yield* ctx.query(read);
+			const first = yield* Effect.all(
+				{
+					products: ctx.query.products(priceBookExportProductsRead),
+					pricing_floors: ctx.query.pricing_floors(read)
+				},
+				{ concurrency: 'unbounded' }
+			);
 			const [products, monthFloors] = yield* Effect.all(
 				[
-					reportPages(monthAnswer.products, (after) =>
-						ctx.query({ products: { ...read.products, after } }).pipe(Effect.map((r) => r.products))
+					reportPages(first.products, (after) =>
+						ctx.query.products({ ...priceBookExportProductsRead, after })
 					),
-					reportPages(monthAnswer.pricing_floors, (after) =>
-						ctx
-							.query({ pricing_floors: { ...read.pricing_floors, after } })
-							.pipe(Effect.map((r) => r.pricing_floors))
-					)
+					reportPages(first.pricing_floors, (after) => ctx.query.pricing_floors({ ...read, after }))
 				],
 				{ concurrency: 2 }
 			);
@@ -231,13 +243,11 @@
 			const priorFloors = monthFloors.length
 				? []
 				: yield* readAllPages((after) =>
-						ctx
-							.query({ pricing_floors: { ...prior.pricing_floors, ...(after ? { after } : {}) } })
-							.pipe(Effect.map((r) => r.pricing_floors))
+						ctx.query.pricing_floors({ ...prior, ...(after ? { after } : {}) })
 					);
 			const exportRows = buildFloorMatrixExportRows({
 				month: targetMonth,
-				warehouses: catalog.current?.warehouses.rows ?? [],
+				warehouses: warehouses.current?.rows ?? [],
 				products,
 				monthFloors,
 				priorFloors
@@ -271,7 +281,7 @@
 	const bookBusy = () =>
 		busy === 'uploading'
 			? ctx.t('component.price_book_uploading')
-			: busy === 'downloading' || !catalog.current
+			: busy === 'downloading' || !counts.current || !warehouses.current
 				? ctx.t('component.price_book_loading')
 				: null;
 	const describeIssue = (issue: FloorMatrixImportIssue): string => {
@@ -289,7 +299,7 @@
 		busy = 'uploading';
 		const targetCurrency = activeCurrency;
 		const targetMonth = month;
-		const warehouses = catalog.current?.warehouses.rows ?? [];
+		const regions = warehouses.current?.rows ?? [];
 		const knownGroups = groups.map((g) => g.value);
 		fork(
 			Effect.gen(function* () {
@@ -306,27 +316,23 @@
 				const productsRead = priceBookImportProductsRead(codes);
 				const products = codes.length
 					? yield* readAllPages((after) =>
-							ctx
-								.query({ products: { ...productsRead.products, ...(after ? { after } : {}) } })
-								.pipe(Effect.map((r) => r.products))
+							ctx.query.products({ ...productsRead, ...(after ? { after } : {}) })
 						)
 					: [];
 				const productIds = products.map((product) => product.id);
 				const readPrices = (period?: string) => {
 					const read = priceBookImportFloorsRead(targetCurrency, productIds, period);
 					return readAllPages((after) =>
-						ctx
-							.query({ pricing_floors: { ...read.pricing_floors, ...(after ? { after } : {}) } })
-							.pipe(Effect.map((r) => r.pricing_floors))
+						ctx.query.pricing_floors({ ...read, ...(after ? { after } : {}) })
 					);
 				};
 				const snapshot = productIds.length
 					? yield* Effect.all(
 							{
 								prices: readPrices(targetMonth),
-								terms: ctx
-									.query(priceBookImportTermsRead(targetCurrency, productIds))
-									.pipe(Effect.map((r) => r.pricing_floors))
+								terms: ctx.query.pricing_floors(
+									priceBookImportTermsRead(targetCurrency, productIds)
+								)
 							},
 							{ concurrency: 2 }
 						)
@@ -336,7 +342,7 @@
 				const plan = planFloorMatrixImport({
 					parsed,
 					currency: targetCurrency,
-					warehouses,
+					warehouses: regions,
 					knownGroups,
 					products,
 					...(snapshot && !snapshot.terms.next ? { terms: snapshot.terms.rows } : {}),
@@ -377,11 +383,9 @@
 					confirm_label: ctx.t('component.price_book_import')
 				});
 				if (!confirmed) return;
-				const outcome = yield* ctx.act({
-					'pricing_floors.import': {
-						rows: plan.rows,
-						on_conflict: 'update'
-					}
+				const outcome = yield* ctx.import.pricing_floors({
+					rows: plan.rows,
+					on_conflict: 'update'
 				});
 				if (outcome.kind === 'committed') {
 					toast.success(
@@ -483,8 +487,15 @@
 {#snippet bookState()}
 	<ListState
 		{ctx}
-		failure={catalog.error?.message ?? book?.error?.message ?? null}
-		loading={catalog.loading || Boolean(book?.loading)}
+		failure={(
+			counts.error ??
+			warehouses.error ??
+			book?.pricing_floors.error ??
+			book?.products.error
+		)?.message ?? null}
+		loading={counts.loading ||
+			warehouses.loading ||
+			Boolean(book?.pricing_floors.loading || book?.products.loading)}
 		title={ctx.t(
 			ctx.catalog?.pricing_floors?.create
 				? 'component.price_book_empty_edit'

@@ -61,10 +61,8 @@ describe('a row moved to another company', () => {
 					teams: ['entity_hr_controller']
 				})
 			);
-			const target = yield* current(t, 'holiday', HOLIDAY);
-			const moved = yield* refusal(
-				hr.act({ 'holiday.update': [{ target, set: { entity_id: SISTER } }] })
-			);
+			const target = yield* current(t.stored_query.holiday, HOLIDAY);
+			const moved = yield* refusal(hr.update.holiday([{ target, set: { entity_id: SISTER } }]));
 			assert.equal(moved.code, 'not_found');
 			const linked = yield* t.as(
 				t.member(['employee', 'requester', 'entity_hr_controller'], {
@@ -73,13 +71,11 @@ describe('a row moved to another company', () => {
 				})
 			);
 			const outside = yield* refusal(
-				linked.act({ 'holiday.update': [{ target, set: { entity_id: SISTER } }] })
+				linked.update.holiday([{ target, set: { entity_id: SISTER } }])
 			);
 			assert.equal(outside.key, 'errors.entity_not_assigned');
 			// a change that keeps the row in the company it holds still passes
-			const renamed = yield* hr.act({
-				'holiday.update': [{ target, set: { name: 'Christmas Day' } }]
-			});
+			const renamed = yield* hr.update.holiday([{ target, set: { name: 'Christmas Day' } }]);
 			assert.equal(renamed.kind, 'committed');
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
@@ -152,61 +148,49 @@ describe('a write outside its scope', () => {
 				const employment_id = idOf('employment', uuid(on.stint));
 				const employee_id = idOf('employee_profile', uuid(on.person));
 				const balance_id = idOf('employee_balance', uuid(on.balance));
-				const company = yield* current(t, 'entity', entity_id);
-				const person = yield* current(t, 'employee_profile', employee_id);
-				const balance = yield* current(t, 'employee_balance', balance_id);
-				const loan = yield* current(t, 'loan_catalog_entry', LOAN);
+				const company = yield* current(t.stored_query.entity, entity_id);
+				const person = yield* current(t.stored_query.employee_profile, employee_id);
+				const balance = yield* current(t.stored_query.employee_balance, balance_id);
+				const loan = yield* current(t.stored_query.loan_catalog_entry, LOAN);
 				return {
-					'the company itself': hr.act({
-						'entity.update': [{ target: company, set: { representative_name: 'Representative' } }]
-					}),
-					"a company's row": hr.act({
-						'holiday.create': [
-							{ entity_id, date: PlainDate.make('2026-11-02'), name: 'Founding day' }
-						]
-					}),
-					"a stint's row": hr.act({
-						'roster_entry.create': [{ employment_id, work_date: PlainDate.make('2026-08-21') }]
-					}),
-					"a stint's leave or claim": hr.act({
-						'claim_catalog_entry.create': [
-							{
-								employment_id,
-								catalog_code: 'MEDICAL_CLAIM',
-								quantity: '10',
-								incurred_on: PlainDate.make('2026-08-03')
-							}
-						]
-					}),
-					'a loan moved to a stint': hr.act({
-						'loan_catalog_entry.update': [{ target: loan, set: { employment_id } }]
-					}),
-					'a person': hr.act({
-						'employee_profile.update': [{ target: person, set: { address: 'Moved' } }]
-					}),
-					"a person's family": hr.act({
-						'dependant.create': [
-							{ employee_id, relation: 'CHILD', born_on: PlainDate.make('2020-01-01') }
-						]
-					}),
-					"a person's balance": hr.act({
-						'employee_balance.update': [
-							{ target: balance, set: { kept_from: PlainDate.make('2026-01-01') } }
-						]
-					}),
-					"a person's ledger": hr.act({
-						'ledger_entry.create': [
-							{
-								balance_id,
-								operation: 'ADD',
-								account: 'leave',
-								code: 'ANNUAL_LEAVE',
-								amount: '1',
-								unit: 'DAY',
-								effective_on: PlainDate.make('2026-08-01')
-							}
-						]
-					})
+					'the company itself': hr.update.entity([
+						{ target: company, set: { representative_name: 'Representative' } }
+					]),
+					"a company's row": hr.create.holiday([
+						{ entity_id, date: PlainDate.make('2026-11-02'), name: 'Founding day' }
+					]),
+					"a stint's row": hr.create.roster_entry([
+						{ employment_id, work_date: PlainDate.make('2026-08-21') }
+					]),
+					"a stint's leave or claim": hr.create.claim_catalog_entry([
+						{
+							employment_id,
+							catalog_code: 'MEDICAL_CLAIM',
+							quantity: '10',
+							incurred_on: PlainDate.make('2026-08-03')
+						}
+					]),
+					'a loan moved to a stint': hr.update.loan_catalog_entry([
+						{ target: loan, set: { employment_id } }
+					]),
+					'a person': hr.update.employee_profile([{ target: person, set: { address: 'Moved' } }]),
+					"a person's family": hr.create.dependant([
+						{ employee_id, relation: 'CHILD', born_on: PlainDate.make('2020-01-01') }
+					]),
+					"a person's balance": hr.update.employee_balance([
+						{ target: balance, set: { kept_from: PlainDate.make('2026-01-01') } }
+					]),
+					"a person's ledger": hr.create.ledger_entry([
+						{
+							balance_id,
+							operation: 'ADD',
+							account: 'leave',
+							code: 'ANNUAL_LEAVE',
+							amount: '1',
+							unit: 'DAY',
+							effective_on: PlainDate.make('2026-08-01')
+						}
+					])
 				};
 			});
 			for (const [scope, write] of Object.entries<Write>(yield* writes(sister)))
@@ -216,9 +200,9 @@ describe('a write outside its scope', () => {
 				assert.notEqual(Result.isFailure(got) ? keyOf(got.failure) : null, SCOPE, scope);
 			}
 			// a controller no company is assigned to makes nobody
-			const made = nobody.act({
-				'employee_profile.create': [{ name: 'New', true_as_of: PlainDate.make('2026-08-01') }]
-			});
+			const made = nobody.create.employee_profile([
+				{ name: 'New', true_as_of: PlainDate.make('2026-08-01') }
+			]);
 			assert.equal((yield* refusal(made)).key, SCOPE);
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
@@ -229,34 +213,36 @@ describe('a write outside its scope', () => {
 			// the worker, who also reads everyone's: naming a colleague's stint is what is refused
 			const me = yield* t.as(t.member(['manager', 'requester'], { id: uuid(3) }));
 			const colleague = { employment_id: idOf('employment', uuid(906)) };
-			const claim = yield* current(t, 'claim_catalog_entry', idOf('claim_catalog_entry', uuid(81)));
-			const leave = yield* current(t, 'leave_catalog_entry', idOf('leave_catalog_entry', uuid(82)));
+			const claim = yield* current(
+				t.stored_query.claim_catalog_entry,
+				idOf('claim_catalog_entry', uuid(81))
+			);
+			const leave = yield* current(
+				t.stored_query.leave_catalog_entry,
+				idOf('leave_catalog_entry', uuid(82))
+			);
 			for (const [key, write] of Object.entries<Write>({
-				'errors.employee_own_claim_submit': me.act({
-					'claim_catalog_entry.create': [
-						{
-							...colleague,
-							catalog_code: 'MEDICAL_CLAIM',
-							quantity: '10',
-							incurred_on: PlainDate.make('2026-08-03')
-						}
-					]
-				}),
-				'errors.employee_own_claim_update': me.act({
-					'claim_catalog_entry.update': [{ target: claim, set: { quantity: '10' } }]
-				}),
-				'errors.employee_own_leave_request': me.act({
-					'leave_catalog_entry.create': [
-						leaveCreate({
-							...colleague,
-							catalog_code: 'ANNUAL_LEAVE',
-							days: wholeDays('2026-08-24')
-						})
-					]
-				}),
-				'errors.employee_own_leave_update': me.act({
-					'leave_catalog_entry.update': [{ target: leave, set: { catalog_code: 'NPL' } }]
-				})
+				'errors.employee_own_claim_submit': me.create.claim_catalog_entry([
+					{
+						...colleague,
+						catalog_code: 'MEDICAL_CLAIM',
+						quantity: '10',
+						incurred_on: PlainDate.make('2026-08-03')
+					}
+				]),
+				'errors.employee_own_claim_update': me.update.claim_catalog_entry([
+					{ target: claim, set: { quantity: '10' } }
+				]),
+				'errors.employee_own_leave_request': me.create.leave_catalog_entry([
+					leaveCreate({
+						...colleague,
+						catalog_code: 'ANNUAL_LEAVE',
+						days: wholeDays('2026-08-24')
+					})
+				]),
+				'errors.employee_own_leave_update': me.update.leave_catalog_entry([
+					{ target: leave, set: { catalog_code: 'NPL' } }
+				])
 			}))
 				assert.equal((yield* refusal(write)).key, key);
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
@@ -273,33 +259,29 @@ describe('a kiosk', () => {
 			// the pack's own company is an ordinary one and the stint is in force today: the kiosk reads neither a stint
 			// nor a roster day, so it can name none
 			const made = yield* refusal(
-				kiosk.act({
-					'roster_entry.create': [
-						{
-							employment_id: STINT,
-							work_date: PlainDate.make('2026-08-20'),
-							shift_definition_id: idOf('shift_definition', WORK),
-							actual_worked_intervals
-						}
-					]
-				})
+				kiosk.create.roster_entry([
+					{
+						employment_id: STINT,
+						work_date: PlainDate.make('2026-08-20'),
+						shift_definition_id: idOf('shift_definition', WORK),
+						actual_worked_intervals
+					}
+				])
 			);
 			assert.equal(made.code, 'not_found');
 			const clocked = yield* refusal(
-				kiosk.act({
-					'roster_entry.update': [
-						{
-							target: yield* current(t, 'roster_entry', ROSTERED),
-							set: { actual_worked_intervals }
-						}
-					]
-				})
+				kiosk.update.roster_entry([
+					{
+						target: yield* current(t.stored_query.roster_entry, ROSTERED),
+						set: { actual_worked_intervals }
+					}
+				])
 			);
 			assert.equal(clocked.code, 'not_found');
 			// and its policy holds no write on any model: a punch is the call's, under the call's own policy
 			assert.deepEqual(
 				Object.values(t.manifest.policies['kiosk']?.grants ?? {}).flatMap((grant) =>
-					Object.keys(grant).filter((held) => held !== 'outputs')
+					Object.keys(grant).filter((held) => held !== 'queries')
 				),
 				[]
 			);
@@ -340,9 +322,7 @@ describe('a loan', () => {
 			])
 				assert.equal(
 					(yield* refusal(
-						(yield* t.as(t.member(policies, { id: uuid(3) }))).act({
-							'loan_catalog_entry.create': [loan]
-						})
+						(yield* t.as(t.member(policies, { id: uuid(3) }))).create.loan_catalog_entry([loan])
 					)).code,
 					policies.some((role) => ['manager', 'supervisor', 'team_leader'].includes(role))
 						? 'forbidden'
@@ -350,9 +330,7 @@ describe('a loan', () => {
 					policies.join(', ')
 				);
 			for (const policies of [['hr_controller'], ['hr_manager']]) {
-				const made = yield* (yield* t.as(t.member(policies))).act({
-					'loan_catalog_entry.create': [loan]
-				});
+				const made = yield* (yield* t.as(t.member(policies))).create.loan_catalog_entry([loan]);
 				assert.equal(made.kind, 'committed', policies.join(', '));
 			}
 		}).pipe(Effect.provide(workspace({ seed: base, now: NOW })))

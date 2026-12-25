@@ -28,24 +28,15 @@ export default sync('credit_releases', 'kingdee', {
 		if (asked.size === 0 || ctx.configuration.directWriteCreditLimit !== true)
 			return changes.map(() => null);
 		// as they stand now: one its approvers have yet to decide, or that has closed since, goes nowhere
-		const { credit_releases } = yield* ctx.query({
-			credit_releases: {
-				where: {
-					party: { in: [...new Set(changes.map(({ row }) => row.party))] },
-					approval_status: { eq: 'approved' },
-					source_status: { eq: 'blocked' }
-				},
-				fields: [
-					'external_code',
-					'delivery_fid',
-					'bill_number',
-					'approved_content_hash',
-					'raise_from',
-					'raise_to'
-				],
-				party: { fields: ['external_code'] },
-				limit: 5000
-			}
+		const credit_releases = yield* ctx.query.credit_releases({
+			name: 'default',
+			where: {
+				party: { in: [...new Set(changes.map(({ row }) => row.party))] },
+				approval_status: { eq: 'approved' },
+				source_status: { eq: 'blocked' }
+			},
+			limit: 5000,
+			omit: ['order', 'delivery', 'source']
 		});
 		const approved = credit_releases.rows.flatMap((row) =>
 			row.$approval || !row.party

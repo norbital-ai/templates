@@ -94,10 +94,16 @@ layer(approving, { excludeTestServices: true })('orders created with direct appr
 							FStatus: '1',
 							FCheckerID: '88'
 						});
-						const { orders, order_lines } = yield* as.query({
-							orders: { where: { id: { eq: order.order } } },
-							order_lines: { where: { order: { eq: order.order } } }
-						});
+						const { orders, order_lines } = yield* Effect.all(
+							{
+								orders: as.query.orders({ name: 'row', where: { id: { eq: order.order } } }),
+								order_lines: as.query.order_lines({
+									name: 'row',
+									where: { order: { eq: order.order } }
+								})
+							},
+							{ concurrency: 'unbounded' }
+						);
 						expect(orders.rows[0]?.kingdee).toMatchObject({
 							fid: saved?.fid,
 							status: 'issued',

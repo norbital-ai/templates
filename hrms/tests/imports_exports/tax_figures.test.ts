@@ -12,17 +12,7 @@ import { boxTotal } from '../../src/data/model/obligation/service/tax_return.ts'
 import type { PayslipBreakdown } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
 import { cents, overtimeKeyed, pay, rosteredNeutral, signed, slip } from '../pay_kit.ts';
-import {
-	ENTITY,
-	lawWith,
-	query,
-	refusal,
-	storedQuery,
-	uuid,
-	withSecond,
-	withSister,
-	workspace
-} from '../kit.ts';
+import { ENTITY, lawWith, refusal, uuid, withSecond, withSister, workspace } from '../kit.ts';
 
 const WAGES = ['employment', 'roster_entry', 'overtime_catalog', 'allowance_catalog'];
 const FORM = {
@@ -53,17 +43,17 @@ const UNREGISTERED = 'Check the employer tax registration.';
 
 /** The 2026 filing task as stored, with the year the server worked out on it. */
 const taskOf = (t: Kit) =>
-	storedQuery(t, {
-		obligation: { where: { occurrence_key: { like: 'ANNUAL:2026:%' } }, limit: 10 }
-	}).pipe(
-		Effect.map(({ obligation }) => {
-			const [task] = obligation.rows;
-			const figures = figuresOf(task?.tax_figures);
-			assert.equal(obligation.rows.length, 1);
-			assert.ok(task && figures);
-			return { task, figures, wages: boxTotal(figures.tax.people[0]?.items ?? [], 'wages') };
-		})
-	);
+	t.stored_query
+		.obligation({ name: 'row', where: { occurrence_key: { like: 'ANNUAL:2026:%' } }, limit: 10 })
+		.pipe(
+			Effect.map((obligation) => {
+				const [task] = obligation.rows;
+				const figures = figuresOf(task?.tax_figures);
+				assert.equal(obligation.rows.length, 1);
+				assert.ok(task && figures);
+				return { task, figures, wages: boxTotal(figures.tax.people[0]?.items ?? [], 'wages') };
+			})
+		);
 /** What a payslip's lines pay the person in wages: the form's one box of them. */
 const wages = (lines: PayslipBreakdown['lines']) =>
 	cents(
@@ -95,28 +85,22 @@ it.live(
 			const hr = yield* t.as(t.member(['hr_manager'], { id: uuid(99) }));
 			const l1 = yield* t.as(t.member(['manager'], { id: uuid(89) }));
 			const me = yield* t.as(t.member(['employee'], { id: uuid(3) }));
-			const read = {
-				obligation: { where: { id: { eq: task.id } }, fields: ['tax_figures'], limit: 1 }
-			} as const;
+			const read = { name: 'row', where: { id: { eq: task.id } }, limit: 1 } as const;
 			for (const reader of [hr, l1])
 				assert.deepEqual(
-					figuresOf((yield* query(t, reader, read)).obligation.rows[0]?.tax_figures),
+					figuresOf((yield* reader.query.obligation(read)).rows[0]?.tax_figures),
 					figures
 				);
-			yield* Effect.flip(me.query(read));
+			yield* Effect.flip(me.query.obligation(read));
 			yield* refusal(
-				hr.act({
-					'obligation.update': [
-						{ target: task, set: { tax_figures: { ...figures, problems: [] } } }
-					]
-				})
+				hr.update.obligation([{ target: task, set: { tax_figures: { ...figures, problems: [] } } }])
 			);
 
 			// what HR gives beside payroll is stored on the task, and the year is worked out again on it
 			assert.ok(figures.problems.includes(UNREGISTERED));
-			yield* hr.act({
-				'obligation.update': [{ target: task, set: { tax_inputs: { company: { id: 'E-1' } } } }]
-			});
+			yield* hr.update.obligation([
+				{ target: task, set: { tax_inputs: { company: { id: 'E-1' } } } }
+			]);
 			yield* t.run_due();
 			const given = yield* taskOf(t);
 			assert.ok(!given.figures.problems.includes(UNREGISTERED));
@@ -124,12 +108,9 @@ it.live(
 
 			// an open task follows what the forms print of a person: their record is corrected, and its line is gone
 			assert.equal(given.figures.problems.length, 1);
-			const [profile] = (yield* storedQuery(t, { employee_profile: { limit: 1 } })).employee_profile
-				.rows;
+			const [profile] = (yield* t.stored_query.employee_profile({ name: 'row', limit: 1 })).rows;
 			assert.ok(profile);
-			yield* hr.act({
-				'employee_profile.update': [{ target: profile, set: { identity_number: 'T-1' } }]
-			});
+			yield* hr.update.employee_profile([{ target: profile, set: { identity_number: 'T-1' } }]);
 			yield* t.run_due();
 			const corrected = yield* taskOf(t);
 			assert.deepEqual(corrected.figures.problems, []);
@@ -176,22 +157,20 @@ it.live(
 			});
 			assert.ok(archive.kind === 'committed');
 			const version = (number: number, fingerprint: string) =>
-				hr.act({
-					'tax_filing.create': [
-						{
-							entity_id: ENTITY,
-							obligation_id: open.task.id,
-							year: '2026',
-							version: number,
-							fingerprint,
-							archive: archive.output
-						}
-					]
-				});
+				hr.create.tax_filing([
+					{
+						entity_id: ENTITY,
+						obligation_id: open.task.id,
+						year: '2026',
+						version: number,
+						fingerprint,
+						archive: archive.output
+					}
+				]);
 			// an archive names the year its task stores, and no other
 			yield* refusal(version(1, first.figures.fingerprint));
 			yield* version(1, open.figures.fingerprint);
-			const [filing] = (yield* storedQuery(t, { tax_filing: { limit: 1 } })).tax_filing.rows;
+			const [filing] = (yield* t.stored_query.tax_filing({ name: 'default', limit: 1 })).rows;
 			assert.ok(filing);
 			const proof = yield* hr.upload('tax_filing.receipt', {
 				name: 'receipt.pdf',
@@ -199,21 +178,17 @@ it.live(
 				bytes: new TextEncoder().encode('%PDF-1.7')
 			});
 			assert.ok(proof.kind === 'committed');
-			yield* hr.act({
-				'tax_filing.update': [
-					{
-						target: filing,
-						set: {
-							receipt: proof.output,
-							reference: 'R-1',
-							filed_on: PlainDate.unsafe('2027-01-11')
-						}
+			yield* hr.update.tax_filing([
+				{
+					target: filing,
+					set: {
+						receipt: proof.output,
+						reference: 'R-1',
+						filed_on: PlainDate.unsafe('2027-01-11')
 					}
-				]
-			});
-			yield* hr.act({
-				'obligation.update': [{ target: open.task, set: { state: 'FULFILLED' } }]
-			});
+				}
+			]);
+			yield* hr.update.obligation([{ target: open.task, set: { state: 'FULFILLED' } }]);
 
 			// December corrected once more and paid by February's run: the fulfilled task's year follows it. It no longer
 			// matches what was filed, which is what the page reads to offer a revision, and the revision is archived
@@ -226,9 +201,7 @@ it.live(
 			assert.notEqual(filed.figures.fingerprint, filing.fingerprint);
 			yield* version(2, filed.figures.fingerprint);
 			// nothing else of a fulfilled task changes
-			yield* refusal(
-				hr.act({ 'obligation.update': [{ target: filed.task, set: { due_on: null } }] })
-			);
+			yield* refusal(hr.update.obligation([{ target: filed.task, set: { due_on: null } }]));
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 );
 
@@ -307,18 +280,16 @@ it.live(
 			yield* pay(t, '2026-12');
 			yield* pay(t, '2026-12', uuid(908), SISTER);
 			const read = {
-				obligation: {
-					where: { occurrence_key: { like: 'ANNUAL:2026:%' } },
-					fields: ['entity_id', 'revision', 'tax_figures', 'tax_inputs'],
-					limit: 10
-				}
+				name: 'row',
+				where: { occurrence_key: { like: 'ANNUAL:2026:%' } },
+				limit: 10
 			} as const;
 			const manager = yield* t.as(t.member(['hr_manager'], { id: uuid(99) }));
 			const yearsOf = (reader: typeof manager) =>
-				query(t, reader, read).pipe(
-					Effect.map(({ obligation }) => {
+				reader.query.obligation(read).pipe(
+					Effect.map(({ rows }) => {
 						const year = (entity: string) => {
-							const task = obligation.rows.find((row) => row.entity_id === entity);
+							const task = rows.find((row) => row.entity_id === entity);
 							const figures = figuresOf(task?.tax_figures);
 							return task === undefined || figures === null ? null : { task, figures };
 						};
@@ -348,14 +319,12 @@ it.live(
 			assert.equal(laidOut(main.figures, {}, null).by, 'unread');
 
 			// the main company's fingerprint names the sister's year too: what changes there is reviewed again here
-			yield* manager.act({
-				'obligation.update': [
-					{
-						target: sister.task,
-						set: { tax_inputs: { [uuid(904)]: { 'Tax registration': 'T-2' } } }
-					}
-				]
-			});
+			yield* manager.update.obligation([
+				{
+					target: sister.task,
+					set: { tax_inputs: { [uuid(904)]: { 'Tax registration': 'T-2' } } }
+				}
+			]);
 			yield* t.run_due();
 			const after = yield* yearsOf(manager);
 			assert.ok(after.main && after.sister);

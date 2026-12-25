@@ -7,36 +7,29 @@ import { jsonObject } from '../foundation.js';
  * names the ones it shows. Call during component initialisation.
  */
 export function pageLaws(ctx: Pick<PageContext, 'query'>, codes: () => readonly string[]) {
-	const read = $derived.by(() => {
-		const only = codes();
-		return ctx.query({
-			jurisdiction: {
-				where: { code: { in: [...only] } },
-				limit: 1000
-			},
-			jurisdiction_change: {
-				where: {
-					jurisdiction_code: { in: [...only] }
-				},
-				fields: ['jurisdiction_code', 'effective_from', 'finding_id', 'law'],
-				limit: 10000,
-				finding_id: { fields: ['status'] }
-			}
-		});
-	});
+	const jurisdiction = $derived(
+		ctx.query.jurisdiction({ name: 'default', where: { code: { in: [...codes()] } }, limit: 1000 })
+	);
+	const changes = $derived(
+		ctx.query.jurisdiction_change({
+			name: 'default',
+			where: { jurisdiction_code: { in: [...codes()] } },
+			limit: 10000
+		})
+	);
 	const laws = $derived(
 		lawsOf({
-			jurisdiction: (read.current?.jurisdiction.rows ?? []).map(jsonObject),
-			jurisdiction_change: (read.current?.jurisdiction_change.rows ?? []).map(jsonObject)
+			jurisdiction: (jurisdiction.current?.rows ?? []).map(jsonObject),
+			jurisdiction_change: (changes.current?.rows ?? []).map(jsonObject)
 		})
 	);
 	return {
 		get loading() {
-			return read.loading;
+			return jurisdiction.loading || changes.loading;
 		},
 		/** The codes of the jurisdictions read. */
 		get codes(): readonly string[] {
-			return (read.current?.jurisdiction.rows ?? []).map((row) => row.code);
+			return (jurisdiction.current?.rows ?? []).map((row) => row.code);
 		},
 		on: (code: unknown, day: string): Law | undefined => laws(code, day)
 	};

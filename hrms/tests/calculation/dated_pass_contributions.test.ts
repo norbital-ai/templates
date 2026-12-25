@@ -8,7 +8,7 @@ import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/paysl
 import { idOf, objectValue } from '../../src/lib/reads.ts';
 import { books } from '../books.ts';
 import { carriedFor, cents, ownLines, pay, signed, slip } from '../pay_kit.ts';
-import { lawWith, pack, packTerms, storedQuery, uuid, Company, type Stage } from '../kit.ts';
+import { lawWith, pack, packTerms, uuid, Company, type Stage } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
 type Seed = ReturnType<typeof pack>;
@@ -103,8 +103,8 @@ const passSeed = (options: {
 
 /** What was charged to PASS_FUND for each month, on its own payslip or carried by a later one, by party. */
 const fundByMonth = (t: Stage) =>
-	storedQuery(t, { payslip: { limit: 12, payroll_run_id: { fields: ['period'] } } }).pipe(
-		Effect.map(({ payslip }) => {
+	t.stored_query.payslip({ name: 'facts', limit: 12 }).pipe(
+		Effect.map((payslip) => {
 			const totals = new Map<string, number>();
 			for (const row of payslip.rows)
 				for (const line of Schema.decodeUnknownSync(PayslipBreakdown)(row.breakdown).lines) {
@@ -118,12 +118,13 @@ const fundByMonth = (t: Stage) =>
 	);
 
 const readParams = (t: Stage) =>
-	storedQuery(t, {
-		statutory_parameters: {
+	t.stored_query
+		.statutory_parameters({
+			name: 'row',
 			where: { employment_id: { eq: EMPLOYMENT } },
 			limit: 50
-		}
-	}).pipe(Effect.map(({ statutory_parameters }) => statutory_parameters.rows));
+		})
+		.pipe(Effect.map((statutory_parameters) => statutory_parameters.rows));
 
 describe('a scheme owed while a dated pass stands', () => {
 	it.live(
@@ -190,9 +191,10 @@ describe('a scheme owed while a dated pass stands', () => {
 					rows.find((r) => r.effective_from === '2026-08-01'),
 					'augRow'
 				);
-				yield* (yield* t.as(t.admin)).act({
-					'statutory_parameters.delete': [{ target: augRow }],
-					'statutory_parameters.update': [
+				const admin = yield* t.as(t.admin);
+				yield* admin.transaction([
+					admin.delete.statutory_parameters([{ target: augRow }]),
+					admin.update.statutory_parameters([
 						{
 							target: julRow,
 							set: {
@@ -202,8 +204,8 @@ describe('a scheme owed while a dated pass stands', () => {
 								}
 							}
 						}
-					]
-				});
+					])
+				]);
 				yield* t.run_due();
 
 				yield* pay(t, '2026-08');
@@ -240,16 +242,17 @@ describe('a scheme owed while a dated pass stands', () => {
 				const { work_authorisation_category: _dropped, ...withoutPass } = objectValue(
 					julRow.parameters
 				);
-				yield* (yield* t.as(t.admin)).act({
-					'statutory_parameters.update': [{ target: julRow, set: { parameters: withoutPass } }],
-					'statutory_parameters.create': [
+				const admin = yield* t.as(t.admin);
+				yield* admin.transaction([
+					admin.update.statutory_parameters([{ target: julRow, set: { parameters: withoutPass } }]),
+					admin.create.statutory_parameters([
 						{
 							employment_id: EMPLOYMENT,
 							effective_from: PlainDate.make('2026-08-01'),
 							parameters: { work_authorisation_category: 'SITE_ACCESS' }
 						}
-					]
-				});
+					])
+				]);
 				yield* t.run_due();
 
 				yield* pay(t, '2026-08');
@@ -300,75 +303,62 @@ describe('a scheme owed while a dated pass stands', () => {
 
 								if (action === 0) {
 									if (existing !== undefined) {
-										yield* admin.act({
-											'statutory_parameters.update': [
-												{
-													target: existing,
-													set: {
-														parameters: {
-															...objectValue(existing.parameters),
-															work_authorisation_category: 'SITE_ACCESS'
-														},
-														clears: (existing.clears ?? []).filter(
-															(c) => c !== 'work_authorisation_category'
-														)
-													}
-												}
-											]
-										});
-									} else {
-										yield* admin.act({
-											'statutory_parameters.create': [
-												{
-													employment_id: EMPLOYMENT,
-													effective_from: PlainDate.unsafe(targetDate),
+										yield* admin.update.statutory_parameters([
+											{
+												target: existing,
+												set: {
 													parameters: {
+														...objectValue(existing.parameters),
 														work_authorisation_category: 'SITE_ACCESS'
-													}
+													},
+													clears: (existing.clears ?? []).filter(
+														(c) => c !== 'work_authorisation_category'
+													)
 												}
-											]
-										});
+											}
+										]);
+									} else {
+										yield* admin.create.statutory_parameters([
+											{
+												employment_id: EMPLOYMENT,
+												effective_from: PlainDate.unsafe(targetDate),
+												parameters: {
+													work_authorisation_category: 'SITE_ACCESS'
+												}
+											}
+										]);
 									}
 								} else if (action === 1) {
 									if (existing !== undefined && targetDate === hireDate) {
 										const { work_authorisation_category: _d, ...rest } = objectValue(
 											existing.parameters
 										);
-										yield* admin.act({
-											'statutory_parameters.update': [
-												{ target: existing, set: { parameters: rest } }
-											]
-										});
+										yield* admin.update.statutory_parameters([
+											{ target: existing, set: { parameters: rest } }
+										]);
 									} else if (existing !== undefined) {
 										const { work_authorisation_category: _d, ...rest } = objectValue(
 											existing.parameters
 										);
-										yield* admin.act({
-											'statutory_parameters.update': [
-												{
-													target: existing,
-													set: {
-														parameters: rest,
-														clears: [
-															...new Set([
-																...(existing.clears ?? []),
-																'work_authorisation_category'
-															])
-														]
-													}
+										yield* admin.update.statutory_parameters([
+											{
+												target: existing,
+												set: {
+													parameters: rest,
+													clears: [
+														...new Set([...(existing.clears ?? []), 'work_authorisation_category'])
+													]
 												}
-											]
-										});
+											}
+										]);
 									} else {
-										yield* admin.act({
-											'statutory_parameters.create': [
-												{
-													employment_id: EMPLOYMENT,
-													effective_from: PlainDate.unsafe(targetDate),
-													clears: ['work_authorisation_category']
-												}
-											]
-										});
+										yield* admin.create.statutory_parameters([
+											{
+												employment_id: EMPLOYMENT,
+												effective_from: PlainDate.unsafe(targetDate),
+												clears: ['work_authorisation_category']
+											}
+										]);
 									}
 								} else if (action === 2) {
 									const expiryChoices = ['2026-10-15', '2026-12-15', '2027-06-30', null] as const;
@@ -377,48 +367,42 @@ describe('a scheme owed while a dated pass stands', () => {
 										const { work_authorisation_expires_on: _d, ...rest } = objectValue(
 											existing.parameters
 										);
-										yield* admin.act({
-											'statutory_parameters.update': [
-												{
-													target: existing,
-													set: {
-														parameters:
-															expiry === null
-																? rest
-																: { ...rest, work_authorisation_expires_on: expiry },
-														clears:
-															expiry === null && targetDate !== hireDate
-																? [
-																		...new Set([
-																			...(existing.clears ?? []),
-																			'work_authorisation_expires_on'
-																		])
-																	]
-																: (existing.clears ?? []).filter(
-																		(c) => c !== 'work_authorisation_expires_on'
-																	)
-													}
+										yield* admin.update.statutory_parameters([
+											{
+												target: existing,
+												set: {
+													parameters:
+														expiry === null
+															? rest
+															: { ...rest, work_authorisation_expires_on: expiry },
+													clears:
+														expiry === null && targetDate !== hireDate
+															? [
+																	...new Set([
+																		...(existing.clears ?? []),
+																		'work_authorisation_expires_on'
+																	])
+																]
+															: (existing.clears ?? []).filter(
+																	(c) => c !== 'work_authorisation_expires_on'
+																)
 												}
-											]
-										});
+											}
+										]);
 									} else if (expiry !== null) {
-										yield* admin.act({
-											'statutory_parameters.create': [
-												{
-													employment_id: EMPLOYMENT,
-													effective_from: PlainDate.unsafe(targetDate),
-													parameters: { work_authorisation_expires_on: expiry }
-												}
-											]
-										});
+										yield* admin.create.statutory_parameters([
+											{
+												employment_id: EMPLOYMENT,
+												effective_from: PlainDate.unsafe(targetDate),
+												parameters: { work_authorisation_expires_on: expiry }
+											}
+										]);
 									}
 								} else {
 									const removable = current.filter((r) => r.effective_from !== hireDate);
 									const victim = removable[Math.floor(rng() * removable.length)];
 									if (victim !== undefined) {
-										yield* admin.act({
-											'statutory_parameters.delete': [{ target: victim }]
-										});
+										yield* admin.delete.statutory_parameters([{ target: victim }]);
 									}
 								}
 								yield* t.run_due();

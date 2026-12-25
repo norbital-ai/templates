@@ -20,9 +20,9 @@ const ledgers = Effect.fnUntraced(function* () {
 	};
 	const t = yield* workspace();
 	const second = committed(
-		yield* (yield* t.as(t.admin)).act({
-			'sys_integration.create': [{ integration: 'kingdee', name: 'Second ledger' }]
-		})
+		yield* (yield* t.as(t.admin)).create.sys_integration([
+			{ integration: 'kingdee', name: 'Second ledger' }
+		])
 	).of('sys_integration').id;
 	const routes = new Map<string, Source>([
 		[first, sources.first.request],
@@ -56,13 +56,10 @@ layer(Layer.effect(Ledgers, ledgers()), { excludeTestServices: true })(
 					yield* t.pull('parties', second);
 					const admin = yield* t.as(t.admin);
 					const read = (instance: typeof first) =>
-						admin
-							.query({
-								products: {
-									where: { source: { eq: instance }, external_code: { eq: '301' } }
-								}
-							})
-							.pipe(Effect.map((answer) => answer.products));
+						admin.query.products({
+							name: 'row',
+							where: { source: { eq: instance }, external_code: { eq: '301' } }
+						});
 					const original = firstRow((yield* read(first)).rows);
 					records.first['/products'] = (records.first['/products'] ?? []).map((row) => {
 						return {
@@ -81,36 +78,33 @@ layer(Layer.effect(Ledgers, ledgers()), { excludeTestServices: true })(
 						spec: 'A'
 					});
 					const party = firstRow(
-						(yield* (yield* t.as(t.admin)).query({
-							parties: { where: { source: { eq: second }, external_code: { eq: '101' } } }
-						})).parties.rows
+						(yield* (yield* t.as(t.admin)).query.parties({
+							name: 'default',
+							where: { source: { eq: second }, external_code: { eq: '101' } }
+						})).rows
 					);
 					const order = committed(
-						yield* (yield* t.as(t.admin)).act({
-							'orders.create': [
-								{
-									direction: 'sales',
-									party: party.id,
-									currency: 'CNY',
-									payment_terms: PROBE_NET30
-								}
-							]
-						})
+						yield* (yield* t.as(t.admin)).create.orders([
+							{
+								direction: 'sales',
+								party: party.id,
+								currency: 'CNY',
+								payment_terms: PROBE_NET30
+							}
+						])
 					).of('orders').id;
 					expect(
 						yield* Effect.flip(
-							(yield* t.as(t.admin)).act({
-								'order_lines.create': [
-									{
-										order,
-										product: original.id,
-										quantity: '1',
-										unit_price: '2',
-										discount_pct: '0',
-										tax_rate: '13'
-									}
-								]
-							})
+							(yield* t.as(t.admin)).create.order_lines([
+								{
+									order,
+									product: original.id,
+									quantity: '1',
+									unit_price: '2',
+									discount_pct: '0',
+									tax_rate: '13'
+								}
+							])
 						)
 					).toMatchObject({ _tag: 'ActRefused', key: 'errors.ledger_mismatch' });
 				})
@@ -155,10 +149,11 @@ layer(Layer.effect(Ledgers, ledgers()), { excludeTestServices: true })(
 					cursor: before?.cursor,
 					health: { state: 'attention', failures: 1, code: 'guest_error' }
 				});
-				const products = yield* (yield* t.as(t.admin)).query({
-					products: { where: { source: { eq: first } }, fields: ['name'] }
+				const products = yield* (yield* t.as(t.admin)).query.products({
+					name: 'row',
+					where: { source: { eq: first } }
 				});
-				expect(products.products.rows.length).toBeGreaterThan(0);
+				expect(products.rows.length).toBeGreaterThan(0);
 			})
 		);
 
@@ -200,9 +195,11 @@ layer(Layer.effect(Ledgers, ledgers()), { excludeTestServices: true })(
 					});
 					expect(fixture.submissions.size).toBe(before + 1);
 					const sync = Effect.fnUntraced(function* () {
-						return (yield* (yield* t.as(t.admin)).query({
-							orders: { where: { id: { eq: own.order } }, limit: 1 }
-						})).orders.rows[0]?.$sync?.kingdee?.status;
+						return (yield* (yield* t.as(t.admin)).query.orders({
+							name: 'row',
+							where: { id: { eq: own.order } },
+							limit: 1
+						})).rows[0]?.$sync?.kingdee?.status;
 					});
 					expect(yield* sync()).toBe('pending');
 					t.clock.set(new Date(queued.next_attempt_at).toISOString());
@@ -227,9 +224,11 @@ layer(Layer.effect(Ledgers, ledgers()), { excludeTestServices: true })(
 							params: [own.order]
 						}
 					);
-					const key = (yield* (yield* t.as(t.admin)).query({
-						orders: { where: { id: { eq: own.order } }, limit: 1 }
-					})).orders.rows[0]?.source_order_key;
+					const key = (yield* (yield* t.as(t.admin)).query.orders({
+						name: 'row',
+						where: { id: { eq: own.order } },
+						limit: 1
+					})).rows[0]?.source_order_key;
 					expect(identity).toMatchObject([
 						{
 							remote_id: `sales:0:${9002 + before}:${key}`,
@@ -245,14 +244,14 @@ layer(Layer.effect(Ledgers, ledgers()), { excludeTestServices: true })(
 			Effect.gen(function* () {
 				const { t } = yield* Ledgers;
 				const admin = yield* t.as(t.admin);
-				const before = (yield* admin.query(kingdeeIntegrationRead)).sys_integration.rows.length;
-				yield* admin.act({
-					'sys_integration.create': Array.from({ length: 21 }, (_, index) => ({
+				const before = (yield* admin.query.sys_integration(kingdeeIntegrationRead)).rows.length;
+				yield* admin.create.sys_integration(
+					Array.from({ length: 21 }, (_, index) => ({
 						integration: 'kingdee',
 						name: `Ledger ${index}`
 					}))
-				});
-				const { sys_integration } = yield* admin.query(kingdeeIntegrationRead);
+				);
+				const sys_integration = yield* admin.query.sys_integration(kingdeeIntegrationRead);
 				expect(sys_integration.rows).toHaveLength(before + 21);
 				expect(sys_integration.next).toBeNull();
 			})

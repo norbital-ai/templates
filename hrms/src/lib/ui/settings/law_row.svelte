@@ -352,10 +352,10 @@
 		);
 		if (writes.create.length === 0 && writes.update.length === 0) return close();
 		saving.run(
-			ctx.act({
-				'jurisdiction_change.create': writes.create,
-				'jurisdiction_change.update': writes.update
-			}),
+			ctx.transaction([
+				ctx.create.jurisdiction_change(writes.create),
+				ctx.update.jurisdiction_change(writes.update)
+			]),
 			{
 				then: (outcome) => {
 					if (outcome.kind === 'committed') close();

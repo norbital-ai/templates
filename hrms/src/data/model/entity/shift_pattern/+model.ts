@@ -45,9 +45,14 @@ export default model('shift_pattern', {
 		}
 	},
 	constraints: { entity_code: { unique: ['entity_id', 'code'] } },
-	outputs: {
+	queries: {
 		default: { fields: 'all', entity_id: { fields: ['settings_code'] } },
-		kiosk: { fields: ['entity_id', 'code', 'name', 'effective_range', 'pattern'] }
+		row: { fields: 'all' },
+		kiosk: { fields: ['entity_id', 'code', 'name', 'effective_range', 'pattern'] },
+		payroll: {
+			fields: ['code', 'effective_range', 'pattern'],
+			entity_id: { fields: ['settings_code'] }
+		}
 	},
 	create: {
 		fields: columns,

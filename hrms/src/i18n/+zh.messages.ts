@@ -938,6 +938,7 @@ export default messages({
 	'dated.take_away_body':
 		'以下字段已清空，因此各自自其日期起不再适用：{facts}。如果并非本意，请为其填写值，或恢复先前的值。',
 	'dated.take_away': '移除',
+	'dated.unfinished': '有按日生效项尚未填完，请补全或清空其内容。',
 	'dated.hint':
 		'所选日期起生效的内容。在某日期下更改的值自该日起生效；清空的值则自该日起移除该生效项。',
 	'errors.jurisdiction_paid_keeps':

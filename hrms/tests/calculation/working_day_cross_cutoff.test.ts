@@ -12,7 +12,6 @@ import {
 	leaveCreate,
 	pack,
 	packTerms,
-	storedQuery,
 	uuid,
 	wholeDays,
 	Company,
@@ -42,23 +41,21 @@ const withExit = (base: Seed, to: string, encash_leave = false): Seed => ({
 const fileLeave = (t: Stage, days: readonly { date: string; part: 'AM' | 'PM' }[]) =>
 	t.as(t.admin).pipe(
 		Effect.andThen((caller) =>
-			caller.act({
-				'leave_catalog_entry.create': [
-					leaveCreate({
-						employment_id: EMPLOYMENT,
-						catalog_code: 'NPL',
-						days
-					})
-				]
-			})
+			caller.create.leave_catalog_entry([
+				leaveCreate({
+					employment_id: EMPLOYMENT,
+					catalog_code: 'NPL',
+					days
+				})
+			])
 		),
 		Effect.andThen(t.run_due())
 	);
 
 /** What was paid for each month, on its own payslip or carried by a later one, signed, by code and party. */
 const paidByMonth = (t: Stage) =>
-	storedQuery(t, { payslip: { limit: 12, payroll_run_id: { fields: ['period'] } } }).pipe(
-		Effect.map(({ payslip }) => {
+	t.stored_query.payslip({ name: 'facts', limit: 12 }).pipe(
+		Effect.map((payslip) => {
 			const totals = new Map<string, number>();
 			for (const row of payslip.rows)
 				for (const line of Schema.decodeUnknownSync(PayslipBreakdown)(row.breakdown).lines) {
@@ -138,13 +135,20 @@ describe('Working-day no-pay leave past the attendance cutoff', () => {
 				assert.equal((yield* carriedFor(t, '2026-03', '2026-02'))['NPL/EMPLOYEE'], -100); // Feb 0.5/20
 
 				// the 24 Feb entry deleted after March is closed: April gives back exactly 100.00
-				const found = yield* storedQuery(t, {
-					leave_catalog_entry: {
-						where: { employment_id: { eq: EMPLOYMENT } },
-						limit: 50
+				const found = yield* Effect.all(
+					{
+						leave_catalog_entry: t.stored_query.leave_catalog_entry({
+							name: 'row',
+							where: { employment_id: { eq: EMPLOYMENT } },
+							limit: 50
+						}),
+						leave_catalog_entry_day: t.stored_query.leave_catalog_entry_day({
+							name: 'row',
+							limit: 50
+						})
 					},
-					leave_catalog_entry_day: { limit: 50 }
-				});
+					{ concurrency: 'unbounded' }
+				);
 				const febSlot = found.leave_catalog_entry_day.rows.find(
 					(d) => d.incurred_on === '2026-02-24'
 				);
@@ -153,9 +157,7 @@ describe('Working-day no-pay leave past the attendance cutoff', () => {
 					(e) => e.id === febSlot.leave_entry_id
 				);
 				assert.ok(febEntry !== undefined);
-				yield* (yield* t.as(t.admin)).act({
-					'leave_catalog_entry.delete': [{ target: febEntry }]
-				});
+				yield* (yield* t.as(t.admin)).delete.leave_catalog_entry([{ target: febEntry }]);
 				yield* t.run_due();
 
 				yield* pay(t, '2026-04');

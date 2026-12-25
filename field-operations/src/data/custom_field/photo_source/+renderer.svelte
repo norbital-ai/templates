@@ -19,16 +19,14 @@
 	const members = $derived(
 		keys === null
 			? undefined
-			: ctx.query?.({
-					sys_user: { where: keys.where, fields: ['name', 'email', 'phone'], limit: 2 }
-				})
+			: ctx.query?.sys_user({ name: 'default', where: keys.where, limit: 2 })
 	);
 </script>
 
 {#if source?.kind === 'message'}
 	<div class="min-w-0">
 		<p class="truncate text-sm font-medium">
-			{senderName(source.sender_id, members?.current?.sys_user.rows ?? []) ?? '—'}
+			{senderName(source.sender_id, members?.current?.rows ?? []) ?? '—'}
 		</p>
 		{#if source.sent_at}<p class="truncate text-meta">
 				{format({ kind: 'instant' }, source.sent_at, {

@@ -1,4 +1,4 @@
-import { automation, type ActInput } from '@norbital-ai/fuselage';
+import { automation, type WriteInput } from '@norbital-ai/fuselage';
 import { DateTime } from 'effect';
 import { loadPool } from '../lib/dispatch.js';
 import { epochMs } from '../lib/format.js';
@@ -34,7 +34,7 @@ export default automation({
 			needs.map(({ a }) => a.location)
 		);
 		const busy = [...pool.busy];
-		const updates: Extract<ActInput<'appointments.update'>, readonly unknown[]>[number][] = [];
+		const updates: Extract<WriteInput<'appointments.update'>, readonly unknown[]>[number][] = [];
 		for (const { a, slot } of needs) {
 			const best = rank(
 				{ skill: a.skill, slot, location: a.location, appointment: a.id },
@@ -58,6 +58,6 @@ export default automation({
 				}
 			});
 		}
-		yield* ctx.act({ 'appointments.update': updates });
+		yield* ctx.update.appointments(updates);
 	}
 });

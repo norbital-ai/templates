@@ -229,11 +229,9 @@ it.effect(
 		Effect.gen(function* () {
 			const t = yield* acquireWorkspace({ root, now: '2026-06-15T06:00:00.000Z' });
 			const admin = yield* t.as(t.admin);
-			const created = yield* admin.act({
-				'projects.create': [
-					{ project_name: 'Harbour block', project_role: 'main_contractor', currency: 'SGD' }
-				]
-			});
+			const created = yield* admin.create.projects([
+				{ project_name: 'Harbour block', project_role: 'main_contractor', currency: 'SGD' }
+			]);
 			const project = committed(created).of('projects').id;
 			const document = (
 				doc_type: 'invoice' | 'progress_claim' | 'credit_note' | 'purchase_order',
@@ -260,24 +258,16 @@ it.effect(
 				[document('purchase_order', 'outflow', '900.00', '2026-06-30'), ['issued']]
 			] as const;
 			for (const [values, statuses] of documents) {
-				const draft = yield* admin.act({ 'commercial_documents.create': [values] });
+				const draft = yield* admin.create.commercial_documents([values]);
 				let target = committed(draft).of('commercial_documents');
 				for (const status of statuses) {
-					const moved = yield* admin.act({
-						'commercial_documents.update': [{ target, set: { status } }]
-					});
+					const moved = yield* admin.update.commercial_documents([{ target, set: { status } }]);
 					target = committed(moved).of('commercial_documents');
 				}
 			}
-			const bills = yield* admin.query(billsRead(project));
-			const credits = yield* admin.query(negativeCreditsRead(project));
-			expect(
-				projectCashflow(
-					bills.commercial_documents.rows,
-					credits.commercial_documents.rows,
-					'2026-06-15'
-				)
-			).toEqual({
+			const bills = yield* admin.query.commercial_documents(billsRead(project));
+			const credits = yield* admin.query.commercial_documents(negativeCreditsRead(project));
+			expect(projectCashflow(bills.rows, credits.rows, '2026-06-15')).toEqual({
 				net: '4200.00',
 				months: [
 					{ month: '2026-06', inflow: '5000.00', outflow: '1000.00' },
@@ -333,34 +323,28 @@ it.effect(
 			const qs = yield* t.as(qsUser);
 
 			// Delivery member creates project and subcontractor contact; read-only viewer cannot
-			const viewerProjectDenied = yield* viewer
-				.act({
-					'projects.create': [
-						{
-							project_name: 'Denied Project',
-							project_number: 'DEN-001',
-							project_role: 'subcontractor',
-							currency: 'SGD'
-						}
-					]
-				})
+			const viewerProjectDenied = yield* viewer.create
+				.projects([
+					{
+						project_name: 'Denied Project',
+						project_number: 'DEN-001',
+						project_role: 'subcontractor',
+						currency: 'SGD'
+					}
+				])
 				.pipe(Effect.flip);
 			expect(viewerProjectDenied._tag).toBe('ActRefused');
-			expect(
-				(yield* viewer.query({ projects: { fields: ['project_number'], limit: 10 } })).projects.rows
-			).toHaveLength(0);
+			expect((yield* viewer.query.projects({ name: 'row', limit: 10 })).rows).toHaveLength(0);
 
-			const createdProject = yield* delivery.act({
-				'projects.create': [
-					{
-						project_name: 'Synthetic Logistics Hub',
-						project_number: 'SLH-001',
-						project_role: 'subcontractor',
-						currency: 'SGD',
-						zones: [{ code: 'Z-ROOF', name: 'Roof Deck', elevation_m: 18, grid_axis: 'A-F' }]
-					}
-				]
-			});
+			const createdProject = yield* delivery.create.projects([
+				{
+					project_name: 'Synthetic Logistics Hub',
+					project_number: 'SLH-001',
+					project_role: 'subcontractor',
+					currency: 'SGD',
+					zones: [{ code: 'Z-ROOF', name: 'Roof Deck', elevation_m: 18, grid_axis: 'A-F' }]
+				}
+			]);
 			const projectId = committed(createdProject).of('projects').id;
 
 			// A progress claim values work against an active client contract; with none, it is refused
@@ -370,515 +354,449 @@ it.effect(
 			expect(claimWithoutContract._tag).toBe('ActRefused');
 
 			// Delivery cannot create commercial contracts
-			const deliveryContractDenied = yield* delivery
-				.act({
-					'contracts.create': [
-						{
-							project_id: projectId,
-							title: 'Unauthorized Contract',
-							direction: 'upstream',
-							contract_type: 'subcontract',
-							currency: 'SGD'
-						}
-					]
-				})
+			const deliveryContractDenied = yield* delivery.create
+				.contracts([
+					{
+						project_id: projectId,
+						title: 'Unauthorized Contract',
+						direction: 'upstream',
+						contract_type: 'subcontract',
+						currency: 'SGD'
+					}
+				])
 				.pipe(Effect.flip);
 			expect(deliveryContractDenied._tag).toBe('ActRefused');
-			expect(
-				(yield* viewer.query({ contracts: { fields: ['title'], limit: 10 } })).contracts.rows
-			).toHaveLength(0);
+			expect((yield* viewer.query.contracts({ name: 'default', limit: 10 })).rows).toHaveLength(0);
 
 			// Commercial QS creates catalog items + contact + upstream & downstream contracts
-			const catalogCreate = yield* qs.act({
-				'item_matrix.create': [
-					{
-						code: 'ROOF-DECK',
-						name: 'Metal Roof Deck',
-						category: 'bim_asset',
-						discipline: 'architecture',
-						trade_specialty: 'roofing',
-						ifc_classes: ['IFCROOF'],
-						unit: 'm2',
-						quantity_basis: 'area',
-						currency: 'SGD',
-						unit_rate: '200.00',
-						waste_factor_pct: '0.0',
-						active: true
-					},
-					{
-						code: 'WP-MEMB',
-						name: 'Membrane Rolls',
-						category: 'bim_asset',
-						discipline: 'architecture',
-						trade_specialty: 'waterproofing',
-						ifc_classes: ['IFCROOF'],
-						unit: 'ea',
-						quantity_basis: 'count',
-						currency: 'SGD',
-						unit_rate: '1000.00',
-						waste_factor_pct: '0.0',
-						active: true
-					},
-					{
-						code: 'GEN-CRANE',
-						name: 'Tower Crane Hire',
-						category: 'additional_cost',
-						discipline: 'preliminaries',
-						trade_specialty: 'general',
-						unit: 'month',
-						quantity_basis: 'lump_sum',
-						currency: 'SGD',
-						unit_rate: '12000.00',
-						waste_factor_pct: '0.0',
-						active: true
-					}
-				]
-			});
+			const catalogCreate = yield* qs.create.item_matrix([
+				{
+					code: 'ROOF-DECK',
+					name: 'Metal Roof Deck',
+					category: 'bim_asset',
+					discipline: 'architecture',
+					trade_specialty: 'roofing',
+					ifc_classes: ['IFCROOF'],
+					unit: 'm2',
+					quantity_basis: 'area',
+					currency: 'SGD',
+					unit_rate: '200.00',
+					waste_factor_pct: '0.0',
+					active: true
+				},
+				{
+					code: 'WP-MEMB',
+					name: 'Membrane Rolls',
+					category: 'bim_asset',
+					discipline: 'architecture',
+					trade_specialty: 'waterproofing',
+					ifc_classes: ['IFCROOF'],
+					unit: 'ea',
+					quantity_basis: 'count',
+					currency: 'SGD',
+					unit_rate: '1000.00',
+					waste_factor_pct: '0.0',
+					active: true
+				},
+				{
+					code: 'GEN-CRANE',
+					name: 'Tower Crane Hire',
+					category: 'additional_cost',
+					discipline: 'preliminaries',
+					trade_specialty: 'general',
+					unit: 'month',
+					quantity_basis: 'lump_sum',
+					currency: 'SGD',
+					unit_rate: '12000.00',
+					waste_factor_pct: '0.0',
+					active: true
+				}
+			]);
 			if (catalogCreate.kind !== 'committed') throw new Error('Catalog create failed');
 			const bimCatalogId = recordOf(catalogCreate.records, 'item_matrix', 0).id;
 			const adhocCatalogId = recordOf(catalogCreate.records, 'item_matrix', 2).id;
 
 			// Free-text uncataloged commercial line code is refused cleanly
-			const uncatalogedContract = yield* qs
-				.act({
-					'contracts.create': [
-						{
-							project_id: projectId,
-							title: 'Uncataloged Free-Text Contract',
-							direction: 'upstream',
-							contract_type: 'subcontract',
-							currency: 'SGD',
-							lines: [
-								{
-									code: 'FREE-TEXT-999',
-									description: 'Random uncataloged item',
-									unit: 'ls',
-									qty: '1',
-									unit_rate: '5000.00',
-									amount: '5000.00'
-								}
-							]
-						}
-					]
-				})
+			const uncatalogedContract = yield* qs.create
+				.contracts([
+					{
+						project_id: projectId,
+						title: 'Uncataloged Free-Text Contract',
+						direction: 'upstream',
+						contract_type: 'subcontract',
+						currency: 'SGD',
+						lines: [
+							{
+								code: 'FREE-TEXT-999',
+								description: 'Random uncataloged item',
+								unit: 'ls',
+								qty: '1',
+								unit_rate: '5000.00',
+								amount: '5000.00'
+							}
+						]
+					}
+				])
 				.pipe(Effect.flip);
 			expect(uncatalogedContract._tag).toBe('ActRefused');
 
-			const contactCreate = yield* qs.act({
-				'contacts.create': [
-					{
-						full_name: 'Alex Ong',
-						company_name: 'Synthetic Roofing Pte Ltd',
-						role: 'subcontractor',
-						trade_specialty: 'roofing',
-						phone: '+65 8111 2222',
-						email: 'alex@syntheticroofing.test',
-						payment_terms_days: 45
-					}
-				]
-			});
+			const contactCreate = yield* qs.create.contacts([
+				{
+					full_name: 'Alex Ong',
+					company_name: 'Synthetic Roofing Pte Ltd',
+					role: 'subcontractor',
+					trade_specialty: 'roofing',
+					phone: '+65 8111 2222',
+					email: 'alex@syntheticroofing.test',
+					payment_terms_days: 45
+				}
+			]);
 			const contactId = committed(contactCreate).of('contacts').id;
 
-			const contractsCreate = yield* qs.act({
-				'contracts.create': [
-					{
-						project_id: projectId,
-						title: 'Upstream Roofing Package',
-						direction: 'upstream',
-						contract_type: 'subcontract',
-						trade_specialty: 'roofing',
-						currency: 'SGD',
-						lines: [
-							{
-								code: 'ROOF-DECK',
-								description: 'Metal Roof Deck',
-								unit: 'm2',
-								qty: '1000',
-								unit_rate: '200.00',
-								amount: '200000.00'
-							}
-						]
-					},
-					{
-						project_id: projectId,
-						title: 'Downstream Waterproofing Supply',
-						direction: 'downstream',
-						contract_type: 'supply_agreement',
-						trade_specialty: 'waterproofing',
-						contact_id: contactId,
-						currency: 'SGD',
-						lines: [
-							{
-								code: 'WP-MEMB',
-								description: 'Membrane Rolls',
-								unit: 'ea',
-								qty: '50',
-								unit_rate: '1000.00',
-								amount: '50000.00'
-							}
-						]
-					}
-				]
-			});
+			const contractsCreate = yield* qs.create.contracts([
+				{
+					project_id: projectId,
+					title: 'Upstream Roofing Package',
+					direction: 'upstream',
+					contract_type: 'subcontract',
+					trade_specialty: 'roofing',
+					currency: 'SGD',
+					lines: [
+						{
+							code: 'ROOF-DECK',
+							description: 'Metal Roof Deck',
+							unit: 'm2',
+							qty: '1000',
+							unit_rate: '200.00',
+							amount: '200000.00'
+						}
+					]
+				},
+				{
+					project_id: projectId,
+					title: 'Downstream Waterproofing Supply',
+					direction: 'downstream',
+					contract_type: 'supply_agreement',
+					trade_specialty: 'waterproofing',
+					contact_id: contactId,
+					currency: 'SGD',
+					lines: [
+						{
+							code: 'WP-MEMB',
+							description: 'Membrane Rolls',
+							unit: 'ea',
+							qty: '50',
+							unit_rate: '1000.00',
+							amount: '50000.00'
+						}
+					]
+				}
+			]);
 			if (contractsCreate.kind !== 'committed') throw new Error('Contracts create failed');
 			const upstreamCtr = recordOf(contractsCreate.records, 'contracts', 0);
 			const downstreamCtr = recordOf(contractsCreate.records, 'contracts', 1);
 
 			// Direct override of line-managed contract_value is refused AND leaves persisted value unchanged
-			const overrideAttempt = yield* qs
-				.act({
-					'contracts.update': [{ target: upstreamCtr, set: { contract_value: '999999.00' } }]
-				})
+			const overrideAttempt = yield* qs.update
+				.contracts([{ target: upstreamCtr, set: { contract_value: '999999.00' } }])
 				.pipe(Effect.flip);
 			expect(overrideAttempt._tag).toBe('ActRefused');
-			const afterOverride = (yield* viewer.query({
-				contracts: {
-					where: { id: { eq: upstreamCtr.id } },
-					fields: ['contract_value'],
-					limit: 1
-				}
-			})).contracts.rows[0];
+			const afterOverride = (yield* viewer.query.contracts({
+				name: 'default',
+				where: { id: { eq: upstreamCtr.id } },
+				limit: 1
+			})).rows[0];
 			expect(afterOverride?.['contract_value']).toBe('200000.00');
 
 			// Non-admin QS moves status (exercises policy moves: 'all'): draft -> under_review -> draft -> active
-			const toReview = yield* qs.act({
-				'contracts.update': [{ target: upstreamCtr, set: { status: 'under_review' } }]
-			});
+			const toReview = yield* qs.update.contracts([
+				{ target: upstreamCtr, set: { status: 'under_review' } }
+			]);
 			const reviewedRef = committed(toReview).of('contracts');
 
-			const backToDraft = yield* qs.act({
-				'contracts.update': [{ target: reviewedRef, set: { status: 'draft' } }]
-			});
+			const backToDraft = yield* qs.update.contracts([
+				{ target: reviewedRef, set: { status: 'draft' } }
+			]);
 			const draftRef = committed(backToDraft).of('contracts');
 
-			const activated = yield* qs.act({
-				'contracts.update': [{ target: draftRef, set: { status: 'active' } }]
-			});
+			const activated = yield* qs.update.contracts([
+				{ target: draftRef, set: { status: 'active' } }
+			]);
 			const activeRef = committed(activated).of('contracts');
 
-			const storedCtr = (yield* viewer.query({
-				contracts: {
-					where: { id: { eq: activeRef.id } },
-					fields: ['signed_date', 'contract_value', 'tax_rate'],
-					limit: 1
-				}
-			})).contracts.rows[0];
+			const storedCtr = (yield* viewer.query.contracts({
+				name: 'default',
+				where: { id: { eq: activeRef.id } },
+				limit: 1
+			})).rows[0];
 			expect(storedCtr?.['signed_date']).toBe('2026-06-15');
 
 			// Active contract lock refuses pricing edits AND preserves persisted tax_rate
-			const lockedEdit = yield* qs
-				.act({
-					'contracts.update': [{ target: activeRef, set: { tax_rate: '12.00' } }]
-				})
+			const lockedEdit = yield* qs.update
+				.contracts([{ target: activeRef, set: { tax_rate: '12.00' } }])
 				.pipe(Effect.flip);
 			expect(lockedEdit._tag).toBe('ActRefused');
-			const afterLockedEdit = (yield* viewer.query({
-				contracts: { where: { id: { eq: activeRef.id } }, fields: ['tax_rate'], limit: 1 }
-			})).contracts.rows[0];
+			const afterLockedEdit = (yield* viewer.query.contracts({
+				name: 'default',
+				where: { id: { eq: activeRef.id } },
+				limit: 1
+			})).rows[0];
 			expect(afterLockedEdit?.['tax_rate']).toBe('9');
 
 			// Create PO -> DO -> Invoice 3-way match via non-admin QS
-			const poCreate = yield* qs.act({
-				'commercial_documents.create': [
-					{
-						project_id: projectId,
-						doc_type: 'purchase_order',
-						direction: 'outflow',
-						external_reference: 'PO-SYN-001',
-						contract_id: downstreamCtr.id,
-						contact_id: contactId,
-						currency: 'SGD',
-						tax_rate: '9.00',
-						lines: [
-							{
-								code: 'WP-MEMB',
-								description: 'Membrane Rolls',
-								unit: 'ea',
-								qty: '50',
-								unit_rate: '1000.00',
-								amount: '50000.00'
-							}
-						]
-					}
-				]
-			});
+			const poCreate = yield* qs.create.commercial_documents([
+				{
+					project_id: projectId,
+					doc_type: 'purchase_order',
+					direction: 'outflow',
+					external_reference: 'PO-SYN-001',
+					contract_id: downstreamCtr.id,
+					contact_id: contactId,
+					currency: 'SGD',
+					tax_rate: '9.00',
+					lines: [
+						{
+							code: 'WP-MEMB',
+							description: 'Membrane Rolls',
+							unit: 'ea',
+							qty: '50',
+							unit_rate: '1000.00',
+							amount: '50000.00'
+						}
+					]
+				}
+			]);
 			const poRef = committed(poCreate).of('commercial_documents');
 
-			const doAndInv = yield* qs.act({
-				'commercial_documents.create': [
-					{
-						project_id: projectId,
-						doc_type: 'delivery_order',
-						direction: 'outflow',
-						external_reference: 'DO-SYN-001',
-						contract_id: downstreamCtr.id,
-						contact_id: contactId,
-						parent_document_id: poRef.id,
-						currency: 'SGD',
-						tax_rate: '9.00',
-						subtotal: '50000.00',
-						delivery_date: PlainDate.make('2026-06-14')
-					},
-					{
-						project_id: projectId,
-						doc_type: 'invoice',
-						direction: 'outflow',
-						external_reference: 'INV-SYN-001',
-						contract_id: downstreamCtr.id,
-						contact_id: contactId,
-						parent_document_id: poRef.id,
-						currency: 'SGD',
-						tax_rate: '9.00',
-						subtotal: '50000.00'
-					}
-				]
-			});
+			const doAndInv = yield* qs.create.commercial_documents([
+				{
+					project_id: projectId,
+					doc_type: 'delivery_order',
+					direction: 'outflow',
+					external_reference: 'DO-SYN-001',
+					contract_id: downstreamCtr.id,
+					contact_id: contactId,
+					parent_document_id: poRef.id,
+					currency: 'SGD',
+					tax_rate: '9.00',
+					subtotal: '50000.00',
+					delivery_date: PlainDate.make('2026-06-14')
+				},
+				{
+					project_id: projectId,
+					doc_type: 'invoice',
+					direction: 'outflow',
+					external_reference: 'INV-SYN-001',
+					contract_id: downstreamCtr.id,
+					contact_id: contactId,
+					parent_document_id: poRef.id,
+					currency: 'SGD',
+					tax_rate: '9.00',
+					subtotal: '50000.00'
+				}
+			]);
 			if (doAndInv.kind !== 'committed') throw new Error('DO/Inv create failed');
 			const doRef = recordOf(doAndInv.records, 'commercial_documents', 0);
 			const invRef = recordOf(doAndInv.records, 'commercial_documents', 1);
 
-			const matched = (yield* viewer.query({
-				commercial_documents: {
-					where: { id: { in: [doRef.id, invRef.id] } },
-					fields: ['doc_type', 'total_amount', 'due_date', 'match_status'],
-					limit: 10
-				}
-			})).commercial_documents.rows;
+			const matched = (yield* viewer.query.commercial_documents({
+				name: 'default',
+				where: { id: { in: [doRef.id, invRef.id] } },
+				limit: 10
+			})).rows;
 			expect(matched.every((r) => r['match_status'] === 'matched')).toBe(true);
 			expect(matched.every((r) => r['total_amount'] === '54500.00')).toBe(true);
 
 			// With no governing contract, a document falls due on its partner's standard terms (45 days)
-			const partnerInvoice = yield* qs.act({
-				'commercial_documents.create': [
-					{
-						project_id: projectId,
-						doc_type: 'invoice',
-						direction: 'outflow',
-						contact_id: contactId,
-						currency: 'SGD',
-						subtotal: '1000.00',
-						issue_date: PlainDate.make('2026-06-01')
-					}
-				]
-			});
+			const partnerInvoice = yield* qs.create.commercial_documents([
+				{
+					project_id: projectId,
+					doc_type: 'invoice',
+					direction: 'outflow',
+					contact_id: contactId,
+					currency: 'SGD',
+					subtotal: '1000.00',
+					issue_date: PlainDate.make('2026-06-01')
+				}
+			]);
 			if (partnerInvoice.kind !== 'committed') throw new Error('Partner invoice failed');
 			expect(
-				(yield* viewer.query({
-					commercial_documents: {
-						where: { id: { eq: committed(partnerInvoice).of('commercial_documents').id } },
-						fields: ['due_date'],
-						limit: 1
-					}
-				})).commercial_documents.rows[0]?.['due_date']
+				(yield* viewer.query.commercial_documents({
+					name: 'default',
+					where: { id: { eq: committed(partnerInvoice).of('commercial_documents').id } },
+					limit: 1
+				})).rows[0]?.['due_date']
 			).toBe('2026-07-16');
 
 			// Clearing parent_document_id resets match_status to 'unmatched' and clears match_notes
-			const unlinkedDo = yield* qs.act({
-				'commercial_documents.update': [{ target: doRef, set: { parent_document_id: null } }]
-			});
+			const unlinkedDo = yield* qs.update.commercial_documents([
+				{ target: doRef, set: { parent_document_id: null } }
+			]);
 			if (unlinkedDo.kind !== 'committed') throw new Error('Unlink DO failed');
-			const doAfterUnlink = (yield* viewer.query({
-				commercial_documents: {
-					where: { id: { eq: doRef.id } },
-					fields: ['match_status', 'match_notes'],
-					limit: 1
-				}
-			})).commercial_documents.rows[0];
+			const doAfterUnlink = (yield* viewer.query.commercial_documents({
+				name: 'default',
+				where: { id: { eq: doRef.id } },
+				limit: 1
+			})).rows[0];
 			expect(doAfterUnlink?.['match_status']).toBe('unmatched');
 			expect(doAfterUnlink?.['match_notes']).toBeNull();
 
 			// Issue & lock invoice -> verify refused edit leaves persisted subtotal unchanged
-			const issuedInv = yield* qs.act({
-				'commercial_documents.update': [{ target: invRef, set: { status: 'issued' } }]
-			});
+			const issuedInv = yield* qs.update.commercial_documents([
+				{ target: invRef, set: { status: 'issued' } }
+			]);
 			const issuedRef = committed(issuedInv).of('commercial_documents');
-			const lockedInvEdit = yield* qs
-				.act({
-					'commercial_documents.update': [{ target: issuedRef, set: { subtotal: '99999.00' } }]
-				})
+			const lockedInvEdit = yield* qs.update
+				.commercial_documents([{ target: issuedRef, set: { subtotal: '99999.00' } }])
 				.pipe(Effect.flip);
 			expect(lockedInvEdit._tag).toBe('ActRefused');
-			const persistedInv = (yield* viewer.query({
-				commercial_documents: {
-					where: { id: { eq: issuedRef.id } },
-					fields: ['subtotal', 'status'],
-					limit: 1
-				}
-			})).commercial_documents.rows[0];
+			const persistedInv = (yield* viewer.query.commercial_documents({
+				name: 'default',
+				where: { id: { eq: issuedRef.id } },
+				limit: 1
+			})).rows[0];
 			expect(persistedInv?.['subtotal']).toBe('50000.00');
 			expect(persistedInv?.['status']).toBe('issued');
 
 			const admin = yield* t.as(t.admin);
-			const taskCreate = yield* delivery.act({
-				'tasks.create': [
-					{
-						project_id: projectId,
-						task_code: 'WBS-R1',
-						title: 'Install metal roof deck',
-						zone: 'Z-ROOF',
-						trade_specialty: 'roofing',
-						progress_pct: '50.0'
-					}
-				]
-			});
+			const taskCreate = yield* delivery.create.tasks([
+				{
+					project_id: projectId,
+					task_code: 'WBS-R1',
+					title: 'Install metal roof deck',
+					zone: 'Z-ROOF',
+					trade_specialty: 'roofing',
+					progress_pct: '50.0'
+				}
+			]);
 			const taskRef = committed(taskCreate).of('tasks');
 			// Delivery & QS log polymorphic activities across tasks and projects; a read-only viewer cannot
-			const taskAct = yield* delivery.act({
-				'activities.create': [
+			const taskAct = yield* delivery.create.activities([
+				{
+					about: { model: 'tasks', id: taskRef.id },
+					title: 'Roof deck fixing check',
+					description: 'Deck fixings checked.'
+				}
+			]);
+			expect(taskAct.kind).toBe('committed');
+			const posted = (yield* viewer.query.activities({
+				name: 'default',
+				where: { about: { tasks: { eq: taskRef.id } } },
+				limit: 1
+			})).rows[0];
+			expect(posted?.author?.id).toBe(deliveryUser.id);
+			expect(posted?.project_id?.id).toBe(projectId);
+			const viewerDenied = yield* viewer.create
+				.activities([
 					{
 						about: { model: 'tasks', id: taskRef.id },
-						title: 'Roof deck fixing check',
-						description: 'Deck fixings checked.'
+						title: 'Viewer note',
+						description: 'Looks good.'
 					}
-				]
-			});
-			expect(taskAct.kind).toBe('committed');
-			const posted = (yield* viewer.query({
-				activities: {
-					where: { about: { tasks: { eq: taskRef.id } } },
-					fields: ['author', 'project_id', 'title'],
-					limit: 1
-				}
-			})).activities.rows[0];
-			expect(posted?.['author']).toBe(deliveryUser.id);
-			expect(posted?.['project_id']).toBe(projectId);
-			const viewerDenied = yield* viewer
-				.act({
-					'activities.create': [
-						{
-							about: { model: 'tasks', id: taskRef.id },
-							title: 'Viewer note',
-							description: 'Looks good.'
-						}
-					]
-				})
+				])
 				.pipe(Effect.flip);
 			expect(viewerDenied._tag).toBe('ActRefused');
 			// Commercial QS can also log polymorphic activities (e.g. against project)
-			const qsProjectAct = yield* qs.act({
-				'activities.create': [
-					{
-						about: { model: 'projects', id: projectId },
-						title: 'Valuation walkdown',
-						description: 'Verified roofing progress for monthly claim.'
-					}
-				]
-			});
+			const qsProjectAct = yield* qs.create.activities([
+				{
+					about: { model: 'projects', id: projectId },
+					title: 'Valuation walkdown',
+					description: 'Verified roofing progress for monthly claim.'
+				}
+			]);
 			expect(qsProjectAct.kind).toBe('committed');
 			// Project roll-up query sees both task-level and project-level activities
 			expect(
-				(yield* viewer.query({
-					activities: {
-						where: { project_id: { eq: projectId } },
-						fields: ['title'],
-						limit: 10
-					}
-				})).activities.rows
+				(yield* viewer.query.activities({
+					name: 'default',
+					where: { project_id: { eq: projectId } },
+					limit: 10
+				})).rows
 			).toHaveLength(2);
 
-			const movedTask = yield* delivery.act({
-				'tasks.update': [{ target: taskRef, set: { status: 'in_progress' } }]
-			});
+			const movedTask = yield* delivery.update.tasks([
+				{ target: taskRef, set: { status: 'in_progress' } }
+			]);
 			expect(movedTask.kind).toBe('committed');
 
 			// Custom policy verdicts in construction_connections: personal ok; shared, other-owner, and non-personal refused
-			const ownConn = yield* delivery.act({
-				'sys_integration.create': [
-					{
-						integration: 'personal_whatsapp',
-						name: 'My WhatsApp',
-						owner: fixtureId('sys_user', deliveryUser.id),
-						classifier: { enabled: true, guidance: 'Focus on site progress and variations.' }
-					}
-				]
-			});
+			const ownConn = yield* delivery.create.sys_integration([
+				{
+					integration: 'personal_whatsapp',
+					name: 'My WhatsApp',
+					owner: fixtureId('sys_user', deliveryUser.id),
+					classifier: { enabled: true, guidance: 'Focus on site progress and variations.' }
+				}
+			]);
 			expect(ownConn.kind).toBe('committed');
 			const ownConnRef = committed(ownConn).of('sys_integration');
 
-			const sharedConnDenied = yield* delivery
-				.act({
-					'sys_integration.create': [
-						{ integration: 'personal_whatsapp', name: 'Shared WA', owner: null }
-					]
-				})
+			const sharedConnDenied = yield* delivery.create
+				.sys_integration([{ integration: 'personal_whatsapp', name: 'Shared WA', owner: null }])
 				.pipe(Effect.flip);
 			expect(sharedConnDenied._tag).toBe('ActRefused');
-			const otherOwnerConnDenied = yield* delivery
-				.act({
-					'sys_integration.create': [
-						{
-							integration: 'personal_whatsapp',
-							name: 'Other WA',
-							owner: fixtureId('sys_user', qsUser.id)
-						}
-					]
-				})
+			const otherOwnerConnDenied = yield* delivery.create
+				.sys_integration([
+					{
+						integration: 'personal_whatsapp',
+						name: 'Other WA',
+						owner: fixtureId('sys_user', qsUser.id)
+					}
+				])
 				.pipe(Effect.flip);
 			expect(otherOwnerConnDenied._tag).toBe('ActRefused');
-			const nonPersonalConnDenied = yield* delivery
-				.act({
-					'sys_integration.create': [
-						{
-							integration: 'autodesk_acc',
-							name: 'Personal ACC',
-							owner: fixtureId('sys_user', deliveryUser.id)
-						}
-					]
-				})
+			const nonPersonalConnDenied = yield* delivery.create
+				.sys_integration([
+					{
+						integration: 'autodesk_acc',
+						name: 'Personal ACC',
+						owner: fixtureId('sys_user', deliveryUser.id)
+					}
+				])
 				.pipe(Effect.flip);
 			expect(nonPersonalConnDenied._tag).toBe('ActRefused');
 
 			// Verify none of the 3 refused sys_integration rows persisted
-			const storedConns = (yield* admin.query({ sys_integration: { fields: ['name'], limit: 20 } }))
-				.sys_integration.rows;
+			const storedConns = (yield* admin.query.sys_integration({ name: 'default', limit: 20 })).rows;
 			expect(storedConns.map((r) => r['name'])).toEqual(['My WhatsApp']);
 
 			// sys_integration update/delete verdicts (including classifier): owner succeeds, other member refused & persisted state unchanged
-			const ownConnUpdate = yield* delivery.act({
-				'sys_integration.update': [
-					{
-						target: ownConnRef,
-						set: {
-							name: 'Site WhatsApp Personal',
-							classifier: { enabled: true, guidance: 'Capture all site chats.' }
-						}
+			const ownConnUpdate = yield* delivery.update.sys_integration([
+				{
+					target: ownConnRef,
+					set: {
+						name: 'Site WhatsApp Personal',
+						classifier: { enabled: true, guidance: 'Capture all site chats.' }
 					}
-				]
-			});
+				}
+			]);
 			const updatedConnRef = committed(ownConnUpdate).of('sys_integration');
 
-			const otherConnUpdateDenied = yield* qs
-				.act({
-					'sys_integration.update': [
-						{ target: updatedConnRef, set: { name: 'Hijacked', classifier: { enabled: false } } }
-					]
-				})
+			const otherConnUpdateDenied = yield* qs.update
+				.sys_integration([
+					{ target: updatedConnRef, set: { name: 'Hijacked', classifier: { enabled: false } } }
+				])
 				.pipe(Effect.flip);
 			expect(otherConnUpdateDenied._tag).toBe('ActRefused');
-			const otherConnDeleteDenied = yield* qs
-				.act({ 'sys_integration.delete': [{ target: updatedConnRef }] })
+			const otherConnDeleteDenied = yield* qs.delete
+				.sys_integration([{ target: updatedConnRef }])
 				.pipe(Effect.flip);
 			expect(otherConnDeleteDenied._tag).toBe('ActRefused');
-			const persistedConn = (yield* admin.query({
-				sys_integration: {
-					where: { id: { eq: updatedConnRef.id } },
-					fields: ['name', 'classifier'],
-					limit: 1
-				}
-			})).sys_integration.rows[0];
+			const persistedConn = (yield* admin.query.sys_integration({
+				name: 'default',
+				where: { id: { eq: updatedConnRef.id } },
+				limit: 1
+			})).rows[0];
 			expect(persistedConn?.['name']).toBe('Site WhatsApp Personal');
 			expect(persistedConn?.['classifier']).toEqual({
 				enabled: true,
 				guidance: 'Capture all site chats.'
 			});
 
-			const ownConnDelete = yield* delivery.act({
-				'sys_integration.delete': [{ target: updatedConnRef }]
-			});
+			const ownConnDelete = yield* delivery.delete.sys_integration([{ target: updatedConnRef }]);
 			expect(ownConnDelete.kind).toBe('committed');
 			expect(
-				(yield* admin.query({ sys_integration: { fields: ['id'], limit: 10 } })).sys_integration
-					.rows
+				(yield* admin.query.sys_integration({ name: 'default', limit: 10 })).rows
 			).toHaveLength(0);
 
 			// RBAC: viewer is denied generate_payment_claim; paired with admitted QS invocation
@@ -897,13 +815,11 @@ it.effect(
 			expect(claim.retention_held).toBe('10000.00');
 			expect(claim.net_claimable).toBe('90000.00');
 
-			const persistedClaim = (yield* viewer.query({
-				commercial_documents: {
-					where: { id: { eq: fixtureId('commercial_documents', claim.document_id) } },
-					fields: ['doc_type', 'direction', 'status', 'subtotal', 'retention_amount', 'net_amount'],
-					limit: 1
-				}
-			})).commercial_documents.rows[0];
+			const persistedClaim = (yield* viewer.query.commercial_documents({
+				name: 'default',
+				where: { id: { eq: fixtureId('commercial_documents', claim.document_id) } },
+				limit: 1
+			})).rows[0];
 			expect(persistedClaim?.['doc_type']).toBe('progress_claim');
 			expect(persistedClaim?.['direction']).toBe('inflow');
 			expect(persistedClaim?.['status']).toBe('draft');
@@ -911,81 +827,71 @@ it.effect(
 			expect(persistedClaim?.['net_amount']).toBe('98100.00');
 
 			// Ad-hoc costs: RBAC (delivery denied, QS admitted), mandatory ad-hoc catalog enforcement, exact BigDecimal qty * unit_rate, and incurred lock
-			const deliveryAdhocDenied = yield* delivery
-				.act({
-					'adhoc_costs.create': [
-						{
-							project_id: projectId,
-							catalog_item_id: adhocCatalogId,
-							title: 'Unauthorized Prelim',
-							currency: 'SGD',
-							unit: 'month',
-							qty: '1',
-							unit_rate: '5000.00'
-						}
-					]
-				})
+			const deliveryAdhocDenied = yield* delivery.create
+				.adhoc_costs([
+					{
+						project_id: projectId,
+						catalog_item_id: adhocCatalogId,
+						title: 'Unauthorized Prelim',
+						currency: 'SGD',
+						unit: 'month',
+						qty: '1',
+						unit_rate: '5000.00'
+					}
+				])
 				.pipe(Effect.flip);
 			expect(deliveryAdhocDenied._tag).toBe('ActRefused');
 
 			// Wrong catalog category (bim_asset instead of additional_cost) is refused
-			const wrongCatalogAdhoc = yield* qs
-				.act({
-					'adhoc_costs.create': [
-						{
-							project_id: projectId,
-							catalog_item_id: bimCatalogId,
-							title: 'Wrong Category Adhoc',
-							qty: '1',
-							unit_rate: '5000.00'
-						}
-					]
-				})
+			const wrongCatalogAdhoc = yield* qs.create
+				.adhoc_costs([
+					{
+						project_id: projectId,
+						catalog_item_id: bimCatalogId,
+						title: 'Wrong Category Adhoc',
+						qty: '1',
+						unit_rate: '5000.00'
+					}
+				])
 				.pipe(Effect.flip);
 			expect(wrongCatalogAdhoc._tag).toBe('ActRefused');
 			expect(
-				(yield* viewer.query({
-					adhoc_costs: { where: { project_id: { eq: projectId } }, fields: ['title'], limit: 10 }
-				})).adhoc_costs.rows
+				(yield* viewer.query.adhoc_costs({
+					name: 'row',
+					where: { project_id: { eq: projectId } },
+					limit: 10
+				})).rows
 			).toHaveLength(0);
 
-			const adhocCreate = yield* qs.act({
-				'adhoc_costs.create': [
-					{
-						project_id: projectId,
-						catalog_item_id: adhocCatalogId,
-						title: 'Tower Crane Hire',
-						qty: '2.5',
-						unit_rate: '12000.00'
-					}
-				]
-			});
+			const adhocCreate = yield* qs.create.adhoc_costs([
+				{
+					project_id: projectId,
+					catalog_item_id: adhocCatalogId,
+					title: 'Tower Crane Hire',
+					qty: '2.5',
+					unit_rate: '12000.00'
+				}
+			]);
 			const adhocRef = committed(adhocCreate).of('adhoc_costs');
 
-			const adhocApproved = yield* qs.act({
-				'adhoc_costs.update': [{ target: adhocRef, set: { status: 'approved' } }]
-			});
-			const adhocIncurred = yield* qs.act({
-				'adhoc_costs.update': [
-					{ target: committed(adhocApproved).of('adhoc_costs'), set: { status: 'incurred' } }
-				]
-			});
+			const adhocApproved = yield* qs.update.adhoc_costs([
+				{ target: adhocRef, set: { status: 'approved' } }
+			]);
+			const adhocIncurred = yield* qs.update.adhoc_costs([
+				{ target: committed(adhocApproved).of('adhoc_costs'), set: { status: 'incurred' } }
+			]);
 			const incurredRef = committed(adhocIncurred).of('adhoc_costs');
 
-			const lockedAdhocEdit = yield* qs
-				.act({
-					'adhoc_costs.update': [{ target: incurredRef, set: { unit_rate: '99999.00' } }]
-				})
+			const lockedAdhocEdit = yield* qs.update
+				.adhoc_costs([{ target: incurredRef, set: { unit_rate: '99999.00' } }])
 				.pipe(Effect.flip);
 			expect(lockedAdhocEdit._tag).toBe('ActRefused');
 
-			const persistedAdhoc = (yield* viewer.query({
-				adhoc_costs: {
-					where: { id: { eq: incurredRef.id } },
-					fields: ['catalog_item_id', 'unit', 'currency', 'amount', 'incurred_date', 'status'],
-					limit: 1
-				}
-			})).adhoc_costs.rows[0];
+			const persistedAdhoc = (yield* viewer.query.adhoc_costs({
+				name: 'row',
+				where: { id: { eq: incurredRef.id } },
+				limit: 1
+			})).rows[0];
 			expect(persistedAdhoc?.['catalog_item_id']).toBe(adhocCatalogId);
 			expect(persistedAdhoc?.['unit']).toBe('month');
 			expect(persistedAdhoc?.['currency']).toBe('SGD');

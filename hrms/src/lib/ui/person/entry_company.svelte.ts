@@ -12,15 +12,14 @@ export function entryCompany(ctx: Pick<PageContext, 'query' | 't'>, stint: () =>
 	const read = $derived(
 		typeof named !== 'string'
 			? null
-			: ctx.query({
-					entity: {
-						where: { employment: { some: { id: { eq: idOf('employment', named) } } } },
-						fields: ['settings_code'],
-						limit: 1
-					}
+			: ctx.query.entity({
+					name: 'default',
+					where: { employment: { some: { id: { eq: idOf('employment', named) } } } },
+					limit: 1,
+					omit: ['changes', 'hr_controllers', 'pay_groups', 'shift_definition', 'employment']
 				})
 	);
-	const company = $derived(read === null ? scope.company : read.current?.entity.rows[0]);
+	const company = $derived(read === null ? scope.company : read.current?.rows[0]);
 	return {
 		get id() {
 			return company?.id ?? null;

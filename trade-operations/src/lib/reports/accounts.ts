@@ -1,7 +1,7 @@
 // What customers owe and suppliers are owed on a day: every entry of their accounts as it stood at its end, how long
 // past due it was, and what the receipts and credit notes no invoice names yet leave of it.
 import { BigDecimal } from 'effect';
-import { Decimal, PlainDate, type Id, type ReadAnswer } from '@norbital-ai/fuselage';
+import { Decimal, PlainDate, type Id, type QueryRow } from '@norbital-ai/fuselage';
 import { currencyDigits } from '../purchase-listing.js';
 import { decimal } from './trade-line.js';
 
@@ -13,36 +13,16 @@ export const accountsRead = (
 	party: Id<'parties'> | null = null
 ) =>
 	({
-		account_entries: {
-			where: {
-				direction: { eq: direction },
-				dated_on: { lte: on },
-				or: [{ remaining: { ne: '0' } }, { settled_on: { gt: on } }],
-				...(party ? { party: { eq: party } } : {})
-			},
-			fields: [
-				'external_code',
-				'kind',
-				'reference',
-				'dated_on',
-				'due_on',
-				'delivered_on',
-				'staff_name',
-				'currency',
-				'remaining',
-				'settlements',
-				'reverses',
-				'offsets',
-				'standalone'
-			],
-			source: { fields: ['name'] },
-			settlement: { fields: ['name'] },
-			party: { fields: ['name', 'related_party'] },
-			order: { fields: ['number', 'owner', 'owner_name'] },
-			limit: 10_000
-		}
+		name: 'aging',
+		where: {
+			direction: { eq: direction },
+			dated_on: { lte: on },
+			or: [{ remaining: { ne: '0' } }, { settled_on: { gt: on } }],
+			...(party ? { party: { eq: party } } : {})
+		},
+		limit: 10_000
 	}) as const;
-type Entry = ReadAnswer<ReturnType<typeof accountsRead>>['account_entries']['rows'][number];
+type Entry = QueryRow<'account_entries', 'aging'>;
 
 const zero = BigDecimal.fromBigInt(0n);
 /** An amount as its currency writes it; nothing at all is `null`. */

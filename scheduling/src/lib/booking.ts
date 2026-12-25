@@ -1,7 +1,7 @@
 import { DateTime, Effect, Result } from 'effect';
 import {
 	new_id,
-	type ActInput,
+	type WriteInput,
 	type AutomationCtx,
 	type Id,
 	type Row,
@@ -18,10 +18,10 @@ import { BOOKING_AHEAD, normalizeSkill, occurrences, planBooking } from './match
  */
 export const bookService = Effect.fnUntraced(function* (
 	input: StartInput<'bookings_book'>,
-	ctx: Pick<AutomationCtx, 'query' | 'act' | 'now' | 'tz' | 'refuse'>,
+	ctx: Pick<AutomationCtx, 'query' | 'create' | 'update' | 'transaction' | 'now' | 'tz' | 'refuse'>,
 	also: {
 		readonly id?: Id<'bookings'>;
-		readonly request?: ActInput<'booking_requests.update'>;
+		readonly request?: WriteInput<'booking_requests.update'>;
 	} = {}
 ) {
 	const preferred = input.preference === 'preferred' ? (input.providers ?? []) : [];
@@ -29,10 +29,21 @@ export const bookService = Effect.fnUntraced(function* (
 		return yield* ctx.refuse('errors.preferred_provider_required', { field: 'providers' });
 	if (DateTime.isLessThanOrEqualTo(DateTime.makeUnsafe(input.start), DateTime.makeUnsafe(ctx.now)))
 		return yield* ctx.refuse('errors.start_in_past', { field: 'start' });
-	const { customers, services } = yield* ctx.query({
-		customers: { where: { id: { eq: input.customer } }, limit: 1 },
-		services: { where: { id: { eq: input.service } }, limit: 1 }
-	});
+	const { customers, services } = yield* Effect.all(
+		{
+			customers: ctx.query.customers({
+				name: 'default',
+				where: { id: { eq: input.customer } },
+				limit: 1
+			}),
+			services: ctx.query.services({
+				name: 'default',
+				where: { id: { eq: input.service } },
+				limit: 1
+			})
+		},
+		{ concurrency: 'unbounded' }
+	);
 	const customer = customers.rows[0] ?? null;
 	const service = services.rows[0] ?? null;
 	if (customer === null || service === null || !service.active)
@@ -102,9 +113,9 @@ export const bookService = Effect.fnUntraced(function* (
 	// cancellation is a new intent, even for the same customer, service and time.
 	// A portal request carries its own durable identity across separate runs.
 	const options = requestId === undefined ? {} : { key: `book:request:${requestId}` };
-	const { records } = yield* ctx.act(
-		{
-			'bookings.create': [
+	const { records } = yield* ctx.transaction(
+		[
+			ctx.create.bookings([
 				{
 					...(also.id === undefined ? {} : { id: also.id }),
 					customer: customer.id,
@@ -117,16 +128,16 @@ export const bookService = Effect.fnUntraced(function* (
 					preferred_providers: preferred.map((provider, i) => ({ provider, rank: i + 1 })),
 					appointments
 				}
-			],
-			'customer_notices.create': [
+			]),
+			ctx.create.customer_notices([
 				{
 					customer: customer.id,
 					subject: `Booking confirmed: ${service.name}, ${when}`,
 					body: `Your ${service.name} is booked for ${when}${repeats} at ${address}. We will notify you if anything changes.`
 				}
-			],
-			...(also.request === undefined ? {} : { 'booking_requests.update': also.request })
-		},
+			]),
+			...(also.request === undefined ? [] : [ctx.update.booking_requests(also.request)])
+		],
 		options
 	);
 	const booking = records.find((record) => record.model === 'bookings');
@@ -154,22 +165,28 @@ const UNBOOKED: { readonly [key: string]: string } = {
  */
 export const bookRequests = Effect.fnUntraced(function* (
 	requests: readonly Row<'booking_requests'>[],
-	ctx: Pick<AutomationCtx, 'query' | 'act' | 'geo' | 'now' | 'tz' | 'refuse'>
+	ctx: Pick<
+		AutomationCtx,
+		'query' | 'create' | 'update' | 'transaction' | 'geo' | 'now' | 'tz' | 'refuse'
+	>
 ) {
 	const phones = [...new Set(requests.map((r) => r.phone))];
 	const quoteIds = [...new Set(requests.flatMap((r) => r.availability ?? []))];
-	const read = yield* ctx.query({
-		customers: {
-			where: { phone: { in: phones } },
-			fields: ['phone', 'address', 'location'],
-			limit: phones.length + 1
+	const read = yield* Effect.all(
+		{
+			customers: ctx.query.customers({
+				name: 'default',
+				where: { phone: { in: phones } },
+				limit: phones.length + 1
+			}),
+			availability_requests: ctx.query.availability_requests({
+				name: 'row',
+				where: { id: { in: quoteIds } },
+				limit: quoteIds.length + 1
+			})
 		},
-		availability_requests: {
-			where: { id: { in: quoteIds } },
-			fields: ['provider', 'location'],
-			limit: quoteIds.length + 1
-		}
-	});
+		{ concurrency: 'unbounded' }
+	);
 	const known = new Map(read.customers.rows.map((c) => [c.phone, c]));
 	const quotes = new Map(read.availability_requests.rows.map((q) => [q.id, q]));
 	const unknown = new Map(
@@ -189,15 +206,12 @@ export const bookRequests = Effect.fnUntraced(function* (
 		)
 	);
 	if (filed.length > 0)
-		yield* ctx.act(
-			{ 'customers.create': filed },
-			{
-				key: `intake-customers:${filed
-					.map((c) => c.phone)
-					.sort()
-					.join(',')}`
-			}
-		);
+		yield* ctx.create.customers(filed, {
+			key: `intake-customers:${filed
+				.map((c) => c.phone)
+				.sort()
+				.join(',')}`
+		});
 	const customers = new Map([...known.values(), ...filed].map((c) => [c.phone, c]));
 	const unbooked: {
 		readonly request: Row<'booking_requests'>;

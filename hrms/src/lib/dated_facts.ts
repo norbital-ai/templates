@@ -1,3 +1,5 @@
+import { id_of } from '@norbital-ai/fuselage';
+import { Option, Schema } from 'effect';
 import { isJsonObject, stableJson, type Json, type JsonObject } from './foundation.js';
 
 /** One dated fact as a profile lists it: from `from`, `name` is `value`. An empty value takes the fact away. */
@@ -135,5 +137,36 @@ export const factWrites = (
 			...changed.map(({ from }) => from),
 			...gone.map(([from]) => from)
 		]
+	};
+};
+
+/**
+ * The rows of `factWrites` as the writes of the dated model `of` take them, each value read as the kind its field holds.
+ * `unfinished`: a row does not read yet, such as a rate without its amount, and a form that holds one is not saved.
+ */
+export const factRows = <const Of extends Parameters<typeof id_of>[0], Created, Changed>(
+	of: Of,
+	created: Schema.ConstraintDecoder<Created>,
+	changed: Schema.ConstraintDecoder<Changed>
+) => {
+	const whole = { onExcessProperty: 'error' } as const;
+	const targetOf = Schema.decodeUnknownOption(
+		Schema.Struct({ id: id_of(of), revision: Schema.Int })
+	);
+	const createdOf = Schema.decodeUnknownOption(created);
+	const changedOf = Schema.decodeUnknownOption(changed);
+	return (writes: Pick<ReturnType<typeof factWrites>, 'create' | 'update' | 'delete'>) => {
+		const create = writes.create.map((row) => createdOf(row, whole));
+		const update = writes.update.map(({ target, set }) =>
+			Option.all({ target: targetOf(target), set: changedOf(set, whole) })
+		);
+		return {
+			create: create.flatMap(Option.toArray),
+			update: update.flatMap(Option.toArray),
+			delete: writes.delete.flatMap(({ target }) =>
+				Option.toArray(Option.map(targetOf(target), (stored) => ({ target: stored })))
+			),
+			unfinished: create.some(Option.isNone) || update.some(Option.isNone)
+		};
 	};
 };

@@ -10,7 +10,7 @@ export default model('selling_limits', {
 		/** In tonnes, whatever unit its products are kept in. */
 		daily_quantity: { kind: 'decimal', scale: 3, min: 0 }
 	},
-	outputs: { default: { fields: 'all', team: { fields: ['name'] } } },
+	queries: { default: { fields: 'all', team: { fields: ['name'] } }, row: { fields: 'all' } },
 	constraints: {
 		one_a_team: { unique: ['team'], message: 'errors.selling_limit_team' }
 	},

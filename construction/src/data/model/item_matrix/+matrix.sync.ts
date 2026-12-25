@@ -139,35 +139,10 @@ export default sync('item_matrix', 'matrix', {
 		return findings.length > 0 ? { rows: [], findings } : { rows };
 	},
 	write: function* (_input, ctx) {
-		const { item_matrix } = yield* ctx.query({
-			item_matrix: {
-				fields: [
-					'code',
-					'name',
-					'category',
-					'discipline',
-					'trade_specialty',
-					'ifc_classes',
-					'match_keywords',
-					'system_services',
-					'min_size_mm',
-					'max_size_mm',
-					'insulated',
-					'topology_mode',
-					'unit',
-					'quantity_basis',
-					'currency',
-					'unit_rate',
-					'waste_factor_pct',
-					'carbon_factor',
-					'derived_from',
-					'ratio',
-					'stands_in_for',
-					'active'
-				],
-				order_by: { code: 'asc' },
-				limit: 10000
-			}
+		const item_matrix = yield* ctx.query.item_matrix({
+			name: 'default',
+			order_by: { code: 'asc' },
+			limit: 10000
 		});
 		return item_matrix.rows.map((r) => ({
 			code: r.code,

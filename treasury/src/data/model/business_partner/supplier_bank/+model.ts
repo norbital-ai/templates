@@ -16,7 +16,7 @@ export default model('supplier_bank', {
 	constraints: {
 		one_per_pair: { unique: ['supplier', 'bank'] }
 	},
-	outputs: {
+	queries: {
 		default: { fields: 'all', supplier: { fields: ['name'] }, bank: { fields: ['code'] } }
 	}
 });

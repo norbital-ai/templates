@@ -17,11 +17,11 @@ export default policy({
 	capabilities: { automations: ['leave_days'] },
 	grants: {
 		// Ref fields require a readable target. Do not expose payroll terms through the link.
-		entity: { outputs: { self_service: { where: { employment: { some: OWN_EMPLOYMENT } } } } },
-		employment: { outputs: { kiosk: { where: OWN_EMPLOYMENT } } },
+		entity: { queries: { self_service: { where: { employment: { some: OWN_EMPLOYMENT } } } } },
+		employment: { queries: { kiosk: { where: OWN_EMPLOYMENT } } },
 		// The after-approval carry check reads only this person's leave and claim postings.
 		ledger_entry: {
-			outputs: {
+			queries: {
 				default: {
 					where: {
 						account: { in: ['leave', 'claim'] },
@@ -31,7 +31,7 @@ export default policy({
 			}
 		},
 		claim_catalog_entry: {
-			outputs: { default: { where: OWN } },
+			queries: { default: { where: OWN } },
 			create: {
 				fields: claimColumns,
 				where: OWN,
@@ -56,7 +56,7 @@ export default policy({
 			}
 		},
 		leave_catalog_entry: {
-			outputs: { default: { where: OWN } },
+			queries: { default: { where: OWN } },
 			create: {
 				fields: leaveColumns,
 				leave_catalog_entry_day: { fields: ['incurred_on', 'part'] },

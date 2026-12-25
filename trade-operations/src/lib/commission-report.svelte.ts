@@ -28,24 +28,21 @@ export function commissionReport(
 ) {
 	const scope = $derived(of());
 	const period = $derived(firstOfMonth(month()));
-	const watch = $derived(
-		scope === null
-			? null
-			: commissionWatch(period, ctx.catalog?.trade_lines?.output === 'commercial')
-	);
-	const matched = $derived(watch && ctx.query(watch.matched));
-	const counted = $derived(watch && ctx.query(watch.counted));
+	const watch = $derived(scope === null ? null : Object.values(commissionWatch(ctx, period)));
 	// a rule that changes is noticed by whoever may read the rules
 	const rules = $derived(
 		scope !== null && ctx.catalog?.commission_rules
-			? ctx.query({ commission_rules: { aggregate: { count: true, max: ['updated_at'] } } })
+			? ctx.query.commission_rules({
+					name: 'default',
+					aggregate: { count: true, max: ['updated_at'] }
+				})
 			: null
 	);
 	const report = cachedReport(commissions, {
 		key: () => (scope === null ? null : `${viewerCacheKey(ctx)}:${scope}:${period}`),
 		first: () =>
-			matched?.current && counted?.current && (rules === null || rules.current)
-				? [matched.current, counted.current, rules?.current ?? null]
+			watch?.every(({ current }) => current) && (rules === null || rules.current)
+				? [...watch.map(({ current }) => current), rules?.current ?? null]
 				: undefined,
 		load: () =>
 			ctx
@@ -60,7 +57,7 @@ export function commissionReport(
 			return report.current ?? null;
 		},
 		get failed() {
-			return Boolean(matched?.error || counted?.error || rules?.error || report.error);
+			return Boolean(watch?.some(({ error }) => error) || rules?.error || report.error);
 		}
 	};
 }

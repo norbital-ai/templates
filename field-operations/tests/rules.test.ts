@@ -14,7 +14,7 @@ import { completedRun, CONTRACTOR, CONTROLLER, person, rows, shared, siteWithJob
 /** One site as the caller reads it, or `null`. */
 const siteRow = Effect.fnUntraced(function* (as: Caller, site: Id<'sites'>) {
 	return (
-		(yield* as.query({ sites: { where: { id: { eq: site } }, limit: 1 } })).sites.rows[0] ?? null
+		(yield* as.query.sites({ name: 'row', where: { id: { eq: site } }, limit: 1 })).rows[0] ?? null
 	);
 });
 it('a Singapore address is its postal code plus its unit, spelled one way', () => {
@@ -31,22 +31,18 @@ layer(shared())('field-operations rules', (it) => {
 			const t = yield* TestWorkspace;
 			const as = yield* t.as(t.member(CONTROLLER));
 			committed(
-				yield* as.act({
-					'sites.create': [
-						{ location: { lat: 1.34, lng: 103.77 }, address: '12 Sample Ave, S100012' }
-					]
-				})
+				yield* as.create.sites([
+					{ location: { lat: 1.34, lng: 103.77 }, address: '12 Sample Ave, S100012' }
+				])
 			);
 			expect(
 				yield* Effect.flip(
-					as.act({
-						'sites.create': [
-							{
-								location: { lat: 1.34, lng: 103.77 },
-								address: '12 Sample Avenue, Singapore 100012'
-							}
-						]
-					})
+					as.create.sites([
+						{
+							location: { lat: 1.34, lng: 103.77 },
+							address: '12 Sample Avenue, Singapore 100012'
+						}
+					])
 				)
 			).toMatchObject({
 				_tag: 'ActRefused',
@@ -61,33 +57,29 @@ layer(shared())('field-operations rules', (it) => {
 			const t = yield* TestWorkspace;
 			const as = yield* t.as(t.member(CONTROLLER));
 			expect(
-				yield* Effect.flip(as.act({ 'sites.create': [{ address: 'Unresolved address' }] }))
+				yield* Effect.flip(as.create.sites([{ address: 'Unresolved address' }]))
 			).toMatchObject({
 				_tag: 'ActRefused',
 				key: 'errors.site_location_required',
 				field: 'location'
 			});
 			const site = committed(
-				yield* as.act({
-					'sites.create': [{ location: { lat: 1.34, lng: 103.77 }, unit_number: '05-12' }]
-				})
+				yield* as.create.sites([{ location: { lat: 1.34, lng: 103.77 }, unit_number: '05-12' }])
 			).of('sites').id;
 			expect(yield* siteRow(as, site)).toMatchObject({
 				name: '1.34, 103.77',
 				unit_number: '05-12'
 			});
 			committed(
-				yield* as.act({
-					'sites.update': [
-						{
-							target: yield* t.target('sites', site),
-							set: {
-								location: { lat: 1.35, lng: 103.78 },
-								address: 'Resolved map address, Singapore 100013'
-							}
+				yield* as.update.sites([
+					{
+						target: yield* t.target('sites', site),
+						set: {
+							location: { lat: 1.35, lng: 103.78 },
+							address: 'Resolved map address, Singapore 100013'
 						}
-					]
-				})
+					}
+				])
 			);
 			expect(yield* siteRow(as, site)).toMatchObject({
 				name: 'Resolved map address, Singapore 100013',
@@ -109,51 +101,43 @@ layer(shared())('field-operations rules', (it) => {
 				const alice = yield* person(t, CONTRACTOR, '+6587654321');
 				// a local number names the member stored with +65
 				committed(
-					yield* as.act({
-						'job_assignments.update': [
-							{
-								target: yield* t.target('job_assignments', job),
-								set: { assignee_contact: '8123 4567' }
-							}
-						]
-					})
+					yield* as.update.job_assignments([
+						{
+							target: yield* t.target('job_assignments', job),
+							set: { assignee_contact: '8123 4567' }
+						}
+					])
 				);
 				expect(yield* read()).toMatchObject({ status: 'pending', assignee_user_id: bob.id });
 				const dispatched = (yield* read()).dispatched_at;
 				expect(dispatched).not.toBeNull();
 				// switching directly to another workspace member clears stale assignee_contact cleanly
 				committed(
-					yield* as.act({
-						'job_assignments.update': [
-							{
-								target: yield* t.target('job_assignments', job),
-								set: {
-									assignee_user_id: fixtureId('sys_user', alice.id),
-									assignee_contact: null
-								}
+					yield* as.update.job_assignments([
+						{
+							target: yield* t.target('job_assignments', job),
+							set: {
+								assignee_user_id: fixtureId('sys_user', alice.id),
+								assignee_contact: null
 							}
-						]
-					})
+						}
+					])
 				);
 				expect(yield* read()).toMatchObject({
 					assignee_user_id: alice.id,
 					assignee_contact: null
 				});
 				committed(
-					yield* as.act({
-						'job_assignments.update': [
-							{ target: yield* t.target('job_assignments', job), set: { status: 'completed' } }
-						]
-					})
+					yield* as.update.job_assignments([
+						{ target: yield* t.target('job_assignments', job), set: { status: 'completed' } }
+					])
 				);
 				const completed = (yield* read()).completed_at;
 				t.clock.advance('1h');
 				committed(
-					yield* as.act({
-						'job_assignments.update': [
-							{ target: yield* t.target('job_assignments', job), set: { summary: 'done' } }
-						]
-					})
+					yield* as.update.job_assignments([
+						{ target: yield* t.target('job_assignments', job), set: { summary: 'done' } }
+					])
 				);
 				expect(yield* read()).toMatchObject({
 					dispatched_at: dispatched,
@@ -180,20 +164,18 @@ layer(shared())('field-operations rules', (it) => {
 			});
 			// work filed under a new site: two jobs of one write are one notice
 			committed(
-				yield* as.act({
-					'sites.create': [
-						{
-							location: { lat: 1.34, lng: 103.77 },
-							address: '9 Notice Road, Singapore 100099',
-							job_assignments: ['First fitting', 'Second fitting'].map((title) => ({
-								title,
-								scheduled_for: PlainDate.make('2026-09-25'),
-								description: 'Grab bars',
-								assignee_contact: '9123 4567'
-							}))
-						}
-					]
-				})
+				yield* as.create.sites([
+					{
+						location: { lat: 1.34, lng: 103.77 },
+						address: '9 Notice Road, Singapore 100099',
+						job_assignments: ['First fitting', 'Second fitting'].map((title) => ({
+							title,
+							scheduled_for: PlainDate.make('2026-09-25'),
+							description: 'Grab bars',
+							assignee_contact: '9123 4567'
+						}))
+					}
+				])
 			);
 			expect(yield* heard(ann.id)).toMatchObject([
 				{ title: '2 new jobs', link: { path: '/app/field_ops_contractor/jobs' } }
@@ -201,9 +183,9 @@ layer(shared())('field-operations rules', (it) => {
 			const { job } = yield* siteWithJob(t, { title: 'Ramp check' });
 			const change = Effect.fnUntraced(function* (set: UpdateInput<'job_assignments'>) {
 				committed(
-					yield* as.act({
-						'job_assignments.update': [{ target: yield* t.target('job_assignments', job), set }]
-					})
+					yield* as.update.job_assignments([
+						{ target: yield* t.target('job_assignments', job), set }
+					])
 				);
 			});
 			yield* change({ assignee_user_id: fixtureId('sys_user', ben.id) });
@@ -233,11 +215,9 @@ layer(shared())('field-operations rules', (it) => {
 			const controller = yield* person(t, CONTROLLER);
 			const as = yield* t.as(controller);
 			const finding = committed(
-				yield* as.act({
-					'suspicious_activity_logs.create': [
-						{ job_assignment_id: job, reason: 'Two sites in one set' }
-					]
-				})
+				yield* as.create.suspicious_activity_logs([
+					{ job_assignment_id: job, reason: 'Two sites in one set' }
+				])
 			).of('suspicious_activity_logs').id;
 			const stored = present(
 				(yield* rows(t, `SELECT basis, source_key FROM suspicious_activity_logs WHERE id = $1`, [
@@ -281,11 +261,9 @@ layer(shared())('field-operations rules', (it) => {
 			});
 			expect(
 				yield* Effect.flip(
-					as.act({
-						'suspicious_activity_logs.create': [
-							{ job_assignment_id: job, origin: 'automation', reason: 'x' }
-						]
-					})
+					as.create.suspicious_activity_logs([
+						{ job_assignment_id: job, origin: 'automation', reason: 'x' }
+					])
 				)
 			).toMatchObject({
 				_tag: 'ActRefused',
@@ -303,64 +281,60 @@ layer(shared())('field-operations rules', (it) => {
 				const colleague = yield* person(t, CONTROLLER);
 				const as = yield* t.as(controller);
 				const finding = committed(
-					yield* as.act({
-						'suspicious_activity_logs.create': [{ job_assignment_id: job, reason: 'Two doors' }]
-					})
+					yield* as.create.suspicious_activity_logs([
+						{ job_assignment_id: job, reason: 'Two doors' }
+					])
 				).of('suspicious_activity_logs').id;
 				expect(
 					yield* Effect.flip(
-						as.act({
-							'suspicious_activity_logs.update': [
-								{
-									target: yield* t.target('suspicious_activity_logs', finding),
-									set: {
-										resolution: 'Closed for a colleague',
-										resolved_at: Instant.make('2026-09-25T10:00:00.000Z'),
-										resolved_by: fixtureId('sys_user', colleague.id)
-									}
+						as.update.suspicious_activity_logs([
+							{
+								target: yield* t.target('suspicious_activity_logs', finding),
+								set: {
+									resolution: 'Closed for a colleague',
+									resolved_at: Instant.make('2026-09-25T10:00:00.000Z'),
+									resolved_by: fixtureId('sys_user', colleague.id)
 								}
-							]
-						})
+							}
+						])
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 				expect(
 					yield* Effect.flip(
-						as.act({
-							'suspicion_reviews.create': [
-								{
-									job_assignment_id: job,
-									basis_hash: 'forged',
-									basis: {
-										kind: 'review',
-										assignment: {
-											id: job,
-											site_id: 'site',
-											title: 'Forged',
-											nature: null,
-											scheduled_for: '2026-09-25',
-											description: '',
-											status: 'pending',
-											summary: null
-										},
-										job: {
-											id: job,
-											title: 'Forged',
-											nature: null,
-											scheduled_for: '2026-09-25',
-											description: ''
-										},
-										photos: [],
-										candidates: [],
-										communications: []
+						as.create.suspicion_reviews([
+							{
+								job_assignment_id: job,
+								basis_hash: 'forged',
+								basis: {
+									kind: 'review',
+									assignment: {
+										id: job,
+										site_id: 'site',
+										title: 'Forged',
+										nature: null,
+										scheduled_for: '2026-09-25',
+										description: '',
+										status: 'pending',
+										summary: null
 									},
-									suspicious: false,
-									reason: 'Nothing to see',
-									model: 'default',
-									reviewed_at: Instant.make('2026-09-25T10:00:00.000Z'),
-									source_key: 'forged'
-								}
-							]
-						})
+									job: {
+										id: job,
+										title: 'Forged',
+										nature: null,
+										scheduled_for: '2026-09-25',
+										description: ''
+									},
+									photos: [],
+									candidates: [],
+									communications: []
+								},
+								suspicious: false,
+								reason: 'Nothing to see',
+								model: 'default',
+								reviewed_at: Instant.make('2026-09-25T10:00:00.000Z'),
+								source_key: 'forged'
+							}
+						])
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 			})

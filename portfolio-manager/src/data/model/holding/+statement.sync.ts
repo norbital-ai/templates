@@ -32,9 +32,7 @@ export default sync('holding', 'statement', {
 		research_direction: { kind: 'text', optional: true }
 	},
 	read: function* ({ records }, ctx) {
-		const { holding } = yield* ctx.query({
-			holding: { fields: ['instrument', 'symbol', 'isin', 'asset_class', 'currency'] }
-		});
+		const holding = yield* ctx.query.holding({ name: 'statement' });
 		const key = (code: string, currency: string) => `${code.trim().toUpperCase()}:${currency}`;
 		/** The book by each code a line goes by; a ticker's line before an ISIN's, an ISIN's before a name's. */
 		const book = new Map(
@@ -91,28 +89,9 @@ export default sync('holding', 'statement', {
 		return { rows, findings };
 	},
 	write: function* (_input, ctx) {
-		const { holding } = yield* ctx.query({
-			holding: {
-				fields: [
-					'instrument',
-					'symbol',
-					'isin',
-					'asset_class',
-					'currency',
-					'quantity',
-					'avg_cost',
-					'unit_price',
-					'fx_rate',
-					'cost_value',
-					'market_value',
-					'value_base',
-					'accrued_interest',
-					'price_date',
-					'detail',
-					'research_direction'
-				],
-				order_by: { value_base: 'desc' }
-			}
+		const holding = yield* ctx.query.holding({
+			name: 'statement',
+			order_by: { value_base: 'desc' }
 		});
 		return holding.rows;
 	}

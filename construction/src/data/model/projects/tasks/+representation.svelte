@@ -131,16 +131,14 @@
 
 	const projectQuery = $derived(
 		scopedProject
-			? ctx.query({
-					projects: {
-						where: { id: { eq: scopedProject } },
-						fields: ['project_name', 'project_number', 'bim_file'],
-						limit: 1
-					}
+			? ctx.query.projects({
+					name: 'row',
+					where: { id: { eq: scopedProject } },
+					limit: 1
 				})
 			: null
 	);
-	const projectRef = $derived(projectQuery?.current?.projects.rows[0] ?? null);
+	const projectRef = $derived(projectQuery?.current?.rows[0] ?? null);
 	const projectBimFile = $derived(projectRef?.bim_file ?? null);
 	const projectIfcSrc = $derived(projectBimFile ? ctx.file_url(projectBimFile) : '');
 
@@ -149,26 +147,22 @@
 
 	const bimEstimateQuery = $derived(
 		scopedProject && (isBim || bimPickerOpen)
-			? ctx.query({
-					cost_estimates: {
-						where: { project_id: { eq: scopedProject } },
-						fields: ['status', 'bim_assets'],
-						limit: 1
-					}
+			? ctx.query.cost_estimates({
+					name: 'takeoff',
+					where: { project_id: { eq: scopedProject } },
+					limit: 1
 				})
 			: null
 	);
 	const bimSettingsQuery = $derived(
-		bimPickerOpen
-			? ctx.query({ bim_settings: { fields: ['code', 'exclude_ifc_classes'], limit: 10 } })
-			: null
+		bimPickerOpen ? ctx.query.bim_settings({ name: 'default', limit: 10 }) : null
 	);
 	const viewerExcludeClasses = $derived.by(() => {
-		const rows = bimSettingsQuery?.current?.bim_settings.rows ?? [];
+		const rows = bimSettingsQuery?.current?.rows ?? [];
 		return (rows.find((r) => r.code === 'default') ?? rows[0])?.exclude_ifc_classes ?? undefined;
 	});
 	const bimGroups = $derived.by(() => {
-		const est = bimEstimateQuery?.current?.cost_estimates.rows[0];
+		const est = bimEstimateQuery?.current?.rows[0];
 		if (!est || est.status === 'void') return [];
 		return (est.bim_assets ?? []).filter((line) => (line.sample_express_ids?.length ?? 0) > 0);
 	});
@@ -266,47 +260,35 @@
 	// The WBS parent and every task under this one, each read by its own path rather than picked from a page of the project.
 	const parentQuery = $derived(
 		record && parentWbsPath
-			? ctx.query({
-					tasks: {
-						where: {
-							project_id: { eq: record.project_id },
-							wbs_path: { eq: parentWbsPath },
-							id: { ne: record.id }
-						},
-						fields: ['task_code', 'title'],
-						limit: 1
-					}
+			? ctx.query.tasks({
+					name: 'programme',
+					where: {
+						project_id: { eq: record.project_id },
+						wbs_path: { eq: parentWbsPath },
+						id: { ne: record.id }
+					},
+					limit: 1
 				})
 			: null
 	);
 	const subTasksQuery = $derived(
 		record && wbsPath
-			? ctx.query({
-					tasks: {
-						where: {
-							project_id: { eq: record.project_id },
-							// `like` is a pattern: the path's own `%`, `_` and `\` match only themselves
-							wbs_path: { like: `${wbsPath.replace(/[\\%_]/g, '\\$&')}.%` },
-							id: { ne: record.id }
-						},
-						fields: [
-							'task_code',
-							'wbs_path',
-							'title',
-							'status',
-							'priority',
-							'progress_pct',
-							'trade_specialty',
-							'is_milestone'
-						],
-						order_by: { wbs_path: 'asc' }
-					}
+			? ctx.query.tasks({
+					name: 'programme',
+					where: {
+						project_id: { eq: record.project_id },
+						// `like` is a pattern: the path's own `%`, `_` and `\` match only themselves
+						wbs_path: { like: `${wbsPath.replace(/[\\%_]/g, '\\$&')}.%` },
+						id: { ne: record.id }
+					},
+					order_by: { wbs_path: 'asc' },
+					omit: ['project_id', 'bim_express_ids']
 				})
 			: null
 	);
 
-	const parentTask = $derived(parentQuery?.current?.tasks.rows[0] ?? null);
-	const subTasks = $derived(subTasksQuery?.current?.tasks.rows ?? []);
+	const parentTask = $derived(parentQuery?.current?.rows[0] ?? null);
+	const subTasks = $derived(subTasksQuery?.current?.rows ?? []);
 	const subTasksDone = $derived(subTasks.filter((r) => r.status === 'done').length);
 	const wbsError = $derived(parentQuery?.error ?? subTasksQuery?.error ?? null);
 

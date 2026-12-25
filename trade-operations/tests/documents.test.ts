@@ -298,18 +298,21 @@ it.live(
 				source.state.asked = [];
 				yield* t.pull('transactions');
 				yield* t.pull('source_payments');
-				const { transactions, source_payments } = yield* as.query({
-					transactions: {
-						fields: ['erp_id', 'status', 'total', 'issued_on'],
-						order_by: 'erp_id',
-						limit: 10
+				const { transactions, source_payments } = yield* Effect.all(
+					{
+						transactions: as.query.transactions({
+							name: 'row',
+							order_by: 'erp_id',
+							limit: 10
+						}),
+						source_payments: as.query.source_payments({
+							name: 'default',
+							limit: 10,
+							omit: ['order']
+						})
 					},
-					source_payments: {
-						fields: ['external_code', 'amount', 'active'],
-						invoice: { fields: ['erp_id'] },
-						limit: 10
-					}
-				});
+					{ concurrency: 'unbounded' }
+				);
 				return {
 					documents: transactions.rows.map(({ erp_id, status }) => `${erp_id} ${status}`),
 					payments: source_payments.rows.map(
@@ -322,9 +325,7 @@ it.live(
 			// the order is not linked to Kingdee's 9001 yet: nothing is told, and it is asked again
 			expect(yield* pull).toMatchObject({ documents: [], payments: [] });
 			const key = firstRow(
-				(yield* as.query({
-					orders: { where: { id: { eq: sale.order } }, fields: ['source_order_key'], limit: 1 }
-				})).orders.rows
+				(yield* as.query.orders({ name: 'row', where: { id: { eq: sale.order } }, limit: 1 })).rows
 			).source_order_key;
 			yield* setKingdeeOrder(t, key ?? '', 'issued');
 			yield* t.db.write({

@@ -158,13 +158,11 @@ export const readPayments = Effect.fnUntraced(function* (
 			// an invoice of several orders is here once for each of them
 			const invoices = new Map<string, Id<'transactions'>>();
 			yield* Effect.forEach(inChunks([...new Set(orders.values())]), (ids) =>
-				ctx.query(
+				ctx.query.transactions(
 					{
-						transactions: {
-							where: { source: { eq: instance }, kind: { eq: 'invoice' }, order: { in: ids } },
-							fields: ['erp_id', 'order'],
-							limit: 1000
-						}
+						name: 'row',
+						where: { source: { eq: instance }, kind: { eq: 'invoice' }, order: { in: ids } },
+						limit: 1000
 					},
 					function* (batch) {
 						for (const { id, erp_id, order } of batch) invoices.set(`${erp_id}/${order}`, id);
@@ -172,24 +170,22 @@ export const readPayments = Effect.fnUntraced(function* (
 				)
 			);
 			const held: string[] = [];
-			yield* ctx.query(
+			yield* ctx.query.source_payments(
 				{
-					source_payments: {
-						where: {
-							source: { eq: instance },
-							active: { eq: true },
-							or: page.map((key) => {
-								const { from, until } = stepRange('month', PlainDate(`${key.slice(0, 7)}-01`));
-								const direction = key.endsWith(':sales') ? 'sales' : 'purchasing';
-								return {
-									external_code: { like: `${bills[direction].ids.settlement}:%` },
-									settled_on: { gte: from, lt: until }
-								};
-							})
-						},
-						fields: ['external_code'],
-						limit: 1000
-					}
+					name: 'row',
+					where: {
+						source: { eq: instance },
+						active: { eq: true },
+						or: page.map((key) => {
+							const { from, until } = stepRange('month', PlainDate(`${key.slice(0, 7)}-01`));
+							const direction = key.endsWith(':sales') ? 'sales' : 'purchasing';
+							return {
+								external_code: { like: `${bills[direction].ids.settlement}:%` },
+								settled_on: { gte: from, lt: until }
+							};
+						})
+					},
+					limit: 1000
 				},
 				function* (batch) {
 					held.push(...batch.map(({ external_code }) => external_code));

@@ -149,27 +149,25 @@ export const readDocuments = Effect.fnUntraced(function* (
 				native.flatMap(({ row }) => nullableText(row, 'order') ?? [])
 			);
 			const held: string[] = [];
-			yield* ctx.query(
+			yield* ctx.query.transactions(
 				{
-					transactions: {
-						where: {
-							source: { eq: instance },
-							status: { ne: 'void' },
-							or: page.flatMap((key) => {
-								const book = bookOf(key);
-								if (!book) return [];
-								const { from, until } = stepRange('month', plainDate(`${book.month}-01`));
-								return [
-									{
-										erp_id: { like: `${bills[book.direction].ids[book.kind]}:%` },
-										issued_on: { gte: from, lt: until }
-									}
-								];
-							})
-						},
-						fields: ['erp_id'],
-						limit: 1000
-					}
+					name: 'row',
+					where: {
+						source: { eq: instance },
+						status: { ne: 'void' },
+						or: page.flatMap((key) => {
+							const book = bookOf(key);
+							if (!book) return [];
+							const { from, until } = stepRange('month', plainDate(`${book.month}-01`));
+							return [
+								{
+									erp_id: { like: `${bills[book.direction].ids[book.kind]}:%` },
+									issued_on: { gte: from, lt: until }
+								}
+							];
+						})
+					},
+					limit: 1000
 				},
 				function* (batch) {
 					held.push(...batch.map(({ erp_id }) => erp_id));
@@ -206,18 +204,15 @@ const linesByOrder = Effect.fnUntraced(function* (
 	ids: readonly string[]
 ) {
 	const answers = yield* Effect.forEach(inChunks([...new Set(ids)]), (fids) =>
-		ctx.query({
-			orders: {
-				where: { ledger: { eq: instance }, kingdee_fid: { in: fids } },
-				fields: ['direction', 'kingdee_fid'],
-				lines: { fields: ['source_entry_id', 'product_name', 'unit'] },
-				limit: 2 * fids.length
-			}
+		ctx.query.orders({
+			name: 'kingdee_lines',
+			where: { ledger: { eq: instance }, kingdee_fid: { in: fids } },
+			limit: 2 * fids.length
 		})
 	);
 	return new Map(
-		answers.flatMap(({ orders }) =>
-			orders.rows.map((order): [string, HeldOrder] => [
+		answers.flatMap(({ rows }) =>
+			rows.map((order): [string, HeldOrder] => [
 				`${order.direction}:${order.kingdee_fid}`,
 				{
 					id: order.id,

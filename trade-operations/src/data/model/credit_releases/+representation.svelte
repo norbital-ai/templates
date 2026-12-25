@@ -42,73 +42,75 @@
 		ctx: PageContext;
 	} = $props();
 
-	const commercial = $derived(ctx.catalog?.credit_releases?.output === undefined);
+	const commercial = $derived(ctx.catalog?.credit_releases?.query === undefined);
 	const day = ctx.clock('day');
 	const isFinance = $derived(ctx.policies.includes('finance'));
 	const kingdeeRead = $derived(
-		ctx.catalog?.sys_integration ? ctx.query(kingdeeIntegrationRead) : null
+		ctx.catalog?.sys_integration ? ctx.query.sys_integration(kingdeeIntegrationRead) : null
 	);
 	const owing = $derived(
 		view.mode !== 'create' && commercial && ctx.catalog?.account_entries
-			? ctx.query(accountsRead('sales', day.today, view.record.party))
+			? ctx.query.account_entries(accountsRead('sales', day.today, view.record.party))
 			: null
 	);
 	const account = $derived.by(() => {
 		if (view.mode === 'create' || !owing?.current) return null;
 		const { currency } = view.record;
-		const accounts = agedAccounts(agedEntries(owing.current.account_entries.rows, day.today));
+		const accounts = agedAccounts(agedEntries(owing.current.rows, day.today));
 		return accounts.find((one) => one.currency === currency) ?? accounts[0] ?? null;
 	});
 	/** The customer's credit as it is now, and their DOs held for it: no approval holds these figures still. */
-	const customerRead = $derived(
-		view.mode !== 'create' && commercial
-			? ctx.query({
-					credit_snapshots: {
-						where: { party: { eq: view.record.party } },
-						fields: ['credit_limit', 'credit_used', 'credit_available', 'credit_days'],
+	const creditOf = $derived(view.mode !== 'create' && commercial ? view.record : null);
+	const customerReads = $derived(
+		creditOf
+			? {
+					credit: ctx.query.credit_snapshots({
+						name: 'row',
+						where: { party: { eq: creditOf.party } },
 						limit: 1
-					},
-					credit_releases: {
-						where: { party: { eq: view.record.party }, source_status: { eq: 'blocked' } },
-						fields: [
-							'revision',
-							'bill_number',
-							'bill_amount',
-							'block_reasons',
-							'approval_status',
-							'raise_from',
-							'raise_to'
-						],
+					}),
+					blocked: ctx.query.credit_releases({
+						name: 'blocked',
+						where: { party: { eq: creditOf.party }, source_status: { eq: 'blocked' } },
 						order_by: { bill_number: 'asc' },
 						limit: 500
-					},
-					orders: {
-						where: { id: { in: view.record.order ? [view.record.order] : [] } },
-						fields: ['direction', 'owner', 'kingdee'],
-						limit: 1,
-						payment_terms: { fields: ['name'] }
-					}
-				})
+					}),
+					orders: ctx.query.orders({
+						name: 'terms',
+						where: { id: { in: creditOf.order ? [creditOf.order] : [] } },
+						limit: 1
+					})
+				}
 			: null
 	);
-	const snapshot = $derived(customerRead?.current?.credit_snapshots.rows[0]);
+	const customerError = $derived(
+		customerReads && Object.values(customerReads).find(({ error }) => error)?.error
+	);
+	const customer = $derived.by(() => {
+		if (!customerReads) return null;
+		const credit = customerReads.credit.current;
+		const blocked = customerReads.blocked.current;
+		const orders = customerReads.orders.current;
+		return credit && blocked && orders
+			? { credit: credit.rows[0], blocked: blocked.rows, order: orders.rows[0] ?? null }
+			: null;
+	});
+	const snapshot = $derived(customer?.credit);
 	/** What the order it ships is paid by. */
-	const terms = $derived(customerRead?.current?.orders.rows[0]?.payment_terms?.name ?? null);
+	const terms = $derived(customer?.order?.payment_terms?.name ?? null);
 	const credit = $derived(
 		snapshot && snapshot.credit_limit !== null && snapshot.credit_used !== null
 			? { credit_limit: snapshot.credit_limit, credit_used: snapshot.credit_used }
 			: null
 	);
 	const others = $derived(
-		(customerRead?.current?.credit_releases.rows ?? []).filter(
-			(one) => view.mode !== 'create' && one.id !== view.record.id
-		)
+		(customer?.blocked ?? []).filter((one) => view.mode !== 'create' && one.id !== view.record.id)
 	);
 	const approved = $derived(others.filter((one) => one.approval_status === 'approved'));
 	/** One request at a time for a customer: its approvers decide on all it comes to. */
 	const askedAlready = $derived(approved.some((one) => one.$approval));
 	const kingdeeSummary = $derived.by(() => {
-		const rows = kingdeeRead?.current?.sys_integration.rows;
+		const rows = kingdeeRead?.current?.rows;
 		if (!rows) return null;
 		const sourceId = view.mode !== 'create' ? view.record.source : null;
 		const matched = sourceId ? rows.filter((r) => r.id === sourceId) : rows;
@@ -198,10 +200,7 @@
 			view.record.$approval
 		)
 			return 'closed';
-		return releaseAsker(
-			ctx,
-			customerRead?.current ? (customerRead.current.orders.rows[0] ?? null) : undefined
-		);
+		return releaseAsker(ctx, customer ? customer.order : undefined);
 	});
 	const canRequest = $derived(asking === 'may');
 	// an approved release changes the limit in Kingdee itself, or someone does it there
@@ -263,7 +262,7 @@
 		);
 	});
 	const position = $derived.by(() => {
-		if (!customerRead?.current) return null;
+		if (!customer) return null;
 		if (view.mode === 'create') return [];
 		const said = (amount: string | null | undefined) => (amount == null ? '—' : money(amount));
 		return [
@@ -296,14 +295,12 @@
 	function saveAgeingNote() {
 		if (view.mode === 'create' || !canRequest || !isFinance || save.pending) return;
 		save.run(
-			ctx.act({
-				'credit_releases.update': [
-					{
-						target: { id: view.record.id, revision: view.record.revision },
-						set: { ageing_note: ageingNote.trim() || null }
-					}
-				]
-			}),
+			ctx.update.credit_releases([
+				{
+					target: { id: view.record.id, revision: view.record.revision },
+					set: { ageing_note: ageingNote.trim() || null }
+				}
+			]),
 			{ saved: ctx.t('component.credit_release_ageing_note_saved') }
 		);
 	}
@@ -320,14 +317,12 @@
 	function auditAgain() {
 		if (view.mode === 'create' || !canAuditAgain || save.pending) return;
 		save.run(
-			ctx.act({
-				'credit_releases.update': [
-					{
-						target: { id: view.record.id, revision: view.record.revision },
-						set: { audit_asked_at: ctx.clock('minute').now }
-					}
-				]
-			}),
+			ctx.update.credit_releases([
+				{
+					target: { id: view.record.id, revision: view.record.revision },
+					set: { audit_asked_at: ctx.clock('minute').now }
+				}
+			]),
 			{ saved: ctx.t('component.credit_release_audit_asked') }
 		);
 	}
@@ -335,27 +330,25 @@
 	function submitRelease() {
 		if (view.mode === 'create' || !canRequest || askedAlready || save.pending) return;
 		save.run(
-			ctx.act({
-				'credit_releases.update': [
-					{
-						target: { id: view.record.id, revision: view.record.revision },
-						set: {
-							approval_status: 'approved',
-							route: asks,
-							reason: reason.trim() || null,
-							ageing_note: ageingNote.trim() || null
-						}
-					},
-					...together.map(({ id, revision }) => ({
-						target: { id, revision },
-						set: {
-							approval_status: 'approved' as const,
-							route: asks,
-							reason: reason.trim() || null
-						}
-					}))
-				]
-			}),
+			ctx.update.credit_releases([
+				{
+					target: { id: view.record.id, revision: view.record.revision },
+					set: {
+						approval_status: 'approved',
+						route: asks,
+						reason: reason.trim() || null,
+						ageing_note: ageingNote.trim() || null
+					}
+				},
+				...together.map(({ id, revision }) => ({
+					target: { id, revision },
+					set: {
+						approval_status: 'approved' as const,
+						route: asks,
+						reason: reason.trim() || null
+					}
+				}))
+			]),
 			{
 				saved: ctx.t('component.credit_release_submitted'),
 				then: () => {
@@ -370,7 +363,7 @@
 
 <!-- the customer's credit in a row that keeps its place while it is read -->
 {#snippet figures()}
-	{#if customerRead && !customerRead.error}
+	{#if customerReads && !customerError}
 		<ReportTotals
 			rows={position}
 			labels={[
@@ -438,7 +431,7 @@
 					{:else if credit !== null}
 						{ctx.t('component.credit_release_once_hint', { limit: money(credit.credit_limit) })}
 					{/if}
-					{#if raise === null && customerRead?.current}
+					{#if raise === null && customer}
 						{ctx.t(overLimit ? 'errors.credit_limit_unknown' : 'errors.credit_raise_overdue_only')}
 					{/if}
 				</p>
@@ -608,7 +601,7 @@
 				{#if asking === 'may_not'}
 					<p class="text-meta">{ctx.t('component.credit_release_not_yours')}</p>
 				{:else if asking === 'reading'}
-					<p class="text-meta">{customerRead?.error?.message ?? ctx.t('dashboard.loading')}</p>
+					<p class="text-meta">{customerError?.message ?? ctx.t('dashboard.loading')}</p>
 				{:else if askedAlready}
 					<p class="text-meta">{ctx.t('errors.credit_release_open_request')}</p>
 				{:else}

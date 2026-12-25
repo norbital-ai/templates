@@ -16,12 +16,12 @@ import {
 	leaveCreate,
 	pack,
 	packTerms,
-	storedReader,
 	syncAll,
 	uuid,
 	wholeDays,
 	workspace,
-	dueFailing
+	dueFailing,
+	storedReader
 } from '../kit.ts';
 
 const NOW = '2026-03-10T02:00:00.000Z';
@@ -64,15 +64,13 @@ describe('a registered effect', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
-			const written = yield* (yield* t.as(t.admin)).act({
-				'leave_catalog_entry.create': [
-					leaveCreate({
-						employment_id: EMPLOYMENT,
-						catalog_code: 'ANNUAL_LEAVE',
-						days: wholeDays(DAY)
-					})
-				]
-			});
+			const written = yield* (yield* t.as(t.admin)).create.leave_catalog_entry([
+				leaveCreate({
+					employment_id: EMPLOYMENT,
+					catalog_code: 'ANNUAL_LEAVE',
+					days: wholeDays(DAY)
+				})
+			]);
 			assert.equal(written.kind, 'committed');
 			return yield* dueFailing(t, 'registered_effects');
 		}).pipe(

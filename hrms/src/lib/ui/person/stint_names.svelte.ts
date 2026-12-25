@@ -14,18 +14,16 @@ export function stintNames(
 		const id = company();
 		return id === null
 			? null
-			: ctx.query({
-					employment: {
-						...(id === 'all' ? {} : { where: { entity_id: { eq: id } } }),
-						fields: ['employee_number'],
-						limit: 10000,
-						employee_id: { fields: ['name'] }
-					}
+			: ctx.query.employment({
+					name: 'names',
+					...(id === 'all' ? {} : { where: { entity_id: { eq: id } } }),
+					limit: 10000,
+					omit: ['terms', 'entity_id']
 				});
 	});
 	const names = $derived(
 		new Map(
-			(read?.current?.employment.rows ?? []).map((row) => [
+			(read?.current?.rows ?? []).map((row) => [
 				String(row.id),
 				[row.employee_number, row.employee_id?.name].filter((part) => part).join(' · ')
 			])

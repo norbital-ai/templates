@@ -2,14 +2,12 @@
 // the real calculation (`workOut`); only the database and the automation around it are left out.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import type { ActInput } from '@norbital-ai/fuselage';
 import { Result, Schema } from 'effect';
 import { JsonObject } from '../../src/lib/contracts.ts';
 import { ALWAYS } from '../../src/lib/dated.ts';
 import { isJsonObject, jsonObject } from '../../src/lib/foundation.ts';
 import { objectValue } from '../../src/lib/reads.ts';
 import { lawsOf, type Law } from '../../src/data/model/jurisdiction/service/law.ts';
-import type { InputModel } from '../../src/data/model/payroll_run/service/inputs.ts';
 import { cycleOf, payDateOf } from '../../src/data/model/payroll_run/service/pay_cycle.ts';
 import { workOut } from '../../src/data/model/payroll_run/service/months.ts';
 import {
@@ -240,29 +238,6 @@ export const world = (payroll: Payroll): World => {
 		}
 	};
 };
-/** The writes a test makes of payroll's inputs, as rows the workspace itself checks. */
-type Rowed = Exclude<InputModel, 'leave_catalog_entry_day' | 'ledger_entry'>;
-type Kept =
-	| 'entity'
-	| 'pay_group'
-	| 'jurisdiction'
-	| 'statutory_finding'
-	| 'obligation'
-	| 'employee_profile'
-	| 'employee_balance';
-export type Writes = {
-	[
-		N in
-			| 'ledger_entry.create'
-			| `${Exclude<Rowed, 'loan_catalog_entry_repayment' | 'employee_balance'>}.create`
-			| `${Rowed}.update`
-			| `${Exclude<Rowed, Kept>}.delete`
-	]?: ActInput<N>;
-};
-export const asWrites = Schema.decodeUnknownSync(
-	Schema.declare<Writes>((input): input is Writes => isJsonObject(input))
-);
-
 export const companyOf = (group: string) => (group === GROUPS[2] ? SISTER : COMPANY);
 export const shiftOf = (company: string, shift: string) =>
 	company === COMPANY ? shift : `${shift.slice(0, -6)}9000${shift.slice(-2)}`;

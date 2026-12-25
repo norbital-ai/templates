@@ -54,30 +54,26 @@ layer(sharedWorkspace({ now: NOW, ports: model.ports }), { excludeTestServices: 
 					expect(filed.filed_through).toBe(last);
 
 					// a changed import start may admit messages below the watermark, so the backlog is read from the start again
-					yield* admin.act({
-						'message_filing.update': [
-							{
-								target: yield* t.target('message_filing', filed.id),
-								set: { filed_through: last + 1000 }
-							}
-						]
-					});
+					yield* admin.update.message_filing([
+						{
+							target: yield* t.target('message_filing', filed.id),
+							set: { filed_through: last + 1000 }
+						}
+					]);
 					expect((yield* watermark(t)).filed_through).toBe(last + 1000);
-					yield* admin.act({
-						'sys_integration.update': [
-							{
-								target: yield* t.target('sys_integration', phone),
-								set: {
-									import_start: {
-										kind: 'since',
-										at: '2026-10-21T00:30:00Z',
-										zone: 'Asia/Singapore',
-										origin: 'date'
-									}
+					yield* admin.update.sys_integration([
+						{
+							target: yield* t.target('sys_integration', phone),
+							set: {
+								import_start: {
+									kind: 'since',
+									at: '2026-10-21T00:30:00Z',
+									zone: 'Asia/Singapore',
+									origin: 'date'
 								}
 							}
-						]
-					});
+						}
+					]);
 					t.clock.advance('2s');
 					yield* t.run_due();
 					expect((yield* watermark(t)).filed_through).toBe(last);

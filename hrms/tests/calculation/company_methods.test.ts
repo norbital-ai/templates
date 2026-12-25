@@ -18,7 +18,6 @@ import {
 	lawWith,
 	uuid,
 	wholeDays,
-	storedQuery,
 	packTerms,
 	Company
 } from '../kit.ts';
@@ -108,7 +107,7 @@ const slip = (seed: Seed, period: string, now: string) =>
 	Effect.gen(function* () {
 		const t = yield* Company;
 		yield* run(t, period);
-		const payslip = (yield* storedQuery(t, { payslip: { limit: 1 } })).payslip.rows[0];
+		const payslip = (yield* t.stored_query.payslip({ name: 'row', limit: 1 })).rows[0];
 		assert.ok(payslip !== undefined, 'the run wrote a payslip');
 		return { payslip, breakdown: Schema.decodeUnknownSync(PayslipBreakdown)(payslip.breakdown) };
 	}).pipe(Effect.provide(books({ seed, now })));
@@ -385,10 +384,13 @@ describe('contribution split', () => {
 				const shares = (period: string) =>
 					Effect.gen(function* () {
 						yield* pay(t, period);
-						const { payslip, payroll_run } = yield* storedQuery(t, {
-							payslip: { limit: 2 },
-							payroll_run: { limit: 2 }
-						});
+						const { payslip, payroll_run } = yield* Effect.all(
+							{
+								payslip: t.stored_query.payslip({ name: 'row', limit: 2 }),
+								payroll_run: t.stored_query.payroll_run({ name: 'row', limit: 2 })
+							},
+							{ concurrency: 'unbounded' }
+						);
 						const row = payslip.rows.find(
 							(slip) =>
 								slip.payroll_run_id === payroll_run.rows.find((run) => run.period === period)?.id
@@ -407,15 +409,13 @@ describe('contribution split', () => {
 					assert.ok(employee >= 0 && employer > 0, `${code} is charged on the first run`);
 				yield* t.as(t.admin).pipe(
 					Effect.andThen((caller) =>
-						caller.act({
-							'leave_catalog_entry.create': [
-								leaveCreate({
-									employment_id: idOf('employment', uuid(6)),
-									catalog_code: 'NPL',
-									days: wholeDays('2026-02-17', '2026-02-18', '2026-02-19')
-								})
-							]
-						})
+						caller.create.leave_catalog_entry([
+							leaveCreate({
+								employment_id: idOf('employment', uuid(6)),
+								catalog_code: 'NPL',
+								days: wholeDays('2026-02-17', '2026-02-18', '2026-02-19')
+							})
+						])
 					)
 				);
 				const second = yield* shares('2026-02-2');

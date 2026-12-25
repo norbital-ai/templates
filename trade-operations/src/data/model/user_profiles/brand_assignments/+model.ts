@@ -9,7 +9,7 @@ export default model('brand_assignments', {
 		brand: { kind: 'ref', to: 'brands', inverse: 'people' }
 	},
 	constraints: { once: { unique: ['profile', 'brand'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			brand: { fields: ['name'] },
@@ -17,7 +17,8 @@ export default model('brand_assignments', {
 				fields: ['user_id'],
 				user_id: { fields: ['name', 'active'], team: { fields: ['policies'] } }
 			}
-		}
+		},
+		row: { fields: 'all' }
 	},
 	create: { fields: 'all' },
 	delete: {}

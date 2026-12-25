@@ -131,7 +131,10 @@ export default model('report', {
 	},
 	constraints: { one_per_day: { unique: ['for_date'], message: 'errors.report_exists' } },
 	indexes: { find: { text: ['headline', 'summary', 'market_view'] } },
-	outputs: { default: 'all' },
+	queries: {
+		default: 'all',
+		trend: { fields: ['for_date', 'net_assets', 'invested', 'cash'] }
+	},
 	create: { fields: 'all' },
 	update: { fields: 'all' },
 	delete: {}

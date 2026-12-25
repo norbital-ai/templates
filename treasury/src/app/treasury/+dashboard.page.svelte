@@ -27,12 +27,10 @@
 		type Value
 	} from '@norbital-ai/ui';
 	import { AppShell, Bound, Cluster, Grid, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
-	import { attention, attentionRead, type AttentionItem } from '../../lib/attention.js';
+	import { attention, needsAttention, type AttentionItem } from '../../lib/attention.js';
 	import { addDays, addMonths, monthEnd, monthStart } from '../../lib/calculations.js';
 	import { readAgain } from '../../lib/reading.js';
 	import {
-		FACILITY_FIELDS,
-		LINE_FIELDS,
 		costOfFundsTrend,
 		maturities,
 		maturityLadder,
@@ -118,46 +116,84 @@
 		const trend = monthStart(addMonths(as_of, -23));
 		return window.from < trend ? PlainDate.unsafe(window.from) : trend;
 	});
-	const read = $derived(
-		ctx.query({
-			facility: { fields: [...FACILITY_FIELDS], bank: { fields: ['code'] }, limit: 1000 },
-			drawdown: {
-				where: {
-					or: [
-						{ status: { in: ['earmarked', 'applied', 'active'] } },
-						{
-							status: { eq: 'settled' },
-							or: [
-								{ settlement_date: { gte: settledFrom } },
-								{ settlement_date: { is_null: true }, due_date: { gte: settledFrom } }
-							]
-						}
-					]
-				},
-				fields: [...LINE_FIELDS],
-				limit: 10000
+	const facility = $derived(ctx.query.facility({ name: 'terms', limit: 1000 }));
+	const drawdown = $derived(
+		ctx.query.drawdown({
+			name: 'figures',
+			where: {
+				or: [
+					{ status: { in: ['earmarked', 'applied', 'active'] } },
+					{
+						status: { eq: 'settled' },
+						or: [
+							{ settlement_date: { gte: settledFrom } },
+							{ settlement_date: { is_null: true }, due_date: { gte: settledFrom } }
+						]
+					}
+				]
 			},
-			month_end: {
-				order_by: { month: 'desc' },
-				limit: 1,
-				fields: ['month', 'source', 'is_locked']
-			}
+			limit: 10000,
+			omit: ['charges']
 		})
 	);
-	const attentionQuery = $derived(ctx.query(attentionRead(day.today)));
+	const month_end = $derived(
+		ctx.query.month_end({ name: 'row', order_by: { month: 'desc' }, limit: 1 })
+	);
+	const reads = $derived([facility, drawdown, month_end]);
+	const failed = $derived(reads.find((read) => read.error)?.error);
+	const loading = $derived(reads.some((read) => read.current === undefined));
+
+	/** What the Attention tab lists, beside the facilities. */
+	const waiting = $derived.by(() => {
+		const needs = needsAttention(day.today);
+		return {
+			drawdown: ctx.query.drawdown({ name: 'attention', ...needs.drawdown }),
+			purchase_order: ctx.query.purchase_order({ name: 'attention', ...needs.purchase_order }),
+			facility_form: ctx.query.facility_form({ name: 'attention', ...needs.facility_form }),
+			bank_document: ctx.query.bank_document({ name: 'attention', ...needs.bank_document }),
+			fx_deal: ctx.query.fx_deal({ name: 'position', ...needs.fx_deal }),
+			fx_document: ctx.query.fx_document({ name: 'attention', ...needs.fx_document }),
+			fx_proposal: ctx.query.fx_proposal({ name: 'attention', ...needs.fx_proposal })
+		};
+	});
+	const attentionFailed = $derived(
+		[facility, ...Object.values(waiting)].find((read) => read.error)?.error
+	);
+	/** The list, once every read behind it has answered. */
+	const attentionItems = $derived(
+		facility.current &&
+			waiting.drawdown.current &&
+			waiting.purchase_order.current &&
+			waiting.facility_form.current &&
+			waiting.bank_document.current &&
+			waiting.fx_deal.current &&
+			waiting.fx_document.current &&
+			waiting.fx_proposal.current &&
+			attention(
+				{
+					facility: facility.current,
+					drawdown: waiting.drawdown.current,
+					purchase_order: waiting.purchase_order.current,
+					facility_form: waiting.facility_form.current,
+					bank_document: waiting.bank_document.current,
+					fx_deal: waiting.fx_deal.current,
+					fx_document: waiting.fx_document.current,
+					fx_proposal: waiting.fx_proposal.current
+				},
+				day.today
+			)
+	);
 	const attentionRows = $derived(
-		attentionQuery.current === undefined
-			? []
-			: attention(attentionQuery.current, day.today).map((item) => ({
-					id: item.id,
-					model: item.model,
-					reference: item.reference,
-					date: item.date,
-					amount: item.money?.amount ?? null,
-					currency: item.money?.currency ?? null,
-					reasons: item.reasons.map((key) => t(key)).join(' · '),
-					action: item.action
-				}))
+		(attentionItems ?? []).map((item) => ({
+			id: item.id,
+			model: item.model,
+			reference: item.reference,
+			date: item.date,
+			amount: item.money?.amount ?? null,
+			currency: item.money?.currency ?? null,
+			reasons: item.reasons.map((key) => t(key)).join(' · '),
+			action: item.action
+		}))
 	);
 
 	/** The row's button, for a viewer who may press it. */
@@ -166,11 +202,9 @@
 			? item.action
 			: null;
 
-	const facilities = $derived(read.current?.facility.rows ?? []);
-	const incomplete = $derived(
-		[read.current?.facility, read.current?.drawdown].some((page) => page?.next != null)
-	);
-	const lines = $derived(read.current?.drawdown.rows ?? []);
+	const facilities = $derived(facility.current?.rows ?? []);
+	const incomplete = $derived([facility, drawdown].some((read) => read.current?.next != null));
+	const lines = $derived(drawdown.current?.rows ?? []);
 	const open = $derived(lines.filter((l) => l.status === 'applied' || l.status === 'active'));
 	const usage = $derived(utilisation(facilities, lines));
 	const banks = $derived(new Map(facilities.map((f) => [f.id, f.bank?.code ?? '—'])));
@@ -190,7 +224,7 @@
 			month: axisMonth(point.month, index === 0)
 		}))
 	);
-	const latest = $derived(read.current?.month_end.rows[0]);
+	const latest = $derived(month_end.current?.rows[0]);
 
 	const cost = $derived(periodCost(lines, banks, window.from, window.to));
 	const costAll = $derived(cost.find((c) => c.bank === 'all'));
@@ -281,9 +315,9 @@
 {/snippet}
 
 {#snippet attentionTab()}
-	{#if attentionQuery.error}
-		<EmptyState title={t('app.dashboard.error')} hint={String(attentionQuery.error)} />
-	{:else if attentionQuery.current === undefined}
+	{#if attentionFailed}
+		<EmptyState title={t('app.dashboard.error')} hint={String(attentionFailed)} />
+	{:else if attentionItems === undefined}
 		<div aria-busy="true"><TableSkeleton /></div>
 	{:else}
 		<Table
@@ -310,9 +344,9 @@
 
 {#snippet positionTab()}
 	<Scroll name="dashboard" size="fill" min_height="24rem" inset>
-		{#if read.error}
-			<EmptyState title={t('app.dashboard.error')} hint={String(read.error)} />
-		{:else if read.current === undefined}
+		{#if failed}
+			<EmptyState title={t('app.dashboard.error')} hint={String(failed)} />
+		{:else if loading}
 			<Stack gap="lg" aria-busy="true">
 				<Grid minimum="panel" gap="md">
 					{#each [0, 1] as i (i)}

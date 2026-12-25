@@ -55,11 +55,23 @@ export default model('facility_form', {
 		read_note: { kind: 'text', optional: true }
 	},
 	indexes: { by_po: { text: ['po_number', 'vendor', 'customer_po_number'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			purchase_order: { fields: ['po_number', 'lc_requested'] },
 			attachments: { fields: ['kind', 'title', 'file'] }
+		},
+		row: { fields: 'all' },
+		attention: {
+			fields: [
+				'po_number',
+				'currency',
+				'amount',
+				'pay_by_date',
+				'facility_required',
+				'read_status'
+			],
+			attachments: { fields: [] }
 		}
 	},
 	create: {
@@ -98,11 +110,9 @@ function* askForLc(
 		)
 	];
 	if (wanted.length === 0) return {};
-	const { purchase_order } = yield* ctx.query({
-		purchase_order: {
-			where: { id: { in: wanted }, lc_requested: { eq: false } },
-			fields: ['revision']
-		}
+	const purchase_order = yield* ctx.query.purchase_order({
+		name: 'row',
+		where: { id: { in: wanted }, lc_requested: { eq: false } }
 	});
 	if (purchase_order.rows.length === 0) return {};
 	return {

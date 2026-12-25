@@ -58,16 +58,14 @@
 		const id = record?.drawdown ?? null;
 		return id === null
 			? null
-			: ctx.query({
-					drawdown: {
-						where: { id: { eq: id } },
-						fields: ['day_count_basis'],
-						facility: { fields: ['interest_rounding'] },
-						limit: 1
-					}
+			: ctx.query.drawdown({
+					name: 'default',
+					where: { id: { eq: id } },
+					limit: 1,
+					omit: ['supplier', 'converted_from', 'charges', 'invoices', 'documents', 'financings']
 				});
 	});
-	const terms = $derived(line?.current?.drawdown.rows[0]);
+	const terms = $derived(line?.current?.rows[0]);
 	const checks = $derived(
 		record?.extracted == null
 			? []

@@ -35,27 +35,21 @@ export function readAgain(ctx: PageContext, act: ReturnType<typeof use_act>, doc
 			return waiting
 				? act.run(Effect.asVoid(ctx.run('bank_document_read', { advice: [doc.id] })), asked)
 				: act.run(
-						ctx.act({
-							'bank_document.update': [{ target: { id: doc.id, revision: doc.revision }, set }]
-						}),
+						ctx.update.bank_document([{ target: { id: doc.id, revision: doc.revision }, set }]),
 						asked
 					);
 		case 'fx_document':
 			return waiting
 				? act.run(Effect.asVoid(ctx.run('fx_document_read', { document: [doc.id] })), asked)
 				: act.run(
-						ctx.act({
-							'fx_document.update': [{ target: { id: doc.id, revision: doc.revision }, set }]
-						}),
+						ctx.update.fx_document([{ target: { id: doc.id, revision: doc.revision }, set }]),
 						asked
 					);
 		case 'fx_proposal':
 			return waiting
 				? act.run(Effect.asVoid(ctx.run('fx_proposal_read', { proposal: [doc.id] })), asked)
 				: act.run(
-						ctx.act({
-							'fx_proposal.update': [{ target: { id: doc.id, revision: doc.revision }, set }]
-						}),
+						ctx.update.fx_proposal([{ target: { id: doc.id, revision: doc.revision }, set }]),
 						asked
 					);
 	}

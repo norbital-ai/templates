@@ -26,12 +26,10 @@ const oneSignatory = Effect.fnUntraced(function* (
 		});
 	const companies = [...new Set(signing.flatMap((s) => (s.company == null ? [] : [s.company])))];
 	// the stored signatories other than the contacts this batch writes, plus the batch's own
-	const { rows } = (yield* ctx.query({
-		contacts: {
-			where: { company_id: { in: companies }, company_signatory: { eq: true } },
-			fields: ['company_id']
-		}
-	})).contacts;
+	const { rows } = yield* ctx.query.contacts({
+		name: 'card',
+		where: { company_id: { in: companies }, company_signatory: { eq: true } }
+	});
 	const writing = new Set(signing.flatMap((s) => (s.id === undefined ? [] : [s.id])));
 	const taken = [
 		...rows.filter((row) => !writing.has(row.id)).map((row) => row.company_id),
@@ -112,11 +110,46 @@ export default model('contacts', {
 		by_discord_key: { on: ['discord_key'] },
 		find: { text: ['full_name', 'email', 'phone', 'company_id'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			// a company's memberships tell whether its leads may still join a cohort
 			company_id: { fields: ['name', 'uen'], cohort_memberships: { fields: ['active'] } }
+		},
+		// who a contact is, whose and how to reach them: no voice profile
+		card: {
+			fields: [
+				'full_name',
+				'job_title',
+				'email',
+				'phone',
+				'company_id',
+				'is_primary',
+				'company_signatory'
+			]
+		},
+		// whom a message, an appointment or an import is matched to, by handle
+		handles: {
+			fields: [
+				'full_name',
+				'company_id',
+				'email_key',
+				'phone_key',
+				'telegram_key',
+				'slack_key',
+				'discord_key'
+			]
+		},
+		// the voice profile a recording's speakers are compared with
+		voice: {
+			fields: [
+				'full_name',
+				'company_id',
+				'voice_embedding',
+				'voice_consent_at',
+				'voice_enrolled_at',
+				'voice_samples'
+			]
 		},
 		// the contact without its voice profile, which is biometric and read only under the Sales policy
 		crm: {

@@ -9,12 +9,11 @@ import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { isJsonObject, jsonObject, type Json, type JsonObject } from '../../src/lib/foundation.ts';
 import { idOf, idsOf, objectValue } from '../../src/lib/reads.ts';
-import { current, storedQuery, syncAll, workspace } from '../kit.ts';
+import { current, syncAll, workspace, written } from '../kit.ts';
 import { settled } from '../pay_kit.ts';
 import {
 	GROUPS,
 	apply,
-	asWrites,
 	people,
 	real,
 	text,
@@ -81,42 +80,60 @@ const writesOf = (life: World, edits: readonly Edit[], revisions: ReadonlyMap<st
 		under.set(id, row);
 		write(`${model}.create`, row);
 	}
-	return asWrites(made);
+	return made;
 };
 
 /** Every record and run as the database holds them. */
 const stored = Effect.fnUntraced(function* (t: Kit) {
-	const all = { limit: 10_000 } as const;
-	const got = yield* storedQuery(t, {
-		jurisdiction: all,
-		jurisdiction_change: all,
-		entity: all,
-		entity_change: all,
-		pay_group: all,
-		shift_definition: all,
-		shift_pattern: all,
-		work_event: all,
-		holiday: all,
-		employee_profile: all,
-		employee_balance: all,
-		employment: all,
-		contract_terms: all,
-		statutory_parameters: all,
-		dependant: all,
-		roster_entry: all,
-		leave_catalog_entry: { ...all, leave_catalog_entry_day: all },
-		claim_catalog_entry: all,
-		adhoc_catalog_entry: all,
-		loan_catalog_entry: all,
-		loan_catalog_entry_repayment: all,
-		// of the ledger a run reads what HR moved by hand
-		ledger_entry: {
-			...all,
-			where: { source: { like: 'manual:%' } },
-			balance_id: { fields: ['employee_id'] }
-		}
-	});
-	const paid = yield* storedQuery(t, { payroll_run: all, payslip: all, obligation: all });
+	const all = { name: 'row', limit: 10_000 } as const;
+	const got = yield* Effect.all(
+		{
+			jurisdiction: t.stored_query.jurisdiction({ ...all, name: 'default' }),
+			jurisdiction_change: t.stored_query.jurisdiction_change(all),
+			entity: t.stored_query.entity(all),
+			entity_change: t.stored_query.entity_change(all),
+			pay_group: t.stored_query.pay_group(all),
+			shift_definition: t.stored_query.shift_definition(all),
+			shift_pattern: t.stored_query.shift_pattern(all),
+			work_event: t.stored_query.work_event({ ...all, name: 'default' }).pipe(
+				Effect.map(({ rows }) => ({
+					rows: rows.map((row) => ({
+						...row,
+						entity_id: row.entity_id?.id ?? null,
+						employment_id: row.employment_id?.id ?? null
+					}))
+				}))
+			),
+			holiday: t.stored_query.holiday(all),
+			employee_profile: t.stored_query.employee_profile(all),
+			employee_balance: t.stored_query.employee_balance(all),
+			employment: t.stored_query.employment(all),
+			contract_terms: t.stored_query.contract_terms(all),
+			statutory_parameters: t.stored_query.statutory_parameters(all),
+			dependant: t.stored_query.dependant(all),
+			roster_entry: t.stored_query.roster_entry(all),
+			leave_catalog_entry: t.stored_query.leave_catalog_entry({ ...all, name: 'filed' }),
+			claim_catalog_entry: t.stored_query.claim_catalog_entry(all),
+			adhoc_catalog_entry: t.stored_query.adhoc_catalog_entry(all),
+			loan_catalog_entry: t.stored_query.loan_catalog_entry(all),
+			loan_catalog_entry_repayment: t.stored_query.loan_catalog_entry_repayment(all),
+			// of the ledger a run reads what HR moved by hand
+			ledger_entry: t.stored_query.ledger_entry({
+				...all,
+				name: 'default',
+				where: { source: { like: 'manual:%' } }
+			})
+		},
+		{ concurrency: 'unbounded' }
+	);
+	const paid = yield* Effect.all(
+		{
+			payroll_run: t.stored_query.payroll_run(all),
+			payslip: t.stored_query.payslip(all),
+			obligation: t.stored_query.obligation(all)
+		},
+		{ concurrency: 'unbounded' }
+	);
 	// a stored read leaves out the number a run drew, which a run reads
 	const drawn = yield* t.db.rows(Schema.Struct({ id: Schema.String, run_number: Schema.Number }), {
 		text: 'SELECT id, run_number FROM payroll_run',
@@ -181,57 +198,53 @@ const live = (seed: number, closes: number) => {
 				Effect.succeed(idOf('payroll_run', id));
 			switch (act.act) {
 				case 'edit':
-					return admin.act(writesOf(life, act.edits, revisions));
+					return written(admin, writesOf(life, act.edits, revisions));
 				case 'drop':
 					return run(act.id).pipe(
-						Effect.andThen((id) => current(t, 'payroll_run', id)),
-						Effect.andThen((target) => admin.act({ 'payroll_run.delete': [{ target }] }))
+						Effect.andThen((id) => current(t.stored_query.payroll_run, id)),
+						Effect.andThen((target) => admin.delete.payroll_run([{ target }]))
 					);
 				case 'close':
 				case 'reopen': {
 					const state = act.act === 'close' ? 'CLOSED' : 'PREPARING';
 					return run(act.id).pipe(
-						Effect.andThen((id) => current(t, 'payroll_run', id)),
-						Effect.andThen((target) =>
-							admin.act({ 'payroll_run.update': [{ target, set: { state } }] })
-						)
+						Effect.andThen((id) => current(t.stored_query.payroll_run, id)),
+						Effect.andThen((target) => admin.update.payroll_run([{ target, set: { state } }]))
 					);
 				}
 				case 'draft': {
 					const entity_id = idOf('entity', text(groupOf(life, act.group).entity_id));
-					return admin.act({
-						'payroll_run.create': [
-							{
-								id: idOf('payroll_run', act.id),
-								entity_id,
-								pay_group_id: idOf('pay_group', act.group),
-								period: act.period,
-								kind: act.off === undefined ? 'ON_CYCLE' : 'OFF_CYCLE',
-								...(act.off === undefined
-									? {}
-									: {
-											adhoc: act.off.entries.map((id) => ({
-												id: idOf('adhoc_catalog_entry', id),
-												revision: revisions.get(id) ?? 0
-											})),
-											people: idsOf(
-												'employee_profile',
-												act.off.people.filter((person) =>
-													life.rows.employment?.some(
-														(row) =>
-															row.employee_id === person &&
-															row.entity_id === entity_id &&
-															(life.rows.contract_terms ?? []).some(
-																(terms) =>
-																	terms.employment_id === row.id && terms.pay_group_id === act.group
-															)
-													)
+					return admin.create.payroll_run([
+						{
+							id: idOf('payroll_run', act.id),
+							entity_id,
+							pay_group_id: idOf('pay_group', act.group),
+							period: act.period,
+							kind: act.off === undefined ? 'ON_CYCLE' : 'OFF_CYCLE',
+							...(act.off === undefined
+								? {}
+								: {
+										adhoc: act.off.entries.map((id) => ({
+											id: idOf('adhoc_catalog_entry', id),
+											revision: revisions.get(id) ?? 0
+										})),
+										people: idsOf(
+											'employee_profile',
+											act.off.people.filter((person) =>
+												life.rows.employment?.some(
+													(row) =>
+														row.employee_id === person &&
+														row.entity_id === entity_id &&
+														(life.rows.contract_terms ?? []).some(
+															(terms) =>
+																terms.employment_id === row.id && terms.pay_group_id === act.group
+														)
 												)
 											)
-										})
-							}
-						]
-					});
+										)
+									})
+						}
+					]);
 				}
 			}
 		};

@@ -18,7 +18,7 @@
 		buildProjectReport,
 		newestReportTemplateFirst,
 		projectReportCatalogRead,
-		projectReportRead,
+		projectReportReads,
 		reportConvertSource,
 		ReportUnavailable,
 		type ReportKind,
@@ -53,15 +53,14 @@
 	let includeStamp = $state(true);
 
 	const templatesQuery = $derived(
-		ctx.query({
-			report_templates: {
-				where: { kind: { eq: kind }, locale: { eq: locale } },
-				limit: 50
-			}
+		ctx.query.report_templates({
+			name: 'default',
+			where: { kind: { eq: kind }, locale: { eq: locale } },
+			limit: 50
 		})
 	);
 	const slot = $derived.by(() => {
-		const rows = templatesQuery.current?.report_templates.rows ?? [];
+		const rows = templatesQuery.current?.rows ?? [];
 		return {
 			published: [...rows]
 				.filter((r) => r.status === 'published')
@@ -105,8 +104,19 @@
 		const day = today;
 		const stamp = includeStamp;
 		return Effect.gen(function* () {
-			const answer = yield* ctx.query(projectReportRead(project));
-			const catalog = yield* ctx.query(projectReportCatalogRead(answer));
+			const reads = projectReportReads(project);
+			const answer = yield* Effect.all(
+				{
+					projects: ctx.query.projects(reads.projects),
+					cost_estimates: ctx.query.cost_estimates(reads.cost_estimates),
+					adhoc_costs: ctx.query.adhoc_costs(reads.adhoc_costs),
+					sustainability_logs: ctx.query.sustainability_logs(reads.sustainability_logs),
+					sop_rules: ctx.query.sop_rules(reads.sop_rules),
+					report_templates: ctx.query.report_templates(reads.report_templates)
+				},
+				{ concurrency: 'unbounded' }
+			);
+			const catalog = yield* ctx.query.item_matrix(projectReportCatalogRead(answer));
 			const document = yield* buildProjectReport(answer, catalog, report, language, day);
 			const source = yield* reportConvertSource(document, stamp, (asset) =>
 				ctx

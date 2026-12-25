@@ -35,13 +35,11 @@
 		if (!picked || !form) return;
 		fork(
 			Effect.gen(function* () {
-				const cat = (yield* ctx.query({
-					item_matrix: {
-						where: { id: { eq: picked } },
-						fields: ['name', 'unit', 'currency', 'unit_rate'],
-						limit: 1
-					}
-				})).item_matrix.rows[0];
+				const cat = (yield* ctx.query.item_matrix({
+					name: 'price_list',
+					where: { id: { eq: picked } },
+					limit: 1
+				})).rows[0];
 				if (!cat) return;
 				if (!form.get('title')) form.set('title', cat.name);
 				form.set('unit', cat.unit);

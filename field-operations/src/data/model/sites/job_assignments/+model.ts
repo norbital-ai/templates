@@ -17,9 +17,7 @@ const membersFor = Effect.fnUntraced(function* (
 ) {
 	const keys = memberKeys(contacts.filter(contacted));
 	if (keys === null) return [];
-	const { sys_user } = yield* db.query({
-		sys_user: { where: keys.where, fields: ['email', 'phone'] }
-	});
+	const sys_user = yield* db.query.sys_user({ name: 'default', where: keys.where });
 	return sys_user.rows;
 });
 /**
@@ -136,7 +134,7 @@ export default model('job_assignments', {
 			semantic: { fields: ['title', 'description', 'summary'], model: 'default', dim: 1536 }
 		}
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			/** The photos filed on a job: so a reader (a controller, the WhatsApp envoy) sees what was sent for it. */
@@ -144,6 +142,36 @@ export default model('job_assignments', {
 			site_id: {
 				fields: ['name', 'address', 'unit_number', 'site_code', 'client_name', 'site_key']
 			}
+		},
+		row: { fields: 'all' },
+		/** A day's jobs as the dispatch map places them on their sites. */
+		day: { fields: ['site_id', 'title', 'nature', 'scheduled_for'] },
+		/** The work done at a site, as its history lists it. */
+		history: {
+			fields: [
+				'site_id',
+				'title',
+				'dispatched_at',
+				'status',
+				'completed_at',
+				'amount_charged',
+				'location_address',
+				'summary'
+			]
+		},
+		/** What a review reads of each unchecked assignment; its basis keeps exactly these but the stamp. */
+		unchecked: {
+			fields: [
+				'site_id',
+				'title',
+				'nature',
+				'scheduled_for',
+				'description',
+				'status',
+				'summary',
+				'location',
+				'suspicion_checked_at'
+			]
 		},
 		/** A contractor's view of the jobs they hold: the work order and its progress, never dispatch provenance. */
 		contractor: {

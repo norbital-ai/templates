@@ -129,9 +129,7 @@ const NoticeRow = Schema.Struct({
 	reply_excerpt: Schema.NullOr(Schema.String)
 });
 
-const NoticesPage = Schema.Struct({
-	customer_notices: Schema.Struct({ rows: Schema.Array(NoticeRow) })
-});
+const NoticesPage = Schema.Struct({ rows: Schema.Array(NoticeRow) });
 
 const emailProvider: Provider = {
 	driver: 'email',
@@ -165,22 +163,20 @@ layer(
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const admin = yield* t.as(t.admin);
-				const mailRes = yield* admin.act({
-					'sys_integration.create': [{ integration: 'email', name: 'Workspace Mail', owner: null }]
-				});
+				const mailRes = yield* admin.create.sys_integration([
+					{ integration: 'email', name: 'Workspace Mail', owner: null }
+				]);
 				if (mailRes.kind !== 'committed') throw new Error(JSON.stringify(mailRes));
 				const mailInstance = present(mailRes.records.find((r) => r.model === 'sys_integration')).id;
 				yield* t.integrations.pair(mailInstance, { key: 'desk@example.test' });
 
-				const created = yield* admin.act({
-					'customer_notices.create': [
-						{
-							customer: CUSTOMER,
-							subject: 'Appointment confirmed',
-							body: 'Your appointment is confirmed for tomorrow.'
-						}
-					]
-				});
+				const created = yield* admin.create.customer_notices([
+					{
+						customer: CUSTOMER,
+						subject: 'Appointment confirmed',
+						body: 'Your appointment is confirmed for tomorrow.'
+					}
+				]);
 				if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
 				const noticeId = fixtureId(
 					'customer_notices',
@@ -189,11 +185,13 @@ layer(
 
 				const readNotice = Effect.fnUntraced(function* () {
 					const page = yield* Schema.decodeUnknownEffect(NoticesPage)(
-						yield* admin.query({
-							customer_notices: { where: { id: { eq: noticeId } }, limit: 1 }
+						yield* admin.query.customer_notices({
+							name: 'row',
+							where: { id: { eq: noticeId } },
+							limit: 1
 						})
 					);
-					return present(page.customer_notices.rows[0]);
+					return present(page.rows[0]);
 				});
 
 				const initial = yield* readNotice();
@@ -251,18 +249,17 @@ layer(
 						}
 					],
 					sendWa,
-					(set) => admin.act({ 'customer_notices.update': set }),
+					(set) => admin.update.customer_notices(set),
 					(refreshIds) =>
 						Effect.gen(function* () {
 							const page = yield* Schema.decodeUnknownEffect(NoticesPage)(
-								yield* admin.query({
-									customer_notices: {
-										where: { id: { in: refreshIds } },
-										limit: refreshIds.length + 1
-									}
+								yield* admin.query.customer_notices({
+									name: 'row',
+									where: { id: { in: refreshIds } },
+									limit: refreshIds.length + 1
 								})
 							);
-							return page.customer_notices.rows.map((r) => ({
+							return page.rows.map((r) => ({
 								id: fixtureId('customer_notices', r.id),
 								revision: r.revision
 							}));

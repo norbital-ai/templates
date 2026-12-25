@@ -93,27 +93,32 @@ export default automation({
 		const { actor } = ctx.trigger;
 		if (actor.kind !== 'member') return yield* ctx.refuse('errors.employee_own_leave_request');
 		const dates = month == null ? [] : daysIn(month, monthEndOf(month.slice(0, 7)));
-		const found = yield* ctx.query({
-			employment: {
-				where: { id: { eq: employment } },
-				fields: ['employee_id', 'entity_id'],
-				limit: 1,
-				employee_id: { fields: ['user_id'] },
-				entity_id: { fields: ['confidential'] }
+		const found = yield* Effect.all(
+			{
+				employment: ctx.query.employment({
+					name: 'member',
+					where: { id: { eq: employment } },
+					limit: 1
+				}),
+				sys_team: ctx.query.sys_team({
+					name: 'default',
+					where: { id: { in: [...actor.teams] } },
+					limit: 1000
+				}),
+				entity_hr_controller: ctx.query.entity_hr_controller({
+					name: 'row',
+					where: { user_id: { eq: actor.id } },
+					limit: 10000
+				}),
+				// the filed entry of this stint, as stored
+				leave_catalog_entry: ctx.query.leave_catalog_entry({
+					name: 'filed',
+					where: { id: { in: entry == null ? [] : [entry] }, employment_id: { eq: employment } },
+					limit: 1
+				})
 			},
-			sys_team: { where: { id: { in: [...actor.teams] } }, fields: ['policies'], limit: 1000 },
-			entity_hr_controller: {
-				where: { user_id: { eq: actor.id } },
-				fields: ['entity_id'],
-				limit: 10000
-			},
-			// the filed entry of this stint, as stored
-			leave_catalog_entry: {
-				where: { id: { in: entry == null ? [] : [entry] }, employment_id: { eq: employment } },
-				limit: 1,
-				leave_catalog_entry_day: { fields: ['incurred_on', 'part'], limit: 10000 }
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		// who may ask: the person themselves, or whoever reads the stint's company, as their policy reads companies:
 		// all of them for HR's manager and for L1 oversight, the ordinary ones or those assigned for an HR controller
 		const stint = found.employment.rows[0];
@@ -170,7 +175,7 @@ export default automation({
 						(refusal) => Effect.succeed(refusal.message)
 					);
 		// the same read over the days shown (the month's, else those asked), and the names of the month's holidays
-		const [view, reason, { holiday: holidays }] = yield* Effect.all(
+		const [view, reason, holidays] = yield* Effect.all(
 			[
 				entryRead(ctx.query, LEAVE, [
 					jsonObject({
@@ -180,16 +185,14 @@ export default automation({
 					})
 				]),
 				asked,
-				ctx.query({
-					holiday: {
-						where: {
-							entity_id: { eq: company.id },
-							published_at: { is_null: false },
-							date: { in: dates.map((date) => PlainDate.unsafe(date)) }
-						},
-						fields: ['date', 'name'],
-						limit: 1000
-					}
+				ctx.query.holiday({
+					name: 'kiosk',
+					where: {
+						entity_id: { eq: company.id },
+						published_at: { is_null: false },
+						date: { in: dates.map((date) => PlainDate.unsafe(date)) }
+					},
+					limit: 1000
 				})
 			],
 			{ concurrency: 'unbounded' }

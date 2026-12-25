@@ -1,4 +1,4 @@
-import { automation, new_id, type ActInput, type Id } from '@norbital-ai/fuselage';
+import { automation, new_id, type WriteInput, type Id } from '@norbital-ai/fuselage';
 import { Effect, Result } from 'effect';
 import { CITE, PRINTED, documentSource } from '../lib/documents.js';
 import { dealFrom, FX_READ, refKey } from '../lib/fx.js';
@@ -27,19 +27,22 @@ export default automation({
 	input: { document: { kind: 'ref', to: 'fx_document', many: true, optional: true } },
 	policies: ['fx_reader'],
 	run: function* ({ document }, ctx) {
-		const { fx_document, bank } = yield* ctx.query({
-			fx_document: {
-				where: document == null ? { read_status: { eq: 'uploaded' } } : { id: { in: document } },
-				fields: ['revision', 'bank', 'deal', 'kind', 'file'],
-				limit: 100
+		const { fx_document, bank } = yield* Effect.all(
+			{
+				fx_document: ctx.query.fx_document({
+					name: 'row',
+					where: document == null ? { read_status: { eq: 'uploaded' } } : { id: { in: document } },
+					limit: 100
+				}),
+				bank: ctx.query.bank({ name: 'codes', limit: 200 })
 			},
-			bank: { fields: ['code', 'name'], limit: 200 }
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const banks = bank.rows.map((b) => `${b.code}: ${b.name}`).join('\n');
 		const failures = [];
-		const dealCreates: Extract<ActInput<'fx_deal.create'>, readonly unknown[]>[number][] = [];
-		const dealUpdates: Extract<ActInput<'fx_deal.update'>, readonly unknown[]>[number][] = [];
-		const docUpdates: Extract<ActInput<'fx_document.update'>, readonly unknown[]>[number][] = [];
+		const dealCreates: Extract<WriteInput<'fx_deal.create'>, readonly unknown[]>[number][] = [];
+		const dealUpdates: Extract<WriteInput<'fx_deal.update'>, readonly unknown[]>[number][] = [];
+		const docUpdates: Extract<WriteInput<'fx_document.update'>, readonly unknown[]>[number][] = [];
 		const readings = [];
 		for (const doc of fx_document.rows) {
 			const parsed = yield* Effect.gen(function* () {
@@ -91,20 +94,18 @@ export default automation({
 		const hits =
 			wanted.length === 0
 				? []
-				: yield* ctx.query(
+				: yield* ctx.query.fx_deal(
 						{
-							fx_deal: {
-								where: { status: { in: ['draft', 'live'] } },
-								fields: ['bank', 'bank_reference', 'pair', 'trade_date'],
-								documents: { fields: ['bank_reference'] },
-								limit: 1000
-							}
+							name: 'default',
+							where: { status: { in: ['draft', 'live'] } },
+							limit: 1000,
+							omit: ['proposal', 'fixings']
 						},
 						function* (rows, { acc }) {
 							return acc.map((found, i): Hits => {
 								const r = wanted[i];
 								if (r === undefined) return found;
-								const scoped = rows.filter((d) => r.bank === null || d.bank === r.bank);
+								const scoped = rows.filter((d) => r.bank === null || d.bank?.id === r.bank);
 								return {
 									byRef: [
 										...found.byRef,
@@ -183,17 +184,15 @@ export default automation({
 		const deals =
 			notified.length === 0
 				? []
-				: (yield* ctx.query({
-						fx_deal: {
-							where: { id: { in: notified }, status: { in: ['draft', 'live'] } },
-							fields: ['revision', 'bank', 'ended_on'],
-							fixings: { fields: ['revision', 'fixing_date', 'fixing_rate'] },
-							limit: notified.length
-						}
-					})).fx_deal.rows;
+				: (yield* ctx.query.fx_deal({
+						name: 'default',
+						where: { id: { in: notified }, status: { in: ['draft', 'live'] } },
+						limit: notified.length,
+						omit: ['proposal', 'documents']
+					})).rows;
 		for (const deal of deals) {
 			const notices = readings.filter(
-				(r, i) => matches[i] === deal.id && (r.bankId === null || r.bankId === deal.bank)
+				(r, i) => matches[i] === deal.id && (r.bankId === null || r.bankId === deal.bank?.id)
 			);
 			const ended_on =
 				deal.ended_on ??
@@ -216,11 +215,11 @@ export default automation({
 			});
 		}
 		if (dealCreates.length > 0 || dealUpdates.length > 0 || docUpdates.length > 0) {
-			yield* ctx.act({
-				...(dealCreates.length > 0 ? { 'fx_deal.create': dealCreates } : {}),
-				...(dealUpdates.length > 0 ? { 'fx_deal.update': dealUpdates } : {}),
-				...(docUpdates.length > 0 ? { 'fx_document.update': docUpdates } : {})
-			});
+			yield* ctx.transaction([
+				...(dealCreates.length > 0 ? [ctx.create.fx_deal(dealCreates)] : []),
+				...(dealUpdates.length > 0 ? [ctx.update.fx_deal(dealUpdates)] : []),
+				...(docUpdates.length > 0 ? [ctx.update.fx_document(docUpdates)] : [])
+			]);
 		}
 		if (failures[0] !== undefined) return yield* Effect.fail(failures[0]);
 	}

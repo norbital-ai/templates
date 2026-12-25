@@ -23,7 +23,6 @@ import {
 	pack,
 	uuid,
 	workspace,
-	storedQuery,
 	decimalNumber,
 	packTerms
 } from '../kit.ts';
@@ -67,7 +66,7 @@ const live = (marked: boolean) =>
 const overtimePaid = Effect.fnUntraced(function* () {
 	const t = yield* TestWorkspace;
 	const draft = yield* run(t, '2026-06');
-	const payslip = (yield* storedQuery(t, { payslip: { limit: 1 } })).payslip.rows[0];
+	const payslip = (yield* t.stored_query.payslip({ name: 'row', limit: 1 })).rows[0];
 	const { lines } = Schema.decodeUnknownSync(PayslipBreakdown)(payslip?.breakdown);
 	return { draft, amount: lines.find((line) => line.code === 'OVERTIME')?.amount ?? 0 };
 });
@@ -76,35 +75,31 @@ const owed = (t: Kit, measure: string) =>
 const halfDay = (t: Kit) =>
 	t.as(t.admin).pipe(
 		Effect.flatMap((caller) =>
-			caller.act({
-				'leave_catalog_entry.create': [
-					leaveCreate({
-						employment_id: idOf('employment', uuid(6)),
-						catalog_code: CODE,
-						days: [{ date: '2026-07-06', part: 'AM' }]
-					})
-				]
-			})
+			caller.create.leave_catalog_entry([
+				leaveCreate({
+					employment_id: idOf('employment', uuid(6)),
+					catalog_code: CODE,
+					days: [{ date: '2026-07-06', part: 'AM' }]
+				})
+			])
 		)
 	);
 const adjust = (t: Kit, unit: 'DAY' | 'HOUR', amount: number) =>
 	t.as(t.member(['hr_controller'])).pipe(
 		Effect.flatMap((caller) =>
-			caller.act({
-				'ledger_entry.create': [
-					{
-						balance_id: BALANCE,
-						operation: 'ADD',
-						account: 'leave',
-						code: CODE,
-						measure: 'entitled',
-						amount: String(amount),
-						unit,
-						effective_on: PlainDate.make('2026-07-01'),
-						note: 'overtime of 30 June taken as time off'
-					}
-				]
-			})
+			caller.create.ledger_entry([
+				{
+					balance_id: BALANCE,
+					operation: 'ADD',
+					account: 'leave',
+					code: CODE,
+					measure: 'entitled',
+					amount: String(amount),
+					unit,
+					effective_on: PlainDate.make('2026-07-01'),
+					note: 'overtime of 30 June taken as time off'
+				}
+			])
 		)
 	);
 

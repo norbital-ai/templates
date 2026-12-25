@@ -37,7 +37,7 @@ export default model('customer_notices', {
 		auto_replied_at: { kind: 'instant', optional: true }
 	},
 	indexes: { find: { text: ['subject', 'appointment'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			whatsapp_message: { fields: ['status', 'sent_at', 'error'] },
@@ -52,6 +52,7 @@ export default model('customer_notices', {
 				}
 			}
 		},
+		row: { fields: 'all' },
 		customer: {
 			fields: ['customer', 'appointment', 'subject', 'body'],
 			customer: { fields: ['name'] },
@@ -70,14 +71,12 @@ export default model('customer_notices', {
 		fields: ['customer', 'appointment', 'subject', 'body'],
 		transform: function* (changes, ctx) {
 			const ids = [...new Set(changes.map((c) => c.after.customer))];
-			const { rows: customers } = (yield* ctx.query({
-				customers: {
-					as_of: 'act',
-					where: { id: { in: ids } },
-					fields: ['email'],
-					limit: ids.length + 1
-				}
-			})).customers;
+			const { rows: customers } = yield* ctx.query.customers({
+				name: 'default',
+				as_of: 'write',
+				where: { id: { in: ids } },
+				limit: ids.length + 1
+			});
 			const email = new Map(customers.map((c) => [c.id, c.email]));
 			return changes.map(({ set, after }) => {
 				const to = email.get(after.customer) ?? null;

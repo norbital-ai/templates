@@ -34,13 +34,10 @@
 	let { ctx }: { ctx: PageContext } = $props();
 	const day = ctx.clock('day');
 	const seesLimits = $derived(Boolean(ctx.catalog?.credit_snapshots));
-	const limits = $derived(seesLimits ? ctx.query(creditRead) : null);
-	const owing = $derived(ctx.query(accountsRead('sales', day.today)));
+	const limits = $derived(seesLimits ? ctx.query.credit_snapshots(creditRead) : null);
+	const owing = $derived(ctx.query.account_entries(accountsRead('sales', day.today)));
 	const failure = $derived(
-		limits?.error ||
-			limits?.current?.credit_snapshots.next ||
-			owing.error ||
-			owing.current?.account_entries.next
+		limits?.error || limits?.current?.next || owing.error || owing.current?.next
 			? ctx.t('reports.aging.incomplete')
 			: null
 	);
@@ -49,13 +46,11 @@
 	/** The customer opened from the list, whose open invoices its sheet shows. */
 	let picked = $state<{ readonly key: string; readonly name: string } | null>(null);
 	const entries = $derived(
-		failure === null && owing.current
-			? agedEntries(owing.current.account_entries.rows, day.today)
-			: null
+		failure === null && owing.current ? agedEntries(owing.current.rows, day.today) : null
 	);
 	const rows = $derived(
 		entries && (!limits || limits.current)
-			? creditPositions(limits?.current?.credit_snapshots.rows ?? [], agedAccounts(entries))
+			? creditPositions(limits?.current?.rows ?? [], agedAccounts(entries))
 					.filter(({ reasons }) => filter === 'all' || reasons.length > 0)
 					.map((row) => ({
 						...row,

@@ -10,21 +10,17 @@ import { lawOn, type LawFamily } from '../data/model/jurisdiction/service/law.js
 /** A sheet row naming a person: `$at` is its row in the file. */
 type Named = { readonly $at: number; readonly employee_number: string };
 
-/** The company's stints of the employee numbers a sheet names, by number; `schedule` reads them as a team leader may. */
+/** The company's stints of the employee numbers a sheet names, by number. */
 export const sheetStints = Effect.fnUntraced(function* (
 	ctx: SyncCtx,
 	entity_id: Id<'entity'>,
-	records: readonly Named[],
-	schedule = false
+	records: readonly Named[]
 ) {
-	const { employment } = yield* ctx.query({
-		employment: {
-			...(schedule ? { output: 'schedule' as const } : {}),
-			where: {
-				entity_id: { eq: entity_id },
-				employee_number: { in: [...new Set(records.map((record) => record.employee_number))] }
-			},
-			fields: ['employee_number', 'effective_range']
+	const employment = yield* ctx.query.employment({
+		name: 'kiosk',
+		where: {
+			entity_id: { eq: entity_id },
+			employee_number: { in: [...new Set(records.map((record) => record.employee_number))] }
 		}
 	});
 	return Map.groupBy(employment.rows, (row) => row.employee_number);

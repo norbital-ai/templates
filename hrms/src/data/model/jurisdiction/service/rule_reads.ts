@@ -1,5 +1,6 @@
 import { Array as Arr, Effect, Predicate } from 'effect';
-import { PlainDate, type ReadRequestBase } from '@norbital-ai/fuselage';
+import { PlainDate, type Page } from '@norbital-ai/fuselage';
+import type { ReadFailed } from '@norbital-ai/fuselage/errors';
 import {
 	isDynObject,
 	isJsonObject,
@@ -38,22 +39,65 @@ const KEYS: Readonly<Record<string, readonly string[]>> = {
 	workplace_case_catalog_entry: ['employment_id', 'entity_id']
 };
 
-const STINT = { employment_id: { fields: ['employee_id', 'entity_id'] } };
-/** The refs a read answers as their row, so a `where` may reach through them. */
-const THROUGH: Readonly<Record<string, object>> = {
-	contract_terms: STINT,
-	leave_catalog_entry: STINT,
-	leave_catalog_entry_day: {
-		leave_entry_id: {
-			fields: ['id', 'employment_id', 'catalog_code'],
-			employment_id: { fields: ['employee_id'] }
-		}
+type Asked<C extends keyof Reader> = Parameters<Reader[C]>[0];
+/** What a declared read asks of a model, worked out at run time. */
+type Stored = { readonly where: JsonObject; readonly limit: number };
+/** How each of those models is read: `facts` joins the refs a `where` may reach through. */
+const READS: Readonly<
+	Record<string, (read: Reader, stored: Stored) => Effect.Effect<Page<unknown>, ReadFailed>>
+> = {
+	contract_terms: (read, stored) => {
+		const asked: Asked<'contract_terms'> = { name: 'facts', ...stored };
+		return read.contract_terms(asked);
+	},
+	employee_balance: (read, stored) => {
+		const asked: Asked<'employee_balance'> = { name: 'row', ...stored };
+		return read.employee_balance(asked);
+	},
+	entity_change: (read, stored) => {
+		const asked: Asked<'entity_change'> = { name: 'row', ...stored };
+		return read.entity_change(asked);
+	},
+	holiday: (read, stored) => {
+		const asked: Asked<'holiday'> = { name: 'row', ...stored };
+		return read.holiday(asked);
+	},
+	leave_catalog_entry: (read, stored) => {
+		const asked: Asked<'leave_catalog_entry'> = { name: 'facts', ...stored };
+		return read.leave_catalog_entry(asked);
+	},
+	leave_catalog_entry_day: (read, stored) => {
+		const asked: Asked<'leave_catalog_entry_day'> = { name: 'default', ...stored };
+		return read.leave_catalog_entry_day(asked);
+	},
+	obligation: (read, stored) => {
+		const asked: Asked<'obligation'> = { name: 'row', ...stored };
+		return read.obligation(asked);
+	},
+	payroll_run: (read, stored) => {
+		const asked: Asked<'payroll_run'> = { name: 'row', ...stored };
+		return read.payroll_run(asked);
 	},
 	// a draft's payslip is a calculation: a read that counts what was paid asks for a closed run by `state`
-	payslip: { payroll_run_id: { fields: ['entity_id', 'period', 'pay_date', 'state'] } },
-	roster_entry: STINT,
-	workplace_case_catalog_entry: STINT
+	payslip: (read, stored) => {
+		const asked: Asked<'payslip'> = { name: 'facts', ...stored };
+		return read.payslip(asked);
+	},
+	roster_entry: (read, stored) => {
+		const asked: Asked<'roster_entry'> = { name: 'facts', ...stored };
+		return read.roster_entry(asked);
+	},
+	shift_definition: (read, stored) => {
+		const asked: Asked<'shift_definition'> = { name: 'row', ...stored };
+		return read.shift_definition(asked);
+	},
+	workplace_case_catalog_entry: (read, stored) => {
+		const asked: Asked<'workplace_case_catalog_entry'> = { name: 'facts', ...stored };
+		return read.workplace_case_catalog_entry(asked);
+	}
 };
+/** The refs a read answers as their row, given back to the law as the ids they are. */
+const THROUGH = ['employment_id', 'leave_entry_id', 'payroll_run_id'];
 /** What a law reads of a model that a ref of `THROUGH` holds for it: an entry's company, a payslip's company and month. */
 const HELD: Readonly<Record<string, Readonly<Record<string, string>>>> = {
 	leave_catalog_entry: { entity_id: 'employment_id' },
@@ -271,36 +315,35 @@ export const ruleRead = Effect.fnUntraced(function* (
 		stored: storedWhere(model, where),
 		...keyOf(model, where)
 	}));
-	const request: ReadRequestBase = Object.fromEntries(
-		[
-			...Map.groupBy(
-				asked.filter(({ values }) => values.size > 0),
-				({ model }) => model
-			)
-		].map(([model, own]) => [
-			model,
-			{
-				where: {
-					or: [...Map.groupBy(own, ({ key }) => key).values()].flatMap((alike) =>
-						Arr.chunksOf(
-							[...new Map(alike.map(({ stored }) => [stableJson(stored), stored])).values()],
-							1000
-						).map(widest)
-					)
-				},
-				limit: 10000,
-				...THROUGH[model]
-			}
-		])
+	const answer = yield* queryRows(
+		Object.fromEntries(
+			[
+				...Map.groupBy(
+					asked.filter(({ values }) => values.size > 0),
+					({ model }) => model
+				)
+			].flatMap(([model, own]) => {
+				const sent = READS[model]?.(read, {
+					where: {
+						or: [...Map.groupBy(own, ({ key }) => key).values()].flatMap((alike) =>
+							Arr.chunksOf(
+								[...new Map(alike.map(({ stored }) => [stableJson(stored), stored])).values()],
+								1000
+							).map(widest)
+						)
+					},
+					limit: 10000
+				});
+				return sent === undefined ? [] : [[model, sent]];
+			})
+		)
 	);
-	const answer: Readonly<Record<string, readonly JsonObject[]>> =
-		Object.keys(request).length === 0 ? {} : yield* queryRows(read, request);
 	const found: Readonly<Record<string, readonly JsonObject[]>> = Object.fromEntries(
 		Object.entries(answer).map(([model, rows]) => {
 			const held = Object.entries(HELD[model] ?? {});
 			return [
 				model,
-				rows.map((row) => ({
+				rows.filter(isJsonObject).map((row) => ({
 					...row,
 					...Object.fromEntries(
 						held.map(([field, ref]) => [field, objectValue(row[ref])[field] ?? null])
@@ -325,7 +368,7 @@ export const ruleRead = Effect.fnUntraced(function* (
 			.map((row) => ({
 				...row,
 				...Object.fromEntries(
-					Object.keys(THROUGH[model] ?? {}).map((field) => [field, idOrValue(row[field])])
+					THROUGH.flatMap((field) => (field in row ? [[field, idOrValue(row[field])]] : []))
 				)
 			}));
 	});

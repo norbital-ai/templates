@@ -7,17 +7,7 @@ import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import { books } from '../books.ts';
 import { carriedFor, dates, ownLines, pay, run, slip } from '../pay_kit.ts';
-import {
-	ENTITY,
-	leaveCreate,
-	pack,
-	packTerms,
-	storedQuery,
-	syncAll,
-	uuid,
-	workspace,
-	Company
-} from '../kit.ts';
+import { ENTITY, leaveCreate, pack, packTerms, syncAll, uuid, workspace, Company } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
 const SALARY = 3100; // Jan 2026: 31 days → RM 100.00/day; 8h = 480 min → RM 0.208333.../min
@@ -99,19 +89,17 @@ describe('contract_terms.dock_undertime', () => {
 				syncAll(t).pipe(
 					Effect.andThen(t.as(t.admin)),
 					Effect.andThen((caller) =>
-						caller.act({
-							'leave_catalog_entry.create': [
-								leaveCreate({
-									employment_id: EMPLOYMENT,
-									catalog_code: 'ANNUAL_LEAVE',
-									days: [
-										{ date: '2026-01-06', part: 'PM' },
-										{ date: '2026-01-07', part: 'PM' },
-										{ date: '2026-01-08', part: 'AM' }
-									]
-								})
-							]
-						})
+						caller.create.leave_catalog_entry([
+							leaveCreate({
+								employment_id: EMPLOYMENT,
+								catalog_code: 'ANNUAL_LEAVE',
+								days: [
+									{ date: '2026-01-06', part: 'PM' },
+									{ date: '2026-01-07', part: 'PM' },
+									{ date: '2026-01-08', part: 'AM' }
+								]
+							})
+						])
 					),
 					Effect.andThen(t.run_due())
 				);
@@ -190,26 +178,26 @@ it.live(
 			// The planned 510 minutes include the first 30 minutes of the break. Floor 100 × 30 / 510 to 5.88.
 			const paid = yield* slip(t, '2026-01');
 			assert.equal((yield* ownLines(t, '2026-01'))['UNDERTIME/EMPLOYEE'], -5.88);
-			const [target] = (yield* storedQuery(t, {
-				shift_definition: { where: { id: { eq: idOf('shift_definition', BREAK_SHIFT) } }, limit: 1 }
-			})).shift_definition.rows;
+			const [target] = (yield* t.stored_query.shift_definition({
+				name: 'row',
+				where: { id: { eq: idOf('shift_definition', BREAK_SHIFT) } },
+				limit: 1
+			})).rows;
 			assert.ok(target);
 			const [first, second] = target.variant.breaks;
 			assert.ok(first && second);
 			const admin = yield* t.as(t.admin);
-			yield* admin.act({
-				'shift_definition.update': [
-					{
-						target,
-						set: {
-							variant: {
-								...target.variant,
-								breaks: [{ start_time: first.start_time, end_time: second.end_time, paid: false }]
-							}
+			yield* admin.update.shift_definition([
+				{
+					target,
+					set: {
+						variant: {
+							...target.variant,
+							breaks: [{ start_time: first.start_time, end_time: second.end_time, paid: false }]
 						}
 					}
-				]
-			});
+				}
+			]);
 			yield* t.run_due();
 			yield* pay(t, '2026-02');
 			assert.deepEqual(yield* slip(t, '2026-01'), paid);

@@ -1,5 +1,5 @@
 import type { OrderTrade } from '../../../lib/order-trade.js';
-import { Equal } from 'effect';
+import { Effect, Equal } from 'effect';
 import { sync, type Finding, type NoticeMsg } from '@norbital-ai/fuselage';
 import { orderWorkbook } from '../../../lib/workbook.js';
 
@@ -14,68 +14,57 @@ export default sync('orders', 'sheet', {
 		const warehouseCodes = [
 			...new Set(records.flatMap((r) => (r.warehouse_code ? [r.warehouse_code] : [])))
 		];
-		const { orders, parties, warehouses } = yield* ctx.query({
-			orders: {
-				where: { number: { in: numbers } },
-				fields: [
-					'id',
-					'number',
-					'ledger',
-					'source_order_key',
-					'party',
-					'owner',
-					'warehouse',
-					'direction',
-					'ordered_on',
-					'estimated_delivery_date',
-					'currency',
-					'tax_inclusive',
-					'payment_terms',
-					'trade',
-					'contact',
-					'party_order_no',
-					'delivery_address',
-					'logistics_handler',
-					'contract_remarks'
-				],
-				limit: Math.max(1, numbers.length)
+		const { orders, parties, warehouses } = yield* Effect.all(
+			{
+				orders: ctx.query.orders({
+					name: 'row',
+					where: { number: { in: numbers } },
+					limit: Math.max(1, numbers.length)
+				}),
+				parties: ctx.query.parties({
+					name: 'default',
+					where: {
+						or: [{ external_code: { in: codes } }, { source_number: { in: codes } }]
+					},
+					limit: 10_000
+				}),
+				warehouses: ctx.query.warehouses({
+					name: 'row',
+					where: {
+						or: [
+							{ external_code: { in: warehouseCodes } },
+							{ source_number: { in: warehouseCodes } }
+						]
+					},
+					limit: 10_000
+				})
 			},
-			parties: {
-				where: {
-					or: [{ external_code: { in: codes } }, { source_number: { in: codes } }]
-				},
-				fields: ['id', 'source', 'external_code', 'source_number', 'name', 'kind', 'active'],
-				limit: 10_000
+			{ concurrency: 'unbounded' }
+		);
+		const { settlements, contacts } = yield* Effect.all(
+			{
+				settlements: ctx.query.settlements({
+					name: 'default',
+					where: {
+						code: {
+							in: [...new Set(records.flatMap((r) => (r.payment_terms ? [r.payment_terms] : [])))]
+						}
+					},
+					limit: 10_000
+				}),
+				contacts: ctx.query.contacts({
+					name: 'row',
+					where: {
+						party: { in: parties.rows.map((party) => party.id) },
+						name: {
+							in: [...new Set(records.flatMap((r) => (r.contact ? [r.contact] : [])))]
+						}
+					},
+					limit: 10_000
+				})
 			},
-			warehouses: {
-				where: {
-					or: [{ external_code: { in: warehouseCodes } }, { source_number: { in: warehouseCodes } }]
-				},
-				fields: ['id', 'source', 'external_code', 'source_number', 'name', 'active'],
-				limit: 10_000
-			}
-		});
-		const { settlements, contacts } = yield* ctx.query({
-			settlements: {
-				where: {
-					code: {
-						in: [...new Set(records.flatMap((r) => (r.payment_terms ? [r.payment_terms] : [])))]
-					}
-				},
-				fields: ['code', 'source'],
-				limit: 10_000
-			},
-			contacts: {
-				where: {
-					party: { in: parties.rows.map((party) => party.id) },
-					name: {
-						in: [...new Set(records.flatMap((r) => (r.contact ? [r.contact] : [])))]
-					}
-				},
-				fields: ['party', 'name'],
-				limit: 10_000
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const byNumber = new Map(orders.rows.map((order) => [order.number, order]));
 		const findings: Finding[] = [];
 		const rows: Record<string, string | boolean | OrderTrade>[] = [];
@@ -202,47 +191,31 @@ export default sync('orders', 'sheet', {
 		return { rows, findings };
 	},
 	write: function* (_input, ctx) {
-		const { orders } = yield* ctx.query({
-			orders: {
-				fields: [
-					'number',
-					'direction',
-					'party',
-					'owner',
-					'warehouse',
-					'ordered_on',
-					'estimated_delivery_date',
-					'currency',
-					'tax_inclusive',
-					'trade',
-					'party_order_no',
-					'delivery_address',
-					'logistics_handler',
-					'contract_remarks'
-				],
-				order_by: { number: 'asc' },
-				limit: 10000,
-				payment_terms: { fields: ['code'] },
-				contact: { fields: ['name'] }
-			}
+		const orders = yield* ctx.query.orders({
+			name: 'sheet',
+			order_by: { number: 'asc' },
+			limit: 10000
 		});
 		if (orders.rows.length === 0) return [];
 		const partyIds = [...new Set(orders.rows.map((order) => order.party))];
 		const warehouseIds = [
 			...new Set(orders.rows.flatMap((order) => (order.warehouse ? [order.warehouse] : [])))
 		];
-		const { parties, warehouses } = yield* ctx.query({
-			parties: {
-				where: { id: { in: partyIds } },
-				fields: ['external_code'],
-				limit: partyIds.length
+		const { parties, warehouses } = yield* Effect.all(
+			{
+				parties: ctx.query.parties({
+					name: 'default',
+					where: { id: { in: partyIds } },
+					limit: partyIds.length
+				}),
+				warehouses: ctx.query.warehouses({
+					name: 'row',
+					where: { id: { in: warehouseIds } },
+					limit: Math.max(1, warehouseIds.length)
+				})
 			},
-			warehouses: {
-				where: { id: { in: warehouseIds } },
-				fields: ['external_code'],
-				limit: Math.max(1, warehouseIds.length)
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const partyCode = new Map(parties.rows.map((party) => [party.id, party.external_code]));
 		const warehouseCode = new Map(
 			warehouses.rows.map((warehouse) => [warehouse.id, warehouse.external_code])

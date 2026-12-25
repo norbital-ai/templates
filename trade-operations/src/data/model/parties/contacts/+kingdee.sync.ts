@@ -21,19 +21,17 @@ export default sync('contacts', 'kingdee', {
 				.filter((row) => columns(row).text('name', null) !== null)
 				.map((row) => columns(row).text('external_code'))
 		);
-		const { parties } = externalCodes.length
-			? yield* ctx.query({
-					parties: {
-						where: {
-							source: { eq: instance },
-							external_code: { in: externalCodes }
-						},
-						fields: ['external_code'],
-						// a party is unique by its code
-						limit: externalCodes.length
-					}
+		const parties = externalCodes.length
+			? yield* ctx.query.parties({
+					name: 'default',
+					where: {
+						source: { eq: instance },
+						external_code: { in: externalCodes }
+					},
+					// a party is unique by its code
+					limit: externalCodes.length
 				})
-			: { parties: { rows: [] } };
+			: { rows: [] };
 		const rows = yield* checked(() =>
 			page.rows.map((row) => {
 				const r = columns(row);

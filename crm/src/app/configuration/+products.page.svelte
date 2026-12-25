@@ -6,8 +6,10 @@
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	let offeringOpen = $state(false);
-	const settings = $derived(offeringOpen ? ctx.query({ offering_settings: { limit: 1 } }) : null);
-	const seller = $derived(settings?.current?.offering_settings.rows[0] ?? null);
+	const settings = $derived(
+		offeringOpen ? ctx.query.offering_settings({ name: 'default', limit: 1 }) : null
+	);
+	const seller = $derived(settings?.current?.rows[0] ?? null);
 </script>
 
 <AppShell icon="lucide:package" title={t('products.title')} description={t('products.description')}>

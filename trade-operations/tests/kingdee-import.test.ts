@@ -70,9 +70,7 @@ const sourceSale = Effect.fnUntraced(function* () {
 		yield* t.pull('order_lines');
 	});
 	const read = () =>
-		as.query({
-			orders: { where: { kingdee: { contains: { reference } } }, lines: {} }
-		});
+		as.query.orders({ name: 'default', where: { kingdee: { contains: { reference } } } });
 	return {
 		t,
 		as,
@@ -95,14 +93,14 @@ layer(interruptible, { excludeTestServices: true })('a Kingdee-created SO', (it)
 		Effect.gen(function* () {
 			const { t } = yield* Ledger;
 			const as = yield* t.as(t.admin);
-			const orders = (yield* as.query({ orders: {} })).orders.rows.length;
+			const orders = (yield* as.query.orders({ name: 'row' })).rows.length;
 			const s = yield* sourceSale();
 			s.fixture.tables.SEOrder = (s.fixture.tables.SEOrder ?? []).map((row) =>
 				row.fid === s.fid ? { ...row, settlement: null } : row
 			);
 			yield* s.t.deliver();
 			yield* s.t.pull('orders');
-			expect((yield* s.read()).orders.rows).toHaveLength(0);
+			expect((yield* s.read()).rows).toHaveLength(0);
 			const [sync] = yield* s.t.db.rows(Schema.Struct({ health: Schema.String }), {
 				text: "SELECT health::text AS health FROM sys_sync WHERE sync='orders.sync.kingdee'",
 				params: []
@@ -112,8 +110,8 @@ layer(interruptible, { excludeTestServices: true })('a Kingdee-created SO', (it)
 			);
 			// the SO this ledger wrote reads on regardless
 			yield* s.pull;
-			expect((yield* s.read()).orders.rows).toHaveLength(0);
-			expect((yield* s.as.query({ orders: {} })).orders.rows).toHaveLength(orders + 1);
+			expect((yield* s.read()).rows).toHaveLength(0);
+			expect((yield* s.as.query.orders({ name: 'row' })).rows).toHaveLength(orders + 1);
 		})
 	);
 
@@ -123,23 +121,21 @@ layer(interruptible, { excludeTestServices: true })('a Kingdee-created SO', (it)
 			Effect.gen(function* () {
 				const s = yield* sourceSale();
 				yield* s.pull;
-				let orders = (yield* s.read()).orders.rows;
+				let orders = (yield* s.read()).rows;
 				expect(orders).toHaveLength(1);
 				const order = orders[0];
 				if (!order) throw new Error('Imported SO required');
 				expect(order).toMatchObject({ linked: true, kingdee: { fid: s.fid, status: 'issued' } });
 				expect(order.lines.map((line) => line.source_entry_id).sort()).toEqual(['1', '2']);
 				yield* s.pull;
-				expect((yield* s.read()).orders.rows[0]?.id).toBe(order.id);
+				expect((yield* s.read()).rows[0]?.id).toBe(order.id);
 				expect((yield* s.t.deliver()).delivered).toBe(0);
 				const line = order.lines[0];
 				if (!line) throw new Error('Imported line required');
 				committed(
-					yield* s.as.act({
-						'order_lines.update': [
-							{ target: yield* s.t.target('order_lines', line.id), set: { quantity: '12' } }
-						]
-					})
+					yield* s.as.update.order_lines([
+						{ target: yield* s.t.target('order_lines', line.id), set: { quantity: '12' } }
+					])
 				).of('order_lines');
 				yield* s.t.deliver();
 				expect(s.fixture.tables.SEOrder?.filter((row) => row.uuid === s.uuid)).toHaveLength(1);
@@ -147,7 +143,7 @@ layer(interruptible, { excludeTestServices: true })('a Kingdee-created SO', (it)
 				yield* s.pull;
 				expect(
 					sameDecimal(
-						(yield* s.read()).orders.rows[0]?.lines.find((row) => row.id === line.id)?.quantity,
+						(yield* s.read()).rows[0]?.lines.find((row) => row.id === line.id)?.quantity,
 						'12'
 					)
 				).toBe(true);
@@ -165,7 +161,7 @@ layer(interruptible, { excludeTestServices: true })('a Kingdee-created SO', (it)
 				yield* s.pull;
 				expect(
 					sameDecimal(
-						(yield* s.read()).orders.rows[0]?.lines.find((row) => row.id === line.id)?.quantity,
+						(yield* s.read()).rows[0]?.lines.find((row) => row.id === line.id)?.quantity,
 						'14'
 					)
 				).toBe(true);
@@ -182,23 +178,23 @@ layer(interruptible, { excludeTestServices: true })('a Kingdee-created SO', (it)
 					row.fid === s.fid ? { ...row, employee_id: '799' } : row
 				);
 				yield* s.pull;
-				expect((yield* s.read()).orders.rows).toHaveLength(0);
-				const [connection] = (yield* s.as.query({ sys_integration: { limit: 1 } })).sys_integration
+				expect((yield* s.read()).rows).toHaveLength(0);
+				const [connection] = (yield* s.as.query.sys_integration({ name: 'default', limit: 1 }))
 					.rows;
 				if (!connection) throw new Error('Kingdee connection required');
 				// the next test's sale sets the ledger's configuration back
-				yield* s.as.act({
-					'sys_integration.update': [
-						{
-							target: { id: connection.id },
-							set: { configuration: { ...s.fixture.configuration(), defaultEmployeeId: '701' } }
-						}
-					]
-				});
+				yield* s.as.update.sys_integration([
+					{
+						target: { id: connection.id },
+						set: { configuration: { ...s.fixture.configuration(), defaultEmployeeId: '701' } }
+					}
+				]);
 				yield* s.pull;
-				const [own] = (yield* s.as.query({ orders: { where: { id: { eq: s.original.order } } } }))
-					.orders.rows;
-				expect((yield* s.read()).orders.rows).toMatchObject([{ linked: true, owner: own?.owner }]);
+				const [own] = (yield* s.as.query.orders({
+					name: 'row',
+					where: { id: { eq: s.original.order } }
+				})).rows;
+				expect((yield* s.read()).rows).toMatchObject([{ linked: true, owner: { id: own?.owner } }]);
 			})
 	);
 
@@ -212,14 +208,14 @@ layer(interruptible, { excludeTestServices: true })('a Kingdee-created SO', (it)
 				);
 				yield* s.pull;
 				expect(
-					(yield* s.read()).orders.rows.map((row) => row.lines.map((line) => line.source_entry_id))
+					(yield* s.read()).rows.map((row) => row.lines.map((line) => line.source_entry_id))
 				).toEqual([['1']]);
 				s.fixture.tables.SEOrderEntry = (s.fixture.tables.SEOrderEntry ?? []).map((row) =>
 					row.fid === s.fid ? { ...row, item_id: '301' } : row
 				);
 				yield* s.pull;
 				yield* s.pull;
-				expect((yield* s.read()).orders.rows.map((row) => row.lines.length)).toEqual([2]);
+				expect((yield* s.read()).rows.map((row) => row.lines.length)).toEqual([2]);
 			})
 	);
 
@@ -244,10 +240,10 @@ layer(interruptible, { excludeTestServices: true })('a Kingdee-created SO', (it)
 				});
 				yield* s.pull;
 				yield* s.pull;
-				expect((yield* s.read()).orders.rows).toMatchObject([{ id: staged.order, linked: true }]);
-				expect(
-					(yield* s.read()).orders.rows[0]?.lines.map((line) => line.source_entry_id).sort()
-				).toEqual(['1', '2']);
+				expect((yield* s.read()).rows).toMatchObject([{ id: staged.order, linked: true }]);
+				expect((yield* s.read()).rows[0]?.lines.map((line) => line.source_entry_id).sort()).toEqual(
+					['1', '2']
+				);
 			})
 	);
 
@@ -258,10 +254,10 @@ layer(interruptible, { excludeTestServices: true })('a Kingdee-created SO', (it)
 				const s = yield* sourceSale();
 				s.interrupt();
 				yield* Effect.exit(s.t.pull('orders'));
-				expect((yield* s.read()).orders.rows).toHaveLength(0);
+				expect((yield* s.read()).rows).toHaveLength(0);
 				yield* s.pull;
-				expect((yield* s.read()).orders.rows.map((row) => row.lines.length)).toEqual([2]);
-				const order = (yield* s.read()).orders.rows[0];
+				expect((yield* s.read()).rows.map((row) => row.lines.length)).toEqual([2]);
+				const order = (yield* s.read()).rows[0];
 				const line = order?.lines[0];
 				if (!order || !line) throw new Error('Imported order required');
 				// A disappearing imported SO must never be re-created by the outbound writer.
@@ -269,11 +265,9 @@ layer(interruptible, { excludeTestServices: true })('a Kingdee-created SO', (it)
 					(row) => row.fid !== s.fid
 				);
 				committed(
-					yield* s.as.act({
-						'order_lines.update': [
-							{ target: yield* s.t.target('order_lines', line.id), set: { quantity: '15' } }
-						]
-					})
+					yield* s.as.update.order_lines([
+						{ target: yield* s.t.target('order_lines', line.id), set: { quantity: '15' } }
+					])
 				).of('order_lines');
 				yield* s.t.deliver();
 				expect(s.fixture.tables.SEOrder?.some((row) => row.uuid === s.uuid)).toBe(false);

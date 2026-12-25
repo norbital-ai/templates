@@ -49,12 +49,15 @@ export default model('commission_lines', {
 		// none on a line that cannot be worked out yet
 		amount: { kind: 'money', currency: 'currency', optional: true }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			order: { fields: ['number'], party: { fields: ['name'] } },
 			statement: { fields: ['owner', 'run'] }
-		}
+		},
+		// the lines a run holds, as it goes through them again
+		held: { fields: 'all', statement: { fields: ['run'] } },
+		row: { fields: 'all' }
 	},
 	constraints: {
 		unresolved_has_no_amount: {

@@ -15,14 +15,13 @@
 		]
 	});
 	const waiting = $derived(
-		ctx.query({
-			activities: {
-				where: { ...mine, classification: { eq: 'review' } },
-				aggregate: { count: true }
-			}
+		ctx.query.activities({
+			name: 'default',
+			where: { ...mine, classification: { eq: 'review' } },
+			aggregate: { count: true }
 		})
 	);
-	const waitingCount = $derived(waiting.current?.activities.count ?? 0);
+	const waitingCount = $derived(waiting.current?.count ?? 0);
 	let filing = $state<readonly Id<'activities'>[]>([]);
 </script>
 

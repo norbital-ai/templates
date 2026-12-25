@@ -35,9 +35,9 @@ it.live(
 					ledger
 				]
 			});
-			yield* (yield* t.as(t.admin)).act({
-				'sys_integration.update': [{ target: { id: ledger }, set: { name: 'Head office' } }]
-			});
+			yield* (yield* t.as(t.admin)).update.sys_integration([
+				{ target: { id: ledger }, set: { name: 'Head office' } }
+			]);
 			t.clock.set('2026-10-11T00:00:30Z');
 			yield* t.run_due();
 			expect(yield* notices(t)).toEqual([

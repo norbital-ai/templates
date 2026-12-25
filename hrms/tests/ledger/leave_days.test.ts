@@ -26,7 +26,6 @@ import {
 	pack,
 	packTerms,
 	refusal,
-	storedQuery,
 	syncAll,
 	uuid,
 	wholeDays,
@@ -223,12 +222,12 @@ describe('a leave entry written to the server', () => {
 				const admin = yield* t.as(t.admin);
 				const me = yield* worker(t);
 				for (const by of [admin, me]) {
-					const rest = yield* refusal(by.act({ 'leave_catalog_entry.create': [ask(SATURDAY)] }));
+					const rest = yield* refusal(by.create.leave_catalog_entry([ask(SATURDAY)]));
 					assert.match(String(rest.message), /2026-07-18 is a rest day/);
-					const off = yield* refusal(by.act({ 'leave_catalog_entry.create': [ask(HOLIDAY)] }));
+					const off = yield* refusal(by.create.leave_catalog_entry([ask(HOLIDAY)]));
 					assert.match(String(off.message), /2026-07-21 is a holiday/);
 				}
-				yield* admin.act({ 'leave_catalog_entry.create': [ask(MONDAY)] });
+				yield* admin.create.leave_catalog_entry([ask(MONDAY)]);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 	);
 });
@@ -286,11 +285,9 @@ describe('what the leave form asks the server before it saves', () => {
 				]
 			);
 			// what it said fits, saves
-			yield* hr.act({ 'leave_catalog_entry.create': [ask(MONDAY)] });
+			yield* hr.create.leave_catalog_entry([ask(MONDAY)]);
 			yield* t.run_due();
-			const { leave_catalog_entry: filed } = yield* storedQuery(t, {
-				leave_catalog_entry: { limit: 1 }
-			});
+			const filed = yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 1 });
 			const entry = filed.rows[0]?.id;
 			assert.ok(entry !== undefined);
 			// another request finds the day taken and a day less; the filed entry, asked again, has its own day back
@@ -349,15 +346,13 @@ describe('what the leave form asks the server before it saves', () => {
 						const answer = yield* asked(by, days);
 						assert.match(String(answer.reason), said);
 						const refused = yield* refusal(
-							by.act({
-								'leave_catalog_entry.create': [
-									leaveCreate({
-										employment_id: idOf('employment', EMPLOYMENT),
-										catalog_code: 'ANNUAL_LEAVE',
-										days
-									})
-								]
-							})
+							by.create.leave_catalog_entry([
+								leaveCreate({
+									employment_id: idOf('employment', EMPLOYMENT),
+									catalog_code: 'ANNUAL_LEAVE',
+									days
+								})
+							])
 						);
 						assert.equal(answer.reason, refused.message);
 					}
@@ -371,15 +366,13 @@ describe('what the leave form asks the server before it saves', () => {
 				yield* syncAll(t);
 				const hr = yield* payroll(t);
 				const create = (...dates: readonly string[]) =>
-					hr.act({
-						'leave_catalog_entry.create': [
-							leaveCreate({
-								employment_id: idOf('employment', EMPLOYMENT),
-								catalog_code: 'ANNUAL_LEAVE',
-								days: wholeDays(...dates)
-							})
-						]
-					});
+					hr.create.leave_catalog_entry([
+						leaveCreate({
+							employment_id: idOf('employment', EMPLOYMENT),
+							catalog_code: 'ANNUAL_LEAVE',
+							days: wholeDays(...dates)
+						})
+					]);
 				// eight days a year: one is taken on 15 July, and July's run pays it
 				yield* create('2026-07-15');
 				yield* t.run_due();
@@ -456,26 +449,24 @@ describe('what the leave form asks the server before it saves', () => {
 				yield* syncAll(t);
 				const admin = yield* t.as(t.admin);
 				// one of the year's eight days was taken in June, under the first stint
-				yield* admin.act({
-					'leave_catalog_entry.create': [entry(idOf('employment', EMPLOYMENT), '2026-06-10')]
-				});
+				yield* admin.create.leave_catalog_entry([
+					entry(idOf('employment', EMPLOYMENT), '2026-06-10')
+				]);
 				yield* t.run_due();
 				// a batch whose dates run from a colleague's day in June to the worker's seven in July holds that day too
-				yield* admin.act({
-					'leave_catalog_entry.create': [
-						entry(idOf('employment', uuid(906)), '2026-06-01'),
-						entry(
-							LATER,
-							'2026-07-13',
-							'2026-07-14',
-							'2026-07-15',
-							'2026-07-16',
-							'2026-07-17',
-							MONDAY,
-							'2026-07-22'
-						)
-					]
-				});
+				yield* admin.create.leave_catalog_entry([
+					entry(idOf('employment', uuid(906)), '2026-06-01'),
+					entry(
+						LATER,
+						'2026-07-13',
+						'2026-07-14',
+						'2026-07-15',
+						'2026-07-16',
+						'2026-07-17',
+						MONDAY,
+						'2026-07-22'
+					)
+				]);
 				yield* t.run_due();
 				assert.equal(measureOf(yield* accountsIn(t, uuid(4)), 'leave', 'ANNUAL_LEAVE', 'used'), 8);
 			}).pipe(Effect.provide(workspace({ seed: moved, now: NOW })));
@@ -528,11 +519,9 @@ describe('what the leave form asks the server before it saves', () => {
 				// HR's controller holds the ordinary companies
 				const hr = yield* payroll(t);
 				assert.equal((yield* asked(hr, wholeDays(MONDAY), other)).before, 8);
-				yield* hr.act({ 'leave_catalog_entry.create': [ask(MONDAY)] });
+				yield* hr.create.leave_catalog_entry([ask(MONDAY)]);
 				yield* t.run_due();
-				const { leave_catalog_entry: filed } = yield* storedQuery(t, {
-					leave_catalog_entry: { limit: 1 }
-				});
+				const filed = yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 1 });
 				const entry = filed.rows[0]?.id;
 				assert.ok(entry !== undefined);
 				// L1 oversight reads every company's leave: a manager who opens the filed entry read-only is answered, its

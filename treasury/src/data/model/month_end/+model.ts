@@ -79,8 +79,9 @@ export default model('month_end', {
 			message: 'errors.month_locked'
 		}
 	},
-	outputs: {
-		default: { fields: 'all', lines: { fields: [...LINE_FIELDS] } }
+	queries: {
+		default: { fields: 'all', lines: { fields: [...LINE_FIELDS] } },
+		row: { fields: 'all' }
 	},
 	create: {
 		fields: 'all',

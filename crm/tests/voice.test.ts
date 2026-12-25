@@ -136,13 +136,13 @@ it.live(
 					{ meeting_speakers: [target], contact, embedding: voice, ...over },
 					Schema.Unknown
 				);
-			const profile = sales
-				.query({ contacts: { where: { id: { eq: contact } }, limit: 1 } })
-				.pipe(Effect.map((answer) => answer.contacts.rows[0] ?? null));
+			const profile = sales.query
+				.contacts({ name: 'default', where: { id: { eq: contact } }, limit: 1 })
+				.pipe(Effect.map((answer) => answer.rows[0] ?? null));
 			const speakerRow = (id: typeof speaker) =>
-				sales
-					.query({ meeting_speakers: { where: { id: { eq: id } }, limit: 1 } })
-					.pipe(Effect.map((answer) => answer.meeting_speakers.rows[0] ?? null));
+				sales.query
+					.meeting_speakers({ name: 'row', where: { id: { eq: id } }, limit: 1 })
+					.pipe(Effect.map((answer) => answer.rows[0] ?? null));
 
 			expect(yield* Effect.flip(save(speaker))).toMatchObject({
 				_tag: 'ActRefused',
@@ -164,14 +164,12 @@ it.live(
 			expect(yield* speakerRow(recognised)).toMatchObject({ contact });
 			expect(yield* profile).toMatchObject({ voice_samples: 2, voice_last_match_at: NOW });
 			// reassigned to someone else: no longer enrolled for that meeting
-			yield* sales.act({
-				'meeting_speakers.update': [
-					{
-						target: yield* t.target('meeting_speakers', recognised),
-						set: { contact: nativeId('contacts', '019b76da-c358-7000-a956-c9b3d3911522') }
-					}
-				]
-			});
+			yield* sales.update.meeting_speakers([
+				{
+					target: yield* t.target('meeting_speakers', recognised),
+					set: { contact: nativeId('contacts', '019b76da-c358-7000-a956-c9b3d3911522') }
+				}
+			]);
 			expect(yield* speakerRow(recognised)).toMatchObject({ voice_enrolled_at: null });
 		}).pipe(Effect.scoped)
 );
@@ -199,12 +197,12 @@ it.live(
 				);
 			yield* save(speaker, { consent: true });
 			const others = Array.from({ length: VOICE_PROFILE_LIMIT }, (_, i) => i);
-			const created = yield* admin.act({
-				'contacts.create': others.map((i) => ({ full_name: `Voice ${i + 1}` }))
-			});
+			const created = yield* admin.create.contacts(
+				others.map((i) => ({ full_name: `Voice ${i + 1}` }))
+			);
 			if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
-			const consented = yield* admin.act({
-				'contacts.update': others.map((i) => ({
+			const consented = yield* admin.update.contacts(
+				others.map((i) => ({
 					target: recordAt(
 						created.records.filter((record) => record.model === 'contacts'),
 						i
@@ -216,20 +214,24 @@ it.live(
 						voice_enrolled_at: Instant.make(NOW)
 					}
 				}))
-			});
+			);
 			expect(consented.kind).toBe('committed');
 
 			expect(yield* Effect.flip(save(unassigned, { automatic: true }))).toMatchObject({
 				_tag: 'ActRefused',
 				key: 'errors.voice_confirm'
 			});
-			const row = (yield* sales.query({
-				meeting_speakers: { where: { id: { eq: unassigned } }, limit: 1 }
-			})).meeting_speakers.rows[0];
+			const row = (yield* sales.query.meeting_speakers({
+				name: 'row',
+				where: { id: { eq: unassigned } },
+				limit: 1
+			})).rows[0];
 			expect(row).toMatchObject({ contact: null, voice_enrolled_at: null });
-			const profile = (yield* sales.query({
-				contacts: { where: { id: { eq: contact } }, limit: 1 }
-			})).contacts.rows[0];
+			const profile = (yield* sales.query.contacts({
+				name: 'voice',
+				where: { id: { eq: contact } },
+				limit: 1
+			})).rows[0];
 			expect(profile).toMatchObject({ voice_samples: 1 });
 		}).pipe(Effect.scoped)
 );

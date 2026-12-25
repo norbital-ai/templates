@@ -2,6 +2,7 @@ import type { Id, PolicyCtx, Row } from '@norbital-ai/fuselage';
 import { Array as Arr, Effect } from 'effect';
 import { attendanceOf } from '../../data/model/payroll_run/service/pay_cycle.js';
 import { jsonObject } from '../../lib/foundation.js';
+import { restOf } from '../../lib/reads.js';
 export const MEMBER_LIMITS = { act: '600/min', read: '600/min', agent: '100/h' } as const;
 export const AUTOMATION_LIMITS = { act: '600/min', read: '600/min' } as const;
 export const OWN_EMPLOYEE = { user_id: { eq: { var: 'actor.id' } } } as const;
@@ -47,12 +48,10 @@ const ownsOne = Effect.fnUntraced(function* (ctx: VerdictCtx, ids: readonly Id<'
 	const { actor } = ctx;
 	const me = actor.kind === 'member' ? actor.id : actor.kind === 'envoy' ? actor.member : null;
 	if (me === null) return false;
-	const { employment } = yield* ctx.query({
-		employment: {
-			where: { id: { in: ids }, employee_id: { is: { user_id: { eq: me } } } },
-			fields: ['id'],
-			limit: 1
-		}
+	const employment = yield* ctx.query.employment({
+		name: 'member',
+		where: { id: { in: ids }, employee_id: { is: { user_id: { eq: me } } } },
+		limit: 1
 	});
 	return employment.rows.length > 0;
 });
@@ -71,6 +70,11 @@ const scopeWhere = (ctx: VerdictCtx, mode: ScopeMode) => {
 				}
 			};
 };
+/** Companies found by who controls them or works for them, neither of which they answer. */
+const COMPANIES = {
+	name: 'default',
+	omit: ['changes', 'hr_controllers', 'pay_groups', 'shift_definition', 'employment']
+} as const;
 /** Whether the scope holds every company named. */
 const ownsCompanies = Effect.fnUntraced(function* (
 	ctx: VerdictCtx,
@@ -80,8 +84,10 @@ const ownsCompanies = Effect.fnUntraced(function* (
 	const ids = [...new Set(values)];
 	const scope = scopeWhere(ctx, mode);
 	if (scope === null) return false;
-	const { entity } = yield* ctx.query({
-		entity: { where: { and: [scope, { id: { in: ids } }] }, fields: ['id'], limit: 10000 }
+	const entity = yield* ctx.query.entity({
+		...COMPANIES,
+		where: { and: [scope, { id: { in: ids } }] },
+		limit: 10000
 	});
 	return entity.rows.length === ids.length;
 });
@@ -94,16 +100,23 @@ const ownsStints = Effect.fnUntraced(function* (
 	const ids = [...new Set(values)];
 	const scope = scopeWhere(ctx, mode);
 	if (scope === null) return false;
-	const named = { id: { in: ids } };
-	const { entity } = yield* ctx.query({
-		entity: {
-			where: { and: [scope, { employment: { some: named } }] },
-			fields: ['id'],
-			limit: 10000,
-			employment: { where: named, fields: ['id'], limit: 10000 }
-		}
-	});
-	return entity.rows.flatMap((row) => row.employment).length === ids.length;
+	const { entity, employment } = yield* Effect.all(
+		{
+			entity: ctx.query.entity({
+				...COMPANIES,
+				where: { and: [scope, { employment: { some: { id: { in: ids } } } }] },
+				limit: 10000
+			}),
+			employment: ctx.query.employment({
+				name: 'kiosk',
+				where: { id: { in: ids } },
+				limit: 10000
+			})
+		},
+		{ concurrency: 'unbounded' }
+	);
+	const held = new Set(entity.rows.map((row) => row.id));
+	return employment.rows.filter((row) => held.has(row.entity_id)).length === ids.length;
 });
 
 type TeamRow = {
@@ -112,9 +125,9 @@ type TeamRow = {
 	readonly policies: readonly string[];
 };
 const teamGraph = (ctx: Pick<VerdictCtx, 'query'>) =>
-	ctx
-		.query({ sys_team: { fields: ['id', 'parent', 'policies'], limit: 10000 } })
-		.pipe(Effect.map(({ sys_team }): readonly TeamRow[] => sys_team.rows));
+	ctx.query
+		.sys_team({ name: 'default', limit: 10000 })
+		.pipe(Effect.map((sys_team): readonly TeamRow[] => sys_team.rows));
 /** The teams that may decide in a manager's place: HR managers'. */
 const superseders = (teams: readonly TeamRow[]) =>
 	teams.filter((team) => team.policies.includes('hr_manager')).map((team) => team.id);
@@ -167,11 +180,9 @@ const managersOf = Effect.fnUntraced(function* (
 			: yield* membersAt(
 					ctx,
 					bound,
-					ctx
-						.query({
-							employment: { where: { id: { in: ids } }, fields: ['entity_id'], limit: 10000 }
-						})
-						.pipe(Effect.map(({ employment }) => employment.rows.map((row) => row.entity_id)))
+					ctx.query
+						.employment({ name: 'kiosk', where: { id: { in: ids } }, limit: 10000 })
+						.pipe(Effect.map((employment) => employment.rows.map((row) => row.entity_id)))
 				);
 	const found = { teams: new Set<Id<'sys_team'>>(), users: new Set<Id<'sys_user'>>() };
 	for (const chain of chains)
@@ -196,15 +207,14 @@ const membersAt = Effect.fnUntraced(function* <E>(
 	teamIds: readonly Id<'sys_team'>[],
 	companies: Effect.Effect<readonly Id<'entity'>[], E>
 ) {
-	const [entityIds, { sys_user }] = yield* Effect.all(
+	const [entityIds, sys_user] = yield* Effect.all(
 		[
 			companies,
-			ctx.query({
-				sys_user: {
-					where: { team: { in: teamIds }, active: { eq: true } },
-					fields: ['team'],
-					limit: 10000
-				}
+			ctx.query.sys_user({
+				name: 'default',
+				where: { team: { in: teamIds }, active: { eq: true } },
+				omit: ['preferences'],
+				limit: 10000
 			})
 		],
 		{ concurrency: 'unbounded' }
@@ -212,19 +222,16 @@ const membersAt = Effect.fnUntraced(function* <E>(
 	const teamOf = new Map(sys_user.rows.map((user) => [user.id, user.team] as const));
 	const members = new Map<string, Id<'sys_user'>[]>();
 	if (teamOf.size === 0 || entityIds.length === 0) return members;
-	const staff = yield* ctx.query({
-		employment: {
-			where: {
-				entity_id: { in: [...new Set(entityIds)] },
-				effective_range: { contains: ctx.today },
-				employee_id: { is: { user_id: { in: [...teamOf.keys()] } } }
-			},
-			fields: ['employee_id'],
-			limit: 10000,
-			employee_id: { fields: ['user_id'] }
-		}
+	const staff = yield* ctx.query.employment({
+		name: 'member',
+		where: {
+			entity_id: { in: [...new Set(entityIds)] },
+			effective_range: { contains: ctx.today },
+			employee_id: { is: { user_id: { in: [...teamOf.keys()] } } }
+		},
+		limit: 10000
 	});
-	for (const row of staff.employment.rows) {
+	for (const row of staff.rows) {
 		const user = row.employee_id?.user_id;
 		const team = user == null ? undefined : teamOf.get(user);
 		if (user == null || team == null) continue;
@@ -253,13 +260,10 @@ export const requestReview = Effect.fnUntraced(function* (
 ) {
 	// A decision grants temporary access to the entire request, including pre-transfer rows.
 	const ids = [...new Set(employmentIds)];
-	const { employment } = yield* ctx.query({
-		employment: {
-			where: { id: { in: ids } },
-			fields: ['entity_id'],
-			entity_id: { fields: ['confidential'] },
-			limit: 10000
-		}
+	const employment = yield* ctx.query.employment({
+		name: 'member',
+		where: { id: { in: ids } },
+		limit: 10000
 	});
 	const company = employment.rows[0]?.entity_id;
 	const singleCompany =
@@ -305,26 +309,39 @@ export const openDays = Effect.fn('policy.openDays')(function* (
 	days: readonly Pick<Row<'roster_entry'>, 'employment_id' | 'work_date'>[]
 ) {
 	const own = { employment_id: { in: [...new Set(days.map((day) => day.employment_id))] } };
-	const { payroll_run } = yield* ctx.query({
-		payroll_run: {
-			where: { state: { eq: 'CLOSED' }, kind: { eq: 'ON_CYCLE' }, payslips: { some: own } },
-			fields: ['salary_coverage'],
-			limit: 10000,
-			as_of: 'approved',
-			pay_group_id: { fields: ['payment_schedule'] },
-			payslips: { where: own, fields: ['employment_id'], limit: 10000 }
-		}
-	});
-	const closed = payroll_run.rows.some(({ salary_coverage, pay_group_id, payslips }) => {
+	const paid = { state: { eq: 'CLOSED' }, kind: { eq: 'ON_CYCLE' } } as const;
+	const theirs = {
+		name: 'payroll',
+		where: { ...own, payroll_run_id: { is: paid } },
+		omit: ['employee_id', 'breakdown'],
+		limit: 10000,
+		as_of: 'approved'
+	} as const;
+	const { payroll_run, payslip } = yield* Effect.all(
+		{
+			payroll_run: ctx.query.payroll_run({
+				name: 'default',
+				where: { ...paid, payslips: { some: own } },
+				omit: ['entity_id', 'payslips'],
+				limit: 10000,
+				as_of: 'approved'
+			}),
+			payslip: ctx.query.payslip(theirs)
+		},
+		{ concurrency: 'unbounded' }
+	);
+	const later = yield* restOf(payslip, (after) => ctx.query.payslip({ ...theirs, after }));
+	const paidIn = new Set(
+		[...payslip.rows, ...later].map((slip) => `${slip.payroll_run_id?.id} ${slip.employment_id}`)
+	);
+	const closed = payroll_run.rows.some(({ id, salary_coverage, pay_group_id }) => {
 		const { from, to } = attendanceOf(jsonObject(pay_group_id?.payment_schedule), {
 			from: salary_coverage.from,
 			to: String(salary_coverage.to)
 		});
 		return days.some(
 			(day) =>
-				from <= day.work_date &&
-				day.work_date <= to &&
-				payslips.some(({ employment_id }) => employment_id === day.employment_id)
+				from <= day.work_date && day.work_date <= to && paidIn.has(`${id} ${day.employment_id}`)
 		);
 	});
 	if (closed) yield* ctx.refuse('errors.roster_day_priced');
@@ -334,23 +351,23 @@ export const openDays = Effect.fn('policy.openDays')(function* (
  * Exposes zero other-employee profile PII (`employee_profile`), zero salary/rates (`contract_terms`), and zero payroll.
  */
 export const SCHEDULE_READ_GRANTS = {
-	entity: { outputs: { self_service: { where: OWN_NON_CONFIDENTIAL_ENTITY } } },
+	entity: { queries: { self_service: { where: OWN_NON_CONFIDENTIAL_ENTITY } } },
 	employment: {
-		outputs: {
+		queries: {
 			schedule: { where: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } }
 		}
 	},
 	shift_definition: {
-		outputs: { kiosk: { where: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } } }
+		queries: { kiosk: { where: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } } }
 	},
 	shift_pattern: {
-		outputs: { kiosk: { where: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } } }
+		queries: { kiosk: { where: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } } }
 	},
 	holiday: {
-		outputs: { kiosk: { where: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } } }
+		queries: { kiosk: { where: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } } }
 	},
 	leave_catalog_entry: {
-		outputs: {
+		queries: {
 			kiosk: {
 				where: {
 					employment_id: { is: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } },
@@ -360,7 +377,7 @@ export const SCHEDULE_READ_GRANTS = {
 		}
 	},
 	roster_entry: {
-		outputs: {
+		queries: {
 			schedule: {
 				where: { employment_id: { is: { entity_id: { is: OWN_NON_CONFIDENTIAL_ENTITY } } } }
 			}
@@ -382,10 +399,10 @@ const KEYED = {
 	delete: ownToManager(({ before }: { readonly before: OfStint }) => before.employment_id)
 };
 
-const READ = { outputs: { default: {} } } as const;
-const HISTORY = { outputs: { default: { history: true } } } as const;
+const READ = { queries: { default: {} } } as const;
+const HISTORY = { queries: { default: { history: true } } } as const;
 export const READ_ALL = {
-	entity: { outputs: { default: { history: true }, self_service: {} } },
+	entity: { queries: { default: { history: true }, self_service: {} } },
 	entity_hr_controller: READ,
 	pay_group: HISTORY,
 	employee_profile: HISTORY,
@@ -415,7 +432,7 @@ export const READ_ALL = {
 	payroll_run: HISTORY,
 	payslip: HISTORY,
 	tax_filing: READ,
-	tax_certificate: { outputs: { default: {}, personal: { where: OWN_EMPLOYMENT } } },
+	tax_certificate: { queries: { default: {}, personal: { where: OWN_EMPLOYMENT } } },
 	obligation: HISTORY,
 	sys_team: READ,
 	sys_user: READ,
@@ -554,7 +571,7 @@ export const scopedReadGrants = <W extends EntityWhere>(entityWhere: W) => {
 	} as const;
 	const entityOut = { default: { history: true, where: byEntity } } as const;
 	const empOut = { default: { history: true, where: byEmployment } } as const;
-	// Each named output owns its entire relation tree, including the path back through a contract.
+	// Each named query owns its entire relation tree, including the path back through a contract.
 	const datedOut = {
 		default: { ...empOut.default, employment_id: { employee_id: profile } }
 	} as const;
@@ -564,7 +581,7 @@ export const scopedReadGrants = <W extends EntityWhere>(entityWhere: W) => {
 		statutory_finding: READ_ALL.statutory_finding,
 		statutory_source: READ_ALL.statutory_source,
 		entity: {
-			outputs: {
+			queries: {
 				default: {
 					history: true,
 					where: entityWhere,
@@ -573,24 +590,24 @@ export const scopedReadGrants = <W extends EntityWhere>(entityWhere: W) => {
 				self_service: { where: entityWhere }
 			}
 		},
-		entity_hr_controller: { outputs: { default: { where: byEntity } } },
-		entity_change: { outputs: entityOut },
-		pay_group: { outputs: entityOut },
-		holiday: { outputs: entityOut },
-		shift_definition: { outputs: entityOut },
-		shift_pattern: { outputs: entityOut },
-		work_event: { outputs: entityOut },
-		workplace_case_catalog_entry: { outputs: empOut },
-		tax_filing: { outputs: { default: { where: byFilers } } },
+		entity_hr_controller: { queries: { default: { where: byEntity } } },
+		entity_change: { queries: entityOut },
+		pay_group: { queries: entityOut },
+		holiday: { queries: entityOut },
+		shift_definition: { queries: entityOut },
+		shift_pattern: { queries: entityOut },
+		work_event: { queries: entityOut },
+		workplace_case_catalog_entry: { queries: empOut },
+		tax_filing: { queries: { default: { where: byFilers } } },
 		tax_certificate: {
-			outputs: {
+			queries: {
 				default: { where: { ...byEntity, ...byPerson, filing_id: { is: byFilers } } },
 				personal: { where: OWN_EMPLOYMENT }
 			}
 		},
-		obligation: { outputs: { default: { where: taskScope } } },
+		obligation: { queries: { default: { where: taskScope } } },
 		employee_profile: {
-			outputs: {
+			queries: {
 				default: {
 					history: true,
 					...personal
@@ -598,7 +615,7 @@ export const scopedReadGrants = <W extends EntityWhere>(entityWhere: W) => {
 			}
 		},
 		employment: {
-			outputs: {
+			queries: {
 				default: {
 					history: true,
 					where: byEntity,
@@ -606,10 +623,10 @@ export const scopedReadGrants = <W extends EntityWhere>(entityWhere: W) => {
 				}
 			}
 		},
-		contract_terms: { outputs: datedOut },
-		statutory_parameters: { outputs: datedOut },
+		contract_terms: { queries: datedOut },
+		statutory_parameters: { queries: datedOut },
 		dependant: {
-			outputs: {
+			queries: {
 				default: {
 					history: true,
 					where: byPerson,
@@ -618,26 +635,26 @@ export const scopedReadGrants = <W extends EntityWhere>(entityWhere: W) => {
 			}
 		},
 		employee_balance: {
-			outputs: {
+			queries: {
 				default: {
 					where: byPerson,
 					employee_id: { employment: { where: byEntity } }
 				}
 			}
 		},
-		ledger_entry: { outputs: { default: { where: { balance_id: { is: byPerson } } } } },
-		leave_catalog_entry: { outputs: empOut },
+		ledger_entry: { queries: { default: { where: { balance_id: { is: byPerson } } } } },
+		leave_catalog_entry: { queries: empOut },
 		leave_catalog_entry_day: {
-			outputs: { default: { where: { leave_entry_id: { is: byEmployment } } } }
+			queries: { default: { where: { leave_entry_id: { is: byEmployment } } } }
 		},
-		claim_catalog_entry: { outputs: empOut },
-		adhoc_catalog_entry: { outputs: empOut },
-		loan_catalog_entry: { outputs: empOut },
-		loan_catalog_entry_repayment: { outputs: empOut },
-		roster_entry: { outputs: empOut },
-		payroll_run: { outputs: entityOut },
+		claim_catalog_entry: { queries: empOut },
+		adhoc_catalog_entry: { queries: empOut },
+		loan_catalog_entry: { queries: empOut },
+		loan_catalog_entry_repayment: { queries: empOut },
+		roster_entry: { queries: empOut },
+		payroll_run: { queries: entityOut },
 		payslip: {
-			outputs: {
+			queries: {
 				default: {
 					history: true,
 					where: { payroll_run_id: { is: byEntity } },
@@ -726,9 +743,7 @@ export const scopedHrGrants = <W extends EntityWhere>(
 							verdict: function* (_changes: readonly unknown[], ctx: VerdictCtx) {
 								const where = scopeWhere(ctx, mode);
 								if (where === null) return yield* ctx.refuse(refuse);
-								const { entity } = yield* ctx.query({
-									entity: { where, fields: ['id'], limit: 1 }
-								});
+								const entity = yield* ctx.query.entity({ ...COMPANIES, where, limit: 1 });
 								return entity.rows.length > 0 ? ctx.allow() : yield* ctx.refuse(refuse);
 							}
 						},

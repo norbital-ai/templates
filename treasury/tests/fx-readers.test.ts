@@ -95,7 +95,7 @@ it.layer(
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const treasury = yield* t.as(t.member(['treasury']));
-			yield* treasury.act({ 'bank.create': [{ code: 'SYN', name: 'Synthetic Bank' }] });
+			yield* treasury.create.bank([{ code: 'SYN', name: 'Synthetic Bank' }]);
 			const upload = (name: string) =>
 				treasury.upload('fx_document.file', {
 					name,
@@ -104,15 +104,18 @@ it.layer(
 				});
 			const sheet = yield* upload('term-sheet.pdf');
 			if (sheet.kind !== 'committed') throw new Error('Expected the upload.');
-			yield* treasury.act({ 'fx_document.create': [{ file: sheet.output }] });
+			yield* treasury.create.fx_document([{ file: sheet.output }]);
 			yield* t.run_due();
-			const read = yield* treasury.query({
-				fx_deal: {
-					fields: ['status', 'pair', 'structure', 'side', 'strike', 'target', 'ended_on'],
-					fixings: { fields: ['fixing_date', 'settlement_date'] }
+			const read = yield* Effect.all(
+				{
+					fx_deal: treasury.query.fx_deal({
+						name: 'default',
+						omit: ['bank', 'proposal', 'documents']
+					}),
+					fx_document: treasury.query.fx_document({ name: 'row' })
 				},
-				fx_document: { fields: ['kind', 'read_status', 'bank_reference', 'deal'] }
-			});
+				{ concurrency: 'unbounded' }
+			);
 			expect(read).toMatchObject({
 				fx_deal: {
 					rows: [
@@ -136,8 +139,8 @@ it.layer(
 					rows: [
 						{
 							fixings: expect.arrayContaining([
-								expect.objectContaining({ fixing_date: '2026-12-15' }),
-								expect.objectContaining({ fixing_date: '2027-01-15' })
+								expect.objectContaining({ id: expect.any(String), fixing_date: '2026-12-15' }),
+								expect.objectContaining({ id: expect.any(String), fixing_date: '2027-01-15' })
 							])
 						}
 					]
@@ -145,24 +148,35 @@ it.layer(
 			});
 			const fixingNotice = yield* upload('fixing-notice.pdf');
 			if (fixingNotice.kind !== 'committed') throw new Error('Expected the fixing notice upload.');
-			yield* treasury.act({ 'fx_document.create': [{ file: fixingNotice.output }] });
+			yield* treasury.create.fx_document([{ file: fixingNotice.output }]);
 			yield* t.run_due();
 			expect(
-				yield* treasury.query({
-					fx_deal: {
-						fields: ['ended_on'],
-						fixings: { fields: ['fixing_date', 'fixing_rate'] }
+				yield* Effect.all(
+					{
+						fx_deal: treasury.query.fx_deal({
+							name: 'default',
+							omit: ['bank', 'proposal', 'documents']
+						}),
+						fx_document: treasury.query.fx_document({ name: 'row' })
 					},
-					fx_document: { fields: ['kind', 'deal'] }
-				})
+					{ concurrency: 'unbounded' }
+				)
 			).toMatchObject({
 				fx_deal: {
 					rows: [
 						{
 							ended_on: null,
 							fixings: expect.arrayContaining([
-								expect.objectContaining({ fixing_date: '2026-12-15', fixing_rate: '1.3125' }),
-								expect.objectContaining({ fixing_date: '2027-01-15', fixing_rate: null })
+								expect.objectContaining({
+									id: expect.any(String),
+									fixing_date: '2026-12-15',
+									fixing_rate: '1.3125'
+								}),
+								expect.objectContaining({
+									id: expect.any(String),
+									fixing_date: '2027-01-15',
+									fixing_rate: null
+								})
 							])
 						}
 					]
@@ -171,13 +185,16 @@ it.layer(
 			});
 			const notice = yield* upload('notice.pdf');
 			if (notice.kind !== 'committed') throw new Error('Expected the upload.');
-			yield* treasury.act({ 'fx_document.create': [{ file: notice.output }] });
+			yield* treasury.create.fx_document([{ file: notice.output }]);
 			yield* t.run_due();
 			expect(
-				yield* treasury.query({
-					fx_deal: { fields: ['ended_on'] },
-					fx_document: { fields: ['kind', 'deal'] }
-				})
+				yield* Effect.all(
+					{
+						fx_deal: treasury.query.fx_deal({ name: 'row' }),
+						fx_document: treasury.query.fx_document({ name: 'row' })
+					},
+					{ concurrency: 'unbounded' }
+				)
 			).toMatchObject({
 				fx_deal: { rows: [{ ended_on: '2026-12-31' }] },
 				fx_document: { total: 3 }
@@ -188,39 +205,47 @@ it.layer(
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const treasury = yield* t.as(t.member(['treasury']));
-			const proposal = (yield* treasury.act({
-				'fx_proposal.create': [{ text: 'Option 1: TRF K 1.32 ... Option 2: forward at 1.3060' }]
-			})).records[0];
+			const proposal = (yield* treasury.create.fx_proposal([
+				{ text: 'Option 1: TRF K 1.32 ... Option 2: forward at 1.3060' }
+			])).records[0];
 			if (proposal === undefined) throw new Error('Expected the proposal.');
 			yield* t.run_due();
 			const id = Schema.decodeUnknownSync(id_of('fx_proposal'))(proposal.id);
-			const read = yield* treasury.query({
-				fx_deal: {
-					where: { proposal: { eq: id } },
-					fields: ['status', 'structure', 'notes'],
-					fixings: { fields: ['fixing_date', 'note'] },
-					order_by: { notes: 'asc' }
-				}
+			const read = yield* treasury.query.fx_deal({
+				name: 'default',
+				where: { proposal: { eq: id } },
+				order_by: { notes: 'asc' },
+				omit: ['bank', 'proposal', 'documents']
 			});
 			expect(read).toMatchObject({
-				fx_deal: {
-					rows: [
-						{
-							status: 'proposal',
-							structure: 'trf',
-							fixings: expect.arrayContaining([
-								{ id: expect.any(String), fixing_date: '2026-12-15', note: expect.any(String) },
-								{ id: expect.any(String), fixing_date: '2027-01-15', note: expect.any(String) },
-								{ id: expect.any(String), fixing_date: '2027-02-15', note: expect.any(String) }
-							])
-						},
-						{
-							status: 'proposal',
-							structure: 'fwd',
-							fixings: [{ fixing_date: '2026-12-15', note: null }]
-						}
-					]
-				}
+				rows: [
+					{
+						status: 'proposal',
+						structure: 'trf',
+						fixings: expect.arrayContaining([
+							expect.objectContaining({
+								id: expect.any(String),
+								fixing_date: '2026-12-15',
+								note: expect.any(String)
+							}),
+							expect.objectContaining({
+								id: expect.any(String),
+								fixing_date: '2027-01-15',
+								note: expect.any(String)
+							}),
+							expect.objectContaining({
+								id: expect.any(String),
+								fixing_date: '2027-02-15',
+								note: expect.any(String)
+							})
+						])
+					},
+					{
+						status: 'proposal',
+						structure: 'fwd',
+						fixings: [{ fixing_date: '2026-12-15', note: null }]
+					}
+				]
 			});
 		})
 	);

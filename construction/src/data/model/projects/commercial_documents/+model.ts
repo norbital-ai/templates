@@ -21,7 +21,7 @@ const DERIVED = [
 /**
  * The stored non-cancelled documents under each of `parents`, their `total_amount` summed per parent and type in SQL (a
  * PO's deliveries may run to thousands), the documents `aside` (this write's own) excluded: the caller adds this write's
- * rows as it leaves them (an aggregate has no `as_of: 'act'`).
+ * rows as it leaves them (an aggregate has no `as_of: 'write'`).
  */
 const siblingTotals = (
 	parents: readonly Id<'commercial_documents'>[],
@@ -30,18 +30,17 @@ const siblingTotals = (
 ) =>
 	parents.length === 0
 		? Effect.succeed([])
-		: ctx
-				.query({
-					commercial_documents: {
-						where: {
-							parent_document_id: { in: [...parents] },
-							status: { ne: 'cancelled' },
-							...(aside.length > 0 ? { not: { id: { in: [...aside] } } } : {})
-						},
-						aggregate: { by: ['parent_document_id', 'doc_type'], sum: ['total_amount'] }
-					}
+		: ctx.query
+				.commercial_documents({
+					name: 'default',
+					where: {
+						parent_document_id: { in: [...parents] },
+						status: { ne: 'cancelled' },
+						...(aside.length > 0 ? { not: { id: { in: [...aside] } } } : {})
+					},
+					aggregate: { by: ['parent_document_id', 'doc_type'], sum: ['total_amount'] }
 				})
-				.pipe(Effect.map((answer) => answer.commercial_documents.rows));
+				.pipe(Effect.map((answer) => answer.rows));
 
 export default model('commercial_documents', {
 	description: 'models.commercial_documents.description',
@@ -163,7 +162,7 @@ export default model('commercial_documents', {
 		by_project_type: { on: ['project_id', 'doc_type', 'direction', 'status'] },
 		find: { text: ['document_number', 'external_reference', 'description'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			project_id: { fields: ['project_name', 'project_number'] },
@@ -173,7 +172,11 @@ export default model('commercial_documents', {
 				fields: ['document_number', 'external_reference', 'doc_type', 'total_amount']
 			},
 			source_message_id: { fields: ['subject', 'transport'] }
-		}
+		},
+		/** What a document comes to, as a write that names it reads it; no number, which one made in the same write lacks. */
+		totals: { fields: ['total_amount'] },
+		/** The priced lines a cashflow ledger adds up. */
+		ledger: { fields: ['project_id', 'doc_type', 'direction', 'status', 'lines'] }
 	},
 	create: {
 		fields: { exclude: ['status', ...DERIVED] },
@@ -199,70 +202,65 @@ export default model('commercial_documents', {
 			const contactIds = [
 				...new Set(changes.flatMap(({ after }) => (after.contact_id ? [after.contact_id] : [])))
 			];
-			const lookup = yield* ctx.query({
-				contacts: {
-					where: { id: { in: contactIds } },
-					fields: ['payment_terms_days'],
-					limit: contactIds.length + 10,
-					as_of: 'act'
+			const none = Effect.succeed({ rows: [] });
+			const lookup = yield* Effect.all(
+				{
+					contacts: ctx.query.contacts({
+						name: 'default',
+						where: { id: { in: contactIds } },
+						limit: contactIds.length + 10,
+						as_of: 'write'
+					}),
+					contracts:
+						contractIds.length === 0
+							? none
+							: ctx.query.contracts({
+									name: 'terms',
+									where: { id: { in: contractIds } },
+									limit: contractIds.length + 10,
+									as_of: 'write'
+								}),
+					parents:
+						parentIds.length === 0
+							? none
+							: ctx.query.commercial_documents({
+									name: 'totals',
+									where: { id: { in: parentIds } },
+									limit: parentIds.length,
+									as_of: 'write'
+								}),
+					item_matrix:
+						lineCodes.length === 0
+							? none
+							: ctx.query.item_matrix({
+									name: 'price_list',
+									where: { code: { in: lineCodes } },
+									limit: lineCodes.length + 10,
+									as_of: 'write'
+								}),
+					cost_estimates:
+						lineCodes.length === 0
+							? none
+							: ctx.query.cost_estimates({
+									name: 'takeoff',
+									where: { project_id: { in: projectIds } },
+									limit: projectIds.length + 10,
+									as_of: 'write'
+								})
 				},
-				...(contractIds.length > 0
-					? {
-							contracts: {
-								where: { id: { in: contractIds } },
-								fields: ['payment_terms_days'],
-								limit: contractIds.length + 10,
-								as_of: 'act'
-							}
-						}
-					: {}),
-				...(parentIds.length > 0
-					? {
-							commercial_documents: {
-								where: { id: { in: parentIds } },
-								fields: ['total_amount'],
-								limit: parentIds.length,
-								as_of: 'act'
-							}
-						}
-					: {}),
-				...(lineCodes.length > 0
-					? {
-							item_matrix: {
-								where: { code: { in: lineCodes } },
-								fields: ['code', 'name', 'category', 'unit', 'currency', 'unit_rate', 'active'],
-								limit: lineCodes.length + 10,
-								as_of: 'act'
-							},
-							cost_estimates: {
-								where: { project_id: { in: projectIds } },
-								fields: ['project_id', 'bim_assets'],
-								limit: projectIds.length + 10,
-								as_of: 'act'
-							}
-						}
-					: {})
-			});
+				{ concurrency: 'unbounded' }
+			);
 
 			const matrixByCode = new Map<string, CatalogItemRef>(
-				('item_matrix' in lookup ? lookup.item_matrix.rows : []).map((m) => [m.code, m] as const)
+				lookup.item_matrix.rows.map((m) => [m.code, m] as const)
 			);
 			const bimByProject = new Map<string, readonly BimTakeoffBucketRef[]>(
-				('cost_estimates' in lookup ? lookup.cost_estimates.rows : []).map(
-					(est) => [est.project_id, est.bim_assets ?? []] as const
-				)
+				lookup.cost_estimates.rows.map((est) => [est.project_id, est.bim_assets ?? []] as const)
 			);
 			const partnerTerms = new Map(lookup.contacts.rows.map((c) => [c.id, c.payment_terms_days]));
-			const contractTerms = new Map(
-				('contracts' in lookup ? lookup.contracts.rows : []).map((c) => [
-					c.id,
-					c.payment_terms_days
-				])
-			);
+			const contractTerms = new Map(lookup.contracts.rows.map((c) => [c.id, c.payment_terms_days]));
 			const parentTotals = new Map<Id<'commercial_documents'>, string>(
-				('commercial_documents' in lookup ? lookup.commercial_documents.rows : []).map(
-					(d) => [d.id, d.total_amount] as const
-				)
+				lookup.parents.rows.map((d) => [d.id, d.total_amount] as const)
 			);
 			const siblingSums = new Map<string, BigDecimal.BigDecimal>(
 				(yield* siblingTotals(parentIds, [], ctx)).map(
@@ -377,14 +375,12 @@ export default model('commercial_documents', {
 			const parents =
 				parentIds.length === 0
 					? []
-					: (yield* ctx.query({
-							commercial_documents: {
-								where: { id: { in: parentIds } },
-								fields: ['total_amount'],
-								limit: parentIds.length,
-								as_of: 'act'
-							}
-						})).commercial_documents.rows;
+					: (yield* ctx.query.commercial_documents({
+							name: 'totals',
+							where: { id: { in: parentIds } },
+							limit: parentIds.length,
+							as_of: 'write'
+						})).rows;
 			// the stored siblings' totals, the documents this write changes aside: each counts below as the write leaves it
 			const siblingSums = new Map(
 				(yield* siblingTotals(
@@ -402,20 +398,23 @@ export default model('commercial_documents', {
 			const catalogLookup =
 				lineCodes.length === 0
 					? null
-					: yield* ctx.query({
-							item_matrix: {
-								where: { code: { in: lineCodes } },
-								fields: ['code', 'name', 'category', 'unit', 'currency', 'unit_rate', 'active'],
-								limit: lineCodes.length + 10,
-								as_of: 'act'
+					: yield* Effect.all(
+							{
+								item_matrix: ctx.query.item_matrix({
+									name: 'price_list',
+									where: { code: { in: lineCodes } },
+									limit: lineCodes.length + 10,
+									as_of: 'write'
+								}),
+								cost_estimates: ctx.query.cost_estimates({
+									name: 'takeoff',
+									where: { project_id: { in: lineProjectIds } },
+									limit: lineProjectIds.length + 10,
+									as_of: 'write'
+								})
 							},
-							cost_estimates: {
-								where: { project_id: { in: lineProjectIds } },
-								fields: ['project_id', 'bim_assets'],
-								limit: lineProjectIds.length + 10,
-								as_of: 'act'
-							}
-						});
+							{ concurrency: 'unbounded' }
+						);
 			const matrixByCode = new Map<string, CatalogItemRef>(
 				(catalogLookup?.item_matrix.rows ?? []).map((m) => [m.code, m] as const)
 			);

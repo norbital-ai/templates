@@ -1,4 +1,4 @@
-import { automation, type Row } from '@norbital-ai/fuselage';
+import { automation, type QueryRow, type Row } from '@norbital-ai/fuselage';
 import type * as Effect from 'effect/Effect';
 import * as Predicate from 'effect/Predicate';
 const SCHEMA = 'norbital.field_operations.interoperability.v2';
@@ -70,12 +70,12 @@ type JobRow = ReturnType<typeof jobRow>;
 /** A photo as the bundle carries it. */
 const photoRow = (
 	photo: Pick<
-		Row<'photo_evidence'>,
+		QueryRow<'photo_evidence', 'default', 'job_assignment_id.site_id'>,
 		'id' | 'job_assignment_id' | 'photo' | 'sha256' | 'flags' | 'matched_evidence_ids'
 	>
 ) => ({
 	record_id: photo.id,
-	job_assignment_id: photo.job_assignment_id,
+	job_assignment_id: photo.job_assignment_id?.id ?? null,
 	photo: photo.photo,
 	sha256: photo.sha256,
 	flags: photo.flags,
@@ -100,25 +100,26 @@ export default automation({
 		const put = (text: string, name: string, mime: string) =>
 			ctx.files.put(new TextEncoder().encode(text), { name, mime, for: 'site_handover' });
 		const ON_SITES = { site_id: { in: ids } } as const;
-		const sites = (yield* ctx.query({ sites: { where: { id: { in: ids } }, limit: ids.length } }))
-			.sites.rows;
+		const sites = (yield* ctx.query.sites({
+			name: 'row',
+			where: { id: { in: ids } },
+			limit: ids.length
+		})).rows;
 		// every job and photo of those sites, however many: each scan reads a batch at a time and keeps its place
 		const noJobs: readonly JobRow[] = [];
-		const jobs = yield* ctx.query(
-			{ job_assignments: { where: ON_SITES } },
+		const jobs = yield* ctx.query.job_assignments(
+			{ name: 'row', where: ON_SITES },
 			function* (rows, { acc }) {
 				return [...acc, ...rows.map(jobRow)];
 			},
 			{ initial: noJobs }
 		);
 		const noPhotos: readonly PhotoRow[] = [];
-		const photos = yield* ctx.query(
+		const photos = yield* ctx.query.photo_evidence(
 			{
-				photo_evidence: {
-					where: { job_assignment_id: { is: ON_SITES } },
-					// a read returns a file field only when named: the bundle carries each photo
-					fields: ['job_assignment_id', 'photo', 'sha256', 'flags', 'matched_evidence_ids']
-				}
+				name: 'default',
+				where: { job_assignment_id: { is: ON_SITES } },
+				omit: ['perceptual_embedding', 'scene_embedding', 'job_assignment_id.site_id']
 			},
 			function* (rows, { acc }) {
 				return [...acc, ...rows.map(photoRow)];

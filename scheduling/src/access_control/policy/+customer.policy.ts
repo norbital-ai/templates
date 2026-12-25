@@ -23,14 +23,14 @@ export default policy({
 		'A customer: book on the portal and view their own bookings, appointments, and notices.',
 	capabilities: { apps: ['portal'], automations: ['portal_quote'] },
 	grants: {
-		scheduling_settings: { outputs: { customer: {} } },
+		scheduling_settings: { queries: { customer: {} } },
 		customers: {
-			outputs: { customer: { where: { id: ME } } }
+			queries: { customer: { where: { id: ME } } }
 		},
 		services: {
-			outputs: { customer: { where: { active: { eq: true } } } }
+			queries: { customer: { where: { active: { eq: true } } } }
 		},
-		openings: { outputs: { portal: {} } },
+		openings: { queries: { portal: {} } },
 		booking_requests: {
 			create: {
 				fields: [
@@ -49,27 +49,27 @@ export default policy({
 					return row < 0 ? ctx.allow() : yield* ctx.refuse(OTHER_NUMBER, { row, field: 'phone' });
 				}
 			},
-			outputs: { customer: { where: MY_NUMBER } }
+			queries: { customer: { where: MY_NUMBER } }
 		},
 		bookings: {
-			outputs: { customer: { where: MINE } }
+			queries: { customer: { where: MINE } }
 		},
 		appointments: {
-			outputs: { customer: { where: MY_APPOINTMENTS } },
+			queries: { customer: { where: MY_APPOINTMENTS } },
 			update: {
 				fields: ['rating'],
 				where: { ...MY_APPOINTMENTS, status: { eq: 'completed' }, rating: { is_null: true } }
 			}
 		},
 		providers: {
-			outputs: { customer: { where: { status: { eq: 'active' } } } }
+			queries: { customer: { where: { status: { eq: 'active' } } } }
 		},
 		// a booking request names the quote it takes a start from
 		availability_requests: {
-			outputs: { customer: { where: MY_NUMBER } }
+			queries: { customer: { where: MY_NUMBER } }
 		},
 		customer_notices: {
-			outputs: { customer: { where: MINE } }
+			queries: { customer: { where: MINE } }
 		}
 	}
 });

@@ -40,11 +40,9 @@ export default policy({
 						({ before }) => ctx.actor.kind !== 'member' || before.created_by !== ctx.actor.id
 					);
 					if (away >= 0) return yield* ctx.refuse('errors.po_owner', { row: away });
-					const { purchase_order } = yield* ctx.query({
-						purchase_order: {
-							where: { id: { in: changes.map(({ before }) => before.id) } },
-							fields: ['invoice_count']
-						}
+					const purchase_order = yield* ctx.query.purchase_order({
+						name: 'row',
+						where: { id: { in: changes.map(({ before }) => before.id) } }
 					});
 					const invoiced = new Set(
 						purchase_order.rows.filter((p) => p.invoice_count > 0).map((p) => p.id)
@@ -63,13 +61,11 @@ export default policy({
 			create: {
 				verdict: function* (changes, ctx) {
 					if (ctx.actor.kind !== 'member') return yield* ctx.refuse('errors.po_owner');
-					const { purchase_order } = yield* ctx.query({
-						purchase_order: {
-							where: {
-								id: { in: changes.map(({ after }) => after.po) },
-								created_by: { eq: ctx.actor.id }
-							},
-							fields: ['id']
+					const purchase_order = yield* ctx.query.purchase_order({
+						name: 'row',
+						where: {
+							id: { in: changes.map(({ after }) => after.po) },
+							created_by: { eq: ctx.actor.id }
 						}
 					});
 					const own = new Set(purchase_order.rows.map((p) => p.id));
@@ -92,13 +88,11 @@ export default policy({
 					const uploader = changes.findIndex(({ before }) => before.created_by !== member);
 					if (uploader >= 0)
 						return yield* ctx.refuse('errors.po_document_owner', { row: uploader });
-					const { purchase_order } = yield* ctx.query({
-						purchase_order: {
-							where: {
-								id: { in: changes.map(({ before }) => before.po) },
-								created_by: { eq: member }
-							},
-							fields: ['id']
+					const purchase_order = yield* ctx.query.purchase_order({
+						name: 'row',
+						where: {
+							id: { in: changes.map(({ before }) => before.po) },
+							created_by: { eq: member }
 						}
 					});
 					const own = new Set(purchase_order.rows.map((p) => p.id));

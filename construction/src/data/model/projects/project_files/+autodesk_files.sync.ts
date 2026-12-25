@@ -44,15 +44,13 @@ export default sync('project_files', 'autodesk_files', {
 	read: function* (input, ctx) {
 		return yield* accPage(
 			input,
-			ctx
-				.query({
-					projects: {
-						where: { autodesk_project_id: { is_null: false } },
-						fields: ['autodesk_project_id']
-					}
+			ctx.query
+				.projects({
+					name: 'autodesk',
+					where: { autodesk_project_id: { is_null: false } }
 				})
 				.pipe(
-					Effect.map(({ projects }) =>
+					Effect.map((projects) =>
 						projects.rows.flatMap((p) =>
 							p.autodesk_project_id === null ? [] : [{ id: p.id, acc: p.autodesk_project_id }]
 						)

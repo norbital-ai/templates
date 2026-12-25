@@ -23,7 +23,11 @@ export default model('outreach_settings', {
 		apollo_field_id: { kind: 'text', optional: true, hidden: true }
 	},
 	constraints: { one_outreach_settings: { unique: ['scope'] } },
-	outputs: { default: 'all' },
+	queries: {
+		default: 'all',
+		// what a lead's research reads: a cohort's launch saves its Apollo field here meanwhile
+		research: { fields: ['projects_prompt', 'prompt_version', 'email_guidance', 'sender_name'] }
+	},
 	create: { fields: { exclude: ['scope', 'prompt_version', 'apollo_field_id'] } },
 	update: {
 		fields: { exclude: ['scope'] },

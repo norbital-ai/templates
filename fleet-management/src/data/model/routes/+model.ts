@@ -1,5 +1,5 @@
-import { BigDecimal } from 'effect';
-import { model, type ActInput } from '@norbital-ai/fuselage';
+import { BigDecimal, Effect } from 'effect';
+import { model, type WriteInput } from '@norbital-ai/fuselage';
 import {
 	computeRouteDistanceKm,
 	computeTrackDistanceKm,
@@ -99,13 +99,46 @@ export default model('routes', {
 		by_kind: { on: ['kind'] },
 		find: { text: ['route_number', 'title', 'origin_name', 'destination_name', 'cargo_notes'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			vehicle_id: {
 				fields: ['registration_no', 'vehicle_name', 'status', 'current_speed_kmh', 'last_location']
 			},
 			driver_id: { fields: ['employee_code', 'full_name', 'phone'] }
+		},
+		row: { fields: 'all' },
+		/** Which vehicle and driver a route holds. */
+		crew: { fields: ['status', 'vehicle_id', 'driver_id'] },
+		/** What an arrival time is worked out from: its trail grows while Google is asked, which would stop the write. */
+		eta: {
+			fields: [
+				'route_number',
+				'status',
+				'origin_location',
+				'destination_name',
+				'destination_location',
+				'planned_arrival',
+				'eta_minutes'
+			],
+			vehicle_id: { fields: ['registration_no', 'last_location', 'current_speed_kmh'] }
+		},
+		/** An open route on the operations board: its place and progress, never its trail. */
+		board: {
+			fields: [
+				'route_number',
+				'title',
+				'status',
+				'origin_location',
+				'destination_name',
+				'destination_location',
+				'planned_departure',
+				'eta_minutes',
+				'vehicle_id',
+				'driver_id'
+			],
+			vehicle_id: { fields: ['registration_no', 'last_location'] },
+			driver_id: { fields: ['full_name'] }
 		}
 	},
 	create: {
@@ -119,24 +152,11 @@ export default model('routes', {
 						.filter((id): id is NonNullable<typeof id> => id != null)
 				)
 			];
-			const { vehicles } = yield* ctx.query({
-				vehicles: {
-					where: { id: { in: vehicleIds } },
-					fields: [
-						'registration_no',
-						'status',
-						'driver_id',
-						'required_license_class',
-						'insurance_expiry',
-						'road_tax_expiry',
-						'inspection_expiry',
-						'odometer_km',
-						'last_location',
-						'current_speed_kmh'
-					],
-					limit: vehicleIds.length + 10,
-					as_of: 'act'
-				}
+			const vehicles = yield* ctx.query.vehicles({
+				name: 'row',
+				where: { id: { in: vehicleIds } },
+				limit: vehicleIds.length + 10,
+				as_of: 'write'
 			});
 			const vehicleById = new Map(vehicles.rows.map((v) => [v.id, v]));
 
@@ -150,14 +170,12 @@ export default model('routes', {
 			];
 			const driversRes =
 				allDriverIds.length > 0
-					? (yield* ctx.query({
-							drivers: {
-								where: { id: { in: allDriverIds } },
-								fields: ['full_name', 'status', 'license_class', 'license_expiry'],
-								limit: allDriverIds.length + 10,
-								as_of: 'act'
-							}
-						})).drivers.rows
+					? (yield* ctx.query.drivers({
+							name: 'default',
+							where: { id: { in: allDriverIds } },
+							limit: allDriverIds.length + 10,
+							as_of: 'write'
+						})).rows
 					: [];
 			const driverById = new Map(driversRes.map((d) => [d.id, d]));
 
@@ -244,20 +262,18 @@ export default model('routes', {
 				after.kind === 'unscheduled_trip' ? [after.id] : []
 			);
 			if (opened.length === 0) return;
-			const { routes } = yield* ctx.query({
-				routes: {
-					where: { id: { in: opened }, status: { eq: 'planned' } },
-					fields: ['revision'],
-					limit: opened.length
-				}
+			const routes = yield* ctx.query.routes({
+				name: 'row',
+				where: { id: { in: opened }, status: { eq: 'planned' } },
+				limit: opened.length
 			});
 			if (routes.rows.length === 0) return;
-			yield* ctx.act({
-				'routes.update': routes.rows.map((target) => ({
+			yield* ctx.update.routes(
+				routes.rows.map((target) => ({
 					target,
 					set: { status: 'en_route' as const }
 				}))
-			});
+			);
 		}
 	},
 	update: {
@@ -273,37 +289,22 @@ export default model('routes', {
 						.filter((id): id is NonNullable<typeof id> => id != null)
 				)
 			];
-			const { vehicles } = yield* ctx.query({
-				vehicles: {
-					where: { id: { in: vehicleIds } },
-					fields: [
-						'revision',
-						'registration_no',
-						'status',
-						'required_license_class',
-						'insurance_expiry',
-						'road_tax_expiry',
-						'inspection_expiry',
-						'odometer_km',
-						'last_location',
-						'current_speed_kmh'
-					],
-					limit: vehicleIds.length + 10,
-					as_of: 'act'
-				}
+			const vehicles = yield* ctx.query.vehicles({
+				name: 'row',
+				where: { id: { in: vehicleIds } },
+				limit: vehicleIds.length + 10,
+				as_of: 'write'
 			});
 			const vehicleById = new Map(vehicles.rows.map((v) => [v.id, v]));
 
 			const driversRes =
 				driverIds.length > 0
-					? (yield* ctx.query({
-							drivers: {
-								where: { id: { in: driverIds } },
-								fields: ['full_name', 'status', 'license_class', 'license_expiry'],
-								limit: driverIds.length + 10,
-								as_of: 'act'
-							}
-						})).drivers.rows
+					? (yield* ctx.query.drivers({
+							name: 'default',
+							where: { id: { in: driverIds } },
+							limit: driverIds.length + 10,
+							as_of: 'write'
+						})).rows
 					: [];
 			const driverById = new Map(driversRes.map((d) => [d.id, d]));
 
@@ -372,18 +373,16 @@ export default model('routes', {
 			const stops =
 				movedIds.length === 0
 					? []
-					: (yield* ctx.query({
-							deliveries: {
-								where: {
-									route_id: { in: movedIds },
-									status: { in: ['pending', 'en_route', 'arrived'] }
-								},
-								fields: ['revision', 'route_id', 'status'],
-								limit: 10_000,
-								as_of: 'act'
-							}
-						})).deliveries.rows;
-			const stopUpdates = stops.flatMap((stop): ActInput<'deliveries.update'>[number][] => {
+					: (yield* ctx.query.deliveries({
+							name: 'stop',
+							where: {
+								route_id: { in: movedIds },
+								status: { in: ['pending', 'en_route', 'arrived'] }
+							},
+							limit: 10_000,
+							as_of: 'write'
+						})).rows;
+			const stopUpdates = stops.flatMap((stop): WriteInput<'deliveries.update'>[number][] => {
 				const { id, revision, route_id, status } = stop;
 				if (route_id === null) return [];
 				const target = { id, revision };
@@ -541,23 +540,26 @@ export default model('routes', {
 						.map((c) => c.before.vehicle_id)
 				)
 			];
-			const { vehicles, deliveries } = yield* ctx.query({
-				vehicles: {
-					where: { id: { in: activeVehicleIds }, status: { ne: 'maintenance' } },
-					fields: ['revision'],
-					limit: Math.max(1, activeVehicleIds.length),
-					as_of: 'act'
+			const { vehicles, deliveries } = yield* Effect.all(
+				{
+					vehicles: ctx.query.vehicles({
+						name: 'row',
+						where: { id: { in: activeVehicleIds }, status: { ne: 'maintenance' } },
+						limit: Math.max(1, activeVehicleIds.length),
+						as_of: 'write'
+					}),
+					deliveries: ctx.query.deliveries({
+						name: 'row',
+						where: {
+							route_id: { in: changes.map((c) => c.before.id) },
+							status: { in: ['en_route', 'arrived'] }
+						},
+						limit: 1,
+						as_of: 'write'
+					})
 				},
-				deliveries: {
-					where: {
-						route_id: { in: changes.map((c) => c.before.id) },
-						status: { in: ['en_route', 'arrived'] }
-					},
-					fields: [],
-					limit: 1,
-					as_of: 'act'
-				}
-			});
+				{ concurrency: 'unbounded' }
+			);
 			// deleting would leave these on the road with no route; calling the route off returns them to the queue
 			if (deliveries.rows.length > 0) return yield* ctx.refuse('errors.route_stops_under_way');
 			if (vehicles.rows.length === 0) return;

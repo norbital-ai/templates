@@ -52,63 +52,25 @@
 	const read = $derived.by(() =>
 		record === null
 			? null
-			: ctx.query({
-					fx_deal: {
-						where: { proposal: { eq: record.id } },
-						fields: [
-							'pair',
-							'status',
-							'structure',
-							'side',
-							'notional_currency',
-							'notional',
-							'leveraged_notional',
-							'strike',
-							'knock_out',
-							'knock_out_type',
-							'knock_in',
-							'target',
-							'target_rule',
-							'dci_deposit_currency',
-							'dci_deposit_amount',
-							'dci_yield_pct',
-							'ended_on',
-							'trade_date',
-							'spot_reference',
-							'forward_reference',
-							'forward_reference_date',
-							'notes'
-						],
-						fixings: {
-							fields: [
-								'fixing_date',
-								'settlement_date',
-								'notional',
-								'leveraged_notional',
-								'strike',
-								'firm',
-								'condition',
-								'condition_side',
-								'condition_level',
-								'fixing_rate',
-								'outcome',
-								'settled_amount'
-							]
-						}
-					}
+			: ctx.query.fx_deal({
+					name: 'default',
+					where: { proposal: { eq: record.id } },
+					omit: ['bank', 'proposal', 'documents']
 				})
 	);
 	const deals = $derived<readonly (FxDealRow & { readonly notes: string | null })[]>(
-		read?.current?.fx_deal.rows ?? []
+		read?.current?.rows ?? []
 	);
 	// the alternatives' currencies as one key: the rates are read again only when the set changes
 	const currencies = $derived(
 		[...new Set(deals.flatMap((d) => [d.pair.slice(0, 3), d.pair.slice(3, 6)]))].sort().join(' ')
 	);
 	const rated = $derived(
-		currencies === '' ? null : ctx.query({ fx_rate: fxRates(currencies.split(' ')) })
+		currencies === ''
+			? null
+			: ctx.query.fx_rate({ name: 'rates', ...fxRates(currencies.split(' ')) })
 	);
-	const rates = $derived(rated?.current?.fx_rate.rows ?? []);
+	const rates = $derived(rated?.current?.rows ?? []);
 	const pct = (n: number | null) => (n === null ? '—' : `${(n * 100).toFixed(0)}%`);
 	const span = (all: readonly (number | null)[], f: (n: number) => string) => {
 		const xs = all.filter((x): x is number => x !== null);

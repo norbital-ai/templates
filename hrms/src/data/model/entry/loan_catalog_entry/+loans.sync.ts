@@ -52,23 +52,19 @@ export default sync('loan_catalog_entry', 'loans', {
 			(row) => row.repayment_period.from
 		);
 		// every loan the sheet could repeat, or none: unlimited, a read past its bound fails
-		const { loan_catalog_entry: held } = yield* ctx.query({
-			loan_catalog_entry: {
-				where: { employment_id: { in: rows.map((row) => row.employment_id) } },
-				fields: ['employment_id', 'catalog_code', 'quantity', 'repayment_period']
-			}
+		const held = yield* ctx.query.loan_catalog_entry({
+			name: 'row',
+			where: { employment_id: { in: rows.map((row) => row.employment_id) } }
 		});
 		yield* refuseRepeats(ctx, rows, new Set(held.rows.map(keyOf)), keyOf);
 		return { rows };
 	},
 	write: function* ({ context, emit }, ctx) {
-		yield* ctx.query(
+		yield* ctx.query.loan_catalog_entry(
 			{
-				loan_catalog_entry: {
-					where: { employment_id: { is: { entity_id: { eq: context.entity_id } } } },
-					fields: ['catalog_code', 'quantity', 'repayment_period'],
-					employment_id: { fields: ['employee_number'] }
-				}
+				name: 'default',
+				where: { employment_id: { is: { entity_id: { eq: context.entity_id } } } },
+				omit: ['employment_id.employee_id']
 			},
 			function* (batch) {
 				// a loan is read through its stint, and a sheet's loan has its last repayment day

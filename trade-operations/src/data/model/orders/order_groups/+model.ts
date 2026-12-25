@@ -14,7 +14,7 @@ export default model('order_groups', {
 		// What the Kingdee sync knows the batch by (`groupKey`), whatever date it moves to. Without one, it is its date.
 		source_key: { kind: 'text', optional: true, hidden: true }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			order: {
@@ -33,6 +33,7 @@ export default model('order_groups', {
 			// which batches hold lines: the Kingdee read drops one left empty on a date Kingdee no longer holds
 			lines: { fields: ['source_entry_id'] }
 		},
+		row: { fields: 'all' },
 		schedule: {
 			fields: ['order', 'sequence', 'estimated_delivery_date'],
 			order: {
@@ -70,13 +71,11 @@ export default model('order_groups', {
 			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by)
 				return changes.map(({ set }) => set);
 			const orderIds = [...new Set(changes.map(({ after }) => after.order))];
-			const { orders } = yield* ctx.query({
-				orders: {
-					where: { id: { in: orderIds } },
-					fields: ['archived', 'linked', 'direction', 'kingdee', 'source_order_key'],
-					as_of: 'act',
-					limit: Math.max(1, orderIds.length)
-				}
+			const orders = yield* ctx.query.orders({
+				name: 'row',
+				where: { id: { in: orderIds } },
+				as_of: 'write',
+				limit: Math.max(1, orderIds.length)
 			});
 			const orderById = new Map(orders.rows.map((o) => [o.id, o]));
 			for (const [row, { after }] of changes.entries()) {
@@ -101,13 +100,11 @@ export default model('order_groups', {
 			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by)
 				return changes.map(({ set }) => set);
 			const orderIds = [...new Set(changes.map(({ before }) => before.order))];
-			const { orders } = yield* ctx.query({
-				orders: {
-					where: { id: { in: orderIds } },
-					fields: ['archived', 'linked', 'direction', 'kingdee', 'source_order_key'],
-					as_of: 'act',
-					limit: Math.max(1, orderIds.length)
-				}
+			const orders = yield* ctx.query.orders({
+				name: 'row',
+				where: { id: { in: orderIds } },
+				as_of: 'write',
+				limit: Math.max(1, orderIds.length)
 			});
 			const orderById = new Map(orders.rows.map((o) => [o.id, o]));
 			const revived: (typeof changes)[number]['before']['id'][] = [];
@@ -139,13 +136,11 @@ export default model('order_groups', {
 			}
 			if (revived.length === 0) return sets;
 			// a reservation ran out when its batch's date passed: a new date does not bring it back
-			const { order_lines: expired } = yield* ctx.query({
-				order_lines: {
-					where: { group: { in: revived }, reserved: { gt: '0' } },
-					fields: ['revision'],
-					as_of: 'act',
-					limit: 10_000
-				}
+			const expired = yield* ctx.query.order_lines({
+				name: 'row',
+				where: { group: { in: revived }, reserved: { gt: '0' } },
+				as_of: 'write',
+				limit: 10_000
 			});
 			if (expired.rows.length === 0) return sets;
 			return {
@@ -182,12 +177,10 @@ export default model('order_groups', {
 		transform: function* (changes, ctx) {
 			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by) return;
 			const orderIds = [...new Set(changes.map(({ before }) => before.order))];
-			const { orders } = yield* ctx.query({
-				orders: {
-					where: { id: { in: orderIds } },
-					fields: ['archived', 'linked', 'direction', 'kingdee'],
-					limit: Math.max(1, orderIds.length)
-				}
+			const orders = yield* ctx.query.orders({
+				name: 'row',
+				where: { id: { in: orderIds } },
+				limit: Math.max(1, orderIds.length)
 			});
 			if (orders.rows.some((o) => o.archived)) return yield* ctx.refuse('errors.order_archived');
 			if (ctx.actor.kind !== 'system' && orders.rows.some(kingdeeEnded))

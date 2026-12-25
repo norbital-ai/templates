@@ -20,7 +20,6 @@ import {
 	measureOf,
 	pack,
 	packTerms,
-	storedQuery,
 	syncAll,
 	uuid,
 	wholeDays,
@@ -86,41 +85,37 @@ const remaining = (t: Kit) =>
 
 const takeLeave = (t: Kit, dates: readonly string[]) =>
 	Effect.gen(function* () {
-		yield* (yield* t.as(t.admin)).act({
-			'leave_catalog_entry.create': [
-				leaveCreate({
-					employment_id: STINT,
-					catalog_code: LEAVE,
-					days: wholeDays(...dates)
-				})
-			]
-		});
+		yield* (yield* t.as(t.admin)).create.leave_catalog_entry([
+			leaveCreate({
+				employment_id: STINT,
+				catalog_code: LEAVE,
+				days: wholeDays(...dates)
+			})
+		]);
 		yield* t.run_due();
 	});
 
 /** HR keys the exit, and the sync prorates the year to it. */
 const resignOn = (t: Kit, hiredOn: string, exitDate: string) =>
 	Effect.gen(function* () {
-		const target = yield* current(t, 'employment', STINT);
-		yield* (yield* t.as(t.admin)).act({
-			'employment.update': [
-				{
-					target,
-					set: {
-						effective_range: {
-							from: PlainDate.unsafe(hiredOn),
-							to: PlainDate.unsafe(exitDate)
-						},
-						ending: {
-							kind: 'exit',
-							ground: 'RESIGNATION',
-							encash_leave: true,
-							reason: 'Resignation'
-						}
+		const target = yield* current(t.stored_query.employment, STINT);
+		yield* (yield* t.as(t.admin)).update.employment([
+			{
+				target,
+				set: {
+					effective_range: {
+						from: PlainDate.unsafe(hiredOn),
+						to: PlainDate.unsafe(exitDate)
+					},
+					ending: {
+						kind: 'exit',
+						ground: 'RESIGNATION',
+						encash_leave: true,
+						reason: 'Resignation'
 					}
 				}
-			]
-		});
+			}
+		]);
 		yield* t.run_due();
 	});
 /** An off-cycle run for the leaver, closed. */
@@ -128,17 +123,23 @@ const offCycle = (t: Kit) =>
 	corrected(t, '2026-05', uuid(4)).pipe(Effect.flatMap((draft) => closed(t, draft)));
 /** What each payslip of a period pays. */
 const paidIn = (t: Kit, period: string) =>
-	storedQuery(t, {
-		payslip: { where: { payroll_run_id: { is: { period: { eq: period } } } }, limit: 10 }
-	}).pipe(Effect.map(({ payslip }) => payslip.rows.map((row) => Number(row.net_pay))));
+	t.stored_query
+		.payslip({
+			name: 'facts',
+			where: { payroll_run_id: { is: { period: { eq: period } } } },
+			limit: 10
+		})
+		.pipe(Effect.map((payslip) => payslip.rows.map((row) => Number(row.net_pay))));
 /** The tasks that name what a leaver still owes. */
 const recoveries = (t: Kit) =>
-	storedQuery(t, { obligation: { limit: 500 } }).pipe(
-		Effect.map(
-			({ obligation }) =>
-				obligation.rows.filter((row) => row.occurrence_key.startsWith('recovery:')).length
-		)
-	);
+	t.stored_query
+		.obligation({ name: 'row', limit: 500 })
+		.pipe(
+			Effect.map(
+				(obligation) =>
+					obligation.rows.filter((row) => row.occurrence_key.startsWith('recovery:')).length
+			)
+		);
 
 describe('upfront full-year annual leave and early-exit recovery', () => {
 	it.live(
@@ -317,24 +318,22 @@ describe('leave an exit settled, adjusted by hand after its payslip is closed', 
 			yield* pay(t, '2026-04');
 			assert.equal(yield* remaining(t), 0);
 			t.clock.set('2026-05-06T02:00:00.000Z');
-			const { employee_balance } = yield* storedQuery(t, { employee_balance: { limit: 1 } });
+			const employee_balance = yield* t.stored_query.employee_balance({ name: 'row', limit: 1 });
 			const [balance] = employee_balance.rows;
 			assert.ok(balance !== undefined);
-			yield* (yield* t.as(t.member(['hr_controller']))).act({
-				'ledger_entry.create': [
-					{
-						balance_id: balance.id,
-						operation,
-						account: 'leave',
-						code: LEAVE,
-						measure: 'entitled',
-						amount: '1',
-						unit: 'DAY',
-						effective_on: PlainDate.make('2026-04-20'),
-						note: 'a day HR counted again'
-					}
-				]
-			});
+			yield* (yield* t.as(t.member(['hr_controller']))).create.ledger_entry([
+				{
+					balance_id: balance.id,
+					operation,
+					account: 'leave',
+					code: LEAVE,
+					measure: 'entitled',
+					amount: '1',
+					unit: 'DAY',
+					effective_on: PlainDate.make('2026-04-20'),
+					note: 'a day HR counted again'
+				}
+			]);
 			assert.equal(yield* remaining(t), operation === 'ADD' ? 1 : -1);
 		});
 

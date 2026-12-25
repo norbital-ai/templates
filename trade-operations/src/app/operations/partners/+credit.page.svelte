@@ -8,7 +8,7 @@
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const hasReleases = $derived(Boolean(ctx.catalog?.credit_releases));
-	const commercialReleases = $derived(ctx.catalog?.credit_releases?.output === undefined);
+	const commercialReleases = $derived(ctx.catalog?.credit_releases?.query === undefined);
 	// active is a delivery Kingdee still holds, whatever was said of it here; the rest was audited, voided or let go
 	const scopes = {
 		active: { source_status: { eq: 'blocked' } },

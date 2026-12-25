@@ -16,42 +16,42 @@
 	const act = use_act(ctx);
 	let cohort = $state<Id<'cohorts'> | null>(null);
 
-	const read = $derived(
-		ctx.query({
-			companies: {
-				where: { id: { in: companies } },
-				fields: ['name'],
-				order_by: { name: 'asc' },
-				limit: companies.length
-			},
-			// fuselage-check:allow page-read-limit -- only the chosen companies' contacts, every one weighed to pick each company's lead
-			contacts: {
-				output: 'crm',
-				where: { company_id: { in: companies } },
-				fields: ['full_name', 'email', 'company_id', 'is_primary', 'company_signatory']
-			},
-			cohort_members: {
-				where: { company: { in: companies }, active: { eq: true } },
-				fields: ['company'],
-				limit: companies.length,
-				cohort: { fields: ['name'] }
-			}
+	const chosen = $derived(
+		ctx.query.companies({
+			name: 'card',
+			where: { id: { in: companies } },
+			order_by: { name: 'asc' },
+			limit: companies.length
 		})
 	);
+	const contacts = $derived(
+		// fuselage-check:allow page-read-limit -- only the chosen companies' contacts, every one weighed to pick each company's lead
+		ctx.query.contacts({
+			name: 'card',
+			where: { company_id: { in: companies } },
+			omit: ['job_title', 'phone']
+		})
+	);
+	const memberships = $derived(
+		ctx.query.cohort_members({
+			name: 'membership',
+			where: { company: { in: companies }, active: { eq: true } },
+			limit: companies.length
+		})
+	);
+	const error = $derived(chosen.error ?? contacts.error ?? memberships.error);
 	const plan = $derived(
-		read.current === undefined
-			? []
-			: planCohortEnrolment(
-					read.current.companies.rows,
-					read.current.contacts.rows,
-					read.current.cohort_members.rows
-				)
+		chosen.current === undefined ||
+			contacts.current === undefined ||
+			memberships.current === undefined
+			? undefined
+			: planCohortEnrolment(chosen.current.rows, contacts.current.rows, memberships.current.rows)
 	);
 	const joining = $derived(
-		plan.flatMap(({ lead }) => (lead.kind === 'joins' ? [lead.contact] : []))
+		(plan ?? []).flatMap(({ lead }) => (lead.kind === 'joins' ? [lead.contact] : []))
 	);
 	const rows = $derived(
-		plan.map(({ company, lead }) => ({
+		(plan ?? []).map(({ company, lead }) => ({
 			id: company.id,
 			company: company.name,
 			contact: lead.kind === 'joins' ? lead.contact.full_name : '—',
@@ -67,12 +67,9 @@
 	function enrol() {
 		if (cohort === null) return;
 		const into = cohort;
-		act.run(
-			ctx.act({
-				'cohort_members.create': joining.map(({ id }) => ({ cohort: into, contact: id }))
-			}),
-			{ then: on_close }
-		);
+		act.run(ctx.create.cohort_members(joining.map(({ id }) => ({ cohort: into, contact: id }))), {
+			then: on_close
+		});
 	}
 </script>
 
@@ -88,11 +85,11 @@
 				on_change={(next) => (cohort = next)}
 			/>
 		</FieldControl>
-		{#if read.error}
+		{#if error}
 			<Alert.Root variant="destructive">
-				<Alert.Title>{read.error.message}</Alert.Title>
+				<Alert.Title>{error.message}</Alert.Title>
 			</Alert.Root>
-		{:else if read.current === undefined}
+		{:else if plan === undefined}
 			<p role="status" class="text-meta">{t('timeline.loading')}</p>
 		{:else}
 			<Table

@@ -1,3 +1,4 @@
+import type { PlainDate } from '@norbital-ai/fuselage';
 import { inForce, leafLength, opens, patchOf, type Change } from '../../../../lib/dated.js';
 import { LAW_DEPTH, LAW_ROWS } from '../../jurisdiction/service/law.js';
 import type { JsonObject } from '../../../../lib/contracts.js';
@@ -151,14 +152,15 @@ export type KnownFinding = {
 	readonly families: readonly string[];
 	readonly source_urls: readonly string[];
 };
-type FiledFinding = Omit<ReportedFinding, 'instrument' | 'memo'> & {
+type FiledFinding = Omit<ReportedFinding, 'instrument' | 'memo' | 'announced_on'> & {
+	readonly announced_on: PlainDate | null;
 	readonly instrument_key: string;
 	readonly families: readonly string[];
 	readonly source_urls: readonly string[];
 };
 /** A text that says something: an answer, or a row, may hold an empty one. */
 export const text = (value: string | null | undefined): string | null => value || null;
-const isDate = (value: string | null | undefined): value is string =>
+const isDate = (value: string | null | undefined): value is PlainDate =>
 	value != null && /^\d{4}-\d{2}-\d{2}$/.test(value);
 
 /**

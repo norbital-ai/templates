@@ -102,48 +102,39 @@ export default automation({
 		};
 
 		const jobTarget = Effect.fnUntraced(function* (id: Id<'projects'>) {
-			const row = (yield* ctx.query({
-				projects: { where: { id: { eq: id } }, fields: ['revision'], limit: 1 }
-			})).projects.rows[0];
+			const row = (yield* ctx.query.projects({ name: 'card', where: { id: { eq: id } }, limit: 1 }))
+				.rows[0];
 			return row === undefined ? [] : [{ id, revision: row.revision }];
 		});
 
 		const project = input.project;
 		const key = `hq:update-requirements:${project}`;
 		const job =
-			(yield* ctx.query({
-				projects: {
-					where: { id: { eq: project } },
-					fields: [
-						'name',
-						'overview',
-						'definitions',
-						'implementation_scope',
-						'data_migration',
-						'milestones',
-						'uat_tests',
-						'fees',
-						'decisions',
-						'manual_fields'
-					],
-					limit: 1
-				}
-			})).projects.rows[0] ?? null;
+			(yield* ctx.query.projects({
+				name: 'scope',
+				where: { id: { eq: project } },
+				limit: 1
+			})).rows[0] ?? null;
 		if (job == null) return;
-		const { activities, project_documents: documents } = yield* ctx.query({
-			activities: {
-				where: { project_id: { eq: project }, ...USEFUL },
-				fields: ['subject', 'detail', 'notes', 'attachments', 'occurred_at'],
-				order_by: { occurred_at: 'desc' },
-				limit: EVIDENCE_ACTIVITIES
+		const { activities, project_documents: documents } = yield* Effect.all(
+			{
+				activities: ctx.query.activities({
+					name: 'evidence',
+					where: { project_id: { eq: project }, ...USEFUL },
+					order_by: { occurred_at: 'desc' },
+					limit: EVIDENCE_ACTIVITIES,
+					omit: ['kind', 'classification', 'company']
+				}),
+				project_documents: ctx.query.project_documents({
+					name: 'evidence',
+					where: { project_id: { eq: project }, ...EVIDENCE },
+					order_by: { created_at: 'desc' },
+					limit: EVIDENCE_DOCUMENTS,
+					omit: ['company']
+				})
 			},
-			project_documents: {
-				where: { project_id: { eq: project }, ...EVIDENCE },
-				fields: ['title', 'markdown_body', 'attachment'],
-				order_by: { created_at: 'desc' },
-				limit: EVIDENCE_DOCUMENTS
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const keepOverview = (job.manual_fields ?? []).includes('overview');
 		const none = new Set<string>();
 		if (activities.rows.length === 0 && documents.rows.length === 0) {
@@ -161,8 +152,8 @@ export default automation({
 					(items ?? []).some((item) => item.origin === 'generated')
 				);
 			if (generated)
-				yield* ctx.act({
-					'projects.update': (yield* jobTarget(project)).map((target) => ({
+				yield* ctx.update.projects(
+					(yield* jobTarget(project)).map((target) => ({
 						target,
 						set: {
 							...(keepOverview ? {} : { overview: null }),
@@ -181,19 +172,18 @@ export default automation({
 							generation_error: null
 						}
 					}))
-				});
+				);
 			return;
 		}
 		const jobRecordings =
 			activities.rows.length === 0
 				? []
-				: (yield* ctx.query({
-						meeting_recordings: {
-							where: { meeting: { in: activities.rows.map((r) => r.id) } },
-							fields: ['meeting', 'segments'],
-							order_by: { created_at: 'asc' }
-						}
-					})).meeting_recordings.rows;
+				: (yield* ctx.query.meeting_recordings({
+						name: 'transcript',
+						where: { meeting: { in: activities.rows.map((r) => r.id) } },
+						order_by: { created_at: 'asc' },
+						omit: ['title', 'speakers']
+					})).rows;
 		const evidence = evidenceOf(activities.rows, jobRecordings, documents.rows);
 		// newest first, the person's own items ahead of the evidence: the ceiling cuts only the oldest evidence
 		const material = JSON.stringify({
@@ -228,20 +218,20 @@ export default automation({
 				})
 			);
 		if (Result.isFailure(answer)) {
-			yield* ctx.act({
-				'projects.update': (yield* jobTarget(project)).map((target) => ({
+			yield* ctx.update.projects(
+				(yield* jobTarget(project)).map((target) => ({
 					target,
 					set: { generation_error: failureText(`Extraction failed: ${answer.failure}.`) }
 				}))
-			});
+			);
 			const at = retryAt();
 			if (at !== null)
 				yield* ctx.schedule('update_requirements', { project, attempt: attempt + 1 }, { at, key });
 			return;
 		}
 		const extracted = answer.success;
-		yield* ctx.act({
-			'projects.update': (yield* jobTarget(project)).map((target) => ({
+		yield* ctx.update.projects(
+			(yield* jobTarget(project)).map((target) => ({
 				target,
 				set: {
 					...(keepOverview ? {} : { overview: extracted.overview.trim() || null }),
@@ -285,6 +275,6 @@ export default automation({
 					generation_error: null
 				}
 			}))
-		});
+		);
 	}
 });

@@ -33,12 +33,18 @@ export default model('source_payments', {
 		order: { kind: 'ref', to: 'orders', inverse: 'source_payments' }
 	},
 	// the payment ledger reads each payment's order (and its party) and invoice
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			order: { fields: 'all', ledger: { fields: ['name'] }, party: { fields: 'all' } },
 			invoice: { fields: 'all' }
-		}
+		},
+		// the money matched in a month, and when it or its order last changed: what a month's commission starts from
+		matched: {
+			fields: ['kind', 'invoice', 'settled_on', 'active', 'updated_at'],
+			order: { fields: ['direction', 'linked', 'updated_at'] }
+		},
+		row: { fields: 'all' }
 	},
 	constraints: {
 		natural_key: { unique: ['source', 'external_code'], import_key: true }

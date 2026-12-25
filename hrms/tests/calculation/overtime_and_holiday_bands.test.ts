@@ -17,7 +17,6 @@ import {
 	leaveCreate,
 	pack,
 	uuid,
-	storedQuery,
 	packTerms,
 	Company,
 	type Stage
@@ -44,7 +43,7 @@ const NOW = '2026-02-20T02:00:00.000Z';
 /** February's payslip lines of the one person, by code. */
 const lines = Effect.fnUntraced(function* (t: Stage) {
 	yield* run(t, '2026-02');
-	const payslip = (yield* storedQuery(t, { payslip: { limit: 1 } })).payslip.rows[0];
+	const payslip = (yield* t.stored_query.payslip({ name: 'row', limit: 1 })).rows[0];
 	const breakdown = Schema.decodeUnknownSync(PayslipBreakdown)(payslip?.breakdown);
 	return Object.fromEntries(breakdown.lines.map((line) => [line.code, line.amount]));
 });
@@ -129,7 +128,7 @@ describe('a holiday on the roster', () => {
 		return Effect.gen(function* () {
 			const t = yield* Company;
 			yield* run(t, '2026-02');
-			const { payslip } = yield* storedQuery(t, { payslip: { limit: 10 } });
+			const payslip = yield* t.stored_query.payslip({ name: 'row', limit: 10 });
 			const linesOf = (employment: string) =>
 				Object.fromEntries(
 					Schema.decodeUnknownSync(PayslipBreakdown)(
@@ -318,18 +317,16 @@ describe('full-month unpaid leave with a gazetted public holiday', () => {
 	const fullMonthNpl = (t: Stage) =>
 		t.as(t.admin).pipe(
 			Effect.flatMap((caller) =>
-				caller.act({
-					'leave_catalog_entry.create': [
-						leaveCreate({
-							employment_id: idOf('employment', uuid(6)),
-							catalog_code: 'NPL',
-							days: NOV_WORKDAYS_EX_PH.flatMap((date) => [
-								{ date, part: 'AM' as const },
-								{ date, part: 'PM' as const }
-							])
-						})
-					]
-				})
+				caller.create.leave_catalog_entry([
+					leaveCreate({
+						employment_id: idOf('employment', uuid(6)),
+						catalog_code: 'NPL',
+						days: NOV_WORKDAYS_EX_PH.flatMap((date) => [
+							{ date, part: 'AM' as const },
+							{ date, part: 'PM' as const }
+						])
+					})
+				])
 			)
 		);
 
@@ -341,7 +338,7 @@ describe('full-month unpaid leave with a gazetted public holiday', () => {
 				yield* fullMonthNpl(t);
 				yield* t.run_due();
 				yield* run(t, '2026-11');
-				const slip = (yield* storedQuery(t, { payslip: { limit: 1 } })).payslip.rows[0];
+				const slip = (yield* t.stored_query.payslip({ name: 'row', limit: 1 })).rows[0];
 				assert.ok(slip);
 				// 3000 / 30 = 100.00 for the single Deepavali PH; rest of month (29 days = 2900) deducted
 				assert.equal(decimalNumber(slip.gross_earnings), 100);
@@ -361,7 +358,7 @@ describe('full-month unpaid leave with a gazetted public holiday', () => {
 			Effect.gen(function* () {
 				const t = yield* Company;
 				yield* run(t, '2026-11');
-				const slip = (yield* storedQuery(t, { payslip: { limit: 1 } })).payslip.rows[0];
+				const slip = (yield* t.stored_query.payslip({ name: 'row', limit: 1 })).rows[0];
 				assert.ok(slip);
 				assert.equal(decimalNumber(slip.gross_earnings), 0);
 			}).pipe(
@@ -384,7 +381,7 @@ describe('full-month unpaid leave with a gazetted public holiday', () => {
 				yield* fullMonthNpl(t);
 				yield* t.run_due();
 				yield* run(t, '2026-11');
-				const slip = (yield* storedQuery(t, { payslip: { limit: 1 } })).payslip.rows[0];
+				const slip = (yield* t.stored_query.payslip({ name: 'row', limit: 1 })).rows[0];
 				assert.ok(slip);
 				assert.equal(decimalNumber(slip.gross_earnings), 0);
 			}).pipe(

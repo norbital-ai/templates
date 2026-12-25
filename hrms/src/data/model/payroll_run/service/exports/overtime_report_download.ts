@@ -3,7 +3,13 @@ import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { inForce } from '../../../../../lib/dated.js';
 import { dayIn, jsonObject } from '../../../../../lib/foundation.js';
-import { everyRow, idsOf, objectValue, type AnyReader } from '../../../../../lib/reads.js';
+import {
+	byStint,
+	idsOf,
+	objectValue,
+	queryRows,
+	type AnyReader
+} from '../../../../../lib/reads.js';
 import { termsChange } from '../../../employee_profile/service/person.js';
 import { employerOn } from '../../../entity/service/company.js';
 import { attended, contractsPaid, stretchOf } from '../../../roster_entry/service/attendance.js';
@@ -37,25 +43,22 @@ export const overtimeReportForRuns = Effect.fn('payroll.overtimeReportForRuns')(
 		payroll_run: runs,
 		payslip: slips,
 		jurisdiction: laws
-	} = yield* everyRow(read, {
-		payroll_run: {
-			where: { id: { in: [...ids] } },
-			fields: ['period', 'entity_id', 'pay_group_id', 'salary_coverage'],
-			limit: 1000,
-			entity_id: { fields: ['name', 'settings_code'] },
-			pay_group_id: { fields: ['name', 'payment_schedule'] }
-		},
-		payslip: {
-			where: { payroll_run_id: { in: [...ids] } },
-			fields: ['payroll_run_id', 'employee_id', 'employment_id', 'breakdown'],
-			limit: 100,
-			employment_id: {
-				fields: ['employee_number', 'employee_id'],
-				employee_id: { fields: ['name'] },
-				terms: { fields: ['effective_from', 'clears', 'job_title', 'department'] }
-			}
-		},
-		jurisdiction: { fields: ['code', 'currency'], limit: 1000 }
+	} = yield* queryRows({
+		payroll_run: (from) =>
+			read.payroll_run({
+				name: 'report',
+				where: { id: { in: [...ids] } },
+				limit: 1000,
+				...from
+			}),
+		payslip: (from) =>
+			read.payslip({
+				name: 'report',
+				where: { payroll_run_id: { in: [...ids] } },
+				limit: 100,
+				...from
+			}),
+		jurisdiction: (from) => read.jurisdiction({ name: 'default', limit: 1000, ...from })
 	});
 	if (runs.length !== new Set(ids).size)
 		return yield* Effect.fail(
@@ -93,45 +96,40 @@ export const overtimeReportForRuns = Effect.fn('payroll.overtimeReportForRuns')(
 	const companies = { in: idsOf('entity', entities) };
 	const who = { in: idsOf('employee_profile', employees) };
 	const theirs = { employment_id: { is: { employee_id: who } } };
-	const records = withStints(
-		yield* everyRow(read, {
-			entity: { where: { id: companies }, limit: 1000 },
-			entity_change: { where: { entity_id: companies }, limit: 10000 },
-			shift_definition: { where: { entity_id: companies }, limit: 10000 },
-			shift_pattern: { where: { entity_id: companies }, limit: 10000 },
-			holiday: {
+	const ofCompanies = { name: 'row', where: { entity_id: companies }, limit: 10000 } as const;
+	const held = yield* queryRows({
+		entity: (from) => read.entity({ name: 'row', where: { id: companies }, limit: 1000, ...from }),
+		entity_change: (from) => read.entity_change({ ...ofCompanies, ...from }),
+		shift_definition: (from) => read.shift_definition({ ...ofCompanies, ...from }),
+		shift_pattern: (from) => read.shift_pattern({ ...ofCompanies, ...from }),
+		holiday: (from) =>
+			read.holiday({
+				name: 'row',
 				where: { entity_id: companies, or: [{ date: days }, { replaces: days }] },
-				limit: 10000
-			},
-			employment: { where: { employee_id: who }, limit: 10000 },
-			contract_terms: { where: theirs, limit: 10000 },
-			employee_profile: {
-				where: { id: who },
-				fields: ['id'],
 				limit: 10000,
-				employment: {
-					fields: ['id', 'employee_id', 'effective_range', 'entity_id', 'service_started_on'],
-					limit: 10000,
-					entity_id: { fields: ['settings_code'] }
-				}
-			},
-			// a run reads what is approved
-			roster_entry: {
+				...from
+			}),
+		employment: (from) =>
+			read.employment({ name: 'row', where: { employee_id: who }, limit: 10000, ...from }),
+		contract_terms: (from) =>
+			read.contract_terms({ name: 'payroll', where: theirs, limit: 10000, ...from }),
+		employee_profile: (from) =>
+			read.employee_profile({ name: 'payroll', where: { id: who }, limit: 10000, ...from }),
+		// a run reads what is approved
+		roster_entry: (from) =>
+			read.roster_entry({
 				as_of: 'approved',
+				name: 'payroll',
 				where: { ...theirs, work_date: days },
-				fields: [
-					'id',
-					'employment_id',
-					'work_date',
-					'shift_definition_id',
-					'actual_worked_intervals',
-					'planned_overtime_intervals',
-					'overtime_as_time_off'
-				],
-				limit: 10000
-			}
-		})
-	);
+				limit: 10000,
+				...from
+			})
+	});
+	const records = withStints({
+		...held,
+		contract_terms: held.contract_terms.map(byStint),
+		roster_entry: held.roster_entry.map(byStint)
+	});
 
 	const lawOf = new Map(laws.map((row) => [row.code, row]));
 	const byRun = Map.groupBy(paid, ({ slip }) => slip.payroll_run_id);

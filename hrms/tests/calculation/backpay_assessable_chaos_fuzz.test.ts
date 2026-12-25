@@ -16,12 +16,11 @@ import {
 	leaveCreate,
 	pack,
 	packTerms,
-	storedQuery,
-	storedReader,
 	syncAll,
 	uuid,
 	wholeDays,
-	workspace
+	workspace,
+	storedReader
 } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
@@ -75,7 +74,7 @@ const createRosterWindow = (
 		});
 	}
 	return t.as(t.admin).pipe(
-		Effect.andThen((caller) => caller.act({ 'roster_entry.create': rows })),
+		Effect.andThen((caller) => caller.create.roster_entry(rows)),
 		Effect.andThen(t.run_due())
 	);
 };
@@ -96,15 +95,13 @@ describe('back pay, the deduction cap and an exit recorded late', () => {
 				const admin = yield* t.as(t.admin);
 
 				// March: pre-approved 23-24 Mar NPL (2d @ 3000/31)
-				yield* admin.act({
-					'leave_catalog_entry.create': [
-						leaveCreate({
-							employment_id: EMPLOYMENT,
-							catalog_code: 'NPL',
-							days: wholeDays('2026-03-23', '2026-03-24')
-						})
-					]
-				});
+				yield* admin.create.leave_catalog_entry([
+					leaveCreate({
+						employment_id: EMPLOYMENT,
+						catalog_code: 'NPL',
+						days: wholeDays('2026-03-23', '2026-03-24')
+					})
+				]);
 				yield* t.run_due();
 				yield* createRosterWindow(t, '2026-02-21', '2026-03-20');
 				yield* pay(t, '2026-03');
@@ -118,16 +115,14 @@ describe('back pay, the deduction cap and an exit recorded late', () => {
 				yield* pay(t, '2026-04');
 
 				// 1 May: raise 3000 -> 3600 effective 2026-03-01, signed 2026-05-01 (back-pay of May!)
-				yield* admin.act({
-					'contract_terms.create': [
-						{
-							employment_id: EMPLOYMENT,
-							effective_from: PlainDate.make('2026-03-01'),
-							signed_on: PlainDate.make('2026-05-01'),
-							rate: { unit: 'MONTHLY', amount: 3600 }
-						}
-					]
-				});
+				yield* admin.create.contract_terms([
+					{
+						employment_id: EMPLOYMENT,
+						effective_from: PlainDate.make('2026-03-01'),
+						signed_on: PlainDate.make('2026-05-01'),
+						rate: { unit: 'MONTHLY', amount: 3600 }
+					}
+				]);
 				yield* t.run_due();
 
 				// a May draft, deleted and made again, comes to the same
@@ -149,15 +144,13 @@ describe('back pay, the deduction cap and an exit recorded late', () => {
 				assert.ok(mayPaid.net > 0);
 
 				// a medical certificate for 10 Apr after May is closed: June gives the day back at the raised 3600 / 30 = 120
-				yield* admin.act({
-					'leave_catalog_entry.create': [
-						leaveCreate({
-							employment_id: EMPLOYMENT,
-							catalog_code: 'MEDICAL_LEAVE',
-							days: wholeDays('2026-04-10')
-						})
-					]
-				});
+				yield* admin.create.leave_catalog_entry([
+					leaveCreate({
+						employment_id: EMPLOYMENT,
+						catalog_code: 'MEDICAL_LEAVE',
+						days: wholeDays('2026-04-10')
+					})
+				]);
 				yield* t.run_due();
 
 				yield* createRosterWindow(t, '2026-05-21', '2026-06-20');
@@ -186,27 +179,24 @@ describe('back pay, the deduction cap and an exit recorded late', () => {
 				const admin = yield* t.as(t.admin);
 
 				// April: RM5,000 bonus paid in error
-				yield* admin.act({
-					'adhoc_catalog_entry.create': [
-						{
-							employment_id: EMPLOYMENT,
-							catalog_code: 'BONUS',
-							description: 'Overpaid bonus',
-							quantity: '5000',
-							incurred_on: PlainDate.make('2026-04-10')
-						}
-					]
-				});
+				yield* admin.create.adhoc_catalog_entry([
+					{
+						employment_id: EMPLOYMENT,
+						catalog_code: 'BONUS',
+						description: 'Overpaid bonus',
+						quantity: '5000',
+						incurred_on: PlainDate.make('2026-04-10')
+					}
+				]);
 				yield* t.run_due();
 				yield* pay(t, '2026-04');
 
 				// the RM5,000 bonus deleted after April is closed: more than May's RM3,000 salary
 				const bonus = must(
-					(yield* storedQuery(t, { adhoc_catalog_entry: { limit: 5 } })).adhoc_catalog_entry
-						.rows[0],
+					(yield* t.stored_query.adhoc_catalog_entry({ name: 'row', limit: 5 })).rows[0],
 					'bonus'
 				);
-				yield* admin.act({ 'adhoc_catalog_entry.delete': [{ target: bonus }] });
+				yield* admin.delete.adhoc_catalog_entry([{ target: bonus }]);
 				yield* t.run_due();
 
 				// taking the RM5,000 back in May is past its 50% deduction cap: May's run cannot be closed, and HR
@@ -215,8 +205,10 @@ describe('back pay, the deduction cap and an exit recorded late', () => {
 					String(yield* Effect.flip(pay(t, '2026-05'))),
 					/monthly deduction cap exceeded/
 				);
-				const { payroll_run } = yield* storedQuery(t, {
-					payroll_run: { where: { period: { eq: '2026-05' } }, limit: 5 }
+				const payroll_run = yield* t.stored_query.payroll_run({
+					name: 'row',
+					where: { period: { eq: '2026-05' } },
+					limit: 5
 				});
 				assert.deepEqual(
 					payroll_run.rows.map((row) => row.state),
@@ -234,15 +226,13 @@ describe('back pay, the deduction cap and an exit recorded late', () => {
 				const admin = yield* t.as(t.admin);
 
 				// NPL on 22-24 Apr on record: April deducts three days (2700)
-				yield* admin.act({
-					'leave_catalog_entry.create': [
-						leaveCreate({
-							employment_id: EMPLOYMENT,
-							catalog_code: 'NPL',
-							days: wholeDays('2026-04-22', '2026-04-23', '2026-04-24')
-						})
-					]
-				});
+				yield* admin.create.leave_catalog_entry([
+					leaveCreate({
+						employment_id: EMPLOYMENT,
+						catalog_code: 'NPL',
+						days: wholeDays('2026-04-22', '2026-04-23', '2026-04-24')
+					})
+				]);
 				yield* t.run_due();
 				yield* pay(t, '2026-04');
 				assert.equal(
@@ -253,32 +243,29 @@ describe('back pay, the deduction cap and an exit recorded late', () => {
 
 				// Delete the post-exit NPL (cannot sit outside employment) and record retroactive exit on 2026-04-15
 				const lv = must(
-					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
-						.rows[0],
+					(yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 5 })).rows[0],
 					'leave'
 				);
-				yield* admin.act({ 'leave_catalog_entry.delete': [{ target: lv }] });
-				const stint = yield* current(t, 'employment', EMPLOYMENT);
-				yield* admin.act({
-					'employment.update': [
-						{
-							target: stint,
-							set: {
-								effective_range: {
-									from: PlainDate.make('2025-01-01'),
-									to: PlainDate.make('2026-04-15')
-								},
-								ending: {
-									kind: 'exit',
-									ground: 'RESIGNATION',
-									encash_leave: false,
-									final_pay_due_on: PlainDate.make('2026-04-15'),
-									reason: 'Resigned mid-month'
-								}
+				yield* admin.delete.leave_catalog_entry([{ target: lv }]);
+				const stint = yield* current(t.stored_query.employment, EMPLOYMENT);
+				yield* admin.update.employment([
+					{
+						target: stint,
+						set: {
+							effective_range: {
+								from: PlainDate.make('2025-01-01'),
+								to: PlainDate.make('2026-04-15')
+							},
+							ending: {
+								kind: 'exit',
+								ground: 'RESIGNATION',
+								encash_leave: false,
+								final_pay_due_on: PlainDate.make('2026-04-15'),
+								reason: 'Resigned mid-month'
 							}
 						}
-					]
-				});
+					}
+				]);
 				yield* t.run_due();
 
 				// April pays 15 days of 30: 1,500 of the basic comes back, and the 300 its NPL took is returned

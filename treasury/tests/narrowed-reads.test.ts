@@ -7,7 +7,7 @@ import {
 	it,
 	runAutomation
 } from '@norbital-ai/fuselage-cli/test';
-import { attentionRead } from '../src/lib/attention.js';
+import { needsAttention } from '../src/lib/attention.js';
 import { rateDates, ratesRead, usdPerUnit } from '../src/lib/treasury.js';
 
 /**
@@ -42,7 +42,7 @@ it.layer(
 			const reader = yield* t.as(colleague);
 			const treasury = yield* t.as(t.member(['treasury'], { teams: ['treasury'] }));
 			const order = first(
-				(yield* owner.act({ 'purchase_order.create': [{ po_number: 'PO-OWN-1' }] })).records
+				(yield* owner.create.purchase_order([{ po_number: 'PO-OWN-1' }])).records
 			);
 			const po = Schema.decodeUnknownSync(id_of('purchase_order'))(order.id);
 			const read = (who: typeof owner) =>
@@ -82,24 +82,22 @@ it.layer(
 				error: { code: 'refused' }
 			});
 			// an invoice makes the order Accounts': its purchaser's reading is refused, Treasury's still runs
-			yield* admin.act({
-				'purchase_order.update': [
-					{
-						target: { id: po, revision: order.revision },
-						set: {
-							invoices: {
-								create: [
-									{
-										invoice_number: 'INV-OWN-1',
-										invoice_date: PlainDate.make('2026-03-02'),
-										amount: '10'
-									}
-								]
-							}
+			yield* admin.update.purchase_order([
+				{
+					target: { id: po, revision: order.revision },
+					set: {
+						invoices: {
+							create: [
+								{
+									invoice_number: 'INV-OWN-1',
+									invoice_date: PlainDate.make('2026-03-02'),
+									amount: '10'
+								}
+							]
 						}
 					}
-				]
-			});
+				}
+			]);
 			expect(yield* read(owner)).toMatchObject({ state: 'failed', error: { code: 'refused' } });
 			expect(yield* read(treasury)).toMatchObject({ state: 'succeeded' });
 			// a reading nobody started is not asked whose order it is: a filed PO document queues one, and it gets as far as
@@ -110,9 +108,7 @@ it.layer(
 				bytes: new Uint8Array([1])
 			});
 			if (file.kind !== 'committed') throw new Error(file.kind);
-			yield* owner.act({
-				'po_document.create': [{ po, kind: 'purchase_order', file: file.output }]
-			});
+			yield* owner.create.po_document([{ po, kind: 'purchase_order', file: file.output }]);
 			expect((yield* Effect.flip(t.run_due())).runs).toMatchObject([
 				{ automation: 'purchase_order_read', error: 'the host provides no ingest' }
 			]);
@@ -123,28 +119,24 @@ it.layer(
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
-			yield* admin.act({
-				'fx_rate.create': [
-					{ currency: 'SGD', rate_date: PlainDate.make('2026-01-30'), usd_per_unit: '0.70' },
-					{ currency: 'SGD', rate_date: PlainDate.make('2026-02-27'), usd_per_unit: '0.75' },
-					{ currency: 'SGD', rate_date: PlainDate.make('2026-03-02'), usd_per_unit: '0.80' },
-					{ currency: 'EUR', rate_date: PlainDate.make('2026-01-15'), usd_per_unit: '1.10' },
-					{ currency: 'JPY', rate_date: PlainDate.make('2026-03-03'), usd_per_unit: '0.0067' }
-				]
-			});
+			yield* admin.create.fx_rate([
+				{ currency: 'SGD', rate_date: PlainDate.make('2026-01-30'), usd_per_unit: '0.70' },
+				{ currency: 'SGD', rate_date: PlainDate.make('2026-02-27'), usd_per_unit: '0.75' },
+				{ currency: 'SGD', rate_date: PlainDate.make('2026-03-02'), usd_per_unit: '0.80' },
+				{ currency: 'EUR', rate_date: PlainDate.make('2026-01-15'), usd_per_unit: '1.10' },
+				{ currency: 'JPY', rate_date: PlainDate.make('2026-03-03'), usd_per_unit: '0.0067' }
+			]);
 			const day = PlainDate.make('2026-02-28');
-			const Latest = Schema.Struct({
-				fx_rate: rows(
-					Schema.Struct({
-						key: Schema.Struct({ currency: Schema.String }),
-						count: Schema.Number,
-						max: Schema.Struct({ rate_date: Schema.String })
-					})
-				)
-			});
+			const Latest = rows(
+				Schema.Struct({
+					key: Schema.Struct({ currency: Schema.String }),
+					count: Schema.Number,
+					max: Schema.Struct({ rate_date: Schema.String })
+				})
+			);
 			const found = Schema.decodeUnknownSync(Latest)(
-				yield* admin.query({ fx_rate: rateDates(day) })
-			).fx_rate.rows.flatMap((r) =>
+				yield* admin.query.fx_rate({ name: 'rates', ...rateDates(day) })
+			).rows.flatMap((r) =>
 				isCurrency(r.key.currency)
 					? [
 							{
@@ -155,21 +147,19 @@ it.layer(
 						]
 					: []
 			);
-			const Rates = Schema.Struct({
-				fx_rate: rows(
-					Schema.Struct({
-						currency: Schema.String,
-						rate_date: Schema.String,
-						usd_per_unit: Schema.String
-					})
-				)
-			});
+			const Rates = rows(
+				Schema.Struct({
+					currency: Schema.String,
+					rate_date: Schema.String,
+					usd_per_unit: Schema.String
+				})
+			);
 			const ratesOf = (read: ReturnType<typeof ratesRead>) =>
 				read === null
 					? Effect.succeed([])
-					: admin
-							.query({ fx_rate: read })
-							.pipe(Effect.map((answer) => Schema.decodeUnknownSync(Rates)(answer).fx_rate.rows));
+					: admin.query
+							.fx_rate({ name: 'rates', ...read })
+							.pipe(Effect.map((answer) => Schema.decodeUnknownSync(Rates)(answer).rows));
 			const rates = yield* ratesOf(ratesRead(found));
 			expect(rates.map((r) => `${r.currency} ${r.rate_date}`).sort()).toEqual([
 				'EUR 2026-01-15',
@@ -191,40 +181,34 @@ it.layer(
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
 			const treasury = yield* t.as(t.member(['treasury']));
-			yield* admin.act({
-				'purchase_order.create': [
-					{ po_number: 'PO-LC-OPEN', lc_requested: true },
-					{ po_number: 'PO-UNFINANCED' }
-				]
-			});
+			yield* admin.create.purchase_order([
+				{ po_number: 'PO-LC-OPEN', lc_requested: true },
+				{ po_number: 'PO-UNFINANCED' }
+			]);
 			// an earmark pays this one and no LC was asked for: nothing to do
 			const covered = first(
-				(yield* admin.act({ 'purchase_order.create': [{ po_number: 'PO-COVERED' }] })).records
+				(yield* admin.create.purchase_order([{ po_number: 'PO-COVERED' }])).records
 			);
 			const line = first(
-				(yield* admin.act({ 'drawdown.create': [{ status: 'earmarked', amount: '100.00' }] }))
-					.records
+				(yield* admin.create.drawdown([{ status: 'earmarked', amount: '100.00' }])).records
 			);
-			yield* admin.act({
-				'po_financing.create': [
-					{
-						purchase_order: Schema.decodeUnknownSync(id_of('purchase_order'))(covered.id),
-						drawdown: Schema.decodeUnknownSync(id_of('drawdown'))(line.id)
-					}
-				]
-			});
-			const read = yield* treasury.query({
-				purchase_order: attentionRead(PlainDate.make('2026-03-10')).purchase_order
+			yield* admin.create.po_financing([
+				{
+					purchase_order: Schema.decodeUnknownSync(id_of('purchase_order'))(covered.id),
+					drawdown: Schema.decodeUnknownSync(id_of('drawdown'))(line.id)
+				}
+			]);
+			const read = yield* treasury.query.purchase_order({
+				name: 'attention',
+				...needsAttention(PlainDate.make('2026-03-10')).purchase_order
 			});
 			// the orders this test raised (others in the workspace keep their own attention)
 			const mine = ['PO-LC-OPEN', 'PO-UNFINANCED', 'PO-COVERED'];
 			expect(
-				Schema.decodeUnknownSync(
-					Schema.Struct({
-						purchase_order: rows(Schema.Struct({ po_number: Schema.NullOr(Schema.String) }))
-					})
-				)(read)
-					.purchase_order.rows.flatMap((po) =>
+				Schema.decodeUnknownSync(rows(Schema.Struct({ po_number: Schema.NullOr(Schema.String) })))(
+					read
+				)
+					.rows.flatMap((po) =>
 						po.po_number !== null && mine.includes(po.po_number) ? [po.po_number] : []
 					)
 					.sort()

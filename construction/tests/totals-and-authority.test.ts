@@ -27,65 +27,55 @@ it.effect(
 			const delivery = yield* t.as(t.member(['construction_read', 'construction_delivery']));
 			const qs = yield* t.as(t.member(['construction_read', 'construction_commercial']));
 
-			const createdProject = yield* delivery.act({
-				'projects.create': [
-					{
-						project_name: 'Synthetic Depot',
-						project_number: 'SDP-200',
-						project_role: 'main_contractor',
-						currency: 'SGD'
-					}
-				]
-			});
+			const createdProject = yield* delivery.create.projects([
+				{
+					project_name: 'Synthetic Depot',
+					project_number: 'SDP-200',
+					project_role: 'main_contractor',
+					currency: 'SGD'
+				}
+			]);
 			const project = committed(createdProject).of('projects').id;
 
 			// 2,000 imported activities with their own codes, then one allocated-style code after them
-			const imported = yield* delivery.act({
-				'tasks.create': Array.from({ length: 2000 }, (_, i) => ({
+			const imported = yield* delivery.create.tasks(
+				Array.from({ length: 2000 }, (_, i) => ({
 					project_id: project,
 					task_code: `P6-${String(i + 1).padStart(4, '0')}`,
 					title: `Synthetic activity ${i + 1}`
 				}))
-			});
+			);
 			expect(imported.kind).toBe('committed');
-			const allocatedEarlier = yield* delivery.act({
-				'tasks.create': [
-					{ project_id: project, task_code: 'T-001', title: 'Finished survey', progress_pct: '100' }
-				]
-			});
+			const allocatedEarlier = yield* delivery.create.tasks([
+				{ project_id: project, task_code: 'T-001', title: 'Finished survey', progress_pct: '100' }
+			]);
 			expect(allocatedEarlier.kind).toBe('committed');
 
 			// a task made without a code draws the next one, never one a task past the first 2,000 holds
-			const codeless = yield* delivery.act({
-				'tasks.create': [{ project_id: project, title: 'Hoarding repair' }]
-			});
-			const drawn = (yield* delivery.query({
-				tasks: {
-					where: { id: { eq: committed(codeless).of('tasks').id } },
-					fields: ['task_code'],
-					limit: 1
-				}
-			})).tasks.rows[0];
+			const codeless = yield* delivery.create.tasks([
+				{ project_id: project, title: 'Hoarding repair' }
+			]);
+			const drawn = (yield* delivery.query.tasks({
+				name: 'row',
+				where: { id: { eq: committed(codeless).of('tasks').id } },
+				limit: 1
+			})).rows[0];
 			expect(drawn?.['task_code']).toBe('T-002');
 
 			// the claim values progress over all 2,002 tasks: 100 / 2,002 % of 2,000,000 = 999.00
-			const clientContract = yield* qs.act({
-				'contracts.create': [
-					{
-						project_id: project,
-						title: 'Synthetic client contract',
-						direction: 'upstream',
-						contract_type: 'main_contract',
-						currency: 'SGD',
-						contract_value: '2000000.00'
-					}
-				]
-			});
-			const activated = yield* qs.act({
-				'contracts.update': [
-					{ target: committed(clientContract).of('contracts'), set: { status: 'active' } }
-				]
-			});
+			const clientContract = yield* qs.create.contracts([
+				{
+					project_id: project,
+					title: 'Synthetic client contract',
+					direction: 'upstream',
+					contract_type: 'main_contract',
+					currency: 'SGD',
+					contract_value: '2000000.00'
+				}
+			]);
+			const activated = yield* qs.update.contracts([
+				{ target: committed(clientContract).of('contracts'), set: { status: 'active' } }
+			]);
 			expect(activated.kind).toBe('committed');
 			const claim = yield* qs.run(
 				'generate_payment_claim',
@@ -95,21 +85,19 @@ it.effect(
 			expect(claim.gross_work_done).toBe('999.00');
 
 			// a PO's 501st delivery is matched against all 500 before it, not a 500-row page of them
-			const po = yield* qs.act({
-				'commercial_documents.create': [
-					{
-						project_id: project,
-						doc_type: 'purchase_order',
-						direction: 'outflow',
-						currency: 'SGD',
-						tax_rate: '0',
-						subtotal: '50000.00'
-					}
-				]
-			});
+			const po = yield* qs.create.commercial_documents([
+				{
+					project_id: project,
+					doc_type: 'purchase_order',
+					direction: 'outflow',
+					currency: 'SGD',
+					tax_rate: '0',
+					subtotal: '50000.00'
+				}
+			]);
 			const poId = committed(po).of('commercial_documents').id;
-			const deliveries = yield* qs.act({
-				'commercial_documents.create': Array.from({ length: 500 }, () => ({
+			const deliveries = yield* qs.create.commercial_documents(
+				Array.from({ length: 500 }, () => ({
 					project_id: project,
 					doc_type: 'delivery_order' as const,
 					direction: 'outflow' as const,
@@ -118,28 +106,24 @@ it.effect(
 					tax_rate: '0',
 					subtotal: '100.00'
 				}))
-			});
+			);
 			expect(deliveries.kind).toBe('committed');
-			const overDelivered = yield* qs.act({
-				'commercial_documents.create': [
-					{
-						project_id: project,
-						doc_type: 'delivery_order',
-						direction: 'outflow',
-						parent_document_id: poId,
-						currency: 'SGD',
-						tax_rate: '0',
-						subtotal: '100.00'
-					}
-				]
-			});
-			const matched = (yield* qs.query({
-				commercial_documents: {
-					where: { id: { eq: committed(overDelivered).of('commercial_documents').id } },
-					fields: ['match_status'],
-					limit: 1
+			const overDelivered = yield* qs.create.commercial_documents([
+				{
+					project_id: project,
+					doc_type: 'delivery_order',
+					direction: 'outflow',
+					parent_document_id: poId,
+					currency: 'SGD',
+					tax_rate: '0',
+					subtotal: '100.00'
 				}
-			})).commercial_documents.rows[0];
+			]);
+			const matched = (yield* qs.query.commercial_documents({
+				name: 'default',
+				where: { id: { eq: committed(overDelivered).of('commercial_documents').id } },
+				limit: 1
+			})).rows[0];
 			expect(matched?.['match_status']).toBe('variance');
 		})
 );
@@ -161,16 +145,14 @@ it.effect('only a holder of estimating authority starts the BIM analysis’s pri
 		);
 		const delivery = yield* t.as(site);
 		const qs = yield* t.as(estimator);
-		const createdProject = yield* delivery.act({
-			'projects.create': [
-				{
-					project_name: 'Synthetic Annex',
-					project_number: 'SAX-300',
-					project_role: 'main_contractor',
-					currency: 'SGD'
-				}
-			]
-		});
+		const createdProject = yield* delivery.create.projects([
+			{
+				project_name: 'Synthetic Annex',
+				project_number: 'SAX-300',
+				project_role: 'main_contractor',
+				currency: 'SGD'
+			}
+		]);
 		const project = committed(createdProject).of('projects').id;
 
 		// delivery's grant forbids writing estimates: its start of a pricing phase is refused before anything runs
@@ -241,11 +223,9 @@ it.effect('only a holder of estimating authority starts the BIM analysis’s pri
 			bytes: new TextEncoder().encode('{"schema":"IFC4","archetypes":')
 		});
 		if (takeoff.kind !== 'committed') throw new Error('Takeoff upload failed');
-		yield* delivery.act({
-			'projects.update': [
-				{ target: yield* t.target('projects', project), set: { bim_takeoff: takeoff.output } }
-			]
-		});
+		yield* delivery.update.projects([
+			{ target: yield* t.target('projects', project), set: { bim_takeoff: takeoff.output } }
+		]);
 		expect((yield* Effect.flip(t.run_due())).runs).toMatchObject([
 			{
 				automation: 'analyze_bim_file',
@@ -262,22 +242,18 @@ it.effect(
 			const t = yield* acquireWorkspace({ root, now: '2026-06-15T06:00:00.000Z' });
 			const delivery = yield* t.as(t.member(['construction_read', 'construction_delivery']));
 			const qs = yield* t.as(t.member(['construction_read', 'construction_commercial']));
-			const createdProject = yield* delivery.act({
-				'projects.create': [
-					{
-						project_name: 'Synthetic Pavilion',
-						project_number: 'SPV-400',
-						project_role: 'main_contractor',
-						currency: 'SGD'
-					}
-				]
-			});
+			const createdProject = yield* delivery.create.projects([
+				{
+					project_name: 'Synthetic Pavilion',
+					project_number: 'SPV-400',
+					project_role: 'main_contractor',
+					currency: 'SGD'
+				}
+			]);
 			const projectRef = committed(createdProject).of('projects');
-			const estimate = yield* qs.act({
-				'cost_estimates.create': [
-					{ project_id: projectRef.id, title: 'Synthetic estimate', currency: 'SGD' }
-				]
-			});
+			const estimate = yield* qs.create.cost_estimates([
+				{ project_id: projectRef.id, title: 'Synthetic estimate', currency: 'SGD' }
+			]);
 			const estimateRef = committed(estimate).of('cost_estimates');
 
 			const ifc = yield* delivery.upload('projects.bim_file', {
@@ -286,9 +262,9 @@ it.effect(
 				bytes: new TextEncoder().encode('ISO-10303-21;\nEND-ISO-10303-21;\n')
 			});
 			if (ifc.kind !== 'committed') throw new Error('IFC upload failed');
-			const swapped = yield* delivery.act({
-				'projects.update': [{ target: projectRef, set: { bim_file: ifc.output } }]
-			});
+			const swapped = yield* delivery.update.projects([
+				{ target: projectRef, set: { bim_file: ifc.output } }
+			]);
 			expect(swapped.kind).toBe('committed');
 
 			// the host dies as the voiding effect ends, before its end is recorded; past its lease it runs again from the start
@@ -303,27 +279,23 @@ it.effect(
 			yield* t.crash(effectRun);
 			t.clock.advance('31min');
 			const estimateNow = Effect.fnUntraced(function* () {
-				return (yield* qs.query({
-					cost_estimates: {
-						where: { id: { eq: estimateRef.id } },
-						fields: ['revision', 'status'],
-						limit: 1
-					}
-				})).cost_estimates.rows[0];
+				return (yield* qs.query.cost_estimates({
+					name: 'row',
+					where: { id: { eq: estimateRef.id } },
+					limit: 1
+				})).rows[0];
 			});
 			expect(yield* estimateNow()).toMatchObject({
 				status: 'void',
 				revision: estimateRef.revision + 1
 			});
 			// meanwhile the new model is priced
-			const repriced = yield* qs.act({
-				'cost_estimates.update': [
-					{
-						target: { id: estimateRef.id, revision: estimateRef.revision + 1 },
-						set: { status: 'draft', analyzed_at: Instant.unsafe(t.clock.now()) }
-					}
-				]
-			});
+			const repriced = yield* qs.update.cost_estimates([
+				{
+					target: { id: estimateRef.id, revision: estimateRef.revision + 1 },
+					set: { status: 'draft', analyzed_at: Instant.unsafe(t.clock.now()) }
+				}
+			]);
 			expect(repriced.kind).toBe('committed');
 			yield* t.run_due();
 			const [rerun] = yield* t.db.rows(Schema.Struct({ state: Schema.String }), {

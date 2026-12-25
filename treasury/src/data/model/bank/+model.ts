@@ -36,7 +36,7 @@ export default model('bank', {
 	constraints: {
 		bank_code: { unique: ['code'], import_key: true }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			facilities: { fields: ['name', 'currency', 'limit', 'status', 'max_tenor_days'] },
@@ -45,7 +45,10 @@ export default model('bank', {
 				fields: ['facility', 'title', 'offer_date', 'next_review_date', 'document', 'notes']
 			},
 			documents: { fields: ['doc_type', 'advice_reference', 'advice_date', 'read_status'] }
-		}
+		},
+		row: { fields: 'all' },
+		/** The banks a reader names a document's issuer from. */
+		codes: { fields: ['code', 'name'] }
 	},
 	create: {
 		fields: 'all',

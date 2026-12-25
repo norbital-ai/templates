@@ -1,8 +1,7 @@
+import { Effect } from 'effect';
 import { sync } from '@norbital-ai/fuselage';
 import { monthEnd, monthStart } from '../../../../lib/calculations.js';
 import {
-	FACILITY_FIELDS,
-	MONTH_END_LINE_FIELDS,
 	monthEndFrom,
 	monthEndExportRow,
 	monthEndLines,
@@ -41,52 +40,30 @@ export default sync('month_end_line', 'sheet', {
 	},
 	write: function* ({ context }, ctx) {
 		const month = monthStart(context.month);
-		const { month_end } = yield* ctx.query({
-			month_end: {
-				where: { month: { eq: month }, source: { eq: 'portal' }, is_locked: { eq: true } },
-				fields: ['month'],
-				lines: {
-					fields: [
-						'bank_code',
-						'product',
-						'reference',
-						'supplier',
-						'currency',
-						'amount',
-						'fx_rate_to_usd',
-						'amount_usd',
-						'interest_rate_pct',
-						'day_count_basis',
-						'start_date',
-						'due_date',
-						'tenor_days',
-						'accrued_days',
-						'accrued_interest',
-						'interest_to_maturity',
-						'charges'
-					]
-				},
-				limit: 1
-			}
+		const month_end = yield* ctx.query.month_end({
+			name: 'default',
+			where: { month: { eq: month }, source: { eq: 'portal' }, is_locked: { eq: true } },
+			limit: 1
 		});
 		const locked = month_end.rows[0];
 		if (locked !== undefined) return locked.lines.map(monthEndExportRow);
-		const { drawdown, facility, fx_rate } = yield* ctx.query({
-			drawdown: {
-				where: monthEndLines(month),
-				fields: [...MONTH_END_LINE_FIELDS],
-				supplier: { fields: ['name'] },
-				charges: { fields: ['amount', 'fx_rate_to_usd', 'stage'] }
+		const { drawdown, facility, fx_rate } = yield* Effect.all(
+			{
+				drawdown: ctx.query.drawdown({
+					name: 'month_end',
+					where: monthEndLines(month)
+				}),
+				facility: ctx.query.facility({ name: 'terms' }),
+				fx_rate: ctx.query.fx_rate({ name: 'rates', ...rateDates(monthEnd(month)) })
 			},
-			facility: { fields: [...FACILITY_FIELDS], bank: { fields: ['code'] } },
-			fx_rate: rateDates(monthEnd(month))
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const rates = ratesRead(fx_rate.rows);
 		return monthEndFrom(
 			month,
 			drawdown.rows,
 			facility.rows,
-			rates === null ? [] : (yield* ctx.query({ fx_rate: rates })).fx_rate.rows
+			rates === null ? [] : (yield* ctx.query.fx_rate({ name: 'rates', ...rates })).rows
 		).lines.map(monthEndExportRow);
 	}
 });

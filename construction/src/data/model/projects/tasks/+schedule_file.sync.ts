@@ -118,22 +118,11 @@ export default sync('tasks', 'schedule_file', {
 		return { rows, findings };
 	},
 	write: function* ({ context }, ctx) {
-		const { tasks } = yield* ctx.query({
-			tasks: {
-				where: { project_id: { eq: context.project_id } },
-				fields: [
-					'task_code',
-					'wbs_path',
-					'title',
-					'is_milestone',
-					'schedule_range',
-					'progress_pct',
-					'trade_specialty',
-					'external_id'
-				],
-				order_by: { task_code: 'asc' },
-				limit: 10000
-			}
+		const tasks = yield* ctx.query.tasks({
+			name: 'schedule',
+			where: { project_id: { eq: context.project_id } },
+			order_by: { task_code: 'asc' },
+			limit: 10000
 		});
 		return tasks.rows.map((t) => ({
 			task_code: t.task_code,

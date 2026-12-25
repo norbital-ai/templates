@@ -1,5 +1,5 @@
 import { Effect } from 'effect';
-import { sync } from '@norbital-ai/fuselage';
+import { sync, type Row } from '@norbital-ai/fuselage';
 import { codeNamed, refuseRepeats, sheetStints, stintOn } from '../../../lib/workbook_rows.js';
 import {
 	changedDays,
@@ -14,6 +14,14 @@ import {
  * the day's signed consent. An import sets what a row states and leaves the day's clocks alone; Export writes the days
  * the board's period holds.
  */
+type PlannedDay = Pick<
+	Row<'roster_entry'>,
+	'work_date' | 'planned_overtime_intervals' | 'overtime_as_time_off'
+> & {
+	readonly consent?: Row<'roster_entry'>['consent'];
+	readonly employment_id: Pick<Row<'employment'>, 'employee_number'> | null;
+	readonly shift_definition_id: Pick<Row<'shift_definition'>, 'code'> | null;
+};
 export default sync('roster_entry', 'plan', {
 	with: 'file',
 	schema: {
@@ -29,18 +37,14 @@ export default sync('roster_entry', 'plan', {
 	},
 	context: ROSTER_CONTEXT,
 	read: function* ({ records, context }, ctx) {
-		const narrow = context.schedule === true;
-		const [stints, zone, { shift_definition }] = yield* Effect.all(
+		const [stints, zone, shift_definition] = yield* Effect.all(
 			[
-				sheetStints(ctx, context.entity_id, records, narrow),
+				sheetStints(ctx, context.entity_id, records),
 				rosterZone(ctx, context),
-				ctx.query({
-					shift_definition: {
-						...(narrow ? { output: 'kiosk' as const } : {}),
-						where: { entity_id: { eq: context.entity_id } },
-						fields: ['code', 'effective_range', 'variant'],
-						limit: 10000
-					}
+				ctx.query.shift_definition({
+					name: 'kiosk',
+					where: { entity_id: { eq: context.entity_id } },
+					limit: 10000
 				})
 			],
 			{ concurrency: 'unbounded' }
@@ -118,56 +122,57 @@ export default sync('roster_entry', 'plan', {
 		return { rows: yield* changedDays(ctx, context, days) };
 	},
 	write: function* ({ context, emit }, ctx) {
-		const narrow = context.schedule === true;
 		const clock = clockText(yield* rosterZone(ctx, context));
-		yield* ctx.query(
-			{
-				roster_entry: {
-					...(narrow ? { output: 'schedule' as const } : {}),
-					where: {
-						employment_id: { is: { entity_id: { eq: context.entity_id } } },
-						work_date: { gte: context.from, lte: context.to }
-					},
-					fields: [
-						'work_date',
-						'planned_overtime_intervals',
-						'overtime_as_time_off',
-						...(narrow ? [] : (['consent'] as const))
-					],
-					employment_id: { fields: ['employee_number'] },
-					shift_definition_id: { fields: ['code'] }
-				}
-			},
-			function* (batch) {
-				// a day is read through its stint: none without one
-				yield* emit(
-					batch.flatMap((day) => {
-						const [planned] = day.planned_overtime_intervals ?? [];
-						const consent = 'consent' in day ? day.consent : null;
-						return day.employment_id === null
-							? []
-							: [
-									{
-										employee_number: day.employment_id.employee_number,
-										work_date: day.work_date,
-										shift_code: day.shift_definition_id?.code ?? null,
-										planned_ot_start: clock(planned?.start, day.work_date),
-										planned_ot_end: clock(planned?.end, day.work_date),
-										// a blank leaves the mark as it stands: `no` takes it off
-										...(day.overtime_as_time_off ? { ot_as_time_off: true } : {}),
-										...(consent == null
-											? {}
-											: {
-													consent_night_work: consent.night_work,
-													consent_overtime: consent.overtime,
-													consent_reference: consent.reference
-												})
-									}
-								];
-					})
-				);
-			}
-		);
+		const where = {
+			employment_id: { is: { entity_id: { eq: context.entity_id } } },
+			work_date: { gte: context.from, lte: context.to }
+		};
+		const put = function* (batch: readonly PlannedDay[]) {
+			// a day is read through its stint: none without one
+			yield* emit(
+				batch.flatMap(({ employment_id: stint, consent, ...day }) => {
+					const [planned] = day.planned_overtime_intervals ?? [];
+					return stint === null
+						? []
+						: [
+								{
+									employee_number: stint.employee_number,
+									work_date: day.work_date,
+									shift_code: day.shift_definition_id?.code ?? null,
+									planned_ot_start: clock(planned?.start, day.work_date),
+									planned_ot_end: clock(planned?.end, day.work_date),
+									// a blank leaves the mark as it stands: `no` takes it off
+									...(day.overtime_as_time_off ? { ot_as_time_off: true } : {}),
+									...(consent == null
+										? {}
+										: {
+												consent_night_work: consent.night_work,
+												consent_overtime: consent.overtime,
+												consent_reference: consent.reference
+											})
+								}
+							];
+				})
+			);
+		};
+		// a team leader's days come without their consent
+		if (context.schedule === true)
+			yield* ctx.query.roster_entry(
+				{
+					name: 'schedule',
+					where,
+					omit: [
+						'actual_worked_intervals',
+						'employment_id.employee_id',
+						'employment_id.effective_range',
+						'shift_definition_id.name',
+						'shift_definition_id.effective_range',
+						'shift_definition_id.variant'
+					]
+				},
+				put
+			);
+		else yield* ctx.query.roster_entry({ name: 'plan', where }, put);
 		// every row went out as it was read
 		return [];
 	}

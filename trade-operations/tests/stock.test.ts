@@ -5,11 +5,11 @@ import { expect, it as test, layer } from '@effect/vitest';
 import {
 	averageLotCost,
 	inventoryCost,
-	inventoryCostRead,
+	inventoryReads,
 	purchaseLotCostRead
 } from '../src/lib/lot-cost.js';
 import { feeds } from '../src/integration/kingdee/connection-status.js';
-import { stockAvailability, stockAvailabilityRead } from '../src/lib/stock-availability.js';
+import { stockAvailability } from '../src/lib/stock-availability.js';
 import { firstRow, fixtureId, sameDecimal } from './test-runtime.js';
 import { shared, Trade, PRODUCT } from './kit.js';
 import { businessRows } from './business-source.js';
@@ -75,9 +75,10 @@ layer(shared(), { excludeTestServices: true })('stock availability and lot costs
 						as_of: '2026-11-22T08:05:00Z'
 					}
 				]);
-				const whs = (yield* as.query({
-					warehouses: { where: { external_code: { in: ['EAST-REG', 'WEST-REG'] } } }
-				})).warehouses.rows;
+				const whs = (yield* as.query.warehouses({
+					name: 'row',
+					where: { external_code: { in: ['EAST-REG', 'WEST-REG'] } }
+				})).rows;
 				const whEast = whs.find((w) => w.external_code === 'EAST-REG');
 				const whWest = whs.find((w) => w.external_code === 'WEST-REG');
 				if (!whEast || !whWest) throw new Error('Expected test warehouses');
@@ -231,13 +232,17 @@ layer(shared(), { excludeTestServices: true })('stock availability and lot costs
 					}
 				]);
 				const purchase = firstRow(
-					(yield* admin.query(purchaseLotCostRead(kingdeeId))).source_lot_costs.rows
+					(yield* admin.query.source_lot_costs(purchaseLotCostRead(kingdeeId))).rows
 				);
 
 				// 1. Pricing floor warning resolves Kingdee purchase lot costs across kg and 吨
-				const floorLots = yield* admin.query(inventoryCostRead(KINGDEE_RESIN));
+				const held = yield* Effect.all(inventoryReads(admin, KINGDEE_RESIN), {
+					concurrency: 'unbounded'
+				});
+				const [resin, lots] = [held.products.rows[0], held.lots.rows];
 				const belowFloor = inventoryCost(
-					floorLots,
+					resin,
+					lots,
 					{
 						unit: 'kg',
 						currency: 'SGD',
@@ -250,7 +255,8 @@ layer(shared(), { excludeTestServices: true })('stock availability and lot costs
 				expect(belowFloor.below).toBe(true);
 				expect(sameDecimal(belowFloor.average, '13')).toBe(true);
 				const aboveFloor = inventoryCost(
-					floorLots,
+					resin,
+					lots,
 					{
 						unit: '吨',
 						currency: 'SGD',
@@ -263,21 +269,23 @@ layer(shared(), { excludeTestServices: true })('stock availability and lot costs
 				expect(aboveFloor.below).toBe(false);
 				// 14.10 with 9% tax in it is 12.94 without, and a floor in another currency is not compared
 				const floor = { unit: 'kg', currency: 'SGD', price: '14.10', tax_rate: '9' };
-				expect(inventoryCost(floorLots, { ...floor, tax_inclusive: true }, purchase).below).toBe(
+				expect(inventoryCost(resin, lots, { ...floor, tax_inclusive: true }, purchase).below).toBe(
 					true
 				);
-				expect(inventoryCost(floorLots, { ...floor, tax_inclusive: false }, purchase).below).toBe(
+				expect(inventoryCost(resin, lots, { ...floor, tax_inclusive: false }, purchase).below).toBe(
 					false
 				);
 				expect(
-					inventoryCost(floorLots, { ...floor, currency: 'USD', tax_inclusive: true }, purchase)
+					inventoryCost(resin, lots, { ...floor, currency: 'USD', tax_inclusive: true }, purchase)
 				).toEqual({ below: false, average: null });
 
 				// 2. A salesperson reads what is in stock, and not what it cost
 				const repA = yield* t.as(t.member(['sales']));
-				const deniedLots = yield* Effect.exit(repA.query(purchaseLotCostRead(kingdeeId)));
+				const deniedLots = yield* Effect.exit(
+					repA.query.source_lot_costs(purchaseLotCostRead(kingdeeId))
+				);
 				expect(deniedLots._tag).toBe('Failure');
-				const availability = yield* repA.query(stockAvailabilityRead);
+				const availability = yield* stockOf(repA);
 				expect(availability.stock_snapshots.rows.length).toBeGreaterThan(0);
 			})
 	);

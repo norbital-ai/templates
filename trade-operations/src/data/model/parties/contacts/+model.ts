@@ -20,7 +20,7 @@ export default model('contacts', {
 		// the contact on the party's Kingdee master, written only by its sync; it is listed first
 		primary: { kind: 'bool', default: false }
 	},
-	outputs: { default: { fields: 'all', party: { fields: ['name'] } } },
+	queries: { default: { fields: 'all', party: { fields: ['name'] } }, row: { fields: 'all' } },
 	indexes: { search: { text: ['name', 'email', 'phone'] } },
 	create: { fields: ['party', 'name', 'email', 'phone', 'primary'] },
 	update: { fields: ['name', 'email', 'phone', 'primary'] },

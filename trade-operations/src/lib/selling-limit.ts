@@ -8,8 +8,7 @@ const ZERO = BigDecimal.fromBigInt(0n);
 
 /** The teams that have a limit. */
 export const sellingLimitsRead = {
-	fields: ['team', 'daily_quantity'],
-	team: { fields: ['name'] },
+	name: 'default',
 	limit: 1000
 } as const;
 type SellingLimit = {
@@ -80,34 +79,28 @@ export const overSellingLimit = Effect.fnUntraced(function* (
 	written: readonly Selling[]
 ) {
 	if (limits.length === 0 || written.length === 0) return null;
-	const { sys_user } = yield* ctx.query({
-		sys_user: {
-			where: { team: { in: limits.flatMap(({ team }) => team?.id ?? []) } },
-			fields: ['team'],
-			limit: 10_000
-		}
+	const sys_user = yield* ctx.query.sys_user({
+		name: 'default',
+		where: { team: { in: limits.flatMap(({ team }) => team?.id ?? []) } },
+		limit: 10_000
 	});
 	const teamOf = new Map(sys_user.rows.map(({ id, team }) => [id, team]));
 	const theirs = written.filter(({ owner }) => teamOf.has(owner));
 	if (theirs.length === 0) return null;
 	const days = [...new Set(theirs.map(({ on }) => on))];
 	// as the whole save leaves them: it may move an order and change its lines at once
-	const { orders } = yield* ctx.query({
-		orders: {
-			where: soldOrders([...teamOf.keys()], days),
-			fields: ['owner', 'ordered_on', 'kingdee'],
-			as_of: 'act',
-			limit: 10_000
-		}
+	const orders = yield* ctx.query.orders({
+		name: 'row',
+		where: soldOrders([...teamOf.keys()], days),
+		as_of: 'write',
+		limit: 10_000
 	});
 	const sold = orders.rows.filter(({ kingdee }) => kingdee?.status !== 'void');
-	const { order_lines } = yield* ctx.query({
-		order_lines: {
-			where: { order: { in: sold.map(({ id }) => id) } },
-			fields: ['order', 'quantity', 'unit'],
-			as_of: 'act',
-			limit: 10_000
-		}
+	const order_lines = yield* ctx.query.order_lines({
+		name: 'row',
+		where: { order: { in: sold.map(({ id }) => id) } },
+		as_of: 'write',
+		limit: 10_000
 	});
 	const orderOf = new Map(sold.map((order) => [order.id, order]));
 	const own = new Set(written.map(({ line }) => line));

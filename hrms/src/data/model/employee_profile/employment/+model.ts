@@ -8,10 +8,8 @@ import { lawsOf, lawsWith, type Law } from '../../jurisdiction/service/law.js';
 import { assertFactsHold } from '../employee_balance/service/guards.js';
 import { syncSoon } from '../employee_balance/service/ledger_store.js';
 import {
-	DATED,
 	EXIT_GROUNDS,
 	PARAMETER_FIELDS,
-	PROFILE_FIELDS,
 	STINT_FIELDS,
 	TERM_FIELDS,
 	employmentOn,
@@ -123,29 +121,34 @@ const termsProblem = (terms: JsonObject, law: Law | undefined) => {
 
 /**
  * These stints, each with its dated rows, its person and their dependants, and what the checks read of the companies. A
- * write (`as_of: 'act'`) reads its stints and their dated rows as its act leaves them: a hire arrives with its first rows,
+ * write (`as_of: 'write'`) reads its stints and their dated rows as its act leaves them: a hire arrives with its first rows,
  * and a first day moves with the rows dated on it.
  */
 const standing = Effect.fnUntraced(function* (
 	read: Reader,
 	stints: readonly unknown[],
-	act: { readonly as_of?: 'act' } = {}
+	act: { readonly as_of?: 'write' } = {}
 ) {
 	const ids = idsOf('employment', stints);
-	const own = yield* queryRows(read, {
-		employment: { where: { id: { in: ids } }, fields: [...STINT_FIELDS], limit: 10000, ...act },
-		contract_terms: {
-			where: { employment_id: { in: ids } },
-			fields: [...DATED, 'revision', 'signed_on', ...TERM_FIELDS],
+	const own = yield* queryRows({
+		employment: read.employment({
+			name: 'payroll',
+			where: { id: { in: ids } },
 			limit: 10000,
 			...act
-		},
-		statutory_parameters: {
+		}),
+		contract_terms: read.contract_terms({
+			name: 'row',
 			where: { employment_id: { in: ids } },
-			fields: [...DATED, 'revision', ...PARAMETER_FIELDS],
 			limit: 10000,
 			...act
-		}
+		}),
+		statutory_parameters: read.statutory_parameters({
+			name: 'row',
+			where: { employment_id: { in: ids } },
+			limit: 10000,
+			...act
+		})
 	});
 	const employment = own.employment.map(ranged);
 	const people = idsOf(
@@ -161,20 +164,34 @@ const standing = Effect.fnUntraced(function* (
 		'shift_pattern',
 		own.contract_terms.flatMap((row) => row.shift_pattern_id ?? [])
 	);
-	const around = yield* queryRows(read, {
-		employee_profile: { where: { id: { in: people } }, fields: [...PROFILE_FIELDS], limit: 10000 },
-		dependant: { where: { employee_id: { in: people } }, limit: 10000 },
-		entity: { where: { id: { in: companies } }, fields: ['id', 'settings_code'], limit: 10000 },
-		pay_group: {
+	const around = yield* queryRows({
+		employee_profile: read.employee_profile({
+			name: 'payroll',
+			where: { id: { in: people } },
+			omit: ['employment'],
+			limit: 10000
+		}),
+		dependant: read.dependant({
+			name: 'payroll',
+			where: { employee_id: { in: people } },
+			limit: 10000
+		}),
+		entity: read.entity({
+			name: 'self_service',
+			where: { id: { in: companies } },
+			limit: 10000
+		}),
+		pay_group: read.pay_group({
+			name: 'row',
 			where: { entity_id: { in: companies } },
-			fields: ['id', 'entity_id'],
+			omit: ['payment_schedule'],
 			limit: 10000
-		},
-		shift_pattern: {
+		}),
+		shift_pattern: read.shift_pattern({
+			name: 'kiosk',
 			where: { id: { in: patterns } },
-			fields: ['id', 'entity_id', 'pattern'],
 			limit: 10000
-		}
+		})
 	});
 	return {
 		parts: partsIn({ ...own, ...around, employment }),
@@ -263,7 +280,7 @@ export const datedWrite = Effect.fnUntraced(function* <M extends Family>(
 	const got = yield* standing(
 		read,
 		changes.map(({ before, after }) => (after ?? before)?.employment_id),
-		{ as_of: 'act' }
+		{ as_of: 'write' }
 	).pipe(refusing(ctx));
 	// a row signed on another day is another change
 	const change = (row: JsonObject) => ({
@@ -329,9 +346,10 @@ export const datedWrite = Effect.fnUntraced(function* <M extends Family>(
 	}
 	// the companies' law, read once for the invocation, and the shifts their patterns schedule: terms only
 	const limits = lawsWith(read, got.lawCodeOf.values(), (law) =>
-		queryRows(read, {
+		queryRows({
 			...law,
-			shift_definition: {
+			shift_definition: read.shift_definition({
+				name: 'kiosk',
 				where: {
 					id: {
 						in: idsOf(
@@ -340,9 +358,8 @@ export const datedWrite = Effect.fnUntraced(function* <M extends Family>(
 						)
 					}
 				},
-				fields: ['id', 'code', 'variant'],
 				limit: 10000
-			}
+			})
 		})
 	);
 	// every check reads beside the others; a registered rule refuses first, then the law's limits, then the facts
@@ -447,7 +464,7 @@ const stintWrite = Effect.fnUntraced(function* (
 	const got = yield* standing(
 		ctx.query,
 		changes.map(({ after }) => after?.id),
-		{ as_of: 'act' }
+		{ as_of: 'write' }
 	).pipe(refusing(ctx));
 	const entries: JsonObject[] = [];
 	const checked: { readonly employment: JsonObject; readonly on: string }[] = [];
@@ -521,15 +538,18 @@ const assertEndings = function* (
 	}[],
 	cleared: ReadonlySet<string> = new Set()
 ) {
-	const { employment, entity } = yield* ctx.query({
-		employment: {
-			where: { employee_id: { in: [...new Set(written.map((row) => row.employee_id))] } },
-			fields: ['employee_id', 'entity_id', 'effective_range', 'ending'],
-			as_of: 'act',
-			limit: 10000
+	const { employment, entity } = yield* Effect.all(
+		{
+			employment: ctx.query.employment({
+				name: 'payroll',
+				where: { employee_id: { in: [...new Set(written.map((row) => row.employee_id))] } },
+				as_of: 'write',
+				limit: 10000
+			}),
+			entity: ctx.query.entity({ name: 'self_service', limit: 10000 })
 		},
-		entity: { fields: ['settings_code'], limit: 10000 }
-	});
+		{ concurrency: 'unbounded' }
+	);
 	const lawOf = new Map(entity.rows.map((row) => [row.id, row.settings_code]));
 	for (const stint of employment.rows) {
 		const ending = cleared.has(stint.id) ? null : stint.ending;
@@ -614,16 +634,10 @@ const trueAsOf = Effect.fnUntraced(function* (
 	}[]
 ) {
 	if (stints.length === 0) return {};
-	const { employee_profile } = yield* ctx.query({
-		employee_profile: {
-			where: { id: { in: [...new Set(stints.map((stint) => stint.employee_id))] } },
-			fields: ['true_as_of', 'revision'],
-			limit: 10000,
-			dependants: {
-				fields: ['effective_range', 'relation', 'born_on', 'expected_on', 'revision'],
-				limit: 10000
-			}
-		}
+	const employee_profile = yield* ctx.query.employee_profile({
+		name: 'household',
+		where: { id: { in: [...new Set(stints.map((stint) => stint.employee_id))] } },
+		limit: 10000
 	});
 	const moved = employee_profile.rows.flatMap((profile) => {
 		const [first] = stints
@@ -714,7 +728,7 @@ export default model('employment', {
 	constraints: { stints: { no_overlap: 'effective_range', per: ['employee_id'] } },
 	// found by its number, or by the person's own search text
 	indexes: { search: { text: ['employee_number', 'employee_id'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			employee_id: {
@@ -727,6 +741,7 @@ export default model('employment', {
 			parameters: { fields: 'all' },
 			leave_catalog_entry: { fields: 'all' }
 		},
+		row: { fields: 'all' },
 		kiosk: { fields: ['employee_id', 'entity_id', 'employee_number', 'effective_range'] },
 		// team-leader & supervisor scheduling board: stint + employee display name + shift pattern only (zero PII, zero salary)
 		schedule: {
@@ -734,7 +749,59 @@ export default model('employment', {
 			employee_id: { fields: ['name'] },
 			terms: { fields: ['effective_from', 'shift_pattern_id', 'clears'] },
 			roster_entry: { fields: ['work_date'] }
-		}
+		},
+		payroll: { fields: STINT_FIELDS },
+		// a person's stints one after another, each with its company's law (`chainOf`), found by any stint of theirs
+		chain: {
+			fields: STINT_FIELDS,
+			entity_id: { fields: ['settings_code'] },
+			employee_id: { fields: ['id'], employment: { fields: ['employee_id', 'entity_id'] } }
+		},
+		// whose sign-in works at which company
+		member: {
+			fields: ['employee_id', 'entity_id', 'employee_number', 'effective_range'],
+			employee_id: { fields: ['user_id'] },
+			entity_id: { fields: ['confidential', 'time_zone'] }
+		},
+		// who works in which pay group
+		groups: {
+			fields: ['employee_id', 'entity_id', 'effective_range'],
+			terms: { fields: ['pay_group_id'] }
+		},
+		// people by name, to pick from: a company's, or a pay group's
+		names: {
+			fields: ['entity_id', 'employee_number'],
+			employee_id: { fields: ['name'] },
+			terms: { fields: ['pay_group_id'] }
+		},
+		// the month board and a day of it, for HR and for a team leader alike
+		board: {
+			fields: ['employee_id', 'entity_id', 'employee_number', 'effective_range'],
+			employee_id: { fields: ['name'] },
+			terms: { fields: ['effective_from', 'shift_pattern_id', 'clears'] }
+		},
+		// whose signed contract ends
+		renewal: {
+			fields: ['employee_number', 'effective_range'],
+			employee_id: { fields: ['name'] },
+			entity_id: { fields: ['confidential'] },
+			terms: { fields: ['effective_from', 'engagement', 'signed_contract_period', 'clears'] }
+		},
+		// what says whether a person works on a day
+		punch: {
+			fields: ['employee_id', 'entity_id', 'employee_number', 'effective_range'],
+			terms: {
+				fields: [
+					'effective_from',
+					'clears',
+					'shift_pattern_id',
+					'pay_group_id',
+					'normal_days_per_week'
+				]
+			}
+		},
+		// a stint with its dated rows, as the person's page shows it
+		person: { fields: STINT_FIELDS, terms: { fields: 'all' }, parameters: { fields: 'all' } }
 	},
 	create: {
 		// a hire arrives whole: the stint with its first terms and statutory parameters, each checked by its own model
@@ -759,30 +826,44 @@ export default model('employment', {
 			// a person keeps their number across stints; a new person takes the one their profile was given, which the
 			// database counts: two hires at once never share one
 			const people = [...new Set(rows.map((row) => row.employee_id))];
-			const existing = yield* ctx.query({
-				employment: {
-					where: { employee_id: { in: people } },
-					fields: ['employee_id', 'employee_number'],
-					limit: 10000
+			const existing = yield* Effect.all(
+				{
+					employment: ctx.query.employment({
+						name: 'kiosk',
+						where: { employee_id: { in: people } },
+						limit: 10000
+					}),
+					employee_profile: ctx.query.employee_profile({
+						name: 'named',
+						where: { id: { in: people } },
+						limit: 10000
+					}),
+					entity: ctx.query.entity({
+						name: 'self_service',
+						where: { id: { in: [...new Set(rows.map((row) => row.entity_id))] } },
+						limit: 10000
+					})
 				},
-				employee_profile: { where: { id: { in: people } }, fields: ['number'], limit: 10000 },
-				entity: {
-					where: { id: { in: [...new Set(rows.map((row) => row.entity_id))] } },
-					fields: ['settings_code'],
-					limit: 10000
-				}
-			});
+				{ concurrency: 'unbounded' }
+			);
 			// which of the companies' laws stand, without their megabytes
 			const codes = [...new Set(existing.entity.rows.map((row) => row.settings_code))];
-			const known = yield* ctx.query({
-				jurisdiction: { where: { code: { in: codes } }, fields: ['code'], limit: 10000 },
-				jurisdiction_change: {
-					where: { jurisdiction_code: { in: codes } },
-					fields: ['jurisdiction_code', 'effective_from', 'finding_id'],
-					limit: 10000,
-					finding_id: { fields: ['status'] }
-				}
-			});
+			const known = yield* Effect.all(
+				{
+					jurisdiction: ctx.query.jurisdiction({
+						name: 'default',
+						where: { code: { in: codes } },
+						limit: 10000
+					}),
+					jurisdiction_change: ctx.query.jurisdiction_change({
+						name: 'default',
+						where: { jurisdiction_code: { in: codes } },
+						omit: ['law'],
+						limit: 10000
+					})
+				},
+				{ concurrency: 'unbounded' }
+			);
 			// a hire is priced and checked under its company's law: none in force, no hire
 			const laws = lawsOf({
 				jurisdiction: known.jurisdiction.rows.map(jsonObject),

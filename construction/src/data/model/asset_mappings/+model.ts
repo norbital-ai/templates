@@ -53,10 +53,23 @@ export default model('asset_mappings', {
 		find: { text: ['label', 'ifc_class', 'service', 'size_mm'] },
 		by_review: { on: ['review_status'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			item_id: { fields: ['code', 'name', 'unit', 'active', 'trade_specialty'] }
+		},
+		/** What is remembered of an asset: its decided class, service and item. */
+		memory: {
+			fields: [
+				'signature',
+				'source',
+				'review_status',
+				'ifc_class',
+				'continuity',
+				'service',
+				'picture',
+				'item_id'
+			]
 		}
 	},
 	create: { fields: 'all' },

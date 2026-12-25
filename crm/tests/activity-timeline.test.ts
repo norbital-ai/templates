@@ -24,60 +24,56 @@ it.live('keeps the conversation chronological while follow-ups use native task c
 	Effect.gen(function* () {
 		const t = yield* workspace();
 		const admin = yield* t.as(t.admin);
-		const companyResult = yield* admin.act({ 'companies.create': [{ name: 'Timeline customer' }] });
+		const companyResult = yield* admin.create.companies([{ name: 'Timeline customer' }]);
 		const company = committed(companyResult).of('companies').id;
 		expect(
-			(yield* admin.act({
-				'activities.create': [
-					{
-						kind: 'meeting',
-						subject: 'Demo',
-						company,
-						occurred_at: Instant.make('2026-10-02T10:00:00Z')
-					},
-					{
-						kind: 'message',
-						subject: 'Email enquiry',
-						company,
-						occurred_at: Instant.make('2026-10-02T08:00:00Z'),
-						transport: 'email',
-						detail: 'Can we arrange a demo?'
-					},
-					{
-						kind: 'note',
-						subject: 'Requirements',
-						company,
-						occurred_at: Instant.make('2026-10-02T09:00:00Z')
-					}
-				]
-			})).kind
-		).toBe('committed');
-		const task = yield* admin.act({
-			'tasks.create': [
+			(yield* admin.create.activities([
 				{
-					kind: 'follow_up',
-					subject: 'Send proposal',
+					kind: 'meeting',
+					subject: 'Demo',
 					company,
-					due_on: PlainDate.make('2026-10-03')
+					occurred_at: Instant.make('2026-10-02T10:00:00Z')
+				},
+				{
+					kind: 'message',
+					subject: 'Email enquiry',
+					company,
+					occurred_at: Instant.make('2026-10-02T08:00:00Z'),
+					transport: 'email',
+					detail: 'Can we arrange a demo?'
+				},
+				{
+					kind: 'note',
+					subject: 'Requirements',
+					company,
+					occurred_at: Instant.make('2026-10-02T09:00:00Z')
 				}
-			]
-		});
+			])).kind
+		).toBe('committed');
+		const task = yield* admin.create.tasks([
+			{
+				kind: 'follow_up',
+				subject: 'Send proposal',
+				company,
+				due_on: PlainDate.make('2026-10-03')
+			}
+		]);
 		const target = committed(task).of('tasks');
 		expect(
-			(yield* admin.act({
-				'tasks.update': [
-					{ target: { id: target.id, revision: target.revision }, set: { status: 'done' } }
-				]
-			})).kind
+			(yield* admin.update.tasks([
+				{ target: { id: target.id, revision: target.revision }, set: { status: 'done' } }
+			])).kind
 		).toBe('committed');
 		expect(
-			(yield* admin.query({
-				activities: { where: { company: { eq: company } }, order_by: { occurred_at: 'desc' } }
-			})).activities.rows.map((r) => r['subject'])
+			(yield* admin.query.activities({
+				name: 'row',
+				where: { company: { eq: company } },
+				order_by: { occurred_at: 'desc' }
+			})).rows.map((r) => r['subject'])
 		).toEqual(['Demo', 'Requirements', 'Email enquiry']);
 		expect(
-			(yield* admin.query({ tasks: { where: { id: { eq: target.id } } } })).tasks.rows[0]
-		).toMatchObject({ subject: 'Send proposal', status: 'done', company });
+			(yield* admin.query.tasks({ name: 'due', where: { id: { eq: target.id } } })).rows[0]
+		).toMatchObject({ subject: 'Send proposal', status: 'done', company: { id: company } });
 	}).pipe(Effect.scoped)
 );
 it.live(
@@ -87,16 +83,14 @@ it.live(
 			const t = yield* workspace();
 			const admin = yield* t.as(t.admin);
 			const users = [yield* member(t, ['sales', 'crm']), yield* member(t, ['sales', 'crm'])];
-			const company = yield* admin.act({ 'companies.create': [{ name: 'Slice fixture' }] });
-			const projects = yield* admin.act({
-				'projects.create': [
-					{ name: 'First', company_id: committed(company).of('companies').id },
-					{ name: 'Second', company_id: committed(company).of('companies').id }
-				]
-			});
+			const company = yield* admin.create.companies([{ name: 'Slice fixture' }]);
+			const projects = yield* admin.create.projects([
+				{ name: 'First', company_id: committed(company).of('companies').id },
+				{ name: 'Second', company_id: committed(company).of('companies').id }
+			]);
 			if (projects.kind !== 'committed') throw new Error('Missing projects');
-			const created = yield* admin.act({
-				'activities.create': [
+			const created = yield* admin.create.activities(
+				[
 					{
 						subject: 'b',
 						occurred_at: Instant.make('2026-10-02T10:10:00Z')
@@ -134,20 +128,19 @@ it.live(
 					project_id: committed(projects).of('projects').id,
 					...row
 				}))
-			});
+			);
 			if (created.kind !== 'committed') throw new Error('Missing messages');
 			const rows = (yield* Schema.decodeUnknownEffect(TimelineRows)(
-				(yield* admin.query({
-					activities: {
-						where: {
-							id: {
-								in: created.records
-									.filter((record) => record.model === 'activities')
-									.map((record) => nativeId('activities', record.id))
-							}
+				(yield* admin.query.activities({
+					name: 'row',
+					where: {
+						id: {
+							in: created.records
+								.filter((record) => record.model === 'activities')
+								.map((record) => nativeId('activities', record.id))
 						}
 					}
-				})).activities.rows
+				})).rows
 			)).map((row) => ({
 				...row,
 				source_user: recordAt(users, row.subject === 'e' ? 1 : 0).id

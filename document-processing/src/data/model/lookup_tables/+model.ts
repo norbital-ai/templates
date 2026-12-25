@@ -11,7 +11,7 @@ export default model('lookup_tables', {
 	},
 	constraints: { key: { unique: ['key'], import_key: true } },
 	indexes: { find: { text: ['key', 'name', 'description'] } },
-	outputs: { default: 'all' },
+	queries: { default: 'all' },
 	create: { fields: 'all' },
 	update: { fields: { exclude: ['key'] } },
 	delete: {}

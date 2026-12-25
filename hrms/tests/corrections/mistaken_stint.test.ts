@@ -6,7 +6,7 @@ import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { RECOVERY } from '../../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import { TERMS, current, refusal, storedQuery, workspace } from '../kit.ts';
+import { TERMS, current, refusal, workspace } from '../kit.ts';
 import { EMPLOYMENT, pay, rosteredNeutral as rostered, run, slip } from '../pay_kit.ts';
 
 describe('a stint keyed by mistake, already paid', () => {
@@ -17,20 +17,19 @@ describe('a stint keyed by mistake, already paid', () => {
 			yield* pay(t, '2026-01');
 			// the stint holds a payslip: it cannot be deleted
 			yield* refusal(
-				admin.act({
-					'employment.delete': [{ target: yield* current(t, 'employment', EMPLOYMENT) }]
-				})
+				admin.delete.employment([{ target: yield* current(t.stored_query.employment, EMPLOYMENT) }])
 			);
-			yield* admin.act({
-				'contract_terms.delete': [
-					{ target: yield* current(t, 'contract_terms', idOf('contract_terms', TERMS)) }
-				]
-			});
+			yield* admin.delete.contract_terms([
+				{ target: yield* current(t.stored_query.contract_terms, idOf('contract_terms', TERMS)) }
+			]);
 			yield* run(t, '2026-02');
-			const { payslip, employment } = yield* storedQuery(t, {
-				payslip: { limit: 10, payroll_run_id: { fields: ['period'] } },
-				employment: { limit: 10 }
-			});
+			const { payslip, employment } = yield* Effect.all(
+				{
+					payslip: t.stored_query.payslip({ name: 'facts', limit: 10 }),
+					employment: t.stored_query.employment({ name: 'row', limit: 10 })
+				},
+				{ concurrency: 'unbounded' }
+			);
 			const paid = Number(
 				payslip.rows.find((row) => row.payroll_run_id?.period === '2026-01')?.net_pay
 			);

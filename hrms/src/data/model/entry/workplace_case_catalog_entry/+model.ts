@@ -109,11 +109,14 @@ export default model('workplace_case_catalog_entry', {
 	},
 	// found by the employment's search text: its number or the person's name
 	indexes: { search: { text: ['employment_id'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			employment_id: { fields: 'all', employee_id: { fields: ['name'] } }
-		}
+		},
+		row: { fields: 'all' },
+		// what a law's rules read, found by the stint's person or company
+		facts: { fields: 'all', employment_id: { fields: ['employee_id', 'entity_id'] } }
 	},
 	create: {
 		fields: columns,

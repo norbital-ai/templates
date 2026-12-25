@@ -9,6 +9,6 @@ export default policy({
 	grants: {
 		suspicious_activity_logs: { read: true, update: {} },
 		// the member `resolved_by` links: a writer reads what it links, here by name only
-		sys_user: { outputs: { directory: {} } }
+		sys_user: { queries: { directory: {} } }
 	}
 });

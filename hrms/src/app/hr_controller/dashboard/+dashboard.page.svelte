@@ -9,29 +9,35 @@
 	const scope = companyScope(ctx);
 	const company = $derived(scope.company);
 	// what waits on the controller for this company: each tab is one list, and its title counts it (the read's total)
-	const waiting = $derived(
+	const openRuns = $derived(
 		company === null
 			? null
-			: ctx.query({
-					payroll_run: {
-						where: { entity_id: { eq: company.id }, state: { ne: 'CLOSED' } },
-						fields: ['id'],
-						limit: 1
+			: ctx.query.payroll_run({
+					name: 'row',
+					where: { entity_id: { eq: company.id }, state: { ne: 'CLOSED' } },
+					limit: 1
+				})
+	);
+	const openDuties = $derived(
+		company === null
+			? null
+			: ctx.query.obligation({
+					name: 'row',
+					where: { entity_id: { eq: company.id }, state: { eq: 'OPEN' } },
+					limit: 1
+				})
+	);
+	const proposed = $derived(
+		company === null
+			? null
+			: ctx.query.statutory_finding({
+					name: 'row',
+					where: {
+						jurisdiction_code: { eq: company.settings_code },
+						status: { eq: 'PROPOSED' },
+						missing: { is_null: true }
 					},
-					obligation: {
-						where: { entity_id: { eq: company.id }, state: { eq: 'OPEN' } },
-						fields: ['id'],
-						limit: 1
-					},
-					statutory_finding: {
-						where: {
-							jurisdiction_code: { eq: company.settings_code },
-							status: { eq: 'PROPOSED' },
-							missing: { is_null: true }
-						},
-						fields: ['id'],
-						limit: 1
-					}
+					limit: 1
 				})
 	);
 	// what waits on this person's decision, whatever the company: a held leave, claim or change they may approve
@@ -133,19 +139,19 @@
 				},
 				{
 					name: 'runs',
-					title: counted(ctx.t('app.dashboard.runs'), waiting?.current?.payroll_run.total),
+					title: counted(ctx.t('app.dashboard.runs'), openRuns?.current?.total),
 					icon: 'lucide:receipt',
 					body: runs
 				},
 				{
 					name: 'duties',
-					title: counted(ctx.t('app.dashboard.duties'), waiting?.current?.obligation.total),
+					title: counted(ctx.t('app.dashboard.duties'), openDuties?.current?.total),
 					icon: 'lucide:clipboard-check',
 					body: duties
 				},
 				{
 					name: 'law',
-					title: counted(ctx.t('app.dashboard.law'), waiting?.current?.statutory_finding.total),
+					title: counted(ctx.t('app.dashboard.law'), proposed?.current?.total),
 					icon: 'lucide:scale',
 					body: law
 				}

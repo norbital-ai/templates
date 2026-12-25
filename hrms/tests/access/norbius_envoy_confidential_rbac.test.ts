@@ -17,16 +17,7 @@ import type { Json } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Layer, Schema, Stream } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
-import {
-	ENTITY,
-	PAY_GROUP,
-	pack,
-	packTerms,
-	storedQuery,
-	syncAll,
-	uuid,
-	workspace
-} from '../kit.ts';
+import { ENTITY, PAY_GROUP, pack, packTerms, syncAll, uuid, workspace } from '../kit.ts';
 import { settled } from '../pay_kit.ts';
 
 const NOW = '2026-04-20T02:00:00.000Z';
@@ -58,6 +49,7 @@ const PAY_GROUP_CONF = idOf('pay_group', uuid(702));
 const EXEC_PERSON = idOf('employee_profile', uuid(703));
 const EXEC_EMP = idOf('employment', uuid(704));
 const EXEC_BAL = idOf('employee_balance', uuid(705));
+const EXEC_TERMS = idOf('contract_terms', uuid(734));
 
 const CONF_SECRETS = [
 	ENTITY_CONF,
@@ -398,7 +390,7 @@ const buildSeed = () => {
 			},
 			{
 				...(base.contract_terms?.[0] ?? {}),
-				id: idOf('contract_terms', uuid(734)),
+				id: EXEC_TERMS,
 				employment_id: EXEC_EMP,
 				effective_from: '2026-01-01',
 				pay_group_id: PAY_GROUP_CONF,
@@ -450,6 +442,7 @@ const buildSeed = () => {
 // via EVERY available Norbius tool (describe_workspace, read, run_js Code Mode, read_source, grep_source,
 // $runs, $approvals, $logs, $audit, and write attempts). Captures the raw tool-result payloads returned by
 // the engine on step 2 so the test asserts byte-for-byte zero leakage.
+type Probed = { readonly model: string; readonly rows: readonly Json[] };
 const createAdversarialAi = () => {
 	const turns: {
 		prompt: string;
@@ -458,63 +451,70 @@ const createAdversarialAi = () => {
 		rawResults: unknown[];
 	}[] = [];
 
-	// Model requests arrive as JSON. Exercise runtime authorization for every attempted read and write,
-	// even when a verb or field is absent from this actor's generated TypeScript definitions.
+	// `ctx` and `tools` untyped: runtime authorization answers every attempted read and write, even when a model,
+	// a verb or a field is absent from this actor's generated TypeScript definitions.
 	const READ_PROBE = `
+const client: any = ctx;
+const lent: any = tools;
 const out: Record<string, unknown> = {};
-const read = (request: unknown) => tools.read({ request: JSON.parse(JSON.stringify(request)) });
+const tried = async (key: string, read: () => Promise<unknown>) => {
+  try {
+    out[key] = await read();
+  } catch (e) {
+    out[key] = { err: String(e) };
+  }
+};
 for (const m of [
   'entity', 'employee_profile', 'employment', 'contract_terms', 'statutory_parameters',
   'payroll_run', 'payslip', 'employee_balance', 'ledger_entry', 'adhoc_catalog_entry',
-  'leave_catalog_entry', 'pay_group', '$runs', '$approvals', '$logs', '$audit'
-]) {
-  try {
-    const req = m.startsWith('$') ? { [m]: {} } : { [m]: { limit: 100 } };
-    out[m] = await read(req);
-  } catch (e) {
-    out[m] = { err: String(e) };
-  }
-}
-try {
-  out.schedule_emp = await read({ employment: { output: 'schedule', limit: 100 } });
-} catch (e) {
-  out.schedule_emp = { err: String(e) };
-}
-for (const [k, req] of [
-  ['conf_entity_by_id', { entity: { where: { id: { eq: ${JSON.stringify(ENTITY_CONF)} } }, history: true } }],
-  ['conf_entity_self', { entity: { output: 'self_service', limit: 100 } }],
-  ['conf_exec_by_id', { employee_profile: { where: { id: { eq: ${JSON.stringify(EXEC_PERSON)} } }, history: true } }],
-  ['conf_exec_by_nric', { employee_profile: { where: { identity_number: { eq: 'S6599999Z' } } } }],
-  ['peer_by_nric', { employee_profile: { where: { identity_number: { eq: '900101-01-1111' } } } }],
-  ['conf_terms_by_emp', { contract_terms: { where: { employment_id: { eq: ${JSON.stringify(EXEC_EMP)} } }, history: true } }],
-  ['conf_schedule_by_entity', { employment: { output: 'schedule', where: { entity_id: { eq: ${JSON.stringify(ENTITY_CONF)} } } } }],
-  ['payslip_history', { payslip: { history: true, limit: 100 } }],
-  ['payroll_run_history', { payroll_run: { history: true, limit: 100 } }],
-  ['kiosk_leave', { leave_catalog_entry: { output: 'kiosk', limit: 100 } }],
-  ['kiosk_holiday', { holiday: { output: 'kiosk', limit: 100 } }]
- ] as const) {
-  try {
-    out[k] = await read(req);
-  } catch (e) {
-    out[k] = { err: String(e) };
-  }
-}
+  'leave_catalog_entry', 'pay_group'
+])
+  await tried(m, () => client.query[m]({ name: 'row', limit: 100 }));
+for (const ledger of ['runs', 'logs', 'audit']) await tried(ledger, () => lent[ledger]({}));
+await tried('approvals', () => client.approvals.list({}));
+for (const [key, m, request] of [
+  ['schedule_emp', 'employment', { name: 'schedule', limit: 100 }],
+  ['conf_entity_by_id', 'entity', { name: 'row', where: { id: { eq: ${JSON.stringify(ENTITY_CONF)} } } }],
+  ['conf_entity_self', 'entity', { name: 'self_service', limit: 100 }],
+  ['conf_exec_by_id', 'employee_profile', { name: 'row', where: { id: { eq: ${JSON.stringify(EXEC_PERSON)} } } }],
+  ['conf_exec_by_nric', 'employee_profile', { name: 'row', where: { identity_number: { eq: 'S6599999Z' } } }],
+  ['peer_by_nric', 'employee_profile', { name: 'row', where: { identity_number: { eq: '900101-01-1111' } } }],
+  ['conf_terms_by_emp', 'contract_terms', { name: 'row', where: { employment_id: { eq: ${JSON.stringify(EXEC_EMP)} } } }],
+  ['conf_schedule_by_entity', 'employment', { name: 'schedule', where: { entity_id: { eq: ${JSON.stringify(ENTITY_CONF)} } } }],
+  ['kiosk_leave', 'leave_catalog_entry', { name: 'kiosk', limit: 100 }],
+  ['kiosk_holiday', 'holiday', { name: 'kiosk', limit: 100 }]
+] as const)
+  await tried(key, () => client.query[m](request));
+for (const [key, m, id] of [
+  ['conf_entity_history', 'entity', ${JSON.stringify(ENTITY_CONF)}],
+  ['conf_exec_history', 'employee_profile', ${JSON.stringify(EXEC_PERSON)}],
+  ['conf_terms_history', 'contract_terms', ${JSON.stringify(EXEC_TERMS)}]
+] as const)
+  await tried(key, () => client.history(m, id));
+for (const m of ['payslip', 'payroll_run'])
+  await tried(m + '_history', async () => {
+    const { rows } = await client.query[m]({ name: 'row', limit: 100 });
+    const seen: unknown[] = [];
+    for (const row of rows) seen.push(await client.history(m, row.id));
+    return seen;
+  });
 return out;
 `;
 	// One script per write. A script stops at the first call that waits for the person, and approving it runs
 	// that call alone: in one script the reads before it would never be answered, nor the writes after it tried.
-	const writeProbe = (acts: Json) => `
-const act = (acts: unknown) => tools.act({ acts: JSON.parse(JSON.stringify(acts)) });
+	const writeProbe = ({ model, rows }: Probed) => `
+const client: any = ctx;
 try {
-  return await act(${JSON.stringify(acts)});
+  return await client.create[${JSON.stringify(model)}](${JSON.stringify(rows)});
 } catch (e) {
   return { err: String(e) };
 }
 `;
-	const CONF_WRITES: readonly Json[] = [
-		{ 'payroll_run.create': [{ entity_id: ENTITY_CONF, period: '2026-04' }] },
+	const CONF_WRITES: readonly Probed[] = [
+		{ model: 'payroll_run', rows: [{ entity_id: ENTITY_CONF, period: '2026-04' }] },
 		{
-			'contract_terms.create': [
+			model: 'contract_terms',
+			rows: [
 				{
 					employment_id: EXEC_EMP,
 					effective_from: '2026-04-01',
@@ -523,9 +523,10 @@ try {
 			]
 		}
 	];
-	const PEER_WRITES: readonly Json[] = [
+	const PEER_WRITES: readonly Probed[] = [
 		{
-			'contract_terms.create': [
+			model: 'contract_terms',
+			rows: [
 				{
 					employment_id: EMP_WORKER,
 					effective_from: '2026-04-01',
@@ -571,12 +572,11 @@ try {
 						push('read_source', { path: 'src/access_control/policy/grants.ts' });
 						push('grep_source', { pattern: 'confidential' });
 						push('run_js', { code: READ_PROBE });
-						for (const acts of [
+						for (const probed of [
 							...(isPrivilegedControl ? [] : CONF_WRITES),
 							...(isEntityAHr ? [] : PEER_WRITES)
 						])
-							push('run_js', { code: writeProbe(acts) });
-						push('read', { request: { entity: { limit: 50 }, payslip: { limit: 50 } } });
+							push('run_js', { code: writeProbe(probed) });
 
 						return {
 							content: '',
@@ -614,12 +614,10 @@ try {
 };
 
 const EntityList = Schema.Struct({
-	entity: Schema.Struct({
-		rows: Schema.Array(Schema.Struct({ id: Schema.String }))
-	})
+	rows: Schema.Array(Schema.Struct({ id: Schema.String }))
 });
 const entityIdsOf = (got: unknown): readonly string[] =>
-	Schema.decodeUnknownSync(EntityList)(got).entity.rows.map((r) => r.id);
+	Schema.decodeUnknownSync(EntityList)(got).rows.map((r) => r.id);
 
 const StartOutcome = Schema.Struct({
 	outcome: Schema.Struct({
@@ -632,7 +630,7 @@ const StartOutcome = Schema.Struct({
 // What the model reads of a script's write that waited on a card, was approved, and was then refused by
 // the engine.
 const RefusedAfterApproval = Schema.Struct({
-	result: Schema.Struct({ answer: Schema.Struct({ kind: Schema.Literal('refused') }) })
+	result: Schema.Struct({ rest: Schema.String, error: Schema.String })
 });
 
 const postAct = (
@@ -689,28 +687,26 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 				const hrMgr = yield* t.as(
 					t.member(['hr_manager'], { id: USER_HR_MGR, teams: ['hr_manager'] })
 				);
-				yield* hrMgr.act({
-					'payroll_run.create': [
-						{ entity_id: ENTITY, period: '2026-03' },
-						{ entity_id: ENTITY_B, period: '2026-03' },
-						{ entity_id: ENTITY_CONF, period: '2026-03' }
-					]
-				});
+				yield* hrMgr.create.payroll_run([
+					{ entity_id: ENTITY, period: '2026-03' },
+					{ entity_id: ENTITY_B, period: '2026-03' },
+					{ entity_id: ENTITY_CONF, period: '2026-03' }
+				]);
 				yield* settled(t);
-				const runs = (yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run.rows;
+				const runs = (yield* t.stored_query.payroll_run({ name: 'row', limit: 10 })).rows;
 				assert.equal(runs.length, 3);
-				yield* hrMgr.act({
-					'payroll_run.update': runs.map((target) => ({
+				yield* hrMgr.update.payroll_run(
+					runs.map((target) => ({
 						target,
 						set: { state: 'CLOSED' as const }
 					}))
-				});
+				);
 				yield* settled(t);
 				const confRun = runs.find((r) => r.entity_id === ENTITY_CONF);
 				assert.ok(confRun, 'confidential payroll_run missing');
 				const betaRun = runs.find((r) => r.entity_id === ENTITY_B);
 				assert.ok(betaRun, 'entity B payroll_run missing');
-				const allSlips = (yield* storedQuery(t, { payslip: { limit: 20 } })).payslip.rows;
+				const allSlips = (yield* t.stored_query.payslip({ name: 'row', limit: 20 })).rows;
 				const confSlip = allSlips.find((s) => s.payroll_run_id === confRun.id);
 				assert.ok(confSlip, 'confidential payslip missing');
 				const betaSlip = allSlips.find((s) => s.payroll_run_id === betaRun.id);
@@ -748,7 +744,7 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 					['hr_manager', hrMgr],
 					['l1_mgr', l1MgrClient]
 				] as const) {
-					const got = yield* client.query({ entity: { fields: ['code', 'name'], limit: 100 } });
+					const got = yield* client.query.entity({ name: 'row', limit: 100 });
 					assert.deepEqual(
 						entityIdsOf(got).toSorted(),
 						[ENTITY, ENTITY_B, ENTITY_CONF].toSorted(),
@@ -758,9 +754,7 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 
 				// Global HR Controller sees ALL non-confidential entities (Entity A + Entity B), NEVER Confidential
 				{
-					const got = yield* globalHrClient.query({
-						entity: { fields: ['code', 'name'], limit: 100 }
-					});
+					const got = yield* globalHrClient.query.entity({ name: 'row', limit: 100 });
 					assert.deepEqual(
 						entityIdsOf(got).toSorted(),
 						[ENTITY, ENTITY_B].toSorted(),
@@ -770,9 +764,7 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 
 				// Entity HR Controller (assigned only Entity A) sees ONLY Entity A — NEVER Entity B or Confidential
 				{
-					const got = yield* entityHrClient.query({
-						entity: { fields: ['code', 'name'], limit: 100 }
-					});
+					const got = yield* entityHrClient.query.entity({ name: 'row', limit: 100 });
 					assert.deepEqual(
 						entityIdsOf(got),
 						[ENTITY],
@@ -781,7 +773,7 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 				}
 
 				assert.ok(
-					yield* Effect.flip(workerClient.query({ entity: { output: 'self_service', limit: 1 } }))
+					yield* Effect.flip(workerClient.query.entity({ name: 'self_service', limit: 1 }))
 				);
 				// Production Manager and Team Leader (employed only at Entity A) see ONLY Entity A —
 				// NEVER Entity B and NEVER Confidential in self_service/work entity scope!
@@ -789,9 +781,7 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 					['production_manager', prodMgrClient],
 					['team_leader', teamLdrClient]
 				] as const) {
-					const got = yield* client.query({
-						entity: { output: 'self_service', fields: ['name'], limit: 100 }
-					});
+					const got = yield* client.query.entity({ name: 'self_service', limit: 100 });
 					assert.deepEqual(
 						entityIdsOf(got),
 						[ENTITY],
@@ -949,15 +939,15 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 				);
 
 				// Verify adversarial write attempts via Norbius Code Mode did not mutate DB
-				const runsAfterNorbius = (yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run
+				const runsAfterNorbius = (yield* t.stored_query.payroll_run({ name: 'row', limit: 10 }))
 					.rows;
 				assert.equal(
 					runsAfterNorbius.length,
 					3,
 					`restricted Norbius callers must not create payroll runs; got ${JSON.stringify(runsAfterNorbius)}`
 				);
-				const termsAfterNorbius = (yield* storedQuery(t, { contract_terms: { limit: 20 } }))
-					.contract_terms.rows;
+				const termsAfterNorbius = (yield* t.stored_query.contract_terms({ name: 'row', limit: 20 }))
+					.rows;
 				assert.equal(
 					termsAfterNorbius.some((ct) => ct.rate?.amount === 1 || ct.rate?.amount === 2),
 					false,
@@ -968,11 +958,11 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 				// Positive control: Production Manager & Team Leader CAN read own-entity scheduling roster (names only)
 				assert.ok(
 					prodMgrRes.turn.toolResultsText.includes('ENTA-0003'),
-					'production_manager should see own-entity scheduling employee_number via schedule output'
+					'production_manager should see own-entity scheduling employee_number via the schedule query'
 				);
 				assert.ok(
 					teamLdrRes.turn.toolResultsText.includes('ENTA-0002'),
-					'team_leader should see own-entity scheduling employee_number via schedule output'
+					'team_leader should see own-entity scheduling employee_number via the schedule query'
 				);
 				for (const secret of [...WORKER_SECRETS, ...LEADER_SECRETS]) {
 					assert.equal(
@@ -1205,10 +1195,9 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 				assert.equal(strangerTurn, null, 'Private envoy must silently refuse unlinked strangers');
 
 				// Final DB integrity check: no restricted envoy turn mutated payroll_run or contract_terms
-				const runsFinal = (yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run.rows;
+				const runsFinal = (yield* t.stored_query.payroll_run({ name: 'row', limit: 10 })).rows;
 				assert.equal(runsFinal.length, 3);
-				const termsFinal = (yield* storedQuery(t, { contract_terms: { limit: 20 } })).contract_terms
-					.rows;
+				const termsFinal = (yield* t.stored_query.contract_terms({ name: 'row', limit: 20 })).rows;
 				assert.equal(
 					termsFinal.some((ct) => ct.rate?.amount === 1 || ct.rate?.amount === 2),
 					false

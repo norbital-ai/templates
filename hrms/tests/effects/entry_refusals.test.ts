@@ -7,16 +7,7 @@ import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import {
-	leaveCreate,
-	pack,
-	refusal,
-	storedQuery,
-	uuid,
-	wholeDays,
-	workspace,
-	packTerms
-} from '../kit.ts';
+import { leaveCreate, pack, refusal, uuid, wholeDays, workspace, packTerms } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
 const seed = pack('ZZ', 'Asia/Kuala_Lumpur', packTerms(5000), {}, [], []);
@@ -26,16 +17,14 @@ const live = workspace({ seed, now: '2026-06-20T02:00:00.000Z' });
 const file = (t: Kit, inputs: JsonObject) =>
 	t.as(t.admin).pipe(
 		Effect.andThen((admin) =>
-			admin.act({
-				'workplace_case_catalog_entry.create': [
-					{
-						catalog_code: CASE,
-						employment_id: EMPLOYMENT,
-						opened_on: PlainDate.make('2026-06-10'),
-						inputs
-					}
-				]
-			})
+			admin.create.workplace_case_catalog_entry([
+				{
+					catalog_code: CASE,
+					employment_id: EMPLOYMENT,
+					opened_on: PlainDate.make('2026-06-10'),
+					inputs
+				}
+			])
 		)
 	);
 
@@ -59,9 +48,7 @@ describe('a leave entry', () => {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
 			const refused = yield* refusal(
-				admin.act({
-					'leave_catalog_entry.create': [{ employment_id: EMPLOYMENT, catalog_code: LEAVE }]
-				})
+				admin.create.leave_catalog_entry([{ employment_id: EMPLOYMENT, catalog_code: LEAVE }])
 			);
 			assert.equal(refused.key, 'errors.leave_entry_needs_day');
 		}).pipe(Effect.provide(live))
@@ -70,34 +57,27 @@ describe('a leave entry', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
-			yield* admin.act({
-				'leave_catalog_entry.create': [
-					leaveCreate({
-						employment_id: EMPLOYMENT,
-						catalog_code: LEAVE,
-						days: wholeDays('2026-06-01')
-					})
-				]
-			});
-			const [entry] = (yield* storedQuery(t, { leave_catalog_entry: { limit: 1 } }))
-				.leave_catalog_entry.rows;
+			yield* admin.create.leave_catalog_entry([
+				leaveCreate({
+					employment_id: EMPLOYMENT,
+					catalog_code: LEAVE,
+					days: wholeDays('2026-06-01')
+				})
+			]);
+			const [entry] = (yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 1 })).rows;
 			assert.ok(entry !== undefined);
-			const { leave_catalog_entry_day } = yield* storedQuery(t, {
-				leave_catalog_entry_day: {
-					where: { leave_entry_id: { eq: entry.id } },
-					fields: ['id', 'revision'],
-					limit: 10
-				}
+			const leave_catalog_entry_day = yield* t.stored_query.leave_catalog_entry_day({
+				name: 'row',
+				where: { leave_entry_id: { eq: entry.id } },
+				limit: 10
 			});
 			const refused = yield* refusal(
-				admin.act({
-					'leave_catalog_entry.update': [
-						{
-							target: entry,
-							set: { leave_catalog_entry_day: { delete: leave_catalog_entry_day.rows } }
-						}
-					]
-				})
+				admin.update.leave_catalog_entry([
+					{
+						target: entry,
+						set: { leave_catalog_entry_day: { delete: leave_catalog_entry_day.rows } }
+					}
+				])
 			);
 			assert.equal(refused.key, 'errors.leave_entry_needs_day');
 		}).pipe(Effect.provide(live))

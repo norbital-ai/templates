@@ -11,7 +11,6 @@ import { formatQty } from '../src/lib/quantities.js';
 import {
 	openLinesRead,
 	stockAvailability,
-	stockAvailabilityRead,
 	type StockAvailabilityAnswer
 } from '../src/lib/stock-availability.js';
 import { businessRows } from './business-source.js';
@@ -27,10 +26,11 @@ import {
 	stock,
 	type Actor
 } from './stock-kit.js';
+import { stockOf } from './reads.js';
 import { fixtureId } from './test-runtime.js';
 import { committed } from '@norbital-ai/fuselage-cli/test';
 
-const book = (as: Actor) => as.query(stockAvailabilityRead);
+const book = (as: Actor) => stockOf(as);
 const at = (t: T) => ({ today: TODAY, now: Date.parse(t.clock.now()) });
 /** What a page shows of an impact: the order's own deliveries by what they are, every other by which it is. */
 const told = ({ affected }: { readonly affected: readonly Affected[] }) =>
@@ -111,8 +111,10 @@ const longWay = (
 const second = (t: T) =>
 	Effect.gen(function* () {
 		const as = yield* t.as(t.admin);
-		const { products } = yield* as.query({
-			products: { where: { id: { eq: PRODUCT } }, limit: 1 }
+		const products = yield* as.query.products({
+			name: 'row',
+			where: { id: { eq: PRODUCT } },
+			limit: 1
 		});
 		const [first] = products.rows;
 		if (!first) throw new Error('Expected the product');
@@ -126,10 +128,12 @@ const second = (t: T) =>
 				source_updated_at: '2026-10-09T00:00:00Z'
 			}
 		]);
-		const made = yield* as.query({
-			products: { where: { external_code: { eq: 'RESIN-B' } }, fields: ['id'], limit: 1 }
+		const made = yield* as.query.products({
+			name: 'row',
+			where: { external_code: { eq: 'RESIN-B' } },
+			limit: 1
 		});
-		const [found] = made.products.rows;
+		const [found] = made.rows;
 		if (!found) throw new Error('Expected the second product');
 		return found.id;
 	});
@@ -228,9 +232,7 @@ test.live('what a form shows is what the saved order shows, however the book mov
 				const written = lines();
 				const seen = world(latest, at(t));
 				const before = told(orderImpactOf(latest, now(null, warehouse, written), at(t)));
-				const id = committed(yield* as.act({ 'orders.create': [write(warehouse, written)] })).of(
-					'orders'
-				).id;
+				const id = committed(yield* as.create.orders([write(warehouse, written)])).of('orders').id;
 				placed.push(id);
 				latest = yield* book(as);
 				// its own deliveries stand as the form said; once saved it is what everybody sees, and moves nobody any more
@@ -240,16 +242,14 @@ test.live('what a form shows is what the saved order shows, however the book mov
 				// and what the form said of the others is what the save did to them
 				expect(others(before)).toEqual(longWay(seen, world(latest, at(t)), id));
 			} else {
-				const answer = yield* as.query({
-					order_lines: {
-						where: { order: { eq: target } },
-						fields: ['revision', 'quantity', 'product', 'group'],
-						group: { fields: ['estimated_delivery_date', 'revision'] },
-						order_by: { created_at: 'asc' },
-						limit: 10
-					}
+				const answer = yield* as.query.order_lines({
+					name: 'default',
+					where: { order: { eq: target } },
+					order_by: { created_at: 'asc' },
+					limit: 10,
+					omit: ['order']
 				});
-				const held = answer.order_lines.rows;
+				const held = answer.rows;
 				const [changed] = held;
 				if (!changed?.group) throw new Error('Expected a line in a batch');
 				const quantity = String(whole(5, 90));
@@ -266,47 +266,51 @@ test.live('what a form shows is what the saved order shows, however the book mov
 							written: {
 								warehouse,
 								ordered_on: null,
-								lines: held.map((line) => ({
-									id: line.id,
-									product: line.product,
-									open: line.id === changed.id ? quantity : line.quantity,
-									date:
-										line.group?.id === batch.id
-											? date
-											: (line.group?.estimated_delivery_date ?? null)
-								}))
+								lines: held.flatMap(({ product, ...line }) =>
+									product
+										? [
+												{
+													id: line.id,
+													product: product.id,
+													open: line.id === changed.id ? quantity : line.quantity,
+													date:
+														line.group?.id === batch.id
+															? date
+															: (line.group?.estimated_delivery_date ?? null)
+												}
+											]
+										: []
+								)
 							}
 						},
 						at(t)
 					)
 				);
 				const outcome = yield* Effect.result(
-					as.act({
-						'orders.update': [
-							{
-								target: yield* t.target('orders', target),
-								set: {
-									warehouse,
-									groups: {
-										update: [
-											{
-												target: { id: batch.id, revision: batch.revision },
-												set: { estimated_delivery_date: date }
-											}
-										]
-									},
-									lines: {
-										update: [
-											{
-												target: { id: changed.id, revision: changed.revision },
-												set: { quantity }
-											}
-										]
-									}
+					as.update.orders([
+						{
+							target: yield* t.target('orders', target),
+							set: {
+								warehouse,
+								groups: {
+									update: [
+										{
+											target: { id: batch.id, revision: batch.revision },
+											set: { estimated_delivery_date: date }
+										}
+									]
+								},
+								lines: {
+									update: [
+										{
+											target: { id: changed.id, revision: changed.revision },
+											set: { quantity }
+										}
+									]
 								}
 							}
-						]
-					})
+						}
+					])
 				);
 				// two batches of an order cannot share a date: such an edit is refused, and nothing of it is committed
 				if (outcome._tag === 'Failure') continue;
@@ -365,11 +369,9 @@ test.live(
 			const before = told(orderImpactOf(yield* book(manager), form, at(t)));
 			expect(before.filter(({ part }) => part === 'short')).toHaveLength(1);
 			t.clock.set('2026-10-10T00:01:00Z');
-			const waiting = yield* sales.act({
-				'orders.create': [
-					{ ...orderOf('60', PlainDate.addDays(TODAY, 3)), owner: fixtureId('sys_user', person.id) }
-				]
-			});
+			const waiting = yield* sales.create.orders([
+				{ ...orderOf('60', PlainDate.addDays(TODAY, 3)), owner: fixtureId('sys_user', person.id) }
+			]);
 			if (waiting.kind !== 'pending_approval') throw new Error(JSON.stringify(waiting));
 			const made = waiting.records.find(({ model }) => model === 'orders');
 			if (!made) throw new Error('Expected the order');
@@ -379,13 +381,11 @@ test.live(
 				written: null
 			} satisfies OrderNow;
 			const stored = Effect.map(
-				manager.query({
-					order_lines: {
-						...openLinesRead,
-						where: { ...openLinesRead.where, order: { is: { id: { eq: now.order } } } }
-					}
+				manager.query.order_lines({
+					...openLinesRead,
+					where: { ...openLinesRead.where, order: { is: { id: { eq: now.order } } } }
 				}),
-				({ order_lines }) => order_lines.rows
+				(order_lines) => order_lines.rows
 			);
 			// whoever reads the order sees what it would do; whoever is writing another does not have it in the way
 			const requested = yield* stored;
@@ -407,11 +407,9 @@ test.live(
 			// an edit that waits: everyone else still counts the 60 that are approved, its readers the 90 it asks for
 			const line = requested[0]?.id;
 			if (!line) throw new Error('Expected its line');
-			const raised = yield* sales.act({
-				'order_lines.update': [
-					{ target: yield* t.target('order_lines', line), set: { quantity: '90' } }
-				]
-			});
+			const raised = yield* sales.update.order_lines([
+				{ target: yield* t.target('order_lines', line), set: { quantity: '90' } }
+			]);
 			if (raised.kind !== 'pending_approval') throw new Error(JSON.stringify(raised));
 			const everyone = yield* book(manager);
 			expect(
@@ -443,8 +441,10 @@ test.live(
 			yield* stock(t, '100');
 			const first = yield* place(as, '95', TODAY);
 			const second = yield* place(as, '10', TOMORROW);
-			const { order_lines } = yield* as.query({
-				order_lines: { where: { order: { eq: first } }, fields: ['product'], limit: 1 }
+			const order_lines = yield* as.query.order_lines({
+				name: 'row',
+				where: { order: { eq: first } },
+				limit: 1
 			});
 			const [line] = order_lines.rows;
 			if (!line) throw new Error('Expected its line');
@@ -490,8 +490,10 @@ test.live('a form says what its save does when the save lets go of what a line r
 		// 60 are kept for a delivery in ten days, so the 50 wanted the day after tomorrow are short by 10
 		const kept = yield* place(as, '60', PlainDate.addDays(TODAY, 10), { reserved: '60' });
 		yield* place(as, '50', PlainDate.addDays(TODAY, 2));
-		const { order_lines } = yield* as.query({
-			order_lines: { where: { order: { eq: kept } }, fields: ['product'], limit: 1 }
+		const order_lines = yield* as.query.order_lines({
+			name: 'row',
+			where: { order: { eq: kept } },
+			limit: 1
 		});
 		const [line] = order_lines.rows;
 		if (!line) throw new Error('Expected its line');
@@ -521,9 +523,9 @@ test.live('a form says what its save does when the save lets go of what a line r
 			)
 		);
 		expect(form.map(({ part, answer }) => [part, answer.kind])).toEqual([['own', 'short']]);
-		yield* as.act({
-			'orders.update': [{ target: yield* t.target('orders', kept), set: { warehouse: EAST } }]
-		});
+		yield* as.update.orders([
+			{ target: yield* t.target('orders', kept), set: { warehouse: EAST } }
+		]);
 		expect(
 			told(
 				orderImpactOf(yield* book(as), { order: kept, direction: 'sales', written: null }, at(t))
@@ -648,15 +650,17 @@ test.live(
 			const purchase = yield* place(as, '50', PlainDate.addDays(TODAY, 6), {
 				direction: 'purchasing'
 			});
-			yield* as.act({
-				'orders.update': [{ target: yield* t.target('orders', purchase), set: { linked: true } }]
-			});
+			yield* as.update.orders([
+				{ target: yield* t.target('orders', purchase), set: { linked: true } }
+			]);
 			expect(
 				(yield* seen({ order: purchase, direction: 'purchasing', written: null })).rows
 			).toEqual([]);
 			// its form moves it past the delivery: the delivery will be short again, and the form says so before the save
-			const { order_lines } = yield* as.query({
-				order_lines: { where: { order: { eq: purchase } }, fields: ['product'], limit: 1 }
+			const order_lines = yield* as.query.order_lines({
+				name: 'row',
+				where: { order: { eq: purchase } },
+				limit: 1
 			});
 			const [line] = order_lines.rows;
 			if (!line) throw new Error('Expected its line');

@@ -27,8 +27,9 @@ export default model('sub_limit', {
 			}
 		}
 	},
-	outputs: {
-		default: { fields: 'all', facility: { fields: ['name'] } }
+	queries: {
+		default: { fields: 'all', facility: { fields: ['name'] } },
+		row: { fields: 'all' }
 	},
 	create: { fields: 'all' },
 	update: { fields: 'all' }

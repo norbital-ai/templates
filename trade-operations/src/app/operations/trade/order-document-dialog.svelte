@@ -6,7 +6,7 @@
 	import { Effect } from 'effect';
 	import {
 		DocumentUnavailable,
-		documentRead,
+		readDocuments,
 		type OrderPreviewMode
 	} from '../../../lib/order-document/order-document.js';
 	import { orderPdf } from './order-pdf.js';
@@ -41,7 +41,7 @@
 		return Effect.gen(function* () {
 			const { document, bytes } = yield* orderPdf(
 				ctx,
-				yield* ctx.query(documentRead([id])),
+				yield* readDocuments(ctx, [id]),
 				id,
 				stamp,
 				previewMode

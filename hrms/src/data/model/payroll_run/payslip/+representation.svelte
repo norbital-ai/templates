@@ -51,32 +51,25 @@
 	const owner = $derived(
 		record === null
 			? null
-			: ctx.query({
-					payslip: {
-						where: { id: { eq: record.id } },
-						fields: ['payroll_run_id'],
-						limit: 1,
-						payroll_run_id: {
-							fields: ['kind', 'pay_date', 'salary_coverage'],
-							entity_id: { fields: ['settings_code'] }
-						}
-					}
+			: ctx.query.payslip({
+					name: 'paid',
+					where: { id: { eq: record.id } },
+					omit: ['gross_earnings', 'net_pay', 'breakdown'],
+					limit: 1
 				})
 	);
-	const slip = $derived(owner?.current?.payslip.rows[0]);
+	const slip = $derived(owner?.current?.rows[0]);
 	const law = $derived(slip?.payroll_run_id?.entity_id?.settings_code);
 	const paidIn = $derived(
 		law === undefined
 			? null
-			: ctx.query({
-					jurisdiction: {
-						where: { code: { eq: law } },
-						fields: ['currency'],
-						limit: 1
-					}
+			: ctx.query.jurisdiction({
+					name: 'default',
+					where: { code: { eq: law } },
+					limit: 1
 				})
 	);
-	const currency = $derived(paidIn?.current?.jurisdiction.rows[0]?.currency);
+	const currency = $derived(paidIn?.current?.rows[0]?.currency);
 	const scale = $derived(moneyKind(currency).scale);
 	/** Whether an exit settled this leave row by paying days out, or by taking days back: one payslip may hold both. */
 	const settled = (code: string, sign: 1 | -1) =>

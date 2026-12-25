@@ -34,16 +34,14 @@
 	);
 	const drafts = $derived(
 		view.mode !== 'create' && published
-			? ctx.query({
-					document_templates: {
-						where: {
-							kind: { eq: view.record.kind },
-							locale: { eq: view.record.locale },
-							status: { eq: 'draft' }
-						},
-						fields: ['version'],
-						limit: 100
-					}
+			? ctx.query.document_templates({
+					name: 'default',
+					where: {
+						kind: { eq: view.record.kind },
+						locale: { eq: view.record.locale },
+						status: { eq: 'draft' }
+					},
+					limit: 100
 				})
 			: null
 	);
@@ -80,7 +78,7 @@
 		disabled={!drafts?.current}
 		onclick={() => {
 			if (view.mode === 'create') return;
-			const draft = [...(drafts?.current?.document_templates.rows ?? [])].sort(newestFirst)[0];
+			const draft = [...(drafts?.current?.rows ?? [])].sort(newestFirst)[0];
 			if (draft) open_record('document_templates', draft.id);
 			else reviseTemplate(view.record.kind, view.record.locale, view.record);
 		}}

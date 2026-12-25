@@ -4,16 +4,14 @@ import { Convert } from '@norbital-ai/fuselage/engine';
 import { TestWorkspace, expect, it } from '@norbital-ai/fuselage-cli/test';
 
 const Filed = Schema.Struct({
-	po_document: Schema.Struct({
-		rows: Schema.Array(
-			Schema.Struct({
-				id: id_of('po_document'),
-				revision: Schema.Number,
-				read_status: Schema.String,
-				read_note: Schema.NullOr(Schema.String)
-			})
-		)
-	})
+	rows: Schema.Array(
+		Schema.Struct({
+			id: id_of('po_document'),
+			revision: Schema.Number,
+			read_status: Schema.String,
+			read_note: Schema.NullOr(Schema.String)
+		})
+	)
 });
 const pages: (number | undefined)[] = [];
 const answer = (value: object) => ({
@@ -122,29 +120,29 @@ it.layer(
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const treasury = yield* t.as(t.member(['treasury']));
-				const bank = (yield* treasury.act({
-					'bank.create': [{ code: 'SYN', name: 'Synthetic Bank' }]
-				})).records[0];
+				const bank = (yield* treasury.create.bank([{ code: 'SYN', name: 'Synthetic Bank' }]))
+					.records[0];
 				const upload = yield* treasury.upload('bank_document.file', {
 					name: 'synthetic.pdf',
 					mime: 'application/pdf',
 					bytes: new TextEncoder().encode('%PDF-1.7 synthetic fixture')
 				});
 				if (upload.kind !== 'committed') throw new Error('Expected the PDF upload.');
-				const created = yield* treasury.act({
-					'bank_document.create': [{ file: upload.output }]
-				});
+				const created = yield* treasury.create.bank_document([{ file: upload.output }]);
 				const document = created.records[0];
 				if (document === undefined) throw new Error('Expected the uploaded advice.');
 				const id = Schema.decodeUnknownSync(id_of('bank_document'))(document.id);
 				yield* t.run_due();
-				const read = yield* treasury.query({
-					bank_document: {
-						where: { id: { eq: id } },
-						fields: ['read_status', 'extracted', 'printed', 'doc_type', 'bank', 'advice_date']
+				const read = yield* Effect.all(
+					{
+						bank_document: treasury.query.bank_document({
+							name: 'row',
+							where: { id: { eq: id } }
+						}),
+						drawdown: treasury.query.drawdown({ name: 'default', aggregate: { count: true } })
 					},
-					drawdown: { aggregate: { count: true } }
-				});
+					{ concurrency: 'unbounded' }
+				);
 				expect(read).toMatchObject({
 					bank_document: {
 						rows: [
@@ -173,20 +171,17 @@ it.layer(
 				const t = yield* TestWorkspace;
 				const purchaser = yield* t.as(t.member(['purchasing']));
 				const treasury = yield* t.as(t.member(['treasury']));
-				const supplier = (yield* treasury.act({
-					'business_partner.create': [{ name: 'Synthetic Supplier' }]
-				})).records[0];
+				const supplier = (yield* treasury.create.business_partner([{ name: 'Synthetic Supplier' }]))
+					.records[0];
 				if (supplier === undefined) throw new Error('Expected the supplier.');
-				const po = (yield* purchaser.act({
-					'purchase_order.create': [
-						{
-							po_number: 'PO-SYN-001',
-							po_date: PlainDate.make('2026-11-01'),
-							supplier: Schema.decodeUnknownSync(id_of('business_partner'))(supplier.id),
-							lines: [{ item: 'Synthetic item', quantity: '10', amount: '1200' }]
-						}
-					]
-				})).records[0];
+				const po = (yield* purchaser.create.purchase_order([
+					{
+						po_number: 'PO-SYN-001',
+						po_date: PlainDate.make('2026-11-01'),
+						supplier: Schema.decodeUnknownSync(id_of('business_partner'))(supplier.id),
+						lines: [{ item: 'Synthetic item', quantity: '10', amount: '1200' }]
+					}
+				])).records[0];
 				if (po === undefined) throw new Error('Expected the PO.');
 				const attachments = [];
 				for (const kind of ['purchase_order', 'proforma', 'customer_po'] as const) {
@@ -198,60 +193,41 @@ it.layer(
 					if (upload.kind !== 'committed') throw new Error('Expected the attachment upload.');
 					attachments.push({ kind, title: kind, file: upload.output });
 				}
-				const form = (yield* purchaser.act({
-					'facility_form.create': [
+				const form = (yield* purchaser.create.facility_form([
+					{
+						po_number: 'PO-SYN-001',
+						amount: '1200',
+						currency: 'EUR',
+						facility_required: 'tt',
+						payment_terms: 'Manually agreed terms',
+						pay_by_date: PlainDate.make('2026-12-01'),
+						attachments
+					}
+				])).records[0];
+				if (form === undefined) throw new Error('Expected the facility form.');
+				const id = Schema.decodeUnknownSync(id_of('facility_form'))(form.id);
+				yield* t.run_due();
+				const read = yield* purchaser.query.facility_form({
+					name: 'row',
+					where: { id: { eq: id } }
+				});
+				expect(read).toMatchObject({
+					rows: [
 						{
-							po_number: 'PO-SYN-001',
 							amount: '1200',
 							currency: 'EUR',
 							facility_required: 'tt',
 							payment_terms: 'Manually agreed terms',
 							pay_by_date: PlainDate.make('2026-12-01'),
-							attachments
+							vendor: 'Synthetic Supplier',
+							remarks: '30% deposit, balance against documents',
+							customer_po_number: 'BUYER-123',
+							purpose: 'For Synthetic Buyer PO BUYER-123',
+							purchase_order: po.id,
+							read_status: 'differs',
+							read_note: expect.stringContaining('proforma total differs')
 						}
 					]
-				})).records[0];
-				if (form === undefined) throw new Error('Expected the facility form.');
-				const id = Schema.decodeUnknownSync(id_of('facility_form'))(form.id);
-				yield* t.run_due();
-				const read = yield* purchaser.query({
-					facility_form: {
-						where: { id: { eq: id } },
-						fields: [
-							'amount',
-							'currency',
-							'facility_required',
-							'payment_terms',
-							'pay_by_date',
-							'vendor',
-							'remarks',
-							'customer_po_number',
-							'purpose',
-							'purchase_order',
-							'read_status',
-							'read_note'
-						]
-					}
-				});
-				expect(read).toMatchObject({
-					facility_form: {
-						rows: [
-							{
-								amount: '1200',
-								currency: 'EUR',
-								facility_required: 'tt',
-								payment_terms: 'Manually agreed terms',
-								pay_by_date: PlainDate.make('2026-12-01'),
-								vendor: 'Synthetic Supplier',
-								remarks: '30% deposit, balance against documents',
-								customer_po_number: 'BUYER-123',
-								purpose: 'For Synthetic Buyer PO BUYER-123',
-								purchase_order: po.id,
-								read_status: 'differs',
-								read_note: expect.stringContaining('proforma total differs')
-							}
-						]
-					}
 				});
 			})
 	);
@@ -267,28 +243,26 @@ it.layer(
 					bytes: new TextEncoder().encode('%PDF-1.7 synthetic unlabelled PO')
 				});
 				if (upload.kind !== 'committed') throw new Error('Expected the attachment upload.');
-				const form = (yield* purchaser.act({
-					'facility_form.create': [{ attachments: [{ file: upload.output }] }]
-				})).records[0];
+				const form = (yield* purchaser.create.facility_form([
+					{ attachments: [{ file: upload.output }] }
+				])).records[0];
 				if (form === undefined) throw new Error('Expected the facility form.');
 				const id = Schema.decodeUnknownSync(id_of('facility_form'))(form.id);
 				yield* t.run_due();
-				const read = yield* purchaser.query({
-					facility_form: {
-						where: { id: { eq: id } },
-						fields: [
-							'po_number',
-							'currency',
-							'amount',
-							'facility_required',
-							'vendor',
-							'pay_by_date',
-							'read_status'
-						],
-						attachments: { fields: ['kind', 'title'] }
+				const read = yield* Effect.all(
+					{
+						facility_form: purchaser.query.facility_form({
+							name: 'default',
+							where: { id: { eq: id } },
+							omit: ['purchase_order']
+						}),
+						facility_attachment: purchaser.query.facility_attachment({
+							name: 'row',
+							where: { form: { eq: id } }
+						})
 					},
-					facility_attachment: { where: { form: { eq: id } }, fields: ['printed'] }
-				});
+					{ concurrency: 'unbounded' }
+				);
 				expect(read).toMatchObject({
 					facility_form: {
 						rows: [
@@ -317,49 +291,41 @@ it.layer(
 				const t = yield* TestWorkspace;
 				const treasury = yield* t.as(t.member(['treasury']));
 				const purchaser = yield* t.as(t.member(['purchasing']));
-				const supplier = (yield* treasury.act({
-					'business_partner.create': [
-						{ name: 'Synthetic Polymers Co., Ltd.', aliases: ['SynPoly'] }
-					]
-				})).records[0];
+				const supplier = (yield* treasury.create.business_partner([
+					{ name: 'Synthetic Polymers Co., Ltd.', aliases: ['SynPoly'] }
+				])).records[0];
 				const upload = yield* purchaser.upload('po_document.file', {
 					name: 'PO-SYN-003.pdf',
 					mime: 'application/pdf',
 					bytes: new TextEncoder().encode('%PDF-1.7 synthetic PO')
 				});
 				if (upload.kind !== 'committed') throw new Error('Expected the PO upload.');
-				const order = (yield* purchaser.act({
-					'purchase_order.create': [{ documents: [{ file: upload.output }] }]
-				})).records[0];
+				const order = (yield* purchaser.create.purchase_order([
+					{ documents: [{ file: upload.output }] }
+				])).records[0];
 				if (order === undefined) throw new Error('Expected the purchase order.');
 				yield* t.run_due();
 				const po = Schema.decodeUnknownSync(id_of('purchase_order'))(order.id);
-				const read = yield* purchaser.query({
-					po_document: {
-						where: { po: { eq: po } },
-						fields: ['kind', 'read_status', 'printed']
+				const read = yield* Effect.all(
+					{
+						po_document: purchaser.query.po_document({
+							name: 'row',
+							where: { po: { eq: po } }
+						}),
+						purchase_order: purchaser.query.purchase_order({
+							name: 'default',
+							where: { id: { eq: po } }
+						})
 					},
-					purchase_order: {
-						where: { id: { eq: po } },
-						fields: [
-							'po_number',
-							'po_date',
-							'supplier',
-							'currency',
-							'salesperson',
-							'notes',
-							'lc_requested'
-						],
-						lines: { fields: ['item', 'quantity', 'amount'] }
-					}
-				});
+					{ concurrency: 'unbounded' }
+				);
 				expect(read).toMatchObject({
 					purchase_order: {
 						rows: [
 							{
 								po_number: 'PO-SYN-003',
 								po_date: '2026-11-02',
-								supplier: supplier?.id,
+								supplier: { id: supplier?.id },
 								currency: 'EUR',
 								salesperson: 'A requester',
 								notes: 'Ship in two lots',
@@ -390,26 +356,24 @@ it.layer(
 				bytes: new TextEncoder().encode('%PDF-1.7 synthetic unreadable')
 			});
 			if (upload.kind !== 'committed') throw new Error('Expected the attachment upload.');
-			const form = (yield* purchaser.act({
-				'facility_form.create': [{ attachments: [{ file: upload.output }] }]
-			})).records[0];
+			const form = (yield* purchaser.create.facility_form([
+				{ attachments: [{ file: upload.output }] }
+			])).records[0];
 			if (form === undefined) throw new Error('Expected the facility form.');
 			const id = Schema.decodeUnknownSync(id_of('facility_form'))(form.id);
 			const read = () =>
-				purchaser.query({
-					facility_form: {
-						where: { id: { eq: id } },
-						fields: ['read_status', 'read_note'],
-						limit: 1
-					}
+				purchaser.query.facility_form({
+					name: 'row',
+					where: { id: { eq: id } },
+					limit: 1
 				});
 			expect(yield* read()).toMatchObject({
-				facility_form: { rows: [{ read_status: 'uploaded', read_note: null }] }
+				rows: [{ read_status: 'uploaded', read_note: null }]
 			});
 			// the cassette is spent, so the reader fails
 			expect((yield* Effect.flip(t.run_due())).runs).toHaveLength(1);
 			expect(yield* read()).toMatchObject({
-				facility_form: { rows: [{ read_status: 'failed', read_note: null }] }
+				rows: [{ read_status: 'failed', read_note: null }]
 			});
 		})
 	);
@@ -429,32 +393,28 @@ it.layer(
 						return yield* Effect.die(new Error('Expected the PO upload.'));
 					return upload.output;
 				});
-				const order = (yield* purchaser.act({
-					'purchase_order.create': [{ documents: [{ file: yield* file('unreadable.pdf') }] }]
-				})).records[0];
+				const order = (yield* purchaser.create.purchase_order([
+					{ documents: [{ file: yield* file('unreadable.pdf') }] }
+				])).records[0];
 				if (order === undefined) throw new Error('Expected the purchase order.');
 				const po = Schema.decodeUnknownSync(id_of('purchase_order'))(order.id);
 				const read = () =>
-					purchaser
-						.query({
-							po_document: {
-								where: { po: { eq: po } },
-								fields: ['revision', 'read_status', 'read_note'],
-								limit: 1
-							}
+					purchaser.query
+						.po_document({
+							name: 'row',
+							where: { po: { eq: po } },
+							limit: 1
 						})
-						.pipe(
-							Effect.map((found) => Schema.decodeUnknownSync(Filed)(found).po_document.rows[0])
-						);
+						.pipe(Effect.map((found) => Schema.decodeUnknownSync(Filed)(found).rows[0]));
 				expect(yield* read()).toMatchObject({ read_status: 'uploaded', read_note: null });
 				// the cassette is spent, so the reader fails
 				expect((yield* Effect.flip(t.run_due())).runs).toHaveLength(1);
 				const failed = yield* read();
 				expect(failed).toMatchObject({ read_status: 'failed', read_note: null });
 				if (failed === undefined) throw new Error('Expected the document.');
-				yield* purchaser.act({
-					'po_document.update': [{ target: failed, set: { file: yield* file('clearer.pdf') } }]
-				});
+				yield* purchaser.update.po_document([
+					{ target: failed, set: { file: yield* file('clearer.pdf') } }
+				]);
 				expect(yield* read()).toMatchObject({ read_status: 'uploaded', read_note: null });
 			})
 	);

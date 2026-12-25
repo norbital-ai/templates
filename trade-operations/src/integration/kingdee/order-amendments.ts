@@ -128,15 +128,14 @@ export const readOrderAmendments = Effect.fnUntraced(function* (
 		});
 	}
 
-	const { orders: orderStats } = yield* ctx.query({
-		orders: {
-			where: {
-				ledger: { eq: instance },
-				direction: { in: [...directions] },
-				kingdee_fid: { is_null: false }
-			},
-			aggregate: { count: true, min: ['kingdee_fid'], max: ['kingdee_fid'] }
-		}
+	const orderStats = yield* ctx.query.orders({
+		name: 'default',
+		where: {
+			ledger: { eq: instance },
+			direction: { in: [...directions] },
+			kingdee_fid: { is_null: false }
+		},
+		aggregate: { count: true, min: ['kingdee_fid'], max: ['kingdee_fid'] }
 	});
 	const orderCount = orderStats.count ?? 0;
 	const orderFidBounds = `${orderStats.min?.kingdee_fid ?? ''}|${orderStats.max?.kingdee_fid ?? ''}`;
@@ -163,19 +162,18 @@ export const readOrderAmendments = Effect.fnUntraced(function* (
 	// never amended (version `000`) has none.
 	const linked =
 		added && !under && !sameOrders
-			? (yield* ctx.query({
-					orders: {
-						where: {
-							ledger: { eq: instance },
-							direction: { in: [...directions] },
-							kingdee_fid: { is_null: false },
-							not: { kingdee: { contains: { version: '000' } } },
-							amendments: { none: {} }
-						},
-						fields: ['kingdee_fid'],
-						limit: ORDERS + 1
-					}
-				})).orders.rows.flatMap(({ kingdee_fid }) => kingdee_fid ?? [])
+			? (yield* ctx.query.orders({
+					name: 'unamended',
+					omit: ['amendments'],
+					where: {
+						ledger: { eq: instance },
+						direction: { in: [...directions] },
+						kingdee_fid: { is_null: false },
+						not: { kingdee: { contains: { version: '000' } } },
+						amendments: { none: {} }
+					},
+					limit: ORDERS + 1
+				})).rows.flatMap(({ kingdee_fid }) => kingdee_fid ?? [])
 			: [];
 	// a read under way goes on from its last entry, and ends on what stood when it began
 	const reading: typeof Cursor.Type = under
@@ -199,25 +197,21 @@ export const readOrderAmendments = Effect.fnUntraced(function* (
 			return direction ? [{ row, direction, fid: exactId(row, 'order_fid') }] : [];
 		})
 	);
-	const { orders: owned } = yield* ctx.query({
-		orders: {
-			where: {
-				ledger: { eq: instance },
-				direction: { in: [...directions] },
-				kingdee_fid: { in: [...new Set(read.map(({ fid }) => fid))] }
-			},
-			fields: ['direction', 'kingdee_fid'],
-			// an SO and a PO can carry the same number
-			limit: 2 * PAGE
-		}
+	const owned = yield* ctx.query.orders({
+		name: 'row',
+		where: {
+			ledger: { eq: instance },
+			direction: { in: [...directions] },
+			kingdee_fid: { in: [...new Set(read.map(({ fid }) => fid))] }
+		},
+		// an SO and a PO can carry the same number
+		limit: 2 * PAGE
 	});
 	const codes = [...new Set(read.flatMap(({ row }) => cleanText(row, 'item_code') ?? []))];
-	const { products } = yield* ctx.query({
-		products: {
-			where: { source: { eq: instance }, source_number: { in: codes } },
-			fields: ['source_number'],
-			limit: Math.max(1, codes.length)
-		}
+	const products = yield* ctx.query.products({
+		name: 'row',
+		where: { source: { eq: instance }, source_number: { in: codes } },
+		limit: Math.max(1, codes.length)
 	});
 	const byCode = new Map(products.rows.map(({ id, source_number }) => [source_number, id]));
 	const byOrder = new Map(

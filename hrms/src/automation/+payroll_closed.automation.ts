@@ -25,21 +25,25 @@ export default automation({
 		const { trigger } = ctx;
 		if (trigger.kind !== 'system' || trigger.cause !== 'write') return;
 		const runs = trigger.changes.map(({ id }) => id);
-		const { payslip, obligation } = yield* ctx.query({
-			obligation: {
-				where: { kind: { eq: 'TAKEN_BACK' }, state: { eq: 'OPEN' } },
-				fields: ['revision']
+		const { payslip, obligation } = yield* Effect.all(
+			{
+				obligation: ctx.query.obligation({
+					name: 'row',
+					where: { kind: { eq: 'TAKEN_BACK' }, state: { eq: 'OPEN' } }
+				}),
+				payslip: ctx.query.payslip({
+					name: 'payroll',
+					where: { payroll_run_id: { in: runs } },
+					omit: ['payroll_run_id', 'employment_id', 'breakdown']
+				})
 			},
-			payslip: {
-				where: { payroll_run_id: { in: runs } },
-				fields: ['employee_id']
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		yield* Effect.all(
 			[
 				obligation.rows.length === 0
 					? Effect.void
-					: ctx.act({ 'obligation.delete': obligation.rows.map((target) => ({ target })) }),
+					: ctx.delete.obligation(obligation.rows.map((target) => ({ target }))),
 				// leave a run posts into a year before this one can change what carried since, and service bands and
 				// anniversaries move on no event of their own: the run looks again at whom it paid
 				syncSoon(

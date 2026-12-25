@@ -76,23 +76,19 @@
 	const claimant = $derived(
 		!claiming || typeof stint !== 'string'
 			? null
-			: ctx.query({
-					employment: {
-						where: { id: { eq: idOf('employment', stint) } },
-						fields: ['employee_id'],
-						limit: 1
-					}
+			: ctx.query.employment({
+					name: 'kiosk',
+					where: { id: { eq: idOf('employment', stint) } },
+					limit: 1
 				})
 	);
-	const who = $derived(claimant?.current?.employment.rows[0]?.employee_id);
+	const who = $derived(claimant?.current?.rows[0]?.employee_id);
 	const balance = $derived(
 		who == null
 			? null
-			: ctx.query({
-					employee_balance: { where: { employee_id: { eq: who } }, fields: ['account'], limit: 1 }
-				})
+			: ctx.query.employee_balance({ name: 'row', where: { employee_id: { eq: who } }, limit: 1 })
 	);
-	const accounts = $derived(accountsOf(balance?.current?.employee_balance.rows[0]?.account ?? {}));
+	const accounts = $derived(accountsOf(balance?.current?.rows[0]?.account ?? {}));
 	/** What the person has left of a capped claim row; `null` where the law sets no cap. */
 	const leftOf = (row: JsonObject) =>
 		claiming && isJsonObject(row.lookup) && row.lookup.annual_limit != null

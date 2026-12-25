@@ -30,12 +30,13 @@ export default model('invoice', {
 		},
 		invoice_per_po: { unique: ['po', 'invoice_number'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			po: { fields: ['po_number'] },
 			drawdown: { fields: ['bank_reference', 'product', 'currency', 'amount'] },
 			lines: { fields: ['po_line', 'quantity', 'amount'] }
-		}
+		},
+		row: { fields: 'all' }
 	}
 });

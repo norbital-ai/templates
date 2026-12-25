@@ -201,10 +201,18 @@ const questionOf = Effect.fnUntraced(function* (
 	family: string,
 	finding: string | null
 ): Effect.fn.Return<Question, ReadFailed | Refusal> {
-	const held = yield* queryRows(ctx.query, {
-		...lawRead([code]),
-		statutory_finding: { where: { jurisdiction_code: { eq: code } }, limit: 10000 },
-		statutory_source: { where: { jurisdiction_code: { eq: code } }, limit: 10000 }
+	const held = yield* queryRows({
+		...lawRead(ctx.query, [code]),
+		statutory_finding: ctx.query.statutory_finding({
+			name: 'row',
+			where: { jurisdiction_code: { eq: code } },
+			limit: 10000
+		}),
+		statutory_source: ctx.query.statutory_source({
+			name: 'default',
+			where: { jurisdiction_code: { eq: code } },
+			limit: 10000
+		})
 	});
 	const law = lawsOf(held)(code, ctx.today);
 	if (law === undefined) return { kind: 'unknown' };
@@ -384,9 +392,7 @@ export default automation({
 			const codes =
 				code !== null
 					? [code]
-					: (yield* ctx.query({ jurisdiction: { fields: ['code'] } })).jurisdiction.rows.map(
-							(row) => row.code
-						);
+					: (yield* ctx.query.jurisdiction({ name: 'default' })).rows.map((row) => row.code);
 			for (const each of codes)
 				for (const scope of SCOPES)
 					yield* ctx.schedule(
@@ -401,8 +407,8 @@ export default automation({
 		// thinks. So the question is a scan's page: its end keeps the question with the run, for a retry too, and lets its
 		// reads go. Nothing rests on them: `statutory_filing` reads what is on file again.
 		const initial: Question = { kind: 'unknown' };
-		const question = yield* ctx.query(
-			{ jurisdiction: { where: { code: { eq: code } }, fields: ['code'], limit: 1 } },
+		const question = yield* ctx.query.jurisdiction(
+			{ name: 'default', where: { code: { eq: code } }, limit: 1 },
 			function* () {
 				return yield* questionOf(ctx, code, family, finding);
 			},

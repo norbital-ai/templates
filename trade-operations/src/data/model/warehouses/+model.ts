@@ -32,7 +32,10 @@ export default model('warehouses', {
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } }
 	},
 	// the ledger's name and connection: the dashboard judges each ledger's health through its warehouses
-	outputs: { default: { fields: 'all', source: { fields: ['name', 'active', 'status'] } } },
+	queries: {
+		default: { fields: 'all', source: { fields: ['name', 'active', 'status'] } },
+		row: { fields: 'all' }
+	},
 	constraints: { source_code: { unique: ['source', 'external_code'], import_key: true } },
 	indexes: { search: { text: ['name', 'external_code', 'group_code', 'group_name'] } },
 	create: { fields: 'all' },

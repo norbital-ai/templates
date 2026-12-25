@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { automation, type PlainDate } from '@norbital-ai/fuselage';
 import { leaveDaysOf } from '../data/model/employee_profile/service/person.js';
 import { leaveOffDay } from '../data/model/roster_entry/service/attendance.js';
@@ -60,86 +61,76 @@ export default automation({
 	policies: ['payroll_execution'],
 	run: function* ({ employee, entity }, ctx) {
 		// the station's company with what plans its days, and the person's stints there with what was agreed
-		const found = yield* ctx.query({
-			entity: { where: { id: { eq: entity } }, fields: ['time_zone'], limit: 1 },
-			employment: {
-				where: {
-					employee_id: { eq: idOf('employee_profile', employee) },
-					entity_id: { eq: entity }
-				},
-				fields: ['employee_id', 'employee_number', 'effective_range'],
-				terms: {
-					fields: [
-						'effective_from',
-						'clears',
-						'shift_pattern_id',
-						'pay_group_id',
-						'normal_days_per_week'
-					]
-				},
-				limit: 1000
+		const found = yield* Effect.all(
+			{
+				entity: ctx.query.entity({ name: 'self_service', where: { id: { eq: entity } }, limit: 1 }),
+				employment: ctx.query.employment({
+					name: 'punch',
+					where: {
+						employee_id: { eq: idOf('employee_profile', employee) },
+						entity_id: { eq: entity }
+					},
+					limit: 1000
+				}),
+				pay_group: ctx.query.pay_group({
+					name: 'row',
+					where: { entity_id: { eq: entity } },
+					limit: 1000
+				}),
+				shift_pattern: ctx.query.shift_pattern({
+					name: 'kiosk',
+					where: { entity_id: { eq: entity } },
+					limit: 1000
+				}),
+				shift_definition: ctx.query.shift_definition({
+					name: 'kiosk',
+					where: { entity_id: { eq: entity } },
+					limit: 1000
+				})
 			},
-			pay_group: {
-				where: { entity_id: { eq: entity } },
-				fields: ['payment_schedule'],
-				limit: 1000
-			},
-			shift_pattern: {
-				where: { entity_id: { eq: entity } },
-				fields: ['pattern', 'effective_range'],
-				limit: 1000
-			},
-			shift_definition: {
-				where: { entity_id: { eq: entity } },
-				fields: ['code', 'name', 'variant'],
-				limit: 1000
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const zone = found.entity.rows[0]?.time_zone;
 		if (zone === undefined) return yield* ctx.refuse('kiosk.station_unavailable');
 		const nowMs = Date.parse(ctx.now);
 		const today = dayIn(nowMs, zone);
 		const yesterday = addDays(today, -1);
 		const stints = found.employment.rows.map((row) => row.id);
-		const days = yield* ctx.query({
-			// ponytail: the roster a month back; a holiday replacing a day further off reads that day's pattern
-			roster_entry: {
-				where: {
-					employment_id: { in: stints },
-					work_date: { gte: addDays(today, -31), lte: today }
-				},
-				fields: [
-					'employment_id',
-					'work_date',
-					'shift_definition_id',
-					'planned_overtime_intervals',
-					'actual_worked_intervals',
-					'revision'
-				],
-				limit: 1000
+		const days = yield* Effect.all(
+			{
+				// ponytail: the roster a month back; a holiday replacing a day further off reads that day's pattern
+				roster_entry: ctx.query.roster_entry({
+					name: 'kiosk',
+					where: {
+						employment_id: { in: stints },
+						work_date: { gte: addDays(today, -31), lte: today }
+					},
+					limit: 1000
+				}),
+				holiday: ctx.query.holiday({
+					name: 'kiosk',
+					where: {
+						entity_id: { eq: entity },
+						// a person's own holiday takes the company's off them on the date it replaces
+						or: [{ date: { eq: today } }, { replaces: { eq: today } }],
+						published_at: { is_null: false },
+						kind: { ne: 'MAKEUP_WORKDAY' }
+					},
+					omit: ['entity_id', 'kind'],
+					limit: 100
+				}),
+				leave_catalog_entry: ctx.query.leave_catalog_entry({
+					name: 'kiosk',
+					where: {
+						employment_id: { in: stints },
+						encashment: { eq: false },
+						leave_catalog_entry_day: { some: { incurred_on: { eq: today } } }
+					},
+					limit: 100
+				})
 			},
-			holiday: {
-				where: {
-					entity_id: { eq: entity },
-					// a person's own holiday takes the company's off them on the date it replaces
-					or: [{ date: { eq: today } }, { replaces: { eq: today } }],
-					published_at: { is_null: false },
-					kind: { ne: 'MAKEUP_WORKDAY' }
-				},
-				fields: ['date', 'name', 'published_at', 'employee_id', 'replaces', 'given_to'],
-				limit: 100
-			},
-			leave_catalog_entry: {
-				where: {
-					employment_id: { in: stints },
-					encashment: { eq: false },
-					leave_catalog_entry_day: { some: { incurred_on: { eq: today } } }
-				},
-				fields: ['employment_id'],
-				leave_catalog_entry_day: { where: { incurred_on: { eq: today } }, fields: ['part'] },
-				limit: 100
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const rowOn = (day: PlainDate) => days.roster_entry.rows.find((row) => row.work_date === day);
 		const shiftOf = (id: string | null) => found.shift_definition.rows.find((row) => row.id === id);
 		const ago = (at: string) => nowMs - Date.parse(at);
@@ -194,7 +185,9 @@ export default automation({
 				(row?.planned_overtime_intervals?.length ?? 0) > 0 ? undefined : leaveOffDay(day, own);
 			const leave = new Set(
 				days.leave_catalog_entry.rows.flatMap((entry) =>
-					entry.leave_catalog_entry_day.map(({ part }) => part)
+					entry.leave_catalog_entry_day.flatMap(({ incurred_on, part }) =>
+						incurred_on === today ? [part] : []
+					)
 				)
 			);
 			const reason = off ?? (leave.size === 2 ? ('LEAVE' as const) : undefined);
@@ -232,22 +225,18 @@ export default automation({
 				? [...clock, { start: ctx.now, end: null }]
 				: [...clock.slice(0, -1), { ...leaving, end: ctx.now }];
 		if (row === undefined)
-			yield* ctx.act({
-				'roster_entry.create': [
-					{
-						employment_id: stint.id,
-						work_date: day,
-						...(shift === undefined ? {} : { shift_definition_id: shift.id }),
-						actual_worked_intervals
-					}
-				]
-			});
+			yield* ctx.create.roster_entry([
+				{
+					employment_id: stint.id,
+					work_date: day,
+					...(shift === undefined ? {} : { shift_definition_id: shift.id }),
+					actual_worked_intervals
+				}
+			]);
 		else
-			yield* ctx.act({
-				'roster_entry.update': [
-					{ target: { id: row.id, revision: row.revision }, set: { actual_worked_intervals } }
-				]
-			});
+			yield* ctx.update.roster_entry([
+				{ target: { id: row.id, revision: row.revision }, set: { actual_worked_intervals } }
+			]);
 		return {
 			outcome: leaving === undefined ? ('clocked_in' as const) : ('clocked_out' as const),
 			employee_number,

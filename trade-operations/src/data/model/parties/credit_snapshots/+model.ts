@@ -60,11 +60,17 @@ export default model('credit_snapshots', {
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } },
 		party: { kind: 'ref', to: 'parties' }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			party: { fields: ['name', 'external_code', 'related_party'], orders: { fields: ['id'] } }
-		}
+		},
+		// how each customer stands against its limit
+		standing: {
+			fields: ['currency', 'credit_limit', 'credit_used', 'credit_hold'],
+			party: { fields: ['name', 'related_party'] }
+		},
+		row: { fields: 'all' }
 	},
 	constraints: { natural_key: { unique: ['source', 'external_code'], import_key: true } },
 	indexes: {

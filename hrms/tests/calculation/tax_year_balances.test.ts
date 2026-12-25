@@ -10,17 +10,7 @@ import type { JsonObject } from '../../src/lib/contracts.ts';
 import { idOf } from '../../src/lib/reads.ts';
 import { books } from '../books.ts';
 import { cents, pay, run } from '../pay_kit.ts';
-import {
-	ENTITY,
-	pack,
-	storedQuery,
-	uuid,
-	lawWith,
-	packTerms,
-	stintOver,
-	Company,
-	type Stage
-} from '../kit.ts';
+import { ENTITY, pack, uuid, lawWith, packTerms, stintOver, Company, type Stage } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
 type Seed = ReturnType<typeof pack>;
@@ -53,20 +43,24 @@ const example = (amount: number, from = '2025-01-01', schemes: JsonObject = {}):
 	);
 const enter = (t: Stage, code: string, quantity: number, on: string) =>
 	Effect.flatMap(t.as(t.admin), (caller) =>
-		caller.act({
-			'adhoc_catalog_entry.create': [
-				{
-					employment_id: EMPLOYMENT,
-					catalog_code: code,
-					description: code,
-					quantity: String(quantity),
-					incurred_on: PlainDate.unsafe(on)
-				}
-			]
-		})
+		caller.create.adhoc_catalog_entry([
+			{
+				employment_id: EMPLOYMENT,
+				catalog_code: code,
+				description: code,
+				quantity: String(quantity),
+				incurred_on: PlainDate.unsafe(on)
+			}
+		])
 	);
 const slips = (t: Stage) =>
-	storedQuery(t, { payslip: { limit: 100 }, payroll_run: { limit: 100 } }).pipe(
+	Effect.all(
+		{
+			payslip: t.stored_query.payslip({ name: 'row', limit: 100 }),
+			payroll_run: t.stored_query.payroll_run({ name: 'row', limit: 100 })
+		},
+		{ concurrency: 'unbounded' }
+	).pipe(
 		Effect.map((got) =>
 			got.payslip.rows
 				.map((slip) => ({

@@ -1,5 +1,6 @@
 import { DateTime, Duration } from 'effect';
 import { covers, inForce, type Change } from '../../../../lib/dated.js';
+import { refId } from '../../../../lib/reads.js';
 import type { LeaveDays } from '../../roster_entry/service/attendance.js';
 import {
 	addDays,
@@ -137,16 +138,16 @@ export interface Parts {
 	readonly dependants: readonly JsonObject[];
 }
 
-/** The stints a read holds, each with its own rows: the five roots as read, on plain ids. */
+/** The stints a read holds, each with its own rows: the five models as read, on plain ids or on the rows they link. */
 export const partsIn = (
 	found: Readonly<Record<string, readonly JsonObject[] | undefined>>
 ): readonly Parts[] => {
-	const terms = Map.groupBy(found.contract_terms ?? [], (row) => String(row.employment_id));
+	const terms = Map.groupBy(found.contract_terms ?? [], (row) => refId(row.employment_id));
 	const parameters = Map.groupBy(found.statutory_parameters ?? [], (row) =>
-		String(row.employment_id)
+		refId(row.employment_id)
 	);
 	const profiles = new Map((found.employee_profile ?? []).map((row) => [String(row.id), row]));
-	const dependants = Map.groupBy(found.dependant ?? [], (row) => String(row.employee_id));
+	const dependants = Map.groupBy(found.dependant ?? [], (row) => refId(row.employee_id));
 	return (found.employment ?? []).map((stint) => ({
 		stint,
 		terms: terms.get(String(stint.id)) ?? [],
@@ -361,14 +362,17 @@ export const startsOf = (
 };
 
 /**
- * Stints read with `entity_id` expanded to `{ id, settings_code }`: the rows back on plain ids, and the law code of each
- * entity they name, as `startsOf` takes them.
+ * Stints read by the `chain` query, or as a person's own in a run: the rows back on plain ids, and the law code of each
+ * company they name, as `startsOf` takes them.
  */
 export const chainOf = (rows: readonly JsonObject[]) => ({
-	chain: rows.map((row) => {
-		const { entity_id: entity } = row;
-		return jsonObject({ ...row, ...(isDynObject(entity) ? { entity_id: entity.id } : {}) });
-	}),
+	chain: rows.map((row) =>
+		jsonObject({
+			...row,
+			entity_id: refId(row.entity_id) ?? null,
+			employee_id: refId(row.employee_id) ?? null
+		})
+	),
 	lineage: new Map(
 		rows.flatMap((row) => {
 			const entity = row.entity_id;

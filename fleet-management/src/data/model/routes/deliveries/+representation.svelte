@@ -22,21 +22,17 @@
 	const routeMeta = $derived(
 		record?.route_id == null
 			? null
-			: ctx.query({
-					routes: {
-						where: { id: { eq: record.route_id } },
-						fields: ['route_number', 'vehicle_id', 'driver_id'],
-						vehicle_id: { fields: ['registration_no'] },
-						driver_id: { fields: ['full_name'] },
-						limit: 1
-					}
+			: ctx.query.routes({
+					name: 'default',
+					where: { id: { eq: record.route_id } },
+					limit: 1
 				})
 	);
 
 	/** The receipt as a PDF, once the route it went out on is known. */
 	const receipt = $derived.by(() => {
 		if (record === null || (routeMeta !== null && routeMeta.current === undefined)) return null;
-		const route = routeMeta?.current?.routes.rows[0];
+		const route = routeMeta?.current?.rows[0];
 		return ctx.preview_pdf(
 			{
 				html: buildPodReceiptHtml({

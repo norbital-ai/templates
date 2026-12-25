@@ -27,18 +27,16 @@
 	const read = $derived(
 		currency === null
 			? null
-			: ctx.query({
-					commission_rules: {
-						where: { currency: { eq: currency } },
-						fields: ['effective_on', 'active'],
-						limit: 200
-					}
+			: ctx.query.commission_rules({
+					name: 'default',
+					where: { currency: { eq: currency } },
+					limit: 200
 				})
 	);
 	const version = $derived(
 		view.mode === 'create'
 			? undefined
-			: commissionVersions(read?.current?.commission_rules.rows ?? [], day.today).find(
+			: commissionVersions(read?.current?.rows ?? [], day.today).find(
 					({ rule }) => rule.id === view.record.id
 				)
 	);

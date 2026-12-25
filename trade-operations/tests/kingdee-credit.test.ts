@@ -157,11 +157,10 @@ const setup = Effect.fnUntraced(function* () {
 		creditAccount: fixture.configuration().writeAccount,
 		creditPolicy: kingdeeCreditPolicy
 	};
-	yield* as.act({
-		'sys_integration.update': [{ target: { id: instance }, set: { configuration } }]
-	});
+	yield* as.update.sys_integration([{ target: { id: instance }, set: { configuration } }]);
 	yield* t.pull('parties');
-	const read = () => as.query({ credit_snapshots: { where: { source: { eq: instance } } } });
+	const read = () =>
+		as.query.credit_snapshots({ name: 'row', where: { source: { eq: instance } } });
 	return { t, as, state, instance, configuration, read };
 });
 
@@ -174,7 +173,7 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 			Effect.gen(function* () {
 				const s = yield* setup();
 				yield* s.t.pull('credit_snapshots');
-				let row = firstRow((yield* s.read()).credit_snapshots.rows);
+				let row = firstRow((yield* s.read()).rows);
 				expect(sameDecimal(row.credit_used, '113')).toBe(true);
 				expect(sameDecimal(row.credit_available, '99887')).toBe(true);
 				const identity = row.id;
@@ -182,7 +181,7 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 				s.state.observed = '2026-11-17T03:10:00.000Z';
 				s.t.clock.advance('10min');
 				yield* s.t.run_due();
-				row = firstRow((yield* s.read()).credit_snapshots.rows);
+				row = firstRow((yield* s.read()).rows);
 				expect(row.id).toBe(identity);
 				expect(sameDecimal(row.credit_used, '88')).toBe(true);
 				expect(sameDecimal(row.credit_available, '99912')).toBe(true);
@@ -193,14 +192,14 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 				// an unchanged position does not cross the link again and writes nothing: its row keeps the time it
 				// changed, and its freshness is the feed's health on the ledger
 				expect(s.state.transfers).toBe(transfers);
-				row = firstRow((yield* s.read()).credit_snapshots.rows);
+				row = firstRow((yield* s.read()).rows);
 				expect(row).toEqual(changed);
 				expect(row.as_of).toBe('2026-11-17T03:10:00.000Z');
 				const retained = row;
 				// a customer this ledger does not hold refuses the whole read, and the last good position stands
 				s.state.rows = [{ ...credit, customer_id: '999' }];
 				expect(Exit.isFailure(yield* Effect.exit(s.t.pull('credit_snapshots')))).toBe(true);
-				expect(firstRow((yield* s.read()).credit_snapshots.rows)).toEqual(retained);
+				expect(firstRow((yield* s.read()).rows)).toEqual(retained);
 				// and so does each malformed row, read for read
 				expect(Exit.isSuccess(yield* Effect.exit(observe(page)))).toBe(true);
 				for (const broken of [
@@ -218,10 +217,10 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 				s.state.rows = [{ ...credit, oldest_days: 31 }];
 				s.state.unavailable = true;
 				expect(Exit.isFailure(yield* Effect.exit(s.t.pull('credit_snapshots')))).toBe(true);
-				expect(firstRow((yield* s.read()).credit_snapshots.rows)).toEqual(retained);
+				expect(firstRow((yield* s.read()).rows)).toEqual(retained);
 				s.state.unavailable = false;
 				yield* s.t.pull('credit_snapshots');
-				expect(firstRow((yield* s.read()).credit_snapshots.rows).credit_hold).toBe(true);
+				expect(firstRow((yield* s.read()).rows).credit_hold).toBe(true);
 			})
 	);
 
@@ -240,9 +239,7 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 				};
 				s.state.rows = [owed];
 				yield* s.t.pull('credit_snapshots');
-				expect(
-					sameDecimal(firstRow((yield* s.read()).credit_snapshots.rows).credit_used, '238')
-				).toBe(true);
+				expect(sameDecimal(firstRow((yield* s.read()).rows).credit_used, '238')).toBe(true);
 				// the snapshot is what the read makes of each customer: by the formula and controls selected
 				const customer = (terms: { readonly options: Json[]; readonly customers: Json[] }) =>
 					observe({ ...page, ...terms }).pipe(Effect.map(({ rows }) => firstRow(rows ?? [])));
@@ -271,7 +268,7 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 				}
 				s.state.rows = [];
 				yield* s.t.pull('credit_snapshots');
-				const row = firstRow((yield* s.read()).credit_snapshots.rows);
+				const row = firstRow((yield* s.read()).rows);
 				expect(row.credit_limit).toBeNull();
 				expect(row.credit_used).toBeNull();
 				expect(row.credit_available).toBeNull();
@@ -285,10 +282,10 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 			Effect.gen(function* () {
 				const s = yield* setup();
 				yield* s.t.pull('credit_snapshots');
-				const retained = (yield* s.read()).credit_snapshots.rows;
+				const retained = (yield* s.read()).rows;
 				s.state.options = [];
 				expect(Exit.isFailure(yield* Effect.exit(s.t.pull('credit_snapshots')))).toBe(true);
-				expect((yield* s.read()).credit_snapshots.rows).toEqual(retained);
+				expect((yield* s.read()).rows).toEqual(retained);
 				// the read refuses each of them, as it refuses the one above
 				for (const options of [
 					[],
@@ -372,13 +369,12 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 					creditAccount: fixture.configuration().writeAccount,
 					creditPolicy: kingdeeOrgCreditPolicy
 				};
-				yield* as.act({
-					'sys_integration.update': [{ target: { id: instance }, set: { configuration } }]
-				});
+				yield* as.update.sys_integration([{ target: { id: instance }, set: { configuration } }]);
 				yield* t.pull('parties');
 				yield* t.pull('credit_snapshots');
-				const read = () => as.query({ credit_snapshots: { where: { source: { eq: instance } } } });
-				const good = firstRow((yield* read()).credit_snapshots.rows);
+				const read = () =>
+					as.query.credit_snapshots({ name: 'row', where: { source: { eq: instance } } });
+				const good = firstRow((yield* read()).rows);
 				expect(sameDecimal(good.credit_used, '130000')).toBe(true);
 				expect(good.credit_hold).toBe(true);
 
@@ -402,7 +398,7 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 					}
 				];
 				yield* t.pull('credit_snapshots');
-				const overdue = firstRow((yield* read()).credit_snapshots.rows);
+				const overdue = firstRow((yield* read()).rows);
 				expect(sameDecimal(overdue.credit_used, '40000')).toBe(true);
 				expect(overdue.credit_hold).toBe(true);
 
@@ -422,7 +418,7 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 					}
 				];
 				expect(Exit.isFailure(yield* Effect.exit(t.pull('credit_snapshots')))).toBe(true);
-				expect(firstRow((yield* read()).credit_snapshots.rows)).toEqual(overdue);
+				expect(firstRow((yield* read()).rows)).toEqual(overdue);
 			})
 	);
 
@@ -459,7 +455,8 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 				const instance = fixtureId('sys_integration', 'kingdee');
 				yield* t.pull('parties');
 				const party = firstRow(
-					(yield* as.query({ parties: { where: { external_code: { eq: '101' } } } })).parties.rows
+					(yield* as.query.parties({ name: 'default', where: { external_code: { eq: '101' } } }))
+						.rows
 				);
 				yield* t.syncs.write('credit_snapshots.sync.kingdee', [
 					{
@@ -478,21 +475,19 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 					[kingdeeOrgCreditPolicy, '9001', 'UPDATE dbo.t_Organization SET FCreditLimit='],
 					[kingdeeCreditPolicy, '9002', 'UPDATE dbo.ICCreditObject SET FAmount=']
 				] as const) {
-					yield* as.act({
-						'sys_integration.update': [
-							{
-								target: { id: instance },
-								set: {
-									configuration: {
-										...fixture.configuration(),
-										creditAccount: fixture.configuration().writeAccount,
-										creditPolicy,
-										directWriteCreditLimit: true
-									}
+					yield* as.update.sys_integration([
+						{
+							target: { id: instance },
+							set: {
+								configuration: {
+									...fixture.configuration(),
+									creditAccount: fixture.configuration().writeAccount,
+									creditPolicy,
+									directWriteCreditLimit: true
 								}
 							}
-						]
-					});
+						}
+					]);
 					yield* t.syncs.write('credit_releases.sync.kingdee', [
 						{
 							external_code: `do:${fid}`,
@@ -509,17 +504,15 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 						}
 					]);
 					const release = firstRow(
-						(yield* as.query({ credit_releases: { where: { delivery_fid: { eq: fid } } } }))
-							.credit_releases.rows
+						(yield* as.query.credit_releases({ name: 'row', where: { delivery_fid: { eq: fid } } }))
+							.rows
 					);
-					yield* as.act({
-						'credit_releases.update': [
-							{
-								target: yield* t.target('credit_releases', release.id),
-								set: { approval_status: 'approved', route: 'permanent', reason: 'Volume grew' }
-							}
-						]
-					});
+					yield* as.update.credit_releases([
+						{
+							target: yield* t.target('credit_releases', release.id),
+							set: { approval_status: 'approved', route: 'permanent', reason: 'Volume grew' }
+						}
+					]);
 					yield* t.deliver();
 					const write = writes.at(-1);
 					// the limit is worked out in Kingdee: it is sent what was agreed, never the limit to set
@@ -641,24 +634,22 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 					creditAccount: fixture.configuration().writeAccount,
 					creditPolicy: kingdeeOrgCreditPolicy
 				};
-				yield* as.act({
-					'sys_integration.update': [{ target: { id: instance }, set: { configuration } }]
-				});
+				yield* as.update.sys_integration([{ target: { id: instance }, set: { configuration } }]);
 				yield* t.pull('parties');
 				const readControl = () =>
-					as.query({ credit_controls: { where: { source: { eq: instance } } } });
+					as.query.credit_controls({ name: 'row', where: { source: { eq: instance } } });
 				const readSnap = () =>
-					as.query({ credit_snapshots: { where: { source: { eq: instance } } } });
+					as.query.credit_snapshots({ name: 'row', where: { source: { eq: instance } } });
 
 				// 1. Hard block (3) + Amount only (1): overdue AR does NOT set credit_hold; mirrors exact config
 				yield* t.pull('credit_controls');
 				yield* t.pull('credit_snapshots');
-				expect(firstRow((yield* readControl()).credit_controls.rows)).toMatchObject({
+				expect(firstRow((yield* readControl()).rows)).toMatchObject({
 					enforcement: 'block',
 					control_scope: 'amount',
 					customer_targeted: true
 				});
-				expect(firstRow((yield* readSnap()).credit_snapshots.rows)).toMatchObject({
+				expect(firstRow((yield* readSnap()).rows)).toMatchObject({
 					credit_hold: false,
 					credit_managed: true,
 					credit_object_present: true,
@@ -672,11 +663,11 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 				state.options = [{ mask: '83271', control_range: '3', control: 3, credit_object: 1 }];
 				yield* t.pull('credit_controls');
 				yield* t.pull('credit_snapshots');
-				expect(firstRow((yield* readControl()).credit_controls.rows)).toMatchObject({
+				expect(firstRow((yield* readControl()).rows)).toMatchObject({
 					enforcement: 'block',
 					control_scope: 'both'
 				});
-				expect(firstRow((yield* readSnap()).credit_snapshots.rows)).toMatchObject({
+				expect(firstRow((yield* readSnap()).rows)).toMatchObject({
 					credit_hold: false,
 					day_control: false,
 					control_scope: 'amount'
@@ -686,7 +677,7 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 				state.observed = '2026-11-17T03:10:00.000Z';
 				state.rows = [{ ...state.rows[0], day_control: true }];
 				yield* t.pull('credit_snapshots');
-				expect(firstRow((yield* readSnap()).credit_snapshots.rows)).toMatchObject({
+				expect(firstRow((yield* readSnap()).rows)).toMatchObject({
 					credit_hold: true,
 					day_control: true,
 					control_scope: 'both'
@@ -697,11 +688,11 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 				state.creditEnabled = '0';
 				yield* t.pull('credit_controls');
 				yield* t.pull('credit_snapshots');
-				expect(firstRow((yield* readControl()).credit_controls.rows)).toMatchObject({
+				expect(firstRow((yield* readControl()).rows)).toMatchObject({
 					enforcement: 'disabled',
 					control_scope: 'none'
 				});
-				expect(firstRow((yield* readSnap()).credit_snapshots.rows)).toMatchObject({
+				expect(firstRow((yield* readSnap()).rows)).toMatchObject({
 					credit_hold: false,
 					control_mode: 'disabled',
 					control_scope: 'none'
@@ -713,11 +704,11 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 				state.options = [{ mask: '83271', control_range: '3', control: 1, credit_object: 1 }];
 				yield* t.pull('credit_controls');
 				yield* t.pull('credit_snapshots');
-				expect(firstRow((yield* readControl()).credit_controls.rows)).toMatchObject({
+				expect(firstRow((yield* readControl()).rows)).toMatchObject({
 					enforcement: 'warn',
 					control_scope: 'both'
 				});
-				expect(firstRow((yield* readSnap()).credit_snapshots.rows)).toMatchObject({
+				expect(firstRow((yield* readSnap()).rows)).toMatchObject({
 					credit_hold: false,
 					control_mode: 'warn',
 					control_scope: 'both'
@@ -728,12 +719,12 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 				state.options = [{ mask: '83271', control_range: '3', control: 3, credit_object: 0 }];
 				yield* t.pull('credit_controls');
 				yield* t.pull('credit_snapshots');
-				expect(firstRow((yield* readControl()).credit_controls.rows)).toMatchObject({
+				expect(firstRow((yield* readControl()).rows)).toMatchObject({
 					enforcement: 'block',
 					control_scope: 'none',
 					customer_targeted: false
 				});
-				expect(firstRow((yield* readSnap()).credit_snapshots.rows)).toMatchObject({
+				expect(firstRow((yield* readSnap()).rows)).toMatchObject({
 					credit_hold: false,
 					control_scope: 'none'
 				});
@@ -756,7 +747,7 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 				});
 				s.state.observed = '2026-11-17T03:03:00.000Z';
 				yield* s.t.pull('credit_snapshots');
-				const row = firstRow((yield* s.read()).credit_snapshots.rows);
+				const row = firstRow((yield* s.read()).rows);
 				expect(row.as_of).toBe(s.state.observed);
 				expect(sameDecimal(row.credit_used, '113')).toBe(true);
 			})
@@ -770,59 +761,51 @@ layer(credits, { excludeTestServices: true })('Kingdee credit, before any positi
 		() =>
 			Effect.gen(function* () {
 				const s = yield* setup();
-				yield* s.as.act({
-					'sys_integration.update': [
-						{
-							target: { id: s.instance },
-							set: { configuration: { ...s.configuration, creditPolicy: null } }
-						}
-					]
-				});
+				yield* s.as.update.sys_integration([
+					{
+						target: { id: s.instance },
+						set: { configuration: { ...s.configuration, creditPolicy: null } }
+					}
+				]);
 				expect(Exit.isFailure(yield* Effect.exit(s.t.pull('credit_snapshots')))).toBe(true);
 				expect(s.state.reads).toBe(0);
-				expect((yield* s.read()).credit_snapshots.rows).toHaveLength(0);
+				expect((yield* s.read()).rows).toHaveLength(0);
 				const wrong = '00000000-0000-0000-0000-000000000001/00000000-0000-0000-0000-000000000002';
-				yield* s.as.act({
-					'sys_integration.update': [
-						{
-							target: { id: s.instance },
-							set: { configuration: { ...s.configuration, creditAccount: wrong } }
-						}
-					]
-				});
+				yield* s.as.update.sys_integration([
+					{
+						target: { id: s.instance },
+						set: { configuration: { ...s.configuration, creditAccount: wrong } }
+					}
+				]);
 				expect(Exit.isFailure(yield* Effect.exit(s.t.pull('credit_snapshots')))).toBe(true);
-				expect((yield* s.read()).credit_snapshots.rows).toHaveLength(0);
-				yield* s.as.act({
-					'sys_integration.update': [
-						{ target: { id: s.instance }, set: { configuration: s.configuration } }
-					]
-				});
+				expect((yield* s.read()).rows).toHaveLength(0);
+				yield* s.as.update.sys_integration([
+					{ target: { id: s.instance }, set: { configuration: s.configuration } }
+				]);
 				yield* s.t.pull('credit_snapshots');
-				const retained = (yield* s.read()).credit_snapshots.rows;
-				yield* s.as.act({
-					'sys_integration.update': [
-						{
-							target: { id: s.instance },
-							set: { configuration: { ...s.configuration, creditAccount: wrong } }
-						}
-					]
-				});
+				const retained = (yield* s.read()).rows;
+				yield* s.as.update.sys_integration([
+					{
+						target: { id: s.instance },
+						set: { configuration: { ...s.configuration, creditAccount: wrong } }
+					}
+				]);
 				expect(Exit.isFailure(yield* Effect.exit(s.t.pull('credit_snapshots')))).toBe(true);
-				expect((yield* s.read()).credit_snapshots.rows).toEqual(retained);
-				yield* s.as.act({
-					'sys_integration.update': [
+				expect((yield* s.read()).rows).toEqual(retained);
+				yield* s.as.transaction([
+					s.as.update.sys_integration([
 						{ target: { id: s.instance }, set: { configuration: s.configuration } }
-					],
-					'sys_integration.create': [
+					]),
+					s.as.create.sys_integration([
 						{
 							integration: 'kingdee',
 							name: 'Duplicate credit account',
 							configuration: s.configuration
 						}
-					]
-				});
+					])
+				]);
 				expect(Exit.isFailure(yield* Effect.exit(s.t.pull('credit_snapshots')))).toBe(true);
-				expect((yield* s.read()).credit_snapshots.rows).toEqual(retained);
+				expect((yield* s.read()).rows).toEqual(retained);
 			})
 	);
 });

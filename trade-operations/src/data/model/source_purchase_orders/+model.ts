@@ -13,7 +13,7 @@ export default model('source_purchase_orders', {
 		entries: { kind: 'json', shape: purchaseOrderEntries },
 		expense_notice: { kind: 'json', optional: true, shape: purchaseExpenseNotice }
 	},
-	outputs: { default: { fields: 'all', source: { fields: ['name'] } } },
+	queries: { default: { fields: 'all', source: { fields: ['name'] } }, row: { fields: 'all' } },
 	constraints: { one_per_period: { unique: ['source', 'period'], import_key: true } },
 	create: { fields: 'all' },
 	update: { fields: 'all' }

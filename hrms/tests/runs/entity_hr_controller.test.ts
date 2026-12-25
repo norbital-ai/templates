@@ -17,8 +17,6 @@ import {
 	pack,
 	packTerms,
 	lawWith,
-	query,
-	storedQuery,
 	syncAll,
 	uuid,
 	wholeDays,
@@ -166,29 +164,25 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				const hrManager = yield* t.as(t.member(['hr_manager'], { id: MANAGER_ID }));
 
 				// Assign MULTIPLE controllers (Alice & Bob) to Entity A, and Bob ALSO to Entity B; leave Charlie unassigned
-				yield* hrManager.act({
-					'entity_hr_controller.create': [
-						{ entity_id: ENTITY, user_id: ALICE_ID },
-						{ entity_id: ENTITY, user_id: BOB_ID },
-						{ entity_id: ENTITY_B, user_id: BOB_ID }
-					]
-				});
+				yield* hrManager.create.entity_hr_controller([
+					{ entity_id: ENTITY, user_id: ALICE_ID },
+					{ entity_id: ENTITY, user_id: BOB_ID },
+					{ entity_id: ENTITY_B, user_id: BOB_ID }
+				]);
 
 				// Run March payroll on both Entity A and Entity B so both entities have runs & payslips
-				yield* hrManager.act({
-					'payroll_run.create': [
-						{ entity_id: ENTITY, period: '2026-03' },
-						{ entity_id: ENTITY_B, period: '2026-03' }
-					]
-				});
+				yield* hrManager.create.payroll_run([
+					{ entity_id: ENTITY, period: '2026-03' },
+					{ entity_id: ENTITY_B, period: '2026-03' }
+				]);
 				yield* settled(t);
-				const allRuns = (yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run.rows;
-				yield* hrManager.act({
-					'payroll_run.update': allRuns.map((target) => ({
+				const allRuns = (yield* t.stored_query.payroll_run({ name: 'row', limit: 10 })).rows;
+				yield* hrManager.update.payroll_run(
+					allRuns.map((target) => ({
 						target,
 						set: { state: 'CLOSED' as const }
 					}))
-				});
+				);
 				yield* settled(t);
 
 				const alice = yield* t.as(t.member(['entity_hr_controller'], { id: ALICE_ID }));
@@ -196,20 +190,22 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				const charlie = yield* t.as(t.member(['entity_hr_controller'], { id: CHARLIE_ID }));
 
 				// 1. Alice (assigned to Entity A only) sees ONLY Entity A across every HR/payroll model
-				const aliceData = yield* query(t, alice, {
-					entity: { fields: ['id', 'name'], limit: 10 },
-					employee_profile: { fields: ['id', 'name'], limit: 10 },
-					employment: { fields: ['id', 'entity_id'], limit: 10 },
-					contract_terms: { fields: ['id', 'employment_id', 'rate'], limit: 10 },
-					payroll_run: { fields: ['id', 'entity_id', 'period'], limit: 10 },
-					payslip: {
-						fields: ['id', 'net_pay'],
-						payroll_run_id: { fields: ['entity_id'] },
-						limit: 10
+				const aliceData = yield* Effect.all(
+					{
+						entity: alice.query.entity({ name: 'row', limit: 10 }),
+						employee_profile: alice.query.employee_profile({ name: 'row', limit: 10 }),
+						employment: alice.query.employment({ name: 'row', limit: 10 }),
+						contract_terms: alice.query.contract_terms({ name: 'row', limit: 10 }),
+						payroll_run: alice.query.payroll_run({ name: 'row', limit: 10 }),
+						payslip: alice.query.payslip({
+							name: 'facts',
+							limit: 10
+						}),
+						employee_balance: alice.query.employee_balance({ name: 'row', limit: 10 }),
+						pay_group: alice.query.pay_group({ name: 'row', limit: 10 })
 					},
-					employee_balance: { fields: ['id', 'employee_id'], limit: 10 },
-					pay_group: { fields: ['id', 'entity_id'], limit: 10 }
-				});
+					{ concurrency: 'unbounded' }
+				);
 				assert.deepEqual(
 					aliceData.entity.rows.map((r) => r.id),
 					[ENTITY]
@@ -238,22 +234,28 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				assert.ok(aliceData.pay_group.rows.every((r) => r.entity_id === ENTITY));
 
 				// 2. Bob (assigned to BOTH Entity A & Entity B) sees BOTH entities' profiles, salaries, and payslips
-				const bobData = yield* query(t, bob, {
-					entity: { fields: ['id'], limit: 10 },
-					employee_profile: { fields: ['id'], limit: 10 },
-					payslip: { fields: ['id'], payroll_run_id: { fields: ['entity_id'] }, limit: 10 }
-				});
+				const bobData = yield* Effect.all(
+					{
+						entity: bob.query.entity({ name: 'row', limit: 10 }),
+						employee_profile: bob.query.employee_profile({ name: 'row', limit: 10 }),
+						payslip: bob.query.payslip({ name: 'facts', limit: 10 })
+					},
+					{ concurrency: 'unbounded' }
+				);
 				assert.equal(bobData.entity.rows.length, 2);
 				assert.equal(bobData.employee_profile.rows.length, 2);
 				assert.equal(bobData.payslip.rows.length, 2);
 
 				// 3. Charlie (unassigned) sees ZERO entities, ZERO profiles, ZERO salaries, ZERO payslips
-				const charlieData = yield* query(t, charlie, {
-					entity: { fields: ['id'], limit: 10 },
-					employee_profile: { fields: ['id'], limit: 10 },
-					contract_terms: { fields: ['id'], limit: 10 },
-					payslip: { fields: ['id'], limit: 10 }
-				});
+				const charlieData = yield* Effect.all(
+					{
+						entity: charlie.query.entity({ name: 'row', limit: 10 }),
+						employee_profile: charlie.query.employee_profile({ name: 'row', limit: 10 }),
+						contract_terms: charlie.query.contract_terms({ name: 'row', limit: 10 }),
+						payslip: charlie.query.payslip({ name: 'row', limit: 10 })
+					},
+					{ concurrency: 'unbounded' }
+				);
 				assert.equal(charlieData.entity.rows.length, 0);
 				assert.equal(charlieData.employee_profile.rows.length, 0);
 				assert.equal(charlieData.contract_terms.rows.length, 0);
@@ -261,53 +263,49 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 
 				// 4. Write isolation: Alice CANNOT mutate Entity B or self-assign to Entity B
 				const errRunB = yield* Effect.flip(
-					alice.act({ 'payroll_run.create': [{ entity_id: ENTITY_B, period: '2026-04' }] })
+					alice.create.payroll_run([{ entity_id: ENTITY_B, period: '2026-04' }])
 				);
 				assert.equal(errRunB._tag, 'ActRefused');
 
 				const errSalaryB = yield* Effect.flip(
-					alice.act({
-						'contract_terms.create': [
-							{
-								employment_id: EMP_B,
-								effective_from: PlainDate.make('2026-04-01'),
-								rate: { amount: 12000, unit: 'MONTHLY' }
-							}
-						]
-					})
+					alice.create.contract_terms([
+						{
+							employment_id: EMP_B,
+							effective_from: PlainDate.make('2026-04-01'),
+							rate: { amount: 12000, unit: 'MONTHLY' }
+						}
+					])
 				);
 				assert.equal(errSalaryB._tag, 'ActRefused');
 
 				const errLeaveB = yield* Effect.flip(
-					alice.act({
-						'leave_catalog_entry.create': [
-							leaveCreate({
-								employment_id: EMP_B,
-								catalog_code: 'NPL',
-								days: wholeDays('2026-04-06')
-							})
-						]
-					})
+					alice.create.leave_catalog_entry([
+						leaveCreate({
+							employment_id: EMP_B,
+							catalog_code: 'NPL',
+							days: wholeDays('2026-04-06')
+						})
+					])
 				);
 				assert.equal(errLeaveB._tag, 'ActRefused');
 
 				const errEscalate = yield* Effect.flip(
-					alice.act({
-						'entity_hr_controller.create': [{ entity_id: ENTITY_B, user_id: ALICE_ID }]
-					})
+					alice.create.entity_hr_controller([{ entity_id: ENTITY_B, user_id: ALICE_ID }])
 				);
 				assert.equal(errEscalate._tag, 'ActRefused');
 
 				// 5. Alice CAN operate on Entity A: create April run directly, and closing it routes to approval
-				yield* alice.act({ 'payroll_run.create': [{ entity_id: ENTITY, period: '2026-04' }] });
+				yield* alice.create.payroll_run([{ entity_id: ENTITY, period: '2026-04' }]);
 				yield* settled(t);
-				const aprRun = (yield* query(t, alice, {
-					payroll_run: { where: { period: { eq: '2026-04' } }, limit: 5 }
-				})).payroll_run.rows[0];
+				const aprRun = (yield* alice.query.payroll_run({
+					name: 'row',
+					where: { period: { eq: '2026-04' } },
+					limit: 5
+				})).rows[0];
 				assert.ok(aprRun !== undefined);
-				const payOutcome = yield* alice.act({
-					'payroll_run.update': [{ target: aprRun, set: { state: 'CLOSED' } }]
-				});
+				const payOutcome = yield* alice.update.payroll_run([
+					{ target: aprRun, set: { state: 'CLOSED' } }
+				]);
 				assert.equal(payOutcome.kind, 'pending_approval');
 			}).pipe(Effect.provide(workspace({ seed: twoEntitySeed(), now: '2026-04-20T02:00:00.000Z' })))
 	);
@@ -321,13 +319,15 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				const hrManager = yield* t.as(t.member(['hr_manager'], { id: MANAGER_ID }));
 
 				// End PERSON_A's Entity A stint on 2026-03-31 and transfer PERSON_A to Entity B from 2026-04-01 at RM11,000
-				const stintA = (yield* storedQuery(t, {
-					employment: { where: { id: { eq: EMP_A } }, limit: 1 }
-				})).employment.rows[0];
+				const stintA = (yield* t.stored_query.employment({
+					name: 'row',
+					where: { id: { eq: EMP_A } },
+					limit: 1
+				})).rows[0];
 				assert.ok(stintA !== undefined);
-				yield* hrManager.act({
+				yield* hrManager.transaction([
 					// the next stint first: the old one names it as the stint that continues it
-					'employment.create': [
+					hrManager.create.employment([
 						{
 							id: EMP_A_TRANSFER_TO_B,
 							employee_id: PERSON_A,
@@ -335,8 +335,8 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 							employee_number: 'ENTB-0002',
 							effective_range: { from: PlainDate.make('2026-04-01'), to: null }
 						}
-					],
-					'employment.update': [
+					]),
+					hrManager.update.employment([
 						{
 							target: stintA,
 							set: {
@@ -347,8 +347,8 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 								ending: { kind: 'transfer', to: EMP_A_TRANSFER_TO_B }
 							}
 						}
-					],
-					'contract_terms.create': [
+					]),
+					hrManager.create.contract_terms([
 						{
 							employment_id: EMP_A_TRANSFER_TO_B,
 							effective_from: PlainDate.make('2026-04-01'),
@@ -359,26 +359,25 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 							normal_hours_per_week: 40,
 							normal_days_per_week: 5
 						}
-					],
-					'entity_hr_controller.create': [{ entity_id: ENTITY, user_id: ALICE_ID }]
-				});
+					]),
+					hrManager.create.entity_hr_controller([{ entity_id: ENTITY, user_id: ALICE_ID }])
+				]);
 				yield* t.run_due();
 
 				// Alice queries PERSON_A with nested employment + terms: MUST see ONLY Entity A stint & RM4,000 salary!
 				const alice = yield* t.as(t.member(['entity_hr_controller'], { id: ALICE_ID }));
 				const fromEmployment = {
+					name: 'default',
 					where: { employment_id: { eq: EMP_A } },
-					fields: ['id'],
-					limit: 10,
-					employment_id: {
-						fields: ['id'],
-						employee_id: { fields: ['name'], employment: { fields: ['entity_id'] } }
-					}
+					limit: 10
 				} as const;
-				const indirect = yield* query(t, alice, {
-					contract_terms: fromEmployment,
-					statutory_parameters: fromEmployment
-				});
+				const indirect = yield* Effect.all(
+					{
+						contract_terms: alice.query.contract_terms(fromEmployment),
+						statutory_parameters: alice.query.statutory_parameters(fromEmployment)
+					},
+					{ concurrency: 'unbounded' }
+				);
 				for (const page of [indirect.contract_terms, indirect.statutory_parameters]) {
 					assert.equal(page.rows.length, 1);
 					assert.deepEqual(
@@ -388,21 +387,15 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 						[ENTITY]
 					);
 				}
-				const res = yield* query(t, alice, {
-					employee_profile: {
-						where: { id: { eq: PERSON_A } },
-						fields: ['id', 'name'],
-						limit: 1,
-						employment: {
-							fields: ['id', 'entity_id', 'employee_number'],
-							terms: { fields: ['rate'] }
-						}
-					}
+				const res = yield* alice.query.employee_profile({
+					name: 'default',
+					where: { id: { eq: PERSON_A } },
+					limit: 1
 				});
-				assert.equal(res.employee_profile.rows.length, 1);
-				const stints = res.employee_profile.rows[0]?.employment ?? [];
+				assert.equal(res.rows.length, 1);
+				const stints = res.rows[0]?.employment ?? [];
 				assert.deepEqual(
-					stints.map((s) => s.entity_id),
+					stints.map((s) => s.entity_id?.id),
 					[ENTITY]
 				);
 				assert.equal(
@@ -477,63 +470,59 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				const assigned = yield* t.as(t.member(['entity_hr_controller'], { id: BOB_ID }));
 				const self = yield* t.as(t.member(['employee'], { id: uuid(3) }));
 				yield* syncAll(t);
-				yield* manager.act({ 'payroll_run.create': [{ entity_id: ENTITY, period: '2026-03' }] });
+				yield* manager.create.payroll_run([{ entity_id: ENTITY, period: '2026-03' }]);
 				yield* settled(t);
-				const [target] = (yield* storedQuery(t, {
-					employee_profile: { where: { id: { eq: PERSON_A } }, limit: 1 }
-				})).employee_profile.rows;
+				const [target] = (yield* t.stored_query.employee_profile({
+					name: 'row',
+					where: { id: { eq: PERSON_A } },
+					limit: 1
+				})).rows;
 				assert.ok(target);
-				yield* manager.act({
-					'employee_profile.update': [{ target, set: { email: 'protected@example.test' } }]
-				});
+				yield* manager.update.employee_profile([
+					{ target, set: { email: 'protected@example.test' } }
+				]);
 				for (const allowed of [self, assigned, manager]) {
-					const current = yield* allowed.query({
-						employee_profile: { where: { id: { eq: PERSON_A } }, fields: ['email'], limit: 1 }
+					const current = yield* allowed.query.employee_profile({
+						name: 'row',
+						where: { id: { eq: PERSON_A } },
+						limit: 1
 					});
 					assert.ok(JSON.stringify(current).includes('protected@example.test'));
 				}
 				assert.ok((yield* manager.history('employee_profile', PERSON_A)).length > 0);
 				const fromStint = {
+					name: 'default',
 					where: { employment_id: { eq: EMP_A } },
-					fields: ['id'],
-					limit: 10,
-					employment_id: {
-						fields: ['id'],
-						employee_id: {
-							fields: ['email'],
-							employment: { fields: ['employee_number'] }
-						}
-					}
+					limit: 10
 				} as const;
 				const read = (caller: typeof alice) =>
-					caller.query({
-						employee_profile: {
-							where: { id: { eq: PERSON_A } },
-							fields: ['email'],
-							limit: 1
+					Effect.all(
+						{
+							employee_profile: caller.query.employee_profile({
+								name: 'row',
+								where: { id: { eq: PERSON_A } },
+								limit: 1
+							}),
+							entity: caller.query.entity({
+								name: 'default',
+								where: { id: { eq: ENTITY } },
+								limit: 1
+							}),
+							employment: caller.query.employment({
+								name: 'default',
+								where: { id: { eq: EMP_A } },
+								limit: 1
+							}),
+							payslip: caller.query.payslip({
+								name: 'default',
+								where: { payroll_run_id: { is: { entity_id: { eq: ENTITY } } } },
+								limit: 5
+							}),
+							contract_terms: caller.query.contract_terms(fromStint),
+							statutory_parameters: caller.query.statutory_parameters(fromStint)
 						},
-						entity: {
-							where: { id: { eq: ENTITY } },
-							fields: ['id'],
-							limit: 1,
-							employment: { fields: ['id'], employee_id: { fields: ['email'] } }
-						},
-						employment: {
-							where: { id: { eq: EMP_A } },
-							fields: ['id'],
-							limit: 1,
-							employee_id: { fields: ['email'], dependants: { fields: ['name'] } }
-						},
-						payslip: {
-							where: { payroll_run_id: { is: { entity_id: { eq: ENTITY } } } },
-							fields: ['id'],
-							limit: 5,
-							employment_id: { fields: ['id'], employee_id: { fields: ['identity_number'] } },
-							employee_id: { fields: ['user_id'] }
-						},
-						contract_terms: fromStint,
-						statutory_parameters: fromStint
-					});
+						{ concurrency: 'unbounded' }
+					);
 				const full = JSON.stringify(yield* read(manager));
 				assert.ok(
 					full.includes('SECRET-IDENTITY') &&
@@ -592,10 +581,8 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				);
 
 				// Assign Alice to normal Entity A
-				yield* hrManager.act({
-					'entity_hr_controller.create': [{ entity_id: ENTITY, user_id: ALICE_ID }]
-				});
-				assert.ok(yield* Effect.flip(seniorMgmt.query({ payroll_run: { limit: 1 } })));
+				yield* hrManager.create.entity_hr_controller([{ entity_id: ENTITY, user_id: ALICE_ID }]);
+				assert.ok(yield* Effect.flip(seniorMgmt.query.payroll_run({ name: 'row', limit: 1 })));
 				const confidentialTask = {
 					entity_id: ENTITY_CONF,
 					employee_id: EXEC_PERSON,
@@ -605,68 +592,67 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				};
 				assert.ok(
 					yield* Effect.flip(
-						hrManager.act({ 'obligation.create': [{ ...confidentialTask, entity_id: ENTITY }] })
+						hrManager.create.obligation([{ ...confidentialTask, entity_id: ENTITY }])
 					)
 				);
-				yield* hrManager.act({ 'obligation.create': [confidentialTask] });
+				yield* hrManager.create.obligation([confidentialTask]);
 				for (const caller of [globalHr, entityHr]) {
-					const result = yield* query(t, caller, {
-						obligation: { limit: 20, employee_id: { fields: ['name'] } }
-					});
+					const result = yield* caller.query.obligation({ name: 'default', limit: 20 });
 					assert.ok(!JSON.stringify(result).includes('Private task'));
 				}
 				for (const caller of [sup, kiosk, execEmployee, execManager, seniorMgmt])
-					assert.ok(yield* Effect.flip(caller.query({ obligation: { limit: 1 } })));
-				const [task] = (yield* query(t, l1Mgr, {
-					obligation: { where: { occurrence_key: { eq: 'private:confidential' } }, limit: 1 }
-				})).obligation.rows;
+					assert.ok(yield* Effect.flip(caller.query.obligation({ name: 'row', limit: 1 })));
+				const [task] = (yield* l1Mgr.query.obligation({
+					name: 'row',
+					where: { occurrence_key: { eq: 'private:confidential' } },
+					limit: 1
+				})).rows;
 				assert.ok(task);
 				assert.ok(
 					yield* Effect.flip(
-						l1Mgr.act({ 'obligation.update': [{ target: task, set: { state: 'FULFILLED' } }] })
+						l1Mgr.update.obligation([{ target: task, set: { state: 'FULFILLED' } }])
 					)
 				);
 				assert.ok(
 					yield* Effect.flip(
-						l1Mgr.act({ 'obligation.create': [{ ...confidentialTask, occurrence_key: 'another' }] })
+						l1Mgr.create.obligation([{ ...confidentialTask, occurrence_key: 'another' }])
 					)
 				);
 				// Global HR controller CANNOT assign controllers or toggle confidential flag
 				const hrAssignErr = yield* Effect.flip(
-					globalHr.act({
-						'entity_hr_controller.create': [{ entity_id: ENTITY, user_id: BOB_ID }]
-					})
+					globalHr.create.entity_hr_controller([{ entity_id: ENTITY, user_id: BOB_ID }])
 				);
 				assert.equal(hrAssignErr._tag, 'ActRefused');
-				const entABefore = (yield* storedQuery(t, {
-					entity: { where: { id: { eq: ENTITY } }, limit: 1 }
-				})).entity.rows[0];
+				const entABefore = (yield* t.stored_query.entity({
+					name: 'row',
+					where: { id: { eq: ENTITY } },
+					limit: 1
+				})).rows[0];
 				assert.ok(entABefore !== undefined);
 				const hrToggleErr = yield* Effect.flip(
-					globalHr.act({
-						'entity.update': [{ target: entABefore, set: { confidential: true } }]
-					})
+					globalHr.update.entity([{ target: entABefore, set: { confidential: true } }])
 				);
 				assert.equal(hrToggleErr._tag, 'ActRefused');
 
 				// Run March payroll on both normal Entity A and confidential ENTITY_CONF
-				yield* hrManager.act({
-					'payroll_run.create': [
-						{ entity_id: ENTITY, period: '2026-03' },
-						{ entity_id: ENTITY_CONF, period: '2026-03' }
-					]
-				});
+				yield* hrManager.create.payroll_run([
+					{ entity_id: ENTITY, period: '2026-03' },
+					{ entity_id: ENTITY_CONF, period: '2026-03' }
+				]);
 				yield* settled(t);
 
 				// 1. HR Manager & L1 see BOTH entities & confidential executive salary/payslip
 				for (const privileged of [hrManager, l1Mgr]) {
-					const got = yield* query(t, privileged, {
-						entity: { fields: ['id', 'confidential'], limit: 10 },
-						employee_profile: { fields: ['id'], limit: 10 },
-						contract_terms: { fields: ['id', 'employment_id'], limit: 10 },
-						payslip: { fields: ['id'], payroll_run_id: { fields: ['entity_id'] }, limit: 10 },
-						payroll_run: { fields: ['id', 'entity_id'], limit: 10 }
-					});
+					const got = yield* Effect.all(
+						{
+							entity: privileged.query.entity({ name: 'row', limit: 10 }),
+							employee_profile: privileged.query.employee_profile({ name: 'row', limit: 10 }),
+							contract_terms: privileged.query.contract_terms({ name: 'row', limit: 10 }),
+							payslip: privileged.query.payslip({ name: 'facts', limit: 10 }),
+							payroll_run: privileged.query.payroll_run({ name: 'row', limit: 10 })
+						},
+						{ concurrency: 'unbounded' }
+					);
 					assert.ok(got.entity.rows.some((r) => r.id === ENTITY_CONF && r.confidential));
 					assert.ok(got.employee_profile.rows.some((r) => r.id === EXEC_PERSON));
 					assert.ok(got.contract_terms.rows.some((r) => r.employment_id === EXEC_EMP));
@@ -676,17 +662,23 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 
 				// 2. Global HR controller, unassigned entity HR controller see ZERO confidential rows across ALL tables
 				for (const restricted of [globalHr, entityHr]) {
-					const got = yield* query(t, restricted, {
-						entity: { fields: ['id'], limit: 10 },
-						employee_profile: { fields: ['id'], limit: 10 },
-						employment: { fields: ['id', 'entity_id'], limit: 10 },
-						contract_terms: { fields: ['id', 'employment_id'], limit: 10 },
-						statutory_parameters: { fields: ['id', 'employment_id'], limit: 10 },
-						payslip: { fields: ['id'], payroll_run_id: { fields: ['entity_id'] }, limit: 10 },
-						payroll_run: { fields: ['id', 'entity_id'], limit: 10 },
-						employee_balance: { fields: ['id', 'employee_id'], limit: 10 },
-						pay_group: { fields: ['id', 'entity_id'], limit: 10 }
-					});
+					const got = yield* Effect.all(
+						{
+							entity: restricted.query.entity({ name: 'row', limit: 10 }),
+							employee_profile: restricted.query.employee_profile({ name: 'row', limit: 10 }),
+							employment: restricted.query.employment({ name: 'row', limit: 10 }),
+							contract_terms: restricted.query.contract_terms({ name: 'row', limit: 10 }),
+							statutory_parameters: restricted.query.statutory_parameters({
+								name: 'row',
+								limit: 10
+							}),
+							payslip: restricted.query.payslip({ name: 'facts', limit: 10 }),
+							payroll_run: restricted.query.payroll_run({ name: 'row', limit: 10 }),
+							employee_balance: restricted.query.employee_balance({ name: 'row', limit: 10 }),
+							pay_group: restricted.query.pay_group({ name: 'row', limit: 10 })
+						},
+						{ concurrency: 'unbounded' }
+					);
 					assert.ok(got.entity.rows.every((r) => r.id !== ENTITY_CONF));
 					assert.ok(got.employee_profile.rows.every((r) => r.id !== EXEC_PERSON));
 					assert.ok(got.employment.rows.every((r) => r.entity_id !== ENTITY_CONF));
@@ -699,15 +691,16 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				}
 
 				// 3. Kiosk sees ZERO confidential entity, employment, or executive profile rows
-				const kioskGot = yield* query(t, kiosk, {
-					entity: { output: 'kiosk', fields: ['id'], limit: 10 },
-					employee_profile: {
-						output: 'kiosk',
-						fields: ['id'],
-						employment: { fields: ['entity_id'] },
-						limit: 10
-					}
-				});
+				const kioskGot = yield* Effect.all(
+					{
+						entity: kiosk.query.entity({ name: 'kiosk', limit: 10 }),
+						employee_profile: kiosk.query.employee_profile({
+							name: 'kiosk',
+							limit: 10
+						})
+					},
+					{ concurrency: 'unbounded' }
+				);
 				assert.ok(kioskGot.entity.rows.every((r) => r.id !== ENTITY_CONF));
 				assert.ok(
 					kioskGot.employee_profile.rows.every(
@@ -717,58 +710,66 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 
 				// 4. Global HR controller CANNOT write to confidential entity or executive
 				const errConfRun = yield* Effect.flip(
-					globalHr.act({ 'payroll_run.create': [{ entity_id: ENTITY_CONF, period: '2026-04' }] })
+					globalHr.create.payroll_run([{ entity_id: ENTITY_CONF, period: '2026-04' }])
 				);
 				assert.equal(errConfRun._tag, 'ActRefused');
 				const errConfSalary = yield* Effect.flip(
-					globalHr.act({
-						'contract_terms.create': [
-							{
-								employment_id: EXEC_EMP,
-								effective_from: PlainDate.make('2026-04-01'),
-								rate: { amount: 1, unit: 'MONTHLY' }
-							}
-						]
-					})
+					globalHr.create.contract_terms([
+						{
+							employment_id: EXEC_EMP,
+							effective_from: PlainDate.make('2026-04-01'),
+							rate: { amount: 1, unit: 'MONTHLY' }
+						}
+					])
 				);
 				assert.equal(errConfSalary._tag, 'ActRefused');
 
 				// Ordinary assignments cannot silently become confidential assignments.
-				const entA = (yield* storedQuery(t, {
-					entity: { where: { id: { eq: ENTITY } }, limit: 1 }
-				})).entity.rows[0];
+				const entA = (yield* t.stored_query.entity({
+					name: 'row',
+					where: { id: { eq: ENTITY } },
+					limit: 1
+				})).rows[0];
 				assert.ok(entA !== undefined);
 				assert.ok(
 					yield* Effect.flip(
-						hrManager.act({ 'entity.update': [{ target: entA, set: { confidential: true } }] })
+						hrManager.update.entity([{ target: entA, set: { confidential: true } }])
 					)
 				);
-				const [link] = (yield* storedQuery(t, {
-					entity_hr_controller: { where: { entity_id: { eq: ENTITY } }, limit: 1 }
-				})).entity_hr_controller.rows;
+				const [link] = (yield* t.stored_query.entity_hr_controller({
+					name: 'row',
+					where: { entity_id: { eq: ENTITY } },
+					limit: 1
+				})).rows;
 				assert.ok(link);
-				yield* hrManager.act({ 'entity_hr_controller.delete': [{ target: link }] });
-				yield* hrManager.act({
-					'entity.update': [{ target: entA, set: { confidential: true } }]
-				});
-				const aliceImmediate = yield* query(t, entityHr, {
-					entity: { fields: ['id'], limit: 10 },
-					payslip: { fields: ['id'], limit: 10 }
-				});
+				yield* hrManager.delete.entity_hr_controller([{ target: link }]);
+				yield* hrManager.update.entity([{ target: entA, set: { confidential: true } }]);
+				const aliceImmediate = yield* Effect.all(
+					{
+						entity: entityHr.query.entity({ name: 'row', limit: 10 }),
+						payslip: entityHr.query.payslip({ name: 'row', limit: 10 })
+					},
+					{ concurrency: 'unbounded' }
+				);
 				assert.equal(aliceImmediate.entity.rows.length, 0);
 				assert.equal(aliceImmediate.payslip.rows.length, 0);
 				yield* t.run_due();
-				const remainingLinks = (yield* storedQuery(t, {
-					entity_hr_controller: { where: { entity_id: { eq: ENTITY } }, limit: 10 }
-				})).entity_hr_controller.rows;
+				const remainingLinks = (yield* t.stored_query.entity_hr_controller({
+					name: 'row',
+					where: { entity_id: { eq: ENTITY } },
+					limit: 10
+				})).rows;
 				assert.equal(remainingLinks.length, 0);
-				yield* hrManager.act({
-					'entity_hr_controller.create': [{ entity_id: ENTITY_CONF, user_id: ALICE_ID }]
-				});
-				const assigned = yield* query(t, entityHr, {
-					obligation: { limit: 20 },
-					entity: { limit: 10 }
-				});
+				yield* hrManager.create.entity_hr_controller([
+					{ entity_id: ENTITY_CONF, user_id: ALICE_ID }
+				]);
+				const assigned = yield* Effect.all(
+					{
+						obligation: entityHr.query.obligation({ name: 'row', limit: 20 }),
+						entity: entityHr.query.entity({ name: 'row', limit: 10 })
+					},
+					{ concurrency: 'unbounded' }
+				);
 				assert.deepEqual(
 					assigned.entity.rows.map((row) => row.id),
 					[ENTITY_CONF]
@@ -926,24 +927,18 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				const t = yield* TestWorkspace;
 				yield* syncAll(t);
 				const admin = yield* t.as(t.admin);
-				yield* admin.act({
-					'adhoc_catalog_entry.create': [
-						{
-							employment_id: EMP_A,
-							catalog_code: 'BONUS',
-							quantity: '1000',
-							incurred_on: PlainDate.make('2026-11-15'),
-							description: 'Statutory AW bonus'
-						}
-					]
-				});
-				yield* admin.act({
-					'payroll_run.create': [{ entity_id: ENTITY, period: '2026-11' }]
-				});
+				yield* admin.create.adhoc_catalog_entry([
+					{
+						employment_id: EMP_A,
+						catalog_code: 'BONUS',
+						quantity: '1000',
+						incurred_on: PlainDate.make('2026-11-15'),
+						description: 'Statutory AW bonus'
+					}
+				]);
+				yield* admin.create.payroll_run([{ entity_id: ENTITY, period: '2026-11' }]);
 				yield* settled(t);
-				const slip = (yield* storedQuery(t, {
-					payslip: { limit: 5 }
-				})).payslip.rows[0];
+				const slip = (yield* t.stored_query.payslip({ name: 'row', limit: 5 })).rows[0];
 				assert.ok(slip !== undefined);
 				// Regular wages are 7500 plus a 900 allowance. The cap is 8200. Add the full bonus.
 				const assessed = 8200 + 1000;
@@ -951,14 +946,15 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 				assert.equal(Number(slip.employee_statutory), assessed * 0.08);
 				assert.equal(Number(slip.net_pay), 9400 - assessed * 0.08);
 				assert.equal(Number(slip.employer_cost), assessed * 0.06);
-				const beforeClosed = (yield* storedQuery(t, {
-					obligation: { limit: 20 }
-				})).obligation.rows.find((row) => row.occurrence_key.startsWith('ZZ:REMIT:'));
+				const beforeClosed = (yield* t.stored_query.obligation({
+					name: 'row',
+					limit: 20
+				})).rows.find((row) => row.occurrence_key.startsWith('ZZ:REMIT:'));
 				assert.equal(beforeClosed, undefined);
-				const runRow = (yield* storedQuery(t, { payroll_run: { limit: 5 } })).payroll_run.rows[0];
+				const runRow = (yield* t.stored_query.payroll_run({ name: 'row', limit: 5 })).rows[0];
 				assert.ok(runRow !== undefined);
 				yield* closed(t, runRow);
-				const tasks = (yield* storedQuery(t, { obligation: { limit: 20 } })).obligation.rows.filter(
+				const tasks = (yield* t.stored_query.obligation({ name: 'row', limit: 20 })).rows.filter(
 					(row) => row.occurrence_key.startsWith('ZZ:REMIT:')
 				);
 				assert.deepEqual(
@@ -1024,40 +1020,34 @@ describe('entity_hr_controller multi-assignment & strict entity isolation', () =
 
 				const admin = yield* t.as(t.admin);
 				// The first daily rate rounds up, the second rounds down.
-				yield* admin.act({
-					'leave_catalog_entry.create': [
-						{
-							...leaveCreate({
-								employment_id: EMP_A,
-								catalog_code: 'ANNUAL_LEAVE',
-								days: wholeDays('2026-11-12', '2026-11-13', '2026-11-16', '2026-11-17')
-							}),
-							encashment: true
-						},
-						{
-							...leaveCreate({
-								employment_id: EMP_B,
-								catalog_code: 'ANNUAL_LEAVE',
-								days: wholeDays(
-									'2026-11-10',
-									'2026-11-11',
-									'2026-11-12',
-									'2026-11-13',
-									'2026-11-16',
-									'2026-11-17'
-								)
-							}),
-							encashment: true
-						}
-					]
-				});
-				yield* admin.act({
-					'payroll_run.create': [{ entity_id: ENTITY, period: '2026-11' }]
-				});
+				yield* admin.create.leave_catalog_entry([
+					{
+						...leaveCreate({
+							employment_id: EMP_A,
+							catalog_code: 'ANNUAL_LEAVE',
+							days: wholeDays('2026-11-12', '2026-11-13', '2026-11-16', '2026-11-17')
+						}),
+						encashment: true
+					},
+					{
+						...leaveCreate({
+							employment_id: EMP_B,
+							catalog_code: 'ANNUAL_LEAVE',
+							days: wholeDays(
+								'2026-11-10',
+								'2026-11-11',
+								'2026-11-12',
+								'2026-11-13',
+								'2026-11-16',
+								'2026-11-17'
+							)
+						}),
+						encashment: true
+					}
+				]);
+				yield* admin.create.payroll_run([{ entity_id: ENTITY, period: '2026-11' }]);
 				yield* settled(t);
-				const slips = (yield* storedQuery(t, {
-					payslip: { limit: 10 }
-				})).payslip.rows;
+				const slips = (yield* t.stored_query.payslip({ name: 'row', limit: 10 })).rows;
 				const encashOf = (empId: string) => {
 					const slip = slips.find((s) => s.employment_id === empId);
 					const b = slip?.breakdown;

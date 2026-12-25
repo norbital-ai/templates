@@ -57,24 +57,22 @@
 			),
 			() =>
 				ending.run(
-					ctx.act({
-						'employment.update': [
-							{
-								target: { id: stint.id, revision: stint.revision },
-								set: {
-									effective_range: { from: stint.effective_range.from, to: day },
-									ending: {
-										kind: 'exit',
-										ground,
-										encash_leave: answers.encash_leave !== false,
-										...(due == null ? {} : { final_pay_due_on: due }),
-										reason,
-										...(exit?.loans_to == null ? {} : { loans_to: exit.loans_to })
-									}
+					ctx.update.employment([
+						{
+							target: { id: stint.id, revision: stint.revision },
+							set: {
+								effective_range: { from: stint.effective_range.from, to: day },
+								ending: {
+									kind: 'exit',
+									ground,
+									encash_leave: answers.encash_leave !== false,
+									...(due == null ? {} : { final_pay_due_on: due }),
+									reason,
+									...(exit?.loans_to == null ? {} : { loans_to: exit.loans_to })
 								}
 							}
-						]
-					}),
+						}
+					]),
 					{
 						then: (outcome) => {
 							if (outcome.kind === 'committed') onclose();

@@ -1,5 +1,5 @@
 import { automation } from '@norbital-ai/fuselage';
-import { BigDecimal } from 'effect';
+import { Effect, BigDecimal } from 'effect';
 import { decimal, interest, tenorDays } from '../lib/calculations.js';
 import { CHARGES_INPUT, documentApplied, replaceStage } from '../lib/charges.js';
 
@@ -29,76 +29,78 @@ export default automation({
 		const row = input.line.findIndex((d) => !['applied', 'active', 'unclear'].includes(d.status));
 		if (row >= 0) return yield* ctx.refuse('errors.line_not_open', { row });
 		const ids = input.line.map((d) => d.id);
-		const { drawdown_charge, drawdown } = yield* ctx.query({
-			drawdown_charge: {
-				where: { drawdown: { in: ids } },
-				fields: ['drawdown', 'stage', 'revision']
+		const { drawdown_charge, drawdown } = yield* Effect.all(
+			{
+				drawdown_charge: ctx.query.drawdown_charge({
+					name: 'row',
+					where: { drawdown: { in: ids } }
+				}),
+				drawdown: ctx.query.drawdown({
+					name: 'default',
+					where: { id: { in: ids } },
+					omit: ['supplier', 'converted_from', 'charges', 'invoices', 'documents', 'financings']
+				})
 			},
-			drawdown: {
-				where: { id: { in: ids } },
-				fields: ['id'],
-				facility: { fields: ['interest_rounding'] }
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const rounding = new Map(
 			drawdown.rows.map((d) => [d.id, d.facility?.interest_rounding ?? 'nearest_cent'])
 		);
 		let discrepancies = 0;
-		yield* ctx.act({
-			'drawdown.update': input.line.map((target) => {
-				const rate = input.interest_rate_pct ?? target.interest_rate_pct;
-				const expected = interest(
-					input.principal,
-					rate,
-					tenorDays(target.start_date, input.settlement_date),
-					target.day_count_basis,
-					rounding.get(target.id)
-				);
-				const differs =
-					expected !== null &&
-					BigDecimal.isGreaterThanOrEqualTo(
-						BigDecimal.abs(BigDecimal.subtract(decimal(expected), decimal(input.interest))),
-						decimal('0.01')
+		yield* ctx.transaction([
+			ctx.update.drawdown(
+				input.line.map((target) => {
+					const rate = input.interest_rate_pct ?? target.interest_rate_pct;
+					const expected = interest(
+						input.principal,
+						rate,
+						tenorDays(target.start_date, input.settlement_date),
+						target.day_count_basis,
+						rounding.get(target.id)
 					);
-				if (differs) discrepancies += 1;
-				return {
-					target,
-					set: {
-						status: 'settled' as const,
-						settled_by: 'repaid' as const,
-						settlement_date: input.settlement_date,
-						settled_interest: input.interest,
-						is_archived: true,
-						...(input.interest_rate_pct == null
-							? {}
-							: {
-									interest_rate_pct: input.interest_rate_pct,
-									rate_source: 'bank_advice' as const
-								}),
-						...(differs
-							? {
-									discrepancy_note: `Bank charged interest ${input.interest}; expected ${expected}.`
-								}
-							: {}),
-						charges: replaceStage(
-							drawdown_charge.rows.filter((c) => c.drawdown === target.id),
-							'settlement',
-							input.charges ?? []
-						)
-					}
-				};
-			}),
+					const differs =
+						expected !== null &&
+						BigDecimal.isGreaterThanOrEqualTo(
+							BigDecimal.abs(BigDecimal.subtract(decimal(expected), decimal(input.interest))),
+							decimal('0.01')
+						);
+					if (differs) discrepancies += 1;
+					return {
+						target,
+						set: {
+							status: 'settled' as const,
+							settled_by: 'repaid' as const,
+							settlement_date: input.settlement_date,
+							settled_interest: input.interest,
+							is_archived: true,
+							...(input.interest_rate_pct == null
+								? {}
+								: {
+										interest_rate_pct: input.interest_rate_pct,
+										rate_source: 'bank_advice' as const
+									}),
+							...(differs
+								? {
+										discrepancy_note: `Bank charged interest ${input.interest}; expected ${expected}.`
+									}
+								: {}),
+							charges: replaceStage(
+								drawdown_charge.rows.filter((c) => c.drawdown === target.id),
+								'settlement',
+								input.charges ?? []
+							)
+						}
+					};
+				})
+			),
 			...(input.document == null || single === undefined
-				? {}
-				: {
-						'bank_document.update': yield* documentApplied(
-							input.document,
-							single.id,
-							'settlement_advice',
-							ctx
+				? []
+				: [
+						ctx.update.bank_document(
+							yield* documentApplied(input.document, single.id, 'settlement_advice', ctx)
 						)
-					})
-		});
+					])
+		]);
 		return { discrepancies };
 	}
 });

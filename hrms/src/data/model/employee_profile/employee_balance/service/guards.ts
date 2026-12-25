@@ -11,7 +11,7 @@ import { employerOn } from '../../../entity/service/company.js';
 import { chainOf, leaveDaysOf, startsOf } from '../../service/person.js';
 import { lawsAt } from '../../../jurisdiction/service/law.js';
 import { leaveOffDay } from '../../../roster_entry/service/attendance.js';
-import { FIELDS, LEAVE, MANUAL, heldBy, uniqueIds } from './ledger_store.js';
+import { LEAVE, MANUAL, heldBy, uniqueIds } from './ledger_store.js';
 import { entitlementOf } from './entitlement.js';
 import { eventPeriods, grantsOf } from './posting_plans.js';
 import { entryPlans, lawOf, rowOfCatalog, standingIn, type Known } from './entry_postings.js';
@@ -235,25 +235,35 @@ export const assertFactsHold = Effect.fn('ledger.assertFactsHold')(function* (
 	const views = facts.map(({ employment }) => employment);
 	const people = idsOf('employee_profile', uniqueIds(views, 'employee_id'));
 	const companies = idsOf('entity', uniqueIds(views, 'entity_id'));
-	const found = yield* queryRows(read, {
-		employment: {
+	const found = yield* queryRows({
+		employment: read.employment({
+			name: 'chain',
 			where: { employee_id: { in: people } },
-			fields: ['employee_id', 'effective_range', 'entity_id', 'ending'],
-			limit: 10000,
-			entity_id: { fields: ['settings_code'] }
-		},
-		employee_balance: {
-			where: { employee_id: { in: people } },
-			fields: ['employee_id', 'account'],
+			omit: ['employee_number', 'service_started_on', 'events', 'employee_id.employment'],
 			limit: 10000
-		},
-		ledger_entry: {
+		}),
+		employee_balance: read.employee_balance({
+			name: 'row',
+			where: { employee_id: { in: people } },
+			limit: 10000
+		}),
+		ledger_entry: read.ledger_entry({
+			name: 'default',
 			where: { ...MANUAL, balance_id: { is: { employee_id: { in: people } } } },
-			fields: FIELDS,
+			omit: ['note', 'balance_id.employee_id'],
 			limit: 10000
-		},
-		entity: { where: { id: { in: companies } }, fields: ['id', 'settings_code'], limit: 50 },
-		entity_change: { where: { entity_id: { in: companies } }, limit: 10000 }
+		}),
+		entity: read.entity({
+			name: 'payroll',
+			where: { id: { in: companies } },
+			omit: ['true_as_of', 'time_zone'],
+			limit: 50
+		}),
+		entity_change: read.entity_change({
+			name: 'row',
+			where: { entity_id: { in: companies } },
+			limit: 10000
+		})
 	});
 	const { chain, lineage } = chainOf(found.employment);
 	for (const row of found.entity) lineage.set(row.id, row.settings_code);

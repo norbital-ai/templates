@@ -7,7 +7,7 @@ import {
 	respond_system_1,
 	type Caller,
 	type Kit,
-	type NativeActAnswer
+	type WriteAnswer
 } from '@norbital-ai/fuselage-cli/test';
 
 export const root = fileURLToPath(new URL('..', import.meta.url));
@@ -135,7 +135,7 @@ export const uploaded = Effect.fnUntraced(function* (
 });
 
 export const created = Effect.fnUntraced(function* <C extends ModelName>(
-	outcome: NativeActAnswer,
+	outcome: WriteAnswer,
 	model: C
 ) {
 	if (outcome.kind !== 'committed') return yield* Effect.die(new Error(outcome.kind));
@@ -145,53 +145,51 @@ export const created = Effect.fnUntraced(function* <C extends ModelName>(
 });
 
 const Document = Schema.Struct({
-	documents: Schema.Struct({
-		rows: Schema.Array(
-			Schema.Struct({
-				id: id_of('documents'),
-				revision: Schema.Int,
-				title: Schema.NullOr(Schema.String),
-				status: Schema.String,
-				read_error: Schema.NullOr(Schema.String),
-				extracted: Schema.Unknown,
-				corrections: Schema.NullOr(
-					Schema.Array(Schema.Struct({ path: Schema.String, value: Schema.Json }))
-				),
-				places: Schema.NullOr(
-					Schema.Array(
-						Schema.Struct({
-							path: Schema.String,
-							file: Schema.String,
-							page: Schema.Int,
-							quote: Schema.optionalKey(Schema.String),
-							box: Schema.optionalKey(
-								Schema.Struct({
-									x: Schema.Number,
-									y: Schema.Number,
-									w: Schema.Number,
-									h: Schema.Number
-								})
-							),
-							by: Schema.Literals(['reader', 'person'])
-						})
-					)
-				),
-				checks: Schema.NullOr(
-					Schema.Array(
-						Schema.StructWithRest(Schema.Struct({ name: Schema.String, status: Schema.String }), [
-							Schema.Record(Schema.String, Schema.Unknown)
-						])
-					)
-				),
-				issues: Schema.Int,
-				reviewed_by: Schema.NullOr(Schema.String)
-			})
-		)
-	})
+	rows: Schema.Array(
+		Schema.Struct({
+			id: id_of('documents'),
+			revision: Schema.Int,
+			title: Schema.NullOr(Schema.String),
+			status: Schema.String,
+			read_error: Schema.NullOr(Schema.String),
+			extracted: Schema.Unknown,
+			corrections: Schema.NullOr(
+				Schema.Array(Schema.Struct({ path: Schema.String, value: Schema.Json }))
+			),
+			places: Schema.NullOr(
+				Schema.Array(
+					Schema.Struct({
+						path: Schema.String,
+						file: Schema.String,
+						page: Schema.Int,
+						quote: Schema.optionalKey(Schema.String),
+						box: Schema.optionalKey(
+							Schema.Struct({
+								x: Schema.Number,
+								y: Schema.Number,
+								w: Schema.Number,
+								h: Schema.Number
+							})
+						),
+						by: Schema.Literals(['reader', 'person'])
+					})
+				)
+			),
+			checks: Schema.NullOr(
+				Schema.Array(
+					Schema.StructWithRest(Schema.Struct({ name: Schema.String, status: Schema.String }), [
+						Schema.Record(Schema.String, Schema.Unknown)
+					])
+				)
+			),
+			issues: Schema.Int,
+			reviewed_by: Schema.NullOr(Schema.String)
+		})
+	)
 });
 export const documentOf = Effect.fnUntraced(function* (who: Caller, id: Id<'documents'>) {
-	const answer = yield* who.query({ documents: { where: { id: { eq: id } }, limit: 1 } });
-	const [row] = (yield* Schema.decodeUnknownEffect(Document)(answer)).documents.rows;
+	const answer = yield* who.query.documents({ name: 'row', where: { id: { eq: id } }, limit: 1 });
+	const [row] = (yield* Schema.decodeUnknownEffect(Document)(answer)).rows;
 	if (row === undefined) return yield* Effect.die(new Error('no such document'));
 	return row;
 });
@@ -207,14 +205,12 @@ export const problems = (document: Effect.Success<ReturnType<typeof documentOf>>
 export const added = Effect.fnUntraced(function* (t: Kit, who: Caller, ...names: string[]) {
 	const files = yield* Effect.forEach(names, (name) => uploaded(who, name));
 	const { id } = yield* created(
-		yield* who.act({
-			'documents.create': [
-				{
-					document_type_id: CLAIM,
-					sources: files.map((file, index) => ({ title: names[index] ?? '', file }))
-				}
-			]
-		}),
+		yield* who.create.documents([
+			{
+				document_type_id: CLAIM,
+				sources: files.map((file, index) => ({ title: names[index] ?? '', file }))
+			}
+		]),
 		'documents'
 	);
 	yield* t.run_due();

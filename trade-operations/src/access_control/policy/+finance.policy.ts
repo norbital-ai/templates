@@ -50,7 +50,7 @@ export default policy({
 		},
 		source_payments: { read: { history: true } },
 		trade_lines: { read: true },
-		account_entries: { read: true },
+		account_entries: { read: true, queries: { unpaid: {} } },
 		source_purchase_orders: { read: { history: true } },
 		parties: {
 			read: { history: true },
@@ -92,22 +92,23 @@ export default policy({
 		sys_user: { read: true },
 		orders: { read: { history: true } },
 		order_groups: {
-			outputs: {
+			queries: {
 				default: { history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } }
 			}
 		},
 		order_lines: {
-			outputs: {
+			queries: {
 				default: { history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } },
-				flow: flowing
+				flow: flowing,
+				traded: {}
 			}
 		},
 		order_amendments: { read: { history: true } },
 		order_files: { read: { history: true } },
 		activities: { read: { history: true }, create: {}, update: {} },
 		contacts: { read: { history: true }, ...localContacts },
-		user_profiles: { ...ownProfile, outputs: { employees: {} } }
+		user_profiles: { ...ownProfile, queries: { employees: {} } }
 	}
 });

@@ -46,78 +46,61 @@
 	const CATALOG_PAGE = 20;
 	let search = $state('');
 	const term = new Debounced(() => search.trim(), 250);
-	const CATALOG_FIELDS = ['code', 'name', 'category', 'unit', 'currency', 'unit_rate'] as const;
 	// The catalogue is searched on the server as the picker is typed into, never loaded whole.
 	const catalogQuery = $derived(
 		term.current === ''
-			? ctx.query({
-					item_matrix: {
-						where: { active: { eq: true } },
-						fields: CATALOG_FIELDS,
-						order_by: { code: 'asc' },
-						limit: CATALOG_PAGE
-					}
+			? ctx.query.item_matrix({
+					name: 'price_list',
+					where: { active: { eq: true } },
+					order_by: { code: 'asc' },
+					limit: CATALOG_PAGE
 				})
-			: ctx.query({
-					item_matrix: {
-						where: { active: { eq: true } },
-						fields: CATALOG_FIELDS,
-						search: term.current,
-						limit: CATALOG_PAGE
-					}
+			: ctx.query.item_matrix({
+					name: 'price_list',
+					where: { active: { eq: true } },
+					search: term.current,
+					limit: CATALOG_PAGE
 				})
 	);
-	const contextQuery = $derived(
-		projectId === null && parentContractId === null && parentDocumentId === null
+	const takeoffQuery = $derived(
+		projectId === null
 			? null
-			: ctx.query({
-					...(projectId !== null
-						? {
-								cost_estimates: {
-									where: { project_id: { eq: projectId }, status: { ne: 'void' } },
-									fields: ['status', 'bim_assets'],
-									limit: 1
-								}
-							}
-						: {}),
-					...(parentContractId !== null
-						? {
-								contracts: {
-									where: { id: { eq: parentContractId } },
-									fields: ['contract_number', 'title', 'lines'],
-									limit: 1
-								}
-							}
-						: {}),
-					...(parentDocumentId !== null
-						? {
-								commercial_documents: {
-									where: { id: { eq: parentDocumentId } },
-									fields: ['document_number', 'external_reference', 'lines'],
-									limit: 1
-								}
-							}
-						: {})
+			: ctx.query.cost_estimates({
+					name: 'takeoff',
+					where: { project_id: { eq: projectId }, status: { ne: 'void' } },
+					limit: 1
 				})
 	);
-	const readError = $derived(catalogQuery.error ?? contextQuery?.error ?? null);
+	const parentContractQuery = $derived(
+		parentContractId === null
+			? null
+			: ctx.query.contracts({
+					name: 'ledger',
+					where: { id: { eq: parentContractId } },
+					limit: 1
+				})
+	);
+	const parentDocumentQuery = $derived(
+		parentDocumentId === null
+			? null
+			: ctx.query.commercial_documents({
+					name: 'ledger',
+					where: { id: { eq: parentDocumentId } },
+					limit: 1
+				})
+	);
+	const contextQueries = $derived([takeoffQuery, parentContractQuery, parentDocumentQuery]);
+	const readError = $derived(
+		catalogQuery.error ?? contextQueries.find((query) => query?.error)?.error ?? null
+	);
 	const reading = $derived(
-		(catalogQuery.loading && !catalogQuery.current) ||
-			(contextQuery !== null && contextQuery.loading && !contextQuery.current)
+		[catalogQuery, ...contextQueries].some((query) => query?.loading && !query.current)
 	);
 
 	const parentLines = $derived.by<readonly Line[]>(() => {
-		const data = contextQuery?.current;
-		if (!data) return [];
-		if ('commercial_documents' in data) {
-			const docLines = data.commercial_documents.rows[0]?.lines;
-			if (docLines && docLines.length > 0) return docLines;
-		}
-		if ('contracts' in data) {
-			const ctrLines = data.contracts.rows[0]?.lines;
-			if (ctrLines && ctrLines.length > 0) return ctrLines;
-		}
-		return [];
+		const docLines = parentDocumentQuery?.current?.rows[0]?.lines;
+		if (docLines && docLines.length > 0) return docLines;
+		return parentContractQuery?.current?.rows[0]?.lines ?? [];
 	});
 
 	type CandidateEntry = {
@@ -132,7 +115,6 @@
 	};
 
 	const candidates = $derived.by<readonly CandidateEntry[]>(() => {
-		const data = contextQuery?.current;
 		const out: CandidateEntry[] = [];
 		const seen = new Set<string>();
 
@@ -164,44 +146,41 @@
 		}
 
 		// 2. Project BIM Takeoff Assets (from the project's single non-void BIM cost estimate)
-		if (data && 'cost_estimates' in data) {
-			const bimAssets = data.cost_estimates.rows[0]?.bim_assets ?? [];
-			for (const b of bimAssets) {
-				if (!b.matrix_code || b.status === 'unmatched') continue;
-				const dedupeKey = `bim::${b.asset_key}`;
-				if (seen.has(dedupeKey)) continue;
-				seen.add(dedupeKey);
-				const qty = formatTrimmed(toDecimal(b.measured_qty), 3);
-				const rate = moneyStr(toDecimal(b.unit_rate));
-				const amount = moneyStr(BigDecimal.multiply(toDecimal(qty), toDecimal(rate)));
-				out.push({
-					key: `bim::${b.asset_key}`,
-					line: {
-						source: 'bim_asset',
-						code: b.matrix_code,
-						bim_asset_key: b.asset_key,
-						storey: b.storey,
-						...(b.sample_express_ids && b.sample_express_ids.length > 0
-							? { bim_express_ids: [...b.sample_express_ids] }
-							: {}),
-						description: `${b.classification} (${b.storey})`,
-						unit: b.unit,
-						qty,
-						unit_rate: rate,
-						amount
-					},
-					label: `${b.classification} (${b.storey})`,
-					description: `${b.matrix_code} · ${b.element_count} BIM`,
-					suffix: `${qty} ${b.unit} @ ${rate}`,
-					group: t('priced_lines.group_bim'),
-					icon: 'lucide:box',
-					keywords: `${b.matrix_code} ${b.classification} ${b.storey} ${b.ifc_class}`
-				});
-			}
+		for (const b of takeoffQuery?.current?.rows[0]?.bim_assets ?? []) {
+			if (!b.matrix_code || b.status === 'unmatched') continue;
+			const dedupeKey = `bim::${b.asset_key}`;
+			if (seen.has(dedupeKey)) continue;
+			seen.add(dedupeKey);
+			const qty = formatTrimmed(toDecimal(b.measured_qty), 3);
+			const rate = moneyStr(toDecimal(b.unit_rate));
+			const amount = moneyStr(BigDecimal.multiply(toDecimal(qty), toDecimal(rate)));
+			out.push({
+				key: `bim::${b.asset_key}`,
+				line: {
+					source: 'bim_asset',
+					code: b.matrix_code,
+					bim_asset_key: b.asset_key,
+					storey: b.storey,
+					...(b.sample_express_ids && b.sample_express_ids.length > 0
+						? { bim_express_ids: [...b.sample_express_ids] }
+						: {}),
+					description: `${b.classification} (${b.storey})`,
+					unit: b.unit,
+					qty,
+					unit_rate: rate,
+					amount
+				},
+				label: `${b.classification} (${b.storey})`,
+				description: `${b.matrix_code} · ${b.element_count} BIM`,
+				suffix: `${qty} ${b.unit} @ ${rate}`,
+				group: t('priced_lines.group_bim'),
+				icon: 'lucide:box',
+				keywords: `${b.matrix_code} ${b.classification} ${b.storey} ${b.ifc_class}`
+			});
 		}
 
 		// 3. Active Item Matrix catalog (BIM asset catalog & Ad-hoc cost catalog)
-		for (const item of catalogQuery.current?.item_matrix.rows ?? []) {
+		for (const item of catalogQuery.current?.rows ?? []) {
 			const rate = moneyStr(toDecimal(item.unit_rate));
 			const isBim = item.category === 'bim_asset';
 			out.push({

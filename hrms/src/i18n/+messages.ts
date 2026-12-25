@@ -249,6 +249,7 @@ export default messages({
 	'dated.take_away_body':
 		'These are emptied, so each stops standing from its day: {facts}. Give them a value, or bring the earlier value back, if that is not meant.',
 	'dated.take_away': 'Take away',
+	'dated.unfinished': 'A dated fact is not complete. Finish its value, or empty it.',
 	'dated.hint':
 		'What stands from the day picked. A value changed under a day stands from that day; an emptied value takes the fact away from it.',
 	'entity.tab_holidays': 'Holidays',

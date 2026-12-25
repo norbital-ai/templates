@@ -3,6 +3,7 @@ import { isArray } from 'effect/Array';
 import { automation, files_of, type Id, type Where } from '@norbital-ai/fuselage';
 import { conversationId, jsonField, sentMailHandle, voiceNote } from '../lib/conversations.js';
 import {
+	MESSAGE_PARTS,
 	messageImportWhere,
 	newestOf,
 	selectBatch,
@@ -35,13 +36,11 @@ export default automation({
 	concurrency: { max: 1 },
 	run: function* (input, ctx) {
 		const batch = Math.min(input.batch ?? BATCH, BATCH);
-		const connections = (yield* ctx.query({
-			sys_integration: {
-				where: { integration: { in: [...TRANSPORTS] } },
-				fields: ['integration', 'import_start', 'classifier'],
-				limit: 200
-			}
-		})).sys_integration;
+		const connections = yield* ctx.query.sys_integration({
+			name: 'default',
+			where: { integration: { in: [...TRANSPORTS] } },
+			limit: 200
+		});
 		const owned: (typeof connections.rows)[number][] = [];
 		const transportOf = new Map<Id<'sys_integration'>, SyncTransport>();
 		for (const r of connections.rows) {
@@ -60,24 +59,14 @@ export default automation({
 			...(yield* messageImportWhere(owned, ctx)),
 			deleted_at: { is_null: true }
 		} as const;
-		const fields = [
-			'seq',
-			'integration',
-			'direction',
-			'sender',
-			'sender_name',
-			'source_at',
-			'sent_at',
-			'created_at'
-		] as const;
+		// what a scan reads without: the messages it picks are read whole, below
+		const omit = ['text', 'email', ...MESSAGE_PARTS] as const;
 		const filedOf = Effect.fnUntraced(function* (ids: readonly Id<'sys_message'>[]) {
-			const taken = (yield* ctx.query({
-				project_messages: {
-					where: { source_message: { in: [...ids] } },
-					fields: ['source_message'],
-					limit: Math.max(1, ids.length)
-				}
-			})).project_messages.rows.map((row) => row.source_message);
+			const taken = (yield* ctx.query.project_messages({
+				name: 'filing',
+				where: { source_message: { in: [...ids] } },
+				limit: Math.max(1, ids.length)
+			})).rows.map((row) => row.source_message);
 			return new Set<string | null>(taken);
 		});
 		const trigger = ctx.trigger;
@@ -93,14 +82,13 @@ export default automation({
 		let backlog: boolean;
 		if (landed !== null) {
 			if (landed.length === 0) return;
-			const rows = (yield* ctx.query({
-				sys_message: {
-					where: { ...boundary, id: { in: [...landed] } },
-					fields,
-					order_by: { seq: 'asc' },
-					limit: landed.length
-				}
-			})).sys_message.rows;
+			const rows = (yield* ctx.query.sys_message({
+				name: 'default',
+				where: { ...boundary, id: { in: [...landed] } },
+				order_by: { seq: 'asc' },
+				limit: landed.length,
+				omit
+			})).rows;
 			const taken = yield* filedOf(rows.map((row) => row.id));
 			const unfiled = rows.filter((row) => !taken.has(row.id));
 			messages = unfiled.slice(0, batch);
@@ -108,30 +96,41 @@ export default automation({
 		} else {
 			const filed = { source_message: { is: boundary } } as const;
 			const filedThrough = Effect.fnUntraced(function* (seq: number) {
-				const counts = yield* ctx.query({
-					sys_message: { where: { ...boundary, seq: { lte: seq } }, aggregate: { count: true } },
-					project_messages: {
-						where: { ...filed, source_seq: { lte: seq } },
-						aggregate: { count: true }
-					}
-				});
+				const counts = yield* Effect.all(
+					{
+						sys_message: ctx.query.sys_message({
+							name: 'default',
+							where: { ...boundary, seq: { lte: seq } },
+							aggregate: { count: true }
+						}),
+						project_messages: ctx.query.project_messages({
+							name: 'default',
+							where: { ...filed, source_seq: { lte: seq } },
+							aggregate: { count: true }
+						})
+					},
+					{ concurrency: 'unbounded' }
+				);
 				return counts.sys_message.count === counts.project_messages.count;
 			});
-			const page = (yield* ctx.query({
-				sys_message: {
-					where: boundary,
-					fields: ['seq'],
-					order_by: { seq: 'asc' },
-					limit: OLDEST_PAGE
-				}
-			})).sys_message.rows;
+			const page = (yield* ctx.query.sys_message({
+				name: 'default',
+				where: boundary,
+				order_by: { seq: 'asc' },
+				limit: OLDEST_PAGE,
+				omit
+			})).rows;
 			const last = page.at(-1);
 			if (last === undefined) return;
 			let low = 0;
 			if (page.length === OLDEST_PAGE && (yield* filedThrough(last.seq))) {
-				const newest = (yield* ctx.query({
-					sys_message: { where: boundary, fields: ['seq'], order_by: { seq: 'desc' }, limit: 1 }
-				})).sys_message.rows[0];
+				const newest = (yield* ctx.query.sys_message({
+					name: 'default',
+					where: boundary,
+					order_by: { seq: 'desc' },
+					limit: 1,
+					omit
+				})).rows[0];
 				if (newest === undefined || (yield* filedThrough(newest.seq))) return;
 				let high = newest.seq;
 				low = last.seq;
@@ -148,16 +147,13 @@ export default automation({
 			});
 			const [oldest, recent] = yield* Effect.all(
 				[
-					ctx
-						.query({
-							sys_message: {
-								where: narrowed({ integration: { in: owned.map((r) => r.id) } }),
-								fields,
-								order_by: { seq: 'asc' },
-								limit: OLDEST_PAGE
-							}
-						})
-						.pipe(Effect.map((answer) => answer.sys_message)),
+					ctx.query.sys_message({
+						name: 'default',
+						where: narrowed({ integration: { in: owned.map((r) => r.id) } }),
+						order_by: { seq: 'asc' },
+						limit: OLDEST_PAGE,
+						omit
+					}),
 					Effect.forEach(
 						[...new Set(owned.map((r) => r.integration))],
 						Effect.fnUntraced(function* (provider) {
@@ -166,26 +162,20 @@ export default automation({
 							};
 							const [dated, undated] = yield* Effect.all(
 								[
-									ctx
-										.query({
-											sys_message: {
-												where: narrowed({ integration, source_at: { is_null: false } }),
-												fields,
-												order_by: [{ source_at: 'desc' }, { seq: 'desc' }],
-												limit: 4
-											}
-										})
-										.pipe(Effect.map((answer) => answer.sys_message)),
-									ctx
-										.query({
-											sys_message: {
-												where: narrowed({ integration, source_at: { is_null: true } }),
-												fields,
-												order_by: [{ created_at: 'desc' }, { seq: 'desc' }],
-												limit: 4
-											}
-										})
-										.pipe(Effect.map((answer) => answer.sys_message))
+									ctx.query.sys_message({
+										name: 'default',
+										where: narrowed({ integration, source_at: { is_null: false } }),
+										order_by: [{ source_at: 'desc' }, { seq: 'desc' }],
+										limit: 4,
+										omit
+									}),
+									ctx.query.sys_message({
+										name: 'default',
+										where: narrowed({ integration, source_at: { is_null: true } }),
+										order_by: [{ created_at: 'desc' }, { seq: 'desc' }],
+										limit: 4,
+										omit
+									})
 								],
 								{ concurrency: 3 }
 							);
@@ -204,13 +194,12 @@ export default automation({
 
 		// Batch-fetch message contents and conversations once instead of N+1 queries inside the loop.
 		const messageIds = messages.map((m) => m.id);
-		const contentRows = (yield* ctx.query({
-			sys_message: {
-				where: { id: { in: messageIds } },
-				fields: [...fields, 'text', 'email', 'conversation'],
-				limit: messageIds.length
-			}
-		})).sys_message.rows;
+		const contentRows = (yield* ctx.query.sys_message({
+			name: 'default',
+			where: { id: { in: messageIds } },
+			limit: messageIds.length,
+			omit: MESSAGE_PARTS
+		})).rows;
 		const contentById = new Map(contentRows.map((row) => [row.id, row]));
 
 		const convIds = [
@@ -223,13 +212,12 @@ export default automation({
 		const convRows =
 			convIds.length === 0
 				? []
-				: (yield* ctx.query({
-						sys_conversation: {
-							where: { id: { in: convIds } },
-							fields: ['inputs'],
-							limit: convIds.length
-						}
-					})).sys_conversation.rows;
+				: (yield* ctx.query.sys_conversation({
+						name: 'default',
+						where: { id: { in: convIds } },
+						limit: convIds.length,
+						omit: ['outputs', 'plan']
+					})).rows;
 		const convById = new Map(convRows.map((row) => [row.id, row]));
 
 		const creates = [];
@@ -288,10 +276,9 @@ export default automation({
 		}
 		if (creates.length > 0) {
 			const outcome = yield* skipRacedWrite(
-				ctx.act(
-					{ 'project_messages.create': creates },
-					{ key: `sync-msg:${creates.map((row) => row.source_message).join(',')}` }
-				)
+				ctx.create.project_messages(creates, {
+					key: `sync-msg:${creates.map((row) => row.source_message).join(',')}`
+				})
 			);
 			if (outcome !== null && outcome.kind !== 'committed') {
 				return yield* ctx.refuse('errors.intake_failed', { values: { kind: outcome.kind } });

@@ -92,30 +92,25 @@ it.live('a month is read when its sums move, and no other; a line taken off it l
 		const sale = yield* draft(t, 'sales', undefined, '2026-09-01');
 		yield* confirm(t, sale.order);
 		const config = kingdee.fixture.configuration();
-		yield* as.act({
-			'sys_integration.update': [
-				{
-					target: { id: fixtureId('sys_integration', 'kingdee') },
-					set: {
-						configuration: {
-							...config,
-							invoiceAnalysisAccount: config.writeAccount,
-							deliveryCostAccount: config.writeAccount
-						}
+		yield* as.update.sys_integration([
+			{
+				target: { id: fixtureId('sys_integration', 'kingdee') },
+				set: {
+					configuration: {
+						...config,
+						invoiceAnalysisAccount: config.writeAccount,
+						deliveryCostAccount: config.writeAccount
 					}
 				}
-			]
-		});
+			}
+		]);
 		const held = () =>
-			as
-				.query({
-					trade_lines: {
-						fields: ['external_code', 'order', 'order_line', 'product', 'net', 'cost', 'margin'],
-						party: { fields: ['name'] },
-						order_by: 'external_code'
-					}
+			as.query
+				.trade_lines({
+					name: 'row',
+					order_by: 'external_code'
 				})
-				.pipe(Effect.map(({ trade_lines }) => trade_lines.rows));
+				.pipe(Effect.map((trade_lines) => trade_lines.rows));
 
 		kingdee.move([
 			line('701'),
@@ -128,9 +123,7 @@ it.live('a month is read when its sums move, and no other; a line taken off it l
 		// the order is not linked to Kingdee's 9001 yet: the line is told without it, and its month is read again
 		expect(firstRow(yield* held())).toMatchObject({ order: null, product: PRODUCT, net: '100.00' });
 		const key = firstRow(
-			(yield* as.query({
-				orders: { where: { id: { eq: sale.order } }, fields: ['source_order_key'], limit: 1 }
-			})).orders.rows
+			(yield* as.query.orders({ name: 'row', where: { id: { eq: sale.order } }, limit: 1 })).rows
 		).source_order_key;
 		yield* setKingdeeOrder(t, key ?? '', 'issued');
 		yield* t.db.write({

@@ -15,10 +15,12 @@
 		type ReminderField
 	} from './reminder-choices.js';
 
-	const settings = ctx.query({
-		commercial_settings: { where: { code: { eq: 'default' } }, limit: 1 }
+	const settings = ctx.query.commercial_settings({
+		name: 'default',
+		where: { code: { eq: 'default' } },
+		limit: 1
 	});
-	const rules = $derived(settings.current?.commercial_settings.rows[0]);
+	const rules = $derived(settings.current?.rows[0]);
 </script>
 
 <!-- every setting is a list to pick from: nothing here is typed -->

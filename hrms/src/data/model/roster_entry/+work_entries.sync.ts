@@ -24,10 +24,7 @@ export default sync('roster_entry', 'work_entries', {
 	context: ROSTER_CONTEXT,
 	read: function* ({ records, context }, ctx) {
 		const [stints, zone] = yield* Effect.all(
-			[
-				sheetStints(ctx, context.entity_id, records, context.schedule === true),
-				rosterZone(ctx, context)
-			],
+			[sheetStints(ctx, context.entity_id, records), rosterZone(ctx, context)],
 			{ concurrency: 'unbounded' }
 		);
 		const days = [];
@@ -81,17 +78,20 @@ export default sync('roster_entry', 'work_entries', {
 	},
 	write: function* ({ context, emit }, ctx) {
 		const clock = clockText(yield* rosterZone(ctx, context));
-		yield* ctx.query(
+		yield* ctx.query.roster_entry(
 			{
-				roster_entry: {
-					...(context.schedule === true ? { output: 'schedule' as const } : {}),
-					where: {
-						employment_id: { is: { entity_id: { eq: context.entity_id } } },
-						work_date: { gte: context.from, lte: context.to }
-					},
-					fields: ['work_date', 'actual_worked_intervals'],
-					employment_id: { fields: ['employee_number'] }
-				}
+				name: 'schedule',
+				where: {
+					employment_id: { is: { entity_id: { eq: context.entity_id } } },
+					work_date: { gte: context.from, lte: context.to }
+				},
+				omit: [
+					'planned_overtime_intervals',
+					'overtime_as_time_off',
+					'employment_id.employee_id',
+					'employment_id.effective_range',
+					'shift_definition_id'
+				]
 			},
 			function* (batch) {
 				// a day is read through its stint: none without one

@@ -29,22 +29,20 @@ layer(sharedWorkspace({ ports: ai.ports }), { excludeTestServices: true })('inta
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const admin = yield* t.as(t.admin);
-				yield* admin.act({
-					'activities.create': [
-						{
-							kind: 'message',
-							classification: 'pending',
-							source_key: 'already-seen',
-							external_id: 'high',
-							source_seq: 100000,
-							transport: 'whatsapp',
-							subject: 'Previously synced',
-							handle: 'unknown',
-							detail: 'Earlier completed intake.',
-							occurred_at: Instant.unsafe(t.clock.now())
-						}
-					]
-				});
+				yield* admin.create.activities([
+					{
+						kind: 'message',
+						classification: 'pending',
+						source_key: 'already-seen',
+						external_id: 'high',
+						source_seq: 100000,
+						transport: 'whatsapp',
+						subject: 'Previously synced',
+						handle: 'unknown',
+						detail: 'Earlier completed intake.',
+						occurred_at: Instant.unsafe(t.clock.now())
+					}
+				]);
 				const account = yield* personalAccount(
 					t,
 					yield* member(t, ['sales', 'crm']),
@@ -59,9 +57,9 @@ layer(sharedWorkspace({ ports: ai.ports }), { excludeTestServices: true })('inta
 					attachments: []
 				};
 				const mirrored = () =>
-					admin
-						.query({ activities: { where: { source_key: { eq: account } } } })
-						.pipe(Effect.map((answer) => answer.activities.rows));
+					admin.query
+						.activities({ name: 'row', where: { source_key: { eq: account } } })
+						.pipe(Effect.map((answer) => answer.rows));
 				yield* t.receive(account, message);
 				yield* admin.run('sync_messages', {}, JobResult);
 				yield* t.run_due();
@@ -80,9 +78,7 @@ layer(sharedWorkspace({ ports: ai.ports }), { excludeTestServices: true })('inta
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
-			const customers = yield* admin.act({
-				'companies.create': [{ name: 'First' }, { name: 'Second' }]
-			});
+			const customers = yield* admin.create.companies([{ name: 'First' }, { name: 'Second' }]);
 			if (customers.kind !== 'committed') throw new Error(JSON.stringify(customers));
 			const company = recordAt(
 				customers.records.filter((record) => record.model === 'companies'),
@@ -92,26 +88,22 @@ layer(sharedWorkspace({ ports: ai.ports }), { excludeTestServices: true })('inta
 				customers.records.filter((record) => record.model === 'companies'),
 				1
 			).id;
-			const jobs = yield* admin.act({
-				'projects.create': [{ name: 'Other project', company_id: other }]
-			});
+			const jobs = yield* admin.create.projects([{ name: 'Other project', company_id: other }]);
 			const project = committed(jobs).of('projects').id;
-			const created = yield* admin.act({
-				'activities.create': [
-					{
-						kind: 'message',
-						classification: 'pending',
-						source_key: 'phone',
-						external_id: 'review-me',
-						source_seq: 1,
-						transport: 'whatsapp',
-						subject: 'Quote',
-						handle: 'unknown',
-						detail: 'Quote please.',
-						occurred_at: Instant.make('2026-10-01T18:00:00Z')
-					}
-				]
-			});
+			const created = yield* admin.create.activities([
+				{
+					kind: 'message',
+					classification: 'pending',
+					source_key: 'phone',
+					external_id: 'review-me',
+					source_seq: 1,
+					transport: 'whatsapp',
+					subject: 'Quote',
+					handle: 'unknown',
+					detail: 'Quote please.',
+					occurred_at: Instant.make('2026-10-01T18:00:00Z')
+				}
+			]);
 			const target = committed(created).of('activities').id;
 			expect(
 				yield* Effect.flip(
@@ -119,7 +111,7 @@ layer(sharedWorkspace({ ports: ai.ports }), { excludeTestServices: true })('inta
 				)
 			).toMatchObject({ _tag: 'ActRefused' });
 			expect(
-				(yield* admin.query({ activities: { where: { id: { eq: target } } } })).activities.rows
+				(yield* admin.query.activities({ name: 'row', where: { id: { eq: target } } })).rows
 			).toMatchObject([{ project_id: null }]);
 		})
 	);

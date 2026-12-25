@@ -16,40 +16,40 @@
 	const actor = $derived(ctx.actor);
 	const me = $derived(
 		actor?.kind === 'member'
-			? ctx.query({
-					providers: {
-						output: 'provider',
-						where: { user: { eq: actor.id } },
-						fields: ['revision', 'status', 'day_start', 'day_end', 'work_days'],
-						limit: 1
-					}
+			? ctx.query.providers({
+					name: 'provider',
+					where: { user: { eq: actor.id } },
+					limit: 1
 				})
 			: null
 	);
-	const provider = $derived(me?.current?.providers.rows[0]);
+	const provider = $derived(me?.current?.rows[0]);
 	const providerId = $derived(provider?.id);
 	const clock = $derived(ctx.clock('minute'));
 	const today = $derived(ctx.clock('day').today);
 	const rules = $derived(
+		actor?.kind === 'member' ? ctx.query.scheduling_settings({ name: 'provider', limit: 1 }) : null
+	);
+	const off = $derived(
 		providerId === undefined
 			? null
-			: ctx.query({
-					scheduling_settings: { output: 'provider', fields: ['share_location'], limit: 1 },
-					provider_time_off: {
-						where: {
-							provider: { eq: providerId },
-							period: { overlaps: { from: today, to: today } }
-						},
-						limit: 1
-					}
+			: ctx.query.provider_time_off({
+					name: 'row',
+					where: {
+						provider: { eq: providerId },
+						period: { overlaps: { from: today, to: today } }
+					},
+					limit: 1
 				})
 	);
 	const enabled = $derived(
 		!me?.error &&
 			rules?.current !== undefined &&
 			!rules.error &&
-			rules.current.scheduling_settings.rows[0]?.share_location !== false &&
-			rules.current.provider_time_off.rows.length === 0 &&
+			rules.current.rows[0]?.share_location !== false &&
+			off?.current !== undefined &&
+			!off.error &&
+			off.current.rows.length === 0 &&
 			provider !== undefined &&
 			workingNow(provider, clock.now, ctx.tz)
 	);
@@ -127,10 +127,8 @@
 					if (now - sent < Duration.toMillis(moved ? EVERY : ALIVE)) continue;
 					sent = now;
 					reported = here;
-					yield* ctx
-						.act({
-							'providers.update': [{ target: { id, revision }, set: { last_location: here } }]
-						})
+					yield* ctx.update
+						.providers([{ target: { id, revision }, set: { last_location: here } }])
 						.pipe(
 							Effect.tapCause(Effect.logWarning),
 							Effect.catchTags({

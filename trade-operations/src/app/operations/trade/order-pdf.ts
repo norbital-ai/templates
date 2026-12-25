@@ -1,17 +1,17 @@
 import type { PageContext } from '@norbital-ai/fuselage/page';
-import type { Id, ReadAnswer } from '@norbital-ai/fuselage';
+import type { Id } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import {
-	documentRead,
 	documentSource,
 	orderDocument,
+	type DocumentAnswer,
 	type OrderPreviewMode
 } from '../../../lib/order-document/order-document.js';
 
-/** One order's document as a PDF, from its `documentRead`; a sales document carries the seller's stamp unless `stamp` is off. */
+/** One order's document as a PDF, from what `readDocuments` answered; a sales document carries the seller's stamp unless `stamp` is off. */
 export const orderPdf = (
 	ctx: PageContext,
-	answer: ReadAnswer<ReturnType<typeof documentRead>>,
+	answer: DocumentAnswer,
 	order: Id<'orders'>,
 	stamp: boolean,
 	mode: OrderPreviewMode

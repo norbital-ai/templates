@@ -33,40 +33,50 @@ export function pageDeductionCap(
 	const code = $derived(target.law);
 	const laws = pageLaws(ctx, () => (code === undefined ? [] : [code]));
 	const months = $derived([...new Set(target.days.map(monthOf))].toSorted());
-	const stored = $derived.by(() => {
+	/** The stint, and the months its inputs fall in. */
+	const asked = $derived.by(() => {
 		const stint = target.employment;
 		const first = months[0],
 			last = months.at(-1);
-		if (stint === undefined || first === undefined || last === undefined) return null;
-		const window = {
-			gte: PlainDate.unsafe(`${first}-01`),
-			lt: addMonths(`${last}-01`, 1)
-		};
-		const employment = { eq: idOf('employment', stint) };
-		return ctx.query({
-			employment: {
-				where: { id: { eq: idOf('employment', stint) } },
-				fields: ['id', 'effective_range'],
-				limit: 1
-			},
-			contract_terms: {
-				where: { employment_id: employment },
-				fields: ['employment_id', 'effective_from', 'rate', 'clears'],
-				limit: 1000
-			},
-			loan_catalog_entry_repayment: {
-				where: { employment_id: employment, paid_on: window },
-				fields: ['id', 'employment_id', 'amount', 'paid_on'],
-				loan_id: { fields: ['catalog_code'] },
-				limit: 10000
-			},
-			adhoc_catalog_entry: {
-				where: { employment_id: employment, incurred_on: window },
-				fields: ['id', 'employment_id', 'catalog_code', 'quantity', 'incurred_on'],
-				limit: 10000
-			}
-		});
+		return stint === undefined || first === undefined || last === undefined
+			? null
+			: {
+					stint: { eq: idOf('employment', stint) },
+					window: { gte: PlainDate.unsafe(`${first}-01`), lt: addMonths(`${last}-01`, 1) }
+				};
 	});
+	const stints = $derived(
+		asked === null
+			? null
+			: ctx.query.employment({ name: 'kiosk', where: { id: asked.stint }, limit: 1 })
+	);
+	const terms = $derived(
+		asked === null
+			? null
+			: ctx.query.contract_terms({
+					name: 'row',
+					where: { employment_id: asked.stint },
+					limit: 1000
+				})
+	);
+	const repayments = $derived(
+		asked === null
+			? null
+			: ctx.query.loan_catalog_entry_repayment({
+					name: 'owed',
+					where: { employment_id: asked.stint, paid_on: asked.window },
+					limit: 10000
+				})
+	);
+	const adhoc = $derived(
+		asked === null
+			? null
+			: ctx.query.adhoc_catalog_entry({
+					name: 'row',
+					where: { employment_id: asked.stint, incurred_on: asked.window },
+					limit: 10000
+				})
+	);
 	return {
 		/** Whether an ad hoc entry of this code deducts under the law in force on its day, whatever its unit. */
 		deducts: (catalog: string, day: string): boolean => {
@@ -74,8 +84,20 @@ export function pageDeductionCap(
 			return law !== undefined && adhocDeducts(law, catalog);
 		},
 		breach: (proposed: readonly DatedDeduction[], replaced: readonly string[]) => {
-			const rows = stored?.current;
-			if (code === undefined || rows === undefined) return undefined;
+			const held = {
+				stints: stints?.current?.rows,
+				terms: terms?.current?.rows,
+				repayments: repayments?.current?.rows,
+				adhoc: adhoc?.current?.rows
+			};
+			if (
+				code === undefined ||
+				held.stints === undefined ||
+				held.terms === undefined ||
+				held.repayments === undefined ||
+				held.adhoc === undefined
+			)
+				return undefined;
 			const gone = new Set(replaced);
 			const inputs: ProposedDeduction[] = proposed.flatMap((input, index) =>
 				Option.match(decodeDeductionCap(laws.on(code, input.on)?.settings.deduction_cap ?? null), {
@@ -84,7 +106,7 @@ export function pageDeductionCap(
 				})
 			);
 			const deductions: DatedDeduction[] = [
-				...rows.loan_catalog_entry_repayment.rows.flatMap((row) =>
+				...held.repayments.flatMap((row) =>
 					gone.has(String(row.id)) || row.paid_on == null || row.loan_id == null
 						? []
 						: [
@@ -96,7 +118,7 @@ export function pageDeductionCap(
 								}
 							]
 				),
-				...rows.adhoc_catalog_entry.rows.flatMap((row) => {
+				...held.adhoc.flatMap((row) => {
 					const law = laws.on(code, String(row.incurred_on));
 					return gone.has(String(row.id)) ||
 						law === undefined ||
@@ -114,14 +136,14 @@ export function pageDeductionCap(
 			];
 			const breach = firstBreach(
 				inputs,
-				rows.contract_terms.rows.map((row) => ({
+				held.terms.map((row) => ({
 					employment_id: String(row.employment_id),
 					effective_from: String(row.effective_from),
 					rate: row.rate,
 					clears: row.clears
 				})),
 				deductions,
-				rows.employment.rows.map((row) => ({
+				held.stints.map((row) => ({
 					employment_id: String(row.id),
 					to: row.effective_range.to == null ? null : String(row.effective_range.to)
 				}))

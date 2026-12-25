@@ -1,7 +1,7 @@
 import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { inForce } from '../../../../../lib/dated.js';
-import { isJsonObject, type JsonObject } from '../../../../../lib/foundation.js';
+import { type JsonObject } from '../../../../../lib/foundation.js';
 import { idsOf, queryRows } from '../../../../../lib/reads.js';
 import { declaredWrite } from '../../../jurisdiction/service/configuration.js';
 import { refusing } from '../../../payroll_run/service/refusals.js';
@@ -24,18 +24,19 @@ const declared = Effect.fnUntraced(function* (
 	ctx: WriteCtx<'statutory_parameters'>,
 	changes: readonly { readonly before?: Told; readonly after: Told }[]
 ) {
-	const { employment } = yield* queryRows(ctx.query, {
-		employment: {
+	const { employment } = yield* queryRows({
+		employment: ctx.query.employment({
+			name: 'kiosk',
 			where: { id: { in: changes.map(({ after }) => after.employment_id) } },
-			fields: ['id', 'entity_id', 'employee_id'],
-			limit: 10000,
-			as_of: 'act'
-		}
+			as_of: 'write',
+			limit: 10000
+		})
 	});
 	const stints = new Map(employment.map((row) => [String(row.id), row]));
-	const got = yield* queryRows(ctx.query, {
-		entity: { fields: ['id', 'settings_code'], limit: 10000 },
-		statutory_parameters: {
+	const got = yield* queryRows({
+		entity: ctx.query.entity({ name: 'self_service', limit: 10000 }),
+		statutory_parameters: ctx.query.statutory_parameters({
+			name: 'payroll',
 			where: {
 				employment_id: {
 					is: {
@@ -48,10 +49,8 @@ const declared = Effect.fnUntraced(function* (
 					}
 				}
 			},
-			fields: ['id', 'employment_id', 'effective_from', ...PARAMETER_FIELDS, 'clears'],
-			limit: 10000,
-			employment_id: { fields: ['employee_id'] }
-		}
+			limit: 10000
+		})
 	});
 	const law = new Map(got.entity.map((row) => [String(row.id), row.settings_code]));
 	yield* declaredWrite(
@@ -62,10 +61,7 @@ const declared = Effect.fnUntraced(function* (
 			const told = inForce(
 				got.statutory_parameters
 					.filter(
-						(row) =>
-							row.id !== after.id &&
-							isJsonObject(row.employment_id) &&
-							row.employment_id.employee_id === stint?.employee_id
+						(row) => row.id !== after.id && row.employment_id?.employee_id === stint?.employee_id
 					)
 					.map(parametersChange),
 				after.effective_from
@@ -97,7 +93,7 @@ export default model('statutory_parameters', {
 		clears: { kind: 'text', many: true, optional: true }
 	},
 	constraints: { one_change: { unique: ['employment_id', 'effective_from'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			// a read reaches a stint's rows through the stint, its person and its company
@@ -106,7 +102,15 @@ export default model('statutory_parameters', {
 				employee_id: { fields: 'all', employment: { fields: 'all' } },
 				entity_id: { fields: 'all' }
 			}
-		}
+		},
+		row: { fields: 'all' },
+		// a run finds a stint's rows by its person
+		payroll: {
+			fields: ['effective_from', 'clears', ...PARAMETER_FIELDS],
+			employment_id: { fields: ['employee_id'] }
+		},
+		// what a law's rules and a year's return read, found by the stint's person or company
+		facts: { fields: 'all', employment_id: { fields: ['employee_id', 'entity_id'] } }
 	},
 	// every write is checked on the stint it leaves, on its date and at every later change, and the values it writes
 	// on what the law declares

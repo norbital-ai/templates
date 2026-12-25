@@ -13,7 +13,6 @@ import {
 	ENTITY,
 	leaveCreate,
 	pack,
-	storedQuery,
 	uuid,
 	wholeDays,
 	lawWith,
@@ -38,36 +37,34 @@ const reschedule = (seed: Seed, payment_schedule: Schedule): Seed => ({
 });
 const bonus = (t: Stage, amount: number, on: string) =>
 	Effect.flatMap(t.as(t.admin), (caller) =>
-		caller.act({
-			'adhoc_catalog_entry.create': [
-				{
-					employment_id: EMPLOYMENT,
-					catalog_code: 'BONUS',
-					description: 'Bonus',
-					quantity: String(amount),
-					incurred_on: PlainDate.unsafe(on)
-				}
-			]
-		})
+		caller.create.adhoc_catalog_entry([
+			{
+				employment_id: EMPLOYMENT,
+				catalog_code: 'BONUS',
+				description: 'Bonus',
+				quantity: String(amount),
+				incurred_on: PlainDate.unsafe(on)
+			}
+		])
 	);
 /** The same bonus paid by an off-cycle run of the period, closed. */
 const offCycle = (t: Stage, amount: number, period: string, on: string) =>
 	Effect.gen(function* () {
 		yield* bonus(t, amount, on);
-		const open = (yield* storedQuery(t, {
-			adhoc_catalog_entry: { where: { payroll_run_id: { is_null: true } }, limit: 1 }
-		})).adhoc_catalog_entry.rows[0];
+		const open = (yield* t.stored_query.adhoc_catalog_entry({
+			name: 'row',
+			where: { payroll_run_id: { is_null: true } },
+			limit: 1
+		})).rows[0];
 		assert.ok(open !== undefined);
-		const { records } = yield* (yield* t.as(t.admin)).act({
-			'payroll_run.create': [
-				{
-					entity_id: ENTITY,
-					period,
-					kind: 'OFF_CYCLE',
-					adhoc: [{ id: open.id, revision: open.revision }]
-				}
-			]
-		});
+		const { records } = yield* (yield* t.as(t.admin)).create.payroll_run([
+			{
+				entity_id: ENTITY,
+				period,
+				kind: 'OFF_CYCLE',
+				adhoc: [{ id: open.id, revision: open.revision }]
+			}
+		]);
 		yield* settled(t);
 		const [made] = records;
 		assert.ok(made !== undefined);
@@ -75,7 +72,13 @@ const offCycle = (t: Stage, amount: number, period: string, on: string) =>
 	});
 /** Every statutory row the month charged, both sides, across its runs: a refund counts against it. */
 const month = (t: Stage, period: string) =>
-	storedQuery(t, { payslip: { limit: 100 }, payroll_run: { limit: 100 } }).pipe(
+	Effect.all(
+		{
+			payslip: t.stored_query.payslip({ name: 'row', limit: 100 }),
+			payroll_run: t.stored_query.payroll_run({ name: 'row', limit: 100 })
+		},
+		{ concurrency: 'unbounded' }
+	).pipe(
 		Effect.map((got) => {
 			const totals = new Map<string, number>();
 			const add = (key: string, value: number) => totals.set(key, (totals.get(key) ?? 0) + value);
@@ -198,31 +201,31 @@ describe('twice a month', () => {
 	const NOW = '2026-07-05T02:00:00.000Z';
 	/** What a month's payslips paid as ordinary wages, across its runs. */
 	const wages = (t: Stage, period: string) =>
-		storedQuery(t, { payslip: { limit: 100, payroll_run_id: { fields: ['period'] } } }).pipe(
-			Effect.map(({ payslip }) =>
-				payslip.rows
-					.filter((row) => row.payroll_run_id?.period?.startsWith(period) === true)
-					.reduce(
-						(total, row) =>
-							total +
-							(Schema.decodeUnknownSync(PayslipBreakdown)(row.breakdown).checkpoints.find(
-								(point) => point.code === 'ORDINARY_WAGES'
-							)?.value ?? 0),
-						0
-					)
-			)
-		);
+		t.stored_query
+			.payslip({ name: 'facts', limit: 100 })
+			.pipe(
+				Effect.map((payslip) =>
+					payslip.rows
+						.filter((row) => row.payroll_run_id?.period?.startsWith(period) === true)
+						.reduce(
+							(total, row) =>
+								total +
+								(Schema.decodeUnknownSync(PayslipBreakdown)(row.breakdown).checkpoints.find(
+									(point) => point.code === 'ORDINARY_WAGES'
+								)?.value ?? 0),
+							0
+						)
+				)
+			);
 	const noPay = (t: Stage, dates: readonly string[]) =>
 		Effect.flatMap(t.as(t.admin), (caller) =>
-			caller.act({
-				'leave_catalog_entry.create': [
-					leaveCreate({
-						employment_id: EMPLOYMENT,
-						catalog_code: 'NPL',
-						days: wholeDays(...dates)
-					})
-				]
-			})
+			caller.create.leave_catalog_entry([
+				leaveCreate({
+					employment_id: EMPLOYMENT,
+					catalog_code: 'NPL',
+					days: wholeDays(...dates)
+				})
+			])
 		);
 	// the second half's weekdays
 	const SECOND = ['16', '17', '18', '19', '22', '23', '24', '25', '26', '29', '30'].map(
@@ -280,7 +283,13 @@ describe('twice a month', () => {
 });
 
 const runsIn = (t: Stage, period: string) =>
-	storedQuery(t, { payslip: { limit: 100 }, payroll_run: { limit: 100 } }).pipe(
+	Effect.all(
+		{
+			payslip: t.stored_query.payslip({ name: 'row', limit: 100 }),
+			payroll_run: t.stored_query.payroll_run({ name: 'row', limit: 100 })
+		},
+		{ concurrency: 'unbounded' }
+	).pipe(
 		Effect.map((got) =>
 			got.payroll_run.rows
 				.filter((row) => row.period === period)
@@ -306,7 +315,7 @@ describe('a second salary in a pay month', () => {
 			const t = yield* Company;
 			yield* pay(t, '2026-07');
 			yield* pay(t, '2026-08');
-			const runs = (yield* storedQuery(t, { payroll_run: { limit: 2 } })).payroll_run.rows;
+			const runs = (yield* t.stored_query.payroll_run({ name: 'row', limit: 2 })).rows;
 			assert.deepEqual(runs.map((row) => String(row.pay_date).slice(0, 7)).sort(), [
 				'2026-07',
 				'2026-07'
@@ -373,7 +382,7 @@ describe('a second salary in a pay month', () => {
 		Effect.gen(function* () {
 			const t = yield* Company;
 			yield* transfer(t);
-			const { payslip } = yield* storedQuery(t, { payslip: { limit: 10 } });
+			const payslip = yield* t.stored_query.payslip({ name: 'row', limit: 10 });
 			// BASIC is each stint's salary; PRORATED is what its days employed leave of it
 			const [first, second] = payslip.rows.map(
 				(row) =>

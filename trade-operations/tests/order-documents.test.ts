@@ -10,8 +10,8 @@ import { cnyInWords, printAmounts } from '../src/lib/order-document/print-amount
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import {
 	batchDates,
-	documentRead,
 	documentSource,
+	readDocuments,
 	renderPrintLayout,
 	validateDocumentTemplate
 } from '../src/lib/order-document/order-document.js';
@@ -147,12 +147,10 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 			const t = yield* Trade;
 			const seller = t.member(['sales']);
 			const other = t.member(['sales']);
-			const { sys_user } = yield* (yield* t.as(seller)).query({
-				sys_user: {
-					where: {
-						id: { in: [fixtureId('sys_user', seller.id), fixtureId('sys_user', other.id)] }
-					},
-					fields: ['name']
+			const sys_user = yield* (yield* t.as(seller)).query.sys_user({
+				name: 'default',
+				where: {
+					id: { in: [fixtureId('sys_user', seller.id), fixtureId('sys_user', other.id)] }
 				}
 			});
 			expect(sys_user.rows.map((row) => row.id)).toEqual([seller.id]);
@@ -174,36 +172,30 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 			});
 			if (upload.kind !== 'committed') throw new Error('Print layout upload required');
 			const layout = committed(
-				yield* admin.act({
-					'document_templates.create': [
-						{
-							kind: 'purchase_contract',
-							title: 'Approved print layout',
-							locale: 'en',
-							body: '{agreement}\nDelivery by arrangement.',
-							print_layout: upload.output
-						}
-					]
-				})
-			).of('document_templates').id;
-			yield* admin.act({
-				'document_templates.update': [
-					{ target: yield* t.target('document_templates', layout), set: { status: 'published' } }
-				]
-			});
-			const { order, line } = yield* draft(t, 'purchasing');
-			yield* admin.act({
-				'orders.update': [
+				yield* admin.create.document_templates([
 					{
-						target: yield* t.target('orders', order),
-						set: {
-							trade: { kind: 'foreign' },
-							party_order_no: 'PO <77>',
-							contract_remarks: 'Ship with certificate of analysis.'
-						}
+						kind: 'purchase_contract',
+						title: 'Approved print layout',
+						locale: 'en',
+						body: '{agreement}\nDelivery by arrangement.',
+						print_layout: upload.output
 					}
-				]
-			});
+				])
+			).of('document_templates').id;
+			yield* admin.update.document_templates([
+				{ target: yield* t.target('document_templates', layout), set: { status: 'published' } }
+			]);
+			const { order, line } = yield* draft(t, 'purchasing');
+			yield* admin.update.orders([
+				{
+					target: yield* t.target('orders', order),
+					set: {
+						trade: { kind: 'foreign' },
+						party_order_no: 'PO <77>',
+						contract_remarks: 'Ship with certificate of analysis.'
+					}
+				}
+			]);
 			yield* confirm(t, order);
 			const document = yield* documentOf(admin, { order, mode: 'contract' });
 			const print = document.print;
@@ -218,7 +210,7 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 			expect(printed[0]).toContain('<b>21.80</b><p>Delivery by arrangement.</p>');
 			expect(printed[0]).toContain('0.010 t · 2,180.00');
 			expect(printed[0]).toContain('PO &lt;77&gt; · after_delivery');
-			const saved = firstRow((yield* admin.query(documentRead([order]))).orders.rows);
+			const saved = firstRow((yield* readDocuments(admin, [order])).orders.rows);
 			if (!saved.party) throw new Error('Expected the saved print fixture');
 			const sealed = snapshot(
 				saved,
@@ -279,14 +271,12 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				fields: { quantity_grouped: '' },
 				lines: [{}, { quantity_grouped: '1.25', unit_export: 'MT' }]
 			});
-			yield* admin.act({
-				'order_lines.update': [
-					{
-						target: yield* t.target('order_lines', line),
-						set: { quantity: '20' }
-					}
-				]
-			});
+			yield* admin.update.order_lines([
+				{
+					target: yield* t.target('order_lines', line),
+					set: { quantity: '20' }
+				}
+			]);
 			const next = yield* documentOf(admin, { order });
 			expect(next.print?.lines[0]).toMatchObject({ quantity_tonnes: '0.020' });
 		})
@@ -298,34 +288,31 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 			// the purchase contract published above has an HTML print layout; lines are entered a second apart
 			const start = t.clock.now();
 			const { order, line } = yield* draft(t, 'purchasing');
-			yield* admin.act({
-				'orders.update': [
-					{ target: yield* t.target('orders', order), set: { trade: { kind: 'foreign' } } }
-				]
-			});
+			yield* admin.update.orders([
+				{ target: yield* t.target('orders', order), set: { trade: { kind: 'foreign' } } }
+			]);
 			const entered = [line];
 			for (const quantity of ['20', '30', '40', '50']) {
 				t.clock.advance('1s');
 				entered.push(
 					committed(
-						yield* admin.act({
-							'order_lines.create': [
-								{
-									order,
-									product: PRODUCT,
-									quantity,
-									unit_price: '2',
-									discount_pct: '0',
-									tax_rate: '9'
-								}
-							]
-						})
+						yield* admin.create.order_lines([
+							{
+								order,
+								product: PRODUCT,
+								quantity,
+								unit_price: '2',
+								discount_pct: '0',
+								tax_rate: '9'
+							}
+						])
 					).of('order_lines').id
 				);
 			}
 			t.clock.set(start);
-			const { order_lines } = yield* admin.query({
-				order_lines: { where: { order: { eq: order } }, fields: ['quantity'] }
+			const order_lines = yield* admin.query.order_lines({
+				name: 'row',
+				where: { order: { eq: order } }
 			});
 			const quantity = new Map(order_lines.rows.map((row) => [row.id, row.quantity]));
 			expect((yield* documentOf(admin, { order })).print?.lines.map((row) => row.quantity)).toEqual(
@@ -337,19 +324,19 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 		Effect.gen(function* () {
 			const t = yield* Trade;
 			const admin = yield* t.as(t.admin);
-			const published = (yield* admin.query({
-				document_templates: { where: { status: { eq: 'published' } }, limit: 1 }
-			})).document_templates.rows;
+			const published = (yield* admin.query.document_templates({
+				name: 'default',
+				where: { status: { eq: 'published' } },
+				limit: 1
+			})).rows;
 			expect(
 				yield* Effect.flip(
-					admin.act({
-						'document_templates.update': [
-							{
-								target: yield* t.target('document_templates', firstRow(published).id),
-								set: { body: '{agreement}\nOverwrite' }
-							}
-						]
-					})
+					admin.update.document_templates([
+						{
+							target: yield* t.target('document_templates', firstRow(published).id),
+							set: { body: '{agreement}\nOverwrite' }
+						}
+					])
 				)
 			).toMatchObject({ _tag: 'ActRefused' });
 		})
@@ -360,17 +347,13 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 			Effect.gen(function* () {
 				const t = yield* Trade;
 				const admin = yield* t.as(t.admin);
-				yield* admin.act({
-					'sys_integration.update': [
-						{ target: { id: fixtureId('sys_integration', 'kingdee') }, set: { active: false } }
-					]
-				});
+				yield* admin.update.sys_integration([
+					{ target: { id: fixtureId('sys_integration', 'kingdee') }, set: { active: false } }
+				]);
 				const { order } = yield* draft(t);
-				yield* admin.act({
-					'orders.update': [
-						{ target: yield* t.target('orders', order), set: { trade: { kind: 'foreign' } } }
-					]
-				});
+				yield* admin.update.orders([
+					{ target: yield* t.target('orders', order), set: { trade: { kind: 'foreign' } } }
+				]);
 				// quotation and contract previews work independently of whether the order is linked
 				expect((yield* documentOf(admin, { order, mode: 'quotation' })).title).toBe('Quotation');
 				expect((yield* documentOf(admin, { order, mode: 'contract' })).title).toBe(
@@ -381,37 +364,33 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				const preview = yield* documentOf(admin, { order, mode: 'contract' });
 				expect(preview.title).toBe('Sales contract');
 				const newer = committed(
-					yield* admin.act({
-						'document_templates.create': [
-							{
-								kind: 'sales_contract',
-								locale: 'en',
-								title: 'New contract heading',
-								body: '{agreement}\nNew contract wording'
-							}
-						]
-					})
+					yield* admin.create.document_templates([
+						{
+							kind: 'sales_contract',
+							locale: 'en',
+							title: 'New contract heading',
+							body: '{agreement}\nNew contract wording'
+						}
+					])
 				).of('document_templates').id;
 				const next = yield* draft(t);
-				yield* admin.act({
-					'orders.update': [
-						{ target: yield* t.target('orders', next.order), set: { trade: { kind: 'foreign' } } }
-					]
-				});
+				yield* admin.update.orders([
+					{ target: yield* t.target('orders', next.order), set: { trade: { kind: 'foreign' } } }
+				]);
 				// an unpublished revision changes nothing
 				yield* confirm(t, next.order);
 				expect((yield* documentOf(admin, { order: next.order, mode: 'contract' })).title).toBe(
 					'Sales contract'
 				);
-				yield* admin.act({
-					'document_templates.update': [
-						{ target: yield* t.target('document_templates', newer), set: { status: 'published' } }
-					]
-				});
+				yield* admin.update.document_templates([
+					{ target: yield* t.target('document_templates', newer), set: { status: 'published' } }
+				]);
 				expect(
-					(yield* admin.query({
-						document_templates: { where: { id: { eq: newer } }, fields: ['version'], limit: 1 }
-					})).document_templates.rows[0]?.version
+					(yield* admin.query.document_templates({
+						name: 'default',
+						where: { id: { eq: newer } },
+						limit: 1
+					})).rows[0]?.version
 				).toBe('2');
 				// a published version reaches every order, synced earlier or not
 				for (const synced of [order, next.order]) {
@@ -447,29 +426,23 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				});
 				if (upload.kind !== 'committed') throw new Error('Stamp upload required');
 				const layout = committed(
-					yield* admin.act({
-						'document_templates.create': [
-							{
-								kind: 'sales_contract',
-								locale: 'en',
-								title: 'Stamped sales agreement',
-								body: '{agreement}',
-								contract_stamp: upload.output
-							}
-						]
-					})
+					yield* admin.create.document_templates([
+						{
+							kind: 'sales_contract',
+							locale: 'en',
+							title: 'Stamped sales agreement',
+							body: '{agreement}',
+							contract_stamp: upload.output
+						}
+					])
 				).of('document_templates').id;
-				yield* admin.act({
-					'document_templates.update': [
-						{ target: yield* t.target('document_templates', layout), set: { status: 'published' } }
-					]
-				});
+				yield* admin.update.document_templates([
+					{ target: yield* t.target('document_templates', layout), set: { status: 'published' } }
+				]);
 				const { order } = yield* draft(t);
-				yield* admin.act({
-					'orders.update': [
-						{ target: yield* t.target('orders', order), set: { trade: { kind: 'foreign' } } }
-					]
-				});
+				yield* admin.update.orders([
+					{ target: yield* t.target('orders', order), set: { trade: { kind: 'foreign' } } }
+				]);
 				expect((yield* documentOf(admin, { order, mode: 'quotation' })).stamp).toBeNull();
 				expect((yield* documentOf(admin, { order, mode: 'contract' })).stamp?.id).toBe(
 					upload.output.id
@@ -503,14 +476,12 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				) =>
 					Effect.gen(function* () {
 						const { order } = yield* draft(t, direction);
-						yield* admin.act({
-							'orders.update': [
-								{
-									target: yield* t.target('orders', order),
-									set: { currency: 'USD', trade: { kind: tradeKind } }
-								}
-							]
-						});
+						yield* admin.update.orders([
+							{
+								target: yield* t.target('orders', order),
+								set: { currency: 'USD', trade: { kind: tradeKind } }
+							}
+						]);
 						if (confirmed) yield* confirm(t, order);
 						return yield* documentOf(admin, { order, mode });
 					});
@@ -556,32 +527,26 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				});
 				if (stamp.kind !== 'committed') throw new Error('Stamp upload required');
 				const quotation = committed(
-					yield* admin.act({
-						'document_templates.create': [
-							{
-								kind: 'quotation',
-								locale: 'en',
-								title: 'Stamped quotation',
-								body: '{agreement}',
-								contract_stamp: stamp.output
-							}
-						]
-					})
-				).of('document_templates').id;
-				yield* admin.act({
-					'document_templates.update': [
+					yield* admin.create.document_templates([
 						{
-							target: yield* t.target('document_templates', quotation),
-							set: { status: 'published' }
+							kind: 'quotation',
+							locale: 'en',
+							title: 'Stamped quotation',
+							body: '{agreement}',
+							contract_stamp: stamp.output
 						}
-					]
-				});
+					])
+				).of('document_templates').id;
+				yield* admin.update.document_templates([
+					{
+						target: yield* t.target('document_templates', quotation),
+						set: { status: 'published' }
+					}
+				]);
 				const quoted = yield* draft(t);
-				yield* admin.act({
-					'orders.update': [
-						{ target: yield* t.target('orders', quoted.order), set: { trade: { kind: 'foreign' } } }
-					]
-				});
+				yield* admin.update.orders([
+					{ target: yield* t.target('orders', quoted.order), set: { trade: { kind: 'foreign' } } }
+				]);
 				expect(
 					(yield* documentOf(admin, { order: quoted.order, mode: 'quotation' })).stamp?.id
 				).toBe(stamp.output.id);
@@ -607,23 +572,19 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				const publish = (title: string, body: string) =>
 					Effect.gen(function* () {
 						const id = committed(
-							yield* admin.act({
-								'document_templates.create': [
-									{
-										kind: 'purchase_contract',
-										locale: 'en',
-										title,
-										body,
-										letterhead: file.output
-									}
-								]
-							})
+							yield* admin.create.document_templates([
+								{
+									kind: 'purchase_contract',
+									locale: 'en',
+									title,
+									body,
+									letterhead: file.output
+								}
+							])
 						).of('document_templates').id;
-						yield* admin.act({
-							'document_templates.update': [
-								{ target: yield* t.target('document_templates', id), set: { status: 'published' } }
-							]
-						});
+						yield* admin.update.document_templates([
+							{ target: yield* t.target('document_templates', id), set: { status: 'published' } }
+						]);
 						return id;
 					});
 				yield* publish(
@@ -635,17 +596,15 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 					params: ['A-110 <grade>', PRODUCT]
 				});
 				const { order } = yield* draft(t, 'purchasing', undefined, '2026-10-09');
-				yield* admin.act({
-					'orders.update': [
-						{
-							target: yield* t.target('orders', order),
-							set: {
-								estimated_delivery_date: PlainDate.make('2026-10-20'),
-								trade: { kind: 'foreign' }
-							}
+				yield* admin.update.orders([
+					{
+						target: yield* t.target('orders', order),
+						set: {
+							estimated_delivery_date: PlainDate.make('2026-10-20'),
+							trade: { kind: 'foreign' }
 						}
-					]
-				});
+					}
+				]);
 				const draftPdf = yield* documentOf(admin, { order, mode: 'contract' });
 				expect(draftPdf.filename).toMatch(/-contract\.pdf$/);
 				expect(draftPdf.html).toContain('A-110 &lt;grade&gt;');
@@ -676,11 +635,9 @@ layer(workspace, { excludeTestServices: true })('order documents', (test) => {
 				expect(converted[0]).not.toContain('A-120');
 				// and so does a purchase order not yet synced
 				const next = yield* draft(t, 'purchasing');
-				yield* admin.act({
-					'orders.update': [
-						{ target: yield* t.target('orders', next.order), set: { trade: { kind: 'foreign' } } }
-					]
-				});
+				yield* admin.update.orders([
+					{ target: yield* t.target('orders', next.order), set: { trade: { kind: 'foreign' } } }
+				]);
 				expect((yield* documentOf(admin, { order: next.order, mode: 'contract' })).html).toContain(
 					'Changed terms.'
 				);

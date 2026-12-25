@@ -23,14 +23,13 @@ layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 				yield* sourceTransaction(t, own, parent, 'invoice');
 				const warehouse = yield* t.as(t.member(['logistics']));
 				const where = { order: { eq: own.order }, kind: { in: ['delivery', 'invoice'] } } as const;
-				const result = yield* warehouse.query({
-					...fulfillmentLines(own.order, true),
-					transactions: {
-						output: 'logistics',
-						where,
-						fields: ['reference', 'kind', 'status', 'issued_on']
-					}
-				});
+				const result = yield* Effect.all(
+					{
+						order_lines: warehouse.query.order_lines(fulfillmentLines(own.order)),
+						transactions: warehouse.query.transactions({ name: 'logistics', where })
+					},
+					{ concurrency: 'unbounded' }
+				);
 				expect(result.order_lines.rows.map((r) => r.id)).toEqual([own.line]);
 				expect(result.transactions.rows.map((r) => r.reference).sort()).toEqual(['DO-1', 'INV-1']);
 				for (const row of result.transactions.rows) {
@@ -38,11 +37,9 @@ layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 					expect(row).not.toHaveProperty('due_on');
 				}
 				const finance = yield* t.as(t.member(['finance']));
-				const ledger = yield* finance.query({
-					transactions: { where, fields: ['issued_on', 'total'] }
-				});
-				expect(ledger.transactions.rows).toHaveLength(2);
-				expect(ledger.transactions.rows[0]).toMatchObject({
+				const ledger = yield* finance.query.transactions({ name: 'row', where });
+				expect(ledger.rows).toHaveLength(2);
+				expect(ledger.rows[0]).toMatchObject({
 					issued_on: '2026-08-01',
 					total: decimalText('21.80')
 				});
@@ -70,8 +67,9 @@ layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 				expect(yield* sync(t, 'transactions', corrected)).toMatchObject({
 					kind: 'committed'
 				});
-				const { transactions } = yield* (yield* t.as(t.admin)).query({
-					transactions: { where: { order: { eq: own.order } }, fields: ['erp_id', 'reference'] }
+				const transactions = yield* (yield* t.as(t.admin)).query.transactions({
+					name: 'row',
+					where: { order: { eq: own.order } }
 				});
 				expect(transactions.rows).toHaveLength(page.length + 1);
 				expect(
@@ -88,16 +86,14 @@ layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 					own = yield* draft(t),
 					as = yield* t.as(t.admin);
 				const other = committed(
-					yield* as.act({
-						'order_lines.create': [
-							{
-								order: own.order,
-								product: PRODUCT,
-								quantity: '10',
-								unit_price: '2'
-							}
-						]
-					})
+					yield* as.create.order_lines([
+						{
+							order: own.order,
+							product: PRODUCT,
+							quantity: '10',
+							unit_price: '2'
+						}
+					])
 				).of('order_lines').id;
 				yield* confirm(t, own.order);
 				const parent = yield* sourceOrder(t, own.order);
@@ -114,7 +110,7 @@ layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 					items: [item(own.line, '-2')]
 				});
 				yield* sourceTransaction(t, own, parent, 'invoice', '7');
-				const { transactions } = yield* as.query(orderDeliveries(own.order));
+				const transactions = yield* as.query.transactions(orderDeliveries(own.order));
 				expect(transactions.total).toBe(2);
 				const quantities = deliveredByLine(transactions.rows);
 				expect(quantities.get(`${own.line}/kg`)).toEqual(decimalText('12'));
@@ -132,13 +128,11 @@ layer(shared(), { excludeTestServices: true })('transactions', (test) => {
 			const parent = yield* sourceOrder(t, own.order);
 			yield* sourceTransaction(t, own, parent, 'delivery', '4');
 			committed(
-				yield* as.act({
-					'order_lines.update': [
-						{ target: yield* t.target('order_lines', own.line), set: { quantity: '12' } }
-					]
-				})
+				yield* as.update.order_lines([
+					{ target: yield* t.target('order_lines', own.line), set: { quantity: '12' } }
+				])
 			).of('order_lines');
-			const { transactions } = yield* as.query(orderDeliveries(own.order));
+			const transactions = yield* as.query.transactions(orderDeliveries(own.order));
 			const delivered = deliveredByLine(transactions.rows);
 			expect(delivered.get(`${own.line}/kg`)).toEqual(decimalText('4'));
 			const summary = orderFulfillmentTotals(

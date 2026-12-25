@@ -6,8 +6,8 @@
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 
-	const read = ctx.query({ portfolio_settings: { limit: 1 } });
-	const settings = $derived(read.current?.portfolio_settings.rows[0] ?? null);
+	const read = ctx.query.portfolio_settings({ name: 'default', limit: 1 });
+	const settings = $derived(read.current?.rows[0] ?? null);
 </script>
 
 {#snippet bookTab()}

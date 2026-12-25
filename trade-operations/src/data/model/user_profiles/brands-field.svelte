@@ -17,23 +17,21 @@
 		readonly: boolean;
 	} = $props();
 	const isBrand = Schema.is(id_of('brands'));
-	const listed = ctx.query({
+	const listed = ctx.query.brands(
 		// fuselage-check:allow page-read-limit -- Kingdee's whole brand list, a short master list a person picks from
-		brands: { fields: ['name', 'active'], order_by: { name: 'asc' }, limit: 1000 }
-	});
+		{ name: 'row', order_by: { name: 'asc' }, limit: 1000 }
+	);
 	const stored = $derived(
 		profile
-			? ctx.query({
-					brand_assignments: {
-						where: { profile: { eq: profile } },
-						fields: ['brand', 'revision'],
-						// fuselage-check:allow page-read-limit -- one member's brands: at most every brand there is
-						limit: 1000
-					}
+			? ctx.query.brand_assignments({
+					name: 'row',
+					where: { profile: { eq: profile } },
+					// fuselage-check:allow page-read-limit -- one member's brands: at most every brand there is
+					limit: 1000
 				})
 			: null
 	);
-	const kept = $derived(stored?.current?.brand_assignments.rows ?? []);
+	const kept = $derived(stored?.current?.rows ?? []);
 	const queued = $derived(form.children['brands'] ?? []);
 	const chosen = $derived.by(() => {
 		const removed = new Set(
@@ -47,7 +45,7 @@
 		return [...kept.filter(({ id }) => !removed.has(id)).map(({ brand }) => brand), ...added];
 	});
 	const options = $derived(
-		(listed.current?.brands.rows ?? [])
+		(listed.current?.rows ?? [])
 			.filter(({ id, active }) => active || chosen.includes(id))
 			.map(({ id, name }) => ({ value: id, label: name }))
 	);

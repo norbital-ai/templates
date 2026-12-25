@@ -7,17 +7,7 @@ import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import { books } from '../books.ts';
-import {
-	ENTITY,
-	WORK,
-	lawWith,
-	pack,
-	packTerms,
-	storedQuery,
-	uuid,
-	workspace,
-	Company
-} from '../kit.ts';
+import { ENTITY, WORK, lawWith, pack, packTerms, uuid, workspace, Company } from '../kit.ts';
 import { closed, dates, ownLines, run, settled } from '../pay_kit.ts';
 
 const ZONE = 'Asia/Kuala_Lumpur';
@@ -113,30 +103,27 @@ it.live(
 		Effect.gen(function* () {
 			const t = yield* Company;
 			const admin = yield* t.as(t.admin);
-			yield* admin.act({
-				'adhoc_catalog_entry.create': [
-					{
-						employment_id: idOf('employment', uuid(6)),
-						catalog_code: 'BONUS',
-						description: 'Bonus',
-						quantity: '1000',
-						incurred_on: PlainDate.make('2026-12-30')
-					}
-				]
+			yield* admin.create.adhoc_catalog_entry([
+				{
+					employment_id: idOf('employment', uuid(6)),
+					catalog_code: 'BONUS',
+					description: 'Bonus',
+					quantity: '1000',
+					incurred_on: PlainDate.make('2026-12-30')
+				}
+			]);
+			const adhoc_catalog_entry = yield* t.stored_query.adhoc_catalog_entry({
+				name: 'row',
+				limit: 1
 			});
-			const { adhoc_catalog_entry } = yield* storedQuery(t, {
-				adhoc_catalog_entry: { limit: 1 }
-			});
-			const made = yield* admin.act({
-				'payroll_run.create': [
-					{
-						entity_id: ENTITY,
-						period: '2026-12',
-						kind: 'OFF_CYCLE',
-						adhoc: adhoc_catalog_entry.rows
-					}
-				]
-			});
+			const made = yield* admin.create.payroll_run([
+				{
+					entity_id: ENTITY,
+					period: '2026-12',
+					kind: 'OFF_CYCLE',
+					adhoc: adhoc_catalog_entry.rows
+				}
+			]);
 			yield* settled(t);
 			const [early] = made.records;
 			assert.ok(early !== undefined);

@@ -20,7 +20,10 @@ export default model('jurisdiction_change', {
 		/** Keyed by family, then by row code, then by field. */
 		law: { kind: 'json', shape: { kind: 'record', of: { kind: 'json' } } }
 	},
-	outputs: { default: { fields: 'all', finding_id: { fields: ['status'] } } },
+	queries: {
+		default: { fields: 'all', finding_id: { fields: ['status'] } },
+		row: { fields: 'all' }
+	},
 	// every write is checked on the law its act leaves, on its date and at every later change
 	create: {
 		fields: ['jurisdiction_code', 'effective_from', 'finding_id', 'law'],

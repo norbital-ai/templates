@@ -21,7 +21,7 @@ export default model('apollo_contacts', {
 		email: text,
 		phone: text
 	},
-	outputs: { default: 'all' },
+	queries: { default: 'all' },
 	create: { fields: 'all' },
 	update: { fields: 'all' }
 });

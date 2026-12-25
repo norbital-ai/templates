@@ -21,7 +21,6 @@ import {
 	accountsIn,
 	measureOf,
 	leaveCreate,
-	storedQuery,
 	packTerms,
 	withParameters,
 	Company,
@@ -62,22 +61,20 @@ const dates = (from: string, count: number) =>
 const take = (t: Stage, code: string, days: readonly string[]) =>
 	t.as(t.admin).pipe(
 		Effect.flatMap((caller) =>
-			caller.act({
-				'leave_catalog_entry.create': [
-					leaveCreate({
-						employment_id: EMPLOYMENT,
-						catalog_code: code,
-						days: wholeDays(...days)
-					})
-				]
-			})
+			caller.create.leave_catalog_entry([
+				leaveCreate({
+					employment_id: EMPLOYMENT,
+					catalog_code: code,
+					days: wholeDays(...days)
+				})
+			])
 		)
 	);
 /** How many leave entries the workspace holds. */
 const entries = (t: Stage) =>
-	storedQuery(t, { leave_catalog_entry: { fields: ['id'], limit: 10 } }).pipe(
-		Effect.map(({ leave_catalog_entry }) => leave_catalog_entry.rows.length)
-	);
+	t.stored_query
+		.leave_catalog_entry({ name: 'row', limit: 10 })
+		.pipe(Effect.map((leave_catalog_entry) => leave_catalog_entry.rows.length));
 
 describe('cumulative service', () => {
 	it.live(
@@ -150,10 +147,9 @@ describe('an unpaid-leave entry', () => {
 
 			yield* unpaid(t, working(dates('2026-03-01', 31)));
 			yield* pay(t, '2026-03');
-			const [priced] = (yield* storedQuery(t, { leave_catalog_entry: { limit: 1 } }))
-				.leave_catalog_entry.rows;
+			const [priced] = (yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 1 })).rows;
 			assert.ok(priced !== undefined);
-			yield* (yield* t.as(t.admin)).act({ 'leave_catalog_entry.delete': [{ target: priced }] });
+			yield* (yield* t.as(t.admin)).delete.leave_catalog_entry([{ target: priced }]);
 			yield* t.run_due();
 			yield* take(t, 'ANNUAL_LEAVE', nine);
 			assert.equal(yield* entries(t), 1);

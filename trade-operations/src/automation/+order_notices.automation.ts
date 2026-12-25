@@ -10,14 +10,16 @@ export default automation({
 	retry: { attempts: 3 },
 	policies: ['reports', 'order_notices'],
 	run: function* (_input, ctx) {
-		const { order_changes } = yield* ctx.query({
-			order_changes: { fields: ['revision'], order_by: { created_at: 'asc' }, limit: 5000 }
+		const order_changes = yield* ctx.query.order_changes({
+			name: 'default',
+			order_by: { created_at: 'asc' },
+			limit: 5000
 		});
 		if (order_changes.rows.length > 0)
-			yield* ctx.act({
-				'order_changes.delete': order_changes.rows.map(({ id, revision }) => ({
+			yield* ctx.delete.order_changes(
+				order_changes.rows.map(({ id, revision }) => ({
 					target: { id, revision }
 				}))
-			});
+			);
 	}
 });

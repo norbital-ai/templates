@@ -29,13 +29,19 @@ export default automation({
 					new Refusal({ message: 'Only a member starts the particulars review by hand.' })
 				);
 			if (!actor.admin) {
-				const { sys_team, entity_hr_controller } = yield* ctx.query({
-					sys_team: { where: { id: { in: [...actor.teams] } }, fields: ['policies'] },
-					entity_hr_controller: {
-						where: { user_id: { eq: actor.id } },
-						fields: ['entity_id']
-					}
-				});
+				const { sys_team, entity_hr_controller } = yield* Effect.all(
+					{
+						sys_team: ctx.query.sys_team({
+							name: 'default',
+							where: { id: { in: [...actor.teams] } }
+						}),
+						entity_hr_controller: ctx.query.entity_hr_controller({
+							name: 'row',
+							where: { user_id: { eq: actor.id } }
+						})
+					},
+					{ concurrency: 'unbounded' }
+				);
 				const holds = new Set<string>(sys_team.rows.flatMap((team) => team.policies));
 				if (!holds.has('hr_manager'))
 					companies = holds.has('hr_controller')
@@ -51,30 +57,38 @@ export default automation({
 		// Deduplicate per member, even for more than one stint or payroll group.
 		// Missing logins and non-deliverable addresses are one follow-up per company.
 		const missing = new Set<Id<'entity'>>();
-		yield* ctx.query(
+		yield* ctx.query.employee_profile(
 			{
-				employee_profile: {
-					where: {
-						employment: { some: stint },
-						or: [
-							{ particulars_confirmed_on: { is_null: true } },
-							{ particulars_confirmed_on: { lt: PlainDate.unsafe(`${year}-01-01`) } }
-						]
-					},
-					fields: ['user_id'],
-					employment: { where: stint, fields: ['entity_id'] },
-					limit: 1000
-				}
+				name: 'particulars',
+				where: {
+					employment: { some: stint },
+					or: [
+						{ particulars_confirmed_on: { is_null: true } },
+						{ particulars_confirmed_on: { lt: PlainDate.unsafe(`${year}-01-01`) } }
+					]
+				},
+				omit: ['name', 'face_photo', 'face_enrollment_status', 'employment'],
+				limit: 1000
 			},
 			function* (rows) {
 				const ids = rows.flatMap((row) => (row.user_id == null ? [] : [row.user_id]));
-				const { sys_user } = yield* ctx.query({
-					sys_user: {
-						where: { id: { in: ids }, active: { eq: true }, kind: { eq: 'staff' } },
-						fields: ['email'],
-						limit: 1000
-					}
-				});
+				const { sys_user, employment } = yield* Effect.all(
+					{
+						sys_user: ctx.query.sys_user({
+							name: 'default',
+							where: { id: { in: ids }, active: { eq: true }, kind: { eq: 'staff' } },
+							limit: 1000
+						}),
+						// the companies of each one's stints in question
+						employment: ctx.query.employment({
+							name: 'member',
+							where: { ...stint, employee_id: { in: rows.map((row) => row.id) } },
+							omit: ['employee_number', 'effective_range', 'employee_id.user_id']
+						})
+					},
+					{ concurrency: 'unbounded' }
+				);
+				const jobs = Map.groupBy(employment.rows, (job) => job.employee_id?.id);
 				const accounts = new Map(sys_user.rows.map((user) => [user.id, user.email]));
 				const notices = rows.flatMap((row) => {
 					const email = row.user_id == null ? null : accounts.get(row.user_id)?.trim();
@@ -82,7 +96,9 @@ export default automation({
 					const deliverable =
 						!!email &&
 						!/(?:@|\.)(?:invalid|example|test|localhost|example\.(?:com|net|org))$/i.test(email);
-					if (!deliverable) for (const job of row.employment) missing.add(job.entity_id);
+					if (!deliverable)
+						for (const { entity_id: company } of jobs.get(row.id) ?? [])
+							if (company !== null) missing.add(company.id);
 					if (!row.user_id || !accounts.has(row.user_id)) return [];
 					return [
 						{
@@ -102,16 +118,14 @@ export default automation({
 			}
 		);
 		if (missing.size)
-			yield* ctx.act({
-				'obligation.import': {
-					rows: [...missing].map((entity) => ({
-						entity_id: entity,
-						kind: 'ANNUAL_PARTICULARS' as const,
-						title: `${year} · Check missing employee logins and email addresses for the annual profile review`,
-						occurrence_key: `annual-particulars:${entity}:${year}`
-					})),
-					on_conflict: 'keep'
-				}
+			yield* ctx.import.obligation({
+				rows: [...missing].map((entity) => ({
+					entity_id: entity,
+					kind: 'ANNUAL_PARTICULARS' as const,
+					title: `${year} · Check missing employee logins and email addresses for the annual profile review`,
+					occurrence_key: `annual-particulars:${entity}:${year}`
+				})),
+				on_conflict: 'keep'
 			});
 	}
 });

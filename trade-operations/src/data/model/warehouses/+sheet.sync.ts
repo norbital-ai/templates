@@ -6,20 +6,10 @@ export default sync('warehouses', 'sheet', {
 	parser: ['xlsx', 'csv'],
 	schema: warehouseWorkbook,
 	write: function* (_input, ctx) {
-		const { warehouses } = yield* ctx.query({
-			warehouses: {
-				fields: [
-					'source',
-					'external_code',
-					'source_number',
-					'name',
-					'address',
-					'group_code',
-					'active'
-				],
-				order_by: { external_code: 'asc' },
-				limit: 10000
-			}
+		const warehouses = yield* ctx.query.warehouses({
+			name: 'row',
+			order_by: { external_code: 'asc' },
+			limit: 10000
 		});
 		return warehouses.rows.map((warehouse) => ({
 			ledger: warehouse.source,

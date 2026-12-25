@@ -1,5 +1,5 @@
-import type { Id, PlainDate, ReadAnswer } from '@norbital-ai/fuselage';
-import { BigDecimal, Duration } from 'effect';
+import type { Id, PlainDate, QueryAnswer, QueryRow } from '@norbital-ai/fuselage';
+import { BigDecimal, Duration, type Effect } from 'effect';
 import { confirmedAt, feeds } from '../integration/kingdee/connection-status.js';
 import { firstOfMonth } from './period.js';
 import {
@@ -18,84 +18,59 @@ import {
 	regionLabelOf,
 	toBaseQty
 } from './quantities.js';
+import type { Reader } from './reads.js';
 
 /** Every open sales and purchase line as it is stored, what still waits for approval included. */
 export const openLinesRead = {
-	output: 'schedule',
+	name: 'schedule',
 	where: {
 		open_qty: { gt: '0' },
 		order: { is: { active: { eq: true } } }
 	},
-	fields: ['order', 'group', 'product', 'unit', 'open_qty', 'reserved', 'created_at'],
-	order: {
-		fields: [
-			'number',
-			'direction',
-			'ledger',
-			'warehouse',
-			'linked',
-			'unaudited',
-			'owner',
-			'owner_name',
-			'ordered_on',
-			'estimated_delivery_date'
-		]
-	},
-	group: { fields: ['sequence', 'estimated_delivery_date'] },
-	limit: 10000
+	limit: 10_000
 } as const;
 
 /**
  * Stock by product and warehouse, and every open sales and purchase line as it stands approved: what waits for approval
- * moves nobody's figures (`Asked.request` adds one request to them). `stock_balance_history` is read only once a row is
- * opened.
+ * moves nobody's figures (`Asked.request` adds one request to them). Of every product, or of `products` alone. Whoever
+ * may read stock may make each of these reads. `stock_balance_history` is read only once a row is opened.
  */
-export const stockAvailabilityRead = {
-	sys_integration: {
-		where: { integration: { eq: 'kingdee' } },
-		fields: ['name', 'active', 'status']
-	},
-	products: {
-		fields: ['source', 'external_code', 'source_number', 'name', 'unit'],
-		limit: 10000
-	},
-	commercial_settings: {
+export const stockReads = <E>({ query }: Reader<E>, products?: readonly Id<'products'>[]) => ({
+	sys_integration: query.sys_integration({
+		name: 'default',
+		where: { integration: { eq: 'kingdee' } }
+	}),
+	products: query.products({
+		name: 'stock',
+		...(products ? { where: { id: { in: products } } } : {}),
+		limit: 10_000
+	}),
+	commercial_settings: query.commercial_settings({
+		name: 'logistics',
 		where: { code: { eq: 'default' } },
-		fields: ['stock_fresh_minutes'],
 		limit: 1
-	},
-	warehouses: { fields: ['source', 'name', 'group_code', 'group_name', 'active'], limit: 10000 },
-	stock_snapshots: {
+	}),
+	warehouses: query.warehouses({ name: 'row', limit: 10_000 }),
+	stock_snapshots: query.stock_snapshots({
+		name: 'row',
+		...(products ? { where: { product: { in: products } } } : {}),
 		aggregate: { by: ['source', 'product', 'warehouse', 'unit'], sum: ['on_hand'] },
-		limit: 10000
-	},
-	order_lines: { ...openLinesRead, as_of: 'approved' },
-	source_stock_commitments: {
-		fields: ['source', 'observed_at', 'entries'],
-		source: { fields: ['name'] },
-		limit: 1000
-	}
-} as const;
-
-export const logisticsStockAvailabilityRead = {
-	...stockAvailabilityRead,
-	products: { ...stockAvailabilityRead.products, output: 'logistics' },
-	commercial_settings: { ...stockAvailabilityRead.commercial_settings, output: 'logistics' },
-	stock_snapshots: { ...stockAvailabilityRead.stock_snapshots, output: 'logistics' }
-} as const;
+		limit: 10_000
+	}),
+	order_lines: query.order_lines({
+		...openLinesRead,
+		where: { ...openLinesRead.where, ...(products ? { product: { in: products } } : {}) },
+		as_of: 'approved'
+	}),
+	source_stock_commitments: query.source_stock_commitments({ name: 'default', limit: 1000 })
+});
 
 /**
  * The days recorded from today on, which only a document dated ahead has (`stock-days.ts`): a page that shows the balance
  * of a day reads them with the rest.
  */
 export const daysAheadRead = (today: PlainDate) =>
-	({
-		stock_balance_history: {
-			where: { on_date: { gte: today } },
-			fields: ['source', 'product', 'region_key', 'on_date', 'closing_on_hand', 'unit'],
-			limit: 10_000
-		}
-	}) as const;
+	({ name: 'days', where: { on_date: { gte: today } }, limit: 10_000 }) as const;
 /**
  * The days recorded from the day `from`'s month opens up to `until`: all that any day between them is read from
  * (`closingOn`), of every product or of one. It costs those months, however many years of days are kept.
@@ -106,20 +81,25 @@ export const pastDaysRead = (
 	of?: { readonly source: Id<'sys_integration'>; readonly product: Id<'products'> }
 ) =>
 	({
-		stock_balance_history: {
-			where: {
-				...(of ? { source: { eq: of.source }, product: { eq: of.product } } : {}),
-				on_date: { gte: firstOfMonth(from), lt: until }
-			},
-			fields: ['product', 'region_key', 'on_date', 'closing_on_hand', 'unit'],
-			limit: 10_000
-		}
+		name: 'days',
+		where: {
+			...(of ? { source: { eq: of.source }, product: { eq: of.product } } : {}),
+			on_date: { gte: firstOfMonth(from), lt: until }
+		},
+		limit: 10_000
 	}) as const;
-export type StockAvailabilityAnswer = ReadAnswer<typeof logisticsStockAvailabilityRead> &
-	Partial<ReadAnswer<ReturnType<typeof daysAheadRead>>>;
-type Product = StockAvailabilityAnswer['products']['rows'][number];
+type StockReads = ReturnType<typeof stockReads>;
+export type StockAvailabilityAnswer = {
+	readonly [M in keyof StockReads]: Effect.Success<StockReads[M]>;
+} & {
+	readonly stock_balance_history?: QueryAnswer<
+		'stock_balance_history',
+		ReturnType<typeof daysAheadRead>
+	>;
+};
+type Product = QueryRow<'products', 'stock'>;
 /** An open line, as it is approved or as a request would leave it. */
-export type StoredLine = StockAvailabilityAnswer['order_lines']['rows'][number];
+export type StoredLine = QueryRow<'order_lines', 'schedule'>;
 
 /**
  * Every open line in sums alone (`flow`), as approved: how much of a product goes which way, on which day, from which warehouse,
@@ -128,29 +108,27 @@ export type StoredLine = StockAvailabilityAnswer['order_lines']['rows'][number];
  * once and names only what they may.
  */
 export const othersRead = {
-	order_lines: {
-		output: 'flow' as const,
-		as_of: 'approved',
-		where: { open_qty: { gt: '0' }, order: { is: { active: { eq: true } } } },
-		aggregate: {
-			by: [
-				'product',
-				'unit',
-				'created_at',
-				'order.direction',
-				'order.warehouse',
-				'order.linked',
-				'order.unaudited',
-				'order.ordered_on',
-				'order.estimated_delivery_date',
-				'group.estimated_delivery_date'
-			],
-			sum: ['open_qty', 'reserved']
-		},
-		limit: 10_000
-	}
+	name: 'flow',
+	as_of: 'approved',
+	where: { open_qty: { gt: '0' }, order: { is: { active: { eq: true } } } },
+	aggregate: {
+		by: [
+			'product',
+			'unit',
+			'created_at',
+			'order.direction',
+			'order.warehouse',
+			'order.linked',
+			'order.unaudited',
+			'order.ordered_on',
+			'order.estimated_delivery_date',
+			'group.estimated_delivery_date'
+		],
+		sum: ['open_qty', 'reserved']
+	},
+	limit: 10_000
 } as const;
-export type OthersRow = ReadAnswer<typeof othersRead>['order_lines']['rows'][number];
+export type OthersRow = QueryAnswer<'order_lines', typeof othersRead>['rows'][number];
 
 const ZERO = BigDecimal.fromBigInt(0n);
 

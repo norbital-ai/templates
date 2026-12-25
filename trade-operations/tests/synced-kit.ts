@@ -21,7 +21,7 @@ export const direct = Effect.fnUntraced(function* (
 	request: { readonly model: string; readonly verb: string; readonly input: Json }
 ) {
 	const acts: Record<string, Json> = { [`${request.model}.${request.verb}`]: request.input };
-	return yield* (yield* t.as(authority)).act(acts).pipe(Effect.catch(Effect.succeed));
+	return yield* (yield* t.as(authority)).wire_act(acts).pipe(Effect.catch(Effect.succeed));
 });
 /** The remote identity of each model these helpers write as the `kingdee` sync (with `source`, its import key). */
 const remote = {
@@ -68,9 +68,11 @@ export const sync = Effect.fnUntraced(function* <C extends keyof typeof remote>(
 });
 /** The order's issued counterpart: its Kingdee SO or PO, written on the order as its sync reads it. */
 export const sourceOrder = Effect.fnUntraced(function* (t: T, order: Id<'orders'>) {
-	const confirmed = (yield* (yield* t.as(t.admin)).query({
-		orders: { where: { id: { eq: order } }, limit: 1 }
-	})).orders.rows[0];
+	const confirmed = (yield* (yield* t.as(t.admin)).query.orders({
+		name: 'row',
+		where: { id: { eq: order } },
+		limit: 1
+	})).rows[0];
 	if (!confirmed?.linked) throw new Error('A linked order is required');
 	const input = { order, currency: confirmed.currency };
 	yield* setKingdeeOrder(t, confirmed.source_order_key ?? '', 'issued');
@@ -159,8 +161,10 @@ export const fromKingdee = (
 	over: Readonly<Record<string, string | boolean>>
 ) =>
 	Effect.gen(function* () {
-		const { order_lines } = yield* (yield* t.as(t.admin)).query({
-			order_lines: { where: { order: { eq: order } }, limit: 1 }
+		const order_lines = yield* (yield* t.as(t.admin)).query.order_lines({
+			name: 'row',
+			where: { order: { eq: order } },
+			limit: 1
 		});
 		const [line] = order_lines.rows;
 		if (!line) throw new Error('Expected one line');
@@ -195,12 +199,16 @@ export const inKingdee = (
 	over: Parameters<typeof kingdeeOrder>[2] = {}
 ) =>
 	Effect.gen(function* () {
-		const { orders } = yield* (yield* t.as(t.admin)).query({
-			orders: { where: { id: { eq: order } }, fields: ['linked', 'source_order_key'], limit: 1 }
+		const orders = yield* (yield* t.as(t.admin)).query.orders({
+			name: 'row',
+			where: { id: { eq: order } },
+			limit: 1
 		});
 		if (!orders.rows[0]?.linked) yield* linkToKingdee(t, order);
-		const { orders: linked } = yield* (yield* t.as(t.admin)).query({
-			orders: { where: { id: { eq: order } }, fields: ['source_order_key'], limit: 1 }
+		const linked = yield* (yield* t.as(t.admin)).query.orders({
+			name: 'row',
+			where: { id: { eq: order } },
+			limit: 1
 		});
 		yield* kingdeeOrder(t, linked.rows[0]?.source_order_key ?? '', over);
 	});

@@ -3,7 +3,7 @@ import {
 	sha256_hex,
 	type Health,
 	type Id,
-	type ReadAnswer,
+	type QueryRow,
 	type Row,
 	type SyncCtx,
 	type Json,
@@ -529,24 +529,21 @@ export const inChunks = <A>(values: readonly A[]) =>
 	Array.from({ length: Math.ceil(values.length / 1000) }, (_, i) =>
 		values.slice(i * 1000, (i + 1) * 1000)
 	);
-const ownedFields = [
-	'direction',
-	'write_target',
-	'source_order_key',
-	'owner',
-	'kingdee',
-	'currency',
-	'tax_inclusive',
-	'trade',
-	'estimated_delivery_date',
-	'updated_at',
-	'line_count',
-	'revision'
-] as const;
+type Owned = QueryRow<'orders', 'kingdee', 'payment_terms' | 'groups' | 'lines'>;
 /** A confirmed order written to Kingdee, with its anchor: the UUID its Kingdee order carries (`sourceOrderUuid`). */
-type OwnedOrder = Omit<
-	Pick<Row<'orders'>, 'id' | (typeof ownedFields)[number]>,
-	'write_target' | 'source_order_key'
+type OwnedOrder = Pick<
+	Owned,
+	| 'id'
+	| 'direction'
+	| 'owner'
+	| 'kingdee'
+	| 'currency'
+	| 'tax_inclusive'
+	| 'trade'
+	| 'estimated_delivery_date'
+	| 'updated_at'
+	| 'line_count'
+	| 'revision'
 > & {
 	readonly write_target: NonNullable<Row<'orders'>['write_target']>;
 	readonly source_order_key: string;
@@ -569,28 +566,26 @@ export const readOwned = Effect.fnUntraced(function* (
 	ctx: Pick<OrderSourceContext, 'query'>,
 	instance: Id<'sys_integration'>,
 	directions: readonly Direction[],
-	where: Where<'orders'>,
+	where: Where<'orders', 'kingdee'>,
 	uuids?: ReadonlySet<string>,
 	page?: { readonly after: string | null; readonly size: number }
 ) {
 	const request = {
-		orders: {
-			where: {
-				...where,
-				ledger: { eq: instance },
-				direction: { in: [...directions] },
-				linked: { eq: true },
-				write_target: { is_null: false },
-				source_order_key: page?.after ? { gt: page.after } : { is_null: false }
-			},
-			fields: ownedFields,
-			party: { fields: ['external_code'] },
-			order_by: { source_order_key: 'asc' },
-			limit: page?.size ?? 1000
-		}
+		name: 'kingdee',
+		omit: ['payment_terms', 'groups', 'lines'],
+		where: {
+			...where,
+			ledger: { eq: instance },
+			direction: { in: [...directions] },
+			linked: { eq: true },
+			write_target: { is_null: false },
+			source_order_key: page?.after ? { gt: page.after } : { is_null: false }
+		},
+		order_by: { source_order_key: 'asc' },
+		limit: page?.size ?? 1000
 	} as const;
 	const owned: OwnedOrder[] = [];
-	const keep = function* (batch: ReadAnswer<typeof request>['orders']['rows']) {
+	const keep = function* (batch: readonly Owned[]) {
 		for (const order of batch) {
 			if (!order.write_target || !order.source_order_key) continue;
 			const uuid = yield* sourceOrderUuid(order.id, order.source_order_key);
@@ -606,8 +601,8 @@ export const readOwned = Effect.fnUntraced(function* (
 		}
 	};
 	// one page is one query: read in batches, the whole ledger would go by
-	if (page) yield* keep((yield* ctx.query(request)).orders.rows);
-	else yield* ctx.query(request, keep);
+	if (page) yield* keep((yield* ctx.query.orders(request)).rows);
+	else yield* ctx.query.orders(request, keep);
 	return owned;
 });
 /**

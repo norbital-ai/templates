@@ -15,8 +15,10 @@ export default automation({
 	policies: ['reading'],
 	agent: 'never',
 	run: function* ({ source }, ctx) {
-		const { source_files } = yield* ctx.query({
-			source_files: { where: { id: { eq: source } }, fields: ['file'], limit: 1 }
+		const source_files = yield* ctx.query.source_files({
+			name: 'default',
+			where: { id: { eq: source } },
+			limit: 1
 		});
 		const [held] = source_files.rows;
 		if (held === undefined) return yield* ctx.refuse('errors.file_gone');

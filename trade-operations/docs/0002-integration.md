@@ -315,7 +315,7 @@ day, of an `attention` a read reports while it succeeds. The record's status is 
    and typed columns. Fake nothing: a missing column is a refusal.
 3. Decide whether it is a change feed, a complete listing or a book read month by month (`monthly.ts`); if it can be
    deleted in source, add reconciliation.
-4. Add the model read/output and policy grants. Source mirrors stay read-only to members.
+4. Add the model's queries and policy grants. Source mirrors stay read-only to members.
 5. Add a test that decodes a changed page, a replay and a missing parent, and try the query against a Kingdee test
    account set.
 6. Document the new local table and source table here and in [the source reference](0003-source-reference.md).

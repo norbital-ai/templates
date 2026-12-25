@@ -52,11 +52,9 @@ export default automation({
 		const now = Date.parse(ctx.now);
 
 		// 1. The companies that notify someone, and whom: a confidential one HR Manager alone
-		const { entity } = yield* ctx.query({
-			entity: {
-				where: { late_notice_minutes: { is_null: false } },
-				fields: ['confidential', 'time_zone', 'late_notice_minutes', 'late_notice_policies']
-			}
+		const entity = yield* ctx.query.entity({
+			name: 'row',
+			where: { late_notice_minutes: { is_null: false } }
 		});
 		const companies = new Map(
 			entity.rows.flatMap(
@@ -79,27 +77,35 @@ export default automation({
 
 		/** The work shifts rostered from one day to another, each with its planned spans. */
 		const shiftsOn = Effect.fnUntraced(function* (from: PlainDate, to: PlainDate) {
-			const { roster_entry } = yield* ctx.query({
-				roster_entry: {
-					where: {
-						...ofCompanies,
-						work_date: { gte: from, lte: to },
-						shift_definition_id: { is_null: false }
-					},
-					fields: ['work_date', 'actual_worked_intervals'],
-					shift_definition_id: { fields: ['variant'] },
-					employment_id: { fields: ['employee_number', 'employee_id', 'entity_id'] }
-				}
+			const roster_entry = yield* ctx.query.roster_entry({
+				name: 'schedule',
+				where: {
+					...ofCompanies,
+					work_date: { gte: from, lte: to },
+					shift_definition_id: { is_null: false }
+				},
+				omit: [
+					'planned_overtime_intervals',
+					'overtime_as_time_off',
+					'employment_id.effective_range',
+					'employment_id.employee_id.name',
+					'shift_definition_id.code',
+					'shift_definition_id.name',
+					'shift_definition_id.entity_id',
+					'shift_definition_id.effective_range'
+				]
 			});
 			return roster_entry.rows.flatMap((day) => {
 				const { employment_id: stint, shift_definition_id: shift } = day;
 				const company = stint === null ? undefined : companies.get(stint.entity_id);
-				if (stint === null || shift === null || company === undefined) return [];
+				const employee = stint?.employee_id?.id;
+				if (stint === null || employee === undefined || shift === null || company === undefined)
+					return [];
 				const { spans } = scheduled(
 					{ work_date: day.work_date },
 					{ zone: company.zone, shift: jsonObject(shift) }
 				);
-				return [{ day, stint, company, spans }];
+				return [{ day, stint, employee, company, spans }];
 			});
 		});
 
@@ -115,15 +121,22 @@ export default automation({
 		// active supervisors with a current employment in the company of this shift.
 		const supervisors = new Map<Id<'entity'>, Set<Id<'sys_user'>>>();
 		if ([...companies.values()].some(({ policies }) => policies.includes('supervisor'))) {
-			const { sys_team, sys_user, employment } = yield* ctx.query({
-				sys_team: { fields: ['policies'] },
-				sys_user: { where: { active: { eq: true } }, fields: ['team'] },
-				employment: {
-					where: { entity_id: { in: ids }, effective_range: { contains: ctx.today } },
-					fields: ['entity_id'],
-					employee_id: { fields: ['user_id'] }
-				}
-			});
+			const { sys_team, sys_user, employment } = yield* Effect.all(
+				{
+					sys_team: ctx.query.sys_team({ name: 'default' }),
+					sys_user: ctx.query.sys_user({
+						name: 'default',
+						where: { active: { eq: true } },
+						omit: ['preferences']
+					}),
+					employment: ctx.query.employment({
+						name: 'member',
+						where: { entity_id: { in: ids }, effective_range: { contains: ctx.today } },
+						omit: ['employee_number', 'effective_range', 'entity_id.confidential']
+					})
+				},
+				{ concurrency: 'unbounded' }
+			);
 			const teams = new Set(
 				sys_team.rows.filter((row) => row.policies.includes('supervisor')).map((row) => row.id)
 			);
@@ -132,51 +145,52 @@ export default automation({
 			);
 			for (const { entity_id, employee_id } of employment.rows) {
 				const user = employee_id?.user_id;
-				if (user != null && members.has(user))
-					supervisors.set(entity_id, (supervisors.get(entity_id) ?? new Set()).add(user));
+				if (entity_id !== null && user != null && members.has(user))
+					supervisors.set(entity_id.id, (supervisors.get(entity_id.id) ?? new Set()).add(user));
 			}
 		}
 
 		const dates = [...new Set(shifts.map(({ day }) => day.work_date))];
-		const { employee_profile, leave_catalog_entry, holiday } = yield* ctx.query({
-			employee_profile: {
-				where: { id: { in: [...new Set(shifts.map(({ stint }) => stint.employee_id))] } },
-				fields: ['name', 'user_id']
+		const { employee_profile, leave_catalog_entry, holiday } = yield* Effect.all(
+			{
+				employee_profile: ctx.query.employee_profile({
+					name: 'named',
+					where: {
+						id: { in: [...new Set(shifts.map(({ employee }) => employee))] }
+					}
+				}),
+				leave_catalog_entry: ctx.query.leave_catalog_entry({
+					name: 'kiosk',
+					where: {
+						employment_id: { in: [...new Set(shifts.map(({ stint }) => stint.id))] },
+						encashment: { eq: false },
+						leave_catalog_entry_day: { some: { incurred_on: { in: dates } } }
+					}
+				}),
+				holiday: ctx.query.holiday({
+					name: 'kiosk',
+					where: {
+						entity_id: { in: ids },
+						or: [{ date: { in: dates } }, { replaces: { in: dates } }],
+						published_at: { is_null: false },
+						kind: { ne: 'MAKEUP_WORKDAY' }
+					}
+				})
 			},
-			leave_catalog_entry: {
-				where: {
-					employment_id: { in: [...new Set(shifts.map(({ stint }) => stint.id))] },
-					encashment: { eq: false },
-					leave_catalog_entry_day: { some: { incurred_on: { in: dates } } }
-				},
-				fields: ['employment_id'],
-				leave_catalog_entry_day: {
-					where: { incurred_on: { in: dates } },
-					fields: ['incurred_on', 'part']
-				}
-			},
-			holiday: {
-				where: {
-					entity_id: { in: ids },
-					or: [{ date: { in: dates } }, { replaces: { in: dates } }],
-					published_at: { is_null: false },
-					kind: { ne: 'MAKEUP_WORKDAY' }
-				},
-				fields: ['entity_id', 'employee_id', 'date', 'published_at', 'replaces']
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const profiles = new Map(employee_profile.rows.map((row) => [row.id, row]));
 		const leave = new Set(
 			leave_catalog_entry.rows.flatMap((entry) =>
 				entry.leave_catalog_entry_day.map(
-					(slot) => `${entry.employment_id}:${slot.incurred_on}:${slot.part}`
+					(slot) => `${entry.employment_id?.id}:${slot.incurred_on}:${slot.part}`
 				)
 			)
 		);
 
 		const notices: Notice[] = [];
 		const deadlines: number[] = [];
-		for (const { day, stint, company, spans } of shifts) {
+		for (const { day, stint, employee, company, spans } of shifts) {
 			const onLeave = (part: 'AM' | 'PM') => leave.has(`${stint.id}:${day.work_date}:${part}`);
 			const start = expectedShiftSpans(spans, onLeave('AM'), onLeave('PM'))[0]?.start;
 			if (start === undefined) continue;
@@ -188,7 +202,7 @@ export default automation({
 					? [...(supervisors.get(stint.entity_id) ?? [])].map((user) => ({ user }))
 					: [])
 			];
-			const profile = profiles.get(stint.employee_id);
+			const profile = profiles.get(employee);
 			const number = stint.employee_number;
 			const person = profile?.name || number;
 			const link = { model: 'roster_entry' as const, id: day.id };
@@ -215,7 +229,7 @@ export default automation({
 			if (
 				holidaysForDay(day.work_date, {
 					holidays: holiday.rows.filter((row) => row.entity_id === stint.entity_id),
-					employee: stint.employee_id
+					employee
 				}).length > 0
 			)
 				continue;
@@ -249,25 +263,31 @@ export default automation({
 
 		// 3. If no future deadline exists within [yesterday..tomorrow], jump straight to the next unclocked WORK shift
 		if (deadlines.length === 0) {
-			const { shift_definition } = yield* ctx.query({
-				shift_definition: { where: { entity_id: { in: ids } }, fields: ['variant'] }
+			const shift_definition = yield* ctx.query.shift_definition({
+				name: 'kiosk',
+				where: { entity_id: { in: ids } }
 			});
-			const { roster_entry } = yield* ctx.query({
-				roster_entry: {
-					where: {
-						...ofCompanies,
-						work_date: { gt: tomorrow },
-						shift_definition_id: {
-							in: shift_definition.rows
-								.filter(({ variant }) => variant.day_type === 'WORK' && variant.start_time != null)
-								.map(({ id }) => id)
-						},
-						actual_worked_intervals: { is_null: true }
+			const roster_entry = yield* ctx.query.roster_entry({
+				name: 'schedule',
+				where: {
+					...ofCompanies,
+					work_date: { gt: tomorrow },
+					shift_definition_id: {
+						in: shift_definition.rows
+							.filter(({ variant }) => variant.day_type === 'WORK' && variant.start_time != null)
+							.map(({ id }) => id)
 					},
-					fields: ['work_date'],
-					order_by: { work_date: 'asc' },
-					limit: 1
-				}
+					actual_worked_intervals: { is_null: true }
+				},
+				omit: [
+					'planned_overtime_intervals',
+					'overtime_as_time_off',
+					'actual_worked_intervals',
+					'employment_id',
+					'shift_definition_id'
+				],
+				order_by: { work_date: 'asc' },
+				limit: 1
 			});
 			const next = roster_entry.rows[0]?.work_date;
 			if (next !== undefined)

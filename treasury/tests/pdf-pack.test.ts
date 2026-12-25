@@ -36,16 +36,14 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname, po
 						bytes: original
 					});
 					if (upload.kind !== 'committed') throw new Error('Expected the PDF upload.');
-					const created = yield* purchaser.act({
-						'facility_form.create': [
-							{
-								po_number: 'PACK-001',
-								attachments: [
-									{ kind: 'purchase_order', title: 'Synthetic order', file: upload.output }
-								]
-							}
-						]
-					});
+					const created = yield* purchaser.create.facility_form([
+						{
+							po_number: 'PACK-001',
+							attachments: [
+								{ kind: 'purchase_order', title: 'Synthetic order', file: upload.output }
+							]
+						}
+					]);
 					const form = created.records[0];
 					if (form === undefined) throw new Error('Expected the facility form.');
 					const image = Uint8Array.from(
@@ -61,21 +59,19 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname, po
 					});
 					if (picture.kind !== 'committed') throw new Error('Expected the picture upload.');
 					t.clock.set('2026-11-01T00:00:01Z');
-					yield* purchaser.act({
-						'facility_form.update': [
-							{
-								target: {
-									id: Schema.decodeUnknownSync(id_of('facility_form'))(form.id),
-									revision: form.revision
-								},
-								set: {
-									attachments: {
-										create: [{ kind: 'other', title: 'Synthetic picture', file: picture.output }]
-									}
+					yield* purchaser.update.facility_form([
+						{
+							target: {
+								id: Schema.decodeUnknownSync(id_of('facility_form'))(form.id),
+								revision: form.revision
+							},
+							set: {
+								attachments: {
+									create: [{ kind: 'other', title: 'Synthetic picture', file: picture.output }]
 								}
 							}
-						]
-					});
+						}
+					]);
 					const started = yield* purchaser.run(
 						'facility_form_pack',
 						{ form: [Schema.decodeUnknownSync(id_of('facility_form'))(form.id)] },
@@ -126,14 +122,12 @@ it.layer(TestWorkspace.layer({ root: new URL('..', import.meta.url).pathname, po
 					bytes: new TextEncoder().encode('This is not a PDF.')
 				});
 				if (upload.kind !== 'committed') throw new Error('Expected the stored file.');
-				const created = yield* purchaser.act({
-					'facility_form.create': [
-						{
-							po_number: 'PACK-BROKEN',
-							attachments: [{ kind: 'other', title: 'Broken attachment', file: upload.output }]
-						}
-					]
-				});
+				const created = yield* purchaser.create.facility_form([
+					{
+						po_number: 'PACK-BROKEN',
+						attachments: [{ kind: 'other', title: 'Broken attachment', file: upload.output }]
+					}
+				]);
 				const form = created.records[0];
 				if (form === undefined) throw new Error('Expected the facility form.');
 				const started = yield* viewer.run(

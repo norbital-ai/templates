@@ -13,8 +13,11 @@ layer(shared(), { excludeTestServices: true })('order archive', (test) => {
 				const as = yield* t.as(t.admin);
 				const own = yield* draft(t);
 				yield* confirm(t, own.order);
-				const before = (yield* as.query({ orders: { where: { id: { eq: own.order } }, limit: 1 } }))
-					.orders.rows[0];
+				const before = (yield* as.query.orders({
+					name: 'row',
+					where: { id: { eq: own.order } },
+					limit: 1
+				})).rows[0];
 				if (!before) throw new Error('Confirmed order required');
 				const parent = yield* sourceOrder(t, own.order);
 				const delivery = yield* sourceTransaction(t, own, parent, 'delivery');
@@ -22,20 +25,27 @@ layer(shared(), { excludeTestServices: true })('order archive', (test) => {
 				const payment = yield* sourcePayment(t, parent, invoice.id, '2');
 				// the retained evidence: both documents, the payment and the order's source counterpart
 				const evidence = () =>
-					as.query({
-						transactions: { where: { id: { in: [delivery.id, invoice.id] } } },
-						source_payments: { where: { id: { eq: payment.id } } }
-					});
+					Effect.all(
+						{
+							transactions: as.query.transactions({
+								name: 'row',
+								where: { id: { in: [delivery.id, invoice.id] } }
+							}),
+							source_payments: as.query.source_payments({
+								name: 'row',
+								where: { id: { eq: payment.id } }
+							})
+						},
+						{ concurrency: 'unbounded' }
+					);
 				const retained = yield* evidence();
 				committed(
-					yield* as.act({
-						'orders.update': [
-							{ target: yield* t.target('orders', own.order), set: { archived: true } }
-						]
-					})
+					yield* as.update.orders([
+						{ target: yield* t.target('orders', own.order), set: { archived: true } }
+					])
 				).of('orders');
 				expect(
-					(yield* as.query({ orders: { where: { id: { eq: own.order } }, limit: 1 } })).orders
+					(yield* as.query.orders({ name: 'row', where: { id: { eq: own.order } }, limit: 1 }))
 						.rows[0]
 				).toMatchObject({
 					archived: true,
@@ -54,11 +64,9 @@ layer(shared(), { excludeTestServices: true })('order archive', (test) => {
 			const as = yield* t.as(t.admin);
 			const own = yield* draft(t);
 			const activeOf = () =>
-				as
-					.query({
-						orders: { where: { id: { eq: own.order } }, fields: ['active'], limit: 1 }
-					})
-					.pipe(Effect.map((answer) => answer.orders.rows[0]?.active));
+				as.query
+					.orders({ name: 'row', where: { id: { eq: own.order } }, limit: 1 })
+					.pipe(Effect.map((answer) => answer.rows[0]?.active));
 			expect(yield* activeOf()).toBe(true);
 
 			const setKingdee = (status: 'draft' | 'issued' | 'void', closed: boolean) =>
@@ -93,11 +101,9 @@ layer(shared(), { excludeTestServices: true })('order archive', (test) => {
 			yield* setKingdee('issued', false);
 			expect(yield* activeOf()).toBe(true);
 			committed(
-				yield* as.act({
-					'orders.update': [
-						{ target: yield* t.target('orders', own.order), set: { archived: true } }
-					]
-				})
+				yield* as.update.orders([
+					{ target: yield* t.target('orders', own.order), set: { archived: true } }
+				])
 			).of('orders');
 			expect(yield* activeOf()).toBe(false);
 		})
@@ -108,67 +114,59 @@ layer(shared(), { excludeTestServices: true })('order archive', (test) => {
 			const t = yield* Trade;
 			const as = yield* t.as(t.admin);
 			const own = yield* draft(t);
-			const line = (yield* as.query({ order_lines: { where: { id: { eq: own.line } }, limit: 1 } }))
-				.order_lines.rows[0];
+			const line = (yield* as.query.order_lines({
+				name: 'row',
+				where: { id: { eq: own.line } },
+				limit: 1
+			})).rows[0];
 			committed(
-				yield* as.act({
-					'orders.update': [
-						{ target: yield* t.target('orders', own.order), set: { archived: true } }
-					]
-				})
+				yield* as.update.orders([
+					{ target: yield* t.target('orders', own.order), set: { archived: true } }
+				])
 			).of('orders');
 			expect(
-				yield* as
-					.act({
-						'orders.update': [
-							{
-								target: yield* t.target('orders', own.order),
-								set: { contract_remarks: 'Cannot edit archived remarks' }
-							}
-						]
-					})
+				yield* as.update
+					.orders([
+						{
+							target: yield* t.target('orders', own.order),
+							set: { contract_remarks: 'Cannot edit archived remarks' }
+						}
+					])
 					.pipe(Effect.flip)
 			).toMatchObject({ _tag: 'ActRefused' });
 			expect(
-				yield* as
-					.act({
-						'order_lines.update': [
-							{ target: yield* t.target('order_lines', own.line), set: { quantity: '12' } }
-						]
-					})
+				yield* as.update
+					.order_lines([
+						{ target: yield* t.target('order_lines', own.line), set: { quantity: '12' } }
+					])
 					.pipe(Effect.flip)
 			).toMatchObject({ _tag: 'ActRefused' });
 			expect(yield* confirm(t, own.order).pipe(Effect.flip)).toMatchObject({ _tag: 'ActRefused' });
 			expect(
-				(yield* as.query({ order_lines: { where: { id: { eq: own.line } }, limit: 1 } }))
-					.order_lines.rows[0]
+				(yield* as.query.order_lines({ name: 'row', where: { id: { eq: own.line } }, limit: 1 }))
+					.rows[0]
 			).toEqual(line);
 			committed(
-				yield* as.act({
-					'orders.update': [
-						{ target: yield* t.target('orders', own.order), set: { archived: false } }
-					]
-				})
+				yield* as.update.orders([
+					{ target: yield* t.target('orders', own.order), set: { archived: false } }
+				])
 			).of('orders');
 			committed(
-				yield* as.act({
-					'orders.update': [
-						{
-							target: yield* t.target('orders', own.order),
-							set: { contract_remarks: 'Customer may resume later' }
-						}
-					]
-				})
+				yield* as.update.orders([
+					{
+						target: yield* t.target('orders', own.order),
+						set: { contract_remarks: 'Customer may resume later' }
+					}
+				])
 			).of('orders');
 			committed(
-				yield* as.act({
-					'order_lines.update': [
-						{ target: yield* t.target('order_lines', own.line), set: { quantity: '12' } }
-					]
-				})
+				yield* as.update.order_lines([
+					{ target: yield* t.target('order_lines', own.line), set: { quantity: '12' } }
+				])
 			).of('order_lines');
 			expect(
-				(yield* as.query({ orders: { where: { id: { eq: own.order } }, limit: 1 } })).orders.rows[0]
+				(yield* as.query.orders({ name: 'row', where: { id: { eq: own.order } }, limit: 1 }))
+					.rows[0]
 			).toMatchObject({
 				linked: false,
 				archived: false,

@@ -22,16 +22,14 @@ export default automation({
 		if (trigger.kind !== 'system' || trigger.cause !== 'write' || trigger.changes.length === 0)
 			return undefined;
 
-		const { sys_user: written } = yield* ctx.query({
-			sys_user: {
-				where: {
-					id: { in: trigger.changes.map(({ id }) => id) },
-					active: { eq: true },
-					kind: { eq: 'staff' }
-				},
-				fields: ['name', 'email', 'phone'],
-				limit: 1000
-			}
+		const written = yield* ctx.query.sys_user({
+			name: 'default',
+			where: {
+				id: { in: trigger.changes.map(({ id }) => id) },
+				active: { eq: true },
+				kind: { eq: 'staff' }
+			},
+			limit: 1000
 		});
 		const users = written.rows;
 		const emails = [
@@ -45,29 +43,25 @@ export default automation({
 			...(emails.length === 0 ? [] : [{ email: { in: emails } }]),
 			...(phones.length === 0 ? [] : [{ phone: { in: phones } }])
 		];
-		const { sys_invitation: invitations } = yield* ctx.query({
-			sys_invitation: {
-				where: { accepted_at: { is_null: false }, external: { eq: false }, or: addressed },
-				fields: ['email', 'phone', 'accepted_at'],
-				limit: 1000
-			}
+		const invitations = yield* ctx.query.sys_invitation({
+			name: 'default',
+			where: { accepted_at: { is_null: false }, external: { eq: false }, or: addressed },
+			limit: 1000
 		});
 		const accepted = invitations.rows;
 		if (!accepted.length) return;
-		const { employee_profile: held } = yield* ctx.query({
-			employee_profile: {
-				where: {
-					or: [
-						{ user_id: { in: users.map((row) => row.id) } },
-						{ invitation_id: { in: accepted.map((row) => row.id) } },
-						...addressed,
-						{ email: { in: accepted.flatMap((row) => (row.email == null ? [] : [row.email])) } },
-						{ phone: { in: accepted.flatMap((row) => (row.phone == null ? [] : [row.phone])) } }
-					]
-				},
-				fields: ['invitation_id', 'user_id', 'email', 'phone', 'revision'],
-				limit: 1000
-			}
+		const held = yield* ctx.query.employee_profile({
+			name: 'row',
+			where: {
+				or: [
+					{ user_id: { in: users.map((row) => row.id) } },
+					{ invitation_id: { in: accepted.map((row) => row.id) } },
+					...addressed,
+					{ email: { in: accepted.flatMap((row) => (row.email == null ? [] : [row.email])) } },
+					{ phone: { in: accepted.flatMap((row) => (row.phone == null ? [] : [row.phone])) } }
+				]
+			},
+			limit: 1000
 		});
 		// Never pick the first profile when a contact address is shared or the result is incomplete.
 		if (written.next !== null || invitations.next !== null || held.next !== null)
@@ -120,10 +114,10 @@ export default automation({
 		}
 		if (reviews.length) yield* ctx.notify(reviews);
 		if (creates.length + updates.length > 0)
-			yield* ctx.act({
-				...(creates.length > 0 ? { 'employee_profile.create': creates } : {}),
-				...(updates.length > 0 ? { 'employee_profile.update': updates } : {})
-			});
+			yield* ctx.transaction([
+				...(creates.length > 0 ? [ctx.create.employee_profile(creates)] : []),
+				...(updates.length > 0 ? [ctx.update.employee_profile(updates)] : [])
+			]);
 		return undefined;
 	}
 });

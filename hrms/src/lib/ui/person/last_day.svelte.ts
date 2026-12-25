@@ -20,21 +20,35 @@ export function lastDayOf(
 	stint: StintRow,
 	day: () => string | null
 ) {
-	const held = ctx.query({
-		employee_balance: {
-			where: { employee_id: { eq: stint.employee_id } },
-			fields: ['account'],
-			limit: 1
-		},
-		...loansOf([stint.id], [stint.employee_id])
+	const asks = loansOf([stint.id], [stint.employee_id]);
+	const balance = ctx.query.employee_balance({
+		name: 'row',
+		where: { employee_id: { eq: stint.employee_id } },
+		limit: 1
 	});
+	const runs = ctx.query.payroll_run(asks.payroll_run);
+	const payslips = ctx.query.payslip(asks.payslip);
+	const entries = ctx.query.loan_catalog_entry(asks.loan_catalog_entry);
+	const repayments = ctx.query.loan_catalog_entry_repayment(asks.loan_catalog_entry_repayment);
+	const held = $derived(
+		runs.current === undefined ||
+			payslips.current === undefined ||
+			entries.current === undefined ||
+			repayments.current === undefined
+			? undefined
+			: {
+					payroll_run: runs.current,
+					payslip: payslips.current,
+					loan_catalog_entry: entries.current,
+					loan_catalog_entry_repayment: repayments.current
+				}
+	);
 	const loans = $derived.by(() => {
-		const found = held.current;
 		const last = day();
 		// a loan carried here left repayments on the stints that paid them: each is read against its own last day
-		return found === undefined || last === null
+		return held === undefined || last === null
 			? []
-			: owing(found, (id) =>
+			: owing(held, (id) =>
 					id === stint.id
 						? last
 						: (read.stints.find((row) => row.id === id)?.effective_range.to ?? null)
@@ -42,14 +56,10 @@ export function lastDayOf(
 	});
 	return {
 		get ready() {
-			return held.current !== undefined;
+			return held !== undefined && balance.current !== undefined;
 		},
 		get leaveDays() {
-			return latestLeft(
-				accountsOf(held.current?.employee_balance.rows[0]?.account),
-				'leave',
-				'ANNUAL_LEAVE'
-			);
+			return latestLeft(accountsOf(balance.current?.rows[0]?.account), 'leave', 'ANNUAL_LEAVE');
 		},
 		get loans() {
 			return loans;

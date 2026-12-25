@@ -8,8 +8,9 @@ const unchecked = Effect.fnUntraced(function* (
 	ids: readonly Id<'job_assignments'>[]
 ) {
 	const wanted = [...new Set(ids)];
-	const { job_assignments } = yield* db.query({
-		job_assignments: { where: { id: { in: wanted }, ...UNCHECKED }, fields: ['id'] }
+	const job_assignments = yield* db.query.job_assignments({
+		name: 'row',
+		where: { id: { in: wanted }, ...UNCHECKED }
 	});
 	return job_assignments.rows.length === wanted.length;
 });

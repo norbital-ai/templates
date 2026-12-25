@@ -14,15 +14,13 @@ const LISTED = 1000;
  */
 export function companyScope(ctx: Pick<PageContext, 'query' | 't'>) {
 	const entities = $derived(
-		ctx.query({
-			entity: {
-				fields: ['code', 'name', 'settings_code', 'time_zone'],
-				order_by: { name: 'asc' },
-				limit: LISTED
-			}
+		ctx.query.entity({
+			name: 'row',
+			order_by: { name: 'asc' },
+			limit: LISTED
 		})
 	);
-	const list = $derived(entities.current?.entity.rows ?? []);
+	const list = $derived(entities.current?.rows ?? []);
 	const company = $derived(list.find((row) => row.id === chosen) ?? list[0] ?? null);
 	return {
 		get entities() {
@@ -34,7 +32,7 @@ export function companyScope(ctx: Pick<PageContext, 'query' | 't'>) {
 		},
 		get error(): string | null {
 			if (entities.error != null) return entities.error.message;
-			return entities.current?.entity.next != null
+			return entities.current?.next != null
 				? ctx.t('component.legal_entities_cut', { count: LISTED })
 				: null;
 		},

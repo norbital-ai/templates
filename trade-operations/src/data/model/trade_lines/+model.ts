@@ -54,9 +54,27 @@ export default model('trade_lines', {
 		cost: { kind: 'money', currency: 'cost_currency', optional: true },
 		margin: { kind: 'money', currency: 'cost_currency', optional: true }
 	},
-	outputs: {
+	queries: {
 		default: { fields: 'all', ...layers },
-		commercial: { fields: told, ...layers }
+		row: { fields: 'all' },
+		commercial: { fields: told, ...layers },
+		// the invoice lines commission is counted on
+		commission: {
+			fields: [
+				'external_code',
+				'direction',
+				'kind',
+				'order',
+				'order_line',
+				'reference',
+				'dated_on',
+				'unit',
+				'quantity',
+				'currency',
+				'net',
+				'tax'
+			]
+		}
 	},
 	constraints: { natural_key: { unique: ['source', 'external_code'], import_key: true } },
 	indexes: {

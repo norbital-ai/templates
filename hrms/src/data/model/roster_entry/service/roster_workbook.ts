@@ -9,9 +9,11 @@ import {
 	type Id,
 	type InputFields,
 	type PlainDate,
+	type Row,
 	type SyncCtx
 } from '@norbital-ai/fuselage';
 import { addDays, isIsoDate } from '../../../../lib/foundation.js';
+import { refId } from '../../../../lib/reads.js';
 
 type RosterInterval = { readonly start: Instant; readonly end: Instant };
 type StoredInterval = { readonly start: string; readonly end?: string | null | undefined };
@@ -33,13 +35,10 @@ type RosterContext = { readonly entity_id: Id<'entity'>; readonly schedule?: boo
 
 /** The zone a company's times are told in. */
 export const rosterZone = Effect.fnUntraced(function* (ctx: SyncCtx, context: RosterContext) {
-	const { entity } = yield* ctx.query({
-		entity: {
-			output: 'self_service',
-			where: { id: { eq: context.entity_id } },
-			fields: ['time_zone'],
-			limit: 1
-		}
+	const entity = yield* ctx.query.entity({
+		name: 'self_service',
+		where: { id: { eq: context.entity_id } },
+		limit: 1
 	});
 	return entity.rows[0]?.time_zone ?? (yield* ctx.refuse('kiosk.station_unavailable'));
 });
@@ -160,6 +159,15 @@ type SheetDay = {
 	};
 };
 
+/** A day as stored: a team leader's comes without its consent. */
+type StoredDay = Pick<
+	Row<'roster_entry'>,
+	| 'shift_definition_id'
+	| 'planned_overtime_intervals'
+	| 'overtime_as_time_off'
+	| 'actual_worked_intervals'
+> & { readonly consent?: Row<'roster_entry'>['consent'] };
+
 /**
  * The sheet's days less what each already holds: a day takes only the fields its row changes, and one it changes
  * nothing of is left out, so a sheet written out and read back writes nothing.
@@ -170,30 +178,22 @@ export const changedDays = Effect.fnUntraced(function* (
 	days: readonly SheetDay[]
 ) {
 	// every stored day the sheet could name, or none: a part would rewrite days it did not read
-	const { roster_entry } = yield* ctx.query({
-		roster_entry: {
-			...(context.schedule === true ? { output: 'schedule' as const } : {}),
-			where: {
-				employment_id: { in: days.map((day) => day.employment_id) },
-				work_date: { in: days.map((day) => day.work_date) }
-			},
-			fields: [
-				'employment_id',
-				'work_date',
-				'shift_definition_id',
-				'planned_overtime_intervals',
-				'overtime_as_time_off',
-				'actual_worked_intervals',
-				...(context.schedule === true ? [] : (['consent'] as const))
-			]
-		}
-	});
+	const where = {
+		employment_id: { in: days.map((day) => day.employment_id) },
+		work_date: { in: days.map((day) => day.work_date) }
+	};
+	const roster_entry = yield* context.schedule === true
+		? ctx.query.roster_entry({ name: 'day', where })
+		: ctx.query.roster_entry({ name: 'row', where });
 	const stored = new Map(
-		roster_entry.rows.map((entry) => [`${entry.employment_id} ${entry.work_date}`, entry])
+		roster_entry.rows.map((entry): [string, StoredDay] => [
+			`${refId(entry.employment_id)} ${entry.work_date}`,
+			entry
+		])
 	);
 	return days.flatMap(({ $at, employment_id, work_date, ...set }) => {
 		const entry = stored.get(`${employment_id} ${work_date}`);
-		const held = entry !== undefined && 'consent' in entry ? entry.consent : undefined;
+		const held = entry?.consent;
 		const fields = {
 			...(set.shift_definition_id !== undefined &&
 			set.shift_definition_id !== entry?.shift_definition_id

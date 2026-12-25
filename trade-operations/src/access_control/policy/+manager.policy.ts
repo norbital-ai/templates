@@ -113,13 +113,18 @@ export default policy({
 			}
 		},
 		order_groups: {
-			outputs: { default: { where: team, history: true }, schedule: scheduled },
+			queries: { default: { where: team, history: true }, schedule: scheduled },
 			create: writable,
 			update: writable,
 			delete: writable
 		},
 		order_lines: {
-			outputs: { default: { where: team, history: true }, schedule: scheduled, flow: flowing },
+			queries: {
+				default: { where: team, history: true },
+				schedule: scheduled,
+				flow: flowing,
+				traded: { where: team }
+			},
 			create: writable,
 			update: {
 				verdict: function* (changes, ctx) {
@@ -134,10 +139,10 @@ export default policy({
 		activities: { read: { where: team, history: true }, create: {}, update: {} },
 		contacts: { read: { history: true }, ...localContacts },
 		source_payments: { read: { where: team, history: true } },
-		account_entries: { read: true },
+		account_entries: { read: true, queries: { unpaid: {} } },
 		source_purchase_orders: { read: { history: true } },
 		// every purchase, and the sales of their team
 		trade_lines: { read: { where: { or: [{ direction: { eq: 'purchasing' } }, team] } } },
-		user_profiles: { crud: true, read: { history: true }, outputs: { employees: {} } }
+		user_profiles: { crud: true, read: { history: true }, queries: { employees: {} } }
 	}
 });

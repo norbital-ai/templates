@@ -1,7 +1,7 @@
 import { Array as Arr, Effect } from 'effect';
 import { PlainDate, type CarriedWrites, type EffectCtx, type Id } from '@norbital-ai/fuselage';
 import { type JsonObject } from '../../../../../lib/foundation.js';
-import { idOf, idsOf, queryRows } from '../../../../../lib/reads.js';
+import { idOf, idsOf, queryRows, refId, type Reader } from '../../../../../lib/reads.js';
 import {
 	UNITS,
 	accountsOf,
@@ -16,15 +16,7 @@ import {
 	type Movement,
 	type Wanted
 } from './core.js';
-import {
-	DATED,
-	PARAMETER_FIELDS,
-	PROFILE_FIELDS,
-	STINT_FIELDS,
-	TERM_FIELDS,
-	chainOf,
-	partsIn
-} from '../../service/person.js';
+import { chainOf, partsIn } from '../../service/person.js';
 
 export const LEAVE = 'leave_catalog_entry';
 
@@ -42,22 +34,13 @@ export type Plan = {
 	readonly balance_id: string;
 	readonly wanted: readonly Wanted[];
 };
-export type Ctx = Pick<EffectCtx, 'act' | 'query' | 'today'>;
+export type Ctx = Pick<
+	EffectCtx,
+	'query' | 'create' | 'update' | 'import' | 'transaction' | 'today'
+>;
 
 /** Balances written by one read of a sync. */
 const BATCH = 50;
-export const FIELDS = [
-	'balance_id',
-	'source',
-	'operation',
-	'account',
-	'code',
-	'period',
-	'measure',
-	'amount',
-	'unit',
-	'effective_on'
-] as const;
 /** What a ledger row moves: its operation says which way. */
 export const movementOf = (row: JsonObject): Wanted => ({
 	account: String(row.account),
@@ -90,36 +73,43 @@ export const MANUAL = {
 /** What each balance holds of these rows, by balance id. */
 export const heldBy = (rows: readonly JsonObject[]): ReadonlyMap<string, Accounts> =>
 	new Map(
-		[...Map.groupBy(rows, (row) => String(row.balance_id))].map(([balance, held]) => [
+		[...Map.groupBy(rows, (row) => String(refId(row.balance_id)))].map(([balance, held]) => [
 			balance,
 			apply({}, held.map(movementOf))
 		])
 	);
 
 /**
- * The stints of these people, each with its dated rows, its person and their dependants: the layers of one request.
+ * The stints of these people, each with its dated rows, its person and their dependants: the reads of one request.
  */
-export const stintsRead = (people: readonly Id<'employee_profile'>[]) =>
-	({
-		employment: {
+export const stintsRead = (read: Reader, people: readonly Id<'employee_profile'>[]) => {
+	const theirs = { employment_id: { is: { employee_id: { in: people } } } } as const;
+	return {
+		employment: read.employment({
+			name: 'chain',
 			where: { employee_id: { in: people } },
-			fields: [...STINT_FIELDS],
-			limit: 10000,
-			entity_id: { fields: ['settings_code'] }
-		},
-		contract_terms: {
-			where: { employment_id: { is: { employee_id: { in: people } } } },
-			fields: [...DATED, 'signed_on', ...TERM_FIELDS],
+			omit: ['employee_id.employment'],
 			limit: 10000
-		},
-		statutory_parameters: {
-			where: { employment_id: { is: { employee_id: { in: people } } } },
-			fields: [...DATED, ...PARAMETER_FIELDS],
+		}),
+		contract_terms: read.contract_terms({ name: 'payroll', where: theirs, limit: 10000 }),
+		statutory_parameters: read.statutory_parameters({
+			name: 'payroll',
+			where: theirs,
 			limit: 10000
-		},
-		employee_profile: { where: { id: { in: people } }, fields: [...PROFILE_FIELDS], limit: 10000 },
-		dependant: { where: { employee_id: { in: people } }, limit: 10000 }
-	}) as const;
+		}),
+		employee_profile: read.employee_profile({
+			name: 'payroll',
+			where: { id: { in: people } },
+			omit: ['employment'],
+			limit: 10000
+		}),
+		dependant: read.dependant({
+			name: 'payroll',
+			where: { employee_id: { in: people } },
+			limit: 10000
+		})
+	};
+};
 /** What `stintsRead` found: each stint with its rows, and the law code of each company they name. */
 export const stintsOf = (found: Readonly<Record<string, readonly JsonObject[] | undefined>>) => {
 	const { chain, lineage } = chainOf(found.employment ?? []);
@@ -229,33 +219,42 @@ export const unsettled = (
 	);
 };
 
+/** What balances hold, and what these sources posted to them. */
+const settledSoFar = (
+	{ query }: Pick<Ctx, 'query'>,
+	balances: readonly string[],
+	sources: readonly string[]
+) => {
+	const ids = idsOf('employee_balance', balances);
+	return queryRows({
+		ledger_entry: query.ledger_entry({
+			name: 'row',
+			where: { balance_id: { in: ids }, ...postedBy([...new Set(sources)]) },
+			omit: ['note'],
+			limit: 10000
+		}),
+		employee_balance: query.employee_balance({
+			name: 'row',
+			where: { id: { in: ids } },
+			limit: BATCH
+		})
+	});
+};
+
 /**
- * Sync writes the difference in one act, on what the ledger holds of each plan's source: every batch's read goes out
+ * Sync writes the difference in one commit, on what the ledger holds of each plan's source: every batch's read goes out
  * together. Repeating it writes nothing.
  */
 export const settle = Effect.fn('ledger.settle')(function* (ctx: Ctx, plans: readonly Plan[]) {
 	const byBalance = Map.groupBy(plans, (plan) => plan.balance_id);
 	const found = yield* Effect.forEach(
 		Arr.chunksOf([...byBalance], BATCH),
-		(batch) => {
-			const ids = idsOf(
-				'employee_balance',
-				batch.map(([balance]) => balance)
-			);
-			const sources = batch.flatMap(([, due]) => due.map((plan) => plan.source));
-			return queryRows(ctx.query, {
-				ledger_entry: {
-					where: { balance_id: { in: ids }, ...postedBy([...new Set(sources)]) },
-					fields: FIELDS,
-					limit: 10000
-				},
-				employee_balance: {
-					where: { id: { in: ids } },
-					fields: ['account', 'revision'],
-					limit: BATCH
-				}
-			});
-		},
+		(batch) =>
+			settledSoFar(
+				ctx,
+				batch.map(([balance]) => balance),
+				batch.flatMap(([, due]) => due.map((plan) => plan.source))
+			),
 		{ concurrency: 'unbounded' }
 	);
 	const { ledger_entry, employee_balance } = carry(
@@ -264,10 +263,10 @@ export const settle = Effect.fn('ledger.settle')(function* (ctx: Ctx, plans: rea
 		found.flatMap((one) => one.employee_balance)
 	);
 	if (ledger_entry.create.length === 0) return;
-	yield* ctx.act({
-		'ledger_entry.create': ledger_entry.create,
-		'employee_balance.update': employee_balance.update
-	});
+	yield* ctx.transaction([
+		ctx.create.ledger_entry(ledger_entry.create),
+		ctx.update.employee_balance(employee_balance.update)
+	]);
 });
 
 /** What records that are gone posted, inverted exactly: what their delete carries. */

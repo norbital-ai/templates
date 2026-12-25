@@ -29,27 +29,23 @@ export default automation({
 	agent: 'never',
 	concurrency: { max: 4 },
 	run: function* ({ activity }, ctx) {
-		const meeting = (yield* ctx.query({
-			activities: {
-				where: { id: { eq: activity } },
-				fields: ['subject', 'occurred_at', 'attendees', 'notes', 'owner', 'project_id', 'company'],
-				limit: 1,
-				speakers: { fields: ['name'], contact: { fields: ['full_name'] } }
-			}
-		})).activities.rows[0];
+		const meeting = (yield* ctx.query.activities({
+			name: 'minutes',
+			where: { id: { eq: activity } },
+			limit: 1,
+			omit: ['action_items']
+		})).rows[0];
 		if (meeting === undefined || !meeting.notes) return;
 		if (meeting.company === null) return;
-		const marked = (yield* ctx.query({
-			project_documents: {
-				where: {
-					company: { eq: meeting.company },
-					meeting_notes: { eq: true },
-					google_doc: { is_null: false }
-				},
-				fields: ['title', 'google_doc', 'project_id'],
-				order_by: { created_at: 'asc' }
-			}
-		})).project_documents.rows;
+		const marked = (yield* ctx.query.project_documents({
+			name: 'card',
+			where: {
+				company: { eq: meeting.company },
+				meeting_notes: { eq: true },
+				google_doc: { is_null: false }
+			},
+			order_by: { created_at: 'asc' }
+		})).rows;
 		const ofJob = marked.filter(
 			(row) => row.project_id !== null && row.project_id === meeting.project_id
 		);
@@ -60,11 +56,9 @@ export default automation({
 			return link === null ? [] : [{ id: row.id, title: row.title, link }];
 		});
 		if (documents.length === 0) return;
-		const { sys_integration } = yield* ctx.query({
-			sys_integration: {
-				where: { integration: { eq: 'mcp' }, active: { eq: true } },
-				fields: ['status', 'configuration']
-			}
+		const sys_integration = yield* ctx.query.sys_integration({
+			name: 'default',
+			where: { integration: { eq: 'mcp' }, active: { eq: true } }
 		});
 		const connected = sys_integration.rows.some((row) =>
 			Option.exists(usable(row), ({ configuration }) => configuration.policies.includes(POLICY))

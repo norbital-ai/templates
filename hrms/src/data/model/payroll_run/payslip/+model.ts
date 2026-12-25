@@ -28,7 +28,7 @@ export default model('payslip', {
 		}
 	},
 	constraints: { run_person: { unique: ['payroll_run_id', 'employee_id'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			employment_id: {
@@ -40,6 +40,43 @@ export default model('payslip', {
 			employee_id: { fields: ['name', 'user_id'], employment: { fields: ['id'] } },
 			// the payslip's law and currency are those of its run's company
 			payroll_run_id: { fields: 'all', entity_id: { fields: ['settings_code'] } }
+		},
+		row: { fields: 'all' },
+		// what a run paid each person
+		payroll: {
+			fields: ['payroll_run_id', 'employee_id', 'employment_id', 'breakdown'],
+			payroll_run_id: { fields: ['kind', 'period', 'state'] }
+		},
+		// the salary listing and the overtime report, each payslip with its stint
+		report: {
+			fields: [
+				'payroll_run_id',
+				'employee_id',
+				'gross_earnings',
+				'net_pay',
+				'tax_withheld',
+				'employee_statutory',
+				'employer_cost',
+				'breakdown'
+			],
+			employment_id: {
+				fields: ['employee_number', 'service_started_on'],
+				employee_id: { fields: ['name', 'identity_number'] },
+				terms: { fields: ['effective_from', 'clears', 'job_title', 'department'] }
+			}
+		},
+		// what a law's rules read, found by its run
+		facts: {
+			fields: 'all',
+			payroll_run_id: { fields: ['entity_id', 'period', 'pay_date', 'state'] }
+		},
+		// what a payslip paid, with its run and the law it was paid under
+		paid: {
+			fields: ['employee_id', 'gross_earnings', 'net_pay', 'breakdown'],
+			payroll_run_id: {
+				fields: ['kind', 'state', 'pay_date', 'salary_coverage'],
+				entity_id: { fields: ['settings_code'] }
+			}
 		}
 	}
 });

@@ -42,18 +42,21 @@ export default automation({
 		const phone = actor.kind === 'member' ? actor.phone : null;
 		if (phone === null) return yield* ctx.refuse('errors.other_number');
 		const { booking_horizon_days } = yield* settingsOf(ctx);
-		const { services, customers } = yield* ctx.query({
-			services: {
-				where: { id: { eq: input.service }, active: { eq: true } },
-				fields: ['skill', 'duration_minutes'],
-				limit: 1
+		const { services, customers } = yield* Effect.all(
+			{
+				services: ctx.query.services({
+					name: 'matching',
+					where: { id: { eq: input.service }, active: { eq: true } },
+					limit: 1
+				}),
+				customers: ctx.query.customers({
+					name: 'matching',
+					where: { phone: { eq: phone } },
+					limit: 1
+				})
 			},
-			customers: {
-				where: { phone: { eq: phone } },
-				fields: ['address', 'location'],
-				limit: 1
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const service = services.rows[0];
 		if (service === undefined)
 			return yield* ctx.refuse('errors.customer_service_required', { field: 'service' });
@@ -132,16 +135,13 @@ export default automation({
 			preferred
 		).flatMap((day) => day.starts);
 		if (learned.length > 0)
-			yield* ctx
-				.act(
-					{ 'drive_times.create': learned },
-					{
-						key: `drives:${learned
-							.map((row) => row.leg)
-							.sort()
-							.join('|')}`
-					}
-				)
+			yield* ctx.create
+				.drive_times(learned, {
+					key: `drives:${learned
+						.map((row) => row.leg)
+						.sort()
+						.join('|')}`
+				})
 				.pipe(
 					// Concurrent quotes may cache one of the same directed legs; log conflicts/refusals rather than hiding them.
 					Effect.catchTags({
@@ -150,20 +150,18 @@ export default automation({
 					})
 				);
 		const quote = new_id('availability_requests');
-		yield* ctx.act({
-			'availability_requests.create': [
-				{
-					id: quote,
-					phone,
-					address: input.address,
-					location,
-					service: input.service,
-					provider: input.provider ?? null,
-					repeat: input.repeat,
-					starts
-				}
-			]
-		});
+		yield* ctx.create.availability_requests([
+			{
+				id: quote,
+				phone,
+				address: input.address,
+				location,
+				service: input.service,
+				provider: input.provider ?? null,
+				repeat: input.repeat,
+				starts
+			}
+		]);
 		return { quote, starts, estimated };
 	}
 });

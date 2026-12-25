@@ -22,19 +22,22 @@ export default automation({
 		if (trigger.kind !== 'system' || trigger.cause !== 'write') return;
 		const written = (model: string) =>
 			trigger.changes.flatMap((change) => (change.model === model ? [change.id] : []));
-		const read = yield* queryRows(ctx.query, {
-			leave_catalog_entry: {
+		const read = yield* queryRows({
+			leave_catalog_entry: ctx.query.leave_catalog_entry({
+				name: 'row',
 				where: { id: { in: idsOf('leave_catalog_entry', written('leave_catalog_entry')) } },
 				limit: 10000
-			},
-			claim_catalog_entry: {
+			}),
+			claim_catalog_entry: ctx.query.claim_catalog_entry({
+				name: 'row',
 				where: { id: { in: idsOf('claim_catalog_entry', written('claim_catalog_entry')) } },
 				limit: 10000
-			},
-			employee_profile: {
+			}),
+			employee_profile: ctx.query.employee_profile({
+				name: 'row',
 				where: { id: { in: idsOf('employee_profile', written('employee_profile')) } },
 				limit: 10000
-			}
+			})
 		});
 		const created = new Set<string>(
 			trigger.changes.flatMap(({ verb, id }) => (verb === 'create' ? [id] : []))

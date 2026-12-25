@@ -64,9 +64,7 @@ const placed = Effect.fnUntraced(function* (
 	}));
 	const keys = sites.map((site) => site.site_key);
 	if (new Set(keys).size < keys.length) return yield* ctx.refuse('errors.sites_share_address');
-	const { sites: holders } = yield* ctx.query({
-		sites: { where: { site_key: { in: keys } }, fields: ['site_key', 'name'] }
-	});
+	const holders = yield* ctx.query.sites({ name: 'row', where: { site_key: { in: keys } } });
 	const holderOf = new Map(holders.rows.map((site) => [site.site_key, site]));
 	for (const [row, key] of keys.entries()) {
 		const before = writes[row]?.before;
@@ -110,12 +108,15 @@ export default model('sites', {
 	},
 	constraints: { site_code: { unique: ['site_code'] }, site_key: { unique: ['site_key'] } },
 	indexes: { search: { text: ['name', 'address', 'unit_number', 'site_code', 'client_name'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			/** The work at a site: how a message naming an address finds its job (today's, else the next pending). */
 			job_assignments: { fields: siteJobs }
 		},
+		row: { fields: 'all' },
+		/** What a review reads of the site its photos should show. */
+		dwelling: { fields: ['name', 'location', 'house_type'] },
 		/** A contractor's view of the sites they work at: the place and the dwelling, never its key. */
 		contractor: {
 			fields: { exclude: ['site_key'] },

@@ -35,8 +35,6 @@
 	} from '../../../lib/calculations.js';
 	import { CONVERTIBLE, PRODUCTS } from '../../../lib/products.js';
 	import {
-		FACILITY_FIELDS,
-		LINE_FIELDS,
 		QUOTE_NOTES,
 		compareInvoice,
 		decodeFeeRow,
@@ -125,66 +123,83 @@
 			CONVERTIBLE[record.product] !== undefined
 	);
 
-	const context = $derived.by(() => {
-		const line = record;
-		if (line === null) return null;
-		const rateAnchor =
-			line.start_date !== null && line.start_date < since ? line.start_date : since;
-		return ctx.query({
-			facility: { fields: [...FACILITY_FIELDS], bank: { fields: ['code', 'offered_products'] } },
-			drawdown: {
-				where: {
-					or: [
-						{ status: { in: ['earmarked', 'applied', 'active', 'unclear'] } },
-						{
-							status: { eq: 'settled' },
-							or: [
-								{ start_date: { gte: since } },
-								{ start_date: { is_null: true }, application_date: { gte: since } }
-							]
-						}
-					]
-				},
-				fields: [...LINE_FIELDS, 'supplier'],
-				limit: 10000
-			},
-			facility_fee: {
-				fields: [
-					'facility',
-					'fee_type',
-					'product',
-					'stage',
-					'method',
-					'currency',
-					'rate_pct',
-					'amount',
-					'minimum_amount',
-					'minimum_currency',
-					'include_in_estimates'
-				]
-			},
-			fx_rate: rateDates(rateAnchor),
-			supplier_bank: {
-				where: { supplier: line.supplier === null ? { is_null: true } : { eq: line.supplier } },
-				fields: [],
-				bank: { fields: ['code'] }
-			},
-			sub_limit: { fields: ['facility', 'name', 'product', 'supplier', 'limit'] },
-			drawdown_charge: {
-				where: { drawdown: { eq: line.id } },
-				fields: ['charge_type', 'stage', 'currency', 'amount', 'description']
-			},
-			po_financing: {
-				where: { drawdown: { eq: line.id } },
-				fields: ['purchase_order'],
-				purchase_order: {
-					fields: ['po_number', 'po_date', 'currency'],
-					lines: { fields: ['amount'] }
-				}
+	const rateAnchor = $derived(
+		record !== null && record.start_date !== null && record.start_date < since
+			? record.start_date
+			: since
+	);
+	const facilities = $derived(record === null ? null : ctx.query.facility({ name: 'terms' }));
+	const drawdowns = $derived(
+		record === null
+			? null
+			: ctx.query.drawdown({
+					name: 'figures',
+					where: {
+						or: [
+							{ status: { in: ['earmarked', 'applied', 'active', 'unclear'] } },
+							{
+								status: { eq: 'settled' },
+								or: [
+									{ start_date: { gte: since } },
+									{ start_date: { is_null: true }, application_date: { gte: since } }
+								]
+							}
+						]
+					},
+					limit: 10000,
+					omit: ['charges']
+				})
+	);
+	const facilityFees = $derived(record === null ? null : ctx.query.facility_fee({ name: 'row' }));
+	const rateDays = $derived(
+		record === null ? null : ctx.query.fx_rate({ name: 'rates', ...rateDates(rateAnchor) })
+	);
+	const supplierBanks = $derived(
+		record === null
+			? null
+			: ctx.query.supplier_bank({
+					name: 'default',
+					where: {
+						supplier: record.supplier === null ? { is_null: true } : { eq: record.supplier }
+					},
+					omit: ['supplier']
+				})
+	);
+	const subLimits = $derived(record === null ? null : ctx.query.sub_limit({ name: 'row' }));
+	const lineCharges = $derived(
+		record === null
+			? null
+			: ctx.query.drawdown_charge({ name: 'row', where: { drawdown: { eq: record.id } } })
+	);
+	const lineOrders = $derived(
+		record === null
+			? null
+			: ctx.query.po_financing({
+					name: 'default',
+					where: { drawdown: { eq: record.id } },
+					omit: ['drawdown']
+				})
+	);
+	/** Everything the figures are worked out from, once all of it has answered. */
+	const data = $derived(
+		facilities?.current &&
+			drawdowns?.current &&
+			facilityFees?.current &&
+			rateDays?.current &&
+			supplierBanks?.current &&
+			subLimits?.current &&
+			lineCharges?.current &&
+			lineOrders?.current && {
+				facility: facilities.current,
+				drawdown: drawdowns.current,
+				facility_fee: facilityFees.current,
+				fx_rate: rateDays.current,
+				supplier_bank: supplierBanks.current,
+				sub_limit: subLimits.current,
+				drawdown_charge: lineCharges.current,
+				po_financing: lineOrders.current
 			}
-		});
-	});
-	const data = $derived(context?.current);
+	);
 	const rateRead = $derived(
 		data === undefined
 			? null
@@ -201,8 +216,10 @@
 					]
 				})
 	);
-	const rated = $derived(rateRead === null ? null : ctx.query({ fx_rate: rateRead }));
-	const fxRows = $derived(rated?.current?.fx_rate.rows ?? []);
+	const rated = $derived(
+		rateRead === null ? null : ctx.query.fx_rate({ name: 'rates', ...rateRead })
+	);
+	const fxRows = $derived(rated?.current?.rows ?? []);
 	const facility = $derived(data?.facility.rows.find((f) => f.id === record?.facility) ?? null);
 	const facilityNames = $derived(
 		new Map<string, string>((data?.facility.rows ?? []).map((f) => [f.id, f.name]))

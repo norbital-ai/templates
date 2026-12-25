@@ -218,84 +218,36 @@
 
 	// ── Queries ──
 	const estimateQuery = $derived(
-		ctx.query({
-			cost_estimates: {
-				where: { project_id: { eq: record.id } },
-				fields: [
-					'revision',
-					'estimate_number',
-					'title',
-					'status',
-					'currency',
-					'bim_asset_count',
-					'classified_asset_count',
-					'unmatched_asset_count',
-					'bim_assets',
-					'bim_subtotal',
-					'contingency_pct',
-					'contingency_amount',
-					'total_estimate',
-					'carbon_total',
-					'asset_signatures',
-					'analyzed_at'
-				],
-				limit: 1
-			}
+		ctx.query.cost_estimates({
+			name: 'row',
+			where: { project_id: { eq: record.id } },
+			limit: 1
 		})
 	);
 
 	const bimTasksQuery = $derived(
-		ctx.query({
-			tasks: {
-				where: { project_id: { eq: record.id }, kind: { eq: 'bim' } },
-				fields: ['revision', 'task_code', 'title', 'status', 'bim_express_ids', 'bim_global_ids'],
-				// unlimited: past 10,000 BIM tasks the read fails (shown above the lenses) rather than dropping tasks
-				order_by: { task_code: 'asc' }
-			}
+		ctx.query.tasks({
+			name: 'elements',
+			where: { project_id: { eq: record.id }, kind: { eq: 'bim' } },
+			// unlimited: past 10,000 BIM tasks the read fails (shown above the lenses) rather than dropping tasks
+			order_by: { task_code: 'asc' }
 		})
 	);
 
-	const metaQuery = $derived(
-		ctx.query({
-			bim_settings: { fields: ['code', 'exclude_ifc_classes'], limit: 10 },
-			sop_rules: {
-				where: { active: { eq: true } },
-				fields: ['code', 'metric', 'threshold_num', 'ifc_classes'],
-				limit: 200
-			},
-			item_matrix: {
-				where: { active: { eq: true }, category: { eq: 'bim_asset' } },
-				fields: [
-					'code',
-					'name',
-					'category',
-					'discipline',
-					'trade_specialty',
-					'ifc_classes',
-					'match_keywords',
-					'system_services',
-					'min_size_mm',
-					'max_size_mm',
-					'insulated',
-					'topology_mode',
-					'unit',
-					'quantity_basis',
-					'currency',
-					'unit_rate',
-					'waste_factor_pct',
-					'carbon_factor',
-					'derived_from',
-					'ratio',
-					'stands_in_for',
-					'active',
-					'notes'
-				],
-				limit: 2000
-			}
+	const settingsQuery = $derived(ctx.query.bim_settings({ name: 'default', limit: 10 }));
+	const rulesQuery = $derived(
+		ctx.query.sop_rules({ name: 'checks', where: { active: { eq: true } }, limit: 200 })
+	);
+	const matrixQuery = $derived(
+		ctx.query.item_matrix({
+			name: 'default',
+			where: { active: { eq: true }, category: { eq: 'bim_asset' } },
+			limit: 2000,
+			omit: ['carbon_stage', 'epd_reference', 'recycled_content_pct', 'rate_basis', 'validity']
 		})
 	);
 
-	const singleEstimate = $derived(estimateQuery.current?.cost_estimates.rows[0] ?? null);
+	const singleEstimate = $derived(estimateQuery.current?.rows[0] ?? null);
 	const activeEstimate = $derived(
 		singleEstimate && singleEstimate.status !== 'void' ? singleEstimate : null
 	);
@@ -307,36 +259,19 @@
 
 	const mappingsQuery = $derived(
 		projectSignatures.length > 0
-			? ctx.query({
-					asset_mappings: {
-						where: { signature: { in: [...projectSignatures] } },
-						fields: [
-							'revision',
-							'signature',
-							'label',
-							'ifc_class',
-							'continuity',
-							'service',
-							'size_mm',
-							'picture',
-							'source',
-							'review_status',
-							'confidence',
-							'cleanup_note'
-						],
-						item_id: { fields: ['code', 'name', 'unit', 'active'] },
-						order_by: { label: 'asc' },
-						limit: Math.max(projectSignatures.length, 250)
-					}
+			? ctx.query.asset_mappings({
+					name: 'default',
+					where: { signature: { in: [...projectSignatures] } },
+					order_by: { label: 'asc' },
+					limit: Math.max(projectSignatures.length, 250),
+					omit: ['note', 'item_id.trade_specialty']
 				})
 			: null
 	);
 
-	const mappings = $derived<readonly AssetMappingRef[]>(
-		mappingsQuery?.current?.asset_mappings.rows ?? []
-	);
+	const mappings = $derived<readonly AssetMappingRef[]>(mappingsQuery?.current?.rows ?? []);
 
-	const matrixRows = $derived(metaQuery.current?.item_matrix.rows ?? []);
+	const matrixRows = $derived(matrixQuery.current?.rows ?? []);
 	const matrixById = $derived(new Map(matrixRows.map((r) => [r.id, r] as const)));
 	const matrixByCode = $derived(new Map(matrixRows.map((r) => [r.code, r] as const)));
 	const matrixIdByCode = $derived(new Map(matrixRows.map((r) => [r.code, r.id] as const)));
@@ -348,11 +283,11 @@
 	);
 	const ruleByCode = $derived(
 		new Map<string, Pick<SopRule, 'metric' | 'threshold_num' | 'ifc_classes'>>(
-			(metaQuery.current?.sop_rules.rows ?? []).map((r) => [r.code, r] as const)
+			(rulesQuery.current?.rows ?? []).map((r) => [r.code, r] as const)
 		)
 	);
 	const viewerExcludeClasses = $derived.by(() => {
-		const rows = metaQuery.current?.bim_settings.rows ?? [];
+		const rows = settingsQuery.current?.rows ?? [];
 		return (rows.find((r) => r.code === 'default') ?? rows[0])?.exclude_ifc_classes ?? undefined;
 	});
 
@@ -539,14 +474,12 @@
 			const submitted: Figures = { ...edited, kind: 'submitted' };
 			figures = submitted;
 			figuresSaver.run(
-				ctx.act({
-					'cost_estimates.update': [
-						{
-							target: { id: edited.estimate, revision },
-							set: { bim_assets: [...edited.lines], contingency_pct: edited.contingency }
-						}
-					]
-				}),
+				ctx.update.cost_estimates([
+					{
+						target: { id: edited.estimate, revision },
+						set: { bim_assets: [...edited.lines], contingency_pct: edited.contingency }
+					}
+				]),
 				{
 					then: () => {
 						if (figures === submitted) figures = { kind: 'clean' };
@@ -574,7 +507,7 @@
 	);
 
 	// ── Tasks & 3D highlights ──
-	const rawBimTasks = $derived(bimTasksQuery.current?.tasks.rows ?? []);
+	const rawBimTasks = $derived(bimTasksQuery.current?.rows ?? []);
 	const bimTasks = $derived<IFCViewerTask[]>(
 		rawBimTasks.flatMap((task) =>
 			(task.bim_express_ids?.length ?? 0) > 0
@@ -718,17 +651,15 @@
 				? [...new Set([...prevGids, gid])].sort()
 				: prevGids;
 		bimWriter.run(
-			ctx.act({
-				'tasks.update': [
-					{
-						target: { id: task.id, revision: task.revision },
-						set: {
-							bim_express_ids: nextIds.length > 0 ? nextIds : null,
-							bim_global_ids: nextGids.length > 0 ? nextGids : null
-						}
+			ctx.update.tasks([
+				{
+					target: { id: task.id, revision: task.revision },
+					set: {
+						bim_express_ids: nextIds.length > 0 ? nextIds : null,
+						bim_global_ids: nextGids.length > 0 ? nextGids : null
 					}
-				]
-			}),
+				}
+			]),
 			{
 				then: () =>
 					onFocusChange({
@@ -756,14 +687,12 @@
 	function unlockBaselinedEstimate() {
 		if (!singleEstimate || !canEditCosting || bimBusy || !costingLocked) return;
 		bimWriter.run(
-			ctx.act({
-				'cost_estimates.update': [
-					{
-						target: { id: singleEstimate.id, revision: singleEstimate.revision },
-						set: { status: 'draft' as const }
-					}
-				]
-			})
+			ctx.update.cost_estimates([
+				{
+					target: { id: singleEstimate.id, revision: singleEstimate.revision },
+					set: { status: 'draft' as const }
+				}
+			])
 		);
 	}
 
@@ -878,10 +807,10 @@
 		}
 
 		bimWriter.run(
-			ctx.act({
-				...(mappingWrite.length > 0 ? { 'asset_mappings.update': mappingWrite } : {}),
-				...(estimateWrite.length > 0 ? { 'cost_estimates.update': estimateWrite } : {})
-			}),
+			ctx.transaction([
+				...(mappingWrite.length > 0 ? [ctx.update.asset_mappings(mappingWrite)] : []),
+				...(estimateWrite.length > 0 ? [ctx.update.cost_estimates(estimateWrite)] : [])
+			]),
 			{
 				saved: nextItem
 					? t('bim_bench.reclassified_toast', { code: nextItem.code })
@@ -990,8 +919,8 @@
 			: null;
 
 		bimWriter.run(
-			ctx.act({
-				'item_matrix.create': [
+			ctx.transaction([
+				ctx.create.item_matrix([
 					{
 						id: newItemId,
 						code,
@@ -1010,28 +939,28 @@
 						rate_basis: 'assumption' as const,
 						active: true
 					}
-				],
+				]),
 				...(target?.mapping && canEditMapping && target.mapping.$approval == null
-					? {
-							'asset_mappings.update': [
+					? [
+							ctx.update.asset_mappings([
 								{
 									target: { id: target.mapping.id, revision: target.mapping.revision },
 									set: { item_id: newItemId }
 								}
-							]
-						}
-					: {}),
+							])
+						]
+					: []),
 				...(nextLines && singleEstimate && canEditCosting && !costingLocked
-					? {
-							'cost_estimates.update': [
+					? [
+							ctx.update.cost_estimates([
 								{
 									target: { id: singleEstimate.id, revision: singleEstimate.revision },
 									set: { bim_assets: nextLines }
 								}
-							]
-						}
-					: {})
-			}),
+							])
+						]
+					: [])
+			]),
 			{
 				saved: t('bim_step.item_created', { code }),
 				then: () => {
@@ -1117,9 +1046,9 @@
 		runTakeoff(
 			Effect.gen(function* () {
 				const bim_file = yield* ctx.upload(file, 'projects.bim_file');
-				const stored = yield* ctx.act({
-					'projects.update': [{ target: { id: projectId, revision }, set: { bim_file } }]
-				});
+				const stored = yield* ctx.update.projects([
+					{ target: { id: projectId, revision }, set: { bim_file } }
+				]);
 				// a model held for approval is taken off once it is the project's
 				return stored.kind === 'committed' ? yield* takeOff(projectId, file) : stored;
 			})

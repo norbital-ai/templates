@@ -8,7 +8,8 @@
 		DEFAULT_HIDDEN_WHEN,
 		DEFAULT_NEW_WHEN,
 		listedProducts,
-		productListRead,
+		productList,
+		productListReads,
 		productMarks
 	} from '../../lib/product-rules.js';
 	import ListState from '../../lib/ui/list-state.svelte';
@@ -16,12 +17,16 @@
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const day = ctx.clock('day');
-	const settings = ctx.query({
-		commercial_settings: { where: { code: { eq: 'default' } }, limit: 1 }
+	const settings = ctx.query.commercial_settings({
+		name: 'default',
+		where: { code: { eq: 'default' } },
+		limit: 1
 	});
-	const rules = $derived(settings.current?.commercial_settings.rows[0]);
-	const list = ctx.query(productListRead);
-	const products = $derived(list.current ? listedProducts(list.current, day.today) : null);
+	const rules = $derived(settings.current?.rows[0]);
+	const list = productListReads(ctx);
+	const answer = $derived(productList(list));
+	const failure = $derived(Object.values(list).find((read) => read.error)?.error);
+	const products = $derived(answer ? listedProducts(answer, day.today) : null);
 
 	const RULES = ['product_hidden_when', 'product_new_when'] as const;
 	const unordered = (months: number) =>
@@ -66,7 +71,7 @@
 	/** What the rules as typed would do to today's products, or why one cannot be read. */
 	const outcome = (form: FormState) => {
 		// whoever sets the rules without reading orders is told so here, and can still set them
-		if (list.error) return list.error.message;
+		if (failure) return failure.message;
 		if (!products) return ctx.t('component.reports_loading');
 		const marks = productMarks(products, {
 			hidden_when: text(form.get('product_hidden_when')),

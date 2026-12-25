@@ -72,29 +72,21 @@ export default automation({
 		)
 			return yield* ctx.refuse('errors.bim_cost_authority');
 
-		const loaded = yield* ctx.query({
-			projects: {
-				where: { id: { in: [...ids] }, bim_takeoff: { is_null: false } },
-				fields: [
-					'revision',
-					'project_name',
-					'currency',
-					'bim_file',
-					'bim_version',
-					'bim_takeoff',
-					'bim_takeoff_views',
-					'bim_compliance',
-					'bim_costing_dirty',
-					'bim_costing_error'
-				],
-				limit: ids.length
+		const loaded = yield* Effect.all(
+			{
+				projects: ctx.query.projects({
+					name: 'analysis',
+					where: { id: { in: [...ids] }, bim_takeoff: { is_null: false } },
+					limit: ids.length
+				}),
+				cost_estimates: ctx.query.cost_estimates({
+					name: 'summary',
+					where: { project_id: { in: [...ids] } },
+					limit: ids.length
+				})
 			},
-			cost_estimates: {
-				where: { project_id: { in: [...ids] } },
-				fields: ['revision', 'project_id', 'status', 'contingency_pct'],
-				limit: ids.length
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		if (asked !== null && loaded.projects.rows.length === 0)
 			return yield* ctx.refuse('errors.bim_takeoff_missing', {});
 		const work = loaded.projects.rows.filter(
@@ -103,80 +95,20 @@ export default automation({
 		if (work.length === 0) return { priced: [] };
 
 		// the catalogue, rules and settings, read once a project waits for them; unpaged, so none drops out
-		const catalogue = yield* ctx.query({
-			bim_settings: {
-				fields: [
-					'code',
-					'min_confidence',
-					'duplicate_center_tol_m',
-					'shape_tolerance_pct',
-					'size_band_step_mm',
-					'connection_gap_tol_m',
-					'variance_flag_pct',
-					'auto_reclassify_generic',
-					'auto_split_multi_storey',
-					'auto_deduplicate',
-					'exclude_ifc_classes',
-					'size_bands_mm',
-					'material_densities',
-					'service_aliases',
-					'extra_property_keys',
-					'max_visual_archetypes',
-					'max_proposals',
-					'max_candidates'
-				],
-				limit: 10
+		const catalogue = yield* Effect.all(
+			{
+				bim_settings: ctx.query.bim_settings({ name: 'analysis', limit: 10 }),
+				sop_rules: ctx.query.sop_rules({
+					name: 'default',
+					where: { active: { eq: true } }
+				}),
+				item_matrix: ctx.query.item_matrix({
+					name: 'analysis',
+					where: { active: { eq: true }, category: { eq: 'bim_asset' } }
+				})
 			},
-			sop_rules: {
-				where: { active: { eq: true } },
-				fields: [
-					'code',
-					'name',
-					'authority',
-					'severity',
-					'scope',
-					'metric',
-					'operator',
-					'threshold_num',
-					'threshold_text',
-					'ifc_classes',
-					'name_contains',
-					'service_filter',
-					'clause_ref',
-					'remediation',
-					'active'
-				]
-			},
-			item_matrix: {
-				where: { active: { eq: true }, category: { eq: 'bim_asset' } },
-				fields: [
-					'code',
-					'name',
-					'category',
-					'discipline',
-					'trade_specialty',
-					'ifc_classes',
-					'match_keywords',
-					'system_services',
-					'min_size_mm',
-					'max_size_mm',
-					'insulated',
-					'topology_mode',
-					'unit',
-					'quantity_basis',
-					'currency',
-					'unit_rate',
-					'waste_factor_pct',
-					'carbon_factor',
-					'derived_from',
-					'ratio',
-					'stands_in_for',
-					'validity',
-					'active',
-					'notes'
-				]
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 
 		const config = resolveBimConfig(
 			catalogue.bim_settings.rows.find((r) => r.code === 'default') ??
@@ -201,19 +133,17 @@ export default automation({
 
 		// Says why Step 1 stopped, on the project as it is now (the failure may be a write that lost a race).
 		const recordFailure = (id: Id<'projects'>, reason: string) =>
-			ctx.query({ projects: { where: { id: { eq: id } }, fields: ['revision'], limit: 1 } }).pipe(
-				Effect.flatMap(({ projects }) => {
+			ctx.query.projects({ name: 'row', where: { id: { eq: id } }, limit: 1 }).pipe(
+				Effect.flatMap((projects) => {
 					const [row] = projects.rows;
 					if (!row) return Effect.void;
-					return ctx
-						.act({
-							'projects.update': [
-								{
-									target: { id, revision: row.revision },
-									set: { bim_costing_dirty: false, bim_costing_error: cap(reason, 500) }
-								}
-							]
-						})
+					return ctx.update
+						.projects([
+							{
+								target: { id, revision: row.revision },
+								set: { bim_costing_dirty: false, bim_costing_error: cap(reason, 500) }
+							}
+						])
 						.pipe(
 							Effect.flatMap((outcome) =>
 								outcome.kind === 'committed'
@@ -482,10 +412,9 @@ export default automation({
 						text: 'Saving proposed cleaned BIM, Item Matrix proposals & compliance lints',
 						ratio: 0.95
 					});
-					const prepared = yield* ctx.act(
-						{ 'projects.update': [projectWrite] },
-						{ key: `bim-prepare:${project.id}:${takeoff.id}:r${project.revision}` }
-					);
+					const prepared = yield* ctx.update.projects([projectWrite], {
+						key: `bim-prepare:${project.id}:${takeoff.id}:r${project.revision}`
+					});
 					if (prepared.kind !== 'committed') {
 						yield* recordFailure(
 							project.id,
@@ -509,11 +438,11 @@ export default automation({
 					...line,
 					...(line.sample_express_ids ? { sample_express_ids: [...line.sample_express_ids] } : {})
 				}));
-				const committed = yield* ctx.act(
-					estimate
-						? {
-								'projects.update': [projectWrite],
-								'cost_estimates.update': [
+				const committed = yield* ctx.transaction(
+					[
+						ctx.update.projects([projectWrite]),
+						estimate
+							? ctx.update.cost_estimates([
 									{
 										target: { id: estimate.id, revision: estimate.revision },
 										set: {
@@ -524,11 +453,8 @@ export default automation({
 											analyzed_at: ctx.now
 										}
 									}
-								]
-							}
-						: {
-								'projects.update': [projectWrite],
-								'cost_estimates.create': [
+								])
+							: ctx.create.cost_estimates([
 									{
 										project_id: project.id,
 										title: `${project.project_name}${version} — BIM Cost Estimate`,
@@ -538,8 +464,8 @@ export default automation({
 										contingency_pct: String(input.contingency_pct ?? 5),
 										analyzed_at: ctx.now
 									}
-								]
-							},
+								])
+					],
 					{ key: `bim-estimate:${project.id}:${takeoff.id}:r${project.revision}` }
 				);
 				if (committed.kind !== 'committed') {

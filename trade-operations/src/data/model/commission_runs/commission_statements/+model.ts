@@ -23,12 +23,13 @@ export default model('commission_statements', {
 		// invoice lines left out until they can be worked out; the run after that pays them
 		unresolved: { kind: 'int', min: 0, default: 0 }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			owner: { fields: ['name'] },
 			run: { fields: ['number', 'kind', 'period', 'status'] }
-		}
+		},
+		row: { fields: 'all' }
 	},
 	constraints: {
 		one_statement_a_run: { unique: ['run', 'owner', 'currency'] },

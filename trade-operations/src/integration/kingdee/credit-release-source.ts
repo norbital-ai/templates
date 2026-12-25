@@ -258,23 +258,13 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 			'The credit account changed. Review the retained credit releases before resetting.'
 		);
 
-	const openReleases = ctx.query({
-		credit_releases: {
-			where: { source: { eq: instance }, source_status: { eq: 'blocked' } },
-			fields: [
-				'external_code',
-				'delivery_fid',
-				'approval_status',
-				'approved_content_hash',
-				'raise_from',
-				'raise_to'
-			],
-			limit: 5000
-		}
+	const openReleases = ctx.query.credit_releases({
+		name: 'row',
+		where: { source: { eq: instance }, source_status: { eq: 'blocked' } },
+		limit: 5000
 	});
 	const watched =
-		prior?.watched ??
-		(yield* openReleases).credit_releases.rows.map(({ delivery_fid }) => delivery_fid);
+		prior?.watched ?? (yield* openReleases).rows.map(({ delivery_fid }) => delivery_fid);
 	const before = prior?.policy === policy ? prior.fingerprint : '';
 	const [row] = yield* query(ctx, {
 		op: 'call',
@@ -310,7 +300,7 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 		(configuration) => kingdeeCreditAccount(configuration) === account,
 		'Enable account-wide credit on one ledger per account set'
 	);
-	const { credit_releases: releases } = yield* openReleases;
+	const releases = yield* openReleases;
 
 	const issues: string[] = [];
 	if (now.unaudited.length > DELIVERIES)
@@ -409,48 +399,42 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 		(yield* chunked(
 			blocked.map(({ customer_id }) => customer_id),
 			(codes) =>
-				ctx.query({
-					parties: {
-						where: {
-							source: { eq: instance },
-							kind: { ne: 'supplier' },
-							external_code: { in: codes }
-						},
-						fields: ['external_code'],
-						limit: codes.length
-					}
+				ctx.query.parties({
+					name: 'default',
+					where: {
+						source: { eq: instance },
+						kind: { ne: 'supplier' },
+						external_code: { in: codes }
+					},
+					limit: codes.length
 				})
-		)).flatMap(({ parties: { rows } }) => rows.map((party) => [party.external_code, party.id]))
+		)).flatMap(({ rows }) => rows.map((party) => [party.external_code, party.id]))
 	);
 	const documents = new Map(
 		(yield* chunked(
 			blocked.map(({ fid }) => `delivery:${fid}`),
 			(erpIds) =>
-				ctx.query({
-					transactions: {
-						where: { source: { eq: instance }, erp_id: { in: erpIds } },
-						fields: ['erp_id', 'order'],
-						limit: erpIds.length
-					}
+				ctx.query.transactions({
+					name: 'row',
+					where: { source: { eq: instance }, erp_id: { in: erpIds } },
+					limit: erpIds.length
 				})
-		)).flatMap(({ transactions: { rows } }) => rows.map((one) => [one.erp_id, one]))
+		)).flatMap(({ rows }) => rows.map((one) => [one.erp_id, one]))
 	);
 	const orders = new Map(
 		(yield* chunked(
 			blocked.flatMap(({ order_fid }) => order_fid ?? []),
 			(fids) =>
-				ctx.query({
-					orders: {
-						where: {
-							ledger: { eq: instance },
-							direction: { eq: 'sales' },
-							kingdee_fid: { in: fids }
-						},
-						fields: ['kingdee_fid'],
-						limit: fids.length
-					}
+				ctx.query.orders({
+					name: 'row',
+					where: {
+						ledger: { eq: instance },
+						direction: { eq: 'sales' },
+						kingdee_fid: { in: fids }
+					},
+					limit: fids.length
 				})
-		)).flatMap(({ orders: { rows } }) =>
+		)).flatMap(({ rows }) =>
 			rows.flatMap((one): (readonly [string, Id<'orders'>])[] =>
 				one.kingdee_fid ? [[one.kingdee_fid, one.id]] : []
 			)
@@ -459,15 +443,11 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 	// a previously closed DO blocked again starts a new cycle row; applied rows remain permanently locked
 	const openingFids = blocked.filter(({ fid }) => !open.has(fid)).map(({ fid }) => fid);
 	const priorCodes = new Map<string, Set<string>>();
-	for (const {
-		credit_releases: { rows }
-	} of yield* chunked(openingFids, (fids) =>
-		ctx.query({
-			credit_releases: {
-				where: { source: { eq: instance }, delivery_fid: { in: fids } },
-				fields: ['delivery_fid', 'external_code'],
-				limit: 5000
-			}
+	for (const { rows } of yield* chunked(openingFids, (fids) =>
+		ctx.query.credit_releases({
+			name: 'row',
+			where: { source: { eq: instance }, delivery_fid: { in: fids } },
+			limit: 5000
 		})
 	)) {
 		for (const { delivery_fid, external_code } of rows) {

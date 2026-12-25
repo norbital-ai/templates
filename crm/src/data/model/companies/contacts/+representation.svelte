@@ -41,20 +41,18 @@
 	const act = use_act(ctx);
 	const removeVoice = (contact: Pick<NonNullable<typeof record>, 'id' | 'revision'>) =>
 		act.run(
-			ctx.act({
-				'contacts.update': [
-					{
-						target: { id: contact.id, revision: contact.revision },
-						set: {
-							voice_embedding: null,
-							voice_consent_at: null,
-							voice_enrolled_at: null,
-							voice_last_match_at: null,
-							voice_samples: 0
-						}
+			ctx.update.contacts([
+				{
+					target: { id: contact.id, revision: contact.revision },
+					set: {
+						voice_embedding: null,
+						voice_consent_at: null,
+						voice_enrolled_at: null,
+						voice_last_match_at: null,
+						voice_samples: 0
 					}
-				]
-			})
+				}
+			])
 		);
 </script>
 

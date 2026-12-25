@@ -22,12 +22,16 @@ export default model('project_documents', {
 		company: { kind: 'ref', to: 'companies', inverse: 'project_documents', optional: true },
 		project_id: { kind: 'ref', to: 'projects', inverse: 'documents', optional: true }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			company: { fields: ['name'] },
 			project_id: { fields: ['name'] }
-		}
+		},
+		// what a job's scope and a customer's profile are extracted from
+		evidence: { fields: ['title', 'markdown_body', 'attachment', 'company', 'project_id'] },
+		// a document by its title and link, without its text
+		card: { fields: ['title', 'company', 'project_id', 'google_doc', 'meeting_notes'] }
 	},
 	create: {
 		fields: 'all',

@@ -2,14 +2,15 @@ import { BigDecimal, Effect, Result } from 'effect';
 import {
 	handle_key,
 	new_id,
-	type ActInput,
 	type AutomationCtx,
 	type CreateInput,
 	type FileRef,
 	type Id,
 	type Instant,
+	type QueryRow,
 	type Row,
-	type Where
+	type Where,
+	type WriteInput
 } from '@norbital-ai/fuselage';
 import { cap, PROMPT_MAX } from '../../../lib/ai.js';
 import { formatTrimmed, moneyStr, toDecimal } from '../../../lib/commercial/decimal.js';
@@ -20,12 +21,21 @@ import {
 } from '../../../lib/conversations.js';
 import { readClassifier } from '../../../lib/classifier.js';
 import { instantToLocalDate, parseIsoDate } from '../../../lib/dates.js';
-import { skipRacedWrite } from '../../../lib/message-import.js';
+import { MESSAGE_PARTS, skipRacedWrite } from '../../../lib/message-import.js';
 import { TRADE_SPECIALTIES, type TradeSpecialty } from '../../../lib/trades.js';
 
 type Ctx = Pick<
 	AutomationCtx,
-	'act' | 'ai' | 'convert' | 'now' | 'query' | 'schedule' | 'today' | 'tz'
+	| 'ai'
+	| 'convert'
+	| 'create'
+	| 'now'
+	| 'query'
+	| 'schedule'
+	| 'today'
+	| 'transaction'
+	| 'tz'
+	| 'update'
 >;
 
 /** `projects`: the most System 1 chooses among; past it, only the projects a message or its partner names. */
@@ -177,31 +187,8 @@ function evidentProject<P extends ProjectRef>(
 	return active.length === 1 ? active[0] : undefined;
 }
 
-const FIELDS = [
-	'revision',
-	'subject',
-	'detail',
-	'attachments',
-	'recording',
-	'transcription',
-	'transport',
-	'handle',
-	'sender_name',
-	'source_key',
-	'source_seq',
-	'source_user',
-	'source_message',
-	'occurred_at',
-	'project_id',
-	'contact_id',
-	'classification',
-	'extraction_status'
-] as const;
-
-type LoadedItem = Pick<Row<'project_messages'>, 'id' | (typeof FIELDS)[number]>;
-
 type PendingExtraction = {
-	readonly item: LoadedItem;
+	readonly item: QueryRow<'project_messages', 'intake'>;
 	readonly revision: number;
 	readonly detail: string;
 	readonly projectId: Id<'projects'>;
@@ -220,31 +207,32 @@ export const fileMessages = Effect.fnUntraced(function* (
 	ctx: Ctx
 ) {
 	if (ids.length === 0) return;
-	const items = (yield* ctx.query({
-		project_messages: {
-			where: { id: { in: [...ids] } },
-			fields: FIELDS,
-			order_by: { occurred_at: 'asc' },
-			limit: ids.length
-		}
-	})).project_messages.rows;
+	const items = (yield* ctx.query.project_messages({
+		name: 'intake',
+		where: { id: { in: [...ids] } },
+		order_by: { occurred_at: 'asc' },
+		limit: ids.length
+	})).rows;
 	if (items.length === 0) return;
 
 	const sourceIds = items.flatMap((m) => (m.source_message == null ? [] : [m.source_message]));
-	const first = yield* ctx.query({
-		sys_message: {
-			where: { id: { in: sourceIds } },
-			fields: ['conversation', 'integration', 'seq'],
-			limit: Math.max(1, sourceIds.length)
+	const first = yield* Effect.all(
+		{
+			sys_message: ctx.query.sys_message({
+				name: 'default',
+				where: { id: { in: sourceIds } },
+				limit: Math.max(1, sourceIds.length),
+				omit: ['text', 'email', ...MESSAGE_PARTS]
+			}),
+			// every live project, unpaged: routing matches each one
+			projects: ctx.query.projects({
+				name: 'directory',
+				where: { status: { in: ['tendering', 'active', 'on_hold', 'defects_liability'] } },
+				order_by: { project_name: 'asc' }
+			})
 		},
-		// every live project, unpaged: routing matches each one
-		projects: {
-			where: { status: { in: ['tendering', 'active', 'on_hold', 'defects_liability'] } },
-			fields: ['project_name', 'project_number', 'status', 'currency', 'zones'],
-			client_id: { fields: ['company_name', 'full_name'] },
-			order_by: { project_name: 'asc' }
-		}
-	});
+		{ concurrency: 'unbounded' }
+	);
 	const sourceById = new Map(first.sys_message.rows.map((m) => [m.id, m]));
 	const integrationIds = [
 		...new Set(
@@ -269,31 +257,21 @@ export const fileMessages = Effect.fnUntraced(function* (
 	// the page, split only the incomplete windows. Never borrow another thread's rows.
 	type Source = (typeof windowed)[number];
 	const readWindows = (batch: readonly Source[]) =>
-		ctx.query({
-			sys_message: {
-				where: {
-					or: batch.map(({ conversation, seq }) => ({
-						conversation: { eq: conversation },
-						seq: { lt: seq }
-					})),
-					deleted_at: { is_null: true }
-				},
-				fields: [
-					'conversation',
-					'seq',
-					'direction',
-					'sender',
-					'sender_name',
-					'text',
-					'source_at',
-					'created_at'
-				],
-				order_by: { seq: 'desc' },
-				limit: LIMITS.window * batch.length
-			}
+		ctx.query.sys_message({
+			name: 'default',
+			where: {
+				or: batch.map(({ conversation, seq }) => ({
+					conversation: { eq: conversation },
+					seq: { lt: seq }
+				})),
+				deleted_at: { is_null: true }
+			},
+			order_by: { seq: 'desc' },
+			limit: LIMITS.window * batch.length,
+			omit: ['email', ...MESSAGE_PARTS]
 		});
 	const priorMessages = Effect.gen(function* () {
-		type Message = Effect.Success<ReturnType<typeof readWindows>>['sys_message']['rows'][number];
+		type Message = Effect.Success<ReturnType<typeof readWindows>>['rows'][number];
 		const found = new Map<Source['id'], Message[]>();
 		const batches: Source[][] = [];
 		for (let start = 0; start < windowed.length; start += ITEMS_MAX)
@@ -301,7 +279,7 @@ export const fileMessages = Effect.fnUntraced(function* (
 		while (batches.length > 0) {
 			const batch = batches.pop();
 			if (!batch) break;
-			const { sys_message: page } = yield* readWindows(batch);
+			const page = yield* readWindows(batch);
 			const threads = new Map<Message['conversation'], Message[]>();
 			for (const message of page.rows) {
 				const existing = threads.get(message.conversation);
@@ -326,26 +304,38 @@ export const fileMessages = Effect.fnUntraced(function* (
 	const [accounts, groups, windows] = yield* Effect.all([
 		integrationIds.length === 0
 			? Effect.succeed([])
-			: ctx
-					.query({
-						sys_integration: {
-							where: { id: { in: integrationIds } },
-							fields: ['classifier'],
-							limit: integrationIds.length
-						}
+			: ctx.query
+					.sys_integration({
+						name: 'default',
+						where: { id: { in: integrationIds } },
+						limit: integrationIds.length,
+						// a connection's health moves by itself, and nothing here depends on its settings
+						omit: ['name', 'active', 'configuration', 'import_start', 'listen', 'status']
 					})
-					.pipe(Effect.map((r) => r.sys_integration.rows)),
+					.pipe(Effect.map((r) => r.rows)),
 		convIds.length === 0
 			? Effect.succeed([])
-			: ctx
-					.query({
-						sys_conversation: {
-							where: { id: { in: convIds } },
-							fields: ['kind', 'participants'],
-							limit: convIds.length
-						}
+			: ctx.query
+					.sys_conversation({
+						name: 'default',
+						where: { id: { in: convIds } },
+						limit: convIds.length,
+						// what a reply in the thread moves while messages are filed
+						omit: [
+							'title',
+							'envoy',
+							'inputs',
+							'outputs',
+							'status',
+							'lease_until',
+							'lease_turn',
+							'archived_at',
+							'model',
+							'plan',
+							'updated_at'
+						]
 					})
-					.pipe(Effect.map((r) => r.sys_conversation.rows)),
+					.pipe(Effect.map((r) => r.rows)),
 		priorMessages
 	]);
 	const classifierByIntegration = new Map(
@@ -374,34 +364,23 @@ export const fileMessages = Effect.fnUntraced(function* (
 	const contacts =
 		keys.length === 0
 			? []
-			: (yield* ctx.query({
-					contacts: {
-						where: { or: [{ email_key: { in: keys } }, { phone_key: { in: keys } }] },
-						fields: [
-							'full_name',
-							'company_name',
-							'role',
-							'trade_specialty',
-							'email_key',
-							'phone_key'
-						],
-						limit: LIMITS.contacts
-					}
-				})).contacts.rows;
+			: (yield* ctx.query.contacts({
+					name: 'handles',
+					where: { or: [{ email_key: { in: keys } }, { phone_key: { in: keys } }] },
+					limit: LIMITS.contacts
+				})).rows;
 	const projects = first.projects.rows;
 	const contactIds = contacts.map((c) => c.id);
 	const partnerContracts =
 		contactIds.length === 0
 			? []
-			: (yield* ctx.query({
-					contracts: {
-						where: {
-							contact_id: { in: contactIds },
-							status: { in: ['draft', 'under_review', 'active'] }
-						},
-						fields: ['project_id', 'contact_id']
+			: (yield* ctx.query.contracts({
+					name: 'parties',
+					where: {
+						contact_id: { in: contactIds },
+						status: { in: ['draft', 'under_review', 'active'] }
 					}
-				})).contracts.rows;
+				})).rows;
 	// A partner's projects: those they hold a live contract on, or engaged us on as client.
 	const partnerProjects = (contactId: Id<'contacts'>): ReadonlySet<Id<'projects'>> =>
 		new Set([
@@ -414,7 +393,7 @@ export const fileMessages = Effect.fnUntraced(function* (
 	};
 	let aiUnavailable: string | null = null;
 	const readyForExtraction: PendingExtraction[] = [];
-	const routingWrites: ActInput<'project_messages.update'>[number][] = [];
+	const routingWrites: WriteInput<'project_messages.update'>[number][] = [];
 
 	// Phase 1: transcribe voice notes + classify via 30-msg windowed System 1 (honoring sys_integration.classifier)
 	for (const item of items) {
@@ -624,12 +603,9 @@ export const fileMessages = Effect.fnUntraced(function* (
 	// one routing write for the wave: its effect schedules the one run that files them all
 	if (routingWrites.length > 0) {
 		const wave = yield* skipRacedWrite(
-			ctx.act(
-				{ 'project_messages.update': routingWrites },
-				{
-					key: `route-msg:${routingWrites.map((w) => `${w.target.id}:${w.target.revision}`).join(',')}`
-				}
-			)
+			ctx.update.project_messages(routingWrites, {
+				key: `route-msg:${routingWrites.map((w) => `${w.target.id}:${w.target.revision}`).join(',')}`
+			})
 		);
 		// a message edited meanwhile: route the wave again from what is stored now
 		if (wave === null)
@@ -696,31 +672,25 @@ export const fileMessages = Effect.fnUntraced(function* (
 
 	// the fallback's material: the open tasks and live contracts of the projects it files into, unpaged
 	const filedProjects = [...new Set(fallbackQueue.map((entry) => entry.projectId))];
-	const context = yield* ctx.query({
-		contracts: {
-			where: {
-				project_id: { in: filedProjects },
-				status: { in: ['draft', 'under_review', 'active'] }
-			},
-			fields: ['project_id', 'contract_number', 'title', 'direction', 'trade_specialty']
+	const context = yield* Effect.all(
+		{
+			contracts: ctx.query.contracts({
+				name: 'filing',
+				where: {
+					project_id: { in: filedProjects },
+					status: { in: ['draft', 'under_review', 'active'] }
+				}
+			}),
+			tasks: ctx.query.tasks({
+				name: 'filing',
+				where: {
+					project_id: { in: filedProjects },
+					status: { in: ['todo', 'in_progress', 'blocked'] }
+				}
+			})
 		},
-		tasks: {
-			where: {
-				project_id: { in: filedProjects },
-				status: { in: ['todo', 'in_progress', 'blocked'] }
-			},
-			fields: [
-				'revision',
-				'project_id',
-				'task_code',
-				'title',
-				'progress_pct',
-				'status',
-				'schedule_range',
-				'attachments'
-			]
-		}
-	});
+		{ concurrency: 'unbounded' }
+	);
 	const taskRevision = new Map(context.tasks.rows.map((t) => [t.id, t.revision]));
 	/** What each task holds filed, as this batch leaves it: a later message files beside an earlier one. */
 	const taskFiles = new Map<string, readonly FileRef[]>(
@@ -732,19 +702,11 @@ export const fileMessages = Effect.fnUntraced(function* (
 		const { item, revision, detail, projectId, contactId } = entry;
 		const project = projects.find((p) => p.id === projectId);
 		if (project === undefined) continue;
-		const writes: {
-			'tasks.create': (CreateInput<'tasks'> & { id?: Id<'tasks'> })[];
-			'tasks.update': ActInput<'tasks.update'>[number][];
-			'activities.create': CreateInput<'activities'>[];
-			'contracts.create': CreateInput<'contracts'>[];
-			'commercial_documents.create': CreateInput<'commercial_documents'>[];
-		} = {
-			'tasks.create': [],
-			'tasks.update': [],
-			'activities.create': [],
-			'contracts.create': [],
-			'commercial_documents.create': []
-		};
+		const newTasks: WriteInput<'tasks.create'>[number][] = [];
+		const taskUpdates: WriteInput<'tasks.update'>[number][] = [];
+		const activities: CreateInput<'activities'>[] = [];
+		let variations: CreateInput<'contracts'>[] = [];
+		let documents: CreateInput<'commercial_documents'>[] = [];
 		let extracted: ExtractionPatch;
 		const tasks = context.tasks.rows.filter((t) => t.project_id === project.id);
 		const contracts = context.contracts.rows.filter((c) => c.project_id === project.id);
@@ -825,7 +787,7 @@ export const fileMessages = Effect.fnUntraced(function* (
 				description: string | null,
 				files: boolean
 			) => {
-				writes['activities.create'].push({
+				activities.push({
 					about,
 					project_id: project.id,
 					title,
@@ -857,7 +819,7 @@ export const fileMessages = Effect.fnUntraced(function* (
 					taskFiles.set(matched.id, filed);
 					const zone = resolveZone(u.zone);
 					const range = matched.schedule_range;
-					writes['tasks.update'].push({
+					taskUpdates.push({
 						target: {
 							id: matched.id,
 							revision: taskRevision.get(matched.id) ?? matched.revision
@@ -879,7 +841,7 @@ export const fileMessages = Effect.fnUntraced(function* (
 					logActivity({ model: 'tasks', id: matched.id }, actTitle, actDesc, files);
 				} else if (matched === undefined) {
 					const task = new_id('tasks');
-					writes['tasks.create'].push({
+					newTasks.push({
 						id: task,
 						project_id: project.id,
 						task_code: u.task_code?.trim() || newCode(),
@@ -919,7 +881,7 @@ export const fileMessages = Effect.fnUntraced(function* (
 					a.file_attachments !== false && allFiles.length > 0
 				);
 			}
-			writes['contracts.create'] = out.variation_orders.map((v) => ({
+			variations = out.variation_orders.map((v) => ({
 				project_id: project.id,
 				title: v.title,
 				direction: v.direction,
@@ -934,7 +896,7 @@ export const fileMessages = Effect.fnUntraced(function* (
 				...(allFiles.length > 0 ? { attachments: [...allFiles] } : {}),
 				source_message_id: item.id
 			}));
-			writes['commercial_documents.create'] = out.commercial_documents.map((d) => {
+			documents = out.commercial_documents.map((d) => {
 				const issueDate = parseIsoDate(d.issue_date);
 				const deliveryDate = parseIsoDate(d.delivery_date);
 				const dueDate = parseIsoDate(d.due_date);
@@ -956,19 +918,13 @@ export const fileMessages = Effect.fnUntraced(function* (
 				};
 			});
 			const parts = [
-				writes['tasks.update'].length > 0
-					? `${writes['tasks.update'].length} task update(s)`
+				taskUpdates.length > 0 ? `${taskUpdates.length} task update(s)` : null,
+				newTasks.length > 0 ? `${newTasks.length} new task(s)` : null,
+				activities.length > 0
+					? `${activities.length} activit${activities.length === 1 ? 'y' : 'ies'}`
 					: null,
-				writes['tasks.create'].length > 0 ? `${writes['tasks.create'].length} new task(s)` : null,
-				writes['activities.create'].length > 0
-					? `${writes['activities.create'].length} activit${writes['activities.create'].length === 1 ? 'y' : 'ies'}`
-					: null,
-				writes['contracts.create'].length > 0
-					? `${writes['contracts.create'].length} draft variation(s)`
-					: null,
-				writes['commercial_documents.create'].length > 0
-					? `${writes['commercial_documents.create'].length} commercial doc(s)`
-					: null
+				variations.length > 0 ? `${variations.length} draft variation(s)` : null,
+				documents.length > 0 ? `${documents.length} commercial doc(s)` : null
 			].filter(Boolean);
 			extracted = {
 				extraction_status: parts.length > 0 ? 'extracted' : 'none',
@@ -982,46 +938,47 @@ export const fileMessages = Effect.fnUntraced(function* (
 
 		const target = { id: item.id, revision };
 		const committed = yield* ctx
-			.act(
-				{ ...writes, 'project_messages.update': [{ target, set: extracted }] },
+			.transaction(
+				[
+					...(newTasks.length > 0 ? [ctx.create.tasks(newTasks)] : []),
+					...(taskUpdates.length > 0 ? [ctx.update.tasks(taskUpdates)] : []),
+					...(activities.length > 0 ? [ctx.create.activities(activities)] : []),
+					...(variations.length > 0 ? [ctx.create.contracts(variations)] : []),
+					...(documents.length > 0 ? [ctx.create.commercial_documents(documents)] : []),
+					ctx.update.project_messages([{ target, set: extracted }])
+				],
 				{ key: `file-msg:${item.id}:${revision}` }
 			)
 			.pipe(
 				Effect.catchTag('ActRefused', (refused) =>
-					ctx.act({
-						'project_messages.update': [
-							{
-								target,
-								set: {
-									extraction_status: 'failed' as const,
-									extraction_summary: `Not filed: ${refused.message}`
-								}
+					ctx.update.project_messages([
+						{
+							target,
+							set: {
+								extraction_status: 'failed' as const,
+								extraction_summary: `Not filed: ${refused.message}`
 							}
-						]
-					})
+						}
+					])
 				),
 				Effect.catchTag('ActConflict', () =>
 					Effect.gen(function* () {
 						yield* Effect.logWarning(`ActConflict while filing project_message ${item.id}`);
-						const latest = (yield* ctx.query({
-							project_messages: {
-								where: { id: { eq: item.id } },
-								fields: ['revision'],
-								limit: 1
-							}
-						})).project_messages.rows[0];
+						const latest = (yield* ctx.query.project_messages({
+							name: 'filing',
+							where: { id: { eq: item.id } },
+							limit: 1
+						})).rows[0];
 						if (latest === undefined) return null;
-						return yield* ctx.act({
-							'project_messages.update': [
-								{
-									target: { id: item.id, revision: latest.revision },
-									set: {
-										extraction_status: 'failed' as const,
-										extraction_summary: 'Not filed: concurrent edit conflict.'
-									}
+						return yield* ctx.update.project_messages([
+							{
+								target: { id: item.id, revision: latest.revision },
+								set: {
+									extraction_status: 'failed' as const,
+									extraction_summary: 'Not filed: concurrent edit conflict.'
 								}
-							]
-						});
+							}
+						]);
 					}).pipe(
 						Effect.tapCause((cause) =>
 							Effect.logWarning(`Failed to record conflict on project_message ${item.id}`, cause)
@@ -1039,35 +996,33 @@ export const fileMessages = Effect.fnUntraced(function* (
 /** Fails the extractions among `ids` still pending, which stopped before they ended: their messages then need attention. */
 export const failStalled = Effect.fnUntraced(function* (
 	ids: readonly Id<'project_messages'>[],
-	ctx: Pick<Ctx, 'query' | 'act'>
+	ctx: Pick<Ctx, 'query' | 'update'>
 ) {
-	const { project_messages: stalled } = yield* ctx.query({
-		project_messages: {
-			where: {
-				id: { in: [...ids] },
-				classification: { eq: 'useful' },
-				extraction_status: { eq: 'pending' }
-			},
-			fields: ['revision'],
-			limit: Math.max(1, ids.length)
-		}
+	const stalled = yield* ctx.query.project_messages({
+		name: 'filing',
+		where: {
+			id: { in: [...ids] },
+			classification: { eq: 'useful' },
+			extraction_status: { eq: 'pending' }
+		},
+		limit: Math.max(1, ids.length)
 	});
 	if (stalled.rows.length === 0) return;
-	yield* ctx.act({
-		'project_messages.update': stalled.rows.map((target) => ({
-			target,
+	yield* ctx.update.project_messages(
+		stalled.rows.map((row) => ({
+			target: { id: row.id, revision: row.revision },
 			set: {
 				extraction_status: 'failed' as const,
 				extraction_summary: 'Extraction stopped before it finished.'
 			}
 		}))
-	});
+	);
 });
 
 /** The messages whose handle holds one of these contacts' addresses or numbers; `null` when they hold none. */
 export function handlesOf(
 	contacts: readonly { readonly email: string | null; readonly phone: string | null }[]
-): Where<'project_messages'> | null {
+): Where<'project_messages', 'filing'> | null {
 	const keys = [
 		...new Set(
 			contacts.flatMap((c) =>
@@ -1092,29 +1047,27 @@ export function handlesOf(
  * contact or a connection's classifier changes. Their update effect files them.
  */
 export const requeueMessages = Effect.fnUntraced(function* (
-	where: Where<'project_messages'>,
-	ctx: Pick<Ctx, 'query' | 'act'>
+	where: Where<'project_messages', 'filing'>,
+	ctx: Pick<Ctx, 'query' | 'update'>
 ) {
-	const rows = (yield* ctx.query({
-		project_messages: {
-			where: {
-				...where,
-				classification: { in: ['review', 'ignored'] },
-				classified_by: { ne: 'manual' }
-			},
-			fields: ['revision'],
-			order_by: { occurred_at: 'desc' },
-			limit: LIMITS.requeue
-		}
-	})).project_messages.rows;
+	const rows = (yield* ctx.query.project_messages({
+		name: 'filing',
+		where: {
+			...where,
+			classification: { in: ['review', 'ignored'] },
+			classified_by: { ne: 'manual' }
+		},
+		order_by: { occurred_at: 'desc' },
+		limit: LIMITS.requeue
+	})).rows;
 	if (rows.length === 0) return;
 	yield* skipRacedWrite(
-		ctx.act({
-			'project_messages.update': rows.map((row) => ({
+		ctx.update.project_messages(
+			rows.map((row) => ({
 				target: { id: row.id, revision: row.revision },
 				set: { classification: 'pending' as const, reason: 'Queued for reclassification.' }
 			}))
-		})
+		)
 	).pipe(
 		Effect.catchTag('ActRefused', (refused) =>
 			Effect.logWarning('requeueMessages refused; skipping message requeue', {

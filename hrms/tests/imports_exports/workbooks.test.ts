@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { it } from '@effect/vitest';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
-import { EMPLOYMENT, ENTITY, pack, storedQuery, uuid, withSister, workspace } from '../kit.ts';
+import { EMPLOYMENT, ENTITY, pack, uuid, withSister, workspace } from '../kit.ts';
 import { exported, imported, type Sheet } from './sheets.ts';
 
 const company = { entity_id: ENTITY };
@@ -70,9 +70,7 @@ it.layer(
 				good
 			]);
 			assert.equal(first.applied, true);
-			const { claim_catalog_entry: stored } = yield* storedQuery(t, {
-				claim_catalog_entry: { limit: 10 }
-			});
+			const stored = yield* t.stored_query.claim_catalog_entry({ name: 'row', limit: 10 });
 			assert.deepEqual(
 				stored.rows.map((row) => [
 					row.employment_id,
@@ -105,8 +103,7 @@ it.layer(
 			// one bad row refuses the file: nothing of it was written, and a sheet of no rows writes nothing
 			assert.equal((yield* claims(t, [CLAIM])).applied, true);
 			assert.equal(
-				(yield* storedQuery(t, { claim_catalog_entry: { limit: 10 } })).claim_catalog_entry.rows
-					.length,
+				(yield* t.stored_query.claim_catalog_entry({ name: 'row', limit: 10 })).rows.length,
 				1
 			);
 			// Export writes the company's claims as the sheet reads them back
@@ -130,9 +127,7 @@ it.layer(
 			yield* adhoc(t, [header, ['W1', 'BONUS', 'March', '2026-03-02', 75]]);
 			// the same amount for something else is another entry
 			yield* adhoc(t, [header, ['W1', 'BONUS', 'Referral', '2026-03-02', 75]]);
-			const { adhoc_catalog_entry: stored } = yield* storedQuery(t, {
-				adhoc_catalog_entry: { limit: 10 }
-			});
+			const stored = yield* t.stored_query.adhoc_catalog_entry({ name: 'row', limit: 10 });
 			assert.deepEqual(stored.rows.map((row) => [row.description, row.quantity, row.unit]).sort(), [
 				['March', '75', 'MONEY'],
 				['Referral', '75', 'MONEY']
@@ -151,20 +146,20 @@ it.layer(
 	it.effect('leave is a range or a list of days, read into half-day slots', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			const slots = storedQuery(t, {
-				leave_catalog_entry: {
-					limit: 10,
-					leave_catalog_entry_day: { fields: ['incurred_on', 'part'], limit: 100 }
-				}
-			}).pipe(
-				Effect.map(({ leave_catalog_entry }) =>
-					leave_catalog_entry.rows
-						.map((row) =>
-							row.leave_catalog_entry_day.map((slot) => `${slot.incurred_on} ${slot.part}`).sort()
-						)
-						.sort()
-				)
-			);
+			const slots = t.stored_query
+				.leave_catalog_entry({
+					name: 'filed',
+					limit: 10
+				})
+				.pipe(
+					Effect.map((leave_catalog_entry) =>
+						leave_catalog_entry.rows
+							.map((row) =>
+								row.leave_catalog_entry_day.map((slot) => `${slot.incurred_on} ${slot.part}`).sort()
+							)
+							.sort()
+					)
+				);
 			const RANGE = ['employee_number', 'catalog_code', 'from', 'from_part', 'to', 'to_part'];
 			// from the afternoon of the 9th to the morning of the 11th
 			yield* leave(t, [RANGE, ['W1', 'NPL', '2026-03-09', 'PM', '2026-03-11', 'AM']]);
@@ -208,9 +203,7 @@ it.layer(
 			const t = yield* TestWorkspace;
 			const loan = ['W1', 'LOAN_RECOVERY_FESTIVE_ADVANCE', 1200, '2026-03-01', '2026-08-31'];
 			yield* loans(t, [LOAN, loan]);
-			const { loan_catalog_entry: held } = yield* storedQuery(t, {
-				loan_catalog_entry: { limit: 10 }
-			});
+			const held = yield* t.stored_query.loan_catalog_entry({ name: 'row', limit: 10 });
 			assert.deepEqual(
 				held.rows.map((row) => [row.quantity, row.repayment_period]),
 				[['1200', { from: '2026-03-01', to: '2026-08-31' }]]
@@ -219,8 +212,9 @@ it.layer(
 			// however the loan's code is typed
 			const paid = ['W1', 'loan recovery festive advance', 200, '2026-03-25'];
 			yield* repayments(t, [REPAYMENT, paid]);
-			const { loan_catalog_entry_repayment: instalments } = yield* storedQuery(t, {
-				loan_catalog_entry_repayment: { limit: 10 }
+			const instalments = yield* t.stored_query.loan_catalog_entry_repayment({
+				name: 'row',
+				limit: 10
 			});
 			assert.deepEqual(
 				instalments.rows.map((row) => [row.loan_id, row.employment_id, row.amount, row.paid_on]),
@@ -270,9 +264,7 @@ it.layer(
 				'{"accident_type":"INDUSTRIAL"}'
 			];
 			yield* cases(t, [CASE, accident]);
-			const { workplace_case_catalog_entry: stored } = yield* storedQuery(t, {
-				workplace_case_catalog_entry: { limit: 10 }
-			});
+			const stored = yield* t.stored_query.workplace_case_catalog_entry({ name: 'row', limit: 10 });
 			assert.deepEqual(
 				stored.rows.map((row) => [row.catalog_code, row.severity, row.inputs]),
 				[['WORKPLACE_ACCIDENT', 'MINOR_INJURY', { accident_type: 'INDUSTRIAL' }]]
@@ -315,7 +307,7 @@ it.layer(
 				['Entity', '2026-05-04', 'In lieu', 'SUBSTITUTE', '2026-05-02'],
 				['Entity', '2026-05-04', 'In lieu again', 'SUBSTITUTE', '2026-05-02']
 			]);
-			const { holiday } = yield* storedQuery(t, { holiday: { limit: 10 } });
+			const holiday = yield* t.stored_query.holiday({ name: 'row', limit: 10 });
 			assert.deepEqual(
 				holiday.rows
 					.map((row) => [row.date, row.entity_id, row.name, row.replaces, row.published_at])
@@ -373,10 +365,16 @@ it.layer(
 				applied.map((end) => [end.applied, end.refused, end.findings]),
 				applied.map(() => [true, null, []])
 			);
-			const { claim_catalog_entry, workplace_case_catalog_entry } = yield* storedQuery(t, {
-				claim_catalog_entry: { limit: 10 },
-				workplace_case_catalog_entry: { limit: 10 }
-			});
+			const { claim_catalog_entry, workplace_case_catalog_entry } = yield* Effect.all(
+				{
+					claim_catalog_entry: t.stored_query.claim_catalog_entry({ name: 'row', limit: 10 }),
+					workplace_case_catalog_entry: t.stored_query.workplace_case_catalog_entry({
+						name: 'row',
+						limit: 10
+					})
+				},
+				{ concurrency: 'unbounded' }
+			);
 			assert.equal(
 				claim_catalog_entry.rows.find((row) => row.incurred_on === '2026-03-17')?.catalog_code,
 				'MEDICAL_CLAIM'

@@ -14,17 +14,14 @@
 		? { kind: 'scoped' as const, scope: companyScope(ctx) }
 		: {
 				kind: 'own' as const,
-				entities: ctx.query({
-					entity: {
-						output: 'self_service',
-						fields: ['name', 'time_zone'],
-						order_by: { name: 'asc' },
-						limit: 50
-					}
+				entities: ctx.query.entity({
+					name: 'self_service',
+					order_by: { name: 'asc' },
+					limit: 50
 				})
 			};
 	const company = $derived(
-		board.kind === 'scoped' ? board.scope.company : (board.entities.current?.entity.rows[0] ?? null)
+		board.kind === 'scoped' ? board.scope.company : (board.entities.current?.rows[0] ?? null)
 	);
 	const clock = ctx.clock('day');
 	const opened = ctx.clock().today;

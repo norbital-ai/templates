@@ -19,10 +19,12 @@ export default model('customers', {
 	},
 	constraints: { phone: { unique: ['phone'] } },
 	indexes: { find: { text: ['name', 'phone', 'email', 'address'] } },
-	outputs: {
+	queries: {
 		default: 'all',
 		customer: { fields: { exclude: ['notes'] } },
-		provider: { fields: { exclude: ['location', 'notes'] } }
+		provider: { fields: { exclude: ['location', 'notes'] } },
+		/** Where a customer's appointments are. */
+		matching: { fields: ['phone', 'address', 'location'] }
 	},
 	create: { fields: 'all' },
 	update: { fields: 'all' },

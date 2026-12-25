@@ -224,9 +224,9 @@
 				const set = enrollmentChange(capture, stored);
 				if (set === null)
 					return yield* new EnrollmentFailed({ message: ctx.t('face.capture_incomplete') });
-				const outcome = yield* ctx.act({
-					'employee_profile.update': [{ target: { id: record.id, revision: record.revision }, set }]
-				});
+				const outcome = yield* ctx.update.employee_profile([
+					{ target: { id: record.id, revision: record.revision }, set }
+				]);
 				dispatch({
 					_tag: 'saved',
 					outcome: outcome.kind === 'pending_approval' ? 'pending_approval' : 'committed'

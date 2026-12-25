@@ -1,6 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 import { applyRegisteredEffects } from '../jurisdiction/service/registrations.js';
 import { syncSoon } from './employee_balance/service/ledger_store.js';
+import { PROFILE_FIELDS, STINT_FIELDS } from './service/person.js';
 
 /** The s.113 register particulars the template owns on the profile: name and address. */
 export const registerChanged = <
@@ -127,7 +128,7 @@ export default model('employee_profile', {
 		user_id: { unique: ['user_id'] }
 	},
 	indexes: { search: { text: ['name', 'email', 'phone'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			employment: {
@@ -138,6 +139,7 @@ export default model('employee_profile', {
 			},
 			dependants: { fields: 'all' }
 		},
+		row: { fields: 'all' },
 		// Manual lookup and approved face matching have separate read permissions.
 		kiosk: {
 			fields: ['name'],
@@ -146,6 +148,39 @@ export default model('employee_profile', {
 		faces: {
 			fields: ['name', 'face_templates'],
 			employment: { fields: ['entity_id'] }
+		},
+		// what a payroll run reads, here and in every model of `payroll_run/service/inputs.ts`
+		payroll: {
+			fields: PROFILE_FIELDS,
+			employment: { fields: STINT_FIELDS, entity_id: { fields: ['settings_code'] } }
+		},
+		// what a tax return prints of a person
+		tax: { fields: ['name', 'identity_number', 'address', 'date_of_birth', 'gender'] },
+		// what a law's rules and a payment file read, found by any stint of theirs
+		facts: {
+			fields: [...PROFILE_FIELDS, 'name', 'email', 'phone', 'user_id'],
+			employment: { fields: ['employee_id', 'entity_id'] }
+		},
+		// who a person is to the workspace: their number, name and sign-in
+		named: { fields: ['number', 'name', 'user_id'] },
+		// the day a person's facts hold from, with the family dated on it
+		household: {
+			fields: ['true_as_of'],
+			dependants: { fields: ['effective_range', 'relation', 'born_on', 'expected_on'] }
+		},
+		// a person's own yearly review: what Self-Service shows of it, and whose is still due
+		particulars: {
+			fields: [
+				'user_id',
+				'name',
+				'face_photo',
+				'face_enrollment_status',
+				'particulars_confirmed_on'
+			],
+			employment: {
+				fields: ['effective_range'],
+				entity_id: { fields: ['confidential', 'time_zone'] }
+			}
 		}
 	},
 	create: {

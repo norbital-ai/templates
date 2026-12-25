@@ -94,36 +94,32 @@ it.live(
 			const alice = yield* member(t, ['sales', 'crm'], { email: 'alice@example.test' });
 			const bob = yield* member(t, ['sales', 'crm'], { email: 'bob@example.test' });
 
-			const companyRes = yield* admin.act({ 'companies.create': [{ name: 'Acme Corp' }] });
+			const companyRes = yield* admin.create.companies([{ name: 'Acme Corp' }]);
 			const companyId = committed(companyRes).of('companies').id;
-			const projectRes = yield* admin.act({
-				'projects.create': [{ name: 'Acme Portal', company_id: companyId }]
-			});
+			const projectRes = yield* admin.create.projects([
+				{ name: 'Acme Portal', company_id: companyId }
+			]);
 			if (projectRes.kind !== 'committed') throw new Error(JSON.stringify(projectRes));
 
 			const aliceMail = yield* personalAccount(t, alice, 'personal_email');
 			const bobMail = yield* personalAccount(t, bob, 'personal_email');
 
 			// Configure Alice's mailbox with custom classifier guidance; turn Bob's mailbox auto-processing off
-			const aliceConfigured = yield* (yield* t.as(alice)).act({
-				'sys_integration.update': [
-					{
-						target: yield* t.target('sys_integration', aliceMail),
-						set: {
-							classifier: { enabled: true, guidance: 'Prioritize deployment questions.' }
-						}
+			const aliceConfigured = yield* (yield* t.as(alice)).update.sys_integration([
+				{
+					target: yield* t.target('sys_integration', aliceMail),
+					set: {
+						classifier: { enabled: true, guidance: 'Prioritize deployment questions.' }
 					}
-				]
-			});
+				}
+			]);
 			expect(aliceConfigured.kind).toBe('committed');
-			const bobConfigured = yield* (yield* t.as(bob)).act({
-				'sys_integration.update': [
-					{
-						target: yield* t.target('sys_integration', bobMail),
-						set: { classifier: { enabled: false } }
-					}
-				]
-			});
+			const bobConfigured = yield* (yield* t.as(bob)).update.sys_integration([
+				{
+					target: yield* t.target('sys_integration', bobMail),
+					set: { classifier: { enabled: false } }
+				}
+			]);
 			expect(bobConfigured.kind).toBe('committed');
 
 			// Two sequential emails in Alice's thread (reactive sys_message trigger -> sync_messages -> classify_messages)
@@ -164,9 +160,10 @@ it.live(
 			yield* t.settled();
 
 			// Bob's off connection synced 0 activities
-			const bobItems = (yield* admin.query({
-				activities: { where: { source_user: { eq: bob.id } } }
-			})).activities;
+			const bobItems = yield* admin.query.activities({
+				name: 'row',
+				where: { source_user: { eq: bob.id } }
+			});
 			expect(bobItems.rows).toHaveLength(0);
 
 			// Alice's second message received connection instructions AND earlier thread message as contextOnly

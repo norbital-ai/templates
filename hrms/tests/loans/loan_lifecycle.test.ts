@@ -24,7 +24,6 @@ import {
 	syncAll,
 	uuid,
 	workspace,
-	storedQuery,
 	current,
 	decimalNumber,
 	packTerms,
@@ -73,29 +72,27 @@ const refused = (effect: Effect.Effect<unknown, unknown>) =>
 /** An instalment on a date. */
 const repay = (t: Kit, amount: number, date: string) =>
 	Effect.flatMap(t.as(t.admin), (caller) =>
-		caller.act({
-			'loan_catalog_entry_repayment.create': [
-				{
-					employment_id: EMPLOYMENT,
-					loan_id: LOAN,
-					amount: String(amount),
-					paid_on: PlainDate.unsafe(date)
-				}
-			]
-		})
+		caller.create.loan_catalog_entry_repayment([
+			{
+				employment_id: EMPLOYMENT,
+				loan_id: LOAN,
+				amount: String(amount),
+				paid_on: PlainDate.unsafe(date)
+			}
+		])
 	).pipe(Effect.andThen(settled(t)));
 const change = (t: Kit, id: Repayment, amount: number) =>
 	Effect.gen(function* () {
-		const target = yield* current(t, 'loan_catalog_entry_repayment', id);
-		yield* (yield* t.as(t.admin)).act({
-			'loan_catalog_entry_repayment.update': [{ target, set: { amount: String(amount) } }]
-		});
+		const target = yield* current(t.stored_query.loan_catalog_entry_repayment, id);
+		yield* (yield* t.as(t.admin)).update.loan_catalog_entry_repayment([
+			{ target, set: { amount: String(amount) } }
+		]);
 		yield* settled(t);
 	});
 const remove = (t: Kit, id: Repayment) =>
 	Effect.gen(function* () {
-		const target = yield* current(t, 'loan_catalog_entry_repayment', id);
-		yield* (yield* t.as(t.admin)).act({ 'loan_catalog_entry_repayment.delete': [{ target }] });
+		const target = yield* current(t.stored_query.loan_catalog_entry_repayment, id);
+		yield* (yield* t.as(t.admin)).delete.loan_catalog_entry_repayment([{ target }]);
 		yield* settled(t);
 	});
 
@@ -107,34 +104,42 @@ describe('a loan and its schedule', () => {
 		amount: String(row.amount),
 		paid_on: row.paid_on
 	}));
-	const created = (repayments: typeof schedule) => ({
-		'loan_catalog_entry.create': [
-			{
-				employment_id: EMPLOYMENT,
-				catalog_code: FESTIVE,
-				quantity: '1000',
-				repayment_period: {
-					from: PlainDate.unsafe(TERMS.from),
-					to: PlainDate.unsafe(TERMS.to)
-				},
-				repayments: repayments.map((row) => ({ ...row, paid_on: PlainDate.unsafe(row.paid_on) }))
-			}
-		]
-	});
+	const created = (repayments: typeof schedule) => [
+		{
+			employment_id: EMPLOYMENT,
+			catalog_code: FESTIVE,
+			quantity: '1000',
+			repayment_period: {
+				from: PlainDate.unsafe(TERMS.from),
+				to: PlainDate.unsafe(TERMS.to)
+			},
+			repayments: repayments.map((row) => ({ ...row, paid_on: PlainDate.unsafe(row.paid_on) }))
+		}
+	];
 	/** The loans written beside the seeded one, and every instalment as stored. */
 	const made = (t: Kit) =>
-		storedQuery(t, {
-			loan_catalog_entry: { where: { id: { ne: LOAN } }, fields: ['id'], limit: 10 },
-			loan_catalog_entry_repayment: {
-				fields: ['loan_id', 'employment_id', 'amount', 'paid_on'],
-				limit: 100
-			}
-		});
+		Effect.all(
+			{
+				loan_catalog_entry: t.stored_query.loan_catalog_entry({
+					name: 'row',
+					where: { id: { ne: LOAN } },
+					limit: 10
+				}),
+				loan_catalog_entry_repayment: t.stored_query.loan_catalog_entry_repayment({
+					name: 'row',
+					limit: 100
+				})
+			},
+			{ concurrency: 'unbounded' }
+		);
 
 	it.live('are one write: the loan arrives with its whole schedule', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			assert.equal((yield* (yield* t.as(t.admin)).act(created(schedule))).kind, 'committed');
+			assert.equal(
+				(yield* (yield* t.as(t.admin)).create.loan_catalog_entry(created(schedule))).kind,
+				'committed'
+			);
 			const after = yield* made(t);
 			const [loan, ...others] = after.loan_catalog_entry.rows;
 			assert.ok(loan !== undefined);
@@ -164,7 +169,8 @@ describe('a loan and its schedule', () => {
 			const t = yield* TestWorkspace;
 			for (const policy of ['hr_controller', 'hr_manager'])
 				assert.equal(
-					(yield* (yield* t.as(t.member([policy]))).act(created(schedule))).kind,
+					(yield* (yield* t.as(t.member([policy]))).create.loan_catalog_entry(created(schedule)))
+						.kind,
 					'committed'
 				);
 			for (const holder of [
@@ -173,7 +179,9 @@ describe('a loan and its schedule', () => {
 				t.member(['employee', 'supervisor']),
 				t.member(['employee'], { id: uuid(3), teams: ['employee'] })
 			]) {
-				const failure = yield* Effect.flip((yield* t.as(holder)).act(created(schedule)));
+				const failure = yield* Effect.flip(
+					(yield* t.as(holder)).create.loan_catalog_entry(created(schedule))
+				);
 				assert.equal(failure._tag, 'ActRefused');
 			}
 			assert.equal((yield* made(t)).loan_catalog_entry.rows.length, 2);
@@ -186,7 +194,7 @@ describe('a loan and its schedule', () => {
 			// the last instalment names another stint than its loan: its write callback refuses it
 			const last = schedule.length - 1;
 			const failed = yield* refused(
-				(yield* t.as(t.admin)).act(
+				(yield* t.as(t.admin)).create.loan_catalog_entry(
 					created(
 						schedule.map((row, index) => (index === last ? { ...row, employment_id: SECOND } : row))
 					)
@@ -200,21 +208,25 @@ describe('a loan and its schedule', () => {
 	);
 });
 const repayments = (t: Kit) =>
-	storedQuery(t, { loan_catalog_entry_repayment: { limit: 100 } }).pipe(
-		Effect.map(({ loan_catalog_entry_repayment }) =>
-			loan_catalog_entry_repayment.rows.toSorted((left, right) =>
-				String(left.paid_on).localeCompare(String(right.paid_on))
+	t.stored_query
+		.loan_catalog_entry_repayment({ name: 'row', limit: 100 })
+		.pipe(
+			Effect.map((loan_catalog_entry_repayment) =>
+				loan_catalog_entry_repayment.rows.toSorted((left, right) =>
+					String(left.paid_on).localeCompare(String(right.paid_on))
+				)
 			)
-		)
-	);
+		);
 const slips = (t: Kit) =>
-	storedQuery(t, { payslip: { limit: 100, payroll_run_id: { fields: ['period'] } } }).pipe(
-		Effect.map(({ payslip }) =>
-			payslip.rows
-				.map((row) => ({ ...row, period: row.payroll_run_id?.period }))
-				.toSorted((left, right) => String(left.period).localeCompare(String(right.period)))
-		)
-	);
+	t.stored_query
+		.payslip({ name: 'facts', limit: 100 })
+		.pipe(
+			Effect.map((payslip) =>
+				payslip.rows
+					.map((row) => ({ ...row, period: row.payroll_run_id?.period }))
+					.toSorted((left, right) => String(left.period).localeCompare(String(right.period)))
+			)
+		);
 /** Every loan line on a payslip, in period order: `[period, direction, amount]`. */
 const moved = (t: Kit) =>
 	slips(t).pipe(
@@ -335,18 +347,18 @@ describe('a loan', () => {
 				yield* pay(t, '2026-08');
 				const admin = yield* t.as(t.admin);
 				// the principal is HR's to correct, under what payroll has taken too
-				yield* admin.act({
-					'loan_catalog_entry.update': [
-						{ target: yield* current(t, 'loan_catalog_entry', LOAN), set: { quantity: '50' } }
-					]
-				});
+				yield* admin.update.loan_catalog_entry([
+					{
+						target: yield* current(t.stored_query.loan_catalog_entry, LOAN),
+						set: { quantity: '50' }
+					}
+				]);
 				// the loan goes with its instalments
-				yield* admin.act({
-					'loan_catalog_entry.delete': [{ target: yield* current(t, 'loan_catalog_entry', LOAN) }]
-				});
+				yield* admin.delete.loan_catalog_entry([
+					{ target: yield* current(t.stored_query.loan_catalog_entry, LOAN) }
+				]);
 				assert.equal(
-					(yield* storedQuery(t, { loan_catalog_entry: { limit: 10 } })).loan_catalog_entry.rows
-						.length,
+					(yield* t.stored_query.loan_catalog_entry({ name: 'row', limit: 10 })).rows.length,
 					0
 				);
 				assert.equal((yield* repayments(t)).length, 0);
@@ -365,9 +377,9 @@ describe('a loan', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* repay(t, 100, '2026-08-10');
-			yield* (yield* t.as(t.admin)).act({
-				'loan_catalog_entry.delete': [{ target: yield* current(t, 'loan_catalog_entry', LOAN) }]
-			});
+			yield* (yield* t.as(t.admin)).delete.loan_catalog_entry([
+				{ target: yield* current(t.stored_query.loan_catalog_entry, LOAN) }
+			]);
 			assert.equal((yield* repayments(t)).length, 0);
 			yield* run(t, '2026-08');
 			assert.deepEqual(yield* moved(t), []);
@@ -397,7 +409,7 @@ describe('a loan', () => {
 					(yield* carriedFor(t, '2026-09', '2026-08'))[`${RECOVERY}/EMPLOYEE`],
 					-rest.amount
 				);
-				const { obligation } = yield* storedQuery(t, { obligation: { limit: 200 } });
+				const obligation = yield* t.stored_query.obligation({ name: 'row', limit: 200 });
 				assert.deepEqual(
 					obligation.rows.filter((row) => row.occurrence_key.startsWith('recovery:')),
 					[]
@@ -415,13 +427,15 @@ describe('a leaver’s loan', () => {
 	const LAST = '2026-09-30';
 	/** The tasks a closed run raised for what someone who has left still owes: `[key, state]`. */
 	const owing = (t: Kit) =>
-		storedQuery(t, { obligation: { limit: 200 } }).pipe(
-			Effect.map(({ obligation }) =>
-				obligation.rows
-					.filter((row) => row.occurrence_key.startsWith('recovery:'))
-					.map((row) => [row.occurrence_key, row.state])
-			)
-		);
+		t.stored_query
+			.obligation({ name: 'row', limit: 200 })
+			.pipe(
+				Effect.map((obligation) =>
+					obligation.rows
+						.filter((row) => row.occurrence_key.startsWith('recovery:'))
+						.map((row) => [row.occurrence_key, row.state])
+				)
+			);
 	/** The loan scheduled and one month paid, then the stint ended: the last day and a reason, nothing of the loan. */
 	const ended = (t: Kit) =>
 		Effect.gen(function* () {
@@ -455,7 +469,7 @@ describe('a leaver’s loan', () => {
 				assert.equal(settlement?.kind, 'FINAL_SETTLEMENT');
 				assert.equal(decimalNumber(settlement?.amount), 4500);
 				assert.equal(
-					(yield* storedQuery(t, { loan_catalog_entry: { limit: 10 } })).loan_catalog_entry.rows[0]
+					(yield* t.stored_query.loan_catalog_entry({ name: 'row', limit: 10 })).rows[0]
 						?.repayment_period.to,
 					PlainDate.make('2026-11-30')
 				);
@@ -510,17 +524,15 @@ describe('a leaver’s loan', () => {
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const stint = yield* stintOf(t);
-				yield* (yield* t.as(t.member(['hr_controller']))).act({
-					'employment.update': [
-						{
-							target: { id: stint.id, revision: stint.revision },
-							set: {
-								effective_range: { from: stint.effective_range.from, to: PlainDate.make(LAST) },
-								ending: RESIGNED
-							}
+				yield* (yield* t.as(t.member(['hr_controller']))).update.employment([
+					{
+						target: { id: stint.id, revision: stint.revision },
+						set: {
+							effective_range: { from: stint.effective_range.from, to: PlainDate.make(LAST) },
+							ending: RESIGNED
 						}
-					]
-				});
+					}
+				]);
 				assert.deepEqual(
 					(yield* repayments(t)).map((row) => [
 						String(row.paid_on),
@@ -594,14 +606,12 @@ describe('an off-cycle run that names its people and no period', () => {
 	const FIRST = idOf('employee_profile', uuid(4));
 	const naming = (t: Kit, ...people: readonly (typeof FIRST)[]) =>
 		Effect.flatMap(t.as(t.admin), (admin) =>
-			admin.act({
-				'payroll_run.create': [{ entity_id: ENTITY, kind: 'OFF_CYCLE', people }]
-			})
+			admin.create.payroll_run([{ entity_id: ENTITY, kind: 'OFF_CYCLE', people }])
 		);
 	const newest = (t: Kit) =>
-		storedQuery(t, {
-			payroll_run: { fields: ['period'], order_by: { run_number: 'desc' }, limit: 1 }
-		}).pipe(Effect.map(({ payroll_run }) => payroll_run.rows[0]?.period));
+		t.stored_query
+			.payroll_run({ name: 'row', order_by: { run_number: 'desc' }, limit: 1 })
+			.pipe(Effect.map((payroll_run) => payroll_run.rows[0]?.period));
 
 	it.live('is of the period they are paid in: today’s, or that of the first of them to leave', () =>
 		Effect.gen(function* () {
@@ -619,14 +629,12 @@ describe('an off-cycle run that names its people and no period', () => {
 			const t = yield* TestWorkspace;
 			// the second person joins after the first has left
 			const joining = yield* stintOf(t, SECOND);
-			yield* (yield* t.as(t.admin)).act({
-				'employment.update': [
-					{
-						target: { id: joining.id, revision: joining.revision },
-						set: { effective_range: { from: PlainDate.make('2026-08-01'), to: null } }
-					}
-				]
-			});
+			yield* (yield* t.as(t.admin)).update.employment([
+				{
+					target: { id: joining.id, revision: joining.revision },
+					set: { effective_range: { from: PlainDate.make('2026-08-01'), to: null } }
+				}
+			]);
 			yield* endStint(t, '2026-07-15', 'Resignation');
 			const failed = yield* refusal(naming(t, FIRST, idOf('employee_profile', uuid(904))));
 			assert.equal(keyOf(failed), 'errors.payroll_run_not_in_group');
@@ -643,26 +651,26 @@ describe('a loan row with an eligibility rule', () => {
 	});
 	const lend = (t: Kit, to: string) =>
 		Effect.flatMap(t.as(t.admin), (caller) =>
-			caller.act({
-				'loan_catalog_entry.create': [
-					{
-						employment_id: EMPLOYMENT,
-						catalog_code: FESTIVE,
-						quantity: '1000',
-						repayment_period: {
-							from: PlainDate.make('2026-09-01'),
-							to: PlainDate.unsafe(to)
-						}
+			caller.create.loan_catalog_entry([
+				{
+					employment_id: EMPLOYMENT,
+					catalog_code: FESTIVE,
+					quantity: '1000',
+					repayment_period: {
+						from: PlainDate.make('2026-09-01'),
+						to: PlainDate.unsafe(to)
 					}
-				]
-			})
+				}
+			])
 		);
 	const loans = (t: Kit) =>
-		storedQuery(t, { loan_catalog_entry: { limit: 10 } }).pipe(
-			Effect.map(({ loan_catalog_entry }) =>
-				loan_catalog_entry.rows.map((row) => [row.id, String(row.repayment_period.to)])
-			)
-		);
+		t.stored_query
+			.loan_catalog_entry({ name: 'row', limit: 10 })
+			.pipe(
+				Effect.map((loan_catalog_entry) =>
+					loan_catalog_entry.rows.map((row) => [row.id, String(row.repayment_period.to)])
+				)
+			);
 	const NO =
 		/W1: LOAN_RECOVERY_FESTIVE_ADVANCE.* is not allowed here: its eligibility rule says no/;
 
@@ -681,19 +689,17 @@ describe('a loan row with an eligibility rule', () => {
 				assert.match(
 					yield* refused(
 						Effect.gen(function* () {
-							return yield* (yield* t.as(t.admin)).act({
-								'loan_catalog_entry.update': [
-									{
-										target: yield* current(t, 'loan_catalog_entry', LOAN),
-										set: {
-											repayment_period: {
-												from: PlainDate.make('2026-08-01'),
-												to: PlainDate.make('2027-01-31')
-											}
+							return yield* (yield* t.as(t.admin)).update.loan_catalog_entry([
+								{
+									target: yield* current(t.stored_query.loan_catalog_entry, LOAN),
+									set: {
+										repayment_period: {
+											from: PlainDate.make('2026-08-01'),
+											to: PlainDate.make('2027-01-31')
 										}
 									}
-								]
-							});
+								}
+							]);
 						})
 					),
 					NO
@@ -709,16 +715,14 @@ describe('a repayment and its loan', () => {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
 			const failed = yield* refused(
-				admin.act({
-					'loan_catalog_entry_repayment.create': [
-						{
-							employment_id: SECOND,
-							loan_id: LOAN,
-							amount: '100',
-							paid_on: PlainDate.make('2026-08-31')
-						}
-					]
-				})
+				admin.create.loan_catalog_entry_repayment([
+					{
+						employment_id: SECOND,
+						loan_id: LOAN,
+						amount: '100',
+						paid_on: PlainDate.make('2026-08-31')
+					}
+				])
 			);
 			assert.match(failed, /belongs to the employment of its loan/);
 		}).pipe(Effect.provide(workspace({ seed: withSecond(seed), now: NOW })))

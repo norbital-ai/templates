@@ -6,40 +6,30 @@ import {
 	type PlainDate,
 	type AutomationCtx,
 	type Id,
-	type ReadAnswer,
+	type QueryRow,
 	type Row
 } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect } from 'effect';
 import {
 	correctionLines,
 	monthLines,
-	runLineFields,
 	sameLines,
 	settled,
 	type OwnedLine,
 	type Paid
 } from '../lib/commission-run.js';
-import { commissionRead, commissionTotals, readCommission } from '../lib/monthly-commission.js';
+import { commissionTotals, readCommission } from '../lib/monthly-commission.js';
 import { firstOfMonth } from '../lib/period.js';
 import { currencyDigits } from '../lib/purchase-listing.js';
 
-const runsRead = {
-	commission_runs: {
-		fields: ['revision', 'kind', 'period', 'status'],
-		order_by: [{ period: 'asc' }],
-		limit: 10_000,
-		// closed only once its closing is agreed to
-		as_of: 'approved'
-	}
-} as const;
-type Run = ReadAnswer<typeof runsRead>['commission_runs']['rows'][number];
+type Run = QueryRow<'commission_runs', 'row'>;
 /** How soon a draft that missed a change while its closing waited looks again. */
 const CATCH_UP_MS = 5 * 60_000;
 /** Closed months one step works out. */
 const MONTHS_A_STEP = 6;
 /** The pause before the next step: past thirty a minute, steps that follow at once are held back a minute. */
 const PAUSE_MS = 3_000;
-type Ctx = Pick<AutomationCtx, 'query' | 'act' | 'schedule' | 'now'>;
+type Ctx = Pick<AutomationCtx, 'query' | 'update' | 'schedule' | 'now'>;
 const personKey = (owner: string, currency: string) => `${owner}:${currency}`;
 
 /**
@@ -87,7 +77,13 @@ export default automation({
 	concurrency: { max: 1 },
 	policies: ['reports', 'commission'],
 	run: function* (input, ctx) {
-		const runs = (yield* ctx.query(runsRead)).commission_runs.rows;
+		const { rows: runs } = yield* ctx.query.commission_runs({
+			name: 'row',
+			order_by: [{ period: 'asc' }],
+			limit: 10_000,
+			// closed only once its closing is agreed to
+			as_of: 'approved'
+		});
 		const first = runs.find(({ kind, status }) => kind === 'monthly' && status === 'closed');
 		if (ctx.trigger.kind === 'system') {
 			const run = runs.find(({ status }) => status !== 'closed');
@@ -119,17 +115,15 @@ export default automation({
 			return yield* ctx.refuse(
 				input.kind === 'monthly' ? 'errors.commission_first_month' : 'errors.commission_none_closed'
 			);
-		yield* ctx.act({
-			'commission_runs.create': [
-				{
-					id: new_id('commission_runs'),
-					kind: input.kind,
-					period,
-					prepared_by: ctx.trigger.actor.kind === 'member' ? ctx.trigger.actor.id : null,
-					prepared_at: ctx.now
-				}
-			]
-		});
+		yield* ctx.create.commission_runs([
+			{
+				id: new_id('commission_runs'),
+				kind: input.kind,
+				period,
+				prepared_by: ctx.trigger.actor.kind === 'member' ? ctx.trigger.actor.id : null,
+				prepared_at: ctx.now
+			}
+		]);
 		yield* continues(ctx, first?.period ?? period);
 	}
 });
@@ -167,28 +161,29 @@ const workMonth = Effect.fnUntraced(function* (
 	next: PlainDate
 ) {
 	const own = run.kind === 'monthly' && next === run.period;
-	const reader = { query: ctx.query };
-	const request = commissionRead(next);
-	const { receipts } = yield* readCommission(reader, request, yield* ctx.query(request), next);
-	const { commission_overrides, commission_statements, commission_lines } = yield* ctx.query({
-		commission_overrides: {
-			where: { period: { eq: next } },
-			fields: ['owner', 'currency', 'amount', 'order', 'reason'],
-			limit: 10_000,
-			as_of: 'approved'
+	const { receipts } = yield* readCommission(ctx, next);
+	const { commission_overrides, commission_statements, commission_lines } = yield* Effect.all(
+		{
+			commission_overrides: ctx.query.commission_overrides({
+				name: 'row',
+				where: { period: { eq: next } },
+				limit: 10_000,
+				as_of: 'approved'
+			}),
+			commission_statements: ctx.query.commission_statements({
+				name: 'row',
+				where: { run: { eq: run.id } },
+				limit: 10_000
+			}),
+			commission_lines: ctx.query.commission_lines({
+				name: 'held',
+				where: { statement: { is: { run: { eq: run.id } } }, period: { eq: next } },
+				limit: 10_000
+			})
 		},
-		commission_statements: {
-			where: { run: { eq: run.id } },
-			fields: ['revision', 'owner', 'currency', 'invoices', 'earned'],
-			limit: 10_000
-		},
-		commission_lines: {
-			where: { statement: { is: { run: { eq: run.id } } }, period: { eq: next } },
-			fields: ['revision', 'statement', ...runLineFields],
-			limit: 10_000
-		}
-	});
-	const lines = Map.groupBy(commission_lines.rows, ({ statement }) => statement);
+		{ concurrency: 'unbounded' }
+	);
+	const lines = Map.groupBy(commission_lines.rows, ({ statement }) => statement?.id);
 	const wanted = Map.groupBy(
 		own
 			? monthLines(next, receipts, commission_overrides.rows)
@@ -246,15 +241,13 @@ const workMonth = Effect.fnUntraced(function* (
 			});
 	}
 	if (create.length + update.length === 0) return run;
-	const { records } = yield* ctx.act({
-		'commission_runs.update': [
-			{
-				target: run,
-				// nobody closes it between here and its statements being added up again
-				set: { status: 'preparing', statements: { create, update } }
-			}
-		]
-	});
+	const { records } = yield* ctx.update.commission_runs([
+		{
+			target: run,
+			// nobody closes it between here and its statements being added up again
+			set: { status: 'preparing', statements: { create, update } }
+		}
+	]);
 	// a run that was being prepared already is not written itself: only its statements are
 	const { revision } = records.find(({ id }) => id === run.id) ?? run;
 	return { ...run, revision, status: 'preparing' as const };
@@ -264,19 +257,18 @@ const sameMoney = (a: string, b: string) =>
 
 /** What closed runs paid for a month, an invoice line and a salesperson at a time. */
 function* paidFor(ctx: Ctx, period: PlainDate, closed: readonly Id<'commission_runs'>[]) {
-	const { commission_lines } = yield* ctx.query({
-		commission_lines: {
-			where: {
-				period: { eq: period },
-				status: { in: ['earned', 'adjustment'] },
-				statement: { is: { run: { in: closed } } }
-			},
-			aggregate: {
-				by: ['statement.owner', 'currency', 'subject', 'order', 'reference', 'product'],
-				sum: ['amount']
-			},
-			limit: 10_000
-		}
+	const commission_lines = yield* ctx.query.commission_lines({
+		name: 'default',
+		where: {
+			period: { eq: period },
+			status: { in: ['earned', 'adjustment'] },
+			statement: { is: { run: { in: closed } } }
+		},
+		aggregate: {
+			by: ['statement.owner', 'currency', 'subject', 'order', 'reference', 'product'],
+			sum: ['amount']
+		},
+		limit: 10_000
 	});
 	if (commission_lines.next)
 		return yield* Effect.die(new Error(`more than 10,000 invoice lines were paid for ${period}`));
@@ -293,62 +285,59 @@ const sameFigures = (a: Figures, b: Figures) =>
 
 /** Adds each statement up, with what the last run could not take back. */
 const addUp = Effect.fnUntraced(function* (ctx: Ctx, run: Run) {
-	const { statements, sums, waiting, last, active } = yield* Effect.all(
+	const { statements, sums, waiting, owed, active } = yield* Effect.all(
 		{
-			statements: ctx.query({
-				commission_statements: {
-					where: { run: { eq: run.id } },
-					fields: ['revision', 'owner', 'currency', 'earned', 'unresolved', ...MONEY],
-					limit: 10_000
-				}
+			statements: ctx.query.commission_statements({
+				name: 'row',
+				where: { run: { eq: run.id } },
+				limit: 10_000
 			}),
-			sums: ctx.query({
-				commission_lines: {
-					where: { statement: { is: { run: { eq: run.id } } } },
-					aggregate: { by: ['statement', 'status'], sum: ['amount'] },
-					limit: 10_000
-				}
+			sums: ctx.query.commission_lines({
+				name: 'default',
+				where: { statement: { is: { run: { eq: run.id } } } },
+				aggregate: { by: ['statement', 'status'], sum: ['amount'] },
+				limit: 10_000
 			}),
 			// an invoice line paid in two parts is one line to put right
-			waiting: ctx.query({
-				commission_lines: {
-					where: { statement: { is: { run: { eq: run.id } } }, status: { eq: 'unresolved' } },
-					aggregate: { by: ['statement', 'subject'] },
-					limit: 10_000
-				}
+			waiting: ctx.query.commission_lines({
+				name: 'default',
+				where: { statement: { is: { run: { eq: run.id } } }, status: { eq: 'unresolved' } },
+				aggregate: { by: ['statement', 'subject'] },
+				limit: 10_000
 			}),
-			last: ctx.query({
-				commission_runs: {
+			// what the last closed run could not take back
+			owed: Effect.gen(function* () {
+				const { rows } = yield* ctx.query.commission_runs({
+					name: 'row',
 					where: { status: { eq: 'closed' } },
-					fields: ['prepared_at'],
 					order_by: [{ prepared_at: 'desc' }],
-					limit: 1,
-					statements: {
-						where: { carried_out: { lt: '0' } },
-						fields: ['owner', 'currency', 'carried_out'],
-						limit: 10_000
-					}
-				}
+					limit: 1
+				});
+				const [last] = rows;
+				if (!last) return [];
+				const left = yield* ctx.query.commission_statements({
+					name: 'row',
+					where: { run: { eq: last.id }, carried_out: { lt: '0' } },
+					limit: 10_000
+				});
+				return left.rows;
 			}),
-			active: ctx.query({
-				sys_user: { where: { active: { eq: true } }, fields: ['active'], limit: 10_000 }
+			active: ctx.query.sys_user({
+				name: 'default',
+				where: { active: { eq: true } },
+				limit: 10_000
 			})
 		},
 		{ concurrency: 'unbounded' }
 	);
-	const carried = new Map(
-		(last.commission_runs.rows[0]?.statements ?? []).map((row) => [
-			personKey(row.owner, row.currency),
-			row
-		])
-	);
-	const summed = Map.groupBy(sums.commission_lines.rows, ({ key }) => key.statement);
-	const unresolved = Map.groupBy(waiting.commission_lines.rows, ({ key }) => key.statement);
-	const working = new Set(active.sys_user.rows.map(({ id }) => id));
+	const carried = new Map(owed.map((row) => [personKey(row.owner, row.currency), row]));
+	const summed = Map.groupBy(sums.rows, ({ key }) => key.statement);
+	const unresolved = Map.groupBy(waiting.rows, ({ key }) => key.statement);
+	const working = new Set(active.rows.map(({ id }) => id));
 	const update = [];
 	const gone = [];
 	const held = new Set<string>();
-	for (const row of statements.commission_statements.rows) {
+	for (const row of statements.rows) {
 		const person = personKey(row.owner, row.currency);
 		const carried_in = carried.get(person)?.carried_out ?? '0';
 		const lines = summed.get(row.id) ?? [];
@@ -376,9 +365,7 @@ const addUp = Effect.fnUntraced(function* (ctx: Ctx, run: Run) {
 			...settled({ currency, earned: '0', adjustments: '0', carried_in }, working.has(owner))
 		}));
 	if (run.status === 'preparing' || create.length + update.length + gone.length > 0)
-		yield* ctx.act({
-			'commission_runs.update': [
-				{ target: run, set: { status: 'draft', statements: { create, update, delete: gone } } }
-			]
-		});
+		yield* ctx.update.commission_runs([
+			{ target: run, set: { status: 'draft', statements: { create, update, delete: gone } } }
+		]);
 });

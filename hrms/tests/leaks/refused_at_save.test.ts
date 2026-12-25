@@ -7,17 +7,7 @@ import { Effect, Schema } from 'effect';
 import { JsonObject } from '../../src/lib/contracts.ts';
 import { idOf, objectValue } from '../../src/lib/reads.ts';
 import { books } from '../books.ts';
-import {
-	ENTITY,
-	lawWith,
-	pack,
-	packTerms,
-	refusal,
-	storedQuery,
-	uuid,
-	workspace,
-	Company
-} from '../kit.ts';
+import { ENTITY, lawWith, pack, packTerms, refusal, uuid, workspace, Company } from '../kit.ts';
 import { pay } from '../pay_kit.ts';
 
 const NOW = '2026-02-20T02:00:00.000Z';
@@ -49,8 +39,10 @@ it.live('renaming a subtotal is refused once a company under the law has a close
 	Effect.gen(function* () {
 		const t = yield* TestWorkspace;
 		yield* pay(t, '2026-02');
-		const { jurisdiction_change } = yield* storedQuery(t, {
-			jurisdiction_change: { where: { jurisdiction_code: { eq: 'ZX' } }, limit: 1 }
+		const jurisdiction_change = yield* t.stored_query.jurisdiction_change({
+			name: 'row',
+			where: { jurisdiction_code: { eq: 'ZX' } },
+			limit: 1
 		});
 		const [target] = jurisdiction_change.rows;
 		assert.ok(target !== undefined);
@@ -58,9 +50,7 @@ it.live('renaming a subtotal is refused once a company under the law has a close
 		const law = Schema.decodeUnknownSync(Schema.fromJsonString(JsonObject))(
 			JSON.stringify(target.law).replaceAll('"REGULAR_PAY"', '"USUAL_PAY"')
 		);
-		yield* refusal(
-			(yield* t.as(t.admin)).act({ 'jurisdiction_change.update': [{ target, set: { law } }] })
-		);
+		yield* refusal((yield* t.as(t.admin)).update.jurisdiction_change([{ target, set: { law } }]));
 	}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 );
 
@@ -70,8 +60,10 @@ it.live(
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* pay(t, '2026-02');
-			const { jurisdiction_change } = yield* storedQuery(t, {
-				jurisdiction_change: { where: { jurisdiction_code: { eq: 'ZX' } }, limit: 1 }
+			const jurisdiction_change = yield* t.stored_query.jurisdiction_change({
+				name: 'row',
+				where: { jurisdiction_code: { eq: 'ZX' } },
+				limit: 1
 			});
 			const [target] = jurisdiction_change.rows;
 			assert.ok(target !== undefined);
@@ -83,29 +75,7 @@ it.live(
 			const admin = yield* t.as(t.admin);
 			// no row posts to the childcare subtotal, but leave posts to the one after it: neither passes the other
 			const moved = yield* refusal(
-				admin.act({
-					'jurisdiction_change.update': [
-						{
-							target,
-							set: {
-								law: {
-									...law,
-									subtotal: {
-										...subtotal,
-										...after('WAGE_ARREARS', 'EXEMPT_ALLOWANCES'),
-										CHILDCARE: { ...objectValue(childcare), previous: 'WAGE_ARREARS' },
-										...after('COMMISSION', 'CHILDCARE')
-									}
-								}
-							}
-						}
-					]
-				})
-			);
-			assert.match(moved.message, /^WAGE_ARREARS: companies under this law have closed runs/);
-			// it takes another code where it stands, and a new subtotal goes in after the one allowances stand under
-			yield* admin.act({
-				'jurisdiction_change.update': [
+				admin.update.jurisdiction_change([
 					{
 						target,
 						set: {
@@ -113,16 +83,34 @@ it.live(
 								...law,
 								subtotal: {
 									...subtotal,
-									CHILD_CARE: childcare ?? null,
-									...after('WAGE_ARREARS', 'CHILD_CARE'),
-									PUT_IN: { name: 'Put in later', previous: 'REGULAR_PAY' },
-									...after('EXEMPT_ALLOWANCES', 'PUT_IN')
+									...after('WAGE_ARREARS', 'EXEMPT_ALLOWANCES'),
+									CHILDCARE: { ...objectValue(childcare), previous: 'WAGE_ARREARS' },
+									...after('COMMISSION', 'CHILDCARE')
 								}
 							}
 						}
 					}
-				]
-			});
+				])
+			);
+			assert.match(moved.message, /^WAGE_ARREARS: companies under this law have closed runs/);
+			// it takes another code where it stands, and a new subtotal goes in after the one allowances stand under
+			yield* admin.update.jurisdiction_change([
+				{
+					target,
+					set: {
+						law: {
+							...law,
+							subtotal: {
+								...subtotal,
+								CHILD_CARE: childcare ?? null,
+								...after('WAGE_ARREARS', 'CHILD_CARE'),
+								PUT_IN: { name: 'Put in later', previous: 'REGULAR_PAY' },
+								...after('EXEMPT_ALLOWANCES', 'PUT_IN')
+							}
+						}
+					}
+				}
+			]);
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 );
 
@@ -130,17 +118,15 @@ it.live('an ad hoc entry on a row that does not apply to the person is refused a
 	Effect.gen(function* () {
 		const t = yield* TestWorkspace;
 		yield* refusal(
-			(yield* t.as(t.admin)).act({
-				'adhoc_catalog_entry.create': [
-					{
-						employment_id: idOf('employment', uuid(6)),
-						catalog_code: 'PIECE_BONUS',
-						description: 'Bonus',
-						quantity: '200',
-						incurred_on: PlainDate.make('2026-02-10')
-					}
-				]
-			})
+			(yield* t.as(t.admin)).create.adhoc_catalog_entry([
+				{
+					employment_id: idOf('employment', uuid(6)),
+					catalog_code: 'PIECE_BONUS',
+					description: 'Bonus',
+					quantity: '200',
+					incurred_on: PlainDate.make('2026-02-10')
+				}
+			])
 		);
 	}).pipe(Effect.provide(workspace({ seed, now: NOW })))
 );
@@ -152,16 +138,14 @@ it.live(
 	() =>
 		Effect.gen(function* () {
 			const t = yield* Company;
-			yield* (yield* t.as(t.admin)).act({
-				'adhoc_catalog_entry.create': [
-					{
-						employment_id: idOf('employment', uuid(6)),
-						catalog_code: 'LOW_WAGE_AWARD',
-						description: 'Award',
-						quantity: '200',
-						incurred_on: PlainDate.make('2026-02-10')
-					}
-				]
-			});
+			yield* (yield* t.as(t.admin)).create.adhoc_catalog_entry([
+				{
+					employment_id: idOf('employment', uuid(6)),
+					catalog_code: 'LOW_WAGE_AWARD',
+					description: 'Award',
+					quantity: '200',
+					incurred_on: PlainDate.make('2026-02-10')
+				}
+			]);
 		}).pipe(Effect.provide(books({ seed, now: NOW })))
 );

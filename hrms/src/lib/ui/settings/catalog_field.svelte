@@ -41,17 +41,14 @@
 	const entity = $derived(form?.get('entity_id'));
 	const company = $derived(
 		typeof entity === 'string'
-			? ctx.query({
-					entity: {
-						output: 'self_service',
-						where: { id: { eq: idOf('entity', entity) } },
-						fields: ['settings_code'],
-						limit: 1
-					}
+			? ctx.query.entity({
+					name: 'self_service',
+					where: { id: { eq: idOf('entity', entity) } },
+					limit: 1
 				})
 			: null
 	);
-	const code = $derived(law ?? company?.current?.entity.rows[0]?.settings_code);
+	const code = $derived(law ?? company?.current?.rows[0]?.settings_code);
 	const laws = pageLaws(ctx, () => (code === undefined ? [] : [code]));
 	const day = $derived.by(() => {
 		const on = dated === undefined ? undefined : form?.get(dated);

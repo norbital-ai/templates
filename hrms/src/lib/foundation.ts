@@ -72,13 +72,10 @@ export type CalculatedRoots<Answer> = {
 		: never;
 };
 /**
- * `copies` are the calculation's copies of `pages`' rows, root by root, checked: their decimal facts are numbers, and
+ * `copies` are the calculation's copies of an answer's rows, read by read, checked: their decimal facts are numbers, and
  * nothing else in a copy differs from its row.
  */
-export const calculated = <Answer>(
-	copies: unknown,
-	_pages: Answer
-): copies is CalculatedRoots<Answer> =>
+export const calculated = <Answer>(copies: unknown): copies is CalculatedRoots<Answer> =>
 	isDynObject(copies) &&
 	Object.values(copies).every((rows) => Array.isArray(rows) && rows.every(factsAreNumbers));
 const DECIMAL_TEXT = /^-?\d+(\.\d+)?$/;

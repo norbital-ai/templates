@@ -5,8 +5,10 @@
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	let settingsOpen = $state(false);
-	const settings = $derived(settingsOpen ? ctx.query({ outreach_settings: { limit: 1 } }) : null);
-	const outreach = $derived(settings?.current?.outreach_settings.rows[0] ?? null);
+	const settings = $derived(
+		settingsOpen ? ctx.query.outreach_settings({ name: 'default', limit: 1 }) : null
+	);
+	const outreach = $derived(settings?.current?.rows[0] ?? null);
 </script>
 
 <AppShell

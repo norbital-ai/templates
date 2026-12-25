@@ -25,8 +25,9 @@ const refused = (key: string) => ({ _tag: 'ActRefused', key });
 /** The one line of an order, as it now stands. */
 const lineOf = (t: T, order: Id<'orders'>) =>
 	Effect.gen(function* () {
-		const { order_lines } = yield* (yield* t.as(t.admin)).query({
-			order_lines: { where: { order: { eq: order } }, fields: ['revision', 'reserved', 'line_key'] }
+		const order_lines = yield* (yield* t.as(t.admin)).query.order_lines({
+			name: 'row',
+			where: { order: { eq: order } }
 		});
 		const [line] = order_lines.rows;
 		if (!line) throw new Error('Expected one line');
@@ -45,7 +46,7 @@ const reserve = (t: T, as: Actor, ...wanted: readonly (readonly [Id<'orders'>, s
 			const { id, revision } = yield* lineOf(t, order);
 			updates.push({ target: { id, revision }, set: { reserved } });
 		}
-		return yield* as.act({ 'order_lines.update': updates });
+		return yield* as.update.order_lines(updates);
 	});
 
 // One workspace for these: the first counts what is Available before Kingdee is read, so it runs first, and every other
@@ -78,9 +79,7 @@ layer(shared({ links: null }), { excludeTestServices: true })('reserving goods',
 				expect((yield* reserve(t, as, [soon, '40'])).kind).toBe('committed');
 				// a new order may reserve as it is placed, by the same rule
 				expect(
-					yield* Effect.flip(
-						as.act({ 'orders.create': [orderOf('5', NEXT_WEEK, { reserved: '1' })] })
-					)
+					yield* Effect.flip(as.create.orders([orderOf('5', NEXT_WEEK, { reserved: '1' })]))
 				).toMatchObject(refused('errors.reserve_unavailable'));
 
 				// what a delivery due today needs is left out of Available, reserved or not
@@ -173,14 +172,12 @@ layer(shared({ links: null }), { excludeTestServices: true })('reserving goods',
 				const sales = yield* t.as(person);
 				const here = yield* region(t, 'WAIT');
 				yield* stock(t, '100', 'WAIT');
-				const waiting = yield* sales.act({
-					'orders.create': [
-						{
-							...orderOf('60', NEXT_WEEK, { reserved: '60', warehouse: here }),
-							owner: fixtureId('sys_user', person.id)
-						}
-					]
-				});
+				const waiting = yield* sales.create.orders([
+					{
+						...orderOf('60', NEXT_WEEK, { reserved: '60', warehouse: here }),
+						owner: fixtureId('sys_user', person.id)
+					}
+				]);
 				if (waiting.kind !== 'pending_approval') throw new Error(JSON.stringify(waiting));
 				// it takes nothing yet: another may reserve the same goods, and whichever is approved first has them
 				const other = yield* place(manager, '60', NEXT_WEEK, { warehouse: here });
@@ -233,11 +230,9 @@ layer(shared({ links: null }), { excludeTestServices: true })('reserving goods',
 				yield* manager.approvals.decide(raising.request_id, { decision: 'approve' });
 				// an unrelated edit on an already-reserved order still approves even when Available later goes negative
 				yield* place(manager, '20', TODAY, { warehouse: here });
-				const remarkEdit = yield* sales.act({
-					'orders.update': [
-						{ target: yield* t.target('orders', own), set: { contract_remarks: 'Approved note' } }
-					]
-				});
+				const remarkEdit = yield* sales.update.orders([
+					{ target: yield* t.target('orders', own), set: { contract_remarks: 'Approved note' } }
+				]);
 				if (remarkEdit.kind !== 'pending_approval') throw new Error(JSON.stringify(remarkEdit));
 				yield* manager.approvals.decide(remarkEdit.request_id, { decision: 'approve' });
 			})
@@ -274,26 +269,23 @@ layer(shared({ links: null }), { excludeTestServices: true })('reserving goods',
 				yield* stock(t, '100', 'REST');
 				const batchOf = (order: Id<'orders'>) =>
 					Effect.gen(function* () {
-						const { order_groups } = yield* admin.query({
-							order_groups: { where: { order: { eq: order } }, fields: ['revision'] }
+						const order_groups = yield* admin.query.order_groups({
+							name: 'row',
+							where: { order: { eq: order } }
 						});
 						const [batch] = order_groups.rows;
 						if (!batch) throw new Error('Expected one batch');
 						return { id: batch.id, revision: batch.revision };
 					});
 				const held = (quantity: string, due: PlainDate) =>
-					as
-						.act({
-							'orders.create': [orderOf(quantity, due, { reserved: quantity, warehouse: here })]
-						})
+					as.create
+						.orders([orderOf(quantity, due, { reserved: quantity, warehouse: here })])
 						.pipe(Effect.map((outcome) => committed(outcome).of('orders').id));
 
 				// less is wanted: what was reserved above it is let go
 				const first = yield* held('40', NEXT_WEEK);
 				const { id, revision } = yield* lineOf(t, first);
-				yield* as.act({
-					'order_lines.update': [{ target: { id, revision }, set: { quantity: '25' } }]
-				});
+				yield* as.update.order_lines([{ target: { id, revision }, set: { quantity: '25' } }]);
 				expect(yield* reservedOf(t, first)).toBe(25);
 
 				// goods that left on an audited DO come out of the reservation first
@@ -301,26 +293,26 @@ layer(shared({ links: null }), { excludeTestServices: true })('reserving goods',
 				expect(yield* reservedOf(t, first)).toBe(15);
 
 				// its warehouse moves to another region
-				yield* as.act({
-					'orders.update': [
-						{ target: yield* t.target('orders', first), set: { warehouse: yield* east(t) } }
-					]
-				});
+				yield* as.update.orders([
+					{ target: yield* t.target('orders', first), set: { warehouse: yield* east(t) } }
+				]);
 				expect(yield* reservedOf(t, first)).toBe(0);
 
 				// its order is archived, and brought back with nothing reserved
 				const second = yield* held('20', NEXT_WEEK);
 				for (const archived of [true, false])
-					yield* as.act({
-						'orders.update': [{ target: yield* t.target('orders', second), set: { archived } }]
-					});
+					yield* as.update.orders([
+						{ target: yield* t.target('orders', second), set: { archived } }
+					]);
 				expect(yield* reservedOf(t, second)).toBe(0);
 
 				// Kingdee voids its order
 				const third = yield* held('20', NEXT_WEEK);
 				yield* confirm(t, third);
-				const { orders } = yield* admin.query({
-					orders: { where: { id: { eq: third } }, fields: ['source_order_key'], limit: 1 }
+				const orders = yield* admin.query.orders({
+					name: 'row',
+					where: { id: { eq: third } },
+					limit: 1
 				});
 				yield* setKingdeeOrder(t, orders.rows[0]?.source_order_key ?? '', 'void');
 				yield* t.run_due();
@@ -333,14 +325,12 @@ layer(shared({ links: null }), { excludeTestServices: true })('reserving goods',
 				// what the late delivery still needs stays out of Available
 				const next = yield* held('70', PlainDate.make('2026-10-20'));
 				expect(yield* reservedOf(t, fourth)).toBe(30);
-				yield* as.act({
-					'order_groups.update': [
-						{
-							target: yield* batchOf(fourth),
-							set: { estimated_delivery_date: PlainDate.make('2026-10-21') }
-						}
-					]
-				});
+				yield* as.update.order_groups([
+					{
+						target: yield* batchOf(fourth),
+						set: { estimated_delivery_date: PlainDate.make('2026-10-21') }
+					}
+				]);
 				expect([yield* reservedOf(t, fourth), yield* reservedOf(t, next)]).toEqual([0, 70]);
 			})
 	);
@@ -361,11 +351,9 @@ layer(shared({ links: null }), { excludeTestServices: true })('reserving goods',
 					...order
 				} = orderOf('40', due, { reserved: '40', warehouse: here });
 				const id = committed(
-					yield* as.act({
-						'orders.create': [
-							{ ...order, lines: lines.map(({ batch_sequence: _batch, ...line }) => line) }
-						]
-					})
+					yield* as.create.orders([
+						{ ...order, lines: lines.map(({ batch_sequence: _batch, ...line }) => line) }
+					])
 				).of('orders').id;
 				expect(yield* reservedOf(t, id)).toBe(40);
 				t.clock.set('2026-10-15T00:00:30Z');
@@ -403,13 +391,10 @@ test.live(
 			const admin = yield* t.as(t.admin);
 			/** Every line as it is stored, counted by hand: nothing here comes from the code that decides. */
 			const stored = Effect.gen(function* () {
-				const { order_lines } = yield* admin.query({
-					order_lines: {
-						fields: ['revision', 'quantity', 'reserved'],
-						order: { fields: ['number', 'warehouse', 'archived', 'revision'] },
-						group: { fields: ['estimated_delivery_date', 'revision'] },
-						limit: 200
-					}
+				const order_lines = yield* admin.query.order_lines({
+					name: 'default',
+					limit: 200,
+					omit: ['product']
 				});
 				// in the order they were made, so every run does the same
 				const made = order_lines.rows.toSorted((a, b) =>
@@ -483,44 +468,37 @@ test.live(
 								(reservedIn(after, taker.warehouse) <= reservedIn(lines, taker.warehouse) ||
 									availableIn(after, taker.warehouse) >= 0)));
 					const answer = yield* Effect.result(
-						as.act({
-							'order_lines.update': lines
+						as.update.order_lines(
+							lines
 								.filter(({ id }) => wants.has(id))
 								.map(({ id, revision }) => ({
 									target: { id, revision },
 									set: { reserved: String(wants.get(id) ?? 0) }
 								}))
-						})
+						)
 					);
 					expect(Result.isSuccess(answer), `${what} in step ${step}`).toBe(fits);
 					tally[fits ? 'yes' : 'no'] += 1;
 				} else {
 					const { id, revision, order, group, quantity } = one(lines);
-					yield* as.act(
-						what === 'less'
-							? {
-									'order_lines.update': [
-										{ target: { id, revision }, set: { quantity: String(whole(1, quantity)) } }
-									]
-								}
-							: what === 'date'
-								? {
-										'order_groups.update': [
-											{
-												target: { id: group.id, revision: group.revision },
-												set: { estimated_delivery_date: one(dates) }
-											}
-										]
-									}
-								: {
-										'orders.update': [
-											{
-												target: { id: order.id, revision: order.revision },
-												set: what === 'move' ? { warehouse: one(stores) } : { archived: true }
-											}
-										]
-									}
-					);
+					if (what === 'less')
+						yield* as.update.order_lines([
+							{ target: { id, revision }, set: { quantity: String(whole(1, quantity)) } }
+						]);
+					else if (what === 'date')
+						yield* as.update.order_groups([
+							{
+								target: { id: group.id, revision: group.revision },
+								set: { estimated_delivery_date: one(dates) }
+							}
+						]);
+					else
+						yield* as.update.orders([
+							{
+								target: { id: order.id, revision: order.revision },
+								set: what === 'move' ? { warehouse: one(stores) } : { archived: true }
+							}
+						]);
 				}
 				lines = yield* stored;
 				for (const [at, most] of held)

@@ -10,12 +10,13 @@ export default model('entity_hr_controller', {
 	constraints: {
 		one_assignment: { unique: ['entity_id', 'user_id'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			entity_id: { fields: ['name', 'code'] },
 			user_id: { fields: ['name', 'email'] }
-		}
+		},
+		row: { fields: 'all' }
 	},
 	create: {
 		fields: ['entity_id', 'user_id']

@@ -8,17 +8,7 @@ import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { firstBreach, type DeductionCap, type StintEnd } from '../../src/lib/deduction_cap.ts';
 import { idOf } from '../../src/lib/reads.ts';
-import {
-	ENTITY,
-	current,
-	lawWith,
-	pack,
-	packTerms,
-	stintOf,
-	storedQuery,
-	uuid,
-	workspace
-} from '../kit.ts';
+import { ENTITY, current, lawWith, pack, packTerms, stintOf, uuid, workspace } from '../kit.ts';
 
 const NOW = '2026-08-20T02:00:00.000Z';
 const EMPLOYMENT = idOf('employment', uuid(6));
@@ -132,23 +122,21 @@ describe('an instalment past the cap', () => {
 	/** A loan of one instalment, nested in its create as the form sends it. */
 	const lend = (t: Kit, amount: string, on: string) =>
 		Effect.gen(function* () {
-			return yield* (yield* t.as(t.admin)).act({
-				'loan_catalog_entry.create': [
-					{
-						employment_id: EMPLOYMENT,
-						catalog_code: FESTIVE,
-						quantity: amount,
-						repayment_period: { from: PlainDate.unsafe(on), to: PlainDate.unsafe(on) },
-						repayments: [
-							{
-								employment_id: EMPLOYMENT,
-								amount,
-								paid_on: PlainDate.unsafe(on)
-							}
-						]
-					}
-				]
-			});
+			return yield* (yield* t.as(t.admin)).create.loan_catalog_entry([
+				{
+					employment_id: EMPLOYMENT,
+					catalog_code: FESTIVE,
+					quantity: amount,
+					repayment_period: { from: PlainDate.unsafe(on), to: PlainDate.unsafe(on) },
+					repayments: [
+						{
+							employment_id: EMPLOYMENT,
+							amount,
+							paid_on: PlainDate.unsafe(on)
+						}
+					]
+				}
+			]);
 		});
 
 	it.live(
@@ -171,7 +159,7 @@ describe('an instalment past the cap', () => {
 	);
 });
 
-// What each input is judged on is the month as the write leaves it (`as_of: 'act'`): a schedule replaced in one write,
+// What each input is judged on is the month as the write leaves it (`as_of: 'write'`): a schedule replaced in one write,
 // an edit beside a new instalment, a loan moved to another code, the stint's last day set in the same write. An ad hoc
 // row that deducts counts whatever unit it was keyed in. Synthetic: `ZZ` given a cap, a raised share for one loan code
 // and a deducting ad hoc row of its own.
@@ -202,45 +190,41 @@ describe('the cap, as the write leaves the month', () => {
 	/** A loan of one instalment, nested in its create as the form sends it. */
 	const lend = (t: Kit, code: string, amount: string, on: string) =>
 		Effect.flatMap(admin(t), (caller) =>
-			caller.act({
-				'loan_catalog_entry.create': [
-					{
-						employment_id: EMPLOYMENT,
-						catalog_code: code,
-						quantity: amount,
-						repayment_period: { from: PlainDate.unsafe(on), to: PlainDate.unsafe(on) },
-						repayments: [
-							{
-								employment_id: EMPLOYMENT,
-								amount,
-								paid_on: PlainDate.unsafe(on)
-							}
-						]
-					}
-				]
-			})
+			caller.create.loan_catalog_entry([
+				{
+					employment_id: EMPLOYMENT,
+					catalog_code: code,
+					quantity: amount,
+					repayment_period: { from: PlainDate.unsafe(on), to: PlainDate.unsafe(on) },
+					repayments: [
+						{
+							employment_id: EMPLOYMENT,
+							amount,
+							paid_on: PlainDate.unsafe(on)
+						}
+					]
+				}
+			])
 		);
 	const instalments = (t: Kit) =>
-		storedQuery(t, {
-			loan_catalog_entry_repayment: {
-				fields: ['id', 'revision', 'loan_id', 'amount', 'paid_on'],
+		t.stored_query
+			.loan_catalog_entry_repayment({
+				name: 'row',
 				limit: 100
-			}
-		}).pipe(Effect.map(({ loan_catalog_entry_repayment }) => loan_catalog_entry_repayment.rows));
+			})
+			.pipe(Effect.map((loan_catalog_entry_repayment) => loan_catalog_entry_repayment.rows));
 	const keyed = (t: Kit, unit: 'DAY' | 'HOUR' | 'MONEY', quantity: string) =>
 		Effect.flatMap(admin(t), (caller) =>
-			caller.act({
-				'adhoc_catalog_entry.create': [
-					{
-						employment_id: EMPLOYMENT,
-						catalog_code: WITHHELD,
-						description: 'Withheld',
-						quantity,
-						unit,
-						incurred_on: PlainDate.make('2026-09-10')
-					}
-				]
-			})
+			caller.create.adhoc_catalog_entry([
+				{
+					employment_id: EMPLOYMENT,
+					catalog_code: WITHHELD,
+					description: 'Withheld',
+					quantity,
+					unit,
+					incurred_on: PlainDate.make('2026-09-10')
+				}
+			])
 		);
 	const PAST = /1600\.00.*1500\.00/;
 
@@ -262,40 +246,39 @@ describe('the cap, as the write leaves the month', () => {
 				const [held] = yield* instalments(t);
 				assert.ok(held !== undefined);
 				// the month's whole share, deleted and keyed again in one write: it was never taken twice
+				const hr = yield* admin(t);
 				assert.equal(
-					(yield* (yield* admin(t)).act({
-						'loan_catalog_entry_repayment.delete': [{ target: held }],
-						'loan_catalog_entry_repayment.create': [
+					(yield* hr.transaction([
+						hr.delete.loan_catalog_entry_repayment([{ target: held }]),
+						hr.create.loan_catalog_entry_repayment([
 							{
 								employment_id: EMPLOYMENT,
 								loan_id: held.loan_id,
 								amount: '1500',
 								paid_on: PlainDate.make('2026-09-10')
 							}
-						]
-					})).kind,
+						])
+					])).kind,
 					'committed'
 				);
 				const [kept] = yield* instalments(t);
 				assert.ok(kept !== undefined);
 				// lowered to 500, the month has 1000 to spare: raised to 1000 beside 600 more in one write, it passes the cap
-				yield* (yield* admin(t)).act({
-					'loan_catalog_entry_repayment.update': [{ target: kept, set: { amount: '500' } }]
-				});
+				yield* hr.update.loan_catalog_entry_repayment([{ target: kept, set: { amount: '500' } }]);
 				const raise = (amount: string, beside: string) =>
 					Effect.gen(function* () {
-						const target = yield* current(t, 'loan_catalog_entry_repayment', kept.id);
-						return yield* (yield* admin(t)).act({
-							'loan_catalog_entry_repayment.update': [{ target, set: { amount } }],
-							'loan_catalog_entry_repayment.create': [
+						const target = yield* current(t.stored_query.loan_catalog_entry_repayment, kept.id);
+						return yield* hr.transaction([
+							hr.update.loan_catalog_entry_repayment([{ target, set: { amount } }]),
+							hr.create.loan_catalog_entry_repayment([
 								{
 									employment_id: EMPLOYMENT,
 									loan_id: kept.loan_id,
 									amount: beside,
 									paid_on: PlainDate.make('2026-09-01')
 								}
-							]
-						});
+							])
+						]);
 					});
 				assert.match(String(yield* Effect.flip(raise('1000', '600'))), PAST);
 				assert.equal((yield* raise('1000', '500')).kind, 'committed');
@@ -311,19 +294,20 @@ describe('the cap, as the write leaves the month', () => {
 			assert.ok(held !== undefined);
 			const move = (catalog_code: string) =>
 				Effect.gen(function* () {
-					const target = yield* current(t, 'loan_catalog_entry', held.loan_id);
-					return yield* (yield* admin(t)).act({
-						'loan_catalog_entry.update': [{ target, set: { catalog_code } }]
-					});
+					const target = yield* current(t.stored_query.loan_catalog_entry, held.loan_id);
+					return yield* (yield* admin(t)).update.loan_catalog_entry([
+						{ target, set: { catalog_code } }
+					]);
 				});
 			assert.match(String(yield* Effect.flip(move(FESTIVE))), /2000\.00.*1500\.00/);
 			// the instalment lowered in the same write, the move stands
-			const target = yield* current(t, 'loan_catalog_entry', held.loan_id);
+			const target = yield* current(t.stored_query.loan_catalog_entry, held.loan_id);
+			const hr = yield* admin(t);
 			assert.equal(
-				(yield* (yield* admin(t)).act({
-					'loan_catalog_entry.update': [{ target, set: { catalog_code: FESTIVE } }],
-					'loan_catalog_entry_repayment.update': [{ target: held, set: { amount: '1500' } }]
-				})).kind,
+				(yield* hr.transaction([
+					hr.update.loan_catalog_entry([{ target, set: { catalog_code: FESTIVE } }]),
+					hr.update.loan_catalog_entry_repayment([{ target: held, set: { amount: '1500' } }])
+				])).kind,
 				'committed'
 			);
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
@@ -335,8 +319,8 @@ describe('the cap, as the write leaves the month', () => {
 			assert.match(String(yield* Effect.flip(lend(t, FESTIVE, '2500', '2026-09-30'))), /1500\.00/);
 			const stint = yield* stintOf(t);
 			const ended = yield* Effect.flatMap(admin(t), (caller) =>
-				caller.act({
-					'employment.update': [
+				caller.transaction([
+					caller.update.employment([
 						{
 							target: { id: stint.id, revision: stint.revision },
 							set: {
@@ -352,8 +336,8 @@ describe('the cap, as the write leaves the month', () => {
 								}
 							}
 						}
-					],
-					'loan_catalog_entry.create': [
+					]),
+					caller.create.loan_catalog_entry([
 						{
 							employment_id: EMPLOYMENT,
 							catalog_code: FESTIVE,
@@ -370,8 +354,8 @@ describe('the cap, as the write leaves the month', () => {
 								}
 							]
 						}
-					]
-				})
+					])
+				])
 			);
 			assert.equal(ended.kind, 'committed');
 			assert.equal((yield* instalments(t)).length, 1);

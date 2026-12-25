@@ -23,10 +23,11 @@ export default model('drawdown_charge', {
 		fx_rate_to_usd: { kind: 'decimal', scale: 12, min: 0, default: 1 },
 		amount_usd: { kind: 'decimal', scale: 2, computed: 'round(amount * fx_rate_to_usd, 2)' }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			drawdown: { fields: ['bank_reference', 'product', 'currency', 'amount', 'start_date'] }
-		}
+		},
+		row: { fields: 'all' }
 	}
 });

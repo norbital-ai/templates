@@ -49,8 +49,8 @@ The workspace comprises **10 apps**, **32 models**, **3 custom fields**, **14 au
 |                     `kiosk_punch` call; manual fallback; bilingual voice narration)          |
 +==============================================+===============================================+
                                                |
-         ctx.query / ctx.act / ctx.run         |    File Syncs & Client-side ExcelJS
-         (named outputs: default, schedule,    |     - Sheets in and out: Holidays,
+       ctx.query.<model> / writes / ctx.run    |    File Syncs & Client-side ExcelJS
+         (named queries: default, schedule,    |     - Sheets in and out: Holidays,
           self_service, kiosk)                 |       Roster plan and work entries,
                                                |       Leave, Claims, Ad Hoc, Loans,
                                                |       Repayments, Cases
@@ -951,7 +951,7 @@ The seeded teams, their policies and apps are in [the architecture](0001-hrms-ca
   -------------------------------------------------------------------------
   * Shared `xlsx_sheet.ts`: tab naming, header/totals styling, and browser `.xlsx` download
     (`downloadWorkbook`, also used by `src/app/work/roster_download.ts`). Rows come page by page
-    through `everyRow` (`src/lib/reads.ts`).
+    through `restOf` (`src/lib/reads.ts`).
   * Salary Listing (`salary_listing_export.ts` + `salary_listing_download.ts`): reads saved
     payslips only (NEVER recalculates). 1 sheet per selected run (ordered along subtotal chain,
     signed corrections merged into each catalogue column, employee vs employer separated, saved

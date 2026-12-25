@@ -21,12 +21,11 @@ import {
 	leaveCreate,
 	pack,
 	packTerms,
-	storedQuery,
-	storedReader,
 	syncAll,
 	uuid,
 	wholeDays,
-	workspace
+	workspace,
+	storedReader
 } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
@@ -152,15 +151,13 @@ describe('direct-manager team hierarchy routing & employee past-leave edits', ()
 				const hr = yield* t.as(yield* t.sign_in('hr@example.test'));
 
 				// Pay April with 2 days NPL (09-10 Apr, Thu-Fri) first
-				const submitted = yield* me.act({
-					'leave_catalog_entry.create': [
-						leaveCreate({
-							employment_id: EMPLOYMENT,
-							catalog_code: 'NPL',
-							days: wholeDays('2026-04-09', '2026-04-10')
-						})
-					]
-				});
+				const submitted = yield* me.create.leave_catalog_entry([
+					leaveCreate({
+						employment_id: EMPLOYMENT,
+						catalog_code: 'NPL',
+						days: wholeDays('2026-04-09', '2026-04-10')
+					})
+				]);
 				assert.ok(submitted.kind === 'pending_approval');
 				const reqId = submitted.request_id;
 
@@ -185,18 +182,15 @@ describe('direct-manager team hierarchy routing & employee past-leave edits', ()
 
 				// Employee now modifies their own leave of the closed month: convert NPL -> MEDICAL_LEAVE!
 				const existing = must(
-					(yield* storedQuery(t, { leave_catalog_entry: { limit: 5 } })).leave_catalog_entry
-						.rows[0],
+					(yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 5 })).rows[0],
 					'existing leave'
 				);
-				const editRes = yield* me.act({
-					'leave_catalog_entry.update': [
-						{
-							target: { id: existing.id, revision: existing.revision },
-							set: { catalog_code: 'MEDICAL_LEAVE' }
-						}
-					]
-				});
+				const editRes = yield* me.update.leave_catalog_entry([
+					{
+						target: { id: existing.id, revision: existing.revision },
+						set: { catalog_code: 'MEDICAL_LEAVE' }
+					}
+				]);
 				assert.ok(editRes.kind === 'pending_approval');
 				const editReqId = editRes.request_id;
 
@@ -246,8 +240,7 @@ describe('Shared leave exhaustion registered effect & statutory parameter config
 				const admin = yield* t.as(t.admin);
 
 				// Verify exact entitled balance = 1 week * 5 working days = 5 days (not 7 calendar days)
-				const bal = (yield* storedQuery(t, { employee_balance: { limit: 1 } })).employee_balance
-					.rows[0];
+				const bal = (yield* t.stored_query.employee_balance({ name: 'row', limit: 1 })).rows[0];
 				const splWindows = objectValue(
 					objectValue(objectValue(bal?.account).leave).SHARED_PARENTAL_LEAVE
 				);
@@ -255,41 +248,37 @@ describe('Shared leave exhaustion registered effect & statutory parameter config
 				assert.equal(Number(objectValue(win).entitled), 5);
 
 				// Take 4 of 5 working days -> balance remaining = 1 (> 0) -> no exhausted obligation
-				yield* admin.act({
-					'leave_catalog_entry.create': [
-						leaveCreate({
-							employment_id: EMPLOYMENT,
-							catalog_code: 'SHARED_PARENTAL_LEAVE',
-							days: [
-								...wholeDays('2026-03-02'),
-								...wholeDays('2026-03-03'),
-								...wholeDays('2026-03-04'),
-								...wholeDays('2026-03-05')
-							]
-						})
-					]
-				});
+				yield* admin.create.leave_catalog_entry([
+					leaveCreate({
+						employment_id: EMPLOYMENT,
+						catalog_code: 'SHARED_PARENTAL_LEAVE',
+						days: [
+							...wholeDays('2026-03-02'),
+							...wholeDays('2026-03-03'),
+							...wholeDays('2026-03-04'),
+							...wholeDays('2026-03-05')
+						]
+					})
+				]);
 				yield* t.run_due();
 
-				const midTasks = (yield* storedQuery(t, { obligation: { limit: 100 } })).obligation.rows;
+				const midTasks = (yield* t.stored_query.obligation({ name: 'row', limit: 100 })).rows;
 				assert.equal(
 					midTasks.filter((row) => row.occurrence_key.startsWith('ZP:POOL_USED:')).length,
 					0
 				);
 
 				// Take the 5th (final) working day -> balance reaches 0 -> exactly one filing task!
-				yield* admin.act({
-					'leave_catalog_entry.create': [
-						leaveCreate({
-							employment_id: EMPLOYMENT,
-							catalog_code: 'SHARED_PARENTAL_LEAVE',
-							days: wholeDays('2026-03-06')
-						})
-					]
-				});
+				yield* admin.create.leave_catalog_entry([
+					leaveCreate({
+						employment_id: EMPLOYMENT,
+						catalog_code: 'SHARED_PARENTAL_LEAVE',
+						days: wholeDays('2026-03-06')
+					})
+				]);
 				yield* t.run_due();
 
-				const endTasks = (yield* storedQuery(t, { obligation: { limit: 100 } })).obligation.rows;
+				const endTasks = (yield* t.stored_query.obligation({ name: 'row', limit: 100 })).rows;
 				const exhausted = endTasks.filter((row) => row.occurrence_key.startsWith('ZP:POOL_USED:'));
 				assert.equal(exhausted.length, 1);
 				assert.equal(String(exhausted[0]?.due_on), '2026-06-06');
@@ -311,8 +300,7 @@ describe('Shared leave exhaustion registered effect & statutory parameter config
 				const defaultEntitled = yield* Effect.gen(function* () {
 					const t = yield* TestWorkspace;
 					yield* syncAll(t);
-					const bal = (yield* storedQuery(t, { employee_balance: { limit: 1 } })).employee_balance
-						.rows[0];
+					const bal = (yield* t.stored_query.employee_balance({ name: 'row', limit: 1 })).rows[0];
 					const splWindows = objectValue(
 						objectValue(objectValue(bal?.account).leave).SHARED_PARENTAL_LEAVE
 					);
@@ -335,8 +323,7 @@ describe('Shared leave exhaustion registered effect & statutory parameter config
 				const clampedEntitled = yield* Effect.gen(function* () {
 					const t = yield* TestWorkspace;
 					yield* syncAll(t);
-					const bal = (yield* storedQuery(t, { employee_balance: { limit: 1 } })).employee_balance
-						.rows[0];
+					const bal = (yield* t.stored_query.employee_balance({ name: 'row', limit: 1 })).rows[0];
 					const splWindows = objectValue(
 						objectValue(objectValue(bal?.account).leave).SHARED_PARENTAL_LEAVE
 					);
@@ -350,8 +337,7 @@ describe('Shared leave exhaustion registered effect & statutory parameter config
 					Effect.gen(function* () {
 						const t = yield* TestWorkspace;
 						yield* syncAll(t);
-						const bal = (yield* storedQuery(t, { employee_balance: { limit: 1 } })).employee_balance
-							.rows[0];
+						const bal = (yield* t.stored_query.employee_balance({ name: 'row', limit: 1 })).rows[0];
 						const opened = objectValue(objectValue(bal?.account).leave).SHARED_PARENTAL_LEAVE;
 						return opened === undefined
 							? 0
@@ -398,7 +384,7 @@ describe('contract_renewal automation for fixed-term and contractor stints', () 
 				// On 2026-05-01, expiry 2026-06-15 is 45 days away (<= 60d) -> raises 1 obligation
 				yield* admin.run('contract_renewal', {}, JobResult);
 				yield* t.run_due();
-				const first = (yield* storedQuery(t, { obligation: { limit: 50 } })).obligation.rows.filter(
+				const first = (yield* t.stored_query.obligation({ name: 'row', limit: 50 })).rows.filter(
 					(row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:')
 				);
 				assert.equal(first.length, 1);
@@ -408,9 +394,9 @@ describe('contract_renewal automation for fixed-term and contractor stints', () 
 				// Idempotent re-run creates no duplicate
 				yield* admin.run('contract_renewal', {}, JobResult);
 				yield* t.run_due();
-				const second = (yield* storedQuery(t, {
-					obligation: { limit: 50 }
-				})).obligation.rows.filter((row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:'));
+				const second = (yield* t.stored_query.obligation({ name: 'row', limit: 50 })).rows.filter(
+					(row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:')
+				);
 				assert.equal(second.length, 1);
 			}).pipe(Effect.provide(workspace({ seed: contractorSeed, now: '2026-05-01T02:00:00.000Z' })))
 	);
@@ -421,7 +407,7 @@ describe('contract_renewal automation for fixed-term and contractor stints', () 
 			const admin = yield* t.as(t.admin);
 			yield* admin.run('contract_renewal', {}, JobResult);
 			yield* t.run_due();
-			const tasks = (yield* storedQuery(t, { obligation: { limit: 50 } })).obligation.rows.filter(
+			const tasks = (yield* t.stored_query.obligation({ name: 'row', limit: 50 })).rows.filter(
 				(row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:')
 			);
 			assert.equal(tasks.length, 0);
@@ -436,7 +422,7 @@ describe('contract_renewal automation for fixed-term and contractor stints', () 
 				const admin = yield* t.as(t.admin);
 				yield* admin.run('contract_renewal', {}, JobResult);
 				yield* t.run_due();
-				const tasks = (yield* storedQuery(t, { obligation: { limit: 50 } })).obligation.rows.filter(
+				const tasks = (yield* t.stored_query.obligation({ name: 'row', limit: 50 })).rows.filter(
 					(row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:')
 				);
 				assert.equal(tasks.length, 0);
@@ -470,7 +456,7 @@ describe('contract_renewal automation for fixed-term and contractor stints', () 
 				const admin = yield* t.as(t.admin);
 				yield* admin.run('contract_renewal', {}, JobResult);
 				yield* t.run_due();
-				const tasks = (yield* storedQuery(t, { obligation: { limit: 50 } })).obligation.rows.filter(
+				const tasks = (yield* t.stored_query.obligation({ name: 'row', limit: 50 })).rows.filter(
 					(row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:')
 				);
 				assert.equal(tasks.length, 0);
@@ -506,64 +492,61 @@ describe('contract_renewal automation for fixed-term and contractor stints', () 
 				const admin = yield* t.as(t.admin);
 				yield* admin.run('contract_renewal', {}, JobResult);
 				yield* t.run_due();
-				const opened = (yield* storedQuery(t, {
-					obligation: { limit: 50 }
-				})).obligation.rows.filter((row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:'));
+				const opened = (yield* t.stored_query.obligation({ name: 'row', limit: 50 })).rows.filter(
+					(row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:')
+				);
 				assert.equal(opened.length, 1);
 				assert.equal(opened[0]?.state, 'OPEN');
 
 				const stint = must(
-					(yield* storedQuery(t, { employment: { limit: 5 } })).employment.rows[0],
+					(yield* t.stored_query.employment({ name: 'row', limit: 5 })).rows[0],
 					'stint'
 				);
-				yield* admin.act({
-					'employment.update': [
-						{
-							target: { id: stint.id, revision: stint.revision },
-							set: {
-								effective_range: {
-									from: stint.effective_range.from,
-									to: PlainDate.make('2026-06-15')
-								},
-								ending: {
-									kind: 'exit',
-									ground: 'END_OF_CONTRACT',
-									encash_leave: true,
-									reason: 'Expiry of term contracts'
-								}
+				yield* admin.update.employment([
+					{
+						target: { id: stint.id, revision: stint.revision },
+						set: {
+							effective_range: {
+								from: stint.effective_range.from,
+								to: PlainDate.make('2026-06-15')
+							},
+							ending: {
+								kind: 'exit',
+								ground: 'END_OF_CONTRACT',
+								encash_leave: true,
+								reason: 'Expiry of term contracts'
 							}
 						}
-					]
-				});
+					}
+				]);
 				yield* t.run_due();
-				const afterEnd = (yield* storedQuery(t, {
-					obligation: { limit: 50 }
-				})).obligation.rows.filter((row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:'));
+				const afterEnd = (yield* t.stored_query.obligation({ name: 'row', limit: 50 })).rows.filter(
+					(row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:')
+				);
 				assert.equal(afterEnd[0]?.state, 'SUPERSEDED');
 
 				const endedStint = must(
-					(yield* storedQuery(t, { employment: { limit: 5 } })).employment.rows[0],
+					(yield* t.stored_query.employment({ name: 'row', limit: 5 })).rows[0],
 					'endedStint'
 				);
-				yield* admin.act({
-					'employment.update': [
-						{
-							target: { id: endedStint.id, revision: endedStint.revision },
-							set: {
-								effective_range: { from: endedStint.effective_range.from, to: null }
-							}
+				yield* admin.update.employment([
+					{
+						target: { id: endedStint.id, revision: endedStint.revision },
+						set: {
+							effective_range: { from: endedStint.effective_range.from, to: null }
 						}
-					]
-				});
+					}
+				]);
 				yield* t.run_due();
 				const reopenedStint = must(
-					(yield* storedQuery(t, { employment: { limit: 5 } })).employment.rows[0],
+					(yield* t.stored_query.employment({ name: 'row', limit: 5 })).rows[0],
 					'reopenedStint'
 				);
 				assert.equal(reopenedStint.ending ?? null, null);
-				const afterCancel = (yield* storedQuery(t, {
-					obligation: { limit: 50 }
-				})).obligation.rows.filter((row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:'));
+				const afterCancel = (yield* t.stored_query.obligation({
+					name: 'row',
+					limit: 50
+				})).rows.filter((row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:'));
 				assert.equal(afterCancel[0]?.state, 'OPEN');
 			}).pipe(Effect.provide(workspace({ seed: contractorSeed, now: '2026-05-01T02:00:00.000Z' })))
 	);
@@ -574,32 +557,30 @@ describe('contract_renewal automation for fixed-term and contractor stints', () 
 			const admin = yield* t.as(t.admin);
 			yield* admin.run('contract_renewal', {}, JobResult);
 			yield* t.run_due();
-			const opened = (yield* storedQuery(t, { obligation: { limit: 50 } })).obligation.rows.filter(
+			const opened = (yield* t.stored_query.obligation({ name: 'row', limit: 50 })).rows.filter(
 				(row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:')
 			);
 			assert.equal(opened.length, 1);
 			assert.equal(opened[0]?.state, 'OPEN');
 
 			const stint = must(
-				(yield* storedQuery(t, { employment: { limit: 5 } })).employment.rows[0],
+				(yield* t.stored_query.employment({ name: 'row', limit: 5 })).rows[0],
 				'stint'
 			);
-			yield* admin.act({
-				'contract_terms.create': [
-					{
-						employment_id: stint.id,
-						effective_from: PlainDate.make('2026-07-01'),
-						signed_contract_period: {
-							from: PlainDate.make('2026-07-01'),
-							to: PlainDate.make('2027-06-30')
-						}
+			yield* admin.create.contract_terms([
+				{
+					employment_id: stint.id,
+					effective_from: PlainDate.make('2026-07-01'),
+					signed_contract_period: {
+						from: PlainDate.make('2026-07-01'),
+						to: PlainDate.make('2027-06-30')
 					}
-				]
-			});
+				}
+			]);
 			yield* t.run_due();
-			const afterRenew = (yield* storedQuery(t, {
-				obligation: { limit: 50 }
-			})).obligation.rows.filter((row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:'));
+			const afterRenew = (yield* t.stored_query.obligation({ name: 'row', limit: 50 })).rows.filter(
+				(row) => row.occurrence_key.startsWith('CONTRACT_RENEWAL:')
+			);
 			assert.equal(afterRenew[0]?.state, 'SUPERSEDED');
 		}).pipe(
 			Effect.provide(
@@ -644,17 +625,18 @@ describe('payroll run lifecycle invariant fuzzing & newcomer back-pay guarantee'
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const admin = yield* t.as(t.admin);
-				yield* admin.act({
-					'payroll_run.create': [
-						{ entity_id: ENTITY, period: '2026-04', kind: 'ON_CYCLE' },
-						{ entity_id: ENTITY, period: '2026-05', kind: 'ON_CYCLE' }
-					]
-				});
+				yield* admin.create.payroll_run([
+					{ entity_id: ENTITY, period: '2026-04', kind: 'ON_CYCLE' },
+					{ entity_id: ENTITY, period: '2026-05', kind: 'ON_CYCLE' }
+				]);
 				yield* settled(t);
-				const { payroll_run, payslip } = yield* storedQuery(t, {
-					payroll_run: { limit: 10 },
-					payslip: { limit: 10, payroll_run_id: { fields: ['period'] } }
-				});
+				const { payroll_run, payslip } = yield* Effect.all(
+					{
+						payroll_run: t.stored_query.payroll_run({ name: 'row', limit: 10 }),
+						payslip: t.stored_query.payslip({ name: 'facts', limit: 10 })
+					},
+					{ concurrency: 'unbounded' }
+				);
 				// The newcomer signed on 28 Apr, after April's pay date: April pays nothing and May pays both.
 				assert.deepEqual(
 					payslip.rows.map((row) => row.payroll_run_id?.period),

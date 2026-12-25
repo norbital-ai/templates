@@ -21,12 +21,13 @@ export default model('order_amendments', {
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } },
 		order: { kind: 'ref', to: 'orders', inverse: 'amendments' }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			order: { fields: ['number', 'direction'] },
 			product: { fields: ['name'] }
 		},
+		row: { fields: 'all' },
 		logistics: {
 			fields: [
 				'version',

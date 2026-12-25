@@ -1,3 +1,4 @@
+import { PlainDate } from '@norbital-ai/fuselage';
 import { type BigDecimal, Result, Schema } from 'effect';
 import { DeductionCap } from './deduction_cap.js';
 import { isJsonObject } from './foundation.js';
@@ -5,6 +6,12 @@ import { isJsonObject } from './foundation.js';
 /** Shared runtime contracts: plain JSON, money units, parties and expression context roots. */
 export const JsonObject = Schema.Record(Schema.String, Schema.Json);
 export type JsonObject = typeof JsonObject.Type;
+export const Day = Schema.declare(
+	(value): value is PlainDate => typeof value === 'string' && PlainDate.parse(value) !== undefined,
+	{ expected: 'a date' }
+);
+/** A field a write may leave out, or empty. */
+export const mayHold = <S extends Schema.Top>(value: S) => Schema.optionalKey(Schema.NullOr(value));
 export const UNITS = ['DAY', 'CALENDAR_DAY', 'HOUR', 'MONEY', 'COUNT'] as const;
 export type Unit = (typeof UNITS)[number];
 export type Party = 'EMPLOYEE' | 'EMPLOYER';

@@ -43,33 +43,28 @@ export const closing = Effect.fn('payroll.closing')(function* (
 	const entities = [...new Set(runs.map(({ run }) => run.entity_id))];
 	const [known, warnings] = yield* Effect.all(
 		[
-			ctx.query({
-				payroll_run: {
-					where: { entity_id: { in: entities } },
-					fields: [
-						'entity_id',
-						'pay_group_id',
-						'period',
-						'kind',
-						'salary_coverage',
-						'state',
-						'updated_at'
-					],
-					limit: 10000,
-					// a run whose closing waits is still a draft, and one whose reopening waits is still closed
-					as_of: 'approved'
+			Effect.all(
+				{
+					payroll_run: ctx.query.payroll_run({
+						name: 'row',
+						where: { entity_id: { in: entities } },
+						limit: 10000,
+						// a run whose closing waits is still a draft, and one whose reopening waits is still closed
+						as_of: 'approved'
+					}),
+					pay_group: ctx.query.pay_group({
+						name: 'row',
+						where: { entity_id: { in: entities } },
+						limit: 10000
+					}),
+					payslip: ctx.query.payslip({
+						name: 'row',
+						where: { payroll_run_id: { in: ids } },
+						limit: 10000
+					})
 				},
-				pay_group: {
-					where: { entity_id: { in: entities } },
-					fields: ['payment_schedule'],
-					limit: 10000
-				},
-				payslip: {
-					where: { payroll_run_id: { in: ids } },
-					fields: ['payroll_run_id', 'employee_id', 'employment_id', 'breakdown'],
-					limit: 10000
-				}
-			}),
+				{ concurrency: 'unbounded' }
+			),
 			validateRegistered(
 				ctx.query,
 				'payroll_run',
@@ -141,6 +136,7 @@ export const closing = Effect.fn('payroll.closing')(function* (
 	const onCycle = runs.flatMap(({ run }) => (run.kind === 'ON_CYCLE' ? [run.id] : []));
 	const paidOf = <M extends Entry>(model: M) =>
 		({
+			name: 'paid',
 			where: {
 				or: [
 					{ payroll_run_id: { in: onCycle } },
@@ -149,48 +145,50 @@ export const closing = Effect.fn('payroll.closing')(function* (
 					}))
 				]
 			},
-			fields: ['revision'],
-			limit: 10000,
-			payroll_run_id: { fields: ['state'] }
+			limit: 10000
 		}) as const;
 	const [held, posted] = yield* Effect.all(
 		[
-			ctx.query({
-				// the runs that hold the same people: one that waits for approval to close or reopen, or closed since this
-				// was worked out
-				payroll_run: {
-					where: {
-						id: {
-							in: others
-								.filter(
-									(entry) =>
-										entry.state !== 'CLOSED' ||
-										entry.$approval != null ||
-										runs.some(({ run }) => entry.updated_at > run.updated_at)
-								)
-								.map(({ id }) => id)
+			Effect.all(
+				{
+					// the runs that hold the same people: one that waits for approval to close or reopen, or closed since this
+					// was worked out
+					payroll_run: ctx.query.payroll_run({
+						name: 'paid',
+						where: {
+							id: {
+								in: others
+									.filter(
+										(entry) =>
+											entry.state !== 'CLOSED' ||
+											entry.$approval != null ||
+											runs.some(({ run }) => entry.updated_at > run.updated_at)
+									)
+									.map(({ id }) => id)
+							},
+							payslips: { some: { employee_id: { in: people } } }
 						},
-						payslips: { some: { employee_id: { in: people } } }
-					},
-					fields: ['entity_id', 'period'],
-					payslips: { where: { employee_id: { in: people } }, fields: ['employee_id'] },
-					limit: 10000
+						limit: 10000
+					}),
+					employment: ctx.query.employment({
+						name: 'row',
+						where: { employee_id: { in: people }, entity_id: { in: entities } },
+						limit: 10000
+					}),
+					obligation: ctx.query.obligation({
+						name: 'row',
+						where: { entity_id: { in: entities }, kind: { eq: 'RECOVERY' } },
+						limit: 10000
+					}),
+					leave_catalog_entry: ctx.query.leave_catalog_entry(paidOf('leave_catalog_entry')),
+					claim_catalog_entry: ctx.query.claim_catalog_entry(paidOf('claim_catalog_entry')),
+					adhoc_catalog_entry: ctx.query.adhoc_catalog_entry(paidOf('adhoc_catalog_entry')),
+					loan_catalog_entry_repayment: ctx.query.loan_catalog_entry_repayment(
+						paidOf('loan_catalog_entry_repayment')
+					)
 				},
-				employment: {
-					where: { employee_id: { in: people }, entity_id: { in: entities } },
-					fields: ['employee_id', 'entity_id', 'effective_range'],
-					limit: 10000
-				},
-				obligation: {
-					where: { entity_id: { in: entities }, kind: { eq: 'RECOVERY' } },
-					fields: ['occurrence_key'],
-					limit: 10000
-				},
-				leave_catalog_entry: paidOf('leave_catalog_entry'),
-				claim_catalog_entry: paidOf('claim_catalog_entry'),
-				adhoc_catalog_entry: paidOf('adhoc_catalog_entry'),
-				loan_catalog_entry_repayment: paidOf('loan_catalog_entry_repayment')
-			}),
+				{ concurrency: 'unbounded' }
+			),
 			leavePostings(
 				ctx.query,
 				known.payslip.rows.map((slip) => ({

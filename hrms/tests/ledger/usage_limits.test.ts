@@ -29,7 +29,6 @@ import {
 	wholeDays,
 	workspace,
 	leaveCreate,
-	storedQuery,
 	current,
 	keyOf,
 	decimalNumber,
@@ -62,16 +61,14 @@ const entry = (quantity: number) => ({
 const claim = (t: Kit, ...amounts: readonly number[]) =>
 	t
 		.as(t.admin)
-		.pipe(
-			Effect.flatMap((caller) => caller.act({ 'claim_catalog_entry.create': amounts.map(entry) }))
-		);
+		.pipe(Effect.flatMap((caller) => caller.create.claim_catalog_entry(amounts.map(entry))));
 const used = (t: Kit) =>
 	accountsIn(t).pipe(
 		Effect.map((accounts) => measureOf(accounts, 'claim', 'MEDICAL_CLAIM', 'used'))
 	);
 const paid = (t: Kit) =>
-	storedQuery(t, { payslip: { limit: 10 } }).pipe(
-		Effect.map(({ payslip }) =>
+	t.stored_query.payslip({ name: 'row', limit: 10 }).pipe(
+		Effect.map((payslip) =>
 			payslip.rows
 				.flatMap((row) => Schema.decodeUnknownSync(PayslipBreakdown)(row.breakdown).lines)
 				.filter((line) => line.code === 'MEDICAL_CLAIM')
@@ -98,9 +95,9 @@ describe('a claim on a limited row', () => {
 			const t = yield* TestWorkspace;
 			const caller = yield* t.as(t.admin);
 			const on = (quantity: number, day: Parameters<typeof PlainDate.make>[0]) =>
-				caller.act({
-					'claim_catalog_entry.create': [{ ...entry(quantity), incurred_on: PlainDate.make(day) }]
-				});
+				caller.create.claim_catalog_entry([
+					{ ...entry(quantity), incurred_on: PlainDate.make(day) }
+				]);
 			yield* on(300, '2026-11-09');
 			// keyed last, dated first
 			const { records } = yield* on(900, '2026-11-02');
@@ -109,13 +106,14 @@ describe('a claim on a limited row', () => {
 			assert.equal(yield* used(t), 1200);
 			const [first] = records;
 			assert.ok(first !== undefined);
-			yield* caller.act({
-				'claim_catalog_entry.delete': [
-					{
-						target: yield* current(t, 'claim_catalog_entry', idOf('claim_catalog_entry', first.id))
-					}
-				]
-			});
+			yield* caller.delete.claim_catalog_entry([
+				{
+					target: yield* current(
+						t.stored_query.claim_catalog_entry,
+						idOf('claim_catalog_entry', first.id)
+					)
+				}
+			]);
 			yield* settled(t);
 			assert.equal(yield* paid(t), 300);
 			assert.equal(yield* used(t), 300);
@@ -141,39 +139,35 @@ describe('a claim on a limited row', () => {
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const caller = yield* t.as(t.admin);
-				yield* caller.act({
-					'claim_catalog_entry.create': [
-						{
-							...entry(400),
-							catalog_code: 'MEDICAL_CLAIM_DIRECT',
-							incurred_on: PlainDate.make('2026-11-02')
-						},
-						{
-							...entry(250),
-							catalog_code: 'MEDICAL_CLAIM',
-							incurred_on: PlainDate.make('2026-11-03')
-						},
-						{
-							...entry(100),
-							catalog_code: 'MEDICAL_CLAIM_DIRECT',
-							incurred_on: PlainDate.make('2026-11-04')
-						}
-					]
-				});
+				yield* caller.create.claim_catalog_entry([
+					{
+						...entry(400),
+						catalog_code: 'MEDICAL_CLAIM_DIRECT',
+						incurred_on: PlainDate.make('2026-11-02')
+					},
+					{
+						...entry(250),
+						catalog_code: 'MEDICAL_CLAIM',
+						incurred_on: PlainDate.make('2026-11-03')
+					},
+					{
+						...entry(100),
+						catalog_code: 'MEDICAL_CLAIM_DIRECT',
+						incurred_on: PlainDate.make('2026-11-04')
+					}
+				]);
 				yield* t.run_due();
 				// the ledger holds what was claimed; the run pays it up to the limit
 				assert.equal(yield* used(t), 750);
 				const november = yield* run(t, '2026-11');
 				assert.equal(yield* paid(t), 176);
-				const { payslip } = yield* storedQuery(t, { payslip: { limit: 10 } });
+				const payslip = yield* t.stored_query.payslip({ name: 'row', limit: 10 });
 				const slip = payslip.rows[0];
 				assert.ok(slip);
 				assert.equal(decimalNumber(slip.gross_earnings), 8000);
 				// a direct claim makes no line, and the run that counted it is the one that settled it: past the limit none did
 				yield* closed(t, november);
-				const { claim_catalog_entry: claims } = yield* storedQuery(t, {
-					claim_catalog_entry: { limit: 10 }
-				});
+				const claims = yield* t.stored_query.claim_catalog_entry({ name: 'row', limit: 10 });
 				assert.deepEqual(
 					claims.rows
 						.toSorted((a, b) => a.incurred_on.localeCompare(b.incurred_on))
@@ -205,12 +199,11 @@ describe('a claim on a limited row', () => {
 				yield* claim(t, 300);
 				yield* t.run_due();
 				const paying = yield* pay(t, '2026-11');
-				const rows = (yield* storedQuery(t, { claim_catalog_entry: { limit: 5 } }))
-					.claim_catalog_entry.rows;
+				const rows = (yield* t.stored_query.claim_catalog_entry({ name: 'row', limit: 5 })).rows;
 				const second = rows.find((row) => Number(row.quantity) === 300);
 				assert.ok(second !== undefined);
 				assert.equal(second.payroll_run_id, paying.id);
-				yield* (yield* t.as(t.admin)).act({ 'claim_catalog_entry.delete': [{ target: second }] });
+				yield* (yield* t.as(t.admin)).delete.claim_catalog_entry([{ target: second }]);
 				yield* t.run_due();
 				assert.equal(yield* used(t), 500);
 				yield* run(t, '2026-12');
@@ -237,15 +230,15 @@ describe('what cannot be done to the ledger, an admin included', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const refused = yield* Effect.flip(
-				t.as(t.admin).pipe(
-					Effect.flatMap((caller) =>
-						caller.act({
-							'leave_catalog_entry.create': [
+				t
+					.as(t.admin)
+					.pipe(
+						Effect.flatMap((caller) =>
+							caller.create.leave_catalog_entry([
 								{ employment_id: EMPLOYMENT, catalog_code: 'MEDICAL_LEAVE' }
-							]
-						})
+							])
+						)
 					)
-				)
 			);
 			assert.equal(keyOf(refused), 'errors.leave_entry_needs_day');
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
@@ -260,9 +253,7 @@ describe('what cannot be done to the ledger, an admin included', () => {
 	const hr = (t: Kit) => t.as(t.member(['hr_controller']));
 	const take = (t: Kit, date: string) =>
 		hr(t).pipe(
-			Effect.flatMap((caller) =>
-				caller.act({ 'leave_catalog_entry.create': [leaveCreate(sick(date))] })
-			)
+			Effect.flatMap((caller) => caller.create.leave_catalog_entry([leaveCreate(sick(date))]))
 		);
 	/** An October sick day, priced by October's run, which is closed. */
 	const taken = (t: Kit) =>
@@ -275,40 +266,34 @@ describe('what cannot be done to the ledger, an admin included', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
-			yield* (yield* hr(t)).act({
-				'leave_catalog_entry.create': [
-					leaveCreate(sick(OCTOBER, { days: wholeDays(OCTOBER, '2026-10-06') }))
-				]
-			});
+			yield* (yield* hr(t)).create.leave_catalog_entry([
+				leaveCreate(sick(OCTOBER, { days: wholeDays(OCTOBER, '2026-10-06') }))
+			]);
 			const before = yield* sickUsed(t);
 			yield* pay(t, '2026-10');
 			const priced = yield* sealedLeave(t);
-			const { leave_catalog_entry_day } = yield* storedQuery(t, {
-				leave_catalog_entry_day: {
-					where: { leave_entry_id: { eq: priced } },
-					fields: ['id', 'revision', 'incurred_on'],
-					limit: 100
-				}
+			const leave_catalog_entry_day = yield* t.stored_query.leave_catalog_entry_day({
+				name: 'row',
+				where: { leave_entry_id: { eq: priced } },
+				limit: 100
 			});
 			const firstDay = leave_catalog_entry_day.rows
 				.filter((row) => String(row.incurred_on) === OCTOBER)
 				.map(({ id, revision }) => ({ id, revision }));
 			assert.equal(firstDay.length, 2);
-			yield* (yield* t.as(t.admin)).act({
-				'leave_catalog_entry.update': [
-					{
-						target: yield* current(t, 'leave_catalog_entry', priced),
-						set: { leave_catalog_entry_day: { delete: firstDay } }
-					}
-				]
-			});
+			yield* (yield* t.as(t.admin)).update.leave_catalog_entry([
+				{
+					target: yield* current(t.stored_query.leave_catalog_entry, priced),
+					set: { leave_catalog_entry_day: { delete: firstDay } }
+				}
+			]);
 			yield* t.run_due();
 			assert.equal(yield* sickUsed(t), before - 1);
-			yield* (yield* hr(t)).act({ 'leave_catalog_entry.create': [leaveCreate(sick(OCTOBER))] });
+			yield* (yield* hr(t)).create.leave_catalog_entry([leaveCreate(sick(OCTOBER))]);
 			const still = yield* Effect.flip(
 				hr(t).pipe(
 					Effect.flatMap((caller) =>
-						caller.act({ 'leave_catalog_entry.create': [leaveCreate(sick('2026-10-06'))] })
+						caller.create.leave_catalog_entry([leaveCreate(sick('2026-10-06'))])
 					)
 				)
 			);
@@ -319,28 +304,25 @@ describe('what cannot be done to the ledger, an admin included', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
-			const [balance] = (yield* storedQuery(t, { employee_balance: { limit: 1 } })).employee_balance
-				.rows;
+			const [balance] = (yield* t.stored_query.employee_balance({ name: 'row', limit: 1 })).rows;
 			assert.ok(balance !== undefined);
 			const row = yield* Effect.flip(
 				t.as(t.admin).pipe(
 					Effect.flatMap((caller) =>
-						caller.act({
-							'ledger_entry.create': [
-								{
-									balance_id: balance.id,
-									operation: 'ADD',
-									account: 'leave',
-									code: 'ANNUAL_LEAVE',
-									period: 'MY.Y.2026-01-01',
-									measure: 'entitled',
-									amount: '999',
-									unit: 'DAY',
-									effective_on: PlainDate.make('2026-11-03'),
-									source: 'by hand'
-								}
-							]
-						})
+						caller.create.ledger_entry([
+							{
+								balance_id: balance.id,
+								operation: 'ADD',
+								account: 'leave',
+								code: 'ANNUAL_LEAVE',
+								period: 'MY.Y.2026-01-01',
+								measure: 'entitled',
+								amount: '999',
+								unit: 'DAY',
+								effective_on: PlainDate.make('2026-11-03'),
+								source: 'by hand'
+							}
+						])
 					)
 				)
 			);
@@ -350,7 +332,7 @@ describe('what cannot be done to the ledger, an admin included', () => {
 					.as(t.admin)
 					.pipe(
 						Effect.flatMap((caller) =>
-							caller.act({ 'employee_balance.update': [{ target: balance, set: { account: {} } }] })
+							caller.update.employee_balance([{ target: balance, set: { account: {} } }])
 						)
 					)
 			);
@@ -366,9 +348,9 @@ describe('what cannot be done to the ledger, an admin included', () => {
 			assert.equal(yield* sickUsed(t), before + 1);
 			const twice = yield* Effect.flip(take(t, OCTOBER));
 			assert.match(String(twice), new RegExp(`already covers ${OCTOBER}`));
-			yield* (yield* t.as(t.admin)).act({
-				'leave_catalog_entry.delete': [{ target: yield* current(t, 'leave_catalog_entry', id) }]
-			});
+			yield* (yield* t.as(t.admin)).delete.leave_catalog_entry([
+				{ target: yield* current(t.stored_query.leave_catalog_entry, id) }
+			]);
 			yield* t.run_due();
 			assert.equal(yield* sickUsed(t), before);
 			yield* take(t, OCTOBER);
@@ -382,7 +364,7 @@ describe('the ledger automation', () => {
 			const t = yield* TestWorkspace;
 			yield* recordEvents(t, [], t.member(['hr_controller']));
 			yield* t.run_due();
-			const { employee_balance } = yield* storedQuery(t, { employee_balance: { limit: 2 } });
+			const employee_balance = yield* t.stored_query.employee_balance({ name: 'row', limit: 2 });
 			assert.equal(employee_balance.rows.length, 1);
 		}).pipe(Effect.provide(workspace({ seed: { ...seed, employee_balance: [] }, now: NOW })))
 	);
@@ -394,10 +376,13 @@ describe('the ledger automation', () => {
 				const t = yield* TestWorkspace;
 				const UNOPENED = /balance is not open yet. It opens when the ledger sync/;
 				assert.match(String(yield* Effect.flip(claim(t, 80))), UNOPENED);
-				const nothing = yield* storedQuery(t, {
-					claim_catalog_entry: { limit: 1 },
-					ledger_entry: { limit: 1 }
-				});
+				const nothing = yield* Effect.all(
+					{
+						claim_catalog_entry: t.stored_query.claim_catalog_entry({ name: 'row', limit: 1 }),
+						ledger_entry: t.stored_query.ledger_entry({ name: 'row', limit: 1 })
+					},
+					{ concurrency: 'unbounded' }
+				);
 				assert.deepEqual([nothing.claim_catalog_entry.rows, nothing.ledger_entry.rows], [[], []]);
 				// the way out the refusal names
 				yield* syncAll(t);

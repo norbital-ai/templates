@@ -42,7 +42,7 @@ export default model('parties', {
 		},
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } }
 	},
-	outputs: {
+	queries: {
 		default: { fields: 'all' },
 		logistics: { fields: logisticsParty }
 	},

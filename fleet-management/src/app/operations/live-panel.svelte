@@ -71,38 +71,44 @@
 			const found =
 				id === null
 					? null
-					: yield* ctx.query({
-							deliveries: {
-								where: { id: { eq: id }, status: { eq: 'failed' } },
-								fields: ['revision'],
-								limit: 1
+					: yield* Effect.all(
+							{
+								deliveries: ctx.query.deliveries({
+									name: 'row',
+									where: { id: { eq: id }, status: { eq: 'failed' } },
+									limit: 1
+								}),
+								fleet_alerts: ctx.query.fleet_alerts({
+									name: 'row',
+									where: {
+										delivery_id: { eq: id },
+										status: { in: ['open', 'acknowledged'] }
+									},
+									limit: 50,
+									omit: ['summary', 'resolution_notes']
+								})
 							},
-							fleet_alerts: {
-								where: {
-									delivery_id: { eq: id },
-									status: { in: ['open', 'acknowledged'] }
-								},
-								fields: ['revision'],
-								limit: 50
-							}
-						});
+							{ concurrency: 'unbounded' }
+						);
 			const failed = found?.deliveries.rows[0];
 			if (found === null || failed === undefined)
 				return yield* Effect.fail(new Error(t('board.requeue_none')));
-			return yield* ctx.act({
-				'deliveries.update': [{ target: failed, set: { status: 'pending', route_id: null } }],
+			return yield* ctx.transaction([
+				ctx.update.deliveries([{ target: failed, set: { status: 'pending', route_id: null } }]),
 				...(found.fleet_alerts.rows.length === 0
-					? {}
-					: {
-							'fleet_alerts.update': found.fleet_alerts.rows.map((alert) => ({
-								target: alert,
-								set: {
-									status: 'resolved' as const,
-									resolution_notes: t('board.requeued_note')
-								}
-							}))
-						})
-			});
+					? []
+					: [
+							ctx.update.fleet_alerts(
+								found.fleet_alerts.rows.map((alert) => ({
+									target: alert,
+									set: {
+										status: 'resolved' as const,
+										resolution_notes: t('board.requeued_note')
+									}
+								}))
+							)
+						])
+			]);
 		});
 </script>
 
@@ -118,7 +124,7 @@
 		<Scroll name={t('board.tab_routes')} size="fill">
 			<Stack gap="sm">
 				{#each routes as route (route.id)}
-					{@const own = stops.filter((stop) => stop.route_id === route.id)}
+					{@const own = stops.filter((stop) => stop.route_id?.id === route.id)}
 					{@const focused = selection?.id === route.id}
 					<Surface padding="sm" class={focused ? SELECTED : undefined}>
 						<Stack gap="xs" {@attach focused ? reveal : undefined}>
@@ -232,7 +238,7 @@
 				toggle(
 					select_stop(
 						stop,
-						routes.find((route) => route.id === stop.route_id)
+						routes.find((route) => route.id === stop.route_id?.id)
 					)
 				);
 		}}
@@ -280,16 +286,12 @@
 						{
 							label: t('board.acknowledge'),
 							run: (alert: { readonly id: Id<'fleet_alerts'>; readonly revision: number }) =>
-								ctx.act({
-									'fleet_alerts.update': [{ target: alert, set: { status: 'acknowledged' } }]
-								})
+								ctx.update.fleet_alerts([{ target: alert, set: { status: 'acknowledged' } }])
 						},
 						{
 							label: t('board.resolve'),
 							run: (alert: { readonly id: Id<'fleet_alerts'>; readonly revision: number }) =>
-								ctx.act({
-									'fleet_alerts.update': [{ target: alert, set: { status: 'resolved' } }]
-								})
+								ctx.update.fleet_alerts([{ target: alert, set: { status: 'resolved' } }])
 						},
 						{
 							label: t('board.requeue_stop'),

@@ -26,7 +26,6 @@ import {
 	uuid,
 	wholeDays,
 	workspace,
-	storedQuery,
 	packTerms,
 	Company,
 	type Stage
@@ -146,7 +145,13 @@ const SECOND = { employee: uuid(9014), employment: uuid(9016) };
 
 /** One person's payslip of a period's run: net, checkpoints by code and lines, without the ids a workspace mints. */
 const slipOf = (t: Stage, period = '2026-02', employment: string = uuid(6)) =>
-	storedQuery(t, { payslip: { limit: 100 }, payroll_run: { limit: 100 } }).pipe(
+	Effect.all(
+		{
+			payslip: t.stored_query.payslip({ name: 'row', limit: 100 }),
+			payroll_run: t.stored_query.payroll_run({ name: 'row', limit: 100 })
+		},
+		{ concurrency: 'unbounded' }
+	).pipe(
 		Effect.map((got) => {
 			const ran = got.payroll_run.rows.find((row) => row.period === period);
 			const slip = got.payslip.rows.find(
@@ -190,8 +195,8 @@ const paid = <E = never>(
 		return yield* slipOf(t);
 	}).pipe(Effect.provide(books({ seed, now: NOW })));
 const rosterOn = (t: Stage, date: string) =>
-	storedQuery(t, { roster_entry: { limit: 1000 } }).pipe(
-		Effect.map(({ roster_entry }) => {
+	t.stored_query.roster_entry({ name: 'row', limit: 1000 }).pipe(
+		Effect.map((roster_entry) => {
 			const row = roster_entry.rows.find(
 				(entry) => String(entry.work_date) === date && entry.employment_id === uuid(6)
 			);
@@ -238,15 +243,13 @@ describe('an absence, read from the roster by a real run', () => {
 			return paid(seed, (t) =>
 				t.as(t.admin).pipe(
 					Effect.flatMap((caller) =>
-						caller.act({
-							'leave_catalog_entry.create': [
-								leaveCreate({
-									employment_id: EMPLOYMENT,
-									catalog_code: 'NPL',
-									days: wholeDays(DAY)
-								})
-							]
-						})
+						caller.create.leave_catalog_entry([
+							leaveCreate({
+								employment_id: EMPLOYMENT,
+								catalog_code: 'NPL',
+								days: wholeDays(DAY)
+							})
+						])
 					)
 				)
 			).pipe(
@@ -270,19 +273,17 @@ describe('an absence, read from the roster by a real run', () => {
 			yield* run(t, '2026-02');
 			const before = yield* slipOf(t);
 			assert.ok(checkpoint(before, 'PRORATED') < checkpoint(before, 'BASIC'));
-			yield* (yield* t.as(t.admin)).act({
-				'roster_entry.update': [
-					{
-						target: yield* rosterOn(t, DAY),
-						set: { actual_worked_intervals: clockIn(DAY, SHIFT) }
-					}
-				]
-			});
+			yield* (yield* t.as(t.admin)).update.roster_entry([
+				{
+					target: yield* rosterOn(t, DAY),
+					set: { actual_worked_intervals: clockIn(DAY, SHIFT) }
+				}
+			]);
 			yield* t.run_due();
 			yield* settled(t);
 			const after = yield* slipOf(t);
 			assert.equal(checkpoint(after, 'PRORATED'), checkpoint(after, 'BASIC'));
-			assert.equal((yield* storedQuery(t, { payslip: { limit: 100 } })).payslip.rows.length, 1);
+			assert.equal((yield* t.stored_query.payslip({ name: 'row', limit: 100 })).rows.length, 1);
 		}).pipe(Effect.provide(books({ seed: seedOf(unclocked), now: NOW })))
 	);
 
@@ -294,14 +295,12 @@ describe('an absence, read from the roster by a real run', () => {
 				const t = yield* TestWorkspace;
 				const ran = yield* pay(t, '2026-02');
 				const february = yield* slipOf(t);
-				yield* (yield* t.as(t.admin)).act({
-					'roster_entry.update': [
-						{
-							target: yield* rosterOn(t, DAY),
-							set: { actual_worked_intervals: clockIn(DAY, SHIFT) }
-						}
-					]
-				});
+				yield* (yield* t.as(t.admin)).update.roster_entry([
+					{
+						target: yield* rosterOn(t, DAY),
+						set: { actual_worked_intervals: clockIn(DAY, SHIFT) }
+					}
+				]);
 				yield* settled(t);
 				assert.match(
 					String(yield* Effect.flip(dropped(t, ran))),
@@ -395,11 +394,9 @@ describe('a late clock-in', () => {
 			const t = yield* TestWorkspace;
 			for (const from of ins) {
 				const target = yield* rosterOn(t, DAY);
-				yield* (yield* t.as(t.admin)).act({
-					'roster_entry.update': [
-						{ target, set: { actual_worked_intervals: clockIn(DAY, [from, '16:00']) } }
-					]
-				});
+				yield* (yield* t.as(t.admin)).update.roster_entry([
+					{ target, set: { actual_worked_intervals: clockIn(DAY, [from, '16:00']) } }
+				]);
 				yield* t.run_due();
 			}
 			return yield* notices(t);
@@ -521,15 +518,13 @@ describe('a late clock-in', () => {
 					const t = yield* TestWorkspace;
 					yield* syncAll(t);
 					const hr = yield* t.as(t.member(['hr_manager'], { id: uuid(77) }));
-					yield* hr.act({
-						'leave_catalog_entry.create': [
-							leaveCreate({
-								employment_id: EMPLOYMENT,
-								catalog_code: 'ANNUAL_LEAVE',
-								days: wholeDays(DAY)
-							})
-						]
-					});
+					yield* hr.create.leave_catalog_entry([
+						leaveCreate({
+							employment_id: EMPLOYMENT,
+							catalog_code: 'ANNUAL_LEAVE',
+							days: wholeDays(DAY)
+						})
+					]);
 					yield* hr.run('late_notice', {}, JobResult);
 					yield* t.run_due();
 					return yield* allNotices(t);
@@ -672,29 +667,25 @@ describe('one roster day a person', () => {
 			const again = yield* Effect.flip(
 				t.as(t.admin).pipe(
 					Effect.flatMap((caller) =>
-						caller.act({
-							'roster_entry.create': [
-								{
-									employment_id: EMPLOYMENT,
-									work_date: PlainDate.make(DAY),
-									shift_definition_id: idOf('shift_definition', WORK)
-								}
-							]
-						})
+						caller.create.roster_entry([
+							{
+								employment_id: EMPLOYMENT,
+								work_date: PlainDate.make(DAY),
+								shift_definition_id: idOf('shift_definition', WORK)
+							}
+						])
 					)
 				)
 			);
 			assert.match(String(again), /another record already has this/);
 			const held = yield* rosterOn(t, DAY);
-			yield* (yield* t.as(t.admin)).act({
-				'roster_entry.update': [
-					{
-						target: held,
-						set: { planned_overtime_intervals: clockIn(DAY, ['16:00', '18:00']) }
-					}
-				]
-			});
-			const { roster_entry } = yield* storedQuery(t, { roster_entry: { limit: 1000 } });
+			yield* (yield* t.as(t.admin)).update.roster_entry([
+				{
+					target: held,
+					set: { planned_overtime_intervals: clockIn(DAY, ['16:00', '18:00']) }
+				}
+			]);
+			const roster_entry = yield* t.stored_query.roster_entry({ name: 'row', limit: 1000 });
 			assert.equal(roster_entry.rows.filter((row) => String(row.work_date) === DAY).length, 1);
 		}).pipe(Effect.provide(workspace({ seed: seedOf(month()), now: NOW })))
 	);
@@ -750,14 +741,12 @@ describe('a kiosk punch', () => {
 				yield* t.run_due();
 				yield* settled(t);
 				assert.deepEqual(yield* slipOf(t), absent);
-				yield* (yield* t.as(t.admin)).act({
-					'roster_entry.update': [
-						{
-							target: yield* rosterOn(t, DAY),
-							set: { actual_worked_intervals: clockIn(DAY, SHIFT) }
-						}
-					]
-				});
+				yield* (yield* t.as(t.admin)).update.roster_entry([
+					{
+						target: yield* rosterOn(t, DAY),
+						set: { actual_worked_intervals: clockIn(DAY, SHIFT) }
+					}
+				]);
 				yield* settled(t);
 				assert.ok(yield* whole);
 			}).pipe(Effect.provide(workspace({ seed, now: at(DAY, SHIFT[0]) })))
@@ -792,17 +781,15 @@ describe('a work event', () => {
 	const record = (t: Stage, code: string, from: string, to: string, employment?: string) =>
 		t.as(t.admin).pipe(
 			Effect.flatMap((caller) =>
-				caller.act({
-					'work_event.create': [
-						{
-							entity_id: ENTITY,
-							catalog_code: code,
-							from: PlainDate.unsafe(from),
-							to: PlainDate.unsafe(to),
-							...(employment === undefined ? {} : { employment_id: idOf('employment', employment) })
-						}
-					]
-				})
+				caller.create.work_event([
+					{
+						entity_id: ENTITY,
+						catalog_code: code,
+						from: PlainDate.unsafe(from),
+						to: PlainDate.unsafe(to),
+						...(employment === undefined ? {} : { employment_id: idOf('employment', employment) })
+					}
+				])
 			)
 		);
 	const february = (seed: Seed, events: readonly (readonly [from: string, to: string])[]) =>
@@ -871,25 +858,21 @@ describe('a work event', () => {
 				const t = yield* Company;
 				const hr = yield* t.as(t.admin);
 				yield* record(t, 'EMPLOYER_SHUTDOWN', DAY, DAY);
-				yield* hr.act({
-					'leave_catalog_entry.create': [
-						leaveCreate({
-							employment_id: EMPLOYMENT,
-							catalog_code: 'NPL',
-							days: wholeDays(DAY)
-						})
-					]
-				});
+				yield* hr.create.leave_catalog_entry([
+					leaveCreate({
+						employment_id: EMPLOYMENT,
+						catalog_code: 'NPL',
+						days: wholeDays(DAY)
+					})
+				]);
 				yield* pay(t, '2026-02');
 				const original = yield* slipOf(t);
 				const withheld = line(original, 'NPL');
 				assert.ok(withheld > 0);
-				const [event] = (yield* storedQuery(t, { work_event: { limit: 1 } })).work_event.rows;
+				const [event] = (yield* t.stored_query.work_event({ name: 'default', limit: 1 })).rows;
 				assert.ok(event);
 				const moved = PlainDate.unsafe('2026-02-11');
-				yield* hr.act({
-					'work_event.update': [{ target: event, set: { from: moved, to: moved } }]
-				});
+				yield* hr.update.work_event([{ target: event, set: { from: moved, to: moved } }]);
 				yield* run(t, '2026-03');
 				const correction = yield* carriedFor(t, '2026-03', '2026-02');
 				assert.equal(correction['NPL/EMPLOYEE'], withheld);
@@ -1049,16 +1032,14 @@ describe('a holiday and the days around it', () => {
 				yield* syncAll(t);
 				const admin = yield* t.as(t.admin);
 				// leave is not taken on a holiday that stands: this one is declared after the leave was filed
-				yield* admin.act({
-					'leave_catalog_entry.create': [
-						leaveCreate({
-							employment_id: EMPLOYMENT,
-							catalog_code: 'MEDICAL_LEAVE',
-							days: wholeDays('2026-02-09', HOLIDAY, '2026-02-11')
-						})
-					]
-				});
-				yield* admin.act({ 'holiday.create': [holiday] });
+				yield* admin.create.leave_catalog_entry([
+					leaveCreate({
+						employment_id: EMPLOYMENT,
+						catalog_code: 'MEDICAL_LEAVE',
+						days: wholeDays('2026-02-09', HOLIDAY, '2026-02-11')
+					})
+				]);
+				yield* admin.create.holiday([holiday]);
 				yield* run(t, '2026-02');
 				const onLeave = yield* slipOf(t);
 				assert.deepEqual(onLeave.checkpoints, plain.checkpoints);
@@ -1080,12 +1061,10 @@ describe('a run reads once', () => {
 			// the administrator is minted before the count starts
 			const admin = yield* t.as(t.admin);
 			t.count.reset();
-			yield* admin.act({
-				'payroll_run.create': [{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }]
-			});
+			yield* admin.create.payroll_run([{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }]);
 			yield* settled(t);
 			const counted = t.count.reads;
-			const { payslip } = yield* storedQuery(t, { payslip: { limit: 100 } });
+			const payslip = yield* t.stored_query.payslip({ name: 'row', limit: 100 });
 			assert.equal(payslip.rows.length, people);
 			return counted;
 		}).pipe(Effect.provide(workspace({ seed: withPeople(seedOf(unclocked), people), now: NOW })));

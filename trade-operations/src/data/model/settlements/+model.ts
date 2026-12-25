@@ -11,7 +11,7 @@ export default model('settlements', {
 		source_updated_at: { kind: 'instant' },
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } }
 	},
-	outputs: { default: 'all' },
+	queries: { default: 'all' },
 	constraints: { source_code: { unique: ['source', 'external_code'], import_key: true } },
 	indexes: { search: { text: ['name', 'code'] } },
 	create: { fields: 'all' },

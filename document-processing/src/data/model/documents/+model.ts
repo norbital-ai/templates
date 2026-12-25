@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
 import { correctable, rechecked } from './recheck.js';
 
@@ -114,7 +115,7 @@ export default model('documents', {
 		status: { on: ['status'] },
 		document_type_id: { on: ['document_type_id'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			document_type_id: {
@@ -122,29 +123,41 @@ export default model('documents', {
 			},
 			reviewed_by: { fields: ['name'] },
 			sources: { fields: ['title', 'file'] }
+		},
+		row: { fields: 'all' },
+		/** What a reading works from: it takes minutes, and an edit of anything here meanwhile stops its write. */
+		reading: {
+			fields: ['doc_no', 'title', 'status', 'corrections', 'places', 'created_by'],
+			document_type_id: {
+				fields: ['title', 'sections', 'named_by', 'guidance', 'rules', 'lookups', 'semantic_checks']
+			},
+			sources: { fields: ['title', 'file'] }
 		}
 	},
 	create: {
 		fields: ['document_type_id', 'title'],
 		sources: { fields: ['title', 'file'] },
 		transform: function* (changes, ctx) {
-			const { document_types, source_files } = yield* ctx.query({
-				document_types: {
-					where: {
-						id: { in: changes.map(({ set }) => set.document_type_id) },
-						status: { eq: 'published' }
-					},
-					fields: ['key'],
-					limit: changes.length
+			const { document_types, source_files } = yield* Effect.all(
+				{
+					document_types: ctx.query.document_types({
+						name: 'default',
+						where: {
+							id: { in: changes.map(({ set }) => set.document_type_id) },
+							status: { eq: 'published' }
+						},
+						limit: changes.length
+					}),
+					// the files come inside the document, or beside it in the same act
+					source_files: ctx.query.source_files({
+						name: 'default',
+						where: { document_id: { in: changes.map(({ after }) => after.id) } },
+						as_of: 'write',
+						limit: 10_000
+					})
 				},
-				// the files come inside the document, or beside it in the same act
-				source_files: {
-					where: { document_id: { in: changes.map(({ after }) => after.id) } },
-					fields: ['document_id'],
-					as_of: 'act',
-					limit: 10_000
-				}
-			});
+				{ concurrency: 'unbounded' }
+			);
 			const filed = new Set(source_files.rows.map((row) => row.document_id));
 			const bare = changes.findIndex(({ after }) => !filed.has(after.id));
 			if (bare >= 0) return yield* ctx.refuse('errors.no_files', { row: bare });

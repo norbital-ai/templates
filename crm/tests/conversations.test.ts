@@ -59,20 +59,16 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z' }), { excludeTestServices: t
 				Effect.gen(function* () {
 					const t = yield* TestWorkspace;
 					const admin = yield* t.as(t.admin);
-					const company = yield* admin.act({
-						'companies.create': [{ name: 'Lumen Learning Centre' }]
-					});
+					const company = yield* admin.create.companies([{ name: 'Lumen Learning Centre' }]);
 					const companyId = committed(company).of('companies').id;
-					const contact = yield* admin.act({
-						'contacts.create': [
-							{
-								full_name: 'Aaron Lim',
-								email: 'Aaron.Lim@example.test',
-								phone: '+65 8123 4506',
-								company_id: companyId
-							}
-						]
-					});
+					const contact = yield* admin.create.contacts([
+						{
+							full_name: 'Aaron Lim',
+							email: 'Aaron.Lim@example.test',
+							phone: '+65 8123 4506',
+							company_id: companyId
+						}
+					]);
 					const aaron = committed(contact).of('contacts').id;
 					const at = t.clock.now();
 					const sales = yield* member(t, ['sales', 'crm']);
@@ -100,9 +96,11 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z' }), { excludeTestServices: t
 					yield* admin.run('sync_messages', {}, JobResult);
 					t.clock.advance('5min');
 					yield* t.run_due();
-					const { rows } = (yield* admin.query({
-						activities: { where: { source_user: { eq: sales.id } }, order_by: { subject: 'asc' } }
-					})).activities;
+					const { rows } = yield* admin.query.activities({
+						name: 'row',
+						where: { source_user: { eq: sales.id } },
+						order_by: { subject: 'asc' }
+					});
 					expect(
 						rows.map((r) => [r['transport'], r['subject'], r['contact_id'], r['company']])
 					).toEqual([
@@ -115,15 +113,16 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z' }), { excludeTestServices: t
 						required(rows.find((r) => r['subject'] === 'Partnership')).id
 					);
 					expect(
-						(yield* admin.act({
-							'activities.update': [
-								{ target: yield* t.target('activities', stranger), set: { contact_id: aaron } }
-							]
-						})).kind
+						(yield* admin.update.activities([
+							{ target: yield* t.target('activities', stranger), set: { contact_id: aaron } }
+						])).kind
 					).toBe('committed');
 					expect(
-						(yield* admin.query({ activities: { where: { id: { eq: stranger } }, limit: 1 } }))
-							.activities.rows[0] ?? null
+						(yield* admin.query.activities({
+							name: 'row',
+							where: { id: { eq: stranger } },
+							limit: 1
+						})).rows[0] ?? null
 					).toMatchObject({
 						contact_id: aaron,
 						company: companyId
@@ -151,32 +150,30 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z' }), { excludeTestServices: t
 				yield* t.receive(phone, { ...chat, id: 'on-personal-phone' });
 				const thread = Effect.fnUntraced(function* (integration: Id<'sys_integration'>) {
 					yield* t.run_due();
-					const message = (yield* admin.query({
-						sys_message: { where: { integration: { eq: integration } }, fields: ['conversation'] }
-					})).sys_message.rows[0];
+					const message = (yield* admin.query.sys_message({
+						name: 'default',
+						where: { integration: { eq: integration } }
+					})).rows[0];
 					if (message === undefined) throw new Error('The received source message is missing.');
-					const existing = (yield* admin.query({
-						activities: {
-							where: { source_message: { eq: nativeId('sys_message', message.id) } },
-							limit: 1
-						}
-					})).activities.rows[0];
+					const existing = (yield* admin.query.activities({
+						name: 'row',
+						where: { source_message: { eq: nativeId('sys_message', message.id) } },
+						limit: 1
+					})).rows[0];
 					if (existing !== undefined) {
 						return {
 							activity: nativeId('activities', existing.id),
 							conversation: message['conversation']
 						};
 					}
-					const created = yield* admin.act({
-						'activities.create': [
-							{
-								kind: 'message',
-								subject: 'Call',
-								handle: chat.from.handle,
-								source_message: nativeId('sys_message', message.id)
-							}
-						]
-					});
+					const created = yield* admin.create.activities([
+						{
+							kind: 'message',
+							subject: 'Call',
+							handle: chat.from.handle,
+							source_message: nativeId('sys_message', message.id)
+						}
+					]);
 					return {
 						activity: committed(created).of('activities').id,
 						conversation: message['conversation']
@@ -194,12 +191,10 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z' }), { excludeTestServices: t
 						instance: line,
 						message: { text: 'Yes, 3pm works.' }
 					});
-					const [reply] = (yield* admin.query({
-						sys_message: {
-							where: { integration: { eq: line }, direction: { eq: 'outbound' } },
-							fields: ['conversation']
-						}
-					})).sys_message.rows;
+					const [reply] = (yield* admin.query.sys_message({
+						name: 'default',
+						where: { integration: { eq: line }, direction: { eq: 'outbound' } }
+					})).rows;
 					expect(reply?.['conversation']).toBe(on.conversation);
 				}
 				// a member's own phone synchronizes messages; it never sends a reply

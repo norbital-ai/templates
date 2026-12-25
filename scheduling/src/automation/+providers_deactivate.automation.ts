@@ -1,4 +1,4 @@
-import { automation, type ActInput, type CreateInput } from '@norbital-ai/fuselage';
+import { automation, type WriteInput, type CreateInput } from '@norbital-ai/fuselage';
 import { DateTime } from 'effect';
 import { loadPool, targetOf } from '../lib/dispatch.js';
 import { epochMs, formatInstant, toInstant } from '../lib/format.js';
@@ -14,7 +14,7 @@ export default automation({
 	output: { kind: 'object', fields: { proposed: { kind: 'int' }, open: { kind: 'int' } } },
 	policies: ['operations'],
 	run: function* ({ last_day, targets }, ctx) {
-		const updates: Extract<ActInput<'appointments.update'>, readonly unknown[]>[number][] = [];
+		const updates: Extract<WriteInput<'appointments.update'>, readonly unknown[]>[number][] = [];
 		const notices: CreateInput<'customer_notices'>[] = [];
 		for (const provider of targets) {
 			if (provider.status !== 'active')
@@ -29,19 +29,16 @@ export default automation({
 			)
 		);
 		const leaving = new Set(targets.map((p) => p.id));
-		const { rows: later, next } = (yield* ctx.query({
-			appointments: {
-				where: {
-					provider: { in: [...leaving] },
-					status: { eq: 'scheduled' },
-					slot: { overlaps: { start: after, end: null } }
-				},
-				fields: ['provider', 'revision', 'number', 'slot', 'location', 'skill', 'booking'],
-				limit: 2000,
-				booking: { fields: ['customer'] }
-			}
-		})).appointments;
-		// Every later appointment is re-proposed in this one act; none may be left behind.
+		const { rows: later, next } = yield* ctx.query.appointments({
+			name: 'dispatch',
+			where: {
+				provider: { in: [...leaving] },
+				status: { eq: 'scheduled' },
+				slot: { overlaps: { start: after, end: null } }
+			},
+			limit: 2000
+		});
+		// Every later appointment is re-proposed in this one transaction; none may be left behind.
 		if (next !== null) return yield* ctx.refuse('errors.schedule_too_large');
 		const starts = later.map((a) => a.slot.start).sort((a, b) => epochMs(a) - epochMs(b));
 		const first = starts.at(0);
@@ -92,14 +89,16 @@ export default automation({
 				});
 			}
 		}
-		yield* ctx.act({
-			'providers.update': targets.map((provider) => ({
-				target: provider,
-				set: { status: 'inactive' as const, inactive_since: last_day }
-			})),
-			...(updates.length > 0 ? { 'appointments.update': updates } : {}),
-			...(notices.length > 0 ? { 'customer_notices.create': notices } : {})
-		});
+		yield* ctx.transaction([
+			ctx.update.providers(
+				targets.map((provider) => ({
+					target: provider,
+					set: { status: 'inactive' as const, inactive_since: last_day }
+				}))
+			),
+			...(updates.length > 0 ? [ctx.update.appointments(updates)] : []),
+			...(notices.length > 0 ? [ctx.create.customer_notices(notices)] : [])
+		]);
 		return { proposed: updates.length - open, open };
 	}
 });

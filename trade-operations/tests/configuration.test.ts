@@ -67,39 +67,31 @@ layer(
 				).not.toMatchObject({ kind: 'committed' });
 				expect(
 					yield* Effect.flip(
-						as.act({
-							'commercial_settings.update': [
-								{
-									target: yield* t.target('commercial_settings', SETTINGS),
-									set: { stock_fresh_minutes: 21 }
-								}
-							]
-						})
-					)
-				).toMatchObject({ _tag: 'ActRefused' });
-				committed(
-					yield* as.act({
-						'commercial_settings.update': [
-							{
-								target: yield* t.target('commercial_settings', SETTINGS),
-								set: { floor_rule: 'refuse' }
-							}
-						]
-					})
-				).of('commercial_settings');
-				committed(
-					yield* (yield* t.as(t.admin)).act({
-						'commercial_settings.update': [
+						as.update.commercial_settings([
 							{
 								target: yield* t.target('commercial_settings', SETTINGS),
 								set: { stock_fresh_minutes: 21 }
 							}
-						]
-					})
+						])
+					)
+				).toMatchObject({ _tag: 'ActRefused' });
+				committed(
+					yield* as.update.commercial_settings([
+						{
+							target: yield* t.target('commercial_settings', SETTINGS),
+							set: { floor_rule: 'refuse' }
+						}
+					])
 				).of('commercial_settings');
-				expect(
-					(yield* as.query({ commercial_settings: {} })).commercial_settings.rows
-				).toMatchObject([
+				committed(
+					yield* (yield* t.as(t.admin)).update.commercial_settings([
+						{
+							target: yield* t.target('commercial_settings', SETTINGS),
+							set: { stock_fresh_minutes: 21 }
+						}
+					])
+				).of('commercial_settings');
+				expect((yield* as.query.commercial_settings({ name: 'default' })).rows).toMatchObject([
 					{ id: SETTINGS, code: 'default', stock_fresh_minutes: 21, floor_rule: 'refuse' }
 				]);
 			})
@@ -109,18 +101,16 @@ layer(
 			const t = yield* Trade;
 			const kingdee = fixtureId('sys_integration', 'kingdee');
 			committed(
-				yield* (yield* t.as(t.admin)).act({
-					'sys_integration.update': [
-						{ target: { id: kingdee }, set: { configuration: { maxWindowMinutes: 20 } } }
-					]
-				})
+				yield* (yield* t.as(t.admin)).update.sys_integration([
+					{ target: { id: kingdee }, set: { configuration: { maxWindowMinutes: 20 } } }
+				])
 			).of('sys_integration');
 			for (const team of ['configuration', 'sales'] as const)
 				expect(
 					yield* Effect.flip(
-						(yield* t.as(t.member([team]))).act({
-							'sys_integration.update': [{ target: { id: kingdee }, set: { active: false } }]
-						})
+						(yield* t.as(t.member([team]))).update.sys_integration([
+							{ target: { id: kingdee }, set: { active: false } }
+						])
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 		})
@@ -195,28 +185,26 @@ layer(
 			const account = base.writeAccount;
 			const kingdee = fixtureId('sys_integration', 'kingdee');
 			committed(
-				yield* (yield* t.as(t.admin)).act({
-					'sys_integration.update': [
-						{
-							target: { id: kingdee },
-							set: {
-								configuration: {
-									...base,
-									creditPolicy: 'kis-org-credit-v1',
-									creditAccount: account,
-									directWriteCreditLimit: true,
-									purchaseAccount: account,
-									invoiceAnalysisAccount: account,
-									purchaseListingAccount: account,
-									receivablesAccount: account,
-									payablesAccount: account,
-									stockAvailabilityAccount: account,
-									stockLotCostAccount: account
-								}
+				yield* (yield* t.as(t.admin)).update.sys_integration([
+					{
+						target: { id: kingdee },
+						set: {
+							configuration: {
+								...base,
+								creditPolicy: 'kis-org-credit-v1',
+								creditAccount: account,
+								directWriteCreditLimit: true,
+								purchaseAccount: account,
+								invoiceAnalysisAccount: account,
+								purchaseListingAccount: account,
+								receivablesAccount: account,
+								payablesAccount: account,
+								stockAvailabilityAccount: account,
+								stockLotCostAccount: account
 							}
 						}
-					]
-				})
+					}
+				])
 			).of('sys_integration');
 			crossings = 0;
 			yield* t.syncs.test('kingdee');

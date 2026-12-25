@@ -33,25 +33,26 @@ export default automation({
 		if (apollo === null) return yield* ctx.refuse('errors.apollo_account');
 		const mailbox = apollo.email_account_id;
 		if (mailbox === null) return yield* ctx.refuse('errors.apollo_mailbox');
-		const read = yield* ctx.query({
-			cohorts: {
-				where: { id: { eq: input.cohort } },
-				fields: ['name', 'status', 'apollo_sequence_id', 'revision'],
-				limit: 1,
-				sequence: { fields: ['name', 'steps'] }
+		const read = yield* Effect.all(
+			{
+				cohorts: ctx.query.cohorts({
+					name: 'default',
+					where: { id: { eq: input.cohort } },
+					limit: 1
+				}),
+				cohort_members: ctx.query.cohort_members({
+					name: 'default',
+					where: { cohort: { eq: input.cohort } },
+					limit: COHORT_MEMBERS,
+					omit: ['cohort', 'projects_sent']
+				}),
+				outreach_settings: ctx.query.outreach_settings({
+					name: 'default',
+					limit: 1
+				})
 			},
-			cohort_members: {
-				where: { cohort: { eq: input.cohort } },
-				fields: ['apollo_contact_id', 'enrolled_on', 'revision'],
-				limit: COHORT_MEMBERS,
-				contact: { fields: ['full_name', 'email'] },
-				company: { fields: ['name'] }
-			},
-			outreach_settings: {
-				fields: ['sender_name', 'apollo_projects_variable', 'apollo_field_id', 'revision'],
-				limit: 1
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const cohort = read.cohorts.rows[0];
 		const settings = read.outreach_settings.rows[0];
 		if (cohort === undefined || cohort.sequence === null)
@@ -65,16 +66,14 @@ export default automation({
 			contact === null || company === null ? [] : [{ ...member, contact, company }]
 		);
 		if (members.length === 0) return yield* ctx.refuse('errors.cohort_empty');
-		const keptRead = (yield* ctx.query({
-			potential_projects: {
-				where: {
-					company: { in: [...new Set(members.map((member) => member.company.id))] },
-					status: { eq: 'kept' }
-				},
-				fields: ['company', 'summary', 'rank', 'status'],
-				limit: 10_000
-			}
-		})).potential_projects;
+		const keptRead = yield* ctx.query.potential_projects({
+			name: 'row',
+			where: {
+				company: { in: [...new Set(members.map((member) => member.company.id))] },
+				status: { eq: 'kept' }
+			},
+			limit: 10_000
+		});
 		if (keptRead.next !== null)
 			return yield* ctx.refuse('errors.cohort_too_large', { values: { max: COHORT_MEMBERS } });
 		const kept = keptRead.rows;
@@ -91,14 +90,12 @@ export default automation({
 				})
 				.pipe(Effect.flatMap(Schema.decodeUnknownEffect(ApolloField)));
 			field = created.typed_custom_fields[0].id;
-			yield* ctx.act({
-				'outreach_settings.update': [
-					{
-						target: { id: settings.id, revision: settings.revision },
-						set: { apollo_field_id: field }
-					}
-				]
-			});
+			yield* ctx.update.outreach_settings([
+				{
+					target: { id: settings.id, revision: settings.revision },
+					set: { apollo_field_id: field }
+				}
+			]);
 		}
 
 		// a draft's steps go to Apollo: the cohort's sequence is created (and named on the cohort) or replaced
@@ -118,14 +115,12 @@ export default automation({
 					})
 					.pipe(Effect.flatMap(Schema.decodeUnknownEffect(ApolloSequence)));
 				sequence = created.emailer_campaign.id;
-				yield* ctx.act({
-					'cohorts.update': [
-						{
-							target: { id: cohort.id, revision: cohort.revision },
-							set: { apollo_sequence_id: sequence }
-						}
-					]
-				});
+				yield* ctx.update.cohorts([
+					{
+						target: { id: cohort.id, revision: cohort.revision },
+						set: { apollo_sequence_id: sequence }
+					}
+				]);
 			} else
 				yield* ctx.request(apollo.instance, {
 					method: 'PUT',
@@ -205,23 +200,30 @@ export default automation({
 				.pipe(Effect.flatMap(Schema.decodeUnknownEffect(ApolloEnrolled)));
 			for (const id of Object.keys(answer.skipped_contact_ids ?? {})) skipped.add(id);
 		}
-		const now = (yield* ctx.query({
-			cohorts: { where: { id: { eq: cohort.id } }, fields: ['revision'], limit: 1 }
-		})).cohorts.rows[0];
-		yield* ctx.act({
-			'cohort_members.update': linked.map(({ member, projects, id }) => ({
-				target: { id: member.id, revision: member.revision },
-				set: {
-					apollo_contact_id: id,
-					projects_sent: projects || null,
-					...(member.enrolled_on == null && !skipped.has(id) ? { enrolled_on: ctx.today } : {})
-				}
-			})),
-			'cohorts.update':
-				now === undefined || cohort.status !== 'draft'
-					? []
-					: [{ target: { id: cohort.id, revision: now.revision }, set: { status: 'launched' } }]
-		});
+		const now = (yield* ctx.query.cohorts({
+			name: 'row',
+			where: { id: { eq: cohort.id } },
+			limit: 1
+		})).rows[0];
+		yield* ctx.transaction([
+			ctx.update.cohort_members(
+				linked.map(({ member, projects, id }) => ({
+					target: { id: member.id, revision: member.revision },
+					set: {
+						apollo_contact_id: id,
+						projects_sent: projects || null,
+						...(member.enrolled_on == null && !skipped.has(id) ? { enrolled_on: ctx.today } : {})
+					}
+				}))
+			),
+			...(now === undefined || cohort.status !== 'draft'
+				? []
+				: [
+						ctx.update.cohorts([
+							{ target: { id: cohort.id, revision: now.revision }, set: { status: 'launched' } }
+						])
+					])
+		]);
 		const enrolled = enrolling.filter(({ id }) => !skipped.has(id)).length;
 		yield* ctx.progress({
 			text: `${enrolled} leads enrolled, ${skipped.size} skipped by Apollo, ${members.length - linked.length} without an email`

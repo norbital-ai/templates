@@ -19,8 +19,6 @@ import {
 	pack,
 	recordEvents,
 	refusal,
-	storedQuery,
-	storedReader,
 	workspace,
 	packTerms,
 	withParameters
@@ -60,33 +58,33 @@ const hr = (t: Kit) => t.as(t.member(['hr_controller']));
 /** A raise keyed for the first of a month: one terms row holding the new rate. */
 const raise = (t: Kit, from = '2026-02-01') =>
 	Effect.flatMap(hr(t), (caller) =>
-		caller.act({
-			'contract_terms.create': [
-				{
-					employment_id: STINT,
-					effective_from: PlainDate.unsafe(from),
-					rate: { amount: RAISED, unit: 'MONTHLY' }
-				}
-			]
-		})
+		caller.create.contract_terms([
+			{
+				employment_id: STINT,
+				effective_from: PlainDate.unsafe(from),
+				rate: { amount: RAISED, unit: 'MONTHLY' }
+			}
+		])
 	);
 /** The stint's terms rows as stored, oldest first. */
 const rows = (t: Kit) =>
-	storedQuery(t, { contract_terms: { limit: 100 } }).pipe(
-		Effect.map(({ contract_terms }) =>
-			contract_terms.rows.toSorted((a, b) =>
-				String(a.effective_from).localeCompare(String(b.effective_from))
+	t.stored_query
+		.contract_terms({ name: 'row', limit: 100 })
+		.pipe(
+			Effect.map((contract_terms) =>
+				contract_terms.rows.toSorted((a, b) =>
+					String(a.effective_from).localeCompare(String(b.effective_from))
+				)
 			)
-		)
-	);
+		);
 /** The pack's stint with its dated rows, its person and their dependants, as the source reads them. */
 const stint = (t: Kit) =>
-	queryRows(storedReader(t), {
-		employment: { limit: 10 },
-		contract_terms: { limit: 100 },
-		statutory_parameters: { limit: 100 },
-		employee_profile: { limit: 10 },
-		dependant: { limit: 100 }
+	queryRows({
+		employment: t.stored_query.employment({ name: 'row', limit: 10 }),
+		contract_terms: t.stored_query.contract_terms({ name: 'row', limit: 100 }),
+		statutory_parameters: t.stored_query.statutory_parameters({ name: 'row', limit: 100 }),
+		employee_profile: t.stored_query.employee_profile({ name: 'row', limit: 10 }),
+		dependant: t.stored_query.dependant({ name: 'row', limit: 100 })
 	}).pipe(
 		Effect.map((found) => {
 			const [parts] = partsIn(found);
@@ -109,11 +107,13 @@ const periods = (t: Kit) =>
 const reach = (t: Kit, instant: string) =>
 	Effect.sync(() => t.clock.set(instant)).pipe(Effect.andThen(t.run_due()));
 const failures = (t: Kit) =>
-	storedQuery(t, { obligation: { limit: 200 } }).pipe(
-		Effect.map(({ obligation }) =>
-			obligation.rows.map((row) => row.title).filter((title) => /failed/.test(title))
-		)
-	);
+	t.stored_query
+		.obligation({ name: 'row', limit: 200 })
+		.pipe(
+			Effect.map((obligation) =>
+				obligation.rows.map((row) => row.title).filter((title) => /failed/.test(title))
+			)
+		);
 
 describe('a terms row dated ahead of its day', () => {
 	const NOW = '2026-01-20T02:00:00.000Z';
@@ -137,11 +137,9 @@ describe('a terms row dated ahead of its day', () => {
 			yield* raise(t);
 			const filed = (yield* rows(t)).at(-1);
 			assert.ok(filed !== undefined);
-			yield* (yield* hr(t)).act({
-				'contract_terms.update': [
-					{ target: filed, set: { effective_from: PlainDate.make('2026-03-01') } }
-				]
-			});
+			yield* (yield* hr(t)).update.contract_terms([
+				{ target: filed, set: { effective_from: PlainDate.make('2026-03-01') } }
+			]);
 			yield* reach(t, '2026-02-01T01:00:00.000Z');
 			assert.equal((yield* rows(t)).length, 2);
 			assert.equal(yield* rateOn(t, '2026-02-28'), RATE);
@@ -154,7 +152,7 @@ describe('a terms row dated ahead of its day', () => {
 			yield* raise(t);
 			const filed = (yield* rows(t)).at(-1);
 			assert.ok(filed !== undefined);
-			yield* (yield* hr(t)).act({ 'contract_terms.delete': [{ target: filed }] });
+			yield* (yield* hr(t)).delete.contract_terms([{ target: filed }]);
 			yield* reach(t, '2026-02-01T01:00:00.000Z');
 			assert.equal((yield* rows(t)).length, 1);
 			assert.equal(yield* rateOn(t, '2026-02-01'), RATE);
@@ -165,15 +163,13 @@ describe('a terms row dated ahead of its day', () => {
 			const t = yield* TestWorkspace;
 			const caller = yield* hr(t);
 			const agreed = yield* refusal(
-				caller.act({
-					'contract_terms.create': [
-						{
-							employment_id: STINT,
-							effective_from: PlainDate.make('2026-02-01'),
-							clears: ['marital_status']
-						}
-					]
-				})
+				caller.create.contract_terms([
+					{
+						employment_id: STINT,
+						effective_from: PlainDate.make('2026-02-01'),
+						clears: ['marital_status']
+					}
+				])
 			);
 			assert.equal(agreed.key, 'errors.contract_terms_clears');
 		}).pipe(Effect.provide(workspace({ seed, now: NOW })))
@@ -189,45 +185,37 @@ describe('a person on a day', () => {
 				const admin = yield* t.as(t.admin);
 				// keyed newest first: the fold goes by a row's date, never by when it was written
 				yield* raise(t, '2026-05-01');
-				yield* admin.act({
-					'contract_terms.create': [
-						{
-							employment_id: STINT,
-							effective_from: PlainDate.make('2026-03-01'),
-							job_title: 'Lead',
-							clears: ['department']
-						}
-					]
-				});
-				yield* admin.act({
-					'contract_terms.create': [
-						{
-							employment_id: STINT,
-							effective_from: PlainDate.make('2026-02-01'),
-							job_title: 'Clerk',
-							department: 'Stores'
-						}
-					]
-				});
-				yield* admin.act({
-					'statutory_parameters.create': [
-						{
-							employment_id: STINT,
-							effective_from: PlainDate.make('2026-03-01'),
-							parameters: { nationality: 'MY' },
-							clears: ['passport_number']
-						}
-					]
-				});
-				yield* admin.act({
-					'statutory_parameters.create': [
-						{
-							employment_id: STINT,
-							effective_from: PlainDate.make('2026-02-01'),
-							parameters: { passport_number: 'A1' }
-						}
-					]
-				});
+				yield* admin.create.contract_terms([
+					{
+						employment_id: STINT,
+						effective_from: PlainDate.make('2026-03-01'),
+						job_title: 'Lead',
+						clears: ['department']
+					}
+				]);
+				yield* admin.create.contract_terms([
+					{
+						employment_id: STINT,
+						effective_from: PlainDate.make('2026-02-01'),
+						job_title: 'Clerk',
+						department: 'Stores'
+					}
+				]);
+				yield* admin.create.statutory_parameters([
+					{
+						employment_id: STINT,
+						effective_from: PlainDate.make('2026-03-01'),
+						parameters: { nationality: 'MY' },
+						clears: ['passport_number']
+					}
+				]);
+				yield* admin.create.statutory_parameters([
+					{
+						employment_id: STINT,
+						effective_from: PlainDate.make('2026-02-01'),
+						parameters: { passport_number: 'A1' }
+					}
+				]);
 				yield* t.run_due();
 
 				const january = yield* on(t, '2026-01-31');
@@ -262,9 +250,9 @@ describe('a person on a day', () => {
 describe('a life event under a run', () => {
 	const NOW = '2026-07-20T02:00:00.000Z';
 	const events = (t: Kit) =>
-		storedQuery(t, { employment: { limit: 10 } }).pipe(
-			Effect.map(({ employment }) => employment.rows.flatMap((row) => row.events ?? []))
-		);
+		t.stored_query
+			.employment({ name: 'row', limit: 10 })
+			.pipe(Effect.map((employment) => employment.rows.flatMap((row) => row.events ?? [])));
 	it.live('is recorded for a day a draft pays', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
@@ -298,23 +286,21 @@ describe('a fact keyed late', () => {
 
 const employer = pack('ZL', 'Asia/Kuala_Lumpur', terms, {}, [], []);
 const companyChanges = (t: Kit) =>
-	storedQuery(t, {
-		entity_change: { where: { entity_id: { eq: ENTITY } }, limit: 10 }
-	}).pipe(Effect.map(({ entity_change }) => entity_change.rows.map(jsonObject)));
+	t.stored_query
+		.entity_change({ name: 'row', where: { entity_id: { eq: ENTITY } }, limit: 10 })
+		.pipe(Effect.map((entity_change) => entity_change.rows.map(jsonObject)));
 
 describe('a company change dated ahead of its day', () => {
 	it.live('is a row not yet in force: its day makes no other row', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			yield* (yield* t.as(t.member(['hr_controller']))).act({
-				'entity_change.create': [
-					{
-						entity_id: ENTITY,
-						effective_from: PlainDate.make('2026-02-01'),
-						pay_methods: { overtime_hour_basis: 'CONTRACT_WEEKLY' }
-					}
-				]
-			});
+			yield* (yield* t.as(t.member(['hr_controller']))).create.entity_change([
+				{
+					entity_id: ENTITY,
+					effective_from: PlainDate.make('2026-02-01'),
+					pay_methods: { overtime_hour_basis: 'CONTRACT_WEEKLY' }
+				}
+			]);
 			yield* t.run_due();
 			const filed = yield* companyChanges(t);
 			assert.equal(filed.length, 2);

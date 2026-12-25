@@ -52,7 +52,8 @@
 	import { openOf, type OrderNow } from '../../../lib/order-impact.js';
 	import {
 		listedProducts,
-		productListRead,
+		productList,
+		productListReads,
 		productMarks,
 		productRulesOf,
 		type ListedProduct,
@@ -115,82 +116,44 @@
 	// ── Saved order reads (Edit / View modes) ──
 	const storedGroupsRead = $derived(
 		order_id
-			? ctx.query({
-					order_groups: {
-						...(ctx.catalog?.order_groups?.output === 'logistics'
-							? { output: 'logistics' as const }
-							: {}),
-						where: { order: { eq: order_id } },
-						fields: ['sequence', 'estimated_delivery_date', 'revision'],
-						order_by: [{ estimated_delivery_date: 'asc' }, { sequence: 'asc' }],
-						limit: 200
-					}
+			? ctx.query.order_groups({
+					name: 'logistics',
+					omit: ['order'],
+					where: { order: { eq: order_id } },
+					order_by: [{ estimated_delivery_date: 'asc' }, { sequence: 'asc' }],
+					limit: 200
 				})
 			: null
 	);
-	const storedLinesRead = $derived(
-		order_id
-			? ctx.query(
-					commercial
-						? {
-								order_lines: {
-									where: { order: { eq: order_id } },
-									fields: [
-										'group',
-										'product',
-										'product_name',
-										'unit',
-										'quantity',
-										'shipped_quantity',
-										'open_qty',
-										'line_closed',
-										'unit_price',
-										'currency',
-										'discount_pct',
-										'tax_rate',
-										'total',
-										'packaging',
-										'purchase_order_no',
-										'revision'
-									],
-									order_by: { created_at: 'asc' },
-									limit: 1000
-								}
-							}
-						: {
-								order_lines: {
-									output: 'logistics' as const,
-									where: { order: { eq: order_id } },
-									fields: [
-										'group',
-										'product',
-										'product_name',
-										'unit',
-										'quantity',
-										'shipped_quantity',
-										'open_qty',
-										'line_closed',
-										'packaging',
-										'revision'
-									],
-									order_by: { created_at: 'asc' },
-									limit: 1000
-								}
-							}
-				)
+	const linesOf = { order_by: { created_at: 'asc' }, limit: 1000 } as const;
+	const pricedLinesRead = $derived(
+		order_id && commercial
+			? ctx.query.order_lines({ name: 'row', where: { order: { eq: order_id } }, ...linesOf })
 			: null
 	);
+	const plainLinesRead = $derived(
+		order_id && !commercial
+			? ctx.query.order_lines({ name: 'unpriced', where: { order: { eq: order_id } }, ...linesOf })
+			: null
+	);
+	const storedLinesRead = $derived(pricedLinesRead ?? plainLinesRead);
 
 	const reading = $derived(
 		[storedGroupsRead, storedLinesRead].some(
 			(read) => read !== null && read.current === undefined && read.error === undefined
 		)
 	);
-	const savedGroups = $derived(storedGroupsRead?.current?.order_groups.rows ?? []);
-	const savedLines = $derived(storedLinesRead?.current?.order_lines.rows ?? []);
-	const purchaseNumber = (line: (typeof savedLines)[number]) =>
-		'purchase_order_no' in line ? line.purchase_order_no : null;
-	const purchases = $derived(purchaseOrdersNamed(ctx, savedLines.map(purchaseNumber)));
+	const savedGroups = $derived(storedGroupsRead?.current?.rows ?? []);
+	const savedLines = $derived(
+		pricedLinesRead?.current?.rows ??
+			(plainLinesRead?.current?.rows ?? []).map((line) => ({ ...line, purchase_order_no: null }))
+	);
+	const purchases = $derived(
+		purchaseOrdersNamed(
+			ctx,
+			savedLines.map((line) => line.purchase_order_no)
+		)
+	);
 
 	// ── Batches and lines being typed: a new order's, or the ones an edit adds. Nothing is written before the form's Save ──
 	const firstBatch = (): DraftGroup => ({
@@ -515,16 +478,20 @@
 
 	// The products a new line may name, and how the workspace's rules list each: read once for all the lines, and only
 	// while a line is being added.
-	const productList = $derived(draftLines.length > 0 ? ctx.query(productListRead) : null);
+	const productReads = $derived(draftLines.length > 0 ? productListReads(ctx) : null);
 	type Catalogue = {
 		readonly products: readonly ListedProduct[];
 		readonly marks: ReadonlyMap<Id<'products'>, ProductMark>;
 		readonly status: 'idle' | 'loading' | 'failed';
 	};
 	const catalogue = $derived.by((): Catalogue => {
-		const answer = productList?.current;
+		const answer = productReads && productList(productReads);
 		if (!answer)
-			return { products: [], marks: new Map(), status: productList?.error ? 'failed' : 'loading' };
+			return {
+				products: [],
+				marks: new Map(),
+				status: Object.values(productReads ?? {}).some(({ error }) => error) ? 'failed' : 'loading'
+			};
 		const products = listedProducts(answer, day.today);
 		const marks = productMarks(products, productRulesOf(answer));
 		// a rule that cannot be read folds nothing away and marks nothing: every product stays in the list
@@ -537,18 +504,16 @@
 	]);
 	const draftProductsRead = $derived(
 		draftProductIds.length > 0
-			? ctx.query({
-					products: {
-						where: { id: { in: draftProductIds } },
-						fields: ['unit', 'tax_rate'],
-						limit: draftProductIds.length
-					}
+			? ctx.query.products({
+					name: 'row',
+					where: { id: { in: draftProductIds } },
+					limit: draftProductIds.length
 				})
 			: null
 	);
 	watch(
 		[
-			() => draftProductsRead?.current?.products.rows,
+			() => draftProductsRead?.current?.rows,
 			() => draftLines.map((line) => [line.product, line.tax_rate])
 		],
 		([rows]) => {
@@ -1363,7 +1328,7 @@
 			/>
 		</div>
 	{:else}
-		{@const number = purchaseNumber(row.line)}
+		{@const number = row.line.purchase_order_no}
 		{@const purchase = purchaseOrderOf(purchases, number)}
 		{#if purchase}
 			<LineLink to={{ model: 'orders', id: purchase }} name={number} />

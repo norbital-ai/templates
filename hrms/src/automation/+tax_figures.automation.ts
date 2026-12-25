@@ -1,5 +1,5 @@
 import { automation } from '@norbital-ai/fuselage';
-import { Hash, Option } from 'effect';
+import { Effect, Hash, Option } from 'effect';
 import { jsonObject, stableJson } from '../lib/foundation.js';
 import { queryRows } from '../lib/reads.js';
 import { companyOn } from '../data/model/entity/service/company.js';
@@ -69,10 +69,17 @@ export default automation({
 				write?.overflow ||
 				changes.some(({ model }) => model !== 'obligation' && model !== 'payroll_run');
 			const runs = changes.flatMap((change) => (change.model === 'payroll_run' ? [change.id] : []));
-			const { obligation, payroll_run } = yield* ctx.query({
-				obligation: { where: ANNUAL, fields: ['entity_id', 'state'] },
-				payroll_run: { where: { id: { in: runs } }, fields: ['entity_id'] }
-			});
+			const { obligation, payroll_run } = yield* Effect.all(
+				{
+					obligation: ctx.query.obligation({
+						name: 'row',
+						where: ANNUAL,
+						omit: ['tax_figures', 'tax_inputs']
+					}),
+					payroll_run: ctx.query.payroll_run({ name: 'row', where: { id: { in: runs } } })
+				},
+				{ concurrency: 'unbounded' }
+			);
 			const paid = new Set(payroll_run.rows.map((run) => run.entity_id));
 			for (const one of obligation.rows)
 				if (
@@ -84,14 +91,14 @@ export default automation({
 					yield* ctx.schedule('tax_figures', { task: one.id }, { key: `tax_figures:${one.id}` });
 			return;
 		}
-		const { obligation, entity, entity_change } = yield* queryRows(ctx.query, {
-			obligation: {
+		const { obligation, entity, entity_change } = yield* queryRows({
+			obligation: ctx.query.obligation({
+				name: 'row',
 				where: { ...ANNUAL, id: { eq: task } },
-				fields: ['entity_id', 'occurrence_key'],
 				limit: 1
-			},
-			entity: { fields: ['code', 'name', 'settings_code', 'confidential'], limit: 10000 },
-			entity_change: { limit: 10000 }
+			}),
+			entity: ctx.query.entity({ name: 'row', limit: 10000 }),
+			entity_change: ctx.query.entity_change({ name: 'row', limit: 10000 })
 		});
 		type Company = (typeof entity)[number];
 		const home = entity.find((company) => company.id === obligation[0]?.entity_id);
@@ -123,17 +130,15 @@ export default automation({
 				company.confidential !== home.confidential &&
 				partnerOf(company) === home.code
 		);
-		const { obligation: tasks } = yield* ctx.query({
-			obligation: {
-				where: {
-					...ANNUAL,
-					...filingsOf(year),
-					entity_id: { in: peer === undefined ? [home.id] : [home.id, peer.id] }
-				},
-				fields: ['entity_id', 'revision', 'tax_inputs', 'tax_figures'],
-				order_by: { occurrence_key: 'asc' },
-				limit: 10000
-			}
+		const tasks = yield* ctx.query.obligation({
+			name: 'row',
+			where: {
+				...ANNUAL,
+				...filingsOf(year),
+				entity_id: { in: peer === undefined ? [home.id] : [home.id, peer.id] }
+			},
+			order_by: { occurrence_key: 'asc' },
+			limit: 10000
 		});
 		const own = { company: home, ...(yield* taxYear(ctx.query, home, rules, year)) };
 		const years =
@@ -170,11 +175,8 @@ export default automation({
 		});
 		if (changed.length === 0) return;
 		// a retried run answers a write it already made from that commit
-		yield* ctx.act(
-			{ 'obligation.update': changed },
-			{
-				key: `${trigger.id}:${Hash.string(changed.map(({ target, set }) => target.id + set.tax_figures.fingerprint).join())}`
-			}
-		);
+		yield* ctx.update.obligation(changed, {
+			key: `${trigger.id}:${Hash.string(changed.map(({ target, set }) => target.id + set.tax_figures.fingerprint).join())}`
+		});
 	}
 });

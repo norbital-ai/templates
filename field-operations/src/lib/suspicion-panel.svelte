@@ -46,62 +46,54 @@
 	}
 	/** The job's flagged photos plus any unreadable photos whose inspection failed. */
 	const photos = $derived(
-		ctx.query({
-			photo_evidence: {
-				where: {
-					job_assignment_id: { eq: job },
-					or: [{ flags: { ne: [] } }, { inspection: { eq: 'failed' } }]
-				},
-				fields: ['photo', 'flags', 'inspection', 'inspection_failure_reason'],
-				limit: 250
-			}
+		ctx.query.photo_evidence({
+			name: 'evidence',
+			where: {
+				job_assignment_id: { eq: job },
+				or: [{ flags: { ne: [] } }, { inspection: { eq: 'failed' } }]
+			},
+			limit: 250
 		})
 	);
 	const reviews = $derived(
-		ctx.query({
-			suspicion_reviews: {
-				where: { job_assignment_id: { eq: job } },
-				order_by: { reviewed_at: 'desc' },
-				fields: ['basis'],
-				limit: 100
-			}
+		ctx.query.suspicion_reviews({
+			name: 'row',
+			where: { job_assignment_id: { eq: job } },
+			order_by: { reviewed_at: 'desc' },
+			limit: 100
 		})
 	);
 	const candidates = $derived(
-		reviewCandidatesFrom((reviews.current?.suspicion_reviews.rows ?? []).map((r) => r.basis))
+		reviewCandidatesFrom((reviews.current?.rows ?? []).map((r) => r.basis))
 	);
 	/** Both sides of every pair the review showed the model: the other assignment's photo and this job's own. */
 	const paired = $derived(
 		candidates.length === 0
 			? null
-			: ctx.query({
-					photo_evidence: {
-						where: {
-							id: { in: [...new Set(candidates.flatMap((c) => [c.id, ...c.matchedPhotoIds]))] }
-						},
-						fields: ['photo'],
-						limit: 250,
-						job_assignment_id: { fields: ['title'] }
-					}
+			: ctx.query.photo_evidence({
+					name: 'matched',
+					where: {
+						id: { in: [...new Set(candidates.flatMap((c) => [c.id, ...c.matchedPhotoIds]))] }
+					},
+					limit: 250
 				})
 	);
 	const logs = $derived(
 		!findings
 			? null
-			: ctx.query({
-					suspicious_activity_logs: {
-						where: { job_assignment_id: { eq: job } },
-						order_by: 'created_at',
-						fields: ['reason', 'resolution', 'resolved_at'],
-						limit: 100
-					}
+			: ctx.query.suspicious_activity_logs({
+					name: 'row',
+					where: { job_assignment_id: { eq: job } },
+					order_by: 'created_at',
+					omit: ['basis'],
+					limit: 100
 				})
 	);
 	const view = (file: FileRef) => ({ name: file.name, url: ctx.file_url(file, { preview: 1024 }) });
-	const flagged = $derived(photos.current?.photo_evidence.rows ?? []);
+	const flagged = $derived(photos.current?.rows ?? []);
 	const pairs = $derived(
 		candidates.flatMap((candidate) => {
-			const pairRows = paired?.current?.photo_evidence.rows ?? [];
+			const pairRows = paired?.current?.rows ?? [];
 			const other = pairRows.find((row) => row.id === candidate.id);
 			return candidate.matchedPhotoIds.flatMap((own) => {
 				const mine = pairRows.find((p) => p.id === own);
@@ -260,12 +252,12 @@
 			<h4 class="text-label">{t('component.suspicion_judgements')}</h4>
 			{#if logs?.error}<p class="text-tiny text-destructive" role="alert">
 					{t('component.suspicion_load_failed')}
-				</p>{:else if logs?.current?.suspicious_activity_logs.rows.length === 0}<EmptyState
+				</p>{:else if logs?.current?.rows.length === 0}<EmptyState
 					variant="inset"
 					title={t('component.suspicion_logs_empty')}
 				/>{/if}
 			<Stack gap="sm">
-				{#each logs?.current?.suspicious_activity_logs.rows ?? [] as log (log.id)}
+				{#each logs?.current?.rows ?? [] as log (log.id)}
 					{#if log.resolved_at == null}
 						<Alert.Root variant="warning" size="sm">
 							<Icon name="lucide:shield-alert" class="size-4" />

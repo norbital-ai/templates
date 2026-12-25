@@ -78,7 +78,7 @@ export default model('commission_rules', {
 			default: true
 		}
 	},
-	outputs: { default: { fields: 'all' } },
+	queries: { default: { fields: 'all' } },
 	constraints: {
 		natural_key: { unique: ['code', 'currency', 'effective_on'], import_key: true },
 		fixed_rate_nonnegative: {

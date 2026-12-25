@@ -39,13 +39,19 @@ export default model('meeting_recordings', {
 		}
 	},
 	indexes: { by_meeting: { on: ['meeting'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			speakers: {
 				fields: ['label', 'name', 'contact', 'voice_enrolled_at'],
 				contact: { fields: ['full_name'] }
 			}
+		},
+		row: { fields: 'all' },
+		// what was said, and by whom
+		transcript: {
+			fields: ['meeting', 'title', 'segments'],
+			speakers: { fields: ['label', 'name', 'contact'], contact: { fields: ['full_name'] } }
 		}
 	},
 	create: {
@@ -107,12 +113,10 @@ export default model('meeting_recordings', {
 				)
 			];
 			if (transcriptMeetings.length > 0) {
-				const parents = (yield* ctx.query({
-					activities: {
-						where: { id: { in: transcriptMeetings } },
-						fields: ['project_id', 'company']
-					}
-				})).activities.rows;
+				const parents = (yield* ctx.query.activities({
+					name: 'filing',
+					where: { id: { in: transcriptMeetings } }
+				})).rows;
 				yield* deriveFrom(parents, ctx);
 			}
 		}

@@ -17,13 +17,13 @@ export const basesFor = (ctx: PageContext, direction: TradeDirection): readonly 
 	if (direction === 'sales' && buysOnly(ctx)) return [];
 	const priced = Boolean(
 		catalog?.orders &&
-		catalog.orders.output === undefined &&
+		catalog.orders.query === undefined &&
 		catalog.order_lines &&
-		catalog.order_lines.output === undefined &&
+		catalog.order_lines.query === undefined &&
 		catalog.transactions &&
 		catalog.source_payments
 	);
-	const documents = Boolean(catalog?.trade_lines && catalog.trade_lines.output === undefined);
+	const documents = Boolean(catalog?.trade_lines && catalog.trade_lines.query === undefined);
 	const ordered = direction === 'sales' ? priced : Boolean(catalog?.source_purchase_orders);
 	return tradeBases.filter((basis) => (basis === 'order' ? ordered : documents));
 };

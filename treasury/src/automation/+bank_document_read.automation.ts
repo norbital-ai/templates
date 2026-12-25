@@ -1,4 +1,4 @@
-import { automation, type ActInput } from '@norbital-ai/fuselage';
+import { automation, type WriteInput } from '@norbital-ai/fuselage';
 import { Effect, Result } from 'effect';
 import { ADVICE } from '../lib/charges.js';
 import { CITE, PRINTED, documentSource } from '../lib/documents.js';
@@ -19,22 +19,17 @@ export default automation({
 	input: { advice: { kind: 'ref', to: 'bank_document', many: true, optional: true } },
 	policies: ['bank_advices'],
 	run: function* ({ advice }, ctx) {
-		const { bank_document, bank } = yield* ctx.query({
-			bank_document: {
-				where: advice == null ? { read_status: { eq: 'uploaded' } } : { id: { in: advice } },
-				fields: [
-					'revision',
-					'bank',
-					'drawdown',
-					'doc_type',
-					'advice_reference',
-					'advice_date',
-					'file'
-				],
-				limit: 100
+		const { bank_document, bank } = yield* Effect.all(
+			{
+				bank_document: ctx.query.bank_document({
+					name: 'row',
+					where: advice == null ? { read_status: { eq: 'uploaded' } } : { id: { in: advice } },
+					limit: 100
+				}),
+				bank: ctx.query.bank({ name: 'codes', limit: 200 })
 			},
-			bank: { fields: ['code', 'name'], limit: 200 }
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const banks = bank.rows.map((b) => `${b.code}: ${b.name}`).join('\n');
 		const openDrawdowns: {
 			readonly id: (typeof bank_document.rows)[number]['drawdown'] & string;
@@ -52,15 +47,12 @@ export default automation({
 			readonly invoices: readonly { readonly bank_bill_number: string | null }[];
 		}[] = [];
 		if (bank_document.rows.some((doc) => doc.drawdown === null)) {
-			yield* ctx.query(
+			yield* ctx.query.drawdown(
 				{
-					drawdown: {
-						where: { status: { in: ['earmarked', 'applied', 'active', 'unclear'] } },
-						fields: ['bank_reference', 'lc_number', 'bill_number', 'currency'],
-						facility: { fields: ['name'], bank: { fields: ['code'] } },
-						invoices: { fields: ['bank_bill_number'] },
-						limit: 1000
-					}
+					name: 'default',
+					where: { status: { in: ['earmarked', 'applied', 'active', 'unclear'] } },
+					limit: 1000,
+					omit: ['supplier', 'converted_from', 'charges', 'documents', 'financings']
 				},
 				function* (batch) {
 					openDrawdowns.push(...batch);
@@ -68,7 +60,7 @@ export default automation({
 			);
 		}
 		const failures = [];
-		const updates: Extract<ActInput<'bank_document.update'>, readonly unknown[]>[number][] = [];
+		const updates: Extract<WriteInput<'bank_document.update'>, readonly unknown[]>[number][] = [];
 		for (const doc of bank_document.rows) {
 			const parsed = yield* Effect.gen(function* () {
 				const source = yield* documentSource(doc.file, 'bank_document_read', ctx);
@@ -139,7 +131,7 @@ export default automation({
 			});
 		}
 		if (updates.length > 0) {
-			yield* ctx.act({ 'bank_document.update': updates });
+			yield* ctx.update.bank_document(updates);
 		}
 		if (failures[0] !== undefined) return yield* Effect.fail(failures[0]);
 	}

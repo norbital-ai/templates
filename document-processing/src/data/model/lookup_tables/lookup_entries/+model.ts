@@ -16,7 +16,7 @@ export default model('lookup_entries', {
 	},
 	constraints: { table_code: { unique: ['table_id', 'code'], import_key: true } },
 	indexes: { find: { text: ['code', 'label'] }, code: { on: ['code'] } },
-	outputs: { default: { fields: 'all', table_id: { fields: ['key', 'name'] } } },
+	queries: { default: { fields: 'all', table_id: { fields: ['key', 'name'] } } },
 	create: { fields: 'all' },
 	update: { fields: 'all' },
 	delete: {}

@@ -26,7 +26,7 @@ export default model('statutory_source', {
 		source_url: { unique: ['jurisdiction_code', 'url'] },
 		retired_source: { locked: { status: { eq: 'RETIRED' } }, except: ['status', 'notes'] }
 	},
-	outputs: { default: { fields: 'all' } },
+	queries: { default: { fields: 'all' } },
 	create: {
 		fields: [
 			'jurisdiction_code',

@@ -20,11 +20,12 @@ export default model('business_partner', {
 		partner_name: { unique: ['name'], import_key: true }
 	},
 	indexes: { by_name: { text: ['name', 'aliases'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			eligible_banks: { fields: ['bank'], bank: { fields: ['code', 'name'] } }
-		}
+		},
+		row: { fields: 'all' }
 	},
 	create: {
 		fields: 'all',

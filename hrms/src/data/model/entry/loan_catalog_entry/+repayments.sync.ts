@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { sync } from '@norbital-ai/fuselage';
 import { codeNamed, refuseRepeats, sheetStints, stintOn } from '../../../../lib/workbook_rows.js';
 
@@ -40,13 +41,16 @@ export default sync('loan_catalog_entry', 'repayments', {
 		}
 		const theirs = { employment_id: { in: named.map((row) => row.employment_id) } };
 		// every loan a row could name and every repayment it could repeat, or none: unlimited, a read past its bound fails
-		const { loan_catalog_entry: loans, loan_catalog_entry_repayment: held } = yield* ctx.query({
-			loan_catalog_entry: { where: theirs, fields: ['employment_id', 'catalog_code'] },
-			loan_catalog_entry_repayment: {
-				where: { ...theirs, paid_on: { in: records.map((record) => record.paid_on) } },
-				fields: ['employment_id', 'loan_id', 'amount', 'paid_on']
-			}
-		});
+		const { loan_catalog_entry: loans, loan_catalog_entry_repayment: held } = yield* Effect.all(
+			{
+				loan_catalog_entry: ctx.query.loan_catalog_entry({ name: 'row', where: theirs }),
+				loan_catalog_entry_repayment: ctx.query.loan_catalog_entry_repayment({
+					name: 'row',
+					where: { ...theirs, paid_on: { in: records.map((record) => record.paid_on) } }
+				})
+			},
+			{ concurrency: 'unbounded' }
+		);
 		const rows = [];
 		for (const { record, index, employment_id } of named) {
 			const own = loans.rows.filter((loan) => loan.employment_id === employment_id);
@@ -85,17 +89,14 @@ export default sync('loan_catalog_entry', 'repayments', {
 		};
 	},
 	write: function* ({ context, emit }, ctx) {
-		yield* ctx.query(
+		yield* ctx.query.loan_catalog_entry_repayment(
 			{
-				loan_catalog_entry_repayment: {
-					where: {
-						employment_id: { is: { entity_id: { eq: context.entity_id } } },
-						paid_on: { is_null: false }
-					},
-					fields: ['amount', 'paid_on'],
-					employment_id: { fields: ['employee_number'] },
-					loan_id: { fields: ['catalog_code'] }
-				}
+				name: 'default',
+				where: {
+					employment_id: { is: { entity_id: { eq: context.entity_id } } },
+					paid_on: { is_null: false }
+				},
+				omit: ['payroll_run_id']
 			},
 			function* (batch) {
 				// a repayment is read through its stint and its loan: none without them

@@ -85,15 +85,13 @@
 	const open = $derived(
 		id == null || !reviewer
 			? null
-			: ctx.query({
-					suspicious_activity_logs: {
-						where: { job_assignment_id: { eq: id }, resolved_at: { is_null: true } },
-						fields: ['reason'],
-						limit: 1
-					}
+			: ctx.query.suspicious_activity_logs({
+					name: 'row',
+					where: { job_assignment_id: { eq: id }, resolved_at: { is_null: true } },
+					limit: 1
 				})
 	);
-	const finding = $derived(open?.current?.suspicious_activity_logs.rows[0]);
+	const finding = $derived(open?.current?.rows[0]);
 	let addingSiteFor = $state<FormState | null>(null);
 	let uploadingPhotos = $state(false);
 	let stagedPhotos = $state<FileRef[]>([]);
@@ -121,12 +119,12 @@
 		const photos = stagedPhotos;
 		if (photos.length === 0) return;
 		photoUploadAct.run(
-			ctx.act({
-				'photo_evidence.create': photos.map((photo) => ({
+			ctx.create.photo_evidence(
+				photos.map((photo) => ({
 					job_assignment_id: jobId,
 					photo
 				}))
-			}),
+			),
 			{
 				saved: t('component.photos_uploaded', { count: photos.length }),
 				then: () => {

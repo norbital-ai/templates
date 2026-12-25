@@ -1,4 +1,4 @@
-import { automation, type ActInput, type CreateInput } from '@norbital-ai/fuselage';
+import { automation, type WriteInput, type CreateInput } from '@norbital-ai/fuselage';
 import { DateTime } from 'effect';
 import { settingsOf } from '../lib/dispatch.js';
 import { formatInstant } from '../lib/format.js';
@@ -14,7 +14,7 @@ export default automation({
 	run: function* ({ targets }, ctx) {
 		const { free_change_hours } = yield* settingsOf(ctx);
 		const cutoff = DateTime.add(DateTime.makeUnsafe(ctx.now), { hours: free_change_hours });
-		const updates: Extract<ActInput<'appointments.update'>, readonly unknown[]>[number][] = [];
+		const updates: Extract<WriteInput<'appointments.update'>, readonly unknown[]>[number][] = [];
 		const notices: CreateInput<'customer_notices'>[] = [];
 		for (const a of targets)
 			if (a.status !== 'scheduled') return yield* ctx.refuse('errors.cancel_not_scheduled');
@@ -41,9 +41,9 @@ export default automation({
 				});
 		}
 		if (updates.length > 0)
-			yield* ctx.act({
-				'appointments.update': updates,
-				...(notices.length > 0 ? { 'customer_notices.create': notices } : {})
-			});
+			yield* ctx.transaction([
+				ctx.update.appointments(updates),
+				...(notices.length > 0 ? [ctx.create.customer_notices(notices)] : [])
+			]);
 	}
 });

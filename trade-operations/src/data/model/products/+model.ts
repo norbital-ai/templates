@@ -41,7 +41,7 @@ export default model('products', {
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } }
 	},
 	// each completed feed dates what Kingdee last confirmed of this product’s stock and costs
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			brand: { fields: ['name'] },
@@ -51,6 +51,25 @@ export default model('products', {
 				fields: ['product', 'group_code', 'currency', 'effective_on', 'floor_net', 'unit']
 			}
 		},
+		row: { fields: 'all' },
+		// the products on offer, as an order form and a price book list them: every one at once
+		listed: {
+			fields: [
+				'external_code',
+				'source_number',
+				'name',
+				'spec',
+				'brand',
+				'category',
+				'unit',
+				'tax_rate',
+				'active',
+				'created_at'
+			],
+			brand: { fields: ['name'] }
+		},
+		// what the stock of a product is matched and named by
+		stock: { fields: ['source', 'external_code', 'source_number', 'name', 'unit'] },
 		logistics: {
 			fields: logisticsProduct,
 			brand: { fields: ['name'] },

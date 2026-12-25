@@ -20,7 +20,6 @@ import {
 	uuid,
 	wholeDays,
 	workspace,
-	storedQuery,
 	decimalNumber,
 	packTerms,
 	nearestCent
@@ -69,7 +68,7 @@ const run = (t: Kit, period: string) =>
 		.as(t.member(['hr_controller']))
 		.pipe(
 			Effect.andThen((caller) =>
-				caller.act({ 'payroll_run.create': [{ entity_id: ENTITY, period, kind: 'ON_CYCLE' }] })
+				caller.create.payroll_run([{ entity_id: ENTITY, period, kind: 'ON_CYCLE' }])
 			)
 		)
 		.pipe(Effect.andThen(settled(t)));
@@ -81,19 +80,25 @@ const close = (t: Kit, period: string) =>
 	});
 const pay = (t: Kit, period: string) => run(t, period).pipe(Effect.andThen(close(t, period)));
 const runIds = (t: Kit) =>
-	storedQuery(t, { payroll_run: { limit: 100 } }).pipe(
-		Effect.map(
-			(got) => new Map(got.payroll_run.rows.map((row) => [row.period, String(row.id)] as const))
-		)
-	);
+	t.stored_query
+		.payroll_run({ name: 'row', limit: 100 })
+		.pipe(
+			Effect.map((got) => new Map(got.rows.map((row) => [row.period, String(row.id)] as const)))
+		);
 /** A period's run, as stored. */
 const runOf = (t: Kit, period: string) =>
-	storedQuery(t, { payroll_run: { where: { period: { eq: period } }, limit: 1 } }).pipe(
-		Effect.map((got) => got.payroll_run.rows[0])
-	);
+	t.stored_query
+		.payroll_run({ name: 'row', where: { period: { eq: period } }, limit: 1 })
+		.pipe(Effect.map((got) => got.rows[0]));
 /** The one payslip of a period's run, as lines and statutory rows; undefined when the run paid nobody. */
 const slipOf = (t: Kit, period: string) =>
-	storedQuery(t, { payslip: { limit: 100 }, payroll_run: { limit: 100 } }).pipe(
+	Effect.all(
+		{
+			payslip: t.stored_query.payslip({ name: 'row', limit: 100 }),
+			payroll_run: t.stored_query.payroll_run({ name: 'row', limit: 100 })
+		},
+		{ concurrency: 'unbounded' }
+	).pipe(
 		Effect.map((got) => {
 			const ran = got.payroll_run.rows.find((row) => row.period === period);
 			const slip = got.payslip.rows.find((row) => row.payroll_run_id === ran?.id);
@@ -109,23 +114,24 @@ const lineOf = (slip: PayslipBreakdown | undefined, code: string) =>
 const unpaidLeave = (t: Kit, ...dates: readonly string[]) =>
 	t.as(t.admin).pipe(
 		Effect.andThen((caller) =>
-			caller.act({
-				'leave_catalog_entry.create': [
-					leaveCreate({
-						employment_id: STINT,
-						catalog_code: 'NPL',
-						days: wholeDays(...dates)
-					})
-				]
-			})
+			caller.create.leave_catalog_entry([
+				leaveCreate({
+					employment_id: STINT,
+					catalog_code: 'NPL',
+					days: wholeDays(...dates)
+				})
+			])
 		)
 	);
 /** The run each entry names as the one that paid it. */
 const paidBy = (t: Kit) =>
-	storedQuery(t, {
-		leave_catalog_entry: { limit: 100 },
-		adhoc_catalog_entry: { limit: 100 }
-	}).pipe(
+	Effect.all(
+		{
+			leave_catalog_entry: t.stored_query.leave_catalog_entry({ name: 'row', limit: 100 }),
+			adhoc_catalog_entry: t.stored_query.adhoc_catalog_entry({ name: 'row', limit: 100 })
+		},
+		{ concurrency: 'unbounded' }
+	).pipe(
 		Effect.map((got) => ({
 			leave: got.leave_catalog_entry.rows.map((row) => row.payroll_run_id),
 			adhoc: got.adhoc_catalog_entry.rows.map((row) => row.payroll_run_id)
@@ -161,17 +167,15 @@ describe('a leaver', () => {
 				yield* unpaidLeave(t, '2026-02-05');
 				yield* t.as(t.admin).pipe(
 					Effect.andThen((caller) =>
-						caller.act({
-							'adhoc_catalog_entry.create': [
-								{
-									employment_id: STINT,
-									catalog_code: 'BONUS',
-									description: 'Last half',
-									quantity: '1000',
-									incurred_on: PlainDate.make('2026-02-11')
-								}
-							]
-						})
+						caller.create.adhoc_catalog_entry([
+							{
+								employment_id: STINT,
+								catalog_code: 'BONUS',
+								description: 'Last half',
+								quantity: '1000',
+								incurred_on: PlainDate.make('2026-02-11')
+							}
+						])
 					)
 				);
 				for (const period of ['2026-01-1', '2026-01-2', '2026-02-1', '2026-02-2'])
@@ -228,7 +232,13 @@ describe('a run after closed halves nothing changed', () => {
 			);
 	/** What the period's payslip pays, without the ids each workspace mints. */
 	const figures = (t: Kit) =>
-		storedQuery(t, { payslip: { limit: 100 }, payroll_run: { limit: 100 } }).pipe(
+		Effect.all(
+			{
+				payslip: t.stored_query.payslip({ name: 'row', limit: 100 }),
+				payroll_run: t.stored_query.payroll_run({ name: 'row', limit: 100 })
+			},
+			{ concurrency: 'unbounded' }
+		).pipe(
 			Effect.map((got) => {
 				const ran = got.payroll_run.rows.find((row) => row.period === PERIOD);
 				const slip = got.payslip.rows.find((row) => row.payroll_run_id === ran?.id);
@@ -288,25 +298,23 @@ describe('attendance a run has priced', () => {
 	const roster = (t: Kit, date: string, clocked = false) =>
 		t.as(t.admin).pipe(
 			Effect.andThen((caller) =>
-				caller.act({
-					'roster_entry.create': [
-						{
-							employment_id: STINT,
-							work_date: PlainDate.unsafe(date),
-							shift_definition_id: idOf('shift_definition', WORK),
-							...(clocked
-								? {
-										actual_worked_intervals: [
-											{
-												start: Instant.unsafe(`${date}T00:00:00.000Z`),
-												end: Instant.unsafe(`${date}T08:00:00.000Z`)
-											}
-										]
-									}
-								: {})
-						}
-					]
-				})
+				caller.create.roster_entry([
+					{
+						employment_id: STINT,
+						work_date: PlainDate.unsafe(date),
+						shift_definition_id: idOf('shift_definition', WORK),
+						...(clocked
+							? {
+									actual_worked_intervals: [
+										{
+											start: Instant.unsafe(`${date}T00:00:00.000Z`),
+											end: Instant.unsafe(`${date}T08:00:00.000Z`)
+										}
+									]
+								}
+							: {})
+					}
+				])
 			),
 			Effect.andThen(settled(t))
 		);
@@ -352,16 +360,14 @@ describe('attendance a run has priced', () => {
 			const instalment = (t: Kit, date: string, amount: string) =>
 				t.as(t.admin).pipe(
 					Effect.andThen((caller) =>
-						caller.act({
-							'loan_catalog_entry_repayment.create': [
-								{
-									employment_id: STINT,
-									loan_id: idOf('loan_catalog_entry', LOAN),
-									amount,
-									paid_on: PlainDate.unsafe(date)
-								}
-							]
-						})
+						caller.create.loan_catalog_entry_repayment([
+							{
+								employment_id: STINT,
+								loan_id: idOf('loan_catalog_entry', LOAN),
+								amount,
+								paid_on: PlainDate.unsafe(date)
+							}
+						])
 					),
 					Effect.andThen(settled(t))
 				);
@@ -395,16 +401,14 @@ describe('a claim entered after its run', () => {
 				yield* pay(t, '2026-01-2');
 				yield* t.as(t.admin).pipe(
 					Effect.andThen((caller) =>
-						caller.act({
-							'claim_catalog_entry.create': [
-								{
-									employment_id: STINT,
-									catalog_code: 'MEDICAL_CLAIM',
-									quantity: '500',
-									incurred_on: PlainDate.make('2026-01-10')
-								}
-							]
-						})
+						caller.create.claim_catalog_entry([
+							{
+								employment_id: STINT,
+								catalog_code: 'MEDICAL_CLAIM',
+								quantity: '500',
+								incurred_on: PlainDate.make('2026-01-10')
+							}
+						])
 					)
 				);
 				// the first half of February is paid under the terms agreed from February
@@ -415,8 +419,9 @@ describe('a claim entered after its run', () => {
 						.map((line) => [line.period, line.amount]),
 					[['2026-01-2', 500]]
 				);
-				const { claim_catalog_entry } = yield* storedQuery(t, {
-					claim_catalog_entry: { limit: 10 }
+				const claim_catalog_entry = yield* t.stored_query.claim_catalog_entry({
+					name: 'row',
+					limit: 10
 				});
 				assert.deepEqual(
 					claim_catalog_entry.rows.map((row) => row.payroll_run_id),
@@ -513,44 +518,38 @@ describe('monthly cutoff boundaries and a cancelled exit', () => {
 				// 2025-12-26 is in January's attendance (2025-12-21..2026-01-20): December's draft stands
 				yield* run(t, '2025-12');
 				const draft = yield* slipOf(t, '2025-12');
-				yield* admin.act({
-					'roster_entry.create': [
-						{
-							employment_id: STINT,
-							work_date: PlainDate.make('2025-12-26'),
-							shift_definition_id: idOf('shift_definition', WORK)
-						}
-					]
-				});
+				yield* admin.create.roster_entry([
+					{
+						employment_id: STINT,
+						work_date: PlainDate.make('2025-12-26'),
+						shift_definition_id: idOf('shift_definition', WORK)
+					}
+				]);
 				yield* settled(t);
 				assert.deepEqual(yield* slipOf(t, '2025-12'), draft);
 				yield* close(t, '2025-12');
 				// a claim past the cutoff, once December is closed, is January's own
-				yield* admin.act({
-					'claim_catalog_entry.create': [
-						{
-							employment_id: STINT,
-							catalog_code: 'MEDICAL_CLAIM',
-							quantity: '100',
-							incurred_on: PlainDate.make('2025-12-22')
-						}
-					]
-				});
+				yield* admin.create.claim_catalog_entry([
+					{
+						employment_id: STINT,
+						catalog_code: 'MEDICAL_CLAIM',
+						quantity: '100',
+						incurred_on: PlainDate.make('2025-12-22')
+					}
+				]);
 				yield* pay(t, '2026-01');
 				assert.deepEqual(yield* carriedFor(t, '2026-01', '2025-12'), {});
 				assert.equal((yield* ownLines(t, '2026-01'))['MEDICAL_CLAIM/EMPLOYEE'], 100);
 
 				// one keyed once January is closed too is carried for January, not December
-				yield* admin.act({
-					'claim_catalog_entry.create': [
-						{
-							employment_id: STINT,
-							catalog_code: 'MEDICAL_CLAIM',
-							quantity: '150',
-							incurred_on: PlainDate.make('2025-12-25')
-						}
-					]
-				});
+				yield* admin.create.claim_catalog_entry([
+					{
+						employment_id: STINT,
+						catalog_code: 'MEDICAL_CLAIM',
+						quantity: '150',
+						incurred_on: PlainDate.make('2025-12-25')
+					}
+				]);
 				yield* run(t, '2026-02');
 				assert.deepEqual(
 					(yield* slipOf(t, '2026-02'))?.lines
@@ -595,16 +594,14 @@ describe('monthly cutoff boundaries and a cancelled exit', () => {
 				yield* pay(t, '2026-01');
 				assert.equal(lineOf(yield* slipOf(t, '2026-01'), 'LOAN_RECOVERY_FESTIVE_ADVANCE'), 200);
 				// Cancel exit so 2026-01-25 moves out of Jan's attendance (cutoff 20) into Feb's (21 Jan–20 Feb)
-				const [stint] = (yield* storedQuery(t, { employment: { limit: 1 } })).employment.rows;
+				const [stint] = (yield* t.stored_query.employment({ name: 'row', limit: 1 })).rows;
 				assert.ok(stint !== undefined);
-				yield* admin.act({
-					'employment.update': [
-						{
-							target: stint,
-							set: { effective_range: { from: PlainDate.make('2025-12-01'), to: null } }
-						}
-					]
-				});
+				yield* admin.update.employment([
+					{
+						target: stint,
+						set: { effective_range: { from: PlainDate.make('2025-12-01'), to: null } }
+					}
+				]);
 				yield* run(t, '2026-02');
 				const feb = yield* slipOf(t, '2026-02');
 				assert.deepEqual(

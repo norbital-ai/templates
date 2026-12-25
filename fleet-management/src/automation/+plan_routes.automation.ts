@@ -4,7 +4,7 @@ import {
 	Instant,
 	instance_id,
 	new_id,
-	type ActInput,
+	type WriteInput,
 	type Id
 } from '@norbital-ai/fuselage';
 import { driverSatisfiesLicense, parsePlainTime, type GeoPoint } from '../lib/geo.js';
@@ -55,44 +55,48 @@ export default automation({
 	policies: ['fleet_automation'],
 	run: function* (input, ctx) {
 		const replan = input.replan_planned === true;
-		const { deliveries, routes, geofences, sys_integration } = yield* ctx.query({
-			deliveries: {
-				where: {
-					status: { eq: 'pending' },
-					or: [
-						{ route_id: { is_null: true } },
-						...(replan ? [{ route_id: { is: { status: { eq: 'planned' as const } } } }] : [])
-					]
-				},
-				fields: ['revision', 'route_id', 'consignee_name', 'location'],
-				// a draft's stops in its order, then the queue's
-				order_by: [{ route_id: 'asc' }, { stop_sequence: 'asc' }, { created_at: 'asc' }],
-				limit: MAX_STOPS
+		const { deliveries, routes, geofences, sys_integration } = yield* Effect.all(
+			{
+				deliveries: ctx.query.deliveries({
+					name: 'stop',
+					where: {
+						status: { eq: 'pending' },
+						or: [
+							{ route_id: { is_null: true } },
+							...(replan ? [{ route_id: { is: { status: { eq: 'planned' as const } } } }] : [])
+						]
+					},
+					// a draft's stops in its order, then the queue's
+					order_by: [{ route_id: 'asc' }, { stop_sequence: 'asc' }, { created_at: 'asc' }],
+					limit: MAX_STOPS
+				}),
+				routes: ctx.query.routes({
+					name: 'crew',
+					where: { status: { in: ['planned', 'dispatched', 'en_route'] } },
+					limit: 5_000
+				}),
+				geofences: ctx.query.geofences({
+					name: 'depots',
+					where: { active: { eq: true }, zone_type: { eq: 'depot' } },
+					order_by: { code: 'asc' },
+					limit: 1
+				}),
+				sys_integration: ctx.query.sys_integration({
+					name: 'default',
+					where: {
+						integration: { eq: 'google_routes' },
+						active: { eq: true },
+						owner: { is_null: true }
+					},
+					limit: 1,
+					omit: ['name', 'configuration', 'status']
+				})
 			},
-			routes: {
-				where: { status: { in: ['planned', 'dispatched', 'en_route'] } },
-				fields: ['revision', 'status', 'vehicle_id', 'driver_id'],
-				limit: 5_000
-			},
-			geofences: {
-				where: { active: { eq: true }, zone_type: { eq: 'depot' } },
-				fields: ['name', 'center'],
-				order_by: { code: 'asc' },
-				limit: 1
-			},
-			sys_integration: {
-				where: {
-					integration: { eq: 'google_routes' },
-					active: { eq: true },
-					owner: { is_null: true }
-				},
-				fields: ['integration'],
-				limit: 1
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		if (deliveries.rows.length === 0) return yield* ctx.refuse('errors.plan_no_stops');
 
-		const replanned = new Set(deliveries.rows.flatMap((stop) => stop.route_id ?? []));
+		const replanned = new Set(deliveries.rows.flatMap((stop) => stop.route_id?.id ?? []));
 		const drafts = routes.rows.filter(
 			(route) => route.status === 'planned' && replanned.has(route.id)
 		);
@@ -100,28 +104,31 @@ export default automation({
 		const busyVehicles = [...new Set(busy.map((route) => route.vehicle_id))];
 		const busyDrivers = [...new Set(busy.flatMap((route) => route.driver_id ?? []))];
 		const unexpired = { gte: ctx.today };
-		const { vehicles, drivers } = yield* ctx.query({
-			vehicles: {
-				where: {
-					status: { ne: 'maintenance' },
-					not: { id: { in: busyVehicles } },
-					and: [
-						{ or: [{ insurance_expiry: { is_null: true } }, { insurance_expiry: unexpired }] },
-						{ or: [{ road_tax_expiry: { is_null: true } }, { road_tax_expiry: unexpired }] },
-						{ or: [{ inspection_expiry: { is_null: true } }, { inspection_expiry: unexpired }] }
-					]
-				},
-				fields: ['registration_no', 'driver_id', 'required_license_class', 'last_location'],
-				order_by: { registration_no: 'asc' },
-				limit: MAX_VEHICLES
+		const { vehicles, drivers } = yield* Effect.all(
+			{
+				vehicles: ctx.query.vehicles({
+					name: 'crew',
+					where: {
+						status: { ne: 'maintenance' },
+						not: { id: { in: busyVehicles } },
+						and: [
+							{ or: [{ insurance_expiry: { is_null: true } }, { insurance_expiry: unexpired }] },
+							{ or: [{ road_tax_expiry: { is_null: true } }, { road_tax_expiry: unexpired }] },
+							{ or: [{ inspection_expiry: { is_null: true } }, { inspection_expiry: unexpired }] }
+						]
+					},
+					order_by: { registration_no: 'asc' },
+					limit: MAX_VEHICLES
+				}),
+				drivers: ctx.query.drivers({
+					name: 'roster',
+					where: { status: { eq: 'active' } },
+					order_by: { employee_code: 'asc' },
+					limit: 1_000
+				})
 			},
-			drivers: {
-				where: { status: { eq: 'active' } },
-				fields: ['full_name', 'license_class', 'license_expiry'],
-				order_by: { employee_code: 'asc' },
-				limit: 1_000
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 
 		// each vehicle's own driver first, so no other vehicle takes them; then whoever is spare
 		const depot = geofences.rows[0];
@@ -268,9 +275,9 @@ export default automation({
 			return parsePlainTime(`${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`);
 		};
 
-		const routeCreates: ActInput<'routes.create'>[number][] = [];
-		const routeUpdates: ActInput<'routes.update'>[number][] = [];
-		const deliveryUpdates: ActInput<'deliveries.update'>[number][] = [];
+		const routeCreates: WriteInput<'routes.create'>[number][] = [];
+		const routeUpdates: WriteInput<'routes.update'>[number][] = [];
+		const deliveryUpdates: WriteInput<'deliveries.update'>[number][] = [];
 		for (const [index, { crew, stops: runStops, arrivals, minutes }] of runs.entries()) {
 			const last = runStops[runStops.length - 1];
 			if (last === undefined) continue;
@@ -311,11 +318,11 @@ export default automation({
 		// the drafts a smaller plan has no use for
 		for (const { id, revision } of drafts.slice(runs.length))
 			routeUpdates.push({ target: { id, revision }, set: { status: 'cancelled' } });
-		yield* ctx.act({
-			...(routeCreates.length > 0 ? { 'routes.create': routeCreates } : {}),
-			...(routeUpdates.length > 0 ? { 'routes.update': routeUpdates } : {}),
-			'deliveries.update': deliveryUpdates
-		});
+		yield* ctx.transaction([
+			...(routeCreates.length > 0 ? [ctx.create.routes(routeCreates)] : []),
+			...(routeUpdates.length > 0 ? [ctx.update.routes(routeUpdates)] : []),
+			ctx.update.deliveries(deliveryUpdates)
+		]);
 
 		const durations = runs.map((run) => run.minutes);
 		return {

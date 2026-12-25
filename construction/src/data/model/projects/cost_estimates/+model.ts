@@ -60,11 +60,16 @@ export default model('cost_estimates', {
 		by_project_status: { on: ['project_id', 'status'] },
 		find: { text: ['estimate_number', 'title', 'notes'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			project_id: { fields: ['project_name', 'project_number'] }
-		}
+		},
+		row: { fields: 'all' },
+		/** The priced takeoff alone. */
+		takeoff: { fields: ['project_id', 'status', 'bim_assets'] },
+		/** Where an estimate stands, without its takeoff. */
+		summary: { fields: ['project_id', 'status', 'contingency_pct'] }
 	},
 	create: {
 		fields: { exclude: ['status', ...DERIVED] },

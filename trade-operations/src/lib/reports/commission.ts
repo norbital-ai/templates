@@ -8,61 +8,39 @@ import {
 	DEFAULT_COMMISSION_EXPRESSION,
 	type CommissionRule
 } from '../commission-expressions.js';
-import { floorFields, floorFor, floorNetInUnit, unitRatio } from '../commercial.js';
+import { type Floor, floorFor, floorNetInUnit, unitRatio } from '../commercial.js';
 import { currencyDigits } from '../purchase-listing.js';
 
-/** The order fields the commission and report helpers read. */
-export const reportFields = [
-	'number',
-	'direction',
-	'linked',
-	'owner',
-	'warehouse',
-	'currency',
-	'ordered_on'
-] as const;
-const reportLineFields = [
-	'product',
-	'product_code',
-	'product_name',
-	'unit',
-	'quantity',
-	'net',
-	'floor_net'
-] as const;
-/** The order layers the commission and sales helpers read: its party's code and its lines. */
-export const reportLayers = {
-	party: { fields: ['external_code'] },
-	lines: { fields: reportLineFields }
-} as const;
-export type ReportOrder = Pick<Row<'orders'>, 'id' | (typeof reportFields)[number]> &
+/** A sales order as commission is counted from it. */
+export type ReportOrder = Pick<
+	Row<'orders'>,
+	'id' | 'number' | 'direction' | 'linked' | 'owner' | 'warehouse' | 'currency' | 'ordered_on'
+> &
 	Partial<Pick<Row<'orders'>, 'kingdee'>> & {
 		readonly party: Pick<Row<'parties'>, 'external_code'> | null;
-		readonly lines: readonly Pick<Row<'order_lines'>, 'id' | (typeof reportLineFields)[number]>[];
+		readonly lines: readonly Pick<
+			Row<'order_lines'>,
+			'id' | 'product' | 'product_code' | 'product_name' | 'unit' | 'quantity' | 'net' | 'floor_net'
+		>[];
 	};
-export type CommissionFloor = Pick<Row<'pricing_floors'>, (typeof floorFields)[number]>;
 /** What commission is counted with, whatever was sold: every rule, and the minimum prices with where they hold. */
 export type CommissionBook = {
 	readonly rules: readonly CommissionRule[];
-	readonly floors: readonly CommissionFloor[];
+	readonly floors: readonly Floor[];
 	readonly warehouses: readonly Pick<Row<'warehouses'>, 'id' | 'group_code'>[];
 };
-export const commissionFactFields = [
-	'external_code',
-	'order',
-	'order_line',
-	'reference',
-	'dated_on',
-	'unit',
-	'quantity',
-	'currency',
-	'net',
-	'tax'
-] as const;
 /** An invoice line of a sale, as commission reads it. */
 export type CommissionFact = Pick<
 	Row<'trade_lines'>,
-	'id' | Exclude<(typeof commissionFactFields)[number], 'external_code' | 'tax'>
+	| 'id'
+	| 'order'
+	| 'order_line'
+	| 'reference'
+	| 'dated_on'
+	| 'unit'
+	| 'quantity'
+	| 'currency'
+	| 'net'
 >;
 const sameUnit = (a: string, b: string) => {
 	if (a === b) return true;

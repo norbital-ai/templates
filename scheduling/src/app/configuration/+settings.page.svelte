@@ -5,8 +5,8 @@
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = (...args: Parameters<PageContext['t']>) => ctx.t(...args);
-	const settings = $derived(ctx.query({ scheduling_settings: { limit: 1 } }));
-	const row = $derived(settings.current?.scheduling_settings.rows[0]);
+	const settings = $derived(ctx.query.scheduling_settings({ name: 'default', limit: 1 }));
+	const row = $derived(settings.current?.rows[0]);
 	let saved = $state<string | null>(null);
 </script>
 

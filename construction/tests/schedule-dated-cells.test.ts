@@ -22,16 +22,14 @@ it.effect('a programme sheet whose dates are date cells imports each activity wi
 			})
 		);
 		const project = committed(
-			yield* delivery.act({
-				'projects.create': [
-					{
-						project_name: 'Synthetic Dated Programme',
-						project_number: 'SDP-001',
-						project_role: 'main_contractor',
-						currency: 'SGD'
-					}
-				]
-			})
+			yield* delivery.create.projects([
+				{
+					project_name: 'Synthetic Dated Programme',
+					project_number: 'SDP-001',
+					project_role: 'main_contractor',
+					currency: 'SGD'
+				}
+			])
 		).of('projects').id;
 		const uploaded = yield* delivery.upload('tasks.$import.schedule_file', {
 			name: 'programme.xlsx',
@@ -50,12 +48,10 @@ it.effect('a programme sheet whose dates are date cells imports each activity wi
 		expect(started.kind).toBe('committed');
 		yield* t.run_due();
 		expect(
-			(yield* delivery.query({
-				tasks: {
-					where: { project_id: { eq: project } },
-					fields: ['task_code', 'title', 'schedule_range']
-				}
-			})).tasks.rows
+			(yield* delivery.query.tasks({
+				name: 'row',
+				where: { project_id: { eq: project } }
+			})).rows
 		).toMatchObject([
 			{
 				task_code: 'D1000',

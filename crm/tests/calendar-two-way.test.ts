@@ -134,15 +134,13 @@ it.live(
 			t.fakes.links.page = google.page;
 			const alice = yield* member(t, ['sales', 'crm']),
 				bob = yield* member(t, ['sales', 'crm']);
-			const account = yield* (yield* t.as(alice)).act({
-				'sys_integration.create': [
-					{
-						integration: 'google_calendar',
-						name: 'Google Calendar',
-						owner: alice.id
-					}
-				]
-			});
+			const account = yield* (yield* t.as(alice)).create.sys_integration([
+				{
+					integration: 'google_calendar',
+					name: 'Google Calendar',
+					owner: alice.id
+				}
+			]);
 			const accountId = committed(account).of('sys_integration').id;
 			// `seed/test` holds the client's PIC, client@example.test
 			// a client appointment made in Google itself
@@ -160,23 +158,21 @@ it.live(
 				yield* t.run_due();
 			});
 			const meeting = (id: Id<'activities'>) =>
-				admin
-					.query({ activities: { where: { id: { eq: id } }, limit: 1 } })
-					.pipe(Effect.map((answer) => answer.activities.rows[0] ?? null));
+				admin.query
+					.activities({ name: 'row', where: { id: { eq: id } }, limit: 1 })
+					.pipe(Effect.map((answer) => answer.rows[0] ?? null));
 
 			// created in HQ: inserted once into the owner's primary calendar under the activity's own id, guests not emailed
-			const created = yield* (yield* t.as(alice)).act({
-				'activities.create': [
-					{
-						kind: 'meeting',
-						subject: 'Kick-off',
-						scheduled_start_at: Instant.make('2026-10-15T01:00:00.000Z'),
-						scheduled_end_at: Instant.make('2026-10-15T02:00:00.000Z'),
-						location: 'Studio',
-						attendees: ['client@example.test']
-					}
-				]
-			});
+			const created = yield* (yield* t.as(alice)).create.activities([
+				{
+					kind: 'meeting',
+					subject: 'Kick-off',
+					scheduled_start_at: Instant.make('2026-10-15T01:00:00.000Z'),
+					scheduled_end_at: Instant.make('2026-10-15T02:00:00.000Z'),
+					location: 'Studio',
+					attendees: ['client@example.test']
+				}
+			]);
 			const id = committed(created).of('activities').id;
 			expect(yield* meeting(id)).toMatchObject({
 				calendar_account: accountId,
@@ -207,15 +203,16 @@ it.live(
 
 			// the feed: the insert comes back linked to its meeting (never a second activity or a write); the visit is imported
 			yield* feed('first');
-			const entries = (yield* (yield* t.as(alice)).query({ calendar_entries: {} })).calendar_entries
+			const entries = (yield* (yield* t.as(alice)).query.calendar_entries({ name: 'default' }))
 				.rows;
 			expect(entries).toHaveLength(2);
 			const kickoff = yield* meeting(id);
 			expect(kickoff).toMatchObject({ subject: 'Kick-off', calendar_etag: '"v1"' });
 			expect(entries.map((entry) => entry.id)).toContain(kickoff?.source_calendar);
-			const imported = (yield* admin.query({
-				activities: { where: { external_id: { eq: 'visit' } } }
-			})).activities.rows;
+			const imported = (yield* admin.query.activities({
+				name: 'row',
+				where: { external_id: { eq: 'visit' } }
+			})).rows;
 			expect(imported).toHaveLength(1);
 			const visit = nativeId('activities', required(imported[0]).id);
 			expect(imported[0]).toMatchObject({
@@ -227,14 +224,12 @@ it.live(
 			// an edit by anyone but the calendar's owner would write to their calendar: refused
 			expect(
 				yield* Effect.flip(
-					(yield* t.as(bob)).act({
-						'activities.update': [
-							{
-								target: yield* t.target('activities', visit),
-								set: { subject: 'Not my calendar' }
-							}
-						]
-					})
+					(yield* t.as(bob)).update.activities([
+						{
+							target: yield* t.target('activities', visit),
+							set: { subject: 'Not my calendar' }
+						}
+					])
 				)
 			).toMatchObject({
 				_tag: 'ActRefused',
@@ -243,11 +238,9 @@ it.live(
 
 			// Google moved on before HQ's edit reached it: the sync refuses and rolls back the edit, then reads Google's version.
 			google.edit(eventId, { summary: 'Renamed in Google' });
-			const raced = yield* (yield* t.as(alice)).act({
-				'activities.update': [
-					{ target: yield* t.target('activities', id), set: { subject: 'Renamed in HQ' } }
-				]
-			});
+			const raced = yield* (yield* t.as(alice)).update.activities([
+				{ target: yield* t.target('activities', id), set: { subject: 'Renamed in HQ' } }
+			]);
 			if (raced.kind !== 'committed') throw new Error(JSON.stringify(raced));
 			yield* t.run_due();
 			expect(google.calls.slice(1).map((call) => call.method)).toEqual(['GET']);
@@ -297,35 +290,29 @@ it.live(
 					);
 			t.fakes.links.page = google.page;
 			const alice = yield* member(t, ['sales', 'crm']);
-			const account = yield* (yield* t.as(alice)).act({
-				'sys_integration.create': [
-					{ integration: 'google_calendar', name: 'Google Calendar', owner: alice.id }
-				]
-			});
+			const account = yield* (yield* t.as(alice)).create.sys_integration([
+				{ integration: 'google_calendar', name: 'Google Calendar', owner: alice.id }
+			]);
 			if (account.kind !== 'committed') throw new Error(JSON.stringify(account));
-			const created = yield* (yield* t.as(alice)).act({
-				'activities.create': [
-					{
-						kind: 'meeting',
-						subject: 'Kick-off',
-						scheduled_start_at: Instant.make('2026-10-15T01:00:00.000Z'),
-						scheduled_end_at: Instant.make('2026-10-15T02:00:00.000Z')
-					}
-				]
-			});
+			const created = yield* (yield* t.as(alice)).create.activities([
+				{
+					kind: 'meeting',
+					subject: 'Kick-off',
+					scheduled_start_at: Instant.make('2026-10-15T01:00:00.000Z'),
+					scheduled_end_at: Instant.make('2026-10-15T02:00:00.000Z')
+				}
+			]);
 			const id = committed(created).of('activities').id;
-			const meeting = admin
-				.query({ activities: { where: { id: { eq: id } }, limit: 1 } })
-				.pipe(Effect.map((answer) => answer.activities.rows[0] ?? null));
+			const meeting = admin.query
+				.activities({ name: 'row', where: { id: { eq: id } }, limit: 1 })
+				.pipe(Effect.map((answer) => answer.rows[0] ?? null));
 			yield* t.run_due();
 			expect(yield* meeting).toMatchObject({ $sync: { google_calendar: { status: 'ok' } } });
 
 			garbled = true;
-			const edited = yield* (yield* t.as(alice)).act({
-				'activities.update': [
-					{ target: yield* t.target('activities', id), set: { subject: 'Agenda changed' } }
-				]
-			});
+			const edited = yield* (yield* t.as(alice)).update.activities([
+				{ target: yield* t.target('activities', id), set: { subject: 'Agenda changed' } }
+			]);
 			if (edited.kind !== 'committed') throw new Error(JSON.stringify(edited));
 			yield* t.run_due();
 			expect(yield* meeting).toMatchObject({

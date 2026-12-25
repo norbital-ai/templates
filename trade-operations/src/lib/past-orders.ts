@@ -1,6 +1,6 @@
 // The days that have passed: what was planned on them and what came of it, and up to which of them the stock is known. It
 // is read from what Kingdee posted, never foreseen.
-import { PlainDate, type Id, type ReadAnswer, type Row } from '@norbital-ai/fuselage';
+import { PlainDate, type Id, type QueryAnswer, type Row } from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime, Duration, Option } from 'effect';
 import { deliveryState } from './delivery-state.js';
 
@@ -28,6 +28,7 @@ export const pastLinesRead = (
 	product?: Id<'products'>
 ) =>
 	({
+		name: 'past',
 		as_of: 'approved',
 		where: {
 			...datedBefore(today, range),
@@ -40,9 +41,6 @@ export const pastLinesRead = (
 				}
 			}
 		},
-		fields: ['product', 'unit', 'quantity', 'shipped_quantity', 'line_closed'],
-		order: { fields: ['number', 'direction', 'owner_name', 'estimated_delivery_date', 'active'] },
-		group: { fields: ['sequence', 'estimated_delivery_date'] },
 		order_by: [{ created_at: 'asc' }],
 		limit: 10_000
 	}) as const;
@@ -52,27 +50,25 @@ export const pastLinesRead = (
  */
 export const pastOthersRead = (...asked: Parameters<typeof pastLinesRead>) =>
 	({
-		order_lines: {
-			output: 'flow',
-			as_of: 'approved',
-			where: pastLinesRead(...asked).where,
-			aggregate: {
-				by: [
-					'product',
-					'unit',
-					'quantity',
-					'shipped_quantity',
-					'line_closed',
-					'order.direction',
-					'order.active',
-					'order.estimated_delivery_date',
-					'group.estimated_delivery_date'
-				]
-			},
-			limit: 10_000
-		}
+		name: 'flow',
+		as_of: 'approved',
+		where: pastLinesRead(...asked).where,
+		aggregate: {
+			by: [
+				'product',
+				'unit',
+				'quantity',
+				'shipped_quantity',
+				'line_closed',
+				'order.direction',
+				'order.active',
+				'order.estimated_delivery_date',
+				'group.estimated_delivery_date'
+			]
+		},
+		limit: 10_000
 	}) as const;
-type PastOthersRow = ReadAnswer<ReturnType<typeof pastOthersRead>>['order_lines']['rows'][number];
+type PastOthersRow = QueryAnswer<'order_lines', ReturnType<typeof pastOthersRead>>['rows'][number];
 export type PastLine = Pick<
 	Row<'order_lines'>,
 	'id' | 'product' | 'unit' | 'quantity' | 'shipped_quantity' | 'line_closed'

@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
 import {
 	computeLinesTotals,
@@ -114,14 +115,40 @@ export default model('contracts', {
 		by_project_direction: { on: ['project_id', 'direction', 'status'] },
 		find: { text: ['contract_number', 'title', 'scope_notes'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			project_id: { fields: ['project_name', 'project_number'] },
 			contact_id: { fields: ['full_name', 'company_name', 'trade_specialty'] },
 			parent_contract_id: { fields: ['contract_number', 'title'] },
 			source_message_id: { fields: ['subject', 'transport'] }
-		}
+		},
+		/** Who a contract is with and its terms, without its lines, notes and files. */
+		register: {
+			fields: [
+				'project_id',
+				'contact_id',
+				'contract_number',
+				'title',
+				'direction',
+				'contract_type',
+				'status',
+				'trade_specialty',
+				'retention_rate',
+				'retention_cap_rate',
+				'tax_rate'
+			]
+		},
+		/** Who holds a contract on a project, as a message's sender is placed. */
+		parties: { fields: ['project_id', 'contact_id', 'status'] },
+		/** What a message is matched to a contract by. */
+		filing: {
+			fields: ['project_id', 'contract_number', 'title', 'direction', 'trade_specialty', 'status']
+		},
+		/** What a write that names a contract takes from it; no number, which a contract made in the same write lacks. */
+		terms: { fields: ['project_id', 'payment_terms_days'] },
+		/** The priced lines a cashflow ledger adds up. */
+		ledger: { fields: ['project_id', 'direction', 'status', 'lines'] }
 	},
 	create: {
 		fields: { exclude: ['status'] },
@@ -143,29 +170,29 @@ export default model('contracts', {
 			const matrixByCode = new Map<string, CatalogItemRef>();
 			const bimByProject = new Map<string, readonly BimTakeoffBucketRef[]>();
 			if (codes.length > 0) {
-				const lookup = yield* ctx.query({
-					item_matrix: {
-						where: { code: { in: codes } },
-						fields: ['code', 'name', 'category', 'unit', 'currency', 'unit_rate', 'active'],
-						limit: codes.length + 10,
-						as_of: 'act'
+				const lookup = yield* Effect.all(
+					{
+						item_matrix: ctx.query.item_matrix({
+							name: 'price_list',
+							where: { code: { in: codes } },
+							limit: codes.length + 10,
+							as_of: 'write'
+						}),
+						cost_estimates:
+							projectIds.length === 0
+								? Effect.succeed({ rows: [] })
+								: ctx.query.cost_estimates({
+										name: 'takeoff',
+										where: { project_id: { in: projectIds } },
+										limit: projectIds.length + 10,
+										as_of: 'write'
+									})
 					},
-					...(projectIds.length > 0
-						? {
-								cost_estimates: {
-									where: { project_id: { in: projectIds } },
-									fields: ['project_id', 'bim_assets'],
-									limit: projectIds.length + 10,
-									as_of: 'act'
-								}
-							}
-						: {})
-				});
+					{ concurrency: 'unbounded' }
+				);
 				for (const m of lookup.item_matrix.rows) matrixByCode.set(m.code, m);
-				if ('cost_estimates' in lookup) {
-					for (const est of lookup.cost_estimates.rows) {
-						bimByProject.set(est.project_id, est.bim_assets ?? []);
-					}
+				for (const est of lookup.cost_estimates.rows) {
+					bimByProject.set(est.project_id, est.bim_assets ?? []);
 				}
 			}
 
@@ -210,29 +237,29 @@ export default model('contracts', {
 			const matrixByCode = new Map<string, CatalogItemRef>();
 			const bimByProject = new Map<string, readonly BimTakeoffBucketRef[]>();
 			if (codes.length > 0) {
-				const lookup = yield* ctx.query({
-					item_matrix: {
-						where: { code: { in: codes } },
-						fields: ['code', 'name', 'category', 'unit', 'currency', 'unit_rate', 'active'],
-						limit: codes.length + 10,
-						as_of: 'act'
+				const lookup = yield* Effect.all(
+					{
+						item_matrix: ctx.query.item_matrix({
+							name: 'price_list',
+							where: { code: { in: codes } },
+							limit: codes.length + 10,
+							as_of: 'write'
+						}),
+						cost_estimates:
+							projectIds.length === 0
+								? Effect.succeed({ rows: [] })
+								: ctx.query.cost_estimates({
+										name: 'takeoff',
+										where: { project_id: { in: projectIds } },
+										limit: projectIds.length + 10,
+										as_of: 'write'
+									})
 					},
-					...(projectIds.length > 0
-						? {
-								cost_estimates: {
-									where: { project_id: { in: projectIds } },
-									fields: ['project_id', 'bim_assets'],
-									limit: projectIds.length + 10,
-									as_of: 'act'
-								}
-							}
-						: {})
-				});
+					{ concurrency: 'unbounded' }
+				);
 				for (const m of lookup.item_matrix.rows) matrixByCode.set(m.code, m);
-				if ('cost_estimates' in lookup) {
-					for (const est of lookup.cost_estimates.rows) {
-						bimByProject.set(est.project_id, est.bim_assets ?? []);
-					}
+				for (const est of lookup.cost_estimates.rows) {
+					bimByProject.set(est.project_id, est.bim_assets ?? []);
 				}
 			}
 

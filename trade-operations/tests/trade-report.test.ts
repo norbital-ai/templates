@@ -12,7 +12,7 @@ import {
 	type TradeGroup
 } from '../src/lib/reports/trade.js';
 import { orderScopes, ordersIn, type OrderScope } from '../src/lib/order-scope.js';
-import { orderTotals, orderTotalsRead } from '../src/lib/order-totals.js';
+import { orderTotals, orderTotalsReads } from '../src/lib/order-totals.js';
 import { businessRows } from './business-source.js';
 import { CUSTOMER, PRODUCT, SUPPLIER, Trade, confirm, draft, shared } from './kit.js';
 import { tradeOf } from './reads.js';
@@ -63,22 +63,23 @@ layer(shared(), { excludeTestServices: true })('what was sold in a period', (tes
 				yield* kingdee(t, yield* sell('2026-10-06'), 'void', false);
 				const archived = yield* draft(t, 'sales', undefined, '2026-10-06');
 				committed(
-					yield* as.act({
-						'orders.update': [
-							{ target: yield* t.target('orders', archived.order), set: { archived: true } }
-						]
-					})
+					yield* as.update.orders([
+						{ target: yield* t.target('orders', archived.order), set: { archived: true } }
+					])
 				).of('orders');
 				yield* confirm(t, (yield* draft(t, 'purchasing', undefined, '2026-10-06')).order);
 
 				// the totals under the order lists and the report say the same of the same days, each side alike
 				const summary = (
 					direction: 'sales' | 'purchasing',
-					within: Parameters<typeof orderTotalsRead>[1]
+					within: Parameters<typeof orderTotalsReads>[2]
 				) =>
-					as
-						.query(orderTotalsRead(direction, within, 'all'))
-						.pipe(Effect.map((answer) => orderTotals(answer, 'en')));
+					Effect.map(
+						Effect.all(orderTotalsReads(as, direction, within, 'all'), {
+							concurrency: 'unbounded'
+						}),
+						({ orders, lines }) => orderTotals(orders, lines, 'en')
+					);
 				expect(yield* summary('sales', until('2026-10-06', '2026-10-07'))).toMatchObject({
 					orders: 2,
 					quantity: [{ unit: 'MT', quantity: '0.020' }]
@@ -124,32 +125,36 @@ layer(shared(), { excludeTestServices: true })('what was sold in a period', (tes
 				});
 				const archived = yield* write;
 				committed(
-					yield* as.act({
-						'orders.update': [
-							{ target: yield* t.target('orders', archived), set: { archived: true } }
-						]
-					})
+					yield* as.update.orders([
+						{ target: yield* t.target('orders', archived), set: { archived: true } }
+					])
 				).of('orders');
 				const within = (scope: OrderScope) =>
-					as
-						.query({
-							orders: {
-								where: { ...ordersIn[scope], ordered_on: { eq: PlainDate.unsafe(on) } },
-								fields: ['id'],
-								limit: 50
-							}
+					as.query
+						.orders({
+							name: 'row',
+							where: { ...ordersIn[scope], ordered_on: { eq: PlainDate.unsafe(on) } },
+							limit: 50
 						})
-						.pipe(Effect.map(({ orders }) => orders.rows.map(({ id }) => id).toSorted()));
+						.pipe(Effect.map((orders) => orders.rows.map(({ id }) => id).toSorted()));
 				// whoever reads orders without their prices lists them the same way
 				const logistics = yield* t.as(t.member(['logistics']));
 				for (const scope of orderScopes)
-					yield* logistics.query({
-						orders: { output: 'logistics', where: ordersIn[scope], fields: ['id'], limit: 1 }
+					yield* logistics.query.orders({
+						name: 'logistics',
+						where: ordersIn[scope],
+						limit: 1,
+						omit: ['owner', 'party', 'groups', 'lines', 'transactions', 'warehouse']
 					});
 				// the totals under the list count the orders it lists
 				for (const scope of ['active', 'fulfilled', 'all'] as const) {
-					const totals = yield* as.query(orderTotalsRead('sales', until(on, '2019-02-12'), scope));
-					expect(orderTotals(totals, 'en').orders).toBe({ active: 1, fulfilled: 2, all: 3 }[scope]);
+					const { orders, lines } = yield* Effect.all(
+						orderTotalsReads(as, 'sales', until(on, '2019-02-12'), scope),
+						{ concurrency: 'unbounded' }
+					);
+					expect(orderTotals(orders, lines, 'en').orders).toBe(
+						{ active: 1, fulfilled: 2, all: 3 }[scope]
+					);
 				}
 				expect(yield* within('active')).toEqual([open]);
 				expect(yield* within('fulfilled')).toEqual([closed, delivered].toSorted());
@@ -165,9 +170,10 @@ layer(shared(), { excludeTestServices: true })('what was sold in a period', (tes
 			const t = yield* Trade;
 			const as = yield* t.as(t.admin);
 			const counted = (direction: 'sales' | 'purchasing') =>
-				as
-					.query(orderTotalsRead(direction, null, 'all'))
-					.pipe(Effect.map((answer) => orderTotals(answer, 'en').orders));
+				Effect.map(
+					Effect.all(orderTotalsReads(as, direction, null, 'all'), { concurrency: 'unbounded' }),
+					({ orders, lines }) => orderTotals(orders, lines, 'en').orders
+				);
 			const before = [yield* counted('sales'), yield* counted('purchasing')];
 			for (const on of ['2019-03-14', '2019-03-20'])
 				yield* confirm(t, (yield* draft(t, 'sales', undefined, on)).order);
@@ -284,7 +290,7 @@ layer(shared(), { excludeTestServices: true })('what was sold in a period', (tes
 				basis: 'order',
 				parties: null
 			} as const;
-			expect([...(yield* unpaidOfOrders.read(as, august))]).toEqual([
+			expect([...(yield* unpaidOfOrders(as, august).once)]).toEqual([
 				['SGD', { currency: 'CNY', amount: '14.80' }]
 			]);
 		})
@@ -299,9 +305,11 @@ layer(shared(), { excludeTestServices: true })('what was sold in a period', (tes
 				const boss = t.member(['manager']);
 				const sale = yield* draft(t, 'sales', undefined, '2026-07-01');
 				yield* confirm(t, sale.order);
-				const party = (yield* as.query({
-					orders: { where: { id: { eq: sale.order } }, fields: ['party'], limit: 1 }
-				})).orders.rows[0]?.party;
+				const party = (yield* as.query.orders({
+					name: 'row',
+					where: { id: { eq: sale.order } },
+					limit: 1
+				})).rows[0]?.party;
 				const line = (external_code: string, over: object = {}) => ({
 					external_code,
 					direction: 'sales',
@@ -367,7 +375,7 @@ layer(shared(), { excludeTestServices: true })('what was sold in a period', (tes
 						margin_rate: '20.0'
 					}
 				]);
-				expect(yield* linesWithoutCost.read(as, july('delivery'))).toBe(1);
+				expect(yield* linesWithoutCost(as, july('delivery')).once).toBe(1);
 				expect(total(yield* tradeOf(as, july('invoice'), 'date'))).toEqual([]);
 				expect(total(yield* tradeOf(as, july('delivery', 'purchasing'), 'date'))).toMatchObject([
 					{ quantity: [{ quantity: '5' }], net: '1000.00', margin: null }
@@ -385,9 +393,9 @@ layer(shared(), { excludeTestServices: true })('what was sold in a period', (tes
 				);
 				// a salesperson never reads a cost
 				const seller = yield* t.as(t.member(['sales']));
-				expect(
-					(yield* Effect.exit(seller.query({ trade_lines: { fields: ['cost'], limit: 1 } })))._tag
-				).toBe('Failure');
+				expect((yield* Effect.exit(seller.query.trade_lines({ name: 'row', limit: 1 })))._tag).toBe(
+					'Failure'
+				);
 			})
 	);
 
@@ -430,7 +438,7 @@ layer(shared(), { excludeTestServices: true })('what was sold in a period', (tes
 					basis: 'delivery',
 					parties
 				} as const;
-				return Effect.map(tradeGroups(may, 'date').read(as, may), (rows) =>
+				return Effect.map(tradeGroups(as, may, 'date').once, (rows) =>
 					tradeTotals(rows, 'en').map((row) => row.net)
 				);
 			};

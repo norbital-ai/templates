@@ -588,31 +588,29 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 	read: Reader,
 	codes: readonly string[]
 ) {
-	const { jurisdiction, jurisdiction_change } = lawRead(codes);
 	const [got, left] = yield* Effect.all(
 		[
-			queryRows(read, {
-				jurisdiction,
-				jurisdiction_change,
-				entity: {
+			queryRows({
+				...lawRead(read, codes),
+				entity: read.entity({
+					name: 'self_service',
 					where: { settings_code: { in: [...new Set(codes)] } },
-					fields: ['id', 'settings_code'],
 					limit: 10000
-				}
+				})
 			}),
-			queryRows(read, {
-				jurisdiction_change: {
-					where: jurisdiction_change.where,
-					fields: jurisdiction_change.fields,
-					limit: jurisdiction_change.limit,
-					as_of: 'act'
-				},
-				statutory_finding: {
+			queryRows({
+				jurisdiction_change: read.jurisdiction_change({
+					name: 'row',
+					where: { jurisdiction_code: { in: [...new Set(codes)] } },
+					limit: 500,
+					as_of: 'write'
+				}),
+				statutory_finding: read.statutory_finding({
+					name: 'standing',
 					where: { status: { eq: 'CONFIRMED' } },
-					fields: ['id'],
 					limit: 10000,
-					as_of: 'act'
-				}
+					as_of: 'write'
+				})
 			})
 		],
 		{ concurrency: 'unbounded' }
@@ -699,6 +697,7 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 		dated: (since: PlainDate) => Dated
 	) =>
 		({
+			name: 'default',
 			where: {
 				or: asked.flatMap(({ entities, lost }) => {
 					const gone = lost.get(family);
@@ -713,33 +712,43 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 							];
 				})
 			},
-			fields: ['catalog_code'],
 			limit: 1
 		}) as const;
 	/** An entry stands at its stint's company; a work event names its own. */
 	const byStint = (entities: readonly Id<'entity'>[]) => ({
 		employment_id: { is: { entity_id: { in: entities } } }
 	});
-	const named = yield* read({
-		leave_catalog_entry: naming('leave_catalog', byStint, (gte) => ({
-			leave_catalog_entry_day: { some: { incurred_on: { gte } } }
-		})),
-		claim_catalog_entry: naming('claim_catalog', byStint, (gte) => ({ incurred_on: { gte } })),
-		adhoc_catalog_entry: naming('adhoc_catalog', byStint, (gte) => ({ incurred_on: { gte } })),
-		loan_catalog_entry: naming('loan_catalog', byStint, (from) => ({
-			repayment_period: { overlaps: { from, to: null } }
-		})),
-		workplace_case_catalog_entry: naming('workplace_case_catalog', byStint, (gte) => ({
-			opened_on: { gte }
-		})),
-		work_event: naming(
-			'work_event_catalog',
-			(entities) => ({ entity_id: { in: entities } }),
-			(gte) => ({
-				or: [{ to: { gte } }, { to: { is_null: true } }]
-			})
-		)
-	});
+	const named = yield* Effect.all(
+		{
+			leave_catalog_entry: read.leave_catalog_entry(
+				naming('leave_catalog', byStint, (gte) => ({
+					leave_catalog_entry_day: { some: { incurred_on: { gte } } }
+				}))
+			),
+			claim_catalog_entry: read.claim_catalog_entry(
+				naming('claim_catalog', byStint, (gte) => ({ incurred_on: { gte } }))
+			),
+			adhoc_catalog_entry: read.adhoc_catalog_entry(
+				naming('adhoc_catalog', byStint, (gte) => ({ incurred_on: { gte } }))
+			),
+			loan_catalog_entry: read.loan_catalog_entry(
+				naming('loan_catalog', byStint, (from) => ({
+					repayment_period: { overlaps: { from, to: null } }
+				}))
+			),
+			workplace_case_catalog_entry: read.workplace_case_catalog_entry(
+				naming('workplace_case_catalog', byStint, (gte) => ({ opened_on: { gte } }))
+			),
+			work_event: read.work_event(
+				naming(
+					'work_event_catalog',
+					(entities) => ({ entity_id: { in: entities } }),
+					(gte) => ({ or: [{ to: { gte } }, { to: { is_null: true } }] })
+				)
+			)
+		},
+		{ concurrency: 'unbounded' }
+	);
 	for (const [model, { rows }] of Object.entries(named))
 		for (const { catalog_code } of rows)
 			return yield* new Refusal({

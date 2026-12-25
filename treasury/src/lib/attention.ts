@@ -1,10 +1,10 @@
-import type { Id, MessageKey, PlainDate, ReadAnswer } from '@norbital-ai/fuselage';
+import type { Id, MessageKey, PlainDate, QueryAnswer } from '@norbital-ai/fuselage';
 import { addDays } from './calculations.js';
 import { ADVICE_NEEDS, gives } from './charges.js';
-import { FX_DEAL_READ, workOut } from './fx.js';
+import { OPEN_DEALS, workOut } from './fx.js';
 import { urgentPayment } from './purchasing.js';
 import type { ReadDocument } from './reading.js';
-import { FACILITY_FIELDS, LINE_FIELDS, lineFigures, utilisation } from './treasury.js';
+import { lineFigures, utilisation } from './treasury.js';
 
 /** Advices not submitted to their line yet. Once a person has closed the line, its advice waits for nothing more. */
 export const WAITING_ADVICES = {
@@ -21,27 +21,12 @@ export const WAITING_ADVICES = {
 } as const;
 
 /**
- * The overview's Attention tab and the morning notification share their facts and rules. The reads are narrowed to
+ * The overview's Attention tab and the morning notification share their facts and rules. The rows are narrowed to
  * what needs attention on `today`; documents are there until they are read and filed.
  */
-export const attentionRead = (today: PlainDate) =>
+export const needsAttention = (today: PlainDate) =>
 	({
-		facility: {
-			fields: [...FACILITY_FIELDS, 'review_date', 'expiry_date'],
-			bank: { fields: ['code'] }
-		},
-		drawdown: {
-			where: { status: { in: ['earmarked', 'applied', 'active', 'unclear'] } },
-			fields: [
-				...LINE_FIELDS,
-				'discrepancy_note',
-				'fx_rate_to_usd',
-				'bank_reference',
-				'expected_draw_date',
-				'earliest_invoice_date',
-				'lc_expiry_date'
-			]
-		},
+		drawdown: { where: { status: { in: ['earmarked', 'applied', 'active', 'unclear'] } } },
 		purchase_order: {
 			where: {
 				is_cancelled: { eq: false },
@@ -61,17 +46,7 @@ export const attentionRead = (today: PlainDate) =>
 						financings: { every: { drawdown: { is: { status: { eq: 'cancelled' } } } } }
 					}
 				]
-			},
-			fields: [
-				'po_number',
-				'po_date',
-				'currency',
-				'amount',
-				'lc_requested',
-				'no_financing',
-				'payment_date'
-			],
-			financings: { fields: ['drawdown'], drawdown: { fields: ['product', 'lc_number', 'status'] } }
+			}
 		},
 		facility_form: {
 			where: {
@@ -83,47 +58,18 @@ export const attentionRead = (today: PlainDate) =>
 					{ read_status: { in: ['differs', 'failed'] } },
 					{ read_status: { eq: 'uploaded' }, attachments: { some: {} } }
 				]
-			},
-			fields: [
-				'po_number',
-				'currency',
-				'amount',
-				'pay_by_date',
-				'facility_required',
-				'read_status'
-			],
-			attachments: { fields: [] }
+			}
 		},
-		bank_document: {
-			where: WAITING_ADVICES,
-			fields: [
-				'revision',
-				'advice_reference',
-				'doc_type',
-				'advice_date',
-				'drawdown',
-				'extracted',
-				'read_status'
-			]
-		},
-		fx_deal: {
-			where: { status: { in: ['draft', 'live'] } },
-			fields: FX_DEAL_READ.fx_deal.fields,
-			fixings: FX_DEAL_READ.fx_deal.fixings,
-			limit: 1000
-		},
-		fx_document: {
-			where: { read_status: { in: ['uploaded', 'checked', 'failed'] } },
-			fields: ['revision', 'kind', 'bank_reference', 'trade_date', 'read_status']
-		},
+		bank_document: { where: WAITING_ADVICES },
+		fx_deal: OPEN_DEALS,
+		fx_document: { where: { read_status: { in: ['uploaded', 'checked', 'failed'] } } },
 		fx_proposal: {
 			where: {
 				or: [
 					{ read_status: { in: ['uploaded', 'failed'] } },
 					{ read_status: { eq: 'checked' }, read_note: { is_null: false } }
 				]
-			},
-			fields: ['revision', 'title', 'read_status']
+			}
 		}
 	}) as const;
 
@@ -152,7 +98,16 @@ export type AttentionItem = {
 
 /** One item per record; overlapping conditions become reasons on that item. */
 export function attention(
-	data: ReadAnswer<ReturnType<typeof attentionRead>>,
+	data: {
+		readonly facility: QueryAnswer<'facility', { name: 'terms' }>;
+		readonly drawdown: QueryAnswer<'drawdown', { name: 'attention' }>;
+		readonly purchase_order: QueryAnswer<'purchase_order', { name: 'attention' }>;
+		readonly facility_form: QueryAnswer<'facility_form', { name: 'attention' }>;
+		readonly bank_document: QueryAnswer<'bank_document', { name: 'attention' }>;
+		readonly fx_deal: QueryAnswer<'fx_deal', { name: 'position' }>;
+		readonly fx_document: QueryAnswer<'fx_document', { name: 'attention' }>;
+		readonly fx_proposal: QueryAnswer<'fx_proposal', { name: 'attention' }>;
+	},
 	today: string
 ): AttentionItem[] {
 	const items: AttentionItem[] = [];

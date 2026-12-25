@@ -46,26 +46,22 @@ export default sync('adhoc_catalog_entry', 'sheet', {
 			(row) => row.incurred_on
 		);
 		// every entry the sheet could repeat, or none: unlimited, a read past its bound fails
-		const { adhoc_catalog_entry: held } = yield* ctx.query({
-			adhoc_catalog_entry: {
-				where: {
-					employment_id: { in: rows.map((row) => row.employment_id) },
-					incurred_on: { in: rows.map((row) => row.incurred_on) }
-				},
-				fields: ['employment_id', 'catalog_code', 'incurred_on', 'quantity', 'description']
+		const held = yield* ctx.query.adhoc_catalog_entry({
+			name: 'row',
+			where: {
+				employment_id: { in: rows.map((row) => row.employment_id) },
+				incurred_on: { in: rows.map((row) => row.incurred_on) }
 			}
 		});
 		yield* refuseRepeats(ctx, rows, new Set(held.rows.map(keyOf)), keyOf);
 		return { rows };
 	},
 	write: function* ({ context, emit }, ctx) {
-		yield* ctx.query(
+		yield* ctx.query.adhoc_catalog_entry(
 			{
-				adhoc_catalog_entry: {
-					where: { employment_id: { is: { entity_id: { eq: context.entity_id } } } },
-					fields: ['catalog_code', 'description', 'incurred_on', 'quantity'],
-					employment_id: { fields: ['employee_number'] }
-				}
+				name: 'default',
+				where: { employment_id: { is: { entity_id: { eq: context.entity_id } } } },
+				omit: ['employment_id.employee_id', 'payroll_run_id']
 			},
 			function* (batch) {
 				// an entry is read through its stint: none without one

@@ -89,21 +89,19 @@ layer(shared(), { excludeTestServices: true })('configured commission', (test) =
 				const { rule } = yield* commissionRule(t);
 				const { own } = yield* commissionSale(t, false);
 				committed(
-					yield* as.act({
-						'commission_rules.update': [
-							{
-								target: yield* t.target('commission_rules', rule),
-								set: {
-									amount_expression: 'min(net * params.rate, params.cap)',
-									eligibility_expression: 'product.unit == "kg"',
-									parameters: [
-										{ name: 'rate', value: '0.15' },
-										{ name: 'cap', value: '250' }
-									]
-								}
+					yield* as.update.commission_rules([
+						{
+							target: yield* t.target('commission_rules', rule),
+							set: {
+								amount_expression: 'min(net * params.rate, params.cap)',
+								eligibility_expression: 'product.unit == "kg"',
+								parameters: [
+									{ name: 'rate', value: '0.15' },
+									{ name: 'cap', value: '250' }
+								]
 							}
-						]
-					})
+						}
+					])
 				).of('commission_rules');
 				yield* confirm(t, own.order);
 				const f = yield* t.as(t.member(['finance']));
@@ -111,45 +109,39 @@ layer(shared(), { excludeTestServices: true })('configured commission', (test) =
 					{ order: own.order, amount: decimalText('250.00') }
 				]);
 				committed(
-					yield* as.act({
-						'commission_rules.update': [
-							{
-								target: yield* t.target('commission_rules', rule),
-								set: { amount_expression: 'net * decimal("0.2")', parameters: [] }
-							}
-						]
-					})
+					yield* as.update.commission_rules([
+						{
+							target: yield* t.target('commission_rules', rule),
+							set: { amount_expression: 'net * decimal("0.2")', parameters: [] }
+						}
+					])
 				).of('commission_rules');
 				expect(yield* commissionOf(f, {})).toMatchObject([
 					{ order: own.order, amount: decimalText('400.00') }
 				]);
 				expect(
 					yield* Effect.flip(
-						as.act({
-							'commission_rules.update': [
-								{
-									target: yield* t.target('commission_rules', rule),
-									set: { amount_expression: 'net * (' }
-								}
-							]
-						})
+						as.update.commission_rules([
+							{
+								target: yield* t.target('commission_rules', rule),
+								set: { amount_expression: 'net * (' }
+							}
+						])
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 				expect(
 					yield* Effect.flip(
-						as.act({
-							'commission_rules.update': [
-								{
-									target: yield* t.target('commission_rules', rule),
-									set: {
-										parameters: [
-											{ name: 'rate', value: '0.1' },
-											{ name: 'rate', value: '0.2' }
-										]
-									}
+						as.update.commission_rules([
+							{
+								target: yield* t.target('commission_rules', rule),
+								set: {
+									parameters: [
+										{ name: 'rate', value: '0.1' },
+										{ name: 'rate', value: '0.2' }
+									]
 								}
-							]
-						})
+							}
+						])
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 			})
@@ -162,20 +154,18 @@ layer(shared(), { excludeTestServices: true })('configured commission', (test) =
 				const t = yield* Trade;
 				const as = yield* t.as(t.admin);
 				committed(
-					yield* as.act({
-						'commission_rules.create': [
-							{
-								currency: 'SGD',
-								effective_on: PlainDate.make('2026-10-10'),
-								eligibility_expression: 'true',
-								amount_expression: 'net * decimal("0.05")',
-								parameters: [],
-								fixed_rate: '0',
-								spread_pct: '0',
-								active: true
-							}
-						]
-					})
+					yield* as.create.commission_rules([
+						{
+							currency: 'SGD',
+							effective_on: PlainDate.make('2026-10-10'),
+							eligibility_expression: 'true',
+							amount_expression: 'net * decimal("0.05")',
+							parameters: [],
+							fixed_rate: '0',
+							spread_pct: '0',
+							active: true
+						}
+					])
 				).of('commission_rules');
 				const own = yield* draft(t);
 				yield* confirm(t, own.order);

@@ -54,7 +54,7 @@ export const ownOrder = {
 	or: [{ kingdee: { is_null: true } }, { kingdee: { contains: { owner_verified: true } } }]
 } as const;
 /**
- * Every line that counts toward stock, whoever may read its order, through the `flow` output: what the stock pages read
+ * Every line that counts toward stock, whoever may read its order, through the `flow` query: what the stock pages read
  * of it in sums alone, so that every figure adds up while the orders themselves stay with whoever may read them.
  */
 export const flowing = {
@@ -73,12 +73,10 @@ const ordersOf = Effect.fnUntraced(function* (
 	ids: readonly Id<'orders'>[]
 ) {
 	const unique = [...new Set(ids)];
-	const { orders } = yield* ctx.query({
-		orders: {
-			where: { id: { in: unique } },
-			fields: ['direction', 'owner', 'kingdee'],
-			limit: Math.max(1, unique.length)
-		}
+	const orders = yield* ctx.query.orders({
+		name: 'row',
+		where: { id: { in: unique } },
+		limit: Math.max(1, unique.length)
 	});
 	return orders.rows.length === unique.length ? orders.rows : null;
 });
@@ -233,12 +231,10 @@ export const lineDeletes = Effect.fnUntraced(function* (
 		Pick<Clock, 'actor'>
 ) {
 	const ids = [...new Set(lines.map((line) => line.order))];
-	const { orders } = yield* ctx.query({
-		orders: {
-			where: { id: { in: ids } },
-			fields: ['archived', 'kingdee'],
-			limit: Math.max(1, ids.length)
-		}
+	const orders = yield* ctx.query.orders({
+		name: 'row',
+		where: { id: { in: ids } },
+		limit: Math.max(1, ids.length)
 	});
 	if (orders.rows.some((order) => order.archived))
 		return yield* ctx.refuse('errors.order_archived');

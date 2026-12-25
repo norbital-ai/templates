@@ -15,7 +15,6 @@
 	} from '@norbital-ai/ui';
 	import { Bound, Stack } from '@norbital-ai/ui/layout';
 	import {
-		logisticsStockAgingRead,
 		lotPricesRead,
 		stockAgeTotals,
 		stockAges,
@@ -32,19 +31,12 @@
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const day = ctx.clock('day');
-	const stock = $derived(
-		ctx.catalog?.stock_snapshots?.output === 'logistics'
-			? ctx.query(logisticsStockAgingRead)
-			: ctx.query(stockAgingRead)
-	);
+	const stock = $derived(ctx.query.stock_snapshots(stockAgingRead));
 	const seesCosts = $derived(Boolean(ctx.catalog?.source_lot_costs));
-	const prices = $derived(seesCosts ? ctx.query(lotPricesRead) : null);
+	const prices = $derived(seesCosts ? ctx.query.source_lot_costs(lotPricesRead) : null);
 	const answer = $derived(
 		stock.current && (!prices || prices.current)
-			? {
-					lots: stock.current.stock_snapshots,
-					prices: prices?.current?.source_lot_costs.rows ?? []
-				}
+			? { lots: stock.current, prices: prices?.current?.rows ?? [] }
 			: null
 	);
 	const VIEWS = ['lots', 'product', 'warehouse'] as const;

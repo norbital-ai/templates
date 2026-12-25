@@ -38,48 +38,58 @@ export default automation({
 		// every figure is a SQL total over the project's whole history, never a page of rows
 		const [data, terms] = yield* Effect.all(
 			[
-				ctx.query({
-					projects: {
-						where: { id: project_id },
-						fields: ['project_number', 'project_name', 'currency'],
-						limit: 1
+				Effect.all(
+					{
+						projects: ctx.query.projects({
+							name: 'directory',
+							where: { id: project_id },
+							limit: 1
+						}),
+						contracts: ctx.query.contracts({
+							name: 'default',
+							where: { project_id, status: { in: [...IN_FORCE] } },
+							aggregate: { by: ['direction', 'contract_type'], sum: ['contract_value'] }
+						}),
+						tasks: ctx.query.tasks({
+							name: 'default',
+							where: { project_id, status: { ne: 'cancelled' } },
+							aggregate: { count: true, sum: ['progress_pct'] }
+						}),
+						commercial_documents: ctx.query.commercial_documents({
+							name: 'default',
+							where: { ...claimed, status: { in: ['issued', 'verified', 'certified', 'paid'] } },
+							aggregate: { by: ['status'], sum: ['total_amount', 'certified_amount'] }
+						})
 					},
-					contracts: {
-						where: { project_id, status: { in: [...IN_FORCE] } },
-						aggregate: { by: ['direction', 'contract_type'], sum: ['contract_value'] }
+					{ concurrency: 'unbounded' }
+				),
+				Effect.all(
+					{
+						// the client contract in force: the project's retention and tax terms
+						contracts: ctx.query.contracts({
+							name: 'register',
+							where: {
+								project_id,
+								direction: { eq: 'upstream' },
+								contract_type: { ne: 'variation_order' },
+								status: { in: [...IN_FORCE] }
+							},
+							order_by: { created_at: 'asc' },
+							limit: 1
+						}),
+						// certified documents with no certified amount count as billed
+						commercial_documents: ctx.query.commercial_documents({
+							name: 'default',
+							where: {
+								...claimed,
+								status: { in: ['certified', 'paid'] },
+								certified_amount: { is_null: true }
+							},
+							aggregate: { sum: ['total_amount'] }
+						})
 					},
-					tasks: {
-						where: { project_id, status: { ne: 'cancelled' } },
-						aggregate: { count: true, sum: ['progress_pct'] }
-					},
-					commercial_documents: {
-						where: { ...claimed, status: { in: ['issued', 'verified', 'certified', 'paid'] } },
-						aggregate: { by: ['status'], sum: ['total_amount', 'certified_amount'] }
-					}
-				}),
-				ctx.query({
-					// the client contract in force: the project's retention and tax terms
-					contracts: {
-						where: {
-							project_id,
-							direction: { eq: 'upstream' },
-							contract_type: { ne: 'variation_order' },
-							status: { in: [...IN_FORCE] }
-						},
-						fields: ['retention_rate', 'retention_cap_rate', 'tax_rate'],
-						order_by: { created_at: 'asc' },
-						limit: 1
-					},
-					// certified documents with no certified amount count as billed
-					commercial_documents: {
-						where: {
-							...claimed,
-							status: { in: ['certified', 'paid'] },
-							certified_amount: { is_null: true }
-						},
-						aggregate: { sum: ['total_amount'] }
-					}
-				})
+					{ concurrency: 'unbounded' }
+				)
 			],
 			{ concurrency: 'unbounded' }
 		);
@@ -129,9 +139,7 @@ export default automation({
 				`Progress claim as of ${issueDate}: ${summary.overall_progress_pct}% physical progress; gross work done ${project.currency} ${summary.gross_work_done}, retention held ${project.currency} ${summary.retention_held}, previously certified ${project.currency} ${summary.previous_certified}.`
 		};
 
-		const committed = yield* ctx.act({
-			'commercial_documents.create': [draft]
-		});
+		const committed = yield* ctx.create.commercial_documents([draft]);
 		if (committed.kind !== 'committed') {
 			return yield* ctx.refuse('errors.claim_create_failed');
 		}
@@ -139,13 +147,11 @@ export default automation({
 		if (created === undefined) {
 			return yield* ctx.refuse('errors.claim_create_failed');
 		}
-		const stored = (yield* ctx.query({
-			commercial_documents: {
-				where: { id: { eq: created.id } },
-				fields: ['document_number'],
-				limit: 1
-			}
-		})).commercial_documents.rows[0];
+		const stored = (yield* ctx.query.commercial_documents({
+			name: 'default',
+			where: { id: { eq: created.id } },
+			limit: 1
+		})).rows[0];
 
 		if (!stored?.document_number) {
 			return yield* ctx.refuse('errors.claim_create_failed');

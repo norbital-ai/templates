@@ -3,7 +3,7 @@ import {
 	automation,
 	Instant,
 	PlainDate,
-	type ActInput,
+	type WriteInput,
 	type AutomationCtx,
 	type CreateInput
 } from '@norbital-ai/fuselage';
@@ -91,13 +91,11 @@ export default automation({
 			'automation' in ctx.trigger.by &&
 			ctx.trigger.by.automation === 'publish_openings'
 		) {
-			const { openings } = yield* ctx.query({
-				openings: {
-					where: { day: { lte: ctx.today } },
-					fields: ['revision', 'day', 'starts'],
-					order_by: { day: 'asc' },
-					limit: 5000
-				}
+			const openings = yield* ctx.query.openings({
+				name: 'row',
+				where: { day: { lte: ctx.today } },
+				order_by: { day: 'asc' },
+				limit: 5000
 			});
 			// An older row signals the horizon has moved. Within a day only elapsed starts change.
 			if (openings.rows.length > 0 && openings.rows.every((row) => row.day === ctx.today)) {
@@ -112,7 +110,7 @@ export default automation({
 				const pruned =
 					updates.length === 0
 						? true
-						: yield* ctx.act({ 'openings.update': updates }).pipe(
+						: yield* ctx.update.openings(updates).pipe(
 								Effect.as(true),
 								// Fall through to full recomputation on optimistic-concurrency conflict so openings never stay stale.
 								Effect.catchTag('ActConflict', (error) =>
@@ -132,10 +130,17 @@ export default automation({
 		const days = Array.from({ length: booking_horizon_days }, (_, i) => day(i));
 		const [{ services, openings: stored }, pool] = yield* Effect.all(
 			[
-				ctx.query({
-					services: { where: { active: { eq: true } }, limit: 200 },
-					openings: { limit: 5000 }
-				}),
+				Effect.all(
+					{
+						services: ctx.query.services({
+							name: 'default',
+							where: { active: { eq: true } },
+							limit: 200
+						}),
+						openings: ctx.query.openings({ name: 'row', limit: 5000 })
+					},
+					{ concurrency: 'unbounded' }
+				),
 				loadPool(
 					ctx,
 					DateTime.formatIso(
@@ -153,7 +158,7 @@ export default automation({
 		);
 		const have = new Map(stored.rows.map((o) => [`${o.service}|${o.day}`, o]));
 		const creates: CreateInput<'openings'>[] = [];
-		const updates: Extract<ActInput<'openings.update'>, readonly unknown[]>[number][] = [];
+		const updates: Extract<WriteInput<'openings.update'>, readonly unknown[]>[number][] = [];
 		for (const s of services.rows) {
 			const wantSkill = normalizeSkill(s.skill);
 			const able = pool.providers.filter((p) =>
@@ -186,11 +191,11 @@ export default automation({
 		let conflicted = false;
 		if (creates.length + updates.length + gone.length > 0)
 			yield* ctx
-				.act({
-					...(creates.length > 0 ? { 'openings.create': creates } : {}),
-					...(updates.length > 0 ? { 'openings.update': updates } : {}),
-					...(gone.length > 0 ? { 'openings.delete': gone.map((target) => ({ target })) } : {})
-				})
+				.transaction([
+					...(creates.length > 0 ? [ctx.create.openings(creates)] : []),
+					...(updates.length > 0 ? [ctx.update.openings(updates)] : []),
+					...(gone.length > 0 ? [ctx.delete.openings(gone.map((target) => ({ target })))] : [])
+				])
 				.pipe(
 					Effect.catchTag('ActConflict', (error) =>
 						Effect.logWarning(error).pipe(

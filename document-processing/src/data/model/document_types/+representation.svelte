@@ -73,20 +73,18 @@
 
 	const newVersion = (from: NonNullable<typeof record>) =>
 		act.run(
-			ctx.act({
-				'document_types.create': [
-					{
-						key: from.key,
-						name: from.name,
-						sections: from.sections,
-						named_by: from.named_by,
-						guidance: from.guidance,
-						rules: from.rules,
-						lookups: from.lookups,
-						semantic_checks: from.semantic_checks
-					}
-				]
-			}),
+			ctx.create.document_types([
+				{
+					key: from.key,
+					name: from.name,
+					sections: from.sections,
+					named_by: from.named_by,
+					guidance: from.guidance,
+					rules: from.rules,
+					lookups: from.lookups,
+					semantic_checks: from.semantic_checks
+				}
+			]),
 			{
 				then: (outcome) => {
 					if (outcome.kind !== 'committed') return;
@@ -97,11 +95,9 @@
 		);
 	const publish = (draft: NonNullable<typeof record>) =>
 		act.run(
-			ctx.act({
-				'document_types.update': [
-					{ target: { id: draft.id, revision: draft.revision }, set: { status: 'published' } }
-				]
-			}),
+			ctx.update.document_types([
+				{ target: { id: draft.id, revision: draft.revision }, set: { status: 'published' } }
+			]),
 			{ saved: t('type.published') }
 		);
 </script>

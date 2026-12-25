@@ -29,16 +29,14 @@ export default automation({
 			ctx.trigger.changes.length > 0
 		) {
 			const ids = ctx.trigger.changes.map(({ id }) => id);
-			const changed = (yield* ctx.query({
-				sys_integration: {
-					where: {
-						id: { in: ids },
-						integration: { in: ['whatsapp', 'email', 'personal_whatsapp', 'personal_email'] }
-					},
-					fields: ['integration'],
-					limit: ids.length
-				}
-			})).sys_integration.rows;
+			const changed = (yield* ctx.query.sys_integration({
+				name: 'default',
+				where: {
+					id: { in: ids },
+					integration: { in: ['whatsapp', 'email', 'personal_whatsapp', 'personal_email'] }
+				},
+				limit: ids.length
+			})).rows;
 			if (changed.length > 0) {
 				yield* requeueMessages({ source_key: { in: changed.map((c) => c.id) } }, ctx);
 			}

@@ -6,7 +6,6 @@
 	import { Button, EmptyState, Icon, Timeline, format, open_record } from '@norbital-ai/ui';
 	import { AppShell, Cluster, Stack } from '@norbital-ai/ui/layout';
 	import {
-		commissionRuleFields,
 		commissionVersions,
 		DEFAULT_COMMISSION_EXPRESSION
 	} from '../../lib/commission-expressions.js';
@@ -15,8 +14,8 @@
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const day = ctx.clock('day');
-	const read = ctx.query({ commission_rules: { fields: commissionRuleFields, limit: 200 } });
-	const rules = $derived(read.current?.commission_rules.rows ?? []);
+	const read = ctx.query.commission_rules({ name: 'default', limit: 200 });
+	const rules = $derived(read.current?.rows ?? []);
 	type Rule = (typeof rules)[number];
 	const editable = $derived(Boolean(ctx.catalog?.commission_rules?.create));
 	const dated = (on: string) => format({ kind: 'date' }, on, { locale: ctx.locale });

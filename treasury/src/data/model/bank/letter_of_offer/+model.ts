@@ -27,7 +27,7 @@ export default model('letter_of_offer', {
 		},
 		notes: { kind: 'text', optional: true }
 	},
-	outputs: {
+	queries: {
 		default: { fields: 'all', bank: { fields: ['code'] } }
 	},
 	create: {
@@ -59,8 +59,9 @@ function* reviewDates(
 		if (after.facility != null && after.next_review_date != null)
 			next.set(after.facility, after.next_review_date);
 	if (next.size === 0) return {};
-	const { facility } = yield* ctx.query({
-		facility: { where: { id: { in: [...next.keys()] } }, fields: ['revision', 'review_date'] }
+	const facility = yield* ctx.query.facility({
+		name: 'row',
+		where: { id: { in: [...next.keys()] } }
 	});
 	const update = facility.rows
 		.filter((f) => f.review_date !== next.get(f.id))

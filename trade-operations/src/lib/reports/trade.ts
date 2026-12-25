@@ -1,20 +1,11 @@
 // What was sold or bought in a period, added up by the database: by party, model, person or over time. Orders are
 // counted from the orders here, goods and invoices from Kingdee's own documents, and both sides are asked alike.
-import {
-	Decimal,
-	type Id,
-	type PlainDate,
-	type ReadAnswer,
-	type ReadRequest,
-	type ReadRequestBase,
-	type Row
-} from '@norbital-ai/fuselage';
-import type { PageContext } from '@norbital-ai/fuselage/page';
+import { Decimal, type Id, type PlainDate, type Row } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect, Schema } from 'effect';
 import type { Period } from '../period.js';
 import { currencyDigits } from '../purchase-listing.js';
+import type { Read, Reader } from '../reads.js';
 import { displayUnit, qtyToDisplay } from '../unit-display.js';
-import type { ReportReader } from './reader.js';
 import { decimal } from './trade-line.js';
 
 export type TradeDirection = Row<'orders'>['direction'];
@@ -72,24 +63,39 @@ export type TradeGroup = {
 };
 const inCurrency = (value: BigDecimal.BigDecimal, currency: string) =>
 	Decimal.text(value, currencyDigits(currency));
-/** One question to the database, asked live by a page or once by a test, and what its answer says. */
-const question = <const R extends ReadRequestBase, A>(
-	request: (scope: TradeScope) => ReadRequest<R>,
-	says: (answer: ReadAnswer<R>) => A
-) => ({
-	live: (ctx: PageContext, scope: TradeScope) => {
-		const asked = ctx.query(request(scope));
-		return {
-			get current() {
-				return asked.current === undefined ? null : says(asked.current);
-			},
-			get error() {
-				return asked.error;
-			}
-		};
+/** What a question's answer says: live as a page holds it, `null` until it has come, and once for a test. */
+type Told<A, E> = {
+	readonly current: A | null;
+	readonly error: E | undefined;
+	readonly once: Effect.Effect<A, E>;
+};
+/** A question asked of the lines alone. */
+const told = <A, T, E>(lines: Read<A, E>, says: (lines: A) => T): Told<T, E> => ({
+	get current() {
+		return lines.current === undefined ? null : says(lines.current);
 	},
-	read: <E>(reader: ReportReader<E>, scope: TradeScope) =>
-		Effect.map(reader.query(request(scope)), says)
+	get error() {
+		return lines.error;
+	},
+	once: Effect.map(lines, says)
+});
+/** A question asked of the orders and of their lines, which answers once both have. */
+const toldBoth = <A, B, T, E>(
+	orders: Read<A, E>,
+	lines: Read<B, E>,
+	says: (orders: A, lines: B) => T
+): Told<T, E> => ({
+	get current() {
+		return orders.current === undefined || lines.current === undefined
+			? null
+			: says(orders.current, lines.current);
+	},
+	get error() {
+		return orders.error ?? lines.error;
+	},
+	once: Effect.map(Effect.all([orders, lines], { concurrency: 'unbounded' }), ([a, b]) =>
+		says(a, b)
+	)
 });
 type Sums = {
 	readonly quantity?: string | null;
@@ -136,72 +142,81 @@ const counted = <K extends { readonly currency: string }>(
 const within = (scope: TradeScope) => ({ order: { is: ordersWhere(scope) } });
 
 const ofOrders = {
-	party: question(
-		(scope) => ({
-			orders: { where: ordersWhere(scope), aggregate: { by: ['party', 'currency'] } },
-			order_lines: {
+	party: <E>({ query }: Reader<E>, scope: TradeScope) =>
+		toldBoth(
+			query.orders({
+				name: 'default',
+				where: ordersWhere(scope),
+				aggregate: { by: ['party', 'currency'] }
+			}),
+			query.order_lines({
+				name: 'traded',
 				where: within(scope),
 				aggregate: {
 					by: ['order.party', 'currency', 'unit'],
 					sum: ['quantity', 'net'],
 					max: ['order.party_name']
 				}
+			}),
+			(orders, lines) => {
+				const count = counted(orders.rows, (key) => key.party);
+				return lines.rows.map(({ key, sum, max }) =>
+					group(
+						key['order.party'],
+						max['order.party_name'],
+						{ ...key, party: key['order.party'] },
+						sum,
+						count(key['order.party'], key.currency)
+					)
+				);
 			}
-		}),
-		({ orders, order_lines }) => {
-			const count = counted(orders.rows, (key) => key.party);
-			return order_lines.rows.map(({ key, sum, max }) =>
-				group(
-					key['order.party'],
-					max?.['order.party_name'],
-					{ ...key, party: key['order.party'] },
-					sum,
-					count(key['order.party'], key.currency)
-				)
-			);
-		}
-	),
-	model: question(
-		(scope) => ({
-			order_lines: {
+		),
+	model: <E>({ query }: Reader<E>, scope: TradeScope) =>
+		told(
+			query.order_lines({
+				name: 'traded',
 				where: within(scope),
 				aggregate: {
 					by: ['product', 'currency', 'unit'],
 					sum: ['quantity', 'net'],
 					max: ['product_spec', 'product_name']
 				}
-			}
-		}),
-		({ order_lines }) =>
-			order_lines.rows.map(({ key, sum, max }) =>
-				group(key.product, max?.product_spec || max?.product_name, key, sum)
-			)
-	),
-	staff: question(
-		(scope) => ({
-			orders: { where: ordersWhere(scope), aggregate: { by: ['owner_name', 'currency'] } },
-			order_lines: {
+			}),
+			(lines) =>
+				lines.rows.map(({ key, sum, max }) =>
+					group(key.product, max.product_spec || max.product_name, key, sum)
+				)
+		),
+	staff: <E>({ query }: Reader<E>, scope: TradeScope) =>
+		toldBoth(
+			query.orders({
+				name: 'default',
+				where: ordersWhere(scope),
+				aggregate: { by: ['owner_name', 'currency'] }
+			}),
+			query.order_lines({
+				name: 'traded',
 				where: within(scope),
 				aggregate: { by: ['order.owner_name', 'currency', 'unit'], sum: ['quantity', 'net'] }
+			}),
+			(orders, lines) => {
+				const count = counted(orders.rows, (key) => key.owner_name);
+				return lines.rows.map(({ key, sum }) =>
+					group(
+						key['order.owner_name'],
+						key['order.owner_name'],
+						key,
+						sum,
+						count(key['order.owner_name'], key.currency)
+					)
+				);
 			}
-		}),
-		({ orders, order_lines }) => {
-			const count = counted(orders.rows, (key) => key.owner_name);
-			return order_lines.rows.map(({ key, sum }) =>
-				group(
-					key['order.owner_name'],
-					key['order.owner_name'],
-					key,
-					sum,
-					count(key['order.owner_name'], key.currency)
-				)
-			);
-		}
-	),
+		),
 	// every day is counted by month: by the day, years of it would run past what one read answers
-	date: question(
-		(scope) => ({
-			orders: {
+	date: <E>({ query }: Reader<E>, scope: TradeScope) =>
+		toldBoth(
+			query.orders({
+				name: 'default',
 				where: ordersWhere(scope),
 				aggregate: {
 					by: [
@@ -211,8 +226,9 @@ const ofOrders = {
 						'currency'
 					]
 				}
-			},
-			order_lines: {
+			}),
+			query.order_lines({
+				name: 'traded',
 				where: within(scope),
 				aggregate: {
 					by: [
@@ -224,21 +240,20 @@ const ofOrders = {
 					],
 					sum: ['quantity', 'net']
 				}
+			}),
+			(orders, lines) => {
+				const count = counted(orders.rows, (key) => key.ordered_on);
+				return lines.rows.map(({ key, sum }) =>
+					group(
+						key['order.ordered_on'],
+						key['order.ordered_on'],
+						key,
+						sum,
+						count(key['order.ordered_on'], key.currency)
+					)
+				);
 			}
-		}),
-		({ orders, order_lines }) => {
-			const count = counted(orders.rows, (key) => key.ordered_on);
-			return order_lines.rows.map(({ key, sum }) =>
-				group(
-					key['order.ordered_on'],
-					key['order.ordered_on'],
-					key,
-					sum,
-					count(key['order.ordered_on'], key.currency)
-				)
-			);
-		}
-	)
+		)
 };
 const perLine = { by: ['currency', 'unit'], sum: money, max: ['cost_currency'] } as const;
 const costed = <K extends object>(
@@ -246,53 +261,54 @@ const costed = <K extends object>(
 	max: { readonly cost_currency?: Currency | null } | undefined
 ) => ({ ...key, cost_currency: max?.cost_currency ?? null });
 const ofLines = {
-	party: question(
-		(scope) => ({
-			trade_lines: {
+	party: <E>({ query }: Reader<E>, scope: TradeScope) =>
+		told(
+			query.trade_lines({
+				name: 'default',
 				where: linesWhere(scope),
 				aggregate: {
 					by: ['party', ...perLine.by],
 					sum: money,
 					max: ['party.name', ...perLine.max]
 				}
-			}
-		}),
-		({ trade_lines }) =>
-			trade_lines.rows.map(({ key, sum, max }) =>
-				group(key.party, max?.['party.name'], costed(key, max), sum)
-			)
-	),
-	model: question(
-		(scope) => ({
-			trade_lines: {
+			}),
+			(lines) =>
+				lines.rows.map(({ key, sum, max }) =>
+					group(key.party, max['party.name'], costed(key, max), sum)
+				)
+		),
+	model: <E>({ query }: Reader<E>, scope: TradeScope) =>
+		told(
+			query.trade_lines({
+				name: 'default',
 				where: linesWhere(scope),
 				aggregate: {
 					by: ['product', ...perLine.by],
 					sum: money,
 					max: ['product.spec', 'product.name', ...perLine.max]
 				}
-			}
-		}),
-		({ trade_lines }) =>
-			trade_lines.rows.map(({ key, sum, max }) =>
-				group(key.product, max?.['product.spec'] || max?.['product.name'], costed(key, max), sum)
-			)
-	),
-	staff: question(
-		(scope) => ({
-			trade_lines: {
+			}),
+			(lines) =>
+				lines.rows.map(({ key, sum, max }) =>
+					group(key.product, max['product.spec'] || max['product.name'], costed(key, max), sum)
+				)
+		),
+	staff: <E>({ query }: Reader<E>, scope: TradeScope) =>
+		told(
+			query.trade_lines({
+				name: 'default',
 				where: linesWhere(scope),
 				aggregate: { by: ['order.owner_name', ...perLine.by], sum: money, max: perLine.max }
-			}
-		}),
-		({ trade_lines }) =>
-			trade_lines.rows.map(({ key, sum, max }) =>
-				group(key['order.owner_name'], key['order.owner_name'], costed(key, max), sum)
-			)
-	),
-	date: question(
-		(scope) => ({
-			trade_lines: {
+			}),
+			(lines) =>
+				lines.rows.map(({ key, sum, max }) =>
+					group(key['order.owner_name'], key['order.owner_name'], costed(key, max), sum)
+				)
+		),
+	date: <E>({ query }: Reader<E>, scope: TradeScope) =>
+		told(
+			query.trade_lines({
+				name: 'default',
 				where: linesWhere(scope),
 				aggregate: {
 					by: [
@@ -302,57 +318,56 @@ const ofLines = {
 					sum: money,
 					max: perLine.max
 				}
-			}
-		}),
-		({ trade_lines }) =>
-			trade_lines.rows.map(({ key, sum, max }) =>
-				group(key.dated_on, key.dated_on, costed(key, max), sum)
-			)
-	)
+			}),
+			(lines) =>
+				lines.rows.map(({ key, sum, max }) =>
+					group(key.dated_on, key.dated_on, costed(key, max), sum)
+				)
+		)
 };
 
 /** The ways a report is counted, and the lines behind it. */
 export const tradeViews = ['party', 'model', 'staff', 'date', 'lines'] as const;
 export const TradeView = Schema.Literals(tradeViews);
 export type TradeBy = Exclude<(typeof tradeViews)[number], 'lines'>;
-/** The question that counts a period one way. */
-export const tradeGroups = ({ basis }: TradeScope, by: TradeBy) =>
-	basis === 'order' ? ofOrders[by] : ofLines[by];
+/** A period counted one way. */
+export const tradeGroups = <E>(reader: Reader<E>, scope: TradeScope, by: TradeBy) =>
+	(scope.basis === 'order' ? ofOrders : ofLines)[by](reader, scope);
 /**
  * What is left unpaid on the invoices of a period's orders, as their accounts stand now, by the currency the orders are
  * in. The accounts are kept in the ledger's own.
  */
-export const unpaidOfOrders = question(
-	(scope) => ({
-		account_entries: {
+export const unpaidOfOrders = <E>({ query }: Reader<E>, scope: TradeScope) =>
+	told(
+		query.account_entries({
+			name: 'unpaid',
 			where: { direction: { eq: scope.direction }, kind: { eq: 'invoice' }, ...within(scope) },
 			aggregate: { by: ['order.currency', 'currency'], sum: ['remaining'] }
-		}
-	}),
-	({ account_entries }) =>
-		new Map<string, { readonly currency: string; readonly amount: string }>(
-			account_entries.rows.flatMap(({ key: { currency, ...of }, sum }) =>
-				of['order.currency']
-					? [
-							[
-								of['order.currency'],
-								{ currency, amount: inCurrency(decimal(sum?.remaining), currency) }
-							] as const
-						]
-					: []
+		}),
+		(entries) =>
+			new Map<string, { readonly currency: string; readonly amount: string }>(
+				entries.rows.flatMap(({ key: { currency, ...of }, sum }) =>
+					of['order.currency']
+						? [
+								[
+									of['order.currency'],
+									{ currency, amount: inCurrency(decimal(sum.remaining), currency) }
+								] as const
+							]
+						: []
+				)
 			)
-		)
-);
+	);
 /** How many lines Kingdee has not costed yet: the margin leaves them out. */
-export const linesWithoutCost = question(
-	(scope) => ({
-		trade_lines: {
+export const linesWithoutCost = <E>({ query }: Reader<E>, scope: TradeScope) =>
+	told(
+		query.trade_lines({
+			name: 'default',
 			where: { ...linesWhere(scope), cost: { is_null: true } },
 			aggregate: { count: true }
-		}
-	}),
-	({ trade_lines }) => trade_lines.count ?? 0
-);
+		}),
+		(lines) => lines.count
+	);
 
 /** A share in percent, to one decimal; `null` of nothing. */
 const percent = (part: BigDecimal.BigDecimal, whole: BigDecimal.BigDecimal) =>

@@ -16,30 +16,23 @@ export default automation({
 		if (ctx.trigger.kind !== 'system' && !ctx.starter?.policies.includes('sales'))
 			return yield* ctx.refuse('errors.sales_only');
 		const [activityAnswer, recordingsAnswer] = yield* Effect.all([
-			ctx.query({
-				activities: {
-					where: { id: { eq: meeting } },
-					fields: ['subject', 'occurred_at', 'project_id', 'company', 'owner', 'revision'],
-					limit: 1,
-					action_items: { fields: ['subject'] }
-				}
+			ctx.query.activities({
+				name: 'minutes',
+				where: { id: { eq: meeting } },
+				limit: 1,
+				omit: ['attendees', 'notes', 'speakers']
 			}),
-			ctx.query({
-				meeting_recordings: {
-					where: { meeting: { eq: meeting } },
-					fields: ['title', 'segments'],
-					order_by: { created_at: 'asc' },
-					speakers: { fields: ['label', 'name'], contact: { fields: ['full_name'] } }
-				}
+			ctx.query.meeting_recordings({
+				name: 'transcript',
+				where: { meeting: { eq: meeting } },
+				order_by: { created_at: 'asc' }
 			})
 		]);
-		const row = activityAnswer.activities.rows[0] ?? null;
+		const row = activityAnswer.rows[0] ?? null;
 		if (row === null) return yield* ctx.refuse('errors.meeting_missing');
 
 		const parts: string[] = [];
-		const recRows = recordingsAnswer.meeting_recordings.rows.filter(
-			(r) => (r.segments?.length ?? 0) > 0
-		);
+		const recRows = recordingsAnswer.rows.filter((r) => (r.segments?.length ?? 0) > 0);
 		for (const [idx, rec] of recRows.entries()) {
 			const recNames = Object.fromEntries(
 				rec.speakers.map((s): [string, string] => [
@@ -102,31 +95,33 @@ export default automation({
 			by.kind === 'person' && by.actor.kind === 'member' ? by.actor.id : (row.owner ?? null);
 		const made = new Set(row.action_items.map((f) => f.subject));
 		const actions = notes.actions.filter((x) => !made.has(x.title));
-		yield* ctx.act({
-			'activities.update': [
+		yield* ctx.transaction([
+			ctx.update.activities([
 				{
 					target: { id: row.id, revision: row.revision },
 					set: { notes: markdown, notes_at: ctx.now }
 				}
-			],
+			]),
 			...(actions.length === 0
-				? {}
-				: {
-						'tasks.create': actions.map((x) => ({
-							subject: x.title,
-							due_on: PlainDate.unsafe(
-								DateTime.formatIsoDate(
-									DateTime.add(DateTime.makeUnsafe(ctx.today), { days: x.due_in_days ?? 7 })
-								)
-							),
-							meeting,
-							...(owner === null ? {} : { owner }),
-							...(x.owner ? { detail: `Named in the meeting: ${x.owner}` } : {}),
-							...(row.project_id == null ? {} : { project_id: row.project_id }),
-							...(row.company == null ? {} : { company: row.company })
-						}))
-					})
-		});
+				? []
+				: [
+						ctx.create.tasks(
+							actions.map((x) => ({
+								subject: x.title,
+								due_on: PlainDate.unsafe(
+									DateTime.formatIsoDate(
+										DateTime.add(DateTime.makeUnsafe(ctx.today), { days: x.due_in_days ?? 7 })
+									)
+								),
+								meeting,
+								...(owner === null ? {} : { owner }),
+								...(x.owner ? { detail: `Named in the meeting: ${x.owner}` } : {}),
+								...(row.project_id == null ? {} : { project_id: row.project_id }),
+								...(row.company == null ? {} : { company: row.company })
+							}))
+						)
+					])
+		]);
 		yield* ctx.schedule(
 			'write_meeting_document',
 			{ activity: meeting },

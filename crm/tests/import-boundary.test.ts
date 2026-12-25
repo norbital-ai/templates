@@ -98,42 +98,37 @@ layer(sharedWorkspace({ now: NOW, ports: model.ports }), { excludeTestServices: 
 						yield* t.receive(phone, chat(id, sentAt, sourceAt));
 					expect((yield* setBoundary(t, t.admin, phone, since(TODAY))).kind).toBe('committed');
 					const account = yield* Schema.decodeUnknownEffect(Accounts)(
-						(yield* admin.query({
-							sys_integration: {
-								where: { id: { eq: phone } },
-								fields: ['import_start']
-							}
-						})).sys_integration.rows
+						(yield* admin.query.sys_integration({
+							name: 'default',
+							where: { id: { eq: phone } }
+						})).rows
 					);
 					// the boundary sync and classification read through filters intake; raw history stays stored
-					const sources = (yield* admin.query({
-						sys_message: { where: { integration: { eq: phone } }, fields: ['seq', 'text'] }
-					})).sys_message.rows;
+					const sources = (yield* admin.query.sys_message({
+						name: 'default',
+						where: { integration: { eq: phone } }
+					})).rows;
 					expect(sources).toHaveLength(4);
-					const admitted = (yield* admin.query({
-						sys_message: {
-							where: yield* messageImportWhere(account, {
-								refuse: (...refused) => Effect.die(refused)
-							}),
-							fields: ['text']
-						}
-					})).sys_message.rows;
+					const admitted = (yield* admin.query.sys_message({
+						name: 'default',
+						where: yield* messageImportWhere(account, {
+							refuse: (...refused) => Effect.die(refused)
+						})
+					})).rows;
 					expect(admitted.map((row) => row.text).sort()).toEqual(['between', 'exact']);
 					// capture rechecks the boundary: a stored message before it is never filed
 					const stale = required(sources.find((row) => row.text === 'before'));
 					expect(
 						yield* Effect.flip(
-							admin.act({
-								'activities.create': [
-									{
-										kind: 'message',
-										subject: 'Forged current activity time',
-										source_message: sourceOf(stale).id,
-										source_seq: sourceOf(stale).seq,
-										occurred_at: Instant.make(NOW)
-									}
-								]
-							})
+							admin.create.activities([
+								{
+									kind: 'message',
+									subject: 'Forged current activity time',
+									source_message: sourceOf(stale).id,
+									source_seq: sourceOf(stale).seq,
+									occurred_at: Instant.make(NOW)
+								}
+							])
 						)
 					).toMatchObject({ _tag: 'ActRefused' });
 				})
@@ -147,23 +142,19 @@ layer(sharedWorkspace({ now: NOW, ports: model.ports }), { excludeTestServices: 
 					const asked = model.requests.length;
 					const admin = yield* t.as(t.admin);
 					// a workspace number (no owner)
-					const line = yield* admin.act({
-						'sys_integration.create': [{ integration: 'whatsapp', name: 'Workspace line' }]
-					});
+					const line = yield* admin.create.sys_integration([
+						{ integration: 'whatsapp', name: 'Workspace line' }
+					]);
 					const account = committed(line).of('sys_integration');
-					const companyResult = yield* admin.act({
-						'companies.create': [{ name: 'Context customer' }]
-					});
+					const companyResult = yield* admin.create.companies([{ name: 'Context customer' }]);
 					if (companyResult.kind !== 'committed') throw new Error(JSON.stringify(companyResult));
-					yield* admin.act({
-						'contacts.create': [
-							{
-								full_name: 'Context PIC',
-								phone: '+65 8000 0099',
-								company_id: committed(companyResult).of('companies').id
-							}
-						]
-					});
+					yield* admin.create.contacts([
+						{
+							full_name: 'Context PIC',
+							phone: '+65 8000 0099',
+							company_id: committed(companyResult).of('companies').id
+						}
+					]);
 					const priorDisplay = '2026-10-21T01:58:00Z';
 					const cutoff = '2026-10-21T01:55:00Z';
 					yield* t.receive(
@@ -180,70 +171,60 @@ layer(sharedWorkspace({ now: NOW, ports: model.ports }), { excludeTestServices: 
 					t.clock.advance('2s');
 					yield* t.run_due();
 					const freshSource = required(
-						(yield* admin.query({
-							sys_message: {
-								where: { text: { eq: 'FRESH_ELIGIBLE_CONTEXT' } },
-								fields: ['seq', 'conversation', 'thread']
-							}
-						})).sys_message.rows[0]
+						(yield* admin.query.sys_message({
+							name: 'default',
+							where: { text: { eq: 'FRESH_ELIGIBLE_CONTEXT' } }
+						})).rows[0]
 					);
-					const context = yield* admin.act({
-						'activities.create': [
-							{
-								kind: 'message',
-								classification: 'ignored',
-								subject: 'Manual context',
-								detail: 'MANUAL_CONTEXT_RETAINED',
-								source_key: account.id,
-								thread_key: threadOf(freshSource),
-								transport: 'whatsapp',
-								handle: `${CONTEXT_SENDER}@s.whatsapp.net`,
-								occurred_at: Instant.make('2026-10-21T01:59:00Z')
-							}
-						]
-					});
+					const context = yield* admin.create.activities([
+						{
+							kind: 'message',
+							classification: 'ignored',
+							subject: 'Manual context',
+							detail: 'MANUAL_CONTEXT_RETAINED',
+							source_key: account.id,
+							thread_key: threadOf(freshSource),
+							transport: 'whatsapp',
+							handle: `${CONTEXT_SENDER}@s.whatsapp.net`,
+							occurred_at: Instant.make('2026-10-21T01:59:00Z')
+						}
+					]);
 					if (context.kind !== 'committed') throw new Error(JSON.stringify(context));
 					expect(
-						(yield* admin.query({
-							activities: {
-								where: { id: { eq: committed(context).of('activities').id } },
-								limit: 1
-							}
-						})).activities.rows[0] ?? null
+						(yield* admin.query.activities({
+							name: 'row',
+							where: { id: { eq: committed(context).of('activities').id } },
+							limit: 1
+						})).rows[0] ?? null
 					).toMatchObject({ source_message: null, source_user: null });
 					// the same thread on another account is never context
-					yield* admin.act({
-						'activities.create': [
-							{
-								kind: 'message',
-								classification: 'useful',
-								subject: 'Other account',
-								detail: 'OTHER_ACCOUNT_CONTEXT',
-								source_key: 'another-account',
-								thread_key: threadOf(freshSource),
-								transport: 'whatsapp',
-								handle: `${CONTEXT_SENDER}@s.whatsapp.net`,
-								occurred_at: Instant.make('2026-10-21T01:59:30Z')
-							}
-						]
-					});
+					yield* admin.create.activities([
+						{
+							kind: 'message',
+							classification: 'useful',
+							subject: 'Other account',
+							detail: 'OTHER_ACCOUNT_CONTEXT',
+							source_key: 'another-account',
+							thread_key: threadOf(freshSource),
+							transport: 'whatsapp',
+							handle: `${CONTEXT_SENDER}@s.whatsapp.net`,
+							occurred_at: Instant.make('2026-10-21T01:59:30Z')
+						}
+					]);
 					// Re-arm fresh activity to pending so classify_messages asks System 1 with manual + raw context present
 					const freshAct = required(
-						(yield* admin.query({
-							activities: {
-								where: { source_message: { eq: sourceOf(freshSource).id } },
-								limit: 1
-							}
-						})).activities.rows[0]
+						(yield* admin.query.activities({
+							name: 'row',
+							where: { source_message: { eq: sourceOf(freshSource).id } },
+							limit: 1
+						})).rows[0]
 					);
-					yield* admin.act({
-						'activities.update': [
-							{
-								target: yield* t.target('activities', nativeId('activities', freshAct.id)),
-								set: { classification: 'pending', classified_by: null, classified_at: null }
-							}
-						]
-					});
+					yield* admin.update.activities([
+						{
+							target: yield* t.target('activities', nativeId('activities', freshAct.id)),
+							set: { classification: 'pending', classified_by: null, classified_at: null }
+						}
+					]);
 					const askedBeforeRun = model.requests.length;
 					yield* admin.run('classify_messages', {}, JobResult);
 					yield* t.run_due();

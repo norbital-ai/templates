@@ -102,17 +102,16 @@ export default model('document_types', {
 		published: { locked: { status: { eq: 'published' } } }
 	},
 	indexes: { find: { text: ['key', 'name'] }, status: { on: ['status'] } },
-	outputs: { default: 'all' },
+	queries: { default: 'all' },
 	create: {
 		fields: { exclude: ['status'] },
 		filled: { fields: ['version'] },
 		transform: function* (changes, ctx) {
-			const { document_types } = yield* ctx.query({
-				document_types: {
-					where: { key: { in: changes.map(({ set }) => set.key) } },
-					aggregate: { max: ['version'], by: 'key' },
-					limit: changes.length
-				}
+			const document_types = yield* ctx.query.document_types({
+				name: 'default',
+				where: { key: { in: changes.map(({ set }) => set.key) } },
+				aggregate: { max: ['version'], by: 'key' },
+				limit: changes.length
 			});
 			const last = new Map(document_types.rows.map((row) => [row.key.key, row.max?.version ?? 0]));
 			return changes.map(({ set }) => {
@@ -125,9 +124,7 @@ export default model('document_types', {
 	update: {
 		fields: { exclude: ['key', 'version'] },
 		transform: function* (changes, ctx) {
-			const { lookup_tables } = yield* ctx.query({
-				lookup_tables: { fields: ['key'], limit: 1000 }
-			});
+			const lookup_tables = yield* ctx.query.lookup_tables({ name: 'default', limit: 1000 });
 			const tables = new Set(lookup_tables.rows.map((table) => table.key));
 			const sets = [];
 			for (const [row, { set, after }] of changes.entries()) {

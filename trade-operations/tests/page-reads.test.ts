@@ -20,34 +20,27 @@ it.live('an order names its owner in its own read, to whoever may read the order
 		yield* draft(t);
 		yield* ownedBySales(t);
 		const admin = yield* t.as(t.admin);
-		const { sys_user } = yield* admin.query({ sys_user: { fields: ['name'], limit: 100 } });
+		const sys_user = yield* admin.query.sys_user({ name: 'default', limit: 100 });
 		const names = new Map(sys_user.rows.map(({ id, name }) => [id, name]));
 		// a salesperson reads their own orders, and so only their own name
-		const own = yield* (yield* t.as(sales)).query({
-			orders: { fields: ['number'], owner: { fields: ['name'] } }
-		});
-		expect(own.orders.rows.map(({ id, owner }) => [id, owner?.name])).toEqual([
+		const own = yield* (yield* t.as(sales)).query.orders({ name: 'default' });
+		expect(own.rows.map(({ id, owner }) => [id, owner?.name])).toEqual([
 			[mine.order, names.get(person)]
 		]);
 		// whoever else reads an order reads its owner's name as the directory has it
 		const manager = yield* t.as(t.member(['manager'], { teams: ['commercial_managers'] }));
 		const logistics = yield* t.as(t.member(['logistics']));
-		for (const [named, plain] of [
-			[
-				yield* manager.query({ orders: { fields: ['number'], owner: { fields: ['name'] } } }),
-				yield* manager.query({ orders: { fields: ['owner'] } })
-			],
-			[
-				yield* logistics.query({
-					orders: { output: 'logistics', fields: ['number'], owner: { fields: ['name'] } }
-				}),
-				yield* logistics.query({ orders: { output: 'logistics', fields: ['owner'] } })
-			]
-		] as const) {
-			expect(plain.orders.rows.length).toBeGreaterThan(0);
-			expect(named.orders.rows.map(({ id, owner }) => [id, owner?.name])).toEqual(
-				plain.orders.rows.map(({ id, owner }) => [id, names.get(owner)])
-			);
+		const orders = yield* admin.query.orders({ name: 'row' });
+		const owners = new Map(orders.rows.map(({ id, owner }) => [id, owner]));
+		for (const named of [
+			yield* manager.query.orders({ name: 'default' }),
+			yield* logistics.query.orders({ name: 'logistics' })
+		]) {
+			expect(named.rows.length).toBeGreaterThan(0);
+			for (const { id, owner } of named.rows) {
+				const stored = owners.get(id);
+				expect([id, owner?.name]).toEqual([id, stored && names.get(stored)]);
+			}
 		}
 	})
 );
@@ -130,27 +123,24 @@ it.live('a profile names its member in its own read, to whoever may read the pro
 		const person = fixtureId('sys_user', sales.id);
 		const someone = fixtureId('sys_user', t.member(['sales']).id);
 		const admin = yield* t.as(t.admin);
-		committed(
-			yield* admin.act({
-				'user_profiles.create': [{ user_id: person }, { user_id: someone }]
-			})
-		).of('user_profiles');
-		const { sys_user } = yield* admin.query({ sys_user: { fields: ['name'], limit: 100 } });
+		committed(yield* admin.create.user_profiles([{ user_id: person }, { user_id: someone }])).of(
+			'user_profiles'
+		);
+		const sys_user = yield* admin.query.sys_user({ name: 'default', limit: 100 });
 		const names = new Map(sys_user.rows.map(({ id, name }) => [id, name]));
 		// a salesperson reads their own profile, and so only their own name
-		const own = yield* (yield* t.as(sales)).query({
-			user_profiles: { fields: ['notes'], user_id: { fields: ['name'] } }
+		const own = yield* (yield* t.as(sales)).query.user_profiles({
+			name: 'default',
+			omit: ['brands']
 		});
-		expect(own.user_profiles.rows.map(({ user_id }) => user_id?.name)).toEqual([names.get(person)]);
+		expect(own.rows.map(({ user_id }) => user_id?.name)).toEqual([names.get(person)]);
 		// whoever reads every profile reads each member's name as the directory has it
 		const configuration = yield* t.as(t.member(['configuration']));
-		const named = yield* configuration.query({
-			user_profiles: { fields: ['notes'], user_id: { fields: ['name'] } }
-		});
-		const plain = yield* configuration.query({ user_profiles: { fields: ['user_id'] } });
-		expect(plain.user_profiles.rows.length).toBeGreaterThanOrEqual(2);
-		expect(named.user_profiles.rows.map(({ id, user_id }) => [id, user_id?.name])).toEqual(
-			plain.user_profiles.rows.map(({ id, user_id }) => [id, names.get(user_id)])
+		const named = yield* configuration.query.user_profiles({ name: 'default', omit: ['brands'] });
+		const plain = yield* configuration.query.user_profiles({ name: 'row' });
+		expect(plain.rows.length).toBeGreaterThanOrEqual(2);
+		expect(named.rows.map(({ id, user_id }) => [id, user_id?.name])).toEqual(
+			plain.rows.map(({ id, user_id }) => [id, names.get(user_id)])
 		);
 	})
 );

@@ -88,6 +88,7 @@ export const logisticsParty = [
 
 /** The brands each active member of logistics handles, by their profile. */
 export const logisticsAssignments = {
+	name: 'default',
 	where: {
 		profile: {
 			is: {
@@ -97,8 +98,6 @@ export const logisticsAssignments = {
 			}
 		}
 	},
-	fields: ['brand'],
-	profile: { fields: ['user_id'] },
 	limit: 1000
 } as const;
 
@@ -106,15 +105,15 @@ export const logisticsAssignments = {
 export function brandHandlers(
 	brands: readonly (Id<'brands'> | null)[],
 	assignments: readonly {
-		readonly brand: Id<'brands'>;
-		readonly profile: { readonly user_id: Id<'sys_user'> } | null;
+		readonly brand: { readonly id: Id<'brands'> } | null;
+		readonly profile: { readonly user_id: { readonly id: Id<'sys_user'> } | null } | null;
 	}[]
 ): { readonly all: readonly Id<'sys_user'>[]; readonly lead: Id<'sys_user'> | null } {
 	const handled = new Map<Id<'sys_user'>, number>();
 	for (const brand of new Set(brands))
 		for (const { brand: own, profile } of assignments)
-			if (own === brand && profile)
-				handled.set(profile.user_id, (handled.get(profile.user_id) ?? 0) + 1);
+			if (own && own.id === brand && profile?.user_id)
+				handled.set(profile.user_id.id, (handled.get(profile.user_id.id) ?? 0) + 1);
 	const [first, second, ...rest] = [...handled].sort(([, a], [, b]) => b - a);
 	return {
 		all: [first, second, ...rest].flatMap((entry) => (entry ? [entry[0]] : [])),
@@ -124,8 +123,8 @@ export function brandHandlers(
 
 /** The teams holding `logistics`: their active members are the only people an order's logistics handler may name. */
 export const logisticsTeams = {
-	where: { policies: { has: 'logistics' } },
-	fields: ['id']
+	name: 'default',
+	where: { policies: { has: 'logistics' } }
 } as const;
 export const logisticsStaff = (
 	users: readonly Pick<Row<'sys_user'>, 'id' | 'team' | 'active'>[],
@@ -143,15 +142,17 @@ export const orderLogisticsTargets = Effect.fnUntraced(function* (
 ) {
 	const unnamed = orders.flatMap((order) => (order.logistics_handler ? [] : [order.id]));
 	const { order_lines, brand_assignments } = unnamed.length
-		? yield* ctx.query({
-				order_lines: {
-					where: { order: { in: unnamed } },
-					fields: ['order'],
-					product: { fields: ['brand'] },
-					limit: 10_000
+		? yield* Effect.all(
+				{
+					order_lines: ctx.query.order_lines({
+						name: 'brands',
+						where: { order: { in: unnamed } },
+						limit: 10_000
+					}),
+					brand_assignments: ctx.query.brand_assignments(logisticsAssignments)
 				},
-				brand_assignments: logisticsAssignments
-			})
+				{ concurrency: 'unbounded' }
+			)
 		: { order_lines: { rows: [] }, brand_assignments: { rows: [] } };
 	const linesOf = Map.groupBy(order_lines.rows, (line) => line.order);
 	return new Map<Id<'orders'>, readonly Id<'sys_user'>[]>(

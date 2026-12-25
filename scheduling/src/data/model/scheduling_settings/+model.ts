@@ -32,7 +32,7 @@ export default model('scheduling_settings', {
 			check: { shift_reply_minutes: { lt: { field: 'shift_check_lead_minutes' } } }
 		}
 	},
-	outputs: {
+	queries: {
 		default: 'all',
 		provider: { fields: ['share_location'] },
 		customer: { fields: ['rating_prompt', 'rating_delay_hours', 'google_review_url'] }

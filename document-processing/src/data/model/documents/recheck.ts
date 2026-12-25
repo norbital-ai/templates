@@ -15,12 +15,10 @@ type Ctx = WriteCtx<'documents'>;
 
 const typesOf = Effect.fnUntraced(function* (ids: readonly Id<'document_types'>[], ctx: Ctx) {
 	if (ids.length === 0) return new Map<string, DocumentType>();
-	const { document_types } = yield* ctx.query({
-		document_types: {
-			where: { id: { in: [...new Set(ids)] } },
-			fields: ['sections', 'named_by', 'rules', 'lookups', 'semantic_checks'],
-			limit: ids.length
-		}
+	const document_types = yield* ctx.query.document_types({
+		name: 'default',
+		where: { id: { in: [...new Set(ids)] } },
+		limit: ids.length
 	});
 	return new Map<string, DocumentType>(document_types.rows.map((row) => [row.id, row]));
 });
@@ -70,19 +68,16 @@ export const rechecked = Effect.fnUntraced(function* (changes: readonly Change[]
 		return { type, values, codes: codesOf(type, values), checks: change.after.checks ?? [] };
 	});
 	const codes = asked.flatMap((one) => one?.codes ?? []);
-	const { lookup_entries } =
+	const lookup_entries =
 		codes.length === 0
-			? { lookup_entries: { rows: [] } }
-			: yield* ctx.query({
-					lookup_entries: {
-						where: {
-							code: { in: [...new Set(codes.map(({ code }) => code))] },
-							table_id: { is: { key: { in: [...new Set(codes.map(({ table }) => table))] } } }
-						},
-						fields: ['code', 'label', 'attributes'],
-						table_id: { fields: ['key'] },
-						limit: 10_000
-					}
+			? { rows: [] }
+			: yield* ctx.query.lookup_entries({
+					name: 'default',
+					where: {
+						code: { in: [...new Set(codes.map(({ code }) => code))] },
+						table_id: { is: { key: { in: [...new Set(codes.map(({ table }) => table))] } } }
+					},
+					limit: 10_000
 				});
 	const entries = lookup_entries.rows.map((row) => ({
 		table: row.table_id?.key ?? '',

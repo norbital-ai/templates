@@ -10,6 +10,7 @@ import {
 	type Row
 } from '@norbital-ai/fuselage';
 import { Result } from 'effect';
+import type { Reader } from './reads.js';
 
 /** Folded away: no order has named the product for a year, and it did not come within that year either. */
 export const DEFAULT_HIDDEN_WHEN = 'months_since_last_order >= 12 && months_since_added >= 12';
@@ -56,13 +57,15 @@ export const monthsBetween = (from: string, to: PlainDate) => {
  * Every product on offer, when each was first and last sold and bought, and the two rules: one trip. The orders are
  * the ones the reader may read, so the rules mean the same to everybody only where every team reads every order.
  */
-export const productListRead = {
-	products: {
+export const productListReads = <E>({ query }: Reader<E>) => ({
+	products: query.products({
+		name: 'listed',
 		where: { active: { eq: true } },
-		fields: ['name', 'source_number', 'external_code', 'spec', 'created_at'],
-		limit: 10_000
-	},
-	order_lines: {
+		limit: 10_000,
+		omit: ['brand']
+	}),
+	order_lines: query.order_lines({
+		name: 'default',
 		where: { order: { is: { voided: { eq: false } } } },
 		aggregate: {
 			by: ['product', 'order.direction'],
@@ -70,13 +73,22 @@ export const productListRead = {
 			max: ['order.ordered_on']
 		},
 		limit: 10_000
-	},
-	commercial_settings: {
+	}),
+	commercial_settings: query.commercial_settings({
+		name: 'default',
 		where: { code: { eq: 'default' } },
-		fields: ['product_hidden_when', 'product_new_when'],
 		limit: 1
-	}
-} as const;
+	})
+});
+/** That answer as a page has it, once all of it is read. */
+export const productList = (reads: ReturnType<typeof productListReads>) => {
+	const products = reads.products.current;
+	const order_lines = reads.order_lines.current;
+	const commercial_settings = reads.commercial_settings.current;
+	return products && order_lines && commercial_settings
+		? { products, order_lines, commercial_settings }
+		: undefined;
+};
 /** What the rules need of that answer: the products, and when each was ordered in either direction. */
 type Dated = { readonly 'order.ordered_on'?: PlainDate | null };
 export type ProductActivity = {

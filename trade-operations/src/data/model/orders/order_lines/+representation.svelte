@@ -51,9 +51,9 @@
 		view.mode !== 'create' ? view.record.order : (view.values.order ?? preset.order)
 	);
 	const order = $derived(
-		parent ? ctx.query({ orders: { where: { id: { eq: parent } }, limit: 1 } }) : null
+		parent ? ctx.query.orders({ name: 'row', where: { id: { eq: parent } }, limit: 1 }) : null
 	);
-	const header = $derived(order?.current?.orders.rows[0]);
+	const header = $derived(order?.current?.rows[0]);
 	const reservable = $derived(
 		view.mode !== 'create' && header?.direction === 'sales' && Boolean(ctx.catalog?.stock_snapshots)
 	);
@@ -76,62 +76,62 @@
 	);
 	const selectedProduct = $derived(
 		view.mode === 'create' && selectedProductId
-			? ctx.query({
-					products: { where: { id: { eq: selectedProductId } }, fields: ['unit'], limit: 1 }
-				})
+			? ctx.query.products({ name: 'row', where: { id: { eq: selectedProductId } }, limit: 1 })
 			: null
 	);
 	const lineUnit = $derived(
-		view.mode !== 'create'
-			? view.record.unit
-			: (selectedProduct?.current?.products.rows[0]?.unit ?? null)
+		view.mode !== 'create' ? view.record.unit : (selectedProduct?.current?.rows[0]?.unit ?? null)
 	);
 	// the floor a sales line is priced against, read as the order stands: its region's newest on or before the order date
-	const bookRead = $derived.by(() => {
-		if (header?.direction !== 'sales' || !header.currency || !ctx.catalog?.pricing_floors)
-			return null;
+	const priced = $derived(
+		header?.direction === 'sales' && header.currency && ctx.catalog?.pricing_floors ? header : null
+	);
+	const regionRead = $derived.by(() => {
+		if (!priced) return null;
 		// fuselage-check:allow page-read-waterfall -- the book is of the order's warehouse region, which only the order read names
-		return ctx.query({
-			warehouses: {
-				where: { id: { in: header.warehouse ? [header.warehouse] : [] } },
-				fields: ['group_code'],
-				limit: 1
-			},
-			commercial_settings: {
-				where: { code: { eq: 'default' } },
-				fields: ['floor_rule'],
-				limit: 1
-			}
+		return ctx.query.warehouses({
+			name: 'row',
+			where: { id: { in: priced.warehouse ? [priced.warehouse] : [] } },
+			limit: 1
 		});
 	});
-	const groupCode = $derived(bookRead?.current?.warehouses.rows[0]?.group_code ?? null);
+	const settingsRead = $derived.by(() => {
+		if (!priced) return null;
+		// fuselage-check:allow page-read-waterfall -- the rule matters to a sales order alone, which only the order read tells
+		return ctx.query.commercial_settings({
+			name: 'default',
+			where: { code: { eq: 'default' } },
+			limit: 1
+		});
+	});
+	const groupCode = $derived(regionRead?.current?.rows[0]?.group_code ?? null);
 	const floorRead = $derived.by(() => {
-		if (!header || groupCode === null || !selectedProductId || !bookRead) return null;
+		if (!priced || groupCode === null || !selectedProductId) return null;
 		// fuselage-check:allow page-read-waterfall -- the floor in force is of the order's currency, date and warehouse region, which only those reads name
-		return ctx.query({
-			pricing_floors: {
-				where: {
-					product: { eq: selectedProductId },
-					currency: { eq: header.currency },
-					group_code: { eq: groupCode },
-					effective_on: { lte: header.ordered_on }
-				},
-				fields: ['product', 'currency', 'group_code', 'effective_on', 'unit', 'floor_net'],
-				order_by: { effective_on: 'desc' },
-				limit: 1
-			}
+		return ctx.query.pricing_floors({
+			name: 'book',
+			where: {
+				product: { eq: selectedProductId },
+				currency: { eq: priced.currency },
+				group_code: { eq: groupCode },
+				effective_on: { lte: priced.ordered_on }
+			},
+			order_by: { effective_on: 'desc' },
+			limit: 1
 		});
 	});
 	const book = $derived.by(() => {
-		const settings = bookRead?.current;
-		if (!settings) return null;
-		const rule = settings.commercial_settings.rows[0]?.floor_rule ?? 'warn';
+		const settings = settingsRead?.current;
+		if (!settings || !regionRead?.current) return null;
+		const rule = settings.rows[0]?.floor_rule ?? 'warn';
 		if (groupCode === null) return { rule, floors: [] };
-		const floors = floorRead?.current?.pricing_floors.rows;
+		const floors = floorRead?.current?.rows;
 		return floors ? { rule, floors } : null;
 	});
 	// a read that failed is said, never shown as a line with no floor
-	const readError = $derived(order?.error ?? bookRead?.error ?? floorRead?.error ?? null);
+	const readError = $derived(
+		order?.error ?? regionRead?.error ?? settingsRead?.error ?? floorRead?.error ?? null
+	);
 	const roundDisplay = (value: string | null, unit: string | null | undefined, abs = false) => {
 		if (value === null) return null;
 		const parsed = BigDecimal.fromString(value.trim());
@@ -264,32 +264,28 @@
 		if (orderId === null) return;
 		const oldTax = form.get('tax_rate');
 		const current = () => form.id('product') === id && form.id('order') === orderId;
-		yield* ctx
-			.query({
-				products: { where: { id: { eq: id } }, limit: 1 }
-			})
-			.pipe(
-				Effect.tap(({ products }) =>
-					Effect.sync(() => {
-						const productRow = products.rows[0];
-						if (!current() || productRow === undefined) return;
-						if (form.notice?.text === 'component.catalog_defaults_unavailable') form.notice = null;
-						if (form.get('tax_rate') === oldTax)
-							form.set(
-								'tax_rate',
-								productRow.tax_rate == null
-									? null
-									: plainDecimal(BigDecimal.fromStringUnsafe(String(productRow.tax_rate)))
-							);
-					})
-				),
-				Effect.catch(() =>
-					Effect.sync(() => {
-						if (current())
-							form.notice = { tone: 'danger', text: 'component.catalog_defaults_unavailable' };
-					})
-				)
-			);
+		yield* ctx.query.products({ name: 'row', where: { id: { eq: id } }, limit: 1 }).pipe(
+			Effect.tap((products) =>
+				Effect.sync(() => {
+					const productRow = products.rows[0];
+					if (!current() || productRow === undefined) return;
+					if (form.notice?.text === 'component.catalog_defaults_unavailable') form.notice = null;
+					if (form.get('tax_rate') === oldTax)
+						form.set(
+							'tax_rate',
+							productRow.tax_rate == null
+								? null
+								: plainDecimal(BigDecimal.fromStringUnsafe(String(productRow.tax_rate)))
+						);
+				})
+			),
+			Effect.catch(() =>
+				Effect.sync(() => {
+					if (current())
+						form.notice = { tone: 'danger', text: 'component.catalog_defaults_unavailable' };
+				})
+			)
+		);
 	});
 </script>
 

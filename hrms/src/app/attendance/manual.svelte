@@ -32,17 +32,22 @@
 	const peopleQuery = $derived.by(() =>
 		companyId == null || term.trim().length < 2
 			? null
-			: ctx.query(stationPeopleSearchRead(companyId, term.trim()))
+			: ctx.query.employee_profile(stationPeopleSearchRead(companyId, term.trim()))
 	);
-	const people = $derived(peopleQuery?.current?.employee_profile.rows ?? []);
+	/** Each person found, with their numbers at the station's company alone. */
+	const people = $derived(
+		(peopleQuery?.current?.rows ?? []).map(({ id, name, employment }) => ({
+			id,
+			name,
+			numbers: employment
+				.flatMap((job) => (job.entity_id === companyId ? [job.employee_number] : []))
+				.join(' · ')
+		}))
+	);
 	const choose = (id: string | null) => {
 		const match = people.find((person) => person.id === id);
 		if (match === undefined) return;
-		chosen = {
-			id: match.id,
-			name: match.name,
-			numbers: match.employment.map((job) => job.employee_number).join(' · ')
-		};
+		chosen = match;
 		punch.reset();
 	};
 
@@ -126,7 +131,7 @@
 					options={people.map((person) => ({
 						value: person.id,
 						label: person.name,
-						description: person.employment.map((job) => job.employee_number).join(' · '),
+						description: person.numbers,
 						icon: 'lucide:user-round'
 					}))}
 					value={chosen?.id ?? null}

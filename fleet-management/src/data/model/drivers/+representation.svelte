@@ -10,49 +10,58 @@
 
 	// Every count and distance is a SQL aggregate over the driver's whole history; efficiency is the latest fuel
 	// logs' km/L, which lives in each log's details.
-	const scoreQuery = $derived(
+	const routesQuery = $derived(
 		record === null
 			? null
-			: ctx.query({
-					routes: {
-						where: { driver_id: { eq: record.id } },
-						aggregate: { by: ['status'], sum: ['actual_distance_km'] }
-					},
-					fleet_alerts: {
-						where: { driver_id: { eq: record.id }, alert_type: { eq: 'overspeed' } },
-						aggregate: { sum: ['occurrence_count'] }
-					},
-					vehicle_logs: {
-						where: { driver_id: { eq: record.id }, kind: { eq: 'incident' } },
-						aggregate: { count: true }
-					}
+			: ctx.query.routes({
+					name: 'default',
+					where: { driver_id: { eq: record.id } },
+					aggregate: { by: ['status'], sum: ['actual_distance_km'] }
+				})
+	);
+	const overspeedQuery = $derived(
+		record === null
+			? null
+			: ctx.query.fleet_alerts({
+					name: 'default',
+					where: { driver_id: { eq: record.id }, alert_type: { eq: 'overspeed' } },
+					aggregate: { sum: ['occurrence_count'] }
+				})
+	);
+	const incidentQuery = $derived(
+		record === null
+			? null
+			: ctx.query.vehicle_logs({
+					name: 'default',
+					where: { driver_id: { eq: record.id }, kind: { eq: 'incident' } },
+					aggregate: { count: true }
 				})
 	);
 	const fuelQuery = $derived(
 		record === null
 			? null
-			: ctx.query({
-					vehicle_logs: {
-						where: { driver_id: { eq: record.id }, kind: { eq: 'fuel' } },
-						fields: ['details'],
-						order_by: { occurred_at: 'desc' },
-						limit: RECENT_FUEL_LOGS
-					}
+			: ctx.query.vehicle_logs({
+					name: 'row',
+					where: { driver_id: { eq: record.id }, kind: { eq: 'fuel' } },
+					order_by: { occurred_at: 'desc' },
+					limit: RECENT_FUEL_LOGS
 				})
 	);
 
 	const scorecard = $derived.by(() => {
-		const d = scoreQuery?.current;
+		const routes = routesQuery?.current;
+		const overspeeds = overspeedQuery?.current;
+		const incidents = incidentQuery?.current;
 		const fuel = fuelQuery?.current;
-		if (!d || !fuel) return null;
+		if (!routes || !overspeeds || !incidents || !fuel) return null;
 		return computeDriverScorecard({
-			completedRoutes: d.routes.rows
+			completedRoutes: routes.rows
 				.filter((row) => row.key.status === 'completed' || row.key.status === 'arrived')
 				.reduce((n, row) => n + row.count, 0),
-			distancesKm: d.routes.rows.map((row) => row.sum?.actual_distance_km),
-			overspeedCount: Number(d.fleet_alerts.sum?.occurrence_count ?? 0),
-			incidentCount: d.vehicle_logs.count ?? 0,
-			kmPerLiter: fuel.vehicle_logs.rows.flatMap((row) =>
+			distancesKm: routes.rows.map((row) => row.sum?.actual_distance_km),
+			overspeedCount: Number(overspeeds.sum?.occurrence_count ?? 0),
+			incidentCount: incidents.count,
+			kmPerLiter: fuel.rows.flatMap((row) =>
 				row.details?.kind === 'fuel' && row.details.km_per_liter != null
 					? [row.details.km_per_liter]
 					: []

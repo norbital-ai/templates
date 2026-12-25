@@ -18,30 +18,29 @@ const resolveProjectIds = Effect.fnUntraced(function* (
 	const contractProject = new Map<string, Id<'projects'>>();
 
 	if (taskIds.length > 0 || contractIds.length > 0) {
-		const loaded = yield* ctx.query({
-			...(taskIds.length > 0
-				? {
-						tasks: {
+		const [tasks, contracts] = yield* Effect.all(
+			[
+				taskIds.length === 0
+					? Effect.succeed({ rows: [] })
+					: ctx.query.tasks({
+							name: 'codes',
 							where: { id: { in: [...new Set(taskIds)] } },
-							fields: ['project_id'],
 							limit: taskIds.length,
-							as_of: 'act'
-						}
-					}
-				: {}),
-			...(contractIds.length > 0
-				? {
-						contracts: {
+							as_of: 'write'
+						}),
+				contractIds.length === 0
+					? Effect.succeed({ rows: [] })
+					: ctx.query.contracts({
+							name: 'terms',
 							where: { id: { in: [...new Set(contractIds)] } },
-							fields: ['project_id'],
 							limit: contractIds.length,
-							as_of: 'act'
-						}
-					}
-				: {})
-		});
-		for (const r of loaded.tasks?.rows ?? []) taskProject.set(r.id, r.project_id);
-		for (const r of loaded.contracts?.rows ?? []) contractProject.set(r.id, r.project_id);
+							as_of: 'write'
+						})
+			],
+			{ concurrency: 'unbounded' }
+		);
+		for (const r of tasks.rows) taskProject.set(r.id, r.project_id);
+		for (const r of contracts.rows) contractProject.set(r.id, r.project_id);
 	}
 
 	return targets.map((t): Id<'projects'> | null => {
@@ -100,7 +99,7 @@ export default model('activities', {
 		by_project_occurred: { on: ['project_id', 'occurred_at'] },
 		find: { text: ['title', 'description'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			project_id: { fields: ['project_number', 'project_name'] },

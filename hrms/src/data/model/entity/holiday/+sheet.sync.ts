@@ -15,7 +15,7 @@ export default sync('holiday', 'sheet', {
 		replaces: { kind: 'date', optional: true }
 	},
 	read: function* ({ records }, ctx) {
-		const { entity } = yield* ctx.query({ entity: { fields: ['name'], limit: 10000 } });
+		const entity = yield* ctx.query.entity({ name: 'row', limit: 10000 });
 		const named = new Map(entity.rows.map((row) => [row.name.trim().toLowerCase(), row.id]));
 		const days = [];
 		for (const [index, { company, ...day }] of records.entries()) {
@@ -29,13 +29,11 @@ export default sync('holiday', 'sheet', {
 			days.push({ ...day, entity_id });
 		}
 		// every day the sheet could repeat, or none: unlimited, a read past its bound fails
-		const { holiday } = yield* ctx.query({
-			holiday: {
-				where: {
-					entity_id: { in: days.map((day) => day.entity_id) },
-					date: { in: days.map((day) => day.date) }
-				},
-				fields: ['entity_id', 'date']
+		const holiday = yield* ctx.query.holiday({
+			name: 'row',
+			where: {
+				entity_id: { in: days.map((day) => day.entity_id) },
+				date: { in: days.map((day) => day.date) }
 			}
 		});
 		const held = new Set(holiday.rows.map((row) => `${row.entity_id} ${row.date}`));
@@ -49,15 +47,13 @@ export default sync('holiday', 'sheet', {
 		return { rows };
 	},
 	write: function* ({ emit }, ctx) {
-		const { entity } = yield* ctx.query({ entity: { fields: ['name'], limit: 10000 } });
+		const entity = yield* ctx.query.entity({ name: 'row', limit: 10000 });
 		const names = new Map(entity.rows.map((row) => [row.id, row.name]));
-		yield* ctx.query(
+		yield* ctx.query.holiday(
+			// a person's own day is keyed on that person: the sheet holds the companies' days
 			{
-				// a person's own day is keyed on that person: the sheet holds the companies' days
-				holiday: {
-					where: { employee_id: { is_null: true } },
-					fields: ['entity_id', 'date', 'name', 'kind', 'replaces']
-				}
+				name: 'row',
+				where: { employee_id: { is_null: true } }
 			},
 			function* (batch) {
 				yield* emit(

@@ -343,21 +343,19 @@ const setup = Effect.fnUntraced(function* (over: { policy?: string; writes?: boo
 	const finance = yield* t.as(t.member(['finance'], { teams: ['finance'] }));
 	const manager = yield* t.as(t.member(['manager'], { teams: ['commercial_managers'] }));
 	const instance = fixtureId('sys_integration', 'kingdee');
-	yield* admin.act({
-		'sys_integration.update': [
-			{
-				target: { id: instance },
-				set: {
-					configuration: {
-						...fixture.configuration(),
-						creditAccount: fixture.configuration().writeAccount,
-						creditPolicy: over.policy ?? kingdeeOrgCreditPolicy,
-						directWriteCreditLimit: over.writes ?? true
-					}
+	yield* admin.update.sys_integration([
+		{
+			target: { id: instance },
+			set: {
+				configuration: {
+					...fixture.configuration(),
+					creditAccount: fixture.configuration().writeAccount,
+					creditPolicy: over.policy ?? kingdeeOrgCreditPolicy,
+					directWriteCreditLimit: over.writes ?? true
 				}
 			}
-		]
-	});
+		}
+	]);
 	yield* t.pull('parties');
 	/** The DOs this test made: it reads only their releases. */
 	const mine = new Set<string>();
@@ -367,10 +365,10 @@ const setup = Effect.fnUntraced(function* (over: { policy?: string; writes?: boo
 		mine.add(fid);
 		return one;
 	};
-	const releases = admin
-		.query({ credit_releases: { order_by: [{ delivery_fid: 'asc' }, { external_code: 'asc' }] } })
+	const releases = admin.query
+		.credit_releases({ name: 'row', order_by: [{ delivery_fid: 'asc' }, { external_code: 'asc' }] })
 		.pipe(
-			Effect.map(({ credit_releases }) =>
+			Effect.map((credit_releases) =>
 				credit_releases.rows.filter(({ delivery_fid }) => mine.has(delivery_fid))
 			)
 		);
@@ -395,12 +393,12 @@ const setup = Effect.fnUntraced(function* (over: { policy?: string; writes?: boo
 		const targets = yield* Effect.forEach(fids, (fid) =>
 			Effect.flatMap(one(fid), ({ id }) => t.target('credit_releases', id))
 		);
-		return yield* finance.act({
-			'credit_releases.update': targets.map((target) => ({
+		return yield* finance.update.credit_releases(
+			targets.map((target) => ({
 				target,
 				set: { approval_status: 'approved' as const, route, reason: 'A good customer' }
 			}))
-		});
+		);
 	});
 	const approve = Effect.fnUntraced(function* (...asked: Parameters<typeof ask>) {
 		const done = [kingdee.audits, kingdee.raises];
@@ -413,14 +411,12 @@ const setup = Effect.fnUntraced(function* (over: { policy?: string; writes?: boo
 	/** Kingdee is asked once more to let an approved DO through. */
 	const again = Effect.fnUntraced(function* (fid: string) {
 		const { id } = yield* one(fid);
-		yield* finance.act({
-			'credit_releases.update': [
-				{
-					target: yield* t.target('credit_releases', id),
-					set: { audit_asked_at: Instant.unsafe('2026-10-15T05:00:00.000Z') }
-				}
-			]
-		});
+		yield* finance.update.credit_releases([
+			{
+				target: yield* t.target('credit_releases', id),
+				set: { audit_asked_at: Instant.unsafe('2026-10-15T05:00:00.000Z') }
+			}
+		]);
 		yield* t.deliver();
 	});
 	/** What Kingdee said the last time it would not. */
@@ -466,8 +462,9 @@ layer(releasing, { excludeTestServices: true })('a credit release', (it) => {
 				expect(yield* s.read).toEqual(['9001 approved', '9002 blocked', '9003 blocked']);
 				const waits = yield* s.one('9001');
 				expect(waits.$approval).toBeDefined();
-				const { credit_snapshots } = yield* s.admin.query({
-					credit_snapshots: { where: { party: { eq: waits.party } } }
+				const credit_snapshots = yield* s.admin.query.credit_snapshots({
+					name: 'row',
+					where: { party: { eq: waits.party } }
 				});
 				expect(firstRow(credit_snapshots.rows).credit_used).toBe('850.00');
 				s.kingdee.customers['102'].owed = '0';
@@ -874,26 +871,22 @@ layer(releasing, { excludeTestServices: true })('a credit release', (it) => {
 				// Administrator cannot edit released or bypassed rows
 				expect(
 					yield* Effect.flip(
-						s.admin.act({
-							'credit_releases.update': [
-								{
-									target: yield* s.t.target('credit_releases', releasedRow.id),
-									set: { reason: 'tamper' }
-								}
-							]
-						})
+						s.admin.update.credit_releases([
+							{
+								target: yield* s.t.target('credit_releases', releasedRow.id),
+								set: { reason: 'tamper' }
+							}
+						])
 					)
 				).toMatchObject({ _tag: 'ActRefused', key: 'errors.credit_release_locked' });
 				expect(
 					yield* Effect.flip(
-						s.admin.act({
-							'credit_releases.update': [
-								{
-									target: yield* s.t.target('credit_releases', bypassedRow.id),
-									set: { source_status: 'blocked' }
-								}
-							]
-						})
+						s.admin.update.credit_releases([
+							{
+								target: yield* s.t.target('credit_releases', bypassedRow.id),
+								set: { source_status: 'blocked' }
+							}
+						])
 					)
 				).toMatchObject({ _tag: 'ActRefused', key: 'errors.credit_release_locked' });
 
@@ -908,11 +901,9 @@ layer(releasing, { excludeTestServices: true })('a credit release', (it) => {
 				]) {
 					expect(
 						yield* Effect.flip(
-							s.admin.act({
-								'credit_releases.update': [
-									{ target: yield* s.t.target('credit_releases', blockedRow.id), set }
-								]
-							})
+							s.admin.update.credit_releases([
+								{ target: yield* s.t.target('credit_releases', blockedRow.id), set }
+							])
 						)
 					).toMatchObject({ _tag: 'ActRefused', key: 'errors.credit_release_sync_field' });
 				}
@@ -969,20 +960,18 @@ layer(releasing, { excludeTestServices: true })('a credit release', (it) => {
 				// Partial unique constraint allows at most one open blocked cycle per (source, delivery_fid)
 				expect(
 					yield* Effect.flip(
-						s.admin.act({
-							'credit_releases.create': [
-								{
-									external_code: 'do:9923:dup',
-									source: blockedRow.source,
-									delivery_fid: blockedDo.fid,
-									bill_number: `XOUT${blockedDo.fid}`,
-									party: blockedRow.party,
-									currency: 'CNY',
-									source_status: 'blocked',
-									observed_at: Instant.unsafe('2026-10-15T06:00:00.000Z')
-								}
-							]
-						})
+						s.admin.create.credit_releases([
+							{
+								external_code: 'do:9923:dup',
+								source: blockedRow.source,
+								delivery_fid: blockedDo.fid,
+								bill_number: `XOUT${blockedDo.fid}`,
+								party: blockedRow.party,
+								currency: 'CNY',
+								source_status: 'blocked',
+								observed_at: Instant.unsafe('2026-10-15T06:00:00.000Z')
+							}
+						])
 					)
 				).toMatchObject({ _tag: 'ActRefused', code: 'unique' });
 
@@ -1034,30 +1023,30 @@ layer(releasing, { excludeTestServices: true })('a credit release', (it) => {
 				creditPolicy: kingdeeOrgCreditPolicy,
 				directWriteCreditLimit: true
 			};
-			const query: SnapshotQuery['query'] = (request) =>
-				Effect.gen(function* () {
-					// Right after openReleases (before where approvedBefore used to query), approve the release.
-					if (!approvedMidPoll && 'parties' in request) {
-						approvedMidPoll = true;
-						committed(
-							yield* s.admin
-								.act({
-									'credit_releases.update': [
-										{
-											target: yield* s.t.target('credit_releases', row.id).pipe(Effect.orDie),
-											set: {
-												approval_status: 'approved',
-												route: 'one_time',
-												reason: 'Approved mid-poll'
-											}
-										}
-									]
-								})
-								.pipe(Effect.orDie)
-						);
-					}
-					return yield* s.admin.query(request).pipe(Effect.orDie);
-				});
+			// Right after openReleases (before where approvedBefore used to query), approve the release.
+			const approve = Effect.gen(function* () {
+				if (approvedMidPoll) return;
+				approvedMidPoll = true;
+				committed(
+					yield* s.admin.update.credit_releases([
+						{
+							target: yield* s.t.target('credit_releases', row.id),
+							set: {
+								approval_status: 'approved',
+								route: 'one_time',
+								reason: 'Approved mid-poll'
+							}
+						}
+					])
+				);
+			}).pipe(Effect.orDie);
+			const { parties } = s.admin.query;
+			const query: SnapshotQuery['query'] = Object.create(s.admin.query, {
+				parties: {
+					value: (read: unknown) =>
+						Effect.andThen(approve, Reflect.apply(parties, undefined, [read]))
+				}
+			});
 			const fakeCtx: Pick<SyncCtx<'kingdee'>, 'configuration' | 'request'> & SnapshotQuery = {
 				configuration: config,
 				query,

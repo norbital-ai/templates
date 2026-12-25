@@ -7,32 +7,28 @@ import { committed } from '@norbital-ai/fuselage-cli/test';
 export const commissionRule = Effect.fnUntraced(function* (t: T) {
 	const as = yield* t.as(t.admin);
 	const rule = committed(
-		yield* as.act({
-			'commission_rules.create': [
-				{
-					currency: 'SGD',
-					effective_on: PlainDate.make('2026-01-01'),
-					basis_unit: 't',
-					fixed_rate: '10',
-					spread_pct: '20'
-				}
-			]
-		})
+		yield* as.create.commission_rules([
+			{
+				currency: 'SGD',
+				effective_on: PlainDate.make('2026-01-01'),
+				basis_unit: 't',
+				fixed_rate: '10',
+				spread_pct: '20'
+			}
+		])
 	).of('commission_rules').id;
 	const floor = committed(
-		yield* as.act({
-			'pricing_floors.create': [
-				{
-					product: PRODUCT,
-					currency: 'SGD',
-					group_code: 'WEST',
-					effective_on: PlainDate.make('2026-01-01'),
-					unit: 'kg',
-					floor_price: '1',
-					tax_inclusive: false
-				}
-			]
-		})
+		yield* as.create.pricing_floors([
+			{
+				product: PRODUCT,
+				currency: 'SGD',
+				group_code: 'WEST',
+				effective_on: PlainDate.make('2026-01-01'),
+				unit: 'kg',
+				floor_price: '1',
+				tax_inclusive: false
+			}
+		])
 	).of('pricing_floors').id;
 	return { rule, floor };
 });
@@ -44,11 +40,9 @@ export const commissionSale = Effect.fnUntraced(function* (t: T, confirmOrder = 
 	const sales = t.member(['sales']);
 	const own = yield* draft(t, 'sales', fixtureId('sys_user', sales.id), undefined, WEST);
 	committed(
-		yield* as.act({
-			'order_lines.update': [
-				{ target: yield* t.target('order_lines', own.line), set: { quantity: '1000' } }
-			]
-		})
+		yield* as.update.order_lines([
+			{ target: yield* t.target('order_lines', own.line), set: { quantity: '1000' } }
+		])
 	).of('order_lines');
 	if (confirmOrder) yield* confirm(t, own.order);
 	return { sales, own };

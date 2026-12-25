@@ -11,7 +11,7 @@ import type { JsonObject } from '../../src/lib/contracts.ts';
 import type { Json } from '../../src/lib/foundation.ts';
 import { objectValue } from '../../src/lib/reads.ts';
 import { carriedFor, dropped, ownLines, pay, run, settled } from '../pay_kit.ts';
-import { lawAt, pack, refusal, storedQuery, workspace, packTerms } from '../kit.ts';
+import { lawAt, pack, refusal, workspace, packTerms } from '../kit.ts';
 import { FAMILIES } from '../../src/data/model/statutory_finding/service/research.ts';
 
 const CODE = 'ZZ';
@@ -93,55 +93,50 @@ const scenario = (
 	);
 /** The one change filed from `FROM` and before the law's own next change, as stored now. */
 const filed = (t: Kit) =>
-	storedQuery(t, {
-		jurisdiction_change: {
+	t.stored_query
+		.jurisdiction_change({
+			name: 'row',
 			where: { jurisdiction_code: { eq: CODE }, effective_from: { gte: FROM, lt: NEXT } },
 			limit: 10
-		}
-	}).pipe(
-		Effect.map(({ jurisdiction_change }) => {
-			const [row, ...others] = jurisdiction_change.rows;
-			assert.ok(row !== undefined, 'No change is filed');
-			assert.deepEqual(others, []);
-			return row;
 		})
-	);
+		.pipe(
+			Effect.map((jurisdiction_change) => {
+				const [row, ...others] = jurisdiction_change.rows;
+				assert.ok(row !== undefined, 'No change is filed');
+				assert.deepEqual(others, []);
+				return row;
+			})
+		);
 /** HR keys the mistaken change from `FROM`. */
 const keyed = (t: Kit) =>
 	Effect.gen(function* () {
-		yield* (yield* t.as(t.admin)).act({
-			'jurisdiction_change.create': [
-				{ jurisdiction_code: CODE, effective_from: PlainDate.make(FROM), law: rated(MISTAKEN) }
-			]
-		});
+		yield* (yield* t.as(t.admin)).create.jurisdiction_change([
+			{ jurisdiction_code: CODE, effective_from: PlainDate.make(FROM), law: rated(MISTAKEN) }
+		]);
 		yield* t.run_due();
 	});
 const edited = (t: Kit, law: JsonObject) =>
 	Effect.gen(function* () {
-		yield* (yield* t.as(t.admin)).act({
-			'jurisdiction_change.update': [{ target: yield* filed(t), set: { law } }]
-		});
+		yield* (yield* t.as(t.admin)).update.jurisdiction_change([
+			{ target: yield* filed(t), set: { law } }
+		]);
 		yield* t.run_due();
 	});
 const moved = (t: Kit, to: string) =>
 	Effect.gen(function* () {
-		yield* (yield* t.as(t.admin)).act({
-			'jurisdiction_change.update': [
-				{ target: yield* filed(t), set: { effective_from: PlainDate.unsafe(to) } }
-			]
-		});
+		yield* (yield* t.as(t.admin)).update.jurisdiction_change([
+			{ target: yield* filed(t), set: { effective_from: PlainDate.unsafe(to) } }
+		]);
 		yield* t.run_due();
 	});
 /** The one finding on file moved to a state by a person. */
 const decided = (t: Kit, status: 'CONFIRMED' | 'REJECTED') =>
 	Effect.gen(function* () {
-		const { statutory_finding } = yield* storedQuery(t, { statutory_finding: { limit: 10 } });
+		const statutory_finding = yield* t.stored_query.statutory_finding({ name: 'row', limit: 10 });
 		const [finding, ...others] = statutory_finding.rows;
 		assert.ok(finding !== undefined, 'Nothing is on file');
 		assert.deepEqual(others, []);
-		yield* (yield* t.as(t.admin)).act({
-			'statutory_finding.update': [{ target: finding, set: { status } }]
-		});
+		yield* (yield* t.as(t.admin)).update.statutory_finding([{ target: finding, set: { status } }]);
 		yield* t.run_due();
 	});
 /** What the row charged the employee on a period's own payslip lines. */

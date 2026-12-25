@@ -32,9 +32,9 @@
 	const clock = ctx.clock('minute');
 	const day = ctx.clock('day');
 	const kingdeeRead = $derived(
-		ctx.catalog?.sys_integration ? ctx.query(kingdeeIntegrationRead) : null
+		ctx.catalog?.sys_integration ? ctx.query.sys_integration(kingdeeIntegrationRead) : null
 	);
-	const kingdeeInstances = $derived(kingdeeRead?.current?.sys_integration.rows ?? null);
+	const kingdeeInstances = $derived(kingdeeRead?.current?.rows ?? null);
 	const disconnected = $derived(
 		kingdeeInstances !== null && workspaceKingdeeSummary(kingdeeInstances).state !== 'connected'
 	);
@@ -63,11 +63,11 @@
 			history.replaceState(history.state, '', `${url.pathname}${url.search}${url.hash}`);
 		}
 	}
-	const logistics = $derived(ctx.catalog?.products?.output === 'logistics');
+	const logistics = $derived(ctx.catalog?.products?.query === 'logistics');
 	const anyProductRead = $derived(
-		tab === 'products' ? ctx.query({ products: { fields: ['id'], limit: 1 } }) : null
+		tab === 'products' ? ctx.query.products({ name: 'stock', limit: 1 }) : null
 	);
-	const hasProducts = $derived((anyProductRead?.current?.products.rows.length ?? 0) > 0);
+	const hasProducts = $derived((anyProductRead?.current?.rows.length ?? 0) > 0);
 	const inventory = $derived(stockVisited ? stockReadFor(ctx) : null);
 	const book = $derived(inventory?.current ?? null);
 	const failure = $derived(inventory?.error);
@@ -173,24 +173,19 @@
 	const exportProducts = (): Effect.Effect<void, Error> =>
 		Effect.gen(function* () {
 			const answer = logistics
-				? yield* ctx.query({
-						products: {
-							output: 'logistics',
-							fields: [...productFields, 'active'] as const,
-							brand: { fields: ['name'] },
-							// fuselage-check:allow page-read-limit -- the workbook lists every product, read once when it is downloaded
-							limit: 10000
-						}
+				? yield* ctx.query.products({
+						name: 'logistics',
+						// fuselage-check:allow page-read-limit -- the workbook lists every product, read once when it is downloaded
+						limit: 10000,
+						omit: ['source']
 					})
-				: yield* ctx.query({
-						products: {
-							fields: [...productFields, 'tax_rate', 'active'] as const,
-							brand: { fields: ['name'] },
-							// fuselage-check:allow page-read-limit -- the workbook lists every product, read once when it is downloaded
-							limit: 10000
-						}
+				: yield* ctx.query.products({
+						name: 'default',
+						// fuselage-check:allow page-read-limit -- the workbook lists every product, read once when it is downloaded
+						limit: 10000,
+						omit: ['source', 'pricing_floors']
 					});
-			const mapped = answer.products.rows.map((row) => ({
+			const mapped = answer.rows.map((row) => ({
 				...row,
 				brand: row.brand?.name ?? null,
 				unit: displayUnit(row.unit, ctx.locale) || row.unit

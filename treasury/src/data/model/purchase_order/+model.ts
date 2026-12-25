@@ -45,7 +45,7 @@ export default model('purchase_order', {
 	constraints: {
 		po_number: { unique: ['po_number'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			supplier: { fields: ['name', 'country'] },
@@ -72,6 +72,35 @@ export default model('purchase_order', {
 					]
 				}
 			}
+		},
+		row: { fields: 'all' },
+		/** What a reader may fill from the order's document, and what says who may start it. */
+		reading: {
+			fields: [
+				'po_number',
+				'po_date',
+				'supplier',
+				'salesperson',
+				'currency',
+				'ship_to_country',
+				'notes',
+				'created_by',
+				'invoice_count'
+			],
+			lines: { fields: ['item'] }
+		},
+		attention: {
+			fields: [
+				'po_number',
+				'po_date',
+				'currency',
+				'amount',
+				'lc_requested',
+				'is_cancelled',
+				'no_financing',
+				'payment_date'
+			],
+			financings: { fields: ['drawdown'], drawdown: { fields: ['product', 'lc_number', 'status'] } }
 		}
 	},
 	create: {

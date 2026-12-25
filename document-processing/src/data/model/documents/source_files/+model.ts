@@ -8,14 +8,12 @@ const open = Effect.fnUntraced(function* (
 	documents: readonly Id<'documents'>[],
 	ctx: WriteCtx<'source_files'>
 ) {
-	const answer = yield* ctx.query({
-		documents: {
-			where: { id: { in: [...new Set(documents)] }, status: { in: ['approved', 'rejected'] } },
-			fields: ['doc_no'],
-			limit: 1
-		}
+	const answer = yield* ctx.query.documents({
+		name: 'row',
+		where: { id: { in: [...new Set(documents)] }, status: { in: ['approved', 'rejected'] } },
+		limit: 1
 	});
-	if (answer.documents.rows.length > 0) return yield* ctx.refuse('errors.document_closed');
+	if (answer.rows.length > 0) return yield* ctx.refuse('errors.document_closed');
 });
 
 export default model('source_files', {
@@ -27,7 +25,7 @@ export default model('source_files', {
 		title: { kind: 'text' },
 		file: SOURCE_FILE
 	},
-	outputs: { default: 'all' },
+	queries: { default: 'all' },
 	create: {
 		fields: 'all',
 		transform: function* (changes, ctx) {

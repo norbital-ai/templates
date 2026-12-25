@@ -19,7 +19,6 @@ import {
 	uuid,
 	wholeDays,
 	workspace,
-	storedQuery,
 	packTerms,
 	withLead
 } from '../kit.ts';
@@ -57,22 +56,22 @@ const seed = withLead(lawWith(base, { registered_effect: { LEAVE_NOTICE: notice 
 const live = workspace({ seed, now: '2026-03-20T02:00:00.000Z' });
 type Caller = Effect.Success<ReturnType<Kit['as']>>;
 const ask = (by: Caller, date: string) =>
-	by.act({
-		'leave_catalog_entry.create': [
-			leaveCreate({
-				employment_id: EMPLOYMENT,
-				catalog_code: LEAVE,
-				days: wholeDays(date)
-			})
-		]
-	});
+	by.create.leave_catalog_entry([
+		leaveCreate({
+			employment_id: EMPLOYMENT,
+			catalog_code: LEAVE,
+			days: wholeDays(date)
+		})
+	]);
 /** The notices the law raised on leave entries. */
 const notices = (t: Kit) =>
-	storedQuery(t, { obligation: { limit: 1000 } }).pipe(
-		Effect.map(({ obligation }) =>
-			obligation.rows.filter((row) => row.occurrence_key.startsWith('LEAVE_NOTICE:'))
-		)
-	);
+	t.stored_query
+		.obligation({ name: 'row', limit: 1000 })
+		.pipe(
+			Effect.map((obligation) =>
+				obligation.rows.filter((row) => row.occurrence_key.startsWith('LEAVE_NOTICE:'))
+			)
+		);
 /** The queue drained with nothing failed: an effect that cannot read the law fails here. */
 const settle = (t: Kit) => t.run_due();
 
@@ -87,14 +86,11 @@ describe("the law's effects on a leave entry", () => {
 			assert.equal(raised.length, 1);
 			assert.equal(String(raised[0]?.due_on), '2026-03-02');
 			// a second save of the same entry runs the law's effects again: they find the notice already raised
-			const [entry] = (yield* storedQuery(t, { leave_catalog_entry: { limit: 1 } }))
-				.leave_catalog_entry.rows;
+			const [entry] = (yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 1 })).rows;
 			assert.ok(entry !== undefined);
-			yield* (yield* t.as(t.admin)).act({
-				'leave_catalog_entry.update': [
-					{ target: entry, set: { evidence_file: entry.evidence_file } }
-				]
-			});
+			yield* (yield* t.as(t.admin)).update.leave_catalog_entry([
+				{ target: entry, set: { evidence_file: entry.evidence_file } }
+			]);
 			yield* settle(t);
 			assert.equal((yield* notices(t)).length, 1);
 		}).pipe(Effect.provide(live))
@@ -169,24 +165,24 @@ describe("the law's effects on an employment", () => {
 		now: '2026-03-20T02:00:00.000Z'
 	});
 	const keys = (t: Kit) =>
-		storedQuery(t, { obligation: { limit: 1000 } }).pipe(
-			Effect.map(({ obligation }) => obligation.rows.map((row) => row.occurrence_key).toSorted())
-		);
+		t.stored_query
+			.obligation({ name: 'row', limit: 1000 })
+			.pipe(
+				Effect.map((obligation) => obligation.rows.map((row) => row.occurrence_key).toSorted())
+			);
 	const registrations = (all: readonly string[]) =>
 		all.filter((key) => key.startsWith('REGISTRATION:'));
 	/** A pay bump from the first of a month: one dated row of what was agreed. */
 	const bump = (t: Kit, from: string, amount: number) =>
 		t.as(t.admin).pipe(
 			Effect.andThen((admin) =>
-				admin.act({
-					'contract_terms.create': [
-						{
-							employment_id: EMPLOYMENT,
-							effective_from: PlainDate.unsafe(from),
-							rate: { amount, unit: 'MONTHLY' }
-						}
-					]
-				})
+				admin.create.contract_terms([
+					{
+						employment_id: EMPLOYMENT,
+						effective_from: PlainDate.unsafe(from),
+						rate: { amount, unit: 'MONTHLY' }
+					}
+				])
 			)
 		);
 
@@ -198,14 +194,16 @@ describe("the law's effects on an employment", () => {
 			const first = yield* keys(t);
 			assert.equal(registrations(first).length, 1);
 			assert.equal(new Set(first).size, first.length);
-			const { contract_terms } = yield* storedQuery(t, {
-				contract_terms: { where: { effective_from: { eq: '2026-03-01' } }, limit: 10 }
+			const contract_terms = yield* t.stored_query.contract_terms({
+				name: 'row',
+				where: { effective_from: { eq: '2026-03-01' } },
+				limit: 10
 			});
 			const [change] = contract_terms.rows;
 			assert.ok(change !== undefined);
-			yield* (yield* t.as(t.admin)).act({
-				'contract_terms.update': [{ target: change, set: { job_title: 'Details confirmed' } }]
-			});
+			yield* (yield* t.as(t.admin)).update.contract_terms([
+				{ target: change, set: { job_title: 'Details confirmed' } }
+			]);
 			yield* settle(t);
 			assert.deepEqual(yield* keys(t), first);
 		}).pipe(Effect.provide(contracts))

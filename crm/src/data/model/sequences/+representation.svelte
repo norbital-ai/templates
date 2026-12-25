@@ -20,19 +20,15 @@
 		readonly company: Id<'companies'> | null;
 	} | null>(null);
 	const found = $derived(
-		ctx.query({
-			contacts: {
-				output: 'crm',
-				where: search.trim() === '' ? {} : { full_name: { like: `%${search.trim()}%` } },
-				fields: ['full_name'],
-				order_by: { full_name: 'asc' },
-				limit: 20,
-				company_id: { fields: ['name'] }
-			}
+		ctx.query.contacts({
+			name: 'crm',
+			where: search.trim() === '' ? {} : { full_name: { like: `%${search.trim()}%` } },
+			order_by: { full_name: 'asc' },
+			limit: 20
 		})
 	);
 	const options = $derived(
-		(found.current?.contacts.rows ?? []).map((row) => ({
+		(found.current?.rows ?? []).map((row) => ({
 			value: row.id,
 			label: row.full_name,
 			...(row.company_id ? { description: row.company_id.name } : {})
@@ -41,37 +37,36 @@
 	const lead = $derived(
 		chosen === null
 			? null
-			: ctx.query({
-					contacts: {
-						output: 'crm',
-						where: { id: { eq: chosen.contact } },
-						fields: ['full_name', 'company_id'],
-						limit: 1,
-						company_id: { fields: ['name'] }
-					},
-					outreach_settings: { fields: ['sender_name'], limit: 1 },
+			: ctx.query.contacts({ name: 'crm', where: { id: { eq: chosen.contact } }, limit: 1 })
+	);
+	const settings = $derived(
+		chosen === null ? null : ctx.query.outreach_settings({ name: 'default', limit: 1 })
+	);
+	const kept = $derived(
+		chosen === null
+			? null
+			: ctx.query.potential_projects(
 					// fuselage-check:allow page-read-limit -- one company's kept projects, every one a bullet of the preview
-					potential_projects: {
+					{
+						name: 'row',
 						where: {
 							company: { in: chosen.company === null ? [] : [chosen.company] },
 							status: { eq: 'kept' }
-						},
-						fields: ['summary', 'rank', 'status']
+						}
 					}
-				})
+				)
 	);
-	const contact = $derived(lead?.current?.contacts.rows[0]);
-	const company = $derived(contact?.company_id ?? null);
+	const pic = $derived(lead?.current?.rows[0]);
 	const steps = $derived(
-		record === null || contact === undefined
+		record === null || pic === undefined
 			? []
 			: renderSteps(
 					record.steps,
 					leadValues({
-						full_name: contact.full_name,
-						company: company?.name ?? '',
-						projects: bullets(lead?.current?.potential_projects.rows ?? []),
-						sender_name: lead?.current?.outreach_settings.rows[0]?.sender_name ?? null
+						full_name: pic.full_name,
+						company: pic.company_id?.name ?? '',
+						projects: bullets(kept?.current?.rows ?? []),
+						sender_name: settings?.current?.rows[0]?.sender_name ?? null
 					})
 				)
 	);
@@ -89,7 +84,7 @@
 				{options}
 				value={chosen?.contact ?? null}
 				on_change={(next) => {
-					const row = found.current?.contacts.rows.find((one) => one.id === next);
+					const row = found.current?.rows.find((one) => one.id === next);
 					chosen = next === null ? null : { contact: next, company: row?.company_id?.id ?? null };
 				}}
 				on_search={(query) => (search = query)}
@@ -97,7 +92,7 @@
 				placeholder={t('sequences.choose_contact')}
 				clearable
 			/>
-			{#if contact === undefined}
+			{#if pic === undefined}
 				<EmptyState title={t('sequences.preview_empty')} />
 			{:else}
 				{#each steps as step, index (index)}

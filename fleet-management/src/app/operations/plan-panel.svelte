@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Instant } from '@norbital-ai/fuselage';
+	import { Instant, type ListRow } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
@@ -26,8 +26,7 @@
 		select_stop,
 		type BoardRoute,
 		type BoardSelection,
-		type BoardStop,
-		type QueuedStop
+		type BoardStop
 	} from './board.js';
 	import { readStopLines, type PastedLine } from './bulk-stops.js';
 
@@ -45,7 +44,7 @@
 		routes: readonly BoardRoute[];
 		stops: readonly BoardStop[];
 		/** The unrouted queue's first stops, and how many there are in all. */
-		queue: readonly QueuedStop[];
+		queue: readonly BoardStop[];
 		queued: number;
 		selection: BoardSelection | null;
 		on_add: () => void;
@@ -75,7 +74,7 @@
 	} | null>(null);
 	/** Re-planning takes these drafts' stops back; a draft without any stays as it is. */
 	const replannable = $derived(
-		drafts.some((route) => stops.some((stop) => stop.route_id === route.id))
+		drafts.some((route) => stops.some((stop) => stop.route_id?.id === route.id))
 	);
 
 	function plan(replan_planned: boolean): void {
@@ -95,12 +94,12 @@
 	}
 
 	const dispatch = (targets: readonly BoardRoute[]) =>
-		ctx.act({
-			'routes.update': targets.map(({ id, revision }) => ({
+		ctx.update.routes(
+			targets.map(({ id, revision }) => ({
 				target: { id, revision },
 				set: { status: 'dispatched' as const }
 			}))
-		});
+		);
 
 	// a pasted list of stops
 	type Paste =
@@ -151,7 +150,7 @@
 			stop === null || location === null ? [] : [{ ...stop, location }]
 		);
 		if (created.length === 0) return;
-		adding.run(ctx.act({ 'deliveries.create': created }), {
+		adding.run(ctx.create.deliveries(created), {
 			saved: t('board.stops_added', { count: created.length }),
 			then: () => {
 				if (unplaced.length === 0) pasting = false;
@@ -200,7 +199,7 @@
 	/>
 {/snippet}
 
-{#snippet draftTitle({ row }: { row: { readonly id: string; readonly title: string } })}
+{#snippet draftTitle({ row }: { row: ListRow<'routes'> })}
 	{@const route = drafts.find((draft) => draft.id === row.id)}
 	<Inline align="center" gap="xs">
 		{#if route !== undefined}

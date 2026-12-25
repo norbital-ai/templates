@@ -15,15 +15,15 @@ export default automation({
 	run: function* (_, ctx) {
 		const { trigger } = ctx;
 		if (trigger.kind !== 'system' || trigger.cause !== 'cron') return;
-		const { payroll_run } = yield* ctx.query({
-			payroll_run: {
-				where: {
-					entity_id: { is: { time_zone: { eq: trigger.zone } } },
-					state: { ne: 'CLOSED' }
-				},
-				limit: 10_000,
-				as_of: 'approved'
-			}
+		const payroll_run = yield* ctx.query.payroll_run({
+			name: 'default',
+			where: {
+				entity_id: { is: { time_zone: { eq: trigger.zone } } },
+				state: { ne: 'CLOSED' }
+			},
+			limit: 10_000,
+			as_of: 'approved',
+			omit: ['payslips', 'pay_group_id']
 		});
 		yield* Effect.forEach(
 			payroll_run.rows,

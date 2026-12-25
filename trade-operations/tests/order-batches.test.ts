@@ -45,42 +45,43 @@ layer(shared(), { excludeTestServices: true })('order batches', (test) => {
 				const manager = yield* t.as(t.member(['manager'], { teams: ['commercial_managers'] }));
 				const first = PlainDate.make('2026-10-14');
 				const order = committed(
-					yield* manager.act({
-						'orders.create': [
-							{
-								direction: 'sales',
-								party: CUSTOMER,
-								warehouse: WAREHOUSE,
-								currency: 'SGD',
-								payment_terms: NET30,
-								estimated_delivery_date: first,
-								groups: [{ sequence: 1, estimated_delivery_date: first }],
-								lines: [
-									{
-										batch_sequence: 1,
-										product: PRODUCT,
-										quantity: '5',
-										unit_price: '4',
-										tax_rate: '9'
-									}
-								]
-							}
-						]
-					})
+					yield* manager.create.orders([
+						{
+							direction: 'sales',
+							party: CUSTOMER,
+							warehouse: WAREHOUSE,
+							currency: 'SGD',
+							payment_terms: NET30,
+							estimated_delivery_date: first,
+							groups: [{ sequence: 1, estimated_delivery_date: first }],
+							lines: [
+								{
+									batch_sequence: 1,
+									product: PRODUCT,
+									quantity: '5',
+									unit_price: '4',
+									tax_rate: '9'
+								}
+							]
+						}
+					])
 				).of('orders').id;
 				const stored = Effect.gen(function* () {
-					const { order_groups, order_lines } = yield* manager.query({
-						order_groups: {
-							where: { order: { eq: order } },
-							fields: ['sequence', 'estimated_delivery_date', 'revision'],
-							order_by: { sequence: 'asc' }
+					const { order_groups, order_lines } = yield* Effect.all(
+						{
+							order_groups: manager.query.order_groups({
+								name: 'row',
+								where: { order: { eq: order } },
+								order_by: { sequence: 'asc' }
+							}),
+							order_lines: manager.query.order_lines({
+								name: 'row',
+								where: { order: { eq: order } },
+								order_by: { created_at: 'asc' }
+							})
 						},
-						order_lines: {
-							where: { order: { eq: order } },
-							fields: ['group', 'quantity', 'batch_sequence', 'revision'],
-							order_by: { created_at: 'asc' }
-						}
-					});
+						{ concurrency: 'unbounded' }
+					);
 					return { groups: order_groups.rows, lines: order_lines.rows };
 				});
 				const was = yield* stored;
@@ -92,53 +93,49 @@ layer(shared(), { excludeTestServices: true })('order batches', (test) => {
 				// a batch still holding its line cannot go, and nothing else of that save stands
 				expect(
 					yield* Effect.flip(
-						manager.act({
-							'orders.update': [
-								{
-									target: yield* t.target('orders', order),
-									set: {
-										groups: {
-											create: [{ sequence: 2, estimated_delivery_date: later }],
-											delete: [{ id: group.id, revision: group.revision }]
-										}
+						manager.update.orders([
+							{
+								target: yield* t.target('orders', order),
+								set: {
+									groups: {
+										create: [{ sequence: 2, estimated_delivery_date: later }],
+										delete: [{ id: group.id, revision: group.revision }]
 									}
 								}
-							]
-						})
+							}
+						])
 					)
 				).toMatchObject({ _tag: 'ActRefused', key: 'errors.group_has_lines' });
 				expect((yield* stored).groups).toHaveLength(1);
 
-				yield* manager.act({
-					'orders.update': [
-						{
-							target: yield* t.target('orders', order),
-							set: {
-								groups: {
-									create: [{ sequence: 2, estimated_delivery_date: later }],
-									delete: [{ id: group.id, revision: group.revision }]
-								},
-								lines: {
-									update: [
-										{
-											target: { id: line.id, revision: line.revision },
-											set: { batch_sequence: 2, quantity: '3' }
-										}
-									],
-									create: [
-										{
-											batch_sequence: 2,
-											product: PRODUCT,
-											quantity: '2',
-											unit_price: '4',
-											tax_rate: '9'
-										}
-									]
-								}
+				yield* manager.update.orders([
+					{
+						target: yield* t.target('orders', order),
+						set: {
+							groups: {
+								create: [{ sequence: 2, estimated_delivery_date: later }],
+								delete: [{ id: group.id, revision: group.revision }]
+							},
+							lines: {
+								update: [
+									{
+										target: { id: line.id, revision: line.revision },
+										set: { batch_sequence: 2, quantity: '3' }
+									}
+								],
+								create: [
+									{
+										batch_sequence: 2,
+										product: PRODUCT,
+										quantity: '2',
+										unit_price: '4',
+										tax_rate: '9'
+									}
+								]
 							}
 						}
-					]
-				});
+					}
+				]);
 				const now = yield* stored;
 				expect(now.groups).toMatchObject([{ sequence: 2, estimated_delivery_date: later }]);
 				expect(now.lines.map((l) => Number(l.quantity)).sort()).toEqual([2, 3]);
@@ -158,120 +155,111 @@ layer(shared(), { excludeTestServices: true })('order batches', (test) => {
 
 				// 1. Atomic single-act create: SO + 2 batches + 2 lines (linked via transient `batch_sequence`)
 				const soId = committed(
-					yield* manager.act({
-						'orders.create': [
-							{
-								direction: 'sales',
-								party: CUSTOMER,
-								warehouse: WAREHOUSE,
-								currency: 'SGD',
-								payment_terms: NET30,
-								estimated_delivery_date: PlainDate.make('2026-10-25'),
-								groups: [
-									{
-										sequence: 1,
-										estimated_delivery_date: PlainDate.make('2026-10-14')
-									},
-									{
-										sequence: 2,
-										estimated_delivery_date: PlainDate.make('2026-10-25')
-									}
-								],
-								lines: [
-									{
-										batch_sequence: 1,
-										product: PRODUCT,
-										quantity: '5',
-										unit_price: '4',
-										tax_rate: '9'
-									},
-									{
-										batch_sequence: 2,
-										product: PRODUCT,
-										quantity: '7',
-										unit_price: '4',
-										tax_rate: '9'
-									}
-								]
-							}
-						]
-					})
+					yield* manager.create.orders([
+						{
+							direction: 'sales',
+							party: CUSTOMER,
+							warehouse: WAREHOUSE,
+							currency: 'SGD',
+							payment_terms: NET30,
+							estimated_delivery_date: PlainDate.make('2026-10-25'),
+							groups: [
+								{
+									sequence: 1,
+									estimated_delivery_date: PlainDate.make('2026-10-14')
+								},
+								{
+									sequence: 2,
+									estimated_delivery_date: PlainDate.make('2026-10-25')
+								}
+							],
+							lines: [
+								{
+									batch_sequence: 1,
+									product: PRODUCT,
+									quantity: '5',
+									unit_price: '4',
+									tax_rate: '9'
+								},
+								{
+									batch_sequence: 2,
+									product: PRODUCT,
+									quantity: '7',
+									unit_price: '4',
+									tax_rate: '9'
+								}
+							]
+						}
+					])
 				).of('orders').id;
-				const soGroups = (yield* manager.query({
-					order_groups: {
-						where: { order: { eq: soId } },
-						order_by: { sequence: 'asc' }
-					}
-				})).order_groups.rows;
+				const soGroups = (yield* manager.query.order_groups({
+					name: 'row',
+					where: { order: { eq: soId } },
+					order_by: { sequence: 'asc' }
+				})).rows;
 				expect(soGroups).toHaveLength(2);
 				const g1Id = soGroups[0]?.id;
 				const g2Id = soGroups[1]?.id;
 				if (!g1Id || !g2Id) throw new Error('Expected 2 batches');
-				const soLines = (yield* manager.query({
-					order_lines: {
-						where: { order: { eq: soId } },
-						fields: ['group', 'quantity', 'batch_sequence']
-					}
-				})).order_lines.rows;
+				const soLines = (yield* manager.query.order_lines({
+					name: 'row',
+					where: { order: { eq: soId } }
+				})).rows;
 				expect(soLines.map((l) => l.group).sort()).toEqual([g1Id, g2Id].sort());
 				expect(soLines.every((l) => l.batch_sequence === null)).toBe(true);
 
 				// 2. Duplicate date on same order is rejected (`one_batch_per_date`)
 				const dup = yield* Effect.flip(
-					manager.act({
-						'order_groups.create': [
-							{ order: soId, sequence: 3, estimated_delivery_date: PlainDate.make('2026-10-14') }
-						]
-					})
+					manager.create.order_groups([
+						{ order: soId, sequence: 3, estimated_delivery_date: PlainDate.make('2026-10-14') }
+					])
 				);
 				expect(dup._tag).toBe('ActRefused');
 
 				// 3. Deleting a batch on its own while lines still sit in it is refused
 				expect(
 					yield* Effect.flip(
-						manager.act({
-							'order_groups.delete': [{ target: yield* t.target('order_groups', g1Id) }]
-						})
+						manager.delete.order_groups([{ target: yield* t.target('order_groups', g1Id) }])
 					)
 				).toMatchObject({ _tag: 'ActRefused', code: 'restricted' });
 
 				// 4. Symmetric PO with 2 batches + cross-order group mismatch refusal + audited PO date lock
 				const poId = committed(
-					yield* manager.act({
-						'orders.create': [
-							{
-								direction: 'purchasing',
-								party: SUPPLIER,
-								warehouse: WAREHOUSE,
-								currency: 'SGD',
-								payment_terms: NET30,
-								estimated_delivery_date: PlainDate.make('2026-10-22'),
-								groups: [
-									{
-										sequence: 1,
-										estimated_delivery_date: PlainDate.make('2026-10-15')
-									},
-									{
-										sequence: 2,
-										estimated_delivery_date: PlainDate.make('2026-10-22')
-									}
-								],
-								lines: [
-									{
-										batch_sequence: 1,
-										product: PRODUCT,
-										quantity: '10',
-										unit_price: '3',
-										tax_rate: '9'
-									}
-								]
-							}
-						]
-					})
+					yield* manager.create.orders([
+						{
+							direction: 'purchasing',
+							party: SUPPLIER,
+							warehouse: WAREHOUSE,
+							currency: 'SGD',
+							payment_terms: NET30,
+							estimated_delivery_date: PlainDate.make('2026-10-22'),
+							groups: [
+								{
+									sequence: 1,
+									estimated_delivery_date: PlainDate.make('2026-10-15')
+								},
+								{
+									sequence: 2,
+									estimated_delivery_date: PlainDate.make('2026-10-22')
+								}
+							],
+							lines: [
+								{
+									batch_sequence: 1,
+									product: PRODUCT,
+									quantity: '10',
+									unit_price: '3',
+									tax_rate: '9'
+								}
+							]
+						}
+					])
 				).of('orders').id;
-				const poGroups = (yield* manager.query({
-					order_groups: { where: { order: { eq: poId } }, order_by: { sequence: 'asc' } }
-				})).order_groups.rows;
+				const poGroups = (yield* manager.query.order_groups({
+					name: 'row',
+					where: { order: { eq: poId } },
+					order_by: { sequence: 'asc' }
+				})).rows;
 				const poG1 = poGroups[0]?.id;
 				const poG2 = poGroups[1]?.id;
 				if (!poG1 || !poG2) throw new Error('Expected 2 PO groups');
@@ -279,26 +267,23 @@ layer(shared(), { excludeTestServices: true })('order batches', (test) => {
 				// Linking a line on SO to PO's batch refuses `errors.group_order_mismatch`
 				expect(
 					yield* Effect.flip(
-						manager.act({
-							'order_lines.create': [
-								{
-									order: soId,
-									group: poG1,
-									product: PRODUCT,
-									quantity: '2',
-									unit_price: '4',
-									tax_rate: '9'
-								}
-							]
-						})
+						manager.create.order_lines([
+							{
+								order: soId,
+								group: poG1,
+								product: PRODUCT,
+								quantity: '2',
+								unit_price: '4',
+								tax_rate: '9'
+							}
+						])
 					)
 				).toMatchObject({ _tag: 'ActRefused', key: 'errors.group_order_mismatch' });
 
 				// Deleting an empty batch succeeds
 				expect(
-					(yield* manager.act({
-						'order_groups.delete': [{ target: yield* t.target('order_groups', poG2) }]
-					})).kind
+					(yield* manager.delete.order_groups([{ target: yield* t.target('order_groups', poG2) }]))
+						.kind
 				).toBe('committed');
 
 				// An audited PO still takes a batch date change (Kingdee versions it); one Kingdee has closed refuses it
@@ -309,14 +294,12 @@ layer(shared(), { excludeTestServices: true })('order batches', (test) => {
 					});
 				const moveBatch = (on: `${number}-${number}-${number}`) =>
 					Effect.gen(function* () {
-						return yield* admin.act({
-							'order_groups.update': [
-								{
-									target: yield* t.target('order_groups', poG1),
-									set: { estimated_delivery_date: PlainDate.make(on) }
-								}
-							]
-						});
+						return yield* admin.update.order_groups([
+							{
+								target: yield* t.target('order_groups', poG1),
+								set: { estimated_delivery_date: PlainDate.make(on) }
+							}
+						]);
 					});
 				yield* kingdee(false);
 				expect((yield* moveBatch('2026-10-19')).kind).toBe('committed');

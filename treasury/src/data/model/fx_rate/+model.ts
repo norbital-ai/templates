@@ -18,7 +18,11 @@ export default model('fx_rate', {
 	constraints: {
 		fx_per_day: { unique: ['currency', 'rate_date'], import_key: true }
 	},
-	outputs: { default: 'all' },
+	queries: {
+		default: 'all',
+		/** Years of days at a time: only what values an amount. */
+		rates: { fields: ['currency', 'rate_date', 'usd_per_unit'] }
+	},
 	create: { fields: 'all' },
 	update: { fields: 'all' }
 });

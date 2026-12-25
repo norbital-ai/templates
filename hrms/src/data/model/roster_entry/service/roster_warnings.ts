@@ -186,27 +186,42 @@ export const rosterFindings = Effect.fn('payroll.rosterFindings')(function* (
 	const from = monday < month ? monday : month;
 	const groups = Map.groupBy(supplied, (day) => day.employment_id);
 	const stored = {
-		fields: ['employment_id', 'work_date', 'actual_worked_intervals', 'planned_overtime_intervals'],
-		shift_definition_id: { fields: ['variant'] }
+		name: 'schedule',
+		omit: [
+			'overtime_as_time_off',
+			'employment_id.employee_id',
+			'employment_id.entity_id',
+			'employment_id.employee_number',
+			'employment_id.effective_range',
+			'shift_definition_id.code',
+			'shift_definition_id.name',
+			'shift_definition_id.entity_id',
+			'shift_definition_id.effective_range'
+		]
 	} as const;
-	const got = yield* read({
-		employment: {
-			where: { id: { in: [...groups.keys()] } },
-			fields: ['effective_range'],
-			entity_id: { fields: ['settings_code'] }
+	const got = yield* Effect.all(
+		{
+			employment: read.employment({
+				name: 'chain',
+				where: { id: { in: [...groups.keys()] } },
+				omit: ['employee_id', 'employee_number', 'service_started_on', 'ending', 'events']
+			}),
+			roster_entry: read.roster_entry({
+				...stored,
+				where: {
+					employment_id: { in: [...groups.keys()] },
+					work_date: { gte: from, lte: sunday > monthEnd ? sunday : monthEnd }
+				}
+			}),
+			shift_definition: read.shift_definition({
+				name: 'kiosk',
+				where: {
+					id: { in: [...new Set(supplied.flatMap((day) => day.shift_definition_id ?? []))] }
+				}
+			})
 		},
-		roster_entry: {
-			where: {
-				employment_id: { in: [...groups.keys()] },
-				work_date: { gte: from, lte: sunday > monthEnd ? sunday : monthEnd }
-			},
-			...stored
-		},
-		shift_definition: {
-			where: { id: { in: [...new Set(supplied.flatMap((day) => day.shift_definition_id ?? []))] } },
-			fields: ['entity_id', 'variant']
-		}
-	});
+		{ concurrency: 'unbounded' }
+	);
 	const stintOf = new Map(got.employment.rows.map((row) => [row.id, row]));
 	const shiftOf = (day: (typeof supplied)[number]) =>
 		got.shift_definition.rows.find((row) => row.id === day.shift_definition_id);
@@ -232,29 +247,28 @@ export const rosterFindings = Effect.fn('payroll.rosterFindings')(function* (
 	const first = addDays(earliest, -streak);
 	const before =
 		first < from
-			? (yield* read({
-					roster_entry: {
-						where: {
-							employment_id: { in: [...capsOf.keys()] },
-							work_date: { gte: first, lt: from }
-						},
-						...stored
+			? (yield* read.roster_entry({
+					...stored,
+					where: {
+						employment_id: { in: [...capsOf.keys()] },
+						work_date: { gte: first, lt: from }
 					}
-				})).roster_entry.rows
+				})).rows
 			: [];
 	for (const day of supplied) {
 		const stint = stintOf.get(day.employment_id);
 		const problem = stint && rosterDayProblem(day, stint, shiftOf(day));
 		if (problem !== undefined) return yield* Effect.fail(new Refusal({ message: problem }));
 	}
-	const held = Map.groupBy([...got.roster_entry.rows, ...before], (row) => row.employment_id);
+	const held = Map.groupBy([...got.roster_entry.rows, ...before], (row) => row.employment_id?.id);
 	const judged = new Map(
 		[...groups].flatMap(([employment, own]) => {
 			const caps = capsOf.get(employment);
 			if (caps === undefined) return [];
 			// a supplied day replaces the stored one: an employment has one entry a day
 			const days = new Map<string, TypedDay>();
-			for (const { shift_definition_id: shift, ...day } of held.get(employment) ?? [])
+			for (const { shift_definition_id: shift, employment_id: _, ...day } of held.get(employment) ??
+				[])
 				days.set(day.work_date, { ...day, day_type: dayTypeOf(shift?.variant.day_type) });
 			for (const day of own)
 				days.set(day.work_date, { ...day, day_type: dayTypeOf(shiftOf(day)?.variant.day_type) });

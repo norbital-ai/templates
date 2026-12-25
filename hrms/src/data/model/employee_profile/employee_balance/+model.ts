@@ -20,11 +20,13 @@ export default model('employee_balance', {
 	},
 	constraints: { one_balance: { unique: ['employee_id'] } },
 	// a company's balances are found through the person and their stints
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			employee_id: { fields: ['name'], employment: { fields: ['entity_id'] } }
-		}
+		},
+		row: { fields: 'all' },
+		payroll: { fields: ['employee_id', 'kept_from'] }
 	},
 	create: {
 		fields: ['employee_id', 'kept_from', 'account'],

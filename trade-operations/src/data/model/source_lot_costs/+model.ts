@@ -23,7 +23,7 @@ export default model('source_lot_costs', {
 			}
 		}
 	},
-	outputs: { default: { fields: 'all', source: { fields: ['name'] } } },
+	queries: { default: { fields: 'all', source: { fields: ['name'] } }, row: { fields: 'all' } },
 	constraints: { one_per_source: { unique: ['source'], import_key: true } },
 	create: { fields: 'all' },
 	update: { fields: 'all' }

@@ -95,7 +95,13 @@ export default model('calendar_entries', {
 		by_event: { on: ['calendar_id', 'external_id'] },
 		find: { text: ['subject', 'description', 'location'] }
 	},
-	outputs: { default: 'all' },
+	queries: {
+		default: 'all',
+		// a calendar's month: without the provider's event
+		calendar: {
+			fields: ['subject', 'event_status', 'start_at', 'end_at', 'start_on', 'end_on', 'source_user']
+		}
+	},
 	// only the calendar sync writes entries; a synced entry registers or updates its CRM activity
 	create: {
 		fields: 'all',

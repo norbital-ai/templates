@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
-import { Effect, Schema } from 'effect';
+import { Effect } from 'effect';
 import en from '../../src/i18n/+messages.ts';
 import zh from '../../src/i18n/+zh.messages.ts';
 import { daysIn } from '../../src/lib/foundation.ts';
@@ -77,25 +77,6 @@ const seed = {
 	)
 };
 
-const Day = Schema.optionalKey(Schema.Struct({ incurred_on: Schema.String }));
-const Entries = Schema.decodeUnknownEffect(
-	Schema.Struct({
-		leave_catalog_entry: Schema.Struct({
-			rows: Schema.Array(
-				Schema.Struct({
-					id: Schema.String,
-					encashment: Schema.NullOr(Schema.Boolean),
-					leave_catalog_entry_day: Schema.Struct({
-						count: Schema.optionalKey(Schema.Number),
-						min: Day,
-						max: Day
-					})
-				})
-			)
-		})
-	})
-);
-
 describe('the dates a leave list reads', () => {
 	it.live('are the employee’s own, and apart from HR’s table the long and the paid-out', () =>
 		Effect.gen(function* () {
@@ -103,10 +84,8 @@ describe('the dates a leave list reads', () => {
 			const me = yield* t.as(
 				t.member(['employee', 'requester'], { id: uuid(3), teams: ['employee'] })
 			);
-			const own = yield* me
-				.query({ leave_catalog_entry: LEAVE_SPAN })
-				.pipe(Effect.flatMap(Entries));
-			const mine = leaveDatesOf(EN, own.leave_catalog_entry.rows);
+			const own = yield* me.query.leave_catalog_entry(LEAVE_SPAN);
+			const mine = leaveDatesOf(EN, own.rows);
 			assert.deepEqual(
 				Object.keys(taken).map((id) => plain(mine.get(id))),
 				['Mar 2, 2026 (half day)', 'Apr 1 – Jun 30, 2026', '—']
@@ -115,15 +94,11 @@ describe('the dates a leave list reads', () => {
 			const hr = yield* t.as(
 				t.member(['hr_controller'], { id: uuid(3), teams: ['hr_controller'] })
 			);
-			const apart = yield* hr
-				.query({
-					leave_catalog_entry: {
-						where: { employment_id: { is: { entity_id: { eq: ENTITY } } }, ...LEAVE_APART },
-						...LEAVE_SPAN
-					}
-				})
-				.pipe(Effect.flatMap(Entries));
-			assert.deepEqual([...leaveDatesOf(EN, apart.leave_catalog_entry.rows)].toSorted(), [
+			const apart = yield* hr.query.leave_catalog_entry({
+				...LEAVE_SPAN,
+				where: { employment_id: { is: { entity_id: { eq: ENTITY } } }, ...LEAVE_APART }
+			});
+			assert.deepEqual([...leaveDatesOf(EN, apart.rows)].toSorted(), [
 				[LONG, mine.get(LONG)],
 				[PAID_OUT, '—']
 			]);

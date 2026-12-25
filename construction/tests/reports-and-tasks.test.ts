@@ -6,7 +6,7 @@ import { committed } from '@norbital-ai/fuselage-cli/test';
 import {
 	buildProjectReport,
 	projectReportCatalogRead,
-	projectReportRead,
+	projectReportReads,
 	renderReportLayout,
 	summarizeSiteSustainability
 } from '../src/lib/reports/report-document.js';
@@ -27,6 +27,7 @@ it('validates report template bodies, computes site sustainability KPIs, and esc
 	const site = summarizeSiteSustainability([
 		{
 			id: fixtureId('sustainability_logs', '019f0100-0001-7000-8000-000000000101'),
+			revision: 1,
 			reporting_period: { from: PlainDate.make('2026-05-01'), to: PlainDate.make('2026-05-31') },
 			electricity_kwh: '10000.00',
 			diesel_litres: '1000.00',
@@ -69,271 +70,252 @@ it.effect(
 			const delivery = yield* t.as(t.member(['construction_read', 'construction_delivery']));
 			const qs = yield* t.as(t.member(['construction_read', 'construction_commercial']));
 
-			const createdProject = yield* delivery.act({
-				'projects.create': [
-					{
-						project_name: 'Synthetic Civic Centre',
-						project_number: 'SCC-100',
-						project_role: 'main_contractor',
-						currency: 'SGD',
-						gfa_m2: '1000.00',
-						building_typology: 'non_residential',
-						green_mark_target: 'platinum',
-						sustainability_assessor: 'Assessor A (GMAP-001)',
-						bca_project_ref: 'A2026-9999-0001',
-						submission_gateway: 'construction',
-						qualified_person: 'QP Alpha (PE 1001)',
-						bim_manager: 'BIM Lead Beta',
-						bep_version: 'BEP-Rev-02',
-						conquas_band_target: 'Band 1 (>=95)'
-					}
-				]
-			});
+			const createdProject = yield* delivery.create.projects([
+				{
+					project_name: 'Synthetic Civic Centre',
+					project_number: 'SCC-100',
+					project_role: 'main_contractor',
+					currency: 'SGD',
+					gfa_m2: '1000.00',
+					building_typology: 'non_residential',
+					green_mark_target: 'platinum',
+					sustainability_assessor: 'Assessor A (GMAP-001)',
+					bca_project_ref: 'A2026-9999-0001',
+					submission_gateway: 'construction',
+					qualified_person: 'QP Alpha (PE 1001)',
+					bim_manager: 'BIM Lead Beta',
+					bep_version: 'BEP-Rev-02',
+					conquas_band_target: 'Band 1 (>=95)'
+				}
+			]);
 			const project = committed(createdProject).of('projects');
 
 			// 1. Polymorphic BIM & Ad-hoc tasks auto-allocate sequential task_code when omitted, preserving explicit codes
-			const createdTasks = yield* delivery.act({
-				'tasks.create': [
-					{
-						project_id: project.id,
-						title: 'Pour L1 slab',
-						kind: 'bim',
-						bim_express_ids: [101, 102]
-					},
-					{
-						project_id: project.id,
-						title: 'Mobilize mobile crane',
-						kind: 'adhoc'
-					},
-					{
-						project_id: project.id,
-						task_code: 'P6-400',
-						title: 'External Primavera milestone',
-						kind: 'adhoc',
-						is_milestone: true
-					}
-				]
-			});
-			if (createdTasks.kind !== 'committed') throw new Error('Task create failed');
-			const taskRows = (yield* delivery.query({
-				tasks: {
-					where: { project_id: { eq: project.id } },
-					fields: ['task_code', 'kind', 'bim_express_ids'],
-					order_by: { task_code: 'asc' },
-					limit: 10
+			const createdTasks = yield* delivery.create.tasks([
+				{
+					project_id: project.id,
+					title: 'Pour L1 slab',
+					kind: 'bim',
+					bim_express_ids: [101, 102]
+				},
+				{
+					project_id: project.id,
+					title: 'Mobilize mobile crane',
+					kind: 'adhoc'
+				},
+				{
+					project_id: project.id,
+					task_code: 'P6-400',
+					title: 'External Primavera milestone',
+					kind: 'adhoc',
+					is_milestone: true
 				}
-			})).tasks.rows;
+			]);
+			if (createdTasks.kind !== 'committed') throw new Error('Task create failed');
+			const taskRows = (yield* delivery.query.tasks({
+				name: 'row',
+				where: { project_id: { eq: project.id } },
+				order_by: { task_code: 'asc' },
+				limit: 10
+			})).rows;
 			expect(taskRows.map((r) => r.task_code)).toEqual(['P6-400', 'T-001', 'T-002']);
 
 			// 2. Item matrix carbon provenance + adhoc cost for embodied carbon
-			const createdItem = yield* qs.act({
-				'item_matrix.create': [
-					{
-						code: 'STR-CONC-TEST',
-						name: 'Low-Carbon Structural Concrete',
-						category: 'additional_cost',
-						discipline: 'structural',
-						unit: 'm3',
-						quantity_basis: 'volume',
-						currency: 'SGD',
-						unit_rate: '220.00',
-						carbon_factor: '250.000',
-						carbon_stage: 'a1_a3',
-						epd_reference: 'ISO-21930-EPD-TEST-01',
-						recycled_content_pct: '30.0'
-					}
-				]
-			});
+			const createdItem = yield* qs.create.item_matrix([
+				{
+					code: 'STR-CONC-TEST',
+					name: 'Low-Carbon Structural Concrete',
+					category: 'additional_cost',
+					discipline: 'structural',
+					unit: 'm3',
+					quantity_basis: 'volume',
+					currency: 'SGD',
+					unit_rate: '220.00',
+					carbon_factor: '250.000',
+					carbon_stage: 'a1_a3',
+					epd_reference: 'ISO-21930-EPD-TEST-01',
+					recycled_content_pct: '30.0'
+				}
+			]);
 			const itemId = committed(createdItem).of('item_matrix').id;
 
-			const createdAdhoc = yield* qs.act({
-				'adhoc_costs.create': [
-					{
-						project_id: project.id,
-						catalog_item_id: itemId,
-						title: 'Concrete batch A',
-						qty: '2000',
-						currency: 'SGD',
-						unit_rate: '220.00'
-					}
-				]
-			});
+			const createdAdhoc = yield* qs.create.adhoc_costs([
+				{
+					project_id: project.id,
+					catalog_item_id: itemId,
+					title: 'Concrete batch A',
+					qty: '2000',
+					currency: 'SGD',
+					unit_rate: '220.00'
+				}
+			]);
 			if (createdAdhoc.kind !== 'committed') throw new Error('Adhoc cost create failed');
 
 			// 3. Sustainability logs reject negatives and accept valid site metrics
-			const badLog = yield* delivery
-				.act({
-					'sustainability_logs.create': [
-						{
-							project_id: project.id,
-							reporting_period: {
-								from: PlainDate.make('2026-05-01'),
-								to: PlainDate.make('2026-05-31')
-							},
-							electricity_kwh: '-10.00'
-						}
-					]
-				})
-				.pipe(Effect.flip);
-			expect(badLog._tag).toBe('ActRefused');
-
-			const viewerLogDenied = yield* viewer
-				.act({
-					'sustainability_logs.create': [
-						{
-							project_id: project.id,
-							reporting_period: {
-								from: PlainDate.make('2026-05-01'),
-								to: PlainDate.make('2026-05-31')
-							},
-							electricity_kwh: '100.00'
-						}
-					]
-				})
-				.pipe(Effect.flip);
-			expect(viewerLogDenied._tag).toBe('ActRefused');
-
-			const createdLog = yield* delivery.act({
-				'sustainability_logs.create': [
+			const badLog = yield* delivery.create
+				.sustainability_logs([
 					{
 						project_id: project.id,
 						reporting_period: {
 							from: PlainDate.make('2026-05-01'),
 							to: PlainDate.make('2026-05-31')
 						},
-						electricity_kwh: '20000.00',
-						diesel_litres: '1500.00',
-						transport_tco2e: '4.500',
-						water_m3: '300.00',
-						newater_m3: '120.00',
-						waste_generated_t: '50.00',
-						waste_diverted_t: '42.50',
-						waste_hazardous_t: '0.25'
+						electricity_kwh: '-10.00'
 					}
-				]
-			});
+				])
+				.pipe(Effect.flip);
+			expect(badLog._tag).toBe('ActRefused');
+
+			const viewerLogDenied = yield* viewer.create
+				.sustainability_logs([
+					{
+						project_id: project.id,
+						reporting_period: {
+							from: PlainDate.make('2026-05-01'),
+							to: PlainDate.make('2026-05-31')
+						},
+						electricity_kwh: '100.00'
+					}
+				])
+				.pipe(Effect.flip);
+			expect(viewerLogDenied._tag).toBe('ActRefused');
+
+			const createdLog = yield* delivery.create.sustainability_logs([
+				{
+					project_id: project.id,
+					reporting_period: {
+						from: PlainDate.make('2026-05-01'),
+						to: PlainDate.make('2026-05-31')
+					},
+					electricity_kwh: '20000.00',
+					diesel_litres: '1500.00',
+					transport_tco2e: '4.500',
+					water_m3: '300.00',
+					newater_m3: '120.00',
+					waste_generated_t: '50.00',
+					waste_diverted_t: '42.50',
+					waste_hazardous_t: '0.25'
+				}
+			]);
 			if (createdLog.kind !== 'committed') throw new Error('Sustainability log create failed');
 
 			// 4. BIM compliance scorecard
-			const updatedBim = yield* delivery.act({
-				'projects.update': [
-					{
-						target: project,
-						set: {
-							bim_compliance: {
-								checked_at: '2026-06-15T05:00:00.000Z',
-								total_rules: 2,
-								pass_count: 1,
-								warn_count: 0,
-								fail_count: 1,
-								score_pct: 50,
-								findings: [
-									{
-										rule_code: 'CX-STOREY-02',
-										rule_name: 'Spatial containment',
-										authority: 'corenet_x',
-										severity: 'error',
-										status: 'pass',
-										actual: '0%',
-										expected: '<= 1%',
-										affected_count: 0
-									},
-									{
-										rule_code: 'BCA-ACC-DOOR-W',
-										rule_name: 'Accessible door width',
-										authority: 'bca',
-										severity: 'error',
-										status: 'fail',
-										actual: '780 mm',
-										expected: '>= 850 mm',
-										affected_count: 2,
-										clause_ref: 'BCA Cl. 4.4.2'
-									}
-								]
-							}
+			const updatedBim = yield* delivery.update.projects([
+				{
+					target: project,
+					set: {
+						bim_compliance: {
+							checked_at: '2026-06-15T05:00:00.000Z',
+							total_rules: 2,
+							pass_count: 1,
+							warn_count: 0,
+							fail_count: 1,
+							score_pct: 50,
+							findings: [
+								{
+									rule_code: 'CX-STOREY-02',
+									rule_name: 'Spatial containment',
+									authority: 'corenet_x',
+									severity: 'error',
+									status: 'pass',
+									actual: '0%',
+									expected: '<= 1%',
+									affected_count: 0
+								},
+								{
+									rule_code: 'BCA-ACC-DOOR-W',
+									rule_name: 'Accessible door width',
+									authority: 'bca',
+									severity: 'error',
+									status: 'fail',
+									actual: '780 mm',
+									expected: '>= 850 mm',
+									affected_count: 2,
+									clause_ref: 'BCA Cl. 4.4.2'
+								}
+							]
 						}
 					}
-				]
-			});
+				}
+			]);
 			if (updatedBim.kind !== 'committed') throw new Error('Project compliance update failed');
 
 			// 5. Report templates validation, auto-versioning, publish stamp & immutable lock
-			const invalidTemplate = yield* qs
-				.act({
-					'report_templates.create': [
-						{
-							kind: 'sustainability_report',
-							locale: 'en',
-							title: 'Broken template',
-							body: 'No placeholder here'
-						}
-					]
-				})
-				.pipe(Effect.flip);
-			expect(invalidTemplate._tag).toBe('ActRefused');
-
-			const createdTemplates = yield* qs.act({
-				'report_templates.create': [
+			const invalidTemplate = yield* qs.create
+				.report_templates([
 					{
 						kind: 'sustainability_report',
 						locale: 'en',
-						title: 'WLC Sustainability Report',
-						body: '{report}\nSigned for {reference}.'
-					},
-					{
-						kind: 'compliance_report',
-						locale: 'zh',
-						title: '合规报告',
-						body: '{report}\n申报编号 {reference}'
+						title: 'Broken template',
+						body: 'No placeholder here'
 					}
-				]
-			});
+				])
+				.pipe(Effect.flip);
+			expect(invalidTemplate._tag).toBe('ActRefused');
+
+			const createdTemplates = yield* qs.create.report_templates([
+				{
+					kind: 'sustainability_report',
+					locale: 'en',
+					title: 'WLC Sustainability Report',
+					body: '{report}\nSigned for {reference}.'
+				},
+				{
+					kind: 'compliance_report',
+					locale: 'zh',
+					title: '合规报告',
+					body: '{report}\n申报编号 {reference}'
+				}
+			]);
 			if (createdTemplates.kind !== 'committed') throw new Error('Template create failed');
 			const susTpl = recordOf(createdTemplates.records, 'report_templates', 0);
 			const cmpTpl = recordOf(createdTemplates.records, 'report_templates', 1);
 
-			const published = yield* qs.act({
-				'report_templates.update': [
-					{ target: susTpl, set: { status: 'published' } },
-					{ target: cmpTpl, set: { status: 'published' } }
-				]
-			});
+			const published = yield* qs.update.report_templates([
+				{ target: susTpl, set: { status: 'published' } },
+				{ target: cmpTpl, set: { status: 'published' } }
+			]);
 			const publishedSus = committed(published).of('report_templates');
 
 			// Published template is locked against edits
-			const editPublishedDenied = yield* qs
-				.act({
-					'report_templates.update': [{ target: publishedSus, set: { title: 'Tampered' } }]
-				})
+			const editPublishedDenied = yield* qs.update
+				.report_templates([{ target: publishedSus, set: { title: 'Tampered' } }])
 				.pipe(Effect.flip);
 			expect(editPublishedDenied._tag).toBe('ActRefused');
 
 			// Creating a revision auto-increments version
-			const revised = yield* qs.act({
-				'report_templates.create': [
-					{
-						kind: 'sustainability_report',
-						locale: 'en',
-						title: 'WLC Sustainability Report Rev 2',
-						body: '{report}'
-					}
-				]
-			});
-			if (revised.kind !== 'committed') throw new Error('Template revise failed');
-			const tplRows = (yield* qs.query({
-				report_templates: {
-					where: { kind: { eq: 'sustainability_report' }, locale: { eq: 'en' } },
-					fields: ['version', 'status', 'published_at'],
-					order_by: { version: 'asc' },
-					limit: 10
+			const revised = yield* qs.create.report_templates([
+				{
+					kind: 'sustainability_report',
+					locale: 'en',
+					title: 'WLC Sustainability Report Rev 2',
+					body: '{report}'
 				}
-			})).report_templates.rows;
+			]);
+			if (revised.kind !== 'committed') throw new Error('Template revise failed');
+			const tplRows = (yield* qs.query.report_templates({
+				name: 'default',
+				where: { kind: { eq: 'sustainability_report' }, locale: { eq: 'en' } },
+				order_by: { version: 'asc' },
+				limit: 10
+			})).rows;
 			expect(tplRows.map((r) => r.version)).toEqual(['1', '2']);
 			expect(tplRows[0]?.published_at).toBeTruthy();
 
 			// 6. Build Sustainability (EN) & Compliance (ZH) reports from live workspace answer
-			const answer = yield* viewer.query(projectReportRead(project.id));
-			const catalog = yield* viewer.query(projectReportCatalogRead(answer));
+			const reads = projectReportReads(project.id);
+			const answer = yield* Effect.all(
+				{
+					projects: viewer.query.projects(reads.projects),
+					cost_estimates: viewer.query.cost_estimates(reads.cost_estimates),
+					adhoc_costs: viewer.query.adhoc_costs(reads.adhoc_costs),
+					sustainability_logs: viewer.query.sustainability_logs(reads.sustainability_logs),
+					sop_rules: viewer.query.sop_rules(reads.sop_rules),
+					report_templates: viewer.query.report_templates(reads.report_templates)
+				},
+				{ concurrency: 'unbounded' }
+			);
+			const catalog = yield* viewer.query.item_matrix(projectReportCatalogRead(answer));
 			const susDoc = yield* buildProjectReport(
 				answer,
 				catalog,

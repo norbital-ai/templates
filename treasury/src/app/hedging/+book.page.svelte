@@ -20,7 +20,7 @@
 	import { AppShell, Cover } from '@norbital-ai/ui/layout';
 	import { addDays } from '../../lib/calculations.js';
 	import {
-		FX_DEAL_READ,
+		OPEN_DEALS,
 		dealView,
 		fxRates,
 		gainUsd,
@@ -33,27 +33,29 @@
 	const day = ctx.clock('day');
 	let fixings = $state<'todo' | 'next' | 'all'>('todo');
 
-	const read = ctx.query(FX_DEAL_READ);
+	const read = ctx.query.fx_deal({ name: 'position', ...OPEN_DEALS });
 	// the deals' currencies as one key: the rates are read again only when the set changes
 	const currencies = $derived(
 		[
 			...new Set(
-				(read.current?.fx_deal.rows ?? []).flatMap((d) => [d.pair.slice(0, 3), d.pair.slice(3, 6)])
+				(read.current?.rows ?? []).flatMap((d) => [d.pair.slice(0, 3), d.pair.slice(3, 6)])
 			)
 		]
 			.sort()
 			.join(' ')
 	);
 	const rated = $derived(
-		currencies === '' ? null : ctx.query({ fx_rate: fxRates(currencies.split(' ')) })
+		currencies === ''
+			? null
+			: ctx.query.fx_rate({ name: 'rates', ...fxRates(currencies.split(' ')) })
 	);
 	const failed = $derived(read.error ?? rated?.error);
 	const loading = $derived(
 		read.current === undefined || (rated !== null && rated.current === undefined)
 	);
 	const allFixings = $derived.by(() => {
-		const rates = rated?.current?.fx_rate.rows ?? [];
-		return (read.current?.fx_deal.rows ?? [])
+		const rates = rated?.current?.rows ?? [];
+		return (read.current?.rows ?? [])
 			.flatMap((d) => {
 				const v = dealView(d, rates, day.today);
 				const currency = d.notional_currency ?? d.pair.slice(0, 3);
@@ -237,7 +239,7 @@
 		<EmptyState title={t('app.dashboard.error')} hint={String(failed)} />
 	{:else if loading}
 		<div aria-busy="true"><TableSkeleton /></div>
-	{:else if read.current?.fx_deal.next != null}
+	{:else if read.current?.next != null}
 		<EmptyState title={t('app.dashboard.error')} hint={t('reports.incomplete')} />
 	{:else}
 		<Cover size="fill" gap="sm" top={fixingFilter}>

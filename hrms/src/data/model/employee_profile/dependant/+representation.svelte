@@ -40,8 +40,7 @@
 			label={ctx.t('person.delete_dependant')}
 			title={ctx.t('person.delete_dependant_title')}
 			body={ctx.t('person.delete_dependant_body')}
-			act={() =>
-				ctx.act({ 'dependant.delete': [{ target: { id: record.id, revision: record.revision } }] })}
+			act={() => ctx.delete.dependant([{ target: { id: record.id, revision: record.revision } }])}
 		/>{/if}{/snippet}
 
 <RecordShell

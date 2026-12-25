@@ -10,16 +10,7 @@ import { PayslipBreakdown } from '../../src/data/model/payroll_run/service/paysl
 import { idOf, objectValue } from '../../src/lib/reads.ts';
 import { books } from '../books.ts';
 import { carriedFor, ownLines, pay, run } from '../pay_kit.ts';
-import {
-	ENTITY,
-	leaveCreate,
-	pack,
-	storedQuery,
-	uuid,
-	packTerms,
-	Company,
-	type Stage
-} from '../kit.ts';
+import { ENTITY, leaveCreate, pack, uuid, packTerms, Company, type Stage } from '../kit.ts';
 
 const EMPLOYMENT = idOf('employment', uuid(6));
 const NOW = '2026-06-20T02:00:00.000Z';
@@ -42,22 +33,20 @@ const whole = (date: string) => [
 const entry = (t: Stage, days: ReturnType<typeof whole>) =>
 	t.as(t.admin).pipe(
 		Effect.andThen((caller) =>
-			caller.act({
-				'leave_catalog_entry.create': [
-					leaveCreate({
-						employment_id: EMPLOYMENT,
-						catalog_code: 'NPL',
-						days
-					})
-				]
-			})
+			caller.create.leave_catalog_entry([
+				leaveCreate({
+					employment_id: EMPLOYMENT,
+					catalog_code: 'NPL',
+					days
+				})
+			])
 		)
 	);
 /** A period's BASIC, SUA and NPL lines, signed. */
 const paid = (t: Stage, period: string) =>
-	storedQuery(t, { payslip: { limit: 12, payroll_run_id: { fields: ['period'] } } }).pipe(
+	t.stored_query.payslip({ name: 'facts', limit: 12 }).pipe(
 		Effect.map((got) => {
-			const lines = got.payslip.rows
+			const lines = got.rows
 				.filter((slip) => slip.payroll_run_id?.period === period)
 				.flatMap((slip) => Schema.decodeUnknownSync(PayslipBreakdown)(slip.breakdown).lines);
 			return Object.fromEntries(
@@ -177,15 +166,13 @@ describe('a no-pay day', () => {
 			};
 			const raised = (t: Stage) =>
 				Effect.flatMap(t.as(t.admin), (caller) =>
-					caller.act({
-						'contract_terms.create': [
-							{
-								employment_id: EMPLOYMENT,
-								effective_from: PlainDate.make('2026-07-01'),
-								rate: { amount: SALARY + 480, unit: 'MONTHLY' }
-							}
-						]
-					})
+					caller.create.contract_terms([
+						{
+							employment_id: EMPLOYMENT,
+							effective_from: PlainDate.make('2026-07-01'),
+							rate: { amount: SALARY + 480, unit: 'MONTHLY' }
+						}
+					])
 				);
 			const now = '2026-07-20T02:00:00.000Z';
 			const DAYS = ['2026-06-29', '2026-07-10'];

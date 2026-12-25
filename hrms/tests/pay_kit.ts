@@ -5,7 +5,7 @@ import { Instant, PlainDate, type Id } from '@norbital-ai/fuselage';
 import { Effect, Schema } from 'effect';
 import { PayslipBreakdown } from '../src/data/model/payroll_run/service/payslip_breakdown.ts';
 import { idOf } from '../src/lib/reads.ts';
-import { ENTITY, WORK, current, pack, packTerms, storedQuery, uuid, type Stage } from './kit.ts';
+import { ENTITY, WORK, current, pack, packTerms, uuid, type Stage } from './kit.ts';
 
 export const dates = (month: string) => {
 	const last = new Date(
@@ -36,46 +36,40 @@ export const run = (t: Stage, period: string, group?: string, entity: string = E
 		// a run is closed once its cycle has begun: a test that runs a month ahead is taken to its first day
 		const begins = `${period.slice(0, 7)}-01T02:00:00.000Z`;
 		if (t.clock.now() < begins) t.clock.set(begins);
-		const { records } = yield* (yield* t.as(t.admin)).act({
-			'payroll_run.create': [
-				{
-					entity_id: idOf('entity', entity),
-					period,
-					kind: 'ON_CYCLE',
-					...(group === undefined ? {} : { pay_group_id: idOf('pay_group', group) })
-				}
-			]
-		});
+		const { records } = yield* (yield* t.as(t.admin)).create.payroll_run([
+			{
+				entity_id: idOf('entity', entity),
+				period,
+				kind: 'ON_CYCLE',
+				...(group === undefined ? {} : { pay_group_id: idOf('pay_group', group) })
+			}
+		]);
 		yield* settled(t);
 		const [made] = records;
 		assert.ok(made !== undefined, `the ${period} run`);
-		return yield* current(t, 'payroll_run', idOf('payroll_run', made.id));
+		return yield* current(t.stored_query.payroll_run, idOf('payroll_run', made.id));
 	});
 /** Where a run stands. */
 export const stateOf = (t: Stage, { id }: { readonly id: Id<'payroll_run'> }) =>
-	storedQuery(t, {
-		payroll_run: { where: { id: { eq: id } }, fields: ['state'], limit: 1 }
-	}).pipe(Effect.map(({ payroll_run }) => payroll_run.rows[0]?.state));
+	t.stored_query
+		.payroll_run({ name: 'row', where: { id: { eq: id } }, limit: 1 })
+		.pipe(Effect.map((payroll_run) => payroll_run.rows[0]?.state));
 /** A draft closed, once whatever changed since is in it. */
 export const closed = (t: Stage, draft: { readonly id: Id<'payroll_run'> }) =>
 	Effect.gen(function* () {
 		yield* settled(t);
-		yield* (yield* t.as(t.admin)).act({
-			'payroll_run.update': [
-				{ target: yield* current(t, 'payroll_run', draft.id), set: { state: 'CLOSED' } }
-			]
-		});
+		yield* (yield* t.as(t.admin)).update.payroll_run([
+			{ target: yield* current(t.stored_query.payroll_run, draft.id), set: { state: 'CLOSED' } }
+		]);
 		yield* settled(t);
 	});
 /** A closed run taken back, worked out again. */
 export const reopened = (t: Stage, ran: { readonly id: Id<'payroll_run'> }) =>
 	Effect.gen(function* () {
 		yield* settled(t);
-		yield* (yield* t.as(t.admin)).act({
-			'payroll_run.update': [
-				{ target: yield* current(t, 'payroll_run', ran.id), set: { state: 'PREPARING' } }
-			]
-		});
+		yield* (yield* t.as(t.admin)).update.payroll_run([
+			{ target: yield* current(t.stored_query.payroll_run, ran.id), set: { state: 'PREPARING' } }
+		]);
 		yield* settled(t);
 	});
 /** An on-cycle run for a period, closed. */
@@ -88,8 +82,10 @@ export const pay = (t: Stage, period: string, group?: string, entity: string = E
 /** The one payslip of a period (the first person's, or the named one's). */
 export const slip = (t: Stage, period: string, employee?: string) =>
 	Effect.gen(function* () {
-		const { payslip } = yield* storedQuery(t, {
-			payslip: { where: { payroll_run_id: { is: { period: { eq: period } } } }, limit: 100 }
+		const payslip = yield* t.stored_query.payslip({
+			name: 'facts',
+			where: { payroll_run_id: { is: { period: { eq: period } } } },
+			limit: 100
 		});
 		const row = payslip.rows.find((one) => employee === undefined || one.employee_id === employee);
 		assert.ok(row !== undefined, `the ${period} payslip`);
@@ -101,28 +97,26 @@ export const slip = (t: Stage, period: string, employee?: string) =>
 /** A run deleted. */
 export const dropped = (t: Stage, ran: { readonly id: Id<'payroll_run'> }) =>
 	Effect.gen(function* () {
-		yield* (yield* t.as(t.admin)).act({
-			'payroll_run.delete': [{ target: yield* current(t, 'payroll_run', ran.id) }]
-		});
+		yield* (yield* t.as(t.admin)).delete.payroll_run([
+			{ target: yield* current(t.stored_query.payroll_run, ran.id) }
+		]);
 		yield* settled(t);
 	});
 /** An off-cycle run that puts these people's closed months right: a draft, worked out. */
 export const corrected = (t: Stage, period: string, ...people: readonly string[]) =>
 	Effect.gen(function* () {
-		const { records } = yield* (yield* t.as(t.admin)).act({
-			'payroll_run.create': [
-				{
-					entity_id: ENTITY,
-					period,
-					kind: 'OFF_CYCLE',
-					people: people.map((person) => idOf('employee_profile', person))
-				}
-			]
-		});
+		const { records } = yield* (yield* t.as(t.admin)).create.payroll_run([
+			{
+				entity_id: ENTITY,
+				period,
+				kind: 'OFF_CYCLE',
+				people: people.map((person) => idOf('employee_profile', person))
+			}
+		]);
 		yield* settled(t);
 		const [made] = records;
 		assert.ok(made !== undefined, `the off-cycle run in ${period}`);
-		return yield* current(t, 'payroll_run', idOf('payroll_run', made.id));
+		return yield* current(t.stored_query.payroll_run, idOf('payroll_run', made.id));
 	});
 export const signed = (line: { readonly direction: string; readonly amount: number }) =>
 	line.direction === 'DEDUCT' ? -line.amount : line.amount;
@@ -257,49 +251,49 @@ export const rosteredNeutral = (months: readonly string[], overtime?: string, ra
 /** Two hours of overtime keyed on a roster day that had none. */
 export const overtimeKeyed = (t: Stage, date: string) =>
 	Effect.gen(function* () {
-		const { roster_entry } = yield* storedQuery(t, {
-			roster_entry: { where: { work_date: { eq: PlainDate.unsafe(date) } }, limit: 1 }
+		const roster_entry = yield* t.stored_query.roster_entry({
+			name: 'row',
+			where: { work_date: { eq: PlainDate.unsafe(date) } },
+			limit: 1
 		});
 		const [day] = roster_entry.rows;
 		assert.ok(day !== undefined);
-		yield* (yield* t.as(t.admin)).act({
-			'roster_entry.update': [
-				{
-					target: day,
-					set: {
-						actual_worked_intervals: [
-							{
-								start: Instant.unsafe(`${date}T00:00:00.000Z`),
-								end: Instant.unsafe(`${date}T10:00:00.000Z`)
-							}
-						],
-						planned_overtime_intervals: [
-							{
-								start: Instant.unsafe(`${date}T08:00:00.000Z`),
-								end: Instant.unsafe(`${date}T10:00:00.000Z`)
-							}
-						]
-					}
+		yield* (yield* t.as(t.admin)).update.roster_entry([
+			{
+				target: day,
+				set: {
+					actual_worked_intervals: [
+						{
+							start: Instant.unsafe(`${date}T00:00:00.000Z`),
+							end: Instant.unsafe(`${date}T10:00:00.000Z`)
+						}
+					],
+					planned_overtime_intervals: [
+						{
+							start: Instant.unsafe(`${date}T08:00:00.000Z`),
+							end: Instant.unsafe(`${date}T10:00:00.000Z`)
+						}
+					]
 				}
-			]
-		});
+			}
+		]);
 	});
 /** A medical claim HR keys for the person; answers its id. */
 export const claimed = (t: Stage, quantity: number, on: string) =>
 	Effect.gen(function* () {
-		yield* (yield* t.as(t.admin)).act({
-			'claim_catalog_entry.create': [
-				{
-					employment_id: EMPLOYMENT,
-					catalog_code: 'MEDICAL_CLAIM',
-					quantity: String(quantity),
-					incurred_on: PlainDate.unsafe(on)
-				}
-			]
-		});
+		yield* (yield* t.as(t.admin)).create.claim_catalog_entry([
+			{
+				employment_id: EMPLOYMENT,
+				catalog_code: 'MEDICAL_CLAIM',
+				quantity: String(quantity),
+				incurred_on: PlainDate.unsafe(on)
+			}
+		]);
 		yield* settled(t);
-		const { claim_catalog_entry } = yield* storedQuery(t, {
-			claim_catalog_entry: { where: { incurred_on: { eq: PlainDate.unsafe(on) } }, limit: 10 }
+		const claim_catalog_entry = yield* t.stored_query.claim_catalog_entry({
+			name: 'row',
+			where: { incurred_on: { eq: PlainDate.unsafe(on) } },
+			limit: 10
 		});
 		const [made] = claim_catalog_entry.rows;
 		assert.ok(made !== undefined);

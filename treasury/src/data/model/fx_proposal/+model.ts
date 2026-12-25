@@ -30,14 +30,16 @@ export default model('fx_proposal', {
 		read_note: { kind: 'text', optional: true },
 		printed: PRINTED
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			bank: { fields: ['code'] },
 			alternatives: {
 				fields: ['pair', 'structure', 'side', 'strike', 'knock_out', 'target', 'status', 'notes']
 			}
-		}
+		},
+		row: { fields: 'all' },
+		attention: { fields: ['title', 'read_status', 'read_note'] }
 	},
 	create: {
 		fields: ['title', 'bank', 'text', 'file'],

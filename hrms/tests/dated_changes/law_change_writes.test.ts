@@ -12,7 +12,7 @@ import { lawOn } from '../../src/data/model/jurisdiction/service/law.ts';
 import type { JsonObject } from '../../src/lib/contracts.ts';
 import { isJsonObject } from '../../src/lib/foundation.ts';
 import { claimed } from '../pay_kit.ts';
-import { ENTITY, lawAt, pack, storedQuery, storedReader, workspace, packTerms } from '../kit.ts';
+import { ENTITY, lawAt, pack, workspace, packTerms, storedReader } from '../kit.ts';
 
 const CODE = 'ZZ';
 const NOW = '2026-08-20T02:00:00.000Z';
@@ -30,15 +30,15 @@ const claim = (fields: JsonObject | null): JsonObject => ({ claim_catalog: { [CL
 
 /** The law's changes as stored, oldest first. */
 const changes = (t: Kit) =>
-	storedQuery(t, {
-		jurisdiction_change: { where: { jurisdiction_code: { eq: CODE } }, limit: 100 }
-	}).pipe(
-		Effect.map(({ jurisdiction_change }) =>
-			jurisdiction_change.rows.toSorted((left, right) =>
-				left.effective_from.localeCompare(right.effective_from)
+	t.stored_query
+		.jurisdiction_change({ name: 'row', where: { jurisdiction_code: { eq: CODE } }, limit: 100 })
+		.pipe(
+			Effect.map((jurisdiction_change) =>
+				jurisdiction_change.rows.toSorted((left, right) =>
+					left.effective_from.localeCompare(right.effective_from)
+				)
 			)
-		)
-	);
+		);
 /** What tells one stored chain from another: each change, its date and how often it was written. */
 const written = (t: Kit) =>
 	changes(t).pipe(
@@ -54,11 +54,9 @@ const changeOn = (t: Kit, on: string) =>
 	);
 const create = (t: Kit, on: string, law: JsonObject) =>
 	Effect.flatMap(t.as(t.admin), (admin) =>
-		admin.act({
-			'jurisdiction_change.create': [
-				{ jurisdiction_code: CODE, effective_from: PlainDate.unsafe(on), law }
-			]
-		})
+		admin.create.jurisdiction_change([
+			{ jurisdiction_code: CODE, effective_from: PlainDate.unsafe(on), law }
+		])
 	);
 const update = (
 	t: Kit,
@@ -67,24 +65,22 @@ const update = (
 ) =>
 	Effect.all([t.as(t.admin), changeOn(t, on)]).pipe(
 		Effect.flatMap(([admin, target]) =>
-			admin.act({
-				'jurisdiction_change.update': [
-					{
-						target,
-						set: {
-							...(set.law === undefined ? {} : { law: set.law }),
-							...(set.effective_from === undefined
-								? {}
-								: { effective_from: PlainDate.unsafe(set.effective_from) })
-						}
+			admin.update.jurisdiction_change([
+				{
+					target,
+					set: {
+						...(set.law === undefined ? {} : { law: set.law }),
+						...(set.effective_from === undefined
+							? {}
+							: { effective_from: PlainDate.unsafe(set.effective_from) })
 					}
-				]
-			})
+				}
+			])
 		)
 	);
 const remove = (t: Kit, on: string) =>
 	Effect.all([t.as(t.admin), changeOn(t, on)]).pipe(
-		Effect.flatMap(([admin, target]) => admin.act({ 'jurisdiction_change.delete': [{ target }] }))
+		Effect.flatMap(([admin, target]) => admin.delete.jurisdiction_change([{ target }]))
 	);
 /** Why a write was refused. */
 const refused = <A, E>(write: Effect.Effect<A, E>) => Effect.flip(write).pipe(Effect.map(String));

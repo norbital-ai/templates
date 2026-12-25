@@ -151,7 +151,7 @@ export default model('deliveries', {
 			]
 		}
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			route_id: {
@@ -159,6 +159,21 @@ export default model('deliveries', {
 				vehicle_id: { fields: ['registration_no'] },
 				driver_id: { fields: ['full_name'] }
 			}
+		},
+		row: { fields: 'all' },
+		/** The message each was filed from. */
+		filed: { fields: ['source_message_id'] },
+		/** A stop as the board and the route planner place it: where it is, in which route and how far along. */
+		stop: {
+			fields: [
+				'route_id',
+				'stop_sequence',
+				'consignee_name',
+				'status',
+				'pod_verification_status',
+				'location'
+			],
+			route_id: { fields: ['status'] }
 		},
 		/** What its consignee may know, which `track_delivery` answers a token with: never a position, phone or driver. */
 		tracking: {
@@ -195,14 +210,12 @@ export default model('deliveries', {
 			const existingHashes = new Set(
 				hashes.length === 0
 					? []
-					: (yield* ctx.query({
-							deliveries: {
-								where: { pod_photo_sha256: { in: hashes } },
-								fields: ['pod_photo_sha256'],
-								limit: hashes.length + 5,
-								as_of: 'act'
-							}
-						})).deliveries.rows
+					: (yield* ctx.query.deliveries({
+							name: 'row',
+							where: { pod_photo_sha256: { in: hashes } },
+							limit: hashes.length + 5,
+							as_of: 'write'
+						})).rows
 							.map((r) => r.pod_photo_sha256)
 							.filter((h): h is string => h != null)
 			);
@@ -261,26 +274,22 @@ export default model('deliveries', {
 			];
 			const routesRes =
 				routeIds.length > 0
-					? (yield* ctx.query({
-							routes: {
-								where: { id: { in: routeIds } },
-								fields: ['vehicle_id'],
-								limit: routeIds.length + 5,
-								as_of: 'act'
-							}
-						})).routes.rows
+					? (yield* ctx.query.routes({
+							name: 'row',
+							where: { id: { in: routeIds } },
+							limit: routeIds.length + 5,
+							as_of: 'write'
+						})).rows
 					: [];
 			const routeVehicleIds = [...new Set(routesRes.map((r) => r.vehicle_id))];
 			const vehiclesRes =
 				routeVehicleIds.length > 0
-					? (yield* ctx.query({
-							vehicles: {
-								where: { id: { in: routeVehicleIds } },
-								fields: ['last_location'],
-								limit: routeVehicleIds.length + 5,
-								as_of: 'act'
-							}
-						})).vehicles.rows
+					? (yield* ctx.query.vehicles({
+							name: 'row',
+							where: { id: { in: routeVehicleIds } },
+							limit: routeVehicleIds.length + 5,
+							as_of: 'write'
+						})).rows
 					: [];
 			const locByVehicle = new Map(vehiclesRes.map((v) => [v.id, v.last_location]));
 			const vehicleLocByRoute = new Map(
@@ -296,14 +305,12 @@ export default model('deliveries', {
 			];
 			const hashOwners = new Map<string, Set<string>>();
 			if (hashes.length > 0) {
-				const matched = (yield* ctx.query({
-					deliveries: {
-						where: { pod_photo_sha256: { in: hashes } },
-						fields: ['pod_photo_sha256'],
-						limit: hashes.length * 4 + 5,
-						as_of: 'act'
-					}
-				})).deliveries.rows;
+				const matched = (yield* ctx.query.deliveries({
+					name: 'row',
+					where: { pod_photo_sha256: { in: hashes } },
+					limit: hashes.length * 4 + 5,
+					as_of: 'write'
+				})).rows;
 				for (const m of matched) {
 					if (m.pod_photo_sha256) {
 						const set = hashOwners.get(m.pod_photo_sha256) ?? new Set<string>();
@@ -414,13 +421,11 @@ export default model('deliveries', {
 			];
 			const routesRows =
 				routeIds.length > 0
-					? (yield* ctx.query({
-							routes: {
-								where: { id: { in: routeIds } },
-								fields: ['vehicle_id', 'driver_id'],
-								limit: routeIds.length + 5
-							}
-						})).routes.rows
+					? (yield* ctx.query.routes({
+							name: 'row',
+							where: { id: { in: routeIds } },
+							limit: routeIds.length + 5
+						})).rows
 					: [];
 			const routeById = new Map(routesRows.map((r) => [r.id, r]));
 
@@ -447,7 +452,7 @@ export default model('deliveries', {
 			});
 
 			if (alerts.length > 0) {
-				yield* ctx.act({ 'fleet_alerts.create': alerts });
+				yield* ctx.create.fleet_alerts(alerts);
 			}
 		}
 	},

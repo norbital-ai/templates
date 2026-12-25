@@ -91,14 +91,12 @@ it.layer(TestWorkspace.layer({ root, ports }))('the book', (it) => {
 				currency: 'USD',
 				value_base: '900'
 			} as const;
-			yield* owner.act({ 'holding.create': [gold] });
-			const refused = yield* Effect.flip(viewer.act({ 'holding.create': [gold] }));
+			yield* owner.create.holding([gold]);
+			const refused = yield* Effect.flip(viewer.create.holding([gold]));
 			expect(refused).toBeInstanceOf(ActRefused);
 			expect(
-				yield* viewer.query({
-					holding: { where: { asset_class: { eq: 'metal' } }, fields: ['instrument'] }
-				})
-			).toMatchObject({ holding: { rows: [{ instrument: 'Gold bar' }] } });
+				yield* viewer.query.holding({ name: 'default', where: { asset_class: { eq: 'metal' } } })
+			).toMatchObject({ rows: [{ instrument: 'Gold bar' }] });
 		})
 	);
 
@@ -114,18 +112,18 @@ it.layer(TestWorkspace.layer({ root, ports }))('the book', (it) => {
 				yield* t.as(other);
 				const otherId = yield* Schema.decodeUnknownEffect(id_of('sys_user'))(other.id);
 
-				yield* settled(yield* client.act({ 'report_subscription.create': [{}] }));
+				yield* settled(yield* client.create.report_subscription([{}]));
 				const someoneElse = yield* Effect.flip(
-					client.act({ 'report_subscription.create': [{ user: otherId }] })
+					client.create.report_subscription([{ user: otherId }])
 				);
 				expect(someoneElse).toMatchObject({ _tag: 'ActRefused', key: 'errors.own_subscription' });
-				yield* settled(yield* owner.act({ 'report_subscription.create': [{ user: otherId }] }));
+				yield* settled(yield* owner.create.report_subscription([{ user: otherId }]));
 
-				expect(yield* client.query({ report_subscription: { limit: 10 } })).toMatchObject({
-					report_subscription: { rows: [{ user: holder.id }] }
+				expect(yield* client.query.report_subscription({ name: 'row', limit: 10 })).toMatchObject({
+					rows: [{ user: holder.id }]
 				});
-				expect(yield* owner.query({ report_subscription: { limit: 10 } })).toMatchObject({
-					report_subscription: { rows: [{}, {}] }
+				expect(yield* owner.query.report_subscription({ name: 'row', limit: 10 })).toMatchObject({
+					rows: [{}, {}]
 				});
 
 				const [row] = yield* t.db.rows(
@@ -136,9 +134,9 @@ it.layer(TestWorkspace.layer({ root, ports }))('the book', (it) => {
 					}
 				);
 				if (row === undefined) return yield* Effect.die(new Error('no subscription'));
-				yield* settled(yield* client.act({ 'report_subscription.delete': [{ target: row }] }));
-				expect(yield* client.query({ report_subscription: { limit: 10 } })).toMatchObject({
-					report_subscription: { rows: [] }
+				yield* settled(yield* client.delete.report_subscription([{ target: row }]));
+				expect(yield* client.query.report_subscription({ name: 'row', limit: 10 })).toMatchObject({
+					rows: []
 				});
 			})
 	);
@@ -149,11 +147,9 @@ it.layer(TestWorkspace.layer({ root, ports }))('the book', (it) => {
 			const owner = yield* t.as(t.member(['portfolio_manage']));
 			const admin = yield* t.as(t.admin);
 			const loan = yield* Effect.flip(
-				owner.act({
-					'holding.create': [
-						{ instrument: 'Bridge loan', asset_class: 'loan', currency: 'USD', value_base: '500' }
-					]
-				})
+				owner.create.holding([
+					{ instrument: 'Bridge loan', asset_class: 'loan', currency: 'USD', value_base: '500' }
+				])
 			);
 			expect(loan).toMatchObject({ _tag: 'ActRefused', key: 'errors.loan_is_owed' });
 
@@ -167,11 +163,9 @@ it.layer(TestWorkspace.layer({ root, ports }))('the book', (it) => {
 				cash: '0',
 				liabilities: '0'
 			} as const;
-			expect(yield* Effect.flip(owner.act({ 'report.create': [report] }))).toBeInstanceOf(
-				ActRefused
-			);
-			yield* admin.act({ 'report.create': [report] });
-			const twice = yield* Effect.flip(admin.act({ 'report.create': [report] }));
+			expect(yield* Effect.flip(owner.create.report([report]))).toBeInstanceOf(ActRefused);
+			yield* admin.create.report([report]);
+			const twice = yield* Effect.flip(admin.create.report([report]));
 			expect(twice).toMatchObject({ _tag: 'ActRefused', key: 'errors.report_exists' });
 		})
 	);
@@ -188,32 +182,31 @@ it.layer(TestWorkspace.layer({ root, ports }))('the book', (it) => {
 				expect(portfolioManagePolicy.capabilities?.apps).toEqual(['portfolio', 'configuration']);
 
 				yield* settled(
-					yield* owner.act({
-						'portfolio_settings.create': [
-							{
-								base_currency: 'SGD',
-								report_focus: 'Highlight cash yield and FX hedges'
-							}
-						]
-					})
+					yield* owner.create.portfolio_settings([
+						{
+							base_currency: 'SGD',
+							report_focus: 'Highlight cash yield and FX hedges'
+						}
+					])
 				);
 
-				// Narrow currency output succeeds for portfolio_read (used by Holdings page)
+				// Narrow currency query succeeds for portfolio_read (used by Holdings page)
 				expect(
-					yield* viewer.query({
-						portfolio_settings: { output: 'currency', fields: ['base_currency'], limit: 1 },
-						holding: { fields: ['instrument', 'symbol', 'value_base'], limit: 10 },
-						report: { fields: ['for_date', 'headline'], limit: 5 }
-					})
+					yield* Effect.all(
+						{
+							portfolio_settings: viewer.query.portfolio_settings({ name: 'currency', limit: 1 }),
+							holding: viewer.query.holding({ name: 'default', limit: 10 }),
+							report: viewer.query.report({ name: 'default', limit: 5 })
+						},
+						{ concurrency: 'unbounded' }
+					)
 				).toMatchObject({
 					portfolio_settings: { rows: [{ base_currency: 'SGD' }] }
 				});
 
-				// Default output (benchmarks, report_focus, report_channel) stays refused for portfolio_read
+				// Default query (benchmarks, report_focus, report_channel) stays refused for portfolio_read
 				const denied = yield* Effect.flip(
-					viewer.query({
-						portfolio_settings: { fields: ['base_currency', 'report_focus'], limit: 1 }
-					})
+					viewer.query.portfolio_settings({ name: 'default', limit: 1 })
 				);
 				expect(denied).toBeInstanceOf(ReadFailed);
 			})
@@ -227,79 +220,73 @@ it.layer(TestWorkspace.layer({ root, ports }))('the book', (it) => {
 				const owner = yield* t.as(t.member(['portfolio_manage']));
 
 				// A line in the base currency (SGD, set above), from its unit figures alone
-				const created = yield* owner.act({
-					'holding.create': [
-						{
-							instrument: 'Lion City Bank',
-							symbol: 'LCB.SI',
-							asset_class: 'equity',
-							currency: 'SGD',
-							quantity: '200',
-							avg_cost: '150',
-							unit_price: '185'
-						}
-					]
-				});
+				const created = yield* owner.create.holding([
+					{
+						instrument: 'Lion City Bank',
+						symbol: 'LCB.SI',
+						asset_class: 'equity',
+						currency: 'SGD',
+						quantity: '200',
+						avg_cost: '150',
+						unit_price: '185'
+					}
+				]);
 				expect(created.kind).toBe('committed');
 
 				expect(
-					yield* owner.query({
-						holding: { where: { symbol: { eq: 'LCB.SI' } }, limit: 1 }
+					yield* owner.query.holding({
+						name: 'default',
+						where: { symbol: { eq: 'LCB.SI' } },
+						limit: 1
 					})
 				).toMatchObject({
-					holding: {
-						rows: [
-							{
-								cost_value: decimal(30000),
-								market_value: decimal(37000),
-								value_base: decimal(37000),
-								unrealised_pl: decimal(7000)
-							}
-						]
-					}
+					rows: [
+						{
+							cost_value: decimal(30000),
+							market_value: decimal(37000),
+							value_base: decimal(37000),
+							unrealised_pl: decimal(7000)
+						}
+					]
 				});
 
 				// Foreign HKD equity with statement FX rate
 				yield* settled(
-					yield* owner.act({
-						'holding.create': [
-							{
-								instrument: 'Tencent Holdings',
-								symbol: '0700.HK',
-								asset_class: 'equity',
-								currency: 'HKD',
-								quantity: '100',
-								avg_cost: '300',
-								unit_price: '400',
-								fx_rate: '0.128'
-							}
-						]
-					})
+					yield* owner.create.holding([
+						{
+							instrument: 'Tencent Holdings',
+							symbol: '0700.HK',
+							asset_class: 'equity',
+							currency: 'HKD',
+							quantity: '100',
+							avg_cost: '300',
+							unit_price: '400',
+							fx_rate: '0.128'
+						}
+					])
 				);
 				expect(
-					yield* owner.query({
-						holding: { where: { symbol: { eq: '0700.HK' } }, limit: 1 }
+					yield* owner.query.holding({
+						name: 'default',
+						where: { symbol: { eq: '0700.HK' } },
+						limit: 1
 					})
 				).toMatchObject({
-					holding: {
-						rows: [
-							{
-								cost_value: decimal(30000),
-								market_value: decimal(40000),
-								value_base: decimal(5120),
-								unrealised_pl: decimal(10000)
-							}
-						]
-					}
+					rows: [
+						{
+							cost_value: decimal(30000),
+							market_value: decimal(40000),
+							value_base: decimal(5120),
+							unrealised_pl: decimal(10000)
+						}
+					]
 				});
 
 				// A foreign line's base value is never guessed: it needs the rate, or both values
 				const unrated = yield* Effect.flip(
-					owner.act({
-						'holding.create': [
-							{ instrument: 'Keyence Corp', currency: 'JPY', quantity: '10', unit_price: '60000' }
-						]
-					})
+					owner.create.holding([
+						{ instrument: 'Keyence Corp', currency: 'JPY', quantity: '10', unit_price: '60000' }
+					])
 				);
 				expect(unrated).toMatchObject({ _tag: 'ActRefused', key: 'errors.holding_rate' });
 
@@ -312,75 +299,66 @@ it.layer(TestWorkspace.layer({ root, ports }))('the book', (it) => {
 					}
 				);
 				if (bank === undefined) return yield* Effect.die(new Error('missing line'));
-				yield* settled(
-					yield* owner.act({
-						'holding.update': [{ target: bank, set: { quantity: '250' } }]
-					})
-				);
+				yield* settled(yield* owner.update.holding([{ target: bank, set: { quantity: '250' } }]));
 				expect(
-					yield* owner.query({
-						holding: { where: { symbol: { eq: 'LCB.SI' } }, limit: 1 }
+					yield* owner.query.holding({
+						name: 'default',
+						where: { symbol: { eq: 'LCB.SI' } },
+						limit: 1
 					})
 				).toMatchObject({
-					holding: {
-						rows: [
-							{
-								cost_value: decimal(37500),
-								market_value: decimal(46250),
-								value_base: decimal(46250),
-								unrealised_pl: decimal(8750)
-							}
-						]
-					}
+					rows: [
+						{
+							cost_value: decimal(37500),
+							market_value: decimal(46250),
+							value_base: decimal(46250),
+							unrealised_pl: decimal(8750)
+						}
+					]
 				});
 
 				// Cash and loan creates submitting RecordForm's default market_value: '0' alongside value_base
 				// derive market_value from value_base when in the book's base currency (SGD from settings above).
 				yield* settled(
-					yield* owner.act({
-						'holding.create': [
-							{
-								instrument: 'Operating Cash Account',
-								asset_class: 'cash',
-								currency: 'SGD',
-								market_value: '0',
-								value_base: '25000'
-							},
-							{
-								instrument: 'Margin Loan Facility',
-								asset_class: 'loan',
-								currency: 'SGD',
-								market_value: '0',
-								value_base: '-7500'
-							}
-						]
-					})
+					yield* owner.create.holding([
+						{
+							instrument: 'Operating Cash Account',
+							asset_class: 'cash',
+							currency: 'SGD',
+							market_value: '0',
+							value_base: '25000'
+						},
+						{
+							instrument: 'Margin Loan Facility',
+							asset_class: 'loan',
+							currency: 'SGD',
+							market_value: '0',
+							value_base: '-7500'
+						}
+					])
 				);
 				expect(
-					yield* owner.query({
-						holding: {
-							where: {
-								instrument: { in: ['Operating Cash Account', 'Margin Loan Facility'] }
-							},
-							order_by: { instrument: 'asc' },
-							limit: 2
-						}
+					yield* owner.query.holding({
+						name: 'default',
+						where: {
+							instrument: { in: ['Operating Cash Account', 'Margin Loan Facility'] }
+						},
+						order_by: { instrument: 'asc' },
+						limit: 2
 					})
 				).toMatchObject({
-					holding: {
-						rows: [
-							{
-								instrument: 'Margin Loan Facility',
-								market_value: decimal(-7500),
-								value_base: decimal(-7500)
-							},
-							{
-								instrument: 'Operating Cash Account',
-								market_value: decimal(25000),
-								value_base: decimal(25000)
-							}
-						]
-					}
+					rows: [
+						{
+							instrument: 'Margin Loan Facility',
+							market_value: decimal(-7500),
+							value_base: decimal(-7500)
+						},
+						{
+							instrument: 'Operating Cash Account',
+							market_value: decimal(25000),
+							value_base: decimal(25000)
+						}
+					]
 				});
 			})
 	);
@@ -474,39 +452,39 @@ it.layer(TestWorkspace.layer({ root, ports }))('the book', (it) => {
 				});
 
 				expect(
-					yield* owner.query({
-						holding: { where: { symbol: { eq: 'MSFT' } }, limit: 1 }
+					yield* owner.query.holding({
+						name: 'default',
+						where: { symbol: { eq: 'MSFT' } },
+						limit: 1
 					})
 				).toMatchObject({
-					holding: {
-						rows: [
-							{
-								instrument: 'Microsoft Corp',
-								cost_value: decimal(19000),
-								market_value: decimal(21000),
-								value_base: decimal(27300),
-								unrealised_pl: decimal(2000)
-							}
-						]
-					}
+					rows: [
+						{
+							instrument: 'Microsoft Corp',
+							cost_value: decimal(19000),
+							market_value: decimal(21000),
+							value_base: decimal(27300),
+							unrealised_pl: decimal(2000)
+						}
+					]
 				});
 
 				// an empty cell leaves what the line holds
 				expect(
-					yield* owner.query({
-						holding: { where: { instrument: { eq: 'Global Bond Index Fund' } }, limit: 1 }
+					yield* owner.query.holding({
+						name: 'default',
+						where: { instrument: { eq: 'Global Bond Index Fund' } },
+						limit: 1
 					})
 				).toMatchObject({
-					holding: {
-						rows: [
-							{
-								asset_class: 'fund',
-								quantity: decimal(600),
-								market_value: decimal(5100),
-								value_base: decimal(5100)
-							}
-						]
-					}
+					rows: [
+						{
+							asset_class: 'fund',
+							quantity: decimal(600),
+							market_value: decimal(5100),
+							value_base: decimal(5100)
+						}
+					]
 				});
 
 				// 3. Export statement succeeds cleanly
@@ -537,55 +515,51 @@ it.layer(
 				t.clock.set('2026-11-02T00:01:00.000Z');
 				yield* t.run_due();
 
-				expect(yield* owner.query({ report: { limit: 10 } })).toMatchObject({
-					report: {
-						rows: [
-							{
-								for_date: '2026-11-02',
-								net_assets: decimal(18100),
-								liabilities: decimal(2000),
-								headline: `Acme won a large order, per ${ACME_LINK}.`,
-								summary: '- Markets: net assets USD 18,100.00\n- ACME UW: Acme wins a large order',
-								markets: [],
-								market_view: expect.stringContaining(
-									'Rates were steady, per [Yahoo Finance](https://finance.yahoo.com).'
-								),
-								positions: [
-									{
-										instrument: 'Acme Robotics Inc',
-										call: 'hold',
-										headline: 'Acme wins a large order',
-										analysis: [
-											`**What happened:** Acme won a large order, per ${ACME_LINK}.`,
-											'**Why it matters for the book:** The line is the largest in the book, per [Yahoo Finance](https://finance.yahoo.com).',
-											`**Call:** HOLD. The order backs the backlog, per ${ACME_LINK}.`
-										].join('\n\n')
-									},
-									/** Every position is filed; the bond's uncited call is dropped, its figures stay. */
-									{
-										instrument: 'Global Bond Index Fund',
-										value: decimal(5100),
-										pnl: decimal(100)
-									}
-								],
-								sources: expect.arrayContaining([
-									expect.objectContaining({ publisher: 'news.example', url: ACME_NEWS })
-								])
-							}
-						]
-					}
+				expect(yield* owner.query.report({ name: 'default', limit: 10 })).toMatchObject({
+					rows: [
+						{
+							for_date: '2026-11-02',
+							net_assets: decimal(18100),
+							liabilities: decimal(2000),
+							headline: `Acme won a large order, per ${ACME_LINK}.`,
+							summary: '- Markets: net assets USD 18,100.00\n- ACME UW: Acme wins a large order',
+							markets: [],
+							market_view: expect.stringContaining(
+								'Rates were steady, per [Yahoo Finance](https://finance.yahoo.com).'
+							),
+							positions: [
+								{
+									instrument: 'Acme Robotics Inc',
+									call: 'hold',
+									headline: 'Acme wins a large order',
+									analysis: [
+										`**What happened:** Acme won a large order, per ${ACME_LINK}.`,
+										'**Why it matters for the book:** The line is the largest in the book, per [Yahoo Finance](https://finance.yahoo.com).',
+										`**Call:** HOLD. The order backs the backlog, per ${ACME_LINK}.`
+									].join('\n\n')
+								},
+								/** Every position is filed; the bond's uncited call is dropped, its figures stay. */
+								{
+									instrument: 'Global Bond Index Fund',
+									value: decimal(5100),
+									pnl: decimal(100)
+								}
+							],
+							sources: expect.arrayContaining([
+								expect.objectContaining({ publisher: 'news.example', url: ACME_NEWS })
+							])
+						}
+					]
 				});
 				expect(
-					yield* owner.query({ holding: { where: { symbol: { eq: 'ACME UW' } } } })
+					yield* owner.query.holding({ name: 'default', where: { symbol: { eq: 'ACME UW' } } })
 				).toMatchObject({
-					holding: {
-						rows: [
-							{
-								research_summary: expect.stringContaining(`per ${ACME_LINK}`),
-								pnl_history: [{ date: '2026-11-02', pnl: decimal(2000) }]
-							}
-						]
-					}
+					rows: [
+						{
+							research_summary: expect.stringContaining(`per ${ACME_LINK}`),
+							pnl_history: [{ date: '2026-11-02', pnl: decimal(2000) }]
+						}
+					]
 				});
 			})
 	);
@@ -598,13 +572,11 @@ it.layer(
 			expect(started.kind).toBe('committed');
 			yield* t.run_due();
 
-			const reports = yield* owner.query({ report: { fields: ['for_date'], limit: 10 } });
-			expect(reports).toMatchObject({ report: { rows: [{ for_date: '2026-11-02' }] } });
+			const reports = yield* owner.query.report({ name: 'default', limit: 10 });
+			expect(reports).toMatchObject({ rows: [{ for_date: '2026-11-02' }] });
 			expect(
-				yield* owner.query({
-					holding: { where: { symbol: { eq: 'ACME UW' } }, fields: ['pnl_history'] }
-				})
-			).toMatchObject({ holding: { rows: [{ pnl_history: [{ date: '2026-11-02' }] }] } });
+				yield* owner.query.holding({ name: 'default', where: { symbol: { eq: 'ACME UW' } } })
+			).toMatchObject({ rows: [{ pnl_history: [{ date: '2026-11-02' }] }] });
 		})
 	);
 
@@ -668,7 +640,7 @@ it.layer(TestWorkspace.layer({ root, now: '2026-11-02T12:00:00.000Z', ports }))(
 				const owner = yield* t.as(t.member(['portfolio_manage']));
 				const reader = t.member(['portfolio_read'], { phone: '+65 9000 0001' });
 				const client = yield* t.as(reader);
-				yield* settled(yield* client.act({ 'report_subscription.create': [{}] }));
+				yield* settled(yield* client.create.report_subscription([{}]));
 				yield* owner.run('portfolio_agent', {}, JobResult);
 				yield* t.run_due();
 				expect(
@@ -701,11 +673,9 @@ it.layer(
 				const client = yield* t.as(
 					t.member(['portfolio_read'], { phone: '+65 9000 0001', external: true })
 				);
-				yield* settled(yield* client.act({ 'report_subscription.create': [{}] }));
+				yield* settled(yield* client.create.report_subscription([{}]));
 				yield* settled(
-					yield* admin.act({
-						'sys_envoy.create': [{ name: 'Reports desk', policies: ['portfolio_read'] }]
-					})
+					yield* admin.create.sys_envoy([{ name: 'Reports desk', policies: ['portfolio_read'] }])
 				);
 				const [envoy] = yield* t.db.rows(Schema.Struct({ id: id_of('sys_envoy') }), {
 					text: `SELECT id FROM sys_envoy`,
@@ -713,9 +683,7 @@ it.layer(
 				});
 				if (envoy === undefined) return yield* Effect.die(new Error('no envoy'));
 				yield* settled(
-					yield* admin.act({
-						'sys_integration.create': [{ integration: 'whatsapp', name: 'Reports' }]
-					})
+					yield* admin.create.sys_integration([{ integration: 'whatsapp', name: 'Reports' }])
 				);
 				const [account] = yield* t.db.rows(Schema.Struct({ id: id_of('sys_integration') }), {
 					text: `SELECT id FROM sys_integration WHERE name = 'Reports'`,
@@ -723,26 +691,20 @@ it.layer(
 				});
 				if (account === undefined) return yield* Effect.die(new Error('no account'));
 				yield* settled(
-					yield* admin.act({
-						'sys_envoy_channel.create': [{ envoy: envoy.id, integration: account.id }]
-					})
+					yield* admin.create.sys_envoy_channel([{ envoy: envoy.id, integration: account.id }])
 				);
 				yield* t.integrations.pair(account.id, { key: 'k1' });
-				yield* settled(
-					yield* owner.act({ 'portfolio_settings.create': [{ base_currency: 'SGD' }] })
-				);
+				yield* settled(yield* owner.create.portfolio_settings([{ base_currency: 'SGD' }]));
 
 				yield* owner.run('portfolio_agent', {}, JobResult);
 				yield* t.run_due();
-				expect(yield* owner.query({ report: { limit: 1 } })).toMatchObject({
-					report: {
-						rows: [
-							{
-								base_currency: 'SGD',
-								summary: expect.stringContaining('net assets SGD')
-							}
-						]
-					}
+				expect(yield* owner.query.report({ name: 'default', limit: 1 })).toMatchObject({
+					rows: [
+						{
+							base_currency: 'SGD',
+							summary: expect.stringContaining('net assets SGD')
+						}
+					]
 				});
 
 				const [filed] = yield* t.db.rows(Schema.Struct({ id: Schema.String }), {
@@ -799,14 +761,12 @@ it.layer(
 				const client = yield* t.as(
 					t.member(['portfolio_read'], { phone: '+65 9000 0002', external: true })
 				);
-				yield* settled(yield* client.act({ 'report_subscription.create': [{}] }));
+				yield* settled(yield* client.create.report_subscription([{}]));
 				yield* settled(
-					yield* admin.act({
-						'sys_envoy.create': [
-							{ name: 'Desk A', policies: ['portfolio_read'] },
-							{ name: 'Desk B', policies: ['portfolio_read'] }
-						]
-					})
+					yield* admin.create.sys_envoy([
+						{ name: 'Desk A', policies: ['portfolio_read'] },
+						{ name: 'Desk B', policies: ['portfolio_read'] }
+					])
 				);
 				const envoys = yield* t.db.rows(
 					Schema.Struct({ id: id_of('sys_envoy'), name: Schema.String }),
@@ -819,12 +779,10 @@ it.layer(
 				if (deskA === undefined || deskB === undefined)
 					return yield* Effect.die(new Error('missing envoys'));
 				yield* settled(
-					yield* admin.act({
-						'sys_integration.create': [
-							{ integration: 'whatsapp', name: 'WA A' },
-							{ integration: 'whatsapp', name: 'WA B' }
-						]
-					})
+					yield* admin.create.sys_integration([
+						{ integration: 'whatsapp', name: 'WA A' },
+						{ integration: 'whatsapp', name: 'WA B' }
+					])
 				);
 				const accounts = yield* t.db.rows(
 					Schema.Struct({ id: id_of('sys_integration'), name: Schema.String }),
@@ -834,24 +792,20 @@ it.layer(
 				if (waA === undefined || waB === undefined)
 					return yield* Effect.die(new Error('missing accounts'));
 				yield* settled(
-					yield* admin.act({
-						'sys_envoy_channel.create': [
-							{ envoy: deskA.id, integration: waA.id },
-							{ envoy: deskB.id, integration: waB.id }
-						]
-					})
+					yield* admin.create.sys_envoy_channel([
+						{ envoy: deskA.id, integration: waA.id },
+						{ envoy: deskB.id, integration: waB.id }
+					])
 				);
 
 				// 1. Neither channel is paired yet → inbox only, no queued outbound messages, and structured warnings recorded.
 				yield* settled(
-					yield* owner.act({
-						'portfolio_settings.create': [
-							{
-								base_currency: 'USD',
-								benchmarks: [{ name: 'S&P 500', symbol: '^GSPC' }]
-							}
-						]
-					})
+					yield* owner.create.portfolio_settings([
+						{
+							base_currency: 'USD',
+							benchmarks: [{ name: 'S&P 500', symbol: '^GSPC' }]
+						}
+					])
 				);
 				yield* owner.run('portfolio_agent', {}, JobResult);
 				yield* t.run_due();
@@ -886,10 +840,12 @@ it.layer(
 				yield* owner.run('portfolio_agent', {}, JobResult);
 				yield* t.run_due();
 				expect(
-					yield* owner.query({
-						report: { where: { for_date: { eq: '2026-11-03' } }, fields: ['for_date'], limit: 1 }
+					yield* owner.query.report({
+						name: 'default',
+						where: { for_date: { eq: '2026-11-03' } },
+						limit: 1
 					})
-				).toMatchObject({ report: { rows: [{ for_date: '2026-11-03' }] } });
+				).toMatchObject({ rows: [{ for_date: '2026-11-03' }] });
 				yield* t.syncs.deliver();
 				expect(t.fakes.links.sent).toEqual([]);
 
@@ -903,11 +859,9 @@ it.layer(
 				);
 				if (existingSettings === undefined) return yield* Effect.die(new Error('missing settings'));
 				yield* settled(
-					yield* owner.act({
-						'portfolio_settings.update': [
-							{ target: existingSettings, set: { report_channel: waB.id } }
-						]
-					})
+					yield* owner.update.portfolio_settings([
+						{ target: existingSettings, set: { report_channel: waB.id } }
+					])
 				);
 				t.clock.set('2026-11-04T12:00:00.000Z');
 				yield* owner.run('portfolio_agent', {}, JobResult);
@@ -931,8 +885,8 @@ it.layer(TestWorkspace.layer({ root, now: '2026-11-02T12:00:00.000Z', ports }))(
 				const owner = yield* t.as(t.member(['portfolio_manage']));
 				// the seeded book's four lines and 200 deposits: past the 200 lines a run reads
 				yield* settled(
-					yield* owner.act({
-						'holding.create': Array.from(
+					yield* owner.create.holding(
+						Array.from(
 							{ length: 200 },
 							(_, index) =>
 								({
@@ -942,20 +896,18 @@ it.layer(TestWorkspace.layer({ root, now: '2026-11-02T12:00:00.000Z', ports }))(
 									value_base: '1'
 								}) as const
 						)
-					})
+					)
 				);
 				yield* owner.run('portfolio_agent', {}, JobResult);
 				expect((yield* Effect.flip(t.run_due())).runs).toMatchObject([
 					{ automation: 'portfolio_agent' }
 				]);
-				expect(yield* owner.query({ report: { fields: ['for_date'], limit: 1 } })).toMatchObject({
-					report: { rows: [] }
+				expect(yield* owner.query.report({ name: 'default', limit: 1 })).toMatchObject({
+					rows: []
 				});
 				expect(
-					yield* owner.query({
-						holding: { where: { symbol: { eq: 'ACME UW' } }, fields: ['research_at'] }
-					})
-				).toMatchObject({ holding: { rows: [{ research_at: null }] } });
+					yield* owner.query.holding({ name: 'default', where: { symbol: { eq: 'ACME UW' } } })
+				).toMatchObject({ rows: [{ research_at: null }] });
 			})
 		);
 	}

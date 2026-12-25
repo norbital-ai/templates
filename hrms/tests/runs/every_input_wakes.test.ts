@@ -13,7 +13,7 @@ import {
 	INPUT_MODELS,
 	type InputModel
 } from '../../src/data/model/payroll_run/service/inputs.ts';
-import { HARD_LAW, asWrites, type Writes } from '../lives/world.ts';
+import { HARD_LAW } from '../lives/world.ts';
 import {
 	EMPLOYMENT,
 	ENTITY,
@@ -24,10 +24,10 @@ import {
 	pack,
 	packTerms,
 	ruleFixture,
-	storedQuery,
 	uuid,
 	withSecond,
-	workspace
+	workspace,
+	written
 } from '../kit.ts';
 import { run, settled } from '../pay_kit.ts';
 
@@ -202,7 +202,7 @@ const seed = {
 
 /** One write to each input that changes what is read of it: a row's new values, or a row of its own. */
 const WRITES: {
-	readonly [M in InputModel]: readonly [name: keyof Writes, set: JsonObject, id?: string];
+	readonly [M in InputModel]: readonly [name: string, set: JsonObject, id?: string];
 } = {
 	employee_profile: ['employee_profile.update', { date_of_birth: '1985-01-01' }, WORKER],
 	dependant: ['dependant.update', { has_income: true }, ROW.spouse],
@@ -288,8 +288,8 @@ const WRITES: {
 
 /** Whom a draft has to go through again: nobody, everyone, or these people. */
 const woken = (t: Kit, id: Id<'payroll_run'>) =>
-	storedQuery(t, { payroll_run: { where: { id: { eq: id } }, limit: 1 } }).pipe(
-		Effect.map(({ payroll_run: { rows } }) => {
+	t.stored_query.payroll_run({ name: 'row', where: { id: { eq: id } }, limit: 1 }).pipe(
+		Effect.map(({ rows }) => {
 			const calculation = rows[0]?.calculation;
 			return calculation?.kind === 'working' ? (calculation.people ?? 'everyone') : 'nobody';
 		})
@@ -317,7 +317,7 @@ it.live('every input wakes the drafts it reaches, and no other', () =>
 						};
 			// an adjustment by hand is the HR controller's alone
 			const by = model === 'ledger_entry' ? t.member(['hr_controller']) : t.admin;
-			yield* (yield* t.as(by)).act(asWrites({ [name]: [row] }));
+			yield* written(yield* t.as(by), { [name]: [row] });
 			t.clock.advance('10s');
 			yield* t.run_due();
 			found[model] = [yield* woken(t, own.id), yield* woken(t, elsewhere.id)];
@@ -349,13 +349,11 @@ it.live(
 			const gone = (model: string, id: string) =>
 				revisionOf(t, model, id).pipe(Effect.map((revision) => ({ target: { id, revision } })));
 			const admin = yield* t.as(t.admin);
-			yield* admin.act(
-				asWrites({
-					// the entry goes with its day: the day held the entry, and the entry the stint
-					'leave_catalog_entry.delete': [yield* gone('leave_catalog_entry', ROW.leave)],
-					'dependant.delete': [yield* gone('dependant', ROW.spouse)]
-				})
-			);
+			yield* written(admin, {
+				// the entry goes with its day: the day held the entry, and the entry the stint
+				'leave_catalog_entry.delete': [yield* gone('leave_catalog_entry', ROW.leave)],
+				'dependant.delete': [yield* gone('dependant', ROW.spouse)]
+			});
 			t.clock.advance('10s');
 			yield* t.run_due();
 			assert.deepEqual(
@@ -364,12 +362,10 @@ it.live(
 			);
 			yield* settled(t);
 			// the other person's only terms, and a clock of the first
-			yield* admin.act(
-				asWrites({
-					'contract_terms.delete': [yield* gone('contract_terms', uuid(914))],
-					'roster_entry.delete': [yield* gone('roster_entry', uuid(100))]
-				})
-			);
+			yield* written(admin, {
+				'contract_terms.delete': [yield* gone('contract_terms', uuid(914))],
+				'roster_entry.delete': [yield* gone('roster_entry', uuid(100))]
+			});
 			t.clock.advance('10s');
 			yield* t.run_due();
 			for (const draft of [own, elsewhere])

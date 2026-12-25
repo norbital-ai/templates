@@ -2,66 +2,66 @@ import { deliveryMoves } from './delivery-state.js';
 import type { Id, Row } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { format } from '@norbital-ai/ui';
-import { BigDecimal, Effect } from 'effect';
+import { BigDecimal, Effect, Option } from 'effect';
 import type { Reason } from './delivery-risks.js';
 import type { Answer, Delivery, Flag, OpenLine } from './projection.js';
-import {
-	daysAheadRead,
-	logisticsStockAvailabilityRead,
-	othersRead,
-	stockAvailabilityRead
-} from './stock-availability.js';
+import { daysAheadRead, othersRead, stockReads } from './stock-availability.js';
 import { pastLinesRead, pastOthersRead } from './past-orders.js';
 import { formatQty, toBaseQty } from './quantities.js';
+import type { Read } from './reads.js';
 import { displayUnit, qtyToDisplay } from './unit-display.js';
 
 /**
- * The stock read a page may make: each role reads stock through its own output, and every open line in sums
- * (`othersRead`), so the lines of orders it may not read count without being named, and the days recorded ahead. All
+ * The stock read a page may make, with every open line in sums (`othersRead`), so the lines of orders it may not read
+ * count without being named, and the days recorded ahead. All
  * together, once all are read, and only whole: a read cut at its limit holds part of the stock or of the open lines, so
  * no figure comes of it and every page that asks is told why.
  */
 export const stockReadFor = (ctx: PageContext) => {
-	const read =
-		ctx.catalog?.stock_snapshots?.output === 'logistics'
-			? ctx.query(logisticsStockAvailabilityRead)
-			: ctx.query(stockAvailabilityRead);
-	const sums = ctx.query(othersRead);
-	const ahead = ctx.query(daysAheadRead(ctx.clock('day').today));
-	const all = () => {
-		const answer = read.current;
-		const others = sums.current?.order_lines;
-		const days = ahead.current;
-		if (!answer || !others || !days) return undefined;
-		const book = { ...answer, ...days };
-		return { answer: book, others, cut: [...Object.values(book), others].some(({ next }) => next) };
+	const reads = {
+		...stockReads(ctx),
+		stock_balance_history: ctx.query.stock_balance_history(daysAheadRead(ctx.clock('day').today))
 	};
+	const sums = ctx.query.order_lines(othersRead);
+	const all = () =>
+		Option.getOrUndefined(
+			Option.all({
+				answer: Option.all({
+					sys_integration: answered(reads.sys_integration),
+					products: answered(reads.products),
+					commercial_settings: answered(reads.commercial_settings),
+					warehouses: answered(reads.warehouses),
+					stock_snapshots: answered(reads.stock_snapshots),
+					order_lines: answered(reads.order_lines),
+					source_stock_commitments: answered(reads.source_stock_commitments),
+					stock_balance_history: answered(reads.stock_balance_history)
+				}),
+				others: answered(sums)
+			})
+		);
+	const cut = ({ answer, others }: NonNullable<ReturnType<typeof all>>) =>
+		[...Object.values(answer), others].some(({ next }) => next);
 	return {
 		get current() {
 			const found = all();
-			return found && !found.cut ? { answer: found.answer, others: found.others } : undefined;
+			return found && !cut(found) ? found : undefined;
 		},
 		get error(): { readonly message: string } | undefined {
-			return (
-				read.error ??
-				sums.error ??
-				ahead.error ??
-				(all()?.cut ? { message: ctx.t('stock.availability.incomplete') } : undefined)
-			);
+			const failed = [...Object.values(reads), sums].find(({ error }) => error);
+			if (failed) return failed.error;
+			const found = all();
+			return found && cut(found) ? { message: ctx.t('stock.availability.incomplete') } : undefined;
 		}
 	};
 };
+const answered = <A>(read: Read<A, unknown>) => Option.fromUndefinedOr(read.current);
 
 /** The lines planned on past days, as far as the reader may open their orders. */
-export const pastLinesFor = (ctx: PageContext, ...asked: Parameters<typeof pastLinesRead>) => {
-	const read = pastLinesRead(...asked);
-	return ctx.catalog?.order_lines?.output === 'logistics'
-		? ctx.query({ order_lines: { ...read, output: 'logistics' } })
-		: ctx.query({ order_lines: read });
-};
+export const pastLinesFor = (ctx: PageContext, ...asked: Parameters<typeof pastLinesRead>) =>
+	ctx.query.order_lines(pastLinesRead(...asked));
 /** Every line planned on those days in sums, which counts the lines of orders the reader may not open. */
 export const pastOthersFor = (ctx: PageContext, ...asked: Parameters<typeof pastOthersRead>) =>
-	ctx.query(pastOthersRead(...asked));
+	ctx.query.order_lines(pastOthersRead(...asked));
 
 /** Who a line is in words: its order and batch, or the orders of others it stands for, by how many lines. */
 export const lineName = (ctx: Pick<PageContext, 't'>, line: OpenLine) =>
@@ -85,14 +85,8 @@ export const othersName = (
  */
 export const orderTotalsFor = (ctx: PageContext, ids: readonly Id<'orders'>[]) => {
 	const readable = ctx.catalog?.orders;
-	return ids.length > 0 && readable && readable.output === undefined
-		? ctx.query({
-				orders: {
-					where: { id: { in: ids.slice(0, 500) } },
-					fields: ['total', 'currency', 'line_count'],
-					limit: 500
-				}
-			})
+	return ids.length > 0 && readable && readable.query === undefined
+		? ctx.query.orders({ name: 'in_all', where: { id: { in: ids.slice(0, 500) } }, limit: 500 })
 		: null;
 };
 export const orderInAll = (
@@ -189,16 +183,13 @@ export const reserve = (
 	unit: string | null
 ) =>
 	Effect.gen(function* () {
-		const { order_lines } = yield* ctx.query({
-			order_lines: {
-				output: 'schedule',
-				where: { id: { in: changes.map(({ line }) => line) } },
-				fields: ['revision', 'reserved', 'unit'],
-				limit: changes.length
-			}
+		const order_lines = yield* ctx.query.order_lines({
+			name: 'schedule',
+			where: { id: { in: changes.map(({ line }) => line) } },
+			limit: changes.length
 		});
-		return yield* ctx.act({
-			'order_lines.update': order_lines.rows.flatMap((row) => {
+		return yield* ctx.update.order_lines(
+			order_lines.rows.flatMap((row) => {
 				const change = changes.find(({ line }) => line === row.id);
 				const by = change && toBaseQty(change.by, unit, row.unit);
 				if (!by) return [];
@@ -212,7 +203,7 @@ export const reserve = (
 					}
 				];
 			})
-		});
+		);
 	});
 
 /**

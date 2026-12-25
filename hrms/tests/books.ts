@@ -9,7 +9,7 @@ import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Layer, Schema } from 'effect';
 import { JsonObject } from '../src/lib/contracts.ts';
 import { dayIn, isJsonObject, jsonObject, objectsOf } from '../src/lib/foundation.ts';
-import { Company, ledgerWhole, syncAll, uuid, workspace, type Shape, type Stage } from './kit.ts';
+import { Company, ledgerWhole, syncAll, uuid, workspace, type Stage } from './kit.ts';
 import { apply, paidBy, put, real, text, type World } from './lives/world.ts';
 
 type Seed = Readonly<Record<string, readonly JsonObject[]>>;
@@ -29,36 +29,9 @@ const { tables } = Schema.decodeUnknownSync(
 const columns = Object.entries(tables).flatMap(([model, { fields }]) =>
 	Object.entries(fields).map(([name, kind]) => ({ model, name, kind }))
 );
-const manifest: Shape = {
-	models: Object.fromEntries(
-		Object.entries(tables).map(([model, { fields }]) => [
-			model,
-			{
-				fields: Object.fromEntries(
-					Object.entries(fields).flatMap(([name, kind]) =>
-						isKind(kind) && !refers(kind) ? [[name, kind]] : []
-					)
-				)
-			}
-		])
-	),
-	relationships: Object.fromEntries(
-		columns.flatMap(({ model, name, kind }) =>
-			refers(kind)
-				? [
-						[
-							`${model}.${name}`,
-							{
-								to: text(kind.to),
-								...(typeof kind.inverse === 'string' ? { inverse: kind.inverse } : {}),
-								optional: kind.optional === true
-							}
-						]
-					]
-				: []
-		)
-	)
-};
+/** The model a field that names one record names a row of. */
+const namedBy = (model: string, name: string) =>
+	text(columns.find((one) => one.model === model && one.name === name)?.kind.to);
 /** The rows of another model a row holds under a name: its days, its instalments, a stint's terms. */
 const layerOf = (model: string, name: string) => {
 	const held = columns.find(({ kind }) => kind.to === model && kind.inverse === name);
@@ -67,6 +40,11 @@ const layerOf = (model: string, name: string) => {
 /** A leave holds its days itself, as a run reads them. */
 const DAYS = 'leave_catalog_entry_day';
 
+/** What answers by name, as a workspace's reads and writes are asked for by model. */
+const byName = <T extends object>(answer: (name: string) => unknown) =>
+	new Proxy<T>(Object.create(null), {
+		get: (_none, name) => (typeof name === 'string' ? answer(name) : undefined)
+	});
 let made = 70_000;
 const id = () => uuid(++made);
 const objectOf = (value: unknown): JsonObject => (isJsonObject(value) ? value : {});
@@ -213,27 +191,30 @@ const onBooks = (seed: Seed, now: string): Stage => {
 		},
 		delete: (run: string) => apply(world, { act: 'drop', id: run })
 	};
-	const act = (acts: object) => {
-		const records: { readonly id: string }[] = [];
-		for (const [name, writes] of Object.entries(plain(acts))) {
-			const [model = '', verb] = name.split('.');
-			// the instalments of a loan are the workspace's to plan
-			assert.ok(!model.startsWith('loan_'), `books: ${name} needs a workspace`);
-			for (const write of objectsOf(writes)) {
-				const target = text(objectOf(write.target).id);
-				if (verb === 'create')
-					records.push({ id: model === RUN ? runs.create(write) : keyed(model, write) });
-				else if (verb === 'update') {
-					if (model === RUN) runs.update(target, objectOf(write.set));
-					else keyed(model, { ...objectOf(write.set), id: target });
-					records.push({ id: target });
-				} else if (model === RUN) runs.delete(target);
-				else removed(model, target);
-			}
-		}
+	const written = (verb: string, model: string, writes: readonly unknown[]) => {
+		// the instalments of a loan are the workspace's to plan
+		assert.ok(!model.startsWith('loan_'), `books: ${model}.${verb} needs a workspace`);
+		const records = writes.map(plain).map((write) => {
+			const target = text(objectOf(write.target).id);
+			const made = () => (model === RUN ? runs.create(write) : keyed(model, write));
+			if (verb === 'create') return { model, id: made(), revision: 1 };
+			if (verb === 'update') {
+				if (model === RUN) runs.update(target, objectOf(write.set));
+				else keyed(model, { ...objectOf(write.set), id: target });
+			} else if (model === RUN) runs.delete(target);
+			else removed(model, target);
+			return { model, id: target, revision: 1 };
+		});
 		changed();
-		return { records };
+		return { kind: 'committed', records } as const;
 	};
+	type Written = ReturnType<typeof written>;
+	/** Several writes, one after another. */
+	const together = (writes: readonly Effect.Effect<Written>[]) =>
+		Effect.map(Effect.all(writes), (made) => ({
+			kind: 'committed',
+			records: made.flatMap(({ records }) => records)
+		}));
 
 	const stored = (model: string): readonly JsonObject[] => {
 		if (model === DAYS)
@@ -248,10 +229,16 @@ const onBooks = (seed: Seed, now: string): Stage => {
 		);
 		return rows[model] ?? [];
 	};
+	/** A model's rows whole (`row`, or `default` for the row alone); a payslip's with the run it is of (`facts`). */
 	const page = (model: string, node: JsonObject): { readonly rows: readonly object[] } => {
+		const withRun = model === 'payslip' && node.name === 'facts';
+		assert.ok(
+			withRun || node.name === 'row' || node.name === 'default',
+			`books: ${model} by ${text(node.name)} needs a workspace`
+		);
 		const [[by, order] = []] = Object.entries(objectOf(node.order_by));
 		const named = (ref: string, id: JsonObject[string]) =>
-			stored(text(manifest.relationships[`${model}.${ref}`]?.to)).find((row) => row.id === id);
+			stored(namedBy(model, ref)).find((row) => row.id === id);
 		const found = stored(model).filter((row) => met(row, node.where, named));
 		const sorted =
 			by === undefined
@@ -277,25 +264,17 @@ const onBooks = (seed: Seed, now: string): Stage => {
 									kind.kind === 'decimal' ? String(value) : value
 								);
 				}
-				for (const [name, child] of Object.entries(node)) {
-					const layer = isJsonObject(child) ? layerOf(model, name) : undefined;
-					const to = manifest.relationships[`${model}.${name}`]?.to;
-					if (layer !== undefined && isJsonObject(child))
-						read[name] = page(layer.model, {
-							...child,
-							where: { ...objectOf(child.where), [layer.key]: { eq: row.id ?? null } }
-						}).rows;
-					else if (typeof to === 'string' && isJsonObject(child))
-						read[name] =
-							page(to, { ...child, where: { id: { eq: row[name] ?? null } } }).rows[0] ?? null;
-				}
+				if (withRun)
+					[read.payroll_run_id = null] = page(RUN, {
+						name: 'row',
+						where: { id: { eq: row.payroll_run_id ?? null } }
+					}).rows;
 				return read;
 			})
 		};
 	};
 
 	return {
-		manifest,
 		admin: {
 			actor: { kind: 'system', run: 'books', by: { platform: 'books' } },
 			policies: [],
@@ -309,13 +288,20 @@ const onBooks = (seed: Seed, now: string): Stage => {
 			},
 			advance: () => assert.fail('books: nothing is ever due later')
 		},
-		as: () => Effect.succeed({ act: (acts) => Effect.sync(() => act(acts)) }),
-		stored_query: (request) =>
-			Effect.sync(() =>
-				Object.fromEntries(
-					Object.entries(request).map(([model, node]) => [model, page(model, plain(node))])
+		as: () =>
+			Effect.succeed(
+				byName((verb) =>
+					verb === 'transaction'
+						? together
+						: byName(
+								(model) => (writes: readonly unknown[]) =>
+									Effect.sync(() => written(verb, model, writes))
+							)
 				)
 			),
+		stored_query: byName(
+			(model) => (asked: unknown) => Effect.sync(() => page(model, plain(asked)))
+		),
 		run_due: () => Effect.void,
 		quiet: () => Effect.succeed(true)
 	};

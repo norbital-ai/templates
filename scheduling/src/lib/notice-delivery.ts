@@ -1,11 +1,11 @@
 import { Effect } from 'effect';
-import type { ActInput, Id, Row } from '@norbital-ai/fuselage';
+import type { WriteInput, Id, Row } from '@norbital-ai/fuselage';
 import type { ActFailure } from '@norbital-ai/fuselage/errors';
 
 type Notice = Pick<Row<'customer_notices'>, 'id' | 'revision' | 'subject' | 'body'> & {
 	readonly customer: Pick<Row<'customers'>, 'phone'>;
 };
-type Status = Extract<ActInput<'customer_notices.update'>, readonly unknown[]>[number];
+type Status = Extract<WriteInput<'customer_notices.update'>, readonly unknown[]>[number];
 type RevisionRow = { readonly id: Id<'customer_notices'>; readonly revision: number };
 /** What a notice's WhatsApp send left: the queued message, or why nothing was queued; each replaces the other. */
 type Outcome =

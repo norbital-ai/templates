@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { automation, new_id } from '@norbital-ai/fuselage';
 import { usdPerUnit } from '../lib/treasury.js';
 
@@ -12,33 +13,27 @@ export default automation({
 	input: { po: { kind: 'ref', to: 'purchase_order' } },
 	policies: ['po_earmarks'],
 	run: function* ({ po }, ctx) {
-		const { purchase_order, po_financing, facility_form } = yield* ctx.query({
-			purchase_order: {
-				where: { id: { eq: po } },
-				fields: [
-					'po_number',
-					'po_date',
-					'supplier',
-					'currency',
-					'amount',
-					'payment_date',
-					'is_cancelled',
-					'no_financing'
-				],
-				limit: 1
+		const { purchase_order, po_financing, facility_form } = yield* Effect.all(
+			{
+				purchase_order: ctx.query.purchase_order({
+					name: 'row',
+					where: { id: { eq: po } },
+					limit: 1
+				}),
+				po_financing: ctx.query.po_financing({
+					name: 'default',
+					where: { purchase_order: { eq: po } },
+					omit: ['purchase_order']
+				}),
+				facility_form: ctx.query.facility_form({
+					name: 'row',
+					where: { purchase_order: { eq: po } },
+					order_by: { created_at: 'desc' },
+					limit: 1
+				})
 			},
-			po_financing: {
-				where: { purchase_order: { eq: po } },
-				fields: ['drawdown'],
-				drawdown: { fields: ['status'] }
-			},
-			facility_form: {
-				where: { purchase_order: { eq: po } },
-				fields: ['pay_by_date'],
-				order_by: { created_at: 'desc' },
-				limit: 1
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const order = purchase_order.rows[0];
 		if (order === undefined) return yield* ctx.refuse('errors.po_covered');
 		if (
@@ -54,19 +49,17 @@ export default automation({
 		const rates =
 			order.currency === 'USD'
 				? []
-				: (yield* ctx.query({
-						fx_rate: {
-							where: { currency: { eq: order.currency }, rate_date: { lte: on } },
-							fields: ['currency', 'rate_date', 'usd_per_unit'],
-							order_by: { rate_date: 'desc' },
-							limit: 1
-						}
-					})).fx_rate.rows;
+				: (yield* ctx.query.fx_rate({
+						name: 'default',
+						where: { currency: { eq: order.currency }, rate_date: { lte: on } },
+						order_by: { rate_date: 'desc' },
+						limit: 1
+					})).rows;
 		const fx = usdPerUnit(order.currency, on, rates);
 		if (fx === null) return yield* ctx.refuse('errors.po_no_fx');
 		const line = new_id('drawdown');
-		yield* ctx.act({
-			'drawdown.create': [
+		yield* ctx.transaction([
+			ctx.create.drawdown([
 				{
 					id: line,
 					status: 'earmarked',
@@ -77,8 +70,8 @@ export default automation({
 					expected_draw_date: order.payment_date ?? facility_form.rows[0]?.pay_by_date ?? null,
 					purpose: order.po_number === null ? null : `PO ${order.po_number}`
 				}
-			],
-			'po_financing.create': [{ purchase_order: order.id, drawdown: line }]
-		});
+			]),
+			ctx.create.po_financing([{ purchase_order: order.id, drawdown: line }])
+		]);
 	}
 });

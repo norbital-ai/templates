@@ -14,9 +14,7 @@
 			title={ctx.t('law_changes.delete_title')}
 			body={ctx.t('law_changes.delete_body')}
 			act={() =>
-				ctx.act({
-					'jurisdiction_change.delete': [{ target: { id: record.id, revision: record.revision } }]
-				})}
+				ctx.delete.jurisdiction_change([{ target: { id: record.id, revision: record.revision } }])}
 		/>{/if}{/snippet}
 
 <RecordShell

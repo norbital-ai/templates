@@ -9,6 +9,21 @@ const CHARGE_FIELDS = [
 	'amount',
 	'fx_rate_to_usd'
 ] as const;
+/** What the figures in `lib/treasury.ts` read of a line. */
+const LINE_FIELDS = [
+	'status',
+	'product',
+	'currency',
+	'amount',
+	'amount_usd',
+	'interest_rate_pct',
+	'day_count_basis',
+	'start_date',
+	'due_date',
+	'application_date',
+	'settlement_date',
+	'facility'
+] as const;
 
 /**
  * One financing line: an earmark planned by the team, then applied to a bank, drawn, and settled (repaid, paid in
@@ -145,7 +160,7 @@ export default model('drawdown', {
 		by_status_due: { on: ['status', 'due_date'] },
 		by_reference: { text: ['bank_reference', 'lc_number', 'bill_number'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			facility: {
@@ -165,6 +180,29 @@ export default model('drawdown', {
 			invoices: { fields: ['invoice_number', 'invoice_date', 'amount', 'bank_bill_number'] },
 			documents: { fields: ['doc_type', 'advice_reference', 'advice_date', 'read_status'] },
 			financings: { fields: ['purchase_order'] }
+		},
+		row: { fields: 'all' },
+		/** The whole book, for usage, costs and quotes. */
+		figures: {
+			fields: [...LINE_FIELDS, 'charge_rate_pct', 'supplier'],
+			charges: { fields: ['amount', 'fx_rate_to_usd', 'charge_type', 'stage'] }
+		},
+		/** The lines a month-end report lists. */
+		month_end: {
+			fields: [...LINE_FIELDS, 'bank_reference', 'fx_rate_to_usd'],
+			supplier: { fields: ['name'] },
+			charges: { fields: ['amount', 'fx_rate_to_usd', 'stage'] }
+		},
+		attention: {
+			fields: [
+				...LINE_FIELDS,
+				'discrepancy_note',
+				'fx_rate_to_usd',
+				'bank_reference',
+				'expected_draw_date',
+				'earliest_invoice_date',
+				'lc_expiry_date'
+			]
 		}
 	},
 	create: {

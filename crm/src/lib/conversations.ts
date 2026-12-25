@@ -11,16 +11,27 @@ import {
 
 /** A message's `conversation` is its conversation's key held as text (no ref): the id a `sys_conversation` read filters by. */
 export const conversationId = Schema.decodeUnknownSync(id_of('sys_conversation'));
+/** What an assistant's turn, its envoy or a member keeps changing on a conversation while a run works from who is in it. */
+export const TURN_STATE = [
+	'outputs',
+	'plan',
+	'status',
+	'lease_until',
+	'lease_turn',
+	'updated_at',
+	'envoy',
+	'model',
+	'archived_at'
+] as const;
 
 /** The workspace's own active mailbox (no owner: not a member's personal account), or `null` while none is connected. */
 export const workspaceMail = Effect.fnUntraced(function* (ctx: Pick<AutomationCtx, 'query'>) {
-	const accounts = (yield* ctx.query({
-		sys_integration: {
-			where: { integration: { eq: 'email' }, owner: { is_null: true }, active: { eq: true } },
-			fields: ['integration'],
-			limit: 1
-		}
-	})).sys_integration.rows;
+	const accounts = (yield* ctx.query.sys_integration({
+		name: 'default',
+		where: { integration: { eq: 'email' }, owner: { is_null: true }, active: { eq: true } },
+		limit: 1,
+		omit: ['status']
+	})).rows;
 	const account = accounts[0];
 	return account !== undefined && is_instance('email', account) ? account.id : null;
 });
@@ -30,16 +41,15 @@ export const workspaceMail = Effect.fnUntraced(function* (ctx: Pick<AutomationCt
  * each recipient member's WhatsApp, Telegram, Slack, Discord or email handle by direct message.
  */
 export const workspaceChannels = Effect.fnUntraced(function* (ctx: Pick<AutomationCtx, 'query'>) {
-	const accounts = (yield* ctx.query({
-		sys_integration: {
-			where: {
-				integration: { in: ['whatsapp', 'telegram', 'slack', 'discord', 'email'] },
-				owner: { is_null: true },
-				active: { eq: true }
-			},
-			fields: ['integration']
-		}
-	})).sys_integration.rows;
+	const accounts = (yield* ctx.query.sys_integration({
+		name: 'default',
+		where: {
+			integration: { in: ['whatsapp', 'telegram', 'slack', 'discord', 'email'] },
+			owner: { is_null: true },
+			active: { eq: true }
+		},
+		omit: ['status']
+	})).rows;
 	return accounts.flatMap((account) =>
 		is_instance('whatsapp', account) ||
 		is_instance('telegram', account) ||

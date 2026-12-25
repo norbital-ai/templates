@@ -17,7 +17,6 @@ import {
 	pack,
 	uuid,
 	workspace,
-	storedQuery,
 	stintOver,
 	refusal,
 	packTerms,
@@ -243,21 +242,20 @@ describe('what a run takes', () => {
 			return Effect.gen(function* () {
 				const t = yield* Company;
 				yield* pay(t, '2026-01');
-				yield* (yield* t.as(t.admin)).act({
-					'claim_catalog_entry.create': [
-						{
-							employment_id: idOf('employment', uuid(6)),
-							catalog_code: 'MEDICAL_CLAIM',
-							quantity: '45',
-							incurred_on: PlainDate.make('2026-01-20')
-						}
-					]
-				});
+				yield* (yield* t.as(t.admin)).create.claim_catalog_entry([
+					{
+						employment_id: idOf('employment', uuid(6)),
+						catalog_code: 'MEDICAL_CLAIM',
+						quantity: '45',
+						incurred_on: PlainDate.make('2026-01-20')
+					}
+				]);
 				const february = yield* pay(t, '2026-02');
 				assert.deepEqual(yield* paid(t, '2026-01'), []);
 				assert.deepEqual(yield* paid(t, '2026-02'), [['2026-01', 45]]);
-				const { claim_catalog_entry } = yield* storedQuery(t, {
-					claim_catalog_entry: { limit: 1 }
+				const claim_catalog_entry = yield* t.stored_query.claim_catalog_entry({
+					name: 'row',
+					limit: 1
 				});
 				assert.equal(claim_catalog_entry.rows[0]?.payroll_run_id, february.id);
 				yield* drafted(t, '2026-03');
@@ -271,45 +269,45 @@ describe('what a run takes', () => {
 		return Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const refused = yield* refusal(
-				t.as(t.admin).pipe(
-					Effect.andThen((caller) =>
-						caller.act({
-							'payroll_run.create': [{ entity_id: ENTITY, period: '2026-02', kind: 'OFF_CYCLE' }]
-						})
+				t
+					.as(t.admin)
+					.pipe(
+						Effect.andThen((caller) =>
+							caller.create.payroll_run([
+								{ entity_id: ENTITY, period: '2026-02', kind: 'OFF_CYCLE' }
+							])
+						)
 					)
-				)
 			);
 			assert.equal(refused.key, 'errors.payroll_run_choose_pays');
-			yield* (yield* t.as(t.admin)).act({
-				'adhoc_catalog_entry.create': [
-					{
-						employment_id: idOf('employment', uuid(6)),
-						catalog_code: 'BONUS',
-						description: 'Performance bonus',
-						quantity: '1000',
-						incurred_on: PlainDate.make('2026-02-20')
-					}
-				]
-			});
-			const entry = (yield* storedQuery(t, { adhoc_catalog_entry: { limit: 1 } }))
-				.adhoc_catalog_entry.rows[0];
+			yield* (yield* t.as(t.admin)).create.adhoc_catalog_entry([
+				{
+					employment_id: idOf('employment', uuid(6)),
+					catalog_code: 'BONUS',
+					description: 'Performance bonus',
+					quantity: '1000',
+					incurred_on: PlainDate.make('2026-02-20')
+				}
+			]);
+			const entry = (yield* t.stored_query.adhoc_catalog_entry({ name: 'row', limit: 1 })).rows[0];
 			assert.ok(entry !== undefined);
-			yield* (yield* t.as(t.admin)).act({
-				'payroll_run.create': [
-					{
-						entity_id: ENTITY,
-						period: '2026-02',
-						kind: 'OFF_CYCLE',
-						adhoc: [{ id: entry.id, revision: entry.revision }]
-					}
-				]
-			});
+			yield* (yield* t.as(t.admin)).create.payroll_run([
+				{
+					entity_id: ENTITY,
+					period: '2026-02',
+					kind: 'OFF_CYCLE',
+					adhoc: [{ id: entry.id, revision: entry.revision }]
+				}
+			]);
 			yield* settled(t);
-			const got = yield* storedQuery(t, {
-				payslip: { limit: 10 },
-				payroll_run: { limit: 1 },
-				adhoc_catalog_entry: { limit: 1 }
-			});
+			const got = yield* Effect.all(
+				{
+					payslip: t.stored_query.payslip({ name: 'row', limit: 10 }),
+					payroll_run: t.stored_query.payroll_run({ name: 'row', limit: 1 }),
+					adhoc_catalog_entry: t.stored_query.adhoc_catalog_entry({ name: 'row', limit: 1 })
+				},
+				{ concurrency: 'unbounded' }
+			);
 			assert.equal(got.payslip.rows.length, 1);
 			assert.equal(String(got.payroll_run.rows[0]?.pay_date), '2026-02-20');
 			assert.notEqual(got.adhoc_catalog_entry.rows[0]?.payroll_run_id, null);
@@ -336,24 +334,25 @@ describe('what a run takes', () => {
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const admin = yield* t.as(t.admin);
-				yield* admin.act({
-					'claim_catalog_entry.create': [
-						{
-							employment_id: idOf('employment', uuid(6)),
-							catalog_code: 'MEDICAL_CLAIM',
-							quantity: '45',
-							incurred_on: PlainDate.make('2026-02-12')
-						}
-					]
-				});
+				yield* admin.create.claim_catalog_entry([
+					{
+						employment_id: idOf('employment', uuid(6)),
+						catalog_code: 'MEDICAL_CLAIM',
+						quantity: '45',
+						incurred_on: PlainDate.make('2026-02-12')
+					}
+				]);
 				const draft = yield* drafted(t, '2026-02');
 				const first = yield* lines(t);
 				assert.equal(first.MEDICAL_CLAIM, 45);
 				assert.ok((first.OVERTIME ?? 0) > 0);
-				const entries = storedQuery(t, {
-					claim_catalog_entry: { limit: 1 },
-					roster_entry: { limit: 1 }
-				}).pipe(
+				const entries = Effect.all(
+					{
+						claim_catalog_entry: t.stored_query.claim_catalog_entry({ name: 'row', limit: 1 }),
+						roster_entry: t.stored_query.roster_entry({ name: 'row', limit: 1 })
+					},
+					{ concurrency: 'unbounded' }
+				).pipe(
 					Effect.map((got) => {
 						const [claim] = got.claim_catalog_entry.rows;
 						const [day] = got.roster_entry.rows;
@@ -363,17 +362,23 @@ describe('what a run takes', () => {
 				);
 				const { claim, day } = yield* entries;
 				assert.equal(claim.payroll_run_id, null);
-				yield* admin.act({
-					'claim_catalog_entry.update': [{ target: claim, set: { quantity: '50' } }],
-					'roster_entry.update': [{ target: day, set: { planned_overtime_intervals: [] } }]
-				});
+				yield* admin.transaction([
+					admin.update.claim_catalog_entry([{ target: claim, set: { quantity: '50' } }]),
+					admin.update.roster_entry([{ target: day, set: { planned_overtime_intervals: [] } }])
+				]);
 				yield* settled(t);
 				const edited = yield* lines(t);
 				assert.equal(edited.MEDICAL_CLAIM, 50);
 				assert.equal(edited.OVERTIME ?? 0, 0);
 
 				yield* dropped(t, draft);
-				const left = yield* storedQuery(t, { payroll_run: { limit: 1 }, payslip: { limit: 1 } });
+				const left = yield* Effect.all(
+					{
+						payroll_run: t.stored_query.payroll_run({ name: 'row', limit: 1 }),
+						payslip: t.stored_query.payslip({ name: 'row', limit: 1 })
+					},
+					{ concurrency: 'unbounded' }
+				);
 				assert.equal(left.payroll_run.rows.length + left.payslip.rows.length, 0);
 				assert.equal(String((yield* entries).claim.quantity), '50');
 
@@ -383,9 +388,9 @@ describe('what a run takes', () => {
 				assert.deepEqual(yield* lines(t), edited);
 				assert.equal((yield* entries).claim.payroll_run_id, again.id);
 				const refused = yield* refusal(
-					admin.act({
-						'payroll_run.delete': [{ target: yield* current(t, 'payroll_run', again.id) }]
-					})
+					admin.delete.payroll_run([
+						{ target: yield* current(t.stored_query.payroll_run, again.id) }
+					])
 				);
 				// a closed run is locked (`closed_run`): the engine refuses the delete before any callback
 				assert.equal(refused.code, 'locked');
@@ -428,17 +433,15 @@ describe('what a run takes', () => {
 			const entry = idOf('leave_catalog_entry', uuid(200));
 			return Effect.gen(function* () {
 				const t = yield* Company;
-				const stored = storedQuery(t, { leave_catalog_entry: { limit: 1 } }).pipe(
-					Effect.map(({ leave_catalog_entry }) => leave_catalog_entry.rows[0])
-				);
+				const stored = t.stored_query
+					.leave_catalog_entry({ name: 'row', limit: 1 })
+					.pipe(Effect.map((leave_catalog_entry) => leave_catalog_entry.rows[0]));
 				yield* pay(t, '2026-01');
 				assert.equal((yield* stored)?.payroll_run_id, null);
 				const february = yield* pay(t, '2026-02');
-				const got = yield* storedQuery(t, {
-					payslip: { limit: 10, payroll_run_id: { fields: ['period'] } }
-				});
+				const got = yield* t.stored_query.payslip({ name: 'facts', limit: 10 });
 				const line = (period: string, code: string) =>
-					got.payslip.rows
+					got.rows
 						.filter((row) => row.payroll_run_id?.period === period)
 						.flatMap((row) => Schema.decodeUnknownSync(PayslipBreakdown)(row.breakdown).lines)
 						.find((row) => row.code === code)?.amount ?? 0;
@@ -492,17 +495,15 @@ describe('an entry dated after the last day', () => {
 				const bonus = (day: string, quantity: string) =>
 					t.as(t.admin).pipe(
 						Effect.flatMap((admin) =>
-							admin.act({
-								'adhoc_catalog_entry.create': [
-									{
-										employment_id: idOf('employment', uuid(6)),
-										catalog_code: 'BONUS',
-										description: 'Bonus',
-										quantity,
-										incurred_on: PlainDate.unsafe(day)
-									}
-								]
-							})
+							admin.create.adhoc_catalog_entry([
+								{
+									employment_id: idOf('employment', uuid(6)),
+									catalog_code: 'BONUS',
+									description: 'Bonus',
+									quantity,
+									incurred_on: PlainDate.unsafe(day)
+								}
+							])
 						)
 					);
 				assert.match(
@@ -519,8 +520,9 @@ describe('an entry dated after the last day', () => {
 						.map((line) => [line.period, line.amount]),
 					[['2026-01', 30]]
 				);
-				const { adhoc_catalog_entry } = yield* storedQuery(t, {
-					adhoc_catalog_entry: { limit: 5 }
+				const adhoc_catalog_entry = yield* t.stored_query.adhoc_catalog_entry({
+					name: 'row',
+					limit: 5
 				});
 				assert.deepEqual(
 					Object.fromEntries(

@@ -6,7 +6,7 @@ import {
 	type StoredTree,
 	type WriteCtx
 } from '@norbital-ai/fuselage';
-import { messageImportAllows } from '../../../lib/message-import.js';
+import { MESSAGE_PARTS, messageImportAllows } from '../../../lib/message-import.js';
 
 const SOURCE = [
 	'source_message',
@@ -47,26 +47,23 @@ const derived = Effect.fnUntraced(function* (
 	const sourceMessages =
 		sourceIds.length === 0
 			? []
-			: (yield* ctx.query({
-					sys_message: {
-						where: { id: { in: sourceIds } },
-						fields: ['integration', 'thread', 'conversation', 'source_at', 'sent_at', 'created_at'],
-						limit: sourceIds.length,
-						as_of: 'act'
-					}
-				})).sys_message.rows;
+			: (yield* ctx.query.sys_message({
+					name: 'default',
+					where: { id: { in: sourceIds } },
+					limit: sourceIds.length,
+					omit: ['text', 'email', ...MESSAGE_PARTS],
+					as_of: 'write'
+				})).rows;
 	const integrationIds = ids(sourceMessages.map((m) => m.integration));
 	const sourceAccounts =
 		integrationIds.length === 0
 			? []
-			: (yield* ctx.query({
-					sys_integration: {
-						where: { id: { in: integrationIds } },
-						fields: ['owner', 'import_start'],
-						limit: integrationIds.length,
-						as_of: 'act'
-					}
-				})).sys_integration.rows;
+			: (yield* ctx.query.sys_integration({
+					name: 'default',
+					where: { id: { in: integrationIds } },
+					limit: integrationIds.length,
+					as_of: 'write'
+				})).rows;
 
 	const result: Patch[] = [];
 	for (const [row, { input, before, after }] of entries.entries()) {
@@ -188,7 +185,7 @@ export default model('project_messages', {
 		by_thread: { on: ['source_key', 'thread_key', 'occurred_at'] },
 		find: { text: ['subject', 'detail', 'sender_name', 'handle'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			project_id: { fields: ['project_name', 'project_number'] },
@@ -196,6 +193,41 @@ export default model('project_messages', {
 			source_message: {
 				fields: ['conversation', 'integration', 'source_at', 'sent_at', 'created_at', 'deleted_at']
 			}
+		},
+		row: { fields: 'all' },
+		/** What filing a message reads of it: it waits on AI for minutes, and an edit of anything here meanwhile stops its write. */
+		intake: {
+			fields: [
+				'subject',
+				'detail',
+				'attachments',
+				'recording',
+				'transcription',
+				'transport',
+				'handle',
+				'sender_name',
+				'source_message',
+				'occurred_at',
+				'project_id',
+				'contact_id',
+				'classification',
+				'extraction_status'
+			]
+		},
+		/** Where a message's filing stands, without its text and files. */
+		filing: {
+			fields: [
+				'source_message',
+				'source_key',
+				'handle',
+				'occurred_at',
+				'project_id',
+				'recording',
+				'transcription',
+				'classification',
+				'classified_by',
+				'extraction_status'
+			]
 		}
 	},
 	create: {

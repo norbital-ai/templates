@@ -1,24 +1,19 @@
 import type { Id, PlainDate, Row } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 
-export const fulfillmentLines = (order: Id<'orders'>, logistics: boolean) =>
+export const fulfillmentLines = (order: Id<'orders'>) =>
 	({
-		order_lines: {
-			...(logistics ? { output: 'logistics' as const } : {}),
-			where: { order: { eq: order } },
-			fields: ['id', 'product_name', 'quantity', 'unit', 'shipped_quantity', 'line_closed'],
-			group: { fields: ['estimated_delivery_date'] },
-			limit: 200
-		}
+		name: 'logistics',
+		where: { order: { eq: order } },
+		limit: 200,
+		omit: ['product', 'order']
 	}) as const;
 
 export const orderDeliveries = (order: Id<'orders'>) =>
 	({
-		transactions: {
-			where: { order: { eq: order }, kind: { eq: 'delivery' }, status: { eq: 'issued' } },
-			fields: ['items'],
-			limit: 100
-		}
+		name: 'row',
+		where: { order: { eq: order }, kind: { eq: 'delivery' }, status: { eq: 'issued' } },
+		limit: 100
 	}) as const;
 
 /** The batch a date typed at an order's head moves: its only one, as saving does. Several batches keep their own dates. */

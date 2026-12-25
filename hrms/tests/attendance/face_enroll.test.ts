@@ -26,7 +26,7 @@ import {
 } from '../../src/lib/ui/person/guided_capture.js';
 import { profilePhoto } from '../../src/data/model/employee_profile/profile_photo.js';
 import { idOf } from '../../src/lib/reads.js';
-import { pack, packTerms, storedQuery, uuid, workspace } from '../kit.js';
+import { pack, packTerms, uuid, workspace } from '../kit.js';
 
 const unitVec = (seed: number, noise = 0): number[] =>
 	l2Normalize(
@@ -300,17 +300,21 @@ describe("the enrolled photo is the profile's avatar", () => {
 				assert.ok(set !== null);
 				expect(set.face_templates?.vectors.length).toBeGreaterThan(1);
 
-				const before = (yield* storedQuery(t, {
-					employee_profile: { where: { id: { eq: PROFILE } }, limit: 1 }
-				})).employee_profile.rows[0];
+				const before = (yield* t.stored_query.employee_profile({
+					name: 'row',
+					where: { id: { eq: PROFILE } },
+					limit: 1
+				})).rows[0];
 				assert.ok(before !== undefined);
 				expect(profilePhoto(before)).toBeNull();
-				const written = yield* self.act({ 'employee_profile.update': [{ target: before, set }] });
+				const written = yield* self.update.employee_profile([{ target: before, set }]);
 				expect(written.kind).toBe('committed');
 
-				const after = (yield* storedQuery(t, {
-					employee_profile: { where: { id: { eq: PROFILE } }, limit: 1 }
-				})).employee_profile.rows[0];
+				const after = (yield* t.stored_query.employee_profile({
+					name: 'row',
+					where: { id: { eq: PROFILE } },
+					limit: 1
+				})).rows[0];
 				assert.ok(after !== undefined);
 				expect(after.face_enrollment_status).toBe('APPROVED');
 				expect(profilePhoto(after)?.id).toBe(uploaded.output.id);

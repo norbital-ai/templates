@@ -49,7 +49,8 @@ export default model('facility_fee', {
 			}
 		}
 	},
-	outputs: {
-		default: { fields: 'all', facility: { fields: ['name'], bank: { fields: ['code'] } } }
+	queries: {
+		default: { fields: 'all', facility: { fields: ['name'], bank: { fields: ['code'] } } },
+		row: { fields: 'all' }
 	}
 });

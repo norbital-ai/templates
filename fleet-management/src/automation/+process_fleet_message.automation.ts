@@ -4,7 +4,7 @@ import * as Predicate from 'effect/Predicate';
 import {
 	automation,
 	id_of,
-	type ActInput,
+	type WriteInput,
 	type FileRef,
 	type Id,
 	type Instant
@@ -12,10 +12,41 @@ import {
 import { formatDecimal } from '../lib/geo.js';
 
 const TRANSPORTS = ['whatsapp', 'email'] as const;
+/** What an envoy's reply and a sender's edit move of a message and its thread while AI reads it: no read here needs it. */
+const MESSAGE_PARTS = [
+	'preview',
+	'content',
+	'meta',
+	'as',
+	'about',
+	'role',
+	'author',
+	'mode',
+	'state',
+	'turn',
+	'read_by',
+	'delivered_turn',
+	'version',
+	'addressed',
+	'refused',
+	'edited_at'
+] as const;
+const THREAD_PARTS = [
+	'title',
+	'envoy',
+	'outputs',
+	'status',
+	'lease_until',
+	'lease_turn',
+	'archived_at',
+	'model',
+	'plan',
+	'updated_at'
+] as const;
 
-type PodUpdate = ActInput<'deliveries.update'>[number];
-type LogCreate = ActInput<'vehicle_logs.create'>[number];
-type AlertCreate = ActInput<'fleet_alerts.create'>[number];
+type PodUpdate = WriteInput<'deliveries.update'>[number];
+type LogCreate = WriteInput<'vehicle_logs.create'>[number];
+type AlertCreate = WriteInput<'fleet_alerts.create'>[number];
 const READABLE_MIME = /^(application\/pdf|image\/|text\/)/;
 const MAX_SNIPPET_LEN = 140;
 
@@ -208,23 +239,13 @@ export default automation({
 					: [];
 		if (ids.length === 0) return none;
 
-		const landed = (yield* ctx.query({
-			sys_message: {
-				where: { id: { in: ids }, direction: { eq: 'inbound' }, deleted_at: { is_null: true } },
-				fields: [
-					'conversation',
-					'integration',
-					'sender',
-					'sender_name',
-					'text',
-					'email',
-					'source_at',
-					'created_at'
-				],
-				order_by: { seq: 'asc' },
-				limit: ids.length
-			}
-		})).sys_message.rows;
+		const landed = (yield* ctx.query.sys_message({
+			name: 'default',
+			where: { id: { in: ids }, direction: { eq: 'inbound' }, deleted_at: { is_null: true } },
+			order_by: { seq: 'asc' },
+			limit: ids.length,
+			omit: MESSAGE_PARTS
+		})).rows;
 
 		// only messages on the workspace's active WhatsApp and email connections are fleet intake
 		const integrationIds = [
@@ -232,17 +253,16 @@ export default automation({
 		];
 		if (integrationIds.length === 0) return none;
 		const transports = new Set<string>(
-			(yield* ctx.query({
-				sys_integration: {
-					where: {
-						id: { in: integrationIds },
-						integration: { in: [...TRANSPORTS] },
-						active: { eq: true }
-					},
-					fields: ['integration'],
-					limit: integrationIds.length
-				}
-			})).sys_integration.rows.map((c) => c.id)
+			(yield* ctx.query.sys_integration({
+				name: 'default',
+				where: {
+					id: { in: integrationIds },
+					integration: { in: [...TRANSPORTS] },
+					active: { eq: true }
+				},
+				limit: integrationIds.length,
+				omit: ['name', 'configuration', 'import_start', 'listen', 'classifier', 'status']
+			})).rows.map((c) => c.id)
 		);
 		const messages = landed.filter((m) => m.integration != null && transports.has(m.integration));
 		if (messages.length === 0) return none;
@@ -251,42 +271,39 @@ export default automation({
 		const senders = messages.flatMap((m) => (m.sender == null ? [] : [m.sender]));
 		const keys = [...new Set(senders.flatMap(phoneKeys))];
 		const emails = [...new Set(senders.filter((s) => s.includes('@')).map((s) => s.toLowerCase()))];
-		const [alreadyLogs, alreadyPods, senderDrivers] = yield* Effect.all([
-			ctx.query({
-				vehicle_logs: {
+		const [alreadyLogs, alreadyPods, senderDrivers] = yield* Effect.all(
+			[
+				ctx.query.vehicle_logs({
+					name: 'filed',
 					where: { source_message_id: { in: msgIds } },
-					fields: ['source_message_id'],
 					limit: msgIds.length + 5
-				}
-			}),
-			ctx.query({
-				deliveries: {
+				}),
+				ctx.query.deliveries({
+					name: 'filed',
 					where: { source_message_id: { in: msgIds } },
-					fields: ['source_message_id'],
 					limit: msgIds.length + 5
-				}
-			}),
-			ctx.query({
-				drivers: {
+				}),
+				ctx.query.drivers({
+					name: 'roster',
 					where: { or: [{ phone_key: { in: keys } }, { email: { in: emails } }] },
-					fields: ['full_name', 'phone_key', 'email'],
 					limit: Math.max(1, (keys.length + emails.length) * 2)
-				}
-			})
-		]);
+				})
+			],
+			{ concurrency: 'unbounded' }
+		);
 
 		const filedMessageIds = new Set<string>([
-			...alreadyLogs.vehicle_logs.rows
+			...alreadyLogs.rows
 				.map((r) => r.source_message_id)
 				.filter((id): id is Id<'sys_message'> => id != null),
-			...alreadyPods.deliveries.rows
+			...alreadyPods.rows
 				.map((r) => r.source_message_id)
 				.filter((id): id is Id<'sys_message'> => id != null)
 		]);
 		const driverOf = (sender: string | null) => {
 			const own = new Set(phoneKeys(sender));
 			const email = sender?.toLowerCase() ?? null;
-			return senderDrivers.drivers.rows.find(
+			return senderDrivers.rows.find(
 				(d) =>
 					(d.phone_key != null && own.has(d.phone_key)) || (d.email != null && d.email === email)
 			);
@@ -306,19 +323,18 @@ export default automation({
 		const convRows =
 			convIds.length === 0
 				? []
-				: (yield* ctx.query({
-						sys_conversation: {
-							where: { id: { in: convIds } },
-							fields: ['inputs'],
-							limit: convIds.length
-						}
-					})).sys_conversation.rows;
+				: (yield* ctx.query.sys_conversation({
+						name: 'default',
+						where: { id: { in: convIds } },
+						limit: convIds.length,
+						omit: THREAD_PARTS
+					})).rows;
 		const convById = new Map(convRows.map((row) => [row.id, row]));
 
 		let processed = 0;
 		let failed = 0;
 		const alertCreates: AlertCreate[] = [];
-		const alertUpdates: ActInput<'fleet_alerts.update'>[number][] = [];
+		const alertUpdates: WriteInput<'fleet_alerts.update'>[number][] = [];
 		let unread: { readonly count: number; readonly at: Instant; readonly latest: string } | null =
 			null;
 
@@ -398,26 +414,29 @@ export default automation({
 			const plateKeys = spellings(plates);
 			const numberKeys = spellings(numbers);
 			const referenceKeys = spellings(references);
-			const named = yield* ctx.query({
-				vehicles: {
-					where: {
-						or: [
-							{ registration_no: { in: plateKeys } },
-							{ driver_id: { in: [...new Set(driverIds)] } }
-						]
-					},
-					fields: ['registration_no', 'driver_id'],
-					limit: Math.max(1, plateKeys.length + driverIds.length * 4)
+			const named = yield* Effect.all(
+				{
+					vehicles: ctx.query.vehicles({
+						name: 'row',
+						where: {
+							or: [
+								{ registration_no: { in: plateKeys } },
+								{ driver_id: { in: [...new Set(driverIds)] } }
+							]
+						},
+						limit: Math.max(1, plateKeys.length + driverIds.length * 4)
+					}),
+					deliveries: ctx.query.deliveries({
+						name: 'row',
+						where: {
+							status: { in: [...OPEN_DELIVERY] },
+							or: [{ delivery_number: { in: numberKeys } }, { do_reference: { in: referenceKeys } }]
+						},
+						limit: Math.max(1, (numberKeys.length + referenceKeys.length) * 4)
+					})
 				},
-				deliveries: {
-					where: {
-						status: { in: [...OPEN_DELIVERY] },
-						or: [{ delivery_number: { in: numberKeys } }, { do_reference: { in: referenceKeys } }]
-					},
-					fields: ['revision', 'delivery_number', 'do_reference'],
-					limit: Math.max(1, (numberKeys.length + referenceKeys.length) * 4)
-				}
-			});
+				{ concurrency: 'unbounded' }
+			);
 			const vehicleByPlate = new Map(
 				named.vehicles.rows.map((v) => [v.registration_no.trim().toUpperCase(), v])
 			);
@@ -546,16 +565,14 @@ export default automation({
 
 		// messages the AI could not read are one problem until someone resolves it, however many there are
 		if (unread !== null) {
-			const [open] = (yield* ctx.query({
-				fleet_alerts: {
-					where: {
-						alert_type: { eq: 'message_intake' },
-						status: { in: ['open', 'acknowledged'] }
-					},
-					fields: ['revision', 'occurrence_count'],
-					limit: 1
-				}
-			})).fleet_alerts.rows;
+			const [open] = (yield* ctx.query.fleet_alerts({
+				name: 'row',
+				where: {
+					alert_type: { eq: 'message_intake' },
+					status: { in: ['open', 'acknowledged'] }
+				},
+				limit: 1
+			})).rows;
 			const count = (open?.occurrence_count ?? 0) + unread.count;
 			const found = {
 				occurrence_count: count,
@@ -579,13 +596,13 @@ export default automation({
 			alertCreates.length > 0 ||
 			alertUpdates.length > 0
 		) {
-			yield* ctx.act(
-				{
-					...(podUpdates.length > 0 ? { 'deliveries.update': podUpdates } : {}),
-					...(logCreates.length > 0 ? { 'vehicle_logs.create': logCreates } : {}),
-					...(alertCreates.length > 0 ? { 'fleet_alerts.create': alertCreates } : {}),
-					...(alertUpdates.length > 0 ? { 'fleet_alerts.update': alertUpdates } : {})
-				},
+			yield* ctx.transaction(
+				[
+					...(podUpdates.length > 0 ? [ctx.update.deliveries(podUpdates)] : []),
+					...(logCreates.length > 0 ? [ctx.create.vehicle_logs(logCreates)] : []),
+					...(alertCreates.length > 0 ? [ctx.create.fleet_alerts(alertCreates)] : []),
+					...(alertUpdates.length > 0 ? [ctx.update.fleet_alerts(alertUpdates)] : [])
+				],
 				{ key: `fleet-intake:${ctx.trigger.id}` }
 			);
 		}

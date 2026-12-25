@@ -28,7 +28,7 @@ export default model('portfolio_settings', {
 			on_delete: 'set_null'
 		}
 	},
-	outputs: {
+	queries: {
 		default: 'all',
 		currency: { fields: ['base_currency'] }
 	},

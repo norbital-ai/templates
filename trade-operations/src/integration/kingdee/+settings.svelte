@@ -19,15 +19,13 @@ so nobody types an internal ID; the account identity each feature is pinned to i
 	const control = $derived(
 		connection === null || !ctx.catalog?.credit_controls
 			? null
-			: ctx.query({
-					credit_controls: {
-						where: { source: { eq: connection } },
-						fields: ['enforcement', 'control_scope', 'customer_targeted', 'observed_at'],
-						limit: 1
-					}
+			: ctx.query.credit_controls({
+					name: 'row',
+					where: { source: { eq: connection } },
+					limit: 1
 				})
 	);
-	const enforced = $derived(control?.current?.credit_controls.rows[0]);
+	const enforced = $derived(control?.current?.rows[0]);
 
 	const READS = [
 		'stockAvailabilityAccount',

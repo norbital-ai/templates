@@ -94,7 +94,7 @@ export default model('contract_terms', {
 		clears: { kind: 'text', many: true, optional: true }
 	},
 	constraints: { one_change: { unique: ['employment_id', 'effective_from'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			// a read reaches a stint's rows through the stint, its person and its company
@@ -104,9 +104,17 @@ export default model('contract_terms', {
 				entity_id: { fields: 'all' }
 			}
 		},
+		row: { fields: 'all' },
 		kiosk: {
 			fields: ['employment_id', 'effective_from', 'shift_pattern_id', 'clears']
-		}
+		},
+		// a run finds a stint's rows by its person
+		payroll: {
+			fields: ['effective_from', 'clears', 'signed_on', ...TERM_FIELDS],
+			employment_id: { fields: ['employee_id'] }
+		},
+		// what a law's rules and a year's return read, found by the stint's person or company
+		facts: { fields: 'all', employment_id: { fields: ['employee_id', 'entity_id'] } }
 	},
 	// every write is checked on the stint it leaves, on its date and at every later change
 	create: {

@@ -23,44 +23,47 @@
 
 	// Costs and driven distance are SQL aggregates over the whole history; efficiency is the latest fuel logs' km/L,
 	// which lives in each log's details.
-	const tcoQuery = $derived(
+	const costQuery = $derived(
 		record === null
 			? null
-			: ctx.query({
-					vehicle_logs: {
-						where: { vehicle_id: { eq: record.id } },
-						aggregate: { by: ['kind'], sum: ['cost'] }
-					},
-					routes: {
-						where: { vehicle_id: { eq: record.id } },
-						aggregate: { sum: ['actual_distance_km'] }
-					}
+			: ctx.query.vehicle_logs({
+					name: 'default',
+					where: { vehicle_id: { eq: record.id } },
+					aggregate: { by: ['kind'], sum: ['cost'] }
+				})
+	);
+	const distanceQuery = $derived(
+		record === null
+			? null
+			: ctx.query.routes({
+					name: 'default',
+					where: { vehicle_id: { eq: record.id } },
+					aggregate: { sum: ['actual_distance_km'] }
 				})
 	);
 	const fuelQuery = $derived(
 		record === null
 			? null
-			: ctx.query({
-					vehicle_logs: {
-						where: { vehicle_id: { eq: record.id }, kind: { eq: 'fuel' } },
-						fields: ['details'],
-						order_by: { occurred_at: 'desc' },
-						limit: RECENT_FUEL_LOGS
-					}
+			: ctx.query.vehicle_logs({
+					name: 'row',
+					where: { vehicle_id: { eq: record.id }, kind: { eq: 'fuel' } },
+					order_by: { occurred_at: 'desc' },
+					limit: RECENT_FUEL_LOGS
 				})
 	);
 
 	const tcoSummary = $derived.by(() => {
-		const data = tcoQuery?.current;
+		const costs = costQuery?.current;
+		const distance = distanceQuery?.current;
 		const fuel = fuelQuery?.current;
-		if (!data || !fuel) return null;
+		if (!costs || !distance || !fuel) return null;
 		return computeTcoSummary({
-			costByKind: data.vehicle_logs.rows.map((row) => ({
+			costByKind: costs.rows.map((row) => ({
 				kind: row.key.kind,
 				cost: row.sum?.cost
 			})),
-			distanceKm: data.routes.sum?.actual_distance_km,
-			kmPerLiter: fuel.vehicle_logs.rows.flatMap((row) =>
+			distanceKm: distance.sum?.actual_distance_km,
+			kmPerLiter: fuel.rows.flatMap((row) =>
 				row.details?.kind === 'fuel' && row.details.km_per_liter != null
 					? [row.details.km_per_liter]
 					: []
@@ -72,18 +75,16 @@
 	const activeRouteQuery = $derived(
 		record === null
 			? null
-			: ctx.query({
-					routes: {
-						where: { vehicle_id: { eq: record.id }, status: { in: ['dispatched', 'en_route'] } },
-						fields: ['destination_name', 'destination_location'],
-						order_by: { planned_departure: 'desc' },
-						limit: 1
-					}
+			: ctx.query.routes({
+					name: 'row',
+					where: { vehicle_id: { eq: record.id }, status: { in: ['dispatched', 'en_route'] } },
+					order_by: { planned_departure: 'desc' },
+					limit: 1
 				})
 	);
 
 	const overlays = $derived.by(() => {
-		const route = activeRouteQuery?.current?.routes.rows[0];
+		const route = activeRouteQuery?.current?.rows[0];
 		if (!record || route === undefined) return [];
 		return [
 			{

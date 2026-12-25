@@ -5,9 +5,10 @@ import { sourceOrder, sourceTransaction } from './synced-kit.js';
 import { expect, it as test } from '@effect/vitest';
 import { workspace, draft, confirm } from './kit.js';
 import { commissionLines } from '../src/lib/reports/commission.js';
-import { reportPages, type ReportReader } from '../src/lib/reports/reader.js';
+import { reportPages } from '../src/lib/reports/reader.js';
+import type { Reader } from '../src/lib/reads.js';
 import { readPurchaseOrderLines } from '../src/lib/reports/purchases.js';
-import { commissionRead, readCommission } from '../src/lib/monthly-commission.js';
+import { readCommission } from '../src/lib/monthly-commission.js';
 test.effect(
 	'commission handles case-insensitive units and a price adjustment of no goods under a custom rule',
 	() =>
@@ -151,13 +152,19 @@ test.live(
 			const as = yield* t.as(t.admin);
 			const finance = yield* t.as(t.member(['finance']));
 
-			const spy = <E>(base: ReportReader<E>) => {
-				const calls: Record<string, unknown>[] = [];
-				const reader: ReportReader<E> = {
-					query: (request) => {
-						calls.push(request);
-						return base.query(request);
-					}
+			const spy = <E>({ query }: Reader<E>) => {
+				const calls: { readonly model: string; readonly read: unknown }[] = [];
+				const reader: Reader<E> = {
+					query: new Proxy(query, {
+						get: (reads, model) => {
+							const ask: unknown = Reflect.get(reads, model);
+							if (typeof ask !== 'function') return ask;
+							return (read: unknown) => {
+								calls.push({ model: String(model), read });
+								return Reflect.apply(ask, undefined, [read]);
+							};
+						}
+					})
 				};
 				return { reader, calls };
 			};
@@ -207,8 +214,8 @@ test.live(
 			]);
 			const poSpy = spy(finance);
 			const bought = (yield* readPurchaseOrderLines(poSpy.reader, october, { orders: true })).lines;
-			expect(poSpy.calls.find((req) => 'parties' in req)).toMatchObject({
-				parties: { where: { related_party: { eq: true } } }
+			expect(poSpy.calls.find(({ model }) => model === 'parties')).toMatchObject({
+				read: { where: { related_party: { eq: true } } }
 			});
 			expect(bought.map((line) => [line.order_number, line.order, line.total])).toEqual([
 				// newest first
@@ -218,13 +225,7 @@ test.live(
 
 			// 2) Commission Board scopes reads by settled_on when multi-page pagination triggers.
 			const commSpy = spy(finance);
-			const commReq = commissionRead(october.from, 1);
-			const { rows: commBoard } = yield* readCommission(
-				commSpy.reader,
-				commReq,
-				yield* commSpy.reader.query(commReq),
-				october.from
-			);
+			const { rows: commBoard } = yield* readCommission(commSpy.reader, october.from, { limit: 1 });
 			expect(Array.isArray(commBoard)).toBe(true);
 		})
 );

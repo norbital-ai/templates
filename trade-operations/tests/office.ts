@@ -120,30 +120,28 @@ const order = (
 		const admin = yield* t.as(t.admin);
 		const on = PlainDate.unsafe(due);
 		return committed(
-			yield* admin.act({
-				'orders.create': [
-					{
-						direction,
-						party: direction === 'sales' ? CUSTOMER : SUPPLIER,
-						...(direction === 'sales' ? { warehouse: WEST } : {}),
-						owner: fixtureId('sys_user', owner.id),
-						currency: 'SGD',
-						payment_terms: NET30,
-						estimated_delivery_date: on,
-						groups: [{ sequence: 1, estimated_delivery_date: on }],
-						lines: [
-							{
-								batch_sequence: 1,
-								product: PRODUCT,
-								quantity: `${tonnes}000`,
-								unit_price: '4',
-								tax_rate: '9',
-								...(reserved === undefined ? {} : { reserved: `${reserved}000` })
-							}
-						]
-					}
-				]
-			})
+			yield* admin.create.orders([
+				{
+					direction,
+					party: direction === 'sales' ? CUSTOMER : SUPPLIER,
+					...(direction === 'sales' ? { warehouse: WEST } : {}),
+					owner: fixtureId('sys_user', owner.id),
+					currency: 'SGD',
+					payment_terms: NET30,
+					estimated_delivery_date: on,
+					groups: [{ sequence: 1, estimated_delivery_date: on }],
+					lines: [
+						{
+							batch_sequence: 1,
+							product: PRODUCT,
+							quantity: `${tonnes}000`,
+							unit_price: '4',
+							tax_rate: '9',
+							...(reserved === undefined ? {} : { reserved: `${reserved}000` })
+						}
+					]
+				}
+			])
 		).of('orders').id;
 	});
 export const sell = (
@@ -158,21 +156,24 @@ export const buy = (t: T, owner: { readonly id: string }, tonnes: string, due: s
 export const move = (t: T, id: Id<'orders'>, due: string) =>
 	Effect.gen(function* () {
 		const admin = yield* t.as(t.admin);
-		const { order_groups } = yield* admin.query({
-			order_groups: { where: { order: { eq: id } }, fields: ['revision'] }
+		const order_groups = yield* admin.query.order_groups({
+			name: 'row',
+			where: { order: { eq: id } }
 		});
-		yield* admin.act({
-			'order_groups.update': order_groups.rows.map(({ id: group, revision }) => ({
+		yield* admin.update.order_groups(
+			order_groups.rows.map(({ id: group, revision }) => ({
 				target: { id: group, revision },
 				set: { estimated_delivery_date: PlainDate.unsafe(due) }
 			}))
-		});
+		);
 	});
 /** How the notices name an order, as `orderTitle` writes it, by its number. */
 export const numbers = (t: T, ids: readonly Id<'orders'>[]) =>
 	Effect.gen(function* () {
-		const { orders } = yield* (yield* t.as(t.admin)).query({
-			orders: { where: { id: { in: [...ids] } }, fields: ['number'], limit: ids.length }
+		const orders = yield* (yield* t.as(t.admin)).query.orders({
+			name: 'row',
+			where: { id: { in: [...ids] } },
+			limit: ids.length
 		});
 		return (id: Id<'orders'>) => orders.rows.find((row) => row.id === id)?.number ?? 'none';
 	});

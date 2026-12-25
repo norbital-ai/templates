@@ -54,35 +54,28 @@ the other side shows how far the reading is.
 	const id = $derived(record.id);
 	const typeId = $derived(record.document_type_id);
 	const reviewerId = $derived(record.reviewed_by);
-	const about = $derived(
-		ctx.query({
-			document_types: {
-				where: { id: { eq: typeId } },
-				fields: ['title', 'sections', 'rules'],
-				limit: 1
-			},
-			source_files: {
-				where: { document_id: { eq: id } },
-				fields: ['revision', 'title', 'file'],
-				order_by: { id: 'asc' },
-				limit: 100
-			}
+	const types = $derived(
+		ctx.query.document_types({ name: 'default', where: { id: { eq: typeId } }, limit: 1 })
+	);
+	const files = $derived(
+		ctx.query.source_files({
+			name: 'default',
+			where: { document_id: { eq: id } },
+			order_by: { id: 'asc' },
+			limit: 100
 		})
 	);
 	const reviewer = $derived(
 		reviewerId === null
 			? null
-			: ctx.query({
-					sys_user: {
-						output: 'directory',
-						where: { id: { eq: reviewerId } },
-						fields: ['name'],
-						limit: 1
-					}
+			: ctx.query.sys_user({
+					name: 'directory',
+					where: { id: { eq: reviewerId } },
+					limit: 1
 				})
 	);
-	const type = $derived(about.current?.document_types.rows[0] ?? null);
-	const sources = $derived(about.current?.source_files.rows ?? []);
+	const type = $derived(types.current?.rows[0] ?? null);
+	const sources = $derived(files.current?.rows ?? []);
 	const places = $derived(record.places ?? []);
 	const checks = $derived(record.checks ?? []);
 	const corrections = $derived(record.corrections ?? []);
@@ -127,7 +120,7 @@ the other side shows how far the reading is.
 		set: { corrections?: typeof corrections; places?: readonly Place[] },
 		saved: string
 	) =>
-		act.run(ctx.act({ 'documents.update': [{ target, set }] }), {
+		act.run(ctx.update.documents([{ target, set }]), {
 			saved,
 			then: () => (marking = null)
 		});
@@ -154,9 +147,7 @@ the other side shows how far the reading is.
 		const files: FileRef[] = [next].flat().flatMap((one) => (isFile(one) ? [file_ref(one)] : []));
 		if (files.length === 0) return;
 		act.run(
-			ctx.act({
-				'source_files.create': files.map((file) => ({ document_id: id, title: file.name, file }))
-			}),
+			ctx.create.source_files(files.map((file) => ({ document_id: id, title: file.name, file }))),
 			{ saved: t('files.added') }
 		);
 	}
@@ -170,7 +161,7 @@ the other side shows how far the reading is.
 			}).pipe(
 				Effect.map((yes) => {
 					if (yes)
-						act.run(ctx.act({ 'source_files.delete': [{ target: file }] }), {
+						act.run(ctx.delete.source_files([{ target: file }]), {
 							saved: t('files.removed')
 						});
 				})
@@ -179,11 +170,9 @@ the other side shows how far the reading is.
 
 	const decide = (status: 'approved' | 'rejected' | 'needs_review') =>
 		act.run(
-			ctx.act({
-				'documents.update': [
-					{ target, set: { status, ...(note.trim() === '' ? {} : { review_note: note.trim() }) } }
-				]
-			}),
+			ctx.update.documents([
+				{ target, set: { status, ...(note.trim() === '' ? {} : { review_note: note.trim() }) } }
+			]),
 			{
 				saved: t(`review.${status}`),
 				then: () => {
@@ -205,7 +194,7 @@ the other side shows how far the reading is.
 							{
 								...record,
 								type,
-								reviewer: reviewer?.current?.sys_user.rows[0]?.name ?? null
+								reviewer: reviewer?.current?.rows[0]?.name ?? null
 							},
 							language
 						)

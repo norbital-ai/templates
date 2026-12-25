@@ -17,11 +17,13 @@ export default model('services', {
 	},
 	constraints: { name: { unique: ['name'] } },
 	indexes: { find: { text: ['name', 'category', 'skill'] } },
-	outputs: {
+	queries: {
 		default: 'all',
 		customer: { fields: { exclude: ['active'] } },
 		portal: { fields: { exclude: ['skill', 'active'] } },
-		provider: { fields: ['name', 'category', 'duration_minutes', 'description'] }
+		provider: { fields: ['name', 'category', 'duration_minutes', 'description'] },
+		/** What a start time is found by. */
+		matching: { fields: ['skill', 'duration_minutes', 'active'] }
 	},
 	create: {
 		fields: 'all',

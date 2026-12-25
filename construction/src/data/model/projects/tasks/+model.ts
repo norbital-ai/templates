@@ -83,7 +83,7 @@ export default model('tasks', {
 		by_project_status: { on: ['project_id', 'status'] },
 		find: { text: ['task_code', 'wbs_path', 'title', 'zone'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			project_id: { fields: ['project_name', 'project_number'] },
@@ -91,7 +91,68 @@ export default model('tasks', {
 			assignee: { fields: ['name'] },
 			subcontractor_id: { fields: ['full_name', 'company_name', 'trade_specialty'] },
 			source_message_id: { fields: ['subject', 'transport'] }
-		}
+		},
+		row: { fields: 'all' },
+		/** The project's timeline and WBS: every task of it, without its body and files. */
+		programme: {
+			fields: [
+				'project_id',
+				'task_code',
+				'wbs_path',
+				'title',
+				'kind',
+				'is_milestone',
+				'zone',
+				'trade_specialty',
+				'subcontractor_id',
+				'status',
+				'priority',
+				'progress_pct',
+				'schedule_range',
+				'bim_express_ids',
+				'last_updated_on'
+			]
+		},
+		/** The columns a schedule file holds. */
+		schedule: {
+			fields: [
+				'project_id',
+				'task_code',
+				'wbs_path',
+				'title',
+				'is_milestone',
+				'schedule_range',
+				'progress_pct',
+				'trade_specialty',
+				'external_id'
+			]
+		},
+		/** What a message is matched to a task by, and what filing it moves. */
+		filing: {
+			fields: [
+				'project_id',
+				'task_code',
+				'title',
+				'status',
+				'progress_pct',
+				'schedule_range',
+				'attachments'
+			]
+		},
+		/** The model elements each task builds. */
+		elements: {
+			fields: [
+				'project_id',
+				'kind',
+				'task_code',
+				'title',
+				'status',
+				'bim_express_ids',
+				'bim_global_ids'
+			]
+		},
+		/** The codes a project has taken. */
+		codes: { fields: ['project_id', 'task_code'] }
 	},
 	create: {
 		fields: { exclude: ['status'] },
@@ -104,12 +165,10 @@ export default model('tasks', {
 			if (needsCode) {
 				const projectIds = [...new Set(changes.map((c) => c.after.project_id))];
 				// every allocated-style code of these projects, unpaged: a read past the cap fails rather than reissue a code
-				const existing = (yield* ctx.query({
-					tasks: {
-						where: { project_id: { in: projectIds }, task_code: { like: 'T-%' } },
-						fields: ['project_id', 'task_code']
-					}
-				})).tasks.rows;
+				const existing = (yield* ctx.query.tasks({
+					name: 'codes',
+					where: { project_id: { in: projectIds }, task_code: { like: 'T-%' } }
+				})).rows;
 				for (const row of existing) {
 					const m = /^T-(\d+)$/i.exec(row.task_code.trim());
 					const num = m ? Number(m[1]) : 0;

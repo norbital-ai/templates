@@ -197,14 +197,12 @@
 								disabled={act.pending}
 								onclick={() =>
 									act.run(
-										ctx.act({
-											'meeting_speakers.update': [
-												{
-													target: { id: speaker.id, revision: speaker.revision },
-													set: { contact: match.id }
-												}
-											]
-										})
+										ctx.update.meeting_speakers([
+											{
+												target: { id: speaker.id, revision: speaker.revision },
+												set: { contact: match.id }
+											}
+										])
 									)}
 							>
 								{t('voice.suggest', { name: match.name })}

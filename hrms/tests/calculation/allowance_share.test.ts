@@ -11,7 +11,6 @@ import {
 	lawAt,
 	lawWith,
 	pack,
-	storedQuery,
 	uuid,
 	packTerms,
 	withSister,
@@ -69,16 +68,18 @@ const split = (stint: Seed[string][number] = {}, terms: Seed[string][number] = {
 };
 /** Each payslip's SUA lines, summed. */
 const allowance = (t: Stage) =>
-	storedQuery(t, { payslip: { limit: 12 } }).pipe(
-		Effect.map((got) =>
-			got.payslip.rows.map((slip) =>
-				Schema.decodeUnknownSync(PayslipBreakdown)(slip.breakdown).lines.reduce(
-					(total, line) => total + (line.code === 'SUA' ? line.amount : 0),
-					0
+	t.stored_query
+		.payslip({ name: 'row', limit: 12 })
+		.pipe(
+			Effect.map((got) =>
+				got.rows.map((slip) =>
+					Schema.decodeUnknownSync(PayslipBreakdown)(slip.breakdown).lines.reduce(
+						(total, line) => total + (line.code === 'SUA' ? line.amount : 0),
+						0
+					)
 				)
 			)
-		)
-	);
+		);
 /** June's run in a workspace of its own: each payslip's allowance. */
 const june = (from: Seed) =>
 	Effect.gen(function* () {
@@ -104,7 +105,7 @@ describe('an allowance and the share of the period paid', () => {
 		Effect.gen(function* () {
 			const t = yield* Company;
 			yield* run(t, '2026-06');
-			const { payslip } = yield* storedQuery(t, { payslip: { limit: 1 } });
+			const payslip = yield* t.stored_query.payslip({ name: 'row', limit: 1 });
 			const { checkpoints } = Schema.decodeUnknownSync(PayslipBreakdown)(
 				payslip.rows[0]?.breakdown
 			);

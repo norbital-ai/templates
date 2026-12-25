@@ -20,7 +20,6 @@ import {
 	wholeDays,
 	workspace,
 	leaveCreate,
-	storedQuery,
 	decimalNumber,
 	packTerms,
 	withParameters
@@ -90,15 +89,13 @@ const MAN = seedOf('MALE');
 const BIRTH = { kind: 'CHILD_BIRTH', on: '2026-03-02' };
 const take = (t: Kit, code: string, dates: readonly string[], employment = EMPLOYMENT) =>
 	Effect.flatMap(t.as(t.admin), (caller) =>
-		caller.act({
-			'leave_catalog_entry.create': [
-				leaveCreate({
-					employment_id: employment,
-					catalog_code: code,
-					days: wholeDays(...dates)
-				})
-			]
-		})
+		caller.create.leave_catalog_entry([
+			leaveCreate({
+				employment_id: employment,
+				catalog_code: code,
+				days: wholeDays(...dates)
+			})
+		])
 	);
 /** The stint's events are now these; answers the stint. */
 const record = (t: Kit, ...events: readonly JsonObject[]) =>
@@ -147,11 +144,9 @@ describe('a birth on the stint', () => {
 				yield* syncAll(t);
 				assert.deepEqual(yield* periodsOf(t, 'MATERNITY_LEAVE'), {});
 				yield* record(t, BIRTH);
-				const [held] = (yield* storedQuery(t, { employment: { limit: 1 } })).employment.rows;
+				const [held] = (yield* t.stored_query.employment({ name: 'row', limit: 1 })).rows;
 				assert.ok(held !== undefined);
-				yield* admin.act({
-					'employment.update': [{ target: held, set: { employee_number: 'W1-R' } }]
-				});
+				yield* admin.update.employment([{ target: held, set: { employee_number: 'W1-R' } }]);
 				yield* t.run_due();
 				assert.deepEqual(yield* movesOf(t, 'MATERNITY_LEAVE'), [
 					['ADD', 'ZZ.E.2026-03-02', 'entitled', GRANT]

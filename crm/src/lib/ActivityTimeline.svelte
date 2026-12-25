@@ -1,11 +1,10 @@
 <script lang="ts">
-	import { Effect } from 'effect';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { async_action, fork } from '@norbital-ai/ui/effect';
-	import type { Cursor, Id } from '@norbital-ai/fuselage';
-	import { Duration } from 'effect';
+	import type { Cursor, Id, QueryRow } from '@norbital-ai/fuselage';
+	import { Duration, Effect } from 'effect';
 	import {
 		toast,
 		Icon,
@@ -64,29 +63,15 @@
 	);
 	/** `ctx.t` as the catalog lookup `enum_text` reads an activity kind's words through. */
 	const words: { t(key: string): string } = ctx;
-	const fields = [
-		'subject',
-		'kind',
-		'occurred_at',
-		'source_key',
-		'source_user',
-		'thread_key',
-		'handle',
-		'direction'
-	] as const;
 	const read = (owner: typeof context, after?: Cursor) =>
-		ctx.query({
-			activities: {
-				where: owner.where,
-				fields,
-				order_by: { occurred_at: 'desc' },
-				limit: 50,
-				...(after === undefined ? {} : { after }),
-				project_id: { fields: ['name'] }
-			}
+		ctx.query.activities({
+			name: 'timeline',
+			where: owner.where,
+			order_by: { occurred_at: 'desc' },
+			limit: 50,
+			...(after === undefined ? {} : { after })
 		});
-	type Answer = NonNullable<ReturnType<typeof read>['current']>;
-	const item = (row: Answer['activities']['rows'][number]) => ({
+	const item = (row: QueryRow<'activities', 'timeline'>) => ({
 		...row,
 		project_id: row.project_id?.id ?? null,
 		project_name: row.project_id?.name ?? null
@@ -98,7 +83,7 @@
 	const current = $derived.by(() => {
 		if (held !== latest) retained.clear();
 		held = latest;
-		const page = latest.current?.activities;
+		const page = latest.current;
 		if (page === undefined) return undefined;
 		const currentIds = new Set<string>(page.rows.map((row) => row.id));
 		const oldest = page.rows.at(-1)?.occurred_at;
@@ -239,7 +224,7 @@
 		olderState = { kind: 'loading', owner };
 		fork(
 			read(owner, next).pipe(
-				Effect.map(({ activities: page }) => {
+				Effect.map((page) => {
 					archive = {
 						owner,
 						rows: [...(archive?.owner === owner ? archive.rows : []), ...page.rows.map(item)],

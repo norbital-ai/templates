@@ -9,13 +9,12 @@
 	import { WAITING_ADVICES } from '../../lib/attention.js';
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
-	const pending = ctx.query({
-		bank_document: {
-			where: WAITING_ADVICES,
-			aggregate: { count: true }
-		}
+	const pending = ctx.query.bank_document({
+		name: 'default',
+		where: WAITING_ADVICES,
+		aggregate: { count: true }
 	});
-	const pendingCount = $derived(pending.current?.bank_document.count ?? 0);
+	const pendingCount = $derived(pending.current?.count ?? 0);
 </script>
 
 {#snippet linesTab()}

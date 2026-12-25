@@ -1,14 +1,8 @@
-import type { EffectCtx } from '@norbital-ai/fuselage';
-import { Effect } from 'effect';
+import { PlainDate, type EffectCtx } from '@norbital-ai/fuselage';
+import { BigDecimal, Effect } from 'effect';
 import { isExit, termsChange } from './person.js';
 import { inForce } from '../../../../lib/dated.js';
-import {
-	addDays,
-	getErrorMessage,
-	Refusal,
-	type Json,
-	type JsonObject
-} from '../../../../lib/foundation.js';
+import { addDays, getErrorMessage, Refusal, type JsonObject } from '../../../../lib/foundation.js';
 import { buildLoanSchedule } from '../../entry/loan_catalog_entry/service/loan_schedule.js';
 import { closedCycles, closedTo } from '../../entry/loan_catalog_entry/service/loan_settlement.js';
 import { idsOf, objectValue, queryRows } from '../../../../lib/reads.js';
@@ -18,8 +12,6 @@ import { idsOf, objectValue, queryRows } from '../../../../lib/reads.js';
  * raised for it. This routine keeps the rest in step with the person's stints: the tasks an exit raised, contract
  * renewal tasks once an exit or renewal is recorded, and a loan's final settlement.
  */
-const CHAIN = ['id', 'employee_id', 'effective_range', 'ending'] as const;
-
 /** The stints among these that are exits now, each with its last day. */
 export const exitsIn = (chain: readonly JsonObject[]): ReadonlyMap<string, string> =>
 	new Map(
@@ -33,17 +25,17 @@ export const exitsIn = (chain: readonly JsonObject[]): ReadonlyMap<string, strin
  * exit stands again; so are the tasks to renew a contract that has ended or been renewed. One HR waived stays waived.
  */
 export const reconcile = Effect.fn('dependants.reconcile')(function* (
-	ctx: Pick<EffectCtx, 'act' | 'query'>,
+	ctx: Pick<EffectCtx, 'query' | 'create' | 'update' | 'delete' | 'transaction'>,
 	employees: readonly string[]
 ) {
 	// every stint of each person: a task or loan hangs on the stint whose exit it answered
 	const people = idsOf('employee_profile', employees);
-	const { employment: stints = [] } = yield* queryRows(ctx.query, {
-		employment: {
+	const { employment: stints } = yield* queryRows({
+		employment: ctx.query.employment({
+			name: 'payroll',
 			where: { employee_id: { in: people } },
-			fields: [...CHAIN],
 			limit: 10000
-		}
+		})
 	});
 	if (stints.length === 0) return;
 	const mine = {
@@ -54,48 +46,54 @@ export const reconcile = Effect.fn('dependants.reconcile')(function* (
 			)
 		}
 	};
-	const found = yield* queryRows(ctx.query, {
-		loan_catalog_entry: {
+	const found = yield* queryRows({
+		loan_catalog_entry: ctx.query.loan_catalog_entry({ name: 'row', where: mine, limit: 10000 }),
+		loan_catalog_entry_repayment: ctx.query.loan_catalog_entry_repayment({
+			name: 'row',
 			where: mine,
-			fields: ['id', 'employment_id', 'quantity', 'repayment_period'],
 			limit: 10000
-		},
-		loan_catalog_entry_repayment: {
-			where: mine,
-			fields: ['id', 'revision', 'employment_id', 'loan_id', 'amount', 'paid_on', 'kind'],
-			limit: 10000
-		},
-		obligation: {
+		}),
+		obligation: ctx.query.obligation({
+			name: 'row',
 			where: {
 				...mine,
 				kind: { in: ['EXIT_DUTY', 'CONTRACT_RENEWAL'] },
 				state: { in: ['OPEN', 'SUPERSEDED'] }
 			},
-			fields: ['id', 'revision', 'employment_id', 'kind', 'occurrence_key', 'state'],
 			limit: 10000
-		}
+		})
 	});
 	const exits = exitsIn(stints);
 	const cancelled = new Set(stints.map((row) => row.id).filter((id) => !exits.has(id)));
 
 	// A cancelled exit's loan still holding the final settlement no closed month took goes back to monthly instalments.
-	const remove: string[] = [];
-	const instalments: JsonObject[] = [];
-	const repayments = Map.groupBy(found.loan_catalog_entry_repayment ?? [], (row) => row.loan_id);
-	const settled = (found.loan_catalog_entry ?? []).filter(
+	const remove = new Set<string>();
+	const instalments = [];
+	const repayments = Map.groupBy(found.loan_catalog_entry_repayment, (row) => row.loan_id);
+	const settled = found.loan_catalog_entry.filter(
 		(loan) =>
 			cancelled.has(loan.employment_id) &&
 			(repayments.get(loan.id) ?? []).some((row) => row.kind === 'FINAL_SETTLEMENT')
 	);
 	// what closed months took, read only where a settlement stands to be put back
+	const closed = closedCycles(people);
 	const cycles =
 		settled.length === 0
-			? []
-			: (yield* ctx.query({ payroll_run: closedCycles(people) })).payroll_run.rows;
+			? undefined
+			: yield* Effect.all(
+					{
+						payroll_run: ctx.query.payroll_run(closed.payroll_run),
+						payslip: ctx.query.payslip(closed.payslip)
+					},
+					{ concurrency: 'unbounded' }
+				);
 	const reach = new Map(
 		stints.map((row) => {
 			const { to } = objectValue(row.effective_range);
-			return [row.id, closedTo(cycles, row.id, typeof to === 'string' ? to : null)] as const;
+			return [
+				row.id,
+				cycles === undefined ? '' : closedTo(cycles, row.id, typeof to === 'string' ? to : null)
+			] as const;
 		})
 	);
 	for (const loan of settled) {
@@ -120,31 +118,27 @@ export const reconcile = Effect.fn('dependants.reconcile')(function* (
 				}),
 			catch: (error) => new Refusal({ message: getErrorMessage(error) })
 		});
-		remove.push(...plan.remove);
+		for (const id of plan.remove) remove.add(id);
 		instalments.push(
 			...plan.create.map((item) => ({
 				employment_id: loan.employment_id,
 				loan_id: loan.id,
-				amount: item.amount,
-				paid_on: item.paid_on
+				amount: BigDecimal.format(BigDecimal.fromNumberUnsafe(item.amount)),
+				paid_on: PlainDate.unsafe(item.paid_on)
 			}))
 		);
 	}
-	const revisions = new Map(
-		(found.loan_catalog_entry_repayment ?? []).map((row) => [String(row.id), row.revision])
+	const gone = found.loan_catalog_entry_repayment.flatMap(({ id, revision }) =>
+		remove.has(id) ? [{ target: { id, revision } }] : []
 	);
 
 	// The tasks: each ends its key with the day it answers, and is open while that day stands. The reason is for HR to read.
-	const tasks = found.obligation ?? [];
+	const tasks = found.obligation;
 	const termsByStint = tasks.some((task) => task.kind === 'CONTRACT_RENEWAL')
 		? Map.groupBy(
-				(yield* queryRows(ctx.query, {
-					contract_terms: {
-						where: mine,
-						fields: ['id', 'employment_id', 'effective_from', 'signed_contract_period', 'clears'],
-						limit: 10000
-					}
-				})).contract_terms ?? [],
+				(yield* queryRows({
+					contract_terms: ctx.query.contract_terms({ name: 'row', where: mine, limit: 10000 })
+				})).contract_terms,
 				(row) => String(row.employment_id)
 			)
 		: new Map<string, readonly JsonObject[]>();
@@ -167,9 +161,9 @@ export const reconcile = Effect.fn('dependants.reconcile')(function* (
 			? null
 			: 'The contract was renewed or converted to open-ended.';
 	};
-	const moves = tasks.flatMap((task): JsonObject[] => {
+	const moves = tasks.flatMap((task) => {
 		const reason = superseded(task);
-		const state = reason === null ? 'OPEN' : 'SUPERSEDED';
+		const state = reason === null ? ('OPEN' as const) : ('SUPERSEDED' as const);
 		return task.state === state
 			? []
 			: [
@@ -180,15 +174,10 @@ export const reconcile = Effect.fn('dependants.reconcile')(function* (
 				];
 	});
 
-	const acts: Record<string, Json> = Object.fromEntries(
-		[
-			[
-				'loan_catalog_entry_repayment.delete',
-				remove.map((id) => ({ target: { id, revision: revisions.get(id) ?? null } }))
-			] as const,
-			['loan_catalog_entry_repayment.create', instalments] as const,
-			['obligation.update', moves] as const
-		].filter(([, input]) => input.length > 0)
-	);
-	if (Object.keys(acts).length > 0) yield* ctx.act(acts);
+	const writes = [
+		...(gone.length === 0 ? [] : [ctx.delete.loan_catalog_entry_repayment(gone)]),
+		...(instalments.length === 0 ? [] : [ctx.create.loan_catalog_entry_repayment(instalments)]),
+		...(moves.length === 0 ? [] : [ctx.update.obligation(moves)])
+	];
+	if (writes.length > 0) yield* ctx.transaction(writes);
 });

@@ -13,7 +13,7 @@ export default policy({
 	capabilities: { apps: ['field_ops_contractor'] },
 	grants: {
 		sites: {
-			outputs: {
+			queries: {
 				contractor: {
 					where: { job_assignments: { some: OWN } },
 					// a site's other jobs are not theirs
@@ -22,7 +22,7 @@ export default policy({
 			}
 		},
 		job_assignments: {
-			outputs: { contractor: { where: OWN } },
+			queries: { contractor: { where: OWN } },
 			update: {
 				fields: [
 					'status',
@@ -37,7 +37,7 @@ export default policy({
 			}
 		},
 		photo_evidence: {
-			outputs: { contractor: { where: OWN_JOB } },
+			queries: { contractor: { where: OWN_JOB } },
 			// a photo is evidence for the review: filed only against a job they hold
 			create: {
 				fields: ['job_assignment_id', 'photo'],
@@ -46,6 +46,6 @@ export default policy({
 			}
 		},
 		// messages are filed by the WhatsApp envoy, never typed by a contractor
-		communication_logs: { outputs: { contractor: { where: OWN_JOB } } }
+		communication_logs: { queries: { contractor: { where: OWN_JOB } } }
 	}
 });

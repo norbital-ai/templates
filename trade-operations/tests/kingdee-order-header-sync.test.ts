@@ -34,9 +34,7 @@ const unauditedSale = Effect.fnUntraced(function* () {
 		readonly estimated_delivery_date?: Day;
 	}) {
 		committed(
-			yield* s.as.act({
-				'orders.update': [{ target: yield* s.t.target('orders', s.sale.order), set }]
-			})
+			yield* s.as.update.orders([{ target: yield* s.t.target('orders', s.sale.order), set }])
 		).of('orders');
 	});
 	/** The header of the last order Kingdee was sent. */
@@ -114,11 +112,10 @@ layer(ledger(), { excludeTestServices: true })(
 					yield* s.pull;
 					const placed = () =>
 						Effect.gen(function* () {
-							const { order_lines } = yield* s.as.query({
-								order_lines: {
-									where: { order: { eq: s.sale.order } },
-									group: { fields: ['estimated_delivery_date'] }
-								}
+							const order_lines = yield* s.as.query.order_lines({
+								name: 'default',
+								where: { order: { eq: s.sale.order } },
+								omit: ['product', 'order']
 							});
 							return Object.fromEntries(
 								order_lines.rows.map((line) => [
@@ -129,22 +126,19 @@ layer(ledger(), { excludeTestServices: true })(
 						});
 					expect(yield* placed()).toEqual({ '1': '2026-11-10', '2': '2026-12-20' });
 
-					const { order_groups } = yield* s.as.query({
-						order_groups: {
-							where: { order: { eq: s.sale.order }, estimated_delivery_date: { eq: '2026-11-10' } }
-						}
+					const order_groups = yield* s.as.query.order_groups({
+						name: 'row',
+						where: { order: { eq: s.sale.order }, estimated_delivery_date: { eq: '2026-11-10' } }
 					});
 					const first = order_groups.rows[0];
 					if (!first) throw new Error('Expected the first batch');
 					committed(
-						yield* s.as.act({
-							'order_groups.update': [
-								{
-									target: yield* s.t.target('order_groups', first.id),
-									set: { estimated_delivery_date: PlainDate('2026-11-15') }
-								}
-							]
-						})
+						yield* s.as.update.order_groups([
+							{
+								target: yield* s.t.target('order_groups', first.id),
+								set: { estimated_delivery_date: PlainDate('2026-11-15') }
+							}
+						])
 					).of('order_groups');
 					yield* s.t.deliver();
 					expect(sentDates()).toEqual({ '1': '2026-11-15', '2': '2026-12-20' });
@@ -162,8 +156,9 @@ layer(ledger(), { excludeTestServices: true })(
 					yield* s.t.deliver();
 					expect(s.sent()).toHaveLength(before);
 					// the order's one batch carries its date to Kingdee, so the refusal is the batch's
-					const { order_groups } = yield* s.as.query({
-						order_groups: { where: { order: { eq: s.sale.order } } }
+					const order_groups = yield* s.as.query.order_groups({
+						name: 'row',
+						where: { order: { eq: s.sale.order } }
 					});
 					expect(order_groups.rows.map((row) => row.$sync?.kingdee?.status)).toEqual(['failed']);
 				})
@@ -204,33 +199,31 @@ layer(ledger(), { excludeTestServices: true })(
 					const [sold] = (yield* s.read()).order_lines.rows;
 					if (!sold) throw new Error('Expected the sale to hold a line');
 					expect(
-						yield* s.as.act({
-							'orders.update': [
-								{
-									target: yield* s.t.target('orders', s.sale.order),
-									set: {
-										groups: { create: [{ sequence: 2, estimated_delivery_date: later }] },
-										lines: {
-											update: [
-												{
-													target: yield* s.t.target('order_lines', s.sale.line),
-													set: { quantity: '6' }
-												}
-											],
-											create: [
-												{
-													batch_sequence: 2,
-													product: sold.product,
-													quantity: '4',
-													unit_price: '5',
-													tax_rate: '9'
-												}
-											]
-										}
+						yield* s.as.update.orders([
+							{
+								target: yield* s.t.target('orders', s.sale.order),
+								set: {
+									groups: { create: [{ sequence: 2, estimated_delivery_date: later }] },
+									lines: {
+										update: [
+											{
+												target: yield* s.t.target('order_lines', s.sale.line),
+												set: { quantity: '6' }
+											}
+										],
+										create: [
+											{
+												batch_sequence: 2,
+												product: sold.product,
+												quantity: '4',
+												unit_price: '5',
+												tax_rate: '9'
+											}
+										]
 									}
 								}
-							]
-						})
+							}
+						])
 					).toMatchObject({ kind: 'committed' });
 					yield* s.t.deliver();
 					const made = writes().slice(before);
@@ -276,12 +269,11 @@ layer(ledger(), { excludeTestServices: true })(
 							yield* s.pull;
 							// the lines leave first; the batch they left goes with the next read
 							yield* s.pull;
-							const { order_groups } = yield* s.as.query({
-								order_groups: {
-									where: { order: { eq: s.sale.order } },
-									lines: { fields: ['source_entry_id'] },
-									order_by: { estimated_delivery_date: 'asc' }
-								}
+							const order_groups = yield* s.as.query.order_groups({
+								name: 'default',
+								where: { order: { eq: s.sale.order } },
+								order_by: { estimated_delivery_date: 'asc' },
+								omit: ['order']
 							});
 							return order_groups.rows.map((row) => [
 								row.estimated_delivery_date,
@@ -292,15 +284,13 @@ layer(ledger(), { excludeTestServices: true })(
 					expect(yield* due('2026-11-25')).toEqual([['2026-11-25', ['1']]]);
 					expect(yield* due('2026-11-10')).toEqual([['2026-11-10', ['1']]]);
 					// a batch someone adds here waits for its lines
-					yield* s.as.act({
-						'order_groups.create': [
-							{
-								order: s.sale.order,
-								sequence: 2,
-								estimated_delivery_date: PlainDate('2026-12-24')
-							}
-						]
-					});
+					yield* s.as.create.order_groups([
+						{
+							order: s.sale.order,
+							sequence: 2,
+							estimated_delivery_date: PlainDate('2026-12-24')
+						}
+					]);
 					expect(yield* due('2026-11-12')).toEqual([
 						['2026-11-12', ['1']],
 						['2026-12-24', []]
@@ -312,17 +302,16 @@ layer(ledger(), { excludeTestServices: true })(
 			Effect.gen(function* () {
 				const s = yield* syncedSale();
 				committed(
-					yield* s.as.act({
-						'orders.update': [
-							{
-								target: yield* s.t.target('orders', s.sale.order),
-								set: { estimated_delivery_date: PlainDate('2026-12-01') }
-							}
-						]
-					})
+					yield* s.as.update.orders([
+						{
+							target: yield* s.t.target('orders', s.sale.order),
+							set: { estimated_delivery_date: PlainDate('2026-12-01') }
+						}
+					])
 				).of('orders');
-				const { order_groups } = yield* s.as.query({
-					order_groups: { where: { order: { eq: s.sale.order } } }
+				const order_groups = yield* s.as.query.order_groups({
+					name: 'row',
+					where: { order: { eq: s.sale.order } }
 				});
 				expect(order_groups.rows.map((row) => row.estimated_delivery_date)).toEqual(['2026-12-01']);
 				yield* s.t.deliver();
@@ -345,9 +334,8 @@ layer(ledger(), { excludeTestServices: true })(
 					const own = s.fixture.tables.SEOrder?.find((row) => row.fid === s.fid);
 					if (!own) throw new Error('Owned SO required');
 					yield* s.pull;
-					const orders = Effect.map(
-						s.as.query({ orders: { fields: ['id'], limit: 200 } }),
-						({ orders }) => orders.rows.map((row) => row.id).sort()
+					const orders = Effect.map(s.as.query.orders({ name: 'row', limit: 200 }), (orders) =>
+						orders.rows.map((row) => row.id).sort()
 					);
 					const before = yield* orders;
 					// Kingdee archived our original and made a later row, with its own FUUID, the live order
@@ -387,8 +375,8 @@ layer(ledger(), { excludeTestServices: true })(
 					owner: second,
 					kingdee: { owner_verified: false, employee_id: '999' }
 				});
-				const follow = yield* s.as.query({ orders: { where: followUpOrders, fields: ['id'] } });
-				expect(follow.orders.rows.map((o) => o.id)).toContain(s.sale.order);
+				const follow = yield* s.as.query.orders({ name: 'row', where: followUpOrders });
+				expect(follow.rows.map((o) => o.id)).toContain(s.sale.order);
 				// No Kingdee change. The profile alone must wake the owned-order reader.
 				const third = fixtureId('sys_user', s.t.member(['sales']).id);
 				yield* bindKingdeeOwner(s.t, third, '999', '888');
@@ -414,9 +402,7 @@ layer(ledger(), { excludeTestServices: true })(
 				const manager = yield* s.t.as(s.t.member(['manager'], { teams: ['commercial_managers'] }));
 				expect(
 					yield* Effect.flip(
-						manager.act({
-							'orders.delete': [{ target: yield* s.t.target('orders', s.sale.order) }]
-						})
+						manager.delete.orders([{ target: yield* s.t.target('orders', s.sale.order) }])
 					)
 				).toMatchObject({ _tag: 'ActRefused', key: 'errors.manager_own_so_only' });
 				expect((yield* s.read()).orders.rows[0]?.kingdee?.fid).toBe(s.fid);
@@ -442,25 +428,21 @@ layer(ledger(), { excludeTestServices: true })('a sale held for approval', (it) 
 				owner,
 				kingdee: { owner_verified: true, employee_id: '702' }
 			});
-			yield* s.as.act({
-				'commercial_settings.update': [
-					{
-						target: yield* s.t.target('commercial_settings', SETTINGS),
-						set: { floor_rule: 'approve' }
-					}
-				]
-			});
-			const held = yield* seller.act({
-				'order_lines.create': [
-					{
-						order: s.sale.order,
-						product: s.sale.product,
-						quantity: '4',
-						unit_price: '2',
-						tax_rate: '13'
-					}
-				]
-			});
+			yield* s.as.update.commercial_settings([
+				{
+					target: yield* s.t.target('commercial_settings', SETTINGS),
+					set: { floor_rule: 'approve' }
+				}
+			]);
+			const held = yield* seller.create.order_lines([
+				{
+					order: s.sale.order,
+					product: s.sale.product,
+					quantity: '4',
+					unit_price: '2',
+					tax_rate: '13'
+				}
+			]);
 			expect(held.kind).toBe('pending_approval');
 			yield* setQuantity(s.t, s.sale.line, '15');
 			yield* s.t.deliver();
@@ -487,9 +469,10 @@ it.live('an order Kingdee holds in no readable way stops only itself', () =>
 		const good = yield* kingdeeSale(t, fixture);
 		const bad = yield* kingdeeSale(t, fixture);
 		yield* t.deliver();
-		const numbers = (yield* as.query({
-			orders: { where: { id: { in: [good.order, bad.order] } }, fields: ['number'] }
-		})).orders.rows;
+		const numbers = (yield* as.query.orders({
+			name: 'row',
+			where: { id: { in: [good.order, bad.order] } }
+		})).rows;
 		const numberOf = (order: string) => numbers.find((row) => row.id === order)?.number;
 		// amended and renumbered in Kingdee: the archived copy keeps the UUID, and no live one is left
 		fixture.tables.SEOrder = (fixture.tables.SEOrder ?? []).map((row) =>
@@ -497,8 +480,9 @@ it.live('an order Kingdee holds in no readable way stops only itself', () =>
 		);
 		for (const model of ['orders', 'order_lines', 'transactions', 'source_payments'] as const)
 			yield* t.pull(model);
-		const { orders } = yield* as.query({
-			orders: { where: { id: { in: [good.order, bad.order] } }, fields: ['kingdee'] }
+		const orders = yield* as.query.orders({
+			name: 'row',
+			where: { id: { in: [good.order, bad.order] } }
 		});
 		expect(orders.rows.find((row) => row.id === good.order)?.kingdee).toMatchObject({
 			status: 'issued'

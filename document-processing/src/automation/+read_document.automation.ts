@@ -80,43 +80,31 @@ export default automation({
 			const trigger = ctx.trigger;
 			if (trigger.kind !== 'system' || trigger.cause !== 'write') return;
 			const ids = trigger.changes.map(({ id }) => id);
-			const { source_files } = yield* ctx.query({
-				source_files: { where: { id: { in: ids } }, fields: ['document_id'], limit: ids.length }
+			const source_files = yield* ctx.query.source_files({
+				name: 'default',
+				where: { id: { in: ids } },
+				limit: ids.length
 			});
 			for (const id of new Set(source_files.rows.map((row) => row.document_id)))
 				yield* ctx.schedule('read_document', { document: id }, { key: `read:${id}` });
 			return;
 		}
 		const held = () =>
-			ctx.query({
-				documents: {
-					where: { id: { eq: document } },
-					fields: ['revision', 'doc_no', 'title', 'status', 'corrections', 'places', 'created_by'],
-					document_type_id: {
-						fields: [
-							'title',
-							'sections',
-							'named_by',
-							'guidance',
-							'rules',
-							'lookups',
-							'semantic_checks'
-						]
-					},
-					sources: { fields: ['title', 'file'] },
-					limit: 1
-				}
+			ctx.query.documents({
+				name: 'reading',
+				where: { id: { eq: document } },
+				limit: 1
 			});
-		const [start] = (yield* held()).documents.rows;
+		const [start] = (yield* held()).rows;
 		const type = start?.document_type_id;
 		if (start === undefined || type == null) return;
 		if (start.status === 'approved' || start.status === 'rejected')
 			return yield* ctx.refuse('errors.document_closed');
 		if (start.sources.length === 0) return yield* ctx.refuse('errors.no_files');
 		if (start.status !== 'reading')
-			yield* ctx.act({
-				'documents.update': [{ target: start, set: { status: 'reading', read_error: null } }]
-			});
+			yield* ctx.update.documents([
+				{ target: start, set: { status: 'reading', read_error: null } }
+			]);
 
 		const read = yield* Effect.gen(function* () {
 			const files: ReadFile[] = [];
@@ -145,7 +133,7 @@ export default automation({
 
 		yield* ctx.progress({ ratio: 0.9 });
 		// a person may have corrected, marked or added something while it was read
-		const [now] = (yield* held()).documents.rows;
+		const [now] = (yield* held()).rows;
 		if (now === undefined) return;
 		if (Result.isFailure(read)) {
 			const { failure } = read;
@@ -153,11 +141,9 @@ export default automation({
 			const theirs =
 				failure._tag !== 'Unavailable' &&
 				(failure._tag !== 'FacilityFailure' || UNREADABLE.has(failure.kind));
-			yield* ctx.act({
-				'documents.update': [
-					{ target: now, set: { status: 'failed', read_error: theirs ? failure.message : null } }
-				]
-			});
+			yield* ctx.update.documents([
+				{ target: now, set: { status: 'failed', read_error: theirs ? failure.message : null } }
+			]);
 			if (now.created_by !== null)
 				yield* ctx.notify({
 					title: msg('notify.read_failed_title', { doc_no: now.doc_no }),
@@ -171,20 +157,18 @@ export default automation({
 			return theirs ? undefined : yield* Effect.fail(failure);
 		}
 		const { files, values, places, checks } = read.success;
-		yield* ctx.act({
-			'documents.update': [
-				{
-					target: now,
-					set: {
-						status: 'needs_review',
-						read_error: null,
-						title: now.title ?? titleOf(type, values, files),
-						extracted: values,
-						places: keptPlaces(places, now.places, files),
-						checks
-					}
+		yield* ctx.update.documents([
+			{
+				target: now,
+				set: {
+					status: 'needs_review',
+					read_error: null,
+					title: now.title ?? titleOf(type, values, files),
+					extracted: values,
+					places: keptPlaces(places, now.places, files),
+					checks
 				}
-			]
-		});
+			}
+		]);
 	}
 });

@@ -14,8 +14,9 @@ export default model('openings', {
 		starts: { kind: 'text', many: true, hidden: true }
 	},
 	constraints: { one_per_day: { unique: ['service', 'day'] } },
-	outputs: {
+	queries: {
 		default: { fields: 'all', service: { fields: ['name'] } },
+		row: { fields: 'all' },
 		portal: { fields: ['service', 'day', 'starts'] }
 	},
 	create: { fields: 'all' },

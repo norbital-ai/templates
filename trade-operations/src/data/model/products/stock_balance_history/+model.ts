@@ -18,8 +18,12 @@ export default model('stock_balance_history', {
 		closing_on_hand: { kind: 'decimal', scale: 3 },
 		unit: { kind: 'text', optional: true }
 	},
-	outputs: {
-		default: { fields: 'all' }
+	queries: {
+		default: { fields: 'all' },
+		// what a day's balance is read from: many days at once, so no more than that
+		days: {
+			fields: ['source', 'product', 'region_key', 'on_date', 'closing_on_hand', 'unit']
+		}
 	},
 	constraints: {
 		one_per_pool_day: { unique: ['source', 'product', 'region_key', 'on_date'], import_key: true }

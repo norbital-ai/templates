@@ -102,8 +102,8 @@
 		view: RecordView<'orders'>;
 		ctx: PageContext;
 	} = $props();
-	// a narrower output (logistics) carries no commercial terms
-	const commercial = $derived(ctx.catalog?.orders?.output === undefined);
+	// a narrower query (logistics) carries no commercial terms
+	const commercial = $derived(ctx.catalog?.orders?.query === undefined);
 	const recordController = use_record_controller();
 	const roundDisplay = (value: string | null, unit: string | null, abs = false): string | null => {
 		if (value === null) return null;
@@ -228,85 +228,45 @@
 				form.capabilities.fields['trade']?.writable || form.capabilities.fields['trade']?.proposal
 			));
 	const id = $derived(view.mode !== 'create' ? view.record.id : null);
-	const orderTransactionsRead = $derived(
-		id !== null && ctx.catalog?.transactions
-			? ctx.query(
-					ctx.catalog.transactions.output === 'logistics'
-						? {
-								transactions: {
-									output: 'logistics' as const,
-									where: { order: { eq: id } },
-									fields: ['kind', 'reference', 'status', 'issued_on'],
-									order_by: [{ issued_on: 'desc' }, { id: 'desc' }],
-									limit: 200
-								}
-							}
-						: {
-								transactions: {
-									where: { order: { eq: id } },
-									fields: [
-										'kind',
-										'reference',
-										'status',
-										'issued_on',
-										'due_on',
-										'total',
-										'currency',
-										'items'
-									],
-									order_by: [{ issued_on: 'desc' }, { id: 'desc' }],
-									limit: 200
-								}
-							}
-				)
+	const documentsOf = {
+		order_by: [{ issued_on: 'desc' }, { id: 'desc' }],
+		limit: 200
+	} as const;
+	const pricedDocumentsRead = $derived(
+		id !== null && ctx.catalog?.transactions && ctx.catalog.transactions.query !== 'logistics'
+			? ctx.query.transactions({ name: 'row', where: { order: { eq: id } }, ...documentsOf })
 			: null
 	);
+	/** The same documents for logistics, which reads no price and no line of them. */
+	const plainDocumentsRead = $derived(
+		id !== null && ctx.catalog?.transactions?.query === 'logistics'
+			? ctx.query.transactions({
+					name: 'logistics',
+					where: { order: { eq: id } },
+					omit: ['order'],
+					...documentsOf
+				})
+			: null
+	);
+	const orderTransactionsRead = $derived(pricedDocumentsRead ?? plainDocumentsRead);
 	const orderPaymentsRead = $derived(
 		id !== null && commercial && ctx.catalog?.source_payments
-			? ctx.query({
-					source_payments: {
-						where: { order: { eq: id }, active: { eq: true } },
-						fields: [
-							'kind',
-							'reference',
-							'offset_against',
-							'settled_on',
-							'amount',
-							'currency',
-							'invoice',
-							'active'
-						],
-						order_by: [{ settled_on: 'desc' }, { id: 'desc' }],
-						limit: 200
-					}
+			? ctx.query.source_payments({
+					name: 'row',
+					where: { order: { eq: id }, active: { eq: true } },
+					order_by: [{ settled_on: 'desc' }, { id: 'desc' }],
+					limit: 200
 				})
 			: null
 	);
 	const orderReleasesRead = $derived(
 		id !== null && ctx.catalog?.credit_releases
-			? ctx.query({
-					credit_releases: {
-						...(ctx.catalog.credit_releases.output === 'logistics'
-							? { output: 'logistics' as const }
-							: {}),
-						where: { order: { eq: id } },
-						fields: [
-							'delivery',
-							'delivery_fid',
-							'bill_number',
-							'bill_on',
-							'source_status',
-							'approval_status',
-							'status',
-							'route',
-							'released_by',
-							'released_at',
-							'observed_at',
-							'block_reasons'
-						],
-						order_by: { observed_at: 'desc' },
-						limit: 50
-					}
+			? ctx.query.credit_releases({
+					name: 'released',
+					where: { order: { eq: id } },
+					order_by: { observed_at: 'desc' },
+					limit: 50,
+					omit: ['party', 'order']
 				})
 			: null
 	);
@@ -316,10 +276,7 @@
 				(orderPaymentsRead !== null && orderPaymentsRead.current === undefined))
 	);
 	const financialLedgerTruncated = $derived(
-		Boolean(
-			orderTransactionsRead?.current?.transactions.next ||
-			orderPaymentsRead?.current?.source_payments.next
-		)
+		Boolean(orderTransactionsRead?.current?.next || orderPaymentsRead?.current?.next)
 	);
 	const financialLedger = $derived.by(() => {
 		if (view.mode === 'create' || !commercial || financialLedgerLoading) return null;
@@ -327,13 +284,16 @@
 		const orderCurrency = 'currency' in rec && rec.currency ? rec.currency : workspaceCurrency;
 		return buildOrderFinancialLedger({
 			orderCurrency,
-			transactions: orderTransactionsRead?.current?.transactions.rows ?? [],
-			payments: orderPaymentsRead?.current?.source_payments.rows ?? []
+			transactions: pricedDocumentsRead?.current?.rows ?? [],
+			payments: orderPaymentsRead?.current?.rows ?? []
 		});
 	});
 	/** An order's deliveries, or receipts, each with what it moved. */
 	const deliveries = $derived(
-		(orderTransactionsRead?.current?.transactions.rows ?? []).flatMap((document) =>
+		[
+			...(pricedDocumentsRead?.current?.rows ?? []),
+			...(plainDocumentsRead?.current?.rows ?? []).map((document) => ({ ...document, items: null }))
+		].flatMap((document) =>
 			document.kind === 'delivery'
 				? [
 						{
@@ -341,7 +301,7 @@
 							reference: document.reference,
 							status: document.status,
 							issued_on: document.issued_on,
-							items: ('items' in document && document.items) || []
+							items: document.items ?? []
 						}
 					]
 				: []
@@ -474,16 +434,14 @@
 			view.record.owner !== ctx.actor.id
 	);
 	let matchedLogisticsHandlers = $state<readonly Id<'sys_user'>[]>([]);
-	const staffTeamsRead = ctx.query({
-		sys_team: { fields: ['id', 'policies'], limit: 200 }
-	});
+	const staffTeamsRead = ctx.query.sys_team({ name: 'default', limit: 200 });
 	const salesTeamIds = $derived(
-		(staffTeamsRead.current?.sys_team.rows ?? [])
+		(staffTeamsRead.current?.rows ?? [])
 			.filter((team) => team.policies.includes('sales'))
 			.map((team) => team.id)
 	);
 	const logisticsTeamIds = $derived(
-		(staffTeamsRead.current?.sys_team.rows ?? [])
+		(staffTeamsRead.current?.rows ?? [])
 			.filter((team) => team.policies.includes('logistics'))
 			.map((team) => team.id)
 	);
@@ -500,50 +458,42 @@
 				(ctx.policies.includes('manager') && !managerViewingOtherSo))
 		)
 	);
-	const ledgerRead = $derived(
+	const ledgersRead = $derived(
+		id && commercial ? ctx.query.sys_integration(kingdeeIntegrationRead) : null
+	);
+	const termsRead = $derived(
 		id && commercial
-			? ctx.query({
-					...kingdeeIntegrationRead,
-					orders: {
-						where: { id: { eq: id } },
-						fields: ['ledger', 'payment_terms'],
-						payment_terms: { fields: ['code', 'active'] },
-						limit: 1,
-						ledger: { fields: ['active', 'status'] }
-					}
-				})
+			? ctx.query.orders({ name: 'terms', where: { id: { eq: id } }, limit: 1 })
 			: null
 	);
-	const ledger = $derived(ledgerRead?.current?.orders.rows[0]?.ledger ?? null);
+	// both are needed to say anything of the connection
+	const held = $derived(ledgersRead?.current ? termsRead?.current?.rows[0] : undefined);
+	const ledger = $derived(held?.ledger ?? null);
 	// Logistics does not request the commercial ledger. An unread ledger says nothing about connectivity.
-	const ledgerLoaded = $derived(ledgerRead?.current !== undefined);
+	const ledgerLoaded = $derived(
+		ledgersRead?.current !== undefined && termsRead?.current !== undefined
+	);
 	const sourceState = $derived(
 		!ledgerLoaded ? null : ledger ? kingdeeConnectionStatus(ledger) : ('not_configured' as const)
 	);
 	const setup = $derived(
-		orderSetup(
-			ledgerRead?.current?.sys_integration.rows.find((row) => row.id === ledger?.id)?.configuration
-		)
+		orderSetup(ledgersRead?.current?.rows.find((row) => row.id === ledger?.id)?.configuration)
 	);
-	const settlement = $derived(ledgerRead?.current?.orders.rows[0]?.payment_terms);
+	const settlement = $derived(held?.payment_terms);
 	const sourceDetail = $derived(ledger ? kingdeeStatusDetail(ledger) : null);
 	// a line a commercial manager has yet to decide holds the sync; confirmed orders also track fulfilled qty
-	const linesRead = $derived(
-		id ? ctx.query(fulfillmentLines(id, ctx.catalog?.order_lines?.output === 'logistics')) : null
-	);
-	const linesPending = $derived(
-		Boolean(linesRead?.current?.order_lines.rows.some((line) => line.$approval))
-	);
+	const linesRead = $derived(id ? ctx.query.order_lines(fulfillmentLines(id)) : null);
+	const linesPending = $derived(Boolean(linesRead?.current?.rows.some((line) => line.$approval)));
 	const needsDeliveryFallback = $derived(
-		Boolean(linesRead?.current?.order_lines.rows.some((line) => line.shipped_quantity == null))
+		Boolean(linesRead?.current?.rows.some((line) => line.shipped_quantity == null))
 	);
 	const deliveriesRead = $derived.by(() => {
 		if (!id || draft || !commercial || !needsDeliveryFallback || !ctx.catalog?.transactions)
 			return null;
 		// fuselage-check:allow page-read-waterfall -- the deliveries stand in only for lines Kingdee gave no shipped quantity, which only the lines tell: most orders never read them
-		return ctx.query(orderDeliveries(id));
+		return ctx.query.transactions(orderDeliveries(id));
 	});
-	const deliveredMap = $derived(deliveredByLine(deliveriesRead?.current?.transactions.rows ?? []));
+	const deliveredMap = $derived(deliveredByLine(deliveriesRead?.current?.rows ?? []));
 	const formatDisplayQty = (stored: string | null, unit: string | null): string => {
 		const shown = qtyToDisplay(stored, unit);
 		if (shown === null) return '0';
@@ -552,8 +502,8 @@
 	};
 	const fulfillmentSummary = $derived.by(() => {
 		if (!id || draft) return null;
-		const rows = linesRead?.current?.order_lines.rows;
-		if (!rows || rows.length === 0 || linesRead?.current?.order_lines.next) return null;
+		const rows = linesRead?.current?.rows;
+		if (!rows || rows.length === 0 || linesRead?.current?.next) return null;
 		const totals = orderFulfillmentTotals(rows, deliveredMap, ended);
 		const progress = totals.groups
 			.map((group) => {
@@ -576,7 +526,7 @@
 		return { ...totals, progress, posted };
 	});
 	const orderReleases = $derived.by(() => {
-		const rows = (orderReleasesRead?.current?.credit_releases.rows ?? []).filter(
+		const rows = (orderReleasesRead?.current?.rows ?? []).filter(
 			(row) => row.source_status === 'blocked' || row.source_status === 'bypassed'
 		);
 		const seen = new Set<string>();
@@ -596,23 +546,14 @@
 	);
 	const partyCreditRead = $derived(
 		activePartyId && commercial && ctx.catalog?.credit_snapshots
-			? ctx.query({
-					credit_snapshots: {
-						where: { party: { eq: activePartyId } },
-						fields: [
-							'currency',
-							'credit_limit',
-							'credit_used',
-							'credit_hold',
-							'control_mode',
-							'control_scope'
-						],
-						limit: 5
-					}
+			? ctx.query.credit_snapshots({
+					name: 'row',
+					where: { party: { eq: activePartyId } },
+					limit: 5
 				})
 			: null
 	);
-	const partyCreditRows = $derived(partyCreditRead?.current?.credit_snapshots.rows ?? []);
+	const partyCreditRows = $derived(partyCreditRead?.current?.rows ?? []);
 	// a read that failed is said: no notice is shown as if its records were absent
 	const readError = $derived(
 		linesRead?.error ??
@@ -640,9 +581,7 @@
 					...view.record,
 					sync: worstSync([
 						view.record.$sync?.kingdee?.status,
-						...(linesRead?.current?.order_lines.rows ?? []).map(
-							(line) => line.$sync?.kingdee?.status
-						)
+						...(linesRead?.current?.rows ?? []).map((line) => line.$sync?.kingdee?.status)
 					])
 				})
 	);
@@ -681,7 +620,7 @@
 		const { label, variant } = orderStateLook[stands];
 		const look = { label: ctx.t(label), variant };
 		if (stands === 'refused') {
-			const refused = linesRead?.current?.order_lines.rows.find(
+			const refused = linesRead?.current?.rows.find(
 				(line) => line.$sync?.kingdee?.status === 'failed'
 			);
 			const own = view.record.$sync?.kingdee;
@@ -705,9 +644,7 @@
 	function syncOrder() {
 		if (!id || view.mode === 'create' || archived) return;
 		save.run(
-			ctx.act({
-				'orders.update': [{ target: { id, revision: view.record.revision }, set: { linked: true } }]
-			})
+			ctx.update.orders([{ target: { id, revision: view.record.revision }, set: { linked: true } }])
 		);
 	}
 	// the warehouse, party and terms fill the delivery address while the form still holds their previous default
@@ -745,36 +682,27 @@
 		defaultsFrom(
 			form,
 			() => form.id<'warehouses'>('warehouse') === next,
-			ctx.query({
-				warehouses: {
-					where: { id: { in: [before, next].flatMap((w) => (w ? [w] : [])) } },
-					fields: ['name', 'address'],
-					limit: 2
+			Effect.all(
+				{
+					warehouses: ctx.query.warehouses({
+						name: 'row',
+						where: { id: { in: [before, next].flatMap((w) => (w ? [w] : [])) } },
+						limit: 2
+					}),
+					parties: partyId
+						? ctx.query.parties({ name: 'default', where: { id: { eq: partyId } }, limit: 1 })
+						: Effect.succeed({ rows: [] }),
+					settlements: termsId
+						? ctx.query.settlements({ name: 'default', where: { id: { eq: termsId } }, limit: 1 })
+						: Effect.succeed({ rows: [] })
 				},
-				...(partyId
-					? {
-							parties: {
-								where: { id: { eq: partyId } },
-								fields: ['address'],
-								limit: 1
-							}
-						}
-					: {}),
-				...(termsId
-					? {
-							settlements: {
-								where: { id: { eq: termsId } },
-								fields: ['name'],
-								limit: 1
-							}
-						}
-					: {})
-			}),
+				{ concurrency: 'unbounded' }
+			),
 			(answer) => {
 				const place = (w: Id<'warehouses'> | null) =>
 					warehousePlace(answer.warehouses.rows.find((row) => row.id === w));
-				const partyAddress = answer.parties?.rows[0]?.address ?? null;
-				const selfPickup = isSelfPickupTerms(answer.settlements?.rows[0]?.name);
+				const partyAddress = answer.parties.rows[0]?.address ?? null;
+				const selfPickup = isSelfPickupTerms(answer.settlements.rows[0]?.name);
 				const addressAt = (w: Id<'warehouses'> | null) =>
 					defaultDeliveryAddress(direction, { warehouse: place(w), partyAddress, selfPickup });
 				followAddress(form, addressAt(before), addressAt(next));
@@ -791,36 +719,27 @@
 		defaultsFrom(
 			form,
 			() => form.id<'settlements'>('payment_terms') === next,
-			ctx.query({
-				settlements: {
-					where: { id: { in: [before, next].flatMap((s) => (s ? [s] : [])) } },
-					fields: ['name'],
-					limit: 2
+			Effect.all(
+				{
+					settlements: ctx.query.settlements({
+						name: 'default',
+						where: { id: { in: [before, next].flatMap((s) => (s ? [s] : [])) } },
+						limit: 2
+					}),
+					parties: partyId
+						? ctx.query.parties({ name: 'default', where: { id: { eq: partyId } }, limit: 1 })
+						: Effect.succeed({ rows: [] }),
+					warehouses: warehouseId
+						? ctx.query.warehouses({ name: 'row', where: { id: { eq: warehouseId } }, limit: 1 })
+						: Effect.succeed({ rows: [] })
 				},
-				...(partyId
-					? {
-							parties: {
-								where: { id: { eq: partyId } },
-								fields: ['address'],
-								limit: 1
-							}
-						}
-					: {}),
-				...(warehouseId
-					? {
-							warehouses: {
-								where: { id: { eq: warehouseId } },
-								fields: ['name', 'address'],
-								limit: 1
-							}
-						}
-					: {})
-			}),
+				{ concurrency: 'unbounded' }
+			),
 			(answer) => {
 				const termsName = (s: Id<'settlements'> | null) =>
 					answer.settlements.rows.find((row) => row.id === s)?.name ?? null;
-				const partyAddress = answer.parties?.rows[0]?.address ?? null;
-				const whPlace = warehousePlace(answer.warehouses?.rows[0]);
+				const partyAddress = answer.parties.rows[0]?.address ?? null;
+				const whPlace = warehousePlace(answer.warehouses.rows[0]);
 				followAddress(
 					form,
 					defaultDeliveryAddress('sales', {
@@ -850,42 +769,33 @@
 		defaultsFrom(
 			form,
 			() => form.id<'parties'>('party') === next,
-			ctx.query({
-				parties: {
-					where: { id: { in: [before, next].flatMap((p) => (p ? [p] : [])) } },
-					fields: ['address', 'currency', 'name'],
-					limit: 2
+			Effect.all(
+				{
+					parties: ctx.query.parties({
+						name: 'default',
+						where: { id: { in: [before, next].flatMap((p) => (p ? [p] : [])) } },
+						limit: 2
+					}),
+					contacts: ctx.query.contacts({
+						name: 'row',
+						where: { party: { in: next ? [next] : [] }, primary: { eq: true } },
+						limit: 1
+					}),
+					warehouses: warehouseId
+						? ctx.query.warehouses({ name: 'row', where: { id: { eq: warehouseId } }, limit: 1 })
+						: Effect.succeed({ rows: [] }),
+					settlements: termsId
+						? ctx.query.settlements({ name: 'default', where: { id: { eq: termsId } }, limit: 1 })
+						: Effect.succeed({ rows: [] })
 				},
-				contacts: {
-					where: { party: { in: next ? [next] : [] }, primary: { eq: true } },
-					fields: ['id'],
-					limit: 1
-				},
-				...(warehouseId
-					? {
-							warehouses: {
-								where: { id: { eq: warehouseId } },
-								fields: ['name', 'address'],
-								limit: 1
-							}
-						}
-					: {}),
-				...(termsId
-					? {
-							settlements: {
-								where: { id: { eq: termsId } },
-								fields: ['name'],
-								limit: 1
-							}
-						}
-					: {})
-			}),
+				{ concurrency: 'unbounded' }
+			),
 			(answer) => {
 				const address = (p: Id<'parties'> | null) =>
 					answer.parties.rows.find((row) => row.id === p)?.address ?? null;
 				if (form.get('direction') !== 'purchasing') {
-					const whPlace = warehousePlace(answer.warehouses?.rows[0]);
-					const selfPickup = isSelfPickupTerms(answer.settlements?.rows[0]?.name);
+					const whPlace = warehousePlace(answer.warehouses.rows[0]);
+					const selfPickup = isSelfPickupTerms(answer.settlements.rows[0]?.name);
 					followAddress(
 						form,
 						defaultDeliveryAddress('sales', {
@@ -948,7 +858,7 @@
 	const locked = $derived(effectiveLock !== null && view.mode !== 'create');
 	const editingOrder = $derived(view.mode === 'edit' && !locked);
 	const openLines = $derived(
-		(linesRead?.current?.order_lines.rows ?? []).filter(
+		(linesRead?.current?.rows ?? []).filter(
 			(line) =>
 				openOf({
 					quantity: line.quantity,
@@ -1359,7 +1269,7 @@
 		{@const isSalesOrder = view.mode !== 'create' && view.record.direction === 'sales'}
 		<!-- what credit says of a delivery is its release's: one Kingdee would audit as it stands has none -->
 		{#snippet deliveryStatus({ row }: { field: string; row: (typeof deliveries)[number] })}
-			{@const release = orderReleasesRead?.current?.credit_releases.rows.find(
+			{@const release = orderReleasesRead?.current?.rows.find(
 				({ delivery }) => delivery === row.id
 			)}
 			<Inline align="center" gap="xs">

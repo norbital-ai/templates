@@ -1,4 +1,4 @@
-import { BigDecimal, DateTime } from 'effect';
+import { BigDecimal, DateTime, Effect } from 'effect';
 import { Instant, model } from '@norbital-ai/fuselage';
 import {
 	appendCompressedTrackPoint,
@@ -111,10 +111,24 @@ export default model('vehicles', {
 		by_driver: { on: ['driver_id'] },
 		find: { text: ['registration_no', 'vehicle_name', 'transponder_id'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			driver_id: { fields: ['employee_code', 'full_name', 'phone'] }
+		},
+		row: { fields: 'all' },
+		/** What a plan picks a vehicle by: its other readings move with every ping, which would stop a plan's write. */
+		crew: {
+			fields: [
+				'registration_no',
+				'status',
+				'driver_id',
+				'required_license_class',
+				'last_location',
+				'insurance_expiry',
+				'road_tax_expiry',
+				'inspection_expiry'
+			]
 		}
 	},
 	create: {
@@ -133,14 +147,12 @@ export default model('vehicles', {
 				(c) => c.changed('last_location') || c.changed('last_ping_at')
 			);
 			const zonesRead = hasLocationChange
-				? (yield* ctx.query({
-						geofences: {
-							where: { active: { eq: true } },
-							fields: ['code', 'shape', 'center', 'radius_m', 'boundary'],
-							limit: MAX_ACTIVE_GEOFENCES,
-							as_of: 'act'
-						}
-					})).geofences
+				? yield* ctx.query.geofences({
+						name: 'default',
+						where: { active: { eq: true } },
+						limit: MAX_ACTIVE_GEOFENCES,
+						as_of: 'write'
+					})
 				: null;
 			// membership is tested against every active zone: past the cap a zone would silently never match
 			if (zonesRead !== null && zonesRead.next !== null)
@@ -255,80 +267,49 @@ export default model('vehicles', {
 					return at == null ? [] : [[c.after.id, at] as const];
 				})
 			);
-			const { routes, geofences, fleet_alerts } = yield* ctx.query({
-				routes: {
-					where: {
-						vehicle_id: { in: vehicleIds },
-						or: [
-							{ status: { in: ['dispatched', 'en_route'] } },
-							// a trip opened and yet to depart, and the one these pings opened if they are handled again
-							{ kind: { eq: 'unscheduled_trip' }, status: { eq: 'planned' } },
-							{
-								kind: { eq: 'unscheduled_trip' },
-								planned_departure: { in: [...departures.values()] }
-							}
-						]
-					},
-					fields: [
-						'revision',
-						'vehicle_id',
-						'driver_id',
-						'kind',
-						'status',
-						'planned_departure',
-						'origin_location',
-						'destination_location',
-						'waypoints',
-						'track',
-						'start_odometer_km',
-						'end_odometer_km',
-						'idle_minutes',
-						'max_speed_recorded_kmh'
-					],
-					limit: vehicleIds.length * 6
+			const { routes, geofences, fleet_alerts } = yield* Effect.all(
+				{
+					routes: ctx.query.routes({
+						name: 'row',
+						where: {
+							vehicle_id: { in: vehicleIds },
+							or: [
+								{ status: { in: ['dispatched', 'en_route'] } },
+								// a trip opened and yet to depart, and the one these pings opened if they are handled again
+								{ kind: { eq: 'unscheduled_trip' }, status: { eq: 'planned' } },
+								{
+									kind: { eq: 'unscheduled_trip' },
+									planned_departure: { in: [...departures.values()] }
+								}
+							]
+						},
+						limit: vehicleIds.length * 6
+					}),
+					geofences: ctx.query.geofences({
+						name: 'default',
+						where: { code: { in: zoneCodes }, active: { eq: true } },
+						limit: Math.max(zoneCodes.length, 1)
+					}),
+					// the open alerts this ping may find again: one per vehicle of each type, a zone's per vehicle and zone
+					fleet_alerts: ctx.query.fleet_alerts({
+						name: 'default',
+						where: {
+							vehicle_id: { in: vehicleIds },
+							status: { in: ['open', 'acknowledged'] },
+							or: [
+								{ alert_type: { in: ['overspeed', 'excessive_idle', 'fuel_anomaly'] } },
+								{
+									alert_type: { in: ['geofence_enter', 'geofence_exit'] },
+									geofence_id: { is: { code: { in: zoneCodes } } }
+								}
+							]
+						},
+						limit: vehicleIds.length * (3 + 2 * zoneCodes.length),
+						omit: ['driver_id', 'route_id', 'delivery_id', 'resolution_notes']
+					})
 				},
-				geofences: {
-					where: { code: { in: zoneCodes }, active: { eq: true } },
-					fields: [
-						'code',
-						'name',
-						'shape',
-						'center',
-						'radius_m',
-						'boundary',
-						'speed_limit_kmh',
-						'max_idle_minutes',
-						'alert_on_enter',
-						'alert_on_exit'
-					],
-					limit: Math.max(zoneCodes.length, 1)
-				},
-				// the open alerts this ping may find again: one per vehicle of each type, a zone's per vehicle and zone
-				fleet_alerts: {
-					where: {
-						vehicle_id: { in: vehicleIds },
-						status: { in: ['open', 'acknowledged'] },
-						or: [
-							{ alert_type: { in: ['overspeed', 'excessive_idle', 'fuel_anomaly'] } },
-							{
-								alert_type: { in: ['geofence_enter', 'geofence_exit'] },
-								geofence_id: { is: { code: { in: zoneCodes } } }
-							}
-						]
-					},
-					fields: [
-						'revision',
-						'vehicle_id',
-						'alert_type',
-						'severity',
-						'measured_speed_kmh',
-						'occurrence_count',
-						'recorded_at',
-						'geofence_id'
-					],
-					limit: vehicleIds.length * (3 + 2 * zoneCodes.length)
-				}
-			});
+				{ concurrency: 'unbounded' }
+			);
 
 			const zoneByCode = new Map(geofences.rows.map((z) => [z.code, z]));
 			const routeByVehicle = new Map<(typeof vehicleIds)[number], (typeof routes.rows)[number]>();
@@ -352,7 +333,7 @@ export default model('vehicles', {
 					: `${vehicle}:${type}`;
 			const openAlertsByKey = new Map<string, (typeof fleet_alerts.rows)[number]>();
 			for (const a of fleet_alerts.rows) {
-				const k = alertKey(a.vehicle_id, a.alert_type, a.geofence_id);
+				const k = alertKey(a.vehicle_id?.id ?? null, a.alert_type, a.geofence_id?.id ?? null);
 				if (!openAlertsByKey.has(k)) openAlertsByKey.set(k, a);
 			}
 
@@ -750,12 +731,12 @@ export default model('vehicles', {
 				alertsToCreate.length > 0 ||
 				alertsToUpdate.length > 0
 			) {
-				yield* ctx.act({
-					...(routeUpdates.length > 0 ? { 'routes.update': routeUpdates } : {}),
-					...(newUnscheduledRoutes.length > 0 ? { 'routes.create': newUnscheduledRoutes } : {}),
-					...(alertsToCreate.length > 0 ? { 'fleet_alerts.create': alertsToCreate } : {}),
-					...(alertsToUpdate.length > 0 ? { 'fleet_alerts.update': alertsToUpdate } : {})
-				});
+				yield* ctx.transaction([
+					...(routeUpdates.length > 0 ? [ctx.update.routes(routeUpdates)] : []),
+					...(newUnscheduledRoutes.length > 0 ? [ctx.create.routes(newUnscheduledRoutes)] : []),
+					...(alertsToCreate.length > 0 ? [ctx.create.fleet_alerts(alertsToCreate)] : []),
+					...(alertsToUpdate.length > 0 ? [ctx.update.fleet_alerts(alertsToUpdate)] : [])
+				]);
 			}
 		}
 	},

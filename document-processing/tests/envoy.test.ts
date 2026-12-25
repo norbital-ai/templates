@@ -15,21 +15,21 @@ const PDF = new TextEncoder().encode('%PDF-1.4 claim');
 const answersCall = ({ role, content }: AiRequest['messages'][number]) =>
 	role === 'tool' && Predicate.hasProperty(content, 'id') && content.id === 'call';
 
-/** Norbius, making the writes a message spells out (`act <json>`, `$FILE` the file with it); the reader reads a claim. */
+/** Norbius, creating the documents a message spells out (`create <json>`, `$FILE` the file with it); the reader reads a claim. */
 const infer = (request: AiRequest) =>
 	Stream.unwrap(
 		Effect.gen(function* () {
 			if (request.system?.startsWith(READER)) return Stream.succeed(response(claim()));
 			const asked = request.messages.map(({ content }) => String(content));
-			const at = asked.findLastIndex((text) => /\bact \{/.test(text));
+			const at = asked.findLastIndex((text) => /\bcreate \[/.test(text));
 			const text = asked[at] ?? '';
-			const [, acts] = /\bact (\{.*\})$/m.exec(text) ?? [];
+			const [, rows] = /\bcreate (\[.*\])$/m.exec(text) ?? [];
 			const [, file] = /^\[attachment: .*\] id (\S+)$/m.exec(text) ?? [];
 			// the file is opened by a call of its own before this one
-			if (acts === undefined || request.messages.slice(at).some(answersCall))
+			if (rows === undefined || request.messages.slice(at).some(answersCall))
 				return Stream.succeed(response('done'));
 			const decoded = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(
-				acts.replace('$FILE', file ?? '')
+				rows.replace('$FILE', file ?? '')
 			).pipe(
 				Effect.mapError((error) => new FacilityFailure({ kind: 'invalid', message: error.message }))
 			);
@@ -38,7 +38,7 @@ const infer = (request: AiRequest) =>
 					{
 						id: 'call',
 						name: 'run_js',
-						input: { code: `return await ctx.act(${JSON.stringify(decoded)});` }
+						input: { code: `return await ctx.create.documents(${JSON.stringify(decoded)});` }
 					}
 				])
 			);
@@ -78,31 +78,25 @@ it.live('a file sent to the envoy becomes a document, and is read', () =>
 		});
 		const admin = yield* t.as(t.admin);
 		const desk = yield* created(
-			yield* admin.act({
-				'sys_envoy.create': [
-					{
-						name: 'Intake desk',
-						audience: 'private',
-						policies: ['intake'],
-						task: 'Add a document for each set of files someone sends.',
-						delegation: 'disabled',
-						triage: true,
-						group_messages: 'mention_or_reply',
-						dm: 'union'
-					}
-				]
-			}),
+			yield* admin.create.sys_envoy([
+				{
+					name: 'Intake desk',
+					audience: 'private',
+					policies: ['intake'],
+					task: 'Add a document for each set of files someone sends.',
+					delegation: 'disabled',
+					triage: true,
+					group_messages: 'mention_or_reply',
+					dm: 'union'
+				}
+			]),
 			'sys_envoy'
 		);
 		const chat = yield* created(
-			yield* admin.act({
-				'sys_integration.create': [{ integration: 'whatsapp', name: 'Intake' }]
-			}),
+			yield* admin.create.sys_integration([{ integration: 'whatsapp', name: 'Intake' }]),
 			'sys_integration'
 		);
-		yield* admin.act({
-			'sys_envoy_channel.create': [{ envoy: desk.id, integration: chat.id }]
-		});
+		yield* admin.create.sys_envoy_channel([{ envoy: desk.id, integration: chat.id }]);
 
 		const jid = `${PHONE}@s.whatsapp.net`;
 		yield* t.receive(
@@ -113,20 +107,18 @@ it.live('a file sent to the envoy becomes a document, and is read', () =>
 				sent_at: t.clock.now(),
 				from: { handle: jid, name: 'Operator' },
 				group: false,
-				text: `act ${JSON.stringify({
-					'documents.create': [
-						{
-							id: ID,
-							document_type_id: CLAIM,
-							sources: [
-								{
-									title: 'claim.pdf',
-									file: { id: '$FILE', name: 'claim.pdf', mime: 'application/pdf' }
-								}
-							]
-						}
-					]
-				})}`,
+				text: `create ${JSON.stringify([
+					{
+						id: ID,
+						document_type_id: CLAIM,
+						sources: [
+							{
+								title: 'claim.pdf',
+								file: { id: '$FILE', name: 'claim.pdf', mime: 'application/pdf' }
+							}
+						]
+					}
+				])}`,
 				invocation: 'direct',
 				attachments: [{ name: 'claim.pdf', mime: 'application/pdf', bytes: PDF.byteLength, bin: 0 }]
 			},

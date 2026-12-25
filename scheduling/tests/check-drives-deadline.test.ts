@@ -16,26 +16,24 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-09-30T08:00:00
 			const t = yield* TestWorkspace;
 			const ops = yield* t.as(t.member(['operations']));
 			const address = '100 Market Street';
-			const result = yield* ops.act({
-				'bookings.create': [
-					{
-						customer: fixtureId('customers', '019ad736-f330-7000-a470-f87a20a7b895'),
-						service: fixtureId('services', '019ad736-e778-7000-b1fe-861d5e541192'),
-						address,
-						preference: 'any',
-						repeat: 'once',
-						appointments: [
-							{
-								slot: { start, end: Instant.make('2026-10-20T11:00:00.000Z') },
-								address,
-								skill: 'hvac_service',
-								provider: fixtureId('providers', '019b76dc-1f00-7000-a3bb-dd6cc8f5ac58'),
-								attention: 'none'
-							}
-						]
-					}
-				]
-			});
+			const result = yield* ops.create.bookings([
+				{
+					customer: fixtureId('customers', '019ad736-f330-7000-a470-f87a20a7b895'),
+					service: fixtureId('services', '019ad736-e778-7000-b1fe-861d5e541192'),
+					address,
+					preference: 'any',
+					repeat: 'once',
+					appointments: [
+						{
+							slot: { start, end: Instant.make('2026-10-20T11:00:00.000Z') },
+							address,
+							skill: 'hvac_service',
+							provider: fixtureId('providers', '019b76dc-1f00-7000-a3bb-dd6cc8f5ac58'),
+							attention: 'none'
+						}
+					]
+				}
+			]);
 			expect(result.kind).toBe('committed');
 			const jobs = () =>
 				t.db.rows(Schema.Struct({ state: Schema.String, due_ms: Schema.Number }), {
@@ -69,29 +67,27 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-09-30T08:00:00
 			const t = yield* TestWorkspace;
 			const ops = yield* t.as(t.member(['operations']));
 			const address = '100 Market Street';
-			const result = yield* ops.act({
-				'bookings.create': [
-					{
-						customer: fixtureId('customers', '019ad736-f330-7000-a470-f87a20a7b895'),
-						service: fixtureId('services', '019ad736-e778-7000-b1fe-861d5e541192'),
-						address,
-						preference: 'any',
-						repeat: 'once',
-						appointments: [
-							{
-								slot: {
-									start: Instant.make('2026-11-17T10:00:00.000Z'),
-									end: Instant.make('2026-11-17T11:00:00.000Z')
-								},
-								address,
-								skill: 'hvac_service',
-								provider: fixtureId('providers', '019b76dc-1f00-7000-a3bb-dd6cc8f5ac58'),
-								attention: 'none'
-							}
-						]
-					}
-				]
-			});
+			const result = yield* ops.create.bookings([
+				{
+					customer: fixtureId('customers', '019ad736-f330-7000-a470-f87a20a7b895'),
+					service: fixtureId('services', '019ad736-e778-7000-b1fe-861d5e541192'),
+					address,
+					preference: 'any',
+					repeat: 'once',
+					appointments: [
+						{
+							slot: {
+								start: Instant.make('2026-11-17T10:00:00.000Z'),
+								end: Instant.make('2026-11-17T11:00:00.000Z')
+							},
+							address,
+							skill: 'hvac_service',
+							provider: fixtureId('providers', '019b76dc-1f00-7000-a3bb-dd6cc8f5ac58'),
+							attention: 'none'
+						}
+					]
+				}
+			]);
 			expect(result.kind).toBe('committed');
 			yield* t.run_due();
 			// Horizon 14 days + one week scanned: the window has passed for the run a week from now.

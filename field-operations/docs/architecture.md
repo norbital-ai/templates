@@ -73,7 +73,7 @@ The starting teams are in [`seed/public/sys_team.json`](../seed/public/sys_team.
 | `suspicion_review_automation`     | The inspection and the review                            | Write photo facts once, stamp an unchecked job once, add reviews and findings                                      |
 | `suspicion_resolution_automation` | The resolve automation                                   | Close an open finding                                                                                              |
 
-- **Contractors read a narrower `contractor` output** of each model. It has no photo facts, flags, review stamp or open-finding count. They have no grant on reviews or findings.
+- **Contractors read a narrower `contractor` query** of each model. It has no photo facts, flags, review stamp or open-finding count. They have no grant on reviews or findings.
 - **The envoy can file a photo only through a job update**, so each one keeps the message it came from. In a group it acts under its own policy alone; in a direct message it also has the member's own rights.
 - Rate limits per policy are in [`src/+workspace.ts`](../src/+workspace.ts).
 

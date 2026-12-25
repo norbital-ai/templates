@@ -16,30 +16,28 @@
 	const day = ctx.clock('day');
 	// what it was sold at in the last year, order by order, against the floor of its day
 	const sales = $derived(
-		id && ctx.catalog?.order_lines && ctx.catalog.order_lines.output === undefined
-			? ctx.query({
-					order_lines: {
-						where: {
-							product: { eq: id },
-							order: {
-								is: {
-									direction: { eq: 'sales' },
-									linked: { eq: true },
-									voided: { eq: false },
-									ordered_on: { gte: PlainDate.addDays(day.today, -365) }
-								}
+		id && ctx.catalog?.order_lines && ctx.catalog.order_lines.query === undefined
+			? ctx.query.order_lines({
+					name: 'default',
+					where: {
+						product: { eq: id },
+						order: {
+							is: {
+								direction: { eq: 'sales' },
+								linked: { eq: true },
+								voided: { eq: false },
+								ordered_on: { gte: PlainDate.addDays(day.today, -365) }
 							}
-						},
-						fields: ['net', 'quantity', 'unit', 'currency', 'floor_net'],
-						order: { fields: ['ordered_on'] },
-						// fuselage-check:allow page-read-limit -- the chart plots each sale of the year at its own price; a sum would hide them
-						limit: 1000
-					}
+						}
+					},
+					// fuselage-check:allow page-read-limit -- the chart plots each sale of the year at its own price; a sum would hide them
+					limit: 1000,
+					omit: ['product', 'group']
 				})
 			: null
 	);
 	const rows = $derived(
-		(sales?.current?.order_lines.rows ?? [])
+		(sales?.current?.rows ?? [])
 			.flatMap(({ order, net, quantity, unit, currency, floor_net }) => {
 				const goods = BigDecimal.fromStringUnsafe(quantity);
 				return order && !BigDecimal.isZero(goods)
@@ -60,37 +58,32 @@
 			})
 			.sort((a, b) => a.on.localeCompare(b.on))
 	);
-	const floors = $derived(
+	const floorsRead = $derived(
 		id && ctx.catalog?.pricing_floors
-			? ctx.query({
-					pricing_floors: {
-						where: { product: { eq: id } },
-						fields: [
-							'effective_on',
-							'currency',
-							'unit',
-							'group_code',
-							'floor_price',
-							'tax_inclusive',
-							'tax_rate'
-						],
-						order_by: { effective_on: 'desc' },
-						limit: 200
-					},
-					// each region's name, once
-					warehouses: { aggregate: { by: ['group_code', 'group_name'] } }
+			? ctx.query.pricing_floors({
+					name: 'prices',
+					where: { product: { eq: id } },
+					order_by: { effective_on: 'desc' },
+					limit: 200
 				})
 			: null
 	);
+	// each region's name, once
+	const regionsRead = $derived(
+		id && ctx.catalog?.pricing_floors
+			? ctx.query.warehouses({ name: 'row', aggregate: { by: ['group_code', 'group_name'] } })
+			: null
+	);
+	const floorsError = $derived(floorsRead?.error ?? regionsRead?.error);
 	const regionNames = $derived.by(() => {
 		const map = new Map<string, string>();
-		for (const { key } of floors?.current?.warehouses.rows ?? []) {
+		for (const { key } of regionsRead?.current?.rows ?? []) {
 			if (key.group_code && key.group_name?.trim()) map.set(key.group_code, key.group_name.trim());
 		}
 		return map;
 	});
 	const rates = $derived(
-		floors?.current?.pricing_floors.rows
+		(regionsRead?.current ? (floorsRead?.current?.rows ?? []) : [])
 			.map((floor) => {
 				const net = floor.tax_inclusive
 					? BigDecimal.format(
@@ -126,7 +119,7 @@
 					price: shownPrice(net, floor.unit, floor.currency) ?? net
 				};
 			})
-			.reverse() ?? []
+			.reverse()
 	);
 	const groups = $derived([...new Set(rows.map((r) => `${r.currency}/${r.display_unit}`))]);
 	/** One multi-series step chart per currency/unit, plotting each warehouse region as its own line. */
@@ -191,12 +184,12 @@
 						tone="danger"
 						title={sales.error.message}
 					/>{/if}
-				{#if floors?.error}<EmptyState
+				{#if floorsError}<EmptyState
 						variant="inset"
 						tone="danger"
-						title={floors.error.message}
+						title={floorsError.message}
 					/>{/if}
-				{#if sales?.current?.order_lines.next || floors?.current?.pricing_floors.next}
+				{#if sales?.current?.next || floorsRead?.current?.next}
 					<p class="text-sm text-muted-foreground">{ctx.t('reports.product.recent_prices')}</p>
 				{/if}
 				{#each floorCharts as chart (chart.unitKey)}
@@ -212,11 +205,11 @@
 						/>
 					</Bound>
 				{/each}
-				{#if (sales?.loading || floors?.loading) && rows.length === 0 && rates.length === 0}
+				{#if (sales?.loading || floorsRead?.loading || regionsRead?.loading) && rows.length === 0 && rates.length === 0}
 					<p class="text-sm text-muted-foreground" role="status">
 						{ctx.t('component.pricing_history_loading')}
 					</p>
-				{:else if !sales?.error && !floors?.error && rows.length === 0 && rates.length === 0}
+				{:else if !sales?.error && !floorsError && rows.length === 0 && rates.length === 0}
 					<EmptyState variant="inset" title={ctx.t('component.pricing_history_empty')} />
 				{/if}
 			{/if}

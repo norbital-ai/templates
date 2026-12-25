@@ -12,7 +12,7 @@ export default policy({
 	grants: {
 		companies: { read: true, create: {}, update: {} },
 		project_documents: { read: { history: true } },
-		contacts: { outputs: { crm: {} }, create: {}, update: {} },
+		contacts: { queries: { crm: {} }, create: {}, update: {} },
 		offering_settings: { read: true },
 		products: { read: true },
 		projects: { read: true, update: {} },
@@ -22,7 +22,7 @@ export default policy({
 		// a speaker's contact shows by name: the voice profile stays with the Sales policy
 		// how far captured history has been filed: `sync_messages` alone moves it
 		message_filing: { read: true, create: {}, update: {} },
-		meeting_speakers: { outputs: { crm: {} }, create: {}, delete: {} },
+		meeting_speakers: { queries: { crm: {} }, create: {}, delete: {} },
 		sys_user: { read: true },
 		sys_conversation: { read: true },
 		sys_message: { read: true },

@@ -39,7 +39,6 @@ import {
 	stintOver,
 	wholeDays,
 	workspace,
-	storedQuery,
 	lawWith,
 	packTerms,
 	Company,
@@ -67,19 +66,19 @@ const STINT = idOf('employment', EMPLOYMENT);
 /** A raise from `from`, keyed as HR keys one, with the day it was signed: one terms row. Answers its id. */
 const raised = (t: Stage, amount: number, signed: string, from = '2026-02-01') =>
 	Effect.gen(function* () {
-		yield* (yield* t.as(t.admin)).act({
-			'contract_terms.create': [
-				{
-					employment_id: STINT,
-					effective_from: PlainDate.unsafe(from),
-					signed_on: PlainDate.unsafe(signed),
-					rate: { amount, unit: 'MONTHLY' }
-				}
-			]
-		});
+		yield* (yield* t.as(t.admin)).create.contract_terms([
+			{
+				employment_id: STINT,
+				effective_from: PlainDate.unsafe(from),
+				signed_on: PlainDate.unsafe(signed),
+				rate: { amount, unit: 'MONTHLY' }
+			}
+		]);
 		yield* t.run_due();
-		const { contract_terms } = yield* storedQuery(t, {
-			contract_terms: { where: { effective_from: { eq: PlainDate.unsafe(from) } }, limit: 1 }
+		const contract_terms = yield* t.stored_query.contract_terms({
+			name: 'row',
+			where: { effective_from: { eq: PlainDate.unsafe(from) } },
+			limit: 1
 		});
 		const [made] = contract_terms.rows;
 		assert.ok(made !== undefined);
@@ -143,14 +142,12 @@ describe('a raise from a month already paid', () => {
 			Effect.gen(function* () {
 				const t = yield* Company;
 				const raise = yield* paidLate(t);
-				yield* (yield* t.as(t.admin)).act({
-					'contract_terms.update': [
-						{
-							target: yield* current(t, 'contract_terms', raise),
-							set: { rate: { amount: 8000, unit: 'MONTHLY' } }
-						}
-					]
-				});
+				yield* (yield* t.as(t.admin)).update.contract_terms([
+					{
+						target: yield* current(t.stored_query.contract_terms, raise),
+						set: { rate: { amount: 8000, unit: 'MONTHLY' } }
+					}
+				]);
 				yield* run(t, '2026-04');
 				const marchOwn = yield* carriedOwnFor(t, '2026-04', '2026-03');
 				const marchBack = yield* carriedBackPayFor(t, '2026-04', '2026-03', '2026-02');
@@ -170,14 +167,12 @@ describe('a raise from a month already paid', () => {
 			Effect.gen(function* () {
 				const t = yield* Company;
 				const raise = yield* paidLate(t);
-				yield* (yield* t.as(t.admin)).act({
-					'contract_terms.update': [
-						{
-							target: yield* current(t, 'contract_terms', raise),
-							set: { effective_from: PlainDate.make('2026-03-01') }
-						}
-					]
-				});
+				yield* (yield* t.as(t.admin)).update.contract_terms([
+					{
+						target: yield* current(t.stored_query.contract_terms, raise),
+						set: { effective_from: PlainDate.make('2026-03-01') }
+					}
+				]);
 				yield* run(t, '2026-04');
 				// March was signed by its own pay date: its salary stands, and it no longer answers for February
 				const marchOwn = yield* carriedOwnFor(t, '2026-04', '2026-03');
@@ -199,9 +194,9 @@ describe('a raise from a month already paid', () => {
 			Effect.gen(function* () {
 				const t = yield* Company;
 				const raise = yield* paidLate(t);
-				yield* (yield* t.as(t.admin)).act({
-					'contract_terms.delete': [{ target: yield* current(t, 'contract_terms', raise) }]
-				});
+				yield* (yield* t.as(t.admin)).delete.contract_terms([
+					{ target: yield* current(t.stored_query.contract_terms, raise) }
+				]);
 				yield* run(t, '2026-04');
 				const marchOwn = yield* carriedOwnFor(t, '2026-04', '2026-03');
 				const marchBack = yield* carriedBackPayFor(t, '2026-04', '2026-03', '2026-02');
@@ -269,32 +264,27 @@ describe('a raise from a month already paid', () => {
 				const t = yield* Company;
 				yield* t.as(t.admin).pipe(
 					Effect.andThen((caller) =>
-						caller.act({
-							'claim_catalog_entry.create': [
-								{
-									employment_id: STINT,
-									catalog_code: CLAIM,
-									quantity: '40',
-									incurred_on: PlainDate.make('2026-02-12')
-								}
-							]
-						})
+						caller.create.claim_catalog_entry([
+							{
+								employment_id: STINT,
+								catalog_code: CLAIM,
+								quantity: '40',
+								incurred_on: PlainDate.make('2026-02-12')
+							}
+						])
 					)
 				);
 				yield* t.run_due();
 				yield* pay(t, '2026-02');
-				const { claim_catalog_entry } = yield* storedQuery(t, {
-					claim_catalog_entry: { limit: 10 }
+				const claim_catalog_entry = yield* t.stored_query.claim_catalog_entry({
+					name: 'row',
+					limit: 10
 				});
 				const [made] = claim_catalog_entry.rows;
 				assert.ok(made !== undefined);
 				yield* t
 					.as(t.admin)
-					.pipe(
-						Effect.andThen((caller) =>
-							caller.act({ 'claim_catalog_entry.delete': [{ target: made }] })
-						)
-					);
+					.pipe(Effect.andThen((caller) => caller.delete.claim_catalog_entry([{ target: made }])));
 				yield* raised(t, 9000, '2026-03-10');
 				yield* run(t, '2026-03');
 				// the record: February worked out again without the claim. The raise: back pay of March, not February's
@@ -316,15 +306,13 @@ describe('a raise from a month already paid', () => {
 				const t = yield* Company;
 				yield* t.as(t.admin).pipe(
 					Effect.andThen((caller) =>
-						caller.act({
-							'leave_catalog_entry.create': [
-								leaveCreate({
-									employment_id: STINT,
-									catalog_code: 'NPL',
-									days: wholeDays('2026-02-12')
-								})
-							]
-						})
+						caller.create.leave_catalog_entry([
+							leaveCreate({
+								employment_id: STINT,
+								catalog_code: 'NPL',
+								days: wholeDays('2026-02-12')
+							})
+						])
 					)
 				);
 				yield* t.run_due();
@@ -351,16 +339,14 @@ describe('a raise from a month already paid', () => {
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* pay(t, '2026-02');
-				const { payslip } = yield* storedQuery(t, { payslip: { limit: 10 } });
+				const payslip = yield* t.stored_query.payslip({ name: 'row', limit: 10 });
 				assert.deepEqual(payslip.rows, [], 'the stint had not begun: February paid nothing');
-				yield* (yield* t.as(t.admin)).act({
-					'employment.update': [
-						{
-							target: yield* current(t, 'employment', STINT),
-							set: { effective_range: { from: PlainDate.make('2026-02-01'), to: null } }
-						}
-					]
-				});
+				yield* (yield* t.as(t.admin)).update.employment([
+					{
+						target: yield* current(t.stored_query.employment, STINT),
+						set: { effective_range: { from: PlainDate.make('2026-02-01'), to: null } }
+					}
+				]);
 				yield* run(t, '2026-03');
 				assert.equal((yield* ownLines(t, '2026-03'))['BASIC/EMPLOYEE'], 7500);
 				assert.equal((yield* carriedFor(t, '2026-03', '2026-02'))['BASIC/EMPLOYEE'], 7500);
@@ -382,30 +368,28 @@ describe('a raise from a month already paid', () => {
 				yield* pay(t, '2026-03');
 				const stint = yield* stintOf(t);
 				// back from 1 March, keyed in April
-				yield* (yield* t.as(t.admin)).act({
-					'employment.create': [
-						{
-							employee_id: stint.employee_id,
-							entity_id: stint.entity_id,
-							employee_number: stint.employee_number,
-							effective_range: { from: PlainDate.make('2026-03-01'), to: null },
-							terms: [
-								{
-									effective_from: PlainDate.make('2026-03-01'),
-									engagement: 'EMPLOYEE',
-									pay_group_id: idOf('pay_group', PAY_GROUP),
-									...agreedTerms(7500)
-								}
-							],
-							parameters: [
-								{
-									effective_from: PlainDate.make('2026-03-01'),
-									parameters: { residency_status: 'CITIZEN', marital_status: 'SINGLE' }
-								}
-							]
-						}
-					]
-				});
+				yield* (yield* t.as(t.admin)).create.employment([
+					{
+						employee_id: stint.employee_id,
+						entity_id: stint.entity_id,
+						employee_number: stint.employee_number,
+						effective_range: { from: PlainDate.make('2026-03-01'), to: null },
+						terms: [
+							{
+								effective_from: PlainDate.make('2026-03-01'),
+								engagement: 'EMPLOYEE',
+								pay_group_id: idOf('pay_group', PAY_GROUP),
+								...agreedTerms(7500)
+							}
+						],
+						parameters: [
+							{
+								effective_from: PlainDate.make('2026-03-01'),
+								parameters: { residency_status: 'CITIZEN', marital_status: 'SINGLE' }
+							}
+						]
+					}
+				]);
 				yield* run(t, '2026-04');
 				assert.equal((yield* carriedFor(t, '2026-04', '2026-03'))['BASIC/EMPLOYEE'], 7500);
 			}).pipe(Effect.provide(books({ seed: seed(), now: '2026-04-20T02:00:00.000Z' })))
@@ -434,7 +418,7 @@ describe('a raise from a month already paid', () => {
 			const t = yield* Company;
 			yield* pay(t, '2026-02');
 			yield* pay(t, '2026-03');
-			const { payslip } = yield* storedQuery(t, { payslip: { limit: 10 } });
+			const payslip = yield* t.stored_query.payslip({ name: 'row', limit: 10 });
 			assert.deepEqual(payslip.rows, [], 'nothing was agreed yet: the months pay nothing');
 			yield* run(t, '2026-04');
 			const april = yield* ownLines(t, '2026-04');
@@ -530,14 +514,12 @@ describe('a raise from a month already paid', () => {
 				const marchBack = yield* backPayFor(t, '2026-03', '2026-02');
 				const marchSlip = yield* slip(t, '2026-03');
 				// Edit the raise after March is closed: April must return basic + OT arrears with matching contributions
-				yield* (yield* t.as(t.admin)).act({
-					'contract_terms.update': [
-						{
-							target: yield* current(t, 'contract_terms', raise),
-							set: { rate: { amount: 3300, unit: 'MONTHLY' } }
-						}
-					]
-				});
+				yield* (yield* t.as(t.admin)).update.contract_terms([
+					{
+						target: yield* current(t.stored_query.contract_terms, raise),
+						set: { rate: { amount: 3300, unit: 'MONTHLY' } }
+					}
+				]);
 				yield* t.run_due();
 				yield* pay(t, '2026-04');
 				const aprilCarriedBack = yield* carriedBackPayFor(t, '2026-04', '2026-03', '2026-02');
@@ -670,32 +652,30 @@ describe('a raise from a month already paid', () => {
 				// Late-signed raise effective 1 Jul, signed 1 Sep (September owes Jul + Aug back pay, incl. Jul OT)
 				yield* raised(t, 2100, '2026-09-01', '2026-07-01');
 				const admin = yield* t.as(t.admin);
-				yield* admin.act({
-					'adhoc_catalog_entry.create': [
-						{
-							employment_id: STINT,
-							catalog_code: 'BONUS',
-							description: 'September bonus',
-							incurred_on: PlainDate.make('2026-09-15'),
-							quantity: '1000',
-							unit: 'MONEY'
-						}
-					]
-				});
+				yield* admin.create.adhoc_catalog_entry([
+					{
+						employment_id: STINT,
+						catalog_code: 'BONUS',
+						description: 'September bonus',
+						incurred_on: PlainDate.make('2026-09-15'),
+						quantity: '1000',
+						unit: 'MONEY'
+					}
+				]);
 				yield* t.run_due();
 				yield* pay(t, '2026-09');
 				assert.ok((yield* backPayFor(t, '2026-09', '2026-07'))['OVERTIME/EMPLOYEE'] !== undefined);
 				// After September is closed, reduce its bonus: October corrects September without touching contract_terms
-				const { adhoc_catalog_entry } = yield* storedQuery(t, {
-					adhoc_catalog_entry: { where: { catalog_code: { eq: 'BONUS' } }, limit: 1 }
+				const adhoc_catalog_entry = yield* t.stored_query.adhoc_catalog_entry({
+					name: 'row',
+					where: { catalog_code: { eq: 'BONUS' } },
+					limit: 1
 				});
 				const [bonus] = adhoc_catalog_entry.rows;
 				assert.ok(bonus !== undefined);
-				yield* admin.act({
-					'adhoc_catalog_entry.update': [
-						{ target: { id: bonus.id, revision: bonus.revision }, set: { quantity: '750' } }
-					]
-				});
+				yield* admin.update.adhoc_catalog_entry([
+					{ target: { id: bonus.id, revision: bonus.revision }, set: { quantity: '750' } }
+				]);
 				yield* t.run_due();
 				yield* pay(t, '2026-10');
 				// October carries ONLY the -250 bonus delta and its statutory adjustments; Jul/Aug back pay stays intact

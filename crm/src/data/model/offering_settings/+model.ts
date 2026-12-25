@@ -15,7 +15,7 @@ export default model('offering_settings', {
 		research_focus: { kind: 'text', format: 'markdown', optional: true }
 	},
 	constraints: { one_offering_settings: { unique: ['scope'] } },
-	outputs: { default: 'all' },
+	queries: { default: 'all' },
 	create: { fields: { exclude: ['scope'] } },
 	update: { fields: { exclude: ['scope'] } }
 });

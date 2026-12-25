@@ -11,18 +11,16 @@ export default automation({
 	policies: ['dispatch_automation'],
 	concurrency: { max: 1 },
 	run: function* ({ ids }, ctx) {
-		const { rows } = (yield* ctx.query({
-			customer_notices: {
-				where: {
-					id: { in: ids },
-					whatsapp_message: { is_null: true },
-					whatsapp_error: { is_null: true }
-				},
-				fields: ['revision', 'subject', 'body', 'customer'],
-				limit: ids.length + 1,
-				customer: { fields: ['phone'] }
-			}
-		})).customer_notices;
+		const { rows } = yield* ctx.query.customer_notices({
+			name: 'default',
+			where: {
+				id: { in: ids },
+				whatsapp_message: { is_null: true },
+				whatsapp_error: { is_null: true }
+			},
+			limit: ids.length + 1,
+			omit: ['whatsapp_message', 'appointment']
+		});
 		const account = rows.length === 0 ? null : yield* whatsappAccount(ctx);
 		yield* deliverNoticeRows(
 			rows.flatMap(({ customer, ...n }) => (customer === null ? [] : [{ ...n, customer }])),
@@ -41,27 +39,22 @@ export default automation({
 							about: { model: 'customer_notices', id: n.id }
 						}),
 			(set) =>
-				ctx.act(
-					{ 'customer_notices.update': set },
-					{
-						key: `notices:${set
-							.map((u) =>
-								typeof u.target === 'string' ? u.target : `${u.target.id}:${u.target.revision}`
-							)
-							.sort()
-							.join(',')}`
-					}
-				),
+				ctx.update.customer_notices(set, {
+					key: `notices:${set
+						.map((u) =>
+							typeof u.target === 'string' ? u.target : `${u.target.id}:${u.target.revision}`
+						)
+						.sort()
+						.join(',')}`
+				}),
 			(refreshIds) =>
-				ctx
-					.query({
-						customer_notices: {
-							where: { id: { in: refreshIds } },
-							fields: ['revision'],
-							limit: refreshIds.length + 1
-						}
+				ctx.query
+					.customer_notices({
+						name: 'row',
+						where: { id: { in: refreshIds } },
+						limit: refreshIds.length + 1
 					})
-					.pipe(Effect.map((page) => page.customer_notices.rows))
+					.pipe(Effect.map((page) => page.rows))
 		);
 	}
 });

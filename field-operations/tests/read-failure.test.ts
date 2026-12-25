@@ -15,17 +15,15 @@ it.live('a failed batched facts read writes no review or finding and schedules r
 		const { job } = yield* siteWithJob(t);
 		// a job with evidence: a bare work order is never read for review
 		committed(
-			yield* (yield* t.as(t.member(CONTROLLER))).act({
-				'communication_logs.create': [
-					{
-						job_assignment_id: job,
-						message: 'Installed both bars',
-						sent_at: Instant.make('2026-09-25T09:00:00.000Z'),
-						sender: 'contractor',
-						source_message_id: 'read-failure-1'
-					}
-				]
-			})
+			yield* (yield* t.as(t.member(CONTROLLER))).create.communication_logs([
+				{
+					job_assignment_id: job,
+					message: 'Installed both bars',
+					sent_at: Instant.make('2026-09-25T09:00:00.000Z'),
+					sender: 'contractor',
+					source_message_id: 'read-failure-1'
+				}
+			])
 		);
 		yield* t.fail_next_read(['sites', 'communication_logs'], 'Fixture batched facts read failure');
 		yield* t.run_due();

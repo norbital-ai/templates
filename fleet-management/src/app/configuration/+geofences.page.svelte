@@ -18,15 +18,14 @@
 
 	let selectedId = $state<Id<'geofences'> | null>(null);
 
-	const geofencesQuery = ctx.query({
-		geofences: {
-			fields: ['code', 'name', 'zone_type', 'shape', 'center', 'radius_m', 'boundary', 'active'],
-			order_by: { code: 'asc' },
-			limit: 1_000
-		}
+	const geofencesQuery = ctx.query.geofences({
+		name: 'default',
+		order_by: { code: 'asc' },
+		limit: 1_000,
+		omit: ['speed_limit_kmh', 'max_idle_minutes', 'alert_on_enter', 'alert_on_exit', 'notes']
 	});
 
-	const zones = $derived(geofencesQuery.current?.geofences.rows ?? []);
+	const zones = $derived(geofencesQuery.current?.rows ?? []);
 	const selectedZone = $derived(
 		selectedId === null ? undefined : zones.find((z) => z.id === selectedId)
 	);

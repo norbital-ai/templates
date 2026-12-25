@@ -69,13 +69,11 @@
 	const repaymentsQuery = $derived(
 		record === null || view.mode === 'create'
 			? null
-			: ctx.query({
-					loan_catalog_entry_repayment: {
-						where: { loan_id: { eq: record.id } },
-						fields: ['id', 'revision', 'amount', 'paid_on', 'payroll_run_id'],
-						order_by: { paid_on: 'asc' },
-						limit: 10000
-					}
+			: ctx.query.loan_catalog_entry_repayment({
+					name: 'row',
+					where: { loan_id: { eq: record.id } },
+					order_by: { paid_on: 'asc' },
+					limit: 10000
 				})
 	);
 
@@ -97,7 +95,7 @@
 		}
 		const answer = repaymentsQuery?.current;
 		if (answer === undefined) return { status: 'loading' };
-		const rows: readonly Repayment[] = answer.loan_catalog_entry_repayment.rows.map((row) => ({
+		const rows: readonly Repayment[] = answer.rows.map((row) => ({
 			key: String(row.id),
 			id: row.id,
 			revision: row.revision,

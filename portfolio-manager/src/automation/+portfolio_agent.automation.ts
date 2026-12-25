@@ -119,11 +119,18 @@ export default automation({
 
 		yield* ctx.progress({ text: 'Reading book and settings', ratio: 0.05 });
 
-		const { holding, portfolio_settings, report_subscription } = yield* ctx.query({
-			holding: { order_by: { value_base: 'desc' }, limit: LINES },
-			portfolio_settings: { limit: 2 },
-			report_subscription: { fields: ['user'], limit: SUBSCRIBERS }
-		});
+		const { holding, portfolio_settings, report_subscription } = yield* Effect.all(
+			{
+				holding: ctx.query.holding({
+					name: 'default',
+					order_by: { value_base: 'desc' },
+					limit: LINES
+				}),
+				portfolio_settings: ctx.query.portfolio_settings({ name: 'default', limit: 2 }),
+				report_subscription: ctx.query.report_subscription({ name: 'row', limit: SUBSCRIBERS })
+			},
+			{ concurrency: 'unbounded' }
+		);
 		if (portfolio_settings.rows.length > 1) return yield* ctx.refuse('errors.settings_ambiguous');
 		if (holding.next !== null)
 			return yield* ctx.refuse('errors.book_too_large', { values: { lines: String(LINES) } });
@@ -140,19 +147,38 @@ export default automation({
 		 * Delivery channel selection: explicit `portfolio_settings.report_channel`, else auto-fallback only when
 		 * exactly one connected chat envoy channel exists. Never queues on unpaired channels or duplicates across many.
 		 */
-		const { sys_envoy, sys_envoy_channel, sys_integration } = yield* ctx.query({
-			sys_envoy: { where: { active: { eq: true } }, fields: ['name'], limit: 100 },
-			sys_envoy_channel: {
-				where: { active: { eq: true } },
-				fields: ['envoy', 'integration'],
-				limit: 100
+		const { sys_envoy, sys_envoy_channel, sys_integration } = yield* Effect.all(
+			{
+				sys_envoy: ctx.query.sys_envoy({
+					name: 'default',
+					where: { active: { eq: true } },
+					limit: 100,
+					omit: [
+						'audience',
+						'task',
+						'policies',
+						'group_messages',
+						'delegation',
+						'triage',
+						'triage_scope',
+						'dm'
+					]
+				}),
+				sys_envoy_channel: ctx.query.sys_envoy_channel({
+					name: 'default',
+					where: { active: { eq: true } },
+					limit: 100,
+					omit: ['scope', 'group_messages']
+				}),
+				sys_integration: ctx.query.sys_integration({
+					name: 'default',
+					where: { active: { eq: true }, owner: { is_null: true } },
+					limit: 100,
+					omit: ['configuration', 'import_start', 'listen', 'classifier']
+				})
 			},
-			sys_integration: {
-				where: { active: { eq: true }, owner: { is_null: true } },
-				fields: ['name', 'integration', 'status'],
-				limit: 100
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const chatInstanceId = (one: (typeof sys_integration.rows)[number]) =>
 			is_instance('whatsapp', one) ||
 			is_instance('telegram', one) ||
@@ -649,7 +675,7 @@ export default automation({
 			});
 		}
 		if (writes.length > 0) {
-			const holdingsAnswer = yield* ctx.act({ 'holding.update': writes });
+			const holdingsAnswer = yield* ctx.update.holding(writes);
 			if (holdingsAnswer.kind !== 'committed')
 				return yield* ctx.refuse('errors.holdings_not_updated');
 		}
@@ -721,12 +747,11 @@ export default automation({
 			'.'
 		].join('');
 
-		const { report } = yield* ctx.query({
-			report: {
-				where: { for_date: { lte: ctx.today } },
-				order_by: { for_date: 'desc' },
-				limit: 2
-			}
+		const report = yield* ctx.query.report({
+			name: 'default',
+			where: { for_date: { lte: ctx.today } },
+			order_by: { for_date: 'desc' },
+			limit: 2
 		});
 		const existing = report.rows.find((one) => one.for_date === ctx.today);
 		const previous = report.rows.find((one) => one.for_date !== ctx.today);
@@ -884,8 +909,8 @@ export default automation({
 		};
 		yield* ctx.progress({ text: 'Filing daily report', ratio: 0.85 });
 		const answer = existing
-			? yield* ctx.act({ 'report.update': [{ target: existing, set: filed }] })
-			: yield* ctx.act({ 'report.create': [{ for_date: ctx.today, ...filed }] });
+			? yield* ctx.update.report([{ target: existing, set: filed }])
+			: yield* ctx.create.report([{ for_date: ctx.today, ...filed }]);
 		/** An unchanged rewrite writes no row: the day's report then stands as read. */
 		const written = answer.records.find((record) => record.model === 'report') ?? existing;
 		if (answer.kind !== 'committed' || written === undefined)

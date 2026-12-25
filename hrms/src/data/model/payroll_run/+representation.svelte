@@ -51,21 +51,19 @@
 	// months are reopened from the last one closed
 	const later = $derived(
 		record?.state === 'CLOSED' && record.kind === 'ON_CYCLE'
-			? ctx.query({
-					payroll_run: {
-						where: {
-							pay_group_id: { eq: record.pay_group_id },
-							kind: { eq: 'ON_CYCLE' },
-							state: { eq: 'CLOSED' },
-							period: { gt: record.period }
-						},
-						fields: ['id'],
-						limit: 1
-					}
+			? ctx.query.payroll_run({
+					name: 'row',
+					where: {
+						pay_group_id: { eq: record.pay_group_id },
+						kind: { eq: 'ON_CYCLE' },
+						state: { eq: 'CLOSED' },
+						period: { gt: record.period }
+					},
+					limit: 1
 				})
 			: null
 	);
-	const last = $derived(later === null || later.current?.payroll_run.rows.length === 0);
+	const last = $derived(later === null || later.current?.rows.length === 0);
 	/** The move the viewer may make, directly or through its approval. */
 	const move = $derived.by(() => {
 		if (view.mode === 'create') return null;
@@ -96,7 +94,7 @@
 			}).pipe(
 				Effect.map((agreed) => {
 					if (!agreed || move?.to !== to || record?.id !== target.id) return;
-					moving.run(ctx.act({ 'payroll_run.update': [{ target, set: { state: to } }] }));
+					moving.run(ctx.update.payroll_run([{ target, set: { state: to } }]));
 				})
 			)
 		);
@@ -107,23 +105,19 @@
 	const company = $derived(
 		record === null
 			? null
-			: ctx.query({
-					entity: {
-						where: { id: { eq: record.entity_id } },
-						fields: ['settings_code'],
-						limit: 1
-					}
+			: ctx.query.entity({
+					name: 'row',
+					where: { id: { eq: record.entity_id } },
+					limit: 1
 				})
 	);
-	const settingsCode = $derived(company?.current?.entity.rows[0]?.settings_code ?? null);
+	const settingsCode = $derived(company?.current?.rows[0]?.settings_code ?? null);
 	const paidIn = $derived(
 		settingsCode === null
 			? null
-			: ctx.query({
-					jurisdiction: { where: { code: { eq: settingsCode } }, fields: ['currency'], limit: 1 }
-				})
+			: ctx.query.jurisdiction({ name: 'default', where: { code: { eq: settingsCode } }, limit: 1 })
 	);
-	const MONEY = $derived(moneyKind(paidIn?.current?.jurisdiction.rows[0]?.currency));
+	const MONEY = $derived(moneyKind(paidIn?.current?.rows[0]?.currency));
 </script>
 
 {#snippet actions()}{#if move !== null}<Button

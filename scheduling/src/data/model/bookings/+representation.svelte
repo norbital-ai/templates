@@ -171,50 +171,45 @@
 	const names = $derived(
 		preference.mode !== 'preferred' || preference.providers.length === 0
 			? null
-			: ctx.query({
-					providers: {
-						where: { id: { in: preference.providers } },
-						fields: ['name', 'skills'],
-						limit: 5
-					}
+			: ctx.query.providers({
+					name: 'default',
+					where: { id: { in: preference.providers } },
+					limit: 5
 				})
 	);
-	const chosen = $derived(
+	const chosenCustomers = $derived(
 		customer === null || service === null
 			? null
-			: ctx.query({
-					customers: {
-						where: { id: { eq: customer } },
-						fields: ['name', 'location'],
-						limit: 1
-					},
-					services: {
-						where: { id: { eq: service } },
-						fields: ['skill', 'duration_minutes', 'active'],
-						limit: 1
-					}
-				})
+			: ctx.query.customers({ name: 'default', where: { id: { eq: customer } }, limit: 1 })
 	);
-	const target = $derived(chosen?.current?.customers.rows[0] ?? null);
+	const chosenServices = $derived(
+		customer === null || service === null
+			? null
+			: ctx.query.services({ name: 'default', where: { id: { eq: service } }, limit: 1 })
+	);
+	const chosenLoaded = $derived(
+		chosenCustomers?.current !== undefined && chosenServices?.current !== undefined
+	);
+	const chosenError = $derived(chosenCustomers?.error ?? chosenServices?.error);
+	const target = $derived(chosenCustomers?.current?.rows[0] ?? null);
 	/** Where the service happens: the request's own address, else the customer's. */
 	const site = $derived(
 		target === null
 			? null
 			: { location: given.address === undefined ? target.location : (given.location ?? null) }
 	);
-	const chosenService = $derived(chosen?.current?.services.rows[0] ?? null);
+	const chosenService = $derived(chosenServices?.current?.rows[0] ?? null);
 	const horizon = $derived(bookingWindow({ from, days: 7, repeat }, zone));
 	const pool = livePool(
 		ctx,
 		() =>
-			chosen?.current !== undefined &&
-			(preference.mode === 'any' || preference.providers.length > 0)
+			chosenLoaded && (preference.mode === 'any' || preference.providers.length > 0)
 				? { from: horizon.from, to: horizon.to, spots: [site?.location ?? null] }
 				: null,
 		() => zone
 	);
 	const offered = $derived(
-		pool.current === undefined || chosen?.current === undefined
+		pool.current === undefined || !chosenLoaded
 			? undefined
 			: bookingSlots(
 					site,
@@ -386,8 +381,7 @@
 					<Stack gap="sm">
 						<Cluster gap="xs" align="center">
 							{#each preferredProviders as p, i (p)}
-								{@const providerName =
-									names?.current?.providers.rows.find((r) => r.id === p)?.name ?? '—'}
+								{@const providerName = names?.current?.rows.find((r) => r.id === p)?.name ?? '—'}
 								<Button
 									variant="secondary"
 									aria-label={t('app.booking.remove_provider', { name: providerName })}
@@ -464,7 +458,7 @@
 					<p class="text-caption">{t('app.schedule.not_free')}</p>
 				{:else if preference.mode === 'preferred' && preference.providers.length === 0}
 					<p class="text-caption">{t('errors.preferred_provider_required')}</p>
-				{:else if customer !== null && service !== null && !chosen?.error && !pool.error && refusedMessage === null}
+				{:else if customer !== null && service !== null && !chosenError && !pool.error && refusedMessage === null}
 					<Surface tone="subtle" padding="sm" radius="control" aria-busy="true">
 						<Inline gap="sm" align="center">
 							<Spinner />
@@ -472,14 +466,14 @@
 						</Inline>
 					</Surface>
 				{/if}
-				{#if chosen?.error || pool.error || refusedMessage}
+				{#if chosenError || pool.error || refusedMessage}
 					<Alert.Root variant="destructive">
 						<Alert.Title>
-							{refusedMessage ?? chosen?.error?.message ?? pool.error?.message}
+							{refusedMessage ?? chosenError?.message ?? pool.error?.message}
 						</Alert.Title>
 					</Alert.Root>
 				{/if}
-				{#if start !== null && available === false && !chosen?.error && !pool.error}
+				{#if start !== null && available === false && !chosenError && !pool.error}
 					<Alert.Root><Alert.Title>{t('app.booking.choose_again')}</Alert.Title></Alert.Root>
 				{/if}
 			</Section>

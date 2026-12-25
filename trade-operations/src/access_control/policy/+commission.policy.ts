@@ -14,9 +14,9 @@ export default policy({
 		commission_statements: { read: true },
 		commission_lines: { read: true },
 		// salespeople's names, which the month's table is made with
-		sys_user: { outputs: { directory: {} } },
+		sys_user: { queries: { directory: {} } },
 		// and whose Kingdee employee is on an invoice
-		user_profiles: { outputs: { employees: {} } },
+		user_profiles: { queries: { employees: {} } },
 		// and who answers for commission
 		sys_team: { read: true }
 	}

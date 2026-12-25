@@ -11,13 +11,9 @@
 	const mayManage = $derived(
 		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('portfolio_manage')
 	);
-	const settings = ctx.query({
-		portfolio_settings: { output: 'currency', fields: ['base_currency'], limit: 1 }
-	});
+	const settings = ctx.query.portfolio_settings({ name: 'currency', limit: 1 });
 	const baseCurrency = $derived(
-		settings.current === undefined
-			? null
-			: (settings.current.portfolio_settings.rows[0]?.base_currency ?? 'USD')
+		settings.current === undefined ? null : (settings.current.rows[0]?.base_currency ?? 'USD')
 	);
 </script>
 

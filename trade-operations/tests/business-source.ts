@@ -98,30 +98,24 @@ export const businessRows = Effect.fnUntraced(function* (
 	const as = yield* t.as(t.admin);
 	const products =
 		model === 'stock_snapshots'
-			? (yield* as.query({
-					products: {
-						where: { source: { eq: instance } },
-						fields: ['external_code']
-					}
-				})).products.rows
+			? (yield* as.query.products({
+					name: 'row',
+					where: { source: { eq: instance } }
+				})).rows
 			: [];
 	const warehouses =
 		model === 'stock_snapshots'
-			? (yield* as.query({
-					warehouses: {
-						where: { source: { eq: instance } },
-						fields: ['external_code']
-					}
-				})).warehouses.rows
+			? (yield* as.query.warehouses({
+					name: 'row',
+					where: { source: { eq: instance } }
+				})).rows
 			: [];
 	const parties =
 		model === 'credit_snapshots'
-			? (yield* as.query({
-					parties: {
-						where: { source: { eq: instance } },
-						fields: ['external_code']
-					}
-				})).parties.rows
+			? (yield* as.query.parties({
+					name: 'default',
+					where: { source: { eq: instance } }
+				})).rows
 			: [];
 	const prepared = yield* Effect.try({
 		try: () =>

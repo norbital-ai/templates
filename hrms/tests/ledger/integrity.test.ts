@@ -28,9 +28,8 @@ import {
 	uuid,
 	wholeDays,
 	workspace,
-	storedQuery,
-	storedReader,
-	packTerms
+	packTerms,
+	storedReader
 } from '../kit.ts';
 
 // between two changes of the law the template holds (8 July to 31 December 2026)
@@ -69,21 +68,19 @@ const entry = (quantity: number, on: string) => ({
 const adjust = (t: Kit, code: string, days: number, on: string) =>
 	t.as(t.member(['hr_controller'])).pipe(
 		Effect.andThen((caller) =>
-			caller.act({
-				'ledger_entry.create': [
-					{
-						balance_id: idOf('employee_balance', BALANCE),
-						operation: days < 0 ? 'DEDUCT' : 'ADD',
-						account: 'leave',
-						code,
-						measure: 'entitled',
-						amount: String(Math.abs(days)),
-						unit: 'DAY',
-						effective_on: PlainDate.unsafe(on),
-						note: 'keyed by hand'
-					}
-				]
-			})
+			caller.create.ledger_entry([
+				{
+					balance_id: idOf('employee_balance', BALANCE),
+					operation: days < 0 ? 'DEDUCT' : 'ADD',
+					account: 'leave',
+					code,
+					measure: 'entitled',
+					amount: String(Math.abs(days)),
+					unit: 'DAY',
+					effective_on: PlainDate.unsafe(on),
+					note: 'keyed by hand'
+				}
+			])
 		)
 	);
 
@@ -96,43 +93,33 @@ describe('a workspace worked through its real acts', () => {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
 			yield* syncAll(t);
-			yield* admin.act({
-				'leave_catalog_entry.create': [
-					leaveCreate({
-						employment_id: EMPLOYMENT,
-						catalog_code: 'ANNUAL_LEAVE',
-						days: wholeDays('2026-08-11')
-					})
-				]
-			});
-			yield* admin.act({
-				'claim_catalog_entry.create': [
-					{ ...entry(50, '2026-08-10'), catalog_code: 'MEDICAL_CLAIM' }
-				]
-			});
-			yield* admin.act({
-				'adhoc_catalog_entry.create': [
-					{
-						...entry(500, '2026-08-10'),
-						catalog_code: 'BONUS',
-						description: 'BONUS'
-					}
-				]
-			});
+			yield* admin.create.leave_catalog_entry([
+				leaveCreate({
+					employment_id: EMPLOYMENT,
+					catalog_code: 'ANNUAL_LEAVE',
+					days: wholeDays('2026-08-11')
+				})
+			]);
+			yield* admin.create.claim_catalog_entry([
+				{ ...entry(50, '2026-08-10'), catalog_code: 'MEDICAL_CLAIM' }
+			]);
+			yield* admin.create.adhoc_catalog_entry([
+				{
+					...entry(500, '2026-08-10'),
+					catalog_code: 'BONUS',
+					description: 'BONUS'
+				}
+			]);
 			yield* t.run_due();
 			yield* adjust(t, 'ANNUAL_LEAVE', 1, '2026-08-18');
 			// a claim keyed and taken back leaves its source at nothing
-			yield* admin.act({
-				'claim_catalog_entry.create': [
-					{ ...entry(20, '2026-09-10'), catalog_code: 'MEDICAL_CLAIM' }
-				]
-			});
-			const { claim_catalog_entry: claims } = yield* storedQuery(t, {
-				claim_catalog_entry: { limit: 10 }
-			});
+			yield* admin.create.claim_catalog_entry([
+				{ ...entry(20, '2026-09-10'), catalog_code: 'MEDICAL_CLAIM' }
+			]);
+			const claims = yield* t.stored_query.claim_catalog_entry({ name: 'row', limit: 10 });
 			const later = claims.rows.find((row) => String(row.incurred_on) === '2026-09-10');
 			assert.ok(later !== undefined);
-			yield* admin.act({ 'claim_catalog_entry.delete': [{ target: later }] });
+			yield* admin.delete.claim_catalog_entry([{ target: later }]);
 			yield* pay(t, '2026-08');
 			const sources = new Set(
 				(yield* ledgerRows(t)).map((row) => String(row.source).split(':')[0])

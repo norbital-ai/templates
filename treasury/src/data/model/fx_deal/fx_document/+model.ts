@@ -46,12 +46,14 @@ export default model('fx_document', {
 		},
 		read_note: { kind: 'text', optional: true }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			bank: { fields: ['code'] },
 			deal: { fields: ['pair', 'structure', 'status', 'bank_reference'] }
-		}
+		},
+		row: { fields: 'all' },
+		attention: { fields: ['kind', 'bank_reference', 'trade_date', 'read_status'] }
 	},
 	create: {
 		fields: ['bank', 'deal', 'kind', 'file'],

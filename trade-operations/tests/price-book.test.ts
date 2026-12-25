@@ -3,10 +3,10 @@ import { sameDecimal } from './test-runtime.js';
 import { Effect, Schema } from 'effect';
 import { expect, it } from '@effect/vitest';
 import {
-	priceBookCatalogRead,
+	priceBookCountsRead,
 	priceBookFloors,
 	priceBookMonths,
-	priceBookRead,
+	priceBookReads,
 	priceBookRows,
 	priceBookTermsRead
 } from '../src/app/trade_configuration/price-book.js';
@@ -22,7 +22,7 @@ it.live('imports atomically and refuses stale price book changes at the write bo
 			text: 'UPDATE products SET source_number = $1 WHERE id = $2',
 			params: ['RESIN-A', PRODUCT]
 		});
-		const product = (yield* actor.query({ products: { where: { id: { eq: PRODUCT } } } })).products
+		const product = (yield* actor.query.products({ name: 'row', where: { id: { eq: PRODUCT } } }))
 			.rows[0];
 		if (!product?.unit) throw new Error('Fixture product required');
 		const header =
@@ -48,11 +48,12 @@ it.live('imports atomically and refuses stale price book changes at the write bo
 					params: [run.output.id]
 				});
 			});
-		const floors = () => actor.query({ pricing_floors: { where: { group_code: { eq: 'WEST' } } } });
+		const floors = () =>
+			actor.query.pricing_floors({ name: 'row', where: { group_code: { eq: 'WEST' } } });
 		expect(
 			yield* load([header, row('RESIN-A', '10'), row('missing', '10')].join('\n'))
 		).toMatchObject([{ state: 'succeeded', output: { applied: false, findings: [{ at: 3 }] } }]);
-		expect((yield* floors()).pricing_floors.rows).toEqual([]);
+		expect((yield* floors()).rows).toEqual([]);
 		expect(yield* load([header, row('RESIN-A', '10')].join('\n'))).toMatchObject([
 			{ state: 'succeeded', output: { applied: true, created: 1 } }
 		]);
@@ -64,12 +65,12 @@ it.live('imports atomically and refuses stale price book changes at the write bo
 		expect(yield* load(withId('missing', '99'))).toMatchObject([
 			{ state: 'succeeded', output: { applied: false } }
 		]);
-		const original = (yield* floors()).pricing_floors.rows[0];
+		const original = (yield* floors()).rows[0];
 		if (!original) throw new Error('Imported floor missing');
 		expect(yield* load(withId('RESIN-A', '12', String(original.revision)))).toMatchObject([
 			{ state: 'succeeded', output: { applied: true, updated: 1 } }
 		]);
-		const rows = (yield* floors()).pricing_floors.rows;
+		const rows = (yield* floors()).rows;
 		expect(rows).toHaveLength(1);
 		expect(sameDecimal(rows[0]?.floor_price, '12')).toBe(true);
 		const stale = yield* load(withId('RESIN-A', '10', String(original.revision)));
@@ -85,9 +86,12 @@ it.live('imports atomically and refuses stale price book changes at the write bo
 		expect(yield* load([header, row('RESIN-A', '10')].join('\n'))).toMatchObject([
 			{ state: 'succeeded', output: { applied: false } }
 		]);
-		expect((yield* floors()).pricing_floors.rows).toEqual(rows);
+		expect((yield* floors()).rows).toEqual(rows);
 
-		const book = priceBookRows(yield* actor.query(priceBookRead('WEST', 'SGD', '2026-10')), {
+		const monthOf = (month: string) =>
+			Effect.all(priceBookReads(actor, 'WEST', 'SGD', month), { concurrency: 'unbounded' });
+		const stored = yield* monthOf('2026-10');
+		const book = priceBookRows(stored.products.rows, stored.pricing_floors.rows, {
 			group_code: 'WEST',
 			currency: 'SGD',
 			month: '2026-10'
@@ -95,28 +99,24 @@ it.live('imports atomically and refuses stale price book changes at the write bo
 		expect(book).toHaveLength(1);
 		expect(book[0]?.code).toBe('RESIN-A');
 		expect(book[0]?.cells['2026-10-01']?.floor_price).toBe('12');
-		const nextMonth = yield* actor.query(priceBookRead('WEST', 'SGD', '2026-11'));
+		const nextMonth = yield* monthOf('2026-11');
 		expect(nextMonth.pricing_floors.rows).toEqual([]);
-		yield* actor.act({
-			'pricing_floors.create': [
-				{
-					product: PRODUCT,
-					group_code: 'WEST',
-					currency: 'SGD',
-					effective_on: PlainDate.make('2026-11-01'),
-					unit: product.unit,
-					floor_price: '15',
-					tax_inclusive: false,
-					tax_rate: '0'
-				}
-			]
-		});
-		expect(
-			(yield* actor.query(priceBookRead('WEST', 'SGD', '2026-10'))).pricing_floors.rows
-		).toHaveLength(1);
-		expect(
-			(yield* actor.query(priceBookRead('WEST', 'SGD', '2026-11'))).pricing_floors.rows
-		).toMatchObject([{ effective_on: '2026-11-01', floor_price: '15' }]);
+		yield* actor.create.pricing_floors([
+			{
+				product: PRODUCT,
+				group_code: 'WEST',
+				currency: 'SGD',
+				effective_on: PlainDate.make('2026-11-01'),
+				unit: product.unit,
+				floor_price: '15',
+				tax_inclusive: false,
+				tax_rate: '0'
+			}
+		]);
+		expect((yield* monthOf('2026-10')).pricing_floors.rows).toHaveLength(1);
+		expect((yield* monthOf('2026-11')).pricing_floors.rows).toMatchObject([
+			{ effective_on: '2026-11-01', floor_price: '15' }
+		]);
 		// a batch set in October's book: a priced day keeps its terms, a blank one takes November's newer ones
 		const october = book[0];
 		if (!october) throw new Error('The October book is empty');
@@ -124,7 +124,7 @@ it.live('imports atomically and refuses stale price book changes at the write bo
 			{ row: october, day: PlainDate.make('2026-10-01'), price: '12.00' },
 			{ row: october, day: PlainDate.make('2026-10-02'), price: '13' }
 		];
-		const terms = yield* actor.query(priceBookTermsRead(edits));
+		const terms = yield* actor.query.pricing_floors(priceBookTermsRead(edits));
 		expect(priceBookFloors(edits, terms)).toEqual([
 			{
 				import_revision: 0,
@@ -139,18 +139,17 @@ it.live('imports atomically and refuses stale price book changes at the write bo
 			}
 		]);
 		const repriced = [{ row: october, day: PlainDate.make('2026-10-01'), price: '14' }];
-		yield* actor.act({
-			'pricing_floors.import': { rows: priceBookFloors(repriced, terms), on_conflict: 'update' }
+		yield* actor.import.pricing_floors({
+			rows: priceBookFloors(repriced, terms),
+			on_conflict: 'update'
 		});
-		expect(
-			(yield* actor.query(priceBookRead('WEST', 'SGD', '2026-10'))).pricing_floors.rows
-		).toMatchObject([{ floor_price: '14', tax_inclusive: true, tax_rate: '9' }]);
-		const catalog = yield* actor.query(priceBookCatalogRead);
+		expect((yield* monthOf('2026-10')).pricing_floors.rows).toMatchObject([
+			{ floor_price: '14', tax_inclusive: true, tax_rate: '9' }
+		]);
+		const catalog = yield* actor.query.pricing_floors(priceBookCountsRead);
 		expect(priceBookMonths(catalog, 'WEST', 'SGD')).toEqual(['2026-11', '2026-10']);
 		expect(priceBookMonths(catalog, 'WEST', 'USD')).toEqual([]);
-		expect(
-			catalog.pricing_floors.rows.filter((row) => row.key.group_code === 'WEST')
-		).toMatchObject([
+		expect(catalog.rows.filter((row) => row.key.group_code === 'WEST')).toMatchObject([
 			{ key: { group_code: 'WEST', currency: 'SGD', effective_on: '2026-10-01' }, count: 1 },
 			{ key: { group_code: 'WEST', currency: 'SGD', effective_on: '2026-11-01' }, count: 1 }
 		]);

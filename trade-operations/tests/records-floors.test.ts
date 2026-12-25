@@ -6,7 +6,8 @@ import { CUSTOMER, NET30, PRODUCT, shared, Trade } from './kit.js';
 import { fixtureId } from './test-runtime.js';
 import { committed } from '@norbital-ai/fuselage-cli/test';
 
-// The floor book is read in SQL, not whole: per product, only the newest floor on or before each order's date. The
+// The floor book is read in SQL, not whole: an order's floors are those of its products on or before its date, newest
+// first, and several orders' are read as one, per product from the newest floor on or before the earliest date. The
 // scoped read prices the NORTH region, the act the WEST one, so neither test reads the other's floors.
 layer(shared(), { excludeTestServices: true })('pricing floors', (test) => {
 	test.effect(
@@ -31,19 +32,17 @@ layer(shared(), { excludeTestServices: true })('pricing floors', (test) => {
 					tax_inclusive: false
 				});
 				committed(
-					yield* as.act({
-						'pricing_floors.create': [
-							floor('NORTH', 'SGD', '2026-06-01', '1'),
-							floor('NORTH', 'SGD', '2026-07-01', '2'),
-							floor('NORTH', 'SGD', '2026-08-01', '3'),
-							floor('NORTH', 'SGD', '2026-09-01', '4'),
-							{ ...floor('NORTH', 'SGD', '2026-07-15', '5'), product: second },
-							{ ...floor('NORTH', 'SGD', '2026-08-16', '6'), product: second },
-							// another region and another currency on the order date never price it
-							floor('EAST', 'SGD', '2026-08-10', '9'),
-							floor('NORTH', 'USD', '2026-08-10', '9')
-						]
-					})
+					yield* as.create.pricing_floors([
+						floor('NORTH', 'SGD', '2026-06-01', '1'),
+						floor('NORTH', 'SGD', '2026-07-01', '2'),
+						floor('NORTH', 'SGD', '2026-08-01', '3'),
+						floor('NORTH', 'SGD', '2026-09-01', '4'),
+						{ ...floor('NORTH', 'SGD', '2026-07-15', '5'), product: second },
+						{ ...floor('NORTH', 'SGD', '2026-08-16', '6'), product: second },
+						// another region and another currency on the order date never price it
+						floor('EAST', 'SGD', '2026-08-10', '9'),
+						floor('NORTH', 'USD', '2026-08-10', '9')
+					])
 				).of('pricing_floors');
 				const scope = (on: string) => ({
 					currency: 'SGD' as const,
@@ -51,21 +50,24 @@ layer(shared(), { excludeTestServices: true })('pricing floors', (test) => {
 					on: PlainDate.unsafe(on),
 					products: [PRODUCT]
 				});
-				const both = yield* as.query(
+				const both = yield* as.query.pricing_floors(
 					orderFloorsRead({ ...scope('2026-08-20'), products: [PRODUCT, second] })
 				);
 				expect(
-					both.products.rows
-						.map(({ pricing_floors }) => pricing_floors.map((row) => row.effective_on))
-						.toSorted()
-				).toEqual([['2026-08-01'], ['2026-08-16']]);
-				const snapshot = yield* as.query(orderFloorsRead(scope('2026-08-20')));
-				expect(snapshot.products.rows[0]?.pricing_floors).toMatchObject([
-					{ effective_on: '2026-08-01', product: PRODUCT, group_code: 'NORTH', currency: 'SGD' }
+					[PRODUCT, second].map(
+						(id) => both.rows.find(({ product }) => product === id)?.effective_on
+					)
+				).toEqual(['2026-08-01', '2026-08-16']);
+				const snapshot = yield* as.query.pricing_floors(orderFloorsRead(scope('2026-08-20')));
+				const own = { product: PRODUCT, group_code: 'NORTH', currency: 'SGD' };
+				expect(snapshot.rows).toMatchObject([
+					{ ...own, effective_on: '2026-08-01' },
+					{ ...own, effective_on: '2026-07-01' },
+					{ ...own, effective_on: '2026-06-01' }
 				]);
-				expect(
-					(yield* as.query(orderFloorsRead(scope('2026-05-31')))).products.rows[0]?.pricing_floors
-				).toEqual([]);
+				expect((yield* as.query.pricing_floors(orderFloorsRead(scope('2026-05-31')))).rows).toEqual(
+					[]
+				);
 				// two orders of one region and currency, dated apart: each keeps its own floor
 				const floors = yield* scopedFloors(as, [scope('2026-08-20'), scope('2026-07-15')]);
 				expect(floors.map((row) => row.effective_on).toSorted()).toEqual([
@@ -102,13 +104,11 @@ layer(shared(), { excludeTestServices: true })('pricing floors', (test) => {
 				tax_inclusive: false
 			});
 			committed(
-				yield* as.act({
-					'pricing_floors.create': [price('2026-08-01', '1'), price('2026-09-06', '2')]
-				})
+				yield* as.create.pricing_floors([price('2026-08-01', '1'), price('2026-09-06', '2')])
 			).of('pricing_floors');
 			// twelve sales orders of one line each, dated 1 to 12 September, in one act
-			const created = yield* as.act({
-				'orders.create': Array.from({ length: 12 }, (_, index) => ({
+			const created = yield* as.create.orders(
+				Array.from({ length: 12 }, (_, index) => ({
 					direction: 'sales' as const,
 					party: CUSTOMER,
 					currency: 'SGD' as const,
@@ -119,33 +119,30 @@ layer(shared(), { excludeTestServices: true })('pricing floors', (test) => {
 						{ product: PRODUCT, quantity: '10', unit_price: '2', discount_pct: '0', tax_rate: '9' }
 					]
 				}))
-			});
+			);
 			if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
-			const made = yield* as.query({
-				order_lines: {
-					where: {
-						id: {
-							in: created.records.flatMap(({ model, id }) =>
-								model === 'order_lines' ? [fixtureId('order_lines', id)] : []
-							)
-						}
-					},
-					fields: ['id'],
-					order: { fields: ['ordered_on'] }
-				}
+			const made = yield* as.query.order_lines({
+				name: 'default',
+				where: {
+					id: {
+						in: created.records.flatMap(({ model, id }) =>
+							model === 'order_lines' ? [fixtureId('order_lines', id)] : []
+						)
+					}
+				},
+				omit: ['product', 'group']
 			});
-			const lines = made.order_lines.rows
+			const lines = made.rows
 				.toSorted((a, b) => String(a.order?.ordered_on).localeCompare(String(b.order?.ordered_on)))
 				.map(({ id }) => id);
 			expect(lines).toHaveLength(12);
 			const targets = yield* Effect.forEach(lines, (line) => t.target('order_lines', line));
 			committed(
-				yield* as.act({
-					'order_lines.update': targets.map((target) => ({ target, set: { quantity: '12' } }))
-				})
+				yield* as.update.order_lines(targets.map((target) => ({ target, set: { quantity: '12' } })))
 			).of('order_lines');
-			const { order_lines } = yield* as.query({
-				order_lines: { where: { id: { in: lines } }, fields: ['floor_on'] }
+			const order_lines = yield* as.query.order_lines({
+				name: 'row',
+				where: { id: { in: lines } }
 			});
 			const floorOn = (line: (typeof lines)[number]) =>
 				order_lines.rows.find(({ id }) => id === line)?.floor_on;

@@ -8,35 +8,35 @@ export default policy({
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		sys_user: { read: true },
 		source_stock_commitments: { read: true },
-		transactions: { outputs: { logistics: { history: true } } },
+		transactions: { queries: { logistics: { history: true } } },
 		credit_controls: { read: true },
-		credit_releases: { outputs: { logistics: { history: true } } },
-		commercial_settings: { outputs: { logistics: {} } },
-		parties: { outputs: { logistics: {} } },
+		credit_releases: { queries: { logistics: { history: true } } },
+		commercial_settings: { queries: { logistics: {} } },
+		parties: { queries: { logistics: {} } },
 		warehouses: { read: true },
 		packagings: { read: true },
 		brands: { read: true },
 		brand_assignments: { read: true },
-		stock_snapshots: { outputs: { logistics: {} } },
+		stock_snapshots: { queries: { logistics: {} } },
 		stock_balance_history: { read: true },
 		contacts: { read: true },
-		products: { outputs: { logistics: {} } },
-		orders: { outputs: { logistics: { history: true } } },
+		products: { queries: { logistics: {} } },
+		orders: { queries: { logistics: { history: true } } },
 		order_groups: {
-			outputs: {
+			queries: {
 				logistics: { history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } }
 			}
 		},
 		order_lines: {
-			outputs: {
+			queries: {
 				logistics: { history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } },
 				flow: flowing
 			}
 		},
 		order_amendments: {
-			outputs: { logistics: { where: { commercial: { eq: false } }, history: true } }
+			queries: { logistics: { where: { commercial: { eq: false } }, history: true } }
 		},
 		activities: { read: { history: true }, create: {}, update: {} },
 		user_profiles: ownProfile

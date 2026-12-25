@@ -147,14 +147,6 @@ export const orderTitle = (
 	]
 		.map((part) => part || '—')
 		.join(' | ')}]`;
-export const titleFields = [
-	'number',
-	'direction',
-	'party_name',
-	'owner',
-	'owner_name',
-	'logistics_handler'
-] as const;
 /** Each order's name in a notice. */
 export const orderTitles = Effect.fnUntraced(function* (
 	ctx: Pick<AutomationCtx, 'query'>,

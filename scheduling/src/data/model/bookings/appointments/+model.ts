@@ -36,7 +36,7 @@ type CandidateRow = {
 
 /**
  * Enforce hard provider eligibility (active status, skill tag, working days/hours, time off, and
- * travel + turnaround buffers) across every assigned appointment in an act, reading `as_of: 'act'`.
+ * travel + turnaround buffers) across every assigned appointment in a write, reading `as_of: 'write'`.
  */
 const verifyAssignments = Effect.fnUntraced(function* (
 	rows: readonly CandidateRow[],
@@ -57,37 +57,52 @@ const verifyAssignments = Effect.fnUntraced(function* (
 		providers,
 		appointments: stored,
 		provider_time_off: off
-	} = yield* ctx.query({
-		scheduling_settings: { as_of: 'act', fields: ['buffer_minutes'], limit: 1 },
-		providers: { as_of: 'act', where: { id: { in: ids } }, limit: ids.length + 1 },
-		appointments: {
-			as_of: 'act',
-			where: {
-				provider: { in: ids },
-				status: { ne: 'cancelled' },
-				slot: { overlaps: { start: from, end: to } }
-			},
-			fields: ['provider', 'slot', 'location', 'status'],
-			limit: 2000
-		},
-		provider_time_off: {
-			as_of: 'act',
-			where: {
-				provider: { in: ids },
-				period: {
-					overlaps: {
-						from: toPlainDate(DateTime.makeZonedUnsafe(first, { timeZone: ctx.tz })),
-						to: toPlainDate(DateTime.makeZonedUnsafe(last, { timeZone: ctx.tz }))
+	} = yield* Effect.all(
+		{
+			scheduling_settings: ctx.query.scheduling_settings({
+				name: 'default',
+				as_of: 'write',
+				limit: 1
+			}),
+			providers: ctx.query.providers({
+				name: 'default',
+				as_of: 'write',
+				where: { id: { in: ids } },
+				limit: ids.length + 1
+			}),
+			appointments: ctx.query.appointments({
+				name: 'dispatch',
+				as_of: 'write',
+				where: {
+					provider: { in: ids },
+					status: { ne: 'cancelled' },
+					slot: { overlaps: { start: from, end: to } }
+				},
+				limit: 2000
+			}),
+			provider_time_off: ctx.query.provider_time_off({
+				name: 'row',
+				as_of: 'write',
+				where: {
+					provider: { in: ids },
+					period: {
+						overlaps: {
+							from: toPlainDate(DateTime.makeZonedUnsafe(first, { timeZone: ctx.tz })),
+							to: toPlainDate(DateTime.makeZonedUnsafe(last, { timeZone: ctx.tz }))
+						}
 					}
-				}
-			},
-			limit: 1000
-		}
-	});
+				},
+				limit: 1000
+			})
+		},
+		{ concurrency: 'unbounded' }
+	);
 	// A truncated read would skip the very holds these invariants enforce.
 	if (stored.next !== null || off.next !== null)
 		return yield* ctx.refuse('errors.schedule_too_large');
-	const held = new Map(stored.rows.map((a) => [String(a.id), a]));
+	const held = new Map<string, Omit<CandidateRow, 'row' | 'check' | 'skill'>>(
+		stored.rows.map((a) => [a.id, a])
+	);
 	for (const r of rows)
 		held.set(String(r.id), {
 			id: r.id,
@@ -128,14 +143,12 @@ const verifyAssignments = Effect.fnUntraced(function* (
 	const drive =
 		legs.length === 0
 			? []
-			: (yield* ctx.query({
-					drive_times: {
-						as_of: 'act',
-						where: { leg: { in: legs } },
-						fields: ['leg', 'minutes'],
-						limit: legs.length
-					}
-				})).drive_times.rows;
+			: (yield* ctx.query.drive_times({
+					name: 'default',
+					as_of: 'write',
+					where: { leg: { in: legs } },
+					limit: legs.length
+				})).rows;
 	const pool = { ...holds, drive: new Map(drive.map((d) => [d.leg, d.minutes])) };
 	for (const r of rows) {
 		if (!r.check || r.provider === null || r.status === 'cancelled') continue;
@@ -245,13 +258,49 @@ export default model('appointments', {
 		attention: { on: ['attention', 'shift_check'] },
 		find: { text: ['number', 'address', 'provider', 'booking'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			provider: 'all',
 			unavailable_provider: 'all',
 			booking: { fields: 'all', customer: 'all', service: 'all' },
 			proposed_provider: { fields: ['name'] }
+		},
+		row: { fields: 'all' },
+		dispatch: {
+			fields: [
+				'number',
+				'booking',
+				'provider',
+				'slot',
+				'location',
+				'skill',
+				'status',
+				'shift_check',
+				'attention',
+				'proposed_provider',
+				'proposed_slot'
+			],
+			booking: { fields: ['preference', 'customer'] }
+		},
+		/** What an arrival check reads of an appointment and its provider's last position. */
+		eta: {
+			fields: ['number', 'booking', 'provider', 'slot', 'location', 'status', 'attention'],
+			provider: { fields: ['name', 'last_location', 'last_location_at'] }
+		},
+		live: {
+			fields: [
+				'number',
+				'booking',
+				'provider',
+				'slot',
+				'address',
+				'location',
+				'status',
+				'attention'
+			],
+			provider: { fields: ['last_location'] },
+			booking: { fields: [], customer: { fields: ['name'] } }
 		},
 		customer: {
 			fields: [
@@ -330,8 +379,7 @@ export default model('appointments', {
 		transform: function* (changes, ctx) {
 			const rating = changes.findIndex(({ set }) => set.rating !== undefined);
 			if (rating >= 0) {
-				const rules = (yield* ctx.query({ scheduling_settings: { limit: 1 } })).scheduling_settings
-					.rows[0];
+				const rules = (yield* ctx.query.scheduling_settings({ name: 'default', limit: 1 })).rows[0];
 				for (const [row, { before, set }] of changes.entries()) {
 					if (set.rating === undefined) continue;
 					if (

@@ -14,7 +14,7 @@ export default model('message_filing', {
 		filed_through: { kind: 'int', min: 0, default: 0 }
 	},
 	constraints: { one_message_filing: { unique: ['scope'], import_key: true } },
-	outputs: { default: 'all' },
+	queries: { default: 'all' },
 	create: { fields: 'all' },
 	update: { fields: 'all' }
 });

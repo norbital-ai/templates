@@ -1,4 +1,4 @@
-import { automation, type ActInput, type ValueOf } from '@norbital-ai/fuselage';
+import { automation, type WriteInput, type ValueOf } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect, Result } from 'effect';
 import { decimal } from '../lib/calculations.js';
 import { CITE, PRINTED, blank, documentSource, type Printed } from '../lib/documents.js';
@@ -42,13 +42,11 @@ export default automation({
 	input: { form: { kind: 'rows', of: 'facility_form' } },
 	policies: ['facility_forms'],
 	run: function* ({ form }, ctx) {
-		const { facility_attachment: allAttachments } = yield* ctx.query({
-			facility_attachment: {
-				where: { form: { in: form.map((f) => f.id) } },
-				fields: ['form', 'revision', 'kind', 'title', 'file'],
-				order_by: [{ created_at: 'desc' }, { kind: 'asc' }],
-				limit: Math.max(500, form.length * 50)
-			}
+		const allAttachments = yield* ctx.query.facility_attachment({
+			name: 'row',
+			where: { form: { in: form.map((f) => f.id) } },
+			order_by: [{ created_at: 'desc' }, { kind: 'asc' }],
+			limit: Math.max(500, form.length * 50)
 		});
 		const attachmentsByForm = new Map<string, (typeof allAttachments.rows)[number][]>();
 		for (const att of allAttachments.rows) {
@@ -61,20 +59,20 @@ export default automation({
 		const waiting =
 			failed.length === 0
 				? []
-				: (yield* ctx.act({
-						'facility_form.update': failed.map((target) => ({
+				: (yield* ctx.update.facility_form(
+						failed.map((target) => ({
 							target,
 							set: { read_status: 'uploaded' as const }
 						}))
-					})).records;
+					)).records;
 		const targetOf = (f: (typeof form)[number]) => ({
 			id: f.id,
 			revision: waiting.find((one) => one.id === f.id)?.revision ?? f.revision
 		});
 		const planned = [];
-		const updates: Extract<ActInput<'facility_form.update'>, readonly unknown[]>[number][] = [];
+		const updates: Extract<WriteInput<'facility_form.update'>, readonly unknown[]>[number][] = [];
 		const attachments: Extract<
-			ActInput<'facility_attachment.update'>,
+			WriteInput<'facility_attachment.update'>,
 			readonly unknown[]
 		>[number][] = [];
 		const failures = [];
@@ -84,7 +82,7 @@ export default automation({
 			const extracted = yield* Effect.gen(function* () {
 				const readings: { kind: string; read: ValueOf<typeof READ> }[] = [];
 				const read_attachments: Extract<
-					ActInput<'facility_attachment.update'>,
+					WriteInput<'facility_attachment.update'>,
 					readonly unknown[]
 				>[number][] = [];
 				for (const attachment of formAttachments) {
@@ -176,13 +174,11 @@ export default automation({
 		const poRows =
 			lookupPoNumbers.length === 0
 				? []
-				: (yield* ctx.query({
-						purchase_order: {
-							where: { po_number: { in: lookupPoNumbers } },
-							fields: ['po_number'],
-							limit: lookupPoNumbers.length
-						}
-					})).purchase_order.rows;
+				: (yield* ctx.query.purchase_order({
+						name: 'row',
+						where: { po_number: { in: lookupPoNumbers } },
+						limit: lookupPoNumbers.length
+					})).rows;
 		const poByNumber = new Map(poRows.map((row) => [row.po_number, row.id]));
 		for (const { f, po, proforma, customer, facility_required, notes, po_number } of planned)
 			updates.push({
@@ -216,10 +212,10 @@ export default automation({
 				}
 			});
 		if (updates.length > 0)
-			yield* ctx.act({
-				'facility_form.update': updates,
-				...(attachments.length === 0 ? {} : { 'facility_attachment.update': attachments })
-			});
+			yield* ctx.transaction([
+				ctx.update.facility_form(updates),
+				...(attachments.length === 0 ? [] : [ctx.update.facility_attachment(attachments)])
+			]);
 		if (failures[0] !== undefined) return yield* Effect.fail(failures[0]);
 	}
 });

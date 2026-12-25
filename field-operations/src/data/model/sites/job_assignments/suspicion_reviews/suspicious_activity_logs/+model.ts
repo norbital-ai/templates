@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { model, msg, sha256_hex } from '@norbital-ai/fuselage';
 import { SUSPICION_BASIS } from '../../../../../../lib/basis.js';
 /**
@@ -39,12 +40,13 @@ export default model('suspicious_activity_logs', {
 		resolved_at: { on: ['resolved_at'] },
 		search: { text: ['reason', 'resolution'] }
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			job_assignment_id: { fields: ['title'] },
 			evidence_id: { fields: ['source'] }
-		}
+		},
+		row: { fields: 'all' }
 	},
 	create: {
 		fields: { exclude: ['resolved_by', 'source_key', 'resolution', 'resolved_at'] },
@@ -57,10 +59,19 @@ export default model('suspicious_activity_logs', {
 				...new Set(rows.flatMap((row) => (row.evidence_id == null ? [] : [row.evidence_id])))
 			];
 			// one read: the cited reviews and photos
-			const { suspicion_reviews: reviews, photo_evidence: evidence } = yield* ctx.query({
-				suspicion_reviews: { where: { id: { in: reviewIds } }, fields: ['job_assignment_id'] },
-				photo_evidence: { where: { id: { in: evidenceIds } }, fields: ['job_assignment_id'] }
-			});
+			const { suspicion_reviews: reviews, photo_evidence: evidence } = yield* Effect.all(
+				{
+					suspicion_reviews: ctx.query.suspicion_reviews({
+						name: 'row',
+						where: { id: { in: reviewIds } }
+					}),
+					photo_evidence: ctx.query.photo_evidence({
+						name: 'evidence',
+						where: { id: { in: evidenceIds } }
+					})
+				},
+				{ concurrency: 'unbounded' }
+			);
 			const reviewJob = new Map(
 				reviews.rows.map((r) => [String(r.id), String(r.job_assignment_id)])
 			);
@@ -106,12 +117,10 @@ export default model('suspicious_activity_logs', {
 		/** A new judgement needs a controller's resolution: every controller hears of it in the app. */
 		effect: function* (changes, ctx) {
 			const logs = changes.map(({ after }) => after);
-			const jobs = (yield* ctx.query({
-				job_assignments: {
-					where: { id: { in: logs.map((log) => log.job_assignment_id) } },
-					fields: ['title']
-				}
-			})).job_assignments;
+			const jobs = yield* ctx.query.job_assignments({
+				name: 'row',
+				where: { id: { in: logs.map((log) => log.job_assignment_id) } }
+			});
 			const titleOf = new Map(jobs.rows.map((job) => [job.id, job.title]));
 			yield* ctx.notify(
 				logs.map((log) => {

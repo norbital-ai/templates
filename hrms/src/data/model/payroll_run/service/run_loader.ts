@@ -8,9 +8,8 @@ import {
 	type Lookup,
 	type Rounding
 } from '../../../../lib/contracts.js';
-import { idsOf, queryRows, restOf, type Reader } from '../../../../lib/reads.js';
+import { byCompany, byRun, byStint, idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
 import { isJsonObject } from '../../../../lib/foundation.js';
-import { INPUTS } from './inputs.js';
 import { PayslipBreakdown } from './payslip_breakdown.js';
 import { statutoryOrder, subtotalChain } from './rates.js';
 import { InputMissing, LawInvalid } from './refusals.js';
@@ -531,26 +530,45 @@ export const loadCompanies = Effect.fn('payroll.loadCompanies')(function* (
 	read: Reader,
 	code: string
 ) {
-	const theirs = { entity_id: { is: { settings_code: { eq: code } } } };
+	const theirs = {
+		name: 'payroll',
+		where: { entity_id: { is: { settings_code: { eq: code } } } },
+		omit: ['entity_id.settings_code'],
+		limit: 10000
+	} as const;
 	const { got, laws } = yield* lawsWith(read, [code], (law) =>
-		queryRows(read, {
+		queryRows({
 			...law,
-			entity: {
+			entity: read.entity({
+				name: 'payroll',
 				where: { settings_code: { eq: code } },
-				fields: INPUTS.entity.reads,
 				limit: 10000
-			},
-			entity_change: { where: theirs, fields: INPUTS.entity_change.reads, limit: 10000 },
-			pay_group: { where: theirs, fields: INPUTS.pay_group.reads, limit: 10000 },
+			}),
+			entity_change: read.entity_change(theirs),
+			pay_group: read.pay_group(theirs),
 			// a run whose closing waits for approval is still a draft
-			payroll_run: { ...APPROVED, where: theirs, fields: INPUTS.payroll_run.reads, limit: 10000 },
-			work_event: { where: theirs, fields: INPUTS.work_event.reads, limit: 10000 },
-			shift_definition: { where: theirs, fields: INPUTS.shift_definition.reads, limit: 10000 },
-			shift_pattern: { where: theirs, fields: INPUTS.shift_pattern.reads, limit: 10000 },
-			holiday: { where: theirs, fields: INPUTS.holiday.reads, limit: 10000 }
+			payroll_run: read.payroll_run({ ...APPROVED, ...theirs }),
+			work_event: read.work_event(theirs),
+			shift_definition: read.shift_definition(theirs),
+			shift_pattern: read.shift_pattern(theirs),
+			holiday: read.holiday(theirs)
 		})
 	);
-	return yield* Effect.fromResult(companiesOf(got, (day) => laws(code, day)));
+	return yield* Effect.fromResult(
+		companiesOf(
+			{
+				...got,
+				entity_change: got.entity_change.map(byCompany),
+				pay_group: got.pay_group.map(byCompany),
+				payroll_run: got.payroll_run.map(byCompany),
+				work_event: got.work_event.map(byCompany),
+				shift_definition: got.shift_definition.map(byCompany),
+				shift_pattern: got.shift_pattern.map(byCompany),
+				holiday: got.holiday.map(byCompany)
+			},
+			(day) => laws(code, day)
+		)
+	);
 });
 
 /**
@@ -564,101 +582,81 @@ export const loadPeople = Effect.fn('payroll.loadPeople')(function* (
 	days: { readonly from: string; readonly to: string }
 ) {
 	const who = idsOf('employee_profile', people);
-	const stint = { employee_id: { in: who } };
-	const theirs = { employment_id: { is: stint } };
-	const roster = {
-		...APPROVED,
-		where: {
-			...theirs,
-			work_date: { gte: PlainDate.unsafe(days.from), lte: PlainDate.unsafe(days.to) }
-		},
-		fields: INPUTS.roster_entry.reads,
+	const own = { name: 'payroll', where: { employee_id: { in: who } }, limit: 10000 } as const;
+	const ofStint = { employment_id: { is: { employee_id: { in: who } } } } as const;
+	const theirs = {
+		name: 'payroll',
+		where: ofStint,
+		omit: ['employment_id.employee_id'],
 		limit: 10000
 	} as const;
-	const data = yield* queryRows(
-		read,
-		{
-			employment: { where: stint, fields: INPUTS.employment.reads, limit: 10000 },
-			contract_terms: { where: theirs, fields: INPUTS.contract_terms.reads, limit: 10000 },
-			statutory_parameters: {
-				where: theirs,
-				fields: INPUTS.statutory_parameters.reads,
-				limit: 10000
-			},
-			dependant: { where: stint, fields: INPUTS.dependant.reads, limit: 10000 },
-			employee_profile: {
-				where: { id: { in: who } },
-				fields: INPUTS.employee_profile.reads,
-				limit: 10000,
-				employment: {
-					fields: INPUTS.employment.reads,
-					limit: 10000,
-					entity_id: { fields: ['settings_code'] }
-				}
-			},
-			roster_entry: roster,
-			leave_catalog_entry: {
+	const data = yield* queryRows({
+		employment: read.employment(own),
+		contract_terms: read.contract_terms(theirs),
+		statutory_parameters: read.statutory_parameters(theirs),
+		dependant: read.dependant(own),
+		employee_profile: read.employee_profile({
+			name: 'payroll',
+			where: { id: { in: who } },
+			limit: 10000
+		}),
+		// their days may outgrow a page
+		roster_entry: (from) =>
+			read.roster_entry({
 				...APPROVED,
-				where: theirs,
-				fields: INPUTS.leave_catalog_entry.reads,
-				limit: 10000,
-				leave_catalog_entry_day: { fields: INPUTS.leave_catalog_entry_day.reads, limit: 10000 }
-			},
-			claim_catalog_entry: {
-				...APPROVED,
-				where: theirs,
-				fields: INPUTS.claim_catalog_entry.reads,
-				limit: 10000
-			},
-			adhoc_catalog_entry: {
-				...APPROVED,
-				where: theirs,
-				fields: INPUTS.adhoc_catalog_entry.reads,
-				limit: 10000
-			},
-			loan_catalog_entry: {
-				where: theirs,
-				fields: INPUTS.loan_catalog_entry.reads,
-				limit: 10000
-			},
-			loan_catalog_entry_repayment: {
-				where: theirs,
-				fields: INPUTS.loan_catalog_entry_repayment.reads,
-				limit: 10000
-			},
-			employee_balance: { where: stint, fields: INPUTS.employee_balance.reads, limit: 10000 },
-			ledger_entry: {
-				where: { balance_id: { is: stint }, source: { like: 'manual:%' } },
-				fields: INPUTS.ledger_entry.reads,
-				limit: 10000,
-				balance_id: { fields: ['employee_id'] }
-			},
-			// what a run paid stands while its reopening waits for approval
-			payslip: {
-				...APPROVED,
-				where: { employee_id: { in: who }, payroll_run_id: { is: { state: { eq: 'CLOSED' } } } },
-				fields: ['employee_id', 'employment_id', 'payroll_run_id', 'breakdown'],
-				limit: 10000
-			},
-			// what someone who has left owed a run, as HR's task for it stands
-			obligation: {
+				...theirs,
 				where: {
-					kind: { eq: 'RECOVERY' },
-					// one for several people names them in its cases
-					or: [{ employee_id: { in: who } }, { employee_id: { is_null: true } }]
+					...ofStint,
+					work_date: { gte: PlainDate.unsafe(days.from), lte: PlainDate.unsafe(days.to) }
 				},
-				fields: INPUTS.obligation.reads,
-				limit: 10000
-			}
-		},
-		{
-			roster_entry: (answer) =>
-				restOf(answer.roster_entry, (after) =>
-					read({ roster_entry: { ...roster, after } }).pipe(Effect.map((got) => got.roster_entry))
-				)
-		}
+				...from
+			}),
+		leave_catalog_entry: read.leave_catalog_entry({ ...APPROVED, ...theirs }),
+		claim_catalog_entry: read.claim_catalog_entry({ ...APPROVED, ...theirs }),
+		adhoc_catalog_entry: read.adhoc_catalog_entry({ ...APPROVED, ...theirs }),
+		loan_catalog_entry: read.loan_catalog_entry(theirs),
+		loan_catalog_entry_repayment: read.loan_catalog_entry_repayment(theirs),
+		employee_balance: read.employee_balance(own),
+		ledger_entry: read.ledger_entry({
+			name: 'payroll',
+			where: { balance_id: { is: { employee_id: { in: who } } }, source: { like: 'manual:%' } },
+			omit: ['source'],
+			limit: 10000
+		}),
+		// what a run paid stands while its reopening waits for approval
+		payslip: read.payslip({
+			...APPROVED,
+			name: 'payroll',
+			where: { employee_id: { in: who }, payroll_run_id: { is: { state: { eq: 'CLOSED' } } } },
+			omit: ['payroll_run_id.kind', 'payroll_run_id.period', 'payroll_run_id.state'],
+			limit: 10000
+		}),
+		// what someone who has left owed a run, as HR's task for it stands
+		obligation: read.obligation({
+			name: 'payroll',
+			where: {
+				kind: { eq: 'RECOVERY' },
+				// one for several people names them in its cases
+				or: [{ employee_id: { in: who } }, { employee_id: { is_null: true } }]
+			},
+			omit: ['kind', 'employee_id', 'entity_id'],
+			limit: 10000
+		})
+	});
+	return yield* Effect.fromResult(
+		peopleOf({
+			...data,
+			contract_terms: data.contract_terms.map(byStint),
+			statutory_parameters: data.statutory_parameters.map(byStint),
+			roster_entry: data.roster_entry.map(byStint),
+			leave_catalog_entry: data.leave_catalog_entry.map(byStint),
+			claim_catalog_entry: data.claim_catalog_entry.map(byStint),
+			adhoc_catalog_entry: data.adhoc_catalog_entry.map(byStint),
+			loan_catalog_entry: data.loan_catalog_entry.map(byStint),
+			loan_catalog_entry_repayment: data.loan_catalog_entry_repayment.map(byStint),
+			payslip: data.payslip.map(byRun)
+		})
 	);
-	return yield* Effect.fromResult(peopleOf(data));
 });
 
 /**

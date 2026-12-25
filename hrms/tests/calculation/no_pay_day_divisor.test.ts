@@ -47,15 +47,13 @@ const example = (
 const june = (seed: Seed, dates: readonly string[]) =>
 	Effect.gen(function* () {
 		const t = yield* Company;
-		yield* (yield* t.as(t.admin)).act({
-			'leave_catalog_entry.create': [
-				leaveCreate({
-					employment_id: EMPLOYMENT,
-					catalog_code: 'NPL',
-					days: wholeDays(...dates)
-				})
-			]
-		});
+		yield* (yield* t.as(t.admin)).create.leave_catalog_entry([
+			leaveCreate({
+				employment_id: EMPLOYMENT,
+				catalog_code: 'NPL',
+				days: wholeDays(...dates)
+			})
+		]);
 		yield* run(t, '2026-06');
 		const { breakdown } = yield* slip(t, '2026-06');
 		const npl = breakdown.lines.find((line) => line.code === 'NPL');

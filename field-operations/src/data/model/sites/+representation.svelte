@@ -37,25 +37,15 @@
 	const historyQuery = $derived(
 		record === null
 			? null
-			: ctx.query({
-					job_assignments: {
-						where: { site_id: { eq: record.id }, dispatched_at: { is_null: false } },
-						fields: [
-							'title',
-							'dispatched_at',
-							'status',
-							'completed_at',
-							'amount_charged',
-							'location_address',
-							'summary'
-						],
-						order_by: { dispatched_at: 'desc' },
-						limit: HISTORY_SHOWN
-					}
+			: ctx.query.job_assignments({
+					name: 'history',
+					where: { site_id: { eq: record.id }, dispatched_at: { is_null: false } },
+					order_by: { dispatched_at: 'desc' },
+					limit: HISTORY_SHOWN
 				})
 	);
 	const historyEntries = $derived<TimelineEntry[]>(
-		(historyQuery?.current?.job_assignments.rows ?? []).map((row) => ({
+		(historyQuery?.current?.rows ?? []).map((row) => ({
 			key: row.id,
 			icon: row.status === 'completed' ? 'lucide:check-circle-2' : 'lucide:clock',
 			tone: row.status === 'completed' ? 'success' : 'warning',
@@ -130,7 +120,7 @@
 					<EmptyState title={t('component.activity_history_empty')} />
 				{/snippet}
 			</Timeline>
-			{#if historyQuery?.current?.job_assignments.next != null}<p class="text-meta">
+			{#if historyQuery?.current?.next != null}<p class="text-meta">
 					{t('component.activity_history_latest', { count: HISTORY_SHOWN })}
 				</p>{/if}
 		</Scroll>

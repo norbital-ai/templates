@@ -1,6 +1,6 @@
 import type { WriteCtx } from '@norbital-ai/fuselage';
 import { Effect, Predicate, Result, Schema } from 'effect';
-import { Refusal, type JsonObject } from '../../../../lib/foundation.js';
+import { Refusal } from '../../../../lib/foundation.js';
 import type { Reader } from '../../../../lib/reads.js';
 
 /** The law in force does not have a law's shape, or does not hold together: the message names the family, the row and the key. */
@@ -50,15 +50,14 @@ export const refusing =
 /** Whether a closed run answers this filter. What closed months were worked out on keeps its shape: a change is a new one. */
 export const closedUnder = Effect.fn('payroll.closedUnder')(function* (
 	read: Reader,
-	where: JsonObject
+	where: NonNullable<Parameters<Reader['payroll_run']>[0]['where']>
 ) {
-	const { payroll_run } = yield* read({
-		payroll_run: {
-			where: { ...where, state: { eq: 'CLOSED' } },
-			fields: ['id'],
-			limit: 1,
-			as_of: 'approved'
-		}
-	});
+	const asked: Parameters<Reader['payroll_run']>[0] = {
+		name: 'payroll',
+		where: { ...where, state: { eq: 'CLOSED' } },
+		limit: 1,
+		as_of: 'approved'
+	};
+	const payroll_run = yield* read.payroll_run(asked);
 	return payroll_run.rows.length > 0;
 });

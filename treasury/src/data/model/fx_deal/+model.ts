@@ -83,13 +83,43 @@ export default model('fx_deal', {
 		notes: { kind: 'text', optional: true }
 	},
 	indexes: { by_reference: { text: ['bank_reference', 'pair', 'structure_as_written'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			bank: { fields: ['code', 'name'] },
 			proposal: { fields: ['title'] },
 			fixings: { fields: [...FIXING_FIELDS] },
 			documents: { fields: ['kind', 'bank_reference', 'trade_date', 'read_status', 'file'] }
+		},
+		row: { fields: 'all' },
+		/** What every hedging page works a deal out from: its terms, its fixings and its bank. */
+		position: {
+			fields: [
+				'status',
+				'bank_reference',
+				'structure',
+				'pair',
+				'side',
+				'trade_date',
+				'notional_currency',
+				'notional',
+				'leveraged_notional',
+				'strike',
+				'knock_out',
+				'knock_out_type',
+				'knock_in',
+				'spot_reference',
+				'forward_reference',
+				'forward_reference_date',
+				'target',
+				'target_rule',
+				'dci_deposit_currency',
+				'dci_deposit_amount',
+				'dci_yield_pct',
+				'ended_on'
+			],
+			bank: { fields: ['code'] },
+			fixings: { fields: [...FIXING_FIELDS] }
 		}
 	},
 	create: {

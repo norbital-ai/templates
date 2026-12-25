@@ -61,21 +61,21 @@ const noStaff = { sys_user: { rows: [] }, sys_team: { rows: [] } } as const;
 /** The handlers a write names and the teams holding `logistics`: read only when it names one. */
 const staffOf = (ctx: WriteCtx<'orders'>, handlers: readonly Id<'sys_user'>[]) =>
 	handlers.length
-		? ctx.query({
-				sys_user: {
-					where: { id: { in: [...new Set(handlers)] } },
-					fields: ['team', 'active'],
-					limit: handlers.length
+		? Effect.all(
+				{
+					sys_user: ctx.query.sys_user({
+						name: 'default',
+						where: { id: { in: [...new Set(handlers)] } },
+						limit: handlers.length
+					}),
+					sys_team: ctx.query.sys_team(logisticsTeams)
 				},
-				sys_team: logisticsTeams
-			})
+				{ concurrency: 'unbounded' }
+			)
 		: Effect.succeed(noStaff);
 /** A remark or archive change: it touches no commercial term, line or status. */
 const metadataOnly = (set: object) =>
 	Object.keys(set).every((key) => ['contract_remarks', 'archived'].includes(key));
-// what `admitParty`, the delivery address and the floors read of an order's party and warehouse
-const partyFields = ['active', 'kind', 'source', 'name', 'address'] as const;
-const warehouseFields = ['name', 'address', 'active', 'source', 'group_code'] as const;
 // a synced order's Kingdee-mirrored header fields: editable while active; synced via Kingdee versioning
 const kingdeeHeader = ['party', 'currency', 'ordered_on', 'owner', 'payment_terms'] as const;
 // what a line is priced against: a change re-prices a draft's lines (and a synced order's, which Kingdee then takes)
@@ -104,10 +104,10 @@ const contactOf = (contacts: readonly Contact[], party: Id<'parties'>) =>
 /** The contacts a batch of orders can name: each party's Kingdee contact and each contact set. */
 const contactsRead = (parties: readonly Id<'parties'>[], named: readonly Id<'contacts'>[]) =>
 	({
+		name: 'row',
 		where: {
 			or: [{ party: { in: [...parties] }, primary: { eq: true } }, { id: { in: [...named] } }]
 		},
-		fields: ['party', 'primary'],
 		// a party Kingdee keeps as customer and supplier has a contact from each
 		limit: Math.max(1, 2 * parties.length + named.length)
 	}) as const;
@@ -143,28 +143,31 @@ const headerFacts = Effect.fnUntraced(function* (
 		named('payment_terms'),
 		named('contact')
 	];
-	const read = yield* ctx.query({
-		warehouses: {
-			where: { id: { in: warehouses } },
-			fields: ['name'],
-			limit: Math.max(1, warehouses.length)
+	const read = yield* Effect.all(
+		{
+			warehouses: ctx.query.warehouses({
+				name: 'row',
+				where: { id: { in: warehouses } },
+				limit: Math.max(1, warehouses.length)
+			}),
+			sys_user: ctx.query.sys_user({
+				name: 'default',
+				where: { id: { in: members } },
+				limit: Math.max(1, members.length)
+			}),
+			settlements: ctx.query.settlements({
+				name: 'default',
+				where: { id: { in: settled } },
+				limit: Math.max(1, settled.length)
+			}),
+			contacts: ctx.query.contacts({
+				name: 'row',
+				where: { id: { in: contacts } },
+				limit: Math.max(1, contacts.length)
+			})
 		},
-		sys_user: {
-			where: { id: { in: members } },
-			fields: ['name'],
-			limit: Math.max(1, members.length)
-		},
-		settlements: {
-			where: { id: { in: settled } },
-			fields: ['name'],
-			limit: Math.max(1, settled.length)
-		},
-		contacts: {
-			where: { id: { in: contacts } },
-			fields: ['name'],
-			limit: Math.max(1, contacts.length)
-		}
-	});
+		{ concurrency: 'unbounded' }
+	);
 	const names = new Map<string, string | null>(
 		[
 			...read.warehouses.rows,
@@ -360,7 +363,7 @@ export default model('orders', {
 		kingdee_fid: { kind: 'text', computed: 'json_text(kingdee, "fid")' }
 	},
 	// an order's owner shows by name in the order's own read: whoever reads an order reads its owner's name
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			owner: { fields: ['name'] },
@@ -381,8 +384,195 @@ export default model('orders', {
 				packaging: { fields: ['name'] }
 			},
 			transactions: { fields: 'all' },
-			// which orders hold none of Kingdee's amendments yet: the amendment read asks for those alone
 			amendments: { fields: ['version'] }
+		},
+		row: { fields: 'all' },
+		// the lines of a period's orders, as the purchase report lists them
+		report: {
+			fields: [
+				'number',
+				'direction',
+				'linked',
+				'voided',
+				'ledger',
+				'ordered_on',
+				'currency',
+				'party',
+				'owner_name',
+				'contract_remarks'
+			],
+			party: { fields: ['name', 'related_party'] },
+			payment_terms: { fields: ['name'] },
+			lines: {
+				fields: [
+					'product',
+					'product_name',
+					'product_spec',
+					'unit',
+					'quantity',
+					'shipped_quantity',
+					'net',
+					'tax',
+					'total'
+				]
+			},
+			transactions: {
+				fields: ['kind', 'reference', 'status', 'issued_on', 'due_on', 'total', 'items']
+			}
+		},
+		// the sales commission is counted on
+		commission: {
+			fields: [
+				'number',
+				'direction',
+				'linked',
+				'owner',
+				'warehouse',
+				'currency',
+				'ordered_on',
+				'kingdee'
+			],
+			party: { fields: ['external_code'] },
+			lines: {
+				fields: ['product', 'product_code', 'product_name', 'unit', 'quantity', 'net', 'floor_net']
+			}
+		},
+		// what an order's quotation or contract prints
+		document: {
+			fields: [
+				'number',
+				'direction',
+				'party',
+				'warehouse',
+				'currency',
+				'ordered_on',
+				'estimated_delivery_date',
+				'tax_inclusive',
+				'trade',
+				'party_order_no',
+				'delivery_address',
+				'contract_remarks',
+				'owner',
+				'logistics_handler'
+			],
+			party: { fields: ['name', 'external_code', 'source_number', 'address', 'phone'] },
+			payment_terms: { fields: ['name'] },
+			contact: { fields: ['name', 'phone', 'email'] },
+			lines: {
+				fields: 'all',
+				product: {
+					fields: ['source_number', 'brand', 'brand_en', 'producing_area'],
+					brand: { fields: ['name'] }
+				},
+				packaging: { fields: ['name'] }
+			},
+			groups: { fields: ['estimated_delivery_date'] }
+		},
+		// the signed orders whose terms may ask for money before the goods
+		prepayment: {
+			fields: [
+				'direction',
+				'linked',
+				'active',
+				'unaudited',
+				'payment_terms',
+				'ordered_on',
+				'currency',
+				'total',
+				'owner',
+				'estimated_delivery_date'
+			],
+			party: { fields: ['related_party'] },
+			payment_terms: { fields: ['name'] },
+			lines: {
+				fields: ['quantity', 'shipped_quantity', 'open_qty', 'total'],
+				group: { fields: ['estimated_delivery_date'] }
+			}
+		},
+		// what an order comes to in all
+		in_all: { fields: ['total', 'currency', 'line_count'] },
+		// the lines of some Kingdee orders by their numbers there, how each amount splits into net and tax, and whose they are
+		kingdee_lines: {
+			fields: ['direction', 'ledger', 'kingdee_fid', 'owner_name'],
+			lines: { fields: ['source_entry_id', 'product_name', 'unit', 'net', 'tax'] }
+		},
+		// an order as the sync compares it with Kingdee and sends it
+		kingdee: {
+			fields: [
+				'number',
+				'direction',
+				'ledger',
+				'linked',
+				'write_target',
+				'source_order_key',
+				'kingdee',
+				'kingdee_fid',
+				'owner',
+				'logistics_handler',
+				'currency',
+				'tax_inclusive',
+				'trade',
+				'ordered_on',
+				'estimated_delivery_date',
+				'party_order_no',
+				'line_count',
+				'updated_at'
+			],
+			party: { fields: ['external_code'] },
+			payment_terms: { fields: ['code'] },
+			// joined for a read to ask which orders lack a batch, a line or a line's entry; no read answers them
+			groups: { fields: ['sequence'] },
+			lines: { fields: ['source_entry_id', 'shipped_quantity', 'group'] }
+		},
+		// which orders hold none of Kingdee's amendments yet: the amendment read asks for those alone
+		unamended: {
+			fields: ['ledger', 'direction', 'kingdee_fid', 'kingdee'],
+			amendments: { fields: ['version'] }
+		},
+		// whether Kingdee can take an order, and how it is paid
+		terms: {
+			fields: [
+				'number',
+				'direction',
+				'linked',
+				'archived',
+				'owner',
+				'currency',
+				'kingdee',
+				'ledger',
+				'payment_terms'
+			],
+			ledger: { fields: ['name', 'active', 'status'] },
+			payment_terms: { fields: ['code', 'name', 'active'] }
+		},
+		// an order as a notice tells of it
+		told: {
+			fields: ['number', 'direction', 'party_name', 'owner', 'owner_name', 'logistics_handler'],
+			lines: {
+				fields: ['product_name', 'quantity', 'unit'],
+				group: { fields: ['estimated_delivery_date'] }
+			}
+		},
+		// the orders as their sheet lists them
+		sheet: {
+			fields: [
+				'number',
+				'direction',
+				'party',
+				'owner',
+				'warehouse',
+				'ordered_on',
+				'estimated_delivery_date',
+				'currency',
+				'tax_inclusive',
+				'trade',
+				'party_order_no',
+				'delivery_address',
+				'logistics_handler',
+				'contract_remarks'
+			],
+			payment_terms: { fields: ['code'] },
+			contact: { fields: ['name'] }
 		},
 		logistics: {
 			fields: logisticsOrder,
@@ -481,41 +671,49 @@ export default model('orders', {
 				{ sys_user: handlers, sys_team: teams }
 			] = yield* Effect.all(
 				[
-					ctx.query({
-						parties: {
-							where: { id: { in: partyIds } },
-							fields: partyFields,
-							limit: Math.max(1, partyIds.length)
-						},
-						warehouses: {
-							where: { id: { in: warehouseIds } },
-							fields: warehouseFields,
-							limit: Math.max(1, warehouseIds.length)
-						},
-						contacts: contactsRead(
-							partyIds,
-							rows.flatMap((r) => r.contact ?? [])
-						),
-						settlements: {
-							where: { id: { in: settlementIds } },
-							fields: ['name'],
-							limit: Math.max(1, settlementIds.length)
-						},
-						sys_user: {
-							where: { id: { in: ownerIds } },
-							fields: ['name'],
-							limit: Math.max(1, ownerIds.length)
-						}
-					}),
-					lineProductIds.length
-						? ctx.query({
-								products: {
-									where: { id: { in: lineProductIds } },
-									fields: ['brand'],
-									limit: lineProductIds.length
-								},
-								brand_assignments: logisticsAssignments
+					Effect.all(
+						{
+							parties: ctx.query.parties({
+								name: 'default',
+								where: { id: { in: partyIds } },
+								limit: Math.max(1, partyIds.length)
+							}),
+							warehouses: ctx.query.warehouses({
+								name: 'row',
+								where: { id: { in: warehouseIds } },
+								limit: Math.max(1, warehouseIds.length)
+							}),
+							contacts: ctx.query.contacts(
+								contactsRead(
+									partyIds,
+									rows.flatMap((r) => r.contact ?? [])
+								)
+							),
+							settlements: ctx.query.settlements({
+								name: 'default',
+								where: { id: { in: settlementIds } },
+								limit: Math.max(1, settlementIds.length)
+							}),
+							sys_user: ctx.query.sys_user({
+								name: 'default',
+								where: { id: { in: ownerIds } },
+								limit: Math.max(1, ownerIds.length)
 							})
+						},
+						{ concurrency: 'unbounded' }
+					),
+					lineProductIds.length
+						? Effect.all(
+								{
+									products: ctx.query.products({
+										name: 'row',
+										where: { id: { in: lineProductIds } },
+										limit: lineProductIds.length
+									}),
+									brand_assignments: ctx.query.brand_assignments(logisticsAssignments)
+								},
+								{ concurrency: 'unbounded' }
+							)
 						: Effect.succeed({ products: { rows: [] }, brand_assignments: { rows: [] } }),
 					staffOf(
 						ctx,
@@ -712,73 +910,62 @@ export default model('orders', {
 				{ sys_user: handlers, sys_team: teams }
 			] = yield* Effect.all(
 				[
-					ctx.query({
-						parties: {
-							where: { id: { in: partyIds } },
-							fields: partyFields,
-							limit: Math.max(1, partyIds.length)
+					Effect.all(
+						{
+							parties: ctx.query.parties({
+								name: 'default',
+								where: { id: { in: partyIds } },
+								limit: Math.max(1, partyIds.length)
+							}),
+							order_lines: ctx.query.order_lines({
+								name: 'row',
+								where: { order: { in: ids } }
+							}),
+							order_groups: ctx.query.order_groups({
+								name: 'row',
+								where: { order: { in: ids } },
+								limit: 10_000
+							}),
+							commercial_settings: ctx.query.commercial_settings({
+								name: 'default',
+								where: { code: { eq: 'default' } },
+								limit: 1
+							}),
+							selling_limits: ctx.query.selling_limits(sellingLimitsRead),
+							warehouses: ctx.query.warehouses({
+								name: 'row',
+								where: { id: { in: warehouseIds } },
+								limit: Math.max(1, warehouseIds.length)
+							}),
+							contacts: ctx.query.contacts(
+								contactsRead(
+									partyIds,
+									priced.flatMap(({ after }) => after.contact ?? [])
+								)
+							),
+							settlements: ctx.query.settlements({
+								name: 'default',
+								where: { id: { in: settlementIds } },
+								limit: Math.max(1, settlementIds.length)
+							}),
+							sys_integration: ctx.query.sys_integration({
+								name: 'default',
+								where: { id: { in: ledgerIds }, integration: { eq: 'kingdee' } },
+								limit: Math.max(1, ledgerIds.length)
+							}),
+							user_profiles: ctx.query.user_profiles({
+								name: 'row',
+								where: { user_id: { in: namedIds } },
+								limit: Math.max(1, namedIds.length)
+							}),
+							sys_user: ctx.query.sys_user({
+								name: 'default',
+								where: { id: { in: movedOwnerIds } },
+								limit: Math.max(1, movedOwnerIds.length)
+							})
 						},
-						order_lines: {
-							where: { order: { in: ids } },
-							fields: [
-								'order',
-								'group',
-								'revision',
-								'product',
-								'quantity',
-								'unit',
-								'unit_price',
-								'reserved',
-								'discount_pct',
-								'tax_rate'
-							]
-						},
-						order_groups: {
-							where: { order: { in: ids } },
-							fields: ['order', 'revision'],
-							limit: 10_000
-						},
-						commercial_settings: {
-							where: { code: { eq: 'default' } },
-							fields: ['floor_rule'],
-							limit: 1
-						},
-						selling_limits: sellingLimitsRead,
-						warehouses: {
-							where: { id: { in: warehouseIds } },
-							fields: warehouseFields,
-							limit: Math.max(1, warehouseIds.length)
-						},
-						contacts: contactsRead(
-							partyIds,
-							priced.flatMap(({ after }) => after.contact ?? [])
-						),
-						settlements: {
-							where: { id: { in: settlementIds } },
-							fields: ['code', 'name', 'active'],
-							limit: Math.max(1, settlementIds.length)
-						},
-						sys_integration: {
-							where: { id: { in: ledgerIds }, integration: { eq: 'kingdee' } },
-							fields: ['configuration'],
-							limit: Math.max(1, ledgerIds.length)
-						},
-						user_profiles: {
-							where: { user_id: { in: namedIds } },
-							fields: [
-								'user_id',
-								'kingdee_employee_id',
-								'kingdee_department_id',
-								'kingdee_biller_id'
-							],
-							limit: Math.max(1, namedIds.length)
-						},
-						sys_user: {
-							where: { id: { in: movedOwnerIds } },
-							fields: ['name'],
-							limit: Math.max(1, movedOwnerIds.length)
-						}
-					}),
+						{ concurrency: 'unbounded' }
+					),
 					staffOf(
 						ctx,
 						changes.flatMap(({ set }) => set.logistics_handler ?? [])
@@ -800,17 +987,15 @@ export default model('orders', {
 			const settlementNameById = new Map(settlements.rows.map((row) => [row.id, row.name]));
 			const byLedger = new Map(ledgers.rows.map((row) => [row.id, orderSetup(row.configuration)]));
 			const confirmingProducts = [...new Set(confirmingLines.map((line) => line.product))];
-			const [{ products }, floors] = yield* Effect.all(
+			const [products, floors] = yield* Effect.all(
 				[
 					confirmingProducts.length
-						? ctx.query({
-								products: {
-									where: { id: { in: confirmingProducts } },
-									fields: ['active'],
-									limit: confirmingProducts.length
-								}
+						? ctx.query.products({
+								name: 'row',
+								where: { id: { in: confirmingProducts } },
+								limit: confirmingProducts.length
 							})
-						: Effect.succeed({ products: { rows: [] } }),
+						: Effect.succeed({ rows: [] }),
 					config?.floor_rule === 'refuse'
 						? scopedFloors(
 								ctx,
@@ -1173,20 +1358,18 @@ export default model('orders', {
 				kingdeeEnded(after) && !kingdeeEnded(before) ? [after.id] : []
 			);
 			if (ended.length > 0) {
-				const { order_lines: holding } = yield* ctx.query({
-					order_lines: {
-						where: { order: { in: ended }, reserved: { gt: '0' } },
-						fields: ['revision'],
-						limit: 10_000
-					}
+				const holding = yield* ctx.query.order_lines({
+					name: 'row',
+					where: { order: { in: ended }, reserved: { gt: '0' } },
+					limit: 10_000
 				});
 				if (holding.rows.length > 0)
-					yield* ctx.act({
-						'order_lines.update': holding.rows.map(({ id, revision }) => ({
+					yield* ctx.update.order_lines(
+						holding.rows.map(({ id, revision }) => ({
 							target: { id, revision },
 							set: { reserved: '0' }
 						}))
-					});
+					);
 			}
 		}
 	},
@@ -1196,12 +1379,10 @@ export default model('orders', {
 			const handlers = [
 				...new Set(changes.flatMap(({ before }) => before.logistics_handler ?? []))
 			];
-			const { sys_user } = yield* ctx.query({
-				sys_user: {
-					where: { id: { in: handlers } },
-					fields: ['name'],
-					limit: Math.max(1, handlers.length)
-				}
+			const sys_user = yield* ctx.query.sys_user({
+				name: 'default',
+				where: { id: { in: handlers } },
+				limit: Math.max(1, handlers.length)
 			});
 			yield* note(
 				ctx,

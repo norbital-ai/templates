@@ -1,12 +1,12 @@
 import { Decimal, automation, msg } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect, Hash } from 'effect';
 import { moneyFirst } from '../lib/contract-terms.js';
-import { listed, orderTitles, staffOf, titleFields } from '../lib/order-notices.js';
+import { listed, orderTitles, staffOf } from '../lib/order-notices.js';
 import { datedBefore } from '../lib/past-orders.js';
 import { currencyDigits } from '../lib/purchase-listing.js';
 import { accountsRead, agedAccounts, agedEntries } from '../lib/reports/accounts.js';
 import { decimal } from '../lib/reports/trade-line.js';
-import { stockAvailability, stockAvailabilityRead } from '../lib/stock-availability.js';
+import { stockAvailability, stockReads } from '../lib/stock-availability.js';
 import {
 	against,
 	alertNotices,
@@ -58,32 +58,29 @@ export default automation({
 		const { trigger, today } = ctx;
 		const morning = trigger.kind === 'system' && trigger.cause === 'cron';
 		const now = Date.parse(ctx.now);
-		const book = yield* ctx.query(stockAvailabilityRead);
+		const book = yield* Effect.all(stockReads(ctx), { concurrency: 'unbounded' });
 		// part of the stock or of the open lines would tell some people wrongly, and leave others untold
 		const cut = Object.entries(book).flatMap(([model, { next }]) => (next ? [model] : []));
 		if (cut.length > 0)
 			return yield* Effect.die(new Error(`more rows than one read takes: ${cut.join(', ')}`));
 		const stock = stockAvailability(book, { today, now });
-		const { commercial_settings, sys_user, sys_team, check_alerts } = yield* ctx.query({
-			commercial_settings: {
-				where: { code: { eq: 'default' } },
-				fields: [
-					'remind_days',
-					'delivery_order_days',
-					'prepayment_days',
-					'old_stock_days',
-					'overdue_days'
-				],
-				limit: 1
+		const { commercial_settings, sys_user, sys_team, check_alerts } = yield* Effect.all(
+			{
+				commercial_settings: ctx.query.commercial_settings({
+					name: 'default',
+					where: { code: { eq: 'default' } },
+					limit: 1
+				}),
+				sys_user: ctx.query.sys_user({
+					name: 'default',
+					where: { active: { eq: true } },
+					limit: 10_000
+				}),
+				sys_team: ctx.query.sys_team({ name: 'default', limit: 1000 }),
+				check_alerts: ctx.query.check_alerts({ name: 'default', limit: 10_000 })
 			},
-			sys_user: {
-				where: { active: { eq: true } },
-				fields: ['name', 'team', 'admin'],
-				limit: 10_000
-			},
-			sys_team: { fields: ['policies'], limit: 1000 },
-			check_alerts: { fields: ['check', 'subject', 'stage', 'revision'], limit: 10_000 }
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const settings = commercial_settings.rows[0] ?? DEFAULT_CHECKS;
 		const staff = staffOf(sys_user.rows, sys_team.rows);
 		const admins = sys_user.rows.flatMap(({ id, admin }) => (admin ? [id] : []));
@@ -94,12 +91,10 @@ export default automation({
 			const ids = [
 				...new Set(Object.values(found).flatMap((rows) => rows.flatMap(({ order }) => order ?? [])))
 			];
-			const { orders } = yield* ctx.query({
-				orders: {
-					where: { id: { in: ids } },
-					fields: [...titleFields],
-					limit: Math.max(1, ids.length)
-				}
+			const orders = yield* ctx.query.orders({
+				name: 'row',
+				where: { id: { in: ids } },
+				limit: Math.max(1, ids.length)
 			});
 			const titles = yield* orderTitles(ctx, orders.rows, sys_user.rows);
 			const notices = alertNotices(kind, found, titles);
@@ -125,28 +120,29 @@ export default automation({
 			transactions: made,
 			stock_snapshots: held,
 			order_lines: lapsed
-		} = yield* ctx.query({
-			transactions: {
-				where: { order: { in: due }, kind: { eq: 'delivery' }, status: { eq: 'draft' } },
-				fields: ['items'],
-				limit: 10_000
+		} = yield* Effect.all(
+			{
+				transactions: ctx.query.transactions({
+					name: 'row',
+					where: { order: { in: due }, kind: { eq: 'delivery' }, status: { eq: 'draft' } },
+					limit: 10_000
+				}),
+				stock_snapshots: ctx.query.stock_snapshots({
+					name: 'lots',
+					where: { received_on: { is_null: false } },
+					limit: 10_000
+				}),
+				// a reservation counts while its batch is dated today or later: what is left of one is cleared away
+				order_lines: ctx.query.order_lines({
+					name: 'schedule',
+					as_of: 'approved',
+					where: { reserved: { gt: '0' }, ...datedBefore(today) },
+					limit: 10_000
+				})
 			},
-			stock_snapshots: {
-				where: { received_on: { is_null: false } },
-				fields: ['lot_number', 'on_hand', 'unit', 'received_on'],
-				product: { fields: ['name'] },
-				limit: 10_000
-			},
-			// a reservation counts while its batch is dated today or later: what is left of one is cleared away
-			order_lines: {
-				output: 'schedule',
-				as_of: 'approved',
-				where: { reserved: { gt: '0' }, ...datedBefore(today) },
-				fields: ['revision', 'order'],
-				limit: 10_000
-			}
-		});
-		const { account_entries: owed } = yield* ctx.query(accountsRead('sales', today));
+			{ concurrency: 'unbounded' }
+		);
+		const owed = yield* ctx.query.account_entries(accountsRead('sales', today));
 		const aged = agedEntries(owed.rows, today);
 		const unpaid = against(
 			'old_money',
@@ -154,26 +150,18 @@ export default automation({
 			check_alerts.rows
 		);
 		// the contracts Kingdee has audited, whose terms ask for money before the goods
-		const { settlements } = yield* ctx.query({ settlements: { fields: ['name'], limit: 10_000 } });
+		const settlements = yield* ctx.query.settlements({ name: 'default', limit: 10_000 });
 		const payFirst = settlements.rows.flatMap(({ id, name }) => (moneyFirst(name) ? [id] : []));
-		const { orders: signed } = yield* ctx.query({
-			orders: {
-				where: {
-					direction: { eq: 'sales' },
-					linked: { eq: true },
-					active: { eq: true },
-					unaudited: { eq: false },
-					payment_terms: { in: payFirst }
-				},
-				fields: ['ordered_on', 'currency', 'total', 'owner', 'estimated_delivery_date'],
-				party: { fields: ['related_party'] },
-				payment_terms: { fields: ['name'] },
-				lines: {
-					fields: ['quantity', 'shipped_quantity', 'open_qty', 'total'],
-					group: { fields: ['estimated_delivery_date'] }
-				},
-				limit: 10_000
-			}
+		const signed = yield* ctx.query.orders({
+			name: 'prepayment',
+			where: {
+				direction: { eq: 'sales' },
+				linked: { eq: true },
+				active: { eq: true },
+				unaudited: { eq: false },
+				payment_terms: { in: payFirst }
+			},
+			limit: 10_000
 		});
 		if (signed.next) return yield* Effect.die(new Error('more rows than one read takes: orders'));
 		const unreceived = against(
@@ -265,20 +253,20 @@ export default automation({
 		yield* remember(ctx, [...changed.memory, unreceived, unpaid, old]);
 
 		// a line waiting for approval, or one of an order that is, takes no write but its request's: it goes once decided
-		const { orders: theirs } = yield* ctx.query({
-			orders: {
-				where: { id: { in: [...new Set(lapsed.rows.map(({ order }) => order))] } },
-				fields: ['revision']
-			}
+		const theirs = yield* ctx.query.orders({
+			name: 'row',
+			where: { id: { in: [...new Set(lapsed.rows.flatMap(({ order }) => order?.id ?? []))] } }
 		});
 		const waiting = new Set(theirs.rows.flatMap((order) => (order.$approval ? [order.id] : [])));
-		const clear = lapsed.rows.filter((row) => !row.$approval && !waiting.has(row.order));
+		const clear = lapsed.rows.filter(
+			(row) => !row.$approval && !(row.order && waiting.has(row.order.id))
+		);
 		if (clear.length > 0)
-			yield* ctx.act({
-				'order_lines.update': clear.map(({ id, revision }) => ({
+			yield* ctx.update.order_lines(
+				clear.map(({ id, revision }) => ({
 					target: { id, revision },
 					set: { reserved: '0' }
 				}))
-			});
+			);
 	}
 });

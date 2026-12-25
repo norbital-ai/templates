@@ -19,10 +19,8 @@
 	const t = ctx.t;
 	const record = $derived(view.mode === 'create' ? null : view.record);
 
-	const settings = ctx.query({
-		portfolio_settings: { output: 'currency', fields: ['base_currency'], limit: 1 }
-	});
-	const base = $derived(settings.current?.portfolio_settings.rows[0]?.base_currency ?? 'USD');
+	const settings = ctx.query.portfolio_settings({ name: 'currency', limit: 1 });
+	const base = $derived(settings.current?.rows[0]?.base_currency ?? 'USD');
 	const money = (value: string | null, currency: string) =>
 		value === null ? '—' : format({ kind: 'money' }, value, { locale: ctx.locale, currency });
 

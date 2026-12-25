@@ -3,7 +3,7 @@ import { id_of, type Id, type Row } from '@norbital-ai/fuselage';
 import { JsonObject } from '../../../../lib/contracts.js';
 import { covers } from '../../../../lib/dated.js';
 import { getErrorMessage, isJsonObject, Refusal, type Json } from '../../../../lib/foundation.js';
-import { everyRow, idOf, idsOf, type AnyReader } from '../../../../lib/reads.js';
+import { byStint, idOf, idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
 import { employmentOn, partsIn, type Parts } from '../../employee_profile/service/person.js';
 import { companyOn } from '../../entity/service/company.js';
 import { yearReturn, countedOn, BoxItem, type FormRules, type PaidSlip } from './tax_return.js';
@@ -143,44 +143,58 @@ export const personIn = (
 
 /** The stints of these people with a company, each with its terms, parameters, person and family. */
 const stintsOf = Effect.fn('tax.stints')(function* (
-	read: AnyReader,
+	read: Reader,
 	entity: Id<'entity'>,
 	people: readonly Id<'employee_profile'>[]
 ) {
 	const theirs = { entity_id: { eq: entity }, employee_id: { in: [...people] } };
-	const ofStints = { where: { employment_id: { is: theirs } }, limit: 10000 } as const;
-	return partsIn(
-		yield* everyRow(read, {
-			employment: { where: theirs, limit: 10000 },
-			contract_terms: ofStints,
-			statutory_parameters: ofStints,
-			employee_profile: {
-				where: { id: { in: [...people] } },
-				fields: ['name', 'identity_number', 'address', 'date_of_birth', 'gender'],
-				limit: 10000
-			},
-			dependant: { where: { employee_id: { in: [...people] } }, limit: 10000 }
-		})
-	);
+	const ofStints = {
+		name: 'facts',
+		where: { employment_id: { is: theirs } },
+		limit: 10000
+	} as const;
+	const own = { in: [...people] };
+	const found = yield* queryRows({
+		employment: (from) => read.employment({ name: 'row', where: theirs, limit: 10000, ...from }),
+		contract_terms: (from) => read.contract_terms({ ...ofStints, ...from }),
+		statutory_parameters: (from) => read.statutory_parameters({ ...ofStints, ...from }),
+		employee_profile: (from) =>
+			read.employee_profile({ name: 'tax', where: { id: own }, limit: 10000, ...from }),
+		dependant: (from) =>
+			read.dependant({ name: 'row', where: { employee_id: own }, limit: 10000, ...from })
+	});
+	return partsIn({
+		...found,
+		contract_terms: found.contract_terms.map(byStint),
+		statutory_parameters: found.statutory_parameters.map(byStint)
+	});
 });
 
 /** A company's year read from its closed runs' saved payslips, and the pay items the law gives no box. */
 export const taxYear = Effect.fn('tax.year')(function* (
-	read: AnyReader,
+	read: Reader,
 	{ id: entity, settings_code: country }: Pick<Row<'entity'>, 'id' | 'settings_code'>,
 	rules: FormRules,
 	year: string
 ) {
-	const first = yield* everyRow(read, {
-		entity: { where: { id: { eq: entity } }, limit: 1 },
-		entity_change: { where: { entity_id: { eq: entity } }, limit: 10000 },
-		payroll_run: {
-			where: { entity_id: { eq: entity }, state: { eq: 'CLOSED' } },
-			fields: ['period', 'pay_date', 'pay_group_id', 'kind', 'salary_coverage'],
-			limit: 1000,
-			// a run whose closing waits for approval has paid nothing yet, and one whose reopening waits still has
-			as_of: 'approved'
-		}
+	const first = yield* queryRows({
+		entity: read.entity({ name: 'row', where: { id: { eq: entity } }, limit: 1 }),
+		entity_change: (from) =>
+			read.entity_change({
+				name: 'row',
+				where: { entity_id: { eq: entity } },
+				limit: 10000,
+				...from
+			}),
+		// a run whose closing waits for approval has paid nothing yet, and one whose reopening waits still has
+		payroll_run: (from) =>
+			read.payroll_run({
+				name: 'row',
+				where: { entity_id: { eq: entity }, state: { eq: 'CLOSED' } },
+				limit: 1000,
+				as_of: 'approved',
+				...from
+			})
 	});
 	const candidates = first.payroll_run.filter(
 		(run) =>
@@ -191,12 +205,15 @@ export const taxYear = Effect.fn('tax.year')(function* (
 	const slips =
 		runs.length === 0
 			? []
-			: (yield* everyRow(read, {
-					payslip: {
-						where: { payroll_run_id: { in: candidates.map((run) => run.id) } },
-						fields: ['payroll_run_id', 'employee_id', 'breakdown'],
-						limit: 100
-					}
+			: (yield* queryRows({
+					payslip: (from) =>
+						read.payslip({
+							name: 'report',
+							where: { payroll_run_id: { in: candidates.map((run) => run.id) } },
+							omit: ['employment_id'],
+							limit: 100,
+							...from
+						})
 				})).payslip;
 	const runOf = new Map(candidates.map((run) => [run.id, run]));
 	const paidOn = new Map(

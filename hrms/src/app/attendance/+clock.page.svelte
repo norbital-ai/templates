@@ -137,11 +137,9 @@
 	};
 
 	const companies = $derived.by(() =>
-		ctx.query({
-			entity: { output: 'kiosk', fields: ['name'], order_by: { name: 'asc' }, limit: 200 }
-		})
+		ctx.query.entity({ name: 'kiosk', order_by: { name: 'asc' }, limit: 200 })
 	);
-	const entityRows = $derived(companies?.current?.entity.rows ?? []);
+	const entityRows = $derived(companies?.current?.rows ?? []);
 	const setupReady = $derived(entityRows.some((row) => row.id === setupEntityId));
 	const lockedEntityRow = $derived(
 		lockedEntityId === null ? null : (entityRows.find((e) => e.id === lockedEntityId) ?? null)
@@ -163,9 +161,11 @@
 	);
 
 	// Loaded once and kept live: the enrolled faces to match against. A person's day is the server's to read.
-	const enrolled = $derived(companyId === null ? null : ctx.query(stationFacesRead(companyId)));
+	const enrolled = $derived(
+		companyId === null ? null : ctx.query.employee_profile(stationFacesRead(companyId))
+	);
 	const gallery = $derived(
-		enrolled?.current === undefined ? null : prepareGallery(enrolled.current.employee_profile.rows)
+		enrolled?.current === undefined ? null : prepareGallery(enrolled.current.rows)
 	);
 
 	const readiness = $derived.by((): Readiness => {
@@ -177,7 +177,7 @@
 			};
 		const loadError = enrolled?.error;
 		if (loadError != null) return { _tag: 'failed', message: loadError.message };
-		if (enrolled?.current !== undefined && enrolled.current.employee_profile.next !== null)
+		if (enrolled?.current !== undefined && enrolled.current.next !== null)
 			return { _tag: 'failed', message: ctx.t('kiosk.too_many_faces') };
 		if (engine._tag === 'warming') return { _tag: 'loading', progress: engine.progress };
 		if (gallery === null) return { _tag: 'loading', progress: 1 };

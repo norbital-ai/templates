@@ -38,7 +38,7 @@ export default model('month_end_line', {
 		interest_to_maturity: { kind: 'money', currency: 'currency', scale: 2, optional: true },
 		charges: { kind: 'money', currency: 'USD', scale: 2, optional: true }
 	},
-	outputs: {
+	queries: {
 		default: { fields: 'all', month_end: { fields: ['month'] } }
 	}
 });

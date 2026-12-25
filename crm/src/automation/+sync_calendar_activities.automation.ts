@@ -1,4 +1,4 @@
-import { automation, type ActInput, type Row } from '@norbital-ai/fuselage';
+import { automation, type WriteInput, type Row } from '@norbital-ai/fuselage';
 import { Effect, Schema } from 'effect';
 import { matchContact } from '../lib/conversations.js';
 import { activityOf, guestsOf } from '../lib/calendar.js';
@@ -13,26 +13,10 @@ export default automation({
 	policies: ['calendar_activities'],
 	concurrency: { max: 1 },
 	run: function* ({ ids }, ctx) {
-		const entries = (yield* ctx.query({
-			calendar_entries: {
-				where: { id: { in: ids } },
-				fields: [
-					'account',
-					'calendar_id',
-					'external_id',
-					'subject',
-					'description',
-					'location',
-					'start_at',
-					'end_at',
-					'start_on',
-					'end_on',
-					'event_status',
-					'source_event',
-					'source_user'
-				]
-			}
-		})).calendar_entries;
+		const entries = yield* ctx.query.calendar_entries({
+			name: 'default',
+			where: { id: { in: ids } }
+		});
 		if (entries.rows.length === 0) return;
 
 		const events = entries.rows.map((entry) => ({ entry, event: entry.source_event }));
@@ -43,84 +27,51 @@ export default automation({
 					participant.email == null ? [] : [participant.email.trim().toLowerCase()]
 				);
 		const emails = [...new Set(events.flatMap(({ event }) => handlesOf(event)))];
-		const fields = [
-			'source_calendar',
-			'external_id',
-			'kind',
-			'source_key',
-			'calendar_manual',
-			'calendar_account',
-			'calendar_id',
-			'calendar_etag',
-			'calendar_revision',
-			'occurred_at',
-			'status',
-			'calendar_status',
-			'revision'
-		] as const;
-		const [data, created] = yield* Effect.all([
-			ctx.query({
-				contacts: {
-					output: 'crm',
-					where: { email_key: { in: emails } },
-					fields: [
-						'email_key',
-						'phone_key',
-						'telegram_key',
-						'slack_key',
-						'discord_key',
-						'company_id'
-					]
-				},
-				activities: {
+		const { contacts, existing, created } = yield* Effect.all(
+			{
+				contacts: ctx.query.contacts({ name: 'handles', where: { email_key: { in: emails } } }),
+				existing: ctx.query.activities({
+					name: 'row',
 					where: {
 						source_calendar: { in: entries.rows.map((entry) => entry.id) },
 						external_id: { in: entries.rows.map((entry) => entry.external_id) }
-					},
-					fields
-				}
-			}),
-			// meetings created in HQ, stamped on the event HQ wrote (a second page of activities: a second read)
-			ctx
-				.query({
-					activities: {
-						where: {
-							id: {
-								in: [
-									...new Set(
-										events.flatMap(({ event }) => {
-											const id = activityOf(event);
-											return id === null ? [] : [id];
-										})
-									)
-								]
-							},
-							kind: { eq: 'meeting' }
+					}
+				}),
+				// meetings created in HQ, stamped on the event HQ wrote
+				created: ctx.query.activities({
+					name: 'row',
+					where: {
+						id: {
+							in: [
+								...new Set(
+									events.flatMap(({ event }) => {
+										const id = activityOf(event);
+										return id === null ? [] : [id];
+									})
+								)
+							]
 						},
-						fields
+						kind: { eq: 'meeting' }
 					}
 				})
-				.pipe(Effect.map((answer) => answer.activities))
-		]);
-		const contacts = data.contacts;
-		const existing = data.activities;
-		const projects = (yield* ctx.query({
-			projects: {
-				where: {
-					company_id: {
-						in: [
-							...new Set(
-								contacts.rows.flatMap((contact) =>
-									contact.company_id == null ? [] : [contact.company_id]
-								)
+			},
+			{ concurrency: 'unbounded' }
+		);
+		const projects = yield* ctx.query.projects({
+			name: 'card',
+			where: {
+				company_id: {
+					in: [
+						...new Set(
+							contacts.rows.flatMap((contact) =>
+								contact.company_id == null ? [] : [contact.company_id]
 							)
-						]
-					},
-					not: { status: { in: ['complete', 'on_hold'] } }
+						)
+					]
 				},
-				fields: ['company_id', 'status']
+				not: { status: { in: ['complete', 'on_hold'] } }
 			}
-		})).projects;
+		});
 		const activities = new Map(
 			existing.rows.map((activity) => [
 				JSON.stringify([activity.source_calendar, activity.external_id]),
@@ -128,8 +79,8 @@ export default automation({
 			])
 		);
 		const seen = new Set<string>();
-		const creates: Extract<ActInput<'activities.create'>, readonly unknown[]>[number][] = [];
-		const updates: Extract<ActInput<'activities.update'>, readonly unknown[]>[number][] = [];
+		const creates: Extract<WriteInput<'activities.create'>, readonly unknown[]>[number][] = [];
+		const updates: Extract<WriteInput<'activities.update'>, readonly unknown[]>[number][] = [];
 		const updatedIds = new Set<string>();
 		for (const { entry, event } of events) {
 			const sourceKey = JSON.stringify(['google-calendar', entry.id]);
@@ -273,10 +224,10 @@ export default automation({
 			}
 		}
 		if (creates.length > 0 || updates.length > 0) {
-			const outcome = yield* ctx.act({
-				...(creates.length > 0 ? { 'activities.create': creates } : {}),
-				...(updates.length > 0 ? { 'activities.update': updates } : {})
-			});
+			const outcome = yield* ctx.transaction([
+				...(creates.length > 0 ? [ctx.create.activities(creates)] : []),
+				...(updates.length > 0 ? [ctx.update.activities(updates)] : [])
+			]);
 			if (outcome.kind !== 'committed')
 				return yield* Effect.fail(
 					new CalendarActivityFailure({ message: 'Calendar activity could not be registered.' })

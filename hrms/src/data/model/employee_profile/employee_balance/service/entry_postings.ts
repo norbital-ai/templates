@@ -9,7 +9,14 @@ import {
 	objectsOf,
 	type JsonObject
 } from '../../../../../lib/foundation.js';
-import { idsOf, objectValue, queryRows, type Reader } from '../../../../../lib/reads.js';
+import {
+	byStint,
+	idsOf,
+	objectValue,
+	queryRows,
+	refId,
+	type Reader
+} from '../../../../../lib/reads.js';
 import { eventsOf, periodOn, totalsScope, type PeriodKey, type Wanted } from './core.js';
 import { employerOn } from '../../../entity/service/company.js';
 import { validateRegistered, type Operation } from '../../../jurisdiction/service/registrations.js';
@@ -17,7 +24,6 @@ import { employmentOn, startsOf, type Parts, type Starts } from '../../service/p
 import { lawsAt, lawsWith, type Law } from '../../../jurisdiction/service/law.js';
 import { type LeavePerson, type LeaveRow } from './entitlement.js';
 import {
-	FIELDS,
 	LEAVE,
 	carry,
 	inverted,
@@ -115,19 +121,30 @@ export const known = Effect.fn('ledger.known')(function* (
 	const [first = '1970-01-01', last = first] = [dates[0], dates.at(-1)];
 	// every stint of the entries' people, with its company's law code; for leave, the open entries of the batch's
 	// stints, whose postings say which of them wait for approval
-	const { employment: stints, leave_catalog_entry: open } = yield* queryRows(read, {
-		employment: {
+	const { employment: stints, leave_catalog_entry: open } = yield* queryRows({
+		employment: read.employment({
+			name: 'chain',
 			where: { employee_id: { is: { employment: { some: { id: { in: named } } } } } },
-			fields: ['employee_id', 'entity_id'],
-			limit: 10000,
-			entity_id: { fields: ['settings_code'] }
-		},
-		leave_catalog_entry: {
+			omit: [
+				'employee_number',
+				'effective_range',
+				'service_started_on',
+				'ending',
+				'events',
+				'employee_id.employment'
+			],
+			limit: 10000
+		}),
+		leave_catalog_entry: read.leave_catalog_entry({
+			name: 'row',
 			where: { employment_id: { in: planned ? named : [] }, payroll_run_id: { is_null: true } },
 			limit: 10000
-		}
+		})
 	});
-	const people = idsOf('employee_profile', uniqueIds(stints, 'employee_id'));
+	const people = idsOf(
+		'employee_profile',
+		stints.flatMap((row) => refId(row.employee_id) ?? [])
+	);
 	const entities = stints.flatMap((row) => (isJsonObject(row.entity_id) ? [row.entity_id] : []));
 	// whose leave and plans are read: nobody's for a claim or an ad hoc entry
 	const whose = planned ? people : [];
@@ -135,31 +152,35 @@ export const known = Effect.fn('ledger.known')(function* (
 	const sources = [...entries, ...open].map((row) => `${model}:${String(row.id)}`);
 	// what entries posted, by their own sources: never the person's history
 	const posted = (named: readonly string[]) =>
-		({ where: postedBy(named), fields: FIELDS, limit: 10000 }) as const;
+		read.ledger_entry({ name: 'row', where: postedBy(named), omit: ['note'], limit: 10000 });
 	// the people's leave on the batch's days, from its first to its last: what a half-day may collide with
 	const sameDays = {
 		incurred_on: { gte: PlainDate.unsafe(first), lte: PlainDate.unsafe(last) }
 	};
 	const codes = entities.map((row) => row.settings_code);
 	const { got: own, laws } = yield* lawsWith(read, codes, (law) =>
-		queryRows(read, {
-			...stintsRead(people),
+		queryRows({
+			...stintsRead(read, people),
 			...law,
-			employee_balance: {
+			employee_balance: read.employee_balance({
+				name: 'row',
 				where: { employee_id: { in: people } },
-				fields: ['employee_id', 'account', 'revision'],
+				omit: ['kept_from'],
 				limit: 10000
-			},
+			}),
 			ledger_entry: posted(sources),
-			leave_catalog_entry: {
+			leave_catalog_entry: read.leave_catalog_entry({
+				name: 'payroll',
 				where: {
 					employment_id: { is: { employee_id: { in: whose } } },
 					leave_catalog_entry_day: { some: sameDays }
 				},
+				omit: ['leave_catalog_entry_day'],
 				limit: 10000
-			},
+			}),
 			// every slot of the batch's own and the open entries; the people's other slots only on the batch's days
-			leave_catalog_entry_day: {
+			leave_catalog_entry_day: read.leave_catalog_entry_day({
+				name: 'default',
 				where: {
 					or: [
 						{
@@ -181,10 +202,15 @@ export const known = Effect.fn('ledger.known')(function* (
 						}
 					]
 				},
-				fields: ['leave_entry_id', 'incurred_on', 'part'],
+				omit: [
+					'leave_entry_id.employment_id',
+					'leave_entry_id.catalog_code',
+					'leave_entry_id.payroll_run_id'
+				],
 				limit: 10000
-			},
-			roster_entry: {
+			}),
+			roster_entry: read.roster_entry({
+				name: 'payroll',
 				where: {
 					employment_id: { is: { employee_id: { in: whose } } },
 					work_date: {
@@ -192,33 +218,54 @@ export const known = Effect.fn('ledger.known')(function* (
 						lte: addMonths(last, 1)
 					}
 				},
-				fields: ['employment_id', 'work_date', 'shift_definition_id'],
+				omit: [
+					'actual_worked_intervals',
+					'planned_overtime_intervals',
+					'overtime_as_time_off',
+					'employment_id.employee_id'
+				],
 				limit: 10000
-			},
-			holiday: {
+			}),
+			holiday: read.holiday({
+				name: 'kiosk',
 				where: { entity_id: { in: companies } },
-				fields: ['date', 'published_at', 'employee_id', 'replaces', 'given_to'],
+				omit: ['entity_id', 'name', 'kind'],
 				limit: 10000
-			},
-			pay_group: {
+			}),
+			pay_group: read.pay_group({
+				name: 'row',
 				where: { entity_id: { in: companies } },
-				fields: ['payment_schedule'],
 				limit: 1000
-			},
-			shift_pattern: {
+			}),
+			shift_pattern: read.shift_pattern({
+				name: 'kiosk',
 				where: { entity_id: { in: companies } },
-				fields: ['pattern', 'effective_range'],
 				limit: 1000
-			},
-			shift_definition: {
+			}),
+			shift_definition: read.shift_definition({
+				name: 'kiosk',
 				where: { entity_id: { in: companies } },
-				fields: ['variant'],
 				limit: 1000
-			},
+			}),
 			// the employer a leave row's rule reads, for a leave year judged by its rule
-			entity: { where: { id: { in: companies } }, fields: ['id', 'settings_code'], limit: 50 },
-			entity_change: { where: { entity_id: { in: companies } }, limit: 10000 }
-		})
+			entity: read.entity({
+				name: 'payroll',
+				where: { id: { in: companies } },
+				omit: ['true_as_of', 'time_zone'],
+				limit: 50
+			}),
+			entity_change: read.entity_change({
+				name: 'row',
+				where: { entity_id: { in: companies } },
+				limit: 10000
+			})
+		}).pipe(
+			Effect.map((rows) => ({
+				...rows,
+				leave_catalog_entry: rows.leave_catalog_entry.map(byStint),
+				roster_entry: rows.roster_entry.map(byStint)
+			}))
+		)
 	);
 	// the stored leave a check judges against: the open entries and those on the batch's days, each once
 	const stored = [
@@ -232,9 +279,7 @@ export const known = Effect.fn('ledger.known')(function* (
 		.map((row) => `${model}:${String(row.id)}`)
 		.filter((source) => !asked.has(source));
 	const late =
-		unread.length === 0
-			? []
-			: (yield* queryRows(read, { ledger_entry: posted(unread) })).ledger_entry;
+		unread.length === 0 ? [] : (yield* queryRows({ ledger_entry: posted(unread) })).ledger_entry;
 	return {
 		...knownOf({ ...own, ledger_entry: [...own.ledger_entry, ...late] }, laws),
 		entries: stored
@@ -251,7 +296,9 @@ export const knownOf = (found: Found, laws: Known['laws']): Known => {
 		balance: new Map((found.employee_balance ?? []).map((row) => [String(row.employee_id), row])),
 		entries: found.leave_catalog_entry ?? [],
 		posted: found.ledger_entry ?? [],
-		captures: Map.groupBy(found.leave_catalog_entry_day ?? [], (row) => String(row.leave_entry_id)),
+		captures: Map.groupBy(found.leave_catalog_entry_day ?? [], (row) =>
+			String(refId(row.leave_entry_id))
+		),
 		plan: found
 	};
 };
@@ -480,13 +527,18 @@ export const postingsUndone = Effect.fn('ledger.postingsUndone')(function* (
 	sources: readonly string[],
 	employees: readonly Id<'employee_profile'>[]
 ) {
-	const { ledger_entry, employee_balance } = yield* queryRows(read, {
-		ledger_entry: { where: postedBy(sources), fields: FIELDS, limit: 10000 },
-		employee_balance: {
-			where: { employee_id: { in: employees } },
-			fields: ['account', 'revision'],
+	const { ledger_entry, employee_balance } = yield* queryRows({
+		ledger_entry: read.ledger_entry({
+			name: 'row',
+			where: postedBy(sources),
+			omit: ['note'],
 			limit: 10000
-		}
+		}),
+		employee_balance: read.employee_balance({
+			name: 'row',
+			where: { employee_id: { in: employees } },
+			limit: 10000
+		})
 	});
 	return inverted(ledger_entry, employee_balance);
 });
@@ -507,8 +559,9 @@ export const leavePostings = Effect.fn('ledger.leavePostings')(function* (
 		.map((slip) => ({ ...slip, wanted: payslipLeave(slip.breakdown) }))
 		.filter(({ wanted }) => wanted.length > 0);
 	if (posting.length === 0) return {};
-	const { employee_balance: balances } = yield* queryRows(read, {
-		employee_balance: {
+	const { employee_balance: balances } = yield* queryRows({
+		employee_balance: read.employee_balance({
+			name: 'row',
 			where: {
 				employee_id: {
 					in: idsOf(
@@ -517,9 +570,8 @@ export const leavePostings = Effect.fn('ledger.leavePostings')(function* (
 					)
 				}
 			},
-			fields: ['employee_id', 'account', 'revision'],
 			limit: 10000
-		}
+		})
 	});
 	const balance = new Map(balances.map((row) => [String(row.employee_id), String(row.id)]));
 	const plans = [];
@@ -566,15 +618,15 @@ export const manualAdjustments = Effect.fn('ledger.manualAdjustments')(function*
 		)
 			return yield* refuse(ADJUSTMENT_SHAPE);
 	}
-	const { employee_balance: balances = [] } = yield* queryRows(read, {
-		employee_balance: {
+	const { employee_balance: balances } = yield* queryRows({
+		employee_balance: read.employee_balance({
+			name: 'row',
 			where: { id: { in: idsOf('employee_balance', uniqueIds(rows, 'balance_id')) } },
-			fields: ['employee_id', 'account', 'revision'],
 			limit: 10000
-		}
+		})
 	});
 	const people = idsOf('employee_profile', uniqueIds(balances, 'employee_id'));
-	const { parts, lineage } = stintsOf(yield* queryRows(read, stintsRead(people)));
+	const { parts, lineage } = stintsOf(yield* queryRows(stintsRead(read, people)));
 	const laws = yield* lawsAt(read, [...lineage.values()]);
 	const stands = standsOf(parts, lineage, laws);
 	const balance = new Map(balances.map((row) => [String(row.id), row]));

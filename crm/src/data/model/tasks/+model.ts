@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
 
 /** Work to do, with one owner, due date and native completion state. Calendar and reminders read these rows. */
@@ -33,7 +34,7 @@ export default model('tasks', {
 		reminded_at: { kind: 'instant', optional: true }
 	},
 	indexes: { by_status_due: { on: ['status', 'due_on'] }, find: { text: ['subject', 'detail'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			company: { fields: ['name', 'stage'] },
@@ -41,6 +42,11 @@ export default model('tasks', {
 			contact_id: { fields: ['full_name'] },
 			owner: { fields: ['name'] },
 			meeting: { fields: ['subject'] }
+		},
+		// what a reminder, a metric and the calendar say of a task
+		due: {
+			fields: ['subject', 'kind', 'due_on', 'status', 'reminder', 'owner', 'company', 'created_by'],
+			company: { fields: ['name'] }
 		}
 	},
 	create: {
@@ -81,17 +87,19 @@ function* taskCompanies(
 	}[],
 	ctx: WriteCtx<'tasks'>
 ) {
-	const { projects, contacts } = yield* ctx.query({
-		projects: {
-			where: { id: { in: rows.flatMap((r) => (r.project_id == null ? [] : [r.project_id])) } },
-			fields: ['company_id']
+	const { projects, contacts } = yield* Effect.all(
+		{
+			projects: ctx.query.projects({
+				name: 'card',
+				where: { id: { in: rows.flatMap((r) => (r.project_id == null ? [] : [r.project_id])) } }
+			}),
+			contacts: ctx.query.contacts({
+				name: 'card',
+				where: { id: { in: rows.flatMap((r) => (r.contact_id == null ? [] : [r.contact_id])) } }
+			})
 		},
-		contacts: {
-			output: 'crm',
-			where: { id: { in: rows.flatMap((r) => (r.contact_id == null ? [] : [r.contact_id])) } },
-			fields: ['company_id']
-		}
-	});
+		{ concurrency: 'unbounded' }
+	);
 	const result = [];
 	for (const [row, value] of rows.entries()) {
 		const project = projects.rows.find((p) => p.id === value.project_id)?.company_id;

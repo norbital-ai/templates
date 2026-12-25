@@ -7,7 +7,7 @@ import {
 	sheetsOf,
 	workbookOf
 } from '../../src/data/model/payroll_run/service/exports/salary_listing_export.ts';
-import { pack, packTerms, storedReader, uuid, workspace } from '../kit.ts';
+import { pack, packTerms, uuid, workspace, storedReader } from '../kit.ts';
 import { run } from '../pay_kit.ts';
 
 const original = pack('ZZ', 'UTC', packTerms(2800), {}, [], []);

@@ -18,7 +18,6 @@ import {
 	uuid,
 	workspace,
 	leaveCreate,
-	storedQuery,
 	packTerms
 } from '../kit.ts';
 
@@ -58,15 +57,13 @@ const dates = (from: string, count: number) =>
 const take = (t: Kit, code: string, from: string, count: number) =>
 	t.as(t.admin).pipe(
 		Effect.flatMap((caller) =>
-			caller.act({
-				'leave_catalog_entry.create': [
-					leaveCreate({
-						employment_id: EMPLOYMENT,
-						catalog_code: code,
-						days: dates(from, count)
-					})
-				]
-			})
+			caller.create.leave_catalog_entry([
+				leaveCreate({
+					employment_id: EMPLOYMENT,
+					catalog_code: code,
+					days: dates(from, count)
+				})
+			])
 		)
 	);
 const usedOf = (t: Kit, code: string) =>
@@ -85,25 +82,21 @@ describe('a row that draws on another', () => {
 				assert.equal(yield* usedOf(t, 'ANNUAL_LEAVE'), 2);
 				yield* pay(t, '2026-10');
 				const entry = yield* sealedLeave(t);
-				const { leave_catalog_entry_day } = yield* storedQuery(t, {
-					leave_catalog_entry_day: {
-						where: { leave_entry_id: { eq: entry } },
-						fields: ['id', 'revision', 'incurred_on'],
-						limit: 10
-					}
+				const leave_catalog_entry_day = yield* t.stored_query.leave_catalog_entry_day({
+					name: 'row',
+					where: { leave_entry_id: { eq: entry } },
+					limit: 10
 				});
 				const second = leave_catalog_entry_day.rows
 					.filter((row) => String(row.incurred_on) === '2026-10-06')
 					.map(({ id, revision }) => ({ id, revision }));
 				assert.equal(second.length, 2);
-				yield* (yield* t.as(t.admin)).act({
-					'leave_catalog_entry.update': [
-						{
-							target: yield* current(t, 'leave_catalog_entry', entry),
-							set: { leave_catalog_entry_day: { delete: second } }
-						}
-					]
-				});
+				yield* (yield* t.as(t.admin)).update.leave_catalog_entry([
+					{
+						target: yield* current(t.stored_query.leave_catalog_entry, entry),
+						set: { leave_catalog_entry_day: { delete: second } }
+					}
+				]);
 				yield* t.run_due();
 				assert.equal(yield* usedOf(t, 'ANNUAL_LEAVE'), 1);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })))

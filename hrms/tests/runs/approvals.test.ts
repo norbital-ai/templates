@@ -18,7 +18,6 @@ import {
 	uuid,
 	wholeDays,
 	workspace,
-	storedQuery,
 	current,
 	decimalNumber,
 	packTerms,
@@ -68,16 +67,14 @@ const people = Effect.fnUntraced(function* (t: Kit) {
 	};
 });
 const leave = (by: Caller, ...dates: readonly string[]) =>
-	by
-		.act({
-			'leave_catalog_entry.create': [
-				leaveCreate({
-					employment_id: STINT,
-					catalog_code: 'MEDICAL_LEAVE',
-					days: wholeDays(...dates)
-				})
-			]
-		})
+	by.create
+		.leave_catalog_entry([
+			leaveCreate({
+				employment_id: STINT,
+				catalog_code: 'MEDICAL_LEAVE',
+				days: wholeDays(...dates)
+			})
+		])
 		.pipe(
 			Effect.map((asked) => {
 				assert.ok(asked.kind === 'pending_approval');
@@ -93,7 +90,7 @@ const claimOf = (quantity: number) => ({
 	incurred_on: PlainDate.make(DAY)
 });
 const claim = (by: Caller, quantity: number) =>
-	by.act({ 'claim_catalog_entry.create': [claimOf(quantity)] }).pipe(
+	by.create.claim_catalog_entry([claimOf(quantity)]).pipe(
 		Effect.map((asked) => {
 			assert.ok(asked.kind === 'pending_approval');
 			const [record] = asked.records;
@@ -103,15 +100,21 @@ const claim = (by: Caller, quantity: number) =>
 	);
 /** What an entry has posted to the ledger. */
 const posted = (t: Kit, model: string, id: string) =>
-	storedQuery(t, {
-		ledger_entry: { where: { source: { eq: `${model}:${id}` } }, limit: 100 }
-	}).pipe(Effect.map(({ ledger_entry }) => ledger_entry.rows.length));
+	t.stored_query
+		.ledger_entry({ name: 'row', where: { source: { eq: `${model}:${id}` } }, limit: 100 })
+		.pipe(Effect.map((ledger_entry) => ledger_entry.rows.length));
 const refusal = <A, E>(effect: Effect.Effect<A, E>) => Effect.flip(effect).pipe(Effect.map(String));
 const approve = (by: Caller, requestId: string) =>
 	by.approvals.decide(requestId, { decision: 'approve' });
 /** What a period's payslip pays on a code; nothing when it has no such line. */
 const paidOn = (t: Kit, period: string, code: string) =>
-	storedQuery(t, { payslip: { limit: 100 }, payroll_run: { limit: 100 } }).pipe(
+	Effect.all(
+		{
+			payslip: t.stored_query.payslip({ name: 'row', limit: 100 }),
+			payroll_run: t.stored_query.payroll_run({ name: 'row', limit: 100 })
+		},
+		{ concurrency: 'unbounded' }
+	).pipe(
 		Effect.map((got) => {
 			const ran = got.payroll_run.rows.find((row) => row.period === period);
 			const slip = got.payslip.rows.find((row) => row.payroll_run_id === ran?.id);
@@ -122,9 +125,9 @@ const paidOn = (t: Kit, period: string, code: string) =>
 		})
 	);
 const claims = (t: Kit) =>
-	storedQuery(t, { claim_catalog_entry: { limit: 100 } }).pipe(
-		Effect.map(({ claim_catalog_entry }) => claim_catalog_entry.rows)
-	);
+	t.stored_query
+		.claim_catalog_entry({ name: 'row', limit: 100 })
+		.pipe(Effect.map((claim_catalog_entry) => claim_catalog_entry.rows));
 const live = (rows: typeof seed = seed, now = NOW) => workspace({ seed: rows, now });
 
 describe('who may decide a request', () => {
@@ -162,16 +165,14 @@ describe('who may decide a request', () => {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
 			const { me, lead, chief } = yield* people(t);
-			const asked = yield* me.act({
-				'claim_catalog_entry.create': [
-					claimOf(10),
-					{
-						...claimOf(20),
-						employment_id: previous,
-						incurred_on: PlainDate.make('2026-01-10')
-					}
-				]
-			});
+			const asked = yield* me.create.claim_catalog_entry([
+				claimOf(10),
+				{
+					...claimOf(20),
+					employment_id: previous,
+					incurred_on: PlainDate.make('2026-01-10')
+				}
+			]);
 			assert.ok(asked.kind === 'pending_approval');
 			const decision = yield* Effect.result(approve(lead, asked.request_id));
 			assert.equal(
@@ -362,7 +363,10 @@ describe('who may decide a request', () => {
 				/This request is Superseded; it no longer changes/
 			);
 			assert.equal(yield* posted(t, 'leave_catalog_entry', asked.id), once);
-			const { leave_catalog_entry } = yield* storedQuery(t, { leave_catalog_entry: { limit: 10 } });
+			const leave_catalog_entry = yield* t.stored_query.leave_catalog_entry({
+				name: 'row',
+				limit: 10
+			});
 			assert.equal(leave_catalog_entry.rows.length, 1);
 		}).pipe(Effect.provide(live()))
 	);
@@ -386,15 +390,13 @@ describe('an HR person asks like anyone', () => {
 					);
 				yield* approve(chief, asked.request_id);
 				assert.ok((yield* posted(t, 'leave_catalog_entry', asked.id)) > 0);
-				const keyed = yield* payroll.act({
-					'leave_catalog_entry.create': [
-						leaveCreate({
-							employment_id: STINT,
-							catalog_code: 'MEDICAL_LEAVE',
-							days: wholeDays('2026-02-11')
-						})
-					]
-				});
+				const keyed = yield* payroll.create.leave_catalog_entry([
+					leaveCreate({
+						employment_id: STINT,
+						catalog_code: 'MEDICAL_LEAVE',
+						days: wholeDays('2026-02-11')
+					})
+				]);
 				assert.equal(keyed.kind, 'committed');
 			}).pipe(
 				Effect.provide(
@@ -420,15 +422,13 @@ describe('an HR person asks like anyone', () => {
 			const alone = yield* t.as(t.member(['employee', 'requester'], { id: uuid(3) }));
 			assert.match(
 				yield* refusal(
-					alone.act({
-						'leave_catalog_entry.create': [
-							leaveCreate({
-								employment_id: STINT,
-								catalog_code: 'MEDICAL_LEAVE',
-								days: wholeDays(DAY)
-							})
-						]
-					})
+					alone.create.leave_catalog_entry([
+						leaveCreate({
+							employment_id: STINT,
+							catalog_code: 'MEDICAL_LEAVE',
+							days: wholeDays(DAY)
+						})
+					])
 				),
 				/You have no manager in your company to decide this request/
 			);
@@ -448,10 +448,16 @@ describe('a rejection', () => {
 				/This decision needs a reason/
 			);
 			yield* lead.approvals.decide(asked.request_id, { decision: 'reject', reason: 'Busy week' });
-			const held = yield* storedQuery(t, {
-				leave_catalog_entry: { limit: 10 },
-				leave_catalog_entry_day: { limit: 10 }
-			});
+			const held = yield* Effect.all(
+				{
+					leave_catalog_entry: t.stored_query.leave_catalog_entry({ name: 'row', limit: 10 }),
+					leave_catalog_entry_day: t.stored_query.leave_catalog_entry_day({
+						name: 'row',
+						limit: 10
+					})
+				},
+				{ concurrency: 'unbounded' }
+			);
 			assert.equal(held.leave_catalog_entry.rows.length, 0);
 			assert.equal(held.leave_catalog_entry_day.rows.length, 0);
 			assert.equal(yield* posted(t, 'leave_catalog_entry', asked.id), 0);
@@ -469,12 +475,12 @@ describe('a rejection', () => {
 				const { me, lead } = yield* people(t);
 				// the year's claim limit is on the balance before anyone claims
 				yield* syncAll(t);
-				yield* (yield* t.as(t.admin)).act({ 'claim_catalog_entry.create': [claimOf(80)] });
+				yield* (yield* t.as(t.admin)).create.claim_catalog_entry([claimOf(80)]);
 				const [standing] = yield* claims(t);
 				assert.ok(standing !== undefined);
-				const changed = yield* me.act({
-					'claim_catalog_entry.update': [{ target: standing, set: { quantity: '500' } }]
-				});
+				const changed = yield* me.update.claim_catalog_entry([
+					{ target: standing, set: { quantity: '500' } }
+				]);
 				assert.ok(changed.kind === 'pending_approval');
 				assert.equal(decimalNumber((yield* claims(t))[0]?.quantity), 500);
 				yield* lead.approvals.decide(changed.request_id, {
@@ -499,11 +505,17 @@ describe('a withdrawal', () => {
 				const asked = yield* leave(me, DAY);
 				yield* me.approvals.decide(asked.request_id, { decision: 'withdraw' });
 				yield* t.run_due();
-				const held = yield* storedQuery(t, {
-					leave_catalog_entry: { limit: 10 },
-					leave_catalog_entry_day: { limit: 10 },
-					approval_request: { limit: 10 }
-				});
+				const held = yield* Effect.all(
+					{
+						leave_catalog_entry: t.stored_query.leave_catalog_entry({ name: 'row', limit: 10 }),
+						leave_catalog_entry_day: t.stored_query.leave_catalog_entry_day({
+							name: 'row',
+							limit: 10
+						}),
+						approval_request: t.stored_query.approval_request({ name: 'default', limit: 10 })
+					},
+					{ concurrency: 'unbounded' }
+				);
 				assert.equal(held.leave_catalog_entry.rows.length, 0);
 				assert.equal(held.leave_catalog_entry_day.rows.length, 0);
 				assert.deepEqual(
@@ -532,10 +544,13 @@ describe('a withdrawal', () => {
 					yield* refusal(other.approvals.decide(asked.request_id, { decision: 'withdraw' })),
 					/Only the requester may withdraw/
 				);
-			const { leave_catalog_entry, approval_request } = yield* storedQuery(t, {
-				leave_catalog_entry: { limit: 10 },
-				approval_request: { limit: 10 }
-			});
+			const { leave_catalog_entry, approval_request } = yield* Effect.all(
+				{
+					leave_catalog_entry: t.stored_query.leave_catalog_entry({ name: 'row', limit: 10 }),
+					approval_request: t.stored_query.approval_request({ name: 'default', limit: 10 })
+				},
+				{ concurrency: 'unbounded' }
+			);
 			assert.equal(leave_catalog_entry.rows.length, 1);
 			assert.deepEqual(
 				approval_request.rows.map((row) => row.status),
@@ -562,11 +577,9 @@ describe('requested changes', () => {
 				yield* syncAll(t);
 				const asked = yield* claim(me, 80);
 				const save = (by: Caller, quantity: number) =>
-					current(t, 'claim_catalog_entry', asked.id).pipe(
+					current(t.stored_query.claim_catalog_entry, asked.id).pipe(
 						Effect.flatMap((target) =>
-							by.act({
-								'claim_catalog_entry.update': [{ target, set: { quantity: String(quantity) } }]
-							})
+							by.update.claim_catalog_entry([{ target, set: { quantity: String(quantity) } }])
 						)
 					);
 				// while it waits on the supervisor, neither the requester nor HR changes the record under review
@@ -610,11 +623,12 @@ describe('requested changes', () => {
 					decision: 'request_changes',
 					reason: 'The receipt shows 60'
 				});
-				const saved = yield* me.act({
-					'claim_catalog_entry.update': [
-						{ target: yield* current(t, 'claim_catalog_entry', asked.id), set: { quantity: '60' } }
-					]
-				});
+				const saved = yield* me.update.claim_catalog_entry([
+					{
+						target: yield* current(t.stored_query.claim_catalog_entry, asked.id),
+						set: { quantity: '60' }
+					}
+				]);
 				assert.ok(saved.kind === 'pending_approval');
 				assert.equal(saved.request_id, asked.request_id);
 				assert.equal((yield* claims(t)).length, 1);
@@ -646,7 +660,10 @@ describe('requested changes', () => {
 			const again = yield* leave(me, '2026-02-11');
 			yield* approve(lead, again.request_id);
 			assert.ok((yield* posted(t, 'leave_catalog_entry', again.id)) > 0);
-			const { leave_catalog_entry } = yield* storedQuery(t, { leave_catalog_entry: { limit: 10 } });
+			const leave_catalog_entry = yield* t.stored_query.leave_catalog_entry({
+				name: 'row',
+				limit: 10
+			});
 			assert.deepEqual(
 				leave_catalog_entry.rows.map((row) => row.id),
 				[again.id]
@@ -660,15 +677,13 @@ describe('a request and the balance', () => {
 	// is asked: a second request cannot ask for the same day of balance, and no approval is left unable to post
 	const IN_LIEU = 'PUBLIC_HOLIDAY_IN_LIEU';
 	const inLieu = (by: Caller, date: string) =>
-		by.act({
-			'leave_catalog_entry.create': [
-				leaveCreate({
-					employment_id: STINT,
-					catalog_code: IN_LIEU,
-					days: wholeDays(date)
-				})
-			]
-		});
+		by.create.leave_catalog_entry([
+			leaveCreate({
+				employment_id: STINT,
+				catalog_code: IN_LIEU,
+				days: wholeDays(date)
+			})
+		]);
 	it.live(
 		'still waiting, holds its days: a second request for the last day is refused with the reason; the first rejected, it is taken and approved, and posts once',
 		() =>
@@ -677,21 +692,19 @@ describe('a request and the balance', () => {
 				yield* syncAll(t);
 				const { me, lead } = yield* people(t);
 				// HR grants the one day there is
-				yield* (yield* t.as(t.member(['hr_controller']))).act({
-					'ledger_entry.create': [
-						{
-							balance_id: idOf('employee_balance', uuid(5)),
-							operation: 'ADD',
-							account: 'leave',
-							code: IN_LIEU,
-							measure: 'entitled',
-							amount: '1',
-							unit: 'DAY',
-							effective_on: PlainDate.make('2026-02-02'),
-							note: 'worked the holiday'
-						}
-					]
-				});
+				yield* (yield* t.as(t.member(['hr_controller']))).create.ledger_entry([
+					{
+						balance_id: idOf('employee_balance', uuid(5)),
+						operation: 'ADD',
+						account: 'leave',
+						code: IN_LIEU,
+						measure: 'entitled',
+						amount: '1',
+						unit: 'DAY',
+						effective_on: PlainDate.make('2026-02-02'),
+						note: 'worked the holiday'
+					}
+				]);
 				const first = yield* inLieu(me, DAY);
 				assert.ok(first.kind === 'pending_approval');
 				assert.match(
@@ -744,9 +757,9 @@ describe('a request and the payroll run', () => {
 			yield* syncAll(t);
 			const asked = yield* claim(me, 80);
 			// the run is not a decision: HR running payroll neither pays the claim nor joins its request
-			yield* payroll.act({
-				'payroll_run.create': [{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }]
-			});
+			yield* payroll.create.payroll_run([
+				{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }
+			]);
 			yield* settled(t);
 			assert.equal(yield* paidOn(t, '2026-02', 'MEDICAL_CLAIM'), 0);
 			assert.equal(yield* posted(t, 'claim_catalog_entry', asked.id), 0);
@@ -763,9 +776,9 @@ describe('a request and the payroll run', () => {
 				const asked = yield* claim(me, 80);
 				// a save that changes nothing is no write, yet the entry's body still answers with its postings
 				yield* Effect.exit(
-					Effect.all([t.as(t.admin), current(t, 'claim_catalog_entry', asked.id)]).pipe(
+					Effect.all([t.as(t.admin), current(t.stored_query.claim_catalog_entry, asked.id)]).pipe(
 						Effect.flatMap(([caller, target]) =>
-							caller.act({ 'claim_catalog_entry.update': [{ target, set: { quantity: '80' } }] })
+							caller.update.claim_catalog_entry([{ target, set: { quantity: '80' } }])
 						)
 					)
 				);
@@ -797,10 +810,13 @@ describe('a request and the payroll run', () => {
 
 	// an approved, unpaid entry its owner changes: until the change is decided, every run pays the approved entry
 	const leaves = (t: Kit) =>
-		storedQuery(t, {
-			leave_catalog_entry: { limit: 5 },
-			leave_catalog_entry_day: { limit: 10 }
-		}).pipe(
+		Effect.all(
+			{
+				leave_catalog_entry: t.stored_query.leave_catalog_entry({ name: 'row', limit: 5 }),
+				leave_catalog_entry_day: t.stored_query.leave_catalog_entry_day({ name: 'row', limit: 10 })
+			},
+			{ concurrency: 'unbounded' }
+		).pipe(
 			Effect.map((got) => ({
 				entry: got.leave_catalog_entry.rows[0],
 				slots: got.leave_catalog_entry_day.rows
@@ -817,15 +833,13 @@ describe('a request and the payroll run', () => {
 					const t = yield* TestWorkspace;
 					const { me, lead } = yield* people(t);
 					yield* syncAll(t);
-					const asked = yield* me.act({
-						'leave_catalog_entry.create': [
-							leaveCreate({
-								employment_id: STINT,
-								catalog_code: 'NPL',
-								days: wholeDays(DAY)
-							})
-						]
-					});
+					const asked = yield* me.create.leave_catalog_entry([
+						leaveCreate({
+							employment_id: STINT,
+							catalog_code: 'NPL',
+							days: wholeDays(DAY)
+						})
+					]);
 					assert.ok(asked.kind === 'pending_approval');
 					yield* approve(lead, asked.request_id);
 					const february = yield* run(t, '2026-02');
@@ -835,24 +849,22 @@ describe('a request and the payroll run', () => {
 					const { entry, slots } = yield* leaves(t);
 					const [morning, afternoon] = slots;
 					assert.ok(entry !== undefined && morning !== undefined && afternoon !== undefined);
-					const held = yield* me.act({
-						'leave_catalog_entry.update': [
-							{
-								target: entry,
-								set: {
-									leave_catalog_entry_day:
-										change === 'cut'
-											? { delete: [morning] }
-											: {
-													delete: [morning, afternoon],
-													create: wholeDays('2026-02-11', '2026-02-12', '2026-02-13').map(
-														({ date, part }) => ({ incurred_on: PlainDate.unsafe(date), part })
-													)
-												}
-								}
+					const held = yield* me.update.leave_catalog_entry([
+						{
+							target: entry,
+							set: {
+								leave_catalog_entry_day:
+									change === 'cut'
+										? { delete: [morning] }
+										: {
+												delete: [morning, afternoon],
+												create: wholeDays('2026-02-11', '2026-02-12', '2026-02-13').map(
+													({ date, part }) => ({ incurred_on: PlainDate.unsafe(date), part })
+												)
+											}
 							}
-						]
-					});
+						}
+					]);
 					assert.ok(held.kind === 'pending_approval');
 					yield* closed(t, february);
 					assert.equal(yield* paidOn(t, '2026-02', 'NPL'), day, 'the approved day, no other');
@@ -888,11 +900,12 @@ describe('a request and the payroll run', () => {
 				yield* syncAll(t);
 				const asked = yield* claim(me, 80);
 				yield* approve(lead, asked.request_id);
-				const held = yield* me.act({
-					'claim_catalog_entry.update': [
-						{ target: yield* current(t, 'claim_catalog_entry', asked.id), set: { quantity: '120' } }
-					]
-				});
+				const held = yield* me.update.claim_catalog_entry([
+					{
+						target: yield* current(t.stored_query.claim_catalog_entry, asked.id),
+						set: { quantity: '120' }
+					}
+				]);
 				assert.ok(held.kind === 'pending_approval');
 				yield* pay(t, '2026-02');
 				assert.equal(yield* paidOn(t, '2026-02', 'MEDICAL_CLAIM'), 80);
@@ -966,33 +979,31 @@ describe('approval to close a run, and employee isolation', () => {
 				const exec = yield* t.as(yield* t.sign_in('exec@example.test'));
 
 				// HR controller creates 2026-02 run directly, but closing it requires approval
-				const made = yield* payroll.act({
-					'payroll_run.create': [{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }]
-				});
+				const made = yield* payroll.create.payroll_run([
+					{ entity_id: ENTITY, period: '2026-02', kind: 'ON_CYCLE' }
+				]);
 				assert.equal(made.kind, 'committed');
 				yield* settled(t);
-				const [feb] = (yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run.rows;
+				const [feb] = (yield* t.stored_query.payroll_run({ name: 'row', limit: 10 })).rows;
 				assert.ok(feb !== undefined);
-				const asked = yield* payroll.act({
-					'payroll_run.update': [{ target: feb, set: { state: 'CLOSED' } }]
-				});
+				const asked = yield* payroll.update.payroll_run([
+					{ target: feb, set: { state: 'CLOSED' } }
+				]);
 				assert.equal(asked.kind, 'pending_approval');
 				const bonus = ownLines(t, '2026-02', uuid(4)).pipe(
 					Effect.map((lines) => lines['BONUS/EMPLOYEE'] ?? 0)
 				);
 
 				// while the closing waits, the run stands as it was asked for, whatever is keyed, and non-approvers cannot decide
-				yield* payroll.act({
-					'adhoc_catalog_entry.create': [
-						{
-							employment_id: STINT,
-							catalog_code: 'BONUS',
-							description: 'Bonus',
-							quantity: '100',
-							incurred_on: PlainDate.make('2026-02-15')
-						}
-					]
-				});
+				yield* payroll.create.adhoc_catalog_entry([
+					{
+						employment_id: STINT,
+						catalog_code: 'BONUS',
+						description: 'Bonus',
+						quantity: '100',
+						incurred_on: PlainDate.make('2026-02-15')
+					}
+				]);
 				for (let step = 0; step < 3; step++) {
 					t.clock.advance('10s');
 					yield* t.run_due();
@@ -1006,52 +1017,47 @@ describe('approval to close a run, and employee isolation', () => {
 				yield* chief.approvals.decide(asked.request_id, { decision: 'reject', reason: 'Recheck' });
 				yield* settled(t);
 				assert.equal(yield* bonus, 100);
-				const [reopened] = (yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run.rows;
+				const [reopened] = (yield* t.stored_query.payroll_run({ name: 'row', limit: 10 })).rows;
 				assert.ok(reopened !== undefined);
 				assert.equal(reopened.state, 'DRAFT');
-				const asked2 = yield* payroll.act({
-					'payroll_run.update': [{ target: reopened, set: { state: 'CLOSED' } }]
-				});
+				const asked2 = yield* payroll.update.payroll_run([
+					{ target: reopened, set: { state: 'CLOSED' } }
+				]);
 				assert.equal(asked2.kind, 'pending_approval');
 				yield* approve(chief, asked2.request_id);
-				const [paid] = (yield* storedQuery(t, { payroll_run: { limit: 10 } })).payroll_run.rows;
+				const [paid] = (yield* t.stored_query.payroll_run({ name: 'row', limit: 10 })).rows;
 				assert.ok(paid !== undefined);
 				assert.equal(paid.state, 'CLOSED');
-				assert.ok(
-					(yield* refusal(chief.act({ 'payroll_run.delete': [{ target: paid }] }))).length > 0
-				);
+				assert.ok((yield* refusal(chief.delete.payroll_run([{ target: paid }]))).length > 0);
 
 				// L1 manager reads HR controller data (all payslips) without payroll write rights; the former senior role cannot close a run
-				const bossRead = yield* boss.query({
-					payslip: { fields: ['id', 'employee_id'], limit: 10 }
-				});
-				const bossSlips =
-					bossRead.payslip !== undefined && 'rows' in bossRead.payslip ? bossRead.payslip.rows : [];
+				const bossRead = yield* boss.query.payslip({ name: 'row', limit: 10 });
+				const bossSlips = bossRead !== undefined && 'rows' in bossRead ? bossRead.rows : [];
 				assert.equal(bossSlips.length, 2);
 				assert.ok(
 					(yield* refusal(
-						boss.act({
-							'payroll_run.create': [{ entity_id: ENTITY, period: '2026-03', kind: 'ON_CYCLE' }]
-						})
+						boss.create.payroll_run([{ entity_id: ENTITY, period: '2026-03', kind: 'ON_CYCLE' }])
 					)).length > 0
 				);
-				yield* payroll.act({
-					'payroll_run.create': [{ entity_id: ENTITY, period: '2026-03', kind: 'ON_CYCLE' }]
-				});
+				yield* payroll.create.payroll_run([
+					{ entity_id: ENTITY, period: '2026-03', kind: 'ON_CYCLE' }
+				]);
 				yield* settled(t);
-				const [mar] = (yield* storedQuery(t, {
-					payroll_run: { where: { period: { eq: '2026-03' } }, limit: 1 }
-				})).payroll_run.rows;
+				const [mar] = (yield* t.stored_query.payroll_run({
+					name: 'row',
+					where: { period: { eq: '2026-03' } },
+					limit: 1
+				})).rows;
 				assert.ok(mar !== undefined);
 				assert.ok(
-					yield* Effect.flip(
-						exec.act({ 'payroll_run.update': [{ target: mar, set: { state: 'CLOSED' } }] })
-					)
+					yield* Effect.flip(exec.update.payroll_run([{ target: mar, set: { state: 'CLOSED' } }]))
 				);
 				assert.ok(
 					yield* Effect.flip(
-						me.query({
-							payroll_run: { fields: ['id'], payslips: { fields: ['net_pay'] }, limit: 10 }
+						me.query.payroll_run({
+							name: 'default',
+							limit: 10,
+							omit: ['entity_id', 'pay_group_id']
 						})
 					)
 				);

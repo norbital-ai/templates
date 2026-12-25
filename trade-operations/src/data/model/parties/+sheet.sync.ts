@@ -6,23 +6,10 @@ export default sync('parties', 'sheet', {
 	parser: ['xlsx', 'csv'],
 	schema: partyWorkbook,
 	write: function* (_input, ctx) {
-		const { parties } = yield* ctx.query({
-			parties: {
-				fields: [
-					'source',
-					'external_code',
-					'source_number',
-					'name',
-					'kind',
-					'currency',
-					'active',
-					'related_party',
-					'address',
-					'phone'
-				],
-				order_by: { external_code: 'asc' },
-				limit: 10000
-			}
+		const parties = yield* ctx.query.parties({
+			name: 'default',
+			order_by: { external_code: 'asc' },
+			limit: 10000
 		});
 		return parties.rows.map((party) => ({
 			ledger: party.source,

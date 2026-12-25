@@ -19,8 +19,9 @@ export default model('availability_requests', {
 		location: { kind: 'point', optional: true },
 		starts: { kind: 'text', many: true, default: [], hidden: true }
 	},
-	outputs: {
+	queries: {
 		default: { fields: 'all', service: { fields: ['name'] }, provider: { fields: ['name'] } },
+		row: { fields: 'all' },
 		customer: { fields: { exclude: ['location'] } }
 	},
 	create: { fields: 'all' },

@@ -10,12 +10,12 @@ export const personalAccount = Effect.fnUntraced(function* (
 	name: string = `My ${integration}`
 ) {
 	const owner = required(
-		(yield* (yield* t.as(t.admin)).query({ sys_user: {} })).sys_user.rows.find(
+		(yield* (yield* t.as(t.admin)).query.sys_user({ name: 'default' })).rows.find(
 			(row) => row.id === member.id
 		)
 	);
-	const created = yield* (yield* t.as(member)).act({
-		'sys_integration.create': [{ integration, name, owner: nativeId('sys_user', owner.id) }]
-	});
+	const created = yield* (yield* t.as(member)).create.sys_integration([
+		{ integration, name, owner: nativeId('sys_user', owner.id) }
+	]);
 	return committed(created).of('sys_integration').id;
 });

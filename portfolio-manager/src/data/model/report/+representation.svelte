@@ -33,13 +33,11 @@
 	const past = $derived(
 		view.mode === 'create'
 			? null
-			: ctx.query({
-					report: {
-						where: { for_date: { lte: view.record.for_date } },
-						order_by: { for_date: 'desc' },
-						fields: ['for_date', 'net_assets'],
-						limit: 30
-					}
+			: ctx.query.report({
+					name: 'trend',
+					where: { for_date: { lte: view.record.for_date } },
+					order_by: { for_date: 'desc' },
+					limit: 30
 				})
 	);
 	const day = new Intl.DateTimeFormat(ctx.locale, {
@@ -48,7 +46,7 @@
 		timeZone: 'UTC'
 	});
 	const trend = $derived(
-		(past?.current?.report.rows ?? [])
+		(past?.current?.rows ?? [])
 			.map((one) => ({
 				date: day.format(new Date(`${one.for_date}T00:00:00Z`)),
 				net_assets: Number(one.net_assets)

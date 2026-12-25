@@ -14,12 +14,10 @@ export default automation({
 	run: function* ({ form }, ctx) {
 		const f = form[0];
 		if (f === undefined || form.length !== 1) return yield* ctx.refuse('errors.one_form');
-		const { facility_attachment } = yield* ctx.query({
-			facility_attachment: {
-				where: { form: { eq: f.id } },
-				fields: ['title', 'file'],
-				order_by: { created_at: 'asc' }
-			}
+		const facility_attachment = yield* ctx.query.facility_attachment({
+			name: 'row',
+			where: { form: { eq: f.id } },
+			order_by: { created_at: 'asc' }
 		});
 		const cover = yield* ctx.convert.record('facility_form', f.id, { to: 'pdf' });
 		const attachments = [];

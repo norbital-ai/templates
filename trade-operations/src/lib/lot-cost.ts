@@ -1,19 +1,12 @@
 import { BigDecimal } from 'effect';
-import type { Id, ReadAnswer } from '@norbital-ai/fuselage';
+import type { Id, QueryRow, Row } from '@norbital-ai/fuselage';
 import { unitRatio } from './commercial.js';
+import type { Reader } from './reads.js';
 
 export const purchaseLotCostRead = (source: Id<'sys_integration'>) =>
-	({
-		source_lot_costs: {
-			where: { source: { eq: source } },
-			fields: ['currency', 'observed_at', 'entries'],
-			limit: 1
-		}
-	}) as const;
+	({ name: 'row', where: { source: { eq: source } }, limit: 1 }) as const;
 
-export type PurchaseLotCosts = ReadAnswer<
-	ReturnType<typeof purchaseLotCostRead>
->['source_lot_costs']['rows'][number];
+export type PurchaseLotCosts = Pick<Row<'source_lot_costs'>, 'currency' | 'entries'>;
 type LotCost = PurchaseLotCosts['entries'][number];
 /**
  * What a product's remaining stock cost on average: each lot's cost, weighted by what is left of it. Unknown while any
@@ -61,24 +54,14 @@ export function averageLotCost(
 	);
 }
 /** The remaining lots of one product a floor is compared with. */
-export const inventoryCostRead = (product: Id<'products'>, group = '') =>
-	({
-		products: {
-			where: { id: { eq: product } },
-			fields: ['source', 'external_code'],
-			source: { fields: ['active', 'status'] },
-			limit: 1
-		},
-		warehouses: { where: { group_code: { eq: group } }, fields: ['source'], limit: 10000 },
-		stock_snapshots: {
-			where: { product: { eq: product } },
-			fields: ['lot_number', 'unit', 'on_hand'],
-			limit: 10000
-		}
-	}) as const;
+export const inventoryReads = <E>({ query }: Reader<E>, product: Id<'products'>) => ({
+	products: query.products({ name: 'stock', where: { id: { eq: product } }, limit: 1 }),
+	lots: query.stock_snapshots({ name: 'row', where: { product: { eq: product } }, limit: 10_000 })
+});
 /** Whether a proposed floor (net of tax when tax-inclusive) is below the remaining inventory's weighted cost. */
 export function inventoryCost(
-	answer: ReadAnswer<ReturnType<typeof inventoryCostRead>>,
+	product: Pick<QueryRow<'products', 'stock'>, 'external_code'> | undefined,
+	lots: Parameters<typeof averageLotCost>[0],
 	floor: {
 		unit: string;
 		currency: string;
@@ -88,11 +71,11 @@ export function inventoryCost(
 	},
 	purchase?: PurchaseLotCosts
 ) {
-	const code = answer.products.rows[0]?.external_code;
+	const code = product?.external_code;
 	const average =
 		purchase && purchase.currency === floor.currency
 			? averageLotCost(
-					answer.stock_snapshots.rows,
+					lots,
 					purchase.entries.filter((entry) => entry.product_code === code),
 					floor.unit
 				)

@@ -13,16 +13,14 @@ export default automation({
 	policies: ['hq_automation'],
 	retry: { attempts: 3, backoff: '1min' },
 	run: function* ({ recording_ids }, ctx) {
-		const { rows } = (yield* ctx.query({
-			meeting_recordings: {
-				where: {
-					id: { in: recording_ids },
-					transcription: { eq: 'pending' }
-				},
-				fields: ['meeting', 'audio', 'revision'],
-				speakers: { fields: ['label', 'revision'] }
-			}
-		})).meeting_recordings;
+		const { rows } = yield* ctx.query.meeting_recordings({
+			name: 'default',
+			where: {
+				id: { in: recording_ids },
+				transcription: { eq: 'pending' }
+			},
+			omit: ['speakers.contact']
+		});
 		const notedMeetings = new Set<(typeof rows)[number]['meeting']>();
 		const speakerDeletes: {
 			target: { id: (typeof rows)[number]['speakers'][number]['id']; revision: number };
@@ -106,12 +104,12 @@ export default automation({
 		}
 		if (recordingUpdates.length > 0) {
 			const key = `transcribe-recs:${rows.map((rec) => `${rec.id}:${rec.revision}`).join(',')}`;
-			yield* ctx.act(
-				{
-					...(speakerDeletes.length > 0 ? { 'meeting_speakers.delete': speakerDeletes } : {}),
-					...(speakerCreates.length > 0 ? { 'meeting_speakers.create': speakerCreates } : {}),
-					'meeting_recordings.update': recordingUpdates
-				},
+			yield* ctx.transaction(
+				[
+					...(speakerDeletes.length > 0 ? [ctx.delete.meeting_speakers(speakerDeletes)] : []),
+					...(speakerCreates.length > 0 ? [ctx.create.meeting_speakers(speakerCreates)] : []),
+					ctx.update.meeting_recordings(recordingUpdates)
+				],
 				{ key }
 			);
 		}

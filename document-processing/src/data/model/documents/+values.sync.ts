@@ -24,14 +24,11 @@ export default sync('documents', 'values', {
 		return yield* ctx.refuse('errors.export_only');
 	},
 	write: function* ({ context, emit }, ctx) {
-		yield* ctx.query(
+		yield* ctx.query.documents(
 			{
-				documents: {
-					where: { id: { in: context.documents } },
-					document_type_id: { fields: ['title', 'sections'] },
-					sources: { fields: ['title'] },
-					limit: 200
-				}
+				name: 'default',
+				where: { id: { in: context.documents } },
+				limit: 200
 			},
 			function* (batch) {
 				yield* emit(

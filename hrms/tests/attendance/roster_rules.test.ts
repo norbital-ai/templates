@@ -6,7 +6,7 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
-import { ENTITY, pack, refusal, storedQuery, uuid, workspace, packTerms } from '../kit.ts';
+import { ENTITY, pack, refusal, uuid, workspace, packTerms } from '../kit.ts';
 import {
 	dayFindings,
 	limits,
@@ -138,12 +138,12 @@ describe('a contract shift pattern', () => {
 	it.live('accepts eight planned hours with an unpaid break crossing midnight', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			const [held] = (yield* storedQuery(t, { contract_terms: { limit: 1 } })).contract_terms.rows;
+			const [held] = (yield* t.stored_query.contract_terms({ name: 'row', limit: 1 })).rows;
 			assert.ok(held);
 			const admin = yield* t.as(t.admin);
-			const saved = yield* admin.act({
-				'contract_terms.update': [{ target: held, set: { job_title: 'Night shift' } }]
-			});
+			const saved = yield* admin.update.contract_terms([
+				{ target: held, set: { job_title: 'Night shift' } }
+			]);
 			assert.equal(saved.kind, 'committed');
 		}).pipe(
 			Effect.provide(
@@ -160,13 +160,11 @@ describe('a contract shift pattern', () => {
 	it.live('refuses a shift longer than its normal day', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			const [held] = (yield* storedQuery(t, { contract_terms: { limit: 1 } })).contract_terms.rows;
+			const [held] = (yield* t.stored_query.contract_terms({ name: 'row', limit: 1 })).rows;
 			assert.ok(held !== undefined);
 			const admin = yield* t.as(t.admin);
 			const refused = yield* Effect.flip(
-				admin.act({
-					'contract_terms.update': [{ target: held, set: { job_title: 'Changed' } }]
-				})
+				admin.update.contract_terms([{ target: held, set: { job_title: 'Changed' } }])
 			);
 			assert.ok(refused._tag === 'ActRefused');
 			assert.equal(refused.key, 'errors.contract_terms_shift_overlong');
@@ -216,11 +214,9 @@ describe('a roster day', () => {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
 			const refused = yield* refusal(
-				admin.act({
-					'roster_entry.create': [
-						{ employment_id: idOf('employment', uuid(6)), work_date: PlainDate.make('1990-01-01') }
-					]
-				})
+				admin.create.roster_entry([
+					{ employment_id: idOf('employment', uuid(6)), work_date: PlainDate.make('1990-01-01') }
+				])
 			);
 			assert.match(String(refused.message), /1990-01-01 is outside this employment/);
 		}).pipe(Effect.provide(workspace({ seed, now: '2026-03-20T02:00:00.000Z' })))

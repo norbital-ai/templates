@@ -64,21 +64,19 @@ test.live('the database says the same of an order as its state does', () =>
 		const facts = every.filter(
 			({ sync, linked, kingdee }) => sync === undefined && (linked || !kingdee)
 		);
-		yield* as.act({ 'orders.create': facts.map(() => orderOf('1', NEXT_WEEK)) });
-		const { orders } = yield* as.query({ orders: { fields: ['number'], limit: 200 } });
+		yield* as.create.orders(facts.map(() => orderOf('1', NEXT_WEEK)));
+		const orders = yield* as.query.orders({ name: 'row', limit: 200 });
 		for (const [index, { linked, archived, kingdee }] of facts.entries())
 			yield* t.db.write({
 				text: 'UPDATE orders SET linked = $1, archived = $2, kingdee = $3::jsonb WHERE id = $4',
 				params: [linked, archived, kingdee && inKingdee(kingdee), orders.rows[index]?.id ?? '']
 			});
-		const rows = yield* as.query({
-			orders: {
-				fields: ['linked', 'archived', 'kingdee', 'active', 'voided', 'unaudited'],
-				limit: 200
-			}
+		const rows = yield* as.query.orders({
+			name: 'row',
+			limit: 200
 		});
-		expect(rows.orders.rows).toHaveLength(facts.length);
-		for (const { active, voided, unaudited, ...order } of rows.orders.rows) {
+		expect(rows.rows).toHaveLength(facts.length);
+		for (const { active, voided, unaudited, ...order } of rows.rows) {
 			const state = orderState(order);
 			expect(active, state).toBe(!['archived', 'void', 'closed'].includes(state));
 			if (state === 'void' || state === 'archived') expect(voided).toBe(true);

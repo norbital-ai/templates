@@ -54,9 +54,7 @@
 	function status(value: 'APPROVED' | 'NONE' | 'SUSPENDED') {
 		if (record === null) return;
 		const target = { id: record.id, revision: record.revision };
-		review.run(
-			ctx.act({ 'employee_profile.update': [{ target, set: { face_enrollment_status: value } }] })
-		);
+		review.run(ctx.update.employee_profile([{ target, set: { face_enrollment_status: value } }]));
 	}
 	const read = personRead(ctx, () => record?.id ?? null);
 	const parameters = datedFamily(ctx, 'statutory_parameters', read);
@@ -66,15 +64,13 @@
 	const balance = $derived(
 		record == null
 			? null
-			: ctx.query({
-					employee_balance: {
-						where: { employee_id: { eq: record.id } },
-						fields: ['account'],
-						limit: 1
-					}
+			: ctx.query.employee_balance({
+					name: 'row',
+					where: { employee_id: { eq: record.id } },
+					limit: 1
 				})
 	);
-	const held = $derived(balance?.current?.employee_balance.rows[0]);
+	const held = $derived(balance?.current?.rows[0]);
 	/** The fields the Profile tab's own form edits, including filed documents. */
 	const PLAIN = [
 		'name',
@@ -91,11 +87,9 @@
 	] as const;
 	const stintIds = $derived(read.stints.map((stint) => stint.id));
 	const leave = $derived(
-		ctx.query({
-			leave_catalog_entry: { where: { employment_id: { in: stintIds } }, ...LEAVE_SPAN }
-		})
+		ctx.query.leave_catalog_entry({ where: { employment_id: { in: stintIds } }, ...LEAVE_SPAN })
 	);
-	const leaveDates = $derived(leaveDatesOf(ctx, leave.current?.leave_catalog_entry.rows ?? []));
+	const leaveDates = $derived(leaveDatesOf(ctx, leave.current?.rows ?? []));
 </script>
 
 {#snippet general()}
@@ -107,7 +101,8 @@
 			? { values: view.mode === 'create' ? view.values : {} }
 			: { id: record.id, record }}
 		fields={PLAIN}
-		acts={parameters.acts}
+		writes={parameters.writes}
+		validate={parameters.problems}
 		confirm={(draft) =>
 			paid.question([
 				...parameters.changes(),

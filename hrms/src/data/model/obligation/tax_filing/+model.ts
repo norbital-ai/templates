@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
 import { companyOn } from '../../entity/service/company.js';
 import { jsonObject } from '../../../../lib/foundation.js';
@@ -23,7 +24,7 @@ export default model('tax_filing', {
 		one_version: { unique: ['entity_id', 'year', 'version'] },
 		filed: { locked: { filed_on: { is_null: false } } }
 	},
-	outputs: { default: { fields: 'all' } },
+	queries: { default: { fields: 'all' } },
 	create: {
 		fields: [
 			'entity_id',
@@ -41,24 +42,31 @@ export default model('tax_filing', {
 					sets.flatMap((r) => (r.partner_id ? [r.entity_id, r.partner_id] : [r.entity_id]))
 				)
 			];
-			const { obligation, entity, entity_change, tax_filing } = yield* ctx.query({
-				obligation: {
-					where: { id: { in: sets.map((s) => s.obligation_id) } },
-					fields: ['entity_id', 'kind', 'occurrence_key', 'state', 'tax_figures'],
-					limit: 10000
+			const { obligation, entity, entity_change, tax_filing } = yield* Effect.all(
+				{
+					obligation: ctx.query.obligation({
+						name: 'row',
+						where: { id: { in: sets.map((s) => s.obligation_id) } },
+						limit: 10000
+					}),
+					entity: ctx.query.entity({
+						name: 'row',
+						where: { id: { in: entities } },
+						limit: 10000
+					}),
+					entity_change: ctx.query.entity_change({
+						name: 'row',
+						where: { entity_id: { in: entities } },
+						limit: 10000
+					}),
+					tax_filing: ctx.query.tax_filing({
+						name: 'default',
+						where: { entity_id: { in: entities } },
+						limit: 10000
+					})
 				},
-				entity: {
-					where: { id: { in: entities } },
-					fields: ['code', 'settings_code', 'confidential'],
-					limit: 10000
-				},
-				entity_change: { where: { entity_id: { in: entities } }, limit: 10000 },
-				tax_filing: {
-					where: { entity_id: { in: entities } },
-					fields: ['year', 'version', 'entity_id'],
-					limit: 10000
-				}
-			});
+				{ concurrency: 'unbounded' }
+			);
 			if (entity_change.next || tax_filing.next)
 				return yield* ctx.refuse('errors.tax_scope', { row: 0 });
 			for (const [row, r] of sets.entries()) {
@@ -107,12 +115,10 @@ export default model('tax_filing', {
 	update: {
 		fields: ['receipt', 'reference', 'filed_on'],
 		transform: function* (changes, ctx) {
-			const { tax_filing } = yield* ctx.query({
-				tax_filing: {
-					where: { entity_id: { in: changes.map((c) => c.before.entity_id) } },
-					fields: ['year', 'entity_id', 'version'],
-					limit: 10000
-				}
+			const tax_filing = yield* ctx.query.tax_filing({
+				name: 'default',
+				where: { entity_id: { in: changes.map((c) => c.before.entity_id) } },
+				limit: 10000
 			});
 			const i = changes.findIndex(
 				({ after }) =>

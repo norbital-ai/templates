@@ -16,7 +16,6 @@ import {
 	pack,
 	packTerms,
 	refusal,
-	storedQuery,
 	syncAll,
 	uuid,
 	workspace
@@ -48,16 +47,14 @@ describe('a write in a large workspace', () => {
 		};
 		return Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			yield* (yield* t.as(t.member(['hr_controller']))).act({
-				'contract_terms.create': [
-					{
-						employment_id: idOf('employment', EMPLOYMENT),
-						effective_from: PlainDate.unsafe('2026-04-01'),
-						rate: { amount: 3200, unit: 'MONTHLY' }
-					}
-				]
-			});
-			const { contract_terms } = yield* storedQuery(t, { contract_terms: { limit: 10 } });
+			yield* (yield* t.as(t.member(['hr_controller']))).create.contract_terms([
+				{
+					employment_id: idOf('employment', EMPLOYMENT),
+					effective_from: PlainDate.unsafe('2026-04-01'),
+					rate: { amount: 3200, unit: 'MONTHLY' }
+				}
+			]);
+			const contract_terms = yield* t.stored_query.contract_terms({ name: 'row', limit: 10 });
 			assert.equal(contract_terms.rows.length, 2);
 			// what follows the write (its exits and loans kept in step, the ledger) reads the same companies
 			yield* t.run_due();
@@ -87,41 +84,38 @@ describe('a write in a large workspace', () => {
 			return Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				const refused = yield* refusal(
-					Effect.all([t.as(t.admin), current(t, 'pay_group', idOf('pay_group', PAY_GROUP))]).pipe(
+					Effect.all([
+						t.as(t.admin),
+						current(t.stored_query.pay_group, idOf('pay_group', PAY_GROUP))
+					]).pipe(
 						Effect.flatMap(([caller, target]) =>
-							caller.act({
-								'pay_group.update': [
-									{
-										target,
-										set: {
-											payment_schedule: {
-												frequency: 'SEMI_MONTHLY',
-												business_day: 'PREVIOUS',
-												non_working_weekdays: [0, 6],
-												pay_cutoff_day: 1,
-												pay_days: [15, 31]
-											}
+							caller.update.pay_group([
+								{
+									target,
+									set: {
+										payment_schedule: {
+											frequency: 'SEMI_MONTHLY',
+											business_day: 'PREVIOUS',
+											non_working_weekdays: [0, 6],
+											pay_cutoff_day: 1,
+											pay_days: [15, 31]
 										}
 									}
-								]
-							})
+								}
+							])
 						)
 					)
 				);
 				assert.equal(keyOf(refused), 'errors.pay_group_paid_schedule');
 				const admin = yield* t.as(t.admin);
-				const { jurisdiction } = yield* storedQuery(t, { jurisdiction: { limit: 10 } });
+				const jurisdiction = yield* t.stored_query.jurisdiction({ name: 'default', limit: 10 });
 				const law = jurisdiction.rows.find((row) => row.code === 'MY');
 				assert.ok(law !== undefined);
-				const dollars = admin.act({
-					'jurisdiction.update': [{ target: law, set: { currency: 'SGD' } }]
-				});
+				const dollars = admin.update.jurisdiction([{ target: law, set: { currency: 'SGD' } }]);
 				assert.equal((yield* refusal(dollars)).key, 'errors.jurisdiction_paid_keeps');
-				yield* admin.act({
-					'jurisdiction.update': [
-						{ target: law, set: { timezone: 'Asia/Singapore', tax_year_start_month: 4 } }
-					]
-				});
+				yield* admin.update.jurisdiction([
+					{ target: law, set: { timezone: 'Asia/Singapore', tax_year_start_month: 4 } }
+				]);
 			}).pipe(Effect.provide(workspace({ seed, now: NOW })));
 		}
 	);
@@ -136,21 +130,19 @@ describe('a check’s own words', () => {
 			// a quarter day is no manual adjustment: the refusal names the shape, as a refusal
 			const refused = yield* refusal(
 				Effect.flatMap(hr(t), (caller) =>
-					caller.act({
-						'ledger_entry.create': [
-							{
-								balance_id: idOf('employee_balance', uuid(5)),
-								operation: 'ADD',
-								account: 'leave',
-								code: 'PUBLIC_HOLIDAY_IN_LIEU',
-								measure: 'entitled',
-								amount: '0.25',
-								unit: 'DAY',
-								effective_on: PlainDate.unsafe('2026-03-02'),
-								note: 'worked through the release'
-							}
-						]
-					})
+					caller.create.ledger_entry([
+						{
+							balance_id: idOf('employee_balance', uuid(5)),
+							operation: 'ADD',
+							account: 'leave',
+							code: 'PUBLIC_HOLIDAY_IN_LIEU',
+							measure: 'entitled',
+							amount: '0.25',
+							unit: 'DAY',
+							effective_on: PlainDate.unsafe('2026-03-02'),
+							note: 'worked through the release'
+						}
+					])
 				)
 			);
 			assert.equal(keyOf(refused), 'errors.payroll_refused');

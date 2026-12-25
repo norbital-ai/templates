@@ -24,7 +24,7 @@ export default model('watch_point', {
 		text: { kind: 'text' },
 		is_active: { kind: 'bool', default: true }
 	},
-	outputs: {
+	queries: {
 		default: { fields: 'all', bank: { fields: ['code'] } }
 	},
 	create: { fields: 'all' },

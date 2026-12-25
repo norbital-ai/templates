@@ -13,11 +13,11 @@ export default automation({
 			ctx.trigger.kind === 'person' && ctx.trigger.actor.kind === 'member'
 				? ctx.trigger.actor.id
 				: null;
-		yield* ctx.act({
-			'suspicious_activity_logs.update': finding.map((target) => ({
+		yield* ctx.update.suspicious_activity_logs(
+			finding.map((target) => ({
 				target,
 				set: { resolution, resolved_at: ctx.now, resolved_by }
 			}))
-		});
+		);
 	}
 });

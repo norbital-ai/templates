@@ -15,16 +15,17 @@
 		ctx: PageContext;
 		orders?: boolean;
 		read?: {
-			readonly current:
-				{ readonly sys_integration: { readonly rows: readonly KingdeeInstance[] } } | undefined;
+			readonly current: { readonly rows: readonly KingdeeInstance[] } | undefined;
 			readonly error: unknown;
 		} | null;
 	} = $props();
 
 	const query = $derived(
-		read === undefined && ctx.catalog?.sys_integration ? ctx.query(kingdeeIntegrationRead) : read
+		read === undefined && ctx.catalog?.sys_integration
+			? ctx.query.sys_integration(kingdeeIntegrationRead)
+			: read
 	);
-	const rows = $derived(query?.current?.sys_integration.rows ?? null);
+	const rows = $derived(query?.current?.rows ?? null);
 	const summary = $derived(rows === null ? null : workspaceKingdeeSummary(rows));
 	const unhealthy = $derived(
 		summary !== null &&

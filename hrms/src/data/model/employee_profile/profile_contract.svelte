@@ -22,6 +22,8 @@
 		type Value
 	} from '@norbital-ai/ui';
 	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
+	import { Option, Schema } from 'effect';
+	import { Day, mayHold } from '../../../lib/contracts.js';
 	import type { DatedEntry } from '../../../lib/ui/dated/dated_facts.svelte';
 	import { asked } from '../../../lib/ui/asked.js';
 	import { paidPeriods } from '../../../lib/ui/payroll/paid_period.svelte.js';
@@ -95,19 +97,50 @@
 				? [event.on]
 				: []
 		);
-	const acts = () => {
-		const rows = read.stints.flatMap((stint) => {
+	/** A stint's answers as its write takes them: one still being typed (an event with no day) does not read. */
+	const answered = Schema.decodeUnknownOption(
+		Schema.Struct({
+			employee_number: Schema.optionalKey(Schema.String),
+			service_started_on: mayHold(Day),
+			events: mayHold(
+				Schema.Array(
+					Schema.Struct({
+						kind: Schema.String,
+						on: Day,
+						opened_on: mayHold(Day),
+						ended_on: mayHold(Day),
+						allocated_days: mayHold(Schema.Int)
+					})
+				)
+			),
+			effective_range: Schema.optionalKey(Schema.Struct({ from: Day, to: Schema.NullOr(Day) }))
+		})
+	);
+	const typed = $derived(
+		read.stints.map((stint) => {
 			const { ending, ...rest } = answers[stint.id] ?? {};
+			return { stint, ending, rest: answered(rest, { onExcessProperty: 'error' }) };
+		})
+	);
+	const problems = () => [
+		...family.problems(),
+		...(typed.some(({ rest }) => Option.isNone(rest))
+			? [{ field: 'employment', message: t('dated.unfinished') }]
+			: [])
+	];
+	const writes = () => {
+		const rows = typed.flatMap(({ stint, ending, rest }) => {
+			if (Option.isNone(rest)) return [];
 			// a last day cleared cancels the exit: its answers go with it
 			const set = {
-				...rest,
+				...rest.value,
 				...(ending === undefined || lastDay(stint) === null ? {} : { ending })
 			};
 			return Object.keys(set).length === 0
 				? []
 				: [{ target: { id: stint.id, revision: stint.revision }, set }];
 		});
-		return { ...family.acts(), ...(rows.length === 0 ? {} : { 'employment.update': rows }) };
+		return [...family.writes(), ctx.update.employment(rows)];
 	};
 	/** A last day or a life event set, moved or cleared in a paid period amends it: HR is asked first. */
 	const confirm: NonNullable<FormProps['confirm']> = () =>
@@ -151,14 +184,12 @@
 		}));
 		asked(paid.question(since), () =>
 			moving.run(
-				ctx.act({
-					'employment.update': [
-						{
-							target: { id: stint.id, revision: stint.revision },
-							set: { effective_range: { from: firstDay, to } }
-						}
-					]
-				}),
+				ctx.update.employment([
+					{
+						target: { id: stint.id, revision: stint.revision },
+						set: { effective_range: { from: firstDay, to } }
+					}
+				]),
 				{
 					then: (outcome) => {
 						if (outcome.kind === 'committed') moved = null;
@@ -275,12 +306,12 @@
 								// the stint that ended in this one takes that back in the same write: a transfer is undone and the
 								// stint open again, an exit no longer opens its loans here
 								const prior = endedIn(stint);
-								return ctx.act({
-									'employment.delete': [{ target: { id: stint.id, revision: stint.revision } }],
+								return ctx.transaction([
+									ctx.delete.employment([{ target: { id: stint.id, revision: stint.revision } }]),
 									...(prior?.ending == null
-										? {}
-										: {
-												'employment.update': [
+										? []
+										: [
+												ctx.update.employment([
 													{
 														target: { id: prior.id, revision: prior.revision },
 														set:
@@ -291,9 +322,9 @@
 																	}
 																: { ending: { ...prior.ending, loans_to: null } }
 													}
-												]
-											})
-								});
+												])
+											])
+								]);
 							}}
 						/>{/if}
 				</Cluster>
@@ -344,7 +375,8 @@
 	of="employee_profile"
 	id={person}
 	fields={[]}
-	{acts}
+	{writes}
+	validate={problems}
 	{confirm}
 	on_outcome={(outcome) => {
 		if (outcome.kind !== 'committed') return;

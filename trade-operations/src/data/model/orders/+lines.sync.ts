@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { sync, type Finding, type NoticeMsg } from '@norbital-ai/fuselage';
 import { orderLineWorkbook } from '../../../lib/workbook.js';
 
@@ -8,30 +9,31 @@ export default sync('orders', 'lines', {
 	schema: orderLineWorkbook,
 	read: function* ({ records }, ctx) {
 		const numbers = [...new Set(records.map((record) => record.order_number))];
-		const { orders } = yield* ctx.query({
-			orders: {
-				where: { number: { in: numbers } },
-				fields: ['id', 'number', 'ledger'],
-				limit: Math.max(1, numbers.length)
-			}
+		const orders = yield* ctx.query.orders({
+			name: 'row',
+			where: { number: { in: numbers } },
+			limit: Math.max(1, numbers.length)
 		});
 		const byNumber = new Map(orders.rows.map((order) => [order.number, order]));
 		const orderIds = orders.rows.map((order) => order.id);
 		const codes = [...new Set(records.map((record) => record.product_code))];
-		const { products, order_lines: lines } = yield* ctx.query({
-			products: {
-				where: {
-					or: [{ external_code: { in: codes } }, { source_number: { in: codes } }]
-				},
-				fields: ['id', 'source', 'external_code', 'source_number', 'name'],
-				limit: 10_000
+		const { products, order_lines: lines } = yield* Effect.all(
+			{
+				products: ctx.query.products({
+					name: 'row',
+					where: {
+						or: [{ external_code: { in: codes } }, { source_number: { in: codes } }]
+					},
+					limit: 10_000
+				}),
+				order_lines: ctx.query.order_lines({
+					name: 'row',
+					where: { order: { in: orderIds } },
+					limit: 10_000
+				})
 			},
-			order_lines: {
-				where: { order: { in: orderIds } },
-				fields: ['id', 'order', 'line_key', 'product'],
-				limit: 10_000
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const lineAt = (order: string, key: string | undefined) =>
 			key ? lines.rows.find((line) => line.order === order && line.line_key === key) : undefined;
 		const findings: Finding[] = [];
@@ -80,36 +82,28 @@ export default sync('orders', 'lines', {
 		return { rows: [], related: { order_lines: rows }, findings };
 	},
 	write: function* (_input, ctx) {
-		const { order_lines: lines } = yield* ctx.query({
-			order_lines: {
-				fields: [
-					'id',
-					'order',
-					'line_key',
-					'product',
-					'quantity',
-					'unit_price',
-					'discount_pct',
-					'tax_rate'
-				] as const,
-				limit: 10000
-			}
+		const lines = yield* ctx.query.order_lines({
+			name: 'row',
+			limit: 10000
 		});
 		if (lines.rows.length === 0) return [];
 		const orderIds = [...new Set(lines.rows.map((line) => line.order))];
 		const productIds = [...new Set(lines.rows.map((line) => line.product))];
-		const { orders, products } = yield* ctx.query({
-			orders: {
-				where: { id: { in: orderIds } },
-				fields: ['id', 'number'],
-				limit: orderIds.length
+		const { orders, products } = yield* Effect.all(
+			{
+				orders: ctx.query.orders({
+					name: 'row',
+					where: { id: { in: orderIds } },
+					limit: orderIds.length
+				}),
+				products: ctx.query.products({
+					name: 'row',
+					where: { id: { in: productIds } },
+					limit: productIds.length
+				})
 			},
-			products: {
-				where: { id: { in: productIds } },
-				fields: ['id', 'external_code', 'source_number'],
-				limit: productIds.length
-			}
-		});
+			{ concurrency: 'unbounded' }
+		);
 		const orderNumber = new Map(orders.rows.map((order) => [order.id, order.number]));
 		const productCode = new Map(
 			products.rows.map((product) => [product.id, product.source_number ?? product.external_code])

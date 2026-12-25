@@ -41,21 +41,19 @@ const adjust = (
 ) =>
 	t.as(by).pipe(
 		Effect.flatMap((caller) =>
-			caller.act({
-				'ledger_entry.create': [
-					{
-						balance_id: BALANCE,
-						operation: days < 0 ? 'DEDUCT' : 'ADD',
-						account: 'leave',
-						code,
-						measure: 'entitled',
-						amount: String(Math.abs(days)),
-						unit: 'DAY',
-						effective_on: PlainDate.unsafe(on),
-						note
-					}
-				]
-			})
+			caller.create.ledger_entry([
+				{
+					balance_id: BALANCE,
+					operation: days < 0 ? 'DEDUCT' : 'ADD',
+					account: 'leave',
+					code,
+					measure: 'entitled',
+					amount: String(Math.abs(days)),
+					unit: 'DAY',
+					effective_on: PlainDate.unsafe(on),
+					note
+				}
+			])
 		)
 	);
 const measure = (t: Kit, code: string, name: string) =>
@@ -72,15 +70,13 @@ const manualRows = (t: Kit) =>
 const halfDay = (t: Kit, by: Member, part: 'AM' | 'PM') =>
 	t.as(by).pipe(
 		Effect.flatMap((caller) =>
-			caller.act({
-				'leave_catalog_entry.create': [
-					leaveCreate({
-						employment_id: idOf('employment', uuid(6)),
-						catalog_code: IN_LIEU,
-						days: [{ date: '2026-11-04', part }]
-					})
-				]
-			})
+			caller.create.leave_catalog_entry([
+				leaveCreate({
+					employment_id: idOf('employment', uuid(6)),
+					catalog_code: IN_LIEU,
+					days: [{ date: '2026-11-04', part }]
+				})
+			])
 		)
 	);
 
@@ -205,21 +201,19 @@ describe('a manual balance adjustment', () => {
 					Effect.map((accounts) => measureOf(accounts, 'claim', 'MEDICAL_CLAIM', 'limit'))
 				);
 			const before = yield* limit();
-			yield* (yield* t.as(hrOf(t))).act({
-				'ledger_entry.create': [
-					{
-						balance_id: BALANCE,
-						operation: 'ADD',
-						account: 'claim',
-						code: 'MEDICAL_CLAIM',
-						measure: 'limit',
-						amount: '150.5',
-						unit: 'MONEY',
-						effective_on: PlainDate.make('2026-11-02'),
-						note: 'approved top-up'
-					}
-				]
-			});
+			yield* (yield* t.as(hrOf(t))).create.ledger_entry([
+				{
+					balance_id: BALANCE,
+					operation: 'ADD',
+					account: 'claim',
+					code: 'MEDICAL_CLAIM',
+					measure: 'limit',
+					amount: '150.5',
+					unit: 'MONEY',
+					effective_on: PlainDate.make('2026-11-02'),
+					note: 'approved top-up'
+				}
+			]);
 			assert.equal(yield* limit(), before + 150.5);
 			yield* syncAll(t);
 			assert.equal(yield* limit(), before + 150.5);
@@ -255,22 +249,20 @@ describe('a manual balance adjustment', () => {
 			const typed = (set: { period?: string; source?: string; measure?: 'used' }) =>
 				t.as(hr).pipe(
 					Effect.flatMap((caller) =>
-						caller.act({
-							'ledger_entry.create': [
-								{
-									balance_id: BALANCE,
-									operation: 'ADD',
-									account: 'leave',
-									code: IN_LIEU,
-									measure: 'entitled',
-									amount: '1',
-									unit: 'DAY',
-									effective_on: PlainDate.make('2026-11-02'),
-									note: 'typed',
-									...set
-								}
-							]
-						})
+						caller.create.ledger_entry([
+							{
+								balance_id: BALANCE,
+								operation: 'ADD',
+								account: 'leave',
+								code: IN_LIEU,
+								measure: 'entitled',
+								amount: '1',
+								unit: 'DAY',
+								effective_on: PlainDate.make('2026-11-02'),
+								note: 'typed',
+								...set
+							}
+						])
 					)
 				);
 			assert.match(yield* refused(typed({ period: YEAR })), shape);

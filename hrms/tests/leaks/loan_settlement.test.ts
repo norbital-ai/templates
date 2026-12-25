@@ -57,14 +57,12 @@ it.live(
 			yield* pay(t, '2026-02');
 			// February's instalment moved to May: the next run gives it back, and the mark of the run that took it
 			// stays
-			yield* (yield* t.as(t.admin)).act({
-				'loan_catalog_entry_repayment.update': [
-					{
-						target: yield* current(t, 'loan_catalog_entry_repayment', FEBRUARY),
-						set: { paid_on: PlainDate.make('2026-05-25') }
-					}
-				]
-			});
+			yield* (yield* t.as(t.admin)).update.loan_catalog_entry_repayment([
+				{
+					target: yield* current(t.stored_query.loan_catalog_entry_repayment, FEBRUARY),
+					set: { paid_on: PlainDate.make('2026-05-25') }
+				}
+			]);
 			yield* endStint(t, '2026-03-10', 'Resignation');
 			yield* settled(t);
 			yield* run(t, '2026-03');

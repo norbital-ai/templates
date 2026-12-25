@@ -5,7 +5,7 @@ import { describe, it } from '@effect/vitest';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
-import { pack, uuid, workspace, query, storedQuery, packTerms } from '../kit.ts';
+import { pack, uuid, workspace, packTerms } from '../kit.ts';
 
 const NOW = '2026-02-20T02:00:00.000Z';
 const base = pack('ZZ', 'Asia/Kuala_Lumpur', packTerms(3120, 'MANUAL_LABOUR'), {}, [], []);
@@ -38,13 +38,15 @@ const seed = {
 };
 /** Every profile as `[name, login]`, by name. */
 const profiles = (t: Kit) =>
-	storedQuery(t, { employee_profile: { limit: 100 } }).pipe(
-		Effect.map(({ employee_profile }) =>
-			employee_profile.rows
-				.map((row) => [row.name, row.user_id ?? null, row.id] as const)
-				.toSorted(([left], [right]) => left.localeCompare(right))
-		)
-	);
+	t.stored_query
+		.employee_profile({ name: 'row', limit: 100 })
+		.pipe(
+			Effect.map((employee_profile) =>
+				employee_profile.rows
+					.map((row) => [row.name, row.user_id ?? null, row.id] as const)
+					.toSorted(([left], [right]) => left.localeCompare(right))
+			)
+		);
 
 describe('an accepted invitation', () => {
 	it.live(
@@ -61,10 +63,8 @@ describe('an accepted invitation', () => {
 					held.every(([, login]) => login === null),
 					'ambiguous address linked a private profile'
 				);
-				const result = yield* query(t, caller, {
-					employee_profile: { fields: ['name'], limit: 10 }
-				});
-				assert.equal(result.employee_profile.rows.length, 0);
+				const result = yield* caller.query.employee_profile({ name: 'row', limit: 10 });
+				assert.equal(result.rows.length, 0);
 				const [alerts] = yield* t.db.read([
 					{
 						text: "SELECT member FROM sys_notification WHERE title LIKE 'Check the account link for %'",
@@ -129,9 +129,7 @@ describe('an accepted invitation', () => {
 				assert.ok(newcomer != null);
 				// a login is the invitation's to link, an admin included
 				const refused = yield* Effect.flip(
-					admin.act({
-						'employee_profile.create': [{ name: 'By hand', user_id: idOf('sys_user', newcomer) }]
-					})
+					admin.create.employee_profile([{ name: 'By hand', user_id: idOf('sys_user', newcomer) }])
 				);
 				assert.ok(refused._tag === 'ActRefused');
 				assert.equal(refused.key, 'errors.employee_profile_invitation_links');

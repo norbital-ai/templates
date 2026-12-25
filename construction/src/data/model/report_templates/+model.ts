@@ -22,7 +22,7 @@ export default model('report_templates', {
 			states: { draft: { to: ['published'] }, published: {} }
 		}
 	},
-	outputs: { default: 'all' },
+	queries: { default: 'all' },
 	indexes: { search: { text: ['title', 'standard_ref'] } },
 	create: {
 		fields: { exclude: ['published_at', 'status'] },
@@ -35,12 +35,10 @@ export default model('report_templates', {
 			) {
 				return yield* ctx.refuse('errors.report_template_invalid');
 			}
-			const { report_templates: existing } = yield* ctx.query({
-				report_templates: {
-					where: { kind: { in: changes.map(({ after }) => after.kind) } },
-					fields: ['kind', 'locale', 'version'],
-					limit: 500
-				}
+			const existing = yield* ctx.query.report_templates({
+				name: 'default',
+				where: { kind: { in: changes.map(({ after }) => after.kind) } },
+				limit: 500
 			});
 			const taken: Array<{
 				readonly kind: string;

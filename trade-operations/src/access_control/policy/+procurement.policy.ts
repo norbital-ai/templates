@@ -10,6 +10,7 @@ import {
 } from '../../lib/order-review.js';
 
 const own = { order: { is: { direction: { eq: 'purchasing' } } } } as const;
+const billed = { direction: { eq: 'purchasing' }, order: { is_null: false } } as const;
 /** The open lines of purchase orders, which the stock pages read in full; the sales orders only in sums (`flow`). */
 const scheduled = {
 	where: { order: { is: { direction: { eq: 'purchasing' }, active: { eq: true } } } }
@@ -24,7 +25,7 @@ const reviewed = {
 } as const;
 /** A purchase order's batches and lines alike. */
 const batched = {
-	outputs: { default: { where: own, history: true }, schedule: scheduled },
+	queries: { default: { where: own, history: true }, schedule: scheduled },
 	create: reviewed,
 	update: reviewed,
 	delete: reviewed
@@ -77,7 +78,10 @@ export default policy({
 			}
 		},
 		order_groups: batched,
-		order_lines: { ...batched, outputs: { ...batched.outputs, flow: flowing } },
+		order_lines: {
+			...batched,
+			queries: { ...batched.queries, flow: flowing, traded: { where: own } }
+		},
 		order_files: {
 			read: { where: own, history: true },
 			create: { where: own, refuse: 'errors.purchasing_scope' }
@@ -90,9 +94,7 @@ export default policy({
 		source_payments: { read: { where: own, history: true } },
 		trade_lines: { read: { where: { direction: { eq: 'purchasing' } } } },
 		// the invoices of purchase orders: what else a supplier is owed is Finance's
-		account_entries: {
-			read: { where: { direction: { eq: 'purchasing' }, order: { is_null: false } } }
-		},
-		user_profiles: { ...ownProfile, outputs: { employees: {} } }
+		account_entries: { read: { where: billed }, queries: { unpaid: { where: billed } } },
+		user_profiles: { ...ownProfile, queries: { employees: {} } }
 	}
 });

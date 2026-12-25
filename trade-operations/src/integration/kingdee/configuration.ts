@@ -120,8 +120,9 @@ export const oneLedgerPerAccount = Effect.fnUntraced(function* (
 	reads: (configuration: unknown) => boolean,
 	reason: string
 ) {
-	const { sys_integration: ledgers } = yield* ctx.query({
-		sys_integration: { where: { integration: { eq: 'kingdee' } }, fields: ['configuration'] }
+	const ledgers = yield* ctx.query.sys_integration({
+		name: 'default',
+		where: { integration: { eq: 'kingdee' } }
 	});
 	if (ledgers.rows.some((ledger) => ledger.id !== instance && reads(ledger.configuration)))
 		return yield* new SourceUnavailable({ reason });

@@ -44,16 +44,15 @@ export default automation({
 	},
 	policies: ['fleet_automation'],
 	run: function* (_input, ctx) {
-		const { sys_integration } = yield* ctx.query({
-			sys_integration: {
-				where: {
-					integration: { eq: 'google_routes' },
-					active: { eq: true },
-					owner: { is_null: true }
-				},
-				fields: ['integration'],
-				limit: 1
-			}
+		const sys_integration = yield* ctx.query.sys_integration({
+			name: 'default',
+			where: {
+				integration: { eq: 'google_routes' },
+				active: { eq: true },
+				owner: { is_null: true }
+			},
+			limit: 1,
+			omit: ['name', 'configuration', 'status']
 		});
 		const googleConn = sys_integration.rows[0];
 		const googleAccount = googleConn ? instance_id('google_routes', googleConn) : null;
@@ -106,19 +105,18 @@ export default automation({
 			const originOf = (route: ActiveRoute) =>
 				route.vehicle_id?.last_location ?? route.origin_location;
 			// the delay alerts these routes already have open: at most one per route
-			const open = yield* ctx.query({
-				fleet_alerts: {
-					where: {
-						route_id: { in: routes.map((route) => route.id) },
-						alert_type: { eq: 'route_delay' },
-						status: { in: ['open', 'acknowledged'] }
-					},
-					aggregate: { by: 'route_id' },
-					limit: routes.length
-				}
+			const open = yield* ctx.query.fleet_alerts({
+				name: 'default',
+				where: {
+					route_id: { in: routes.map((route) => route.id) },
+					alert_type: { eq: 'route_delay' },
+					status: { in: ['open', 'acknowledged'] }
+				},
+				aggregate: { by: 'route_id' },
+				limit: routes.length
 			});
 			const delayed = new Set(
-				open.fleet_alerts.rows.flatMap((a) => (a.key.route_id === null ? [] : [a.key.route_id]))
+				open.rows.flatMap((a) => (a.key.route_id === null ? [] : [a.key.route_id]))
 			);
 			const routeUpdates = [];
 			const delayAlerts = [];
@@ -172,10 +170,10 @@ export default automation({
 			}
 
 			if (routeUpdates.length > 0 || delayAlerts.length > 0) {
-				yield* ctx.act({
-					...(routeUpdates.length > 0 ? { 'routes.update': routeUpdates } : {}),
-					...(delayAlerts.length > 0 ? { 'fleet_alerts.create': delayAlerts } : {})
-				});
+				yield* ctx.transaction([
+					...(routeUpdates.length > 0 ? [ctx.update.routes(routeUpdates)] : []),
+					...(delayAlerts.length > 0 ? [ctx.create.fleet_alerts(delayAlerts)] : [])
+				]);
 			}
 
 			const done: Refreshed = {
@@ -191,24 +189,11 @@ export default automation({
 			delay_alerts_created: 0,
 			used_google_routes: false
 		};
-		return yield* ctx.query(
+		return yield* ctx.query.routes(
 			{
-				routes: {
-					where: { status: { in: ['dispatched', 'en_route'] } },
-					fields: [
-						'revision',
-						'route_number',
-						'title',
-						'vehicle_id',
-						'origin_location',
-						'destination_name',
-						'destination_location',
-						'planned_arrival',
-						'eta_minutes'
-					],
-					vehicle_id: { fields: ['registration_no', 'last_location', 'current_speed_kmh'] },
-					limit: ROUTES_AT_ONCE
-				}
+				name: 'eta',
+				where: { status: { in: ['dispatched', 'en_route'] } },
+				limit: ROUTES_AT_ONCE
 			},
 			function* (routes, { acc }) {
 				const done = yield* refresh(routes);

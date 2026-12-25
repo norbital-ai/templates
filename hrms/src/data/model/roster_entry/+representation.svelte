@@ -61,7 +61,7 @@
 	const record = $derived(view.mode === 'create' ? null : view.record);
 	const paid = paidPeriods(ctx);
 	const clock = ctx.clock('day');
-	// a team leader or supervisor reads the crew through the schedule outputs, as the Work board does
+	// a team leader or supervisor reads the crew through the schedule queries, as the Work board does
 	const schedule =
 		!isHr(ctx) && (ctx.policies.includes('team_leader') || ctx.policies.includes('supervisor'));
 
@@ -93,32 +93,23 @@
 		return typeof raw === 'string' ? raw : initialDate;
 	});
 
-	const stintQuery = $derived(
+	const stintRead = $derived(
 		employmentId === null
 			? null
-			: ctx.query({
-					employment: {
-						...(schedule ? { output: 'schedule' as const } : {}),
-						where: { id: { eq: idOf('employment', employmentId) } },
-						fields: ['entity_id', 'employee_number', 'effective_range'],
-						limit: 1,
-						employee_id: { fields: ['name'] },
-						terms: { fields: ['effective_from', 'shift_pattern_id', 'clears'], limit: 10000 }
-					},
-					// in the same read, so the stint's company is at hand with it
-					entity: {
-						...(schedule ? { output: 'self_service' as const } : {}),
-						fields: ['time_zone'],
-						limit: 10000
-					}
+			: ctx.query.employment({
+					name: 'board',
+					where: { id: { eq: idOf('employment', employmentId) } },
+					limit: 1
 				})
 	);
-	const stint = $derived(stintQuery?.current?.employment.rows[0] ?? null);
+	// read beside the stint, so its company is at hand with it
+	const companies = $derived(
+		employmentId === null ? null : ctx.query.entity({ name: 'self_service', limit: 10000 })
+	);
+	const stint = $derived(stintRead?.current?.rows[0] ?? null);
 	const entityId = $derived(stint?.entity_id ?? null);
 	const employeeId = $derived(stint?.employee_id?.id ?? null);
-	const company = $derived(
-		stintQuery?.current?.entity.rows.find((row) => row.id === entityId) ?? null
-	);
+	const company = $derived(companies?.current?.rows.find((row) => row.id === entityId) ?? null);
 	// the company's zone, as the kiosk and the importer place times: never the browser's
 	type Zone =
 		| { readonly _tag: 'unscoped' | 'loading' | 'missing' }
@@ -126,53 +117,61 @@
 		| { readonly _tag: 'ready'; readonly timeZone: string };
 	const zone = $derived.by((): Zone => {
 		if (employmentId === null) return { _tag: 'unscoped' };
-		const failure = stintQuery?.error;
+		const failure = stintRead?.error ?? companies?.error;
 		if (failure != null) return { _tag: 'failed', message: failure.message };
-		if (stintQuery?.current === undefined) return { _tag: 'loading' };
+		if (stintRead?.current === undefined || companies?.current === undefined)
+			return { _tag: 'loading' };
 		return company === null ? { _tag: 'missing' } : { _tag: 'ready', timeZone: company.time_zone };
 	});
 	const validDate = $derived(workDate !== null ? (PlainDate.parse(workDate) ?? null) : null);
 
-	const contextQuery = $derived(
+	/** What the day is planned from, once its stint and its date are known. */
+	const planned = $derived(
 		entityId === null || validDate === null || employmentId === null
 			? null
-			: ctx.query({
-					shift_definition: {
-						...(schedule ? { output: 'kiosk' as const } : {}),
-						where: { entity_id: { eq: entityId } },
-						fields: ['code', 'variant'],
-						limit: 10000
+			: { entity: entityId, date: validDate, stint: idOf('employment', employmentId) }
+	);
+	const shiftDefinitions = $derived(
+		planned === null
+			? null
+			: ctx.query.shift_definition({
+					name: 'kiosk',
+					where: { entity_id: { eq: planned.entity } },
+					limit: 10000
+				})
+	);
+	const shiftPatterns = $derived(
+		planned === null
+			? null
+			: ctx.query.shift_pattern({
+					name: 'kiosk',
+					where: { entity_id: { eq: planned.entity } },
+					limit: 10000
+				})
+	);
+	const publicHolidays = $derived(
+		planned === null
+			? null
+			: ctx.query.holiday({
+					name: 'kiosk',
+					where: {
+						entity_id: { eq: planned.entity },
+						published_at: { is_null: false },
+						or: [{ date: { eq: planned.date } }, { replaces: { eq: planned.date } }]
 					},
-					shift_pattern: {
-						...(schedule ? { output: 'kiosk' as const } : {}),
-						where: { entity_id: { eq: entityId } },
-						fields: ['pattern', 'effective_range'],
-						limit: 10000
+					limit: 100
+				})
+	);
+	const leaveEntries = $derived(
+		planned === null
+			? null
+			: ctx.query.leave_catalog_entry({
+					name: schedule ? 'kiosk' : 'board',
+					where: {
+						employment_id: { eq: planned.stint },
+						leave_catalog_entry_day: { some: { incurred_on: { eq: planned.date } } }
 					},
-					holiday: {
-						...(schedule ? { output: 'kiosk' as const } : {}),
-						where: {
-							entity_id: { eq: entityId },
-							published_at: { is_null: false },
-							or: [{ date: { eq: validDate } }, { replaces: { eq: validDate } }]
-						},
-						fields: ['date', 'name', 'published_at', 'employee_id', 'replaces'],
-						limit: 100
-					},
-					leave_catalog_entry: {
-						...(schedule ? { output: 'kiosk' as const } : {}),
-						where: {
-							employment_id: { eq: idOf('employment', employmentId) },
-							leave_catalog_entry_day: { some: { incurred_on: { eq: validDate } } }
-						},
-						fields: ['encashment', ...(schedule ? [] : (['catalog_code'] as const))],
-						limit: 1000,
-						leave_catalog_entry_day: {
-							where: { incurred_on: { eq: validDate } },
-							fields: ['incurred_on', 'part'],
-							limit: 10
-						}
-					}
+					limit: 1000
 				})
 	);
 
@@ -181,7 +180,20 @@
 		readonly holidays: readonly string[];
 		readonly leave: readonly string[];
 	}>(() => {
-		if (stint === null || validDate === null || contextQuery?.current === undefined) {
+		const [shifts, patterns, offDays, away] = [
+			shiftDefinitions?.current?.rows,
+			shiftPatterns?.current?.rows,
+			publicHolidays?.current?.rows,
+			leaveEntries?.current?.rows
+		];
+		if (
+			stint === null ||
+			validDate === null ||
+			shifts === undefined ||
+			patterns === undefined ||
+			offDays === undefined ||
+			away === undefined
+		) {
 			return { shift: null, holidays: [], leave: [] };
 		}
 		const agreed = employmentOn(
@@ -195,23 +207,26 @@
 			validDate
 		).terms;
 		// the day as a run plans it: the pattern the terms in force name, then that pattern's shift for the day
-		const pattern = contextQuery.current.shift_pattern.rows.find(
+		const pattern = patterns.find(
 			(row) => isJsonObject(agreed) && row.id === agreed.shift_pattern_id
 		);
 		const shiftId = pattern === undefined ? null : patternShiftId(pattern, validDate);
-		const shift =
-			contextQuery.current.shift_definition.rows.find((row) => row.id === shiftId) ?? null;
+		const shift = shifts.find((row) => row.id === shiftId) ?? null;
 		const holidays = holidaysForDay(validDate, {
-			holidays: contextQuery.current.holiday.rows,
+			holidays: offDays,
 			employee: employeeId ?? undefined
 		}).map((row) => row.name);
-		const leave = contextQuery.current.leave_catalog_entry.rows
+		const leave = away
 			.filter((row) => row.encashment !== true)
 			.map((row) => {
 				const parts = [
-					...new Set((row.leave_catalog_entry_day ?? []).map((slot) => String(slot.part)))
+					...new Set(
+						row.leave_catalog_entry_day.flatMap(({ incurred_on, part }) =>
+							incurred_on === validDate ? [String(part)] : []
+						)
+					)
 				];
-				const label = schedule ? ctx.t('roster.leave') : row.catalog_code;
+				const label = 'catalog_code' in row ? row.catalog_code : ctx.t('roster.leave');
 				return parts.length < 2 ? `${label} ${parts.join('/')}` : label;
 			});
 		return { shift, holidays, leave };
@@ -224,7 +239,7 @@
 		const raw = liveForm?.get('shift_definition_id') ?? record?.shift_definition_id;
 		const recorded =
 			typeof raw === 'string'
-				? contextQuery?.current?.shift_definition.rows.find((row) => String(row.id) === raw)
+				? shiftDefinitions?.current?.rows.find((row) => String(row.id) === raw)
 				: undefined;
 		return recorded ?? projected.shift;
 	});
@@ -369,9 +384,7 @@
 				...(question ? [question.body] : [])
 			].join(' ')}
 			act={() =>
-				ctx.act({
-					'roster_entry.delete': [{ target: { id: record.id, revision: record.revision } }]
-				})}
+				ctx.delete.roster_entry([{ target: { id: record.id, revision: record.revision } }])}
 		/>
 	{/if}
 {/snippet}

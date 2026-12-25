@@ -99,7 +99,7 @@
 	// every past day a sheet can open on, and the day before the first of them: the product's months, and no further back
 	const historyRead = $derived(
 		ctx.catalog?.stock_balance_history
-			? ctx.query(
+			? ctx.query.stock_balance_history(
 					pastDaysRead(PlainDate.addDays(today, -BOOK_DAYS - 1), today, {
 						source: product.source_id,
 						product: product.$id
@@ -107,10 +107,10 @@
 				)
 			: null
 	);
-	const history = $derived(historyRead?.current?.stock_balance_history.rows ?? []);
+	const history = $derived(historyRead?.current?.rows ?? []);
 	/** A past that was read in part says too little to show: then no past day is known. */
 	const known = $derived(
-		historyRead?.current && !historyRead.current.stock_balance_history.next
+		historyRead?.current && !historyRead.current.next
 			? knownThrough(product.parts.days_read_at, ctx.tz)
 			: null
 	);
@@ -199,17 +199,15 @@
 	]);
 
 	const storedRead = $derived(
-		ctx.query({
-			order_lines: {
-				output: 'flow',
-				where: {
-					product: { eq: product.$id },
-					open_qty: { gt: '0' },
-					order: { is: { active: { eq: true }, direction: { eq: 'sales' } } }
-				},
-				aggregate: { by: ['unit'], sum: ['open_qty'] },
-				limit: 100
-			}
+		ctx.query.order_lines({
+			name: 'flow',
+			where: {
+				product: { eq: product.$id },
+				open_qty: { gt: '0' },
+				order: { is: { active: { eq: true }, direction: { eq: 'sales' } } }
+			},
+			aggregate: { by: ['unit'], sum: ['open_qty'] },
+			limit: 100
 		})
 	);
 	/** What requests waiting for approval want beyond the approved lines: no figure here counts it. */
@@ -219,7 +217,7 @@
 			BigDecimal.sumAll(lines.flatMap((line) => toBaseQty(line.openQty, line.unit, unit) ?? []));
 		const more = BigDecimal.subtract(
 			total(
-				storedRead.current.order_lines.rows.map(({ key, sum }) => ({
+				storedRead.current.rows.map(({ key, sum }) => ({
 					openQty: sum?.open_qty ?? '0',
 					unit: key.unit
 				}))
@@ -423,7 +421,7 @@
 	const totals = $derived(
 		orderTotalsFor(ctx, [...new Set(rows.flatMap(({ orderId }) => orderId ?? []))])
 	);
-	const totalOf = $derived(new Map(totals?.current?.orders.rows.map((order) => [order.id, order])));
+	const totalOf = $derived(new Map(totals?.current?.rows.map((order) => [order.id, order])));
 	const shownRows = $derived(
 		rows.map((row) => ({
 			...row,

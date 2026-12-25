@@ -72,7 +72,7 @@ const filedPhotos = Effect.fnUntraced(function* (
 			})
 		)
 	);
-	const filed = yield* as.act({ 'photo_evidence.create': photos });
+	const filed = yield* as.create.photo_evidence(photos);
 	if (filed.kind !== 'committed') throw new Error(JSON.stringify(filed));
 	return filed.records.flatMap((record) =>
 		record.model === 'photo_evidence' ? [fixtureId('photo_evidence', record.id)] : []
@@ -127,16 +127,14 @@ layer(scripted)('suspicion review', (it) => {
 				expect(calls.unreadable_reads).toBe(1);
 				// the suspicion panel's evidence query surfaces both flagged photos and failed/unreadable photos
 				const controller = yield* t.as(t.member(CONTROLLER));
-				const evidenceRows = (yield* controller.query({
-					photo_evidence: {
-						where: {
-							job_assignment_id: { eq: job },
-							or: [{ flags: { ne: [] } }, { inspection: { eq: 'failed' } }]
-						},
-						fields: ['photo', 'flags', 'inspection', 'inspection_failure_reason'],
-						limit: 250
-					}
-				})).photo_evidence.rows;
+				const evidenceRows = (yield* controller.query.photo_evidence({
+					name: 'evidence',
+					where: {
+						job_assignment_id: { eq: job },
+						or: [{ flags: { ne: [] } }, { inspection: { eq: 'failed' } }]
+					},
+					limit: 250
+				})).rows;
 				expect(evidenceRows.map((row) => row.id).sort()).toEqual([photo, failed].sort());
 				expect(evidenceRows.find((row) => row.id === failed)).toMatchObject({
 					inspection: 'failed',
@@ -154,14 +152,12 @@ layer(scripted)('suspicion review', (it) => {
 				]);
 				expect(calls.infer).toBe(1);
 				committed(
-					yield* (yield* t.as(t.member(CONTROLLER))).act({
-						'job_assignments.update': [
-							{
-								target: yield* t.target('job_assignments', job),
-								set: { summary: 'Installed two bars' }
-							}
-						]
-					})
+					yield* (yield* t.as(t.member(CONTROLLER))).update.job_assignments([
+						{
+							target: yield* t.target('job_assignments', job),
+							set: { summary: 'Installed two bars' }
+						}
+					])
 				);
 				expect(yield* checkedAt(t, job)).toBeNull();
 				yield* t.run_due();
@@ -187,26 +183,24 @@ layer(scripted)('suspicion review', (it) => {
 				expect(yield* checkedAt(t, job)).toBeNull();
 				// a report's first message makes it reviewable, and its update starts the review
 				committed(
-					yield* (yield* t.as(t.member(CONTROLLER))).act({
-						'job_assignments.update': [
-							{
-								target: yield* t.target('job_assignments', job),
-								set: {
-									summary: 'Installed',
-									communication_logs: {
-										create: [
-											{
-												message: 'Installed both bars',
-												sent_at: Instant.make('2026-09-25T09:00:00.000Z'),
-												sender: 'contractor',
-												source_message_id: 'bare-work-order-1'
-											}
-										]
-									}
+					yield* (yield* t.as(t.member(CONTROLLER))).update.job_assignments([
+						{
+							target: yield* t.target('job_assignments', job),
+							set: {
+								summary: 'Installed',
+								communication_logs: {
+									create: [
+										{
+											message: 'Installed both bars',
+											sent_at: Instant.make('2026-09-25T09:00:00.000Z'),
+											sender: 'contractor',
+											source_message_id: 'bare-work-order-1'
+										}
+									]
 								}
 							}
-						]
-					})
+						}
+					])
 				);
 				yield* t.run_due();
 				expect(calls.infer).toBe(asked + 1);

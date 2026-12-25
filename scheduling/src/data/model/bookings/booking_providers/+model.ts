@@ -11,7 +11,7 @@ export default model('booking_providers', {
 		rank: { kind: 'int', min: 1, max: 5 }
 	},
 	constraints: { one_rank_per_provider: { unique: ['booking', 'provider'] } },
-	outputs: {
+	queries: {
 		default: { fields: 'all', booking: { fields: ['number'] }, provider: { fields: ['name'] } }
 	}
 });

@@ -45,28 +45,26 @@ it.live(
 			// the workspace's own account: a notice via it reaches each recipient's handle there
 			const mail = yield* connectedAccount(t, 'email', 'Client mailbox');
 			const as = yield* t.as(lead);
-			const created = yield* as.act({
-				'tasks.create': [
-					{
-						kind: 'follow_up',
-						subject: 'Chase the signed NDA',
-						due_on: PlainDate.make('2026-10-02'),
-						owner: owner.id
-					},
-					{
-						kind: 'follow_up',
-						subject: 'Send the UAT plan',
-						due_on: PlainDate.make('2026-09-27'),
-						owner: owner.id
-					},
-					{
-						kind: 'follow_up',
-						subject: 'Nothing yet',
-						due_on: PlainDate.make('2026-10-20'),
-						owner: owner.id
-					}
-				]
-			});
+			const created = yield* as.create.tasks([
+				{
+					kind: 'follow_up',
+					subject: 'Chase the signed NDA',
+					due_on: PlainDate.make('2026-10-02'),
+					owner: owner.id
+				},
+				{
+					kind: 'follow_up',
+					subject: 'Send the UAT plan',
+					due_on: PlainDate.make('2026-09-27'),
+					owner: owner.id
+				},
+				{
+					kind: 'follow_up',
+					subject: 'Nothing yet',
+					due_on: PlainDate.make('2026-10-20'),
+					owner: owner.id
+				}
+			]);
 			expect(created.kind).toBe('committed');
 			const mailed = () =>
 				t.fakes.links.sent
@@ -87,14 +85,13 @@ it.live(
 				])
 			);
 			expect(mailed()).toHaveLength(3);
-			const { rows } = (yield* as.query({ tasks: { order_by: { due_on: 'asc' } } })).tasks;
+			const { rows } = yield* as.query.tasks({ name: 'due', order_by: { due_on: 'asc' } });
 			expect(rows.map((r) => [r['subject'], r['reminder']])).toEqual([
 				['Send the UAT plan', 'escalated'],
 				['Chase the signed NDA', 'before'],
 				['Nothing yet', 'none']
 			]);
-			const notices = (yield* (yield* t.as(owner)).query({ sys_notification: {} }))
-				.sys_notification;
+			const notices = yield* (yield* t.as(owner)).query.sys_notification({ name: 'default' });
 			expect(notices.rows.length).toBeGreaterThanOrEqual(2);
 			// due day (0d): the NDA is due today, the escalation is not repeated
 			t.clock.set('2026-10-02T01:00:30Z');
@@ -127,25 +124,21 @@ it.live('fires at 09:00 in the owner’s own time zone', () =>
 		const owner = yield* member(t, [], { email: 'ny@norbital.test', admin: true });
 		const mail = yield* connectedAccount(t, 'email', 'Client mailbox');
 		const asOwner = yield* t.as(owner);
-		const setZone = yield* asOwner.act({
-			'sys_user.update': [
-				{
-					target: yield* t.target('sys_user', owner.id),
-					set: { time_zone: 'America/New_York' }
-				}
-			]
-		});
+		const setZone = yield* asOwner.update.sys_user([
+			{
+				target: yield* t.target('sys_user', owner.id),
+				set: { time_zone: 'America/New_York' }
+			}
+		]);
 		expect(setZone.kind).toBe('committed');
-		const created = yield* asOwner.act({
-			'tasks.create': [
-				{
-					kind: 'follow_up',
-					subject: 'New York call',
-					due_on: PlainDate.make('2026-10-02'),
-					owner: owner.id
-				}
-			]
-		});
+		const created = yield* asOwner.create.tasks([
+			{
+				kind: 'follow_up',
+				subject: 'New York call',
+				due_on: PlainDate.make('2026-10-02'),
+				owner: owner.id
+			}
+		]);
 		expect(created.kind).toBe('committed');
 		// 09:00 Singapore (21:00 Sep 30 New York): too early for the New York owner
 		t.clock.set('2026-10-01T01:00:30Z');
@@ -164,23 +157,19 @@ it.live('closing a follow-up disarms its timers immediately with zero wakes', ()
 		const owner = yield* member(t, [], { email: 'close@norbital.test', admin: true });
 		const mail = yield* connectedAccount(t, 'email', 'Client mailbox');
 		const admin = yield* t.as(owner);
-		const created = yield* admin.act({
-			'tasks.create': [
-				{
-					kind: 'follow_up',
-					subject: 'Close me early',
-					due_on: PlainDate.make('2026-10-10'),
-					owner: owner.id
-				}
-			]
-		});
+		const created = yield* admin.create.tasks([
+			{
+				kind: 'follow_up',
+				subject: 'Close me early',
+				due_on: PlainDate.make('2026-10-10'),
+				owner: owner.id
+			}
+		]);
 		const task = committed(created).of('tasks');
 		expect(yield* t.quiet('remind_follow_ups')).toBe(false);
-		const closed = yield* admin.act({
-			'tasks.update': [
-				{ target: { id: task.id, revision: task.revision }, set: { status: 'done' } }
-			]
-		});
+		const closed = yield* admin.update.tasks([
+			{ target: { id: task.id, revision: task.revision }, set: { status: 'done' } }
+		]);
 		expect(closed.kind).toBe('committed');
 		expect(yield* t.quiet('remind_follow_ups')).toBe(true);
 		t.clock.set('2026-10-15T01:00:30Z');
@@ -195,20 +184,18 @@ it.live('plans a qualified lead’s next follow-up on activity writes and arms i
 		const owner = yield* member(t, [], { email: 'rep@norbital.test', admin: true });
 		const mail = yield* connectedAccount(t, 'email', 'Client mailbox');
 		const admin = yield* t.as(owner);
-		const companies = yield* admin.act({
-			'companies.create': [
-				{
-					name: 'Signal Works',
-					follow_up_days: 5,
-					owner: owner.id
-				},
-				{
-					name: 'Cold Lead',
-					follow_up_days: 3,
-					owner: owner.id
-				}
-			]
-		});
+		const companies = yield* admin.create.companies([
+			{
+				name: 'Signal Works',
+				follow_up_days: 5,
+				owner: owner.id
+			},
+			{
+				name: 'Cold Lead',
+				follow_up_days: 3,
+				owner: owner.id
+			}
+		]);
 		if (companies.kind !== 'committed') throw new Error(JSON.stringify(companies));
 		const qualified = recordAt(
 			companies.records.filter((record) => record.model === 'companies'),
@@ -219,72 +206,68 @@ it.live('plans a qualified lead’s next follow-up on activity writes and arms i
 			1
 		).id;
 		expect(
-			(yield* admin.act({
-				'companies.update': [
-					{ target: yield* t.target('companies', qualified), set: { stage: 'qualified' } }
-				]
-			})).kind
+			(yield* admin.update.companies([
+				{ target: yield* t.target('companies', qualified), set: { stage: 'qualified' } }
+			])).kind
 		).toBe('committed');
 		yield* t.run_due();
-		const initialTasks = (yield* admin.query({ tasks: { where: { kind: { eq: 'follow_up' } } } }))
-			.tasks.rows;
+		const initialTasks = (yield* admin.query.tasks({
+			name: 'due',
+			where: { kind: { eq: 'follow_up' } }
+		})).rows;
 		expect(initialTasks.map((r) => [r['subject'], r['due_on']])).toEqual([
 			['Follow up Signal Works', '2026-10-01']
 		]);
 		// close the initial follow-up, then log activities on both companies
 		const first = initialTasks[0];
 		if (first === undefined) throw new Error('Expected initial follow-up');
-		const closed = yield* admin.act({
-			'tasks.update': [
-				{
-					target: yield* t.target('tasks', nativeId('tasks', first.id)),
-					set: { status: 'done' }
-				}
-			]
-		});
+		const closed = yield* admin.update.tasks([
+			{
+				target: yield* t.target('tasks', nativeId('tasks', first.id)),
+				set: { status: 'done' }
+			}
+		]);
 		expect(closed.kind).toBe('committed');
-		const logged = yield* admin.act({
-			'activities.create': [
-				{
-					kind: 'call',
-					subject: 'Discovery call',
-					company: qualified,
-					occurred_at: Instant.make('2026-10-01T10:00:00Z')
-				},
-				{
-					kind: 'call',
-					subject: 'Intro call',
-					company: cold,
-					occurred_at: Instant.make('2026-10-01T10:00:00Z')
-				}
-			]
-		});
+		const logged = yield* admin.create.activities([
+			{
+				kind: 'call',
+				subject: 'Discovery call',
+				company: qualified,
+				occurred_at: Instant.make('2026-10-01T10:00:00Z')
+			},
+			{
+				kind: 'call',
+				subject: 'Intro call',
+				company: cold,
+				occurred_at: Instant.make('2026-10-01T10:00:00Z')
+			}
+		]);
 		expect(logged.kind).toBe('committed');
 		yield* t.run_due();
-		const openAfter = (yield* admin.query({
-			tasks: { where: { kind: { eq: 'follow_up' }, status: { eq: 'open' } } }
-		})).tasks.rows;
+		const openAfter = (yield* admin.query.tasks({
+			name: 'due',
+			where: { kind: { eq: 'follow_up' }, status: { eq: 'open' } }
+		})).rows;
 		expect(openAfter.map((r) => [r['subject'], r['due_on'], r['owner']])).toEqual([
 			['Follow up Signal Works', '2026-10-06', owner.id]
 		]);
 		// another activity while an open follow-up exists creates no duplicate
 		expect(
-			(yield* admin.act({
-				'activities.create': [
-					{
-						kind: 'note',
-						subject: 'Follow-on notes',
-						company: qualified,
-						occurred_at: Instant.make('2026-10-02T03:00:00Z')
-					}
-				]
-			})).kind
+			(yield* admin.create.activities([
+				{
+					kind: 'note',
+					subject: 'Follow-on notes',
+					company: qualified,
+					occurred_at: Instant.make('2026-10-02T03:00:00Z')
+				}
+			])).kind
 		).toBe('committed');
 		yield* t.run_due();
 		expect(
-			(yield* admin.query({
-				tasks: { where: { kind: { eq: 'follow_up' }, status: { eq: 'open' } } }
-			})).tasks.rows
+			(yield* admin.query.tasks({
+				name: 'due',
+				where: { kind: { eq: 'follow_up' }, status: { eq: 'open' } }
+			})).rows
 		).toHaveLength(1);
 		// the initial due-today follow-up caught up on creation, and the activity-planned follow-up’s -1d reminder fires at 09:00 SGT on 2026-10-05
 		t.clock.set('2026-10-05T01:00:30Z');

@@ -3,7 +3,7 @@ import { Instant, model } from '@norbital-ai/fuselage';
 import type { CreateInput, Row, StoredTree, WriteCtx } from '@norbital-ai/fuselage';
 import { customerForProject } from '../../../../../lib/customer.js';
 import { deriveFrom } from '../../../../../lib/derive.js';
-import { messageImportAllows } from '../../../../../lib/message-import.js';
+import { BEYOND_SOURCE, messageImportAllows } from '../../../../../lib/message-import.js';
 import { calendarAccountOf, syncedChange } from '../../../../../lib/calendar.js';
 
 /** What identifies a captured message's source: set once, never edited. */
@@ -17,6 +17,31 @@ const SOURCE = [
 	'transport',
 	'handle',
 	'direction'
+] as const;
+
+/** What an activity's read says of its source message: its conversation, and what the import boundary asks. */
+const SOURCE_MESSAGE = [
+	'conversation',
+	'integration',
+	'source_at',
+	'sent_at',
+	'created_at',
+	'deleted_at'
+] as const;
+/** Where a captured message is filed, and what decided it. */
+const FILING = [
+	'kind',
+	'classification',
+	'classified_by',
+	'classified_at',
+	'reason',
+	'handle',
+	'source_key',
+	'source_seq',
+	'source_message',
+	'company',
+	'project_id',
+	'contact_id'
 ] as const;
 
 /** What a write sends and what the transform derives: any of the writable columns, as a writer may send them. */
@@ -52,58 +77,61 @@ const derived = Effect.fnUntraced(function* (
 		contacts,
 		sys_message: sourceMessages,
 		calendar_entries: sourceCalendars
-	} = yield* ctx.query({
-		projects: {
-			where: {
-				id: { in: ids(entries.map(({ after }) => after.project_id)) }
-			},
-			fields: ['company_id']
-		},
-		contacts: {
-			where: {
-				id: { in: ids(entries.map(({ after }) => after.contact_id)) }
-			},
-			fields: ['company_id']
-		},
-		sys_message: {
-			where: {
-				id: {
-					in: ids(entries.map(({ after }) => after.source_message))
+	} = yield* Effect.all(
+		{
+			projects: ctx.query.projects({
+				name: 'card',
+				where: {
+					id: { in: ids(entries.map(({ after }) => after.project_id)) }
 				}
-			},
-			fields: ['integration', 'thread', 'conversation', 'source_at', 'sent_at', 'created_at']
-		},
-		calendar_entries: {
-			where: {
-				id: {
-					in: ids(entries.map(({ after }) => after.source_calendar))
+			}),
+			contacts: ctx.query.contacts({
+				name: 'card',
+				where: {
+					id: { in: ids(entries.map(({ after }) => after.contact_id)) }
 				}
-			},
-			fields: ['source_user']
-		}
-	});
+			}),
+			sys_message: ctx.query.sys_message({
+				name: 'default',
+				where: {
+					id: {
+						in: ids(entries.map(({ after }) => after.source_message))
+					}
+				},
+				omit: BEYOND_SOURCE
+			}),
+			calendar_entries: ctx.query.calendar_entries({
+				name: 'calendar',
+				where: {
+					id: {
+						in: ids(entries.map(({ after }) => after.source_calendar))
+					}
+				}
+			})
+		},
+		{ concurrency: 'unbounded' }
+	);
 	// One read of the accounts: the source messages' own (an unrelated connection's change never conflicts this
 	// write), the meetings' calendar accounts, and the member's own active Google Calendar when a new meeting needs one.
-	const accounts = (yield* ctx.query({
-		sys_integration: {
-			where: {
-				or: [
-					{ id: { in: ids(sourceMessages.rows.map((message) => message.integration)) } },
-					{
-						id: {
-							in: ids(entries.map(({ after }) => after.calendar_account))
-						}
-					},
-					{
-						integration: { eq: 'google_calendar' },
-						owner: { in: defaultsCalendar && member !== null ? [member.id] : [] },
-						active: { eq: true }
+	const accounts = (yield* ctx.query.sys_integration({
+		name: 'default',
+		where: {
+			or: [
+				{ id: { in: ids(sourceMessages.rows.map((message) => message.integration)) } },
+				{
+					id: {
+						in: ids(entries.map(({ after }) => after.calendar_account))
 					}
-				]
-			},
-			fields: ['integration', 'owner', 'import_start', 'active']
-		}
-	})).sys_integration.rows;
+				},
+				{
+					integration: { eq: 'google_calendar' },
+					owner: { in: defaultsCalendar && member !== null ? [member.id] : [] },
+					active: { eq: true }
+				}
+			]
+		},
+		omit: ['status']
+	})).rows;
 	const sourceAccounts = { rows: accounts },
 		calendarAccounts = { rows: accounts },
 		ownCalendars = {
@@ -348,20 +376,91 @@ export default model('activities', {
 		find: { text: ['subject', 'detail', 'handle', 'company', 'project_id'] }
 	},
 	// the layers timelines, replies and meeting notes read with an activity
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			project_id: { fields: ['name', 'company_id'], company_id: { fields: ['name', 'uen'] } },
 			company: { fields: ['name', 'stage'] },
 			// an owner shows by name, as every member reads the directory
 			owner: { fields: ['name'] },
-			source_message: {
-				fields: ['conversation', 'integration', 'source_at', 'sent_at', 'created_at', 'deleted_at']
-			},
+			source_message: { fields: SOURCE_MESSAGE },
 			speakers: {
 				fields: ['label', 'name', 'contact', 'voice_enrolled_at', 'recording'],
 				contact: { fields: ['full_name'] }
 			},
+			action_items: { fields: ['subject'] }
+		},
+		row: { fields: 'all' },
+		// one line of a timeline
+		timeline: {
+			fields: [
+				'subject',
+				'kind',
+				'occurred_at',
+				'source_key',
+				'source_user',
+				'thread_key',
+				'handle',
+				'direction',
+				'classification',
+				'calendar_status',
+				'source_calendar',
+				'external_id',
+				'contact_id',
+				'company',
+				'project_id'
+			],
+			company: { fields: ['name'] },
+			project_id: { fields: ['name'] }
+		},
+		// how a captured message is filed, and the source message its import boundary is asked of: without its text
+		filing: { fields: FILING, source_message: { fields: SOURCE_MESSAGE } },
+		// a captured message as it is classified and answered
+		message: {
+			fields: [
+				...FILING,
+				'subject',
+				'detail',
+				'attachments',
+				'transport',
+				'source_user',
+				'thread_key',
+				'occurred_at'
+			],
+			source_message: { fields: SOURCE_MESSAGE }
+		},
+		// a captured message as earlier context for the next one of its thread
+		thread: {
+			fields: [
+				'kind',
+				'source_message',
+				'source_key',
+				'source_user',
+				'source_seq',
+				'thread_key',
+				'occurred_at',
+				'handle',
+				'detail'
+			]
+		},
+		// what a job's scope and a customer's profile are extracted from
+		evidence: {
+			fields: [
+				'subject',
+				'detail',
+				'notes',
+				'attachments',
+				'occurred_at',
+				'kind',
+				'classification',
+				'company',
+				'project_id'
+			]
+		},
+		// a meeting as its minutes are written: who spoke, and the follow-ups it already has
+		minutes: {
+			fields: ['subject', 'occurred_at', 'attendees', 'notes', 'owner', 'company', 'project_id'],
+			speakers: { fields: ['name', 'contact'], contact: { fields: ['full_name'] } },
 			action_items: { fields: ['subject'] }
 		}
 	},

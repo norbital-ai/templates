@@ -1,7 +1,8 @@
+import { Effect } from 'effect';
 import {
 	automation,
 	new_id,
-	type ActInput,
+	type WriteInput,
 	type AutomationCtx,
 	type Id
 } from '@norbital-ai/fuselage';
@@ -54,24 +55,28 @@ export default automation({
 			settled_interest: '0',
 			is_archived: true
 		};
-		const { drawdown_charge, invoice, po_financing } = yield* ctx.query({
-			drawdown_charge: { where: { drawdown: { eq: bill.id } }, fields: ['stage', 'revision'] },
-			invoice: { where: { drawdown: { eq: bill.id } }, fields: ['po', 'revision'] },
-			po_financing: { where: { drawdown: { eq: bill.id } }, fields: ['purchase_order'] }
-		});
+		const { drawdown_charge, invoice, po_financing } = yield* Effect.all(
+			{
+				drawdown_charge: ctx.query.drawdown_charge({
+					name: 'row',
+					where: { drawdown: { eq: bill.id } }
+				}),
+				invoice: ctx.query.invoice({ name: 'row', where: { drawdown: { eq: bill.id } } }),
+				po_financing: ctx.query.po_financing({ name: 'row', where: { drawdown: { eq: bill.id } } })
+			},
+			{ concurrency: 'unbounded' }
+		);
 		if (input.settlement.how === 'cash') {
-			yield* ctx.act({
-				'drawdown.update': [
-					{
-						target: bill,
-						set: {
-							...closing,
-							settled_by: 'cash' as const,
-							charges: replaceStage(drawdown_charge.rows, 'settlement', input.charges ?? [])
-						}
+			yield* ctx.update.drawdown([
+				{
+					target: bill,
+					set: {
+						...closing,
+						settled_by: 'cash' as const,
+						charges: replaceStage(drawdown_charge.rows, 'settlement', input.charges ?? [])
 					}
-				]
-			});
+				}
+			]);
 			return {};
 		}
 		const product = input.settlement.new_product ?? options[0];
@@ -81,7 +86,7 @@ export default automation({
 		const keepsBill = ['da', 'import_bill', 'tb'].includes(bill.product);
 		const byPo = new Map<Id<'purchase_order'>, typeof invoice.rows>();
 		for (const i of invoice.rows) byPo.set(i.po, [...(byPo.get(i.po) ?? []), i]);
-		const created: ActInput<'drawdown.create'> = [
+		const created: WriteInput<'drawdown.create'> = [
 			{
 				id: converted,
 				facility: bill.facility,
@@ -111,8 +116,8 @@ export default automation({
 				charges: replaceStage([], 'drawdown', input.charges ?? []).create
 			}
 		];
-		yield* ctx.act({
-			'drawdown.update': [
+		yield* ctx.transaction([
+			ctx.update.drawdown([
 				{
 					target: bill,
 					set: {
@@ -121,22 +126,22 @@ export default automation({
 						charges: replaceStage(drawdown_charge.rows, 'settlement', [])
 					}
 				}
-			],
-			'drawdown.create': created,
+			]),
+			ctx.create.drawdown(created),
 			...(po_financing.rows.length === 0
-				? {}
-				: {
-						'po_financing.create': po_financing.rows.map((link) => ({
-							purchase_order: link.purchase_order,
-							drawdown: converted
-						}))
-					}),
+				? []
+				: [
+						ctx.create.po_financing(
+							po_financing.rows.map((link) => ({
+								purchase_order: link.purchase_order,
+								drawdown: converted
+							}))
+						)
+					]),
 			...(byPo.size === 0
-				? {}
-				: {
-						'purchase_order.update': yield* invoicesTo(byPo, converted, ctx)
-					})
-		});
+				? []
+				: [ctx.update.purchase_order(yield* invoicesTo(byPo, converted, ctx))])
+		]);
 		return { converted };
 	}
 });
@@ -150,8 +155,9 @@ function* invoicesTo(
 	converted: Id<'drawdown'>,
 	ctx: AutomationCtx
 ) {
-	const { purchase_order } = yield* ctx.query({
-		purchase_order: { where: { id: { in: [...byPo.keys()] } }, fields: ['revision'] }
+	const purchase_order = yield* ctx.query.purchase_order({
+		name: 'row',
+		where: { id: { in: [...byPo.keys()] } }
 	});
 	return purchase_order.rows.map((target) => ({
 		target,

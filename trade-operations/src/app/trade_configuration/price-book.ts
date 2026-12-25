@@ -1,13 +1,21 @@
-import { PlainDate, type CurrencyCode, type Id, type ReadAnswer } from '@norbital-ai/fuselage';
+import {
+	PlainDate,
+	type CurrencyCode,
+	type Id,
+	type QueryAnswer,
+	type QueryRow,
+	type Row
+} from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime } from 'effect';
 import { unitRatio } from '../../lib/commercial.js';
 import { floorDefaultUnit } from '../../lib/unit-display.js';
+import type { Reader } from '../../lib/reads.js';
 import type { FloorMatrixExportRow, ParsedFloorMatrix } from './floor-matrix-xlsx.js';
 
 /** Month and scope selectors need bucket counts, not the individual price records. */
-export const priceBookCatalogRead = {
-	pricing_floors: { aggregate: { by: ['group_code', 'currency', { month: 'effective_on' }] } },
-	warehouses: { fields: ['name', 'group_code', 'group_name', 'active'], limit: 10000 }
+export const priceBookCountsRead = {
+	name: 'row',
+	aggregate: { by: ['group_code', 'currency', { month: 'effective_on' }] }
 } as const;
 
 const monthStartOf = (month: string): PlainDate => PlainDate.unsafe(`${month}-01`);
@@ -17,7 +25,12 @@ const nextMonthOf = (month: string): PlainDate =>
 	);
 
 /** One month's dated book in one currency, and each product it prices once (not once per price). */
-export const priceBookRead = (group: string, currency: CurrencyCode, month: string) => {
+export const priceBookReads = <E>(
+	{ query }: Reader<E>,
+	group: string,
+	currency: CurrencyCode,
+	month: string
+) => {
 	const book = {
 		group_code: { eq: group },
 		currency: { eq: currency },
@@ -27,74 +40,57 @@ export const priceBookRead = (group: string, currency: CurrencyCode, month: stri
 		}
 	};
 	return {
-		pricing_floors: {
+		pricing_floors: query.pricing_floors({
+			name: 'prices',
 			where: book,
-			fields: [
-				'product',
-				'effective_on',
-				'unit',
-				'floor_price',
-				'tax_inclusive',
-				'tax_rate',
-				'revision'
-			],
 			order_by: { effective_on: 'asc' },
-			limit: 10000
-		},
-		products: {
+			limit: 10_000
+		}),
+		products: query.products({
+			name: 'default',
 			where: { pricing_floors: { some: book } },
-			fields: ['name', 'external_code', 'source_number', 'spec', 'brand', 'category'],
-			brand: { fields: ['name'] },
-			limit: 10000
-		}
-	} as const;
+			limit: 10_000,
+			omit: ['source', 'pricing_floors']
+		})
+	};
 };
 
 /** One month's price book across all warehouse regions in one currency, for its `.xlsx` export. */
 export const priceBookExportMonthRead = (currency: CurrencyCode, month: string) =>
 	({
-		pricing_floors: {
-			where: {
-				currency: { eq: currency },
-				effective_on: { gte: monthStartOf(month), lt: nextMonthOf(month) }
-			},
-			fields: ['product', 'group_code', 'effective_on', 'floor_price', 'updated_at'],
-			order_by: { effective_on: 'asc' },
-			limit: 10000
+		name: 'prices',
+		where: {
+			currency: { eq: currency },
+			effective_on: { gte: monthStartOf(month), lt: nextMonthOf(month) }
 		},
-		products: {
-			where: { active: { eq: true } },
-			fields: ['name', 'external_code', 'source_number', 'spec', 'brand', 'category'],
-			brand: { fields: ['name'] },
-			limit: 10000
-		}
+		order_by: { effective_on: 'asc' },
+		limit: 10_000
 	}) as const;
+/** Every product a book may price, for that export. */
+export const priceBookExportProductsRead = {
+	name: 'listed',
+	where: { active: { eq: true } },
+	limit: 10_000
+} as const;
 
 /** Latest floors before `month` in one currency, supplying `最近报价` and seeding empty-month exports. */
 export const priceBookExportPriorRead = (currency: CurrencyCode, month: string) =>
 	({
-		pricing_floors: {
-			where: {
-				currency: { eq: currency },
-				effective_on: { lt: monthStartOf(month) }
-			},
-			fields: ['product', 'group_code', 'effective_on', 'floor_price', 'updated_at'],
-			order_by: { effective_on: 'desc' },
-			limit: 5000
-		}
+		name: 'prices',
+		where: { currency: { eq: currency }, effective_on: { lt: monthStartOf(month) } },
+		order_by: { effective_on: 'desc' },
+		limit: 5000
 	}) as const;
 
 /** Products and existing floors needed to validate and plan a `.xlsx` matrix upload. */
 export const priceBookImportProductsRead = (codes: readonly string[]) =>
 	({
-		products: {
-			where: {
-				active: { eq: true },
-				or: [{ source_number: { in: codes } }, { external_code: { in: codes } }]
-			},
-			fields: ['external_code', 'source_number', 'unit', 'tax_rate', 'active'],
-			limit: 10000
-		}
+		name: 'listed',
+		where: {
+			active: { eq: true },
+			or: [{ source_number: { in: codes } }, { external_code: { in: codes } }]
+		},
+		limit: 10_000
 	}) as const;
 
 // An upload needs the terms of the newest price in each book, not its entire daily history.
@@ -103,14 +99,13 @@ export const priceBookImportTermsRead = (
 	products: readonly Id<'products'>[]
 ) =>
 	({
-		pricing_floors: {
-			where: { currency: { eq: currency }, product: { in: products } },
-			aggregate: {
-				by: ['product', 'group_code', 'unit', 'tax_inclusive', 'tax_rate'],
-				max: ['effective_on']
-			},
-			limit: 10000
-		}
+		name: 'row',
+		where: { currency: { eq: currency }, product: { in: products } },
+		aggregate: {
+			by: ['product', 'group_code', 'unit', 'tax_inclusive', 'tax_rate'],
+			max: ['effective_on']
+		},
+		limit: 10_000
 	}) as const;
 
 export const priceBookImportFloorsRead = (
@@ -119,29 +114,15 @@ export const priceBookImportFloorsRead = (
 	month?: string
 ) =>
 	({
-		pricing_floors: {
-			where: {
-				currency: { eq: currency },
-				product: { in: productIds },
-				...(month ? { effective_on: { gte: monthStartOf(month), lt: nextMonthOf(month) } } : {})
-			},
-			fields: [
-				'product',
-				'group_code',
-				'effective_on',
-				'unit',
-				'floor_price',
-				'tax_inclusive',
-				'tax_rate',
-				'revision',
-				'updated_at'
-			],
-			order_by: { effective_on: 'desc' },
-			limit: 10000
-		}
+		name: 'prices',
+		where: {
+			currency: { eq: currency },
+			product: { in: productIds },
+			...(month ? { effective_on: { gte: monthStartOf(month), lt: nextMonthOf(month) } } : {})
+		},
+		order_by: { effective_on: 'desc' },
+		limit: 10_000
 	}) as const;
-
-type Answer = ReadAnswer<ReturnType<typeof priceBookRead>>;
 
 /** What a price is set under. */
 type PriceTerms = {
@@ -169,26 +150,27 @@ export type PriceRow = {
 
 /** Every month in the book, newest first. */
 export const priceBookMonths = (
-	answer: ReadAnswer<typeof priceBookCatalogRead>,
+	counts: QueryAnswer<'pricing_floors', typeof priceBookCountsRead>,
 	group: string | null,
 	currency: CurrencyCode | null
 ): readonly string[] =>
-	answer.pricing_floors.rows
+	counts.rows
 		.filter((row) => row.key.group_code === group && row.key.currency === currency)
 		.map((row) => row.key.effective_on.slice(0, 7))
 		.sort((a, b) => b.localeCompare(a));
 
 /** One month's book, a row per product, with the prices stored on their exact days. */
 export function priceBookRows(
-	answer: Answer,
+	products: readonly Pick<Row<'products'>, 'id' | 'name' | 'external_code' | 'source_number'>[],
+	floors: readonly QueryRow<'pricing_floors', 'prices'>[],
 	book: Pick<PriceRow, 'group_code' | 'currency'> & { readonly month: string }
 ): readonly PriceRow[] {
 	const { group_code, currency, month } = book;
 	const rows = new Map<string, PriceRow>();
-	const products = new Map(answer.products.rows.map((product) => [product.id, product]));
+	const priced = new Map(products.map((product) => [product.id, product]));
 	// oldest first, so a row's last price is its newest
-	for (const { product: id, effective_on, ...cell } of answer.pricing_floors.rows) {
-		const product = products.get(id);
+	for (const { product: id, effective_on, ...cell } of floors) {
+		const product = priced.get(id);
 		if (product === undefined) continue;
 		const row = rows.get(id) ?? {
 			key: JSON.stringify([group_code, currency, month, id]),
@@ -218,16 +200,15 @@ export type PriceEdit = {
 /** The terms the edited products were ever priced under, in their books, and when each was last used. */
 export const priceBookTermsRead = (edits: readonly PriceEdit[]) =>
 	({
-		pricing_floors: {
-			where: {
-				group_code: { in: [...new Set(edits.map(({ row }) => row.group_code))] },
-				currency: { in: [...new Set(edits.map(({ row }) => row.currency))] },
-				product: { in: [...new Set(edits.map(({ row }) => row.product))] }
-			},
-			aggregate: {
-				by: ['group_code', 'currency', 'product', 'unit', 'tax_inclusive', 'tax_rate'],
-				max: ['effective_on']
-			}
+		name: 'row',
+		where: {
+			group_code: { in: [...new Set(edits.map(({ row }) => row.group_code))] },
+			currency: { in: [...new Set(edits.map(({ row }) => row.currency))] },
+			product: { in: [...new Set(edits.map(({ row }) => row.product))] }
+		},
+		aggregate: {
+			by: ['group_code', 'currency', 'product', 'unit', 'tax_inclusive', 'tax_rate'],
+			max: ['effective_on']
 		}
 	}) as const;
 
@@ -237,12 +218,12 @@ export const priceBookTermsRead = (edits: readonly PriceEdit[]) =>
  */
 export function priceBookFloors(
 	edits: readonly PriceEdit[],
-	answer: ReadAnswer<ReturnType<typeof priceBookTermsRead>>
+	terms: QueryAnswer<'pricing_floors', ReturnType<typeof priceBookTermsRead>>
 ): readonly FloorMatrixImportRow[] {
 	const termsKey = (row: Pick<PriceRow, 'group_code' | 'currency' | 'product'>) =>
 		JSON.stringify([row.group_code, row.currency, row.product]);
-	const newest = new Map<string, (typeof answer.pricing_floors.rows)[number]>();
-	for (const bucket of answer.pricing_floors.rows) {
+	const newest = new Map<string, (typeof terms.rows)[number]>();
+	for (const bucket of terms.rows) {
 		const key = termsKey(bucket.key);
 		const found = newest.get(key);
 		if (!found || (bucket.max?.effective_on ?? '') > (found.max?.effective_on ?? ''))
@@ -462,9 +443,10 @@ export function planFloorMatrixImport(input: {
 	readonly knownGroups: readonly string[];
 	readonly products: readonly ImportProduct[];
 	readonly existing: readonly ExistingImportFloor[];
-	readonly terms?: ReadAnswer<
+	readonly terms?: QueryAnswer<
+		'pricing_floors',
 		ReturnType<typeof priceBookImportTermsRead>
-	>['pricing_floors']['rows'];
+	>['rows'];
 }): FloorMatrixImportPlan {
 	const issues: FloorMatrixImportIssue[] = input.parsed.invalid.map((bad) => ({
 		rowNo: bad.rowNo,

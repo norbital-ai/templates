@@ -40,7 +40,11 @@ export default model('geofences', {
 		by_active: { on: ['active', 'zone_type'] },
 		find: { text: ['code', 'name', 'notes'] }
 	},
-	outputs: { default: 'all' },
+	queries: {
+		default: 'all',
+		/** The depots vehicles leave from. */
+		depots: { fields: ['code', 'name', 'center', 'zone_type', 'active'] }
+	},
 	create: {
 		fields: 'all',
 		transform: function* (changes, ctx) {

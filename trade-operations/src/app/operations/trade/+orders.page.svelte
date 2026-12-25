@@ -37,7 +37,7 @@
 	} from '../../../integration/kingdee/configuration.js';
 	import { linkDrafts } from './link-orders.js';
 	import { Period, periodRange } from '../../../lib/period.js';
-	import { orderTotals, orderTotalsRead } from '../../../lib/order-totals.js';
+	import { orderTotals, orderTotalsReads } from '../../../lib/order-totals.js';
 	import DeliveryPlan from './delivery-plan.svelte';
 	import { orderScopes, ordersIn, type OrderScope } from '../../../lib/order-scope.js';
 	import PeriodPicker from '../../../lib/ui/period-picker.svelte';
@@ -70,9 +70,9 @@
 		)
 	);
 	const kingdeeRead = $derived(
-		ctx.catalog?.sys_integration ? ctx.query(kingdeeIntegrationRead) : null
+		ctx.catalog?.sys_integration ? ctx.query.sys_integration(kingdeeIntegrationRead) : null
 	);
-	const kingdeeInstances = $derived(kingdeeRead?.current?.sys_integration.rows ?? null);
+	const kingdeeInstances = $derived(kingdeeRead?.current?.rows ?? null);
 	const kingdeeSummary = $derived(
 		kingdeeInstances === null ? null : workspaceKingdeeSummary(kingdeeInstances)
 	);
@@ -85,7 +85,7 @@
 					? (kingdeeSummary.detail ?? ctx.t('component.kingdee_connection_error_sync'))
 					: null
 	);
-	const commercial = $derived(ctx.catalog?.orders?.output === undefined);
+	const commercial = $derived(ctx.catalog?.orders?.query === undefined);
 	const lineFields = [
 		'id',
 		'product',
@@ -144,14 +144,18 @@
 		scope !== 'archived' &&
 			commercial &&
 			ctx.catalog?.order_lines !== undefined &&
-			ctx.catalog.order_lines.output === undefined
+			ctx.catalog.order_lines.query === undefined
 	);
 	const totalsRead = $derived(
 		totalled && (tab === 'sales' || tab === 'purchasing')
-			? ctx.query(orderTotalsRead(tab, range, scope))
+			? orderTotalsReads(ctx, tab, range, scope)
 			: null
 	);
-	const totals = $derived(totalsRead?.current ? orderTotals(totalsRead.current, ctx.locale) : null);
+	const totals = $derived(
+		totalsRead?.orders.current && totalsRead.lines.current
+			? orderTotals(totalsRead.orders.current, totalsRead.lines.current, ctx.locale)
+			: null
+	);
 	const canSync = $derived(
 		Boolean(ctx.catalog?.orders?.update && ctx.catalog?.orders?.fields?.total)
 	);
@@ -180,24 +184,17 @@
 	// the drafts in the selection go to Kingdee in one act; the ones that cannot are listed with why
 	const linkSelected = (ids: readonly Id<'orders'>[]) =>
 		Effect.gen(function* () {
-			const { orders: drafts, sys_integration } = yield* ctx.query({
-				...kingdeeIntegrationRead,
-				orders: {
-					where: { id: { in: [...ids] }, linked: { eq: false }, archived: { eq: false } },
-					fields: [
-						'revision',
-						'number',
-						'direction',
-						'owner',
-						'currency',
-						'ledger',
-						'payment_terms'
-					],
-					ledger: { fields: ['active', 'status'] },
-					payment_terms: { fields: ['code', 'active'] },
-					limit: ids.length
-				}
-			});
+			const { drafts, sys_integration } = yield* Effect.all(
+				{
+					drafts: ctx.query.orders({
+						name: 'terms',
+						where: { id: { in: [...ids] }, linked: { eq: false }, archived: { eq: false } },
+						limit: ids.length
+					}),
+					sys_integration: ctx.query.sys_integration(kingdeeIntegrationRead)
+				},
+				{ concurrency: 'unbounded' }
+			);
 			if (drafts.rows.length === 0)
 				return yield* new NoDrafts({ message: ctx.t('component.sync_no_drafts_selected') });
 			// A connected ledger elsewhere never authorizes a local-only confirmation here.
@@ -246,9 +243,7 @@
 				return;
 			}
 			const outcome = yield* linkDrafts(ready, (some) =>
-				ctx.act({
-					'orders.update': some.map((target) => ({ target, set: { linked: true } }))
-				})
+				ctx.update.orders(some.map((target) => ({ target, set: { linked: true } })))
 			);
 			if (blocked.length === 0 && outcome.unlinked.length === 0) return outcome.linked;
 			unlinked = {
@@ -404,7 +399,12 @@
 {#snippet withTotals(direction: 'sales' | 'purchasing')}
 	{#if totalled}
 		<Stack size="fill" min_height="18rem" gap="sm">
-			<OrderTotals {ctx} {direction} summary={totals} failed={Boolean(totalsRead?.error)} />
+			<OrderTotals
+				{ctx}
+				{direction}
+				summary={totals}
+				failed={Boolean(totalsRead?.orders.error || totalsRead?.lines.error)}
+			/>
 			{@render orders(direction)}
 		</Stack>
 	{:else}{@render orders(direction)}{/if}

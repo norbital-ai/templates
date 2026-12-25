@@ -1,8 +1,8 @@
 import { Array as Arr, Effect, Option, Schema } from 'effect';
-import type { EffectCtx } from '@norbital-ai/fuselage';
+import { id_of, type EffectCtx } from '@norbital-ai/fuselage';
 import { UNNAMED, contextReads, evaluate } from './expressions.js';
-import { Refusal, isJsonObject, type Json } from '../../../../lib/foundation.js';
-import { JsonObject, settingsConstants } from '../../../../lib/contracts.js';
+import { Refusal, isJsonObject } from '../../../../lib/foundation.js';
+import { Day, JsonObject, mayHold, settingsConstants } from '../../../../lib/contracts.js';
 import { idsOf, refId, restOf, type Reader } from '../../../../lib/reads.js';
 import type { Law } from './law.js';
 import {
@@ -222,6 +222,53 @@ interface WrittenChange {
 	readonly after?: object | null | undefined;
 }
 const taskRows = Schema.decodeUnknownOption(Schema.Array(JsonObject));
+/** A task as an effect raises it. */
+const Task = Schema.Struct({
+	entity_id: id_of('entity'),
+	employee_id: mayHold(id_of('employee_profile')),
+	employment_id: mayHold(id_of('employment')),
+	title: Schema.String,
+	kind: Schema.Literals([
+		'DUTY',
+		'EXIT_DUTY',
+		'CONTRACT_RENEWAL',
+		'RECOVERY',
+		'ANNUAL_FILING',
+		'ANNUAL_PARTICULARS',
+		'SYNC_FAILURE',
+		'TAKEN_BACK'
+	]),
+	due_on: mayHold(Day),
+	occurrence_key: Schema.String,
+	cases: mayHold(
+		Schema.Array(
+			Schema.Struct({
+				occurrence_key: Schema.String,
+				employee_id: mayHold(Schema.String),
+				employment_id: mayHold(Schema.String),
+				title: Schema.String,
+				due_on: mayHold(Day),
+				amount: mayHold(Schema.Number)
+			})
+		)
+	)
+});
+/** A change an effect makes to a task: its deadline, or whether it still stands. */
+const TaskChange = Schema.Struct({
+	target: Schema.Struct({ id: id_of('obligation'), revision: Schema.Int }),
+	set: Schema.Struct({
+		title: Schema.optionalKey(Schema.String),
+		due_on: mayHold(Day),
+		fulfilled_on: mayHold(Day),
+		waiver_reason: mayHold(Schema.String),
+		state: Schema.optionalKey(Schema.Literals(['OPEN', 'FULFILLED', 'WAIVED', 'SUPERSEDED']))
+	})
+});
+/** What the effects of a save emitted, as a write takes it: a field no task holds is refused. */
+const emittedAs = <A, I>(rows: Schema.Codec<A, I>, emitted: readonly JsonObject[]) =>
+	attempted('effects', () =>
+		Schema.decodeUnknownSync(Schema.Array(rows))(emitted, { onExcessProperty: 'error' })
+	);
 
 /**
  * A registered effect runs after the commit: its expression returns the tasks (`obligation`) it raises, or the changes
@@ -229,7 +276,7 @@ const taskRows = Schema.decodeUnknownOption(Schema.Array(JsonObject));
  */
 export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects')(function* (
 	// a model effect and the automation that runs held effects both give it these two
-	ctx: Pick<EffectCtx, 'query' | 'act'>,
+	ctx: Pick<EffectCtx, 'query' | 'update' | 'import' | 'transaction'>,
 	operation: Operation,
 	collection: string,
 	changes: readonly WrittenChange[]
@@ -340,6 +387,7 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 	if (grouped.length > 0) {
 		const prefixes = new Set(grouped.map(([key]) => key.slice(0, key.lastIndexOf(':') + 1)));
 		const criteria = {
+			name: 'row',
 			where: {
 				entity_id: {
 					in: idsOf(
@@ -355,13 +403,10 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 					).map((keys) => ({ occurrence_key: { in: keys } }))
 				]
 			},
-			fields: ['occurrence_key', 'cases'],
 			limit: 10000
 		} as const;
-		const { obligation } = yield* ctx.query({ obligation: criteria });
-		const more = yield* restOf(obligation, (after) =>
-			ctx.query({ obligation: { ...criteria, after } }).pipe(Effect.map((r) => r.obligation))
-		);
+		const obligation = yield* ctx.query.obligation(criteria);
+		const more = yield* restOf(obligation, (after) => ctx.query.obligation({ ...criteria, after }));
 		for (const task of [...obligation.rows, ...more]) {
 			prior.add(task.occurrence_key);
 			for (const item of task.cases ?? []) prior.add(item.occurrence_key);
@@ -411,14 +456,15 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 	}
 	// A task is raised once, whatever fires its effect again (a retried run, a host that replays, two effects of one
 	// save): the import keeps one whose key is on file. One write for every effect together.
-	const tasks = [
+	const tasks = yield* emittedAs(Task, [
 		...new Map(
 			raised.map((row) => [row.occurrence_key, { kind: dutyKind(row.occurrence_key), ...row }])
 		).values()
+	]);
+	const changed = yield* emittedAs(TaskChange, updated);
+	const writes = [
+		...(changed.length === 0 ? [] : [ctx.update.obligation(changed)]),
+		...(tasks.length === 0 ? [] : [ctx.import.obligation({ rows: tasks, on_conflict: 'keep' })])
 	];
-	const acts: Record<string, Json> = {
-		...(updated.length === 0 ? {} : { 'obligation.update': updated }),
-		...(tasks.length === 0 ? {} : { 'obligation.import': { rows: tasks, on_conflict: 'keep' } })
-	};
-	if (Object.keys(acts).length > 0) yield* ctx.act(acts);
+	if (writes.length > 0) yield* ctx.transaction(writes);
 });

@@ -48,16 +48,41 @@ export default model('leave_catalog_entry', {
 	},
 	// found by the employment's search text: its number or the person's name
 	indexes: { search: { text: ['employment_id'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			employment_id: { fields: 'all', employee_id: { fields: ['name'] } },
 			payroll_run_id: { fields: 'all' },
 			leave_catalog_entry_day: { fields: 'all' }
 		},
+		row: { fields: 'all' },
 		kiosk: {
 			fields: ['employment_id', 'encashment'],
+			employment_id: { fields: ['entity_id'] },
 			leave_catalog_entry_day: { fields: ['incurred_on', 'part'] }
+		},
+		// the month board as HR reads it: which leave it is too
+		board: {
+			fields: ['employment_id', 'encashment', 'catalog_code'],
+			employment_id: { fields: ['entity_id'] },
+			leave_catalog_entry_day: { fields: ['incurred_on', 'part'] }
+		},
+		payroll: {
+			fields: ['catalog_code', 'encashment', 'payroll_run_id'],
+			employment_id: { fields: ['employee_id'] },
+			leave_catalog_entry_day: { fields: ['incurred_on', 'part'] }
+		},
+		// what a law's rules read, found by the stint's person or company
+		facts: { fields: 'all', employment_id: { fields: ['employee_id', 'entity_id'] } },
+		// which run it is shown on
+		paid: { fields: ['payroll_run_id'], payroll_run_id: { fields: ['state'] } },
+		// an entry with its half days, as a form or a check has it
+		filed: { fields: 'all', leave_catalog_entry_day: { fields: ['incurred_on', 'part'] } },
+		// the dates of an entry, as a list writes them
+		dates: {
+			fields: ['employment_id', 'encashment'],
+			employment_id: { fields: ['entity_id'] },
+			leave_catalog_entry_day: { fields: ['incurred_on'] }
 		}
 	},
 	create: {
@@ -102,12 +127,10 @@ export default model('leave_catalog_entry', {
 		fields: ['catalog_code', 'evidence_file'],
 		leave_catalog_entry_day: { fields: ['incurred_on', 'part'] },
 		transform: function* (changes, ctx) {
-			const { leave_catalog_entry_day: held } = yield* ctx.query({
-				leave_catalog_entry_day: {
-					where: { leave_entry_id: { in: changes.map((change) => change.before.id) } },
-					fields: ['leave_entry_id', 'incurred_on', 'part'],
-					limit: 10000
-				}
+			const held = yield* ctx.query.leave_catalog_entry_day({
+				name: 'row',
+				where: { leave_entry_id: { in: changes.map((change) => change.before.id) } },
+				limit: 10000
 			});
 			const slotsByEntry = Map.groupBy(held.rows, (row) => row.leave_entry_id);
 			// each entry's slots as the write leaves them, and those it adds or moves

@@ -53,18 +53,24 @@ export const undatedChanges = (
 /** Advisory only. Payroll still determines corrections at calculation time. */
 export const paidPeriods = (ctx: Pick<PageContext, 'query' | 't'>) => {
 	const runs = observe_once(() =>
-		ctx.query({
-			payroll_run: {
-				where: { state: { eq: 'CLOSED' }, kind: { eq: 'ON_CYCLE' } },
-				fields: ['salary_coverage', 'entity_id'],
-				limit: 1000,
-				// a run whose reopening waits for approval is closed until that is decided
-				as_of: 'approved'
-			}
+		ctx.query.payroll_run({
+			name: 'payroll',
+			where: { state: { eq: 'CLOSED' }, kind: { eq: 'ON_CYCLE' } },
+			limit: 1000,
+			// a run whose reopening waits for approval is closed until that is decided
+			as_of: 'approved',
+			omit: [
+				'pay_group_id',
+				'period',
+				'pay_date',
+				'run_number',
+				'updated_at',
+				'entity_id.settings_code'
+			]
 		})
 	);
 	const question = (changes: readonly Change[]) => {
-		const page = runs.current?.payroll_run;
+		const page = runs.current;
 		const result = paidCoverage(
 			changes,
 			page?.rows ?? [],

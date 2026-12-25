@@ -51,9 +51,11 @@ export default automation({
 					? (input.employees ?? undefined)
 					: [
 							...new Set(
-								(yield* ctx.query({
-									employment: { where: dated, fields: ['employee_id'] }
-								})).employment.rows.map((stint) => stint.employee_id)
+								(yield* ctx.query.employment({
+									name: 'person',
+									where: dated,
+									omit: ['terms', 'parameters', 'events']
+								})).rows.map((stint) => stint.employee_id)
 							)
 						];
 			const boundary = yield* syncEntitlements(ctx, employees);

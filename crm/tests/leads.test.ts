@@ -151,27 +151,26 @@ it.live('a company is one per domain however it is written, and a PIC one per em
 	Effect.gen(function* () {
 		const t = yield* workspace();
 		const admin = yield* t.as(t.admin);
-		const first = yield* admin.act({
-			'companies.create': [
-				{
-					name: 'Harbour',
-					website: 'https://www.Harbour.test/',
-					contacts: [{ full_name: 'Ana', email: 'Ana@Harbour.test', is_primary: true }]
-				}
-			]
-		});
+		const first = yield* admin.create.companies([
+			{
+				name: 'Harbour',
+				website: 'https://www.Harbour.test/',
+				contacts: [{ full_name: 'Ana', email: 'Ana@Harbour.test', is_primary: true }]
+			}
+		]);
 		expect(first.kind).toBe('committed');
-		expect(
-			(yield* admin.query({ companies: { fields: ['domain', 'stage'] } })).companies.rows[0]
-		).toMatchObject({ domain: 'harbour.test', stage: 'lead' });
+		expect((yield* admin.query.companies({ name: 'default' })).rows[0]).toMatchObject({
+			domain: 'harbour.test',
+			stage: 'lead'
+		});
 		expect(
 			yield* Effect.flip(
-				admin.act({ 'companies.create': [{ name: 'Harbour again', domain: 'harbour.test' }] })
+				admin.create.companies([{ name: 'Harbour again', domain: 'harbour.test' }])
 			)
 		).toMatchObject({ _tag: 'ActRefused' });
 		expect(
 			yield* Effect.flip(
-				admin.act({ 'contacts.create': [{ full_name: 'Ana twice', email: 'ana@harbour.test' }] })
+				admin.create.contacts([{ full_name: 'Ana twice', email: 'ana@harbour.test' }])
 			)
 		).toMatchObject({ _tag: 'ActRefused' });
 	}).pipe(Effect.scoped)
@@ -225,12 +224,9 @@ it.live('one company however it arrives: the form, a spreadsheet, Apollo and a s
 	Effect.gen(function* () {
 		const t = yield* workspace({ ports: convert });
 		const admin = yield* t.as(t.admin);
-		const count = Effect.map(
-			admin.query({ companies: { fields: ['name', 'company_key'] } }),
-			(answer) => answer.companies.rows
-		);
+		const count = Effect.map(admin.query.companies({ name: 'default' }), (answer) => answer.rows);
 		// the form (and the agent, through the same create)
-		const created = yield* admin.act({ 'companies.create': [{ name: 'Harbour' }] });
+		const created = yield* admin.create.companies([{ name: 'Harbour' }]);
 		const harbour = committed(created).of('companies').id;
 		// the database computes the key exactly as the importer plans with it
 		expect(yield* count).toMatchObject([{ name: 'Harbour', company_key: companyKey('Harbour') }]);
@@ -246,9 +242,7 @@ it.live('one company however it arrives: the form, a spreadsheet, Apollo and a s
 		yield* t.run_due();
 
 		// Apollo naming it a third way joins it too
-		const apollo = yield* admin.act({
-			'sys_integration.create': [{ integration: 'apollo', name: 'Apollo' }]
-		});
+		const apollo = yield* admin.create.sys_integration([{ integration: 'apollo', name: 'Apollo' }]);
 		const apolloId = committed(apollo).of('sys_integration').id;
 		t.fakes.links.answer = () =>
 			Effect.succeed({
@@ -274,31 +268,30 @@ it.live('one company however it arrives: the form, a spreadsheet, Apollo and a s
 		]);
 		expect((yield* count).map((row) => row.name)).toEqual(['Harbour']);
 		expect(
-			(yield* admin.query({
-				contacts: { output: 'crm', where: { company_id: { eq: harbour } }, fields: ['email'] }
-			})).contacts.rows
+			(yield* admin.query.contacts({
+				name: 'card',
+				where: { company_id: { eq: harbour } }
+			})).rows
 				.map((row) => row.email)
 				.sort()
 		).toEqual(['ben@harbour.test', 'cara@harbour.test']);
 
 		// a person creating it again is told which record it is
-		const refused = yield* Effect.flip(
-			admin.act({ 'companies.create': [{ name: 'Harbour Pte Ltd' }] })
-		);
+		const refused = yield* Effect.flip(admin.create.companies([{ name: 'Harbour Pte Ltd' }]));
 		expect(refused).toMatchObject({ _tag: 'ActRefused' });
 		expect(refused.message).toContain('Harbour');
 
 		// researched once, on create, and never by a later edit
 		const researched = (yield* runRows(t, 'research_lead')).length;
 		expect(researched).toBe(1);
-		const [row] = (yield* admin.query({
-			companies: { where: { id: { eq: harbour } }, fields: ['revision'], limit: 1 }
-		})).companies.rows;
-		yield* admin.act({
-			'companies.update': [
-				{ target: { id: harbour, revision: Number(row?.['revision']) }, set: { notes: 'Edited' } }
-			]
-		});
+		const [row] = (yield* admin.query.companies({
+			name: 'default',
+			where: { id: { eq: harbour } },
+			limit: 1
+		})).rows;
+		yield* admin.update.companies([
+			{ target: { id: harbour, revision: Number(row?.['revision']) }, set: { notes: 'Edited' } }
+		]);
 		yield* t.run_due();
 		expect((yield* runRows(t, 'research_lead')).length).toBe(researched);
 	}).pipe(Effect.scoped)
@@ -310,15 +303,13 @@ it.live('two racing creates of one company leave one row', () =>
 		const admin = yield* t.as(t.admin);
 		const outcomes = yield* Effect.all(
 			[
-				admin.act({ 'companies.create': [{ name: 'Quay Pte Ltd', source: 'csv' }] }),
-				admin.act({ 'companies.create': [{ name: 'QUAY', source: 'apollo' }] })
+				admin.create.companies([{ name: 'Quay Pte Ltd', source: 'csv' }]),
+				admin.create.companies([{ name: 'QUAY', source: 'apollo' }])
 			].map(Effect.result),
 			{ concurrency: 'unbounded' }
 		);
 		expect(outcomes.filter(Result.isSuccess)).toHaveLength(1);
-		expect((yield* admin.query({ companies: { fields: ['name'] } })).companies.rows).toHaveLength(
-			1
-		);
+		expect((yield* admin.query.companies({ name: 'default' })).rows).toHaveLength(1);
 	}).pipe(Effect.scoped)
 );
 
@@ -340,9 +331,9 @@ it.live('the Apollo sync reads every page once, then only the contacts Apollo ch
 	Effect.gen(function* () {
 		const t = yield* workspace();
 		const admin = yield* t.as(t.admin);
-		const created = yield* admin.act({
-			'sys_integration.create': [{ integration: 'apollo', name: 'Apollo' }]
-		});
+		const created = yield* admin.create.sys_integration([
+			{ integration: 'apollo', name: 'Apollo' }
+		]);
 		const apollo = committed(created).of('sys_integration').id;
 		// oldest change first; Apollo answers newest first, a page at a time
 		let saved = Array.from({ length: 150 }, (_, i) => savedContact(i + 1));
@@ -363,15 +354,12 @@ it.live('the Apollo sync reads every page once, then only the contacts Apollo ch
 			});
 		};
 		const pics = Effect.map(
-			admin.query({
-				contacts: {
-					output: 'crm',
-					where: { email: { like: 'lead%' } },
-					fields: ['email'],
-					limit: 1_000
-				}
+			admin.query.contacts({
+				name: 'card',
+				where: { email: { like: 'lead%' } },
+				limit: 1_000
 			}),
-			(answer) => answer.contacts.rows.map((row) => String(row['email'])).sort()
+			(answer) => answer.rows.map((row) => String(row['email'])).sort()
 		);
 		yield* t.syncs.read('apollo_contacts.sync.apollo', { instance: apollo });
 		yield* t.run_due();

@@ -1,4 +1,4 @@
-import { automation, type ActInput } from '@norbital-ai/fuselage';
+import { automation, type WriteInput } from '@norbital-ai/fuselage';
 import { CHARGES_INPUT, documentApplied, replaceStage } from '../lib/charges.js';
 
 /**
@@ -27,13 +27,11 @@ export default automation({
 		const row = input.line.findIndex((d) => !['earmarked', 'applied', 'active'].includes(d.status));
 		if (row >= 0) return yield* ctx.refuse('errors.line_not_open', { row });
 		if (input.due_date <= input.start_date) return yield* ctx.refuse('errors.due_before_start');
-		const { drawdown_charge } = yield* ctx.query({
-			drawdown_charge: {
-				where: { drawdown: { in: input.line.map((d) => d.id) } },
-				fields: ['drawdown', 'stage', 'revision']
-			}
+		const drawdown_charge = yield* ctx.query.drawdown_charge({
+			name: 'row',
+			where: { drawdown: { in: input.line.map((d) => d.id) } }
 		});
-		const updates: ActInput<'drawdown.update'> = input.line.map((target) => {
+		const updates: WriteInput<'drawdown.update'> = input.line.map((target) => {
 			const rate = input.interest_rate_pct ?? null;
 			const differs =
 				rate !== null &&
@@ -64,18 +62,15 @@ export default automation({
 				}
 			};
 		});
-		yield* ctx.act({
-			'drawdown.update': updates,
+		yield* ctx.transaction([
+			ctx.update.drawdown(updates),
 			...(input.document == null || single === undefined
-				? {}
-				: {
-						'bank_document.update': yield* documentApplied(
-							input.document,
-							single.id,
-							'drawdown_advice',
-							ctx
+				? []
+				: [
+						ctx.update.bank_document(
+							yield* documentApplied(input.document, single.id, 'drawdown_advice', ctx)
 						)
-					})
-		});
+					])
+		]);
 	}
 });

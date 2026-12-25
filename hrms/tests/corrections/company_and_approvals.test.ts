@@ -24,7 +24,6 @@ import {
 	uuid,
 	wholeDays,
 	workspace,
-	storedQuery,
 	withSecond,
 	withLead
 } from '../kit.ts';
@@ -95,14 +94,14 @@ describe('what the company corrects', () => {
 			yield* pay(t, '2026-02');
 			const admin = yield* t.as(t.admin);
 			const { published_at, ...drafted } = holiday(ENTITY, DAY);
-			yield* admin.act({ 'holiday.create': [drafted] });
+			yield* admin.create.holiday([drafted]);
 			yield* run(t, '2026-03');
 			for (const employee of [WORKER, COLLEAGUE])
 				assert.deepEqual(yield* carriedFor(t, '2026-03', '2026-02', employee), {});
-			const { holiday: stored } = yield* storedQuery(t, { holiday: { limit: 1 } });
+			const stored = yield* t.stored_query.holiday({ name: 'row', limit: 1 });
 			const [target] = stored.rows;
 			assert.ok(target !== undefined);
-			yield* admin.act({ 'holiday.update': [{ target, set: { published_at } }] });
+			yield* admin.update.holiday([{ target, set: { published_at } }]);
 			// the open draft follows
 			yield* settled(t);
 			for (const employee of [WORKER, COLLEAGUE])
@@ -117,9 +116,10 @@ describe('what the company corrects', () => {
 				yield* pay(t, period);
 				yield* pay(t, period, OTHER_GROUP, OTHER);
 			}
-			yield* (yield* t.as(t.admin)).act({
-				'holiday.create': [holiday(ENTITY, '2026-01-13'), holiday(OTHER, DAY)]
-			});
+			yield* (yield* t.as(t.admin)).create.holiday([
+				holiday(ENTITY, '2026-01-13'),
+				holiday(OTHER, DAY)
+			]);
 			yield* run(t, '2026-03');
 			yield* run(t, '2026-03', OTHER_GROUP, OTHER);
 			assert.equal(yield* carried(t, WORKER, '2026-01', 'HOLIDAY_WORK'), 29);
@@ -135,14 +135,14 @@ describe('what the company corrects', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const admin = yield* t.as(t.admin);
-			yield* admin.act({ 'holiday.create': [holiday(ENTITY, DAY)] });
+			yield* admin.create.holiday([holiday(ENTITY, DAY)]);
 			yield* pay(t, '2026-02');
 			yield* pay(t, '2026-02', OTHER_GROUP, OTHER);
-			const [declared] = (yield* storedQuery(t, { holiday: { limit: 1 } })).holiday.rows;
+			const [declared] = (yield* t.stored_query.holiday({ name: 'row', limit: 1 })).rows;
 			assert.ok(declared !== undefined);
-			yield* admin.act({
-				'holiday.update': [{ target: declared, set: { entity_id: idOf('entity', OTHER) } }]
-			});
+			yield* admin.update.holiday([
+				{ target: declared, set: { entity_id: idOf('entity', OTHER) } }
+			]);
 			yield* run(t, '2026-03');
 			yield* run(t, '2026-03', OTHER_GROUP, OTHER);
 			assert.equal(yield* carried(t, WORKER, '2026-02', 'HOLIDAY_WORK'), -29);
@@ -156,17 +156,15 @@ describe('what the company corrects', () => {
 			yield* pay(t, '2026-01');
 			yield* pay(t, '2026-02');
 			const event = { entity_id: ENTITY, catalog_code: 'EMPLOYER_SHUTDOWN' };
-			yield* (yield* t.as(t.admin)).act({
-				'work_event.create': [
-					{ ...event, from: PlainDate.make(DAY), to: PlainDate.make(DAY) },
-					{
-						...event,
-						from: PlainDate.make('2026-01-13'),
-						to: PlainDate.make('2026-01-13'),
-						employment_id: FIRST
-					}
-				]
-			});
+			yield* (yield* t.as(t.admin)).create.work_event([
+				{ ...event, from: PlainDate.make(DAY), to: PlainDate.make(DAY) },
+				{
+					...event,
+					from: PlainDate.make('2026-01-13'),
+					to: PlainDate.make('2026-01-13'),
+					employment_id: FIRST
+				}
+			]);
 			yield* run(t, '2026-03');
 			assert.equal(yield* carried(t, WORKER, '2026-01', 'SHUTDOWN_PAY'), 300);
 			assert.equal(yield* carried(t, WORKER, '2026-02', 'SHUTDOWN_PAY'), 300);
@@ -206,16 +204,14 @@ describe('a change that waits for approval', () => {
 	const claimed = (t: Kit, quantity: number) =>
 		worker(t).pipe(
 			Effect.andThen((caller) =>
-				caller.act({
-					'claim_catalog_entry.create': [
-						{
-							employment_id: FIRST,
-							catalog_code: 'MEDICAL_CLAIM',
-							quantity: String(quantity),
-							incurred_on: PlainDate.make(DAY)
-						}
-					]
-				})
+				caller.create.claim_catalog_entry([
+					{
+						employment_id: FIRST,
+						catalog_code: 'MEDICAL_CLAIM',
+						quantity: String(quantity),
+						incurred_on: PlainDate.make(DAY)
+					}
+				])
 			),
 			Effect.map((asked) => {
 				assert.ok(asked.kind === 'pending_approval');
@@ -225,15 +221,13 @@ describe('a change that waits for approval', () => {
 	const unpaidLeave = (t: Kit, date: string) =>
 		worker(t).pipe(
 			Effect.andThen((caller) =>
-				caller.act({
-					'leave_catalog_entry.create': [
-						leaveCreate({
-							employment_id: FIRST,
-							catalog_code: 'NPL',
-							days: wholeDays(date)
-						})
-					]
-				})
+				caller.create.leave_catalog_entry([
+					leaveCreate({
+						employment_id: FIRST,
+						catalog_code: 'NPL',
+						days: wholeDays(date)
+					})
+				])
 			),
 			Effect.map((asked) => {
 				assert.ok(asked.kind === 'pending_approval');

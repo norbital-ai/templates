@@ -18,9 +18,9 @@ export type SellingNow = {
 export function sellingLimit(ctx: PageContext, now: () => SellingNow | null) {
 	const selling = $derived(now());
 	const limits = $derived(
-		selling && ctx.catalog?.selling_limits ? ctx.query({ selling_limits: sellingLimitsRead }) : null
+		selling && ctx.catalog?.selling_limits ? ctx.query.selling_limits(sellingLimitsRead) : null
 	);
-	const limited = $derived((limits?.current?.selling_limits.rows.length ?? 0) > 0);
+	const limited = $derived((limits?.current?.rows.length ?? 0) > 0);
 	const owner = $derived(limited ? (selling?.owner ?? null) : null);
 	const on = $derived(selling?.on ?? null);
 	const order = $derived(selling?.order ?? null);
@@ -33,7 +33,7 @@ export function sellingLimit(ctx: PageContext, now: () => SellingNow | null) {
 	/** What is over the limit, for `errors.selling_limit`; `null` while within it, or not yet known. */
 	const over = $derived.by(() => {
 		const told = day.current;
-		const limit = limits?.current?.selling_limits.rows.find(({ team }) => team?.id === told?.team);
+		const limit = limits?.current?.rows.find(({ team }) => team?.id === told?.team);
 		if (!selling || !told || !limit) return null;
 		return overLimit(limit, selling.on, BigDecimal.fromStringUnsafe(told.sold), selling.asked);
 	});

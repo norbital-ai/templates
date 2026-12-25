@@ -11,7 +11,7 @@ export default model('po_line', {
 		amount: { kind: 'decimal', scale: 2, min: 0 },
 		invoiced_quantity: { kind: 'sum', of: 'invoice_lines.quantity' }
 	},
-	outputs: {
+	queries: {
 		default: { fields: 'all', po: { fields: ['po_number'] } }
 	}
 });

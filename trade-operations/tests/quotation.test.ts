@@ -13,35 +13,32 @@ layer(shared(), { excludeTestServices: true })('quotations and floors', (test) =
 			const t = yield* Trade;
 			const as = yield* t.as(t.admin);
 			const own = yield* draft(t);
-			const before = (yield* as.query({ orders: { where: { id: { eq: own.order } }, limit: 1 } }))
-				.orders.rows[0];
+			const before = (yield* as.query.orders({
+				name: 'row',
+				where: { id: { eq: own.order } },
+				limit: 1
+			})).rows[0];
 			expect(before?.linked).toBe(false);
 			committed(
-				yield* as.act({
-					'orders.update': [
-						{
-							target: yield* t.target('orders', own.order),
-							set: { payment_terms: NET60, ordered_on: PlainDate.make('2026-08-31') }
-						}
-					]
-				})
+				yield* as.update.orders([
+					{
+						target: yield* t.target('orders', own.order),
+						set: { payment_terms: NET60, ordered_on: PlainDate.make('2026-08-31') }
+					}
+				])
 			).of('orders');
 			committed(
-				yield* as.act({
-					'order_lines.update': [
-						{ target: yield* t.target('order_lines', own.line), set: { unit_price: '3' } }
-					]
-				})
+				yield* as.update.order_lines([
+					{ target: yield* t.target('order_lines', own.line), set: { unit_price: '3' } }
+				])
 			).of('order_lines');
 			committed(
-				yield* as.act({
-					'commercial_settings.update': [
-						{
-							target: yield* t.target('commercial_settings', SETTINGS),
-							set: { validity_months: 6 }
-						}
-					]
-				})
+				yield* as.update.commercial_settings([
+					{
+						target: yield* t.target('commercial_settings', SETTINGS),
+						set: { validity_months: 6 }
+					}
+				])
 			).of('commercial_settings');
 			// quotation preview prints the saved terms regardless of link state
 			const quoted = yield* documentOf(as, { order: own.order, mode: 'quotation' });
@@ -51,8 +48,11 @@ layer(shared(), { excludeTestServices: true })('quotations and floors', (test) =
 			// six months from the order date, at the end of a shorter month
 			expect(quoted.html).toContain('2027-02-28');
 			yield* confirm(t, own.order);
-			const after = (yield* as.query({ orders: { where: { id: { eq: own.order } }, limit: 1 } }))
-				.orders.rows[0];
+			const after = (yield* as.query.orders({
+				name: 'row',
+				where: { id: { eq: own.order } },
+				limit: 1
+			})).rows[0];
 			expect(after).toMatchObject({
 				id: before?.id,
 				number: before?.number,
@@ -60,7 +60,7 @@ layer(shared(), { excludeTestServices: true })('quotations and floors', (test) =
 				payment_terms: NET60
 			});
 			expect(
-				(yield* as.query({ order_lines: { where: { order: { eq: own.order } } } })).order_lines.rows
+				(yield* as.query.order_lines({ name: 'row', where: { order: { eq: own.order } } })).rows
 			).toMatchObject([{ id: own.line }]);
 		})
 	);
@@ -71,14 +71,19 @@ layer(shared(), { excludeTestServices: true })('quotations and floors', (test) =
 			Effect.gen(function* () {
 				const t = yield* Trade;
 				const as = yield* t.as(t.admin);
-				const warehouse = (yield* as.query({
-					warehouses: { where: { external_code: { eq: 'WEST' } }, limit: 1 }
-				})).warehouses.rows[0];
+				const warehouse = (yield* as.query.warehouses({
+					name: 'row',
+					where: { external_code: { eq: 'WEST' } },
+					limit: 1
+				})).rows[0];
 				const group = warehouse?.group_code;
 				if (!warehouse || !group) throw new Error('Fixture warehouse group missing');
 				const { order, line } = yield* draft(t, 'sales', undefined, '2026-08-01', warehouse.id);
-				const other = (yield* as.query({ products: { where: { id: { ne: PRODUCT } }, limit: 1 } }))
-					.products.rows[0];
+				const other = (yield* as.query.products({
+					name: 'row',
+					where: { id: { ne: PRODUCT } },
+					limit: 1
+				})).rows[0];
 				if (!other) throw new Error('Second fixture product missing');
 				yield* businessRows(
 					t,
@@ -97,8 +102,8 @@ layer(shared(), { excludeTestServices: true })('quotations and floors', (test) =
 					}))
 				);
 				committed(
-					yield* as.act({
-						'pricing_floors.create': ['2026-07-01', '2026-08-02'].map((day, index) => ({
+					yield* as.create.pricing_floors(
+						['2026-07-01', '2026-08-02'].map((day, index) => ({
 							product: PRODUCT,
 							currency: 'SGD' as const,
 							unit: 'kg',
@@ -108,36 +113,33 @@ layer(shared(), { excludeTestServices: true })('quotations and floors', (test) =
 							tax_inclusive: true,
 							tax_rate: '9'
 						}))
-					})
+					)
 				).of('pricing_floors');
 				committed(
-					yield* as.act({
-						'commercial_settings.update': [
-							{
-								target: yield* t.target('commercial_settings', SETTINGS),
-								set: { floor_rule: 'refuse' }
-							}
-						]
-					})
+					yield* as.update.commercial_settings([
+						{
+							target: yield* t.target('commercial_settings', SETTINGS),
+							set: { floor_rule: 'refuse' }
+						}
+					])
 				).of('commercial_settings');
 				// the line was priced before the floor existed; the sync checks the floor in force now
 				expect(
 					yield* Effect.flip(
-						as.act({
-							'orders.update': [{ target: yield* t.target('orders', order), set: { linked: true } }]
-						})
+						as.update.orders([{ target: yield* t.target('orders', order), set: { linked: true } }])
 					)
 				).toMatchObject({ _tag: 'ActRefused', key: 'errors.floor_below' });
 				committed(
-					yield* as.act({
-						'order_lines.update': [
-							{ target: yield* t.target('order_lines', line), set: { unit_price: '4' } }
-						]
-					})
+					yield* as.update.order_lines([
+						{ target: yield* t.target('order_lines', line), set: { unit_price: '4' } }
+					])
 				).of('order_lines');
 				yield* confirm(t, order);
-				const priced = (yield* as.query({ order_lines: { where: { id: { eq: line } }, limit: 1 } }))
-					.order_lines.rows[0];
+				const priced = (yield* as.query.order_lines({
+					name: 'row',
+					where: { id: { eq: line } },
+					limit: 1
+				})).rows[0];
 				// the 2026-07-01 floor, net of its 9% tax: the 2026-08-02 one is after the order date
 				expect(sameDecimal(priced?.floor_net, '3')).toBe(true);
 				expect(priced?.floor_on).toBe('2026-07-01');

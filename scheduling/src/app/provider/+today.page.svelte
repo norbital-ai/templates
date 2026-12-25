@@ -42,17 +42,14 @@
 
 	const me = $derived(
 		actor?.kind === 'member'
-			? ctx.query({
-					providers: {
-						output: 'provider',
-						where: { user: { eq: actor.id } },
-						fields: ['name'],
-						limit: 1
-					}
+			? ctx.query.providers({
+					name: 'provider',
+					where: { user: { eq: actor.id } },
+					limit: 1
 				})
 			: null
 	);
-	const provider = $derived(me?.current?.providers.rows[0]);
+	const provider = $derived(me?.current?.rows[0]);
 	const statusWord = (value: 'in_progress' | 'completed') =>
 		ctx.t(`models.appointments.fields.status.${value}`);
 
@@ -74,28 +71,11 @@
 		providerId: Id<'providers'>,
 		status: readonly ('scheduled' | 'in_progress' | 'completed')[]
 	) =>
-		ctx.query({
-			appointments: {
-				output: 'provider',
-				where: { provider: { eq: providerId }, status: { in: status }, slot: { overlaps: span } },
-				fields: [
-					'revision',
-					'number',
-					'slot',
-					'address',
-					'location',
-					'status',
-					'shift_check',
-					'completed_at',
-					'booking'
-				],
-				limit: 50,
-				booking: {
-					fields: ['notes', 'service', 'customer'],
-					service: { fields: ['name'] },
-					customer: { fields: ['name', 'phone'] }
-				}
-			}
+		ctx.query.appointments({
+			name: 'provider',
+			where: { provider: { eq: providerId }, status: { in: status }, slot: { overlaps: span } },
+			limit: 50,
+			omit: ['provider', 'unavailable_provider']
 		});
 
 	const open = $derived(
@@ -105,21 +85,18 @@
 	const off = $derived(
 		provider === undefined
 			? null
-			: ctx.query({
-					provider_time_off: {
-						where: {
-							provider: { eq: provider.id },
-							period: { overlaps: { from: selectedDay, to: selectedDay } }
-						},
-						limit: 1
-					}
+			: ctx.query.provider_time_off({
+					name: 'row',
+					where: {
+						provider: { eq: provider.id },
+						period: { overlaps: { from: selectedDay, to: selectedDay } }
+					},
+					limit: 1
 				})
 	);
-	const away = $derived(off?.current?.provider_time_off.rows.length === 1);
+	const away = $derived(off?.current?.rows.length === 1);
 	const appointments = $derived(
-		[...(open?.current?.appointments.rows ?? [])].sort(
-			(a, b) => epochMs(a.slot.start) - epochMs(b.slot.start)
-		)
+		[...(open?.current?.rows ?? [])].sort((a, b) => epochMs(a.slot.start) - epochMs(b.slot.start))
 	);
 	const current = $derived(appointments.find((a) => a.status === 'in_progress'));
 	const upcoming = $derived(appointments.filter((a) => a.status === 'scheduled'));
@@ -133,7 +110,7 @@
 			)
 	);
 	const route = $derived(
-		[...(completed?.current?.appointments.rows ?? []), ...appointments].sort(
+		[...(completed?.current?.rows ?? []), ...appointments].sort(
 			(a, b) => epochMs(a.slot.start) - epochMs(b.slot.start)
 		)
 	);
@@ -166,11 +143,9 @@
 		save.run(ctx.run('appointments_decline_shift', { targets: [id] }));
 	const start = (a: { readonly id: Id<'appointments'>; readonly revision: number }) =>
 		save.run(
-			ctx.act({
-				'appointments.update': [
-					{ target: { id: a.id, revision: a.revision }, set: { status: 'in_progress' } }
-				]
-			})
+			ctx.update.appointments([
+				{ target: { id: a.id, revision: a.revision }, set: { status: 'in_progress' } }
+			])
 		);
 	function complete() {
 		if (completing === null) return;
@@ -178,17 +153,15 @@
 		const row = appointments.find((a) => a.id === draft.appointment.id) ?? draft.appointment;
 		const completionNotes = draft.notes.trim();
 		save.run(
-			ctx.act({
-				'appointments.update': [
-					{
-						target: { id: row.id, revision: row.revision },
-						set: {
-							status: 'completed',
-							...(completionNotes === '' ? {} : { completion_notes: completionNotes })
-						}
+			ctx.update.appointments([
+				{
+					target: { id: row.id, revision: row.revision },
+					set: {
+						status: 'completed',
+						...(completionNotes === '' ? {} : { completion_notes: completionNotes })
 					}
-				]
-			}),
+				}
+			]),
 			{
 				then: (outcome) => {
 					if (outcome.kind !== 'committed') return;

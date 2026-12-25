@@ -6,7 +6,7 @@ import { staffOf } from '../src/lib/order-notices.js';
 import { project } from '../src/lib/projection.js';
 import { agedEntries } from '../src/lib/reports/accounts.js';
 import { regionKeyOf } from '../src/lib/quantities.js';
-import { stockAvailabilityRead, stockProjection } from '../src/lib/stock-availability.js';
+import { stockProjection } from '../src/lib/stock-availability.js';
 import {
 	against,
 	alertNotices,
@@ -20,6 +20,7 @@ import { businessRows } from './business-source.js';
 import { CUSTOMER, NET30, PRODUCT, type T } from './kit.js';
 import { Office, WEST, buy, listener, move, numbers, office, open, sell, stock } from './office.js';
 import { fromKingdee, inKingdee, sync } from './synced-kit.js';
+import { stockOf } from './reads.js';
 import { fixtureId } from './test-runtime.js';
 
 /** The one title every alert has, for each of these people: `mia 2` hears of two orders. */
@@ -158,8 +159,10 @@ test.live('an order due soon is off the list once a delivery order is made out f
 		t.clock.advance('15s');
 		expect((yield* heard).who).toEqual(affected('ben 1', 'leo 1', 'mia 1'));
 
-		const { order_lines } = yield* admin.query({
-			order_lines: { where: { order: { eq: near } }, fields: ['quantity'], limit: 1 }
+		const order_lines = yield* admin.query.order_lines({
+			name: 'row',
+			where: { order: { eq: near } },
+			limit: 1
 		});
 		yield* sync(t, 'transactions', [
 			{
@@ -229,9 +232,9 @@ test.live(
 			yield* stock(t, '40');
 			t.clock.advance('15s');
 			expect((yield* heard).who).toEqual(affected('ben 1', 'leo 1', 'mia 1'));
-			yield* admin.act({
-				'orders.update': [{ target: yield* t.target('orders', far), set: { archived: true } }]
-			});
+			yield* admin.update.orders([
+				{ target: yield* t.target('orders', far), set: { archived: true } }
+			]);
 			t.clock.advance('15s');
 			expect((yield* heard).who).toEqual([]);
 		})
@@ -269,6 +272,8 @@ test('an unpaid invoice is told once past its date and once past each limit', ()
 	const staff = staffOf([{ id: fay, team: finance }], [{ id: finance, policies: ['finance'] }]);
 	const entry = (remaining: string): Parameters<typeof agedEntries>[0][number] => ({
 		id: fixtureId('account_entries', '019b76dc-0000-7000-8000-000000000501'),
+		revision: 1,
+		direction: 'sales',
 		external_code: '501',
 		kind: 'invoice',
 		reference: 'INV-1',
@@ -279,12 +284,13 @@ test('an unpaid invoice is told once past its date and once past each limit', ()
 		staff_name: null,
 		currency: 'CNY',
 		remaining,
+		settled_on: null,
 		settlements: [],
 		reverses: null,
 		offsets: null,
 		standalone: false,
-		source: { id: fixtureId('sys_integration', 'kingdee'), name: 'Kingdee' },
-		party: { id: CUSTOMER, name: 'Northline Manufacturing', related_party: false },
+		source: { id: fixtureId('sys_integration', 'kingdee'), revision: 1, name: 'Kingdee' },
+		party: { id: CUSTOMER, revision: 1, name: 'Northline Manufacturing', related_party: false },
 		order: null
 	});
 	// what the runs remember they told, kept as each run leaves it
@@ -470,15 +476,16 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('told at on
 				yield* stock(t, '50');
 				const order = yield* sell(t, people.anna, '30', '2026-10-11');
 				const admin = yield* t.as(t.admin);
-				const { order_lines } = yield* admin.query({
-					order_lines: { where: { order: { eq: order } }, fields: ['revision'] }
+				const order_lines = yield* admin.query.order_lines({
+					name: 'row',
+					where: { order: { eq: order } }
 				});
-				yield* admin.act({
-					'order_lines.update': order_lines.rows.map(({ id, revision }) => ({
+				yield* admin.update.order_lines(
+					order_lines.rows.map(({ id, revision }) => ({
 						target: { id, revision },
 						set: { reserved: '30000' }
 					}))
-				});
+				);
 				t.clock.advance('15s');
 				expect((yield* heard).who).toEqual([]);
 
@@ -521,8 +528,9 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('told at on
 				const passed = yield* heard;
 				expect(passed.who).toEqual(missing);
 				expect(under(passed.body(missing[0] ?? ''), LATE)?.[0]).toBe('1');
-				const { order_lines: after } = yield* admin.query({
-					order_lines: { where: { order: { eq: order } }, fields: ['reserved'] }
+				const after = yield* admin.query.order_lines({
+					name: 'row',
+					where: { order: { eq: order } }
 				});
 				expect(after.rows.map(({ reserved }) => Number(reserved))).toEqual([0]);
 			})
@@ -563,10 +571,21 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('told at on
 				const order = yield* sell(t, people.anna, '30', '2026-11-20', '20');
 				const wanting = yield* sell(t, people.ben, '40', '2026-11-10');
 				yield* heard;
-				const { orders, warehouses } = yield* (yield* t.as(t.admin)).query({
-					orders: { where: { id: { in: [order, wanting] } }, fields: ['number'], limit: 2 },
-					warehouses: { where: { id: { eq: WEST } }, fields: ['group_code'], limit: 1 }
-				});
+				const { orders, warehouses } = yield* Effect.all(
+					{
+						orders: (yield* t.as(t.admin)).query.orders({
+							name: 'row',
+							where: { id: { in: [order, wanting] } },
+							limit: 2
+						}),
+						warehouses: (yield* t.as(t.admin)).query.warehouses({
+							name: 'row',
+							where: { id: { eq: WEST } },
+							limit: 1
+						})
+					},
+					{ concurrency: 'unbounded' }
+				);
 				const number = (id: Id<'orders'>) => orders.rows.find((row) => row.id === id)?.number ?? '';
 				const west = regionKeyOf(warehouses.rows[0]) ?? '';
 				const ben = yield* t.as(people.ben);
@@ -618,29 +637,27 @@ test.live(
 			expect((yield* heard).who).toEqual([]);
 
 			// Anna submits a 20 MT order for today -> pending approval
-			const pendingCreate = yield* annaAs.act({
-				'orders.create': [
-					{
-						direction: 'sales',
-						party: CUSTOMER,
-						warehouse: WEST,
-						owner: fixtureId('sys_user', anna.id),
-						currency: 'SGD',
-						payment_terms: NET30,
-						estimated_delivery_date: PlainDate.unsafe('2026-10-10'),
-						groups: [{ sequence: 1, estimated_delivery_date: PlainDate.unsafe('2026-10-10') }],
-						lines: [
-							{
-								batch_sequence: 1,
-								product: PRODUCT,
-								quantity: '20000',
-								unit_price: '4',
-								tax_rate: '9'
-							}
-						]
-					}
-				]
-			});
+			const pendingCreate = yield* annaAs.create.orders([
+				{
+					direction: 'sales',
+					party: CUSTOMER,
+					warehouse: WEST,
+					owner: fixtureId('sys_user', anna.id),
+					currency: 'SGD',
+					payment_terms: NET30,
+					estimated_delivery_date: PlainDate.unsafe('2026-10-10'),
+					groups: [{ sequence: 1, estimated_delivery_date: PlainDate.unsafe('2026-10-10') }],
+					lines: [
+						{
+							batch_sequence: 1,
+							product: PRODUCT,
+							quantity: '20000',
+							unit_price: '4',
+							tax_rate: '9'
+						}
+					]
+				}
+			]);
 			if (pendingCreate.kind !== 'pending_approval') throw new Error(JSON.stringify(pendingCreate));
 
 			const shortages = (who: readonly string[]) =>
@@ -673,16 +690,15 @@ test.live(
 			);
 
 			// Anna now requests reserving 10 MT on her later (+14d) order -> pending approval
-			const { order_lines } = yield* admin.query({
-				order_lines: { where: { order: { eq: later } }, fields: ['revision'] }
+			const order_lines = yield* admin.query.order_lines({
+				name: 'row',
+				where: { order: { eq: later } }
 			});
 			const [laterLine] = order_lines.rows;
 			if (!laterLine) throw new Error('Expected Anna later line');
-			const pendingReserve = yield* annaAs.act({
-				'order_lines.update': [
-					{ target: { id: laterLine.id, revision: laterLine.revision }, set: { reserved: '10000' } }
-				]
-			});
+			const pendingReserve = yield* annaAs.update.order_lines([
+				{ target: { id: laterLine.id, revision: laterLine.revision }, set: { reserved: '10000' } }
+			]);
 			if (pendingReserve.kind !== 'pending_approval')
 				throw new Error(JSON.stringify(pendingReserve));
 
@@ -723,25 +739,21 @@ test.live(
 			const free = yield* sell(t, people.anna, '20', '2026-10-11', '20');
 			const reserved = Effect.map(
 				Effect.flatMap(t.as(t.admin), (admin) =>
-					admin.query({
-						order_lines: {
-							where: { order: { in: [waiting, free] } },
-							fields: ['order', 'reserved']
-						}
+					admin.query.order_lines({
+						name: 'row',
+						where: { order: { in: [waiting, free] } }
 					})
 				),
-				({ order_lines }) =>
+				(order_lines) =>
 					[waiting, free].map((order) =>
 						Number(order_lines.rows.find((line) => line.order === order)?.reserved)
 					)
 			);
 			// the order is held, not its line: only the request writes under it
 			const request = held(
-				yield* (yield* t.as(people.anna)).act({
-					'orders.update': [
-						{ target: yield* t.target('orders', waiting), set: { contract_remarks: 'Hold it' } }
-					]
-				})
+				yield* (yield* t.as(people.anna)).update.orders([
+					{ target: yield* t.target('orders', waiting), set: { contract_remarks: 'Hold it' } }
+				])
 			);
 			t.clock.set('2026-10-12T00:00:30Z');
 			yield* t.run_due();
@@ -765,7 +777,7 @@ test.live(
 
 			const readProjection = () =>
 				Effect.gen(function* () {
-					const answer = yield* admin.query(stockAvailabilityRead);
+					const answer = yield* stockOf(admin);
 					const product = stockProjection(answer, { today }).products.find(
 						({ $id }) => $id === PRODUCT
 					);
@@ -865,11 +877,9 @@ layer(office('2026-10-09T02:00:00Z'), { excludeTestServices: true })(
 					// Anna has an order with no warehouse, one Kingdee has not audited, and one cut to nothing there, which wants
 					// nothing
 					const unplaced = yield* sell(t, anna, '1', '2026-11-22');
-					yield* admin.act({
-						'orders.update': [
-							{ target: yield* t.target('orders', unplaced), set: { warehouse: null } }
-						]
-					});
+					yield* admin.update.orders([
+						{ target: yield* t.target('orders', unplaced), set: { warehouse: null } }
+					]);
 					const draft = yield* sell(t, anna, '2', '2026-11-23');
 					yield* inKingdee(t, draft, { status: 'draft' });
 					const empty = yield* sell(t, anna, '3', '2026-11-24');
@@ -896,11 +906,9 @@ layer(office('2026-10-09T02:00:00Z'), { excludeTestServices: true })(
 					expect((yield* heard).who).toEqual(wrong);
 
 					// put right: nothing more is said of it
-					yield* admin.act({
-						'orders.update': [
-							{ target: yield* t.target('orders', unplaced), set: { warehouse: WEST } }
-						]
-					});
+					yield* admin.update.orders([
+						{ target: yield* t.target('orders', unplaced), set: { warehouse: WEST } }
+					]);
 					yield* move(t, late, '2026-10-20');
 					t.clock.set('2026-10-13T00:00:30Z');
 					expect((yield* heard).who).toEqual(affected('anna 1', 'leo 1', 'mia 1'));

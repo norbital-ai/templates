@@ -11,28 +11,24 @@ const Asked = Schema.Struct({
 	query: Schema.Struct({ end_of_day: Schema.String })
 });
 const Rates = Schema.Struct({
-	fx_rate: Schema.Struct({
-		rows: Schema.Array(
-			Schema.Struct({
-				id: Schema.String,
-				revision: Schema.Number,
-				currency: Schema.String,
-				rate_date: Schema.String,
-				usd_per_unit: Schema.String,
-				preliminary: Schema.Boolean
-			})
-		)
-	})
+	rows: Schema.Array(
+		Schema.Struct({
+			id: Schema.String,
+			revision: Schema.Number,
+			currency: Schema.String,
+			rate_date: Schema.String,
+			usd_per_unit: Schema.String,
+			preliminary: Schema.Boolean
+		})
+	)
 });
 const rates = Effect.fnUntraced(function* (t: Kit) {
 	const admin = yield* t.as(t.admin);
-	const page = yield* admin.query({
-		fx_rate: {
-			fields: ['revision', 'currency', 'rate_date', 'usd_per_unit', 'preliminary'],
-			order_by: [{ currency: 'asc' }, { rate_date: 'asc' }]
-		}
+	const page = yield* admin.query.fx_rate({
+		name: 'default',
+		order_by: [{ currency: 'asc' }, { rate_date: 'asc' }]
 	});
-	return Schema.decodeUnknownSync(Rates)(page).fx_rate.rows;
+	return Schema.decodeUnknownSync(Rates)(page).rows;
 });
 const shown = (rows: Effect.Success<ReturnType<typeof rates>>) =>
 	rows.map((row) => [
@@ -61,27 +57,21 @@ it.layer(
 			const treasury = yield* t.as(t.member(['treasury'], { teams: ['treasury'] }));
 			const mas = Schema.decodeUnknownSync(id_of('sys_integration'))(
 				created(
-					(yield* admin.act({
-						'sys_integration.create': [{ integration: 'mas_rates', name: 'MAS' }]
-					})).records
+					(yield* admin.create.sys_integration([{ integration: 'mas_rates', name: 'MAS' }])).records
 				)
 			);
 			const keyed = created(
-				(yield* treasury.act({
-					'fx_rate.create': [
-						{
-							currency: 'EUR',
-							rate_date: PlainDate.unsafe('2026-03-09'),
-							usd_per_unit: '1.2'
-						}
-					]
-				})).records
+				(yield* treasury.create.fx_rate([
+					{
+						currency: 'EUR',
+						rate_date: PlainDate.unsafe('2026-03-09'),
+						usd_per_unit: '1.2'
+					}
+				])).records
 			);
-			yield* treasury.act({
-				'fx_rate.create': [
-					{ currency: 'GBP', rate_date: PlainDate.unsafe('2026-03-03'), usd_per_unit: '1.3' }
-				]
-			});
+			yield* treasury.create.fx_rate([
+				{ currency: 'GBP', rate_date: PlainDate.unsafe('2026-03-03'), usd_per_unit: '1.3' }
+			]);
 			let todayFinal = false;
 			let asked: string[] = [];
 			const paths = new Set<string>();
@@ -136,17 +126,15 @@ it.layer(
 			// Treasury may correct a rate the feed brought; nothing leaves for the feed, and the next read keeps it
 			const target = second.find((row) => row.currency === 'EUR' && row.rate_date === '2026-03-10');
 			if (target === undefined) throw new Error('Expected the read EUR rate.');
-			const corrected = yield* treasury.act({
-				'fx_rate.update': [
-					{
-						target: {
-							id: Schema.decodeUnknownSync(id_of('fx_rate'))(target.id),
-							revision: target.revision
-						},
-						set: { usd_per_unit: '1.05' }
-					}
-				]
-			});
+			const corrected = yield* treasury.update.fx_rate([
+				{
+					target: {
+						id: Schema.decodeUnknownSync(id_of('fx_rate'))(target.id),
+						revision: target.revision
+					},
+					set: { usd_per_unit: '1.05' }
+				}
+			]);
 			expect(corrected.kind).toBe('committed');
 			yield* t.syncs.deliver();
 			yield* t.run_due();

@@ -6,18 +6,7 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { figuresOf } from '../../src/data/model/obligation/service/annual.ts';
 import { idOf } from '../../src/lib/reads.ts';
 import { pay } from '../pay_kit.ts';
-import {
-	lawWith,
-	pack,
-	packTerms,
-	ENTITY,
-	workspace,
-	uuid,
-	storedQuery,
-	refusal,
-	query,
-	WORK
-} from '../kit.ts';
+import { lawWith, pack, packTerms, ENTITY, workspace, uuid, refusal, WORK } from '../kit.ts';
 const duty = (form: string, due: string) => ({
 	name: form,
 	description: 'A year-end task.',
@@ -60,7 +49,7 @@ it.live('separates a filing and its receipt from an issued personal copy', () =>
 		const l1 = yield* t.as(t.member(['manager'], { id: uuid(89) }));
 		// reads every company and controls none
 		const outsider = yield* t.as(t.member(['manager', 'entity_hr_controller'], { id: uuid(90) }));
-		const tasks = (yield* storedQuery(t, { obligation: { limit: 1000 } })).obligation.rows.filter(
+		const tasks = (yield* t.stored_query.obligation({ name: 'row', limit: 1000 })).rows.filter(
 			(o) => o.occurrence_key.startsWith('ANNUAL:')
 		);
 		assert.equal(tasks.length, 1);
@@ -71,8 +60,7 @@ it.live('separates a filing and its receipt from an issued personal copy', () =>
 			task.occurrence_key,
 			'ANNUAL:2026:TEST:2027-01-31:FILING:2027-02-28:RUN:' + run.id
 		);
-		const close = () =>
-			hr.act({ 'obligation.update': [{ target: task, set: { state: 'FULFILLED' } }] });
+		const close = () => hr.update.obligation([{ target: task, set: { state: 'FULFILLED' } }]);
 		assert.equal((yield* refusal(close())).key, 'errors.tax_receipt');
 		const archive = yield* hr.upload('tax_filing.archive', {
 			name: 'sample.zip',
@@ -88,14 +76,12 @@ it.live('separates a filing and its receipt from an issued personal copy', () =>
 			fingerprint: figuresOf(task.tax_figures)?.fingerprint ?? '',
 			archive: archive.output
 		};
-		yield* hr.act({ 'tax_filing.create': [data] });
-		const read = {
-			tax_filing: { fields: ['revision', 'year', 'version', 'archive', 'filed_on'], limit: 1 }
-		} as const;
-		const filing = (yield* query(t, l1, read)).tax_filing.rows[0];
+		yield* hr.create.tax_filing([data]);
+		const read = { name: 'default', limit: 1 } as const;
+		const filing = (yield* l1.query.tax_filing(read)).rows[0];
 		assert.ok(filing);
-		yield* refusal(l1.act({ 'tax_filing.create': [{ ...data, version: 2 }] }));
-		yield* Effect.flip(me.query(read));
+		yield* refusal(l1.create.tax_filing([{ ...data, version: 2 }]));
+		yield* Effect.flip(me.query.tax_filing(read));
 		const pdf = {
 			name: 'copy.pdf',
 			mime: 'application/pdf',
@@ -103,15 +89,8 @@ it.live('separates a filing and its receipt from an issued personal copy', () =>
 		};
 		const file = yield* hr.upload('tax_certificate.certificate', pdf);
 		assert.ok(file.kind === 'committed');
-		const personal = {
-			tax_certificate: {
-				output: 'personal',
-				fields: ['certificate'],
-				filing_id: { fields: ['year', 'version'] },
-				limit: 10
-			}
-		} as const;
-		assert.equal((yield* query(t, me, personal)).tax_certificate.rows.length, 0);
+		const personal = { name: 'personal', limit: 10 } as const;
+		assert.equal((yield* me.query.tax_certificate(personal)).rows.length, 0);
 		const copy = {
 			entity_id: ENTITY,
 			employee_id: idOf('employee_profile', uuid(4)),
@@ -120,21 +99,21 @@ it.live('separates a filing and its receipt from an issued personal copy', () =>
 		const theirs = yield* outsider.upload('tax_certificate.certificate', pdf);
 		assert.ok(theirs.kind === 'committed');
 		const refiled = yield* refusal(
-			outsider.act({ 'tax_filing.update': [{ target: filing, set: { reference: 'TEST' } }] })
+			outsider.update.tax_filing([{ target: filing, set: { reference: 'TEST' } }])
 		);
 		const issued = yield* refusal(
-			outsider.act({ 'tax_certificate.create': [{ ...copy, certificate: theirs.output }] })
+			outsider.create.tax_certificate([{ ...copy, certificate: theirs.output }])
 		);
 		assert.deepEqual([refiled.key, issued.key], Array(2).fill('errors.entity_not_assigned'));
-		yield* hr.act({ 'tax_certificate.create': [{ ...copy, certificate: file.output }] });
-		const [mine] = (yield* query(t, me, personal)).tax_certificate.rows;
+		yield* hr.create.tax_certificate([{ ...copy, certificate: file.output }]);
+		const [mine] = (yield* me.query.tax_certificate(personal)).rows;
 		assert.deepEqual(
 			[mine?.filing_id?.year, mine?.filing_id?.version],
 			['2026', 1],
 			'a certificate says its filing without the filing being readable'
 		);
-		assert.equal((yield* query(t, them, personal)).tax_certificate.rows.length, 0);
-		yield* Effect.flip(me.query({ tax_certificate: { fields: ['filing_id'], limit: 10 } }));
+		assert.equal((yield* them.query.tax_certificate(personal)).rows.length, 0);
+		yield* Effect.flip(me.query.tax_certificate({ name: 'default', limit: 10 }));
 		assert.equal((yield* refusal(close())).key, 'errors.tax_receipt');
 		const proof = yield* hr.upload('tax_filing.receipt', pdf);
 		assert.ok(proof.kind === 'committed');
@@ -143,12 +122,12 @@ it.live('separates a filing and its receipt from an issued personal copy', () =>
 			reference: 'TEST',
 			filed_on: PlainDate.unsafe('2027-01-11')
 		};
-		yield* hr.act({ 'tax_filing.update': [{ target: filing, set }] });
+		yield* hr.update.tax_filing([{ target: filing, set }]);
 		yield* close();
-		const locked = (yield* query(t, l1, read)).tax_filing.rows[0];
+		const locked = (yield* l1.query.tax_filing(read)).rows[0];
 		assert.ok(locked);
 		yield* refusal(
-			hr.act({ 'tax_filing.update': [{ target: locked, set: { ...set, reference: 'altered' } }] })
+			hr.update.tax_filing([{ target: locked, set: { ...set, reference: 'altered' } }])
 		);
 	}).pipe(Effect.provide(workspace({ seed, now: '2027-01-13T01:00:00.000Z' })))
 );

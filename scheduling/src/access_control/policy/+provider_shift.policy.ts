@@ -9,7 +9,7 @@ export default policy({
 	grants: {
 		providers: { read: true },
 		appointments: {
-			outputs: { provider: {} },
+			queries: { provider: {} },
 			update: { fields: ['shift_check'] }
 		}
 	}

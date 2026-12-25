@@ -1,3 +1,4 @@
+import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
 
 /**
@@ -35,30 +36,35 @@ export default model('cohort_members', {
 			message: 'errors.lead_in_active_cohort'
 		}
 	},
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			cohort: { fields: ['name', 'status'] },
 			contact: { fields: ['full_name', 'email'] },
 			company: { fields: ['name'] }
-		}
+		},
+		row: { fields: 'all' },
+		// the cohort a company is in
+		membership: { fields: ['company', 'active'], cohort: { fields: ['name'] } }
 	},
 	create: {
 		fields: ['cohort', 'contact', 'company'],
 		filled: { fields: ['company'] },
 		transform: function* (changes, ctx) {
 			// the lead's company is its PIC's, and a finished cohort accepts no new members
-			const { cohorts, contacts } = yield* ctx.query({
-				cohorts: {
-					where: { id: { in: [...new Set(changes.map(({ set }) => set.cohort))] } },
-					fields: ['status']
+			const { cohorts, contacts } = yield* Effect.all(
+				{
+					cohorts: ctx.query.cohorts({
+						name: 'row',
+						where: { id: { in: [...new Set(changes.map(({ set }) => set.cohort))] } }
+					}),
+					contacts: ctx.query.contacts({
+						name: 'card',
+						where: { id: { in: [...new Set(changes.map(({ set }) => set.contact))] } }
+					})
 				},
-				contacts: {
-					output: 'crm',
-					where: { id: { in: [...new Set(changes.map(({ set }) => set.contact))] } },
-					fields: ['company_id']
-				}
-			});
+				{ concurrency: 'unbounded' }
+			);
 			const sets = [];
 			for (const [row, { set }] of changes.entries()) {
 				const cohort = cohorts.rows.find((one) => one.id === set.cohort);

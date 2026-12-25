@@ -40,7 +40,7 @@ export default model('project_files', {
 	},
 	constraints: { document_number: { unique: ['project_id', 'document_number'], import_key: true } },
 	indexes: { find: { text: ['document_number', 'title', 'zone'] } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			project_id: { fields: ['project_name', 'project_number'] }

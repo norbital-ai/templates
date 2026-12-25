@@ -18,12 +18,12 @@
 	} from '@norbital-ai/ui';
 	import { AppShell, Bound, Cluster, Grid, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { addDays, addMonths } from '../../lib/calculations.js';
-	import { dealView, FX_DEAL_READ, fxRates, usdOn, watch, type FxSide } from '../../lib/fx.js';
+	import { OPEN_DEALS, dealView, fxRates, usdOn, watch, type FxSide } from '../../lib/fx.js';
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
 	const REFERENCE = ['SGD', 'MYR', 'IDR', 'JPY', 'CNY', 'EUR'];
-	const read = ctx.query(FX_DEAL_READ);
+	const read = ctx.query.fx_deal({ name: 'position', ...OPEN_DEALS });
 	// the deals' currencies and the reference ones, as one key: the rates are read again only when the set changes
 	const currencies = $derived(
 		read.current === undefined
@@ -31,19 +31,21 @@
 			: [
 					...new Set([
 						...REFERENCE,
-						...read.current.fx_deal.rows.flatMap((d) => [d.pair.slice(0, 3), d.pair.slice(3, 6)])
+						...read.current.rows.flatMap((d) => [d.pair.slice(0, 3), d.pair.slice(3, 6)])
 					])
 				]
 					.sort()
 					.join(' ')
 	);
 	const rated = $derived(
-		currencies === null ? null : ctx.query({ fx_rate: fxRates(currencies.split(' ')) })
+		currencies === null
+			? null
+			: ctx.query.fx_rate({ name: 'rates', ...fxRates(currencies.split(' ')) })
 	);
 	const failed = $derived(read.error ?? rated?.error);
-	const rates = $derived(rated?.current?.fx_rate.rows ?? []);
+	const rates = $derived(rated?.current?.rows ?? []);
 	const deals = $derived(
-		(read.current?.fx_deal.rows ?? []).map((d) => ({
+		(read.current?.rows ?? []).map((d) => ({
 			deal: d,
 			view: dealView(d, rates, day.today)
 		}))
@@ -212,7 +214,7 @@
 				</Grid>
 				<TableSkeleton />
 			</Stack>
-		{:else if read.current.fx_deal.next !== null}
+		{:else if read.current.next !== null}
 			<EmptyState title={t('app.dashboard.error')} hint={t('reports.incomplete')} />
 		{:else if deals.length === 0}
 			<EmptyState title={t('fx.overview.empty')} hint={t('fx.overview.empty_hint')} />

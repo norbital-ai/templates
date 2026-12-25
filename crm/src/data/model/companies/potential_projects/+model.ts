@@ -17,7 +17,7 @@ export default model('potential_projects', {
 		prompt_version: { kind: 'int', min: 1, optional: true, hidden: true }
 	},
 	indexes: { by_company: { on: ['company', 'rank'] } },
-	outputs: { default: { fields: 'all', company: { fields: ['name'] } } },
+	queries: { default: { fields: 'all', company: { fields: ['name'] } }, row: { fields: 'all' } },
 	create: { fields: 'all' },
 	update: { fields: { exclude: ['prompt_version'] } },
 	delete: {}

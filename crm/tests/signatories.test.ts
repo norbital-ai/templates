@@ -7,9 +7,7 @@ it.live('a signatory must be a contact of the customer or job it signs for, one 
 	Effect.gen(function* () {
 		const t = yield* workspace();
 		const admin = yield* t.as(t.admin);
-		const customers = yield* admin.act({
-			'companies.create': [{ name: 'Mine' }, { name: 'Other' }]
-		});
+		const customers = yield* admin.create.companies([{ name: 'Mine' }, { name: 'Other' }]);
 		if (customers.kind !== 'committed') throw new Error(JSON.stringify(customers));
 		const mine = recordAt(
 			customers.records.filter((record) => record.model === 'companies'),
@@ -19,14 +17,12 @@ it.live('a signatory must be a contact of the customer or job it signs for, one 
 			customers.records.filter((record) => record.model === 'companies'),
 			1
 		).id;
-		const outsider = yield* admin.act({
-			'contacts.create': [
-				{
-					full_name: 'Outsider',
-					company_id: other
-				}
-			]
-		});
+		const outsider = yield* admin.create.contacts([
+			{
+				full_name: 'Outsider',
+				company_id: other
+			}
+		]);
 		const contact = committed(outsider).of('contacts').id;
 		expect(
 			yield* Effect.flip(
@@ -34,11 +30,9 @@ it.live('a signatory must be a contact of the customer or job it signs for, one 
 			)
 		).toMatchObject({ _tag: 'ActRefused' });
 		expect(
-			(yield* admin.act({
-				'contacts.update': [
-					{ target: yield* t.target('contacts', contact), set: { company_signatory: true } }
-				]
-			})).kind
+			(yield* admin.update.contacts([
+				{ target: yield* t.target('contacts', contact), set: { company_signatory: true } }
+			])).kind
 		).toBe('committed');
 		expect(
 			yield* Effect.flip(

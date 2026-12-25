@@ -14,7 +14,6 @@ import {
 	pack,
 	uuid,
 	workspace,
-	storedQuery,
 	keyOf,
 	current,
 	packTerms,
@@ -39,12 +38,12 @@ const base = () =>
 const twoPeople = () => withSecond(base());
 
 const runs = (t: Kit) =>
-	storedQuery(t, { payroll_run: { limit: 100 } }).pipe(
-		Effect.map((got) => [...got.payroll_run.rows].sort((a, b) => a.period.localeCompare(b.period)))
-	);
+	t.stored_query
+		.payroll_run({ name: 'row', limit: 100 })
+		.pipe(Effect.map((got) => [...got.rows].sort((a, b) => a.period.localeCompare(b.period))));
 const drop = (t: Kit, id: string) =>
-	Effect.all([t.as(t.admin), current(t, 'payroll_run', idOf('payroll_run', id))]).pipe(
-		Effect.flatMap(([caller, target]) => caller.act({ 'payroll_run.delete': [{ target }] }))
+	Effect.all([t.as(t.admin), current(t.stored_query.payroll_run, idOf('payroll_run', id))]).pipe(
+		Effect.flatMap(([caller, target]) => caller.delete.payroll_run([{ target }]))
 	);
 const lines = (slip: { readonly breakdown: unknown } | undefined) =>
 	Schema.decodeUnknownSync(PayslipBreakdown)(slip?.breakdown).lines;
@@ -53,24 +52,22 @@ const lines = (slip: { readonly breakdown: unknown } | undefined) =>
 const bonusOffCycle = (t: Kit, period: string) =>
 	Effect.gen(function* () {
 		const admin = yield* t.as(t.admin);
-		yield* admin.act({
-			'adhoc_catalog_entry.create': [
-				{
-					employment_id: FIRST,
-					catalog_code: 'BONUS',
-					description: 'Off-cycle bonus',
-					quantity: '200',
-					incurred_on: PlainDate.unsafe(`${period}-15`)
-				}
-			]
-		});
-		const adhoc = (yield* storedQuery(t, {
-			adhoc_catalog_entry: { limit: 10 }
-		})).adhoc_catalog_entry.rows.at(-1);
+		yield* admin.create.adhoc_catalog_entry([
+			{
+				employment_id: FIRST,
+				catalog_code: 'BONUS',
+				description: 'Off-cycle bonus',
+				quantity: '200',
+				incurred_on: PlainDate.unsafe(`${period}-15`)
+			}
+		]);
+		const adhoc = (yield* t.stored_query.adhoc_catalog_entry({ name: 'row', limit: 10 })).rows.at(
+			-1
+		);
 		assert.ok(adhoc !== undefined);
-		yield* admin.act({
-			'payroll_run.create': [{ entity_id: ENTITY, period, kind: 'OFF_CYCLE', adhoc: [adhoc] }]
-		});
+		yield* admin.create.payroll_run([
+			{ entity_id: ENTITY, period, kind: 'OFF_CYCLE', adhoc: [adhoc] }
+		]);
 		yield* settled(t);
 		return adhoc.id;
 	});
@@ -78,11 +75,11 @@ const bonusOffCycle = (t: Kit, period: string) =>
 describe('deleting a run', () => {
 	const left = (t: Kit, bonus: Id<'adhoc_catalog_entry'>) =>
 		Effect.gen(function* () {
-			const { payslip } = yield* storedQuery(t, {
-				payslip: { limit: 10, payroll_run_id: { fields: ['period'] } }
-			});
-			const { adhoc_catalog_entry } = yield* storedQuery(t, {
-				adhoc_catalog_entry: { where: { id: { eq: bonus } }, limit: 1 }
+			const payslip = yield* t.stored_query.payslip({ name: 'facts', limit: 10 });
+			const adhoc_catalog_entry = yield* t.stored_query.adhoc_catalog_entry({
+				name: 'row',
+				where: { id: { eq: bonus } },
+				limit: 1
 			});
 			return {
 				runs: (yield* runs(t)).map(({ period }) => period),
@@ -113,9 +110,9 @@ describe('deleting a run', () => {
 			const t = yield* TestWorkspace;
 			yield* run(t, '2026-01');
 			const bonus = yield* bonusOffCycle(t, '2026-02');
-			yield* (yield* t.as(t.admin)).act({
-				'payroll_run.delete': (yield* runs(t)).map((target) => ({ target }))
-			});
+			yield* (yield* t.as(t.admin)).delete.payroll_run(
+				(yield* runs(t)).map((target) => ({ target }))
+			);
 			yield* settled(t);
 			assert.deepEqual(yield* left(t, bonus), { runs: [], payslips: [], named: false });
 		}).pipe(Effect.provide(workspace({ seed: base(), now: '2026-03-20T02:00:00.000Z' })))
@@ -128,30 +125,28 @@ describe('deleting a run', () => {
 			const february = yield* pay(t, '2026-02');
 			// not even the administrator extends a closed run by someone it did not pay
 			const admin = yield* t.as(t.admin);
-			const before = (yield* storedQuery(t, { payslip: { limit: 50 } })).payslip.rows;
+			const before = (yield* t.stored_query.payslip({ name: 'row', limit: 50 })).rows;
 			const appended = yield* refusal(
-				admin.act({
-					'payroll_run.update': [
-						{
-							target: yield* current(t, 'payroll_run', february.id),
-							set: {
-								payslips: {
-									create: [
-										{
-											employee_id: idOf('employee_profile', uuid(904)),
-											employment_id: SECOND,
-											net_pay: '1',
-											total_deductions: '0'
-										}
-									]
-								}
+				admin.update.payroll_run([
+					{
+						target: yield* current(t.stored_query.payroll_run, february.id),
+						set: {
+							payslips: {
+								create: [
+									{
+										employee_id: idOf('employee_profile', uuid(904)),
+										employment_id: SECOND,
+										net_pay: '1',
+										total_deductions: '0'
+									}
+								]
 							}
 						}
-					]
-				})
+					}
+				])
 			);
 			assert.equal(appended.code, 'locked');
-			assert.deepEqual((yield* storedQuery(t, { payslip: { limit: 50 } })).payslip.rows, before);
+			assert.deepEqual((yield* t.stored_query.payslip({ name: 'row', limit: 50 })).rows, before);
 			for (const { id } of [january, february])
 				assert.match(
 					String(yield* Effect.flip(drop(t, id))),
@@ -200,20 +195,20 @@ describe('deleting a run', () => {
 describe('closing a run', () => {
 	const close = (t: Kit, ...ids: readonly Id<'payroll_run'>[]) =>
 		Effect.gen(function* () {
-			const targets = yield* Effect.forEach(ids, (id) => current(t, 'payroll_run', id));
-			yield* (yield* t.as(t.admin)).act({
-				'payroll_run.update': targets.map((target) => ({
+			const targets = yield* Effect.forEach(ids, (id) => current(t.stored_query.payroll_run, id));
+			yield* (yield* t.as(t.admin)).update.payroll_run(
+				targets.map((target) => ({
 					target,
 					set: { state: 'CLOSED' as const }
 				}))
-			});
+			);
 		});
 	it.live('one still being worked out cannot be closed', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			yield* (yield* t.as(t.admin)).act({
-				'payroll_run.create': [{ entity_id: ENTITY, period: '2026-01', kind: 'ON_CYCLE' }]
-			});
+			yield* (yield* t.as(t.admin)).create.payroll_run([
+				{ entity_id: ENTITY, period: '2026-01', kind: 'ON_CYCLE' }
+			]);
 			const [only] = yield* runs(t);
 			assert.ok(only !== undefined);
 			assert.equal(only.state, 'PREPARING');
@@ -237,7 +232,7 @@ describe('closing a run', () => {
 			assert.equal(keyOf(yield* Effect.flip(close(t, january.id))), again);
 			// the bonus is in January's pay by its date: the run pays the month less what was paid of it
 			yield* closed(t, january);
-			const { payslip } = yield* storedQuery(t, { payslip: { limit: 10 } });
+			const payslip = yield* t.stored_query.payslip({ name: 'row', limit: 10 });
 			const paid = payslip.rows.flatMap((row) =>
 				lines(row)
 					.filter((line) => line.code === 'BONUS')
@@ -252,16 +247,14 @@ describe('closing a run', () => {
 	it.live('its pay date is the day its schedule pays, whatever the writer types', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			yield* (yield* t.as(t.admin)).act({
-				'payroll_run.create': [
-					{
-						entity_id: ENTITY,
-						period: '2026-01',
-						kind: 'ON_CYCLE',
-						pay_date: PlainDate.make('2026-01-02')
-					}
-				]
-			});
+			yield* (yield* t.as(t.admin)).create.payroll_run([
+				{
+					entity_id: ENTITY,
+					period: '2026-01',
+					kind: 'ON_CYCLE',
+					pay_date: PlainDate.make('2026-01-02')
+				}
+			]);
 			const [only] = yield* runs(t);
 			const schedule = base().pay_group?.[0]?.payment_schedule;
 			assert.ok(isJsonObject(schedule));
@@ -313,32 +306,29 @@ describe('what an off-cycle run may name', () => {
 			.as(t.admin)
 			.pipe(
 				Effect.flatMap((caller) =>
-					caller.act({
-						'payroll_run.create': [
-							{
-								entity_id: ENTITY,
-								period: '2026-02',
-								kind: 'OFF_CYCLE',
-								adhoc
-							}
-						]
-					})
+					caller.create.payroll_run([
+						{
+							entity_id: ENTITY,
+							period: '2026-02',
+							kind: 'OFF_CYCLE',
+							adhoc
+						}
+					])
 				)
 			)
 			.pipe(Effect.andThen(settled(t)));
 	const offCycle = (t: Kit, ids: readonly string[]) =>
 		Effect.forEach(ids, (id) =>
-			current(t, 'adhoc_catalog_entry', idOf('adhoc_catalog_entry', id))
+			current(t.stored_query.adhoc_catalog_entry, idOf('adhoc_catalog_entry', id))
 		).pipe(Effect.flatMap((adhoc) => offCycleOf(t, adhoc)));
 	const paidOn = (t: Kit) =>
-		storedQuery(t, { payslip: { limit: 10 } }).pipe(Effect.map((got) => got.payslip.rows));
+		t.stored_query.payslip({ name: 'row', limit: 10 }).pipe(Effect.map((got) => got.rows));
 
 	it.live('an entry a run names already is not paid twice', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			yield* (yield* t.as(t.admin)).act({ 'adhoc_catalog_entry.create': [adhoc('BONUS', 500)] });
-			const entry = (yield* storedQuery(t, { adhoc_catalog_entry: { limit: 1 } }))
-				.adhoc_catalog_entry.rows[0];
+			yield* (yield* t.as(t.admin)).create.adhoc_catalog_entry([adhoc('BONUS', 500)]);
+			const entry = (yield* t.stored_query.adhoc_catalog_entry({ name: 'row', limit: 1 })).rows[0];
 			assert.ok(entry !== undefined);
 			yield* offCycle(t, [entry.id]);
 			assert.equal(
@@ -355,11 +345,8 @@ describe('what an off-cycle run may name', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 
-			yield* (yield* t.as(t.admin)).act({
-				'adhoc_catalog_entry.create': [adhoc('BONUS', 100)]
-			});
-			const entry = (yield* storedQuery(t, { adhoc_catalog_entry: { limit: 1 } }))
-				.adhoc_catalog_entry.rows[0];
+			yield* (yield* t.as(t.admin)).create.adhoc_catalog_entry([adhoc('BONUS', 100)]);
+			const entry = (yield* t.stored_query.adhoc_catalog_entry({ name: 'row', limit: 1 })).rows[0];
 			assert.ok(entry !== undefined);
 			// refused whole: a run that named the entry without paying it would show it as paid
 			assert.equal(
@@ -367,8 +354,7 @@ describe('what an off-cycle run may name', () => {
 				'errors.payroll_run_on_cycle_only'
 			);
 			assert.equal((yield* paidOn(t)).length, 0);
-			const [held] = (yield* storedQuery(t, { adhoc_catalog_entry: { limit: 1 } }))
-				.adhoc_catalog_entry.rows;
+			const [held] = (yield* t.stored_query.adhoc_catalog_entry({ name: 'row', limit: 1 })).rows;
 			assert.equal(held?.payroll_run_id ?? null, null);
 		}).pipe(
 			Effect.provide(

@@ -83,29 +83,29 @@
 	const idsOf = <C extends 'activities' | 'project_documents'>(model: C) =>
 		sources.flatMap((source) => Option.toArray(Schema.decodeUnknownOption(id_of(model))(source)));
 	// Citations name the cited activities and documents of the job by subject and title.
-	const cited = $derived(
+	const citedActivities = $derived(
 		record === null || sources.length === 0
 			? null
-			: ctx.query({
-					activities: {
-						where: { project_id: { eq: record.id }, id: { in: idsOf('activities') } },
-						fields: ['subject'],
-						limit: sources.length
-					},
-					project_documents: {
-						where: { project_id: { eq: record.id }, id: { in: idsOf('project_documents') } },
-						fields: ['title'],
-						limit: sources.length
-					}
+			: ctx.query.activities({
+					name: 'timeline',
+					where: { project_id: { eq: record.id }, id: { in: idsOf('activities') } },
+					limit: sources.length,
+					omit: ['company', 'project_id']
+				})
+	);
+	const citedDocuments = $derived(
+		record === null || sources.length === 0
+			? null
+			: ctx.query.project_documents({
+					name: 'card',
+					where: { project_id: { eq: record.id }, id: { in: idsOf('project_documents') } },
+					limit: sources.length
 				})
 	);
 	const names = $derived(
 		new Map<string, string>([
-			...(cited?.current?.activities.rows ?? []).map((r): [string, string] => [r.id, r.subject]),
-			...(cited?.current?.project_documents.rows ?? []).map((r): [string, string] => [
-				r.id,
-				r.title
-			])
+			...(citedActivities?.current?.rows ?? []).map((r): [string, string] => [r.id, r.subject]),
+			...(citedDocuments?.current?.rows ?? []).map((r): [string, string] => [r.id, r.title])
 		])
 	);
 	type Cited = { origin?: 'generated' | 'manual' | null; sources?: readonly string[] | null };

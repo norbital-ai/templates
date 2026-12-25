@@ -1,13 +1,14 @@
 import {
 	Instant,
 	sha256_hex,
-	type ActInput,
 	type AutomationCtx,
 	type FileRef,
 	type Id,
 	type IndexSearch,
 	type Point,
-	type Row
+	type QueryRow,
+	type Row,
+	type WriteInput
 } from '@norbital-ai/fuselage';
 import {
 	assetName,
@@ -52,15 +53,15 @@ export const messageOf = (error: unknown): string => {
  * its `$distance`. `limit` stays explicit: the default page times the rerank candidates is too large.
  */
 const nearest = (ctx: Ctx, search: IndexSearch<'photo_evidence'>, limit: number) =>
-	ctx
-		.query({
-			photo_evidence: {
-				search,
-				fields: ['photo', 'sha256', 'flags', 'job_assignment_id'],
-				limit
-			}
+	ctx.query
+		.photo_evidence({
+			// the query a vector search reads must show the vector it measures by
+			name: 'facts',
+			omit: ['perceptual_embedding', 'scene_embedding'],
+			search,
+			limit
 		})
-		.pipe(Effect.map(({ photo_evidence }) => photo_evidence.rows));
+		.pipe(Effect.map((photo_evidence) => photo_evidence.rows));
 /** The `sys_2` model class the review asks (every one is multimodal, P39). */
 const SUSPICION_REVIEW_MODEL = 'default';
 const MAX_INFERENCE_IMAGES = 3;
@@ -510,13 +511,10 @@ export const inspectPendingPhotos = Effect.fnUntraced(function* (ctx: Ctx) {
 		DateTime.formatIso(DateTime.subtract(DateTime.makeUnsafe(ctx.now), INSPECTION_CLAIM_LEASE))
 	);
 	// the photos and the site of each one's work, in one read
-	const { photo_evidence: uninspected } = yield* ctx.query({
-		photo_evidence: {
-			where: { inspection: { in: ['pending', 'claimed'] } },
-			fields: ['revision', 'photo', 'inspection', 'inspection_claimed_at'],
-			limit: INSPECTIONS_PER_RUN,
-			job_assignment_id: { site_id: { fields: ['location'] } }
-		}
+	const uninspected = yield* ctx.query.photo_evidence({
+		name: 'default',
+		where: { inspection: { in: ['pending', 'claimed'] } },
+		limit: INSPECTIONS_PER_RUN
 	});
 	const failures: {
 		photo_id: Id<'photo_evidence'>;
@@ -539,16 +537,16 @@ export const inspectPendingPhotos = Effect.fnUntraced(function* (ctx: Ctx) {
 	const unclaimed = rows.filter((photo) => !photo.live);
 	if (unclaimed.length === 0) return { inspected: 0, failures, settled: [], held: [...held] };
 	// a pending photo moves to `claimed` (stamped); an abandoned claim is taken over
-	const claims = yield* ctx
-		.act({
-			'photo_evidence.update': unclaimed.map((photo) => ({
+	const claims = yield* ctx.update
+		.photo_evidence(
+			unclaimed.map((photo) => ({
 				target: { id: photo.id, revision: photo.revision },
 				set:
 					photo.inspection === 'pending'
 						? { inspection: 'claimed' as const }
 						: { inspection_claimed_at: ctx.now }
 			}))
-		})
+		)
 		.pipe(Effect.catchTag('ActConflict', () => Effect.succeed(null)));
 	if (claims === null) {
 		for (const photo of unclaimed) if (photo.job != null) held.add(photo.job);
@@ -609,7 +607,7 @@ export const inspectPendingPhotos = Effect.fnUntraced(function* (ctx: Ctx) {
 		job_assignment_id: Id<'job_assignments'> | null;
 		embedding: readonly number[];
 	}[] = [];
-	const updates: Extract<ActInput<'photo_evidence.update'>, readonly unknown[]>[number][] = [];
+	const updates: Extract<WriteInput<'photo_evidence.update'>, readonly unknown[]>[number][] = [];
 	let inspected = 0;
 	for (const entry of read) {
 		const { photo } = entry;
@@ -657,7 +655,7 @@ export const inspectPendingPhotos = Effect.fnUntraced(function* (ctx: Ctx) {
 		inspected += 1;
 	}
 	if (updates.length > 0) {
-		yield* ctx.act({ 'photo_evidence.update': updates });
+		yield* ctx.update.photo_evidence(updates);
 	}
 	return { inspected, failures, settled: [...settled], held: [...held] };
 });
@@ -668,14 +666,11 @@ export const inspectPendingPhotos = Effect.fnUntraced(function* (ctx: Ctx) {
  * `ponytail: a photo the model always refuses is asked again each run (bounded by the cap); flag it if that shows up in cost.
  */
 export const backfillScenes = Effect.fnUntraced(function* (ctx: Ctx) {
-	const {
-		photo_evidence: { rows }
-	} = yield* ctx.query({
-		photo_evidence: {
-			where: { inspection: { eq: 'inspected' }, scene_embedding: { is_null: true } },
-			fields: ['revision', 'photo'],
-			limit: SCENE_BACKFILL_PER_RUN
-		}
+	const { rows } = yield* ctx.query.photo_evidence({
+		name: 'facts',
+		where: { inspection: { eq: 'inspected' }, scene_embedding: { is_null: true } },
+		omit: ['perceptual_embedding'],
+		limit: SCENE_BACKFILL_PER_RUN
 	});
 	let filled = 0;
 	const failures: { photo_id: Id<'photo_evidence'>; reason: string }[] = [];
@@ -712,7 +707,7 @@ export const backfillScenes = Effect.fnUntraced(function* (ctx: Ctx) {
 			filled += 1;
 		}
 		if (updates.length > 0) {
-			yield* ctx.act({ 'photo_evidence.update': updates });
+			yield* ctx.update.photo_evidence(updates);
 		}
 	});
 	// SCENE_BATCHES_AT_ONCE native batch requests in flight: each is seconds of provider time, not of this run's
@@ -723,19 +718,7 @@ export const backfillScenes = Effect.fnUntraced(function* (ctx: Ctx) {
 	);
 	return { filled, failures };
 });
-/** What a review reads of each unchecked assignment. */
-export const UNCHECKED_FIELDS = [
-	'revision',
-	'site_id',
-	'title',
-	'nature',
-	'scheduled_for',
-	'description',
-	'status',
-	'summary',
-	'location'
-] as const;
-type Unchecked = Pick<Row<'job_assignments'>, 'id' | (typeof UNCHECKED_FIELDS)[number]>;
+type Unchecked = QueryRow<'job_assignments', 'unchecked', 'suspicion_checked_at'>;
 /**
  * The assignments of a batch with evidence to judge, a photo or a message, in one read; a bare work order stays
  * unchecked without a model call until its first evidence arrives.
@@ -743,18 +726,23 @@ type Unchecked = Pick<Row<'job_assignments'>, 'id' | (typeof UNCHECKED_FIELDS)[n
 export const withEvidence = Effect.fnUntraced(function* (ctx: Ctx, rows: readonly Unchecked[]) {
 	if (rows.length === 0) return [];
 	const ids = rows.map((row) => row.id);
-	const { photo_evidence: photos, communication_logs: messages } = yield* ctx.query({
-		photo_evidence: {
-			where: { job_assignment_id: { in: ids } },
-			aggregate: { by: 'job_assignment_id', count: true },
-			limit: ids.length
+	const { photo_evidence: photos, communication_logs: messages } = yield* Effect.all(
+		{
+			photo_evidence: ctx.query.photo_evidence({
+				name: 'default',
+				where: { job_assignment_id: { in: ids } },
+				aggregate: { by: 'job_assignment_id', count: true },
+				limit: ids.length
+			}),
+			communication_logs: ctx.query.communication_logs({
+				name: 'default',
+				where: { job_assignment_id: { in: ids } },
+				aggregate: { by: 'job_assignment_id', count: true },
+				limit: ids.length
+			})
 		},
-		communication_logs: {
-			where: { job_assignment_id: { in: ids } },
-			aggregate: { by: 'job_assignment_id', count: true },
-			limit: ids.length
-		}
-	});
+		{ concurrency: 'unbounded' }
+	);
 	const evidenced = new Set<string | null>([
 		...photos.rows.map((bucket) => bucket.key.job_assignment_id),
 		...messages.rows.map((bucket) => bucket.key.job_assignment_id)
@@ -785,29 +773,25 @@ const loadFacts = Effect.fnUntraced(function* (ctx: Ctx, assignment: ReviewFacts
 		sites,
 		communication_logs: messages,
 		photo_evidence: photos
-	} = yield* ctx.query({
-		sites: {
-			where: { id: { eq: assignment.site_id } },
-			fields: ['name', 'location', 'house_type'],
-			limit: 1
+	} = yield* Effect.all(
+		{
+			sites: ctx.query.sites({
+				name: 'dwelling',
+				where: { id: { eq: assignment.site_id } },
+				limit: 1
+			}),
+			communication_logs: ctx.query.communication_logs({
+				name: 'row',
+				where: { job_assignment_id: { eq: job } }
+			}),
+			photo_evidence: ctx.query.photo_evidence({
+				name: 'facts',
+				where: { job_assignment_id: { eq: job } },
+				omit: ['perceptual_embedding']
+			})
 		},
-		communication_logs: {
-			where: { job_assignment_id: { eq: job } },
-			fields: ['source_message_id', 'sender', 'sent_at', 'message']
-		},
-		photo_evidence: {
-			where: { job_assignment_id: { eq: job } },
-			fields: [
-				'photo',
-				'sha256',
-				'inspection',
-				'flags',
-				'matched_evidence_ids',
-				'created_at',
-				'scene_embedding'
-			]
-		}
-	});
+		{ concurrency: 'unbounded' }
+	);
 	const site = sites.rows[0] ?? null;
 	const settled = photos.rows.flatMap((photo) =>
 		photo.inspection === 'inspected' || photo.inspection === 'failed'
@@ -996,22 +980,20 @@ export const reviewAssignment = Effect.fnUntraced(function* (
 	const job = assignment.id;
 	// a retried run with the same basis finds its review by the unique key instead of writing a second
 	const written = yield* Effect.result(
-		ctx.act(
-			{
-				'suspicion_reviews.create': [
-					{
-						job_assignment_id: job,
-						basis_hash: basisHash,
-						basis,
-						suspicious: verdict.suspicious,
-						reason: verdict.reason,
-						evidence_id: verdict.evidence_id,
-						model: SUSPICION_REVIEW_MODEL,
-						reviewed_at: ctx.now,
-						source_key: reviewSourceKey(assignment.id, basisHash)
-					}
-				]
-			},
+		ctx.create.suspicion_reviews(
+			[
+				{
+					job_assignment_id: job,
+					basis_hash: basisHash,
+					basis,
+					suspicious: verdict.suspicious,
+					reason: verdict.reason,
+					evidence_id: verdict.evidence_id,
+					model: SUSPICION_REVIEW_MODEL,
+					reviewed_at: ctx.now,
+					source_key: reviewSourceKey(assignment.id, basisHash)
+				}
+			],
 			{ key: `${run}:review:${assignment.id}` }
 		)
 	);
@@ -1022,15 +1004,11 @@ export const reviewAssignment = Effect.fnUntraced(function* (
 		return yield* Effect.fail(written.failure);
 	const created = Result.isSuccess(written) && written.success.kind === 'committed';
 	const {
-		suspicion_reviews: {
-			rows: [review]
-		}
-	} = yield* ctx.query({
-		suspicion_reviews: {
-			where: { job_assignment_id: { eq: job }, basis_hash: { eq: basisHash } },
-			fields: ['basis', 'suspicious', 'reason', 'evidence_id'],
-			limit: 1
-		}
+		rows: [review]
+	} = yield* ctx.query.suspicion_reviews({
+		name: 'row',
+		where: { job_assignment_id: { eq: job }, basis_hash: { eq: basisHash } },
+		limit: 1
 	});
 	if (review === undefined) {
 		return yield* new ReviewPersistenceFailed({
@@ -1040,16 +1018,14 @@ export const reviewAssignment = Effect.fnUntraced(function* (
 	let status: ReviewStatus = created ? 'clear' : 'clear_existing';
 	if (review.suspicious) {
 		// inference is external I/O: re-read the durable findings so a retry never writes a second log
-		// a model is one root per request: the log this review wrote, or any open one, in one read
-		const { suspicious_activity_logs: standing } = yield* ctx.query({
-			suspicious_activity_logs: {
-				where: {
-					or: [
-						{ review_id: { eq: review.id } },
-						{ job_assignment_id: { eq: job }, resolved_at: { is_null: true } }
-					]
-				},
-				fields: ['review_id']
+		// the log this review wrote, or any open one, in one read
+		const standing = yield* ctx.query.suspicious_activity_logs({
+			name: 'row',
+			where: {
+				or: [
+					{ review_id: { eq: review.id } },
+					{ job_assignment_id: { eq: job }, resolved_at: { is_null: true } }
+				]
 			}
 		});
 		if (standing.rows.some((log) => log.review_id === review.id)) status = 'suspicious_log_exists';
@@ -1057,11 +1033,11 @@ export const reviewAssignment = Effect.fnUntraced(function* (
 		else status = 'suspicious';
 	}
 	// the log and the checked mark commit together
-	yield* ctx.act(
-		{
+	yield* ctx.transaction(
+		[
 			...(status === 'suspicious'
-				? {
-						'suspicious_activity_logs.create': [
+				? [
+						ctx.create.suspicious_activity_logs([
 							{
 								job_assignment_id: job,
 								origin: 'automation' as const,
@@ -1070,13 +1046,13 @@ export const reviewAssignment = Effect.fnUntraced(function* (
 								evidence_id: review.evidence_id,
 								reason: review.reason
 							}
-						]
-					}
-				: {}),
-			'job_assignments.update': [
+						])
+					]
+				: []),
+			ctx.update.job_assignments([
 				{ target: { id: job, revision }, set: { suspicion_checked_at: ctx.now } }
-			]
-		},
+			])
+		],
 		{ key: `${run}:judged:${job}` }
 	);
 	return status;

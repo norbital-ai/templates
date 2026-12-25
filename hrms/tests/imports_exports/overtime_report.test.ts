@@ -2,12 +2,10 @@
 // payslips and prices nothing, and reads the days as payroll does.
 import assert from 'node:assert/strict';
 import { describe, it } from '@effect/vitest';
-import { TestWorkspace, type Caller, type Kit } from '@norbital-ai/fuselage-cli/test';
-import type { ReadRequest, ReadRequestBase } from '@norbital-ai/fuselage';
+import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import ExcelJSBrowser from 'exceljs/dist/exceljs.bare.min.js';
 import type { Worksheet } from 'exceljs';
-import type { Reader } from '../../src/lib/reads.ts';
 import { overtimeReportForRuns } from '../../src/data/model/payroll_run/service/exports/overtime_report_download.ts';
 import {
 	overtimeWorkbookOf,
@@ -22,7 +20,6 @@ import {
 	lawWith,
 	pack,
 	packTerms,
-	query,
 	uuid,
 	workspace
 } from '../kit.ts';
@@ -270,11 +267,6 @@ describe('overtime workbook layout', () => {
 	});
 });
 
-const callerReader =
-	(t: Kit, caller: Caller): Reader =>
-	<const R extends ReadRequestBase>(request: ReadRequest<R>) =>
-		query(t, caller, request).pipe(Effect.catchTag('SchemaError', (error) => Effect.die(error)));
-
 // A pay group whose attendance closes on the 20th: October's run pays 21 September to 20 October.
 const NIGHT = uuid(902);
 const base = pack(
@@ -394,7 +386,7 @@ it.live(
 	() =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
-			const read = callerReader(t, yield* t.as(t.member(['hr_controller'])));
+			const read = (yield* t.as(t.member(['hr_controller']))).query;
 			const october = yield* pay(t, '2026-10', PAY_GROUP);
 			const paid = overtimeOf((yield* slip(t, '2026-10')).breakdown);
 			assert.ok(new Set(paid.map((one) => one.code)).size > 1, 'October pays several items');
@@ -485,7 +477,7 @@ it.live('someone moved to another pay group is shown with the days their payslip
 	};
 	return Effect.gen(function* () {
 		const t = yield* TestWorkspace;
-		const read = callerReader(t, yield* t.as(t.member(['hr_controller'])));
+		const read = (yield* t.as(t.member(['hr_controller']))).query;
 		yield* pay(t, '2026-10', PAY_GROUP);
 		const november = yield* run(t, '2026-11', NEXT);
 		const [sheet] = yield* overtimeReportForRuns(read, [november.id]);

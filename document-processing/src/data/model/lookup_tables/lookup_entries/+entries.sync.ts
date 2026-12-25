@@ -49,13 +49,12 @@ export default sync('lookup_entries', 'entries', {
 		return { rows, findings };
 	},
 	write: function* ({ context, emit }, ctx) {
-		yield* ctx.query(
+		yield* ctx.query.lookup_entries(
 			{
-				lookup_entries: {
-					where: { table_id: { eq: context.table_id } },
-					fields: ['code', 'label', 'attributes'],
-					limit: 1000
-				}
+				name: 'default',
+				where: { table_id: { eq: context.table_id } },
+				limit: 1000,
+				omit: ['table_id']
 			},
 			function* (batch) {
 				yield* emit(

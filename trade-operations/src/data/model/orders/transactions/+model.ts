@@ -33,8 +33,13 @@ export default model('transactions', {
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } },
 		order: { kind: 'ref', to: 'orders', inverse: 'transactions' }
 	},
-	outputs: {
+	queries: {
 		default: { fields: 'all', order: { fields: 'all', ledger: { fields: ['name'] } } },
+		row: { fields: 'all' },
+		// the invoices commission is counted on
+		commission: {
+			fields: ['order', 'kind', 'status', 'erp_id', 'reference', 'currency', 'employee', 'due_on']
+		},
 		logistics: { fields: logisticsDocument, order: { fields: logisticsOrder } }
 	},
 	constraints: { natural_key: { unique: ['source', 'erp_id'], import_key: true } },

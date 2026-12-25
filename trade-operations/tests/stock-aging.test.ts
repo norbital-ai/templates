@@ -4,7 +4,6 @@ import { expect, it, layer } from '@effect/vitest';
 import { Effect } from 'effect';
 import { readLotDates } from '../src/integration/kingdee/lot-dates.js';
 import {
-	logisticsStockAgingRead,
 	lotPricesRead,
 	stockAgeOf,
 	stockAgeTotals,
@@ -77,9 +76,9 @@ layer(shared(), { excludeTestServices: true })('inventory aging on a workspace',
 					}
 				]);
 				const finance = yield* t.as(t.member(['finance']));
-				const { stock_snapshots } = yield* finance.query(stockAgingRead);
-				const { source_lot_costs } = yield* finance.query(lotPricesRead);
-				const rows = stockAging(stock_snapshots.rows, source_lot_costs.rows, TODAY, 'en');
+				const lots = yield* finance.query.stock_snapshots(stockAgingRead);
+				const prices = yield* finance.query.source_lot_costs(lotPricesRead);
+				const rows = stockAging(lots.rows, prices.rows, TODAY, 'en');
 				// age counts from the first receipt, not from the move two days ago
 				expect(rows).toMatchObject([
 					{
@@ -134,12 +133,12 @@ layer(shared(), { excludeTestServices: true })('inventory aging on a workspace',
 
 				const sales = yield* t.as(t.member(['sales']));
 				const logistics = yield* t.as(t.member(['logistics']));
-				expect((yield* sales.query(stockAgingRead)).stock_snapshots.rows).toHaveLength(3);
-				expect((yield* logistics.query(logisticsStockAgingRead)).stock_snapshots.rows).toHaveLength(
-					3
-				);
-				for (const member of [sales, logistics])
-					expect((yield* Effect.exit(member.query(lotPricesRead)))._tag).toBe('Failure');
+				for (const member of [sales, logistics]) {
+					expect((yield* member.query.stock_snapshots(stockAgingRead)).rows).toHaveLength(3);
+					expect((yield* Effect.exit(member.query.source_lot_costs(lotPricesRead)))._tag).toBe(
+						'Failure'
+					);
+				}
 			})
 	);
 });

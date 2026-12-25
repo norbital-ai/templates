@@ -88,18 +88,17 @@ export default automation({
 			);
 			// connections alone changed: only the workspace's Google Routes connection moves a drive time
 			if (connections.length === changes.length) {
-				const { rows } = (yield* ctx.query({
-					sys_integration: {
-						where: {
-							id: { in: connections },
-							integration: { eq: 'google_routes' },
-							active: { eq: true },
-							owner: { is_null: true }
-						},
-						fields: ['id'],
-						limit: 1
-					}
-				})).sys_integration;
+				const { rows } = yield* ctx.query.sys_integration({
+					name: 'default',
+					where: {
+						id: { in: connections },
+						integration: { eq: 'google_routes' },
+						active: { eq: true },
+						owner: { is_null: true }
+					},
+					limit: 1,
+					omit: ['name', 'configuration', 'import_start', 'listen', 'classifier', 'status']
+				});
 				if (rows.length === 0) return;
 			}
 		}
@@ -137,16 +136,13 @@ export default automation({
 		);
 		for (const row of learned) drive.set(row.leg, row.minutes);
 		if (learned.length > 0)
-			yield* ctx
-				.act(
-					{ 'drive_times.create': learned },
-					{
-						key: `drives:${learned
-							.map((row) => row.leg)
-							.sort()
-							.join('|')}`
-					}
-				)
+			yield* ctx.create
+				.drive_times(learned, {
+					key: `drives:${learned
+						.map((row) => row.leg)
+						.sort()
+						.join('|')}`
+				})
 				.pipe(
 					// Concurrent runs may cache one of the same directed legs; log conflicts/refusals rather than hiding them.
 					Effect.catchTags({
@@ -176,13 +172,13 @@ export default automation({
 		}
 		let retryConflict = false;
 		if (late.size > 0) {
-			const { rows } = (yield* ctx.query(
+			const { rows } = yield* ctx.query.appointments(
 				appointmentsToMove({
 					id: { in: [...late] },
 					status: { eq: 'scheduled' },
 					shift_check: HELD_SHIFT
 				})
-			)).appointments;
+			);
 			yield* reassign(ctx, rows).pipe(
 				Effect.catchTag('ActConflict', (error) =>
 					Effect.logWarning(error).pipe(
@@ -216,13 +212,12 @@ export default automation({
 			provider: { is_null: false },
 			shift_check: HELD_SHIFT
 		} as const;
-		yield* ctx.query(
+		yield* ctx.query.appointments(
 			{
-				appointments: {
-					where: { ...held, slot: { starts_within: { start: until, end: edge } } },
-					fields: ['slot'],
-					limit: 1000
-				}
+				name: 'dispatch',
+				where: { ...held, slot: { starts_within: { start: until, end: edge } } },
+				limit: 1000,
+				omit: ['booking']
 			},
 			function* (rows) {
 				for (const { slot } of rows) {
@@ -231,13 +226,11 @@ export default automation({
 				}
 			}
 		);
-		const { rows: beyond } = (yield* ctx.query({
-			appointments: {
-				where: { ...held, slot: { starts_within: { start: edge, end: null } } },
-				fields: ['id'],
-				limit: 1
-			}
-		})).appointments;
+		const { rows: beyond } = yield* ctx.query.appointments({
+			name: 'row',
+			where: { ...held, slot: { starts_within: { start: edge, end: null } } },
+			limit: 1
+		});
 		if (beyond.length > 0) next = Math.min(next, epochMs(edge) - lead + 1);
 		if (Number.isFinite(next))
 			yield* ctx.schedule(

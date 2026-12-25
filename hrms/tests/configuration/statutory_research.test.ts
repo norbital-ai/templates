@@ -29,10 +29,9 @@ import {
 	uuid,
 	refusal,
 	ruleFixture,
-	storedQuery,
-	storedReader,
 	workspace,
-	dueFailing
+	dueFailing,
+	storedReader
 } from '../kit.ts';
 
 const NOW = '2026-11-05T02:00:00.000Z';
@@ -167,11 +166,18 @@ const rate = (over: object = {}) => ({
 	...over
 });
 const ledger = Effect.fnUntraced(function* (t: Kit) {
-	const got = yield* storedQuery(t, {
-		statutory_finding: { limit: 1000 },
-		jurisdiction_change: { where: { finding_id: { is_null: false } }, limit: 1000 },
-		statutory_source: { limit: 1000 }
-	});
+	const got = yield* Effect.all(
+		{
+			statutory_finding: t.stored_query.statutory_finding({ name: 'row', limit: 1000 }),
+			jurisdiction_change: t.stored_query.jurisdiction_change({
+				name: 'row',
+				where: { finding_id: { is_null: false } },
+				limit: 1000
+			}),
+			statutory_source: t.stored_query.statutory_source({ name: 'default', limit: 1000 })
+		},
+		{ concurrency: 'unbounded' }
+	);
 	return {
 		findings: got.statutory_finding.rows,
 		changes: got.jurisdiction_change.rows.toSorted((left, right) =>
@@ -369,13 +375,15 @@ const research = (t: Kit, input: { code: string } = { code: 'ZZ' }) =>
 /** A finding a person decides, at its stored revision. */
 const decide = (t: Kit, id: Id<'statutory_finding'>, status: 'CONFIRMED' | 'REJECTED') =>
 	Effect.gen(function* () {
-		const { statutory_finding } = yield* storedQuery(t, {
-			statutory_finding: { where: { id: { eq: id } }, limit: 1 }
+		const statutory_finding = yield* t.stored_query.statutory_finding({
+			name: 'row',
+			where: { id: { eq: id } },
+			limit: 1
 		});
 		const admin = yield* t.as(t.admin);
-		yield* admin.act({
-			'statutory_finding.update': [{ target: first(statutory_finding.rows), set: { status } }]
-		});
+		yield* admin.update.statutory_finding([
+			{ target: first(statutory_finding.rows), set: { status } }
+		]);
 		yield* t.run_due();
 	});
 const confirm = (t: Kit, id: Id<'statutory_finding'>) => decide(t, id, 'CONFIRMED');
@@ -765,17 +773,13 @@ describe('statutory research', () => {
 						// what still lacks something is not confirmed
 						const hr = yield* t.as(t.admin);
 						const missing_again = first((yield* ledger(t)).findings);
-						yield* hr.act({
-							'statutory_finding.update': [
-								{ target: missing_again, set: { missing: 'The gazetted text.' } }
-							]
-						});
+						yield* hr.update.statutory_finding([
+							{ target: missing_again, set: { missing: 'The gazetted text.' } }
+						]);
 						assert.equal((yield* refusal(confirm(t, id))).key, 'errors.statutory_finding_missing');
-						yield* hr.act({
-							'statutory_finding.update': [
-								{ target: first((yield* ledger(t)).findings), set: { missing: null } }
-							]
-						});
+						yield* hr.update.statutory_finding([
+							{ target: first((yield* ledger(t)).findings), set: { missing: null } }
+						]);
 						yield* confirm(t, id);
 						assert.equal(yield* rateOn(t, '2027-03-01'), 0.12);
 					}),
@@ -821,16 +825,14 @@ describe('statutory research', () => {
 					};
 					for (const policy of ['entity_hr_controller', 'manager'])
 						yield* refusal(
-							(yield* t.as(t.member(['employee', policy]))).act({
-								'statutory_finding.create': [written]
-							})
+							(yield* t.as(t.member(['employee', policy]))).create.statutory_finding([written])
 						);
-					yield* hr.act({ 'statutory_finding.create': [written] });
+					yield* hr.create.statutory_finding([written]);
 					const held = () => ledger(t).pipe(Effect.map(({ findings }) => first(findings)));
 					const update = (set: object) =>
 						held().pipe(
 							Effect.flatMap((target) =>
-								hr.act({ 'statutory_finding.update': [{ target, set: jsonObject(set) }] })
+								hr.update.statutory_finding([{ target, set: jsonObject(set) }])
 							)
 						);
 					const row = yield* held();
@@ -924,9 +926,9 @@ describe('statutory research', () => {
 				Effect.gen(function* () {
 					yield* research(t);
 					const found = first((yield* ledger(t)).findings);
-					yield* (yield* t.as(t.admin)).act({
-						'statutory_finding.update': [{ target: found, set: { status: 'REJECTED' } }]
-					});
+					yield* (yield* t.as(t.admin)).update.statutory_finding([
+						{ target: found, set: { status: 'REJECTED' } }
+					]);
 					yield* research(t);
 					const { findings, changes } = yield* ledger(t);
 					assert.equal(findings.length, 1);
@@ -1007,11 +1009,9 @@ describe('statutory research', () => {
 					assert.deepEqual(changes, []);
 					const unofficial = yield* refusal(confirm(t, first(findings).id));
 					assert.equal(unofficial.key, 'errors.statutory_finding_official_source');
-					yield* (yield* t.as(t.admin)).act({
-						'statutory_finding.update': [
-							{ target: first(findings), set: { source_urls: [OFFICIAL] } }
-						]
-					});
+					yield* (yield* t.as(t.admin)).update.statutory_finding([
+						{ target: first(findings), set: { source_urls: [OFFICIAL] } }
+					]);
 					const undrafted = yield* refusal(confirm(t, first(findings).id));
 					assert.equal(undrafted.key, 'errors.statutory_finding_changes_drafted');
 				})
@@ -1043,9 +1043,9 @@ describe('statutory research', () => {
 						const before = yield* ledger(t);
 						const moved = first(before.sources.filter((row) => row.origin === 'AGENT'));
 						assert.equal(moved.status, 'PROPOSED');
-						yield* (yield* t.as(t.admin)).act({
-							'statutory_source.update': [{ target: moved, set: { status: 'ACTIVE' } }]
-						});
+						yield* (yield* t.as(t.admin)).update.statutory_source([
+							{ target: moved, set: { status: 'ACTIVE' } }
+						]);
 						yield* research(t);
 						const after = yield* ledger(t);
 						assert.equal(

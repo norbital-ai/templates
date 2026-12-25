@@ -734,8 +734,8 @@ There is no app of its own. Three places show the projection, each for one quest
 The Warehouse's **Stock** tab shows what there is now, not what is to come: stock, reserved, due today and Available,
 with its picker for one region.
 
-Nobody gets a new right. A reader sees whole only the orders they may open, through the `schedule` output; everyone
-else's lines count through the `flow` output, in sums alone (section 10). The answers and the Delivery plan are for a
+Nobody gets a new right. A reader sees whole only the orders they may open, through the `schedule` query; everyone
+else's lines count through the `flow` query, in sums alone (section 10). The answers and the Delivery plan are for a
 product over all regions, as the projection is. Stock, Reserved and Available are shown region by region: on the Stock tab, one region
 at a time, and at the top of a product, all of them.
 
@@ -861,9 +861,9 @@ of it opens. A salesperson opens their own; a manager, their team's and every te
 
 How it is kept so (`othersRead` in `src/lib/stock-availability.ts`, `pastOthersRead` in `src/lib/past-orders.ts`):
 
-- The `schedule` output, which the pages read lines through, holds only the orders the reader may open: the policy
+- The `schedule` query, which the pages read lines through, holds only the orders the reader may open: the policy
   that grants it scopes it as it scopes the orders.
-- Every other line is read through the `flow` output, which holds only the product, the unit, the quantities, the
+- Every other line is read through the `flow` query, which holds only the product, the unit, the quantities, the
   direction, the warehouse, the dates and how a line stands; and only in sums (`aggregate`), bucketed by those and by
   when the line was placed, which is what decides who is short first on a shared day. So no order id, number, owner,
   customer or price reaches the reader.
@@ -955,7 +955,7 @@ history. That is why the job takes every product each time, and nobody has to sa
 | States, moves and reservation checks | `src/lib/delivery-state.ts`, `src/lib/reservation.ts`, `order_lines` `+model.ts`             |
 | What is at risk, and who is told     | `src/lib/delivery-risks.ts`, `src/lib/warnings.ts`, `src/automation/+warnings.automation.ts` |
 | Ask                                  | `src/automation/+ask_for_goods.automation.ts`                                                |
-| Other people's orders, in sums       | `order_lines` `flow` output, `src/lib/stock-availability.ts`, `src/lib/past-orders.ts`       |
+| Other people's orders, in sums       | `order_lines` `flow` query, `src/lib/stock-availability.ts`, `src/lib/past-orders.ts`        |
 | Past days, and documents dated ahead | `src/integration/kingdee/stock-days.ts`, `stock_balance_history` `+days.sync.ts`             |
 | Screens                              | `src/app/operations/trade/delivery-plan.svelte`, `src/app/operations/warehouse/`             |
 | Proofs                               | [`0008-proof.lean`](0008-proof.lean)                                                         |

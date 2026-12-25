@@ -16,7 +16,7 @@ How the code carries out each mechanism, step by step, for an engineer changing 
 | 9   | Bilingual document publishing and on-demand PDF pipeline | `src/data/model/commercial_settings/document_templates/`, `src/lib/order-document/`             |
 | 10  | Commission: rule by date, CEL evaluation, 30-day rule    | `src/lib/commission-expressions.ts`, `src/lib/monthly-commission.ts`                            |
 | 11  | Financial analysis, as-at balances and trade lines       | `src/lib/reports/`, `src/integration/kingdee/accounts.ts`, `trade-lines.ts`, `monthly.ts`       |
-| 12  | Access control, output masking and separation of duties  | `src/lib/order-review.ts`, `src/access_control/policy/+*.policy.ts`                             |
+| 12  | Access control, field masking and separation of duties   | `src/lib/order-review.ts`, `src/access_control/policy/+*.policy.ts`                             |
 
 ---
 
@@ -872,14 +872,14 @@ Kingdee exchange rate so a sale's margin is computed accurately.
 
 ---
 
-## 12. Access control, output masking and separation of duties
+## 12. Access control, field masking and separation of duties
 
 The teams, their policies and what each may do are in [the architecture](0001-architecture.md#6-access-control). Source names
 policies, never teams, and an approval step goes to the teams holding its policy. Two rules hold it together:
 
 - **`review`** (`src/lib/order-review.ts`) holds a write by Sales or Procurement for the `manager` policy. Linking an approved
   order and releasing reserved goods are direct.
-- **Named outputs** hide fields: `logistics` removes prices, totals, floors, costs, margins and credit amounts; `commercial`
+- **Named queries** hide fields: `logistics` removes prices, totals, floors, costs, margins and credit amounts; `commercial`
   removes the booked cost of a sales line.
 
 The policies of background work:

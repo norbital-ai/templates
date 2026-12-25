@@ -111,12 +111,13 @@ export default model('roster_entry', {
 		}
 	},
 	constraints: { one_day: { unique: ['employment_id', 'work_date'], import_key: true } },
-	outputs: {
+	queries: {
 		default: {
 			fields: 'all',
 			employment_id: { fields: 'all', employee_id: { fields: ['name'] } },
 			shift_definition_id: { fields: 'all' }
 		},
+		row: { fields: 'all' },
 		kiosk: {
 			fields: [
 				'employment_id',
@@ -141,6 +142,49 @@ export default model('roster_entry', {
 				employee_id: { fields: ['name'] }
 			},
 			shift_definition_id: { fields: ['code', 'name', 'entity_id', 'effective_range', 'variant'] }
+		},
+		payroll: {
+			fields: [
+				'work_date',
+				'shift_definition_id',
+				'actual_worked_intervals',
+				'planned_overtime_intervals',
+				'overtime_as_time_off'
+			],
+			employment_id: { fields: ['employee_id'] }
+		},
+		// what a law's rules read, found by the stint's person or company
+		facts: { fields: 'all', employment_id: { fields: ['employee_id', 'entity_id'] } },
+		// the plan sheet as HR writes it out, with the day's signed consent
+		plan: {
+			fields: ['work_date', 'planned_overtime_intervals', 'overtime_as_time_off', 'consent'],
+			employment_id: { fields: ['entity_id', 'employee_number'] },
+			shift_definition_id: { fields: ['code'] }
+		},
+		// a day of the month board, or of the sheet uploaded over it, as a team leader reads it
+		day: {
+			fields: [
+				'employment_id',
+				'work_date',
+				'shift_definition_id',
+				'planned_overtime_intervals',
+				'overtime_as_time_off',
+				'actual_worked_intervals'
+			],
+			employment_id: { fields: ['entity_id'] }
+		},
+		// the same day as HR reads it, with its findings
+		board: {
+			fields: [
+				'employment_id',
+				'work_date',
+				'shift_definition_id',
+				'planned_overtime_intervals',
+				'overtime_as_time_off',
+				'actual_worked_intervals',
+				'findings'
+			],
+			employment_id: { fields: ['entity_id'] }
 		}
 	},
 	create: {

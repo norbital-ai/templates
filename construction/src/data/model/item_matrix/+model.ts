@@ -111,7 +111,41 @@ export default model('item_matrix', {
 		by_category_active: { on: ['category', 'active'] },
 		find: { text: ['code', 'name', 'notes'] }
 	},
-	outputs: { default: 'all' },
+	queries: {
+		default: 'all',
+		/** What a BIM analysis matches and prices assets by, without the rest of an item's carbon record. */
+		analysis: {
+			fields: {
+				exclude: [
+					'carbon_stage',
+					'epd_reference',
+					'recycled_content_pct',
+					'rate_basis',
+					'updated_at',
+					'updated_by'
+				]
+			}
+		},
+		/** Whether an item is in use, as a remembered asset asks. */
+		codes: { fields: ['code', 'active'] },
+		/** What an item is priced at, copied onto the lines and costs that name it. */
+		price_list: {
+			fields: ['code', 'name', 'category', 'unit', 'currency', 'unit_rate', 'active']
+		},
+		/** An item's embodied carbon, as the sustainability figures and report count it. */
+		carbon: {
+			fields: [
+				'code',
+				'name',
+				'discipline',
+				'unit',
+				'carbon_factor',
+				'carbon_stage',
+				'epd_reference',
+				'recycled_content_pct'
+			]
+		}
+	},
 	create: { fields: 'all' },
 	update: { fields: 'all' },
 	delete: {}

@@ -19,8 +19,9 @@ export default model('communication_logs', {
 		sent_at: { on: ['sent_at'] },
 		search: { text: ['message', 'sender'] }
 	},
-	outputs: {
+	queries: {
 		default: { fields: 'all', job_assignment_id: { fields: ['title'] } },
+		row: { fields: 'all' },
 		/** A contractor's view of their job's messages, without the source provenance. */
 		contractor: { fields: { exclude: ['source_message_id'] } }
 	},

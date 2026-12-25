@@ -12,18 +12,16 @@ export default automation({
 	run: function* ({ emails }, ctx) {
 		// Google keeps an address as it was typed: the contact's own spelling and its lower case
 		const addresses = [...new Set(emails.flatMap((email) => [email, email.toLowerCase()]))];
-		yield* ctx.query(
+		yield* ctx.query.calendar_entries(
 			{
-				calendar_entries: {
-					where: {
-						or: addresses.flatMap((email) => [
-							{ source_event: { contains: { attendees: [{ email }] } } },
-							{ source_event: { contains: { organizer: { email } } } }
-						])
-					},
-					fields: ['id'],
-					limit: 50
-				}
+				name: 'default',
+				where: {
+					or: addresses.flatMap((email) => [
+						{ source_event: { contains: { attendees: [{ email }] } } },
+						{ source_event: { contains: { organizer: { email } } } }
+					])
+				},
+				limit: 50
 			},
 			function* (rows) {
 				if (rows.length > 0)

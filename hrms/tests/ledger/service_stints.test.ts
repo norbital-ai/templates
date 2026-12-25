@@ -18,7 +18,6 @@ import {
 	lawAt,
 	pack,
 	ruleFixture,
-	storedQuery,
 	syncAll,
 	uuid,
 	workspace
@@ -213,15 +212,15 @@ describe('service runs from the current stint, or every stint', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* syncAll(t);
-			const { contract_terms } = yield* storedQuery(t, {
-				contract_terms: { where: { employment_id: { eq: idOf('employment', uuid(6)) } }, limit: 1 }
+			const contract_terms = yield* t.stored_query.contract_terms({
+				name: 'row',
+				where: { employment_id: { eq: idOf('employment', uuid(6)) } },
+				limit: 1
 			});
 			const [terms] = contract_terms.rows;
 			assert.ok(terms !== undefined);
 			const hr = yield* t.as(t.member(['hr_controller']));
-			yield* hr.act({
-				'contract_terms.update': [{ target: terms, set: { cumulative_service: false } }]
-			});
+			yield* hr.update.contract_terms([{ target: terms, set: { cumulative_service: false } }]);
 			yield* t.run_due();
 			const leave = (yield* accountsIn(t)).leave?.['ANNUAL_LEAVE'];
 			assert.equal(leave?.['MY.S.2026-07-04']?.entitled, REHIRE);

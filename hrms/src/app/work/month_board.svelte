@@ -36,7 +36,7 @@
 		type Person
 	} from '../../lib/ui/roster/month_board.js';
 
-	type BoardEntry = NonNullable<typeof monthData.current>['roster_entry']['rows'][number];
+	type BoardEntry = (typeof boardEntries)[number];
 	type BoardPerson = Person & {
 		readonly number: string;
 		readonly name: string;
@@ -61,7 +61,7 @@
 		from: string;
 		to: string;
 		today: string;
-		/** Work's own-company schedule mode (non-HR team leaders & supervisors): uses named schedule outputs and hides payroll exports. */
+		/** Work's own-company schedule mode (non-HR team leaders & supervisors): uses named schedule queries and hides payroll exports. */
 		scheduleMode?: boolean;
 	} = $props();
 
@@ -69,15 +69,6 @@
 	const PERSON_REM = 10;
 	const DAY_REM = 4.5;
 	const ROW_REM = 3.75; // h-14 (3.5rem) + p-0.5 (0.25rem) + 1px bottom border
-	const ROSTER_FIELDS = [
-		'employment_id',
-		'work_date',
-		'shift_definition_id',
-		'planned_overtime_intervals',
-		'overtime_as_time_off',
-		'actual_worked_intervals'
-	] as const;
-
 	let creating = $state<{ employmentId: Id<'employment'>; date: string } | null>(null);
 
 	const companyId = $derived(company.id);
@@ -97,115 +88,96 @@
 	);
 
 	// Keyed by company only so month changes hit the live cache and never refetch shift definitions.
-	const companyData = $derived(
-		ctx.query({
-			shift_definition: {
-				...(scheduleMode ? { output: 'kiosk' as const } : {}),
-				where: { entity_id: { eq: companyId } },
-				fields: ['code', 'variant'],
-				limit: 10000
-			},
-			shift_pattern: {
-				...(scheduleMode ? { output: 'kiosk' as const } : {}),
-				where: { entity_id: { eq: companyId } },
-				fields: ['pattern', 'effective_range'],
-				limit: 10000
-			}
+	const shiftDefinitions = $derived(
+		ctx.query.shift_definition({
+			name: 'kiosk',
+			where: { entity_id: { eq: companyId } },
+			limit: 10000
 		})
 	);
-	/** The month's roster days: the output a viewer reads decides whether a day names its findings. */
+	const shiftPatterns = $derived(
+		ctx.query.shift_pattern({
+			name: 'kiosk',
+			where: { entity_id: { eq: companyId } },
+			limit: 10000
+		})
+	);
+	/** The month's roster days: the query a viewer reads decides whether a day names its findings. */
 	const rosterEntries = $derived({
-		...(scheduleMode ? { output: 'schedule' as const } : {}),
+		name: scheduleMode ? 'day' : 'board',
 		where: {
 			employment_id: { is: { entity_id: { eq: companyId } } },
 			work_date: { gte: fromDate, lte: toDate }
 		},
-		fields: [...ROSTER_FIELDS, ...(scheduleMode ? [] : (['findings'] as const))],
 		limit: 10000
 	} as const);
-	// Keyed by company + month; fires in parallel with companyData (no waterfall) and bounds stints and leave to the visible month.
-	const monthData = $derived(
-		ctx.query({
-			employment: {
-				...(scheduleMode ? { output: 'schedule' as const } : {}),
-				where: {
-					entity_id: { eq: companyId },
-					effective_range: { overlaps: { from: fromDate, to: toDate } }
-				},
-				fields: ['employee_id', 'employee_number', 'effective_range'],
-				order_by: { employee_number: 'asc' },
-				limit: 10000,
-				employee_id: { fields: ['name'] },
-				terms: { fields: ['effective_from', 'shift_pattern_id', 'clears'], limit: 10000 }
+	// Keyed by company + month; fires in parallel with the company's (no waterfall) and bounds stints and leave to the visible month.
+	const stints = $derived(
+		ctx.query.employment({
+			name: 'board',
+			where: {
+				entity_id: { eq: companyId },
+				effective_range: { overlaps: { from: fromDate, to: toDate } }
 			},
-			roster_entry: rosterEntries,
-			holiday: {
-				...(scheduleMode ? { output: 'kiosk' as const } : {}),
-				where: {
-					entity_id: { eq: companyId },
-					published_at: { is_null: false },
-					or: [
-						{ date: { gte: fromDate, lte: toDate } },
-						{ replaces: { gte: fromDate, lte: toDate } }
-					]
-				},
-				fields: ['date', 'name', 'published_at', 'employee_id', 'replaces'],
-				limit: 10000
-			},
-			leave_catalog_entry: {
-				...(scheduleMode ? { output: 'kiosk' as const } : {}),
-				where: {
-					employment_id: { is: { entity_id: { eq: companyId } } },
-					encashment: { eq: false },
-					leave_catalog_entry_day: { some: { incurred_on: { gte: fromDate, lte: toDate } } }
-				},
-				fields: ['employment_id', ...(scheduleMode ? [] : (['catalog_code'] as const))],
-				limit: 10000,
-				leave_catalog_entry_day: {
-					where: { incurred_on: { gte: fromDate, lte: toDate } },
-					fields: ['incurred_on', 'part'],
-					limit: 10000
-				}
-			}
+			order_by: { employee_number: 'asc' },
+			limit: 10000
 		})
 	);
+	const rosterDays = $derived(ctx.query.roster_entry(rosterEntries));
+	const holidays = $derived(
+		ctx.query.holiday({
+			name: 'kiosk',
+			where: {
+				entity_id: { eq: companyId },
+				published_at: { is_null: false },
+				or: [{ date: { gte: fromDate, lte: toDate } }, { replaces: { gte: fromDate, lte: toDate } }]
+			},
+			limit: 10000
+		})
+	);
+	const leave = $derived(
+		ctx.query.leave_catalog_entry({
+			name: scheduleMode ? 'kiosk' : 'board',
+			where: {
+				employment_id: { is: { entity_id: { eq: companyId } } },
+				encashment: { eq: false },
+				leave_catalog_entry_day: { some: { incurred_on: { gte: fromDate, lte: toDate } } }
+			},
+			limit: 10000
+		})
+	);
+	const reads = $derived([shiftDefinitions, shiftPatterns, stints, rosterDays, holidays, leave]);
 
 	// Automatically page past 10,000 roster entries (>~320 employees × 31 days) so large companies never truncate silently.
 	const extraRosterEntries = observe_once(() => {
-		const first = monthData.current?.roster_entry;
+		const first = rosterDays.current;
 		if (first?.next == null) return null;
 		const request = rosterEntries;
-		return restOf(first, (after) =>
-			ctx
-				.query({ roster_entry: { ...request, after } })
-				.pipe(Effect.map((answer) => answer.roster_entry))
-		);
+		return restOf(first, (after) => ctx.query.roster_entry({ ...request, after }));
 	});
 
 	const truncated = $derived(
-		monthData.current?.employment.next != null ||
-			companyData.current?.shift_definition.next != null ||
-			companyData.current?.shift_pattern.next != null ||
-			monthData.current?.holiday.next != null ||
-			monthData.current?.leave_catalog_entry.next != null
+		[stints, shiftDefinitions, shiftPatterns, holidays, leave].some(
+			(read) => read.current?.next != null
+		)
 	);
 
 	const stintById = $derived(
-		new Map((monthData.current?.employment.rows ?? []).map((row) => [String(row.id), row]))
+		new Map((stints.current?.rows ?? []).map((row) => [String(row.id), row]))
 	);
-	const entriesByEmployment = $derived(
-		Map.groupBy(
-			[...(monthData.current?.roster_entry.rows ?? []), ...(extraRosterEntries.current ?? [])],
-			(entry) => String(entry.employment_id)
+	const boardEntries = $derived(
+		[...(rosterDays.current?.rows ?? []), ...(extraRosterEntries.current ?? [])].flatMap(
+			({ employment_id, ...entry }) =>
+				employment_id === null ? [] : [{ ...entry, employment_id: employment_id.id }]
 		)
 	);
+	const entriesByEmployment = $derived(
+		Map.groupBy(boardEntries, (entry) => String(entry.employment_id))
+	);
 	const people = $derived.by(() => {
-		const byPerson = new Map<
-			string,
-			NonNullable<typeof monthData.current>['employment']['rows'][number][]
-		>();
+		const byPerson = new Map<string, NonNullable<typeof stints.current>['rows'][number][]>();
 		// the read holds only the stints in the month: nobody stays on the board past the month they left
-		for (const stint of monthData.current?.employment.rows ?? []) {
+		for (const stint of stints.current?.rows ?? []) {
 			const employee = String(stint.employee_id?.id);
 			byPerson.set(employee, [...(byPerson.get(employee) ?? []), stint]);
 		}
@@ -264,24 +236,25 @@
 	// the company's holidays head a column; a person's own shows on their row alone
 	const holidayByDate = $derived(
 		new Map(
-			(monthData.current?.holiday.rows ?? [])
+			(holidays.current?.rows ?? [])
 				.filter((row) => row.employee_id === null)
 				.map((row) => [String(row.date).slice(0, 10), row.name])
 		)
 	);
 	const leaveRows = $derived(
-		(monthData.current?.leave_catalog_entry.rows ?? []).flatMap((row) => {
-			const employee = stintById.get(String(row.employment_id))?.employee_id?.id;
-			return employee == null
+		(leave.current?.rows ?? []).flatMap((row) => {
+			const stint = stintById.get(String(row.employment_id?.id));
+			const employee = stint?.employee_id?.id;
+			return stint === undefined || employee == null
 				? []
 				: [
 						{
 							...row,
+							employment_id: stint.id,
 							...(scheduleMode ? { catalog_code: ctx.t('roster.leave') } : {}),
-							days: (row.leave_catalog_entry_day ?? []).map((child) => ({
-								date: String(child.incurred_on),
-								part: String(child.part)
-							})),
+							days: row.leave_catalog_entry_day.flatMap(({ incurred_on, part }) =>
+								incurred_on >= from && incurred_on <= to ? [{ date: incurred_on, part }] : []
+							),
 							employee: String(employee)
 						}
 					];
@@ -291,21 +264,19 @@
 		dates,
 		people,
 		entries,
-		shifts: companyData.current?.shift_definition.rows ?? [],
-		patterns: companyData.current?.shift_pattern.rows ?? [],
-		holidays: monthData.current?.holiday.rows ?? [],
+		shifts: shiftDefinitions.current?.rows ?? [],
+		patterns: shiftPatterns.current?.rows ?? [],
+		holidays: holidays.current?.rows ?? [],
 		leave: leaveRows,
 		today
 	});
 	// Lazy memoized cell builder: only computes `Day` objects for the visible virtual slice.
 	const boardIndex = $derived(createBoardIndex(month));
 	const loading = $derived(
-		companyData.current === undefined ||
-			monthData.current === undefined ||
-			extraRosterEntries.loading
+		reads.some((read) => read.current === undefined) || extraRosterEntries.loading
 	);
 	const error = $derived(
-		companyData.error?.message ?? monthData.error?.message ?? extraRosterEntries.error?.message
+		reads.find((read) => read.error)?.error?.message ?? extraRosterEntries.error?.message
 	);
 
 	let filteredIds = $state.raw<readonly string[] | null>(null);

@@ -70,27 +70,10 @@ export default sync('vehicles', 'transponder', {
 		}
 
 		const transponderIds = [...byTransponder.keys()];
-		const { vehicles } = yield* ctx.query({
-			vehicles: {
-				where: { transponder_id: { in: transponderIds } },
-				fields: [
-					'registration_no',
-					'vehicle_name',
-					'transponder_id',
-					'status',
-					'last_location',
-					'current_speed_kmh',
-					'heading_deg',
-					'ignition_on',
-					'odometer_km',
-					'fuel_pct',
-					'last_ping_at',
-					'idle_since',
-					'active_geofences',
-					'service_due'
-				],
-				limit: transponderIds.length + 10
-			}
+		const vehicles = yield* ctx.query.vehicles({
+			name: 'row',
+			where: { transponder_id: { in: transponderIds } },
+			limit: transponderIds.length + 10
 		});
 
 		const rows = [];

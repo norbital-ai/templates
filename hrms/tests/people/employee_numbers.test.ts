@@ -14,7 +14,6 @@ import {
 	keyOf,
 	pack,
 	refusal,
-	storedQuery,
 	uuid,
 	workspace
 } from '../kit.ts';
@@ -51,9 +50,9 @@ const hire = (person: Id<'employee_profile'>, from: string, to: string | null = 
 	]
 });
 const stints = (t: Kit) =>
-	storedQuery(t, { employment: { where: { employee_id: { in: PEOPLE } }, limit: 100 } }).pipe(
-		Effect.map((got) => got.employment.rows)
-	);
+	t.stored_query
+		.employment({ name: 'row', where: { employee_id: { in: PEOPLE } }, limit: 100 })
+		.pipe(Effect.map((got) => got.rows));
 
 describe('an employee number', () => {
 	it.live('is counted by the database: hires at the same moment never share one', () =>
@@ -62,13 +61,11 @@ describe('an employee number', () => {
 			const admin = yield* t.as(t.admin);
 			// the profiles themselves are filed at the same moment, each in its own write
 			yield* Effect.all(
-				PEOPLE.map((id, index) =>
-					admin.act({ 'employee_profile.create': [{ id, name: `Person ${index}` }] })
-				),
+				PEOPLE.map((id, index) => admin.create.employee_profile([{ id, name: `Person ${index}` }])),
 				{ concurrency: 'unbounded' }
 			);
 			yield* Effect.all(
-				PEOPLE.map((id) => admin.act({ 'employment.create': [hire(id, '2026-01-01')] })),
+				PEOPLE.map((id) => admin.create.employment([hire(id, '2026-01-01')])),
 				{ concurrency: 'unbounded' }
 			);
 			const held = (yield* stints(t)).map((row) => row.employee_number);
@@ -83,21 +80,15 @@ describe('an employee number', () => {
 			const admin = yield* t.as(t.admin);
 			const [first, second] = PEOPLE;
 			assert.ok(first !== undefined && second !== undefined);
-			yield* admin.act({
-				'employee_profile.create': [
-					{ id: first, name: 'Person 0' },
-					{ id: second, name: 'Person 1' }
-				]
-			});
-			yield* admin.act({
-				'employment.create': [
-					{ ...hire(first, '2025-01-01', '2025-06-30'), employee_number: 'A-77' },
-					hire(second, '2025-01-01', '2025-06-30')
-				]
-			});
-			yield* admin.act({
-				'employment.create': [hire(first, '2026-01-01'), hire(second, '2026-01-01')]
-			});
+			yield* admin.create.employee_profile([
+				{ id: first, name: 'Person 0' },
+				{ id: second, name: 'Person 1' }
+			]);
+			yield* admin.create.employment([
+				{ ...hire(first, '2025-01-01', '2025-06-30'), employee_number: 'A-77' },
+				hire(second, '2025-01-01', '2025-06-30')
+			]);
+			yield* admin.create.employment([hire(first, '2026-01-01'), hire(second, '2026-01-01')]);
 			const got = yield* stints(t);
 			const held = (person: Id<'employee_profile'>) =>
 				got.filter((row) => row.employee_id === person).map((row) => row.employee_number);
@@ -116,10 +107,8 @@ describe('a hire', () => {
 			const admin = yield* t.as(t.admin);
 			const [first] = PEOPLE;
 			assert.ok(first !== undefined);
-			yield* admin.act({ 'employee_profile.create': [{ id: first, name: 'Person 0' }] });
-			const refused = yield* refusal(
-				admin.act({ 'employment.create': [hire(first, '2026-01-01')] })
-			);
+			yield* admin.create.employee_profile([{ id: first, name: 'Person 0' }]);
+			const refused = yield* refusal(admin.create.employment([hire(first, '2026-01-01')]));
 			assert.equal(keyOf(refused), 'errors.employment_no_law');
 		}).pipe(
 			Effect.provide(

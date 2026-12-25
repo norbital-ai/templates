@@ -58,27 +58,28 @@
 	};
 
 	/** The day's sites, for the map and the cards' site names, and which site each of its jobs is at. */
-	const dayRead = $derived(
-		ctx.query({
-			sites: {
-				where: { job_assignments: { some: { scheduled_for: { eq: date } } } },
-				fields: ['name', 'location'],
-				limit: 1000
-			},
-			job_assignments: {
-				where: { scheduled_for: { eq: date } },
-				fields: ['site_id', 'title', 'nature'],
-				limit: 1000
-			}
+	const daySites = $derived(
+		ctx.query.sites({
+			name: 'default',
+			where: { job_assignments: { some: { scheduled_for: { eq: date } } } },
+			omit: ['job_assignments'],
+			limit: 1000
 		})
 	);
-	const sites = $derived(dayRead.current?.sites.rows ?? []);
+	const dayJobs = $derived(
+		ctx.query.job_assignments({
+			name: 'day',
+			where: { scheduled_for: { eq: date } },
+			limit: 1000
+		})
+	);
+	const sites = $derived(daySites.current?.rows ?? []);
 	const siteName = $derived(new globalThis.Map(sites.map((site) => [site.id, site.name])));
 	const mappedSites = $derived(sites.filter((site) => site.location != null).map(({ id }) => id));
 
 	/** A job whose site is on the map focuses it; any other opens. */
 	function selectJob(id: string): void {
-		const job = dayRead.current?.job_assignments.rows.find((row) => row.id === id);
+		const job = dayJobs.current?.rows.find((row) => row.id === id);
 		if (job === undefined || !mappedSites.includes(job.site_id)) open_record('job_assignments', id);
 		else
 			toggle({
@@ -96,7 +97,7 @@
 
 	let importing = $state(false);
 	watch(
-		() => Boolean(dayRead.error),
+		() => Boolean(daySites.error ?? dayJobs.error),
 		(message) => {
 			if (!message) return;
 			const id = toast.error(t('app.field_ops_controller.sites_failed'));

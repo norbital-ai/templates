@@ -17,7 +17,6 @@ import {
 	measureOf,
 	pack,
 	stintOver,
-	storedQuery,
 	uuid,
 	workspace,
 	packTerms,
@@ -136,7 +135,10 @@ describe('scheduled entitlement batches', () => {
 				for (let day = 2; day <= 12; day++) {
 					t.clock.set(`2026-03-${String(day).padStart(2, '0')}T02:00:00.000Z`);
 					yield* t.run_due();
-					const { employee_balance } = yield* storedQuery(t, { employee_balance: { limit: 100 } });
+					const employee_balance = yield* t.stored_query.employee_balance({
+						name: 'row',
+						limit: 100
+					});
 					assert.equal(employee_balance.rows.length, 41);
 					for (const row of employee_balance.rows)
 						assert.equal(
@@ -158,18 +160,20 @@ describe('a correction for more people than one step works out', () => {
 				const t = yield* Company;
 				yield* pay(t, '2026-01');
 				const admin = yield* t.as(t.admin);
-				const { contract_terms } = yield* storedQuery(t, { contract_terms: { limit: 500 } });
+				const contract_terms = yield* t.stored_query.contract_terms({ name: 'row', limit: 500 });
 				assert.equal(contract_terms.rows.length, 242);
 
-				yield* admin.act({
-					'contract_terms.update': contract_terms.rows.slice(0, 241).map((target) => ({
+				yield* admin.update.contract_terms(
+					contract_terms.rows.slice(0, 241).map((target) => ({
 						target,
 						set: { rate: { unit: 'MONTHLY' as const, amount: 3220 } }
 					}))
-				});
+				);
 				yield* run(t, '2026-02');
-				const { payslip } = yield* storedQuery(t, {
-					payslip: { where: { payroll_run_id: { is: { period: { eq: '2026-02' } } } }, limit: 500 }
+				const payslip = yield* t.stored_query.payslip({
+					name: 'facts',
+					where: { payroll_run_id: { is: { period: { eq: '2026-02' } } } },
+					limit: 500
 				});
 				assert.equal(payslip.rows.length, 242);
 				assert.equal(new Set(payslip.rows.map((row) => row.employee_id)).size, 242);
@@ -202,7 +206,7 @@ describe('a draft with more pages of people than the host lets runs chain', () =
 				const t = yield* Company;
 				const made = yield* run(t, '2036-01');
 				assert.equal(yield* stateOf(t, made), 'DRAFT');
-				const { payslip } = yield* storedQuery(t, { payslip: { limit: 100 } });
+				const payslip = yield* t.stored_query.payslip({ name: 'row', limit: 100 });
 				assert.equal(payslip.rows.length, HIRED);
 			}).pipe(
 				Effect.provide(
@@ -221,9 +225,7 @@ describe('a run over a whole month of rosters', () => {
 		Effect.gen(function* () {
 			const t = yield* Company;
 			yield* run(t, MONTH);
-			const { payslip } = yield* storedQuery(t, {
-				payslip: { fields: ['breakdown'], limit: 100 }
-			});
+			const payslip = yield* t.stored_query.payslip({ name: 'row', limit: 100 });
 			assert.equal(payslip.rows.length, PEOPLE);
 			// a roster day it did not read is an absence, docked from the month
 			const breakdown = Schema.decodeUnknownSync(PayslipBreakdown);

@@ -460,10 +460,9 @@ it.live(
 			expect(yield* earned('2026-10-01')).toEqual([]);
 
 			// what a page watches of a month: it asks again when this reads differently
-			const watch = commissionWatch(PlainDate.make('2026-10-01'), false);
-			const watched = Effect.map(
-				Effect.all([finance.query(watch.matched), finance.query(watch.counted)]),
-				(answers) => JSON.stringify(answers)
+			const watch = commissionWatch(finance, PlainDate.make('2026-10-01'));
+			const watched = Effect.map(Effect.all(watch, { concurrency: 'unbounded' }), (answers) =>
+				JSON.stringify(answers)
 			);
 			yield* pay(1, '600.00', '2026-10-20', '2026-10-20');
 			// the money can arrive one read before its invoice lines: the table says that it is incomplete
@@ -527,8 +526,7 @@ it.live(
 			]) {
 				expect((yield* Effect.exit(monthOf(as, 'everyone')))._tag).toBe('Failure');
 				expect(
-					(yield* Effect.exit(as.query({ commission_rules: { fields: ['currency'], limit: 1 } })))
-						._tag
+					(yield* Effect.exit(as.query.commission_rules({ name: 'default', limit: 1 })))._tag
 				).toBe('Failure');
 			}
 			// managers, whatever their team, Finance and administrators see everyone's; theirs alone is none

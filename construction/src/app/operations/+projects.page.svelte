@@ -7,22 +7,22 @@
 	import { needsAttention, refile } from '../../data/model/project_messages/attention.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
-	const attention = ctx.query({
-		project_messages: { where: needsAttention, aggregate: { count: true } }
+	const attention = ctx.query.project_messages({
+		name: 'default',
+		where: needsAttention,
+		aggregate: { count: true }
 	});
-	const attentionCount = $derived(attention.current?.project_messages.count ?? 0);
+	const attentionCount = $derived(attention.current?.count ?? 0);
 
 	class NothingToRetry extends Schema.TaggedError<NothingToRetry>()('NothingToRetry', {
 		message: Schema.String
 	}) {}
 	const retrySelected = (ids: readonly Id<'project_messages'>[]) =>
 		Effect.gen(function* () {
-			const { project_messages: messages } = yield* ctx.query({
-				project_messages: {
-					where: { id: { in: [...ids] } },
-					fields: ['revision', 'project_id', 'transcription', 'recording'],
-					limit: ids.length
-				}
+			const messages = yield* ctx.query.project_messages({
+				name: 'filing',
+				where: { id: { in: [...ids] } },
+				limit: ids.length
 			});
 			const updates = messages.rows.flatMap((target) => {
 				const set = refile(target);
@@ -30,7 +30,7 @@
 			});
 			if (updates.length === 0)
 				return yield* new NothingToRetry({ message: ctx.t('messages.retry_none') });
-			return yield* ctx.act({ 'project_messages.update': updates });
+			return yield* ctx.update.project_messages(updates);
 		});
 </script>
 

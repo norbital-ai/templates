@@ -89,13 +89,20 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 			'The verified stock account changed. Review its snapshot before resetting.'
 		);
 	const checkLedger = Effect.gen(function* () {
-		const { sys_integration: ledgers, orders: orderAgg } = yield* ctx.query({
-			sys_integration: { where: { integration: { eq: 'kingdee' } }, fields: ['configuration'] },
-			orders: {
-				where: { ledger: { eq: instance } },
-				aggregate: { count: true, max: ['updated_at'] }
-			}
-		});
+		const { sys_integration: ledgers, orders: orderAgg } = yield* Effect.all(
+			{
+				sys_integration: ctx.query.sys_integration({
+					name: 'default',
+					where: { integration: { eq: 'kingdee' } }
+				}),
+				orders: ctx.query.orders({
+					name: 'default',
+					where: { ledger: { eq: instance } },
+					aggregate: { count: true, max: ['updated_at'] }
+				})
+			},
+			{ concurrency: 'unbounded' }
+		);
 		if (
 			ledgers.rows.some(
 				(ledger) =>
@@ -132,13 +139,11 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 	// the digest covers every Kingdee order of the ledger: a moved warehouse reads the snapshot again
 	const loadWarehouses = Effect.gen(function* () {
 		const orders: Placed[] = [];
-		yield* ctx.query(
+		yield* ctx.query.orders(
 			{
-				orders: {
-					where: { ledger: { eq: instance }, kingdee: { is_null: false } },
-					fields: ['kingdee', 'warehouse', 'direction', 'archived'],
-					limit: 1000
-				}
+				name: 'row',
+				where: { ledger: { eq: instance }, kingdee: { is_null: false } },
+				limit: 1000
 			},
 			function* (batch) {
 				orders.push(...batch);
@@ -176,14 +181,12 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 		known?.warehouses ??
 		placements(
 			(yield* Effect.forEach(inChunks([...new Set(decoded.map((row) => row.fid))]), (fids) =>
-				ctx.query({
-					orders: {
-						where: { ledger: { eq: instance }, kingdee_fid: { in: fids } },
-						fields: ['kingdee', 'warehouse', 'direction', 'archived'],
-						limit: 10_000
-					}
+				ctx.query.orders({
+					name: 'row',
+					where: { ledger: { eq: instance }, kingdee_fid: { in: fids } },
+					limit: 10_000
 				})
-			)).flatMap(({ orders }) => orders.rows)
+			)).flatMap(({ rows }) => rows)
 		);
 	const header = { $id: 'open-stock', observed_at: current.observed_at };
 	const entries = yield* checked(() => {

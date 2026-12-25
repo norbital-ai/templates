@@ -6,7 +6,7 @@ import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
 import { books } from '../books.ts';
 import { carriedFor, overtimeKeyed, pay, rosteredNeutral as rostered, run } from '../pay_kit.ts';
-import { EMPLOYMENT, PAY_GROUP, current, storedQuery, uuid, Company } from '../kit.ts';
+import { EMPLOYMENT, PAY_GROUP, current, uuid, Company } from '../kit.ts';
 
 const GROUP_B = uuid(908);
 
@@ -52,25 +52,25 @@ describe('a pay group with a wrong pay day', () => {
 			Effect.gen(function* () {
 				const t = yield* Company;
 				yield* pay(t, '2026-08');
-				yield* (yield* t.as(t.admin)).act({
-					'pay_group.update': [
-						{
-							target: yield* current(t, 'pay_group', idOf('pay_group', PAY_GROUP)),
-							set: {
-								payment_schedule: {
-									frequency: 'MONTHLY',
-									business_day: 'PREVIOUS',
-									non_working_weekdays: [0, 6],
-									pay_cutoff_day: 1,
-									pay_days: [28]
-								}
+				yield* (yield* t.as(t.admin)).update.pay_group([
+					{
+						target: yield* current(t.stored_query.pay_group, idOf('pay_group', PAY_GROUP)),
+						set: {
+							payment_schedule: {
+								frequency: 'MONTHLY',
+								business_day: 'PREVIOUS',
+								non_working_weekdays: [0, 6],
+								pay_cutoff_day: 1,
+								pay_days: [28]
 							}
 						}
-					]
-				});
+					}
+				]);
 				yield* run(t, '2026-09');
-				const { payroll_run } = yield* storedQuery(t, {
-					payroll_run: { order_by: { period: 'asc' }, limit: 10 }
+				const payroll_run = yield* t.stored_query.payroll_run({
+					name: 'row',
+					order_by: { period: 'asc' },
+					limit: 10
 				});
 				// no day is paid twice and none is skipped
 				assert.deepEqual(

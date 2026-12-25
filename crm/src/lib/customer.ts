@@ -18,16 +18,14 @@ export const projectCustomerRows = Effect.fnUntraced(function* <R>(
 	changes: readonly { readonly set: R; readonly after: Filing }[],
 	ctx: WorkspaceQuery
 ) {
-	const { rows: projects } = (yield* ctx.query({
-		projects: {
-			where: {
-				id: {
-					in: changes.flatMap(({ after }) => (after.project_id == null ? [] : [after.project_id]))
-				}
-			},
-			fields: ['company_id']
+	const { rows: projects } = yield* ctx.query.projects({
+		name: 'card',
+		where: {
+			id: {
+				in: changes.flatMap(({ after }) => (after.project_id == null ? [] : [after.project_id]))
+			}
 		}
-	})).projects;
+	});
 	return changes.map(({ set, after }) => ({
 		...set,
 		company: customerForProject(after, projects)

@@ -59,24 +59,32 @@ export const reopening = Effect.fn('payroll.reopening')(function* (
 	const ids = runs.map(({ run }) => run.id);
 	const [known, laws] = yield* Effect.all(
 		[
-			ctx.query({
-				payroll_run: {
-					where: {
-						or: [
-							{ id: { in: ids } },
-							{
-								pay_group_id: { in: runs.map(({ run }) => run.pay_group_id) },
-								kind: { eq: 'ON_CYCLE' },
-								state: { eq: 'CLOSED' }
-							}
-						]
-					},
-					limit: 10000,
-					// a run whose reopening waits still stands as it was closed
-					as_of: 'approved'
+			Effect.all(
+				{
+					payroll_run: ctx.query.payroll_run({
+						name: 'row',
+						where: {
+							or: [
+								{ id: { in: ids } },
+								{
+									pay_group_id: { in: runs.map(({ run }) => run.pay_group_id) },
+									kind: { eq: 'ON_CYCLE' },
+									state: { eq: 'CLOSED' }
+								}
+							]
+						},
+						limit: 10000,
+						// a run whose reopening waits still stands as it was closed
+						as_of: 'approved'
+					}),
+					payslip: ctx.query.payslip({
+						name: 'row',
+						where: { payroll_run_id: { in: ids } },
+						limit: 10000
+					})
 				},
-				payslip: { where: { payroll_run_id: { in: ids } }, limit: 10000 }
-			}),
+				{ concurrency: 'unbounded' }
+			),
 			lawOn(
 				ctx.query,
 				runs.map(({ run }) => ({ entity: run.entity_id, on: run.pay_date }))
@@ -119,56 +127,50 @@ export const reopening = Effect.fn('payroll.reopening')(function* (
 	const keys = new Map(runs.map(({ run }, nth) => [run.id, keysOf(run, laws[nth])]));
 	const every = [...keys.values()];
 	const marked = {
+		name: 'paid',
 		where: { payroll_run_id: { in: ids } },
-		fields: ['revision', 'payroll_run_id'],
+		omit: ['payroll_run_id.state'],
 		limit: 10000
 	} as const;
 	const [held, posted] = yield* Effect.all(
 		[
-			ctx.query({
-				// whichever company they were paid by: their year runs on from one to the next
-				payroll_run: {
-					where: {
-						not: { id: { in: ids } },
-						payslips: { some: { employee_id: { in: people } } }
-					},
-					fields: ['period', 'state', 'updated_at'],
-					payslips: { where: { employee_id: { in: people } }, fields: ['employee_id'] },
-					limit: 10000,
-					as_of: 'approved'
+			Effect.all(
+				{
+					// whichever company they were paid by: their year runs on from one to the next
+					payroll_run: ctx.query.payroll_run({
+						name: 'paid',
+						where: {
+							not: { id: { in: ids } },
+							payslips: { some: { employee_id: { in: people } } }
+						},
+						limit: 10000,
+						as_of: 'approved'
+					}),
+					obligation: ctx.query.obligation({
+						name: 'row',
+						where: {
+							entity_id: { in: runs.map(({ run }) => run.entity_id) },
+							or: [
+								...ids.map((id) => ({ occurrence_key: { like: `%${id}%` } })),
+								...Arr.chunksOf(
+									[...recovery, ...every.flatMap(({ own, shared }) => [...own, ...shared])],
+									VALUES_A_LIST
+								).map((exact) => ({ occurrence_key: { in: exact } })),
+								...[...new Set(every.flatMap(({ ends }) => ends))].map((end) => ({
+									occurrence_key: { like: `%${end}` },
+									state: { eq: 'FULFILLED' as const }
+								}))
+							]
+						},
+						limit: 10000
+					}),
+					leave_catalog_entry: ctx.query.leave_catalog_entry(marked),
+					claim_catalog_entry: ctx.query.claim_catalog_entry(marked),
+					adhoc_catalog_entry: ctx.query.adhoc_catalog_entry(marked),
+					loan_catalog_entry_repayment: ctx.query.loan_catalog_entry_repayment(marked)
 				},
-				obligation: {
-					where: {
-						entity_id: { in: runs.map(({ run }) => run.entity_id) },
-						or: [
-							...ids.map((id) => ({ occurrence_key: { like: `%${id}%` } })),
-							...Arr.chunksOf(
-								[...recovery, ...every.flatMap(({ own, shared }) => [...own, ...shared])],
-								VALUES_A_LIST
-							).map((exact) => ({ occurrence_key: { in: exact } })),
-							...[...new Set(every.flatMap(({ ends }) => ends))].map((end) => ({
-								occurrence_key: { like: `%${end}` },
-								state: { eq: 'FULFILLED' as const }
-							}))
-						]
-					},
-					fields: [
-						'revision',
-						'entity_id',
-						'title',
-						'kind',
-						'occurrence_key',
-						'state',
-						'updated_at',
-						'tax_inputs'
-					],
-					limit: 10000
-				},
-				leave_catalog_entry: marked,
-				claim_catalog_entry: marked,
-				adhoc_catalog_entry: marked,
-				loan_catalog_entry_repayment: marked
-			}),
+				{ concurrency: 'unbounded' }
+			),
 			postingsUndone(
 				ctx.query,
 				ids.map((id) => `payroll_run:${id}`),
@@ -234,13 +236,11 @@ export const reopening = Effect.fn('payroll.reopening')(function* (
 	const filed =
 		yearly.length === 0
 			? []
-			: (yield* ctx.query({
-					tax_filing: {
-						where: { obligation_id: { in: yearly.map(({ id }) => id) } },
-						fields: ['obligation_id'],
-						limit: 10000
-					}
-				})).tax_filing.rows;
+			: (yield* ctx.query.tax_filing({
+					name: 'default',
+					where: { obligation_id: { in: yearly.map(({ id }) => id) } },
+					limit: 10000
+				})).rows;
 	const offCycle = new Set<string>(
 		runs.flatMap(({ run }) => (run.kind === 'OFF_CYCLE' ? [run.id] : []))
 	);
@@ -267,7 +267,7 @@ export const reopening = Effect.fn('payroll.reopening')(function* (
 		// an off-cycle run pays the entries that name it: it keeps them until it is deleted
 		adhoc_catalog_entry: freed(
 			held.adhoc_catalog_entry.rows.filter(
-				({ payroll_run_id }) => !offCycle.has(String(payroll_run_id))
+				({ payroll_run_id }) => !offCycle.has(String(payroll_run_id?.id))
 			)
 		),
 		loan_catalog_entry_repayment: freed(held.loan_catalog_entry_repayment.rows),

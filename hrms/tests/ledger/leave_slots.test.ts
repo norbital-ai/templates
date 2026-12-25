@@ -4,16 +4,7 @@ import { describe, it } from '@effect/vitest';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
-import {
-	ENTITY,
-	leaveCreate,
-	pack,
-	storedQuery,
-	uuid,
-	wholeDays,
-	workspace,
-	packTerms
-} from '../kit.ts';
+import { ENTITY, leaveCreate, pack, uuid, wholeDays, workspace, packTerms } from '../kit.ts';
 
 const NOW = '2026-10-06T02:00:00.000Z';
 const EMPLOYMENT = idOf('employment', uuid(6));
@@ -25,7 +16,7 @@ const leave = (days: ReturnType<typeof wholeDays>) =>
 		days
 	});
 const take = (t: Kit, ...rows: readonly ReturnType<typeof leave>[]) =>
-	Effect.flatMap(t.as(t.admin), (caller) => caller.act({ 'leave_catalog_entry.create': rows }));
+	Effect.flatMap(t.as(t.admin), (caller) => caller.create.leave_catalog_entry(rows));
 
 describe('a half-day of leave', () => {
 	it.live('is taken once: a second leave on it is refused, in a later save or the same one', () =>
@@ -46,25 +37,20 @@ describe('a half-day of leave', () => {
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const hr = yield* t.as(yield* t.sign_in('payroll@example.test'));
-			yield* hr.act({
-				'leave_catalog_entry.create': [leave(wholeDays('2026-10-12', '2026-10-13'))]
-			});
+			yield* hr.create.leave_catalog_entry([leave(wholeDays('2026-10-12', '2026-10-13'))]);
 			const slots = () =>
-				storedQuery(t, { leave_catalog_entry_day: { limit: 10 } }).pipe(
-					Effect.map((got) => got.leave_catalog_entry_day.rows)
-				);
+				t.stored_query
+					.leave_catalog_entry_day({ name: 'row', limit: 10 })
+					.pipe(Effect.map((got) => got.rows));
 			const [slot] = yield* slots();
 			assert.ok(slot !== undefined);
-			yield* Effect.flip(hr.act({ 'leave_catalog_entry_day.delete': [{ target: slot }] }));
+			yield* Effect.flip(hr.delete.leave_catalog_entry_day([{ target: slot }]));
 			assert.equal((yield* slots()).length, 4);
-			const [entry] = (yield* storedQuery(t, { leave_catalog_entry: { limit: 1 } }))
-				.leave_catalog_entry.rows;
+			const [entry] = (yield* t.stored_query.leave_catalog_entry({ name: 'row', limit: 1 })).rows;
 			assert.ok(entry !== undefined);
-			yield* hr.act({
-				'leave_catalog_entry.update': [
-					{ target: entry, set: { leave_catalog_entry_day: { delete: [slot] } } }
-				]
-			});
+			yield* hr.update.leave_catalog_entry([
+				{ target: entry, set: { leave_catalog_entry_day: { delete: [slot] } } }
+			]);
 			assert.equal((yield* slots()).length, 3);
 		}).pipe(
 			Effect.provide(

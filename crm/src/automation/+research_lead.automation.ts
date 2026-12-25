@@ -78,55 +78,38 @@ const processCompany = Effect.fnUntraced(function* (
 	ctx: AutomationCtx
 ) {
 	yield* ctx.progress({ text: 'Reading the company' });
-	const data = yield* ctx.query({
-		activities: { where: { company: { eq: companyId } }, aggregate: { count: true } },
-		companies: {
-			where: { id: { eq: companyId } },
-			fields: [
-				'name',
-				'domain',
-				'website',
-				'address',
-				'industry',
-				'description',
-				'stage',
-				'owner',
-				'researched_at'
-			],
-			limit: 1
+	const data = yield* Effect.all(
+		{
+			activities: ctx.query.activities({
+				name: 'default',
+				where: { company: { eq: companyId } },
+				aggregate: { count: true }
+			}),
+			companies: ctx.query.companies({
+				name: 'research',
+				where: { id: { eq: companyId } },
+				limit: 1,
+				omit: ['preferences', 'manual_fields', 'profiled_at']
+			}),
+			contacts: ctx.query.contacts({ name: 'card', where: { company_id: { eq: companyId } } }),
+			potential_projects: ctx.query.potential_projects({
+				name: 'row',
+				where: { company: { eq: companyId } }
+			}),
+			outreach_settings: ctx.query.outreach_settings({ name: 'research', limit: 1 }),
+			offering_settings: ctx.query.offering_settings({
+				name: 'default',
+				limit: 1
+			}),
+			products: ctx.query.products({
+				name: 'default',
+				where: { active: { eq: true } },
+				order_by: { category: 'asc' },
+				limit: 100
+			})
 		},
-		contacts: {
-			output: 'crm',
-			where: { company_id: { eq: companyId } },
-			fields: [
-				'full_name',
-				'job_title',
-				'email',
-				'phone',
-				'company_signatory',
-				'is_primary',
-				'revision'
-			]
-		},
-		potential_projects: {
-			where: { company: { eq: companyId } },
-			fields: ['summary', 'rank', 'status', 'revision']
-		},
-		outreach_settings: {
-			fields: ['projects_prompt', 'prompt_version', 'email_guidance', 'sender_name'],
-			limit: 1
-		},
-		offering_settings: {
-			fields: ['seller_name', 'offering_summary', 'research_focus'],
-			limit: 1
-		},
-		products: {
-			where: { active: { eq: true } },
-			fields: ['name', 'category', 'summary', 'fit_criteria'],
-			order_by: { category: 'asc' },
-			limit: 100
-		}
-	});
+		{ concurrency: 'unbounded' }
+	);
 	const stored = data.companies.rows[0];
 	if (stored === undefined) return;
 	const known =
@@ -309,24 +292,29 @@ const processCompany = Effect.fnUntraced(function* (
 			);
 
 		yield* ctx.progress({ text: 'Saving cited research and proposed use cases' });
-		const revision = (yield* ctx.query({
-			companies: { where: { id: { eq: company.id } }, fields: ['revision'], limit: 1 }
-		})).companies.rows[0]?.revision;
+		const revision = (yield* ctx.query.companies({
+			name: 'card',
+			where: { id: { eq: company.id } },
+			limit: 1
+		})).rows[0]?.revision;
 		if (revision !== undefined) {
 			const target = { id: company.id, revision };
 			if (Result.isFailure(researched)) {
-				yield* ctx.act({
-					'companies.update': [
+				yield* ctx.transaction([
+					ctx.update.companies([
 						{
 							target,
 							set: { ...companyFill, research_error: `Research failed: ${researched.failure}` }
 						}
-					],
-					'contacts.update':
-						pic === undefined
-							? []
-							: [{ target: { id: pic.id, revision: pic.revision }, set: picFill }]
-				});
+					]),
+					...(pic === undefined
+						? []
+						: [
+								ctx.update.contacts([
+									{ target: { id: pic.id, revision: pic.revision }, set: picFill }
+								])
+							])
+				]);
 			} else {
 				const answer = researched.success;
 				const allSources: { url: string; title: string }[] = [];
@@ -362,8 +350,8 @@ const processCompany = Effect.fnUntraced(function* (
 				const afterRank = Math.max(0, ...decided.map((row) => row.rank));
 				const outreachSubject = wantOutreach ? (answer.outreach?.subject.trim() ?? '') : '';
 				const outreachBody = wantOutreach ? (answer.outreach?.body.trim() ?? '') : '';
-				yield* ctx.act({
-					'companies.update': [
+				yield* ctx.transaction([
+					ctx.update.companies([
 						{
 							target,
 							set: {
@@ -374,11 +362,11 @@ const processCompany = Effect.fnUntraced(function* (
 								research_error: null
 							}
 						}
-					],
-					'contacts.update':
-						pic === undefined
-							? []
-							: [
+					]),
+					...(pic === undefined
+						? []
+						: [
+								ctx.update.contacts([
 									{
 										target: { id: pic.id, revision: pic.revision },
 										set: {
@@ -387,23 +375,28 @@ const processCompany = Effect.fnUntraced(function* (
 											angle: angle || null
 										}
 									}
-								],
+								])
+							]),
 					...(settings !== undefined && projects.length > 0
-						? {
-								'potential_projects.delete': data.potential_projects.rows
-									.filter((row) => row.status === 'proposed')
-									.map((row) => ({ target: { id: row.id, revision: row.revision } })),
-								'potential_projects.create': projects.map((summary, index) => ({
-									company: company.id,
-									summary,
-									rank: afterRank + index + 1,
-									prompt_version: settings.prompt_version
-								}))
-							}
-						: {}),
+						? [
+								ctx.delete.potential_projects(
+									data.potential_projects.rows
+										.filter((row) => row.status === 'proposed')
+										.map((row) => ({ target: { id: row.id, revision: row.revision } }))
+								),
+								ctx.create.potential_projects(
+									projects.map((summary, index) => ({
+										company: company.id,
+										summary,
+										rank: afterRank + index + 1,
+										prompt_version: settings.prompt_version
+									}))
+								)
+							]
+						: []),
 					...(outreachSubject !== '' && outreachBody !== ''
-						? {
-								'tasks.create': [
+						? [
+								ctx.create.tasks([
 									{
 										subject: `Send outreach: ${outreachSubject}`,
 										kind: 'follow_up',
@@ -413,44 +406,40 @@ const processCompany = Effect.fnUntraced(function* (
 										...(pic === undefined ? {} : { contact_id: pic.id }),
 										detail: outreachBody
 									}
-								]
-							}
-						: {})
-				});
+								])
+							]
+						: [])
+				]);
 			}
 		}
 	}
 
 	// ── 2. Customer profile extraction from filed activities, transcripts & uploaded documents ──
 	const customer =
-		(yield* ctx.query({
-			companies: {
-				where: { id: { eq: companyId } },
-				fields: [
-					'name',
-					'industry',
-					'description',
-					'preferences',
-					'manual_fields',
-					'profiled_at',
-					'revision'
-				],
-				limit: 1
-			}
-		})).companies.rows[0] ?? null;
+		(yield* ctx.query.companies({
+			name: 'research',
+			where: { id: { eq: companyId } },
+			limit: 1,
+			omit: ['domain', 'website', 'address', 'stage', 'owner', 'researched_at']
+		})).rows[0] ?? null;
 	if (customer == null) return;
-	const { activities, project_documents: documents } = yield* ctx.query({
-		activities: {
-			where: { company: { eq: companyId }, ...USEFUL },
-			fields: ['subject', 'detail', 'notes', 'attachments', 'occurred_at'],
-			order_by: { occurred_at: 'desc' },
-			limit: PROFILE_ACTIVITIES
+	const { activities, project_documents: documents } = yield* Effect.all(
+		{
+			activities: ctx.query.activities({
+				name: 'evidence',
+				where: { company: { eq: companyId }, ...USEFUL },
+				order_by: { occurred_at: 'desc' },
+				limit: PROFILE_ACTIVITIES,
+				omit: ['kind', 'classification', 'project_id']
+			}),
+			project_documents: ctx.query.project_documents({
+				name: 'evidence',
+				where: { company: { eq: companyId }, ...EVIDENCE },
+				omit: ['project_id']
+			})
 		},
-		project_documents: {
-			where: { company: { eq: companyId }, ...EVIDENCE },
-			fields: ['title', 'markdown_body', 'attachment']
-		}
-	});
+		{ concurrency: 'unbounded' }
+	);
 	const manual = customer.manual_fields ?? [];
 	const keep = {
 		industry: manual.includes('industry'),
@@ -458,32 +447,29 @@ const processCompany = Effect.fnUntraced(function* (
 	};
 	if (activities.rows.length === 0 && documents.rows.length === 0) {
 		if (customer.profiled_at != null)
-			yield* ctx.act({
-				'companies.update': [
-					{
-						target: { id: companyId, revision: customer.revision },
-						set: {
-							...(keep.industry ? {} : { industry: null }),
-							...(keep.description ? {} : { description: null }),
-							preferences: mergeGenerated(customer.preferences, [], (i) => i.topic, new Set()),
-							profiled_at: null,
-							profile_error: null
-						}
+			yield* ctx.update.companies([
+				{
+					target: { id: companyId, revision: customer.revision },
+					set: {
+						...(keep.industry ? {} : { industry: null }),
+						...(keep.description ? {} : { description: null }),
+						preferences: mergeGenerated(customer.preferences, [], (i) => i.topic, new Set()),
+						profiled_at: null,
+						profile_error: null
 					}
-				]
-			});
+				}
+			]);
 		return;
 	}
 	const companyRecordings =
 		activities.rows.length === 0
 			? []
-			: (yield* ctx.query({
-					meeting_recordings: {
-						where: { meeting: { in: activities.rows.map((r) => r.id) } },
-						fields: ['meeting', 'segments'],
-						order_by: { created_at: 'asc' }
-					}
-				})).meeting_recordings.rows;
+			: (yield* ctx.query.meeting_recordings({
+					name: 'transcript',
+					where: { meeting: { in: activities.rows.map((r) => r.id) } },
+					order_by: { created_at: 'asc' },
+					omit: ['title', 'speakers']
+				})).rows;
 	const byMeeting = new Map<string, readonly { speaker: string; text: string }[]>();
 	for (const rec of companyRecordings) {
 		if ((rec.segments?.length ?? 0) === 0) continue;
@@ -540,20 +526,20 @@ const processCompany = Effect.fnUntraced(function* (
 				Unavailable: (error) => Effect.succeed(Result.fail(error.reason))
 			})
 		);
-	const latest = (yield* ctx.query({
-		companies: { where: { id: { eq: companyId } }, fields: ['revision'], limit: 1 }
-	})).companies.rows[0];
+	const latest = (yield* ctx.query.companies({
+		name: 'card',
+		where: { id: { eq: companyId } },
+		limit: 1
+	})).rows[0];
 	if (latest === undefined) return;
 	if (Result.isFailure(profileAnswer)) {
 		const failureMsg =
 			attempt < ATTEMPTS
 				? `Profile extraction failed: ${profileAnswer.failure}. Retrying automatically (attempt ${attempt} of ${ATTEMPTS}).`
 				: `Profile extraction failed: ${profileAnswer.failure}. Extraction failed after ${ATTEMPTS} attempts — use Research in the fuselage menu to retry.`;
-		yield* ctx.act({
-			'companies.update': [
-				{ target: { id: companyId, revision: latest.revision }, set: { profile_error: failureMsg } }
-			]
-		});
+		yield* ctx.update.companies([
+			{ target: { id: companyId, revision: latest.revision }, set: { profile_error: failureMsg } }
+		]);
 		if (attempt < ATTEMPTS) {
 			const at = Instant.unsafe(
 				DateTime.formatIso(
@@ -572,25 +558,23 @@ const processCompany = Effect.fnUntraced(function* (
 		return;
 	}
 	const profile = profileAnswer.success;
-	yield* ctx.act({
-		'companies.update': [
-			{
-				target: { id: companyId, revision: latest.revision },
-				set: {
-					...(keep.industry ? {} : { industry: profile.industry.trim() || null }),
-					...(keep.description ? {} : { description: profile.description.trim() || null }),
-					preferences: mergeGenerated(
-						customer.preferences,
-						profile.preferences,
-						(i) => i.topic,
-						cited
-					),
-					profiled_at: ctx.now,
-					profile_error: null
-				}
+	yield* ctx.update.companies([
+		{
+			target: { id: companyId, revision: latest.revision },
+			set: {
+				...(keep.industry ? {} : { industry: profile.industry.trim() || null }),
+				...(keep.description ? {} : { description: profile.description.trim() || null }),
+				preferences: mergeGenerated(
+					customer.preferences,
+					profile.preferences,
+					(i) => i.topic,
+					cited
+				),
+				profiled_at: ctx.now,
+				profile_error: null
 			}
-		]
-	});
+		}
+	]);
 });
 
 /**
@@ -632,13 +616,11 @@ export default automation({
 		}
 		// Sweep mode: page through all companies where `researched_at == null` and enqueue per-company jobs.
 		const initial: number = 0;
-		const total = yield* ctx.query(
+		const total = yield* ctx.query.companies(
 			{
-				companies: {
-					where: { researched_at: { is_null: true } },
-					fields: ['id'],
-					limit: 500
-				}
+				name: 'research',
+				where: { researched_at: { is_null: true } },
+				limit: 500
 			},
 			function* (rows, { acc }) {
 				for (const row of rows) {
