@@ -99,11 +99,13 @@
 			(error) => error !== undefined
 		)
 	);
-	const metricsLoading = $derived(
-		[clients.current, leads.current, openTasks.current, overdueTasks.current].some(
+	const metricsLoading = $derived.by(() => {
+		// the calendar is drawn once the figures are here, and asked with them
+		void read.current;
+		return [clients.current, leads.current, openTasks.current, overdueTasks.current].some(
 			(answer) => answer === undefined
-		)
-	);
+		);
+	});
 	const events = $derived.by(() => {
 		const result: CalendarEvent[] = [];
 		for (const entry of read.current?.calendar_entries.rows ?? []) {
