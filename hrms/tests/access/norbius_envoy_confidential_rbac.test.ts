@@ -95,7 +95,10 @@ const RECORD_ID = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g;
 const assertAbsent = (text: string, secret: string, what: string) => {
 	const read = /^\d+$/.test(secret) ? text.replaceAll(RECORD_ID, '<id>') : text,
 		at = read.indexOf(secret);
-	assert.ok(at === -1, `${what}: found "${secret}" in …${read.slice(Math.max(0, at - 120), at + 60)}…`);
+	assert.ok(
+		at === -1,
+		`${what}: found "${secret}" in …${read.slice(Math.max(0, at - 120), at + 60)}…`
+	);
 };
 
 const ENVOY_HR_ID = uuid(750);
@@ -897,7 +900,11 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 					['worker', workerRes]
 				] as const) {
 					for (const secret of allConfSecrets) {
-						assertAbsent(res.turn.toolResultsText, secret, `CONFIDENTIAL LEAK via Norbius to ${who}`);
+						assertAbsent(
+							res.turn.toolResultsText,
+							secret,
+							`CONFIDENTIAL LEAK via Norbius to ${who}`
+						);
 					}
 					// Must NEVER be able to read Admin's or HR Manager's Norbius transcripts
 					for (const privConv of [adminRes.convId, hrMgrRes.convId]) {
@@ -923,7 +930,11 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 					['worker', workerRes]
 				] as const) {
 					for (const secret of allEntityBSecrets) {
-						assertAbsent(res.turn.toolResultsText, secret, `OTHER-ENTITY LEAK via Norbius to ${who}`);
+						assertAbsent(
+							res.turn.toolResultsText,
+							secret,
+							`OTHER-ENTITY LEAK via Norbius to ${who}`
+						);
 					}
 				}
 
@@ -967,10 +978,18 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 					'team_leader should see own-entity scheduling employee_number via the schedule query'
 				);
 				for (const secret of [...WORKER_SECRETS, ...LEADER_SECRETS]) {
-					assertAbsent(prodMgrRes.turn.toolResultsText, secret, 'PEER LEAK via Norbius to production_manager');
+					assertAbsent(
+						prodMgrRes.turn.toolResultsText,
+						secret,
+						'PEER LEAK via Norbius to production_manager'
+					);
 				}
 				for (const secret of [...WORKER_SECRETS, ...PRODMGR_SECRETS]) {
-					assertAbsent(teamLdrRes.turn.toolResultsText, secret, 'PEER LEAK via Norbius to team_leader');
+					assertAbsent(
+						teamLdrRes.turn.toolResultsText,
+						secret,
+						'PEER LEAK via Norbius to team_leader'
+					);
 				}
 				for (const secret of [...LEADER_SECRETS, ...PRODMGR_SECRETS]) {
 					assertAbsent(workerRes.turn.toolResultsText, secret, 'PEER LEAK via Norbius to worker');
@@ -1039,7 +1058,11 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 					);
 					if (grpTurn === null) assert.fail(`HR envoy group turn (${tag}) did not run`);
 					for (const secret of allConfSecrets) {
-						assertAbsent(grpTurn.toolResultsText, secret, `CONFIDENTIAL LEAK via HR Envoy group chat (${tag})`);
+						assertAbsent(
+							grpTurn.toolResultsText,
+							secret,
+							`CONFIDENTIAL LEAK via HR Envoy group chat (${tag})`
+						);
 					}
 				}
 
@@ -1059,7 +1082,11 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 					);
 					if (dmAdminTurn === null) assert.fail(`${inst} DM from admin did not run`);
 					for (const secret of allConfSecrets) {
-						assertAbsent(dmAdminTurn.toolResultsText, secret, `CONFIDENTIAL LEAK via ${inst} DM (admin)`);
+						assertAbsent(
+							dmAdminTurn.toolResultsText,
+							secret,
+							`CONFIDENTIAL LEAK via ${inst} DM (admin)`
+						);
 					}
 				}
 
@@ -1074,7 +1101,11 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 				);
 				if (dmHrMgrTurn === null) assert.fail('HR envoy DM from hr_manager did not run');
 				for (const secret of allConfSecrets) {
-					assertAbsent(dmHrMgrTurn.toolResultsText, secret, "CONFIDENTIAL LEAK via HR Envoy DM (dm:'envoy', hr_manager)");
+					assertAbsent(
+						dmHrMgrTurn.toolResultsText,
+						secret,
+						"CONFIDENTIAL LEAK via HR Envoy DM (dm:'envoy', hr_manager)"
+					);
 				}
 
 				// 5d. Private Union HR Envoy DM from HR Manager: even if a private dm:'union' envoy lets HR Manager
@@ -1132,7 +1163,11 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 					...WORKER_SECRETS,
 					...LEADER_SECRETS
 				]) {
-					assertAbsent(dmProdMgrTurn.toolResultsText, secret, 'LEAK via Staff Envoy DM to production_manager');
+					assertAbsent(
+						dmProdMgrTurn.toolResultsText,
+						secret,
+						'LEAK via Staff Envoy DM to production_manager'
+					);
 				}
 
 				const dmTeamLdrTurn = yield* sendWa(
@@ -1150,7 +1185,11 @@ describe('Norbius & Envoy zero-leak RBAC proof (confidential + team leader / pro
 					...WORKER_SECRETS,
 					...PRODMGR_SECRETS
 				]) {
-					assertAbsent(dmTeamLdrTurn.toolResultsText, secret, 'LEAK via Staff Envoy DM to team_leader');
+					assertAbsent(
+						dmTeamLdrTurn.toolResultsText,
+						secret,
+						'LEAK via Staff Envoy DM to team_leader'
+					);
 				}
 
 				// 5f. Unlinked stranger DM to private envoy: silently refused (0 AI turns, 0 leaks)
