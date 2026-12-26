@@ -21,6 +21,7 @@
 	const geofencesQuery = ctx.query.geofences({
 		name: 'default',
 		order_by: { code: 'asc' },
+		// fuselage-check:allow page-read-limit -- the map draws every zone a trip is checked against, up to that ceiling
 		limit: 1_000,
 		omit: ['speed_limit_kmh', 'max_idle_minutes', 'alert_on_enter', 'alert_on_exit', 'notes']
 	});
@@ -33,15 +34,15 @@
 	function zoneColor(zoneType: Row<'geofences'>['zone_type']): string {
 		switch (zoneType) {
 			case 'depot':
-				return '#2563eb';
+				return 'var(--brand)';
 			case 'job_site':
-				return '#d97706';
+				return 'var(--warning)';
 			case 'customer':
-				return '#0d9488';
+				return 'var(--success)';
 			case 'corridor':
-				return '#4f46e5';
+				return 'var(--info)';
 			case 'restricted':
-				return '#dc2626';
+				return 'var(--destructive)';
 		}
 	}
 
@@ -87,7 +88,6 @@
 			: []
 	);
 
-	/** Focuses a zone, or clears the focus it had. */
 	function toggle(id: Id<'geofences'>): void {
 		selectedId = selectedId === id ? null : id;
 	}
@@ -149,6 +149,7 @@
 		labels="always"
 		plan={false}
 		lasso={false}
+		limit={1_000}
 		routes={mapRoutes}
 		overlays={mapOverlays}
 		on_open={selectOnMap}
@@ -162,6 +163,7 @@
 {/snippet}
 
 <AppShell
+	variant="full"
 	icon="lucide:radar"
 	title={t('app.configuration.page_geofences')}
 	description={t('app.configuration.geofences_description')}

@@ -1,217 +1,28 @@
-import { BigDecimal, DateTime, Duration, Effect, Option } from 'effect';
+import { DateTime, Effect } from 'effect';
 import {
 	automation,
+	Instant,
 	msg,
 	new_id,
 	PlainDate,
 	type Id,
-	type Instant,
-	type NoticeLink,
-	type Point
+	type NoticeLink
 } from '@norbital-ai/fuselage';
-import { serviceKmDue, toDecimal } from '../lib/geo.js';
-
-const OFFLINE_THRESHOLD = Duration.minutes(30);
-const EXPIRY_LEAD_DAYS = 30;
-const SERVICE_LEAD_DAYS = 14;
-const ZERO = BigDecimal.fromBigInt(0n);
-
-type VehicleOfflineUpdate = {
-	readonly target: { readonly id: Id<'vehicles'>; readonly revision: number };
-	readonly set: { readonly status: 'offline'; readonly current_speed_kmh: string };
-};
-
-type FleetAlertCreate = {
-	readonly vehicle_id?: Id<'vehicles'>;
-	readonly driver_id?: Id<'drivers'>;
-	readonly alert_type: 'offline' | 'compliance_expiry' | 'maintenance_due';
-	readonly severity: 'warning' | 'critical';
-	readonly recorded_at: Instant;
-	readonly location?: Point;
-	readonly summary: string;
-};
-
-type HeartbeatVehicle = {
-	readonly id: Id<'vehicles'>;
-	readonly revision: number;
-	readonly registration_no: string;
-	readonly transponder_id: string;
-	readonly status: string;
-	readonly driver_id: Id<'drivers'> | null;
-	readonly last_location: Point | null;
-	readonly last_ping_at: Instant | null;
-};
-
-type ComplianceVehicle = {
-	readonly id: Id<'vehicles'>;
-	readonly registration_no: string;
-	readonly insurance_expiry: PlainDate | null;
-	readonly road_tax_expiry: PlainDate | null;
-	readonly inspection_expiry: PlainDate | null;
-};
-
-type MaintenanceVehicle = {
-	readonly id: Id<'vehicles'>;
-	readonly registration_no: string;
-	readonly odometer_km: string;
-	readonly next_service_km: string | null;
-	readonly next_service_date: PlainDate | null;
-};
-
-type DriverComplianceRow = {
-	readonly id: Id<'drivers'>;
-	readonly employee_code: string;
-	readonly full_name: string;
-	readonly license_expiry: PlainDate | null;
-};
-
-const evaluateHeartbeats = Effect.fnUntraced(function* (
-	vehicles: readonly HeartbeatVehicle[],
-	openOffline: ReadonlySet<Id<'vehicles'>>,
-	nowDt: DateTime.Utc,
-	now: Instant
-) {
-	const vehicleUpdates: VehicleOfflineUpdate[] = [];
-	const offlineAlerts: FleetAlertCreate[] = [];
-
-	for (const vehicle of vehicles) {
-		if (
-			(vehicle.status !== 'en_route' && vehicle.status !== 'idle') ||
-			vehicle.last_ping_at === null
-		) {
-			continue;
-		}
-		const pingOpt = DateTime.make(vehicle.last_ping_at);
-		if (Option.isNone(pingOpt)) {
-			yield* Effect.logWarning('Skipping heartbeat check: invalid last_ping_at instant', {
-				vehicle_id: vehicle.id,
-				registration_no: vehicle.registration_no,
-				last_ping_at: vehicle.last_ping_at
-			});
-			continue;
-		}
-		const expires = DateTime.addDuration(pingOpt.value, OFFLINE_THRESHOLD);
-		if (DateTime.isGreaterThan(expires, nowDt)) continue;
-
-		const age = DateTime.distance(pingOpt.value, nowDt);
-		const staleMinutes = Math.round(Duration.toMillis(age) / 60_000);
-		vehicleUpdates.push({
-			target: { id: vehicle.id, revision: vehicle.revision },
-			set: { status: 'offline', current_speed_kmh: '0.0' }
-		});
-		if (!openOffline.has(vehicle.id)) {
-			offlineAlerts.push({
-				vehicle_id: vehicle.id,
-				...(vehicle.driver_id !== null ? { driver_id: vehicle.driver_id } : {}),
-				alert_type: 'offline',
-				severity: staleMinutes >= 90 ? 'critical' : 'warning',
-				recorded_at: now,
-				...(vehicle.last_location !== null ? { location: vehicle.last_location } : {}),
-				summary: `${vehicle.registration_no} (${vehicle.transponder_id}) lost GPS signal for ${staleMinutes} min.`
-			});
-		}
-	}
-
-	return { vehicleUpdates, offlineAlerts };
-});
-
-function evaluateVehicleCompliance(
-	vehicles: readonly ComplianceVehicle[],
-	openComplianceVeh: ReadonlySet<Id<'vehicles'>>,
-	today: PlainDate,
-	expiryHorizon: PlainDate,
-	now: Instant
-): FleetAlertCreate[] {
-	const alerts: FleetAlertCreate[] = [];
-	for (const vehicle of vehicles) {
-		if (openComplianceVeh.has(vehicle.id)) continue;
-		const expiring: string[] = [];
-		let anyExpired = false;
-		const checkDoc = (label: string, date: PlainDate | null) => {
-			if (date === null) return;
-			if (date < today) {
-				anyExpired = true;
-				expiring.push(`${label} expired ${date}`);
-			} else if (date <= expiryHorizon) {
-				expiring.push(`${label} due ${date}`);
-			}
-		};
-		checkDoc('Insurance', vehicle.insurance_expiry);
-		checkDoc('Road tax', vehicle.road_tax_expiry);
-		checkDoc('Inspection', vehicle.inspection_expiry);
-
-		if (expiring.length > 0) {
-			alerts.push({
-				vehicle_id: vehicle.id,
-				alert_type: 'compliance_expiry',
-				severity: anyExpired ? 'critical' : 'warning',
-				recorded_at: now,
-				summary: `${vehicle.registration_no} compliance: ${expiring.join('; ')}.`
-			});
-		}
-	}
-	return alerts;
-}
-
-function evaluateVehicleMaintenance(
-	vehicles: readonly MaintenanceVehicle[],
-	openMaintenance: ReadonlySet<Id<'vehicles'>>,
-	today: PlainDate,
-	serviceHorizon: PlainDate,
-	now: Instant
-): FleetAlertCreate[] {
-	const alerts: FleetAlertCreate[] = [];
-	for (const vehicle of vehicles) {
-		if (openMaintenance.has(vehicle.id)) continue;
-		const kmDue = serviceKmDue(vehicle.odometer_km, vehicle.next_service_km);
-		const dateDue =
-			vehicle.next_service_date !== null && vehicle.next_service_date <= serviceHorizon;
-		if (!kmDue && !dateDue) continue;
-
-		const overdue =
-			(vehicle.next_service_km !== null &&
-				BigDecimal.isGreaterThanOrEqualTo(
-					toDecimal(vehicle.odometer_km, ZERO),
-					toDecimal(vehicle.next_service_km, ZERO)
-				)) ||
-			(vehicle.next_service_date !== null && vehicle.next_service_date < today);
-		const reasons = [
-			...(kmDue ? [`odo ${vehicle.odometer_km}/${vehicle.next_service_km} km`] : []),
-			...(dateDue ? [`service date ${vehicle.next_service_date}`] : [])
-		];
-		alerts.push({
-			vehicle_id: vehicle.id,
-			alert_type: 'maintenance_due',
-			severity: overdue ? 'critical' : 'warning',
-			recorded_at: now,
-			summary: `${vehicle.registration_no} preventive service due (${reasons.join(', ')}).`
-		});
-	}
-	return alerts;
-}
-
-function evaluateDriverCompliance(
-	drivers: readonly DriverComplianceRow[],
-	openComplianceDrv: ReadonlySet<Id<'drivers'>>,
-	today: PlainDate,
-	expiryHorizon: PlainDate,
-	now: Instant
-): FleetAlertCreate[] {
-	const alerts: FleetAlertCreate[] = [];
-	for (const drv of drivers) {
-		if (drv.license_expiry === null || openComplianceDrv.has(drv.id)) continue;
-		if (drv.license_expiry > expiryHorizon) continue;
-		const expired = drv.license_expiry < today;
-		alerts.push({
-			driver_id: drv.id,
-			alert_type: 'compliance_expiry',
-			severity: expired ? 'critical' : 'warning',
-			recorded_at: now,
-			summary: `Driver ${drv.full_name} (${drv.employee_code}) license ${expired ? 'expired' : 'expiring'} ${drv.license_expiry}.`
-		});
-	}
-	return alerts;
-}
+import {
+	evaluateDriverCompliance,
+	evaluateHeartbeats,
+	evaluateVehicleCompliance,
+	evaluateVehicleMaintenance,
+	EXPIRY_LEAD_DAYS,
+	OFFLINE_THRESHOLD,
+	SERVICE_LEAD_DAYS,
+	type ComplianceVehicle,
+	type DriverComplianceRow,
+	type FleetAlertCreate,
+	type HeartbeatVehicle,
+	type MaintenanceVehicle,
+	type VehicleOfflineUpdate
+} from './health.js';
 
 type Found = {
 	readonly vehicleUpdates: readonly VehicleOfflineUpdate[];
@@ -235,6 +46,9 @@ const NONE: Found = {
 	maintenanceAlerts: []
 };
 
+type Odometers = { readonly [vehicle: string]: string };
+const NO_ODOMETERS: Odometers = {};
+
 const ZERO_TOTALS: Totals = {
 	checked_vehicles: 0,
 	marked_offline: 0,
@@ -249,7 +63,8 @@ export default automation({
 		{
 			model: 'vehicles',
 			at: 'last_ping_at',
-			offset: '30min',
+			// the second looks again at vehicles whose first check met another one coming back
+			offset: ['30min', '35min'],
 			grain: '5min',
 			where: { status: { in: ['en_route', 'idle'] } }
 		},
@@ -277,8 +92,6 @@ export default automation({
 			offset: ['-30d', '1d'],
 			time: '07:00'
 		},
-		// the moment a vehicle comes due for service by distance (`service_due`, stored by its write transform), once:
-		// not on every odometer change while it stays due
 		{
 			model: 'vehicles',
 			verbs: ['create', 'update'],
@@ -310,9 +123,14 @@ export default automation({
 		const nowDt = DateTime.makeUnsafe(ctx.now);
 		const expiryHorizon = PlainDate.addDays(ctx.today, EXPIRY_LEAD_DAYS);
 		const serviceHorizon = PlainDate.addDays(ctx.today, SERVICE_LEAD_DAYS);
+		const silent = {
+			status: { in: ['en_route', 'idle'] },
+			last_ping_at: {
+				lte: Instant.unsafe(DateTime.formatIso(DateTime.subtractDuration(nowDt, OFFLINE_THRESHOLD)))
+			}
+		} as const;
 
 		const identified = (alert: FleetAlertCreate) => ({ id: new_id('fleet_alerts'), ...alert });
-		/** What a notice opens: its one alert, or the board that lists them all. */
 		const linkOf = (alerts: readonly ReturnType<typeof identified>[]): NoticeLink => {
 			const [only, ...others] = alerts;
 			return only !== undefined && others.length === 0
@@ -320,7 +138,6 @@ export default automation({
 				: { path: '/app/operations/board' };
 		};
 
-		/** Writes one pass's offline marks and new alerts in one act, notifies dispatchers of due items and counts the alerts. */
 		const commit = Effect.fnUntraced(function* (checked: number, found: Found) {
 			const { vehicleUpdates } = found;
 			const offlineAlerts = found.offlineAlerts.map(identified);
@@ -341,7 +158,12 @@ export default automation({
 					.sort()
 					.join(',');
 				yield* ctx.notify({
-					title: msg('notifications.fleet_compliance.title', { count: dueItems.length }),
+					title: msg(
+						dueItems.length === 1
+							? 'notifications.fleet_compliance.title_one'
+							: 'notifications.fleet_compliance.title',
+						{ count: dueItems.length }
+					),
 					description: msg('notifications.fleet_compliance.description', {
 						summary: dueItems
 							.slice(0, 3)
@@ -363,6 +185,47 @@ export default automation({
 			};
 			return totals;
 		});
+
+		const commitSilent = Effect.fnUntraced(function* (
+			checked: number,
+			vehicles: readonly HeartbeatVehicle[],
+			openOffline: ReadonlySet<HeartbeatVehicle['id']>
+		) {
+			const { invalidPings, ...found } = evaluateHeartbeats(vehicles, openOffline, nowDt, ctx.now);
+			for (const bad of invalidPings) {
+				yield* Effect.logWarning('Skipping heartbeat check: invalid last_ping_at instant', {
+					vehicle_id: bad.id,
+					registration_no: bad.registration_no,
+					last_ping_at: bad.last_ping_at
+				});
+			}
+			return yield* commit(checked, { ...NONE, ...found }).pipe(
+				Effect.catchTag('ActConflict', () =>
+					Effect.logWarning(
+						'A vehicle came back while its silence was being recorded: none was marked offline by this check',
+						{ vehicle_ids: vehicles.map((v) => v.id) }
+					).pipe(Effect.as(ZERO_TOTALS))
+				)
+			);
+		});
+
+		/**
+		 * The odometers of vehicles near a service by distance. A batched read holds its guard only for its own batch, so
+		 * the pings that move an odometer afterwards do not stop the alert that quotes it.
+		 */
+		const readOdometers = (where: { readonly id?: { readonly in: readonly Id<'vehicles'>[] } }) =>
+			ctx.query.vehicles(
+				{ name: 'odometer', where: { ...where, service_due: { eq: true } } },
+				function* (rows, { acc }) {
+					return { ...acc, ...Object.fromEntries(rows.map((v) => [v.id, v.odometer_km])) };
+				},
+				{ initial: NO_ODOMETERS }
+			);
+		const withOdometer = (
+			vehicles: readonly Omit<MaintenanceVehicle, 'odometer_km'>[],
+			odometers: Odometers
+		) => vehicles.map((v) => ({ ...v, odometer_km: odometers[v.id] ?? null }));
+
 		const add = (a: Totals, b: Totals): Totals => ({
 			checked_vehicles: a.checked_vehicles + b.checked_vehicles,
 			marked_offline: a.marked_offline + b.marked_offline,
@@ -371,32 +234,57 @@ export default automation({
 			alerts_created: a.alerts_created + b.alerts_created
 		});
 
+		const openVehicleAlerts = (
+			ids: readonly Id<'vehicles'>[],
+			alert_type: 'offline' | 'compliance_expiry' | 'maintenance_due'
+		) =>
+			ctx.query
+				.fleet_alerts({
+					name: 'default',
+					where: {
+						vehicle_id: { in: ids },
+						alert_type: { eq: alert_type },
+						status: { in: ['open', 'acknowledged'] },
+						...(alert_type === 'compliance_expiry' ? { driver_id: { is_null: true } } : {})
+					},
+					aggregate: { by: 'vehicle_id' },
+					limit: ids.length
+				})
+				.pipe(
+					Effect.map(
+						(open) =>
+							new Set(
+								open.rows.flatMap((a) => (a.key.vehicle_id === null ? [] : [a.key.vehicle_id]))
+							)
+					)
+				);
+
 		const trigger = ctx.trigger;
 
 		if (trigger.kind === 'system' && trigger.cause === 'time') {
+			if (trigger.records.length === 0) return ZERO_TOTALS;
 			if (trigger.model === 'drivers') {
-				const ids = trigger.records;
-				if (ids.length === 0) return ZERO_TOTALS;
+				const driverIds = trigger.records;
 				const loaded = yield* Effect.all(
 					{
 						drivers: ctx.query.drivers({
-							name: 'default',
+							name: 'roster',
 							where: {
-								id: { in: ids },
+								id: { in: driverIds },
 								status: { eq: 'active' },
 								license_expiry: { is_null: false }
 							},
-							limit: ids.length
+							limit: driverIds.length
 						}),
 						fleet_alerts: ctx.query.fleet_alerts({
 							name: 'default',
 							where: {
-								driver_id: { in: ids },
+								driver_id: { in: driverIds },
 								alert_type: { eq: 'compliance_expiry' },
 								status: { in: ['open', 'acknowledged'] }
 							},
 							aggregate: { by: 'driver_id' },
-							limit: ids.length
+							limit: driverIds.length
 						})
 					},
 					{ concurrency: 'unbounded' }
@@ -417,69 +305,45 @@ export default automation({
 					)
 				});
 			}
-			const ids = trigger.records;
-			if (ids.length === 0) return ZERO_TOTALS;
+
+			const vehicleIds = trigger.records;
 			switch (trigger.field) {
 				case 'last_ping_at': {
 					const loaded = yield* Effect.all(
 						{
 							vehicles: ctx.query.vehicles({
-								name: 'row',
-								where: { id: { in: ids }, status: { in: ['en_route', 'idle'] } },
-								limit: ids.length
+								name: 'signal',
+								where: { id: { in: vehicleIds }, ...silent },
+								limit: vehicleIds.length
 							}),
-							fleet_alerts: ctx.query.fleet_alerts({
-								name: 'default',
-								where: {
-									vehicle_id: { in: ids },
-									alert_type: { eq: 'offline' },
-									status: { in: ['open', 'acknowledged'] }
-								},
-								aggregate: { by: 'vehicle_id' },
-								limit: ids.length
-							})
+							open: openVehicleAlerts(vehicleIds, 'offline')
 						},
 						{ concurrency: 'unbounded' }
 					);
-					const openOffline = new Set(
-						loaded.fleet_alerts.rows.flatMap((a) =>
-							a.key.vehicle_id === null ? [] : [a.key.vehicle_id]
-						)
+					return yield* commitSilent(
+						loaded.vehicles.rows.length,
+						loaded.vehicles.rows,
+						loaded.open
 					);
-					const res = yield* evaluateHeartbeats(loaded.vehicles.rows, openOffline, nowDt, ctx.now);
-					return yield* commit(loaded.vehicles.rows.length, { ...NONE, ...res });
 				}
 				case 'next_service_date': {
+					const odometers = yield* readOdometers({ id: { in: vehicleIds } });
 					const loaded = yield* Effect.all(
 						{
 							vehicles: ctx.query.vehicles({
-								name: 'row',
-								where: { id: { in: ids } },
-								limit: ids.length
+								name: 'service',
+								where: { id: { in: vehicleIds } },
+								limit: vehicleIds.length
 							}),
-							fleet_alerts: ctx.query.fleet_alerts({
-								name: 'default',
-								where: {
-									vehicle_id: { in: ids },
-									alert_type: { eq: 'maintenance_due' },
-									status: { in: ['open', 'acknowledged'] }
-								},
-								aggregate: { by: 'vehicle_id' },
-								limit: ids.length
-							})
+							open: openVehicleAlerts(vehicleIds, 'maintenance_due')
 						},
 						{ concurrency: 'unbounded' }
-					);
-					const openMaintenance = new Set(
-						loaded.fleet_alerts.rows.flatMap((a) =>
-							a.key.vehicle_id === null ? [] : [a.key.vehicle_id]
-						)
 					);
 					return yield* commit(loaded.vehicles.rows.length, {
 						...NONE,
 						maintenanceAlerts: evaluateVehicleMaintenance(
-							loaded.vehicles.rows,
-							openMaintenance,
+							withOdometer(loaded.vehicles.rows, odometers),
+							loaded.open,
 							ctx.today,
 							serviceHorizon,
 							ctx.now
@@ -492,34 +356,19 @@ export default automation({
 					const loaded = yield* Effect.all(
 						{
 							vehicles: ctx.query.vehicles({
-								name: 'row',
-								where: { id: { in: ids } },
-								limit: ids.length
+								name: 'documents',
+								where: { id: { in: vehicleIds } },
+								limit: vehicleIds.length
 							}),
-							fleet_alerts: ctx.query.fleet_alerts({
-								name: 'default',
-								where: {
-									vehicle_id: { in: ids },
-									alert_type: { eq: 'compliance_expiry' },
-									driver_id: { is_null: true },
-									status: { in: ['open', 'acknowledged'] }
-								},
-								aggregate: { by: 'vehicle_id' },
-								limit: ids.length
-							})
+							open: openVehicleAlerts(vehicleIds, 'compliance_expiry')
 						},
 						{ concurrency: 'unbounded' }
-					);
-					const openComplianceVeh = new Set(
-						loaded.fleet_alerts.rows.flatMap((a) =>
-							a.key.vehicle_id === null ? [] : [a.key.vehicle_id]
-						)
 					);
 					return yield* commit(loaded.vehicles.rows.length, {
 						...NONE,
 						complianceAlerts: evaluateVehicleCompliance(
 							loaded.vehicles.rows,
-							openComplianceVeh,
+							loaded.open,
 							ctx.today,
 							expiryHorizon,
 							ctx.now
@@ -529,44 +378,68 @@ export default automation({
 			}
 		}
 
-		/** One sweep batch of vehicles: its open alerts read by id, so a large fleet never truncates the dedupe set. */
-		const sweepVehicles = Effect.fnUntraced(function* (
-			vehicles: readonly (HeartbeatVehicle & ComplianceVehicle & MaintenanceVehicle)[]
-		) {
-			const ids = vehicles.map((v) => v.id);
-			const open = yield* ctx.query.fleet_alerts({
-				name: 'default',
-				where: {
-					vehicle_id: { in: ids },
-					status: { in: ['open', 'acknowledged'] },
-					or: [
-						{ alert_type: { in: ['offline', 'maintenance_due'] } },
-						{ alert_type: { eq: 'compliance_expiry' }, driver_id: { is_null: true } }
-					]
+		if (trigger.kind === 'system' && trigger.cause === 'write' && !trigger.overflow) {
+			const ids = trigger.changes.map(({ id }) => id);
+			if (ids.length === 0) return ZERO_TOTALS;
+			const odometers = yield* readOdometers({ id: { in: ids } });
+			const loaded = yield* Effect.all(
+				{
+					vehicles: ctx.query.vehicles({
+						name: 'service',
+						where: { id: { in: ids }, next_service_km: { is_null: false } },
+						limit: ids.length
+					}),
+					open: openVehicleAlerts(ids, 'maintenance_due')
 				},
-				aggregate: { by: ['vehicle_id', 'alert_type'] },
-				// at most one bucket per vehicle and type
-				limit: ids.length * 3
+				{ concurrency: 'unbounded' }
+			);
+			return yield* commit(loaded.vehicles.rows.length, {
+				...NONE,
+				maintenanceAlerts: evaluateVehicleMaintenance(
+					withOdometer(loaded.vehicles.rows, odometers),
+					loaded.open,
+					ctx.today,
+					serviceHorizon,
+					ctx.now
+				)
 			});
-			const openOf = (type: 'offline' | 'compliance_expiry' | 'maintenance_due') =>
-				new Set(
-					open.rows.flatMap((a) =>
-						a.key.alert_type === type && a.key.vehicle_id !== null ? [a.key.vehicle_id] : []
-					)
-				);
-			const hb = yield* evaluateHeartbeats(vehicles, openOf('offline'), nowDt, ctx.now);
+		}
+
+		const sweepSilent = Effect.fnUntraced(function* (vehicles: readonly HeartbeatVehicle[]) {
+			const open = yield* openVehicleAlerts(
+				vehicles.map((v) => v.id),
+				'offline'
+			);
+			return yield* commitSilent(0, vehicles, open);
+		});
+
+		const sweepDocuments = Effect.fnUntraced(function* (vehicles: readonly ComplianceVehicle[]) {
+			const open = yield* openVehicleAlerts(
+				vehicles.map((v) => v.id),
+				'compliance_expiry'
+			);
 			return yield* commit(vehicles.length, {
-				...hb,
+				...NONE,
 				complianceAlerts: evaluateVehicleCompliance(
 					vehicles,
-					openOf('compliance_expiry'),
+					open,
 					ctx.today,
 					expiryHorizon,
 					ctx.now
-				),
+				)
+			});
+		});
+
+		const sweepServices = Effect.fnUntraced(function* (vehicles: readonly MaintenanceVehicle[]) {
+			const open = yield* openVehicleAlerts(
+				vehicles.map((v) => v.id),
+				'maintenance_due'
+			);
+			return yield* commit(0, {
+				...NONE,
 				maintenanceAlerts: evaluateVehicleMaintenance(
 					vehicles,
-					openOf('maintenance_due'),
+					open,
 					ctx.today,
 					serviceHorizon,
 					ctx.now
@@ -574,7 +447,6 @@ export default automation({
 			});
 		});
 
-		/** One sweep batch of drivers with their open licence alerts read by id. */
 		const sweepDrivers = Effect.fnUntraced(function* (drivers: readonly DriverComplianceRow[]) {
 			const ids = drivers.map((d) => d.id);
 			const open = yield* ctx.query.fleet_alerts({
@@ -602,60 +474,40 @@ export default automation({
 			});
 		});
 
-		if (trigger.kind === 'system' && trigger.cause === 'write' && !trigger.overflow) {
-			const ids = trigger.changes.map(({ id }) => id);
-			if (ids.length === 0) return ZERO_TOTALS;
-			const loaded = yield* Effect.all(
-				{
-					vehicles: ctx.query.vehicles({
-						name: 'row',
-						where: { id: { in: ids }, next_service_km: { is_null: false } },
-						limit: ids.length
-					}),
-					fleet_alerts: ctx.query.fleet_alerts({
-						name: 'default',
-						where: {
-							vehicle_id: { in: ids },
-							alert_type: { eq: 'maintenance_due' },
-							status: { in: ['open', 'acknowledged'] }
-						},
-						aggregate: { by: 'vehicle_id' },
-						limit: ids.length
-					})
-				},
-				{ concurrency: 'unbounded' }
-			);
-			const openMaintenance = new Set(
-				loaded.fleet_alerts.rows.flatMap((a) =>
-					a.key.vehicle_id === null ? [] : [a.key.vehicle_id]
-				)
-			);
-			return yield* commit(loaded.vehicles.rows.length, {
-				...NONE,
-				maintenanceAlerts: evaluateVehicleMaintenance(
-					loaded.vehicles.rows,
-					openMaintenance,
-					ctx.today,
-					serviceHorizon,
-					ctx.now
-				)
-			});
-		}
-
-		// A manual start, a seeded initial pass or an overflowing write burst: the whole fleet, batch by batch.
-		const vehicleTotals = yield* ctx.query.vehicles(
-			{
-				name: 'row',
-				limit: 250
-			},
+		const silentTotals = yield* ctx.query.vehicles(
+			{ name: 'signal', where: silent, limit: 250 },
 			function* (rows, { acc }) {
-				return add(acc, yield* sweepVehicles(rows));
+				return add(acc, yield* sweepSilent(rows));
 			},
 			{ initial: ZERO_TOTALS }
 		);
+		const documentTotals = yield* ctx.query.vehicles(
+			{ name: 'documents', limit: 250 },
+			function* (rows, { acc }) {
+				return add(acc, yield* sweepDocuments(rows));
+			},
+			{ initial: silentTotals }
+		);
+		const odometers = yield* readOdometers({});
+		const vehicleTotals = yield* ctx.query.vehicles(
+			{
+				name: 'service',
+				where: {
+					or: [
+						{ next_service_km: { is_null: false } },
+						{ next_service_date: { lte: serviceHorizon } }
+					]
+				},
+				limit: 250
+			},
+			function* (rows, { acc }) {
+				return add(acc, yield* sweepServices(withOdometer(rows, odometers)));
+			},
+			{ initial: documentTotals }
+		);
 		return yield* ctx.query.drivers(
 			{
-				name: 'default',
+				name: 'roster',
 				where: {
 					status: { eq: 'active' },
 					license_expiry: { is_null: false, lte: expiryHorizon }

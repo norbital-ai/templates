@@ -1,20 +1,14 @@
-import { BigDecimal, Effect } from 'effect';
-import { model, type WriteInput } from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
+import { model, type Id, type WriteInput } from '@norbital-ai/fuselage';
 import {
+	computeMultiStopEtas,
 	computeRouteDistanceKm,
-	computeTrackDistanceKm,
-	driverSatisfiesLicense,
-	estimateEtaMinutes,
-	formatBigDecimal,
-	toDecimal
+	estimateEtaMinutes
 } from '../../../lib/geo.js';
+import { checkDispatchCompliance, deriveActualDistanceKm } from './dispatch.js';
 
-const ZERO = BigDecimal.fromBigInt(0n);
+const isActive = (status: string) => status === 'dispatched' || status === 'en_route';
 
-/**
- * Dispatched routes and auto-captured unscheduled trips holding compressed GPS tracks,
- * odometer distance deltas, dispatch compliance guardrails, and linked delivery stops.
- */
 export default model('routes', {
 	description: 'models.routes.description',
 	icon: 'lucide:route',
@@ -32,7 +26,7 @@ export default model('routes', {
 			kind: 'state',
 			initial: 'planned',
 			states: {
-				planned: { to: ['dispatched', 'en_route', 'cancelled'] },
+				planned: { to: ['dispatched', 'en_route', 'completed', 'cancelled'] },
 				dispatched: { to: ['en_route', 'cancelled'] },
 				en_route: { to: ['arrived', 'completed', 'cancelled'] },
 				arrived: { to: ['completed'] },
@@ -44,7 +38,6 @@ export default model('routes', {
 		origin_location: { kind: 'point' },
 		destination_name: { kind: 'text' },
 		destination_location: { kind: 'point' },
-		waypoints: { kind: 'custom', of: 'route_waypoints', optional: true },
 		track: { kind: 'custom', of: 'route_track', optional: true },
 		planned_departure: { kind: 'instant' },
 		planned_arrival: { kind: 'instant' },
@@ -109,8 +102,23 @@ export default model('routes', {
 		},
 		row: { fields: 'all' },
 		/** Which vehicle and driver a route holds. */
-		crew: { fields: ['status', 'vehicle_id', 'driver_id'] },
-		/** What an arrival time is worked out from: its trail grows while Google is asked, which would stop the write. */
+		crew: { fields: ['kind', 'status', 'vehicle_id', 'driver_id'] },
+		/** What a route's planned distance is worked out from, and whom an alert about one of its stops names. */
+		course: {
+			fields: [
+				'status',
+				'vehicle_id',
+				'driver_id',
+				'origin_location',
+				'destination_location',
+				'planned_distance_km'
+			]
+		},
+		/** What an arrival time still holds for. Only the status moves with a ping, so the write's read leaves that out. */
+		assignment: {
+			fields: ['status', 'vehicle_id', 'origin_location', 'destination_location', 'planned_arrival']
+		},
+		/** What an arrival time is worked out from, where its vehicle is included. */
 		eta: {
 			fields: [
 				'route_number',
@@ -144,119 +152,51 @@ export default model('routes', {
 	create: {
 		fields: { exclude: ['status', 'actual_arrival', 'planned_distance_km', 'actual_distance_km'] },
 		transform: function* (changes, ctx) {
-			const vehicleIds = [...new Set(changes.map((c) => c.after.vehicle_id))];
-			const explicitDriverIds = [
-				...new Set(
-					changes
-						.map((c) => c.after.driver_id)
-						.filter((id): id is NonNullable<typeof id> => id != null)
-				)
-			];
-			const vehicles = yield* ctx.query.vehicles({
-				name: 'row',
-				where: { id: { in: vehicleIds } },
-				limit: vehicleIds.length + 10,
-				as_of: 'write'
-			});
-			const vehicleById = new Map(vehicles.rows.map((v) => [v.id, v]));
-
-			const allDriverIds = [
-				...new Set([
-					...explicitDriverIds,
-					...vehicles.rows
-						.map((v) => v.driver_id)
-						.filter((id): id is NonNullable<typeof id> => id != null)
-				])
-			];
-			const driversRes =
-				allDriverIds.length > 0
-					? (yield* ctx.query.drivers({
-							name: 'default',
-							where: { id: { in: allDriverIds } },
-							limit: allDriverIds.length + 10,
-							as_of: 'write'
-						})).rows
-					: [];
-			const driverById = new Map(driversRes.map((d) => [d.id, d]));
-
-			for (const { after } of changes) {
-				if (
-					after.kind === 'dispatched' &&
-					(after.status === 'dispatched' || after.status === 'en_route')
-				) {
-					const vehicle = vehicleById.get(after.vehicle_id);
-					if (vehicle) {
-						if (vehicle.status === 'maintenance') {
-							return yield* ctx.refuse('errors.dispatch_vehicle_maintenance', {
-								field: 'vehicle_id',
-								values: { plate: vehicle.registration_no }
-							});
-						}
-						if (
-							(vehicle.insurance_expiry != null && vehicle.insurance_expiry < ctx.today) ||
-							(vehicle.road_tax_expiry != null && vehicle.road_tax_expiry < ctx.today) ||
-							(vehicle.inspection_expiry != null && vehicle.inspection_expiry < ctx.today)
-						) {
-							return yield* ctx.refuse('errors.dispatch_vehicle_expired', {
-								field: 'vehicle_id',
-								values: { plate: vehicle.registration_no }
-							});
-						}
-						const resolvedDriverId = after.driver_id ?? vehicle.driver_id;
-						const driver = resolvedDriverId != null ? driverById.get(resolvedDriverId) : undefined;
-						if (driver) {
-							if (driver.status !== 'active') {
-								return yield* ctx.refuse('errors.dispatch_driver_inactive', {
-									field: 'driver_id',
-									values: { driver: driver.full_name }
-								});
-							}
-							if (driver.license_expiry != null && driver.license_expiry < ctx.today) {
-								return yield* ctx.refuse('errors.dispatch_driver_license_expired', {
-									field: 'driver_id',
-									values: { driver: driver.full_name }
-								});
-							}
-							if (!driverSatisfiesLicense(driver.license_class, vehicle.required_license_class)) {
-								return yield* ctx.refuse('errors.dispatch_driver_license_mismatch', {
-									field: 'driver_id',
-									values: {
-										driver: driver.full_name,
-										required: vehicle.required_license_class
-									}
-								});
-							}
-						}
-					}
-				}
-			}
+			const unassigned = changes.flatMap(({ after }) =>
+				after.driver_id == null ? [after.vehicle_id] : []
+			);
+			const untimed = changes.flatMap(({ after }) =>
+				after.eta_minutes == null ? [after.vehicle_id] : []
+			);
+			const { plates, positions } = yield* Effect.all(
+				{
+					plates: ctx.query.vehicles({
+						name: 'plate',
+						where: { id: { in: unassigned } },
+						limit: Math.max(1, unassigned.length),
+						as_of: 'write'
+					}),
+					positions: ctx.query.vehicles({
+						name: 'position',
+						where: { id: { in: untimed } },
+						limit: Math.max(1, untimed.length),
+						as_of: 'write'
+					})
+				},
+				{ concurrency: 'unbounded' }
+			);
+			const driverOf = new Map(plates.rows.map((v) => [v.id, v.driver_id]));
+			const positionOf = new Map(positions.rows.map((v) => [v.id, v]));
 
 			return changes.map(({ set, after }) => {
-				const vehicle = vehicleById.get(after.vehicle_id);
+				const driver = driverOf.get(after.vehicle_id);
+				const vehicle = positionOf.get(after.vehicle_id);
 				const plannedDistance = computeRouteDistanceKm(
 					after.origin_location,
-					after.destination_location,
-					after.waypoints
+					after.destination_location
 				);
 				const etaOrigin = vehicle?.last_location ?? after.origin_location;
 				const eta =
 					after.eta_minutes ??
 					estimateEtaMinutes(etaOrigin, after.destination_location, vehicle?.current_speed_kmh);
-				const startOdo =
-					after.start_odometer_km ??
-					(after.status === 'en_route' ? (vehicle?.odometer_km ?? null) : null);
 				return {
 					...set,
-					...(after.driver_id == null && vehicle?.driver_id != null
-						? { driver_id: vehicle.driver_id }
-						: {}),
-					...(startOdo != null ? { start_odometer_km: startOdo } : {}),
+					...(driver != null ? { driver_id: driver } : {}),
 					planned_distance_km: plannedDistance,
 					eta_minutes: eta
 				};
 			});
 		},
-		// a trip is opened for a vehicle already on the road; like any route it starts planned, and departs by its own move
 		effect: function* (changes, ctx) {
 			const opened = changes.flatMap(({ after }) =>
 				after.kind === 'unscheduled_trip' ? [after.id] : []
@@ -277,10 +217,21 @@ export default model('routes', {
 		}
 	},
 	update: {
-		fields: { exclude: ['kind', 'planned_distance_km'] },
+		fields: { exclude: ['kind'] },
 		transform: function* (changes, ctx) {
+			// a vehicle's readings move with every ping, so only a change that draws on them reads them
 			const vehicleIds = [
-				...new Set(changes.flatMap((c) => [c.before.vehicle_id, c.after.vehicle_id]))
+				...new Set(
+					changes.flatMap((c) => {
+						const active = isActive(c.after.status);
+						const drawsOnVehicle =
+							c.changed('status') ||
+							(c.changed('vehicle_id', 'driver_id') && (active || isActive(c.before.status))) ||
+							(c.changed('origin_location', 'destination_location') &&
+								(active || c.set.eta_minutes === undefined));
+						return drawsOnVehicle ? [c.before.vehicle_id, c.after.vehicle_id] : [];
+					})
+				)
 			];
 			const driverIds = [
 				...new Set(
@@ -311,90 +262,81 @@ export default model('routes', {
 			for (const c of changes) {
 				const enteringActive =
 					c.after.kind === 'dispatched' &&
-					(c.after.status === 'dispatched' || c.after.status === 'en_route') &&
+					isActive(c.after.status) &&
 					(c.changed('status') || c.changed('vehicle_id') || c.changed('driver_id'));
 				if (!enteringActive) continue;
 
 				const vehicle = vehicleById.get(c.after.vehicle_id);
-				if (vehicle) {
-					if (vehicle.status === 'maintenance') {
-						return yield* ctx.refuse('errors.dispatch_vehicle_maintenance', {
-							field: 'vehicle_id',
-							values: { plate: vehicle.registration_no }
-						});
-					}
-					if (
-						(vehicle.insurance_expiry != null && vehicle.insurance_expiry < ctx.today) ||
-						(vehicle.road_tax_expiry != null && vehicle.road_tax_expiry < ctx.today) ||
-						(vehicle.inspection_expiry != null && vehicle.inspection_expiry < ctx.today)
-					) {
-						return yield* ctx.refuse('errors.dispatch_vehicle_expired', {
-							field: 'vehicle_id',
-							values: { plate: vehicle.registration_no }
-						});
-					}
-					const driver = c.after.driver_id != null ? driverById.get(c.after.driver_id) : undefined;
-					if (driver) {
-						if (driver.status !== 'active') {
+				if (!vehicle) continue;
+				const driver = c.after.driver_id != null ? driverById.get(c.after.driver_id) : undefined;
+				const verdict = checkDispatchCompliance({ vehicle, driver, today: ctx.today });
+				if (!verdict.ok) {
+					switch (verdict.messageKey) {
+						case 'errors.dispatch_vehicle_maintenance':
+							return yield* ctx.refuse('errors.dispatch_vehicle_maintenance', {
+								field: verdict.field,
+								values: verdict.values
+							});
+						case 'errors.dispatch_vehicle_expired':
+							return yield* ctx.refuse('errors.dispatch_vehicle_expired', {
+								field: verdict.field,
+								values: verdict.values
+							});
+						case 'errors.dispatch_driver_inactive':
 							return yield* ctx.refuse('errors.dispatch_driver_inactive', {
-								field: 'driver_id',
-								values: { driver: driver.full_name }
+								field: verdict.field,
+								values: verdict.values
 							});
-						}
-						if (driver.license_expiry != null && driver.license_expiry < ctx.today) {
+						case 'errors.dispatch_driver_license_expired':
 							return yield* ctx.refuse('errors.dispatch_driver_license_expired', {
-								field: 'driver_id',
-								values: { driver: driver.full_name }
+								field: verdict.field,
+								values: verdict.values
 							});
-						}
-						if (!driverSatisfiesLicense(driver.license_class, vehicle.required_license_class)) {
+						case 'errors.dispatch_driver_license_mismatch':
 							return yield* ctx.refuse('errors.dispatch_driver_license_mismatch', {
-								field: 'driver_id',
-								values: {
-									driver: driver.full_name,
-									required: vehicle.required_license_class
-								}
+								field: verdict.field,
+								values: verdict.values
 							});
-						}
 					}
 				}
 			}
 
-			// a route's stops set out with it, and go back to the unrouted queue when it is called off
-			const movedIds = changes.flatMap(({ after, changed }) =>
-				changed('status') &&
-				(after.status === 'dispatched' ||
-					after.status === 'en_route' ||
-					after.status === 'cancelled')
+			const needStopsIds = changes.flatMap(({ after, changed }) =>
+				(changed('status') &&
+					(after.status === 'dispatched' ||
+						after.status === 'en_route' ||
+						after.status === 'cancelled')) ||
+				changed('origin_location', 'destination_location')
 					? [after.id]
 					: []
 			);
-			const statusById = new Map(changes.map(({ after }) => [after.id, after.status]));
 			const stops =
-				movedIds.length === 0
+				needStopsIds.length === 0
 					? []
 					: (yield* ctx.query.deliveries({
 							name: 'stop',
 							where: {
-								route_id: { in: movedIds },
+								route_id: { in: needStopsIds },
 								status: { in: ['pending', 'en_route', 'arrived'] }
 							},
+							order_by: { stop_sequence: 'asc' },
 							limit: 10_000,
 							as_of: 'write'
 						})).rows;
-			const stopUpdates = stops.flatMap((stop): WriteInput<'deliveries.update'>[number][] => {
-				const { id, revision, route_id, status } = stop;
-				if (route_id === null) return [];
-				const target = { id, revision };
-				if (statusById.get(route_id) === 'cancelled')
-					return [{ target, set: { route_id: null, status: 'pending' as const } }];
-				return status === 'pending' ? [{ target, set: { status: 'en_route' as const } }] : [];
-			});
 
+			const stopsByRoute = new Map<Id<'routes'>, (typeof stops)[number][]>();
+			for (const stop of stops) {
+				if (stop.route_id === null) continue;
+				const list = stopsByRoute.get(stop.route_id) ?? [];
+				list.push(stop);
+				stopsByRoute.set(stop.route_id, list);
+			}
+
+			const stopUpdates = new Map<Id<'deliveries'>, WriteInput<'deliveries.update'>[number]>();
 			const vehicleUpdates = new Map<
-				(typeof vehicleIds)[number],
+				Id<'vehicles'>,
 				{
-					readonly target: { readonly id: (typeof vehicleIds)[number]; readonly revision: number };
+					readonly target: { readonly id: Id<'vehicles'>; readonly revision: number };
 					readonly set: { readonly status: 'available' | 'en_route' };
 				}
 			>();
@@ -406,14 +348,16 @@ export default model('routes', {
 						? vehicleById.get(c.before.vehicle_id)
 						: undefined;
 
-				const geometryChanged = c.changed('origin_location', 'destination_location', 'waypoints');
-				const plannedDistance = geometryChanged
-					? computeRouteDistanceKm(
-							c.after.origin_location,
-							c.after.destination_location,
-							c.after.waypoints
-						)
-					: undefined;
+				const routeStops = stopsByRoute.get(c.after.id) ?? [];
+				const geometryChanged = c.changed('origin_location', 'destination_location');
+				const plannedDistance =
+					geometryChanged && !c.changed('planned_distance_km')
+						? computeRouteDistanceKm(
+								c.after.origin_location,
+								c.after.destination_location,
+								routeStops.map((s) => s.location)
+							)
+						: undefined;
 
 				const statusChanged = c.changed('status');
 				const actualDeparture =
@@ -445,32 +389,73 @@ export default model('routes', {
 						endOdo !== undefined ||
 						c.changed('start_odometer_km', 'end_odometer_km', 'track') ||
 						reachedDestination)
-						? effStart != null &&
-							effEnd != null &&
-							BigDecimal.isGreaterThanOrEqualTo(toDecimal(effEnd, ZERO), toDecimal(effStart, ZERO))
-							? formatBigDecimal(
-									BigDecimal.subtract(toDecimal(effEnd, ZERO), toDecimal(effStart, ZERO)),
-									2
-								)
-							: c.after.track && c.after.track.length >= 2
-								? computeTrackDistanceKm(c.after.track)
-								: undefined
+						? (deriveActualDistanceKm({
+								startOdometerKm: effStart,
+								endOdometerKm: effEnd,
+								track: c.after.track
+							}) ?? undefined)
 						: undefined;
+
+				const nowActive = isActive(c.after.status);
+				const wasActive = isActive(c.before.status);
+				const becameActive = statusChanged && nowActive;
+
+				const multiEta =
+					!reachedDestination && (geometryChanged || becameActive)
+						? computeMultiStopEtas({
+								origin: vehicle?.last_location ?? c.after.origin_location,
+								fallbackDestination: c.after.destination_location,
+								stops: routeStops.map((s) => ({
+									id: s.id,
+									location: s.location,
+									arrived: s.status === 'arrived'
+								})),
+								currentSpeedKmh: vehicle?.current_speed_kmh
+							})
+						: null;
+				const etaByStopId =
+					multiEta === null
+						? null
+						: new Map(multiEta.perStop.map((item) => [item.id, item.eta_minutes]));
+
+				if (statusChanged && c.after.status === 'cancelled') {
+					for (const stop of routeStops) {
+						stopUpdates.set(stop.id, {
+							target: { id: stop.id, revision: stop.revision },
+							set: {
+								route_id: null,
+								status: 'pending' as const,
+								eta_minutes: null,
+								arrived_at: null
+							}
+						});
+					}
+				} else if (becameActive || (geometryChanged && nowActive)) {
+					for (const stop of routeStops) {
+						const moveEnRoute = becameActive && stop.status === 'pending';
+						// a writer that brings the route's arrival time brings its stops' too
+						const stopEta =
+							moveEnRoute || c.set.eta_minutes === undefined
+								? etaByStopId?.get(stop.id)
+								: undefined;
+						if (moveEnRoute || stopEta !== undefined) {
+							stopUpdates.set(stop.id, {
+								target: { id: stop.id, revision: stop.revision },
+								set: {
+									...(moveEnRoute ? { status: 'en_route' as const } : {}),
+									...(stopEta !== undefined ? { eta_minutes: stopEta } : {})
+								}
+							});
+						}
+					}
+				}
 
 				const etaMinutes = reachedDestination
 					? 0
-					: geometryChanged && !c.changed('eta_minutes')
-						? estimateEtaMinutes(
-								vehicle?.last_location ?? c.after.origin_location,
-								c.after.destination_location,
-								vehicle?.current_speed_kmh
-							)
+					: multiEta !== null && c.set.eta_minutes === undefined
+						? multiEta.routeEtaMinutes
 						: undefined;
 
-				const isActive = c.after.status === 'dispatched' || c.after.status === 'en_route';
-				const wasActive = c.before.status === 'dispatched' || c.before.status === 'en_route';
-
-				// a vehicle's destination is its active route's: only its status follows the route here
 				if (priorVehicle !== undefined && wasActive && priorVehicle.status !== 'maintenance') {
 					vehicleUpdates.set(priorVehicle.id, {
 						target: { id: priorVehicle.id, revision: priorVehicle.revision },
@@ -484,9 +469,10 @@ export default model('routes', {
 					vehicle.status !== 'maintenance'
 				) {
 					if (
-						isActive &&
+						nowActive &&
 						c.after.status === 'en_route' &&
-						(statusChanged || c.changed('vehicle_id'))
+						(statusChanged || c.changed('vehicle_id')) &&
+						vehicle.status !== 'en_route'
 					) {
 						vehicleUpdates.set(vehicle.id, {
 							target: { id: vehicle.id, revision: vehicle.revision },
@@ -494,7 +480,8 @@ export default model('routes', {
 						});
 					} else if (
 						statusChanged &&
-						(c.after.status === 'completed' || c.after.status === 'cancelled')
+						(c.after.status === 'completed' || c.after.status === 'cancelled') &&
+						vehicle.status !== 'available'
 					) {
 						vehicleUpdates.set(vehicle.id, {
 							target: { id: vehicle.id, revision: vehicle.revision },
@@ -515,12 +502,12 @@ export default model('routes', {
 				};
 			});
 
-			if (vehicleUpdates.size === 0 && stopUpdates.length === 0) return sets;
+			if (vehicleUpdates.size === 0 && stopUpdates.size === 0) return sets;
 			return {
 				sets,
 				with: {
 					vehicles: { update: [...vehicleUpdates.values()] },
-					deliveries: { update: stopUpdates }
+					deliveries: { update: [...stopUpdates.values()] }
 				}
 			};
 		}
@@ -560,7 +547,6 @@ export default model('routes', {
 				},
 				{ concurrency: 'unbounded' }
 			);
-			// deleting would leave these on the road with no route; calling the route off returns them to the queue
 			if (deliveries.rows.length > 0) return yield* ctx.refuse('errors.route_stops_under_way');
 			if (vehicles.rows.length === 0) return;
 

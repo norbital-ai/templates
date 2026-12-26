@@ -2,10 +2,8 @@ import type { Id, QueryRow } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import type { GeoPoint } from '../../lib/geo.js';
 
-/** The unrouted queue: stops no route makes yet. */
 export const QUEUE = { route_id: { is_null: true }, status: { eq: 'pending' } } as const;
 
-/** The routes still to finish, drafts included. */
 export const open_routes = (ctx: PageContext) =>
 	ctx.query.routes({
 		name: 'board',
@@ -14,16 +12,17 @@ export const open_routes = (ctx: PageContext) =>
 		limit: 200
 	});
 
-/** The stops on those routes. */
 export const open_stops = (ctx: PageContext) =>
 	ctx.query.deliveries({
 		name: 'stop',
 		where: { route_id: { is: { status: { in: ['planned', 'dispatched', 'en_route'] } } } },
 		order_by: { stop_sequence: 'asc' },
-		limit: 2_000
+		limit: 500
 	});
 
-/** The unrouted queue's pins; its table pages the rest. */
+export const queued_count = (ctx: PageContext) =>
+	ctx.query.deliveries({ name: 'stop', where: QUEUE, aggregate: { count: true } });
+
 export const unrouted_stops = (ctx: PageContext) =>
 	ctx.query.deliveries({
 		name: 'stop',
@@ -32,7 +31,6 @@ export const unrouted_stops = (ctx: PageContext) =>
 		limit: 300
 	});
 
-/** The open alerts' pins; their table pages the rest. */
 export const open_alerts = (ctx: PageContext) =>
 	ctx.query.fleet_alerts({
 		name: 'row',
@@ -45,7 +43,6 @@ export type BoardRoute = QueryRow<'routes', 'board'>;
 export type BoardStop = QueryRow<'deliveries', 'stop'>;
 export type BoardAlert = QueryRow<'fleet_alerts', 'row'>;
 
-/** The record in focus, on the map and in the panel beside it. */
 export type BoardSelection = {
 	readonly model: 'routes' | 'deliveries' | 'fleet_alerts';
 	readonly id: string;
@@ -55,7 +52,6 @@ export type BoardSelection = {
 	readonly vehicle_id: Id<'vehicles'> | null;
 };
 
-/** Who drives a route, as the board names it. */
 export const route_label = (route: BoardRoute): string =>
 	route.driver_id?.full_name ?? route.vehicle_id?.registration_no ?? route.title;
 
@@ -87,15 +83,17 @@ export const select_alert = (alert: BoardAlert): BoardSelection => ({
 });
 
 const ROUTE_COLORS = [
-	'#2563eb',
-	'#0d9488',
-	'#d97706',
-	'#7c3aed',
-	'#db2777',
-	'#059669',
-	'#ea580c',
-	'#4f46e5'
-];
-/** Each route's colour, on the map and beside its name. */
-export const route_color = (routes: readonly BoardRoute[], route: BoardRoute): string =>
-	ROUTE_COLORS[routes.indexOf(route) % ROUTE_COLORS.length] ?? 'var(--brand)';
+	'var(--brand)',
+	'var(--chart-2)',
+	'var(--chart-1)',
+	'var(--info)',
+	'var(--success)',
+	'var(--chart-5)',
+	'var(--chart-3)',
+	'var(--chart-4)'
+] as const;
+
+export const route_color = (routes: readonly BoardRoute[], route: BoardRoute): string => {
+	const index = routes.indexOf(route);
+	return ROUTE_COLORS[(index < 0 ? 0 : index) % ROUTE_COLORS.length] ?? 'var(--brand)';
+};

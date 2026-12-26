@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Id } from '@norbital-ai/fuselage';
+	import type { Id, Instant } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
@@ -15,7 +15,7 @@
 		open_record
 	} from '@norbital-ai/ui';
 	import { Cluster, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
-	import { Effect } from 'effect';
+	import { SvelteSet } from 'svelte/reactivity';
 	import {
 		route_color,
 		route_label,
@@ -42,7 +42,6 @@
 		routes: readonly BoardRoute[];
 		stops: readonly BoardStop[];
 		alerts: readonly BoardAlert[];
-		/** Every open alert; `alerts` holds the latest. */
 		alertCount: number;
 		on_plan?: () => void;
 		tab: string;
@@ -51,65 +50,26 @@
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 
 	const mayResolve = $derived(ctx.catalog?.fleet_alerts?.update !== undefined);
-	const mayRequeue = $derived(mayResolve && ctx.catalog?.deliveries?.update !== undefined);
 	const mayReport = $derived(ctx.catalog?.fleet_alerts?.create !== undefined);
-	let reporting = $state(false);
+	let reportingAt = $state<Instant | null>(null);
+	const expandedRoutes = new SvelteSet<string>();
+
+	function toggleExpanded(routeId: string): void {
+		if (expandedRoutes.has(routeId)) expandedRoutes.delete(routeId);
+		else expandedRoutes.add(routeId);
+	}
 
 	const SELECTED = 'ring-2 ring-inset ring-brand';
-	/** Focuses a row, or clears the focus it had. */
 	const toggle = (next: BoardSelection) => {
 		selection = selection?.id === next.id ? null : next;
 	};
 	const rowClass = (row: { readonly id: string }) =>
 		selection?.id === row.id ? 'bg-accent' : undefined;
-	/** A row focused from the map comes into view. */
 	const reveal = (element: Element) => element.scrollIntoView({ block: 'nearest' });
 
-	/** Returns a failed delivery to the unrouted queue and closes the alerts it raised. */
-	const requeue = (id: Id<'deliveries'> | null) =>
-		Effect.gen(function* () {
-			const found =
-				id === null
-					? null
-					: yield* Effect.all(
-							{
-								deliveries: ctx.query.deliveries({
-									name: 'row',
-									where: { id: { eq: id }, status: { eq: 'failed' } },
-									limit: 1
-								}),
-								fleet_alerts: ctx.query.fleet_alerts({
-									name: 'row',
-									where: {
-										delivery_id: { eq: id },
-										status: { in: ['open', 'acknowledged'] }
-									},
-									limit: 50,
-									omit: ['summary', 'resolution_notes']
-								})
-							},
-							{ concurrency: 'unbounded' }
-						);
-			const failed = found?.deliveries.rows[0];
-			if (found === null || failed === undefined)
-				return yield* Effect.fail(new Error(t('board.requeue_none')));
-			return yield* ctx.transaction([
-				ctx.update.deliveries([{ target: failed, set: { status: 'pending', route_id: null } }]),
-				...(found.fleet_alerts.rows.length === 0
-					? []
-					: [
-							ctx.update.fleet_alerts(
-								found.fleet_alerts.rows.map((alert) => ({
-									target: alert,
-									set: {
-										status: 'resolved' as const,
-										resolution_notes: t('board.requeued_note')
-									}
-								}))
-							)
-						])
-			]);
-		});
+	function openReportSheet(): void {
+		reportingAt = ctx.clock('minute').now;
+	}
 </script>
 
 {#snippet routesTab()}
@@ -126,21 +86,27 @@
 				{#each routes as route (route.id)}
 					{@const own = stops.filter((stop) => stop.route_id?.id === route.id)}
 					{@const focused = selection?.id === route.id}
+					{@const isExpanded =
+						expandedRoutes.has(route.id) ||
+						(selection?.model === 'deliveries' && selection.route_id === route.id)}
 					<Surface padding="sm" class={focused ? SELECTED : undefined}>
 						<Stack gap="xs" {@attach focused ? reveal : undefined}>
-							<Cluster align="center" justify="between" gap="xs">
+							<Inline align="center" justify="between" gap="xs">
 								<Button
 									variant="ghost"
+									class="min-w-0 justify-start"
 									aria-pressed={focused}
 									onclick={() => toggle(select_route(route))}
 								>
-									<span class="size-2.5 rounded-full" style:background={route_color(routes, route)}
+									<span
+										class="size-2.5 shrink-0 rounded-full"
+										style:background={route_color(routes, route)}
 									></span>
-									{route_label(route)}
+									<span class="min-w-0 truncate">{route_label(route)}</span>
 								</Button>
 								<Inline align="center" gap="xs">
 									{#if route.eta_minutes !== null && route.status !== 'planned'}
-										<Badge variant="info">
+										<Badge variant="info" class="tabular-nums">
 											{t('app.live.overlay_eta', { minutes: route.eta_minutes })}
 										</Badge>
 									{/if}
@@ -158,63 +124,85 @@
 										<Icon name="lucide:external-link" class="size-3.5" />
 									</Button>
 								</Inline>
-							</Cluster>
+							</Inline>
 							<Cluster align="center" justify="between" gap="xs" class="text-meta">
-								<span>{route.vehicle_id?.registration_no} · {route.route_number}</span>
+								<span class="min-w-0 truncate">
+									{route.vehicle_id?.registration_no} · {route.route_number}
+								</span>
 								{#if own.length > 0}
-									<span class="tabular-nums">
-										{t('board.stops_progress', {
-											done: own.filter((stop) => stop.status === 'delivered').length,
-											total: own.length
-										})}
-									</span>
-								{/if}
-							</Cluster>
-							{#each own as stop (stop.id)}
-								{@const stopFocused = selection?.id === stop.id}
-								<Cluster
-									align="center"
-									justify="between"
-									gap="xs"
-									class={['rounded-control', stopFocused && SELECTED]}
-									{@attach stopFocused ? reveal : undefined}
-								>
 									<Button
 										variant="ghost"
-										aria-pressed={stopFocused}
-										onclick={() => toggle(select_stop(stop, route))}
+										aria-expanded={isExpanded}
+										onclick={() => toggleExpanded(route.id)}
 									>
-										{stop.stop_sequence}. {stop.consignee_name}
+										<Icon
+											name={isExpanded ? 'lucide:chevron-down' : 'lucide:chevron-right'}
+											class="size-3.5 shrink-0"
+										/>
+										<span class="tabular-nums">
+											{t('board.stops_progress', {
+												done: own.filter((stop) => stop.status === 'delivered').length,
+												total: own.length
+											})}
+										</span>
 									</Button>
-									<Inline align="center" gap="xs">
-										{#if stop.pod_verification_status !== 'pending'}
-											<Badge
-												variant={stop.pod_verification_status === 'verified'
-													? 'success'
-													: 'warning'}
-											>
-												{t(
-													`models.deliveries.fields.pod_verification_status.${stop.pod_verification_status}`
-												)}
-											</Badge>
-										{:else}
-											<StateBadge
-												{ctx}
-												state={stop.status}
-												label={t(`models.deliveries.fields.status.${stop.status}`)}
-											/>
-										{/if}
+								{/if}
+							</Cluster>
+							{#if isExpanded}
+								{#each own as stop (stop.id)}
+									{@const stopFocused = selection?.id === stop.id}
+									<Inline
+										align="center"
+										justify="between"
+										gap="xs"
+										class={['rounded-control', stopFocused && SELECTED]}
+										{@attach stopFocused ? reveal : undefined}
+									>
 										<Button
 											variant="ghost"
-											size="icon"
-											aria-label={t('board.open')}
-											onclick={() => open_record('deliveries', stop.id)}
+											class="min-w-0 justify-start"
+											aria-pressed={stopFocused}
+											onclick={() => toggle(select_stop(stop, route))}
 										>
-											<Icon name="lucide:external-link" class="size-3.5" />
+											<span class="min-w-0 truncate tabular-nums">
+												{stop.stop_sequence}. {stop.consignee_name}
+											</span>
 										</Button>
+										<Inline align="center" gap="xs">
+											{#if stop.eta_minutes != null && !['delivered', 'failed'].includes(stop.status)}
+												<Badge variant="outline" class="tabular-nums">
+													{t('app.live.overlay_eta', { minutes: stop.eta_minutes })}
+												</Badge>
+											{/if}
+											{#if stop.pod_verification_status !== 'pending'}
+												<Badge
+													variant={stop.pod_verification_status === 'verified'
+														? 'success'
+														: 'warning'}
+												>
+													{t(
+														`models.deliveries.fields.pod_verification_status.${stop.pod_verification_status}`
+													)}
+												</Badge>
+											{:else}
+												<StateBadge
+													{ctx}
+													state={stop.status}
+													label={t(`models.deliveries.fields.status.${stop.status}`)}
+												/>
+											{/if}
+											<Button
+												variant="ghost"
+												size="icon"
+												aria-label={t('board.open')}
+												onclick={() => open_record('deliveries', stop.id)}
+											>
+												<Icon name="lucide:external-link" class="size-3.5" />
+											</Button>
+										</Inline>
 									</Inline>
-								</Cluster>
-							{/each}
+								{/each}
+							{/if}
 						</Stack>
 					</Surface>
 				{/each}
@@ -232,7 +220,6 @@
 		order_by={{ created_at: 'desc' }}
 		on_open={({ id }) => {
 			const stop = stops.find((candidate) => candidate.id === id);
-			// only an open route's stops are on the map
 			if (stop === undefined) open_record('deliveries', id);
 			else
 				toggle(
@@ -243,21 +230,12 @@
 				);
 		}}
 		row_class={rowClass}
-		actions={[
-			{ label: t('board.open'), run: ({ id }) => open_record('deliveries', id) },
-			...(mayRequeue
-				? [
-						{
-							label: t('board.requeue_stop'),
-							run: ({ id }: { readonly id: Id<'deliveries'> }) => requeue(id)
-						}
-					]
-				: [])
-		]}
+		actions={[{ label: t('board.open'), run: ({ id }) => open_record('deliveries', id) }]}
 		toolbar={{ title: false }}
 		columns={[
 			'consignee_name',
 			'status',
+			'eta_minutes',
 			'pod_verification_status',
 			'do_reference',
 			'route_id',
@@ -292,16 +270,11 @@
 							label: t('board.resolve'),
 							run: (alert: { readonly id: Id<'fleet_alerts'>; readonly revision: number }) =>
 								ctx.update.fleet_alerts([{ target: alert, set: { status: 'resolved' } }])
-						},
-						{
-							label: t('board.requeue_stop'),
-							run: (alert: { readonly delivery_id: Id<'deliveries'> | null }) =>
-								requeue(alert.delivery_id)
 						}
 					]
 				: [])
 		]}
-		toolbar={{ title: false, new: mayReport ? () => (reporting = true) : false }}
+		toolbar={{ title: false, new: mayReport ? openReportSheet : false }}
 		columns={['severity', 'summary', 'status', 'alert_type', 'vehicle_id', 'recorded_at']}
 	/>
 {/snippet}
@@ -333,14 +306,14 @@
 	]}
 />
 
-<Sheet open={reporting} on_open_change={(open) => (reporting = open)}>
-	{#if reporting}
+<Sheet open={reportingAt !== null} on_open_change={(open) => !open && (reportingAt = null)}>
+	{#if reportingAt !== null}
 		<RecordShell
 			{ctx}
 			of="fleet_alerts"
 			mode="create"
-			values={{ recorded_at: ctx.clock('minute').now }}
-			on_done={() => (reporting = false)}
+			values={{ recorded_at: reportingAt }}
+			on_done={() => (reportingAt = null)}
 		/>
 	{/if}
 </Sheet>

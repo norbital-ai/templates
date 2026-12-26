@@ -21,7 +21,18 @@
 	const vertices = $derived<readonly Vertex[]>(view.value ?? []);
 	const compact = $derived(view.mode === 'show' && view.dense === true);
 
-	// the ring closes on its first corner
+	let nextKey = 1;
+	let rowKeys = $state<number[]>([]);
+	$effect(() => {
+		const targetLen = vertices.length;
+		if (rowKeys.length < targetLen) {
+			const extra = Array.from({ length: targetLen - rowKeys.length }, () => nextKey++);
+			rowKeys = [...rowKeys, ...extra];
+		} else if (rowKeys.length > targetLen) {
+			rowKeys = rowKeys.slice(0, targetLen);
+		}
+	});
+
 	const ring = $derived(vertices.length > 2 ? [...vertices, ...vertices.slice(0, 1)] : vertices);
 	const corners = $derived(
 		vertices.map(({ lat, lng }, index) => ({
@@ -32,6 +43,23 @@
 		}))
 	);
 
+	function rowCenter(): Point | null {
+		const candidate = view.row?.['center'];
+		if (
+			candidate !== null &&
+			typeof candidate === 'object' &&
+			'lat' in candidate &&
+			'lng' in candidate &&
+			typeof candidate.lat === 'number' &&
+			typeof candidate.lng === 'number' &&
+			Number.isFinite(candidate.lat) &&
+			Number.isFinite(candidate.lng)
+		) {
+			return { lat: candidate.lat, lng: candidate.lng };
+		}
+		return null;
+	}
+
 	function updateVertex(index: number, patch: Partial<Vertex>): void {
 		if (view.mode !== 'edit') return;
 		view.on_change(vertices.map((v, i) => (i === index ? { ...v, ...patch } : v)));
@@ -39,20 +67,22 @@
 
 	function addVertex(point: Point): void {
 		if (view.mode !== 'edit') return;
+		rowKeys = [...rowKeys, nextKey++];
 		view.on_change([...vertices, { lat: point.lat, lng: point.lng }]);
 	}
 
-	/** A corner to type over, beside the last one. */
 	function addTyped(): void {
 		const last = vertices[vertices.length - 1];
+		const base = last ?? rowCenter() ?? { lat: 0, lng: 0 };
 		addVertex({
-			lat: last === undefined ? 1.3206 : Number((last.lat + 0.002).toFixed(5)),
-			lng: last?.lng ?? 103.6368
+			lat: last === undefined ? base.lat : Number(Math.min(90, base.lat + 0.002).toFixed(5)),
+			lng: base.lng
 		});
 	}
 
 	function removeVertex(index: number): void {
 		if (view.mode !== 'edit') return;
+		rowKeys = rowKeys.filter((_, i) => i !== index);
 		view.on_change(vertices.filter((_, i) => i !== index));
 	}
 </script>
@@ -70,16 +100,17 @@
 		{#if vertices.length === 0}
 			<p class="text-meta">{t('boundary.empty')}</p>
 		{:else}
-			{#each vertices as v, idx (idx)}
+			{#each vertices as v, idx (rowKeys[idx] ?? idx)}
 				<Surface tone="subtle" padding="sm" radius="control">
 					<Grid minimum="compact" gap="sm">
 						<FieldControl
-							id={`${uid}-lat-${idx}`}
+							id={`${uid}-lat-${rowKeys[idx] ?? idx}`}
 							label={t('boundary.vertex_lat', { index: idx + 1 })}
 						>
 							<Input
-								id={`${uid}-lat-${idx}`}
+								id={`${uid}-lat-${rowKeys[idx] ?? idx}`}
 								type="number"
+								inputmode="decimal"
 								min="-90"
 								max="90"
 								step="0.0001"
@@ -92,12 +123,13 @@
 							/>
 						</FieldControl>
 						<FieldControl
-							id={`${uid}-lng-${idx}`}
+							id={`${uid}-lng-${rowKeys[idx] ?? idx}`}
 							label={t('boundary.vertex_lng', { index: idx + 1 })}
 						>
 							<Input
-								id={`${uid}-lng-${idx}`}
+								id={`${uid}-lng-${rowKeys[idx] ?? idx}`}
 								type="number"
+								inputmode="decimal"
 								min="-180"
 								max="180"
 								step="0.0001"
@@ -112,7 +144,7 @@
 						<Inline align="end">
 							<Button variant="ghost" disabled={view.disabled} onclick={() => removeVertex(idx)}>
 								<Icon name="lucide:trash-2" class="size-3.5" />
-								{t('waypoints.remove')}
+								{t('boundary.remove_vertex')}
 							</Button>
 						</Inline>
 					</Grid>
@@ -134,7 +166,9 @@
 	</span>
 {:else}
 	<Stack gap="xs">
-		<span class="text-meta">{t('boundary.vertex_count', { count: vertices.length })}</span>
+		<span class="text-meta tabular-nums">
+			{t('boundary.vertex_count', { count: vertices.length })}
+		</span>
 		<PointMap {ctx} key="geofence-boundary" line={ring} pins={corners} />
 	</Stack>
 {/if}

@@ -1,23 +1,72 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Column, Grid } from '@norbital-ai/ui/layout';
+	import { Column, Grid, Inline } from '@norbital-ai/ui/layout';
 	import {
+		Button,
 		Field,
 		Form,
+		Icon,
 		RecordForm,
 		RecordShell,
 		type RecordView,
 		Section,
 		Sheet,
-		Table
+		Table,
+		use_act
 	} from '@norbital-ai/ui';
 
 	let { view, ctx }: { view: RecordView<'routes'>; ctx: PageContext } = $props();
-	const t = ctx.t;
+	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const hideVehicle = $derived(view.mode === 'create' && view.values.vehicle_id != null);
+	const mayUpdate = $derived(ctx.catalog?.routes?.update !== undefined);
+	const move = use_act(ctx);
 	let createDeliveryOpen = $state(false);
+
+	function transitionTo(
+		next: 'dispatched' | 'en_route' | 'arrived' | 'completed' | 'cancelled'
+	): void {
+		if (record === null) return;
+		move.run(
+			ctx.update.routes([
+				{ target: { id: record.id, revision: record.revision }, set: { status: next } }
+			])
+		);
+	}
 </script>
+
+{#snippet routeActions()}
+	{#if record !== null && mayUpdate}
+		<Inline gap="xs" align="center">
+			{#if record.status === 'planned'}
+				<Button variant="brand" disabled={move.pending} onclick={() => transitionTo('dispatched')}>
+					<Icon name="lucide:send" class="size-3.5" />
+					{t('board.dispatch')}
+				</Button>
+			{:else if record.status === 'dispatched'}
+				<Button variant="brand" disabled={move.pending} onclick={() => transitionTo('en_route')}>
+					<Icon name="lucide:navigation" class="size-3.5" />
+					{t('route.action_start')}
+				</Button>
+			{:else if record.status === 'en_route'}
+				<Button variant="brand" disabled={move.pending} onclick={() => transitionTo('arrived')}>
+					<Icon name="lucide:flag" class="size-3.5" />
+					{t('route.action_arrive')}
+				</Button>
+			{:else if record.status === 'arrived'}
+				<Button variant="brand" disabled={move.pending} onclick={() => transitionTo('completed')}>
+					<Icon name="lucide:check" class="size-3.5" />
+					{t('route.action_complete')}
+				</Button>
+			{/if}
+			{#if record.status === 'planned' || record.status === 'dispatched' || record.status === 'en_route'}
+				<Button variant="outline" disabled={move.pending} onclick={() => transitionTo('cancelled')}>
+					{t('route.action_cancel')}
+				</Button>
+			{/if}
+		</Inline>
+	{/if}
+{/snippet}
 
 {#snippet routeSections()}
 	<Section icon="lucide:route" first name="dispatch" title={t('section.route_dispatch')}>
@@ -47,7 +96,6 @@
 			<Field {ctx} name="destination_name" />
 			<Column span="all"><Field {ctx} name="origin_location" /></Column>
 			<Column span="all"><Field {ctx} name="destination_location" /></Column>
-			<Column span="all"><Field {ctx} name="waypoints" /></Column>
 		</Grid>
 	</Section>
 	<Section icon="lucide:gauge" name="metrics" title={t('section.route_metrics')}>
@@ -92,6 +140,7 @@
 				'delivery_number',
 				'consignee_name',
 				'do_reference',
+				'eta_minutes',
 				'ordered_qty',
 				'delivered_qty',
 				'status',
@@ -106,6 +155,7 @@
 		mode={view.mode}
 		id={record.id}
 		subtitle={['vehicle_id', 'status', 'eta_minutes']}
+		actions={routeActions}
 		tabs={[
 			{
 				name: 'deliveries',

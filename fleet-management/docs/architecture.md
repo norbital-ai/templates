@@ -1,6 +1,6 @@
 # How Fleet Management works
 
-A dispatcher needs three answers all day: where the vehicles are, which one should take which stop, and whether the goods arrived. They usually live in a GPS vendor's portal, a spreadsheet and a chat group. Here positions, routes, deliveries and vehicle records are one set of data, and whatever needs a person becomes an alert.
+Fleet Management brings GPS telemetry, route planning, multi-stop deliveries, proof of delivery, and vehicle logs into one closed system. Every fact has one canonical owner, pure TypeScript kernels hold business math and transitions, and thin Fuselage models and automations enforce persistence and authority.
 
 ## The records
 
@@ -9,90 +9,95 @@ flowchart LR
   drivers --> vehicles
   vehicles --> routes
   drivers --> routes
-  routes -->|stops| deliveries
+  routes -->|canonical stops| deliveries
   vehicles --> vehicle_logs
+  geofences -.->|active_geofences| vehicles
   vehicles --> fleet_alerts
   routes --> fleet_alerts
   deliveries --> fleet_alerts
   geofences --> fleet_alerts
 ```
 
-| Model          | What one row is                                                                                                                                      |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vehicles`     | A vehicle, its papers and service dates, and its latest GPS fix. There is no table of pings                                                          |
-| `drivers`      | A driver and their licence. The scorecard is calculated when it is shown                                                                             |
-| `routes`       | One run: planned and dispatched, or an `unscheduled_trip` opened when a vehicle drives off without one. It keeps the driven track, at most 60 points |
-| `deliveries`   | One stop. Without a `route_id` it waits in the unrouted queue                                                                                        |
-| `vehicle_logs` | An inspection, maintenance job, fuel receipt or incident                                                                                             |
-| `geofences`    | A circle or polygon, with optional speed and idling limits                                                                                           |
-| `fleet_alerts` | Something a person must look at. Speeding and idling that go on count on the open alert                                                              |
+| Model          | What one row represents                                                                                                                                   |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vehicles`     | A vehicle, compliance dates, service schedule, live GPS snapshot, and immutable `active_geofences` zone IDs. Raw ping logs are not stored                 |
+| `drivers`      | A driver and licence record. Safety and efficiency scorecards are calculated on read                                                                      |
+| `routes`       | One dispatched run or an `unscheduled_trip` opened on unrouted movement. Holds a simplified track of at most 60 points. Stops live in `deliveries` alone  |
+| `deliveries`   | The sole canonical stop record (`stop_sequence`, per-stop `eta_minutes`, `arrived_at`, POD verification, and SHA-256 fingerprint). Unrouted when unlinked |
+| `vehicle_logs` | One DVIR inspection, maintenance work order, fuel/toll receipt, or incident/summons                                                                       |
+| `geofences`    | A circle or polygon zone with optional speed limit, maximum idle threshold, and enter/exit alerts. Polygon `center` is derived as its centroid            |
+| `fleet_alerts` | An actionable alert. Repeated overspeeding, idling, and intake failures aggregate onto the open alert (`occurrence_count`, `ended_at`)                    |
 
-Four custom fields hold structured values: `route_waypoints`, `route_track`, `geofence_boundary` and `vehicle_log_details` (one shape per kind of log).
+Three custom fields hold structured values: `route_track`, `geofence_boundary`, and `vehicle_log_details`.
 
-## What each status means
+## Record lifecycles and locks
 
-| Record         | Status path                                                                        | Locked once closed, except for                          |
-| -------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `routes`       | planned → dispatched → en route → arrived → completed; cancelled before it arrives | `cargo_notes`                                           |
-| `deliveries`   | pending → en route → arrived → delivered, partial or failed                        | `notes` and `pod_verification_status`, once `delivered` |
-| `vehicle_logs` | open → in progress → completed, or waived                                          | `notes` and `attachments`, once `completed`             |
-| `fleet_alerts` | open ↔ acknowledged → resolved                                                     | `resolution_notes`                                      |
+| Record         | State transitions                                                                   | Mutable while locked                                                             |
+| -------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| `routes`       | `planned` -> `dispatched` -> `en_route` -> `arrived` -> `completed`, or `cancelled` | `cargo_notes`                                                                    |
+| `deliveries`   | `pending` -> `en_route` -> `arrived` -> `delivered`, `partial`, or `failed`         | `notes`, `pod_verification_status`, and first server-computed `pod_photo_sha256` |
+| `vehicle_logs` | `open` -> `in_progress` -> `completed` or `waived`                                  | `notes`, `attachments`                                                           |
+| `fleet_alerts` | `open` <-> `acknowledged` -> `resolved`                                             | `resolution_notes`                                                               |
 
-- **A route carries its stops and its vehicle.** Dispatching it sends its stops `en_route`. Cancelling it returns the stops not yet made to the queue. A route with stops on the road cannot be deleted.
-- **Dispatch is gated.** Moving a planned route to `dispatched` or `en_route` checks the vehicle's state and papers, and the driver's status, licence date and class.
-- **A failed stop goes back to `pending`,** without a route and without what the last attempt recorded. Its history keeps that.
+Unscheduled trips may also close directly from `planned` to `completed` if a vehicle parks before the create effect advances the trip to `en_route`.
 
-## Planning
+## Core invariants
 
-`plan_routes` takes the queue (up to 300 stops) and the free vehicles (up to 100) that have a qualified driver and a position, or a depot to leave from. `src/lib/planner.ts` starts each run with far-apart stops, adds every other stop where it costs least, and then moves stops between runs while that shortens the longest run and the total driving. A run has at most 100 stops.
+| Invariant                 | Rule enforced                                                                                                                                        |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Single stop source        | `deliveries` owns route stops. `routes.planned_distance_km`, 250 m stop arrival, and per-stop ETAs derive from ordered remaining `deliveries`        |
+| Dispatch compliance       | Moving a route to `dispatched` or `en_route` checks vehicle status, statutory expiries, driver status, licence expiry, and required licence class    |
+| Monotonic telemetry       | Stale fixes (`last_ping_at < stored`) are rejected, odometer never moves backwards, and telemetry never clobbers `vehicles.status = 'maintenance'`   |
+| Immutable zone membership | `vehicles.active_geofences` stores `Id<'geofences'>`. Deactivating or deleting a geofence prunes its ID from affected vehicles                       |
+| POD verification order    | `evaluatePodStatus` applies strict precedence: `duplicate_photo`, `off_site` (>300 m), `quantity_mismatch`, `unsigned`, then `verified`              |
+| Server photo hashing      | `pod_photo_sha256` is computed from stored `pod_photos` metadata via `ctx.files.meta`. Altering a populated hash on a delivered stop is refused      |
+| Convergent vehicle logs   | Same-vehicle batch patches merge commutatively. Grounding and `km_per_liter` converge across `create`, `update`, `waive`, and `delete`               |
+| Quiet background sync     | `gps_transponder` implements a `check` probe and `vehicles.transponder` skips no-op stationary heartbeats so parked fleets leave the database asleep |
+| Public tracking isolation | Anonymous visitors hold only `fleet_tracking` (no table reads, 120 calls/hour per IP). `track_delivery` returns one stop's status, ETA, and POD only |
 
-Travel time is straight-line distance × 1.22 at 42 km/h, plus 10 minutes a stop. With Google Routes connected, the chosen routes are timed again in traffic. The result is draft routes, written in one act. **Re-plan drafts** takes the drafts' stops back and plans them again with the queue. Stops that do not fit stay in the queue.
+## Workflows
 
-## From a GPS fix to an alert
+### Planning
 
-1. `vehicles.transponder` polls the gateway every 5 minutes, and at once when its signed webhook arrives. `vehicles.gps_csv` reads a sheet. A fix that changes nothing worth keeping is not written.
-2. **The vehicle's write** refuses to go back in time, works out its status (moving, idle, stopped), and finds which active geofences it is in.
-3. **After the write,** the route's track, distance, arrival time and waypoints are updated. A vehicle moving at over 10 km/h, 1.5 km from its last fix and with no open route, gets an `unscheduled_trip`, which closes when the ignition goes off.
-4. **Alerts** are raised for speed over the tightest limit that applies, entering or leaving a zone, idling past the limit (20 minutes by default), and a fuel drop of 12 % or more while parked.
+`plan_routes` assigns up to 300 unrouted deliveries across up to 100 free vehicles that have compliant documents, a qualified active driver, and either a live position or a depot geofence. `src/lib/planner.ts` seeds routes with distant stops, inserts stops at minimum incremental cost, and balances total duration with a cap of 100 stops per run.
 
-`check_fleet_health` watches what no fix reports: a vehicle driving or idling that has been silent for 30 minutes, vehicle papers and licences 30 days before they expire, and services 14 days or 500 km ahead. Time triggers start it, so nothing scans on a schedule. `refresh_route_eta` works out arrivals on request and raises an alert for a route 15 minutes late or more.
+Travel times default to `haversineKm * 1.22` at 42 km/h plus 10 minutes unload time per stop. When Google Routes is connected, `plan_routes` refines leg durations via `/directions/v2:computeRoutes` in chunks of up to 26 stops and falls back to estimates if Google is unavailable. Re-planning replaces only auto-planned draft routes and leaves manually created standing routes intact. Positions and unscheduled trips are read as a snapshot, so vehicles may keep sending while Google is asked; a stop, route, vehicle or driver that changes meanwhile stops the whole plan with a conflict.
 
-## Proof of delivery
+### Live telemetry and ETAs
 
-When a stop is delivered or partly delivered, its proof is judged in this order, and the first that fails names the result: a photo already used on another delivery, more than 300 m from the address, a different quantity, no signature or name. Otherwise it is `verified`. Without a position of its own, a proof takes the vehicle's. Anything but `verified` raises an alert.
+1. `vehicles.transponder` polls the gateway every 5 minutes (gated by `gps_transponder.check`) and handles signed webhooks immediately. `vehicles.gps_csv` imports positions from CSV/XLSX. Both reuse `foldTransponderFixes` and omit non-telemetry columns.
+2. `vehicles.update.transform` runs `applyVehicleTelemetrySnapshot` to guard timestamp order, preserve non-null heading and fuel, keep odometer monotonic, protect `maintenance` status, and compute sorted `active_geofences` IDs.
+3. `vehicles.update.effect` runs `evaluateTelemetryEffects` to append compressed track points (at most 60 points), advance `dispatched` routes and their pending stops to `en_route` on movement, mark remaining deliveries `arrived` with `arrived_at` within 250 m, recompute per-stop and route ETAs, open or close `unscheduled_trip` routes, and deduplicate overspeed, geofence, idle, and parked fuel-drop alerts.
+4. `refresh_route_eta` walks active routes in pages of 100, computes per-stop ETAs via `/distanceMatrix/v2:computeRouteMatrix` (single leg), `/directions/v2:computeRoutes` (multi-stop), or distance estimates, writes `deliveries.eta_minutes` and `routes.eta_minutes`, and raises one `route_delay` alert per delayed route (>= 15 minutes late). It asks Google for every route first and writes afterwards: a route whose status, vehicle, ends or stops changed meanwhile keeps its change and is left out. A write that meets a position in the same instant is repeated without asking Google again.
+5. `check_fleet_health` runs from declarative time triggers (30-minute heartbeat timeout coalesced to 5-minute buckets, with a second look 5 minutes later for vehicles whose first check met another one coming back, 30-day compliance lead and +1-day expired check, 14-day service date lead) and a `service_due` write trigger (500 km lead).
 
-**Public tracking.** A visitor holds only `fleet_tracking`, which can read nothing and may call only `track_delivery`. That call looks up one token and answers the status, arrival, plate and proof, or nothing. Each address may ask 120 times an hour.
+### Driver message intake
 
-## Messages from drivers
+`process_fleet_message` runs without `batch` so burst messages are never dropped. It skips already-filed messages via indexed `source_message_id` lookups, filters readable attachments before calling AI, drops trivial acknowledgement chatter (`ok`, `thanks`) with zero AI calls, and calls `ctx.ai.sys_2.infer` in `mode: 'single'` (up to 16 files). For PODs, it restricts `pod_photos` to `image/*` and `application/pdf`, appends rather than overwriting existing photos, and computes real SHA-256 digests before updating `deliveries`.
 
-`process_fleet_message` reads each inbound message on the workspace's WhatsApp and email connections once. System 2 reads the text and its pictures and PDFs, and files a proof on an open delivery or a log on a vehicle. Chatter is ignored. A message that names no known delivery or vehicle raises a `delivery_exception`. Messages the AI could not read share one `message_intake` alert.
+## Permissions
 
-Logs act on the vehicle. A critical defect or a started repair puts it in `maintenance`. A finished repair sets the next service, and returns the vehicle to service when nothing else holds it. Fuel receipts are checked against the tank size and the vehicle's position, and incidents are given to whoever was driving.
+Default teams live in [`seed/public/sys_team.json`](../seed/public/sys_team.json) and can be edited in Settings -> Organization -> Teams.
 
-## Who may do what
+| Policy                | Viewers | Dispatchers | Administrators | Scope                                                                                                                |
+| --------------------- | :-----: | :---------: | :------------: | -------------------------------------------------------------------------------------------------------------------- |
+| `fleet_read`          |    ✓    |      ✓      |       ✓        | Read all fleet records and open both staff apps                                                                      |
+| `fleet_operations`    |         |      ✓      |       ✓        | Write vehicles, routes, deliveries, logs, and alerts; run planning, ETA refresh, health checks, and transponder sync |
+| `fleet_configuration` |         |             |       ✓        | Write drivers, geofences, and workspace connections                                                                  |
 
-The starting teams are in [`seed/public/sys_team.json`](../seed/public/sys_team.json). An administrator edits them in **Settings → Organization → Teams**.
+Internal policies are `fleet_automation` (syncs and automations), `delivery_tracking` (`track_delivery` read scope), and `fleet_tracking` (public visitor call scope).
 
-| Policy                | Viewers | Dispatchers | Administrators | Allows                                                                                                                |
-| --------------------- | :-----: | :---------: | :------------: | --------------------------------------------------------------------------------------------------------------------- |
-| `fleet_read`          |    ✓    |      ✓      |       ✓        | Open both staff apps and read every record                                                                            |
-| `fleet_operations`    |         |      ✓      |       ✓        | Write vehicles, routes, deliveries, logs and alerts; plan, refresh arrivals, check fleet health and sync transponders |
-| `fleet_configuration` |         |             |       ✓        | Write drivers, geofences and connections                                                                              |
+## Code layout
 
-`fleet_automation` is the system's own, for the syncs and automations. `delivery_tracking` is what `track_delivery` reads with. `fleet_tracking` is the public visitor's.
-
-## Where the code is
-
-| Path                                                     | What is there                                                                                                        |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `src/app/operations/`                                    | The **Dispatch Board**: `live-panel.svelte`, `plan-panel.svelte`, and `bulk-stops.ts` (reading a pasted list)        |
-| `src/app/configuration/`                                 | **Vehicles**, **Drivers**, **Geofences** and **Fleet Logs**                                                          |
-| `src/app/tracking/`                                      | The public **Track Delivery** page                                                                                   |
-| `src/data/model/vehicles/`                               | The snapshot rules, the two position syncs and `vehicle_logs/`                                                       |
-| `src/data/model/routes/`                                 | Dispatch rules, and `deliveries/` with its sheet import and PDF receipt (`pod-pdf.ts`)                               |
-| `src/data/model/drivers/`, `geofences/`, `fleet_alerts/` | The other three models                                                                                               |
-| `src/automation/`                                        | `plan_routes`, `refresh_route_eta`, `check_fleet_health`, `process_fleet_message`, `track_delivery`                  |
-| `src/integration/`                                       | `gps_transponder` and `google_routes`. WhatsApp and email are Norbital's own connections                             |
-| `src/lib/geo.ts`                                         | Distance, zones, track simplification, licence classes and gateway formats                                           |
-| `src/lib/planner.ts`, `analytics.ts`                     | Route planning; driver scores and running costs                                                                      |
-| `tests/`                                                 | Telemetry and routes, planning and imports, zones, arrivals, unscheduled trips, messages and health, public tracking |
+| Path                                                     | Responsibility                                                                                                                                                |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/app/operations/`                                    | Dispatch Board (`+board.page.svelte`, `live-panel.svelte`, `plan-panel.svelte`, `bulk-stops.ts`) and Fleet Logs (`+logs.page.svelte`)                         |
+| `src/app/configuration/`                                 | Vehicles, Drivers, and Geofences pages                                                                                                                        |
+| `src/app/tracking/`                                      | Public Track Delivery page (`+status.page.svelte`)                                                                                                            |
+| `src/data/model/vehicles/`                               | `vehicles` model, `telemetry.ts` kernel, `transponder`/`gps_csv` syncs, `vehicle-map-tab.svelte`, and `vehicle_logs/` (`+model.ts`, `rules.ts`)               |
+| `src/data/model/routes/`                                 | `routes` model, `dispatch.ts` kernel, and `deliveries/` (`+model.ts`, `pod.ts`, `stops_csv`, `pod-pdf.ts`, `pod-receipt-dialog.svelte`)                       |
+| `src/data/model/drivers/`, `geofences/`, `fleet_alerts/` | Driver, geofence, and alert models and representations                                                                                                        |
+| `src/automation/`                                        | Five automations plus pure `health.ts` and `intake.ts` kernels                                                                                                |
+| `src/integration/`                                       | `gps_transponder` (with `check` probe) and `google_routes`                                                                                                    |
+| `src/lib/`                                               | `geo.ts` (geometry, multi-stop ETAs, track simplification, Traccar normalization), `planner.ts`, `analytics.ts`, `beside-evidence.svelte`, `point-map.svelte` |
+| `tests/`                                                 | `fleet-kernel.prop.test.ts` (seeded property tests) plus 7 single-workspace behavioral suites                                                                 |

@@ -1,9 +1,5 @@
 import { automation } from '@norbital-ai/fuselage';
 
-/**
- * The public tracking page's one question: the delivery that carries a token, as far as its consignee may know it. A
- * visitor holds no read; they learn what `output` names and nothing else, and a token no delivery carries answers `null`.
- */
 export default automation({
 	description: 'automations.track_delivery.description',
 	mode: 'call',
@@ -26,10 +22,8 @@ export default automation({
 						kind: 'enum',
 						values: ['pending', 'en_route', 'arrived', 'delivered', 'partial', 'failed']
 					},
-					/** Minutes to arrival, until it is delivered. */
 					eta_minutes: { kind: 'int', optional: true },
 					vehicle: { kind: 'text', optional: true },
-					/** The proof of delivery, once there is one. */
 					pod: {
 						kind: 'object',
 						optional: true,
@@ -73,7 +67,10 @@ export default automation({
 				ordered_qty: found.ordered_qty,
 				delivered_qty: found.delivered_qty,
 				status: found.status,
-				eta_minutes: found.status === 'delivered' ? null : (found.route_id?.eta_minutes ?? null),
+				eta_minutes:
+					found.status === 'delivered' || found.status === 'failed'
+						? null
+						: (found.eta_minutes ?? found.route_id?.eta_minutes ?? null),
 				vehicle: found.route_id?.vehicle_id?.registration_no ?? null,
 				pod:
 					found.pod_captured_at === null

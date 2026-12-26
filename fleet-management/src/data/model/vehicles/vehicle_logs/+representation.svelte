@@ -1,28 +1,31 @@
 <script lang="ts">
-	import { input_schema, type Row } from '@norbital-ai/fuselage';
+	import { id_of, input_schema, type PlainDate, type Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Cluster, Column, Grid, Inline } from '@norbital-ai/ui/layout';
 	import {
 		Alert,
+		Button,
 		Checkbox,
+		Editor,
 		Field,
 		FieldControl,
 		type FieldEditor,
+		Icon,
 		Input,
 		Label,
+		Picker,
 		RecordForm,
 		type RecordView,
 		Section,
 		SegmentedControl,
+		use_act,
 		use_record_controller
 	} from '@norbital-ai/ui';
-	import { Result, Schema } from 'effect';
+	import { Option, Result, Schema } from 'effect';
 	import BesideEvidence from '../../../../lib/beside-evidence.svelte';
 	import { VEHICLE_LOG_DETAILS } from '../../../custom_field/vehicle_log_details/shape.js';
 
 	type LogKind = 'inspection' | 'maintenance' | 'fuel' | 'incident';
-
-	/** The declared `vehicle_log_details` shape: the value's type and its runtime check both come from it. */
 	type Details = NonNullable<Row<'vehicle_logs'>['details']>;
 	const detailsCodec = input_schema(VEHICLE_LOG_DETAILS);
 	const isDetails = (value: unknown): value is Details => Schema.is(detailsCodec)(value);
@@ -32,12 +35,23 @@
 		| { readonly status: 'error'; readonly message: string };
 
 	let { view, ctx }: { view: RecordView<'vehicle_logs'>; ctx: PageContext } = $props();
-	const t = ctx.t;
+	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const uid = $props.id();
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const controller = use_record_controller();
 	const liveForm = $derived(controller?.current ?? null);
 	const hideVehicle = $derived(view.mode === 'create' && view.values.vehicle_id != null);
+	const mayUpdate = $derived(ctx.catalog?.vehicle_logs?.update !== undefined);
+	const move = use_act(ctx);
+
+	const scopedVehicle = $derived.by(() => {
+		const raw =
+			liveForm?.get('vehicle_id') ??
+			record?.vehicle_id ??
+			(view.mode === 'create' ? view.values.vehicle_id : null);
+		if (typeof raw !== 'string') return null;
+		return Option.getOrNull(Schema.decodeUnknownOption(id_of('vehicles'))(raw));
+	});
 
 	const kindOptions = $derived<
 		readonly { readonly value: LogKind; readonly label: string; readonly icon: string }[]
@@ -69,30 +83,29 @@
 		return 'inspection';
 	});
 
-	/** Another kind of log has other details. */
 	function setKind(next: LogKind): void {
 		liveForm?.set('kind', next);
 		liveForm?.set('details', null);
 	}
 
-	const RESULTS = [
-		{ value: 'pass', label: t('log_details.result_pass') },
-		{ value: 'minor_defect', label: t('log_details.result_minor') },
-		{ value: 'critical_defect', label: t('log_details.result_critical') }
-	] as const;
-	const SERVICES = [
-		{ value: 'preventive', label: t('log_details.service_preventive') },
-		{ value: 'corrective', label: t('log_details.service_corrective') },
-		{ value: 'tyre', label: t('log_details.service_tyre') },
-		{ value: 'body', label: t('log_details.service_body') },
-		{ value: 'statutory_inspection', label: t('log_details.service_statutory') }
-	] as const;
-	const INCIDENTS = [
-		{ value: 'traffic_summons', label: t('log_details.incident_summons') },
-		{ value: 'accident', label: t('log_details.incident_accident') },
-		{ value: 'breakdown', label: t('log_details.incident_breakdown') },
-		{ value: 'cargo_damage', label: t('log_details.incident_cargo') }
-	] as const;
+	const results = $derived([
+		{ value: 'pass' as const, label: t('log_details.result_pass') },
+		{ value: 'minor_defect' as const, label: t('log_details.result_minor') },
+		{ value: 'critical_defect' as const, label: t('log_details.result_critical') }
+	]);
+	const services = $derived([
+		{ value: 'preventive' as const, label: t('log_details.service_preventive') },
+		{ value: 'corrective' as const, label: t('log_details.service_corrective') },
+		{ value: 'tyre' as const, label: t('log_details.service_tyre') },
+		{ value: 'body' as const, label: t('log_details.service_body') },
+		{ value: 'statutory_inspection' as const, label: t('log_details.service_statutory') }
+	]);
+	const incidents = $derived([
+		{ value: 'traffic_summons' as const, label: t('log_details.incident_summons') },
+		{ value: 'accident' as const, label: t('log_details.incident_accident') },
+		{ value: 'breakdown' as const, label: t('log_details.incident_breakdown') },
+		{ value: 'cargo_damage' as const, label: t('log_details.incident_cargo') }
+	]);
 
 	function readDetails(val: unknown): DecodedDetails {
 		if (val == null) return { status: 'empty' };
@@ -108,7 +121,53 @@
 		}
 		field.on_change(clean);
 	}
+
+	function transitionTo(next: 'in_progress' | 'completed' | 'waived'): void {
+		if (record === null) return;
+		move.run(
+			ctx.update.vehicle_logs([
+				{ target: { id: record.id, revision: record.revision }, set: { status: next } }
+			])
+		);
+	}
 </script>
+
+{#snippet logActions()}
+	{#if record !== null && mayUpdate && (record.status === 'open' || record.status === 'in_progress')}
+		<Inline gap="xs" align="center">
+			{#if record.status === 'open' && record.kind === 'maintenance'}
+				<Button
+					variant="outline"
+					disabled={move.pending}
+					onclick={() => transitionTo('in_progress')}
+				>
+					<Icon name="lucide:wrench" class="size-3.5" />
+					{t('logs.action_start')}
+				</Button>
+			{/if}
+			<Button variant="brand" disabled={move.pending} onclick={() => transitionTo('completed')}>
+				<Icon name="lucide:check" class="size-3.5" />
+				{t('logs.action_complete')}
+			</Button>
+			<Button variant="outline" disabled={move.pending} onclick={() => transitionTo('waived')}>
+				{t('logs.action_waive')}
+			</Button>
+		</Inline>
+	{/if}
+{/snippet}
+
+{#snippet routeEditor(field: FieldEditor)}
+	<Picker
+		{ctx}
+		of="routes"
+		id={field.id}
+		{...scopedVehicle === null ? {} : { where: { vehicle_id: { eq: scopedVehicle } } }}
+		value={typeof field.value === 'string' ? field.value : null}
+		disabled={field.disabled}
+		invalid={field.error !== undefined}
+		on_change={(next) => field.on_change(next)}
+	/>
+{/snippet}
 
 {#snippet kindSwitcher(field: FieldEditor)}
 	<SegmentedControl
@@ -135,7 +194,7 @@
 				<SegmentedControl
 					id={`${uid}-result`}
 					label={t('log_details.inspection_result')}
-					options={RESULTS}
+					options={results}
 					value={d?.inspection_result ?? undefined}
 					on_change={(next) =>
 						writeDetails(field, { ...(d ?? { kind: 'inspection' }), inspection_result: next })}
@@ -146,7 +205,7 @@
 				<Inline gap="xs" align="center">
 					<Checkbox
 						id={`${uid}-tires`}
-						checked={d?.tires_ok ?? true}
+						checked={d?.tires_ok === true}
 						disabled={field.disabled}
 						on_checked_change={(v) =>
 							writeDetails(field, { ...(d ?? { kind: 'inspection' }), tires_ok: Boolean(v) })}
@@ -156,7 +215,7 @@
 				<Inline gap="xs" align="center">
 					<Checkbox
 						id={`${uid}-brakes`}
-						checked={d?.brakes_ok ?? true}
+						checked={d?.brakes_ok === true}
 						disabled={field.disabled}
 						on_checked_change={(v) =>
 							writeDetails(field, { ...(d ?? { kind: 'inspection' }), brakes_ok: Boolean(v) })}
@@ -166,7 +225,7 @@
 				<Inline gap="xs" align="center">
 					<Checkbox
 						id={`${uid}-lights`}
-						checked={d?.lights_ok ?? true}
+						checked={d?.lights_ok === true}
 						disabled={field.disabled}
 						on_checked_change={(v) =>
 							writeDetails(field, { ...(d ?? { kind: 'inspection' }), lights_ok: Boolean(v) })}
@@ -176,7 +235,7 @@
 				<Inline gap="xs" align="center">
 					<Checkbox
 						id={`${uid}-fluids`}
-						checked={d?.fluids_ok ?? true}
+						checked={d?.fluids_ok === true}
 						disabled={field.disabled}
 						on_checked_change={(v) =>
 							writeDetails(field, { ...(d ?? { kind: 'inspection' }), fluids_ok: Boolean(v) })}
@@ -208,7 +267,7 @@
 					<SegmentedControl
 						id={`${uid}-service-type`}
 						label={t('log_details.service_type_label')}
-						options={SERVICES}
+						options={services}
 						value={d?.service_type ?? undefined}
 						on_change={(next) =>
 							writeDetails(field, { ...(d ?? { kind: 'maintenance' }), service_type: next })}
@@ -241,23 +300,33 @@
 				/>
 			</FieldControl>
 			<FieldControl id={`${uid}-nextkm`} label={t('log_details.next_service_km')}>
-				<Input
+				<Editor
+					{ctx}
 					id={`${uid}-nextkm`}
-					type="number"
-					min="0"
-					value={d?.next_service_km != null ? String(d.next_service_km) : ''}
+					name="next_service_km"
+					kind={{ kind: 'number', min: 0 }}
+					value={d?.next_service_km ?? null}
 					disabled={field.disabled}
-					oninput={(e) => {
-						const raw = e.currentTarget.value.trim();
-						if (raw === '') {
-							writeDetails(field, { ...(d ?? { kind: 'maintenance' }), next_service_km: null });
-							return;
-						}
-						const n = Number(raw);
-						if (Number.isFinite(n) && n >= 0) {
-							writeDetails(field, { ...(d ?? { kind: 'maintenance' }), next_service_km: n });
-						}
-					}}
+					on_change={(next) =>
+						writeDetails(field, {
+							...(d ?? { kind: 'maintenance' }),
+							next_service_km: typeof next === 'number' ? next : null
+						})}
+				/>
+			</FieldControl>
+			<FieldControl id={`${uid}-nextdate`} label={t('log_details.next_service_date')}>
+				<Editor
+					{ctx}
+					id={`${uid}-nextdate`}
+					name="next_service_date"
+					kind={{ kind: 'date' }}
+					value={d?.next_service_date ?? null}
+					disabled={field.disabled}
+					on_change={(next) =>
+						writeDetails(field, {
+							...(d ?? { kind: 'maintenance' }),
+							next_service_date: typeof next === 'string' ? (next as PlainDate) : null
+						})}
 				/>
 			</FieldControl>
 		</Grid>
@@ -265,24 +334,18 @@
 		{@const d = decoded.status === 'ok' && decoded.value.kind === 'fuel' ? decoded.value : null}
 		<Grid minimum="compact" gap="sm">
 			<FieldControl id={`${uid}-liters`} label={t('log_details.fuel_liters')}>
-				<Input
+				<Editor
+					{ctx}
 					id={`${uid}-liters`}
-					type="number"
-					min="0"
-					step="0.1"
-					value={d?.fuel_liters != null ? String(d.fuel_liters) : ''}
+					name="fuel_liters"
+					kind={{ kind: 'number', min: 0 }}
+					value={d?.fuel_liters ?? null}
 					disabled={field.disabled}
-					oninput={(e) => {
-						const raw = e.currentTarget.value.trim();
-						if (raw === '') {
-							writeDetails(field, { ...(d ?? { kind: 'fuel' }), fuel_liters: null });
-							return;
-						}
-						const n = Number(raw);
-						if (Number.isFinite(n) && n >= 0) {
-							writeDetails(field, { ...(d ?? { kind: 'fuel' }), fuel_liters: n });
-						}
-					}}
+					on_change={(next) =>
+						writeDetails(field, {
+							...(d ?? { kind: 'fuel' }),
+							fuel_liters: typeof next === 'number' ? next : null
+						})}
 				/>
 			</FieldControl>
 			<FieldControl id={`${uid}-station`} label={t('log_details.station_name')}>
@@ -315,7 +378,7 @@
 					<SegmentedControl
 						id={`${uid}-incident-type`}
 						label={t('log_details.incident_type_label')}
-						options={INCIDENTS}
+						options={incidents}
 						value={d?.incident_type ?? undefined}
 						on_change={(next) =>
 							writeDetails(field, { ...(d ?? { kind: 'incident' }), incident_type: next })}
@@ -348,33 +411,25 @@
 				/>
 			</FieldControl>
 			<FieldControl id={`${uid}-demerit`} label={t('log_details.demerit_points')}>
-				<Input
+				<Editor
+					{ctx}
 					id={`${uid}-demerit`}
-					type="number"
-					min="0"
-					value={d?.demerit_points != null ? String(d.demerit_points) : ''}
+					name="demerit_points"
+					kind={{ kind: 'int', min: 0 }}
+					value={d?.demerit_points ?? null}
 					disabled={field.disabled}
-					oninput={(e) => {
-						const raw = e.currentTarget.value.trim();
-						if (raw === '') {
-							writeDetails(field, { ...(d ?? { kind: 'incident' }), demerit_points: null });
-							return;
-						}
-						const n = Number(raw);
-						if (Number.isFinite(n) && n >= 0) {
-							writeDetails(field, {
-								...(d ?? { kind: 'incident' }),
-								demerit_points: Math.trunc(n)
-							});
-						}
-					}}
+					on_change={(next) =>
+						writeDetails(field, {
+							...(d ?? { kind: 'incident' }),
+							demerit_points: typeof next === 'number' ? Math.trunc(next) : null
+						})}
 				/>
 			</FieldControl>
 		</Grid>
 	{/if}
 {/snippet}
 
-<RecordForm {ctx} {view} subtitle={['kind', 'vehicle_id', 'status']}>
+<RecordForm {ctx} {view} subtitle={['kind', 'vehicle_id', 'status']} actions={logActions}>
 	<BesideEvidence
 		{ctx}
 		files={record?.attachments ?? []}
@@ -394,6 +449,7 @@
 					<Field {ctx} name="vehicle_id" />
 				{/if}
 				<Field {ctx} name="driver_id" />
+				<Field {ctx} name="route_id" editor={routeEditor} />
 				<Field {ctx} name="occurred_at" />
 				<Field {ctx} name="odometer_km" />
 				{#if record !== null}

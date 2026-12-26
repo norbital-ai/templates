@@ -1,10 +1,10 @@
 import { messages } from '@norbital-ai/fuselage';
 
 export default messages({
-	// Apps & Pages (descriptions <= 90 chars ending in a period)
 	'app.operations.title': 'Fleet Operations',
-	'app.operations.description': 'Plan delivery routes, dispatch them and follow the fleet live.',
+	'app.operations.description': 'Plan routes, track the fleet live, and review daily fleet logs.',
 	'app.operations.page_board': 'Dispatch Board',
+	'app.operations.page_logs': 'Fleet Logs',
 	'app.operations.guide_mode': 'Live follows the fleet; Plan builds its next routes',
 	'app.operations.guide_map': 'Every vehicle where it is now: pick one to see its route',
 	'app.operations.guide_stop': 'Add a delivery stop; it waits here until it is planned',
@@ -13,19 +13,21 @@ export default messages({
 	'app.operations.guide_plan':
 		'Plans the waiting stops into the shortest routes for your free vehicles',
 	'app.operations.guide_paste': 'Paste a list of addresses to queue their stops',
+	'app.operations.guide_logs':
+		'Checks, fuel, servicing and incidents, filed here or from drivers’ messages',
 	'app.operations.board_description':
 		'Plan stops into routes, then follow vehicles, deliveries and alerts live.',
+	'app.operations.logs_description':
+		'Unified DVIR inspections, maintenance work orders, fuel receipts, and incidents.',
 
 	'app.configuration.title': 'Configuration',
-	'app.configuration.description': 'Fleet register, drivers, geofences, and vehicle logs.',
+	'app.configuration.description': 'Fleet register, drivers, and geofence rules.',
 	'app.configuration.page_vehicles': 'Vehicles',
 	'app.configuration.guide_vehicles':
 		'Every vehicle: add one, or open one for its driver, papers and servicing',
 	'app.configuration.guide_drivers':
 		'Every driver: add one, or open one for their licence and score',
 	'app.configuration.guide_zones': 'The zones that raise alerts: add one, then draw it on the map',
-	'app.configuration.guide_logs':
-		'Checks, fuel, servicing and incidents, filed here or from drivers’ messages',
 	'app.configuration.vehicles_description':
 		'Fleet register with live snapshots, odometer, service schedules, and compliance.',
 	'app.configuration.page_geofences': 'Geofences',
@@ -38,9 +40,6 @@ export default messages({
 	'app.configuration.page_drivers': 'Drivers',
 	'app.configuration.drivers_description':
 		'Driver profiles, license classes, expiry tracking, and safety scorecards.',
-	'app.configuration.page_logs': 'Fleet Logs',
-	'app.configuration.logs_description':
-		'Unified DVIR inspections, maintenance work orders, fuel receipts, and incidents.',
 
 	'app.tracking.title': 'Delivery Tracking',
 	'app.tracking.description': 'Public customer tracking for live delivery ETA and POD proof.',
@@ -48,7 +47,6 @@ export default messages({
 	'app.tracking.status_description':
 		'Enter a tracking token to view live shipment status, ETA, and POD confirmation.',
 
-	// Dispatch Board
 	'app.live.overlay_eta': 'ETA {minutes} min',
 	'board.load_error': 'Unable to load the dispatch board.',
 	'board.mode_label': 'Board mode',
@@ -64,6 +62,10 @@ export default messages({
 	'board.show_all': 'Show all',
 	'board.refresh_eta': 'Refresh ETAs',
 	'board.refresh_eta_desc': 'Work out when each vehicle on the road arrives.',
+	'board.eta_refreshed_google': 'Updated ETAs with live traffic ({count} routes).',
+	'board.eta_refreshed_estimate': 'Estimated ETAs from distance and speed ({count} routes).',
+	'board.eta_source_google': 'Live traffic ETA · {time}',
+	'board.eta_source_estimate': 'Estimated ETA · {time}',
 	'board.check_health': 'Check fleet health',
 	'board.check_health_desc': 'Look for silent transponders, expiring papers and services due.',
 	'board.tab_routes': 'Routes',
@@ -75,7 +77,6 @@ export default messages({
 	'board.acknowledge': 'Acknowledge',
 	'board.resolve': 'Resolve',
 	'board.requeue_stop': 'Re-queue failed stop',
-	'board.requeue_none': 'Only a failed delivery goes back to the queue.',
 	'board.requeued_note': 'Delivery returned to the unrouted queue.',
 	'board.tab_queue': 'Stops',
 	'board.queue_title': 'Unrouted Stops',
@@ -87,24 +88,27 @@ export default messages({
 		'"Consignee | Address | Qty | DO | lat, lng", or the same columns copied from a sheet; "Consignee, Address, lat, lng"; or an address alone. An address without coordinates is looked up on the map.',
 	'board.paste_example':
 		'Acme Depot | 10 Marina Boulevard | 4 | DO-201\nHarbour Logistics, 20 Tuas Avenue, 1.3206, 103.6368\n15 Orchard Road',
-	'board.paste_add': 'Add {count} stop(s)',
+	'board.paste_add_one': 'Add 1 stop',
+	'board.paste_add': 'Add {count} stops',
 	'board.paste_locating': 'Looking up addresses ({done}/{total})…',
+	'board.paste_unplaced_one': '1 line could not be placed: add coordinates or correct the address.',
 	'board.paste_unplaced':
-		'{count} line(s) could not be placed: add coordinates or correct the address.',
-	'board.stops_added': 'Added {count} stop(s)',
+		'{count} lines could not be placed: add coordinates or correct the address.',
+	'board.stops_added_one': 'Added 1 stop',
+	'board.stops_added': 'Added {count} stops',
 	'board.tab_drafts': 'Draft Routes',
 	'board.drafts_title': 'Draft Routes',
 	'board.departure_help': 'Leave blank to depart now.',
 	'board.plan_queue': 'Plan routes ({count})',
 	'board.replan': 'Re-plan drafts',
-	'board.routes_planned': 'Routes planned',
-	'board.plan_summary': '{routes} route(s), {stops} stop(s), {min} to {max} minutes each.',
-	'board.plan_left': '{count} more stop(s) wait for a free vehicle.',
+	'board.plan_summary': 'Planned {routes} routes, {stops} stops ({min} to {max} min each).',
+	'board.plan_left_one': '1 more stop waits for a free vehicle.',
+	'board.plan_left': '{count} more stops wait for a free vehicle.',
 	'board.dispatch': 'Dispatch',
 	'board.dispatch_all': 'Dispatch all',
-	'board.dispatched': 'Dispatched {count} route(s)',
+	'board.dispatched_one': 'Dispatched 1 route',
+	'board.dispatched': 'Dispatched {count} routes',
 
-	// Public Tracking Page
 	'tracking.token_label': 'Tracking Token',
 	'tracking.token_placeholder': 'e.g. TRK-2026-MARINA1',
 	'tracking.lookup_button': 'Track',
@@ -117,17 +121,26 @@ export default messages({
 	'tracking.qty_summary': 'Delivered / Ordered Qty',
 	'tracking.carrier_vehicle': 'Assigned Vehicle',
 
-	// POD & Fleet Logs UI
-	'pod.gps_distance': '{meters} m from drop-off',
 	'pod.evidence_pane': 'POD Evidence',
 	'pod.receipt': 'POD receipt',
+	'pod.receipt_language': 'Receipt language',
+	'pod.receipt_lang_en': 'English',
+	'pod.receipt_lang_zh': '中文',
+	'pod.action_verify': 'Verify POD',
 	'logs.filter_label': 'Filter fleet logs by kind',
 	'logs.filter_all': 'All Logs',
+	'logs.action_start': 'Start',
+	'logs.action_complete': 'Complete',
+	'logs.action_waive': 'Waive',
+	'route.action_start': 'Start trip',
+	'route.action_arrive': 'Mark arrived',
+	'route.action_complete': 'Complete',
+	'route.action_cancel': 'Cancel',
 
-	// TCO & Driver Scorecard
 	'tco.total_cost': 'Total Cost (TCO)',
 	'tco.maintenance_cost': 'Maintenance',
 	'tco.fuel_cost': 'Fuel & Tolls',
+	'tco.incident_cost': 'Incidents & Summons',
 	'tco.avg_efficiency': 'Avg Fuel Efficiency',
 	'tco.cost_per_km': 'Cost per km',
 	'scorecard.safety_score': 'Safety Score',
@@ -136,10 +149,12 @@ export default messages({
 	'scorecard.overspeeds': 'Overspeed Events',
 	'scorecard.incidents': 'Incidents & Summons',
 
-	// Errors (refusals)
 	'errors.polygon_min_vertices': 'Polygon geofences require at least 3 boundary vertices.',
+	'errors.geofence_center_required': 'Circle geofences require a center coordinate.',
 	'errors.too_many_active_geofences':
 		'More than {max} active geofences: deactivate some so every vehicle position is checked against all of them.',
+	'errors.delivered_photo_hash_locked':
+		'Cannot alter the POD photo hash after delivery is completed.',
 	'errors.vehicle_log_details_kind_mismatch':
 		'Vehicle log details kind must match the selected log kind.',
 	'log_details.corrupt_payload':
@@ -172,17 +187,15 @@ export default messages({
 	'errors.gps_odometer_negative': 'Odometer reading cannot be negative.',
 	'errors.gps_fuel_range': 'Fuel percentage must be between 0 and 100.',
 
-	// Integrations
 	'integrations.gps_transponder.configuration.fields.base_url': 'Gateway Base URL',
 	'integrations.gps_transponder.configuration.fields.poll_path': 'Positions Endpoint Path',
 
-	// Sections
 	'section.vehicle_identity': 'Vehicle & Transponder',
 	'section.vehicle_compliance': 'Compliance & Service Schedule',
 	'section.live_telemetry': 'Live Telemetry Snapshot',
 	'section.vehicle_tco': 'Total Cost of Ownership (TCO)',
 	'section.route_dispatch': 'Dispatch & Schedule',
-	'section.route_locations': 'Origin, Destination & Waypoints',
+	'section.route_locations': 'Origin & Destination',
 	'section.route_metrics': 'Distance, Odometer & Track',
 	'section.delivery_stop': 'Delivery Stop & Consignee',
 	'section.delivery_pod': 'Proof of Delivery (POD)',
@@ -194,7 +207,6 @@ export default messages({
 	'section.driver_profile': 'Driver Profile & License',
 	'section.driver_scorecard': 'Safety & Efficiency Scorecard',
 
-	// Vehicle & Route Hubs
 	'vehicle.no_gps_fix': 'No GPS transponder fix recorded for this vehicle yet.',
 	'vehicle.tab_map': 'Live Position',
 	'vehicle.tab_logs': 'Fleet Logs',
@@ -202,29 +214,12 @@ export default messages({
 	'vehicle.tab_alerts': 'Alerts',
 	'route.tab_deliveries': 'Deliveries & POD',
 
-	// Custom Field Renderers
-	'waypoints.empty': 'No intermediate stops',
-	'waypoints.place_hint': 'Click the map to add a stop, or type its coordinates.',
-	'waypoints.compact_summary': '{arrived}/{total} stops arrived',
-	'waypoints.stop_index': 'Stop {index}',
-	'waypoints.add': 'Add waypoint',
-	'waypoints.remove': 'Remove',
-	'waypoints.col_stop': 'Stop',
-	'waypoints.col_lat': 'Latitude',
-	'waypoints.col_lng': 'Longitude',
-	'waypoints.col_coords': 'Coordinates',
-	'waypoints.col_eta': 'ETA',
-	'waypoints.col_arrived_at': 'Arrived',
-	'waypoints.col_status': 'Status',
-	'waypoints.status.pending': 'Pending',
-	'waypoints.status.arrived': 'Arrived',
-	'waypoints.status.skipped': 'Skipped',
-
 	'boundary.empty': 'No polygon vertices defined',
 	'boundary.place_hint': 'Click the map to add a corner, or type its coordinates.',
 	'boundary.vertex_lat': 'Vertex {index} Lat',
 	'boundary.vertex_lng': 'Vertex {index} Lng',
 	'boundary.add_vertex': 'Add vertex',
+	'boundary.remove_vertex': 'Remove vertex',
 	'boundary.vertex_count': '{count} vertices',
 
 	'track.empty': 'No GPS trip trail recorded yet',
@@ -258,6 +253,7 @@ export default messages({
 	'log_details.incident_cargo': 'Cargo Damage',
 	'log_details.invoice_ref': 'Invoice Ref',
 	'log_details.next_service_km': 'Next Service (km)',
+	'log_details.next_service_date': 'Next Service Date',
 	'log_details.fuel_liters': 'Fuel Volume (L)',
 	'log_details.station_name': 'Station Name',
 	'log_details.toll_ref': 'Toll / ERP Ref',
@@ -265,7 +261,6 @@ export default messages({
 	'log_details.authority_or_insurer': 'Authority / Insurer',
 	'log_details.demerit_points': 'Demerit Points',
 
-	// Models, Singulars, Fields & Enum/State Values
 	'models.vehicles.label': 'Vehicles',
 	'models.vehicles.singular': 'Vehicle',
 	'models.vehicles.fields.registration_no': 'Plate No.',
@@ -378,6 +373,8 @@ export default messages({
 	'models.deliveries.fields.status.partial': 'Partial',
 	'models.deliveries.fields.status.failed': 'Failed',
 	'models.deliveries.fields.tracking_token': 'Tracking Token',
+	'models.deliveries.fields.eta_minutes': 'Stop ETA (min)',
+	'models.deliveries.fields.arrived_at': 'Arrived At',
 	'models.deliveries.fields.recipient_name': 'Recipient Name',
 	'models.deliveries.fields.pod_signed': 'POD Signed',
 	'models.deliveries.fields.pod_captured_at': 'POD Captured At',
@@ -539,8 +536,10 @@ export default messages({
 	'connections.email.title': 'Fleet Operations Email',
 	'connections.email.description':
 		'Receives workshop invoices, statutory inspection certificates, and traffic summons notices for automated filing.',
-	'notifications.fleet_offline.title': 'Fleet health: {count} vehicle transponder(s) offline',
+	'notifications.fleet_offline.title_one': 'Fleet health: 1 vehicle transponder offline',
+	'notifications.fleet_offline.title': 'Fleet health: {count} vehicle transponders offline',
 	'notifications.fleet_offline.description': '{summary}',
-	'notifications.fleet_compliance.title': 'Fleet compliance & service: {count} item(s) due',
+	'notifications.fleet_compliance.title_one': 'Fleet compliance & service: 1 item due',
+	'notifications.fleet_compliance.title': 'Fleet compliance & service: {count} items due',
 	'notifications.fleet_compliance.description': '{summary}'
 });

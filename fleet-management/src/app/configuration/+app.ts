@@ -25,13 +25,6 @@ export default app({
 			landmarks: {
 				zones: { label: 'app.configuration.guide_zones', model: 'geofences', access: 'read' }
 			}
-		},
-		logs: {
-			title: 'app.configuration.page_logs',
-			icon: 'lucide:clipboard-list',
-			landmarks: {
-				logs: { label: 'app.configuration.guide_logs', model: 'vehicle_logs', access: 'read' }
-			}
 		}
 	}
 });

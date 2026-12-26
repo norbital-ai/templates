@@ -8,15 +8,17 @@
 		Icon,
 		Sheet,
 		Spinner,
+		SteadyLabel,
 		Table,
 		Tabs,
 		Textarea,
 		open_record,
 		photon_geocoder,
+		toast,
 		use_act,
 		type Point
 	} from '@norbital-ai/ui';
-	import { fork } from '@norbital-ai/ui/effect';
+	import { async_action } from '@norbital-ai/ui/effect';
 	import { Cluster, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
 	import {
@@ -43,7 +45,6 @@
 		ctx: PageContext;
 		routes: readonly BoardRoute[];
 		stops: readonly BoardStop[];
-		/** The unrouted queue's first stops, and how many there are in all. */
 		queue: readonly BoardStop[];
 		queued: number;
 		selection: BoardSelection | null;
@@ -60,19 +61,10 @@
 	const rowClass = (row: { readonly id: string }) =>
 		selection?.id === row.id ? 'bg-accent' : undefined;
 
-	// planning
 	let departure = $state<Instant | null>(null);
 	const planning = use_act(ctx);
 	const dispatching = use_act(ctx);
 	let tab = $state('queue');
-	let planned = $state<{
-		readonly routes: number;
-		readonly stops: number;
-		readonly stops_left: number;
-		readonly shortest_minutes: number;
-		readonly longest_minutes: number;
-	} | null>(null);
-	/** Re-planning takes these drafts' stops back; a draft without any stays as it is. */
 	const replannable = $derived(
 		drafts.some((route) => stops.some((stop) => stop.route_id?.id === route.id))
 	);
@@ -84,9 +76,18 @@
 				...(departure === null ? {} : { departure })
 			}),
 			{
-				saved: t('board.routes_planned'),
 				then: (answer) => {
-					planned = answer;
+					const summary = t('board.plan_summary', {
+						routes: answer.routes,
+						stops: answer.stops,
+						min: answer.shortest_minutes,
+						max: answer.longest_minutes
+					});
+					const left =
+						answer.stops_left > 0
+							? ` ${t(answer.stops_left === 1 ? 'board.plan_left_one' : 'board.plan_left', { count: answer.stops_left })}`
+							: '';
+					toast.success(`${summary}${left}`);
 					tab = 'drafts';
 				}
 			}
@@ -101,7 +102,6 @@
 			}))
 		);
 
-	// a pasted list of stops
 	type Paste =
 		| { readonly status: 'idle' }
 		| { readonly status: 'locating'; readonly done: number; readonly total: number }
@@ -112,7 +112,6 @@
 	const lines = $derived(readStopLines(text));
 	const adding = use_act(ctx);
 
-	/** Where an address is, the workspace's own country first; `null` when the lookup finds nothing. */
 	const locate = (address: string): Effect.Effect<Point | null> => {
 		const region = ctx.locale.split('-')[1]?.toUpperCase();
 		const geocoder = ctx.ui.kinds.geocoder ?? photon_geocoder;
@@ -128,40 +127,67 @@
 		);
 	};
 
-	/** Adds every line whose place is known; the rest stay in the box. */
-	const addPasted = Effect.fnUntraced(function* (pasted: readonly PastedLine[]) {
-		let done = 0;
-		paste = { status: 'locating', done, total: pasted.length };
-		const placed = yield* Effect.forEach(
-			pasted,
-			({ line, stop }) =>
-				Effect.gen(function* () {
-					const location = stop === null ? null : (stop.location ?? (yield* locate(stop.address)));
-					paste = { status: 'locating', done: ++done, total: pasted.length };
-					return { line, stop, location };
-				}),
-			{ concurrency: 4 }
-		);
-		const unplaced = placed.filter(({ location }) => location === null);
-		text = unplaced.map(({ line }) => line).join('\n');
-		paste =
-			unplaced.length === 0 ? { status: 'idle' } : { status: 'unplaced', count: unplaced.length };
-		const created = placed.flatMap(({ stop, location }) =>
-			stop === null || location === null ? [] : [{ ...stop, location }]
-		);
-		if (created.length === 0) return;
-		adding.run(ctx.create.deliveries(created), {
-			saved: t('board.stops_added', { count: created.length }),
-			then: () => {
-				if (unplaced.length === 0) pasting = false;
-			},
-			// nothing was written: the whole list stays in the box
-			catch: () => {
-				text = pasted.map(({ line }) => line).join('\n');
-				paste = { status: 'idle' };
+	const locating = async_action((pasted: readonly PastedLine[]) =>
+		Effect.gen(function* () {
+			let done = 0;
+			paste = { status: 'locating', done, total: pasted.length };
+			const placed = yield* Effect.forEach(
+				pasted,
+				({ line, stop }) =>
+					Effect.gen(function* () {
+						const location =
+							stop === null ? null : (stop.location ?? (yield* locate(stop.address)));
+						paste = { status: 'locating', done: ++done, total: pasted.length };
+						return { line, stop, location };
+					}),
+				{ concurrency: 4 }
+			);
+
+			const unplaced = placed.filter(({ location }) => location === null);
+			const created = placed.flatMap(({ stop, location }) =>
+				stop === null || location === null ? [] : [{ ...stop, location }]
+			);
+			if (created.length === 0) {
+				paste =
+					unplaced.length === 0
+						? { status: 'idle' }
+						: { status: 'unplaced', count: unplaced.length };
+				return;
 			}
-		});
-	});
+			adding.run(ctx.create.deliveries(created), {
+				then: (outcome) => {
+					const added = outcome.kind === 'pending_approval' ? 0 : created.length;
+					if (added > 0) {
+						toast.success(
+							t(added === 1 ? 'board.stops_added_one' : 'board.stops_added', { count: added })
+						);
+						text = unplaced.map(({ line }) => line).join('\n');
+					}
+					paste =
+						unplaced.length === 0
+							? { status: 'idle' }
+							: { status: 'unplaced', count: unplaced.length };
+					if (added > 0 && unplaced.length === 0) {
+						pasting = false;
+					}
+				},
+				catch: () => {
+					text = pasted.map(({ line }) => line).join('\n');
+					paste = { status: 'idle' };
+				}
+			});
+		})
+	);
+
+	function closePaste(): void {
+		locating.cancel();
+		pasting = false;
+		paste = { status: 'idle' };
+	}
+
+	function submitPasted(pasted: readonly PastedLine[]): void {
+		locating.run(pasted);
+	}
 </script>
 
 {#snippet queueTab()}
@@ -206,7 +232,7 @@
 			<span class="size-2.5 shrink-0 rounded-full" style:background={route_color(routes, route)}
 			></span>
 		{/if}
-		<span class="truncate">{row.title}</span>
+		<span class="min-w-0 truncate">{row.title}</span>
 	</Inline>
 {/snippet}
 
@@ -219,7 +245,8 @@
 		order_by={{ planned_departure: 'asc' }}
 		on_open={(draft) => {
 			const route = drafts.find((candidate) => candidate.id === draft.id);
-			if (route !== undefined) toggle(select_route(route));
+			if (route === undefined) open_record('routes', draft.id);
+			else toggle(select_route(route));
 		}}
 		row_class={rowClass}
 		actions={[
@@ -246,7 +273,9 @@
 			disabled={dispatching.pending}
 			onclick={() =>
 				dispatching.run(dispatch(drafts), {
-					saved: t('board.dispatched', { count: drafts.length }),
+					saved: t(drafts.length === 1 ? 'board.dispatched_one' : 'board.dispatched', {
+						count: drafts.length
+					}),
 					then: on_dispatched
 				})}
 		>
@@ -272,9 +301,21 @@
 				on_change={(next) => (departure = typeof next === 'string' ? Instant.unsafe(next) : null)}
 			/>
 		</FieldControl>
-		<Button variant="brand" disabled={queued === 0 || planning.pending} onclick={() => plan(false)}>
-			{#if planning.pending}<Spinner />{:else}<Icon name="lucide:wand-sparkles" />{/if}
-			{t('board.plan_queue', { count: queued })}
+		<Button
+			variant="brand"
+			class="tabular-nums"
+			disabled={queued === 0 || planning.pending}
+			onclick={() => plan(false)}
+		>
+			{#if planning.pending}
+				<Spinner class="size-4 shrink-0" />
+			{:else}
+				<Icon name="lucide:wand-sparkles" class="size-4 shrink-0" />
+			{/if}
+			<SteadyLabel
+				text={t('board.plan_queue', { count: queued })}
+				other={t('board.plan_queue', { count: Math.max(queued, 99) })}
+			/>
 		</Button>
 		{#if replannable}
 			<Button variant="outline" disabled={planning.pending} onclick={() => plan(true)}>
@@ -282,19 +323,6 @@
 			</Button>
 		{/if}
 	</Cluster>
-	{#if planned !== null}
-		<p class="text-meta">
-			{t('board.plan_summary', {
-				routes: planned.routes,
-				stops: planned.stops,
-				min: planned.shortest_minutes,
-				max: planned.longest_minutes
-			})}
-			{#if planned.stops_left > 0}
-				{t('board.plan_left', { count: planned.stops_left })}
-			{/if}
-		</p>
-	{/if}
 	<Tabs
 		bind:value={tab}
 		tabs={[
@@ -317,7 +345,7 @@
 	/>
 </Stack>
 
-<Sheet open={pasting} on_open_change={(open) => (pasting = open)} title={t('board.paste')}>
+<Sheet open={pasting} on_open_change={(open) => !open && closePaste()} title={t('board.paste')}>
 	<Stack gap="md">
 		<FieldControl id={`${uid}-paste`} label={t('board.paste_label')} help={t('board.paste_help')}>
 			<Textarea
@@ -325,23 +353,26 @@
 				rows={12}
 				placeholder={t('board.paste_example')}
 				value={text}
-				disabled={paste.status === 'locating'}
+				disabled={locating.phase.status === 'running' || adding.pending}
 				oninput={(event) => (text = event.currentTarget.value)}
 			/>
 		</FieldControl>
 		<Cluster align="center" justify="between" gap="sm">
-			<span class="text-meta" role="status">
+			<span class="text-meta tabular-nums" role="status">
 				{#if paste.status === 'locating'}
 					{t('board.paste_locating', { done: paste.done, total: paste.total })}
 				{:else if paste.status === 'unplaced'}
-					{t('board.paste_unplaced', { count: paste.count })}
+					{t(paste.count === 1 ? 'board.paste_unplaced_one' : 'board.paste_unplaced', {
+						count: paste.count
+					})}
 				{/if}
 			</span>
 			<Button
-				disabled={lines.length === 0 || paste.status === 'locating' || adding.pending}
-				onclick={() => fork(addPasted(lines))}
+				class="tabular-nums"
+				disabled={lines.length === 0 || locating.phase.status === 'running' || adding.pending}
+				onclick={() => submitPasted(lines)}
 			>
-				{t('board.paste_add', { count: lines.length })}
+				{t(lines.length === 1 ? 'board.paste_add_one' : 'board.paste_add', { count: lines.length })}
 			</Button>
 		</Cluster>
 	</Stack>

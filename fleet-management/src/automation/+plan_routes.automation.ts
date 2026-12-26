@@ -4,20 +4,25 @@ import {
 	Instant,
 	instance_id,
 	new_id,
-	type WriteInput,
-	type Id
+	type Id,
+	type Row,
+	type WriteInput
 } from '@norbital-ai/fuselage';
-import { driverSatisfiesLicense, parsePlainTime, type GeoPoint } from '../lib/geo.js';
+import { computeRouteDistanceKm, type GeoPoint } from '../lib/geo.js';
 import { MAX_STOPS_PER_RUN, planRuns, runTimes } from '../lib/planner.js';
+import { isDriverDispatchable, isVehicleDispatchable } from '../data/model/routes/dispatch.js';
 
-/** The most stops and vehicles one plan takes: past these a search would outlast a run's share of the CPU. */
 const MAX_STOPS = 300;
 const MAX_VEHICLES = 100;
-/** The most legs Google times in one request (it takes 25 stops between a route's ends), and the requests in flight. */
 const LEGS_AT_ONCE = 26;
 const GOOGLE_CONCURRENCY = 8;
 
-/** A vehicle ready to leave, its driver, and where it leaves from. */
+type Readings = {
+	readonly [vehicle: string]: Pick<Row<'vehicles'>, 'status' | 'last_location'>;
+};
+const NO_READINGS: Readings = {};
+const NO_TRIPS: readonly Pick<Row<'routes'>, 'vehicle_id' | 'driver_id'>[] = [];
+
 type Crew = {
 	readonly vehicle_id: Id<'vehicles'>;
 	readonly driver_id: Id<'drivers'> | null;
@@ -26,12 +31,6 @@ type Crew = {
 	readonly origin: GeoPoint;
 };
 
-/**
- * Plans routes for the stops in the unrouted queue, a run for each free vehicle with a qualified driver. The routes
- * are drafts (`planned`) a dispatcher reviews and dispatches. A vehicle already holding an open route is not free.
- * Re-planning takes the drafts' stops back and plans them again with the queue's; a draft no plan made (one holding no
- * pending stop) is left alone.
- */
 export default automation({
 	description: 'automations.plan_routes.description',
 	mode: 'call',
@@ -45,7 +44,6 @@ export default automation({
 		fields: {
 			routes: { kind: 'int' },
 			stops: { kind: 'int' },
-			/** Stops still in the queue: past what one plan, or the free vehicles, can take. */
 			stops_left: { kind: 'int' },
 			shortest_minutes: { kind: 'int' },
 			longest_minutes: { kind: 'int' },
@@ -55,6 +53,33 @@ export default automation({
 	policies: ['fleet_automation'],
 	run: function* (input, ctx) {
 		const replan = input.replan_planned === true;
+		// What a ping moves is read in batches, whose guards end with them, so no position that arrives while Google is
+		// asked stops the plan. Everything read after these does.
+		const readings = yield* ctx.query.vehicles(
+			{ name: 'position', where: { status: { ne: 'maintenance' } }, omit: ['current_speed_kmh'] },
+			function* (rows, { acc }) {
+				return {
+					...acc,
+					...Object.fromEntries(
+						rows.map(({ id, status, last_location }) => [id, { status, last_location }])
+					)
+				};
+			},
+			{ initial: NO_READINGS }
+		);
+		const trips = yield* ctx.query.routes(
+			{
+				name: 'crew',
+				where: {
+					kind: { eq: 'unscheduled_trip' },
+					status: { in: ['planned', 'dispatched', 'en_route'] }
+				}
+			},
+			function* (rows, { acc }) {
+				return [...acc, ...rows.map(({ vehicle_id, driver_id }) => ({ vehicle_id, driver_id }))];
+			},
+			{ initial: NO_TRIPS }
+		);
 		const { deliveries, routes, geofences, sys_integration } = yield* Effect.all(
 			{
 				deliveries: ctx.query.deliveries({
@@ -66,13 +91,16 @@ export default automation({
 							...(replan ? [{ route_id: { is: { status: { eq: 'planned' as const } } } }] : [])
 						]
 					},
-					// a draft's stops in its order, then the queue's
 					order_by: [{ route_id: 'asc' }, { stop_sequence: 'asc' }, { created_at: 'asc' }],
 					limit: MAX_STOPS
 				}),
 				routes: ctx.query.routes({
 					name: 'crew',
-					where: { status: { in: ['planned', 'dispatched', 'en_route'] } },
+					where: {
+						kind: { eq: 'dispatched' },
+						status: { in: ['planned', 'dispatched', 'en_route'] }
+					},
+					omit: ['status'],
 					limit: 5_000
 				}),
 				geofences: ctx.query.geofences({
@@ -97,12 +125,10 @@ export default automation({
 		if (deliveries.rows.length === 0) return yield* ctx.refuse('errors.plan_no_stops');
 
 		const replanned = new Set(deliveries.rows.flatMap((stop) => stop.route_id?.id ?? []));
-		const drafts = routes.rows.filter(
-			(route) => route.status === 'planned' && replanned.has(route.id)
-		);
-		const busy = routes.rows.filter((route) => !drafts.includes(route));
+		const drafts = routes.rows.filter((route) => replanned.has(route.id));
+		const busy = [...trips, ...routes.rows.filter((route) => !drafts.includes(route))];
 		const busyVehicles = [...new Set(busy.map((route) => route.vehicle_id))];
-		const busyDrivers = [...new Set(busy.flatMap((route) => route.driver_id ?? []))];
+		const busyDrivers = new Set(busy.flatMap((route) => route.driver_id ?? []));
 		const unexpired = { gte: ctx.today };
 		const { vehicles, drivers } = yield* Effect.all(
 			{
@@ -118,6 +144,7 @@ export default automation({
 						]
 					},
 					order_by: { registration_no: 'asc' },
+					omit: ['status'],
 					limit: MAX_VEHICLES
 				}),
 				drivers: ctx.query.drivers({
@@ -130,36 +157,35 @@ export default automation({
 			{ concurrency: 'unbounded' }
 		);
 
-		// each vehicle's own driver first, so no other vehicle takes them; then whoever is spare
+		const eligibleVehicles = vehicles.rows.flatMap((row) => {
+			const reading = readings[row.id];
+			if (reading === undefined) return [];
+			const vehicle = { ...row, ...reading };
+			return isVehicleDispatchable(vehicle, ctx.today) ? [vehicle] : [];
+		});
 		const depot = geofences.rows[0];
 		const spare = new Map(
-			drivers.rows
-				.filter(
-					(driver) =>
-						!busyDrivers.includes(driver.id) &&
-						(driver.license_expiry == null || driver.license_expiry >= ctx.today)
-				)
-				.map((driver) => [driver.id, driver])
+			drivers.rows.filter((d) => !busyDrivers.has(d.id)).map((driver) => [driver.id, driver])
 		);
 		const driverOf = new Map<Id<'vehicles'>, (typeof drivers.rows)[number]>();
 		for (const own of [true, false]) {
-			for (const vehicle of vehicles.rows) {
+			for (const vehicle of eligibleVehicles) {
 				if (driverOf.has(vehicle.id)) continue;
 				const driver = [...spare.values()].find(
 					(candidate) =>
 						(!own || candidate.id === vehicle.driver_id) &&
-						driverSatisfiesLicense(candidate.license_class, vehicle.required_license_class)
+						isDriverDispatchable(candidate, vehicle.required_license_class, ctx.today)
 				);
 				if (driver === undefined) continue;
 				driverOf.set(vehicle.id, driver);
 				spare.delete(driver.id);
 			}
 		}
-		const crews = vehicles.rows
+
+		const crews = eligibleVehicles
 			.flatMap((vehicle): Crew[] => {
 				const driver = driverOf.get(vehicle.id);
 				const origin = vehicle.last_location ?? depot?.center;
-				// a vehicle goes without a driver only where the workspace keeps none; with no position, nowhere to leave from
 				if ((driver === undefined && drivers.rows.length > 0) || origin === undefined) return [];
 				return [
 					{
@@ -182,9 +208,9 @@ export default automation({
 
 		const stops = deliveries.rows.slice(0, crews.length * MAX_STOPS_PER_RUN);
 		const stopsLeft = deliveries.total - stops.length;
-		// re-planning part of a draft would leave the rest of it on a route that no longer means it
-		if (replan && stopsLeft > 0)
+		if (replan && stopsLeft > 0) {
 			return yield* ctx.refuse('errors.plan_too_many_stops', { values: { max: stops.length } });
+		}
 
 		const departure = input.departure ?? ctx.now;
 		const after = (minutes: number) =>
@@ -194,7 +220,7 @@ export default automation({
 			DateTime.makeUnsafe(ctx.now)
 		);
 		const google = sys_integration.rows[0];
-		/** How long Google says a stretch of legs takes to drive in traffic; `null` when it cannot say. */
+
 		const stretchMinutes = Effect.fnUntraced(function* (points: readonly GeoPoint[]) {
 			const stations = points.map(({ lat, lng }) => ({
 				location: { latLng: { latitude: lat, longitude: lng } }
@@ -213,7 +239,6 @@ export default automation({
 						intermediates: stations.slice(1, -1),
 						travelMode: 'DRIVE',
 						routingPreference: 'TRAFFIC_AWARE',
-						// Google takes a time to come, and leaves now without one
 						...(leavesLater ? { departureTime: after(0) } : {})
 					},
 					output: {
@@ -245,7 +270,7 @@ export default automation({
 				? minutes
 				: null;
 		});
-		/** A planned run's legs as Google times them: only the roads it drives are asked about. */
+
 		const trafficMinutes = Effect.fnUntraced(function* (points: readonly GeoPoint[]) {
 			const starts = points.flatMap((_, at) =>
 				at % LEGS_AT_ONCE === 0 && at < points.length - 1 ? [at] : []
@@ -268,29 +293,12 @@ export default automation({
 			{ concurrency: GOOGLE_CONCURRENCY }
 		);
 
-		const clockAt = (minutes: number) => {
-			const { hour, minute } = DateTime.toParts(
-				DateTime.makeZonedUnsafe(after(minutes), { timeZone: ctx.tz })
-			);
-			return parsePlainTime(`${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`);
-		};
-
 		const routeCreates: WriteInput<'routes.create'>[number][] = [];
 		const routeUpdates: WriteInput<'routes.update'>[number][] = [];
 		const deliveryUpdates: WriteInput<'deliveries.update'>[number][] = [];
 		for (const [index, { crew, stops: runStops, arrivals, minutes }] of runs.entries()) {
 			const last = runStops[runStops.length - 1];
 			if (last === undefined) continue;
-			const waypoints = runStops.slice(0, -1).map((stop, at) => {
-				const eta = clockAt(arrivals[at] ?? 0);
-				return {
-					name: stop.consignee_name,
-					lat: stop.location.lat,
-					lng: stop.location.lng,
-					...(eta === null ? {} : { eta }),
-					status: 'pending' as const
-				};
-			});
 			const set = {
 				title: crew.title,
 				vehicle_id: crew.vehicle_id,
@@ -299,25 +307,43 @@ export default automation({
 				origin_location: crew.origin,
 				destination_name: last.consignee_name,
 				destination_location: last.location,
-				waypoints,
 				planned_departure: departure,
 				planned_arrival: after(minutes),
 				eta_minutes: arrivals[arrivals.length - 1] ?? 0
 			};
 			const draft = drafts[index];
 			const id = draft?.id ?? new_id('routes');
-			if (draft === undefined) routeCreates.push({ id, kind: 'dispatched', ...set });
-			else routeUpdates.push({ target: { id, revision: draft.revision }, set });
+			if (draft === undefined) {
+				routeCreates.push({ id, kind: 'dispatched', ...set });
+			} else {
+				routeUpdates.push({
+					target: { id, revision: draft.revision },
+					set: {
+						...set,
+						planned_distance_km: computeRouteDistanceKm(
+							crew.origin,
+							last.location,
+							runStops.map((s) => s.location)
+						)
+					}
+				});
+			}
 			for (const [at, stop] of runStops.entries()) {
 				deliveryUpdates.push({
 					target: { id: stop.id, revision: stop.revision },
-					set: { route_id: id, stop_sequence: at + 1 }
+					set: {
+						route_id: id,
+						stop_sequence: at + 1,
+						eta_minutes: arrivals[at] ?? 0
+					}
 				});
 			}
 		}
-		// the drafts a smaller plan has no use for
-		for (const { id, revision } of drafts.slice(runs.length))
+
+		for (const { id, revision } of drafts.slice(runs.length)) {
 			routeUpdates.push({ target: { id, revision }, set: { status: 'cancelled' } });
+		}
+
 		yield* ctx.transaction([
 			...(routeCreates.length > 0 ? [ctx.create.routes(routeCreates)] : []),
 			...(routeUpdates.length > 0 ? [ctx.update.routes(routeUpdates)] : []),

@@ -5,11 +5,9 @@
 	import { computeDriverScorecard, RECENT_FUEL_LOGS } from '../../../lib/analytics.js';
 
 	let { view, ctx }: { view: RecordView<'drivers'>; ctx: PageContext } = $props();
-	const t = ctx.t;
+	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 
-	// Every count and distance is a SQL aggregate over the driver's whole history; efficiency is the latest fuel
-	// logs' km/L, which lives in each log's details.
 	const routesQuery = $derived(
 		record === null
 			? null
@@ -84,36 +82,51 @@
 			<Column span="all"><Field {ctx} name="notes" /></Column>
 		</Grid>
 	</Section>
-	{#if scorecard !== null}
+	{#if record !== null}
 		<Section icon="lucide:award" name="scorecard" title={t('section.driver_scorecard')}>
 			<Surface tone="subtle" padding="md" radius="control">
-				<Grid minimum="compact" gap="md">
+				<Grid minimum="compact" gap="md" aria-busy={scorecard === null}>
 					<Stack gap="xs">
 						<span class="text-meta">{t('scorecard.safety_score')}</span>
-						<Badge variant={scorecard.safetyScore >= 85 ? 'success' : 'warning'}>
-							{scorecard.safetyScore} / 100
-						</Badge>
+						{#if scorecard === null}
+							<span class="text-metric text-muted-foreground tabular-nums">—</span>
+						{:else}
+							<Badge
+								variant={scorecard.safetyScore >= 85 ? 'success' : 'warning'}
+								class="w-fit tabular-nums"
+							>
+								{scorecard.safetyScore} / 100
+							</Badge>
+						{/if}
 					</Stack>
 					<Stack gap="xs">
 						<span class="text-meta">{t('scorecard.completed_routes')}</span>
-						<span class="text-metric">{scorecard.completedRoutes}</span>
+						<span class="text-metric tabular-nums">
+							{scorecard === null ? '—' : scorecard.completedRoutes}
+						</span>
 					</Stack>
 					<Stack gap="xs">
 						<span class="text-meta">{t('scorecard.total_distance')}</span>
-						<span class="text-metric">{scorecard.totalDistanceKm} km</span>
+						<span class="text-metric tabular-nums">
+							{scorecard === null ? '—' : `${scorecard.totalDistanceKm} km`}
+						</span>
 					</Stack>
 					<Stack gap="xs">
 						<span class="text-meta">{t('scorecard.overspeeds')}</span>
-						<span class="text-metric">{scorecard.overspeedCount}</span>
+						<span class="text-metric tabular-nums">
+							{scorecard === null ? '—' : scorecard.overspeedCount}
+						</span>
 					</Stack>
 					<Stack gap="xs">
 						<span class="text-meta">{t('scorecard.incidents')}</span>
-						<span class="text-metric">{scorecard.incidentCount}</span>
+						<span class="text-metric tabular-nums">
+							{scorecard === null ? '—' : scorecard.incidentCount}
+						</span>
 					</Stack>
 					<Stack gap="xs">
 						<span class="text-meta">{t('tco.avg_efficiency')}</span>
-						<span class="text-metric">
-							{scorecard.avgKmPerLiter ? `${scorecard.avgKmPerLiter} km/L` : '—'}
+						<span class="text-metric tabular-nums">
+							{scorecard?.avgKmPerLiter ? `${scorecard.avgKmPerLiter} km/L` : '—'}
 						</span>
 					</Stack>
 				</Grid>

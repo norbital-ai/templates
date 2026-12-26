@@ -3,12 +3,11 @@ import { formatBigDecimal, toDecimal } from './geo.js';
 
 const ZERO = BigDecimal.fromBigInt(0n);
 
-/** How many of the latest fuel logs the average efficiency covers: km/L lives in each log's details, which no aggregate reads. */
 export const RECENT_FUEL_LOGS = 50;
 
 type LogKind = 'inspection' | 'maintenance' | 'fuel' | 'incident';
 
-type TcoSummary = {
+export type TcoSummary = {
 	readonly totalAmount: string;
 	readonly maintenanceAmount: string;
 	readonly fuelAmount: string;
@@ -18,9 +17,8 @@ type TcoSummary = {
 	readonly costPerKm: string | null;
 };
 
-/** The mean of the positive km/L figures, or null without any. */
 function meanKmPerLiter(values: readonly number[]): string | null {
-	const positive = values.filter((v) => v > 0);
+	const positive = values.filter((v) => Number.isFinite(v) && v > 0);
 	if (positive.length === 0) return null;
 	const sum = positive.reduce((acc, v) => BigDecimal.sum(acc, toDecimal(v, ZERO)), ZERO);
 	return formatBigDecimal(
@@ -29,11 +27,8 @@ function meanKmPerLiter(values: readonly number[]): string | null {
 	);
 }
 
-/**
- * Total Cost of Ownership from SQL aggregates over the whole history: `vehicle_logs` cost summed per kind, the driven
- * distance (summed `actual_distance_km`), and the recent fuel logs' km/L.
- */
 export function computeTcoSummary(input: {
+	readonly currency?: string;
 	readonly costByKind: readonly {
 		readonly kind: LogKind;
 		readonly cost: string | null | undefined;
@@ -55,7 +50,7 @@ export function computeTcoSummary(input: {
 		maintenanceAmount: formatBigDecimal(costOf('maintenance'), 2),
 		fuelAmount: formatBigDecimal(costOf('fuel'), 2),
 		incidentAmount: formatBigDecimal(costOf('incident'), 2),
-		currency: 'SGD',
+		currency: input.currency ?? 'SGD',
 		avgKmPerLiter: meanKmPerLiter(input.kmPerLiter),
 		costPerKm: BigDecimal.isGreaterThan(distDec, ZERO)
 			? formatBigDecimal(BigDecimal.divideUnsafe(total, distDec), 2)
@@ -63,7 +58,7 @@ export function computeTcoSummary(input: {
 	};
 }
 
-type DriverScorecard = {
+export type DriverScorecard = {
 	readonly completedRoutes: number;
 	readonly totalDistanceKm: string;
 	readonly overspeedCount: number;
@@ -72,10 +67,8 @@ type DriverScorecard = {
 	readonly avgKmPerLiter: string | null;
 };
 
-/** A driver safety & efficiency scorecard from SQL aggregates over their routes, alerts and logs (no stored counters). */
 export function computeDriverScorecard(input: {
 	readonly completedRoutes: number;
-	/** Driven distance sums, one per aggregate bucket. */
 	readonly distancesKm: readonly (string | null | undefined)[];
 	readonly overspeedCount: number;
 	readonly incidentCount: number;

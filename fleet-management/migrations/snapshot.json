@@ -135,6 +135,10 @@
 				"address": {
 					"kind": "text"
 				},
+				"arrived_at": {
+					"kind": "instant",
+					"optional": true
+				},
 				"cargo_summary": {
 					"kind": "text",
 					"optional": true
@@ -158,6 +162,11 @@
 				},
 				"do_reference": {
 					"kind": "text",
+					"optional": true
+				},
+				"eta_minutes": {
+					"kind": "int",
+					"min": 0,
 					"optional": true
 				},
 				"failure_reason": {
@@ -317,13 +326,19 @@
 					"on": [
 						"pod_photo_sha256"
 					]
+				},
+				{
+					"on": [
+						"source_message_id"
+					]
 				}
 			],
 			"locks": {
 				"delivered_pod_locked": {
 					"except": [
 						"notes",
-						"pod_verification_status"
+						"pod_verification_status",
+						"pod_photo_sha256"
 					],
 					"where": {
 						"status": {
@@ -914,6 +929,7 @@
 							"to": [
 								"dispatched",
 								"en_route",
+								"completed",
 								"cancelled"
 							]
 						}
@@ -932,11 +948,6 @@
 					"kind": "ref",
 					"on_delete": "restrict",
 					"to": "vehicles"
-				},
-				"waypoints": {
-					"kind": "custom",
-					"of": "route_waypoints",
-					"optional": true
 				}
 			},
 			"indexes": [
@@ -3043,6 +3054,11 @@
 					"on": [
 						"status"
 					]
+				},
+				{
+					"on": [
+						"source_message_id"
+					]
 				}
 			],
 			"locks": {
@@ -3144,9 +3160,10 @@
 			},
 			"fields": {
 				"active_geofences": {
-					"default": [],
-					"kind": "text",
-					"many": true
+					"kind": "ref",
+					"many": true,
+					"optional": true,
+					"to": "geofences"
 				},
 				"current_speed_kmh": {
 					"default": 0,

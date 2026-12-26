@@ -4,19 +4,20 @@
 	import { AppShell } from '@norbital-ai/ui/layout';
 
 	let { ctx }: { ctx: PageContext } = $props();
-	const t = ctx.t;
+	const t: PageContext['t'] = (...args) => ctx.t(...args);
 
 	const KINDS = ['inspection', 'maintenance', 'fuel', 'incident'] as const;
 	let kind = $state<(typeof KINDS)[number] | 'all'>('all');
+	const kindOptions = $derived([
+		{ value: 'all' as const, label: t('logs.filter_all') },
+		...KINDS.map((value) => ({ value, label: t(`models.vehicle_logs.fields.kind.${value}`) }))
+	]);
 </script>
 
 {#snippet kindFilter()}
 	<SegmentedControl
 		label={t('logs.filter_label')}
-		options={[
-			{ value: 'all', label: t('logs.filter_all') },
-			...KINDS.map((value) => ({ value, label: t(`models.vehicle_logs.fields.kind.${value}`) }))
-		]}
+		options={kindOptions}
 		value={kind}
 		on_change={(next) => (kind = next)}
 	/>
@@ -24,8 +25,8 @@
 
 <AppShell
 	icon="lucide:clipboard-list"
-	title={t('app.configuration.page_logs')}
-	description={t('app.configuration.logs_description')}
+	title={t('app.operations.page_logs')}
+	description={t('app.operations.logs_description')}
 >
 	<Table
 		{ctx}

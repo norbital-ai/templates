@@ -3,7 +3,8 @@ type PodVerificationStatus =
 	'pending' | 'verified' | 'off_site' | 'unsigned' | 'quantity_mismatch' | 'duplicate_photo';
 
 type PodReceiptData = {
-	readonly locale?: string;
+	readonly locale?: string | undefined;
+	readonly timeZone?: string | undefined;
 	readonly delivery_number: string;
 	readonly do_reference?: string | null;
 	readonly tracking_token: string | null;
@@ -43,6 +44,29 @@ const VERIFICATION_ZH: Readonly<Record<PodVerificationStatus, string>> = {
 	duplicate_photo: '重复照片风险'
 };
 
+const DATE_TIME_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+
+const dateTimeFormat = (locale: string, timeZone: string) => {
+	const key = `${locale}|${timeZone}`;
+	let cached = DATE_TIME_FORMATTERS.get(key);
+	if (cached === undefined) {
+		cached = new Intl.DateTimeFormat(locale, {
+			dateStyle: 'medium',
+			timeStyle: 'short',
+			timeZone
+		});
+		DATE_TIME_FORMATTERS.set(key, cached);
+	}
+	return cached;
+};
+
+function formatTimestamp(raw: string | null | undefined, locale: string, timeZone: string): string {
+	if (!raw || raw.trim() === '') return '—';
+	const ms = Date.parse(raw);
+	if (!Number.isFinite(ms)) return raw;
+	return dateTimeFormat(locale, timeZone).format(ms);
+}
+
 function escapeHtml(raw: string): string {
 	return raw
 		.replaceAll('&', '&amp;')
@@ -51,9 +75,11 @@ function escapeHtml(raw: string): string {
 		.replaceAll('"', '&quot;');
 }
 
-/** Builds clean printable A4 HTML for a signed Delivery Order / Proof of Delivery receipt. */
 export function buildPodReceiptHtml(data: PodReceiptData): string {
 	const zh = data.locale?.toLowerCase().startsWith('zh') ?? false;
+	const fmtLocale = zh ? 'zh-CN' : (data.locale ?? 'en-SG');
+	const fmtZone = data.timeZone ?? 'Asia/Singapore';
+	const capturedLabel = formatTimestamp(data.pod_captured_at, fmtLocale, fmtZone);
 	const row = (label: string, value: string | null | undefined) =>
 		`<tr><td style="padding:6px 10px;border:1px solid #d4d4d8;color:#52525b;width:32%;font-weight:600">${escapeHtml(label)}</td><td style="padding:6px 10px;border:1px solid #d4d4d8;color:#18181b">${escapeHtml(value && value.trim() !== '' ? value : '—')}</td></tr>`;
 
@@ -71,7 +97,7 @@ export function buildPodReceiptHtml(data: PodReceiptData): string {
 
 	return `<!doctype html>
 <html lang="${zh ? 'zh-CN' : 'en'}">
-<head><meta charset="utf-8"><title>${escapeHtml(data.delivery_number)} — ${zh ? '电子签收单 (POD)' : 'POD'}</title></head>
+<head><meta charset="utf-8"><title>${escapeHtml(data.delivery_number)} - ${zh ? '电子签收单 (POD)' : 'POD'}</title></head>
 <body style="font-family:-apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei','Segoe UI',sans-serif;margin:0;padding:32px;color:#18181b;font-size:13px;line-height:1.5">
 	<div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #18181b;padding-bottom:14px;margin-bottom:20px">
 		<div>
@@ -105,7 +131,7 @@ export function buildPodReceiptHtml(data: PodReceiptData): string {
 	<table style="width:100%;border-collapse:collapse;margin-bottom:18px">
 		${row(zh ? '签收人' : 'Received By', data.recipient_name)}
 		${row(zh ? '已签字确认' : 'Signed', data.pod_signed ? (zh ? '是' : 'Yes') : zh ? '否' : 'No')}
-		${row(zh ? '签收时间 (UTC)' : 'Captured At (UTC)', data.pod_captured_at)}
+		${row(zh ? '签收时间' : 'Captured At', capturedLabel)}
 		${row(zh ? '签收 GPS 距离偏差' : 'GPS Distance to Drop-off', data.pod_distance_m != null ? `${data.pod_distance_m} m` : '—')}
 		${row(zh ? '备注' : 'Notes', data.notes)}
 	</table>

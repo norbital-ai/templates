@@ -2,10 +2,9 @@
 	import type { FileRef } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Button, Image, PdfPreview } from '@norbital-ai/ui';
-	import { Split, Stack } from '@norbital-ai/ui/layout';
+	import { Frame, Split, Stack } from '@norbital-ai/ui/layout';
 	import type { Snippet } from 'svelte';
 
-	/** A record's fields beside the photos and papers they were read from; alone while it has none. */
 	let {
 		ctx,
 		files,
@@ -14,7 +13,6 @@
 	}: {
 		ctx: PageContext;
 		files: readonly FileRef[];
-		/** What the fields and the papers are called, where only one of them fits. */
 		labels: readonly [string, string];
 		children: Snippet;
 	} = $props();
@@ -25,13 +23,15 @@
 		{#each files as file (file.id)}
 			{@const url = ctx.file_url(file)}
 			{#if file.mime.startsWith('image/')}
-				<a href={url} target="_blank" rel="noopener" title={file.name}>
-					<Image
-						src={ctx.file_url(file, { preview: 1024 })}
-						alt={file.name}
-						class="w-full rounded-control"
-						image_class="w-full object-contain"
-					/>
+				<a href={url} target="_blank" rel="noopener" title={file.name} class="block">
+					<Frame ratio="landscape" class="rounded-control bg-muted/40">
+						<Image
+							src={ctx.file_url(file, { preview: 1024 })}
+							alt={file.name}
+							class="size-full"
+							image_class="size-full object-contain"
+						/>
+					</Frame>
 				</a>
 			{:else if file.mime === 'application/pdf'}
 				<PdfPreview {url} title={file.name} filename={file.name} />

@@ -1,26 +1,26 @@
 import { messages } from '@norbital-ai/fuselage';
 
 export default messages({
-	// 应用与页面
 	'app.operations.title': '车队运营',
-	'app.operations.description': '规划并派发配送路线，实时跟踪车队。',
+	'app.operations.description': '规划路线、实时追踪车队并管理日常车队日志。',
 	'app.operations.page_board': '调度看板',
+	'app.operations.page_logs': '车队日志',
 	'app.operations.guide_mode': '“实时”查看车队，“规划”安排下一批路线',
 	'app.operations.guide_map': '所有车辆的当前位置：选中车辆即可查看其路线',
 	'app.operations.guide_stop': '新增停靠点；规划前会在此等待',
 	'app.operations.guide_live': '进行中的路线、配送与告警：选中即可在地图上定位',
 	'app.operations.guide_plan': '将等待的停靠点规划为空闲车辆的最短路线',
 	'app.operations.guide_paste': '粘贴地址清单，批量加入停靠点',
+	'app.operations.guide_logs': '检查、加油、保养与事故记录，可在此登记，也可由驾驶员消息自动归档',
 	'app.operations.board_description': '将停靠点规划成路线，并实时跟踪车辆、配送与告警。',
+	'app.operations.logs_description': '统一管理出车前点检 (DVIR)、维修工单、加油过路费与违章事故。',
 
 	'app.configuration.title': '系统配置',
-	'app.configuration.description': '管理车辆台账、驾驶员、电子围栏与车队日志。',
+	'app.configuration.description': '管理车辆台账、驾驶员与电子围栏规则。',
 	'app.configuration.page_vehicles': '车辆档案',
 	'app.configuration.guide_vehicles': '全部车辆：新增车辆，或打开查看驾驶员、证件与保养',
 	'app.configuration.guide_drivers': '全部驾驶员：新增，或打开查看驾照与评分',
 	'app.configuration.guide_zones': '会触发告警的围栏：新增后在地图上绘制',
-	'app.configuration.guide_logs':
-		'检查、加油、保养与事故记录，可在此登记，也可由驾驶员消息自动归档',
 	'app.configuration.vehicles_description':
 		'车队台账，涵盖实时快照、里程表、保养计划与合规有效期。',
 	'app.configuration.page_geofences': '电子围栏',
@@ -31,16 +31,12 @@ export default messages({
 	'geofences.open_zone': '打开围栏',
 	'app.configuration.page_drivers': '驾驶员',
 	'app.configuration.drivers_description': '管理驾驶员档案、驾照等级、到期提醒与安全效率评分卡。',
-	'app.configuration.page_logs': '车队日志',
-	'app.configuration.logs_description':
-		'统一管理出车前点检 (DVIR)、维修工单、加油过路费与违章事故。',
 
 	'app.tracking.title': '配送追踪',
 	'app.tracking.description': '面向客户的实时配送预计到达时间与签收凭证查询页面。',
 	'app.tracking.page_status': '查询配送',
 	'app.tracking.status_description': '输入追踪码即可查看实时配送进度、预计到达时间与签收凭证。',
 
-	// 调度看板
 	'app.live.overlay_eta': '预计 {minutes} 分钟到达',
 	'board.load_error': '无法加载调度看板。',
 	'board.mode_label': '看板模式',
@@ -56,6 +52,10 @@ export default messages({
 	'board.show_all': '显示全部',
 	'board.refresh_eta': '刷新预计到达',
 	'board.refresh_eta_desc': '重新计算在途车辆的到达时间。',
+	'board.eta_refreshed_google': '已按实时路况更新 {count} 条路线的预计到达时间。',
+	'board.eta_refreshed_estimate': '已按里程与车速估算 {count} 条路线的预计到达时间。',
+	'board.eta_source_google': '实时路况 ETA · {time}',
+	'board.eta_source_estimate': '估算 ETA · {time}',
 	'board.check_health': '检查车队状况',
 	'board.check_health_desc': '查找失联定位终端、即将到期的证件与待保养车辆。',
 	'board.tab_routes': '路线',
@@ -67,7 +67,6 @@ export default messages({
 	'board.acknowledge': '确认',
 	'board.resolve': '解决',
 	'board.requeue_stop': '失败停靠点重新排队',
-	'board.requeue_none': '只有配送失败的停靠点才能退回队列。',
 	'board.requeued_note': '配送已退回待排队列。',
 	'board.tab_queue': '停靠点',
 	'board.queue_title': '待排停靠点',
@@ -79,23 +78,26 @@ export default messages({
 		'“收货方 | 地址 | 数量 | 送货单号 | 纬度, 经度”，或从表格复制的相同列；“收货方, 地址, 纬度, 经度”；或仅填地址。没有坐标的地址会在地图上查找。',
 	'board.paste_example':
 		'示例仓库 | 滨海大道 10 号 | 4 | DO-201\n港湾物流, 大士道 20 号, 1.3206, 103.6368\n乌节路 15 号',
+	'board.paste_add_one': '添加 1 个停靠点',
 	'board.paste_add': '添加 {count} 个停靠点',
 	'board.paste_locating': '正在查找地址（{done}/{total}）…',
+	'board.paste_unplaced_one': '1 行无法定位：请补充坐标或更正地址。',
 	'board.paste_unplaced': '{count} 行无法定位：请补充坐标或更正地址。',
+	'board.stops_added_one': '已添加 1 个停靠点',
 	'board.stops_added': '已添加 {count} 个停靠点',
 	'board.tab_drafts': '路线草稿',
 	'board.drafts_title': '路线草稿',
 	'board.departure_help': '留空则立即出发。',
 	'board.plan_queue': '规划路线（{count}）',
 	'board.replan': '重新规划草稿',
-	'board.routes_planned': '路线已规划',
-	'board.plan_summary': '共 {routes} 条路线、{stops} 个停靠点，单条耗时 {min}–{max} 分钟。',
+	'board.plan_summary': '共规划 {routes} 条路线、{stops} 个停靠点（单条 {min}–{max} 分钟）。',
+	'board.plan_left_one': '还有 1 个停靠点等待空闲车辆。',
 	'board.plan_left': '还有 {count} 个停靠点等待空闲车辆。',
 	'board.dispatch': '派发',
 	'board.dispatch_all': '全部派发',
+	'board.dispatched_one': '已派发 1 条路线',
 	'board.dispatched': '已派发 {count} 条路线',
 
-	// 客户追踪页
 	'tracking.token_label': '配送追踪码',
 	'tracking.token_placeholder': '例如 TRK-2026-MARINA1',
 	'tracking.lookup_button': '查询',
@@ -107,17 +109,26 @@ export default messages({
 	'tracking.qty_summary': '实收 / 应送数量',
 	'tracking.carrier_vehicle': '承运车辆',
 
-	// POD 与日志界面
-	'pod.gps_distance': '距卸货点 {meters} 米',
 	'pod.evidence_pane': '签收凭证',
 	'pod.receipt': 'POD 签收单',
+	'pod.receipt_language': '签收单语言',
+	'pod.receipt_lang_en': 'English',
+	'pod.receipt_lang_zh': '中文',
+	'pod.action_verify': '人工核验通过',
 	'logs.filter_label': '按类别筛选车队日志',
 	'logs.filter_all': '全部日志',
+	'logs.action_start': '开始处理',
+	'logs.action_complete': '标记完成',
+	'logs.action_waive': '豁免',
+	'route.action_start': '开始行程',
+	'route.action_arrive': '标记到达',
+	'route.action_complete': '完成路线',
+	'route.action_cancel': '取消路线',
 
-	// TCO 与驾驶员评分卡
 	'tco.total_cost': '总持有成本 (TCO)',
 	'tco.maintenance_cost': '维修保养',
 	'tco.fuel_cost': '燃油与过路费',
+	'tco.incident_cost': '违章与事故',
 	'tco.avg_efficiency': '平均油耗表现',
 	'tco.cost_per_km': '每公里成本',
 	'scorecard.safety_score': '安全评分',
@@ -126,10 +137,11 @@ export default messages({
 	'scorecard.overspeeds': '超速次数',
 	'scorecard.incidents': '违章与事故',
 
-	// 拒绝错误提示
 	'errors.polygon_min_vertices': '多边形电子围栏至少需要 3 个边界顶点。',
+	'errors.geofence_center_required': '圆形电子围栏必须填写中心坐标。',
 	'errors.too_many_active_geofences':
 		'启用的电子围栏超过 {max} 个：请停用部分围栏，以便每个车辆位置都能与全部围栏比对。',
+	'errors.delivered_photo_hash_locked': '配送完成后不可更改签收照片哈希。',
 	'errors.vehicle_log_details_kind_mismatch': '车辆日志明细类型必须与所选日志类型一致。',
 	'log_details.corrupt_payload': '已存储的明细数据格式无效，修复前无法编辑。',
 	'errors.plan_too_many_stops': '重新规划一次最多 {max} 个停靠点：请先派发部分草稿。',
@@ -156,17 +168,15 @@ export default messages({
 	'errors.gps_odometer_negative': '里程表读数不能为负数。',
 	'errors.gps_fuel_range': '油量百分比必须在 0 到 100 之间。',
 
-	// 集成配置
 	'integrations.gps_transponder.configuration.fields.base_url': '网关基础 URL',
 	'integrations.gps_transponder.configuration.fields.poll_path': '定位接口路径',
 
-	// 分组标题
 	'section.vehicle_identity': '车辆与定位终端',
 	'section.vehicle_compliance': '合规有效期与保养计划',
 	'section.live_telemetry': '实时遥测快照',
 	'section.vehicle_tco': '总持有成本 (TCO)',
 	'section.route_dispatch': '调度与时间窗',
-	'section.route_locations': '起点、终点与途经点',
+	'section.route_locations': '起点与终点',
 	'section.route_metrics': '里程、里程表与行程轨迹',
 	'section.delivery_stop': '配送站点与收货方',
 	'section.delivery_pod': '电子签收 (POD)',
@@ -178,7 +188,6 @@ export default messages({
 	'section.driver_profile': '驾驶员档案与驾照',
 	'section.driver_scorecard': '安全与效率评分卡',
 
-	// 车辆与路线详情页签
 	'vehicle.no_gps_fix': '该车辆尚未记录 GPS 定位终端数据。',
 	'vehicle.tab_map': '实时位置',
 	'vehicle.tab_logs': '车队日志',
@@ -186,29 +195,12 @@ export default messages({
 	'vehicle.tab_alerts': '告警记录',
 	'route.tab_deliveries': '配送与 POD',
 
-	// 自定义字段渲染
-	'waypoints.empty': '暂无途经点',
-	'waypoints.place_hint': '点击地图添加途经点，或直接输入经纬度。',
-	'waypoints.compact_summary': '已到达 {arrived}/{total} 站',
-	'waypoints.stop_index': '第 {index} 站',
-	'waypoints.add': '添加途经点',
-	'waypoints.remove': '移除',
-	'waypoints.col_stop': '站点名称',
-	'waypoints.col_lat': '纬度',
-	'waypoints.col_lng': '经度',
-	'waypoints.col_coords': '经纬度',
-	'waypoints.col_eta': '预计到达',
-	'waypoints.col_arrived_at': '实际到达',
-	'waypoints.col_status': '状态',
-	'waypoints.status.pending': '待到达',
-	'waypoints.status.arrived': '已到达',
-	'waypoints.status.skipped': '已跳过',
-
 	'boundary.empty': '尚未定义多边形顶点',
 	'boundary.place_hint': '点击地图添加顶点，或直接输入经纬度。',
 	'boundary.vertex_lat': '顶点 {index} 纬度',
 	'boundary.vertex_lng': '顶点 {index} 经度',
 	'boundary.add_vertex': '添加顶点',
+	'boundary.remove_vertex': '移除顶点',
 	'boundary.vertex_count': '{count} 个顶点',
 
 	'track.empty': '暂无行程 GPS 轨迹记录',
@@ -242,6 +234,7 @@ export default messages({
 	'log_details.incident_cargo': '货物受损',
 	'log_details.invoice_ref': '发票号',
 	'log_details.next_service_km': '下次保养里程 (km)',
+	'log_details.next_service_date': '下次保养日期',
 	'log_details.fuel_liters': '加油量 (L)',
 	'log_details.station_name': '加油站名称',
 	'log_details.toll_ref': '过路费 / ERP 单号',
@@ -249,7 +242,6 @@ export default messages({
 	'log_details.authority_or_insurer': '执法机构 / 保险公司',
 	'log_details.demerit_points': '记分',
 
-	// 模型与字段
 	'models.vehicles.label': '车辆',
 	'models.vehicles.singular': '车辆',
 	'models.vehicles.fields.registration_no': '车牌号',
@@ -328,7 +320,6 @@ export default messages({
 	'models.routes.fields.origin_location': '起点坐标',
 	'models.routes.fields.destination_name': '终点',
 	'models.routes.fields.destination_location': '终点坐标',
-	'models.routes.fields.waypoints': '途经点',
 	'models.routes.fields.track': '压缩 GPS 轨迹',
 	'models.routes.fields.planned_departure': '计划出发',
 	'models.routes.fields.planned_arrival': '计划到达',
@@ -364,6 +355,8 @@ export default messages({
 	'models.deliveries.fields.status.partial': '部分签收',
 	'models.deliveries.fields.status.failed': '配送失败',
 	'models.deliveries.fields.tracking_token': '追踪码',
+	'models.deliveries.fields.eta_minutes': '预计到达 (分)',
+	'models.deliveries.fields.arrived_at': '到场时间',
 	'models.deliveries.fields.recipient_name': '签收人姓名',
 	'models.deliveries.fields.pod_signed': '已签字确认',
 	'models.deliveries.fields.pod_captured_at': '签收时间',
@@ -536,8 +529,10 @@ export default messages({
 		'接收驾驶员发送的签收照片、出车前点检缺陷、加油票据与事故报告以自动归档。',
 	'connections.email.title': '车队运营邮箱',
 	'connections.email.description': '接收维修厂发票、法定年检证书与交通罚单通知以自动归档。',
+	'notifications.fleet_offline.title_one': '车队状态：1 台车辆定位终端离线',
 	'notifications.fleet_offline.title': '车队状态：{count} 台车辆定位终端离线',
 	'notifications.fleet_offline.description': '{summary}',
+	'notifications.fleet_compliance.title_one': '车队合规与保养：1 项到期',
 	'notifications.fleet_compliance.title': '车队合规与保养：{count} 项到期',
 	'notifications.fleet_compliance.description': '{summary}'
 });

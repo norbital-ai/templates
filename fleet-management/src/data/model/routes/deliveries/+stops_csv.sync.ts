@@ -1,10 +1,7 @@
 import { msg, sync, type Finding } from '@norbital-ai/fuselage';
+import { caseVariants } from '../../../../automation/intake.js';
 import { formatDecimal, roundCoord } from '../../../../lib/geo.js';
 
-/**
- * A morning's delivery stops from a spreadsheet, into the unrouted queue. A stop whose DO is already waiting or on
- * the road is skipped, so a file sent twice adds nothing.
- */
 export default sync('deliveries', 'stops_csv', {
 	with: 'file',
 	parser: ['csv', 'xlsx'],
@@ -20,16 +17,24 @@ export default sync('deliveries', 'stops_csv', {
 		notes: { kind: 'text', optional: true }
 	},
 	read: function* ({ records }, ctx) {
-		const references = [...new Set(records.flatMap((row) => row.do_reference?.trim() || []))];
-		const deliveries = yield* ctx.query.deliveries({
-			name: 'row',
-			where: {
-				do_reference: { in: references },
-				status: { in: ['pending', 'en_route', 'arrived'] }
-			},
-			limit: Math.max(1, references.length * 2)
-		});
-		const waiting = new Set(deliveries.rows.map((row) => row.do_reference));
+		const refSpellings = caseVariants(records.map((row) => row.do_reference));
+
+		const waitingUpper = new Set<string>();
+		if (refSpellings.length > 0) {
+			const deliveries = yield* ctx.query.deliveries({
+				name: 'row',
+				where: {
+					do_reference: { in: refSpellings },
+					status: { in: ['pending', 'en_route', 'arrived'] }
+				},
+				limit: Math.max(1, refSpellings.length * 2)
+			});
+			for (const row of deliveries.rows) {
+				if (row.do_reference != null) {
+					waitingUpper.add(row.do_reference.trim().toUpperCase());
+				}
+			}
+		}
 
 		const problem = (row: (typeof records)[number]): Pick<Finding, 'field' | 'message'> | null => {
 			if (row.consignee_name.trim() === '')
@@ -42,35 +47,41 @@ export default sync('deliveries', 'stops_csv', {
 				return { field: 'ordered_qty', message: 'errors.stops_quantity_positive' };
 			return null;
 		};
-		const findings = records.flatMap((row): Finding[] => {
-			const found = problem(row);
-			if (found !== null) return [{ at: row.$at, ...found, severity: 'refuse' }];
-			const reference = row.do_reference?.trim();
-			return reference && waiting.has(reference)
-				? [
-						{
-							at: row.$at,
-							field: 'do_reference',
-							message: msg('errors.stops_already_waiting', { reference }),
-							severity: 'warn'
-						}
-					]
-				: [];
-		});
 
-		const skipped = new Set(findings.map((finding) => finding.at));
-		const rows = records
-			.filter((row) => !skipped.has(row.$at))
-			.map((row) => ({
+		const findings: Finding[] = [];
+		const seenInFile = new Set<string>();
+		const rows = [];
+
+		for (const row of records) {
+			const found = problem(row);
+			if (found !== null) {
+				findings.push({ at: row.$at, ...found, severity: 'refuse' });
+				continue;
+			}
+			const reference = row.do_reference?.trim() || null;
+			const refKey = reference?.toUpperCase() ?? null;
+			if (refKey !== null && (waitingUpper.has(refKey) || seenInFile.has(refKey))) {
+				findings.push({
+					at: row.$at,
+					field: 'do_reference',
+					message: msg('errors.stops_already_waiting', { reference: reference ?? refKey }),
+					severity: 'warn'
+				});
+				continue;
+			}
+			if (refKey !== null) seenInFile.add(refKey);
+			rows.push({
 				consignee_name: row.consignee_name.trim(),
 				address: row.address.trim(),
 				location: { lat: roundCoord(row.lat), lng: roundCoord(row.lng) },
 				ordered_qty: formatDecimal(row.ordered_qty ?? 1, 2),
 				consignee_phone: row.consignee_phone?.trim() || null,
-				do_reference: row.do_reference?.trim() || null,
+				do_reference: reference,
 				cargo_summary: row.cargo_summary?.trim() || null,
 				notes: row.notes?.trim() || null
-			}));
+			});
+		}
+
 		return { rows, findings };
 	}
 });

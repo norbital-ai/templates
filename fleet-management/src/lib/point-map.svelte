@@ -2,7 +2,6 @@
 	import { Map, type MapPin, type Point, type UiContext } from '@norbital-ai/ui';
 	import { Bound } from '@norbital-ai/ui/layout';
 
-	/** A map of the points one record keeps. Until it has one, it opens on the zones the fleet works in. */
 	let {
 		ctx,
 		key,
@@ -26,13 +25,12 @@
 		at="center"
 		label="name"
 		where={pins.length > 0 ? { id: { in: [] } } : { active: { eq: true } }}
+		limit={pins.length > 0 ? 1 : 50}
 		plan={false}
 		lasso={false}
 		draggable={false}
 		toolbar={false}
-		on_open={() => {
-			// a zone here only shows the way: opening it would leave the record being edited
-		}}
+		on_open={() => {}}
 		routes={line.length > 1 ? [{ id: key, points: [...line] }] : []}
 		{pins}
 		{...on_place === undefined ? {} : { on_place }}

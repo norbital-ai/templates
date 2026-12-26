@@ -21,6 +21,13 @@ export default app({
 				},
 				plan: { label: 'app.operations.guide_plan', model: 'routes', access: 'create' }
 			}
+		},
+		logs: {
+			title: 'app.operations.page_logs',
+			icon: 'lucide:clipboard-list',
+			landmarks: {
+				logs: { label: 'app.operations.guide_logs', model: 'vehicle_logs', access: 'read' }
+			}
 		}
 	}
 });

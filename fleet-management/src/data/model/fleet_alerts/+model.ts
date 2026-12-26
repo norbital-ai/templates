@@ -1,6 +1,5 @@
 import { model, msg } from '@norbital-ai/fuselage';
 
-/** Deduplicated operational alerts across telemetry, compliance, maintenance, fuel, and POD exceptions. */
 export default model('fleet_alerts', {
 	description: 'models.fleet_alerts.description',
 	icon: 'lucide:siren',
@@ -48,7 +47,6 @@ export default model('fleet_alerts', {
 		summary: { kind: 'text' },
 		resolution_notes: { kind: 'text', format: 'markdown', optional: true },
 		resolved_at: { kind: 'instant', optional: true },
-		// a driver's licence alert names no vehicle
 		vehicle_id: {
 			kind: 'ref',
 			to: 'vehicles',
@@ -122,7 +120,12 @@ export default model('fleet_alerts', {
 				.sort()
 				.join(',');
 			yield* ctx.notify({
-				title: msg('notifications.fleet_offline.title', { count: offlineAlerts.length }),
+				title: msg(
+					offlineAlerts.length === 1
+						? 'notifications.fleet_offline.title_one'
+						: 'notifications.fleet_offline.title',
+					{ count: offlineAlerts.length }
+				),
 				description: msg('notifications.fleet_offline.description', {
 					summary: offlineAlerts
 						.slice(0, 3)

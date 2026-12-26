@@ -1,41 +1,28 @@
-import { haversineKm, type GeoPoint } from './geo.js';
+import { haversineKm, UNLOAD_MINUTES, type GeoPoint } from './geo.js';
 
-/** One vehicle's run: the stops it makes, in order. */
 export type PlannedRun<C, S> = {
 	readonly crew: C;
 	readonly stops: readonly S[];
-	/** Minutes to drive to each stop from the one before it, the first from where the crew starts. */
 	readonly legs: readonly number[];
 };
 
-/** The most stops on one run: a route holds this many waypoints. */
 export const MAX_STOPS_PER_RUN = 100;
-
-/** Minutes to unload at a stop. */
-const UNLOAD_MINUTES = 10;
-/** A road is this much longer than the straight line, and driven at this speed. */
 const ROAD_FACTOR = 1.22;
 const ROAD_KMH = 42;
-/** What a minute more than the lightest run costs, against a minute's drive. */
 const BALANCE_WEIGHT = 0.65;
-/** The plan's worth: how long its longest run takes, against all the driving in it. */
 const LONGEST_WEIGHT = 0.55;
 const DRIVING_WEIGHT = 0.45;
-/** A move must be worth this many minutes; the search stops after this many passes. */
 const WORTHWHILE = 0.05;
 const PASSES = 20;
 
-/** Minutes between two points by road, as the crow's distance suggests. */
 const roadMinutes = (from: GeoPoint, to: GeoPoint): number =>
 	((haversineKm(from, to) * ROAD_FACTOR) / ROAD_KMH) * 60;
 
 type Run = { readonly start: number; readonly stops: number[]; drive: number };
-/** Minutes from a stop or start to a stop; none to a run's end. */
 type Leg = (from: number, to: number | undefined) => number;
 
 const loadOf = (run: Run): number => run.drive + run.stops.length * UNLOAD_MINUTES;
 
-/** What each position costs a run to take `stop`, and the cheapest of them. */
 function cheapestPlace(run: Run, stop: number, leg: Leg): { at: number; added: number } {
 	let best = { at: 0, added: Number.POSITIVE_INFINITY };
 	for (let at = 0; at <= run.stops.length; at++) {
@@ -47,7 +34,6 @@ function cheapestPlace(run: Run, stop: number, leg: Leg): { at: number; added: n
 	return best;
 }
 
-/** Reverses any stretch of a run that crosses itself (2-opt). */
 function untangle(run: Run, leg: Leg): void {
 	const { start, stops } = run;
 	for (let pass = 0, better = true; better && pass < PASSES; pass++) {
@@ -74,12 +60,10 @@ function untangle(run: Run, leg: Leg): void {
 	}
 }
 
-/** Groups the stops by place: first the far-apart ones, one a run, then each other stop where it costs least. */
 function byPlace(count: number, starts: readonly number[], leg: Leg): Run[] {
 	const open = new Set(Array.from({ length: count }, (_, stop) => stop));
 	const free = new Set(starts);
 	const runs: Run[] = [];
-	// how far each stop is from the nearest chosen so far; the first choice is the one farthest from where they start
 	const apart = new Map([...open].map((stop) => [stop, leg(starts[0] ?? 0, stop)]));
 	while (runs.length < Math.min(starts.length, count)) {
 		let seed = -1;
@@ -106,7 +90,6 @@ function byPlace(count: number, starts: readonly number[], leg: Leg): Run[] {
 		runs.push({ start, stops: [seed], drive: nearest });
 	}
 
-	// each open stop's cheapest place in each run, worked out again only for the run that changed
 	const places = runs.map(
 		(run) => new Map([...open].map((stop) => [stop, cheapestPlace(run, stop, leg)]))
 	);
@@ -134,7 +117,6 @@ function byPlace(count: number, starts: readonly number[], leg: Leg): Run[] {
 	return runs;
 }
 
-/** Moves stops to the run they suit better until no move is worth it. No run is left without a stop. */
 function improve(runs: readonly Run[], leg: Leg): void {
 	const worth = (longest: number, driving: number): number =>
 		LONGEST_WEIGHT * longest + DRIVING_WEIGHT * driving;
@@ -149,7 +131,6 @@ function improve(runs: readonly Run[], leg: Leg): void {
 				const after = from.stops[at + 1];
 				const saved = leg(before, stop) + leg(stop, after) - leg(before, after);
 				const driving = runs.reduce((sum, run) => sum + run.drive, 0);
-				// a move changes two runs' loads, so the longest of the others is among the three longest
 				const longest = [...runs].sort((a, b) => loadOf(b) - loadOf(a)).slice(0, 3);
 				let best: { run: Run; at: number; added: number } | null = null;
 				let least = worth(longest[0] === undefined ? 0 : loadOf(longest[0]), driving) - WORTHWHILE;
@@ -178,16 +159,11 @@ function improve(runs: readonly Run[], leg: Leg): void {
 	}
 }
 
-/**
- * Plans who makes which stops: grouped by place, balancing how long each run takes against how much is driven. Each
- * crew makes at most one run, of at most `MAX_STOPS_PER_RUN` stops, so give it no more stops than its crews can carry.
- */
 export function planRuns<
 	C extends { readonly origin: GeoPoint },
 	S extends { readonly location: GeoPoint }
 >(crews: readonly C[], stops: readonly S[]): readonly PlannedRun<C, S>[] {
 	if (crews.length === 0 || stops.length === 0) return [];
-	// every leg once, the crews' starts after the stops
 	const count = stops.length;
 	const places = [...stops.map((stop) => stop.location), ...crews.map((crew) => crew.origin)];
 	const minutes = new Float64Array(places.length * count);
@@ -217,7 +193,6 @@ export function planRuns<
 	});
 }
 
-/** When a run driven in these legs reaches each stop, and when it has unloaded at the last, in minutes after it leaves. */
 export function runTimes(legs: readonly number[]): {
 	readonly arrivals: readonly number[];
 	readonly minutes: number;

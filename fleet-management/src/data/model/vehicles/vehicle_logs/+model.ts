@@ -1,18 +1,44 @@
-import { BigDecimal, DateTime, Effect } from 'effect';
-import { model, type Instant, type PlainDate } from '@norbital-ai/fuselage';
-import { formatBigDecimal, haversineMeters, parseInstant, toDecimal } from '../../../../lib/geo.js';
+import { BigDecimal, Effect } from 'effect';
+import { model, type Id, type Instant, type WriteInput } from '@norbital-ai/fuselage';
+import { toDecimal } from '../../../../lib/geo.js';
+import {
+	computeFuelLogEfficiencies,
+	computeNextServiceKm,
+	evaluateFuelAnomalies,
+	findCoveringRoute,
+	mergeVehiclePatches,
+	reconcileVehicleGrounding,
+	type LogBlockerInput,
+	type VehicleLogPatch
+} from './rules.js';
 
 const ZERO = BigDecimal.fromBigInt(0n);
-const FUEL_STATION_MAX_DIST_M = 1000;
-const TANK_OVERFILL_FACTOR = 1.05;
 
-/**
- * Unified polymorphic operational log under `vehicles`:
- * - `inspection` (Pre-trip DVIR): critical defect grounds vehicle & raises `safety_defect` alert.
- * - `maintenance`: active work order grounds vehicle; completion advances next service schedule.
- * - `fuel`: computes exact `km_per_liter` and flags tank overfill or station GPS mismatch.
- * - `incident` (Traffic summons / accident): auto-attributes driver from active route at `occurred_at`.
- */
+function toBlocker(row: {
+	readonly id: string;
+	readonly vehicle_id: string;
+	readonly kind: 'inspection' | 'maintenance' | 'fuel' | 'incident';
+	readonly status: 'open' | 'in_progress' | 'completed' | 'waived';
+	readonly details:
+		| {
+				readonly kind: 'inspection';
+				readonly inspection_result?: 'pass' | 'minor_defect' | 'critical_defect' | null;
+		  }
+		| { readonly kind: string }
+		| null;
+}): LogBlockerInput {
+	return {
+		id: row.id,
+		vehicle_id: row.vehicle_id,
+		kind: row.kind,
+		status: row.status,
+		inspection_result:
+			row.details?.kind === 'inspection' && 'inspection_result' in row.details
+				? (row.details.inspection_result ?? null)
+				: null
+	};
+}
+
 export default model('vehicle_logs', {
 	description: 'models.vehicle_logs.description',
 	icon: 'lucide:clipboard-list',
@@ -84,6 +110,7 @@ export default model('vehicle_logs', {
 		by_vehicle_kind: { on: ['vehicle_id', 'kind', 'occurred_at'] },
 		by_driver_kind: { on: ['driver_id', 'kind'] },
 		by_status: { on: ['status'] },
+		by_source_message: { on: ['source_message_id'] },
 		find: { text: ['log_number', 'summary', 'notes'] }
 	},
 	queries: {
@@ -95,7 +122,11 @@ export default model('vehicle_logs', {
 		},
 		row: { fields: 'all' },
 		/** The message each was filed from. */
-		filed: { fields: ['source_message_id'] }
+		filed: { fields: ['source_message_id'] },
+		/** What a vehicle's fuel efficiency and its grounding are worked out from. */
+		entry: {
+			fields: ['vehicle_id', 'kind', 'status', 'occurred_at', 'odometer_km', 'details']
+		}
 	},
 	create: {
 		fields: { exclude: ['status'] },
@@ -112,14 +143,9 @@ export default model('vehicle_logs', {
 			const unattributed = changes.filter(
 				(c) => c.after.kind === 'incident' && c.after.driver_id == null
 			);
-			const needPriorFuel = changes.some(
-				(c) =>
-					c.after.kind === 'fuel' &&
-					c.after.odometer_km != null &&
-					c.after.details?.kind === 'fuel' &&
-					c.after.details.fuel_liters != null &&
-					c.after.details.fuel_liters > 0
-			);
+			const fuelVehicleIds = [
+				...new Set(changes.filter((c) => c.after.kind === 'fuel').map((c) => c.after.vehicle_id))
+			];
 
 			const vehicles = yield* ctx.query.vehicles({
 				name: 'row',
@@ -129,7 +155,6 @@ export default model('vehicle_logs', {
 			});
 			const vehicleById = new Map(vehicles.rows.map((v) => [v.id, v]));
 
-			// the routes that covered each unattributed incident's moment (actual times over planned ones)
 			const routesList =
 				unattributed.length > 0
 					? (yield* ctx.query.routes({
@@ -169,19 +194,52 @@ export default model('vehicle_logs', {
 						})).rows
 					: [];
 
-			const priorFuels = needPriorFuel
-				? (yield* ctx.query.vehicle_logs({
-						name: 'row',
-						where: {
-							vehicle_id: { in: vehicleIds },
-							kind: { eq: 'fuel' },
-							odometer_km: { is_null: false }
-						},
-						order_by: { occurred_at: 'desc' },
-						limit: vehicleIds.length * 10,
-						as_of: 'write'
-					})).rows
-				: [];
+			const storedFuels =
+				fuelVehicleIds.length > 0
+					? (yield* ctx.query.vehicle_logs({
+							name: 'entry',
+							where: {
+								vehicle_id: { in: fuelVehicleIds },
+								kind: { eq: 'fuel' },
+								odometer_km: { is_null: false }
+							},
+							order_by: { occurred_at: 'asc' },
+							limit: fuelVehicleIds.length * 200,
+							as_of: 'write'
+						})).rows
+					: [];
+
+			const efficienciesByVehicle = new Map<Id<'vehicles'>, ReadonlyMap<string, number | null>>();
+			for (const vid of fuelVehicleIds) {
+				const entries = new Map<
+					string,
+					{
+						readonly id: string;
+						readonly occurred_at: Instant;
+						readonly odometer_km: string | null;
+						readonly fuel_liters: number | null;
+					}
+				>();
+				for (const row of storedFuels) {
+					if (row.vehicle_id !== vid) continue;
+					entries.set(row.id, {
+						id: row.id,
+						occurred_at: row.occurred_at,
+						odometer_km: row.odometer_km,
+						fuel_liters: row.details?.kind === 'fuel' ? (row.details.fuel_liters ?? null) : null
+					});
+				}
+				for (const { after } of changes) {
+					if (after.kind !== 'fuel' || after.vehicle_id !== vid) continue;
+					entries.set(after.id, {
+						id: after.id,
+						occurred_at: after.occurred_at,
+						odometer_km: after.odometer_km ?? null,
+						fuel_liters: after.details?.kind === 'fuel' ? (after.details.fuel_liters ?? null) : null
+					});
+				}
+				efficienciesByVehicle.set(vid, computeFuelLogEfficiencies([...entries.values()]));
+			}
 
 			return changes.map(({ set, after }) => {
 				const vehicle = vehicleById.get(after.vehicle_id);
@@ -189,22 +247,10 @@ export default model('vehicle_logs', {
 				let routeId = after.route_id;
 
 				if (after.kind === 'incident' && driverId == null) {
-					const occDt = parseInstant(after.occurred_at);
-					if (occDt) {
-						const match = routesList.find((r) => {
-							if (r.vehicle_id !== after.vehicle_id || r.driver_id == null) return false;
-							const startDt = parseInstant(r.actual_departure ?? r.planned_departure);
-							const endDt = parseInstant(r.actual_arrival ?? r.planned_arrival);
-							if (!startDt || !endDt) return false;
-							return (
-								DateTime.isGreaterThanOrEqualTo(occDt, startDt) &&
-								DateTime.isLessThanOrEqualTo(occDt, endDt)
-							);
-						});
-						if (match) {
-							driverId = match.driver_id;
-							if (routeId == null) routeId = match.id;
-						}
+					const match = findCoveringRoute(routesList, after.vehicle_id, after.occurred_at);
+					if (match !== null) {
+						driverId = match.driver_id;
+						if (routeId == null) routeId = match.id;
 					}
 					if (driverId == null && vehicle?.driver_id != null) {
 						driverId = vehicle.driver_id;
@@ -212,28 +258,10 @@ export default model('vehicle_logs', {
 				}
 
 				let nextDetails = after.details;
-				if (
-					after.kind === 'fuel' &&
-					after.odometer_km != null &&
-					after.details?.kind === 'fuel' &&
-					after.details.fuel_liters != null &&
-					after.details.fuel_liters > 0 &&
-					after.details.km_per_liter == null
-				) {
-					const currOdo = toDecimal(after.odometer_km, ZERO);
-					const prevFill = priorFuels.find(
-						(p) =>
-							p.vehicle_id === after.vehicle_id &&
-							p.odometer_km != null &&
-							BigDecimal.isLessThan(toDecimal(p.odometer_km, ZERO), currOdo)
-					);
-					if (prevFill?.odometer_km != null) {
-						const deltaKm = BigDecimal.subtract(currOdo, toDecimal(prevFill.odometer_km, ZERO));
-						const litersDec = toDecimal(after.details.fuel_liters, ZERO);
-						if (BigDecimal.isGreaterThan(litersDec, ZERO)) {
-							const kml = Number(formatBigDecimal(BigDecimal.divideUnsafe(deltaKm, litersDec), 2));
-							nextDetails = { ...after.details, km_per_liter: kml };
-						}
+				if (after.kind === 'fuel' && after.details?.kind === 'fuel') {
+					const derivedKml = efficienciesByVehicle.get(after.vehicle_id)?.get(after.id) ?? null;
+					if (derivedKml !== (after.details.km_per_liter ?? null)) {
+						nextDetails = { ...after.details, km_per_liter: derivedKml };
 					}
 				}
 
@@ -247,6 +275,13 @@ export default model('vehicle_logs', {
 		},
 		effect: function* (changes, ctx) {
 			const vehicleIds = [...new Set(changes.map((c) => c.after.vehicle_id))];
+			const fuelVehicleIds = [
+				...new Set(
+					changes
+						.filter((c) => c.after.kind === 'fuel' && c.after.odometer_km != null)
+						.map((c) => c.after.vehicle_id)
+				)
+			];
 			const vehicles = yield* ctx.query.vehicles({
 				name: 'row',
 				where: { id: { in: vehicleIds } },
@@ -254,44 +289,19 @@ export default model('vehicle_logs', {
 			});
 			const vehicleById = new Map(vehicles.rows.map((v) => [v.id, v]));
 
-			const vehicleUpdates = new Map<
-				(typeof vehicleIds)[number],
-				{
-					readonly target: { readonly id: (typeof vehicleIds)[number]; readonly revision: number };
-					readonly set: {
-						readonly status?: 'available' | 'maintenance';
-						readonly odometer_km?: string;
-						readonly next_service_km?: string | null;
-						readonly next_service_date?: PlainDate | null;
-					};
-				}
-			>();
-			const alerts: Array<{
-				readonly vehicle_id: (typeof vehicleIds)[number];
-				readonly driver_id?: (typeof changes)[number]['after']['driver_id'];
-				readonly alert_type: 'safety_defect' | 'fuel_anomaly';
-				readonly severity: 'warning' | 'critical';
-				readonly recorded_at: Instant;
-				readonly location?: { readonly lat: number; readonly lng: number } | null;
-				readonly summary: string;
-			}> = [];
+			const patchByVehicle = new Map<Id<'vehicles'>, VehicleLogPatch>();
+			const alerts: WriteInput<'fleet_alerts.create'>[number][] = [];
 
 			for (const { after } of changes) {
 				const veh = vehicleById.get(after.vehicle_id);
 				if (!veh) continue;
 
-				const patch: {
-					status?: 'available' | 'maintenance';
-					odometer_km?: string;
-					next_service_km?: string | null;
-					next_service_date?: PlainDate | null;
-				} = {};
-
+				let patch: VehicleLogPatch = {};
 				if (after.odometer_km != null) {
 					const curr = toDecimal(veh.odometer_km, ZERO);
 					const next = toDecimal(after.odometer_km, ZERO);
 					if (BigDecimal.isGreaterThan(next, curr)) {
-						patch.odometer_km = after.odometer_km;
+						patch = { ...patch, odometer_km: after.odometer_km };
 					}
 				}
 
@@ -300,7 +310,7 @@ export default model('vehicle_logs', {
 					after.details?.kind === 'inspection' &&
 					after.details.inspection_result === 'critical_defect'
 				) {
-					patch.status = 'maintenance';
+					patch = { ...patch, status: 'maintenance' };
 					alerts.push({
 						vehicle_id: veh.id,
 						...(after.driver_id != null ? { driver_id: after.driver_id } : {}),
@@ -312,85 +322,78 @@ export default model('vehicle_logs', {
 					});
 				}
 
-				if (after.kind === 'maintenance') {
-					const maintDetails = after.details?.kind === 'maintenance' ? after.details : null;
-					if (after.status === 'in_progress') {
-						patch.status = 'maintenance';
-					} else if (after.status === 'completed') {
-						const interval = veh.service_interval_km ?? 15000;
-						const baseOdo = after.odometer_km ?? veh.odometer_km;
-						if (maintDetails?.next_service_km != null) {
-							patch.next_service_km = formatBigDecimal(
-								toDecimal(maintDetails.next_service_km, ZERO),
-								1
-							);
-						} else {
-							patch.next_service_km = formatBigDecimal(
-								BigDecimal.sum(toDecimal(baseOdo, ZERO), BigDecimal.fromBigInt(BigInt(interval))),
-								1
-							);
-						}
-						if (maintDetails?.next_service_date != null) {
-							patch.next_service_date = maintDetails.next_service_date;
-						}
-					}
-				}
-
-				if (
-					after.kind === 'fuel' &&
-					after.details?.kind === 'fuel' &&
-					after.details.fuel_liters != null
-				) {
-					if (veh.tank_capacity_l != null) {
-						const cap = BigDecimal.toNumberUnsafe(toDecimal(veh.tank_capacity_l, ZERO));
-						if (cap > 0 && after.details.fuel_liters > cap * TANK_OVERFILL_FACTOR) {
-							alerts.push({
-								vehicle_id: veh.id,
-								...(after.driver_id != null ? { driver_id: after.driver_id } : {}),
-								alert_type: 'fuel_anomaly',
-								severity: 'critical',
-								recorded_at: after.occurred_at,
-								...(after.location != null ? { location: after.location } : {}),
-								summary: `${veh.registration_no} fueled ${after.details.fuel_liters} L exceeding ${veh.tank_capacity_l} L tank capacity (${after.log_number}).`
-							});
-						}
-					}
-					if (after.location != null && veh.last_location != null && veh.last_ping_at != null) {
-						const occDt = parseInstant(after.occurred_at);
-						const pingDt = parseInstant(veh.last_ping_at);
-						const within30m =
-							occDt != null &&
-							pingDt != null &&
-							Math.abs(DateTime.toEpochMillis(occDt) - DateTime.toEpochMillis(pingDt)) <=
-								30 * 60_000;
-						const distM = Math.round(haversineMeters(after.location, veh.last_location));
-						if (within30m && distM > FUEL_STATION_MAX_DIST_M) {
-							alerts.push({
-								vehicle_id: veh.id,
-								...(after.driver_id != null ? { driver_id: after.driver_id } : {}),
-								alert_type: 'fuel_anomaly',
-								severity: 'warning',
-								recorded_at: after.occurred_at,
-								location: after.location,
-								summary: `${veh.registration_no} fuel receipt (${after.log_number}) is ${distM} m away from vehicle GPS.`
-							});
-						}
+				if (after.kind === 'fuel' && after.details?.kind === 'fuel') {
+					const anomalies = evaluateFuelAnomalies({
+						registrationNo: veh.registration_no,
+						logNumber: after.log_number,
+						fuelLiters: after.details.fuel_liters,
+						tankCapacityL: veh.tank_capacity_l,
+						occurredAt: after.occurred_at,
+						logLocation: after.location,
+						vehicleLastLocation: veh.last_location,
+						vehicleLastPingAt: veh.last_ping_at
+					});
+					for (const anomaly of anomalies) {
+						alerts.push({
+							vehicle_id: veh.id,
+							...(after.driver_id != null ? { driver_id: after.driver_id } : {}),
+							alert_type: 'fuel_anomaly',
+							severity: anomaly.severity,
+							recorded_at: after.occurred_at,
+							...(anomaly.location !== undefined ? { location: anomaly.location } : {}),
+							summary: anomaly.summary
+						});
 					}
 				}
 
 				if (Object.keys(patch).length > 0) {
-					vehicleUpdates.set(veh.id, {
-						target: { id: veh.id, revision: veh.revision },
-						set: patch
-					});
+					const prior = patchByVehicle.get(veh.id);
+					patchByVehicle.set(veh.id, prior ? mergeVehiclePatches(prior, patch) : patch);
 				}
 			}
 
-			const vehList = [...vehicleUpdates.values()];
-			if (vehList.length > 0 || alerts.length > 0) {
+			const fuelRewrites: WriteInput<'vehicle_logs.update'>[number][] = [];
+			if (fuelVehicleIds.length > 0) {
+				const allFuels = (yield* ctx.query.vehicle_logs({
+					name: 'entry',
+					where: { vehicle_id: { in: fuelVehicleIds }, kind: { eq: 'fuel' } },
+					order_by: { occurred_at: 'asc' },
+					limit: fuelVehicleIds.length * 200
+				})).rows;
+				for (const vid of fuelVehicleIds) {
+					const own = allFuels.filter((r) => r.vehicle_id === vid);
+					const computed = computeFuelLogEfficiencies(
+						own.map((r) => ({
+							id: r.id,
+							occurred_at: r.occurred_at,
+							odometer_km: r.odometer_km,
+							fuel_liters: r.details?.kind === 'fuel' ? (r.details.fuel_liters ?? null) : null
+						}))
+					);
+					for (const r of own) {
+						if (r.status === 'completed' || r.details?.kind !== 'fuel') continue;
+						const nextKml = computed.get(r.id) ?? null;
+						const currKml = r.details.km_per_liter ?? null;
+						if (nextKml !== currKml) {
+							fuelRewrites.push({
+								target: { id: r.id, revision: r.revision },
+								set: { details: { ...r.details, km_per_liter: nextKml } }
+							});
+						}
+					}
+				}
+			}
+
+			const vehUpdates = [...patchByVehicle.entries()].flatMap(([id, set]) => {
+				const veh = vehicleById.get(id);
+				return veh ? [{ target: { id, revision: veh.revision }, set }] : [];
+			});
+
+			if (vehUpdates.length > 0 || alerts.length > 0 || fuelRewrites.length > 0) {
 				yield* ctx.transaction([
-					...(vehList.length > 0 ? [ctx.update.vehicles(vehList)] : []),
-					...(alerts.length > 0 ? [ctx.create.fleet_alerts(alerts)] : [])
+					...(vehUpdates.length > 0 ? [ctx.update.vehicles(vehUpdates)] : []),
+					...(alerts.length > 0 ? [ctx.create.fleet_alerts(alerts)] : []),
+					...(fuelRewrites.length > 0 ? [ctx.update.vehicle_logs(fuelRewrites)] : [])
 				]);
 			}
 		}
@@ -408,71 +411,151 @@ export default model('vehicle_logs', {
 			return changes.map((c) => c.set);
 		},
 		effect: function* (changes, ctx) {
-			const maintChanges = changes.filter(
-				(c) => c.after.kind === 'maintenance' && c.changed('status')
-			);
-			const defectEscalations = changes.filter(
-				(c) =>
-					c.after.kind === 'inspection' &&
-					c.after.details?.kind === 'inspection' &&
-					c.after.details.inspection_result === 'critical_defect' &&
-					!(
-						c.before.details?.kind === 'inspection' &&
-						c.before.details.inspection_result === 'critical_defect'
-					)
-			);
-			if (maintChanges.length === 0 && defectEscalations.length === 0) return;
+			const blockerVehicleIds = new Set<Id<'vehicles'>>();
+			const fuelVehicleIds = new Set<Id<'vehicles'>>();
+			const odometerVehicleIds = new Set<Id<'vehicles'>>();
+			const defectEscalations = [];
+			const completedMaintenance = [];
 
-			const vehicleIds = [
-				...new Set([...maintChanges, ...defectEscalations].map((c) => c.after.vehicle_id))
-			];
-			const { vehicles, vehicle_logs } = yield* Effect.all(
+			for (const c of changes) {
+				if (c.changed('odometer_km') && c.after.odometer_km != null) {
+					odometerVehicleIds.add(c.after.vehicle_id);
+				}
+				if (c.after.kind === 'maintenance' && c.changed('status')) {
+					blockerVehicleIds.add(c.after.vehicle_id);
+					if (c.after.status === 'completed') completedMaintenance.push(c);
+				}
+				if (c.after.kind === 'inspection' && (c.changed('status') || c.changed('details'))) {
+					blockerVehicleIds.add(c.after.vehicle_id);
+					const nowCritical =
+						(c.after.status === 'open' || c.after.status === 'in_progress') &&
+						c.after.details?.kind === 'inspection' &&
+						c.after.details.inspection_result === 'critical_defect';
+					const wasCritical =
+						(c.before.status === 'open' || c.before.status === 'in_progress') &&
+						c.before.details?.kind === 'inspection' &&
+						c.before.details.inspection_result === 'critical_defect';
+					if (nowCritical && !wasCritical) {
+						defectEscalations.push(c);
+					}
+				}
+				if (c.after.kind === 'fuel') {
+					const beforeLiters =
+						c.before.details?.kind === 'fuel' ? (c.before.details.fuel_liters ?? null) : null;
+					const afterLiters =
+						c.after.details?.kind === 'fuel' ? (c.after.details.fuel_liters ?? null) : null;
+					if (
+						c.changed('odometer_km') ||
+						c.changed('occurred_at') ||
+						beforeLiters !== afterLiters
+					) {
+						fuelVehicleIds.add(c.after.vehicle_id);
+					}
+				}
+			}
+
+			const affectedVehicleIds = [...new Set([...blockerVehicleIds, ...odometerVehicleIds])];
+			const fuelVehList = [...fuelVehicleIds];
+			if (affectedVehicleIds.length === 0 && fuelVehList.length === 0) return;
+
+			const { vehiclesRows, openLogsRows, fuelLogsRows } = yield* Effect.all(
 				{
-					vehicles: ctx.query.vehicles({
-						name: 'row',
-						where: { id: { in: vehicleIds } },
-						limit: vehicleIds.length + 5
-					}),
-					vehicle_logs: ctx.query.vehicle_logs({
-						name: 'row',
-						where: {
-							vehicle_id: { in: vehicleIds },
-							status: { in: ['open', 'in_progress'] }
-						},
-						limit: vehicleIds.length * 10
-					})
+					vehiclesRows:
+						affectedVehicleIds.length > 0
+							? ctx.query
+									.vehicles({
+										name: 'row',
+										where: { id: { in: affectedVehicleIds } },
+										limit: affectedVehicleIds.length + 5
+									})
+									.pipe(Effect.map(({ rows }) => rows))
+							: Effect.succeed([]),
+					openLogsRows:
+						blockerVehicleIds.size > 0
+							? ctx.query
+									.vehicle_logs({
+										name: 'entry',
+										where: {
+											vehicle_id: { in: [...blockerVehicleIds] },
+											kind: { in: ['maintenance', 'inspection'] },
+											status: { in: ['open', 'in_progress'] }
+										},
+										limit: blockerVehicleIds.size * 50
+									})
+									.pipe(Effect.map(({ rows }) => rows))
+							: Effect.succeed([]),
+					fuelLogsRows:
+						fuelVehList.length > 0
+							? ctx.query
+									.vehicle_logs({
+										name: 'entry',
+										where: { vehicle_id: { in: fuelVehList }, kind: { eq: 'fuel' } },
+										order_by: { occurred_at: 'asc' },
+										limit: fuelVehList.length * 200
+									})
+									.pipe(Effect.map(({ rows }) => rows))
+							: Effect.succeed([])
 				},
 				{ concurrency: 'unbounded' }
 			);
-			const vehicleById = new Map(vehicles.rows.map((v) => [v.id, v]));
 
-			const vehicleUpdates = new Map<
-				(typeof vehicleIds)[number],
-				{
-					readonly target: { readonly id: (typeof vehicleIds)[number]; readonly revision: number };
-					readonly set: {
-						readonly status?: 'available' | 'maintenance';
-						readonly next_service_km?: string | null;
-						readonly next_service_date?: PlainDate | null;
-					};
+			const vehicleById = new Map(vehiclesRows.map((v) => [v.id, v]));
+			const patchByVehicle = new Map<Id<'vehicles'>, VehicleLogPatch>();
+			const mergePatch = (id: Id<'vehicles'>, next: VehicleLogPatch) => {
+				if (Object.keys(next).length === 0) return;
+				const prior = patchByVehicle.get(id);
+				patchByVehicle.set(id, prior ? mergeVehiclePatches(prior, next) : next);
+			};
+
+			for (const c of changes) {
+				if (!c.changed('odometer_km') || c.after.odometer_km == null) continue;
+				const veh = vehicleById.get(c.after.vehicle_id);
+				if (
+					veh &&
+					BigDecimal.isGreaterThan(
+						toDecimal(c.after.odometer_km, ZERO),
+						toDecimal(veh.odometer_km, ZERO)
+					)
+				) {
+					mergePatch(veh.id, { odometer_km: c.after.odometer_km });
 				}
-			>();
-			const alerts: Array<{
-				readonly vehicle_id: (typeof vehicleIds)[number];
-				readonly driver_id?: (typeof changes)[number]['after']['driver_id'];
-				readonly alert_type: 'safety_defect';
-				readonly severity: 'critical';
-				readonly recorded_at: Instant;
-				readonly summary: string;
-			}> = [];
+			}
 
+			for (const vehId of blockerVehicleIds) {
+				const veh = vehicleById.get(vehId);
+				if (!veh) continue;
+				const blockers = openLogsRows.filter((l) => l.vehicle_id === vehId).map(toBlocker);
+				const nextStatus = reconcileVehicleGrounding({
+					currentStatus: veh.status,
+					openBlockers: blockers
+				});
+				if (nextStatus !== undefined) {
+					mergePatch(vehId, { status: nextStatus });
+				}
+			}
+
+			for (const c of completedMaintenance) {
+				const veh = vehicleById.get(c.after.vehicle_id);
+				if (!veh) continue;
+				const maintDetails = c.after.details?.kind === 'maintenance' ? c.after.details : null;
+				const nextKm = computeNextServiceKm({
+					explicitNextServiceKm: maintDetails?.next_service_km,
+					logOdometerKm: c.after.odometer_km,
+					vehicleOdometerKm: veh.odometer_km,
+					serviceIntervalKm: veh.service_interval_km
+				});
+				mergePatch(veh.id, {
+					next_service_km: nextKm,
+					...(maintDetails?.next_service_date != null
+						? { next_service_date: maintDetails.next_service_date }
+						: {})
+				});
+			}
+
+			const alerts: WriteInput<'fleet_alerts.create'>[number][] = [];
 			for (const c of defectEscalations) {
 				const veh = vehicleById.get(c.after.vehicle_id);
 				if (!veh) continue;
-				vehicleUpdates.set(veh.id, {
-					target: { id: veh.id, revision: veh.revision },
-					set: { status: 'maintenance' }
-				});
 				const defectNotes =
 					c.after.details?.kind === 'inspection' ? c.after.details.defect_notes : undefined;
 				alerts.push({
@@ -485,57 +568,136 @@ export default model('vehicle_logs', {
 				});
 			}
 
-			for (const c of maintChanges) {
-				const veh = vehicleById.get(c.after.vehicle_id);
-				if (!veh) continue;
-				if (c.after.status === 'in_progress') {
-					vehicleUpdates.set(veh.id, {
-						target: { id: veh.id, revision: veh.revision },
-						set: { status: 'maintenance' }
-					});
-				} else if (c.after.status === 'completed') {
-					const hasOtherBlocker = vehicle_logs.rows.some(
-						(l) =>
-							l.vehicle_id === veh.id &&
-							l.id !== c.after.id &&
-							((l.kind === 'maintenance' && l.status === 'in_progress') ||
-								(l.kind === 'inspection' &&
-									l.details?.kind === 'inspection' &&
-									l.details.inspection_result === 'critical_defect'))
-					);
-					const maintDetails = c.after.details?.kind === 'maintenance' ? c.after.details : null;
-					const interval = veh.service_interval_km ?? 15000;
-					const baseOdo = c.after.odometer_km ?? veh.odometer_km;
-					const nextKm =
-						maintDetails?.next_service_km != null
-							? formatBigDecimal(toDecimal(maintDetails.next_service_km, ZERO), 1)
-							: formatBigDecimal(
-									BigDecimal.sum(toDecimal(baseOdo, ZERO), BigDecimal.fromBigInt(BigInt(interval))),
-									1
-								);
-					vehicleUpdates.set(veh.id, {
-						target: { id: veh.id, revision: veh.revision },
-						set: {
-							...(veh.status === 'maintenance' && !hasOtherBlocker
-								? { status: 'available' as const }
-								: {}),
-							next_service_km: nextKm,
-							...(maintDetails?.next_service_date != null
-								? { next_service_date: maintDetails.next_service_date }
-								: {})
-						}
-					});
+			const fuelRewrites: WriteInput<'vehicle_logs.update'>[number][] = [];
+			for (const vid of fuelVehList) {
+				const own = fuelLogsRows.filter((r) => r.vehicle_id === vid);
+				const computed = computeFuelLogEfficiencies(
+					own.map((r) => ({
+						id: r.id,
+						occurred_at: r.occurred_at,
+						odometer_km: r.odometer_km,
+						fuel_liters: r.details?.kind === 'fuel' ? (r.details.fuel_liters ?? null) : null
+					}))
+				);
+				for (const r of own) {
+					if (r.status === 'completed' || r.details?.kind !== 'fuel') continue;
+					const nextKml = computed.get(r.id) ?? null;
+					const currKml = r.details.km_per_liter ?? null;
+					if (nextKml !== currKml) {
+						fuelRewrites.push({
+							target: { id: r.id, revision: r.revision },
+							set: { details: { ...r.details, km_per_liter: nextKml } }
+						});
+					}
 				}
 			}
 
-			const vehList = [...vehicleUpdates.values()];
-			if (vehList.length > 0 || alerts.length > 0) {
+			const vehUpdates = [...patchByVehicle.entries()].flatMap(([id, set]) => {
+				const veh = vehicleById.get(id);
+				return veh ? [{ target: { id, revision: veh.revision }, set }] : [];
+			});
+
+			if (vehUpdates.length > 0 || alerts.length > 0 || fuelRewrites.length > 0) {
 				yield* ctx.transaction([
-					...(vehList.length > 0 ? [ctx.update.vehicles(vehList)] : []),
-					...(alerts.length > 0 ? [ctx.create.fleet_alerts(alerts)] : [])
+					...(vehUpdates.length > 0 ? [ctx.update.vehicles(vehUpdates)] : []),
+					...(alerts.length > 0 ? [ctx.create.fleet_alerts(alerts)] : []),
+					...(fuelRewrites.length > 0 ? [ctx.update.vehicle_logs(fuelRewrites)] : [])
 				]);
 			}
 		}
 	},
-	delete: {}
+	delete: {
+		effect: function* (changes, ctx) {
+			const blockerVehicleIds = [
+				...new Set(
+					changes
+						.filter((c) => c.before.kind === 'maintenance' || c.before.kind === 'inspection')
+						.map((c) => c.before.vehicle_id)
+				)
+			];
+			const fuelVehicleIds = [
+				...new Set(
+					changes
+						.filter((c) => c.before.kind === 'fuel' && c.before.odometer_km != null)
+						.map((c) => c.before.vehicle_id)
+				)
+			];
+			if (blockerVehicleIds.length === 0 && fuelVehicleIds.length === 0) return;
+
+			const vehUpdates: WriteInput<'vehicles.update'>[number][] = [];
+			if (blockerVehicleIds.length > 0) {
+				const { vehicles, vehicle_logs } = yield* Effect.all(
+					{
+						vehicles: ctx.query.vehicles({
+							name: 'row',
+							where: { id: { in: blockerVehicleIds }, status: { eq: 'maintenance' } },
+							limit: blockerVehicleIds.length + 5
+						}),
+						vehicle_logs: ctx.query.vehicle_logs({
+							name: 'entry',
+							where: {
+								vehicle_id: { in: blockerVehicleIds },
+								kind: { in: ['maintenance', 'inspection'] },
+								status: { in: ['open', 'in_progress'] }
+							},
+							limit: blockerVehicleIds.length * 50
+						})
+					},
+					{ concurrency: 'unbounded' }
+				);
+				for (const veh of vehicles.rows) {
+					const blockers = vehicle_logs.rows.filter((l) => l.vehicle_id === veh.id).map(toBlocker);
+					const nextStatus = reconcileVehicleGrounding({
+						currentStatus: veh.status,
+						openBlockers: blockers
+					});
+					if (nextStatus !== undefined) {
+						vehUpdates.push({
+							target: { id: veh.id, revision: veh.revision },
+							set: { status: nextStatus }
+						});
+					}
+				}
+			}
+
+			const fuelRewrites: WriteInput<'vehicle_logs.update'>[number][] = [];
+			if (fuelVehicleIds.length > 0) {
+				const allFuels = (yield* ctx.query.vehicle_logs({
+					name: 'entry',
+					where: { vehicle_id: { in: fuelVehicleIds }, kind: { eq: 'fuel' } },
+					order_by: { occurred_at: 'asc' },
+					limit: fuelVehicleIds.length * 200
+				})).rows;
+				for (const vid of fuelVehicleIds) {
+					const own = allFuels.filter((r) => r.vehicle_id === vid);
+					const computed = computeFuelLogEfficiencies(
+						own.map((r) => ({
+							id: r.id,
+							occurred_at: r.occurred_at,
+							odometer_km: r.odometer_km,
+							fuel_liters: r.details?.kind === 'fuel' ? (r.details.fuel_liters ?? null) : null
+						}))
+					);
+					for (const r of own) {
+						if (r.status === 'completed' || r.details?.kind !== 'fuel') continue;
+						const nextKml = computed.get(r.id) ?? null;
+						const currKml = r.details.km_per_liter ?? null;
+						if (nextKml !== currKml) {
+							fuelRewrites.push({
+								target: { id: r.id, revision: r.revision },
+								set: { details: { ...r.details, km_per_liter: nextKml } }
+							});
+						}
+					}
+				}
+			}
+
+			if (vehUpdates.length > 0 || fuelRewrites.length > 0) {
+				yield* ctx.transaction([
+					...(vehUpdates.length > 0 ? [ctx.update.vehicles(vehUpdates)] : []),
+					...(fuelRewrites.length > 0 ? [ctx.update.vehicle_logs(fuelRewrites)] : [])
+				]);
+			}
+		}
+	}
 });

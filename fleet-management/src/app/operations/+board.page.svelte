@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { ListRow } from '@norbital-ai/fuselage';
+	import type { Instant, ListRow } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
@@ -9,19 +9,22 @@
 		RecordShell,
 		SegmentedControl,
 		Sheet,
+		Show,
 		open_record,
 		photon_geocoder,
+		toast,
 		type MapPin,
 		type MapRoute,
 		type Point
 	} from '@norbital-ai/ui';
-	import { fork } from '@norbital-ai/ui/effect';
+	import { async_action } from '@norbital-ai/ui/effect';
 	import { AppShell, Inline, Split } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
 	import {
 		open_alerts,
 		open_routes,
 		open_stops,
+		queued_count,
 		route_color,
 		select_alert,
 		select_route,
@@ -45,46 +48,65 @@
 	let mode = $state<'live' | 'plan'>('live');
 	let liveTab = $state('routes');
 	let selection = $state<BoardSelection | null>(null);
+	let lastEtaRefresh = $state<{
+		readonly at: Instant;
+		readonly usedGoogle: boolean;
+	} | null>(null);
 
 	const routesRead = $derived(open_routes(ctx));
 	const stopsRead = $derived(open_stops(ctx));
-	const queueRead = $derived(unrouted_stops(ctx));
-	const alertsRead = $derived(open_alerts(ctx));
+	const queueRead = $derived(mode === 'plan' ? unrouted_stops(ctx) : null);
+	const queueCountRead = $derived(mode === 'live' && may.plan ? queued_count(ctx) : null);
+	const alertsRead = $derived(mode === 'live' ? open_alerts(ctx) : null);
+
 	const routes = $derived(routesRead.current?.rows ?? []);
 	const stops = $derived(stopsRead.current?.rows ?? []);
-	const queue = $derived(queueRead.current?.rows ?? []);
-	const queued = $derived(queueRead.current?.total ?? 0);
-	const alerts = $derived(alertsRead.current?.rows ?? []);
+	const queue = $derived(queueRead?.current?.rows ?? []);
+	const queued = $derived(
+		mode === 'plan' ? (queueRead?.current?.total ?? 0) : (queueCountRead?.current?.count ?? 0)
+	);
+	const alerts = $derived(alertsRead?.current?.rows ?? []);
+	const activeError = $derived(
+		routesRead.error ??
+			stopsRead.error ??
+			(mode === 'plan' ? queueRead?.error : alertsRead?.error) ??
+			null
+	);
 
-	// the stop being added: where the map was clicked, and its address once looked up
+	let manualAdd = $state(false);
 	let placed = $state<Point | null>(null);
-	let adding = $state<{ readonly location?: Point; readonly address?: string } | null>(null);
-
-	function place(point: Point): void {
-		placed = point;
+	const reversePlace = async_action((point: Point) => {
 		const reverse = ctx.ui.kinds.geocoder?.reverse ?? photon_geocoder.reverse;
 		const found: Effect.Effect<string | null, unknown> = reverse(point);
-		fork(
-			found.pipe(
-				// a slow lookup never holds the stop up: its address can be typed
-				Effect.timeout('2 seconds'),
-				Effect.tapCause((cause) => Effect.logWarning('Address lookup failed', cause)),
-				Effect.catch(() => Effect.succeed(null)),
-				Effect.tap((address) =>
-					Effect.sync(() => {
-						adding = { location: point, ...(address === null ? {} : { address }) };
-					})
-				)
-			)
+		return found.pipe(
+			Effect.timeout('2 seconds'),
+			Effect.tapCause((cause) => Effect.logWarning('Address lookup failed', cause)),
+			Effect.catch(() => Effect.succeed(null)),
+			Effect.map((address) => ({ location: point, ...(address === null ? {} : { address }) }))
 		);
+	});
+	const adding = $derived<{ readonly location?: Point; readonly address?: string } | null>(
+		manualAdd ? {} : reversePlace.phase.status === 'succeeded' ? reversePlace.phase.value : null
+	);
+
+	function place(point: Point): void {
+		manualAdd = false;
+		placed = point;
+		reversePlace.run(point);
+	}
+
+	function startManualAdd(): void {
+		reversePlace.cancel();
+		placed = null;
+		manualAdd = true;
 	}
 
 	function stopAdding(): void {
+		reversePlace.cancel();
 		placed = null;
-		adding = null;
+		manualAdd = false;
 	}
 
-	/** A vehicle on an open route selects the route; any other opens its record. */
 	function openVehicle(id: string): void {
 		const route = routes.find((candidate) => candidate.vehicle_id?.id === id);
 		if (route === undefined) open_record('vehicles', id);
@@ -92,6 +114,22 @@
 			liveTab = 'routes';
 			selection = select_route(route);
 		}
+	}
+
+	function runRefreshEta() {
+		return ctx.run('refresh_route_eta', {}).pipe(
+			Effect.tap((res) =>
+				Effect.sync(() => {
+					const observedAt = ctx.clock('minute').now;
+					lastEtaRefresh = { at: observedAt, usedGoogle: res.used_google_routes };
+					toast.info(
+						res.used_google_routes
+							? t('board.eta_refreshed_google', { count: res.updated_routes })
+							: t('board.eta_refreshed_estimate', { count: res.updated_routes })
+					);
+				})
+			)
+		);
 	}
 
 	const vehiclesShown = $derived(
@@ -182,6 +220,11 @@
 			{t('board.open')}
 		</Button>
 		<Button variant="ghost" onclick={() => (selection = null)}>{t('board.show_all')}</Button>
+	{:else if mode === 'live' && lastEtaRefresh !== null}
+		<Badge variant="outline" class="tabular-nums">
+			{lastEtaRefresh.usedGoogle ? t('board.eta_source_google') : t('board.eta_source_estimate')} ·
+			<Show {ctx} kind={{ kind: 'instant' }} value={lastEtaRefresh.at} dense />
+		</Badge>
 	{/if}
 {/snippet}
 
@@ -190,19 +233,28 @@
 	{@const driver = routes.find((route) => route.vehicle_id?.id === row.id)?.driver_id?.full_name}
 	<Inline gap="sm" justify="between">
 		<span class="min-w-0 truncate text-label">{row.registration_no}</span>
-		<Badge variant="outline">{t(`models.vehicles.fields.status.${row.status}`)}</Badge>
+		{#if row.status !== undefined}
+			<Badge variant="outline" class="shrink-0">
+				{t(`models.vehicles.fields.status.${row.status}`)}
+			</Badge>
+		{/if}
 	</Inline>
-	<span class="text-meta">{[row.vehicle_name, driver].filter(Boolean).join(' · ')}</span>
-	<!-- a parked vehicle has no speed to tell, and one that has gone silent only its last -->
+	<span class="min-w-0 truncate text-meta">
+		{[row.vehicle_name, driver].filter(Boolean).join(' · ')}
+	</span>
 	{#if row.status === 'en_route' && speed > 0}
 		<span class="text-sm tabular-nums">{t('board.speed', { speed })}</span>
 	{/if}
 {/snippet}
 
 {#snippet map()}
-	{@const failed = routesRead.error ?? stopsRead.error}
-	{#if failed}
-		<EmptyState variant="inset" tone="danger" title={t('board.load_error')} hint={failed.message} />
+	{#if activeError !== null}
+		<EmptyState
+			variant="inset"
+			tone="danger"
+			title={t('board.load_error')}
+			hint={activeError.message}
+		/>
 	{:else}
 		<Map
 			{ctx}
@@ -231,7 +283,7 @@
 									icon: 'lucide:timer-reset',
 									name: t('board.refresh_eta'),
 									description: t('board.refresh_eta_desc'),
-									run: () => ctx.run('refresh_route_eta', {})
+									run: runRefreshEta
 								}
 							]
 						: []),
@@ -260,7 +312,7 @@
 			{queue}
 			{queued}
 			bind:selection
-			on_add={() => (adding = {})}
+			on_add={startManualAdd}
 			on_dispatched={() => {
 				mode = 'live';
 				liveTab = 'routes';
@@ -274,7 +326,7 @@
 			{routes}
 			{stops}
 			{alerts}
-			alertCount={alertsRead.current?.total ?? 0}
+			alertCount={alertsRead?.current?.total ?? 0}
 			bind:tab={liveTab}
 			bind:selection
 		/>
@@ -282,6 +334,7 @@
 {/snippet}
 
 <AppShell
+	variant="full"
 	icon="lucide:map-pinned"
 	title={t('app.operations.page_board')}
 	description={t('app.operations.board_description')}
@@ -300,7 +353,10 @@
 					}
 				]}
 				value={mode}
-				on_change={(next) => (mode = next)}
+				on_change={(next) => {
+					mode = next;
+					selection = null;
+				}}
 				{@attach ctx.ui.landmarks?.anchor('mode')}
 			/>
 		{/if}

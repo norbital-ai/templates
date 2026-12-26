@@ -5,13 +5,11 @@ import { isArray } from 'effect/Array';
 
 const PLAIN_TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/;
 
-/** Effect Schema validating an HH:MM[:SS] clock string into Fuselage's branded `PlainTime`. */
 export const PlainTimeSchema = Schema.declare(
 	(u: unknown): u is PlainTime => typeof u === 'string' && PLAIN_TIME_RE.test(u),
 	{ identifier: 'PlainTime', expected: 'an HH:MM or HH:MM:SS clock time' }
 );
 
-/** Parses a clock string into Fuselage's branded `PlainTime`, returning `null` if blank or invalid. */
 export const parsePlainTime = (raw: string | null | undefined): PlainTime | null =>
 	raw == null ? null : Option.getOrNull(Schema.decodeUnknownOption(PlainTimeSchema)(raw.trim()));
 
@@ -20,19 +18,14 @@ export type GeoPoint = {
 	readonly lng: number;
 };
 
-type RouteWaypoint = {
-	readonly lat: number;
-	readonly lng: number;
-};
-
-type TrackPoint = {
+export type TrackPoint = {
 	readonly lat: number;
 	readonly lng: number;
 	readonly at: Instant;
 	readonly speed_kmh: number;
 };
 
-type GeofenceShapeInput =
+export type GeofenceShapeInput =
 	| {
 			readonly shape: 'circle';
 			readonly center: GeoPoint;
@@ -54,8 +47,11 @@ export type NormalizedFix = {
 	readonly fuel_pct: string | null;
 };
 
-type LicenseClass = 'class_3' | 'class_4' | 'class_5' | 'hazmat' | 'crane';
-type VehicleStatus = 'available' | 'en_route' | 'idle' | 'stopped' | 'maintenance' | 'offline';
+export type LicenseClass = 'class_3' | 'class_4' | 'class_5' | 'hazmat' | 'crane';
+export type VehicleStatus =
+	'available' | 'en_route' | 'idle' | 'stopped' | 'maintenance' | 'offline';
+
+export const UNLOAD_MINUTES = 10;
 
 const EARTH_RADIUS_KM = 6371.0088;
 const ZERO_DEC = BigDecimal.fromBigInt(0n);
@@ -63,13 +59,11 @@ const MOVING_SPEED_KMH = BigDecimal.fromBigInt(3n);
 const KNOTS_TO_KMH = 1.852;
 const MAX_TRACK_POINTS = 60;
 
-/** A coordinate rounded to 5 decimals (about 1 m): GPS jitter below that is not a new position. */
 export const roundCoord = (v: number): number => Math.round(v * 100_000) / 100_000;
 const roundTenths = (v: number): number => Math.round(v * 10) / 10;
 
 const toRadians = (deg: number): number => (deg * Math.PI) / 180;
 
-/** Parses a decimal string or finite number into an exact Effect BigDecimal; throws on non-empty invalid input. */
 export function toDecimal(value: string | number): BigDecimal.BigDecimal;
 export function toDecimal(
 	value: string | number | null | undefined,
@@ -105,7 +99,6 @@ export function toDecimal(
 	return parsed.value;
 }
 
-/** Exact fixed-scale formatter for an Effect BigDecimal. */
 export function formatBigDecimal(value: BigDecimal.BigDecimal, scale: number): string {
 	const rounded = BigDecimal.scale(BigDecimal.round(value, { scale, mode: 'half-even' }), scale);
 	const raw = BigDecimal.format(rounded);
@@ -118,7 +111,6 @@ export function formatBigDecimal(value: BigDecimal.BigDecimal, scale: number): s
 		: `${raw}${'0'.repeat(scale - frac.length)}`;
 }
 
-/** Exact decimal formatting helper backed by Effect BigDecimal. */
 export function formatDecimal(value: number | string, scale: number): string {
 	return formatBigDecimal(toDecimal(value, ZERO_DEC), scale);
 }
@@ -145,7 +137,6 @@ export function parseInstant(raw: string | null | undefined): DateTime.Utc | nul
 	return Option.getOrNull(DateTime.make(trimmed));
 }
 
-/** Great-circle distance in kilometers between two WGS84 points. */
 export function haversineKm(a: GeoPoint, b: GeoPoint): number {
 	const dLat = toRadians(b.lat - a.lat);
 	const dLng = toRadians(b.lng - a.lng);
@@ -157,17 +148,14 @@ export function haversineKm(a: GeoPoint, b: GeoPoint): number {
 	return 2 * EARTH_RADIUS_KM * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-/** Great-circle distance in meters between two WGS84 points. */
 export function haversineMeters(a: GeoPoint, b: GeoPoint): number {
 	return haversineKm(a, b) * 1000;
 }
 
-/** Whether `point` lies within `radiusM` meters of `center`. */
 function isInsideGeofence(point: GeoPoint, center: GeoPoint, radiusM: number): boolean {
 	return haversineMeters(point, center) <= radiusM;
 }
 
-/** Ray-casting point-in-polygon check for closed WGS84 rings (at least 3 vertices). */
 function isInsidePolygon(point: GeoPoint, polygon: readonly GeoPoint[]): boolean {
 	if (polygon.length < 3) return false;
 	let inside = false;
@@ -183,7 +171,6 @@ function isInsidePolygon(point: GeoPoint, polygon: readonly GeoPoint[]): boolean
 	return inside;
 }
 
-/** Evaluates containment for both circular and polygon geofences. */
 export function isInsideZone(point: GeoPoint, zone: GeofenceShapeInput): boolean {
 	if (zone.shape === 'polygon') {
 		return isInsidePolygon(point, zone.boundary);
@@ -191,21 +178,57 @@ export function isInsideZone(point: GeoPoint, zone: GeofenceShapeInput): boolean
 	return isInsideGeofence(point, zone.center, zone.radius_m);
 }
 
-/** Computes total polyline route distance (origin -> waypoints -> destination) in km. */
+export function polygonCentroid(boundary: readonly GeoPoint[]): GeoPoint | null {
+	if (boundary.length === 0) return null;
+	let area2 = 0;
+	let cx = 0;
+	let cy = 0;
+	for (let i = 0; i < boundary.length; i++) {
+		const a = boundary[i];
+		const b = boundary[(i + 1) % boundary.length];
+		if (!a || !b) continue;
+		const cross = a.lng * b.lat - b.lng * a.lat;
+		area2 += cross;
+		cx += (a.lng + b.lng) * cross;
+		cy += (a.lat + b.lat) * cross;
+	}
+	if (Math.abs(area2) > 1e-12) {
+		const lat = cy / (3 * area2);
+		const lng = cx / (3 * area2);
+		if (Number.isFinite(lat) && Number.isFinite(lng)) {
+			return {
+				lat: Math.max(-90, Math.min(90, roundCoord(lat))),
+				lng: Math.max(-180, Math.min(180, roundCoord(lng)))
+			};
+		}
+	}
+	const sumLat = boundary.reduce((sum, p) => sum + p.lat, 0);
+	const sumLng = boundary.reduce((sum, p) => sum + p.lng, 0);
+	return {
+		lat: roundCoord(sumLat / boundary.length),
+		lng: roundCoord(sumLng / boundary.length)
+	};
+}
+
 export function computeRouteDistanceKm(
 	origin: GeoPoint,
 	destination: GeoPoint,
-	waypoints?: readonly RouteWaypoint[] | null
+	stops?: readonly GeoPoint[] | null
 ): string {
 	const points: GeoPoint[] = [origin];
-	if (waypoints) {
-		for (const wp of waypoints) {
-			if (Number.isFinite(wp.lat) && Number.isFinite(wp.lng)) {
-				points.push({ lat: wp.lat, lng: wp.lng });
+	if (stops && stops.length > 0) {
+		for (const pt of stops) {
+			if (Number.isFinite(pt.lat) && Number.isFinite(pt.lng)) {
+				points.push({ lat: pt.lat, lng: pt.lng });
 			}
 		}
+		const lastStop = points[points.length - 1];
+		if (lastStop && haversineMeters(lastStop, destination) > 50) {
+			points.push(destination);
+		}
+	} else {
+		points.push(destination);
 	}
-	points.push(destination);
 	let totalKm = 0;
 	for (let i = 1; i < points.length; i++) {
 		const prev = points[i - 1];
@@ -215,7 +238,6 @@ export function computeRouteDistanceKm(
 	return formatDecimal(totalKm * 1.22, 2);
 }
 
-/** Computes cumulative great-circle distance in km along a compressed trip track. */
 export function computeTrackDistanceKm(track: readonly TrackPoint[] | null | undefined): string {
 	if (!track || track.length < 2) return '0.00';
 	let totalKm = 0;
@@ -227,7 +249,6 @@ export function computeTrackDistanceKm(track: readonly TrackPoint[] | null | und
 	return formatDecimal(totalKm, 2);
 }
 
-/** Perpendicular distance in meters from point `p` to segment `a -> b` (flat-earth local approx). */
 function segmentErrorMeters(p: TrackPoint, a: TrackPoint, b: TrackPoint): number {
 	const cosLat = Math.cos(toRadians((a.lat + b.lat) / 2));
 	const scaleLat = 111_320;
@@ -246,7 +267,6 @@ function segmentErrorMeters(p: TrackPoint, a: TrackPoint, b: TrackPoint): number
 	return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
-/** Ramer-Douglas-Peucker simplification keeping first/last points and geometry within `epsilonM` meters. */
 export function simplifyTrack(points: readonly TrackPoint[], epsilonM = 35): readonly TrackPoint[] {
 	if (points.length <= 2) return [...points];
 	const first = points[0];
@@ -271,11 +291,6 @@ export function simplifyTrack(points: readonly TrackPoint[], epsilonM = 35): rea
 	return [first, last];
 }
 
-/**
- * Appends a new GPS fix to a route's compressed trip track, rounding coordinates to 5 decimals
- * (~1.1 m), filtering sub-150m stationary noise, and running Ramer-Douglas-Peucker thinning so
- * every trip stays compact (<= 60 points, ~1.5–4 KB JSON).
- */
 export function appendCompressedTrackPoint(
 	existing: readonly TrackPoint[] | null | undefined,
 	next: TrackPoint
@@ -310,7 +325,6 @@ export function appendCompressedTrackPoint(
 		: simplifyTrack(simplified, 120).slice(-MAX_TRACK_POINTS);
 }
 
-/** Estimates travel duration in whole minutes from remaining distance and current/assumed road speed. */
 export function estimateEtaMinutes(
 	current: GeoPoint,
 	destination: GeoPoint,
@@ -325,10 +339,60 @@ export function estimateEtaMinutes(
 	return Math.max(1, Math.ceil((roadKm / effectiveSpeed) * 60));
 }
 
-/** How far ahead of the next service odometer a vehicle counts as due for service. */
+export type RemainingStop = {
+	readonly id: string;
+	readonly location: GeoPoint;
+	readonly arrived?: boolean;
+};
+
+export function computeMultiStopEtas<S extends RemainingStop>(args: {
+	readonly origin: GeoPoint;
+	readonly fallbackDestination: GeoPoint;
+	readonly stops: readonly S[];
+	readonly currentSpeedKmh?: number | string | null | undefined;
+	readonly unloadMinutes?: number | undefined;
+	readonly legMinutes?: readonly number[] | null | undefined;
+}): {
+	readonly perStop: readonly { readonly id: S['id']; readonly eta_minutes: number }[];
+	readonly routeEtaMinutes: number;
+} {
+	const unload = args.unloadMinutes ?? UNLOAD_MINUTES;
+	if (args.stops.length === 0) {
+		const direct =
+			args.legMinutes && args.legMinutes.length === 1 && Number.isFinite(args.legMinutes[0])
+				? Math.max(0, Math.ceil(args.legMinutes[0] ?? 0))
+				: estimateEtaMinutes(args.origin, args.fallbackDestination, args.currentSpeedKmh);
+		return { perStop: [], routeEtaMinutes: direct };
+	}
+
+	const perStop: { readonly id: S['id']; readonly eta_minutes: number }[] = [];
+	let cursor = args.origin;
+	let clock = 0;
+	let legIndex = 0;
+	for (const stop of args.stops) {
+		if (stop.arrived === true) {
+			perStop.push({ id: stop.id, eta_minutes: 0 });
+			cursor = stop.location;
+			clock += unload;
+			continue;
+		}
+		const timedLeg = args.legMinutes?.[legIndex];
+		legIndex++;
+		const drive =
+			timedLeg !== undefined && Number.isFinite(timedLeg)
+				? Math.max(1, Math.ceil(timedLeg))
+				: estimateEtaMinutes(cursor, stop.location, args.currentSpeedKmh);
+		const arrival = Math.max(0, Math.round(clock + drive));
+		perStop.push({ id: stop.id, eta_minutes: arrival });
+		clock = arrival + unload;
+		cursor = stop.location;
+	}
+	const lastEta = perStop[perStop.length - 1]?.eta_minutes ?? 0;
+	return { perStop, routeEtaMinutes: lastEta };
+}
+
 const SERVICE_LEAD_KM = BigDecimal.fromBigInt(500n);
 
-/** Whether a vehicle is due for service by distance: within the service lead of its next service odometer (none set: never). */
 export function serviceKmDue(
 	odometerKm: string | null | undefined,
 	nextServiceKm: string | null | undefined
@@ -342,7 +406,6 @@ export function serviceKmDue(
 	);
 }
 
-/** Derives live vehicle operational status from the latest GPS transponder fix using exact BigDecimal speed. */
 export function deriveVehicleStatus(
 	currentStatus: VehicleStatus,
 	speedKmh: BigDecimal.BigDecimal,
@@ -360,11 +423,6 @@ const LICENSE_RANK: Record<'class_3' | 'class_4' | 'class_5', number> = {
 	class_5: 3
 };
 
-/**
- * Checks whether a driver's license class satisfies a vehicle's required class.
- * Standard road classes are hierarchical (class_5 >= class_4 >= class_3); specialist endorsements
- * (`hazmat`, `crane`) require an exact match (and satisfy basic class_3/class_4 driving).
- */
 export function driverSatisfiesLicense(
 	driverClass: LicenseClass,
 	requiredClass: LicenseClass
@@ -425,7 +483,6 @@ export function normalizeTransponderPayload(
 		if (isArray(payload)) return payload;
 		const root = asRecord(payload);
 		if (!root) return [];
-		// Traccar event/position webhook wrapper: `{ position: {...}, device: { uniqueId: '...' } }`
 		const posObj = asRecord(root['position']);
 		if (posObj) {
 			const devObj = asRecord(root['device']);
@@ -490,7 +547,6 @@ export function normalizeTransponderPayload(
 		const recordedAt =
 			parsedTs !== null ? Instant.unsafe(DateTime.formatIso(parsedTs)) : safeFallback;
 
-		// Traccar native format uses `fixTime` / `protocol` and sends speed in knots.
 		const isTraccarFormat =
 			rec['speed_kmh'] == null &&
 			rec['velocity_kmh'] == null &&

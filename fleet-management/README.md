@@ -2,56 +2,56 @@
 
 ![Fleet Management application](docs/screenshots/application.webp)
 
-Fleet Management is a workspace for teams that run their own delivery vehicles. One **Dispatch Board** shows where every vehicle is, plans the day's routes, follows each delivery to its signature and brings up whatever needs a person. Customers follow their own delivery on a public page.
+Fleet Management is a workspace for teams that run their own delivery vehicles. One Dispatch Board shows where every vehicle is, plans the day's routes, follows each delivery to its signature, and surfaces every operational alert. Fleet Logs sit in the same operations app for daily inspections, maintenance, fuel, and incidents. Customers follow their own delivery on a public tracking page.
 
 [![Watch the Fleet Management demo](https://img.youtube.com/vi/JZaYLsmDZBg/maxresdefault.jpg)](https://www.youtube.com/watch?v=JZaYLsmDZBg)
 
 ## What it does
 
-### Plan routes for you
+### Plan routes automatically
 
-Add stops by clicking the map, pasting a list of addresses or importing a sheet. **Plan routes** shares them out across every free vehicle with a qualified driver, keeping the routes short and even. You review the drafts and dispatch them. Nobody orders stops by hand.
+Add stops by clicking the map, pasting a list of addresses, or importing a sheet. Plan routes distributes waiting stops across every free vehicle with a qualified driver, keeping routes short and balanced. Dispatchers review the drafts and dispatch them without ordering stops by hand.
 
-Dispatch refuses a vehicle in maintenance or with expired insurance, road tax or inspection, and a driver who is inactive, has an expired licence or lacks the right class.
+Dispatch refuses a vehicle in maintenance or with expired insurance, road tax, or inspection, and refuses a driver who is inactive, has an expired licence, or lacks the required licence class.
 
 ### Follow the fleet live
 
-Vehicle positions arrive from your GPS gateway and update the map, the routes and the arrival times. Alerts are raised for speeding, entering or leaving a zone, long idling, a sudden drop in fuel, a silent transponder, a late route, and papers or services falling due.
+Vehicle positions arrive from a GPS gateway and update the live map, route tracks, stop arrivals, and per-stop arrival times. Alerts are raised for overspeeding, entering or leaving a geofence, excessive idling, a parked fuel drop, a silent transponder, a delayed route, and documents or services falling due.
 
 ### Prove each delivery
 
-A proof of delivery is checked as it is filed: was it within 300 metres of the address, signed, complete, and with a photo never used before? Anything else raises an alert. Receipts print as PDF. Your customer opens a link with their tracking token and sees the status, arrival time and proof, and nothing about your fleet.
+Every proof of delivery is checked when filed. The workspace computes SHA-256 fingerprints from uploaded POD photos to detect reused photos, checks whether capture occurred within 300 metres of the drop-off point, checks delivered quantity against ordered quantity, and checks recipient name and signature. Any exception raises an alert. Receipts print as localized PDFs. A customer opens their tracking link to see their stop's status, per-stop ETA, and proof without seeing anything else in the fleet.
 
 ### Keep vehicle records with no extra app
 
-Drivers send a photo or a message by WhatsApp or email: a signed delivery order, an inspection, a fuel receipt, a summons. The workspace files it on the right delivery or vehicle. A critical defect takes the vehicle off the road, and finishing a service sets the next one.
+Drivers send a photo or message by WhatsApp or email for a signed delivery order, pre-trip inspection, fuel receipt, workshop invoice, or traffic summons. The workspace filters out trivial chatter and unsupported attachments, then files each record on the matching delivery or vehicle. A critical defect or started repair grounds the vehicle in maintenance, and completing, waiving, or deleting the last blocking record returns the vehicle to available.
 
 ## The apps
 
-| App                   | Page               | What it is for                                                                                    |
-| --------------------- | ------------------ | ------------------------------------------------------------------------------------------------- |
-| **Fleet Operations**  | **Dispatch Board** | **Live**: routes, deliveries and alerts beside the map. **Plan**: waiting stops and draft routes. |
-| **Configuration**     | **Vehicles**       | Each vehicle's papers, service dates, running cost, position, logs, routes and alerts.            |
-|                       | **Drivers**        | Licences and a live scorecard: safety, distance, incidents and fuel use.                          |
-|                       | **Geofences**      | Circles and polygons on the map, with their own speed and idling limits.                          |
-|                       | **Fleet Logs**     | Inspections, maintenance, fuel and incidents, with their cost.                                    |
-| **Delivery Tracking** | **Track Delivery** | The public page: one delivery, for whoever holds its token.                                       |
+| App               | Page           | Purpose                                                                                             |
+| ----------------- | -------------- | --------------------------------------------------------------------------------------------------- |
+| Fleet Operations  | Dispatch Board | Live map with active routes, deliveries, and alerts. Plan mode queues stops and builds draft routes |
+|                   | Fleet Logs     | Daily DVIR inspections, maintenance work orders, fuel receipts, and traffic incidents               |
+| Configuration     | Vehicles       | Vehicle register, compliance dates, service schedule, TCO summary, live position, and history       |
+|                   | Drivers        | Driver profiles, licence classes, expiry tracking, and safety scorecards                            |
+|                   | Geofences      | Circle and polygon zones on the map with zone speed limits and maximum idle thresholds              |
+| Delivery Tracking | Track Delivery | Public page showing one delivery to whoever holds its tracking token                                |
 
 ## Who can do what
 
-- **Fleet Administrators** do everything, including drivers, geofences and connections.
-- **Fleet Dispatchers** run the Dispatch Board and keep vehicles and logs. They can read drivers and geofences, not change them.
-- **Fleet Viewers** see everything and change nothing.
-- **Customers** can look up one delivery by its token, and nothing else.
+- Fleet Administrators can manage everything, including drivers, geofences, and connections.
+- Fleet Dispatchers operate the Dispatch Board, Fleet Logs, vehicles, routes, deliveries, and alerts. They can read drivers and geofences, not edit them.
+- Fleet Viewers can read all staff records and change nothing.
+- Customers can look up one delivery by its tracking token and read nothing else.
 
 ## Good to know
 
-- **You bring the GPS.** Connect a Traccar server or another gateway under **Settings → Connections → Integrations**, or import positions from a sheet. The trackers and their data plans are yours.
-- **Google Routes is optional.** Without it, travel times are estimated from distance. With it, routes and arrival times follow traffic.
-- **Positions are kept as a trail.** Each vehicle keeps its latest position, and each route a simplified track. Raw pings are not stored.
-- **It is not a driver app or an accounts system.** Drivers use WhatsApp, email and their own navigation. Invoicing, payroll and fuel-card billing stay elsewhere.
+- Connect a Traccar server or another GPS gateway under Settings -> Connections -> Integrations, or import positions from a sheet. Trackers and their data plans remain yours.
+- Google Routes is optional. Without it, travel times and multi-stop ETAs use distance and speed estimates. With it, route planning and live ETAs use traffic data.
+- Each vehicle keeps its latest position snapshot, and each route keeps a simplified track of at most 60 points. Raw GPS pings are never stored.
+- Drivers use WhatsApp, email, and their own navigation. Invoicing, payroll, and fuel-card billing stay in external systems.
 
 ## Read more
 
-- [Technical documentation](docs/README.md): install, check, test and build.
-- [How it works](docs/architecture.md): the records, the main flows and where the code is.
+- [Technical documentation](docs/README.md) for install, check, test, and build steps.
+- [How it works](docs/architecture.md) for records, invariants, workflows, and code layout.

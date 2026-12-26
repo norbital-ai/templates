@@ -1,28 +1,28 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Column, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { Cluster, Column, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
 	import {
-		EmptyState,
+		Badge,
 		Field,
 		Form,
-		Map,
 		RecordForm,
 		RecordShell,
 		type RecordView,
 		Section,
 		Sheet,
-		Table
+		Show,
+		Table,
+		open_record
 	} from '@norbital-ai/ui';
 	import { computeTcoSummary, RECENT_FUEL_LOGS } from '../../../lib/analytics.js';
+	import VehicleMapTab from './vehicle-map-tab.svelte';
 
 	let { view, ctx }: { view: RecordView<'vehicles'>; ctx: PageContext } = $props();
-	const t = ctx.t;
+	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 
 	let createSheet = $state<'vehicle_logs' | 'fleet_alerts' | null>(null);
 
-	// Costs and driven distance are SQL aggregates over the whole history; efficiency is the latest fuel logs' km/L,
-	// which lives in each log's details.
 	const costQuery = $derived(
 		record === null
 			? null
@@ -52,12 +52,25 @@
 				})
 	);
 
+	const activeZoneIds = $derived(record?.active_geofences ?? []);
+	const activeZonesQuery = $derived(
+		activeZoneIds.length === 0
+			? null
+			: ctx.query.geofences({
+					name: 'label',
+					where: { id: { in: activeZoneIds } },
+					limit: Math.min(50, activeZoneIds.length)
+				})
+	);
+	const activeZones = $derived(activeZonesQuery?.current?.rows ?? []);
+
 	const tcoSummary = $derived.by(() => {
 		const costs = costQuery?.current;
 		const distance = distanceQuery?.current;
 		const fuel = fuelQuery?.current;
 		if (!costs || !distance || !fuel) return null;
 		return computeTcoSummary({
+			...(ctx.ui.kinds.currency ? { currency: ctx.ui.kinds.currency } : {}),
 			costByKind: costs.rows.map((row) => ({
 				kind: row.key.kind,
 				cost: row.sum?.cost
@@ -70,32 +83,27 @@
 			)
 		});
 	});
-
-	// The vehicle's destination is its active route's.
-	const activeRouteQuery = $derived(
-		record === null
-			? null
-			: ctx.query.routes({
-					name: 'row',
-					where: { vehicle_id: { eq: record.id }, status: { in: ['dispatched', 'en_route'] } },
-					order_by: { planned_departure: 'desc' },
-					limit: 1
-				})
-	);
-
-	const overlays = $derived.by(() => {
-		const route = activeRouteQuery?.current?.rows[0];
-		if (!record || route === undefined) return [];
-		return [
-			{
-				lat: route.destination_location.lat,
-				lng: route.destination_location.lng,
-				text: `${record.registration_no} → ${route.destination_name}`,
-				...(record.last_location !== null ? { from: record.last_location } : {})
-			}
-		];
-	});
 </script>
+
+{#snippet geofencesView()}
+	{#if activeZoneIds.length === 0}
+		<span class="text-meta">—</span>
+	{:else if activeZones.length === 0}
+		<span class="text-meta tabular-nums">{activeZoneIds.length}</span>
+	{:else}
+		<Cluster gap="xs" align="center">
+			{#each activeZones as zone (zone.id)}
+				<button
+					type="button"
+					class="cursor-pointer rounded-control"
+					onclick={() => open_record('geofences', zone.id)}
+				>
+					<Badge variant="outline">{zone.code} · {zone.name}</Badge>
+				</button>
+			{/each}
+		</Cluster>
+	{/if}
+{/snippet}
 
 {#snippet vehicleSections()}
 	<Section icon="lucide:truck" first name="identity" title={t('section.vehicle_identity')}>
@@ -109,6 +117,9 @@
 			<Field {ctx} name="required_license_class" />
 			<Field {ctx} name="speed_limit_kmh" />
 			<Field {ctx} name="tank_capacity_l" />
+			{#if record === null}
+				<Field {ctx} name="odometer_km" />
+			{/if}
 			<Column span="all"><Field {ctx} name="notes" /></Column>
 		</Grid>
 	</Section>
@@ -122,62 +133,97 @@
 			<Field {ctx} name="next_service_date" />
 		</Grid>
 	</Section>
-	<Section icon="lucide:gauge" name="telemetry_snapshot" title={t('section.live_telemetry')}>
-		<Grid minimum="compact">
-			<Field {ctx} name="current_speed_kmh" />
-			{#if record !== null}
+	{#if record !== null}
+		<Section icon="lucide:gauge" name="telemetry_snapshot" title={t('section.live_telemetry')}>
+			<Grid minimum="compact">
+				<Field {ctx} name="current_speed_kmh" />
 				<Field {ctx} name="is_overspeed" readonly />
-			{/if}
-			<Field {ctx} name="heading_deg" />
-			<Field {ctx} name="ignition_on" />
-			<Field {ctx} name="odometer_km" />
-			<Field {ctx} name="fuel_pct" />
-			<Field {ctx} name="last_ping_at" />
-			{#if record?.idle_since != null}
-				<Field {ctx} name="idle_since" readonly />
-			{/if}
-			{#if record != null && record.active_geofences.length > 0}
-				<Field {ctx} name="active_geofences" readonly />
-			{/if}
-			<Column span="all"><Field {ctx} name="last_location" /></Column>
-		</Grid>
-	</Section>
-	{#if tcoSummary !== null}
+				<Field {ctx} name="heading_deg" />
+				<Field {ctx} name="ignition_on" />
+				<Field {ctx} name="odometer_km" />
+				<Field {ctx} name="fuel_pct" />
+				<Field {ctx} name="last_ping_at" />
+				{#if record.idle_since != null}
+					<Field {ctx} name="idle_since" readonly />
+				{/if}
+				{#if activeZoneIds.length > 0}
+					<Column span="all">
+						<Field {ctx} name="active_geofences" readonly view={geofencesView} />
+					</Column>
+				{/if}
+				<Column span="all"><Field {ctx} name="last_location" /></Column>
+			</Grid>
+		</Section>
 		<Section icon="lucide:wallet" name="tco" title={t('section.vehicle_tco')}>
 			<Surface tone="subtle" padding="md" radius="control">
-				<Grid minimum="compact" gap="md">
+				<Grid minimum="compact" gap="md" aria-busy={tcoSummary === null}>
 					<Stack gap="xs">
 						<span class="text-meta">{t('tco.total_cost')}</span>
-						<span class="text-sm tabular-nums">
-							{tcoSummary.currency}
-							{tcoSummary.totalAmount}
-						</span>
+						{#if tcoSummary === null}
+							<span class="text-metric text-muted-foreground tabular-nums">—</span>
+						{:else}
+							<Show
+								{ctx}
+								kind={{ kind: 'money' }}
+								value={tcoSummary.totalAmount}
+								class="text-metric tabular-nums"
+							/>
+						{/if}
 					</Stack>
 					<Stack gap="xs">
 						<span class="text-meta">{t('tco.maintenance_cost')}</span>
-						<span class="text-sm tabular-nums">
-							{tcoSummary.currency}
-							{tcoSummary.maintenanceAmount}
-						</span>
+						{#if tcoSummary === null}
+							<span class="text-metric text-muted-foreground tabular-nums">—</span>
+						{:else}
+							<Show
+								{ctx}
+								kind={{ kind: 'money' }}
+								value={tcoSummary.maintenanceAmount}
+								class="text-metric tabular-nums"
+							/>
+						{/if}
 					</Stack>
 					<Stack gap="xs">
 						<span class="text-meta">{t('tco.fuel_cost')}</span>
-						<span class="text-sm tabular-nums">
-							{tcoSummary.currency}
-							{tcoSummary.fuelAmount}
-						</span>
+						{#if tcoSummary === null}
+							<span class="text-metric text-muted-foreground tabular-nums">—</span>
+						{:else}
+							<Show
+								{ctx}
+								kind={{ kind: 'money' }}
+								value={tcoSummary.fuelAmount}
+								class="text-metric tabular-nums"
+							/>
+						{/if}
+					</Stack>
+					<Stack gap="xs">
+						<span class="text-meta">{t('tco.incident_cost')}</span>
+						{#if tcoSummary === null}
+							<span class="text-metric text-muted-foreground tabular-nums">—</span>
+						{:else}
+							<Show
+								{ctx}
+								kind={{ kind: 'money' }}
+								value={tcoSummary.incidentAmount}
+								class="text-metric tabular-nums"
+							/>
+						{/if}
 					</Stack>
 					<Stack gap="xs">
 						<span class="text-meta">{t('tco.avg_efficiency')}</span>
-						<span class="text-sm tabular-nums">
-							{tcoSummary.avgKmPerLiter ? `${tcoSummary.avgKmPerLiter} km/L` : '—'}
+						<span class="text-metric tabular-nums">
+							{tcoSummary?.avgKmPerLiter ? `${tcoSummary.avgKmPerLiter} km/L` : '—'}
 						</span>
 					</Stack>
 					<Stack gap="xs">
 						<span class="text-meta">{t('tco.cost_per_km')}</span>
-						<span class="text-sm tabular-nums">
-							{tcoSummary.costPerKm ? `${tcoSummary.currency} ${tcoSummary.costPerKm}/km` : '—'}
-						</span>
+						{#if tcoSummary?.costPerKm != null}
+							<span class="text-metric tabular-nums">
+								<Show {ctx} kind={{ kind: 'money' }} value={tcoSummary.costPerKm} />/km
+							</span>
+						{:else}
+							<span class="text-metric tabular-nums">—</span>
+						{/if}
 					</Stack>
 				</Grid>
 			</Surface>
@@ -191,22 +237,7 @@
 	</RecordForm>
 {:else}
 	{#snippet mapTab()}
-		{#if record.last_location === null}
-			<EmptyState variant="inset" title={t('vehicle.no_gps_fix')} />
-		{:else}
-			<Map
-				{ctx}
-				of="vehicles"
-				at="last_location"
-				label="registration_no"
-				status="status"
-				fields={['vehicle_name', 'heading_deg']}
-				labels="always"
-				{overlays}
-				where={{ id: { eq: record.id } }}
-				toolbar={{ title: false, new: false }}
-			/>
-		{/if}
+		<VehicleMapTab {ctx} {record} />
 	{/snippet}
 
 	{#snippet logsTab()}

@@ -1,10 +1,6 @@
 import { integration } from '@norbital-ai/fuselage';
+import { transponderPositionsStamp } from '../../data/model/vehicles/telemetry.js';
 
-/**
- * Traccar-compatible & generic GPS transponder telematics gateway.
- * Verified HMAC-SHA256 webhooks immediately wake `vehicles.sync.transponder`, while
- * periodic HTTP polling catches any missed fixes automatically with zero raw ping storage.
- */
 export default integration('gps_transponder', {
 	description: 'integrations.gps_transponder.description',
 	driver: 'http',
@@ -35,5 +31,15 @@ export default integration('gps_transponder', {
 			path: ctx.configuration.poll_path || '/api/positions',
 			output: { kind: 'json' }
 		});
+	},
+	check: function* (ctx) {
+		const payload = yield* ctx.request({
+			method: 'GET',
+			path: ctx.configuration.poll_path || '/api/positions',
+			output: { kind: 'json' }
+		});
+		return {
+			'vehicles.transponder': transponderPositionsStamp(payload, ctx.now)
+		};
 	}
 });

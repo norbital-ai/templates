@@ -8,10 +8,21 @@
 		FieldControl,
 		Icon,
 		Input,
-		Spinner
+		Show,
+		Spinner,
+		StateBadge
 	} from '@norbital-ai/ui';
 	import { async_action } from '@norbital-ai/ui/effect';
-	import { AppShell, Cluster, Grid, Inline, Scroll, Stack, Surface } from '@norbital-ai/ui/layout';
+	import {
+		AppShell,
+		Center,
+		Cluster,
+		Grid,
+		Inline,
+		Scroll,
+		Stack,
+		Surface
+	} from '@norbital-ai/ui/layout';
 	import { onMount } from 'svelte';
 
 	let { ctx }: { ctx: PublicPageContext } = $props();
@@ -26,10 +37,22 @@
 	let tokenInput = $state(initialToken);
 	let submittedToken = $state(initialToken);
 
-	/** The delivery the submitted token names, as the server answers it: a visitor reads nothing itself. */
 	const lookup = async_action((token: string) => ctx.run('track_delivery', { token }));
+	type DeliveryResult = Extract<
+		typeof lookup.phase,
+		{ readonly status: 'succeeded' }
+	>['value']['delivery'];
+
+	let settled = $state<{ readonly token: string; readonly delivery: DeliveryResult } | null>(null);
+	$effect(() => {
+		if (lookup.phase.status === 'succeeded') {
+			settled = { token: submittedToken, delivery: lookup.phase.value.delivery };
+		}
+	});
+
+	const refreshing = $derived(lookup.phase.status === 'running');
 	const delivery = $derived(
-		lookup.phase.status === 'succeeded' ? lookup.phase.value.delivery : undefined
+		settled !== null && settled.token === submittedToken ? settled.delivery : undefined
 	);
 
 	onMount(() => {
@@ -38,25 +61,31 @@
 
 	function submitLookup(event: SubmitEvent): void {
 		event.preventDefault();
-		submittedToken = tokenInput.trim();
+		const next = tokenInput.trim();
+		if (next !== submittedToken) {
+			settled = null;
+		}
+		submittedToken = next;
 		if (submittedToken !== '') lookup.run(submittedToken);
 	}
 
-	/** Back on the page, the visitor sees where the delivery stands now. */
 	function refreshOnReturn(): void {
-		if (document.visibilityState === 'visible' && delivery != null) lookup.run(submittedToken);
+		if (document.visibilityState === 'visible' && submittedToken !== '' && delivery != null) {
+			lookup.run(submittedToken);
+		}
 	}
 </script>
 
 <svelte:document onvisibilitychange={refreshOnReturn} />
 
 <AppShell
+	variant="full"
 	icon="lucide:package-search"
 	title={t('app.tracking.page_status')}
 	description={t('app.tracking.status_description')}
 >
 	<Scroll name={t('app.tracking.page_status')} size="fill" inset>
-		<Stack gap="md" class="mx-auto max-w-3xl">
+		<Center measure="reading" layout="stack" gap="md">
 			<Surface tone="card" padding="md" radius="control">
 				<form onsubmit={submitLookup}>
 					<FieldControl id={`${uid}-token`} label={t('tracking.token_label')}>
@@ -64,10 +93,13 @@
 							<Input
 								id={`${uid}-token`}
 								value={tokenInput}
+								autocapitalize="none"
+								autocorrect="off"
+								enterkeyhint="search"
 								placeholder={t('tracking.token_placeholder')}
 								oninput={(e) => (tokenInput = e.currentTarget.value)}
 							/>
-							<Button type="submit" variant="default">
+							<Button type="submit" variant="default" disabled={refreshing}>
 								<Icon name="lucide:search" class="size-3.5" />
 								{t('tracking.lookup_button')}
 							</Button>
@@ -83,7 +115,7 @@
 					title={t('tracking.prompt_title')}
 					hint={t('tracking.prompt_hint')}
 				/>
-			{:else if lookup.phase.status === 'failed'}
+			{:else if lookup.phase.status === 'failed' && delivery === undefined}
 				<Alert.Root variant="destructive">
 					<Alert.Title>{lookup.phase.error.message}</Alert.Title>
 				</Alert.Root>
@@ -107,54 +139,71 @@
 								<span class="font-mono text-xs text-muted-foreground">
 									{delivery.delivery_number} · {submittedToken}
 								</span>
-								<span class="text-heading">{delivery.consignee_name}</span>
+								<span class="text-heading break-words">{delivery.consignee_name}</span>
 							</Stack>
 							<Cluster align="center" gap="xs">
-								<Badge variant={delivery.status === 'delivered' ? 'success' : 'info'}>
-									{t(`models.deliveries.fields.status.${delivery.status}`)}
-								</Badge>
+								{#if refreshing}
+									<Spinner class="size-3.5" />
+								{/if}
+								<StateBadge
+									{ctx}
+									state={delivery.status}
+									label={t(`models.deliveries.fields.status.${delivery.status}`)}
+								/>
 								{#if delivery.eta_minutes != null}
-									<Badge variant="outline">
+									<Badge variant="outline" class="tabular-nums">
 										{t('app.live.overlay_eta', { minutes: delivery.eta_minutes })}
 									</Badge>
 								{/if}
 							</Cluster>
 						</Cluster>
 
-						<Grid minimum="card" gap="md">
-							<Stack gap="xs">
-								<span class="text-meta">{t('models.deliveries.fields.address')}</span>
-								<span class="text-label">{delivery.address}</span>
-							</Stack>
-							<Stack gap="xs">
-								<span class="text-meta">{t('models.deliveries.fields.cargo_summary')}</span>
-								<span class="text-label">{delivery.cargo_summary ?? '—'}</span>
-							</Stack>
-							<Stack gap="xs">
-								<span class="text-meta">{t('tracking.qty_summary')}</span>
-								<span class="text-sm tabular-nums">
+						<Grid minimum="compact" gap="md">
+							<FieldControl
+								id={`${uid}-address`}
+								label={t('models.deliveries.fields.address')}
+								readonly
+							>
+								<span id={`${uid}-address`} class="text-sm break-words">{delivery.address}</span>
+							</FieldControl>
+							<FieldControl
+								id={`${uid}-cargo`}
+								label={t('models.deliveries.fields.cargo_summary')}
+								readonly
+							>
+								<span id={`${uid}-cargo`} class="text-sm break-words">
+									{delivery.cargo_summary ?? '—'}
+								</span>
+							</FieldControl>
+							<FieldControl id={`${uid}-qty`} label={t('tracking.qty_summary')} readonly>
+								<span id={`${uid}-qty`} class="text-sm tabular-nums">
 									{delivery.delivered_qty ?? '0.00'} / {delivery.ordered_qty}
 								</span>
-							</Stack>
+							</FieldControl>
 							{#if delivery.vehicle != null}
-								<Stack gap="xs">
-									<span class="text-meta">{t('tracking.carrier_vehicle')}</span>
-									<span class="text-label">{delivery.vehicle}</span>
-								</Stack>
+								<FieldControl id={`${uid}-vehicle`} label={t('tracking.carrier_vehicle')} readonly>
+									<span id={`${uid}-vehicle`} class="text-sm">{delivery.vehicle}</span>
+								</FieldControl>
 							{/if}
 						</Grid>
 
 						{#if delivery.pod != null}
 							<Surface tone="subtle" padding="sm" radius="control">
-								<Grid minimum="card" gap="sm">
-									<Stack gap="xs">
-										<span class="text-meta">{t('models.deliveries.fields.recipient_name')}</span>
-										<span class="text-label">{delivery.pod.recipient_name ?? '—'}</span>
-									</Stack>
-									<Stack gap="xs">
-										<span class="text-meta">
-											{t('models.deliveries.fields.pod_verification_status')}
+								<Grid minimum="compact" gap="sm">
+									<FieldControl
+										id={`${uid}-recipient`}
+										label={t('models.deliveries.fields.recipient_name')}
+										readonly
+									>
+										<span id={`${uid}-recipient`} class="text-sm">
+											{delivery.pod.recipient_name ?? '—'}
 										</span>
+									</FieldControl>
+									<FieldControl
+										id={`${uid}-verify`}
+										label={t('models.deliveries.fields.pod_verification_status')}
+										readonly
+									>
 										<Badge
 											variant={delivery.pod.verification === 'verified' ? 'success' : 'warning'}
 										>
@@ -162,17 +211,26 @@
 												`models.deliveries.fields.pod_verification_status.${delivery.pod.verification}`
 											)}
 										</Badge>
-									</Stack>
-									<Stack gap="xs">
-										<span class="text-meta">{t('models.deliveries.fields.pod_captured_at')}</span>
-										<span class="font-mono text-xs tabular-nums">{delivery.pod.captured_at}</span>
-									</Stack>
+									</FieldControl>
+									<FieldControl
+										id={`${uid}-captured`}
+										label={t('models.deliveries.fields.pod_captured_at')}
+										readonly
+									>
+										<Show
+											{ctx}
+											id={`${uid}-captured`}
+											kind={{ kind: 'instant' }}
+											value={delivery.pod.captured_at}
+											readonly
+										/>
+									</FieldControl>
 								</Grid>
 							</Surface>
 						{/if}
 					</Stack>
 				</Surface>
 			{/if}
-		</Stack>
+		</Center>
 	</Scroll>
 </AppShell>

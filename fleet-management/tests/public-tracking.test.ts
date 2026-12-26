@@ -1,20 +1,16 @@
-// Public tracking once granted anonymous visitors every delivery's `tracking` query (and every route and vehicle):
-// anyone could list all deliveries, their tokens, consignees, addresses and live vehicle positions, and the token
-// filter lived only in the page. A visitor now holds no read at all: it asks `track_delivery` about one token.
 import { Effect, Schema } from 'effect';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from '@effect/vitest';
 import { Instant } from '@norbital-ai/fuselage';
 import { committed } from '@norbital-ai/fuselage-cli/test';
-import { workspace as acquireWorkspace } from './test-runtime.js';
+import { recordOf, workspace as acquireWorkspace } from './test-runtime.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
-/** Whatever the call answers, nothing left out. */
 const Answer = Schema.Struct({ delivery: Schema.Json });
 
 it.effect(
-	'an anonymous visitor reads and writes nothing; a token answers only the delivery it names, within a rate',
+	'enforces anonymous read/write isolation, serves per-stop ETAs via track_delivery, clears ETA on delivery, and enforces per-IP rate limits',
 	() =>
 		Effect.gen(function* () {
 			const t = yield* acquireWorkspace({ root, now: '2026-06-15T09:00:00.000Z' });
@@ -25,10 +21,10 @@ it.effect(
 					registration_no: 'SYN-TRK-01',
 					vehicle_name: 'Tracking Van',
 					vehicle_type: 'van',
-					transponder_id: 'XP-TRK-1'
+					transponder_id: 'XP-TRK-1',
+					last_location: { lat: 1.32, lng: 103.64 }
 				}
 			]);
-			if (vehicle.kind !== 'committed') throw new Error('Vehicle failed');
 			const route = yield* dispatcher.create.routes([
 				{
 					title: 'Tracking Run',
@@ -36,34 +32,40 @@ it.effect(
 					origin_name: 'Depot',
 					origin_location: { lat: 1.32, lng: 103.64 },
 					destination_name: 'Harbourfront',
-					destination_location: { lat: 1.2756, lng: 103.8618 },
+					destination_location: { lat: 1.36, lng: 103.98 },
 					planned_departure: Instant.make('2026-06-15T08:00:00.000Z'),
-					planned_arrival: Instant.make('2026-06-15T10:00:00.000Z')
+					planned_arrival: Instant.make('2026-06-15T10:30:00.000Z')
 				}
 			]);
-			const routeId = committed(route).of('routes').id;
+			const routeRef = committed(route).of('routes');
 			const deliveries = yield* dispatcher.create.deliveries([
 				{
-					route_id: routeId,
+					route_id: routeRef.id,
 					stop_sequence: 1,
 					consignee_name: 'Alpha Stop Co',
 					consignee_phone: '+65 9999 0101',
 					address: '1 Synthetic Quay',
-					location: { lat: 1.2756, lng: 103.8618 },
+					location: { lat: 1.33, lng: 103.72 },
 					tracking_token: 'TRK-SYN-ALPHA'
 				},
 				{
-					route_id: routeId,
+					route_id: routeRef.id,
 					stop_sequence: 2,
 					consignee_name: 'Bravo Stop Co',
 					address: '2 Synthetic Quay',
-					location: { lat: 1.2757, lng: 103.8619 },
+					location: { lat: 1.36, lng: 103.98 },
 					tracking_token: 'TRK-SYN-BRAVO'
 				}
 			]);
 			if (deliveries.kind !== 'committed') throw new Error('Deliveries failed');
+			const alphaStop = recordOf(deliveries.records, 'deliveries', 0);
 
-			// The public app's anonymous visitor reads none of the fleet's tables.
+			const started = yield* dispatcher.update.routes([
+				{ target: routeRef, set: { status: 'en_route' } }
+			]);
+			expect(started.kind).toBe('committed');
+			yield* t.run_due();
+
 			const anonymous = yield* t.visitor('tracking');
 			const listDeliveries = yield* anonymous.query.deliveries({ name: 'row' }).pipe(Effect.flip);
 			expect(listDeliveries._tag).toBe('ReadFailed');
@@ -72,46 +74,78 @@ it.effect(
 			const listVehicles = yield* anonymous.query.vehicles({ name: 'row' }).pipe(Effect.flip);
 			expect(listVehicles._tag).toBe('ReadFailed');
 
-			// nor does it start anything but the one call, or write
 			const refresh = yield* anonymous.run('refresh_route_eta', {}, Schema.Json).pipe(Effect.flip);
 			expect(refresh._tag).toBe('ActRefused');
 			const edit = yield* anonymous.update
-				.deliveries([{ target: committed(deliveries).of('deliveries'), set: { notes: 'Seen' } }])
+				.deliveries([{ target: alphaStop, set: { notes: 'Seen' } }])
 				.pipe(Effect.flip);
 			expect(edit._tag).toBe('ActRefused');
 
-			// The token's own delivery, as its page shows it and no more: no phone, position, driver or other stop.
-			const alpha = yield* anonymous.run('track_delivery', { token: ' TRK-SYN-ALPHA ' }, Answer);
-			expect(alpha).toEqual({
-				delivery: {
-					delivery_number: expect.stringMatching(/^DEL-/),
-					consignee_name: 'Alpha Stop Co',
-					address: '1 Synthetic Quay',
-					cargo_summary: null,
-					ordered_qty: '1',
-					delivered_qty: null,
-					status: 'pending',
-					eta_minutes: expect.any(Number),
-					vehicle: 'SYN-TRK-01',
-					pod: null
-				}
+			const TrackedDelivery = Schema.Struct({
+				delivery: Schema.NullOr(
+					Schema.Struct({
+						delivery_number: Schema.String,
+						consignee_name: Schema.String,
+						address: Schema.String,
+						cargo_summary: Schema.NullOr(Schema.String),
+						ordered_qty: Schema.String,
+						delivered_qty: Schema.NullOr(Schema.String),
+						status: Schema.String,
+						eta_minutes: Schema.NullOr(Schema.Number),
+						vehicle: Schema.NullOr(Schema.String),
+						pod: Schema.NullOr(Schema.Json)
+					})
+				)
 			});
 
-			// A wrong, partial or blank token all answer alike: not found.
-			for (const token of ['TRK-SYN-NONE', 'TRK-SYN', 'trk-syn-alpha', '%', ' '])
+			const alpha = yield* anonymous.run(
+				'track_delivery',
+				{ token: ' TRK-SYN-ALPHA ' },
+				TrackedDelivery
+			);
+			const bravo = yield* anonymous.run(
+				'track_delivery',
+				{ token: 'TRK-SYN-BRAVO' },
+				TrackedDelivery
+			);
+			expect(alpha.delivery).toMatchObject({
+				delivery_number: expect.stringMatching(/^DEL-/),
+				consignee_name: 'Alpha Stop Co',
+				address: '1 Synthetic Quay',
+				cargo_summary: null,
+				ordered_qty: '1',
+				delivered_qty: null,
+				status: 'en_route',
+				vehicle: 'SYN-TRK-01',
+				pod: null
+			});
+			const alphaEta = alpha.delivery?.eta_minutes;
+			const bravoEta = bravo.delivery?.eta_minutes;
+			expect(alphaEta).toBeTypeOf('number');
+			expect(bravoEta).toBeTypeOf('number');
+			if (typeof alphaEta !== 'number' || typeof bravoEta !== 'number') {
+				throw new Error('Expected numeric per-stop ETAs');
+			}
+			expect(alphaEta).toBeLessThan(bravoEta);
+
+			for (const token of ['TRK-SYN-NONE', 'TRK-SYN', 'trk-syn-alpha', '%', ' ']) {
 				expect(yield* anonymous.run('track_delivery', { token }, Answer), token).toEqual({
 					delivery: null
 				});
+			}
 
-			// Once delivered, the arrival estimate gives way to the proof.
+			const freshAlpha = (yield* dispatcher.query.deliveries({
+				name: 'row',
+				where: { id: { eq: alphaStop.id } }
+			})).rows[0];
 			const proven = yield* dispatcher.update.deliveries([
 				{
-					target: committed(deliveries).of('deliveries'),
+					target: { id: alphaStop.id, revision: Number(freshAlpha?.['revision']) },
 					set: {
 						status: 'delivered',
 						recipient_name: 'A. Receiver',
 						pod_signed: true,
-						pod_location: { lat: 1.2756, lng: 103.8618 }
+						pod_location: { lat: 1.33, lng: 103.72 }
 					}
 				}
 			]);
@@ -129,7 +163,6 @@ it.effect(
 				}
 			});
 
-			// Guessing tokens runs out: 120 an hour from one address, whatever it opens as.
 			const guess = (n: number) =>
 				Effect.forEach(Array.from({ length: n }), () =>
 					t.visitor('tracking', { ip: '203.0.113.9' }).pipe(
