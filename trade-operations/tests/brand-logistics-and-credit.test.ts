@@ -347,8 +347,6 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (test
 						}
 					])
 				).of('credit_releases').id;
-				// the salesperson reads it by its link to their order, made once it is saved
-				yield* t.run_due();
 
 				// Finance can record an AR ageing note directly without approval
 				committed(
