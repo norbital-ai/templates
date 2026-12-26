@@ -407,7 +407,39 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 				);
 				yield* manager.approvals.decide(unlinkedLineDelete, { decision: 'approve' });
 
-				// Item 5: Manager cannot edit, add/edit/delete lines on, or link another salesperson's SO
+				// Editing/adding/deleting a batch on an UNLINKED SO also requires manager approval
+				const unlinkedGroupAdd = held(
+					yield* sales.create.order_groups([
+						{
+							order: created.id,
+							sequence: 1,
+							estimated_delivery_date: PlainDate.unsafe('2026-12-01')
+						}
+					])
+				);
+				yield* manager.approvals.decide(unlinkedGroupAdd, { decision: 'approve' });
+				const createdGroup = (yield* sales.query.order_groups({
+					name: 'row',
+					where: { order: { eq: created.id } }
+				})).rows[0];
+				if (!createdGroup) throw new Error('Expected created batch');
+				const unlinkedGroupEdit = held(
+					yield* sales.update.order_groups([
+						{
+							target: yield* t.target('order_groups', createdGroup.id),
+							set: { estimated_delivery_date: PlainDate.unsafe('2026-12-05') }
+						}
+					])
+				);
+				yield* manager.approvals.decide(unlinkedGroupEdit, { decision: 'approve' });
+				const unlinkedGroupDelete = held(
+					yield* sales.delete.order_groups([
+						{ target: yield* t.target('order_groups', createdGroup.id) }
+					])
+				);
+				yield* manager.approvals.decide(unlinkedGroupDelete, { decision: 'approve' });
+
+				// Manager cannot edit, delete, link, or touch lines/batches of another salesperson's SO (unlinked or linked)
 				expect(
 					yield* Effect.flip(
 						manager.update.orders([
@@ -427,8 +459,65 @@ layer(shared(), { excludeTestServices: true })('commercial review', (test) => {
 				).toMatchObject({ _tag: 'ActRefused', key: 'errors.manager_own_so_only' });
 				expect(
 					yield* Effect.flip(
+						manager.delete.orders([{ target: yield* t.target('orders', created.id) }])
+					)
+				).toMatchObject({ _tag: 'ActRefused', key: 'errors.manager_own_so_only' });
+				expect(
+					yield* Effect.flip(
+						manager.create.order_lines([
+							{
+								order: created.id,
+								product: PRODUCT,
+								quantity: '1',
+								unit_price: '10',
+								tax_rate: '9'
+							}
+						])
+					)
+				).toMatchObject({ _tag: 'ActRefused', key: 'errors.manager_own_so_only' });
+				expect(
+					yield* Effect.flip(
 						manager.update.order_lines([
 							{ target: yield* t.target('order_lines', createdLine.id), set: { quantity: '99' } }
+						])
+					)
+				).toMatchObject({ _tag: 'ActRefused', key: 'errors.manager_own_so_only' });
+				expect(
+					yield* Effect.flip(
+						manager.delete.order_lines([{ target: yield* t.target('order_lines', createdLine.id) }])
+					)
+				).toMatchObject({ _tag: 'ActRefused', key: 'errors.manager_own_so_only' });
+				expect(
+					yield* Effect.flip(
+						manager.create.order_groups([
+							{
+								order: created.id,
+								sequence: 2,
+								estimated_delivery_date: PlainDate.unsafe('2026-12-10')
+							}
+						])
+					)
+				).toMatchObject({ _tag: 'ActRefused', key: 'errors.manager_own_so_only' });
+				// Even after Sales links the SO, manager still cannot edit it or its lines
+				committed(
+					yield* sales.update.orders([
+						{ target: yield* t.target('orders', created.id), set: { linked: true } }
+					])
+				).of('orders');
+				expect(
+					yield* Effect.flip(
+						manager.update.orders([
+							{
+								target: yield* t.target('orders', created.id),
+								set: { contract_remarks: 'Manager hijack linked' }
+							}
+						])
+					)
+				).toMatchObject({ _tag: 'ActRefused', key: 'errors.manager_own_so_only' });
+				expect(
+					yield* Effect.flip(
+						manager.update.order_lines([
+							{ target: yield* t.target('order_lines', createdLine.id), set: { quantity: '88' } }
 						])
 					)
 				).toMatchObject({ _tag: 'ActRefused', key: 'errors.manager_own_so_only' });

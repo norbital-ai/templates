@@ -1,10 +1,10 @@
-import { policy } from '@norbital-ai/fuselage';
+import { id_of, policy } from '@norbital-ai/fuselage';
+import { Schema } from 'effect';
 import {
+	assessLineUpdate,
 	unlinkedOrders,
 	memberOf,
-	ordersIn,
 	ownOrder,
-	ownOrGiven,
 	localContacts,
 	ownProfile,
 	ownSales,
@@ -16,6 +16,7 @@ import {
 	reviewRelease,
 	scopedOrders
 } from '../../lib/order-review.js';
+const isOrderId = Schema.is(id_of('orders'));
 const own = { order: { is: ownOrder } } as const;
 /** The open lines of their own orders, which the stock pages read in full; everyone else's only in sums (`flow`). */
 const scheduled = { where: { order: { is: { ...ownOrder, active: { eq: true } } } } } as const;
@@ -45,7 +46,7 @@ export default policy({
 			'operations/warehouse',
 			'commission'
 		],
-		automations: ['ask_for_goods', 'team_day', 'month_commission']
+		automations: ['ask_for_goods', 'give_targets', 'give_reserved', 'team_day', 'month_commission']
 	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
@@ -75,17 +76,35 @@ export default policy({
 		credit_controls: { read: true },
 		stock_balance_history: { read: true },
 		credit_snapshots: { read: true },
+		credit_release_orders: { read: { where: own } },
 		credit_releases: {
-			read: { where: own, history: true },
+			read: { where: { order_links: { some: { order: { is: ownOrder } } } }, history: true },
 			update: {
 				fields: releaseFields,
 				verdict: function* (changes, ctx) {
-					const orderIds = changes.flatMap(({ before }) => (before.order ? [before.order] : []));
-					if (
-						orderIds.length !== changes.length ||
-						!(yield* ordersIn(ctx, orderIds, ownSales(ctx)))
-					)
-						return yield* ctx.refuse('errors.sales_scope');
+					const allOrderIds = [
+						...new Set(
+							changes.flatMap(({ before }) =>
+								before.deliveries.flatMap((d) =>
+									d.order !== null && isOrderId(d.order) ? [d.order] : []
+								)
+							)
+						)
+					];
+					if (allOrderIds.length === 0) return yield* ctx.refuse('errors.sales_scope');
+					const orders = yield* ctx.query.orders({
+						name: 'row',
+						where: { id: { in: allOrderIds } },
+						limit: allOrderIds.length
+					});
+					const mine = new Set(orders.rows.filter(ownSales(ctx)).map((o) => o.id));
+					const outside = changes.some(
+						({ before }) =>
+							!before.deliveries.some(
+								(d) => d.order !== null && isOrderId(d.order) && mine.has(d.order)
+							)
+					);
+					if (outside) return yield* ctx.refuse('errors.sales_scope');
 					return yield* reviewRelease(changes, ctx);
 				}
 			}
@@ -154,10 +173,13 @@ export default policy({
 			create: reviewed,
 			update: {
 				verdict: function* (changes, ctx) {
-					if (!(yield* ownOrGiven(ctx, changes, ownSales(ctx))))
-						return yield* ctx.refuse('errors.sales_scope');
-					// letting go of reserved goods takes effect at once; any other edit of a line goes to a manager
-					if (releaseOnly(changes)) return ctx.allow();
+					const assessment = yield* assessLineUpdate(ctx, changes, ownSales(ctx));
+					if (assessment.kind === 'outside') return yield* ctx.refuse('errors.sales_scope');
+					if (assessment.kind === 'invalid')
+						return yield* ctx.refuse(assessment.key, { row: assessment.row, field: 'reserved' });
+					// Letting go of reserved goods (Release) or an exact zero-sum Give takes effect at once;
+					// Reserve and any other edit of a line go to a commercial manager.
+					if (assessment.kind === 'balanced' || releaseOnly(changes)) return ctx.allow();
 					return yield* review(ctx);
 				}
 			},

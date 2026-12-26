@@ -2,10 +2,14 @@
 	import type { Id, Row } from '@norbital-ai/fuselage';
 	import type { OrderCreditWarning } from '../../../lib/credit-release.js';
 
-	export type OrderRelease = Pick<
-		Row<'credit_releases'>,
-		'id' | 'bill_number' | 'source_status' | 'approval_status' | '$approval'
-	>;
+	export type OrderRelease = {
+		readonly id: Id<'credit_releases'>;
+		readonly fid: string;
+		readonly bill_number: string;
+		readonly source_status: Row<'credit_releases'>['source_status'];
+		readonly approval_status: Row<'credit_releases'>['approval_status'];
+		readonly $approval?: Row<'credit_releases'>['$approval'];
+	};
 	type Problem = {
 		readonly key: string;
 		readonly text: string;

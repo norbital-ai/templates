@@ -348,6 +348,125 @@ export const raiseAgreed = (
 	);
 };
 
+export type CreditDeliveryStatus = 'blocked' | 'released' | 'cleared' | 'withdrawn' | 'bypassed';
+
+export type CreditReleaseDeliveryItem = {
+	readonly fid: string;
+	readonly bill_number: string;
+	readonly bill_on?: string | null;
+	readonly order?: string | null;
+	readonly order_number?: string | null;
+	readonly delivery?: string | null;
+	readonly block_reasons: readonly CreditBlockReason[];
+	readonly content_hash: string;
+	readonly status: CreditDeliveryStatus;
+	readonly released_by?: string | null;
+	readonly released_at?: string | null;
+};
+
+export type CreditReleaseApprovedHash = {
+	readonly fid: string;
+	readonly hash: string;
+};
+
+export const approvedHashByFid = (
+	entries: readonly CreditReleaseApprovedHash[] | null | undefined
+): ReadonlyMap<string, string> => new Map((entries ?? []).map((e) => [e.fid, e.hash]));
+
+export type CreditReleaseDeliveryAmount = {
+	readonly fid: string;
+	readonly amount: string;
+};
+
+export type SlotAllocation<T extends { readonly fid: string }> = {
+	readonly fitting: readonly T[];
+	readonly overflow: readonly T[];
+	/** Running credit used after auditing every fitting DO. */
+	readonly usedAfter: string;
+	/** Minimum credit limit required to audit every fitting DO (`max(currentLimit, usedAfter)`). */
+	readonly limitNeeded: string;
+	/** Available credit remaining under `effectiveLimit` after auditing every fitting DO. */
+	readonly availableAfter: string;
+};
+
+/**
+ * Deterministic slot allocation across ordered DOs given the customer's live `owed` balance and a target credit limit
+ * ceiling (`max(currentLimit, ceiling)`). Walks DOs in order: each DO that keeps running exposure `<= effectiveLimit`
+ * fits and will be audited; any DO that exceeds the ceiling stays blocked for the next cycle.
+ */
+export function allocateDeliverySlots<
+	T extends { readonly fid: string; readonly amount: string | null }
+>(
+	currentLimit: string,
+	ceilingLimit: string,
+	owed: string,
+	deliveries: readonly T[]
+): SlotAllocation<T> {
+	const liveLimit = BigDecimal.fromStringUnsafe(currentLimit);
+	const effective = BigDecimal.max(liveLimit, BigDecimal.fromStringUnsafe(ceilingLimit));
+	let running = BigDecimal.fromStringUnsafe(owed);
+	const fitting: T[] = [];
+	const overflow: T[] = [];
+	for (const item of deliveries) {
+		const amt =
+			item.amount === null ? BigDecimal.fromBigInt(0n) : BigDecimal.fromStringUnsafe(item.amount);
+		const next = BigDecimal.sum(running, amt);
+		if (!BigDecimal.isGreaterThan(next, effective)) {
+			fitting.push(item);
+			running = next;
+		} else {
+			overflow.push(item);
+		}
+	}
+	return {
+		fitting,
+		overflow,
+		usedAfter: Decimal.text(running, 2),
+		limitNeeded: Decimal.text(BigDecimal.max(liveLimit, running), 2),
+		availableAfter: Decimal.text(BigDecimal.subtract(effective, running), 2)
+	};
+}
+
+/** Deterministic order for affected DOs within one credit release case: oldest bill date first, then bill number, then fid. */
+export function sortCreditDeliveries<
+	T extends { readonly fid: string; readonly bill_number: string; readonly bill_on?: string | null }
+>(items: readonly T[]): readonly T[] {
+	return [...items].sort((a, b) => {
+		const dateCmp = (a.bill_on ?? '9999-99-99').localeCompare(b.bill_on ?? '9999-99-99');
+		if (dateCmp !== 0) return dateCmp;
+		const billCmp = a.bill_number.localeCompare(b.bill_number);
+		if (billCmp !== 0) return billCmp;
+		return a.fid.localeCompare(b.fid);
+	});
+}
+
+/** Concise label of the DO numbers in a credit release case (e.g. `XOUT-001`, `XOUT-001, XOUT-002`, `XOUT-001, XOUT-002 (+2)`). */
+export function formatBillNumbers(
+	items: readonly { readonly bill_number: string }[],
+	maxShown = 3
+): string {
+	const bills = items.map((d) => d.bill_number).filter(Boolean);
+	if (bills.length <= maxShown) return bills.join(', ');
+	return `${bills.slice(0, maxShown).join(', ')} (+${bills.length - maxShown})`;
+}
+
+/** Map `delivery_amounts` entries by `fid` for O(1) lookup. */
+export function amountByFid(
+	amounts: readonly CreditReleaseDeliveryAmount[] | null | undefined
+): ReadonlyMap<string, string> {
+	return new Map((amounts ?? []).map((entry) => [entry.fid, entry.amount]));
+}
+
+/** Sum decimal amounts (2 dp); `null` when no amounts are present. */
+export function sumDeliveryAmounts(amounts: readonly (string | null | undefined)[]): string | null {
+	const present = amounts.filter((value): value is string => value != null && value !== '');
+	if (present.length === 0) return null;
+	return Decimal.text(
+		BigDecimal.sumAll(present.map((amount) => BigDecimal.fromStringUnsafe(amount))),
+		2
+	);
+}
+
 export const ORG_CREDIT_PLAN: readonly PlannedCreditItem[] = [
 	{ key: 'current_bill', caption: '当前单据金额', bit: 1, sign: 1 },
 	{ key: 'invoices_audited', caption: '已审核发票金额', bit: 2, sign: 1 },

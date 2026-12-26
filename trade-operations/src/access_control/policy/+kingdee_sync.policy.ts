@@ -19,6 +19,7 @@ export default policy({
 		stock_snapshots: { crud: true },
 		credit_controls: { read: true, create: {}, update: {} },
 		credit_snapshots: { read: true, create: {}, update: {} },
+		credit_release_orders: { read: true },
 		credit_releases: {
 			read: true,
 			create: {},
@@ -26,24 +27,23 @@ export default policy({
 				fields: [
 					'external_code',
 					'source',
-					'delivery_fid',
-					'bill_number',
-					'bill_on',
 					'party',
-					'order',
-					'delivery',
 					'currency',
 					'source_status',
 					'approval_status',
+					'deliveries',
+					'delivery_amounts',
+					'delivery_count',
+					'bill_numbers',
+					'total_amount',
+					'block_reasons',
 					'route',
 					'raise_from',
 					'raise_to',
+					'approved_fids',
+					'approved_hashes',
 					'reason',
 					'ageing_note',
-					'approved_content_hash',
-					'bill_amount',
-					'block_reasons',
-					'content_hash',
 					'released_by',
 					'released_at',
 					'observed_at'
@@ -55,7 +55,10 @@ export default policy({
 							set.approval_status === 'approved' ||
 							set.raise_to != null ||
 							(set.approval_status === 'none' &&
-								(set.route != null || set.raise_from != null || set.approved_content_hash != null))
+								(set.route != null ||
+									set.raise_from != null ||
+									set.approved_fids != null ||
+									set.approved_hashes != null))
 					);
 					return invalid >= 0
 						? yield* ctx.refuse('errors.credit_release_approval_only', { row: invalid })

@@ -1079,6 +1079,33 @@
 				}
 			]
 		},
+		"credit_release_orders": {
+			"audit": true,
+			"fields": {
+				"order": {
+					"inverse": "credit_release_links",
+					"kind": "ref",
+					"on_delete": "cascade",
+					"to": "orders"
+				},
+				"release": {
+					"inverse": "order_links",
+					"kind": "ref",
+					"on_delete": "cascade",
+					"to": "credit_releases"
+				}
+			},
+			"record_label": "record.order.number",
+			"unique": [
+				{
+					"fields": [
+						"release",
+						"order"
+					],
+					"name": "release_order_unique"
+				}
+			]
+		},
 		"credit_releases": {
 			"audit": true,
 			"computed": {
@@ -1127,26 +1154,35 @@
 						"approved"
 					]
 				},
-				"approved_content_hash": {
-					"hidden": true,
+				"approved_fids": {
 					"kind": "text",
+					"many": true,
 					"optional": true
+				},
+				"approved_hashes": {
+					"hidden": true,
+					"kind": "json",
+					"optional": true,
+					"shape": {
+						"fields": {
+							"fid": {
+								"kind": "text"
+							},
+							"hash": {
+								"kind": "text"
+							}
+						},
+						"kind": "object",
+						"many": true
+					}
 				},
 				"audit_asked_at": {
 					"kind": "instant",
 					"optional": true
 				},
-				"bill_amount": {
-					"currency": "currency",
-					"kind": "money",
-					"optional": true
-				},
-				"bill_number": {
+				"bill_numbers": {
+					"default": "",
 					"kind": "text"
-				},
-				"bill_on": {
-					"kind": "date",
-					"optional": true
 				},
 				"block_reasons": {
 					"kind": "enum",
@@ -1157,21 +1193,89 @@
 						"overdue"
 					]
 				},
-				"content_hash": {
-					"hidden": true,
-					"kind": "text",
-					"optional": true
-				},
 				"currency": {
 					"kind": "currency"
 				},
-				"delivery": {
-					"kind": "ref",
-					"optional": true,
-					"to": "transactions"
+				"deliveries": {
+					"default": [],
+					"kind": "json",
+					"shape": {
+						"fields": {
+							"bill_number": {
+								"kind": "text"
+							},
+							"bill_on": {
+								"kind": "text",
+								"optional": true
+							},
+							"block_reasons": {
+								"kind": "enum",
+								"many": true,
+								"values": [
+									"over_limit",
+									"overdue"
+								]
+							},
+							"content_hash": {
+								"kind": "text"
+							},
+							"delivery": {
+								"kind": "text",
+								"optional": true
+							},
+							"fid": {
+								"kind": "text"
+							},
+							"order": {
+								"kind": "text",
+								"optional": true
+							},
+							"order_number": {
+								"kind": "text",
+								"optional": true
+							},
+							"released_at": {
+								"kind": "text",
+								"optional": true
+							},
+							"released_by": {
+								"kind": "text",
+								"optional": true
+							},
+							"status": {
+								"kind": "enum",
+								"values": [
+									"blocked",
+									"released",
+									"cleared",
+									"withdrawn",
+									"bypassed"
+								]
+							}
+						},
+						"kind": "object",
+						"many": true
+					}
 				},
-				"delivery_fid": {
-					"kind": "text"
+				"delivery_amounts": {
+					"default": [],
+					"kind": "json",
+					"shape": {
+						"fields": {
+							"amount": {
+								"kind": "text"
+							},
+							"fid": {
+								"kind": "text"
+							}
+						},
+						"kind": "object",
+						"many": true
+					}
+				},
+				"delivery_count": {
+					"default": 0,
+					"kind": "int"
 				},
 				"external_code": {
 					"hidden": true,
@@ -1179,11 +1283,6 @@
 				},
 				"observed_at": {
 					"kind": "instant"
-				},
-				"order": {
-					"kind": "ref",
-					"optional": true,
-					"to": "orders"
 				},
 				"party": {
 					"kind": "ref",
@@ -1238,6 +1337,11 @@
 						"withdrawn",
 						"bypassed"
 					]
+				},
+				"total_amount": {
+					"currency": "currency",
+					"kind": "money",
+					"optional": true
 				}
 			},
 			"locks": {
@@ -1252,12 +1356,12 @@
 					}
 				}
 			},
-			"record_label": "record.bill_number",
+			"record_label": "record.party.name + (record.bill_numbers != '' ? ' · ' + record.bill_numbers : '')",
 			"search": {
 				"text": [
-					"bill_number",
-					"delivery_fid",
-					"released_by"
+					"bill_numbers",
+					"released_by",
+					"party"
 				]
 			},
 			"unique": [
@@ -1272,9 +1376,9 @@
 				{
 					"fields": [
 						"source",
-						"delivery_fid"
+						"party"
 					],
-					"name": "one_open_per_delivery",
+					"name": "one_open_per_party",
 					"where": {
 						"source_status": {
 							"eq": "blocked"

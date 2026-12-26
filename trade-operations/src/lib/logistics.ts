@@ -45,17 +45,16 @@ export const logisticsDocument = [
 	'issued_on'
 ] as const;
 export const logisticsCreditRelease = [
-	'delivery_fid',
-	'bill_number',
-	'bill_on',
 	'party',
-	'order',
-	'delivery',
 	'source_status',
 	'approval_status',
 	'status',
+	'deliveries',
+	'delivery_count',
+	'bill_numbers',
 	'block_reasons',
 	'route',
+	'approved_fids',
 	'released_by',
 	'released_at',
 	'observed_at'

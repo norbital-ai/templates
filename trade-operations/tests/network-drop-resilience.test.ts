@@ -137,16 +137,31 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 				]);
 				yield* t.syncs.write('credit_releases.sync.kingdee', [
 					{
-						external_code: 'do:7001',
+						external_code: 'party:101',
 						source: instance,
-						delivery_fid: '7001',
-						bill_number: 'XOUT-RETRY-01',
 						party: customer.id,
 						currency: 'CNY',
 						source_status: 'blocked',
-						bill_amount: '150.00',
+						deliveries: [
+							{
+								fid: '7001',
+								bill_number: 'XOUT-RETRY-01',
+								bill_on: '2026-10-15',
+								order: null,
+								order_number: null,
+								delivery: null,
+								block_reasons: ['over_limit'],
+								content_hash: 'A'.repeat(64),
+								status: 'blocked',
+								released_by: null,
+								released_at: null
+							}
+						],
+						delivery_amounts: [{ fid: '7001', amount: '150.00' }],
+						delivery_count: 1,
+						bill_numbers: 'XOUT-RETRY-01',
+						total_amount: '150.00',
 						block_reasons: ['over_limit'],
-						content_hash: 'A'.repeat(64),
 						observed_at: '2026-10-15T04:00:00.000Z'
 					}
 				]);

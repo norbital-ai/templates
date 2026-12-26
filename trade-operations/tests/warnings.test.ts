@@ -29,21 +29,25 @@ const affected = (...who: readonly string[]) =>
 		const [name, count] = one.split(' ');
 		return `${name}: Orders affected: ${count}. Please review.`;
 	});
-/** What an alert says under one of its headings: how many orders, then each with what of it. */
+/** Data rows of one table section in an alert notice (`### Heading\n| ... |\n| --- |\n| row |`), empty array if none. */
 const under = (body: string, heading: string) => {
 	const lines = body.split('\n');
-	const at = lines.findIndex((line) => line.startsWith(`${heading}: `));
-	const rest = lines.slice(at + 1);
-	const end = rest.findIndex((line) => line === '' || /^[A-Z][^·|]*: \d+$/.test(line));
-	return at < 0
-		? null
-		: [(lines[at] ?? '').slice(heading.length + 2), ...(end < 0 ? rest : rest.slice(0, end))];
+	const at = lines.findIndex((line) => line === `### ${heading}`);
+	if (at < 0) return null;
+	// skip header row and separator row
+	const rest = lines.slice(at + 3);
+	const rows: string[] = [];
+	for (const line of rest) {
+		if (!line.startsWith('| ')) break;
+		rows.push(line);
+	}
+	return rows;
 };
 const SHORT = 'Can no longer be fulfilled';
 const AGAIN = 'Can be fulfilled again';
-const DUE = 'Due soon, and there are not enough goods';
-const NO_DO = 'Due soon, and no delivery order in Kingdee';
-const LATE = 'Not delivered by their date';
+const DUE = 'Due soon, short on stock';
+const NO_DO = 'Due soon, no delivery order';
+const LATE = 'Delivery overdue';
 /** The customer's one invoice, due on 9 October, as Kingdee's receivables read writes it. */
 const invoice = (t: T, remaining: string) =>
 	t.syncs.write('account_entries.sync.kingdee', [
@@ -84,8 +88,8 @@ test.live(
 			// Anna's 30 on the 12th leave 20, and Ben's 40 are 20 too many: Ben, the managers and logistics hear at once
 			const near = yield* sell(t, anna, '30', '2026-10-12');
 			const number = yield* numbers(t, [past, far, near]);
-			const title = (order: Id<'orders'>, owner: string) =>
-				`[SO | — | ${owner} | Northline Manufacturing | ${number(order)}]`;
+			const rowOf = (order: Id<'orders'>, owner: string, detail: string) =>
+				`| ${number(order)} | \`SO\` \`${owner}\` | Northline Manufacturing | ${detail} |`;
 			t.clock.advance('15s');
 			const said = yield* heard;
 			expect(said.who).toEqual(affected('ben 1', 'leo 1', 'mia 1'));
@@ -93,11 +97,9 @@ test.live(
 			const [toBen = '', toLeo = '', toMia = ''] = said.who;
 			for (const who of [toBen, toLeo, toMia])
 				expect(under(said.body(who), SHORT)).toEqual([
-					'1',
-					title(far, 'ben'),
-					'– 2026-10-20 · Resin A · −20 MT'
+					rowOf(far, 'ben', '2026-10-20 · Resin A · −20 MT')
 				]);
-			expect(under(said.body(toBen), AGAIN)).toEqual(['0']);
+			expect(under(said.body(toBen), AGAIN)).toEqual([]);
 
 			morning('2026-10-10');
 			const first = yield* heard;
@@ -110,29 +112,22 @@ test.live(
 			]);
 			const [all = ''] = affected('mia 4');
 			expect(under(first.body(all), DUE)).toEqual([
-				'1',
-				title(far, 'ben'),
-				'– 2026-10-20 · Resin A · −20 MT'
+				rowOf(far, 'ben', '2026-10-20 · Resin A · −20 MT')
 			]);
 			expect(under(first.body(all), NO_DO)).toEqual([
-				'1',
-				title(near, 'anna'),
-				'– 2026-10-12 · Resin A · 30 MT'
+				rowOf(near, 'anna', '2026-10-12 · Resin A · 30 MT')
 			]);
 			expect(under(first.body(all), LATE)).toEqual([
-				'1',
-				title(past, 'anna'),
-				'– 2026-10-05 · Resin A · 5 MT'
+				rowOf(past, 'anna', '2026-10-05 · Resin A · 5 MT')
 			]);
 			expect(under(first.body(all), 'Unpaid invoices')).toEqual([
-				'1',
-				'INV-1 · Northline Manufacturing · CNY 1,200.50 · 2026-10-09 (1d)'
+				'| INV-1 | — | Northline Manufacturing | CNY 1,200.50 · 2026-10-09 (1d) |'
 			]);
 			// only what is someone's own is in theirs
 			const [toAnna = ''] = affected('anna 2');
-			expect(under(first.body(toAnna), DUE)).toEqual(['0']);
+			expect(under(first.body(toAnna), DUE)).toEqual([]);
 			expect(first.body('pat: Stock getting old: 1')).toContain(
-				'LOT-1 · 50 MT · 2026-07-01 (101d)'
+				'| Resin A | LOT-1 | 50 MT | 2026-07-01 (101d) |'
 			);
 			// old stock is no order's: it stays in the app
 			expect(first.said.filter(({ email }) => !email).map(({ who }) => who)).toEqual(
@@ -187,7 +182,7 @@ test.live('an order due soon is off the list once a delivery order is made out f
 		t.clock.set('2026-10-12T00:00:30Z');
 		const made = yield* heard;
 		expect(made.who).toEqual(affected('anna 1', 'ben 1', 'leo 2', 'mia 2'));
-		expect(under(made.body(affected('mia 2')[0] ?? ''), NO_DO)).toEqual(['0']);
+		expect(under(made.body(affected('mia 2')[0] ?? ''), NO_DO)).toEqual([]);
 	})
 );
 
@@ -219,11 +214,9 @@ test.live(
 			const again = yield* heard;
 			expect(again.who).toEqual(affected('ben 1', 'leo 1', 'mia 1'));
 			expect(under(again.body(again.who[0] ?? ''), AGAIN)).toEqual([
-				'1',
-				`[SO | — | ben | Northline Manufacturing | ${(yield* numbers(t, [far]))(far)}]`,
-				'– 2026-10-16 · Resin A · 40 MT'
+				`| ${(yield* numbers(t, [far]))(far)} | \`SO\` \`ben\` | Northline Manufacturing | 2026-10-16 · Resin A · 40 MT |`
 			]);
-			expect(under(again.body(again.who[0] ?? ''), SHORT)).toEqual(['0']);
+			expect(under(again.body(again.who[0] ?? ''), SHORT)).toEqual([]);
 			yield* stock(t, '81');
 			t.clock.advance('15s');
 			expect((yield* heard).who).toEqual([]);
@@ -260,9 +253,9 @@ test.live('one change that affects several orders is one notice for each person'
 		expect(said.who).toEqual(affected('anna 1', 'ben 2', 'leo 3', 'mia 3'));
 		const number = yield* numbers(t, orders);
 		const all = said.body(affected('mia 3')[0] ?? '');
-		for (const order of orders) expect(all).toContain(`| ${number(order)}]`);
+		for (const order of orders) expect(all).toContain(`| ${number(order)} |`);
 		const own = said.body(affected('ben 2')[0] ?? '');
-		expect(own).not.toContain('| anna |');
+		expect(own).not.toContain('`anna`');
 	})
 );
 
@@ -499,9 +492,9 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('told at on
 				// where, how much against how much, and never a price
 				const body = said.body(missing[2] ?? '');
 				expect(under(body, GONE)).toEqual([
-					'1',
-					expect.stringMatching(/^\[SO \| — \| anna \| /),
-					expect.stringMatching(/^– Resin A · .*30 MT \(30 MT > 10 MT\)$/)
+					expect.stringMatching(
+						/^\| .+ \| `SO` `anna` \| Northline Manufacturing \| Resin A · .*30 MT \(30 MT > 10 MT\) \|$/
+					)
 				]);
 				expect(body).not.toMatch(/SGD|\b4\b/);
 
@@ -512,13 +505,13 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('told at on
 				t.clock.set('2026-10-11T00:00:30Z');
 				const lasting = yield* heard;
 				expect(lasting.who).toEqual(missing);
-				expect(under(lasting.body(missing[0] ?? ''), GONE)?.[0]).toBe('1');
+				expect(under(lasting.body(missing[0] ?? ''), GONE)).toHaveLength(1);
 
 				yield* stock(t, '50');
 				t.clock.advance('15s');
 				const back = yield* heard;
 				expect(back.who).toEqual(missing);
-				expect(under(back.body(missing[0] ?? ''), AGAIN)?.[0]).toBe('1');
+				expect(under(back.body(missing[0] ?? ''), AGAIN)).toHaveLength(1);
 				yield* stock(t, '10');
 				t.clock.advance('15s');
 				expect((yield* heard).who).toEqual(missing);
@@ -527,7 +520,7 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('told at on
 				t.clock.set('2026-10-12T00:00:30Z');
 				const passed = yield* heard;
 				expect(passed.who).toEqual(missing);
-				expect(under(passed.body(missing[0] ?? ''), LATE)?.[0]).toBe('1');
+				expect(under(passed.body(missing[0] ?? ''), LATE)).toHaveLength(1);
 				const after = yield* admin.query.order_lines({
 					name: 'row',
 					where: { order: { eq: order } }
@@ -685,8 +678,8 @@ test.live(
 			const onCreateApprove = yield* heard;
 			// so is Anna's own later one: 20 of today and Ben's 40 leave nothing of the 50 for it
 			expect(shortages(onCreateApprove.who)).toEqual(affected('anna 1', 'ben 1', 'leo 2', 'mia 2'));
-			expect(under(onCreateApprove.body(affected('ben 1')[0] ?? ''), SHORT)?.[2]).toBe(
-				'– 2026-10-17 · Resin A · −9.999 MT'
+			expect(under(onCreateApprove.body(affected('ben 1')[0] ?? ''), SHORT)?.[0]).toContain(
+				'2026-10-17 · Resin A · −9.999 MT'
 			);
 
 			// Anna now requests reserving 10 MT on her later (+14d) order -> pending approval
@@ -723,8 +716,8 @@ test.live(
 			t.clock.advance('15s');
 			const onReserveApprove = yield* heard;
 			expect(shortages(onReserveApprove.who)).toEqual(affected('anna 1', 'leo 1', 'mia 1'));
-			expect(under(onReserveApprove.body(affected('mia 1')[0] ?? ''), AGAIN)?.[2]).toBe(
-				'– 2026-10-24 · Resin A · 10 MT'
+			expect(under(onReserveApprove.body(affected('mia 1')[0] ?? ''), AGAIN)?.[0]).toContain(
+				'2026-10-24 · Resin A · 10 MT'
 			);
 		})
 );
@@ -819,9 +812,67 @@ test.live(
 			t.clock.advance('15s');
 			const notified = yield* heard;
 			expect(notified.who).toEqual(affected('ben 1', 'leo 1', 'mia 1'));
-			expect(under(notified.body(notified.who[0] ?? ''), SHORT)?.[2]).toBe(
-				'– 2026-10-15 · Resin A · −5 MT'
+			expect(under(notified.body(notified.who[0] ?? ''), SHORT)?.[0]).toContain(
+				'2026-10-15 · Resin A · −5 MT'
 			);
+		})
+);
+
+test.live(
+	'zero-cron midnight rollover immediately notifies when a missed PO causes a shortage or a missed SO frees stock and clears lapsed reservations',
+	() =>
+		Effect.gen(function* () {
+			// Part 1: missed PO due 2026-10-11 drops out of projection at 2026-10-12 00:00 Asia/Shanghai (16:00Z) — 8 hours before 08:00 cron
+			{
+				const { t, people } = yield* open('2026-10-11T02:00:00Z');
+				const { ben, pat } = people;
+				const heard = yield* listener(t, people);
+				yield* stock(t, '20');
+				yield* buy(t, pat, '40', '2026-10-11');
+				const so = yield* sell(t, ben, '50', '2026-10-15');
+				t.clock.advance('15s');
+				expect((yield* heard).who).toEqual([]);
+
+				// 00:00:30 local on 2026-10-12 (16:00:30Z on 2026-10-11): zero cron has fired, only the declarative time trigger
+				t.clock.set('2026-10-11T16:00:30Z');
+				const midnight = yield* heard;
+				expect(midnight.who).toEqual(affected('ben 1', 'leo 1', 'mia 1'));
+				expect(under(midnight.body(midnight.who[0] ?? ''), SHORT)).toEqual([
+					`| ${(yield* numbers(t, [so]))(so)} | \`SO\` \`ben\` | Northline Manufacturing | 2026-10-15 · Resin A · −30 MT |`
+				]);
+			}
+
+			// Part 2: missed reserved SO due 2026-10-11 drops out at midnight, clearing its reservation and notifying downstream SO that it can be fulfilled again
+			{
+				const { t, people } = yield* open('2026-10-11T02:00:00Z');
+				const { anna, ben } = people;
+				const heard = yield* listener(t, people);
+				const admin = yield* t.as(t.admin);
+				yield* stock(t, '50');
+				const slipping = yield* sell(t, anna, '30', '2026-10-11', '30');
+				const waiting = yield* sell(t, ben, '40', '2026-10-15');
+				t.clock.advance('15s');
+				expect((yield* heard).who).toEqual(affected('ben 1', 'leo 1', 'mia 1'));
+
+				t.clock.set('2026-10-11T16:00:30Z');
+				const midnight = yield* heard;
+				expect(midnight.who).toEqual(affected('ben 1', 'leo 1', 'mia 1'));
+				expect(under(midnight.body(midnight.who[0] ?? ''), AGAIN)).toEqual([
+					`| ${(yield* numbers(t, [waiting]))(waiting)} | \`SO\` \`ben\` | Northline Manufacturing | 2026-10-15 · Resin A · 40 MT |`
+				]);
+				const after = yield* admin.query.order_lines({
+					name: 'row',
+					where: { order: { eq: slipping } }
+				});
+				expect(after.rows.map(({ reserved }) => Number(reserved))).toEqual([0]);
+
+				// Part 3: an administrator manually triggering `warnings` runs the full morning digest immediately
+				yield* admin.run('warnings', {});
+				const manual = yield* heard;
+				expect(manual.who).toEqual(affected('anna 1', 'ben 1', 'leo 2', 'mia 2'));
+				expect(under(manual.body(manual.who[0] ?? ''), LATE)).toHaveLength(1);
+				expect(under(manual.body(manual.who[1] ?? ''), NO_DO)).toHaveLength(1);
+			}
 		})
 );
 
@@ -854,7 +905,7 @@ layer(office('2026-10-09T02:00:00Z'), { excludeTestServices: true })(
 					const said = yield* heard;
 					expect(said.who).toEqual(affected('admin 2'));
 					const body = said.body(affected('admin 2')[0] ?? '');
-					expect(body).toContain('SO-1 · NOT-HERE');
+					expect(body).toContain('| SO-1 | — | NOT-HERE |');
 					expect(body).toContain('Resin A');
 					// Kingdee holds nothing open any more
 					yield* holds();
@@ -892,13 +943,9 @@ layer(office('2026-10-09T02:00:00Z'), { excludeTestServices: true })(
 					t.clock.set('2026-10-11T00:00:30Z');
 					const first = yield* heard;
 					expect(first.who).toEqual(wrong);
-					expect(under(first.body(wrong[3] ?? ''), 'Purchases not received by their date')).toEqual(
-						[
-							'1',
-							`[PO | — | pat | Meridian Materials | ${number(late)}]`,
-							'– 2026-10-06 · Resin A · 60 MT'
-						]
-					);
+					expect(under(first.body(wrong[3] ?? ''), 'Purchase overdue')).toEqual([
+						`| ${number(late)} | \`PO\` \`pat\` | Meridian Materials | 2026-10-06 · Resin A · 60 MT |`
+					]);
 					const missing = under(first.body(wrong[0] ?? ''), 'Details missing')?.join('\n');
 					for (const order of [unplaced, draft]) expect(missing).toContain(number(order));
 					expect(missing).not.toContain(number(empty));

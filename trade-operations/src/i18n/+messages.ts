@@ -962,16 +962,19 @@ export default messages({
 	'reports.party.relation': 'Party relation',
 	'reports.party.related': 'Related party',
 	'reports.party.third_party': 'Third party',
+	'models.credit_release_orders.label': 'Credit release orders',
+	'models.credit_release_orders.singular': 'Credit release order',
+	'models.credit_release_orders.description':
+		'Links a customer credit release case to the sales orders whose deliveries are affected.',
+	'models.credit_release_orders.fields.release': 'Credit release',
+	'models.credit_release_orders.fields.order': 'Order',
+	'models.orders.fields.credit_release_links': 'Credit releases',
 	'models.credit_releases.label': 'Credit releases',
 	'models.credit_releases.singular': 'Credit release',
 	'models.credit_releases.fields.external_code': 'Code',
 	'models.credit_releases.fields.source': 'Ledger',
-	'models.credit_releases.fields.delivery_fid': 'Kingdee DO ID',
-	'models.credit_releases.fields.bill_number': 'Delivery order',
-	'models.credit_releases.fields.bill_on': 'Delivery date',
 	'models.credit_releases.fields.party': 'Customer',
-	'models.credit_releases.fields.order': 'Order',
-	'models.credit_releases.fields.delivery': 'Delivery record',
+	'models.credit_releases.fields.currency': 'Currency',
 	'models.credit_releases.fields.source_status': 'Kingdee status',
 	'models.credit_releases.fields.source_status.blocked': 'Blocked on credit',
 	'models.credit_releases.fields.source_status.released': 'Audited as approved',
@@ -988,27 +991,55 @@ export default messages({
 	'models.credit_releases.fields.status.cleared': 'No longer blocked',
 	'models.credit_releases.fields.status.withdrawn': 'Void',
 	'models.credit_releases.fields.status.bypassed': 'Audited without approval',
-	'models.credit_releases.fields.bill_amount': 'Delivery amount',
+	'models.credit_releases.fields.deliveries': 'Affected deliveries',
+	'models.credit_releases.fields.delivery_amounts': 'Delivery amounts',
+	'models.credit_releases.fields.delivery_count': 'DOs',
+	'models.credit_releases.fields.bill_numbers': 'Affected DOs',
+	'models.credit_releases.fields.total_amount': 'Total amount',
+	'models.credit_releases.fields.order_links': 'Linked orders',
+	'models.credit_releases.fields.block_reasons': 'Block reasons',
 	'models.credit_releases.fields.block_reasons.over_limit': 'Over limit',
 	'models.credit_releases.fields.block_reasons.overdue': 'Overdue',
 	'models.credit_releases.fields.route': 'Release type',
 	'models.credit_releases.fields.route.one_time': 'Let through once',
-	'models.credit_releases.fields.route.permanent': 'Raise the limit to fit',
+	'models.credit_releases.fields.route.permanent': 'Raise the limit',
 	'models.credit_releases.fields.raise_from': 'Limit when asked',
-	'models.credit_releases.fields.raise_to': 'Raise to at most',
+	'models.credit_releases.fields.raise_to': 'Raise limit up to',
+	'models.credit_releases.fields.approved_fids': 'Included deliveries',
+	'models.credit_releases.fields.approved_hashes': 'Approved delivery hashes',
 	'models.credit_releases.fields.reason': 'Justification',
 	'models.credit_releases.fields.released_by': 'Audited by',
-	'models.credit_releases.fields.released_at': 'Seen audited at',
+	'models.credit_releases.fields.released_at': 'Audited at',
 	'models.credit_releases.fields.observed_at': 'Observed at',
 	'models.credit_releases.fields.audit_asked_at': 'Audit asked for',
-	'component.credit_release_kis_audit':
-		'Approved. Kingdee is asked to audit {bill}; the credit limit stays as it is.',
+	'component.credit_release_decision': 'Decision',
+	'component.credit_release_impact': 'Impact of decision',
+	'component.credit_release_dos_affected': 'DOs affected ({count})',
+	'component.credit_release_col_bill': 'Delivery order',
+	'component.credit_release_col_order': 'Order',
+	'component.credit_release_col_date': 'Delivery date',
+	'component.credit_release_col_amount': 'Amount',
+	'component.credit_release_will_audit': 'Will audit',
+	'component.credit_release_exceeds_limit': 'Exceeds limit',
+	'component.credit_release_excluded': 'Stays blocked',
+	'component.credit_release_fit_all': 'Fit all ({amount})',
+	'component.credit_release_dos_to_audit': 'DOs to audit',
+	'component.credit_release_used_after': 'Used after release',
+	'component.credit_release_available_after': 'Available after release',
+	'component.credit_release_impact_once':
+		'Audits {count} affected DO(s) once. The credit limit stays {limit}.',
+	'component.credit_release_impact_permanent_all':
+		'Raises the credit limit from {from} to at most {to} and audits all {count} affected DO(s).',
+	'component.credit_release_impact_permanent_partial':
+		'Raises the credit limit to at most {to}: {fitting} of {total} DO(s) fit and will be audited; {remaining} stay(s) blocked for the next release.',
+	'component.credit_release_impact_permanent_none':
+		'The limit cap is below {limit} or too low to fit any selected DO. Raise the limit cap or choose Let through once.',
 	'component.credit_release_audit_again': 'Audit again',
-	'component.credit_release_audit_asked': 'Kingdee is asked again to audit this delivery order.',
+	'component.credit_release_audit_asked':
+		'Kingdee is asked again to audit the remaining delivery orders.',
 	'errors.credit_release_not_approved': 'Only an approved release can be sent to Kingdee again.',
-	'component.credit_release_request': 'Request credit release',
 	'component.credit_release_not_yours':
-		'Only the order’s owner, Finance or a manager can ask for this release.',
+		'Only an affected order’s owner, Finance or a manager can ask for this release.',
 	'component.credit_release_submit': 'Submit for approval',
 	'component.credit_release_submitting': 'Submitting…',
 	'component.credit_release_submitted': 'Credit release request submitted for approval.',
@@ -1020,9 +1051,7 @@ export default messages({
 		'Approved. Raise the customer’s credit limit in Kingdee to what they need, {limit} at most, then audit {bill}.',
 	'component.credit_release_bypass_notice':
 		'{bill} was released in Kingdee KIS by {user} without a matching approval.',
-	'errors.credit_route_required': 'Choose to let it through once or to raise the limit to fit.',
-	'errors.credit_release_open_request':
-		'Another release of this customer is waiting for approval. Ask again once it is decided.',
+	'errors.credit_route_required': 'Choose to let it through once or to raise the limit.',
 	'errors.credit_raise_overdue_only':
 		'Held for overdue invoices only: a higher limit would not release it.',
 	'errors.credit_limit_unknown':
@@ -1050,11 +1079,6 @@ export default messages({
 		'{bill}: the customer now needs a higher limit than was approved. Ask for approval again.',
 	'errors.credit_write.already_used':
 		'{bill}: this credit release approval was already used in Kingdee. Ask for approval again.',
-	'component.credit_release_needed': 'Owed after release',
-	'component.credit_release_together': 'Release together with',
-	'component.credit_release_once_hint': 'It is audited this once. The credit limit stays {limit}.',
-	'component.credit_release_raise_hint':
-		'The credit limit goes from {from} to {to} at most: just enough for what is released.',
 	'component.credit_release_outgrown':
 		'The customer now needs a higher limit than was asked for, so Kingdee will not be changed. Ask again.',
 	'errors.credit_release_not_blocked':
@@ -1079,7 +1103,6 @@ export default messages({
 	'dashboard.credit_bypassed': 'Bypassed',
 	'section.profiles': 'Profiles',
 	'section.credit': 'Credit',
-	'section.credit_release': 'Release',
 	'settings.profiles.description':
 		'Each member’s Kingdee employee, department and document maker, and the brands they handle.',
 	'component.kingdee_profile': 'Kingdee profile',
@@ -1237,8 +1260,6 @@ export default messages({
 		'An accounting source window is taking longer than the configured limit.',
 	'notifications.source_health.check_status': 'Check its status.',
 	'notifications.source_health.detail': '{message}',
-	'component.credit_release_awaiting': 'Waiting for approval',
-	'component.credit_release_waiting': 'Waiting for approval. Do not release {bill} yet.',
 	'models.credit_releases.fields.status.awaiting': 'Waiting for approval',
 	'component.kingdee_void_confirm': 'Void {number} in Kingdee? This cannot be undone here.',
 	'component.kingdee_close_confirm': 'Close {number} in Kingdee? This cannot be undone here.',
@@ -1276,10 +1297,6 @@ export default messages({
 		'Ask a manager to add the logistics person’s Kingdee document maker ID (制单) in Profiles.',
 	'errors.kingdee_owner_unbound':
 		'Ask a manager to add the order owner’s Kingdee employee and department IDs in Profiles.',
-	'component.credit_release_kis_permanent_sent':
-		'Approved. Kingdee raises the credit limit to what the customer needs, {limit} at most, and audits {bill}.',
-	'component.credit_release_kis_limit':
-		'Approved. Audit {bill} in Kingdee once the customer’s new limit is there.',
 	'approvals.manager_review': 'Commercial review',
 	'models.credit_releases.fields.ageing_note': 'AR ageing check note',
 	'section.selling_limits': 'Selling limits',
@@ -1467,7 +1484,8 @@ export default messages({
 	'automations.warnings.description':
 		'Alerts people about the orders affected. When something changes: orders that can no longer be fulfilled, or can again. Every morning: orders due soon without goods or a delivery order, signed orders whose deposit or payment has not come in as their terms ask, and what needs putting right.',
 	'notifications.checks.old_stock_title': 'Stock getting old: {count}',
-	'notifications.checks.old_stock_body': 'Counted from the first receipt.\n{items}',
+	'notifications.checks.old_stock_body':
+		'Counted from first receipt.\n\n| Product | Lot | Qty | Received |\n| --- | --- | ---: | --- |\n{items}',
 	'component.stock_aging': 'Inventory aging',
 	'models.stock_snapshots.fields.arrived_on': 'Arrived in warehouse',
 	'models.stock_snapshots.fields.shipped_on': 'Last shipped',
@@ -1604,6 +1622,8 @@ export default messages({
 	'cover.dialog.amount': 'Quantity (at most {most} {unit})',
 	'cover.dialog.cancel': 'Cancel',
 	'cover.dialog.asked': 'Asked whoever has it reserved',
+	'cover.dialog.give_loading': 'Loading eligible deliveries in this region…',
+	'cover.dialog.given': 'Reserved goods transferred',
 	'errors.reserve_above_open': 'No more can be reserved than the line still has to ship.',
 	'errors.reserve_sales_only': 'Only a sales order reserves goods.',
 	'errors.reserve_owner_only':
@@ -1620,6 +1640,16 @@ export default messages({
 		'Kingdee now holds {stock} {unit} of {product} in {region}, less than is reserved there. Have the reservation lowered before approving.',
 	'errors.reserve_available_gone':
 		'{stock} {unit} in stock in {region} with {due} {unit} due today leaves less than the {reserved} {unit} reserved for {product}. Have the reservation lowered before approving.',
+	'errors.give_unbalanced':
+		'A reservation transfer must give the exact same quantity of the same product within the same warehouse region.',
+	'errors.give_region_mismatch':
+		'Reserved goods can only be given to a delivery in the same warehouse region.',
+	'errors.give_held':
+		'Cannot transfer reserved goods while either order or line is waiting for approval.',
+	'errors.give_same_line': 'Choose a different delivery to transfer reserved goods to.',
+	'errors.give_positive': 'Transfer quantity must be greater than zero.',
+	'errors.give_exceeds_reserved':
+		'Cannot give more than what is currently reserved for this delivery.',
 	'stock.availability.stock': 'Stock',
 	'stock.availability.reserved': 'Reserved',
 	'stock.availability.due': 'Due today',
@@ -1650,9 +1680,16 @@ export default messages({
 	'cover.impact.was_left': '{answer} · {left} {unit} left',
 	'automations.ask_for_goods.description':
 		'Asks whoever has goods reserved in a region to let another order have some of them.',
+	'automations.give_targets.description':
+		'Lists active sales deliveries in the same warehouse region eligible to receive a reservation transfer.',
+	'automations.give_reserved.description':
+		"Atomically transfers part or all of a salesperson's reserved goods to another delivery of the same product and warehouse region.",
 	'notifications.stock.ask_title': '{sender} asks for {quantity} of your {product}',
 	'notifications.stock.ask_body':
-		'You have it reserved in {region}; they need it for {for_order}. To hand some over, press Release on your delivery so they can reserve it, or Give where you may open their order.',
+		'You have it reserved in {region}; they need it for {for_order}. To hand some over, press Give on your delivery to transfer it directly to their order, or Release so they can reserve it.',
+	'notifications.stock.given_title': '{sender} gave you {quantity} of {product}',
+	'notifications.stock.given_body':
+		'Reserved in {region} and transferred directly to your delivery {to_order}.',
 	'stock.availability.read_at': 'Stock · read {time}',
 	'stock.forecast.horizon': 'Days ahead',
 	'stock.forecast.horizon_days': '{days} days',
@@ -1840,65 +1877,90 @@ export default messages({
 		'No delivery is held for credit, and no release has been asked for',
 	'notifications.orders.created_one': 'Created {order}',
 	'notifications.orders.created_many': 'Orders created: {count}',
-	'notifications.orders.created_body': 'What it delivers:\n{items}',
+	'notifications.orders.created_one_body': '{badges}\n\n| Date | Item |\n| --- | --- |\n{items}',
+	'notifications.orders.created_body':
+		'New orders created.\n\n| Order | Tags | Customer | Items |\n| --- | --- | --- | --- |\n{items}',
 	'models.order_changes.fields.action.created': 'Created',
 	'notifications.orders.edited_one': 'Edited {order}',
 	'notifications.orders.edited_many': 'Orders edited: {count}',
-	'notifications.orders.edited_body': 'What changed:\n{items}',
+	'notifications.orders.edited_one_body': '{badges}\n\n| Item | Change |\n| --- | --- |\n{items}',
+	'notifications.orders.edited_body':
+		'Orders updated.\n\n| Order | Tags | Customer | Changes |\n| --- | --- | --- | --- |\n{items}',
 	'models.order_changes.fields.action.edited': 'Edited',
 	'notifications.orders.sent_one': 'Sent to Kingdee {order}',
 	'notifications.orders.sent_many': 'Orders sent to Kingdee: {count}',
-	'notifications.orders.sent_body': 'It is in Kingdee now, or on its way there.\n{items}',
+	'notifications.orders.sent_one_body':
+		'{badges}\n\nSynced to Kingdee.\n\n| Date | Item |\n| --- | --- |\n{items}',
+	'notifications.orders.sent_body':
+		'Synced to Kingdee.\n\n| Order | Tags | Customer | Items |\n| --- | --- | --- | --- |\n{items}',
 	'models.order_changes.fields.action.sent': 'Sent to Kingdee',
 	'notifications.orders.ended_one': 'Voided or closed {order}',
 	'notifications.orders.ended_many': 'Orders voided or closed: {count}',
+	'notifications.orders.ended_one_body':
+		'{badges}\n\nClosed; reserved stock released.\n\n| Date | Item |\n| --- | --- |\n{items}',
 	'notifications.orders.ended_body':
-		'It takes no more changes, and the goods it had reserved are let go.\n{items}',
+		'Closed; reserved stock released.\n\n| Order | Tags | Customer | Items |\n| --- | --- | --- | --- |\n{items}',
 	'models.order_changes.fields.action.ended': 'Voided or closed',
 	'notifications.orders.archived_one': 'Archived {order}',
 	'notifications.orders.archived_many': 'Orders archived: {count}',
+	'notifications.orders.archived_one_body':
+		'{badges}\n\nArchived; reserved stock released.\n\n| Date | Item |\n| --- | --- |\n{items}',
 	'notifications.orders.archived_body':
-		'It no longer counts, and the goods it had reserved are let go.\n{items}',
+		'Archived; reserved stock released.\n\n| Order | Tags | Customer | Items |\n| --- | --- | --- | --- |\n{items}',
 	'models.order_changes.fields.action.archived': 'Archived',
 	'notifications.orders.restored_one': 'Restored {order}',
 	'notifications.orders.restored_many': 'Orders restored: {count}',
+	'notifications.orders.restored_one_body':
+		'{badges}\n\nRestored; re-reserve stock if needed.\n\n| Date | Item |\n| --- | --- |\n{items}',
 	'notifications.orders.restored_body':
-		'It counts again. What it had reserved must be reserved anew.\n{items}',
+		'Restored; re-reserve stock if needed.\n\n| Order | Tags | Customer | Items |\n| --- | --- | --- | --- |\n{items}',
 	'models.order_changes.fields.action.restored': 'Restored',
 	'notifications.orders.deleted_one': 'Deleted {order}',
 	'notifications.orders.deleted_many': 'Orders deleted: {count}',
-	'notifications.orders.deleted_body': 'It was a draft and is gone.\n{items}',
+	'notifications.orders.deleted_one_body': '{badges}\n\nDraft deleted.',
+	'notifications.orders.deleted_body':
+		'Drafts deleted.\n\n| Order | Tags | Customer | Details |\n| --- | --- | --- | --- |\n{items}',
 	'models.order_changes.fields.action.deleted': 'Deleted',
 	'notifications.orders.over_shipped_one': 'More shipped than ordered {order}',
 	'notifications.orders.over_shipped_many': 'Orders with more shipped than ordered: {count}',
+	'notifications.orders.over_shipped_one_body':
+		'{badges}\n\nKingdee shipped more than ordered.\n\n| Item | Detail |\n| --- | --- |\n{items}',
 	'notifications.orders.over_shipped_body':
-		'Kingdee holds more shipped than the order says.\n{items}',
+		'Kingdee shipped more than ordered.\n\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{items}',
 	'models.order_changes.fields.action.over_shipped': 'More shipped than ordered',
 	'notifications.orders.credit_blocked_one': 'Delivery held by credit {order}',
 	'notifications.orders.credit_blocked_many': 'Deliveries held by credit: {count}',
+	'notifications.orders.credit_blocked_one_body':
+		'{badges}\n\nHeld by Kingdee credit control.\n\n| Delivery | Detail |\n| --- | --- |\n{items}',
 	'notifications.orders.credit_blocked_body':
-		'Kingdee holds the delivery until its credit is released or the customer pays.\n{items}',
+		'Held by Kingdee credit control.\n\n| Order | Tags | Customer | Deliveries |\n| --- | --- | --- | --- |\n{items}',
 	'models.order_changes.fields.action.credit_blocked': 'Held by credit',
 	'notifications.orders.credit_bypassed_one': 'Credit released without approval {order}',
 	'notifications.orders.credit_bypassed_many': 'Credit released without approval: {count}',
+	'notifications.orders.credit_bypassed_one_body':
+		'{badges}\n\nReleased in Kingdee without matching approval.\n\n| Delivery | Detail |\n| --- | --- |\n{items}',
 	'notifications.orders.credit_bypassed_body':
-		'The delivery was released in Kingdee with no approval here to match.\n{items}',
+		'Released in Kingdee without matching approval.\n\n| Order | Tags | Customer | Deliveries |\n| --- | --- | --- | --- |\n{items}',
 	'models.order_changes.fields.action.credit_bypassed': 'Released without approval',
 	'notifications.orders.credit_approved_one': 'Credit release approved {order}',
 	'notifications.orders.credit_approved_many': 'Credit releases approved: {count}',
+	'notifications.orders.credit_approved_one_body':
+		'{badges}\n\nApproved for release in Kingdee.\n\n| Delivery | Detail |\n| --- | --- |\n{items}',
 	'notifications.orders.credit_approved_body':
-		'Open it to see how to release the delivery in Kingdee.\n{items}',
+		'Approved for release in Kingdee.\n\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{items}',
 	'models.order_changes.fields.action.credit_approved': 'Credit release approved',
 	'notifications.orders.credit_superseded_one': 'Credit approval no longer holds {order}',
 	'notifications.orders.credit_superseded_many': 'Credit approvals that no longer hold: {count}',
+	'notifications.orders.credit_superseded_one_body':
+		'{badges}\n\nChanged in Kingdee after approval; request again.\n\n| Delivery | Detail |\n| --- | --- |\n{items}',
 	'notifications.orders.credit_superseded_body':
-		'The delivery or the customer’s credit changed in Kingdee after the approval. Ask again before releasing it.\n{items}',
+		'Changed in Kingdee after approval; request again.\n\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{items}',
 	'models.order_changes.fields.action.credit_superseded': 'Credit approval no longer holds',
 	'notifications.alerts.title': 'Orders affected: {count}. Please review.',
 	'notifications.alerts.changed_body':
-		'Stock, a purchase or another order changed.\n\nCan no longer be fulfilled: {short}\nCan be fulfilled again: {again}\nReserved goods missing: {reserved_short}',
+		'Stock, a purchase or another order changed.\n\n### Can no longer be fulfilled\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{short}\n\n### Can be fulfilled again\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{again}\n\n### Reserved goods missing\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{reserved_short}',
 	'notifications.alerts.morning_body':
-		'Due soon, and there are not enough goods: {short}\nCan be fulfilled again: {again}\nDue soon, and no delivery order in Kingdee: {undelivered}\nNot delivered by their date: {late}\nPurchases not received by their date: {late_purchase}\nReserved goods missing: {reserved_short}\nDetails missing: {details}\nDeposit or payment not received as the contract says: {unprepaid}\nUnpaid invoices: {unpaid}',
+		'### Due soon, short on stock\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{short}\n\n### Can be fulfilled again\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{again}\n\n### Due soon, no delivery order\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{undelivered}\n\n### Delivery overdue\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{late}\n\n### Purchase overdue\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{late_purchase}\n\n### Reserved goods missing\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{reserved_short}\n\n### Details missing\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{details}\n\n### Deposit or payment overdue\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{unprepaid}\n\n### Unpaid invoices\n| Invoice | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{unpaid}',
 	'models.commercial_settings.fields.delivery_order_days': 'Deliveries without a delivery order',
 	'models.commercial_settings.fields.prepayment_days': 'Deposits not received',
 	'models.order_changes.label': 'Order changes to tell',

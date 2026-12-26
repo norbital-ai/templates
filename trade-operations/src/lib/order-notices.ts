@@ -133,22 +133,55 @@ type Named = Pick<
 	Row<'orders'>,
 	'number' | 'direction' | 'party_name' | 'owner' | 'owner_name' | 'logistics_handler'
 >;
-/** How a notice names an order: what it is, who handles its logistics, whose it is, for whom, and its number. */
+/** Structured naming of an order for legible titles, inline HTML badges, and alert/notice tables. */
+export type OrderLabel = {
+	/** Legible subject/title text, e.g. `SO-Leo-Anna · Acme · TR-2026-0001`. */
+	readonly title: string;
+	/** Inline badge markup rendered as pills in HTML emails & the bell, e.g. `` `SO` `Leo` `Anna` ``. */
+	readonly badges: string;
+	readonly number: string;
+	readonly party: string;
+};
+const cleanTag = (value: string) => value.replaceAll('`', '').replaceAll('|', '/').trim();
+/** How a notice names an order: legible hyphenated tags, customer, and number. */
 export const orderTitle = (
 	{ number, direction, party_name, owner_name }: Omit<Named, 'owner' | 'logistics_handler'>,
 	logistics: readonly string[]
-) =>
-	`[${[
+) => {
+	const tags = [
 		direction === 'sales' ? 'SO' : 'PO',
-		logistics.join(', '),
-		owner_name?.trim(),
-		party_name?.trim(),
-		number
+		...logistics.map(cleanTag).filter(Boolean),
+		cleanTag(owner_name ?? '')
 	]
-		.map((part) => part || '—')
-		.join(' | ')}]`;
-/** Each order's name in a notice. */
-export const orderTitles = Effect.fnUntraced(function* (
+		.filter(Boolean)
+		.join('-');
+	return [tags, cleanTag(party_name ?? ''), cleanTag(number)].filter(Boolean).join(' · ');
+};
+/** Inline pill badges for HTML email and in-app notification rendering. */
+export const orderBadges = (
+	{ direction, owner_name }: Pick<Named, 'direction' | 'owner_name'>,
+	logistics: readonly string[]
+) =>
+	[
+		direction === 'sales' ? 'SO' : 'PO',
+		...logistics.map(cleanTag).filter(Boolean),
+		cleanTag(owner_name ?? '')
+	]
+		.filter(Boolean)
+		.map((tag) => `\`${tag}\``)
+		.join(' ');
+/** Full structured label for one order. */
+export const orderLabel = (
+	order: Omit<Named, 'owner' | 'logistics_handler'>,
+	logistics: readonly string[]
+): OrderLabel => ({
+	title: orderTitle(order, logistics),
+	badges: orderBadges(order, logistics),
+	number: cleanTag(order.number),
+	party: cleanTag(order.party_name ?? '')
+});
+/** Each order's structured label in a notice. */
+export const orderLabels = Effect.fnUntraced(function* (
 	ctx: Pick<AutomationCtx, 'query'>,
 	orders: readonly (Named & { readonly id: Id<'orders'> })[],
 	users: readonly Pick<Row<'sys_user'>, 'id' | 'name'>[]
@@ -158,16 +191,42 @@ export const orderTitles = Effect.fnUntraced(function* (
 	return new Map(
 		orders.map((order) => [
 			order.id,
-			orderTitle(
+			orderLabel(
 				{ ...order, owner_name: names.get(order.owner) ?? order.owner_name },
 				(handlers.get(order.id) ?? []).flatMap((id) => names.get(id) ?? [])
 			)
 		])
 	);
 });
+/** Each order's plain title in a notice. */
+export const orderTitles = Effect.fnUntraced(function* (
+	ctx: Pick<AutomationCtx, 'query'>,
+	orders: readonly (Named & { readonly id: Id<'orders'> })[],
+	users: readonly Pick<Row<'sys_user'>, 'id' | 'name'>[]
+) {
+	const labels = yield* orderLabels(ctx, orders, users);
+	return new Map([...labels].map(([id, label]) => [id, label.title]));
+});
 
-/** How much of a list is written out; the rest is a count. */
+/** How much of a list or table is written out; the rest is a count. */
 const LIST_LINES = 15;
+const tableCell = (value: string) =>
+	value.replaceAll('\r', ' ').replaceAll('\n', ' ').replaceAll('|', '／').trim() || '—';
+/** Formats structured rows into pipe-table body lines (headers live in the localized message template). */
+export const tableRows = (rows: readonly (readonly string[])[], limit = LIST_LINES): string => {
+	if (rows.length === 0) return '';
+	const cols = rows[0]?.length ?? 2;
+	const shown = rows.slice(0, limit);
+	const lines = shown.map((row) => `| ${row.map(tableCell).join(' | ')} |`);
+	if (rows.length > limit) {
+		const more = [
+			`… +${rows.length - limit}`,
+			...Array.from({ length: Math.max(0, cols - 1) }, () => '')
+		];
+		lines.push(`| ${more.join(' | ')} |`);
+	}
+	return lines.join('\n');
+};
 export const listed = (
 	found: readonly { readonly line: string; readonly under?: readonly string[] }[]
 ) => {
@@ -181,6 +240,40 @@ export const listed = (
 	}
 	if (written < found.length) items.push(`… +${found.length - written}`);
 	return items.join('\n');
+};
+
+/** Parses a fallback `named` string (for deleted orders or unlinked deliveries) back into table parts. */
+const labelFromNamed = (named: string): OrderLabel => {
+	const parts = named.split(' · ').map((p) => p.trim());
+	if (parts.length >= 3) {
+		const tags = (parts[0] ?? '').split('-').map(cleanTag).filter(Boolean);
+		return {
+			title: named,
+			badges: tags.map((tag) => `\`${tag}\``).join(' '),
+			party: parts[1] ?? '—',
+			number: parts.slice(2).join(' · ') || named
+		};
+	}
+	return { title: named, badges: '', number: named, party: '—' };
+};
+
+/** Splits a single change or delivery fact into a 2-column table row (`[label, value]`). */
+const factPair = (fact: string): readonly [string, string] => {
+	const dot = fact.indexOf(' · ');
+	if (dot > 0) return [fact.slice(0, dot).trim(), fact.slice(dot + 3).trim()];
+	const arrow = fact.indexOf(' → ');
+	if (arrow > 0) {
+		const before = fact.slice(0, arrow).trim();
+		const after = fact.slice(arrow + 3).trim();
+		const space = before.lastIndexOf(' ');
+		// e.g. `Resin A 20 MT → 25 MT` -> [`Resin A`, `20 MT → 25 MT`]
+		const unitSplit = /^(.+?)\s+(\d[\d.,]*\s*\S+)$/.exec(before);
+		if (unitSplit?.[1] && unitSplit[2]) return [unitSplit[1], `${unitSplit[2]} → ${after}`];
+		if (space > 0 && /^\d/.test(before.slice(space + 1)))
+			return [before.slice(0, space), `${before.slice(space + 1)} → ${after}`];
+		return ['—', `${before} → ${after}`];
+	}
+	return ['—', fact];
 };
 
 /** What was noted and waits to be told. */
@@ -200,7 +293,7 @@ type Change = Pick<
 /** An order as it stands when its changes are told. */
 type Standing = {
 	readonly id: Id<'orders'>;
-	readonly title: string;
+	readonly label: OrderLabel;
 	readonly owner: Member;
 	/** What it still says to deliver, a line each. */
 	readonly deliveries: readonly string[];
@@ -235,8 +328,8 @@ export function orderNews(
 		);
 		if (!first) return [];
 		const order = first.order ? orders.get(first.order) : undefined;
-		const title = order?.title ?? first.named;
-		if (!title) return [];
+		const label = order?.label ?? (first.named ? labelFromNamed(first.named) : null);
+		if (!label) return [];
 		const facts = [...new Set(group.flatMap((change) => change.facts))];
 		return [
 			{
@@ -246,7 +339,7 @@ export function orderNews(
 					...(first.by ? [first.by] : []),
 					...(tookPart.get(subjectOf(first) ?? '') ?? [])
 				]),
-				title,
+				label,
 				link: first.release
 					? { model: 'credit_releases' as const, id: first.release }
 					: order
@@ -272,17 +365,30 @@ export function orderNews(
 		return [...heard].map(([user, own]) => {
 			const [only] = own;
 			const one = own.length === 1 && only ? only : null;
+			const badges = one
+				? [one.label.badges, one.label.party ? `**${one.label.party}**` : '']
+						.filter(Boolean)
+						.join(' ')
+				: '';
+			const items = one
+				? tableRows(one.under.map(factPair))
+				: tableRows(
+						own.map(({ label, under }) => [
+							label.number,
+							label.badges,
+							label.party,
+							under.join('; ') || '—'
+						])
+					);
 			return {
 				action,
 				user,
 				title: one
-					? msg(`notifications.orders.${action}_one`, { order: one.title })
+					? msg(`notifications.orders.${action}_one`, { order: one.label.title })
 					: msg(`notifications.orders.${action}_many`, { count: own.length }),
-				description: msg(`notifications.orders.${action}_body`, {
-					items: one
-						? listed((one.under.length > 0 ? one.under : [one.title]).map((line) => ({ line })))
-						: listed(own.map(({ title, under }) => ({ line: title, under })))
-				}),
+				description: one
+					? msg(`notifications.orders.${action}_one_body`, { badges, items })
+					: msg(`notifications.orders.${action}_body`, { items }),
 				link: one?.link ?? { path: '/app/operations/trade/orders' }
 			};
 		});

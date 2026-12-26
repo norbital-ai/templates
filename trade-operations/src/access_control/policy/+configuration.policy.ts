@@ -22,6 +22,7 @@ export default policy({
 		credit_controls: { read: true },
 		stock_balance_history: { read: true },
 		credit_snapshots: { read: true },
+		credit_release_orders: { read: true },
 		credit_releases: { read: { history: true } },
 		commercial_settings: {
 			read: { history: true },

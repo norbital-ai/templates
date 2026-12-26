@@ -1,8 +1,9 @@
-// Lets one delivery order through that Kingdee holds for credit: its customer's limit is raised where that was agreed,
-// and the DO is audited, in one transaction. The audit is as Kingdee's own program does it, read off 39,000 audited DOs:
-// the DO is marked, the stock of each lot goes down, what its order line has shipped goes up, the order closes once
-// nothing of it is left to ship, Kingdee's running credit totals count it as audited, and the audit is logged. Asked
-// again for a DO already audited, it changes nothing.
+// Lets delivery orders through that Kingdee holds for credit: its customer's limit is raised where that was agreed
+// (up to the approved cap, fitting as many ordered DOs as the cap allows), and each fitting DO is audited in one
+// transaction. The audit mirrors Kingdee's own program (read off 39,000 audited DOs): the DO is marked, the stock of
+// each lot goes down, what its order line has shipped goes up, the order closes once nothing of it is left to ship,
+// Kingdee's running credit totals count it as audited, and the audit is logged with a per-DO release tag so retries
+// change nothing more and an out-of-band un-audit before readback cannot apply one approval twice.
 import { Effect, Schema } from 'effect';
 import { msg } from '@norbital-ai/fuselage';
 import { FacilityFailure, type Unavailable } from '@norbital-ai/fuselage/errors';
@@ -51,9 +52,9 @@ const outcomes = [
 	'limit_lowered',
 	'more_needed'
 ] as const;
-type Refusal = Exclude<(typeof outcomes)[number], 'audited' | 'already_audited'>;
+export type CreditWriteRefusal = Exclude<(typeof outcomes)[number], 'audited' | 'already_audited'>;
 /** Why Kingdee was left as it is, for the logs and whoever reads them; `errors.credit_write.*` says it to a person. */
-const refusals: Readonly<Record<Refusal, string>> = {
+const refusals: Readonly<Record<CreditWriteRefusal, string>> = {
 	already_used:
 		'This credit release approval was already used to audit the delivery order in Kingdee. Ask for approval again.',
 	denied: 'The Kingdee login may not write credit limits or audit delivery orders.',
@@ -108,9 +109,10 @@ const typedLimit = {
 } as const satisfies Record<KingdeeCreditPolicy, string>;
 
 /**
- * The limit is worked out here and now, while the customer is locked: what the customer owes, and every approved DO of
- * theirs still to be audited as it was approved. It is raised to that, never lowered, and only as far as an approver
- * agreed. `raiseAgreed` in `lib/credit-release.ts` is the same rule. All that can refuse comes before the first write.
+ * The limit is worked out here and now, while the customer is locked: what the customer owes, plus this DO and any
+ * other still-waiting approved DOs in order that fit within the approved ceiling `raise_to`. The limit is raised just
+ * enough for the fitting DOs (never lowered, never past `raise_to`, and never if lowered below `raise_from`).
+ * All checks that can refuse come before the first write.
  */
 const releaseSql = (policy: KingdeeCreditPolicy) => `/* kingdee-credit-write */
 SET XACT_ABORT ON;
@@ -118,11 +120,11 @@ SET LOCK_TIMEOUT 5000;
 ${requireWriteAccount}
 IF ${missingGrant(policy)} ${say('denied')}
 DECLARE @id int=CONVERT(int,@fid),@customer int=CONVERT(int,@party),@user int=CONVERT(int,@auditor),@locked int,@number nvarchar(255),@status int,@checker int,@void int,@sign int,@on datetime,@contents varchar(64),@at_save bit,@opens datetime,
- @typed varchar(100),@limit decimal(28,4),@owed decimal(28,2),@needed decimal(28,2),@raise decimal(28,2),@tag nvarchar(80)=N'[release:'+@release_id+N']';
--- one release of a customer at a time: the next one sees the limit and the audits this one leaves
+ @typed varchar(100),@limit decimal(28,4),@owed decimal(28,2),@self_total decimal(28,2),@agreed_from decimal(28,4),@agreed_to decimal(28,2),@raise decimal(28,2),@tag nvarchar(80)=N'[release:'+@release_id+N']';
+-- one release of a customer at a time: the next DO sees the limit and the audits this one leaves
 SELECT @locked=FItemID FROM dbo.t_Organization WITH (UPDLOCK,HOLDLOCK) WHERE FItemID=@customer;
 SELECT @number=b.FBillNo,@status=ISNULL(b.FStatus,0),@checker=ISNULL(b.FCheckerID,0),@void=b.FCancellation,@sign=b.FROB,@on=b.FDate,@at_save=ISNULL(b.FUpStockWhenSave,0),
- @contents=${deliveryContents}
+ @contents=${deliveryContents},@self_total=${deliveryTotal}
 FROM dbo.ICStockBill b WITH (UPDLOCK,HOLDLOCK) WHERE b.FInterID=@id AND b.FTranType=21;
 IF @number IS NULL ${say('gone')}
 IF @void<>0 ${say('void')}
@@ -145,11 +147,12 @@ IF @at_save=0 BEGIN
    AND NOT EXISTS(SELECT 1 FROM dbo.ICStockBillEntry e WHERE e.FInterID=@id AND e.FSourceTranType=k.FTranType AND e.FSourceInterId=k.FInterID)) l
   WHERE i.held-n.quantity<l.kept) ${say('kept_for_others')}
 END;
-DECLARE @waiting TABLE (fid int PRIMARY KEY,contents varchar(64) NOT NULL,raise_from decimal(28,4) NULL,raise_to decimal(28,2) NULL);
-INSERT INTO @waiting SELECT n.value('@id','int'),n.value('@contents','varchar(64)'),n.value('@from','decimal(28,4)'),n.value('@to','decimal(28,2)')
+DECLARE @waiting TABLE (seq int NOT NULL,fid int PRIMARY KEY,contents varchar(64) NOT NULL,raise_from decimal(28,4) NULL,raise_to decimal(28,2) NULL);
+INSERT INTO @waiting SELECT n.value('@seq','int'),n.value('@id','int'),n.value('@contents','varchar(64)'),n.value('@from','decimal(28,4)'),n.value('@to','decimal(28,2)')
 FROM @approved.nodes('/dos/do') AS w(n);
 -- a DO let through once leaves the limit alone, and a customer without credit control has none to raise
-IF EXISTS(SELECT 1 FROM @waiting WHERE fid=@id AND raise_to IS NOT NULL) ${typedLimit[policy]}
+SELECT @agreed_from=raise_from,@agreed_to=raise_to FROM @waiting WHERE fid=@id AND raise_to IS NOT NULL;
+IF @agreed_to IS NOT NULL ${typedLimit[policy]}
 IF @typed IS NOT NULL BEGIN
  IF @typed LIKE '%[^0-9.]%' OR @typed LIKE '%.%.%' OR @typed NOT LIKE '%[0-9]%' ${say('no_limit')}
  SET @limit=CONVERT(decimal(28,4),@typed);
@@ -159,11 +162,21 @@ IF @typed IS NOT NULL BEGIN
  CROSS APPLY (VALUES ${creditAmounts.map((name) => `('${name}',x.${name})`).join(',')}) a(name,amount)
  JOIN (SELECT n.value('@name','varchar(40)') AS name,n.value('@sign','int') AS sign FROM @formula.nodes('/formula/item') AS i(n)) f ON f.name=a.name;
  DELETE w FROM @waiting w WHERE NOT EXISTS(SELECT 1 FROM dbo.ICStockBill b WHERE b.FInterID=w.fid AND ${deliveryWaits} AND b.FSupplyID=@customer AND ${deliveryContents}=w.contents);
- SELECT @needed=ISNULL(@owed,0)+ISNULL(SUM(d.total),0) FROM @waiting w JOIN dbo.ICStockBill b ON b.FInterID=w.fid CROSS APPLY (SELECT ${deliveryTotal} AS total) d;
- IF @needed>@limit BEGIN
-  IF NOT EXISTS(SELECT 1 FROM @waiting WHERE raise_from<=@limit) ${say('limit_lowered')}
-  IF NOT EXISTS(SELECT 1 FROM @waiting WHERE raise_from<=@limit AND raise_to>=@needed) ${say('more_needed')}
-  SET @raise=@needed;
+ DECLARE @after_self decimal(28,2)=ISNULL(@owed,0)+ISNULL(@self_total,0);
+ IF @after_self>@limit BEGIN
+  IF @agreed_from>@limit ${say('limit_lowered')}
+  IF @after_self>@agreed_to ${say('more_needed')}
+ END;
+ IF @agreed_from<=@limit AND @agreed_to>@limit AND @after_self<=@agreed_to BEGIN
+  DECLARE @run decimal(28,2)=@after_self,@next_seq int=0,@next_amt decimal(28,2);
+  WHILE 1=1 BEGIN
+   SELECT TOP (1) @next_seq=w.seq,@next_amt=d.total FROM @waiting w
+   JOIN dbo.ICStockBill b ON b.FInterID=w.fid CROSS APPLY (SELECT ${deliveryTotal} AS total) d
+   WHERE w.fid<>@id AND w.seq>@next_seq ORDER BY w.seq;
+   IF @@ROWCOUNT=0 BREAK;
+   IF @run+ISNULL(@next_amt,0)<=@agreed_to SET @run=@run+ISNULL(@next_amt,0);
+  END;
+  IF @run>@limit SET @raise=@run;
  END;
 END;
 -- nothing is refused from here on
@@ -240,7 +253,7 @@ const Connection = Schema.Struct({
 	baseCurrency: Schema.String,
 	creditPolicy: Schema.optionalKey(Schema.NullOr(Schema.String))
 });
-const releaseId = (value: string) => {
+const releaseTag = (value: string) => {
 	if (!/^[A-Za-z0-9_-]{1,64}$/.test(value))
 		throw new SourceRowInvalid({
 			column: 'id',
@@ -288,7 +301,7 @@ export const creditWriter = Effect.fnUntraced(function* (
 				.join('')}</formula>`;
 		})
 	);
-	/** Lets `delivery` through; `approved` is every DO of its customer that is approved and not audited yet, it included. */
+	/** Lets `delivery` through; `approved` is every approved DO of this customer release in deterministic slot order. */
 	return Effect.fnUntraced(function* (
 		delivery: ApprovedDelivery & {
 			readonly id: string;
@@ -309,11 +322,11 @@ export const creditWriter = Effect.fnUntraced(function* (
 					party: sourceInteger(delivery.customer, 'FSupplyID'),
 					seen: delivery.contents,
 					auditor: sourceInteger(auditor, 'approverId'),
-					release_id: releaseId(delivery.id),
+					release_id: releaseTag(`${delivery.id}_${delivery.fid}`),
 					approved: `<dos>${approved
 						.map(
-							({ fid, contents, raise }) =>
-								`<do id="${sourceInteger(fid, 'FInterID')}" contents="${contents}"${raise ? ` from="${raise.raise_from}" to="${raise.raise_to}"` : ''}/>`
+							({ fid, contents, raise }, index) =>
+								`<do seq="${index + 1}" id="${sourceInteger(fid, 'FInterID')}" contents="${contents}"${raise ? ` from="${raise.raise_from}" to="${raise.raise_to}"` : ''}/>`
 						)
 						.join('')}</dos>`
 				}),
@@ -336,6 +349,7 @@ export const creditWriter = Effect.fnUntraced(function* (
 			? ({ _tag: 'audited' } as const)
 			: ({
 					_tag: 'refused',
+					outcome,
 					failed: {
 						kind: 'invalid',
 						message: `${delivery.bill}: ${refusals[outcome]}`,

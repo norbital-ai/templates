@@ -87,7 +87,7 @@
 	import OrderLineBook, { isCurrency, type LineBook } from './order-line-book.svelte';
 	import OrderGroupsEditor, { type LineFigure } from './order-groups-editor.svelte';
 	import OrderImpact from './order-impact.svelte';
-	import OrderProblems from './order-problems.svelte';
+	import OrderProblems, { type OrderRelease } from './order-problems.svelte';
 	import { openOf, type OrderNow } from '../../../lib/order-impact.js';
 	import { orderImpact } from '../../../lib/order-impact.svelte.js';
 	import type { SellingNow } from '../../../lib/selling-limit.svelte.js';
@@ -263,10 +263,10 @@
 		id !== null && ctx.catalog?.credit_releases
 			? ctx.query.credit_releases({
 					name: 'released',
-					where: { order: { eq: id } },
+					where: { order_links: { some: { order: { eq: id } } } },
 					order_by: { observed_at: 'desc' },
 					limit: 50,
-					omit: ['party', 'order']
+					omit: ['party']
 				})
 			: null
 	);
@@ -526,16 +526,27 @@
 		return { ...totals, progress, posted };
 	});
 	const orderReleases = $derived.by(() => {
-		const rows = (orderReleasesRead?.current?.rows ?? []).filter(
-			(row) => row.source_status === 'blocked' || row.source_status === 'bypassed'
-		);
 		const seen = new Set<string>();
-		return rows.filter((row) => {
-			const key = row.delivery_fid || row.bill_number;
-			if (seen.has(key)) return false;
-			seen.add(key);
-			return true;
-		});
+		const found: (OrderRelease & { readonly delivery: string | null })[] = [];
+		for (const row of orderReleasesRead?.current?.rows ?? []) {
+			for (const d of row.deliveries) {
+				if (d.order !== id) continue;
+				if (d.status !== 'blocked' && d.status !== 'bypassed') continue;
+				const key = d.fid || d.bill_number;
+				if (seen.has(key)) continue;
+				seen.add(key);
+				found.push({
+					id: row.id,
+					fid: d.fid,
+					bill_number: d.bill_number,
+					delivery: d.delivery ?? null,
+					source_status: d.status,
+					approval_status: row.approval_status,
+					...(row.$approval ? { $approval: row.$approval } : {})
+				});
+			}
+		}
+		return found;
 	});
 	let partyPick = $state<{ key: Id<'orders'> | null; id: Id<'parties'> | null } | null>(null);
 	const initialPartyId = $derived<Id<'parties'> | null>(
@@ -1269,9 +1280,17 @@
 		{@const isSalesOrder = view.mode !== 'create' && view.record.direction === 'sales'}
 		<!-- what credit says of a delivery is its release's: one Kingdee would audit as it stands has none -->
 		{#snippet deliveryStatus({ row }: { field: string; row: (typeof deliveries)[number] })}
-			{@const release = orderReleasesRead?.current?.rows.find(
-				({ delivery }) => delivery === row.id
-			)}
+			{@const matched = (orderReleasesRead?.current?.rows ?? [])
+				.flatMap((rel) =>
+					rel.deliveries
+						.filter((d) => d.delivery === row.id)
+						.map((d) => ({
+							source_status: d.status,
+							approval_status: rel.approval_status,
+							$approval: rel.$approval
+						}))
+				)
+				.at(0)}
 			<Inline align="center" gap="xs">
 				<Badge
 					variant={row.status === 'void'
@@ -1282,8 +1301,8 @@
 				>
 					{ctx.t(`models.transactions.fields.status.${row.status}`)}
 				</Badge>
-				{#if release && release.source_status !== 'cleared' && release.source_status !== 'withdrawn'}
-					{@const stands = releaseStatus(release)}
+				{#if matched && matched.source_status !== 'cleared' && matched.source_status !== 'withdrawn'}
+					{@const stands = releaseStatus(matched)}
 					<Badge
 						inline
 						variant={stands === 'blocked' || stands === 'bypassed'

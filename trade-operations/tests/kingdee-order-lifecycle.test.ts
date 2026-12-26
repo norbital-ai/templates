@@ -875,6 +875,87 @@ layer(
 			expect((yield* s.read()).orders.rows[0]?.kingdee).toMatchObject({ closed: true });
 		})
 	);
+
+	it.effect(
+		'Kingdee SOT sync lands immediately without manager approval, keeps pending approval in flight, and rebases it on SOT',
+		() =>
+			Effect.gen(function* () {
+				const s = yield* syncedSale();
+				const seller = s.t.member(['sales']);
+				const owner = fixtureId('sys_user', seller.id);
+				yield* bindKingdeeOwner(s.t, owner, '703');
+				yield* s.as.update.orders([
+					{ target: yield* s.t.target('orders', s.sale.order), set: { owner } }
+				]);
+				yield* s.t.deliver();
+				yield* s.pull;
+				const beforeOrder = (yield* s.read()).orders.rows[0];
+				const beforeLine = (yield* s.read()).order_lines.rows[0];
+				if (!beforeOrder || !beforeLine) throw new Error('Expected synced order and line');
+				// Sales submits a local edit -> held under Pending manager approval
+				const pending = held(
+					yield* (yield* s.t.as(seller)).update.orders([
+						{
+							target: yield* s.t.target('orders', s.sale.order),
+							set: {
+								contract_remarks: 'Unapproved local note',
+								lines: {
+									update: [
+										{
+											target: yield* s.t.target('order_lines', beforeLine.id),
+											set: { quantity: '99' }
+										}
+									]
+								}
+							}
+						}
+					])
+				);
+				expect((yield* s.read()).orders.rows[0]?.$approval).toBeDefined();
+				// Meanwhile Kingdee (SOT) amends the SO quantity to 14 and increments version
+				s.fixture.tables.SEOrder = (s.fixture.tables.SEOrder ?? []).map((row) =>
+					row.fid === s.fid && !row.archive ? { ...row, version: '001' } : row
+				);
+				s.fixture.tables.SEOrderEntry = (s.fixture.tables.SEOrderEntry ?? []).map((entry) =>
+					entry.fid === s.fid
+						? {
+								...entry,
+								quantity: '14.0000000000',
+								net_amount: '140.00',
+								tax_amount: '18.20',
+								gross_amount: '158.20'
+							}
+						: entry
+				);
+				// Pulling Kingdee sync succeeds immediately while keeping the local approval in flight
+				yield* s.pull;
+				const after = yield* s.read();
+				// Approval stays open; unmodified SOT fields (`kingdee.version`) landed directly; proposed local edits remain live
+				expect(after.orders.rows[0]?.$approval).toBeDefined();
+				expect(after.orders.rows[0]?.contract_remarks).toBe('Unapproved local note');
+				expect(after.orders.rows[0]?.kingdee?.version).toBe('001');
+				expect(Number(after.order_lines.rows[0]?.quantity)).toBe(99);
+				// Approved base (`as_of: 'approved'`) moved up to Kingdee's new SOT (quantity 14, open_qty 14, version 001)
+				const approvedLine = (yield* (yield* s.t.as(s.t.admin)).query.order_lines({
+					name: 'row',
+					where: { id: { eq: beforeLine.id } },
+					as_of: 'approved'
+				})).rows[0];
+				expect(Number(approvedLine?.quantity)).toBe(14);
+				expect(Number(approvedLine?.open_qty)).toBe(14);
+				// Rejecting the pending approval restores Kingdee's raised SOT base (14, version 001), never stale 10
+				const manager = yield* s.t.as(s.t.member(['manager'], { teams: ['commercial_managers'] }));
+				yield* manager.approvals.decide(pending, {
+					decision: 'reject',
+					reason: 'Keep Kingdee SOT'
+				});
+				const afterReject = yield* s.read();
+				expect(afterReject.orders.rows[0]?.$approval).toBeUndefined();
+				expect(afterReject.orders.rows[0]?.contract_remarks).toBe(beforeOrder.contract_remarks);
+				expect(afterReject.orders.rows[0]?.kingdee?.version).toBe('001');
+				expect(Number(afterReject.order_lines.rows[0]?.quantity)).toBe(14);
+			})
+	);
 });
 
 it.live(

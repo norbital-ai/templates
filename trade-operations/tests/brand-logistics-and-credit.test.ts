@@ -318,16 +318,30 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (test
 				const releaseId = committed(
 					yield* admin.create.credit_releases([
 						{
-							external_code: 'do:99001',
+							external_code: 'party:101:credit-test',
 							source: instance,
-							delivery_fid: '99001',
-							bill_number: 'XOUT-CREDIT-1',
-							bill_on: PlainDate.make('2026-10-15'),
 							party: party.id,
-							order,
 							currency: 'CNY',
 							source_status: 'blocked',
-							bill_amount: '50000.00',
+							deliveries: [
+								{
+									fid: '99001',
+									bill_number: 'XOUT-CREDIT-1',
+									bill_on: '2026-10-15',
+									order,
+									order_number: null,
+									delivery: null,
+									block_reasons: ['over_limit', 'overdue'],
+									content_hash: 'A'.repeat(64),
+									status: 'blocked',
+									released_by: null,
+									released_at: null
+								}
+							],
+							delivery_amounts: [{ fid: '99001', amount: '50000.00' }],
+							delivery_count: 1,
+							bill_numbers: 'XOUT-CREDIT-1',
+							total_amount: '50000.00',
 							block_reasons: ['over_limit', 'overdue'],
 							observed_at: Instant.make('2026-10-15T04:00:00.000Z')
 						}

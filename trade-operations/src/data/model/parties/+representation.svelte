@@ -109,22 +109,21 @@
 			]}
 			toolbar={{ new: false }}
 		/>{/if}{/snippet}
-{#snippet approvalCell({ row }: { row: Row })}<ReleaseApproval {ctx} {row} />{/snippet}
+{#snippet statusCell({ row }: { row: Row })}<ReleaseApproval {ctx} {row} />{/snippet}
 {#snippet releases()}{#if id}<Table
 			{ctx}
 			of="credit_releases"
 			where={{ party: { eq: id } }}
 			columns={[
-				'bill_number',
-				'order',
-				'source_status',
+				'bill_numbers',
+				'delivery_count',
 				{
-					field: 'approval_status',
-					label: ctx.t('models.credit_releases.fields.approval_status'),
-					cell: approvalCell
+					field: 'status',
+					label: ctx.t('models.credit_releases.fields.status'),
+					cell: statusCell
 				},
 				'block_reasons',
-				...(commercial ? (['bill_amount'] as const) : []),
+				...(commercial ? (['total_amount'] as const) : []),
 				'route',
 				'observed_at'
 			]}

@@ -596,11 +596,6 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			const matched = liveByUuid.get(anchor.uuid.toLowerCase());
 			const order = owned.find((row) => row.id === anchor.order);
 			if (!order) continue;
-			// nobody writes an order its approvers hold: it is read again once they decide
-			if (order.held) {
-				waiting.push(anchor.uuid);
-				continue;
-			}
 			if (!matched || matched.length === 0) {
 				if (order.kingdee?.status === 'draft') {
 					const voided = { ...order.kingdee, status: 'void' as const };
@@ -952,14 +947,14 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 	const waiting: string[] = [];
 	const rows = [];
 	const ownedById = new Map(ownedOrders.map((order) => [order.id, order]));
-	const heldOrders = new Set([
-		...ownedOrders.filter((order) => order.held).map((order) => order.id),
+	const pendingBatchOrders = new Set(
 		// a batch whose lines are due in Kingdee on another date than it has here until its own date is sent
-		...edited.flatMap(({ order, write, entries }) =>
+		edited.flatMap(({ order, write, entries }) =>
 			write === 'pending' && entries.size > 0 ? [order] : []
 		)
-	]);
-	for (const { anchor } of anchorBatch) if (heldOrders.has(anchor.order)) waiting.push(anchor.uuid);
+	);
+	for (const { anchor } of anchorBatch)
+		if (pendingBatchOrders.has(anchor.order)) waiting.push(anchor.uuid);
 	const groupsOf = new Map<
 		Id<'orders'>,
 		Pick<Row<'order_groups'>, 'id' | 'estimated_delivery_date' | 'source_key'>[]
@@ -980,7 +975,9 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 		readSourceOrderFamilies(
 			bills[direction],
 			anchorBatch.flatMap((entry) =>
-				entry.direction === direction && !heldOrders.has(entry.anchor.order) ? [entry.anchor] : []
+				entry.direction === direction && !pendingBatchOrders.has(entry.anchor.order)
+					? [entry.anchor]
+					: []
 			),
 			ctx
 		).pipe(
@@ -1264,8 +1261,6 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 	>[] = [];
 	const groupByOrderDate = new Map<string, Id<'order_groups'>>();
 	const lineStatus = new Map<string, string | undefined>();
-	// the orders their approvers hold, whole or by a line: nobody writes them until it is decided
-	const heldOrders = new Set(ownedOrders.filter((order) => order.held).map((order) => order.id));
 	if (batchIds.length > 0) {
 		yield* ctx.query.order_groups(
 			{
@@ -1289,7 +1284,6 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 				for (const line of batch) {
 					batchLines.push(line);
 					lineStatus.set(line.id, line.$sync?.kingdee?.status);
-					if (line.$approval) heldOrders.add(line.order);
 				}
 			}
 		);
@@ -1299,13 +1293,10 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 	const state = (line: { readonly id: string }) => lineStatus.get(line.id);
 	const ownedById = new Map(ownedOrders.map((order) => [order.id, order]));
 	// Kingdee's families first: their entries name the items to read
-	for (const { anchor } of anchorBatch) if (heldOrders.has(anchor.order)) waiting.push(anchor.uuid);
 	const sources = (yield* Effect.forEach(directions, (direction) =>
 		readSourceOrderFamilies(
 			bills[direction],
-			anchorBatch.flatMap((entry) =>
-				entry.direction === direction && !heldOrders.has(entry.anchor.order) ? [entry.anchor] : []
-			),
+			anchorBatch.flatMap((entry) => (entry.direction === direction ? [entry.anchor] : [])),
 			ctx
 		).pipe(
 			Effect.map(({ orders, broken }) => {

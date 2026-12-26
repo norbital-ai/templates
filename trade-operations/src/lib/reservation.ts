@@ -1,8 +1,9 @@
 import { BigDecimal, Duration, Effect } from 'effect';
 import type { AutomationCtx, Id, PlainDate, WriteCtx } from '@norbital-ai/fuselage';
+import { unitRatio } from './commercial.js';
 import { project, type OpenLine } from './projection.js';
 import { openLinesRead, stockParts, stockReads, type ProductParts } from './stock-availability.js';
-import { DEFAULT_STOCK_FRESH_MINUTES, formatQty } from './quantities.js';
+import { DEFAULT_STOCK_FRESH_MINUTES, formatQty, regionKeyOf, toBaseQty } from './quantities.js';
 import { displayUnit, qtyToDisplay } from './unit-display.js';
 
 type ReserveCtx = Pick<WriteCtx<'order_lines'>, 'query' | 'today' | 'now' | 'refuse'>;
@@ -16,43 +17,196 @@ export type Reserving = {
 	readonly order: Id<'orders'>;
 	readonly warehouse: Id<'warehouses'> | null;
 	readonly date: PlainDate | null;
+	/** Its delivery date before the write (`null` on create). */
+	readonly beforeDate: PlainDate | null;
 	readonly unit: string;
 	/** What it still has to ship, and what is reserved for it, in its own unit. */
 	readonly open: string;
 	readonly reserved: string;
+	/** What was reserved on the line before this write (`'0'` on create). */
+	readonly beforeReserved: string;
 	/** The write reserves more for it than was stored. */
 	readonly raised: boolean;
 };
 
+/** One line in a candidate reservation transfer (`Give`), resolved to its warehouse region. */
+export type TransferRow = {
+	readonly row: number;
+	readonly product: Id<'products'>;
+	readonly regionKey: string | null;
+	readonly unit: string;
+	readonly before: string;
+	readonly after: string;
+};
+export type TransferRefusalKey =
+	| 'errors.reserve_no_warehouse'
+	| 'errors.unit_mismatch'
+	| 'errors.give_region_mismatch'
+	| 'errors.give_unbalanced';
+export type TransferBalance =
+	| { readonly kind: 'none' }
+	| { readonly kind: 'balanced' }
+	| { readonly kind: 'invalid'; readonly key: TransferRefusalKey; readonly row: number };
+
 const ZERO = BigDecimal.fromBigInt(0n);
+
+/**
+ * Evaluates whether a batch of `order_lines` reservation changes is a strict zero-sum transfer (`Give`).
+ *
+ * A batch with no drops or no raises is not a transfer (`none`). Any batch that both lowers (`delta < 0`) and raises
+ * (`delta > 0`) `reserved` MUST balance to exact zero per `(product, regionKey)` in a common finest unit — never
+ * spilling across regions, across products, or silently drawing additional quantity from `Available`.
+ */
+export function evaluateTransferBalance(rows: readonly TransferRow[]): TransferBalance {
+	const changed = rows.flatMap((entry) => {
+		const delta = BigDecimal.subtract(
+			BigDecimal.fromStringUnsafe(entry.after),
+			BigDecimal.fromStringUnsafe(entry.before)
+		);
+		return BigDecimal.isZero(delta) ? [] : [{ ...entry, delta }];
+	});
+	const drops = changed.filter(({ delta }) => BigDecimal.isNegative(delta));
+	const raises = changed.filter(({ delta }) => BigDecimal.isPositive(delta));
+	if (drops.length === 0 || raises.length === 0) return { kind: 'none' };
+
+	const unplaced = changed.find(({ regionKey }) => regionKey === null);
+	if (unplaced) return { kind: 'invalid', key: 'errors.reserve_no_warehouse', row: unplaced.row };
+
+	for (const group of Map.groupBy(changed, ({ product }) => product).values()) {
+		const first = group[0];
+		if (!first) continue;
+		// Choose the finest unit present so every conversion multiplies by >= 1 with zero precision loss.
+		let baseUnit = first.unit;
+		let finestRatio = BigDecimal.fromBigInt(1n);
+		for (const item of group) {
+			const ratio = unitRatio(item.unit, first.unit);
+			if (ratio === null) return { kind: 'invalid', key: 'errors.unit_mismatch', row: item.row };
+			if (BigDecimal.isLessThan(ratio, finestRatio)) {
+				finestRatio = ratio;
+				baseUnit = item.unit;
+			}
+		}
+
+		const converted: ((typeof group)[number] & { readonly baseDelta: BigDecimal.BigDecimal })[] =
+			[];
+		for (const item of group) {
+			const baseDelta = toBaseQty(item.delta, item.unit, baseUnit);
+			if (baseDelta === null)
+				return { kind: 'invalid', key: 'errors.unit_mismatch', row: item.row };
+			converted.push({ ...item, baseDelta });
+		}
+
+		const byRegion = Map.groupBy(converted, ({ regionKey }) => regionKey);
+		const regionHasDrop = new Set<string | null>();
+		for (const item of converted)
+			if (BigDecimal.isNegative(item.baseDelta)) regionHasDrop.add(item.regionKey);
+
+		for (const [regionKey, entries] of byRegion) {
+			const sum = BigDecimal.sumAll(entries.map(({ baseDelta }) => baseDelta));
+			if (BigDecimal.isZero(sum)) continue;
+			const targetRow =
+				entries.find(({ baseDelta }) => BigDecimal.isPositive(baseDelta))?.row ??
+				entries[0]?.row ??
+				0;
+			// A product with drops in one region and raises in another is a cross-region mismatch.
+			const crossRegion =
+				byRegion.size > 1 &&
+				regionHasDrop.size > 0 &&
+				(!regionHasDrop.has(regionKey) ||
+					[...byRegion.keys()].some((other) => other !== regionKey && !regionHasDrop.has(other)));
+			return {
+				kind: 'invalid',
+				key: crossRegion ? 'errors.give_region_mismatch' : 'errors.give_unbalanced',
+				row: targetRow
+			};
+		}
+	}
+
+	return { kind: 'balanced' };
+}
+
 /** The stock, approved open lines and Kingdee-only orders of some products. */
 const stockOf = (ctx: Pick<ReserveCtx, 'query'>, products: readonly Id<'products'>[]) =>
 	Effect.all(stockReads(ctx, products), { concurrency: 'unbounded' });
 
 /**
- * What a write may not do to stock: reserve goods that are not Available in the region its order ships from.
+ * What a write may not do to stock:
  *
- * Available is Kingdee's stock there, less what is reserved there, less what is due today there and not
- * reserved. Each region is judged as the whole write leaves it, against what is approved: a write that leaves no more
- * reserved in a region than it found (a Give, a Release, an edit of something else) needs nothing Available. Purchases
- * never count.
+ * - **Reserve (raises only):** reserve goods that are not Available in the region its order ships from, or when Kingdee
+ *   stock is stale (`stock_fresh_minutes`). Available is Kingdee's stock there, less what is reserved there, less what
+ *   is due today there and not reserved. Purchases never count.
+ * - **Give (mixed drops and raises):** must balance to exact zero per `(product, regionKey)` with active, dated
+ *   (`>= today`) lines on both sides (`evaluateTransferBalance`). Any unbalanced or cross-region transfer is strictly
+ *   refused — never falling back to drawing from `Available`. A strictly balanced Give leaves total reserved in the
+ *   region unchanged, so it requires neither Available stock nor fresh stock.
  */
 export const checkReserve = Effect.fnUntraced(function* (
 	ctx: ReserveCtx,
 	rows: readonly Reserving[]
 ) {
-	const holding = rows.filter((row) =>
-		BigDecimal.isPositive(BigDecimal.fromStringUnsafe(row.reserved))
+	const drops = rows.filter((row) =>
+		BigDecimal.isLessThan(
+			BigDecimal.fromStringUnsafe(row.reserved),
+			BigDecimal.fromStringUnsafe(row.beforeReserved)
+		)
 	);
-	if (holding.length === 0) return;
-	const late = holding.find(({ raised, date }) => raised && (date === null || date < ctx.today));
-	if (late) return yield* ctx.refuse('errors.reserve_late', { row: late.row, field: 'reserved' });
-	const unplaced = holding.find(({ raised, warehouse }) => raised && warehouse === null);
-	if (unplaced)
+	const raises = rows.filter((row) => row.raised);
+	const lateRaise = raises.find(({ date }) => date === null || date < ctx.today);
+	if (lateRaise)
+		return yield* ctx.refuse('errors.reserve_late', { row: lateRaise.row, field: 'reserved' });
+	const unplacedRaise = raises.find(({ warehouse }) => warehouse === null);
+	if (unplacedRaise)
 		return yield* ctx.refuse('errors.reserve_no_warehouse', {
-			row: unplaced.row,
+			row: unplacedRaise.row,
 			field: 'reserved'
 		});
+
+	// Mixed drop + raise = strict reservation transfer (`Give`): verify live source dates, warehouse regions, and exact zero-sum balance.
+	let balancedRows: ReadonlySet<number> | null = null;
+	if (drops.length > 0 && raises.length > 0) {
+		const lateDrop = drops.find(({ beforeDate }) => beforeDate === null || beforeDate < ctx.today);
+		if (lateDrop)
+			return yield* ctx.refuse('errors.reserve_late', { row: lateDrop.row, field: 'reserved' });
+		const unplacedDrop = drops.find(({ warehouse }) => warehouse === null);
+		if (unplacedDrop)
+			return yield* ctx.refuse('errors.reserve_no_warehouse', {
+				row: unplacedDrop.row,
+				field: 'reserved'
+			});
+
+		const warehouseIds = [...new Set(rows.flatMap(({ warehouse }) => warehouse ?? []))];
+		const warehouses =
+			warehouseIds.length > 0
+				? yield* ctx.query.warehouses({
+						name: 'row',
+						where: { id: { in: warehouseIds } },
+						limit: warehouseIds.length
+					})
+				: { rows: [] };
+		const regionMap = new Map(warehouses.rows.map((w) => [w.id, regionKeyOf(w)]));
+		const balance = evaluateTransferBalance(
+			rows.map((row) => ({
+				row: row.row,
+				product: row.product,
+				regionKey: row.warehouse ? (regionMap.get(row.warehouse) ?? null) : null,
+				unit: row.unit,
+				before: row.beforeReserved,
+				after: row.reserved
+			}))
+		);
+		if (balance.kind === 'invalid')
+			return yield* ctx.refuse(balance.key, { row: balance.row, field: 'reserved' });
+		if (balance.kind === 'balanced')
+			balancedRows = new Set([...drops, ...raises].map(({ row }) => row));
+	}
+
+	// Rows not part of a strictly balanced transfer still require stock & Available checks when claiming goods.
+	const holding = rows.filter(
+		(row) =>
+			!(balancedRows?.has(row.row) ?? false) &&
+			BigDecimal.isPositive(BigDecimal.fromStringUnsafe(row.reserved))
+	);
+	if (holding.length === 0) return;
 
 	const answer = yield* stockOf(ctx, [...new Set(holding.map((row) => row.product))]);
 	const { products, regionOf, regionLabel } = stockParts(answer);

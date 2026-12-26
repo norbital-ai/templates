@@ -1,6 +1,7 @@
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { expect, it as test, layer } from '@effect/vitest';
-import { Effect, Result } from 'effect';
+import { Effect, Result, Schema } from 'effect';
+import { feeds } from '../src/integration/kingdee/connection-status.js';
 import { Trade, confirm, shared, workspace, type T } from './kit.js';
 import {
 	LAST_WEEK,
@@ -140,25 +141,284 @@ layer(shared({ links: null }), { excludeTestServices: true })('reserving goods',
 				// its own salesperson gives 50 of it: only 40 are Available, and none is needed, as the region holds no more
 				expect((yield* reserve(t, holder, [held, '10'], [wanting, '50'])).kind).toBe('committed');
 				expect([yield* reservedOf(t, held), yield* reservedOf(t, wanting)]).toEqual([10, 50]);
-				// what it gives beyond what it lets go is a reservation like any other, out of what is Available
+				// strict zero-sum cap: unbalanced Give is ALWAYS refused, never falling back to Available (even with 40 MT Available)
 				yield* stock(t, '60', 'GIVE');
 				expect(yield* Effect.flip(reserve(t, holder, [held, '9'], [wanting, '52']))).toMatchObject(
-					refused('errors.reserve_unavailable')
+					refused('errors.give_unbalanced')
 				);
 				yield* stock(t, '100', 'GIVE');
+				expect(yield* Effect.flip(reserve(t, holder, [held, '9'], [wanting, '52']))).toMatchObject(
+					refused('errors.give_unbalanced')
+				);
+				expect(yield* Effect.flip(reserve(t, holder, [held, '5'], [wanting, '52']))).toMatchObject(
+					refused('errors.give_unbalanced')
+				);
 
 				// to a delivery whose date has passed it is refused
 				const late = yield* place(other, '20', LAST_WEEK, { warehouse: here });
 				expect(yield* Effect.flip(reserve(t, holder, [held, '0'], [late, '10']))).toMatchObject(
 					refused('errors.reserve_late')
 				);
-				// and to another region it is a reservation there, out of what is Available there
+				// and to another region it is ALWAYS refused, even when that region has Available stock
 				const elsewhere = yield* place(other, '20', NEXT_WEEK, { warehouse: yield* east(t) });
 				expect(
 					yield* Effect.flip(reserve(t, holder, [held, '0'], [elsewhere, '10']))
-				).toMatchObject(refused('errors.reserve_unavailable'));
+				).toMatchObject(refused('errors.give_region_mismatch'));
 				yield* stock(t, '15', 'EAST');
-				expect((yield* reserve(t, holder, [held, '0'], [elsewhere, '10'])).kind).toBe('committed');
+				expect(
+					yield* Effect.flip(reserve(t, holder, [held, '0'], [elsewhere, '10']))
+				).toMatchObject(refused('errors.give_region_mismatch'));
+			})
+	);
+
+	test.effect(
+		'direct cross-salesperson Give via give_targets + give_reserved is atomic, strict, needs no approval, and works with zero Available or stale stock',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* Trade;
+				const manager = yield* seller(t, 'xfer-mgr');
+				const personA = t.member(['sales'], { teams: ['sales'], email: 'sales-a@test.example' });
+				const personB = t.member(['sales'], { teams: ['sales'], email: 'sales-b@test.example' });
+				const salesA = yield* t.as(personA);
+				const salesB = yield* t.as(personB);
+				const admin = yield* t.as(t.admin);
+				const here = yield* region(t, 'XFER');
+				const eastWh = yield* east(t);
+				yield* stock(t, '60', 'XFER');
+				yield* stock(t, '100', 'EAST');
+
+				const placeAsSales = (
+					as: typeof salesA,
+					person: typeof personA,
+					quantity: string,
+					due: PlainDate,
+					over: { warehouse?: Id<'warehouses'>; reserved?: string } = {}
+				) =>
+					Effect.gen(function* () {
+						const res = yield* as.create.orders([
+							{
+								...orderOf(quantity, due, { warehouse: here, ...over }),
+								owner: fixtureId('sys_user', person.id)
+							}
+						]);
+						if (res.kind !== 'pending_approval') throw new Error(JSON.stringify(res));
+						yield* manager.approvals.decide(res.request_id, { decision: 'approve' });
+						const rec = res.records.find(({ model }) => model === 'orders');
+						if (!rec) throw new Error('Expected created order');
+						return fixtureId('orders', rec.id);
+					});
+
+				// Salesperson A holds 60/60 in XFER (Available = 0) and has a second own order a2
+				const a1 = yield* placeAsSales(salesA, personA, '60', NEXT_WEEK, { reserved: '60' });
+				const a2 = yield* placeAsSales(salesA, personA, '30', NEXT_WEEK);
+				// Salesperson B has an eligible order b1 in XFER, plus cross-region, late, and held orders
+				const b1 = yield* placeAsSales(salesB, personB, '40', TOMORROW);
+				const bEast = yield* placeAsSales(salesB, personB, '20', NEXT_WEEK, { warehouse: eastWh });
+				const bLate = yield* placeAsSales(salesB, personB, '20', LAST_WEEK);
+				const bHeld = yield* placeAsSales(salesB, personB, '20', NEXT_WEEK);
+				const holdReq = yield* salesB.update.orders([
+					{ target: yield* t.target('orders', bHeld), set: { contract_remarks: 'Pending edit' } }
+				]);
+				if (holdReq.kind !== 'pending_approval') throw new Error(JSON.stringify(holdReq));
+
+				const a1Line = yield* lineOf(t, a1);
+				const a2Line = yield* lineOf(t, a2);
+				const b1Line = yield* lineOf(t, b1);
+				const bEastLine = yield* lineOf(t, bEast);
+				const bLateLine = yield* lineOf(t, bLate);
+				const bHeldLine = yield* lineOf(t, bHeld);
+
+				const GiveTargets = Schema.Struct({
+					targets: Schema.Array(
+						Schema.Struct({
+							line: Schema.String,
+							order_number: Schema.String,
+							batch_label: Schema.String,
+							date: Schema.String,
+							owner_name: Schema.String,
+							own: Schema.Boolean,
+							unit: Schema.String,
+							open_qty: Schema.String,
+							reserved: Schema.String,
+							rest: Schema.String,
+							ordered_on: Schema.String,
+							created_at: Schema.String
+						})
+					)
+				});
+				const GiveResult = Schema.Struct({
+					from_reserved: Schema.String,
+					to_reserved: Schema.String,
+					notified: Schema.Boolean
+				});
+
+				// give_targets lists same-region active non-held deliveries (own + other salespeople) without commercial terms
+				const listed = yield* salesA.run('give_targets', { from_line: a1Line.id }, GiveTargets);
+				expect(listed.targets.map((row) => row.line)).toEqual([b1Line.id, a2Line.id]);
+				expect(listed.targets.find((row) => row.line === b1Line.id)).toMatchObject({
+					own: false,
+					rest: '40'
+				});
+				expect(listed.targets.find((row) => row.line === a2Line.id)).toMatchObject({
+					own: true,
+					rest: '30'
+				});
+				// Non-owner cannot enumerate targets: another salesperson cannot read the ref, and even a manager/admin who can read it gets owner refusal
+				expect(
+					yield* Effect.flip(salesB.run('give_targets', { from_line: a1Line.id }, GiveTargets))
+				).toMatchObject({ _tag: 'ActRefused', code: 'not_found' });
+				expect(
+					yield* Effect.flip(manager.run('give_targets', { from_line: a1Line.id }, GiveTargets))
+				).toMatchObject(refused('errors.reserve_owner_only'));
+
+				// Direct partial Give to another salesperson commits atomically with ZERO approval, even when Available = 0
+				const firstGive = yield* salesA.run(
+					'give_reserved',
+					{ from_line: a1Line.id, to_line: b1Line.id, amount: '25', unit: 'kg' },
+					GiveResult
+				);
+				expect(firstGive).toEqual({
+					from_reserved: '35.000',
+					to_reserved: '25.000',
+					notified: true
+				});
+				expect([yield* reservedOf(t, a1), yield* reservedOf(t, b1)]).toEqual([35, 25]);
+
+				// Recipient salesperson received an in-app notification
+				const notices = yield* t.db.rows(Schema.Struct({ title: Schema.String }), {
+					text: 'SELECT title FROM sys_notification WHERE member = $1',
+					params: [personB.id]
+				});
+				expect(notices.some(({ title }) => title.includes('gave you 0.025 MT'))).toBe(true);
+
+				// Stale Kingdee stock blocks Reserve, yet balanced Give still succeeds
+				const staleAt = new Date(Date.parse(t.clock.now()) - 2 * 60 * 60 * 1000).toISOString();
+				yield* t.db.write({
+					text: "UPDATE sys_integration SET status = status || jsonb_build_object('observed',$1::jsonb) WHERE integration = 'kingdee'",
+					params: [JSON.stringify({ [feeds.stock]: staleAt, [feeds.commitments]: staleAt })]
+				});
+				expect(yield* Effect.flip(reserve(t, salesA, [a2, '5']))).toMatchObject(
+					refused('errors.reserve_stale')
+				);
+				const staleGive = yield* salesA.run(
+					'give_reserved',
+					{ from_line: a1Line.id, to_line: b1Line.id, amount: '10', unit: 'kg' },
+					GiveResult
+				);
+				expect(staleGive).toEqual({
+					from_reserved: '25.000',
+					to_reserved: '35.000',
+					notified: true
+				});
+				expect([yield* reservedOf(t, a1), yield* reservedOf(t, b1)]).toEqual([25, 35]);
+
+				// Restore fresh stock with plenty Available to prove strict caps never spill into Available
+				yield* stock(t, '100', 'XFER');
+
+				// Refusals: over-reserved, over-open, non-positive, same line, cross-region, late, held, non-owner
+				expect(
+					yield* Effect.flip(
+						salesA.run(
+							'give_reserved',
+							{ from_line: a1Line.id, to_line: b1Line.id, amount: '26', unit: 'kg' },
+							GiveResult
+						)
+					)
+				).toMatchObject(refused('errors.give_exceeds_reserved'));
+				expect(
+					yield* Effect.flip(
+						salesA.run(
+							'give_reserved',
+							{ from_line: a1Line.id, to_line: b1Line.id, amount: '6', unit: 'kg' },
+							GiveResult
+						)
+					)
+				).toMatchObject(refused('errors.reserve_above_open'));
+				expect(
+					yield* Effect.flip(
+						salesA.run(
+							'give_reserved',
+							{ from_line: a1Line.id, to_line: b1Line.id, amount: '0', unit: 'kg' },
+							GiveResult
+						)
+					)
+				).toMatchObject(refused('errors.give_positive'));
+				expect(
+					yield* Effect.flip(
+						salesA.run(
+							'give_reserved',
+							{ from_line: a1Line.id, to_line: a1Line.id, amount: '5', unit: 'kg' },
+							GiveResult
+						)
+					)
+				).toMatchObject(refused('errors.give_same_line'));
+				expect(
+					yield* Effect.flip(
+						salesA.run(
+							'give_reserved',
+							{ from_line: a1Line.id, to_line: bEastLine.id, amount: '5', unit: 'kg' },
+							GiveResult
+						)
+					)
+				).toMatchObject(refused('errors.give_region_mismatch'));
+				expect(
+					yield* Effect.flip(
+						salesA.run(
+							'give_reserved',
+							{ from_line: a1Line.id, to_line: bLateLine.id, amount: '5', unit: 'kg' },
+							GiveResult
+						)
+					)
+				).toMatchObject(refused('errors.reserve_late'));
+				expect(
+					yield* Effect.flip(
+						salesA.run(
+							'give_reserved',
+							{ from_line: a1Line.id, to_line: bHeldLine.id, amount: '5', unit: 'kg' },
+							GiveResult
+						)
+					)
+				).toMatchObject(refused('errors.give_held'));
+				expect(
+					yield* Effect.flip(
+						salesB.run(
+							'give_reserved',
+							{ from_line: a1Line.id, to_line: b1Line.id, amount: '5', unit: 'kg' },
+							GiveResult
+						)
+					)
+				).toMatchObject({ _tag: 'ActRefused', code: 'not_found' });
+				expect(
+					yield* Effect.flip(
+						manager.run(
+							'give_reserved',
+							{ from_line: a1Line.id, to_line: b1Line.id, amount: '5', unit: 'kg' },
+							GiveResult
+						)
+					)
+				).toMatchObject(refused('errors.reserve_owner_only'));
+				expect([yield* reservedOf(t, a1), yield* reservedOf(t, b1)]).toEqual([25, 35]);
+
+				// Direct API parity: Sales balanced Give commits with NO approval; unbalanced is refused; Reserve STILL requires approval
+				expect((yield* reserve(t, salesA, [a1, '15'], [a2, '10'])).kind).toBe('committed');
+				expect([yield* reservedOf(t, a1), yield* reservedOf(t, a2)]).toEqual([15, 10]);
+				expect(yield* Effect.flip(reserve(t, salesA, [a1, '10'], [a2, '16']))).toMatchObject(
+					refused('errors.give_unbalanced')
+				);
+				expect((yield* reserve(t, salesA, [a2, '15'])).kind).toBe('pending_approval');
+
+				// Administrator API parity: even an admin cannot bypass strict balanced Give or cross-region rules
+				const adm1 = yield* place(admin, '20', NEXT_WEEK, { warehouse: here, reserved: '20' });
+				const adm2 = yield* place(admin, '20', NEXT_WEEK, { warehouse: here });
+				const admEast = yield* place(admin, '20', NEXT_WEEK, { warehouse: eastWh });
+				expect(yield* Effect.flip(reserve(t, admin, [adm1, '15'], [adm2, '6']))).toMatchObject(
+					refused('errors.give_unbalanced')
+				);
+				expect(yield* Effect.flip(reserve(t, admin, [adm1, '15'], [admEast, '5']))).toMatchObject(
+					refused('errors.give_region_mismatch')
+				);
+				expect((yield* reserve(t, admin, [adm1, '15'], [adm2, '5'])).kind).toBe('committed');
+				expect([yield* reservedOf(t, adm1), yield* reservedOf(t, adm2)]).toEqual([15, 5]);
 			})
 	);
 
@@ -460,13 +720,19 @@ test.live(
 					]);
 					const after = lines.map((l) => ({ ...l, reserved: wants.get(l.id) ?? l.reserved }));
 					const raised = (wants.get(taker.id) ?? 0) > taker.reserved;
-					const fits =
-						(wants.get(taker.id) ?? 0) <= taker.quantity &&
-						(!raised ||
-							(taker.warehouse !== null &&
-								taker.date >= TODAY &&
-								(reservedIn(after, taker.warehouse) <= reservedIn(lines, taker.warehouse) ||
-									availableIn(after, taker.warehouse) >= 0)));
+					const fits = giver
+						? (wants.get(taker.id) ?? 0) <= taker.quantity &&
+							taker.warehouse !== null &&
+							giver.warehouse !== null &&
+							taker.warehouse === giver.warehouse &&
+							taker.date >= TODAY &&
+							giver.date >= TODAY
+						: (wants.get(taker.id) ?? 0) <= taker.quantity &&
+							(!raised ||
+								(taker.warehouse !== null &&
+									taker.date >= TODAY &&
+									(reservedIn(after, taker.warehouse) <= reservedIn(lines, taker.warehouse) ||
+										availableIn(after, taker.warehouse) >= 0)));
 					const answer = yield* Effect.result(
 						as.update.order_lines(
 							lines

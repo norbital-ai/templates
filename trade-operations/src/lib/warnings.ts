@@ -16,7 +16,7 @@ import { BigDecimal, Effect, Schema } from 'effect';
 import { numeric } from './commercial.js';
 import { moneyFirst } from './contract-terms.js';
 import { risksOf, type Risk } from './delivery-risks.js';
-import { amount, concerned, listed, type Staff } from './order-notices.js';
+import { amount, concerned, tableRows, type OrderLabel, type Staff } from './order-notices.js';
 import { currencyDigits } from './purchase-listing.js';
 import { formatQty, toBaseQty } from './quantities.js';
 import { accountKey, type AgedEntry } from './reports/accounts.js';
@@ -442,11 +442,11 @@ type Notice = {
 		{ readonly model: 'orders'; readonly id: Id<'orders'> } | { readonly path: string };
 };
 
-/** Each person's one notice: how many of their orders are affected, and under each heading which, or none. */
+/** Each person's one notice: how many of their orders are affected, and a clean table under each non-empty heading. */
 export function alertNotices(
 	kind: keyof typeof sections,
 	found: Findings,
-	titles: ReadonlyMap<Id<'orders'>, string>
+	labels: ReadonlyMap<Id<'orders'>, OrderLabel>
 ): readonly Notice[] {
 	const heard = new Map<Member, Partial<Record<Section, Finding[]>>>();
 	for (const section of sections[kind])
@@ -458,19 +458,22 @@ export function alertNotices(
 	return [...heard].map(([user, own]) => {
 		const all = sections[kind].flatMap((section) => own[section] ?? []);
 		const affected = new Set(all.map(({ order, subject }) => order ?? subject));
-		/** How many, and under each order what of it. */
+		/** Table rows for each non-empty section (empty string omits the section cleanly). */
 		const said = (section: Section) => {
 			const theirs = own[section] ?? [];
-			if (theirs.length === 0) return '0';
+			if (theirs.length === 0) return '';
 			const orders = Map.groupBy(theirs, ({ order, subject }) => order ?? subject);
-			return `${orders.size}\n${listed(
+			return tableRows(
 				[...orders.values()].flatMap((rows) => {
 					const [first] = rows;
-					const title = first?.order ? titles.get(first.order) : undefined;
-					const lines = rows.map(({ line }) => line);
-					return title ? [{ line: title, under: lines }] : lines.map((line) => ({ line }));
+					const label = first?.order ? labels.get(first.order) : undefined;
+					if (label) return rows.map(({ line }) => [label.number, label.badges, label.party, line]);
+					return rows.map(({ line }) => {
+						const parts = line.split(' · ');
+						return [parts[0] ?? '—', '', parts[1] ?? '—', parts.slice(2).join(' · ') || line];
+					});
 				})
-			)}\n`;
+			);
 		};
 		const [order] = affected.size === 1 ? all.flatMap((finding) => finding.order ?? []) : [];
 		return {

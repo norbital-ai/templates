@@ -25,6 +25,7 @@ export const everyRecord = {
 	stock_balance_history: { read: true },
 	credit_controls: { read: true },
 	credit_snapshots: { read: true },
+	credit_release_orders: { read: true },
 	credit_releases: read,
 	commercial_settings: { read: true },
 	selling_limits: { read: true },

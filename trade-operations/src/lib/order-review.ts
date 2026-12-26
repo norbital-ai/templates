@@ -1,4 +1,4 @@
-import { Effect } from 'effect';
+import { BigDecimal, Effect } from 'effect';
 import type {
 	AutomationCtx,
 	Clock,
@@ -12,6 +12,8 @@ import type {
 	WorkspaceQuery
 } from '@norbital-ai/fuselage';
 import { kingdeeEnded } from './order-state.js';
+import { regionKeyOf } from './quantities.js';
+import { evaluateTransferBalance, type TransferRefusalKey } from './reservation.js';
 type Scope = Pick<Row<'orders'>, 'direction' | 'owner' | 'kingdee'>;
 /** The writer's member id; a system or visitor writer owns no order. */
 export const memberOf = (ctx: Pick<Clock, 'actor'>) =>
@@ -116,18 +118,39 @@ export const pureLinkUpdate = (
 		return !before.linked && keys.length === 1 && keys[0] === 'linked' && set.linked === true;
 	});
 type LineChange = {
-	readonly before: Pick<StoredRow<'order_lines'>, 'order' | 'reserved'>;
+	readonly before: Pick<StoredRow<'order_lines'>, 'order' | 'product' | 'unit' | 'reserved'>;
 	readonly set: UpdateInput<'order_lines'>;
 	readonly after: Pick<StoredRow<'order_lines'>, 'reserved'>;
 };
-const lowers = ({ before, after }: LineChange) => Number(after.reserved) < Number(before.reserved);
+const lowers = ({ before, after }: LineChange) =>
+	BigDecimal.isLessThan(
+		BigDecimal.fromStringUnsafe(after.reserved),
+		BigDecimal.fromStringUnsafe(before.reserved)
+	);
+const raises = ({ before, after }: LineChange) =>
+	BigDecimal.isGreaterThan(
+		BigDecimal.fromStringUnsafe(after.reserved),
+		BigDecimal.fromStringUnsafe(before.reserved)
+	);
 const reservedOnly = ({ set }: LineChange) => Object.keys(set).every((key) => key === 'reserved');
+
+export type LineBatchAssessment =
+	| { readonly kind: 'own' }
+	| { readonly kind: 'outside' }
+	| { readonly kind: 'balanced' }
+	| { readonly kind: 'invalid'; readonly key: TransferRefusalKey; readonly row: number };
+
 /**
- * Whether a line batch stays within the writer's own orders, but for a Give: goods the writer reserved go to a line of
- * another sales order, of which nothing else changes. The line model keeps the rest: only an order's own salesperson
- * lets go of what it reserves, and a region never holds more than it did unless that much is Available.
+ * Classifies an `order_lines` update batch against the writer's ownership scope and strict reservation-transfer rules:
+ * - Pure own-order edits (including pure Release or pure Reserve) return `own`.
+ * - Any mixed drop+raise batch touching only `reserved` where every lowered line belongs to `own` and all orders are
+ *   sales orders is checked for exact zero-sum balance per `(product, regionKey)` via `evaluateTransferBalance`:
+ *   returns `balanced` (commits directly without manager approval) or `invalid` (strictly refused, never falling back
+ *   to `Available`).
+ * - Anything lowering another person's reservation or touching non-own orders outside a balanced transfer returns
+ *   `outside`.
  */
-export const ownOrGiven = Effect.fnUntraced(function* (
+export const assessLineUpdate = Effect.fnUntraced(function* (
 	ctx: { readonly query: WorkspaceQuery['query'] },
 	changes: readonly LineChange[],
 	own: (order: Scope) => boolean
@@ -136,15 +159,50 @@ export const ownOrGiven = Effect.fnUntraced(function* (
 		ctx,
 		changes.map(({ before }) => before.order)
 	);
-	if (orders === null) return false;
+	if (orders === null) return { kind: 'outside' as const };
+	const orderById = new Map(orders.map((order) => [order.id, order]));
 	const mine = new Set(orders.filter(own).map((order) => order.id));
-	const sales = new Set(orders.filter(anySales).map((order) => order.id));
-	const gives = changes.some((change) => mine.has(change.before.order) && lowers(change));
-	return changes.every(
-		(change) =>
-			mine.has(change.before.order) ||
-			(gives && sales.has(change.before.order) && reservedOnly(change))
+	const allMine = changes.every((change) => mine.has(change.before.order));
+	const hasDrops = changes.some(lowers);
+	const hasRaises = changes.some(raises);
+
+	if (!hasDrops || !hasRaises)
+		return allMine ? ({ kind: 'own' } as const) : ({ kind: 'outside' } as const);
+
+	// Only the giver's own salesperson may lower a reservation.
+	if (changes.some((change) => lowers(change) && !mine.has(change.before.order)))
+		return { kind: 'outside' as const };
+	if (!changes.every(reservedOnly))
+		return allMine ? ({ kind: 'own' } as const) : ({ kind: 'outside' } as const);
+	if (!orders.every(anySales))
+		return allMine ? ({ kind: 'own' } as const) : ({ kind: 'outside' } as const);
+
+	const warehouseIds = [...new Set(orders.flatMap(({ warehouse }) => warehouse ?? []))];
+	const warehouses =
+		warehouseIds.length > 0
+			? yield* ctx.query.warehouses({
+					name: 'row',
+					where: { id: { in: warehouseIds } },
+					limit: warehouseIds.length
+				})
+			: { rows: [] };
+	const regionMap = new Map(warehouses.rows.map((w) => [w.id, regionKeyOf(w)]));
+	const balance = evaluateTransferBalance(
+		changes.map(({ before, after }, row) => {
+			const warehouse = orderById.get(before.order)?.warehouse ?? null;
+			return {
+				row,
+				product: before.product,
+				regionKey: warehouse ? (regionMap.get(warehouse) ?? null) : null,
+				unit: before.unit,
+				before: before.reserved,
+				after: after.reserved
+			};
+		})
 	);
+	if (balance.kind === 'balanced') return { kind: 'balanced' as const };
+	if (balance.kind === 'invalid') return balance;
+	return { kind: 'invalid' as const, key: 'errors.give_unbalanced' as const, row: 0 };
 });
 /** Only a Release: the writer lets go of goods reserved for their own lines, which makes nobody short. */
 export const releaseOnly = (changes: readonly LineChange[]) =>
@@ -159,17 +217,19 @@ export const review = Effect.fnUntraced(function* (
 		]
 	});
 });
-/** What a person may write on a credit release: its approval, and what is asked for with it. What a raise comes to is worked out. */
+/** What a person may write on a credit release: its approval, route, optional limit ceiling, selected DOs, notes, and retry. */
 export const releaseFields = [
 	'approval_status',
 	'route',
+	'raise_to',
+	'approved_fids',
 	'reason',
 	'ageing_note',
 	'audit_asked_at'
 ] as const;
 /**
- * A credit release is only ever approved, once, while its DO is blocked: the approval is what is reviewed. Asking Kingdee
- * again to audit one already approved decides nothing new.
+ * A credit release is only ever approved, once, while its case is blocked: the approval is what is reviewed. Asking
+ * Kingdee again to audit remaining DOs of one already approved decides nothing new.
  */
 export const reviewRelease = Effect.fnUntraced(function* (
 	changes: readonly {
@@ -199,21 +259,21 @@ export const reviewRelease = Effect.fnUntraced(function* (
 		: yield* review(ctx);
 });
 /**
- * Whether a person may ask for a credit release, as the policies judge it: Finance and managers on any order, a
- * salesperson on their own. `reading` until the order says whose it is.
+ * Whether a person may ask for a credit release, as the policies judge it: Finance and managers on any release, a
+ * salesperson when at least one affected DO belongs to their own sales order. `reading` until those orders load.
  */
 export const releaseAsker = (
 	{
 		actor,
 		policies
 	}: { readonly actor: Clock['actor'] | null; readonly policies: readonly PolicyName[] },
-	order: Scope | null | undefined
+	orders: readonly Scope[] | undefined
 ): 'may' | 'may_not' | 'reading' => {
 	if (actor?.kind !== 'member') return 'may_not';
 	if (actor.admin || policies.includes('finance') || policies.includes('manager')) return 'may';
 	if (!policies.includes('sales')) return 'may_not';
-	if (order === undefined) return 'reading';
-	return order !== null && ownSales({ actor })(order) ? 'may' : 'may_not';
+	if (orders === undefined) return 'reading';
+	return orders.some((order) => ownSales({ actor })(order)) ? 'may' : 'may_not';
 };
 /** Only an unarchived unlinked order is deleted. */
 export const unlinkedOrders = (orders: readonly Pick<Row<'orders'>, 'linked' | 'archived'>[]) =>

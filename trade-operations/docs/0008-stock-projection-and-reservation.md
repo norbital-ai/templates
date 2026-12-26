@@ -179,9 +179,10 @@ no warehouse and goods move between regions. So an OK row does not promise the w
 lot. A reservation does: section 5.
 
 **When it is worked out again.** Every screen works it out when it is shown, from live reads. The `warnings` job works it
-out whenever an input of a product changes: a delivery, a reservation or a PO row here; an audited DO, a receipt, a
-move or a write-off in Kingdee; a new day. It has no memory. It is worked out from the inputs alone, so it cannot drift
-away from Kingdee, and the same inputs always give the same answers.
+out whenever an input of a product changes — a delivery, a reservation or a PO row here; an audited DO, a receipt, a
+move or a write-off in Kingdee — and right at midnight (`00:00` workspace time) when any planned delivery or purchase
+date passes, via declarative per-record `time` triggers (no cron polling). It has no memory. It is worked out from the
+inputs alone, so it cannot drift away from Kingdee, and the same inputs always give the same answers.
 
 **How right it is.** As right as its inputs. PO dates are taken as they are written, and in practice many POs come late
 or not in full. That is why each row shows what it leans on: the team can see which PO dates to keep true.
@@ -363,15 +364,32 @@ or goods that today's deliveries need. POs never count. Only a sales order reser
 - **Release** lets go of all or part. Only the delivery's own salesperson can. It takes effect at once, with no
   approval, because it can make nobody short.
 - **Released at its date.** A reservation counts while its delivery is dated today or later. From the day after, it
-  counts for nothing, and a new date does not bring it back. Nothing has to run at midnight for this: the projection and
-  Available leave it out, and the 08:00 run of `warnings` clears what is left of it on the line. The delivery leaves the projection the same day (section 2).
-- **Give** moves all or part of a reservation to another delivery of the same product that ships from the same region
-  and still wants goods. Only the salesperson who reserved the goods can start it, and it goes to a manager with the
-  Impact tab. Nothing has to be Available, because the total that is reserved in the region stays the same.
+  counts for nothing, and a new date does not bring it back. The projection and Available leave it out immediately, and
+  declarative per-record `time` triggers (`estimated_delivery_date + 1d @ 00:00`, no cron polling) wake `warnings` at
+  midnight to clear the lapsed reservation on the line and immediately notify any orders whose fulfilment status flipped.
+  The delivery leaves the projection the same day (section 2).
+- **Give** moves part or all of a reservation to another active, non-held sales delivery of the **same product** and
+  **same warehouse region** (`regionKeyOf(warehouse)`) that still wants goods and is dated today or later — including
+  **another salesperson's** order.
+  - **Strict UI & API parity (exact zero-sum cap):** Both the `Give` dialog (`give_reserved`) and direct `order_lines`
+    API updates (`evaluateTransferBalance` + `checkReserve`) enforce the exact same strict rule: transfer quantity must
+    satisfy `0 < amount <= min(giver.reserved, recipient.open_qty - recipient.reserved)`, and any mixed drop+raise batch
+    must sum to **exact zero** per `(product, regionKey)` in the finest common unit. Unbalanced batches (e.g. dropping 1
+    and raising 2), cross-region transfers, cross-product transfers, transfers from a passed delivery, or transfers
+    exceeding reserved or open quantity are **strictly refused** — never silently falling back to drawing from `Available`.
+  - **Atomic transaction & zero approval:** Only the salesperson who owns the reserved order can start a Give. Both line
+    updates commit together in one `ctx.transaction` with optimistic revision checks (`target: { id, revision }`), so a
+    partial transfer can never happen. Because total reserved in the region is strictly unchanged (`delta = 0`), a balanced
+    Give requires **no Commercial Manager approval** (unlike **Reserve**, which still requires manager approval for Sales,
+    fresh Kingdee stock, and positive `Available`), and works even when `Available = 0` or Kingdee stock is stale.
+  - **Direct cross-salesperson privacy:** `give_targets` lists eligible deliveries in the same `(product, region)` with
+    only order number, batch, date, salesperson name, and open/reserved/remaining quantities — never customer name, unit
+    price, totals, margins, or payment terms. When given to another salesperson, the recipient is notified immediately.
 - **Ask** is a message to whoever has reserved goods of the product in that region, for a delivery dated today or
   later (`ask_for_goods`). It says how much is asked for and for which order of the asker's own, and opens the product,
-  where Release and Give are. Whoever asks need not know whose the goods are, and is not told: section 10. A salesperson
-  who cannot open the asker's order hands goods over by Release, and the asker reserves them.
+  where Give and Release are. Whoever asks need not know whose the goods are, and is not told: section 10. The holder
+  can hand goods straight over with **Give** (selecting the asker's order directly, no approval needed) or **Release**
+  them back to Available.
 - **Another warehouse.** If the order's warehouse moves to another region, what was reserved is released. The same
   change can reserve again there, within what is Available there.
 
@@ -536,20 +554,22 @@ return is that dead orders no longer take goods from living ones.
 **Warning or refusal.** Writing or changing an order is never refused for stock. It gets a warning: it still happens, and
 someone is told (section 9). Only these are refused, and they do not happen:
 
-| What is refused                                                                        | What to do instead                                    |
-| -------------------------------------------------------------------------------------- | ----------------------------------------------------- |
-| Reserving more than is Available in the region                                         | Reserve less, or Ask whoever has reserved goods there |
-| Reserving more than the line still has to ship, or on a purchase                       | Reserve what is still to ship, on a sales order       |
-| Reserving for an order that names no warehouse                                         | Name its warehouse                                    |
-| Reserving for, or giving to, a delivery dated before today                             | Give it a new date                                    |
-| Reserving on an order Kingdee voided or closed                                         | Nothing: it is ended                                  |
-| Release or Give by anyone but the salesperson who reserved                             | Ask whoever has reserved goods there                  |
-| Reserving while Kingdee's stock is out of date, or for a product that says CANNOT TELL | Try again later, or have the row put right            |
-| Reserving in a region where the product is SHORT                                       | Someone releases, or the stock is put right           |
-| Approving a reservation that Kingdee's stock no longer holds                           | Lower the reservation first                           |
+| What is refused                                                                                   | What to do instead                                                                                                               |
+| ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Reserving more than is Available in the region                                                    | Reserve less, or Ask whoever has reserved goods there                                                                            |
+| Reserving more than the line still has to ship, or on a purchase                                  | Reserve what is still to ship, on a sales order                                                                                  |
+| Reserving for an order that names no warehouse                                                    | Name its warehouse                                                                                                               |
+| Reserving for, or giving from/to, a delivery dated before today                                   | Give it a new date                                                                                                               |
+| Reserving on an order Kingdee voided or closed                                                    | Nothing: it is ended                                                                                                             |
+| Release or Give by anyone but the salesperson who reserved                                        | Ask whoever has reserved goods there                                                                                             |
+| Give that is unbalanced, exceeds what is reserved, crosses products/regions, or hits a held order | Give an exact `0 < qty <= min(reserved, recipient rest)` within the same product and warehouse region once open approvals settle |
+| Reserving while Kingdee's stock is out of date, or for a product that says CANNOT TELL            | Try again later, or have the row put right                                                                                       |
+| Reserving in a region where the product is SHORT                                                  | Someone releases, or the stock is put right                                                                                      |
+| Approving a reservation that Kingdee's stock no longer holds                                      | Lower the reservation first                                                                                                      |
 
-Give offers only deliveries in the same region, of orders the giver may open. Reserving in another region takes what is
-Available there.
+Give offers every active, non-held sales delivery in the same product and warehouse region (including other salespeople's
+orders, without exposing customer or price details) and enforces the exact same strict zero-sum cap at both the UI and
+the API/model layer. Reserving in another region is a separate Reserve out of what is Available there.
 
 **The smaller machines.** Nothing else has hidden states:
 
@@ -647,15 +667,15 @@ Anything that writes into Kingdee's database directly breaks the first fact, and
 
 **Full flexibility.**
 
-| What someone wants                       | How                                                                         | Who decides                                      |
-| ---------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------ |
-| An order, whatever the stock             | Write it. It is never refused for stock                                     | Its salesperson, and a manager                   |
-| Another date, more, less, cancel         | Change it. The Impact tab shows whom it hits                                | Its salesperson, and a manager                   |
-| To be sure of the goods                  | Reserve                                                                     | Its salesperson, and a manager                   |
-| To let go of goods                       | Release                                                                     | Its salesperson                                  |
-| To let another order have reserved goods | Give, inside one region                                                     | The salesperson who reserved them, and a manager |
-| Goods that someone else has reserved     | Ask, then their Release or Give                                             | The salesperson who reserved them                |
-| To act for a salesperson who is away     | Change the order's salesperson in Kingdee. The one who was replaced is told | As usual                                         |
+| What someone wants                       | How                                                                         | Who decides                                             |
+| ---------------------------------------- | --------------------------------------------------------------------------- | ------------------------------------------------------- |
+| An order, whatever the stock             | Write it. It is never refused for stock                                     | Its salesperson, and a manager                          |
+| Another date, more, less, cancel         | Change it. The Impact tab shows whom it hits                                | Its salesperson, and a manager                          |
+| To be sure of the goods                  | Reserve                                                                     | Its salesperson, and a manager                          |
+| To let go of goods                       | Release                                                                     | Its salesperson                                         |
+| To let another order have reserved goods | Give, inside one product and warehouse region (atomic, exact zero-sum)      | The salesperson who reserved them (no manager approval) |
+| Goods that someone else has reserved     | Ask, then their Release or Give                                             | The salesperson who reserved them                       |
+| To act for a salesperson who is away     | Change the order's salesperson in Kingdee. The one who was replaced is told | As usual                                                |
 
 Any way of sharing out the goods that fits Kingdee's stock can be reached. Goods nobody has reserved go to whichever
 order is written, re-dated or reserved, with the approver seeing whom it hits. Reserved goods go to any other delivery
@@ -672,8 +692,10 @@ every 5 minutes for orders, audited DOs and the stock together, and tells whoeve
 question on purpose: goods that the workspace knows have left must not still count as there.
 
 Two things tell. The `warnings` job (`src/automation/+warnings.automation.ts`, words in `src/lib/warnings.ts`) runs within
-10 seconds of a change to an order, a reservation or Kingdee's stock, and at 08:00. The models tell what Kingdee did to
-an order within half a minute of its read (`src/lib/order-notices.ts`).
+10 seconds of a change to an order, a reservation or Kingdee's stock, immediately at midnight (`00:00` workspace time)
+when any planned delivery or purchase date rolls past via declarative `time` triggers (no cron polling), and at 08:00 for
+the daily reminder digest. The models tell what Kingdee did to an order within half a minute of its read
+(`src/lib/order-notices.ts`).
 
 Whatever is seen, the same people hear of it: the order's salesperson, or its buyer, all managers and the whole logistics
 team, in the app and by email. Each run gives a person one notice of all their orders, "Orders affected: 3. Please
@@ -698,15 +720,15 @@ books, not before.
 
 **Every morning, while it lasts.** The days are set in Trade configuration → Reminders.
 
-| What is seen                      | How                                                                                                                                     |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| A delivery is due and SHORT       | It is due within the next days (14 to start with)                                                                                       |
-| A delivery is due and has no DO   | It is due within the next days (3 to start with), its goods are there, and Kingdee has no DO for it                                     |
-| A delivery was not fulfilled      | Its date has passed and it is not shipped. What is left of its reservation is cleared that morning, or once its approval is decided     |
-| A PO did not come                 | Its date has passed and it is not received in full. Who leaned on it is now SHORT, and is told so                                       |
-| Reserved goods are missing        | As above                                                                                                                                |
-| A row needs putting right         | Section 3: no date, no warehouse, not audited. A row that is not placed, or a product that says CANNOT TELL, goes to the administrators |
-| An invoice is unpaid past a limit | Told once as it passes each limit, and to Finance too                                                                                   |
+| What is seen                      | How                                                                                                                                                   |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A delivery is due and SHORT       | It is due within the next days (14 to start with)                                                                                                     |
+| A delivery is due and has no DO   | It is due within the next days (3 to start with), its goods are there, and Kingdee has no DO for it                                                   |
+| A delivery was not fulfilled      | Its date has passed and it is not shipped. Its reservation is cleared at midnight rollover (or once its approval is decided) and flagged each morning |
+| A PO did not come                 | Its date has passed and it is not received in full. Who leaned on it is told at midnight rollover when it flips SHORT, and listed each morning        |
+| Reserved goods are missing        | As above                                                                                                                                              |
+| A row needs putting right         | Section 3: no date, no warehouse, not audited. A row that is not placed, or a product that says CANNOT TELL, goes to the administrators               |
+| An invoice is unpaid past a limit | Told once as it passes each limit, and to Finance too                                                                                                 |
 
 **Someone acted on another person's order in Kingdee.** Told to the same people as any change of an order here: an order
 or a row closed or voided, with its reservation ended; and an order given another salesperson, to the one who was replaced
@@ -948,16 +970,16 @@ history. That is why the job takes every product each time, and nobody has to sa
 
 ## Where it lives
 
-| Part                                 | Source                                                                                       |
-| ------------------------------------ | -------------------------------------------------------------------------------------------- |
-| The projection and the impact        | `src/lib/projection.ts`, `src/lib/order-impact.ts`, `src/lib/order-impact.svelte.ts`         |
-| Stock by product and region          | `src/lib/stock-availability.ts`, `src/lib/quantities.ts` (`regionKeyOf`)                     |
-| States, moves and reservation checks | `src/lib/delivery-state.ts`, `src/lib/reservation.ts`, `order_lines` `+model.ts`             |
-| What is at risk, and who is told     | `src/lib/delivery-risks.ts`, `src/lib/warnings.ts`, `src/automation/+warnings.automation.ts` |
-| Ask                                  | `src/automation/+ask_for_goods.automation.ts`                                                |
-| Other people's orders, in sums       | `order_lines` `flow` query, `src/lib/stock-availability.ts`, `src/lib/past-orders.ts`        |
-| Past days, and documents dated ahead | `src/integration/kingdee/stock-days.ts`, `stock_balance_history` `+days.sync.ts`             |
-| Screens                              | `src/app/operations/trade/delivery-plan.svelte`, `src/app/operations/warehouse/`             |
-| Proofs                               | [`0008-proof.lean`](0008-proof.lean)                                                         |
+| Part                                 | Source                                                                                                                                     |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| The projection and the impact        | `src/lib/projection.ts`, `src/lib/order-impact.ts`, `src/lib/order-impact.svelte.ts`                                                       |
+| Stock by product and region          | `src/lib/stock-availability.ts`, `src/lib/quantities.ts` (`regionKeyOf`)                                                                   |
+| States, moves and reservation checks | `src/lib/delivery-state.ts`, `src/lib/reservation.ts`, `order_lines` `+model.ts`                                                           |
+| What is at risk, and who is told     | `src/lib/delivery-risks.ts`, `src/lib/warnings.ts`, `src/automation/+warnings.automation.ts`                                               |
+| Ask and Give (cross-salesperson)     | `src/automation/+ask_for_goods.automation.ts`, `src/automation/+give_targets.automation.ts`, `src/automation/+give_reserved.automation.ts` |
+| Other people's orders, in sums       | `order_lines` `flow` query, `src/lib/stock-availability.ts`, `src/lib/past-orders.ts`                                                      |
+| Past days, and documents dated ahead | `src/integration/kingdee/stock-days.ts`, `stock_balance_history` `+days.sync.ts`                                                           |
+| Screens                              | `src/app/operations/trade/delivery-plan.svelte`, `src/app/operations/warehouse/`                                                           |
+| Proofs                               | [`0008-proof.lean`](0008-proof.lean)                                                                                                       |
 
 Next: [workspace capabilities](0006-workspace-capabilities.md) · [inner mechanisms](0009-inner-mechanisms-diagrams.md)

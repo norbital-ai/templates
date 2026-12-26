@@ -1,26 +1,24 @@
-// Which unaudited delivery orders Kingdee would refuse to audit for credit. It never says that it refused one, so each
-// is judged here as Kingdee would: by its own setting (the credit balance, overdue receivables, or both), for customers
-// whose credit switch is on, against what they owe now. One release stands for one DO until the DO is audited.
+// Which unaudited delivery orders Kingdee would refuse to audit for credit, grouped into one open credit release case
+// per customer. Newly blocked DOs for a customer append into that customer's open case; once approved DOs are audited
+// (or bypassed), that cycle closes and locks permanently, and any remaining blocked DOs open a fresh cycle on the next
+// page so `one_open_per_party` holds natively in PostgreSQL.
 import { BigDecimal, Effect, Schema } from 'effect';
-import type {
-	Id,
-	InstanceId,
-	Json,
-	PlainDate,
-	SnapshotQuery,
-	SyncCtx
-} from '@norbital-ai/fuselage';
+import type { Id, InstanceId, Json, SnapshotQuery, SyncCtx } from '@norbital-ai/fuselage';
 import { hash } from '../../lib/commercial.js';
 import {
+	allocateDeliverySlots,
+	approvedHashByFid,
 	computeCreditExposure,
 	creditBlockReasons,
-	creditNeeded,
 	effectiveCustomerControlRange,
-	raiseAgreed,
+	formatBillNumbers,
 	releaseMove,
 	resolveGlobalCreditPolicy,
-	type AgreedRaise,
+	sortCreditDeliveries,
+	sumDeliveryAmounts,
 	type CreditBlockReason,
+	type CreditReleaseDeliveryAmount,
+	type CreditReleaseDeliveryItem,
 	type DeliveryNow
 } from '../../lib/credit-release.js';
 import {
@@ -41,14 +39,7 @@ import {
 	READ_CREDIT_ENABLED_SQL
 } from './credit-sql.js';
 import { checked, inChunks } from './order-source.js';
-import {
-	columns,
-	Instant,
-	PlainDate as decodePlainDate,
-	query,
-	SourceRowInvalid,
-	type DatabaseContext
-} from './polling.js';
+import { columns, Instant, query, SourceRowInvalid, type DatabaseContext } from './polling.js';
 import { requireReadAccount } from './sql.js';
 
 /** The most unaudited DOs, and the most customers, one read judges. */
@@ -240,6 +231,35 @@ export const judge = (
 	};
 };
 
+const billDateText = (value: string | null): string | null =>
+	value === null || value <= '1901-01-01' ? null : value;
+
+const unionReasons = (
+	items: readonly { readonly block_reasons: readonly CreditBlockReason[] }[]
+): CreditBlockReason[] => {
+	const set = new Set<CreditBlockReason>();
+	for (const item of items) for (const reason of item.block_reasons) set.add(reason);
+	return (['over_limit', 'overdue'] as const).filter((r) => set.has(r));
+};
+
+const amountsFor = (
+	items: readonly CreditReleaseDeliveryItem[],
+	byFid: ReadonlyMap<string, string>
+): CreditReleaseDeliveryAmount[] =>
+	items.flatMap(({ fid }) => {
+		const amount = byFid.get(fid);
+		return amount === undefined ? [] : [{ fid, amount }];
+	});
+
+const payloadSignature = (input: {
+	readonly source_status: string;
+	readonly deliveries: readonly CreditReleaseDeliveryItem[];
+	readonly delivery_amounts: readonly CreditReleaseDeliveryAmount[];
+	readonly block_reasons: readonly CreditBlockReason[];
+	readonly total_amount: string | null;
+	readonly bill_numbers: string;
+}) => hash([input]);
+
 export const readCreditReleaseSource = Effect.fnUntraced(function* (
 	instance: InstanceId<'kingdee'>,
 	cursor: Json | null,
@@ -258,13 +278,22 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 			'The credit account changed. Review the retained credit releases before resetting.'
 		);
 
-	const openReleases = ctx.query.credit_releases({
-		name: 'row',
+	const openReleasesQuery = ctx.query.credit_releases({
+		name: 'default',
 		where: { source: { eq: instance }, source_status: { eq: 'blocked' } },
-		limit: 5000
+		limit: 5000,
+		omit: ['source', 'order_links']
 	});
+	const initialOpen = prior ? null : yield* openReleasesQuery;
 	const watched =
-		prior?.watched ?? (yield* openReleases).rows.map(({ delivery_fid }) => delivery_fid);
+		prior?.watched ??
+		[
+			...new Set(
+				(initialOpen?.rows ?? []).flatMap((row) =>
+					row.deliveries.filter((d) => d.status === 'blocked').map((d) => d.fid)
+				)
+			)
+		].sort();
 	const before = prior?.policy === policy ? prior.fingerprint : '';
 	const [row] = yield* query(ctx, {
 		op: 'call',
@@ -300,7 +329,7 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 		(configuration) => kingdeeCreditAccount(configuration) === account,
 		'Enable account-wide credit on one ledger per account set'
 	);
-	const releases = yield* openReleases;
+	const releases = yield* openReleasesQuery;
 
 	const issues: string[] = [];
 	if (now.unaudited.length > DELIVERIES)
@@ -314,105 +343,70 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 		fields: now.fields
 	});
 	if (!settings.ok) issues.push(`${settings.column}: ${settings.reason}`);
+
 	const customers = new Map(now.customers.map((one) => [one.customer_id, one]));
-	const open = new Map(releases.rows.map((one) => [one.delivery_fid, one]));
-	const deliveries = new Map(
+	const openByCustomerCode = new Map<string, (typeof releases.rows)[number]>();
+	for (const rel of releases.rows) {
+		const code = rel.party?.external_code;
+		if (code) openByCustomerCode.set(code, rel);
+	}
+	const deliveriesByFid = new Map(
 		[...now.watched, ...now.unaudited.slice(0, DELIVERIES)].map((one) => [one.fid, one])
 	);
-
-	/** The approval a DO's release has, once its approvers have decided it. */
-	const approvalOf = (fid: string) => {
-		const release = open.get(fid);
-		return release?.approval_status === 'approved' && !release.$approval ? release : null;
-	};
 	const waits = (delivery: typeof Delivery.Type) =>
 		delivery.checker_id === 0 && !isOn(delivery.cancelled);
-	/** Each customer's DOs that are approved and still to be audited: a raise of the limit is for all of them. */
-	const approved = Map.groupBy(
-		[...deliveries.values()].flatMap((delivery) => {
-			const release = approvalOf(delivery.fid);
-			return release && waits(delivery) && release.approved_content_hash === delivery.contents
-				? [{ delivery, release }]
-				: [];
-		}),
-		({ delivery }) => delivery.customer_id
-	);
-	const raiseOf = ({
-		raise_from,
-		raise_to
-	}: Pick<(typeof releases.rows)[number], 'raise_from' | 'raise_to'>): AgreedRaise | null =>
-		raise_from === null || raise_to === null ? null : { raise_from, raise_to };
-	/** Whether what was agreed for this customer still covers its approved DOs, by the rule the write goes by. */
-	const agreed = (customer: typeof Customer.Type | undefined) => {
-		if (!customer || !settings.ok || !isAmount(customer.credit_limit)) return true;
-		const own = approved.get(customer.customer_id) ?? [];
-		return raiseAgreed(
-			customer.credit_limit,
-			creditNeeded(
-				computeCreditExposure(settings.plan, customer, null),
-				own.map(({ delivery }) => delivery.total)
-			),
-			own.flatMap(({ release }) => raiseOf(release) ?? [])
-		);
-	};
 
-	const moves = [...new Set([...watched, ...deliveries.keys()])].flatMap((fid) => {
-		const delivery = deliveries.get(fid);
-		const held = open.get(fid);
-		const customer = delivery && customers.get(delivery.customer_id);
-		const judged: Judged | null =
-			delivery && settings.ok && waits(delivery) ? judge(settings, customer, delivery.total) : null;
-		if (judged?.kind === 'unjudged') issues.push(judged.reason);
-		const approval = approvalOf(fid);
-		const state: DeliveryNow =
-			!delivery || isOn(delivery.cancelled)
-				? { kind: 'void' }
-				: delivery.checker_id > 0
-					? { kind: 'audited', content_hash: delivery.contents }
-					: judged?.kind === 'judged'
-						? {
-								kind: 'unaudited',
-								content_hash: delivery.contents,
-								blocked: judged.reasons.length > 0,
-								agreed: approval === null || raiseOf(approval) === null || agreed(customer)
-							}
-						: { kind: 'unjudged' };
-		const move = releaseMove(
-			held
-				? approval
-					? { state: 'approved', approved_content_hash: approval.approved_content_hash }
-					: { state: 'blocked' }
-				: null,
-			state
-		);
-		// one its approvers have yet to decide is theirs, and a write to it would refuse every other release with it
-		return move === 'none' || held?.$approval ? [] : [{ fid, move, delivery, judged }];
+	// Judge all unaudited DOs once and group blocked DOs by customer_id
+	const judgedByFid = new Map<string, Judged>();
+	const blockedDeliveriesByCustomer = new Map<string, (typeof Delivery.Type)[]>();
+	for (const delivery of deliveriesByFid.values()) {
+		if (!settings.ok || !waits(delivery)) continue;
+		const customer = customers.get(delivery.customer_id);
+		const judged = judge(settings, customer, delivery.total);
+		judgedByFid.set(delivery.fid, judged);
+		if (judged.kind === 'unjudged') issues.push(judged.reason);
+		if (judged.kind === 'judged' && judged.reasons.length > 0) {
+			const list = blockedDeliveriesByCustomer.get(delivery.customer_id) ?? [];
+			list.push(delivery);
+			blockedDeliveriesByCustomer.set(delivery.customer_id, list);
+		}
+	}
+
+	const allCustomerCodes = new Set<string>([
+		...openByCustomerCode.keys(),
+		...blockedDeliveriesByCustomer.keys()
+	]);
+	const relevantDeliveries = [...allCustomerCodes].flatMap((code) => {
+		const list = blockedDeliveriesByCustomer.get(code) ?? [];
+		const open = openByCustomerCode.get(code);
+		const extra = (open?.deliveries ?? []).flatMap((d) => {
+			const live = deliveriesByFid.get(d.fid);
+			return live ? [live] : [];
+		});
+		return [...list, ...extra];
 	});
-	const blocked = moves.flatMap(({ delivery, move }) =>
-		delivery && move === 'block' ? [delivery] : []
-	);
-	const chunked = <A, E, R>(
-		values: readonly string[],
-		read: (chunk: string[]) => Effect.Effect<A, E, R>
+
+	const chunked = <T, A, E, R>(
+		values: readonly T[],
+		read: (chunk: T[]) => Effect.Effect<A, E, R>
 	) => Effect.forEach(inChunks([...new Set(values)]), read);
+
 	const parties = new Map(
-		(yield* chunked(
-			blocked.map(({ customer_id }) => customer_id),
-			(codes) =>
-				ctx.query.parties({
-					name: 'default',
-					where: {
-						source: { eq: instance },
-						kind: { ne: 'supplier' },
-						external_code: { in: codes }
-					},
-					limit: codes.length
-				})
+		(yield* chunked([...allCustomerCodes], (codes) =>
+			ctx.query.parties({
+				name: 'default',
+				where: {
+					source: { eq: instance },
+					kind: { ne: 'supplier' },
+					external_code: { in: codes }
+				},
+				limit: codes.length
+			})
 		)).flatMap(({ rows }) => rows.map((party) => [party.external_code, party.id]))
 	);
 	const documents = new Map(
 		(yield* chunked(
-			blocked.map(({ fid }) => `delivery:${fid}`),
+			relevantDeliveries.map(({ fid }) => `delivery:${fid}`),
 			(erpIds) =>
 				ctx.query.transactions({
 					name: 'row',
@@ -421,168 +415,444 @@ export const readCreditReleaseSource = Effect.fnUntraced(function* (
 				})
 		)).flatMap(({ rows }) => rows.map((one) => [one.erp_id, one]))
 	);
-	const orders = new Map(
-		(yield* chunked(
-			blocked.flatMap(({ order_fid }) => order_fid ?? []),
-			(fids) =>
-				ctx.query.orders({
-					name: 'row',
-					where: {
-						ledger: { eq: instance },
-						direction: { eq: 'sales' },
-						kingdee_fid: { in: fids }
-					},
-					limit: fids.length
-				})
-		)).flatMap(({ rows }) =>
-			rows.flatMap((one): (readonly [string, Id<'orders'>])[] =>
-				one.kingdee_fid ? [[one.kingdee_fid, one.id]] : []
+	const ordersByFid = new Map<string, { readonly id: Id<'orders'>; readonly number: string }>();
+	for (const { rows } of yield* chunked(
+		relevantDeliveries.flatMap(({ order_fid }) => order_fid ?? []),
+		(fids) =>
+			ctx.query.orders({
+				name: 'row',
+				where: {
+					ledger: { eq: instance },
+					direction: { eq: 'sales' },
+					kingdee_fid: { in: fids }
+				},
+				limit: fids.length
+			})
+	)) {
+		for (const one of rows) {
+			if (one.kingdee_fid) ordersByFid.set(one.kingdee_fid, { id: one.id, number: one.number });
+		}
+	}
+	const ordersById = new Map<string, string>(
+		[...ordersByFid.values()].map(({ id: oid, number }) => [oid, number])
+	);
+	const docOrderIds = [
+		...new Set(
+			[...documents.values()].flatMap(({ order }) =>
+				order && !ordersById.has(order) ? [order] : []
 			)
 		)
-	);
-	// a previously closed DO blocked again starts a new cycle row; applied rows remain permanently locked
-	const openingFids = blocked.filter(({ fid }) => !open.has(fid)).map(({ fid }) => fid);
-	const priorCodes = new Map<string, Set<string>>();
-	for (const { rows } of yield* chunked(openingFids, (fids) =>
+	];
+	for (const { rows } of yield* chunked(docOrderIds, (ids) =>
+		ctx.query.orders({
+			name: 'row',
+			where: { id: { in: ids } },
+			limit: ids.length
+		})
+	)) {
+		for (const one of rows) ordersById.set(one.id, one.number);
+	}
+
+	// Find prior cycle codes for customers opening a fresh credit release cycle
+	const openingPartyIds = [...allCustomerCodes].flatMap((code) => {
+		if (openByCustomerCode.has(code)) return [];
+		const partyId = parties.get(code);
+		return partyId ? [partyId] : [];
+	});
+	const priorCodesByParty = new Map<string, Set<string>>();
+	for (const { rows } of yield* chunked(openingPartyIds, (partyIds) =>
 		ctx.query.credit_releases({
 			name: 'row',
-			where: { source: { eq: instance }, delivery_fid: { in: fids } },
+			where: { source: { eq: instance }, party: { in: partyIds } },
 			limit: 5000
 		})
 	)) {
-		for (const { delivery_fid, external_code } of rows) {
-			const codes = priorCodes.get(delivery_fid) ?? new Set<string>();
+		for (const { party, external_code } of rows) {
+			const codes = priorCodesByParty.get(party) ?? new Set<string>();
 			codes.add(external_code);
-			priorCodes.set(delivery_fid, codes);
+			priorCodesByParty.set(party, codes);
 		}
 	}
-	const nextCode = (fid: string) => {
-		const existing = priorCodes.get(fid);
-		const base = `do:${fid}`;
+	const nextCycleCode = (customerCode: string, partyId: Id<'parties'>) => {
+		const existing = priorCodesByParty.get(partyId);
+		const base = `party:${customerCode}`;
 		if (!existing || !existing.has(base)) return base;
 		let cycle = existing.size + 1;
 		while (existing.has(`${base}:${cycle}`)) cycle += 1;
 		return `${base}:${cycle}`;
 	};
-	const billDate = (value: string | null): PlainDate | null =>
-		value === null || value <= '1901-01-01' ? null : decodePlainDate(value);
+
+	const toDeliveryItem = (
+		delivery: typeof Delivery.Type,
+		reasons: readonly CreditBlockReason[],
+		prev?: CreditReleaseDeliveryItem
+	): CreditReleaseDeliveryItem => {
+		const doc = documents.get(`delivery:${delivery.fid}`);
+		const fromOrderFid =
+			delivery.order_fid !== null ? (ordersByFid.get(delivery.order_fid)?.id ?? null) : null;
+		const linkedOrder = doc?.order ?? fromOrderFid ?? prev?.order ?? null;
+		const fromOrderMap = linkedOrder !== null ? (ordersById.get(linkedOrder) ?? null) : null;
+		const orderNumber = fromOrderMap ?? prev?.order_number ?? null;
+		return {
+			fid: delivery.fid,
+			bill_number: delivery.bill_no,
+			bill_on: billDateText(delivery.bill_on),
+			order: linkedOrder,
+			order_number: orderNumber,
+			delivery: doc?.id ?? prev?.delivery ?? null,
+			block_reasons: [...reasons],
+			content_hash: delivery.contents,
+			status: 'blocked',
+			released_by: null,
+			released_at: null
+		};
+	};
 
 	const identity = (code: string) => ({ $id: code, external_code: code, observed_at });
-	const done = new Set<string>();
-	const closed = moves.flatMap(({ fid, move, delivery }) => {
-		const code = open.get(fid)?.external_code;
-		if (!code) return [];
-		const source_status =
-			move === 'clear'
-				? ('cleared' as const)
-				: move === 'withdraw'
-					? ('withdrawn' as const)
-					: move === 'release'
-						? ('released' as const)
-						: move === 'bypass'
-							? ('bypassed' as const)
-							: null;
-		if (source_status === null) return [];
-		done.add(fid);
-		return [
-			{
-				...identity(code),
-				$version: hash([source_status]),
-				source_status,
-				...(move === 'release' || move === 'bypass'
-					? { released_by: delivery?.checker || null, released_at: observed_at }
-					: {})
-			}
-		];
-	});
-	// the highest limit seen since a raise was agreed: one lower than it was lowered on purpose
-	const seenLimits = [...approved].flatMap(([customer_id, own]) => {
-		const limit = customers.get(customer_id)?.credit_limit;
-		return limit === undefined || !isAmount(limit)
-			? []
-			: own.flatMap(({ delivery: { fid }, release }) =>
-					release.raise_from !== null &&
-					!moves.some((move) => move.fid === fid) &&
-					BigDecimal.isGreaterThan(
-						BigDecimal.fromStringUnsafe(limit),
-						BigDecimal.fromStringUnsafe(release.raise_from)
-					)
-						? [
-								{
-									...identity(release.external_code),
-									$version: hash(['raise_from', limit]),
-									raise_from: limit
-								}
-							]
-						: []
-				);
-	});
-	const opened = yield* checked(() =>
-		moves.flatMap(({ fid, move, delivery, judged }) => {
-			if (move !== 'block' || !delivery || judged?.kind !== 'judged') return [];
-			const party = parties.get(delivery.customer_id);
-			if (!party) {
+	const emittedRows: Record<string, Json>[] = [];
+	const nextWatched = new Set<string>();
+	let hasFollowUpCycle = false;
+
+	for (const customerCode of [...allCustomerCodes].sort()) {
+		const open = openByCustomerCode.get(customerCode);
+		const liveBlocked = blockedDeliveriesByCustomer.get(customerCode) ?? [];
+		const customer = customers.get(customerCode);
+		const partyId = open?.party ? open.party.id : parties.get(customerCode);
+		if (!partyId) {
+			for (const delivery of liveBlocked) {
 				issues.push(
 					`Kingdee customer ${delivery.customer_id} of ${delivery.bill_no} is not synchronized.`
 				);
-				return [];
 			}
-			const document = documents.get(`delivery:${fid}`);
-			const said = {
-				delivery_fid: fid,
-				bill_number: delivery.bill_no,
-				bill_on: billDate(delivery.bill_on),
-				party,
-				order:
-					document?.order ??
-					(delivery.order_fid === null ? null : (orders.get(delivery.order_fid) ?? null)),
-				delivery: document?.id ?? null,
-				currency: 'CNY' as const,
-				source_status: 'blocked' as const,
-				bill_amount: delivery.total,
-				block_reasons: [...judged.reasons],
-				content_hash: delivery.contents,
+			continue;
+		}
+
+		// Case 1: No currently open release for this customer -> open a fresh cycle if any DO is blocked.
+		if (!open) {
+			if (liveBlocked.length === 0) continue;
+			const items = sortCreditDeliveries(
+				liveBlocked.map((delivery) => {
+					const judged = judgedByFid.get(delivery.fid);
+					return toDeliveryItem(delivery, judged?.kind === 'judged' ? judged.reasons : []);
+				})
+			);
+			const amountsMap = new Map(liveBlocked.map((d) => [d.fid, d.total]));
+			const delivery_amounts = amountsFor(items, amountsMap);
+			const total_amount = sumDeliveryAmounts(delivery_amounts.map((a) => a.amount));
+			const block_reasons = unionReasons(items);
+			const bill_numbers = formatBillNumbers(items);
+			const code = nextCycleCode(customerCode, partyId);
+			for (const d of items) nextWatched.add(d.fid);
+			emittedRows.push({
+				...identity(code),
+				$version: hash(['open', items, delivery_amounts]),
+				party: partyId,
+				currency: 'CNY',
+				source_status: 'blocked',
+				deliveries: items,
+				delivery_amounts,
+				delivery_count: items.length,
+				bill_numbers,
+				total_amount,
+				block_reasons,
 				released_by: null,
 				released_at: null
-			};
-			const held = open.get(fid);
-			const code = held?.external_code ?? nextCode(fid);
-			// Derive approval resets from openReleases alone so a concurrent approval committed during the poll is not wiped.
-			const resetApproval = held?.approval_status === 'approved';
-			return [
-				{
-					...identity(code),
-					// an approval may be taken back twice for the same reason, and each time is news
-					$version: hash([said, resetApproval ? observed_at : null]),
-					...said,
-					...(resetApproval
-						? {
-								approval_status: 'none' as const,
-								route: null,
-								raise_from: null,
-								raise_to: null,
-								approved_content_hash: null
-							}
-						: {})
+			});
+			continue;
+		}
+
+		// Case 2: Customer already has an open release row -> evaluate every existing DO + any newly blocked DOs.
+		const isApproved = open.approval_status === 'approved' && !open.$approval;
+		const approvedFids = new Set(open.approved_fids ?? []);
+		const approvedHashes = approvedHashByFid(open.approved_hashes);
+		const amountsMap = new Map<string, string>(
+			(open.delivery_amounts ?? []).map((a) => [a.fid, a.amount])
+		);
+		for (const delivery of deliveriesByFid.values()) {
+			if (delivery.customer_id === customerCode) amountsMap.set(delivery.fid, delivery.total);
+		}
+
+		// Pre-evaluate live fit for approved permanent raises
+		const permanentAgreedLimit =
+			isApproved &&
+			open.route === 'permanent' &&
+			open.raise_from !== null &&
+			open.raise_to !== null &&
+			customer &&
+			settings.ok &&
+			isAmount(customer.credit_limit)
+				? !BigDecimal.isLessThan(
+						BigDecimal.fromStringUnsafe(customer.credit_limit),
+						BigDecimal.fromStringUnsafe(open.raise_from)
+					)
+					? open.raise_to
+					: null
+				: undefined;
+		const owedBaseline =
+			customer && settings.ok ? computeCreditExposure(settings.plan, customer, null) : null;
+
+		const existingByFid = new Map(open.deliveries.map((d) => [d.fid, d]));
+		const resolvedItems: CreditReleaseDeliveryItem[] = [];
+		const remainingBlocked: CreditReleaseDeliveryItem[] = [];
+		let anyApprovedEdited = false;
+		let anyUnjudged = false;
+
+		for (const prev of open.deliveries) {
+			if (prev.status !== 'blocked') {
+				resolvedItems.push(prev);
+				continue;
+			}
+			const delivery = deliveriesByFid.get(prev.fid);
+			const judged = delivery ? (judgedByFid.get(prev.fid) ?? null) : null;
+			const prevApprovedHash = approvedHashes.get(prev.fid) ?? null;
+			const wasApproved =
+				isApproved &&
+				(approvedFids.size === 0 || approvedFids.has(prev.fid)) &&
+				prevApprovedHash !== null;
+			const state: DeliveryNow =
+				!delivery || isOn(delivery.cancelled)
+					? { kind: 'void' }
+					: delivery.checker_id > 0
+						? { kind: 'audited', content_hash: delivery.contents }
+						: judged?.kind === 'judged'
+							? {
+									kind: 'unaudited',
+									content_hash: delivery.contents,
+									blocked: judged.reasons.length > 0,
+									agreed: true
+								}
+							: { kind: 'unjudged' };
+			if (state.kind === 'unjudged') {
+				anyUnjudged = true;
+				remainingBlocked.push(prev);
+				continue;
+			}
+			const move = releaseMove(
+				wasApproved
+					? { state: 'approved', approved_content_hash: prevApprovedHash }
+					: { state: 'blocked' },
+				state
+			);
+			if (move === 'release') {
+				resolvedItems.push({
+					...prev,
+					status: 'released',
+					released_by: delivery?.checker || null,
+					released_at: observed_at
+				});
+			} else if (move === 'bypass') {
+				resolvedItems.push({
+					...prev,
+					status: 'bypassed',
+					released_by: delivery?.checker || null,
+					released_at: observed_at
+				});
+			} else if (move === 'clear') {
+				resolvedItems.push({ ...prev, status: 'cleared' });
+			} else if (move === 'withdraw') {
+				resolvedItems.push({ ...prev, status: 'withdrawn' });
+			} else if (move === 'none') {
+				// Still waiting as approved (unchanged)
+				remainingBlocked.push(prev);
+			} else if (move === 'block' && delivery) {
+				if (wasApproved && delivery.contents !== prevApprovedHash) {
+					anyApprovedEdited = true;
 				}
+				const reasons = judged?.kind === 'judged' ? judged.reasons : prev.block_reasons;
+				remainingBlocked.push(toDeliveryItem(delivery, reasons, prev));
+			}
+		}
+
+		// Append any newly blocked DOs for this customer that aren't already in open.deliveries
+		for (const delivery of liveBlocked) {
+			if (existingByFid.has(delivery.fid)) continue;
+			const judged = judgedByFid.get(delivery.fid);
+			remainingBlocked.push(
+				toDeliveryItem(delivery, judged?.kind === 'judged' ? judged.reasons : [])
+			);
+		}
+
+		const releasedCount = resolvedItems.filter((d) => d.status === 'released').length;
+		const bypassedCount = resolvedItems.filter((d) => d.status === 'bypassed').length;
+
+		// For an approved permanent release, determine which remaining approved DOs still fit under the approved ceiling.
+		const waitingApproved = isApproved
+			? sortCreditDeliveries(
+					remainingBlocked.filter((d) => {
+						const expected = approvedHashes.get(d.fid);
+						return (
+							(approvedFids.size === 0 || approvedFids.has(d.fid)) &&
+							expected !== undefined &&
+							d.content_hash === expected
+						);
+					})
+				)
+			: [];
+		let stillWaitingFits = waitingApproved.length > 0;
+		let limitLowered = false;
+		if (
+			isApproved &&
+			open.route === 'permanent' &&
+			waitingApproved.length > 0 &&
+			customer &&
+			owedBaseline !== null
+		) {
+			if (permanentAgreedLimit === null) {
+				limitLowered = true;
+				stillWaitingFits = false;
+			} else if (permanentAgreedLimit !== undefined && isAmount(customer.credit_limit)) {
+				const slots = allocateDeliverySlots(
+					customer.credit_limit,
+					permanentAgreedLimit,
+					owedBaseline,
+					waitingApproved.map((d) => ({ fid: d.fid, amount: amountsMap.get(d.fid) ?? null }))
+				);
+				stillWaitingFits = slots.fitting.length > 0;
+			}
+		}
+
+		const shouldCloseAsReleased =
+			isApproved &&
+			releasedCount > 0 &&
+			(!stillWaitingFits || waitingApproved.length === 0) &&
+			!anyUnjudged;
+		const shouldCloseAsBypassed = !shouldCloseAsReleased && bypassedCount > 0 && !anyUnjudged;
+		const shouldCloseAsClearedOrWithdrawn =
+			!shouldCloseAsReleased &&
+			!shouldCloseAsBypassed &&
+			remainingBlocked.length === 0 &&
+			!anyUnjudged;
+
+		if (shouldCloseAsReleased || shouldCloseAsBypassed || shouldCloseAsClearedOrWithdrawn) {
+			const closedStatus = shouldCloseAsReleased
+				? ('released' as const)
+				: shouldCloseAsBypassed
+					? ('bypassed' as const)
+					: resolvedItems.some((d) => d.status === 'cleared')
+						? ('cleared' as const)
+						: ('withdrawn' as const);
+			const closedDeliveries = sortCreditDeliveries(resolvedItems);
+			const closedAmounts = amountsFor(closedDeliveries, amountsMap);
+			const checkers = [
+				...new Set(closedDeliveries.flatMap((d) => (d.released_by ? [d.released_by] : [])))
 			];
-		})
-	);
+			emittedRows.push({
+				...identity(open.external_code),
+				$version: hash(['close', closedStatus, closedDeliveries]),
+				source_status: closedStatus,
+				deliveries: closedDeliveries,
+				delivery_amounts: closedAmounts,
+				delivery_count: closedDeliveries.length,
+				bill_numbers: formatBillNumbers(closedDeliveries),
+				total_amount: sumDeliveryAmounts(closedAmounts.map((a) => a.amount)),
+				block_reasons: unionReasons(closedDeliveries),
+				...(closedStatus === 'released' || closedStatus === 'bypassed'
+					? {
+							released_by: checkers.length > 0 ? checkers.join(', ') : null,
+							released_at: observed_at
+						}
+					: {})
+			});
+			// Remaining blocked DOs (e.g. overflow DOs or newly blocked DOs) open a fresh cycle on the immediate next page!
+			if (remainingBlocked.length > 0) {
+				hasFollowUpCycle = true;
+				for (const d of remainingBlocked) nextWatched.add(d.fid);
+			}
+			continue;
+		}
+
+		// Case 2b: Release stays open (`source_status: 'blocked'`).
+		// Drop cleared/withdrawn DOs from an unapproved open case; keep resolved released DOs during an in-flight approved case.
+		const keptItems = sortCreditDeliveries([
+			...(isApproved ? resolvedItems : []),
+			...remainingBlocked
+		]);
+		for (const d of remainingBlocked) nextWatched.add(d.fid);
+
+		// Determine if an active approval must be reset (DO changed in Kingdee, limit lowered, or zero approved DOs fit).
+		const mustResetApproval =
+			isApproved && releasedCount === 0 && (anyApprovedEdited || limitLowered || !stillWaitingFits);
+
+		const finalDeliveries = keptItems;
+		const finalAmounts = amountsFor(finalDeliveries, amountsMap);
+		const activeForTotals = finalDeliveries.filter(
+			(d) => d.status === 'blocked' || d.status === 'released'
+		);
+		const finalTotal = sumDeliveryAmounts(
+			activeForTotals.map((d) => amountsMap.get(d.fid) ?? null)
+		);
+		const finalReasons = unionReasons(remainingBlocked);
+		const finalBills = formatBillNumbers(finalDeliveries);
+
+		// Check if live limit rose above `raise_from` while an approved permanent release waits (ratchet high-water mark).
+		const raisedLimit =
+			isApproved &&
+			!mustResetApproval &&
+			open.route === 'permanent' &&
+			open.raise_from !== null &&
+			customer &&
+			isAmount(customer.credit_limit) &&
+			BigDecimal.isGreaterThan(
+				BigDecimal.fromStringUnsafe(customer.credit_limit),
+				BigDecimal.fromStringUnsafe(open.raise_from)
+			)
+				? customer.credit_limit
+				: null;
+
+		const prevSig = payloadSignature({
+			source_status: open.source_status,
+			deliveries: open.deliveries,
+			delivery_amounts: open.delivery_amounts ?? [],
+			block_reasons: open.block_reasons ?? [],
+			total_amount: open.total_amount ?? null,
+			bill_numbers: open.bill_numbers
+		});
+		const nextSig = payloadSignature({
+			source_status: 'blocked',
+			deliveries: finalDeliveries,
+			delivery_amounts: finalAmounts,
+			block_reasons: finalReasons,
+			total_amount: finalTotal,
+			bill_numbers: finalBills
+		});
+
+		// Emit NOTHING when nothing on this customer's case actually changed (preserves pending $approval untouched!).
+		if (prevSig === nextSig && !mustResetApproval && raisedLimit === null) continue;
+
+		emittedRows.push({
+			...identity(open.external_code),
+			$version: hash([nextSig, mustResetApproval ? observed_at : null, raisedLimit]),
+			source_status: 'blocked',
+			deliveries: finalDeliveries,
+			delivery_amounts: finalAmounts,
+			delivery_count: finalDeliveries.length,
+			bill_numbers: finalBills,
+			total_amount: finalTotal,
+			block_reasons: finalReasons,
+			...(raisedLimit !== null ? { raise_from: raisedLimit } : {}),
+			...(mustResetApproval
+				? {
+						approval_status: 'none',
+						route: null,
+						raise_from: null,
+						raise_to: null,
+						approved_fids: null,
+						approved_hashes: null
+					}
+				: {})
+		});
+	}
+
 	return {
-		rows: [...closed, ...seenLimits, ...opened],
+		rows: emittedRows,
 		cursor: {
 			account,
 			policy,
-			// a release left to its approvers is looked at again, until what they decide meets what Kingdee holds then
-			fingerprint:
-				issues.length > 0 || releases.rows.some(({ $approval }) => $approval)
-					? ''
-					: seen.fingerprint,
-			watched: [...new Set([...open.keys(), ...opened.map(({ delivery_fid }) => delivery_fid)])]
-				.filter((fid) => !done.has(fid))
-				.sort()
+			// Clear fingerprint when a follow-up cycle must open on the next page or when issues require re-checking.
+			fingerprint: issues.length > 0 || hasFollowUpCycle ? '' : seen.fingerprint,
+			watched: [...nextWatched].sort()
 		},
-		more: false,
+		more: hasFollowUpCycle,
 		health:
 			issues.length > 0
 				? {

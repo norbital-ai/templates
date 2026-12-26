@@ -10,6 +10,7 @@ export default policy({
 		source_stock_commitments: { read: true },
 		transactions: { queries: { logistics: { history: true } } },
 		credit_controls: { read: true },
+		credit_release_orders: { read: true },
 		credit_releases: { queries: { logistics: { history: true } } },
 		commercial_settings: { queries: { logistics: {} } },
 		parties: { queries: { logistics: {} } },

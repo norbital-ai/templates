@@ -393,39 +393,40 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 				]);
 				yield* t.syncs.write('credit_releases.sync.kingdee', [
 					{
-						external_code: 'do:8001',
+						external_code: 'party:101:1',
 						source: instance,
-						delivery_fid: '8001',
-						bill_number: 'XOUT-8001',
 						party: customer.id,
 						currency: 'CNY',
 						source_status: 'blocked',
-						bill_amount: '20000.00',
+						deliveries: [
+							{
+								fid: '8001',
+								bill_number: 'XOUT-8001',
+								bill_on: '2026-10-15',
+								order: null,
+								order_number: null,
+								delivery: null,
+								block_reasons: ['over_limit'],
+								content_hash: 'A'.repeat(64),
+								status: 'blocked',
+								released_by: null,
+								released_at: null
+							}
+						],
+						delivery_amounts: [{ fid: '8001', amount: '20000.00' }],
+						delivery_count: 1,
+						bill_numbers: 'XOUT-8001',
+						total_amount: '20000.00',
 						block_reasons: ['over_limit'],
-						content_hash: 'A'.repeat(64),
-						observed_at: '2026-10-15T04:00:00.000Z'
-					},
-					{
-						external_code: 'do:8002',
-						source: instance,
-						delivery_fid: '8002',
-						bill_number: 'XOUT-8002',
-						party: customer.id,
-						currency: 'CNY',
-						source_status: 'blocked',
-						bill_amount: '50000.00',
-						block_reasons: ['over_limit'],
-						content_hash: 'A'.repeat(64),
 						observed_at: '2026-10-15T04:00:00.000Z'
 					}
 				]);
-				const releases = (yield* admin.query.credit_releases({
-					name: 'row',
-					where: { source: { eq: instance } }
-				})).rows;
-				const firstRelease = releases.find((r) => r.bill_number === 'XOUT-8001');
-				const secondRelease = releases.find((r) => r.bill_number === 'XOUT-8002');
-				if (!firstRelease || !secondRelease) throw new Error('Expected seeded credit releases');
+				const firstRelease = firstRow(
+					(yield* admin.query.credit_releases({
+						name: 'row',
+						where: { external_code: { eq: 'party:101:1' } }
+					})).rows
+				);
 
 				// A manager asks for a raise, which another manager agrees to, and then it is sent to Kingdee
 				const raiseReq = held(
@@ -456,6 +457,52 @@ layer(credit, { excludeTestServices: true })('profiles and credit releases', (te
 				).of('parties');
 				yield* t.deliver();
 				expect(creditWrites.sent).toHaveLength(1);
+
+				// Close cycle 1 so a second cycle opens for the denied-grant test
+				yield* t.syncs.write('credit_releases.sync.kingdee', [
+					{
+						external_code: 'party:101:1',
+						source: instance,
+						source_status: 'released',
+						observed_at: '2026-10-15T04:05:00.000Z'
+					}
+				]);
+				yield* t.syncs.write('credit_releases.sync.kingdee', [
+					{
+						external_code: 'party:101:2',
+						source: instance,
+						party: customer.id,
+						currency: 'CNY',
+						source_status: 'blocked',
+						deliveries: [
+							{
+								fid: '8002',
+								bill_number: 'XOUT-8002',
+								bill_on: '2026-10-15',
+								order: null,
+								order_number: null,
+								delivery: null,
+								block_reasons: ['over_limit'],
+								content_hash: 'A'.repeat(64),
+								status: 'blocked',
+								released_by: null,
+								released_at: null
+							}
+						],
+						delivery_amounts: [{ fid: '8002', amount: '50000.00' }],
+						delivery_count: 1,
+						bill_numbers: 'XOUT-8002',
+						total_amount: '50000.00',
+						block_reasons: ['over_limit'],
+						observed_at: '2026-10-15T04:10:00.000Z'
+					}
+				]);
+				const secondRelease = firstRow(
+					(yield* admin.query.credit_releases({
+						name: 'row',
+						where: { external_code: { eq: 'party:101:2' } }
+					})).rows
+				);
 
 				// A right the database administrator has not given is said on the release
 				creditWrites.deny = true;

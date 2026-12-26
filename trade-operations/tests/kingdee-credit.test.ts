@@ -490,22 +490,39 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 					]);
 					yield* t.syncs.write('credit_releases.sync.kingdee', [
 						{
-							external_code: `do:${fid}`,
+							external_code: `party:101:${fid}`,
 							source: instance,
-							delivery_fid: fid,
-							bill_number: `XOUT-${fid}`,
 							party: party.id,
 							currency: 'CNY',
 							source_status: 'blocked',
-							bill_amount: '30000.00',
+							deliveries: [
+								{
+									fid,
+									bill_number: `XOUT-${fid}`,
+									bill_on: '2026-11-17',
+									order: null,
+									order_number: null,
+									delivery: null,
+									block_reasons: ['over_limit'],
+									content_hash: 'A'.repeat(64),
+									status: 'blocked',
+									released_by: null,
+									released_at: null
+								}
+							],
+							delivery_amounts: [{ fid, amount: '30000.00' }],
+							delivery_count: 1,
+							bill_numbers: `XOUT-${fid}`,
+							total_amount: '30000.00',
 							block_reasons: ['over_limit'],
-							content_hash: 'A'.repeat(64),
 							observed_at: '2026-11-17T03:00:00.000Z'
 						}
 					]);
 					const release = firstRow(
-						(yield* as.query.credit_releases({ name: 'row', where: { delivery_fid: { eq: fid } } }))
-							.rows
+						(yield* as.query.credit_releases({
+							name: 'row',
+							where: { external_code: { eq: `party:101:${fid}` } }
+						})).rows
 					);
 					yield* as.update.credit_releases([
 						{
@@ -521,9 +538,9 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 						fid,
 						party: '101',
 						seen: 'A'.repeat(64),
-						release_id: release.id,
+						release_id: `${release.id}_${fid}`,
 						approved: expect.stringContaining(
-							`<do id="${fid}" contents="${'A'.repeat(64)}" from="100000.00" to="`
+							`<do seq="1" id="${fid}" contents="${'A'.repeat(64)}" from="100000.00" to="`
 						),
 						formula: expect.stringContaining('<item name="invoices_paid" sign="-1"/>')
 					});
@@ -543,6 +560,15 @@ layer(credits, { excludeTestServices: true })('Kingdee credit', (it) => {
 					expect(write?.arguments.stmt).toMatch(
 						/UPDATE l SET FEntryQtyPara1=l\.FEntryQtyPara1-n\.quantity,FEntryQtyPara2=l\.FEntryQtyPara2\+n\.quantity/
 					);
+					// Close this cycle so the next policy iteration can open a fresh blocked cycle for the same customer
+					yield* t.syncs.write('credit_releases.sync.kingdee', [
+						{
+							external_code: `party:101:${fid}`,
+							source: instance,
+							source_status: 'released',
+							observed_at: '2026-11-17T03:05:00.000Z'
+						}
+					]);
 				}
 				expect(writes).toHaveLength(2);
 				expect(String(writes[1]?.arguments.stmt)).not.toContain('UPDATE dbo.t_Organization');

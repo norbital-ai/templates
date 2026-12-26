@@ -9,7 +9,7 @@
 	let { ctx }: { ctx: PageContext } = $props();
 	const hasReleases = $derived(Boolean(ctx.catalog?.credit_releases));
 	const commercialReleases = $derived(ctx.catalog?.credit_releases?.query === undefined);
-	// active is a delivery Kingdee still holds, whatever was said of it here; the rest was audited, voided or let go
+	// active is a customer case Kingdee still holds; the rest was audited, voided or cleared
 	const scopes = {
 		active: { source_status: { eq: 'blocked' } },
 		finished: { source_status: { in: ['released', 'cleared', 'withdrawn', 'bypassed'] } },
@@ -17,27 +17,25 @@
 	} as const;
 	const scopeNames = ['active', 'finished', 'all'] as const;
 	let scope = $state<(typeof scopeNames)[number]>('active');
-	const approval = $derived({
-		field: 'approval_status',
-		label: ctx.t('models.credit_releases.fields.approval_status'),
-		cell: approvalCell
+	const statusCol = $derived({
+		field: 'status',
+		label: ctx.t('models.credit_releases.fields.status'),
+		cell: statusCell
 	} as const);
 	const releaseColumns = $derived([
-		'bill_number',
 		'party',
-		'order',
-		'source_status',
-		approval,
+		'bill_numbers',
+		'delivery_count',
+		statusCol,
 		'block_reasons',
-		...(commercialReleases ? (['bill_amount'] as const) : []),
+		...(commercialReleases ? (['total_amount'] as const) : []),
 		'route',
 		...(commercialReleases ? (['raise_to'] as const) : []),
-		'released_by',
 		'observed_at'
 	] as const);
 </script>
 
-{#snippet approvalCell({ row }: { row: Row })}<ReleaseApproval {ctx} {row} />{/snippet}
+{#snippet statusCell({ row }: { row: Row })}<ReleaseApproval {ctx} {row} />{/snippet}
 {#snippet scopeBar()}
 	<ReportScope label={ctx.t('reports.scope.filters')}>
 		<InputGroup label={ctx.t('component.scope_show')} for="releases-scope">

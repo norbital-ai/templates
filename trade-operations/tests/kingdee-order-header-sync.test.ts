@@ -448,15 +448,19 @@ layer(ledger(), { excludeTestServices: true })('a sale held for approval', (it) 
 			yield* s.t.deliver();
 			expect(s.entries()).toHaveLength(1);
 			expect(sameDecimal(String(s.entries()[0]?.quantity), '15')).toBe(true);
-			// no read writes the order while it is held, and none fails for it
+			// Kingdee is SOT: an inbound Kingdee line change lands immediately without being blocked by a sibling pending approval.
 			kingdeeQuantity(s, '18');
 			yield* s.pull;
+			const afterPull = yield* s.read();
 			expect(
 				sameDecimal(
-					(yield* s.read()).order_lines.rows.find((row) => row.id === s.sale.line)?.quantity,
-					'15'
+					afterPull.order_lines.rows.find((row) => row.id === s.sale.line)?.quantity,
+					'18'
 				)
 			).toBe(true);
+			const heldSibling = afterPull.order_lines.rows.find((row) => row.id !== s.sale.line);
+			expect(heldSibling?.$approval).toBeDefined();
+			expect(s.entries()).toHaveLength(1);
 		})
 	);
 });

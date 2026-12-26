@@ -158,7 +158,8 @@ const priced = Effect.fnUntraced(function* (
 		},
 		{ concurrency: 'unbounded' }
 	);
-	const needGroups = groupIds.length > 0 || lines.some((l) => l.batch_sequence != null);
+	const needGroups =
+		groupIds.length > 0 || lines.some((l) => l.batch_sequence != null || l.before?.group != null);
 	const groups = needGroups
 		? (yield* ctx.query.order_groups({
 				name: 'row',
@@ -378,7 +379,8 @@ const reserveRefusal = (
 	order: Pick<StoredRow<'orders'>, 'direction' | 'owner' | 'kingdee'>,
 	before: Pick<StoredRow<'order_lines'>, 'reserved'> | null,
 	leaves: Parameters<typeof reservedAfter>[0],
-	kept: BigDecimal.BigDecimal
+	kept: BigDecimal.BigDecimal,
+	checkOwner = true
 ) => {
 	const asked = BigDecimal.fromStringUnsafe(String(leaves.reserved ?? '0'));
 	const was = BigDecimal.fromStringUnsafe(before?.reserved ?? '0');
@@ -388,6 +390,7 @@ const reserveRefusal = (
 	if (BigDecimal.isGreaterThan(asked, was) && kingdeeEnded(order))
 		return 'errors.kingdee_ended' as const;
 	if (
+		checkOwner &&
 		BigDecimal.isLessThan(asked, was) &&
 		!(ctx.actor.kind === 'member' && ctx.actor.id === order.owner)
 	)
@@ -685,6 +688,10 @@ export default model('order_lines', {
 				return changes.map(({ set }) => set);
 			}
 			const isSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;
+			const isGiveAutomation =
+				ctx.actor.kind === 'system' &&
+				'automation' in ctx.actor.by &&
+				ctx.actor.by.automation === 'give_reserved';
 			if (
 				ctx.actor.kind !== 'system' &&
 				changes.some(({ set }) => set.shipped_quantity != null || set.line_closed != null)
@@ -747,9 +754,11 @@ export default model('order_lines', {
 						order: after.order,
 						warehouse: order.warehouse,
 						date: resolvedGroup?.estimated_delivery_date ?? order.estimated_delivery_date ?? null,
+						beforeDate: null,
 						unit: derivedRow.unit,
 						open: fixedQty3(computeOpenQty(leaves)),
 						reserved: fixedQty3(kept),
+						beforeReserved: '0',
 						raised: BigDecimal.isPositive(kept)
 					});
 				}
@@ -787,6 +796,10 @@ export default model('order_lines', {
 			});
 			const byId = new Map(orders.rows.map((order) => [order.id, order]));
 			const isSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;
+			const isGiveAutomation =
+				ctx.actor.kind === 'system' &&
+				'automation' in ctx.actor.by &&
+				ctx.actor.by.automation === 'give_reserved';
 			yield* note(
 				ctx,
 				byOf(ctx.actor),
@@ -827,6 +840,10 @@ export default model('order_lines', {
 				return changes.map(({ set }) => set);
 			}
 			const isSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;
+			const isGiveAutomation =
+				ctx.actor.kind === 'system' &&
+				'automation' in ctx.actor.by &&
+				ctx.actor.by.automation === 'give_reserved';
 			if (
 				changes.some(
 					({ before, set }) => set.product !== undefined && set.product !== before.product
@@ -881,10 +898,11 @@ export default model('order_lines', {
 						? groupByOrderSeq.get(`${before.order}:${set.batch_sequence}`)
 						: undefined;
 				const batch = added ?? (after.group ? groupById.get(after.group) : undefined);
+				const beforeBatch = before.group ? groupById.get(before.group) : undefined;
 				const leaves = { ...after, quantity: derivedRow.quantity };
 				const kept = reservedAfter(leaves);
-				if (ctx.actor.kind !== 'system' && set.reserved !== undefined) {
-					const refusal = reserveRefusal(ctx, order, before, leaves, kept);
+				if ((ctx.actor.kind !== 'system' || isGiveAutomation) && set.reserved !== undefined) {
+					const refusal = reserveRefusal(ctx, order, before, leaves, kept, !isGiveAutomation);
 					if (refusal) return yield* ctx.refuse(refusal, { row: i, field: 'reserved' });
 				}
 				if (order.direction === 'sales') {
@@ -903,9 +921,12 @@ export default model('order_lines', {
 						order: before.order,
 						warehouse: order.warehouse,
 						date: batch?.estimated_delivery_date ?? order.estimated_delivery_date ?? null,
+						beforeDate:
+							beforeBatch?.estimated_delivery_date ?? order.estimated_delivery_date ?? null,
 						unit: derivedRow.unit,
 						open: fixedQty3(computeOpenQty(leaves)),
 						reserved: fixedQty3(kept),
+						beforeReserved: before.reserved,
 						raised: BigDecimal.isGreaterThan(kept, BigDecimal.fromStringUnsafe(before.reserved))
 					});
 				}
@@ -922,8 +943,10 @@ export default model('order_lines', {
 				});
 			}
 
-			if (ctx.actor.kind !== 'system') {
+			if (ctx.actor.kind !== 'system' || isGiveAutomation) {
 				yield* checkReserve(ctx, reserving);
+			}
+			if (ctx.actor.kind !== 'system') {
 				const over = yield* overSellingLimit(ctx, limits, selling);
 				if (over)
 					return yield* ctx.refuse('errors.selling_limit', {

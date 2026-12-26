@@ -554,8 +554,6 @@ type OwnedOrder = Pick<
 	 * return), `null` before any.
 	 */
 	readonly write: 'pending' | 'ok' | 'failed' | null;
-	/** An approval holds the order: no sync may write it until it is decided. */
-	readonly held: boolean;
 };
 /**
  * The ledger's owned orders (confirmed, written to Kingdee, of `directions`) that `where` names, a keyset batch at a time
@@ -595,8 +593,7 @@ export const readOwned = Effect.fnUntraced(function* (
 					write_target: order.write_target,
 					source_order_key: order.source_order_key,
 					uuid,
-					write: order.$sync?.kingdee?.status ?? null,
-					held: order.$approval !== undefined
+					write: order.$sync?.kingdee?.status ?? null
 				});
 		}
 	};

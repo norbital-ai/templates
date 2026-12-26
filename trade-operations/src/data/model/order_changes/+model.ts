@@ -3,8 +3,8 @@ import { model } from '@norbital-ai/fuselage';
 import {
 	amount,
 	orderActions,
+	orderLabels,
 	orderNews,
-	orderTitles,
 	staffOf
 } from '../../../lib/order-notices.js';
 
@@ -57,25 +57,35 @@ export default model('order_changes', {
 				},
 				{ concurrency: 'unbounded' }
 			);
-			const titles = yield* orderTitles(ctx, orders.rows, sys_user.rows);
+			const labels = yield* orderLabels(ctx, orders.rows, sys_user.rows);
 			const news = orderNews(
 				changes,
 				new Map(
-					orders.rows.map(({ id, owner, lines }) => [
-						id,
-						{
-							id,
-							owner,
-							title: titles.get(id) ?? '',
-							deliveries: lines
-								.map(({ product_name, quantity, unit, group }) =>
-									[group?.estimated_delivery_date, `${product_name} ${amount(quantity, unit)}`]
-										.filter(Boolean)
-										.join(' · ')
-								)
-								.toSorted()
-						}
-					])
+					orders.rows.flatMap(({ id, owner, lines }) => {
+						const label = labels.get(id);
+						return label
+							? [
+									[
+										id,
+										{
+											id,
+											owner,
+											label,
+											deliveries: lines
+												.map(({ product_name, quantity, unit, group }) =>
+													[
+														group?.estimated_delivery_date,
+														`${product_name} ${amount(quantity, unit)}`
+													]
+														.filter(Boolean)
+														.join(' · ')
+												)
+												.toSorted()
+										}
+									] as const
+								]
+							: [];
+					})
 				),
 				staffOf(sys_user.rows, sys_team.rows)
 			);

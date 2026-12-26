@@ -31,10 +31,13 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 				expect((yield* heard).who).toEqual([]);
 				yield* settle(t);
 				const news = yield* heard;
-				const title = `Created [SO | — | anna | Northline Manufacturing | ${(yield* numbers(t, [order]))(order)}]`;
+				const num = (yield* numbers(t, [order]))(order);
+				const title = `Created SO-anna · Northline Manufacturing · ${num}`;
 				expect(news.who).toEqual([`anna: ${title}`, `leo: ${title}`, `mia: ${title}`]);
 				expect(news.said.every(({ email, order: opens }) => email && opens === order)).toBe(true);
-				expect(news.body(`leo: ${title}`)).toBe('What it delivers:\n2026-11-20 · Resin A 30 MT');
+				expect(news.body(`leo: ${title}`)).toBe(
+					'`SO` `anna` **Northline Manufacturing**\n\n| Date | Item |\n| --- | --- |\n| 2026-11-20 | Resin A 30 MT |'
+				);
 				// told once
 				yield* settle(t);
 				expect((yield* heard).who).toEqual([]);
@@ -49,8 +52,8 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 			yield* settle(t);
 			const news = yield* heard;
 			expect(news.who.map((who) => who.split(':')[0])).toEqual(['leo', 'mia', 'pat']);
-			expect(news.who[0]).toContain(`${(yield* numbers(t, [order]))(order)}]`);
-			expect(news.who[0]).toMatch(/^leo: Created \[PO \| — \| pat \| /);
+			expect(news.who[0]).toContain(`${(yield* numbers(t, [order]))(order)}`);
+			expect(news.who[0]).toMatch(/^leo: Created PO-pat · /);
 		})
 	);
 
@@ -96,9 +99,7 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 				// and who asked hears what was decided
 				expect((yield* review).said.map(({ member }) => member)).toEqual([anna.id]);
 				// mia approved it and anna asked for it: both took part, and neither is told
-				expect((yield* heard).who).toEqual([
-					expect.stringMatching(/^leo: Created \[SO \| — \| anna \| /)
-				]);
+				expect((yield* heard).who).toEqual([expect.stringMatching(/^leo: Created SO-anna · /)]);
 
 				// so is a change of it: 20 MT to 25 MT
 				const order = asked.records.find(({ model }) => model === 'orders')?.id;
@@ -123,8 +124,10 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 				yield* (yield* t.as(mia)).approvals.decide(change.request_id, { decision: 'approve' });
 				yield* settle(t);
 				const news = yield* heard;
-				expect(news.who).toEqual([expect.stringMatching(/^leo: Edited \[SO /)]);
-				expect(news.body(news.who[0] ?? '')).toBe('What changed:\nResin A 20 MT → 25 MT');
+				expect(news.who).toEqual([expect.stringMatching(/^leo: Edited SO-anna · /)]);
+				expect(news.body(news.who[0] ?? '')).toBe(
+					'`SO` `anna` **Northline Manufacturing**\n\n| Item | Change |\n| --- | --- |\n| Resin A | 20 MT → 25 MT |'
+				);
 
 				// and so is its end: the delete is done in the approver's name, and who asked for it hears nothing either
 				const gone = yield* (yield* t.as(anna)).delete.orders([
@@ -135,7 +138,7 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 				expect((yield* heard).who).toEqual([]);
 				yield* (yield* t.as(mia)).approvals.decide(gone.request_id, { decision: 'approve' });
 				yield* settle(t);
-				expect((yield* heard).who).toEqual([expect.stringMatching(/^leo: Deleted \[SO /)]);
+				expect((yield* heard).who).toEqual([expect.stringMatching(/^leo: Deleted SO-anna · /)]);
 			})
 	);
 
@@ -158,24 +161,26 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 						yield* (yield* t.as(mia)).approvals.decide(held(asked), { decision: 'approve' });
 						yield* settle(t);
 						const news = yield* heard;
-						return news.who.map((who) => [who.replace(/\[.*$/, ''), news.body(who)]);
+						return news.who.map((who) => [who.replace(/SO-.*$/, ''), news.body(who)]);
 					});
 				const { id: line, group } = yield* lineOf(t, order);
 				if (!group) throw new Error('Expected a batch');
+				const header =
+					'`SO` `anna` **Northline Manufacturing**\n\n| Item | Change |\n| --- | --- |\n';
 				expect(
 					yield* told(
 						yield* asAnna.update.order_lines([
 							{ target: yield* t.target('order_lines', line), set: { quantity: '31000' } }
 						])
 					)
-				).toEqual([['leo: Edited ', 'What changed:\nResin A 30 MT → 31 MT']]);
+				).toEqual([['leo: Edited ', `${header}| Resin A | 30 MT → 31 MT |`]]);
 				expect(
 					yield* told(
 						yield* asAnna.create.order_lines([
 							{ order, group, product: PRODUCT, quantity: '5000', unit_price: '4', tax_rate: '9' }
 						])
 					)
-				).toEqual([['leo: Edited ', 'What changed:\n+ Resin A 5 MT']]);
+				).toEqual([['leo: Edited ', `${header}| — | + Resin A 5 MT |`]]);
 				expect(
 					yield* told(
 						yield* asAnna.update.order_groups([
@@ -185,13 +190,13 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 							}
 						])
 					)
-				).toEqual([['leo: Edited ', 'What changed:\n2026-11-20 → 2026-11-25']]);
+				).toEqual([['leo: Edited ', `${header}| — | 2026-11-20 → 2026-11-25 |`]]);
 				// the delete is done in the approver's name, and the line is gone when its order is asked for
 				expect(
 					yield* told(
 						yield* asAnna.delete.order_lines([{ target: yield* t.target('order_lines', line) }])
 					)
-				).toEqual([['leo: Edited ', 'What changed:\n− Resin A 31 MT']]);
+				).toEqual([['leo: Edited ', `${header}| — | − Resin A 31 MT |`]]);
 			})
 	);
 
@@ -310,16 +315,19 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 			yield* settle(t);
 			const news = yield* heard;
 			// whoever it was taken from hears of it too
-			const title = `Edited [SO | leo | ben | Northline Manufacturing | ${(yield* numbers(t, [order]))(order)}]`;
+			const title = `Edited SO-leo-ben · Northline Manufacturing · ${(yield* numbers(t, [order]))(order)}`;
 			expect(news.who).toEqual(['anna', 'ben', 'leo', 'mia'].map((who) => `${who}: ${title}`));
 			expect(news.body(`mia: ${title}`).split('\n').toSorted()).toEqual(
 				[
-					'What changed:',
-					'2026-11-20 → 2026-11-25',
-					'anna → ben',
-					'— → leo',
-					'Resin A 30 MT → 40 MT',
-					'+ Resin A 5 MT'
+					'`SO` `leo` `ben` **Northline Manufacturing**',
+					'',
+					'| Item | Change |',
+					'| --- | --- |',
+					'| — | 2026-11-20 → 2026-11-25 |',
+					'| — | anna → ben |',
+					'| — | — → leo |',
+					'| Resin A | 30 MT → 40 MT |',
+					'| — | + Resin A 5 MT |'
 				].toSorted()
 			);
 
@@ -354,13 +362,13 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 			const news = yield* heard;
 			const number = yield* numbers(t, [mine, ...others]);
 			expect(news.who).toEqual([
-				`anna: Archived [SO | — | anna | Northline Manufacturing | ${number(mine)}]`,
+				`anna: Archived SO-anna · Northline Manufacturing · ${number(mine)}`,
 				'ben: Orders archived: 2',
 				'leo: Orders archived: 3',
 				'mia: Orders archived: 3'
 			]);
 			const body = news.body('mia: Orders archived: 3');
-			for (const id of [mine, ...others]) expect(body).toContain(`| ${number(id)}]`);
+			for (const id of [mine, ...others]) expect(body).toContain(`| ${number(id)} |`);
 
 			// two saves half a minute apart or less are one notice as well
 			yield* admin.update.orders([
@@ -372,8 +380,8 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 			]);
 			yield* settle(t);
 			expect((yield* heard).who).toEqual([
-				`anna: Restored [SO | — | anna | Northline Manufacturing | ${number(mine)}]`,
-				`ben: Restored [SO | — | ben | Northline Manufacturing | ${number(others[0] ?? mine)}]`,
+				`anna: Restored SO-anna · Northline Manufacturing · ${number(mine)}`,
+				`ben: Restored SO-ben · Northline Manufacturing · ${number(others[0] ?? mine)}`,
 				'leo: Orders restored: 2',
 				'mia: Orders restored: 2'
 			]);
@@ -393,7 +401,9 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 			yield* settle(t);
 			const news = yield* heard;
 			expect(news.who).toEqual([expect.stringMatching(/^leo: Edited /)]);
-			expect(news.body(news.who[0] ?? '')).toBe('What changed:\n— → PO-77');
+			expect(news.body(news.who[0] ?? '')).toBe(
+				'`SO` `mia` **Northline Manufacturing**\n\n| Item | Change |\n| --- | --- |\n| — | — → PO-77 |'
+			);
 		})
 	);
 
@@ -409,7 +419,7 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 				const heard = yield* listener(t, people, 'orders');
 				yield* (yield* t.as(t.admin)).delete.orders([{ target: yield* t.target('orders', order) }]);
 				yield* settle(t);
-				const title = `Deleted [SO | — | anna | Northline Manufacturing | ${number}]`;
+				const title = `Deleted SO-anna · Northline Manufacturing · ${number}`;
 				expect((yield* heard).who).toEqual(['anna', 'leo', 'mia'].map((who) => `${who}: ${title}`));
 
 				const mistake = yield* sell(t, people.anna, '7', '2026-11-20');
@@ -418,7 +428,7 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 					{ target: yield* t.target('orders', mistake) }
 				]);
 				yield* settle(t);
-				expect((yield* heard).who.map((who) => who.split(' [')[0])).toEqual([
+				expect((yield* heard).who.map((who) => who.split(' SO-')[0])).toEqual([
 					'anna: Deleted',
 					'leo: Deleted',
 					'mia: Deleted'
@@ -451,7 +461,7 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 			);
 			const number = yield* numbers(t, all);
 			const told = (action: string, order: Id<'orders'>, owner = 'anna') =>
-				`${action} [SO | — | ${owner} | Northline Manufacturing | ${number(order)}]`;
+				`${action} SO-${owner} · Northline Manufacturing · ${number(order)}`;
 			const everyone = (title: string) => ['anna', 'leo', 'mia'].map((who) => `${who}: ${title}`);
 
 			yield* inKingdee(t, voided, { fid: '9001', status: 'void' });
@@ -468,7 +478,7 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 				['anna', 'ben', 'leo', 'mia'].map((who) => `${who}: ${told('Edited', taken, 'ben')}`)
 			);
 			expect(reassigned.body(`anna: ${told('Edited', taken, 'ben')}`)).toBe(
-				'What changed:\nanna → ben'
+				'`SO` `ben` **Northline Manufacturing**\n\n| Item | Change |\n| --- | --- |\n| — | anna → ben |'
 			);
 			// a DO of 12 against 10
 			yield* fromKingdee(t, over, { shipped_quantity: '12000' });
@@ -483,7 +493,9 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 			yield* settle(t);
 			const less = yield* heard;
 			expect(less.who).toEqual(everyone(told('Edited', cut)));
-			expect(less.body(`leo: ${told('Edited', cut)}`)).toBe('What changed:\nResin A 10 MT → 8 MT');
+			expect(less.body(`leo: ${told('Edited', cut)}`)).toBe(
+				'`SO` `anna` **Northline Manufacturing**\n\n| Item | Change |\n| --- | --- |\n| Resin A | 10 MT → 8 MT |'
+			);
 
 			yield* inKingdee(t, voided, { fid: '9001', status: 'void' });
 			yield* fromKingdee(t, over, { shipped_quantity: '12000' });
@@ -504,7 +516,7 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 			const second = yield* sell(t, people.anna, '12', '2026-11-20');
 			const number = yield* numbers(t, [first, second]);
 			const created = (order: Id<'orders'>) =>
-				`Created [SO | — | anna | Northline Manufacturing | ${number(order)}]`;
+				`Created SO-anna · Northline Manufacturing · ${number(order)}`;
 			const said = [...(yield* heard).who];
 			yield* settle(t);
 			said.push(...(yield* heard).who);

@@ -56,7 +56,7 @@ Keep a new model in the branch of the record that owns it. Moving a model folder
 
 - Apps: `analysis` (managers only), `commission` (one's own; everyone's for managers and Finance), `operations/dashboard`, `operations/partners`, `operations/trade`, `operations/warehouse`, `trade_configuration`
 - Kiosks: none
-- Automations: `warnings` (the alerts; it also clears reservations whose date passed), `note_order_changes`, `order_approved` and `order_notices` (what was done to orders), `commission_run`, and the page calls `ask_for_goods`, `kingdee_choices`, `kingdee_order_status`, `month_commission`, `team_day`
+- Automations: `warnings` (the alerts, including zero-cron midnight day-rollover `time` triggers; it also clears reservations whose date passed), `note_order_changes`, `order_approved` and `order_notices` (what was done to orders), `commission_run`, and the page calls `ask_for_goods`, `give_targets`, `give_reserved`, `kingdee_choices`, `kingdee_order_status`, `month_commission`, `team_day`
 - Policies: `all_orders`, `commission`, `configuration`, `finance`, `kingdee_sync`, `logistics`, `manager`, `order_notices`, `procurement`, `reports`, `sales`, `warnings`
 - Custom fields: none
 - Integrations: `kingdee`
@@ -73,7 +73,7 @@ Keep a new model in the branch of the record that owns it. Moving a model folder
 - An order mirrors Kingdee's SO or PO. A field of ours beside Kingdee's needs a contract that prints it or work that reads it; one that repeats another field, or that nobody fills, is not added.
 - Source confirmations, transactions (`draft` unaudited documents + `issued`/`void`), payments, `account_entries`, `trade_lines`, stock facts and `credit_releases.source_status` are read-only to members (written only by sync).
 - There is one delivery/invoice ledger and one payment ledger; do not create a parallel one.
-- An order is never refused for stock. The projection (`src/lib/projection.ts`) keeps nothing and is worked out from stock, open lines and `order_lines.reserved`; reserved goods are never taken, only given by the salesperson who reserved them. `warnings` tells of it ([stock projection and reservation](../../docs/0008-stock-projection-and-reservation.md)).
+- An order is never refused for stock. The projection (`src/lib/projection.ts`) keeps nothing and is worked out from stock, open lines and `order_lines.reserved`; reserved goods are never taken, only released or transferred by exact zero-sum atomic Give (`give_reserved` / `evaluateTransferBalance`, same product and warehouse region, no manager approval) by the salesperson who reserved them, while Reserve requires manager approval for Sales, fresh stock, and `Available >= 0`. `warnings` tells of it on changes, at zero-cron midnight rollover, and at 08:00 ([stock projection and reservation](../../docs/0008-stock-projection-and-reservation.md)).
 - Money is a value and a currency together; never add or convert across currencies. Table matrix aggregations stay explicit via `selection_matrix_aggregation` using `@norbital-ai/ui` (`sum_money`, `sum_quantity_by_unit`) so currencies, units, prices, rates, and percentages are never summed implicitly.
 
 ## Read next

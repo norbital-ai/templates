@@ -1,11 +1,11 @@
 import { policy } from '@norbital-ai/fuselage';
 import {
+	assessLineUpdate,
 	flowing,
 	localContacts,
 	managerWritableOrder,
 	memberOf,
 	ownOrder,
-	ownOrGiven,
 	releaseFields,
 	reviewRelease,
 	scopedOrders,
@@ -32,7 +32,14 @@ export default policy({
 		'Commercial manager: the sales orders of their team and of every team under it, and all purchasing.',
 	capabilities: {
 		apps: ['operations', 'analysis', 'commission'],
-		automations: ['kingdee_order_status', 'ask_for_goods', 'team_day', 'month_commission']
+		automations: [
+			'kingdee_order_status',
+			'ask_for_goods',
+			'give_targets',
+			'give_reserved',
+			'team_day',
+			'month_commission'
+		]
 	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
@@ -63,6 +70,7 @@ export default policy({
 		credit_controls: { read: true },
 		stock_balance_history: { read: true },
 		credit_snapshots: { read: true },
+		credit_release_orders: { read: true },
 		credit_releases: {
 			read: { history: true },
 			update: {
@@ -128,9 +136,11 @@ export default policy({
 			create: writable,
 			update: {
 				verdict: function* (changes, ctx) {
-					return (yield* ownOrGiven(ctx, changes, managerWritableOrder(ctx)))
-						? ctx.allow()
-						: yield* ctx.refuse('errors.manager_own_so_only');
+					const assessment = yield* assessLineUpdate(ctx, changes, managerWritableOrder(ctx));
+					if (assessment.kind === 'outside') return yield* ctx.refuse('errors.manager_own_so_only');
+					if (assessment.kind === 'invalid')
+						return yield* ctx.refuse(assessment.key, { row: assessment.row, field: 'reserved' });
+					return ctx.allow();
 				}
 			},
 			delete: writable
