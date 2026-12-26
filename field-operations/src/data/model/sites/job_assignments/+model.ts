@@ -140,7 +140,15 @@ export default model('job_assignments', {
 			/** The photos filed on a job: so a reader (a controller, the WhatsApp envoy) sees what was sent for it. */
 			photo_evidence: { fields: ['photo', 'source', 'flags', 'created_at'] },
 			site_id: {
-				fields: ['name', 'address', 'unit_number', 'site_code', 'client_name', 'site_key']
+				fields: [
+					'name',
+					'address',
+					'unit_number',
+					'house_type',
+					'site_code',
+					'client_name',
+					'site_key'
+				]
 			}
 		},
 		row: { fields: 'all' },

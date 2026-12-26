@@ -1,6 +1,6 @@
 import { workspace, recordAt } from './workspace.js';
 import { Effect } from 'effect';
-import type { Id } from '@norbital-ai/fuselage';
+import { PlainDate, type Id } from '@norbital-ai/fuselage';
 /** Customer activity, issues and files follow their project's customer through every write. */
 import { expect, it } from '@effect/vitest';
 import { committed } from '@norbital-ai/fuselage-cli/test';
@@ -59,5 +59,34 @@ it.live('activities infers its customer and follows project changes', () =>
 			company: customers[0],
 			project_id: null
 		});
+	}).pipe(Effect.scoped)
+);
+it.live('an administrator removes a wrong entry no record links to; nobody else may', () =>
+	Effect.gen(function* () {
+		const t = yield* workspace();
+		const admin = yield* t.as(t.admin),
+			rep = yield* t.as(t.member(['sales']));
+		const company = committed(yield* admin.create.companies([{ name: 'Wrong entry' }])).of(
+			'companies'
+		);
+		const task = committed(
+			yield* admin.create.tasks([
+				{ subject: 'Follow up', due_on: PlainDate.make('2026-12-31'), company: company.id }
+			])
+		).of('tasks');
+		expect(
+			(yield* Effect.flip(
+				rep.delete.companies([{ target: yield* t.target('companies', company.id) }])
+			))._tag
+		).toBe('ActRefused');
+		// its task still names it
+		yield* Effect.flip(
+			admin.delete.companies([{ target: yield* t.target('companies', company.id) }])
+		);
+		yield* admin.delete.tasks([{ target: yield* t.target('tasks', task.id) }]);
+		yield* admin.delete.companies([{ target: yield* t.target('companies', company.id) }]);
+		expect(
+			(yield* admin.query.companies({ name: 'default', where: { id: { eq: company.id } } })).rows
+		).toEqual([]);
 	}).pipe(Effect.scoped)
 );

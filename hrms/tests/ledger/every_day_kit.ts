@@ -70,7 +70,7 @@ const hiredOn = (seed: Seed, from: string, gender: string): Seed => ({
 	employee_profile: (seed.employee_profile ?? []).map((row) => ({ ...row, gender }))
 });
 /** An act HR may be refused (a rule, a balance, a rest day): that is an answer, and nothing was written. */
-const tried = <A, E extends { readonly _tag: string }, R>(act: Effect.Effect<A, E, R>) =>
+const tried = <E extends { readonly _tag: string }, R>(act: Effect.Effect<unknown, E, R>) =>
 	act.pipe(
 		Effect.asVoid,
 		Effect.catchIf(

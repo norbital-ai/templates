@@ -104,7 +104,7 @@ export default model('activities', {
 			fields: 'all',
 			project_id: { fields: ['project_number', 'project_name'] },
 			author: { fields: ['name'] },
-			source_message_id: { fields: ['transport', 'sender_name'] }
+			source_message_id: { fields: ['subject', 'transport', 'sender_name'] }
 		}
 	},
 	create: {

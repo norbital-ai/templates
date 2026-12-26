@@ -76,7 +76,9 @@ export default model('tasks', {
 					: {})
 			}));
 		}
-	}
+	},
+	// a wrong entry is an administrator's to remove, and no policy grants it; what still links to it holds it back
+	delete: {}
 });
 
 function* taskCompanies(

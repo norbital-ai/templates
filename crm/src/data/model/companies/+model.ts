@@ -206,5 +206,7 @@ export default model('companies', {
 				...marked(set, before, ctx.actor)
 			}));
 		}
-	}
+	},
+	// a wrong entry is an administrator's to remove, and no policy grants it; what still links to it holds it back
+	delete: {}
 });

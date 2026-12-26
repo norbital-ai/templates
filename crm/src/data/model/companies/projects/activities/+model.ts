@@ -44,8 +44,8 @@ const FILING = [
 	'contact_id'
 ] as const;
 
-/** What a write sends and what the transform derives: any of the writable columns, as a writer may send them. */
-type Patch = Partial<CreateInput<'activities'>>;
+/** What a write sends and what the transform derives: any of the writable columns but the status, which only a writer moves. */
+type Patch = Partial<Omit<CreateInput<'activities'>, 'status'>>;
 type Entry = {
 	readonly input: Patch;
 	/** The row after the write: on update, the stored row with `input` applied. */
@@ -226,7 +226,6 @@ const derived = Effect.fnUntraced(function* (
 						source_key: source.integration,
 						thread_key: source.conversation ?? source.thread ?? source.id
 					}),
-			status: after.status ?? 'open',
 			...calendarSync,
 			company,
 			...(filed

@@ -135,6 +135,8 @@ export default automation({
 					continue;
 				}
 			}
+			// cancelled before HQ knew its guests: it never was a meeting of a client's
+			if (before === undefined && cancelled) continue;
 			const emails = new Set(handlesOf(event));
 			const matched = [
 				...new Map(
@@ -178,13 +180,7 @@ export default automation({
 				calendar_status: entry.event_status,
 				calendar_etag: event.etag ?? null,
 				calendar_account: entry.account,
-				calendar_id: before?.calendar_id ?? entry.calendar_id,
-				status:
-					entry.event_status === 'cancelled' && before?.status !== 'done'
-						? ('cancelled' as const)
-						: before?.calendar_status === 'cancelled' && before.status === 'cancelled'
-							? ('open' as const)
-							: (before?.status ?? ('open' as const))
+				calendar_id: before?.calendar_id ?? entry.calendar_id
 			};
 			const routing = manual
 				? {}
@@ -218,6 +214,10 @@ export default automation({
 					set: {
 						...scheduled,
 						...routing,
+						// back on in Google: the meeting its cancellation closed opens again
+						...(before.calendar_status === 'cancelled' && before.status === 'cancelled'
+							? { status: 'open' as const }
+							: {}),
 						...(before.source_calendar === entry.id ? {} : { source_calendar: entry.id })
 					}
 				});

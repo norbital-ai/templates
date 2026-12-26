@@ -263,6 +263,34 @@ it.live(
 				status: 'cancelled',
 				calendar_status: 'cancelled'
 			});
+
+			// an appointment with someone HQ did not know is no meeting of its; cancelled once they are a contact, it is none still
+			const { id: _id, etag: _etag, ...like } = required(google.events.get('visit'));
+			const met = (id: string, email: string) => {
+				google.events.set(id, { ...like, id, attendees: [{ email }] });
+				google.edit(id, { status: 'confirmed', summary: id });
+			};
+			met('dropped', 'new@example.test');
+			yield* feed('unknown guest');
+			const { company_id } = required(
+				(yield* admin.query.contacts({
+					name: 'default',
+					where: { email: { eq: 'client@example.test' } }
+				})).rows[0]
+			);
+			committed(
+				yield* admin.create.contacts([
+					{ full_name: 'New Guest', email: 'new@example.test', company_id: required(company_id).id }
+				])
+			);
+			google.edit('dropped', { status: 'cancelled' });
+			met('review', 'new@example.test');
+			yield* feed('known guest');
+			const later = (yield* admin.query.activities({
+				name: 'row',
+				where: { external_id: { in: ['dropped', 'review'] } }
+			})).rows;
+			expect(later).toMatchObject([{ external_id: 'review', status: 'open' }]);
 		}).pipe(Effect.scoped)
 );
 
