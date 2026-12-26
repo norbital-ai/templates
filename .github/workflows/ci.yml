@@ -190,7 +190,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -218,9 +218,9 @@ jobs:
         if: matrix.shard == 1
         working-directory: hrms
         run: bun x fuselage check .
-      - name: fuselage test (shard ${{ matrix.shard }}/8)
+      - name: fuselage test (shard ${{ matrix.shard }}/16)
         working-directory: hrms
-        run: bun x fuselage test . --shard=${{ matrix.shard }}/8
+        run: bun x fuselage test . --shard=${{ matrix.shard }}/16
 
   hrms-publish:
     needs: [static, hrms-test]
