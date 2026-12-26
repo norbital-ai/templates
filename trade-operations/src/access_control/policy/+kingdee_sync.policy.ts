@@ -19,7 +19,7 @@ export default policy({
 		stock_snapshots: { crud: true },
 		credit_controls: { read: true, create: {}, update: {} },
 		credit_snapshots: { read: true, create: {}, update: {} },
-		credit_release_orders: { read: true },
+		credit_release_orders: { read: true, create: {} },
 		credit_releases: {
 			read: true,
 			create: {},

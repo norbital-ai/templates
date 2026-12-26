@@ -27,7 +27,13 @@ import {
 	type OpenRelease
 } from '../src/lib/credit-release.js';
 import { releaseAsker } from '../src/lib/order-review.js';
-import { kingdeeCatalogue, kingdeeFixture, Ledger, ledger } from './kingdee-fixture.js';
+import {
+	kingdeeCatalogue,
+	kingdeeFixture,
+	kingdeeSale,
+	Ledger,
+	ledger
+} from './kingdee-fixture.js';
 import { settle } from './office.js';
 import { firstRow, fixtureId } from './test-runtime.js';
 
@@ -173,6 +179,8 @@ type Do = {
 	status: number;
 	checker: number;
 	cancelled: boolean;
+	/** The sales order it was made from, by its Kingdee id. */
+	order_fid?: string;
 	/** Per-DO stock override (defaults to `kingdee.stock`). */
 	stock?: boolean;
 };
@@ -225,7 +233,7 @@ const shown = (one: Do) => ({
 	stamp: one.saves,
 	contents: contents(one),
 	total: one.amount,
-	order_fid: null
+	order_fid: one.order_fid ?? null
 });
 const credit = (customer_id: string, holds: Account) => ({
 	customer_id,
@@ -552,6 +560,42 @@ layer(releasing, { excludeTestServices: true })('a credit release', (it) => {
 				expect(updated101.total_amount).toBe('650.00');
 				expect(updated101.deliveries.map((d) => d.fid)).toEqual(['9001', '9002', '9004']);
 			})
+	);
+
+	it.effect('links a release to every sales order its DOs came from, once each', () =>
+		Effect.gen(function* () {
+			const { t, fixture } = yield* Ledger;
+			const sales = [
+				(yield* kingdeeSale(t, fixture)).order,
+				(yield* kingdeeSale(t, fixture)).order
+			];
+			yield* t.deliver();
+			yield* t.pull('orders');
+			const s = yield* setup();
+			const { rows } = yield* s.admin.query.orders({ name: 'row', where: { id: { in: sales } } });
+			const [first = '', second = ''] = sales.map(
+				(sale) => rows.find(({ id }) => id === sale)?.kingdee_fid ?? ''
+			);
+			const linked = Effect.gen(function* () {
+				yield* settle(s.t);
+				const release = yield* s.caseOf('101');
+				const links = yield* s.admin.query.credit_release_orders({
+					name: 'row',
+					where: { release: { eq: release.id } }
+				});
+				return links.rows.map(({ order }) => order).sort();
+			});
+
+			s.add('9021', '200.00', '101').order_fid = first;
+			expect(yield* s.read).toEqual(['9021 blocked']);
+			expect(yield* linked).toEqual(sales.slice(0, 1));
+
+			// more of the same order adds nothing, another order adds itself
+			s.add('9022', '300.00', '101').order_fid = first;
+			s.add('9023', '150.00', '101').order_fid = second;
+			expect(yield* s.read).toEqual(['9021 blocked', '9022 blocked', '9023 blocked']);
+			expect(yield* linked).toEqual([...sales].sort());
+		})
 	);
 
 	it.effect(

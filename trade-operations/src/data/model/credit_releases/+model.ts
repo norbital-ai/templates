@@ -136,6 +136,23 @@ const selectedDeliveriesOf = (
 	return blocked.filter((d) => chosen.has(d.fid));
 };
 
+/** Links a release to the orders a save added to it. A sync writes its own model only, so this follows the save. */
+const linkOrders = Effect.fnUntraced(function* (
+	ctx: Pick<EffectCtx<'credit_releases'>, 'create'>,
+	changes: readonly {
+		readonly before: Pick<Row<'credit_releases'>, 'deliveries'> | null;
+		readonly after: Pick<Row<'credit_releases'>, 'id' | 'deliveries'>;
+	}[]
+) {
+	const links = changes.flatMap(({ before, after }) => {
+		const linked = new Set(orderIdsOf(before?.deliveries));
+		return orderIdsOf(after.deliveries).flatMap((order) =>
+			linked.has(order) ? [] : [{ release: after.id, order }]
+		);
+	});
+	if (links.length > 0) yield* ctx.create.credit_release_orders(links);
+});
+
 /** Notes what became of deliveries Kingdee's credit control holds. */
 const noteReleases = Effect.fnUntraced(function* (
 	ctx: Pick<EffectCtx<'credit_releases'>, 'query' | 'schedule' | 'actor'>,
@@ -286,17 +303,8 @@ export default model('credit_releases', {
 	},
 	create: {
 		fields: { exclude: APPROVAL_FIELDS },
-		transform: function* (changes) {
-			const links: { release: Id<'credit_releases'>; order: Id<'orders'> }[] = [];
-			for (const { after } of changes) {
-				for (const order of orderIdsOf(after.deliveries)) {
-					links.push({ release: after.id, order });
-				}
-			}
-			const sets = changes.map(({ set }) => set);
-			return links.length > 0 ? { sets, with: { credit_release_orders: { create: links } } } : sets;
-		},
 		effect: function* (changes, ctx) {
+			yield* linkOrders(ctx, changes);
 			yield* noteReleases(
 				ctx,
 				changes.flatMap(({ after }): readonly CreditNews[] =>
@@ -390,30 +398,10 @@ export default model('credit_releases', {
 			}
 
 			if (isSync) {
-				const ids = changes.map(({ before }) => before.id);
-				const existingLinks =
-					ids.length > 0
-						? (yield* ctx.query.credit_release_orders({
-								name: 'row',
-								where: { release: { in: ids } },
-								limit: 5000
-							})).rows
-						: [];
-				const knownPairs = new Set(
-					existingLinks.map(({ release, order }) => `${release}:${order}`)
-				);
-				const newLinks: { release: Id<'credit_releases'>; order: Id<'orders'> }[] = [];
 				const sets: (typeof changes)[number]['set'][] = [];
 				for (const [i, { before, set, after }] of changes.entries()) {
 					if (before.approval_status === 'none' && after.approval_status === 'approved')
 						return yield* ctx.refuse('errors.credit_release_approval_only', { row: i });
-					for (const order of orderIdsOf(after.deliveries)) {
-						const key = `${before.id}:${order}`;
-						if (!knownPairs.has(key)) {
-							knownPairs.add(key);
-							newLinks.push({ release: before.id, order });
-						}
-					}
 					// If an approval committed during a poll, preserve its approved hashes when unchanged or supersede if edited.
 					if (
 						before.approval_status === 'approved' &&
@@ -444,9 +432,7 @@ export default model('credit_releases', {
 					}
 					sets.push(set);
 				}
-				return newLinks.length > 0
-					? { sets, with: { credit_release_orders: { create: newLinks } } }
-					: sets;
+				return sets;
 			}
 
 			const asked = changes.flatMap(({ before, after }) =>
@@ -558,6 +544,7 @@ export default model('credit_releases', {
 			return sets;
 		},
 		effect: function* (changes, ctx) {
+			yield* linkOrders(ctx, changes);
 			yield* noteReleases(
 				ctx,
 				changes.flatMap(({ before, after }): readonly CreditNews[] => {
