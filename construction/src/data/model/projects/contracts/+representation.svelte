@@ -192,7 +192,10 @@
 											name: t('commercial.draft_claim'),
 											description: t('commercial.draft_claim_desc'),
 											run: () =>
-												ctx.run('generate_payment_claim', { project_id: record.project_id })
+												ctx.run('generate_payment_claim', {
+													project_id: record.project_id,
+													contract_id: record.id
+												})
 										}
 									]
 								: [])

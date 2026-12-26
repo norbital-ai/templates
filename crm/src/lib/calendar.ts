@@ -13,7 +13,6 @@ const Time = Schema.Struct({
 	timeZone: Schema.optionalKey(Schema.String)
 });
 
-// ── two-way sync: what HQ writes to Google and how it recognises its own writes coming back ──
 const Person = Schema.Struct({
 	email: Schema.optionalKey(Schema.String),
 	displayName: Schema.optionalKey(Schema.String),
@@ -22,10 +21,8 @@ const Person = Schema.Struct({
 	optional: Schema.optionalKey(Schema.Boolean),
 	responseStatus: Schema.optionalKey(Schema.String)
 });
-/**
- * A Google event as HQ reads it: its version, HQ's stamp, the fields a meeting mirrors and who takes part. The calendar
- * sync decodes the driver's source event once against it (every other field kept) into `calendar_entries.source_event`.
- */
+
+/** Google Calendar event fields CRM decodes at the sync boundary. */
 export const GoogleEvent = Schema.Struct({
 	id: Schema.optionalKey(Schema.String),
 	etag: Schema.optionalKey(Schema.String),
@@ -42,28 +39,53 @@ export const GoogleEvent = Schema.Struct({
 	)
 });
 export type GoogleEvent = typeof GoogleEvent.Type;
-/** The Google event id of a meeting created in HQ: its activity id in Google's base32hex alphabet, so a retried insert is the same event. */
+
 export const eventIdOf = (activity: string) => activity.toLowerCase().replace(/[^0-9a-v]/g, '');
-/** The activity an event was created from in HQ, stamped on it at insert. */
+
 const ActivityId = id_of('activities');
-/** What the helpers below read, as a decoded Google event and a stored `source_event` both hold it. */
-type EventParts = Pick<Row<'calendar_entries'>['source_event'], 'attendees' | 'extendedProperties'>;
-export const activityOf = (event: EventParts) =>
-	Option.getOrNull(
-		Schema.decodeUnknownOption(ActivityId)(event.extendedProperties?.private?.['norbital_activity'])
-	);
-/** Validate a calendar instance's definition before using its id in a pinned reference. */
+
+export const activityIdOf = (raw: string | null | undefined) =>
+	Option.getOrNull(Schema.decodeUnknownOption(ActivityId)(raw));
+
+const normalizedEmail = (person: typeof Person.Type | undefined): string | null => {
+	if (person === undefined || person.self === true || person.responseStatus === 'declined')
+		return null;
+	const clean = person.email?.trim().toLowerCase() ?? '';
+	return clean === '' ? null : clean;
+};
+
+/** Extracts only the four normalized metadata fields CRM persists on `calendar_entries`. */
+export const extractCalendarEvent = (event: GoogleEvent) => {
+	const attendee_emails = [
+		...new Set(
+			(event.attendees ?? []).flatMap((attendee) => {
+				const email = normalizedEmail(attendee);
+				return email === null ? [] : [email];
+			})
+		)
+	];
+	return {
+		etag: event.etag ?? null,
+		norbital_activity: event.extendedProperties?.private?.['norbital_activity'] ?? null,
+		organizer_email: normalizedEmail(event.organizer),
+		attendee_emails
+	};
+};
+
+/** All non-self, non-declined participant emails on a normalized calendar entry. */
+export const participantEmails = (entry: {
+	readonly organizer_email: string | null;
+	readonly attendee_emails: readonly string[] | null;
+}): string[] => [
+	...new Set([
+		...(entry.attendee_emails ?? []),
+		...(entry.organizer_email == null ? [] : [entry.organizer_email])
+	])
+];
+
 export const calendarAccountOf = (row: Pick<Row<'sys_integration'>, 'id' | 'integration'>) =>
 	instance_id('google_calendar', row);
-/** The guests of an event: its attendees but the calendar's own entry. */
-export const guestsOf = (event: EventParts) => [
-	...new Set(
-		(event.attendees ?? []).flatMap((attendee) =>
-			attendee.self === true || attendee.email == null ? [] : [attendee.email.trim().toLowerCase()]
-		)
-	)
-];
-/** What a member edit of a meeting writes to Google: one more revision when any of these moved. */
+
 const SYNCED = [
 	'subject',
 	'detail',
@@ -75,6 +97,7 @@ const SYNCED = [
 	'scheduled_end_on',
 	'status'
 ] as const;
+
 export const syncedChange = (
 	input: { readonly [K in (typeof SYNCED)[number]]?: CreateInput<'activities'>[K] },
 	before: Pick<StoredRow<'activities'>, (typeof SYNCED)[number]>

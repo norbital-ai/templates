@@ -8,7 +8,8 @@
 		SegmentedControl,
 		type SegmentedOption,
 		Spinner,
-		Surface
+		Surface,
+		toast
 	} from '@norbital-ai/ui';
 	import { attach, fork } from '@norbital-ai/ui/effect';
 	import { Bound, Grid, Imposter, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
@@ -98,8 +99,7 @@
 	let selectedItem = $state<IFCSelectedElement | null>(null);
 	let loadBanner = $state<LoadBanner>('none');
 	let interactionLocked = $state(false);
-	// svelte-ignore state_referenced_locally
-	let navMode = $state<NavMode>(initialNavMode);
+	let navMode = $derived<NavMode>(initialNavMode);
 	let shiftPanning = $state(false);
 	let propertiesOpen = $state(false);
 	let activePanel = $state<'none' | 'section' | 'visibility'>('none');
@@ -163,7 +163,7 @@
 
 	function logViewerFailure(action: string) {
 		return (failure: unknown) => {
-			console.warn(`[IFCViewer] ${action} failed:`, messageOf(failure));
+			toast.error(`${action}: ${messageOf(failure)}`);
 		};
 	}
 
@@ -578,28 +578,28 @@
 
 	{#if loadBanner === 'downloading' || loadBanner === 'converting' || loadBanner === 'loading'}
 		<Imposter placement="fill" class="pointer-events-auto">
-			<Surface tone="muted" padding="md" radius="none" class="size-full">
+			<Bound size="fill" pad="md" class="bg-surface-muted">
 				<Inline align="center" justify="center" gap="sm" size="fill" aria-busy="true">
 					<Spinner />
 					<p class="text-xs text-muted-foreground">{loadingMessage}</p>
 				</Inline>
-			</Surface>
+			</Bound>
 		</Imposter>
 	{:else if typeof loadBanner === 'object'}
 		<Imposter placement="fill" class="pointer-events-auto">
-			<Surface tone="muted" padding="md" radius="none" class="size-full">
+			<Bound size="fill" pad="md" class="bg-surface-muted">
 				<Inline align="center" justify="center" size="fill">
 					<p class="max-w-sm text-center text-xs text-destructive">{loadBanner.error}</p>
 				</Inline>
-			</Surface>
+			</Bound>
 		</Imposter>
 	{:else if !trimmedSrc}
 		<Imposter placement="fill">
-			<Surface tone="muted" padding="md" radius="none" class="size-full">
+			<Bound size="fill" pad="md" class="bg-surface-muted">
 				<Inline align="center" justify="center" size="fill">
 					<p class="text-xs text-muted-foreground">{t('component.no_ifc_model')}</p>
 				</Inline>
-			</Surface>
+			</Bound>
 		</Imposter>
 	{/if}
 
@@ -619,7 +619,6 @@
 					<Button
 						size="icon"
 						variant="ghost"
-						class="size-7"
 						hint={t('component.zoom_in')}
 						onclick={() => zoomBy(1)}
 					>
@@ -628,7 +627,6 @@
 					<Button
 						size="icon"
 						variant="ghost"
-						class="size-7"
 						hint={t('component.zoom_out')}
 						onclick={() => zoomBy(-1)}
 					>
@@ -637,7 +635,6 @@
 					<Button
 						size="icon"
 						variant="ghost"
-						class="size-7"
 						hint={t('component.reset_camera_view')}
 						onclick={() => framePreset('iso')}
 					>
@@ -648,7 +645,6 @@
 						{...visibilityDisclosure.trigger_attrs()}
 						size="icon"
 						variant={activePanel === 'visibility' || visibilityActive ? 'secondary' : 'ghost'}
-						class="size-7"
 						hint={t('component.visibility_panel')}
 					>
 						<Icon name={visibilityActive ? 'lucide:eye-off' : 'lucide:eye'} class="size-3.5" />
@@ -657,7 +653,6 @@
 						{...sectionDisclosure.trigger_attrs()}
 						size="icon"
 						variant={activePanel === 'section' || sectionActive ? 'secondary' : 'ghost'}
-						class="size-7"
 						hint={t('component.axis_section_scrubbers')}
 					>
 						<Icon name="lucide:sliders-horizontal" class="size-3.5" />
@@ -666,7 +661,6 @@
 						{...lockSwitch.attrs()}
 						size="icon"
 						variant={interactionLocked ? 'secondary' : 'ghost'}
-						class="size-7"
 						hint={interactionLocked
 							? t('component.unlock_model_navigation')
 							: t('component.lock_model_navigation')}
@@ -726,21 +720,23 @@
 													aria-pressed={hidden}
 													onclick={() => toggleCategoryVisibility(cat.name)}
 												>
-													<Inline align="center" gap="xs" class="min-w-0">
-														<Icon
-															name={hidden ? 'lucide:eye-off' : 'lucide:eye'}
-															class="size-3 shrink-0 {hidden
-																? 'text-muted-foreground/60'
-																: 'text-foreground'}"
-														/>
-														<span
-															class="truncate {hidden
-																? 'text-muted-foreground line-through'
-																: 'text-foreground'}"
-														>
-															{cat.label}
-														</span>
-													</Inline>
+													<div class="min-w-0">
+														<Inline align="center" gap="xs">
+															<Icon
+																name={hidden ? 'lucide:eye-off' : 'lucide:eye'}
+																class="size-3 shrink-0 {hidden
+																	? 'text-muted-foreground/60'
+																	: 'text-foreground'}"
+															/>
+															<span
+																class="truncate {hidden
+																	? 'text-muted-foreground line-through'
+																	: 'text-foreground'}"
+															>
+																{cat.label}
+															</span>
+														</Inline>
+													</div>
 													<span class="shrink-0 tabular-nums text-tiny text-muted-foreground">
 														{cat.ids.length}
 													</span>
@@ -869,46 +865,44 @@
 											/>
 										</Inline>
 									</button>
-									<Inline gap="none" class="shrink-0">
-										{#if item.pin}
+									<div class="shrink-0">
+										<Inline gap="none">
+											{#if item.pin}
+												<Button
+													size="icon"
+													variant="ghost"
+													hint={t('component.focus_selected_element')}
+													onclick={focusSelected}
+												>
+													<Icon name="lucide:focus" class="size-3.5" />
+												</Button>
+											{/if}
 											<Button
 												size="icon"
 												variant="ghost"
-												class="size-7"
-												hint={t('component.focus_selected_element')}
-												onclick={focusSelected}
+												hint={t('component.hide_selected_element')}
+												onclick={hideSelectedElement}
 											>
-												<Icon name="lucide:focus" class="size-3.5" />
+												<Icon name="lucide:eye-off" class="size-3.5" />
 											</Button>
-										{/if}
-										<Button
-											size="icon"
-											variant="ghost"
-											class="size-7"
-											hint={t('component.hide_selected_element')}
-											onclick={hideSelectedElement}
-										>
-											<Icon name="lucide:eye-off" class="size-3.5" />
-										</Button>
-										<Button
-											size="icon"
-											variant={isolatedExpressId === item.expressId ? 'secondary' : 'ghost'}
-											class="size-7"
-											hint={t('component.isolate_selected_element')}
-											onclick={isolateSelectedElement}
-										>
-											<Icon name="lucide:scan-eye" class="size-3.5" />
-										</Button>
-										<Button
-											size="icon"
-											variant="ghost"
-											class="size-7"
-											hint={t('component.clear_selected_element')}
-											onclick={clearSelection}
-										>
-											<Icon name="lucide:x" class="size-3.5" />
-										</Button>
-									</Inline>
+											<Button
+												size="icon"
+												variant={isolatedExpressId === item.expressId ? 'secondary' : 'ghost'}
+												hint={t('component.isolate_selected_element')}
+												onclick={isolateSelectedElement}
+											>
+												<Icon name="lucide:scan-eye" class="size-3.5" />
+											</Button>
+											<Button
+												size="icon"
+												variant="ghost"
+												hint={t('component.clear_selected_element')}
+												onclick={clearSelection}
+											>
+												<Icon name="lucide:x" class="size-3.5" />
+											</Button>
+										</Inline>
+									</div>
 								</Inline>
 
 								{#if selectedExtra}
@@ -919,80 +913,87 @@
 
 								{#if onToggleTag}
 									{@const isTagged = taggedExpressIds.includes(item.expressId)}
-									<Inline align="center" justify="between" gap="xs" class="pt-1">
-										<span class="text-micro leading-tight text-muted-foreground">
-											{isTagged ? t('tasks.bim_element_tagged') : t('tasks.bim_element_not_tagged')}
-										</span>
-										<Button
-											variant={isTagged ? 'outline' : 'brand'}
-											class="h-6 px-2 text-micro"
-											onclick={() => onToggleTag?.(item)}
-										>
-											<Icon name={isTagged ? 'lucide:x' : 'lucide:tag'} class="size-3" />
-											{isTagged ? t('tasks.bim_untag_element') : t('tasks.bim_tag_element')}
-										</Button>
-									</Inline>
+									<div class="pt-1">
+										<Inline align="center" justify="between" gap="xs">
+											<span class="text-micro leading-tight text-muted-foreground">
+												{isTagged
+													? t('tasks.bim_element_tagged')
+													: t('tasks.bim_element_not_tagged')}
+											</span>
+											<Button
+												variant={isTagged ? 'outline' : 'brand'}
+												onclick={() => onToggleTag?.(item)}
+											>
+												<Icon name={isTagged ? 'lucide:x' : 'lucide:tag'} class="size-3.5" />
+												{isTagged ? t('tasks.bim_untag_element') : t('tasks.bim_tag_element')}
+											</Button>
+										</Inline>
+									</div>
 								{/if}
 
 								{#if onCreateTask}
-									<Inline align="center" justify="between" gap="xs" class="pt-1">
-										<span class="text-micro leading-tight text-muted-foreground">
-											{selectedElementTasks.length > 0
-												? t('component.element_tasks_count', { count: selectedElementTasks.length })
-												: t('component.element_no_task')}
-										</span>
-										<Button
-											variant="brand"
-											class="h-6 px-2 text-micro"
-											onclick={() => onCreateTask?.(item)}
-										>
-											<Icon name="lucide:list-plus" class="size-3" />
-											{t('component.create_bim_task')}
-										</Button>
-									</Inline>
+									<div class="pt-1">
+										<Inline align="center" justify="between" gap="xs">
+											<span class="text-micro leading-tight text-muted-foreground">
+												{selectedElementTasks.length > 0
+													? t('component.element_tasks_count', {
+															count: selectedElementTasks.length
+														})
+													: t('component.element_no_task')}
+											</span>
+											<Button variant="brand" onclick={() => onCreateTask?.(item)}>
+												<Icon name="lucide:list-plus" class="size-3.5" />
+												{t('component.create_bim_task')}
+											</Button>
+										</Inline>
+									</div>
 								{/if}
 
 								{#if selectedElementTasks.length > 0}
-									<Stack gap="xs" class="pt-1">
-										{#each selectedElementTasks as task (task.id)}
-											<Surface tone="subtle" padding="xs" radius="control">
-												<button
-													type="button"
-													class="w-full text-left"
-													onclick={() => onOpenTask?.(task.id)}
-												>
-													<Inline align="center" justify="between" gap="xs">
-														<span class="min-w-0 truncate text-xs font-medium text-foreground">
-															{task.label}
-														</span>
-													</Inline>
-												</button>
-											</Surface>
-										{/each}
-									</Stack>
+									<div class="pt-1">
+										<Stack gap="xs">
+											{#each selectedElementTasks as task (task.id)}
+												<Surface tone="subtle" padding="xs" radius="control">
+													<button
+														type="button"
+														class="w-full text-left"
+														onclick={() => onOpenTask?.(task.id)}
+													>
+														<Inline align="center" justify="between" gap="xs">
+															<span class="min-w-0 truncate text-xs font-medium text-foreground">
+																{task.label}
+															</span>
+														</Inline>
+													</button>
+												</Surface>
+											{/each}
+										</Stack>
+									</div>
 								{/if}
 
 								{#if propertiesOpen}
-									<Stack {...propertiesDisclosure.content_attrs()} gap="xs" class="pt-1">
-										<p class="text-overline">
-											{t('component.selected_element_properties')}
-										</p>
-										<Surface tone="subtle" padding="xs" radius="control">
-											<Scroll
-												axis="both"
-												name={t('component.selected_element_properties')}
-												max="compact"
-												class="text-micro leading-snug wrap-break-word"
-											>
-												<Grid as="dl" tracks="minmax(5rem, 8rem) 1fr" gap="xs" row_gap="xs">
-													{#each item.properties as property (property.name)}
-														<dt class="text-micro text-muted-foreground">{property.name}</dt>
-														<dd class="text-micro text-foreground">{property.value}</dd>
-													{/each}
-												</Grid>
-											</Scroll>
-										</Surface>
-									</Stack>
+									<div class="pt-1" {...propertiesDisclosure.content_attrs()}>
+										<Stack gap="xs">
+											<p class="text-overline">
+												{t('component.selected_element_properties')}
+											</p>
+											<Surface tone="subtle" padding="xs" radius="control">
+												<Scroll
+													axis="both"
+													name={t('component.selected_element_properties')}
+													max="compact"
+													class="text-micro leading-snug wrap-break-word"
+												>
+													<Grid as="dl" tracks="minmax(5rem, 8rem) 1fr" gap="xs" row_gap="xs">
+														{#each item.properties as property (property.name)}
+															<dt class="text-micro text-muted-foreground">{property.name}</dt>
+															<dd class="text-micro text-foreground">{property.value}</dd>
+														{/each}
+													</Grid>
+												</Scroll>
+											</Surface>
+										</Stack>
+									</div>
 								{/if}
 							</Stack>
 						</Surface>
@@ -1006,11 +1007,7 @@
 								<span class="min-w-0 truncate text-micro text-foreground">
 									{t('component.showing_focus_only', { label: focus.label })}
 								</span>
-								<Button
-									variant="ghost"
-									class="h-6 shrink-0 px-2 text-micro"
-									onclick={() => onClearFocus?.()}
-								>
+								<Button variant="ghost" onclick={() => onClearFocus?.()}>
 									{t('component.show_whole_model')}
 								</Button>
 							</Inline>

@@ -11,18 +11,16 @@ export const readable = (row: {
 	readonly markdown_body: string | null;
 	readonly attachment: object | null;
 }) => row.markdown_body !== null || row.attachment !== null;
-/** The same, asked of the database. */
+
 export const EVIDENCE = {
 	or: [{ markdown_body: { is_null: false } }, { attachment: { is_null: false } }]
 } as const;
 
-/** How long new evidence settles before its job and customer are extracted again: a busy thread is read once. */
 const DERIVE_AFTER = Duration.minutes(10);
 
 /**
- * Queues `update_requirements` once per job and `research_lead` (merged research + profile extraction)
- * once per customer the evidence rows name, `DERIVE_AFTER` from the first new evidence: later evidence joins the
- * queued run (`keep`), so each extraction reads a settled thread once rather than once per message.
+ * Queues `update_requirements` per affected job and per affected customer, 10 minutes after
+ * the first new evidence so a busy thread settles and is read once.
  */
 export const deriveFrom = Effect.fnUntraced(function* (
 	rows: readonly Assigned[],
@@ -35,12 +33,12 @@ export const deriveFrom = Effect.fnUntraced(function* (
 		yield* ctx.schedule(
 			'update_requirements',
 			{ project },
-			{ at, key: `hq:update-requirements:${project}`, conflict: 'keep' }
+			{ at, key: `hq:update-requirements:project:${project}`, conflict: 'keep' }
 		);
 	for (const company of new Set(rows.flatMap((row) => row.company ?? [])))
 		yield* ctx.schedule(
-			'research_lead',
+			'update_requirements',
 			{ company },
-			{ at, key: `hq:research:${company}`, conflict: 'keep' }
+			{ at, key: `hq:update-requirements:company:${company}`, conflict: 'keep' }
 		);
 });

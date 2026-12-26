@@ -433,6 +433,20 @@
 		"bim_settings": {
 			"audit": true,
 			"check": {
+				"non_negative_tolerances": {
+					"connection_gap_tol_m": {
+						"gte": 0
+					},
+					"duplicate_center_tol_m": {
+						"gte": 0
+					},
+					"shape_tolerance_pct": {
+						"gte": 0
+					},
+					"size_band_step_mm": {
+						"gte": 0
+					}
+				},
 				"valid_confidence": {
 					"min_confidence": {
 						"gte": 0.1,
@@ -489,7 +503,6 @@
 				"material_densities": {
 					"default": {
 						"aluminium": 2700,
-						"concrete": 2400,
 						"copper": 8960,
 						"galvanised steel": 7850,
 						"stainless steel": 7930,
@@ -953,6 +966,8 @@
 					"except": [
 						"status",
 						"paid_date",
+						"match_status",
+						"match_notes",
 						"attachments"
 					],
 					"where": {
@@ -983,6 +998,8 @@
 				},
 				"settled_locked": {
 					"except": [
+						"match_status",
+						"match_notes",
 						"attachments"
 					],
 					"where": {
@@ -1430,12 +1447,6 @@
 					"kind": "instant",
 					"optional": true
 				},
-				"asset_signatures": {
-					"hidden": true,
-					"kind": "text",
-					"many": true,
-					"optional": true
-				},
 				"bim_asset_count": {
 					"default": 0,
 					"kind": "int",
@@ -1444,6 +1455,11 @@
 				"bim_assets": {
 					"kind": "custom",
 					"of": "bim_takeoff",
+					"optional": true
+				},
+				"bim_revision": {
+					"hidden": true,
+					"kind": "text",
 					"optional": true
 				},
 				"bim_subtotal": {
@@ -1617,6 +1633,27 @@
 							"recycled_content_pct": {
 								"gte": 0,
 								"lte": 100
+							}
+						}
+					]
+				},
+				"valid_size_range": {
+					"or": [
+						{
+							"min_size_mm": {
+								"is_null": true
+							}
+						},
+						{
+							"max_size_mm": {
+								"is_null": true
+							}
+						},
+						{
+							"min_size_mm": {
+								"lte": {
+									"field": "max_size_mm"
+								}
 							}
 						}
 					]
@@ -2172,16 +2209,41 @@
 		"projects": {
 			"audit": true,
 			"check": {
-				"valid_bim_costing_state": {
+				"valid_bim_error": {
 					"or": [
 						{
-							"bim_costing_error": {
-								"is_null": true
+							"bim_error": {
+								"is_null": false
+							},
+							"bim_status": {
+								"eq": "failed"
 							}
 						},
 						{
-							"bim_costing_dirty": {
-								"eq": false
+							"bim_error": {
+								"is_null": true
+							},
+							"bim_status": {
+								"ne": "failed"
+							}
+						}
+					]
+				},
+				"valid_bim_idle": {
+					"or": [
+						{
+							"bim_file": {
+								"is_null": false
+							}
+						},
+						{
+							"bim_takeoff": {
+								"is_null": false
+							}
+						},
+						{
+							"bim_status": {
+								"eq": "idle"
 							}
 						}
 					]
@@ -2318,11 +2380,7 @@
 						"kind": "object"
 					}
 				},
-				"bim_costing_dirty": {
-					"default": false,
-					"kind": "bool"
-				},
-				"bim_costing_error": {
+				"bim_error": {
 					"hidden": true,
 					"kind": "text",
 					"optional": true
@@ -2338,6 +2396,23 @@
 				"bim_manager": {
 					"kind": "text",
 					"optional": true
+				},
+				"bim_revision": {
+					"hidden": true,
+					"kind": "text",
+					"optional": true
+				},
+				"bim_status": {
+					"default": "idle",
+					"kind": "enum",
+					"values": [
+						"idle",
+						"pending_takeoff",
+						"analyzing",
+						"awaiting_review",
+						"ready",
+						"failed"
+					]
 				},
 				"bim_summary": {
 					"kind": "json",
@@ -2369,10 +2444,6 @@
 							},
 							"schema": {
 								"kind": "text"
-							},
-							"stage": {
-								"kind": "text",
-								"optional": true
 							},
 							"storey_count": {
 								"kind": "int"
@@ -2686,7 +2757,17 @@
 					"title",
 					"standard_ref"
 				]
-			}
+			},
+			"unique": [
+				{
+					"fields": [
+						"kind",
+						"locale",
+						"version"
+					],
+					"name": "unique_version"
+				}
+			]
 		},
 		"sop_rules": {
 			"audit": true,
@@ -2858,6 +2939,27 @@
 					},
 					"water_m3": {
 						"gte": 0
+					}
+				},
+				"valid_newater_portion": {
+					"newater_m3": {
+						"lte": {
+							"field": "water_m3"
+						}
+					}
+				},
+				"valid_waste_diverted": {
+					"waste_diverted_t": {
+						"lte": {
+							"field": "waste_generated_t"
+						}
+					}
+				},
+				"valid_waste_hazardous": {
+					"waste_hazardous_t": {
+						"lte": {
+							"field": "waste_generated_t"
+						}
 					}
 				}
 			},

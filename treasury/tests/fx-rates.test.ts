@@ -2,10 +2,6 @@ import { Effect, Schema } from 'effect';
 import { PlainDate, id_of } from '@norbital-ai/fuselage';
 import { TestWorkspace, expect, it, type Kit } from '@norbital-ai/fuselage-cli/test';
 
-/**
- * The official rates feed through the real engine: each day is asked for until its final rate is read, a keyed rate
- * gives way only to a day the feed publishes, and a correction afterwards stays.
- */
 const Asked = Schema.Struct({
 	path: Schema.String,
 	query: Schema.Struct({ end_of_day: Schema.String })
@@ -46,7 +42,6 @@ const created = (records: readonly { readonly id: string }[]) => {
 it.layer(
 	TestWorkspace.layer({
 		root: new URL('..', import.meta.url).pathname,
-		// Tuesday, 16:00 in Singapore: today's rates are out
 		now: '2026-03-10T08:00:00.000Z'
 	})
 )('official rates', (it) => {
@@ -112,18 +107,16 @@ it.layer(
 				['SGD', '2026-03-09', '0.769231', false],
 				['SGD', '2026-03-10', '0.769231', true]
 			]);
-			// the keyed rate for a published day became the official one in place
 			expect(first[0]?.id).toBe(keyed);
 
-			// final days are never asked for again; the preliminary one is, and becomes final
 			todayFinal = true;
 			yield* read();
 			expect(asked).not.toContain('2026-03-09');
+			expect(asked).not.toContain('2026-03-04');
 			expect(asked).toContain('2026-03-10');
 			const second = yield* rates(t);
 			expect(second.every((row) => !row.preliminary)).toBe(true);
 
-			// Treasury may correct a rate the feed brought; nothing leaves for the feed, and the next read keeps it
 			const target = second.find((row) => row.currency === 'EUR' && row.rate_date === '2026-03-10');
 			if (target === undefined) throw new Error('Expected the read EUR rate.');
 			const corrected = yield* treasury.update.fx_rate([
@@ -143,7 +136,6 @@ it.layer(
 			expect(
 				shown(yield* rates(t)).find(([currency, day]) => currency === 'EUR' && day === '2026-03-10')
 			).toEqual(['EUR', '2026-03-10', '1.050000', false]);
-			// every request was the feed's own: a correction sends none
 			expect(paths.size).toBe(1);
 		})
 	);

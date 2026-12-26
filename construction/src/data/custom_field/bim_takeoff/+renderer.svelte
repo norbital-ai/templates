@@ -1,9 +1,4 @@
 <script lang="ts">
-	/**
-	 * Quantified BIM BOQ rendered with standardized `<Table>` (search, filter, sort, column controls,
-	 * CSV export), discipline filter toggle, inline BigDecimal editing (`measured_qty`,
-	 * `waste_factor_pct`, `unit_rate`), and bulk % rate adjustment.
-	 */
 	import type { CustomFieldView } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
@@ -17,7 +12,15 @@
 	} from '@norbital-ai/ui';
 	import { Bound, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { BigDecimal } from 'effect';
-	import { divSafe, formatTrimmed, moneyStr, toDecimal } from '../../../lib/commercial/decimal.js';
+	import { recomputeTakeoffLine } from '../../../lib/bim/pricing.js';
+	import {
+		divSafe,
+		HUNDRED,
+		moneyStr,
+		ONE,
+		roundHalf,
+		toDecimal
+	} from '../../../lib/commercial/decimal.js';
 	import type { BimTakeoffLine } from '../../../lib/bim/schema.js';
 
 	let {
@@ -40,9 +43,6 @@
 
 	const hasShell = $derived(ctx.query !== undefined);
 	const rows = $derived<readonly BimTakeoffLine[]>(view.value ?? []);
-	const HUNDRED = BigDecimal.fromBigInt(100n);
-	const ONE = BigDecimal.fromBigInt(1n);
-	const ZERO = BigDecimal.fromBigInt(0n);
 
 	let disciplineFilter = $state<string>('all');
 	let bulkPctInput = $state('');
@@ -135,42 +135,6 @@
 			}))
 	);
 
-	function recomputeLine(
-		row: BimTakeoffLine,
-		patch: Partial<Pick<BimTakeoffLine, 'measured_qty' | 'waste_factor_pct' | 'unit_rate'>>
-	): BimTakeoffLine {
-		const nextMeasuredRaw = patch.measured_qty ?? row.measured_qty;
-		const nextWasteRaw = patch.waste_factor_pct ?? row.waste_factor_pct;
-		const nextRateRaw = patch.unit_rate ?? row.unit_rate;
-
-		const measured = BigDecimal.max(ZERO, toDecimal(nextMeasuredRaw));
-		const waste = BigDecimal.max(ZERO, toDecimal(nextWasteRaw));
-		const pricedQty = BigDecimal.multiply(measured, BigDecimal.sum(ONE, divSafe(waste, HUNDRED)));
-		const rate = BigDecimal.max(ZERO, toDecimal(nextRateRaw));
-		const amount = BigDecimal.scale(
-			BigDecimal.round(BigDecimal.multiply(pricedQty, rate), {
-				scale: 2,
-				mode: 'half-from-zero'
-			}),
-			2
-		);
-		const carbon = BigDecimal.multiply(
-			pricedQty,
-			BigDecimal.max(ZERO, toDecimal(row.carbon_factor))
-		);
-		return {
-			...row,
-			measured_qty: nextMeasuredRaw,
-			waste_factor_pct: nextWasteRaw,
-			unit_rate: nextRateRaw,
-			priced_qty: formatTrimmed(pricedQty, 3),
-			amount: moneyStr(amount),
-			carbon: formatTrimmed(carbon, 2),
-			status: 'override' as const,
-			match_method: 'override' as const
-		};
-	}
-
 	function updateField(
 		index: number,
 		field: 'measured_qty' | 'waste_factor_pct' | 'unit_rate',
@@ -178,7 +142,7 @@
 	): void {
 		if (view.mode !== 'edit') return;
 		view.on_change(
-			rows.map((row, i) => (i === index ? recomputeLine(row, { [field]: nextValue }) : row))
+			rows.map((row, i) => (i === index ? recomputeTakeoffLine(row, { [field]: nextValue }) : row))
 		);
 	}
 
@@ -191,22 +155,78 @@
 				if (!visibleIdx.has(i)) return row;
 				const curRate = toDecimal(row.unit_rate);
 				if (!BigDecimal.isPositive(curRate)) return row;
-				const nextRate = moneyStr(
-					BigDecimal.scale(
-						BigDecimal.round(BigDecimal.multiply(curRate, factor), {
-							scale: 2,
-							mode: 'half-from-zero'
-						}),
-						2
-					)
-				);
-				return recomputeLine(row, { unit_rate: nextRate });
+				const nextRate = moneyStr(roundHalf(BigDecimal.multiply(curRate, factor), 2));
+				return recomputeTakeoffLine(row, { unit_rate: nextRate });
 			})
 		);
 	}
 
 	const inlineCellInputClass =
 		'h-7 border-transparent bg-transparent text-right font-mono text-xs hover:border-input focus:border-input focus:bg-background disabled:cursor-default disabled:border-transparent disabled:bg-transparent disabled:opacity-100';
+
+	const columns = $derived([
+		{
+			field: 'matrix_code' as const,
+			label: t('bim_costing.col_matrix'),
+			width: 116,
+			cell: matrixCodeCell
+		},
+		{
+			field: 'classification' as const,
+			label: t('bim_costing.col_classification'),
+			width: 248,
+			cell: classificationCell
+		},
+		{ field: 'storey' as const, label: t('bim_costing.col_storey'), width: 88 },
+		{
+			field: 'element_count' as const,
+			label: t('bim_costing.col_elements'),
+			kind: { kind: 'int' as const },
+			width: 76,
+			align: 'end' as const
+		},
+		{
+			field: 'measured_qty' as const,
+			label: t('bim_costing.col_measured'),
+			width: 116,
+			align: 'end' as const,
+			cell: measuredCell
+		},
+		{
+			field: 'waste_factor_pct' as const,
+			label: t('bim_costing.col_waste'),
+			width: 84,
+			align: 'end' as const,
+			cell: wasteCell
+		},
+		{
+			field: 'unit_rate' as const,
+			label: t('bim_costing.col_rate'),
+			width: 104,
+			align: 'end' as const,
+			cell: rateCell
+		},
+		{
+			field: 'amount' as const,
+			label: t('bim_costing.col_amount'),
+			kind: { kind: 'decimal' as const, scale: 2 },
+			width: 108,
+			align: 'end' as const
+		},
+		{
+			field: 'carbon' as const,
+			label: t('bim_costing.col_carbon'),
+			kind: { kind: 'decimal' as const, scale: 2 },
+			width: 112,
+			align: 'end' as const
+		},
+		{
+			field: 'match_status' as const,
+			label: t('bim_costing.col_match'),
+			width: 112,
+			cell: matchCell
+		}
+	]);
 </script>
 
 {#snippet disciplineControls()}
@@ -221,16 +241,14 @@
 {#snippet bulkRateTrailing()}
 	{#if view.mode === 'edit'}
 		<Inline gap="xs" align="center">
-			<div class="w-20">
-				<Input
-					bind:value={bulkPctInput}
-					type="number"
-					disabled={view.disabled}
-					placeholder={t('bim_costing.bulk_pct_placeholder')}
-					aria-label={t('bim_costing.bulk_adjust_rate')}
-					class="font-mono text-xs"
-				/>
-			</div>
+			<Input
+				bind:value={bulkPctInput}
+				type="number"
+				disabled={view.disabled}
+				placeholder={t('bim_costing.bulk_pct_placeholder')}
+				aria-label={t('bim_costing.bulk_adjust_rate')}
+				class="font-mono text-xs"
+			/>
 			<Button
 				variant="outline"
 				disabled={view.disabled || !bulkPctInput.trim() || !Number.isFinite(Number(bulkPctInput))}
@@ -328,69 +346,7 @@
 			select: false,
 			new: false
 		}}
-		columns={[
-			{
-				field: 'matrix_code',
-				label: t('bim_costing.col_matrix'),
-				width: 112,
-				cell: matrixCodeCell
-			},
-			{
-				field: 'classification',
-				label: t('bim_costing.col_classification'),
-				width: 236,
-				cell: classificationCell
-			},
-			{ field: 'storey', label: t('bim_costing.col_storey'), width: 84 },
-			{
-				field: 'element_count',
-				label: t('bim_costing.col_elements'),
-				kind: { kind: 'int' },
-				width: 76,
-				align: 'end'
-			},
-			{
-				field: 'measured_qty',
-				label: t('bim_costing.col_measured'),
-				width: 112,
-				align: 'end',
-				cell: measuredCell
-			},
-			{
-				field: 'waste_factor_pct',
-				label: t('bim_costing.col_waste'),
-				width: 82,
-				align: 'end',
-				cell: wasteCell
-			},
-			{
-				field: 'unit_rate',
-				label: t('bim_costing.col_rate'),
-				width: 98,
-				align: 'end',
-				cell: rateCell
-			},
-			{
-				field: 'amount',
-				label: t('bim_costing.col_amount'),
-				kind: { kind: 'decimal', scale: 2 },
-				width: 104,
-				align: 'end'
-			},
-			{
-				field: 'carbon',
-				label: t('bim_costing.col_carbon'),
-				kind: { kind: 'decimal', scale: 2 },
-				width: 108,
-				align: 'end'
-			},
-			{
-				field: 'match_status',
-				label: t('bim_costing.col_match'),
-				width: 108,
-				cell: matchCell
-			}
-		]}
+		{columns}
 	/>
 {/snippet}
 
@@ -402,81 +358,12 @@
 			{@render takeoffGrid()}
 		</Bound>
 	{:else}
-		<Bound height="min(26rem, calc(100dvh - 18rem))">
+		<Bound height="26rem">
 			{@render takeoffGrid()}
 		</Bound>
 	{/if}
 {:else}
 	<Stack gap="sm">
-		<Table
-			{ctx}
-			of={tableRows}
-			controlled
-			embedded
-			layout="grid"
-			columns={[
-				{
-					field: 'matrix_code',
-					label: t('bim_costing.col_matrix'),
-					width: 124,
-					cell: matrixCodeCell
-				},
-				{
-					field: 'classification',
-					label: t('bim_costing.col_classification'),
-					width: 280,
-					cell: classificationCell
-				},
-				{ field: 'storey', label: t('bim_costing.col_storey'), width: 92 },
-				{
-					field: 'element_count',
-					label: t('bim_costing.col_elements'),
-					kind: { kind: 'int' },
-					width: 72,
-					align: 'end'
-				},
-				{
-					field: 'measured_qty',
-					label: t('bim_costing.col_measured'),
-					width: 120,
-					align: 'end',
-					cell: measuredCell
-				},
-				{
-					field: 'waste_factor_pct',
-					label: t('bim_costing.col_waste'),
-					width: 88,
-					align: 'end',
-					cell: wasteCell
-				},
-				{
-					field: 'unit_rate',
-					label: t('bim_costing.col_rate'),
-					width: 112,
-					align: 'end',
-					cell: rateCell
-				},
-				{
-					field: 'amount',
-					label: t('bim_costing.col_amount'),
-					kind: { kind: 'decimal', scale: 2 },
-					width: 112,
-					align: 'end'
-				},
-				{
-					field: 'carbon',
-					label: t('bim_costing.col_carbon'),
-					kind: { kind: 'decimal', scale: 2 },
-					width: 124,
-					align: 'end'
-				},
-				{
-					field: 'match_status',
-					label: t('bim_costing.col_match'),
-					width: 112,
-					cell: matchCell
-				}
-			]}
-		/>
+		<Table {ctx} of={tableRows} controlled embedded layout="grid" {columns} />
 	</Stack>
 {/if}

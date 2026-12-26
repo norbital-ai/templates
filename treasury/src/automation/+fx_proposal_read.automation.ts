@@ -2,25 +2,22 @@ import { automation, type WriteInput } from '@norbital-ai/fuselage';
 import { Effect, Result } from 'effect';
 import { CITE, PRINTED, blank, documentSource } from '../lib/documents.js';
 import { dealFrom, FX_PROPOSAL_READ, refKey, schedule } from '../lib/fx.js';
+import { encodeNote } from '../lib/notes.js';
 
 const SYSTEM = [
 	"You read a banker's FX hedge proposal: an email, chat message or file offering one or more alternatives.",
 	'Banker shorthand: K is the strike, KO the knock-out, KI the knock-in, mio a million, m months, lev leverage.',
 	'Give one alternative per option with its label (for example "Option 1 – strike 1.3150").',
-	'pair is six letters, the base currency first; side is whether the company sells or buys the base currency.',
+	'pair is six letters, the base currency first; side is whether the company sells or buys the base currency. When individual option legs have different directions without a deal-level side, set side on each fixing.',
 	'target is in quote currency per unit of base: 100 pips is 0.0100 on USD/SGD and 1.00 on USD/JPY; leveraged_notional is an amount, so a leverage of 2x on 300k is 600000.',
 	'knock_out_type is continuous when the knock-out can trigger at any time, at_expiry when only on a fixing date.',
 	'Copy what is printed; never calculate or guess. List fixing dates only when printed; otherwise give the schedule',
 	'(frequency, first and last fixing, count) only as stated, and never invent dates.'
 ].join(' ');
 
-/**
- * Reads a banker's proposal, scheduled when it is pasted or attached: each alternative becomes a proposal deal
- * beside it, with its listed fixing dates or dates worked out from its schedule (noted for a person to check).
- * Reading again replaces the alternatives still in proposal; traded ones stay.
- */
 export default automation({
 	description: 'automations.fx_proposal_read.description',
+	concurrency: { max: 4 },
 	input: { proposal: { kind: 'ref', to: 'fx_proposal', many: true, optional: true } },
 	policies: ['fx_reader'],
 	run: function* ({ proposal }, ctx) {
@@ -66,7 +63,7 @@ export default automation({
 						? { text: '', files: [] }
 						: yield* documentSource(p.file, 'fx_proposal_read', ctx);
 				return yield* ctx.ai.sys_2.infer({
-					mode: 'multi',
+					mode: 'single',
 					label: 'fx proposal',
 					system: SYSTEM,
 					prompt: `Today is ${ctx.today}. Set bank_code to the bank's code from this list, or leave it empty:\n${banks}\n${CITE}\n\n${p.text ?? ''}\n\n${source.text}`,
@@ -113,7 +110,7 @@ export default automation({
 								? fixings
 								: dates.map((fixing_date) => ({
 										fixing_date,
-										note: "Date worked out from the proposal's schedule; check it."
+										note: encodeNote('notes.fx_scheduled_date')
 									}))
 					}
 				];
@@ -133,7 +130,7 @@ export default automation({
 					printed: parsed.success.printed ?? null,
 					read_note:
 						alternatives.length === 0
-							? 'No alternative with a currency pair was found; check the proposal.'
+							? encodeNote('notes.proposal_no_pair')
 							: (parsed.success.uncertain ?? []).join('\n') || null
 				}
 			});

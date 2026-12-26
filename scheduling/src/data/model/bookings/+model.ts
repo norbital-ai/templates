@@ -36,9 +36,17 @@ export default model('bookings', {
 		default: {
 			fields: 'all',
 			customer: { fields: ['name', 'phone', 'email', 'address'] },
-			service: { fields: ['name'] }
+			service: { fields: ['name'] },
+			appointments: { fields: ['slot', 'status'] }
 		},
 		row: { fields: 'all' },
+		/** Whom a day's appointments are for, and what. */
+		board: {
+			fields: ['number'],
+			customer: { fields: ['name'] },
+			service: { fields: ['name'] },
+			appointments: { fields: ['slot', 'status'] }
+		},
 		customer: {
 			fields: ['number', 'customer', 'service', 'repeat', 'status', 'appointment_count'],
 			customer: { fields: ['name', 'phone', 'email', 'address'] },
@@ -58,5 +66,6 @@ export default model('bookings', {
 	update: {
 		fields: ['notes', 'status'],
 		preferred_providers: { fields: ['provider', 'rank'] }
-	}
+	},
+	erase: { fields: ['address', 'location', 'notes'] }
 });

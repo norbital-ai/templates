@@ -1,6 +1,7 @@
 import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
-import { correctable, rechecked } from './recheck.js';
+import { dedupeCorrections } from '../../../lib/values.js';
+import { evaluateChanges } from './recheck.js';
 
 export default model('documents', {
 	description: 'models.documents.description',
@@ -21,9 +22,7 @@ export default model('documents', {
 			}
 		},
 		document_type_id: { kind: 'ref', to: 'document_types', inverse: 'documents' },
-		/** Why the last reading failed, in its own words. */
 		read_error: { kind: 'text', optional: true },
-		/** The values as read. What a person corrected stays in `corrections`, so a second reading never loses it. */
 		extracted: { kind: 'json', optional: true },
 		corrections: {
 			kind: 'json',
@@ -34,7 +33,6 @@ export default model('documents', {
 				fields: { path: { kind: 'text' }, value: { kind: 'json', optional: true } }
 			}
 		},
-		/** Where each value, and the evidence of each `check:<name>`, is in the files. Boxes are fractions of the page. */
 		places: {
 			kind: 'json',
 			optional: true,
@@ -97,17 +95,16 @@ export default model('documents', {
 				}
 			}
 		},
-		/** The checks that did not pass. */
 		issues: { kind: 'int', default: 0, min: 0 },
 		review_note: { kind: 'text', optional: true },
 		reviewed_by: { kind: 'ref', to: 'sys_user', optional: true },
 		reviewed_at: { kind: 'instant', optional: true }
 	},
 	constraints: {
-		approved: {
-			locked: { status: { eq: 'approved' } },
+		closed: {
+			locked: { status: { in: ['approved', 'rejected'] } },
 			except: ['status', 'review_note', 'reviewed_by', 'reviewed_at'],
-			message: 'errors.document_approved'
+			message: 'errors.document_closed'
 		}
 	},
 	indexes: {
@@ -132,6 +129,15 @@ export default model('documents', {
 				fields: ['title', 'sections', 'named_by', 'guidance', 'rules', 'lookups', 'semantic_checks']
 			},
 			sources: { fields: ['title', 'file'] }
+		},
+		review: {
+			fields: ['doc_no'],
+			document_type_id: { fields: ['title', 'sections', 'rules'] },
+			reviewed_by: { fields: ['name'] },
+			sources: { fields: ['title', 'file'] }
+		},
+		recheck: {
+			fields: ['status', 'document_type_id', 'extracted', 'corrections', 'checks']
 		}
 	},
 	create: {
@@ -148,12 +154,10 @@ export default model('documents', {
 						},
 						limit: changes.length
 					}),
-					// the files come inside the document, or beside it in the same act
 					source_files: ctx.query.source_files({
 						name: 'default',
 						where: { document_id: { in: changes.map(({ after }) => after.id) } },
-						as_of: 'write',
-						limit: 10_000
+						as_of: 'write'
 					})
 				},
 				{ concurrency: 'unbounded' }
@@ -172,28 +176,31 @@ export default model('documents', {
 		fields: { exclude: ['document_type_id', 'issues', 'reviewed_by', 'reviewed_at'] },
 		sources: { fields: ['title', 'file'] },
 		transform: function* (changes, ctx) {
-			const wrong = yield* correctable(changes, ctx);
-			if (wrong !== null)
+			const evaluated = yield* evaluateChanges(changes, ctx);
+			if (evaluated.wrong !== null)
 				return yield* ctx.refuse('errors.value_refused', {
-					row: wrong.row,
+					row: evaluated.wrong.row,
 					field: 'corrections',
-					values: { name: wrong.name }
+					values: { name: evaluated.wrong.name }
 				});
-			const checks = yield* rechecked(changes, ctx);
 			const sets = [];
 			for (const [row, { before, set, after }] of changes.entries()) {
 				const decided =
 					set.status !== undefined && set.status !== before.status && ctx.actor.kind === 'member';
 				const approved = decided && after.status === 'approved';
+				const nextChecks = evaluated.checks[row]?.checks ?? after.checks ?? [];
 				if (
 					approved &&
 					!after.review_note?.trim() &&
-					(checks[row]?.checks ?? after.checks ?? []).some((check) => check.status === 'fail')
+					nextChecks.some((check) => check.status === 'fail')
 				)
 					return yield* ctx.refuse('errors.note_needed', { row, field: 'review_note' });
 				sets.push({
 					...set,
-					...checks[row],
+					...(set.corrections !== undefined
+						? { corrections: dedupeCorrections(set.corrections) }
+						: {}),
+					...evaluated.checks[row],
 					...(decided && (approved || after.status === 'rejected')
 						? { reviewed_by: ctx.actor.id, reviewed_at: ctx.now }
 						: decided

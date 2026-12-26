@@ -1,8 +1,6 @@
 <script lang="ts">
 	/**
-	 * The documents of a company, its jobs' included, or of one job: a row each, opened in place. One is open at a time,
-	 * the first to begin with. A Google Doc takes the height left and stays loaded once opened; a file and a text take
-	 * their own.
+	 * The documents of a company or one of its jobs: Google Docs opened in place, files and notes.
 	 */
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
@@ -17,7 +15,7 @@
 		Sheet,
 		Show
 	} from '@norbital-ai/ui';
-	import { Bound, Cover, Grid, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
+	import { Bound, Cover, Grid, Imposter, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { editorOf } from './google-doc.js';
 	import GoogleDoc from './GoogleDoc.svelte';
 
@@ -40,18 +38,15 @@
 		(read.current?.rows ?? []).map((row) => ({
 			...row,
 			editor: row.google_doc === null ? null : editorOf(row.google_doc),
-			// a company's list says which job a document belongs to, and any list which ones take the meetings
 			about: [
 				project === null ? row.project_id?.name : undefined,
 				row.meeting_notes && row.google_doc !== null ? t('documents.meeting_notes') : undefined
 			].filter((part) => part !== undefined)
 		}))
 	);
-	/** The row the viewer opened, or `''` once they closed it; until they choose, the first. */
 	let chosen = $state<string | null>(null);
 	const open = $derived(chosen ?? documents[0]?.id ?? '');
 	let creating = $state(false);
-	/** The first Google Doc of a company or a job takes its meetings, until someone says otherwise. */
 	const takesNotes = $derived(
 		!documents.some(
 			(row) =>
@@ -86,31 +81,25 @@
 		<Cover size="fill" gap="sm">
 			{#snippet top()}<Inline justify="end">{@render add()}</Inline>{/snippet}
 			<Scroll name={t('models.project_documents.label')} size="fill">
-				<Accordion.Root
-					type="single"
-					value={open}
-					on_value_change={(id) => (chosen = id)}
-					class="flex min-h-full flex-col"
-				>
+				<Accordion.Root type="single" value={open} on_value_change={(id) => (chosen = id)}>
 					{#each documents as row (row.id)}
-						{@const fills = row.editor !== null && open === row.id}
-						<Accordion.Item value={row.id} class={fills ? 'flex min-h-96 flex-1 flex-col' : ''}>
+						<Accordion.Item value={row.id}>
 							<Grid tracks="minmax(0,1fr) auto" align="center" gap="sm">
-								<Accordion.Trigger class="py-2">
-									<span class="flex min-w-0 flex-1 items-center gap-2">
+								<Accordion.Trigger>
+									<Inline align="center" gap="sm" class="min-w-0">
 										<Icon
 											name={row.editor === null ? 'lucide:file' : 'lucide:file-pen-line'}
-											class="size-4 shrink-0 text-muted-foreground"
+											class="size-4 text-muted-foreground"
 										/>
-										<span class="min-w-0">
-											<span class="block truncate">{row.title}</span>
+										<Stack gap="none" class="min-w-0">
+											<span class="truncate">{row.title}</span>
 											{#if row.about.length > 0}
-												<span class="text-meta block truncate font-normal">
+												<span class="text-meta truncate font-normal">
 													{row.about.join(' · ')}
 												</span>
 											{/if}
-										</span>
-									</span>
+										</Stack>
+									</Inline>
 								</Accordion.Trigger>
 								<Inline gap="none">
 									{#if row.editor !== null}
@@ -137,14 +126,13 @@
 									</Button>
 								</Inline>
 							</Grid>
-							<Accordion.Content
-								reveal="hidden-until-found"
-								class={fills ? 'relative min-h-0 flex-1' : ''}
-							>
+							<Accordion.Content reveal="hidden-until-found">
 								{#if row.editor !== null}
-									<div class="absolute inset-0 pb-2">
-										<GoogleDoc {ctx} editor={row.editor} name={row.title} />
-									</div>
+									<Bound size="viewport" class="relative">
+										<Imposter placement="fill">
+											<GoogleDoc {ctx} editor={row.editor} name={row.title} />
+										</Imposter>
+									</Bound>
 								{:else}
 									<Stack gap="sm">
 										{#if row.attachment !== null}

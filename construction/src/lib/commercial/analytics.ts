@@ -1,11 +1,9 @@
-/**
- * Project commercial valuation, catalog budget reconciliation, and embodied carbon.
- */
 import type { Row } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import type { BimTakeoffLine } from '../bim/schema.js';
 import {
 	HUNDRED,
+	ONE,
 	ZERO,
 	clampPct,
 	divSafe,
@@ -13,6 +11,7 @@ import {
 	moneyStr,
 	nonNegative,
 	pctOf,
+	roundHalf,
 	toDecimal,
 	type DecimalLike
 } from './decimal.js';
@@ -26,6 +25,12 @@ type DocumentDirection = Row<'commercial_documents'>['direction'];
 type DocumentStatus = Row<'commercial_documents'>['status'];
 type AdhocCostStatus = Row<'adhoc_costs'>['status'];
 type TakeoffStatus = BimTakeoffLine['status'];
+
+export const SG_GRID_FACTOR_KG_PER_KWH = BigDecimal.fromStringUnsafe('0.4057');
+export const DIESEL_FACTOR_KG_PER_LITRE = BigDecimal.fromStringUnsafe('2.68');
+const THOUSAND = BigDecimal.fromBigInt(1000n);
+
+export const UNALLOCATED_CODE = 'UNALLOCATED';
 
 export type CommercialSummary = {
 	readonly original_contract_sum: string;
@@ -48,7 +53,6 @@ export type CommercialSummary = {
 
 const IN_FORCE = new Set<ContractStatus>(['active', 'completed']);
 
-/** A commercial document that counts: issued or later, and not in dispute. A draft is nobody's money yet. */
 export const STANDING = [
 	'issued',
 	'verified',
@@ -57,12 +61,48 @@ export const STANDING = [
 ] as const satisfies readonly DocumentStatus[];
 const standing = new Set<DocumentStatus>(STANDING);
 
-/**
- * A project's commercial position from its SQL totals, never a page of rows: contract values in force by direction
- * and type, the client contract's retention and tax terms, task progress summed over the tasks not cancelled, and the
- * inflow claims and invoices valued so far (certified or paid at their certified amount, else as billed; issued or
- * verified as billed).
- */
+export function certifiedNetOfTax(
+	certifiedAmount: DecimalLike,
+	taxRate: DecimalLike
+): BigDecimal.BigDecimal {
+	const certified = nonNegative(toDecimal(certifiedAmount));
+	const rate = nonNegative(toDecimal(taxRate));
+	if (BigDecimal.isZero(rate)) return roundHalf(certified, 2);
+	return roundHalf(divSafe(certified, BigDecimal.sum(ONE, divSafe(rate, HUNDRED))), 2);
+}
+
+export function computeLeafTaskProgress(
+	tasks: readonly {
+		readonly wbs_path: string | null | undefined;
+		readonly progress_pct: DecimalLike;
+	}[]
+): { readonly total: string; readonly tasks: number; readonly avg_pct: string } {
+	const parentPaths = new Set<string>();
+	for (const t of tasks) {
+		const raw = t.wbs_path?.trim();
+		if (!raw) continue;
+		let dot = raw.lastIndexOf('.');
+		while (dot > 0) {
+			parentPaths.add(raw.slice(0, dot));
+			dot = raw.lastIndexOf('.', dot - 1);
+		}
+	}
+	let total = ZERO;
+	let count = 0;
+	for (const t of tasks) {
+		const raw = t.wbs_path?.trim();
+		if (raw && parentPaths.has(raw)) continue;
+		total = BigDecimal.sum(total, clampPct(toDecimal(t.progress_pct)));
+		count += 1;
+	}
+	const avg = count > 0 ? clampPct(divSafe(total, BigDecimal.fromBigInt(BigInt(count)))) : ZERO;
+	return {
+		total: formatTrimmed(total, 1),
+		tasks: count,
+		avg_pct: formatTrimmed(avg, 1)
+	};
+}
+
 export function computeProjectCommercial(input: {
 	readonly contracts: readonly {
 		readonly direction: ContractDirection;
@@ -77,8 +117,7 @@ export function computeProjectCommercial(input: {
 		  }
 		| undefined;
 	readonly progress: { readonly total: DecimalLike; readonly tasks: number };
-	/** The valued amounts (bucket totals) of the documents already certified, and of those still pending. */
-	readonly claimed: {
+	readonly claimedNetOfTax: {
 		readonly certified: readonly DecimalLike[];
 		readonly pending: readonly DecimalLike[];
 	};
@@ -125,8 +164,8 @@ export function computeProjectCommercial(input: {
 
 	const total = (values: readonly DecimalLike[]) =>
 		values.reduce<BigDecimal.BigDecimal>((acc, v) => BigDecimal.sum(acc, toDecimal(v)), ZERO);
-	const previousCertified = total(input.claimed.certified);
-	const previousValued = BigDecimal.sum(previousCertified, total(input.claimed.pending));
+	const previousCertified = total(input.claimedNetOfTax.certified);
+	const previousValued = BigDecimal.sum(previousCertified, total(input.claimedNetOfTax.pending));
 
 	const claimableNow = nonNegative(BigDecimal.subtract(netCumulative, previousValued));
 	const tax = pctOf(claimableNow, main ? nonNegative(toDecimal(main.tax_rate)) : ZERO);
@@ -154,7 +193,7 @@ export function computeProjectCommercial(input: {
 export type CatalogCashflowRow = {
 	readonly code: string;
 	readonly name: string;
-	readonly source: 'bim_asset' | 'adhoc_catalog';
+	readonly source: 'bim_asset' | 'adhoc_catalog' | 'unallocated';
 	readonly unit: string;
 	readonly estimated_budget: string;
 	readonly so_value: string;
@@ -183,20 +222,25 @@ export function computeCatalogCashflowBreakdown(input: {
 		readonly amount: DecimalLike;
 	}[];
 	readonly contracts: readonly {
+		readonly id?: string;
 		readonly direction: ContractDirection;
 		readonly status: ContractStatus;
+		readonly contract_value?: DecimalLike;
 		readonly lines?: readonly PricedLineInput[] | null;
 	}[];
 	readonly documents: readonly {
 		readonly doc_type: DocumentType;
 		readonly direction: DocumentDirection;
 		readonly status: DocumentStatus;
+		readonly contract_id?: string | null;
+		readonly subtotal?: DecimalLike;
 		readonly lines?: readonly PricedLineInput[] | null;
 	}[];
 }): {
 	readonly rows: readonly CatalogCashflowRow[];
 	readonly total_estimated_budget: string;
 	readonly total_adhoc_costs: string;
+	readonly total_so_value: string;
 	readonly total_po_committed: string;
 	readonly total_invoiced_outflow: string;
 	readonly total_paid_outflow: string;
@@ -204,7 +248,7 @@ export function computeCatalogCashflowBreakdown(input: {
 	type Acc = {
 		code: string;
 		name: string;
-		source: 'bim_asset' | 'adhoc_catalog';
+		source: 'bim_asset' | 'adhoc_catalog' | 'unallocated';
 		unit: string;
 		estimated: BigDecimal.BigDecimal;
 		so: BigDecimal.BigDecimal;
@@ -217,7 +261,7 @@ export function computeCatalogCashflowBreakdown(input: {
 	const ensure = (
 		code: string,
 		name: string,
-		source: 'bim_asset' | 'adhoc_catalog',
+		source: 'bim_asset' | 'adhoc_catalog' | 'unallocated',
 		unit: string
 	): Acc => {
 		let acc = byCode.get(code);
@@ -238,6 +282,8 @@ export function computeCatalogCashflowBreakdown(input: {
 		}
 		return acc;
 	};
+	const ensureUnallocated = () =>
+		ensure(UNALLOCATED_CODE, 'Unallocated (Lump Sum)', 'unallocated', 'ls');
 
 	for (const line of input.bim_assets) {
 		if (!line.matrix_code || line.status === 'unmatched') continue;
@@ -247,7 +293,7 @@ export function computeCatalogCashflowBreakdown(input: {
 
 	let totalAdhoc = ZERO;
 	for (const cost of input.adhoc_costs) {
-		if (cost.status === 'cancelled') continue;
+		if (cost.status !== 'approved' && cost.status !== 'incurred') continue;
 		const amt = toDecimal(cost.amount);
 		totalAdhoc = BigDecimal.sum(totalAdhoc, amt);
 		const acc = ensure(
@@ -257,52 +303,101 @@ export function computeCatalogCashflowBreakdown(input: {
 			cost.unit
 		);
 		acc.estimated = BigDecimal.sum(acc.estimated, amt);
+		acc.po = BigDecimal.sum(acc.po, amt);
 		if (cost.status === 'incurred') {
 			acc.invoicedOut = BigDecimal.sum(acc.invoicedOut, amt);
 			acc.paidOut = BigDecimal.sum(acc.paidOut, amt);
-		} else if (cost.status === 'approved') {
-			acc.po = BigDecimal.sum(acc.po, amt);
 		}
 	}
 
+	const inForceContractIds = new Set<string>();
 	for (const ctr of input.contracts) {
 		if (!IN_FORCE.has(ctr.status)) continue;
-		for (const line of ctr.lines ?? []) {
-			if (!line.code) continue;
-			const acc = ensure(line.code, line.description, line.source ?? 'bim_asset', line.unit);
-			const amt = toDecimal(line.amount);
-			if (ctr.direction === 'upstream') acc.so = BigDecimal.sum(acc.so, amt);
-			else acc.po = BigDecimal.sum(acc.po, amt);
+		if (ctr.id) inForceContractIds.add(ctr.id);
+		const pricedLines = (ctr.lines ?? []).filter((l) => Boolean(l.code));
+		if (pricedLines.length > 0) {
+			for (const line of pricedLines) {
+				const acc = ensure(line.code, line.description, line.source ?? 'bim_asset', line.unit);
+				const amt = toDecimal(line.amount);
+				if (ctr.direction === 'upstream') acc.so = BigDecimal.sum(acc.so, amt);
+				else acc.po = BigDecimal.sum(acc.po, amt);
+			}
+		} else if (ctr.contract_value != null) {
+			const amt = toDecimal(ctr.contract_value);
+			if (!BigDecimal.isZero(amt)) {
+				const acc = ensureUnallocated();
+				if (ctr.direction === 'upstream') acc.so = BigDecimal.sum(acc.so, amt);
+				else acc.po = BigDecimal.sum(acc.po, amt);
+			}
 		}
 	}
+
+	const applyDocAmount = (
+		acc: Acc,
+		doc: {
+			readonly doc_type: DocumentType;
+			readonly direction: DocumentDirection;
+			readonly status: DocumentStatus;
+			readonly contract_id?: string | null;
+		},
+		raw: BigDecimal.BigDecimal
+	) => {
+		const amt = doc.doc_type === 'credit_note' ? BigDecimal.negate(BigDecimal.abs(raw)) : raw;
+		if (doc.doc_type === 'purchase_order') {
+			const coveredByContract = doc.contract_id != null && inForceContractIds.has(doc.contract_id);
+			if (!coveredByContract) {
+				if (doc.direction === 'inflow') acc.so = BigDecimal.sum(acc.so, amt);
+				else acc.po = BigDecimal.sum(acc.po, amt);
+			}
+		} else if (doc.doc_type === 'delivery_order') {
+			acc.delivered = BigDecimal.sum(acc.delivered, amt);
+		} else if (
+			doc.direction === 'outflow' &&
+			(doc.doc_type === 'invoice' || doc.doc_type === 'credit_note')
+		) {
+			acc.invoicedOut = BigDecimal.sum(acc.invoicedOut, amt);
+			if (doc.status === 'paid') acc.paidOut = BigDecimal.sum(acc.paidOut, amt);
+		}
+	};
 
 	for (const doc of input.documents) {
 		if (!standing.has(doc.status)) continue;
-		for (const line of doc.lines ?? []) {
-			if (!line.code) continue;
-			const acc = ensure(line.code, line.description, line.source ?? 'bim_asset', line.unit);
-			const raw = toDecimal(line.amount);
-			const amt = doc.doc_type === 'credit_note' ? BigDecimal.negate(BigDecimal.abs(raw)) : raw;
-			if (doc.doc_type === 'delivery_order') {
-				acc.delivered = BigDecimal.sum(acc.delivered, amt);
-			} else if (
-				doc.direction === 'outflow' &&
-				(doc.doc_type === 'invoice' || doc.doc_type === 'credit_note')
-			) {
-				acc.invoicedOut = BigDecimal.sum(acc.invoicedOut, amt);
-				if (doc.status === 'paid') acc.paidOut = BigDecimal.sum(acc.paidOut, amt);
+		const pricedLines = (doc.lines ?? []).filter((l) => Boolean(l.code));
+		if (pricedLines.length > 0) {
+			for (const line of pricedLines) {
+				const acc = ensure(line.code, line.description, line.source ?? 'bim_asset', line.unit);
+				applyDocAmount(acc, doc, toDecimal(line.amount));
+			}
+		} else if (doc.subtotal != null) {
+			const raw = toDecimal(doc.subtotal);
+			if (!BigDecimal.isZero(raw)) {
+				const needsBucket =
+					doc.doc_type === 'purchase_order'
+						? doc.contract_id == null || !inForceContractIds.has(doc.contract_id)
+						: doc.doc_type === 'delivery_order' ||
+							(doc.direction === 'outflow' &&
+								(doc.doc_type === 'invoice' || doc.doc_type === 'credit_note'));
+				if (needsBucket) {
+					applyDocAmount(ensureUnallocated(), doc, raw);
+				}
 			}
 		}
 	}
 
 	let totalEstimated = ZERO;
+	let totalSo = ZERO;
 	let totalPo = ZERO;
 	let totalInvoiced = ZERO;
 	let totalPaid = ZERO;
 	const rows: CatalogCashflowRow[] = [...byCode.values()]
-		.sort((a, b) => a.code.localeCompare(b.code))
+		.sort((a, b) => {
+			if (a.code === UNALLOCATED_CODE) return 1;
+			if (b.code === UNALLOCATED_CODE) return -1;
+			return a.code.localeCompare(b.code);
+		})
 		.map((a) => {
 			totalEstimated = BigDecimal.sum(totalEstimated, a.estimated);
+			totalSo = BigDecimal.sum(totalSo, a.so);
 			totalPo = BigDecimal.sum(totalPo, a.po);
 			totalInvoiced = BigDecimal.sum(totalInvoiced, a.invoicedOut);
 			totalPaid = BigDecimal.sum(totalPaid, a.paidOut);
@@ -326,6 +421,7 @@ export function computeCatalogCashflowBreakdown(input: {
 		rows,
 		total_estimated_budget: moneyStr(totalEstimated),
 		total_adhoc_costs: moneyStr(totalAdhoc),
+		total_so_value: moneyStr(totalSo),
 		total_po_committed: moneyStr(totalPo),
 		total_invoiced_outflow: moneyStr(totalInvoiced),
 		total_paid_outflow: moneyStr(totalPaid)
@@ -448,5 +544,86 @@ export function computeProjectCarbon(input: {
 		other: formatTrimmed(other, 2),
 		total: formatTrimmed(BigDecimal.sum(model, other), 2),
 		uncounted
+	};
+}
+
+export type SiteSustainabilityTotals = {
+	readonly electricity_kwh: string;
+	readonly diesel_litres: string;
+	readonly scope1_tco2e: string;
+	readonly scope2_tco2e: string;
+	readonly transport_tco2e: string;
+	readonly a4_a5_tco2e: string;
+	readonly site_emissions_kg: string;
+	readonly water_m3: string;
+	readonly newater_m3: string;
+	readonly newater_pct: string;
+	readonly waste_generated_t: string;
+	readonly waste_diverted_t: string;
+	readonly waste_hazardous_t: string;
+	readonly waste_diversion_pct: string | null;
+};
+
+export function computeSiteEmissions(
+	logs: readonly {
+		readonly electricity_kwh?: DecimalLike;
+		readonly diesel_litres?: DecimalLike;
+		readonly transport_tco2e?: DecimalLike;
+		readonly water_m3?: DecimalLike;
+		readonly newater_m3?: DecimalLike;
+		readonly waste_generated_t?: DecimalLike;
+		readonly waste_diverted_t?: DecimalLike;
+		readonly waste_hazardous_t?: DecimalLike;
+	}[]
+): SiteSustainabilityTotals {
+	let electricityKwh = ZERO;
+	let dieselLitres = ZERO;
+	let transportT = ZERO;
+	let waterM3 = ZERO;
+	let newaterM3 = ZERO;
+	let wasteGenT = ZERO;
+	let wasteDivT = ZERO;
+	let wasteHazT = ZERO;
+
+	for (const log of logs) {
+		electricityKwh = BigDecimal.sum(electricityKwh, nonNegative(toDecimal(log.electricity_kwh)));
+		dieselLitres = BigDecimal.sum(dieselLitres, nonNegative(toDecimal(log.diesel_litres)));
+		transportT = BigDecimal.sum(transportT, nonNegative(toDecimal(log.transport_tco2e)));
+		waterM3 = BigDecimal.sum(waterM3, nonNegative(toDecimal(log.water_m3)));
+		newaterM3 = BigDecimal.sum(newaterM3, nonNegative(toDecimal(log.newater_m3)));
+		wasteGenT = BigDecimal.sum(wasteGenT, nonNegative(toDecimal(log.waste_generated_t)));
+		wasteDivT = BigDecimal.sum(wasteDivT, nonNegative(toDecimal(log.waste_diverted_t)));
+		wasteHazT = BigDecimal.sum(wasteHazT, nonNegative(toDecimal(log.waste_hazardous_t)));
+	}
+
+	const scope1Kg = BigDecimal.multiply(dieselLitres, DIESEL_FACTOR_KG_PER_LITRE);
+	const scope2Kg = BigDecimal.multiply(electricityKwh, SG_GRID_FACTOR_KG_PER_KWH);
+	const transportKg = BigDecimal.multiply(transportT, THOUSAND);
+	const siteKg = BigDecimal.sum(BigDecimal.sum(scope1Kg, scope2Kg), transportKg);
+	const scope1T = divSafe(scope1Kg, THOUSAND);
+	const scope2T = divSafe(scope2Kg, THOUSAND);
+	const a4a5T = divSafe(siteKg, THOUSAND);
+	const diversionPct = BigDecimal.isPositive(wasteGenT)
+		? formatTrimmed(BigDecimal.multiply(divSafe(wasteDivT, wasteGenT), HUNDRED), 1)
+		: null;
+	const newaterPct = BigDecimal.isPositive(waterM3)
+		? BigDecimal.multiply(divSafe(newaterM3, waterM3), HUNDRED)
+		: ZERO;
+
+	return {
+		electricity_kwh: formatTrimmed(electricityKwh, 1),
+		diesel_litres: formatTrimmed(dieselLitres, 1),
+		scope1_tco2e: formatTrimmed(scope1T, 2),
+		scope2_tco2e: formatTrimmed(scope2T, 2),
+		transport_tco2e: formatTrimmed(transportT, 2),
+		a4_a5_tco2e: formatTrimmed(a4a5T, 2),
+		site_emissions_kg: formatTrimmed(siteKg, 2),
+		water_m3: formatTrimmed(waterM3, 1),
+		newater_m3: formatTrimmed(newaterM3, 1),
+		newater_pct: formatTrimmed(newaterPct, 1),
+		waste_generated_t: formatTrimmed(wasteGenT, 2),
+		waste_diverted_t: formatTrimmed(wasteDivT, 2),
+		waste_hazardous_t: formatTrimmed(wasteHazT, 2),
+		waste_diversion_pct: diversionPct
 	};
 }

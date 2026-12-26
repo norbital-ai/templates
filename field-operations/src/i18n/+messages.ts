@@ -1,5 +1,8 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
+	'workspace.connections.whatsapp.title': 'WhatsApp dispatch assistant',
+	'workspace.connections.whatsapp.description':
+		'Receive contractor progress reports, messages, and site photos via WhatsApp.',
 	'section.message': 'Message',
 	'component.section_map': 'Map location',
 	'component.section_basis': 'Evidence and AI model',
@@ -23,9 +26,12 @@ export default messages({
 	'models.job_assignments.fields.amount_charged': 'Value charged',
 	'models.job_assignments.fields.summary': 'Completion summary',
 	'models.job_assignments.fields.external_ref': 'External reference',
+	'models.job_assignments.fields.open_findings': 'Open findings',
+	'models.communication_logs.fields.sender_user_id': 'Sender',
+	'models.photo_evidence.fields.sender_user_id': 'Sent by',
 	'models.sites.fields.client_name': 'Client / tenant',
-	'models.sites.fields.location': 'Location (required)',
-	'models.sites.fields.unit_number': 'Unit number (optional)',
+	'models.sites.fields.location': 'Location',
+	'models.sites.fields.unit_number': 'Unit number',
 	'models.sites.fields.house_type': 'Site type',
 	'models.sites.fields.floor_area_sqm': 'Floor area (sqm)',
 	'models.sites.fields.house_type.hdb_flat': 'HDB flat',
@@ -35,6 +41,10 @@ export default messages({
 	'models.sites.fields.house_type.industrial': 'Industrial',
 	'models.sites.fields.house_type.other': 'Other',
 	'models.suspicious_activity_logs.fields.reason': 'Judgement',
+	'models.suspicious_activity_logs.fields.status': 'Status',
+	'models.suspicious_activity_logs.fields.status.open': 'Open',
+	'models.suspicious_activity_logs.fields.status.resolved': 'Resolved',
+	'models.suspicious_activity_logs.fields.resolved_by': 'Resolved by',
 	'app.field_ops_contractor.title': 'Contractor Workspace',
 	'app.field_ops_contractor.header_title': 'Contractor jobs',
 	'app.field_ops_contractor.header_description':
@@ -49,6 +59,10 @@ export default messages({
 	'app.field_ops_controller.header_description':
 		'Coordinate scheduled work, sites, contractors, and field evidence.',
 	'app.field_ops_controller.tab_dispatch': 'Dispatch schedule',
+	'app.field_ops_controller.tab_sites': 'Sites',
+	'app.field_ops_controller.tab_findings': 'Findings',
+	'app.field_ops_controller.findings_description':
+		'Review open and resolved suspicion findings across all jobs.',
 	'app.field_ops_controller.guide_day': 'Choose the day whose jobs to see',
 	'app.field_ops_controller.guide_board':
 		'That day’s jobs by progress: open one to hand it to a contractor',
@@ -57,11 +71,10 @@ export default messages({
 		'Where that day’s jobs are: pick a site to see only its jobs',
 	'app.field_ops_controller.guide_import': 'Add a whole sheet of work orders at once',
 	'app.field_ops_controller.guide_sites': 'Every site: add one, or open one for its jobs',
-	'app.field_ops_controller.tab_sites': 'Sites',
+	'app.field_ops_controller.guide_findings':
+		'Open findings across every job: review the evidence and close each with a conclusion',
 	'app.field_ops_controller.today': 'Today',
 	'app.field_ops_controller.select_dispatch_date': 'Select dispatch date',
-	'app.field_ops_controller.map_empty':
-		'No contractor assignment with a mapped site is scheduled for {date}.',
 	'app.field_ops_controller.sites_description':
 		'Site information, upcoming jobs, and completed activity evidence.',
 	'component.job': 'Job',
@@ -92,15 +105,16 @@ export default messages({
 	'component.evidence_load_failed': 'Could not load the photographic evidence.',
 	'component.open_photo': 'Open {name} at full size',
 	'component.workspace_upload': 'Workspace upload',
+	'component.whatsapp_sender': 'WhatsApp sender',
 	'component.not_recorded': 'Not recorded',
 	'component.new_site_by_address': 'New site by location',
 	'component.add_site': 'Add site',
 	'component.create_assignment': 'Create assignment',
 	'models.job_assignments.fields.status.completed': 'Completed',
 	'component.status': 'Status',
+	'component.open_findings': 'Open findings',
 	'models.job_assignments.fields.status.pending': 'Pending',
 	'models.photo_evidence.fields.inspection.pending': 'Awaiting inspection',
-	'models.photo_evidence.fields.inspection.claimed': 'Being inspected',
 	'models.photo_evidence.fields.inspection.inspected': 'Inspected',
 	'models.photo_evidence.fields.inspection.failed': 'Unreadable',
 	'models.photo_evidence.fields.flags.missing_geolocation': 'No GPS tag',
@@ -117,6 +131,7 @@ export default messages({
 	'component.suspicion_open': 'Open — awaiting a controller',
 	'component.suspicion_resolved': 'Resolved',
 	'component.suspicion_resolve': 'Resolve',
+	'component.raise_finding': 'Raise finding',
 	'component.evidence_facts': 'Evidence facts',
 	'component.evidence_facts_description':
 		'Neutral observations available to the reviewer. These facts do not by themselves make an assignment suspicious.',
@@ -137,6 +152,7 @@ export default messages({
 	'component.suspicion_resolution': 'Resolution',
 	'component.suspicion_basis': 'Evidence basis',
 	'component.suspicion_resolved_at': 'Resolved {instant}',
+	'component.suspicion_resolved_by': 'Resolved by {name}',
 	'component.suspicion_resolution_missing':
 		'This record is marked resolved, but its resolution text is unavailable.',
 	'component.communication_logs_failed': 'The communication log could not be loaded.',
@@ -147,7 +163,8 @@ export default messages({
 	'component.conversation_empty': 'No messages or photos have been captured for this assignment.',
 	'component.communication_recorded_automatically':
 		'Communication records are captured from the messages the WhatsApp envoy receives and cannot be authored here.',
-	'component.suspicion_review_decision': 'Suspicious judgement',
+	'component.suspicion_review_clear': 'Clear',
+	'component.suspicion_review_flagged': 'Suspicious',
 	'component.suspicion_review_read_only':
 		'Suspicion reviews are created by the review automation and cannot be authored here.',
 	'app.field_ops_controller.sites_failed':
@@ -161,10 +178,7 @@ export default messages({
 	'section.job': 'Job',
 	'section.progress': 'Progress',
 	'section.completion': 'Completion',
-	'component.closest_matches': 'Closest photo matches',
-	'component.match_distance': 'Similarity distance',
 	'component.match_flags': 'Flags',
-	'component.match_photos': 'Matched photos',
 	'errors.job_not_yours': 'Only the jobs assigned to you can be updated or given photos.',
 	'errors.assignment_stamped_once': 'Only an unchecked assignment is stamped checked, once.',
 	'errors.photo_already_inspected': 'Only a photo awaiting its facts or its scene is inspected.',
@@ -181,10 +195,7 @@ export default messages({
 	'errors.assignment_files_only':
 		'An assignment files new photos and messages; it never changes or removes filed ones.',
 	'errors.message_field_empty': 'A message needs its text, sender and source message.',
-	'errors.photo_needs_assignment': 'Photo evidence must reference a job assignment.',
 	'errors.finding_reason_empty': 'Suspicion judgement reason cannot be empty.',
-	'errors.finding_basis_required':
-		'An automated suspicion judgement must supply its reviewed evidence basis.',
 	'errors.finding_review_required':
 		'An automated suspicion judgement must reference its inference review.',
 	'errors.finding_human_review':
@@ -193,7 +204,7 @@ export default messages({
 	'errors.finding_evidence_elsewhere': 'Suspicion evidence belongs to another job assignment.',
 	'errors.finding_resolved': 'A resolved suspicion judgement cannot be reopened or rewritten.',
 	'errors.finding_resolution_incomplete':
-		'Resolution, resolved_at, and resolved_by must be written together.',
+		'Resolution text and the resolving controller are required to close a finding.',
 	'errors.sheet_title_empty':
 		'The sheet could not be imported: row {row} ({title} at {site} on {date}): title is empty.',
 	'errors.sheet_site_unaddressed':
@@ -209,20 +220,25 @@ export default messages({
 	'errors.sheet_invalid': 'The sheet could not be imported:\n{detail}',
 	'automations.job_assignments_import_work_orders.input.fields.file':
 		'Work-order sheet (CSV or xlsx)',
-	'app.field_ops_controller.import_left_out':
-		'The last import left out {count} row(s): a new site needs latitude and longitude. Add them and import the sheet again; the rows already filed are skipped.',
+	'app.field_ops_controller.import_left_out_one':
+		'This import left out 1 row: a new site needs latitude and longitude. Add them and import the sheet again; rows already filed are skipped.',
+	'app.field_ops_controller.import_left_out_many':
+		'This import left out {count} rows: a new site needs latitude and longitude. Add them and import the sheet again; rows already filed are skipped.',
 	'app.field_ops_controller.import_left_out_row': 'Row {row}: {title} at {site} ({date})',
 	'app.field_ops_controller.focus_open': 'Open',
 	'app.field_ops_controller.focus_show_all': 'Show all',
 	'component.cancel': 'Cancel',
 	'component.upload_photo_evidence': 'Upload photo evidence',
 	'component.upload_photo_evidence_description':
-		'Attach one or more site photos (JPEG, PNG, or HEIC, up to 20 MB each). Photos are inspected automatically once uploaded.',
+		'Attach one or more site photos (JPEG, PNG, or HEIC, up to 5 MB each). Photos are inspected automatically once uploaded.',
 	'component.uploading_photos': 'Uploading…',
-	'component.upload_photos_count': 'Upload {count} photos',
-	'component.photos_uploaded': 'Uploaded {count} photos',
-	'component.assign_mode_member': 'Pick a workspace member instead',
-	'component.assign_mode_contact': 'Match by email or phone instead',
+	'component.upload_photos_one': 'Upload 1 photo',
+	'component.upload_photos_many': 'Upload {count} photos',
+	'component.photos_uploaded_one': 'Uploaded 1 photo',
+	'component.photos_uploaded_many': 'Uploaded {count} photos',
+	'component.assign_mode_label': 'Assignment method',
+	'component.assign_mode_member': 'Workspace member',
+	'component.assign_mode_contact': 'Email or phone',
 	'component.contractor_contact_placeholder': 'Email address or phone number',
 	'component.contractor_contact_unmatched_hint':
 		'No workspace member matches this contact yet — pick a member or update the email/phone.',
@@ -251,13 +267,13 @@ export default messages({
 	'models.suspicion_reviews.description':
 		'Controller-only audit ledger for every automated suspicion review, including clear decisions that must not create a suspicion log.',
 	'models.suspicious_activity_logs.description':
-		'A suspicion log (finding): an AI or authorized-human suspicion judgement against one job assignment, with immutable evidence basis and an explicit controller resolution.',
-	'automations.inspect_photo_evidence.description':
-		"Started when a photo is filed (`photo_evidence.create.effect`): fills its sha256, perceptual and scene embeddings, integrity flags and near-duplicate matches from the host's image facts.",
+		'A suspicion log (finding): an AI or authorized-human suspicion judgement against one job assignment, linked to its review and closed once by a controller.',
+	'automations.link_contractor_assignments.description':
+		'Automatically links pending unassigned jobs whose contractor contact matches a newly added or updated workspace member.',
 	'automations.job_assignments_import_work_orders.description':
 		'Creates job assignments from a work-order sheet, matching existing sites, skipping already-filed rows, and reporting any rows for unlocated new sites without aborting valid rows.',
 	'automations.review_job_assignment_suspicion.description':
-		"Started when an assignment is filed or changes (`job_assignments` create and update effects): inspects photos awaiting facts (fills each one's sha256, perceptual embedding and integrity flags), then reviews every unchecked assignment that has a photo or a message with AI and creates an idempotent suspicion log only when the model judges the combined evidence suspicious. An assignment with no evidence yet is left unchecked without a model call. A review that fails stamps nothing and is retried at the next two-hour slot.",
+		'Triggered automatically when photos, messages, or assignments change: inspects pending photos, backfills missing scene embeddings with per-photo failure isolation, reviews every unchecked assignment with evidence, and records an idempotent finding when suspicious.',
 	'automations.site_handover.description':
 		'Bundles each selected site with its dispatched jobs and photo evidence into one JSON file plus a CSV per table, for handover to another system.',
 	'automations.suspicious_activity_logs_resolve.description':

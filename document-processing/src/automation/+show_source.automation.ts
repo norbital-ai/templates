@@ -1,6 +1,6 @@
 import { automation } from '@norbital-ai/fuselage';
+import { escapeHtml, parseCsvSheet } from '../lib/source-file.js';
 
-/** A Word, Excel or text file as the page shows it beside the values: its words, or its sheets. */
 export default automation({
 	mode: 'call',
 	description: 'automations.show_source.description',
@@ -22,6 +22,11 @@ export default automation({
 		});
 		const [held] = source_files.rows;
 		if (held === undefined) return yield* ctx.refuse('errors.file_gone');
+		if (held.file.mime.startsWith('text/')) {
+			const raw = new TextDecoder().decode(yield* ctx.files.get(held.file));
+			if (held.file.mime === 'text/csv') return { sheets: parseCsvSheet(raw, held.title) };
+			return { html: `<pre>${escapeHtml(raw)}</pre>` };
+		}
 		const read = yield* ctx.convert.ingest(held.file, { pictures: false });
 		return read.kind === 'data' ? { sheets: read.json } : { html: read.html };
 	}

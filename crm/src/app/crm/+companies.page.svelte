@@ -109,6 +109,11 @@
 	{/await}
 {:else if sheet.kind === 'import'}
 	<Sheet open on_open_change={(open) => !open && close()} title={t('leads.import')}>
-		<Form {ctx} of={{ automation: 'import_leads' }} fields={['file', 'owner']} />
+		<Form
+			{ctx}
+			of={{ automation: 'import_leads' }}
+			fields={['file', 'owner']}
+			on_outcome={(outcome) => outcome.kind === 'committed' && close()}
+		/>
 	</Sheet>
 {/if}

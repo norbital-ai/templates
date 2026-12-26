@@ -1,18 +1,18 @@
 import { fileURLToPath } from 'node:url';
-import { Effect, Layer, Schema, Stream } from 'effect';
+import { Effect, Layer, Predicate, Schema, Stream } from 'effect';
 import { id_of, type Id, type Json, type ModelName } from '@norbital-ai/fuselage';
 import { Ai, Convert, Port, type AiRequest, type AiResponse } from '@norbital-ai/fuselage/engine';
-import type { FacilityFailure } from '@norbital-ai/fuselage/errors';
+import { FacilityFailure, type Unavailable } from '@norbital-ai/fuselage/errors';
 import {
 	respond_system_1,
 	type Caller,
 	type Kit,
 	type WriteAnswer
 } from '@norbital-ai/fuselage-cli/test';
+import { READER } from '../src/lib/reading.js';
 
 export const root = fileURLToPath(new URL('..', import.meta.url));
 const typeId = Schema.decodeUnknownSync(id_of('document_types'));
-/** The published type of the test pack, and its draft. */
 export const CLAIM = typeId('019c0005-0001-7000-8000-00000000000a');
 export const UNFINISHED = typeId('019c0005-0001-7000-8000-00000000000b');
 
@@ -26,32 +26,68 @@ export const response = (content: Json, tool_calls: AiResponse['tool_calls'] = [
 	}
 });
 
-/** The reader, answering what the test last told it to, and the requests it got. */
+const answersCall = ({ role, content }: AiRequest['messages'][number]) =>
+	role === 'tool' && Predicate.hasProperty(content, 'id') && content.id === 'call';
+
 export const reader = () => {
 	const asked: AiRequest[] = [];
-	let next: () => Stream.Stream<ReturnType<typeof response>, FacilityFailure> = () =>
+	let next: () => Stream.Stream<ReturnType<typeof response>, FacilityFailure | Unavailable> = () =>
 		Stream.succeed(response(null));
 	return {
 		asked,
 		answers: (content: Json) => {
 			next = () => Stream.succeed(response(content));
 		},
-		fails: (failure: FacilityFailure) => {
+		fails: (failure: FacilityFailure | Unavailable) => {
 			next = () => Stream.fail(failure);
 		},
-		ask: (request: AiRequest) =>
-			Stream.suspend(() => {
-				asked.push(request);
-				return next();
-			})
+		ask: (request: AiRequest) => {
+			if (request.system?.startsWith(READER)) {
+				return Stream.suspend(() => {
+					asked.push(request);
+					return next();
+				});
+			}
+			return Stream.unwrap(
+				Effect.gen(function* () {
+					const messages = request.messages.map(({ content }) => String(content));
+					const at = messages.findLastIndex((text) => /\bcreate \[/.test(text));
+					const text = messages[at] ?? '';
+					const [, rows] = /\bcreate (\[.*\])$/m.exec(text) ?? [];
+					const [, file] = /^\[attachment: .*\] id (\S+)$/m.exec(text) ?? [];
+					if (rows === undefined || request.messages.slice(at).some(answersCall))
+						return Stream.succeed(response('done'));
+					const decoded = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Json))(
+						rows.replace('$FILE', file ?? '')
+					).pipe(
+						Effect.mapError(
+							(error) => new FacilityFailure({ kind: 'invalid', message: error.message })
+						)
+					);
+					return Stream.succeed(
+						response('', [
+							{
+								id: 'call',
+								name: 'run_js',
+								input: { code: `return await ctx.create.documents(${JSON.stringify(decoded)});` }
+							}
+						])
+					);
+				})
+			);
+		}
 	};
 };
+
 export const aiPort = (infer: Ai['Service']['infer']) =>
 	Layer.succeed(Ai, {
 		ask: respond_system_1,
 		maxChoices: undefined,
 		models: ['default'],
-		catalog: Port.unavailable('ai.catalog'),
+		catalog: Effect.succeed({
+			models: [{ id: 'default', label: 'Default' }],
+			default: 'default'
+		}),
 		deciders: Port.unavailable('ai.deciders'),
 		embed: () => Port.unavailable('ai.embed'),
 		infer
@@ -64,9 +100,10 @@ const PIXEL = Uint8Array.from(
 	(c) => c.charCodeAt(0)
 );
 const stats = (pages: number) => ({ stats: { pages, bytes: 1, cpuMs: 0, wallMs: 1 } });
-/** A converter that opens any file as two pages of words, refuses one named `broken`, and keeps what it converts. */
+
 export const converter = () => {
 	const converted: { readonly to: string; readonly html: string }[] = [];
+	const ingested: string[] = [];
 	const port = Layer.succeed(Convert, {
 		targets: ['pdf', 'docx'],
 		convert: (source, to) =>
@@ -76,27 +113,43 @@ export const converter = () => {
 				return new TextEncoder().encode(html);
 			}),
 		ingest: (file, options) =>
-			Effect.succeed(
-				file.name.startsWith('broken')
-					? { unsupported: `${file.name} is password-protected` }
-					: {
-							kind: 'document' as const,
-							html:
-								options.page === undefined
-									? '<section data-page="1">\n<p>Claim C-7, total 120</p>\n</section>\n<section data-page="2">\n<p>No text on this page.</p>\n</section>'
-									: '<p><img src="page.png"></p>',
-							images:
-								options.page === undefined
-									? []
-									: [{ name: 'page.png', mime: 'image/png', bytes: PIXEL }],
-							meta: stats(2)
-						}
-			)
+			Effect.sync(() => {
+				ingested.push(file.name);
+				if (file.name.startsWith('broken'))
+					return { unsupported: `${file.name} is password-protected` };
+				if (file.mime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+					return {
+						kind: 'data' as const,
+						json: {
+							sheets: [{ name: 'Prices', columns: ['Code', 'Price'], rows: [['A-1', 9]] }]
+						},
+						images: [],
+						meta: stats(1)
+					};
+				if (file.mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document')
+					return {
+						kind: 'document' as const,
+						html: '<p>Claim C-7 Word copy</p>',
+						images: [],
+						meta: stats(1)
+					};
+				return {
+					kind: 'document' as const,
+					html:
+						options.page === undefined
+							? '<section data-page="1">\n<p>Claim C-7, total 120</p>\n</section>\n<section data-page="2">\n<p>Signature section</p>\n</section>'
+							: '<p><img src="page.png"></p>',
+					images:
+						options.page === undefined
+							? []
+							: [{ name: 'page.png', mime: 'image/png', bytes: PIXEL }],
+					meta: stats(2)
+				};
+			})
 	});
-	return { converted, port };
+	return { converted, ingested, port };
 };
 
-/** A reading of one claim, as the reader answers it. */
 export const claim = (
 	values: Json = {
 		claim: { number: 'C-7', total: 120, limit: 200 },
@@ -116,19 +169,28 @@ export const claim = (
 		{ path: 'claim.nothing', file: 1, page: 1, quote: 'no such value' }
 	],
 	answers: [
-		{ name: 'Signed', answer: 'yes', finding: 'Signed below.', file: 1, page: 2, quote: 'signed' }
+		{
+			name: 'Signed',
+			answer: 'yes',
+			finding: 'Signed below.',
+			file: 1,
+			page: 2,
+			quote: 'signed',
+			box: { x: 0.1, y: 0.7, w: 0.3, h: 0.1 }
+		}
 	]
 });
 
 export const uploaded = Effect.fnUntraced(function* (
 	who: Caller,
 	name: string,
-	mime = 'application/pdf'
+	mime = 'application/pdf',
+	body?: string
 ) {
 	const upload = yield* who.upload('source_files.file', {
 		name,
 		mime,
-		bytes: new TextEncoder().encode(name)
+		bytes: new TextEncoder().encode(body ?? name)
 	});
 	if (upload.kind !== 'committed') return yield* Effect.die(new Error(upload.kind));
 	return upload.output;
@@ -193,7 +255,7 @@ export const documentOf = Effect.fnUntraced(function* (who: Caller, id: Id<'docu
 	if (row === undefined) return yield* Effect.die(new Error('no such document'));
 	return row;
 });
-/** The checks that did not pass, by name. */
+
 export const problems = (document: Effect.Success<ReturnType<typeof documentOf>>) =>
 	Object.fromEntries(
 		(document.checks ?? []).flatMap((check) =>
@@ -201,7 +263,6 @@ export const problems = (document: Effect.Success<ReturnType<typeof documentOf>>
 		)
 	);
 
-/** A document added from files, and read. */
 export const added = Effect.fnUntraced(function* (t: Kit, who: Caller, ...names: string[]) {
 	const files = yield* Effect.forEach(names, (name) => uploaded(who, name));
 	const { id } = yield* created(
@@ -213,6 +274,7 @@ export const added = Effect.fnUntraced(function* (t: Kit, who: Caller, ...names:
 		]),
 		'documents'
 	);
+	t.clock.advance('2s');
 	yield* t.run_due();
 	return id;
 });

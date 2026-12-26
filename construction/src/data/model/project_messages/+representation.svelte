@@ -5,12 +5,13 @@
 		Button,
 		enum_text,
 		Field,
+		Form,
 		Icon,
 		RecordForm,
+		RecordShell,
 		type RecordView,
 		Section,
 		Table,
-		Tabs,
 		use_act
 	} from '@norbital-ai/ui';
 	import { refile } from './attention.js';
@@ -18,7 +19,6 @@
 	let { view, ctx }: { view: RecordView<'project_messages'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const canExtract = $derived(ctx.catalog?.project_messages?.update !== undefined);
-	/** What this message updated: the records its extraction wrote, by kind. */
 	const made = $derived.by(() => {
 		if (!record) return null;
 		const count = {
@@ -143,12 +143,7 @@
 	{/if}
 {/snippet}
 
-<RecordForm
-	{ctx}
-	{view}
-	subtitle={['transport', 'sender_name', 'classification']}
-	actions={headerActions}
->
+{#snippet messageSections()}
 	<Section icon="lucide:message-square-text" first name="message" title={ctx.t('section.message')}>
 		<Grid minimum="compact">
 			<Field {ctx} name="subject" />
@@ -202,22 +197,39 @@
 			{/if}
 		</Grid>
 	</Section>
+{/snippet}
 
-	{#if record && madeModels.length > 0}
-		<Section icon="lucide:list-checks" name="updated" title={ctx.t('updates.created_title')}>
-			<Tabs
-				level={2}
-				tabs={madeModels.map((model) => ({
-					name: model,
-					title: ctx.t(`models.${model}.label`),
-					body: {
-						tasks: madeTasks,
-						activities: madeActivities,
-						contracts: madeContracts,
-						commercial_documents: madeDocuments
-					}[model]
-				}))}
-			/>
-		</Section>
-	{/if}
-</RecordForm>
+{#if record}
+	<RecordShell
+		{ctx}
+		of="project_messages"
+		mode={view.mode}
+		id={record.id}
+		subtitle={['transport', 'sender_name', 'classification']}
+		actions={headerActions}
+		tabs={madeModels.map((model) => ({
+			name: model,
+			title: ctx.t(`models.${model}.label`),
+			count: made?.[model].current?.count ?? 0,
+			body: {
+				tasks: madeTasks,
+				activities: madeActivities,
+				contracts: madeContracts,
+				commercial_documents: madeDocuments
+			}[model]
+		}))}
+	>
+		<Form {ctx} of="project_messages" mode={view.mode} id={record.id} {record}>
+			{@render messageSections()}
+		</Form>
+	</RecordShell>
+{:else}
+	<RecordForm
+		{ctx}
+		{view}
+		subtitle={['transport', 'sender_name', 'classification']}
+		actions={headerActions}
+	>
+		{@render messageSections()}
+	</RecordForm>
+{/if}

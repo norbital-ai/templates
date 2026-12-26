@@ -2,11 +2,6 @@ import { model } from '@norbital-ai/fuselage';
 import { ADVICE, ADVICE_NEEDS, gives } from '../../../../lib/charges.js';
 import { PRINTED } from '../../../../lib/documents.js';
 
-/**
- * A bank advice or other document: the drawdown advice, the settlement advice, or anything else kept with a line.
- * Uploading starts extraction. A unique match submits its figures through the native Treasury approval; one that is
- * unmatched, or does not print a figure its line needs, keeps what it has until a person fills it in.
- */
 export default model('bank_document', {
 	description: 'models.bank_document.description',
 	icon: 'lucide:file-scan',
@@ -33,7 +28,7 @@ export default model('bank_document', {
 		},
 		advice_reference: { kind: 'text', optional: true },
 		advice_date: { kind: 'date', optional: true },
-		file: { kind: 'file', accept: ['application/pdf'], max: '10MiB' },
+		file: { kind: 'file', accept: ['application/pdf'], max: '5MiB' },
 		extracted: { kind: 'json', shape: ADVICE, optional: true },
 		printed: PRINTED,
 		read_status: {
@@ -103,18 +98,29 @@ export default model('bank_document', {
 	update: {
 		fields: 'all',
 		transform: function* (changes) {
-			return changes.map((change) =>
-				change.changed('file') ||
-				(change.changed('read_status') && change.after.read_status === 'uploaded')
-					? {
-							...change.set,
-							extracted: null,
-							printed: null,
-							read_status: 'uploaded' as const,
-							read_note: null
-						}
-					: change.set
-			);
+			return changes.map((change) => {
+				if (
+					change.changed('file') ||
+					(change.changed('read_status') && change.after.read_status === 'uploaded')
+				) {
+					return {
+						...change.set,
+						extracted: null,
+						printed: null,
+						read_status: 'uploaded' as const,
+						read_note: null
+					};
+				}
+				if (
+					change.changed('extracted') &&
+					change.after.extracted !== null &&
+					!change.changed('doc_type') &&
+					change.after.doc_type !== change.after.extracted.doc_type
+				) {
+					return { ...change.set, doc_type: change.after.extracted.doc_type };
+				}
+				return change.set;
+			});
 		},
 		effect: function* (changes, ctx) {
 			for (const change of changes) {
@@ -122,30 +128,69 @@ export default model('bank_document', {
 				if (
 					change.changed('file') ||
 					(change.changed('read_status') && doc.read_status === 'uploaded')
-				)
+				) {
 					yield* ctx.schedule(
 						'bank_document_read',
 						{ advice: [doc.id] },
 						{ key: `read:${doc.id}:${doc.revision}` }
 					);
-				else if (
-					doc.read_status === 'checked' &&
-					doc.extracted !== null &&
-					doc.drawdown !== null &&
-					doc.doc_type !== 'other' &&
-					gives(doc.extracted, ADVICE_NEEDS[doc.doc_type]) &&
-					(change.changed('extracted') || change.changed('drawdown') || change.changed('doc_type'))
+					continue;
+				}
+				if (
+					doc.read_status !== 'checked' ||
+					doc.extracted === null ||
+					doc.drawdown === null ||
+					doc.doc_type === 'other' ||
+					!(change.changed('extracted') || change.changed('drawdown') || change.changed('doc_type'))
 				)
+					continue;
+				const read = doc.extracted;
+				if (read.doc_type === 'other') continue;
+				const charges = (read.charges ?? []).map((c) => ({
+					charge_type: c.charge_type,
+					amount: c.amount_usd,
+					description: c.description ?? null
+				}));
+				if (doc.doc_type === 'drawdown_advice' && gives(read, ADVICE_NEEDS.drawdown_advice)) {
 					yield* ctx.schedule(
-						'bank_document_apply',
-						{ advice: [doc.id] },
-						{ key: `submit:${doc.id}:${doc.revision}` }
+						'drawdown_record_advice',
+						{
+							line: [doc.drawdown],
+							bank_reference: read.bank_reference,
+							start_date: read.start_date,
+							due_date: read.due_date,
+							...(read.interest_rate_pct == null
+								? {}
+								: { interest_rate_pct: read.interest_rate_pct }),
+							charges,
+							document: doc.id
+						},
+						{ key: `advice:${doc.id}:${doc.revision}` }
 					);
+				} else if (
+					doc.doc_type === 'settlement_advice' &&
+					gives(read, ADVICE_NEEDS.settlement_advice)
+				) {
+					yield* ctx.schedule(
+						'drawdown_settle',
+						{
+							line: [doc.drawdown],
+							settlement_date: read.due_date,
+							principal: read.principal,
+							interest: read.interest_amount,
+							...(read.interest_rate_pct == null
+								? {}
+								: { interest_rate_pct: read.interest_rate_pct }),
+							charges,
+							document: doc.id
+						},
+						{ key: `advice:${doc.id}:${doc.revision}` }
+					);
+				}
 			}
 		}
 	},
 	delete: {
-		// a submitted advice is evidence of what its line holds; an unsubmitted one may go
 		transform: function* (changes, ctx) {
 			const row = changes.findIndex(({ before }) => before.read_status === 'applied');
 			if (row >= 0) return yield* ctx.refuse('errors.advice_submitted', { row });

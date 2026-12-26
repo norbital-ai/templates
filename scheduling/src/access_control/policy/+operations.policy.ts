@@ -14,13 +14,9 @@ export default policy({
 			'bookings_book',
 			'bookings_cancel',
 			'appointments_cancel',
-			'appointments_confirm_shift',
-			'appointments_decline_shift',
-			'appointments_mark_shift_confirmed',
-			'appointments_accept_proposal',
+			'appointments_answer_shift',
 			'appointments_recommend',
 			'appointments_rebook',
-			'appointments_report_unavailable',
 			'booking_requests_convert',
 			'customers_erase'
 		]
@@ -34,12 +30,15 @@ export default policy({
 		providers: {
 			queries: { default: {}, provider: {} },
 			create: {},
-			update: { moves: 'all' }
+			update: {
+				fields: { exclude: ['inactive_since'] },
+				moves: { status: ['inactive->active'] }
+			}
 		},
 		provider_time_off: { crud: true },
 		availability_requests: { read: true, erase: {} },
 		booking_requests: { read: true, update: { moves: 'all' }, erase: {} },
-		bookings: { read: true, create: {}, update: { moves: 'all' } },
+		bookings: { read: true, create: {}, update: { moves: 'all' }, erase: {} },
 		booking_providers: { read: true },
 		appointments: {
 			queries: { default: {}, provider: {} },
@@ -60,7 +59,8 @@ export default policy({
 					'late_cancellation'
 				],
 				moves: 'all'
-			}
+			},
+			erase: {}
 		},
 		customer_notices: { read: true, create: {}, erase: {} },
 		// a notice's own WhatsApp message, for its status: never another conversation's

@@ -30,11 +30,10 @@ services/
 
 - Apps: `scheduling` (`schedule`, `bookings`, `customers`), `configuration` (`services`, `providers`, `settings`), `provider` (`today`), `portal` (`book`, `appointments`)
 - Kiosks: none
-- Automations: `appointments_accept_proposal`, `appointments_cancel`, `appointments_confirm_shift`,
-  `appointments_decline_shift`, `appointments_mark_shift_confirmed`, `appointments_rebook`,
-  `appointments_recommend`, `appointments_report_unavailable`, `booking_requests_convert`,
-  `bookings_book`, `bookings_cancel`, `check_drives`, `deliver_notices`, `eta_check`, `eta_watch`,
-  `portal_intake`, `portal_quote`, `providers_deactivate`, `publish_openings`, `shift_watch`
+- Automations: `appointments_answer_shift`, `appointments_cancel`, `appointments_rebook`,
+  `appointments_recommend`, `booking_requests_convert`, `bookings_book`, `bookings_cancel`,
+  `check_drives`, `customers_erase`, `deliver_notices`, `eta_check`, `eta_watch`, `portal_intake`,
+  `portal_quote`, `providers_deactivate`, `publish_openings`, `shift_watch`
 - Policies: `customer`, `dispatch_automation`, `notice_mail`, `operations`, `portal_visitor`,
   `provider`, `provider_shift`
 - Custom fields: none
@@ -53,6 +52,13 @@ generated SQL files, `snapshot.json`, `migrations.lock.json`, and `physical.json
   on both `appointments.create` and `appointments.update`).
 - No provider may hold overlapping non-cancelled appointments (enforced natively via `no_overlap`
   and in `appointments` write transforms).
+- `src/lib/appointment-state.ts` owns appointment `attention`, proposal-hold, ETA, and shift-check
+  transitions across Board drags, direct edits, and automations, and enforces at most one shift
+  prompt per provider per local day.
+- Retiring an active provider with future scheduled appointments must go through
+  `providers_deactivate`; direct `active` to `inactive` edits are refused by policy and model guard.
+- `customers_erase` erases personal fields and purges history across `customers`, `bookings`,
+  `appointments`, `customer_notices`, `booking_requests`, and `availability_requests`.
 - Booking creation, cancellation, recovery, shift confirmation, and live ETA checks execute via
   declared automations and callbacks — never chat prose.
 

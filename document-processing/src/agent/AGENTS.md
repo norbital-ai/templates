@@ -1,28 +1,20 @@
 # Document Processing source
 
-For UI changes, plan the user’s task with `product-ux`, follow its `references/ui-standard.md` and verify the resulting phone and desktop flows with `workspace-eval`.
+For UI changes, plan the task with `product-ux`, follow its `references/ui-standard.md` and `references/interaction-craft.md`, and verify phone and desktop flows with `workspace-eval`.
 
-Norbius reads [`+agent.md`](./+agent.md); this is the map for whoever edits the source. How it works:
-[`docs/architecture.md`](../../docs/architecture.md).
+Norbius reads [`+agent.md`](./+agent.md). This file maps the source for coding agents. See [`docs/architecture.md`](../../docs/architecture.md) for the full design and invariants table.
 
 ## Where things are
 
-- `src/data/model/`: `documents` (with `source_files`), `document_types`, `lookup_tables` (with
-  `lookup_entries`). Each folder holds its model, its screens and its file syncs.
-- `src/automation/`: `read_document` reads a document; `show_source` (a call) opens an Office or
-  text file for the page.
-- `src/lib/`: `document-type.ts` (what a type holds, and when it can be published), `values.ts`
-  (values and corrections by path), `checks.ts` (the calculated checks), `reading.ts` (what the
-  reader is asked and what is kept of its answer), `report.ts` (the printed report).
+- `src/data/model/`: `documents` (with owned `source_files`), `document_types`, `lookup_tables` (with owned `lookup_entries`). Each folder holds its model, screens, transforms and file syncs.
+- `src/automation/`: `read_document` reads files on create/delete and manual reruns, `recheck_documents` updates open documents when lookup entries change, and `show_source` (call) opens Office, CSV and text files for the viewer.
+- `src/lib/`: `document-type.ts` (schema keys, CEL compiler, publish validator), `values.ts` (path values, repeating-row corrections, finite/date validation, cached `Intl` formatters), `checks.ts` (deterministic checks and shared check explanations), `reading.ts` (prompt, answer schema, sanitization, evidence grounding, `pagesIn`), `report.ts` (HTML report reusing the i18n catalogs), `source-file.ts` (accepted MIME types, HTML escape, RFC-4180 CSV parser).
 
 ## Keep true
 
-- **Generic.** No field, rule or word in the source belongs to one kind of document. Kinds are rows
-  in `document_types`; the two in `seed/public` are examples.
-- **The reader never checks itself.** Required values, rules and lookups are calculated in
-  `documents`' `update.transform` whenever the values move. Only semantic checks are the reader's,
-  and a "yes" with nothing quoted is a warning.
-- **Nothing to look at is not a pass.** A missing value, an empty list or an unknown code says so.
-- **People outlast readings.** `corrections` and places marked by a person survive a reading.
-- **`extracted` is what was read**, never edited. Everything that shows or exports a value goes
-  through `corrected()`.
+- **Generic.** No field, rule or label in source belongs to one kind of document. Document kinds live in `document_types`.
+- **The reader never checks itself.** Required values, CEL rules and lookups run in `documents`' `update.transform` and `recheck_documents`. Semantic checks belong to the reader and pass only with grounded evidence on a valid, readable page.
+- **Nothing to look at is not a pass.** Missing values, empty repeating lists and unknown lookup codes fail or warn.
+- **Closed lookup loop.** Changing `lookup_entries` rechecks `needs_review` documents, moving to `approved` or reopening rechecks against live lookups, and `lookup_tables.delete` refuses tables referenced by any document type.
+- **Closed decision lock.** Both `approved` and `rejected` documents lock `documents` and owned `source_files` via Postgres constraints until reopened. Live documents always keep at least one file.
+- **People outlast readings.** `extracted` never mutates. Scalar edits, repeating-row list edits in `corrections`, and person-marked `places` survive re-reads. Everything shown or exported goes through `corrected()`.

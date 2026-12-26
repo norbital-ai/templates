@@ -1,19 +1,10 @@
 import { model } from '@norbital-ai/fuselage';
+import * as Effect from 'effect/Effect';
+import { memberKeys, senderMemberId } from '../../../../../lib/dispatch.js';
 import { photoSourceKey } from '../../../../../lib/photo-integrity.js';
+
 const PROBE = { vector: { kind: 'number', many: true } } as const;
-const UNINSPECTED = { inspection: { in: ['pending', 'claimed'] } } as const;
-/**
- * One photo filed against one job assignment, with its integrity facts. A photo is born `pending`; the suspicion review
- * claims it, then fills the facts from `ctx.files.image` (`inspected`) or, when the host cannot read it, records the
- * failure and judges the rest (`failed`). Each state carries exactly its facts (the `inspection_facts` check). Flags and
- * similarity are evidence for a judgement, never a verdict.
- *
- * A photo created here directly is a workspace upload: `source` is no create column. A message photo arrives through its
- * assignment's update, whose `job_assignments.photo_evidence` layer states the message `source`. Provenance (the file, the
- * parent, the source and its key) never changes; the facts are written once, by the move out of `claimed`, and an
- * inspected photo without a scene (a seeded one, or an embedding that failed) takes only its scene. The indexes read the
- * vectors the review writes (image facts need the host).
- */
+
 export default model('photo_evidence', {
 	description: 'models.photo_evidence.description',
 	icon: 'lucide:scan-search',
@@ -23,41 +14,32 @@ export default model('photo_evidence', {
 		job_assignment_id: {
 			kind: 'ref',
 			to: 'job_assignments',
-			inverse: 'photo_evidence',
-			optional: true
+			inverse: 'photo_evidence'
 		},
 		photo: {
 			kind: 'file',
 			accept: ['image/jpeg', 'image/png', 'image/heic', 'image/heif', 'application/octet-stream'],
-			max: '20MiB'
+			max: '5MiB'
 		},
-		/** A message attachment is the same photo however often it is redelivered; an upload is its file. */
 		source_key: { kind: 'text', hidden: true },
 		source: { kind: 'custom', of: 'photo_source' },
-		/** Where the photo's inspection got to; the review moves it, nobody else. */
+		sender_user_id: { kind: 'ref', to: 'sys_user', optional: true, on_delete: 'set_null' },
 		inspection: {
 			kind: 'state',
 			initial: 'pending',
 			states: {
-				pending: { to: ['claimed'] },
-				/** A run took the photo's one inspection: runs that read it meanwhile leave it to that run. */
-				claimed: { to: ['inspected', 'failed'], stamp: 'inspection_claimed_at' },
+				pending: { to: ['inspected', 'failed'] },
 				inspected: {},
-				/** The host refused to read the photo: it is never re-inspected or waited for. */
 				failed: { stamp: 'inspection_failed_at' }
 			},
 			hidden: true
 		},
-		/** When the photo was last claimed: a claim held past its lease is taken over. */
-		inspection_claimed_at: { kind: 'instant', optional: true, hidden: true },
 		inspection_failed_at: { kind: 'instant', optional: true, hidden: true },
-		/** The host's bounded refusal reason, kept beside the failure. */
 		inspection_failure_reason: { kind: 'text', optional: true, hidden: true },
 		sha256: { kind: 'text', optional: true, hidden: true },
-		/** Meta PDQ as a 256-dim 0/1 vector: L2 distance is √Hamming. */
 		perceptual_embedding: { kind: 'vector', dim: 256, metric: 'l2', optional: true, hidden: true },
-		/** The scene (`ctx.ai.embed` of the photo), for cross-assignment reuse the pixel hash cannot see (crops, re-photographs). */
 		scene_embedding: { kind: 'vector', dim: 256, metric: 'cosine', optional: true, hidden: true },
+		scene_attempts: { kind: 'int', default: 0, hidden: true },
 		flags: {
 			kind: 'enum',
 			many: true,
@@ -72,17 +54,20 @@ export default model('photo_evidence', {
 			],
 			default: []
 		},
-		/** Photos under other assignments this one duplicates. */
-		matched_evidence_ids: { kind: 'text', many: true, default: [], hidden: true }
+		matched_evidence_ids: {
+			kind: 'ref',
+			to: 'photo_evidence',
+			many: true,
+			optional: true
+		}
 	},
 	constraints: {
 		source_key: { unique: ['source_key'] },
-		/** Facts exist exactly when inspected; a failure exactly when failed. */
 		inspection_facts: {
 			check: {
 				or: [
 					{
-						...UNINSPECTED,
+						inspection: { eq: 'pending' },
 						sha256: { is_null: true },
 						perceptual_embedding: { is_null: true },
 						scene_embedding: { is_null: true },
@@ -127,17 +112,21 @@ export default model('photo_evidence', {
 	queries: {
 		default: {
 			fields: 'all',
-			/**
-			 * The job a photo was filed against: its title (the review panel's other-assignment photos) and its site (a
-			 * `where` hop through this layer, e.g. the site handover; the inspection's capture-point check reads its location).
-			 */
-			job_assignment_id: { fields: ['title', 'site_id'], site_id: { fields: ['location'] } }
+			job_assignment_id: { fields: ['title', 'site_id'], site_id: { fields: ['location'] } },
+			sender_user_id: { fields: ['name'] }
 		},
-		row: { fields: 'all' },
-		/** What an inspection or a review compares a photo by: it waits on AI for minutes, and an edit of anything here meanwhile stops its write. */
+		/** The photos an inspection takes up, and the place each should show. */
+		uninspected: {
+			fields: ['photo', 'inspection'],
+			job_assignment_id: { fields: ['site_id'], site_id: { fields: ['location'] } }
+		},
+		/** The inspected photos whose scene is still to be placed, and how often it was tried. */
+		unplaced: {
+			fields: ['job_assignment_id', 'photo', 'inspection', 'scene_embedding', 'scene_attempts']
+		},
+		/** What an inspection or a review compares a photo by, with the job it was filed against. */
 		facts: {
 			fields: [
-				'job_assignment_id',
 				'photo',
 				'created_at',
 				'inspection',
@@ -146,9 +135,10 @@ export default model('photo_evidence', {
 				'scene_embedding',
 				'flags',
 				'matched_evidence_ids'
-			]
+			],
+			job_assignment_id: { fields: ['title'] }
 		},
-		/** A photo, where it came from and what its inspection found, without the vectors it is matched by. */
+		/** A photo, who sent it and what its inspection found, without the vectors it is matched by. */
 		evidence: {
 			fields: [
 				'job_assignment_id',
@@ -159,48 +149,83 @@ export default model('photo_evidence', {
 				'flags',
 				'inspection',
 				'inspection_failure_reason'
-			]
+			],
+			sender_user_id: { fields: ['name'] }
 		},
 		/** A photo shown beside the one it matches, with the job it was filed against. */
 		matched: { fields: ['photo', 'flags'], job_assignment_id: { fields: ['title'] } },
-		/** A contractor's view of their photos: the picture, when it was filed and where it came from, never its forensic facts. */
-		contractor: { fields: ['job_assignment_id', 'photo', 'source', 'created_at'] }
+		/** A contractor's view of their photos: the picture, when it was filed and who sent it, never its forensic facts. */
+		contractor: {
+			fields: ['job_assignment_id', 'photo', 'source', 'created_at'],
+			sender_user_id: { fields: ['name'] }
+		}
 	},
 	create: {
 		fields: ['job_assignment_id', 'photo'],
 		transform: function* (changes, ctx) {
 			const rows = changes.map(({ set }) => set);
-			const orphan = rows.findIndex((row) => row.job_assignment_id == null);
-			if (orphan >= 0)
-				return yield* ctx.refuse('errors.photo_needs_assignment', {
-					row: orphan
-				});
-			return rows.map((row) => {
+			const senders = rows.flatMap((row) =>
+				row.source?.kind === 'message' ? [row.source.sender_id] : []
+			);
+			const keys = memberKeys(senders);
+			const jobIds = [...new Set(rows.map((row) => row.job_assignment_id))];
+			const { members, checked } = yield* Effect.all(
+				{
+					members:
+						keys === null
+							? Effect.succeed([])
+							: ctx.query
+									.sys_user({ name: 'default', where: keys.where })
+									.pipe(Effect.map(({ rows }) => rows)),
+					checked: ctx.query
+						.job_assignments({
+							name: 'row',
+							as_of: 'write',
+							where: { id: { in: jobIds }, suspicion_checked_at: { is_null: false } }
+						})
+						.pipe(Effect.map(({ rows }) => rows))
+				},
+				{ concurrency: 'unbounded' }
+			);
+			const sets = rows.map((row) => {
 				const source = row.source ?? ({ kind: 'workspace_upload' } as const);
-				return { ...row, source, source_key: photoSourceKey(source, String(row.photo.id)) };
+				const sender_user_id =
+					source.kind === 'message' ? senderMemberId(source.sender_id, members) : null;
+				return {
+					...row,
+					source,
+					source_key: photoSourceKey(source, String(row.photo.id)),
+					sender_user_id
+				};
 			});
-		},
-		// a filed photo is born pending: the sweep fills its facts (the filer may start it, `capabilities.automations`)
-		effect: function* (_changes, ctx) {
-			yield* ctx.schedule('inspect_photo_evidence', {}, { key: 'inspect_photo_evidence' });
+			if (checked.length === 0) return sets;
+			return {
+				sets,
+				with: {
+					job_assignments: {
+						update: checked.map((job) => ({
+							target: { id: job.id, revision: job.revision },
+							set: { suspicion_checked_at: null }
+						}))
+					}
+				}
+			};
 		}
 	},
 	update: {
-		fields: { exclude: ['job_assignment_id', 'photo', 'source_key', 'source'] },
-		// a pending photo is only claimed; a claimed one is reclaimed or settled with its facts; an inspected one takes
-		// only a missing scene; a failed one nothing
+		fields: { exclude: ['job_assignment_id', 'photo', 'source_key', 'source', 'sender_user_id'] },
 		transform: function* (changes, ctx) {
 			const rewrite = changes.findIndex(({ before, set }) => {
 				const keys = Object.keys(set);
 				switch (before.inspection) {
 					case 'pending':
-						return keys.some((key) => key !== 'inspection');
-					case 'claimed':
-						return (
-							set.inspection === undefined && keys.some((key) => key !== 'inspection_claimed_at')
-						);
+						return set.inspection !== 'inspected' && set.inspection !== 'failed';
 					case 'inspected':
-						return before.scene_embedding != null || keys.some((key) => key !== 'scene_embedding');
+						return (
+							before.scene_embedding != null ||
+							keys.length === 0 ||
+							keys.some((key) => key !== 'scene_embedding' && key !== 'scene_attempts')
+						);
 					case 'failed':
 						return true;
 				}
@@ -210,5 +235,26 @@ export default model('photo_evidence', {
 			return changes.map(({ set }) => set);
 		}
 	},
-	delete: {}
+	delete: {
+		transform: function* (changes, ctx) {
+			const jobIds = [...new Set(changes.map(({ before }) => before.job_assignment_id))];
+			if (jobIds.length === 0) return;
+			const checked = yield* ctx.query.job_assignments({
+				name: 'row',
+				as_of: 'write',
+				where: { id: { in: jobIds }, suspicion_checked_at: { is_null: false } }
+			});
+			if (checked.rows.length === 0) return;
+			return {
+				with: {
+					job_assignments: {
+						update: checked.rows.map((job) => ({
+							target: { id: job.id, revision: job.revision },
+							set: { suspicion_checked_at: null }
+						}))
+					}
+				}
+			};
+		}
+	}
 });

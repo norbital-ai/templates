@@ -9,6 +9,7 @@
 		"cost_value": 10000,
 		"market_value": 12000,
 		"value_base": 12000,
+		"statement_base_currency": "USD",
 		"unrealised_pl": 2000,
 		"research_direction": "Order backlog and margins"
 	},
@@ -21,6 +22,7 @@
 		"cost_value": 5000,
 		"market_value": 5100,
 		"value_base": 5100,
+		"statement_base_currency": "USD",
 		"unrealised_pl": 100
 	},
 	{
@@ -29,7 +31,8 @@
 		"asset_class": "cash",
 		"currency": "USD",
 		"market_value": 3000,
-		"value_base": 3000
+		"value_base": 3000,
+		"statement_base_currency": "USD"
 	},
 	{
 		"id": "019b76dc-3288-7000-a9bb-eabc9bc00b69",
@@ -37,6 +40,7 @@
 		"asset_class": "loan",
 		"currency": "USD",
 		"market_value": -2000,
-		"value_base": -2000
+		"value_base": -2000,
+		"statement_base_currency": "USD"
 	}
 ]

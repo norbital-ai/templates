@@ -1,8 +1,6 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { Id, ListRow, Row } from '@norbital-ai/fuselage';
-	import { untrack } from 'svelte';
-	import { SvelteSet } from 'svelte/reactivity';
 	import {
 		Popover,
 		Alert,
@@ -13,6 +11,7 @@
 		FieldControl,
 		Icon,
 		Map,
+		SegmentedControl,
 		StateBadge,
 		Table,
 		Tabs,
@@ -21,9 +20,10 @@
 		type MapPin,
 		type MapRoute
 	} from '@norbital-ai/ui';
-	import { AppShell, Cluster, Split, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Cluster, Inline, Split, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime } from 'effect';
 	import Countdown from '../../lib/Countdown.svelte';
+	import { everyRow } from '../../lib/every-row.svelte.js';
 	import { epochMs, formatInstant, toInstant } from '../../lib/format.js';
 	import { onRow, onSelection, type RowAct } from '../../lib/row-actions.js';
 
@@ -32,7 +32,7 @@
 	const t = (...args: Parameters<PageContext['t']>) => ctx.t(...args);
 	const zone = $derived(ctx.tz);
 	const dayClock = $derived(ctx.clock('day'));
-	const minuteClock = $derived(ctx.clock('minute'));
+	const hourClock = $derived(ctx.clock('hour'));
 	const canUpdate = $derived(ctx.catalog?.appointments?.update !== undefined);
 	const canCreateBooking = $derived(ctx.catalog?.bookings?.create !== undefined);
 
@@ -46,7 +46,6 @@
 	const clockTime = (iso: string) =>
 		formatInstant(iso, zone, { hour: 'numeric', minute: '2-digit' }, ctx.locale);
 
-	// ── What dispatch does to the selected appointments ──
 	const recommend = $derived<RowAct<'appointments'>>({
 		icon: 'lucide:sparkles',
 		name: t('app.schedule.auto_reassign'),
@@ -57,13 +56,13 @@
 		icon: 'lucide:check',
 		name: t('app.schedule.accept_proposal'),
 		description: t('app.schedule.accept_proposal_description'),
-		run: (targets) => ctx.run('appointments_accept_proposal', { targets })
+		run: (targets) => ctx.run('appointments_rebook', { targets, accept_proposal: true })
 	});
 	const unavailable = $derived<RowAct<'appointments'>>({
 		icon: 'lucide:user-x',
 		name: t('app.recovery.report_absence'),
 		description: t('app.recovery.report_absence_description'),
-		run: (targets) => ctx.run('appointments_report_unavailable', { targets })
+		run: (targets) => ctx.run('appointments_answer_shift', { targets, answer: 'declined' })
 	});
 	const cancel = $derived<RowAct<'appointments'>>({
 		icon: 'lucide:x-circle',
@@ -76,12 +75,12 @@
 		icon: 'lucide:check-circle-2',
 		name: t('app.schedule.mark_shift_confirmed'),
 		description: t('app.schedule.mark_shift_confirmed_description'),
-		run: (targets) => ctx.run('appointments_mark_shift_confirmed', { targets })
+		run: (targets) => ctx.run('appointments_answer_shift', { targets, answer: 'confirmed' })
 	});
 	const recovery = $derived(canUpdate ? [recommend, accept, unavailable, cancel] : []);
 	const shiftRecovery = $derived(canUpdate ? [confirmShift, unavailable] : []);
 
-	// ── Schedule: one day by provider, or as a list ──
+	let scheduleView = $state<'board' | 'list'>('board');
 	let dayOverride = $state<string | null>(null);
 	const day = $derived(dayOverride ?? dayClock.today);
 	const span = $derived.by(() => {
@@ -90,15 +89,29 @@
 	});
 	const where = $derived({ slot: { overlaps: span }, status: { ne: 'cancelled' as const } });
 
-	const providers = $derived(
-		ctx.query.providers({
-			name: 'board',
-			where: { status: { eq: 'active' } },
-			order_by: { name: 'asc' }
-		})
+	const providers = everyRow(
+		() => (after) =>
+			ctx.query.providers({
+				name: 'board',
+				where: { status: { eq: 'active' } },
+				order_by: { name: 'asc' },
+				limit: 200,
+				after
+			})
 	);
+	const bookings = everyRow(
+		() => (after) =>
+			ctx.query.bookings({
+				name: 'board',
+				where: { appointments: { some: where } },
+				limit: 200,
+				after,
+				omit: ['appointments']
+			})
+	);
+	const laneFailure = $derived(providers.error ?? bookings.error);
 	const lanes = $derived.by(() => {
-		const rows = providers.current?.rows ?? [];
+		const rows = providers.rows ?? [];
 		const names = new globalThis.Map<string, number>();
 		for (const { name } of rows) names.set(name, (names.get(name) ?? 0) + 1);
 		return [
@@ -110,53 +123,29 @@
 			}))
 		];
 	});
-
-	// the bookings the cards shown so far stand for: each card adds its own as it is shown
-	const shownBookings = new SvelteSet<Id<'bookings'>>();
-	const shown = (row: ListRow<'appointments'>) => () =>
-		untrack(() => {
-			shownBookings.add(row.booking);
-		});
-	const bookings = $derived(
-		shownBookings.size === 0
-			? null
-			: ctx.query.bookings({
-					name: 'default',
-					where: { id: { in: [...shownBookings] } },
-					limit: shownBookings.size
-				})
-	);
 	const forWhom = $derived(
 		new globalThis.Map(
-			(bookings?.current?.rows ?? []).map((b) => [
+			(bookings.rows ?? []).map((b) => [
 				b.id,
 				`${b.customer?.name ?? '—'} · ${b.service?.name ?? '—'}`
 			])
 		)
 	);
 
-	// ── Live map: the appointments under way or starting soon, beside their providers on the map ──
-	const soon = $derived(
-		toInstant(DateTime.add(DateTime.makeUnsafe(minuteClock.now), { hours: 4 }))
-	);
+	const soon = $derived(toInstant(DateTime.add(DateTime.makeUnsafe(hourClock.now), { hours: 4 })));
 	const underWay = $derived({
 		or: [
 			{ status: { eq: 'in_progress' as const } },
 			{
 				status: { eq: 'scheduled' as const },
-				slot: { overlaps: { start: minuteClock.now, end: soon } }
+				slot: { overlaps: { start: hourClock.now, end: soon } }
 			}
 		]
 	});
-	const live = $derived(
-		ctx.query.appointments({
-			name: 'live',
-			where: underWay,
-			limit: 500
-		})
+	const live = everyRow(
+		() => (after) => ctx.query.appointments({ name: 'live', where: underWay, limit: 200, after })
 	);
 
-	/** What the list and the map both show: one appointment, one provider's, or everything (`null`). */
 	type Focus =
 		| { readonly kind: 'appointment'; readonly id: Id<'appointments'> }
 		| { readonly kind: 'provider'; readonly id: Id<'providers'> };
@@ -168,7 +157,7 @@
 		focus !== null && focus.id === (focus.kind === 'appointment' ? id : provider);
 
 	const stops = $derived(
-		(live.current?.rows ?? [])
+		(live.rows ?? [])
 			.filter((a) => focus === null || focusedOn(a.id, a.provider?.id ?? null))
 			.sort((a, b) => epochMs(a.slot.start) - epochMs(b.slot.start))
 	);
@@ -176,7 +165,7 @@
 	const positions = $derived({
 		status: { eq: 'active' as const },
 		last_location: { is_null: false as const },
-		...(focus === null || onMap.length === 0 ? {} : { id: { in: onMap } })
+		...(focus === null ? {} : { id: { in: onMap } })
 	});
 	const pins = $derived(
 		stops.flatMap((a): MapPin[] =>
@@ -200,7 +189,6 @@
 					]
 		)
 	);
-	// each provider's line: from where they are through their stops in order
 	const routes = $derived(
 		onMap.flatMap((id): MapRoute[] => {
 			const theirs = stops.filter((a) => a.provider?.id === id);
@@ -217,7 +205,6 @@
 		else toggle({ kind: 'provider', id: under });
 	};
 
-	// ── What dispatch has to settle ──
 	const attention = { status: { eq: 'scheduled' as const }, attention: { ne: 'none' as const } };
 	const unanswered = {
 		status: { eq: 'scheduled' as const },
@@ -237,7 +224,17 @@
 		count === undefined || count === 0 ? {} : { count };
 </script>
 
-{#snippet dayAndNew()}
+{#snippet scheduleControls()}
+	<SegmentedControl
+		label={t('app.schedule.view')}
+		icon_only
+		options={[
+			{ value: 'board', label: t('app.schedule.by_provider'), icon: 'lucide:kanban' },
+			{ value: 'list', label: t('app.schedule.list'), icon: 'lucide:list' }
+		]}
+		value={scheduleView}
+		on_change={(next) => (scheduleView = next)}
+	/>
 	<FieldControl
 		id={`${uid}-day`}
 		label={t('app.schedule.date')}
@@ -264,11 +261,13 @@
 {/snippet}
 
 {#snippet card({ row }: { row: ListRow<'appointments'> })}
-	<Stack gap="xs" {@attach shown(row)}>
-		<p class="text-sm font-medium tabular-nums">
+	<Stack gap="xs">
+		<p class="text-label tabular-nums">
 			{clockTime(row.slot.start)} – {row.slot.end === null ? '—' : clockTime(row.slot.end)}
 		</p>
-		<p class="line-clamp-1 text-sm">{forWhom.get(row.booking) ?? '—'}</p>
+		<p class="line-clamp-1 text-body">
+			{(row.booking === undefined ? undefined : forWhom.get(row.booking)) ?? '—'}
+		</p>
 		<p class="line-clamp-1 text-meta">{row.address}</p>
 		<Cluster gap="xs">
 			{#if row.status !== 'scheduled'}
@@ -286,12 +285,12 @@
 	</Stack>
 {/snippet}
 
-{#snippet byProvider()}
-	{#if providers.error || bookings?.error}
+{#snippet scheduleTab()}
+	{#if laneFailure}
 		<Alert.Root variant="destructive">
-			<Alert.Title>{(providers.error ?? bookings?.error)?.message}</Alert.Title>
+			<Alert.Title>{laneFailure.message}</Alert.Title>
 		</Alert.Root>
-	{:else}
+	{:else if scheduleView === 'board'}
 		<Board
 			{ctx}
 			landmark="board"
@@ -305,48 +304,50 @@
 			toolbar={{
 				title: t('app.schedule.by_provider'),
 				new: false,
-				trailing: dayAndNew,
+				trailing: scheduleControls,
 				actions: onSelection(recovery)
 			}}
+		/>
+	{:else}
+		<Table
+			{ctx}
+			of="appointments"
+			key="list"
+			{where}
+			order_by={{ number: 'asc' }}
+			toolbar={{
+				title: t('app.schedule.list'),
+				new: false,
+				trailing: scheduleControls,
+				actions: onSelection(recovery)
+			}}
+			columns={['number', 'slot', 'provider', 'address', 'status', 'shift_check', 'eta_minutes']}
+			actions={onRow(recovery)}
 		/>
 	{/if}
 {/snippet}
 
-{#snippet list()}
-	<Table
-		{ctx}
-		of="appointments"
-		key="list"
-		{where}
-		order_by={{ number: 'asc' }}
-		toolbar={{
-			title: t('app.schedule.list'),
-			new: false,
-			trailing: dayAndNew,
-			actions: onSelection(recovery)
-		}}
-		columns={['number', 'slot', 'provider', 'address', 'status', 'shift_check', 'eta_minutes']}
-		actions={onRow(recovery)}
-	/>
-{/snippet}
-
 {#snippet showAll()}
-	<span class="inline-flex size-8 shrink-0 pointer-coarse:size-9" aria-live="polite">
-		{#if live.error}
-			<Popover.Root>
-				<Popover.Trigger
-					class="inline-flex size-full items-center justify-center rounded-sm hover:bg-accent text-destructive"
-					aria-label={live.error?.message ?? t('app.schedule.live_map')}
-					title={live.error?.message ?? t('app.schedule.live_map')}
-				>
-					<Icon name="lucide:triangle-alert" class="size-4" />
-				</Popover.Trigger>
-				<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
-					{live.error?.message}
-				</Popover.Content>
-			</Popover.Root>
-		{/if}
-	</span>
+	{#if live.error}
+		<Popover.Root>
+			<Popover.Trigger>
+				{#snippet child({ props })}
+					<Button
+						{...props}
+						variant="ghost"
+						size="icon"
+						class="text-destructive"
+						aria-label={live.error?.message ?? t('app.schedule.live_map')}
+					>
+						<Icon name="lucide:triangle-alert" />
+					</Button>
+				{/snippet}
+			</Popover.Trigger>
+			<Popover.Content align="end" max_width={384} class="wrap-anywhere text-body">
+				{live.error.message}
+			</Popover.Content>
+		</Popover.Root>
+	{/if}
 	{#if focus !== null}
 		<Button variant="outline" onclick={() => (focus = null)}>
 			<Icon name="lucide:x" />
@@ -415,8 +416,8 @@
 {/snippet}
 
 {#snippet timerCell({ row }: { row: ListRow<'appointments'> })}
-	<Stack gap="xs">
-		<span>
+	<Inline gap="xs" align="center">
+		<span class="tabular-nums">
 			{formatInstant(
 				row.slot.start,
 				zone,
@@ -425,7 +426,7 @@
 			)}
 		</span>
 		<Countdown {ctx} start={row.slot.start} />
-	</Stack>
+	</Inline>
 {/snippet}
 
 {#snippet attentionList()}
@@ -485,12 +486,11 @@
 		landmark="views"
 		tabs={[
 			{
-				name: 'by_provider',
-				title: t('app.schedule.by_provider'),
+				name: 'schedule',
+				title: t('app.schedule.tab_schedule'),
 				icon: 'lucide:kanban',
-				body: byProvider
+				body: scheduleTab
 			},
-			{ name: 'list', title: t('app.schedule.list'), icon: 'lucide:list', body: list },
 			{
 				name: 'live',
 				title: t('app.schedule.live_map'),

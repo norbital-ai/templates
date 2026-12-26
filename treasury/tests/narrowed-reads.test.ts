@@ -1,5 +1,6 @@
 import { Effect, Schema } from 'effect';
 import { PlainDate, id_of } from '@norbital-ai/fuselage';
+import { ActRefused } from '@norbital-ai/fuselage/errors';
 import {
 	JobResult,
 	TestWorkspace,
@@ -8,14 +9,8 @@ import {
 	runAutomation
 } from '@norbital-ai/fuselage-cli/test';
 import { needsAttention } from '../src/lib/attention.js';
-import { rateDates, ratesRead, usdPerUnit } from '../src/lib/treasury.js';
+import { rateDates, ratesRead, usdOn } from '../src/lib/treasury.js';
 
-/**
- * Reads narrowed to what they decide on, with synthetic figures: a person's PO reading reaches only the orders they may
- * change, a day's rates are each currency's latest on or before it, and the attention list reads only the orders and
- * forms that need attention.
- */
-/** A read's answer for one root, decoded to the fields an assertion uses. */
 const rows = <S extends Schema.Top>(row: S) => Schema.Struct({ rows: Schema.Array(row) });
 const isCurrency = (code: string): code is Uppercase<string> => /^[A-Z]{3}$/.test(code);
 const first = <R>(records: readonly R[]) => {
@@ -37,7 +32,6 @@ it.layer(
 			const buyer = t.member(['purchasing'], { teams: ['purchasing'] });
 			const owner = yield* t.as(buyer);
 			const other = yield* t.as(t.member(['purchasing'], { teams: ['purchasing'] }));
-			// a purchaser whose team also reads every order, though it changes only its own
 			const colleague = t.member(['purchasing', 'viewer'], { teams: ['purchasing_readers'] });
 			const reader = yield* t.as(colleague);
 			const treasury = yield* t.as(t.member(['treasury'], { teams: ['treasury'] }));
@@ -47,15 +41,12 @@ it.layer(
 			const po = Schema.decodeUnknownSync(id_of('purchase_order'))(order.id);
 			const read = (who: typeof owner) =>
 				runAutomation(t, who.run('purchase_order_read', { po: [po] }, JobResult));
-			// another purchaser cannot even name the order; one who reads it is refused by the run itself
 			expect(
 				yield* Effect.flip(other.run('purchase_order_read', { po: [po] }, JobResult))
 			).toMatchObject({ _tag: 'ActRefused' });
 			expect(yield* read(reader)).toMatchObject({ state: 'failed', error: { code: 'refused' } });
 			expect(yield* read(owner)).toMatchObject({ state: 'succeeded' });
 			expect(yield* read(treasury)).toMatchObject({ state: 'succeeded' });
-			// an administrator keeps every order; an envoy's direct message reads as the member it speaks for, and in a
-			// group it speaks for nobody (the desk itself reads every order, so the run is what refuses it)
 			expect(yield* read(admin)).toMatchObject({ state: 'succeeded' });
 			const desk = (speaksFor: typeof buyer, how: 'direct' | 'group') =>
 				t.as({
@@ -81,7 +72,6 @@ it.layer(
 				state: 'failed',
 				error: { code: 'refused' }
 			});
-			// an invoice makes the order Accounts': its purchaser's reading is refused, Treasury's still runs
 			yield* admin.update.purchase_order([
 				{
 					target: { id: po, revision: order.revision },
@@ -100,8 +90,6 @@ it.layer(
 			]);
 			expect(yield* read(owner)).toMatchObject({ state: 'failed', error: { code: 'refused' } });
 			expect(yield* read(treasury)).toMatchObject({ state: 'succeeded' });
-			// a reading nobody started is not asked whose order it is: a filed PO document queues one, and it gets as far as
-			// reading the file (this host reads none)
 			const file = yield* owner.upload('po_document.file', {
 				name: 'po.pdf',
 				mime: 'application/pdf',
@@ -165,8 +153,8 @@ it.layer(
 				'EUR 2026-01-15',
 				'SGD 2026-02-27'
 			]);
-			expect(usdPerUnit('SGD', day, rates)).toBe('0.75');
-			// a window adds every later rate of its currencies
+			expect(usdOn('SGD', day, rates)).toBe('0.75');
+			expect(usdOn('JPY', day, rates)).toBeNull();
 			const later = yield* ratesOf(ratesRead(found, { day, currencies: ['SGD'] }));
 			expect(later.map((r) => `${r.currency} ${r.rate_date}`).sort()).toEqual([
 				'EUR 2026-01-15',
@@ -185,7 +173,6 @@ it.layer(
 				{ po_number: 'PO-LC-OPEN', lc_requested: true },
 				{ po_number: 'PO-UNFINANCED' }
 			]);
-			// an earmark pays this one and no LC was asked for: nothing to do
 			const covered = first(
 				(yield* admin.create.purchase_order([{ po_number: 'PO-COVERED' }])).records
 			);
@@ -202,7 +189,6 @@ it.layer(
 				name: 'attention',
 				...needsAttention(PlainDate.make('2026-03-10')).purchase_order
 			});
-			// the orders this test raised (others in the workspace keep their own attention)
 			const mine = ['PO-LC-OPEN', 'PO-UNFINANCED', 'PO-COVERED'];
 			expect(
 				Schema.decodeUnknownSync(rows(Schema.Struct({ po_number: Schema.NullOr(Schema.String) })))(
@@ -213,6 +199,157 @@ it.layer(
 					)
 					.sort()
 			).toEqual(['PO-LC-OPEN', 'PO-UNFINANCED']);
+		})
+	);
+
+	it.effect('server report RPCs compute dated figures and refuse purchasing', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const admin = yield* t.as(t.admin);
+			const viewer = yield* t.as(t.member(['viewer']));
+			const purchasing = yield* t.as(t.member(['purchasing']));
+
+			const bank = first((yield* admin.create.bank([{ code: 'RPCB', name: 'RPC Bank' }])).records);
+			const facility = first(
+				(yield* admin.create.facility([
+					{
+						bank: Schema.decodeUnknownSync(id_of('bank'))(bank.id),
+						name: 'RPC Line',
+						limit: '1000000'
+					}
+				])).records
+			);
+			const facilityId = Schema.decodeUnknownSync(id_of('facility'))(facility.id);
+			const histLine = first(
+				(yield* admin.create.drawdown([
+					{
+						facility: facilityId,
+						bank_reference: 'RPC-HIST',
+						status: 'active',
+						start_date: PlainDate.make('2026-01-10'),
+						due_date: PlainDate.make('2026-02-15'),
+						amount: '250000',
+						interest_rate_pct: '5',
+						rate_source: 'manual'
+					}
+				])).records
+			);
+			const histLineId = Schema.decodeUnknownSync(id_of('drawdown'))(histLine.id);
+			yield* admin.update.drawdown([
+				{
+					target: { id: histLineId, revision: histLine.revision },
+					set: {
+						status: 'settled',
+						settled_by: 'repaid',
+						settlement_date: PlainDate.make('2026-02-15')
+					}
+				}
+			]);
+			const deal = first(
+				(yield* admin.create.fx_deal([
+					{
+						bank: Schema.decodeUnknownSync(id_of('bank'))(bank.id),
+						pair: 'USDSGD',
+						status: 'live',
+						structure: 'fwd',
+						side: 'sell',
+						notional: '100000',
+						strike: '1.30',
+						fixings: [{ fixing_date: PlainDate.make('2026-04-15') }]
+					}
+				])).records
+			);
+
+			const pastOverview = yield* viewer.run(
+				'treasury_overview',
+				{
+					as_of: PlainDate.make('2026-01-31'),
+					from: PlainDate.make('2026-01-01'),
+					to: PlainDate.make('2026-01-31')
+				},
+				Schema.Unknown
+			);
+			expect(pastOverview).toMatchObject({
+				usage: {
+					banks: expect.arrayContaining([expect.objectContaining({ bank: 'RPCB', used: '250000' })])
+				}
+			});
+			const todayOverview = yield* viewer.run(
+				'treasury_overview',
+				{
+					as_of: PlainDate.make('2026-03-10'),
+					from: PlainDate.make('2026-03-01'),
+					to: PlainDate.make('2026-03-10'),
+					include_attention: true
+				},
+				Schema.Unknown
+			);
+			expect(todayOverview).toMatchObject({
+				usage: {
+					banks: expect.arrayContaining([expect.objectContaining({ bank: 'RPCB', used: '0' })])
+				}
+			});
+			const costs = yield* viewer.run(
+				'treasury_costs',
+				{
+					as_of: PlainDate.make('2026-03-10'),
+					amount: '100000',
+					tenor: 30,
+					product: 'if'
+				},
+				Schema.Unknown
+			);
+			expect(costs).toMatchObject({
+				quotes: expect.arrayContaining([expect.objectContaining({ bank: 'RPCB', ok: true })])
+			});
+			const preview = yield* viewer.run(
+				'month_end_preview',
+				{ month: PlainDate.make('2026-01-01') },
+				Schema.Unknown
+			);
+			expect(preview).toMatchObject({ kind: 'live' });
+			const analysis = yield* viewer.run(
+				'drawdown_analysis',
+				{ drawdown: Schema.decodeUnknownSync(id_of('drawdown'))(histLine.id) },
+				Schema.Unknown
+			);
+			expect(analysis).toMatchObject({ tenor_days: 36 });
+			const hedge = yield* viewer.run(
+				'hedging_snapshot',
+				{ scope: 'deal', deal: Schema.decodeUnknownSync(id_of('fx_deal'))(deal.id) },
+				Schema.Unknown
+			);
+			expect(hedge).toMatchObject({ scope: 'deal', deal: { pair: 'USDSGD' } });
+
+			for (const call of [
+				purchasing.run(
+					'treasury_overview',
+					{
+						as_of: PlainDate.make('2026-03-10'),
+						from: PlainDate.make('2026-03-01'),
+						to: PlainDate.make('2026-03-10')
+					},
+					Schema.Unknown
+				),
+				purchasing.run(
+					'treasury_costs',
+					{ as_of: PlainDate.make('2026-03-10'), product: 'if' },
+					Schema.Unknown
+				),
+				purchasing.run(
+					'month_end_preview',
+					{ month: PlainDate.make('2026-01-01') },
+					Schema.Unknown
+				),
+				purchasing.run(
+					'drawdown_analysis',
+					{ drawdown: Schema.decodeUnknownSync(id_of('drawdown'))(histLine.id) },
+					Schema.Unknown
+				),
+				purchasing.run('hedging_snapshot', { scope: 'overview' }, Schema.Unknown)
+			]) {
+				expect(yield* Effect.flip(call)).toBeInstanceOf(ActRefused);
+			}
 		})
 	);
 });

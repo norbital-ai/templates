@@ -1,8 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
 import { PRODUCT_CODES } from '../../../../lib/products.js';
-/**
- * Part of a facility's limit reserved for one product or one supplier.
- */
 export default model('sub_limit', {
 	description: 'models.sub_limit.description',
 	icon: 'lucide:split',
@@ -18,13 +15,17 @@ export default model('sub_limit', {
 			optional: true,
 			on_delete: 'set_null'
 		},
-		limit: { kind: 'decimal', scale: 2 }
+		limit: { kind: 'money', currency: 'USD', scale: 2 }
 	},
 	constraints: {
 		scoped_cap: {
 			check: {
 				or: [{ product: { is_null: false } }, { supplier: { is_null: false } }]
 			}
+		},
+		limit_not_negative: {
+			check: { limit: { gte: 0 } },
+			message: 'errors.amount_negative'
 		}
 	},
 	queries: {

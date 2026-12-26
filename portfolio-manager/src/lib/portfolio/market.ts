@@ -1,42 +1,48 @@
-import { BigDecimal, Effect, Option, Result, Schema } from 'effect';
+import { Effect, Option, Result, Schema } from 'effect';
 import { Instant, type AutomationCtx } from '@norbital-ai/fuselage';
+import { roundNumber } from './format.ts';
 
-/** Free, keyless sources the daily agent reads over plain HTTP. */
 export const RATES_URL = (base: string) => `https://open.er-api.com/v6/latest/${base}`;
 export const QUOTE_URL = (ticker: string) =>
 	`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=1y&interval=1d`;
 export const NEWS_URL = (query: string) =>
 	`https://news.google.com/rss/search?q=${encodeURIComponent(`${query} when:7d`)}&hl=en-US&gl=US&ceid=US:en`;
 
-/** A source a claim cites: what was read, who published it, where, and when the agent read it. */
 export type Source = { readonly title: string; readonly publisher: string; readonly url: string };
-/** The providers market figures cite: quotes and exchange rates. */
+
 export const QUOTE_SOURCE: Source = {
 	title: 'Quotes',
 	publisher: 'Yahoo Finance',
 	url: 'https://finance.yahoo.com'
 };
+
 export const RATES_SOURCE: Source = {
 	title: 'Exchange rates',
 	publisher: 'ExchangeRate-API',
 	url: 'https://www.exchangerate-api.com'
 };
-/** A read page as a source: its publisher is the site's host. */
+
+export const isSafeHttpUrl = (url: string): boolean => /^https?:\/\/\S+$/i.test(url.trim());
+
+export const providerName = (url: string): string => {
+	const host = (url.split('/')[2] ?? url).replace(/^www\./, '').toLowerCase();
+	if (host.endsWith('finance.yahoo.com')) return QUOTE_SOURCE.publisher;
+	if (host.endsWith('exchangerate-api.com') || host.endsWith('er-api.com'))
+		return RATES_SOURCE.publisher;
+	return host || url;
+};
+
 export const sourceOf = (read: Read): Source => ({
 	title: read.label,
 	publisher: (read.url.split('/')[2] ?? read.url).replace(/^www\./, ''),
 	url: read.url
 });
-/** The numbered list a prompt shows: the model cites a source as `[n]`. */
-export const numbered = (sources: readonly Source[]) =>
+
+export const numbered = (sources: readonly Source[]): string =>
 	sources.map((one, index) => `[${index + 1}] ${one.publisher}: ${one.title}`).join('\n') ||
 	'- none';
 
-/**
- * A model's text with every `[n]` turned into a link to its source (publisher as link text), and the sources it cites;
- * null when any paragraph cites nothing or a marker names no source, so an uncited claim is dropped, never printed.
- */
-export const cite = (text: string, sources: readonly Source[]) => {
+export const cite = (text: string, sources: readonly (Source | undefined)[]) => {
 	const paragraphs = text
 		.split(/\n\s*\n/)
 		.map((one) => one.trim())
@@ -59,18 +65,15 @@ export const cite = (text: string, sources: readonly Source[]) => {
 	}
 	return linked.length === 0 ? null : { text: linked.join('\n\n'), sources: [...used] };
 };
-/** Markdown links as their text alone: a chat message shows no markup. */
-export const unlinked = (text: string) => text.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
 
-/**
- * What one unit of each currency is worth in `base`. The source quotes the base against everything,
- * so each is inverted. Returns a failure description on schema drift or API error status.
- */
+export const unlinked = (text: string): string => text.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+
 const decodeRates = Schema.decodeUnknownResult(
 	Schema.fromJsonString(
 		Schema.Struct({ result: Schema.String, rates: Schema.Record(Schema.String, Schema.Number) })
 	)
 );
+
 export const parseRates = (
 	payload: string,
 	base: string
@@ -81,12 +84,11 @@ export const parseRates = (
 		return Result.fail(`rates API returned result "${body.success.result}"`);
 	const rates = new Map<string, number>();
 	for (const [code, quoted] of Object.entries(body.success.rates))
-		if (quoted > 0) rates.set(code.toUpperCase(), 1 / quoted);
+		if (Number.isFinite(quoted) && quoted > 0) rates.set(code.toUpperCase(), 1 / quoted);
 	rates.set(base.toUpperCase(), 1);
 	return Result.succeed(rates);
 };
 
-/** A held ticker as the quote source names it: Bloomberg-style "AAPL UW" or "700 HK" gets a market suffix. */
 export const quoteSymbol = (symbol: string): string | null => {
 	const [ticker, exchange, ...rest] = symbol.trim().toUpperCase().split(/\s+/);
 	if (!ticker || rest.length > 0) return null;
@@ -98,13 +100,6 @@ export const quoteSymbol = (symbol: string): string | null => {
 	return null;
 };
 
-/**
- * What a year of daily bars says beyond the day, each null where the bars cannot carry it: the move over a week, a month
- * and the year (5 and 21 sessions back, the year's first session); the trend (the price and its 50-session average
- * against the 200-session one); buying against selling pressure (20-session Chaikin money flow, −1 to 1: where each
- * close sits in its day's range, weighted by volume); RSI over 14 sessions (Wilder); the distance from the 52-week high;
- * and volatility a year (the last 63 daily moves, annualised).
- */
 export type Signals = {
 	readonly change_1w_pct: number | null;
 	readonly change_1m_pct: number | null;
@@ -120,58 +115,73 @@ export type Signals = {
 	readonly rsi: number | null;
 	readonly volatility_pct: number | null;
 };
+
 export type Quote = Signals & {
-	/** In major units of `currency`: a quote in pence (GBp) is read in pounds. */
 	readonly price: number;
-	/** The price's own observation, never the time of the HTTP request. */
 	readonly observedAt: Instant | null;
-	/** The quote's own currency; null when the answer names none (then the line's). */
 	readonly currency: string | null;
 	readonly change_pct: number | null;
 	readonly volume_ratio: number | null;
 };
-/** One session: its close, and its range and volume where the answer has them. */
-type Bar = {
+
+export type Bar = {
 	readonly close: number;
 	readonly high: number | null;
 	readonly low: number | null;
 	readonly volume: number | null;
 };
-const round2 = (value: number) =>
-	BigDecimal.toNumberUnsafe(
-		BigDecimal.scale(
-			BigDecimal.round(BigDecimal.fromNumberUnsafe(value), { scale: 2, mode: 'half-ceil' }),
-			2
-		)
-	);
+
 const mean = (values: readonly number[]) => values.reduce((a, b) => a + b, 0) / values.length;
 const pctFrom = (now: number, then: number | undefined) =>
-	then === undefined || then <= 0 ? null : round2(((now - then) / then) * 100);
+	then === undefined || !Number.isFinite(then) || then <= 0
+		? null
+		: roundNumber(((now - then) / then) * 100);
 
-/** The signals of `price` over its bars, oldest first (see `Signals`). */
 export const signalsOf = (price: number, bars: readonly Bar[]): Signals => {
-	const closes = bars.map((one) => one.close);
+	const empty: Signals = {
+		change_1w_pct: null,
+		change_1m_pct: null,
+		year: null,
+		trend: null,
+		flow: null,
+		rsi: null,
+		volatility_pct: null
+	};
+	if (!Number.isFinite(price) || price <= 0) return empty;
+	const validBars = bars.filter((one) => Number.isFinite(one.close) && one.close > 0);
+	const closes = validBars.map((one) => one.close);
 	const year = closes.length >= 200;
 	const sma = (n: number) => (closes.length >= n ? mean(closes.slice(-n)) : null);
 	const sma50 = sma(50);
 	const sma200 = sma(200);
-	const flowBars = bars
+
+	const flowBars = validBars
 		.slice(-20)
 		.flatMap(({ close, high, low, volume }) =>
-			high !== null && low !== null && volume !== null && volume > 0 && high > low
+			high !== null &&
+			low !== null &&
+			volume !== null &&
+			Number.isFinite(high) &&
+			Number.isFinite(low) &&
+			Number.isFinite(volume) &&
+			volume > 0 &&
+			high > low
 				? [{ close, high, low, volume }]
 				: []
 		);
 	const flowVolume = flowBars.reduce((a, one) => a + one.volume, 0);
-	const flow =
+	const rawFlow =
 		flowBars.length >= 10 && flowVolume > 0
-			? flowBars.reduce(
-					(a, one) =>
-						a +
-						((one.close - one.low - (one.high - one.close)) / (one.high - one.low)) * one.volume,
-					0
-				) / flowVolume
+			? flowBars.reduce((a, one) => {
+					const multiplier = Math.max(
+						-1,
+						Math.min(1, (one.close - one.low - (one.high - one.close)) / (one.high - one.low))
+					);
+					return a + multiplier * one.volume;
+				}, 0) / flowVolume
 			: null;
+	const flow = rawFlow === null ? null : Math.max(-1, Math.min(1, rawFlow));
+
 	const moves = closes.slice(1).map((close, i) => close - (closes[i] ?? close));
 	let rsi: number | null = null;
 	if (moves.length >= 14) {
@@ -181,8 +191,9 @@ export const signalsOf = (price: number, bars: readonly Bar[]): Signals => {
 			gain = (gain * 13 + Math.max(d, 0)) / 14;
 			loss = (loss * 13 + Math.max(-d, 0)) / 14;
 		}
-		rsi = loss === 0 ? 100 : 100 - 100 / (1 + gain / loss);
+		rsi = gain === 0 && loss === 0 ? 50 : loss === 0 ? 100 : 100 - 100 / (1 + gain / loss);
 	}
+
 	const recent = closes.slice(-64);
 	const returns = recent.slice(1).map((close, i) => Math.log(close / (recent[i] ?? close)));
 	const drift = returns.length > 0 ? mean(returns) : 0;
@@ -192,10 +203,13 @@ export const signalsOf = (price: number, bars: readonly Bar[]): Signals => {
 				Math.sqrt(252) *
 				100
 			: null;
+
 	const change1y = year ? pctFrom(price, closes[0]) : null;
-	const fromHigh = year
-		? pctFrom(price, Math.max(price, ...bars.slice(-252).map((one) => one.high ?? one.close)))
-		: null;
+	const highCandidates = validBars
+		.slice(-252)
+		.map((one) => (one.high !== null && Number.isFinite(one.high) ? one.high : one.close));
+	const fromHigh = year ? pctFrom(price, Math.max(price, ...highCandidates)) : null;
+
 	return {
 		change_1w_pct: pctFrom(price, closes.at(-6)),
 		change_1m_pct: pctFrom(price, closes.at(-22)),
@@ -215,11 +229,11 @@ export const signalsOf = (price: number, bars: readonly Bar[]): Signals => {
 			flow === null
 				? null
 				: {
-						money_flow: round2(flow),
+						money_flow: roundNumber(flow),
 						pressure: flow > 0.05 ? 'buying' : flow < -0.05 ? 'selling' : 'balanced'
 					},
-		rsi: rsi === null ? null : round2(rsi),
-		volatility_pct: volatility === null ? null : round2(volatility)
+		rsi: rsi === null ? null : roundNumber(rsi),
+		volatility_pct: volatility === null ? null : roundNumber(volatility)
 	};
 };
 
@@ -250,15 +264,10 @@ const Chart = Schema.Struct({
 	})
 });
 const decodeChart = Schema.decodeUnknownResult(Schema.fromJsonString(Chart));
-/** Exchanges that quote in a minor unit: the major currency it is a hundredth of. */
 const MINOR: Readonly<Record<string, string>> = { GBp: 'GBP', GBX: 'GBP', ZAc: 'ZAR', ILA: 'ILS' };
 const positive = (values: readonly (number | null)[] | undefined) =>
-	(values ?? []).filter((one): one is number => one !== null && one > 0);
+	(values ?? []).filter((one): one is number => one !== null && Number.isFinite(one) && one > 0);
 
-/**
- * The last price, its change on the day, the last complete session's volume against the twenty before it, and the
- * signals of the year's bars (`Signals`), from a chart answer; returns a failure description when unreadable.
- */
 export const parseQuote = (payload: string): Result.Result<Quote, string> => {
 	const body = decodeChart(payload);
 	if (Result.isFailure(body)) return Result.fail(`invalid quote payload: ${body.failure.message}`);
@@ -267,11 +276,12 @@ export const parseQuote = (payload: string): Result.Result<Quote, string> => {
 	const series = result.indicators.quote[0];
 	const closes = positive(series?.close);
 	const quoted = result.meta.regularMarketPrice ?? closes.at(-1);
-	if (quoted === undefined || quoted <= 0)
+	if (quoted === undefined || !Number.isFinite(quoted) || quoted <= 0)
 		return Result.fail('quote payload contained no positive price');
-	// A closing price may precede the final bar. Pair it with its own timestamp,
-	// even when the provider also sends an unrelated real-time market clock.
-	const last = series?.close?.findLastIndex((close) => close !== null && close > 0);
+
+	const last = series?.close?.findLastIndex(
+		(close) => close !== null && Number.isFinite(close) && close > 0
+	);
 	const seconds =
 		result.meta.regularMarketPrice !== undefined
 			? result.meta.regularMarketTime
@@ -282,17 +292,17 @@ export const parseQuote = (payload: string): Result.Result<Quote, string> => {
 		seconds != null && Number.isSafeInteger(seconds) && seconds > 0 && seconds <= 253402300799
 			? Instant.fromEpochMillis(seconds * 1000)
 			: null;
+
 	const named = result.meta.currency ?? undefined;
 	const major = named === undefined ? undefined : MINOR[named];
 	const price = major === undefined ? quoted : quoted / 100;
 	const previous = result.meta.previousClose ?? closes.at(-2);
-	/** The last bar may be a partial session: measure the last complete one. */
 	const volumes = positive(series?.volume).slice(0, -1);
 	const volume = volumes.at(-1);
 	const prior = volumes.slice(0, -1).slice(-20);
 	const average = prior.length > 0 ? prior.reduce((a, b) => a + b, 0) / prior.length : 0;
 	const bars = (series?.close ?? []).flatMap((close, i) =>
-		close === null || close <= 0
+		close === null || !Number.isFinite(close) || close <= 0
 			? []
 			: [
 					{
@@ -303,38 +313,20 @@ export const parseQuote = (payload: string): Result.Result<Quote, string> => {
 					}
 				]
 	);
+
 	return Result.succeed({
 		...signalsOf(quoted, bars),
 		price,
 		observedAt,
 		currency: major ?? named ?? null,
-		change_pct: previous
-			? BigDecimal.toNumberUnsafe(
-					BigDecimal.scale(
-						BigDecimal.round(BigDecimal.fromNumberUnsafe(((quoted - previous) / previous) * 100), {
-							scale: 2,
-							mode: 'half-ceil'
-						}),
-						2
-					)
-				)
-			: null,
-		volume_ratio:
-			volume !== undefined && average > 0
-				? BigDecimal.toNumberUnsafe(
-						BigDecimal.scale(
-							BigDecimal.round(BigDecimal.fromNumberUnsafe(volume / average), {
-								scale: 2,
-								mode: 'half-ceil'
-							}),
-							2
-						)
-					)
-				: null
+		change_pct:
+			previous !== undefined && Number.isFinite(previous) && previous > 0
+				? roundNumber(((quoted - previous) / previous) * 100)
+				: null,
+		volume_ratio: volume !== undefined && average > 0 ? roundNumber(volume / average) : null
 	});
 };
 
-/** How busy a line traded, from its volume against its average. */
 export const movementOf = (ratio: number | null) =>
 	ratio === null
 		? null
@@ -348,18 +340,30 @@ export const movementOf = (ratio: number | null) =>
 
 type Headline = { readonly title: string; readonly url: string };
 
+const NAMED_ENTITIES: Readonly<Record<string, string>> = {
+	amp: '&',
+	lt: '<',
+	gt: '>',
+	quot: '"',
+	apos: "'",
+	nbsp: ' '
+};
+
 const decodeEntities = (value: string) =>
 	value
 		.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
 		.replace(/<[^>]+>/g, '')
-		.replace(/&amp;/g, '&')
-		.replace(/&lt;/g, '<')
-		.replace(/&gt;/g, '>')
-		.replace(/&quot;/g, '"')
-		.replace(/&#39;/g, "'")
+		.replace(/&#x([0-9a-f]+);/gi, (match, hex: string) => {
+			const code = Number.parseInt(hex, 16);
+			return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+		})
+		.replace(/&#(\d+);/g, (match, num: string) => {
+			const code = Number.parseInt(num, 10);
+			return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+		})
+		.replace(/&([a-z]+);/gi, (match, name: string) => NAMED_ENTITIES[name.toLowerCase()] ?? match)
 		.trim();
 
-/** The first headlines of an RSS answer with their links; quote and chart pages carry no news. */
 export const parseHeadlines = (payload: string, limit = 4): Headline[] =>
 	(payload.match(/<item>[\s\S]*?<\/item>/g) ?? [])
 		.map((item) => ({
@@ -369,14 +373,12 @@ export const parseHeadlines = (payload: string, limit = 4): Headline[] =>
 		.filter(
 			(one) =>
 				one.title.length > 0 &&
-				one.url.startsWith('http') &&
+				isSafeHttpUrl(one.url) &&
 				!/stock (price|quote|chart)|quote and history/i.test(one.title)
 		)
 		.slice(0, limit);
 
-/** What the agent read: a search result, a headline or a stored source, with its readable text when it has one. */
 export type Read = { readonly label: string; readonly url: string; readonly text: string };
-/** The run's browser tab, falling back to a plain web read where the browser cannot open a page. */
 export type Reader = {
 	readonly browser: Pick<AutomationCtx['browser'], 'navigate' | 'evaluate'>;
 	readonly web: AutomationCtx['web'];
@@ -384,9 +386,9 @@ export type Reader = {
 
 const clip = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, 1800);
 
-/** One page's readable text: as the browser renders it, else as a plain read; none when neither answers. */
-export const readPage = (reader: Reader, url: string) =>
-	reader.browser.navigate(url).pipe(
+export const readPage = (reader: Reader, url: string) => {
+	if (!isSafeHttpUrl(url)) return Effect.succeed(Option.none<string>());
+	return reader.browser.navigate(url).pipe(
 		Effect.tapCause((cause) =>
 			Effect.logWarning(`browser.navigate failed for ${url}; falling back to web.read`, cause)
 		),
@@ -396,21 +398,18 @@ export const readPage = (reader: Reader, url: string) =>
 		Effect.option,
 		Effect.map(Option.filter((text) => text.length > 0))
 	);
+};
 
-/** The search pages a query's results are read from, each with the selector of its result links. */
 const ENGINES = [
 	{ name: 'bing', url: 'https://www.bing.com/search?q=', selector: 'li.b_algo h2 a' },
 	{ name: 'duckduckgo', url: 'https://html.duckduckgo.com/html/?q=', selector: 'a.result__a' },
 	{ name: 'mojeek', url: 'https://www.mojeek.com/search?q=', selector: 'ul.results-standard h2 a' }
 ] as const;
+
 const decodeLinks = Schema.decodeUnknownResult(
 	Schema.Array(Schema.Struct({ title: Schema.String, url: Schema.String }))
 );
 
-/**
- * A query searched in the browser and its first `keep` results read: the first engine whose results read. Without a
- * browser it answers nothing at once, and the caller keeps its other sources. `log` records each step.
- */
 export const search = Effect.fnUntraced(function* (
 	reader: Reader,
 	query: string,
@@ -458,9 +457,7 @@ export const search = Effect.fnUntraced(function* (
 			log.push(`search ${engine.name} "${query}": invalid result payload`);
 			continue;
 		}
-		const links = decoded.success.filter(
-			(one) => one.title.length > 0 && one.url.startsWith('http')
-		);
+		const links = decoded.success.filter((one) => one.title.length > 0 && isSafeHttpUrl(one.url));
 		log.push(`search ${engine.name} "${query}": ${links.length} result(s)`);
 		const pages: Read[] = [];
 		for (const link of links) {

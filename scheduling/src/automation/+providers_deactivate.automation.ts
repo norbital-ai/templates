@@ -1,8 +1,9 @@
-import { automation, type WriteInput, type CreateInput } from '@norbital-ai/fuselage';
+import { automation, Instant, type WriteInput, type CreateInput } from '@norbital-ai/fuselage';
 import { DateTime } from 'effect';
 import { loadPool, targetOf } from '../lib/dispatch.js';
-import { epochMs, formatInstant, toInstant } from '../lib/format.js';
+import { epochMs, toInstant } from '../lib/format.js';
 import { closedSlot, proposal, type Pool } from '../lib/matching.js';
+import { formatCustomerNotice } from '../lib/notices.js';
 
 export default automation({
 	mode: 'call',
@@ -12,7 +13,7 @@ export default automation({
 		last_day: { kind: 'date' }
 	},
 	output: { kind: 'object', fields: { proposed: { kind: 'int' }, open: { kind: 'int' } } },
-	policies: ['operations'],
+	policies: ['operations', 'dispatch_automation'],
 	run: function* ({ last_day, targets }, ctx) {
 		const updates: Extract<WriteInput<'appointments.update'>, readonly unknown[]>[number][] = [];
 		const notices: CreateInput<'customer_notices'>[] = [];
@@ -28,6 +29,7 @@ export default automation({
 				{ days: 1 }
 			)
 		);
+		const minStart = Instant.fromEpochMillis(Math.max(epochMs(ctx.now) + 1000, epochMs(after)));
 		const leaving = new Set(targets.map((p) => p.id));
 		const { rows: later, next } = yield* ctx.query.appointments({
 			name: 'dispatch',
@@ -38,13 +40,10 @@ export default automation({
 			},
 			limit: 2000
 		});
-		// Every later appointment is re-proposed in this one transaction; none may be left behind.
 		if (next !== null) return yield* ctx.refuse('errors.schedule_too_large');
 		const starts = later.map((a) => a.slot.start).sort((a, b) => epochMs(a) - epochMs(b));
 		const first = starts.at(0);
 		const last = starts.at(-1);
-		// One pool for every leaving provider: no leaving provider stands in for another, and each
-		// proposal holds its provider for the appointments after it.
 		const pool: Pool =
 			first === undefined || last === undefined
 				? { providers: [], busy: [], off: [] }
@@ -55,7 +54,8 @@ export default automation({
 						later.map((a) => a.location)
 					);
 		const others = { ...pool, providers: pool.providers.filter((p) => !leaving.has(p.id)) };
-		const busy = [...pool.busy];
+		const moving = new Set<string>(later.map((a) => a.id));
+		const busy = pool.busy.filter((b) => !moving.has(b.id));
 		const names = new Map(others.providers.map((p) => [p.id, p.name]));
 		const departing = new Map(targets.map((p) => [p.id, p]));
 		let open = 0;
@@ -64,10 +64,16 @@ export default automation({
 			const slot = closedSlot(a.slot);
 			if (provider === undefined || slot === null) continue;
 			const need = { skill: a.skill, slot, location: a.location, appointment: a.id };
-			const found = proposal(need, provider.skills, { ...others, busy }, ctx.tz);
+			const found = proposal(need, provider.skills, { ...others, busy }, ctx.tz, minStart);
 			if (found === null) open += 1;
 			else
-				busy.push({ id: a.id, provider: found.provider, slot: found.slot, location: a.location });
+				busy.push({
+					kind: 'proposal',
+					id: a.id,
+					provider: found.provider,
+					slot: found.slot,
+					location: a.location
+				});
 			updates.push({
 				target: targetOf(a),
 				set: {
@@ -79,13 +85,20 @@ export default automation({
 				}
 			});
 			if (found !== null && a.booking !== null) {
-				const originalWhen = formatInstant(a.slot.start, ctx.tz);
-				const proposedWhen = formatInstant(found.slot.start, ctx.tz);
 				notices.push({
 					customer: a.booking.customer,
 					appointment: a.id,
-					subject: `Proposed update for your appointment on ${originalWhen}`,
-					body: `${provider.name} is no longer available. For appointment ${a.number} we propose ${names.get(found.provider) ?? 'a replacement provider'} on ${proposedWhen}. Reply to confirm or request another time.`
+					...formatCustomerNotice(
+						{
+							kind: 'provider_inactive_proposal',
+							number: a.number,
+							originalStart: a.slot.start,
+							proposedStart: found.slot.start,
+							departingProvider: provider.name,
+							proposedProvider: names.get(found.provider) ?? null
+						},
+						ctx.tz
+					)
 				});
 			}
 		}

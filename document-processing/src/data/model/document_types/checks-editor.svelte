@@ -1,12 +1,14 @@
-<!--
-@component
-The checks made on a document's values: rules, lookups, and questions the reader answers.
--->
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Combobox, FieldControl, Input, type Value } from '@norbital-ai/ui';
+	import { Combobox, Editor, FieldControl, Input, type Value } from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
-	import { valuePaths, type DocumentType, type Lookup } from '../../../lib/document-type.js';
+	import {
+		valuePaths,
+		withKeys,
+		type DocumentType,
+		type Lookup
+	} from '../../../lib/document-type.js';
+	import AttributePicker from './attribute-picker.svelte';
 	import EntryList from './entry-list.svelte';
 
 	type Rule = NonNullable<DocumentType['rules']>[number];
@@ -20,24 +22,34 @@ The checks made on a document's values: rules, lookups, and questions the reader
 		ctx,
 		checks,
 		sections,
+		tables = [],
+		more_tables = false,
 		disabled,
 		on_change
 	}: {
 		ctx: PageContext;
 		checks: Checks;
 		sections: DocumentType['sections'];
+		tables?: readonly { readonly key: string; readonly name: string }[];
+		more_tables?: boolean;
 		disabled: boolean;
 		on_change(next: Value): void;
 	} = $props();
 	const t = ctx.t;
 	const prefix = $props.id();
 
-	const tables = ctx.query.lookup_tables({
-		name: 'default',
-		order_by: { name: 'asc' },
-		limit: 500
-	});
+	const keyedSections = $derived(withKeys(sections));
 	const paths = $derived(valuePaths(sections));
+	const scalarPaths = $derived(
+		paths.filter(({ section }) => !section.repeats).map(({ path }) => path)
+	);
+	const listHints = $derived(
+		keyedSections
+			.filter((section) => section.repeats && section.fields.length > 0)
+			.map(
+				(section) => `${section.key}.all(r, ${section.fields.map((f) => `r.${f.key}`).join(' / ')})`
+			)
+	);
 	const values = $derived(
 		paths.map(({ path, section, field }) => ({
 			value: path,
@@ -45,12 +57,7 @@ The checks made on a document's values: rules, lookups, and questions the reader
 			group: section.title
 		}))
 	);
-	const named = $derived(
-		(tables.current?.rows ?? []).map((table) => ({
-			value: table.key,
-			label: table.name
-		}))
-	);
+	const namedTables = $derived(tables.map((table) => ({ value: table.key, label: table.name })));
 	const severities = $derived(
 		(['error', 'warning'] as const).map((value) => ({ value, label: t(`type.${value}`) }))
 	);
@@ -62,9 +69,10 @@ The checks made on a document's values: rules, lookups, and questions the reader
 	);
 </script>
 
-{#snippet text(label: string, value: string, change: (next: string) => void)}
-	<FieldControl id={`${prefix}-${label}`} {label}>
+{#snippet text(id: string, label: string, value: string, change: (next: string) => void)}
+	<FieldControl {id} {label}>
 		<Input
+			{id}
 			{value}
 			aria-label={label}
 			{disabled}
@@ -73,9 +81,14 @@ The checks made on a document's values: rules, lookups, and questions the reader
 	</FieldControl>
 {/snippet}
 
-{#snippet severity(value: 'error' | 'warning', change: (next: 'error' | 'warning') => void)}
-	<FieldControl id={`${prefix}-severity`} label={t('type.severity')}>
+{#snippet severity(
+	id: string,
+	value: 'error' | 'warning',
+	change: (next: 'error' | 'warning') => void
+)}
+	<FieldControl {id} label={t('type.severity')}>
 		<Combobox
+			{id}
 			options={severities}
 			{value}
 			aria-label={t('type.severity')}
@@ -87,19 +100,38 @@ The checks made on a document's values: rules, lookups, and questions the reader
 	</FieldControl>
 {/snippet}
 
-{#snippet rule(one: Rule, change: (next: Rule) => void)}
+{#snippet rule(one: Rule, change: (next: Rule) => void, index: number)}
+	{@const base = `${prefix}-rule-${index}`}
 	<Grid minimum="compact" align="end">
-		{@render text(t('type.rule'), one.name, (name) => change({ ...one, name }))}
-		{@render text(t('type.formula'), one.formula, (formula) => change({ ...one, formula }))}
-		{@render severity(one.severity, (next) => change({ ...one, severity: next }))}
+		{@render text(`${base}-name`, t('type.rule'), one.name, (name) => change({ ...one, name }))}
+		<FieldControl id={`${base}-formula`} label={t('type.formula')}>
+			<Editor
+				{ctx}
+				id={`${base}-formula`}
+				name={`rules.${index}.formula`}
+				kind={{ kind: 'text', format: 'cel', optional: true }}
+				value={one.formula || null}
+				{disabled}
+				on_change={(next) => change({ ...one, formula: typeof next === 'string' ? next : '' })}
+			/>
+		</FieldControl>
+		{@render severity(`${base}-severity`, one.severity, (next) =>
+			change({ ...one, severity: next })
+		)}
 	</Grid>
 {/snippet}
 
-{#snippet lookup(one: Lookup, change: (next: Lookup) => void)}
+{#snippet tablesNote()}
+	<p class="text-meta">{t('type.tables_more', { count: tables.length })}</p>
+{/snippet}
+
+{#snippet lookup(one: Lookup, change: (next: Lookup) => void, index: number)}
+	{@const base = `${prefix}-lookup-${index}`}
 	<Grid minimum="compact" align="end">
-		{@render text(t('type.rule'), one.name, (name) => change({ ...one, name }))}
-		<FieldControl id={`${prefix}-value`} label={t('type.value')}>
+		{@render text(`${base}-name`, t('type.rule'), one.name, (name) => change({ ...one, name }))}
+		<FieldControl id={`${base}-value`} label={t('type.value')}>
 			<Combobox
+				id={`${base}-value`}
 				options={values}
 				value={one.value}
 				aria-label={t('type.value')}
@@ -107,8 +139,9 @@ The checks made on a document's values: rules, lookups, and questions the reader
 				on_change={(next) => change({ ...one, value: next ?? '' })}
 			/>
 		</FieldControl>
-		<FieldControl id={`${prefix}-compare`} label={t('type.compare')}>
+		<FieldControl id={`${base}-compare`} label={t('type.compare')}>
 			<Combobox
+				id={`${base}-compare`}
 				options={compares}
 				value={one.compare}
 				aria-label={t('type.compare')}
@@ -118,17 +151,21 @@ The checks made on a document's values: rules, lookups, and questions the reader
 				}}
 			/>
 		</FieldControl>
-		<FieldControl id={`${prefix}-table`} label={t('models.lookup_tables.singular')}>
+		<FieldControl id={`${base}-table`} label={t('models.lookup_tables.singular')}>
 			<Combobox
-				options={named}
+				id={`${base}-table`}
+				options={namedTables}
 				value={one.table}
+				{...one.table === '' ? {} : { display: one.table }}
+				{...more_tables ? { footer: tablesNote } : {}}
 				aria-label={t('models.lookup_tables.singular')}
 				{disabled}
 				on_change={(next) => change({ ...one, table: next ?? '' })}
 			/>
 		</FieldControl>
-		<FieldControl id={`${prefix}-code`} label={t('type.code')} help={t('type.code_help')}>
+		<FieldControl id={`${base}-code`} label={t('type.code')} help={t('type.code_help')}>
 			<Combobox
+				id={`${base}-code`}
 				options={values}
 				value={one.code}
 				aria-label={t('type.code')}
@@ -137,13 +174,21 @@ The checks made on a document's values: rules, lookups, and questions the reader
 			/>
 		</FieldControl>
 		{#if one.compare !== 'listed'}
-			{@render text(t('type.attribute'), one.attribute ?? '', (attribute) =>
-				change({ ...one, attribute: attribute || null })
-			)}
+			<FieldControl id={`${base}-attribute`} label={t('type.attribute')}>
+				<AttributePicker
+					{ctx}
+					id={`${base}-attribute`}
+					table={one.table}
+					value={one.attribute ?? null}
+					{disabled}
+					on_change={(next) => change({ ...one, attribute: next })}
+				/>
+			</FieldControl>
 		{/if}
 		{#if one.compare === 'within_percent'}
-			<FieldControl id={`${prefix}-percent`} label={t('type.percent')}>
+			<FieldControl id={`${base}-percent`} label={t('type.percent')}>
 				<Input
+					id={`${base}-percent`}
 					type="number"
 					min="0"
 					value={one.percent ?? ''}
@@ -156,15 +201,22 @@ The checks made on a document's values: rules, lookups, and questions the reader
 				/>
 			</FieldControl>
 		{/if}
-		{@render severity(one.severity, (next) => change({ ...one, severity: next }))}
+		{@render severity(`${base}-severity`, one.severity, (next) =>
+			change({ ...one, severity: next })
+		)}
 	</Grid>
 {/snippet}
 
-{#snippet question(one: Question, change: (next: Question) => void)}
+{#snippet question(one: Question, change: (next: Question) => void, index: number)}
+	{@const base = `${prefix}-question-${index}`}
 	<Grid minimum="compact" align="end">
-		{@render text(t('type.rule'), one.name, (name) => change({ ...one, name }))}
-		{@render text(t('type.question'), one.question, (next) => change({ ...one, question: next }))}
-		{@render severity(one.severity, (next) => change({ ...one, severity: next }))}
+		{@render text(`${base}-name`, t('type.rule'), one.name, (name) => change({ ...one, name }))}
+		{@render text(`${base}-question`, t('type.question'), one.question, (next) =>
+			change({ ...one, question: next })
+		)}
+		{@render severity(`${base}-severity`, one.severity, (next) =>
+			change({ ...one, severity: next })
+		)}
 	</Grid>
 {/snippet}
 
@@ -180,11 +232,21 @@ The checks made on a document's values: rules, lookups, and questions the reader
 			entry={rule}
 			on_change={(next) => on_change([...next])}
 		/>
-		{#if !disabled && paths.length > 0}
-			<p class="text-meta">
-				{t('type.formula_names')}
-				<code>{paths.map(({ path }) => path.replace('[]', '')).join(', ')}</code>
-			</p>
+		{#if !disabled && (scalarPaths.length > 0 || listHints.length > 0)}
+			<Stack gap="xs">
+				{#if scalarPaths.length > 0}
+					<p class="text-meta">
+						{t('type.formula_names')}
+						<code>{scalarPaths.join(', ')}</code>
+					</p>
+				{/if}
+				{#if listHints.length > 0}
+					<p class="text-meta">
+						{t('type.formula_list_hint')}
+						<code>{listHints.join('; ')}</code>
+					</p>
+				{/if}
+			</Stack>
 		{/if}
 	</Stack>
 {:else if checks.of === 'lookups'}

@@ -27,25 +27,25 @@ Customers book one-off or recurring visits online or through your desk. The work
 
 ### Scheduling
 
-| Page          | What you do there                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Schedule**  | Run the day, in five tabs. **By provider** is a board: drag an appointment to another provider or out of **Unassigned**. **List** shows the same day as a table. **Live map** shows appointments under way or starting within four hours beside their providers. **Needs attention** lists appointments with no provider, at risk of arriving late or waiting for approval. **Shift checks** lists providers who have not confirmed. |
-| **Bookings**  | **All bookings** holds one-off and recurring bookings. **Portal requests** holds those nobody could take, with the reason: book the requested time, book another, or dismiss. A new booking shows open times for the whole series and takes up to five preferred providers in order.                                                                                                                                                 |
-| **Customers** | Find a customer and see their upcoming and past appointments, bookings and notices.                                                                                                                                                                                                                                                                                                                                                  |
+| Page          | What you do there                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Schedule**  | Run the day, in four tabs. **Schedule** switches between a provider board (drag an appointment to another provider or out of **Unassigned**) and a table view. **Live map** shows appointments under way or starting within four hours beside their providers. **Needs attention** lists appointments with no provider, at risk of arriving late or waiting for approval. **Shift checks** lists providers who have not confirmed. |
+| **Bookings**  | **All bookings** holds one-off and recurring bookings. **Portal requests** holds those nobody could take, with the reason: book the requested time, book another, or dismiss. A new booking shows open times for the whole series and takes up to five preferred providers in order.                                                                                                                                               |
+| **Customers** | Find a customer and see their upcoming and past appointments, bookings and notices.                                                                                                                                                                                                                                                                                                                                                |
 
 Open a scheduled appointment's **Recovery** tab to assign a ranked replacement, choose another time or mark the provider unavailable.
 
-When a customer asks you to erase their personal data (PDPA), open their record and choose **Erase personal data**. Their name, number, email, address, location and notes, and the same details on their notices and portal requests, are overwritten and removed from history. Their bookings and appointments stay.
+When a customer asks you to erase their personal data (PDPA), open their record and choose **Erase personal data**. Their name, number, email, address, location and notes, and the same personal details on their bookings, appointments, notices, portal requests and quotes, are overwritten and removed from history. Non-personal operational records stay.
 
 ### Configuration
 
-| Page                 | What you do there                                                                                                                                                                             |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Services**         | Set what customers can book: name, category, required skill, duration (15 minutes to 12 hours), price and description.                                                                        |
-| **Providers**        | Set each provider's skills, working days and hours, base location, time off and user account. **Deactivate** retires a provider after today and proposes replacements for later appointments. |
-| **Scheduling rules** | Set booking intervals, turnaround buffer, booking horizon, free-change window, arrival alerts, shift checks, location sharing and customer ratings.                                           |
+| Page                 | What you do there                                                                                                                                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Services**         | Set what customers can book: name, category, required skill, duration (15 minutes to 12 hours), price and description.                                                                                                    |
+| **Providers**        | Set each provider's skills, working days and hours, base location, time off and user account. **Deactivate** retires a provider after a chosen last day (default today) and proposes replacements for later appointments. |
+| **Scheduling rules** | Set booking intervals, turnaround buffer, booking horizon, free-change window, arrival alerts, shift checks, location sharing and customer ratings.                                                                       |
 
-**Share GPS during work hours** can be turned off. While on, a provider's position is shared only in their working hours and never on time off. The phone keeps its own location permission.
+**Share GPS during work hours** can be turned off. While on, a provider's position is shared only in their working hours and never on time off. The phone keeps its own location permission, and **My Day** stays usable even when GPS is declined or unavailable.
 
 **Customer ratings** are off until you choose where to ask: the top of **My appointments** or the completed visits. A customer rates their latest visit once, from 1 to 5, after the delay you set. An optional Google review link is shown whatever the score.
 
@@ -57,10 +57,10 @@ Providers see the day's stops in order with driving times and spare minutes, con
 
 Stands alone or sits inside your website.
 
-| Page                | What customers do there                                                                                                                                             |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Book online**     | Browse services, verify a mobile number, give an address, choose how often and an optional provider, pick a time and confirm. They can add the visit to a calendar. |
-| **My appointments** | See upcoming visits with the provider's name and arrival estimate, completed visits and messages.                                                                   |
+| Page                | What customers do there                                                                                                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Book online**     | Browse services, verify a mobile number, give an address and optional email, choose how often and an optional qualified provider, pick a time and confirm. They can add the visit to a calendar. |
+| **My appointments** | See upcoming visits with the provider's name and arrival estimate, completed visits and messages.                                                                                                |
 
 ## Automations & Connections
 

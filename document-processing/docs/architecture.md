@@ -1,64 +1,61 @@
 # How Document Processing works
 
-People copy values out of invoices, reports and certificates by hand, and then check them by eye. Here a document type says once what to read and what must hold. The workspace reads the files, checks the values, and shows a person where each one came from. Where the code is: the [coding-agent guide](../src/agent/AGENTS.md).
+People copy values out of invoices, reports and certificates by hand, then check them by eye. Here a document type defines once what to read and what must hold. The workspace reads the files, calculates deterministic checks, links every value to its page and enforces review locks. See [AGENTS.md](../src/agent/AGENTS.md) for the source map.
 
 ## Models
 
-| Model                                   | Holds                                                                                                                                                                                                              |
-| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `documents`                             | One document: its type, its state, the values read (`extracted`), what people changed (`corrections`), where each value stands (`places`), the `checks`, how many did not pass (`issues`), and the decision on it. |
-| `source_files` (owned by `documents`)   | Its files: PDF, JPEG, PNG, Word, Excel, CSV or text, up to 20 MiB each.                                                                                                                                            |
-| `document_types`                        | One version of a kind of document: the values to read in groups, what to name documents by, advice to the reader, rules, lookups and questions. Locked once published; `New version` copies it to a draft.         |
-| `lookup_tables`, owned `lookup_entries` | Lists to check against: a code, a name, and the figures compared with.                                                                                                                                             |
+| Model                                   | Holds                                                                                                                                                                                 |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `documents`                             | One document: its type, state, values read (`extracted`), person edits (`corrections`), evidence coordinates (`places`), `checks`, open issue count (`issues`) and review decision.   |
+| `source_files` (owned by `documents`)   | Its files: PDF, JPEG, PNG, Word, Excel, CSV or text, up to 20 MiB each.                                                                                                               |
+| `document_types`                        | One version of a kind of document: groups of fields, naming fields, reader guidance, CEL rules, lookups and semantic questions. Locked once published; New version clones to a draft. |
+| `lookup_tables`, owned `lookup_entries` | Reference lists checked against: code, name and typed figures (`attributes`).                                                                                                         |
 
-A value's path is `group.value`, or `group[line].value` in a group that repeats. Rules, lookups,
-corrections and places all name values by path; an evidence place is `check:<question>`.
+A value path is `group.value`, or `group[line].value` in a repeating group. Replacing a repeating group's rows stores `{ path: 'group', value: [...] }` in `corrections` so added and removed lines survive re-reads without mutating `extracted`. Evidence for a semantic check uses `check:<question>`.
 
 ## From file to approval
 
-1. **Create.** The New sheet asks for a document type and files, and makes one document of them all or
-   one of each. `documents.create` needs a published type and at least one file.
-2. **Read.** Filing a file starts `read_document`, once per document, up to eight at a time. It opens
-   each file through the host's converter (a PDF's words, and its pages as pictures while it is short
-   or a page has no words), then asks System 2 for the values, each value's place, an answer to each
-   question, and the pages it could not make out. The document shows how far it is.
-3. **Check.** `documents`' `update.transform` calculates the rest whenever values move: required
-   values, rules (CEL) and lookups. Nothing in the answer's schema is required, so the reader has no
-   reason to invent a missing value; the check for it fails instead.
-4. **Review.** Files on one side, checks and values on the other. Selecting a value shows its box on
-   the page, and a box its value. A correction or a mark is the person's, and a later reading keeps
-   it. The report is previewed beside them.
-5. **Decide.** A reviewer approves or rejects; approving over a failed check needs a note. An approved
-   document is locked until someone reopens it.
+1. **Create.** The create sheet picks a published document type and files, making one document from all files or one per file. `documents.create` requires a published type and at least one file.
+2. **Read.** Adding or removing a `source_files` row starts `read_document` (batched over 1 s, up to 8 concurrent runs). It opens each file, caps pictured PDF pages per run, enforces a 400,000-character budget, and runs a bounded multi-step System 2 inference (`steps: 4`) for values, evidence places, semantic answers and unreadable pages.
+3. **Check.** `documents`' `update.transform` validates and deduplicates `corrections` and recalculates required values, CEL rules and lookups in one pass whenever `extracted`, `corrections` or `checks` change, and again when a document moves to `approved` or reopens to `needs_review`.
+4. **Lookup convergence.** Editing, importing or deleting `lookup_entries` triggers `recheck_documents` (batched over 2 s), which scans open `needs_review` documents whose type references that table and updates only rows whose calculated checks changed.
+5. **Review.** Files sit beside checks, values, the live A4 PDF report preview (with English and Chinese switching) and details. Selecting a value focuses its box on the page and vice versa. Reviewers can correct scalar values, add or remove repeating table lines, or drag a box to mark a value on the page.
+6. **Decide.** A reviewer approves or rejects. Approving with a failed check requires a review note. Approved and rejected documents stay locked on both `documents` and `source_files` until reopened.
 
-A box on a picture comes from the reader. On a PDF it is found by the words quoted, in the page's own
-text. PDF pages are drawn by pdf.js from its public CDN; without it the browser's own viewer shows the
-page, without boxes. Word, Excel and text files are shown as their words (`show_source`).
+PDF pages render through pdf.js from its public CDN and fall back to the browser's viewer when unavailable. Word and Excel files open via `show_source` through the host converter. Plain text and CSV files decode directly in `show_source` without calling the converter.
+
+## Invariants
+
+| Invariant                                                                                          | Enforced by                                                                                                                                                                                                                   |
+| -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Every live document has at least one file                                                          | `documents.create.transform` (`errors.no_files`) and `source_files.delete.transform` (`errors.last_file`).                                                                                                                    |
+| Decided documents (`approved` and `rejected`) and their files are immutable                        | Postgres `closed` lock on `documents` and owned-parent lock trigger on `source_files` (`errors.document_closed`).                                                                                                             |
+| Approval never commits against stale lookup tables                                                 | `recheck_documents` automation on `lookup_entries` writes plus live recheck inside `documents.update.transform` on move to `approved` or reopen to `needs_review`.                                                            |
+| Referenced lookup tables cannot be deleted                                                         | `lookup_tables.delete.transform` checks `document_types.lookups` (`errors.table_in_use`).                                                                                                                                     |
+| `extracted` never mutates; `corrections` holds only valid schema paths and finite/real-date values | `src/lib/values.ts` (`fits`, `invalidCorrection`, `dedupeCorrections`) called in `documents.update.transform` and `src/lib/reading.ts` (`sanitizeValues`).                                                                    |
+| No semantic check passes without grounded evidence on a valid readable page                        | `src/lib/reading.ts` (`placeOf`, `reading`) checks `1 <= page <= file.pages`, rejects unreadable pages, verifies quotes against page text on text-bearing pages, and requires a valid box for visual marks on pictured pages. |
+| Published document types are immutable and internally consistent                                   | Postgres `published` lock on `document_types`, `KEY` format checks on `create`, and `problemOf` (unique non-empty names, valid CEL, valid paths and tables) on publish.                                                       |
 
 ## When reading fails
 
-The document stays, with its files, as **Not read** and the reason: a locked or damaged file, pages
-the reader cannot make out, or a reader that did not answer. Whoever added it is notified. They remove
-or replace the file, or read it again; nothing is uploaded twice. A service that is down or out of
-budget also fails the run, so administrators hear of it.
+A document with an unreadable, damaged or oversized file moves to `failed` with its files intact and notifies its creator. Transient host outages (`Unavailable` or non-input facility failures) mark `failed` with no user-blaming error and fail the run so administrators are alerted.
 
 ## Who may do what
 
-| Policy                | Seeded team            | May                                                                       |
-| --------------------- | ---------------------- | ------------------------------------------------------------------------- |
-| `document_processing` | Document processing    | Add documents and files, correct values, mark places, read again, export  |
-| `document_review`     | Document reviewers     | Approve, reject, reopen (the team also holds `document_processing`)       |
-| `configuration`       | Document configuration | Document types and lookup tables                                          |
-| `intake`              | none, for an envoy     | Add a document from the files someone sends, and say how its reading went |
-| `reading`             | none, for automations  | Open files and write what was read                                        |
+| Policy                | Seeded team            | Grants                                                                                                |
+| --------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------- |
+| `document_processing` | Document processing    | Add documents and files, correct values, mark places, read again, delete undecided documents, export. |
+| `document_review`     | Document reviewers     | Approve, reject, reopen, preview sources (the seeded team also holds `document_processing`).          |
+| `configuration`       | Document configuration | Manage document types, lookup tables and lookup entries.                                              |
+| `intake`              | None (for an envoy)    | Add documents and files from inbound channels and read their status.                                  |
+| `reading`             | None (for automations) | Read files, lookup tables and entries, write reading results and recheck open documents.              |
 
 ## In and out
 
-- `documents.values` exports any documents as a sheet, one row a value with its file and page.
-- `documents.report` prints one document as PDF or Word.
-- `lookup_entries.entries` imports and exports a lookup table; its figures are `name=value; name=value`.
+- `documents.values` exports selected documents as Excel or CSV, one row per value with file and page. Import refuses with `errors.export_only`.
+- `documents.report` renders one document as PDF or Word in English or Chinese.
+- `lookup_entries.entries` imports and exports lookup entries with figures written as `name=value; name=value`.
 
 ## Seed
 
-`seed/public` sets up the three teams and two examples: a three-way match (purchase order, delivery order,
-invoice) and a soil investigation report, with three sample documents. Their files, companies and figures are invented.
+`seed/public` seeds the three teams, three lookup tables, two published document types (a three-way match and a soil investigation report) and three sample documents with synthetic files and figures.

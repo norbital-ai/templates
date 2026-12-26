@@ -1,17 +1,15 @@
-/**
- * FX hedges, one place for every page, automation and test: pair rates from the official daily rates, how each
- * fixing works out, the position at today's rate, scenarios, proposal schedules and the "how likely" simulation.
- *
- * - A pair is six letters, base then quote (USDSGD: one USD in SGD). The company sells or buys the base currency.
- * - Gain per unit on a fixing: strike − rate when selling, rate − strike when buying; gains are in the quote currency.
- * - Results use the bank's fixing rate a person records; positions and scenarios use a rate for every open fixing.
- * - A person's chosen result on a fixing is kept; everything else is worked out from the deal's terms.
- *
- * Decimals cross as the platform's decimal strings; dates as ISO `YYYY-MM-DD`.
- */
 import { PlainDate, type MessageKey, type ValueOf } from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime } from 'effect';
-import { daysBetween, decimal, text, ZERO } from './calculations.js';
+import {
+	RATE_ANCHOR,
+	ZERO,
+	daysBetween,
+	decimal,
+	text,
+	usdOn,
+	type FxRateRow
+} from './calculations.js';
+export { RATE_ANCHOR, usdOn };
 
 export const FX_STRUCTURES = [
 	'fwd',
@@ -45,6 +43,7 @@ const FIXING_READ = {
 	fields: {
 		fixing_date: { kind: 'date' },
 		settlement_date: { kind: 'date', optional: true },
+		side: { kind: 'enum', values: ['sell', 'buy'], optional: true },
 		notional: { kind: 'decimal', scale: 2, optional: true },
 		leveraged_notional: { kind: 'decimal', scale: 2, optional: true },
 		strike: { kind: 'decimal', scale: 8, optional: true },
@@ -55,7 +54,6 @@ const FIXING_READ = {
 		fixing_rate: { kind: 'decimal', scale: 8, optional: true }
 	}
 } as const;
-/** A deal's terms as a term sheet, confirmation or banker's proposal prints them. */
 const FX_TERMS_READ = {
 	bank_code: { kind: 'text', optional: true },
 	bank_reference: { kind: 'text', optional: true },
@@ -83,22 +81,38 @@ const FX_TERMS_READ = {
 	terms: { kind: 'text', optional: true },
 	fixings: FIXING_READ
 } as const;
-/** What the reader returns for one hedge document. */
+const FX_DOC_BASE = {
+	bank_code: { kind: 'text', optional: true },
+	bank_reference: { kind: 'text', optional: true },
+	other_references: { kind: 'text', many: true, optional: true },
+	trade_date: { kind: 'date', optional: true },
+	terms: { kind: 'text', optional: true },
+	uncertain: { kind: 'text', many: true, optional: true }
+} as const;
+const FX_TRADE_DOC = {
+	...FX_TERMS_READ,
+	signed: { kind: 'bool', optional: true },
+	uncertain: { kind: 'text', many: true, optional: true }
+} as const;
 export const FX_READ = {
-	kind: 'object',
-	fields: {
-		kind: {
-			kind: 'enum',
-			values: ['term_sheet', 'confirmation', 'notice', 'letter', 'other'],
-			optional: true
+	kind: 'union',
+	by: 'kind',
+	arms: {
+		term_sheet: FX_TRADE_DOC,
+		confirmation: FX_TRADE_DOC,
+		notice: {
+			...FX_DOC_BASE,
+			pair: { kind: 'text', optional: true },
+			termination_date: { kind: 'date', optional: true },
+			fixings: FIXING_READ
 		},
-		signed: { kind: 'bool', optional: true },
-		termination_date: { kind: 'date', optional: true },
-		...FX_TERMS_READ,
-		uncertain: { kind: 'text', many: true, optional: true }
+		letter: {
+			...FX_DOC_BASE,
+			signed: { kind: 'bool', optional: true }
+		},
+		other: FX_DOC_BASE
 	}
 } as const;
-/** What the reader returns for a banker's proposal: one deal per alternative, with a schedule when no dates are listed. */
 export const FX_PROPOSAL_READ = {
 	kind: 'object',
 	fields: {
@@ -144,6 +158,7 @@ export type FxFixingFacts = {
 	readonly id: string;
 	readonly fixing_date: string;
 	readonly settlement_date: string | null;
+	readonly side?: FxSide | null;
 	readonly notional: string | null;
 	readonly leveraged_notional: string | null;
 	readonly strike: string | null;
@@ -155,36 +170,12 @@ export type FxFixingFacts = {
 	readonly outcome: FxOutcome | null;
 	readonly settled_amount: string | null;
 };
-type FxRateRow = {
-	readonly currency: string;
-	readonly rate_date: string;
-	readonly usd_per_unit: string;
-};
 
 const base = (pair: string) => pair.slice(0, 3);
 const quote = (pair: string) => pair.slice(3, 6);
 const dec = (v: string | null) => (v === null ? null : decimal(v));
 const max0 = (v: BigDecimal.BigDecimal) => BigDecimal.max(v, ZERO);
 
-// ── official rates ───────────────────────────────────────────────────────────────────────────
-
-// The feed stores USD per unit. Reporting currencies are crossed through this unit.
-export const RATE_ANCHOR = 'USD';
-
-/** USD for one unit of `currency` on the latest date on or before `on`; null when none is known that early. */
-export function usdOn(currency: string, on: string, rates: readonly FxRateRow[]) {
-	if (currency === RATE_ANCHOR) return '1';
-	let best: FxRateRow | undefined;
-	for (const r of rates)
-		if (
-			r.currency === currency &&
-			r.rate_date <= on &&
-			(best === undefined || r.rate_date > best.rate_date)
-		)
-			best = r;
-	return best && BigDecimal.isPositive(decimal(best.usd_per_unit)) ? best.usd_per_unit : null;
-}
-/** One unit of the base in the quote currency on `on`: crossed through USD. */
 function pairRate(pair: string, on: string, rates: readonly FxRateRow[]) {
 	const b = usdOn(base(pair), on, rates);
 	const q = usdOn(quote(pair), on, rates);
@@ -192,7 +183,6 @@ function pairRate(pair: string, on: string, rates: readonly FxRateRow[]) {
 		? null
 		: BigDecimal.toNumberUnsafe(decimal(b)) / BigDecimal.toNumberUnsafe(decimal(q));
 }
-/** The pair's daily official history, oldest first, as `[date, rate]`. */
 export function pairHistory(pair: string, rates: readonly FxRateRow[]) {
 	const days = new Map<string, FxRateRow[]>();
 	for (const row of rates) {
@@ -209,9 +199,6 @@ export function pairHistory(pair: string, rates: readonly FxRateRow[]) {
 	return out;
 }
 
-// ── working out a fixing ──────────────────────────────────────────────────────────────────────
-
-/** Amount in the base currency: as printed, or quote amounts divided by the strike. */
 function baseAmount(terms: FxTerms, amount: BigDecimal.BigDecimal, strike: BigDecimal.BigDecimal) {
 	if (terms.notional_currency === null || terms.notional_currency === base(terms.pair))
 		return amount;
@@ -225,7 +212,6 @@ const WORDS: readonly [RegExp, string][] = [
 	[/at or above|above or at/g, 'above'],
 	[/at or below|below or at/g, 'below']
 ];
-/** A condition's side and level read from its wording; null when a person must judge it. */
 function parseCondition(condition: string, strike: BigDecimal.BigDecimal) {
 	let t = condition.toLowerCase();
 	for (const [from, to] of WORDS) t = t.replace(from, to);
@@ -244,14 +230,70 @@ function parseCondition(condition: string, strike: BigDecimal.BigDecimal) {
 	};
 }
 
-// One confirmation can give its two options opposite directions without giving the deal a side.
-function fixingSide(dealSide: FxSide | null, condition: string | null): FxSide | null {
-	if (dealSide !== null) return dealSide;
-	const wording = condition?.toLowerCase() ?? '';
-	const buys = wording.includes('ops buys') || wording.includes('ops is the buyer');
-	const sells = wording.includes('ops sells') || wording.includes('ops is the seller');
-	if (buys === sells) return null;
-	return buys ? 'buy' : 'sell';
+const fixingSide = (dealSide: FxSide | null, legSide?: FxSide | null): FxSide | null =>
+	dealSide ?? legSide ?? null;
+
+function baseUnits(
+	pair: string,
+	notionalCurrency: string | null,
+	amount: number,
+	strike: number | null
+): number | null {
+	if (notionalCurrency === null || notionalCurrency === base(pair)) return amount;
+	if (notionalCurrency === quote(pair))
+		return strike !== null && strike > 0 ? amount / strike : null;
+	return null;
+}
+
+export function fixingBaseUsd(
+	terms: Pick<FxTerms, 'pair' | 'notional_currency' | 'notional' | 'strike'>,
+	fixing: Pick<FxFixingFacts, 'notional' | 'strike'>,
+	today: string,
+	rates: readonly FxRateRow[]
+): number | null {
+	const raw = num(fixing.notional ?? terms.notional);
+	const rate = usdOn(base(terms.pair), today, rates);
+	if (raw === null || rate === null) return null;
+	const units = baseUnits(
+		terms.pair,
+		terms.notional_currency,
+		raw,
+		num(fixing.strike ?? terms.strike)
+	);
+	return units === null ? null : units * Number(rate);
+}
+
+export function remainingNotionalUsd(
+	terms: Pick<
+		FxTerms,
+		| 'structure'
+		| 'pair'
+		| 'notional_currency'
+		| 'notional'
+		| 'strike'
+		| 'dci_deposit_currency'
+		| 'dci_deposit_amount'
+	>,
+	open: readonly Pick<FxFixingFacts, 'notional' | 'strike'>[],
+	today: string,
+	rates: readonly FxRateRow[]
+): number | null {
+	if (open.length === 0) return null;
+	if (terms.structure === 'dci') {
+		const deposit = num(terms.dci_deposit_amount ?? terms.notional);
+		const currency = terms.dci_deposit_currency ?? base(terms.pair);
+		const rate = usdOn(currency, today, rates);
+		return deposit === null || rate === null ? null : Math.abs(deposit * Number(rate));
+	}
+	let total = 0;
+	let count = 0;
+	for (const f of open) {
+		const v = fixingBaseUsd(terms, f, today, rates);
+		if (v === null) return null;
+		total += Math.abs(v);
+		count += 1;
+	}
+	return count === 0 ? null : total;
 }
 
 type Step = {
@@ -261,11 +303,11 @@ type Step = {
 	ends: boolean;
 };
 
-/** One fixing at `rate` with `used` of the target already gone; null when it needs a person. */
 function fixingAt(
 	terms: FxTerms,
 	f: Pick<
 		FxFixingFacts,
+		| 'side'
 		| 'notional'
 		| 'leveraged_notional'
 		| 'strike'
@@ -360,7 +402,7 @@ function fixingAt(
 			if (!happens) return none('not_exercised');
 		}
 	}
-	const side = fixingSide(terms.side, f.condition);
+	const side = fixingSide(terms.side, f.side);
 	if (side === null) return null;
 	const gain = perUnitGain(side, strike, rate);
 	if (BigDecimal.isNegative(gain) && leveraged !== null)
@@ -394,16 +436,12 @@ function fixingAt(
 type FxFixingResult = {
 	readonly id: string;
 	readonly outcome: FxOutcome | null;
-	/** True when the deal's terms decided it, false when a person chose it. */
 	readonly auto: boolean;
-	/** Amount exchanged, in the deal's amount currency. */
 	readonly amount: string | null;
-	/** Gain (+) or loss (−) in the quote currency. */
 	readonly gain: string | null;
 };
 const EXCHANGED: readonly FxOutcome[] = ['exercised', 'leveraged'];
 
-/** Every fixing of a deal in date order, the target used and whether the terms ended the deal. */
 export function workOut(terms: FxTerms, fixings: readonly FxFixingFacts[]) {
 	const sorted = [...fixings].sort((a, b) => a.fixing_date.localeCompare(b.fixing_date));
 	let used = ZERO;
@@ -445,7 +483,7 @@ export function workOut(terms: FxTerms, fixings: readonly FxFixingFacts[]) {
 		}
 		const exchanged = dec(f.settled_amount) ?? amount;
 		const strike = dec(f.strike ?? terms.strike);
-		const side = fixingSide(terms.side, f.condition);
+		const side = fixingSide(terms.side, f.side);
 		const gain =
 			outcome === null ||
 			terms.structure === 'dci' ||
@@ -472,7 +510,6 @@ export function workOut(terms: FxTerms, fixings: readonly FxFixingFacts[]) {
 	return { results, target_used: text(used, 8), ended };
 }
 
-/** Convert quote gains at settlement. Round once, in the reporting currency. */
 export function gainIn(
 	pair: string,
 	gain: string,
@@ -494,8 +531,7 @@ export function gainUsd(pair: string, gain: string, on: string, rates: readonly 
 	return gainIn(pair, gain, on, rates, RATE_ANCHOR);
 }
 
-/** Where a deal stands in its life: what people set, else what its fixings say. */
-function fxState(
+export function fxState(
 	status: 'proposal' | 'draft' | 'live',
 	worked: { readonly ended: boolean },
 	terms: Pick<FxTerms, 'ended_on'>,
@@ -504,12 +540,9 @@ function fxState(
 ): 'proposal' | 'draft' | 'live' | 'ended' | 'terminated' {
 	if (status !== 'live') return status;
 	if (worked.ended || (terms.ended_on !== null && terms.ended_on < today)) return 'terminated';
-	return fixings.every((f) => f.fixing_date < today) ? 'ended' : 'live';
+	return fixings.length > 0 && fixings.every((f) => f.fixing_date < today) ? 'ended' : 'live';
 }
 
-// ── position, scenarios and points to weigh ───────────────────────────────────────────────────
-
-/** A rate in USD: quote USD as is, base USD divided by the rate, a cross at the official USD per quote unit. */
 function toUsd(pair: string, amountQuote: number, rate: number, usdPerQuote: number | null) {
 	if (quote(pair) === RATE_ANCHOR) return amountQuote;
 	if (base(pair) === RATE_ANCHOR) return amountQuote / rate;
@@ -517,10 +550,6 @@ function toUsd(pair: string, amountQuote: number, rate: number, usdPerQuote: num
 }
 const num = (v: string | null) => (v === null ? null : Number(v));
 
-/**
- * Plays every open fixing at the rate `rateOf` gives it, with the same rules as a recorded fixing, from `used` of the
- * target. Fixings flagged in `knocked` were knocked out on the way (an any-time barrier). USD at `usdPerQuote`.
- */
 export function play(
 	terms: FxTerms,
 	open: readonly FxFixingFacts[],
@@ -540,8 +569,9 @@ export function play(
 	open.forEach((f, i) => {
 		if (ended || knocked.has(i)) return;
 		const rate = rateOf(i);
+		const side = fixingSide(terms.side, f.side);
 		const step = fixingAt(terms, f, decimal(rate.toFixed(8)), u);
-		if (step === null || (terms.side === null && terms.structure !== 'dci')) {
+		if (step === null || (side === null && terms.structure !== 'dci')) {
 			unknown = true;
 			return;
 		}
@@ -551,22 +581,17 @@ export function play(
 			if (step.outcome !== 'knocked_out') reached = true;
 		}
 		u = BigDecimal.sum(u, step.added);
-		if (!EXCHANGED.includes(step.outcome) || terms.side === null) return;
+		if (!EXCHANGED.includes(step.outcome) || side === null) return;
 		settled += 1;
 		const strike = Number(f.strike ?? terms.strike);
 		const amount = Number(text(step.amount));
-		const units =
-			terms.notional_currency === null || terms.notional_currency === base(terms.pair)
-				? amount
-				: terms.notional_currency === quote(terms.pair)
-					? amount / strike
-					: null;
+		const units = baseUnits(terms.pair, terms.notional_currency, amount, strike);
 		if (units === null) {
 			unknown = true;
 			unvalued = true;
 			return;
 		}
-		const gain = (terms.side === 'sell' ? strike - rate : rate - strike) * units;
+		const gain = (side === 'sell' ? strike - rate : rate - strike) * units;
 		const gainInUsd = toUsd(terms.pair, gain, rate, usdPerQuote);
 		if (gainInUsd === null) {
 			unknown = true;
@@ -586,7 +611,6 @@ export function play(
 	};
 }
 
-/** DCI at expiry: interest earned less the cost of conversion, in the deposit currency. */
 function dciResult(terms: FxTerms, rate: number, yieldPct: number, days: number) {
 	const deposit = Number(terms.dci_deposit_amount ?? terms.notional ?? 0);
 	const strike = Number(terms.strike ?? 0);
@@ -608,7 +632,6 @@ const roundRate = (rate: number) =>
 			? Math.round(rate * 100) / 100
 			: Math.round(rate * 10000) / 10000;
 
-/** Every open fixing at one rate: today's spot ±2/4/6%, the strike, the knock-out and any rates typed in. */
 export function scenarios(
 	terms: FxTerms,
 	open: readonly FxFixingFacts[],
@@ -631,7 +654,6 @@ export function scenarios(
 		}));
 }
 
-/** Each open fixing valued at today's rate; only firm fixings count towards the deal's total. */
 function position(
 	terms: FxTerms,
 	open: readonly FxFixingFacts[],
@@ -640,22 +662,20 @@ function position(
 ) {
 	const fixings = open.map((f) => {
 		const strike = num(f.strike ?? terms.strike);
-		if (strike === null || terms.side === null || terms.structure === 'dci')
+		const side = fixingSide(terms.side, f.side);
+		if (strike === null || side === null || terms.structure === 'dci')
 			return { id: f.id, gain: null, usd: null, leveraged: false, firm: f.firm };
-		const gain = terms.side === 'sell' ? strike - spot : spot - strike;
+		const gain = side === 'sell' ? strike - spot : spot - strike;
 		const lev = gain < 0 && (f.leveraged_notional ?? terms.leveraged_notional) !== null;
 		const amount = Number(
 			(lev ? (f.leveraged_notional ?? terms.leveraged_notional) : (f.notional ?? terms.notional)) ??
 				0
 		);
-		const units =
-			terms.notional_currency === null || terms.notional_currency === base(terms.pair)
-				? amount
-				: amount / strike;
+		const units = baseUnits(terms.pair, terms.notional_currency, amount, strike);
 		return {
 			id: f.id,
 			gain,
-			usd: toUsd(terms.pair, gain * units, spot, usdPerQuote),
+			usd: units === null ? null : toUsd(terms.pair, gain * units, spot, usdPerQuote),
 			leveraged: lev,
 			firm: f.firm
 		};
@@ -679,12 +699,9 @@ function position(
 	return { fixings, total_usd: total, ko_distance_pct: koDistancePct, past_ko: pastKo, money };
 }
 
-// ── proposal schedules ────────────────────────────────────────────────────────────────────────
-
 type Frequency = 'weekly' | 'fortnightly' | 'monthly' | 'quarterly';
 const at = (date: string) => DateTime.makeUnsafe(`${date}T00:00:00Z`);
 const iso = (d: DateTime.DateTime): PlainDate => PlainDate.unsafe(DateTime.formatIsoDateUtc(d));
-/** Dates from `first` (else one step after today) every step, to `last`, else `count` (12 if none), never past 60. */
 export function schedule(
 	frequency: Frequency,
 	today: string,
@@ -711,14 +728,10 @@ export function schedule(
 	return out;
 }
 
-// ── how likely ────────────────────────────────────────────────────────────────────────────────
-
-/** A small seeded generator, so a deal shows the same figures every time it is opened. */
 function seeded(seed: string) {
 	let h = 1779033703 ^ seed.length;
 	for (let i = 0; i < seed.length; i++) h = Math.imul(h ^ seed.charCodeAt(i), 3432918353);
 	let a = h >>> 0;
-	// ponytail: mulberry32, enough for 3,000 bootstrap paths; swap for a vetted PRNG if the method is ever audited
 	return () => {
 		a = (a + 0x6d2b79f5) >>> 0;
 		let t = a;
@@ -727,7 +740,6 @@ function seeded(seed: string) {
 		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 	};
 }
-/** Weekdays after `today` up to and including `last`. */
 export function businessDays(today: string, last: string): PlainDate[] {
 	const out: PlainDate[] = [];
 	for (
@@ -759,11 +771,6 @@ type OddsResult =
 	| { readonly ok: true; readonly odds: Odds[] }
 	| { readonly ok: false; readonly reason: OddsReason };
 
-/**
- * Bootstrap paths from the pair's own past daily moves (the last 63 and 252 business days, trend removed, moves of 10%
- * or more dropped as data errors), centred on the bank's quoted forward when there is one, else today's rate. Each
- * path plays the open fixings with the deal's own rules. `towards` tilts the drift to a person's view instead.
- */
 export function odds(
 	terms: FxTerms & {
 		readonly forward_reference: string | null;
@@ -898,7 +905,6 @@ export function odds(
 	return out.length === 0 ? { ok: false, reason: 'insufficient_history' } : { ok: true, odds: out };
 }
 
-/** The ▲ points a treasurer weighs before trading, from the odds (high ends) and today's rate. */
 export function pointsToWeigh(
 	terms: FxTerms,
 	open: readonly FxFixingFacts[],
@@ -985,10 +991,7 @@ export function pointsToWeigh(
 	return out;
 }
 
-// ── from a reading to a deal ──────────────────────────────────────────────────────────────────
-
 type TermsRead = ValueOf<{ readonly kind: 'object'; readonly fields: typeof FX_TERMS_READ }>;
-/** A deal's terms and fixings as a reading gives them: pair as six capitals, firm unless printed otherwise. */
 export function dealFrom(read: TermsRead) {
 	const pair = (read.pair ?? '').toUpperCase().replace(/[^A-Z]/g, '');
 	return {
@@ -1021,6 +1024,7 @@ export function dealFrom(read: TermsRead) {
 			.map((f) => ({
 				fixing_date: f.fixing_date,
 				settlement_date: f.settlement_date ?? null,
+				side: f.side ?? null,
 				notional: f.notional ?? null,
 				leveraged_notional: f.leveraged_notional ?? null,
 				strike: f.strike ?? null,
@@ -1032,11 +1036,8 @@ export function dealFrom(read: TermsRead) {
 			}))
 	};
 }
-/** Letters and digits only, for matching references however a bank punctuates them. */
 export const refKey = (value: string | null | undefined) =>
 	(value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-
-// ── one deal as a page shows it ───────────────────────────────────────────────────────────────
 
 export type FxDealRow = FxTerms & {
 	readonly id: string;
@@ -1048,7 +1049,57 @@ export type FxDealRow = FxTerms & {
 	readonly dci_yield_pct: string | null;
 	readonly fixings: readonly FxFixingFacts[];
 };
-/** A deal worked out, its state, the fixings still open and where it stands at today's official rate. */
+type FxFixingInput = Pick<FxFixingFacts, 'id' | 'fixing_date' | 'firm'> &
+	Partial<Omit<FxFixingFacts, 'id' | 'fixing_date' | 'firm'>> & { readonly note?: string | null };
+type FxDealInput = Pick<FxDealRow, 'id' | 'status' | 'structure' | 'pair' | 'target_rule'> &
+	Partial<Omit<FxDealRow, 'id' | 'status' | 'structure' | 'pair' | 'target_rule' | 'fixings'>> & {
+		readonly notes?: string | null;
+		readonly fixings: readonly FxFixingInput[];
+	};
+export function toFxDealRow(raw: FxDealInput) {
+	return {
+		id: raw.id,
+		status: raw.status,
+		structure: raw.structure,
+		pair: raw.pair,
+		side: raw.side ?? null,
+		trade_date: raw.trade_date ?? null,
+		notional_currency: raw.notional_currency ?? null,
+		notional: raw.notional ?? null,
+		leveraged_notional: raw.leveraged_notional ?? null,
+		strike: raw.strike ?? null,
+		knock_out: raw.knock_out ?? null,
+		knock_out_type: raw.knock_out_type ?? null,
+		knock_in: raw.knock_in ?? null,
+		spot_reference: raw.spot_reference ?? null,
+		forward_reference: raw.forward_reference ?? null,
+		forward_reference_date: raw.forward_reference_date ?? null,
+		target: raw.target ?? null,
+		target_rule: raw.target_rule,
+		dci_deposit_currency: raw.dci_deposit_currency ?? null,
+		dci_deposit_amount: raw.dci_deposit_amount ?? null,
+		dci_yield_pct: raw.dci_yield_pct ?? null,
+		ended_on: raw.ended_on ?? null,
+		notes: raw.notes ?? null,
+		fixings: raw.fixings.map((f) => ({
+			id: f.id,
+			fixing_date: f.fixing_date,
+			settlement_date: f.settlement_date ?? null,
+			side: f.side ?? null,
+			notional: f.notional ?? null,
+			leveraged_notional: f.leveraged_notional ?? null,
+			strike: f.strike ?? null,
+			firm: f.firm,
+			condition: f.condition ?? null,
+			condition_side: f.condition_side ?? null,
+			condition_level: f.condition_level ?? null,
+			fixing_rate: f.fixing_rate ?? null,
+			outcome: f.outcome ?? null,
+			settled_amount: f.settled_amount ?? null,
+			note: f.note ?? null
+		}))
+	};
+}
 export function dealView(deal: FxDealRow, rates: readonly FxRateRow[], today: string) {
 	const worked = workOut(deal, deal.fixings);
 	const result = new Map(worked.results.map((r) => [r.id, r]));
@@ -1070,6 +1121,7 @@ export function dealView(deal: FxDealRow, rates: readonly FxRateRow[], today: st
 		needsRate,
 		spot,
 		usdPerQuote,
+		remaining_usd: remainingNotionalUsd(deal, open, today, rates),
 		state: fxState(deal.status, worked, deal, deal.fixings, today),
 		position: spot === null ? null : position(deal, open, spot, usdPerQuote),
 		target_used_pct:
@@ -1077,11 +1129,20 @@ export function dealView(deal: FxDealRow, rates: readonly FxRateRow[], today: st
 		last: sorted.at(-1)?.fixing_date ?? null
 	};
 }
-/** The watch-list lines for a live deal: barriers close or crossed, target nearly used, out of the money, ending soon. */
-export function watch(deal: FxDealRow, view: ReturnType<typeof dealView>, today: string) {
+export type DealView = ReturnType<typeof dealView>;
+export const WATCH_KEYS = [
+	'fx.watch.ko',
+	'fx.watch.past_ko',
+	'fx.watch.target',
+	'fx.watch.out',
+	'fx.watch.dci',
+	'fx.watch.last'
+] as const;
+export type WatchKey = (typeof WATCH_KEYS)[number];
+export function watch(deal: FxDealRow, view: DealView, today: string) {
 	const out: {
 		readonly warn: boolean;
-		readonly key: MessageKey;
+		readonly key: WatchKey;
 		readonly values: Record<string, string | number>;
 	}[] = [];
 	const p = view.position;
@@ -1115,16 +1176,4 @@ export function watch(deal: FxDealRow, view: ReturnType<typeof dealView>, today:
 	return out;
 }
 
-/** The deals every hedging page shares: each to confirm or live. */
 export const OPEN_DEALS = { where: { status: { in: ['draft', 'live'] } }, limit: 1000 } as const;
-const isCurrency = (code: string): code is Uppercase<string> => /^[A-Z]{3}$/.test(code);
-/**
- * The official rates deals in these currencies are valued with, newest first: today's rates are always in it and the
- * history behind them (gains on past fixings, the odds' 252 business days) reaches back as far as the limit allows.
- */
-export const fxRates = (currencies: readonly string[]) =>
-	({
-		where: { currency: { in: [...new Set(currencies)].filter(isCurrency) } },
-		order_by: { rate_date: 'desc' },
-		limit: 10000
-	}) as const;

@@ -8,21 +8,13 @@ export default model('sustainability_logs', {
 	fields: {
 		project_id: { kind: 'ref', to: 'projects', inverse: 'sustainability_logs', owned: true },
 		reporting_period: { kind: 'period', of: 'date' },
-		/** Purchased site grid electricity (kWh) — Scope 2 / GRI 302-1. */
 		electricity_kwh: { kind: 'decimal', scale: 2, default: 0 },
-		/** On-site diesel / machinery fuel consumed (litres) — Scope 1 / A5 / GRI 302-1. */
 		diesel_litres: { kind: 'decimal', scale: 2, default: 0 },
-		/** Upstream material haulage & site logistics emissions (tCO₂e) — EN 15978 Module A4. */
 		transport_tco2e: { kind: 'decimal', scale: 3, default: 0 },
-		/** Total municipal & site water withdrawn (m³) — GRI 303-5. */
 		water_m3: { kind: 'decimal', scale: 2, default: 0 },
-		/** Recycled / NEWater portion of site water use (m³) — GRI 303-5. */
 		newater_m3: { kind: 'decimal', scale: 2, default: 0 },
-		/** Total construction & demolition (C&D) waste generated (tonnes) — GRI 306-3. */
 		waste_generated_t: { kind: 'decimal', scale: 2, default: 0 },
-		/** C&D waste recycled, reused, or salvaged from disposal (tonnes) — GRI 306-4. */
 		waste_diverted_t: { kind: 'decimal', scale: 2, default: 0 },
-		/** Hazardous construction waste disposed (tonnes) — GRI 306-5. */
 		waste_hazardous_t: { kind: 'decimal', scale: 2, default: 0 },
 		notes: { kind: 'text', optional: true }
 	},
@@ -42,6 +34,15 @@ export default model('sustainability_logs', {
 				waste_diverted_t: { gte: 0 },
 				waste_hazardous_t: { gte: 0 }
 			}
+		},
+		valid_newater_portion: {
+			check: { newater_m3: { lte: { field: 'water_m3' } } }
+		},
+		valid_waste_diverted: {
+			check: { waste_diverted_t: { lte: { field: 'waste_generated_t' } } }
+		},
+		valid_waste_hazardous: {
+			check: { waste_hazardous_t: { lte: { field: 'waste_generated_t' } } }
 		}
 	},
 	indexes: {

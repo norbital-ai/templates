@@ -23,8 +23,7 @@ flowchart LR
 - **Four apps:** Treasury, Hedging, Purchasing and Configuration.
 - **One set of calculations.** Pages, automations and exports call the same exact-decimal functions in `src/lib/`, so a
   figure on screen is the figure in the closing.
-- **Nothing partial is shown as a total.** Overview and Costs refuse to show figures when a read was cut short;
-  `month_end_lock` reads the whole book, page by page.
+- **Paginated server reports.** Overview, Costs, Month-end, financing detail and Hedging views call server-side `mode: 'call'` report automations (`reports` policy) that paginate through the book instead of shipping large tables to the browser. `month_end_lock` and `month_end_line.sheet` share the same paginated closing-book loader in `src/lib/closing.ts`.
 - **Refusals appear where the work is.** Allocating, cancelling, closing a bill, earmarking and locking answer the form that
   started them. Recording an advice and settling run as jobs, and the line shows the run.
 
@@ -69,8 +68,9 @@ Some records are easy to confuse:
 - A **bank advice** (`bank_document`) is evidence. A line changes only when Treasury approves what the advice says.
 - A **month-end** is a frozen copy, not a second ledger.
 
-Two saves also update a neighbour: a letter of offer's next review date becomes its facility's review date, and an LC
-request ticks **Pay by LC** on its purchase order.
+Two saves converge a neighbour record regardless of write order: `letter_of_offer` recomputes its facility's `review_date`
+as the latest `next_review_date` across all letters on create, update and delete; `facility_form` sets or clears
+**Pay by LC** (`lc_requested`) on its purchase order when LC requests are created, switched to T/T, or unlinked.
 
 ## 3. A financing line
 
@@ -92,14 +92,15 @@ stateDiagram-v2
 ```
 
 - **Earmark.** A planned payment. Finance and Treasury create one by hand or from a purchase order with **Earmark it**
-  (`drawdown_earmark_po`), which refuses an order that is cancelled, needs no financing, is already covered, has no supplier
-  or amount, or has no exchange rate.
+  (`drawdown_earmark_po`), which supports full or partial PO coverage, sets `product: 'lc'` when `lc_requested` is true,
+  and refuses an order that is cancelled, needs no financing, is already fully covered, has no supplier or amount, or has
+  no exchange rate on or before today.
 - **Allocate.** Treasury puts the earmark on an active facility, with the negotiated rate if there is one. Going past the
   headroom is allowed and shown as a warning.
 - **Record the advice.** The line becomes active with the bank's number, dates, rate and charges. When the bank's rate
-  differs from the agreed one, the bank's is used and the difference is noted.
-- **Settle.** The line is repaid and archived. The workspace works out the interest again with the bank's own rounding and
-  notes a difference of a cent or more.
+  differs from the agreed one, the bank's is used and a structured bilingual discrepancy note is appended.
+- **Settle.** Settles an `active` or `unclear` line (never `applied`) and archives it. The workspace recalculates interest
+  with the bank's rounding and appends a structured bilingual note on any difference of a cent or more.
 - **Close a bill.** An LC, import bill, DA or term bill ends in cash or in a new financing line. Converting settles the bill
   and creates the new line in one write, with the same purchase orders and invoices, so the amount is never counted twice.
 
@@ -114,7 +115,7 @@ flowchart TD
   read -->|cannot read| failed[failed: Read again]
   read --> match{One open line with<br/>the same reference?}
   match -->|no, or a needed figure missing| person[checked: a person links the line<br/>or fills the figure in]
-  match -->|yes| apply[bank_document_apply]
+  match -->|yes| apply[drawdown_record_advice /<br/>drawdown_settle]
   person --> apply
   apply --> approve{Treasury review}
   approve -->|approve| applied[Line, charges and advice<br/>saved together; advice locked]
@@ -125,8 +126,10 @@ flowchart TD
 - A match needs a reference of at least six letters and digits: the bank reference, LC number or bill number, including the
   bank's bill number on an invoice. The bank and currency must agree when known.
 - Beside the PDF, live checks compare the days, the interest and the total debited with the line's own terms.
-- Every line change by these automations is held for approval by the `treasury` policy, including one a Treasury user starts
-  by hand from a line.
+- Both `bank_document_read` and `bank_document.update.effect` schedule `drawdown_record_advice` or `drawdown_settle`
+  directly (keyed by document id and revision) once matched and complete. Every line change by those automations is held
+  for approval by the `treasury` policy, and direct `drawdown.update` calls from Treasury cannot move a line to `active`
+  or `settled` or write settlement fields.
 
 ## 5. Purchasing
 
@@ -147,13 +150,15 @@ rate, accrued interest and charges, and 13 headline figures; later edits never c
 month to live figures until it is locked again. Months imported from a spreadsheet are permanently read-only.
 
 Only those two automations may write the figures or the lock, so an administrator cannot type them either. The
-`month_end_line.sheet` export gives the same columns for a locked or a live month.
+`month_end_line.sheet` export gives the same columns for a locked or a live month, and refuses imported spreadsheet
+summaries (`errors.month_imported`).
 
 ## 7. Hedging
 
 - **Rates.** The `fx_rate.mas_rates` sync reads the Monetary Authority of Singapore's end-of-day rates every eight hours, or
-  on **Sync now**. It asks for each weekday of the last 16 days it does not yet hold as final, and converts through SGD to USD
-  per unit. Rates can also be typed in.
+  on **Sync now**. Its `mas_rates` integration provides a `test` probe; sync reads bound concurrency to 4, cache past empty
+  holidays alongside final days in the cursor, and convert through SGD to USD per unit. Rates can also be typed in (positive
+  rates only).
 - **Documents.** `fx_document_read` files a term sheet, confirmation, notice or letter with its deal. An unmatched term sheet
   or confirmation becomes a `draft` deal; a termination sets the deal's end date; a fixing notice fills in that day's rate.
 - **Proposals.** `fx_proposal_read` turns each alternative a banker offers into a `proposal` deal to compare. A person marks
@@ -169,26 +174,28 @@ Only those two automations may write the figures or the lock, so an administrato
 
 ## 9. Who may do what
 
-| Team           | Sees                                   | Changes                                                                                                                        |
-| -------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| **Treasury**   | Everything                             | Banks, facilities, lines, advices, rates, hedges, month-end locks; purchase orders and invoices                                |
-| **Finance**    | Everything                             | Earmarks only (while still an earmark), business partners except which banks accept them, purchase orders, invoices, documents |
-| **Purchasing** | Purchasing only; only their own orders | Their own orders until the first invoice, their own order documents, financing requests                                        |
-| **View**       | Everything                             | Nothing; may download a PDF pack                                                                                               |
+| Team           | Sees                                                       | Changes                                                                                                                                              |
+| -------------- | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Treasury**   | Everything                                                 | Banks, facilities, lines (except direct moves to `active`/`settled` or settlement fields), advices, rates, hedges, month-end locks; POs and invoices |
+| **Finance**    | Everything                                                 | Earmarks only (while still an earmark), business partners except which banks accept them, purchase orders, invoices, documents                       |
+| **Purchasing** | Purchasing only; only their own orders, requests and files | Their own orders until the first invoice, their own order documents, their own financing requests                                                    |
+| **View**       | Everything                                                 | Nothing; may download a PDF pack and run read-only report RPCs                                                                                       |
 
 Each automation that crosses these lines runs under a narrow policy of its own:
 
-| Policy              | Used by                                                                                  | Limit                                                                        |
-| ------------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `bank_advices`      | `bank_document_read`, `bank_document_apply`, `drawdown_record_advice`, `drawdown_settle` | Every change to a line waits for Treasury's approval                         |
-| `month_end_closing` | `month_end_lock`, `month_end_unlock`                                                     | Writes only month-ends                                                       |
-| `po_earmarks`       | `drawdown_earmark_po`                                                                    | Creates an earmark and its link to the order                                 |
-| `purchase_orders`   | `purchase_order_read`                                                                    | Fills orders; a purchaser who starts it reaches only their own               |
-| `facility_forms`    | `facility_form_read`, `facility_form_pack`                                               | Fills requests and names attachments                                         |
-| `fx_reader`         | `fx_document_read`, `fx_proposal_read`                                                   | Creates deals; on an existing one sets only the end date and a fixing's rate |
-| `fx_rates`          | `fx_rate.mas_rates`                                                                      | Writes exchange rates                                                        |
+| Policy              | Used by                                                                                             | Limit                                                                                                  |
+| ------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `bank_advices`      | `bank_document_read`, `drawdown_record_advice`, `drawdown_settle`                                   | Every change to a line waits for Treasury's approval                                                   |
+| `bill_closing`      | `drawdown_close_bill`                                                                               | Settles convertible bills and creates linked replacement lines                                         |
+| `month_end_closing` | `month_end_lock`, `month_end_unlock`                                                                | Writes only month-ends                                                                                 |
+| `po_earmarks`       | `drawdown_earmark_po`                                                                               | Creates an earmark and its link to the order                                                           |
+| `purchase_orders`   | `purchase_order_read`                                                                               | Fills orders; a purchaser who starts it reaches only their own                                         |
+| `facility_forms`    | `facility_form_read`, `facility_form_pack`                                                          | Fills requests and names attachments; `facility_form_read` enforces ownership for purchasers           |
+| `fx_reader`         | `fx_document_read`, `fx_proposal_read`                                                              | Creates deals, deletes `proposal` deals only; on an existing deal sets only `ended_on` and fixing rate |
+| `fx_rates`          | `fx_rate.mas_rates`                                                                                 | Writes exchange rates                                                                                  |
+| `reports`           | `treasury_overview`, `treasury_costs`, `month_end_preview`, `drawdown_analysis`, `hedging_snapshot` | Read-only access across reporting models                                                               |
 
-`drawdown_allocate`, `drawdown_close_bill` and `daily_alerts` run under `treasury`; `drawdown_cancel` runs under `finance`.
+`drawdown_allocate` and `daily_alerts` run under `treasury`; `drawdown_cancel` runs under `finance`.
 
 ## 10. Where the code is
 
@@ -232,36 +239,41 @@ A child's folder sits inside its owner's. Folders marked † have their own `+re
 | Group        | Automations                                                                                                                       |
 | ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
 | Lines        | `drawdown_earmark_po`, `drawdown_allocate`, `drawdown_cancel`, `drawdown_record_advice`, `drawdown_settle`, `drawdown_close_bill` |
-| Bank advices | `bank_document_read`, `bank_document_apply`                                                                                       |
+| Bank advices | `bank_document_read`                                                                                                              |
 | Purchasing   | `purchase_order_read`, `facility_form_read`, `facility_form_pack`                                                                 |
 | Hedging      | `fx_document_read`, `fx_proposal_read`                                                                                            |
 | Month-end    | `month_end_lock`, `month_end_unlock`                                                                                              |
-| Daily        | `daily_alerts` (08:00)                                                                                                            |
+| Reports      | `treasury_overview`, `treasury_costs`, `month_end_preview`, `drawdown_analysis`, `hedging_snapshot`                               |
+| Daily        | `daily_alerts` (08:00, `rest: '24h'`)                                                                                             |
 
-A reader starts when its document is uploaded or replaced, and again from **Read again**.
+A reader starts when its document is uploaded or replaced, and again from **Read again**. All five AI document readers
+run in single-shot inference (`mode: 'single'`) with `concurrency: { max: 4 }`.
 
 ### Shared code (`src/lib/`)
 
-| File                    | Holds                                                                                                        |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `calculations.ts`       | Exact decimals, dates, tenor, accrual and interest                                                           |
-| `products.ts`           | The 37 products: whether each uses the limit, its report line, whether it is compared, what it converts into |
-| `charges.ts`            | Charge types, the figures an advice gives and those a line needs                                             |
-| `treasury.ts`           | Room, maturities, cost of funds, estimates, bank comparison, month-end report, line warnings, advice checks  |
-| `purchasing.ts`         | Payment days, invoice checks, order status                                                                   |
-| `fx.ts`                 | Structures, outcomes, fixings, value, scenarios, odds, the watch list                                        |
-| `attention.ts`          | The Attention rules, for the page and the morning notice                                                     |
-| `documents.ts`          | Turning an uploaded document into text and page images for a reader                                          |
-| `reading.ts`            | **Read again**                                                                                               |
-| `SourceDocument.svelte` | A document beside the values read from it                                                                    |
-| `UploadStart.svelte`    | Starting a record from its PDF or by hand                                                                    |
+| File                     | Holds                                                                                                        |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `calculations.ts`        | Exact decimals, dates, tenor, accrual, interest and strict `usdOn` FX rate lookup                            |
+| `products.ts`            | The 37 products: whether each uses the limit, its report line, whether it is compared, what it converts into |
+| `charges.ts`             | Charge types, discriminated `ADVICE` extraction schema and completeness helpers                              |
+| `closing.ts`             | Paginated closing-book loader shared by `month_end_lock`, `month_end_preview` and `month_end_line.sheet`     |
+| `notes.ts`               | Structured bilingual note codec (`encodeNote`, `appendNote`, `decodeNotes`)                                  |
+| `report-cache.svelte.ts` | Stale-while-revalidate reactive report cache over server RPC calls                                           |
+| `treasury.ts`            | Dated room, maturities, cost of funds, estimates, bank comparison, month-end report, warnings, advice checks |
+| `purchasing.ts`          | Payment days, invoice checks, order status                                                                   |
+| `fx.ts`                  | Structures, discriminated `FX_READ`, outcomes, fixings, value, scenarios, odds, the watch list               |
+| `attention.ts`           | The Attention rules, for the page and the morning notice                                                     |
+| `documents.ts`           | Turning an uploaded document into text and capped page images (max 16) for a reader                          |
+| `reading.ts`             | **Read again**                                                                                               |
+| `SourceDocument.svelte`  | A document beside its form and citation popover                                                              |
+| `UploadStart.svelte`     | Starting a record from its PDF or by hand                                                                    |
 
 ### Access, seeds, tests and migrations
 
-| Path                         | Holds                                                                                                                                                                                                                   |
-| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/access_control/policy/` | Four team policies (`treasury`, `finance`, `purchasing`, `viewer`) and seven for automations                                                                                                                            |
-| `seed/public/sys_team.json`  | The four starting teams                                                                                                                                                                                                 |
-| `seed/+seeder.ts`            | Names the demo's external data; none of it is in this repository                                                                                                                                                        |
-| `tests/`                     | Figures (`calculations`, `derived`, `fx`), readers (`documents`, `fx-readers`, `pdf-pack`, `po-import`, `fx-rates`), approval (`advice-approval`), and access and workflow (`operations`, `treasury`, `narrowed-reads`) |
-| `migrations/`                | SQL history with its generated `snapshot.json`, `migrations.lock.json`, `physical.json`                                                                                                                                 |
+| Path                         | Holds                                                                                                                                                                                                                                                           |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/access_control/policy/` | Four team policies (`treasury`, `finance`, `purchasing`, `viewer`) and nine for automations                                                                                                                                                                     |
+| `seed/public/sys_team.json`  | The four starting teams                                                                                                                                                                                                                                         |
+| `seed/+seeder.ts`            | Names the demo's external data; none of it is in this repository                                                                                                                                                                                                |
+| `tests/`                     | Figures and seeded property tests (`calculations`, `derived`, `fx`, `properties`), readers (`documents`, `fx-readers`, `pdf-pack`, `po-import`, `fx-rates`), approval (`advice-approval`), and access and workflow (`operations`, `treasury`, `narrowed-reads`) |
+| `migrations/`                | SQL history with its generated `snapshot.json`, `migrations.lock.json`, `physical.json`                                                                                                                                                                         |

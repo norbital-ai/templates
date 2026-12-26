@@ -93,11 +93,9 @@
 	icon="lucide:building-2"
 	title={ctx.t('app.operations.page_projects')}
 	description={ctx.t('app.operations.projects_description')}
-	banner="app-media/construction_project_workspace-banner.webp"
 	variant="full"
 >
 	<Tabs
-		level={2}
 		tabs={[
 			{ name: 'projects', title: ctx.t('app.operations.page_projects'), body: projects },
 			{

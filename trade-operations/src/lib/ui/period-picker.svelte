@@ -32,7 +32,7 @@
 </script>
 
 {#snippet field()}
-	<InputGroup label={ctx.t('component.period')} for={`${id}-step`} class="sm:min-w-104">
+	<InputGroup label={ctx.t('component.period')} for={`${id}-step`} class="w-104 max-w-full">
 		<Combobox
 			id={`${id}-step`}
 			value={period.step}

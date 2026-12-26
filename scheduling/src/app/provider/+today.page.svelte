@@ -7,9 +7,11 @@
 		Button,
 		EmptyState,
 		FieldControl,
+		Icon,
 		Sheet,
-		Spinner,
 		StateBadge,
+		SteadyLabel,
+		TableSkeleton,
 		Textarea,
 		TimeInput,
 		Timeline,
@@ -26,8 +28,9 @@
 		Surface
 	} from '@norbital-ai/ui/layout';
 	import { DateTime, Duration } from 'effect';
+	import { everyRow } from '../../lib/every-row.svelte.js';
 	import { epochMs, formatInstant, toInstant } from '../../lib/format.js';
-	import { driveMinutes, type Point } from '../../lib/matching.js';
+	import { DEFAULTS, driveMinutes, type Point } from '../../lib/matching.js';
 	import { providerLocation } from '../../lib/provider-location.svelte.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
@@ -40,16 +43,6 @@
 	const today = $derived(dayClock.today);
 	const canUpdateAppointment = $derived(ctx.catalog?.appointments?.update !== undefined);
 
-	const me = $derived(
-		actor?.kind === 'member'
-			? ctx.query.providers({
-					name: 'provider',
-					where: { user: { eq: actor.id } },
-					limit: 1
-				})
-			: null
-	);
-	const provider = $derived(me?.current?.rows[0]);
 	const statusWord = (value: 'in_progress' | 'completed') =>
 		ctx.t(`models.appointments.fields.status.${value}`);
 
@@ -67,37 +60,63 @@
 		)
 	});
 
-	const dayRead = (
-		providerId: Id<'providers'>,
-		status: readonly ('scheduled' | 'in_progress' | 'completed')[]
-	) =>
-		ctx.query.appointments({
-			name: 'provider',
-			where: { provider: { eq: providerId }, status: { in: status }, slot: { overlaps: span } },
-			limit: 50,
-			omit: ['provider', 'unavailable_provider']
-		});
-
-	const open = $derived(
-		provider === undefined ? null : dayRead(provider.id, ['scheduled', 'in_progress'])
+	const me = $derived(
+		actor?.kind === 'member'
+			? ctx.query.providers({
+					name: 'provider',
+					where: { user: { eq: actor.id } },
+					limit: 1
+				})
+			: null
 	);
-	const completed = $derived(provider === undefined ? null : dayRead(provider.id, ['completed']));
+	const settings = $derived(
+		actor?.kind === 'member' ? ctx.query.scheduling_settings({ name: 'provider', limit: 1 }) : null
+	);
+	const visits = everyRow(() => {
+		if (actor?.kind !== 'member') return null;
+		const user = actor.id;
+		return (after) =>
+			ctx.query.appointments({
+				name: 'provider',
+				where: {
+					provider: { is: { user: { eq: user } } },
+					status: { ne: 'cancelled' },
+					slot: { overlaps: span }
+				},
+				limit: 50,
+				after,
+				omit: ['provider', 'unavailable_provider']
+			});
+	});
 	const off = $derived(
-		provider === undefined
-			? null
-			: ctx.query.provider_time_off({
-					name: 'row',
+		actor?.kind === 'member'
+			? ctx.query.provider_time_off({
+					name: 'default',
 					where: {
-						provider: { eq: provider.id },
+						provider: { is: { user: { eq: actor.id } } },
 						period: { overlaps: { from: selectedDay, to: selectedDay } }
 					},
 					limit: 1
 				})
+			: null
 	);
-	const away = $derived(off?.current?.rows.length === 1);
-	const appointments = $derived(
-		[...(open?.current?.rows ?? [])].sort((a, b) => epochMs(a.slot.start) - epochMs(b.slot.start))
+	const failure = $derived(me?.error ?? settings?.error ?? visits.error ?? off?.error);
+	const loaded = $derived(
+		me?.current !== undefined &&
+			settings?.current !== undefined &&
+			visits.rows !== undefined &&
+			off?.current !== undefined
 	);
+
+	const provider = $derived(me?.current?.rows[0]);
+	const etaLimit = $derived(
+		settings?.current?.rows[0]?.eta_limit_minutes ?? DEFAULTS.eta_limit_minutes
+	);
+	const away = $derived((off?.current?.rows.length ?? 0) > 0);
+	const route = $derived(
+		[...(visits.rows ?? [])].sort((a, b) => epochMs(a.slot.start) - epochMs(b.slot.start))
+	);
+	const appointments = $derived(route.filter((a) => a.status !== 'completed'));
 	const current = $derived(appointments.find((a) => a.status === 'in_progress'));
 	const upcoming = $derived(appointments.filter((a) => a.status === 'scheduled'));
 	const asked = $derived(upcoming.find((a) => a.shift_check === 'asked') ?? upcoming[0]);
@@ -109,27 +128,25 @@
 				DateTime.makeUnsafe(minuteClock.now)
 			)
 	);
-	const route = $derived(
-		[...(completed?.current?.rows ?? []), ...appointments].sort(
-			(a, b) => epochMs(a.slot.start) - epochMs(b.slot.start)
-		)
-	);
-	const stops = $derived(route.filter((a) => a.status !== 'completed'));
+
+	const MAX_MAPS_STOPS = 10;
+	const routeStops = $derived(appointments.slice(0, MAX_MAPS_STOPS));
+	const routeTruncated = $derived(appointments.length > MAX_MAPS_STOPS);
 	const routeUrl = $derived.by(() => {
-		const last = stops.at(-1);
-		if (last === undefined || stops.length > 4) return null;
-		const place = (a: (typeof stops)[number]) =>
+		const last = routeStops.at(-1);
+		if (last === undefined) return null;
+		const place = (a: (typeof routeStops)[number]) =>
 			a.location === null ? a.address : `${a.location.lat},${a.location.lng}`;
 		const params = new URLSearchParams({
 			api: '1',
 			travelmode: 'driving',
 			destination: place(last)
 		});
-		if (stops.length > 1) params.set('waypoints', stops.slice(0, -1).map(place).join('|'));
+		if (routeStops.length > 1)
+			params.set('waypoints', routeStops.slice(0, -1).map(place).join('|'));
 		return `https://www.google.com/maps/dir/?${params}`;
 	});
 	const here = $derived(providerLocation.here);
-	const locationReady = $derived(providerLocation.state === 'paused' || here !== null);
 
 	const save = use_act(ctx);
 	let completing = $state<{
@@ -138,9 +155,9 @@
 	} | null>(null);
 
 	const confirmShift = (id: Id<'appointments'>) =>
-		save.run(ctx.run('appointments_confirm_shift', { targets: [id] }));
+		save.run(ctx.run('appointments_answer_shift', { targets: [id], answer: 'confirmed' }));
 	const declineShift = (id: Id<'appointments'>) =>
-		save.run(ctx.run('appointments_decline_shift', { targets: [id] }));
+		save.run(ctx.run('appointments_answer_shift', { targets: [id], answer: 'declined' }));
 	const start = (a: { readonly id: Id<'appointments'>; readonly revision: number }) =>
 		save.run(
 			ctx.update.appointments([
@@ -250,7 +267,7 @@
 {#snippet sharingLine()}
 	<Inline gap="sm" align="center">
 		<span class="size-2 shrink-0 rounded-full bg-tone-success-text"></span>
-		<p class="text-sm text-muted-foreground">{t('app.provider.sharing_on')}</p>
+		<p class="text-meta text-muted-foreground">{t('app.provider.sharing_on')}</p>
 	</Inline>
 {/snippet}
 
@@ -259,13 +276,13 @@
 	<Surface tone="card" padding="md" radius="control">
 		<Stack gap="sm">
 			<Cluster gap="xs" justify="between" align="center">
-				<p class="text-base font-medium tabular-nums">
+				<p class="text-subhead tabular-nums">
 					{clockTime(a.slot.start)} – {a.slot.end === null ? '—' : clockTime(a.slot.end)}
 				</p>
 				{#if a.status === 'in_progress'}
 					<StateBadge {ctx} state="in_progress" label={statusWord('in_progress')} />
 				{:else if next && isToday && minutes !== null}
-					<Badge variant={minutes > 30 ? 'warning' : 'success'}>
+					<Badge variant={minutes > etaLimit ? 'warning' : 'success'}>
 						{t('app.provider.minutes_away', { minutes })}
 					</Badge>
 				{/if}
@@ -277,22 +294,24 @@
 				<p class="text-meta">{t('app.provider.day_confirmed')}</p>
 			{/if}
 			<Stack gap="xs">
-				<p class="text-sm font-medium">
+				<p class="text-label">
 					{a.booking?.customer?.name ?? ''} · {a.booking?.service?.name ?? ''}
 				</p>
-				<p class="text-sm text-muted-foreground">{a.address}</p>
+				<p class="text-body text-muted-foreground">{a.address}</p>
 				{#if a.booking?.notes}
-					<p class="text-sm">{a.booking.notes}</p>
+					<p class="text-body">{a.booking.notes}</p>
 				{/if}
 			</Stack>
-			<Cluster gap="md">
-				<a class="text-sm underline" href={directions(a)} target="_blank" rel="noopener">
+			<Cluster gap="sm">
+				<Button variant="outline" href={directions(a)} target="_blank" rel="noopener">
+					<Icon name="lucide:navigation" />
 					{t('app.provider.directions')}
-				</a>
+				</Button>
 				{#if a.booking?.customer?.phone}
-					<a class="text-sm underline" href={`tel:${a.booking.customer.phone}`}>
+					<Button variant="outline" href={`tel:${a.booking.customer.phone}`}>
+						<Icon name="lucide:phone" />
 						{t('app.provider.call_customer')}
-					</a>
+					</Button>
 				{/if}
 			</Cluster>
 			{#if canUpdateAppointment}
@@ -300,19 +319,17 @@
 					<Button
 						variant="brand"
 						size="lg"
-						disabled={save.pending || !locationReady}
+						disabled={save.pending}
 						onclick={() => (completing = { appointment: a, notes: '' })}
 					>
 						{t('app.provider.complete')}
 					</Button>
 				{:else if next && current === undefined && isToday}
-					<Button
-						variant="brand"
-						size="lg"
-						disabled={save.pending || !locationReady}
-						onclick={() => start(a)}
-					>
-						{t('app.provider.start')}
+					<Button variant="brand" size="lg" disabled={save.pending} onclick={() => start(a)}>
+						<SteadyLabel
+							text={save.pending ? t('component.loading') : t('app.provider.start')}
+							other={t('app.provider.start')}
+						/>
 					</Button>
 				{/if}
 			{/if}
@@ -327,7 +344,7 @@
 		{/if}
 		{#if entry.stopState === 'done'}
 			<Cluster justify="between" gap="sm" align="center">
-				<p class="text-sm text-muted-foreground">{entry.appointment.address}</p>
+				<p class="text-body text-muted-foreground">{entry.appointment.address}</p>
 				<StateBadge {ctx} state="completed" label={statusWord('completed')} />
 			</Cluster>
 		{:else}
@@ -364,44 +381,37 @@
 	<Scroll name="today" size="fill" inset>
 		<Center measure="reading">
 			<Stack gap="lg">
-				{#if me?.error}
+				{#if failure}
 					<Alert.Root variant="destructive">
-						<Alert.Title>{me.error.message}</Alert.Title>
+						<Alert.Title>{failure.message}</Alert.Title>
 					</Alert.Root>
-				{:else if actor?.kind === 'member' && me?.current === undefined}
-					<Surface tone="subtle" padding="md" radius="control" role="status" aria-busy="true">
-						<Inline gap="sm" align="center">
-							<Spinner />
-							<span class="text-sm text-muted-foreground">{t('component.loading')}</span>
-						</Inline>
-					</Surface>
+				{:else if actor?.kind === 'member' && !loaded}
+					<TableSkeleton />
 				{:else if actor?.kind === 'member' && provider === undefined}
 					<EmptyState title={t('app.provider.not_a_provider')} />
 				{/if}
 
-				{#if provider !== undefined}
+				{#if provider !== undefined && loaded}
 					{#if here !== null}
 						{@render sharingLine()}
 					{:else if providerLocation.state === 'denied' || providerLocation.state === 'unavailable'}
-						<p role="alert" class="text-sm text-destructive">{t('app.provider.location_error')}</p>
+						<p role="alert" class="text-meta text-destructive">
+							{t('app.provider.location_error')}
+						</p>
 					{:else}
-						<p role="status" class="text-sm text-muted-foreground">
+						<p role="status" class="text-meta text-muted-foreground">
 							{providerLocation.state === 'paused'
 								? t('app.provider.sharing_paused')
 								: t('app.provider.locating')}
 						</p>
 					{/if}
-					{#if off?.error}
-						<Alert.Root variant="destructive">
-							<Alert.Title>{off.error.message}</Alert.Title>
-						</Alert.Root>
-					{:else if away}
+					{#if away}
 						<Surface tone="subtle" padding="md" radius="control" role="status">
-							<p class="text-sm font-medium">{t('app.provider.away_today')}</p>
+							<p class="text-label">{t('app.provider.away_today')}</p>
 						</Surface>
 					{:else if asked?.shift_check === 'declined'}
 						<Surface tone="subtle" padding="md" radius="control" role="status">
-							<p class="text-sm font-medium">{t('app.provider.declined')}</p>
+							<p class="text-label">{t('app.provider.declined')}</p>
 						</Surface>
 					{:else if asked && askedActive && canUpdateAppointment}
 						<Surface
@@ -419,7 +429,7 @@
 									)}
 								</p>
 								{#if asked.shift_check !== 'confirmed'}
-									<p class="text-sm text-muted-foreground">
+									<p class="text-body text-muted-foreground">
 										{t('app.provider.confirm_body', { time: clockTime(asked.slot.start) })}
 									</p>
 								{/if}
@@ -442,38 +452,25 @@
 					{/if}
 
 					<Stack gap="md" {@attach ctx.ui.landmarks?.anchor('route')}>
-						<Cluster justify="between" align="center">
+						<Cluster justify="between" align="center" gap="sm">
 							<h2 class="text-heading">{t('app.provider.route_title')}</h2>
 							{#if routeUrl}
-								<a class="text-sm underline" href={routeUrl} target="_blank" rel="noopener">
+								<Button variant="outline" href={routeUrl} target="_blank" rel="noopener">
+									<Icon name="lucide:map" />
 									{t('app.provider.route_start')}
-								</a>
+								</Button>
 							{/if}
 						</Cluster>
-						<p class="text-sm text-muted-foreground">{t('app.provider.route_description')}</p>
-
-						{#if open?.error || completed?.error}
-							<Alert.Root variant="destructive">
-								<Alert.Title>{(open?.error ?? completed?.error)?.message}</Alert.Title>
-							</Alert.Root>
-						{:else if open?.current === undefined}
-							<Surface tone="subtle" padding="md" radius="control" role="status" aria-busy="true">
-								<Inline gap="sm" align="center">
-									<Spinner />
-									<span class="text-sm text-muted-foreground">{t('component.loading')}</span>
-								</Inline>
-							</Surface>
-						{:else}
-							<Timeline
-								entries={routeEntries}
-								label={t('app.provider.route_title')}
-								item={routeItem}
-							>
-								{#snippet empty()}
-									<EmptyState variant="inset" title={t('app.provider.route_empty')} />
-								{/snippet}
-							</Timeline>
+						<p class="text-body text-muted-foreground">{t('app.provider.route_description')}</p>
+						{#if routeTruncated}
+							<p class="text-caption">{t('app.provider.route_truncated')}</p>
 						{/if}
+
+						<Timeline entries={routeEntries} label={t('app.provider.route_title')} item={routeItem}>
+							{#snippet empty()}
+								<EmptyState variant="inset" title={t('app.provider.route_empty')} />
+							{/snippet}
+						</Timeline>
 					</Stack>
 				{/if}
 			</Stack>
@@ -490,7 +487,7 @@
 >
 	{#if completing}
 		<Stack gap="md">
-			<p class="text-sm text-muted-foreground">
+			<p class="text-body text-muted-foreground">
 				{completing.appointment.booking?.customer?.name ?? ''} · {completing.appointment.address}
 			</p>
 			<FieldControl id={`${uid}-notes`} label={t('app.provider.notes')} wide>
@@ -504,13 +501,11 @@
 					placeholder={t('app.provider.notes_hint')}
 				/>
 			</FieldControl>
-			<Button
-				variant="brand"
-				size="lg"
-				disabled={save.pending || !locationReady}
-				onclick={complete}
-			>
-				{t('app.provider.mark_complete')}
+			<Button variant="brand" size="lg" disabled={save.pending} onclick={complete}>
+				<SteadyLabel
+					text={save.pending ? t('component.loading') : t('app.provider.mark_complete')}
+					other={t('app.provider.mark_complete')}
+				/>
 			</Button>
 		</Stack>
 	{/if}

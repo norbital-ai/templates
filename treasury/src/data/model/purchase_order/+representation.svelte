@@ -1,12 +1,8 @@
 <script lang="ts">
-	/**
-	 * A purchase order: started from its PO PDF (filed first, it fills the rest), then its fields, items and invoices
-	 * beside its documents, where it stands against its invoices, every difference an invoice shows against it, and the
-	 * lines that pay it. Treasury links a line here.
-	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
+		Badge,
 		Button,
 		ChildGrid,
 		Form,
@@ -20,10 +16,16 @@
 	import { Stack } from '@norbital-ai/ui/layout';
 	import SourceDocument from '../../../lib/SourceDocument.svelte';
 	import UploadStart from '../../../lib/UploadStart.svelte';
+	import type { Product } from '../../../lib/products.js';
 	import { invoiceFindings, poStatus } from '../../../lib/purchasing.js';
 	let { view, ctx }: { view: RecordView<'purchase_order'>; ctx: PageContext } = $props();
 	const t = ctx.t;
-	const sections: readonly RecordSection[] = [
+	const admin = $derived(ctx.actor?.kind === 'member' && ctx.actor.admin);
+	const mayLink = $derived(admin || ctx.policies.includes('treasury'));
+	const mayEarmark = $derived(mayLink || ctx.policies.includes('finance'));
+	const mayOpenDrawdown = $derived(mayEarmark || ctx.policies.includes('viewer'));
+
+	const editSections: readonly RecordSection[] = [
 		{
 			name: 'order',
 			icon: 'lucide:clipboard-list',
@@ -31,10 +33,19 @@
 			fields: ['po_number', 'po_date', 'supplier', 'salesperson', 'currency', 'notes']
 		},
 		{
+			name: 'delivery',
+			icon: 'lucide:truck',
+			title: t('app.sections.delivery'),
+			fields: ['ship_to_country', 'payment_date', 'lc_requested', 'no_financing', 'is_cancelled']
+		}
+	];
+	const createSections: readonly RecordSection[] = [
+		...editSections,
+		{
 			name: 'items',
 			icon: 'lucide:package',
 			title: t('app.sections.items'),
-			fields: ['ship_to_country', 'payment_date', 'lc_requested', 'no_financing', 'is_cancelled']
+			fields: ['lines']
 		}
 	];
 
@@ -61,7 +72,6 @@
 				})
 	);
 	const documents = $derived(filed?.current?.rows ?? []);
-	/** The PO itself: the newest one filed is what the order was read from. */
 	const source = $derived(documents.find((one) => one.kind === 'purchase_order'));
 	const status = $derived(po === undefined ? null : poStatus(po));
 	const findings = $derived(
@@ -81,7 +91,6 @@
 					).map((f) => ({ ...f, invoice: inv.invoice_number }))
 				)
 	);
-	// an open order no live line covers waits for Treasury's earmark
 	const uncovered = $derived(
 		po !== undefined &&
 			!po.is_cancelled &&
@@ -94,6 +103,7 @@
 	};
 	const financings = $derived(
 		(po?.financings ?? []).map((f) => ({
+			drawdown_id: f.drawdown?.id ?? null,
 			bank_reference: f.drawdown?.bank_reference ?? '—',
 			product: f.drawdown?.product ?? null,
 			status: f.drawdown?.status ?? null,
@@ -101,29 +111,56 @@
 			due_date: f.drawdown?.due_date ?? null
 		}))
 	);
+	type DrawdownStatus = 'earmarked' | 'applied' | 'active' | 'settled' | 'cancelled' | 'unclear';
 </script>
 
-{#snippet next()}
-	{#if uncovered}<Button variant="outline" disabled={act.pending} onclick={earmark}>
-			{t('app.orders.earmark')}
-		</Button>{/if}
+{#snippet productCell({ value }: { value: Product | null | undefined })}
+	{#if value == null}
+		—
+	{:else}
+		<Badge variant="outline">{t(`models.drawdown.fields.product.${value}`)}</Badge>
+	{/if}
 {/snippet}
 
-{#snippet checks()}
-	<Stack gap="sm">
-		{#if status !== null}<p class="text-label">
-				{t(`app.orders.status_${status}`)}
-			</p>{/if}
-		{#if findings.length === 0}
-			<p class="text-meta">{t('app.orders.matches')}</p>
-		{/if}
-		{#each findings as f, i (i)}
-			<Alert.Root variant="warning">
-				<Alert.Description>{f.invoice}: {t(f.key, f.values)}</Alert.Description>
-			</Alert.Root>
-		{/each}
-	</Stack>
+{#snippet statusCell({ value }: { value: DrawdownStatus | null | undefined })}
+	{#if value == null}
+		—
+	{:else}
+		<Badge variant={value === 'active' ? 'success' : value === 'cancelled' ? 'default' : 'outline'}>
+			{t(`models.drawdown.fields.status.${value}`)}
+		</Badge>
+	{/if}
 {/snippet}
+
+{#snippet next()}
+	{#if mayEarmark && uncovered}
+		<Button variant="brand" disabled={act.pending} onclick={earmark}>
+			{t('app.orders.earmark')}
+		</Button>
+	{/if}
+{/snippet}
+
+{#snippet invoicesTab()}
+	{#if record !== null}
+		<Stack gap="md">
+			<Stack gap="xs">
+				{#if status !== null}
+					<p class="text-label">{t(`app.orders.status_${status}`)}</p>
+				{/if}
+				{#if findings.length === 0}
+					<p class="text-meta">{t('app.orders.matches')}</p>
+				{/if}
+				{#each findings as f, i (i)}
+					<Alert.Root variant="warning">
+						<Alert.Description>{f.invoice}: {t(f.key, f.values)}</Alert.Description>
+					</Alert.Root>
+				{/each}
+			</Stack>
+			<ChildGrid {ctx} of="purchase_order" id={record.id} relation="invoices" />
+		</Stack>
+	{/if}
+{/snippet}
+
 {#snippet paid()}
 	<Stack gap="md">
 		<Table
@@ -133,13 +170,20 @@
 			embedded
 			columns={[
 				{ field: 'bank_reference', label: t('app.orders.reference') },
-				{ field: 'product', label: t('app.costs.product') },
-				{ field: 'status', label: t('app.orders.status') },
+				{ field: 'product', label: t('app.costs.product'), cell: productCell },
+				{ field: 'status', label: t('app.orders.status'), cell: statusCell },
 				{ field: 'lc_number', label: t('app.orders.lc_number') },
 				{ field: 'due_date', label: t('app.orders.due'), kind: { kind: 'date' } }
 			]}
+			{...mayOpenDrawdown
+				? {
+						on_open: (row: (typeof financings)[number]) => {
+							if (row.drawdown_id !== null) open_record('drawdown', row.drawdown_id);
+						}
+					}
+				: {}}
 		/>
-		{#if record !== null}
+		{#if record !== null && mayLink}
 			<Form
 				{ctx}
 				of="po_financing"
@@ -177,7 +221,7 @@
 		many={false}
 		hint={t('app.orders.upload_hint')}
 		values={view.mode === 'create' ? view.values : {}}
-		{sections}
+		sections={createSections}
 		create={(start, files, opened) =>
 			start.run(
 				ctx.create.purchase_order([
@@ -194,7 +238,13 @@
 		subtitle={['supplier', 'payment_date']}
 		footer_actions={next}
 		tabs={[
-			{ name: 'checks', title: t('app.orders.checks'), icon: 'lucide:list-checks', body: checks },
+			{
+				name: 'invoices',
+				title: t('app.orders.invoices'),
+				icon: 'lucide:receipt-text',
+				...(findings.length > 0 ? { count: findings.length, tone: 'danger' as const } : {}),
+				body: invoicesTab
+			},
 			{
 				name: 'financing',
 				title: t('app.orders.financing'),
@@ -233,10 +283,9 @@
 						id={shown.record.id}
 						record={shown.record}
 						mode={shown.mode === 'view' ? 'view' : 'update'}
-						{sections}
+						sections={editSections}
 					/>
 					<ChildGrid {ctx} of="purchase_order" id={shown.record.id} relation="lines" />
-					<ChildGrid {ctx} of="purchase_order" id={shown.record.id} relation="invoices" />
 				</SourceDocument>
 			{/if}
 		{/snippet}

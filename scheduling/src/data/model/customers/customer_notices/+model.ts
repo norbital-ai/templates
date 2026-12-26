@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { DELIVERY, moves } from '../../../../lib/notice-delivery.js';
+import { DELIVERY, stripRegressingDelivery } from '../../../../lib/notice-delivery.js';
 
 /**
  * Outbound notice to a customer about their booking or appointment. Sent on WhatsApp via
@@ -91,9 +91,7 @@ export default model('customer_notices', {
 	update: {
 		fields: { exclude: ['appointment', 'subject', 'body', 'to_address'] },
 		transform: function* (changes) {
-			return changes.map(({ before, set }) =>
-				set.delivery == null || moves(before.delivery, set.delivery) ? set : {}
-			);
+			return changes.map(({ before, set }) => stripRegressingDelivery(before.delivery, set));
 		}
 	},
 	erase: { fields: ['body', 'to_address', 'reply_excerpt'] }

@@ -1,7 +1,4 @@
 <script lang="ts">
-	/**
-	 * Project Hub → Programme & Tasks tab (Timeline / Table / Board switcher + WBS cell snippets).
-	 */
 	import type { Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
@@ -19,6 +16,7 @@
 	import { Bound, Inline, Scroll } from '@norbital-ai/ui/layout';
 	import ProjectTimeline from './ProjectTimeline.svelte';
 	import { toNumber } from '../../../lib/commercial/decimal.js';
+	import { everyRow } from '../../../lib/every-row.js';
 
 	let {
 		ctx,
@@ -43,13 +41,18 @@
 	let tasksView = $state<'timeline' | 'table' | 'board'>('timeline');
 
 	const tasksQuery = $derived(
-		ctx.query.tasks({
-			name: 'programme',
-			where: { project_id: { eq: record.id } },
-			order_by: { wbs_path: 'asc' },
-			limit: 2000,
-			omit: ['project_id']
-		})
+		tasksView === 'timeline'
+			? everyRow((after) =>
+					ctx.query.tasks({
+						name: 'programme',
+						where: { project_id: { eq: record.id } },
+						order_by: { wbs_path: 'asc' },
+						limit: 500,
+						after,
+						omit: ['project_id']
+					})
+				)
+			: null
 	);
 
 	const viewOptions = $derived([
@@ -192,24 +195,24 @@
 			new: ctx.catalog?.tasks?.create ? () => onCreateTask({ project_id: record.id }) : false
 		}}
 	/>
-{:else if tasksQuery.loading && !tasksQuery.current}
+{:else if tasksQuery?.error}
+	<Bound size="content" inset>
+		<Alert.Root variant="destructive">
+			<Alert.Title>{tasksQuery.error.message}</Alert.Title>
+		</Alert.Root>
+	</Bound>
+{:else if tasksQuery?.current === undefined}
 	<Bound size="content" inset>
 		<Inline gap="sm" align="center" aria-busy="true">
 			<Spinner />
 			<span class="text-sm text-muted-foreground">{t('component.loading_programme')}</span>
 		</Inline>
 	</Bound>
-{:else if tasksQuery.error}
-	<Bound size="content" inset>
-		<Alert.Root variant="destructive">
-			<Alert.Title>{tasksQuery.error.message}</Alert.Title>
-		</Alert.Root>
-	</Bound>
 {:else}
 	<CustomView
 		{ctx}
 		model="tasks"
-		of={tasksQuery.current?.rows ?? []}
+		of={tasksQuery.current}
 		fields={['task_code', 'title', 'trade_specialty', 'zone', 'status', 'priority']}
 		key={`project:timeline:${record.id}`}
 		empty={false}

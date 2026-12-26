@@ -10,6 +10,7 @@ import { checked } from '../../../../integration/kingdee/order-source.js';
 import { bindings } from '../../../../integration/kingdee/source-bindings.js';
 import { readLotDates } from '../../../../integration/kingdee/lot-dates.js';
 
+// fuselage-check:allow sync-unchanged -- Kingdee's stock is read first; the workspace only for the products and warehouses it names
 export default sync('stock_snapshots', 'kingdee', {
 	with: 'kingdee',
 	report_observation: true,

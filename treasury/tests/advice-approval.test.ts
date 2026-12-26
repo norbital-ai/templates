@@ -5,6 +5,7 @@ import { TestWorkspace, expect, it } from '@norbital-ai/fuselage-cli/test';
 import { WAITING_ADVICES } from '../src/lib/attention.js';
 
 const extracted = (reference: string) => ({
+	doc_type: 'settlement_advice' as const,
 	bank_reference: reference,
 	currency: 'USD' as const,
 	principal: '100000',
@@ -63,7 +64,7 @@ it.layer(
 						extracted('AMBIGUOUS-001'),
 						extracted('UNKNOWN-001')
 					].map((advice) => ({
-						content: JSON.stringify({ doc_type: 'settlement_advice', ...advice }),
+						content: JSON.stringify(advice),
 						tool_calls: [],
 						finish: 'stop' as const,
 						usage: { input: 0, output: 0 }
@@ -147,7 +148,7 @@ it.layer(
 							treasury.update.bank_document([
 								{
 									target: { id: document, revision: evidence.revision },
-									set: { extracted: { principal: '1' } }
+									set: { extracted: { doc_type: 'settlement_advice', principal: '1' } }
 								}
 							])
 						)
@@ -178,7 +179,6 @@ it.layer(
 			})
 	);
 
-	/** A bill whose settlement advice prints no interest, uploaded and read: nothing fails, and it waits for a person. */
 	const incomplete = Effect.fn(function* (reference: string) {
 		const t = yield* TestWorkspace;
 		const treasury = yield* t.as(t.member(['treasury'], { teams: ['treasury'] }));

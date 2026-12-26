@@ -6,14 +6,14 @@ How to set up the workspace and run each job. [How it works](architecture.md) ex
 
 An administrator opens **Command center → People**, invites each person and picks a team: **Field Operations Controllers**, **Contractor (Controller)** or **Contractor**. Teams are edited in **Settings → Organization → Teams**.
 
-For WhatsApp reports, save each contractor's mobile number in international format. The same number, or their email, links them to imported jobs.
+For WhatsApp reports, save each contractor's mobile number in international format. The same number, or their email, links them to imported jobs. When a new contractor joins or updates their email or phone, any pending unassigned jobs matching that contact link automatically.
 
 ## 2. Add a site and a job
 
 1. Open **Dispatch → Sites** and choose **New**.
 2. Set **Location** by address, map pin, coordinates or device. Add a **Unit number** if there is one. A second site at the same address and unit is refused.
 3. Open **Dispatch → Dispatch schedule**, pick the day and add the job. **New site by location** adds a site from the same form.
-4. Choose the contractor: pick a member, or **Match by email or phone instead**.
+4. Choose the contractor: pick a member, or switch to **By email or phone** to match by contact.
 
 ![New site fields, including location and optional unit](screenshots/new-site.webp)
 
@@ -29,11 +29,11 @@ Valid rows are filed and jobs already filed are skipped. Rows for new sites with
 
 ## 4. Run the day
 
-On **Dispatch schedule**, click a job to see its site on the map, or a site to see its jobs. **Open** opens the record, and **Show all** clears the choice. **Plan route** orders up to five stops and opens them in Google Maps.
+On **Dispatch schedule**, click a job to see its site on the map, or a site to see its jobs. Choose **Open** from the active toolbar to open the focused record, or **Show all** to clear the filter. **Plan route** orders up to five stops and opens them in Google Maps.
 
 ![Planning a route of several sites](screenshots/route.webp)
 
-A contractor is notified of a new job and finds it in **Contractor Workspace → Dispatched jobs**. They open it, choose **Upload photo evidence** (JPEG, PNG or HEIC, up to 20 MB each), fill the summary, charge and reported location, and set **Status** to **Completed**.
+A contractor is notified of a new job and finds it in **Contractor Workspace → Dispatched jobs**. They open it, choose **Upload photo evidence** (JPEG, PNG or HEIC, up to 5 MB each), fill the summary, charge and reported location, and set **Status** to **Completed**.
 
 ![Dispatched jobs as a controller sees them; a contractor sees only their own](screenshots/contractor-jobs.webp)
 
@@ -45,24 +45,24 @@ A site's record shows its **Upcoming jobs** and **Activity history**.
 
 ## 5. Review photos and findings
 
-Photos are inspected and jobs reviewed without anyone starting it. Controllers are notified of each new finding. To review now, choose **Suspicion review** on **Dispatch schedule** or on one job.
+Photos are inspected and jobs are reviewed automatically whenever photos, messages or job details change. Controllers are notified once for each new finding and can triage all open findings from **Dispatch → Findings**. To run a review immediately, choose **Suspicion review** on **Dispatch schedule** or on one job.
 
-1. Open the job's **Suspicion logs**.
+1. Open the finding from **Dispatch → Findings**, or open the job's **Suspicion logs** tab.
 2. Read **Evidence facts**: what was measured in each photo, and any photo that could not be read. A missing GPS tag is normal for photos sent by WhatsApp.
 3. Compare **Similar photos in other assignments**.
-4. Under **Judgements**, write your conclusion and choose **Resolve**. It cannot be changed afterwards.
+4. Choose **Resolve** on an open finding, write your conclusion and save. Resolved findings are locked and cannot be reopened.
 
-To raise a finding yourself, ask Norbius to raise one on the job, and say why.
+To raise a finding manually, open the job's **Suspicion logs** tab and choose **Raise finding**.
 
 ## 6. Hand over a site
 
-On **Sites**, select one or more rows and choose **Site handover**, or use the same button on a site's record. Download the files from the run under the table or on the site's **Runs**. Each site gives a JSON file and two CSV files, for its jobs and its photos.
+On **Sites**, select one or more rows and choose **Site handover**, or use the same button on a site's record. Download the files from the run under the table or on the site's **Runs**. Each site produces a JSON file and two headered CSV files, for its jobs and its photos.
 
 ![Sites](screenshots/sites.webp)
 
 ## 7. Connect the WhatsApp assistant
 
-1. Open **Settings → Connections → Envoys** and choose **New envoy**.
+1. Open **Settings → Connections → Channels** to connect WhatsApp, then open **Settings → Connections → Envoys** and choose **New envoy**.
 2. Choose WhatsApp, set **Audience** to private and **Policies** to `field_ops_whatsapp`, and paste the instructions below.
 3. Pair it: scan the QR code from **Linked devices** on the phone, or enter the pairing code.
 4. Under **Channels & scope**, choose which direct messages and groups it listens to.

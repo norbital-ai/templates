@@ -1,11 +1,7 @@
-/**
- * The treasury figures, as pure functions over rows a page or automation has read: usage and headroom per bank,
- * maturities, the cost of funds, charge estimates from fee rules, the month-end report, bank cost comparison and
- * a line's warnings. All amounts are USD (the reporting currency); every function takes the day it reports on.
- */
 import type { MessageKey, PlainDate, QueryAnswer } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import {
+	RATE_ANCHOR,
 	ZERO,
 	accruedDays,
 	addDays,
@@ -19,16 +15,19 @@ import {
 	sum,
 	tenorDays,
 	text,
+	usdOn,
 	type DayBasis,
+	type FxRateRow,
 	type Rounding
 } from './calculations.js';
+export { RATE_ANCHOR, usdOn };
 import { PRODUCTS, type Bucket, type Product } from './products.js';
 
 type Status = 'earmarked' | 'applied' | 'active' | 'settled' | 'cancelled' | 'unclear';
 export type Stage = 'drawdown' | 'settlement';
 
-export type FacilityRow = {
-	readonly id: string;
+export type FacilityRow<F extends string = string> = {
+	readonly id: F;
 	readonly name: string;
 	readonly status: 'active' | 'expired';
 	readonly limit: string;
@@ -50,10 +49,9 @@ export type LineRow = {
 	readonly start_date: string | null;
 	readonly due_date: string | null;
 	readonly application_date: string | null;
+	readonly settlement_date: string | null;
 	readonly facility: string | null;
 };
-/** A line with the day it was repaid, for figures that look back. */
-export type RepaidRow = LineRow & { readonly settlement_date: string | null };
 type FeeRowBase = {
 	readonly facility: string;
 	readonly fee_type: string;
@@ -102,13 +100,8 @@ export function decodeFeeRow(row: RawFeeRow): FeeRow | null {
 		minimum_currency: row.minimum_currency
 	};
 }
-type FxRow = {
-	readonly currency: string;
-	readonly rate_date: string;
-	readonly usd_per_unit: string;
-};
+type FxRow = FxRateRow;
 
-/** Sublimits constrain the matching product/supplier inside a facility, never add credit. */
 export function subLimitUsage(
 	line: Pick<LineRow, 'id' | 'facility' | 'product'> & { readonly supplier: string | null },
 	caps: readonly {
@@ -152,12 +145,26 @@ const OPEN: readonly Status[] = ['applied', 'active'];
 const usd = (line: Pick<LineRow, 'amount_usd'>) => decimal(line.amount_usd);
 const usesLimit = (line: LineRow) =>
 	OPEN.includes(line.status) && PRODUCTS[line.product].uses_limit;
+export function openOn<L extends LineRow>(
+	lines: readonly L[],
+	dated?: { readonly as_of: string; readonly today: string }
+): L[] {
+	if (dated === undefined || dated.as_of >= dated.today)
+		return lines.filter((l) => OPEN.includes(l.status));
+	return lines.filter((l) => {
+		if (!OPEN.includes(l.status) && l.status !== 'settled') return false;
+		const opened = l.start_date ?? l.application_date;
+		if (opened === null || opened > dated.as_of) return false;
+		if (l.status !== 'settled') return true;
+		const repaid = l.settlement_date ?? l.due_date;
+		return repaid === null || repaid > dated.as_of;
+	});
+}
 const pct = (part: BigDecimal.BigDecimal, whole: BigDecimal.BigDecimal) => {
 	const r = ratio(BigDecimal.multiply(part, decimal(100)), whole);
 	return r === null ? null : BigDecimal.toNumberUnsafe(r);
 };
 
-/** A financing's derived figures, calculated from source facts and the current facility terms. */
 export function lineFigures(
 	line: {
 		readonly amount: string;
@@ -190,7 +197,6 @@ export function lineFigures(
 	};
 }
 
-/** Amount-weighted average rate (% p.a.) of the lines that carry one. */
 export function weightedRate(lines: readonly LineRow[]) {
 	const rated = lines.filter((l) => l.interest_rate_pct !== null);
 	const weight = sum(rated.map(usd));
@@ -208,8 +214,6 @@ export function simpleRate(lines: readonly LineRow[]) {
 	return r === null ? null : text(r, 4);
 }
 
-// ── usage ─────────────────────────────────────────────────────────────────────────────────────
-
 type Usage = {
 	readonly bank: string;
 	readonly limit: string;
@@ -220,8 +224,11 @@ type Usage = {
 	readonly used_pct: number | null;
 	readonly high: boolean;
 };
-/** Used is applied plus active; earmarks show apart and count against a bank only once allocated. */
-export function utilisation(facilities: readonly FacilityRow[], lines: readonly LineRow[]) {
+export function utilisation(
+	facilities: readonly FacilityRow[],
+	lines: readonly LineRow[],
+	dated?: { readonly as_of: string; readonly today: string }
+) {
 	const active = facilities.filter((f) => f.status === 'active');
 	const bankOf = new Map(active.map((f) => [f.id, f.bank?.code ?? '—']));
 	const rows = new Map<
@@ -238,14 +245,22 @@ export function utilisation(facilities: readonly FacilityRow[], lines: readonly 
 			row(f.bank?.code ?? '—').limit,
 			decimal(f.limit)
 		);
-	let unallocated = ZERO;
-	for (const l of lines) {
+	const includeEarmarks = dated === undefined || dated.as_of >= dated.today;
+	const openLines = openOn(lines, dated);
+	for (const l of openLines) {
 		const code = l.facility === null ? undefined : bankOf.get(l.facility);
-		if (l.status === 'earmarked' && l.facility === null)
-			unallocated = BigDecimal.sum(unallocated, usd(l));
-		if (code === undefined) continue;
-		if (usesLimit(l)) row(code).used = BigDecimal.sum(row(code).used, usd(l));
-		if (l.status === 'earmarked') row(code).earmarked = BigDecimal.sum(row(code).earmarked, usd(l));
+		if (code === undefined || !PRODUCTS[l.product].uses_limit) continue;
+		row(code).used = BigDecimal.sum(row(code).used, usd(l));
+	}
+	let unallocated = ZERO;
+	if (includeEarmarks) {
+		for (const l of lines) {
+			if (l.status !== 'earmarked') continue;
+			const code = l.facility === null ? undefined : bankOf.get(l.facility);
+			if (l.facility === null) unallocated = BigDecimal.sum(unallocated, usd(l));
+			else if (code !== undefined)
+				row(code).earmarked = BigDecimal.sum(row(code).earmarked, usd(l));
+		}
 	}
 	const shape = (
 		bank: string,
@@ -282,9 +297,8 @@ export function utilisation(facilities: readonly FacilityRow[], lines: readonly 
 	return { banks, total, unallocated: text(unallocated) };
 }
 
-/** Room left on each active line: limit − used − earmarks already allocated to it, leaving out `except`. */
-export function headroom(
-	facilities: readonly FacilityRow[],
+export function headroom<IdT extends string>(
+	facilities: readonly FacilityRow<IdT>[],
 	lines: readonly LineRow[],
 	except?: string
 ) {
@@ -306,18 +320,15 @@ export function headroom(
 		});
 }
 
-// ── maturities and the cost of funds ─────────────────────────────────────────────────────────
-
-/** Open lines falling due: past due (no settlement advice yet), then within 30, 60 and 90 days. */
-export function maturities(lines: readonly LineRow[], as_of: string) {
+export function maturities(lines: readonly LineRow[], as_of: string, today?: string) {
 	const buckets = {
 		past: new Array<LineRow>(),
 		d30: new Array<LineRow>(),
 		d60: new Array<LineRow>(),
 		d90: new Array<LineRow>()
 	};
-	for (const l of lines) {
-		if (!OPEN.includes(l.status) || l.due_date === null) continue;
+	for (const l of openOn(lines, today === undefined ? undefined : { as_of, today })) {
+		if (l.due_date === null) continue;
 		const days = daysBetween(as_of, l.due_date);
 		const key =
 			days < 0 ? 'past' : days <= 30 ? 'd30' : days <= 60 ? 'd60' : days <= 90 ? 'd90' : null;
@@ -330,15 +341,19 @@ export function maturities(lines: readonly LineRow[], as_of: string) {
 	}));
 }
 
-/** Open amount by due month from the as-of month on; earlier and later dues gathered at the ends. */
-export function maturityLadder(lines: readonly LineRow[], as_of: string, months = 12) {
+export function maturityLadder(
+	lines: readonly LineRow[],
+	as_of: string,
+	months = 12,
+	today?: string
+) {
 	const keys = Array.from({ length: months }, (_, i) => addMonths(as_of, i).slice(0, 7));
 	const first = addMonths(as_of, 0).slice(0, 7);
 	const last = addMonths(as_of, months - 1).slice(0, 7);
 	const totals = new Map<string, BigDecimal.BigDecimal>();
 	const counts = new Map<string, number>();
-	for (const l of lines) {
-		if (!OPEN.includes(l.status) || l.due_date === null) continue;
+	for (const l of openOn(lines, today === undefined ? undefined : { as_of, today })) {
+		if (l.due_date === null) continue;
 		const month = l.due_date.slice(0, 7);
 		const key = month < first ? 'earlier' : month > last ? 'later' : month;
 		totals.set(key, BigDecimal.sum(totals.get(key) ?? ZERO, usd(l)));
@@ -353,11 +368,7 @@ export function maturityLadder(lines: readonly LineRow[], as_of: string, months 
 		}));
 }
 
-/**
- * The lines that were open, each with the span it was open: from its start (application when unknown) until repaid
- * (due date when not recorded). A line without a due date is not owed.
- */
-const owedLines = <L extends RepaidRow>(lines: readonly L[]) =>
+const owedLines = <L extends LineRow>(lines: readonly L[]) =>
 	lines.flatMap((l) =>
 		(OPEN.includes(l.status) || l.status === 'settled') && l.due_date !== null
 			? [
@@ -370,8 +381,7 @@ const owedLines = <L extends RepaidRow>(lines: readonly L[]) =>
 			: []
 	);
 
-/** The weighted and simple rate of everything outstanding at each month-end. */
-export function costOfFundsTrend(lines: readonly RepaidRow[], as_of: string, months = 24) {
+export function costOfFundsTrend(lines: readonly LineRow[], as_of: string, months = 24) {
 	const owed = owedLines(lines);
 	return Array.from({ length: months }, (_, i) => monthEnd(addMonths(as_of, i - months + 1))).map(
 		(end) => {
@@ -396,9 +406,8 @@ export function costOfFundsTrend(lines: readonly RepaidRow[], as_of: string, mon
 	);
 }
 
-/** The cost of funds over a period, each line weighted by its amount × the days it was open in it. */
 export function periodCost(
-	lines: readonly RepaidRow[],
+	lines: readonly LineRow[],
 	banks: ReadonlyMap<string, string>,
 	start: string,
 	end: string
@@ -451,28 +460,11 @@ export function periodCost(
 	});
 }
 
-// ── charges ───────────────────────────────────────────────────────────────────────────────────
-
-/** USD for one unit of `currency`: the latest rate on or before `on`, else the latest known; null when none. */
-export function usdPerUnit(currency: string, on: string, rates: readonly FxRow[]) {
-	if (currency === 'USD') return '1';
-	const mine = rates
-		.filter((r) => r.currency === currency)
-		.sort((a, b) => b.rate_date.localeCompare(a.rate_date));
-	return (mine.find((r) => r.rate_date <= on) ?? mine[0])?.usd_per_unit ?? null;
-}
-
-/** Each currency's latest rate date on or before `on`, as an aggregate: `ratesRead` reads the rates it names. */
 export const rateDates = (on: PlainDate) =>
 	({
 		where: { rate_date: { lte: on } },
 		aggregate: { by: 'currency', max: ['rate_date'] }
 	}) as const;
-/**
- * The read of the rates `usdPerUnit` values a day with: each currency's latest on or before the day `rateDates` was
- * asked for and, with `after`, every later rate of those currencies (a window of days up to today). Null when there
- * is none to read.
- */
 export function ratesRead(
 	found: QueryAnswer<'fx_rate', { name: 'rates' } & ReturnType<typeof rateDates>>['rows'],
 	after?: { readonly day: PlainDate; readonly currencies: readonly Uppercase<string>[] }
@@ -494,7 +486,6 @@ export function ratesRead(
 			} as const);
 }
 
-/** Actual charges retain the conversion agreed when they were recorded. */
 export const chargesUsd = (
 	charges: readonly { readonly amount: string; readonly fx_rate_to_usd: string }[]
 ) =>
@@ -504,10 +495,9 @@ export const chargesUsd = (
 		)
 	);
 
-/** One fee rule applied to a USD amount; null when its currency has no rate. */
 export function feeAmount(fee: FeeRow, amount_usd: string, on: string, rates: readonly FxRow[]) {
 	if (fee.method === 'flat') {
-		const fx = usdPerUnit(fee.currency, on, rates);
+		const fx = usdOn(fee.currency, on, rates);
 		if (fx === null) return null;
 		return text(money(BigDecimal.multiply(decimal(fee.amount), decimal(fx))));
 	}
@@ -516,13 +506,12 @@ export function feeAmount(fee: FeeRow, amount_usd: string, on: string, rates: re
 		decimal(100)
 	);
 	if (fee.minimum_amount === null) return text(money(value));
-	const minimumFx = usdPerUnit(fee.minimum_currency, on, rates);
+	const minimumFx = usdOn(fee.minimum_currency, on, rates);
 	if (minimumFx === null) return null;
 	const minimum = BigDecimal.multiply(decimal(fee.minimum_amount), decimal(minimumFx));
 	return text(money(BigDecimal.max(value, minimum)));
 }
 
-/** The rules that apply to a product on a facility: its own, and those for every product. */
 const feesFor = (fees: readonly FeeRow[], facility: string, product: Product) =>
 	fees.filter(
 		(f) =>
@@ -531,10 +520,6 @@ const feesFor = (fees: readonly FeeRow[], facility: string, product: Product) =>
 			(f.product === null || f.product === product)
 	);
 
-/**
- * A line's estimated charges for each stage that has no actual (advice or typed-in) charge yet. An agreed charge rate
- * replaces the bank's commission rule at the stage that rule is taken.
- */
 export function estimateCharges(
 	line: LineRow & { readonly charge_rate_pct: string | null },
 	fees: readonly FeeRow[],
@@ -577,8 +562,6 @@ export function estimateCharges(
 		]);
 }
 
-// ── month-end ─────────────────────────────────────────────────────────────────────────────────
-
 type MonthEndLine<Line extends string = string, DateT extends string = string> = {
 	readonly drawdown: Line;
 	readonly bank_code: string;
@@ -600,12 +583,8 @@ type MonthEndLine<Line extends string = string, DateT extends string = string> =
 	readonly charges: string;
 };
 
-/**
- * The month-end report: every line owed at the close of the month (started by then, not yet repaid), revalued at the
- * month-end rate, with its accrued interest, interest to maturity and charges; and the headline figures by product line.
- */
 export function monthEndReport<
-	L extends RepaidRow & {
+	L extends LineRow & {
 		readonly bank_reference: string | null;
 		readonly fx_rate_to_usd: string;
 		readonly supplier_name: string | null;
@@ -627,7 +606,7 @@ export function monthEndReport<
 			return l.status !== 'settled' || (repaid !== null && repaid > end);
 		})
 		.map((l) => {
-			const fx = usdPerUnit(l.currency, end, rates) ?? l.fx_rate_to_usd;
+			const fx = usdOn(l.currency, end, rates) ?? l.fx_rate_to_usd;
 			const days =
 				l.start_date !== null && l.due_date !== null
 					? accruedDays(l.start_date, l.due_date, end)
@@ -681,7 +660,9 @@ export function monthEndReport<
 	const weight = sum(rated.map((r) => decimal(r.amount_usd)));
 	const tenors = rows.flatMap((r) => (r.tenor_days ? [r.tenor_days] : []));
 	const opt = (v: BigDecimal.BigDecimal | null, scale = 2) => (v === null ? null : text(v, scale));
-	const utilised = sum([by('borrowings'), by('lc'), by('tb'), by('guarantee')]);
+	const utilised = sum(
+		rows.filter((r) => PRODUCTS[r.product].uses_limit).map((r) => decimal(r.amount_usd))
+	);
 	const accrued = rows.map((r) =>
 		r.accrued_interest === null
 			? ZERO
@@ -729,9 +710,8 @@ export function monthEndReport<
 	};
 }
 
-/** The month-end report from a read of the lines (with supplier and charges layers), facilities and FX rates. */
 export function monthEndFrom<
-	L extends RepaidRow & {
+	L extends LineRow & {
 		readonly bank_reference: string | null;
 		readonly fx_rate_to_usd: string;
 		readonly supplier: { readonly name: string } | null;
@@ -750,20 +730,13 @@ export function monthEndFrom<
 			supplier_name: l.supplier?.name ?? null,
 			rounding:
 				(l.facility === null ? undefined : rounding.get(l.facility)) ?? ('nearest_cent' as const),
-			charges_usd: chargesUsd(
-				l.charges.filter(
-					(c) =>
-						c.stage === 'drawdown' ||
-						(l.settlement_date !== null && l.settlement_date <= monthEnd(month))
-				)
-			)
+			charges_usd: chargesUsd(l.charges.filter((c) => c.stage === 'drawdown'))
 		})),
 		facilities,
 		rates
 	);
 }
 
-/** The lines a month's report can hold: those open, and those settled but repaid after the month-end. */
 export const monthEndLines = (month: string) =>
 	({
 		or: [
@@ -778,8 +751,6 @@ export const monthEndLines = (month: string) =>
 		]
 	}) as const;
 
-// ── bank costs ────────────────────────────────────────────────────────────────────────────────
-
 const RECENT_DAYS = 90;
 const compared = (l: LineRow) =>
 	l.currency === 'USD' &&
@@ -787,14 +758,12 @@ const compared = (l: LineRow) =>
 	l.interest_rate_pct !== null &&
 	['applied', 'active', 'settled', 'unclear'].includes(l.status);
 const startOf = (l: LineRow) => l.start_date ?? l.application_date;
-/** The compared lines that started by `as_of`, each with its `start`. */
 const startedBy = <L extends LineRow>(lines: readonly L[], as_of: string) =>
 	lines.flatMap((l) => {
 		const start = startOf(l);
 		return compared(l) && start !== null && start <= as_of ? [{ ...l, start }] : [];
 	});
 
-/** The weighted rate on lines started each month, per bank and for all banks: the negotiation heat-map. */
 export function rateByMonth(
 	lines: readonly LineRow[],
 	banks: ReadonlyMap<string, string>,
@@ -823,7 +792,6 @@ export function rateByMonth(
 	}));
 }
 
-/** Why a bank's estimate for an invoice is not eligible or complete. */
 type CompareNote = 'supplier' | 'room' | 'tenor' | 'rate' | 'fx';
 export const QUOTE_NOTES = {
 	supplier: 'app.costs.note_supplier',
@@ -832,12 +800,15 @@ export const QUOTE_NOTES = {
 	rate: 'app.costs.note_rate',
 	fx: 'app.costs.note_fx'
 } as const satisfies Record<CompareNote, MessageKey>;
+export const QUOTE_NOTE_KEYS = [
+	'app.costs.note_supplier',
+	'app.costs.note_room',
+	'app.costs.note_tenor',
+	'app.costs.note_rate',
+	'app.costs.note_fx'
+] as const;
 
-/**
- * For one invoice (amount, tenor, product, supplier), each bank's estimated interest and charges, cheapest eligible
- * first. The rate is the bank's 90-day product rate, last product rate, 90-day trade rate, then last trade rate.
- */
-export function compareInvoice(
+export function compareInvoice<IdT extends string>(
 	input: {
 		amount: string;
 		tenor: number;
@@ -846,7 +817,7 @@ export function compareInvoice(
 		supplier: string | null;
 		as_of: string;
 	},
-	facilities: readonly FacilityRow[],
+	facilities: readonly FacilityRow<IdT>[],
 	lines: readonly (LineRow & { readonly supplier: string | null })[],
 	fees: readonly FeeRow[],
 	rates: readonly FxRow[],
@@ -939,9 +910,8 @@ export function compareInvoice(
 	);
 }
 
-/** Per bank: last rate, 90-day rate and its spread to the group, the rate on open lines, margin and headroom. */
-export function bankSummary(
-	facilities: readonly FacilityRow[],
+export function bankSummary<IdT extends string>(
+	facilities: readonly FacilityRow<IdT>[],
 	lines: readonly LineRow[],
 	as_of: string,
 	charges: ReturnType<typeof chargesSummary>
@@ -989,7 +959,6 @@ export function bankSummary(
 	}));
 }
 
-/** Recorded charges plus missing-stage estimates on USD trade lines, over twelve complete calendar months to date. */
 export function chargesSummary(
 	lines: readonly (LineRow & {
 		readonly charge_rate_pct: string | null;
@@ -1101,7 +1070,6 @@ export function chargesSummary(
 		);
 }
 
-/** The same exported columns for live lines and frozen month-end rows. */
 export function monthEndExportRow<DateT extends string = string>(l: {
 	readonly bank_code: string;
 	readonly product: string | null;
@@ -1146,7 +1114,6 @@ export function monthEndExportRow<DateT extends string = string>(l: {
 				: text(money(BigDecimal.multiply(decimal(l.accrued_interest), fx))),
 		interest_to_maturity: l.interest_to_maturity,
 		charges_usd: l.charges,
-		// Unknown interest must not become a seemingly complete payable total.
 		total_payable:
 			l.interest_to_maturity === null || convertedCharges === null
 				? null
@@ -1154,18 +1121,26 @@ export function monthEndExportRow<DateT extends string = string>(l: {
 	};
 }
 
-// ── a line's warnings ─────────────────────────────────────────────────────────────────────────
-
+export const WARNING_KEYS = [
+	'warning.unallocated',
+	'warning.over_limit',
+	'warning.over_with_earmarks',
+	'warning.high_usage',
+	'warning.supplier_not_accepted',
+	'warning.over_cap',
+	'warning.due_before_start',
+	'warning.tenor_over',
+	'warning.after_latest_due',
+	'warning.product_not_offered',
+	'warning.lc_expiry',
+	'warning.no_fx'
+] as const;
+export type WarningKey = (typeof WARNING_KEYS)[number];
 type Warning = {
-	readonly key: MessageKey;
+	readonly key: WarningKey;
 	readonly values: Readonly<Record<string, string | number>>;
 };
 
-/**
- * What to look at on an open line; never blocking. The facility limit (with and without earmarks), 80% usage, the
- * bank's supplier list and supplier caps, the tenor against the bank's maximum and the latest date it finances to,
- * a product the bank does not offer, an LC close to expiry, and a foreign currency without a rate.
- */
 export function lineWarnings(
 	line: LineRow & {
 		readonly supplier: string | null;
@@ -1253,8 +1228,6 @@ export function lineWarnings(
 	return out;
 }
 
-// ── bank advices ──────────────────────────────────────────────────────────────────────────────
-
 type Advice = {
 	readonly doc_type: 'drawdown_advice' | 'settlement_advice' | 'other';
 	readonly principal: string | null;
@@ -1266,11 +1239,6 @@ type Advice = {
 	readonly total_debited: string | null;
 	readonly charges: readonly { readonly amount_usd: string }[];
 };
-/**
- * The arithmetic on an advice, checked by the workspace and not by the reader: days = due − start, interest =
- * amount × rate × days ÷ basis with the bank's rounding, and total debited = principal + interest (+ charges), or the
- * charges alone on a drawdown advice. Each answer is ok or not, with the figures to show.
- */
 export function adviceChecks(advice: Advice, basis: DayBasis, rounding: Rounding) {
 	const out: { ok: boolean; key: MessageKey; values: Record<string, string | number> }[] = [];
 	let days = advice.interest_days;

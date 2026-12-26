@@ -2,12 +2,8 @@ import { automation } from '@norbital-ai/fuselage';
 import { Effect, BigDecimal } from 'effect';
 import { decimal, interest, tenorDays } from '../lib/calculations.js';
 import { CHARGES_INPUT, documentApplied, replaceStage } from '../lib/charges.js';
+import { appendNote, encodeNote } from '../lib/notes.js';
 
-/**
- * The settlement advice: the line is repaid and archived with the advice's principal, interest and charges, which
- * replace the settlement stage. The workspace recomputes the interest from the line's start, rate and basis with the
- * bank's rounding; a difference of a cent or more is kept with both figures in its discrepancy note.
- */
 export default automation({
 	description: 'automations.drawdown_settle.description',
 	input: {
@@ -26,7 +22,7 @@ export default automation({
 		const single = input.line[0];
 		if (input.document != null && (input.line.length !== 1 || single === undefined))
 			return yield* ctx.refuse('errors.one_advice');
-		const row = input.line.findIndex((d) => !['applied', 'active', 'unclear'].includes(d.status));
+		const row = input.line.findIndex((d) => !['active', 'unclear'].includes(d.status));
 		if (row >= 0) return yield* ctx.refuse('errors.line_not_open', { row });
 		const ids = input.line.map((d) => d.id);
 		const { drawdown_charge, drawdown } = yield* Effect.all(
@@ -79,9 +75,15 @@ export default automation({
 										interest_rate_pct: input.interest_rate_pct,
 										rate_source: 'bank_advice' as const
 									}),
-							...(differs
+							...(differs && expected !== null
 								? {
-										discrepancy_note: `Bank charged interest ${input.interest}; expected ${expected}.`
+										discrepancy_note: appendNote(
+											target.discrepancy_note,
+											encodeNote('notes.advice_interest_differs', {
+												charged: input.interest,
+												expected
+											})
+										)
 									}
 								: {}),
 							charges: replaceStage(

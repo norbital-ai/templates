@@ -1,13 +1,10 @@
-# Portfolio Manager — Architecture
+# Portfolio Manager Architecture
 
-How the workspace values a book, researches it and files one cited report a day. File paths are relative to the
-template root; section 7 maps the files.
+How the workspace values a multi-currency book, researches it, and files one cited report per day. All paths are relative to `templates/portfolio-manager`.
 
-## 1. The problem and the shape
+## 1. Closed-system design
 
-A family office holds securities, cash and loans in several currencies, and reads a monthly statement and the news to
-know where it stands. This workspace keeps one book of lines, revalues it every morning at the day's quotes and
-exchange rates, and writes one report whose every paragraph links its source.
+A family office holds securities, cash, and credit facilities across currencies and reconciles them against statements and daily market data. Each real-world fact has one owner, and every derived figure is computed by a pure module under `src/lib/portfolio/` or `src/data/model/holding/valuation.ts`.
 
 ```mermaid
 flowchart LR
@@ -17,21 +14,17 @@ flowchart LR
   holding --> agent[portfolio_agent<br/>08:00 daily or Run report]
   web[Exchange rates, quotes,<br/>search pages, news feed] --> agent
   agent -->|prices, signals, research| holding
-  agent -->|one a day| report
+  agent -->|one per day| report
   report -->|printed to PDF| delivery[In-app inbox and<br/>one chat channel]
   subscribers[report_subscription] --> delivery
 ```
 
-- **Two apps.** `portfolio` (Dashboard, Holdings, Reports) is for owners and viewers; `configuration` (Settings) is for
-  owners.
-- **Two automations.** `portfolio_agent` prices, researches, files and sends; `report_pdf` prints a filed report for
-  download.
-- **No custom integration.** Market data comes from keyless public pages, and delivery uses a chat account that an envoy
-  is deployed on.
-- **One time zone.** `tz` in `src/+workspace.ts` (`Asia/Singapore`) sets the 08:00 run, the report's date and the date of
-  each P&L entry.
+- **Two apps.** `portfolio` (`dashboard`, `holdings`, `reports`) serves owners and viewers; `configuration` (`settings`) serves owners only.
+- **Two automations.** `portfolio_agent` (`concurrency: { max: 1 }`) prices, researches, files, and delivers; `report_pdf` renders a filed report to PDF.
+- **No custom integrations or custom fields.** Market feeds use keyless public HTTP endpoints, and chat delivery uses workspace-owned chat accounts bound to an active envoy.
+- **One time zone.** `tz` in `src/+workspace.ts` (`Asia/Singapore`) sets the 08:00 cron, the report date, P&L history dates, and quote-vs-statement calendar date checks.
 
-## 2. Records
+## 2. Models and invariants
 
 ```mermaid
 erDiagram
@@ -40,195 +33,101 @@ erDiagram
   holding {
     text instrument "unique with currency"
     enum asset_class "equity, structured, fund, bond, metal, cash, loan, other"
-    decimal value_base "in base; zero or less for a loan"
-    object quote_basis "feed, currency, base, market time"
+    currency statement_base_currency "base currency when statement was saved"
+    decimal value_base "zero or less for loans"
+    decimal fx_rate "strictly positive when set"
+    object quote_basis "source, currency, base, market time"
     object pnl_history "up to 90 dated entries"
   }
   report {
-    date for_date "unique"
+    date for_date "unique; past dates immutable"
     markdown headline "cited lead"
-    object positions "value, P and L, call, analysis"
+    object markets "keyed by symbol"
+    object positions "keyed by holding_id with currency"
     object sources
     object warnings
   }
   portfolio_settings {
-    currency base_currency
+    currency base_currency "singleton row"
     object benchmarks
     text report_focus
   }
 ```
 
-- **`holding`** is one line of the book. Cash and loans are lines too. Its fields fall into two groups: what a person or a
-  statement enters, and what the agent writes (`quote_basis` to `insights`).
-- **`report`** is one day's report. It copies every figure it shows, so a past report does not change with the book.
-- **`portfolio_settings`** is a single row. The agent refuses to run when there are two.
-- **`report_subscription`** is one row per subscribed user.
+| Invariant                                                                                    | Where enforced                                                               |
+| -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| One holding per `(instrument, currency)`                                                     | `holding` unique constraint (`holding_key`)                                  |
+| Loan `value_base <= 0` and statement loan `<= 0`                                             | `holding` check (`loan_is_owed`), `holding/+statement.sync.ts`               |
+| `fx_rate > 0` when present                                                                   | `holding` check (`fx_rate_positive`), `valuation.ts`, `+statement.sync.ts`   |
+| `holding.sources.url` and `insights.url` are valid HTTP(S) URLs                              | `holding` `format: 'url'` schema + `isSafeHttpUrl` guard                     |
+| `holding.documents` capped at 10 MiB per file                                                | `holding` field spec                                                         |
+| `currency === base` clears `fx_rate`; `cash`/`loan` clear cost and P&L                       | `normalizeHolding` in `holding/valuation.ts`                                 |
+| Editing quantity, symbol, currency, class, or statement value clears stale live quotes       | `normalizeHolding` in `holding/valuation.ts`                                 |
+| Only one `portfolio_settings` row may exist                                                  | `portfolio_settings` `create.transform` (`errors.settings_singleton`)        |
+| Past reports are immutable; only `portfolio_automation` may update today's report            | `report` `update.transform` (`errors.report_immutable`)                      |
+| Owners edit statement fields only; the agent updates quote, signal, and research fields only | `portfolio_manage` and `portfolio_automation` policies (`holding/fields.ts`) |
+| Dual-currency holdings sharing a name never collide in reports                               | `report.positions` keyed by `holding_id`, `report.markets` keyed by `symbol` |
+| Quote dates compare against `price_date` in workspace `tz`                                   | `isQuoteBeforeStatement` in `src/lib/portfolio/book.ts`                      |
+| Foreign cost and value never fall back to unconverted local amounts                          | `valueLine` and `costInBase` in `src/lib/portfolio/book.ts`                  |
+| Every commentary paragraph cites only its own holding's sources                              | `buildPositionsPrompt` + `buildPositionReportEntry` + `cite`                 |
+| Subscribed owners receive one report notification per day                                    | Shared `once: report-<date>` key across subscriber and manager notices       |
 
-### Totals worked out on save
+## 3. Holding valuation and statement import
 
-`holding/valuation.ts` fills a line's totals on create and update. A total the write sends is kept.
+`normalizeHolding` in `src/data/model/holding/valuation.ts` is a pure, idempotent transform invoked on `holding` create and update:
 
-| Total           | Worked out as                                                                                   |
-| --------------- | ----------------------------------------------------------------------------------------------- |
-| `cost_value`    | `quantity × avg_cost`                                                                           |
-| `market_value`  | `quantity × unit_price`; a new line given only `value_base` takes that value at the line's rate |
-| `value_base`    | `market_value × rate`                                                                           |
-| `unrealised_pl` | `market_value − cost_value`; cash and loans have none                                           |
+- Derives `cost_value = quantity * avg_cost`, `market_value = quantity * unit_price`, `value_base = market_value * rate`, and `unrealised_pl = market_value - cost_value` unless explicitly supplied.
+- Stamps `statement_base_currency` with the active `portfolio_settings.base_currency` (default `USD`).
+- Always applies rate `1` and clears `fx_rate` when `currency === base`.
+- Derives `fx_rate = value_base / market_value` when a foreign line provides or updates `value_base` without `fx_rate`, and refuses non-positive or missing foreign rates.
+- Clears `avg_cost`, `unit_price`, `cost_value`, and `unrealised_pl` on `cash` and `loan` rows.
+- Clears stale `quote_basis`, `live_*`, `price_updated_at`, `volume_ratio`, and `movement` whenever statement valuation inputs change, and also clears technical signals when `symbol` changes.
 
-The rate is the line's `fx_rate`, else 1 for the base currency, else the rate the stored totals imply. A line that needs a
-rate and has none is refused (`errors.holding_rate`).
+`holding/+statement.sync.ts` imports and exports CSV and XLSX statements, resolving existing rows via separate `(symbol, currency)`, `(isin, currency)`, and `(instrument, currency)` indexes, validating positive loans (direct or derived from `quantity * unit_price`), non-positive `fx_rate`, blank instruments, and duplicate rows before commit.
 
-### Statement import
+## 4. Book valuation and market signals
 
-`holding.statement` reads a CSV or XLSX sheet. A row updates the line with the same ticker, else the same ISIN, else the
-same name, in the same currency; any other row is a new line. An empty cell keeps what the line holds. The import refuses a
-blank name, the same line twice and a loan with a positive value. Export writes the book as the same sheet.
+`src/lib/portfolio/book.ts` computes line values, base costs, and portfolio totals in exact `BigDecimal` arithmetic using `half-from-zero` rounding from `src/lib/portfolio/format.ts`:
 
-## 3. Valuing the book
+- `valueLine` selects the first applicable value: live quote multiplied by quantity and quote-currency FX plus accrued interest; stored `live_value_base` matching the active base currency and dated on or after `price_date` in `ctx.tz`; or statement `market_value` plus accrued interest converted at today's FX rate (or the statement rate only when `statement_base_currency` matches `base`). A foreign line whose base currency changed with no available FX rate returns `unconverted: true` and `0` with a report `fx` warning rather than mixing currencies.
+- `costInBase` returns `null` when `cost_value` is absent or when no conversion rate exists for a foreign currency in the active base. When `statement_base_currency` matches `base`, it uses `fx_rate`, then implied statement rate, then live FX; when base currency switched, it converts cost at live FX so P&L stays accurate in the new base currency.
+- `computeMetrics` aggregates `invested`, `cash`, `total_assets`, `liabilities`, `net_assets`, `unrealised_pl`, `allocation`, and `exposure` with deterministic tie-breaking and excludes loans from allocation and currency exposure.
 
-`src/lib/portfolio/market.ts` reads the feeds; `src/lib/portfolio/book.ts` does the arithmetic in exact decimals.
+`src/lib/portfolio/market.ts` parses Yahoo Finance charts, ExchangeRate-API quotes, and Google News RSS (including named and numeric HTML entities), computes bounded technical signals in `signalsOf` (`0 <= rsi <= 100`, `-1 <= money_flow <= 1`, `from_high_pct <= 0`, `volatility_pct >= 0`), and searches Bing, DuckDuckGo, and Mojeek in order via `ctx.browser` with `ctx.web.read` fallback and strict `http(s)` URL validation.
 
-- **Rates** come from `open.er-api.com`, inverted to base per unit.
-- **Quotes** come from Yahoo Finance's one-year daily chart. `quoteSymbol` accepts plain and exchange-suffixed tickers
-  (`AAPL`, `0700.HK`) and the Bloomberg suffixes for the US, Hong Kong, Singapore and London (`AAPL UW`, `700 HK`,
-  `D05 SP`, `VOD LN`); any other suffix is not quoted. Prices in pence, South African cents and Israeli agorot are divided
-  by 100.
-- **A quote older than the statement is ignored.** Each quote carries its market time, or none when the feed does not
-  say.
+## 5. Daily run orchestration
 
-`lineValue` takes the first of these that applies, adding accrued interest to the first and third:
+`src/automation/+portfolio_agent.automation.ts` runs with `concurrency: { max: 1 }` under `portfolio_automation`:
 
-1. Quantity × today's quote × the rate of the quote's currency.
-2. The last live value, when it is in the same base currency and no older than the statement.
-3. The statement's market value at today's rate, or at the statement's own rate when no rate was read.
+1. Loads holdings (max 200), settings (singleton), subscribers (max 1,000), and active envoy chat bindings.
+2. Resolves outbound delivery through `resolveDeliveryChannel` (`src/lib/portfolio/channel.ts`), requiring both an active envoy binding and a `connected` integration status.
+3. Fetches FX rates, holding quotes (`concurrency: 4`), and benchmark quotes (`concurrency: 4`), accepting quotes whose calendar date in `ctx.tz` is on or after `price_date`.
+4. Values the book, runs browser search on the market and top 6 positions, reads RSS feeds for remaining positions, and reads stored `holding.sources`.
+5. Sends one consolidated `ctx.ai.sys_2.infer` call for all eligible positions (`buildPositionsPrompt`) and validates each position's commentary strictly against `[QUOTE_SOURCE, ...line.pages]` (`buildPositionReportEntry`), preventing cross-holding citation leakage.
+6. Updates holdings: live quotes and signals, dated `pnl_history`, `research_summary` and `research_at` whenever a cited call is produced, and `insights` independently when pages were read.
+7. Sends one `ctx.ai.sys_2.infer` call for the report lead and market paragraph (`buildLeadPrompt`), computes `day_change` only when the prior report shares `base_currency`, and files or updates today's report.
+8. Renders the report PDF via `ctx.convert.record` when `send !== false` and subscribers exist, sends subscriber and manager notices under shared `once: report-<date>`, and alerts managers when `movement === 'surge'`.
 
-`computeMetrics` then adds the book up. Cash and invested lines make total assets; loans make liabilities; net assets are
-the difference. Allocation and currency shares are measured against total assets and leave loans out. A position's P&L is
-its value now less its cost at the statement's rate.
+## 6. Access matrix
 
-### Signals
+| Resource or action                                  | `portfolio_manage`                        | `portfolio_read`             | `portfolio_automation`          |
+| --------------------------------------------------- | ----------------------------------------- | ---------------------------- | ------------------------------- |
+| Apps                                                | `portfolio`, `configuration`              | `portfolio`                  | None                            |
+| `portfolio_agent`                                   | Start                                     | None                         | Runs under this policy          |
+| `report_pdf`                                        | Start                                     | Start                        | Runs under this policy          |
+| `holding`                                           | Read, create, update owner fields, delete | Read                         | Read, update agent fields       |
+| `report`                                            | Read, delete                              | Read                         | Read, create, update today only |
+| `portfolio_settings`                                | Read, create (singleton), update, delete  | Read `currency` query only   | Read                            |
+| `report_subscription`                               | Read, create, delete                      | Read, create, delete own row | Read                            |
+| `sys_integration`, `sys_envoy`, `sys_envoy_channel` | Read                                      | None                         | Read                            |
+| `sys_user`                                          | Read                                      | None                         | None                            |
 
-`signalsOf` reads the year's bars. A signal whose history is too short is empty, never zero.
+## 7. File map
 
-| Signal                      | Rule                                                                                                                         | Needs             |
-| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| Week, month and year change | Against 5 sessions back, 21 sessions back, the year's first close                                                            | 200 closes (year) |
-| Trend                       | `up`: price and 50-session average above the 200-session average; `down`: both below; else `sideways`                        | 200 closes        |
-| From the high               | Distance from the highest of the last 252 sessions                                                                           | 200 closes        |
-| Pressure                    | 20-session Chaikin money flow: above 0.05 `buying`, below −0.05 `selling`, else `balanced`                                   | 10 usable bars    |
-| RSI                         | 14 sessions, Wilder                                                                                                          | 15 closes         |
-| Volatility                  | Last 63 daily log returns, annualised                                                                                        | 20 returns        |
-| Movement                    | Last complete session's volume against the 20 before it: from 2 `surge`, from 1.3 `active`, up to 0.5 `quiet`, else `normal` | Volume            |
-
-## 4. The daily run
-
-`src/automation/+portfolio_agent.automation.ts`, under the `portfolio_automation` policy:
-
-1. **Read** the book (up to 200 lines), the settings and the subscribers (up to 1,000). Past either limit the run refuses,
-   so no line or reader is left out silently. An empty book ends the run.
-2. **Choose the channel**: the one named in the settings, if it is connected. With none named, the only connected chat
-   account that has an active envoy. Otherwise the app inbox alone.
-3. **Price** each line and add up the book.
-4. **Research** in the browser: the market, then the six largest positions, each through Bing, then DuckDuckGo, then
-   Mojeek. Other positions, and those with no result, read a Google News feed. Every position's saved `sources` are read too.
-5. **Write** one section per position with something read or a quote: what happened, why it matters, the call. A position
-   with page text gets its own model call; the rest share one.
-6. **Cite.** `cite` turns each `[n]` into a link and drops a section when any paragraph cites nothing or names a source
-   that does not exist. The position keeps its figures without a call.
-7. **Save** prices, signals, research and the day's P&L on each line.
-8. **File** the report with the benchmarks, totals, the change since the previous report, and the lead. An uncited lead is replaced by
-   the totals. A second run that day rewrites the day's report.
-9. **Send** the report, printed to PDF, to every subscriber; tell owners it is ready, and name each line with surging volume. The
-   `once` keys stop a rerun from notifying twice.
-
-**When something fails.** A missing rate, quote, benchmark, page, model answer or channel does not stop the run: it is
-recorded in `report.warnings`. Owners see the warnings on the Dashboard and on the report; viewers and the PDF do not show
-them. A failed PDF does stop the run, so nobody is sent a report without its document.
-
-## 5. The report view
-
-`src/data/model/report/+representation.svelte` is both the page and the PDF. It is locked for everyone, administrators
-included. **Download PDF** runs `report_pdf`, which prints the same view with the same authority as the copy subscribers
-receive.
-
-## 6. Who may do what
-
-| Record or action                                    | `portfolio_manage` (owners)  | `portfolio_read` (viewers)     | `portfolio_automation` (the agent) |
-| --------------------------------------------------- | ---------------------------- | ------------------------------ | ---------------------------------- |
-| Apps                                                | `portfolio`, `configuration` | `portfolio`                    | —                                  |
-| Run report (`portfolio_agent`)                      | Yes                          | —                              | Runs as this policy                |
-| Download PDF (`report_pdf`)                         | Yes                          | Yes                            | Runs as this policy                |
-| `holding`                                           | Read, create, update, delete | Read                           | Read, update                       |
-| `report`                                            | Read, delete                 | Read                           | Read, create, update               |
-| `portfolio_settings`                                | Read, create, update, delete | Read `base_currency` only      | Read                               |
-| `report_subscription`                               | Read, create, delete         | Read, create, delete their own | Read                               |
-| `sys_integration`, `sys_envoy`, `sys_envoy_channel` | Read                         | —                              | Read                               |
-| `sys_user`                                          | Read                         | —                              | —                                  |
-
-The seed has two teams: **Portfolio owners** holds `portfolio_manage`, **Portfolio viewers** holds `portfolio_read`.
-
-The database enforces the rules that hold for every writer: one line per instrument and currency, a loan's base value at
-zero or below, one report per date, one subscription per user.
-
-## 7. Where the code is
-
-### Workspace
-
-| File                     | Holds                                                                                       |
-| ------------------------ | ------------------------------------------------------------------------------------------- |
-| `src/+workspace.ts`      | Time zone, locale, languages (`en`, `zh`), default currency, the two apps, PDF conversion   |
-| `norbital.template.json` | Template name, description, counts and tags for the gallery                                 |
-| `src/i18n/+messages.ts`  | English text; `+zh.messages.ts` is the Chinese                                              |
-| `src/agent/+agent.md`    | The brief Norbius reads; [`AGENTS.md`](../src/agent/AGENTS.md) is the one for coding agents |
-
-There are no custom fields and no custom integrations.
-
-### Models (`src/data/model/`)
-
-| Folder                 | Files                                                                                                                                                                                     |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `holding/`             | `+model.ts`; `valuation.ts` (totals worked out on save); `+statement.sync.ts` (CSV/XLSX import and export); `+representation.svelte` (a line: entered figures, then what the agent found) |
-| `report/`              | `+model.ts`; `+representation.svelte` (the report page and its PDF)                                                                                                                       |
-| `portfolio_settings/`  | `+model.ts`; `+representation.svelte` (book settings and delivery channel in one Save)                                                                                                    |
-| `report_subscription/` | `+model.ts`                                                                                                                                                                               |
-
-### Automations (`src/automation/`)
-
-| File                             | Starts                                           | Does                                                 |
-| -------------------------------- | ------------------------------------------------ | ---------------------------------------------------- |
-| `+portfolio_agent.automation.ts` | Daily at 08:00 workspace time, or **Run report** | Prices, researches, files and sends the day's report |
-| `+report_pdf.automation.ts`      | **Download PDF** on a report                     | Prints the report                                    |
-
-`portfolio_agent` takes `send` (default `true`); `false` files the report without sending it to subscribers.
-
-### Apps (`src/app/`)
-
-| Page                                  | Shows                                                                                               |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `portfolio/+dashboard.page.svelte`    | The latest report's totals, 90-report trend, shares, P&L and calls; **Open report**, **Run report** |
-| `portfolio/+holdings.page.svelte`     | The book; statement import, template and export; **Run report**                                     |
-| `portfolio/+reports.page.svelte`      | Every report; **Subscribe** / **Unsubscribe**; **Run report**                                       |
-| `configuration/+settings.page.svelte` | **Book and report** and **Subscribers** tabs                                                        |
-
-Each app's `+app.ts` also names the controls a Norbius walkthrough may point at (`landmarks`).
-
-### Shared code (`src/lib/portfolio/`)
-
-| File         | Holds                                                                                            |
-| ------------ | ------------------------------------------------------------------------------------------------ |
-| `market.ts`  | Feed addresses, rate, quote and headline readers, signals, browser search, sources and citations |
-| `book.ts`    | A line's value and cost in base, and the book's totals, allocation and exposure                  |
-| `channel.ts` | Whether a chat account is connected                                                              |
-
-### Access, seeds, tests and migrations
-
-| Path                         | Holds                                                                                   |
-| ---------------------------- | --------------------------------------------------------------------------------------- |
-| `src/access_control/policy/` | `portfolio_manage`, `portfolio_read`, `portfolio_automation`                            |
-| `seed/public/sys_team.json`  | The two starting teams                                                                  |
-| `seed/test/holding.json`     | The four-line book the tests load                                                       |
-| `seed/+seeder.ts`            | Names the demo's external data; none of it is in this repository                        |
-| `tests/market.test.ts`       | Feed readers, signals, citations, valuation                                             |
-| `tests/research.test.ts`     | Browser search and its fallback                                                         |
-| `tests/portfolio.test.ts`    | Access, totals, import, whole runs, warnings, PDF and delivery                          |
-| `migrations/`                | SQL history with its generated `snapshot.json`, `migrations.lock.json`, `physical.json` |
+- **Models (`src/data/model/`):** `holding/` (`+model.ts`, `fields.ts`, `valuation.ts`, `+statement.sync.ts`, `+representation.svelte`), `portfolio_settings/` (`+model.ts`, `+representation.svelte`), `report/` (`+model.ts`, `+representation.svelte`), `report_subscription/` (`+model.ts`).
+- **Automations (`src/automation/`):** `+portfolio_agent.automation.ts`, `+report_pdf.automation.ts`.
+- **Apps (`src/app/`):** `portfolio/` (`+app.ts`, `+dashboard.page.svelte`, `+holdings.page.svelte`, `+reports.page.svelte`), `configuration/` (`+app.ts`, `+settings.page.svelte`).
+- **Pure kernels (`src/lib/portfolio/`):** `format.ts`, `book.ts`, `market.ts`, `channel.ts`, `report.ts`, `labels.ts`.
+- **Policies (`src/access_control/policy/`):** `+portfolio_manage.policy.ts`, `+portfolio_read.policy.ts`, `+portfolio_automation.policy.ts`.
+- **i18n (`src/i18n/`):** `+messages.ts`, `+zh.messages.ts`.
+- **Tests (`tests/`):** `market.test.ts` (unit and fixed-seed `it.prop` property suites), `research.test.ts` (multi-engine browser fallback), `portfolio.test.ts` (single shared `TestWorkspace` end-to-end suite).

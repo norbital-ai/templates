@@ -1,7 +1,3 @@
-/**
- * Commercial line normalization, catalog resolution, document totals, and PO/DO/Invoice 3-way matching.
- */
-import type { Row } from '@norbital-ai/fuselage';
 import { BigDecimal, Option, Result, Schema } from 'effect';
 import {
 	ZERO,
@@ -13,6 +9,15 @@ import {
 	toDecimal,
 	type DecimalLike
 } from './decimal.js';
+export {
+	evaluateThreeWayMatch,
+	reconcileThreeWayMatchGroup,
+	reconcileThreeWayMatchGroups,
+	type MatchChildInput,
+	type MatchParentSummary,
+	type MatchVerdict,
+	type ThreeWayMatchParent
+} from './match.js';
 
 export const PricedLineSchema = Schema.Struct({
 	source: Schema.optionalKey(Schema.NullOr(Schema.Literals(['bim_asset', 'adhoc_catalog']))),
@@ -119,45 +124,6 @@ export function computeDocumentTotals(input: {
 	};
 }
 
-export type ThreeWayMatchParent =
-	| { readonly kind: 'unlinked' }
-	| {
-			readonly kind: 'linked';
-			readonly total: DecimalLike;
-			readonly sibling_total: DecimalLike;
-	  };
-
-export function evaluateThreeWayMatch(input: {
-	readonly doc_type: Row<'commercial_documents'>['doc_type'];
-	readonly total_amount: DecimalLike;
-	readonly parent: ThreeWayMatchParent;
-}): {
-	readonly match_status: 'unmatched' | 'partial' | 'matched' | 'variance';
-	readonly match_notes: string;
-} {
-	if (input.parent.kind === 'unlinked') {
-		return { match_status: 'unmatched', match_notes: 'Not linked to a parent PO or DO.' };
-	}
-	const parentAmt = toDecimal(input.parent.total);
-	const cumulative = BigDecimal.sum(
-		toDecimal(input.parent.sibling_total),
-		toDecimal(input.total_amount)
-	);
-	if (BigDecimal.isGreaterThan(cumulative, parentAmt)) {
-		return {
-			match_status: 'variance',
-			match_notes: `Cumulative ${input.doc_type} exceeds parent commitment by ${moneyStr(BigDecimal.subtract(cumulative, parentAmt))}.`
-		};
-	}
-	if (BigDecimal.equals(cumulative, parentAmt)) {
-		return { match_status: 'matched', match_notes: 'Fully matched to parent commitment.' };
-	}
-	return {
-		match_status: 'partial',
-		match_notes: `Partially matched (${moneyStr(BigDecimal.subtract(parentAmt, cumulative))} remaining on parent commitment).`
-	};
-}
-
 export type CatalogItemRef = {
 	readonly code: string;
 	readonly name: string;
@@ -183,10 +149,6 @@ export type ResolveCatalogLinesResult =
 	| { readonly ok: true; readonly lines: readonly NormalizedPricedLine[] }
 	| { readonly ok: false; readonly missingCode: string };
 
-/**
- * Validates and normalizes commercial line items against the Item Matrix catalog and optional BIM
- * takeoff buckets so no free-text codes or units enter commercial records.
- */
 export function resolveCatalogLines(input: {
 	readonly lines: readonly PricedLineInput[];
 	readonly matrixByCode: ReadonlyMap<string, CatalogItemRef>;

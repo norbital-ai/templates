@@ -1,4 +1,5 @@
 import { app } from '@norbital-ai/fuselage';
+
 export default app({
 	title: 'app.field_ops_controller.title',
 	description: 'app.field_ops_controller.header_description',
@@ -39,6 +40,17 @@ export default app({
 			icon: 'lucide:map-pinned',
 			landmarks: {
 				sites: { label: 'app.field_ops_controller.guide_sites', model: 'sites', access: 'read' }
+			}
+		},
+		findings: {
+			title: 'app.field_ops_controller.tab_findings',
+			icon: 'lucide:shield-alert',
+			landmarks: {
+				findings: {
+					label: 'app.field_ops_controller.guide_findings',
+					model: 'suspicious_activity_logs',
+					access: 'read'
+				}
 			}
 		}
 	}

@@ -1,20 +1,14 @@
 import { model } from '@norbital-ai/fuselage';
+import { OWNER_HOLDING_FIELDS } from './fields.ts';
 import { withTotals } from './valuation.ts';
 
-/**
- * One line of the book: a security, a cash balance or a facility. The research on the line lives
- * here too: the direction the agent should follow, and the insights with the references behind them.
- */
 export default model('holding', {
 	description: 'models.holding.description',
 	icon: 'lucide:trending-up',
 	record_label: 'record.instrument',
 	fields: {
 		instrument: { kind: 'text' },
-		symbol: {
-			kind: 'text',
-			optional: true
-		},
+		symbol: { kind: 'text', optional: true },
 		isin: { kind: 'text', optional: true },
 		asset_class: {
 			kind: 'enum',
@@ -23,15 +17,14 @@ export default model('holding', {
 		},
 		currency: { kind: 'currency' },
 		quantity: { kind: 'decimal', scale: 4, default: 1 },
-		/** What a unit cost and is worth on the statement, in the line's currency, and base per unit of that currency; the totals below are worked out from them (`valuation.ts`). */
 		avg_cost: { kind: 'decimal', scale: 4, optional: true },
 		unit_price: { kind: 'decimal', scale: 4, optional: true },
 		fx_rate: { kind: 'decimal', scale: 6, optional: true },
+		statement_base_currency: { kind: 'currency', optional: true },
 		cost_value: { kind: 'decimal', scale: 2, optional: true },
-		market_value: { kind: 'decimal', scale: 2, default: 0 },
+		market_value: { kind: 'decimal', scale: 2 },
 		value_base: { kind: 'decimal', scale: 2 },
 		unrealised_pl: { kind: 'decimal', scale: 2, optional: true },
-		/** Interest earned and not yet paid (a time deposit's), in the line's currency: part of what the line is worth. */
 		accrued_interest: { kind: 'decimal', scale: 2, optional: true },
 		risk_rating: { kind: 'int', optional: true, min: 1, max: 5 },
 		price_date: { kind: 'date', optional: true },
@@ -48,12 +41,9 @@ export default model('holding', {
 			many: true,
 			optional: true,
 			key: 'url',
-			fields: { label: { kind: 'text' }, url: { kind: 'text' } }
+			fields: { label: { kind: 'text' }, url: { kind: 'text', format: 'url' } }
 		},
-		research_direction: {
-			kind: 'text',
-			optional: true
-		},
+		research_direction: { kind: 'text', optional: true },
 		quote_basis: {
 			kind: 'object',
 			optional: true,
@@ -68,17 +58,12 @@ export default model('holding', {
 		live_value_base: { kind: 'decimal', scale: 2, optional: true },
 		live_change_pct: { kind: 'decimal', scale: 2, optional: true },
 		price_updated_at: { kind: 'instant', optional: true },
-		volume_ratio: {
-			kind: 'decimal',
-			scale: 2,
-			optional: true
-		},
+		volume_ratio: { kind: 'decimal', scale: 2, optional: true },
 		movement: {
 			kind: 'enum',
 			values: ['surge', 'active', 'normal', 'quiet'],
 			optional: true
 		},
-		/** The year's bars, as the agent last read them (`Signals` in `market.ts`). */
 		change_1w_pct: { kind: 'decimal', scale: 2, optional: true },
 		change_1m_pct: { kind: 'decimal', scale: 2, optional: true },
 		change_1y_pct: { kind: 'decimal', scale: 2, optional: true },
@@ -109,21 +94,23 @@ export default model('holding', {
 			fields: {
 				headline: { kind: 'text' },
 				source_name: { kind: 'text', optional: true },
-				url: { kind: 'text' }
+				url: { kind: 'text', format: 'url' }
 			}
 		}
 	},
 	constraints: {
-		/** A statement updates the line it names (`+statement.sync.ts`). */
 		holding_key: {
 			unique: ['instrument', 'currency'],
 			import_key: true,
 			message: 'errors.duplicate_holding'
 		},
-		/** A facility is owed: its base value is never positive, so the metrics add up without a model of its own. */
 		loan_is_owed: {
 			check: { or: [{ asset_class: { ne: 'loan' } }, { value_base: { lte: '0' } }] },
 			message: 'errors.loan_is_owed'
+		},
+		fx_rate_positive: {
+			check: { or: [{ fx_rate: { is_null: true } }, { fx_rate: { gt: '0' } }] },
+			message: 'errors.fx_rate_positive'
 		}
 	},
 	indexes: {
@@ -131,7 +118,6 @@ export default model('holding', {
 	},
 	queries: {
 		default: 'all',
-		names: { fields: ['instrument', 'symbol'] },
 		statement: {
 			fields: [
 				'instrument',
@@ -147,6 +133,7 @@ export default model('holding', {
 				'market_value',
 				'value_base',
 				'accrued_interest',
+				'risk_rating',
 				'price_date',
 				'detail',
 				'research_direction'
@@ -154,8 +141,8 @@ export default model('holding', {
 		}
 	},
 	create: {
-		fields: 'all',
-		filled: { fields: ['value_base'] },
+		fields: OWNER_HOLDING_FIELDS,
+		filled: { fields: ['market_value', 'value_base'] },
 		transform: function* (changes, ctx) {
 			return yield* withTotals(
 				changes.map(({ set, after }) => ({ before: null, set, after })),
@@ -164,7 +151,7 @@ export default model('holding', {
 		}
 	},
 	update: {
-		fields: 'all',
+		fields: { exclude: ['statement_base_currency'] },
 		transform: function* (changes, ctx) {
 			return yield* withTotals(changes, ctx);
 		}

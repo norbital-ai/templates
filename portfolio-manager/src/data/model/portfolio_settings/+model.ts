@@ -1,16 +1,11 @@
 import { model } from '@norbital-ai/fuselage';
 
-/**
- * The workspace's portfolio configuration, one row: the currency the book is valued in and the benchmarks the markets
- * table leads with. A workspace in another currency changes this row, never the source.
- */
 export default model('portfolio_settings', {
 	description: 'models.portfolio_settings.description',
 	icon: 'lucide:settings',
 	record_label: "'Portfolio settings'",
 	fields: {
 		base_currency: { kind: 'currency' },
-		/** The indices the markets table leads with, by quote symbol ("^GSPC", "^STI"). */
 		benchmarks: {
 			kind: 'object',
 			many: true,
@@ -18,9 +13,7 @@ export default model('portfolio_settings', {
 			key: 'symbol',
 			fields: { name: { kind: 'text', optional: true }, symbol: { kind: 'text' } }
 		},
-		/** Optional standing guidance for the daily portfolio agent's report focus and priorities. */
 		report_focus: { kind: 'text', optional: true },
-		/** Optional explicit envoy channel used to deliver the daily report PDF to subscribers. */
 		report_channel: {
 			kind: 'ref',
 			to: 'sys_integration',
@@ -32,7 +25,20 @@ export default model('portfolio_settings', {
 		default: 'all',
 		currency: { fields: ['base_currency'] }
 	},
-	create: { fields: 'all' },
+	create: {
+		fields: 'all',
+		transform: function* (changes, ctx) {
+			if (changes.length > 1) return yield* ctx.refuse('errors.settings_singleton', { row: 1 });
+			const portfolio_settings = yield* ctx.query.portfolio_settings({
+				name: 'currency',
+				limit: 1
+			});
+			if (portfolio_settings.rows.length > 0) {
+				return yield* ctx.refuse('errors.settings_singleton', { row: 0 });
+			}
+			return changes.map(({ set }) => set);
+		}
+	},
 	update: { fields: 'all' },
 	delete: {}
 });

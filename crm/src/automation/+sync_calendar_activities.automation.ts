@@ -1,17 +1,14 @@
-import { automation, type WriteInput, type Row } from '@norbital-ai/fuselage';
-import { Effect, Schema } from 'effect';
+import { automation, type WriteInput } from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
 import { matchContact } from '../lib/conversations.js';
-import { activityOf, guestsOf } from '../lib/calendar.js';
+import { activityIdOf, participantEmails } from '../lib/calendar.js';
 
-class CalendarActivityFailure extends Schema.TaggedError<CalendarActivityFailure>()(
-	'CalendarActivityFailure',
-	{ message: Schema.String }
-) {}
 export default automation({
 	description: 'automations.sync_calendar_activities.description',
 	input: { ids: { kind: 'ref', to: 'calendar_entries', many: true } },
 	policies: ['calendar_activities'],
 	concurrency: { max: 1 },
+	retry: { attempts: 3, backoff: '1s' },
 	run: function* ({ ids }, ctx) {
 		const entries = yield* ctx.query.calendar_entries({
 			name: 'default',
@@ -19,17 +16,21 @@ export default automation({
 		});
 		if (entries.rows.length === 0) return;
 
-		const events = entries.rows.map((entry) => ({ entry, event: entry.source_event }));
-		const handlesOf = (event: Row<'calendar_entries'>['source_event']) =>
-			[...(event.attendees ?? []), ...(event.organizer == null ? [] : [event.organizer])]
-				.filter((participant) => !participant.self && participant.responseStatus !== 'declined')
-				.flatMap((participant) =>
-					participant.email == null ? [] : [participant.email.trim().toLowerCase()]
-				);
-		const emails = [...new Set(events.flatMap(({ event }) => handlesOf(event)))];
+		const emails = [...new Set(entries.rows.flatMap((entry) => participantEmails(entry)))];
+		const stampedIds = [
+			...new Set(
+				entries.rows.flatMap((entry) => {
+					const id = activityIdOf(entry.norbital_activity);
+					return id === null ? [] : [id];
+				})
+			)
+		];
 		const { contacts, existing, created } = yield* Effect.all(
 			{
-				contacts: ctx.query.contacts({ name: 'handles', where: { email_key: { in: emails } } }),
+				contacts:
+					emails.length === 0
+						? Effect.succeed({ rows: [] })
+						: ctx.query.contacts({ name: 'handles', where: { email_key: { in: emails } } }),
 				existing: ctx.query.activities({
 					name: 'row',
 					where: {
@@ -38,40 +39,33 @@ export default automation({
 					}
 				}),
 				// meetings created in HQ, stamped on the event HQ wrote
-				created: ctx.query.activities({
-					name: 'row',
-					where: {
-						id: {
-							in: [
-								...new Set(
-									events.flatMap(({ event }) => {
-										const id = activityOf(event);
-										return id === null ? [] : [id];
-									})
-								)
-							]
-						},
-						kind: { eq: 'meeting' }
-					}
-				})
+				created:
+					stampedIds.length === 0
+						? Effect.succeed({ rows: [] })
+						: ctx.query.activities({
+								name: 'row',
+								where: { id: { in: stampedIds }, kind: { eq: 'meeting' } }
+							})
 			},
 			{ concurrency: 'unbounded' }
 		);
-		const projects = yield* ctx.query.projects({
-			name: 'card',
-			where: {
-				company_id: {
-					in: [
-						...new Set(
-							contacts.rows.flatMap((contact) =>
-								contact.company_id == null ? [] : [contact.company_id]
-							)
-						)
-					]
-				},
-				not: { status: { in: ['complete', 'on_hold'] } }
-			}
-		});
+
+		const matchedCompanyIds = [
+			...new Set(
+				contacts.rows.flatMap((contact) => (contact.company_id == null ? [] : [contact.company_id]))
+			)
+		];
+		const projects =
+			matchedCompanyIds.length === 0
+				? { rows: [] }
+				: yield* ctx.query.projects({
+						name: 'card',
+						where: {
+							company_id: { in: matchedCompanyIds },
+							not: { status: { in: ['complete', 'on_hold'] } }
+						}
+					});
+
 		const activities = new Map(
 			existing.rows.map((activity) => [
 				JSON.stringify([activity.source_calendar, activity.external_id]),
@@ -82,30 +76,33 @@ export default automation({
 		const creates: Extract<WriteInput<'activities.create'>, readonly unknown[]>[number][] = [];
 		const updates: Extract<WriteInput<'activities.update'>, readonly unknown[]>[number][] = [];
 		const updatedIds = new Set<string>();
-		for (const { entry, event } of events) {
+
+		for (const entry of entries.rows) {
 			const sourceKey = JSON.stringify(['google-calendar', entry.id]);
 			const identity = JSON.stringify([entry.id, entry.external_id]);
 			if (seen.has(identity)) continue;
 			seen.add(identity);
-			const stamped = created.rows.find(
-				(activity) =>
-					activity.id === activityOf(event) &&
-					(activity.source_calendar === null || activity.source_calendar === entry.id)
-			);
+			const stampedId = activityIdOf(entry.norbital_activity);
+			const stamped =
+				stampedId === null
+					? undefined
+					: created.rows.find(
+							(activity) =>
+								activity.id === stampedId &&
+								(activity.source_calendar === null || activity.source_calendar === entry.id)
+						);
 			const before = activities.get(identity) ?? stamped;
 			const cancelled = entry.event_status === 'cancelled';
+
 			if (before !== undefined) {
 				if (updatedIds.has(before.id)) continue;
-				// a Google version HQ already applied (its etag and status; a cancellation HQ already holds), or an HQ edit
-				// still on its way to Google (applying the older event would undo it): link only. HQ's own write coming back is
-				// applied once, which records its etag. A cancellation's entry keeps its last event, so it is matched by status.
+				// a Google version HQ already applied, or an HQ edit still on its way to Google (applying the older event
+				// would undo it): link only. A cancellation's entry keeps its last event, so it is matched by status.
 				const echo = cancelled
 					? before.calendar_status === 'cancelled'
 					: before.calendar_etag !== null &&
-						before.calendar_etag === (event.etag ?? null) &&
+						before.calendar_etag === (entry.etag ?? null) &&
 						before.calendar_status === entry.event_status;
-				// Routing and notes also enqueue the write callback, which skips them. Only a meeting
-				// edited for Google has a calendar revision that an older event could undo.
 				const pending =
 					before.calendar_revision > 0 && before.$sync?.['google_calendar']?.status === 'pending';
 				if (echo || pending) {
@@ -122,7 +119,6 @@ export default automation({
 					}
 					continue;
 				}
-				// cancelled in Google: the meeting is kept as it was, only cancelled
 				if (cancelled) {
 					updatedIds.add(before.id);
 					updates.push({
@@ -135,12 +131,14 @@ export default automation({
 					continue;
 				}
 			}
+
 			// cancelled before HQ knew its guests: it never was a meeting of a client's
 			if (before === undefined && cancelled) continue;
-			const emails = new Set(handlesOf(event));
+
+			const entryEmails = participantEmails(entry);
 			const matched = [
 				...new Map(
-					[...emails].flatMap((email) => {
+					entryEmails.flatMap((email) => {
 						const contact = matchContact(email, contacts.rows);
 						return contact == null ? [] : [[contact.id, contact] as const];
 					})
@@ -163,14 +161,13 @@ export default automation({
 								project.status !== 'on_hold'
 						);
 			const project = jobs.length === 1 ? (jobs[0]?.id ?? null) : null;
-			// a meeting created in HQ keeps the filing its member chose
 			const manual =
 				before?.calendar_manual === true || (before !== undefined && before.source_key == null);
 			const scheduled = {
 				subject: entry.subject,
 				detail: entry.description,
 				location: entry.location,
-				attendees: guestsOf(event),
+				attendees: entry.attendee_emails ?? [],
 				occurred_at: entry.start_at ?? before?.occurred_at ?? ctx.now,
 				happened_on: entry.start_on,
 				scheduled_start_at: entry.start_at,
@@ -178,7 +175,7 @@ export default automation({
 				scheduled_start_on: entry.start_on,
 				scheduled_end_on: entry.end_on,
 				calendar_status: entry.event_status,
-				calendar_etag: event.etag ?? null,
+				calendar_etag: entry.etag ?? null,
 				calendar_account: entry.account,
 				calendar_id: before?.calendar_id ?? entry.calendar_id
 			};
@@ -223,15 +220,13 @@ export default automation({
 				});
 			}
 		}
+
 		if (creates.length > 0 || updates.length > 0) {
 			const outcome = yield* ctx.transaction([
 				...(creates.length > 0 ? [ctx.create.activities(creates)] : []),
 				...(updates.length > 0 ? [ctx.update.activities(updates)] : [])
 			]);
-			if (outcome.kind !== 'committed')
-				return yield* Effect.fail(
-					new CalendarActivityFailure({ message: 'Calendar activity could not be registered.' })
-				);
+			if (outcome.kind !== 'committed') return yield* ctx.refuse('errors.calendar_activity_failed');
 		}
 	}
 });

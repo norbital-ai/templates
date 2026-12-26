@@ -1,7 +1,6 @@
 <script lang="ts">
-	import { DateTime, Effect } from 'effect';
+	import { DateTime } from 'effect';
 	import {
-		toast,
 		Alert,
 		Badge,
 		Button,
@@ -16,13 +15,14 @@
 		PointInput,
 		Section,
 		Spinner,
+		SteadyLabel,
+		TableSkeleton,
 		Textarea,
 		type Point,
 		use_act
 	} from '@norbital-ai/ui';
 	import { create_radio_group } from '@norbital-ai/ui/behaviors';
-	import { async_action } from '@norbital-ai/ui/effect';
-	import { Instant, type Id, type StartInput } from '@norbital-ai/fuselage';
+	import { Instant, type Id } from '@norbital-ai/fuselage';
 	import type { PublicPageContext } from '@norbital-ai/fuselage/page';
 	import {
 		AppShell,
@@ -36,32 +36,34 @@
 		Surface
 	} from '@norbital-ai/ui/layout';
 	import SlotPicker from '../../lib/SlotPicker.svelte';
-	import { formatCalendarDate } from '../../lib/format.js';
+	import { everyRow } from '../../lib/every-row.svelte.js';
+	import { epochMs, formatCalendarDate } from '../../lib/format.js';
 	import { normalizeSkill, REPEATS } from '../../lib/matching.js';
 
 	let { ctx }: { ctx: PublicPageContext } = $props();
 	const uid = $props.id();
 	const t = (...args: Parameters<PublicPageContext['t']>) => ctx.t(...args);
 	const zone = $derived(ctx.tz);
-	const minuteClock = $derived(ctx.clock('minute'));
 	const me = $derived(ctx.actor?.kind === 'member' ? ctx.actor : null);
 	const repeatWord = (value: (typeof REPEATS)[number]) =>
 		ctx.t(`models.bookings.fields.repeat.${value}`);
 	const STEPS = ['details', 'time', 'done'] as const;
 
-	const catalog = $derived(
+	const catalog = everyRow(() =>
 		me !== null
 			? null
-			: ctx.query.services({ name: 'portal', order_by: { name: 'asc' }, limit: 50 })
+			: (after) =>
+					ctx.query.services({ name: 'portal', order_by: { name: 'asc' }, limit: 50, after })
 	);
-	const openings = $derived(
+	const openings = everyRow(() =>
 		me !== null
 			? null
-			: ctx.query.openings({ name: 'portal', order_by: { day: 'asc' }, limit: 500 })
+			: (after) =>
+					ctx.query.openings({ name: 'portal', order_by: { day: 'asc' }, limit: 500, after })
 	);
 	const openingSummary = $derived.by(() => {
 		const by = new Map<Id<'services'>, { count: number; nextDay: string | null }>();
-		for (const row of openings?.current?.rows ?? []) {
+		for (const row of openings.rows ?? []) {
 			if (row.starts.length === 0) continue;
 			const cur = by.get(row.service);
 			if (cur === undefined) by.set(row.service, { count: row.starts.length, nextDay: row.day });
@@ -73,28 +75,30 @@
 	const customers = $derived(
 		me === null ? null : ctx.query.customers({ name: 'customer', limit: 1 })
 	);
-	const services = $derived(
+	const services = everyRow(() =>
 		me === null
 			? null
-			: ctx.query.services({
-					name: 'customer',
-					order_by: { name: 'asc' },
-					limit: 50,
-					omit: ['category', 'price']
-				})
+			: (after) =>
+					ctx.query.services({
+						name: 'customer',
+						order_by: { name: 'asc' },
+						limit: 50,
+						after,
+						omit: ['category', 'price']
+					})
 	);
-	const providers = $derived(
-		me === null ? null : ctx.query.providers({ name: 'customer', limit: 100 })
+	const providers = everyRow(() =>
+		me === null ? null : (after) => ctx.query.providers({ name: 'customer', limit: 100, after })
 	);
-	const failure = $derived(customers?.error ?? services?.error ?? providers?.error);
+	const failure = $derived(customers?.error ?? services.error ?? providers.error);
 	const known = $derived(customers?.current?.rows[0]);
 
 	let service = $state<Id<'services'> | null>(null);
 	const serviceGroup = create_radio_group({
-		items: () => (catalog?.current?.rows ?? []).map((item) => item.id),
+		items: () => (catalog.rows ?? []).map((item) => item.id),
 		value: () => service ?? undefined,
 		on_change: (next) => {
-			const match = catalog?.current?.rows.find((item) => item.id === next);
+			const match = catalog.rows?.find((item) => item.id === next);
 			if (match !== undefined) service = match.id;
 		},
 		orientation: 'both'
@@ -109,16 +113,17 @@
 				readonly _tag: 'time';
 				readonly quote: Id<'availability_requests'>;
 				readonly starts: readonly string[];
-				/** Some travel is estimated; the booking checks it again. */
 				readonly estimated: boolean;
 				readonly start: string | null;
 		  }
 		| { readonly _tag: 'done'; readonly request: Id<'booking_requests'> };
 
 	let nameOverride = $state<string | null>(null);
+	let emailOverride = $state<string | null>(null);
 	let addressOverride = $state<string | null>(null);
 	let locationOverride = $state<LocationOverride>({ _tag: 'inherit' });
 	const name = $derived(nameOverride ?? known?.name ?? '');
+	const email = $derived(emailOverride ?? known?.email ?? '');
 	const address = $derived(addressOverride ?? known?.address ?? '');
 	const location = $derived<Point | null>(
 		locationOverride._tag === 'inherit' ? (known?.location ?? null) : locationOverride.value
@@ -130,8 +135,10 @@
 	let wizard = $state<WizardStep>({ _tag: 'details' });
 
 	function changeAddress(next: string | null) {
-		if (next !== address) locationOverride = { _tag: 'set', value: null };
-		addressOverride = next ?? '';
+		const trimmed = next ?? '';
+		if (locationOverride._tag === 'inherit' && trimmed !== (known?.address ?? ''))
+			locationOverride = { _tag: 'set', value: null };
+		addressOverride = trimmed;
 	}
 
 	const days = $derived.by(() => {
@@ -153,33 +160,31 @@
 				})
 	);
 	const settledRow = $derived(settled?.current?.rows[0]);
-	const chosen = $derived(services?.current?.rows.find((s) => s.id === service));
-	const mismatch = $derived.by(() => {
-		if (providerChoice.kind !== 'preferred' || chosen === undefined) return false;
-		const preferredId = providerChoice.provider;
-		const row = providers?.current?.rows.find((p) => p.id === preferredId);
-		if (row === undefined) return false;
+	const firstAppointment = $derived(
+		[...(settledRow?.booking?.appointments ?? [])].sort(
+			(a, b) => epochMs(a.slot.start) - epochMs(b.slot.start)
+		)[0]
+	);
+	const chosen = $derived(services.rows?.find((s) => s.id === service));
+	const eligibleProviders = $derived.by(() => {
+		const all = providers.rows ?? [];
+		if (chosen === undefined) return all;
 		const want = normalizeSkill(chosen.skill);
-		return !row.skills.some((s) => normalizeSkill(s) === want);
+		return all.filter((p) => p.skills.some((s) => normalizeSkill(s) === want));
 	});
-
-	const first = $derived.by(() => {
-		const booking = settledRow?.booking;
-		return booking == null
-			? null
-			: ctx.query.appointments({
-					name: 'customer',
-					where: { booking: { eq: booking } },
-					order_by: { number: 'asc' },
-					limit: 1,
-					omit: ['booking']
-				});
+	const mismatch = $derived.by(() => {
+		const choice = providerChoice;
+		return (
+			choice.kind === 'preferred' &&
+			chosen !== undefined &&
+			!eligibleProviders.some((p) => p.id === choice.provider)
+		);
 	});
 
 	const summary = $derived.by(() => {
 		const r = settledRow;
 		if (r == null) return [];
-		const appt = first?.current?.rows[0];
+		const appt = firstAppointment;
 		return [
 			{ icon: 'lucide:briefcase', label: t('app.portal.row_service'), value: chosen?.name ?? '' },
 			{
@@ -218,20 +223,21 @@
 	});
 
 	function addToCalendar(reference: string) {
-		const slot = first?.current?.rows[0]?.slot;
+		const slot = firstAppointment?.slot;
 		if (slot == null) return;
 		const end =
 			slot.end ??
 			DateTime.formatIso(
 				DateTime.add(DateTime.makeUnsafe(slot.start), { minutes: chosen?.duration_minutes ?? 60 })
 			);
+		const stamp = DateTime.formatIso(DateTime.nowUnsafe()).replace(/[-:]|\.\d{3}/g, '');
 		const ics = [
 			'BEGIN:VCALENDAR',
 			'VERSION:2.0',
 			'PRODID:-//booking portal//EN',
 			'BEGIN:VEVENT',
 			`UID:${reference}@portal`,
-			`DTSTAMP:${minuteClock.now.replace(/[-:]|\.\d{3}/g, '')}`,
+			`DTSTAMP:${stamp}`,
 			`DTSTART:${slot.start.replace(/[-:]|\.\d{3}/g, '')}`,
 			`DTEND:${end.replace(/[-:]|\.\d{3}/g, '')}`,
 			`SUMMARY:${chosen?.name ?? ''}`,
@@ -246,32 +252,26 @@
 	const ready = $derived(
 		me !== null && service !== null && name.trim() !== '' && address.trim() !== '' && !mismatch
 	);
+	const quoting = use_act(ctx);
 	const save = use_act(ctx);
 
-	/** The open times for what the customer chose, as the server works them out. */
-	const quoting = async_action((input: StartInput<'portal_quote'>) =>
-		ctx.run('portal_quote', input).pipe(
-			Effect.tapError((error) =>
-				Effect.sync(() => {
-					toast.error(error.message);
-				})
-			),
-			Effect.tap((quote) =>
-				Effect.sync(() => {
-					wizard = { _tag: 'time', ...quote, start: null };
-				})
-			)
-		)
-	);
 	function chooseTime() {
-		if (!ready || service === null) return;
-		quoting.run({
-			service,
-			address: address.trim(),
-			location,
-			provider: providerChoice.kind === 'preferred' ? providerChoice.provider : null,
-			repeat
-		});
+		if (!ready || service === null || quoting.pending) return;
+		quoting.run(
+			ctx.run('portal_quote', {
+				service,
+				address: address.trim(),
+				location,
+				provider: providerChoice.kind === 'preferred' ? providerChoice.provider : null,
+				repeat
+			}),
+			{
+				saved: t('app.portal.times_updated'),
+				then: (quote) => {
+					wizard = { _tag: 'time', ...quote, start: null };
+				}
+			}
+		);
 	}
 
 	function confirm() {
@@ -281,12 +281,14 @@
 		const selectedStart = wizard.start === null ? undefined : Instant.parse(wizard.start);
 		const availability = wizard.quote;
 		if (phone == null || selectedService === null || selectedStart === undefined) return;
+		const trimmedEmail = email.trim();
 		save.run(
 			ctx.create.booking_requests([
 				{
 					availability,
 					name: name.trim(),
 					phone,
+					...(trimmedEmail === '' ? {} : { email: trimmedEmail }),
 					address: address.trim(),
 					service: selectedService,
 					start: selectedStart,
@@ -323,12 +325,12 @@
 			<Stack gap="lg">
 				<Surface as="header" tone="subtle" padding="sm" radius="control">
 					<Stack gap="sm">
-						<p class="text-sm text-muted-foreground" data-portal-org>{ctx.org.name}</p>
-						<Inline as="ol" gap="lg" class="text-sm" aria-label={t('app.portal.title')}>
+						<p class="text-meta text-muted-foreground" data-portal-org>{ctx.org.name}</p>
+						<Inline as="ol" gap="lg" class="text-meta" aria-label={t('app.portal.title')}>
 							{#each STEPS as s, i (s)}
 								<li
 									aria-current={wizard._tag === s ? 'step' : undefined}
-									class={wizard._tag === s ? 'font-medium' : 'text-muted-foreground'}
+									class={wizard._tag === s ? 'text-label' : 'text-muted-foreground'}
 								>
 									{i + 1}. {t(`app.portal.step_${s}`)}
 								</li>
@@ -340,18 +342,13 @@
 				{#if wizard._tag === 'details'}
 					{#if me === null}
 						<Stack gap="lg">
-							{#if catalog?.error || openings?.error}
+							{#if catalog.error || openings.error}
 								<Alert.Root variant="destructive">
-									<Alert.Title>{(catalog?.error ?? openings?.error)?.message}</Alert.Title>
+									<Alert.Title>{(catalog.error ?? openings.error)?.message}</Alert.Title>
 								</Alert.Root>
-							{:else if catalog?.current === undefined || openings?.current === undefined}
-								<Surface tone="subtle" padding="md" radius="control" role="status" aria-busy="true">
-									<Inline gap="sm" align="center">
-										<Spinner />
-										<span class="text-sm text-muted-foreground">{t('component.loading')}</span>
-									</Inline>
-								</Surface>
-							{:else if catalog.current.rows.length > 0}
+							{:else if catalog.rows === undefined || openings.rows === undefined}
+								<TableSkeleton />
+							{:else if catalog.rows.length > 0}
 								<Stack gap="sm">
 									<h2 class="text-overline">{t('app.portal.browse_services')}</h2>
 									<Grid
@@ -360,7 +357,7 @@
 										{...serviceGroup.root_attrs()}
 										aria-label={t('app.portal.browse_services')}
 									>
-										{#each catalog.current.rows as item (item.id)}
+										{#each catalog.rows as item (item.id)}
 											{@const stats = openingSummary.get(item.id)}
 											{@const selected = service === item.id}
 											<Bound
@@ -383,7 +380,7 @@
 														{/if}
 													</Cluster>
 													{#if item.description}
-														<p class="text-sm text-muted-foreground">{item.description}</p>
+														<p class="text-body text-muted-foreground">{item.description}</p>
 													{/if}
 													<p class="text-meta tabular-nums">
 														{t('app.booking.duration', { minutes: item.duration_minutes })} · {format(
@@ -412,7 +409,7 @@
 							{/if}
 
 							<Stack gap="sm">
-								<p class="text-sm text-muted-foreground">{t('app.portal.verify_to_book')}</p>
+								<p class="text-body text-muted-foreground">{t('app.portal.verify_to_book')}</p>
 								<PhoneVerify {ctx} session={ctx.session} />
 							</Stack>
 						</Stack>
@@ -420,16 +417,11 @@
 						<Alert.Root variant="destructive">
 							<Alert.Title>{failure.message}</Alert.Title>
 						</Alert.Root>
-					{:else if customers?.current === undefined || services?.current === undefined || providers?.current === undefined}
-						<Surface tone="subtle" padding="md" radius="control" role="status" aria-busy="true">
-							<Inline gap="sm" align="center">
-								<Spinner />
-								<span class="text-sm text-muted-foreground">{t('component.loading')}</span>
-							</Inline>
-						</Surface>
+					{:else if customers?.current === undefined || services.rows === undefined || providers.rows === undefined}
+						<TableSkeleton />
 					{:else}
 						<Stack gap="lg">
-							<p class="text-sm text-muted-foreground">{me.phone} · {t('app.portal.verified')}</p>
+							<p class="text-meta text-muted-foreground">{me.phone} · {t('app.portal.verified')}</p>
 							<Grid minimum="compact" gap="md">
 								<FieldControl
 									id={`${uid}-service`}
@@ -446,12 +438,23 @@
 										value={service}
 										clearable
 										placeholder={t('app.booking.select_service')}
-										options={services.current.rows.map((s) => ({
+										options={services.rows.map((s) => ({
 											value: s.id,
 											label: s.name
 										}))}
 										on_change={(value) => {
 											service = value;
+											const nextService = services.rows?.find((s) => s.id === value);
+											const choice = providerChoice;
+											if (choice.kind === 'preferred' && nextService !== undefined) {
+												const want = normalizeSkill(nextService.skill);
+												const stillQualified = providers.rows?.some(
+													(p) =>
+														p.id === choice.provider &&
+														p.skills.some((s) => normalizeSkill(s) === want)
+												);
+												if (!stillQualified) providerChoice = { kind: 'any' };
+											}
 										}}
 									/>
 								</FieldControl>
@@ -478,9 +481,7 @@
 									{address}
 									on_address={changeAddress}
 									on_change={(next) => {
-										queueMicrotask(() => {
-											locationOverride = { _tag: 'set', value: next };
-										});
+										locationOverride = { _tag: 'set', value: next };
 									}}
 								/>
 							</FieldControl>
@@ -496,6 +497,17 @@
 										}}
 									/>
 								</FieldControl>
+								<FieldControl id={`${uid}-email`} label={t('app.portal.email')}>
+									<Input
+										id={`${uid}-email`}
+										type="email"
+										autocomplete="email"
+										value={email}
+										oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
+											emailOverride = e.currentTarget.value;
+										}}
+									/>
+								</FieldControl>
 								<FieldControl
 									id={`${uid}-provider`}
 									label={t('app.booking.provider')}
@@ -506,7 +518,7 @@
 										value={providerChoice.kind === 'preferred' ? providerChoice.provider : null}
 										clearable
 										placeholder={t('app.booking.no_preference')}
-										options={providers.current.rows.map((p) => ({
+										options={eligibleProviders.map((p) => ({
 											value: p.id,
 											label: p.name
 										}))}
@@ -535,19 +547,19 @@
 							<Button
 								variant="brand"
 								size="lg"
-								class="w-full"
-								disabled={!ready || quoting.phase.status === 'running'}
+								disabled={!ready || quoting.pending}
 								onclick={chooseTime}
 							>
-								{#if quoting.phase.status === 'running'}<Spinner class="size-4" />{/if}{t(
-									'app.portal.choose_time'
-								)}
+								<SteadyLabel
+									text={quoting.pending ? t('component.loading') : t('app.portal.choose_time')}
+									other={t('app.portal.choose_time')}
+								/>
 							</Button>
 						</Stack>
 					{/if}
 				{:else if wizard._tag === 'time'}
 					<Stack gap="lg">
-						<p class="text-sm text-muted-foreground">{chosen?.name} · {address}</p>
+						<p class="text-body text-muted-foreground">{chosen?.name} · {address}</p>
 						{#if days.length === 0}
 							<EmptyState variant="inset" title={t('app.portal.no_times')} />
 						{:else}
@@ -570,15 +582,16 @@
 							<Button
 								variant="brand"
 								size="lg"
-								class="w-full"
 								disabled={wizard.start === null || save.pending}
 								onclick={confirm}
 							>
-								{#if save.pending}<Spinner class="size-4" />{/if}{t('app.portal.confirm')}
+								<SteadyLabel
+									text={save.pending ? t('component.loading') : t('app.portal.confirm')}
+									other={t('app.portal.confirm')}
+								/>
 							</Button>
 							<Button
 								variant="ghost"
-								class="w-full"
 								onclick={() => {
 									wizard = { _tag: 'details' };
 								}}
@@ -617,18 +630,18 @@
 								<h2 class="text-heading">
 									{booked ? t('app.portal.booked_title') : t('app.portal.follow_up_title')}
 								</h2>
-								<p class="max-w-prose text-sm text-muted-foreground">
+								<p class="max-w-prose text-body text-muted-foreground">
 									{booked ? t('app.portal.booked_body') : t('app.portal.follow_up_body')}
 								</p>
 							</Stack>
 
 							<Surface tone="card" padding="md" radius="control">
-								<Stack as="dl" gap="sm" divided class="text-sm">
+								<Stack as="dl" gap="sm" divided class="text-body">
 									{#each summary as row (row.label)}
 										<Grid tracks="auto minmax(6rem,8rem) minmax(0,1fr)" gap="sm" align="center">
 											<Icon name={row.icon} class="size-4 shrink-0 text-muted-foreground" />
 											<dt class="text-muted-foreground">{row.label}</dt>
-											<dd class="min-w-0 font-medium">{row.value}</dd>
+											<dd class="min-w-0 text-label">{row.value}</dd>
 										</Grid>
 									{/each}
 								</Stack>
@@ -636,16 +649,14 @@
 
 							<Stack gap="sm">
 								{#if booked}
-									<Button variant="outline" class="w-full" onclick={() => addToCalendar(r.number)}>
-										<Icon name="lucide:calendar-plus" class="size-4" />{t(
-											'app.portal.add_to_calendar'
-										)}
+									<Button variant="outline" onclick={() => addToCalendar(r.number)}>
+										<Icon name="lucide:calendar-plus" />{t('app.portal.add_to_calendar')}
 									</Button>
 								{/if}
-								<Button variant="brand" class="w-full" href="appointments">
+								<Button variant="brand" href="appointments">
 									{t('app.portal.my_bookings')}
 								</Button>
-								<Button variant="ghost" class="w-full" onclick={again}>
+								<Button variant="ghost" onclick={again}>
 									{t('app.portal.another')}
 								</Button>
 							</Stack>
@@ -654,9 +665,9 @@
 				{/if}
 
 				{#if me !== null && wizard._tag !== 'done'}
-					<a class="text-center text-sm underline underline-offset-4" href="appointments">
+					<Button variant="link" href="appointments">
 						{t('app.portal.my_bookings')}
-					</a>
+					</Button>
 				{/if}
 			</Stack>
 		</Center>

@@ -1,18 +1,16 @@
-import { Effect } from 'effect';
 import { automation, new_id } from '@norbital-ai/fuselage';
-import { usdPerUnit } from '../lib/treasury.js';
+import { BigDecimal, Effect } from 'effect';
+import { decimal, sum, text, usdOn } from '../lib/calculations.js';
 
-/**
- * Earmark it: an earmark for a purchase order no open line covers yet, filled from the order (supplier, amount and
- * currency, the payment date or its financing request's pay-by date) and linked to it. Treasury picks the bank when
- * it allocates the earmark; an order that needs no financing, or is cancelled, is refused.
- */
 export default automation({
 	mode: 'call',
 	description: 'automations.drawdown_earmark_po.description',
-	input: { po: { kind: 'ref', to: 'purchase_order' } },
+	input: {
+		po: { kind: 'ref', to: 'purchase_order' },
+		amount: { kind: 'decimal', scale: 2, optional: true }
+	},
 	policies: ['po_earmarks'],
-	run: function* ({ po }, ctx) {
+	run: function* ({ po, amount }, ctx) {
 		const { purchase_order, po_financing, facility_form } = yield* Effect.all(
 			{
 				purchase_order: ctx.query.purchase_order({
@@ -35,27 +33,32 @@ export default automation({
 			{ concurrency: 'unbounded' }
 		);
 		const order = purchase_order.rows[0];
-		if (order === undefined) return yield* ctx.refuse('errors.po_covered');
-		if (
-			order.is_cancelled ||
-			order.no_financing ||
-			po_financing.rows.some((f) => f.drawdown?.status !== 'cancelled')
-		)
+		if (order === undefined || order.is_cancelled || order.no_financing)
 			return yield* ctx.refuse('errors.po_covered');
-		if (order.supplier === null || Number(order.amount) <= 0)
+		const orderAmount = decimal(order.amount);
+		if (order.supplier === null || !BigDecimal.isPositive(orderAmount))
 			return yield* ctx.refuse('errors.po_incomplete');
-		// the order's currency on its date: the latest rate on or before it
+		const covered = sum(
+			po_financing.rows.flatMap((f) =>
+				f.drawdown !== null && f.drawdown.status !== 'cancelled' ? [decimal(f.drawdown.amount)] : []
+			)
+		);
+		const remaining = BigDecimal.subtract(orderAmount, covered);
+		if (!BigDecimal.isPositive(remaining)) return yield* ctx.refuse('errors.po_covered');
+		const requested = amount == null ? remaining : decimal(amount);
+		if (!BigDecimal.isPositive(requested) || BigDecimal.isGreaterThan(requested, remaining))
+			return yield* ctx.refuse('errors.po_covered');
 		const on = order.po_date ?? ctx.today;
 		const rates =
 			order.currency === 'USD'
 				? []
 				: (yield* ctx.query.fx_rate({
-						name: 'default',
+						name: 'rates',
 						where: { currency: { eq: order.currency }, rate_date: { lte: on } },
 						order_by: { rate_date: 'desc' },
 						limit: 1
 					})).rows;
-		const fx = usdPerUnit(order.currency, on, rates);
+		const fx = usdOn(order.currency, on, rates);
 		if (fx === null) return yield* ctx.refuse('errors.po_no_fx');
 		const line = new_id('drawdown');
 		yield* ctx.transaction([
@@ -63,9 +66,10 @@ export default automation({
 				{
 					id: line,
 					status: 'earmarked',
+					product: order.lc_requested ? 'lc' : 'if',
 					supplier: order.supplier,
 					currency: order.currency,
-					amount: order.amount,
+					amount: text(requested),
 					fx_rate_to_usd: fx,
 					expected_draw_date: order.payment_date ?? facility_form.rows[0]?.pay_by_date ?? null,
 					purpose: order.po_number === null ? null : `PO ${order.po_number}`

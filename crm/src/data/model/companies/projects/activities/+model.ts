@@ -1,4 +1,4 @@
-import { Effect } from 'effect';
+import { DateTime, Effect } from 'effect';
 import { Instant, model } from '@norbital-ai/fuselage';
 import type { CreateInput, Row, StoredTree, WriteCtx } from '@norbital-ai/fuselage';
 import { customerForProject } from '../../../../../lib/customer.js';
@@ -6,7 +6,6 @@ import { deriveFrom } from '../../../../../lib/derive.js';
 import { BEYOND_SOURCE, messageImportAllows } from '../../../../../lib/message-import.js';
 import { calendarAccountOf, syncedChange } from '../../../../../lib/calendar.js';
 
-/** What identifies a captured message's source: set once, never edited. */
 const SOURCE = [
 	'source_key',
 	'thread_key',
@@ -48,101 +47,91 @@ const FILING = [
 type Patch = Partial<Omit<CreateInput<'activities'>, 'status'>>;
 type Entry = {
 	readonly input: Patch;
-	/** The row after the write: on update, the stored row with `input` applied. */
 	readonly after: Patch;
 	readonly before: StoredTree<'activities', 'update'> | undefined;
 };
 const ids = <T>(values: readonly (T | null | undefined)[]) => [
 	...new Set(values.filter((v): v is T => v != null))
 ];
-/**
- * What every activity write derives, created or updated: its customer from the job or contact, the source message's
- * account and thread, a member's own calendar for a new meeting and one more calendar revision for each of their
- * edits to a synced meeting, and manual filing. Two reads for the whole batch.
- */
+
 const derived = Effect.fnUntraced(function* (
 	entries: readonly Entry[],
 	ctx: WriteCtx<'activities'>
 ) {
 	const member = ctx.actor.kind === 'member' ? ctx.actor : null;
-	// a member's new meeting goes to their own Google Calendar; only then is it read
 	const defaultsCalendar =
 		member !== null &&
 		entries.some(
 			({ input, before }) =>
 				before === undefined && input.kind === 'meeting' && input.calendar_account == null
 		);
-	const {
-		projects,
-		contacts,
-		sys_message: sourceMessages,
-		calendar_entries: sourceCalendars
-	} = yield* Effect.all(
+	const projectIds = ids(entries.map(({ after }) => after.project_id));
+	const contactIds = ids(entries.map(({ after }) => after.contact_id));
+	const sourceMessageIds = ids(entries.map(({ after }) => after.source_message));
+	const sourceCalendarIds = ids(entries.map(({ after }) => after.source_calendar));
+	const { projects, contacts, messages, calendars } = yield* Effect.all(
 		{
-			projects: ctx.query.projects({
-				name: 'card',
-				where: {
-					id: { in: ids(entries.map(({ after }) => after.project_id)) }
-				}
-			}),
-			contacts: ctx.query.contacts({
-				name: 'card',
-				where: {
-					id: { in: ids(entries.map(({ after }) => after.contact_id)) }
-				}
-			}),
-			sys_message: ctx.query.sys_message({
-				name: 'default',
-				where: {
-					id: {
-						in: ids(entries.map(({ after }) => after.source_message))
-					}
-				},
-				omit: BEYOND_SOURCE
-			}),
-			calendar_entries: ctx.query.calendar_entries({
-				name: 'calendar',
-				where: {
-					id: {
-						in: ids(entries.map(({ after }) => after.source_calendar))
-					}
-				}
-			})
+			projects:
+				projectIds.length === 0
+					? Effect.succeed({ rows: [] })
+					: ctx.query.projects({ name: 'card', where: { id: { in: projectIds } } }),
+			contacts:
+				contactIds.length === 0
+					? Effect.succeed({ rows: [] })
+					: ctx.query.contacts({ name: 'card', where: { id: { in: contactIds } } }),
+			messages:
+				sourceMessageIds.length === 0
+					? Effect.succeed({ rows: [] })
+					: ctx.query.sys_message({
+							name: 'default',
+							where: { id: { in: sourceMessageIds } },
+							omit: BEYOND_SOURCE
+						}),
+			calendars:
+				sourceCalendarIds.length === 0
+					? Effect.succeed({ rows: [] })
+					: ctx.query.calendar_entries({
+							name: 'calendar',
+							where: { id: { in: sourceCalendarIds } }
+						})
 		},
 		{ concurrency: 'unbounded' }
 	);
-	// One read of the accounts: the source messages' own (an unrelated connection's change never conflicts this
-	// write), the meetings' calendar accounts, and the member's own active Google Calendar when a new meeting needs one.
-	const accounts = (yield* ctx.query.sys_integration({
-		name: 'default',
-		where: {
-			or: [
-				{ id: { in: ids(sourceMessages.rows.map((message) => message.integration)) } },
-				{
-					id: {
-						in: ids(entries.map(({ after }) => after.calendar_account))
-					}
-				},
-				{
-					integration: { eq: 'google_calendar' },
-					owner: { in: defaultsCalendar && member !== null ? [member.id] : [] },
-					active: { eq: true }
-				}
-			]
-		},
-		omit: ['status']
-	})).rows;
-	const sourceAccounts = { rows: accounts },
-		calendarAccounts = { rows: accounts },
-		ownCalendars = {
-			rows: accounts.filter(
-				(account) =>
-					defaultsCalendar &&
-					account.integration === 'google_calendar' &&
-					account.active &&
-					account.owner === member?.id
-			)
-		};
+	// one read of the accounts: the source messages' own, the meetings' calendar accounts, and the member's own
+	// active Google Calendar when a new meeting needs one
+	const integrationIds = ids([
+		...messages.rows.map((message) => message.integration),
+		...entries.map(({ after }) => after.calendar_account)
+	]);
+	const accounts =
+		integrationIds.length === 0 && !defaultsCalendar
+			? []
+			: (yield* ctx.query.sys_integration({
+					name: 'default',
+					where: {
+						or: [
+							...(integrationIds.length > 0 ? [{ id: { in: integrationIds } }] : []),
+							...(defaultsCalendar && member !== null
+								? [
+										{
+											integration: { eq: 'google_calendar' as const },
+											owner: { eq: member.id },
+											active: { eq: true }
+										}
+									]
+								: [])
+						]
+					},
+					omit: ['status']
+				})).rows;
+	const ownCalendars = accounts.filter(
+		(account) =>
+			defaultsCalendar &&
+			account.integration === 'google_calendar' &&
+			account.active &&
+			account.owner === member?.id
+	);
+
 	const result: Patch[] = [];
 	for (const [row, { input, before, after }] of entries.entries()) {
 		const kind = after.kind ?? 'note';
@@ -152,9 +141,9 @@ const derived = Effect.fnUntraced(function* (
 			input.source_calendar !== (before?.source_calendar ?? null)
 		)
 			return yield* ctx.refuse('errors.calendar_source_automatic', { row });
-		const calendar = sourceCalendars.rows.find((entry) => entry.id === after.source_calendar);
-		const source = sourceMessages.rows.find((m) => m.id === after.source_message);
-		const sourceAccount = sourceAccounts.rows.find((account) => account.id === source?.integration);
+		const calendar = calendars.rows.find((entry) => entry.id === after.source_calendar);
+		const source = messages.rows.find((m) => m.id === after.source_message);
+		const sourceAccount = accounts.find((account) => account.id === source?.integration);
 		if (before === undefined && source !== undefined && sourceAccount !== undefined) {
 			if (!(yield* messageImportAllows(sourceAccount, source, ctx)))
 				return yield* ctx.refuse('errors.source_outside_import', { field: 'source_message', row });
@@ -164,7 +153,6 @@ const derived = Effect.fnUntraced(function* (
 			contacts.rows.find((r) => r.id === after.contact_id)?.company_id ??
 			null;
 		const sourceUser = sourceAccount?.owner ?? null;
-		// two-way calendar: a member's edit of a synced meeting is one more revision for Google; sync writes never are
 		let calendarSync: Pick<
 			Patch,
 			'calendar_account' | 'calendar_id' | 'calendar_etag' | 'calendar_revision' | 'calendar_notify'
@@ -173,33 +161,23 @@ const derived = Effect.fnUntraced(function* (
 			if (before !== undefined)
 				for (const field of ['calendar_id', 'calendar_etag', 'calendar_revision'] as const)
 					if (input[field] !== undefined && input[field] !== before[field])
-						return yield* ctx.refuse('errors.calendar_fields_synced', {
-							field,
-							row
-						});
+						return yield* ctx.refuse('errors.calendar_fields_synced', { field, row });
 			if (
 				input.calendar_account != null &&
 				input.calendar_account !== before?.calendar_account &&
-				calendarAccounts.rows.find((account) => account.id === input.calendar_account)?.owner !==
-					member.id
+				accounts.find((account) => account.id === input.calendar_account)?.owner !== member.id
 			)
-				return yield* ctx.refuse('errors.calendar_not_own', {
-					field: 'calendar_account',
-					row
-				});
-			const own = before === undefined ? ownCalendars.rows[0] : undefined;
+				return yield* ctx.refuse('errors.calendar_not_own', { field: 'calendar_account', row });
+			const own = before === undefined ? ownCalendars[0] : undefined;
 			const account = after.calendar_account ?? (own === undefined ? null : calendarAccountOf(own));
 			if (account !== null && (before === undefined || syncedChange(input, before))) {
-				const owner =
-					calendarAccounts.rows.find((r) => r.id === account)?.owner ??
-					ownCalendars.rows.find((r) => r.id === account)?.owner;
+				const owner = accounts.find((r) => r.id === account)?.owner;
 				if (owner !== member.id) return yield* ctx.refuse('errors.calendar_owner_only', { row });
 				calendarSync = {
 					calendar_account: account,
 					calendar_id: before?.calendar_id ?? 'primary',
 					...(before === undefined ? { calendar_etag: null } : {}),
 					calendar_revision: (before?.calendar_revision ?? 0) + 1,
-					// guests are emailed only when this very save asks
 					calendar_notify: input.calendar_notify === true
 				};
 			} else
@@ -208,7 +186,6 @@ const derived = Effect.fnUntraced(function* (
 						? { calendar_etag: null, calendar_revision: 0, calendar_notify: false }
 						: { calendar_notify: before.calendar_notify };
 		}
-		// a member choosing a message's job files it manually: the classifier only rewrites pending or review messages
 		const filed =
 			member !== null &&
 			before?.kind === 'message' &&
@@ -242,7 +219,14 @@ const derived = Effect.fnUntraced(function* (
 							input.occurred_at ??
 							(input.happened_on == null
 								? ctx.now
-								: Instant.unsafe(`${input.happened_on}T00:00:00.000Z`))
+								: Instant.unsafe(
+										DateTime.formatIso(
+											DateTime.makeZonedUnsafe(input.happened_on, {
+												timeZone: ctx.tz,
+												adjustForTimeZone: true
+											})
+										)
+									))
 					}
 				: {})
 		});
@@ -250,11 +234,10 @@ const derived = Effect.fnUntraced(function* (
 	return result;
 });
 
-/** One chronological customer record. Kind selects the payload; source IDs make ingestion idempotent. */
 const assigned = (row: Row<'activities'>) => row.project_id != null || row.company != null;
-/** Evidence a job's extraction reads: assigned, and not a message unless it was filed as useful. */
 const useful = (row: Row<'activities'>) =>
 	assigned(row) && (row.kind !== 'message' || row.classification === 'useful');
+
 export default model('activities', {
 	description: 'models.activities.description',
 	icon: 'lucide:activity',
@@ -274,15 +257,10 @@ export default model('activities', {
 		scheduled_end_on: { kind: 'date', optional: true },
 		calendar_manual: { kind: 'bool', default: false },
 		location: { kind: 'text', optional: true },
-		/** Guests' email addresses; the organiser's own calendar entry is never listed. */
 		attendees: { kind: 'text', many: true, optional: true },
-		/** Two-way sync: the Google calendar a meeting lives in (its account is `calendar_account`). */
 		calendar_id: { kind: 'text', optional: true, hidden: true },
-		/** The Google event version HQ last applied; an inbound event with it is HQ's own echo. */
 		calendar_etag: { kind: 'text', optional: true, hidden: true },
-		/** Bumped by each member edit of a synced meeting: one write to Google per revision. */
 		calendar_revision: { kind: 'int', default: 0, hidden: true },
-		/** Email Google Calendar guests about this edit: opted into per save, never by default. */
 		calendar_notify: { kind: 'bool', default: false },
 		calendar_status: {
 			kind: 'enum',
@@ -290,8 +268,6 @@ export default model('activities', {
 			optional: true
 		},
 		detail: { kind: 'text', format: 'markdown', optional: true },
-		recording: { kind: 'file', accept: ['audio/*', 'video/*'], max: '20MiB', optional: true },
-		/** Images and documents a message carried: `update_requirements` reads them with its text. */
 		attachments: { kind: 'file', accept: ['*/*'], max: '20MiB', many: true, optional: true },
 		source_key: { kind: 'text', optional: true, hidden: true },
 		thread_key: { kind: 'text', optional: true, hidden: true },
@@ -321,15 +297,8 @@ export default model('activities', {
 				cancelled: { to: ['open'] }
 			}
 		},
-		transcription: {
-			kind: 'enum',
-			values: ['none', 'done', 'failed', 'unavailable'],
-			default: 'none'
-		},
-		transcription_error: { kind: 'text', optional: true },
 		notes: { kind: 'text', format: 'markdown', optional: true },
 		notes_at: { kind: 'instant', optional: true },
-		/** The calendar entry a meeting was imported from or linked to; a removed entry unlinks it. */
 		source_calendar: {
 			kind: 'ref',
 			to: 'calendar_entries',
@@ -337,7 +306,6 @@ export default model('activities', {
 			optional: true,
 			on_delete: 'set_null'
 		},
-		/** The member's Google Calendar account a meeting is written to: it picks the sync's instance. */
 		calendar_account: {
 			kind: 'ref',
 			to: 'sys_integration',
@@ -374,13 +342,11 @@ export default model('activities', {
 		by_thread: { on: ['source_key', 'thread_key', 'occurred_at'] },
 		find: { text: ['subject', 'detail', 'handle', 'company', 'project_id'] }
 	},
-	// the layers timelines, replies and meeting notes read with an activity
 	queries: {
 		default: {
 			fields: 'all',
 			project_id: { fields: ['name', 'company_id'], company_id: { fields: ['name', 'uen'] } },
 			company: { fields: ['name', 'stage'] },
-			// an owner shows by name, as every member reads the directory
 			owner: { fields: ['name'] },
 			source_message: { fields: SOURCE_MESSAGE },
 			speakers: {
@@ -428,6 +394,8 @@ export default model('activities', {
 			],
 			source_message: { fields: SOURCE_MESSAGE }
 		},
+		// a captured voice note, whose transcript becomes its detail
+		voice_note: { fields: ['kind', 'detail', 'classification', 'classified_by'] },
 		// a captured message as earlier context for the next one of its thread
 		thread: {
 			fields: [
@@ -466,7 +434,6 @@ export default model('activities', {
 	create: {
 		fields: 'all',
 		filled: { fields: ['company', 'occurred_at', 'status'] },
-		// a recorded activity's audio is created with it, in one act
 		recordings: { fields: ['title', 'audio'] },
 		transform: function* (changes, ctx) {
 			const patches = yield* derived(
@@ -477,9 +444,7 @@ export default model('activities', {
 		},
 		effect: function* (changes, ctx) {
 			const rows = changes.map(({ after }) => after);
-			// filed evidence refreshes its job and customer
 			yield* deriveFrom(rows.filter(useful), ctx);
-			// Native intake starts classification after the whole batch, including voice transcripts, is ready.
 			if (
 				rows.some(
 					(row) =>
@@ -501,7 +466,6 @@ export default model('activities', {
 		effect: function* (changes, ctx) {
 			yield* deriveFrom(
 				changes.flatMap(({ before, after }) =>
-					// a changed or cleared assignment also refreshes the former job and customer
 					before.project_id !== after.project_id || before.company !== after.company
 						? [before, after]
 						: (assigned(after) &&

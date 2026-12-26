@@ -1,9 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
+import { validateSopRule } from '../../../lib/bim/compliance.js';
 
-/**
- * Dynamic, configurable BCA / SCDF / PUB / CORENET X statutory and company tender SOP rules
- * automatically checked against every BIM takeoff and cost estimate.
- */
 export default model('sop_rules', {
 	description: 'models.sop_rules.description',
 	icon: 'lucide:shield-check',
@@ -58,19 +55,12 @@ export default model('sop_rules', {
 			values: ['gte', 'lte', 'eq', 'contains', 'present'],
 			default: 'gte'
 		},
-		/** Numeric threshold (e.g. `850` mm, `95` %, `0` count). */
 		threshold_num: { kind: 'decimal', scale: 2, optional: true },
-		/** Text threshold (e.g. `IFC4`, `FireRating`, `FD60`). */
 		threshold_text: { kind: 'text', optional: true },
-		/** IFC classes this element rule applies to (empty = all elements). */
 		ifc_classes: { kind: 'text', many: true, optional: true },
-		/** Optional case-insensitive keywords narrowing which element names/types are checked (e.g. `fire`, `exit`). */
 		name_contains: { kind: 'text', many: true, optional: true },
-		/** Optional MEP service filter (e.g. `fire_protection`, `domestic_cold_water`). */
 		service_filter: { kind: 'text', many: true, optional: true },
-		/** Statutory code or internal SOP clause reference (e.g. `BCA Accessibility Code 2019 Cl. 4.4.2`). */
 		clause_ref: { kind: 'text', optional: true },
-		/** Actionable fix instruction shown when this rule fails. */
 		remediation: { kind: 'text', optional: true },
 		active: { kind: 'bool', default: true }
 	},
@@ -86,7 +76,41 @@ export default model('sop_rules', {
 		/** A rule's measure and limit, as findings are judged and resolved against it. */
 		checks: { fields: ['code', 'metric', 'threshold_num', 'ifc_classes', 'active'] }
 	},
-	create: { fields: 'all' },
-	update: { fields: 'all' },
+	create: {
+		fields: 'all',
+		transform: function* (changes, ctx) {
+			for (const [row, { after }] of changes.entries()) {
+				const check = validateSopRule({
+					scope: after.scope ?? 'element',
+					metric: after.metric ?? 'min_width_mm',
+					operator: after.operator ?? 'gte',
+					threshold_num: after.threshold_num ?? null,
+					threshold_text: after.threshold_text ?? null
+				});
+				if (!check.ok) {
+					return yield* ctx.refuse('errors.invalid_sop_rule', { field: check.field, row });
+				}
+			}
+			return changes.map(({ set }) => set);
+		}
+	},
+	update: {
+		fields: 'all',
+		transform: function* (changes, ctx) {
+			for (const [row, { after }] of changes.entries()) {
+				const check = validateSopRule({
+					scope: after.scope,
+					metric: after.metric,
+					operator: after.operator,
+					threshold_num: after.threshold_num ?? null,
+					threshold_text: after.threshold_text ?? null
+				});
+				if (!check.ok) {
+					return yield* ctx.refuse('errors.invalid_sop_rule', { field: check.field, row });
+				}
+			}
+			return changes.map(({ set }) => set);
+		}
+	},
 	delete: {}
 });

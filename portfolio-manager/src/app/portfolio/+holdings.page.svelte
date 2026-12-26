@@ -1,11 +1,9 @@
 <script lang="ts">
-	/**
-	 * Every line of the book; open one to change its figures, set its research direction and read what the agent found.
-	 * The actions menu imports a statement over the book and runs the report.
-	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { EmptyState, Table, TableSkeleton } from '@norbital-ai/ui';
+	import { EmptyState, Table, TableSkeleton, format, sum_money } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
+	import { BigDecimal, Option } from 'effect';
+
 	let { ctx }: { ctx: PageContext } = $props();
 
 	const mayManage = $derived(
@@ -15,6 +13,32 @@
 	const baseCurrency = $derived(
 		settings.current === undefined ? null : (settings.current.rows[0]?.base_currency ?? 'USD')
 	);
+
+	const sumLiveByBase = (
+		base: string,
+		cells: readonly {
+			readonly row: { readonly quote_basis?: { readonly base_currency: string } | null };
+			readonly value: string | null | undefined;
+		}[]
+	) => {
+		const totals = new Map<string, BigDecimal.BigDecimal>();
+		for (const { row, value } of cells) {
+			if (value == null) continue;
+			const parsed = BigDecimal.fromString(value);
+			if (Option.isNone(parsed)) continue;
+			const currency = row.quote_basis?.base_currency ?? base;
+			const prev = totals.get(currency);
+			totals.set(currency, prev === undefined ? parsed.value : BigDecimal.sum(prev, parsed.value));
+		}
+		if (totals.size === 0) return null;
+		const parts = [...totals].map(([currency, total]) =>
+			format({ kind: 'money', currency }, BigDecimal.format(total), {
+				locale: ctx.locale,
+				currency
+			})
+		);
+		return { label: ctx.t('models.holding.fields.live_value_base'), value: parts.join(' · ') };
+	};
 </script>
 
 <AppShell
@@ -32,6 +56,13 @@
 			landmark="book"
 			of="holding"
 			order_by={{ value_base: 'desc' }}
+			selection_matrix_aggregation={{
+				value_base: sum_money(ctx.t('models.holding.fields.value_base'), {
+					currency_field: 'statement_base_currency',
+					currency: baseCurrency
+				}),
+				live_value_base: (cells) => sumLiveByBase(baseCurrency, cells)
+			}}
 			columns={[
 				'instrument',
 				'symbol',
@@ -43,13 +74,9 @@
 					kind: { kind: 'money', currency: baseCurrency, optional: true },
 					align: 'end'
 				},
-				'price_updated_at',
 				'live_change_pct',
-				'change_1m_pct',
 				'trend',
-				'pressure',
-				'movement',
-				'research_at'
+				'movement'
 			]}
 			toolbar={{
 				title: false,

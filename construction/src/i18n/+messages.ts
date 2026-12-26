@@ -1,7 +1,6 @@
 import { messages } from '@norbital-ai/fuselage';
 
 export default messages({
-	// Apps & Pages
 	'app.operations.title': 'Operations',
 	'app.operations.description':
 		'Structure WhatsApp, email, Autodesk, and BIM into cashflow, progression, and docs.',
@@ -20,14 +19,12 @@ export default messages({
 	'app.configuration.guide_rules': 'Switch on the rules BIM models are checked against',
 	'app.configuration.guide_templates': 'Revise the layout of a printed report',
 
-	// BIM Compliance unified Configuration tab
 	'bim_compliance.nav_title': 'BIM Compliance',
 	'bim_compliance.nav_description':
 		'Manage BCA, CORENET X, and tender SOP rules alongside the workspace BIM takeoff and cleanup profile.',
 	'bim_compliance.tab_rules': 'Compliance Rules',
 	'bim_compliance.tab_profile': 'Takeoff & Cleanup Profile',
 
-	// Business Partners & Cost Matrix pages
 	'partners.title': 'Business Partners',
 	'partners.description':
 		'Clients, material vendors, and trade subcontractors linked to orders and tasks.',
@@ -42,10 +39,8 @@ export default messages({
 	'item_matrix.description':
 		'Items with a unit rate and carbon factor, matched to BIM asset classes and non-BIM costs.',
 
-	// Project Hub tabs
 	'project.tab_bim': 'BIM',
 
-	// Co-located spatial zones
 	'zones.code': 'Zone code (e.g. L01)',
 	'zones.name': 'Zone name',
 	'zones.grid_axis': 'Grid axis (e.g. A–D / 1–4)',
@@ -54,7 +49,6 @@ export default messages({
 	'zones.remove': 'Remove zone',
 	'zones.count_summary': '{count} zone(s)',
 
-	// BIM & IFC viewer
 	'bim.unpinned_issue': 'Not pinned to a 3D element',
 	'bim.pin_coords': '3D Pin: X {x}, Y {y}, Z {z}',
 	'bim.express_id': 'IFC expressID',
@@ -65,7 +59,6 @@ export default messages({
 	'bim.camera_z': 'Camera Z',
 	'bim.coordinates_and_camera': 'Coordinates & camera',
 
-	// BIM Cost Estimation pipeline
 	'bim.open_task': 'Open task',
 	'bim.focus_4d': 'Active on {date}',
 	'bim_costing.locked_hint':
@@ -105,10 +98,8 @@ export default messages({
 	'bim_costing.status_unknown_catalog': 'Unknown catalog',
 	'bim_costing.status_unmatched': 'Unmatched',
 
-	// Project files & revisions
 	'project_files.register_title': 'Documents',
 
-	// Programme, Milestones & 4D Timeline scrubber
 	'programme.view_timeline': 'Timeline',
 	'programme.view_switcher': 'Switch view',
 	'programme.tasks_title': 'Programme & Tasks',
@@ -167,11 +158,9 @@ export default messages({
 	'timeline.filter_empty': 'No tasks match the active filter',
 	'timeline.clear_filter': 'Show all tasks',
 
-	// Messages
 	'messages.attention_title': 'Messages needing attention',
 	'messages.attention_description':
 		'WhatsApp and email messages awaiting manual project assignment, or whose voice transcription or AI extraction failed. Assign a project or retry directly.',
-	'updates.created_title': 'What this message updated',
 	'messages.reextract_now': 'Re-extract updates',
 	'messages.retry_transcription': 'Retry transcription',
 	'messages.retry_queued': 'Message queued for retry',
@@ -180,7 +169,6 @@ export default messages({
 	'messages.retry_selected_desc':
 		'Re-queue failed voice transcriptions and AI extractions on the selected messages.',
 
-	// Commercial, Contracts, PO/DO/Invoices & Cashflow
 	'commercial.draft_claim': 'Draft progress claim',
 	'commercial.draft_claim_desc':
 		'Calculate claimable amount from active contracts, variations, and physical progression.',
@@ -189,8 +177,6 @@ export default messages({
 	'commercial.projected_margin': 'Projected margin',
 	'commercial.margin_pct_value': '{pct}%',
 	'commercial.overall_progress': 'Overall progress',
-	'commercial.tab_so': 'Client contracts',
-	'commercial.tab_po': 'Subcontracts & supply',
 	'commercial.tab_vo': 'Variation Orders (VO)',
 	'commercial.tab_adhoc': 'Ad-hoc Costs',
 	'commercial.tab_cashflow_ledger': 'Cashflow & Budget',
@@ -217,13 +203,13 @@ export default messages({
 	'commercial.col_variance': 'Out · Budget left',
 	'commercial.col_net': 'Net · In less committed out',
 
-	// Priced lines
 	'priced_lines.col_source': 'Source',
 	'priced_lines.col_qty': 'Qty',
 	'priced_lines.col_rate': 'Unit rate',
 	'priced_lines.col_amount': 'Amount',
 	'priced_lines.badge_bim': 'BIM',
 	'priced_lines.badge_catalog': 'Catalog',
+	'priced_lines.badge_unallocated': 'Lump Sum',
 	'priced_lines.group_parent': 'Linked Contract / PO Lines',
 	'priced_lines.group_bim': 'Project BIM Takeoff Assets',
 	'priced_lines.group_bim_catalog': 'BIM Asset Catalog',
@@ -232,7 +218,6 @@ export default messages({
 	'priced_lines.copy_parent_lines': 'Copy {count} line(s) from PO / Contract',
 	'priced_lines.remove_line': 'Remove line',
 
-	// Cashflow
 	'cashflow.net_projected': 'Projected cashflow (issued bills)',
 	'cashflow.ledger_chart': 'Issued bills in and out, by month paid or due',
 	'cashflow.ledger_description':
@@ -243,7 +228,6 @@ export default messages({
 	'cashflow.series_in': 'In · Billed to client',
 	'cashflow.series_out': 'Out · Billed by subcontractors',
 
-	// Sections
 	'section.project': 'Project',
 	'section.task_properties': 'Properties',
 	'section.asset_priced_as': 'Priced as',
@@ -269,7 +253,6 @@ export default messages({
 	'section.contact': 'Contact & trade specialty',
 	'section.messaging_handles': 'WhatsApp & email handles',
 
-	// Shared component strings
 	'component.no_value': '—',
 	'component.showing_focus_only': 'Showing {label}',
 	'component.element_tasks_count': 'Built by {count} task(s)',
@@ -336,12 +319,17 @@ export default messages({
 	'component.view_table': 'Table',
 	'component.view_board': 'Board',
 
-	// Models — Projects
 	'models.projects.label': 'Projects',
 	'models.projects.singular': 'Project',
 	'models.projects.fields.bim_file': 'BIM IFC Model',
 	'models.projects.fields.bim_version': 'BIM Version',
-	'models.projects.fields.bim_costing_dirty': 'BIM Costing Pending',
+	'models.projects.fields.bim_status': 'BIM Status',
+	'models.projects.fields.bim_status.idle': 'No Model',
+	'models.projects.fields.bim_status.pending_takeoff': 'Awaiting Takeoff',
+	'models.projects.fields.bim_status.analyzing': 'Analyzing',
+	'models.projects.fields.bim_status.awaiting_review': 'Awaiting Review',
+	'models.projects.fields.bim_status.ready': 'Ready',
+	'models.projects.fields.bim_status.failed': 'Failed',
 	'models.projects.fields.bim_summary': 'BIM Analysis Summary',
 	'models.projects.fields.project_role.main_contractor': 'Main Contractor',
 	'models.projects.fields.project_role.subcontractor': 'Subcontractor',
@@ -353,7 +341,6 @@ export default messages({
 	'models.projects.fields.status.complete': 'Complete',
 	'models.projects.fields.status.cancelled': 'Cancelled',
 
-	// Models — Contracts
 	'models.contracts.label': 'Contracts and variations',
 	'models.contracts.fields.dlp_months': 'Defects liability period (months)',
 	'models.contracts.singular': 'Contract',
@@ -391,7 +378,6 @@ export default messages({
 	'models.contracts.fields.trade_specialty.elv_security': 'ELV & Security',
 	'models.contracts.fields.trade_specialty.landscaping': 'Landscaping',
 
-	// Models — Commercial Documents
 	'models.commercial_documents.label': 'Commercial Documents',
 	'models.commercial_documents.singular': 'Commercial Document',
 	'models.commercial_documents.fields.project_id': 'Project',
@@ -418,7 +404,6 @@ export default messages({
 	'models.commercial_documents.fields.status.disputed': 'Disputed',
 	'models.commercial_documents.fields.status.cancelled': 'Cancelled',
 
-	// Models — Tasks
 	'models.tasks.label': 'Programme Tasks',
 	'models.tasks.singular': 'Task',
 	'models.tasks.fields.title': 'Title',
@@ -454,9 +439,6 @@ export default messages({
 	'models.tasks.fields.trade_specialty.elv_security': 'ELV & Security',
 	'models.tasks.fields.trade_specialty.landscaping': 'Landscaping',
 
-	// Models — Issues
-
-	// Models — Project Files
 	'models.project_files.label': 'Filed Documents',
 	'models.project_files.singular': 'Document',
 	'models.project_files.fields.project_id': 'Project',
@@ -478,7 +460,6 @@ export default messages({
 	'models.project_files.fields.status.superseded': 'Superseded',
 	'models.project_files.fields.status.archived': 'Archived',
 
-	// Models — Cost Estimates
 	'models.tasks.fields.kind.bim': 'BIM',
 	'models.tasks.fields.kind.adhoc': 'Ad hoc',
 	'models.asset_mappings.label': 'Asset mappings',
@@ -496,7 +477,6 @@ export default messages({
 	'models.cost_estimates.fields.status.baselined': 'Baselined',
 	'models.cost_estimates.fields.status.void': 'Void (BIM Changed)',
 
-	// Models — Ad-hoc Costs
 	'models.adhoc_costs.label': 'Ad-hoc Costs',
 	'models.adhoc_costs.singular': 'Ad-hoc Cost',
 	'models.adhoc_costs.fields.catalog_item_id': 'Catalog Item',
@@ -507,7 +487,6 @@ export default messages({
 	'models.adhoc_costs.fields.status.incurred': 'Incurred',
 	'models.adhoc_costs.fields.status.cancelled': 'Cancelled',
 
-	// Models — Contacts
 	'models.contacts.label': 'Business Partners',
 	'models.contacts.singular': 'Business Partner',
 	'models.contacts.fields.email_key': 'Normalized Email',
@@ -540,7 +519,6 @@ export default messages({
 	'models.contacts.fields.trade_specialty.elv_security': 'ELV & Security',
 	'models.contacts.fields.trade_specialty.landscaping': 'Landscaping',
 
-	// Models — Cost Matrix
 	'models.item_matrix.label': 'Item matrix',
 	'models.item_matrix.singular': 'Item',
 	'models.item_matrix.fields.code': 'Code',
@@ -600,7 +578,6 @@ export default messages({
 	'models.item_matrix.fields.trade_specialty.elv_security': 'ELV & Security',
 	'models.item_matrix.fields.trade_specialty.landscaping': 'Landscaping',
 
-	// Models — Project Messages
 	'models.project_messages.label': 'Messages',
 	'models.project_messages.singular': 'Message',
 	'models.project_messages.fields.project_id': 'Project',
@@ -630,7 +607,6 @@ export default messages({
 	'models.project_messages.fields.transcription.failed': 'Failed',
 	'models.project_messages.fields.transcription.unavailable': 'Unavailable',
 
-	// Integrations & Automations
 	'integrations.autodesk_acc.configuration.fields.hub_id': 'Autodesk Hub ID',
 	'integrations.autodesk_acc.configuration.fields.account_id': 'Autodesk Account ID',
 	'integrations.autodesk_acc.configuration.fields.default_project_id': 'Default ACC Project ID',
@@ -652,7 +628,6 @@ export default messages({
 	'automations.generate_payment_claim.input.fields.issue_date': 'Issue date',
 	'automations.generate_payment_claim.input.fields.description': 'Claim description',
 
-	// Error keys
 	'errors.invalid_import_start': 'Invalid message import start configuration.',
 	'errors.source_outside_import':
 		'Source message falls outside the connection import start window.',
@@ -663,6 +638,12 @@ export default messages({
 	'errors.claim_create_failed': 'Unable to create draft progress claim.',
 	'errors.claim_needs_main_contract':
 		'A progress claim needs an active client contract to value against.',
+	'errors.claim_ambiguous_main_contract':
+		'Multiple active client contracts have differing retention or tax terms; select one contract to value.',
+	'errors.cross_project_ref': 'Referenced {field} belongs to a different project.',
+	'errors.self_reference_not_allowed': '{field} cannot reference the same record.',
+	'errors.invalid_sop_rule': 'SOP rule scope, metric, operator, and threshold are incompatible.',
+	'errors.invalid_derived_item_ref': 'Derived item references unknown or self item code "{code}".',
 	'errors.invalid_zone': 'Zone "{zone}" is not defined in this project’s spatial zones.',
 	'errors.contract_value_managed_by_lines':
 		'Contract value is computed automatically from priced line items; update the lines instead.',
@@ -700,7 +681,6 @@ export default messages({
 	'models.tasks.syncs.schedule_file.schema.fields.progress_pct': 'Progress (%)',
 	'models.tasks.fields.wbs_path': 'Breakdown code',
 
-	// BIM Settings & Human-in-the-Loop Asset Verification
 	'section.bim_cleanup': 'Automatic BIM cleanup',
 	'section.bim_metrology': 'Geometry metrology & tolerances',
 	'section.bim_ai_classification': 'AI classification & service mapping',
@@ -758,7 +738,6 @@ export default messages({
 	'bim_costing.search_boq': 'Search BOQ lines…',
 	'section.bim_advanced': 'Advanced parsing & AI limits',
 
-	// Dynamic SOP / BCA / CORENET X Compliance & Auto-Organized IFC
 	'models.projects.fields.bim_compliance': 'BIM Compliance Report',
 	'section.sop_rule': 'Compliance / SOP Rule',
 	'section.sop_condition': 'Rule Condition & Target Filter',
@@ -828,7 +807,6 @@ export default messages({
 	'bim_compliance.col_rule': 'Rule & Clause',
 	'bim_compliance.col_current': 'Current model',
 
-	// 2-Step Repeatable BIM Costing Workflow
 	'bim_step.download_clean_ifc': 'Download Clean BIM (.ifc)',
 	'bim_step.held_by_proposal': 'Pending Item Matrix proposal',
 	'bim_step.pending_approval': 'Proposed · Pending approval',
@@ -843,12 +821,10 @@ export default messages({
 	'bim_step.rejected_in_workbench': 'Rejected in the BIM workbench.',
 	'bim_step.item_created': 'Created Item Matrix entry {code}',
 
-	// Phased tunneled BIM Costing workflow
 	'bim_workflow.retry_step1': 'Retry Step 1',
 	'bim_workflow.step1_running_title': 'Parsing & analyzing model…',
 	'bim_workflow.step1_failed_title': 'Step 1 could not complete',
 
-	// Task 3D BIM element tagging
 	'tasks.bim_tagged_legend': 'Tagged to task',
 	'tasks.bim_elements_label': 'BIM elements',
 	'tasks.bim_none_tagged': 'No BIM elements tagged yet',
@@ -864,7 +840,6 @@ export default messages({
 	'tasks.bim_picker_hint': 'Click elements in the 3D model or toggle classified groups.',
 	'tasks.bim_picker_done': 'Done',
 
-	// Sustainability, Compliance & Report Templates
 	'section.sustainability_compliance': 'Sustainability & Regulatory Metadata',
 	'section.report_template': 'Report template',
 	'section.site_energy_emissions': 'Site Energy & Scope 1–2 Emissions',
@@ -875,7 +850,6 @@ export default messages({
 	'compliance.no_bim_lints_hint':
 		'Run BIM classification to evaluate CORENET X, BCA, SCDF, PUB, and SOP rules against the project model.',
 
-	// Unified BIM Workbench
 	'models.tasks.fields.bim_global_ids': 'IFC GlobalIds',
 	'bim_bench.lens_classify': 'Classify',
 	'bim_bench.lens_costing': 'Costing',
@@ -925,7 +899,6 @@ export default messages({
 	'bim_bench.sub_carbon': 'Carbon',
 	'bim_bench.sub_logs': 'Site logs',
 
-	// Report previewer & template configuration
 	'reports.nav_title': 'Report Templates',
 	'reports.nav_description':
 		'Customize versioned HTML print templates, declarations, letterheads, and stamps for Sustainability and Compliance PDF reports.',
@@ -961,10 +934,17 @@ export default messages({
 	'errors.matrix_unit_rate_decimal': 'Unit rate must be a valid decimal number.',
 	'errors.matrix_waste_factor_decimal': 'Waste factor must be a valid decimal number.',
 	'errors.matrix_carbon_factor_decimal': 'Carbon factor must be a valid decimal number.',
+	'errors.matrix_numeric_decimal': '{field} must be a valid decimal number.',
 	'errors.schedule_code_and_title': 'Task code and title are required.',
 	'errors.schedule_progress_invalid': 'Invalid progress percentage "{value}"; defaulting to 0.',
+	'errors.schedule_progress_range':
+		'Progress percentage "{value}" must be between 0 and 100; defaulting to 0.',
+	'commercial.tab_contracts': 'Contracts',
+	'commercial.direction_all': 'All',
+	'commercial.direction_client': 'Client',
+	'commercial.direction_subcontract': 'Subcontract',
+	'partners.filter_role': 'Partner role',
 
-	// Project sustainability & compliance metadata fields
 	'models.projects.fields.gfa_m2': 'Gross Floor Area (m²)',
 	'models.projects.fields.building_typology': 'Building Typology',
 	'models.projects.fields.building_typology.residential': 'Residential',
@@ -988,7 +968,6 @@ export default messages({
 	'models.projects.fields.bep_version': 'BEP / EIR Version',
 	'models.projects.fields.conquas_band_target': 'CONQUAS Band Target',
 
-	// Item Matrix carbon provenance fields
 	'models.item_matrix.fields.carbon_stage': 'Carbon lifecycle stage',
 	'models.item_matrix.fields.carbon_stage.a1_a3': 'A1–A3 (Product)',
 	'models.item_matrix.fields.carbon_stage.a1_a5': 'A1–A5 (Upfront)',
@@ -996,7 +975,6 @@ export default messages({
 	'models.item_matrix.fields.epd_reference': 'EPD / Carbon Factor Source',
 	'models.item_matrix.fields.recycled_content_pct': 'Recycled content (%)',
 
-	// Models — Report Templates
 	'models.report_templates.label': 'Report Templates',
 	'models.report_templates.singular': 'Report Template',
 	'models.report_templates.fields.kind': 'Report type',
@@ -1014,7 +992,6 @@ export default messages({
 	'models.report_templates.fields.status.draft': 'Draft',
 	'models.report_templates.fields.status.published': 'Published',
 
-	// Models — Sustainability Logs
 	'models.sustainability_logs.label': 'Site Sustainability Logs',
 	'models.sustainability_logs.singular': 'Site Sustainability Log',
 	'models.sustainability_logs.fields.project_id': 'Project',
@@ -1027,7 +1004,6 @@ export default messages({
 	'models.sustainability_logs.fields.waste_diverted_t': 'C&D waste diverted (t)',
 	'models.sustainability_logs.fields.waste_hazardous_t': 'Hazardous waste (t)',
 
-	// Model, automation, integration, connection, and secret descriptions
 	'models.activities.description':
 		'Polymorphic chronological activities logged against projects, tasks, contracts, or business partners — title, description, timestamp, and optional attachments.',
 	'models.asset_mappings.description':

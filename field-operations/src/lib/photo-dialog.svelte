@@ -1,5 +1,4 @@
 <script lang="ts">
-	/** A filed photo at full size; closing it clears `photo`. */
 	import { Dialog, Image } from '@norbital-ai/ui';
 	let { photo = $bindable() }: { photo: { name: string; url: string } | null } = $props();
 </script>
@@ -12,7 +11,8 @@
 				src={photo.url}
 				alt={photo.name}
 				class="min-h-48 w-full rounded-md"
-				image_class="max-h-[75dvh] w-full object-contain"
+				image_class="w-full object-contain"
+				style="max-height: 75dvh"
 			/>
 		{/if}
 	</Dialog.Content>

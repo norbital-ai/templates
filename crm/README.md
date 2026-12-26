@@ -10,7 +10,7 @@ CRM is a sales and client-delivery workspace that keeps leads, active clients, m
 
 ### Messages and calendars file themselves
 
-Your team keeps using WhatsApp, email and Google Calendar. Messages, voice notes, images and attachments from personal and shared accounts (Email, WhatsApp, Telegram, Slack and Discord) are matched to the right company and job on one shared timeline. Voice notes are transcribed automatically. A message that cannot be placed is tried again every few minutes; your team can also file it, alone or in bulk, with **File to job** under **Tasks → Messages**. Personal Google Calendar appointments sync two ways with the workspace and link to the client's active job.
+Your team keeps using WhatsApp, email and Google Calendar. Messages, voice notes, images and attachments from personal and shared accounts (Email, WhatsApp, Telegram, Slack and Discord) are matched to the right company and job on one shared timeline. Voice notes are transcribed automatically. Messages whose classifier was unavailable retry automatically; unclear messages wait under **Tasks → Messages** until someone files them, alone or in bulk, with **File to job** (or adds the missing contact or job). Personal Google Calendar appointments sync two ways with the workspace and link to the client's active job.
 
 ### Meetings become notes, tasks and scope
 
@@ -43,10 +43,11 @@ Link the Google Docs of a company or a job in its **Documents** tab, beside its 
 
 ### Configuration
 
-| Page          | What it is for                                                                                                                                                         |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Products**  | Your catalogue of products and services, plus the **Seller & research focus** used to evaluate lead fit during research.                                               |
-| **Sequences** | Multi-step email and call outreach sequences with live contact previews, and the **Outreach** settings: the first email's guidance, the project prompt and the sender. |
+| Page          | What it is for                                                                                                                          |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| **Products**  | Your catalogue of products and services used to evaluate lead fit during research.                                                      |
+| **Sequences** | Multi-step email and call outreach sequences with live contact previews.                                                                |
+| **Settings**  | Workspace-wide seller profile, research focus, first-email guidance, potential project prompt, sender name and Apollo variable mapping. |
 
 ## Who can do what
 

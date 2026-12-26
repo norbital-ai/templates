@@ -1,12 +1,8 @@
 <script lang="ts">
-	/**
-	 * Interactive appointment slot picker: the days with their open slot counts, followed by
-	 * selectable start times grouped into morning, afternoon, and evening with end-time preview.
-	 */
 	import { DateTime } from 'effect';
 	import { create_radio_group } from '@norbital-ai/ui/behaviors';
 	import { Bound, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { formatCalendarDate, formatInstant } from './format.js';
+	import { epochMs, formatCalendarDate, formatInstant } from './format.js';
 
 	type Day = {
 		readonly day: string;
@@ -17,12 +13,14 @@
 		| 'app.portal.afternoon'
 		| 'app.portal.evening'
 		| 'app.portal.your_appointment'
+		| 'app.portal.pick_a_time'
 		| 'app.portal.starts_count';
 
 	let {
 		days,
 		minutes,
 		value,
+		after,
 		locale,
 		zone,
 		onPick,
@@ -31,24 +29,34 @@
 		days: readonly Day[];
 		minutes: number;
 		value: string | null;
+		after?: string;
 		locale: string;
 		zone: string;
 		onPick: (start: string | null) => void;
 		t: (key: SlotCopy, values?: Record<string, string | number>) => string;
 	} = $props();
 
-	const starts = $derived(new Map(days.map((d) => [d.day, d.starts])));
-	const firstDay = $derived(days[0]?.day ?? '');
+	const visibleDays = $derived.by(() => {
+		if (after === undefined) return days;
+		const floor = epochMs(after);
+		return days.map((d) => ({
+			day: d.day,
+			starts: d.starts.filter((s) => epochMs(s) > floor)
+		}));
+	});
+
+	const starts = $derived(new Map(visibleDays.map((d) => [d.day, d.starts])));
+	const firstDay = $derived(visibleDays[0]?.day ?? '');
 	let picked = $state<string | null>(null);
 	const day = $derived(
 		(picked !== null && starts.has(picked) ? picked : null) ??
-			days.find((d) => d.starts.length > 0)?.day ??
+			visibleDays.find((d) => d.starts.length > 0)?.day ??
 			firstDay
 	);
 
 	const month = $derived.by(() => {
-		const first = days.at(0);
-		const last = days.at(-1);
+		const first = visibleDays.at(0);
+		const last = visibleDays.at(-1);
 		if (first === undefined || last === undefined) return '';
 		const a = formatCalendarDate(first.day, { month: 'long', year: 'numeric' }, locale);
 		const b = formatCalendarDate(last.day, { month: 'long', year: 'numeric' }, locale);
@@ -84,7 +92,7 @@
 	);
 
 	const dayGroup = create_radio_group({
-		items: () => days.map((d) => d.day),
+		items: () => visibleDays.map((d) => d.day),
 		value: () => day,
 		disabled: (d) => (starts.get(d)?.length ?? 0) === 0,
 		on_change: (next) => {
@@ -112,7 +120,7 @@
 			{...dayGroup.root_attrs()}
 			aria-label={month}
 		>
-			{#each days as d (d.day)}
+			{#each visibleDays as d (d.day)}
 				{@const open = d.starts.length}
 				{@const selected = d.day === day}
 				<Bound
@@ -134,13 +142,13 @@
 					]}
 				>
 					<Stack as="span" gap="none" align="center">
-						<span class="text-xs">
+						<span class="text-meta">
 							{formatCalendarDate(d.day, { weekday: 'short' }, locale)}
 						</span>
-						<span class="text-base font-medium tabular-nums">
+						<span class="text-subhead tabular-nums">
 							{formatCalendarDate(d.day, { day: 'numeric' }, locale)}
 						</span>
-						<span class="text-xs tabular-nums">
+						<span class="text-meta tabular-nums">
 							{open === 0 ? '—' : t('app.portal.starts_count', { count: open })}
 						</span>
 					</Stack>
@@ -183,11 +191,11 @@
 								]}
 							>
 								<Stack as="span" gap="none" align="center">
-									<span class="text-sm font-medium">{timeLabel(s)}</span>
+									<span class="text-label">{timeLabel(s)}</span>
 									<span
 										class={active
-											? 'text-xs text-brand-foreground'
-											: 'text-xs text-muted-foreground'}
+											? 'text-meta text-brand-foreground'
+											: 'text-meta text-muted-foreground'}
 									>
 										– {timeLabel(endIso(s))}
 									</span>
@@ -200,12 +208,12 @@
 		</Stack>
 	{/if}
 
-	{#if span !== null}
-		<Surface tone="subtle" padding="sm" radius="control" role="status">
-			<Stack gap="xs">
-				<p class="text-caption">{t('app.portal.your_appointment')}</p>
-				<p class="text-label">{span}</p>
-			</Stack>
-		</Surface>
-	{/if}
+	<Surface tone="subtle" padding="sm" radius="control" role="status">
+		<Stack gap="xs">
+			<p class="text-caption">{t('app.portal.your_appointment')}</p>
+			<p class={span === null ? 'text-meta text-muted-foreground' : 'text-label'}>
+				{span ?? t('app.portal.pick_a_time')}
+			</p>
+		</Stack>
+	</Surface>
 </Stack>

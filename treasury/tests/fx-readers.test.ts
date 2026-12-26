@@ -3,7 +3,6 @@ import { id_of } from '@norbital-ai/fuselage';
 import { Convert } from '@norbital-ai/fuselage/engine';
 import { TestWorkspace, expect, it } from '@norbital-ai/fuselage-cli/test';
 
-/** The hedge readers with a fake reader: a term sheet becomes a deal to confirm, a notice ends it, a proposal splits. */
 const answer = (value: object) => ({
 	content: JSON.stringify(value),
 	tool_calls: [],
@@ -247,6 +246,49 @@ it.layer(
 					}
 				]
 			});
+
+			const asked = () =>
+				treasury.query.fx_proposal({ name: 'row', where: { id: { eq: id } }, limit: 1 });
+			const [filed] = (yield* asked()).rows;
+			if (filed === undefined) throw new Error('Expected the filed proposal.');
+			yield* treasury.update.fx_proposal([
+				{
+					target: filed,
+					set: { text: 'Updated banker message' }
+				}
+			]);
+			expect(yield* asked()).toMatchObject({
+				rows: [{ read_status: 'uploaded', read_note: null, printed: null }]
+			});
+			expect((yield* Effect.flip(t.run_due())).runs).toHaveLength(1);
+			expect(yield* asked()).toMatchObject({ rows: [{ read_status: 'failed' }] });
 		})
+	);
+
+	it.effect(
+		'clears stale fx_document extraction on file replacement and records reader failure',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const treasury = yield* t.as(t.member(['treasury']));
+				const [existing] = (yield* treasury.query.fx_document({ name: 'row', limit: 1 })).rows;
+				if (existing === undefined) throw new Error('Expected filed fx_document.');
+				const asked = () =>
+					treasury.query.fx_document({ name: 'row', where: { id: { eq: existing.id } } });
+				const replacement = yield* treasury.upload('fx_document.file', {
+					name: 'replacement.pdf',
+					mime: 'application/pdf',
+					bytes: new TextEncoder().encode('%PDF-1.7 replacement fx')
+				});
+				if (replacement.kind !== 'committed') throw new Error('Expected upload.');
+				yield* treasury.update.fx_document([
+					{ target: existing, set: { file: replacement.output } }
+				]);
+				expect(yield* asked()).toMatchObject({
+					rows: [{ read_status: 'uploaded', extracted: null, printed: null, read_note: null }]
+				});
+				expect((yield* Effect.flip(t.run_due())).runs).toHaveLength(1);
+				expect(yield* asked()).toMatchObject({ rows: [{ read_status: 'failed' }] });
+			})
 	);
 });

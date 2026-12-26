@@ -270,12 +270,14 @@
 							{#if effect.hit.length === 0}
 								{ctx.t('cover.impact.nobody')}
 							{:else}
-								<div>{ctx.t('cover.impact.makes_short', { count: effect.hit.length })}</div>
-								<ul class="mt-1 max-h-48 space-y-0.5 overflow-y-auto tabular-nums">
-									{#each effect.hit as { becomes } (becomes.line.lineId)}
-										<li>{named(becomes)} · {answerText(ctx, becomes.answer, unit)}</li>
-									{/each}
-								</ul>
+								<Stack gap="xs">
+									<div>{ctx.t('cover.impact.makes_short', { count: effect.hit.length })}</div>
+									<ul class="flex max-h-48 flex-col gap-0.5 overflow-y-auto tabular-nums">
+										{#each effect.hit as { becomes } (becomes.line.lineId)}
+											<li>{named(becomes)} · {answerText(ctx, becomes.answer, unit)}</li>
+										{/each}
+									</ul>
+								</Stack>
 							{/if}
 						</Alert.Description>
 					</Alert.Root>

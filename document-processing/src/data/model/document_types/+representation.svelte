@@ -25,7 +25,15 @@
 	const act = use_act(ctx);
 	const record = $derived(view.mode === 'create' ? null : view.record);
 
-	// a draft's value is what the form holds, saved or not
+	const lookupTables = ctx.query.lookup_tables({
+		name: 'default',
+		omit: ['description'],
+		order_by: { name: 'asc' },
+		limit: 500
+	});
+	const tables = $derived(lookupTables.current?.rows ?? []);
+	const tableName = (key: string) => tables.find((table) => table.key === key)?.name ?? key;
+
 	const text = Schema.optionalKey(Schema.NullOr(Schema.String));
 	const severity = Schema.Literals(['error', 'warning']);
 	const Sections = Schema.Array(
@@ -67,7 +75,6 @@
 	const held = <A,>(schema: Schema.Decoder<readonly A[]>, value: Value) =>
 		Option.getOrElse(Schema.decodeUnknownOption(schema)(value), (): readonly A[] => []);
 
-	/** A value by its title. */
 	const named = (path: string) =>
 		valuePaths(record?.sections ?? null).find((one) => one.path === path)?.field.title ?? path;
 
@@ -109,9 +116,11 @@
 		{#each entries as entry, index (index)}
 			<li class="py-1.5">
 				<Inline gap="sm" align="baseline" justify="between">
-					<span class="min-w-0">
+					<span class="min-w-0 break-words">
 						{entry.name}
-						{#if entry.text !== ''}<span class="text-meta block">{entry.text}</span>{/if}
+						{#if entry.text !== ''}<span class="text-meta block break-words">
+								{entry.text}
+							</span>{/if}
 					</span>
 					<span class="text-meta shrink-0">{entry.mark}</span>
 				</Inline>
@@ -173,6 +182,8 @@
 		{ctx}
 		checks={{ of: 'lookups', held: held(Lookups, value) }}
 		sections={[...held(Sections, form.values['sections'] ?? null)]}
+		{tables}
+		more_tables={lookupTables.current !== undefined && lookupTables.current.next !== null}
 		{disabled}
 		{on_change}
 	/>
@@ -186,7 +197,7 @@
 				t(`type.${lookup.compare}`),
 				lookup.percent == null ? null : `${lookup.percent}%`,
 				lookup.attribute,
-				lookup.table
+				tableName(lookup.table)
 			]
 				.filter(Boolean)
 				.join(' · '),

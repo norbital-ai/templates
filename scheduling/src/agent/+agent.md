@@ -14,9 +14,17 @@ and each appointment is matched to one qualified **provider**.
   times (falling back to distance estimates when no routing provider is connected). Unreachable
   appointments are reassigned and movable future appointments are rebalanced automatically.
 - **Pre-shift check-ins & recovery:** Ahead of each provider's first appointment of the day, the
-  system prompts them to confirm. Declines or unanswered checks past the reply window log time off
-  for the day and prepare replacement recommendations for operations review. Operations can confirm
-  a shift for a provider who called in, and approve or recommend replacements, one or many at once.
+  system prompts them once per local day to confirm; later jobs added to an already-confirmed day
+  inherit confirmation automatically. Declines or unanswered checks past the reply window log time
+  off for the day and prepare replacement recommendations for operations review. Operations and
+  providers answer shifts through `appointments_answer_shift`, and operations approve proposals or
+  rebook through `appointments_rebook`.
+- **Provider deactivation:** Retiring a provider runs through `providers_deactivate` (with an
+  optional last working day), which unassigns later scheduled appointments and reserves ranked
+  replacement proposals so none double-book.
+- **Customer erasure (PDPA):** `customers_erase` overwrites personal details and purges history
+  across the customer profile, bookings, appointments, notices, portal requests, and quotes while
+  keeping operational counts and schedules.
 - **Portal requests:** A request no provider can take waits in follow-up with the reason. Operations
   books it at its requested time once a provider is free, books another time, or closes it.
 - **Live arrival ETAs:** Ahead of each appointment's start, live provider GPS positions are checked

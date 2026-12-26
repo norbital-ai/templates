@@ -1,9 +1,11 @@
 import { DateTime, Effect } from 'effect';
 import { automation, new_id, PlainDate } from '@norbital-ai/fuselage';
 import { learnLegs, loadPool, settingsOf } from '../lib/dispatch.js';
+import { epochMs } from '../lib/format.js';
 import {
 	availableSlots,
 	BOOKING_AHEAD,
+	cellOf,
 	legOf,
 	lookups,
 	normalizeSkill,
@@ -11,6 +13,8 @@ import {
 	REPEATS,
 	type Point
 } from '../lib/matching.js';
+
+const MAX_SYNC_TIMED_ORIGIN_CELLS = 10;
 
 /**
  * A portal customer's open start times for a service at their address, timed against real travel and the whole
@@ -80,45 +84,80 @@ export default automation({
 		const last = midnight(PlainDate.addDays(ctx.today, booking_horizon_days - 1));
 		const until = occurrences(last, input.repeat, BOOKING_AHEAD, ctx.tz).at(-1) ?? last;
 		const pool = yield* loadPool(ctx, from, until, [location]);
+		const wantSkill = normalizeSkill(service.skill);
 		const preferred = input.provider == null ? [] : [input.provider];
 		for (const id of preferred) {
 			const provider = pool.providers.find((p) => p.id === id);
 			if (provider === undefined)
 				return yield* ctx.refuse('errors.provider_unavailable', { field: 'provider' });
-			const skill = normalizeSkill(service.skill);
-			if (!provider.skills.some((s) => normalizeSkill(s) === skill))
+			if (!provider.skills.some((s) => normalizeSkill(s) === wantSkill))
 				return yield* ctx.refuse('errors.provider_lacks_skill', {
 					field: 'provider',
 					values: { name: provider.name }
 				});
 		}
-		// driving times between the customer and up to 24 places providers leave from or stop at
+		const qualified = pool.providers.filter(
+			(p) =>
+				(preferred.length === 0 || preferred.includes(p.id)) &&
+				p.skills.some((s) => normalizeSkill(s) === wantSkill)
+		);
+		const qualifiedIds = new Set(qualified.map((p) => p.id));
+		const horizonEndMs = epochMs(
+			DateTime.formatIso(
+				DateTime.add(
+					DateTime.makeZonedUnsafe(PlainDate.addDays(ctx.today, booking_horizon_days), {
+						timeZone: ctx.tz,
+						adjustForTimeZone: true
+					}),
+					{ minutes: 0 }
+				)
+			)
+		);
+		const relevantBusy = pool.busy.filter(
+			(a) =>
+				qualifiedIds.has(a.provider) &&
+				(input.repeat !== 'once' || epochMs(a.slot.start) < horizonEndMs)
+		);
+		const drive = new Map(pool.drive);
 		const places = [
 			...new Map(
-				[
-					...pool.providers.map((p) => p.home_location),
-					...pool.busy.map((a) => a.location)
-				].flatMap((p): [string, Point][] => (p === null ? [] : [[`${p.lat},${p.lng}`, p]]))
+				[...qualified.map((p) => p.home_location), ...relevantBusy.map((a) => a.location)].flatMap(
+					(p): [string, Point][] => (p === null ? [] : [[cellOf(p), p]])
+				)
 			).values()
 		];
-		const timed = places.slice(0, 24);
-		const drive = new Map(pool.drive);
-		const learned =
+		const uncached =
 			location === null
 				? []
-				: yield* learnLegs(
-						ctx,
-						[
-							{ from: location, to: timed },
-							...timed.map((origin) => ({ from: origin, to: [location] }))
-						],
-						drive
+				: places.filter((place) =>
+						[legOf(location, place), legOf(place, location)].some(
+							(leg) => leg !== null && !drive.has(leg)
+						)
 					);
+		const timed = uncached.slice(0, MAX_SYNC_TIMED_ORIGIN_CELLS);
+		const groups =
+			location === null || timed.length === 0
+				? []
+				: [
+						...(() => {
+							const outbound = timed.filter((p) => {
+								const key = legOf(location, p);
+								return key !== null && !drive.has(key);
+							});
+							return outbound.length === 0 ? [] : [{ from: location, to: outbound }];
+						})(),
+						...timed.flatMap((origin) => {
+							const key = legOf(origin, location);
+							return key !== null && !drive.has(key) ? [{ from: origin, to: [location] }] : [];
+						})
+					];
+		const learned = yield* learnLegs(ctx, groups, drive);
 		for (const { leg, minutes } of learned) drive.set(leg, minutes);
+		const scopedPool = { ...pool, providers: qualified, busy: relevantBusy, drive };
 		const estimated =
 			location === null ||
-			places.length > timed.length ||
-			lookups(pool, [location], ctx.tz).some((leg) => !drive.has(leg)) ||
+			uncached.length > timed.length ||
+			lookups(scopedPool, [location], ctx.tz).some((leg) => !drive.has(leg)) ||
 			timed.some((place) =>
 				[legOf(location, place), legOf(place, location)].some(
 					(leg) => leg !== null && !drive.has(leg)
@@ -127,7 +166,7 @@ export default automation({
 		const starts = availableSlots(
 			{ skill: service.skill, minutes: service.duration_minutes, location },
 			days,
-			{ ...pool, drive },
+			scopedPool,
 			ctx.tz,
 			ctx.now,
 			input.repeat,

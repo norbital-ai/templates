@@ -1,12 +1,8 @@
 import { policy } from '@norbital-ai/fuselage';
-/** Their own assignments: the one model where the member appears as a column. */
+
 const OWN = { assignee_user_id: { eq: { var: 'actor.id' } } } as const;
 const OWN_JOB = { job_assignment_id: { is: OWN } } as const;
-/**
- * The contractor: the jobs they were assigned and nothing else. Everything is scoped through the assignment's
- * `assignee_user_id`; they read each model's `contractor` output (processing and provenance fields stay private) and
- * file photos only against their own jobs.
- */
+
 export default policy({
 	description:
 		'Self-scoped access to assigned work, with narrowly fielded mutations and linked evidence.',
@@ -16,7 +12,6 @@ export default policy({
 			queries: {
 				contractor: {
 					where: { job_assignments: { some: OWN } },
-					// a site's other jobs are not theirs
 					job_assignments: { where: OWN }
 				}
 			}
@@ -24,14 +19,8 @@ export default policy({
 		job_assignments: {
 			queries: { contractor: { where: OWN } },
 			update: {
-				fields: [
-					'status',
-					'completed_at',
-					'amount_charged',
-					'location',
-					'location_address',
-					'summary'
-				],
+				fields: ['status', 'amount_charged', 'location', 'location_address', 'summary'],
+				moves: { status: ['pending->completed', 'completed->pending'] },
 				where: OWN,
 				refuse: 'errors.job_not_yours'
 			}

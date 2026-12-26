@@ -34,7 +34,7 @@ export default model('scheduling_settings', {
 	},
 	queries: {
 		default: 'all',
-		provider: { fields: ['share_location'] },
+		provider: { fields: ['share_location', 'eta_limit_minutes'] },
 		customer: { fields: ['rating_prompt', 'rating_delay_hours', 'google_review_url'] }
 	},
 	create: {

@@ -1,5 +1,6 @@
-import { msg, sync, type Finding } from '@norbital-ai/fuselage';
+import { msg, sync, type Finding, type PlainDate, type QueryRow } from '@norbital-ai/fuselage';
 import { BigDecimal, Option } from 'effect';
+import { HUNDRED, ZERO } from '../../../../lib/commercial/decimal.js';
 import { parseIsoDate } from '../../../../lib/dates.js';
 import {
 	parseMsProjectXml,
@@ -27,10 +28,6 @@ const asTrade = (raw: string | null | undefined): TradeSpecialty => {
 	return TRADE_SET.has(v) ? (TRADE_SPECIALTIES.find((t) => t === v) ?? 'general') : 'general';
 };
 
-/**
- * Large-scale construction schedule file sync supporting XLSX, CSV, Primavera P6 (`.xer`),
- * and Microsoft Project (`.xml`) programme imports and exports.
- */
 export default sync('tasks', 'schedule_file', {
 	with: 'file',
 	parser: [
@@ -69,7 +66,22 @@ export default sync('tasks', 'schedule_file', {
 	context: {
 		project_id: { kind: 'ref', to: 'projects' }
 	},
-	read: function* ({ records, context }, _ctx) {
+	read: function* ({ records, context }, ctx) {
+		const existingBaselines = new Map<
+			string,
+			{ readonly from: PlainDate; readonly to: PlainDate | null } | null
+		>();
+		yield* ctx.query.tasks(
+			{
+				name: 'baselines',
+				where: { project_id: { eq: context.project_id } },
+				limit: 500
+			},
+			function* (batch) {
+				for (const t of batch) existingBaselines.set(t.task_code, t.baseline_range);
+			}
+		);
+
 		const findings: Finding[] = [];
 		const rows = [];
 		for (const r of records) {
@@ -98,10 +110,21 @@ export default sync('tasks', 'schedule_file', {
 						message: msg('errors.schedule_progress_invalid', { value: rawPct }),
 						severity: 'warn'
 					});
+				} else if (
+					BigDecimal.isLessThan(parsedPct.value, ZERO) ||
+					BigDecimal.isGreaterThan(parsedPct.value, HUNDRED)
+				) {
+					findings.push({
+						at: r.$at,
+						field: 'progress_pct',
+						message: msg('errors.schedule_progress_range', { value: rawPct }),
+						severity: 'warn'
+					});
 				} else {
 					progressPct = rawPct;
 				}
 			}
+			const priorBaseline = existingBaselines.get(code) ?? null;
 			rows.push({
 				project_id: context.project_id,
 				task_code: code,
@@ -111,20 +134,22 @@ export default sync('tasks', 'schedule_file', {
 				is_milestone: r.is_milestone === true,
 				trade_specialty: asTrade(r.trade_specialty),
 				schedule_range: range,
-				baseline_range: range,
+				baseline_range: priorBaseline ?? range,
 				progress_pct: progressPct
 			});
 		}
 		return { rows, findings };
 	},
 	write: function* ({ context }, ctx) {
-		const tasks = yield* ctx.query.tasks({
-			name: 'schedule',
-			where: { project_id: { eq: context.project_id } },
-			order_by: { task_code: 'asc' },
-			limit: 10000
-		});
-		return tasks.rows.map((t) => ({
+		const tasks: QueryRow<'tasks', 'schedule'>[] = [];
+		yield* ctx.query.tasks(
+			{ name: 'schedule', where: { project_id: { eq: context.project_id } }, limit: 500 },
+			function* (batch) {
+				tasks.push(...batch);
+			}
+		);
+		tasks.sort((a, b) => a.task_code.localeCompare(b.task_code));
+		return tasks.map((t) => ({
 			task_code: t.task_code,
 			wbs_path: t.wbs_path ?? '',
 			title: t.title,

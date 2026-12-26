@@ -12,7 +12,7 @@ import {
 	type Kit
 } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Schema } from 'effect';
-import { fixtureId, present } from './test-runtime.js';
+import { AppointmentPage, appointmentRow, fixtureId, present } from './test-runtime.js';
 
 const SERVICE = fixtureId('services', '019ad736-e778-7000-b1fe-861d5e541192');
 const CUSTOMER = fixtureId('customers', '019ad736-f330-7000-a470-f87a20a7b895');
@@ -32,32 +32,6 @@ const address = '100 Market Street, Suite 101';
 
 const desk = (t: Kit) => t.as(t.member(['operations']));
 
-const AppointmentPage = Schema.Struct({
-	rows: Schema.Array(
-		Schema.Struct({
-			id: Schema.String,
-			revision: Schema.Int,
-			status: Schema.String,
-			attention: Schema.String,
-			eta_minutes: Schema.NullOr(Schema.Number),
-			shift_check: Schema.String,
-			provider: Schema.NullOr(Schema.String),
-			proposed_provider: Schema.NullOr(Schema.String),
-			started_at: Schema.NullOr(Schema.String),
-			completed_at: Schema.NullOr(Schema.String),
-			late_cancellation: Schema.Boolean
-		})
-	)
-});
-
-const appointmentRow = Effect.fnUntraced(function* (t: Kit, target: Id<'appointments'>) {
-	const admin = yield* t.as(t.admin);
-	const page = yield* Schema.decodeUnknownEffect(AppointmentPage)(
-		yield* admin.query.appointments({ name: 'row', where: { id: { eq: target } }, limit: 1 })
-	);
-	return present(page.rows[0]);
-});
-
 const Rows = Schema.Struct({ rows: Schema.Array(Schema.Record(Schema.String, Schema.Unknown)) });
 
 layer(
@@ -66,7 +40,7 @@ layer(
 		now: '2026-09-29T08:00:00.000Z'
 	}),
 	{ excludeTestServices: true }
-)('competing desk bookings', (it) => {
+)('scheduling workflow', (it) => {
 	it.effect('only one competing booking takes the same provider and slot', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
@@ -79,7 +53,7 @@ layer(
 						service: SERVICE,
 						preference: 'preferred',
 						providers: [ALPHA],
-						start: Instant.make('2026-10-01T10:00:00.000Z'),
+						start: Instant.make('2026-10-09T10:00:00.000Z'),
 						repeat: 'once',
 						appointments: 1
 					},
@@ -101,15 +75,7 @@ layer(
 			expect((yield* request()).assigned).toBe(1);
 		})
 	);
-});
 
-layer(
-	TestWorkspace.layer({
-		root: `${process.cwd()}/`,
-		now: '2026-09-29T08:00:00.000Z'
-	}),
-	{ excludeTestServices: true }
-)('scheduling workflow', (it) => {
 	it.effect('flags eta_risk when provider live travel exceeds the configured ETA limit', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
@@ -144,16 +110,16 @@ layer(
 			expect(timeOff.rows).toMatchObject([{ reason: 'unavailable' }]);
 
 			yield* (yield* desk(t)).run(
-				'appointments_accept_proposal',
-				{ targets: [CHECKED] },
+				'appointments_rebook',
+				{ targets: [CHECKED], accept_proposal: true },
 				Schema.Unknown
 			);
-			// the new provider is asked to confirm in turn
 			yield* t.run_due();
 			expect(yield* appointmentRow(t, CHECKED)).toMatchObject({
 				provider: CHARLIE,
 				proposed_provider: null,
-				attention: 'none'
+				attention: 'none',
+				shift_check: 'confirmed'
 			});
 		})
 	);
@@ -163,6 +129,7 @@ layer(
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
+				const ops = yield* desk(t);
 				const admin = yield* t.as(t.admin);
 				const linkProvider = (row: Id<'providers'>) =>
 					Effect.gen(function* () {
@@ -182,16 +149,46 @@ layer(
 
 				const alpha = yield* linkProvider(ALPHA);
 				const charlie = yield* linkProvider(CHARLIE);
-				const beforeDenied = yield* appointmentRow(t, CHECKED);
-				expect(beforeDenied).toMatchObject({ provider: CHARLIE, shift_check: 'asked' });
+
+				const futureBooking = yield* ops.create.bookings([
+					{
+						customer: CUSTOMER,
+						service: SERVICE,
+						address,
+						preference: 'any',
+						repeat: 'once',
+						appointments: [
+							{
+								slot: {
+									start: Instant.make('2026-10-06T10:00:00.000Z'),
+									end: Instant.make('2026-10-06T11:00:00.000Z')
+								},
+								address,
+								skill: 'hvac_service',
+								provider: CHARLIE
+							}
+						]
+					}
+				]);
+				committed(futureBooking);
+				const charlieFuture = fixtureId(
+					'appointments',
+					present(futureBooking.records.find((r) => r.model === 'appointments')).id
+				);
+				const beforeDenied = yield* appointmentRow(t, charlieFuture);
+				expect(beforeDenied).toMatchObject({ provider: CHARLIE, shift_check: 'not_due' });
 
 				// Denied: Alpha cannot confirm Charlie's appointment
 				expect(
 					yield* Effect.flip(
-						alpha.run('appointments_confirm_shift', { targets: [DRIVEN] }, Schema.Unknown)
+						alpha.run(
+							'appointments_answer_shift',
+							{ targets: [charlieFuture], answer: 'confirmed' },
+							Schema.Unknown
+						)
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
-				expect(yield* appointmentRow(t, CHECKED)).toEqual(beforeDenied);
+				expect(yield* appointmentRow(t, charlieFuture)).toEqual(beforeDenied);
 
 				// Denied: Alpha cannot overwrite Charlie's GPS position
 				const charlieRev = present(
@@ -213,9 +210,12 @@ layer(
 					)
 				).toMatchObject({ _tag: 'ActRefused' });
 
-				// Admitted: Charlie confirms their day and completes their own appointment with native stamps
-				yield* charlie.run('appointments_confirm_shift', { targets: [DRIVEN] }, Schema.Unknown);
-				expect(yield* appointmentRow(t, CHECKED)).toMatchObject({ shift_check: 'confirmed' });
+				yield* charlie.run(
+					'appointments_answer_shift',
+					{ targets: [charlieFuture], answer: 'confirmed' },
+					Schema.Unknown
+				);
+				expect(yield* appointmentRow(t, charlieFuture)).toMatchObject({ shift_check: 'confirmed' });
 
 				const drivenBefore = yield* appointmentRow(t, DRIVEN);
 				committed(
@@ -331,10 +331,9 @@ layer(
 						repeat: 'weekly',
 						appointments: 2
 					},
-					Schema.Struct({ booking: Schema.String, assigned: Schema.Int, unassigned: Schema.Int })
+					Schema.Struct({ booking: Schema.String, assigned: Schema.Int })
 				);
 				expect(out.assigned).toBe(2);
-				expect(out.unassigned).toBe(0);
 				const bookingId = fixtureId('bookings', out.booking);
 
 				// Cancel the booking and verify both appointments move to cancelled
@@ -785,202 +784,5 @@ layer(
 					values: { name: 'Fixture Provider Alpha' }
 				});
 			})
-	);
-});
-
-layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-09-29T08:00:00.000Z' }), {
-	excludeTestServices: true
-})('scheduling lead and reply deadlines', (it) => {
-	it.effect('refreshes GPS on a write and expires the fix at its freshness deadline', () =>
-		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
-			const admin = yield* t.as(t.admin);
-			const providers = yield* Schema.decodeUnknownEffect(
-				Schema.Struct({
-					rows: Schema.Array(Schema.Struct({ revision: Schema.Int }))
-				})
-			)(yield* admin.query.providers({ name: 'default', where: { id: { eq: CHARLIE } } }));
-			committed(
-				yield* admin.update.providers([
-					{
-						target: { id: CHARLIE, revision: present(providers.rows[0]).revision },
-						set: { last_location: { lat: 40.71, lng: -74.0 } }
-					}
-				])
-			);
-			yield* t.run_due();
-			expect((yield* appointmentRow(t, DRIVEN)).eta_minutes).not.toBeNull();
-			t.clock.advance('14min');
-			yield* t.run_due();
-			expect((yield* appointmentRow(t, DRIVEN)).eta_minutes).not.toBeNull();
-			t.clock.advance('1min');
-			yield* t.run_due();
-			expect(yield* appointmentRow(t, DRIVEN)).toMatchObject({
-				eta_minutes: null,
-				attention: 'eta_risk'
-			});
-		})
-	);
-
-	it.effect('arms a booking shift prompt and follows its reply deadline without a sweep', () =>
-		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
-			const ops = yield* desk(t);
-			const booking = yield* ops.create.bookings([
-				{
-					customer: CUSTOMER,
-					service: SERVICE,
-					address,
-					preference: 'any',
-					repeat: 'once',
-					appointments: [
-						{
-							slot: {
-								start: Instant.make('2026-09-30T11:00:00.000Z'),
-								end: Instant.make('2026-09-30T12:00:00.000Z')
-							},
-							address,
-							skill: 'hvac_service',
-							provider: ALPHA
-						}
-					]
-				}
-			]);
-			committed(booking);
-			const id = fixtureId(
-				'appointments',
-				present(booking.records.find((r) => r.model === 'appointments')).id
-			);
-			yield* t.run_due();
-			t.clock.set('2026-09-30T08:29:00.000Z');
-			yield* t.run_due();
-			expect((yield* appointmentRow(t, id)).shift_check).toBe('not_due');
-			t.clock.advance('1min');
-			yield* t.run_due();
-			expect((yield* appointmentRow(t, id)).shift_check).toBe('asked');
-			t.clock.advance('9min');
-			yield* t.run_due();
-			expect((yield* appointmentRow(t, id)).shift_check).toBe('asked');
-			t.clock.advance('1min');
-			yield* t.run_due();
-			expect(yield* appointmentRow(t, id)).toMatchObject({
-				shift_check: 'no_response',
-				provider: null
-			});
-		})
-	);
-});
-
-layer(TestWorkspace.layer({ root: process.cwd() + '/', now: '2026-09-29T08:00:00.000Z' }), {
-	excludeTestServices: true
-})('mobile scheduling', (it) => {
-	it.effect('enforces GPS settings and accepts one delayed rating from the verified customer', () =>
-		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
-			const admin = yield* t.as(t.admin);
-
-			const customer = yield* t.as(
-				t.member(['customer'], {
-					external: true,
-					phone,
-					party: { model: 'customers', id: CUSTOMER }
-				})
-			);
-			const other = yield* t.as(
-				t.member(['customer'], {
-					external: true,
-					phone: phoneTwo,
-					party: { model: 'customers', id: CUSTOMER_TWO }
-				})
-			);
-			const member = t.member(['provider']);
-			const revisionOf = Effect.fnUntraced(function* () {
-				const page = yield* Schema.decodeUnknownEffect(
-					Schema.Struct({
-						rows: Schema.Array(Schema.Struct({ revision: Schema.Int }))
-					})
-				)(yield* admin.query.providers({ name: 'default', where: { id: { eq: CHARLIE } } }));
-				return present(page.rows[0]).revision;
-			});
-			committed(
-				yield* admin.update.providers([
-					{
-						target: { id: CHARLIE, revision: yield* revisionOf() },
-						set: { user: fixtureId('sys_user', member.id) }
-					}
-				])
-			);
-			const charlie = yield* t.as(member);
-			const report = (revision: number) =>
-				charlie.update.providers([
-					{
-						target: { id: CHARLIE, revision },
-						set: { last_location: { lat: 40.7, lng: -74 } }
-					}
-				]);
-			committed(yield* report(yield* revisionOf()));
-			const charlieRev = yield* revisionOf();
-			for (const status of ['in_progress', 'completed'] as const) {
-				const { revision } = yield* appointmentRow(t, DRIVEN);
-				committed(
-					yield* charlie.update.appointments([
-						{ target: { id: DRIVEN, revision }, set: { status } }
-					])
-				);
-			}
-			const done = yield* appointmentRow(t, DRIVEN);
-			const rate = (revision: number): WriteInput<'appointments.update'> => [
-				{ target: { id: DRIVEN, revision }, set: { rating: 2 } }
-			];
-			const updateRules = Effect.fnUntraced(function* (delay: number, url: string) {
-				const page = yield* Schema.decodeUnknownEffect(
-					Schema.Struct({
-						rows: Schema.Array(Schema.Struct({ revision: Schema.Int }))
-					})
-				)(yield* admin.query.scheduling_settings({ name: 'default', limit: 1 }));
-				return yield* admin.update.scheduling_settings([
-					{
-						target: {
-							id: fixtureId('scheduling_settings', '019b76dc-1b18-7000-9fb2-8d92cb205fc3'),
-							revision: present(page.rows[0]).revision
-						},
-						set: {
-							rating_prompt: 'history',
-							rating_delay_hours: delay,
-							google_review_url: url,
-							share_location: false
-						}
-					}
-				]);
-			});
-			const submit = () => customer.update.appointments(rate(done.revision));
-			expect(yield* Effect.flip(submit())).toMatchObject({ _tag: 'ActRefused' });
-			expect(
-				yield* Effect.flip(updateRules(0, 'https://g.page.example.com/r/test/review'))
-			).toMatchObject({ _tag: 'ActRefused' });
-			const link = 'https://g.page/r/example/review';
-			committed(yield* updateRules(1, link));
-			expect(yield* Effect.flip(submit())).toMatchObject({ _tag: 'ActRefused' });
-			expect(yield* Effect.flip(report(charlieRev))).toMatchObject({
-				_tag: 'ActRefused',
-				key: 'app.provider.sharing_paused'
-			});
-			committed(yield* updateRules(0, link));
-			expect(yield* Effect.flip(other.update.appointments(rate(done.revision)))).toMatchObject({
-				_tag: 'ActRefused'
-			});
-			committed(yield* submit());
-			const rated = yield* appointmentRow(t, DRIVEN);
-			expect(yield* Effect.flip(customer.update.appointments(rate(rated.revision)))).toMatchObject({
-				_tag: 'ActRefused'
-			});
-			expect(
-				yield* customer.query.appointments({
-					name: 'customer',
-					where: { id: { eq: DRIVEN } },
-					omit: ['provider', 'booking']
-				})
-			).toMatchObject({ rows: [{ rating: 2 }] });
-		})
 	);
 });

@@ -1,11 +1,6 @@
 import { model, type EffectCtx, type Row } from '@norbital-ai/fuselage';
 import { PRINTED } from '../../../lib/documents.js';
 
-/**
- * A banker's hedge proposal, pasted from an email or chat or attached as a PDF or picture. Reading it turns each
- * alternative into a proposal deal beside it, with the fixing dates it lists or its schedule worked out; "we traded
- * this" makes one a deal to confirm. Reading again replaces the alternatives not traded.
- */
 export default model('fx_proposal', {
 	description: 'models.fx_proposal.description',
 	icon: 'lucide:lightbulb',
@@ -23,10 +18,19 @@ export default model('fx_proposal', {
 		file: {
 			kind: 'file',
 			accept: ['application/pdf', 'image/jpeg', 'image/png'],
-			max: '10MiB',
+			max: '5MiB',
 			optional: true
 		},
-		read_status: { kind: 'enum', values: ['uploaded', 'checked', 'failed'], default: 'uploaded' },
+		read_status: {
+			kind: 'enum',
+			values: ['uploaded', 'checked', 'failed'],
+			default: 'uploaded',
+			transitions: {
+				uploaded: ['checked', 'failed'],
+				checked: ['uploaded', 'failed'],
+				failed: ['uploaded']
+			}
+		},
 		read_note: { kind: 'text', optional: true },
 		printed: PRINTED
 	},
@@ -59,6 +63,20 @@ export default model('fx_proposal', {
 	},
 	update: {
 		fields: 'all',
+		transform: function* (changes) {
+			return changes.map((c) =>
+				c.changed('text') ||
+				c.changed('file') ||
+				(c.changed('read_status') && c.after.read_status === 'uploaded')
+					? {
+							...c.set,
+							printed: null,
+							read_status: 'uploaded' as const,
+							read_note: null
+						}
+					: c.set
+			);
+		},
 		effect: function* (changes, ctx) {
 			yield* read(
 				changes

@@ -1,11 +1,9 @@
 import { automation, type WriteInput } from '@norbital-ai/fuselage';
+import { BigDecimal } from 'effect';
+import { decimal } from '../lib/calculations.js';
 import { CHARGES_INPUT, documentApplied, replaceStage } from '../lib/charges.js';
+import { appendNote, encodeNote } from '../lib/notes.js';
 
-/**
- * The bank has drawn the line: it becomes active with the advice's number, dates and rate, and the advice's charges
- * replace whatever the drawdown stage held. An agreed rate the advice does not match is replaced by the advice's and
- * both figures are kept in its discrepancy note.
- */
 export default automation({
 	description: 'automations.drawdown_record_advice.description',
 	input: {
@@ -37,7 +35,7 @@ export default automation({
 				rate !== null &&
 				target.rate_source === 'manual' &&
 				target.interest_rate_pct !== null &&
-				Number(target.interest_rate_pct) !== Number(rate);
+				!BigDecimal.equals(decimal(target.interest_rate_pct), decimal(rate));
 			return {
 				target,
 				set: {
@@ -49,9 +47,15 @@ export default automation({
 					...(rate === null
 						? {}
 						: { interest_rate_pct: rate, rate_source: 'bank_advice' as const }),
-					...(differs
+					...(differs && rate !== null && target.interest_rate_pct !== null
 						? {
-								discrepancy_note: `Advice rate ${rate}% differs from the agreed ${target.interest_rate_pct}%; the advice rate is used.`
+								discrepancy_note: appendNote(
+									target.discrepancy_note,
+									encodeNote('notes.advice_rate_differs', {
+										advice: rate,
+										agreed: target.interest_rate_pct
+									})
+								)
 							}
 						: {}),
 					charges: replaceStage(

@@ -1,10 +1,7 @@
 <script lang="ts">
-	/**
-	 * A job: its scope and progress (assigned to a workspace member or matched via contractor email/phone), its
-	 * conversation and in-app photo evidence uploads, and for a controller its review evidence and findings.
-	 */
 	import { file_ref, type PageContext } from '@norbital-ai/fuselage/page';
 	import type { FileRef, Id } from '@norbital-ai/fuselage';
+	import { watch } from '@norbital-ai/ui/behaviors';
 	import {
 		type FieldEditor,
 		type FieldView,
@@ -21,15 +18,17 @@
 		Picker,
 		RecordShell,
 		Section,
+		SegmentedControl,
 		Sheet,
 		Spinner,
+		SteadyLabel,
 		use_act
 	} from '@norbital-ai/ui';
-	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Column, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { Array as Arr, Option, Schema } from 'effect';
 	import Conversation from '../../../../lib/conversation.svelte';
+	import { isController } from '../../../../lib/dispatch.js';
 	import SuspicionPanel from '../../../../lib/suspicion-panel.svelte';
-	import PhotoDialog from '../../../../lib/photo-dialog.svelte';
 
 	type AssignMode = 'member' | 'contact';
 
@@ -43,7 +42,7 @@
 	const PHOTO_UPLOAD_KIND = {
 		kind: 'file',
 		accept: ['image/jpeg', 'image/png', 'image/heic', 'image/heif'],
-		max: '20MiB',
+		max: '5MiB',
 		many: true
 	} as const;
 
@@ -61,9 +60,8 @@
 	const t = ctx.t;
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const id = $derived(record?.id);
-	/** The evidence tab and the finding banner are the controller's; the conversation is theirs and the contractor's. */
-	const reviewer = ctx.policies.includes('field_ops_controller');
-	const talker = reviewer || ctx.policies.includes('field_ops_contractor');
+	const reviewer = $derived(isController(ctx));
+	const talker = $derived(reviewer || ctx.policies.includes('field_ops_contractor'));
 	const canUploadPhoto = $derived.by(() => {
 		const exposure = ctx.catalog?.['photo_evidence'];
 		const grant = exposure?.grants?.create;
@@ -80,6 +78,12 @@
 			: 'member'
 	);
 	let assignModeOverride = $state<AssignMode | null>(null);
+	watch(
+		() => record?.id,
+		() => {
+			assignModeOverride = null;
+		}
+	);
 	const assignMode = $derived<AssignMode>(assignModeOverride ?? defaultAssignMode);
 
 	const open = $derived(
@@ -87,7 +91,7 @@
 			? null
 			: ctx.query.suspicious_activity_logs({
 					name: 'row',
-					where: { job_assignment_id: { eq: id }, resolved_at: { is_null: true } },
+					where: { job_assignment_id: { eq: id }, status: { eq: 'open' } },
 					limit: 1
 				})
 	);
@@ -97,11 +101,16 @@
 	let stagedPhotos = $state<FileRef[]>([]);
 	let bytesUploading = $state(false);
 	const photoUploadAct = use_act(ctx);
-	let opened = $state<{
-		name: string;
-		url: string;
-	} | null>(null);
+	let opened = $state<{ name: string; url: string } | null>(null);
 	const show = (photo: { name: string; url: string }) => (opened = photo);
+
+	const uploadReadyLabel = $derived(
+		stagedPhotos.length === 0
+			? t('component.upload_photo_evidence')
+			: stagedPhotos.length === 1
+				? t('component.upload_photos_one')
+				: t('component.upload_photos_many', { count: stagedPhotos.length })
+	);
 
 	function handleStagedPhotos(next: Value): void {
 		const rawList = Arr.isArray(next) ? next : next == null ? [] : [next];
@@ -126,7 +135,10 @@
 				}))
 			),
 			{
-				saved: t('component.photos_uploaded', { count: photos.length }),
+				saved:
+					photos.length === 1
+						? t('component.photos_uploaded_one')
+						: t('component.photos_uploaded_many', { count: photos.length }),
 				then: () => {
 					stagedPhotos = [];
 					uploadingPhotos = false;
@@ -136,8 +148,17 @@
 	}
 </script>
 
-{#snippet conversation()}{#if id}<Conversation {ctx} job={id} on_open={show} />{/if}{/snippet}
-{#snippet evidence()}{#if id}<SuspicionPanel {ctx} job={id} on_open={show} />{/if}{/snippet}
+{#snippet conversation()}
+	{#if id}<Conversation {ctx} job={id} on_open={show} />{/if}
+{/snippet}
+
+{#snippet evidence()}
+	{#if id}
+		<Scroll name={t('component.suspicion_logs')} size="fill" inset>
+			<SuspicionPanel {ctx} job={id} on_open={show} />
+		</Scroll>
+	{/if}
+{/snippet}
 
 {#snippet uploadAction()}
 	{#if canUploadPhoto}
@@ -150,6 +171,16 @@
 {#snippet assigneeEditor({ id: controlId, value, disabled, error, form }: FieldEditor)}
 	{@const contactValue = textOf(form.get('assignee_contact'))}
 	<Stack gap="xs">
+		<SegmentedControl
+			label={t('component.assign_mode_label')}
+			value={assignMode}
+			{disabled}
+			options={[
+				{ value: 'member', label: t('component.assign_mode_member'), icon: 'lucide:user' },
+				{ value: 'contact', label: t('component.assign_mode_contact'), icon: 'lucide:at-sign' }
+			]}
+			on_change={(next) => (assignModeOverride = next)}
+		/>
 		{#if assignMode === 'member'}
 			<Picker
 				{ctx}
@@ -166,6 +197,10 @@
 		{:else}
 			<Input
 				id={controlId}
+				type="text"
+				inputmode="email"
+				autocapitalize="none"
+				autocorrect="off"
 				value={contactValue}
 				{disabled}
 				aria-invalid={error !== undefined || undefined}
@@ -177,17 +212,8 @@
 				}}
 			/>
 		{/if}
-		<Button
-			variant="ghost"
-			{disabled}
-			onclick={() => (assignModeOverride = assignMode === 'member' ? 'contact' : 'member')}
-		>
-			{assignMode === 'member'
-				? t('component.assign_mode_contact')
-				: t('component.assign_mode_member')}
-		</Button>
 		{#if assignMode === 'contact' && record != null && record.assignee_user_id == null && contactValue !== ''}
-			<p class="text-micro text-warning">{t('component.contractor_contact_unmatched_hint')}</p>
+			<p class="text-meta text-warning">{t('component.contractor_contact_unmatched_hint')}</p>
 		{/if}
 	</Stack>
 {/snippet}
@@ -207,90 +233,87 @@
 {/snippet}
 
 {#if record == null}
-	<Stack gap="md">
-		<Sheet
-			open={addingSiteFor !== null}
-			on_open_change={(open) => {
-				if (!open) addingSiteFor = null;
-			}}
-			title={t('component.new_site_by_address')}
-		>
-			{#if addingSiteFor !== null}
-				{@const targetForm = addingSiteFor}
-				<Form
-					{ctx}
-					of="sites"
-					mode="create"
-					submit={t('component.add_site')}
-					on_outcome={(o) => {
-						if (o.kind !== 'committed') return;
-						const created = o.records.find((row) => row.model === 'sites');
-						if (created !== undefined) targetForm.set('site_id', created.id);
-						addingSiteFor = null;
-					}}
-				>
-					{#snippet children()}
-						<Grid minimum="compact">
-							<Field {ctx} name="location" address="address" />
-							<Field {ctx} name="unit_number" />
-						</Grid>
-					{/snippet}
-				</Form>
-			{/if}
-		</Sheet>
-		<RecordShell
+	<RecordShell
+		{ctx}
+		of="job_assignments"
+		mode="create"
+		values={view.mode === 'create' ? view.values : {}}
+	>
+		<Form
 			{ctx}
 			of="job_assignments"
 			mode="create"
 			values={view.mode === 'create' ? view.values : {}}
+			submit={t('component.create_assignment')}
+			on_reset={() => (assignModeOverride = null)}
 		>
+			{#snippet children(form)}
+				{#snippet newSiteAction()}
+					{#if view.mode !== 'create' || view.values.site_id == null}
+						<Button variant="outline" onclick={() => (addingSiteFor = form)}>
+							<Icon name="lucide:map-pin-plus" class="size-4" />{t('component.new_site_by_address')}
+						</Button>
+					{/if}
+				{/snippet}
+				<Section
+					icon="lucide:briefcase"
+					first
+					name="job"
+					title={t('section.job')}
+					actions={newSiteAction}
+				>
+					<Grid minimum="compact">
+						{#if view.mode !== 'create' || view.values.site_id == null}
+							<Field {ctx} name="site_id" label={t('component.site')} />
+						{/if}
+						<Field {ctx} name="title" label={t('component.job_title')} />
+						<Field {ctx} name="nature" label={t('component.job_nature')} />
+						<Field {ctx} name="scheduled_for" label={t('component.scheduled_date')} />
+						<Field
+							{ctx}
+							name="assignee_user_id"
+							label={t('component.contractor')}
+							editor={assigneeEditor}
+						/>
+						<Column span="all">
+							<Field {ctx} name="description" label={t('component.job_description_scope')} />
+						</Column>
+					</Grid>
+				</Section>
+			{/snippet}
+		</Form>
+	</RecordShell>
+
+	<Sheet
+		open={addingSiteFor !== null}
+		on_open_change={(open) => {
+			if (!open) addingSiteFor = null;
+		}}
+		title={t('component.new_site_by_address')}
+	>
+		{#if addingSiteFor !== null}
+			{@const targetForm = addingSiteFor}
 			<Form
 				{ctx}
-				of="job_assignments"
+				of="sites"
 				mode="create"
-				values={view.mode === 'create' ? view.values : {}}
-				submit={t('component.create_assignment')}
-				on_reset={() => (assignModeOverride = null)}
+				submit={t('component.add_site')}
+				on_outcome={(o) => {
+					if (o.kind !== 'committed') return;
+					const created = o.records.find((row) => row.model === 'sites');
+					if (created !== undefined) targetForm.set('site_id', created.id);
+					addingSiteFor = null;
+				}}
 			>
-				{#snippet children(form)}
-					{#snippet newSiteAction()}
-						{#if view.mode !== 'create' || view.values.site_id == null}
-							<Button variant="outline" onclick={() => (addingSiteFor = form)}>
-								<Icon name="lucide:map-pin-plus" class="size-4" />{t(
-									'component.new_site_by_address'
-								)}
-							</Button>
-						{/if}
-					{/snippet}
-					<Section
-						icon="lucide:briefcase"
-						first
-						name="job"
-						title={t('section.job')}
-						actions={newSiteAction}
-					>
-						<Grid minimum="compact">
-							{#if view.mode !== 'create' || view.values.site_id == null}
-								<Field {ctx} name="site_id" label={t('component.site')} />
-							{/if}
-							<Field {ctx} name="title" label={t('component.job_title')} />
-							<Field {ctx} name="nature" label={t('component.job_nature')} />
-							<Field {ctx} name="scheduled_for" label={t('component.scheduled_date')} />
-							<Field
-								{ctx}
-								name="assignee_user_id"
-								label={t('component.contractor')}
-								editor={assigneeEditor}
-							/>
-							<Column span="all">
-								<Field {ctx} name="description" label={t('component.job_description_scope')} />
-							</Column>
-						</Grid>
-					</Section>
+				{#snippet children()}
+					<Grid minimum="compact">
+						<Field {ctx} name="location" address="address" />
+						<Field {ctx} name="unit_number" />
+					</Grid>
 				{/snippet}
 			</Form>
-		</RecordShell>
-	</Stack>
+		{/if}
+	</Sheet>
 {:else}
 	<RecordShell
 		{ctx}
@@ -325,6 +348,13 @@
 						<Field {ctx} name="title" label={t('component.job_title')} />
 						<Field {ctx} name="nature" label={t('component.job_nature')} />
 						<Field {ctx} name="scheduled_for" label={t('component.scheduled_date')} />
+						<Field
+							{ctx}
+							name="assignee_user_id"
+							label={t('component.contractor')}
+							editor={assigneeEditor}
+							view={assigneeView}
+						/>
 						<Column span="all">
 							<Field {ctx} name="description" label={t('component.job_description_scope')} />
 						</Column>
@@ -333,13 +363,6 @@
 				<Section icon="lucide:trending-up" name="progress" title={t('section.progress')}>
 					<Grid minimum="compact">
 						<Field {ctx} name="status" />
-						<Field
-							{ctx}
-							name="assignee_user_id"
-							label={t('component.contractor')}
-							editor={assigneeEditor}
-							view={assigneeView}
-						/>
 						<Field {ctx} name="dispatched_at" label={t('component.dispatched_at')} readonly />
 						<Field {ctx} name="completed_at" label={t('component.completed_at')} readonly />
 					</Grid>
@@ -375,6 +398,7 @@
 		title={t('component.upload_photo_evidence')}
 	>
 		{#if uploadingPhotos && id != null}
+			{@const busy = bytesUploading || photoUploadAct.pending}
 			<Stack gap="md">
 				<p class="text-sm text-muted-foreground">
 					{t('component.upload_photo_evidence_description')}
@@ -385,7 +409,7 @@
 					kind={PHOTO_UPLOAD_KIND}
 					value={stagedPhotos}
 					on_change={handleStagedPhotos}
-					on_pending_change={(busy) => (bytesUploading = busy)}
+					on_pending_change={(pending) => (bytesUploading = pending)}
 					disabled={photoUploadAct.pending}
 				/>
 				<Cluster gap="xs" justify="end">
@@ -399,19 +423,16 @@
 					>
 						{t('component.cancel')}
 					</Button>
-					<Button
-						disabled={stagedPhotos.length === 0 || bytesUploading || photoUploadAct.pending}
-						onclick={() => submitPhotos(id)}
-					>
-						{#if bytesUploading || photoUploadAct.pending}
-							<Spinner class="size-4" />
-							{t('component.uploading_photos')}
+					<Button disabled={stagedPhotos.length === 0 || busy} onclick={() => submitPhotos(id)}>
+						{#if busy}
+							<Spinner class="size-4 shrink-0" />
 						{:else}
-							<Icon name="lucide:upload" class="size-4" />
-							{stagedPhotos.length > 0
-								? t('component.upload_photos_count', { count: stagedPhotos.length })
-								: t('component.upload_photo_evidence')}
+							<Icon name="lucide:upload" class="size-4 shrink-0" />
 						{/if}
+						<SteadyLabel
+							text={busy ? t('component.uploading_photos') : uploadReadyLabel}
+							other={busy ? uploadReadyLabel : t('component.uploading_photos')}
+						/>
 					</Button>
 				</Cluster>
 			</Stack>
@@ -419,4 +440,8 @@
 	</Sheet>
 {/if}
 
-<PhotoDialog bind:photo={opened} />
+{#if opened !== null}
+	{#await import('../../../../lib/photo-dialog.svelte') then { default: PhotoDialog }}
+		<PhotoDialog bind:photo={opened} />
+	{/await}
+{/if}

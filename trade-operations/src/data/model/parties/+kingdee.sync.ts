@@ -8,6 +8,7 @@ import {
 import { bindings } from '../../../integration/kingdee/source-bindings.js';
 import { preserveSource } from '../../../integration/kingdee/reconciliation.js';
 
+// fuselage-check:allow sync-unchanged -- Kingdee's own listing is asked first; the workspace only as a listing that moved ends
 export default sync('parties', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],

@@ -1,7 +1,4 @@
 <script lang="ts">
-	/**
-	 * Configuration → BIM Compliance: unified compliance SOP rules and BIM takeoff & cleanup profile.
-	 */
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell, Bound, Inline } from '@norbital-ai/ui/layout';
@@ -110,7 +107,6 @@
 	variant="full"
 >
 	<Tabs
-		level={2}
 		tabs={[
 			{
 				name: 'rules',

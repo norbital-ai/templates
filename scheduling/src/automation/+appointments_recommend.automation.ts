@@ -26,14 +26,14 @@ export default automation({
 		const first = starts.at(0);
 		const last = starts.at(-1);
 		if (first === undefined || last === undefined) return;
-		// One pool for every target: each proposal holds its provider for the targets after it.
 		const pool = yield* loadPool(
 			ctx,
 			first,
 			last,
 			needs.map(({ a }) => a.location)
 		);
-		const busy = [...pool.busy];
+		const moving = new Set<string>(needs.map(({ a }) => a.id));
+		const busy = pool.busy.filter((b) => !(moving.has(b.id) && b.kind === 'proposal'));
 		const updates: Extract<WriteInput<'appointments.update'>, readonly unknown[]>[number][] = [];
 		for (const { a, slot } of needs) {
 			const best = rank(
@@ -48,13 +48,26 @@ export default automation({
 				ctx.tz
 			)[0];
 			if (best !== undefined)
-				busy.push({ id: a.id, provider: best.provider, slot, location: a.location });
+				busy.push({
+					kind: 'proposal',
+					id: a.id,
+					provider: best.provider,
+					slot,
+					location: a.location
+				});
 			updates.push({
 				target: a,
 				set: {
 					proposed_provider: best?.provider ?? null,
 					proposed_slot: best === undefined ? null : a.slot,
-					attention: best === undefined ? 'unassigned' : 'awaiting_approval'
+					attention:
+						best !== undefined
+							? 'awaiting_approval'
+							: a.provider === null
+								? 'unassigned'
+								: a.attention === 'eta_risk'
+									? 'eta_risk'
+									: 'none'
 				}
 			});
 		}

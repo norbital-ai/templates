@@ -12,6 +12,7 @@ import {
 	type Where
 } from '@norbital-ai/fuselage';
 import { epochMs, formatInstant, toInstant, toPlainDate } from './format.js';
+import { formatCustomerNotice, formatUnlinkedProviderMessage } from './notices.js';
 import {
 	closedSlot,
 	DEFAULTS,
@@ -113,7 +114,7 @@ export const poolRequest = (from: string, to: string, zone: string) => {
 						slot: { overlaps: { start, end } }
 					},
 					{
-						attention: { eq: 'awaiting_approval' },
+						status: { ne: 'cancelled' },
 						proposed_provider: { is_null: false },
 						proposed_slot: { overlaps: { start, end } }
 					}
@@ -173,13 +174,14 @@ export function poolOf(answer: PoolAnswer, from: string, to: string, zone: strin
 				? []
 				: [
 						{
+							kind: 'assigned' as const,
 							id: a.id,
 							provider: a.provider,
 							slot: { start: a.slot.start, end: a.slot.end },
 							location: a.location
 						}
 					]),
-			...(a.attention !== 'awaiting_approval' ||
+			...(a.status === 'cancelled' ||
 			a.proposed_provider === null ||
 			a.proposed_slot === null ||
 			a.proposed_slot.end === null ||
@@ -187,6 +189,7 @@ export function poolOf(answer: PoolAnswer, from: string, to: string, zone: strin
 				? []
 				: [
 						{
+							kind: 'proposal' as const,
 							id: a.id,
 							provider: a.proposed_provider,
 							slot: { start: a.proposed_slot.start, end: a.proposed_slot.end },
@@ -382,7 +385,14 @@ const planReassignment = Effect.fnUntraced(function* (
 		const providers = pool.providers.filter((p) => p.id !== a.provider);
 		const best = rank(need, { ...pool, providers, busy }, ctx.tz)[0];
 		if (best === undefined) unassigned += 1;
-		else busy.push({ id: a.id, provider: best.provider, slot, location: a.location });
+		else
+			busy.push({
+				kind: 'assigned',
+				id: a.id,
+				provider: best.provider,
+				slot,
+				location: a.location
+			});
 		updates.push({
 			target: targetOf(a),
 			set: {
@@ -395,12 +405,18 @@ const planReassignment = Effect.fnUntraced(function* (
 			}
 		});
 		if (best !== undefined && a.booking !== null && a.booking.preference === 'preferred') {
-			const when = formatInstant(a.slot.start, ctx.tz);
 			notices.push({
 				customer: a.booking.customer,
 				appointment: a.id,
-				subject: `Updated provider for your appointment on ${when}`,
-				body: `Your requested provider is unavailable for appointment ${a.number} on ${when}. ${names.get(best.provider) ?? 'A qualified provider'} is scheduled at the same time instead. Reply to this message if you would like to adjust.`
+				...formatCustomerNotice(
+					{
+						kind: 'provider_updated',
+						number: a.number,
+						start: a.slot.start,
+						provider: names.get(best.provider) ?? null
+					},
+					ctx.tz
+				)
 			});
 		}
 	}
@@ -465,7 +481,13 @@ export const recommend = Effect.fnUntraced(function* (
 			ctx.tz
 		)[0];
 		if (best !== undefined)
-			busy.push({ id: a.id, provider: best.provider, slot, location: a.location });
+			busy.push({
+				kind: 'proposal',
+				id: a.id,
+				provider: best.provider,
+				slot,
+				location: a.location
+			});
 		return [
 			{
 				target: targetOf(a),
@@ -566,7 +588,6 @@ export const optimise = Effect.fnUntraced(function* (
 	});
 });
 
-/** Notify assigned providers in-app and via WhatsApp when upcoming appointments are assigned. */
 export const alertProviders = Effect.fnUntraced(function* (
 	ids: readonly Id<'appointments'>[],
 	ctx: EffectCtx
@@ -583,6 +604,9 @@ export const alertProviders = Effect.fnUntraced(function* (
 		limit: 200,
 		omit: ['unavailable_provider', 'booking', 'proposed_provider']
 	});
+	if (rows.length === 0) return;
+	const account = yield* whatsappAccount(ctx);
+	const via = account === null ? undefined : ([account] as const);
 	yield* ctx.notify(
 		rows.flatMap((a) =>
 			a.provider === null || a.provider.user === null
@@ -596,25 +620,28 @@ export const alertProviders = Effect.fnUntraced(function* (
 								address: a.address
 							}),
 							to: [{ user: a.provider.user }],
+							...(via === undefined ? {} : { via }),
 							link: { model: 'appointments', id: a.id },
 							once: `assigned-${a.id}-${a.provider.id}-${a.slot.start}`
 						}
 					]
 		)
 	);
-	const byProvider = new Map<Id<'providers'>, { phone: string; lines: string[] }>();
+	if (account === null) return;
+	const unlinked = new Map<
+		Id<'providers'>,
+		{ phone: string; items: { number: string; start: string; address: string }[] }
+	>();
 	for (const a of [...rows].sort((x, y) => epochMs(x.slot.start) - epochMs(y.slot.start))) {
 		const p = a.provider;
-		if (p === null) continue;
-		const entry = byProvider.get(p.id) ?? { phone: p.phone, lines: [] };
-		entry.lines.push(`• ${a.number}: ${formatInstant(a.slot.start, ctx.tz)}, ${a.address}`);
-		byProvider.set(p.id, entry);
+		if (p === null || p.user !== null) continue;
+		const entry = unlinked.get(p.id) ?? { phone: p.phone, items: [] };
+		entry.items.push({ number: a.number, start: a.slot.start, address: a.address });
+		unlinked.set(p.id, entry);
 	}
-	const account = byProvider.size === 0 ? null : yield* whatsappAccount(ctx);
-	if (account !== null)
-		for (const [, { phone, lines }] of byProvider)
-			yield* ctx.send(account, {
-				to: whatsapp(phone),
-				text: `New appointment${lines.length === 1 ? '' : 's'} assigned:\n${lines.join('\n')}`
-			});
+	for (const [, { phone, items }] of unlinked)
+		yield* ctx.send(account, {
+			to: whatsapp(phone),
+			text: formatUnlinkedProviderMessage({ kind: 'assigned', items }, ctx.tz)
+		});
 });

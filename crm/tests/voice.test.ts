@@ -1,6 +1,6 @@
-import { Context, Effect, Layer, Schema } from 'effect';
-import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
-import { describe, expect, it } from '@effect/vitest';
+import { Effect, Schema } from 'effect';
+import { committed, TestWorkspace } from '@norbital-ai/fuselage-cli/test';
+import { describe, expect, it, layer } from '@effect/vitest';
 import { Instant } from '@norbital-ai/fuselage';
 import {
 	cosine,
@@ -17,10 +17,6 @@ import { member, nativeId, recordAt } from './workspace.js';
 
 const NOW = '2026-10-19T02:00:00.000Z';
 
-/**
- * Speaker identification runs in the browser (the model is never loaded here): its feature, enrolment and suggestion
- * functions, and the consent-gated enrolment that saves a voice to a contact.
- */
 const at = (i: number) => Array.from({ length: 4 }, (_, j) => (i === j ? 1 : 0));
 
 describe('voice features', () => {
@@ -77,7 +73,6 @@ describe('voice profiles', () => {
 		const two = enrol([1, 0, 0, 0], 1, [0, 5, 0, 0]);
 		expect(two[0]).toBeCloseTo(Math.SQRT1_2);
 		expect(two[1]).toBeCloseTo(Math.SQRT1_2);
-		// a third meeting weighs a third against the stored (unit) profile
 		const three = enrol(two, 2, at(2));
 		expect(cosine(three, [Math.SQRT2, Math.SQRT2, 1, 0])).toBeCloseTo(1);
 		expect(Math.hypot(...three)).toBeCloseTo(1);
@@ -99,7 +94,6 @@ describe('voice profiles', () => {
 		expect(suggest(newVoice, [a])).toBeNull();
 		const strong = [0.9, Math.sqrt(1 - 0.9 ** 2), 0, 0];
 		expect(suggest(strong, [a])?.score).toBeCloseTo(0.9);
-		// Bea scores ~0.92 against the same voice: within the margin of Aaron's 0.9, so neither is offered
 		const bea = { id: 'b', name: 'Bea', embedding: [0.66, 0.75, 0, 0] };
 		expect(suggest(strong, [a, bea])).toBeNull();
 	});
@@ -114,124 +108,130 @@ describe('voice profiles', () => {
 	});
 });
 
-// `seed/test`: Aaron, without a profile, tagged as S1 and again as `S1 repeated` in the first meeting; S2 untagged
-// in the next
-it.live(
-	'enrols an assigned voice with explicit consent once per meeting, then recognises a later meeting',
-	() =>
-		Effect.gen(function* () {
-			const t = Context.get(
-				yield* Layer.build(TestWorkspace.layer({ root: `${process.cwd()}/`, now: NOW })),
-				TestWorkspace
-			);
-			const sales = yield* t.as(yield* member(t, ['sales', 'crm']));
-			const contact = nativeId('contacts', '019b76da-c740-7000-801c-97d6a00ba8e8');
-			const speaker = nativeId('meeting_speakers', '019b76da-cb28-7000-a5a4-ea902b25fe50');
-			const repeated = nativeId('meeting_speakers', '019b76da-cf10-7000-aad4-4fa93fe738e5');
-			const recognised = nativeId('meeting_speakers', '019b76da-d2f8-7000-9036-0e4d142f2986');
-			const voice = Array.from({ length: 512 }, (_, i) => (i === 0 ? 1 : 0));
-			const save = (target: typeof speaker, over: { consent?: true; automatic?: true } = {}) =>
-				sales.run(
-					'meeting_speakers_save_voice',
-					{ meeting_speakers: [target], contact, embedding: voice, ...over },
-					Schema.Unknown
-				);
-			const profile = sales.query
-				.contacts({ name: 'default', where: { id: { eq: contact } }, limit: 1 })
-				.pipe(Effect.map((answer) => answer.rows[0] ?? null));
-			const speakerRow = (id: typeof speaker) =>
-				sales.query
-					.meeting_speakers({ name: 'row', where: { id: { eq: id } }, limit: 1 })
+layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: NOW }), {
+	excludeTestServices: true
+})('voice enrolment', (it) => {
+	it.effect(
+		'enrols an assigned voice with explicit consent once per meeting, then recognises a later meeting',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const sales = yield* t.as(yield* member(t, ['sales', 'crm']));
+				const contact = nativeId('contacts', '019b76da-c740-7000-801c-97d6a00ba8e8');
+				const speaker = nativeId('meeting_speakers', '019b76da-cb28-7000-a5a4-ea902b25fe50');
+				const repeated = nativeId('meeting_speakers', '019b76da-cf10-7000-aad4-4fa93fe738e5');
+				const recognised = nativeId('meeting_speakers', '019b76da-d2f8-7000-9036-0e4d142f2986');
+				const voice = Array.from({ length: 512 }, (_, i) => (i === 0 ? 1 : 0));
+				const save = (target: typeof speaker, over: { consent?: true; automatic?: true } = {}) =>
+					sales.run(
+						'meeting_speakers_save_voice',
+						{ meeting_speakers: [target], contact, embedding: voice, ...over },
+						Schema.Unknown
+					);
+				const profile = sales.query
+					.contacts({ name: 'default', where: { id: { eq: contact } }, limit: 1 })
 					.pipe(Effect.map((answer) => answer.rows[0] ?? null));
+				const speakerRow = (id: typeof speaker) =>
+					sales.query
+						.meeting_speakers({ name: 'row', where: { id: { eq: id } }, limit: 1 })
+						.pipe(Effect.map((answer) => answer.rows[0] ?? null));
 
-			expect(yield* Effect.flip(save(speaker))).toMatchObject({
-				_tag: 'ActRefused',
-				key: 'errors.voice_consent'
-			});
-			expect(yield* profile).toMatchObject({ voice_samples: 0, voice_consent_at: null });
-			yield* save(speaker, { consent: true });
-			expect(yield* profile).toMatchObject({
-				voice_samples: 1,
-				voice_embedding: voice,
-				voice_consent_at: NOW
-			});
-			expect(yield* speakerRow(speaker)).toMatchObject({ contact, voice_enrolled_at: NOW });
-			// a diarizer's second label for the same person: the meeting still counts once
-			yield* save(repeated);
-			expect(yield* profile).toMatchObject({ voice_samples: 1 });
+				expect(yield* Effect.flip(save(speaker))).toMatchObject({
+					_tag: 'ActRefused',
+					key: 'errors.voice_consent'
+				});
+				expect(yield* profile).toMatchObject({ voice_samples: 0, voice_consent_at: null });
+				yield* save(speaker, { consent: true });
+				expect(yield* profile).toMatchObject({
+					voice_samples: 1,
+					voice_embedding: voice,
+					voice_consent_at: NOW
+				});
+				expect(yield* speakerRow(speaker)).toMatchObject({ contact, voice_enrolled_at: NOW });
+				yield* save(repeated);
+				expect(yield* profile).toMatchObject({ voice_samples: 1 });
 
-			yield* save(recognised, { automatic: true });
-			expect(yield* speakerRow(recognised)).toMatchObject({ contact });
-			expect(yield* profile).toMatchObject({ voice_samples: 2, voice_last_match_at: NOW });
-			// reassigned to someone else: no longer enrolled for that meeting
-			yield* sales.update.meeting_speakers([
-				{
-					target: yield* t.target('meeting_speakers', recognised),
-					set: { contact: nativeId('contacts', '019b76da-c358-7000-a956-c9b3d3911522') }
-				}
-			]);
-			expect(yield* speakerRow(recognised)).toMatchObject({ voice_enrolled_at: null });
-		}).pipe(Effect.scoped)
-);
-
-// a meeting without a customer compares every consenting voice in the workspace: past the read bound, a person decides
-it.live(
-	'never assigns a voice automatically when more profiles consent than one comparison reads',
-	() =>
-		Effect.gen(function* () {
-			const t = Context.get(
-				yield* Layer.build(TestWorkspace.layer({ root: `${process.cwd()}/`, now: NOW })),
-				TestWorkspace
-			);
-			const admin = yield* t.as(t.admin);
-			const sales = yield* t.as(yield* member(t, ['sales', 'crm']));
-			const contact = nativeId('contacts', '019b76da-c740-7000-801c-97d6a00ba8e8');
-			const speaker = nativeId('meeting_speakers', '019b76da-cb28-7000-a5a4-ea902b25fe50');
-			const unassigned = nativeId('meeting_speakers', '019b76da-d2f8-7000-9036-0e4d142f2986');
-			const voice = Array.from({ length: 512 }, (_, i) => (i === 0 ? 1 : 0));
-			const save = (target: typeof speaker, over: { consent?: true; automatic?: true }) =>
-				sales.run(
-					'meeting_speakers_save_voice',
-					{ meeting_speakers: [target], contact, embedding: voice, ...over },
-					Schema.Unknown
-				);
-			yield* save(speaker, { consent: true });
-			const others = Array.from({ length: VOICE_PROFILE_LIMIT }, (_, i) => i);
-			const created = yield* admin.create.contacts(
-				others.map((i) => ({ full_name: `Voice ${i + 1}` }))
-			);
-			if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
-			const consented = yield* admin.update.contacts(
-				others.map((i) => ({
-					target: recordAt(
-						created.records.filter((record) => record.model === 'contacts'),
-						i
-					),
-					set: {
-						voice_embedding: Array.from({ length: 512 }, (_, j) => (j === i + 1 ? 1 : 0)),
-						voice_samples: 1,
-						voice_consent_at: Instant.make(NOW),
-						voice_enrolled_at: Instant.make(NOW)
+				yield* save(recognised, { automatic: true });
+				expect(yield* speakerRow(recognised)).toMatchObject({ contact });
+				expect(yield* profile).toMatchObject({ voice_samples: 2, voice_last_match_at: NOW });
+				yield* sales.update.meeting_speakers([
+					{
+						target: yield* t.target('meeting_speakers', recognised),
+						set: { contact: nativeId('contacts', '019b76da-c358-7000-a956-c9b3d3911522') }
 					}
-				}))
-			);
-			expect(consented.kind).toBe('committed');
+				]);
+				expect(yield* speakerRow(recognised)).toMatchObject({ voice_enrolled_at: null });
+			})
+	);
 
-			expect(yield* Effect.flip(save(unassigned, { automatic: true }))).toMatchObject({
-				_tag: 'ActRefused',
-				key: 'errors.voice_confirm'
-			});
-			const row = (yield* sales.query.meeting_speakers({
-				name: 'row',
-				where: { id: { eq: unassigned } },
-				limit: 1
-			})).rows[0];
-			expect(row).toMatchObject({ contact: null, voice_enrolled_at: null });
-			const profile = (yield* sales.query.contacts({
-				name: 'voice',
-				where: { id: { eq: contact } },
-				limit: 1
-			})).rows[0];
-			expect(profile).toMatchObject({ voice_samples: 1 });
-		}).pipe(Effect.scoped)
-);
+	it.effect(
+		'never assigns a voice automatically when more profiles consent than one comparison reads',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				const sales = yield* t.as(yield* member(t, ['sales', 'crm']));
+				const contact = nativeId('contacts', '019b76da-c740-7000-801c-97d6a00ba8e8');
+				const meeting = committed(
+					yield* admin.create.activities([{ kind: 'meeting', subject: 'Overflow voice call' }])
+				).of('activities').id;
+				const unassigned = committed(
+					yield* admin.create.meeting_speakers([{ meeting, label: 'S9' }])
+				).of('meeting_speakers').id;
+				const voice = Array.from({ length: 512 }, (_, i) => (i === 0 ? 1 : 0));
+				const beforeSamples = Number(
+					(yield* sales.query.contacts({
+						name: 'default',
+						where: { id: { eq: contact } },
+						limit: 1
+					})).rows[0]?.['voice_samples'] ?? 0
+				);
+
+				const others = Array.from({ length: VOICE_PROFILE_LIMIT }, (_, i) => i);
+				const created = yield* admin.create.contacts(
+					others.map((i) => ({ full_name: `Voice ${i + 1}` }))
+				);
+				if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
+				const consented = yield* admin.update.contacts(
+					others.map((i) => ({
+						target: recordAt(
+							created.records.filter((record) => record.model === 'contacts'),
+							i
+						),
+						set: {
+							voice_embedding: Array.from({ length: 512 }, (_, j) => (j === i + 1 ? 1 : 0)),
+							voice_samples: 1,
+							voice_consent_at: Instant.make(NOW),
+							voice_enrolled_at: Instant.make(NOW)
+						}
+					}))
+				);
+				expect(consented.kind).toBe('committed');
+
+				expect(
+					yield* Effect.flip(
+						sales.run(
+							'meeting_speakers_save_voice',
+							{ meeting_speakers: [unassigned], contact, embedding: voice, automatic: true },
+							Schema.Unknown
+						)
+					)
+				).toMatchObject({
+					_tag: 'ActRefused',
+					key: 'errors.voice_confirm'
+				});
+				const row = (yield* sales.query.meeting_speakers({
+					name: 'row',
+					where: { id: { eq: unassigned } },
+					limit: 1
+				})).rows[0];
+				expect(row).toMatchObject({ contact: null, voice_enrolled_at: null });
+				const profile = (yield* sales.query.contacts({
+					name: 'default',
+					where: { id: { eq: contact } },
+					limit: 1
+				})).rows[0];
+				expect(profile).toMatchObject({ voice_samples: beforeSamples });
+			})
+	);
+});

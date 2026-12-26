@@ -1,31 +1,34 @@
 <script lang="ts">
-	/**
-	 * The day's report as a client reads it, top to bottom, in Markdown: the date and the lead, what is in it, the book at
-	 * a glance (net assets over the recent reports, allocation, the P&L of each line in the report), the markets as a
-	 * plain table with its data line and the move, then one section per line with cited news. Every claim links its
-	 * source. The PDF, sent or downloaded, is this view printed: the charts carry axes and legends, so they read on paper.
-	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
-		Popover,
 		Alert,
 		Badge,
 		Button,
 		Chart,
 		Icon,
+		Popover,
 		ReadonlyMarkdown,
 		RecordShell,
 		RunStatus,
+		Surface,
 		format,
 		use_act,
 		type RecordView
 	} from '@norbital-ai/ui';
-	import { Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Bound, Center, Inline, Stack } from '@norbital-ai/ui/layout';
+	import {
+		assetClassLabel,
+		callLabel,
+		formatSignedPct,
+		pressureLabel,
+		trendLabel
+	} from '../../../lib/portfolio/labels.ts';
+	import { isSafeHttpUrl } from '../../../lib/portfolio/market.ts';
+
 	let { ctx, view }: { ctx: PageContext; view: RecordView<'report'> } = $props();
 	type ReportRecord = Extract<RecordView<'report'>, { mode: 'view' | 'edit' }>['record'];
 	const t = ctx.t;
 	const act = use_act(ctx);
-	/** What the run could not do is its owner's to act on; a client's view, and the PDF, leave it out. */
 	const mayManage = $derived(
 		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('portfolio_manage')
 	);
@@ -40,11 +43,13 @@
 					limit: 30
 				})
 	);
-	const day = new Intl.DateTimeFormat(ctx.locale, {
-		month: 'short',
-		day: 'numeric',
-		timeZone: 'UTC'
-	});
+	const day = $derived(
+		new Intl.DateTimeFormat(ctx.locale, {
+			month: 'short',
+			day: 'numeric',
+			timeZone: 'UTC'
+		})
+	);
 	const trend = $derived(
 		(past?.current?.rows ?? [])
 			.map((one) => ({
@@ -55,10 +60,15 @@
 	);
 	const decimal = (value: string) =>
 		format({ kind: 'decimal', scale: 2 }, value, { locale: ctx.locale });
-	/**
-	 * The book by currency as a plain Markdown table: the rate the run valued it at (base per unit, from `fx_used`), its
-	 * value in base and its share of total assets.
-	 */
+
+	const positionLabel = (
+		one: NonNullable<ReportRecord['positions']>[number],
+		counts: ReadonlyMap<string, number>
+	) => {
+		const baseName = one.symbol ?? one.instrument;
+		return (counts.get(baseName) ?? 0) > 1 ? `${baseName} (${one.currency})` : baseName;
+	};
+
 	const currencyTable = (
 		base: string,
 		exposure: NonNullable<ReportRecord['exposure']>,
@@ -75,11 +85,12 @@
 				return `| ${one.currency} | ${rate ?? '—'} | ${decimal(one.value)} | ${one.weight}% |`;
 			})
 		].join('\n');
-	/**
-	 * Every position as the run valued it, a plain Markdown table: value and P&L in base, its weight, the day's move and
-	 * the call where the agent made one.
-	 */
-	const positionTable = (base: string, rows: NonNullable<ReportRecord['positions']>) =>
+
+	const positionTable = (
+		base: string,
+		rows: NonNullable<ReportRecord['positions']>,
+		counts: ReadonlyMap<string, number>
+	) =>
 		[
 			`| ${[
 				t('component.report_position'),
@@ -94,60 +105,17 @@
 			...rows.map(
 				(one) =>
 					`| ${[
-						(one.symbol ?? one.instrument).replaceAll('|', '\\|'),
+						positionLabel(one, counts).replaceAll('|', '\\|'),
 						decimal(one.value),
 						`${one.weight}%`,
-						move(one.change_pct),
-						decimal(one.pnl),
-						move(one.pnl_pct),
-						callLabel(one.call)
+						formatSignedPct(one.change_pct),
+						one.pnl == null ? '—' : decimal(one.pnl),
+						formatSignedPct(one.pnl_pct),
+						callLabel(t, one.call)
 					].join(' | ')} |`
 			)
 		].join('\n');
-	/** A change as the table shows it: ▲ or ▼ and the percentage. */
-	const move = (value: string | null | undefined) =>
-		value == null ? '—' : `${value.startsWith('-') ? '▼' : '▲'} ${value.replace(/^-/, '')}%`;
-	const word = (value: string | null | undefined) =>
-		value == null ? '—' : value.charAt(0).toUpperCase() + value.slice(1);
-	const ASSET_CLASS_KEYS = {
-		equity: 'models.holding.fields.asset_class.equity',
-		structured: 'models.holding.fields.asset_class.structured',
-		fund: 'models.holding.fields.asset_class.fund',
-		bond: 'models.holding.fields.asset_class.bond',
-		metal: 'models.holding.fields.asset_class.metal',
-		cash: 'models.holding.fields.asset_class.cash',
-		loan: 'models.holding.fields.asset_class.loan',
-		other: 'models.holding.fields.asset_class.other'
-	} as const;
-	const CALL_KEYS = {
-		buy: 'models.holding.fields.call.buy',
-		sell: 'models.holding.fields.call.sell',
-		hold: 'models.holding.fields.call.hold',
-		watch: 'models.holding.fields.call.watch'
-	} as const;
-	const TREND_KEYS = {
-		up: 'models.holding.fields.trend.up',
-		sideways: 'models.holding.fields.trend.sideways',
-		down: 'models.holding.fields.trend.down'
-	} as const;
-	const PRESSURE_KEYS = {
-		buying: 'models.holding.fields.pressure.buying',
-		balanced: 'models.holding.fields.pressure.balanced',
-		selling: 'models.holding.fields.pressure.selling'
-	} as const;
-	const isKeyOf = <T extends Record<string, string>>(
-		obj: T,
-		key: string
-	): key is keyof T & string => Object.hasOwn(obj, key);
-	const callLabel = (value: string | null | undefined) =>
-		value == null ? '—' : isKeyOf(CALL_KEYS, value) ? t(CALL_KEYS[value]) : word(value);
-	const trendLabel = (value: string | null | undefined) =>
-		value == null ? '—' : isKeyOf(TREND_KEYS, value) ? t(TREND_KEYS[value]) : word(value);
-	const pressureLabel = (value: string | null | undefined) =>
-		value == null ? '—' : isKeyOf(PRESSURE_KEYS, value) ? t(PRESSURE_KEYS[value]) : word(value);
-	const assetClassLabel = (value: string) =>
-		isKeyOf(ASSET_CLASS_KEYS, value) ? t(ASSET_CLASS_KEYS[value]) : word(value);
-	/** The markets as a plain Markdown table: the level, the move over a day, week, month and year, trend and pressure. */
+
 	const marketTable = (rows: NonNullable<ReportRecord['markets']>) =>
 		[
 			`| ${[
@@ -166,18 +134,28 @@
 					`| ${[
 						one.instrument.replaceAll('|', '\\|'),
 						decimal(one.level),
-						move(one.change_pct),
-						move(one.change_1w_pct),
-						move(one.change_1m_pct),
-						move(one.change_1y_pct),
-						trendLabel(one.trend),
-						pressureLabel(one.pressure)
+						formatSignedPct(one.change_pct),
+						formatSignedPct(one.change_1w_pct),
+						formatSignedPct(one.change_1m_pct),
+						formatSignedPct(one.change_1y_pct),
+						trendLabel(t, one.trend),
+						pressureLabel(t, one.pressure)
 					].join(' | ')} |`
 			)
 		].join('\n');
 
-	/** The report below its lead, in order: each part a heading and its Markdown. */
-	const partsOf = (report: ReportRecord) => [
+	const sourcesList = (sources: NonNullable<ReportRecord['sources']>) =>
+		sources
+			.map((one) => {
+				const safe = isSafeHttpUrl(one.url);
+				const label = one.title.replaceAll('[', '\\[').replaceAll(']', '\\]');
+				return safe
+					? `- [${label}](${one.url.replaceAll(')', '%29')}) — ${one.publisher}`
+					: `- ${label} — ${one.publisher}`;
+			})
+			.join('\n');
+
+	const partsOf = (report: ReportRecord, counts: ReadonlyMap<string, number>) => [
 		{ title: t('component.report_contents'), body: report.summary },
 		...((report.exposure ?? []).length > 0
 			? [
@@ -198,7 +176,7 @@
 			? [
 					{
 						title: t('component.report_positions'),
-						body: positionTable(report.base_currency, report.positions ?? [])
+						body: positionTable(report.base_currency, report.positions ?? [], counts)
 					}
 				]
 			: []),
@@ -207,29 +185,34 @@
 				? [
 						{
 							title: item.headline,
-							over: `${item.symbol ?? item.instrument} · ${callLabel(item.call)}`,
+							over: `${positionLabel(item, counts)} · ${callLabel(t, item.call)}`,
 							body: item.analysis
 						}
 					]
 				: []
-		)
+		),
+		...((report.sources ?? []).length > 0
+			? [{ title: t('component.report_sources'), body: sourcesList(report.sources ?? []) }]
+			: [])
 	];
+
 	let pdf = $state<string | null>(null);
-	/** The PDF its subscribers were sent: this view, printed by the host. */
+	let showPdf = $state(false);
 	const download = (id: ReportRecord['id']) => {
 		const handle = ctx.run('report_pdf', { report: [id] });
 		pdf = handle.id;
+		showPdf = true;
 		act.run(handle);
 	};
 </script>
 
 {#snippet part(one: ReturnType<typeof partsOf>[number] | undefined)}
 	{#if one !== undefined}
-		<section class="flex flex-col gap-1">
+		<Stack as="section" gap="xs">
 			{#if 'over' in one}<p class="text-overline">{one.over}</p>{/if}
 			<h2 class="text-heading">{one.title}</h2>
 			<ReadonlyMarkdown value={one.body} />
-		</section>
+		</Stack>
 	{/if}
 {/snippet}
 
@@ -237,14 +220,93 @@
 	<RecordShell {ctx} of="report" mode="create" values={view.values} />
 {:else}
 	{@const report = view.record}
-	{@const [contents, ...rest] = partsOf(report)}
+	{@const nameCounts = (report.positions ?? []).reduce((map, one) => {
+		const key = one.symbol ?? one.instrument;
+		map.set(key, (map.get(key) ?? 0) + 1);
+		return map;
+	}, new Map<string, number>())}
+	{@const [contents, ...rest] = partsOf(report, nameCounts)}
+	{@const pnlSeries = (report.positions ?? [])
+		.filter((one) => one.pnl !== null)
+		.map((one) => ({
+			instrument: positionLabel(one, nameCounts),
+			profit_and_loss: Number(one.pnl)
+		}))}
+
 	{#snippet reportActions()}
-		<Button variant="outline" disabled={act.pending} onclick={() => download(report.id)}>
-			<Icon name="lucide:file-down" class="size-4" />
-			<span>{t('component.report_download_pdf')}</span>
-		</Button>
+		<Popover.Root bind:open={showPdf}>
+			<Popover.Trigger>
+				{#snippet child({ props })}
+					<Button
+						{...props}
+						variant="outline"
+						disabled={act.pending}
+						onclick={() => download(report.id)}
+					>
+						<Icon name="lucide:file-down" class="size-4" />
+						<span>{t('component.report_download_pdf')}</span>
+					</Button>
+				{/snippet}
+			</Popover.Trigger>
+			{#if pdf !== null}
+				<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
+					<RunStatus {ctx} automation="report_pdf" run={pdf} download />
+				</Popover.Content>
+			{/if}
+		</Popover.Root>
 	{/snippet}
-	<!-- read-only for everyone, admins too: a report is what the agent saw that day -->
+
+	{#snippet reportWarnings()}
+		{#if mayManage && (report.warnings ?? []).length > 0}
+			<Popover.Root>
+				<Popover.Trigger>
+					{#snippet child({ props })}
+						<Button
+							{...props}
+							variant="ghost"
+							size="icon"
+							class="text-tone-warning-text"
+							aria-label={t('component.warnings.title', { count: report.warnings?.length ?? 0 })}
+							title={t('component.warnings.title', { count: report.warnings?.length ?? 0 })}
+						>
+							<Icon name="lucide:triangle-alert" class="size-4" />
+						</Button>
+					{/snippet}
+				</Popover.Trigger>
+				<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
+					<Alert.Root variant="warning">
+						<Alert.Description>
+							<Stack gap="sm">
+								<Inline justify="between" align="center" gap="sm">
+									<span>
+										{t('component.warnings.title', { count: (report.warnings ?? []).length })}
+									</span>
+									<Button
+										variant="outline"
+										disabled={act.pending}
+										onclick={() => act.run(ctx.run('portfolio_agent', {}))}
+									>
+										{t('component.run_report')}
+									</Button>
+								</Inline>
+								<Stack as="ul" gap="xs">
+									{#each report.warnings ?? [] as warning, index (index)}
+										<li>
+											<Badge variant="outline">
+												{t(`component.warnings.${warning.category}`)}
+											</Badge>
+											{warning.subject}: {warning.message}
+										</li>
+									{/each}
+								</Stack>
+							</Stack>
+						</Alert.Description>
+					</Alert.Root>
+				</Popover.Content>
+			</Popover.Root>
+		{/if}
+	{/snippet}
+
 	<RecordShell
 		{ctx}
 		of="report"
@@ -252,110 +314,67 @@
 		id={report.id}
 		lock={t('component.report_locked')}
 		actions={reportActions}
+		{...mayManage && (report.warnings ?? []).length > 0 ? { trailing: reportWarnings } : {}}
 	>
-		{#snippet trailing()}<span
-				class="inline-flex size-8 shrink-0 pointer-coarse:size-9"
-				aria-live="polite"
-			>
-				{#if mayManage && (report.warnings ?? []).length > 0}
-					<Popover.Root>
-						<Popover.Trigger
-							class="inline-flex size-full items-center justify-center rounded-sm hover:bg-accent text-tone-warning-text"
-							aria-label={t('component.warnings.title', { count: report.warnings?.length ?? 0 })}
-							title={t('component.warnings.title', { count: report.warnings?.length ?? 0 })}
-						>
-							<Icon name="lucide:triangle-alert" class="size-4" />
-						</Popover.Trigger>
-						<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
-							<Alert.Root variant="warning">
-								<Alert.Description>
-									<Stack gap="sm">
-										<Inline justify="between" align="center" gap="sm">
-											<span>
-												{t('component.warnings.title', { count: (report.warnings ?? []).length })}
-											</span>
-											<Button
-												variant="outline"
-												disabled={act.pending}
-												onclick={() => act.run(ctx.run('portfolio_agent', {}))}
-											>
-												{t('component.run_report')}
-											</Button>
-										</Inline>
-										<ul class="flex flex-col gap-1">
-											{#each report.warnings ?? [] as warning, index (index)}
-												<li>
-													<Badge variant="outline">
-														{t(`component.warnings.${warning.category}`)}
-													</Badge>
-													{warning.subject}: {warning.message}
-												</li>
-											{/each}
-										</ul>
-									</Stack>
-								</Alert.Description>
-							</Alert.Root>
-						</Popover.Content>
-					</Popover.Root>
-				{/if}
-			</span>{/snippet}
-		<article class="flex max-w-4xl flex-col gap-6">
+		<Center as="article" measure="wide" layout="stack" gap="lg">
 			<ReadonlyMarkdown value={`**${report.headline}**`} />
 			{@render part(contents)}
-			<section class="flex flex-col gap-4">
+			<Stack as="section" gap="md">
 				<h2 class="text-heading">{t('component.report_book')}</h2>
 				{#if past?.error}
 					<p role="alert" class="text-sm text-destructive">{past.error.message}</p>
 				{:else if past?.current === undefined}
-					<div aria-busy="true"></div>
+					<Bound height="18rem">
+						<Surface tone="subtle" padding="md" class="h-full w-full" aria-busy="true" />
+					</Bound>
 				{:else if trend.length > 1}
-					<Chart
-						{ctx}
-						of={trend}
-						x="date"
-						y="net_assets"
-						kind="line"
-						title={t('component.report_trend')}
-						series_styles={{ net_assets: { label: t('component.dashboard.net_assets') } }}
-					/>
+					<Bound height="18rem">
+						<Chart
+							{ctx}
+							of={trend}
+							x="date"
+							y="net_assets"
+							kind="line"
+							title={t('component.report_trend')}
+							series_styles={{ net_assets: { label: t('component.dashboard.net_assets') } }}
+						/>
+					</Bound>
 				{/if}
 				{#if (report.allocation ?? []).length > 0}
-					<Chart
-						{ctx}
-						of={(report.allocation ?? []).map((one) => ({
-							...one,
-							label: assetClassLabel(one.label)
-						}))}
-						x="label"
-						y="weight"
-						kind="bar"
-						orientation="horizontal"
-						title={t('component.report_allocation')}
-						series_styles={{ weight: { label: t('component.report_share') } }}
-					/>
+					<Bound height="18rem">
+						<Chart
+							{ctx}
+							of={(report.allocation ?? []).map((one) => ({
+								label: assetClassLabel(t, one.label),
+								weight: Number(one.weight)
+							}))}
+							x="label"
+							y="weight"
+							kind="bar"
+							orientation="horizontal"
+							title={t('component.report_allocation')}
+							series_styles={{ weight: { label: t('component.report_share') } }}
+						/>
+					</Bound>
 				{/if}
-				{#if (report.positions ?? []).length > 0}
-					<Chart
-						{ctx}
-						of={(report.positions ?? []).map((one) => ({
-							instrument: one.instrument,
-							profit_and_loss: one.pnl
-						}))}
-						x="instrument"
-						y="profit_and_loss"
-						kind="bar"
-						orientation="horizontal"
-						title={t('component.report_pnl', { currency: report.base_currency })}
-						series_styles={{ profit_and_loss: { label: t('component.dashboard.pnl') } }}
-					/>
+				{#if pnlSeries.length > 0}
+					<Bound height="18rem">
+						<Chart
+							{ctx}
+							of={pnlSeries}
+							x="instrument"
+							y="profit_and_loss"
+							kind="bar"
+							orientation="horizontal"
+							title={t('component.report_pnl', { currency: report.base_currency })}
+							series_styles={{ profit_and_loss: { label: t('component.dashboard.pnl') } }}
+						/>
+					</Bound>
 				{/if}
-			</section>
+			</Stack>
 			{#each rest as one, index (index)}
 				{@render part(one)}
 			{/each}
-			{#if pdf !== null}
-				<RunStatus {ctx} automation="report_pdf" run={pdf} download />
-			{/if}
-		</article>
+		</Center>
 	</RecordShell>
 {/if}

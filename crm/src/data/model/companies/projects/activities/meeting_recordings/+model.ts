@@ -117,7 +117,14 @@ export default model('meeting_recordings', {
 					name: 'filing',
 					where: { id: { in: transcriptMeetings } }
 				})).rows;
-				yield* deriveFrom(parents, ctx);
+				yield* deriveFrom(
+					parents.filter(
+						(row) =>
+							(row.project_id != null || row.company != null) &&
+							(row.kind !== 'message' || row.classification === 'useful')
+					),
+					ctx
+				);
 			}
 		}
 	},

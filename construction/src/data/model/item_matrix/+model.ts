@@ -1,5 +1,70 @@
-import { model } from '@norbital-ai/fuselage';
+import { model, type WriteCtx } from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
 import { TRADE_SPECIALTIES } from '../../../lib/trades.js';
+
+const validateDerivedItemRefs = Effect.fnUntraced(function* (
+	rows: readonly {
+		readonly row: number;
+		readonly code: string;
+		readonly derived_from: string | null | undefined;
+		readonly stands_in_for: string | null | undefined;
+	}[],
+	ctx: Pick<WriteCtx<'item_matrix'>, 'query' | 'refuse'>
+) {
+	const batchCodes = new Set(rows.map((r) => r.code.trim()).filter(Boolean));
+	const neededCodes = new Set<string>();
+	for (const r of rows) {
+		const self = r.code.trim();
+		const df = r.derived_from?.trim();
+		if (df) {
+			if (df === self) {
+				return yield* ctx.refuse('errors.invalid_derived_item_ref', {
+					field: 'derived_from',
+					row: r.row,
+					values: { code: df }
+				});
+			}
+			if (!batchCodes.has(df)) neededCodes.add(df);
+		}
+		const sif = r.stands_in_for?.trim();
+		if (sif) {
+			if (sif === self) {
+				return yield* ctx.refuse('errors.invalid_derived_item_ref', {
+					field: 'stands_in_for',
+					row: r.row,
+					values: { code: sif }
+				});
+			}
+			if (!batchCodes.has(sif)) neededCodes.add(sif);
+		}
+	}
+	if (neededCodes.size === 0) return;
+	const existing = (yield* ctx.query.item_matrix({
+		name: 'codes',
+		where: { code: { in: [...neededCodes] } },
+		limit: neededCodes.size + 10,
+		as_of: 'write'
+	})).rows;
+	const found = new Set([...batchCodes, ...existing.map((e) => e.code)]);
+	for (const r of rows) {
+		const df = r.derived_from?.trim();
+		if (df && !found.has(df)) {
+			return yield* ctx.refuse('errors.invalid_derived_item_ref', {
+				field: 'derived_from',
+				row: r.row,
+				values: { code: df }
+			});
+		}
+		const sif = r.stands_in_for?.trim();
+		if (sif && !found.has(sif)) {
+			return yield* ctx.refuse('errors.invalid_derived_item_ref', {
+				field: 'stands_in_for',
+				row: r.row,
+				values: { code: sif }
+			});
+		}
+	}
+});
 
 export default model('item_matrix', {
 	description: 'models.item_matrix.description',
@@ -8,7 +73,6 @@ export default model('item_matrix', {
 	fields: {
 		code: { kind: 'text' },
 		name: { kind: 'text' },
-		/** `bim_asset` matches elements extracted from IFC models; `additional_cost` seeds non-BIM cost allowances. */
 		category: {
 			kind: 'enum',
 			values: ['bim_asset', 'additional_cost'],
@@ -24,19 +88,12 @@ export default model('item_matrix', {
 			values: [...TRADE_SPECIALTIES],
 			default: 'general'
 		},
-		/** IFC entity types matched by this rate (e.g. `IFCFLOWTERMINAL`, `IFCWALLSTANDARDCASE`). */
 		ifc_classes: { kind: 'text', many: true, optional: true },
-		/** Optional case-insensitive family/property/classification tokens that narrow matching within an IFC class. */
 		match_keywords: { kind: 'text', many: true, optional: true },
-		/** Canonical MEP / trade service tags matched by this item (e.g. `hydronic_hvac`, `domestic_cold_water`, `sanitary_dwv`). */
 		system_services: { kind: 'text', many: true, optional: true },
-		/** Optional minimum nominal cross-section diameter or thickness (mm) covered by this rate. */
 		min_size_mm: { kind: 'decimal', scale: 1, optional: true },
-		/** Optional maximum nominal cross-section diameter or thickness (mm) covered by this rate. */
 		max_size_mm: { kind: 'decimal', scale: 1, optional: true },
-		/** Whether this rate applies to insulated, uninsulated, or any piping/ductwork. */
 		insulated: { kind: 'enum', values: ['any', 'insulated', 'uninsulated'], default: 'any' },
-		/** Expected geometric continuity of elements priced by this item (`auto` infers from IFC class/basis). */
 		topology_mode: {
 			kind: 'enum',
 			values: ['auto', 'discontiguous', 'contiguous_linear', 'contiguous_planar'],
@@ -47,34 +104,20 @@ export default model('item_matrix', {
 			values: ['ea', 'm', 'm2', 'm3', 'kg', 'ls', 'month', 'pct'],
 			default: 'ea'
 		},
-		/**
-		 * What one `unit` measures. `derived`: a quantity the model does not carry (unmodelled rebar, formwork, paint),
-		 * `ratio` units per unit of item `derived_from` as the estimate priced it, storey by storey.
-		 */
 		quantity_basis: {
 			kind: 'enum',
 			values: ['count', 'length', 'area', 'volume', 'weight', 'lump_sum', 'pct_of_bim', 'derived'],
 			default: 'count'
 		},
-		/** For `derived`: the code of the item whose priced quantity this one follows (e.g. a slab's concrete m³). */
 		derived_from: { kind: 'text', optional: true },
-		/** For `derived`: units of this item per one unit of `derived_from` (e.g. 100 kg of rebar per m³ of slab). */
 		ratio: { kind: 'decimal', scale: 4, optional: true },
-		/**
-		 * For `derived`: the modelled item this one stands in for (e.g. modelled rebar); on a storey where the model
-		 * carries that item, the derived quantity is left out so nothing is counted twice.
-		 */
 		stands_in_for: { kind: 'text', optional: true },
 		currency: { kind: 'currency', default: 'SGD' },
 		unit_rate: { kind: 'money', currency: 'currency', default: 0 },
 		waste_factor_pct: { kind: 'decimal', scale: 1, default: 0 },
-		/** Embodied carbon per one `unit` of the item, in kgCO2e. */
 		carbon_factor: { kind: 'decimal', scale: 3, default: 0 },
-		/** EN 15978 lifecycle boundary covered by `carbon_factor` (default Product Stage A1–A3). */
 		carbon_stage: { kind: 'enum', values: ['a1_a3', 'a1_a5', 'a4_a5'], default: 'a1_a3' },
-		/** ISO 14025 / EN 15804 EPD certificate or SGBC SBCC emission factor reference. */
 		epd_reference: { kind: 'text', optional: true },
-		/** Recycled or supplementary cementitious content (%) for GRI 301-2 / BCA Green Mark reporting. */
 		recycled_content_pct: { kind: 'decimal', scale: 1, optional: true },
 		rate_basis: {
 			kind: 'enum',
@@ -98,6 +141,15 @@ export default model('item_matrix', {
 			}
 		},
 		valid_waste: { check: { waste_factor_pct: { gte: 0, lte: 100 } } },
+		valid_size_range: {
+			check: {
+				or: [
+					{ min_size_mm: { is_null: true } },
+					{ max_size_mm: { is_null: true } },
+					{ min_size_mm: { lte: { field: 'max_size_mm' } } }
+				]
+			}
+		},
 		derived_needs_source: {
 			check: {
 				or: [
@@ -146,7 +198,39 @@ export default model('item_matrix', {
 			]
 		}
 	},
-	create: { fields: 'all' },
-	update: { fields: 'all' },
+	create: {
+		fields: 'all',
+		transform: function* (changes, ctx) {
+			yield* validateDerivedItemRefs(
+				changes.map(({ after }, row) => ({
+					row,
+					code: after.code,
+					derived_from: after.derived_from,
+					stands_in_for: after.stands_in_for
+				})),
+				ctx
+			);
+			return changes.map(({ set }) => set);
+		}
+	},
+	update: {
+		fields: 'all',
+		transform: function* (changes, ctx) {
+			const relevant = changes.flatMap((c, row) =>
+				c.changed('code', 'derived_from', 'stands_in_for')
+					? [
+							{
+								row,
+								code: c.after.code,
+								derived_from: c.after.derived_from,
+								stands_in_for: c.after.stands_in_for
+							}
+						]
+					: []
+			);
+			if (relevant.length > 0) yield* validateDerivedItemRefs(relevant, ctx);
+			return changes.map(({ set }) => set);
+		}
+	},
 	delete: {}
 });

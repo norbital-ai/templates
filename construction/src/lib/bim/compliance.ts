@@ -1,10 +1,3 @@
-/**
- * Data-driven compliance evaluator over workspace `sop_rules` rows:
- * - Deterministic evaluators for all geometric, spatial, CRS, IFC-SG, and commercial metrics.
- * - Multimodal semantic SOP linter (`metric: 'semantic_check'`) using System 2 + 4-angle archetype
- *   screenshots (`bim_takeoff_views`) for qualitative naming, hygiene, and specification intent rules.
- * Zero hardcoded regional or statutory rules — every check is authored in `sop_rules`.
- */
 import { Effect, Result } from 'effect';
 import type { AutomationCtx, FileRef } from '@norbital-ai/fuselage';
 import { cap, PROMPT_MAX } from '../ai.js';
@@ -167,6 +160,97 @@ type DimensionMetric =
 
 type RequiredAttributeMetric = 'required_property' | 'required_material' | 'required_service';
 type DeterministicMetric = Exclude<SopMetric, 'semantic_check'>;
+
+const MODEL_NUMERIC_METRICS = new Set<SopMetric>([
+	'sgpset_coverage_pct',
+	'unassigned_storey_pct',
+	'proxy_ratio_pct',
+	'duplicate_count',
+	'mep_untagged_pct'
+]);
+const ELEMENT_NUMERIC_METRICS = new Set<SopMetric>([
+	'min_width_mm',
+	'min_height_mm',
+	'min_thickness_mm',
+	'max_thickness_mm',
+	'max_riser_mm',
+	'min_tread_mm',
+	'max_slope_pct'
+]);
+const ESTIMATE_NUMERIC_METRICS = new Set<SopMetric>([
+	'min_classified_pct',
+	'max_unmatched_count',
+	'max_variance_warnings'
+]);
+const NUMERIC_OPERATORS = new Set<SopOperator>(['gte', 'lte', 'eq']);
+
+export function validateSopRule(rule: {
+	readonly scope: SopRule['scope'];
+	readonly metric: SopMetric;
+	readonly operator: SopOperator;
+	readonly threshold_num?: string | number | null;
+	readonly threshold_text?: string | null;
+}):
+	| { readonly ok: true }
+	| {
+			readonly ok: false;
+			readonly field: 'scope' | 'metric' | 'operator' | 'threshold_num' | 'threshold_text';
+	  } {
+	const hasNum =
+		rule.threshold_num != null &&
+		!(typeof rule.threshold_num === 'string' && rule.threshold_num.trim() === '') &&
+		Number.isFinite(
+			typeof rule.threshold_num === 'number' ? rule.threshold_num : Number(rule.threshold_num)
+		);
+	const hasText = typeof rule.threshold_text === 'string' && rule.threshold_text.trim().length > 0;
+
+	if (rule.metric === 'semantic_check') {
+		if (NUMERIC_OPERATORS.has(rule.operator) && rule.operator !== 'eq') {
+			return { ok: false, field: 'operator' };
+		}
+		return { ok: true };
+	}
+	if (rule.metric === 'schema_version') {
+		if (rule.scope !== 'model') return { ok: false, field: 'scope' };
+		if (rule.operator !== 'eq' && rule.operator !== 'contains')
+			return { ok: false, field: 'operator' };
+		return hasText ? { ok: true } : { ok: false, field: 'threshold_text' };
+	}
+	if (rule.metric === 'georef_crs') {
+		if (rule.scope !== 'model') return { ok: false, field: 'scope' };
+		if (rule.operator !== 'present' && rule.operator !== 'eq' && rule.operator !== 'contains')
+			return { ok: false, field: 'operator' };
+		if (rule.operator !== 'present' && !hasText) return { ok: false, field: 'threshold_text' };
+		return { ok: true };
+	}
+	if (MODEL_NUMERIC_METRICS.has(rule.metric)) {
+		if (rule.scope !== 'model') return { ok: false, field: 'scope' };
+		if (!NUMERIC_OPERATORS.has(rule.operator)) return { ok: false, field: 'operator' };
+		return hasNum ? { ok: true } : { ok: false, field: 'threshold_num' };
+	}
+	if (ELEMENT_NUMERIC_METRICS.has(rule.metric)) {
+		if (rule.scope !== 'element') return { ok: false, field: 'scope' };
+		if (!NUMERIC_OPERATORS.has(rule.operator)) return { ok: false, field: 'operator' };
+		return hasNum ? { ok: true } : { ok: false, field: 'threshold_num' };
+	}
+	if (rule.metric === 'required_property') {
+		if (rule.scope !== 'element') return { ok: false, field: 'scope' };
+		if (rule.operator !== 'present' && rule.operator !== 'eq' && rule.operator !== 'contains')
+			return { ok: false, field: 'operator' };
+		return hasText ? { ok: true } : { ok: false, field: 'threshold_text' };
+	}
+	if (rule.metric === 'required_material' || rule.metric === 'required_service') {
+		if (rule.scope !== 'element') return { ok: false, field: 'scope' };
+		if (rule.operator !== 'present') return { ok: false, field: 'operator' };
+		return { ok: true };
+	}
+	if (ESTIMATE_NUMERIC_METRICS.has(rule.metric)) {
+		if (rule.scope !== 'estimate') return { ok: false, field: 'scope' };
+		if (!NUMERIC_OPERATORS.has(rule.operator)) return { ok: false, field: 'operator' };
+		return hasNum ? { ok: true } : { ok: false, field: 'threshold_num' };
+	}
+	return { ok: false, field: 'metric' };
+}
 
 const DIM_READERS: Readonly<
 	Record<
@@ -542,11 +626,6 @@ type SemanticLintInfer<F> = (request: {
 	unknown
 >;
 
-/**
- * Evaluates active qualitative `semantic_check` SOP rules in one batched multimodal System 2 call,
- * attaching wide-aperture overview + 4-angle archetype screenshots (`pictures`) whenever available so
- * the auditor inspects both 3D visual geometry and cleaned IFC metadata. Fails softly to a warning if AI is unavailable.
- */
 export function evaluateSemanticComplianceRules<F = FileRef>(input: {
 	readonly extracted: ExtractedBimModel;
 	readonly rules: readonly SopRule[];
@@ -597,7 +676,6 @@ export function evaluateSemanticComplianceRules<F = FileRef>(input: {
 		const files: F[] = [];
 		const attachedVisuals = new Set<string>();
 
-		// Attach wide-aperture whole-building & key-storey overview renders FIRST so spatial/layout SOPs see the full context!
 		const overviewPayload: {
 			readonly label: string;
 			readonly kind: string;
@@ -713,7 +791,6 @@ export function evaluateSemanticComplianceRules<F = FileRef>(input: {
 			})
 			.pipe(Effect.result);
 
-		// The reviewer sees why the AI could not judge: the reason the call failed, not just that it did.
 		if (Result.isFailure(answer)) {
 			yield* Effect.logWarning(answer.failure);
 			const failure = answer.failure;

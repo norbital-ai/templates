@@ -1,20 +1,6 @@
-import type { Id, WriteCtx } from '@norbital-ai/fuselage';
-import { model } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
+import { model } from '@norbital-ai/fuselage';
 import { SOURCE_FILE } from '../../../../lib/source-file.js';
-
-/** A document that is decided keeps the files it was decided on. */
-const open = Effect.fnUntraced(function* (
-	documents: readonly Id<'documents'>[],
-	ctx: WriteCtx<'source_files'>
-) {
-	const answer = yield* ctx.query.documents({
-		name: 'row',
-		where: { id: { in: [...new Set(documents)] }, status: { in: ['approved', 'rejected'] } },
-		limit: 1
-	});
-	if (answer.rows.length > 0) return yield* ctx.refuse('errors.document_closed');
-});
 
 export default model('source_files', {
 	description: 'models.source_files.description',
@@ -26,23 +12,35 @@ export default model('source_files', {
 		file: SOURCE_FILE
 	},
 	queries: { default: 'all' },
-	create: {
-		fields: 'all',
-		transform: function* (changes, ctx) {
-			yield* open(
-				changes.map(({ set }) => set.document_id),
-				ctx
-			);
-			return changes.map(({ set }) => set);
-		}
-	},
+	create: { fields: 'all' },
 	update: { fields: ['title'] },
 	delete: {
 		transform: function* (changes, ctx) {
-			yield* open(
-				changes.map(({ before }) => before.document_id),
-				ctx
+			const documentIds = [...new Set(changes.map(({ before }) => before.document_id))];
+			const { documents, source_files } = yield* Effect.all(
+				{
+					documents: ctx.query.documents({
+						name: 'row',
+						where: { id: { in: documentIds } },
+						omit: ['extracted', 'corrections', 'places', 'checks'],
+						as_of: 'write',
+						limit: documentIds.length
+					}),
+					source_files: ctx.query.source_files({
+						name: 'default',
+						where: { document_id: { in: documentIds } },
+						omit: ['title', 'file'],
+						as_of: 'write'
+					})
+				},
+				{ concurrency: 'unbounded' }
 			);
+			const live = new Set(documents.rows.map((row) => row.id));
+			const remaining = new Set(source_files.rows.map((row) => row.document_id));
+			const row = changes.findIndex(
+				({ before }) => live.has(before.document_id) && !remaining.has(before.document_id)
+			);
+			if (row >= 0) return yield* ctx.refuse('errors.last_file', { row });
 		}
 	}
 });

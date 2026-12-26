@@ -1,16 +1,12 @@
 <script lang="ts">
-	/**
-	 * A job's conversation as received: the retained messages and the photos filed with them, grouped by the workspace's day,
-	 * a burst of photos from one sender within two minutes as one bubble. Read-only; it follows the latest message until
-	 * the reader scrolls away.
-	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { create_stick_to_bottom } from '@norbital-ai/ui/behaviors';
 	import type { Id } from '@norbital-ai/fuselage';
 	import { Button, EmptyState, Image, Surface } from '@norbital-ai/ui';
-	import { Frame, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
+	import { Bound, Frame, Grid, Imposter, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime, Duration, Option } from 'effect';
-	import { memberKeys, senderName } from './dispatch.js';
+	import { senderName } from './dispatch.js';
+
 	type Photo = {
 		id: string;
 		name: string;
@@ -21,6 +17,7 @@
 		messageId: string | null;
 		system: boolean;
 	};
+
 	let {
 		ctx,
 		job,
@@ -30,117 +27,105 @@
 		job: Id<'job_assignments'>;
 		on_open: (photo: { name: string; url: string }) => void;
 	} = $props();
+
 	const t = ctx.t;
-	/** A contractor reads the `contractor` queries: messages without their provenance, members by name only. */
-	const contractor = ctx.catalog?.['communication_logs']?.query === 'contractor';
+	const dayFormatter = $derived(
+		new Intl.DateTimeFormat(ctx.locale, {
+			timeZone: ctx.tz,
+			weekday: 'short',
+			day: 'numeric',
+			month: 'short',
+			year: 'numeric'
+		})
+	);
+	const timeFormatter = $derived(
+		new Intl.DateTimeFormat(ctx.locale, {
+			timeZone: ctx.tz,
+			hour: 'numeric',
+			minute: '2-digit'
+		})
+	);
+
+	/** A contractor reads the `contractor` queries: messages without their provenance, photos without their flags. */
+	const contractorLogs = $derived(ctx.catalog?.['communication_logs']?.query === 'contractor');
+	const contractorPhotos = $derived(ctx.catalog?.['photo_evidence']?.query === 'contractor');
+
 	const traceable = $derived(
-		contractor
+		contractorLogs
 			? null
 			: ctx.query.communication_logs({
-					name: 'row',
+					name: 'default',
 					where: { job_assignment_id: { eq: job } },
+					omit: ['job_assignment_id'],
 					order_by: 'sent_at',
-					limit: 250
+					limit: 200
 				})
 	);
 	const untraceable = $derived(
-		contractor
+		contractorLogs
 			? ctx.query.communication_logs({
 					name: 'contractor',
 					where: { job_assignment_id: { eq: job } },
 					order_by: 'sent_at',
-					limit: 250
+					limit: 200
 				})
 			: null
 	);
-	const logs = $derived({
-		error: traceable?.error ?? untraceable?.error,
-		rows: [
-			...(traceable?.current?.rows ?? []),
-			...(untraceable?.current?.rows ?? []).map((m) => ({
-				...m,
-				source_message_id: null
-			}))
-		]
-	});
-	/** A contractor's output omits forensic flags; query their named output explicitly. */
-	const locale = ctx.locale;
-	const photoContractor = ctx.catalog?.['photo_evidence']?.query === 'contractor';
-	const traced = $derived(
-		photoContractor
+	const flagged = $derived(
+		contractorPhotos
 			? null
 			: ctx.query.photo_evidence({
 					name: 'evidence',
 					where: { job_assignment_id: { eq: job } },
 					order_by: 'created_at',
-					limit: 250
+					limit: 200
 				})
 	);
-	const untraced = $derived(
-		photoContractor
+	const unflagged = $derived(
+		contractorPhotos
 			? ctx.query.photo_evidence({
 					name: 'contractor',
 					where: { job_assignment_id: { eq: job } },
 					order_by: 'created_at',
-					limit: 250
+					limit: 200
 				})
 			: null
 	);
-	/** Only the members this conversation's senders name; a contractor reads them by id, by name only. */
-	const senders = $derived(
-		memberKeys([
-			...logs.rows.map((m) => m.sender),
-			...(traced?.current?.rows ?? []).flatMap((row) =>
-				row.source.kind === 'message' ? [row.source.sender_id] : []
-			),
-			...(untraced?.current?.rows ?? []).flatMap((row) =>
-				row.source.kind === 'message' ? [row.source.sender_id] : []
-			)
-		])
+
+	const feedError = $derived(
+		traceable?.error ?? untraceable?.error ?? flagged?.error ?? unflagged?.error
 	);
-	/** Who sent each message, by name; a reader without members sees none. */
-	const staff = $derived(
-		contractor || senders === null
-			? null
-			: ctx.query.sys_user({
-					name: 'default',
-					where: senders.where,
-					omit: ['telegram', 'slack', 'discord', 'preferences'],
-					limit: 1000
-				})
-	);
-	const directory = $derived(
-		!contractor || senders === null
-			? null
-			: ctx.query.sys_user({
-					name: 'directory',
-					where: { id: { in: senders.ids } },
-					limit: 1000
-				})
-	);
-	const members = $derived([
-		...(staff?.current?.rows ?? []),
-		...(directory?.current?.rows ?? []).map((m) => ({ ...m, email: null, phone: null }))
+	const logRows = $derived([
+		...(traceable?.current?.rows ?? []),
+		...(untraceable?.current?.rows ?? []).map((m) => ({
+			...m,
+			source_message_id: null
+		}))
 	]);
-	const nameOf = (sender: string) => senderName(sender, members) ?? '—';
+
+	const resolveSender = (
+		linked: { readonly name: string } | null | undefined,
+		raw: string
+	): string => linked?.name ?? senderName(raw, []) ?? '—';
+
 	const zonedOf = (instant: string) =>
 		Option.getOrUndefined(DateTime.makeZoned(instant, { timeZone: ctx.tz }));
+
+	const emptyFlags: string[] = [];
 	const photos = $derived<Photo[]>(
 		[
-			...(traced?.current?.rows ?? []).map((row) => ({
+			...(flagged?.current?.rows ?? []).map((row) => ({
 				row,
-				source: row.source,
 				flags: [...row.flags]
 			})),
-			...(untraced?.current?.rows ?? []).map((row) => ({
+			...(unflagged?.current?.rows ?? []).map((row) => ({
 				row,
-				source: row.source,
-				flags: []
+				flags: emptyFlags
 			}))
-		].flatMap(({ row, source, flags }) => {
+		].flatMap(({ row, flags }) => {
 			const file = row.photo;
 			if (file == null) return [];
-			const message = source?.kind === 'message' ? source : null;
+			const message = row.source?.kind === 'message' ? row.source : null;
 			const sentAt = message?.sent_at ?? (row.created_at == null ? null : String(row.created_at));
 			if (sentAt === null || zonedOf(sentAt) === undefined) return [];
 			return [
@@ -149,7 +134,9 @@
 					name: file.name,
 					url: ctx.file_url(file, { preview: 1024 }),
 					flags,
-					sender: message ? nameOf(message.sender_id) : t('component.workspace_upload'),
+					sender: message
+						? resolveSender(row.sender_user_id, message.sender_id)
+						: t('component.workspace_upload'),
 					sentAt,
 					messageId: message?.message_id ?? null,
 					system: message == null
@@ -157,6 +144,7 @@
 			];
 		})
 	);
+
 	type Item = {
 		id: string;
 		sender: string;
@@ -166,20 +154,21 @@
 		photos: Photo[];
 		system: boolean;
 	};
+
 	const timeline = $derived.by(() => {
 		const byMessage = Map.groupBy(
 			photos.flatMap((p) => (p.messageId == null ? [] : [{ ...p, messageId: p.messageId }])),
 			(p) => p.messageId
 		);
 		const items: Item[] = [
-			...logs.rows.flatMap((m) => {
+			...logRows.flatMap((m) => {
 				const sentAt = String(m.sent_at);
 				const zoned = zonedOf(sentAt);
 				if (zoned === undefined) return [];
 				return [
 					{
 						id: `message:${m.source_message_id ?? m.id}`,
-						sender: nameOf(m.sender),
+						sender: resolveSender(m.sender_user_id, m.sender),
 						text: m.message,
 						sentAt,
 						day: DateTime.formatIsoDate(zoned),
@@ -191,7 +180,7 @@
 			}),
 			...photos
 				.filter(
-					(p) => p.messageId == null || !logs.rows.some((m) => m.source_message_id === p.messageId)
+					(p) => p.messageId == null || !logRows.some((m) => m.source_message_id === p.messageId)
 				)
 				.flatMap((p) => {
 					const zoned = zonedOf(p.sentAt);
@@ -228,78 +217,78 @@
 		}
 		return Map.groupBy(grouped, (item) => item.day);
 	});
+
 	const tail = create_stick_to_bottom({ threshold: 24 });
 </script>
 
-<Stack gap="sm">
-	<p class="text-meta">
-		{t('component.conversation_description')} · {t('component.conversation_read_only')}
-	</p>
-	{#if logs.error}<p class="text-sm text-destructive" role="alert">
-			{t('component.communication_logs_failed')}
-		</p>{/if}
-	{#if traced?.error ?? untraced?.error}<p class="text-sm text-destructive" role="alert">
-			{t('component.evidence_load_failed')}
-		</p>{/if}
-	<Surface tone="subtle" padding="sm" radius="control">
-		<Scroll name={t('component.conversation')} max="tall" class="min-h-80" {@attach tail.viewport}>
+<Bound size="fill" class="relative">
+	<Scroll name={t('component.conversation')} size="fill" inset {@attach tail.viewport}>
+		<Stack gap="sm">
+			<p class="text-meta">
+				{t('component.conversation_description')} · {t('component.conversation_read_only')}
+			</p>
+			{#if feedError}
+				<p class="text-sm text-destructive" role="alert">
+					{t('component.communication_logs_failed')}
+				</p>
+			{/if}
 			{#if timeline.size === 0}
 				<EmptyState variant="inset" title={t('component.conversation_empty')} />
-			{/if}
-			<Stack as="ol" gap="sm">
-				{#each timeline as [day, items] (day)}
-					{@const first = items[0]}
-					{#if first}
-						<li class="text-center text-meta">
-							{new Intl.DateTimeFormat(locale, {
-								timeZone: ctx.tz,
-								weekday: 'short',
-								day: 'numeric',
-								month: 'short',
-								year: 'numeric'
-							}).format(new Date(first.sentAt))}
-						</li>
-					{/if}
-					{#each items as item (item.id)}
-						<Surface as="li" tone="card" padding="xs" radius="control" data-conversation-item>
-							<p class="text-meta">
-								{item.sender} · {new Intl.DateTimeFormat(locale, {
-									timeZone: ctx.tz,
-									hour: 'numeric',
-									minute: '2-digit'
-								}).format(new Date(item.sentAt))}
-							</p>
-							{#if item.text}<p class="text-sm whitespace-pre-wrap">{item.text}</p>{/if}
-							{#if item.photos.length > 0}
-								<Grid minimum="compact" gap="xs">
-									{#each item.photos as photo (photo.id)}
-										<button
-											type="button"
-											aria-label={t('component.open_photo', { name: photo.name })}
-											onclick={() => on_open(photo)}
-										>
-											<Frame ratio="square" class="rounded-md">
-												<Image
-													src={photo.url}
-													alt={photo.name}
-													loading="lazy"
-													class="size-full"
-													image_class="size-full object-cover"
-												/>
-											</Frame>
-										</button>
-									{/each}
-								</Grid>
-							{/if}
-						</Surface>
+			{:else}
+				<Stack as="ol" gap="sm">
+					{#each timeline as [day, items] (day)}
+						{@const first = items[0]}
+						{#if first}
+							<li class="text-center text-meta">
+								{dayFormatter.format(new Date(first.sentAt))}
+							</li>
+						{/if}
+						{#each items as item (item.id)}
+							<Surface as="li" tone="card" padding="sm" radius="control" data-conversation-item>
+								<Stack gap="xs">
+									<Inline gap="xs" align="center" justify="between">
+										<p class="min-w-0 truncate text-label">{item.sender}</p>
+										<p class="shrink-0 text-meta tabular-nums">
+											{timeFormatter.format(new Date(item.sentAt))}
+										</p>
+									</Inline>
+									{#if item.text}
+										<p class="text-sm whitespace-pre-wrap break-words">{item.text}</p>
+									{/if}
+									{#if item.photos.length > 0}
+										<Grid minimum="compact" gap="xs">
+											{#each item.photos as photo (photo.id)}
+												<button
+													type="button"
+													aria-label={t('component.open_photo', { name: photo.name })}
+													onclick={() => on_open(photo)}
+												>
+													<Frame ratio="square" class="rounded-md">
+														<Image
+															src={photo.url}
+															alt={photo.name}
+															loading="lazy"
+															class="size-full"
+															image_class="size-full object-cover"
+														/>
+													</Frame>
+												</button>
+											{/each}
+										</Grid>
+									{/if}
+								</Stack>
+							</Surface>
+						{/each}
 					{/each}
-				{/each}
-			</Stack>
-		</Scroll>
-	</Surface>
+				</Stack>
+			{/if}
+		</Stack>
+	</Scroll>
 	{#if !tail.stuck}
-		<Button variant="secondary" onclick={() => tail.scroll_to_bottom()}>
-			{t('component.conversation_to_latest')}
-		</Button>
+		<Imposter placement="bottom" offset="sm" layer="raised">
+			<Button variant="secondary" onclick={() => tail.scroll_to_bottom()}>
+				{t('component.conversation_to_latest')}
+			</Button>
+		</Imposter>
 	{/if}
-</Stack>
+</Bound>

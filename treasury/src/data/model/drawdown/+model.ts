@@ -25,12 +25,6 @@ const LINE_FIELDS = [
 	'facility'
 ] as const;
 
-/**
- * One financing line: an earmark planned by the team, then applied to a bank, drawn, and settled (repaid, paid in
- * cash, or converted into new financing). The bank's own numbers, dates, rate and settlement figures are kept exactly
- * as its advice gives them. Actual charges are its `charges`; until a stage has one, the fee rules estimate it.
- * A settled or cancelled line is sealed.
- */
 export default model('drawdown', {
 	description: 'models.drawdown.description',
 	icon: 'lucide:hand-coins',
@@ -108,6 +102,10 @@ export default model('drawdown', {
 		amount_not_negative: {
 			check: { amount: { gte: 0 } },
 			message: 'errors.amount_negative'
+		},
+		fx_rate_positive: {
+			check: { fx_rate_to_usd: { gt: 0 } },
+			message: 'errors.rate_positive'
 		},
 		due_after_start: {
 			check: {

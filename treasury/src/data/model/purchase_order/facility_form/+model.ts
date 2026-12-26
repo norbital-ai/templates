@@ -1,12 +1,6 @@
+import { Effect } from 'effect';
 import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
 
-/**
- * A financing application and its source-document facts, separate from agreed bank facilities and the current PO.
- * The purchaser starts one by attaching the PO, the supplier's proforma and the customer's PO; each attachment is
- * read as it lands and fills the form's empty fields, its PO number and T/T or LC included. The purchaser checks it,
- * adds what only they know (pay-by date, shipment terms) and prints it with its attachments for signature. An LC form
- * asks for an LC: saving it ticks Pay by LC on its purchase order.
- */
 export default model('facility_form', {
 	description: 'models.facility_form.description',
 	icon: 'lucide:file-signature',
@@ -46,7 +40,6 @@ export default model('facility_form', {
 		product_description: { kind: 'text', optional: true },
 		pay_by_date: { kind: 'date', optional: true },
 		remarks: { kind: 'text', optional: true },
-		/** Where its attachments stand: not read yet, read, read with a difference to settle, or unreadable. */
 		read_status: {
 			kind: 'enum',
 			values: ['uploaded', 'checked', 'differs', 'failed'],
@@ -78,46 +71,87 @@ export default model('facility_form', {
 		fields: { exclude: ['read_status', 'read_note'] },
 		attachments: { fields: ['kind', 'title', 'file'] },
 		transform: function* (changes, ctx) {
-			return { sets: changes.map((c) => c.set), with: yield* askForLc(changes, ctx) };
+			return {
+				sets: changes.map((c) => c.set),
+				with: yield* syncPoLcRequested(
+					changes.map((c) => ({
+						id: null,
+						beforePo: null,
+						beforeReq: null,
+						afterPo: c.after.purchase_order ?? null,
+						afterReq: c.after.facility_required ?? null
+					})),
+					ctx
+				)
+			};
 		}
 	},
 	update: {
 		fields: 'all',
 		attachments: { fields: ['kind', 'title', 'file'] },
 		transform: function* (changes, ctx) {
-			return { sets: changes.map((c) => c.set), with: yield* askForLc(changes, ctx) };
+			return {
+				sets: changes.map((c) => c.set),
+				with: yield* syncPoLcRequested(
+					changes.map((c) => ({
+						id: c.before.id,
+						beforePo: c.before.purchase_order ?? null,
+						beforeReq: c.before.facility_required ?? null,
+						afterPo: c.after.purchase_order ?? null,
+						afterReq: c.after.facility_required ?? null
+					})),
+					ctx
+				)
+			};
 		}
 	}
 });
 
-/** An LC form ticks Pay by LC on its purchase order, so Finance sees it under LCs to open. */
-function* askForLc(
-	changes: readonly {
-		readonly after: {
-			readonly facility_required?: 'tt' | 'lc' | null;
-			readonly purchase_order?: Id<'purchase_order'> | null;
-		};
-	}[],
-	ctx: WriteCtx<'facility_form'>
-) {
-	const wanted = [
-		...new Set(
-			changes.flatMap((c) =>
-				c.after.facility_required === 'lc' && c.after.purchase_order != null
-					? [c.after.purchase_order]
-					: []
-			)
+type FormDelta = {
+	readonly id: Id<'facility_form'> | null;
+	readonly beforePo: Id<'purchase_order'> | null;
+	readonly beforeReq: 'tt' | 'lc' | null;
+	readonly afterPo: Id<'purchase_order'> | null;
+	readonly afterReq: 'tt' | 'lc' | null;
+};
+
+function* syncPoLcRequested(deltas: readonly FormDelta[], ctx: WriteCtx<'facility_form'>) {
+	const setTrue = new Set<Id<'purchase_order'>>();
+	const maybeClear = new Set<Id<'purchase_order'>>();
+	for (const d of deltas) {
+		if (d.afterReq === 'lc' && d.afterPo !== null) setTrue.add(d.afterPo);
+		if (
+			d.beforeReq === 'lc' &&
+			d.beforePo !== null &&
+			(d.afterReq !== 'lc' || d.afterPo !== d.beforePo)
 		)
-	];
-	if (wanted.length === 0) return {};
-	const purchase_order = yield* ctx.query.purchase_order({
-		name: 'row',
-		where: { id: { in: wanted }, lc_requested: { eq: false } }
+			maybeClear.add(d.beforePo);
+	}
+	for (const id of setTrue) maybeClear.delete(id);
+	const allPos = [...new Set([...setTrue, ...maybeClear])];
+	if (allPos.length === 0) return {};
+	const touchedFormIds = new Set(deltas.flatMap((d) => (d.id === null ? [] : [d.id])));
+	const { purchase_order, otherForms } = yield* Effect.all(
+		{
+			purchase_order: ctx.query.purchase_order({ name: 'row', where: { id: { in: allPos } } }),
+			otherForms: ctx.query.facility_form({
+				name: 'row',
+				where: { purchase_order: { in: [...maybeClear] }, facility_required: { eq: 'lc' } }
+			})
+		},
+		{ concurrency: 'unbounded' }
+	);
+	const stillHasLc = new Set(
+		otherForms.rows.flatMap((f) =>
+			!touchedFormIds.has(f.id) && f.purchase_order !== null ? [f.purchase_order] : []
+		)
+	);
+	const update = purchase_order.rows.flatMap((target) => {
+		if (setTrue.has(target.id))
+			return target.lc_requested ? [] : [{ target, set: { lc_requested: true } }];
+		if (maybeClear.has(target.id) && !stillHasLc.has(target.id))
+			return target.lc_requested ? [{ target, set: { lc_requested: false } }] : [];
+		return [];
 	});
-	if (purchase_order.rows.length === 0) return {};
-	return {
-		purchase_order: {
-			update: purchase_order.rows.map((target) => ({ target, set: { lc_requested: true } }))
-		}
-	};
+	return update.length === 0 ? {} : { purchase_order: { update } };
 }

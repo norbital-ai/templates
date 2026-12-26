@@ -1,9 +1,4 @@
 <script lang="ts">
-	/**
-	 * BIM Workbench — Sustainability lens (downstream embodied carbon + site environmental logs):
-	 * Embodied carbon updates automatically from live BIM classifications; hover Eye highlights
-	 * each material/item's elements directly in the persistent 3D model.
-	 */
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import type { Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
@@ -15,14 +10,14 @@
 		Icon,
 		SegmentedControl,
 		type SegmentedOption,
+		Spinner,
 		Table
 	} from '@norbital-ai/ui';
 	import { Bound, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import type { BimTakeoffLine } from '../../../lib/bim/schema.js';
-	import { computeProjectCarbon } from '../../../lib/commercial/analytics.js';
+	import { computeProjectCarbon, computeSiteEmissions } from '../../../lib/commercial/analytics.js';
 	import { formatCarbon, toNumber } from '../../../lib/commercial/decimal.js';
 	import { BCA_CARBON_BASELINES } from '../../../lib/reports/report-document.js';
-	import ReportPreviewDialog from './ReportPreviewDialog.svelte';
 
 	type SubView = 'carbon' | 'logs';
 
@@ -50,11 +45,21 @@
 	let subView = $state<SubView>('carbon');
 	let reportOpen = $state(false);
 
-	// The project's whole scope, unpaged: a project past the read cap fails loudly rather than dropping rows.
 	const adhocQuery = $derived(
 		ctx.query.adhoc_costs({
-			name: 'row',
-			where: { project_id: { eq: record.id }, status: { ne: 'cancelled' } }
+			name: 'default',
+			where: { project_id: { eq: record.id }, status: { ne: 'cancelled' } },
+			aggregate: {
+				by: [
+					'status',
+					'catalog_item_id.code',
+					'catalog_item_id.name',
+					'catalog_item_id.discipline',
+					'catalog_item_id.unit',
+					'catalog_item_id.carbon_factor'
+				],
+				sum: ['qty']
+			}
 		})
 	);
 	const siteQuery = $derived(
@@ -72,34 +77,30 @@
 			}
 		})
 	);
-	/** Only the catalogue items the project's ad-hoc costs name, for their carbon factors. */
-	const adhocItemIds = $derived([
-		...new Set((adhocQuery.current?.rows ?? []).map((c) => c.catalog_item_id))
-	]);
-	const adhocItemsQuery = $derived(
-		adhocItemIds.length === 0
-			? null
-			: ctx.query.item_matrix({
-					name: 'carbon',
-					where: { id: { in: adhocItemIds } }
-				})
-	);
 
-	const readError = $derived(adhocQuery.error ?? siteQuery.error ?? adhocItemsQuery?.error ?? null);
-
-	const adhocItemById = $derived(
-		new Map((adhocItemsQuery?.current?.rows ?? []).map((item) => [item.id, item] as const))
-	);
+	const readError = $derived(adhocQuery.error ?? siteQuery.error ?? null);
 
 	const carbon = $derived(
-		computeProjectCarbon({
-			bim_assets: lines,
-			adhoc_costs: (adhocQuery.current?.rows ?? []).map((c) => ({
-				status: c.status,
-				qty: c.qty,
-				item: adhocItemById.get(c.catalog_item_id) ?? null
-			}))
-		})
+		adhocQuery.current
+			? computeProjectCarbon({
+					bim_assets: lines,
+					adhoc_costs: adhocQuery.current.rows.map(({ key, sum }) => {
+						const code = key['catalog_item_id.code'];
+						const name = key['catalog_item_id.name'];
+						const discipline = key['catalog_item_id.discipline'];
+						const unit = key['catalog_item_id.unit'];
+						const carbon_factor = key['catalog_item_id.carbon_factor'];
+						return {
+							status: key.status,
+							qty: sum?.qty,
+							item:
+								code !== null && name !== null && discipline !== null && unit !== null
+									? { code, name, discipline, unit, carbon_factor }
+									: null
+						};
+					})
+				})
+			: null
 	);
 
 	const expressIdsByCode = $derived.by(() => {
@@ -117,20 +118,18 @@
 	});
 
 	const siteMetrics = $derived.by(() => {
-		const sums = siteQuery.current?.sum;
-		const elec = toNumber(sums?.electricity_kwh);
-		const diesel = toNumber(sums?.diesel_litres);
-		const haulageT = toNumber(sums?.transport_tco2e);
-		const wasteGen = toNumber(sums?.waste_generated_t);
-		const wasteDiv = toNumber(sums?.waste_diverted_t);
-		const siteKg = elec * 0.4057 + diesel * 2.68 + haulageT * 1000;
-		const diversionPct = wasteGen > 0 ? Math.round((wasteDiv / wasteGen) * 1000) / 10 : null;
-		return { siteKg, diversionPct };
+		if (!siteQuery.current) return null;
+		const sums = siteQuery.current.sum;
+		const totals = computeSiteEmissions(sums ? [sums] : []);
+		return {
+			siteKg: totals.site_emissions_kg,
+			diversionPct: totals.waste_diversion_pct
+		};
 	});
 
 	const intensity = $derived.by(() => {
 		const gfa = toNumber(record.gfa_m2);
-		if (gfa <= 0) return null;
+		if (gfa <= 0 || carbon === null) return null;
 		const totalKg = toNumber(carbon.total);
 		const kgPerM2 = Math.round(totalKg / gfa);
 		const baseline = record.building_typology
@@ -140,7 +139,7 @@
 	});
 
 	const carbonRows = $derived(
-		carbon.rows.map((r) => ({
+		(carbon?.rows ?? []).map((r) => ({
 			id: r.code,
 			item: `${r.code} · ${r.name}`,
 			quantity: `${r.quantity} ${r.unit}`,
@@ -203,7 +202,6 @@
 		<Button
 			size="icon"
 			variant={active ? 'secondary' : 'ghost'}
-			class="size-7"
 			disabled={row.express_ids.length === 0}
 			aria-label={t('bim_review.inspect_3d')}
 			hint={t('bim_review.inspect_3d')}
@@ -224,7 +222,7 @@
 				<Stack gap="none">
 					<span class="text-meta">{t('sustainability.total')}</span>
 					<span class="text-metric">
-						{formatCarbon(carbon.total)}
+						{carbon ? formatCarbon(carbon.total) : '—'}
 					</span>
 				</Stack>
 				<Stack gap="none">
@@ -246,19 +244,27 @@
 				<Stack gap="none">
 					<span class="text-meta">{t('sustainability.site_emissions')}</span>
 					<span class="text-sm tabular-nums">
-						{formatCarbon(siteMetrics.siteKg.toFixed(2))}
+						{siteMetrics ? formatCarbon(siteMetrics.siteKg) : '—'}
 					</span>
 				</Stack>
 				<Stack gap="none">
 					<span class="text-meta">{t('sustainability.waste_diverted')}</span>
 					<span class="text-sm tabular-nums">
-						{siteMetrics.diversionPct != null ? `${siteMetrics.diversionPct}%` : '—'}
+						{siteMetrics?.diversionPct != null ? `${siteMetrics.diversionPct}%` : '—'}
 					</span>
 				</Stack>
 			</Grid>
 		</Surface>
 
-		{#if carbonRows.length === 0}
+		{#if carbon === null}
+			{@render modeControl()}
+			{#if !readError}
+				<Inline gap="sm" align="center" aria-busy="true">
+					<Spinner />
+					<span class="text-sm text-muted-foreground">{t('component.loading_summary')}</span>
+				</Inline>
+			{/if}
+		{:else if carbonRows.length === 0}
 			{@render modeControl()}
 			<EmptyState
 				variant="card"
@@ -328,11 +334,13 @@
 </Stack>
 
 {#if reportOpen}
-	<ReportPreviewDialog
-		{ctx}
-		kind="sustainability_report"
-		projectId={record.id}
-		{today}
-		onClose={() => (reportOpen = false)}
-	/>
+	{#await import('./ReportPreviewDialog.svelte') then mod}
+		<mod.default
+			{ctx}
+			kind="sustainability_report"
+			projectId={record.id}
+			{today}
+			onClose={() => (reportOpen = false)}
+		/>
+	{/await}
 {/if}

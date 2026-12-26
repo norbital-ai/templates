@@ -1,13 +1,3 @@
-/**
- * Repeatable 2-phase BIM costing orchestrator over `src/lib/bim/*`:
- * - Phase 1 (`prepare`, automatic on `bim_takeoff` write or explicit re-run):
- *   recall memory → classify unseen via System 1 → persist proposed cleaned BIM (`asset_mappings`) →
- *   propose missing Item Matrix entries via System 2 (held for commercial review) →
- *   run all active BCA / SCDF / PUB / URA / CORENET X & semantic SOP compliance lints.
- * - Phase 2 (`cost`, explicit or part of `all`):
- *   apply reviewed/approved cleaned BIM + Item Matrix → generate exact BigDecimal BOQ (`cost_estimates`) →
- *   refresh estimate-scoped compliance checks.
- */
 import { Effect, Schema } from 'effect';
 import { automation, type FileRef, type Id } from '@norbital-ai/fuselage';
 import { cap } from '../lib/ai.js';
@@ -36,7 +26,6 @@ const decodeTakeoff = Schema.decodeUnknownEffect(Schema.fromJsonString(Extracted
 
 export default automation({
 	description: 'automations.analyze_bim_file.description',
-	// only a stored takeoff waits for pricing: the run's own project writes and other edits start nothing
 	on: [
 		{
 			model: 'projects',
@@ -55,16 +44,15 @@ export default automation({
 	concurrency: { max: 1 },
 	run: function* (input, ctx) {
 		const asked = input.project_id ?? null;
+		const isAutomaticTrigger = asked === null;
 		const phase = input.phase ?? 'all';
-		const ids: readonly Id<'projects'>[] =
-			asked !== null
-				? [asked]
-				: ctx.trigger.kind === 'system' && ctx.trigger.cause === 'write'
-					? ctx.trigger.changes.map(({ id }) => id)
-					: [];
+		const ids: readonly Id<'projects'>[] = !isAutomaticTrigger
+			? [asked]
+			: ctx.trigger.kind === 'system' && ctx.trigger.cause === 'write'
+				? ctx.trigger.changes.map(({ id }) => id)
+				: [];
 		if (ids.length === 0) return { priced: [] };
 		const writesCost = phase === 'cost' || phase === 'all';
-		// the run writes estimates as the system: a person's start prices only when they may price estimates themselves
 		if (
 			writesCost &&
 			ctx.trigger.kind === 'person' &&
@@ -89,12 +77,10 @@ export default automation({
 		);
 		if (asked !== null && loaded.projects.rows.length === 0)
 			return yield* ctx.refuse('errors.bim_takeoff_missing', {});
-		const work = loaded.projects.rows.filter(
-			(p) => asked !== null || (p.bim_costing_dirty && p.bim_costing_error == null)
-		);
+		const work = loaded.projects.rows.filter((p) => asked !== null || p.bim_status === 'analyzing');
 		if (work.length === 0) return { priced: [] };
 
-		// the catalogue, rules and settings, read once a project waits for them; unpaged, so none drops out
+		// the catalogue, rules and settings, read once a project waits for them; in one read each: a retried run skips the batches of a batched one
 		const catalogue = yield* Effect.all(
 			{
 				bim_settings: ctx.query.bim_settings({ name: 'analysis', limit: 10 }),
@@ -131,7 +117,6 @@ export default automation({
 			});
 		const itemIdByCode = new Map(catalogue.item_matrix.rows.map((r) => [r.code, r.id] as const));
 
-		// Says why Step 1 stopped, on the project as it is now (the failure may be a write that lost a race).
 		const recordFailure = (id: Id<'projects'>, reason: string) =>
 			ctx.query.projects({ name: 'row', where: { id: { eq: id } }, limit: 1 }).pipe(
 				Effect.flatMap((projects) => {
@@ -141,7 +126,7 @@ export default automation({
 						.projects([
 							{
 								target: { id, revision: row.revision },
-								set: { bim_costing_dirty: false, bim_costing_error: cap(reason, 500) }
+								set: { bim_status: 'failed', bim_error: cap(reason, 500) }
 							}
 						])
 						.pipe(
@@ -170,6 +155,8 @@ export default automation({
 			if (!project.bim_takeoff) continue;
 
 			const takeoff = project.bim_takeoff;
+			const failWith = <E>(reason: string, refusal: Effect.Effect<never, E>) =>
+				recordFailure(project.id, reason).pipe(Effect.andThen(refusal));
 			yield* Effect.gen(function* () {
 				yield* ctx.progress({
 					text: `Reading the BIM takeoff of ${project.project_name}`,
@@ -179,10 +166,10 @@ export default automation({
 					Effect.map((bytes) => new TextDecoder().decode(bytes)),
 					Effect.flatMap(decodeTakeoff),
 					Effect.catch(() =>
-						recordFailure(
-							project.id,
-							'The stored BIM takeoff could not be read. Re-parse the IFC model.'
-						).pipe(Effect.andThen(ctx.refuse('errors.bim_takeoff_unreadable', {})))
+						failWith(
+							'The stored BIM takeoff could not be read. Re-parse the IFC model.',
+							ctx.refuse('errors.bim_takeoff_unreadable', {})
+						)
 					)
 				);
 				const currency = project.currency.trim().toUpperCase();
@@ -198,7 +185,6 @@ export default automation({
 					...new Set(extractedRaw.archetypes.flatMap((a) => (a.signature ? [a.signature] : [])))
 				];
 
-				// 1. Recall remembered decisions, screenshots & apply QS overrides
 				const known = yield* recallAssetMappings(signatures, ctx);
 				for (const m of known.values()) {
 					if (m.picture && !pictures.has(m.picture.id)) pictures.set(m.picture.id, m.picture);
@@ -255,7 +241,6 @@ export default automation({
 					}
 				}
 
-				// 2. Classify unseen archetypes via System 1
 				const { decisions, unavailable } = yield* classifyWithSystem1(
 					{ ...extracted, archetypes: fresh },
 					pictures,
@@ -266,13 +251,12 @@ export default automation({
 					extracted.archetypes
 				);
 				if (unavailable !== null) {
-					yield* recordFailure(project.id, unavailable);
-					return yield* ctx.refuse('errors.bim_ai_unavailable', {
-						values: { reason: unavailable }
-					});
+					return yield* failWith(
+						unavailable,
+						ctx.refuse('errors.bim_ai_unavailable', { values: { reason: unavailable } })
+					);
 				}
 
-				// 3. Persist fresh decisions to asset_mappings memory
 				const warnedArchetypes = new Set(
 					extracted.buckets.flatMap((b) => (b.quantity_warning ? [b.archetype_id] : []))
 				);
@@ -288,7 +272,6 @@ export default automation({
 					ctx
 				});
 
-				// 4. Phase 1: Propose Item Matrix entries via System 2 for unseen assets BEFORE committing Step 1 state
 				if (runsPrepare && config.max_proposals > 0) {
 					const unknown = fresh.filter(
 						(a) => a.signature !== undefined && decisions[a.archetype_id]?.matrix_code == null
@@ -310,7 +293,6 @@ export default automation({
 					}
 				}
 
-				// 5. Build BOQ calculation (in-memory for Phase 1 compliance preview; committed in Phase 2)
 				const result = buildBimCostEstimateFromExtracted({
 					extracted,
 					matrix: rules,
@@ -319,7 +301,6 @@ export default automation({
 					contingency_pct: input.contingency_pct ?? estimate?.contingency_pct ?? '5'
 				});
 
-				// 6. Run compliance lints (semantic AI lint in Phase 1 or when no prior report; deterministic every run)
 				const priorSemanticFindings: readonly BimComplianceFinding[] =
 					!runsPrepare && project.bim_compliance
 						? project.bim_compliance.findings.flatMap((f) => {
@@ -372,7 +353,6 @@ export default automation({
 							asset_count: extracted.total_asset_count,
 							storey_count: extracted.storeys.length,
 							storeys: [...extracted.storeys],
-							stage: canWriteCost ? 'costed' : 'prepared',
 							asset_signatures: signatures,
 							...(extracted.cleanup
 								? {
@@ -402,8 +382,9 @@ export default automation({
 									: {})
 							}))
 						},
-						bim_costing_dirty: false,
-						bim_costing_error: null
+						bim_status: canWriteCost ? ('ready' as const) : ('awaiting_review' as const),
+						bim_revision: takeoff.id,
+						bim_error: null
 					}
 				};
 
@@ -416,11 +397,10 @@ export default automation({
 						key: `bim-prepare:${project.id}:${takeoff.id}:r${project.revision}`
 					});
 					if (prepared.kind !== 'committed') {
-						yield* recordFailure(
-							project.id,
-							`Unable to save BIM analysis preparation (${prepared.kind}).`
+						return yield* failWith(
+							`Unable to save BIM analysis preparation (${prepared.kind}).`,
+							ctx.refuse('errors.bim_estimate_write_failed')
 						);
-						return yield* ctx.refuse('errors.bim_estimate_write_failed');
 					}
 					yield* ctx.progress({
 						text: `Phase 1 complete: ${extracted.archetypes.length} unique BIM assets cleaned & linted (${compliance.score_pct}% compliance)`,
@@ -449,7 +429,7 @@ export default automation({
 											title: `${project.project_name}${version} — BIM Cost Estimate`,
 											...(estimate.status === 'void' ? { status: 'draft' as const } : {}),
 											bim_assets: lines,
-											asset_signatures: signatures,
+											bim_revision: takeoff.id,
 											analyzed_at: ctx.now
 										}
 									}
@@ -460,7 +440,7 @@ export default automation({
 										title: `${project.project_name}${version} — BIM Cost Estimate`,
 										currency: project.currency,
 										bim_assets: lines,
-										asset_signatures: signatures,
+										bim_revision: takeoff.id,
 										contingency_pct: String(input.contingency_pct ?? 5),
 										analyzed_at: ctx.now
 									}
@@ -469,8 +449,10 @@ export default automation({
 					{ key: `bim-estimate:${project.id}:${takeoff.id}:r${project.revision}` }
 				);
 				if (committed.kind !== 'committed') {
-					yield* recordFailure(project.id, `Unable to save BIM cost estimate (${committed.kind}).`);
-					return yield* ctx.refuse('errors.bim_estimate_write_failed');
+					return yield* failWith(
+						`Unable to save BIM cost estimate (${committed.kind}).`,
+						ctx.refuse('errors.bim_estimate_write_failed')
+					);
 				}
 				const saved =
 					committed.records.find((r) => r.model === 'cost_estimates')?.id ?? estimate?.id;
@@ -481,10 +463,8 @@ export default automation({
 					ratio: 1
 				});
 			}).pipe(
-				// Background runs triggered by storing a takeoff have no run handle on the page: record why they failed
-				// on the project so the UI never spins forever. Refusals record their own reason first.
 				Effect.tapError((failure) =>
-					asked === null && failure._tag !== 'Refusal'
+					isAutomaticTrigger && failure._tag !== 'Refusal'
 						? recordFailure(project.id, failure.message)
 						: Effect.void
 				)

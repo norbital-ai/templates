@@ -1,5 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
-/** Every job field but the review's stamp; the identity keys are create-only by the model. */
+
 const JOB_FIELDS = [
 	'site_id',
 	'title',
@@ -10,17 +10,12 @@ const JOB_FIELDS = [
 	'assignee_user_id',
 	'dispatched_at',
 	'status',
-	'completed_at',
 	'amount_charged',
 	'location',
 	'location_address',
 	'summary'
 ] as const;
-/**
- * Dispatch: full command of sites, jobs and evidence, and the review ledgers. Audit ledgers are
- * append-only: controllers read the AI decisions, append received messages and their own findings, and never rewrite
- * them; a finding is closed only by resolving it.
- */
+
 export default policy({
 	description:
 		'Controller access to dispatch records, private review records, and immutable communication or AI audit ledgers.',
@@ -39,11 +34,11 @@ export default policy({
 			crud: true,
 			update: {
 				fields: JOB_FIELDS,
+				moves: 'all',
 				photo_evidence: { fields: ['photo', 'source'] },
 				communication_logs: { fields: ['message', 'sent_at', 'sender', 'source_message_id'] }
 			}
 		},
-		// a finding is resolved through `suspicious_activity_logs_resolve`, which names its controller
 		suspicious_activity_logs: { read: true, create: {} },
 		photo_evidence: { crud: true },
 		communication_logs: { read: true, create: {} },

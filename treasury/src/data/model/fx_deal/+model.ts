@@ -4,6 +4,7 @@ import { FX_STRUCTURES } from '../../../lib/fx.js';
 const FIXING_FIELDS = [
 	'fixing_date',
 	'settlement_date',
+	'side',
 	'notional',
 	'leveraged_notional',
 	'strike',
@@ -17,14 +18,6 @@ const FIXING_FIELDS = [
 	'note'
 ] as const;
 
-/**
- * One FX hedge with a bank, or a banker's proposal for one: a forward, target redemption forward, knock-out forward,
- * dual currency investment and the rest, on a pair of currencies where the company sells or buys the first. Its terms
- * come from the term sheet or confirmation (read automatically) or a proposal; each fixing is a child row. A proposal
- * becomes a deal to confirm when it is traded, and a deal to confirm becomes live once its terms are checked. Whether
- * a live deal has ended (its last fixing passed, a knock-out or its target reached, a termination notice) is worked
- * out from its fixings, never typed in.
- */
 export default model('fx_deal', {
 	description: 'models.fx_deal.description',
 	icon: 'lucide:arrow-left-right',
@@ -41,17 +34,12 @@ export default model('fx_deal', {
 		},
 		bank_reference: { kind: 'text', max: 100, optional: true },
 		structure: { kind: 'enum', values: FX_STRUCTURES, default: 'fwd' },
-		/** The bank's own name for the structure. */
 		structure_as_written: { kind: 'text', optional: true },
-		/** Six letters, the base currency first: USDSGD is one USD in SGD. */
 		pair: { kind: 'text', max: 6 },
-		/** Whether the company sells or buys the base currency. */
 		side: { kind: 'enum', values: ['sell', 'buy'], optional: true },
 		trade_date: { kind: 'date', optional: true },
-		/** The currency amounts are printed in; empty means the base currency. */
 		notional_currency: { kind: 'currency', optional: true },
 		notional: { kind: 'decimal', scale: 2, optional: true },
-		/** The amount on a fixing that goes against the company, when leveraged. */
 		leveraged_notional: { kind: 'decimal', scale: 2, optional: true },
 		strike: { kind: 'decimal', scale: 8, optional: true },
 		knock_out: { kind: 'decimal', scale: 8, optional: true },
@@ -60,9 +48,7 @@ export default model('fx_deal', {
 		spot_reference: { kind: 'decimal', scale: 8, optional: true },
 		forward_reference: { kind: 'decimal', scale: 8, optional: true },
 		forward_reference_date: { kind: 'date', optional: true },
-		/** A target redemption forward's target, in quote currency per unit of base. */
 		target: { kind: 'decimal', scale: 8, optional: true },
-		/** What the fixing that reaches the target pays: its share, all of it, or nothing. */
 		target_rule: { kind: 'enum', values: ['prorata', 'full', 'none'], default: 'prorata' },
 		dci_deposit_currency: { kind: 'currency', optional: true },
 		dci_deposit_amount: { kind: 'decimal', scale: 2, optional: true },
@@ -74,9 +60,7 @@ export default model('fx_deal', {
 			default: 'draft',
 			transitions: { proposal: ['draft'], draft: ['live'], live: [] }
 		},
-		/** Ended early from this date (a termination notice). */
 		ended_on: { kind: 'date', optional: true },
-		/** A person's view of the pair, weighed against the deal. */
 		view_direction: { kind: 'enum', values: ['up', 'down', 'flat'], optional: true },
 		view_rate: { kind: 'decimal', scale: 8, optional: true },
 		view_date: { kind: 'date', optional: true },
@@ -92,6 +76,20 @@ export default model('fx_deal', {
 			documents: { fields: ['kind', 'bank_reference', 'trade_date', 'read_status', 'file'] }
 		},
 		row: { fields: 'all' },
+		/** A proposal's alternatives side by side. */
+		alternative: {
+			fields: [
+				'proposal',
+				'pair',
+				'structure',
+				'side',
+				'strike',
+				'knock_out',
+				'target',
+				'status',
+				'notes'
+			]
+		},
 		/** What every hedging page works a deal out from: its terms, its fixings and its bank. */
 		position: {
 			fields: [
@@ -123,7 +121,7 @@ export default model('fx_deal', {
 		}
 	},
 	create: {
-		fields: 'all',
+		fields: { exclude: ['view_direction', 'view_rate', 'view_date'] },
 		fixings: { fields: [...FIXING_FIELDS] },
 		transform: function* (changes, ctx) {
 			const row = changes.findIndex((c) => pairOf(c.after.pair) === null);
@@ -132,7 +130,7 @@ export default model('fx_deal', {
 		}
 	},
 	update: {
-		fields: { exclude: ['proposal'] },
+		fields: { exclude: ['proposal', 'view_direction', 'view_rate', 'view_date'] },
 		fixings: { fields: [...FIXING_FIELDS] },
 		transform: function* (changes, ctx) {
 			const row = changes.findIndex((c) => c.changed('pair') && pairOf(c.after.pair) === null);
@@ -145,7 +143,6 @@ export default model('fx_deal', {
 	delete: {}
 });
 
-/** A pair as six capital letters ("usd/sgd" → USDSGD), or null. */
 const pairOf = (pair: string) => {
 	const letters = pair.toUpperCase().replace(/[^A-Z]/g, '');
 	return letters.length === 6 ? letters : null;

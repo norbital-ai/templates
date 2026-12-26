@@ -1,10 +1,5 @@
 <script lang="ts">
-	/**
-	 * One FX deal: its terms and fixings (the generated form), then where it stands at today's official rate, each
-	 * fixing's result worked out from the bank's rate, every open fixing played at one rate (spot ±2/4/6%, the strike,
-	 * the knock-out, a rate typed in), and how likely the outcomes are from the pair's own history, with the points to
-	 * weigh and a person's view. A proposal is traded into a deal to confirm, and a deal to confirm is confirmed live.
-	 */
+	import { Effect } from 'effect';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
@@ -20,22 +15,39 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { dealView, gainUsd, scenarios, toFxDealRow, watch } from '../../../lib/fx.js';
+	import { decodeNotes } from '../../../lib/notes.js';
 	import {
-		dealView,
-		gainUsd,
-		odds,
-		pairHistory,
-		pointsToWeigh,
-		scenarios,
-		watch,
-		fxRates,
-		type Odds
-	} from '../../../lib/fx.js';
+		CHANGES,
+		cachedReport,
+		together,
+		viewerCacheKey
+	} from '../../../lib/report-cache.svelte.js';
+	import OddsTab from './OddsTab.svelte';
+
 	let { view, ctx }: { view: RecordView<'fx_deal'>; ctx: PageContext } = $props();
 	const uid = $props.id();
 	const t = ctx.t;
 	const day = ctx.clock('day');
-	const sections: readonly RecordSection[] = [
+	const admin = $derived(ctx.actor?.kind === 'member' && ctx.actor.admin);
+	const mayEdit = $derived(admin || ctx.policies.includes('treasury'));
+	const record = $derived(view.mode === 'create' ? null : view.record);
+
+	const showBarriers = $derived(
+		record === null ||
+			(record.structure !== 'fwd' && record.structure !== 'dci') ||
+			record.knock_out !== null ||
+			record.knock_in !== null ||
+			record.target !== null ||
+			record.ended_on !== null
+	);
+	const showDci = $derived(
+		record === null ||
+			record.structure === 'dci' ||
+			record.dci_deposit_amount !== null ||
+			record.dci_yield_pct !== null
+	);
+	const sections = $derived<readonly RecordSection[]>([
 		{
 			name: 'deal',
 			icon: 'lucide:arrow-left-right',
@@ -57,12 +69,16 @@
 			title: t('fx.sections.amounts'),
 			fields: ['notional_currency', 'notional', 'leveraged_notional', 'strike']
 		},
-		{
-			name: 'barriers',
-			icon: 'lucide:shield-alert',
-			title: t('fx.sections.barriers'),
-			fields: ['knock_out', 'knock_out_type', 'knock_in', 'target', 'target_rule', 'ended_on']
-		},
+		...(showBarriers
+			? [
+					{
+						name: 'barriers',
+						icon: 'lucide:shield-alert',
+						title: t('fx.sections.barriers'),
+						fields: ['knock_out', 'knock_out_type', 'knock_in', 'target', 'target_rule', 'ended_on']
+					}
+				]
+			: []),
 		{
 			name: 'quotes',
 			icon: 'lucide:quote',
@@ -70,25 +86,22 @@
 			fields: ['spot_reference', 'forward_reference', 'forward_reference_date'],
 			default_open: false
 		},
-		{
-			name: 'dci',
-			icon: 'lucide:piggy-bank',
-			title: t('fx.sections.dci'),
-			fields: ['dci_deposit_currency', 'dci_deposit_amount', 'dci_yield_pct'],
-			default_open: false
-		},
+		...(showDci
+			? [
+					{
+						name: 'dci',
+						icon: 'lucide:piggy-bank',
+						title: t('fx.sections.dci'),
+						fields: ['dci_deposit_currency', 'dci_deposit_amount', 'dci_yield_pct'],
+						default_open: record?.structure === 'dci'
+					}
+				]
+			: []),
 		{
 			name: 'fixings',
 			icon: 'lucide:calendar-clock',
 			title: t('fx.sections.fixings'),
 			fields: ['fixings']
-		},
-		{
-			name: 'view',
-			icon: 'lucide:eye',
-			title: t('fx.sections.view'),
-			fields: ['view_direction', 'view_rate', 'view_date'],
-			default_open: false
 		},
 		{
 			name: 'evidence',
@@ -97,26 +110,41 @@
 			fields: ['documents', 'proposal', 'terms', 'notes'],
 			default_open: false
 		}
-	];
-	const record = $derived(view.mode === 'create' ? null : view.record);
-	const pair = $derived(record?.pair ?? null);
-	const found = $derived(
-		record === null
-			? null
-			: ctx.query.fx_deal({ name: 'position', where: { id: { eq: record.id } }, limit: 1 })
-	);
-	const rated = $derived(
-		pair === null
-			? null
-			: ctx.query.fx_rate({ name: 'rates', ...fxRates([pair.slice(0, 3), pair.slice(3, 6)]) })
-	);
-	const rows = $derived(rated?.current?.rows ?? []);
-	// worked out only once its rates are here too
-	const deal = $derived(rated?.current === undefined ? null : (found?.current?.rows[0] ?? null));
+	]);
+
+	const watchData = $derived.by(() => {
+		const row = record;
+		if (row === null) return null;
+		return together([
+			ctx.query.fx_deal({ name: 'default', where: { id: { eq: row.id } }, aggregate: CHANGES }),
+			ctx.query.fx_fixing({ name: 'default', where: { deal: { eq: row.id } }, aggregate: CHANGES }),
+			ctx.query.fx_rate({ name: 'default', aggregate: CHANGES })
+		]);
+	});
+	const snapshot = cachedReport({
+		key: () =>
+			record === null
+				? null
+				: `${viewerCacheKey(ctx)}:${record.id}:${record.revision}:${day.today}`,
+		first: () =>
+			record === null || watchData?.current === undefined
+				? undefined
+				: { id: record.id, stamp: watchData.current },
+		load: ({ id }) =>
+			ctx
+				.run('hedging_snapshot', { scope: 'deal', deal: id })
+				.pipe(
+					Effect.flatMap((res) =>
+						res.scope === 'deal' ? Effect.succeed(res) : Effect.fail(new Error('unexpected scope'))
+					)
+				)
+	});
+	const rows = $derived(snapshot.current?.rates ?? []);
+	const deal = $derived(snapshot.current?.deal == null ? null : toFxDealRow(snapshot.current.deal));
 	const v = $derived(deal === null ? null : dealView(deal, rows, day.today));
 	const num = (n: number | null, scale = 0) =>
 		n === null ? '—' : format({ kind: 'decimal', scale }, n.toFixed(scale), { locale: ctx.locale });
-	const pct = (n: number | null) => (n === null ? '—' : `${(n * 100).toFixed(0)}%`);
+
 	const results = $derived(
 		deal === null || v === null
 			? []
@@ -134,10 +162,13 @@
 							gain_usd:
 								r?.gain == null
 									? null
-									: gainUsd(deal.pair, r.gain, f.settlement_date ?? f.fixing_date, rows)
+									: gainUsd(deal.pair, r.gain, f.settlement_date ?? f.fixing_date, rows),
+							note: decodeNotes(f.note, t).join(' · ')
 						};
 					})
 	);
+	const hasFixingNotes = $derived(results.some((r) => r.note !== ''));
+
 	let extra = $state('');
 	const table = $derived(
 		deal === null || v === null || v.spot === null
@@ -166,56 +197,7 @@
 						.join(' · ')
 				}))
 	);
-	const likely = $derived.by(() => {
-		if (deal === null || v === null || v.spot === null) return null;
-		const history = pairHistory(deal.pair, rows);
-		const plain = odds(
-			deal,
-			v.open,
-			history,
-			v.spot,
-			day.today,
-			v.worked.target_used,
-			v.usdPerQuote,
-			deal.id
-		);
-		if (!plain.ok) return { plain, view: null };
-		const rate =
-			record?.view_rate != null
-				? Number(record.view_rate)
-				: record?.view_direction === 'flat'
-					? v.spot
-					: null;
-		const tilted =
-			rate === null
-				? null
-				: odds(
-						deal,
-						v.open,
-						history,
-						v.spot,
-						day.today,
-						v.worked.target_used,
-						v.usdPerQuote,
-						deal.id,
-						{
-							paths: 1500,
-							windows: ['long'],
-							towards: { rate, by: record?.view_date ?? null }
-						}
-					);
-		return { plain, view: tilted !== null && tilted.ok ? tilted.odds : null };
-	});
-	const range = (pick: (o: Odds) => number | null, money = false) => {
-		const all =
-			likely === null || !likely.plain.ok
-				? []
-				: likely.plain.odds.map(pick).filter((x): x is number => x !== null);
-		if (all.length === 0) return '—';
-		const [lo, hi] = [Math.min(...all), Math.max(...all)];
-		const f = (x: number) => (money ? `USD ${num(x)}` : pct(x));
-		return lo === hi ? f(lo) : `${f(lo)} – ${f(hi)}`;
-	};
+
 	const act = use_act(ctx);
 	const move = (status: 'draft' | 'live') => {
 		if (record === null) return;
@@ -224,20 +206,16 @@
 </script>
 
 {#snippet next()}
-	{#if record?.status === 'proposal'}<Button
-			variant="outline"
-			disabled={act.pending}
-			onclick={() => move('draft')}
-		>
+	{#if mayEdit && record?.status === 'proposal'}
+		<Button variant="brand" disabled={act.pending} onclick={() => move('draft')}>
 			{t('fx.traded')}
-		</Button>{/if}
-	{#if record?.status === 'draft'}<Button
-			variant="outline"
-			disabled={act.pending}
-			onclick={() => move('live')}
-		>
+		</Button>
+	{/if}
+	{#if mayEdit && record?.status === 'draft'}
+		<Button variant="brand" disabled={act.pending} onclick={() => move('live')}>
 			{t('fx.confirm')}
-		</Button>{/if}
+		</Button>
+	{/if}
 {/snippet}
 
 {#snippet today()}
@@ -250,7 +228,7 @@
 					<Surface tone="card" padding="md" radius="control">
 						<Stack gap="xs">
 							<p class="text-meta">{title}</p>
-							<p class="text-metric">{value}</p>
+							<p class="text-metric tabular-nums">{value}</p>
 						</Stack>
 					</Surface>
 				{/each}
@@ -269,7 +247,12 @@
 					{ field: 'date', label: t('fx.fixing'), kind: { kind: 'date' } },
 					{ field: 'firm', label: t('fx.kind') },
 					{ field: 'leveraged', label: t('fx.amount_used') },
-					{ field: 'usd', label: t('fx.usd_today'), kind: { kind: 'decimal', scale: 0 } }
+					{
+						field: 'usd',
+						label: t('fx.usd_today'),
+						kind: { kind: 'money', currency: 'USD' },
+						align: 'end'
+					}
 				]}
 			/>
 			{#each watch(deal, v, day.today) as w (w.key)}
@@ -294,12 +277,33 @@
 		embedded
 		columns={[
 			{ field: 'fixing_date', label: t('fx.fixing'), kind: { kind: 'date' } },
-			{ field: 'fixing_rate', label: t('fx.fixed_at'), kind: { kind: 'decimal', scale: 4 } },
+			{
+				field: 'fixing_rate',
+				label: t('fx.fixed_at'),
+				kind: { kind: 'decimal', scale: 4 },
+				align: 'end'
+			},
 			{ field: 'outcome', label: t('fx.result') },
 			{ field: 'auto', label: t('fx.worked_out') },
-			{ field: 'amount', label: t('fx.exchanged'), kind: { kind: 'decimal', scale: 2 } },
-			{ field: 'gain', label: t('fx.gain_quote'), kind: { kind: 'decimal', scale: 0 } },
-			{ field: 'gain_usd', label: t('fx.gain_usd'), kind: { kind: 'decimal', scale: 0 } }
+			{
+				field: 'amount',
+				label: t('fx.exchanged'),
+				kind: { kind: 'decimal', scale: 2 },
+				align: 'end'
+			},
+			{
+				field: 'gain',
+				label: t('fx.gain_quote'),
+				kind: { kind: 'decimal', scale: 0 },
+				align: 'end'
+			},
+			{
+				field: 'gain_usd',
+				label: t('fx.gain_usd'),
+				kind: { kind: 'money', currency: 'USD' },
+				align: 'end'
+			},
+			...(hasFixingNotes ? [{ field: 'note' as const, label: t('app.sections.notes') }] : [])
 		]}
 	/>
 {/snippet}
@@ -307,7 +311,12 @@
 {#snippet played()}
 	<Stack gap="sm">
 		<FieldControl id={`${uid}-extra-rates`} label={t('fx.rates_to_try')}>
-			<Input id={`${uid}-extra-rates`} bind:value={extra} placeholder="1.3500, 1.2500" />
+			<Input
+				id={`${uid}-extra-rates`}
+				bind:value={extra}
+				inputmode="decimal"
+				placeholder="1.3500, 1.2500"
+			/>
 		</FieldControl>
 		<Table
 			{ctx}
@@ -317,8 +326,13 @@
 			columns={[
 				{ field: 'rate', label: t('fx.rate'), align: 'end' },
 				{ field: 'vs_today', label: t('fx.vs_today'), align: 'end' },
-				{ field: 'usd', label: t('fx.usd_result'), kind: { kind: 'decimal', scale: 0 } },
-				{ field: 'settle', label: t('fx.settle') },
+				{
+					field: 'usd',
+					label: t('fx.usd_result'),
+					kind: { kind: 'money', currency: 'USD' },
+					align: 'end'
+				},
+				{ field: 'settle', label: t('fx.settle'), align: 'end' },
 				{ field: 'what', label: t('fx.what_happens') }
 			]}
 		/>
@@ -326,52 +340,9 @@
 {/snippet}
 
 {#snippet chances()}
-	<Stack gap="md">
-		{#if likely === null}
-			<p class="text-meta">{t('fx.no_rate')}</p>
-		{:else if !likely.plain.ok}
-			<p class="text-meta">{t(`fx.odds.${likely.plain.reason}`)}</p>
-		{:else if deal !== null && v !== null && v.spot !== null}
-			<Grid minimum="compact">
-				{#each [[t('fx.p_knock_out'), range((o) => o.p_knock_out)], [t('fx.p_target'), range((o) => o.p_target)], [t('fx.p_pays'), range((o) => o.p_pays)], [t('fx.typical'), range((o) => o.typical, true)], [t('fx.bad_case'), range((o) => o.bad, true)], [t('fx.p_convert'), range((o) => o.p_convert)]] as const as [title, value] (title)}
-					{#if value !== '—'}<Surface tone="card" padding="md" radius="control">
-							<Stack gap="xs">
-								<p class="text-meta">{title}</p>
-								<p class="text-metric">{value}</p>
-							</Stack>
-						</Surface>{/if}
-				{/each}
-			</Grid>
-			<p class="text-meta">{t('fx.odds_basis')}</p>
-			{#each pointsToWeigh(deal, v.open, v.spot, likely.plain.odds, v.position?.total_usd == null ? null : Math.abs(v.position.total_usd), day.today) as p (p.key)}
-				<Alert.Root variant={p.warn ? 'warning' : 'default'}>
-					<Alert.Description>
-						<Inline gap="xs" align="center">
-							<Icon name={p.warn ? 'lucide:triangle-alert' : 'lucide:check'} class="size-4" />
-							<span>{t(p.key, p.values)}</span>
-						</Inline>
-					</Alert.Description>
-				</Alert.Root>
-			{/each}
-			{#if likely.view !== null && likely.view[0] !== undefined}
-				{@const o = likely.view[0]}
-				{#if o.typical !== null && o.p_pays !== null}
-					<Alert.Root variant={o.typical < 0 ? 'warning' : 'default'}>
-						<Alert.Description>
-							{t(
-								o.typical > 0 && o.p_pays < 0.5
-									? 'fx.view.fits'
-									: o.typical < 0
-										? 'fx.view.against'
-										: 'fx.view.mixed',
-								{ typical: num(o.typical), pays: pct(o.p_pays) }
-							)}
-						</Alert.Description>
-					</Alert.Root>
-				{/if}
-			{/if}
-		{/if}
-	</Stack>
+	{#if deal !== null}
+		<OddsTab {ctx} {deal} view={v} rates={rows} today={day.today} />
+	{/if}
 {/snippet}
 
 {#if record === null}

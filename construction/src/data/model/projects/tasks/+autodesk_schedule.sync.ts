@@ -1,5 +1,5 @@
 import { sync, type Id } from '@norbital-ai/fuselage';
-import { Effect, Option, Schema } from 'effect';
+import { Effect, Option, Result, Schema } from 'effect';
 import { parseScheduleDate } from '../../../../lib/dates.js';
 import {
 	ACC_PAGE,
@@ -22,6 +22,8 @@ const AccActivitySchema = Schema.Struct({
 	startDate: Schema.optional(Schema.NullOr(Schema.String)),
 	plannedFinish: Schema.optional(Schema.NullOr(Schema.String)),
 	finishDate: Schema.optional(Schema.NullOr(Schema.String)),
+	actualStart: Schema.optional(Schema.NullOr(Schema.String)),
+	actualFinish: Schema.optional(Schema.NullOr(Schema.String)),
 	percentComplete: Schema.optional(Schema.NullOr(Schema.Number)),
 	isMilestone: Schema.optional(Schema.NullOr(Schema.Boolean)),
 	type: Schema.optional(Schema.NullOr(Schema.String)),
@@ -34,6 +36,9 @@ const AccScheduleResponseSchema = Schema.Union([
 ]);
 
 const AccUpdateResponseSchema = Schema.Struct({
+	percentComplete: Schema.optional(Schema.NullOr(Schema.Number)),
+	actualStart: Schema.optional(Schema.NullOr(Schema.String)),
+	actualFinish: Schema.optional(Schema.NullOr(Schema.String)),
 	updatedAt: Schema.optional(Schema.NullOr(Schema.String))
 });
 
@@ -45,29 +50,30 @@ const trimmed = (v: string | null | undefined): string | null => {
 	return s ? s : null;
 };
 
-/**
- * Pulls large-scale programme activities and milestones from Autodesk Construction Cloud (ACC)
- * Schedule API into workspace `tasks`, matched by each project's `autodesk_project_id`: page by page, each project
- * from its own upstream watermark (`accPage`).
- */
 export default sync('tasks', 'autodesk_schedule', {
 	with: 'autodesk_acc',
 	policies: ['construction_automation'],
 	read: function* (input, ctx) {
 		return yield* accPage(
 			input,
-			ctx.query
-				.projects({
-					name: 'autodesk',
-					where: { autodesk_project_id: { is_null: false } }
-				})
-				.pipe(
-					Effect.map((projects) =>
-						projects.rows.flatMap((p) =>
-							p.autodesk_project_id === null ? [] : [{ id: p.id, acc: p.autodesk_project_id }]
-						)
-					)
-				),
+			Effect.gen(function* () {
+				const linked: Array<{ readonly id: Id<'projects'>; readonly acc: string }> = [];
+				yield* ctx.query.projects(
+					{
+						name: 'autodesk',
+						where: { autodesk_project_id: { is_null: false } },
+						limit: 250
+					},
+					function* (batch) {
+						for (const p of batch) {
+							if (p.autodesk_project_id !== null) {
+								linked.push({ id: p.id, acc: p.autodesk_project_id });
+							}
+						}
+					}
+				);
+				return linked;
+			}),
 			Effect.fnUntraced(function* (
 				project: Id<'projects'>,
 				accProjectId: string,
@@ -130,7 +136,7 @@ export default sync('tasks', 'autodesk_schedule', {
 	},
 	write: function* (changes, ctx) {
 		const acks = [];
-		for (const { op, row, $id, $version } of changes) {
+		for (const { op, row, $id, $version, reconcile } of changes) {
 			if (op !== 'update' || $id === null) {
 				acks.push(null);
 				continue;
@@ -146,11 +152,47 @@ export default sync('tasks', 'autodesk_schedule', {
 				acks.push(null);
 				continue;
 			}
-
+			const activityPath = `/construction/schedule/v1/projects/${encodeURIComponent(accProjectId)}/activities/${encodeURIComponent(activityId)}`;
 			const pct = Number(row.progress_pct);
+
+			if (reconcile) {
+				const remote = yield* ctx
+					.request({ method: 'GET', path: activityPath, output: { kind: 'json' } })
+					.pipe(Effect.result);
+				if (Result.isFailure(remote)) {
+					acks.push({
+						id: row.id,
+						failed: {
+							kind: 'upstream' as const,
+							message: 'Unable to confirm remote schedule activity state.'
+						}
+					});
+					continue;
+				}
+				const decoded = decodeUpdate(remote.success);
+				const remotePct = Option.isSome(decoded) ? decoded.value.percentComplete : null;
+				const nextVersion = Option.isSome(decoded) ? trimmed(decoded.value.updatedAt) : null;
+				const pctMatches =
+					!Number.isFinite(pct) ||
+					(typeof remotePct === 'number' && Math.abs(remotePct - pct) <= 0.1);
+				if (pctMatches) {
+					acks.push({ id: row.id, $id, ...(nextVersion ? { $version: nextVersion } : {}) });
+				} else {
+					acks.push({
+						id: row.id,
+						failed: {
+							kind: 'upstream' as const,
+							message:
+								'Remote schedule activity does not reflect local progress; leaving unresolved.'
+						}
+					});
+				}
+				continue;
+			}
+
 			const response = yield* ctx.request({
 				method: 'PATCH',
-				path: `/construction/schedule/v1/projects/${encodeURIComponent(accProjectId)}/activities/${encodeURIComponent(activityId)}`,
+				path: activityPath,
 				headers: $version ? { 'If-Match': $version } : {},
 				body: {
 					...(Number.isFinite(pct) ? { percentComplete: pct } : {}),

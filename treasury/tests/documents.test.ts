@@ -1,7 +1,14 @@
 import { Effect, Layer, Schema } from 'effect';
 import { PlainDate, id_of } from '@norbital-ai/fuselage';
 import { Convert } from '@norbital-ai/fuselage/engine';
-import { TestWorkspace, expect, it } from '@norbital-ai/fuselage-cli/test';
+import {
+	JobResult,
+	TestWorkspace,
+	expect,
+	it,
+	runAutomation
+} from '@norbital-ai/fuselage-cli/test';
+import { encodeNote } from '../src/lib/notes.js';
 
 const Filed = Schema.Struct({
 	rows: Schema.Array(
@@ -96,6 +103,10 @@ it.layer(
 							total_amount: '5000',
 							payment_terms: 'Irrevocable L/C at sight',
 							printed: [{ field: 'total_amount', page: 2, text: 'Total EUR 5,000.00' }]
+						}),
+						answer({
+							kind: 'other',
+							printed: [{ field: 'remarks', page: 1, text: 'Miscellaneous cover note' }]
 						}),
 						answer({
 							po_number: 'PO-SYN-003',
@@ -222,10 +233,10 @@ it.layer(
 							vendor: 'Synthetic Supplier',
 							remarks: '30% deposit, balance against documents',
 							customer_po_number: 'BUYER-123',
-							purpose: 'For Synthetic Buyer PO BUYER-123',
+							purpose: 'Synthetic Buyer · PO BUYER-123',
 							purchase_order: po.id,
 							read_status: 'differs',
-							read_note: expect.stringContaining('proforma total differs')
+							read_note: expect.stringContaining(encodeNote('notes.form_proforma_total'))
 						}
 					]
 				});
@@ -282,6 +293,25 @@ it.layer(
 						rows: [{ printed: [{ field: 'total_amount', page: 2, text: 'Total EUR 5,000.00' }] }]
 					}
 				});
+				const otherUpload = yield* purchaser.upload('facility_attachment.file', {
+					name: 'cover-note.pdf',
+					mime: 'application/pdf',
+					bytes: new TextEncoder().encode('%PDF-1.7 synthetic cover note')
+				});
+				if (otherUpload.kind !== 'committed') throw new Error('Expected cover note upload.');
+				const otherForm = (yield* purchaser.create.facility_form([
+					{ attachments: [{ file: otherUpload.output }] }
+				])).records[0];
+				if (otherForm === undefined) throw new Error('Expected cover-note form.');
+				const otherId = Schema.decodeUnknownSync(id_of('facility_form'))(otherForm.id);
+				yield* t.run_due();
+				const callsBefore = t.fakes.ai?.requests.length ?? 0;
+				const reread = yield* runAutomation(
+					t,
+					purchaser.run('facility_form_read', { form: [otherId] }, JobResult)
+				);
+				expect(reread).toMatchObject({ state: 'succeeded' });
+				expect(t.fakes.ai?.requests.length).toBe(callsBefore);
 			})
 	);
 	it.effect(
@@ -370,7 +400,6 @@ it.layer(
 			expect(yield* read()).toMatchObject({
 				rows: [{ read_status: 'uploaded', read_note: null }]
 			});
-			// the cassette is spent, so the reader fails
 			expect((yield* Effect.flip(t.run_due())).runs).toHaveLength(1);
 			expect(yield* read()).toMatchObject({
 				rows: [{ read_status: 'failed', read_note: null }]
@@ -407,7 +436,6 @@ it.layer(
 						})
 						.pipe(Effect.map((found) => Schema.decodeUnknownSync(Filed)(found).rows[0]));
 				expect(yield* read()).toMatchObject({ read_status: 'uploaded', read_note: null });
-				// the cassette is spent, so the reader fails
 				expect((yield* Effect.flip(t.run_due())).runs).toHaveLength(1);
 				const failed = yield* read();
 				expect(failed).toMatchObject({ read_status: 'failed', read_note: null });

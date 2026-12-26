@@ -198,7 +198,7 @@
 {#snippet nameCell({ row }: { row: PastRow })}
 	{row.name}
 	{#if row.order_items}
-		<span class="ms-1 text-xs text-muted-foreground">{row.order_items}</span>
+		{' '}<span class="text-xs text-muted-foreground">{row.order_items}</span>
 	{/if}
 {/snippet}
 {#snippet statusCell({ row }: { row: PastRow })}

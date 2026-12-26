@@ -11,8 +11,8 @@ export default policy({
 			create: { fields: ['document_type_id', 'title'], sources: { fields: ['title', 'file'] } },
 			update: { fields: ['title', 'corrections', 'places'] },
 			delete: {
-				where: { status: { in: ['reading', 'failed', 'needs_review', 'rejected'] } },
-				refuse: 'errors.document_approved'
+				where: { status: { in: ['reading', 'failed', 'needs_review'] } },
+				refuse: 'errors.document_closed'
 			}
 		},
 		source_files: { read: true, create: {}, update: {}, delete: {} }

@@ -3,6 +3,7 @@ import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
 import {
 	appointmentsToMove,
+	dayOf,
 	HELD_SHIFT,
 	learnLegs,
 	loadPool,
@@ -103,23 +104,29 @@ export default automation({
 			}
 		}
 		const now = DateTime.makeUnsafe(ctx.now);
+		const nowMs = epochMs(ctx.now);
 		const settings = yield* settingsOf(ctx);
 		const { booking_horizon_days, buffer_minutes } = settings;
 		const horizon = DateTime.add(now, { days: booking_horizon_days });
 		const until = toInstant(horizon);
-		const pool = yield* loadPool(ctx, ctx.now, until);
+		const todayStart = dayOf(ctx.now, ctx.tz).start;
+		const todayStartMs = epochMs(todayStart);
+		const pool = yield* loadPool(ctx, todayStart, until);
 		const homes = new Map(pool.providers.map((p) => [p.id, p.home_location]));
 		const days = routes(
 			{
 				...pool,
-				busy: pool.busy.filter((b) => DateTime.isGreaterThan(DateTime.makeUnsafe(b.slot.end), now))
+				busy: pool.busy.filter((b) => epochMs(b.slot.end) > todayStartMs)
 			},
 			ctx.tz
 		);
 		const drive = new Map(pool.drive);
 		const todo = new Map<string, { from: Point; to: Map<string, Point> }>();
-		for (const day of days)
-			for (const [a, b] of legsOf(day, homes.get(day[0].provider) ?? null)) {
+		for (const day of days) {
+			const legs = legsOf(day, homes.get(day[0].provider) ?? null);
+			for (const [index, [a, b]] of legs.entries()) {
+				const stop = day[index];
+				if (stop === undefined || epochMs(stop.slot.end) <= nowMs) continue;
 				if (a === null || b === null) continue;
 				const leg = legOf(a, b);
 				if (leg === null || drive.has(leg)) continue;
@@ -127,6 +134,7 @@ export default automation({
 				o.to.set(cellOf(b), b);
 				todo.set(cellOf(a), o);
 			}
+		}
 		const learned = yield* learnLegs(
 			ctx,
 			[...todo.values()]
@@ -162,7 +170,7 @@ export default automation({
 						minutes: driveMinutes(last.location, b.location, drive) + buffer_minutes
 					})
 				);
-				if (b.planned === true) {
+				if (b.kind === 'planned') {
 					last = b;
 					continue;
 				}
@@ -199,12 +207,6 @@ export default automation({
 		const continuation = DateTime.toEpochMillis(DateTime.add(now, { minutes: 5 }));
 		let next =
 			retryConflict || (todo.size > MAX_CALLS && learned.length > 0) ? continuation : Infinity;
-		// Once the first occupied stop ends, the next stop becomes the route's first leg from home.
-		for (const [first, second] of days) {
-			if (second !== undefined) next = Math.min(next, epochMs(first.slot.end));
-		}
-		// A later booking becomes eligible when the moving horizon reaches its slot. A period neither sorts nor
-		// aggregates, so the scan stops one week past the horizon; anything later wakes the run at that week's end.
 		const lead = DateTime.toEpochMillis(horizon) - DateTime.toEpochMillis(now);
 		const edge = toInstant(DateTime.add(horizon, { days: 7 }));
 		const held = {

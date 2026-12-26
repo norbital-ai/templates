@@ -60,8 +60,8 @@ Long forms use native `RecordShell sections` in create, edit and read modes. Gro
 - Apps: `treasury` (`dashboard`, `drawdowns`, `costs`, `month_end`), `hedging` (`overview`, `book`), `purchasing` (`purchase_orders`, `facility_forms`), `configuration` (`banks`, `facilities`, `partners`, `fx_rates`)
 - Syncs: files `month_end_line.sheet` (month-end export) and `purchase_order.import` (orders in and out), remote `fx_rate.mas_rates` (official rates)
 - Kiosks: none
-- Automations: `bank_document_apply`, `bank_document_read`, `daily_alerts`, `drawdown_allocate`, `drawdown_cancel`, `drawdown_close_bill`, `drawdown_record_advice`, `drawdown_settle`, `drawdown_earmark_po`, `facility_form_read`, `facility_form_pack`, `fx_document_read`, `fx_proposal_read`, `month_end_lock`, `month_end_unlock`, `purchase_order_read`
-- Policies: `bank_advices`, `facility_forms`, `finance`, `fx_rates`, `fx_reader`, `month_end_closing`, `po_earmarks`, `purchase_orders`, `purchasing`, `treasury`, `viewer`
+- Automations: `bank_document_read`, `daily_alerts`, `drawdown_allocate`, `drawdown_analysis`, `drawdown_cancel`, `drawdown_close_bill`, `drawdown_earmark_po`, `drawdown_record_advice`, `drawdown_settle`, `facility_form_pack`, `facility_form_read`, `fx_document_read`, `fx_proposal_read`, `hedging_snapshot`, `month_end_lock`, `month_end_preview`, `month_end_unlock`, `purchase_order_read`, `treasury_costs`, `treasury_overview`
+- Policies: `bank_advices`, `bill_closing`, `facility_forms`, `finance`, `fx_rates`, `fx_reader`, `month_end_closing`, `po_earmarks`, `purchase_orders`, `purchasing`, `reports`, `treasury`, `viewer`
 - Custom fields: none
 - Integrations: `mas_rates` (official daily exchange rates, read by the `fx_rate` `mas_rates` sync; the account is a tenant connection, never seeded)
 
@@ -71,13 +71,14 @@ Long forms use native `RecordShell sections` in create, edit and read modes. Gro
 
 ## Invariants
 
-- A line's status only moves forward; a settled or cancelled line is sealed (`sealed_line`).
+- A line's status only moves forward; a settled or cancelled line is sealed (`sealed_line`). Direct `drawdown.update` calls under `treasury` cannot move a line to `active` or `settled` or write settlement fields.
 - Every figure comes from `src/lib/calculations.ts`, `treasury.ts`, `purchasing.ts` and `fx.ts`; pages,
-  automations and write callbacks share them. Estimated charges are computed, never stored.
-- Advice extraction schedules a uniquely matched financing proposal under `bank_advices`; the line, charges
+  automations and write callbacks share them. `usdOn` never falls back to future rates. Estimated charges are computed, never stored.
+- Advice extraction and `bank_document.update.effect` schedule `drawdown_record_advice` or `drawdown_settle` directly under `bank_advices`; the line, charges
   and evidence share one native Treasury approval. Never add a direct allow to that automation policy.
+- Automation-written discrepancy and reader notes use structured bilingual encoding via `src/lib/notes.ts` and append rather than overwrite.
 - A locked month-end never changes (`locked_month`).
-- Purchasing never writes treasury records.
+- Purchasing never writes treasury records and is scoped to its own purchase orders, financing requests (`facility_form`) and attachments (`facility_attachment`).
 
 ## Read next
 

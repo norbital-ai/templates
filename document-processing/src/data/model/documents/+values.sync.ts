@@ -1,7 +1,6 @@
 import { sync } from '@norbital-ai/fuselage';
-import { corrected, valuesOf } from '../../../lib/values.js';
+import { corrected, isValueCorrected, valuesOf } from '../../../lib/values.js';
 
-/** The chosen documents' values as a sheet, whatever their types: one row a value, with its place in the files. */
 export default sync('documents', 'values', {
 	with: 'file',
 	parser: ['xlsx', 'csv'],
@@ -48,7 +47,7 @@ export default sync('documents', 'values', {
 								name: one.field.title,
 								value: one.value === null ? null : String(one.value),
 								unit: one.field.unit ?? null,
-								corrected: (document.corrections ?? []).some(({ path }) => path === one.path),
+								corrected: isValueCorrected(one, document.extracted, document.corrections),
 								file: document.sources.find(({ id }) => id === place?.file)?.title ?? null,
 								page: place?.page ?? null
 							};

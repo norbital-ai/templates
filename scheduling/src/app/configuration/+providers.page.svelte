@@ -1,22 +1,23 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import type { ListRow } from '@norbital-ai/fuselage';
+	import type { Id, ListRow } from '@norbital-ai/fuselage';
 	import { Table } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = (...args: Parameters<PageContext['t']>) => ctx.t(...args);
-	const clock = $derived(ctx.clock('day'));
 	const canUpdate = $derived(ctx.catalog?.providers?.update !== undefined);
+
+	let deactivating = $state<{ readonly id: Id<'providers'>; readonly name: string } | null>(null);
 
 	const providerActions = $derived(
 		canUpdate
 			? [
 					{
-						run: (row: ListRow<'providers'>) =>
-							ctx.run('providers_deactivate', { targets: [row.id], last_day: clock.today }),
-						label: t('app.providers.deactivate'),
-						confirm: t('app.providers.deactivate_confirm')
+						run: (row: ListRow<'providers'>) => {
+							deactivating = { id: row.id, name: row.name };
+						},
+						label: t('app.providers.deactivate')
 					}
 				]
 			: []
@@ -39,3 +40,15 @@
 		actions={providerActions}
 	/>
 </AppShell>
+
+{#if deactivating !== null}
+	{#await import('../../lib/DeactivateProviderDialog.svelte') then { default: DeactivateProviderDialog }}
+		<DeactivateProviderDialog
+			{ctx}
+			provider={deactivating}
+			on_close={() => {
+				deactivating = null;
+			}}
+		/>
+	{/await}
+{/if}

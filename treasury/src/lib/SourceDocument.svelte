@@ -1,24 +1,18 @@
 <script lang="ts">
-	/**
-	 * What a document says beside the document itself: on one side its file, or the words pasted in its place; on the
-	 * other how its reading stands, what the caller shows of it, and where each value is printed. Choosing a value
-	 * turns the document to its page.
-	 */
 	import type { FileRef } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
-		Popover,
 		Button,
 		Icon,
 		Image,
 		PdfPreview,
+		Popover,
 		SegmentedControl,
 		Spinner,
-		Table,
 		label,
 		use_act
 	} from '@norbital-ai/ui';
-	import { Inline, Cover, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
+	import { Bound, Cover, Inline, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
 	import type { Snippet } from 'svelte';
 	import type { Printed } from './documents.js';
 	import { readAgain, type ReadDocument } from './reading.js';
@@ -26,7 +20,6 @@
 	type Source = {
 		readonly id: string;
 		readonly name: string;
-		/** The stored file, or the words themselves. */
 		readonly body: FileRef | string;
 		readonly printed: readonly Printed[] | null;
 	};
@@ -40,14 +33,10 @@
 		children
 	}: {
 		ctx: PageContext;
-		/** The model whose field labels name the values read. */
 		model: string;
-		/** What the other side shows, in words. */
 		title: string;
 		sources: readonly Source[];
-		/** Its `read_status`, when it has one to read. Why a reading failed is its run's to keep, for an administrator. */
 		reading: string | null;
-		/** What to read again after a failure, when the viewer may. */
 		again: ReadDocument | null;
 		children: Snippet;
 	} = $props();
@@ -76,22 +65,21 @@
 {/snippet}
 
 {#snippet read()}
-	<Scroll name={title} size="fill">
-		<Stack gap="md">
-			<Inline gap="sm" align="center" class="h-8 pointer-coarse:h-9" role="status">
+	<Stack gap="md">
+		<Inline
+			gap="sm"
+			align="center"
+			justify="between"
+			class="min-h-8 pointer-coarse:min-h-9"
+			role="status"
+		>
+			<Inline gap="sm" align="center" class="min-w-0">
 				{#if reading === 'uploaded'}
 					<Spinner class="size-3.5 shrink-0" />
 					<span class="truncate text-sm">{t('app.reading.started')}</span>
 				{:else if reading === 'failed'}
-					<Popover.Root>
-						<Popover.Trigger class="flex min-w-0 items-center gap-1 text-sm text-destructive">
-							<Icon name="lucide:triangle-alert" class="size-4 shrink-0" />
-							<span class="truncate">{t('app.reading.failed')}</span>
-						</Popover.Trigger>
-						<Popover.Content max_width={320} class="text-sm">
-							{t('app.reading.failed')}
-						</Popover.Content>
-					</Popover.Root>
+					<Icon name="lucide:triangle-alert" class="size-4 shrink-0 text-destructive" />
+					<span class="truncate text-sm text-destructive">{t('app.reading.failed')}</span>
 					{#if again}
 						{@const document = again}
 						<Button
@@ -108,27 +96,51 @@
 					<span class="truncate text-label">{title}</span>
 				{/if}
 			</Inline>
-			{@render children()}
 			{#if shown !== undefined && printed.length > 0}
 				{@const source = shown.id}
-				<Stack gap="sm">
-					<h3 class="text-label">{t('app.reading.printed')}</h3>
-					<Table
-						{ctx}
-						of={printed}
-						controlled
-						embedded
-						columns={[
-							{ field: 'value', label: t('app.reading.value') },
-							{ field: 'text', label: t('app.reading.words') },
-							{ field: 'page', label: t('app.reading.page'), kind: { kind: 'int' } }
-						]}
-						on_open={(row) => (at = { source, page: row.page })}
-					/>
-				</Stack>
+				<Popover.Root>
+					<Popover.Trigger>
+						{#snippet child({ props })}
+							<Button {...props} variant="outline" class="shrink-0">
+								<Icon name="lucide:quote" class="size-3.5" />
+								<span>{t('app.reading.citations', { count: printed.length })}</span>
+							</Button>
+						{/snippet}
+					</Popover.Trigger>
+					<Popover.Content align="end" max_width={384}>
+						<Stack gap="xs">
+							<p class="text-label">{t('app.reading.printed')}</p>
+							<Scroll name={t('app.reading.printed')} max="compact">
+								<Stack gap="xs" divided>
+									{#each printed as entry (entry.id)}
+										<Button
+											variant="ghost"
+											class="h-auto w-full justify-between px-2 py-1.5 text-left"
+											onclick={() => (at = { source, page: entry.page })}
+										>
+											<Stack gap="none" class="min-w-0">
+												<span class="truncate text-xs font-medium text-foreground">
+													{entry.value}
+												</span>
+												<span class="truncate text-meta">{entry.text}</span>
+											</Stack>
+											{#if entry.page !== null}
+												<span class="shrink-0 text-meta tabular-nums">
+													{t('app.reading.page')}
+													{entry.page}
+												</span>
+											{/if}
+										</Button>
+									{/each}
+								</Stack>
+							</Scroll>
+						</Stack>
+					</Popover.Content>
+				</Popover.Root>
 			{/if}
-		</Stack>
-	</Scroll>
+		</Inline>
+		{@render children()}
+	</Stack>
 {/snippet}
 
 {#if shown === undefined}
@@ -139,37 +151,36 @@
 		ratio="half"
 		collapse="switch"
 		collapse_at="compact"
-		size="fill"
 		gap="md"
 		switch_labels={[t('app.reading.document'), title]}
 		end={read}
 	>
 		{#snippet start()}
-			<Cover size="fill" gap="sm" {...sources.length > 1 ? { top: pick } : {}}>
-				{#if typeof body === 'string'}
-					<Scroll name={t('app.reading.document')} size="fill">
-						<p class="whitespace-pre-wrap text-sm">{body}</p>
-					</Scroll>
-				{:else if body.mime.startsWith('image/')}
-					<Scroll name={t('app.reading.document')} size="fill">
-						<Image
-							src={ctx.file_url(body)}
-							alt={body.name}
-							class="w-full rounded-md border border-border bg-card"
-							image_class="h-auto w-full object-contain"
-						/>
-					</Scroll>
-				{:else}
-					{#key page}
+			<Bound height="36rem">
+				<Cover size="fill" gap="sm" {...sources.length > 1 ? { top: pick } : {}}>
+					{#if typeof body === 'string'}
+						<Scroll name={t('app.reading.document')} size="fill">
+							<p class="whitespace-pre-wrap text-sm">{body}</p>
+						</Scroll>
+					{:else if body.mime.startsWith('image/')}
+						<Scroll name={t('app.reading.document')} size="fill">
+							<Image
+								src={ctx.file_url(body)}
+								alt={body.name}
+								class="w-full rounded-md border border-border bg-card"
+								image_class="h-auto w-full object-contain"
+							/>
+						</Scroll>
+					{:else}
 						<PdfPreview
 							url={`${ctx.file_url(body)}${page === null ? '' : `#page=${page}`}`}
 							title={shown.name}
 							filename={body.name}
 							height="100%"
 						/>
-					{/key}
-				{/if}
-			</Cover>
+					{/if}
+				</Cover>
+			</Bound>
 		{/snippet}
 	</Split>
 {/if}

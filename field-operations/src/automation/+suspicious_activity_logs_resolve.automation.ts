@@ -8,15 +8,14 @@ export default automation({
 		resolution: { kind: 'text' }
 	},
 	run: function* ({ finding, resolution }, ctx) {
-		// the controller who started the run concludes it; a run nobody started records no one
-		const resolved_by =
-			ctx.trigger.kind === 'person' && ctx.trigger.actor.kind === 'member'
-				? ctx.trigger.actor.id
-				: null;
+		if (ctx.trigger.kind !== 'person' || ctx.trigger.actor.kind !== 'member') {
+			return yield* ctx.refuse('errors.finding_resolution_incomplete');
+		}
+		const resolved_by = ctx.trigger.actor.id;
 		yield* ctx.update.suspicious_activity_logs(
 			finding.map((target) => ({
 				target,
-				set: { resolution, resolved_at: ctx.now, resolved_by }
+				set: { status: 'resolved', resolution, resolved_by }
 			}))
 		);
 	}

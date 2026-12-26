@@ -27,8 +27,8 @@
 		on_close: () => void;
 	} = $props();
 
-	// svelte-ignore state_referenced_locally -- the sheet opens on one filing
-	let company = $state(filed.company);
+	let pickedCompany = $state<Id<'companies'> | null | undefined>(undefined);
+	const company = $derived(pickedCompany === undefined ? filed.company : pickedCompany);
 	const narrowed = $derived(company === null ? {} : { where: { company_id: { eq: company } } });
 </script>
 
@@ -54,9 +54,8 @@
 							id={field.id}
 							value={company}
 							on_change={(next) => {
-								company = next;
+								pickedCompany = next;
 								field.on_change(next);
-								// the job and contact belong to the customer: a new customer clears them
 								form.set('project', null);
 								form.set('contact', null);
 							}}

@@ -1,6 +1,7 @@
 import { automation, type WriteInput, type CreateInput } from '@norbital-ai/fuselage';
 import { DateTime } from 'effect';
 import { settingsOf, targetOf } from '../lib/dispatch.js';
+import { formatCustomerNotice } from '../lib/notices.js';
 
 export default automation({
 	mode: 'call',
@@ -53,8 +54,10 @@ export default automation({
 			bookingUpdates.push({ target: booking, set: { status: 'cancelled' } });
 			notices.push({
 				customer: booking.customer,
-				subject: `Booking ${booking.number} cancelled`,
-				body: `Your booking ${booking.number} and its ${rows.length} upcoming appointment(s) have been cancelled.`
+				...formatCustomerNotice(
+					{ kind: 'booking_cancelled', number: booking.number, count: rows.length },
+					ctx.tz
+				)
 			});
 			cancelled += rows.length;
 			lateCount += rows.filter((a) => isLate(a.slot.start)).length;

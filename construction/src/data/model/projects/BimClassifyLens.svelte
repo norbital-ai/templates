@@ -1,10 +1,4 @@
 <script lang="ts">
-	/**
-	 * BIM Workbench — Classify & Clean lens (continuous core bench):
-	 * Lists unique BIM assets/classifications with 1-click 3D highlight, manual reclassification,
-	 * AI proposal approve/reject, new Item Matrix item creation, re-run, and Clean .ifc export.
-	 * Works both with full `asset_mappings` + `ExtractedBimModel` AND estimate-only fallback.
-	 */
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
@@ -184,7 +178,6 @@
 			});
 		}
 
-		// Estimate-only fallback (e.g. seeded projects before re-parse)
 		const grouped = new Map<
 			string,
 			{
@@ -345,7 +338,6 @@
 			decision,
 			...(decision === 'reject' ? { reason: t('bim_step.rejected_in_workbench') } : {})
 		});
-	/** The requests holding the selected proposals. */
 	const requestsIn = (selected: readonly string[]) => [
 		...new Map(
 			allRows.flatMap((item) => {
@@ -489,18 +481,9 @@
 			{/if}
 		</div>
 	{:else}
-		<button
-			type="button"
-			class="inline-flex cursor-pointer items-center"
-			onclick={(e) => {
-				e.stopPropagation();
-				if (canEdit) openEditorFor(item);
-			}}
-		>
-			<Badge variant="outline" class="text-tiny text-tone-warning-text">
-				{t('bim_costing.status_unmatched')}
-			</Badge>
-		</button>
+		<Badge variant="outline" class="text-tiny text-tone-warning-text">
+			{t('bim_costing.status_unmatched')}
+		</Badge>
 	{/if}
 {/snippet}
 
@@ -512,7 +495,6 @@
 			<Button
 				size="icon"
 				variant="ghost"
-				class="size-7"
 				disabled={decider.pending}
 				aria-label={t('bim_step.approve')}
 				hint={t('bim_step.approve')}
@@ -526,7 +508,6 @@
 			<Button
 				size="icon"
 				variant="ghost"
-				class="size-7"
 				disabled={decider.pending}
 				aria-label={t('bim_step.reject')}
 				hint={t('bim_step.reject')}
@@ -541,7 +522,6 @@
 		<Button
 			size="icon"
 			variant={active ? 'secondary' : 'ghost'}
-			class="size-7"
 			disabled={item.express_ids.length === 0}
 			aria-label={t('bim_review.inspect_3d')}
 			hint={t('bim_review.inspect_3d')}
@@ -556,7 +536,6 @@
 			<Button
 				size="icon"
 				variant="ghost"
-				class="size-7"
 				aria-label={t('bim_bench.reclassify')}
 				hint={t('bim_bench.reclassify')}
 				onclick={(e) => {
@@ -574,7 +553,7 @@
 	{#if locked}
 		<Surface tone="subtle" padding="xs" radius="control">
 			<Cluster align="center" justify="between" gap="xs">
-				<Inline gap="xs" align="center" class="min-w-0">
+				<Inline gap="xs" align="center">
 					<Icon name="lucide:lock" class="size-3.5 shrink-0 text-muted-foreground" />
 					<span class="min-w-0 truncate text-xs text-muted-foreground">
 						{t('bim_costing.locked_hint')}
@@ -667,12 +646,14 @@
 			<Stack gap="md">
 				{#if item.mapping?.picture}
 					<Surface tone="subtle" padding="xs" radius="control">
-						<Image
-							src={ctx.file_url(item.mapping.picture, { preview: 512 })}
-							alt={item.label}
-							class="mx-auto size-40 rounded-inset"
-							image_class="object-contain"
-						/>
+						<Inline justify="center">
+							<Image
+								src={ctx.file_url(item.mapping.picture, { preview: 512 })}
+								alt={item.label}
+								class="size-40 rounded-inset"
+								image_class="object-contain"
+							/>
+						</Inline>
 					</Surface>
 				{/if}
 
@@ -682,39 +663,38 @@
 					</Alert.Root>
 				{/if}
 
-				<Stack gap="xs">
-					<Cluster align="center" justify="between" gap="xs">
-						<label for={`${uid}-item-matrix`} class="text-label">
-							{t('models.item_matrix.singular')}
-						</label>
+				<FieldControl id={`${uid}-item-matrix`} label={t('models.item_matrix.singular')}>
+					<Stack gap="xs">
+						<Picker
+							{ctx}
+							id={`${uid}-item-matrix`}
+							of="item_matrix"
+							where={{
+								category: { eq: 'bim_asset' },
+								quantity_basis: { ne: 'derived' },
+								active: { eq: true }
+							}}
+							value={draft.itemId}
+							disabled={!canEdit || item.status === 'proposal'}
+							on_change={(next) => patchEditDraft({ itemId: next })}
+						/>
 						{#if canCreateItem}
-							<Button
-								variant="ghost"
-								onclick={() => {
-									const current = item;
-									editDraft = null;
-									onOpenNewItem(current);
-								}}
-							>
-								<Icon name="lucide:plus" class="size-3" />
-								{t('bim_bench.new_item_short')}
-							</Button>
+							<Cluster justify="end">
+								<Button
+									variant="ghost"
+									onclick={() => {
+										const current = item;
+										editDraft = null;
+										onOpenNewItem(current);
+									}}
+								>
+									<Icon name="lucide:plus" class="size-3.5" />
+									{t('bim_bench.new_item_short')}
+								</Button>
+							</Cluster>
 						{/if}
-					</Cluster>
-					<Picker
-						{ctx}
-						id={`${uid}-item-matrix`}
-						of="item_matrix"
-						where={{
-							category: { eq: 'bim_asset' },
-							quantity_basis: { ne: 'derived' },
-							active: { eq: true }
-						}}
-						value={draft.itemId}
-						disabled={!canEdit || item.status === 'proposal'}
-						on_change={(next) => patchEditDraft({ itemId: next })}
-					/>
-				</Stack>
+					</Stack>
+				</FieldControl>
 
 				{#if item.mapping}
 					<Grid minimum="compact" gap="sm">

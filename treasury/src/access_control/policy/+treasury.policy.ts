@@ -1,14 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
 
-/**
- * Treasury: sees every facility, line, purchase order and supplier, and is the team that changes them: limits and
- * terms, lines through their lifecycle (allocate, advices, settle, cash or convert), charges, banks, fee rules, watch
- * points, letters of offer, sub-limits, which banks finance each supplier, month-end locks, FX rates, and FX hedges
- * (deals, fixing rates, documents and proposals). It also keys
- * invoices against POs and keeps every purchase order as Accounts (edit, cancel or reopen it, file or remove any
- * document, the issued LC included), links POs to the lines that pay them, and removes bank advices not yet
- * submitted.
- */
 export default policy({
 	description: 'Treasury: change banks, facilities, lines, charges, month-ends; link POs to lines.',
 	capabilities: {
@@ -24,25 +15,47 @@ export default policy({
 			'drawdown_settle',
 			'drawdown_close_bill',
 			'bank_document_read',
-			'bank_document_apply',
 			'month_end_lock',
 			'month_end_unlock',
 			'fx_document_read',
-			'fx_proposal_read'
+			'fx_proposal_read',
+			'treasury_overview',
+			'treasury_costs',
+			'month_end_preview',
+			'drawdown_analysis',
+			'hedging_snapshot'
 		],
-		// pulling the official rates now, ahead of their next read
 		syncs: ['fx_rate.mas_rates']
 	},
 	grants: {
 		bank: { read: true, create: {}, update: {} },
 		watch_point: { read: true, create: {}, update: {} },
-		letter_of_offer: { read: true, create: {}, update: {} },
+		letter_of_offer: { read: true, create: {}, update: {}, delete: {} },
 		facility: { read: true, create: {}, update: {} },
 		facility_fee: { read: true },
 		sub_limit: { read: true, create: {}, update: {} },
 		business_partner: { read: true, create: {}, update: {} },
 		supplier_bank: { read: true },
-		drawdown: { read: true, create: {}, update: {} },
+		drawdown: {
+			read: true,
+			create: {},
+			update: {
+				fields: { exclude: ['settlement_date', 'settled_interest', 'settled_by'] },
+				charges: {
+					fields: ['charge_type', 'stage', 'description', 'currency', 'amount', 'fx_rate_to_usd']
+				},
+				verdict: function* (changes, ctx) {
+					const bypass = changes.findIndex(
+						({ before, after }) =>
+							before.status !== after.status &&
+							(after.status === 'active' || after.status === 'settled')
+					);
+					return bypass < 0
+						? ctx.allow()
+						: yield* ctx.refuse('errors.advice_approval_required', { row: bypass });
+				}
+			}
+		},
 		drawdown_charge: { read: true },
 		bank_document: { crud: true },
 		month_end: { read: true, update: { fields: ['notes'] } },

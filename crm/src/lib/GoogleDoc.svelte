@@ -1,20 +1,20 @@
 <script lang="ts">
 	/**
-	 * A Google Doc in Google's own editor, so it is read and changed without leaving the record. It loads when it is
-	 * first seen. Google refuses its sign-in page inside a frame, and some browsers block its cookies there: whoever
-	 * shows this offers the document's own page beside it.
+	 * A Google Doc in Google's own editor, loaded lazily with a centered spinner until ready.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Spinner } from '@norbital-ai/ui';
+	import { Bound, Imposter } from '@norbital-ai/ui/layout';
 
 	let { ctx, editor, name }: { ctx: PageContext; editor: string; name: string } = $props();
-	/** The document whose editor has loaded: Google takes several seconds, and the frame is empty until then. */
 	let loaded = $state<string | null>(null);
 </script>
 
-<div class="relative size-full">
+<Bound size="fill" class="relative">
 	{#if loaded !== editor}
-		<div class="absolute inset-0 grid place-items-center"><Spinner class="size-5" /></div>
+		<Imposter placement="center">
+			<Spinner class="size-5" />
+		</Imposter>
 	{/if}
 	<iframe
 		src={editor}
@@ -23,4 +23,4 @@
 		onload={() => (loaded = editor)}
 		class={['relative block size-full border-0', loaded !== editor && 'opacity-0']}
 	></iframe>
-</div>
+</Bound>

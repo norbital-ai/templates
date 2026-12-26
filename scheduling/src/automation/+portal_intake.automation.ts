@@ -1,7 +1,7 @@
 import { automation, msg } from '@norbital-ai/fuselage';
 import { bookRequests } from '../lib/booking.js';
 import { targetOf } from '../lib/dispatch.js';
-import { formatInstant } from '../lib/format.js';
+import { formatCustomerNotice } from '../lib/notices.js';
 
 /**
  * Books verified customer portal requests automatically when a qualified provider is free;
@@ -30,8 +30,15 @@ export default automation({
 				ctx.create.customer_notices(
 					unbooked.map(({ request, customer }) => ({
 						customer,
-						subject: `We received your booking request ${request.number}`,
-						body: `Thank you, ${request.name}. No provider is available at ${formatInstant(request.start, ctx.tz)}, so our scheduling team will reach out shortly with the nearest open times.`
+						...formatCustomerNotice(
+							{
+								kind: 'portal_follow_up',
+								number: request.number,
+								name: request.name,
+								start: request.start
+							},
+							ctx.tz
+						)
 					}))
 				)
 			],

@@ -6,8 +6,9 @@
 		Button,
 		EmptyState,
 		RecordShell,
-		Spinner,
+		SegmentedControl,
 		Table,
+		TableSkeleton,
 		Timeline,
 		confirm_action,
 		format,
@@ -17,8 +18,7 @@
 		type RecordView,
 		type TimelineEntry
 	} from '@norbital-ai/ui';
-	import { fork } from '@norbital-ai/ui/effect';
-	import { Inline, Scroll, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
 
 	let { view, ctx }: { view: RecordView<'customers'>; ctx: PageContext } = $props();
@@ -26,24 +26,24 @@
 	const zone = $derived(ctx.tz);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const canCreateBooking = $derived(ctx.catalog?.bookings?.create !== undefined);
-	// a PDPA request: whoever may erase customers erases this one's personal data, after asking
 	const canErase = $derived(ctx.catalog?.customers?.erase === true);
 	const erasure = use_act(ctx);
+	let appointmentView = $state<'upcoming' | 'past'>('upcoming');
+
 	function erase(customer: Id<'customers'>) {
 		if (erasure.pending) return;
-		fork(
+		erasure.run(
 			confirm_action({
 				title: t('app.customers.erase_title'),
 				body: t('app.customers.erase_body'),
 				confirm_label: t('app.customers.erase'),
 				destructive: true
 			}).pipe(
-				Effect.tap((proceed) =>
-					Effect.sync(() => {
-						if (proceed) erasure.run(ctx.run('customers_erase', { customer }));
-					})
+				Effect.flatMap((proceed) =>
+					proceed ? ctx.run('customers_erase', { customer }) : Effect.interrupt
 				)
-			)
+			),
+			{ saved: t('app.customers.erased') }
 		);
 	}
 
@@ -61,8 +61,8 @@
 			: { ...theirs, status: { in: ['completed' as const, 'cancelled' as const] } }
 	);
 
-	const past = $derived(
-		pastWhere === null
+	const pastRead = $derived(
+		pastWhere === null || appointmentView !== 'past'
 			? null
 			: ctx.query.appointments({
 					name: 'default',
@@ -72,9 +72,18 @@
 					omit: ['unavailable_provider', 'booking', 'proposed_provider']
 				})
 	);
+	const tally = $derived(
+		pastWhere === null || appointmentView !== 'past'
+			? null
+			: ctx.query.appointments({
+					name: 'default',
+					where: pastWhere,
+					aggregate: { by: 'status', count: true }
+				})
+	);
 
 	const historyEntries = $derived<TimelineEntry[]>(
-		(past?.current?.rows ?? []).map((a) => ({
+		(pastRead?.current?.rows ?? []).map((a) => ({
 			key: a.id,
 			icon: a.status === 'completed' ? 'lucide:check-circle-2' : 'lucide:x-circle',
 			tone: a.status === 'completed' ? 'success' : 'danger',
@@ -106,16 +115,6 @@
 		}))
 	);
 
-	// The timeline shows the latest 100; the summary counts the whole history.
-	const tally = $derived(
-		pastWhere === null
-			? null
-			: ctx.query.appointments({
-					name: 'default',
-					where: pastWhere,
-					aggregate: { by: 'status', count: true }
-				})
-	);
 	const countOf = (status: 'completed' | 'cancelled') =>
 		tally?.current?.rows.find((row) => row.key.status === status)?.count ?? 0;
 	const completedCount = $derived(countOf('completed'));
@@ -139,60 +138,78 @@
 	]);
 </script>
 
-{#snippet upcoming()}
-	{#if record && upcomingWhere}
-		<Table
-			{ctx}
-			of="appointments"
-			key="customer-upcoming"
-			toolbar={{ title: t('app.customers.upcoming'), new: false }}
-			where={upcomingWhere}
-			order_by={{ number: 'asc' }}
-			columns={[
-				'number',
-				'slot',
-				'provider',
-				'proposed_provider',
-				'skill',
-				'status',
-				'shift_check',
-				'eta_minutes',
-				'attention'
-			]}
-		/>
-	{/if}
+{#snippet appointmentSwitch()}
+	<SegmentedControl
+		label={t('app.customers.appointments_view')}
+		options={[
+			{ value: 'upcoming', label: t('app.customers.upcoming') },
+			{ value: 'past', label: t('app.customers.past_appointments') }
+		]}
+		value={appointmentView}
+		on_change={(next) => (appointmentView = next)}
+	/>
 {/snippet}
 
-{#snippet pastAppointments()}
-	{#if record && pastWhere}
-		<Scroll name={t('app.customers.past_appointments')} size="fill" inset>
-			<Stack gap="md">
-				{#if past?.error || tally?.error}
-					<Alert.Root variant="destructive">
-						<Alert.Title>{(past?.error ?? tally?.error)?.message}</Alert.Title>
-					</Alert.Root>
-				{:else if past?.current === undefined || tally?.current === undefined}
-					<Surface tone="subtle" padding="md" radius="control" aria-busy="true">
-						<Inline gap="sm" align="center">
-							<Spinner />
-							<span class="text-sm text-muted-foreground">{t('component.loading')}</span>
-						</Inline>
-					</Surface>
-				{:else}
-					<p class="text-sm text-muted-foreground">
-						{t('app.customers.history_summary', {
-							completed: completedCount,
-							cancelled: cancelledCount
-						})}
-					</p>
-					<Timeline entries={historyEntries} label={t('app.customers.past_appointments')}>
-						{#snippet empty()}
-							<EmptyState title={t('app.customers.history_empty')} />
-						{/snippet}
-					</Timeline>
-				{/if}
-			</Stack>
-		</Scroll>
+{#snippet appointmentsTab()}
+	{#if record && upcomingWhere && pastWhere}
+		{#if appointmentView === 'upcoming'}
+			<Table
+				{ctx}
+				of="appointments"
+				key="customer-upcoming"
+				toolbar={{
+					title: t('app.customers.appointments'),
+					new: false,
+					trailing: appointmentSwitch
+				}}
+				where={upcomingWhere}
+				order_by={{ number: 'asc' }}
+				columns={[
+					'number',
+					'slot',
+					'provider',
+					'proposed_provider',
+					'skill',
+					'status',
+					'shift_check',
+					'eta_minutes',
+					'attention'
+				]}
+			/>
+		{:else}
+			<Scroll name={t('app.customers.past_appointments')} size="fill" inset>
+				<Stack gap="md">
+					{@render appointmentSwitch()}
+					{#if pastRead?.error || tally?.error}
+						<Alert.Root variant="destructive">
+							<Alert.Title>{(pastRead?.error ?? tally?.error)?.message}</Alert.Title>
+						</Alert.Root>
+					{:else if pastRead?.current === undefined || tally?.current === undefined}
+						<TableSkeleton />
+					{:else}
+						<p class="text-meta tabular-nums text-muted-foreground">
+							{t('app.customers.history_summary', {
+								completed: completedCount,
+								cancelled: cancelledCount
+							})}
+						</p>
+						<Timeline entries={historyEntries} label={t('app.customers.past_appointments')}>
+							{#snippet empty()}
+								<EmptyState title={t('app.customers.history_empty')} />
+							{/snippet}
+						</Timeline>
+						{#if pastRead.current.next !== null}
+							<p class="text-meta text-muted-foreground">
+								{t('app.latest_shown', {
+									shown: pastRead.current.rows.length,
+									total: pastRead.current.total
+								})}
+							</p>
+						{/if}
+					{/if}
+				</Stack>
+			</Scroll>
+		{/if}
 	{/if}
 {/snippet}
 
@@ -217,7 +234,7 @@
 
 {#snippet eraseAction()}
 	{#if record && canErase}
-		<Button variant="destructive" disabled={erasure.pending} onclick={() => erase(record.id)}>
+		<Button variant="ghost" disabled={erasure.pending} onclick={() => erase(record.id)}>
 			{t('app.customers.erase')}
 		</Button>
 	{/if}
@@ -254,19 +271,13 @@
 		id={record.id}
 		title={record.name}
 		{sections}
-		footer_actions={eraseAction}
+		actions={eraseAction}
 		tabs={[
 			{
-				name: 'upcoming',
-				title: t('app.customers.upcoming'),
+				name: 'appointments',
+				title: t('app.customers.appointments'),
 				icon: 'lucide:calendar-clock',
-				body: upcoming
-			},
-			{
-				name: 'past_appointments',
-				title: t('app.customers.past_appointments'),
-				icon: 'lucide:calendar-check-2',
-				body: pastAppointments
+				body: appointmentsTab
 			},
 			{
 				name: 'bookings',

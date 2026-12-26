@@ -1,8 +1,4 @@
 <script lang="ts">
-	/**
-	 * One advice: uploading asks only for the PDF; the reader fills its type, bank, date, line and figures beside it
-	 * (edit any the PDF shows differently, then Save), with the workspace's own arithmetic and native approval controls.
-	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
@@ -10,7 +6,6 @@
 		Form,
 		Icon,
 		RecordShell,
-		RunsFor,
 		label,
 		use_act,
 		type RecordSection,
@@ -18,12 +13,14 @@
 	} from '@norbital-ai/ui';
 	import { Inline, Stack } from '@norbital-ai/ui/layout';
 	import SourceDocument from '../../../../lib/SourceDocument.svelte';
-	import { ADVICE_NEEDS } from '../../../../lib/charges.js';
+	import { missingAdviceFields } from '../../../../lib/charges.js';
+	import { decodeNotes } from '../../../../lib/notes.js';
 	import { readAgain } from '../../../../lib/reading.js';
 	import { adviceChecks } from '../../../../lib/treasury.js';
 	let { view, ctx }: { view: RecordView<'bank_document'>; ctx: PageContext } = $props();
 	const t = ctx.t;
 	const record = $derived(view.mode === 'create' ? null : view.record);
+	const admin = $derived(ctx.actor?.kind === 'member' && ctx.actor.admin);
 	const upload: readonly RecordSection[] = [
 		{ name: 'advice', icon: 'lucide:file-text', title: t('app.advices.title'), fields: ['file'] }
 	];
@@ -46,12 +43,6 @@
 			title: t('app.advices.details'),
 			default_open: false,
 			fields: ['advice_reference', 'advice_date']
-		},
-		{
-			name: 'reading',
-			icon: 'lucide:scan-text',
-			title: t('app.advices.reading'),
-			fields: ['read_status', 'read_note']
 		}
 	];
 	const line = $derived.by(() => {
@@ -66,32 +57,29 @@
 				});
 	});
 	const terms = $derived(line?.current?.rows[0]);
-	const checks = $derived(
-		record?.extracted == null
-			? []
-			: adviceChecks(
-					{
-						doc_type: record.doc_type,
-						principal: record.extracted.principal ?? null,
-						interest_rate_pct: record.extracted.interest_rate_pct ?? null,
-						interest_amount: record.extracted.interest_amount ?? null,
-						interest_days: record.extracted.interest_days ?? null,
-						start_date: record.extracted.start_date ?? null,
-						due_date: record.extracted.due_date ?? null,
-						total_debited: record.extracted.total_debited ?? null,
-						charges: record.extracted.charges ?? []
-					},
-					terms?.day_count_basis ?? 'actual_360',
-					terms?.facility?.interest_rounding ?? 'nearest_cent'
-				)
-	);
-	/** What the advice does not print and its line needs: it waits here for a person to fill it in. */
-	const missing = $derived.by(() => {
-		const read = record?.extracted;
-		return record == null || read == null
-			? []
-			: ADVICE_NEEDS[record.doc_type].filter((figure) => read[figure] == null);
+	const checks = $derived.by(() => {
+		const ext = record?.extracted;
+		if (record == null || ext == null || ext.doc_type === 'other') return [];
+		return adviceChecks(
+			{
+				doc_type: record.doc_type,
+				principal: ext.principal ?? null,
+				interest_rate_pct: ext.interest_rate_pct ?? null,
+				interest_amount: ext.interest_amount ?? null,
+				interest_days: ext.interest_days ?? null,
+				start_date: ext.start_date ?? null,
+				due_date: ext.due_date ?? null,
+				total_debited: ext.total_debited ?? null,
+				charges: ext.charges ?? []
+			},
+			terms?.day_count_basis ?? 'actual_360',
+			terms?.facility?.interest_rounding ?? 'nearest_cent'
+		);
 	});
+	const missing = $derived(
+		record == null ? [] : missingAdviceFields(record.doc_type, record.extracted)
+	);
+	const readNotes = $derived(decodeNotes(record?.read_note, t));
 	const subject = $derived(record?.id ?? null);
 	const runWhere = $derived(subject === null ? {} : { input: { eq: { advice: [subject] } } });
 	const act = use_act(ctx);
@@ -100,6 +88,11 @@
 
 {#snippet arithmetic()}
 	<Stack gap="sm">
+		{#each readNotes as note, index (index)}
+			<Alert.Root variant="warning">
+				<Alert.Description>{note}</Alert.Description>
+			</Alert.Root>
+		{/each}
 		{#if missing.length > 0}
 			<Alert.Root variant="warning">
 				<Alert.Description>
@@ -151,7 +144,7 @@
 		{ctx}
 		of="bank_document"
 		id={record.id}
-		subtitle={['doc_type', 'advice_date']}
+		subtitle={['doc_type', 'advice_date', 'read_status']}
 		footer={t(
 			record.read_status === 'uploaded'
 				? 'app.advices.read_hint'
@@ -160,6 +153,9 @@
 					: 'app.advices.review_hint'
 		)}
 		footer_actions={next}
+		{...admin
+			? { runs: [{ ctx, automation: 'bank_document_read', limit: 20, where: runWhere }] }
+			: {}}
 	>
 		{#snippet children(shown)}
 			{#if shown.mode !== 'create'}
@@ -191,17 +187,11 @@
 							'file',
 							'extracted',
 							'advice_reference',
-							'advice_date',
-							'read_status',
-							'read_note'
+							'advice_date'
 						]}
 						{sections}
 					/>
 					{@render arithmetic()}
-					{#if ctx.actor?.kind === 'member' && ctx.actor.admin}
-						<RunsFor {ctx} automation="bank_document_read" limit={20} where={runWhere} />
-					{/if}
-					<RunsFor {ctx} automation="bank_document_apply" limit={20} where={runWhere} />
 				</SourceDocument>
 			{/if}
 		{/snippet}

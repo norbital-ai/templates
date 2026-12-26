@@ -1,14 +1,20 @@
-import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
-import { BigDecimal, Effect } from 'effect';
 import {
-	computeDocumentTotals,
-	evaluateThreeWayMatch,
-	resolveCatalogLines,
-	type BimTakeoffBucketRef,
-	type CatalogItemRef
-} from '../../../../lib/commercial/lines.js';
-import { toDecimal } from '../../../../lib/commercial/decimal.js';
+	model,
+	type Id,
+	type PlainDate,
+	type QueryRow,
+	type WriteCtx
+} from '@norbital-ai/fuselage';
+import { BigDecimal, Effect } from 'effect';
+import { computeDocumentTotals, resolveCatalogLines } from '../../../../lib/commercial/lines.js';
+import {
+	reconcileThreeWayMatchGroups,
+	type MatchChildInput,
+	type MatchParentSummary
+} from '../../../../lib/commercial/match.js';
+import { toDecimal, ZERO } from '../../../../lib/commercial/decimal.js';
 import { addCalendarDays } from '../../../../lib/dates.js';
+import { findProjectScopedRefViolation, loadCatalogAndBimForLines } from '../model-guards.js';
 
 const DERIVED = [
 	'tax_amount',
@@ -18,29 +24,56 @@ const DERIVED = [
 	'match_notes'
 ] as const;
 
-/**
- * The stored non-cancelled documents under each of `parents`, their `total_amount` summed per parent and type in SQL (a
- * PO's deliveries may run to thousands), the documents `aside` (this write's own) excluded: the caller adds this write's
- * rows as it leaves them (an aggregate has no `as_of: 'write'`).
- */
-const siblingTotals = (
-	parents: readonly Id<'commercial_documents'>[],
+const SIBLING_RECONCILE_CAP = 5000;
+
+const loadSiblingsAndOverflow = Effect.fnUntraced(function* (
+	parentIds: readonly Id<'commercial_documents'>[],
 	aside: readonly Id<'commercial_documents'>[],
 	ctx: Pick<WriteCtx<'commercial_documents'>, 'query'>
-) =>
-	parents.length === 0
-		? Effect.succeed([])
-		: ctx.query
-				.commercial_documents({
-					name: 'default',
-					where: {
-						parent_document_id: { in: [...parents] },
-						status: { ne: 'cancelled' },
-						...(aside.length > 0 ? { not: { id: { in: [...aside] } } } : {})
-					},
-					aggregate: { by: ['parent_document_id', 'doc_type'], sum: ['total_amount'] }
-				})
-				.pipe(Effect.map((answer) => answer.rows));
+) {
+	if (parentIds.length === 0) {
+		const empty: readonly QueryRow<'commercial_documents', 'matching'>[] = [];
+		return {
+			siblings: empty,
+			overflowByGroup: new Map<string, string>()
+		};
+	}
+	const where = {
+		parent_document_id: { in: [...parentIds] },
+		status: { ne: 'cancelled' as const },
+		...(aside.length > 0 ? { not: { id: { in: [...aside] } } } : {})
+	};
+	const page = yield* ctx.query.commercial_documents({
+		name: 'matching',
+		where,
+		limit: SIBLING_RECONCILE_CAP
+	});
+
+	const overflowByGroup = new Map<string, string>();
+	if (page.next !== null) {
+		const totals = (yield* ctx.query.commercial_documents({
+			name: 'matching',
+			where,
+			aggregate: { by: ['parent_document_id', 'doc_type'], sum: ['total_amount'] }
+		})).rows;
+		const loadedSums = new Map<string, BigDecimal.BigDecimal>();
+		for (const sib of page.rows) {
+			if (sib.parent_document_id == null) continue;
+			const k = `${sib.parent_document_id}:${sib.doc_type}`;
+			loadedSums.set(k, BigDecimal.sum(loadedSums.get(k) ?? ZERO, toDecimal(sib.total_amount)));
+		}
+		for (const bucket of totals) {
+			if (bucket.key.parent_document_id == null) continue;
+			const k = `${bucket.key.parent_document_id}:${bucket.key.doc_type}`;
+			const diff = BigDecimal.subtract(
+				toDecimal(bucket.sum?.total_amount),
+				loadedSums.get(k) ?? ZERO
+			);
+			if (!BigDecimal.isZero(diff)) overflowByGroup.set(k, BigDecimal.format(diff));
+		}
+	}
+	return { siblings: page.rows, overflowByGroup };
+});
 
 export default model('commercial_documents', {
 	description: 'models.commercial_documents.description',
@@ -55,7 +88,6 @@ export default model('commercial_documents', {
 			values: ['purchase_order', 'delivery_order', 'invoice', 'progress_claim', 'credit_note'],
 			default: 'invoice'
 		},
-		/** `inflow` = client/upstream PO, claim or invoice; `outflow` = subcontractor/supplier PO, DO or invoice. */
 		direction: {
 			kind: 'enum',
 			values: ['inflow', 'outflow'],
@@ -110,7 +142,6 @@ export default model('commercial_documents', {
 			optional: true,
 			on_delete: 'set_null'
 		},
-		/** Links a DO to its PO, an Invoice to its PO/DO, or a Credit Note to its Invoice for 3-way matching. */
 		parent_document_id: {
 			kind: 'ref',
 			to: 'commercial_documents',
@@ -134,7 +165,6 @@ export default model('commercial_documents', {
 			}
 		},
 		non_negative_retention: { check: { retention_amount: { gte: 0 } } },
-		/** Issued/verified docs lock commercial lines and subtotal; only verification, certification, and settlement proceed. */
 		issued_locked: {
 			locked: { status: { in: ['issued', 'verified'] } },
 			except: [
@@ -148,14 +178,13 @@ export default model('commercial_documents', {
 				'attachments'
 			]
 		},
-		/** Certified docs freeze certified_amount; only payment settlement may proceed. */
 		certified_locked: {
 			locked: { status: { eq: 'certified' } },
-			except: ['status', 'paid_date', 'attachments']
+			except: ['status', 'paid_date', 'match_status', 'match_notes', 'attachments']
 		},
 		settled_locked: {
 			locked: { status: { in: ['paid', 'cancelled'] } },
-			except: ['attachments']
+			except: ['match_status', 'match_notes', 'attachments']
 		}
 	},
 	indexes: {
@@ -174,14 +203,26 @@ export default model('commercial_documents', {
 			source_message_id: { fields: ['subject', 'transport'] }
 		},
 		/** What a document comes to, as a write that names it reads it; no number, which one made in the same write lacks. */
-		totals: { fields: ['total_amount'] },
+		totals: { fields: ['project_id', 'status', 'total_amount'] },
+		/** What a document is matched by against the others of its order, and the verdict it holds. */
+		matching: {
+			fields: [
+				'parent_document_id',
+				'doc_type',
+				'status',
+				'total_amount',
+				'match_status',
+				'match_notes'
+			]
+		},
 		/** The priced lines a cashflow ledger adds up. */
-		ledger: { fields: ['project_id', 'doc_type', 'direction', 'status', 'lines'] }
+		ledger: {
+			fields: ['project_id', 'doc_type', 'direction', 'status', 'contract_id', 'subtotal', 'lines']
+		}
 	},
 	create: {
 		fields: { exclude: ['status', ...DERIVED] },
 		transform: function* (changes, ctx) {
-			const projectIds = [...new Set(changes.map(({ after }) => after.project_id))];
 			const contractIds = [
 				...new Set(changes.flatMap(({ after }) => (after.contract_id ? [after.contract_id] : [])))
 			];
@@ -192,25 +233,21 @@ export default model('commercial_documents', {
 					)
 				)
 			];
-			const lineCodes = [
-				...new Set(
-					changes.flatMap(({ after }) =>
-						(after.lines ?? []).map((l) => l.code.trim()).filter((c) => c.length > 0)
-					)
-				)
-			];
 			const contactIds = [
 				...new Set(changes.flatMap(({ after }) => (after.contact_id ? [after.contact_id] : [])))
 			];
 			const none = Effect.succeed({ rows: [] });
 			const lookup = yield* Effect.all(
 				{
-					contacts: ctx.query.contacts({
-						name: 'default',
-						where: { id: { in: contactIds } },
-						limit: contactIds.length + 10,
-						as_of: 'write'
-					}),
+					contacts:
+						contactIds.length === 0
+							? none
+							: ctx.query.contacts({
+									name: 'default',
+									where: { id: { in: contactIds } },
+									limit: contactIds.length + 10,
+									as_of: 'write'
+								}),
 					contracts:
 						contractIds.length === 0
 							? none
@@ -228,51 +265,71 @@ export default model('commercial_documents', {
 									where: { id: { in: parentIds } },
 									limit: parentIds.length,
 									as_of: 'write'
-								}),
-					item_matrix:
-						lineCodes.length === 0
-							? none
-							: ctx.query.item_matrix({
-									name: 'price_list',
-									where: { code: { in: lineCodes } },
-									limit: lineCodes.length + 10,
-									as_of: 'write'
-								}),
-					cost_estimates:
-						lineCodes.length === 0
-							? none
-							: ctx.query.cost_estimates({
-									name: 'takeoff',
-									where: { project_id: { in: projectIds } },
-									limit: projectIds.length + 10,
-									as_of: 'write'
 								})
 				},
 				{ concurrency: 'unbounded' }
 			);
+			const contractRows = lookup.contracts.rows;
+			const parentRows = lookup.parents.rows;
 
-			const matrixByCode = new Map<string, CatalogItemRef>(
-				lookup.item_matrix.rows.map((m) => [m.code, m] as const)
+			const contractViolation = findProjectScopedRefViolation(
+				changes.map(({ after }, row) => ({
+					row,
+					selfId: null,
+					projectId: after.project_id,
+					targetId: after.contract_id
+				})),
+				'contract_id',
+				new Map(contractRows.map((c) => [c.id, c.project_id] as const))
 			);
-			const bimByProject = new Map<string, readonly BimTakeoffBucketRef[]>(
-				lookup.cost_estimates.rows.map((est) => [est.project_id, est.bim_assets ?? []] as const)
+			if (contractViolation) {
+				return yield* ctx.refuse('errors.cross_project_ref', {
+					field: 'contract_id',
+					row: contractViolation.row,
+					values: { field: 'contract_id' }
+				});
+			}
+
+			const parentViolation = findProjectScopedRefViolation(
+				changes.map(({ after }, row) => ({
+					row,
+					selfId: after.id,
+					projectId: after.project_id,
+					targetId: after.parent_document_id
+				})),
+				'parent_document_id',
+				new Map(parentRows.map((d) => [d.id, d.project_id] as const))
+			);
+			if (parentViolation) {
+				return yield* ctx.refuse(
+					parentViolation.kind === 'self'
+						? 'errors.self_reference_not_allowed'
+						: 'errors.cross_project_ref',
+					{
+						field: 'parent_document_id',
+						row: parentViolation.row,
+						values: { field: 'parent_document_id' }
+					}
+				);
+			}
+
+			const { matrixByCode, bimByProject } = yield* loadCatalogAndBimForLines(
+				changes.map(({ after }) => ({ project_id: after.project_id, lines: after.lines })),
+				ctx
 			);
 			const partnerTerms = new Map(lookup.contacts.rows.map((c) => [c.id, c.payment_terms_days]));
-			const contractTerms = new Map(lookup.contracts.rows.map((c) => [c.id, c.payment_terms_days]));
-			const parentTotals = new Map<Id<'commercial_documents'>, string>(
-				lookup.parents.rows.map((d) => [d.id, d.total_amount] as const)
-			);
-			const siblingSums = new Map<string, BigDecimal.BigDecimal>(
-				(yield* siblingTotals(parentIds, [], ctx)).map(
-					(b) =>
-						[
-							`${b.key.parent_document_id}:${b.key.doc_type}`,
-							toDecimal(b.sum?.total_amount)
-						] as const
-				)
-			);
+			const contractTerms = new Map(contractRows.map((c) => [c.id, c.payment_terms_days]));
 
-			const out = [];
+			const computedRows: {
+				readonly set: (typeof changes)[number]['set'];
+				readonly id: Id<'commercial_documents'>;
+				readonly doc_type:
+					'purchase_order' | 'delivery_order' | 'invoice' | 'progress_claim' | 'credit_note';
+				readonly parent_document_id: Id<'commercial_documents'> | null;
+				readonly totals: ReturnType<typeof computeDocumentTotals>;
+				readonly due_date: PlainDate | null;
+			}[] = [];
+
 			for (const [row, { set, after }] of changes.entries()) {
 				let normalizedLines = after.lines;
 				if (after.lines != null && after.lines.length > 0) {
@@ -304,43 +361,99 @@ export default model('commercial_documents', {
 					null;
 				const dueDate =
 					after.due_date ?? (terms === null ? null : addCalendarDays(baseDate, terms));
-
-				let matchPatch: {
-					match_status?: 'unmatched' | 'partial' | 'matched' | 'variance';
-					match_notes?: string;
-				} = {};
-				if (after.parent_document_id != null) {
-					const docType = after.doc_type ?? 'invoice';
-					const parentAmt = parentTotals.get(after.parent_document_id);
-					const k = `${after.parent_document_id}:${docType}`;
-					const prevSib = siblingSums.get(k) ?? BigDecimal.fromBigInt(0n);
-					matchPatch = evaluateThreeWayMatch({
-						doc_type: docType,
-						total_amount: totals.total_amount,
-						parent:
-							parentAmt === undefined
-								? { kind: 'unlinked' }
-								: {
-										kind: 'linked',
-										total: parentAmt,
-										sibling_total: BigDecimal.format(prevSib)
-									}
-					});
-					siblingSums.set(k, BigDecimal.sum(prevSib, toDecimal(totals.total_amount)));
-				}
-
-				out.push({
-					...set,
-					...(totals.lines ? { lines: totals.lines } : {}),
-					subtotal: totals.subtotal,
-					tax_amount: totals.tax_amount,
-					total_amount: totals.total_amount,
-					net_amount: totals.net_amount,
-					due_date: dueDate,
-					...matchPatch
+				computedRows.push({
+					set,
+					id: after.id,
+					doc_type: after.doc_type ?? 'invoice',
+					parent_document_id: after.parent_document_id ?? null,
+					totals,
+					due_date: dueDate
 				});
 			}
-			return out;
+
+			const parentsById = new Map<string, MatchParentSummary>();
+			for (const p of parentRows) {
+				parentsById.set(p.id, { id: p.id, status: p.status, total_amount: p.total_amount });
+			}
+			for (const r of computedRows) {
+				parentsById.set(r.id, { id: r.id, status: 'draft', total_amount: r.totals.total_amount });
+			}
+
+			const { siblings, overflowByGroup } = yield* loadSiblingsAndOverflow(
+				parentIds,
+				computedRows.map((r) => r.id),
+				ctx
+			);
+
+			const groupChildren: MatchChildInput[] = [
+				...siblings.map((s) => ({
+					id: s.id,
+					doc_type: s.doc_type,
+					status: s.status,
+					total_amount: s.total_amount,
+					parent_document_id: s.parent_document_id,
+					match_status: s.match_status,
+					match_notes: s.match_notes
+				})),
+				...computedRows.map((r) => ({
+					id: r.id,
+					doc_type: r.doc_type,
+					status: 'draft' as const,
+					total_amount: r.totals.total_amount,
+					parent_document_id: r.parent_document_id
+				}))
+			];
+			const verdicts =
+				parentIds.length > 0
+					? reconcileThreeWayMatchGroups({
+							parentsById,
+							children: groupChildren,
+							overflowByGroup
+						})
+					: new Map<
+							string,
+							{
+								readonly match_status: 'unmatched' | 'partial' | 'matched' | 'variance';
+								readonly match_notes: string | null;
+							}
+						>();
+
+			const sets = computedRows.map((r) => {
+				const verdict = r.parent_document_id != null ? verdicts.get(r.id) : undefined;
+				return {
+					...r.set,
+					...(r.totals.lines ? { lines: r.totals.lines } : {}),
+					subtotal: r.totals.subtotal,
+					tax_amount: r.totals.tax_amount,
+					total_amount: r.totals.total_amount,
+					net_amount: r.totals.net_amount,
+					due_date: r.due_date,
+					...(verdict
+						? { match_status: verdict.match_status, match_notes: verdict.match_notes }
+						: {})
+				};
+			});
+
+			const carriedUpdates = siblings.flatMap((sib) => {
+				const next = verdicts.get(sib.id);
+				if (
+					next === undefined ||
+					(next.match_status === sib.match_status &&
+						(next.match_notes ?? null) === (sib.match_notes ?? null))
+				) {
+					return [];
+				}
+				return [
+					{
+						target: { id: sib.id, revision: sib.revision },
+						set: { match_status: next.match_status, match_notes: next.match_notes }
+					}
+				];
+			});
+
+			return carriedUpdates.length > 0
+				? { sets, with: { commercial_documents: { update: carriedUpdates } } }
+				: sets;
 		}
 	},
 	update: {
@@ -348,86 +461,105 @@ export default model('commercial_documents', {
 		transform: function* (changes, ctx) {
 			const recomputes = (c: (typeof changes)[number]) =>
 				c.changed('lines', 'subtotal', 'tax_rate', 'retention_amount', 'certified_amount');
-			// a linked document is matched again only when its totals or its parent change
-			const rematched = changes.filter(
-				(c) =>
-					c.after.parent_document_id != null && (recomputes(c) || c.changed('parent_document_id'))
-			);
-			const parentIds = [
+			const cancelToggled = (c: (typeof changes)[number]) =>
+				c.changed('status') && (c.before.status === 'cancelled' || c.after.status === 'cancelled');
+
+			const changedContractIds = [
 				...new Set(
-					rematched.flatMap(({ after }) =>
-						after.parent_document_id ? [after.parent_document_id] : []
+					changes.flatMap((c) =>
+						c.changed('contract_id') && c.after.contract_id != null ? [c.after.contract_id] : []
 					)
 				)
 			];
+			const changedParentIds = [
+				...new Set(
+					changes.flatMap((c) =>
+						c.changed('parent_document_id') && c.after.parent_document_id != null
+							? [c.after.parent_document_id]
+							: []
+					)
+				)
+			];
+
+			const none = Effect.succeed({ rows: [] });
+			const linked = yield* Effect.all(
+				{
+					contracts:
+						changedContractIds.length === 0
+							? none
+							: ctx.query.contracts({
+									name: 'terms',
+									where: { id: { in: changedContractIds } },
+									limit: changedContractIds.length + 10,
+									as_of: 'write'
+								}),
+					parents:
+						changedParentIds.length === 0
+							? none
+							: ctx.query.commercial_documents({
+									name: 'totals',
+									where: { id: { in: changedParentIds } },
+									limit: changedParentIds.length + 10,
+									as_of: 'write'
+								})
+				},
+				{ concurrency: 'unbounded' }
+			);
+			const contractViolation = findProjectScopedRefViolation(
+				changes.map((c, row) => ({
+					row,
+					selfId: null,
+					projectId: c.before.project_id,
+					targetId: c.changed('contract_id') ? c.after.contract_id : null
+				})),
+				'contract_id',
+				new Map(linked.contracts.rows.map((r) => [r.id, r.project_id] as const))
+			);
+			if (contractViolation) {
+				return yield* ctx.refuse('errors.cross_project_ref', {
+					field: 'contract_id',
+					row: contractViolation.row,
+					values: { field: 'contract_id' }
+				});
+			}
+			const parentViolation = findProjectScopedRefViolation(
+				changes.map((c, row) => ({
+					row,
+					selfId: c.before.id,
+					projectId: c.before.project_id,
+					targetId: c.changed('parent_document_id') ? c.after.parent_document_id : null
+				})),
+				'parent_document_id',
+				new Map(linked.parents.rows.map((r) => [r.id, r.project_id] as const))
+			);
+			if (parentViolation) {
+				return yield* ctx.refuse(
+					parentViolation.kind === 'self'
+						? 'errors.self_reference_not_allowed'
+						: 'errors.cross_project_ref',
+					{
+						field: 'parent_document_id',
+						row: parentViolation.row,
+						values: { field: 'parent_document_id' }
+					}
+				);
+			}
+
 			const changedWithLines = changes.filter(
 				(c) => c.changed('lines') && (c.after.lines ?? []).length > 0
 			);
-			const lineCodes = [
-				...new Set(
-					changedWithLines.flatMap((c) =>
-						(c.after.lines ?? []).map((l) => l.code.trim()).filter((x) => x.length > 0)
-					)
-				)
-			];
-			const lineProjectIds = [...new Set(changedWithLines.map((c) => c.before.project_id))];
-
-			const parents =
-				parentIds.length === 0
-					? []
-					: (yield* ctx.query.commercial_documents({
-							name: 'totals',
-							where: { id: { in: parentIds } },
-							limit: parentIds.length,
-							as_of: 'write'
-						})).rows;
-			// the stored siblings' totals, the documents this write changes aside: each counts below as the write leaves it
-			const siblingSums = new Map(
-				(yield* siblingTotals(
-					parentIds,
-					changes.map((c) => c.before.id),
-					ctx
-				)).map(
-					(b) =>
-						[
-							`${b.key.parent_document_id}:${b.key.doc_type}`,
-							toDecimal(b.sum?.total_amount)
-						] as const
-				)
-			);
-			const catalogLookup =
-				lineCodes.length === 0
-					? null
-					: yield* Effect.all(
-							{
-								item_matrix: ctx.query.item_matrix({
-									name: 'price_list',
-									where: { code: { in: lineCodes } },
-									limit: lineCodes.length + 10,
-									as_of: 'write'
-								}),
-								cost_estimates: ctx.query.cost_estimates({
-									name: 'takeoff',
-									where: { project_id: { in: lineProjectIds } },
-									limit: lineProjectIds.length + 10,
-									as_of: 'write'
-								})
-							},
-							{ concurrency: 'unbounded' }
-						);
-			const matrixByCode = new Map<string, CatalogItemRef>(
-				(catalogLookup?.item_matrix.rows ?? []).map((m) => [m.code, m] as const)
-			);
-			const bimByProject = new Map<string, readonly BimTakeoffBucketRef[]>(
-				(catalogLookup?.cost_estimates.rows ?? []).map(
-					(est) => [est.project_id, est.bim_assets ?? []] as const
-				)
-			);
-			const parentTotals = new Map<Id<'commercial_documents'>, string>(
-				parents.map((d) => [d.id, d.total_amount] as const)
+			const { matrixByCode, bimByProject } = yield* loadCatalogAndBimForLines(
+				changedWithLines.map((c) => ({ project_id: c.before.project_id, lines: c.after.lines })),
+				ctx
 			);
 
-			const out = [];
+			const batchRows: {
+				readonly change: (typeof changes)[number];
+				readonly totals: ReturnType<typeof computeDocumentTotals> | null;
+				readonly postTotal: string;
+				readonly affectsMatch: boolean;
+			}[] = [];
+
 			for (const [row, c] of changes.entries()) {
 				let normalizedLines = c.after.lines;
 				if (c.changed('lines') && c.after.lines != null && c.after.lines.length > 0) {
@@ -455,46 +587,104 @@ export default model('commercial_documents', {
 							certified_amount: c.after.certified_amount
 						})
 					: null;
+				const postTotal = totals ? totals.total_amount : c.after.total_amount;
+				const affectsMatch =
+					recompute || c.changed('parent_document_id', 'doc_type') || cancelToggled(c);
+				batchRows.push({ change: c, totals, postTotal, affectsMatch });
+			}
 
-				let matchPatch: {
-					match_status?: 'unmatched' | 'partial' | 'matched' | 'variance';
-					match_notes?: string | null;
-				} = {};
-				if (c.after.parent_document_id == null && c.changed('parent_document_id')) {
-					matchPatch = { match_status: 'unmatched', match_notes: null };
-				} else if (
-					c.after.parent_document_id != null &&
-					(recompute || c.changed('parent_document_id'))
-				) {
-					let siblingSum =
-						siblingSums.get(`${c.after.parent_document_id}:${c.after.doc_type}`) ??
-						BigDecimal.fromBigInt(0n);
-					for (const d of changes) {
-						if (
-							d.before.id !== c.before.id &&
-							d.after.parent_document_id === c.after.parent_document_id &&
-							d.after.doc_type === c.after.doc_type &&
-							d.after.status !== 'cancelled'
-						) {
-							siblingSum = BigDecimal.sum(siblingSum, toDecimal(d.after.total_amount));
-						}
-					}
-					const parentAmt = parentTotals.get(c.after.parent_document_id);
-					matchPatch = evaluateThreeWayMatch({
-						doc_type: c.after.doc_type,
-						total_amount: totals ? totals.total_amount : c.after.total_amount,
-						parent:
-							parentAmt === undefined
-								? { kind: 'unlinked' }
-								: {
-										kind: 'linked',
-										total: parentAmt,
-										sibling_total: BigDecimal.format(siblingSum)
-									}
-					});
+			const batchIds = new Set(changes.map((c) => c.before.id));
+			const affectedParentSet = new Set<Id<'commercial_documents'>>();
+			for (const b of batchRows) {
+				if (!b.affectsMatch) continue;
+				if (b.change.before.parent_document_id != null) {
+					affectedParentSet.add(b.change.before.parent_document_id);
 				}
+				if (b.change.after.parent_document_id != null) {
+					affectedParentSet.add(b.change.after.parent_document_id);
+				}
+				if (b.totals !== null || cancelToggled(b.change)) {
+					affectedParentSet.add(b.change.before.id);
+				}
+			}
+			const affectedParentIds = [...affectedParentSet];
+			const externalParentIds = affectedParentIds.filter((id) => !batchIds.has(id));
 
-				out.push({
+			const parentsById = new Map<string, MatchParentSummary>();
+			for (const b of batchRows) {
+				parentsById.set(b.change.before.id, {
+					id: b.change.before.id,
+					status: b.change.after.status,
+					total_amount: b.postTotal
+				});
+			}
+			if (externalParentIds.length > 0) {
+				const loadedParents = (yield* ctx.query.commercial_documents({
+					name: 'totals',
+					where: { id: { in: externalParentIds } },
+					limit: externalParentIds.length,
+					as_of: 'write'
+				})).rows;
+				for (const p of loadedParents) {
+					parentsById.set(p.id, { id: p.id, status: p.status, total_amount: p.total_amount });
+				}
+			}
+
+			const { siblings, overflowByGroup } = yield* loadSiblingsAndOverflow(
+				affectedParentIds,
+				changes.map((c) => c.before.id),
+				ctx
+			);
+
+			const groupChildren: MatchChildInput[] = [
+				...siblings.map((s) => ({
+					id: s.id,
+					doc_type: s.doc_type,
+					status: s.status,
+					total_amount: s.total_amount,
+					parent_document_id: s.parent_document_id,
+					match_status: s.match_status,
+					match_notes: s.match_notes
+				})),
+				...batchRows
+					.filter(
+						(b) =>
+							b.affectsMatch ||
+							(b.change.after.parent_document_id != null &&
+								affectedParentSet.has(b.change.after.parent_document_id))
+					)
+					.map((b) => ({
+						id: b.change.before.id,
+						doc_type: b.change.after.doc_type,
+						status: b.change.after.status,
+						total_amount: b.postTotal,
+						parent_document_id: b.change.after.parent_document_id,
+						match_status: b.change.before.match_status,
+						match_notes: b.change.before.match_notes
+					}))
+			];
+			const verdicts =
+				affectedParentIds.length > 0 || batchRows.some((b) => b.affectsMatch)
+					? reconcileThreeWayMatchGroups({
+							parentsById,
+							children: groupChildren,
+							overflowByGroup
+						})
+					: new Map<
+							string,
+							{
+								readonly match_status: 'unmatched' | 'partial' | 'matched' | 'variance';
+								readonly match_notes: string | null;
+							}
+						>();
+
+			const sets = batchRows.map(({ change: c, totals }) => {
+				const verdict = verdicts.get(c.before.id);
+				const matchPatch =
+					verdict !== undefined
+						? { match_status: verdict.match_status, match_notes: verdict.match_notes }
+						: {};
+				return {
 					...c.set,
 					...(totals
 						? {
@@ -509,9 +699,29 @@ export default model('commercial_documents', {
 					...(c.changed('status') && c.after.status === 'paid' && c.after.paid_date == null
 						? { paid_date: ctx.today }
 						: {})
-				});
-			}
-			return out;
+				};
+			});
+
+			const carriedUpdates = siblings.flatMap((sib) => {
+				const next = verdicts.get(sib.id);
+				if (
+					next === undefined ||
+					(next.match_status === sib.match_status &&
+						(next.match_notes ?? null) === (sib.match_notes ?? null))
+				) {
+					return [];
+				}
+				return [
+					{
+						target: { id: sib.id, revision: sib.revision },
+						set: { match_status: next.match_status, match_notes: next.match_notes }
+					}
+				];
+			});
+
+			return carriedUpdates.length > 0
+				? { sets, with: { commercial_documents: { update: carriedUpdates } } }
+				: sets;
 		}
 	}
 });

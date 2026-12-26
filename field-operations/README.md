@@ -38,7 +38,8 @@ Each site keeps its upcoming jobs and its full visit history. Choose one or more
 | ------------------------ | --------------------- | ------------------------------------------------------------------------------------ |
 | **Dispatch**             | **Dispatch schedule** | The day's board and map, route planning, work-order import and **Suspicion review**. |
 |                          | **Sites**             | Every site, with its tenant, type, jobs and history, and **Site handover**.          |
-| **Contractor Workspace** | **Dispatched jobs**   | A contractor's own jobs. Dispatchers see everyone's.                                 |
+|                          | **Findings**          | Open and resolved suspicion findings across all jobs, ready for controller triage.   |
+| **Contractor Workspace** | **Dispatched jobs**   | A contractor's own jobs. Dispatchers see everyone's, including open-finding counts.  |
 
 A job holds its scope, contractor, progress, photos and messages. Dispatchers also see its **Suspicion logs**.
 

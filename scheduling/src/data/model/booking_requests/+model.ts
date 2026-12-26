@@ -44,10 +44,30 @@ export default model('booking_requests', {
 		find: { text: ['phone', 'address'] }
 	},
 	queries: {
-		default: { fields: 'all', service: { fields: ['name'] } },
+		default: { fields: 'all', service: { fields: ['name'] }, booking: { fields: ['number'] } },
 		row: { fields: 'all' },
 		customer: {
-			fields: ['number', 'phone', 'service', 'start', 'repeat', 'address', 'status', 'booking']
+			fields: [
+				'number',
+				'name',
+				'email',
+				'phone',
+				'service',
+				'start',
+				'repeat',
+				'address',
+				'notes',
+				'availability',
+				'status',
+				'booking'
+			],
+			booking: {
+				fields: ['number'],
+				appointments: {
+					fields: ['number', 'slot', 'provider'],
+					provider: { fields: ['name'] }
+				}
+			}
 		}
 	},
 	create: {

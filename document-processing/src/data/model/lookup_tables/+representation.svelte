@@ -1,10 +1,38 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { RecordShell, Table, open_record, type RecordView } from '@norbital-ai/ui';
+	import {
+		RecordShell,
+		Table,
+		open_record,
+		type Col,
+		type ColumnsIn,
+		type RecordView,
+		type RowIn
+	} from '@norbital-ai/ui';
+	import * as ReadonlyArray from 'effect/Array';
+	import * as Predicate from 'effect/Predicate';
 
 	let { view, ctx }: { view: RecordView<'lookup_tables'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
+
+	const formatAttributes = (attributes: unknown) => {
+		if (!Predicate.isObject(attributes) || ReadonlyArray.isArray(attributes)) return '—';
+		const entries = Object.entries(attributes);
+		return entries.length === 0
+			? '—'
+			: entries.map(([name, value]) => `${name}: ${String(value)}`).join(' · ');
+	};
+
+	const entryColumns: readonly Col<RowIn<'lookup_entries'>, ColumnsIn<'lookup_entries'>>[] = [
+		'code',
+		'label',
+		{ field: 'attributes', cell: attributesCell }
+	];
 </script>
+
+{#snippet attributesCell({ value }: { value: unknown })}
+	<span class="truncate tabular-nums">{formatAttributes(value)}</span>
+{/snippet}
 
 {#snippet entries()}
 	{#if record !== null}
@@ -18,7 +46,7 @@
 				context: { table_id: record.id },
 				new: () => open_record('lookup_entries', 'new', { values: { table_id: record.id } })
 			}}
-			columns={['code', 'label', 'attributes']}
+			columns={entryColumns}
 		/>
 	{/if}
 {/snippet}

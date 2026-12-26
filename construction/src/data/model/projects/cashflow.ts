@@ -1,4 +1,4 @@
-import type { Id, QueryAnswer } from '@norbital-ai/fuselage';
+import type { Cursor, Id, QueryAnswer } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
 import { STANDING } from '../../../lib/commercial/analytics.js';
 import { moneyStr, toDecimal, ZERO } from '../../../lib/commercial/decimal.js';
@@ -32,6 +32,54 @@ export const negativeCreditsRead = (project: Id<'projects'>) =>
 		where: { ...billed(project), doc_type: { eq: 'credit_note' }, net_amount: { lt: 0 } },
 		aggregate: totals
 	}) as const;
+
+/** The contracts that commit cash. */
+export const IN_FORCE = ['active', 'completed'] as const;
+
+const LEDGER_PAGE = 200;
+
+/** One page of the priced lines of a project's contracts in force: the ledger sums `everyRow` of them. */
+export const contractLinesRead = (project: Id<'projects'>, after: Cursor | null) =>
+	({
+		name: 'ledger',
+		where: { project_id: { eq: project }, status: { in: IN_FORCE } },
+		limit: LEDGER_PAGE,
+		after
+	}) as const;
+
+/** One page of the priced lines of a project's standing documents: the ledger sums `everyRow` of them. */
+export const documentLinesRead = (project: Id<'projects'>, after: Cursor | null) =>
+	({
+		name: 'ledger',
+		where: { project_id: { eq: project }, status: { in: STANDING } },
+		limit: LEDGER_PAGE,
+		after
+	}) as const;
+
+/** A project's approved and incurred ad-hoc costs, summed by catalogue item. */
+export const adhocTotalsRead = (project: Id<'projects'>) =>
+	({
+		name: 'default',
+		where: { project_id: { eq: project }, status: { in: ['approved', 'incurred'] } },
+		aggregate: {
+			by: ['status', 'unit', 'catalog_item_id.code', 'catalog_item_id.name'],
+			sum: ['amount']
+		}
+	}) as const;
+
+/** Those sums as the ledger takes them; `unnamed` names the ones whose catalogue item the reader may not see. */
+export const adhocLedgerCosts = (
+	totals: QueryAnswer<'adhoc_costs', ReturnType<typeof adhocTotalsRead>>['rows'],
+	unnamed: string
+) =>
+	totals.map(({ key, sum }) => ({
+		status: key.status,
+		catalog_code: key['catalog_item_id.code'],
+		catalog_name: key['catalog_item_id.name'],
+		title: unnamed,
+		unit: key.unit,
+		amount: sum?.amount
+	}));
 
 type Bills = QueryAnswer<'commercial_documents', ReturnType<typeof billsRead>>['rows'];
 type NegativeCredits = QueryAnswer<

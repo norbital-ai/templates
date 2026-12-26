@@ -18,6 +18,7 @@ export default messages({
 	'models.holding.fields.fx_rate': 'Statement FX rate',
 	'models.holding.help.fx_rate':
 		'Base currency per 1 unit of this line’s currency (optional; live FX rates are applied when the daily agent runs).',
+	'models.holding.fields.statement_base_currency': 'Statement base currency',
 	'models.holding.fields.cost_value': 'Cost (local)',
 	'models.holding.fields.market_value': 'Statement value (local)',
 	'models.holding.fields.value_base': 'Statement value (base)',
@@ -43,10 +44,10 @@ export default messages({
 	'component.holding.no_basis': 'Quote source and time unavailable',
 	'models.holding.fields.live_price': 'Last quoted price',
 	'models.holding.fields.live_value_base': 'Last calculated value',
-	'models.holding.fields.live_change_pct': 'Change today % (calculated)',
+	'models.holding.fields.live_change_pct': 'Change today %',
 	'models.holding.fields.price_updated_at': 'Calculated at',
 	'models.holding.fields.volume_ratio': 'Volume vs 20-session average',
-	'models.holding.fields.movement': 'Movement (calculated)',
+	'models.holding.fields.movement': 'Movement',
 	'models.holding.fields.change_1w_pct': 'Change 1 week %',
 	'models.holding.fields.change_1m_pct': 'Change 1 month %',
 	'models.holding.fields.change_1y_pct': 'Change 1 year %',
@@ -66,7 +67,7 @@ export default messages({
 	'models.holding.fields.volatility_pct': 'Volatility % a year',
 	'models.holding.help.volatility_pct':
 		'How widely the price swings: the last three months of daily moves, annualised.',
-	'models.holding.fields.pnl_history': 'P&L by date (calculated)',
+	'models.holding.fields.pnl_history': 'P&L by date',
 	'models.holding.help.pnl_history':
 		'One entry per day: what the line was worth less what it cost, in base currency.',
 	'models.holding.fields.research_summary': 'Research summary',
@@ -105,6 +106,7 @@ export default messages({
 	'component.report_pnl_column': 'P&L, {base}',
 	'component.report_pnl_pct': 'P&L %',
 	'component.report_call': 'Call',
+	'component.report_sources': 'Sources',
 	'component.report_locked': 'A report is what the agent saw that day; it is not edited.',
 	'component.report_download_pdf': 'Download PDF',
 	'component.report_trend': 'Net assets over the recent reports',
@@ -129,13 +131,17 @@ export default messages({
 	'automations.portfolio_agent.input.fields.send': 'Send to the subscribers',
 	'errors.settings_ambiguous':
 		'Keep one portfolio settings row: the agent cannot choose between several.',
+	'errors.settings_singleton':
+		'Portfolio settings already exist. Edit the existing settings instead.',
 	'errors.holdings_not_updated': 'Holdings could not be updated, so today’s report was not filed.',
 	'errors.report_not_filed': 'The day’s report was not filed, so it was not sent.',
+	'errors.report_immutable': 'A filed report cannot be edited.',
 	'errors.own_subscription': 'You can subscribe or unsubscribe only yourself.',
 	'errors.already_subscribed': 'This user is already subscribed to the daily report.',
 	'errors.duplicate_holding': 'This instrument is already in the book in this currency.',
 	'errors.holding_rate':
 		'Enter the FX rate to {base}, or both the market value and the base value.',
+	'errors.fx_rate_positive': 'Statement FX rate must be greater than zero.',
 	'errors.loan_is_owed': 'A loan line is owed: its base value must be zero or negative.',
 	'errors.statement_instrument_required': 'An instrument name is required.',
 	'errors.statement_instrument_twice': '"{instrument}" is in this statement twice.',
@@ -179,6 +185,7 @@ export default messages({
 	'component.dashboard.owed': 'Owed',
 	'component.dashboard.unrealised': 'Unrealised P&L',
 	'component.dashboard.net_assets_over_time': 'Net assets over time',
+	'component.dashboard.trend_window': 'Latest {count} of {total} reports',
 	'component.dashboard.trend_start': 'The trend starts with the second report.',
 	'component.dashboard.allocation': 'Allocation',
 	'component.dashboard.currencies': 'Currencies',
@@ -203,6 +210,8 @@ export default messages({
 	'component.holding.section_signals': 'Market now',
 	'component.holding.section_signals_hint':
 		'Calculated by the daily report from live quotes and a year of prices.',
+	'component.holding.section_technicals': 'Technical indicators',
+	'component.holding.technicals_summary': 'RSI, money flow, 52-week high, volatility, volume',
 	'component.holding.section_ai_research': 'Research',
 	'component.reports.title': 'Reports',
 	'component.reports.description':
@@ -212,23 +221,30 @@ export default messages({
 		'How the book is valued, what the report covers and who receives it.',
 	'component.settings.tab_book': 'Book and report',
 	'component.settings.section_book': 'Book and daily report',
+	'component.settings.loading': 'Loading settings',
 	'component.subscribers.title': 'Subscribers',
 	'component.subscribers.description':
 		'Each morning, once the report is filed, the envoy sends it with its PDF to every subscriber on WhatsApp, Telegram, Slack or Discord. Readers can also subscribe themselves from Reports.',
 	'component.subscribers.no_envoy':
 		'No envoy is deployed: subscribers get the report in their inbox only. Deploy one on a chat account under Settings → Connections → Envoys.',
 	'component.subscribers.sent_through': 'Sent through {accounts}.',
-	'component.subscribers.delivery_channel': 'Delivery channel',
 	'component.subscribers.channel_auto': 'Auto (when 1 channel is connected)',
 	'component.subscribers.connected': 'Connected',
 	'component.subscribers.not_connected': 'Not connected',
 	'component.subscribers.auto_single': 'Automatically sending through {channel}.',
+	'component.subscribers.selected_not_deployed':
+		'{channel} has no active envoy deployed. Assign an envoy in Settings → Connections → Envoys so reports deliver outside the app.',
 	'component.subscribers.selected_unpaired':
-		'{channel} is not connected yet — pair it in Settings → Connections → Envoys. Reports go to inboxes only until connected.',
+		'{channel} is not connected yet. Pair it in Settings → Connections → Envoys. Reports go to inboxes only until connected.',
 	'component.subscribers.unpaired_envoy':
-		'Your envoy channel is not connected yet — pair it in Settings → Connections → Envoys. Subscribers get the report in their inbox only until paired.',
+		'Your envoy channel is not connected yet. Pair it in Settings → Connections → Envoys. Subscribers get the report in their inbox only until paired.',
 	'component.subscribers.multiple_envoys':
-		'{count} connected envoy channels found — choose one so subscribers receive the daily report outside the app.',
+		'{count} connected envoy channels found. Choose one so subscribers receive the daily report outside the app.',
+	'component.subscribers.channels_incomplete':
+		'More than 100 envoys or chat accounts are active and only the first 100 are listed here. The daily report checks all of them when it is sent.',
+	'component.subscribers.delivery_column': 'Delivery',
+	'component.subscribers.inbox_only': 'App inbox',
+	'component.subscribers.missing_handle': 'Missing {channel} handle',
 	'component.warnings.title': 'Report warnings ({count})',
 	'component.warnings.fx': 'FX',
 	'component.warnings.quote': 'Quote',

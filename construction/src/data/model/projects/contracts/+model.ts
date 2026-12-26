@@ -1,13 +1,8 @@
-import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
-import {
-	computeLinesTotals,
-	resolveCatalogLines,
-	type BimTakeoffBucketRef,
-	type CatalogItemRef
-} from '../../../../lib/commercial/lines.js';
+import { computeLinesTotals, resolveCatalogLines } from '../../../../lib/commercial/lines.js';
 import { moneyStr, toDecimal } from '../../../../lib/commercial/decimal.js';
 import { TRADE_SPECIALTIES } from '../../../../lib/trades.js';
+import { findProjectScopedRefViolation, loadCatalogAndBimForLines } from '../model-guards.js';
 
 export default model('contracts', {
 	description: 'models.contracts.description',
@@ -17,7 +12,6 @@ export default model('contracts', {
 	fields: {
 		contract_number: { kind: 'seq', pattern: 'CTR-{yyyy}-{000}', per: ['project_id'] },
 		title: { kind: 'text' },
-		/** `upstream` = agreement with client or main contractor; `downstream` = subcontract or supply contract. */
 		direction: {
 			kind: 'enum',
 			values: ['upstream', 'downstream'],
@@ -53,7 +47,6 @@ export default model('contracts', {
 		},
 		currency: { kind: 'currency', default: 'SGD' },
 		tax_rate: { kind: 'decimal', scale: 2, default: 9 },
-		/** Schedule of values / priced line items; when provided, `contract_value` auto-sums from them. */
 		lines: { kind: 'custom', of: 'priced_lines', optional: true },
 		contract_value: { kind: 'money', currency: 'currency', default: 0 },
 		retention_rate: { kind: 'decimal', scale: 2, default: 10 },
@@ -63,7 +56,6 @@ export default model('contracts', {
 		dlp_months: { kind: 'int', min: 0, max: 60, default: 12 },
 		bond_amount: { kind: 'money', currency: 'currency', optional: true },
 		insurance_expiry: { kind: 'date', optional: true },
-		/** Approved/claimed EOT impact in calendar days (used by variation orders on the 4D timeline). */
 		schedule_impact_days: { kind: 'int', default: 0 },
 		signed_date: { kind: 'date', optional: true },
 		bim_pin: { kind: 'custom', of: 'bim_pin', optional: true },
@@ -96,12 +88,10 @@ export default model('contracts', {
 		valid_tax_rate: { check: { tax_rate: { gte: 0, lte: 100 } } },
 		valid_retention_rate: { check: { retention_rate: { gte: 0, lte: 100 } } },
 		valid_retention_cap: { check: { retention_cap_rate: { gte: 0, lte: 100 } } },
-		/** Under-review contracts lock pricing until returned to draft; record history keeps each priced version. */
 		review_locked: {
 			locked: { status: { eq: 'under_review' } },
 			except: ['status', 'signed_date', 'attachments', 'scope_notes']
 		},
-		/** Active executed contracts lock pricing and core terms permanently; use variation orders for changes. */
 		active_locked: {
 			locked: { status: { eq: 'active' } },
 			except: ['status', 'insurance_expiry', 'attachments', 'scope_notes']
@@ -148,53 +138,53 @@ export default model('contracts', {
 		/** What a write that names a contract takes from it; no number, which a contract made in the same write lacks. */
 		terms: { fields: ['project_id', 'payment_terms_days'] },
 		/** The priced lines a cashflow ledger adds up. */
-		ledger: { fields: ['project_id', 'direction', 'status', 'lines'] }
+		ledger: { fields: ['project_id', 'direction', 'status', 'contract_value', 'lines'] }
 	},
 	create: {
 		fields: { exclude: ['status'] },
 		transform: function* (changes, ctx) {
-			const codes = [
+			const parentIds = [
 				...new Set(
 					changes.flatMap(({ after }) =>
-						(after.lines ?? []).map((l) => l.code.trim()).filter((c) => c.length > 0)
+						after.parent_contract_id ? [after.parent_contract_id] : []
 					)
 				)
 			];
-			const projectIds = [
-				...new Set(
-					changes
-						.filter(({ after }) => (after.lines ?? []).length > 0)
-						.map(({ after }) => after.project_id)
-				)
-			];
-			const matrixByCode = new Map<string, CatalogItemRef>();
-			const bimByProject = new Map<string, readonly BimTakeoffBucketRef[]>();
-			if (codes.length > 0) {
-				const lookup = yield* Effect.all(
-					{
-						item_matrix: ctx.query.item_matrix({
-							name: 'price_list',
-							where: { code: { in: codes } },
-							limit: codes.length + 10,
-							as_of: 'write'
-						}),
-						cost_estimates:
-							projectIds.length === 0
-								? Effect.succeed({ rows: [] })
-								: ctx.query.cost_estimates({
-										name: 'takeoff',
-										where: { project_id: { in: projectIds } },
-										limit: projectIds.length + 10,
-										as_of: 'write'
-									})
-					},
-					{ concurrency: 'unbounded' }
+			if (parentIds.length > 0) {
+				const parents = (yield* ctx.query.contracts({
+					name: 'terms',
+					where: { id: { in: parentIds } },
+					limit: parentIds.length + 10,
+					as_of: 'write'
+				})).rows;
+				const violation = findProjectScopedRefViolation(
+					changes.map(({ after }, row) => ({
+						row,
+						selfId: after.id,
+						projectId: after.project_id,
+						targetId: after.parent_contract_id
+					})),
+					'parent_contract_id',
+					new Map(parents.map((p) => [p.id, p.project_id] as const))
 				);
-				for (const m of lookup.item_matrix.rows) matrixByCode.set(m.code, m);
-				for (const est of lookup.cost_estimates.rows) {
-					bimByProject.set(est.project_id, est.bim_assets ?? []);
+				if (violation) {
+					return yield* ctx.refuse(
+						violation.kind === 'self'
+							? 'errors.self_reference_not_allowed'
+							: 'errors.cross_project_ref',
+						{
+							field: 'parent_contract_id',
+							row: violation.row,
+							values: { field: 'parent_contract_id' }
+						}
+					);
 				}
 			}
+
+			const { matrixByCode, bimByProject } = yield* loadCatalogAndBimForLines(
+				changes.map(({ after }) => ({ project_id: after.project_id, lines: after.lines })),
+				ctx
+			);
 
 			const out = [];
 			for (const [row, { set, after }] of changes.entries()) {
@@ -223,45 +213,53 @@ export default model('contracts', {
 	update: {
 		fields: 'all',
 		transform: function* (changes, ctx) {
-			const changedWithLines = changes.filter(
-				(c) => c.changed('lines') && (c.after.lines ?? []).length > 0
-			);
-			const codes = [
+			const parentIds = [
 				...new Set(
-					changedWithLines.flatMap((c) =>
-						(c.after.lines ?? []).map((l) => l.code.trim()).filter((x) => x.length > 0)
+					changes.flatMap((c) =>
+						c.changed('parent_contract_id') && c.after.parent_contract_id != null
+							? [c.after.parent_contract_id]
+							: []
 					)
 				)
 			];
-			const projectIds = [...new Set(changedWithLines.map((c) => c.before.project_id))];
-			const matrixByCode = new Map<string, CatalogItemRef>();
-			const bimByProject = new Map<string, readonly BimTakeoffBucketRef[]>();
-			if (codes.length > 0) {
-				const lookup = yield* Effect.all(
-					{
-						item_matrix: ctx.query.item_matrix({
-							name: 'price_list',
-							where: { code: { in: codes } },
-							limit: codes.length + 10,
-							as_of: 'write'
-						}),
-						cost_estimates:
-							projectIds.length === 0
-								? Effect.succeed({ rows: [] })
-								: ctx.query.cost_estimates({
-										name: 'takeoff',
-										where: { project_id: { in: projectIds } },
-										limit: projectIds.length + 10,
-										as_of: 'write'
-									})
-					},
-					{ concurrency: 'unbounded' }
+			if (parentIds.length > 0) {
+				const parents = (yield* ctx.query.contracts({
+					name: 'terms',
+					where: { id: { in: parentIds } },
+					limit: parentIds.length + 10,
+					as_of: 'write'
+				})).rows;
+				const violation = findProjectScopedRefViolation(
+					changes.map((c, row) => ({
+						row,
+						selfId: c.before.id,
+						projectId: c.before.project_id,
+						targetId: c.changed('parent_contract_id') ? c.after.parent_contract_id : null
+					})),
+					'parent_contract_id',
+					new Map(parents.map((p) => [p.id, p.project_id] as const))
 				);
-				for (const m of lookup.item_matrix.rows) matrixByCode.set(m.code, m);
-				for (const est of lookup.cost_estimates.rows) {
-					bimByProject.set(est.project_id, est.bim_assets ?? []);
+				if (violation) {
+					return yield* ctx.refuse(
+						violation.kind === 'self'
+							? 'errors.self_reference_not_allowed'
+							: 'errors.cross_project_ref',
+						{
+							field: 'parent_contract_id',
+							row: violation.row,
+							values: { field: 'parent_contract_id' }
+						}
+					);
 				}
 			}
+
+			const changedWithLines = changes.filter(
+				(c) => c.changed('lines') && (c.after.lines ?? []).length > 0
+			);
+			const { matrixByCode, bimByProject } = yield* loadCatalogAndBimForLines(
+				changedWithLines.map((c) => ({ project_id: c.before.project_id, lines: c.after.lines })),
+				ctx
+			);
 
 			const out = [];
 			for (const [row, c] of changes.entries()) {
@@ -277,25 +275,38 @@ export default model('contracts', {
 						row
 					});
 				}
-				let computed = null;
-				if (c.changed('lines') && c.after.lines && c.after.lines.length > 0) {
-					const resolved = resolveCatalogLines({
-						lines: c.after.lines,
-						matrixByCode,
-						bimBuckets: bimByProject.get(c.before.project_id)
-					});
-					if (!resolved.ok) {
-						return yield* ctx.refuse('errors.line_requires_catalog', {
-							field: 'lines',
-							row,
-							values: { code: resolved.missingCode }
+				let linesPatch: {
+					readonly lines?: typeof c.after.lines;
+					readonly contract_value?: string;
+				} = {};
+				if (c.changed('lines')) {
+					if (c.after.lines && c.after.lines.length > 0) {
+						const resolved = resolveCatalogLines({
+							lines: c.after.lines,
+							matrixByCode,
+							bimBuckets: bimByProject.get(c.before.project_id)
 						});
+						if (!resolved.ok) {
+							return yield* ctx.refuse('errors.line_requires_catalog', {
+								field: 'lines',
+								row,
+								values: { code: resolved.missingCode }
+							});
+						}
+						const computed = computeLinesTotals(resolved.lines, '0');
+						linesPatch = { lines: computed.lines, contract_value: computed.subtotal };
+					} else {
+						linesPatch = {
+							lines: null,
+							contract_value: c.changed('contract_value')
+								? moneyStr(toDecimal(c.after.contract_value))
+								: '0.00'
+						};
 					}
-					computed = computeLinesTotals(resolved.lines, '0');
 				}
 				out.push({
 					...c.set,
-					...(computed ? { lines: computed.lines, contract_value: computed.subtotal } : {}),
+					...linesPatch,
 					...(c.changed('status') && c.after.status === 'active' && c.after.signed_date == null
 						? { signed_date: ctx.today }
 						: {})

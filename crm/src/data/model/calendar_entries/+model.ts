@@ -1,28 +1,6 @@
 import { Effect } from 'effect';
 import { type EffectCtx, model, type Row } from '@norbital-ai/fuselage';
 
-const text = { kind: 'text', optional: true } as const;
-const flag = { kind: 'bool', optional: true } as const;
-const json = { kind: 'json' } as const;
-const time = {
-	kind: 'object',
-	optional: true,
-	fields: { dateTime: text, date: text, timeZone: text },
-	rest: json
-} as const;
-const person = {
-	kind: 'object',
-	fields: {
-		email: text,
-		displayName: text,
-		self: flag,
-		organizer: flag,
-		optional: flag,
-		responseStatus: text
-	},
-	rest: json
-} as const;
-
 const projectEntries = Effect.fnUntraced(function* (
 	rows: readonly Row<'calendar_entries'>[],
 	ctx: Pick<EffectCtx, 'schedule'>
@@ -50,40 +28,15 @@ export default model('calendar_entries', {
 		end_on: { kind: 'date', optional: true },
 		start_zone: { kind: 'text', optional: true },
 		end_zone: { kind: 'text', optional: true },
-		/** The provider's event (`GoogleEvent`): the fields HQ reads, typed; every other field it sent, kept. */
-		source_event: {
-			kind: 'json',
-			hidden: true,
-			shape: {
-				kind: 'object',
-				fields: {
-					id: text,
-					etag: text,
-					status: text,
-					summary: text,
-					description: text,
-					location: text,
-					start: time,
-					end: time,
-					attendees: { ...person, many: true, optional: true },
-					organizer: { ...person, optional: true },
-					extendedProperties: {
-						kind: 'object',
-						optional: true,
-						fields: { private: { kind: 'record', of: { kind: 'text' }, optional: true } },
-						rest: json
-					}
-				},
-				rest: json
-			}
-		},
-		/** The member's own Google Calendar account the entry was read from (the sync's instance). */
+		etag: { kind: 'text', optional: true, hidden: true },
+		norbital_activity: { kind: 'text', optional: true, hidden: true },
+		organizer_email: { kind: 'text', optional: true, hidden: true },
+		attendee_emails: { kind: 'text', many: true, optional: true, hidden: true },
 		account: {
 			kind: 'ref',
 			to: 'sys_integration',
 			where: { integration: { eq: 'google_calendar' } }
 		},
-		/** Whose calendar this is: the account's owner. */
 		source_user: { kind: 'ref', to: 'sys_user' }
 	},
 	constraints: {
@@ -93,16 +46,20 @@ export default model('calendar_entries', {
 		by_user_start_at: { on: ['source_user', 'start_at'] },
 		by_user_start_on: { on: ['source_user', 'start_on'] },
 		by_event: { on: ['calendar_id', 'external_id'] },
+		by_organizer_email: { on: ['organizer_email'] },
 		find: { text: ['subject', 'description', 'location'] }
 	},
 	queries: {
 		default: 'all',
-		// a calendar's month: without the provider's event
+		// a calendar's month
 		calendar: {
 			fields: ['subject', 'event_status', 'start_at', 'end_at', 'start_on', 'end_on', 'source_user']
+		},
+		// which event an entry holds, and the addresses it names
+		event: {
+			fields: ['account', 'calendar_id', 'external_id', 'organizer_email', 'attendee_emails']
 		}
 	},
-	// only the calendar sync writes entries; a synced entry registers or updates its CRM activity
 	create: {
 		fields: 'all',
 		effect: function* (changes, ctx) {
@@ -126,7 +83,10 @@ export default model('calendar_entries', {
 						'start_on',
 						'end_on',
 						'event_status',
-						'source_event'
+						'etag',
+						'norbital_activity',
+						'organizer_email',
+						'attendee_emails'
 					)
 						? [change.after]
 						: []

@@ -23,7 +23,7 @@
 	<div
 		role="group"
 		aria-label={label}
-		class="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 max-sm:w-full [&>*]:min-w-0 [&>*]:max-w-full max-sm:[&>*]:w-full"
+		class="flex min-w-0 grow max-w-full flex-wrap items-center justify-end gap-2 max-sm:w-full [&>*]:min-w-0 [&>*]:max-w-full max-sm:[&>*]:w-full"
 	>
 		{@render children()}
 	</div>

@@ -1,9 +1,4 @@
 <script lang="ts">
-	/**
-	 * BIM Workbench — Costing lens (live downstream BOQ projection):
-	 * Auto-updates whenever classifications change; supports discipline filtering, inline qty/rate
-	 * editing, bulk +/- % rate adjustment, CSV export, and hover Eye to isolate elements in 3D.
-	 */
 	import type { Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
@@ -19,18 +14,9 @@
 		Table
 	} from '@norbital-ai/ui';
 	import { Bound, Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { BigDecimal } from 'effect';
 	import { buildTenderBoqCsv } from './organizer.js';
+	import { recomputeTakeoffLine } from '../../../lib/bim/pricing.js';
 	import type { BimTakeoffLine } from '../../../lib/bim/schema.js';
-	import {
-		divSafe,
-		formatTrimmed,
-		HUNDRED,
-		moneyStr,
-		ONE,
-		toDecimal,
-		ZERO
-	} from '../../../lib/commercial/decimal.js';
 	import { safeFilename } from './download.js';
 
 	let {
@@ -137,43 +123,10 @@
 			}))
 	);
 
-	function recomputeLine(
-		row: BimTakeoffLine,
-		patch: Partial<Pick<BimTakeoffLine, 'measured_qty' | 'unit_rate'>>
-	): BimTakeoffLine {
-		const nextMeasuredRaw = patch.measured_qty ?? row.measured_qty;
-		const nextRateRaw = patch.unit_rate ?? row.unit_rate;
-		const measured = BigDecimal.max(ZERO, toDecimal(nextMeasuredRaw));
-		const waste = BigDecimal.max(ZERO, toDecimal(row.waste_factor_pct));
-		const pricedQty = BigDecimal.multiply(measured, BigDecimal.sum(ONE, divSafe(waste, HUNDRED)));
-		const rate = BigDecimal.max(ZERO, toDecimal(nextRateRaw));
-		const amount = BigDecimal.scale(
-			BigDecimal.round(BigDecimal.multiply(pricedQty, rate), {
-				scale: 2,
-				mode: 'half-from-zero'
-			}),
-			2
-		);
-		const carbon = BigDecimal.multiply(
-			pricedQty,
-			BigDecimal.max(ZERO, toDecimal(row.carbon_factor))
-		);
-		return {
-			...row,
-			measured_qty: nextMeasuredRaw,
-			unit_rate: nextRateRaw,
-			priced_qty: formatTrimmed(pricedQty, 3),
-			amount: moneyStr(amount),
-			carbon: formatTrimmed(carbon, 2),
-			status: 'override' as const,
-			match_method: 'override' as const
-		};
-	}
-
 	function updateField(index: number, field: 'measured_qty' | 'unit_rate', value: string): void {
 		if (!editable) return;
 		onUpdateLines(
-			lines.map((row, i) => (i === index ? recomputeLine(row, { [field]: value }) : row))
+			lines.map((row, i) => (i === index ? recomputeTakeoffLine(row, { [field]: value }) : row))
 		);
 	}
 
@@ -273,7 +226,6 @@
 		<Button
 			size="icon"
 			variant={active ? 'secondary' : 'ghost'}
-			class="size-7"
 			disabled={ids.length === 0}
 			aria-label={t('bim_review.inspect_3d')}
 			hint={t('bim_review.inspect_3d')}
@@ -291,7 +243,7 @@
 	{#if locked}
 		<Surface tone="subtle" padding="xs" radius="control">
 			<Cluster align="center" justify="between" gap="xs">
-				<Inline gap="xs" align="center" class="min-w-0">
+				<Inline gap="xs" align="center">
 					<Icon name="lucide:lock" class="size-3.5 shrink-0 text-muted-foreground" />
 					<span class="min-w-0 truncate text-xs text-muted-foreground">
 						{t('bim_costing.locked_hint')}
@@ -316,11 +268,11 @@
 					</span>
 					{#if unmatchedCount > 0}
 						{#if onViewUnmatched}
-							<button type="button" class="cursor-pointer" onclick={onViewUnmatched}>
+							<Button variant="ghost" onclick={onViewUnmatched}>
 								<Badge variant="warning" class="text-tiny">
 									{t('bim_costing.unmatched_badge', { count: unmatchedCount })}
 								</Badge>
-							</button>
+							</Button>
 						{:else}
 							<Badge variant="warning" class="text-tiny">
 								{t('bim_costing.unmatched_badge', { count: unmatchedCount })}
@@ -345,16 +297,14 @@
 				<Inline gap="xs" align="center">
 					<span class="text-meta">{t('bim_costing.contingency')}</span>
 					{#if editable}
-						<div class="w-14">
-							<Input
-								value={contingencyPct}
-								type="number"
-								disabled={saving}
-								aria-label={t('bim_costing.contingency')}
-								class="px-1 text-right font-mono text-micro"
-								oninput={(e) => onUpdateContingency(e.currentTarget.value)}
-							/>
-						</div>
+						<Input
+							value={contingencyPct}
+							type="number"
+							disabled={saving}
+							aria-label={t('bim_costing.contingency')}
+							class="text-right font-mono text-xs"
+							oninput={(e) => onUpdateContingency(e.currentTarget.value)}
+						/>
 						<span class="text-micro text-muted-foreground">%</span>
 					{:else}
 						<span class="font-mono text-micro text-muted-foreground">{contingencyPct}%</span>

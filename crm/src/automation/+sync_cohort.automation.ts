@@ -8,16 +8,10 @@ import {
 	progress
 } from '../lib/outreach.js';
 
-/** Pages of a sequence's messages read per run, 100 each. */
-// ponytail: 1000 messages a sync; page by `completed_at` if a cohort outgrows it
-const PAGES = 10;
+const PER_PAGE = 100;
+const WINDOW_PAGES = 10;
+const MAX_WINDOWS = 50;
 
-/**
- * Brings a launched cohort's progress back from Apollo: each member's furthest completed step, a reply, a bounce and an
- * unsubscribe, read from the sequence's outreach emails (Search for Outreach Emails, https://docs.apollo.io/reference/
- * search-for-outreach-emails) in one paged read per cohort, never per lead. A call step leaves no email, so `step`
- * counts emails sent. A booked meeting is the person's to record. Started by a person; Norbius asks first.
- */
 export default automation({
 	description: 'automations.sync_cohort.description',
 	input: { cohort: { kind: 'ref', to: 'cohorts' } },
@@ -49,22 +43,66 @@ export default automation({
 			return yield* ctx.refuse('errors.cohort_too_large', { values: { max: COHORT_MEMBERS } });
 		const sequence = cohort.apollo_sequence_id ?? null;
 		if (sequence === null) return yield* ctx.refuse('errors.cohort_not_launched');
+
 		const search = Effect.fnUntraced(function* (filter: Readonly<Record<string, string>>) {
 			const messages: ApolloMessage[] = [];
-			for (let page = 1; page <= PAGES; page++) {
-				const answer = yield* ctx
-					.request(apollo.instance, {
-						method: 'GET',
-						path: '/api/v1/emailer_messages/search',
-						query: { 'emailer_campaign_ids[]': sequence, ...filter, page, per_page: 100 },
-						output: { kind: 'json' }
-					})
-					.pipe(Effect.flatMap(Schema.decodeUnknownEffect(ApolloMessages)));
-				messages.push(...answer.emailer_messages);
-				if (page >= (answer.pagination?.total_pages ?? 1)) break;
+			const seenIds = new Set<string>();
+			let cursor: string | null = null;
+
+			for (let window = 0; window < MAX_WINDOWS; window++) {
+				let newestInWindow: string | null = null;
+				let reachedEnd = false;
+				let addedInWindow = 0;
+
+				for (let page = 1; page <= WINDOW_PAGES; page++) {
+					const answer: typeof ApolloMessages.Type = yield* ctx
+						.request(apollo.instance, {
+							method: 'GET',
+							path: '/api/v1/emailer_messages/search',
+							query: {
+								'emailer_campaign_ids[]': sequence,
+								...filter,
+								...(cursor === null ? {} : { 'completed_at[gte]': cursor }),
+								sort_by_field: 'completed_at',
+								sort_ascending: true,
+								page,
+								per_page: PER_PAGE
+							},
+							output: { kind: 'json' }
+						})
+						.pipe(Effect.flatMap(Schema.decodeUnknownEffect(ApolloMessages)));
+
+					for (const message of answer.emailer_messages) {
+						if (message.id !== undefined) {
+							if (seenIds.has(message.id)) continue;
+							seenIds.add(message.id);
+						}
+						messages.push(message);
+						addedInWindow += 1;
+						if (
+							message.completed_at != null &&
+							(newestInWindow === null || message.completed_at > newestInWindow)
+						) {
+							newestInWindow = message.completed_at;
+						}
+					}
+					if (page >= (answer.pagination?.total_pages ?? 1)) {
+						reachedEnd = true;
+						break;
+					}
+				}
+				if (
+					reachedEnd ||
+					newestInWindow === null ||
+					newestInWindow === cursor ||
+					addedInWindow === 0
+				)
+					break;
+				cursor = newestInWindow;
 			}
 			return messages;
 		});
+
 		const [messages, unsubscribed] = yield* Effect.all([
 			search({}),
 			search({ 'emailer_message_stats[]': 'unsubscribed' })

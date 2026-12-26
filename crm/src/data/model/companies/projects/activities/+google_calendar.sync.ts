@@ -3,9 +3,7 @@ import { sync } from '@norbital-ai/fuselage';
 import { type FacilityFailure, type Unavailable } from '@norbital-ai/fuselage/errors';
 import { eventIdOf, GoogleEvent } from '../../../../../lib/calendar.js';
 
-// ── the meeting's Google Calendar event: what HQ writes, and how a refusal or a conflict is told ──
 type Answer = { readonly status: number; readonly body: unknown; readonly message: string };
-/** A Google refusal (4xx, not a rate limit) is an answer the write settles; anything else is retried until Google answers. */
 const answered = <A>(request: Effect.Effect<A, FacilityFailure | Unavailable>) =>
 	request.pipe(
 		Effect.map((body): Answer => ({ status: 200, body, message: '' })),
@@ -20,18 +18,10 @@ const answered = <A>(request: Effect.Effect<A, FacilityFailure | Unavailable>) =
 	);
 const OUTPUT = { kind: 'json', optional: true } as const;
 
-/**
- * A member's meeting written to their own Google Calendar (the instance is `calendar_account`): once per revision a
- * member edit made, never for what the calendar sync or receipts wrote. The event id is the activity's, so a retried
- * insert is the same event; the Google version HQ has seen (`$version` from its last write, `calendar_etag` from the
- * last one it applied) guards each change, and Google moving on first is a refusal that rolls the edit back while
- * Google's version comes in through `calendar_entries`.
- */
 export default sync('activities', 'google_calendar', {
 	with: 'google_calendar',
 	policies: ['calendar_activities'],
 	write: function* (changes, ctx) {
-		// an event HQ cannot read is refused, never acknowledged without the version that guards the next write
 		const eventOf = (answer: Answer) =>
 			Schema.decodeUnknownEffect(GoogleEvent)(answer.body).pipe(
 				Effect.catch((error) =>
@@ -39,13 +29,14 @@ export default sync('activities', 'google_calendar', {
 				)
 			);
 		const acks = [];
-		for (const { op, row, changed, $id, $version } of changes) {
-			if (
-				op === 'delete' ||
-				row.kind !== 'meeting' ||
-				row.calendar_revision === 0 ||
-				(op === 'update' && !changed.includes('calendar_revision'))
-			) {
+		for (const { op, row, changed, $id, $version, instance } of changes) {
+			const isLocalCalendarEdit =
+				op !== 'delete' &&
+				row.kind === 'meeting' &&
+				row.calendar_account === instance &&
+				row.calendar_revision !== 0 &&
+				(op !== 'update' || changed.includes('calendar_revision'));
+			if (!isLocalCalendarEdit) {
 				acks.push(null);
 				continue;
 			}
@@ -58,21 +49,19 @@ export default sync('activities', 'google_calendar', {
 					: row.scheduled_start_on != null && row.scheduled_end_on != null
 						? { start: { date: row.scheduled_start_on }, end: { date: row.scheduled_end_on } }
 						: null;
-			// in Google already: written before, imported, or linked back
-			const known =
+			const isLinkedInGoogle =
 				$id !== null ||
 				row.external_id != null ||
 				row.source_calendar != null ||
 				row.calendar_etag != null;
 			const cancel = row.status === 'cancelled';
-			if (cancel ? !known : times === null) {
+			if (cancel ? !isLinkedInGoogle : times === null) {
 				acks.push(null);
 				continue;
 			}
 			const id = row.external_id ?? eventIdOf(row.id);
 			const events = `/calendars/${encodeURIComponent(row.calendar_id ?? 'primary')}/events`,
 				one = `${events}/${encodeURIComponent(id)}`;
-			// guests hear of an edit only when the member asked on that save
 			const query = { sendUpdates: row.calendar_notify ? 'all' : 'none' };
 			const revision = String(row.calendar_revision);
 			const body = (event: GoogleEvent | null) => ({
@@ -80,9 +69,14 @@ export default sync('activities', 'google_calendar', {
 				description: row.detail ?? '',
 				location: row.location ?? '',
 				...(times ?? {}),
-				// guests keep their answers; the calendar's own entry stays
+				// guests keep their answers; the calendar's own entry and those who declined stay, as the meeting lists neither
 				attendees: [
-					...(event?.attendees ?? []).filter((attendee) => attendee.self === true),
+					...(event?.attendees ?? []).filter(
+						(attendee) =>
+							attendee.self === true ||
+							(attendee.responseStatus === 'declined' &&
+								!(row.attendees ?? []).some((email) => email === attendee.email?.toLowerCase()))
+					),
 					...(row.attendees ?? []).map(
 						(email) =>
 							event?.attendees?.find(
@@ -104,8 +98,7 @@ export default sync('activities', 'google_calendar', {
 				};
 			});
 
-			if (!known && !cancel) {
-				// the event id is the activity's: a retried insert answers 409 and is found below
+			if (!isLinkedInGoogle && !cancel) {
 				const made = yield* answered(
 					ctx.request({
 						method: 'POST',
@@ -137,12 +130,10 @@ export default sync('activities', 'google_calendar', {
 					values: { status: got.status, message: got.message }
 				});
 			const event = yield* eventOf(got);
-			// an earlier attempt of this revision landed: acknowledge it
 			if (!cancel && event.extendedProperties?.private?.['norbital_revision'] === revision) {
 				acks.push(yield* acknowledged(got));
 				continue;
 			}
-			// a Google version HQ has not seen: Google's change wins, the edit rolls back and is made again
 			const seen = [$version, row.calendar_etag].filter((etag) => etag != null);
 			if (seen.length > 0 && (event.etag === undefined || !seen.includes(event.etag)))
 				return yield* ctx.refuse('errors.calendar_changed');

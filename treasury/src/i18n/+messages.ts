@@ -4,7 +4,6 @@ export default messages({
 	'app.dashboard.current_rate': 'Current weighted rate',
 	'app.dashboard.coming_due': 'Coming due',
 	'app.dashboard.cost_by_bank': 'Cost of funds by bank',
-	'app.advices.reading': 'PDF reading',
 	'models.facility_form.label': 'Financing request',
 	'models.fx_deal.label': 'FX deal',
 	'models.fx_fixing.label': 'Fixing',
@@ -20,7 +19,40 @@ export default messages({
 	'app.sections.evidence': 'Supporting documents',
 	'app.sections.notes': 'Notes',
 	'app.sections.order': 'Purchase order',
-	'app.sections.items': 'Items and delivery',
+	'app.sections.items': 'Items',
+	'app.sections.delivery': 'Delivery and financing',
+	'app.orders.invoices': 'Invoices',
+	'app.reading.citations': 'Citations ({count})',
+	'fx.view.direction': 'Direction',
+	'fx.view.direction.up': 'Up',
+	'fx.view.direction.down': 'Down',
+	'fx.view.direction.flat': 'Flat',
+	'fx.view.rate': 'Target rate',
+	'fx.view.date': 'By date',
+	'fx.view.clear': 'Clear view',
+	'fx.view.hint': 'Test a rate view locally without changing the saved deal.',
+	'models.fx_fixing.fields.side': 'Side',
+	'models.fx_fixing.fields.side.buy': 'Buy',
+	'models.fx_fixing.fields.side.sell': 'Sell',
+	'notes.advice_rate_differs':
+		'Advice rate {advice}% differs from the agreed {agreed}%; the advice rate is used.',
+	'notes.advice_interest_differs': 'Bank charged interest {charged}; expected {expected}.',
+	'notes.form_filled':
+		'Filled empty fields from the latest attachment of each kind; check them against the documents.',
+	'notes.form_po_differs':
+		'The attached PO number differs from this form. Check the PO number before linking it.',
+	'notes.form_currency_differs':
+		'The PO currency is {po}; the form currency is {form}. Review the currency.',
+	'notes.form_facility_differs':
+		'The PO payment terms differ from the selected facility. Review T/T versus LC.',
+	'notes.form_proforma_total': 'The proforma total differs from the PO amount.',
+	'notes.form_proforma_currency': 'The proforma currency differs from the PO currency.',
+	'notes.proposal_no_pair': 'No alternative with a currency pair was found; check the proposal.',
+	'notes.fx_scheduled_date': 'Date worked out from the proposal schedule; check it.',
+	'errors.rate_positive': 'The exchange rate must be greater than zero.',
+	'errors.form_owner': 'You can only read or change your own financing requests.',
+	'errors.advice_approval_required':
+		'Moving a financing line to active or settled requires bank advice approval or closing the bill.',
 	'app.sections.request': 'Financing request',
 	'app.sections.shipment': 'Shipment',
 	'app.sections.credit': 'Payment and LC terms',
@@ -51,6 +83,22 @@ export default messages({
 		'The PDF pack exceeds 4 MiB. Print the form and download its attachments separately.',
 	'models.drawdown_charge.fields.amount_usd': 'Amount (USD)',
 	'models.drawdown_charge.fields.fx_rate_to_usd': 'Recorded USD per unit',
+	'models.drawdown_charge.fields.stage.drawdown': 'Drawdown',
+	'models.drawdown_charge.fields.stage.settlement': 'Settlement',
+	'models.drawdown_charge.fields.charge_type.commission': 'Commission',
+	'models.drawdown_charge.fields.charge_type.cable': 'Cable',
+	'models.drawdown_charge.fields.charge_type.swift': 'SWIFT',
+	'models.drawdown_charge.fields.charge_type.cost_of_funds_transfer': 'Cost of funds transfer',
+	'models.drawdown_charge.fields.charge_type.processing': 'Processing',
+	'models.drawdown_charge.fields.charge_type.tr_extension': 'TR extension',
+	'models.drawdown_charge.fields.charge_type.penalty': 'Penalty',
+	'models.drawdown_charge.fields.charge_type.other': 'Other',
+	'models.drawdown.fields.status.earmarked': 'Earmarked',
+	'models.drawdown.fields.status.applied': 'Applied',
+	'models.drawdown.fields.status.active': 'Active',
+	'models.drawdown.fields.status.settled': 'Settled',
+	'models.drawdown.fields.status.cancelled': 'Cancelled',
+	'models.drawdown.fields.status.unclear': 'Unclear',
 	'app.dashboard.all_banks': 'All banks',
 	'app.charges.missing_fx':
 		'Some estimated fees have no FX rate. Totals and rankings remain unknown until the fee or minimum currency is priced.',
@@ -75,9 +123,6 @@ export default messages({
 	'errors.advice_submitted':
 		'Submitted advice figures and the original PDF are locked. Reject a pending proposal before correcting them.',
 	'errors.advice_unmatched': 'Match the advice to a line and check its figures first.',
-	'errors.advice_incomplete':
-		'The advice is missing figures it needs (reference, dates or principal).',
-	'errors.advice_type': 'Only a drawdown or settlement advice can be applied.',
 	'errors.no_treasury_team':
 		'No team holds the Treasury policy, so nobody can review this change. Ask an administrator to assign it.',
 	'errors.finance_earmarks_only':
@@ -87,7 +132,7 @@ export default messages({
 	'app.dashboard.title': 'Overview',
 	'app.dashboard.position': 'Position',
 	'app.dashboard.description':
-		'Current balances and rates, with dated maturity and funding-cost analysis, in USD.',
+		'Balances, rates, maturities and funding cost as of the chosen analysis date, in USD.',
 	'app.dashboard.as_of': 'Analysis date',
 	'app.dashboard.available': 'Available',
 	'app.dashboard.average_balance': 'Average balance',
@@ -99,7 +144,6 @@ export default messages({
 	'app.dashboard.empty_hint':
 		'Add a bank and facility in Configuration to see utilisation. Existing financing lines are under Financing.',
 	'app.dashboard.error': 'The figures could not load',
-	'reports.incomplete': 'This report has more records than it can display. No totals are shown.',
 	'app.dashboard.financial_year': 'Financial year to date',
 	'app.dashboard.free_after_earmarks': 'Free after earmarks',
 	'app.dashboard.interest': 'Interest',
@@ -498,7 +542,6 @@ export default messages({
 	'app.month_end.col_charges': 'Charges (USD)',
 	'app.orders.title': 'Purchase orders',
 	'app.orders.description': 'Purchase orders, their invoices and the lines that pay them.',
-	'app.orders.checks': 'Invoice checks',
 	'app.orders.earmark': 'Earmark it',
 	'app.orders.upload_hint':
 		'File the PO PDF; its number, date, supplier and items are read from it. Fill in anything it leaves empty.',
@@ -773,8 +816,6 @@ export default messages({
 	'app.reading.again': 'Read again',
 	'app.reading.document': 'Document',
 	'app.reading.printed': 'Where each value is printed',
-	'app.reading.value': 'Value',
-	'app.reading.words': 'As printed',
 	'app.reading.page': 'Page',
 	'app.upload.how': 'How to start it',
 	'app.upload.document': 'From its documents',
@@ -836,10 +877,18 @@ export default messages({
 	'models.po_document.description': 'A file kept on a purchase order.',
 	'models.po_financing.description': 'A purchase order linked to the line that pays it.',
 	'models.po_line.description': 'One item line on a purchase order.',
-	'automations.bank_document_apply.description':
-		'Submit extracted bank advice figures for Treasury approval.',
 	'automations.bank_document_read.description':
 		'Extract bank advice figures and match one open financing line.',
+	'automations.drawdown_analysis.description':
+		'Compute figures, estimated charges, warnings and headroom for a financing line.',
+	'automations.hedging_snapshot.description':
+		'Compute FX hedging overview, fixing book, or market rate history in one server call.',
+	'automations.month_end_preview.description':
+		'Return the locked month-end report or compute the live closing book server-side.',
+	'automations.treasury_costs.description':
+		'Compute invoice quotes, bank comparison and monthly rates server-side.',
+	'automations.treasury_overview.description':
+		'Compute dated facility utilisation, maturities, funding cost and attention items server-side.',
 	'automations.daily_alerts.description':
 		'Tell Treasury how many records need attention each morning.',
 	'automations.drawdown_allocate.description':

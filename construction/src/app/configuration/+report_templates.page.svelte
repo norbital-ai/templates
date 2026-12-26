@@ -13,6 +13,7 @@
 	import { fork } from '@norbital-ai/ui/effect';
 	import { AppShell, Bound, Inline } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
+	import { everyRow } from '../../lib/every-row.js';
 	import { newestReportTemplateFirst } from '../../lib/reports/report-document.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
@@ -23,18 +24,19 @@
 	type Kind = (typeof kinds)[number];
 	type Locale = (typeof locales)[number];
 
-	// Every version's slot fields, never its body or files: a revision reads its source row when it opens.
-	const read = ctx.query.report_templates({
-		name: 'default',
-		omit: ['body', 'print_layout', 'letterhead', 'company_stamp']
-	});
-	type Template = NonNullable<typeof read.current>['rows'][number];
+	const read = everyRow((after) =>
+		ctx.query.report_templates({
+			name: 'default',
+			limit: 200,
+			after,
+			omit: ['body', 'print_layout', 'letterhead', 'company_stamp']
+		})
+	);
+	type Template = NonNullable<typeof read.current>[number];
 	const newest = (rows: readonly Template[]) => [...rows].sort(newestReportTemplateFirst)[0];
 
 	const slot = (kind: Kind, locale: Locale) => {
-		const rows = (read.current?.rows ?? []).filter(
-			(row) => row.kind === kind && row.locale === locale
-		);
+		const rows = (read.current ?? []).filter((row) => row.kind === kind && row.locale === locale);
 		return {
 			current: newest(rows.filter((row) => row.status === 'published')),
 			draft: newest(rows.filter((row) => row.status === 'draft'))
@@ -125,18 +127,18 @@
 	title={t('reports.nav_title')}
 	icon="lucide:file-spreadsheet"
 >
-	{#if read.loading && !read.current}
+	{#if read.error}
+		<Bound size="content" inset>
+			<Alert.Root variant="destructive">
+				<Alert.Title>{read.error.message}</Alert.Title>
+			</Alert.Root>
+		</Bound>
+	{:else if read.current === undefined}
 		<Bound size="content" inset>
 			<Inline gap="sm" align="center" aria-busy="true">
 				<Spinner />
 				<span class="text-sm text-muted-foreground">{t('component.loading_summary')}</span>
 			</Inline>
-		</Bound>
-	{:else if read.error}
-		<Bound size="content" inset>
-			<Alert.Root variant="destructive">
-				<Alert.Title>{read.error.message}</Alert.Title>
-			</Alert.Root>
 		</Bound>
 	{:else}
 		<Table

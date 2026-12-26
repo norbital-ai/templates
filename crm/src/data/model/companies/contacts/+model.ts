@@ -1,7 +1,6 @@
 import { Effect } from 'effect';
-import { type EffectCtx, type Id, model, type WriteCtx } from '@norbital-ai/fuselage';
+import { type EffectCtx, type Id, model } from '@norbital-ai/fuselage';
 
-/** The voice profile is written by the meeting page in the browser, never at creation. */
 const VOICE_FIELDS = [
 	'voice_embedding',
 	'voice_consent_at',
@@ -10,41 +9,11 @@ const VOICE_FIELDS = [
 	'voice_last_match_at'
 ] as const;
 
-type Signing = {
-	readonly id: Id<'contacts'> | undefined;
-	readonly company: Id<'companies'> | null | undefined;
-};
-/** A customer has at most one `company_signatory`, and only a contact of a customer can be it. */
-const oneSignatory = Effect.fnUntraced(function* (
-	signing: readonly Signing[],
-	ctx: WriteCtx<'contacts'>
-) {
-	if (signing.length === 0) return;
-	if (signing.some((s) => s.company == null))
-		return yield* ctx.refuse('errors.signatory_needs_customer', {
-			field: 'company_signatory'
-		});
-	const companies = [...new Set(signing.flatMap((s) => (s.company == null ? [] : [s.company])))];
-	// the stored signatories other than the contacts this batch writes, plus the batch's own
-	const { rows } = yield* ctx.query.contacts({
-		name: 'card',
-		where: { company_id: { in: companies }, company_signatory: { eq: true } }
-	});
-	const writing = new Set(signing.flatMap((s) => (s.id === undefined ? [] : [s.id])));
-	const taken = [
-		...rows.filter((row) => !writing.has(row.id)).map((row) => row.company_id),
-		...signing.map((s) => s.company)
-	];
-	if (new Set(taken).size < taken.length)
-		return yield* ctx.refuse('errors.signatory_taken', { field: 'company_signatory' });
-});
-
-/** The messages these contacts' handles or filing can re-route: one replay per write, naming them. */
 const replayMessages = (contacts: readonly Id<'contacts'>[], ctx: Pick<EffectCtx, 'schedule'>) =>
 	contacts.length === 0
 		? Effect.void
 		: ctx.schedule('replay_message_routes', { contacts: [...new Set(contacts)] });
-/** The imported appointments these addresses attend: one replay per write, naming them. */
+
 const replayCalendar = (emails: readonly (string | null)[], ctx: Pick<EffectCtx, 'schedule'>) => {
 	const attending = [...new Set(emails.flatMap((email) => (email == null ? [] : [email])))];
 	return attending.length === 0
@@ -53,13 +22,8 @@ const replayCalendar = (emails: readonly (string | null)[], ctx: Pick<EffectCtx,
 };
 
 /**
- * A PIC (person in charge) at a company: a lead's or a client's. `email_key`, `phone_key`, `telegram_key`, `slack_key`
- * and `discord_key` are what an inbound message's sender is matched on: the address case-folded, the number's digits (a
- * WhatsApp handle compares the same way), the Telegram username or user id case-folded behind one `@`, the Slack or
- * Discord user id behind its platform. One contact per email address: imports join a PIC already on file.
- * `company_signatory` marks the one contact who signs the company's documents by default. `seniority` and `angle` are
- * `research_lead`'s read of what this PIC answers to: an owner's oversight and handover stress, a junior's simpler job
- * and credit with the boss.
+ * A PIC (person in charge) at a company: matched on inbound messages by computed handle keys.
+ * At most one contact per company may hold `company_signatory` (enforced natively).
  */
 export default model('contacts', {
 	description: 'models.contacts.description',
@@ -79,8 +43,6 @@ export default model('contacts', {
 		seniority: { kind: 'enum', values: ['owner', 'manager', 'staff'], optional: true },
 		angle: { kind: 'text', format: 'markdown', optional: true },
 		notes: { kind: 'text', optional: true },
-		// Voice profile: biometric. Computed in the browser from tagged meeting speakers, with recorded consent;
-		// removing it clears all five.
 		voice_embedding: { kind: 'vector', dim: 512, metric: 'cosine', optional: true },
 		voice_consent_at: { kind: 'instant', optional: true },
 		voice_enrolled_at: { kind: 'instant', optional: true },
@@ -101,7 +63,20 @@ export default model('contacts', {
 			computed: "lower(regex_replace(trim(discord), '^(discord:)?@?', 'discord:'))"
 		}
 	},
-	constraints: { one_contact_per_email: { unique: ['email_key'] } },
+	constraints: {
+		one_contact_per_email: { unique: ['email_key'] },
+		one_signatory_per_company: {
+			unique: ['company_id'],
+			where: { company_signatory: { eq: true } },
+			message: 'errors.signatory_taken'
+		},
+		signatory_needs_customer: {
+			check: {
+				or: [{ company_signatory: { eq: false } }, { company_id: { is_null: false } }]
+			},
+			message: 'errors.signatory_needs_customer'
+		}
+	},
 	indexes: {
 		by_email_key: { on: ['email_key'] },
 		by_phone_key: { on: ['phone_key'] },
@@ -113,7 +88,6 @@ export default model('contacts', {
 	queries: {
 		default: {
 			fields: 'all',
-			// a company's memberships tell whether its leads may still join a cohort
 			company_id: { fields: ['name', 'uen'], cohort_memberships: { fields: ['active'] } }
 		},
 		// who a contact is, whose and how to reach them: no voice profile
@@ -159,16 +133,6 @@ export default model('contacts', {
 	},
 	create: {
 		fields: { exclude: VOICE_FIELDS },
-		transform: function* (changes, ctx) {
-			yield* oneSignatory(
-				changes.flatMap(({ set }) =>
-					set.company_signatory === true ? [{ id: undefined, company: set.company_id }] : []
-				),
-				ctx
-			);
-			return changes.map(({ set }) => set);
-		},
-		// a new PIC re-matches the captured history and imported appointments its handles reach
 		effect: function* (changes, ctx) {
 			yield* replayMessages(
 				changes.map(({ after }) => after.id),
@@ -182,16 +146,6 @@ export default model('contacts', {
 	},
 	update: {
 		fields: 'all',
-		transform: function* (changes, ctx) {
-			yield* oneSignatory(
-				changes.flatMap(({ after }) =>
-					after.company_signatory === true ? [{ id: after.id, company: after.company_id }] : []
-				),
-				ctx
-			);
-			return changes.map(({ set }) => set);
-		},
-		// a changed PIC re-matches the captured history and imported appointments its old and new handles reach
 		effect: function* (changes, ctx) {
 			yield* replayMessages(
 				changes.flatMap((change) =>

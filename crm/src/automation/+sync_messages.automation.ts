@@ -1,13 +1,12 @@
 import { Effect } from 'effect';
 import { isArray } from 'effect/Array';
-import { automation, files_of, new_id, type Id, type Where } from '@norbital-ai/fuselage';
+import { automation, files_of, type Id, type Where } from '@norbital-ai/fuselage';
 import {
 	conversationId,
 	jsonField,
 	sentMailHandle,
 	TURN_STATE,
-	voiceNote,
-	wordsOf
+	voiceNote
 } from '../lib/conversations.js';
 import {
 	BEYOND_SOURCE,
@@ -68,11 +67,12 @@ export default automation({
 		} as const;
 		/** The candidates an activity already names (filed past the prefix, or by a run since): not filed again. */
 		const filedOf = Effect.fnUntraced(function* (candidates: readonly Id<'sys_message'>[]) {
+			if (candidates.length === 0) return new Set<Id<'sys_message'> | null>();
 			return new Set(
 				(yield* ctx.query.activities({
 					name: 'filing',
 					where: { source_message: { in: candidates } },
-					limit: Math.max(candidates.length, 1)
+					limit: candidates.length
 				})).rows.map((row) => row.source_message?.id ?? null)
 			);
 		});
@@ -267,11 +267,7 @@ export default automation({
 		const convById = new Map(convRows.map((row) => [row.id, row]));
 
 		const creates = [];
-		const voiceNotes: {
-			id: ReturnType<typeof new_id<'activities'>>;
-			note: NonNullable<ReturnType<typeof voiceNote>>;
-			words: string;
-		}[] = [];
+		let hasPendingClassification = false;
 		for (const { id: messageId } of messages) {
 			const m = contentById.get(messageId);
 			if (m === undefined) continue;
@@ -284,7 +280,6 @@ export default automation({
 				);
 				continue;
 			}
-			// a voice note is filed as its transcript, the audio kept as the activity's recording
 			const inputs = conversation?.inputs;
 			const own = isArray(inputs)
 				? inputs.filter((file) => jsonField(file, 'message') === m.id)
@@ -292,10 +287,8 @@ export default automation({
 			const note = voiceNote(own);
 			// images and documents the message carried, read with its text when its job's scope is extracted
 			const attachments = files_of(own).filter((file) => file.id !== note?.id);
-			const id = new_id('activities');
-			if (note !== null) voiceNotes.push({ id, note, words: wordsOf(m.text) });
+			if (note === null) hasPendingClassification = true;
 			creates.push({
-				id,
 				kind: 'message' as const,
 				external_id: m.id,
 				source_message: m.id,
@@ -314,10 +307,10 @@ export default automation({
 				direction: m.direction === 'outbound' ? ('outbound' as const) : ('inbound' as const),
 				occurred_at: m.source_at ?? m.sent_at ?? m.created_at,
 				...(attachments.length > 0 ? { attachments: attachments.map(file_ref) } : {}),
-				// a voice note awaits classification until its transcript is the detail; the meeting transcriber never queues it
+				// a voice note awaits classification until `transcribe_meeting` makes its transcript the detail
 				...(note === null
 					? { classification: 'pending' as const }
-					: { recording: file_ref(note), transcription: 'none' as const })
+					: { recordings: [{ title: note.name, audio: file_ref(note) }] })
 			});
 		}
 		let raced = false;
@@ -332,55 +325,12 @@ export default automation({
 				])
 			);
 			raced = outcome === null;
-			if (outcome !== null) {
-				if (outcome.kind !== 'committed')
-					return yield* ctx.refuse('errors.intake_failed', { values: { kind: outcome.kind } });
-				if (voiceNotes.length > 0) {
-					const revisionById = new Map(
-						outcome.records.filter((r) => r.model === 'activities').map((r) => [r.id, r.revision])
-					);
-					const voiceUpdates = [];
-					for (const { id, note, words } of voiceNotes) {
-						const revision = revisionById.get(id);
-						if (revision === undefined) continue;
-						const heard = yield* ctx.convert.ingest(file_ref(note), { diarize: false }).pipe(
-							Effect.map(
-								(got) => (got.kind === 'document' ? got.transcript : undefined)?.segments ?? []
-							),
-							Effect.map((segments) => ({
-								detail: [words, segments.map((segment) => segment.text.trim()).join(' ')]
-									.filter((part) => part !== '')
-									.join('\n'),
-								transcription: 'done' as const
-							})),
-							Effect.catchTags({
-								Unavailable: (error) =>
-									Effect.succeed({
-										detail: '[voice note — transcription unavailable]',
-										transcription: 'unavailable' as const,
-										transcription_error: error.reason
-									}),
-								FacilityFailure: (error) =>
-									Effect.succeed({
-										detail: '[voice note — transcription failed]',
-										transcription: 'failed' as const,
-										transcription_error: error.message
-									})
-							})
-						);
-						voiceUpdates.push({
-							target: { id, revision },
-							set: { ...heard, classification: 'pending' as const }
-						});
-					}
-					if (voiceUpdates.length > 0) {
-						yield* ctx.update.activities(voiceUpdates);
-					}
-				}
-			}
+			if (outcome !== null && outcome.kind !== 'committed')
+				return yield* ctx.refuse('errors.intake_failed', { values: { kind: outcome.kind } });
 		}
-		yield* ctx.schedule('classify_messages', {}, { key: 'crm-message-classification-backlog' });
-		yield* ctx.progress({ text: `${messages.length} personal account items synced` });
+		if (hasPendingClassification)
+			yield* ctx.schedule('classify_messages', {}, { key: 'crm-message-classification-backlog' });
+		yield* ctx.progress({ text: `${messages.length} channel messages synced` });
 		if (more || raced)
 			yield* ctx.schedule('sync_messages', input, { key: 'crm-message-sync-backlog' });
 	}

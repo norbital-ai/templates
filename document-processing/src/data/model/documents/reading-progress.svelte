@@ -1,12 +1,8 @@
-<!--
-@component
-How far a document's reading is: its files opened, its values read, its checks made.
--->
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Button, Timeline, progressOf, progressText } from '@norbital-ai/ui';
-	import { Stack } from '@norbital-ai/ui/layout';
+	import { Bound, Stack } from '@norbital-ai/ui/layout';
 
 	let {
 		ctx,
@@ -46,9 +42,11 @@ How far a document's reading is: its files opened, its values read, its checks m
 	);
 </script>
 
-<Stack gap="md" class="p-2">
-	<Timeline {entries} label={t('read.progress')} />
-	{#if stopped && on_again !== null}
-		<div><Button onclick={on_again}>{t('read.again')}</Button></div>
-	{/if}
-</Stack>
+<Bound pad="sm">
+	<Stack gap="md">
+		<Timeline {entries} label={t('read.progress')} />
+		{#if stopped && on_again !== null}
+			<div><Button onclick={on_again}>{t('read.again')}</Button></div>
+		{/if}
+	</Stack>
+</Bound>

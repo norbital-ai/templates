@@ -1,8 +1,9 @@
 import { policy, type Id, type WorkspaceQuery } from '@norbital-ai/fuselage';
 import * as Effect from 'effect/Effect';
+
 const UNCHECKED = { suspicion_checked_at: { is_null: true } } as const;
 const UNCHECKED_JOB = { job_assignment_id: { is: UNCHECKED } } as const;
-/** Whether every named assignment is still unchecked (one read for the whole batch). */
+
 const unchecked = Effect.fnUntraced(function* (
 	db: Pick<WorkspaceQuery, 'query'>,
 	ids: readonly Id<'job_assignments'>[]
@@ -14,12 +15,7 @@ const unchecked = Effect.fnUntraced(function* (
 	});
 	return job_assignments.rows.length === wanted.length;
 });
-/**
- * The review run's authority. It inspects any photo still awaiting facts (so it reads every assignment, site
- * and photo), and judges only unchecked assignments: the private ledgers and messages it reads and appends
- * are scoped to those. Each write is one transition: a photo's inspection (claimed, then inspected or failed) or its
- * missing scene, and an unchecked job's stamp once.
- */
+
 export default policy({
 	description:
 		'Inspects filed photos awaiting facts, reviews unchecked assignments, appends immutable suspicion evidence, and marks a completed review checked.',
@@ -45,10 +41,9 @@ export default policy({
 		photo_evidence: {
 			read: true,
 			update: {
-				// a photo awaiting inspection, or an inspected one (seeded, bank-loaded) still without a scene
 				where: {
 					or: [
-						{ inspection: { in: ['pending', 'claimed'] } },
+						{ inspection: { eq: 'pending' } },
 						{ inspection: { eq: 'inspected' }, scene_embedding: { is_null: true } }
 					]
 				},

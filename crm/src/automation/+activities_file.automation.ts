@@ -19,10 +19,14 @@ export default automation({
 		if (row >= 0) return yield* ctx.refuse('errors.file_captured_only', { row });
 		const read = yield* Effect.all(
 			{
-				contacts: ctx.query.contacts({
-					name: 'card',
-					where: { id: { in: input.contact == null ? [] : [input.contact] } }
-				}),
+				contacts:
+					input.contact == null
+						? Effect.succeed({ rows: [] })
+						: ctx.query.contacts({
+								name: 'card',
+								where: { id: { eq: input.contact } },
+								limit: 1
+							}),
 				projects: ctx.query.projects({
 					name: 'card',
 					where: { id: { eq: input.project } },

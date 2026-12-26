@@ -8,8 +8,8 @@ import {
 	type StartInput
 } from '@norbital-ai/fuselage';
 import { loadPool, targetOf } from './dispatch.js';
-import { formatInstant } from './format.js';
 import { BOOKING_AHEAD, normalizeSkill, occurrences, planBooking } from './matching.js';
+import { formatCustomerNotice } from './notices.js';
 
 /**
  * Plan every occurrence before committing the booking, preferred providers, appointments, and
@@ -97,11 +97,6 @@ export const bookService = Effect.fnUntraced(function* (
 	}));
 	const firstAppointment = appointments.at(0);
 	if (firstAppointment === undefined) return yield* ctx.refuse('errors.booking_not_created');
-	const repeats =
-		input.repeat === 'once'
-			? ''
-			: ` (${input.repeat}, ${appointments.length} appointments scheduled ahead)`;
-	const when = formatInstant(firstAppointment.slot.start, ctx.tz);
 	const firstRequest = also.request?.at(0);
 	const requestId =
 		firstRequest === undefined
@@ -109,9 +104,6 @@ export const bookService = Effect.fnUntraced(function* (
 			: typeof firstRequest.target === 'string'
 				? firstRequest.target
 				: firstRequest.target.id;
-	// The runtime replays a retry of the same invocation. A later desk booking after
-	// cancellation is a new intent, even for the same customer, service and time.
-	// A portal request carries its own durable identity across separate runs.
 	const options = requestId === undefined ? {} : { key: `book:request:${requestId}` };
 	const { records } = yield* ctx.transaction(
 		[
@@ -132,8 +124,17 @@ export const bookService = Effect.fnUntraced(function* (
 			ctx.create.customer_notices([
 				{
 					customer: customer.id,
-					subject: `Booking confirmed: ${service.name}, ${when}`,
-					body: `Your ${service.name} is booked for ${when}${repeats} at ${address}. We will notify you if anything changes.`
+					...formatCustomerNotice(
+						{
+							kind: 'booking_confirmed',
+							service: service.name,
+							start: firstAppointment.slot.start,
+							address,
+							repeat: input.repeat,
+							count: appointments.length
+						},
+						ctx.tz
+					)
 				}
 			]),
 			...(also.request === undefined ? [] : [ctx.update.booking_requests(also.request)])
@@ -144,8 +145,7 @@ export const bookService = Effect.fnUntraced(function* (
 	if (booking === undefined) return yield* ctx.refuse('errors.booking_not_created');
 	return {
 		booking: booking.id,
-		assigned: appointments.length,
-		unassigned: 0
+		assigned: appointments.length
 	};
 });
 

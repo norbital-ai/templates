@@ -1,8 +1,4 @@
 <script lang="ts">
-	/**
-	 * Starting a record from the documents it is read from: choose them, then Create, which opens it while they are
-	 * read. One without its documents yet is filled in by hand.
-	 */
 	import type { FileRef } from '@norbital-ai/fuselage';
 	import { file_ref, type PageContext } from '@norbital-ai/fuselage/page';
 	import {
@@ -33,13 +29,11 @@
 	}: {
 		ctx: PageContext;
 		of: 'purchase_order' | 'facility_form';
-		/** The file field its documents are stored in. */
 		field: 'po_document.file' | 'facility_attachment.file';
 		many: boolean;
 		hint: string;
 		values: { readonly [field: string]: Value };
 		sections: readonly RecordSection[];
-		/** Creates the record from its files, and hands what was made to `opened`. */
 		create(
 			act: ReturnType<typeof use_act>,
 			files: readonly FileRef[],
@@ -58,7 +52,7 @@
 	const DOCUMENT = {
 		kind: 'file',
 		accept: ['application/pdf', 'image/jpeg', 'image/png'],
-		max: '10MiB'
+		max: '5MiB'
 	} as const;
 	const DOCUMENTS = { ...DOCUMENT, many: true } as const;
 	const isFile = Schema.is(

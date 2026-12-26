@@ -140,369 +140,379 @@ so nobody types an internal ID; the account identity each feature is pinned to i
 {/snippet}
 
 <div class="@container" data-kingdee-settings>
-	<p class="truncate text-meta" role="status">
-		{#if connection === null}
-			{ctx.t('kingdee_settings.connect_first')}
-		{:else if kingdee !== undefined}
-			{ctx.t('kingdee_settings.opens', { name: kingdee.account.name })}
-		{:else if choices.error !== undefined}
-			{ctx.t('kingdee_settings.unread')}
-		{:else}
-			{ctx.t('kingdee_settings.reading')}
-		{/if}
-	</p>
-	{#if elsewhere}
-		<div
-			role="alert"
-			class="mt-2 flex flex-wrap items-center gap-3 rounded-md bg-tone-warning-bg px-3 py-2 text-sm text-tone-warning-text"
-		>
-			<span class="min-w-0 flex-1">{ctx.t('kingdee_settings.elsewhere')}</span>
-			<Button type="button" variant="outline" {disabled} onclick={pinAll}>
-				{ctx.t('kingdee_settings.use_this')}
-			</Button>
-		</div>
-	{/if}
-
-	<Stack gap="lg" class="mt-3">
-		<section>
-			<h4 class="text-overline">{ctx.t('kingdee_settings.incoming')}</h4>
-			<div class="divide-y divide-border/60">
-				{#each READS as field (field)}
-					{#snippet reads()}
-						<Combobox
-							searchable={false}
-							options={onOff}
-							value={text(field) === '' ? 'off' : 'on'}
-							disabled={disabled || account === null}
-							aria-label={ctx.t(`kingdee_settings.${field}`)}
-							on_change={(next) => pin(field, next === 'on')}
-						/>
-					{/snippet}
-					{@render row(
-						ctx.t(`kingdee_settings.${field}`),
-						ctx.t(`kingdee_settings.${field}.hint`),
-						reads
-					)}
-				{/each}
-				{#each BALANCES as { field, left } (field)}
-					{#snippet balances()}
-						<Combobox
-							searchable={false}
-							options={onOff}
-							value={text(field) === '' ? 'off' : 'on'}
-							disabled={disabled || account === null}
-							aria-label={ctx.t(`kingdee_settings.${field}`)}
-							on_change={(next) => pin(field, next === 'on')}
-						/>
-						{#if text(field) !== ''}{@render excluded(left)}{/if}
-					{/snippet}
-					{@render row(
-						ctx.t(`kingdee_settings.${field}`),
-						ctx.t(`kingdee_settings.${field}.hint`),
-						balances
-					)}
-				{/each}
-				{#snippet credit()}
-					<Combobox
-						searchable={false}
-						options={[
-							...kingdeeCreditPolicies.map((policy) => ({
-								value: policy,
-								label: ctx.t(`kingdee_settings.credit.${policy}`)
-							})),
-							{ value: 'off', label: ctx.t('kingdee_settings.off') }
-						]}
-						value={text('creditAccount') === '' ? 'off' : text('creditPolicy') || 'off'}
-						disabled={disabled || account === null}
-						aria-label={ctx.t('kingdee_settings.credit')}
-						on_change={(next) =>
-							set(
-								next === null || next === 'off'
-									? { creditAccount: null, creditPolicy: null }
-									: { creditAccount: account, creditPolicy: next }
-							)}
-					/>
-					{#if text('creditAccount') !== '' && enforced}
-						<p class="text-meta">
-							<Badge
-								inline
-								variant={(enforced.enforcement === 'block' ||
-									enforced.enforcement === 'password') &&
-								enforced.control_scope !== 'none'
-									? 'success'
-									: 'warning'}
-							>
-								{ctx.t(`models.credit_controls.fields.enforcement.${enforced.enforcement}`)}
-							</Badge>
-							{ctx.t(`models.credit_controls.fields.control_scope.${enforced.control_scope}`)}
-							· {ctx.t('kingdee_settings.credit_checked', { when: when(enforced.observed_at) })}
-							{#if !enforced.customer_targeted && enforced.enforcement !== 'disabled'}
-								· {ctx.t('component.credit_control_customer_unchecked')}
-							{/if}
-						</p>
-					{/if}
-				{/snippet}
-				{@render row(
-					ctx.t('kingdee_settings.credit'),
-					ctx.t('kingdee_settings.credit.hint'),
-					credit
-				)}
+	<Stack gap="sm">
+		<p class="truncate text-meta" role="status">
+			{#if connection === null}
+				{ctx.t('kingdee_settings.connect_first')}
+			{:else if kingdee !== undefined}
+				{ctx.t('kingdee_settings.opens', { name: kingdee.account.name })}
+			{:else if choices.error !== undefined}
+				{ctx.t('kingdee_settings.unread')}
+			{:else}
+				{ctx.t('kingdee_settings.reading')}
+			{/if}
+		</p>
+		{#if elsewhere}
+			<div
+				role="alert"
+				class="flex flex-wrap items-center gap-3 rounded-md bg-tone-warning-bg px-3 py-2 text-sm text-tone-warning-text"
+			>
+				<span class="min-w-0 flex-1">{ctx.t('kingdee_settings.elsewhere')}</span>
+				<Button type="button" variant="outline" {disabled} onclick={pinAll}>
+					{ctx.t('kingdee_settings.use_this')}
+				</Button>
 			</div>
-		</section>
+		{/if}
 
-		<section>
-			<h4 class="text-overline">{ctx.t('kingdee_settings.outgoing')}</h4>
-			<div class="divide-y divide-border/60">
-				{#snippet orders()}
-					<Combobox
-						searchable={false}
-						options={[
-							{ value: 'on', label: ctx.t('kingdee_settings.orders.create') },
-							{ value: 'off', label: ctx.t('kingdee_settings.orders.read') }
-						]}
-						value={text('writeAccount') === '' ? 'off' : 'on'}
-						disabled={disabled || account === null}
-						aria-label={ctx.t('kingdee_settings.orders')}
-						on_change={(next) =>
-							set(
-								next === 'on'
-									? { writeAccount: account, ...bind(Object.keys(currencies)) }
-									: { writeAccount: null, directWriteCreditLimit: false }
-							)}
-					/>
-				{/snippet}
-				{@render row(
-					ctx.t('kingdee_settings.orders'),
-					ctx.t('kingdee_settings.orders.hint'),
-					orders
-				)}
-				{#if text('writeAccount') !== ''}
-					{#snippet biller()}
-						<Combobox
-							options={named(kingdee?.users, text('billerId'))}
-							value={text('billerId') || null}
-							placeholder={ctx.t('kingdee_settings.choose_person')}
-							{disabled}
-							aria-label={ctx.t('kingdee_settings.biller')}
-							on_change={(next) => set({ billerId: next })}
-						/>
-					{/snippet}
-					{@render row(
-						ctx.t('kingdee_settings.biller'),
-						ctx.t('kingdee_settings.biller.hint'),
-						biller
-					)}
-					{#snippet approver()}
-						<Combobox
-							clearable
-							options={named(kingdee?.users, text('approverId'))}
-							value={text('approverId') || null}
-							placeholder={ctx.t('kingdee_settings.same_person')}
-							{disabled}
-							aria-label={ctx.t('kingdee_settings.approver')}
-							on_change={(next) => set({ approverId: next })}
-						/>
-					{/snippet}
-					{@render row(
-						ctx.t('kingdee_settings.approver'),
-						ctx.t('kingdee_settings.approver.hint'),
-						approver
-					)}
-					{#snippet money()}
-						<Combobox
-							multiple
-							options={[...currencyOptions].map(([code, { name }]) => ({
-								value: code,
-								label: code,
-								description: name
-							}))}
-							value={Object.keys(currencies)}
-							{disabled}
-							aria-label={ctx.t('kingdee_settings.currencies')}
-							on_change={(next) => set(bind(next))}
-						/>
-					{/snippet}
-					{@render row(
-						ctx.t('kingdee_settings.currencies'),
-						ctx.t('kingdee_settings.currencies.hint', { base }),
-						money
-					)}
-					<details class="group/terms py-2.5">
-						<summary
-							class="flex cursor-pointer list-none items-center gap-3 rounded-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
-						>
-							<span class="min-w-0 flex-1">
-								<span class="block text-sm">
-									{ctx.t('kingdee_settings.terms', { count: Object.keys(rules).length })}
-								</span>
-								<span class="block text-meta">{ctx.t('kingdee_settings.terms.hint')}</span>
-							</span>
-							<Icon
-								name="lucide:chevron-down"
-								class="size-4 shrink-0 text-muted-foreground transition-transform group-open/terms:rotate-180"
+		<Stack gap="lg">
+			<section>
+				<h4 class="text-overline">{ctx.t('kingdee_settings.incoming')}</h4>
+				<div class="divide-y divide-border/60">
+					{#each READS as field (field)}
+						{#snippet reads()}
+							<Combobox
+								searchable={false}
+								options={onOff}
+								value={text(field) === '' ? 'off' : 'on'}
+								disabled={disabled || account === null}
+								aria-label={ctx.t(`kingdee_settings.${field}`)}
+								on_change={(next) => pin(field, next === 'on')}
 							/>
-						</summary>
-						<ul class="mt-2 flex flex-col gap-2">
-							{#each Object.entries(rules) as [id, rule] (id)}
-								<li
-									class="group grid items-center gap-2 @xl:grid-cols-[minmax(0,1fr)_7rem_14rem_2rem]"
-								>
-									<span class="truncate text-sm">{termName(id)}</span>
-									<Input
-										type="number"
-										min="0"
-										max="3660"
-										value={String(rule.creditDays)}
-										{disabled}
-										aria-label={ctx.t('kingdee_settings.terms.days')}
-										onchange={(event) => {
-											const creditDays = Math.min(
-												3660,
-												Math.max(0, Math.trunc(Number(event.currentTarget.value) || 0))
-											);
-											setRules({ ...rules, [id]: { ...rule, creditDays } });
-										}}
-									/>
-									<Combobox
-										searchable={false}
-										options={[
-											{ value: 'day', label: ctx.t('kingdee_settings.terms.from_day') },
-											{ value: 'month', label: ctx.t('kingdee_settings.terms.from_month') }
-										]}
-										value={rule.fromMonthEnd ? 'month' : 'day'}
-										{disabled}
-										aria-label={ctx.t('kingdee_settings.terms.from')}
-										on_change={(next) =>
-											setRules({ ...rules, [id]: { ...rule, fromMonthEnd: next === 'month' } })}
-									/>
-									<Button
-										type="button"
-										variant="ghost"
-										size="icon"
-										{disabled}
-										class="pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100"
-										aria-label={ctx.t('kingdee_settings.terms.remove')}
-										onclick={() =>
-											setRules(
-												Object.fromEntries(Object.entries(rules).filter(([key]) => key !== id))
-											)}
-									>
-										<Icon name="lucide:x" class="size-4" />
-									</Button>
-								</li>
-							{/each}
-							<li class="@xl:w-72">
-								<Combobox
-									options={(kingdee?.terms ?? [])
-										.filter(({ id }) => !Object.hasOwn(rules, id))
-										.map(({ id, name }) => ({ value: id, label: name }))}
-									value={null}
-									placeholder={ctx.t('kingdee_settings.terms.add')}
-									disabled={disabled || kingdee === undefined}
-									aria-label={ctx.t('kingdee_settings.terms.add')}
-									on_change={(next) => {
-										if (next !== null)
-											setRules({ ...rules, [next]: { creditDays: 0, fromMonthEnd: false } });
-									}}
-								/>
-							</li>
-						</ul>
-					</details>
-					{#snippet limits()}
+						{/snippet}
+						{@render row(
+							ctx.t(`kingdee_settings.${field}`),
+							ctx.t(`kingdee_settings.${field}.hint`),
+							reads
+						)}
+					{/each}
+					{#each BALANCES as { field, left } (field)}
+						{#snippet balances()}
+							<Combobox
+								searchable={false}
+								options={onOff}
+								value={text(field) === '' ? 'off' : 'on'}
+								disabled={disabled || account === null}
+								aria-label={ctx.t(`kingdee_settings.${field}`)}
+								on_change={(next) => pin(field, next === 'on')}
+							/>
+							{#if text(field) !== ''}{@render excluded(left)}{/if}
+						{/snippet}
+						{@render row(
+							ctx.t(`kingdee_settings.${field}`),
+							ctx.t(`kingdee_settings.${field}.hint`),
+							balances
+						)}
+					{/each}
+					{#snippet credit()}
 						<Combobox
 							searchable={false}
 							options={[
-								{ value: 'on', label: ctx.t('kingdee_settings.limits.on') },
-								{ value: 'off', label: ctx.t('kingdee_settings.limits.off') }
+								...kingdeeCreditPolicies.map((policy) => ({
+									value: policy,
+									label: ctx.t(`kingdee_settings.credit.${policy}`)
+								})),
+								{ value: 'off', label: ctx.t('kingdee_settings.off') }
 							]}
-							value={value['directWriteCreditLimit'] === true ? 'on' : 'off'}
-							{disabled}
-							aria-label={ctx.t('kingdee_settings.limits')}
-							on_change={(next) => set({ directWriteCreditLimit: next === 'on' })}
+							value={text('creditAccount') === '' ? 'off' : text('creditPolicy') || 'off'}
+							disabled={disabled || account === null}
+							aria-label={ctx.t('kingdee_settings.credit')}
+							on_change={(next) =>
+								set(
+									next === null || next === 'off'
+										? { creditAccount: null, creditPolicy: null }
+										: { creditAccount: account, creditPolicy: next }
+								)}
+						/>
+						{#if text('creditAccount') !== '' && enforced}
+							<p class="text-meta">
+								<Badge
+									inline
+									variant={(enforced.enforcement === 'block' ||
+										enforced.enforcement === 'password') &&
+									enforced.control_scope !== 'none'
+										? 'success'
+										: 'warning'}
+								>
+									{ctx.t(`models.credit_controls.fields.enforcement.${enforced.enforcement}`)}
+								</Badge>
+								{ctx.t(`models.credit_controls.fields.control_scope.${enforced.control_scope}`)}
+								· {ctx.t('kingdee_settings.credit_checked', { when: when(enforced.observed_at) })}
+								{#if !enforced.customer_targeted && enforced.enforcement !== 'disabled'}
+									· {ctx.t('component.credit_control_customer_unchecked')}
+								{/if}
+							</p>
+						{/if}
+					{/snippet}
+					{@render row(
+						ctx.t('kingdee_settings.credit'),
+						ctx.t('kingdee_settings.credit.hint'),
+						credit
+					)}
+				</div>
+			</section>
+
+			<section>
+				<h4 class="text-overline">{ctx.t('kingdee_settings.outgoing')}</h4>
+				<div class="divide-y divide-border/60">
+					{#snippet orders()}
+						<Combobox
+							searchable={false}
+							options={[
+								{ value: 'on', label: ctx.t('kingdee_settings.orders.create') },
+								{ value: 'off', label: ctx.t('kingdee_settings.orders.read') }
+							]}
+							value={text('writeAccount') === '' ? 'off' : 'on'}
+							disabled={disabled || account === null}
+							aria-label={ctx.t('kingdee_settings.orders')}
+							on_change={(next) =>
+								set(
+									next === 'on'
+										? { writeAccount: account, ...bind(Object.keys(currencies)) }
+										: { writeAccount: null, directWriteCreditLimit: false }
+								)}
 						/>
 					{/snippet}
 					{@render row(
-						ctx.t('kingdee_settings.limits'),
-						ctx.t('kingdee_settings.limits.hint'),
-						limits
+						ctx.t('kingdee_settings.orders'),
+						ctx.t('kingdee_settings.orders.hint'),
+						orders
 					)}
-				{/if}
-			</div>
-		</section>
+					{#if text('writeAccount') !== ''}
+						{#snippet biller()}
+							<Combobox
+								options={named(kingdee?.users, text('billerId'))}
+								value={text('billerId') || null}
+								placeholder={ctx.t('kingdee_settings.choose_person')}
+								{disabled}
+								aria-label={ctx.t('kingdee_settings.biller')}
+								on_change={(next) => set({ billerId: next })}
+							/>
+						{/snippet}
+						{@render row(
+							ctx.t('kingdee_settings.biller'),
+							ctx.t('kingdee_settings.biller.hint'),
+							biller
+						)}
+						{#snippet approver()}
+							<Combobox
+								clearable
+								options={named(kingdee?.users, text('approverId'))}
+								value={text('approverId') || null}
+								placeholder={ctx.t('kingdee_settings.same_person')}
+								{disabled}
+								aria-label={ctx.t('kingdee_settings.approver')}
+								on_change={(next) => set({ approverId: next })}
+							/>
+						{/snippet}
+						{@render row(
+							ctx.t('kingdee_settings.approver'),
+							ctx.t('kingdee_settings.approver.hint'),
+							approver
+						)}
+						{#snippet money()}
+							<Combobox
+								multiple
+								options={[...currencyOptions].map(([code, { name }]) => ({
+									value: code,
+									label: code,
+									description: name
+								}))}
+								value={Object.keys(currencies)}
+								{disabled}
+								aria-label={ctx.t('kingdee_settings.currencies')}
+								on_change={(next) => set(bind(next))}
+							/>
+						{/snippet}
+						{@render row(
+							ctx.t('kingdee_settings.currencies'),
+							ctx.t('kingdee_settings.currencies.hint', { base }),
+							money
+						)}
+						<details class="group/terms py-2.5">
+							<summary
+								class="flex cursor-pointer list-none items-center gap-3 rounded-sm outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+							>
+								<span class="min-w-0 flex-1">
+									<span class="block text-sm">
+										{ctx.t('kingdee_settings.terms', { count: Object.keys(rules).length })}
+									</span>
+									<span class="block text-meta">{ctx.t('kingdee_settings.terms.hint')}</span>
+								</span>
+								<Icon
+									name="lucide:chevron-down"
+									class="size-4 shrink-0 text-muted-foreground transition-transform group-open/terms:rotate-180"
+								/>
+							</summary>
+							<ul class="flex flex-col gap-2 pt-2">
+								{#each Object.entries(rules) as [id, rule] (id)}
+									<li
+										class="group grid items-center gap-2 @xl:grid-cols-[minmax(0,1fr)_7rem_14rem_2rem]"
+									>
+										<span class="truncate text-sm">{termName(id)}</span>
+										<Input
+											type="number"
+											min="0"
+											max="3660"
+											value={String(rule.creditDays)}
+											{disabled}
+											aria-label={ctx.t('kingdee_settings.terms.days')}
+											onchange={(event) => {
+												const creditDays = Math.min(
+													3660,
+													Math.max(0, Math.trunc(Number(event.currentTarget.value) || 0))
+												);
+												setRules({ ...rules, [id]: { ...rule, creditDays } });
+											}}
+										/>
+										<Combobox
+											searchable={false}
+											options={[
+												{ value: 'day', label: ctx.t('kingdee_settings.terms.from_day') },
+												{ value: 'month', label: ctx.t('kingdee_settings.terms.from_month') }
+											]}
+											value={rule.fromMonthEnd ? 'month' : 'day'}
+											{disabled}
+											aria-label={ctx.t('kingdee_settings.terms.from')}
+											on_change={(next) =>
+												setRules({ ...rules, [id]: { ...rule, fromMonthEnd: next === 'month' } })}
+										/>
+										<Button
+											type="button"
+											variant="ghost"
+											size="icon"
+											{disabled}
+											class="pointer-fine:opacity-0 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:opacity-100"
+											aria-label={ctx.t('kingdee_settings.terms.remove')}
+											onclick={() =>
+												setRules(
+													Object.fromEntries(Object.entries(rules).filter(([key]) => key !== id))
+												)}
+										>
+											<Icon name="lucide:x" class="size-4" />
+										</Button>
+									</li>
+								{/each}
+								<li class="@xl:w-72">
+									<Combobox
+										options={(kingdee?.terms ?? [])
+											.filter(({ id }) => !Object.hasOwn(rules, id))
+											.map(({ id, name }) => ({ value: id, label: name }))}
+										value={null}
+										placeholder={ctx.t('kingdee_settings.terms.add')}
+										disabled={disabled || kingdee === undefined}
+										aria-label={ctx.t('kingdee_settings.terms.add')}
+										on_change={(next) => {
+											if (next !== null)
+												setRules({ ...rules, [next]: { creditDays: 0, fromMonthEnd: false } });
+										}}
+									/>
+								</li>
+							</ul>
+						</details>
+						{#snippet limits()}
+							<Combobox
+								searchable={false}
+								options={[
+									{ value: 'on', label: ctx.t('kingdee_settings.limits.on') },
+									{ value: 'off', label: ctx.t('kingdee_settings.limits.off') }
+								]}
+								value={value['directWriteCreditLimit'] === true ? 'on' : 'off'}
+								{disabled}
+								aria-label={ctx.t('kingdee_settings.limits')}
+								on_change={(next) => set({ directWriteCreditLimit: next === 'on' })}
+							/>
+						{/snippet}
+						{@render row(
+							ctx.t('kingdee_settings.limits'),
+							ctx.t('kingdee_settings.limits.hint'),
+							limits
+						)}
+					{/if}
+				</div>
+			</section>
 
-		<section>
-			<h4 class="text-overline">{ctx.t('kingdee_settings.rest')}</h4>
-			<div class="divide-y divide-border/60">
-				{#snippet owner()}
-					<Combobox
-						clearable
-						options={named(kingdee?.employees, text('defaultEmployeeId'))}
-						value={text('defaultEmployeeId') || null}
-						placeholder={ctx.t('kingdee_settings.owner.nobody')}
-						{disabled}
-						aria-label={ctx.t('kingdee_settings.owner')}
-						on_change={(next) => set({ defaultEmployeeId: next })}
-					/>
-				{/snippet}
-				{@render row(ctx.t('kingdee_settings.owner'), ctx.t('kingdee_settings.owner.hint'), owner)}
-				{#snippet currency()}
-					<Combobox
-						options={[...new Set([base, ...currencyOptions.keys()])].map((code) => ({
-							value: code,
-							label: code,
-							...(currencyOptions.has(code)
-								? { description: currencyOptions.get(code)?.name ?? code }
-								: {})
-						}))}
-						value={base}
-						{disabled}
-						aria-label={ctx.t('kingdee_settings.base')}
-						on_change={(next) => {
-							if (next !== null)
-								set({ baseCurrency: next, ...bind(Object.keys(currencies), next) });
-						}}
-					/>
-				{/snippet}
-				{@render row(ctx.t('kingdee_settings.base'), ctx.t('kingdee_settings.base.hint'), currency)}
-				{#snippet branch()}
-					<Input
-						value={text('branchNo')}
-						maxlength={20}
-						{disabled}
-						aria-label={ctx.t('kingdee_settings.branch')}
-						oninput={(event) => set({ branchNo: event.currentTarget.value })}
-					/>
-				{/snippet}
-				{@render row(
-					ctx.t('kingdee_settings.branch'),
-					ctx.t('kingdee_settings.branch.hint'),
-					branch
-				)}
-				{#snippet behind()}
-					{@const minutes =
-						typeof value['maxWindowMinutes'] === 'number' ? value['maxWindowMinutes'] : 15}
-					<Combobox
-						searchable={false}
-						options={[...new Set([5, 15, 30, 60, 120, minutes])]
-							.toSorted((a, b) => a - b)
-							.map((count) => ({
-								value: String(count),
-								label: ctx.t('kingdee_settings.behind.minutes', { count })
+			<section>
+				<h4 class="text-overline">{ctx.t('kingdee_settings.rest')}</h4>
+				<div class="divide-y divide-border/60">
+					{#snippet owner()}
+						<Combobox
+							clearable
+							options={named(kingdee?.employees, text('defaultEmployeeId'))}
+							value={text('defaultEmployeeId') || null}
+							placeholder={ctx.t('kingdee_settings.owner.nobody')}
+							{disabled}
+							aria-label={ctx.t('kingdee_settings.owner')}
+							on_change={(next) => set({ defaultEmployeeId: next })}
+						/>
+					{/snippet}
+					{@render row(
+						ctx.t('kingdee_settings.owner'),
+						ctx.t('kingdee_settings.owner.hint'),
+						owner
+					)}
+					{#snippet currency()}
+						<Combobox
+							options={[...new Set([base, ...currencyOptions.keys()])].map((code) => ({
+								value: code,
+								label: code,
+								...(currencyOptions.has(code)
+									? { description: currencyOptions.get(code)?.name ?? code }
+									: {})
 							}))}
-						value={String(minutes)}
-						{disabled}
-						aria-label={ctx.t('kingdee_settings.behind')}
-						on_change={(next) => {
-							if (next !== null) set({ maxWindowMinutes: Number(next) });
-						}}
-					/>
-				{/snippet}
-				{@render row(
-					ctx.t('kingdee_settings.behind'),
-					ctx.t('kingdee_settings.behind.hint'),
-					behind
-				)}
-			</div>
-		</section>
+							value={base}
+							{disabled}
+							aria-label={ctx.t('kingdee_settings.base')}
+							on_change={(next) => {
+								if (next !== null)
+									set({ baseCurrency: next, ...bind(Object.keys(currencies), next) });
+							}}
+						/>
+					{/snippet}
+					{@render row(
+						ctx.t('kingdee_settings.base'),
+						ctx.t('kingdee_settings.base.hint'),
+						currency
+					)}
+					{#snippet branch()}
+						<Input
+							value={text('branchNo')}
+							maxlength={20}
+							{disabled}
+							aria-label={ctx.t('kingdee_settings.branch')}
+							oninput={(event) => set({ branchNo: event.currentTarget.value })}
+						/>
+					{/snippet}
+					{@render row(
+						ctx.t('kingdee_settings.branch'),
+						ctx.t('kingdee_settings.branch.hint'),
+						branch
+					)}
+					{#snippet behind()}
+						{@const minutes =
+							typeof value['maxWindowMinutes'] === 'number' ? value['maxWindowMinutes'] : 15}
+						<Combobox
+							searchable={false}
+							options={[...new Set([5, 15, 30, 60, 120, minutes])]
+								.toSorted((a, b) => a - b)
+								.map((count) => ({
+									value: String(count),
+									label: ctx.t('kingdee_settings.behind.minutes', { count })
+								}))}
+							value={String(minutes)}
+							{disabled}
+							aria-label={ctx.t('kingdee_settings.behind')}
+							on_change={(next) => {
+								if (next !== null) set({ maxWindowMinutes: Number(next) });
+							}}
+						/>
+					{/snippet}
+					{@render row(
+						ctx.t('kingdee_settings.behind'),
+						ctx.t('kingdee_settings.behind.hint'),
+						behind
+					)}
+				</div>
+			</section>
+		</Stack>
 	</Stack>
 </div>

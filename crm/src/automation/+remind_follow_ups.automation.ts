@@ -1,4 +1,4 @@
-import { automation, PlainDate, type Id } from '@norbital-ai/fuselage';
+import { automation, PlainDate, type Id, type Instant } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
 import { workspaceChannels } from '../lib/conversations.js';
 import {
@@ -9,11 +9,14 @@ import {
 	type Step
 } from '../lib/follow-ups.js';
 
+const laterInstant = (a: Instant | null, b: Instant | null): Instant | null =>
+	a === null ? b : b === null || a >= b ? a : b;
+
 /**
  * Reminds follow-up owners at 09:00 in their own time zone (workspace zone when unset) the day before, on the due day
  * and when overdue, escalating to whoever raised it after three days — in the inbox and by direct message through the
- * workspace's channels. Also plans a qualified lead's next follow-up on its cadence when it qualifies or an activity is
- * logged against it. Closing a follow-up disarms its remaining timers inside the write.
+ * workspace's channels. Also plans a qualified lead's next follow-up on its cadence when it qualifies, an activity is
+ * logged against it or its follow-up closes. Closing a follow-up disarms its remaining timers inside the write.
  */
 export default automation({
 	description: 'automations.remind_follow_ups.description',
@@ -37,6 +40,16 @@ export default automation({
 			verbs: ['create', 'update'],
 			where: { stage: { eq: 'qualified' } },
 			enters: true
+		},
+		{
+			model: 'tasks',
+			verbs: ['update'],
+			changed: ['status'],
+			where: {
+				kind: { eq: 'follow_up' },
+				status: { in: ['done', 'cancelled'] },
+				company: { is_null: false }
+			}
 		}
 	],
 	policies: ['hq_automation'],
@@ -45,7 +58,7 @@ export default automation({
 		/** Plans the next follow-up of each qualified lead in a page that has none open. */
 		const planBatch = Effect.fnUntraced(function* (leads: Parameters<typeof leadFollowUps>[0]) {
 			const ids = leads.map((lead) => lead.id);
-			const [touched, open] = yield* Effect.all(
+			const [touched, open, closed] = yield* Effect.all(
 				[
 					ctx.query.activities({
 						name: 'timeline',
@@ -56,13 +69,30 @@ export default automation({
 						name: 'due',
 						where: { company: { in: ids }, kind: { eq: 'follow_up' }, status: { eq: 'open' } },
 						aggregate: { by: 'company' }
+					}),
+					ctx.query.tasks({
+						name: 'due',
+						where: {
+							company: { in: ids },
+							kind: { eq: 'follow_up' },
+							status: { in: ['done', 'cancelled'] }
+						},
+						aggregate: { by: 'company', max: ['updated_at'] }
 					})
 				],
 				{ concurrency: 'unbounded' }
 			);
+			const lastTouched = new Map<Id<'companies'> | null, Instant | null>();
+			for (const row of touched.rows)
+				lastTouched.set(row.key.company, row.max?.occurred_at ?? null);
+			for (const row of closed.rows)
+				lastTouched.set(
+					row.key.company,
+					laterInstant(lastTouched.get(row.key.company) ?? null, row.max?.updated_at ?? null)
+				);
 			const planned = leadFollowUps(
 				leads,
-				new Map(touched.rows.map((row) => [row.key.company, row.max?.occurred_at ?? null])),
+				lastTouched,
 				new Set(open.rows.map((row) => row.key.company)),
 				ctx.today,
 				ctx.tz
@@ -177,18 +207,34 @@ export default automation({
 				const touched = changes.flatMap((change) =>
 					change.model === 'activities' ? [change.id] : []
 				);
-				const activities =
-					touched.length === 0
-						? []
-						: (yield* ctx.query.activities({
-								name: 'timeline',
-								where: { id: { in: touched } },
-								limit: touched.length
-							})).rows;
+				const closed = changes.flatMap((change) => (change.model === 'tasks' ? [change.id] : []));
+				const { activities, tasks } = yield* Effect.all(
+					{
+						activities:
+							touched.length === 0
+								? Effect.succeed({ rows: [] })
+								: ctx.query.activities({
+										name: 'timeline',
+										where: { id: { in: touched } },
+										limit: touched.length
+									}),
+						tasks:
+							closed.length === 0
+								? Effect.succeed({ rows: [] })
+								: ctx.query.tasks({
+										name: 'due',
+										where: { id: { in: closed } },
+										limit: closed.length
+									})
+					},
+					{ concurrency: 'unbounded' }
+				);
 				planned = yield* planLeads([
 					...new Set([
 						...changes.flatMap((change) => (change.model === 'companies' ? [change.id] : [])),
-						...activities.flatMap((row) => (row.company == null ? [] : [row.company.id]))
+						...[...activities.rows, ...tasks.rows].flatMap((row) =>
+							row.company == null ? [] : [row.company.id]
+						)
 					])
 				]);
 			}

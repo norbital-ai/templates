@@ -24,7 +24,6 @@
 		record !== null || (view.mode === 'create' && view.values.project_id != null)
 	);
 
-	/** Fills the cost from the one picked catalogue item, read as it is picked (the picker searches the catalogue). */
 	function handleCatalogPick(
 		nextId: Id<'item_matrix'> | null,
 		onFieldChange: (v: string | null) => void
@@ -42,8 +41,6 @@
 				})).rows[0];
 				if (!cat) return;
 				if (!form.get('title')) form.set('title', cat.name);
-				form.set('unit', cat.unit);
-				form.set('currency', cat.currency);
 				const currentRate = form.get('unit_rate');
 				if (
 					currentRate == null ||
@@ -86,8 +83,10 @@
 			{/if}
 			<Field {ctx} name="contact_id" />
 			<Field {ctx} name="incurred_date" />
-			<Field {ctx} name="currency" readonly />
-			<Field {ctx} name="unit" readonly />
+			{#if record !== null}
+				<Field {ctx} name="currency" readonly />
+				<Field {ctx} name="unit" readonly />
+			{/if}
 			<Field {ctx} name="qty" />
 			<Field {ctx} name="unit_rate" />
 			{#if record !== null}

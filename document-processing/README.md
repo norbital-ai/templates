@@ -2,57 +2,57 @@
 
 ![A document's pages beside the values read from it and the checks made on them](docs/screenshots/application.webp)
 
-Document Processing turns files into data you can trust. Say once what a kind of document holds and what should be true of it; after that, people add the files and review the result, with every value shown on the page it came from.
+Document Processing turns files into checked data. Define once what each kind of document holds and what must be true of it. After that, people upload files and review results beside the pages they came from.
 
-It works for any kind of document: invoices matched to their orders and deliveries, test reports, certificates, forms, statements. Two examples are set up to start from, a three-way match and a soil investigation report.
+It fits any structured or semi-structured document, including invoices matched to orders and deliveries, test reports, certificates, forms and statements. Two examples come seeded: a three-way match and a soil investigation report.
 
 ## What it does
 
 ### Reads files into values
 
-Add a PDF, a photo, a scan, or a Word, Excel or text file. The workspace reads the values you asked for, finds where each one stands on the page, and names the document after them. Several files can be one document, or one document each.
+Add a PDF, photo, scan, Word file, spreadsheet, CSV or text file. The workspace extracts the configured fields, links each value to its page and names the document from chosen fields. Multiple files can form one document or one document each.
 
 ### Checks them
 
-- **Rules** are formulas: the invoice is within the purchase order.
-- **Lookups** compare a value with a list you keep: the supplier is approved, the price is within the price list.
-- **Questions** are for the things only reading can tell: is the delivery signed for? AI answers, and quotes what shows it.
+- **Rules** evaluate CEL formulas over extracted values, such as `invoice.total <= order.total`.
+- **Lookups** compare values against maintained tables, such as approved suppliers or price limits. Editing a lookup table automatically rechecks open documents in review.
+- **Questions** ask the reader for judgement calls (such as whether a delivery is signed) and accept "yes" only when grounded on a valid readable page.
 
-Rules and lookups are calculated, so the same values always get the same answer. A value that is missing is a failed check, never a guess. A page that cannot be made out gets a warning of its own, and is never counted as proof of a “yes”.
+Rules and lookups are deterministic, so identical values always give the same result. Missing values fail instead of being guessed, and unreadable pages raise warnings and cannot ground a "yes".
 
 ### Shows its evidence
 
-The pages sit beside the values. Choose a value to see its box on the page; choose a box to see its value. Something wrong? Correct it, and the checks follow at once. Not found? Drag a box to mark it. Reading the document again keeps what people did.
+Source pages sit beside checks and values. Selecting a value focuses its box on the page, and selecting a box focuses its value. Reviewers can correct scalar values, add missing table lines, remove extra lines, or drag a box to mark a value on the page. Re-reading preserves person edits and marks.
 
 ### Ends in a decision
 
-A reviewer approves or rejects. Approving over a failed check takes a note that says why. Approved documents are locked, and everything that happened to one is in its history.
+Reviewers approve or reject. Approving over a failed check requires a review note, and approval always rechecks live lookup tables. Both approved and rejected documents stay locked until reopened, with full revision history.
 
 ### Exports
 
-Values go out as Excel or CSV, one row each with the file and page it came from. A document prints as a PDF or Word report.
+Values export as Excel or CSV with one row per value, file and page. Individual documents preview and export as English or Chinese PDF and Word reports.
 
 ## The apps
 
-| App               | What it is for                                                                                                  |
-| ----------------- | --------------------------------------------------------------------------------------------------------------- |
-| **Documents**     | The documents to review, those not read yet, and those decided. Add, check, correct, approve and export.        |
-| **Configuration** | **Document types**: what to read and what to check, in versions. **Lookup tables**: the lists to check against. |
+| App               | What it is for                                                                                                    |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------- |
+| **Documents**     | Documents **To review**, **In progress**, **Approved** and **Rejected**. Add, review, correct, decide and export. |
+| **Configuration** | **Document types** (versioned extraction and check rules) and **Lookup tables** (reference lists and figures).    |
 
 ## Who can do what
 
-- **Document processing** adds documents, corrects values and exports.
-- **Document reviewers** do that too, and approve, reject or reopen.
-- **Document configuration** sets up document types and lookup tables.
+- **Document processing** adds documents and files, corrects values, marks places and exports.
+- **Document reviewers** do the same and approve, reject or reopen documents.
+- **Document configuration** manages document types and lookup tables.
 
 ## Good to know
 
-- A file that is locked, damaged or unreadable does not disappear: the document waits under **Not read** with the reason, and whoever added it is told.
-- A published document type never changes, so a document is always judged by the version it was read with. Make a new version instead.
-- Reading PDF, Word and Excel files needs a host with a document converter, as Norbital has.
-- An envoy with the **intake** policy takes files by WhatsApp or email and adds them as documents.
+- Unreadable, locked or oversized files keep the document under **In progress** with status **Not read** and notify the uploader.
+- Published document types never change, so existing documents keep the version they were read with. Use **New version** to iterate.
+- Reading PDF, Word and Excel files uses the host document converter.
+- An envoy holding the **intake** policy accepts files over WhatsApp or email and files them as documents.
 
 ## Read more
 
 - [Technical documentation](docs/README.md): install, check, test and build.
-- [How it works](docs/architecture.md): the records, how a document is read and checked, and who may do what.
+- [How it works](docs/architecture.md): models, invariants, reading flow and access control.

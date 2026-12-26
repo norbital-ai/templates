@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Icon, Popover, Badge, type BadgeVariant } from '@norbital-ai/ui';
+	import { Stack } from '@norbital-ai/ui/layout';
 	import {
 		kingdeeIntegrationRead,
 		workspaceKingdeeSummary,
@@ -83,9 +84,11 @@
 			<Popover.Trigger class="flex w-full items-center justify-end" aria-label={label}>
 				{@render badge()}
 			</Popover.Trigger>
-			<Popover.Content align="end" max_width={384} class="space-y-2 text-sm wrap-anywhere">
-				{#if detail && !query?.error}<p>{detail}</p>{/if}
-				{#if snapshot}<p>{ctx.t('component.kingdee_snapshot')}</p>{/if}
+			<Popover.Content align="end" max_width={384} class="text-sm wrap-anywhere">
+				<Stack gap="sm">
+					{#if detail && !query?.error}<p>{detail}</p>{/if}
+					{#if snapshot}<p>{ctx.t('component.kingdee_snapshot')}</p>{/if}
+				</Stack>
 			</Popover.Content>
 		</Popover.Root>
 	{:else if label}

@@ -1,14 +1,4 @@
 <script lang="ts">
-	/**
-	 * Auto-save Task workspace:
-	 * - Header: single-line constrained breadcrumb flushed to LHS beside History / Fullscreen / Close.
-	 * - Record tab: `<Split ratio="wide" size="fill">` with independently scrolling LHS (Title,
-	 *   always-editable borderless RichMarkdownEditor, attachments) pinned above a fixed-height
-	 *   Sub-tasks panel, and independently scrolling RHS card with simplified Ad hoc / BIM switch,
-	 *   visual 3D BIM element tagger, and collapsible `<Section>` groups.
-	 * - Auto-save: always in edit mode when writable; debounced save status lives in the footer.
-	 * - Activity tab: polymorphic `<ActivityTimeline>`.
-	 */
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { id_of, type FileRef, type Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
@@ -53,6 +43,7 @@
 	import { Effect, Option, Schema } from 'effect';
 	import ActivityTimeline from '../../../../lib/ActivityTimeline.svelte';
 	import { toNumber } from '../../../../lib/commercial/decimal.js';
+	import { everyRow } from '../../../../lib/every-row.js';
 	import type { IFCSelectedElement, IFCViewerMarkerGroup } from '../../../../lib/viewer/types.js';
 
 	type TaskStatus = Row<'tasks'>['status'];
@@ -257,7 +248,6 @@
 		const dot = wbsPath.lastIndexOf('.');
 		return dot > 0 ? wbsPath.slice(0, dot) : null;
 	});
-	// The WBS parent and every task under this one, each read by its own path rather than picked from a page of the project.
 	const parentQuery = $derived(
 		record && parentWbsPath
 			? ctx.query.tasks({
@@ -273,22 +263,25 @@
 	);
 	const subTasksQuery = $derived(
 		record && wbsPath
-			? ctx.query.tasks({
-					name: 'programme',
-					where: {
-						project_id: { eq: record.project_id },
-						// `like` is a pattern: the path's own `%`, `_` and `\` match only themselves
-						wbs_path: { like: `${wbsPath.replace(/[\\%_]/g, '\\$&')}.%` },
-						id: { ne: record.id }
-					},
-					order_by: { wbs_path: 'asc' },
-					omit: ['project_id', 'bim_express_ids']
-				})
+			? everyRow((after) =>
+					ctx.query.tasks({
+						name: 'programme',
+						where: {
+							project_id: { eq: record.project_id },
+							wbs_path: { like: `${wbsPath.replace(/[\\%_]/g, '\\$&')}.%` },
+							id: { ne: record.id }
+						},
+						order_by: { wbs_path: 'asc' },
+						limit: 200,
+						after,
+						omit: ['project_id', 'bim_express_ids']
+					})
+				)
 			: null
 	);
 
 	const parentTask = $derived(parentQuery?.current?.rows[0] ?? null);
-	const subTasks = $derived(subTasksQuery?.current?.rows ?? []);
+	const subTasks = $derived(subTasksQuery?.current ?? []);
 	const subTasksDone = $derived(subTasks.filter((r) => r.status === 'done').length);
 	const wbsError = $derived(parentQuery?.error ?? subTasksQuery?.error ?? null);
 
@@ -333,7 +326,9 @@
 		(record?.attachments ?? []).filter((f) => !(record?.description ?? '').includes(f.id))
 	);
 	const nextChildWbs = $derived(
-		record?.wbs_path?.trim() ? `${record.wbs_path.trim()}.${subTasks.length + 1}` : undefined
+		record?.wbs_path?.trim() && subTasksQuery?.current
+			? `${record.wbs_path.trim()}.${subTasks.length + 1}`
+			: undefined
 	);
 	const draftTitle = $derived(
 		typeof liveForm?.get('title') === 'string'
@@ -478,7 +473,7 @@
 
 {#snippet mainCanvas()}
 	<Stack gap="none" size="fill">
-		<Scroll name={t('models.tasks.fields.description')} size="fill" class="pe-2">
+		<Scroll name={t('models.tasks.fields.description')} size="fill" inset>
 			<Center measure="wide" class="py-1">
 				<Stack gap="md">
 					{#if isReadOnly && record !== null}
@@ -548,7 +543,7 @@
 							/>
 							<span>{t('tasks.sub_tasks')}</span>
 							<span class="font-mono text-xs tabular-nums text-muted-foreground">
-								{`${subTasksDone}/${subTasks.length}`}
+								{subTasksQuery?.current ? `${subTasksDone}/${subTasks.length}` : '—'}
 							</span>
 						</Button>
 						{#if canCreateTask}
@@ -564,54 +559,53 @@
 						{/if}
 					</Cluster>
 					{#if subTasksOpen}
-						<Surface
-							tone="card"
-							padding="none"
-							radius="control"
-							class="flex h-44 min-h-0 flex-col overflow-hidden"
-						>
-							{#if subTasks.length > 0}
-								<Scroll name={t('tasks.sub_tasks')} size="fill">
-									<Stack gap="none" divided>
-										{#each subTasks as sub (sub.id)}
-											<button
-												type="button"
-												class="w-full px-3 py-2 text-left transition-colors hover:bg-muted"
-												onclick={() => open_record('tasks', sub.id)}
-											>
-												<Inline align="center" justify="between" gap="sm">
-													<Inline align="center" gap="sm">
-														<Icon
-															name={STATUS_ICON[sub.status]}
-															class={cn('size-3.5 shrink-0', STATUS_TONE[sub.status])}
-														/>
-														<span class="font-mono text-xs text-muted-foreground">
-															{sub.task_code}
-														</span>
-														<span class="truncate text-label">{sub.title}</span>
-													</Inline>
-													<Inline align="center" gap="sm">
-														<span class="text-meta">
-															{enum_text(sub.trade_specialty, {
-																t: rawT,
-																model: 'tasks',
-																field: 'trade_specialty'
-															})}
-														</span>
-														<span class="font-mono text-xs tabular-nums text-muted-foreground">
-															{`${Math.round(toNumber(sub.progress_pct))}%`}
-														</span>
-													</Inline>
-												</Inline>
-											</button>
-										{/each}
-									</Stack>
-								</Scroll>
-							{:else}
-								<Inline align="center" justify="center" size="fill" class="text-meta">
-									<span>{t('tasks.no_sub_tasks')}</span>
-								</Inline>
-							{/if}
+						<Surface tone="card" padding="none" radius="control">
+							<Bound height="11rem" clip>
+								<Stack size="fill">
+									{#if subTasks.length > 0}
+										<Scroll name={t('tasks.sub_tasks')} size="fill">
+											<Stack gap="none" divided>
+												{#each subTasks as sub (sub.id)}
+													<button
+														type="button"
+														class="w-full px-3 py-2 text-left transition-colors hover:bg-muted"
+														onclick={() => open_record('tasks', sub.id)}
+													>
+														<Inline align="center" justify="between" gap="sm">
+															<Inline align="center" gap="sm">
+																<Icon
+																	name={STATUS_ICON[sub.status]}
+																	class={cn('size-3.5 shrink-0', STATUS_TONE[sub.status])}
+																/>
+																<span class="font-mono text-xs text-muted-foreground">
+																	{sub.task_code}
+																</span>
+																<span class="truncate text-label">{sub.title}</span>
+															</Inline>
+															<Inline align="center" gap="sm">
+																<span class="text-meta">
+																	{enum_text(sub.trade_specialty, {
+																		t: rawT,
+																		model: 'tasks',
+																		field: 'trade_specialty'
+																	})}
+																</span>
+																<span class="font-mono text-xs tabular-nums text-muted-foreground">
+																	{`${Math.round(toNumber(sub.progress_pct))}%`}
+																</span>
+															</Inline>
+														</Inline>
+													</button>
+												{/each}
+											</Stack>
+										</Scroll>
+									{:else}
+										<Inline align="center" justify="center" size="fill" class="text-meta">
+											<span>{t('tasks.no_sub_tasks')}</span>
+										</Inline>
+									{/if}
+								</Stack>
+							</Bound>
 						</Surface>
 					{/if}
 				</Stack>
@@ -621,144 +615,141 @@
 {/snippet}
 
 {#snippet propertiesSidebar()}
-	<Surface
-		tone="card"
-		padding="none"
-		radius="control"
-		class="flex h-full min-h-0 flex-col overflow-hidden"
-	>
-		<Scroll name={t('section.task_properties')} size="fill" class="px-4 py-3">
-			<Stack gap="md">
-				<Section
-					first
-					name="task_properties"
-					title={t('section.task_properties')}
-					icon="lucide:sliders-horizontal"
-					{...propertiesSummary ? { summary: propertiesSummary } : {}}
-					actions={copyCodeAction}
-				>
-					<Stack gap="sm">
-						<FieldControl id="task-kind" label={t('tasks.prop_type')}>
-							{#if isReadOnly}
-								<Badge variant="outline">
-									{enum_text(taskKind, { t: rawT, model: 'tasks', field: 'kind' })}
-								</Badge>
-							{:else}
-								<SegmentedControl
-									options={kindOptions}
-									value={taskKind}
-									on_change={setTaskKind}
-									label={t('tasks.prop_type')}
-								/>
-							{/if}
-						</FieldControl>
+	<Bound size="fill" clip class="rounded-control border border-border bg-surface-card">
+		<Stack size="fill">
+			<Scroll name={t('section.task_properties')} size="fill" inset>
+				<Stack gap="md">
+					<Section
+						first
+						name="task_properties"
+						title={t('section.task_properties')}
+						icon="lucide:sliders-horizontal"
+						{...propertiesSummary ? { summary: propertiesSummary } : {}}
+						actions={copyCodeAction}
+					>
+						<Stack gap="sm">
+							<FieldControl id="task-kind" label={t('tasks.prop_type')}>
+								{#if isReadOnly}
+									<Badge variant="outline">
+										{enum_text(taskKind, { t: rawT, model: 'tasks', field: 'kind' })}
+									</Badge>
+								{:else}
+									<SegmentedControl
+										options={kindOptions}
+										value={taskKind}
+										on_change={setTaskKind}
+										label={t('tasks.prop_type')}
+									/>
+								{/if}
+							</FieldControl>
 
-						{#if isBim}
-							<FieldControl id="task-bim-elements" label={t('tasks.bim_elements_label')}>
-								<Surface tone="subtle" padding="xs" radius="control">
-									<Stack gap="xs">
-										<Cluster align="center" justify="between" gap="xs">
-											<Inline gap="xs" align="center">
-												<Icon name="lucide:box" class="size-3.5 shrink-0 text-muted-foreground" />
-												<span class="text-xs text-foreground">
-													{liveExpressIds.length > 0
-														? t('tasks.bim_linked_count', { count: liveExpressIds.length })
-														: t('tasks.bim_none_tagged')}
-												</span>
-											</Inline>
-											{#if !isReadOnly && liveExpressIds.length > 0}
-												<Button
-													size="icon"
-													variant="ghost"
-													aria-label={t('tasks.bim_clear_tags')}
-													hint={t('tasks.bim_clear_tags')}
-													onclick={() => setExpressIds([])}
-												>
-													<Icon name="lucide:x" class="size-3.5" />
-												</Button>
-											{/if}
-										</Cluster>
-										{#if matchedGroupLabels.length > 0}
-											<Cluster gap="xs">
-												{#each matchedGroupLabels.slice(0, 3) as lbl (lbl)}
-													<Badge variant="outline" class="max-w-full truncate text-tiny">
-														{lbl}
-													</Badge>
-												{/each}
-												{#if matchedGroupLabels.length > 3}
-													<Badge variant="outline" class="text-tiny">
-														{`+${matchedGroupLabels.length - 3}`}
-													</Badge>
+							{#if isBim}
+								<FieldControl id="task-bim-elements" label={t('tasks.bim_elements_label')}>
+									<Surface tone="subtle" padding="xs" radius="control">
+										<Stack gap="xs">
+											<Cluster align="center" justify="between" gap="xs">
+												<Inline gap="xs" align="center">
+													<Icon name="lucide:box" class="size-3.5 shrink-0 text-muted-foreground" />
+													<span class="text-xs text-foreground">
+														{liveExpressIds.length > 0
+															? t('tasks.bim_linked_count', { count: liveExpressIds.length })
+															: t('tasks.bim_none_tagged')}
+													</span>
+												</Inline>
+												{#if !isReadOnly && liveExpressIds.length > 0}
+													<Button
+														size="icon"
+														variant="ghost"
+														aria-label={t('tasks.bim_clear_tags')}
+														hint={t('tasks.bim_clear_tags')}
+														onclick={() => setExpressIds([])}
+													>
+														<Icon name="lucide:x" class="size-3.5" />
+													</Button>
 												{/if}
 											</Cluster>
-										{/if}
-										{#if projectBimFile}
-											<Button variant="outline" onclick={() => (bimPickerOpen = true)}>
-												<Icon name="lucide:mouse-pointer-click" class="size-3.5" />
-												{isReadOnly ? t('tasks.bim_view_in_3d') : t('tasks.bim_tag_in_3d')}
-											</Button>
-										{:else}
-											<p class="text-micro text-muted-foreground">
-												{t('tasks.bim_no_project_model')}
-											</p>
-										{/if}
-									</Stack>
-								</Surface>
-							</FieldControl>
-						{/if}
+											{#if matchedGroupLabels.length > 0}
+												<Cluster gap="xs">
+													{#each matchedGroupLabels.slice(0, 3) as lbl (lbl)}
+														<Badge variant="outline" class="max-w-full truncate text-tiny">
+															{lbl}
+														</Badge>
+													{/each}
+													{#if matchedGroupLabels.length > 3}
+														<Badge variant="outline" class="text-tiny">
+															{`+${matchedGroupLabels.length - 3}`}
+														</Badge>
+													{/if}
+												</Cluster>
+											{/if}
+											{#if projectBimFile}
+												<Button variant="outline" onclick={() => (bimPickerOpen = true)}>
+													<Icon name="lucide:mouse-pointer-click" class="size-3.5" />
+													{isReadOnly ? t('tasks.bim_view_in_3d') : t('tasks.bim_tag_in_3d')}
+												</Button>
+											{:else}
+												<p class="text-micro text-muted-foreground">
+													{t('tasks.bim_no_project_model')}
+												</p>
+											{/if}
+										</Stack>
+									</Surface>
+								</FieldControl>
+							{/if}
 
+							<Grid minimum="compact" gap="sm">
+								{#if !hideProject}
+									<Field {ctx} name="project_id" />
+								{/if}
+								{#if record !== null}
+									<Field {ctx} name="status" />
+								{/if}
+								<Field {ctx} name="priority" />
+								<Field {ctx} name="progress_pct" />
+								<Field {ctx} name="is_milestone" />
+								<Field {ctx} name="assignee" />
+								<Field {ctx} name="subcontractor_id" />
+								<Field {ctx} name="trade_specialty" />
+								<Field {ctx} name="zone" />
+							</Grid>
+						</Stack>
+					</Section>
+
+					<Section
+						name="task_schedule"
+						title={t('tasks.group_schedule')}
+						icon="lucide:calendar-range"
+						{...scheduleSummary ? { summary: scheduleSummary } : {}}
+					>
+						<Stack gap="sm">
+							<Field {ctx} name="schedule_range" />
+							<Field {ctx} name="actual_range" />
+							{#if record?.baseline_range != null}
+								<Field {ctx} name="baseline_range" />
+							{/if}
+						</Stack>
+					</Section>
+
+					<Section
+						name="task_programme"
+						title={t('tasks.group_programme')}
+						icon="lucide:boxes"
+						default_open={false}
+						{...programmeSummary ? { summary: programmeSummary } : {}}
+					>
 						<Grid minimum="compact" gap="sm">
-							{#if !hideProject}
-								<Field {ctx} name="project_id" />
+							<Field {ctx} name="task_code" />
+							<Field {ctx} name="wbs_path" help={t('tasks.wbs_path_help')} />
+							<Field {ctx} name="contract_id" editor={contractEditor} />
+							{#if record?.source_message_id != null}
+								<Field {ctx} name="source_message_id" readonly />
 							{/if}
-							{#if record !== null}
-								<Field {ctx} name="status" />
-							{/if}
-							<Field {ctx} name="priority" />
-							<Field {ctx} name="progress_pct" />
-							<Field {ctx} name="is_milestone" />
-							<Field {ctx} name="assignee" />
-							<Field {ctx} name="subcontractor_id" />
-							<Field {ctx} name="trade_specialty" />
-							<Field {ctx} name="zone" />
 						</Grid>
-					</Stack>
-				</Section>
-
-				<Section
-					name="task_schedule"
-					title={t('tasks.group_schedule')}
-					icon="lucide:calendar-range"
-					{...scheduleSummary ? { summary: scheduleSummary } : {}}
-				>
-					<Stack gap="sm">
-						<Field {ctx} name="schedule_range" />
-						<Field {ctx} name="actual_range" />
-						{#if record?.baseline_range != null}
-							<Field {ctx} name="baseline_range" />
-						{/if}
-					</Stack>
-				</Section>
-
-				<Section
-					name="task_programme"
-					title={t('tasks.group_programme')}
-					icon="lucide:boxes"
-					default_open={false}
-					{...programmeSummary ? { summary: programmeSummary } : {}}
-				>
-					<Grid minimum="compact" gap="sm">
-						<Field {ctx} name="task_code" />
-						<Field {ctx} name="wbs_path" help={t('tasks.wbs_path_help')} />
-						<Field {ctx} name="contract_id" editor={contractEditor} />
-						{#if record?.source_message_id != null}
-							<Field {ctx} name="source_message_id" readonly />
-						{/if}
-					</Grid>
-				</Section>
-			</Stack>
-		</Scroll>
-	</Surface>
+					</Section>
+				</Stack>
+			</Scroll>
+		</Stack>
+	</Bound>
 {/snippet}
 
 {#snippet bimPickerViewer()}
@@ -788,7 +779,7 @@
 {/snippet}
 
 {#snippet bimPickerGroups()}
-	<Surface tone="card" padding="sm" radius="control" class="flex h-full min-h-0 flex-col">
+	<Bound size="fill" pad="sm" clip class="rounded-control border border-border bg-surface-card">
 		<Stack gap="sm" size="fill">
 			<Stack gap="xs">
 				<span class="text-label">{t('tasks.bim_groups_title')}</span>
@@ -832,7 +823,7 @@
 				</Stack>
 			</Scroll>
 		</Stack>
-	</Surface>
+	</Bound>
 {/snippet}
 
 {#snippet twoPaneBody()}

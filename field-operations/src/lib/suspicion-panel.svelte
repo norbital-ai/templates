@@ -1,14 +1,7 @@
 <script lang="ts">
-	/**
-	 * A job's review evidence for a controller: the integrity facts of its photos (including unreadable photos whose
-	 * inspection failed), the photos from other assignments the review showed the model beside its own (from the
-	 * reviews' stored bases), and its findings, each open one closed by writing what was concluded. Embedded in a
-	 * review's own evidence, `findings` leaves the findings and manual review controls out.
-	 */
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { file_ref, type PageContext } from '@norbital-ai/fuselage/page';
 	import type { FileRef, Id } from '@norbital-ai/fuselage';
 	import {
-		Popover,
 		Alert,
 		Badge,
 		Button,
@@ -18,13 +11,17 @@
 		format,
 		Icon,
 		Image,
+		Popover,
 		RunStatus,
+		Section,
+		Sheet,
 		Surface,
 		use_act
 	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
-	import { reviewCandidatesFrom } from './suspicion-evidence.js';
 	import { isMessageKey } from './format.js';
+	import { reviewPairsFrom } from './suspicion-evidence.js';
+
 	let {
 		ctx,
 		job,
@@ -36,15 +33,20 @@
 		on_open: (photo: { name: string; url: string }) => void;
 		findings?: boolean;
 	} = $props();
+
 	const t = ctx.t;
+	const tk = (key: string) => (isMessageKey(key) ? ctx.t(key) : key);
 	const reviewAct = use_act(ctx);
 	let reviewRun = $state<string | null>(null);
+	let raisingFinding = $state(false);
+	let resolvingId = $state<Id<'suspicious_activity_logs'> | null>(null);
+
 	function runReview(): void {
 		const handle = ctx.run('review_job_assignment_suspicion', { assignment_id: job });
 		reviewRun = handle.id;
 		reviewAct.run(handle);
 	}
-	/** The job's flagged photos plus any unreadable photos whose inspection failed. */
+
 	const photos = $derived(
 		ctx.query.photo_evidence({
 			name: 'evidence',
@@ -52,7 +54,7 @@
 				job_assignment_id: { eq: job },
 				or: [{ flags: { ne: [] } }, { inspection: { eq: 'failed' } }]
 			},
-			limit: 250
+			limit: 200
 		})
 	);
 	const reviews = $derived(
@@ -60,66 +62,45 @@
 			name: 'row',
 			where: { job_assignment_id: { eq: job } },
 			order_by: { reviewed_at: 'desc' },
-			limit: 100
+			omit: ['basis_hash', 'source_key', 'reason'],
+			limit: 50
 		})
-	);
-	const candidates = $derived(
-		reviewCandidatesFrom((reviews.current?.rows ?? []).map((r) => r.basis))
-	);
-	/** Both sides of every pair the review showed the model: the other assignment's photo and this job's own. */
-	const paired = $derived(
-		candidates.length === 0
-			? null
-			: ctx.query.photo_evidence({
-					name: 'matched',
-					where: {
-						id: { in: [...new Set(candidates.flatMap((c) => [c.id, ...c.matchedPhotoIds]))] }
-					},
-					limit: 250
-				})
 	);
 	const logs = $derived(
-		!findings
-			? null
-			: ctx.query.suspicious_activity_logs({
-					name: 'row',
+		findings
+			? ctx.query.suspicious_activity_logs({
+					name: 'default',
 					where: { job_assignment_id: { eq: job } },
 					order_by: 'created_at',
-					omit: ['basis'],
+					omit: ['job_assignment_id', 'evidence_id', 'review_id'],
 					limit: 100
 				})
+			: null
 	);
 	const view = (file: FileRef) => ({ name: file.name, url: ctx.file_url(file, { preview: 1024 }) });
+	const snapshotUrl = (fileId: string, fileName: string) =>
+		ctx.file_url(file_ref({ id: fileId, name: fileName, mime: 'image/jpeg' }), { preview: 1024 });
+
 	const flagged = $derived(photos.current?.rows ?? []);
-	const pairs = $derived(
-		candidates.flatMap((candidate) => {
-			const pairRows = paired?.current?.rows ?? [];
-			const other = pairRows.find((row) => row.id === candidate.id);
-			return candidate.matchedPhotoIds.flatMap((own) => {
-				const mine = pairRows.find((p) => p.id === own);
-				return mine === undefined || other === undefined
-					? []
-					: [{ id: `${own}:${candidate.id}`, distance: candidate.distance, mine, other }];
-			});
-		})
-	);
+	const reviewRows = $derived(reviews.current?.rows ?? []);
+	const pairs = $derived(reviewPairsFrom(reviewRows.map((r) => r.basis)));
+	const logRows = $derived(logs?.current?.rows ?? []);
 </script>
 
 <Stack gap="md">
 	{#if findings}
 		<Inline justify="between" align="center" gap="sm">
-			<p class="min-w-0 text-tiny text-muted-foreground">
+			<p class="min-w-0 text-meta">
 				{t('component.suspicion_logs_description')}
 			</p>
-			<span class="inline-flex size-8 shrink-0 pointer-coarse:size-9" aria-live="polite">
+			<Cluster gap="xs" align="center">
 				{#if reviewRun !== null}
 					<Popover.Root>
 						<Popover.Trigger
-							class="inline-flex size-full items-center justify-center rounded-sm hover:bg-accent text-muted-foreground"
 							aria-label={t('app.field_ops_controller.run_suspicion_review')}
 							title={t('app.field_ops_controller.run_suspicion_review')}
 						>
-							<Icon name="lucide:activity" class="size-4" />
+							<Icon name="lucide:activity" class="size-4 text-muted-foreground" />
 						</Popover.Trigger>
 						<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
 							<RunStatus
@@ -131,13 +112,18 @@
 						</Popover.Content>
 					</Popover.Root>
 				{/if}
-			</span>
-			<Button variant="outline" class="shrink-0" disabled={reviewAct.pending} onclick={runReview}>
-				<Icon name="lucide:shield-alert" class="size-3.5" />
-				{t('app.field_ops_controller.run_suspicion_review')}
-			</Button>
+				<Button variant="outline" onclick={() => (raisingFinding = true)}>
+					<Icon name="lucide:flag" class="size-3.5" />
+					{t('component.raise_finding')}
+				</Button>
+				<Button variant="outline" disabled={reviewAct.pending} onclick={runReview}>
+					<Icon name="lucide:shield-alert" class="size-3.5" />
+					{t('app.field_ops_controller.run_suspicion_review')}
+				</Button>
+			</Cluster>
 		</Inline>
 	{/if}
+
 	<Grid minimum="compact" gap="md">
 		<Surface
 			as="section"
@@ -146,56 +132,67 @@
 			radius="control"
 			aria-label={t('component.evidence_facts')}
 		>
-			<h4 class="text-label">{t('component.evidence_facts')}</h4>
-			<p class="text-tiny text-muted-foreground">{t('component.evidence_facts_description')}</p>
-			{#if photos.error}<p class="pt-2 text-tiny text-destructive" role="alert">
-					{t('component.evidence_load_failed')}
-				</p>{:else if flagged.length === 0}<EmptyState
-					variant="inset"
-					title={t('component.evidence_facts_empty')}
-				/>{:else}<Stack gap="sm" class="pt-2">
-					{#each flagged as photo (photo.id)}
-						<Inline
-							as="button"
-							type="button"
-							class="w-full text-left"
-							onclick={() => on_open(view(photo.photo))}
-						>
-							<Image
-								src={ctx.file_url(photo.photo, { preview: 1024 })}
-								alt={photo.photo.name}
-								class="size-14 shrink-0 rounded-md"
-								image_class="size-full object-cover"
-								loading="lazy"
-							/>
-							<span class="min-w-0">
-								<span class="block truncate text-tiny font-medium">{photo.photo.name}</span>
-								<Cluster gap="xs">
-									{#if photo.inspection === 'failed'}
-										<Badge variant="destructive">
-											{t('models.photo_evidence.fields.inspection.failed')}
-										</Badge>
+			<Stack gap="sm">
+				<Stack gap="xs">
+					<p class="text-label">{t('component.evidence_facts')}</p>
+					<p class="text-meta">{t('component.evidence_facts_description')}</p>
+				</Stack>
+				{#if photos.error}
+					<p class="text-sm text-destructive" role="alert">
+						{t('component.evidence_load_failed')}
+					</p>
+				{:else if flagged.length === 0}
+					<EmptyState variant="inset" title={t('component.evidence_facts_empty')} />
+				{:else}
+					<Stack gap="sm">
+						{#each flagged as photo (photo.id)}
+							<Inline
+								as="button"
+								type="button"
+								gap="sm"
+								align="start"
+								class="w-full text-left"
+								aria-label={t('component.open_photo', { name: photo.photo.name })}
+								onclick={() => on_open(view(photo.photo))}
+							>
+								<Image
+									src={ctx.file_url(photo.photo, { preview: 1024 })}
+									alt={photo.photo.name}
+									class="size-14 shrink-0 rounded-md"
+									image_class="size-full object-cover"
+									loading="lazy"
+								/>
+								<Stack gap="xs" class="min-w-0">
+									<span class="block truncate text-sm font-medium">{photo.photo.name}</span>
+									<Cluster gap="xs">
+										{#if photo.inspection === 'failed'}
+											<Badge variant="destructive">
+												{t('models.photo_evidence.fields.inspection.failed')}
+											</Badge>
+										{/if}
+										{#each photo.flags as flag (flag)}
+											<Badge variant="outline">
+												{enum_text(flag, {
+													t: tk,
+													model: 'photo_evidence',
+													field: 'flags'
+												})}
+											</Badge>
+										{/each}
+									</Cluster>
+									{#if photo.inspection === 'failed' && photo.inspection_failure_reason}
+										<span class="block text-meta text-destructive break-words">
+											{photo.inspection_failure_reason}
+										</span>
 									{/if}
-									{#each photo.flags as flag (flag)}
-										<Badge variant="outline">
-											{enum_text(flag, {
-												t: (key) => (isMessageKey(key) ? ctx.t(key) : key),
-												model: 'photo_evidence',
-												field: 'flags'
-											})}
-										</Badge>
-									{/each}
-								</Cluster>
-								{#if photo.inspection === 'failed' && photo.inspection_failure_reason}
-									<span class="block pt-0.5 text-micro text-destructive break-words">
-										{photo.inspection_failure_reason}
-									</span>
-								{/if}
-							</span>
-						</Inline>
-					{/each}
-				</Stack>{/if}
+								</Stack>
+							</Inline>
+						{/each}
+					</Stack>
+				{/if}
+			</Stack>
 		</Surface>
+
 		<Surface
 			as="section"
 			tone="card"
@@ -203,93 +200,182 @@
 			radius="control"
 			aria-label={t('component.similar_photos_other_assignments')}
 		>
-			<h4 class="text-label">{t('component.similar_photos_other_assignments')}</h4>
-			<p class="text-tiny text-muted-foreground">
-				{t('component.similar_photos_other_assignments_description')}
-			</p>
-			{#if reviews.error || paired?.error}<p class="pt-2 text-tiny text-destructive" role="alert">
-					{t('component.similar_photos_load_failed')}
-				</p>{:else if pairs.length === 0}<EmptyState
-					variant="inset"
-					title={t('component.similar_photos_other_assignments_empty')}
-				/>{:else}<Stack gap="sm" class="pt-2">
-					{#each pairs as pair (pair.id)}
-						<Surface as="article" tone="subtle" padding="xs" radius="control">
-							<p class="text-micro text-muted-foreground">
-								{t('component.shown_to_review_agent')} · {t('component.similar_photo_distance', {
-									distance: format({ kind: 'number' }, pair.distance, { locale: ctx.locale })
-								})}
-							</p>
-							<Cluster gap="xs" align="center">
-								<button type="button" onclick={() => on_open(view(pair.mine.photo))}>
-									<Image
-										src={ctx.file_url(pair.mine.photo, { preview: 1024 })}
-										alt={pair.mine.photo.name}
-										class="h-14 w-20 rounded"
-										image_class="size-full object-cover"
-									/>
-								</button>
-								<Icon name="lucide:arrow-left-right" class="size-3.5 text-muted-foreground" />
-								<button type="button" onclick={() => on_open(view(pair.other.photo))}>
-									<Image
-										src={ctx.file_url(pair.other.photo, { preview: 1024 })}
-										alt={pair.other.photo.name}
-										class="h-14 w-20 rounded"
-										image_class="size-full object-cover"
-									/>
-								</button>
-								<span class="text-micro text-muted-foreground">
-									{pair.other.job_assignment_id?.title ??
-										t('component.similar_photo_assignment_unavailable')}
-								</span>
-							</Cluster>
-						</Surface>
-					{/each}
-				</Stack>{/if}
+			<Stack gap="sm">
+				<Stack gap="xs">
+					<p class="text-label">{t('component.similar_photos_other_assignments')}</p>
+					<p class="text-meta">{t('component.similar_photos_other_assignments_description')}</p>
+				</Stack>
+				{#if reviews.error}
+					<p class="text-sm text-destructive" role="alert">
+						{t('component.similar_photos_load_failed')}
+					</p>
+				{:else if pairs.length === 0}
+					<EmptyState
+						variant="inset"
+						title={t('component.similar_photos_other_assignments_empty')}
+					/>
+				{:else}
+					<Stack gap="sm">
+						{#each pairs as pair (pair.id)}
+							{@const ownUrl = snapshotUrl(pair.own.fileId, pair.own.fileName)}
+							{@const candidateUrl = snapshotUrl(pair.candidate.fileId, pair.candidate.fileName)}
+							<Surface as="article" tone="subtle" padding="xs" radius="control">
+								<Stack gap="xs">
+									<p class="text-meta tabular-nums">
+										{t('component.shown_to_review_agent')} · {t(
+											'component.similar_photo_distance',
+											{
+												distance: format({ kind: 'number' }, pair.distance, { locale: ctx.locale })
+											}
+										)}
+									</p>
+									<Cluster gap="xs" align="center">
+										<button
+											type="button"
+											class="shrink-0"
+											aria-label={t('component.open_photo', { name: pair.own.fileName })}
+											onclick={() => on_open({ name: pair.own.fileName, url: ownUrl })}
+										>
+											<Image
+												src={ownUrl}
+												alt={pair.own.fileName}
+												class="h-14 w-20 rounded"
+												image_class="size-full object-cover"
+											/>
+										</button>
+										<Icon
+											name="lucide:arrow-left-right"
+											class="size-3.5 shrink-0 text-muted-foreground"
+										/>
+										<button
+											type="button"
+											class="shrink-0"
+											aria-label={t('component.open_photo', { name: pair.candidate.fileName })}
+											onclick={() => on_open({ name: pair.candidate.fileName, url: candidateUrl })}
+										>
+											<Image
+												src={candidateUrl}
+												alt={pair.candidate.fileName}
+												class="h-14 w-20 rounded"
+												image_class="size-full object-cover"
+											/>
+										</button>
+										<span class="min-w-0 truncate text-meta">
+											{pair.candidate.assignmentTitle ??
+												t('component.similar_photo_assignment_unavailable')}
+										</span>
+									</Cluster>
+								</Stack>
+							</Surface>
+						{/each}
+					</Stack>
+				{/if}
+			</Stack>
 		</Surface>
 	</Grid>
-	{#if findings}<section aria-label={t('component.suspicion_judgements')}>
-			<h4 class="text-label">{t('component.suspicion_judgements')}</h4>
-			{#if logs?.error}<p class="text-tiny text-destructive" role="alert">
+
+	{#if findings}
+		<Section
+			icon="lucide:gavel"
+			name="judgements"
+			title={t('component.suspicion_judgements')}
+			default_open={true}
+			summary={t('component.recorded_count', { count: logRows.length })}
+		>
+			{#if logs?.error}
+				<p class="text-sm text-destructive" role="alert">
 					{t('component.suspicion_load_failed')}
-				</p>{:else if logs?.current?.rows.length === 0}<EmptyState
-					variant="inset"
-					title={t('component.suspicion_logs_empty')}
-				/>{/if}
-			<Stack gap="sm">
-				{#each logs?.current?.rows ?? [] as log (log.id)}
-					{#if log.resolved_at == null}
-						<Alert.Root variant="warning" size="sm">
-							<Icon name="lucide:shield-alert" class="size-4" />
-							<Alert.Title>{t('component.suspicion_open')}</Alert.Title>
-							<Alert.Description>
+				</p>
+			{:else if logRows.length === 0}
+				<EmptyState variant="inset" title={t('component.suspicion_logs_empty')} />
+			{:else}
+				<Stack gap="sm">
+					{#each logRows as log (log.id)}
+						{#if log.status === 'open'}
+							<Alert.Root variant="warning" size="sm">
+								<Icon name="lucide:shield-alert" class="size-4" />
+								<Alert.Title>{t('component.suspicion_open')}</Alert.Title>
+								<Alert.Description>
+									<Stack gap="sm">
+										<p class="text-sm break-words">{log.reason}</p>
+										<Cluster gap="xs">
+											<Button variant="outline" onclick={() => (resolvingId = log.id)}>
+												{t('component.suspicion_resolve')}
+											</Button>
+										</Cluster>
+									</Stack>
+								</Alert.Description>
+							</Alert.Root>
+						{:else}
+							<Surface tone="card" padding="sm" radius="control">
 								<Stack gap="xs">
-									<p class="text-tiny break-words">{log.reason}</p>
-									<Form
-										{ctx}
-										of={{ automation: 'suspicious_activity_logs_resolve' }}
-										values={{ finding: [log.id] }}
-										fields={['resolution']}
-										submit={t('component.suspicion_resolve')}
-									/>
+									<Inline gap="xs" align="center">
+										<Icon name="lucide:shield-check" class="size-4 shrink-0 text-success" />
+										<p class="text-label">{t('component.suspicion_resolved')}</p>
+									</Inline>
+									<p class="text-sm break-words">{log.reason}</p>
+									<p class="text-sm text-muted-foreground break-words">
+										{log.resolution ?? t('component.suspicion_resolution_missing')}
+									</p>
+									<p class="text-meta">
+										{#if log.resolved_by?.name}
+											{t('component.suspicion_resolved_by', { name: log.resolved_by.name })} ·
+										{/if}
+										{t('component.suspicion_resolved_at', {
+											instant:
+												format({ kind: 'instant' }, log.resolved_at ?? null, {
+													locale: ctx.locale,
+													zone: ctx.tz
+												}) || '—'
+										})}
+									</p>
 								</Stack>
-							</Alert.Description>
-						</Alert.Root>
-					{:else}
-						<Surface tone="card" padding="sm" radius="control">
-							<Stack gap="xs">
-								<p class="text-tiny font-medium">
-									<Icon name="lucide:shield-check" class="inline size-4" />
-									{t('component.suspicion_resolved')}
-								</p>
-								<p class="text-tiny break-words">{log.reason}</p>
-								<p class="text-tiny text-muted-foreground">
-									{log.resolution ?? t('component.suspicion_resolution_missing')}
-								</p>
-							</Stack>
-						</Surface>
-					{/if}
-				{/each}
-			</Stack>
-		</section>{/if}
+							</Surface>
+						{/if}
+					{/each}
+				</Stack>
+			{/if}
+		</Section>
+	{/if}
 </Stack>
+
+<Sheet
+	open={raisingFinding}
+	on_open_change={(open) => (raisingFinding = open)}
+	title={t('component.raise_finding')}
+>
+	{#if raisingFinding}
+		<Form
+			{ctx}
+			of="suspicious_activity_logs"
+			mode="create"
+			values={{ job_assignment_id: job }}
+			fields={['reason', 'evidence_id']}
+			submit={t('component.raise_finding')}
+			on_outcome={(outcome) => {
+				if (outcome.kind === 'committed') raisingFinding = false;
+			}}
+		/>
+	{/if}
+</Sheet>
+
+<Sheet
+	open={resolvingId !== null}
+	on_open_change={(open) => {
+		if (!open) resolvingId = null;
+	}}
+	title={t('component.suspicion_resolution')}
+>
+	{#if resolvingId !== null}
+		<Form
+			{ctx}
+			of={{ automation: 'suspicious_activity_logs_resolve' }}
+			values={{ finding: [resolvingId] }}
+			fields={['resolution']}
+			submit={t('component.suspicion_resolve')}
+			on_outcome={(outcome) => {
+				if (outcome.kind === 'committed') resolvingId = null;
+			}}
+		/>
+	{/if}
+</Sheet>

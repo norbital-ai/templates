@@ -659,7 +659,7 @@
 										class="pointer-events-none relative flex h-3.5 items-center gap-1.5 text-micro"
 									>
 										<span
-											class="min-w-0 truncate text-muted-foreground tabular-nums"
+											class="min-w-0 grow truncate text-muted-foreground tabular-nums"
 											aria-hidden="true"
 										>
 											{row.under}
@@ -669,7 +669,7 @@
 											<button
 												type="button"
 												class={cn(
-													'pointer-events-auto relative ms-auto shrink-0 tabular-nums after:absolute after:-inset-x-1.5 after:-inset-y-2.5 focus-visible:outline-2 focus-visible:outline-ring',
+													'pointer-events-auto relative shrink-0 tabular-nums after:absolute after:-inset-x-1.5 after:-inset-y-2.5 focus-visible:outline-2 focus-visible:outline-ring',
 													tones.incomplete
 												)}
 												aria-label={words}

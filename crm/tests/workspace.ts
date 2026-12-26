@@ -146,7 +146,7 @@ export function nativeId<C extends string>(model: C, value: unknown): Id<C> {
  */
 export const connectedAccount = Effect.fnUntraced(function* (
 	t: Kit,
-	integration: 'email' | 'whatsapp',
+	integration: 'email' | 'whatsapp' | 'telegram' | 'slack' | 'discord',
 	name: string
 ) {
 	const created = yield* (yield* t.as(t.admin)).create.sys_integration([{ integration, name }]);

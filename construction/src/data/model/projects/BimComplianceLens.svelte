@@ -1,9 +1,4 @@
 <script lang="ts">
-	/**
-	 * BIM Workbench — Compliance lens (per-rule & smart-rule `sop_rules` lints only):
-	 * Score header + authority filter + scannable findings table with hover Eye to isolate
-	 * violating elements in the persistent 3D model and a slide-over sheet for remediation detail.
-	 */
 	import type { Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
@@ -21,7 +16,6 @@
 	import { Bound, Cluster, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { classifyFindingResolution } from '../../../lib/bim/remediation.js';
 	import type { SopRule } from '../../../lib/bim/schema.js';
-	import ReportPreviewDialog from './ReportPreviewDialog.svelte';
 
 	let {
 		ctx,
@@ -173,7 +167,6 @@
 			<Button
 				size="icon"
 				variant={active ? 'secondary' : 'ghost'}
-				class="size-7"
 				aria-label={t('bim_review.inspect_3d')}
 				hint={t('bim_review.inspect_3d')}
 				onclick={(e) => {
@@ -187,7 +180,6 @@
 		<Button
 			size="icon"
 			variant="ghost"
-			class="size-7"
 			aria-label={t('bim_bench.view_detail')}
 			hint={t('bim_bench.view_detail')}
 			onclick={(e) => {
@@ -358,11 +350,13 @@
 </Sheet>
 
 {#if reportOpen}
-	<ReportPreviewDialog
-		{ctx}
-		kind="compliance_report"
-		projectId={record.id}
-		{today}
-		onClose={() => (reportOpen = false)}
-	/>
+	{#await import('./ReportPreviewDialog.svelte') then mod}
+		<mod.default
+			{ctx}
+			kind="compliance_report"
+			projectId={record.id}
+			{today}
+			onClose={() => (reportOpen = false)}
+		/>
+	{/await}
 {/if}

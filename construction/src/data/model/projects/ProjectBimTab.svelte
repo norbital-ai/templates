@@ -1,61 +1,31 @@
 <script lang="ts">
-	/**
-	 * Unified BIM Workbench:
-	 * - Before first classification: one clean full-view card (Upload IFC -> Classify & Clean BIM).
-	 * - Once classified: ONE persistent 3D IFC model (LHS) + 5 focused lenses (RHS):
-	 *   1. Classify & Clean (continuous core bench + tap 3D elements to reclassify / add items)
-	 *   2. Costing (live BOQ that auto-updates whenever classifications change)
-	 *   3. Tasks (Activity ID only, hover Eye + Expand, 1-click 3D tap binding on agnostic GlobalIds)
-	 *   4. Compliance (per-rule & smart-rule `sop_rules` lints only)
-	 *   5. Sustainability (embodied carbon + site logs)
-	 * - Tunnel (`Steps`): full re-parse / re-run + bulk AI proposal & Clean BIM review.
-	 */
 	import { new_id, type Id, type Row } from '@norbital-ai/fuselage';
 	import { ReadFailed } from '@norbital-ai/fuselage/errors';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
-		Popover,
 		Alert,
 		Badge,
 		Button,
-		Combobox,
 		download_blob,
-		EmptyState,
-		enum_text,
-		FieldControl,
 		Icon,
-		Input,
 		open_record,
-		Picker,
+		Popover,
 		RunStatus,
-		Sheet,
 		Spinner,
 		Table,
 		TabStrip,
 		toast,
 		use_act,
-		type ComboboxOption,
 		type InsertOf
 	} from '@norbital-ai/ui';
 	import { use_debounce, watch } from '@norbital-ai/ui/behaviors';
 	import { async_action } from '@norbital-ai/ui/effect';
-	import {
-		Bound,
-		Center,
-		Cluster,
-		Grid,
-		Inline,
-		Split,
-		Stack,
-		Surface
-	} from '@norbital-ai/ui/layout';
+	import { Bound, Cluster, Inline, Split, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { Effect, Schema } from 'effect';
-	import { TRADE_SPECIALTIES, type TradeSpecialty } from '../../../lib/trades.js';
 	import { cleanAndOrganizeIfcStep, type BimAssetOverride } from './organizer.js';
 	import { recomputeCostEstimateTotals } from '../../../lib/bim/pricing.js';
 	import {
 		recomputeEstimateAfterReclassify,
-		resolveTappedElement,
 		suggestNewMatrixItemDefaults,
 		type AssetMappingRef,
 		type ReclassifyOverride
@@ -69,6 +39,7 @@
 		type MatrixItem,
 		type SopRule
 	} from '../../../lib/bim/schema.js';
+	import { everyRow } from '../../../lib/every-row.js';
 	import { safeFilename } from './download.js';
 	import { storeProjectTakeoff, takeoffProgressText } from './takeoff.js';
 	import {
@@ -78,33 +49,21 @@
 		type IFCViewerMarkerGroup,
 		type IFCViewerTask
 	} from '../../../lib/viewer/types.js';
+	import type { NewItemDraft } from './BimAddItemSheet.svelte';
 	import BimClassifyLens from './BimClassifyLens.svelte';
 	import BimComplianceLens from './BimComplianceLens.svelte';
 	import BimCostingLens from './BimCostingLens.svelte';
 	import BimSustainabilityLens from './BimSustainabilityLens.svelte';
+	import BimTapActionCard, { type TappedReclassifyTarget } from './BimTapActionCard.svelte';
+	import BimWorkbenchEmpty from './BimWorkbenchEmpty.svelte';
 
 	type WorkbenchLens = 'classify' | 'costing' | 'tasks' | 'compliance' | 'sustainability';
-	type MatrixUnit = Row<'item_matrix'>['unit'];
-	type DirectMatrixBasis = Exclude<Row<'item_matrix'>['quantity_basis'], 'derived'>;
-	type MatrixDiscipline = Row<'item_matrix'>['discipline'];
 	type BimViewerFocus =
 		| (IFCViewerFocus & { readonly kind: 'highlight' })
 		| (IFCViewerFocus & { readonly kind: 'task'; readonly task: Id<'tasks'> });
 
 	type ReclassifyTarget =
-		| {
-				readonly source: 'tapped_element';
-				readonly mapping: AssetMappingRef | null;
-				readonly archetypeId: string | null;
-				readonly lineKey: string | null;
-				readonly expressId: number;
-				readonly storey: string | null;
-				readonly previousMatrixCode: string | null;
-				readonly previousClassification: string | null;
-				readonly ifcClass: string;
-				readonly service: string | null;
-				readonly label: string;
-		  }
+		| TappedReclassifyTarget
 		| {
 				readonly source: 'classify_row';
 				readonly mapping: AssetMappingRef | null;
@@ -117,18 +76,6 @@
 				readonly label: string;
 		  };
 
-	type NewItemDraft = {
-		readonly code: string;
-		readonly name: string;
-		readonly discipline: MatrixDiscipline;
-		readonly trade: TradeSpecialty;
-		readonly unit: MatrixUnit;
-		readonly basis: DirectMatrixBasis;
-		readonly rate: string | number;
-		readonly waste: string | number;
-		readonly carbon: string | number;
-	};
-
 	type AddItemSheetState =
 		| { readonly status: 'closed' }
 		| {
@@ -137,7 +84,6 @@
 				readonly draft: NewItemDraft;
 		  };
 
-	/** The costing figures as edited here: `editing` waits for the debounce, `submitted` was handed to the save. */
 	type FiguresDraft = {
 		readonly estimate: Id<'cost_estimates'>;
 		readonly lines: readonly BimTakeoffLine[];
@@ -158,23 +104,6 @@
 				readonly baselineAt: string | null;
 		  }
 		| { readonly status: 'failed'; readonly error: string };
-
-	const UNIT_VALUES: readonly MatrixUnit[] = ['ea', 'm', 'm2', 'm3', 'kg', 'ls', 'month', 'pct'];
-	const BASIS_VALUES: readonly DirectMatrixBasis[] = [
-		'count',
-		'length',
-		'area',
-		'volume',
-		'weight'
-	];
-	const DISCIPLINE_VALUES: readonly MatrixDiscipline[] = [
-		'architecture',
-		'structural',
-		'mep',
-		'civil',
-		'preliminaries',
-		'general'
-	];
 
 	const decodeTakeoff = Schema.decodeUnknownEffect(Schema.fromJsonString(ExtractedBimModelSchema));
 
@@ -197,11 +126,6 @@
 	} = $props();
 
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
-	const uid = $props.id();
-	const rawT = (key: string): string => {
-		const words: { t(k: string): string } = ctx;
-		return words.t(key);
-	};
 
 	const canUpdateProject = $derived(ctx.catalog?.projects?.update !== undefined);
 	const canEditCosting = $derived(ctx.catalog?.cost_estimates?.update !== undefined);
@@ -210,13 +134,11 @@
 	const canEditTask = $derived(ctx.catalog?.tasks?.update !== undefined);
 	const canCreateTask = $derived(ctx.catalog?.tasks?.create !== undefined);
 	const canRunAnalyze = $derived(canEditCosting || canUpdateProject);
-	/** Pricing (the analysis's cost phase) belongs to commercial: anyone else re-runs the preparation only. */
 	const canPrice = $derived(
 		ctx.policies.includes('construction_commercial') ||
 			(ctx.actor?.kind === 'member' && ctx.actor.admin)
 	);
 
-	// ── Queries ──
 	const estimateQuery = $derived(
 		ctx.query.cost_estimates({
 			name: 'row',
@@ -226,12 +148,15 @@
 	);
 
 	const bimTasksQuery = $derived(
-		ctx.query.tasks({
-			name: 'elements',
-			where: { project_id: { eq: record.id }, kind: { eq: 'bim' } },
-			// unlimited: past 10,000 BIM tasks the read fails (shown above the lenses) rather than dropping tasks
-			order_by: { task_code: 'asc' }
-		})
+		everyRow((after) =>
+			ctx.query.tasks({
+				name: 'elements',
+				where: { project_id: { eq: record.id }, kind: { eq: 'bim' } },
+				order_by: { task_code: 'asc' },
+				limit: 500,
+				after
+			})
+		)
 	);
 
 	const settingsQuery = $derived(ctx.query.bim_settings({ name: 'default', limit: 10 }));
@@ -239,39 +164,50 @@
 		ctx.query.sop_rules({ name: 'checks', where: { active: { eq: true } }, limit: 200 })
 	);
 	const matrixQuery = $derived(
-		ctx.query.item_matrix({
-			name: 'default',
-			where: { active: { eq: true }, category: { eq: 'bim_asset' } },
-			limit: 2000,
-			omit: ['carbon_stage', 'epd_reference', 'recycled_content_pct', 'rate_basis', 'validity']
-		})
+		everyRow((after) =>
+			ctx.query.item_matrix({
+				name: 'default',
+				where: { active: { eq: true }, category: { eq: 'bim_asset' } },
+				limit: 500,
+				after,
+				omit: ['carbon_stage', 'epd_reference', 'recycled_content_pct', 'rate_basis', 'validity']
+			})
+		)
 	);
 
 	const singleEstimate = $derived(estimateQuery.current?.rows[0] ?? null);
 	const activeEstimate = $derived(
-		singleEstimate && singleEstimate.status !== 'void' ? singleEstimate : null
+		singleEstimate &&
+			singleEstimate.status !== 'void' &&
+			(record.bim_revision == null ||
+				singleEstimate.bim_revision == null ||
+				singleEstimate.bim_revision === record.bim_revision)
+			? singleEstimate
+			: null
 	);
-	const projectSignatures = $derived<readonly string[]>(
-		record.bim_summary?.asset_signatures?.length
-			? record.bim_summary.asset_signatures
-			: (singleEstimate?.asset_signatures ?? [])
-	);
+	const projectSignatures = $derived<readonly string[]>(record.bim_summary?.asset_signatures ?? []);
 
 	const mappingsQuery = $derived(
 		projectSignatures.length > 0
-			? ctx.query.asset_mappings({
-					name: 'default',
-					where: { signature: { in: [...projectSignatures] } },
-					order_by: { label: 'asc' },
-					limit: Math.max(projectSignatures.length, 250),
-					omit: ['note', 'item_id.trade_specialty']
-				})
+			? everyRow((after) =>
+					ctx.query.asset_mappings({
+						name: 'default',
+						where: { signature: { in: [...projectSignatures] } },
+						order_by: { label: 'asc' },
+						limit: 500,
+						after,
+						omit: ['note', 'item_id.trade_specialty']
+					})
+				)
 			: null
 	);
+	const readError = $derived(
+		bimTasksQuery.error ?? matrixQuery.error ?? mappingsQuery?.error ?? null
+	);
 
-	const mappings = $derived<readonly AssetMappingRef[]>(mappingsQuery?.current?.rows ?? []);
+	const mappings = $derived<readonly AssetMappingRef[]>(mappingsQuery?.current ?? []);
 
-	const matrixRows = $derived(matrixQuery.current?.rows ?? []);
+	const matrixRows = $derived(matrixQuery.current ?? []);
 	const matrixById = $derived(new Map(matrixRows.map((r) => [r.id, r] as const)));
 	const matrixByCode = $derived(new Map(matrixRows.map((r) => [r.code, r] as const)));
 	const matrixIdByCode = $derived(new Map(matrixRows.map((r) => [r.code, r.id] as const)));
@@ -291,7 +227,6 @@
 		return (rows.find((r) => r.code === 'default') ?? rows[0])?.exclude_ifc_classes ?? undefined;
 	});
 
-	// Load full ExtractedBimModel JSON once when `record.bim_takeoff` is present
 	type TakeoffRef = NonNullable<Row<'projects'>['bim_takeoff']>;
 
 	const takeoffLoader = async_action((takeoffRef: TakeoffRef) =>
@@ -337,7 +272,6 @@
 		}
 	);
 
-	// ── State ──
 	let activeLens = $state<WorkbenchLens>('classify');
 	let classifyFilter = $state<'all' | 'unmatched' | 'proposals'>('all');
 	let focusedRowKey = $state<string | null>(null);
@@ -378,21 +312,23 @@
 			)
 	);
 	const cleaningIfc = $derived(ifcCleaner.phase.status === 'running');
-	const bimBusy = $derived(bimWriter.pending || cleaningIfc);
+	const catalogRead = $derived(
+		matrixQuery.current !== undefined &&
+			(mappingsQuery === null || mappingsQuery.current !== undefined)
+	);
+	const bimBusy = $derived(bimWriter.pending || cleaningIfc || !catalogRead);
 	let bimUploadInput = $state<HTMLInputElement | null>(null);
 
-	// Clear active run baseline once server finishes updating `bim_summary.analyzed_at` or fails.
 	watch(
 		() =>
 			pipeline.status === 'running' &&
 			((record.bim_summary?.analyzed_at ?? null) !== pipeline.baselineAt ||
-				record.bim_costing_error != null),
+				record.bim_status === 'failed'),
 		(finished) => {
 			if (finished) pipeline = { status: 'idle' };
 		}
 	);
 
-	// New Item Matrix item sheet state (shared by 3D tap card and Classify lens)
 	let addItemSheet = $state<AddItemSheetState>({ status: 'closed' });
 	function patchAddItemDraft(patch: Partial<NewItemDraft>) {
 		if (addItemSheet.status !== 'editing') return;
@@ -403,11 +339,9 @@
 		return s.length > 0 ? s : fallback;
 	};
 
-	// Costing inline edit state
 	const figuresSaver = use_act(ctx);
 	let figures = $state.raw<Figures>({ kind: 'clean' });
 
-	// ── Derived workflow status ──
 	const projectBimFile = $derived(record.bim_file ?? null);
 	const activeIfcSrc = $derived(projectBimFile ? ctx.file_url(projectBimFile) : '');
 	const viewer = $derived(projectBimFile ? import('../../../lib/viewer/IfcViewer.svelte') : null);
@@ -426,18 +360,21 @@
 	const bimUploading = $derived(pipeline.status === 'uploading');
 	const bimStreaming = $derived(pipeline.status === 'streaming');
 	const runError = $derived(
-		pipeline.status === 'failed' ? pipeline.error : (record.bim_costing_error ?? null)
+		pipeline.status === 'failed'
+			? pipeline.error
+			: record.bim_status === 'failed'
+				? (record.bim_error ?? null)
+				: null
 	);
 	const isRunning = $derived(
 		pipeline.status === 'streaming' ||
 			analyzer.pending ||
 			(pipeline.status === 'running' &&
-				!record.bim_costing_error &&
+				record.bim_status !== 'failed' &&
 				(record.bim_summary?.analyzed_at ?? null) === pipeline.baselineAt) ||
-			(record.bim_takeoff != null && record.bim_costing_dirty && !record.bim_costing_error)
+			record.bim_status === 'analyzing'
 	);
 
-	// ── Live BOQ figures ──
 	const editedFigures = $derived(
 		figures.kind !== 'clean' && singleEstimate !== null && figures.estimate === singleEstimate.id
 			? figures
@@ -506,8 +443,7 @@
 		}
 	);
 
-	// ── Tasks & 3D highlights ──
-	const rawBimTasks = $derived(bimTasksQuery.current?.rows ?? []);
+	const rawBimTasks = $derived(bimTasksQuery.current ?? []);
 	const bimTasks = $derived<IFCViewerTask[]>(
 		rawBimTasks.flatMap((task) =>
 			(task.bim_express_ids?.length ?? 0) > 0
@@ -604,7 +540,6 @@
 		return [];
 	});
 
-	// ── Actions ──
 	function highlightIn3d(expressIds: readonly number[], label: string, rowKey: string) {
 		if (focusedRowKey === rowKey) {
 			focusedRowKey = null;
@@ -822,24 +757,9 @@
 		);
 	}
 
-	function syncEstimateAfterTunnelChange() {
+	function syncEstimateAfterProposal() {
 		if (!singleEstimate || costingLocked || !canPrice || !record.bim_takeoff) return;
 		estimateSync.run(ctx.run('analyze_bim_file', { project_id: record.id, phase: 'cost' }));
-	}
-
-	function basisForUnit(unit: MatrixUnit): DirectMatrixBasis {
-		switch (unit) {
-			case 'm':
-				return 'length';
-			case 'm2':
-				return 'area';
-			case 'm3':
-				return 'volume';
-			case 'kg':
-				return 'weight';
-			default:
-				return 'count';
-		}
 	}
 
 	function openAddNewItemSheet(target: ReclassifyTarget | null) {
@@ -991,7 +911,6 @@
 		);
 	}
 
-	/** Streams a model into the project's takeoff; a model the stream cannot get through is a failed read. */
 	const takeOff = (projectId: Id<'projects'>, source: File | string) =>
 		Effect.suspend(() => {
 			pipeline = { status: 'streaming', notice: null };
@@ -1005,7 +924,6 @@
 		);
 
 	type Takeoff = ReturnType<typeof takeOff>;
-	/** A takeoff, whole: from the stored model, or with the new model's upload and write ahead of it. */
 	function runTakeoff(
 		chain: Effect.Effect<
 			Effect.Success<Takeoff> | { readonly kind: 'pending_approval' | 'running' },
@@ -1049,7 +967,7 @@
 				const stored = yield* ctx.update.projects([
 					{ target: { id: projectId, revision }, set: { bim_file } }
 				]);
-				// a model held for approval is taken off once it is the project's
+
 				return stored.kind === 'committed' ? yield* takeOff(projectId, file) : stored;
 			})
 		);
@@ -1092,36 +1010,6 @@
 			icon: 'lucide:leaf'
 		}
 	]);
-
-	const unitOptions = $derived<readonly ComboboxOption<MatrixUnit>[]>(
-		UNIT_VALUES.map((value) => ({
-			value,
-			label: enum_text(value, { t: rawT, model: 'item_matrix', field: 'unit' })
-		}))
-	);
-	const basisOptions = $derived<readonly ComboboxOption<DirectMatrixBasis>[]>(
-		BASIS_VALUES.map((value) => ({
-			value,
-			label: enum_text(value, { t: rawT, model: 'item_matrix', field: 'quantity_basis' })
-		}))
-	);
-	const disciplineOptions = $derived<readonly ComboboxOption<MatrixDiscipline>[]>(
-		DISCIPLINE_VALUES.map((value) => ({
-			value,
-			label: enum_text(value, { t: rawT, model: 'item_matrix', field: 'discipline' })
-		}))
-	);
-	const tradeOptions = $derived<readonly ComboboxOption<TradeSpecialty>[]>(
-		TRADE_SPECIALTIES.map((value) => ({
-			value,
-			label: enum_text(value, { t: rawT, model: 'item_matrix', field: 'trade_specialty' })
-		}))
-	);
-
-	function elementStoreyHint(element: IFCSelectedElement): string | null {
-		const hit = element.properties.find((p) => /storey|level|floor/i.test(p.name));
-		return hit?.value?.trim() || null;
-	}
 </script>
 
 {#if canUpdateProject}
@@ -1135,153 +1023,29 @@
 {/if}
 
 {#snippet tapActionCard(element: IFCSelectedElement)}
-	{#if activeLens === 'tasks'}
-		{#if focusedTask}
-			{@const isBound = (focusedTask.bim_express_ids ?? []).includes(element.expressId)}
-			<Inline align="center" justify="between" gap="xs">
-				<span class="min-w-0 truncate text-micro text-muted-foreground">
-					{focusedTask.task_code}{#if isBound}
-						· {t('tasks.bim_tagged_short')}{/if}
-				</span>
-				{#if canEditTask}
-					<Button
-						variant={isBound ? 'outline' : 'secondary'}
-						class="h-6 px-2 text-micro"
-						disabled={bimBusy}
-						onclick={() => toggleElementOnFocusedTask(element)}
-					>
-						<Icon name={isBound ? 'lucide:minus' : 'lucide:plus'} class="size-3" />
-						{isBound ? t('bim_bench.unbind_element') : t('bim_bench.bind_element')}
-					</Button>
-				{/if}
-			</Inline>
-		{:else if canCreateTask}
-			<Inline align="center" justify="end">
-				<Button
-					variant="secondary"
-					class="h-6 px-2 text-micro"
-					onclick={() => createTaskFromBim(element)}
-				>
-					<Icon name="lucide:plus" class="size-3" />
-					{t('bim_bench.new_task_short')}
-				</Button>
-			</Inline>
-		{/if}
-	{:else}
-		{@const match = resolveTappedElement({
-			expressId: element.expressId,
-			ifcClassHint: element.subtitle,
-			extracted: extractedModel,
-			estimateLines: liveLines,
-			mappings
-		})}
-		{@const currentItemId =
-			match?.mapping?.item_id?.id ??
-			(match?.matrixCode ? (matrixByCode.get(match.matrixCode)?.id ?? null) : null)}
-		{@const heldByProposal = match?.mapping?.$approval != null}
-		{@const isUnmatched = currentItemId === null}
-		<Stack gap="xs">
-			<Inline align="center" justify="between" gap="xs">
-				<Inline gap="xs" align="center" class="min-w-0">
-					{#if isUnmatched}
-						<Badge variant="warning" class="text-tiny">{t('bim_costing.status_unmatched')}</Badge>
-					{:else}
-						<span class="min-w-0 truncate font-mono text-micro text-muted-foreground">
-							{match?.matrixCode}{#if match && match.elementCount > 0}
-								· {match.elementCount}{/if}
-						</span>
-					{/if}
-				</Inline>
-				<Inline gap="xs" align="center" class="shrink-0">
-					{#if match && match.expressIds.length > 1}
-						<Button
-							size="icon"
-							variant="ghost"
-							class="size-6 shrink-0"
-							aria-label={t('bim_bench.isolate_same_type')}
-							hint={t('bim_bench.isolate_same_type')}
-							onclick={() => highlightIn3d(match.expressIds, match.label, match.key)}
-						>
-							<Icon name="lucide:layers" class="size-3" />
-						</Button>
-					{/if}
-					{#if canCreateItem && !costingLocked}
-						<Button
-							variant={isUnmatched ? 'secondary' : 'ghost'}
-							class="h-6 shrink-0 px-2 text-micro"
-							onclick={() =>
-								openAddNewItemSheet({
-									source: 'tapped_element',
-									mapping: match?.mapping ?? null,
-									archetypeId: match?.archetypeId ?? null,
-									lineKey: match?.matchedLines[0]?.asset_key ?? null,
-									expressId: element.expressId,
-									storey: elementStoreyHint(element),
-									previousMatrixCode: match?.matrixCode ?? null,
-									previousClassification: match?.label ?? element.title,
-									ifcClass: match?.ifcClass ?? element.subtitle ?? 'IFCBUILDINGELEMENTPROXY',
-									service: match?.service ?? null,
-									label: match?.label ?? element.title
-								})}
-						>
-							<Icon name="lucide:plus" class="size-3" />
-							{t('bim_bench.new_item_short')}
-						</Button>
-					{/if}
-				</Inline>
-			</Inline>
-			{#if costingLocked}
-				<Inline align="center" justify="between" gap="xs">
-					<span class="min-w-0 truncate text-micro text-muted-foreground">
-						{t('bim_costing.locked_hint')}
-					</span>
-					{#if canEditCosting}
-						<Button
-							variant="outline"
-							class="h-6 px-2 text-micro"
-							disabled={bimBusy}
-							onclick={unlockBaselinedEstimate}
-						>
-							{t('bim_bench.unlock_estimate')}
-						</Button>
-					{/if}
-				</Inline>
-			{:else if (canEditMapping || canEditCosting) && !heldByProposal}
-				<Picker
-					{ctx}
-					of="item_matrix"
-					where={{
-						category: { eq: 'bim_asset' },
-						quantity_basis: { ne: 'derived' },
-						active: { eq: true }
-					}}
-					value={currentItemId}
-					disabled={bimBusy}
-					on_change={(nextId) => {
-						if (nextId === currentItemId) return;
-						applyManualReclassification({
-							target: {
-								source: 'tapped_element',
-								mapping: match?.mapping ?? null,
-								archetypeId: match?.archetypeId ?? null,
-								lineKey: match?.matchedLines[0]?.asset_key ?? null,
-								expressId: element.expressId,
-								storey: elementStoreyHint(element),
-								previousMatrixCode: match?.matrixCode ?? null,
-								previousClassification: match?.label ?? element.title,
-								ifcClass: match?.ifcClass ?? element.subtitle ?? 'IFCBUILDINGELEMENTPROXY',
-								service: match?.service ?? null,
-								label: match?.label ?? element.title
-							},
-							nextItemId: nextId
-						});
-					}}
-				/>
-			{:else if heldByProposal}
-				<Badge variant="warning" class="text-tiny">{t('bim_step.pending_approval')}</Badge>
-			{/if}
-		</Stack>
-	{/if}
+	<BimTapActionCard
+		{ctx}
+		{element}
+		{activeLens}
+		{focusedTask}
+		{extractedModel}
+		{liveLines}
+		{mappings}
+		{matrixIdByCode}
+		{canEditTask}
+		{canCreateTask}
+		{canCreateItem}
+		{canEditMapping}
+		{canEditCosting}
+		{costingLocked}
+		{bimBusy}
+		onToggleElementOnTask={toggleElementOnFocusedTask}
+		onCreateTaskFromBim={createTaskFromBim}
+		onHighlightIn3d={highlightIn3d}
+		onOpenAddNewItem={openAddNewItemSheet}
+		onUnlockEstimate={unlockBaselinedEstimate}
+		onReclassify={(target, nextItemId) => applyManualReclassification({ target, nextItemId })}
+	/>
 {/snippet}
 
 {#snippet viewerPane()}
@@ -1321,7 +1085,6 @@
 		<Button
 			size="icon"
 			variant={active ? 'secondary' : 'ghost'}
-			class="size-7"
 			aria-label={t('bim_bench.highlight_task')}
 			hint={t('bim_bench.highlight_task')}
 			onclick={(e) => {
@@ -1334,7 +1097,6 @@
 		<Button
 			size="icon"
 			variant="ghost"
-			class="size-7"
 			aria-label={t('bim.open_task')}
 			hint={t('bim.open_task')}
 			onclick={(e) => {
@@ -1401,7 +1163,7 @@
 			onRerun={() => startAnalyzeRun('all')}
 			{...canEditCosting ? { onUnlock: unlockBaselinedEstimate } : {}}
 			{...extractedModel ? { onDownloadCleanIfc: downloadCleanIfc } : {}}
-			onProposalDecided={syncEstimateAfterTunnelChange}
+			onProposalDecided={syncEstimateAfterProposal}
 		/>
 	{:else if activeLens === 'costing'}
 		<BimCostingLens
@@ -1440,18 +1202,19 @@
 			{#if focusedTask}
 				<Surface tone="subtle" padding="xs" radius="control">
 					<Inline align="center" justify="between" gap="xs">
-						<Inline gap="xs" align="center" class="min-w-0">
-							<Icon name="lucide:mouse-pointer-click" class="size-3.5 shrink-0 text-primary" />
-							<span class="min-w-0 truncate text-xs text-foreground">
-								{t('bim_bench.binding_compact', {
-									code: focusedTask.task_code,
-									count: focusedTask.bim_express_ids?.length ?? 0
-								})}
-							</span>
-						</Inline>
+						<div class="min-w-0">
+							<Inline gap="xs" align="center">
+								<Icon name="lucide:mouse-pointer-click" class="size-3.5 shrink-0 text-primary" />
+								<span class="min-w-0 truncate text-xs text-foreground">
+									{t('bim_bench.binding_compact', {
+										code: focusedTask.task_code,
+										count: focusedTask.bim_express_ids?.length ?? 0
+									})}
+								</span>
+							</Inline>
+						</div>
 						<Button
 							variant="ghost"
-							class="h-6 shrink-0 px-2 text-micro"
 							onclick={() => {
 								focusedRowKey = null;
 								onFocusChange(null);
@@ -1514,205 +1277,124 @@
 {/snippet}
 
 {#if !projectBimFile || !hasClassification}
-	<!-- Pre-classification: ONE simple full-view card -->
-	<Bound size="fill" inset>
-		<Center measure="reading">
-			{#if !projectBimFile}
-				<EmptyState
-					variant="card"
-					icon="file"
-					title={t('component.no_ifc_model')}
-					hint={t('bim_bench.empty_upload_hint')}
-				>
-					{#if canUpdateProject}
-						<Button variant="brand" disabled={bimUploading} onclick={() => bimUploadInput?.click()}>
-							{#if bimUploading}
-								<Spinner class="size-3.5" />
-							{:else}
-								<Icon name="lucide:upload" class="size-3.5" />
-							{/if}
-							{t('component.upload_ifc_model')}
-						</Button>
-					{/if}
-				</EmptyState>
-			{:else if isRunning}
-				<Surface tone="card" padding="md" radius="control">
-					<Stack gap="sm">
-						<Inline gap="sm" align="center" aria-live="polite">
-							<Spinner class="size-4 shrink-0" />
-							<span class="text-label">{t('bim_workflow.step1_running_title')}</span>
-						</Inline>
-						{#if bimStreamNotice}
-							<p class="text-xs text-muted-foreground">{bimStreamNotice}</p>
-						{/if}
-						{#if activeRun}
-							<RunStatus {ctx} automation="analyze_bim_file" run={activeRun} />
-						{/if}
-					</Stack>
-				</Surface>
-			{:else if runError}
-				<Surface tone="card" padding="md" radius="control">
-					<Stack gap="md">
-						<Alert.Root variant="destructive">
-							<Alert.Title>{t('bim_workflow.step1_failed_title')}</Alert.Title>
-							<Alert.Description>{runError}</Alert.Description>
-						</Alert.Root>
-						<Cluster gap="xs">
-							{#if canRunAnalyze}
-								<Button variant="brand" onclick={() => startAnalyzeRun('all')}>
-									<Icon name="lucide:refresh-cw" class="size-3.5" />
-									{t('bim_workflow.retry_step1')}
-								</Button>
-							{/if}
-							{#if canUpdateProject}
-								<Button variant="outline" onclick={() => bimUploadInput?.click()}>
-									<Icon name="lucide:upload" class="size-3.5" />
-									{t('component.replace_ifc_model')}
-								</Button>
-							{/if}
-						</Cluster>
-					</Stack>
-				</Surface>
-			{:else}
-				<EmptyState
-					variant="card"
-					icon="file"
-					title={t('bim_bench.start_classify_title')}
-					hint={t('bim_bench.start_classify_hint')}
-				>
-					<Stack gap="sm" align="center">
-						<Badge variant="outline" class="font-mono text-tiny">
-							<Icon name="lucide:file-box" class="size-3" />
-							{projectBimFile.name}{#if record.bim_version}
-								· {record.bim_version}{/if}
-						</Badge>
-						<Cluster gap="xs">
-							{#if canRunAnalyze}
-								<Button variant="brand" onclick={() => startAnalyzeRun('all')}>
-									<Icon name="lucide:sparkles" class="size-3.5" />
-									{t('bim_bench.start_classify_cta')}
-								</Button>
-							{/if}
-							{#if canUpdateProject}
-								<Button variant="outline" onclick={() => bimUploadInput?.click()}>
-									<Icon name="lucide:upload" class="size-3.5" />
-									{t('component.replace_ifc_model')}
-								</Button>
-							{/if}
-						</Cluster>
-					</Stack>
-				</EmptyState>
-			{/if}
-		</Center>
-	</Bound>
+	<BimWorkbenchEmpty
+		{ctx}
+		{projectBimFile}
+		bimVersion={record.bim_version ?? null}
+		{canUpdateProject}
+		{canRunAnalyze}
+		{bimUploading}
+		{isRunning}
+		{bimStreamNotice}
+		{activeRun}
+		{runError}
+		onUploadClick={() => bimUploadInput?.click()}
+		onStartAnalyze={() => startAnalyzeRun('all')}
+	/>
 {:else}
-	<!-- Main Unified 5-Lens BIM Workbench -->
 	<Bound size="fill" inset>
 		<Stack gap="sm" size="fill">
 			<Surface tone="subtle" padding="xs" radius="control">
 				<Cluster align="center" justify="between" gap="xs">
-					<Inline gap="xs" align="center" class="min-w-0">
-						<Icon name="lucide:file-box" class="size-3.5 shrink-0 text-muted-foreground" />
-						<a
-							href={activeIfcSrc}
-							download={projectBimFile.name}
-							class="max-w-44 truncate font-mono text-xs text-foreground hover:underline"
-							title={projectBimFile.name}
-						>
-							{projectBimFile.name}
-						</a>
-						{#if record.bim_version}
-							<Badge variant="outline" class="shrink-0 font-mono text-tiny">
-								{record.bim_version}
-							</Badge>
-						{/if}
-						{#if canUpdateProject}
-							<Button
-								size="icon"
-								variant="ghost"
-								class="size-6"
-								disabled={bimUploading || bimStreaming}
-								aria-label={t('component.replace_ifc_model')}
-								hint={t('component.replace_ifc_model')}
-								onclick={() => bimUploadInput?.click()}
+					<div class="min-w-0">
+						<Inline gap="xs" align="center">
+							<Icon name="lucide:file-box" class="size-3.5 shrink-0 text-muted-foreground" />
+							<a
+								href={activeIfcSrc}
+								download={projectBimFile.name}
+								class="max-w-44 truncate font-mono text-xs text-foreground hover:underline"
+								title={projectBimFile.name}
 							>
-								{#if bimUploading}
-									<Spinner class="size-3" />
-								{:else}
-									<Icon name="lucide:upload" class="size-3" />
-								{/if}
-							</Button>
-						{/if}
-						<span class="inline-flex size-8 shrink-0 pointer-coarse:size-9" aria-live="polite">
-							{#if isRunning || runError || bimTasksQuery.error || takeoffError}
-								{@const status = isRunning
-									? (bimStreamNotice ?? t('bim_workflow.step1_running_title'))
-									: (runError ??
-										bimTasksQuery.error?.message ??
-										takeoffError ??
-										t('bim_workflow.step1_failed_title'))}
-								<Popover.Root>
-									<Popover.Trigger
-										class="inline-flex size-full items-center justify-center rounded-sm hover:bg-accent"
-										aria-label={status}
-										title={status}
-									>
-										{#if isRunning}<Spinner class="size-4" />{:else}<Icon
-												name="lucide:triangle-alert"
-												class="size-4 text-destructive"
-											/>{/if}
-									</Popover.Trigger>
-									<Popover.Content align="start" max_width={400} class="wrap-anywhere">
-										<Stack gap="sm">
-											{#if isRunning}
-												<Surface tone="subtle" padding="xs" radius="control">
-													<Inline gap="sm" align="center" aria-live="polite">
-														<Spinner class="size-3.5 shrink-0" />
-														<span class="min-w-0 text-xs text-muted-foreground">
-															{bimStreamNotice ?? t('bim_workflow.step1_running_title')}
-														</span>
-														{#if activeRun}
-															<RunStatus {ctx} automation="analyze_bim_file" run={activeRun} />
-														{/if}
-													</Inline>
-												</Surface>
-											{:else if runError}
-												<Alert.Root variant="destructive">
-													<Alert.Title>{t('bim_workflow.step1_failed_title')}</Alert.Title>
-													<Alert.Description>{runError}</Alert.Description>
-												</Alert.Root>
-											{/if}
-
-											{#if bimTasksQuery.error}
-												<Alert.Root variant="destructive">
-													<Alert.Description>{bimTasksQuery.error.message}</Alert.Description>
-												</Alert.Root>
-											{/if}
-
-											{#if takeoffError}
-												<Alert.Root variant="destructive">
-													<Inline align="center" justify="between" gap="sm">
-														<Alert.Description>{takeoffError}</Alert.Description>
-														{#if record.bim_takeoff}
-															{@const takeoffRef = record.bim_takeoff}
-															<Button
-																variant="outline"
-																class="h-6 shrink-0 px-2 text-micro"
-																onclick={() => loadTakeoff(takeoffRef)}
-															>
-																<Icon name="lucide:refresh-cw" class="size-3" />
-																{t('bim_workflow.retry_step1')}
-															</Button>
-														{/if}
-													</Inline>
-												</Alert.Root>
-											{/if}
-										</Stack>
-									</Popover.Content>
-								</Popover.Root>
+								{projectBimFile.name}
+							</a>
+							{#if record.bim_version}
+								<Badge variant="outline" class="shrink-0 font-mono text-tiny">
+									{record.bim_version}
+								</Badge>
 							{/if}
-						</span>
-					</Inline>
+							{#if canUpdateProject}
+								<Button
+									size="icon"
+									variant="ghost"
+									disabled={bimUploading || bimStreaming}
+									aria-label={t('component.replace_ifc_model')}
+									hint={t('component.replace_ifc_model')}
+									onclick={() => bimUploadInput?.click()}
+								>
+									{#if bimUploading}
+										<Spinner class="size-3.5" />
+									{:else}
+										<Icon name="lucide:upload" class="size-3.5" />
+									{/if}
+								</Button>
+							{/if}
+							<span class="inline-flex size-8 shrink-0 pointer-coarse:size-9" aria-live="polite">
+								{#if isRunning || runError || readError || takeoffError}
+									{@const status = isRunning
+										? (bimStreamNotice ?? t('bim_workflow.step1_running_title'))
+										: (runError ??
+											readError?.message ??
+											takeoffError ??
+											t('bim_workflow.step1_failed_title'))}
+									<Popover.Root>
+										<Popover.Trigger
+											class="inline-flex size-full items-center justify-center rounded-sm hover:bg-accent"
+											aria-label={status}
+											title={status}
+										>
+											{#if isRunning}<Spinner class="size-4" />{:else}<Icon
+													name="lucide:triangle-alert"
+													class="size-4 text-destructive"
+												/>{/if}
+										</Popover.Trigger>
+										<Popover.Content align="start" max_width={400} class="wrap-anywhere">
+											<Stack gap="sm">
+												{#if isRunning}
+													<Surface tone="subtle" padding="xs" radius="control">
+														<Inline gap="sm" align="center" aria-live="polite">
+															<Spinner class="size-3.5 shrink-0" />
+															<span class="min-w-0 text-xs text-muted-foreground">
+																{bimStreamNotice ?? t('bim_workflow.step1_running_title')}
+															</span>
+															{#if activeRun}
+																<RunStatus {ctx} automation="analyze_bim_file" run={activeRun} />
+															{/if}
+														</Inline>
+													</Surface>
+												{:else if runError}
+													<Alert.Root variant="destructive">
+														<Alert.Title>{t('bim_workflow.step1_failed_title')}</Alert.Title>
+														<Alert.Description>{runError}</Alert.Description>
+													</Alert.Root>
+												{/if}
+
+												{#if readError}
+													<Alert.Root variant="destructive">
+														<Alert.Description>{readError.message}</Alert.Description>
+													</Alert.Root>
+												{/if}
+
+												{#if takeoffError}
+													<Alert.Root variant="destructive">
+														<Inline align="center" justify="between" gap="sm">
+															<Alert.Description>{takeoffError}</Alert.Description>
+															{#if record.bim_takeoff}
+																{@const takeoffRef = record.bim_takeoff}
+																<Button variant="outline" onclick={() => loadTakeoff(takeoffRef)}>
+																	<Icon name="lucide:refresh-cw" class="size-3.5" />
+																	{t('bim_workflow.retry_step1')}
+																</Button>
+															{/if}
+														</Inline>
+													</Alert.Root>
+												{/if}
+											</Stack>
+										</Popover.Content>
+									</Popover.Root>
+								{/if}
+							</span>
+						</Inline>
+					</div>
 
 					<TabStrip
 						level={2}
@@ -1744,169 +1426,18 @@
 	</Bound>
 {/if}
 
-<Sheet
-	open={addItemSheet.status !== 'closed'}
-	on_open_change={(open) => {
-		if (!open && !bimWriter.pending) {
-			addItemSheet = { status: 'closed' };
-		}
-	}}
-	title={t('bim_step.new_matrix_title')}
-	memory="construction:bim-add-item"
->
-	{#if addItemSheet.status !== 'closed'}
-		{@const sheetTarget = addItemSheet.target}
-		{@const draft = addItemSheet.draft}
-		{@const submitting = bimWriter.pending}
-		<Bound size="content" inset>
-			<Stack gap="md">
-				{#if sheetTarget}
-					<Surface tone="subtle" padding="xs" radius="control">
-						<span class="text-xs font-medium text-foreground">
-							{t('bim_bench.assign_to_asset', { label: sheetTarget.label })}
-						</span>
-					</Surface>
-				{/if}
-				<Grid minimum="compact" gap="sm">
-					<FieldControl id={`${uid}-add-code`} label={t('models.item_matrix.fields.code')} required>
-						<Input
-							id={`${uid}-add-code`}
-							value={draft.code}
-							oninput={(e) => patchAddItemDraft({ code: e.currentTarget.value })}
-							disabled={submitting}
-							placeholder={t('models.item_matrix.fields.code')}
-							class="font-mono text-xs"
-						/>
-					</FieldControl>
-					<FieldControl id={`${uid}-add-name`} label={t('models.item_matrix.fields.name')} required>
-						<Input
-							id={`${uid}-add-name`}
-							value={draft.name}
-							oninput={(e) => patchAddItemDraft({ name: e.currentTarget.value })}
-							disabled={submitting}
-							class="text-xs"
-						/>
-					</FieldControl>
-					<FieldControl
-						id={`${uid}-add-discipline`}
-						label={t('models.item_matrix.fields.discipline')}
-					>
-						<Combobox
-							id={`${uid}-add-discipline`}
-							options={disciplineOptions}
-							value={draft.discipline}
-							disabled={submitting}
-							searchable={false}
-							on_change={(next) => {
-								if (next) patchAddItemDraft({ discipline: next });
-							}}
-						/>
-					</FieldControl>
-					<FieldControl
-						id={`${uid}-add-trade`}
-						label={t('models.item_matrix.fields.trade_specialty')}
-					>
-						<Combobox
-							id={`${uid}-add-trade`}
-							options={tradeOptions}
-							value={draft.trade}
-							disabled={submitting}
-							searchable={true}
-							on_change={(next) => {
-								if (next) patchAddItemDraft({ trade: next });
-							}}
-						/>
-					</FieldControl>
-					<FieldControl id={`${uid}-add-unit`} label={t('models.item_matrix.fields.unit')}>
-						<Combobox
-							id={`${uid}-add-unit`}
-							options={unitOptions}
-							value={draft.unit}
-							disabled={submitting}
-							searchable={false}
-							on_change={(next) => {
-								if (next) patchAddItemDraft({ unit: next, basis: basisForUnit(next) });
-							}}
-						/>
-					</FieldControl>
-					<FieldControl
-						id={`${uid}-add-basis`}
-						label={t('models.item_matrix.fields.quantity_basis')}
-					>
-						<Combobox
-							id={`${uid}-add-basis`}
-							options={basisOptions}
-							value={draft.basis}
-							disabled={submitting}
-							searchable={false}
-							on_change={(next) => {
-								if (next) patchAddItemDraft({ basis: next });
-							}}
-						/>
-					</FieldControl>
-					<FieldControl
-						id={`${uid}-add-rate`}
-						label={`${t('models.item_matrix.fields.unit_rate')} (${record.currency})`}
-					>
-						<Input
-							id={`${uid}-add-rate`}
-							value={draft.rate}
-							oninput={(e) => patchAddItemDraft({ rate: e.currentTarget.value })}
-							disabled={submitting}
-							type="number"
-							class="text-right font-mono text-xs tabular-nums"
-						/>
-					</FieldControl>
-					<FieldControl
-						id={`${uid}-add-waste`}
-						label={t('models.item_matrix.fields.waste_factor_pct')}
-					>
-						<Input
-							id={`${uid}-add-waste`}
-							value={draft.waste}
-							oninput={(e) => patchAddItemDraft({ waste: e.currentTarget.value })}
-							disabled={submitting}
-							type="number"
-							class="text-right font-mono text-xs tabular-nums"
-						/>
-					</FieldControl>
-					<FieldControl
-						id={`${uid}-add-carbon`}
-						label={t('models.item_matrix.fields.carbon_factor')}
-					>
-						<Input
-							id={`${uid}-add-carbon`}
-							value={draft.carbon}
-							oninput={(e) => patchAddItemDraft({ carbon: e.currentTarget.value })}
-							disabled={submitting}
-							type="number"
-							class="text-right font-mono text-xs tabular-nums"
-						/>
-					</FieldControl>
-				</Grid>
-
-				<Cluster justify="end" gap="xs">
-					<Button
-						variant="ghost"
-						disabled={submitting}
-						onclick={() => (addItemSheet = { status: 'closed' })}
-					>
-						{t('bim_step.cancel')}
-					</Button>
-					<Button
-						variant="brand"
-						disabled={submitting || !draft.code.trim() || !draft.name.trim()}
-						onclick={handleCreateAndAssignItem}
-					>
-						{#if submitting}
-							<Spinner class="size-3.5" />
-						{:else}
-							<Icon name="lucide:plus" class="size-3.5" />
-						{/if}
-						{t('bim_step.create_matrix_item')}
-					</Button>
-				</Cluster>
-			</Stack>
-		</Bound>
-	{/if}
-</Sheet>
+{#if addItemSheet.status === 'editing'}
+	{#await import('./BimAddItemSheet.svelte') then mod}
+		<mod.default
+			{ctx}
+			open={true}
+			currency={record.currency}
+			targetLabel={addItemSheet.target?.label ?? null}
+			draft={addItemSheet.draft}
+			submitting={bimWriter.pending}
+			onPatchDraft={patchAddItemDraft}
+			onSubmit={handleCreateAndAssignItem}
+			onClose={() => (addItemSheet = { status: 'closed' })}
+		/>
+	{/await}
+{/if}

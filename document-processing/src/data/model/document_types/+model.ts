@@ -1,5 +1,32 @@
-import { model } from '@norbital-ai/fuselage';
-import { FIELD_TYPES, problemOf, withKeys } from '../../../lib/document-type.js';
+import { model, type WriteCtx } from '@norbital-ai/fuselage';
+import { FIELD_TYPES, KEY, problemOf, withKeys } from '../../../lib/document-type.js';
+
+function refuseProblem(
+	problem: NonNullable<ReturnType<typeof problemOf>>,
+	row: number,
+	ctx: WriteCtx<'document_types'>
+) {
+	switch (problem.key) {
+		case 'errors.type_title':
+			return ctx.refuse(problem.key, { field: problem.field, row });
+		case 'errors.type_check_name':
+			return ctx.refuse(problem.key, { field: problem.field, row });
+		case 'errors.type_empty':
+		case 'errors.type_key':
+		case 'errors.type_choices':
+		case 'errors.type_attribute':
+		case 'errors.type_percent':
+		case 'errors.type_duplicate_name':
+		case 'errors.type_question':
+			return ctx.refuse(problem.key, { field: problem.field, row, values: problem.values });
+		case 'errors.type_path':
+			return ctx.refuse(problem.key, { field: problem.field, row, values: problem.values });
+		case 'errors.type_rule':
+			return ctx.refuse(problem.key, { field: problem.field, row, values: problem.values });
+		case 'errors.type_table':
+			return ctx.refuse(problem.key, { field: problem.field, row, values: problem.values });
+	}
+}
 
 export default model('document_types', {
 	description: 'models.document_types.description',
@@ -15,7 +42,6 @@ export default model('document_types', {
 			states: { draft: { to: ['published'] }, published: {} }
 		},
 		title: { kind: 'text', computed: "name + ' v' + string(version)" },
-		/** What to read, in groups. A repeating group is a list: one line per row of a table. */
 		sections: {
 			kind: 'json',
 			optional: true,
@@ -42,11 +68,8 @@ export default model('document_types', {
 				}
 			}
 		},
-		/** The values a document is named after once it is read. */
 		named_by: { kind: 'text', many: true, optional: true },
-		/** What the reader should know of these documents. */
 		guidance: { kind: 'text', optional: true },
-		/** Formulas over the values read, calculated. */
 		rules: {
 			kind: 'json',
 			optional: true,
@@ -60,7 +83,6 @@ export default model('document_types', {
 				}
 			}
 		},
-		/** Values compared with an entry of a lookup table, calculated. */
 		lookups: {
 			kind: 'json',
 			optional: true,
@@ -82,7 +104,6 @@ export default model('document_types', {
 				}
 			}
 		},
-		/** Questions the reader answers from the pages, with the words that show it. */
 		semantic_checks: {
 			kind: 'json',
 			optional: true,
@@ -107,33 +128,63 @@ export default model('document_types', {
 		fields: { exclude: ['status'] },
 		filled: { fields: ['version'] },
 		transform: function* (changes, ctx) {
+			for (const [row, { set }] of changes.entries()) {
+				const key = set.key.trim();
+				if (!KEY.test(key))
+					return yield* ctx.refuse('errors.type_key', { row, field: 'key', values: { name: key } });
+				if (set.name.trim() === '')
+					return yield* ctx.refuse('errors.type_title', { row, field: 'name' });
+			}
+			const keys = changes.map(({ set }) => set.key.trim());
 			const document_types = yield* ctx.query.document_types({
 				name: 'default',
-				where: { key: { in: changes.map(({ set }) => set.key) } },
+				where: { key: { in: keys } },
 				aggregate: { max: ['version'], by: 'key' },
-				limit: changes.length
+				limit: keys.length
 			});
 			const last = new Map(document_types.rows.map((row) => [row.key.key, row.max?.version ?? 0]));
 			return changes.map(({ set }) => {
-				const version = set.version ?? (last.get(set.key) ?? 0) + 1;
-				last.set(set.key, version);
-				return { ...set, sections: withKeys(set.sections), version };
+				const key = set.key.trim();
+				const version = set.version ?? (last.get(key) ?? 0) + 1;
+				last.set(key, version);
+				return { ...set, key, name: set.name.trim(), sections: withKeys(set.sections), version };
 			});
 		}
 	},
 	update: {
 		fields: { exclude: ['key', 'version'] },
 		transform: function* (changes, ctx) {
-			const lookup_tables = yield* ctx.query.lookup_tables({ name: 'default', limit: 1000 });
-			const tables = new Set(lookup_tables.rows.map((table) => table.key));
+			const referencedTables = [
+				...new Set(
+					changes.flatMap(({ after }) =>
+						after.status === 'published' ? (after.lookups ?? []).map((lookup) => lookup.table) : []
+					)
+				)
+			];
+			const tables =
+				referencedTables.length === 0
+					? new Set<string>()
+					: new Set(
+							(yield* ctx.query.lookup_tables({
+								name: 'default',
+								where: { key: { in: referencedTables } },
+								limit: referencedTables.length
+							})).rows.map((table) => table.key)
+						);
 			const sets = [];
 			for (const [row, { set, after }] of changes.entries()) {
+				if (set.name !== undefined && set.name.trim() === '')
+					return yield* ctx.refuse('errors.type_title', { row, field: 'name' });
 				const sections = withKeys(after.sections);
 				if (after.status === 'published') {
 					const problem = problemOf({ ...after, sections }, tables);
-					if (problem !== null) return yield* ctx.refuse(problem.key, { ...problem, row });
+					if (problem !== null) return yield* refuseProblem(problem, row, ctx);
 				}
-				sets.push(set.sections === undefined ? set : { ...set, sections });
+				sets.push({
+					...set,
+					...(set.name !== undefined ? { name: set.name.trim() } : {}),
+					...(set.sections !== undefined ? { sections } : {})
+				});
 			}
 			return sets;
 		}

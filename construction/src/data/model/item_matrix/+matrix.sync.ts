@@ -1,4 +1,4 @@
-import { sync, type Finding } from '@norbital-ai/fuselage';
+import { msg, sync, type Finding, type QueryRow } from '@norbital-ai/fuselage';
 import { BigDecimal, Option } from 'effect';
 import { TRADE_SPECIALTIES } from '../../../lib/trades.js';
 
@@ -31,9 +31,6 @@ const splitTokens = (raw: string | null | undefined): string[] =>
 		.map((s) => s.trim())
 		.filter(Boolean);
 
-/**
- * Bulk XLSX / CSV import and export for the Item Matrix.
- */
 export default sync('item_matrix', 'matrix', {
 	with: 'file',
 	parser: ['xlsx', 'csv'],
@@ -110,6 +107,33 @@ export default sync('item_matrix', 'matrix', {
 					severity: 'refuse'
 				});
 			}
+			const minSize = r.min_size_mm?.trim();
+			if (minSize && Option.isNone(BigDecimal.fromString(minSize))) {
+				findings.push({
+					at: r.$at,
+					field: 'min_size_mm',
+					message: msg('errors.matrix_numeric_decimal', { field: 'min_size_mm' }),
+					severity: 'refuse'
+				});
+			}
+			const maxSize = r.max_size_mm?.trim();
+			if (maxSize && Option.isNone(BigDecimal.fromString(maxSize))) {
+				findings.push({
+					at: r.$at,
+					field: 'max_size_mm',
+					message: msg('errors.matrix_numeric_decimal', { field: 'max_size_mm' }),
+					severity: 'refuse'
+				});
+			}
+			const ratio = r.ratio?.trim();
+			if (ratio && Option.isNone(BigDecimal.fromString(ratio))) {
+				findings.push({
+					at: r.$at,
+					field: 'ratio',
+					message: msg('errors.matrix_numeric_decimal', { field: 'ratio' }),
+					severity: 'refuse'
+				});
+			}
 			if (findings.length > 0) continue;
 			rows.push({
 				code,
@@ -120,8 +144,8 @@ export default sync('item_matrix', 'matrix', {
 				ifc_classes: splitTokens(r.ifc_classes),
 				match_keywords: splitTokens(r.match_keywords),
 				system_services: splitTokens(r.system_services),
-				min_size_mm: r.min_size_mm?.trim() || null,
-				max_size_mm: r.max_size_mm?.trim() || null,
+				min_size_mm: minSize || null,
+				max_size_mm: maxSize || null,
 				insulated: r.insulated ?? 'any',
 				topology_mode: r.topology_mode ?? 'auto',
 				unit: r.unit ?? 'ea',
@@ -131,7 +155,7 @@ export default sync('item_matrix', 'matrix', {
 				waste_factor_pct: waste || '0',
 				carbon_factor: carbon || '0',
 				derived_from: r.derived_from?.trim() || null,
-				ratio: r.ratio?.trim() || null,
+				ratio: ratio || null,
 				stands_in_for: r.stands_in_for?.trim() || null,
 				active: r.active ?? true
 			});
@@ -139,12 +163,12 @@ export default sync('item_matrix', 'matrix', {
 		return findings.length > 0 ? { rows: [], findings } : { rows };
 	},
 	write: function* (_input, ctx) {
-		const item_matrix = yield* ctx.query.item_matrix({
-			name: 'default',
-			order_by: { code: 'asc' },
-			limit: 10000
+		const items: QueryRow<'item_matrix'>[] = [];
+		yield* ctx.query.item_matrix({ name: 'default', limit: 500 }, function* (batch) {
+			items.push(...batch);
 		});
-		return item_matrix.rows.map((r) => ({
+		items.sort((a, b) => a.code.localeCompare(b.code));
+		return items.map((r) => ({
 			code: r.code,
 			name: r.name,
 			category: r.category,

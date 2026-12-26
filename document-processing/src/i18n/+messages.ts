@@ -4,7 +4,7 @@ export default messages({
 	'app.documents.title': 'Documents',
 	'app.documents.description':
 		'Read documents into data, check it against the pages, and approve it.',
-	'app.documents.guide_status': 'Which documents: to review, being read, or decided',
+	'app.documents.guide_status': 'Which documents: to review, in progress, or decided',
 	'app.documents.guide_documents': 'The documents; open one to check it beside its pages',
 	'app.documents.guide_new': 'Add documents from your files',
 	'app.documents.guide_actions': 'Approve, read again or export several at once',
@@ -24,7 +24,7 @@ export default messages({
 	'action.delete': 'Remove',
 
 	'list.review': 'To review',
-	'list.reading': 'Not read',
+	'list.reading': 'In progress',
 
 	'create.hint':
 		'Choose what the files are. The values are read and checked, then the document opens for review.',
@@ -55,11 +55,12 @@ export default messages({
 	'tab.values': 'Values',
 	'tab.report': 'Report',
 	'tab.details': 'Details',
+	'tab.review': 'Review',
 
 	'files.added': 'Files added. Reading again.',
 	'files.remove': 'Remove this file',
 	'files.remove_title': 'Remove {name}?',
-	'files.removed': 'File removed. Read again to bring the values up to date.',
+	'files.removed': 'File removed. Reading again.',
 	'viewer.files': 'Files',
 	'viewer.empty': 'No files',
 	'viewer.previous': 'Previous page',
@@ -75,6 +76,11 @@ export default messages({
 
 	'values.none': 'No values yet.',
 	'values.line': 'Line {line}',
+	'values.add_line': 'Add line',
+	'values.remove_line': 'Remove line {line}',
+	'values.no_lines': 'No lines yet.',
+	'values.restore_lines': 'Restore read lines',
+	'values.lines_updated': 'Lines updated.',
 	'values.yes': 'Yes',
 	'values.no': 'No',
 	'values.was': 'Read as {value}',
@@ -109,9 +115,19 @@ export default messages({
 	'check.no_evidence': 'The reader found nothing on the pages to show it.',
 	'check.unreadable': 'This page could not be read.',
 
+	'report.language': 'Report language',
+	'report.en': 'English',
+	'report.zh': '中文',
+	'report.pass': 'Passed',
+	'report.changed': 'Values marked * were corrected by a person.',
+
 	'review.title': 'Review',
 	'review.approve': 'Approve',
 	'review.approve_many': 'Documents with a failed check need a note, so approve those one by one.',
+	'review.approve_none_clean':
+		'Every selected document has a failed check and needs a review note.',
+	'review.approved_partial':
+		'Approved {approved}. {skipped} with failed checks still need a review note.',
 	'review.reject': 'Reject',
 	'review.closed': 'Decided. Choose Review again to change it.',
 	'review.reopen': 'Review again',
@@ -152,6 +168,7 @@ export default messages({
 	'type.rule': 'Check',
 	'type.formula': 'Formula',
 	'type.formula_names': 'Names to use:',
+	'type.formula_list_hint': 'List groups use .all(r, …) or .exists(r, …):',
 	'type.severity': 'If it fails',
 	'type.error': 'Failed',
 	'type.warning': 'Look again',
@@ -164,6 +181,8 @@ export default messages({
 	'type.code': 'Looked up by',
 	'type.code_help': 'The value that finds the entry, such as an item code.',
 	'type.attribute': 'Figure in the list',
+	'type.attribute_more': 'From the first {count} entries. Type any other name.',
+	'type.tables_more': 'Only the first {count} lookup tables are listed.',
 	'type.percent': 'Percent',
 	'type.question': 'Question',
 	'type.add_section': 'Add a group',
@@ -178,6 +197,11 @@ export default messages({
 	'type.publish': 'Publish',
 	'type.published': 'Published. New documents can use it.',
 	'type.new_version': 'New version',
+
+	'entries.add_figure': 'Add figure',
+	'entries.no_figures': 'No figures yet.',
+	'entries.figure_name': 'Figure',
+	'entries.figure_value': 'Value',
 
 	'models.documents.label': 'Documents',
 	'models.documents.singular': 'Document',
@@ -221,6 +245,7 @@ export default messages({
 	'models.source_files.description':
 		'One file of a document: a PDF, photo, scan, spreadsheet, Word or text file.',
 	'models.source_files.fields.title': 'Name',
+	'models.source_files.fields.file': 'File',
 	'models.source_files.fields.document_id': 'Document',
 
 	'models.document_types.label': 'Document types',
@@ -228,6 +253,10 @@ export default messages({
 	'models.document_types.description':
 		'One version of a kind of document: the values read from it and the checks made on them. Published versions never change.',
 	'models.document_types.fields.title': 'Document type',
+	'models.document_types.fields.key': 'Key',
+	'models.document_types.fields.name': 'Name',
+	'models.document_types.fields.version': 'Version',
+	'models.document_types.fields.status': 'Status',
 	'models.document_types.fields.status.draft': 'Draft',
 	'models.document_types.fields.status.published': 'Published',
 	'models.document_types.fields.sections': 'Values to read',
@@ -244,6 +273,8 @@ export default messages({
 	'models.lookup_tables.singular': 'Lookup table',
 	'models.lookup_tables.description':
 		'A list documents are checked against: approved suppliers, agreed prices, limits in a specification.',
+	'models.lookup_tables.fields.key': 'Key',
+	'models.lookup_tables.fields.name': 'Name',
 	'models.lookup_tables.fields.description': 'What it lists',
 	'models.lookup_tables.help.key': 'A short name checks use. It cannot change.',
 
@@ -261,6 +292,8 @@ export default messages({
 	'automations.read_document.label': 'Read document',
 	'automations.read_document.description':
 		"Reads a document's files into its values, and checks them.",
+	'automations.recheck_documents.description':
+		'Rechecks open documents when a lookup table changes.',
 	'automations.show_source.description':
 		'Opens a Word, Excel or text file to show beside the values read from it.',
 
@@ -268,8 +301,8 @@ export default messages({
 	'notify.read_failed_detail': '{reason}',
 
 	'errors.no_files': 'Add at least one file.',
+	'errors.last_file': 'A document must keep at least one file.',
 	'errors.type_unpublished': 'Choose a published document type.',
-	'errors.document_approved': 'This document is approved. Choose Review again first.',
 	'errors.document_closed': 'This document is decided. Choose Review again first.',
 	'errors.document_gone': 'This document is gone.',
 	'errors.file_gone': 'This file is gone.',
@@ -278,12 +311,18 @@ export default messages({
 	'errors.too_long': 'The files are too long to read at once. Split them into several documents.',
 	'errors.export_only': 'Documents are added from their files, not from a sheet.',
 	'errors.entries_figures': 'Write the figures as name=value; name=value.',
+	'errors.entries_blank': 'Code and name cannot be blank.',
+	'errors.table_in_use': '“{name}” is used by a document type and cannot be removed.',
 	'errors.type_empty': 'Add the values to read. {name}',
+	'errors.type_title': 'Give every group and value a name.',
 	'errors.type_key': 'Two values share the key “{name}”, or it is not lower-case letters.',
 	'errors.type_choices': 'Give {name} its choices.',
 	'errors.type_path': '{name}: there is no value “{path}”.',
 	'errors.type_rule': '{name}: the formula does not work. {reason}',
 	'errors.type_table': '{name}: there is no lookup table “{table}”.',
 	'errors.type_attribute': '{name}: say which figure in the list to compare with.',
-	'errors.type_percent': '{name}: say how many percent.'
+	'errors.type_percent': '{name}: say how many percent.',
+	'errors.type_check_name': 'Give every check a name.',
+	'errors.type_duplicate_name': 'Two checks share the name “{name}”.',
+	'errors.type_question': '{name}: write the question for the reader.'
 });

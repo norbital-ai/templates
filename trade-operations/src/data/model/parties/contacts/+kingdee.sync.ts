@@ -11,6 +11,7 @@ import { bindings } from '../../../../integration/kingdee/source-bindings.js';
 
 // The one contact a Kingdee customer or supplier master keeps is its party's primary contact; a blank one removes it.
 // Other contacts are local: the write acknowledges them without reaching Kingdee.
+// fuselage-check:allow sync-unchanged -- Kingdee's changed contacts are read first; the workspace only for the parties they name
 export default sync('contacts', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],

@@ -29,7 +29,6 @@ export default model('adhoc_costs', {
 		"record.cost_number != null ? record.cost_number + ' · ' + record.title : record.title",
 	fields: {
 		cost_number: { kind: 'seq', pattern: 'ADH-{yyyy}-{000}', per: ['project_id'] },
-		/** Mandatory Item Matrix catalog item (category = additional_cost) governing unit and currency. */
 		catalog_item_id: {
 			kind: 'ref',
 			to: 'item_matrix',
@@ -80,13 +79,15 @@ export default model('adhoc_costs', {
 		default: {
 			fields: 'all',
 			project_id: { fields: ['project_name', 'project_number'] },
-			catalog_item_id: { fields: ['code', 'name', 'unit', 'currency', 'unit_rate'] },
+			catalog_item_id: {
+				fields: ['code', 'name', 'discipline', 'unit', 'currency', 'unit_rate', 'carbon_factor']
+			},
 			contact_id: { fields: ['full_name', 'company_name'] }
 		},
 		row: { fields: 'all' }
 	},
 	create: {
-		fields: { exclude: ['status', 'amount'] },
+		fields: { exclude: ['status', 'unit', 'currency', 'amount'] },
 		transform: function* (changes, ctx) {
 			const catalogIds = [...new Set(changes.map(({ after }) => after.catalog_item_id))];
 			const catalogs = (yield* ctx.query.item_matrix({
@@ -123,13 +124,11 @@ export default model('adhoc_costs', {
 		}
 	},
 	update: {
-		fields: { exclude: ['amount'] },
+		fields: { exclude: ['unit', 'currency', 'amount'] },
 		transform: function* (changes, ctx) {
 			const catalogIds = [
 				...new Set(
-					changes
-						.filter((c) => c.changed('catalog_item_id', 'unit', 'currency'))
-						.map((c) => c.after.catalog_item_id)
+					changes.filter((c) => c.changed('catalog_item_id')).map((c) => c.after.catalog_item_id)
 				)
 			];
 			const catalogs =
@@ -146,7 +145,7 @@ export default model('adhoc_costs', {
 			const out = [];
 			for (const [row, c] of changes.entries()) {
 				const cat = catalogById.get(c.after.catalog_item_id);
-				if (c.changed('catalog_item_id', 'unit', 'currency')) {
+				if (c.changed('catalog_item_id')) {
 					if (cat === undefined || !cat.active || cat.category !== 'additional_cost') {
 						return yield* ctx.refuse('errors.adhoc_requires_catalog', {
 							field: 'catalog_item_id',

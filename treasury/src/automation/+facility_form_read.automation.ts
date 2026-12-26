@@ -2,9 +2,9 @@ import { automation, type WriteInput, type ValueOf } from '@norbital-ai/fuselage
 import { BigDecimal, Effect, Result } from 'effect';
 import { decimal } from '../lib/calculations.js';
 import { CITE, PRINTED, blank, documentSource, type Printed } from '../lib/documents.js';
+import { encodeNote } from '../lib/notes.js';
 
 const KINDS = ['purchase_order', 'proforma', 'customer_po', 'planning_detail', 'other'] as const;
-/** The kinds whose facts fill the form; the newest attachment of each is read. */
 const FILLS: readonly string[] = ['purchase_order', 'proforma', 'customer_po'];
 
 const READ = {
@@ -30,18 +30,25 @@ const READ = {
 	}
 } as const;
 
-/**
- * Fills a facility form from its attachments, scheduled whenever one is attached or replaced. An attachment left as
- * `other` is first named: its kind from the document, its title from the file. The PO gives the PO number, the top
- * table, vendor, amount, currency, T/T or LC, and where the goods ship from and to; the proforma its payment terms
- * (into the remarks); the customer's PO its number and the purpose. Only empty fields are filled, never the pay-by
- * date. The form links to the purchase order with the same number.
- */
 export default automation({
 	description: 'automations.facility_form_read.description',
+	concurrency: { max: 4 },
 	input: { form: { kind: 'rows', of: 'facility_form' } },
 	policies: ['facility_forms'],
 	run: function* ({ form }, ctx) {
+		if (ctx.trigger.kind === 'person') {
+			const starter = ctx.starter;
+			if (starter === null) return yield* ctx.refuse('errors.form_owner');
+			if (!starter.policies.includes('treasury') && !starter.policies.includes('finance')) {
+				const facility_form = yield* ctx.query.facility_form({
+					name: 'row',
+					where: { id: { in: form.map((f) => f.id) } }
+				});
+				const owners = new Map(facility_form.rows.map((r) => [r.id, r.created_by]));
+				const away = form.findIndex((f) => owners.get(f.id) !== starter.id);
+				if (away >= 0) return yield* ctx.refuse('errors.form_owner', { row: away });
+			}
+		}
 		const allAttachments = yield* ctx.query.facility_attachment({
 			name: 'row',
 			where: { form: { in: form.map((f) => f.id) } },
@@ -55,7 +62,6 @@ export default automation({
 			attachmentsByForm.set(att.form, list);
 		}
 		const failed = form.filter((f) => f.read_status === 'failed');
-		// one being read again says so
 		const waiting =
 			failed.length === 0
 				? []
@@ -87,13 +93,16 @@ export default automation({
 				>[number][] = [];
 				for (const attachment of formAttachments) {
 					const known = attachment.kind !== 'other';
+					const alreadyClassifiedOther = attachment.kind === 'other' && attachment.printed !== null;
 					let kind: (typeof KINDS)[number] = attachment.kind;
 					let printed: readonly Printed[] | undefined;
-					// ponytail: an attachment that reads as `other` is read again on each run; few forms carry one.
-					if (!known || (FILLS.includes(kind) && !readings.some((r) => r.kind === kind))) {
+					if (
+						!alreadyClassifiedOther &&
+						(!known || (FILLS.includes(kind) && !readings.some((r) => r.kind === kind)))
+					) {
 						const source = yield* documentSource(attachment.file, 'facility_form_read', ctx);
 						const read = yield* ctx.ai.sys_2.infer({
-							mode: 'multi',
+							mode: 'single',
 							label: `facility form · ${attachment.kind}`,
 							system:
 								'Read only this document. Copy what is printed; never guess or return bank account numbers.',
@@ -131,16 +140,12 @@ export default automation({
 			const po = readings.find((r) => r.kind === 'purchase_order')?.read;
 			const proforma = readings.find((r) => r.kind === 'proforma')?.read;
 			const customer = readings.find((r) => r.kind === 'customer_po')?.read;
-			const notes = [
-				'Filled empty fields from the latest attachment of each kind; check them against the documents.'
-			];
+			const notes = [encodeNote('notes.form_filled')];
 			if (f.po_number !== null && po?.po_number != null && po.po_number !== f.po_number)
-				notes.push(
-					'The attached PO number differs from this form. Check the PO number before linking it.'
-				);
+				notes.push(encodeNote('notes.form_po_differs'));
 			if (f.currency !== null && po?.currency != null && po.currency !== f.currency)
 				notes.push(
-					`The PO currency is ${po.currency}; the form currency is ${f.currency}. Review the currency.`
+					encodeNote('notes.form_currency_differs', { po: po.currency, form: f.currency })
 				);
 			const facility: 'lc' | 'tt' | null =
 				po?.payment_terms == null
@@ -149,7 +154,7 @@ export default automation({
 						? 'lc'
 						: 'tt';
 			if (f.facility_required !== null && facility !== null && facility !== f.facility_required)
-				notes.push('The PO payment terms differ from the selected facility. Review T/T versus LC.');
+				notes.push(encodeNote('notes.form_facility_differs'));
 			const amount = f.amount ?? po?.total_amount;
 			const currency = f.currency ?? po?.currency;
 			if (
@@ -157,9 +162,9 @@ export default automation({
 				amount != null &&
 				!BigDecimal.equals(decimal(proforma.total_amount), decimal(amount))
 			)
-				notes.push('The proforma total differs from the PO amount.');
+				notes.push(encodeNote('notes.form_proforma_total'));
 			if (proforma?.currency != null && currency != null && proforma.currency !== currency)
-				notes.push('The proforma currency differs from the PO currency.');
+				notes.push(encodeNote('notes.form_proforma_currency'));
 			const po_number = f.po_number ?? po?.po_number ?? null;
 			const facility_required: 'lc' | 'tt' | null = blank(f.facility_required, facility);
 			planned.push({ f, po, proforma, customer, facility_required, notes, po_number });
@@ -203,7 +208,9 @@ export default automation({
 						f.purpose,
 						customer?.customer_po_number == null
 							? null
-							: `For ${customer.customer ?? 'the customer'} PO ${customer.customer_po_number}`
+							: customer.customer == null
+								? `PO ${customer.customer_po_number}`
+								: `${customer.customer} · PO ${customer.customer_po_number}`
 					),
 					purchase_order:
 						f.purchase_order ?? (po_number === null ? null : (poByNumber.get(po_number) ?? null)),

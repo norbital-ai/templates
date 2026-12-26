@@ -79,6 +79,7 @@ export default model('report_templates', {
 		}
 	},
 	constraints: {
+		unique_version: { unique: ['kind', 'locale', 'version'] },
 		published: { locked: { status: { eq: 'published' } } }
 	}
 });

@@ -1,9 +1,15 @@
 import { describe, expect, it, layer, vi } from '@effect/vitest';
+import { Instant } from '@norbital-ai/fuselage';
 import { type Provider } from '@norbital-ai/fuselage/engine';
 import { ActConflict, ActRefused } from '@norbital-ai/fuselage/errors';
 import { TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import { Effect, Predicate, Schema } from 'effect';
-import { deliverNoticeRows, moves } from '../src/lib/notice-delivery.js';
+import {
+	DELIVERY,
+	deliverNoticeRows,
+	moves,
+	stripRegressingDelivery
+} from '../src/lib/notice-delivery.js';
 import { fixtureId, present } from './test-runtime.js';
 
 const CUSTOMER = fixtureId('customers', '019ad736-f330-7000-a470-f87a20a7b895');
@@ -113,6 +119,37 @@ describe('notice delivery rules', () => {
 		expect(moves('bounced', 'replied')).toBe(true);
 		expect(moves('failed', 'opened')).toBe(false);
 	});
+
+	it.prop(
+		'moves forms a monotonic order where bounced/failed advance only to replied, and stripRegressingDelivery preserves timestamps',
+		{
+			current: Schema.NullOr(Schema.Literals([...DELIVERY])),
+			next: Schema.Literals([...DELIVERY])
+		},
+		({ current, next }) => {
+			if (current === null || next === 'replied') {
+				expect(moves(current, next)).toBe(true);
+			} else if (current === 'bounced' || current === 'failed') {
+				expect(moves(current, next)).toBe(false);
+			}
+			const set = {
+				delivery: next,
+				delivery_reason: 'detail',
+				sent_at: '2026-09-29T08:01:00.000Z',
+				opened_at: '2026-09-29T08:15:00.000Z'
+			};
+			const filtered = stripRegressingDelivery(current, set);
+			expect(filtered.sent_at).toBe(set.sent_at);
+			expect(filtered.opened_at).toBe(set.opened_at);
+			if (moves(current, next)) {
+				expect('delivery' in filtered && filtered.delivery).toBe(next);
+			} else {
+				expect('delivery' in filtered).toBe(false);
+				expect('delivery_reason' in filtered).toBe(false);
+			}
+		},
+		{ arbitrary: { seed: 20261003, runs: 100 } }
+	);
 });
 
 const NoticeRow = Schema.Struct({
@@ -210,22 +247,34 @@ layer(
 				);
 				const providerId = present(present(sentMsg).provider_id);
 
-				// Feed lifecycle reports including an out-of-order stale `sent` after `delivered`
 				yield* t.event(mailInstance, {
 					kind: 'delivery',
 					provider_id: providerId,
 					report: { kind: 'delivered', at: '2026-09-29T08:05:00.000Z', provider: 'fake' }
 				});
-				yield* t.event(mailInstance, {
-					kind: 'delivery',
-					provider_id: providerId,
-					report: { kind: 'sent', at: '2026-09-29T08:01:00.000Z', provider: 'fake' }
-				});
 				yield* t.syncs.read('customer_notices.sync.mail', { instance: mailInstance });
+
+				const synced = yield* readNotice();
+				expect(synced.delivery).toBe('delivered');
+				expect(synced.delivered_at).toBe('2026-09-29T08:05:00.000Z');
+				expect(synced.sent_at).toBe('2026-09-29T08:00:00.000Z');
+
+				const regress = yield* admin.update.customer_notices([
+					{
+						target: { id: noticeId, revision: synced.revision },
+						set: {
+							delivery: 'sent',
+							delivery_reason: 'stale',
+							sent_at: Instant.make('2026-09-29T08:01:00.000Z')
+						}
+					}
+				]);
+				if (regress.kind !== 'committed') throw new Error(JSON.stringify(regress));
 
 				const afterDelivered = yield* readNotice();
 				expect(afterDelivered.delivery).toBe('delivered');
 				expect(afterDelivered.delivered_at).toBe('2026-09-29T08:05:00.000Z');
+				expect(afterDelivered.sent_at).toBe('2026-09-29T08:01:00.000Z');
 				expect(afterDelivered.revision).toBeGreaterThan(initial.revision);
 				// no WhatsApp account is connected: the notice says so in words
 				expect(afterDelivered.whatsapp_message).toBeNull();

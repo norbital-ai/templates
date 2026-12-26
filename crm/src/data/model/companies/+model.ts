@@ -101,7 +101,6 @@ export default model('companies', {
 		researched_at: { kind: 'instant', optional: true },
 		research_error: { kind: 'text', optional: true },
 		region: { kind: 'text', optional: true },
-		nda_required: { kind: 'bool', optional: true },
 		notes: { kind: 'text', format: 'markdown', optional: true },
 		// `companyKey` (`lib/leads.ts`) in SQL: computed by the database on every path, seed rows included
 		company_key: {

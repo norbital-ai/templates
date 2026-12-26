@@ -1,11 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
 
-/**
- * One day's report, written to be read in a minute: the lead, what is in it, the markets table with the data line and
- * the move, and one section per line with cited news. Every claim links its source; `sources` keeps them. The book's
- * totals, allocation and rates stay on the record. The daily agent sends its record view, rendered to PDF, to every
- * subscriber through the envoy's accounts.
- */
 export default model('report', {
 	description: 'models.report.description',
 	icon: 'lucide:newspaper',
@@ -13,20 +7,15 @@ export default model('report', {
 	fields: {
 		for_date: { kind: 'date' },
 		base_currency: { kind: 'currency' },
-		/** The lead: one sentence, the most important thing today, with its source linked. */
 		headline: { kind: 'text', format: 'markdown' },
-		/** In today's report: two to four bullets. */
 		summary: { kind: 'text', format: 'markdown' },
-		/**
-		 * The benchmarks and every quoted line of the book: price, the move over a day, a week, a month and a year, the
-		 * trend, and whether buyers or sellers lead.
-		 */
 		markets: {
 			kind: 'object',
 			many: true,
 			optional: true,
-			key: 'instrument',
+			key: 'symbol',
 			fields: {
+				symbol: { kind: 'text' },
 				instrument: { kind: 'text' },
 				level: { kind: 'decimal', scale: 2 },
 				change_pct: { kind: 'decimal', scale: 2, optional: true },
@@ -37,7 +26,6 @@ export default model('report', {
 				pressure: { kind: 'enum', values: ['buying', 'balanced', 'selling'], optional: true }
 			}
 		},
-		/** The data line (as of, providers) and one cited paragraph on the move. */
 		market_view: { kind: 'text', format: 'markdown', optional: true },
 		net_assets: { kind: 'decimal', scale: 2 },
 		invested: { kind: 'decimal', scale: 2 },
@@ -56,7 +44,6 @@ export default model('report', {
 				weight: { kind: 'decimal', scale: 2 }
 			}
 		},
-		/** The book by currency, in base, weighed against total assets: what a move in each rate touches. */
 		exposure: {
 			kind: 'object',
 			many: true,
@@ -68,7 +55,6 @@ export default model('report', {
 				weight: { kind: 'decimal', scale: 2 }
 			}
 		},
-		/** Every rate the run valued a line or a quote at: base per unit of the currency. */
 		fx_used: {
 			kind: 'object',
 			many: true,
@@ -76,32 +62,27 @@ export default model('report', {
 			key: 'pair',
 			fields: { pair: { kind: 'text' }, rate: { kind: 'decimal', scale: 6 } }
 		},
-		/**
-		 * Every position of the book as the run valued it (value and P&L in base, weight of total assets), with the call
-		 * where the agent made a cited one: `call`, `headline` and `analysis` are written together as a single cited-call
-		 * unit (with optional `confidence`) and are all absent on a line it had nothing to cite for.
-		 */
 		positions: {
 			kind: 'object',
 			many: true,
 			optional: true,
-			key: 'instrument',
+			key: 'holding_id',
 			fields: {
+				holding_id: { kind: 'text' },
 				instrument: { kind: 'text' },
 				symbol: { kind: 'text', optional: true },
+				currency: { kind: 'currency' },
 				value: { kind: 'decimal', scale: 2 },
 				weight: { kind: 'decimal', scale: 2 },
 				change_pct: { kind: 'decimal', scale: 2, optional: true },
 				call: { kind: 'enum', values: ['buy', 'sell', 'hold', 'watch'], optional: true },
 				headline: { kind: 'text', optional: true },
-				pnl: { kind: 'decimal', scale: 2 },
+				pnl: { kind: 'decimal', scale: 2, optional: true },
 				pnl_pct: { kind: 'decimal', scale: 2, optional: true },
-				/** What happened, why it matters for the book, the call: each paragraph cites its sources inline. */
 				analysis: { kind: 'text', format: 'markdown', optional: true },
 				confidence: { kind: 'decimal', scale: 2, optional: true }
 			}
 		},
-		/** Every source the report cites, as read on the run. */
 		sources: {
 			kind: 'object',
 			many: true,
@@ -114,7 +95,6 @@ export default model('report', {
 				at: { kind: 'instant' }
 			}
 		},
-		/** Structured warnings recorded when FX rates, quotes, benchmarks, research, LLM calls or delivery partially failed. */
 		warnings: {
 			kind: 'object',
 			many: true,
@@ -136,6 +116,20 @@ export default model('report', {
 		trend: { fields: ['for_date', 'net_assets', 'invested', 'cash'] }
 	},
 	create: { fields: 'all' },
-	update: { fields: 'all' },
+	update: {
+		fields: 'all',
+		transform: function* (changes, ctx) {
+			if (!ctx.policies.includes('portfolio_automation')) {
+				return yield* ctx.refuse('errors.report_immutable');
+			}
+			const past = changes.findIndex(
+				({ before, after }) => before.for_date !== ctx.today || after.for_date !== ctx.today
+			);
+			if (past >= 0) {
+				return yield* ctx.refuse('errors.report_immutable', { row: past, field: 'for_date' });
+			}
+			return changes.map(({ set }) => set);
+		}
+	},
 	delete: {}
 });

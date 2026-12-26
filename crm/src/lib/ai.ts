@@ -16,6 +16,10 @@ export const ITEMS_MAX = 60;
 export const cap = (text: string, max: number): string =>
 	text.length <= max ? text : `${text.slice(0, Math.max(0, max - 12)).trimEnd()} …[cut]`;
 
+/** Normalizes a meeting action item title for stable duplicate detection across refreshes. */
+export const normalizeActionTitle = (title: string): string =>
+	title.trim().toLowerCase().replace(/\s+/g, ' ');
+
 /** Sections of items, each item and section capped, the whole cut to `PROMPT_MAX`. */
 export function bounded(sections: readonly { title: string; items: readonly string[] }[]): string {
 	const out = sections

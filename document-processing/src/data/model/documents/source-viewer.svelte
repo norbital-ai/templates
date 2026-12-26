@@ -1,18 +1,13 @@
-<!--
-@component
-A document's files, one page at a time, with a box on the page for each value read from it. Selecting a box selects
-its value and the other way round; while `marking`, a drag draws the box.
--->
 <script lang="ts">
 	import type { FileRef, Id, Json } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Button, Combobox, EmptyState, Icon, PdfPreview, Spinner } from '@norbital-ai/ui';
+	import { Button, Combobox, EmptyState, Icon, Image, PdfPreview, Spinner } from '@norbital-ai/ui';
 	import { bind_drag, watch } from '@norbital-ai/ui/behaviors';
 	import { observe, observe_once } from '@norbital-ai/ui/effect';
-	import { Center, Inline } from '@norbital-ai/ui/layout';
+	import { Bound, Center, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import type { Snippet } from 'svelte';
 	import type { Place } from '../../../lib/reading.js';
-	import { placed, drawPage, pdfStream } from './pdf.js';
+	import { drawPage, pdfStream, placed } from './pdf.js';
 	import { boxBetween, type Box } from './places.js';
 	import TextSource from './text-source.svelte';
 
@@ -37,17 +32,11 @@ its value and the other way round; while `marking`, a drag draws the box.
 		ctx: PageContext;
 		sources: readonly Source[];
 		places: readonly Place[];
-		/** What was read, by path. */
 		values: ReadonlyMap<string, Json>;
-		/** The paths whose checks did not pass. */
 		failed: ReadonlySet<string>;
-		/** The selected value's path. */
 		selected: string | null;
-		/** The label of the value being marked. */
 		marking: string | null;
-		/** Whether the file shown is a page a box can be drawn on. */
 		markable?: boolean;
-		/** Beside the file shown: remove it, add another. */
 		actions: Snippet<[Source | null]>;
 		on_select(path: string): void;
 		on_mark(spot: { file: Id<'source_files'>; page: number; box: Box }): void;
@@ -57,11 +46,13 @@ its value and the other way round; while `marking`, a drag draws the box.
 	let chosen = $state<string | null>(null);
 	let turned = $state(1);
 	let zoom = $state(1);
+	let viewport = $state<HTMLElement | null>(null);
 	let stage = $state<HTMLElement | null>(null);
 	let canvas = $state<HTMLCanvasElement | null>(null);
 	let room = $state(0);
 	let broken = $state<string | null>(null);
 	let drawing = $state<Box | null>(null);
+	let imageRatio = $state<string | null>(null);
 
 	const source = $derived(sources.find((one) => one.id === chosen) ?? sources[0] ?? null);
 	const file = $derived(source?.file ?? null);
@@ -74,6 +65,28 @@ its value and the other way round; while `marking`, a drag draws the box.
 					? 'pdf'
 					: 'text'
 	);
+
+	watch(
+		() => source?.id,
+		() => {
+			imageRatio = null;
+		}
+	);
+
+	watch(
+		() => viewport,
+		(element) => {
+			if (element === null) return;
+			room = element.clientWidth;
+			const observer = new ResizeObserver((entries) => {
+				const width = entries[0]?.contentRect.width;
+				if (width !== undefined) room = width;
+			});
+			observer.observe(element);
+			return () => observer.disconnect();
+		}
+	);
+
 	const pdf = observe(() =>
 		file !== null && kind === 'pdf' ? pdfStream(ctx.file_bytes(file)) : null
 	);
@@ -91,14 +104,12 @@ its value and the other way round; while `marking`, a drag draws the box.
 	);
 	const boxes = $derived(
 		places.flatMap((one) => {
-			// a PDF's words say where they are: until they do, nothing is boxed
 			if (one.file !== source?.id || one.page !== page || (kind === 'pdf' && words.loading))
 				return [];
 			const box = placed(one, words.current ?? [], values.get(one.path));
 			return box === null ? [] : [{ path: one.path, quote: one.quote, box }];
 		})
 	);
-	/** Whether the file is a page boxes can sit on. */
 	const drawn = $derived(
 		kind === 'image' || (kind === 'pdf' && pdf.error === undefined && words.error === undefined)
 	);
@@ -108,7 +119,6 @@ its value and the other way round; while `marking`, a drag draws the box.
 			markable = next;
 		}
 	);
-	/** What the page itself cannot show: how to mark it, or where the selected value is said to be. */
 	const said = $derived(
 		marking !== null
 			? t('viewer.mark', { name: marking })
@@ -167,7 +177,7 @@ its value and the other way round; while `marking`, a drag draws the box.
 			aria-label={quote ?? path}
 			aria-pressed={selected === path}
 			class={[
-				'absolute -m-0.5 box-content rounded-xs p-0.5 [--hit-target:0px] transition-colors focus-visible:ring-2 focus-visible:outline-none',
+				'source-box absolute -m-0.5 box-content rounded-xs p-0.5 [--hit-target:0px] transition-colors focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none',
 				marking !== null && 'pointer-events-none opacity-40',
 				selected === path
 					? 'bg-brand/25 ring-2 ring-brand'
@@ -187,9 +197,9 @@ its value and the other way round; while `marking`, a drag draws the box.
 	{/if}
 {/snippet}
 
-<div class="flex size-full min-h-0 flex-col gap-2" data-source-viewer>
+<Stack gap="sm" size="fill" data-source-viewer>
 	<Inline gap="sm" align="center">
-		<div class="min-w-0 flex-1">
+		<Bound size="fill">
 			{#if sources.length > 0}
 				<Combobox
 					options={sources.map((one) => ({ value: one.id, label: one.title }))}
@@ -201,7 +211,7 @@ its value and the other way round; while `marking`, a drag draws the box.
 					aria-label={t('viewer.files')}
 				/>
 			{/if}
-		</div>
+		</Bound>
 		{@render actions(source)}
 	</Inline>
 	{#if drawn}
@@ -248,8 +258,8 @@ its value and the other way round; while `marking`, a drag draws the box.
 		</Inline>
 	{/if}
 
-	<div class="bg-muted/40 relative min-h-0 flex-1 overflow-hidden rounded-md border">
-		<div class="size-full overflow-auto" bind:clientWidth={room}>
+	<Bound size="fill" clip bind:ref={viewport} class="bg-muted/40 relative rounded-md border">
+		<Scroll axis="both" name={t('viewer.files')} size="fill" fade={false}>
 			{#if source === null || file === null}
 				<EmptyState title={t('viewer.empty')} icon="file" size="fill" />
 			{:else if kind === 'text'}
@@ -262,7 +272,6 @@ its value and the other way round; while `marking`, a drag draws the box.
 					size="fill"
 				/>
 			{:else if !drawn}
-				<!-- the browser's own viewer: the page, without boxes on it -->
 				<PdfPreview
 					url={ctx.file_url(file)}
 					title={source.title}
@@ -277,14 +286,22 @@ its value and the other way round; while `marking`, a drag draws the box.
 						'relative bg-white select-none',
 						marking !== null && 'cursor-crosshair touch-none'
 					]}
-					style:width={`${width}px`}
+					style:width={width > 0 ? `${width}px` : '100%'}
+					style:aspect-ratio={kind === 'image' ? (imageRatio ?? '210 / 297') : undefined}
 				>
 					{#if kind === 'image'}
-						<img
+						<Image
 							src={ctx.file_url(file)}
 							alt={source.title}
-							class="block w-full"
+							class="block size-full"
+							image_class="block size-full object-contain"
 							draggable="false"
+							onload={(event) => {
+								const img = event.currentTarget as HTMLImageElement;
+								if (img.naturalWidth > 0 && img.naturalHeight > 0) {
+									imageRatio = `${img.naturalWidth} / ${img.naturalHeight}`;
+								}
+							}}
 							onerror={() => (broken = source.id)}
 						/>
 					{:else}
@@ -296,7 +313,7 @@ its value and the other way round; while `marking`, a drag draws the box.
 					<Center><Spinner class="size-5" /></Center>
 				{/if}
 			{/if}
-		</div>
+		</Scroll>
 		{#if said !== null}
 			<p
 				class="bg-popover text-popover-foreground shadow-deep absolute inset-x-2 bottom-2 rounded-md border px-3 py-2 text-xs"
@@ -305,5 +322,21 @@ its value and the other way round; while `marking`, a drag draws the box.
 				{said}
 			</p>
 		{/if}
-	</div>
-</div>
+	</Bound>
+</Stack>
+
+<style>
+	@media (pointer: coarse) {
+		.source-box::after {
+			content: '';
+			position: absolute;
+			top: 50%;
+			left: 50%;
+			min-width: 2.75rem;
+			min-height: 2.75rem;
+			width: 100%;
+			height: 100%;
+			transform: translate(-50%, -50%);
+		}
+	}
+</style>

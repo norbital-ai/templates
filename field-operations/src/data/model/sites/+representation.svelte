@@ -1,5 +1,4 @@
 <script lang="ts">
-	/** A site: its details, the jobs still ahead of it (scheduled from today, or overdue and not done), and its history. */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
@@ -18,6 +17,7 @@
 		type TimelineEntry
 	} from '@norbital-ai/ui';
 	import { Grid, Scroll } from '@norbital-ai/ui/layout';
+	import { isController } from '../../../lib/dispatch.js';
 	let {
 		ctx,
 		view
@@ -28,11 +28,9 @@
 	const t = ctx.t;
 	const words: { t(key: string): string } = ctx;
 	const record = $derived(view.mode !== 'create' ? view.record : null);
-	const canHandover = ctx.policies.includes('field_ops_controller');
+	const canHandover = $derived(isController(ctx));
 	const handoverAct = use_act(ctx);
-	/** Rolls over at midnight in the workspace zone, so "upcoming" follows the day. */
 	const clock = ctx.clock('day');
-	/** The newest dispatched jobs the history shows; older ones stay in the jobs table. */
 	const HISTORY_SHOWN = 100;
 	const historyQuery = $derived(
 		record === null

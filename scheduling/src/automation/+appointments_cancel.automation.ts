@@ -1,8 +1,8 @@
 import { automation, type WriteInput, type CreateInput } from '@norbital-ai/fuselage';
 import { DateTime } from 'effect';
 import { settingsOf } from '../lib/dispatch.js';
-import { formatInstant } from '../lib/format.js';
 import { customersOf } from '../lib/appointment-recovery.js';
+import { formatCustomerNotice } from '../lib/notices.js';
 
 export default automation({
 	mode: 'call',
@@ -36,8 +36,10 @@ export default automation({
 				notices.push({
 					customer,
 					appointment: a.id,
-					subject: `Appointment ${a.number} cancelled`,
-					body: `Your appointment on ${formatInstant(a.slot.start, ctx.tz)} has been cancelled.`
+					...formatCustomerNotice(
+						{ kind: 'appointment_cancelled', number: a.number, start: a.slot.start },
+						ctx.tz
+					)
 				});
 		}
 		if (updates.length > 0)

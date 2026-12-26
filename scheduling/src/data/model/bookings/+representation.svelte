@@ -9,35 +9,35 @@
 		Form,
 		Icon,
 		Picker,
+		PointInput,
 		RecordShell,
 		Section,
-		Spinner,
 		Table,
+		TableSkeleton,
+		Textarea,
 		TimeInput,
 		create_values,
 		open_record,
 		type InsertOf,
+		type Point,
 		type RecordSection,
 		type RecordView,
 		use_act
 	} from '@norbital-ai/ui';
 	import { Instant, PlainDate, type Id } from '@norbital-ai/fuselage';
-	import { Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime } from 'effect';
 	import { getContext } from 'svelte';
 	import SlotPicker from '../../../lib/SlotPicker.svelte';
+	import { epochMs, toInstant } from '../../../lib/format.js';
 	import {
-		availableSlots,
-		BOOKING_AHEAD,
-		normalizeSkill,
-		occurrences,
+		bookingSlots,
+		bookingWindow,
 		REPEATS,
-		type Point,
-		type Pool
+		type ProviderPreference
 	} from '../../../lib/matching.js';
-	import { livePool } from '../../../lib/pool.svelte.js';
+	import { bookingPool } from '../../../lib/pool.svelte.js';
 
-	/** The follow-up portal request this booking answers, carried by the Bookings page. */
 	const BOOKING_REQUEST = Symbol.for('scheduling.booking_request');
 
 	let { view, ctx }: { view: RecordView<'bookings'>; ctx: PageContext } = $props();
@@ -48,7 +48,6 @@
 	const minuteClock = $derived(ctx.clock('minute'));
 	const canCreate = $derived(ctx.catalog?.bookings?.create !== undefined);
 	const request = getContext<Id<'booking_requests'> | undefined>(BOOKING_REQUEST);
-	/** What the opener already knows: the customer it stands on, or the request it answers. */
 	const given: Partial<InsertOf<'bookings'>> = create_values<InsertOf<'bookings'>>();
 
 	const repeatWord = (value: (typeof REPEATS)[number]) =>
@@ -78,89 +77,6 @@
 		}
 	]);
 
-	type ProviderPreference =
-		| { readonly mode: 'any' }
-		| { readonly mode: 'preferred'; readonly providers: readonly Id<'providers'>[] };
-
-	type BookingSlotRefusal =
-		| { readonly key: 'errors.customer_service_required' }
-		| { readonly key: 'errors.preferred_provider_required' }
-		| { readonly key: 'errors.provider_unavailable' }
-		| { readonly key: 'errors.provider_lacks_skill'; readonly values: { readonly name: string } };
-
-	const dayOf = (base: PlainDate, i: number): PlainDate => PlainDate.addDays(base, i);
-
-	function bookingWindow(
-		input: {
-			readonly from: PlainDate;
-			readonly days: number;
-			readonly repeat: (typeof REPEATS)[number];
-			readonly appointments?: number;
-		},
-		tz: string
-	) {
-		const days = Array.from({ length: input.days }, (_, i) => dayOf(input.from, i));
-		const midnight = (i: number) =>
-			DateTime.formatIso(
-				DateTime.makeZonedUnsafe(dayOf(input.from, i), { timeZone: tz, adjustForTimeZone: true })
-			);
-		const edge = { from: midnight(0), to: midnight(input.days - 1) };
-		return {
-			days,
-			from: edge.from,
-			to:
-				occurrences(edge.to, input.repeat, input.appointments ?? BOOKING_AHEAD, tz).at(-1) ??
-				edge.to
-		};
-	}
-
-	function bookingSlots(
-		targetCustomer: { readonly location: Point | null } | null,
-		targetService: {
-			readonly skill: string;
-			readonly duration_minutes: number;
-			readonly active: boolean;
-		} | null,
-		input: {
-			readonly preference: ProviderPreference;
-			readonly repeat: (typeof REPEATS)[number];
-			readonly appointments?: number;
-		},
-		days: readonly PlainDate[],
-		currentPool: Pool,
-		tz: string,
-		now: string
-	):
-		| readonly { readonly day: PlainDate; readonly starts: readonly Instant[] }[]
-		| BookingSlotRefusal {
-		if (targetCustomer === null || targetService === null || !targetService.active)
-			return { key: 'errors.customer_service_required' };
-		const preferred = input.preference.mode === 'preferred' ? input.preference.providers : [];
-		if (input.preference.mode === 'preferred' && preferred.length === 0)
-			return { key: 'errors.preferred_provider_required' };
-		const wantSkill = normalizeSkill(targetService.skill);
-		for (const id of preferred) {
-			const p = currentPool.providers.find((row) => row.id === id);
-			if (p === undefined) return { key: 'errors.provider_unavailable' };
-			if (!p.skills.some((s) => normalizeSkill(s) === wantSkill))
-				return { key: 'errors.provider_lacks_skill', values: { name: p.name } };
-		}
-		return availableSlots(
-			{
-				skill: targetService.skill,
-				minutes: targetService.duration_minutes,
-				location: targetCustomer.location
-			},
-			days,
-			currentPool,
-			tz,
-			now,
-			input.repeat,
-			input.appointments ?? BOOKING_AHEAD,
-			preferred
-		);
-	}
-
 	let customer = $state<Id<'customers'> | null>(given.customer ?? null);
 	let service = $state<Id<'services'> | null>(given.service ?? null);
 	let preference = $state<ProviderPreference>({ mode: 'any' });
@@ -168,48 +84,35 @@
 	const from = $derived(fromOverride ?? dayClock.today);
 	let start = $state<Instant | null>(null);
 	let repeat = $state<(typeof REPEATS)[number]>(given.repeat ?? 'once');
-	const names = $derived(
-		preference.mode !== 'preferred' || preference.providers.length === 0
-			? null
-			: ctx.query.providers({
-					name: 'default',
-					where: { id: { in: preference.providers } },
-					limit: 5
-				})
-	);
-	const chosenCustomers = $derived(
-		customer === null || service === null
-			? null
-			: ctx.query.customers({ name: 'default', where: { id: { eq: customer } }, limit: 1 })
-	);
-	const chosenServices = $derived(
-		customer === null || service === null
-			? null
-			: ctx.query.services({ name: 'default', where: { id: { eq: service } }, limit: 1 })
-	);
-	const chosenLoaded = $derived(
-		chosenCustomers?.current !== undefined && chosenServices?.current !== undefined
-	);
-	const chosenError = $derived(chosenCustomers?.error ?? chosenServices?.error);
-	const target = $derived(chosenCustomers?.current?.rows[0] ?? null);
-	/** Where the service happens: the request's own address, else the customer's. */
-	const site = $derived(
-		target === null
-			? null
-			: { location: given.address === undefined ? target.location : (given.location ?? null) }
-	);
-	const chosenService = $derived(chosenServices?.current?.rows[0] ?? null);
+	let customAddress = $state(given.address ?? '');
+	let customLocation = $state<Point | null>(given.location ?? null);
+	let notes = $state(given.notes ?? '');
+
+	const hasCustomAddress = $derived(customAddress.trim() !== '');
 	const horizon = $derived(bookingWindow({ from, days: 7, repeat }, zone));
-	const pool = livePool(
+	const pool = bookingPool(
 		ctx,
 		() =>
-			chosenLoaded && (preference.mode === 'any' || preference.providers.length > 0)
-				? { from: horizon.from, to: horizon.to, spots: [site?.location ?? null] }
-				: null,
+			view.mode !== 'create'
+				? null
+				: {
+						from: horizon.from,
+						to: horizon.to,
+						customer,
+						service,
+						customLocation,
+						hasCustomAddress
+					},
 		() => zone
 	);
+	const target = $derived(pool.customer);
+	const site = $derived(target === null ? null : { location: pool.siteLocation });
+	const chosenService = $derived(pool.service);
+	const dayFloor = $derived(
+		toInstant(DateTime.makeZonedUnsafe(dayClock.today, { timeZone: zone, adjustForTimeZone: true }))
+	);
 	const offered = $derived(
-		pool.current === undefined || !chosenLoaded
+		pool.current === undefined
 			? undefined
 			: bookingSlots(
 					site,
@@ -218,7 +121,7 @@
 					horizon.days,
 					pool.current,
 					zone,
-					minuteClock.now
+					dayFloor
 				)
 	);
 	const refusedMessage = $derived.by(() => {
@@ -226,12 +129,16 @@
 		return 'values' in offered ? t(offered.key, offered.values) : t(offered.key);
 	});
 	const shown = $derived(offered !== undefined && !('key' in offered) ? offered : undefined);
-	const available = $derived(shown?.some((d) => d.starts.some((s) => s === start)));
+	const startFuture = $derived(start !== null && epochMs(start) > epochMs(minuteClock.now));
+	const available = $derived(
+		start === null ? undefined : shown?.some((d) => d.starts.some((s) => s === start))
+	);
 	const ready = $derived(
 		canCreate &&
 			customer !== null &&
 			service !== null &&
 			start !== null &&
+			startFuture &&
 			(preference.mode === 'any' || preference.providers.length > 0) &&
 			available === true
 	);
@@ -239,6 +146,8 @@
 	const save = use_act(ctx);
 	function book() {
 		if (save.pending || !ready || customer === null || service === null || start === null) return;
+		const trimmedAddress = customAddress.trim();
+		const trimmedNotes = notes.trim();
 		save.run(
 			ctx.run('bookings_book', {
 				customer,
@@ -247,9 +156,9 @@
 				...(preference.mode === 'preferred' ? { providers: [...preference.providers] } : {}),
 				start,
 				repeat,
-				...(given.address === undefined ? {} : { address: given.address }),
-				...(given.location == null ? {} : { location: given.location }),
-				...(given.notes == null ? {} : { notes: given.notes }),
+				...(trimmedAddress === '' ? {} : { address: trimmedAddress }),
+				...(trimmedAddress === '' || customLocation === null ? {} : { location: customLocation }),
+				...(trimmedNotes === '' ? {} : { notes: trimmedNotes }),
 				...(request === undefined ? {} : { request })
 			}),
 			{ then: ({ booking }) => open_record('bookings', booking) }
@@ -370,6 +279,36 @@
 				</Grid>
 			</Section>
 
+			<Section
+				icon="lucide:notebook-pen"
+				name="details"
+				title={t('app.booking.service_details')}
+				default_open={hasCustomAddress || notes.trim() !== ''}
+				summary={hasCustomAddress ? customAddress.trim() : t('app.booking.default_address')}
+			>
+				<Stack gap="md">
+					<FieldControl id={`${uid}-address`} label={t('app.portal.address')} wide>
+						<PointInput
+							{ctx}
+							id={`${uid}-address`}
+							value={customLocation}
+							address={customAddress || null}
+							on_address={(next) => {
+								customAddress = next ?? '';
+								start = null;
+							}}
+							on_change={(next) => {
+								customLocation = next;
+								start = null;
+							}}
+						/>
+					</FieldControl>
+					<FieldControl id={`${uid}-notes`} label={t('app.portal.notes')} wide>
+						<Textarea id={`${uid}-notes`} rows={3} bind:value={notes} />
+					</FieldControl>
+				</Stack>
+			</Section>
+
 			{#if preference.mode === 'preferred'}
 				{@const preferredProviders = preference.providers}
 				<Section
@@ -381,7 +320,7 @@
 					<Stack gap="sm">
 						<Cluster gap="xs" align="center">
 							{#each preferredProviders as p, i (p)}
-								{@const providerName = names?.current?.rows.find((r) => r.id === p)?.name ?? '—'}
+								{@const providerName = pool.providers?.find((r) => r.id === p)?.name ?? '—'}
 								<Button
 									variant="secondary"
 									aria-label={t('app.booking.remove_provider', { name: providerName })}
@@ -449,6 +388,7 @@
 						days={shown}
 						minutes={chosenService?.duration_minutes ?? 60}
 						value={start}
+						after={minuteClock.now}
 						locale={ctx.locale}
 						{zone}
 						onPick={(s) => (start = s === null ? null : (Instant.parse(s) ?? null))}
@@ -458,22 +398,17 @@
 					<p class="text-caption">{t('app.schedule.not_free')}</p>
 				{:else if preference.mode === 'preferred' && preference.providers.length === 0}
 					<p class="text-caption">{t('errors.preferred_provider_required')}</p>
-				{:else if customer !== null && service !== null && !chosenError && !pool.error && refusedMessage === null}
-					<Surface tone="subtle" padding="sm" radius="control" aria-busy="true">
-						<Inline gap="sm" align="center">
-							<Spinner />
-							<span class="text-sm text-muted-foreground">{t('component.loading')}</span>
-						</Inline>
-					</Surface>
+				{:else if customer !== null && service !== null && !pool.error && refusedMessage === null}
+					<TableSkeleton />
 				{/if}
-				{#if chosenError || pool.error || refusedMessage}
+				{#if pool.error || refusedMessage}
 					<Alert.Root variant="destructive">
 						<Alert.Title>
-							{refusedMessage ?? chosenError?.message ?? pool.error?.message}
+							{refusedMessage ?? pool.error?.message}
 						</Alert.Title>
 					</Alert.Root>
 				{/if}
-				{#if start !== null && available === false && !chosenError && !pool.error}
+				{#if start !== null && (available === false || !startFuture) && !pool.error}
 					<Alert.Root><Alert.Title>{t('app.booking.choose_again')}</Alert.Title></Alert.Root>
 				{/if}
 			</Section>
@@ -526,6 +461,7 @@
 						{ctx}
 						of="bookings"
 						relation="preferred_providers"
+						save="parent"
 						id={view.record.id}
 						columns={['rank', 'provider']}
 					/>

@@ -1,15 +1,12 @@
 <script lang="ts">
-	/**
-	 * The jobs this viewer may see: a contractor's own (the policy scopes the read), or everybody's for a controller,
-	 * who also files new ones. The status filter is the table's view popover.
-	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { Table } from '@norbital-ai/ui';
+	import { isController } from '../../lib/dispatch.js';
+
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
-	/** Dispatchers hold the controller policy; a contractor sees only their own jobs. */
-	const dispatcher = ctx.policies.includes('field_ops_controller');
+	const dispatcher = $derived(isController(ctx));
 </script>
 
 <AppShell
@@ -35,7 +32,14 @@
 			{ field: 'site_id', label: t('component.site') },
 			{ field: 'scheduled_for', label: t('component.scheduled') },
 			...(dispatcher
-				? [{ field: 'assignee_user_id', label: t('component.contractor') } as const]
+				? [
+						{ field: 'assignee_user_id', label: t('component.contractor') } as const,
+						{
+							field: 'open_findings',
+							label: t('component.open_findings'),
+							align: 'end'
+						} as const
+					]
 				: []),
 			{ field: 'status', label: t('component.status') }
 		]}

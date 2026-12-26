@@ -9,8 +9,9 @@ import {
 } from '@norbital-ai/fuselage';
 import * as Effect from 'effect/Effect';
 import { memberByContact, memberKeys } from '../../../../lib/dispatch.js';
+
 const contacted = (contact: string | null | undefined) => (contact?.trim() ?? '') !== '';
-/** The members a batch's contacts may name, in one read by their keys (none when no row names a contact). */
+
 const membersFor = Effect.fnUntraced(function* (
 	db: WorkspaceQuery,
 	contacts: readonly (string | null | undefined)[]
@@ -20,10 +21,7 @@ const membersFor = Effect.fnUntraced(function* (
 	const sys_user = yield* db.query.sys_user({ name: 'default', where: keys.where });
 	return sys_user.rows;
 });
-/**
- * Tells each contractor the pending jobs a write has just handed them, in one notice however many they are. A job handed
- * back to nobody, one already done and one the writer took themselves are no news.
- */
+
 const notifyDispatched = Effect.fnUntraced(function* (
 	changes: readonly {
 		readonly before: Row<'job_assignments'> | null;
@@ -67,29 +65,15 @@ const notifyDispatched = Effect.fnUntraced(function* (
 		})
 	);
 });
-/**
- * The work order and its dispatch in one row: pending until completed, dispatched by linking the contractor who holds
- * it. `status` is where the work got to; findings about it live in `suspicious_activity_logs`, so a suspicion never
- * erases progress. A contractor's email or phone number (`assignee_contact`) links the member it names; a contact no
- * member holds leaves the job without a contractor, which the board shows as a warning, never as a status.
- *
- * A work order names its site and day and may carry the dispatch system's reference and the WhatsApp message it came
- * from; those identity keys are create-only. Naming a contractor is the dispatch. A WhatsApp report lands as one update:
- * the progress, the photos it carried and the messages that are this job's slice of the conversation (each child's own
- * create callback stamps it). `suspicion_checked_at` is the review's stamp; any other change clears it, so the review
- * judges the job again. A job with no photo or message stays unchecked, unjudged, until its first evidence.
- */
+
 export default model('job_assignments', {
 	description: 'models.job_assignments.description',
 	icon: 'lucide:clipboard-check',
 	record_label: 'record.title',
 	fields: {
 		site_id: { kind: 'ref', to: 'sites', inverse: 'job_assignments' },
-		/** The contractor holding the work: a member whose team holds `field_ops_contractor`, not a record. */
 		assignee_user_id: { kind: 'ref', to: 'sys_user', optional: true },
-		/** The contractor's email or phone number as entered; the write callbacks link the member it names. */
 		assignee_contact: { kind: 'text', optional: true },
-		/** The dispatch system's reference, when an imported sheet carries one; a sheet imported twice files once. */
 		external_ref: { kind: 'text', optional: true },
 		title: { kind: 'text' },
 		nature: { kind: 'text', optional: true },
@@ -97,25 +81,24 @@ export default model('job_assignments', {
 		description: { kind: 'text' },
 		dispatched_at: { kind: 'instant', optional: true },
 		status: {
-			kind: 'enum',
-			values: ['pending', 'completed'],
-			default: 'pending'
+			kind: 'state',
+			initial: 'pending',
+			states: {
+				pending: { to: ['completed'] },
+				completed: { to: ['pending'], stamp: 'completed_at' }
+			}
 		},
 		completed_at: { kind: 'instant', optional: true },
 		amount_charged: { kind: 'money', optional: true },
-		/** Where the contractor reported the work from. */
 		location: { kind: 'point', optional: true },
 		location_address: { kind: 'text', optional: true },
 		summary: { kind: 'text', optional: true },
-		/** The WhatsApp message a job came from; retries of one delivery file it once. */
 		source_message_id: { kind: 'text', optional: true, hidden: true },
-		/** Written by the suspicion review only; any other change clears it. */
 		suspicion_checked_at: { kind: 'instant', optional: true, hidden: true },
-		/** Findings nobody has resolved yet: what the dispatch board marks. */
 		open_findings: {
 			kind: 'count',
 			of: 'suspicion_logs',
-			where: { resolved_at: { is_null: true } }
+			where: { status: { eq: 'open' } }
 		}
 	},
 	constraints: {
@@ -125,11 +108,7 @@ export default model('job_assignments', {
 	indexes: {
 		scheduled_for: { on: ['scheduled_for'] },
 		suspicion_checked_at: { on: ['suspicion_checked_at'] },
-		// `site_id` matches the site's own search text (name, address, unit, code, client); `external_ref` stays out, as
-		// the contractor's output omits it
 		search: { text: ['title', 'nature', 'summary', 'site_id'] },
-		// `/semantic` in the jobs search box: the work described, on the host's default embedding model. `dim` is the width
-		// of the `fus_embedding` column every job's vector and every probe are read at, so the host's model must honour it.
 		semantic: {
 			semantic: { fields: ['title', 'description', 'summary'], model: 'default', dim: 1536 }
 		}
@@ -137,7 +116,6 @@ export default model('job_assignments', {
 	queries: {
 		default: {
 			fields: 'all',
-			/** The photos filed on a job: so a reader (a controller, the WhatsApp envoy) sees what was sent for it. */
 			photo_evidence: { fields: ['photo', 'source', 'flags', 'created_at'] },
 			site_id: {
 				fields: [
@@ -152,8 +130,6 @@ export default model('job_assignments', {
 			}
 		},
 		row: { fields: 'all' },
-		/** A day's jobs as the dispatch map places them on their sites. */
-		day: { fields: ['site_id', 'title', 'nature', 'scheduled_for'] },
 		/** The work done at a site, as its history lists it. */
 		history: {
 			fields: [
@@ -195,7 +171,7 @@ export default model('job_assignments', {
 		}
 	},
 	create: {
-		fields: { exclude: ['suspicion_checked_at'] },
+		fields: { exclude: ['suspicion_checked_at', 'completed_at'] },
 		transform: function* (changes, ctx) {
 			const members = yield* membersFor(
 				ctx,
@@ -207,22 +183,19 @@ export default model('job_assignments', {
 					: row;
 				return {
 					...linked,
-					status: linked.status ?? ('pending' as const),
 					dispatched_at: linked.dispatched_at ?? (linked.assignee_user_id != null ? ctx.now : null)
 				};
 			});
 		},
 		effect: function* (changes, ctx) {
-			yield* ctx.schedule('review_job_assignment_suspicion', {}, { key: 'suspicion_review' });
 			yield* notifyDispatched(changes, ctx);
 		}
 	},
 	update: {
-		fields: { exclude: ['external_ref', 'source_message_id'] },
+		fields: { exclude: ['external_ref', 'source_message_id', 'completed_at'] },
 		photo_evidence: { fields: ['photo', 'source'] },
 		communication_logs: { fields: ['message', 'sent_at', 'sender', 'source_message_id'] },
 		transform: function* (changes, ctx) {
-			// a report files photos and messages; it never changes or removes one already filed
 			const rewrite = changes.findIndex(({ set }) =>
 				[set.photo_evidence, set.communication_logs].some(
 					(filed) => filed !== undefined && Object.keys(filed).some((verb) => verb !== 'create')
@@ -234,11 +207,15 @@ export default model('job_assignments', {
 				changes.map(({ set }) => set.assignee_contact)
 			);
 			return changes.map(({ before, after, set: given }) => {
-				// a new contact relinks the job: to the member it names, or to nobody
+				const clearStaleContact =
+					given.assignee_user_id !== undefined &&
+					given.assignee_contact === undefined &&
+					before.assignee_contact != null;
 				const set = contacted(given.assignee_contact)
 					? { ...given, assignee_user_id: memberByContact(members, given.assignee_contact) }
-					: given;
-				// only the review's own stamp leaves the job read; any other change is new evidence
+					: clearStaleContact
+						? { ...given, assignee_contact: null }
+						: given;
 				const reviewStamp = Object.keys(set).every((key) => key === 'suspicion_checked_at');
 				return {
 					...set,
@@ -247,19 +224,14 @@ export default model('job_assignments', {
 					set.dispatched_at === undefined
 						? { dispatched_at: ctx.now }
 						: {}),
-					...(after.status === 'completed' && after.completed_at == null
-						? { completed_at: ctx.now }
+					...(after.status === 'pending' && before.completed_at != null
+						? { completed_at: null }
 						: {}),
 					...(reviewStamp ? {} : { suspicion_checked_at: null })
 				};
 			});
 		},
-		// a change that leaves the job unchecked: one that cleared the review's stamp, or new evidence on a job still
-		// waiting for its first (a writer whose output omits the stamp sees it `undefined` and counts); the review's own
-		// stamp is skipped
 		effect: function* (changes, ctx) {
-			if (changes.some(({ after }) => after.suspicion_checked_at == null))
-				yield* ctx.schedule('review_job_assignment_suspicion', {}, { key: 'suspicion_review' });
 			yield* notifyDispatched(changes, ctx);
 		}
 	},

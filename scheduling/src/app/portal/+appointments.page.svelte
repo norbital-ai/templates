@@ -7,19 +7,14 @@
 		EmptyState,
 		format,
 		PhoneVerify,
-		Spinner,
-		StateBadge
+		SegmentedControl,
+		StateBadge,
+		SteadyLabel,
+		TableSkeleton
 	} from '@norbital-ai/ui';
-	import {
-		AppShell,
-		Center,
-		Cluster,
-		Inline,
-		Scroll,
-		Stack,
-		Surface
-	} from '@norbital-ai/ui/layout';
+	import { AppShell, Center, Cluster, Scroll, Stack, Surface } from '@norbital-ai/ui/layout';
 	import type { PublicPageContext } from '@norbital-ai/fuselage/page';
+	import { everyRow } from '../../lib/every-row.svelte.js';
 	import { epochMs } from '../../lib/format.js';
 
 	let { ctx }: { ctx: PublicPageContext } = $props();
@@ -29,15 +24,16 @@
 	const statusWord = (value: 'in_progress' | 'completed') =>
 		ctx.t(`models.appointments.fields.status.${value}`);
 
-	// Upcoming and completed are read apart so a long history never crowds out what is next.
-	const next = $derived(
+	const next = everyRow(() =>
 		me
-			? ctx.query.appointments({
-					name: 'customer',
-					where: { status: { in: ['scheduled', 'in_progress'] } },
-					limit: 100,
-					omit: ['booking.customer']
-				})
+			? (after) =>
+					ctx.query.appointments({
+						name: 'customer',
+						where: { status: { in: ['scheduled', 'in_progress'] } },
+						limit: 50,
+						after,
+						omit: ['booking.customer']
+					})
 			: null
 	);
 	const notices = $derived(
@@ -64,9 +60,9 @@
 	const settings = $derived(
 		me ? ctx.query.scheduling_settings({ name: 'customer', limit: 1 }) : null
 	);
-	const failure = $derived(next?.error ?? notices?.error ?? history?.error ?? settings?.error);
+	const failure = $derived(next.error ?? notices?.error ?? history?.error ?? settings?.error);
 	const upcoming = $derived(
-		[...(next?.current?.rows ?? [])].sort((a, b) => epochMs(a.slot.start) - epochMs(b.slot.start))
+		[...(next.rows ?? [])].sort((a, b) => epochMs(a.slot.start) - epochMs(b.slot.start))
 	);
 	const completed = $derived(history?.current?.rows ?? []);
 	const rules = $derived(settings?.current?.rows[0]);
@@ -80,36 +76,44 @@
 				)
 			: undefined
 	);
+	const hasOtherCompleted = $derived(
+		completed.length > (rules?.rating_prompt === 'top' && eligible !== undefined ? 1 : 0)
+	);
 	const save = use_act(ctx);
 	let selection = $state<{ id: string; score: number } | null>(null);
 </script>
 
+{#snippet latest(page: { readonly rows: readonly unknown[]; readonly total: number })}
+	{#if page.total > page.rows.length}
+		<p class="text-meta text-muted-foreground">
+			{t('app.latest_shown', { shown: page.rows.length, total: page.total })}
+		</p>
+	{/if}
+{/snippet}
+
 {#snippet prompt(a: (typeof completed)[number])}
 	<Surface tone="subtle" padding="md" radius="control">
 		<Stack gap="sm">
-			<p class="text-sm font-medium">
+			<p class="text-label">
 				{a.booking?.service?.name} · {format({ kind: 'instant' }, a.slot.start, {
 					locale: ctx.locale,
 					zone
 				})}
 			</p>
 			{#if a.rating === null}
-				<p class="text-sm">{t('app.portal.rate')}</p>
-				<Cluster gap="xs">
-					{#each [1, 2, 3, 4, 5] as score}
-						<Button
-							type="button"
-							class="size-11"
-							variant={selection?.id === a.id && selection.score === score ? 'brand' : 'outline'}
-							aria-pressed={selection?.id === a.id && selection.score === score}
-							aria-label={t('app.portal.score', { score })}
-							disabled={save.pending}
-							onclick={() => (selection = { id: a.id, score })}
-						>
-							{score}
-						</Button>
-					{/each}
-				</Cluster>
+				<p class="text-body">{t('app.portal.rate')}</p>
+				<SegmentedControl
+					label={t('app.portal.rating_label')}
+					disabled={save.pending}
+					value={selection?.id === a.id ? String(selection.score) : undefined}
+					options={['1', '2', '3', '4', '5'].map((value) => ({
+						value,
+						label: value
+					}))}
+					on_change={(next) => {
+						selection = { id: a.id, score: Number(next) };
+					}}
+				/>
 				<Button
 					disabled={save.pending || selection?.id !== a.id}
 					onclick={() => {
@@ -121,10 +125,13 @@
 						);
 					}}
 				>
-					{t('app.portal.submit_rating')}
+					<SteadyLabel
+						text={save.pending ? t('component.loading') : t('app.portal.submit_rating')}
+						other={t('app.portal.submit_rating')}
+					/>
 				</Button>
 			{:else}
-				<p role="status" class="text-sm">{t('app.portal.rated', { score: a.rating })}</p>
+				<p role="status" class="text-body">{t('app.portal.rated', { score: a.rating })}</p>
 			{/if}
 			{#if rules?.google_review_url}
 				<Button
@@ -151,7 +158,7 @@
 			<Stack gap="lg">
 				<p class="text-caption" data-portal-org>{ctx.org.name}</p>
 				{#if !me}
-					<p class="text-sm text-muted-foreground">{t('app.portal.verify_to_see')}</p>
+					<p class="text-body text-muted-foreground">{t('app.portal.verify_to_see')}</p>
 					<PhoneVerify {ctx} session={ctx.session} />
 				{:else if failure}
 					<Alert.Root variant="destructive">
@@ -163,13 +170,8 @@
 					{/if}
 					<Stack gap="sm">
 						<h2 class="text-overline">{t('app.portal.appointments_upcoming')}</h2>
-						{#if next?.current === undefined}
-							<Surface tone="subtle" padding="md" radius="control" role="status" aria-busy="true">
-								<Inline gap="sm" align="center">
-									<Spinner />
-									<span class="text-sm text-muted-foreground">{t('component.loading')}</span>
-								</Inline>
-							</Surface>
+						{#if next.rows === undefined}
+							<TableSkeleton />
 						{:else if upcoming.length === 0}
 							<EmptyState variant="card" title={t('app.portal.appointments_nothing_upcoming')} />
 						{:else}
@@ -188,35 +190,38 @@
 												</Badge>
 											{/if}
 										</Cluster>
-										<p class="text-sm">{a.booking?.service?.name ?? ''}</p>
-										<p class="text-sm text-muted-foreground">
+										<p class="text-body">{a.booking?.service?.name ?? ''}</p>
+										<p class="text-body text-muted-foreground">
 											{a.provider === null
 												? t('app.portal.appointments_provider_pending')
 												: t('app.portal.appointments_provider', { name: a.provider.name })}
 										</p>
-										<p class="text-sm text-muted-foreground">{a.address}</p>
+										<p class="text-body text-muted-foreground">{a.address}</p>
 									</Stack>
 								</Surface>
 							{/each}
 						{/if}
 					</Stack>
 
-					{#if completed.length > 0}
+					{#if hasOtherCompleted}
 						<Stack gap="sm">
 							<h2 class="text-overline">{t('app.portal.appointments_completed')}</h2>
 							{#each completed as a (a.id)}
-								{#if eligible?.id === a.id && rules?.rating_prompt === 'history'}
-									{@render prompt(a)}
-								{:else}
-									<Cluster gap="xs" justify="between">
-										<p class="text-sm">
-											{format({ kind: 'instant' }, a.slot.start, { locale: ctx.locale, zone })} · {a
-												.booking?.service?.name ?? ''}
-										</p>
-										<StateBadge {ctx} state="completed" label={statusWord('completed')} />
-									</Cluster>
+								{#if rules?.rating_prompt !== 'top' || eligible?.id !== a.id}
+									{#if eligible?.id === a.id && rules?.rating_prompt === 'history'}
+										{@render prompt(a)}
+									{:else}
+										<Cluster gap="xs" justify="between">
+											<p class="text-body">
+												{format({ kind: 'instant' }, a.slot.start, { locale: ctx.locale, zone })} · {a
+													.booking?.service?.name ?? ''}
+											</p>
+											<StateBadge {ctx} state="completed" label={statusWord('completed')} />
+										</Cluster>
+									{/if}
 								{/if}
 							{/each}
+							{#if history?.current}{@render latest(history.current)}{/if}
 						</Stack>
 					{/if}
 
@@ -226,18 +231,19 @@
 							{#each notices?.current?.rows ?? [] as n (n.id)}
 								<Surface tone="subtle" padding="sm" radius="control">
 									<Stack gap="xs">
-										<p class="text-sm font-medium">{n.subject}</p>
-										<p class="text-sm text-muted-foreground">{n.body}</p>
+										<p class="text-label">{n.subject}</p>
+										<p class="text-body text-muted-foreground">{n.body}</p>
 									</Stack>
 								</Surface>
 							{/each}
+							{#if notices?.current}{@render latest(notices.current)}{/if}
 						</Stack>
 					{/if}
 				{/if}
 
-				<a class="text-center text-sm underline underline-offset-4" href="book">
+				<Button variant="link" href="book">
 					{t('app.portal.another')}
-				</a>
+				</Button>
 			</Stack>
 		</Center>
 	</Scroll>

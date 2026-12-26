@@ -1,9 +1,4 @@
 import { model } from '@norbital-ai/fuselage';
-/**
- * A credit line at a bank, owned by a group company: the limit, the pricing reference, the day basis
- * and rounding the bank uses on its advices, and the longest tenor it will finance. The fee rules it
- * charges by hang off it.
- */
 export default model('facility', {
 	description: 'models.facility.description',
 	icon: 'lucide:gauge',
@@ -34,7 +29,11 @@ export default model('facility', {
 		security: { kind: 'text', optional: true }
 	},
 	constraints: {
-		facility_name_per_bank: { unique: ['bank', 'name'] }
+		facility_name_per_bank: { unique: ['bank', 'name'] },
+		limit_not_negative: {
+			check: { limit: { gte: 0 } },
+			message: 'errors.amount_negative'
+		}
 	},
 	queries: {
 		default: {
@@ -54,10 +53,7 @@ export default model('facility', {
 					'minimum_currency',
 					'include_in_estimates'
 				]
-			},
-			drawdowns: { fields: ['bank_reference', 'status', 'currency', 'amount', 'due_date'] },
-			letters_of_offer: { fields: ['title', 'next_review_date'] },
-			watch_points: { fields: ['category', 'text'] }
+			}
 		},
 		row: { fields: 'all' },
 		/** What the figures in `lib/treasury.ts` read of a facility, with its bank's code and what the bank does. */

@@ -29,17 +29,9 @@ const READ = {
 	}
 } as const;
 
-/**
- * Fills a purchase order from its newest PO document, scheduled when one is filed or replaced: number, date, the
- * supplier (matched to the list by name or alias), salesperson (who requested it), ship-to country, the remarks word
- * for word into notes and, while the order has no items yet, its currency and item lines. Only empty fields are
- * filled; a number another order already has is left for the purchaser. The document keeps where each value is printed,
- * or why it could not be read. It never picks the bank or ticks Pay by LC.
- * Started by hand, it reads only orders its starter may change: Treasury, Finance and administrators any, a purchaser
- * their own until its first invoice is recorded.
- */
 export default automation({
 	description: 'automations.purchase_order_read.description',
+	concurrency: { max: 4 },
 	input: { po: { kind: 'ref', to: 'purchase_order', many: true } },
 	policies: ['purchase_orders'],
 	run: function* ({ po }, ctx) {
@@ -57,7 +49,6 @@ export default automation({
 			},
 			{ concurrency: 'unbounded' }
 		);
-		// a person's start reaches only the orders they may change themselves, as purchasing's policy has it
 		if (ctx.trigger.kind === 'person') {
 			const starter = ctx.starter;
 			if (starter === null) return yield* ctx.refuse('errors.po_owner');
@@ -77,7 +68,6 @@ export default automation({
 			return document === undefined ? [] : [{ order, document }];
 		});
 		const failed = newest.filter(({ document }) => document.read_status === 'failed');
-		// one being read again says so
 		const waiting =
 			failed.length === 0
 				? []
@@ -95,7 +85,7 @@ export default automation({
 			const parsed = yield* Effect.gen(function* () {
 				const source = yield* documentSource(document.file, 'purchase_order_read', ctx);
 				return yield* ctx.ai.sys_2.infer({
-					mode: 'multi',
+					mode: 'single',
 					label: 'purchase order',
 					system:
 						'You read a purchase order the company raised on a supplier. Copy what is printed; never guess or calculate, and never return bank account numbers.',
@@ -120,7 +110,6 @@ export default automation({
 			readings.push({ order, read });
 		}
 		if (read_documents.length === 0) return;
-		// the supplier list matched by name or alias in one keyset scan: the first partner holding each wanted key
 		const wanted = new Set(
 			readings.flatMap(({ order, read }) =>
 				order.supplier === null && key(read.supplier) !== '' ? [key(read.supplier)] : []

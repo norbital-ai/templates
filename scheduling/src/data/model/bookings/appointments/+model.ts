@@ -1,5 +1,12 @@
 import { DateTime, Effect } from 'effect';
 import { model, type Id, type Instant, type WriteCtx } from '@norbital-ai/fuselage';
+import {
+	dayAlreadyConfirmed,
+	deriveAppointmentCreate,
+	deriveAppointmentTransition,
+	type AppointmentStatus,
+	type ShiftCheck
+} from '../../../../lib/appointment-state.js';
 import { alertProviders } from '../../../../lib/dispatch.js';
 import { epochMs, toInstant, toPlainDate } from '../../../../lib/format.js';
 import {
@@ -21,8 +28,6 @@ const WHY = {
 	booked: 'errors.provider.booked'
 } as const satisfies { readonly [R in Refusal]: string };
 
-type AppointmentStatus = 'scheduled' | 'in_progress' | 'completed' | 'cancelled';
-
 type CandidateRow = {
 	readonly row: number;
 	readonly id: Id<'appointments'>;
@@ -31,13 +36,10 @@ type CandidateRow = {
 	readonly location: Point | null;
 	readonly skill: string;
 	readonly status: AppointmentStatus;
+	readonly shift_check: ShiftCheck;
 	readonly check: boolean;
 };
 
-/**
- * Enforce hard provider eligibility (active status, skill tag, working days/hours, time off, and
- * travel + turnaround buffers) across every assigned appointment in a write, reading `as_of: 'write'`.
- */
 const verifyAssignments = Effect.fnUntraced(function* (
 	rows: readonly CandidateRow[],
 	ctx: WriteCtx<'appointments'>
@@ -45,7 +47,7 @@ const verifyAssignments = Effect.fnUntraced(function* (
 	const touched = rows.flatMap((r) =>
 		r.check && r.provider !== null && r.status !== 'cancelled' ? [r.provider] : []
 	);
-	if (touched.length === 0) return;
+	if (touched.length === 0) return { sameDayConfirmed: new Set<number>() };
 	const ids = [...new Set(touched)];
 	const starts = rows.map((r) => epochMs(r.slot.start));
 	const first = DateTime.subtract(DateTime.makeUnsafe(Math.min(...starts)), { days: 2 });
@@ -97,7 +99,6 @@ const verifyAssignments = Effect.fnUntraced(function* (
 		},
 		{ concurrency: 'unbounded' }
 	);
-	// A truncated read would skip the very holds these invariants enforce.
 	if (stored.next !== null || off.next !== null)
 		return yield* ctx.refuse('errors.schedule_too_large');
 	const held = new Map<string, Omit<CandidateRow, 'row' | 'check' | 'skill'>>(
@@ -109,7 +110,8 @@ const verifyAssignments = Effect.fnUntraced(function* (
 			provider: r.provider,
 			slot: r.slot,
 			location: r.location,
-			status: r.status
+			status: r.status,
+			shift_check: r.shift_check
 		});
 	const holds = {
 		providers: providers.rows,
@@ -117,12 +119,19 @@ const verifyAssignments = Effect.fnUntraced(function* (
 			const slot = closedSlot(a.slot);
 			return a.provider === null || a.status === 'cancelled' || slot === null
 				? []
-				: [{ id: a.id, provider: a.provider, slot, location: a.location }];
+				: [
+						{
+							kind: 'assigned' as const,
+							id: a.id,
+							provider: a.provider,
+							slot,
+							location: a.location
+						}
+					];
 		}),
 		off: off.rows,
 		bufferMinutes: scheduling_settings.rows[0]?.buffer_minutes ?? DEFAULTS.buffer_minutes
 	};
-	// The travel buffer reads only the legs between a checked row and its provider's other stops that day.
 	const day = (instant: string) =>
 		DateTime.formatIsoDate(DateTime.makeZonedUnsafe(instant, { timeZone: ctx.tz }));
 	const legs = [
@@ -150,6 +159,7 @@ const verifyAssignments = Effect.fnUntraced(function* (
 					limit: legs.length
 				})).rows;
 	const pool = { ...holds, drive: new Map(drive.map((d) => [d.leg, d.minutes])) };
+	const confirmedRows = new Set<number>();
 	for (const r of rows) {
 		if (!r.check || r.provider === null || r.status === 'cancelled') continue;
 		const p = pool.providers.find((x) => x.id === r.provider);
@@ -174,7 +184,13 @@ const verifyAssignments = Effect.fnUntraced(function* (
 				row: r.row,
 				values: { name: p.name }
 			});
+		const targetDay = day(r.slot.start);
+		const siblings = [...held.values()].filter(
+			(a) => a.id !== r.id && a.provider === r.provider && day(a.slot.start) === targetDay
+		);
+		if (dayAlreadyConfirmed(siblings)) confirmedRows.add(r.row);
 	}
+	return { sameDayConfirmed: confirmedRows };
 });
 
 /**
@@ -283,6 +299,11 @@ export default model('appointments', {
 			],
 			booking: { fields: ['preference', 'customer'] }
 		},
+		/** What a shift check reads of a provider's day: a position ping moves none of it. */
+		shift: {
+			fields: ['number', 'provider', 'slot', 'status', 'shift_check', 'shift_asked_at'],
+			provider: { fields: ['name', 'phone', 'user'] }
+		},
 		/** What an arrival check reads of an appointment and its provider's last position. */
 		eta: {
 			fields: ['number', 'booking', 'provider', 'slot', 'location', 'status', 'attention'],
@@ -336,7 +357,7 @@ export default model('appointments', {
 				'completed_at',
 				'completion_notes'
 			],
-			provider: { fields: ['name', 'phone'] },
+			provider: { fields: ['name', 'phone', 'user'] },
 			unavailable_provider: { fields: ['name'] },
 			booking: {
 				fields: ['number', 'service', 'customer', 'notes'],
@@ -348,24 +369,35 @@ export default model('appointments', {
 	create: {
 		fields: ['slot', 'address', 'location', 'skill', 'provider', 'attention'],
 		transform: function* (changes, ctx) {
-			const normalized = changes.map(({ set, after }) => ({
-				...set,
-				skill: normalizeSkill(after.skill)
-			}));
-			yield* verifyAssignments(
+			const { sameDayConfirmed } = yield* verifyAssignments(
 				changes.map(({ after }, row) => ({
 					row,
 					id: after.id,
 					provider: after.provider ?? null,
 					slot: after.slot,
 					location: after.location ?? null,
-					skill: normalized[row]?.skill ?? normalizeSkill(after.skill),
+					skill: normalizeSkill(after.skill),
 					status: after.status ?? 'scheduled',
+					shift_check: after.shift_check ?? 'not_due',
 					check: after.provider != null
 				})),
 				ctx
 			);
-			return normalized;
+			return changes.map(({ set, after }, row) => {
+				const derived = deriveAppointmentCreate(
+					{
+						provider: after.provider ?? null,
+						attention: after.attention ?? 'none'
+					},
+					sameDayConfirmed.has(row)
+				);
+				return {
+					...set,
+					skill: normalizeSkill(after.skill),
+					attention: derived.attention,
+					...(derived.shift_check === 'confirmed' ? { shift_check: 'confirmed' as const } : {})
+				};
+			});
 		},
 		effect: function* (changes, ctx) {
 			yield* alertProviders(
@@ -394,7 +426,7 @@ export default model('appointments', {
 						return yield* ctx.refuse('errors.rating_unavailable', { row, field: 'rating' });
 				}
 			}
-			yield* verifyAssignments(
+			const { sameDayConfirmed } = yield* verifyAssignments(
 				changes.map(({ set, after }, row) => ({
 					row,
 					id: after.id,
@@ -403,20 +435,19 @@ export default model('appointments', {
 					location: after.location ?? null,
 					skill: after.skill,
 					status: after.status,
+					shift_check: after.shift_check,
 					check: set.provider !== undefined || set.slot !== undefined
 				})),
 				ctx
 			);
-			return changes.map(({ before, set }) =>
-				set.provider !== undefined && set.provider !== before.provider
-					? {
-							shift_check: 'not_due' as const,
-							shift_asked_at: null,
-							eta_minutes: null,
-							eta_checked_at: null,
-							...set
-						}
-					: set
+			const localDay = (instant: Instant) =>
+				DateTime.formatIsoDate(DateTime.makeZonedUnsafe(instant, { timeZone: ctx.tz }));
+			return changes.map(({ before, set, after }, row) =>
+				deriveAppointmentTransition(before, set, {
+					dayChanged:
+						set.slot !== undefined && localDay(before.slot.start) !== localDay(after.slot.start),
+					sameDayConfirmed: sameDayConfirmed.has(row)
+				})
 			);
 		},
 		effect: function* (changes, ctx) {
@@ -427,5 +458,6 @@ export default model('appointments', {
 				ctx
 			);
 		}
-	}
+	},
+	erase: { fields: ['address', 'location', 'completion_notes'] }
 });

@@ -1,10 +1,7 @@
 <script lang="ts">
-	/**
-	 * One hedge document: uploading asks only for the file; the reader fills its kind, bank, reference and trade date
-	 * and keeps it with its deal (or makes the deal to confirm). The PDF sits beside what was read.
-	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
+		Alert,
 		Button,
 		Form,
 		Icon,
@@ -13,7 +10,9 @@
 		type RecordSection,
 		type RecordView
 	} from '@norbital-ai/ui';
+	import { Stack } from '@norbital-ai/ui/layout';
 	import SourceDocument from '../../../../lib/SourceDocument.svelte';
+	import { decodeNotes } from '../../../../lib/notes.js';
 	import { readAgain } from '../../../../lib/reading.js';
 	let { view, ctx }: { view: RecordView<'fx_document'>; ctx: PageContext } = $props();
 	const t = ctx.t;
@@ -32,9 +31,11 @@
 			name: 'reading',
 			icon: 'lucide:scan-text',
 			title: t('fx.reading'),
-			fields: ['read_status', 'read_note', 'extracted']
+			fields: ['extracted'],
+			default_open: false
 		}
 	];
+	const readNotes = $derived(decodeNotes(record?.read_note, t));
 	const act = use_act(ctx);
 	const mayRead = $derived(view.mode !== 'create' && view.capabilities?.update.allowed === true);
 </script>
@@ -68,7 +69,7 @@
 		{ctx}
 		of="fx_document"
 		id={record.id}
-		subtitle={['kind', 'trade_date']}
+		subtitle={['kind', 'trade_date', 'read_status']}
 		footer={t(record.read_status === 'checked' ? 'fx.unmatched_hint' : 'fx.document_hint')}
 		footer_actions={next}
 	>
@@ -89,26 +90,31 @@
 					reading={shown.record.read_status}
 					again={mayRead ? { ...shown.record, model: 'fx_document' } : null}
 				>
-					<Form
-						{ctx}
-						of="fx_document"
-						id={shown.record.id}
-						record={shown.record}
-						mode={shown.mode === 'view' ? 'view' : 'update'}
-						fields={[
-							'kind',
-							'bank',
-							'deal',
-							'bank_reference',
-							'trade_date',
-							'signed',
-							'file',
-							'read_status',
-							'read_note',
-							'extracted'
-						]}
-						{sections}
-					/>
+					<Stack gap="sm">
+						{#each readNotes as note, index (index)}
+							<Alert.Root variant="warning">
+								<Alert.Description>{note}</Alert.Description>
+							</Alert.Root>
+						{/each}
+						<Form
+							{ctx}
+							of="fx_document"
+							id={shown.record.id}
+							record={shown.record}
+							mode={shown.mode === 'view' ? 'view' : 'update'}
+							fields={[
+								'kind',
+								'bank',
+								'deal',
+								'bank_reference',
+								'trade_date',
+								'signed',
+								'file',
+								'extracted'
+							]}
+							{sections}
+						/>
+					</Stack>
 				</SourceDocument>
 			{/if}
 		{/snippet}

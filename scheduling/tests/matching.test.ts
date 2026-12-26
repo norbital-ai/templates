@@ -1,10 +1,12 @@
 import { describe, expect, it } from '@effect/vitest';
-import { input_schema, PlainDate, type PlainTime } from '@norbital-ai/fuselage';
+import { Instant, input_schema, PlainDate, type PlainTime } from '@norbital-ai/fuselage';
 import { DateTime, Schema } from 'effect';
 import { createHash } from 'node:crypto';
 import { formatInstant } from '../src/lib/format.js';
 import {
 	availableSlots,
+	bookingSlots,
+	candidatesFor,
 	workingNow,
 	cellOf,
 	driveMinutes,
@@ -17,6 +19,7 @@ import {
 	planBooking,
 	proposal,
 	rank,
+	rebookingSlots,
 	refusal,
 	slotOf,
 	type Pool,
@@ -104,6 +107,7 @@ describe('hard requirements', () => {
 
 	it('enforces travel plus configurable turnaround buffer on both sides', () => {
 		const earlier = {
+			kind: 'assigned' as const,
 			id: aid('v'),
 			provider: pid('a'),
 			slot: slotOf(at('2026-09-28T07:00:00.000Z'), 180),
@@ -140,6 +144,7 @@ describe('ranking', () => {
 		).toBe(pid('near'));
 		const twin = provider('twin');
 		const tuesday = {
+			kind: 'assigned' as const,
 			id: aid('t'),
 			provider: pid('near'),
 			slot: slotOf(at('2026-09-29T10:00:00.000Z'), 60),
@@ -170,6 +175,7 @@ describe('Google Routes cache', () => {
 
 	it('frees or blocks starts when cached route duration differs from estimate', () => {
 		const earlier = {
+			kind: 'assigned' as const,
 			id: aid('v'),
 			provider: pid('a'),
 			slot: slotOf(at('2026-09-28T07:00:00.000Z'), 180),
@@ -203,12 +209,14 @@ describe('Google Routes cache', () => {
 		const p = provider('a');
 		const day = [
 			{
+				kind: 'assigned' as const,
 				id: aid('1'),
 				provider: pid('a'),
 				slot: slotOf(at('2026-09-28T08:00:00.000Z'), 60),
 				location: WEST
 			},
 			{
+				kind: 'assigned' as const,
 				id: aid('2'),
 				provider: pid('a'),
 				slot: slotOf(at('2026-09-28T14:00:00.000Z'), 60),
@@ -232,6 +240,7 @@ describe('Google Routes cache', () => {
 describe('efficiency and scheduling', () => {
 	const MID = { lat: 40.755, lng: -73.91 };
 	const run = (providerId: string, start: string, minutes: number, location: typeof EAST) => ({
+		kind: 'assigned' as const,
 		id: aid(`${providerId}-${start}`),
 		provider: pid(providerId),
 		slot: slotOf(at(start), minutes),
@@ -290,7 +299,13 @@ describe('efficiency and scheduling', () => {
 		expect(occurrences('2026-09-28T10:00:00.000Z', 'once', 8, ZONE)).toHaveLength(1);
 
 		const p = provider('a');
-		const held = { id: aid('v'), provider: pid('a'), slot: MONDAY, location: EAST };
+		const held = {
+			kind: 'assigned' as const,
+			id: aid('v'),
+			provider: pid('a'),
+			slot: MONDAY,
+			location: EAST
+		};
 		const [thirtyMin] = openSlots(
 			p,
 			{ ...need, minutes: 60 },
@@ -330,11 +345,25 @@ describe('efficiency and scheduling', () => {
 			skills: ['hvac_service', 'electrical'],
 			home_location: WEST
 		});
+		const floor = Instant.make('2026-09-28T07:00:00.000Z');
 		expect(
-			proposal(need, departing, pool({ providers: [generalist, specialist] }), ZONE)?.provider
+			proposal(need, departing, pool({ providers: [generalist, specialist] }), ZONE, floor)
+				?.provider
 		).toBe(pid('specialist'));
-		const held = { id: aid('x'), provider: pid('specialist'), slot: MONDAY, location: EAST };
-		const next = proposal(need, departing, pool({ providers: [specialist], busy: [held] }), ZONE);
+		const held = {
+			kind: 'assigned' as const,
+			id: aid('x'),
+			provider: pid('specialist'),
+			slot: MONDAY,
+			location: EAST
+		};
+		const next = proposal(
+			need,
+			departing,
+			pool({ providers: [specialist], busy: [held] }),
+			ZONE,
+			floor
+		);
 		expect(next?.provider).toBe(pid('specialist'));
 		expect(present(next).slot.start).not.toBe(MONDAY.start);
 	});
@@ -422,7 +451,13 @@ describe('booking heuristics and local search', () => {
 			const free = providers.filter((p) => refusal(p, n, pool({ providers, busy }), ZONE) === null);
 			const chosen = free[Math.floor(random() * free.length)];
 			if (chosen !== undefined)
-				busy.push({ id: n.appointment, provider: chosen.id, slot: n.slot, location: n.location });
+				busy.push({
+					kind: 'assigned',
+					id: n.appointment,
+					provider: chosen.id,
+					slot: n.slot,
+					location: n.location
+				});
 		}
 		const held = needs.filter((n) => busy.some((b) => b.id === n.appointment));
 		const result = improve(pool({ providers, busy }), held, ZONE);
@@ -444,12 +479,14 @@ describe('booking heuristics and local search', () => {
 			[leg(MID, EAST), 33]
 		]);
 		const at9 = {
+			kind: 'assigned' as const,
 			id: aid('a'),
 			provider: pid('a'),
 			slot: slotOf(at('2026-09-28T09:00:00.000Z'), 60),
 			location: EAST
 		};
 		const at2 = {
+			kind: 'assigned' as const,
 			id: aid('b'),
 			provider: pid('a'),
 			slot: slotOf(at('2026-09-28T14:00:00.000Z'), 60),
@@ -473,4 +510,264 @@ describe('booking heuristics and local search', () => {
 		expect(local).not.toContain('12:30');
 		expect(local[0]).toBe('11:00');
 	});
+});
+
+describe('seeded property invariants', () => {
+	const BusyItem = Schema.Struct({
+		providerIdx: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 2 })),
+		dayOffset: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 4 })),
+		startMin: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 14 })),
+		durationSteps: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 })),
+		west: Schema.Boolean
+	});
+
+	const buildFixturePool = (
+		items: readonly (typeof BusyItem.Type)[],
+		bufferMinutes = 15,
+		slotIntervalMinutes = 30
+	) => {
+		const providers = [
+			provider('p0', { home_location: EAST, skills: ['hvac_service'] }),
+			provider('p1', { home_location: WEST, skills: ['hvac_service', 'electrical'] }),
+			provider('p2', { home_location: EAST, skills: ['hvac_service'] })
+		];
+		const busy: Pool['busy'][number][] = [];
+		const base = DateTime.makeUnsafe('2026-09-28T08:00:00.000Z');
+		for (const [i, item] of items.entries()) {
+			const p = providers[item.providerIdx];
+			if (p === undefined) continue;
+			const start = DateTime.formatIso(
+				DateTime.add(base, { days: item.dayOffset, minutes: item.startMin * 30 })
+			);
+			const slot = slotOf(start, item.durationSteps * 30);
+			const location = item.west ? WEST : EAST;
+			const candidate = {
+				kind: 'assigned' as const,
+				id: aid(`prop-${i}`),
+				provider: p.id,
+				slot,
+				location
+			};
+			if (
+				refusal(
+					p,
+					{ skill: 'hvac_service', slot, location, appointment: candidate.id },
+					pool({ providers, busy, bufferMinutes, slotIntervalMinutes }),
+					ZONE
+				) === null
+			) {
+				busy.push(candidate);
+			}
+		}
+		return {
+			providers,
+			busy,
+			built: pool({ providers, busy, bufferMinutes, slotIntervalMinutes })
+		};
+	};
+
+	it.prop(
+		'openSlots returns only strictly future, feasible starts',
+		{
+			items: Schema.Array(BusyItem).check(Schema.isMaxLength(8)),
+			durationSteps: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 4 })),
+			bufferMinutes: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 45 })),
+			nowOffsetHours: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 12 })),
+			west: Schema.Boolean
+		},
+		({ items, durationSteps, bufferMinutes, nowOffsetHours, west }) => {
+			const { providers, built } = buildFixturePool(items, bufferMinutes);
+			const p = present(providers[0]);
+			const now = DateTime.formatIso(
+				DateTime.add(DateTime.makeUnsafe('2026-09-28T06:00:00.000Z'), { hours: nowOffsetHours })
+			);
+			const minutes = durationSteps * 30;
+			const location = west ? WEST : EAST;
+			const out = openSlots(
+				p,
+				{ skill: 'hvac_service', location, minutes },
+				[PlainDate.make('2026-09-28'), PlainDate.make('2026-09-29')],
+				built,
+				ZONE,
+				now
+			);
+			const nowMs = DateTime.toEpochMillis(DateTime.makeUnsafe(now));
+			for (const d of out) {
+				for (const start of d.starts) {
+					expect(DateTime.toEpochMillis(DateTime.makeUnsafe(start))).toBeGreaterThan(nowMs);
+					expect(
+						refusal(
+							p,
+							{ skill: 'hvac_service', slot: slotOf(start, minutes), location },
+							built,
+							ZONE
+						)
+					).toBeNull();
+				}
+			}
+		},
+		{ arbitrary: { seed: 20260928, runs: 50 } }
+	);
+
+	it.prop(
+		'planBooking preserves count, pairwise non-overlap, and preferred order when missing is null',
+		{
+			items: Schema.Array(BusyItem).check(Schema.isMaxLength(8)),
+			repeat: Schema.Literals(['once', 'weekly', 'fortnightly']),
+			count: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 })),
+			usePreferred: Schema.Boolean
+		},
+		({ items, repeat, count, usePreferred }) => {
+			const { providers, built } = buildFixturePool(items);
+			const preferred = usePreferred ? [present(providers[1]).id, present(providers[0]).id] : [];
+			const starts = occurrences('2026-09-28T10:00:00.000Z', repeat, count, ZONE);
+			const plan = planBooking(
+				{ skill: 'hvac_service', minutes: 60, location: EAST },
+				starts,
+				built,
+				ZONE,
+				preferred
+			);
+			if (plan.missing === null) {
+				expect(plan.appointments).toHaveLength(starts.length);
+				const accumulated = [...built.busy];
+				for (const [i, a] of plan.appointments.entries()) {
+					const p = present(providers.find((x) => x.id === a.provider));
+					if (preferred.length > 0) expect(preferred).toContain(a.provider);
+					expect(
+						refusal(
+							p,
+							{ skill: 'hvac_service', slot: a.slot, location: EAST, appointment: `check-${i}` },
+							{ ...built, busy: accumulated },
+							ZONE
+						)
+					).toBeNull();
+					accumulated.push({
+						kind: 'planned',
+						id: `check-${i}`,
+						provider: a.provider,
+						slot: a.slot,
+						location: EAST
+					});
+				}
+			}
+		},
+		{ arbitrary: { seed: 20260929, runs: 50 } }
+	);
+
+	it.prop(
+		'improve keeps every appointment feasible and converges to a zero-move fixed point',
+		{ items: Schema.Array(BusyItem).check(Schema.isMaxLength(10)) },
+		({ items }) => {
+			const { providers, busy, built } = buildFixturePool(items);
+			const movable = busy.map((b) => ({
+				appointment: b.id,
+				skill: 'hvac_service',
+				slot: b.slot,
+				location: b.location
+			}));
+			const first = improve(built, movable, ZONE);
+			const after = { ...built, busy: first.busy };
+			for (const m of movable) {
+				const held = present(first.busy.find((b) => b.id === m.appointment));
+				const p = present(providers.find((x) => x.id === held.provider));
+				expect(refusal(p, m, after, ZONE)).toBeNull();
+			}
+			expect(improve(after, movable, ZONE).moves).toEqual([]);
+		},
+		{ arbitrary: { seed: 20260930, runs: 40 } }
+	);
+
+	it.prop(
+		'proposal never returns a slot before minStart and always picks a feasible active provider',
+		{
+			items: Schema.Array(BusyItem).check(Schema.isMaxLength(8)),
+			shiftHours: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 6 }))
+		},
+		({ items, shiftHours }) => {
+			const { providers, built } = buildFixturePool(items);
+			const targetSlot = slotOf(
+				DateTime.formatIso(
+					DateTime.add(DateTime.makeUnsafe('2026-09-28T08:00:00.000Z'), { hours: shiftHours })
+				),
+				60
+			);
+			const minStart = Instant.make('2026-09-28T09:00:00.000Z');
+			const remaining = { ...built, providers: providers.slice(1) };
+			const found = proposal(
+				{ skill: 'hvac_service', slot: targetSlot, location: EAST },
+				['hvac_service', 'electrical'],
+				remaining,
+				ZONE,
+				minStart
+			);
+			if (found !== null) {
+				expect(
+					DateTime.toEpochMillis(DateTime.makeUnsafe(found.slot.start))
+				).toBeGreaterThanOrEqual(DateTime.toEpochMillis(DateTime.makeUnsafe(minStart)));
+				expect(found.provider).not.toBe(present(providers[0]).id);
+				const chosen = present(remaining.providers.find((p) => p.id === found.provider));
+				expect(
+					refusal(
+						chosen,
+						{ skill: 'hvac_service', slot: found.slot, location: EAST },
+						remaining,
+						ZONE
+					)
+				).toBeNull();
+			}
+		},
+		{ arbitrary: { seed: 20261001, runs: 50 } }
+	);
+
+	it.prop(
+		'bookingSlots, rebookingSlots, and candidatesFor return only feasible options excluding unavailable providers',
+		{ items: Schema.Array(BusyItem).check(Schema.isMaxLength(8)) },
+		({ items }) => {
+			const { providers, built } = buildFixturePool(items);
+			const now = '2026-09-28T07:00:00.000Z';
+			const day = PlainDate.make('2026-09-28');
+			const slots = bookingSlots(
+				{ location: EAST },
+				{ skill: 'hvac_service', duration_minutes: 60, active: true },
+				{ preference: { mode: 'any' }, repeat: 'once' },
+				[day],
+				built,
+				ZONE,
+				now
+			);
+			expect(Array.isArray(slots)).toBe(true);
+			if (Array.isArray(slots)) {
+				for (const entry of slots) {
+					for (const s of entry.starts) {
+						expect(
+							planBooking({ skill: 'hvac_service', minutes: 60, location: EAST }, [s], built, ZONE)
+								.missing
+						).toBeNull();
+					}
+				}
+			}
+			const unavailable = present(providers[0]).id;
+			const target = {
+				id: aid('rematch-target'),
+				slot: slotOf('2026-09-28T10:00:00.000Z', 60),
+				skill: 'hvac_service',
+				location: EAST,
+				provider: present(providers[1]).id,
+				unavailable_provider: unavailable
+			};
+			const cands = candidatesFor(target, undefined, built, ZONE);
+			for (const c of cands) {
+				expect(c.provider).not.toBe(unavailable);
+				expect(c.provider).not.toBe(target.provider);
+			}
+			const rebook = rebookingSlots(target, [day], built, ZONE, now);
+			for (const entry of rebook) {
+				for (const s of entry.starts) {
+					expect(candidatesFor(target, s, built, ZONE).length).toBeGreaterThan(0);
+				}
+			}
+		},
+		{ arbitrary: { seed: 20261002, runs: 40 } }
+	);
 });

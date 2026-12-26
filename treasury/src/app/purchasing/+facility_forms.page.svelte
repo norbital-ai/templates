@@ -1,13 +1,10 @@
 <script lang="ts">
-	/**
-	 * Facility forms: one per PO paid by T/T advance or LC. New asks only for the PO, proforma and customer PO, which
-	 * fill the form as they land; check it, add the pay-by date, and print it with its attachments for signature.
-	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Table } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
+	const packLocale = $derived<'en' | 'zh'>(ctx.locale.startsWith('zh') ? 'zh' : 'en');
 </script>
 
 <AppShell
@@ -26,6 +23,7 @@
 			'facility_required',
 			'amount',
 			'pay_by_date',
+			'read_status',
 			'purchase_order'
 		]}
 		toolbar={{
@@ -36,7 +34,7 @@
 					name: t('app.forms.pack'),
 					requires_selection: true,
 					disabled: (ids) => (ids.length === 1 ? null : t('errors.one_form')),
-					run: (ids) => ctx.run('facility_form_pack', { form: [...ids] })
+					run: (ids) => ctx.run('facility_form_pack', { form: [...ids], locale: packLocale })
 				}
 			]
 		}}

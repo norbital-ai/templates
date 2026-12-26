@@ -2,8 +2,8 @@ import { automation, is_instance } from '@norbital-ai/fuselage';
 import { conversationId, TURN_STATE, workspaceMail } from '../lib/conversations.js';
 
 /**
- * A message to a client: a reply in a thread (by mail in its mail thread, by WhatsApp in its chat), or a new mail to a
- * contact, which opens a thread filed under them.
+ * A message to a client: a reply in its thread through the workspace connection the conversation is on (by mail or in
+ * its chat), or a new mail to a contact from the workspace mailbox.
  */
 export default automation({
 	description: 'automations.send_message.description',
@@ -28,23 +28,25 @@ export default automation({
 				})).rows[0] ?? null;
 			if (thread === null || thread.source_message == null)
 				return yield* ctx.refuse('errors.conversation_missing');
-			// a reply goes out through the workspace connection the conversation is on, never another account
 			const on = thread.source_message.integration;
 			const account =
 				on === null
 					? undefined
 					: (yield* ctx.query.sys_integration({
 							name: 'default',
-							where: { id: { eq: on }, owner: { is_null: true } },
+							where: { id: { eq: on } },
 							limit: 1,
 							omit: ['status']
 						})).rows[0];
-			if (
-				account === undefined ||
-				!(is_instance('email', account) || is_instance('whatsapp', account))
-			)
-				return yield* ctx.refuse('errors.personal_no_reply');
-			// a thread's conversation is the connection's own row: its id is what a chat reply is addressed to
+			if (account === undefined) return yield* ctx.refuse('errors.conversation_missing');
+			if (account.owner !== null) return yield* ctx.refuse('errors.personal_no_reply');
+			const isChat =
+				is_instance('whatsapp', account) ||
+				is_instance('telegram', account) ||
+				is_instance('slack', account) ||
+				is_instance('discord', account);
+			if (!isChat && !is_instance('email', account))
+				return yield* ctx.refuse('errors.unsupported_reply_channel');
 			const key = thread.source_message.conversation;
 			const chat =
 				key === null
@@ -56,17 +58,30 @@ export default automation({
 							omit: ['inputs', ...TURN_STATE]
 						})).rows[0];
 			if (chat === undefined) return yield* ctx.refuse('errors.conversation_missing');
-			const conversation = chat.id;
 			if (is_instance('whatsapp', account)) {
-				yield* ctx.send(account.id, { to: conversation, text });
+				yield* ctx.send(account.id, { to: chat.id, text });
 				return;
 			}
+			if (is_instance('telegram', account)) {
+				yield* ctx.send(account.id, { to: chat.id, text });
+				return;
+			}
+			if (is_instance('slack', account)) {
+				yield* ctx.send(account.id, { to: chat.id, text });
+				return;
+			}
+			if (is_instance('discord', account)) {
+				yield* ctx.send(account.id, { to: chat.id, text });
+				return;
+			}
+			if (!is_instance('email', account))
+				return yield* ctx.refuse('errors.unsupported_reply_channel');
 			if (!thread.handle) return yield* ctx.refuse('errors.recipient_missing');
 			yield* ctx.send(account.id, {
 				to: [thread.handle],
 				subject: thread.subject.startsWith('Re:') ? thread.subject : `Re: ${thread.subject}`,
 				text,
-				...(chat?.thread == null ? {} : { thread: chat.thread })
+				...(chat.thread == null ? {} : { thread: chat.thread })
 			});
 			return;
 		}

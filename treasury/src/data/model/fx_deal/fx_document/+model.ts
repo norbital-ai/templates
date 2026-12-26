@@ -2,12 +2,6 @@ import { model, type EffectCtx, type Row } from '@norbital-ai/fuselage';
 import { PRINTED } from '../../../../lib/documents.js';
 import { FX_READ } from '../../../../lib/fx.js';
 
-/**
- * A hedge document from a bank: a term sheet, confirmation, fixing or termination notice, letter or other. Uploading
- * asks only for the file; reading it fills its kind, bank, reference and trade date, keeps it with its deal (by
- * reference, else the same bank, pair and trade date), and turns an unmatched term sheet or confirmation into a deal
- * to confirm. A termination notice ends its deal from its effective date.
- */
 export default model('fx_document', {
 	description: 'models.fx_document.description',
 	icon: 'lucide:file-scan',
@@ -32,17 +26,22 @@ export default model('fx_document', {
 			values: ['term_sheet', 'confirmation', 'notice', 'letter', 'other'],
 			default: 'other'
 		},
-		file: { kind: 'file', accept: ['application/pdf', 'image/jpeg', 'image/png'], max: '10MiB' },
+		file: { kind: 'file', accept: ['application/pdf', 'image/jpeg', 'image/png'], max: '5MiB' },
 		bank_reference: { kind: 'text', max: 100, optional: true },
 		trade_date: { kind: 'date', optional: true },
-		/** Signed or stamped by the company. */
 		signed: { kind: 'bool', optional: true },
 		extracted: { kind: 'json', shape: FX_READ, optional: true },
 		printed: PRINTED,
 		read_status: {
 			kind: 'enum',
 			values: ['uploaded', 'checked', 'filed', 'failed'],
-			default: 'uploaded'
+			default: 'uploaded',
+			transitions: {
+				uploaded: ['checked', 'filed', 'failed'],
+				checked: ['filed', 'uploaded', 'failed'],
+				filed: ['uploaded'],
+				failed: ['uploaded']
+			}
 		},
 		read_note: { kind: 'text', optional: true }
 	},
@@ -66,6 +65,19 @@ export default model('fx_document', {
 	},
 	update: {
 		fields: 'all',
+		transform: function* (changes) {
+			return changes.map((c) =>
+				c.changed('file') || (c.changed('read_status') && c.after.read_status === 'uploaded')
+					? {
+							...c.set,
+							extracted: null,
+							printed: null,
+							read_status: 'uploaded' as const,
+							read_note: null
+						}
+					: c.set
+			);
+		},
 		effect: function* (changes, ctx) {
 			yield* read(
 				changes

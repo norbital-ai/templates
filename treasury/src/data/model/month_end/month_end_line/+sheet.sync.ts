@@ -1,18 +1,8 @@
-import { Effect } from 'effect';
-import { sync } from '@norbital-ai/fuselage';
-import { monthEnd, monthStart } from '../../../../lib/calculations.js';
-import {
-	monthEndFrom,
-	monthEndExportRow,
-	monthEndLines,
-	rateDates,
-	ratesRead
-} from '../../../../lib/treasury.js';
+import { sync, type QueryRow } from '@norbital-ai/fuselage';
+import { monthStart } from '../../../../lib/calculations.js';
+import { closingBook } from '../../../../lib/closing.js';
+import { monthEndExportRow, monthEndFrom } from '../../../../lib/treasury.js';
 
-/**
- * The month-end export: a locked month's copied lines, or for a month not locked the live figures, one row per line
- * open at the month-end. Export only; the page passes the month.
- */
 export default sync('month_end_line', 'sheet', {
 	with: 'file',
 	parser: ['xlsx', 'csv'],
@@ -41,29 +31,30 @@ export default sync('month_end_line', 'sheet', {
 	write: function* ({ context }, ctx) {
 		const month = monthStart(context.month);
 		const month_end = yield* ctx.query.month_end({
-			name: 'default',
-			where: { month: { eq: month }, source: { eq: 'portal' }, is_locked: { eq: true } },
+			name: 'row',
+			where: { month: { eq: month } },
 			limit: 1
 		});
-		const locked = month_end.rows[0];
-		if (locked !== undefined) return locked.lines.map(monthEndExportRow);
-		const { drawdown, facility, fx_rate } = yield* Effect.all(
-			{
-				drawdown: ctx.query.drawdown({
-					name: 'month_end',
-					where: monthEndLines(month)
-				}),
-				facility: ctx.query.facility({ name: 'terms' }),
-				fx_rate: ctx.query.fx_rate({ name: 'rates', ...rateDates(monthEnd(month)) })
-			},
-			{ concurrency: 'unbounded' }
+		const found = month_end.rows[0];
+		if (found?.source === 'excel') return yield* ctx.refuse('errors.month_imported');
+		if (found?.is_locked === true) {
+			const lines: QueryRow<'month_end_line', 'default', 'month_end'>[] = [];
+			yield* ctx.query.month_end_line(
+				{
+					name: 'default',
+					where: { month_end: { eq: found.id } },
+					limit: 500,
+					omit: ['month_end']
+				},
+				function* (batch) {
+					lines.push(...batch);
+				}
+			);
+			return lines.sort((a, b) => a.bank_code.localeCompare(b.bank_code)).map(monthEndExportRow);
+		}
+		const book = yield* closingBook(ctx, month);
+		return monthEndFrom(month, book.drawdown, book.facility, book.fx_rate).lines.map(
+			monthEndExportRow
 		);
-		const rates = ratesRead(fx_rate.rows);
-		return monthEndFrom(
-			month,
-			drawdown.rows,
-			facility.rows,
-			rates === null ? [] : (yield* ctx.query.fx_rate({ name: 'rates', ...rates })).rows
-		).lines.map(monthEndExportRow);
 	}
 });

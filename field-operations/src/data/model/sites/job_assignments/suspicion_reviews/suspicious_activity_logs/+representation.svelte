@@ -1,22 +1,19 @@
 <script lang="ts">
-	/**
-	 * A finding: open or resolved, the judgement and the basis it was made on, and the controller's conclusion. An open
-	 * one is closed by resolving it; a person raises one against a job with a reason.
-	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		type RecordView,
 		Button,
 		Field,
 		Form,
-		format,
-		Icon,
 		RecordShell,
 		Section,
 		Sheet
 	} from '@norbital-ai/ui';
-	import { Grid, Stack } from '@norbital-ai/ui/layout';
+	import { Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
+	import Conversation from '../../../../../../lib/conversation.svelte';
 	import EvidenceBasis from '../../../../../../lib/evidence-basis.svelte';
+	import SuspicionPanel from '../../../../../../lib/suspicion-panel.svelte';
+
 	let {
 		ctx,
 		view
@@ -26,22 +23,62 @@
 	} = $props();
 	const t = ctx.t;
 	const record = $derived(view.mode !== 'create' ? view.record : null);
-	const open = $derived(record?.resolved_at == null);
-	// resolving is its own view (a sheet with its one Submit), started from the record's footer
+	const isOpen = $derived(record?.status === 'open');
+	const linkedReview = $derived(
+		record?.review_id == null
+			? null
+			: ctx.query.suspicion_reviews({
+					name: 'row',
+					where: { id: { eq: record.review_id } },
+					limit: 1
+				})
+	);
+	const reviewBasis = $derived(linkedReview?.current?.rows[0]?.basis ?? null);
 	let resolving = $state(false);
+	let opened = $state<{ name: string; url: string } | null>(null);
+	const show = (photo: { name: string; url: string }) => (opened = photo);
 </script>
 
-{#snippet resolve()}{#if open}<Button variant="outline" onclick={() => (resolving = true)}>
+{#snippet resolve()}
+	{#if isOpen}
+		<Button variant="outline" onclick={() => (resolving = true)}>
 			{t('component.suspicion_resolve')}
-		</Button>{/if}{/snippet}
+		</Button>
+	{/if}
+{/snippet}
+
+{#snippet evidenceTab()}
+	{#if record}
+		<Scroll name={t('component.evidence_facts')} size="fill" inset>
+			<SuspicionPanel {ctx} job={record.job_assignment_id} on_open={show} findings={false} />
+		</Scroll>
+	{/if}
+{/snippet}
+
+{#snippet conversationTab()}
+	{#if record}
+		<Conversation {ctx} job={record.job_assignment_id} on_open={show} />
+	{/if}
+{/snippet}
 
 {#if record == null}
-	<RecordShell {ctx} of="suspicious_activity_logs" mode="create">
-		<Form {ctx} of="suspicious_activity_logs" mode="create">
+	<RecordShell
+		{ctx}
+		of="suspicious_activity_logs"
+		mode="create"
+		values={view.mode === 'create' ? view.values : {}}
+	>
+		<Form
+			{ctx}
+			of="suspicious_activity_logs"
+			mode="create"
+			values={view.mode === 'create' ? view.values : {}}
+		>
 			{#snippet children()}
 				<Grid minimum="compact">
 					<Field {ctx} name="job_assignment_id" label={t('component.job_assignment')} />
-					<Field {ctx} name="reason" label={t('component.suspicion_judgement')} />
+					<Field {ctx} name="evidence_id" />
+					<Field {ctx} name="reason" label={t('component.suspicion_judgement')} wide />
 				</Grid>
 			{/snippet}
 		</Form>
@@ -51,72 +88,82 @@
 		{ctx}
 		of="suspicious_activity_logs"
 		id={record.id}
-		subtitle={open ? t('component.suspicion_open') : t('component.suspicion_resolved')}
+		subtitle={isOpen ? t('component.suspicion_open') : t('component.suspicion_resolved')}
 		footer_actions={resolve}
+		tabs={[
+			{ name: 'evidence', title: t('component.evidence_facts'), body: evidenceTab },
+			{ name: 'conversation', title: t('component.conversation'), body: conversationTab }
+		]}
 	>
 		<Stack gap="md">
-			<p class="text-label">
-				<Icon
-					name={open ? 'lucide:shield-alert' : 'lucide:shield-check'}
-					class={open ? 'inline size-4 text-warning' : 'inline size-4'}
-				/>
-				{open ? t('component.suspicion_open') : t('component.suspicion_resolved')}
-			</p>
-			<Section
-				icon="lucide:gavel"
-				first
-				name="judgement"
-				title={t('component.suspicion_judgement')}
-			>
-				<p class="text-sm whitespace-pre-wrap break-words">{record.reason}</p>
-			</Section>
-			<Section
-				icon="lucide:list-checks"
-				name="basis"
-				title={t('component.suspicion_basis')}
-				default_open={true}
-				summary={record.basis?.kind === 'human_judgement'
-					? record.basis.reason
-					: (record.basis?.job.title ?? t('component.not_recorded'))}
-			>
-				{#if record.basis?.kind === 'review'}
-					<EvidenceBasis {ctx} basis={record.basis} job={record.job_assignment_id} />
-				{:else}
-					<p class="text-sm break-words whitespace-pre-wrap">
-						{record.basis?.reason ?? t('component.not_recorded')}
-					</p>
-				{/if}
-			</Section>
-			{#if !open}
+			<Form {ctx} of="suspicious_activity_logs" mode="view" id={record.id} {record} readonly>
+				{#snippet children()}
+					<Section
+						icon="lucide:gavel"
+						first
+						name="judgement"
+						title={t('component.suspicion_judgement')}
+					>
+						<Grid minimum="compact">
+							<Field {ctx} name="status" />
+							<Field {ctx} name="origin" />
+							<Field {ctx} name="job_assignment_id" label={t('component.job_assignment')} />
+							{#if record.evidence_id != null}
+								<Field {ctx} name="evidence_id" />
+							{/if}
+							{#if record.review_id != null}
+								<Field {ctx} name="review_id" />
+							{/if}
+							<Field {ctx} name="reason" label={t('component.suspicion_judgement')} wide />
+						</Grid>
+					</Section>
+
+					{#if !isOpen}
+						<Section
+							icon="lucide:circle-check"
+							name="resolution"
+							title={t('component.suspicion_resolution')}
+						>
+							<Grid minimum="compact">
+								<Field {ctx} name="resolved_by" />
+								<Field {ctx} name="resolved_at" />
+								<Field {ctx} name="resolution" label={t('component.suspicion_resolution')} wide />
+							</Grid>
+						</Section>
+					{/if}
+				{/snippet}
+			</Form>
+
+			{#if reviewBasis != null}
 				<Section
-					icon="lucide:circle-check"
-					name="resolution"
-					title={t('component.suspicion_resolution')}
+					icon="lucide:list-checks"
+					name="basis"
+					title={t('component.suspicion_basis')}
+					default_open={true}
+					summary={reviewBasis.assignment.title}
 				>
-					<p class="text-sm whitespace-pre-wrap">
-						{record.resolution ?? t('component.suspicion_resolution_missing')}
-					</p>
-					<p class="text-meta">
-						{t('component.suspicion_resolved_at', {
-							instant:
-								format({ kind: 'instant' }, record.resolved_at ?? null, {
-									locale: ctx.locale,
-									zone: ctx.tz
-								}) || '—'
-						})}
-					</p>
+					<EvidenceBasis {ctx} basis={reviewBasis} />
 				</Section>
 			{/if}
 		</Stack>
 	</RecordShell>
+
 	<Sheet bind:open={resolving} title={t('component.suspicion_resolution')}>
-		<Form
-			{ctx}
-			of={{ automation: 'suspicious_activity_logs_resolve' }}
-			values={{ finding: [record.id] }}
-			fields={['resolution']}
-			submit={t('component.suspicion_resolve')}
-			on_outcome={(outcome) => outcome.kind === 'committed' && (resolving = false)}
-		/>
+		{#if resolving}
+			<Form
+				{ctx}
+				of={{ automation: 'suspicious_activity_logs_resolve' }}
+				values={{ finding: [record.id] }}
+				fields={['resolution']}
+				submit={t('component.suspicion_resolve')}
+				on_outcome={(outcome) => outcome.kind === 'committed' && (resolving = false)}
+			/>
+		{/if}
 	</Sheet>
+{/if}
+
+{#if opened !== null}
+	{#await import('../../../../../../lib/photo-dialog.svelte') then { default: PhotoDialog }}
+		<PhotoDialog bind:photo={opened} />
+	{/await}
 {/if}

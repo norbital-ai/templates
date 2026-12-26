@@ -277,137 +277,330 @@
 					"kind": "json",
 					"optional": true,
 					"shape": {
-						"fields": {
-							"bank_reference": {
-								"kind": "text",
-								"optional": true
-							},
-							"bill_number": {
-								"kind": "text",
-								"optional": true
-							},
-							"charges": {
-								"fields": {
-									"amount_usd": {
-										"kind": "decimal",
-										"scale": 2
-									},
-									"charge_type": {
-										"kind": "enum",
-										"values": [
-											"commission",
-											"cable",
-											"swift",
-											"cost_of_funds_transfer",
-											"processing",
-											"tr_extension",
-											"penalty",
-											"other"
-										]
-									},
-									"description": {
-										"kind": "text",
-										"optional": true
-									}
+						"arms": {
+							"drawdown_advice": {
+								"bank_reference": {
+									"kind": "text",
+									"optional": true
 								},
-								"kind": "object",
-								"many": true,
-								"optional": true
+								"bill_number": {
+									"kind": "text",
+									"optional": true
+								},
+								"charges": {
+									"fields": {
+										"amount_usd": {
+											"kind": "decimal",
+											"scale": 2
+										},
+										"charge_type": {
+											"kind": "enum",
+											"values": [
+												"commission",
+												"cable",
+												"swift",
+												"cost_of_funds_transfer",
+												"processing",
+												"tr_extension",
+												"penalty",
+												"other"
+											]
+										},
+										"description": {
+											"kind": "text",
+											"optional": true
+										}
+									},
+									"kind": "object",
+									"many": true,
+									"optional": true
+								},
+								"currency": {
+									"kind": "currency",
+									"optional": true
+								},
+								"due_date": {
+									"kind": "date",
+									"optional": true
+								},
+								"interest_amount": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 2
+								},
+								"interest_days": {
+									"kind": "int",
+									"optional": true
+								},
+								"interest_rate_pct": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 6
+								},
+								"lc_number": {
+									"kind": "text",
+									"optional": true
+								},
+								"principal": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 2
+								},
+								"product": {
+									"kind": "enum",
+									"optional": true,
+									"values": [
+										"lc",
+										"import_bill",
+										"da",
+										"dp",
+										"tb",
+										"ba",
+										"bad",
+										"if",
+										"if_after_lc_or_da",
+										"pif",
+										"twc",
+										"oaf",
+										"apf",
+										"psil",
+										"psbl",
+										"ofcl",
+										"mctf",
+										"tradepay",
+										"packing",
+										"fbep",
+										"dbep",
+										"ecr",
+										"badd",
+										"stl",
+										"term",
+										"efs",
+										"lis",
+										"tbl",
+										"ma",
+										"property",
+										"bg",
+										"sg",
+										"awb",
+										"sblc",
+										"fx",
+										"card",
+										"cash"
+									]
+								},
+								"start_date": {
+									"kind": "date",
+									"optional": true
+								},
+								"supplier_name": {
+									"kind": "text",
+									"optional": true
+								},
+								"total_debited": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 2
+								},
+								"uncertain": {
+									"kind": "text",
+									"many": true,
+									"optional": true
+								}
 							},
-							"currency": {
-								"kind": "currency",
-								"optional": true
+							"other": {
+								"bank_reference": {
+									"kind": "text",
+									"optional": true
+								},
+								"bill_number": {
+									"kind": "text",
+									"optional": true
+								},
+								"charges": {
+									"fields": {
+										"amount_usd": {
+											"kind": "decimal",
+											"scale": 2
+										},
+										"charge_type": {
+											"kind": "enum",
+											"values": [
+												"commission",
+												"cable",
+												"swift",
+												"cost_of_funds_transfer",
+												"processing",
+												"tr_extension",
+												"penalty",
+												"other"
+											]
+										},
+										"description": {
+											"kind": "text",
+											"optional": true
+										}
+									},
+									"kind": "object",
+									"many": true,
+									"optional": true
+								},
+								"currency": {
+									"kind": "currency",
+									"optional": true
+								},
+								"lc_number": {
+									"kind": "text",
+									"optional": true
+								},
+								"principal": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 2
+								},
+								"supplier_name": {
+									"kind": "text",
+									"optional": true
+								},
+								"uncertain": {
+									"kind": "text",
+									"many": true,
+									"optional": true
+								}
 							},
-							"due_date": {
-								"kind": "date",
-								"optional": true
-							},
-							"interest_amount": {
-								"kind": "decimal",
-								"optional": true,
-								"scale": 2
-							},
-							"interest_days": {
-								"kind": "int",
-								"optional": true
-							},
-							"interest_rate_pct": {
-								"kind": "decimal",
-								"optional": true,
-								"scale": 6
-							},
-							"lc_number": {
-								"kind": "text",
-								"optional": true
-							},
-							"principal": {
-								"kind": "decimal",
-								"optional": true,
-								"scale": 2
-							},
-							"product": {
-								"kind": "enum",
-								"optional": true,
-								"values": [
-									"lc",
-									"import_bill",
-									"da",
-									"dp",
-									"tb",
-									"ba",
-									"bad",
-									"if",
-									"if_after_lc_or_da",
-									"pif",
-									"twc",
-									"oaf",
-									"apf",
-									"psil",
-									"psbl",
-									"ofcl",
-									"mctf",
-									"tradepay",
-									"packing",
-									"fbep",
-									"dbep",
-									"ecr",
-									"badd",
-									"stl",
-									"term",
-									"efs",
-									"lis",
-									"tbl",
-									"ma",
-									"property",
-									"bg",
-									"sg",
-									"awb",
-									"sblc",
-									"fx",
-									"card",
-									"cash"
-								]
-							},
-							"start_date": {
-								"kind": "date",
-								"optional": true
-							},
-							"supplier_name": {
-								"kind": "text",
-								"optional": true
-							},
-							"total_debited": {
-								"kind": "decimal",
-								"optional": true,
-								"scale": 2
-							},
-							"uncertain": {
-								"kind": "text",
-								"many": true,
-								"optional": true
+							"settlement_advice": {
+								"bank_reference": {
+									"kind": "text",
+									"optional": true
+								},
+								"bill_number": {
+									"kind": "text",
+									"optional": true
+								},
+								"charges": {
+									"fields": {
+										"amount_usd": {
+											"kind": "decimal",
+											"scale": 2
+										},
+										"charge_type": {
+											"kind": "enum",
+											"values": [
+												"commission",
+												"cable",
+												"swift",
+												"cost_of_funds_transfer",
+												"processing",
+												"tr_extension",
+												"penalty",
+												"other"
+											]
+										},
+										"description": {
+											"kind": "text",
+											"optional": true
+										}
+									},
+									"kind": "object",
+									"many": true,
+									"optional": true
+								},
+								"currency": {
+									"kind": "currency",
+									"optional": true
+								},
+								"due_date": {
+									"kind": "date",
+									"optional": true
+								},
+								"interest_amount": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 2
+								},
+								"interest_days": {
+									"kind": "int",
+									"optional": true
+								},
+								"interest_rate_pct": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 6
+								},
+								"lc_number": {
+									"kind": "text",
+									"optional": true
+								},
+								"principal": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 2
+								},
+								"product": {
+									"kind": "enum",
+									"optional": true,
+									"values": [
+										"lc",
+										"import_bill",
+										"da",
+										"dp",
+										"tb",
+										"ba",
+										"bad",
+										"if",
+										"if_after_lc_or_da",
+										"pif",
+										"twc",
+										"oaf",
+										"apf",
+										"psil",
+										"psbl",
+										"ofcl",
+										"mctf",
+										"tradepay",
+										"packing",
+										"fbep",
+										"dbep",
+										"ecr",
+										"badd",
+										"stl",
+										"term",
+										"efs",
+										"lis",
+										"tbl",
+										"ma",
+										"property",
+										"bg",
+										"sg",
+										"awb",
+										"sblc",
+										"fx",
+										"card",
+										"cash"
+									]
+								},
+								"start_date": {
+									"kind": "date",
+									"optional": true
+								},
+								"supplier_name": {
+									"kind": "text",
+									"optional": true
+								},
+								"total_debited": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 2
+								},
+								"uncertain": {
+									"kind": "text",
+									"many": true,
+									"optional": true
+								}
 							}
 						},
-						"kind": "object"
+						"by": "doc_type",
+						"kind": "union"
 					}
 				},
 				"file": {
@@ -415,7 +608,7 @@
 						"application/pdf"
 					],
 					"kind": "file",
-					"max": "10MiB"
+					"max": "5MiB"
 				},
 				"printed": {
 					"fields": {
@@ -542,6 +735,11 @@
 							}
 						}
 					]
+				},
+				"fx_rate_positive": {
+					"fx_rate_to_usd": {
+						"gt": 0
+					}
 				},
 				"rate_metadata": {
 					"or": [
@@ -882,6 +1080,18 @@
 		},
 		"drawdown_charge": {
 			"audit": true,
+			"check": {
+				"amount_not_negative": {
+					"amount": {
+						"gte": 0
+					}
+				},
+				"fx_rate_positive": {
+					"fx_rate_to_usd": {
+						"gt": 0
+					}
+				}
+			},
 			"computed": {
 				"amount_usd": {
 					"expr": {
@@ -940,7 +1150,6 @@
 				"fx_rate_to_usd": {
 					"default": 1,
 					"kind": "decimal",
-					"min": 0,
 					"scale": 12
 				},
 				"stage": {
@@ -956,6 +1165,13 @@
 		},
 		"facility": {
 			"audit": true,
+			"check": {
+				"limit_not_negative": {
+					"limit": {
+						"gte": 0
+					}
+				}
+			},
 			"fields": {
 				"bank": {
 					"inverse": "facilities",
@@ -1060,7 +1276,7 @@
 						"image/png"
 					],
 					"kind": "file",
-					"max": "10MiB"
+					"max": "5MiB"
 				},
 				"form": {
 					"inverse": "attachments",
@@ -1633,221 +1849,583 @@
 					"kind": "json",
 					"optional": true,
 					"shape": {
-						"fields": {
-							"bank_code": {
-								"kind": "text",
-								"optional": true
-							},
-							"bank_reference": {
-								"kind": "text",
-								"optional": true
-							},
-							"dci_deposit_amount": {
-								"kind": "decimal",
-								"optional": true,
-								"scale": 2
-							},
-							"dci_deposit_currency": {
-								"kind": "currency",
-								"optional": true
-							},
-							"dci_yield_pct": {
-								"kind": "decimal",
-								"optional": true,
-								"scale": 4
-							},
-							"fixings": {
-								"fields": {
-									"condition": {
-										"kind": "text",
-										"optional": true
-									},
-									"condition_level": {
-										"kind": "decimal",
-										"optional": true,
-										"scale": 8
-									},
-									"condition_side": {
-										"kind": "enum",
-										"optional": true,
-										"values": [
-											"above",
-											"below"
-										]
-									},
-									"firm": {
-										"kind": "bool",
-										"optional": true
-									},
-									"fixing_date": {
-										"kind": "date"
-									},
-									"fixing_rate": {
-										"kind": "decimal",
-										"optional": true,
-										"scale": 8
-									},
-									"leveraged_notional": {
-										"kind": "decimal",
-										"optional": true,
-										"scale": 2
-									},
-									"notional": {
-										"kind": "decimal",
-										"optional": true,
-										"scale": 2
-									},
-									"settlement_date": {
-										"kind": "date",
-										"optional": true
-									},
-									"strike": {
-										"kind": "decimal",
-										"optional": true,
-										"scale": 8
-									}
+						"arms": {
+							"confirmation": {
+								"bank_code": {
+									"kind": "text",
+									"optional": true
 								},
-								"kind": "object",
-								"many": true,
-								"optional": true
+								"bank_reference": {
+									"kind": "text",
+									"optional": true
+								},
+								"dci_deposit_amount": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 2
+								},
+								"dci_deposit_currency": {
+									"kind": "currency",
+									"optional": true
+								},
+								"dci_yield_pct": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 4
+								},
+								"fixings": {
+									"fields": {
+										"condition": {
+											"kind": "text",
+											"optional": true
+										},
+										"condition_level": {
+											"kind": "decimal",
+											"optional": true,
+											"scale": 8
+										},
+										"condition_side": {
+											"kind": "enum",
+											"optional": true,
+											"values": [
+												"above",
+												"below"
+											]
+										},
+										"firm": {
+											"kind": "bool",
+											"optional": true
+										},
+										"fixing_date": {
+											"kind": "date"
+										},
+										"fixing_rate": {
+											"kind": "decimal",
+											"optional": true,
+											"scale": 8
+										},
+										"leveraged_notional": {
+											"kind": "decimal",
+											"optional": true,
+											"scale": 2
+										},
+										"notional": {
+											"kind": "decimal",
+											"optional": true,
+											"scale": 2
+										},
+										"settlement_date": {
+											"kind": "date",
+											"optional": true
+										},
+										"side": {
+											"kind": "enum",
+											"optional": true,
+											"values": [
+												"sell",
+												"buy"
+											]
+										},
+										"strike": {
+											"kind": "decimal",
+											"optional": true,
+											"scale": 8
+										}
+									},
+									"kind": "object",
+									"many": true,
+									"optional": true
+								},
+								"forward_reference": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 8
+								},
+								"forward_reference_date": {
+									"kind": "date",
+									"optional": true
+								},
+								"knock_in": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 8
+								},
+								"knock_out": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 8
+								},
+								"knock_out_type": {
+									"kind": "enum",
+									"optional": true,
+									"values": [
+										"at_expiry",
+										"continuous"
+									]
+								},
+								"leveraged_notional": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 2
+								},
+								"notional": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 2
+								},
+								"notional_currency": {
+									"kind": "currency",
+									"optional": true
+								},
+								"other_references": {
+									"kind": "text",
+									"many": true,
+									"optional": true
+								},
+								"pair": {
+									"kind": "text",
+									"optional": true
+								},
+								"side": {
+									"kind": "enum",
+									"optional": true,
+									"values": [
+										"sell",
+										"buy"
+									]
+								},
+								"signed": {
+									"kind": "bool",
+									"optional": true
+								},
+								"spot_reference": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 8
+								},
+								"strike": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 8
+								},
+								"structure": {
+									"kind": "enum",
+									"optional": true,
+									"values": [
+										"fwd",
+										"trf",
+										"dci",
+										"exko",
+										"eko",
+										"eko_eki",
+										"enh",
+										"enh_spot",
+										"pivot",
+										"acc",
+										"other"
+									]
+								},
+								"structure_as_written": {
+									"kind": "text",
+									"optional": true
+								},
+								"target": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 8
+								},
+								"target_rule": {
+									"kind": "enum",
+									"optional": true,
+									"values": [
+										"prorata",
+										"full",
+										"none"
+									]
+								},
+								"terms": {
+									"kind": "text",
+									"optional": true
+								},
+								"trade_date": {
+									"kind": "date",
+									"optional": true
+								},
+								"uncertain": {
+									"kind": "text",
+									"many": true,
+									"optional": true
+								}
 							},
-							"forward_reference": {
-								"kind": "decimal",
-								"optional": true,
-								"scale": 8
+							"letter": {
+								"bank_code": {
+									"kind": "text",
+									"optional": true
+								},
+								"bank_reference": {
+									"kind": "text",
+									"optional": true
+								},
+								"other_references": {
+									"kind": "text",
+									"many": true,
+									"optional": true
+								},
+								"signed": {
+									"kind": "bool",
+									"optional": true
+								},
+								"terms": {
+									"kind": "text",
+									"optional": true
+								},
+								"trade_date": {
+									"kind": "date",
+									"optional": true
+								},
+								"uncertain": {
+									"kind": "text",
+									"many": true,
+									"optional": true
+								}
 							},
-							"forward_reference_date": {
-								"kind": "date",
-								"optional": true
+							"notice": {
+								"bank_code": {
+									"kind": "text",
+									"optional": true
+								},
+								"bank_reference": {
+									"kind": "text",
+									"optional": true
+								},
+								"fixings": {
+									"fields": {
+										"condition": {
+											"kind": "text",
+											"optional": true
+										},
+										"condition_level": {
+											"kind": "decimal",
+											"optional": true,
+											"scale": 8
+										},
+										"condition_side": {
+											"kind": "enum",
+											"optional": true,
+											"values": [
+												"above",
+												"below"
+											]
+										},
+										"firm": {
+											"kind": "bool",
+											"optional": true
+										},
+										"fixing_date": {
+											"kind": "date"
+										},
+										"fixing_rate": {
+											"kind": "decimal",
+											"optional": true,
+											"scale": 8
+										},
+										"leveraged_notional": {
+											"kind": "decimal",
+											"optional": true,
+											"scale": 2
+										},
+										"notional": {
+											"kind": "decimal",
+											"optional": true,
+											"scale": 2
+										},
+										"settlement_date": {
+											"kind": "date",
+											"optional": true
+										},
+										"side": {
+											"kind": "enum",
+											"optional": true,
+											"values": [
+												"sell",
+												"buy"
+											]
+										},
+										"strike": {
+											"kind": "decimal",
+											"optional": true,
+											"scale": 8
+										}
+									},
+									"kind": "object",
+									"many": true,
+									"optional": true
+								},
+								"other_references": {
+									"kind": "text",
+									"many": true,
+									"optional": true
+								},
+								"pair": {
+									"kind": "text",
+									"optional": true
+								},
+								"termination_date": {
+									"kind": "date",
+									"optional": true
+								},
+								"terms": {
+									"kind": "text",
+									"optional": true
+								},
+								"trade_date": {
+									"kind": "date",
+									"optional": true
+								},
+								"uncertain": {
+									"kind": "text",
+									"many": true,
+									"optional": true
+								}
 							},
-							"kind": {
-								"kind": "enum",
-								"optional": true,
-								"values": [
-									"term_sheet",
-									"confirmation",
-									"notice",
-									"letter",
-									"other"
-								]
+							"other": {
+								"bank_code": {
+									"kind": "text",
+									"optional": true
+								},
+								"bank_reference": {
+									"kind": "text",
+									"optional": true
+								},
+								"other_references": {
+									"kind": "text",
+									"many": true,
+									"optional": true
+								},
+								"terms": {
+									"kind": "text",
+									"optional": true
+								},
+								"trade_date": {
+									"kind": "date",
+									"optional": true
+								},
+								"uncertain": {
+									"kind": "text",
+									"many": true,
+									"optional": true
+								}
 							},
-							"knock_in": {
-								"kind": "decimal",
-								"optional": true,
-								"scale": 8
-							},
-							"knock_out": {
-								"kind": "decimal",
-								"optional": true,
-								"scale": 8
-							},
-							"knock_out_type": {
-								"kind": "enum",
-								"optional": true,
-								"values": [
-									"at_expiry",
-									"continuous"
-								]
-							},
-							"leveraged_notional": {
-								"kind": "decimal",
-								"optional": true,
-								"scale": 2
-							},
-							"notional": {
-								"kind": "decimal",
-								"optional": true,
-								"scale": 2
-							},
-							"notional_currency": {
-								"kind": "currency",
-								"optional": true
-							},
-							"other_references": {
-								"kind": "text",
-								"many": true,
-								"optional": true
-							},
-							"pair": {
-								"kind": "text",
-								"optional": true
-							},
-							"side": {
-								"kind": "enum",
-								"optional": true,
-								"values": [
-									"sell",
-									"buy"
-								]
-							},
-							"signed": {
-								"kind": "bool",
-								"optional": true
-							},
-							"spot_reference": {
-								"kind": "decimal",
-								"optional": true,
-								"scale": 8
-							},
-							"strike": {
-								"kind": "decimal",
-								"optional": true,
-								"scale": 8
-							},
-							"structure": {
-								"kind": "enum",
-								"optional": true,
-								"values": [
-									"fwd",
-									"trf",
-									"dci",
-									"exko",
-									"eko",
-									"eko_eki",
-									"enh",
-									"enh_spot",
-									"pivot",
-									"acc",
-									"other"
-								]
-							},
-							"structure_as_written": {
-								"kind": "text",
-								"optional": true
-							},
-							"target": {
-								"kind": "decimal",
-								"optional": true,
-								"scale": 8
-							},
-							"target_rule": {
-								"kind": "enum",
-								"optional": true,
-								"values": [
-									"prorata",
-									"full",
-									"none"
-								]
-							},
-							"termination_date": {
-								"kind": "date",
-								"optional": true
-							},
-							"terms": {
-								"kind": "text",
-								"optional": true
-							},
-							"trade_date": {
-								"kind": "date",
-								"optional": true
-							},
-							"uncertain": {
-								"kind": "text",
-								"many": true,
-								"optional": true
+							"term_sheet": {
+								"bank_code": {
+									"kind": "text",
+									"optional": true
+								},
+								"bank_reference": {
+									"kind": "text",
+									"optional": true
+								},
+								"dci_deposit_amount": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 2
+								},
+								"dci_deposit_currency": {
+									"kind": "currency",
+									"optional": true
+								},
+								"dci_yield_pct": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 4
+								},
+								"fixings": {
+									"fields": {
+										"condition": {
+											"kind": "text",
+											"optional": true
+										},
+										"condition_level": {
+											"kind": "decimal",
+											"optional": true,
+											"scale": 8
+										},
+										"condition_side": {
+											"kind": "enum",
+											"optional": true,
+											"values": [
+												"above",
+												"below"
+											]
+										},
+										"firm": {
+											"kind": "bool",
+											"optional": true
+										},
+										"fixing_date": {
+											"kind": "date"
+										},
+										"fixing_rate": {
+											"kind": "decimal",
+											"optional": true,
+											"scale": 8
+										},
+										"leveraged_notional": {
+											"kind": "decimal",
+											"optional": true,
+											"scale": 2
+										},
+										"notional": {
+											"kind": "decimal",
+											"optional": true,
+											"scale": 2
+										},
+										"settlement_date": {
+											"kind": "date",
+											"optional": true
+										},
+										"side": {
+											"kind": "enum",
+											"optional": true,
+											"values": [
+												"sell",
+												"buy"
+											]
+										},
+										"strike": {
+											"kind": "decimal",
+											"optional": true,
+											"scale": 8
+										}
+									},
+									"kind": "object",
+									"many": true,
+									"optional": true
+								},
+								"forward_reference": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 8
+								},
+								"forward_reference_date": {
+									"kind": "date",
+									"optional": true
+								},
+								"knock_in": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 8
+								},
+								"knock_out": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 8
+								},
+								"knock_out_type": {
+									"kind": "enum",
+									"optional": true,
+									"values": [
+										"at_expiry",
+										"continuous"
+									]
+								},
+								"leveraged_notional": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 2
+								},
+								"notional": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 2
+								},
+								"notional_currency": {
+									"kind": "currency",
+									"optional": true
+								},
+								"other_references": {
+									"kind": "text",
+									"many": true,
+									"optional": true
+								},
+								"pair": {
+									"kind": "text",
+									"optional": true
+								},
+								"side": {
+									"kind": "enum",
+									"optional": true,
+									"values": [
+										"sell",
+										"buy"
+									]
+								},
+								"signed": {
+									"kind": "bool",
+									"optional": true
+								},
+								"spot_reference": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 8
+								},
+								"strike": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 8
+								},
+								"structure": {
+									"kind": "enum",
+									"optional": true,
+									"values": [
+										"fwd",
+										"trf",
+										"dci",
+										"exko",
+										"eko",
+										"eko_eki",
+										"enh",
+										"enh_spot",
+										"pivot",
+										"acc",
+										"other"
+									]
+								},
+								"structure_as_written": {
+									"kind": "text",
+									"optional": true
+								},
+								"target": {
+									"kind": "decimal",
+									"optional": true,
+									"scale": 8
+								},
+								"target_rule": {
+									"kind": "enum",
+									"optional": true,
+									"values": [
+										"prorata",
+										"full",
+										"none"
+									]
+								},
+								"terms": {
+									"kind": "text",
+									"optional": true
+								},
+								"trade_date": {
+									"kind": "date",
+									"optional": true
+								},
+								"uncertain": {
+									"kind": "text",
+									"many": true,
+									"optional": true
+								}
 							}
 						},
-						"kind": "object"
+						"by": "kind",
+						"kind": "union"
 					}
 				},
 				"file": {
@@ -1857,7 +2435,7 @@
 						"image/png"
 					],
 					"kind": "file",
-					"max": "10MiB"
+					"max": "5MiB"
 				},
 				"kind": {
 					"default": "other",
@@ -1987,6 +2565,14 @@
 					"kind": "date",
 					"optional": true
 				},
+				"side": {
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"sell",
+						"buy"
+					]
+				},
 				"strike": {
 					"kind": "decimal",
 					"optional": true,
@@ -2019,7 +2605,7 @@
 						"image/png"
 					],
 					"kind": "file",
-					"max": "10MiB",
+					"max": "5MiB",
 					"optional": true
 				},
 				"printed": {
@@ -2065,6 +2651,13 @@
 		},
 		"fx_rate": {
 			"audit": true,
+			"check": {
+				"usd_per_unit_positive": {
+					"usd_per_unit": {
+						"gt": 0
+					}
+				}
+			},
 			"fields": {
 				"currency": {
 					"kind": "currency"
@@ -2193,7 +2786,7 @@
 						"application/pdf"
 					],
 					"kind": "file",
-					"max": "10MiB",
+					"max": "5MiB",
 					"optional": true
 				},
 				"facility": {
@@ -2504,7 +3097,7 @@
 						"image/png"
 					],
 					"kind": "file",
-					"max": "10MiB"
+					"max": "5MiB"
 				},
 				"kind": {
 					"default": "purchase_order",
@@ -2692,6 +3285,11 @@
 		"sub_limit": {
 			"audit": true,
 			"check": {
+				"limit_not_negative": {
+					"limit": {
+						"gte": 0
+					}
+				},
 				"scoped_cap": {
 					"or": [
 						{
@@ -2715,7 +3313,8 @@
 					"to": "facility"
 				},
 				"limit": {
-					"kind": "decimal",
+					"currency": "USD",
+					"kind": "money",
 					"scale": 2
 				},
 				"name": {

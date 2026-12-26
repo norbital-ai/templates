@@ -7,6 +7,7 @@
 		Icon,
 		Popover,
 		Show,
+		Surface,
 		open_record,
 		type CalendarEvent
 	} from '@norbital-ai/ui';
@@ -15,14 +16,12 @@
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
-	/** The most events one calendar window shows; more is said, never dropped silently. */
-	const WINDOW_LIMIT = 1000;
-	/** Each metric lists its first rows; its value counts them all. */
+	const WINDOW_LIMIT = 200;
 	const METRIC_LIMIT = 50;
 
-	/** The day the viewer navigated to; the calendar opens on today. */
+	type MetricKey = 'clients' | 'leads' | 'open_tasks' | 'overdue';
+
 	let anchor = $state(new Date(`${day.today}T12:00:00`));
-	/** Every day a view around `anchor` can show: its month's grid, and a week either side for a week crossing it. */
 	const shown = $derived({
 		from: new Date(anchor.getFullYear(), anchor.getMonth(), -6),
 		to: new Date(anchor.getFullYear(), anchor.getMonth() + 1, 8)
@@ -31,6 +30,7 @@
 		PlainDate.unsafe(
 			`${String(at.getFullYear()).padStart(4, '0')}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`
 		);
+
 	const entries = $derived(
 		// end dates are exclusive: an entry shows when it starts before the window ends and ends after it starts
 		ctx.query.calendar_entries({
@@ -58,46 +58,83 @@
 		})
 	);
 	const windowError = $derived(entries.error ?? dueTasks.error);
-	// One read per metric: each filters in its own query and counts every match in `total`.
-	const clients = ctx.query.companies({
+
+	const clientCount = ctx.query.companies({
 		name: 'card',
 		where: { stage: { eq: 'client' } },
-		order_by: { name: 'asc' },
-		limit: METRIC_LIMIT
+		aggregate: { count: true }
 	});
-	const leads = ctx.query.companies({
+	const leadCount = ctx.query.companies({
 		name: 'card',
 		where: { stage: { in: ['lead', 'qualified'] } },
-		order_by: { name: 'asc' },
-		limit: METRIC_LIMIT
+		aggregate: { count: true }
 	});
-	const openTasks = ctx.query.tasks({
+	const openTaskCount = ctx.query.tasks({
 		name: 'due',
 		where: { status: { eq: 'open' } },
-		order_by: { due_on: 'asc' },
-		limit: METRIC_LIMIT
+		aggregate: { count: true }
 	});
-	const overdueTasks = $derived(
+	const overdueCount = $derived(
 		ctx.query.tasks({
 			name: 'due',
 			where: { status: { eq: 'open' }, due_on: { lt: day.today } },
-			order_by: { due_on: 'asc' },
-			limit: METRIC_LIMIT
+			aggregate: { count: true }
 		})
 	);
-	const metricsError = $derived(
-		[clients.error, leads.error, openTasks.error, overdueTasks.error].find(
-			(error) => error !== undefined
-		)
+
+	let openMetric = $state<MetricKey | null>(null);
+
+	const popoverClients = $derived(
+		openMetric === 'clients'
+			? ctx.query.companies({
+					name: 'card',
+					where: { stage: { eq: 'client' } },
+					order_by: { name: 'asc' },
+					limit: METRIC_LIMIT
+				})
+			: null
 	);
-	const metricsLoading = $derived.by(() => {
-		// the calendar is drawn once the figures are here, and asked with them
-		void entries.current;
-		void dueTasks.current;
-		return [clients.current, leads.current, openTasks.current, overdueTasks.current].some(
-			(answer) => answer === undefined
-		);
-	});
+	const popoverLeads = $derived(
+		openMetric === 'leads'
+			? ctx.query.companies({
+					name: 'card',
+					where: { stage: { in: ['lead', 'qualified'] } },
+					order_by: { name: 'asc' },
+					limit: METRIC_LIMIT
+				})
+			: null
+	);
+	const popoverOpenTasks = $derived(
+		openMetric === 'open_tasks'
+			? ctx.query.tasks({
+					name: 'due',
+					where: { status: { eq: 'open' } },
+					order_by: { due_on: 'asc' },
+					limit: METRIC_LIMIT
+				})
+			: null
+	);
+	const popoverOverdue = $derived(
+		openMetric === 'overdue'
+			? ctx.query.tasks({
+					name: 'due',
+					where: { status: { eq: 'open' }, due_on: { lt: day.today } },
+					order_by: { due_on: 'asc' },
+					limit: METRIC_LIMIT
+				})
+			: null
+	);
+
+	const metricsError = $derived(
+		clientCount.error ?? leadCount.error ?? openTaskCount.error ?? overdueCount.error
+	);
+	const metricsReady = $derived(
+		clientCount.current !== undefined &&
+			leadCount.current !== undefined &&
+			openTaskCount.current !== undefined &&
+			overdueCount.current !== undefined
+	);
+
 	const events = $derived.by(() => {
 		const result: CalendarEvent[] = [];
 		for (const entry of entries.current?.rows ?? []) {
@@ -177,34 +214,38 @@
 			date: task.due_on,
 			...(task.company?.name ? { meta: task.company.name } : {})
 		}));
+
 	const stats = $derived([
 		{
-			key: 'clients',
+			key: 'clients' as const,
 			label: t('dashboard.clients'),
-			value: clients.current?.total ?? 0,
-			items: companyItems(clients.current?.rows ?? [])
+			value: clientCount.current?.count ?? 0,
+			loading: popoverClients !== null && popoverClients.current === undefined,
+			items: companyItems(popoverClients?.current?.rows ?? [])
 		},
 		{
-			key: 'leads',
+			key: 'leads' as const,
 			label: t('dashboard.leads'),
-			value: leads.current?.total ?? 0,
-			items: companyItems(leads.current?.rows ?? [])
+			value: leadCount.current?.count ?? 0,
+			loading: popoverLeads !== null && popoverLeads.current === undefined,
+			items: companyItems(popoverLeads?.current?.rows ?? [])
 		},
 		{
-			key: 'open_tasks',
+			key: 'open_tasks' as const,
 			label: t('dashboard.open_tasks'),
-			value: openTasks.current?.total ?? 0,
-			items: taskItems(openTasks.current?.rows ?? [])
+			value: openTaskCount.current?.count ?? 0,
+			loading: popoverOpenTasks !== null && popoverOpenTasks.current === undefined,
+			items: taskItems(popoverOpenTasks?.current?.rows ?? [])
 		},
 		{
-			key: 'overdue',
+			key: 'overdue' as const,
 			label: t('dashboard.overdue'),
-			value: overdueTasks.current?.total ?? 0,
-			items: taskItems(overdueTasks.current?.rows ?? [])
+			value: overdueCount.current?.count ?? 0,
+			loading: popoverOverdue !== null && popoverOverdue.current === undefined,
+			items: taskItems(popoverOverdue?.current?.rows ?? [])
 		}
 	]);
 
-	let openMetric = $state<string | null>(null);
 	const open = (key: string) => {
 		const [model, id] = key.split('/');
 		if (model && id) open_record(model, id);
@@ -212,25 +253,18 @@
 </script>
 
 <Scroll name={t('dashboard.title')} size="fill" inset>
-	{#if metricsError}<EmptyState title={t('dashboard.error')} hint={metricsError.message} />
-	{:else if metricsLoading}
-		<Stack gap="lg" role="status" aria-busy="true" aria-label={t('dashboard.loading')}>
-			<Grid minimum="compact" gap="md" data-metrics>
-				{#each [0, 1, 2, 3] as index (index)}
-					<div
-						class="h-20 max-md:h-16 animate-pulse rounded-md border bg-card motion-reduce:animate-none"
-					></div>
-				{/each}
-			</Grid>
-			<Bound size="viewport">
-				<div
-					class="h-full w-full animate-pulse rounded-md border bg-card motion-reduce:animate-none"
-				></div>
-			</Bound>
-		</Stack>
-	{:else}
-		<Stack gap="lg">
-			<Grid as="dl" minimum="compact" gap="md">
+	<Stack gap="lg">
+		{#if metricsError}
+			<EmptyState tone="danger" title={t('dashboard.error')} hint={metricsError.message} />
+		{:else}
+			<Grid
+				as="dl"
+				minimum="compact"
+				gap="md"
+				data-metrics
+				aria-busy={!metricsReady}
+				aria-label={t('dashboard.title')}
+			>
 				{#each stats as stat (stat.key)}
 					<Popover.Root
 						open={openMetric === stat.key}
@@ -252,66 +286,82 @@
 												<Icon name="lucide:chevron-down" class="size-3.5 opacity-60" />
 											</Inline>
 										</dt>
-										<dd class="text-metric">{stat.value}</dd>
+										<dd class="text-metric tabular-nums">
+											{metricsReady ? stat.value : '—'}
+										</dd>
 									</Stack>
 								</Bound>
 							{/snippet}
 						</Popover.Trigger>
-						<Popover.Content align="start" class="min-w-72 p-2">
-							<Stack gap="xs">
-								<Inline justify="between" align="center" class="border-b px-2 pb-1.5">
-									<span class="text-label">{stat.label}</span>
-									<span class="text-meta tabular-nums">{stat.value}</span>
-								</Inline>
-								{#if stat.items.length === 0}
-									<p class="px-2 py-2 text-meta">{t('dashboard.none')}</p>
-								{:else}
-									<Scroll name="metric-items" max="compact" layout="stack" gap="none">
-										{#each stat.items as item (item.id)}
-											<button
-												type="button"
-												class="flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted"
-												onclick={() => {
-													openMetric = null;
-													open_record(item.model, item.id);
-												}}
-											>
-												<div class="min-w-0 flex-1">
-													<p class="truncate font-medium">{item.title}</p>
-													{#if item.meta}<p class="truncate text-meta">
-															{item.meta}
-														</p>{/if}
-												</div>
-												{#if item.date}
-													<span class="shrink-0 text-meta tabular-nums">
-														<Show {ctx} kind={{ kind: 'date' }} value={item.date} />
-													</span>
-												{/if}
-											</button>
-										{/each}
-									</Scroll>
-								{/if}
-							</Stack>
+						<Popover.Content align="start" class="min-w-72">
+							<Bound pad="sm">
+								<Stack gap="xs" divided>
+									<Inline justify="between" align="center">
+										<span class="text-label">{stat.label}</span>
+										<span class="text-meta tabular-nums">{stat.value}</span>
+									</Inline>
+									{#if stat.loading}
+										<p role="status" aria-busy="true" class="text-meta">{t('dashboard.loading')}</p>
+									{:else if stat.items.length === 0}
+										<p class="text-meta">{t('dashboard.none')}</p>
+									{:else}
+										<Scroll name="metric-items" max="compact" layout="stack" gap="none">
+											{#each stat.items as item (item.id)}
+												<Bound
+													as="button"
+													type="button"
+													pad="xs"
+													class="w-full cursor-pointer rounded-md text-left text-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+													onclick={() => {
+														openMetric = null;
+														open_record(item.model, item.id);
+													}}
+												>
+													<Inline justify="between" align="center" gap="sm">
+														<Stack gap="none" class="min-w-0">
+															<span class="truncate font-medium">{item.title}</span>
+															{#if item.meta}
+																<span class="truncate text-meta">{item.meta}</span>
+															{/if}
+														</Stack>
+														{#if item.date}
+															<span class="text-meta tabular-nums">
+																<Show {ctx} kind={{ kind: 'date' }} value={item.date} />
+															</span>
+														{/if}
+													</Inline>
+												</Bound>
+											{/each}
+										</Scroll>
+									{/if}
+								</Stack>
+							</Bound>
 						</Popover.Content>
 					</Popover.Root>
 				{/each}
 			</Grid>
-			{#if windowError}<p role="alert" class="text-sm text-destructive">
+		{/if}
+
+		{#if windowError}
+			<Surface tone="subtle" padding="sm" radius="control">
+				<p role="alert" class="text-sm text-destructive">
 					{t('dashboard.error')}: {windowError.message}
-				</p>{:else if incomplete}<p role="status" class="text-meta">
-					{t('reports.incomplete')}
-				</p>{/if}
-			<Bound size="viewport" {@attach ctx.ui.landmarks?.anchor('calendar')}>
-				<EventCalendar
-					{ctx}
-					{events}
-					view="month"
-					views={['day', 'week', 'month']}
-					readonly
-					on_date_change={(next) => (anchor = next)}
-					on_event_click={(event) => open(String(event.id))}
-				/>
-			</Bound>
-		</Stack>
-	{/if}
+				</p>
+			</Surface>
+		{:else if incomplete}
+			<p role="status" class="text-meta">{t('reports.incomplete')}</p>
+		{/if}
+
+		<Bound size="viewport" {@attach ctx.ui.landmarks?.anchor('calendar')}>
+			<EventCalendar
+				{ctx}
+				{events}
+				view="month"
+				views={['day', 'week', 'month']}
+				readonly
+				on_date_change={(next) => (anchor = next)}
+				on_event_click={(event) => open(String(event.id))}
+			/>
+		</Bound>
+	</Stack>
 </Scroll>

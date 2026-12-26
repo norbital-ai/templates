@@ -1,32 +1,30 @@
 <script lang="ts">
-	/**
-	 * A job. Its Record is the scope of work and decisions extracted from its activities (images and voice notes
-	 * included) and documents: each item says whether it was extracted or edited and which activities it came from;
-	 * editing makes it manual, which re-extraction keeps. Documents holds the job's Google Docs and files; Activities
-	 * is where meetings are recorded.
-	 */
 	import RunProgress from '../../../../lib/RunProgress.svelte';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { id_of } from '@norbital-ai/fuselage';
+	import { id_of, type Id } from '@norbital-ai/fuselage';
 	import { Option, Schema } from 'effect';
 	import * as Predicate from 'effect/Predicate';
-	import type { RecordSection, RecordView } from '@norbital-ai/ui';
+	import type { FieldEditor, RecordSection, RecordView } from '@norbital-ai/ui';
 	import {
+		Badge,
 		Button,
 		EmptyState,
 		Field,
 		Form,
+		Picker,
 		ReadonlyMarkdown,
 		RecordShell,
 		RunStatus,
 		Section,
 		Sheet,
+		Surface,
 		Table,
 		use_act
 	} from '@norbital-ai/ui';
-	import { Column, Grid, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Column, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import ActivityTimeline from '../../../../lib/ActivityTimeline.svelte';
 	import Documents from '../../../../lib/Documents.svelte';
+
 	let { view, ctx }: { view: RecordView<'projects'>; ctx: PageContext } = $props();
 	const t = ctx.t;
 	let creating = $state(false);
@@ -40,17 +38,34 @@
 		'fees',
 		'decisions'
 	] as const;
-	/** The job's own facts; its customer is picked on create only (the update refuses moving a job). */
-	const jobFields = ['name', 'lead_contact_id', 'signatory', 'status', 'target_on'] as const;
-	const createFields = ['company_id', ...jobFields] as const;
+	const jobFields = [
+		'name',
+		'status',
+		'target_on',
+		'lead_contact_id',
+		'signatory',
+		'summary'
+	] as const;
+	const scopedCompany = $derived(view.mode === 'create' ? (view.values.company_id ?? null) : null);
+	let pickedCompany = $state<Id<'companies'> | null>(null);
+	const record = $derived(view.mode !== 'create' ? view.record : null);
+	const activeCompany = $derived(record?.company_id ?? scopedCompany ?? pickedCompany);
+	const contactWhere = $derived(
+		activeCompany === null ? undefined : { company_id: { eq: activeCompany } }
+	);
+	const createFields = $derived(
+		scopedCompany === null
+			? (['company_id', ...jobFields, 'capture_rules'] as const)
+			: ([...jobFields, 'capture_rules'] as const)
+	);
 	const fields = [...jobFields, 'capture_rules', ...sowFields] as const;
-	const jobSection: RecordSection = {
+	const jobSection = $derived<RecordSection>({
 		name: 'job',
 		icon: 'lucide:briefcase',
 		title: t('models.projects.singular'),
 		fields: [...jobFields, 'capture_rules']
-	};
-	const sections: RecordSection[] = [
+	});
+	const sections = $derived<RecordSection[]>([
 		jobSection,
 		{
 			name: 'sow',
@@ -59,10 +74,9 @@
 			hint: t('jobs.generate_help'),
 			fields: [...sowFields]
 		}
-	];
+	]);
 	let run = $state<string | null>(null);
-	const record = $derived(view.mode !== 'create' ? view.record : null);
-	/** The activities and documents the scope of work cites, by id. */
+
 	const sources = $derived(
 		record === null
 			? []
@@ -82,7 +96,6 @@
 	);
 	const idsOf = <C extends 'activities' | 'project_documents'>(model: C) =>
 		sources.flatMap((source) => Option.toArray(Schema.decodeUnknownOption(id_of(model))(source)));
-	// Citations name the cited activities and documents of the job by subject and title.
 	const citedActivities = $derived(
 		record === null || sources.length === 0
 			? null
@@ -108,107 +121,129 @@
 			...(citedDocuments?.current?.rows ?? []).map((r): [string, string] => [r.id, r.title])
 		])
 	);
-	type Cited = { origin?: 'generated' | 'manual' | null; sources?: readonly string[] | null };
-	type SowRow = {
+
+	type Cited = {
+		readonly origin?: 'generated' | 'manual' | null;
+		readonly sources?: readonly string[] | null;
+	};
+	type SowEntry = {
 		readonly id: string;
-		readonly _manual: boolean;
-		readonly _cites: string;
-		readonly [key: string]: string | boolean;
+		readonly heading: string;
+		readonly badge?: string;
+		readonly details: readonly { readonly label: string; readonly value: string }[];
+		readonly manual: boolean;
+		readonly cites: string;
 	};
 	const join = (values: readonly string[] | null | undefined) => (values ?? []).join(' · ');
 	const cites = (item: Cited) =>
-		(item.sources ?? []).map((source) => names.get(source)).filter((name) => name !== undefined);
-	const makeRow = (
+		(item.sources ?? [])
+			.map((source) => names.get(source))
+			.filter((name): name is string => name !== undefined)
+			.join('; ');
+	const entry = (
 		prefix: string,
-		index: number,
+		idx: number,
 		item: Cited,
-		entries: Record<string, string>
-	): SowRow => ({
-		id: `${prefix}-${index}`,
-		_manual: item.origin === 'manual',
-		_cites: cites(item).join('; '),
-		...entries
+		heading: string,
+		details: readonly { readonly label: string; readonly value: string | null | undefined }[],
+		badge?: string
+	): SowEntry => ({
+		id: `${prefix}-${idx}`,
+		heading,
+		...(badge ? { badge } : {}),
+		details: details.flatMap((d) =>
+			d.value != null && d.value.trim() !== '' ? [{ label: d.label, value: d.value }] : []
+		),
+		manual: item.origin === 'manual',
+		cites: cites(item)
 	});
-	/** Each scope-of-work list as its table: the columns a reader scans, in reading order, and each item's cells. */
+
 	const sowLists = $derived(
 		record === null
 			? []
 			: [
 					{
 						field: 'definitions' as const,
-						columns: ['term', 'meaning'] as const,
-						rows: (record.definitions ?? []).map((i, idx) =>
-							makeRow('definitions', idx, i, { term: i.term, meaning: i.meaning })
+						entries: (record.definitions ?? []).map((i, idx) =>
+							entry('definitions', idx, i, i.term, [
+								{ label: t('jobs.column.meaning'), value: i.meaning }
+							])
 						)
 					},
 					{
 						field: 'implementation_scope' as const,
-						columns: ['feature', 'included', 'dependencies'] as const,
-						rows: (record.implementation_scope ?? []).map((i, idx) =>
-							makeRow('implementation_scope', idx, i, {
-								feature: i.feature,
-								included: join(i.included),
-								dependencies: join(i.dependencies)
-							})
+						entries: (record.implementation_scope ?? []).map((i, idx) =>
+							entry('implementation_scope', idx, i, i.feature, [
+								{ label: t('jobs.column.included'), value: join(i.included) },
+								{ label: t('jobs.column.dependencies'), value: join(i.dependencies) }
+							])
 						)
 					},
 					{
 						field: 'data_migration' as const,
-						columns: ['data', 'included', 'format'] as const,
-						rows: (record.data_migration ?? []).map((i, idx) =>
-							makeRow('data_migration', idx, i, {
-								data: i.data,
-								included: join(i.included),
-								format: i.format
-							})
+						entries: (record.data_migration ?? []).map((i, idx) =>
+							entry('data_migration', idx, i, i.data, [
+								{ label: t('jobs.column.included'), value: join(i.included) },
+								{ label: t('jobs.column.format'), value: i.format }
+							])
 						)
 					},
 					{
 						field: 'milestones' as const,
-						columns: ['timeline', 'milestone', 'due_on', 'client_review'] as const,
-						rows: (record.milestones ?? []).map((i, idx) =>
-							makeRow('milestones', idx, i, {
-								timeline: i.timeline,
-								milestone: i.milestone,
-								due_on: i.due_on ?? '',
-								client_review: i.client_review ?? ''
-							})
+						entries: (record.milestones ?? []).map((i, idx) =>
+							entry(
+								'milestones',
+								idx,
+								i,
+								i.milestone,
+								[
+									{ label: t('jobs.column.due_on'), value: i.due_on },
+									{ label: t('jobs.column.client_review'), value: i.client_review }
+								],
+								i.timeline
+							)
 						)
 					},
 					{
 						field: 'uat_tests' as const,
-						columns: ['ref', 'name', 'objective', 'expected_result'] as const,
-						rows: (record.uat_tests ?? []).map((i, idx) =>
-							makeRow('uat_tests', idx, i, {
-								ref: i.ref,
-								name: i.name,
-								objective: i.objective,
-								expected_result: i.expected_result
-							})
+						entries: (record.uat_tests ?? []).map((i, idx) =>
+							entry(
+								'uat_tests',
+								idx,
+								i,
+								i.name,
+								[
+									{ label: t('jobs.column.objective'), value: i.objective },
+									{ label: t('jobs.column.expected_result'), value: i.expected_result }
+								],
+								i.ref
+							)
 						)
 					},
 					{
 						field: 'fees' as const,
-						columns: ['item', 'includes', 'fee'] as const,
-						rows: (record.fees ?? []).map((i, idx) =>
-							makeRow('fees', idx, i, { item: i.item, includes: i.includes, fee: i.fee })
+						entries: (record.fees ?? []).map((i, idx) =>
+							entry(
+								'fees',
+								idx,
+								i,
+								i.item,
+								[{ label: t('jobs.column.includes'), value: i.includes }],
+								i.fee
+							)
 						)
 					},
 					{
 						field: 'decisions' as const,
-						columns: ['decision', 'decided_on'] as const,
-						rows: (record.decisions ?? []).map((i, idx) =>
-							makeRow('decisions', idx, i, {
-								decision: i.decision,
-								decided_on: i.decided_on ?? ''
-							})
+						entries: (record.decisions ?? []).map((i, idx) =>
+							entry('decisions', idx, i, i.decision, [], i.decided_on ?? undefined)
 						)
 					}
 				]
 	);
 	const act = use_act(ctx);
 	const extract = () => {
-		if (record === null) return;
+		if (record === null || act.pending) return;
 		const handle = ctx.run('update_requirements', { project: record.id });
 		run = handle.id;
 		act.run(handle);
@@ -216,58 +251,92 @@
 </script>
 
 {#snippet header()}
-	<Button variant="outline" onclick={extract}>{t('jobs.generate')}</Button>
+	<Button variant="outline" disabled={act.pending} onclick={extract}>{t('jobs.generate')}</Button>
 
 	<RunProgress label={t('jobs.generate')} {run}>
 		{#if run}<RunStatus {ctx} automation="update_requirements" {run} />{/if}
 	</RunProgress>
 {/snippet}
-{#snippet origin(manual: boolean)}
-	<span class="text-meta">{t(manual ? 'jobs.origin.manual' : 'jobs.origin.generated')}</span>
+
+{#snippet originBadge(manual: boolean)}
+	<Badge variant={manual ? 'default' : 'outline'}>
+		{t(manual ? 'jobs.origin.manual' : 'jobs.origin.generated')}
+	</Badge>
 {/snippet}
-{#snippet sourcesCell({ row }: { row: SowRow })}
-	<Stack gap="none">
-		{@render origin(row._manual)}
-		{#if row._cites}<p class="text-meta">{row._cites}</p>{/if}
-	</Stack>
-{/snippet}
-{#snippet sowTable({ name }: { name: string })}
+
+{#snippet sowListView({ name }: { name: string })}
 	{@const list = sowLists.find((one) => one.field === name)}
-	{#if list === undefined || list.rows.length === 0}
+	{#if list === undefined || list.entries.length === 0}
 		<p class="text-meta">—</p>
 	{:else}
-		<Table
-			{ctx}
-			of={list.rows}
-			key={`sow-${name}`}
-			controlled
-			embedded
-			toolbar={false}
-			columns={[
-				...list.columns.map((column) => ({
-					field: column,
-					label: t(`jobs.column.${column}`),
-					kind: { kind: 'text' as const }
-				})),
-				{
-					field: '_cites',
-					label: t('jobs.sources'),
-					kind: { kind: 'text' as const },
-					cell: sourcesCell
-				}
-			]}
-		/>
+		<Surface tone="subtle" padding="sm" radius="control">
+			<Stack gap="sm" divided>
+				{#each list.entries as item (item.id)}
+					<Stack gap="xs">
+						<Inline justify="between" align="start" gap="sm">
+							<Cluster gap="xs" align="center">
+								{#if item.badge}<Badge variant="outline">{item.badge}</Badge>{/if}
+								<span class="text-sm font-medium">{item.heading}</span>
+							</Cluster>
+							{@render originBadge(item.manual)}
+						</Inline>
+						{#if item.details.length > 0}
+							<Grid minimum="compact" gap="xs">
+								{#each item.details as detail (detail.label)}
+									<Stack gap="none">
+										<span class="text-label">{detail.label}</span>
+										<span class="text-sm">{detail.value}</span>
+									</Stack>
+								{/each}
+							</Grid>
+						{/if}
+						{#if item.cites}
+							<p class="text-meta">{t('jobs.sources')}: {item.cites}</p>
+						{/if}
+					</Stack>
+				{/each}
+			</Stack>
+		</Surface>
 	{/if}
 {/snippet}
+
 {#snippet overviewView({ value }: { value: unknown })}
 	{#if Predicate.isString(value) && value !== ''}
-		{@render origin(record?.manual_fields?.includes('overview') ?? false)}
-		<ReadonlyMarkdown {value} />
-	{:else}<p class="text-meta">—</p>{/if}
+		<Stack gap="xs">
+			<Inline>{@render originBadge(record?.manual_fields?.includes('overview') ?? false)}</Inline>
+			<ReadonlyMarkdown {value} />
+		</Stack>
+	{:else}
+		<p class="text-meta">—</p>
+	{/if}
 {/snippet}
+
+{#snippet scopedContactEditor(field: FieldEditor)}
+	<Picker
+		{ctx}
+		of="contacts"
+		id={field.id}
+		value={typeof field.value === 'string' ? field.value : null}
+		on_change={field.on_change}
+		{...contactWhere ? { where: contactWhere } : {}}
+		disabled={field.disabled || activeCompany === null}
+	/>
+{/snippet}
+
+{#snippet issueOwnerEditor(field: FieldEditor)}
+	<Picker
+		{ctx}
+		of="contacts"
+		id={field.id}
+		value={typeof field.value === 'string' ? field.value : null}
+		on_change={field.on_change}
+		{...record?.company_id ? { where: { company_id: { eq: record.company_id } } } : {}}
+		disabled={field.disabled}
+	/>
+{/snippet}
+
 {#snippet body(shown: RecordView)}
 	{#if record !== null}
-		<!-- one form either way: read, every scope-of-work list is its table; editing, the same lists edit as tables -->
 		<Form
 			{ctx}
 			of="projects"
@@ -280,7 +349,12 @@
 			{#snippet children()}
 				<Section icon="lucide:briefcase" first name="job" title={t('models.projects.singular')}>
 					<Grid minimum="compact">
-						{#each jobFields as name (name)}<Field {ctx} {name} />{/each}
+						<Field {ctx} name="name" />
+						<Field {ctx} name="status" />
+						<Field {ctx} name="target_on" />
+						<Field {ctx} name="lead_contact_id" editor={scopedContactEditor} />
+						<Field {ctx} name="signatory" editor={scopedContactEditor} />
+						<Column span="all"><Field {ctx} name="summary" /></Column>
 						<Column span="all"><Field {ctx} name="capture_rules" /></Column>
 					</Grid>
 				</Section>
@@ -291,12 +365,12 @@
 					hint={t('jobs.generate_help')}
 					problems={record.generation_error ? [record.generation_error] : []}
 				>
-					{#if shown.mode !== 'edit' && !record.overview && sowLists.every((list) => list.rows.length === 0)}
+					{#if shown.mode !== 'edit' && !record.overview && sowLists.every((list) => list.entries.length === 0)}
 						<EmptyState variant="inset" title={t('jobs.outputs_empty')} />
 					{:else}
 						<Field {ctx} name="overview" view={overviewView} />
 						{#each sowLists as list (list.field)}
-							<Field {ctx} name={list.field} view={sowTable} />
+							<Field {ctx} name={list.field} view={sowListView} />
 						{/each}
 					{/if}
 				</Section>
@@ -304,6 +378,50 @@
 		</Form>
 	{/if}
 {/snippet}
+
+{#snippet createBody()}
+	<Form
+		{ctx}
+		of="projects"
+		mode="create"
+		values={view.mode === 'create' ? view.values : {}}
+		fields={[...createFields]}
+	>
+		{#snippet children(form)}
+			<Section icon="lucide:briefcase" first name="job" title={t('models.projects.singular')}>
+				<Grid minimum="compact">
+					{#if scopedCompany === null}
+						<Field {ctx} name="company_id">
+							{#snippet editor(field)}
+								<Picker
+									{ctx}
+									of="companies"
+									id={field.id}
+									value={typeof field.value === 'string' ? field.value : null}
+									on_change={(next) => {
+										pickedCompany = next;
+										field.on_change(next);
+										form.set('lead_contact_id', null);
+										form.set('signatory', null);
+									}}
+									disabled={field.disabled}
+								/>
+							{/snippet}
+						</Field>
+					{/if}
+					<Field {ctx} name="name" />
+					<Field {ctx} name="status" />
+					<Field {ctx} name="target_on" />
+					<Field {ctx} name="lead_contact_id" editor={scopedContactEditor} />
+					<Field {ctx} name="signatory" editor={scopedContactEditor} />
+					<Column span="all"><Field {ctx} name="summary" /></Column>
+					<Column span="all"><Field {ctx} name="capture_rules" /></Column>
+				</Grid>
+			</Section>
+		{/snippet}
+	</Form>
+{/snippet}
+
 {#snippet activities()}
 	{#if record?.company_id}{#key record.id}<ActivityTimeline
 				{ctx}
@@ -329,14 +447,15 @@
 			columns={['title', 'severity', 'status', 'owner_id', 'raised_on', 'resolved_on']}
 		/>{/if}
 {/snippet}
+
 {#if record === null}
 	<RecordShell
 		{ctx}
 		of="projects"
 		mode="create"
 		values={view.mode === 'create' ? view.values : {}}
-		fields={[...createFields, 'capture_rules']}
-		sections={[{ ...jobSection, fields: [...createFields, 'capture_rules'] }]}
+		fields={[...createFields]}
+		children={createBody}
 	/>
 {:else}
 	<RecordShell
@@ -388,6 +507,7 @@
 				'resolved_on',
 				'description'
 			]}
+			editors={{ owner_id: issueOwnerEditor }}
 			on_done={() => (creating = false)}
 		/>
 	{/if}

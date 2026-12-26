@@ -1,6 +1,7 @@
-import { automation, Instant, msg, type Id } from '@norbital-ai/fuselage';
+import { automation, Instant, msg, type Id, type WriteInput } from '@norbital-ai/fuselage';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import { planShiftWatch, type ShiftWatchAppointment } from '../lib/appointment-state.js';
 import {
 	appointmentsToMove,
 	dayOf,
@@ -10,13 +11,10 @@ import {
 	whatsapp,
 	whatsappAccount
 } from '../lib/dispatch.js';
-import { epochMs, formatInstant, toInstant, toPlainDate } from '../lib/format.js';
+import { epochMs, toInstant, toPlainDate } from '../lib/format.js';
 import type { Slot } from '../lib/matching.js';
+import { formatUnlinkedProviderMessage } from '../lib/notices.js';
 
-/**
- * Pre-shift check monitor: prompts each provider ahead of their first appointment of the day, and
- * logs time off plus prepares replacement recommendations when they decline or fail to respond in time.
- */
 export default automation({
 	description: 'automations.shift_watch.description',
 	on: [
@@ -48,7 +46,7 @@ export default automation({
 		const lead = settings.shift_check_lead_minutes * 60_000;
 		const reply = settings.shift_reply_minutes * 60_000;
 		const { rows: soon } = yield* ctx.query.appointments({
-			name: 'default',
+			name: 'shift',
 			where: {
 				status: { eq: 'scheduled' },
 				provider: { is_null: false },
@@ -61,60 +59,94 @@ export default automation({
 				}
 			},
 			order_by: { number: 'asc' },
-			limit: 500,
-			omit: ['unavailable_provider', 'booking', 'proposed_provider']
+			limit: 500
 		});
-		const first = new Map<
+
+		const candidateDays = new Map<
 			string,
-			{
-				appointment: (typeof soon)[number];
-				provider: NonNullable<(typeof soon)[number]['provider']>;
-			}
+			{ readonly provider: Id<'providers'>; readonly day: Slot }
 		>();
-		for (const a of [...soon].sort((x, y) => epochMs(x.slot.start) - epochMs(y.slot.start))) {
+		for (const a of soon) {
 			if (a.provider === null) continue;
-			const key = `${a.provider.id} ${dayOf(a.slot.start, ctx.tz).start}`;
-			if (!first.has(key)) first.set(key, { appointment: a, provider: a.provider });
+			const day = dayOf(a.slot.start, ctx.tz);
+			const key = `${a.provider.id}|${day.start}`;
+			if (!candidateDays.has(key)) candidateDays.set(key, { provider: a.provider.id, day });
 		}
-		const ask = [...first.values()];
-		if (ask.length > 0) {
-			yield* ctx.update.appointments(
-				ask.map(({ appointment: a }) => ({
+
+		if (candidateDays.size > 0) {
+			const { rows: dayRows } = yield* ctx.query.appointments({
+				name: 'shift',
+				where: {
+					status: { ne: 'cancelled' },
+					or: [...candidateDays.values()].map(({ provider, day }) => ({
+						provider: { eq: provider },
+						slot: { overlaps: day }
+					}))
+				},
+				limit: 1000
+			});
+			const planned = planShiftWatch(
+				dayRows.flatMap((row) =>
+					row.provider === null ? [] : [{ ...row, person: row.provider, provider: row.provider.id }]
+				),
+				nowMs,
+				lead,
+				reply,
+				ctx.tz
+			);
+			const updates: Extract<WriteInput<'appointments.update'>, readonly unknown[]>[number][] = [
+				...planned.syncConfirmed.map((a) => ({
+					target: targetOf(a),
+					set: { shift_check: 'confirmed' as const }
+				})),
+				...planned.toAsk.map((a) => ({
 					target: targetOf(a),
 					set: { shift_check: 'asked' as const, shift_asked_at: ctx.now }
-				})),
-				{
-					key: `shift-ask:${ask
-						.map(({ appointment: a }) => `${a.id}:${a.revision}`)
+				}))
+			];
+			if (updates.length > 0)
+				yield* ctx.update.appointments(updates, {
+					key: `shift-ask:${updates
+						.map((u) =>
+							typeof u.target === 'string' ? u.target : `${u.target.id}:${u.target.revision}`
+						)
 						.sort()
 						.join(',')}`
-				}
-			);
-			yield* ctx.notify(
-				ask.flatMap(({ appointment: a, provider }) =>
-					provider.user === null
-						? []
-						: [
-								{
-									title: 'notifications.shift_watch.title' as const,
-									to: [{ user: provider.user }],
-									description: msg('notifications.shift_watch.description', { number: a.number }),
-									link: { model: 'appointments', id: a.id },
-									once: `ask-${a.id}`
-								}
-							]
-				)
-			);
-			const account = yield* whatsappAccount(ctx);
-			if (account !== null)
-				for (const { appointment: a, provider } of ask)
-					yield* ctx.send(account, {
-						to: whatsapp(provider.phone),
-						text: `Your first appointment today, ${a.number}, starts at ${formatInstant(a.slot.start, ctx.tz)}. Open My Day to confirm your shift or report unavailability.`
-					});
+				});
+			if (planned.toAsk.length > 0) {
+				const account = yield* whatsappAccount(ctx);
+				const via = account === null ? undefined : ([account] as const);
+				yield* ctx.notify(
+					planned.toAsk.flatMap((a) =>
+						a.person.user === null
+							? []
+							: [
+									{
+										title: 'notifications.shift_watch.title' as const,
+										to: [{ user: a.person.user }],
+										...(via === undefined ? {} : { via }),
+										description: msg('notifications.shift_watch.description', { number: a.number }),
+										link: { model: 'appointments', id: a.id },
+										once: `ask-${a.id}`
+									}
+								]
+					)
+				);
+				if (account !== null)
+					for (const a of planned.toAsk)
+						if (a.person.user === null)
+							yield* ctx.send(account, {
+								to: whatsapp(a.person.phone),
+								text: formatUnlinkedProviderMessage(
+									{ kind: 'shift_prompt', number: a.number, start: a.slot.start },
+									ctx.tz
+								)
+							});
+			}
 		}
+
 		const { rows: silent } = yield* ctx.query.appointments({
-			name: 'row',
+			name: 'shift',
 			where: {
 				status: { eq: 'scheduled' },
 				provider: { is_null: false },
@@ -126,7 +158,7 @@ export default automation({
 			limit: 500
 		});
 		const { rows: declined } = yield* ctx.query.appointments({
-			name: 'row',
+			name: 'shift',
 			where: {
 				status: { eq: 'scheduled' },
 				provider: { is_null: false },
@@ -142,8 +174,8 @@ export default automation({
 			for (const a of rows) {
 				if (a.provider === null) continue;
 				const day = dayOf(a.slot.start, ctx.tz);
-				const key = `${a.provider} ${day.start}`;
-				if (!days.has(key)) days.set(key, { provider: a.provider, day, lapsed });
+				const key = `${a.provider.id} ${day.start}`;
+				if (!days.has(key)) days.set(key, { provider: a.provider.id, day, lapsed });
 			}
 		const dayEntries = [...days.values()].map((d) => ({
 			...d,
@@ -202,10 +234,7 @@ export default automation({
 							.sort()
 							.join(',')}`
 					})
-					.pipe(
-						// Optimistic concurrency: another write may have recorded time off concurrently; log and continue to recovery.
-						Effect.catchTag('ActConflict', (error) => Effect.logWarning(error))
-					);
+					.pipe(Effect.catchTag('ActConflict', (error) => Effect.logWarning(error)));
 			}
 			const moves = allMove.rows.flatMap((a) => {
 				const entry = dayEntries.find(
@@ -217,41 +246,35 @@ export default automation({
 				return entry === undefined ? [] : [{ ...a, lapsed: entry.lapsed }];
 			});
 			yield* recommend(ctx, moves).pipe(
-				// Optimistic concurrency: a concurrent edit updated one of these appointments; log and let the next watch pass re-evaluate.
 				Effect.catchTag('ActConflict', (error) => Effect.logWarning(error))
 			);
 		}
-		let next = Infinity;
-		// A period neither sorts nor aggregates, so unasked appointments are scanned one week ahead of their
-		// lead; anything later wakes the run when that week has passed.
+
+		const todayStart = dayOf(ctx.now, ctx.tz).start;
 		const edge = Instant.fromEpochMillis(nowMs + lead + 7 * 86_400_000);
+		const scanned: ShiftWatchAppointment[] = [];
 		yield* ctx.query.appointments(
 			{
-				name: 'row',
+				name: 'shift',
 				where: {
-					status: { eq: 'scheduled' },
+					status: { ne: 'cancelled' },
 					provider: { is_null: false },
 					or: [
 						{ shift_check: { in: ['asked', 'declined'] } },
-						{
-							shift_check: { eq: 'not_due' },
-							slot: { starts_within: { start: ctx.now, end: edge } }
-						}
+						{ slot: { starts_within: { start: todayStart, end: edge } } }
 					]
 				},
 				limit: 500
 			},
 			function* (rows) {
 				for (const a of rows) {
-					if (a.shift_check === 'asked' && a.shift_asked_at !== null)
-						next = Math.min(next, epochMs(a.shift_asked_at) + reply);
-					else if (a.shift_check === 'declined') next = Math.min(next, nowMs);
-					else if (a.shift_check === 'not_due') next = Math.min(next, epochMs(a.slot.start) - lead);
+					if (a.provider !== null) scanned.push({ ...a, provider: a.provider.id });
 				}
 			}
 		);
+		let next = planShiftWatch(scanned, nowMs, lead, reply, ctx.tz).nextWakeMs;
 		const { rows: beyond } = yield* ctx.query.appointments({
-			name: 'row',
+			name: 'shift',
 			where: {
 				status: { eq: 'scheduled' },
 				provider: { is_null: false },
@@ -266,7 +289,6 @@ export default automation({
 				'shift_watch',
 				{},
 				{
-					// Coalesce distant wakes into five-minute buckets.
 					at: Instant.fromEpochMillis(Math.max(next, nowMs + 5 * 60_000)),
 					key: 'shift-watch-deadline',
 					grain: '5min'

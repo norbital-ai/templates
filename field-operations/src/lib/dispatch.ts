@@ -1,11 +1,7 @@
 import { id_of, type Id } from '@norbital-ai/fuselage';
 import * as Schema from 'effect/Schema';
-/**
- * The keys a contractor's email or phone number matches a member by: a lower-cased email, or the phone's digits with
- * and without Singapore's 65 (an 8-digit local number and its +65 form are one member, as `sys_user.phone_key` stores
- * whichever was entered).
- */
-const contactKeys = (contact: string | null | undefined): readonly string[] => {
+
+export const contactKeys = (contact: string | null | undefined): readonly string[] => {
 	const value = contact?.trim() ?? '';
 	if (value === '') return [];
 	if (value.includes('@')) return [value.toLowerCase()];
@@ -14,7 +10,7 @@ const contactKeys = (contact: string | null | undefined): readonly string[] => {
 	if (digits.length === 10 && digits.startsWith('65')) return [digits, digits.slice(2)];
 	return digits === '' ? [] : [digits];
 };
-/** The member a contact names, by `contactKeys`; none when no member or more than one matches. */
+
 export const memberByContact = <I extends string>(
 	members: readonly {
 		readonly id: I;
@@ -31,18 +27,28 @@ export const memberByContact = <I extends string>(
 	const [only, ...rest] = found;
 	return only !== undefined && rest.length === 0 ? only.id : null;
 };
+
 /** A WhatsApp identity: a phone number's JID, or a group, linked-device, broadcast or channel one. */
 const JID = /@(?:s\.whatsapp\.net|c\.us|g\.us|lid|broadcast|newsletter)$/;
-/** A member id, whole: what a sender filed by a member names (an email that merely starts with one is an email). */
 const MEMBER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const isMemberId = Schema.is(id_of('sys_user'));
-/** The number a phone's JID carries. */
 const jidPhone = (sender: string) => /^(\d+)@(?:s\.whatsapp\.net|c\.us)$/.exec(sender)?.[1];
-/**
- * The members a set of senders or contacts may name, as a `sys_user` predicate (`where`): by member id, lower-cased
- * email or phone digits (`contactKeys`, matched against `phone_key`), so a reader loads only those members and never the
- * whole directory; `ids` alone for a reader of the name-only `directory` output. `null` when none can name a member.
- */
+
+export const senderMemberId = <I extends string>(
+	sender: string | null | undefined,
+	members: readonly {
+		readonly id: I;
+		readonly email: string | null;
+		readonly phone: string | null;
+	}[]
+): I | null => {
+	if (sender == null || sender.trim() === '') return null;
+	const direct = members.find((m) => m.id === sender);
+	if (direct !== undefined) return direct.id;
+	const phone = jidPhone(sender);
+	return memberByContact(members, phone ?? sender);
+};
+
 export const memberKeys = (values: readonly (string | null | undefined)[]) => {
 	const ids = new Set<Id<'sys_user'>>();
 	const emails = new Set<string>();
@@ -66,11 +72,7 @@ export const memberKeys = (values: readonly (string | null | undefined)[]) => {
 		}
 	};
 };
-/**
- * Who a message or photo came from, as a person reads it: the member it names (by member id, or by the phone or email
- * it carries, `contactKeys`), else an unmatched phone JID's number, else the provider's display name. Another JID or a
- * member id nobody reads is no name: `null`.
- */
+
 export const senderName = (
 	sender: string,
 	members: readonly {
@@ -80,12 +82,17 @@ export const senderName = (
 		readonly phone: string | null;
 	}[]
 ): string | null => {
-	const phone = jidPhone(sender);
-	const id = members.some((m) => m.id === sender)
-		? sender
-		: memberByContact(members, phone ?? sender);
-	const member = members.find((m) => m.id === id);
+	const id = senderMemberId(sender, members);
+	const member = id === null ? undefined : members.find((m) => m.id === id);
 	if (member !== undefined) return member.name;
+	const phone = jidPhone(sender);
 	if (phone !== undefined) return `+${phone}`;
 	return JID.test(sender) || MEMBER_ID.test(sender) ? null : sender;
 };
+
+export const isController = (viewer: {
+	readonly actor?: { readonly kind: string; readonly admin?: boolean } | null;
+	readonly policies: readonly string[];
+}): boolean =>
+	(viewer.actor?.kind === 'member' && viewer.actor.admin === true) ||
+	viewer.policies.includes('field_ops_controller');

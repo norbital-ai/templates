@@ -96,3 +96,35 @@ export function parseUseCase(raw: string): { readonly title: string; readonly bo
 		return { title: dash[1].trim(), body: dash[2].trim() };
 	return { title: '', body: trimmed };
 }
+
+/** Deduplicates cited sources, renumbers inline `[n]` markers sequentially, and formats research Markdown. */
+export function assembleResearch(answer: {
+	readonly findings: string;
+	readonly use_cases: readonly string[];
+	readonly sources: readonly { readonly url: string; readonly title: string }[];
+}) {
+	const allSources: { url: string; title: string }[] = [];
+	const byUrl = new Map<string, number>();
+	const renumber = (text: string) =>
+		text.replace(/\[(\d+)\]/g, (full, raw) => {
+			const source = answer.sources[Number(raw) - 1];
+			if (source === undefined) return full;
+			const key = source.url.trim();
+			let index = byUrl.get(key);
+			if (index === undefined) {
+				allSources.push({ url: key, title: (source.title || key).trim() });
+				index = allSources.length;
+				byUrl.set(key, index);
+			}
+			return `[${index}]`;
+		});
+	const body = `## Company research\n\n${renumber(answer.findings.trim())}`;
+	const use_cases = [...new Set(answer.use_cases.map((use) => renumber(use.trim())))].filter(
+		(use) => use !== ''
+	);
+	const refs = allSources
+		.map((source, i) => `[${i + 1}] [${source.title}](${source.url})`)
+		.join('\n');
+	const research = [body, refs ? `## References\n\n${refs}` : ''].filter(Boolean).join('\n\n');
+	return { research, use_cases, sources: allSources };
+}

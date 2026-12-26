@@ -28,7 +28,7 @@
 		name === undefined ? 'px-1 [@media(hover:none)]:hidden' : 'min-w-0 flex-1 flex-wrap justify-end'
 	]}
 >
-	{#if name !== undefined}<span class="me-auto min-w-0 truncate text-sm">{name}</span>{/if}
+	{#if name !== undefined}<span class="min-w-0 grow truncate text-sm">{name}</span>{/if}
 	<!-- on a phone the buttons take a line of their own together, never one by one -->
 	<div class="flex shrink-0 items-center gap-1">
 		{#if on_open}

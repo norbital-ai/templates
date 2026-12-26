@@ -1,8 +1,3 @@
-<!--
-@component
-A new document: what it is, and its files. Creating it starts the reading, which the document itself then shows; several
-documents at once are followed here.
--->
 <script lang="ts">
 	import type { FileRef, Id } from '@norbital-ai/fuselage';
 	import { id_of } from '@norbital-ai/fuselage';
@@ -19,7 +14,7 @@ documents at once are followed here.
 		use_act,
 		type Value
 	} from '@norbital-ai/ui';
-	import { Grid, Stack } from '@norbital-ai/ui/layout';
+	import { Bound, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { Option, Schema } from 'effect';
 	import { SOURCE_FILE } from '../../../lib/source-file.js';
 
@@ -39,7 +34,6 @@ documents at once are followed here.
 		where: { status: { eq: 'published' } },
 		limit: 2
 	});
-	/** The only kind of document there is needs no choosing. */
 	const only = $derived(types.current?.rows.length === 1 ? types.current.rows[0]?.id : null);
 	const type = $derived(
 		Option.getOrNull(Schema.decodeUnknownOption(id_of('document_types'))(picked ?? only))
@@ -91,14 +85,16 @@ documents at once are followed here.
 			}}
 >
 	{#if made.length > 0}
-		<Table
-			{ctx}
-			of="documents"
-			key="made"
-			hidden_where={{ id: { in: [...made] } }}
-			toolbar={{ title: t('create.reading', { count: made.length }), new: false, search: false }}
-			columns={['title', 'status', 'issues', 'read_error']}
-		/>
+		<Bound size="viewport">
+			<Table
+				{ctx}
+				of="documents"
+				key="made"
+				hidden_where={{ id: { in: [...made] } }}
+				toolbar={{ title: t('create.reading', { count: made.length }), new: false, search: false }}
+				columns={['title', 'status', 'issues', 'read_error']}
+			/>
+		</Bound>
 	{:else if types.current?.rows.length === 0}
 		<EmptyState
 			title={t('create.no_types')}

@@ -4,32 +4,31 @@ import { id_of, type Id, type Json } from '@norbital-ai/fuselage';
 /** Rows an ACC listing answers per request: the most its Sheets API takes (1 to 100). */
 export const ACC_PAGE = 100;
 
-/** An ACC listing's answer: its items, and the `pagination` beside them that says how many there are in all. */
+const MAX_SEEN_AT_WATERMARK = 500;
+
 export const accListing = <S extends Schema.Top>(item: S) =>
 	Schema.Struct({
 		results: Schema.Array(item),
 		pagination: Schema.optional(Schema.Struct({ totalResults: Schema.optional(Schema.Number) }))
 	});
 
-/** Whether a listing goes on past the `count` items it answered at `offset`: by its total, else by a full page. */
 export const accMore = (offset: number, count: number, total: number | undefined) =>
 	total === undefined ? count >= ACC_PAGE : count > 0 && offset + count < total;
 
-/**
- * Where an ACC read stands: each linked project (workspace id → its ACC id) with the newest upstream `updatedAt` read
- * from it so far, never our clock, and the listing under way: its project, the offset of its next page and the newest
- * `updatedAt` it has seen. A project linked later has no watermark, so its listing starts from its first activity.
- */
+const ProjectWatermark = Schema.Struct({
+	acc: Schema.String,
+	since: Schema.NullOr(Schema.String),
+	seenAtSince: Schema.optionalKey(Schema.Array(Schema.String))
+});
+
 const AccCursor = Schema.Struct({
-	projects: Schema.Record(
-		Schema.String,
-		Schema.Struct({ acc: Schema.String, since: Schema.NullOr(Schema.String) })
-	),
+	projects: Schema.Record(Schema.String, ProjectWatermark),
 	page: Schema.NullOr(
 		Schema.Struct({
 			project: Schema.String,
 			offset: Schema.Number,
-			newest: Schema.NullOr(Schema.String)
+			newest: Schema.NullOr(Schema.String),
+			seenAtNewest: Schema.optionalKey(Schema.Array(Schema.String))
 		})
 	)
 });
@@ -37,23 +36,62 @@ type AccCursor = typeof AccCursor.Type;
 const decodeCursor = Schema.decodeUnknownEffect(AccCursor);
 const projectId = Schema.decodeUnknownSync(id_of('projects'));
 
-/** The later of two upstream instants; one that does not parse never wins. */
+const epochMs = (raw: string | null | undefined): Option.Option<number> =>
+	raw == null ? Option.none() : Option.map(DateTime.make(raw), DateTime.toEpochMillis);
+
 export const later = (a: string | null, b: string | null): string | null => {
-	const at = (raw: string | null) =>
-		raw === null ? Option.none() : Option.map(DateTime.make(raw), DateTime.toEpochMillis);
-	const [x, y] = [at(a), at(b)];
+	const [x, y] = [epochMs(a), epochMs(b)];
 	if (Option.isNone(y)) return Option.isSome(x) ? a : null;
 	if (Option.isNone(x)) return b;
 	return y.value > x.value ? b : a;
 };
 
-/**
- * One page of an ACC listing over the linked projects, one project after another: the rows `fetch` answers for the
- * project under way (from its watermark, at the page's offset), the cursor that resumes after them, and `more` while
- * this run has pages left. The linked projects come from the cursor while nothing was written in the workspace
- * (`local_unchanged`), else from `linked`; a project whose ACC id changed starts again from no watermark.
- */
-export const accPage = Effect.fnUntraced(function* <Row, E1, E2>(
+export function alreadySeenAtWatermark(
+	itemId: string,
+	itemUpdatedAt: string | null,
+	since: string | null,
+	seenAtSince: ReadonlySet<string>
+): boolean {
+	if (since === null || itemUpdatedAt === null) return false;
+	const itemMs = epochMs(itemUpdatedAt);
+	const sinceMs = epochMs(since);
+	if (Option.isNone(itemMs) || Option.isNone(sinceMs)) return false;
+	if (itemMs.value < sinceMs.value) return true;
+	if (itemMs.value === sinceMs.value) return seenAtSince.has(itemId);
+	return false;
+}
+
+function collectIdsAtInstant(
+	currentInstant: string | null,
+	currentIds: readonly string[],
+	rows: readonly { readonly $id: string; readonly $version?: string }[],
+	nextInstant: string | null
+): readonly string[] {
+	if (nextInstant === null) return [];
+	const targetMs = epochMs(nextInstant);
+	if (Option.isNone(targetMs)) return [];
+	const base =
+		currentInstant !== null &&
+		Option.isSome(epochMs(currentInstant)) &&
+		Option.getOrThrow(epochMs(currentInstant)) === targetMs.value
+			? currentIds
+			: [];
+	const set = new Set<string>(base);
+	for (const row of rows) {
+		const ms = epochMs(row.$version ?? null);
+		if (Option.isSome(ms) && ms.value === targetMs.value) {
+			set.add(row.$id);
+			if (set.size >= MAX_SEEN_AT_WATERMARK) break;
+		}
+	}
+	return [...set].slice(0, MAX_SEEN_AT_WATERMARK);
+}
+
+export const accPage = Effect.fnUntraced(function* <
+	Row extends { readonly $id: string; readonly $version?: string },
+	E1,
+	E2
+>(
 	input: { readonly cursor: Json | null; readonly local_unchanged: boolean },
 	linked: Effect.Effect<readonly { readonly id: string; readonly acc: string }[], E1>,
 	fetch: (
@@ -72,13 +110,29 @@ export const accPage = Effect.fnUntraced(function* <Row, E1, E2>(
 	>
 ) {
 	const stored = input.cursor === null ? null : yield* decodeCursor(input.cursor);
-	const projects: Record<string, { readonly acc: string; readonly since: string | null }> =
+	const projects: Record<
+		string,
+		{
+			readonly acc: string;
+			readonly since: string | null;
+			readonly seenAtSince?: readonly string[];
+		}
+	> =
 		stored !== null && input.local_unchanged
 			? { ...stored.projects }
 			: Object.fromEntries(
 					(yield* linked).map((p) => {
 						const known = stored?.projects[p.id];
-						return [p.id, { acc: p.acc, since: known?.acc === p.acc ? known.since : null }];
+						return [
+							p.id,
+							known?.acc === p.acc
+								? {
+										acc: p.acc,
+										since: known.since,
+										...(known.seenAtSince ? { seenAtSince: known.seenAtSince } : {})
+									}
+								: { acc: p.acc, since: null }
+						];
 					})
 				);
 	const order = Object.keys(projects).sort();
@@ -95,20 +149,44 @@ export const accPage = Effect.fnUntraced(function* <Row, E1, E2>(
 		return { rows: [], cursor, more: false };
 	}
 	const got = yield* fetch(projectId(page.project), current.acc, current.since, page.offset);
+	const priorSeen = new Set(current.seenAtSince ?? []);
+	const emittedRows = got.rows.filter(
+		(row) => !alreadySeenAtWatermark(row.$id, row.$version ?? null, current.since, priorSeen)
+	);
 	const newest = later(page.newest, got.newest);
+	const seenAtNewest = collectIdsAtInstant(page.newest, page.seenAtNewest ?? [], got.rows, newest);
 	if (got.more) {
 		const cursor: AccCursor = {
 			projects,
-			page: { project: page.project, offset: page.offset + got.count, newest }
+			page: {
+				project: page.project,
+				offset: page.offset + got.count,
+				newest,
+				...(seenAtNewest.length > 0 ? { seenAtNewest } : {})
+			}
 		};
-		return { rows: got.rows, cursor, more: true };
+		return { rows: emittedRows, cursor, more: true };
 	}
-	// the project's listing is read through: its watermark moves to the newest change it held
-	projects[page.project] = { acc: current.acc, since: later(current.since, newest) };
+	const finalSince = later(current.since, newest);
+	const finalSeen = collectIdsAtInstant(
+		current.since,
+		current.seenAtSince ?? [],
+		got.rows,
+		finalSince
+	);
+	const mergedSeen =
+		finalSince !== null && finalSince === newest
+			? [...new Set([...finalSeen, ...seenAtNewest])].slice(0, MAX_SEEN_AT_WATERMARK)
+			: finalSeen;
+	projects[page.project] = {
+		acc: current.acc,
+		since: finalSince,
+		...(mergedSeen.length > 0 ? { seenAtSince: mergedSeen } : {})
+	};
 	const next = order[order.indexOf(page.project) + 1];
 	const cursor: AccCursor = {
 		projects,
 		page: next === undefined ? null : { project: next, offset: 0, newest: null }
 	};
-	return { rows: got.rows, cursor, more: next !== undefined };
+	return { rows: emittedRows, cursor, more: next !== undefined };
 });

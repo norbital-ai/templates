@@ -5,12 +5,9 @@
 		type RecordView,
 		Form,
 		RecordShell,
-		Tabs,
 		format,
-		use_enum_text,
-		use_record_controller
+		use_enum_text
 	} from '@norbital-ai/ui';
-	import { watch } from '@norbital-ai/ui/behaviors';
 	import { Schema } from 'effect';
 	import Recovery from './Recovery.svelte';
 
@@ -18,7 +15,6 @@
 	const t = (...args: Parameters<PageContext['t']>) => ctx.t(...args);
 	const enumWord = use_enum_text(() => ctx);
 	const word = (field: 'attention' | 'shift_check', value: string) => enumWord(value, field);
-	const recordController = use_record_controller();
 
 	const summaryText = Schema.optionalKey(
 		Schema.Union([Schema.String, Schema.Null, Schema.Undefined])
@@ -36,23 +32,6 @@
 		view.mode !== 'create' && view.capabilities?.fields['provider']?.writable === true
 	);
 	const canRecover = $derived(record !== null && dispatcher && record.status === 'scheduled');
-
-	let picked = $state<{ readonly id: string; readonly tab: string } | null>(null);
-	/** An appointment that needs attention opens on its recovery, until the person picks a tab. */
-	const tab = $derived(
-		record !== null && picked?.id === record.id
-			? picked.tab
-			: record?.attention === 'none'
-				? 'record'
-				: 'recovery'
-	);
-	// Edit, in the record's footer, opens the form it edits
-	watch(
-		() => recordController?.current?.mode,
-		(mode) => {
-			if (mode === 'edit' && record !== null) picked = { id: record.id, tab: 'record' };
-		}
-	);
 
 	const sections = $derived<RecordSection[]>(
 		record === null
@@ -139,12 +118,28 @@
 
 {#snippet recovery()}
 	{#if record !== null}
-		<Recovery {ctx} appointment={record.id} />
+		<Recovery {ctx} {record} />
 	{/if}
 {/snippet}
 
-{#snippet recordBody()}
-	{#if record !== null}
+{#if record !== null}
+	<RecordShell
+		{ctx}
+		of="appointments"
+		id={record.id}
+		title={record.number}
+		tabs={canRecover
+			? [
+					{
+						name: 'recovery',
+						title: t('app.recovery.title'),
+						icon: 'lucide:user-search',
+						...(record.attention !== 'none' ? { tone: 'danger' as const } : {}),
+						body: recovery
+					}
+				]
+			: []}
+	>
 		<Form
 			{ctx}
 			of="appointments"
@@ -169,39 +164,12 @@
 				'started_at',
 				'completed_at',
 				'completion_notes',
+				'rating',
 				'late_cancellation',
 				'location'
 			]}
 			{sections}
 			size="content"
 		/>
-	{/if}
-{/snippet}
-
-{#if record !== null}
-	<RecordShell {ctx} of="appointments" id={record.id} title={record.number}>
-		{#if canRecover}
-			<Tabs
-				value={tab}
-				on_value_change={(next) => (picked = { id: record.id, tab: next })}
-				tabs={[
-					{
-						name: 'record',
-						title: t('models.appointments.singular'),
-						icon: 'lucide:calendar-clock',
-						keep_alive: true,
-						body: recordBody
-					},
-					{
-						name: 'recovery',
-						title: t('app.recovery.title'),
-						icon: 'lucide:user-search',
-						body: recovery
-					}
-				]}
-			/>
-		{:else}
-			{@render recordBody()}
-		{/if}
 	</RecordShell>
 {/if}

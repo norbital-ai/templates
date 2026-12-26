@@ -1043,7 +1043,7 @@
 			{:else if stock && shown.stored.length > 0 && !shown.stored.some(isOpen)}
 				<Badge variant="success">{ctx.t('component.order_balance_complete')}</Badge>
 			{/if}
-			<div class="ms-auto flex items-center gap-2 text-sm">
+			<div class="flex grow items-center justify-end gap-2 text-sm">
 				<span class="text-xs text-muted-foreground">{dateFieldLabel}</span>
 				{#if shown.on_date}
 					<div class="w-40">

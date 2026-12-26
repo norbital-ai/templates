@@ -1,10 +1,5 @@
-<!--
-@component
-A document: its files on one side; on the other its checks, its values, the report and its details. While it is read,
-the other side shows how far the reading is.
--->
 <script lang="ts">
-	import type { FileRef } from '@norbital-ai/fuselage';
+	import type { FileRef, Json } from '@norbital-ai/fuselage';
 	import { file_ref, type PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
@@ -19,6 +14,7 @@ the other side shows how far the reading is.
 		RecordShell,
 		RunStatus,
 		Section,
+		SegmentedControl,
 		Tabs,
 		Textarea,
 		confirm_action,
@@ -29,13 +25,15 @@ the other side shows how far the reading is.
 	} from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { fork } from '@norbital-ai/ui/effect';
-	import { Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Grid, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
 	import { Effect, Schema } from 'effect';
+	import * as ReadonlyArray from 'effect/Array';
+	import * as Predicate from 'effect/Predicate';
 	import type { Check } from '../../../lib/checks.js';
 	import type { Place } from '../../../lib/reading.js';
-	import { report, fileName } from '../../../lib/report.js';
+	import { fileName, report, type ReportLanguage } from '../../../lib/report.js';
 	import { SOURCE_FILE } from '../../../lib/source-file.js';
-	import { valuesOf, type Value } from '../../../lib/values.js';
+	import { corrected, rowsOf, valuesOf, type Value } from '../../../lib/values.js';
 	import CheckList from './check-list.svelte';
 	import ReadingProgress from './reading-progress.svelte';
 	import SourceViewer from './source-viewer.svelte';
@@ -52,30 +50,13 @@ the other side shows how far the reading is.
 
 	const record = $derived(view.record);
 	const id = $derived(record.id);
-	const typeId = $derived(record.document_type_id);
-	const reviewerId = $derived(record.reviewed_by);
-	const types = $derived(
-		ctx.query.document_types({ name: 'default', where: { id: { eq: typeId } }, limit: 1 })
+	const detail = $derived(
+		ctx.query.documents({ name: 'review', where: { id: { eq: id } }, limit: 1 })
 	);
-	const files = $derived(
-		ctx.query.source_files({
-			name: 'default',
-			where: { document_id: { eq: id } },
-			order_by: { id: 'asc' },
-			limit: 100
-		})
-	);
-	const reviewer = $derived(
-		reviewerId === null
-			? null
-			: ctx.query.sys_user({
-					name: 'directory',
-					where: { id: { eq: reviewerId } },
-					limit: 1
-				})
-	);
-	const type = $derived(types.current?.rows[0] ?? null);
-	const sources = $derived(files.current?.rows ?? []);
+	const loaded = $derived(detail.current?.rows[0] ?? null);
+	const type = $derived(loaded?.document_type_id ?? null);
+	const sources = $derived(loaded?.sources ?? []);
+	const reviewerName = $derived(loaded?.reviewed_by?.name ?? null);
 	const places = $derived(record.places ?? []);
 	const checks = $derived(record.checks ?? []);
 	const corrections = $derived(record.corrections ?? []);
@@ -93,6 +74,9 @@ the other side shows how far the reading is.
 		)
 	);
 	const closed = $derived(record.status === 'approved' || record.status === 'rejected');
+	const readErrorText = $derived(
+		record.read_error === 'errors.too_long' ? t('errors.too_long') : record.read_error
+	);
 
 	const can = $derived(view.capabilities);
 	const mayCorrect = $derived(can?.fields['corrections']?.writable === true);
@@ -105,8 +89,11 @@ the other side shows how far the reading is.
 	let markable = $state(false);
 	let deciding = $state<'approved' | 'rejected' | null>(null);
 	let note = $state('');
+	let chosenReportLanguage = $state<ReportLanguage | null>(null);
+	const reportLanguage = $derived<ReportLanguage>(
+		chosenReportLanguage ?? (ctx.locale.startsWith('zh') ? 'zh' : 'en')
+	);
 
-	// Edit, in the record's footer, is for what the Details tab holds
 	watch(
 		() => controller?.current?.mode,
 		(mode) => {
@@ -124,7 +111,34 @@ the other side shows how far the reading is.
 			saved,
 			then: () => (marking = null)
 		});
-	const correct = (value: Value, next: FieldValue) =>
+
+	const correct = (value: Value, next: FieldValue) => {
+		const listEdit =
+			value.line === null ? undefined : corrections.find((one) => one.path === value.sectionKey);
+		if (listEdit !== undefined && value.line !== null) {
+			const effectiveRows = rowsOf(corrected(record.extracted, corrections), value.sectionKey);
+			const fieldKey = value.path.slice(value.path.lastIndexOf('.') + 1);
+			const nextRows = effectiveRows.map((row, index) =>
+				index === value.line
+					? {
+							...(Predicate.isObject(row) && !ReadonlyArray.isArray(row) ? row : {}),
+							[fieldKey]: next
+						}
+					: row
+			);
+			save(
+				{
+					corrections: [
+						...corrections.filter(
+							(one) => one.path !== value.sectionKey && !one.path.startsWith(`${value.sectionKey}[`)
+						),
+						{ path: value.sectionKey, value: nextRows }
+					]
+				},
+				t('values.corrected')
+			);
+			return;
+		}
 		save(
 			{
 				corrections: [
@@ -134,11 +148,68 @@ the other side shows how far the reading is.
 			},
 			t('values.corrected')
 		);
-	const restore = (value: Value) =>
+	};
+
+	const restore = (value: Value) => {
+		const listEdit =
+			value.line === null ? undefined : corrections.find((one) => one.path === value.sectionKey);
+		if (listEdit !== undefined && value.line !== null) {
+			const rawRows = rowsOf(record.extracted, value.sectionKey);
+			const rawRow = rawRows[value.line];
+			const fieldKey = value.path.slice(value.path.lastIndexOf('.') + 1);
+			const rawValue =
+				rawRow !== undefined && Predicate.isObject(rawRow) && !ReadonlyArray.isArray(rawRow)
+					? (rawRow[fieldKey] ?? null)
+					: null;
+			correct(value, rawValue);
+			return;
+		}
 		save(
 			{ corrections: corrections.filter((one) => one.path !== value.path) },
 			t('values.restored')
 		);
+	};
+
+	const shiftPlaces = (
+		held: readonly Place[],
+		sectionKey: string,
+		removedLine: number
+	): readonly Place[] => {
+		const prefixRe = new RegExp(`^${sectionKey}\\[(\\d+)\\]\\.(.+)$`);
+		return held.flatMap((place) => {
+			const match = prefixRe.exec(place.path);
+			if (match === null) return [place];
+			const line = Number(match[1]);
+			const fieldKey = match[2];
+			if (line === removedLine) return [];
+			if (line > removedLine && fieldKey !== undefined)
+				return [{ ...place, path: `${sectionKey}[${line - 1}].${fieldKey}` }];
+			return [place];
+		});
+	};
+
+	const changeRows = (
+		sectionKey: string,
+		nextRows: readonly Json[] | null,
+		removedLine?: number
+	) => {
+		const withoutSection = corrections.filter(
+			(one) => one.path !== sectionKey && !one.path.startsWith(`${sectionKey}[`)
+		);
+		const nextCorrections =
+			nextRows === null
+				? withoutSection
+				: [...withoutSection, { path: sectionKey, value: [...nextRows] }];
+		const nextPlaces =
+			removedLine === undefined ? undefined : shiftPlaces(places, sectionKey, removedLine);
+		save(
+			{
+				corrections: nextCorrections,
+				...(nextPlaces === undefined ? {} : { places: nextPlaces })
+			},
+			nextRows === null ? t('values.restored') : t('values.lines_updated')
+		);
+	};
 
 	const isFile = Schema.is(
 		Schema.Struct({ id: Schema.String, name: Schema.String, mime: Schema.String })
@@ -168,6 +239,11 @@ the other side shows how far the reading is.
 			)
 		);
 
+	const closeDecision = () => {
+		deciding = null;
+		note = '';
+	};
+
 	const decide = (status: 'approved' | 'rejected' | 'needs_review') =>
 		act.run(
 			ctx.update.documents([
@@ -175,16 +251,12 @@ the other side shows how far the reading is.
 			]),
 			{
 				saved: t(`review.${status}`),
-				then: () => {
-					deciding = null;
-					note = '';
-				}
+				then: closeDecision
 			}
 		);
 	const approve = () =>
 		checks.some((check) => check.status === 'fail') ? (deciding = 'approved') : decide('approved');
 
-	const language = $derived(ctx.locale.startsWith('zh') ? ('zh' as const) : ('en' as const));
 	const printed = $derived(
 		type === null
 			? null
@@ -194,22 +266,21 @@ the other side shows how far the reading is.
 							{
 								...record,
 								type,
-								reviewer: reviewer?.current?.rows[0]?.name ?? null
+								reviewer: reviewerName
 							},
-							language
+							reportLanguage
 						)
 					},
 					{ page: 'A4' }
 				)
 	);
-	/** The export last started, shown until the person leaves; its file downloads as it ends. */
 	let exported = $state<{ readonly sync: 'report' | 'values'; readonly run: string } | null>(null);
 	const exportReport = () =>
 		act.run(
 			ctx.sync_control('documents', 'report', {
 				mode: 'export',
 				to: 'docx',
-				context: { document: id, language }
+				context: { document: id, language: reportLanguage }
 			}),
 			{ then: ({ output }) => (exported = { sync: 'report', run: output.id }) }
 		);
@@ -257,81 +328,100 @@ the other side shows how far the reading is.
 </script>
 
 {#snippet checksTab()}
-	<CheckList
-		{ctx}
-		{checks}
-		{places}
-		rules={type?.rules ?? []}
-		sections={type?.sections ?? null}
-		extracted={record.extracted}
-		{corrections}
-		{selected}
-		on_select={(check) => (selected = pathOf(check))}
-		on_select_path={(path) => (selected = path)}
-	/>
+	<Scroll name={t('tab.checks')} size="fill">
+		<CheckList
+			{ctx}
+			{checks}
+			{places}
+			rules={type?.rules ?? []}
+			sections={type?.sections ?? null}
+			extracted={record.extracted}
+			{corrections}
+			{selected}
+			on_select={(check) => (selected = pathOf(check))}
+			on_select_path={(path) => (selected = path)}
+		/>
+	</Scroll>
 {/snippet}
 
 {#snippet valuesTab()}
-	<ValueList
-		{ctx}
-		sections={type?.sections ?? null}
-		extracted={record.extracted}
-		{corrections}
-		{places}
-		{failed}
-		{selected}
-		marking={marking?.path ?? null}
-		pending={act.pending}
-		on_select={(path) => {
-			selected = path;
-			marking = null;
-		}}
-		on_correct={mayCorrect ? correct : null}
-		on_restore={mayCorrect ? restore : null}
-		on_mark={mayMark && markable
-			? (value) =>
-					(marking =
-						marking?.path === value.path ? null : { path: value.path, name: value.field.title })
-			: null}
-	/>
+	<Scroll name={t('tab.values')} size="fill">
+		<ValueList
+			{ctx}
+			sections={type?.sections ?? null}
+			extracted={record.extracted}
+			{corrections}
+			{places}
+			{failed}
+			{selected}
+			marking={marking?.path ?? null}
+			pending={act.pending}
+			on_select={(path) => {
+				selected = path;
+				marking = null;
+			}}
+			on_correct={mayCorrect ? correct : null}
+			on_restore={mayCorrect ? restore : null}
+			on_change_rows={mayCorrect ? changeRows : null}
+			on_mark={mayMark && markable
+				? (value) =>
+						(marking =
+							marking?.path === value.path ? null : { path: value.path, name: value.field.title })
+				: null}
+		/>
+	</Scroll>
 {/snippet}
 
 {#snippet reportTab()}
-	<Stack gap="sm">
-		<Cluster gap="sm">
-			<Button variant="outline" disabled={act.pending} onclick={exportReport}>
-				<Icon name="lucide:file-text" class="size-4" />{t('export.word')}
-			</Button>
-			<Button variant="outline" disabled={act.pending} onclick={exportValues}>
-				<Icon name="lucide:sheet" class="size-4" />{t('export.excel')}
-			</Button>
-		</Cluster>
-		<PdfPreview
-			source={printed}
-			title={t('tab.report')}
-			filename={`${fileName(record)}.pdf`}
-			height="min(44rem, calc(100dvh - 18rem))"
-		/>
-		{#if exported !== null}
-			<RunStatus
-				{ctx}
-				automation={`documents.sync.${exported.sync}`}
-				run={exported.run}
-				title={t(exported.sync === 'report' ? 'export.word' : 'export.excel')}
-				download
+	<Scroll name={t('tab.report')} size="fill">
+		<Stack gap="sm">
+			<Cluster gap="sm" align="center" justify="between">
+				<SegmentedControl
+					label={t('report.language')}
+					options={[
+						{ value: 'en', label: t('report.en') },
+						{ value: 'zh', label: t('report.zh') }
+					]}
+					value={reportLanguage}
+					on_change={(next) => (chosenReportLanguage = next)}
+				/>
+				<Cluster gap="sm" align="center">
+					<Button variant="outline" disabled={act.pending} onclick={exportReport}>
+						<Icon name="lucide:file-text" class="size-4" />{t('export.word')}
+					</Button>
+					<Button variant="outline" disabled={act.pending} onclick={exportValues}>
+						<Icon name="lucide:sheet" class="size-4" />{t('export.excel')}
+					</Button>
+				</Cluster>
+			</Cluster>
+			<PdfPreview
+				source={printed}
+				title={t('tab.report')}
+				filename={`${fileName(record)}.pdf`}
+				height="min(44rem, calc(100dvh - 18rem))"
 			/>
-		{/if}
-	</Stack>
+			{#if exported !== null}
+				<RunStatus
+					{ctx}
+					automation={`documents.sync.${exported.sync}`}
+					run={exported.run}
+					title={t(exported.sync === 'report' ? 'export.word' : 'export.excel')}
+					download
+				/>
+			{/if}
+		</Stack>
+	</Scroll>
 {/snippet}
 
 {#snippet detailsTab()}
 	<Form {ctx} of="documents" mode="update" {id} size="content">
 		{#snippet children()}
-			<Section icon="lucide:info" name="details" title={t('tab.details')} first>
-				<Grid minimum="compact" align="start">
-					<Field {ctx} name="title" />
-				</Grid>
-			</Section>
+			<Grid minimum="compact" align="start">
+				<Field {ctx} name="title" />
+				<Field {ctx} name="doc_no" readonly />
+				<Field {ctx} name="document_type_id" readonly />
+				<Field {ctx} name="status" readonly />
+			</Grid>
 			{#if record.reviewed_at !== null}
 				<Section icon="lucide:badge-check" name="review" title={t('review.title')}>
 					<Grid minimum="compact" align="start">
@@ -352,7 +442,7 @@ the other side shows how far the reading is.
 			<Button
 				variant="ghost"
 				size="icon"
-				disabled={act.pending}
+				disabled={act.pending || sources.length <= 1}
 				aria-label={t('files.remove')}
 				onclick={() => removeFile(file)}
 			>
@@ -407,50 +497,55 @@ the other side shows how far the reading is.
 	{...closed ? { lock: t('review.closed') } : {}}
 >
 	{#snippet children()}
-		<div
-			class="@container grid size-full min-h-0 grid-rows-[minmax(14rem,2fr)_minmax(0,3fr)] gap-4 @xl:grid-cols-2 @xl:grid-rows-1"
+		<Split
+			ratio="half"
+			collapse="switch"
+			size="fill"
+			switch_labels={[t('viewer.files'), t('tab.review')]}
 		>
-			<SourceViewer
-				{ctx}
-				{sources}
-				{places}
-				{values}
-				{failed}
-				{selected}
-				marking={marking?.name ?? null}
-				bind:markable
-				actions={fileActions}
-				on_select={(path) => {
-					selected = path;
-					tab = path.startsWith('check:') ? 'checks' : 'values';
-				}}
-				on_mark={(spot) => {
-					const path = marking?.path;
-					if (path === undefined) return;
-					save(
-						{
-							places: [
-								...places.filter((place) => place.path !== path),
-								{ path, ...spot, by: 'person' }
-							]
-						},
-						t('values.marked')
-					);
-				}}
-			/>
-			<div class="flex min-h-0 min-w-0 flex-col">
+			{#snippet start()}
+				<SourceViewer
+					{ctx}
+					{sources}
+					{places}
+					{values}
+					{failed}
+					{selected}
+					marking={marking?.name ?? null}
+					bind:markable
+					actions={fileActions}
+					on_select={(path) => {
+						selected = path;
+						tab = path.startsWith('check:') ? 'checks' : 'values';
+					}}
+					on_mark={(spot) => {
+						const path = marking?.path;
+						if (path === undefined) return;
+						save(
+							{
+								places: [
+									...places.filter((place) => place.path !== path),
+									{ path, ...spot, by: 'person' }
+								]
+							},
+							t('values.marked')
+						);
+					}}
+				/>
+			{/snippet}
+			{#snippet end()}
 				{#if record.status === 'reading'}
 					<ReadingProgress {ctx} document={id} on_again={mayCorrect ? readAgain : null} />
 				{:else if record.status === 'failed'}
 					<EmptyState
 						title={t('read.failed')}
-						hint={record.read_error ?? t('read.no_answer')}
+						hint={readErrorText ?? t('read.no_answer')}
 						icon="alert"
 						tone="danger"
 						size="fill"
 					>
 						<Stack gap="sm" align="center">
-							{#if record.read_error !== null}<p class="text-meta">{t('read.failed_hint')}</p>{/if}
+							{#if readErrorText !== null}<p class="text-meta">{t('read.failed_hint')}</p>{/if}
 							{#if mayCorrect && sources.length > 0}
 								<Button disabled={act.pending} onclick={readAgain}>{t('read.again')}</Button>
 							{/if}
@@ -459,15 +554,15 @@ the other side shows how far the reading is.
 				{:else}
 					<Tabs {tabs} value={tab} on_value_change={(next) => (tab = next)} />
 				{/if}
-			</div>
-		</div>
+			{/snippet}
+		</Split>
 	{/snippet}
 </RecordShell>
 
 <Dialog.Root
 	open={deciding !== null}
 	on_open_change={(open) => {
-		if (!open) deciding = null;
+		if (!open) closeDecision();
 	}}
 >
 	<Dialog.Content class="max-w-md">
@@ -483,7 +578,7 @@ the other side shows how far the reading is.
 			<Textarea id={`${prefix}-note`} bind:value={note} />
 		</FieldControl>
 		<Dialog.Footer>
-			<Button variant="outline" onclick={() => (deciding = null)}>{t('action.cancel')}</Button>
+			<Button variant="outline" onclick={closeDecision}>{t('action.cancel')}</Button>
 			<Button
 				disabled={act.pending || note.trim() === ''}
 				onclick={() => {

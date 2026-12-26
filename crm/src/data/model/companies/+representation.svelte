@@ -1,8 +1,8 @@
 <script lang="ts">
 	/**
-	 * A company — a lead in the pipeline or a converted client: its general view (customer details, contacts, cited
-	 * Markdown research & formatted use cases, profile, and notes), plus its Jobs, Activities, Documents (Google Docs
-	 * and files), Potential projects, and Tasks tabs.
+	 * A company — lead in the pipeline or converted client: general details, cited research & use cases,
+	 * customer profile and notes on its main tab, plus Contacts, Jobs, Activities, Documents, Potential
+	 * projects and Tasks tabs.
 	 */
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
@@ -56,6 +56,10 @@
 		if (record === null || act.pending) return;
 		act.run(ctx.run('research_lead', { company: record.id, force: true }));
 	};
+	const extractProfile = () => {
+		if (record === null || act.pending) return;
+		act.run(ctx.run('update_requirements', { company: record.id }));
+	};
 	const setPotentialProjectStatus = (
 		row: { readonly id: Id<'potential_projects'>; readonly revision: number },
 		status: 'kept' | 'discarded'
@@ -79,6 +83,14 @@
 		<Button variant="outline" disabled={act.pending} onclick={research}>
 			<Icon name="lucide:sparkles" class="size-3.5" />
 			{t(record.researched_at == null ? 'lead.research_action' : 'lead.research_again')}
+		</Button>
+	{/if}
+{/snippet}
+
+{#snippet profileActions()}
+	{#if record !== null}
+		<Button variant="ghost" disabled={act.pending} onclick={extractProfile}>
+			{t('customer.reextract_profile')}
 		</Button>
 	{/if}
 {/snippet}
@@ -128,16 +140,6 @@
 						{#each customerFields as name (name)}<Field {ctx} {name} />{/each}
 					</Grid>
 				</Section>
-				<Section icon="lucide:contact-round" name="contacts" title={t('crm.section.contacts')}>
-					<Table
-						{ctx}
-						of="contacts"
-						key="customer-contacts-main"
-						toolbar={{ title: false, new: () => (creating = 'contact') }}
-						where={{ company_id: { eq: record.id } }}
-						columns={['full_name', 'job_title', 'seniority', 'email', 'phone', 'company_signatory']}
-					/>
-				</Section>
 				<Section
 					icon="lucide:search"
 					name="research"
@@ -153,6 +155,7 @@
 					name="profile"
 					title={t('customer.profile')}
 					hint={t('customer.profile_hint')}
+					actions={profileActions}
 					problems={record.profile_error ? [record.profile_error] : []}
 				>
 					<Grid minimum="compact">
@@ -164,6 +167,20 @@
 				</Section>
 			{/snippet}
 		</Form>
+	{/if}
+{/snippet}
+
+{#snippet contacts()}
+	{#if record}
+		<Table
+			{ctx}
+			of="contacts"
+			key="customer-contacts"
+			toolbar={{ title: false, new: () => (creating = 'contact') }}
+			where={{ company_id: { eq: record.id } }}
+			order_by={{ full_name: 'asc' }}
+			columns={['full_name', 'job_title', 'seniority', 'email', 'phone', 'company_signatory']}
+		/>
 	{/if}
 {/snippet}
 
@@ -253,6 +270,12 @@
 		{fields}
 		actions={headerActions}
 		tabs={[
+			{
+				name: 'contacts',
+				title: t('crm.section.contacts'),
+				icon: 'lucide:contact-round',
+				body: contacts
+			},
 			{
 				name: 'projects',
 				title: t('models.projects.label'),

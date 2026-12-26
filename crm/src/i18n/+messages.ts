@@ -19,6 +19,10 @@ export default messages({
 	'models.calendar_entries.fields.calendar_id': 'Calendar',
 	'models.calendar_entries.fields.account': 'Connected account',
 	'models.calendar_entries.fields.web_url': 'Google Calendar link',
+	'models.calendar_entries.fields.etag': 'Calendar version',
+	'models.calendar_entries.fields.norbital_activity': 'Linked activity',
+	'models.calendar_entries.fields.organizer_email': 'Organizer email',
+	'models.calendar_entries.fields.attendee_emails': 'Attendee emails',
 	'models.activities.fields.calendar_status': 'Calendar status',
 	'models.activities.fields.location': 'Location',
 	'models.activities.fields.attendees': 'Guests',
@@ -28,6 +32,7 @@ export default messages({
 	'models.activities.fields.calendar_revision': 'Calendar revision',
 	'models.activities.fields.calendar_notify': 'Email guests about this change',
 	'meetings.schedule': 'Schedule',
+	'meetings.all_day': 'All-day event',
 	'meetings.calendar_saving': 'Saving to Google Calendar…',
 	'models.activities.fields.scheduled_start_at': 'Scheduled start',
 	'models.activities.fields.scheduled_end_at': 'Scheduled end',
@@ -37,6 +42,7 @@ export default messages({
 	'customer.new_job': 'New job',
 	'customer.new_potential_project': 'New potential project',
 	'customer.new_task': 'New task',
+	'customer.reextract_profile': 'Re-extract profile',
 	'jobs.new_issue': 'New issue',
 	'potential_projects.keep': 'Keep',
 	'potential_projects.discard': 'Discard',
@@ -66,6 +72,7 @@ export default messages({
 	'models.companies.fields.progress.in_progress': 'In progress',
 	'models.companies.fields.progress.maintenance': 'Maintenance',
 	'models.projects.fields.capture_rules': 'Communication capture rules',
+	'models.projects.fields.summary': 'Summary',
 	'models.activities.fields.thread_key': 'Conversation',
 	'timeline.incoming': 'Incoming',
 	'timeline.outgoing': 'Outgoing',
@@ -89,6 +96,11 @@ export default messages({
 	'app.configuration.guide_new_product': 'Add a product or service',
 	'app.configuration.guide_sequences': 'The emails and calls a cohort is sent',
 	'app.configuration.guide_new_sequence': 'Add a sequence',
+	'settings.title': 'Workspace settings',
+	'settings.description':
+		'Seller profile, lead research focus, and outreach templates used across the workspace.',
+	'settings.seller_section': 'Seller & research focus',
+	'settings.outreach_section': 'Outreach',
 	'models.activities.fields.source_user': 'Synced by',
 	'models.activities.fields.transport': 'Source type',
 	'models.activities.fields.handle': 'Contact address',
@@ -109,12 +121,6 @@ export default messages({
 	'models.activities.fields.status.cancelled': 'Cancelled',
 	'models.activities.fields.notes': 'Notes',
 	'models.activities.fields.owner': 'Owner',
-	'models.activities.fields.transcription': 'Transcript',
-	'models.activities.fields.transcription.none': 'No audio',
-	'models.activities.fields.transcription.done': 'Ready',
-	'models.activities.fields.transcription.failed': 'Failed',
-	'models.activities.fields.transcription.unavailable': 'Unavailable',
-	'models.activities.fields.transcription_error': 'Transcription error',
 	'models.activities.fields.notes_at': 'Notes written',
 	'models.activities.fields.occurred_at': 'When',
 	'models.activities.fields.kind.message': 'Message',
@@ -137,7 +143,6 @@ export default messages({
 	'meetings.recording': 'Recording',
 	'meetings.uploading': 'Uploading…',
 	'meetings.mic_denied': 'Microphone access was denied. Allow it, or attach an audio file instead.',
-	'meetings.transcript': 'Transcript',
 	'meetings.transcribing': 'Transcribing…',
 	'meetings.unavailable': 'Transcription is not available here',
 	'meetings.unavailable_hint':
@@ -145,7 +150,6 @@ export default messages({
 	'meetings.failed': 'Transcription failed',
 	'meetings.retry': 'Retry transcription',
 	'meetings.no_speech': 'No speech was heard in this recording.',
-	'meetings.no_recording': 'Record the meeting or attach its audio to transcribe it.',
 	'meetings.notes': 'Minutes',
 	'meetings.notes_empty': 'No minutes yet. Name the speakers, then Write minutes.',
 	'meetings.action_items': 'Action items',
@@ -162,7 +166,6 @@ export default messages({
 	'automations.sync_messages.input.fields.batch': 'Messages per run',
 	'models.companies.label': 'Companies',
 	'models.companies.singular': 'Customer',
-	'models.companies.fields.nda_required': 'NDA required',
 	'models.contacts.label': 'PICs',
 	'models.contacts.singular': 'PIC',
 	'models.contacts.fields.full_name': 'Name',
@@ -200,7 +203,6 @@ export default messages({
 	'models.activities.fields.project_id': 'Job',
 	'models.activities.fields.contact_id': 'Contact',
 	'models.activities.fields.detail': 'Detail',
-	'models.activities.fields.recording': 'Recording',
 	'models.issues.label': 'Issues',
 	'models.issues.singular': 'Issue',
 	'models.issues.fields.status.open': 'Open',
@@ -226,8 +228,6 @@ export default messages({
 	'models.project_documents.fields.markdown_body': 'Text',
 	'models.project_documents.fields.received_on': 'Received',
 	'models.project_documents.fields.project_id': 'Job',
-	'models.notes.label': 'Notes',
-	'models.notes.singular': 'Note',
 	'models.meetings.singular': 'Meeting',
 	'models.meetings.fields.transcription.none': 'No audio',
 	'models.meetings.fields.transcription.pending': 'Transcribing',
@@ -293,32 +293,22 @@ export default messages({
 	'meetings.step.transcribing': 'Transcribing… this runs automatically.',
 	'meetings.step.failed': 'Transcription did not complete.',
 	'meetings.step.done': 'Minutes written.',
-	'jobs.column.term': 'Term',
 	'jobs.column.meaning': 'Meaning',
-	'jobs.column.feature': 'Feature',
 	'jobs.column.included': 'Included',
 	'jobs.column.dependencies': 'Dependencies',
-	'jobs.column.data': 'Data',
 	'jobs.column.format': 'Format',
-	'jobs.column.timeline': 'Timeline',
-	'jobs.column.milestone': 'Milestone',
 	'jobs.column.due_on': 'Due',
 	'jobs.column.client_review': 'Client review',
-	'jobs.column.ref': 'Ref',
-	'jobs.column.name': 'Name',
 	'jobs.column.objective': 'Objective',
 	'jobs.column.expected_result': 'Expected result',
-	'jobs.column.item': 'Item',
 	'jobs.column.includes': 'Includes',
-	'jobs.column.fee': 'Fee',
-	'jobs.column.decision': 'Decision',
-	'jobs.column.decided_on': 'Decided on',
 	'calendar.time_zones': 'Time zones',
 	'errors.company_exists': 'This company is already on file.',
 	'errors.company_on_file': 'This company is already on file as {name}.',
 	'errors.google_doc_link':
 		'Paste the link of a Google Docs document. It starts with https://docs.google.com/document/d/.',
 	'errors.leads_unreadable': 'The file could not be read as a spreadsheet or CSV.',
+	'errors.calendar_activity_failed': 'Calendar activity could not be registered.',
 	'errors.calendar_changed':
 		'Google Calendar changed this meeting before your edit reached it, so HQ keeps Google’s version. Make your change again to apply it.',
 	'errors.calendar_deleted': 'This meeting was deleted from Google Calendar.',
@@ -337,9 +327,9 @@ export default messages({
 	'errors.conversation_missing': 'The conversation no longer exists.',
 	'errors.file_captured_only': 'Choose a captured message or calendar activity.',
 	'errors.intake_failed': 'CRM intake failed: {kind}',
+	'errors.invalid_extraction_input': 'Choose either a job or a company to extract.',
 	'errors.invalid_import_start': 'The connection has an invalid import start.',
-	'errors.job_customer_fixed':
-		'A job stays with its customer to preserve its SOW and activity history.',
+	'errors.lead_contact_not_job_customer': 'The PIC must be a contact of the job’s customer.',
 	'errors.mailbox_missing': 'Connect the workspace mailbox to write to contacts.',
 	'errors.meeting_missing': 'The meeting no longer exists.',
 	'errors.meeting_no_transcript': 'The meeting has no transcript yet.',
@@ -348,6 +338,7 @@ export default messages({
 	'errors.one_speaker': 'Choose one speaker.',
 	'errors.personal_no_reply':
 		'Personal connections synchronize messages; they do not send replies.',
+	'errors.unsupported_reply_channel': 'This channel does not support sending replies.',
 	'errors.project_not_customer': 'Choose a project belonging to this customer.',
 	'errors.recipient_missing': 'Pick the conversation or the contact to write to.',
 	'errors.record_unavailable': 'The record is no longer available.',
@@ -370,10 +361,15 @@ export default messages({
 	'models.potential_projects.fields.status.proposed': 'Proposed',
 	'models.potential_projects.fields.status.kept': 'Kept',
 	'models.potential_projects.fields.status.discarded': 'Discarded',
-	'models.outreach_settings.singular': 'Outreach settings',
-	'models.outreach_settings.fields.projects_prompt': 'Potential-project prompt',
-	'models.outreach_settings.fields.email_guidance': 'First email guidance',
-	'models.outreach_settings.fields.apollo_projects_variable':
+	'models.workspace_settings.label': 'Workspace settings',
+	'models.workspace_settings.singular': 'Workspace settings',
+	'models.workspace_settings.fields.seller_name': 'Seller name',
+	'models.workspace_settings.fields.offering_summary': 'Offering summary',
+	'models.workspace_settings.fields.research_focus': 'Research & qualification focus',
+	'models.workspace_settings.fields.projects_prompt': 'Potential-project prompt',
+	'models.workspace_settings.fields.email_guidance': 'First email guidance',
+	'models.workspace_settings.fields.sender_name': 'Sender name',
+	'models.workspace_settings.fields.apollo_projects_variable':
 		'Apollo placeholder for potential projects',
 	'models.sequences.singular': 'Sequence',
 	'models.cohorts.singular': 'Cohort',
@@ -422,13 +418,13 @@ export default messages({
 	'sequences.title': 'Sequences',
 	'sequences.description':
 		'Outreach templates: email and call steps a cohort is sent through Apollo.',
+	'sequences.step_count': '{count} steps',
 	'sequences.preview': 'Preview',
 	'sequences.preview_help': 'Each step as the chosen PIC receives it. Variables: {variables}',
 	'sequences.choose_contact': 'Choose a PIC',
 	'sequences.preview_empty': 'Choose a PIC to preview the steps',
 	'sequences.step_email': 'Day {day} · Email',
 	'sequences.step_call': 'Day {day} · Call',
-	'configuration.outreach': 'Outreach',
 	'errors.lead_in_active_cohort': 'This lead is already in an active cohort.',
 	'errors.member_needs_company': 'This PIC belongs to no company.',
 	'errors.apollo_account': 'Connect exactly one active Apollo account.',
@@ -439,9 +435,9 @@ export default messages({
 	'errors.invalid_message_mode':
 		'Reply to an existing activity or send a new message to a contact, not both.',
 	'errors.invalid_research_input':
-		'Pass a single company, a list of companies, or neither; force and attempt apply only to a single company.',
+		'Pass a single company, a list of companies, or neither; force applies only to a single company.',
 	'errors.cohort_done': 'This cohort is done.',
-	'errors.outreach_settings_missing': 'Save the outreach settings first.',
+	'errors.outreach_settings_missing': 'Save the workspace settings first.',
 	'errors.cohort_empty': 'Add leads to this cohort first.',
 	'errors.cohort_too_large': 'A cohort holds at most {max} leads. Split it into smaller cohorts.',
 	'errors.cohort_not_launched': 'This cohort has no Apollo sequence yet.',
@@ -483,15 +479,10 @@ export default messages({
 	'errors.task_context': 'The task company, job and contact must belong to the same company.',
 	'models.activities.fields.kind.recording': 'Recording',
 	'activities.choose_type': 'Choose what kind of activity to create.',
-	'activities.change_type': 'Change activity type',
 	'activities.details': 'Details',
 	'activities.choice.recording': 'Recording',
-	'activities.choice.recording_hint':
-		'Record audio locally (persists and resumes) or upload an audio/video file.',
 	'activities.choice.note': 'Manual notes',
-	'activities.choice.note_hint': 'Log call notes, observations, or a summary manually.',
 	'activities.choice.meeting': 'Scheduled meeting',
-	'activities.choice.meeting_hint': 'Schedule a meeting and sync it with Google Calendar.',
 	'activities.draft_saved': 'Draft · {duration}',
 	'activities.draft_resume_hint':
 		'Unfinished local recording ({duration}) ready to resume or save.',
@@ -518,13 +509,9 @@ export default messages({
 	'models.products.label': 'Products',
 	'models.products.singular': 'Product',
 	'models.products.fields.fit_criteria': 'Fit & qualification criteria',
-	'models.offering_settings.label': 'Seller & research focus',
-	'models.offering_settings.singular': 'Seller & research focus',
-	'models.offering_settings.fields.research_focus': 'Research & qualification focus',
 	'products.title': 'Products',
 	'products.description':
 		'Configure the products, categories and qualification criteria that lead research evaluates against each company.',
-	'products.offering_settings': 'Seller & research focus',
 	'products.fit_section': 'Qualification & fit criteria',
 	'products.fit_hint':
 		'Describe what signals make a lead a strong fit (for example transaction size, cross-border flows, team size or compliance pressure).',
@@ -561,7 +548,7 @@ export default messages({
 	'models.apollo_contacts.description':
 		'Apollo saved contacts, synced from Apollo: the source of Apollo leads.',
 	'models.calendar_entries.description':
-		'All entries in selected calendars, with original dates, zones and recurrence metadata.',
+		'All entries in selected calendars, with original dates, zones and participant addresses.',
 	'models.cohorts.description': 'A batch of leads sent one outreach sequence through Apollo.',
 	'models.cohort_members.description': 'A lead in a cohort, with its Apollo progress.',
 	'models.companies.description':
@@ -581,11 +568,8 @@ export default messages({
 		'A document of a company or one of its jobs: a linked Google Doc, a file or text.',
 	'models.message_filing.description':
 		'How far captured messages have been filed; the backlog scan resumes past it.',
-	'models.notes.description': 'A free-form note written in this workspace.',
-	'models.offering_settings.description':
-		'Your company’s offering summary and lead-research qualification focus.',
-	'models.outreach_settings.description':
-		'Cold-outreach settings: the potential-project prompt, how the first email is written, the sender and the Apollo field.',
+	'models.workspace_settings.description':
+		'Seller offering summary, lead-research focus, outreach prompts, sender and Apollo custom field.',
 	'models.products.description':
 		'Products and categories your workspace sells, with qualification and fit criteria.',
 	'models.sequences.description':
@@ -594,7 +578,7 @@ export default messages({
 	'automations.activities_file.description':
 		'Assigns or reassigns captured messages to their customer and job.',
 	'automations.classify_messages.description':
-		'Automatically routes channel messages to customers using each connection’s classifier and 30-message conversation window, and spawns a batched System Agent for messages requiring CRM updates.',
+		'Automatically routes channel messages to customers using each connection’s classifier and 30-message conversation window, and delegates actionable updates to a System Agent.',
 	'automations.import_leads.description':
 		'Imports leads from a CSV upload or the synced Apollo contacts, deduplicated by company domain and PIC email.',
 	'automations.launch_cohort.description':
@@ -612,19 +596,19 @@ export default messages({
 	'automations.replay_message_routes.description':
 		'Reconsiders captured history when customer PICs or connection classifier settings change.',
 	'automations.research_lead.description':
-		'Researches leads and customers (or sweeps unresearched companies in batches), evaluates product fit, and extracts customer profiles.',
+		'Researches leads and customers on the web (or sweeps unresearched companies in batches), evaluates product fit, proposes potential projects and drafts the first email.',
 	'automations.send_message.description':
-		'Sends a reply in a client thread, or a new email to a contact.',
+		'Sends a reply in a shared client thread (email, WhatsApp, Telegram, Slack or Discord), or a new email to a contact.',
 	'automations.sync_calendar_activities.description':
 		'Registers client calendar appointments once and updates their schedule without replacing CRM notes or manual filing; an HQ meeting’s edit still on its way to Google is never undone by an older event.',
 	'automations.sync_cohort.description':
 		'Syncs a cohort’s Apollo progress: step reached, replies, bounces and unsubscribes.',
 	'automations.sync_messages.description':
-		'Mirrors members’ WhatsApp and mailbox accounts and the workspace’s WhatsApp, email, Telegram, Slack and Discord accounts into the shared CRM intake table; a voice note is filed as its transcript, images and documents as its attachments.',
+		'Mirrors members’ WhatsApp and mailbox accounts and the workspace’s WhatsApp, email, Telegram, Slack and Discord accounts into the shared CRM intake table; voice notes attach recordings for transcription.',
 	'automations.transcribe_meeting.description':
-		'Transcribes a meeting recording with speakers separated.',
+		'Transcribes meeting recordings (with speaker separation) and chat voice notes.',
 	'automations.update_requirements.description':
-		'Extracts a job’s requirements, scope of work, dates and decisions from filed activities and documents.',
+		'Extracts a job’s scope of work and decisions, or a customer’s profile, from filed activities, transcripts and documents.',
 	'automations.write_meeting_document.description':
 		'Has Norbius add a meeting to the Google Docs marked for meeting notes, of its job or else its company. Without a Google Docs connection it can use, a person is told once; when it cannot write, it leaves a follow-up.',
 	'integrations.apollo.description':

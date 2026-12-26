@@ -1,9 +1,11 @@
 <script lang="ts">
-	/** One automated review: its decision, reason and the evidence it judged. Written by the review run only. */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { type RecordView, EmptyState, Field, Form, RecordShell, Section } from '@norbital-ai/ui';
-	import { Column, Grid } from '@norbital-ai/ui/layout';
+	import { Column, Grid, Scroll } from '@norbital-ai/ui/layout';
+	import Conversation from '../../../../../lib/conversation.svelte';
 	import EvidenceBasis from '../../../../../lib/evidence-basis.svelte';
+	import SuspicionPanel from '../../../../../lib/suspicion-panel.svelte';
+
 	let {
 		ctx,
 		view
@@ -11,58 +13,81 @@
 		ctx: PageContext;
 		view: RecordView<'suspicion_reviews'>;
 	} = $props();
+	const t = ctx.t;
 	const record = $derived(view.mode !== 'create' ? view.record : null);
+	let opened = $state<{ name: string; url: string } | null>(null);
+	const show = (photo: { name: string; url: string }) => (opened = photo);
 </script>
 
+{#snippet evidenceTab()}
+	{#if record}
+		<Scroll name={t('component.evidence_facts')} size="fill" inset>
+			<SuspicionPanel {ctx} job={record.job_assignment_id} on_open={show} findings={false} />
+		</Scroll>
+	{/if}
+{/snippet}
+
+{#snippet conversationTab()}
+	{#if record}
+		<Conversation {ctx} job={record.job_assignment_id} on_open={show} />
+	{/if}
+{/snippet}
+
 {#if record == null}
-	<EmptyState title={ctx.t('component.suspicion_review_read_only')} />
+	<EmptyState title={t('component.suspicion_review_read_only')} />
 {:else}
 	<RecordShell
 		{ctx}
 		of="suspicion_reviews"
 		id={record.id}
 		subtitle={record.suspicious
-			? ctx.t('component.suspicion_open')
-			: ctx.t('component.suspicion_review_decision')}
+			? t('component.suspicion_review_flagged')
+			: t('component.suspicion_review_clear')}
+		tabs={[
+			{ name: 'evidence', title: t('component.evidence_facts'), body: evidenceTab },
+			{
+				name: 'conversation',
+				title: t('component.conversation'),
+				count: record.basis.communications.length || null,
+				body: conversationTab
+			}
+		]}
 	>
-		<!-- the decision and the judged evidence stay open together -->
-		<Form {ctx} of="suspicion_reviews" mode="update" id={record.id} {record} readonly>
+		<Form {ctx} of="suspicion_reviews" mode="view" id={record.id} {record} readonly>
 			{#snippet children()}
 				<Section
 					icon="lucide:search-check"
 					first
 					name="review"
-					title={ctx.t('models.suspicion_reviews.singular')}
+					title={t('models.suspicion_reviews.singular')}
 				>
 					<Grid minimum="compact">
 						<Field {ctx} name="suspicious" />
 						<Field {ctx} name="job_assignment_id" />
 						<Field {ctx} name="evidence_id" />
 						<Field {ctx} name="reviewed_at" />
+						<Field {ctx} name="model" />
 						<Field {ctx} name="reason" wide />
 					</Grid>
 				</Section>
 				<Section
 					icon="lucide:list-checks"
 					name="basis"
-					title={ctx.t('component.section_basis')}
+					title={t('component.section_basis')}
 					default_open={true}
-					summary={record.model}
+					summary={record.basis.assignment.title}
 				>
-					<Grid minimum="compact">
-						<Field {ctx} name="model" />
-						<Column span="all">
-							<Field {ctx} name="basis" wide>
-								{#snippet view()}<EvidenceBasis
-										{ctx}
-										basis={record.basis}
-										job={record.job_assignment_id}
-									/>{/snippet}
-							</Field>
-						</Column>
-					</Grid>
+					<Column span="all">
+						<EvidenceBasis {ctx} basis={record.basis} />
+					</Column>
 				</Section>
 			{/snippet}
 		</Form>
 	</RecordShell>
+{/if}
+
+{#if opened !== null}
+	{#await import('../../../../../lib/photo-dialog.svelte') then { default: PhotoDialog }}
+		<PhotoDialog bind:photo={opened} />
+	{/await}
 {/if}

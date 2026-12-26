@@ -34,13 +34,6 @@
 			icon: 'lucide:gauge',
 			title: t('app.sections.limits'),
 			fields: ['sub_limits']
-		},
-		{
-			name: 'notes',
-			icon: 'lucide:notebook-pen',
-			title: t('app.sections.notes'),
-			fields: ['notes'],
-			default_open: false
 		}
 	];
 </script>

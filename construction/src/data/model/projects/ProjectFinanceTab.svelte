@@ -1,8 +1,4 @@
 <script lang="ts">
-	/**
-	 * Project Hub → Finance tab: Overview KPIs & cashflow chart, Catalog Cashflow Ledger,
-	 * Client Contracts, Subcontracts, Commercial Documents, and Ad-hoc Costs.
-	 */
 	import type { Row, Where } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
@@ -24,7 +20,7 @@
 	} from '@norbital-ai/ui';
 	import { Bound, Cluster, Grid, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { BigDecimal } from 'effect';
-	import { computeCatalogCashflowBreakdown, STANDING } from '../../../lib/commercial/analytics.js';
+	import { computeCatalogCashflowBreakdown } from '../../../lib/commercial/analytics.js';
 	import {
 		clampPct,
 		divSafe,
@@ -35,7 +31,17 @@
 		toNumber,
 		ZERO
 	} from '../../../lib/commercial/decimal.js';
-	import { billsRead, negativeCreditsRead, projectCashflow } from './cashflow.js';
+	import { everyRow } from '../../../lib/every-row.js';
+	import {
+		adhocLedgerCosts,
+		adhocTotalsRead,
+		billsRead,
+		contractLinesRead,
+		documentLinesRead,
+		IN_FORCE,
+		negativeCreditsRead,
+		projectCashflow
+	} from './cashflow.js';
 
 	let {
 		ctx,
@@ -58,11 +64,11 @@
 	const money = { kind: 'money', currency: 'currency' } as const;
 
 	type DocFilter = 'all' | 'variance' | 'pending';
+	type ContractDirectionLens = 'all' | 'upstream' | 'downstream';
 	let activeTab = $state('overview');
 	let docFilter = $state<DocFilter>('all');
+	let contractDirection = $state<ContractDirectionLens>('all');
 
-	const IN_FORCE = ['active', 'completed'] as const;
-	// Every figure is a SQL aggregate over the project's whole history, never a page of rows.
 	const contractSumQuery = $derived(
 		ctx.query.contracts({
 			name: 'default',
@@ -81,7 +87,6 @@
 	const negativeCreditQuery = $derived(
 		ctx.query.commercial_documents(negativeCreditsRead(record.id))
 	);
-	/** Project-wide 3-way match variance count so exceptions surface without opening each contract. */
 	const varianceCountQuery = $derived(
 		ctx.query.commercial_documents({
 			name: 'default',
@@ -114,44 +119,60 @@
 		if (docFilter === 'pending') {
 			return {
 				project_id: { eq: record.id },
-				status: { in: ['draft', 'issued', 'disputed'] }
+				status: { in: ['draft', 'issued', 'verified', 'disputed'] }
 			};
 		}
 		return { project_id: { eq: record.id } };
 	});
-	// The catalog ledger reads priced lines (JSON), which no aggregate can sum: every row in scope, unpaged, so a
-	// project past the read cap fails loudly rather than dropping documents.
+
+	const contractDirectionOptions = $derived<readonly SegmentedOption<ContractDirectionLens>[]>([
+		{ value: 'all', label: t('commercial.direction_all') },
+		{
+			value: 'upstream',
+			label: t('commercial.direction_client'),
+			icon: 'lucide:arrow-down-left'
+		},
+		{
+			value: 'downstream',
+			label: t('commercial.direction_subcontract'),
+			icon: 'lucide:arrow-up-right'
+		}
+	]);
+	const contractsWhere = $derived.by((): Where<'contracts'> => {
+		const base: Where<'contracts'> = {
+			project_id: { eq: record.id },
+			contract_type: { ne: 'variation_order' }
+		};
+		return contractDirection === 'all' ? base : { ...base, direction: { eq: contractDirection } };
+	});
+
 	const contractLinesQuery = $derived(
-		ctx.query.contracts({
-			name: 'ledger',
-			where: { project_id: { eq: record.id }, status: { in: [...IN_FORCE] } }
-		})
+		activeTab === 'ledger'
+			? everyRow((after) => ctx.query.contracts(contractLinesRead(record.id, after)))
+			: null
 	);
 	const documentLinesQuery = $derived(
-		ctx.query.commercial_documents({
-			name: 'ledger',
-			where: { project_id: { eq: record.id }, status: { in: STANDING } }
-		})
+		activeTab === 'ledger'
+			? everyRow((after) => ctx.query.commercial_documents(documentLinesRead(record.id, after)))
+			: null
 	);
-	const adhocCostsQuery = $derived(
-		ctx.query.adhoc_costs({
-			name: 'default',
-			where: { project_id: { eq: record.id }, status: { ne: 'cancelled' } },
-			omit: ['project_id', 'contact_id']
-		})
+	const adhocTotalsQuery = $derived(
+		activeTab === 'ledger' ? ctx.query.adhoc_costs(adhocTotalsRead(record.id)) : null
 	);
 	const takeoffQuery = $derived(
-		ctx.query.cost_estimates({
-			name: 'takeoff',
-			where: { project_id: { eq: record.id } },
-			limit: 1
-		})
+		activeTab === 'ledger'
+			? ctx.query.cost_estimates({
+					name: 'takeoff',
+					where: { project_id: { eq: record.id } },
+					limit: 1
+				})
+			: null
 	);
 	const ledgerError = $derived(
-		contractLinesQuery.error ??
-			documentLinesQuery.error ??
-			adhocCostsQuery.error ??
-			takeoffQuery.error
+		contractLinesQuery?.error ??
+			documentLinesQuery?.error ??
+			adhocTotalsQuery?.error ??
+			takeoffQuery?.error
 	);
 
 	const overview = $derived.by(() => {
@@ -186,10 +207,10 @@
 		contractSumQuery.error ?? progressQuery.error ?? billsQuery.error ?? negativeCreditQuery.error
 	);
 	const ledger = $derived.by(() => {
-		const contracts = contractLinesQuery.current;
-		const documents = documentLinesQuery.current;
-		const adhoc = adhocCostsQuery.current;
-		const takeoff = takeoffQuery.current;
+		const contracts = contractLinesQuery?.current;
+		const documents = documentLinesQuery?.current;
+		const adhoc = adhocTotalsQuery?.current;
+		const takeoff = takeoffQuery?.current;
 		return contracts && documents && adhoc && takeoff
 			? { contracts, documents, adhoc, takeoff }
 			: null;
@@ -200,16 +221,9 @@
 		const bimAssets = est && est.status !== 'void' ? (est.bim_assets ?? []) : [];
 		const breakdown = computeCatalogCashflowBreakdown({
 			bim_assets: bimAssets,
-			adhoc_costs: ledger.adhoc.rows.map((c) => ({
-				status: c.status,
-				catalog_code: c.catalog_item_id?.code ?? null,
-				catalog_name: c.catalog_item_id?.name ?? null,
-				title: c.title,
-				unit: c.unit,
-				amount: c.amount
-			})),
-			contracts: ledger.contracts.rows,
-			documents: ledger.documents.rows
+			adhoc_costs: adhocLedgerCosts(ledger.adhoc.rows, t('priced_lines.badge_catalog')),
+			contracts: ledger.contracts,
+			documents: ledger.documents
 		});
 		return breakdown.rows.map((r) => ({
 			...r,
@@ -217,18 +231,12 @@
 			source_label:
 				r.source === 'adhoc_catalog'
 					? t('priced_lines.badge_catalog')
-					: t('priced_lines.badge_bim'),
+					: r.source === 'unallocated'
+						? t('priced_lines.badge_unallocated')
+						: t('priced_lines.badge_bim'),
 			currency: record.currency ?? 'SGD'
 		}));
 	});
-	const hasAnyKpi = $derived(
-		overview !== null &&
-			(toNumber(overview.revised_contract_sum) !== 0 ||
-				toNumber(overview.committed_downstream) !== 0 ||
-				toNumber(overview.net_projected_cashflow) !== 0 ||
-				toNumber(overview.projected_margin_pct) !== 0 ||
-				toNumber(overview.overall_progress_pct) !== 0)
-	);
 	let varianceOpen = $state(false);
 </script>
 
@@ -246,75 +254,65 @@
 							<Spinner />
 							<span class="text-sm text-muted-foreground">{t('component.loading_summary')}</span>
 						</Inline>
-					{:else if hasAnyKpi}
+					{:else}
 						<Grid minimum="compact" gap="md">
-							{#if toNumber(overview.revised_contract_sum) !== 0}
-								<Stack gap="xs">
-									<Inline gap="xs" align="center" class="min-h-5">
-										<Badge variant="success">{t('cashflow.side_in')}</Badge>
-										<span class="text-meta">{t('commercial.revised_contract_sum')}</span>
-									</Inline>
-									<span class="text-metric">
-										<Show
-											{ctx}
-											kind={money}
-											value={overview.revised_contract_sum}
-											row={{ currency: record.currency }}
-										/>
-									</span>
-								</Stack>
-							{/if}
-							{#if toNumber(overview.committed_downstream) !== 0}
-								<Stack gap="xs">
-									<Inline gap="xs" align="center" class="min-h-5">
-										<Badge variant="warning">{t('cashflow.side_out')}</Badge>
-										<span class="text-meta">{t('commercial.committed_subcon')}</span>
-									</Inline>
-									<span class="text-metric">
-										<Show
-											{ctx}
-											kind={money}
-											value={overview.committed_downstream}
-											row={{ currency: record.currency }}
-										/>
-									</span>
-								</Stack>
-							{/if}
-							{#if toNumber(overview.net_projected_cashflow) !== 0}
-								<Stack gap="xs">
-									<Inline gap="xs" align="center" class="min-h-5">
-										<Badge variant="outline">{t('cashflow.side_net')}</Badge>
-										<span class="text-meta">{t('cashflow.net_projected')}</span>
-									</Inline>
-									<span class="text-metric">
-										<Show
-											{ctx}
-											kind={money}
-											value={overview.net_projected_cashflow}
-											row={{ currency: record.currency }}
-										/>
-									</span>
-								</Stack>
-							{/if}
-							{#if toNumber(overview.projected_margin_pct) !== 0}
-								<Stack gap="xs">
-									<Inline gap="xs" align="center" class="min-h-5">
-										<Badge variant="outline">{t('cashflow.side_net')}</Badge>
-										<span class="text-meta">{t('commercial.projected_margin')}</span>
-									</Inline>
-									<span class="text-metric">
-										{t('commercial.margin_pct_value', { pct: overview.projected_margin_pct })}
-									</span>
-								</Stack>
-							{/if}
-							{#if toNumber(overview.overall_progress_pct) !== 0}
-								<Stack gap="xs">
-									<Inline gap="xs" align="center" class="min-h-5">
-										<span class="text-meta">{t('commercial.overall_progress')}</span>
-									</Inline>
-									<span class="text-metric">{overview.overall_progress_pct}%</span>
-								</Stack>
-							{/if}
+							<Stack gap="xs">
+								<Inline gap="xs" align="center">
+									<Badge variant="success">{t('cashflow.side_in')}</Badge>
+									<span class="text-meta">{t('commercial.revised_contract_sum')}</span>
+								</Inline>
+								<span class="text-metric">
+									<Show
+										{ctx}
+										kind={money}
+										value={overview.revised_contract_sum}
+										row={{ currency: record.currency }}
+									/>
+								</span>
+							</Stack>
+							<Stack gap="xs">
+								<Inline gap="xs" align="center">
+									<Badge variant="warning">{t('cashflow.side_out')}</Badge>
+									<span class="text-meta">{t('commercial.committed_subcon')}</span>
+								</Inline>
+								<span class="text-metric">
+									<Show
+										{ctx}
+										kind={money}
+										value={overview.committed_downstream}
+										row={{ currency: record.currency }}
+									/>
+								</span>
+							</Stack>
+							<Stack gap="xs">
+								<Inline gap="xs" align="center">
+									<Badge variant="outline">{t('cashflow.side_net')}</Badge>
+									<span class="text-meta">{t('cashflow.net_projected')}</span>
+								</Inline>
+								<span class="text-metric">
+									<Show
+										{ctx}
+										kind={money}
+										value={overview.net_projected_cashflow}
+										row={{ currency: record.currency }}
+									/>
+								</span>
+							</Stack>
+							<Stack gap="xs">
+								<Inline gap="xs" align="center">
+									<Badge variant="outline">{t('cashflow.side_net')}</Badge>
+									<span class="text-meta">{t('commercial.projected_margin')}</span>
+								</Inline>
+								<span class="text-metric">
+									{t('commercial.margin_pct_value', { pct: overview.projected_margin_pct })}
+								</span>
+							</Stack>
+							<Stack gap="xs">
+								<Inline gap="xs" align="center">
+									<span class="text-meta">{t('commercial.overall_progress')}</span>
+								</Inline>
+								<span class="text-metric">{overview.overall_progress_pct}%</span>
+							</Stack>
 						</Grid>
 					{/if}
 
@@ -402,24 +400,31 @@
 	{/if}
 {/snippet}
 
-{#snippet salesOrdersTab()}
+{#snippet contractDirectionControl()}
+	<SegmentedControl
+		options={contractDirectionOptions}
+		value={contractDirection}
+		on_change={(next) => (contractDirection = next)}
+		label={t('commercial.tab_contracts')}
+	/>
+{/snippet}
+
+{#snippet contractsTab()}
 	<Table
 		{ctx}
 		of="contracts"
-		key={`project:so:${record.id}`}
+		key={`project:contracts:${record.id}:${contractDirection}`}
 		selection_matrix_aggregation={{
 			contract_value: sum_money(label(ctx, 'contracts', 'contract_value'))
 		}}
-		where={{
-			project_id: { eq: record.id },
-			direction: { eq: 'upstream' },
-			contract_type: { ne: 'variation_order' }
-		}}
+		where={contractsWhere}
 		order_by={{ updated_at: 'desc' }}
 		toolbar={{
-			title: t('commercial.tab_so'),
+			title: t('commercial.tab_contracts'),
+			controls: contractDirectionControl,
 			actions:
-				ctx.catalog?.commercial_documents?.create !== undefined
+				ctx.catalog?.commercial_documents?.create !== undefined &&
+				contractDirection !== 'downstream'
 					? [
 							{
 								icon: 'lucide:file-plus-2',
@@ -430,44 +435,16 @@
 						]
 					: [],
 			new: ctx.catalog?.contracts?.create
-				? () => onCreateContract('upstream', 'main_contract')
+				? () =>
+						contractDirection === 'upstream'
+							? onCreateContract('upstream', 'main_contract')
+							: onCreateContract('downstream', 'subcontract')
 				: false
 		}}
 		columns={[
 			'contract_number',
 			'title',
-			'contract_type',
-			'contact_id',
-			'status',
-			'contract_value',
-			'signed_date'
-		]}
-	/>
-{/snippet}
-
-{#snippet purchaseOrdersTab()}
-	<Table
-		{ctx}
-		of="contracts"
-		key={`project:po:${record.id}`}
-		selection_matrix_aggregation={{
-			contract_value: sum_money(label(ctx, 'contracts', 'contract_value'))
-		}}
-		where={{
-			project_id: { eq: record.id },
-			direction: { eq: 'downstream' },
-			contract_type: { ne: 'variation_order' }
-		}}
-		order_by={{ updated_at: 'desc' }}
-		toolbar={{
-			title: t('commercial.tab_po'),
-			new: ctx.catalog?.contracts?.create
-				? () => onCreateContract('downstream', 'subcontract')
-				: false
-		}}
-		columns={[
-			'contract_number',
-			'title',
+			'direction',
 			'contract_type',
 			'trade_specialty',
 			'contact_id',
@@ -561,14 +538,16 @@
 				<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
 					<Alert.Root variant="warning">
 						<Cluster align="center" justify="between" gap="sm">
-							<Stack gap="none" class="min-w-0">
-								<Alert.Title>
-									{t('commercial.variance_alert_title', { count: varianceCount })}
-								</Alert.Title>
-								<Alert.Description>
-									{t('commercial.variance_alert_desc')}
-								</Alert.Description>
-							</Stack>
+							<div class="min-w-0">
+								<Stack gap="none">
+									<Alert.Title>
+										{t('commercial.variance_alert_title', { count: varianceCount })}
+									</Alert.Title>
+									<Alert.Description>
+										{t('commercial.variance_alert_desc')}
+									</Alert.Description>
+								</Stack>
+							</div>
 							<Button
 								variant="outline"
 								onclick={() => {
@@ -604,16 +583,10 @@
 			body: cashflowLedgerTab
 		},
 		{
-			name: 'client_contracts',
-			title: t('commercial.tab_so'),
-			icon: 'lucide:arrow-down-left',
-			body: salesOrdersTab
-		},
-		{
-			name: 'subcontracts',
-			title: t('commercial.tab_po'),
-			icon: 'lucide:arrow-up-right',
-			body: purchaseOrdersTab
+			name: 'contracts',
+			title: t('commercial.tab_contracts'),
+			icon: 'lucide:file-signature',
+			body: contractsTab
 		},
 		{
 			name: 'documents',

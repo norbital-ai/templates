@@ -1,17 +1,12 @@
 import { automation, PlainDate } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
-import { cap, PROMPT_MAX, transcriptPrompt } from '../lib/ai.js';
+import { cap, normalizeActionTitle, PROMPT_MAX, transcriptPrompt } from '../lib/ai.js';
 
-/**
- * Meeting notes from the transcript(s) of all recordings on a meeting (with each speaker under the name
- * a person gave it): a summary, decisions and requirements go on the meeting, and each action item becomes a follow-up.
- * Triggered automatically after recording transcription completes, or re-run manually after naming speakers. The minutes
- * then go into the job's or company's Google Doc (`write_meeting_document`).
- */
 export default automation({
 	description: 'automations.meeting_notes.description',
 	input: { meeting: { kind: 'ref', to: 'activities' } },
 	policies: ['crm'],
+	concurrency: { max: 4 },
 	run: function* ({ meeting }, ctx) {
 		if (ctx.trigger.kind !== 'system' && !ctx.starter?.policies.includes('sales'))
 			return yield* ctx.refuse('errors.sales_only');
@@ -50,11 +45,17 @@ export default automation({
 		const combinedTranscript = cap(parts.join('\n\n'), PROMPT_MAX);
 		if (combinedTranscript.trim() === '') return yield* ctx.refuse('errors.meeting_no_transcript');
 
+		const existingTitles = row.action_items.map((item) => item.subject);
+		const existingHint =
+			existingTitles.length > 0
+				? `\nExisting action items already logged for this meeting (reuse the exact title if referring to the same action, do not create duplicates): ${JSON.stringify(existingTitles)}`
+				: '';
+
 		const notes = yield* ctx.ai.sys_2.infer({
 			mode: 'single',
 			system:
 				'You take minutes for the team from a meeting transcript. Report only what was said. Never invent owners, dates or commitments.',
-			prompt: `Meeting "${row.subject}" on ${row.occurred_at}. From the transcript below write: a short summary (Markdown, a few bullets), the decisions made, the requirements the client stated, and the action items (each a short imperative title, the person named as responsible if one was, and in how many days it is due if a deadline was said).\n\n${combinedTranscript}`,
+			prompt: `Meeting "${row.subject}" on ${row.occurred_at}. From the transcript below write: a short summary (Markdown, a few bullets), the decisions made, the requirements the client stated, and the action items (each a short imperative title, the person named as responsible if one was, and in how many days it is due if a deadline was said).${existingHint}\n\n${combinedTranscript}`,
 			output: {
 				kind: 'object',
 				fields: {
@@ -89,12 +90,16 @@ export default automation({
 					]
 				: [])
 		].join('\n\n');
-		// whoever asked for the notes owns their follow-ups (or the activity's owner when auto-generated)
 		const by = ctx.trigger;
 		const owner =
 			by.kind === 'person' && by.actor.kind === 'member' ? by.actor.id : (row.owner ?? null);
-		const made = new Set(row.action_items.map((f) => f.subject));
-		const actions = notes.actions.filter((x) => !made.has(x.title));
+		const made = new Set(existingTitles.map(normalizeActionTitle));
+		const actions = notes.actions.filter((x) => {
+			const key = normalizeActionTitle(x.title);
+			if (key === '' || made.has(key)) return false;
+			made.add(key);
+			return true;
+		});
 		yield* ctx.transaction([
 			ctx.update.activities([
 				{

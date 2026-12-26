@@ -3,10 +3,22 @@ import { Effect, Result } from 'effect';
 import { CITE, PRINTED, documentSource } from '../lib/documents.js';
 import { dealFrom, FX_READ, refKey } from '../lib/fx.js';
 
+const FX_INFER = {
+	kind: 'union',
+	by: 'kind',
+	arms: {
+		term_sheet: { ...FX_READ.arms.term_sheet, printed: PRINTED },
+		confirmation: { ...FX_READ.arms.confirmation, printed: PRINTED },
+		notice: { ...FX_READ.arms.notice, printed: PRINTED },
+		letter: { ...FX_READ.arms.letter, printed: PRINTED },
+		other: { ...FX_READ.arms.other, printed: PRINTED }
+	}
+} as const;
+
 const SYSTEM = [
 	'You read FX hedge documents from banks: term sheets, confirmations, fixing or termination notices and letters.',
 	'Copy what is printed; never calculate, never work a spot or forward out from forward points, and leave a field empty rather than guess.',
-	'pair is six letters, the base currency first (USDSGD is one USD in SGD); side is whether the company (the bank client) sells or buys the base currency.',
+	'pair is six letters, the base currency first (USDSGD is one USD in SGD); side is whether the company (the bank client) sells or buys the base currency. When individual option legs have different directions without a deal-level side, set side on each fixing.',
 	'Give every fixing, expiry or valuation date with its settlement date; a first firm leg with no fixing date uses its settlement date for both.',
 	'target is in quote currency per unit of base: 100 pips is 0.0100 on USD/SGD and 1.00 on USD/JPY; leveraged_notional is an amount, so a leverage of 2x on 300k is 600000.',
 	'knock_out_type is continuous when the knock-out can trigger at any time, at_expiry when only on a fixing date.',
@@ -15,15 +27,9 @@ const SYSTEM = [
 	'Never return account, card or customer numbers. List every field you are unsure of in `uncertain`.'
 ].join(' ');
 
-/**
- * Reads uploaded hedge documents, scheduled for each upload; without `document` (the seed's first admission) every
- * document still waiting. A document is kept with the deal of the same bank and reference (letters and digits
- * only), else the same bank, pair and trade date when one of the two has no reference. An unmatched term sheet or
- * confirmation becomes a deal to confirm; a termination notice sets its deal's end date if none is set, and a fixing
- * notice the bank's rate on a fixing that has none.
- */
 export default automation({
 	description: 'automations.fx_document_read.description',
+	concurrency: { max: 4 },
 	input: { document: { kind: 'ref', to: 'fx_document', many: true, optional: true } },
 	policies: ['fx_reader'],
 	run: function* ({ document }, ctx) {
@@ -48,12 +54,12 @@ export default automation({
 			const parsed = yield* Effect.gen(function* () {
 				const source = yield* documentSource(doc.file, 'fx_document_read', ctx);
 				return yield* ctx.ai.sys_2.infer({
-					mode: 'multi',
+					mode: 'single',
 					label: 'fx document',
 					system: SYSTEM,
 					prompt: `Read this document. Set bank_code to the issuing bank's code from this list, or leave it empty:\n${banks}\n${CITE} Its parsed text follows; use the attached page images for scanned text.\n\n${source.text}`,
 					files: source.files,
-					output: { ...FX_READ, fields: { ...FX_READ.fields, printed: PRINTED } }
+					output: FX_INFER
 				});
 			}).pipe(Effect.result);
 			if (Result.isFailure(parsed)) {
@@ -65,19 +71,31 @@ export default automation({
 				continue;
 			}
 			const { printed, ...read } = parsed.success;
+			const dealData =
+				read.kind === 'term_sheet' || read.kind === 'confirmation'
+					? dealFrom(read)
+					: read.kind === 'notice'
+						? dealFrom({ pair: read.pair ?? null, fixings: read.fixings ?? null })
+						: { pair: null, terms: null, fixings: [] };
+			const signed =
+				read.kind === 'term_sheet' || read.kind === 'confirmation' || read.kind === 'letter'
+					? (read.signed ?? null)
+					: null;
+			const terminationDate = read.kind === 'notice' ? (read.termination_date ?? null) : null;
 			readings.push({
 				doc,
 				read,
 				printed,
+				signed,
+				terminationDate,
 				bankId:
 					doc.bank ?? bank.rows.find((b) => refKey(b.code) === refKey(read.bank_code))?.id ?? null,
 				refs: [read.bank_reference, ...(read.other_references ?? [])]
 					.map(refKey)
 					.filter((k) => k.length > 0),
-				...dealFrom(read)
+				...dealData
 			});
 		}
-		// what each reading is matched on
 		const wanted = readings.map((r) => ({
 			bank: r.bankId,
 			refs: r.refs,
@@ -85,8 +103,6 @@ export default automation({
 			trade_date: r.read.trade_date ?? null,
 			referenced: r.read.bank_reference != null
 		}));
-		// every deal to confirm or live, in one keyset scan, against each reading: the bank's deals (any bank's when
-		// unread) of the same reference, else of the same pair and trade date when one of the two has no reference
 		type Hits = {
 			readonly byRef: readonly Id<'fx_deal'>[];
 			readonly byTrade: readonly Id<'fx_deal'>[];
@@ -149,10 +165,11 @@ export default automation({
 		});
 		for (const [i, r] of readings.entries()) {
 			const matched = matches[i] ?? null;
-			const kind = r.doc.kind === 'other' ? (r.read.kind ?? 'other') : r.doc.kind;
+			const kind = r.doc.kind === 'other' ? r.read.kind : r.doc.kind;
 			const trade = kind === 'term_sheet' || kind === 'confirmation';
-			const fresh = matched === null && trade && r.pair !== null ? new_id('fx_deal') : null;
-			if (fresh !== null && r.pair !== null)
+			const fresh =
+				matched === null && trade && r.pair !== null && r.terms !== null ? new_id('fx_deal') : null;
+			if (fresh !== null && r.pair !== null && r.terms !== null)
 				dealCreates.push({
 					id: fresh,
 					bank: r.bankId,
@@ -169,7 +186,7 @@ export default automation({
 					deal: matched ?? fresh,
 					bank_reference: r.read.bank_reference ?? null,
 					trade_date: r.read.trade_date ?? null,
-					signed: r.read.signed ?? null,
+					signed: r.signed,
 					extracted: r.read,
 					printed: r.printed ?? null,
 					read_status:
@@ -178,8 +195,6 @@ export default automation({
 				}
 			});
 		}
-		// what a notice changes on its deal, still to confirm or live and of the notice's bank: when it ended, and the
-		// bank's rate on a fixing date that has one fixing and no rate yet
 		const notified = [...new Set(matches.filter((id) => id !== null))];
 		const deals =
 			notified.length === 0
@@ -195,9 +210,7 @@ export default automation({
 				(r, i) => matches[i] === deal.id && (r.bankId === null || r.bankId === deal.bank?.id)
 			);
 			const ended_on =
-				deal.ended_on ??
-				notices.find((r) => r.read.termination_date != null)?.read.termination_date ??
-				null;
+				deal.ended_on ?? notices.find((r) => r.terminationDate !== null)?.terminationDate ?? null;
 			const printed = notices.flatMap((r) => r.fixings);
 			const fixings = deal.fixings.flatMap((target) => {
 				const alone = deal.fixings.filter((f) => f.fixing_date === target.fixing_date).length === 1;

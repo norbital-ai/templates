@@ -19,8 +19,8 @@ export default messages({
 	'errors.google_review_url':
 		'Enter a Google review link from g.page, maps.app.goo.gl or search.google.com.',
 	'errors.rating_unavailable': 'This visit is not open for ratings.',
+	'app.latest_shown': 'Showing the latest {shown} of {total}.',
 	'app.portal.rate': 'How was your visit? Choose 1 for poor or 5 for excellent.',
-	'app.portal.score': '{score} out of 5',
 	'app.portal.rated': 'Thank you. You rated this visit {score} out of 5.',
 	'app.portal.submit_rating': 'Submit rating',
 	'app.portal.google_review': 'Review on Google',
@@ -94,6 +94,7 @@ export default messages({
 	'app.provider.decline_shift': 'Report unavailable',
 	'app.provider.route_title': 'Daily route',
 	'app.provider.route_start': 'Open route in Maps',
+	'app.provider.route_truncated': 'Maps route includes the first 10 stops.',
 	'app.provider.route_description':
 		'Appointments in chronological order with estimated drive time between stops.',
 	'app.provider.route_empty': 'No appointments scheduled for this date.',
@@ -126,15 +127,19 @@ export default messages({
 	'app.portal.repeat': 'Frequency',
 	'app.portal.address': 'Service address',
 	'app.portal.name': 'Your name',
+	'app.portal.email': 'Email (optional)',
 	'app.portal.notes': 'Special instructions',
 	'app.portal.no_notes': 'None',
 	'app.portal.choose_time': 'Check available times',
+	'app.portal.times_updated': 'Available times updated.',
 	'app.portal.no_times': 'No open times are available for this selection.',
 	'app.portal.morning': 'Morning',
 	'app.portal.afternoon': 'Afternoon',
 	'app.portal.evening': 'Evening',
 	'app.portal.starts_count': '{count} open',
 	'app.portal.your_appointment': 'Selected appointment',
+	'app.portal.pick_a_time': 'Choose a start time above',
+	'app.portal.rating_label': 'Visit rating',
 	'app.portal.confirm': 'Confirm booking',
 	'app.portal.back': 'Back to details',
 	'app.portal.confirming': 'Confirming your booking…',
@@ -170,6 +175,8 @@ export default messages({
 	'app.schedule.new_booking': 'New booking',
 	'app.schedule.by_provider': 'By provider',
 	'app.schedule.list': 'List',
+	'app.schedule.tab_schedule': 'Schedule',
+	'app.schedule.view': 'Schedule view',
 	'app.schedule.unassigned': 'Unassigned',
 	'app.schedule.auto_reassign': 'Recommend replacement',
 	'app.schedule.auto_reassign_description':
@@ -226,6 +233,8 @@ export default messages({
 	'app.customers.description':
 		'Customer directory, default service addresses, booking history, and notices.',
 	'app.customers.tab_profiles': 'Customers',
+	'app.customers.appointments': 'Appointments',
+	'app.customers.appointments_view': 'Appointment status',
 	'app.customers.upcoming': 'Upcoming',
 	'app.customers.past_appointments': 'Past appointments',
 	'app.customers.bookings': 'Bookings',
@@ -233,9 +242,10 @@ export default messages({
 	'app.customers.history_summary': '{completed} completed · {cancelled} cancelled',
 	'app.customers.history_empty': 'No completed or cancelled appointments yet.',
 	'app.customers.erase': 'Erase personal data',
+	'app.customers.erased': 'Personal data erased.',
 	'app.customers.erase_title': 'Erase this customer’s personal data?',
 	'app.customers.erase_body':
-		'Their name, number, email, address, location and notes, and the same details on their notices and portal requests, are overwritten and removed from history. Bookings and appointments stay. This cannot be undone.',
+		'Their name, number, email, address, location and notes, and the same details on their bookings, appointments, notices and portal requests, are overwritten and removed from history. Anonymised bookings and appointments stay. This cannot be undone.',
 
 	'app.providers.title': 'Providers',
 	'app.providers.description':
@@ -244,8 +254,12 @@ export default messages({
 	'app.providers.appointments': 'Appointments',
 	'app.providers.time_off': 'Time off',
 	'app.providers.deactivate': 'Deactivate',
-	'app.providers.deactivate_confirm':
-		'Mark this provider inactive after today and propose replacements for later appointments?',
+	'app.providers.deactivate_title': 'Deactivate {name}',
+	'app.providers.deactivate_description':
+		'Choose their last working day. Later scheduled appointments will receive replacement proposals.',
+	'app.providers.last_day': 'Last working day',
+	'app.providers.deactivated': 'Provider deactivated and replacement proposals prepared.',
+	'app.providers.cancel': 'Cancel',
 
 	// ── Booking & recovery components ──
 	'app.booking.provider': 'Preferred provider',
@@ -253,6 +267,8 @@ export default messages({
 	'app.booking.remove_provider': 'Remove {name}',
 	'app.booking.no_preference': 'No preference',
 	'app.booking.options': 'Booking options',
+	'app.booking.service_details': 'Service address and notes',
+	'app.booking.default_address': 'Customer’s default address',
 	'app.booking.available_start': 'Available start times',
 	'app.booking.dates_from': 'Show dates from',
 	'app.booking.select_service': 'Choose a service',
@@ -273,6 +289,8 @@ export default messages({
 	'app.recovery.no_match': 'No qualified provider is available for this time.',
 	'app.recovery.refresh': 'Refresh recommendation',
 	'app.recovery.other_time': 'Choose another time',
+	'app.recovery.back_to_current_time': 'Use current time',
+	'app.recovery.past_slot': 'This start time has passed. Choose another time.',
 	'app.recovery.report_absence': 'Mark provider unavailable',
 	'app.recovery.report_absence_description':
 		'Log the provider off for that day and propose replacements for all their appointments.',
@@ -515,6 +533,8 @@ export default messages({
 	'errors.no_recommendation': 'This appointment has no replacement proposal to approve.',
 	'errors.cancel_not_scheduled': 'Only scheduled appointments can be cancelled.',
 	'errors.provider_already_inactive': '{name} is already inactive.',
+	'errors.provider_has_appointments':
+		'{name} still has upcoming scheduled appointments. Use Deactivate to propose replacements first.',
 	'errors.customer_not_created': 'Creating the customer record failed.',
 	'errors.customer_missing': 'This customer no longer exists.',
 	'errors.customer_erase_too_large': 'This customer has too many records to erase in one go.',
@@ -574,22 +594,14 @@ export default messages({
 	'models.openings.description': 'Published open start times for one service on one calendar day.',
 
 	// ── Automation descriptions ──
-	'automations.appointments_accept_proposal.description':
-		'Approves a recommended replacement provider after rechecking live availability and travel.',
+	'automations.appointments_answer_shift.description':
+		'Records a provider’s shift confirmation or unavailability across their scheduled appointments for the day.',
 	'automations.appointments_cancel.description':
 		'Cancels one or more scheduled appointments; cancellations inside the free-change cutoff are marked late.',
-	'automations.appointments_confirm_shift.description':
-		'The provider confirms they will work their scheduled appointments for the day.',
-	'automations.appointments_decline_shift.description':
-		'The provider reports they cannot work their scheduled appointments for the day so dispatch can propose replacements.',
-	'automations.appointments_mark_shift_confirmed.description':
-		'Records that the assigned provider confirmed their day with operations (by phone, say), so the shift check does not lapse.',
 	'automations.appointments_rebook.description':
-		'Reassigns or reschedules an appointment to a feasible start and provider; recovery flows can bypass the customer change cutoff.',
+		'Approves a proposed replacement or reassigns and reschedules an appointment to a feasible start and provider; recovery flows can bypass the customer change cutoff.',
 	'automations.appointments_recommend.description':
 		'Prepares a replacement provider recommendation for dispatcher approval.',
-	'automations.appointments_report_unavailable.description':
-		'Records that the assigned provider is unavailable for the day and triggers replacement recommendations.',
 	'automations.booking_requests_convert.description':
 		'Books follow-up portal requests at the time each customer asked for, where a qualified provider is now free. The others stay in follow-up with the reason.',
 	'automations.bookings_book.description':
@@ -599,7 +611,7 @@ export default messages({
 	'automations.check_drives.description':
 		'Caches Google Routes drive times for upcoming routes, reassigns unreachable appointments, and rebalances movable appointments.',
 	'automations.customers_erase.description':
-		'Erases a customer’s personal data on their request (PDPA): their record, their notices, and the portal quotes and requests made under their number. Bookings and appointments keep the anonymised customer.',
+		'Erases a customer’s personal data on their request (PDPA): their record, bookings, appointments, notices, and the portal quotes and requests made under their number. Anonymised bookings and appointments stay for operational history.',
 	'automations.deliver_notices.description':
 		'Sends queued customer notices on WhatsApp and records the message or the failure.',
 	'automations.eta_check.description':

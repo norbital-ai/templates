@@ -7,7 +7,6 @@ import { valuesOf, type Value } from './values.js';
 
 export type Check = NonNullable<Row<'documents'>['checks']>[number];
 
-/** One entry of a lookup table, as a check compares with it. */
 export type Entry = {
 	readonly table: string;
 	readonly code: string;
@@ -18,7 +17,6 @@ export type Entry = {
 const text = (value: Json): string | null =>
 	value === null ? null : Predicate.isObject(value) ? JSON.stringify(value) : String(value);
 
-/** A lookup's values, each with the code it looks up: its own line's, or the one the whole document shares. */
 const targetsOf = (lookup: Lookup, values: readonly Value[]) => {
 	const at = (path: string) => {
 		const [section, key] = path.split('.');
@@ -39,7 +37,6 @@ const targetsOf = (lookup: Lookup, values: readonly Value[]) => {
 	});
 };
 
-/** The codes a document's lookups need, so only those entries are read. */
 export const codesOf = (type: DocumentType, values: Json) => {
 	const read = valuesOf(type.sections, values);
 	return (type.lookups ?? []).flatMap((lookup) =>
@@ -53,13 +50,12 @@ const failed = (severity: 'error' | 'warning') =>
 	severity === 'warning' ? ('warn' as const) : ('fail' as const);
 
 const numeric = (value: Json): number | null => {
-	if (Predicate.isNumber(value)) return value;
+	if (Predicate.isNumber(value)) return Number.isFinite(value) ? value : null;
 	if (!Predicate.isString(value) || value.trim() === '') return null;
 	const number = Number(value);
 	return Number.isFinite(number) ? number : null;
 };
 
-/** Why a value fails its lookup, or `null` when it passes. */
 function lookedUp(
 	lookup: Lookup,
 	{ value, code }: ReturnType<typeof targetsOf>[number],
@@ -87,17 +83,14 @@ function lookedUp(
 			return read <= reference ? null : 'too_high';
 		case 'at_least':
 			return read >= reference ? null : 'too_low';
-		case 'within_percent':
-			return Math.abs(read - reference) <= Math.abs(reference) * ((lookup.percent ?? 0) / 100)
-				? null
-				: 'too_far';
+		case 'within_percent': {
+			const allowance = Math.abs(reference) * ((lookup.percent ?? 0) / 100);
+			const epsilon = 1e-9 * Math.max(1, Math.abs(reference), Math.abs(read));
+			return Math.abs(read - reference) <= allowance + epsilon ? null : 'too_far';
+		}
 	}
 }
 
-/**
- * Every check that is calculated: required values, rules and lookups. The reader has no part in them, so the same values
- * always give the same answer. A check with nothing to look at says so instead of passing.
- */
 export function calculated(
 	type: DocumentType,
 	values: Json,
@@ -143,14 +136,14 @@ export function calculated(
 			kind: 'rule',
 			name: rule.name,
 			...(Result.isFailure(answer)
-				? { status: failed(rule.severity), problem: 'no_value', detail: answer.failure }
+				? { status: failed(rule.severity), problem: 'no_value' }
 				: answer.success === true
 					? { status: 'pass' }
 					: { status: failed(rule.severity), problem: 'broken' })
 		};
 	});
 
-	const byCode = new Map(entries.map((entry) => [`${entry.table} ${entry.code}`, entry]));
+	const byCode = new Map(entries.map((entry) => [`${entry.table}\0${entry.code}`, entry]));
 	const lookups = (type.lookups ?? []).flatMap((lookup): Check[] => {
 		const targets = targetsOf(lookup, read);
 		if (targets.length === 0)
@@ -158,7 +151,8 @@ export function calculated(
 				{ kind: 'lookup', name: lookup.name, status: failed(lookup.severity), problem: 'no_value' }
 			];
 		return targets.map((target) => {
-			const entry = byCode.get(`${lookup.table} ${target.code}`);
+			const entry =
+				target.code === null ? undefined : byCode.get(`${lookup.table}\0${target.code}`);
 			const problem = lookedUp(lookup, target, entry);
 			return {
 				kind: 'lookup',
@@ -181,3 +175,68 @@ export function calculated(
 
 export const issuesIn = (checks: readonly Check[]) =>
 	checks.filter((check) => check.status !== 'pass').length;
+
+export type CheckMessageKey =
+	| 'check.rule_unread'
+	| 'check.lookup_unread'
+	| 'check.missing'
+	| 'check.broken'
+	| 'check.no_code'
+	| 'check.not_listed'
+	| 'check.no_reference'
+	| 'check.not_a_number'
+	| 'check.different'
+	| 'check.too_high'
+	| 'check.too_low'
+	| 'check.too_far'
+	| 'check.agrees'
+	| 'check.not_answered'
+	| 'check.no_evidence'
+	| 'check.unreadable';
+
+type CheckTranslator = (
+	key: CheckMessageKey,
+	values?: { readonly code: string; readonly read: string; readonly reference: string }
+) => string;
+
+export function checkReason(check: Check, t: CheckTranslator): string {
+	const { code, read, reference } = check;
+	const words = { code: code ?? '', read: read ?? '', reference: reference ?? '' };
+	switch (check.problem) {
+		case 'no_value':
+			return check.kind === 'rule'
+				? t('check.rule_unread')
+				: check.kind === 'lookup'
+					? t('check.lookup_unread')
+					: t('check.missing');
+		case 'broken':
+			return check.kind === 'semantic' && check.detail ? check.detail : t('check.broken');
+		case 'no_code':
+			return t('check.no_code');
+		case 'not_listed':
+			return t('check.not_listed', words);
+		case 'no_reference':
+			return t('check.no_reference', words);
+		case 'not_a_number':
+			return t('check.not_a_number', words);
+		case 'different':
+			return t('check.different', words);
+		case 'too_high':
+			return t('check.too_high', words);
+		case 'too_low':
+			return t('check.too_low', words);
+		case 'too_far':
+			return t('check.too_far', words);
+		case 'not_answered':
+			return [t('check.not_answered'), check.detail].filter(Boolean).join(' ');
+		case 'no_evidence':
+			return [t('check.no_evidence'), check.detail].filter(Boolean).join(' ');
+		case 'unreadable':
+			return [t('check.unreadable'), check.detail].filter(Boolean).join(' ');
+		default:
+			return (
+				check.detail ??
+				(read != null && reference != null ? t('check.agrees', words) : (code ?? ''))
+			);
+	}
+}

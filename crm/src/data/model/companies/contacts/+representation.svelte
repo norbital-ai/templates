@@ -1,7 +1,7 @@
 <script lang="ts">
 	/**
-	 * A contact: their details and one chronological Activities tab. A voice profile (saved
-	 * from meetings, `MeetingVoices`) is never shown; the header says it exists and removes it.
+	 * A contact: their details and one chronological Activities tab.
+	 * Hides `company_id` on scoped creates where the parent company is already fixed.
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { RecordSection, RecordView } from '@norbital-ai/ui';
@@ -11,24 +11,41 @@
 	let { view, ctx }: { view: RecordView<'contacts'>; ctx: PageContext } = $props();
 	const t = ctx.t;
 	const record = $derived(view.mode !== 'create' ? view.record : null);
-	const sections: RecordSection[] = [
+	const scopedCompany = $derived(view.mode === 'create' && view.values.company_id != null);
+	const contactFields = $derived(
+		scopedCompany
+			? ([
+					'full_name',
+					'job_title',
+					'email',
+					'phone',
+					'telegram',
+					'slack',
+					'discord',
+					'is_primary',
+					'company_signatory',
+					'notes'
+				] as const)
+			: ([
+					'full_name',
+					'company_id',
+					'job_title',
+					'email',
+					'phone',
+					'telegram',
+					'slack',
+					'discord',
+					'is_primary',
+					'company_signatory',
+					'notes'
+				] as const)
+	);
+	const sections = $derived<RecordSection[]>([
 		{
 			name: 'contact',
 			icon: 'lucide:contact',
 			title: t('models.contacts.singular'),
-			fields: [
-				'full_name',
-				'company_id',
-				'job_title',
-				'email',
-				'phone',
-				'telegram',
-				'slack',
-				'discord',
-				'is_primary',
-				'company_signatory',
-				'notes'
-			]
+			fields: [...contactFields]
 		},
 		{
 			name: 'research',
@@ -37,7 +54,7 @@
 			fields: ['seniority', 'angle'],
 			default_open: false
 		}
-	];
+	]);
 	const act = use_act(ctx);
 	const removeVoice = (contact: Pick<NonNullable<typeof record>, 'id' | 'revision'>) =>
 		act.run(
@@ -79,6 +96,7 @@
 		of="contacts"
 		mode="create"
 		values={view.mode === 'create' ? view.values : {}}
+		fields={[...contactFields, 'seniority', 'angle']}
 		{sections}
 	/>
 {:else}
@@ -87,21 +105,7 @@
 		of="contacts"
 		id={record.id}
 		subtitle={['job_title', 'email']}
-		fields={[
-			'full_name',
-			'company_id',
-			'job_title',
-			'email',
-			'phone',
-			'telegram',
-			'slack',
-			'discord',
-			'is_primary',
-			'company_signatory',
-			'notes',
-			'seniority',
-			'angle'
-		]}
+		fields={[...contactFields, 'seniority', 'angle']}
 		{sections}
 		actions={voice}
 		tabs={[

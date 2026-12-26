@@ -1,7 +1,6 @@
 import { messages } from '@norbital-ai/fuselage';
 
 export default messages({
-	// Apps & Pages
 	'app.operations.title': '工程运营',
 	'app.operations.description':
 		'将 WhatsApp、邮件、Autodesk 与 BIM 文件结构化为现金流、工程进度与文档。',
@@ -19,14 +18,12 @@ export default messages({
 	'app.configuration.guide_rules': '启用 BIM 模型检查所依据的规则',
 	'app.configuration.guide_templates': '修订打印报告的版式',
 
-	// BIM Compliance unified Configuration tab
 	'bim_compliance.nav_title': 'BIM 合规',
 	'bim_compliance.nav_description':
 		'统一管理 BCA、CORENET X 与企业 SOP 合规规则及工作区 BIM 算量清理配置。',
 	'bim_compliance.tab_rules': '合规规则',
 	'bim_compliance.tab_profile': '算量与清理配置',
 
-	// Business Partners & Cost Matrix pages
 	'partners.title': '业务伙伴',
 	'partners.description': '业主、材料供应商与专业分包商名录，关联订单、往来单据与施工任务。',
 	'partners.tab_all': '全部伙伴',
@@ -39,10 +36,8 @@ export default messages({
 	'item_matrix.title': '清单矩阵',
 	'item_matrix.description': '带单价与碳排放因子的清单项，对应 BIM 构件分类与非 BIM 成本。',
 
-	// Project Hub tabs
 	'project.tab_bim': 'BIM',
 
-	// Co-located spatial zones
 	'zones.code': '区域编码（如 L01）',
 	'zones.name': '区域名称',
 	'zones.grid_axis': '轴网（如 A–D / 1–4）',
@@ -51,7 +46,6 @@ export default messages({
 	'zones.remove': '删除区域',
 	'zones.count_summary': '{count} 个区域',
 
-	// BIM & IFC viewer
 	'bim.unpinned_issue': '尚未绑定 3D 构件',
 	'bim.pin_coords': '3D 定位：X {x}，Y {y}，Z {z}',
 	'bim.express_id': 'IFC 构件编号',
@@ -62,7 +56,6 @@ export default messages({
 	'bim.camera_z': '相机 Z',
 	'bim.coordinates_and_camera': '坐标与相机',
 
-	// BIM Cost Estimation pipeline
 	'bim.open_task': '打开任务',
 	'bim.focus_4d': '{date} 进行中',
 	'bim_costing.locked_hint': '估算已设为基准并锁定：解锁回草稿后即可重新分类或调价。',
@@ -99,10 +92,8 @@ export default messages({
 	'bim_costing.status_unknown_catalog': '未知/未收录目录',
 	'bim_costing.status_unmatched': '未匹配',
 
-	// Project files & revisions
 	'project_files.register_title': '文档',
 
-	// Programme, Milestones & 4D Timeline scrubber
 	'programme.view_timeline': '时间轴',
 	'programme.view_switcher': '切换视图',
 	'programme.tasks_title': '进度计划与任务',
@@ -163,11 +154,9 @@ export default messages({
 	'timeline.filter_empty': '当前筛选下无匹配任务',
 	'timeline.clear_filter': '显示全部任务',
 
-	// Messages
 	'messages.attention_title': '待处理消息',
 	'messages.attention_description':
 		'等待手动分配项目，或语音转写 / AI 提取失败的 WhatsApp 与邮件消息。可直接分配项目或重试处理。',
-	'updates.created_title': '此消息更新的内容',
 	'messages.reextract_now': '重新提取更新',
 	'messages.retry_transcription': '重试语音转写',
 	'messages.retry_queued': '已重新加入处理队列',
@@ -175,7 +164,6 @@ export default messages({
 	'messages.retry_none': '所选消息均无法重试，请先分配项目。',
 	'messages.retry_selected_desc': '重新排队处理所选消息中失败的语音转写或 AI 提取任务。',
 
-	// Commercial, Contracts, PO/DO/Invoices & Cashflow
 	'commercial.draft_claim': '生成进度款申请草稿',
 	'commercial.draft_claim_desc': '根据有效合同、变更单与当前工程进度计算本期可请款金额。',
 	'commercial.revised_contract_sum': '业主合同金额',
@@ -183,8 +171,6 @@ export default messages({
 	'commercial.projected_margin': '预计毛利率',
 	'commercial.margin_pct_value': '{pct}%',
 	'commercial.overall_progress': '整体进度',
-	'commercial.tab_so': '业主合同',
-	'commercial.tab_po': '分包与供货合同',
 	'commercial.tab_vo': '变更单 (VO)',
 	'commercial.tab_adhoc': '非 BIM / 临时成本',
 	'commercial.tab_cashflow_ledger': '现金流与预算台账',
@@ -211,13 +197,13 @@ export default messages({
 	'commercial.col_variance': '流出 · 预算结余',
 	'commercial.col_net': '净额 · 流入减已承诺流出',
 
-	// Priced lines
 	'priced_lines.col_source': '来源',
 	'priced_lines.col_qty': '数量',
 	'priced_lines.col_rate': '单价',
 	'priced_lines.col_amount': '金额',
 	'priced_lines.badge_bim': 'BIM 构件',
 	'priced_lines.badge_catalog': '目录项',
+	'priced_lines.badge_unallocated': '总价包干',
 	'priced_lines.group_parent': '关联合同 / PO 明细行',
 	'priced_lines.group_bim': '项目 BIM 算量构件',
 	'priced_lines.group_bim_catalog': 'BIM 构件目录',
@@ -226,7 +212,6 @@ export default messages({
 	'priced_lines.copy_parent_lines': '从 PO / 合同复制 {count} 条明细',
 	'priced_lines.remove_line': '删除行',
 
-	// Cashflow
 	'cashflow.net_projected': '预计现金流（已开出账单）',
 	'cashflow.ledger_chart': '已开出账单的流入与流出（按付款或到期月份）',
 	'cashflow.ledger_description':
@@ -237,7 +222,6 @@ export default messages({
 	'cashflow.series_in': '流入 · 向业主开票',
 	'cashflow.series_out': '流出 · 分包开票',
 
-	// Sections
 	'section.project': '项目',
 	'section.task_properties': '属性',
 	'section.asset_priced_as': '计价项',
@@ -263,7 +247,6 @@ export default messages({
 	'section.contact': '联系人与专业工种',
 	'section.messaging_handles': 'WhatsApp 与邮箱账号',
 
-	// Shared component strings
 	'component.no_value': '—',
 	'component.showing_focus_only': '正在显示 {label}',
 	'component.element_tasks_count': '由 {count} 个任务施工',
@@ -330,7 +313,6 @@ export default messages({
 	'component.view_table': '列表',
 	'component.view_board': '看板',
 
-	// Models — Projects
 	'models.projects.label': '工程项目',
 	'models.projects.singular': '工程项目',
 	'models.projects.fields.project_number': '项目编号',
@@ -359,10 +341,15 @@ export default messages({
 	'models.projects.fields.open_document_count': '未结清商务单据',
 	'models.projects.fields.bim_file': 'BIM IFC 模型',
 	'models.projects.fields.bim_version': 'BIM 版本',
-	'models.projects.fields.bim_costing_dirty': '待更新 BIM 算量',
+	'models.projects.fields.bim_status': 'BIM 状态',
+	'models.projects.fields.bim_status.idle': '未上传模型',
+	'models.projects.fields.bim_status.pending_takeoff': '待算量',
+	'models.projects.fields.bim_status.analyzing': '分析中',
+	'models.projects.fields.bim_status.awaiting_review': '待复核',
+	'models.projects.fields.bim_status.ready': '已就绪',
+	'models.projects.fields.bim_status.failed': '分析失败',
 	'models.projects.fields.bim_summary': 'BIM 解析摘要',
 
-	// Models — Contracts
 	'models.contracts.label': '合同与变更',
 	'models.contracts.singular': '合同',
 	'models.contracts.fields.contract_number': '合同编号',
@@ -421,7 +408,6 @@ export default messages({
 	'models.contracts.fields.attachments': '附件',
 	'models.contracts.fields.source_message_id': '来源消息',
 
-	// Models — Commercial Documents
 	'models.commercial_documents.label': '商务单据',
 	'models.commercial_documents.singular': '商务单据',
 	'models.commercial_documents.fields.document_number': '单据编号',
@@ -470,7 +456,6 @@ export default messages({
 	'models.commercial_documents.fields.attachments': '附件',
 	'models.commercial_documents.fields.source_message_id': '来源消息',
 
-	// Models — Tasks
 	'models.tasks.label': '进度计划与任务',
 	'models.tasks.singular': '进度任务',
 	'models.tasks.fields.task_code': '作业编号',
@@ -522,9 +507,6 @@ export default messages({
 	'models.tasks.fields.source_message_id': '来源消息',
 	'models.tasks.fields.attachments': '附件',
 
-	// Models — Issues
-
-	// Models — Project Files
 	'models.project_files.label': '归档文档',
 	'models.project_files.singular': '归档文档',
 	'models.project_files.fields.document_number': '文档编号',
@@ -556,7 +538,6 @@ export default messages({
 	'models.project_files.fields.file': '附件文件',
 	'models.project_files.fields.notes': '备注',
 
-	// Models — Cost Estimates
 	'models.tasks.fields.kind': '任务类型',
 	'models.tasks.fields.kind.bim': 'BIM',
 	'models.tasks.fields.kind.adhoc': '临时',
@@ -596,7 +577,6 @@ export default messages({
 	'models.cost_estimates.fields.analyzed_at': '算量时间',
 	'models.cost_estimates.fields.notes': '备注',
 
-	// Models — Ad-hoc Costs
 	'models.adhoc_costs.label': '非 BIM / 临时成本',
 	'models.adhoc_costs.singular': '非 BIM 成本',
 	'models.adhoc_costs.fields.cost_number': '费用编号',
@@ -618,7 +598,6 @@ export default messages({
 	'models.adhoc_costs.fields.notes': '备注',
 	'models.adhoc_costs.fields.attachments': '附件',
 
-	// Models — Contacts
 	'models.contacts.label': '业务伙伴',
 	'models.contacts.singular': '业务伙伴',
 	'models.contacts.fields.full_name': '联系人姓名',
@@ -661,7 +640,6 @@ export default messages({
 	'models.contacts.fields.phone_key': '标准化电话索引',
 	'models.contacts.fields.notes': '备注',
 
-	// Models — Cost Matrix
 	'models.item_matrix.label': '清单矩阵',
 	'models.item_matrix.singular': '清单项',
 	'models.item_matrix.fields.code': '编码',
@@ -729,7 +707,6 @@ export default messages({
 	'models.item_matrix.fields.match_keywords': '匹配关键词',
 	'models.item_matrix.fields.notes': '备注',
 
-	// Models — Project Messages
 	'models.project_messages.label': '现场消息',
 	'models.project_messages.singular': '消息',
 	'models.project_messages.fields.subject': '主题',
@@ -776,7 +753,6 @@ export default messages({
 	'models.project_messages.fields.reason': '路由说明',
 	'models.project_messages.fields.extraction_summary': '提取摘要',
 
-	// Integrations & Automations
 	'integrations.autodesk_acc.configuration.fields.hub_id': 'Autodesk 中心 ID (Hub ID)',
 	'integrations.autodesk_acc.configuration.fields.account_id': 'Autodesk 账号 ID',
 	'integrations.autodesk_acc.configuration.fields.default_project_id': '默认 ACC 项目 ID',
@@ -797,7 +773,6 @@ export default messages({
 	'automations.generate_payment_claim.input.fields.issue_date': '开具日期',
 	'automations.generate_payment_claim.input.fields.description': '请款说明',
 
-	// Error keys
 	'errors.invalid_import_start': '消息导入起始时间配置无效。',
 	'errors.source_outside_import': '源消息早于该连接的导入起始窗口。',
 	'errors.intake_failed': '无法保存同步的协调消息（{kind}）。',
@@ -805,6 +780,12 @@ export default messages({
 	'errors.no_matrix_reviewer': '没有持有商务权限的团队可审核此清单矩阵提议。',
 	'errors.claim_create_failed': '无法生成进度款申请草稿。',
 	'errors.claim_needs_main_contract': '进度款申请需要一份生效的业主合同作为计价依据。',
+	'errors.claim_ambiguous_main_contract':
+		'存在多份留置金或税率不同的生效业主合同，请指定目标合同后再生成进度款申请。',
+	'errors.cross_project_ref': '所引用的 {field} 属于其他项目。',
+	'errors.self_reference_not_allowed': '{field} 不能引用记录自身。',
+	'errors.invalid_sop_rule': 'SOP 规则的作用范围、指标、运算符与阈值配置不匹配。',
+	'errors.invalid_derived_item_ref': '派生清单项引用了不存在或自身的编码“{code}”。',
 	'errors.invalid_zone': '区域“{zone}”未在该项目的空间区域列表中定义。',
 	'errors.contract_value_managed_by_lines': '合同金额由计价明细行自动汇总，请直接修改明细行。',
 	'errors.adhoc_requires_catalog': '每笔非 BIM 成本必须关联清单矩阵中启用的非 BIM 成本目录项。',
@@ -830,7 +811,6 @@ export default messages({
 		'该工作在工作分解结构 (WBS) 中的位置：3.1.2 位于 3.1 之下，3.1 位于 3 之下。进度计划按此编码分层。',
 	'models.projects.fields.client_id': '业主',
 
-	// BIM Settings & Human-in-the-Loop Asset Verification
 	'section.bim_cleanup': '自动 BIM 模型清理',
 	'section.bim_metrology': '几何算量与容差',
 	'section.bim_ai_classification': 'AI 分类与系统映射',
@@ -888,7 +868,6 @@ export default messages({
 	'bim_costing.search_boq': '搜索工程量清单…',
 	'section.bim_advanced': '高级解析与 AI 限制',
 
-	// Dynamic SOP / BCA / CORENET X Compliance & Auto-Organized IFC
 	'models.projects.fields.bim_compliance': 'BIM 合规检查报告',
 	'section.sop_rule': '合规 / SOP 规则',
 	'section.sop_condition': '检查条件与适用范围',
@@ -962,7 +941,6 @@ export default messages({
 	'bim_compliance.col_rule': '规则与条款',
 	'bim_compliance.col_current': '当前模型现状',
 
-	// 两步可重复 BIM 造价流程
 	'bim_step.download_clean_ifc': '下载清理后的 BIM (.ifc)',
 	'bim_step.held_by_proposal': '等待清单提议审批',
 	'bim_step.pending_approval': '新提议 · 待审批',
@@ -977,12 +955,10 @@ export default messages({
 	'bim_step.rejected_in_workbench': '已在 BIM 工作台驳回。',
 	'bim_step.item_created': '已创建清单条目 {code}',
 
-	// 分阶段 BIM 造价向导流程
 	'bim_workflow.retry_step1': '重试第 1 步',
 	'bim_workflow.step1_running_title': '正在解析与分析模型…',
 	'bim_workflow.step1_failed_title': '第 1 步未能完成',
 
-	// 任务 3D BIM 构件关联
 	'tasks.bim_tagged_legend': '已关联构件',
 	'tasks.bim_elements_label': 'BIM 构件',
 	'tasks.bim_none_tagged': '尚未关联 BIM 构件',
@@ -998,7 +974,6 @@ export default messages({
 	'tasks.bim_picker_hint': '在 3D 模型中点选构件，或通过右侧分类列表批量勾选。',
 	'tasks.bim_picker_done': '完成',
 
-	// 可持续发展、合规与报告模板
 	'section.sustainability_compliance': '可持续发展与法规申报信息',
 	'section.report_template': '报告模板',
 	'section.site_energy_emissions': '现场能耗与范围 1–2 碳排',
@@ -1009,7 +984,6 @@ export default messages({
 	'compliance.no_bim_lints_hint':
 		'请先运行 BIM 分类清理，按 CORENET X、BCA、SCDF、PUB 及企业 SOP 规则核验项目模型。',
 
-	// 统一 BIM 工作台
 	'models.tasks.fields.bim_global_ids': 'IFC 全局标识 (GlobalId) 列表',
 	'bim_bench.lens_classify': '分类清理',
 	'bim_bench.lens_costing': '造价',
@@ -1058,7 +1032,6 @@ export default messages({
 	'bim_bench.sub_carbon': '碳排',
 	'bim_bench.sub_logs': '现场台账',
 
-	// 报告预览与模板配置
 	'reports.nav_title': '报告模板',
 	'reports.nav_description':
 		'维护可持续发展与合规 PDF 报告的版本化 HTML 打印模板、声明正文、企业抬头与印章。',
@@ -1092,10 +1065,16 @@ export default messages({
 	'errors.matrix_unit_rate_decimal': '单价必须是有效的小数。',
 	'errors.matrix_waste_factor_decimal': '损耗率必须是有效的小数。',
 	'errors.matrix_carbon_factor_decimal': '碳排放因子必须是有效的小数。',
+	'errors.matrix_numeric_decimal': '{field} 必须是有效的小数。',
 	'errors.schedule_code_and_title': '必须填写作业编号和任务名称。',
 	'errors.schedule_progress_invalid': '完成进度“{value}”无效，已按 0 处理。',
+	'errors.schedule_progress_range': '完成进度“{value}”必须在 0 至 100 之间，已按 0 处理。',
+	'commercial.tab_contracts': '合同',
+	'commercial.direction_all': '全部',
+	'commercial.direction_client': '业主合同',
+	'commercial.direction_subcontract': '分包与供应',
+	'partners.filter_role': '合作方角色',
 
-	// 项目可持续发展与合规元数据字段
 	'models.projects.fields.gfa_m2': '总建筑面积 GFA (m²)',
 	'models.projects.fields.building_typology': '建筑类型',
 	'models.projects.fields.building_typology.residential': '住宅建筑',
@@ -1119,7 +1098,6 @@ export default messages({
 	'models.projects.fields.bep_version': 'BEP / EIR 版本',
 	'models.projects.fields.conquas_band_target': 'CONQUAS 目标等级',
 
-	// 清单矩阵碳排溯源字段
 	'models.item_matrix.fields.carbon_stage': '碳排生命周期阶段',
 	'models.item_matrix.fields.carbon_stage.a1_a3': 'A1–A3（产品阶段）',
 	'models.item_matrix.fields.carbon_stage.a1_a5': 'A1–A5（前期全阶段）',
@@ -1127,7 +1105,6 @@ export default messages({
 	'models.item_matrix.fields.epd_reference': 'EPD / 碳排因子来源',
 	'models.item_matrix.fields.recycled_content_pct': '再生材料比例 (%)',
 
-	// 模型 — 报告模板
 	'models.report_templates.label': '报告模板',
 	'models.report_templates.singular': '报告模板',
 	'models.report_templates.fields.kind': '报告类型',
@@ -1148,7 +1125,6 @@ export default messages({
 	'models.report_templates.fields.status.draft': '草稿',
 	'models.report_templates.fields.status.published': '已发布',
 
-	// 模型 — 现场可持续发展台账
 	'models.sustainability_logs.label': '现场可持续发展台账',
 	'models.sustainability_logs.singular': '现场可持续发展记录',
 	'models.sustainability_logs.fields.project_id': '项目',
@@ -1163,7 +1139,6 @@ export default messages({
 	'models.sustainability_logs.fields.waste_hazardous_t': '危险废弃物 (t)',
 	'models.sustainability_logs.fields.notes': '备注',
 
-	// 模型、自动化、集成、连接与密钥说明
 	'models.activities.description':
 		'记录在项目、任务、合同或业务伙伴下的关联多类记录的时间线动态，包含标题、说明、时间戳及可选附件。',
 	'models.asset_mappings.description':

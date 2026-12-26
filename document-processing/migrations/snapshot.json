@@ -572,7 +572,7 @@
 				}
 			],
 			"locks": {
-				"approved": {
+				"closed": {
 					"except": [
 						"status",
 						"review_note",
@@ -581,7 +581,10 @@
 					],
 					"where": {
 						"status": {
-							"eq": "approved"
+							"in": [
+								"approved",
+								"rejected"
+							]
 						}
 					}
 				}

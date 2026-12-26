@@ -1,6 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
 
-/** Background system authority for WhatsApp/email sync and filing, BIM costing, Autodesk syncs, and claim drafting. */
 export default policy({
 	description:
 		'Background automation authority for messaging sync and filing, BIM costing, Autodesk syncs, and claim drafting.',
@@ -8,7 +7,7 @@ export default policy({
 		projects: {
 			read: true,
 			update: {
-				fields: ['bim_summary', 'bim_compliance', 'bim_costing_dirty', 'bim_costing_error']
+				fields: ['bim_summary', 'bim_compliance', 'bim_status', 'bim_revision', 'bim_error']
 			}
 		},
 		contracts: { read: true, create: {}, update: { moves: 'all' } },
@@ -21,7 +20,6 @@ export default policy({
 		item_matrix: {
 			read: true,
 			create: {
-				// A System 2 proposal waits for a team holding commercial authority before it prices anything.
 				verdict: function* (_changes, ctx) {
 					return ctx.approve({
 						steps: [

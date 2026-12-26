@@ -7,13 +7,13 @@
 	import { providerLocation } from '../../lib/provider-location.svelte.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
-	/** The shortest spacing between GPS writes. */
 	const EVERY = Duration.minutes(2);
-	/** A stationary provider still reports once a window, inside the 15-minute ETA freshness. */
 	const ALIVE = Duration.minutes(10);
-	/** Movement under about 50 m is GPS jitter, not travel. */
 	const MOVED_KM = 0.05;
 	const actor = $derived(ctx.actor);
+	const clock = $derived(ctx.clock('minute'));
+	const today = $derived(ctx.clock('day').today);
+
 	const me = $derived(
 		actor?.kind === 'member'
 			? ctx.query.providers({
@@ -23,25 +23,23 @@
 				})
 			: null
 	);
-	const provider = $derived(me?.current?.rows[0]);
-	const providerId = $derived(provider?.id);
-	const clock = $derived(ctx.clock('minute'));
-	const today = $derived(ctx.clock('day').today);
 	const rules = $derived(
 		actor?.kind === 'member' ? ctx.query.scheduling_settings({ name: 'provider', limit: 1 }) : null
 	);
 	const off = $derived(
-		providerId === undefined
-			? null
-			: ctx.query.provider_time_off({
-					name: 'row',
+		actor?.kind === 'member'
+			? ctx.query.provider_time_off({
+					name: 'default',
 					where: {
-						provider: { eq: providerId },
+						provider: { is: { user: { eq: actor.id } } },
 						period: { overlaps: { from: today, to: today } }
 					},
 					limit: 1
 				})
+			: null
 	);
+	const provider = $derived(me?.current?.rows[0]);
+	const providerId = $derived(provider?.id);
 	const enabled = $derived(
 		!me?.error &&
 			rules?.current !== undefined &&
@@ -57,7 +55,8 @@
 
 	type PositionEvent =
 		| { readonly kind: 'position'; readonly position: GeolocationPosition }
-		| { readonly kind: 'error'; readonly error: GeolocationPositionError };
+		| { readonly kind: 'error'; readonly error: GeolocationPositionError }
+		| { readonly kind: 'rearm'; readonly force: boolean };
 
 	function tracking(id: Id<'providers'>, api: Geolocation) {
 		return attach(() =>
@@ -68,8 +67,8 @@
 				let watching: number | undefined;
 				const allowed = (now: number) =>
 					enabled && provider?.id === id && workingNow(provider, now, ctx.tz);
-				const arm = () => {
-					if (!allowed(Date.now())) return;
+				const armAt = (now: number) => {
+					if (!allowed(now)) return;
 					providerLocation.state = 'locating';
 					if (watching !== undefined) api.clearWatch(watching);
 					watching = api.watchPosition(
@@ -78,17 +77,17 @@
 						{ enableHighAccuracy: true }
 					);
 				};
-				const rearm = () => {
-					if (watching === undefined && providerLocation.state !== 'denied') arm();
-				};
 				const back = () => {
 					if (document.visibilityState !== 'visible') return;
-					if (providerLocation.state === 'denied') arm();
-					else rearm();
+					Queue.offerUnsafe(positions, {
+						kind: 'rearm',
+						force: providerLocation.state === 'denied'
+					});
 				};
+				const startNow = yield* Clock.currentTimeMillis;
 				yield* Effect.acquireRelease(
 					Effect.sync(() => {
-						arm();
+						armAt(startNow);
 						document.addEventListener('visibilitychange', back);
 					}),
 					() =>
@@ -99,11 +98,21 @@
 							providerLocation.state = 'paused';
 						})
 				);
-				yield* Effect.forkScoped(Effect.repeat(Effect.sync(rearm), Schedule.spaced('5 seconds')));
+				yield* Effect.forkScoped(
+					Effect.repeat(
+						Effect.sync(() => Queue.offerUnsafe(positions, { kind: 'rearm', force: false })),
+						Schedule.spaced('5 seconds')
+					)
+				);
 				while (true) {
 					const event = yield* Queue.take(positions);
 					const now = yield* Clock.currentTimeMillis;
 					if (!allowed(now)) return;
+					if (event.kind === 'rearm') {
+						if (event.force || (watching === undefined && providerLocation.state !== 'denied'))
+							armAt(now);
+						continue;
+					}
 					if (event.kind === 'error') {
 						yield* Effect.logWarning(
 							`Geolocation watch error (${event.error.code}): ${event.error.message}`
@@ -132,7 +141,6 @@
 						.pipe(
 							Effect.tapCause(Effect.logWarning),
 							Effect.catchTags({
-								// Periodic GPS updates must not terminate the watcher on stale revisions or transient write failures.
 								ActConflict: () => Effect.void,
 								ActRefused: () => Effect.void,
 								ActUnknown: () => Effect.void,

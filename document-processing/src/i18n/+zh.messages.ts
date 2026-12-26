@@ -3,7 +3,7 @@ import { messages } from '@norbital-ai/fuselage';
 export default messages({
 	'app.documents.title': '文档',
 	'app.documents.description': '把文档读成数据，对照原件核对，然后批准。',
-	'app.documents.guide_status': '看哪些文档：待审核、读取中或已决定',
+	'app.documents.guide_status': '看哪些文档：待审核、处理中或已决定',
 	'app.documents.guide_documents': '文档列表；打开一份，对照原件核对',
 	'app.documents.guide_new': '用文件添加文档',
 	'app.documents.guide_actions': '批量批准、重新读取或导出',
@@ -22,7 +22,7 @@ export default messages({
 	'action.delete': '移除',
 
 	'list.review': '待审核',
-	'list.reading': '未读取',
+	'list.reading': '处理中',
 
 	'create.hint': '选择这些文件所属的文档类型。系统读取字段并完成检查后，会打开文档供您审核。',
 	'create.files': '文件',
@@ -51,11 +51,12 @@ export default messages({
 	'tab.values': '字段',
 	'tab.report': '报告',
 	'tab.details': '详情',
+	'tab.review': '审核',
 
 	'files.added': '文件已添加，正在重新读取。',
 	'files.remove': '移除此文件',
 	'files.remove_title': '移除“{name}”？',
-	'files.removed': '文件已移除。请重新读取以更新字段值。',
+	'files.removed': '文件已移除，正在重新读取。',
 	'viewer.files': '文件',
 	'viewer.empty': '没有文件',
 	'viewer.previous': '上一页',
@@ -71,6 +72,11 @@ export default messages({
 
 	'values.none': '暂无字段。',
 	'values.line': '第 {line} 行',
+	'values.add_line': '添加行',
+	'values.remove_line': '移除第 {line} 行',
+	'values.no_lines': '暂无行。',
+	'values.restore_lines': '恢复原读取行',
+	'values.lines_updated': '行已更新。',
 	'values.yes': '是',
 	'values.no': '否',
 	'values.was': '原读取为 {value}',
@@ -105,9 +111,18 @@ export default messages({
 	'check.no_evidence': '页面上没有找到依据。',
 	'check.unreadable': '这一页无法读取。',
 
+	'report.language': '报告语言',
+	'report.en': 'English',
+	'report.zh': '中文',
+	'report.pass': '通过',
+	'report.changed': '标 * 的值由人工更正。',
+
 	'review.title': '审核',
 	'review.approve': '批准',
 	'review.approve_many': '有检查未通过的文档需要填写备注，请逐份批准。',
+	'review.approve_none_clean': '所选文档均有未通过的检查，请逐份填写备注后批准。',
+	'review.approved_partial':
+		'已批准 {approved} 份。另有 {skipped} 份含未通过检查，需逐份填写备注。',
 	'review.reject': '拒绝',
 	'review.closed': '已有决定。如需更改，请选择“重新审核”。',
 	'review.reopen': '重新审核',
@@ -146,6 +161,7 @@ export default messages({
 	'type.rule': '检查',
 	'type.formula': '公式',
 	'type.formula_names': '可用名称：',
+	'type.formula_list_hint': '多行分组请使用 .all(r, …) 或 .exists(r, …)：',
 	'type.severity': '不符合时',
 	'type.error': '未通过',
 	'type.warning': '需复核',
@@ -158,6 +174,8 @@ export default messages({
 	'type.code': '按此查找',
 	'type.code_help': '用于定位对照条目的字段，例如物料编号。',
 	'type.attribute': '清单中的数值',
+	'type.attribute_more': '取自前 {count} 条对照条目，其他名称可直接输入。',
+	'type.tables_more': '仅列出前 {count} 个对照表。',
 	'type.percent': '百分比',
 	'type.question': '问题',
 	'type.add_section': '添加分组',
@@ -172,6 +190,11 @@ export default messages({
 	'type.publish': '发布',
 	'type.published': '已发布，新文档可以使用。',
 	'type.new_version': '新版本',
+
+	'entries.add_figure': '添加数值',
+	'entries.no_figures': '暂无数值。',
+	'entries.figure_name': '名称',
+	'entries.figure_value': '数值',
 
 	'models.documents.label': '文档',
 	'models.documents.singular': '文档',
@@ -258,6 +281,7 @@ export default messages({
 
 	'automations.read_document.label': '读取文档',
 	'automations.read_document.description': '读取文档文件以提取字段值，并执行检查。',
+	'automations.recheck_documents.description': '对照表变动时重新检查待审核文档。',
 	'automations.show_source.description':
 		'打开 Word、Excel 或文本文件，与读取的字段值并排对照显示。',
 
@@ -265,8 +289,8 @@ export default messages({
 	'notify.read_failed_detail': '{reason}',
 
 	'errors.no_files': '请至少添加一个文件。',
+	'errors.last_file': '文档至少保留一个文件。',
 	'errors.type_unpublished': '请选择已发布的文档类型。',
-	'errors.document_approved': '文档已批准。请先选择“重新审核”。',
 	'errors.document_closed': '文档已有决定。请先选择“重新审核”。',
 	'errors.document_gone': '文档已不存在。',
 	'errors.file_gone': '文件已不存在。',
@@ -275,12 +299,18 @@ export default messages({
 	'errors.too_long': '文件太长，无法一次读取。请拆成几份文档。',
 	'errors.export_only': '文档由文件添加，不能从表格导入。',
 	'errors.entries_figures': '数值请写成 name=value; name=value。',
+	'errors.entries_blank': '编号和名称不能为空。',
+	'errors.table_in_use': '“{name}”已被文档类型引用，无法移除。',
 	'errors.type_empty': '“{name}”：请添加要读取的字段。',
+	'errors.type_title': '请为每个分组和字段填写名称。',
 	'errors.type_key': '标识“{name}”重复，或包含非小写字母字符。',
 	'errors.type_choices': '请为“{name}”填写选项。',
 	'errors.type_path': '“{name}”：没有名为“{path}”的字段。',
 	'errors.type_rule': '“{name}”：公式无效。{reason}',
 	'errors.type_table': '“{name}”：没有对照表“{table}”。',
 	'errors.type_attribute': '“{name}”：请指定与清单中的哪个数值比较。',
-	'errors.type_percent': '“{name}”：请填写百分比。'
+	'errors.type_percent': '“{name}”：请填写百分比。',
+	'errors.type_check_name': '请为每项检查填写名称。',
+	'errors.type_duplicate_name': '两项检查共用名称“{name}”。',
+	'errors.type_question': '“{name}”：请填写要判断的问题。'
 });

@@ -55,7 +55,8 @@ Defined in [`src/lib/products.ts`](../src/lib/products.ts). An `lc` or `import_b
 ## Calculations
 
 Amounts use exact decimals (`src/lib/calculations.ts`, `src/lib/treasury.ts`). A currency converts at
-`amount × usd_per_unit`.
+`amount × usd_per_unit` using `usdOn`, which selects the latest positive rate on or before the valuation date and never
+falls back to future rates.
 
 ### Interest and accrual
 
@@ -72,7 +73,9 @@ ends the estimate for that stage. An agreed `charge_rate_pct` on the line replac
 
 ### Room on a facility
 
-- **Used** is the total of `applied` and `active` lines whose product uses the limit.
+- **Used** is the total of `applied` and `active` lines whose product uses the limit. When Overview is set to a past
+  analysis date, **Used** recalculates historical lines open on that date (excluding current earmarks and lines started
+  later).
 - **Available** is the active limits less used. **Free after earmarks** also takes off earmarks.
 - A bank is flagged at 80% used.
 
@@ -100,9 +103,10 @@ year preset starts on 1 April.
 
 ### Month-end
 
-A line is included when it started by the month-end and was not repaid by then. Its amount converts at the latest rate on or
-before the month-end, or at the line's own rate when there is none. Charges include the settlement stage only if the line
-was settled by the month-end. The export has 19 columns.
+A line is included when it started by the month-end and was not repaid by then. Its amount converts at the latest positive
+rate on or before the month-end, or at the line's own rate when there is none. `total_utilised` sums every open line whose
+product consumes credit limits (including `card`), and `available` is `credit_line − total_utilised`. Open month-end lines
+carry their drawdown-stage charges only. The export has 19 columns and refuses imported spreadsheet summaries.
 
 ### Invoice checks
 
@@ -119,9 +123,11 @@ was settled by the month-end. The export has 19 columns.
 `src/lib/fx.ts` covers 11 structures: `fwd`, `trf`, `dci`, `exko`, `eko`, `eko_eki`, `enh`, `enh_spot`, `pivot`, `acc` and
 `other`.
 
-**What a fixing does.** Fixings are worked through in date order. Each ends as one of eight outcomes: `exercised`,
+**What a fixing does.** Fixings are worked through in date order. Each leg uses the deal's `side` or, when omitted on a
+multi-leg confirmation, its own `fx_fixing.side` (`buy` or `sell`). Each ends as one of eight outcomes: `exercised`,
 `leveraged`, `not_exercised`, `knocked_out`, `converted`, `not_converted`, `ended` or `target_not_paid`. A continuous
-knock-out, a target that is used up, or an end date ends the rest. An outcome a person set is kept.
+knock-out, a target that is used up, or an end date ends the rest. An outcome a person set is kept. A live deal with zero
+fixings remains `live`.
 
 **Value today** takes open firm fixings at the day's official rate. A gain already fixed converts to USD at the latest rate
 on or before its settlement date, and stays blank when there is none.
@@ -137,9 +143,11 @@ on or before its settlement date, and stays blank when there is none.
 **Scenarios** play the open fixings at the current rate, at ±2%, ±4% and ±6%, at the strike, at the knock-out and at rates
 you type.
 
-**How likely** replays the pair's own daily moves 3,000 times, over the last 63 and the last 252 business days. It leaves out
-moves of 10% or more and needs at least 40. Paths centre on the bank's forward rate when there is one; your own view can tilt
-them, with 1,500 paths. The same deal always gives the same answer. These are planning figures, not valuations.
+**How likely** runs lazily when its tab opens and replays the pair's own daily moves 3,000 times, over the last 63 and the
+last 252 business days. It leaves out moves of 10% or more and needs at least 40. Paths centre on the bank's forward rate
+when there is one; an interactive local rate view tilts them (1,500 paths) without changing the saved deal. Points to weigh
+compare the bad-case loss against remaining base notional in USD. The same deal always gives the same answer. These are
+planning figures, not valuations.
 
 ## Attention rules
 

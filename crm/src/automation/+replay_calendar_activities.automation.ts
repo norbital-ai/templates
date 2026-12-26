@@ -1,25 +1,24 @@
 import { automation } from '@norbital-ai/fuselage';
 
-/**
- * Re-matches the imported appointments a contact change can file differently (queued by the contacts effects with
- * the addresses added, changed or moved to another company): only the entries one of them attends or organises.
- */
+/** Re-matches the imported appointments these addresses attend, after a contact's email or company changed. */
 export default automation({
 	description: 'automations.replay_calendar_activities.description',
 	input: { emails: { kind: 'text', many: true } },
 	policies: ['calendar_activities'],
 	concurrency: { max: 1 },
 	run: function* ({ emails }, ctx) {
-		// Google keeps an address as it was typed: the contact's own spelling and its lower case
-		const addresses = [...new Set(emails.flatMap((email) => [email, email.toLowerCase()]))];
+		const addresses = [
+			...new Set(emails.map((email) => email.trim().toLowerCase()).filter((e) => e !== ''))
+		];
+		if (addresses.length === 0) return;
 		yield* ctx.query.calendar_entries(
 			{
-				name: 'default',
+				name: 'event',
 				where: {
-					or: addresses.flatMap((email) => [
-						{ source_event: { contains: { attendees: [{ email }] } } },
-						{ source_event: { contains: { organizer: { email } } } }
-					])
+					or: [
+						{ organizer_email: { in: addresses } },
+						...addresses.map((email) => ({ attendee_emails: { has: email } }))
+					]
 				},
 				limit: 50
 			},

@@ -1,16 +1,10 @@
 import { BigDecimal } from 'effect';
 import type { WriteCtx } from '@norbital-ai/fuselage';
 import { isPosition } from '../../../lib/portfolio/book.ts';
+import { ONE, ZERO, dec, formatDecimal } from '../../../lib/portfolio/format.ts';
 
-type D = BigDecimal.BigDecimal;
-// a declared default reaches a transform as the number it is written as
-const dec = (value: string): D => BigDecimal.fromStringUnsafe(String(value));
-const two = (value: D): string =>
-	BigDecimal.format(
-		BigDecimal.scale(BigDecimal.round(value, { scale: 2, mode: 'half-from-zero' }), 2)
-	);
-
-const FIGURES = [
+const WATCHED_FIELDS = [
+	'symbol',
 	'asset_class',
 	'currency',
 	'quantity',
@@ -20,87 +14,252 @@ const FIGURES = [
 	'cost_value',
 	'market_value',
 	'value_base',
-	'unrealised_pl'
+	'unrealised_pl',
+	'accrued_interest'
 ] as const;
-/** The figures of a line a write may send or leave. */
-type Figures = { readonly [K in (typeof FIGURES)[number]]?: string | null | undefined };
-type Change<S> = { readonly before: Figures | null; readonly set: S; readonly after: Figures };
 
-/**
- * A line's cost, market value, base value and unrealised P&L, worked out from its quantity, average cost, unit price
- * and FX rate so nobody does the arithmetic; a total the write sends stands. Market and base value are one amount at
- * the line's rate (its own, 1 in the base currency, else the rate its stored totals imply), so either gives the other.
- * Null when the write needs that rate and none is known.
- */
-const totals = ({ before, set, after }: Change<Figures>, base: string) => {
-	const creating = before === null;
-	const sent = (...keys: (keyof Figures)[]) => creating || keys.some((key) => set[key] != null);
-	// a new line's form sends 0 for a total left empty
-	const given = (key: 'market_value' | 'value_base') => {
-		const value = set[key];
-		return value != null && !(creating && BigDecimal.isZero(dec(value))) ? dec(value) : null;
-	};
-	const quantity = dec(after.quantity ?? '1');
-	const product = (unit: string) => dec(two(BigDecimal.multiply(quantity, dec(unit))));
+const LIVE_RESET = {
+	quote_basis: null,
+	live_price: null,
+	live_value_base: null,
+	live_change_pct: null,
+	price_updated_at: null,
+	volume_ratio: null,
+	movement: null
+} as const;
 
-	const costed =
-		after.avg_cost != null && set.cost_value == null && sent('quantity', 'avg_cost')
-			? product(after.avg_cost)
-			: null;
-	const cost = costed ?? (after.cost_value == null ? null : dec(after.cost_value));
-	const held = dec(before?.market_value ?? '0');
-	const rate =
-		after.fx_rate != null && !BigDecimal.isZero(dec(after.fx_rate))
-			? dec(after.fx_rate)
-			: after.currency === base
-				? BigDecimal.fromBigInt(1n)
-				: before?.value_base != null &&
-					  before.currency === after.currency &&
-					  !BigDecimal.isZero(held)
-					? BigDecimal.divideUnsafe(dec(before.value_base), held)
-					: null;
+const SIGNAL_RESET = {
+	change_1w_pct: null,
+	change_1m_pct: null,
+	change_1y_pct: null,
+	trend: null,
+	money_flow: null,
+	pressure: null,
+	rsi: null,
+	from_high_pct: null,
+	volatility_pct: null
+} as const;
 
-	const stated = given('value_base');
-	let market = given('market_value');
-	if (market === null && after.unit_price != null && sent('quantity', 'unit_price'))
-		market = product(after.unit_price);
-	if (market === null && creating && stated !== null) {
-		if (rate === null) return null;
-		market = BigDecimal.divideUnsafe(stated, rate);
-	}
-	market ??= dec(after.market_value ?? '0');
-	const moved = creating || !BigDecimal.equals(market, held);
-
-	let inBase = stated;
-	if (inBase === null && (moved || sent('fx_rate', 'currency'))) {
-		if (rate === null && !BigDecimal.isZero(market)) return null;
-		inBase = rate === null ? market : BigDecimal.multiply(market, rate);
-	}
-	const gains =
-		set.unrealised_pl == null &&
-		cost !== null &&
-		isPosition({ asset_class: after.asset_class ?? 'equity' }) &&
-		(moved || costed !== null || set.cost_value != null);
-	return {
-		...(costed === null ? {} : { cost_value: two(costed) }),
-		...(moved ? { market_value: two(market) } : {}),
-		...(inBase === null ? {} : { value_base: two(inBase) }),
-		...(gains ? { unrealised_pl: two(BigDecimal.subtract(market, cost)) } : {})
-	};
+export type HoldingFigures = {
+	readonly symbol?: string | null | undefined;
+	readonly asset_class?: string | null | undefined;
+	readonly currency?: string | null | undefined;
+	readonly quantity?: string | null | undefined;
+	readonly avg_cost?: string | null | undefined;
+	readonly unit_price?: string | null | undefined;
+	readonly fx_rate?: string | null | undefined;
+	readonly statement_base_currency?: string | null | undefined;
+	readonly cost_value?: string | null | undefined;
+	readonly market_value?: string | null | undefined;
+	readonly value_base?: string | null | undefined;
+	readonly unrealised_pl?: string | null | undefined;
+	readonly accrued_interest?: string | null | undefined;
 };
 
-/** Every change with its totals worked out; a write that touches no figure (the daily agent's) reads nothing. */
-export function* withTotals<S extends Figures>(
-	changes: readonly Change<S>[],
+export type HoldingChange<S extends HoldingFigures = HoldingFigures> = {
+	readonly before: HoldingFigures | null;
+	readonly set: S;
+	readonly after: HoldingFigures;
+};
+
+export type NormalizationResult =
+	| {
+			readonly ok: true;
+			readonly patch: HoldingFigures & Readonly<Record<string, unknown>>;
+	  }
+	| {
+			readonly ok: false;
+			readonly reason: 'missing_rate' | 'invalid_rate';
+	  };
+
+const equalField = (a: string | null | undefined, b: string | null | undefined): boolean =>
+	(a ?? null) === (b ?? null);
+
+export const normalizeHolding = (
+	{ before, set, after }: HoldingChange,
+	base: string
+): NormalizationResult => {
+	const creating = before === null;
+	const assetClass = after.asset_class ?? 'equity';
+	const position = isPosition({ asset_class: assetClass });
+	const sameCurrency = after.currency === base;
+	const quantity = dec(after.quantity ?? '1');
+	const product = (unit: string) => dec(formatDecimal(BigDecimal.multiply(quantity, dec(unit)), 2));
+
+	if (!sameCurrency && set.fx_rate != null) {
+		const fx = dec(set.fx_rate);
+		if (!BigDecimal.isPositive(fx)) return { ok: false, reason: 'invalid_rate' };
+	}
+
+	const heldMarket = before?.market_value != null ? dec(before.market_value) : ZERO;
+	const sameStoredCurrency = !creating && before.currency === after.currency;
+	const storedBaseMatches =
+		before?.statement_base_currency == null || before.statement_base_currency === base;
+
+	let rate: BigDecimal.BigDecimal | null;
+	let derivedFx: string | null = null;
+	if (sameCurrency) {
+		rate = ONE;
+	} else if (set.fx_rate != null) {
+		rate = dec(set.fx_rate);
+	} else if (
+		set.market_value != null &&
+		set.value_base != null &&
+		!BigDecimal.isZero(dec(set.market_value))
+	) {
+		const implied = BigDecimal.divideUnsafe(dec(set.value_base), dec(set.market_value));
+		if (!BigDecimal.isPositive(implied)) return { ok: false, reason: 'invalid_rate' };
+		rate = implied;
+		derivedFx = formatDecimal(implied, 6);
+	} else if (
+		!creating &&
+		set.value_base != null &&
+		set.market_value == null &&
+		!BigDecimal.isZero(heldMarket)
+	) {
+		const implied = BigDecimal.divideUnsafe(dec(set.value_base), heldMarket);
+		if (!BigDecimal.isPositive(implied)) return { ok: false, reason: 'invalid_rate' };
+		rate = implied;
+		derivedFx = formatDecimal(implied, 6);
+	} else if (
+		after.fx_rate != null &&
+		BigDecimal.isPositive(dec(after.fx_rate)) &&
+		(creating || (sameStoredCurrency && storedBaseMatches))
+	) {
+		rate = dec(after.fx_rate);
+	} else if (
+		sameStoredCurrency &&
+		storedBaseMatches &&
+		before.value_base != null &&
+		!BigDecimal.isZero(heldMarket)
+	) {
+		const implied = BigDecimal.divideUnsafe(dec(before.value_base), heldMarket);
+		rate = BigDecimal.isPositive(implied) ? implied : null;
+	} else {
+		rate = null;
+	}
+
+	const sent = (...keys: (keyof HoldingFigures)[]) =>
+		creating || keys.some((key) => set[key] !== undefined);
+
+	let cost: BigDecimal.BigDecimal | null = null;
+	let costPatched = false;
+	if (position) {
+		if (set.cost_value !== undefined) {
+			cost = set.cost_value === null ? null : dec(set.cost_value);
+		} else if (after.avg_cost != null && sent('quantity', 'avg_cost', 'asset_class')) {
+			cost = product(after.avg_cost);
+			costPatched = true;
+		} else if (after.cost_value != null) {
+			cost = dec(after.cost_value);
+		}
+	}
+
+	const statedBase = set.value_base != null ? dec(set.value_base) : null;
+	let market: BigDecimal.BigDecimal;
+	if (set.market_value != null) {
+		market = dec(set.market_value);
+	} else if (position && after.unit_price != null && sent('quantity', 'unit_price')) {
+		market = product(after.unit_price);
+	} else if (
+		statedBase !== null &&
+		(creating || set.currency !== undefined || set.fx_rate !== undefined)
+	) {
+		if (rate === null) return { ok: false, reason: 'missing_rate' };
+		market = BigDecimal.divideUnsafe(statedBase, rate);
+	} else if (sameCurrency && statedBase !== null) {
+		market = statedBase;
+	} else if (!creating && before.market_value != null) {
+		market = heldMarket;
+	} else {
+		market = ZERO;
+	}
+
+	const marketChanged = creating || !BigDecimal.equals(market, heldMarket);
+
+	let inBase: BigDecimal.BigDecimal | null = statedBase;
+	if (inBase === null && (marketChanged || sent('fx_rate', 'currency'))) {
+		if (sameCurrency) {
+			inBase = market;
+		} else if (BigDecimal.isZero(market)) {
+			inBase = ZERO;
+		} else if (rate === null) {
+			return { ok: false, reason: 'missing_rate' };
+		} else {
+			inBase = BigDecimal.multiply(market, rate);
+		}
+	}
+
+	const patch: Record<string, unknown> = {
+		statement_base_currency: base
+	};
+
+	if (sameCurrency) {
+		if (after.fx_rate != null || set.fx_rate != null) patch.fx_rate = null;
+	} else if (derivedFx !== null) {
+		patch.fx_rate = derivedFx;
+	} else if (set.fx_rate != null) {
+		patch.fx_rate = formatDecimal(dec(set.fx_rate), 6);
+	}
+
+	if (!position) {
+		if (after.avg_cost != null || set.avg_cost != null) patch.avg_cost = null;
+		if (after.unit_price != null || set.unit_price != null) patch.unit_price = null;
+		if (after.cost_value != null || set.cost_value != null) patch.cost_value = null;
+		if (after.unrealised_pl != null || set.unrealised_pl != null) patch.unrealised_pl = null;
+	} else {
+		if (costPatched && cost !== null) patch.cost_value = formatDecimal(cost, 2);
+		const recalcPl =
+			set.unrealised_pl === undefined &&
+			(marketChanged ||
+				costPatched ||
+				set.cost_value !== undefined ||
+				set.asset_class !== undefined);
+		if (recalcPl && cost !== null) {
+			patch.unrealised_pl = formatDecimal(BigDecimal.subtract(market, cost), 2);
+		}
+	}
+
+	if (marketChanged || set.market_value !== undefined)
+		patch.market_value = formatDecimal(market, 2);
+	if (inBase !== null) patch.value_base = formatDecimal(inBase, 2);
+
+	if (!creating) {
+		const symbolChanged = !equalField(before.symbol, after.symbol);
+		const valuationInputsChanged =
+			symbolChanged ||
+			!equalField(before.currency, after.currency) ||
+			!equalField(before.quantity, after.quantity) ||
+			!equalField(before.asset_class, after.asset_class) ||
+			!equalField(before.accrued_interest, after.accrued_interest) ||
+			marketChanged ||
+			set.value_base !== undefined;
+		if (valuationInputsChanged) Object.assign(patch, LIVE_RESET);
+		if (symbolChanged) Object.assign(patch, SIGNAL_RESET);
+	}
+
+	return { ok: true, patch };
+};
+
+export function* withTotals<S extends HoldingFigures>(
+	changes: readonly HoldingChange<S>[],
 	ctx: WriteCtx<'holding'>
 ) {
-	if (changes.every(({ set }) => FIGURES.every((key) => set[key] === undefined)))
+	if (changes.every(({ set }) => WATCHED_FIELDS.every((key) => set[key] === undefined))) {
 		return changes.map(({ set }) => set);
-	const portfolio_settings = yield* ctx.query.portfolio_settings({ name: 'default', limit: 1 });
+	}
+	const portfolio_settings = yield* ctx.query.portfolio_settings({ name: 'currency', limit: 1 });
 	const base = portfolio_settings.rows[0]?.base_currency ?? 'USD';
-	const worked = changes.map((change) => totals(change, base));
-	const row = worked.indexOf(null);
-	if (row >= 0)
-		return yield* ctx.refuse('errors.holding_rate', { row, field: 'fx_rate', values: { base } });
-	return changes.map(({ set }, index) => ({ ...set, ...worked[index] }));
+	const results = changes.map((change) => normalizeHolding(change, base));
+	for (const [row, result] of results.entries()) {
+		if (!result.ok) {
+			return result.reason === 'invalid_rate'
+				? yield* ctx.refuse('errors.fx_rate_positive', { row, field: 'fx_rate' })
+				: yield* ctx.refuse('errors.holding_rate', { row, field: 'fx_rate', values: { base } });
+		}
+	}
+	return changes.map(({ set }, index) => {
+		const result = results[index];
+		return result && result.ok ? { ...set, ...result.patch } : set;
+	});
 }

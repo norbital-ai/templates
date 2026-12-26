@@ -555,7 +555,6 @@ function picture(
 			const arch = archetypes[idx];
 			if (arch === undefined) continue;
 
-			// Render wide-aperture neighborhood tile (slot 4) for ANY archetype with spatial or MEP neighbors!
 			const wantsContext = (arch.context_neighbor_ids?.length ?? 0) > 0;
 			yield* Effect.acquireUseRelease(
 				Effect.sync(() => {
@@ -618,61 +617,66 @@ function picture(
 									scene.remove(built.group);
 
 									if (wantsContext && arch.context_neighbor_ids) {
-										const ctxTarget = buildAssetGroup(
-											ifcApi,
-											THREE,
-											modelID,
-											[arch.representative_express_id],
-											edgeMaterial,
-											{
-												color: '#f59e0b',
-												opacity: 1
-											}
+										const neighborIds = arch.context_neighbor_ids.slice(0, 10);
+										yield* Effect.acquireUseRelease(
+											Effect.sync(() => ({
+												ctxTarget: buildAssetGroup(
+													ifcApi,
+													THREE,
+													modelID,
+													[arch.representative_express_id],
+													edgeMaterial,
+													{ color: '#f59e0b', opacity: 1 }
+												),
+												ctxNeighbors: buildAssetGroup(
+													ifcApi,
+													THREE,
+													modelID,
+													neighborIds,
+													edgeMaterial,
+													{ color: '#64748b', opacity: 0.3 }
+												)
+											})),
+											({ ctxTarget, ctxNeighbors }) =>
+												Effect.sync(() => {
+													const ctxWrapper = new THREE.Group();
+													ctxWrapper.add(ctxTarget.group);
+													ctxWrapper.add(ctxNeighbors.group);
+													box.setFromObject(ctxWrapper);
+													if (!box.isEmpty()) {
+														box.getCenter(center);
+														box.getSize(size);
+														const ctxMax = Math.max(size.x, size.y, size.z);
+														if (Number.isFinite(ctxMax) && ctxMax > 1e-4) {
+															ctxWrapper.position.set(-center.x, -center.y, -center.z);
+															scene.add(ctxWrapper);
+															const ctxDist = Math.max(
+																ctxMax * 0.9,
+																((size.length() * 0.5) / Math.sin(fovRad / 2)) * 1.1
+															);
+															camera.near = Math.max(0.01, ctxDist / 200);
+															camera.far = Math.max(100, ctxDist * 12);
+															camera.updateProjectionMatrix();
+															const yaw = baseYaw + (42 * Math.PI) / 180;
+															const pitch = (26 * Math.PI) / 180;
+															camera.position.set(
+																Math.sin(yaw) * Math.cos(pitch) * ctxDist,
+																Math.sin(pitch) * ctxDist,
+																Math.cos(yaw) * Math.cos(pitch) * ctxDist
+															);
+															camera.lookAt(0, 0, 0);
+															renderer.render(scene, camera);
+															paint.drawImage(renderer.domElement, SNAPSHOT_SIZE, SNAPSHOT_SIZE);
+															scene.remove(ctxWrapper);
+														}
+													}
+												}),
+											({ ctxTarget, ctxNeighbors }) =>
+												Effect.sync(() => {
+													disposeBuilt(ctxTarget);
+													disposeBuilt(ctxNeighbors);
+												})
 										);
-										const ctxNeighbors = buildAssetGroup(
-											ifcApi,
-											THREE,
-											modelID,
-											arch.context_neighbor_ids.slice(0, 10),
-											edgeMaterial,
-											{ color: '#64748b', opacity: 0.3 }
-										);
-										try {
-											const ctxWrapper = new THREE.Group();
-											ctxWrapper.add(ctxTarget.group);
-											ctxWrapper.add(ctxNeighbors.group);
-											box.setFromObject(ctxWrapper);
-											if (!box.isEmpty()) {
-												box.getCenter(center);
-												box.getSize(size);
-												const ctxMax = Math.max(size.x, size.y, size.z);
-												if (Number.isFinite(ctxMax) && ctxMax > 1e-4) {
-													ctxWrapper.position.set(-center.x, -center.y, -center.z);
-													scene.add(ctxWrapper);
-													const ctxDist = Math.max(
-														ctxMax * 0.9,
-														((size.length() * 0.5) / Math.sin(fovRad / 2)) * 1.1
-													);
-													camera.near = Math.max(0.01, ctxDist / 200);
-													camera.far = Math.max(100, ctxDist * 12);
-													camera.updateProjectionMatrix();
-													const yaw = baseYaw + (42 * Math.PI) / 180;
-													const pitch = (26 * Math.PI) / 180;
-													camera.position.set(
-														Math.sin(yaw) * Math.cos(pitch) * ctxDist,
-														Math.sin(pitch) * ctxDist,
-														Math.cos(yaw) * Math.cos(pitch) * ctxDist
-													);
-													camera.lookAt(0, 0, 0);
-													renderer.render(scene, camera);
-													paint.drawImage(renderer.domElement, SNAPSHOT_SIZE, SNAPSHOT_SIZE);
-													scene.remove(ctxWrapper);
-												}
-											}
-										} finally {
-											disposeBuilt(ctxTarget);
-											disposeBuilt(ctxNeighbors);
-										}
 									}
 
 									const pic = yield* Effect.callback<Blob | null>((resume) => {
@@ -699,7 +703,6 @@ function picture(
 			if ((idx + 1) % 4 === 0) yield* Effect.yieldNow;
 		}
 
-		// Render wide-aperture building & key storey overview 2×2 sheets for spatial semantic SOP linting
 		const buildingIds = sampleIdsUniformly(
 			extracted.buckets.flatMap((b) =>
 				b.element_ids?.length ? b.element_ids : b.sample_express_ids

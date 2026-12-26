@@ -32,6 +32,10 @@ export default app({
 					access: 'create'
 				}
 			}
+		},
+		settings: {
+			title: 'settings.title',
+			icon: 'lucide:sliders-horizontal'
 		}
 	}
 });

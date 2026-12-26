@@ -13,8 +13,6 @@
 	"capabilities": [
 		"data_modeling",
 		"browser_automation",
-		"ai_classification",
-		"document_intelligence",
 		"channel_integrations",
 		"scheduled_automations"
 	],

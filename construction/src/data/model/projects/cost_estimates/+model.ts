@@ -33,24 +33,20 @@ export default model('cost_estimates', {
 		bim_asset_count: { kind: 'int', min: 0, default: 0 },
 		classified_asset_count: { kind: 'int', min: 0, default: 0 },
 		unmatched_asset_count: { kind: 'int', min: 0, default: 0 },
-		/** Quantified BIM asset takeoff lines classified and cross-checked against `item_matrix`. */
 		bim_assets: { kind: 'custom', of: 'bim_takeoff', optional: true },
 		bim_subtotal: { kind: 'money', currency: 'currency', default: 0 },
 		contingency_pct: { kind: 'decimal', scale: 2, default: 5 },
 		contingency_amount: { kind: 'money', currency: 'currency', default: 0 },
 		total_estimate: { kind: 'money', currency: 'currency', default: 0 },
-		/** Embodied carbon of the takeoff, in kgCO2e: each line's priced quantity × its item's carbon factor. */
 		carbon_total: { kind: 'decimal', scale: 2, default: 0 },
 		analyzed_at: { kind: 'instant', optional: true },
-		/** The signatures of the unique assets this estimate priced: its rows in `asset_mappings`. */
-		asset_signatures: { kind: 'text', many: true, optional: true, hidden: true },
+		bim_revision: { kind: 'text', optional: true, hidden: true },
 		notes: { kind: 'text', format: 'markdown', optional: true },
 		project_id: { kind: 'ref', to: 'projects', inverse: 'cost_estimates', owned: true }
 	},
 	constraints: {
 		one_per_project: { unique: ['project_id'] },
 		valid_contingency: { check: { contingency_pct: { gte: 0, lte: 100 } } },
-		/** Baselined estimates lock takeoff, rates, and totals until explicitly returned to draft. */
 		baselined_locked: {
 			locked: { status: { eq: 'baselined' } },
 			except: ['status', 'notes']

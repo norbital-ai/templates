@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Alert, Field, Form, RecordShell, Section, Spinner } from '@norbital-ai/ui';
-	import { AppShell, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { Alert, Field, Form, RecordShell, Section, TableSkeleton } from '@norbital-ai/ui';
+	import { AppShell, Grid, Stack } from '@norbital-ai/ui/layout';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = (...args: Parameters<PageContext['t']>) => ctx.t(...args);
@@ -20,17 +20,13 @@
 			<Alert.Title>{settings.error.message}</Alert.Title>
 		</Alert.Root>
 	{:else if settings.current === undefined}
-		<Surface tone="subtle" padding="md" radius="control" role="status" aria-busy="true">
-			<Inline gap="sm" align="center">
-				<Spinner />
-				<span class="text-sm text-muted-foreground">{t('component.loading')}</span>
-			</Inline>
-		</Surface>
+		<TableSkeleton />
 	{:else}
 		{#key row?.id}
 			<RecordShell
 				{ctx}
 				of="scheduling_settings"
+				header={false}
 				{...row === undefined ? { mode: 'create' as const } : { id: row.id }}
 				footer={saved ?? ''}
 				on_done={() => {}}

@@ -3,6 +3,7 @@ import { Schema } from 'effect';
 import { attention } from '../src/lib/attention.js';
 import { describe, expect, it } from '@effect/vitest';
 import { accruedDays, interest, tenorDays } from '../src/lib/calculations.js';
+import { appendNote, decodeNotes, encodeNote } from '../src/lib/notes.js';
 import { invoiceFindings, paymentDay, poStatus, urgentPayment } from '../src/lib/purchasing.js';
 import {
 	adviceChecks,
@@ -24,15 +25,14 @@ import {
 	maturityLadder,
 	monthEndReport,
 	periodCost,
-	usdPerUnit,
+	usdOn,
 	utilisation,
 	weightedRate,
 	type FacilityRow,
 	type FeeRow,
-	type RepaidRow
+	type LineRow
 } from '../src/lib/treasury.js';
 
-/** Synthetic figures with known answers; no customer, bank or rate from any real book. */
 const facility = (
 	id: string,
 	code: string,
@@ -50,7 +50,7 @@ const facility = (
 	bank: { code },
 	...extra
 });
-const line = (id: string, extra: Partial<RepaidRow>): RepaidRow => ({
+const line = (id: string, extra: Partial<LineRow>): LineRow => ({
 	id,
 	status: 'active',
 	product: 'if',
@@ -74,9 +74,7 @@ describe('interest', () => {
 		expect(interest('1000000.00', '5', 60, 'actual_365')).toBe('8219.18');
 	});
 	it('rounds the way the bank does: nearest cent, or down to the cent', () => {
-		// 123456.78 × 4.5% × 30 / 360 = 462.962925
 		expect(interest('123456.78', '4.5', 30, 'actual_360', 'nearest_cent')).toBe('462.96');
-		// 100000 × 5% × 1 / 360 = 13.8888…
 		expect(interest('100000', '5', 1, 'actual_360', 'nearest_cent')).toBe('13.89');
 		expect(interest('100000', '5', 1, 'actual_360', 'down_to_cent')).toBe('13.88');
 	});
@@ -115,6 +113,36 @@ describe('usage and maturities', () => {
 		});
 		expect(banks.find((b) => b.bank === 'BBB')).toMatchObject({ used_pct: 85, high: true });
 		expect(banks.find((b) => b.bank === 'AAA')?.high).toBe(false);
+	});
+	it('recalculates historical utilisation as of a past analysis date', () => {
+		const datedLines = [
+			line('settled-later', {
+				status: 'settled',
+				start_date: '2026-01-05',
+				settlement_date: '2026-02-15',
+				amount_usd: '400000'
+			}),
+			line('started-later', {
+				status: 'active',
+				start_date: '2026-02-10',
+				amount_usd: '600000'
+			}),
+			line('earmark', { status: 'earmarked', amount_usd: '200000' })
+		];
+		const past = utilisation(facilities, datedLines, {
+			as_of: '2026-01-31',
+			today: '2026-03-01'
+		});
+		expect(past.total).toMatchObject({ used: '400000', earmarked: '0', available: '2600000' });
+		const current = utilisation(facilities, datedLines, {
+			as_of: '2026-03-01',
+			today: '2026-03-01'
+		});
+		expect(current.total).toMatchObject({
+			used: '600000',
+			earmarked: '200000',
+			available: '2400000'
+		});
 	});
 	it('leaves a line out of its own headroom', () => {
 		expect(headroom(facilities, lines, 'c').find((h) => h.facility === 'f1')?.available).toBe(
@@ -198,11 +226,17 @@ describe('FX and charges', () => {
 		include_in_estimates: true,
 		...extra
 	});
-	it('takes the latest rate on or before the day, else the latest known', () => {
-		expect(usdPerUnit('SGD', '2026-02-15', rates)).toBe('0.75');
-		expect(usdPerUnit('SGD', '2026-01-01', rates)).toBe('0.80');
-		expect(usdPerUnit('EUR', '2026-02-15', rates)).toBeNull();
-		expect(usdPerUnit('USD', '2026-02-15', rates)).toBe('1');
+	it('takes the latest rate on or before the day, never a future or nonpositive rate', () => {
+		expect(usdOn('SGD', '2026-02-15', rates)).toBe('0.75');
+		expect(usdOn('SGD', '2026-01-01', rates)).toBeNull();
+		expect(
+			usdOn('SGD', '2026-03-01', [
+				...rates,
+				{ currency: 'SGD', rate_date: '2026-03-01', usd_per_unit: '0' }
+			])
+		).toBeNull();
+		expect(usdOn('EUR', '2026-02-15', rates)).toBeNull();
+		expect(usdOn('USD', '2026-02-15', rates)).toBe('1');
 	});
 	it('applies a fee rule with its minimum in its own currency', () => {
 		expect(feeAmount(fee(), '100000', '2026-02-15', rates)).toBe('125');
@@ -405,7 +439,7 @@ describe('month-end', () => {
 		facility('f2', 'BBB', '1000000', { interest_rounding: 'down_to_cent' })
 	];
 	const rates = [{ currency: 'JPY', rate_date: '2026-01-31', usd_per_unit: '0.0065' }];
-	const row = (id: string, extra: Partial<RepaidRow>) => ({
+	const row = (id: string, extra: Partial<LineRow>) => ({
 		...line(id, extra),
 		bank_reference: id,
 		fx_rate_to_usd: '1',
@@ -462,6 +496,29 @@ describe('month-end', () => {
 			(1000000 * 5 + 65000 * 1) / 1065000,
 			5
 		);
+	});
+	it('includes corporate card utilisation in month-end total_utilised and available', () => {
+		const withCard = monthEndReport(
+			'2026-01-01',
+			[
+				row('loan', { product: 'if', amount: '100000', amount_usd: '100000' }),
+				row('card', {
+					product: 'card',
+					interest_rate_pct: null,
+					amount: '25000',
+					amount_usd: '25000'
+				}),
+				row('fx', { product: 'fx', interest_rate_pct: null, amount: '50000', amount_usd: '50000' })
+			],
+			[facility('f1', 'AAA', '1000000')],
+			[]
+		);
+		expect(withCard.figures).toMatchObject({
+			credit_line: '1000000',
+			bank_borrowings: '100000',
+			total_utilised: '125000',
+			available: '875000'
+		});
 	});
 	it('keeps the drawdown FX when no month-end rate exists for its currency', () => {
 		const report = monthEndReport(
@@ -745,7 +802,11 @@ it('monitors failed, pending and review states across bank_document, facility_fo
 						doc_type: 'settlement_advice',
 						advice_date: PlainDate.make('2026-03-10'),
 						drawdown: { id: lineId, revision: 1, status: 'active' },
-						extracted: { due_date: PlainDate.make('2026-03-10'), principal: '100000' },
+						extracted: {
+							doc_type: 'settlement_advice',
+							due_date: PlainDate.make('2026-03-10'),
+							principal: '100000'
+						},
 						read_status: 'checked'
 					}
 				],
@@ -855,6 +916,57 @@ it('monitors failed, pending and review states across bank_document, facility_fo
 			document: { model: 'fx_proposal', id: proposalFailedId, revision: 4, read_status: 'failed' }
 		}
 	});
+});
+
+it('omits facility_form rows that have no active attention reasons and encodes bilingual notes cleanly', () => {
+	const cleanFormId = Schema.decodeUnknownSync(id_of('facility_form'))(
+		'019b76e5-c3c0-7000-814f-d6132ad883aa'
+	);
+	const items = attention(
+		{
+			facility: { rows: [], next: null, total: 0 },
+			drawdown: { rows: [], next: null, total: 0 },
+			purchase_order: { rows: [], next: null, total: 0 },
+			bank_document: { rows: [], next: null, total: 0 },
+			fx_deal: { rows: [], next: null, total: 0 },
+			fx_document: { rows: [], next: null, total: 0 },
+			fx_proposal: { rows: [], next: null, total: 0 },
+			facility_form: {
+				rows: [
+					{
+						id: cleanFormId,
+						revision: 1,
+						po_number: 'PO-CLEAN',
+						currency: 'USD',
+						amount: '1000.00',
+						pay_by_date: PlainDate.make('2026-04-30'),
+						facility_required: 'tt',
+						read_status: 'checked',
+						attachments: []
+					}
+				],
+				next: null,
+				total: 1
+			}
+		},
+		'2026-03-10'
+	);
+	expect(items).toEqual([]);
+
+	const first = encodeNote('notes.advice_rate_differs', { advice: '5.5', agreed: '5.0' });
+	const second = encodeNote('notes.advice_interest_differs', {
+		charged: '14.50',
+		expected: '13.88'
+	});
+	const combined = appendNote(appendNote(first, second), second);
+	const decoded = decodeNotes(`${combined}\nManual remark`, (key, values) =>
+		values === undefined ? key : `${key}:${JSON.stringify(values)}`
+	);
+	expect(decoded).toEqual([
+		'notes.advice_rate_differs:{"advice":"5.5","agreed":"5.0"}',
+		'notes.advice_interest_differs:{"charged":"14.50","expected":"13.88"}',
+		'Manual remark'
+	]);
 });
 
 describe('facility sublimits', () => {

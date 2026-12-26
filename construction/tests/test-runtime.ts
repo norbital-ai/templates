@@ -1,16 +1,7 @@
 import { id_of, type Id } from '@norbital-ai/fuselage';
-import { Context, Effect, Layer, Schema } from 'effect';
-import { TestWorkspace, type TestOptions } from '@norbital-ai/fuselage-cli/test';
+import { Schema } from 'effect';
 
 type ModelTarget = Parameters<typeof id_of>[0];
-
-/** Each caller owns this workspace's scope. */
-export const workspace = Effect.fnUntraced(function* (options: TestOptions) {
-	const services = yield* Layer.build(TestWorkspace.layer(options));
-	return Context.get(services, TestWorkspace);
-});
-
-export type T = Effect.Success<ReturnType<typeof workspace>>;
 
 /** Validates a fixture or returned record ID through the workspace's own `id_of` codec. */
 export function fixtureId<const C extends ModelTarget>(model: C, value: string): Id<C> {

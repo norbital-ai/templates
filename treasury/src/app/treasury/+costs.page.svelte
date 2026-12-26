@@ -1,11 +1,4 @@
 <script lang="ts">
-	/**
-	 * Where should an invoice go? The calculator ranks every bank by all-in cost (interest at the bank's recent rate
-	 * plus its charges from the fee rules) and flags the banks that cannot take it: no room, supplier not accepted, tenor
-	 * too long, no rate history. Choosing a bank, here or in the comparison, opens its allocation: an earmark waiting for
-	 * a bank, or a new one for the invoice. The comparison and the monthly rates are for negotiations. USD trade
-	 * financing only. Rates come from the lines started over the last twelve months and those still open.
-	 */
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
@@ -24,171 +17,91 @@
 		Tabs,
 		format
 	} from '@norbital-ai/ui';
-	import { AppShell, Cluster, Cover, Grid, Stack } from '@norbital-ai/ui/layout';
-	import { addMonths } from '../../lib/calculations.js';
+	import { AppShell, Cluster, Cover, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { PRODUCTS, PRODUCT_CODES, type Product } from '../../lib/products.js';
 	import {
-		QUOTE_NOTES,
-		bankSummary,
-		chargesSummary,
-		compareInvoice,
-		decodeFeeRow,
-		rateByMonth,
-		rateDates,
-		ratesRead
-	} from '../../lib/treasury.js';
+		CHANGES,
+		cachedReport,
+		together,
+		viewerCacheKey
+	} from '../../lib/report-cache.svelte.js';
+
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
-	/** Treasury puts an earmark on a bank's line; Finance plans one and leaves the bank to Treasury. */
 	const mayAllocate = $derived(
 		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('treasury')
 	);
 	const mayEarmark = $derived(mayAllocate || ctx.policies.includes('finance'));
 
-	// the twelve months the charges and monthly rates cover
-	const since = $derived(addMonths(day.today, -11));
-	const facility = $derived(ctx.query.facility({ name: 'terms', limit: 1000 }));
-	const drawdown = $derived(
-		ctx.query.drawdown({
-			name: 'figures',
-			where: {
-				or: [
-					{ status: { in: ['earmarked', 'applied', 'active', 'unclear'] } },
-					{
-						status: { eq: 'settled' },
-						or: [
-							{ start_date: { gte: since } },
-							{ start_date: { is_null: true }, application_date: { gte: since } }
-						]
-					}
-				]
-			},
-			limit: 10000,
-			omit: ['settlement_date']
-		})
-	);
-	const facility_fee = $derived(ctx.query.facility_fee({ name: 'row', limit: 1000 }));
-	const rate_date = $derived(ctx.query.fx_rate({ name: 'rates', ...rateDates(since) }));
-	const sub_limit = $derived(ctx.query.sub_limit({ name: 'row', limit: 1000 }));
-	const reads = $derived([facility, drawdown, facility_fee, rate_date, sub_limit]);
-	// the fee currencies over the window: each one's latest rate on or before it, then every later one
-	const rateRead = $derived(
-		rate_date.current === undefined || facility_fee.current === undefined
-			? null
-			: ratesRead(rate_date.current.rows, {
-					day: since,
-					currencies: [
-						...new Set(
-							facility_fee.current.rows.flatMap((f) =>
-								[f.currency, f.minimum_currency].flatMap((c) =>
-									c === null || c === 'USD' ? [] : [c]
-								)
-							)
-						)
-					]
-				})
-	);
-	const rated = $derived(
-		rateRead === null ? null : ctx.query.fx_rate({ name: 'rates', ...rateRead })
-	);
-	const fxRows = $derived(rated?.current?.rows ?? []);
-	const failed = $derived(reads.find((read) => read.error)?.error ?? rated?.error);
-	const loading = $derived(
-		reads.some((read) => read.current === undefined) ||
-			(rated !== null && rated.current === undefined)
-	);
-	const facilities = $derived(facility.current?.rows ?? []);
-	const facilityNames = $derived(new Map<string, string>(facilities.map((f) => [f.id, f.name])));
-	const incomplete = $derived([...reads, rated].some((read) => read?.current?.next != null));
-	const lines = $derived(drawdown.current?.rows ?? []);
-	const banks = $derived(new Map(facilities.map((f) => [f.id, f.bank?.code ?? '—'])));
-	const fees = $derived(
-		(facility_fee.current?.rows ?? []).flatMap((row) => {
-			const decoded = decodeFeeRow(row);
-			return decoded === null ? [] : [decoded];
-		})
-	);
-
 	let amount = $state('500000');
 	let tenor = $state('150');
 	let product = $state<Product>('if');
 	let supplier = $state<Id<'business_partner'> | null>(null);
-	const chosen = $derived(
-		supplier === null
-			? null
-			: ctx.query.business_partner({
-					name: 'default',
-					where: { id: { eq: supplier } },
-					limit: 1
-				})
+
+	const watch = together([
+		ctx.query.facility({ name: 'default', aggregate: CHANGES }),
+		ctx.query.drawdown({ name: 'default', aggregate: CHANGES }),
+		ctx.query.facility_fee({ name: 'default', aggregate: CHANGES }),
+		ctx.query.sub_limit({ name: 'default', aggregate: CHANGES }),
+		ctx.query.fx_rate({ name: 'default', aggregate: CHANGES }),
+		ctx.query.supplier_bank({ name: 'default', aggregate: CHANGES })
+	]);
+
+	const parsedAmount = $derived(Number(amount) > 0 ? String(Number(amount)) : null);
+	const parsedTenor = $derived(
+		Number.isInteger(Number(tenor)) && Number(tenor) > 0 ? Number(tenor) : null
 	);
-	const eligible = $derived.by(() => {
-		const partner = chosen?.current?.rows[0];
-		return partner === undefined
-			? null
-			: new Set(
-					partner.eligible_banks.map((e) => e.bank?.code).filter((c): c is string => c != null)
-				);
+
+	const report = cachedReport({
+		key: () =>
+			`${viewerCacheKey(ctx)}:${day.today}:${parsedAmount ?? ''}:${parsedTenor ?? ''}:${product}:${supplier ?? ''}`,
+		first: () => watch.current,
+		load: () =>
+			ctx.run('treasury_costs', {
+				as_of: day.today,
+				...(parsedAmount === null ? {} : { amount: parsedAmount }),
+				...(parsedTenor === null ? {} : { tenor: parsedTenor }),
+				product,
+				...(supplier === null ? {} : { supplier })
+			})
 	});
+
+	const data = $derived(report.current);
+	const failed = $derived(watch.error ?? report.error);
+	const facilities = $derived(data?.facilities ?? []);
 	const quotes = $derived(
-		Number(amount) > 0 && Number(tenor) > 0
-			? compareInvoice(
-					{
-						amount: String(Number(amount)),
-						tenor: Number(tenor),
-						product,
-						eligible,
-						supplier,
-						as_of: day.today
-					},
-					facilities,
-					lines,
-					fees,
-					fxRows,
-					sub_limit.current?.rows ?? []
-				).map((q) => ({
-					...q,
-					facility_name: facilityNames.get(q.facility) ?? '—',
-					notes: q.notes.map((n) => t(QUOTE_NOTES[n])).join(' · ')
-				}))
-			: []
-	);
-	const best = $derived(quotes.find((q) => q.ok));
-	const summary = $derived(
-		bankSummary(
-			facilities,
-			lines,
-			day.today,
-			chargesSummary(lines, banks, fees, fxRows, day.today)
-		).map((row) => ({
-			...row,
-			facility_name: facilityNames.get(row.facility) ?? '—'
+		(data?.quotes ?? []).map((q) => ({
+			...q,
+			notes: q.note_keys.map((key) => t(key)).join(' · ')
 		}))
 	);
+	const best = $derived(quotes.find((q) => q.ok));
+	const summary = $derived(data?.summary ?? []);
+	const months = $derived(data?.months ?? []);
 	const heat = $derived<Record<string, string | null>[]>(
-		rateByMonth(lines, banks, day.today).map((row) => ({
-			...row,
+		(data?.heat ?? []).map((row) => ({
+			...Object.fromEntries(Object.entries(row.values).map(([k, v]) => [k, v ?? null])),
 			bank: row.bank === 'all' ? t('app.dashboard.all_banks') : row.bank
 		}))
 	);
-	const months = $derived(Object.keys(heat[0] ?? {}).filter((k) => k !== 'bank'));
-	const usd = (value: string | null) =>
-		value === null
-			? '—'
-			: format({ kind: 'money' }, value, { locale: ctx.locale, currency: 'USD' });
+	const usd = (value: string | null | undefined) =>
+		value == null ? '—' : format({ kind: 'money' }, value, { locale: ctx.locale, currency: 'USD' });
 
-	/** The bank chosen for the invoice, and what its allocation sheet shows. */
 	let chosenBank = $state<{
-		readonly facility: (typeof facilities)[number];
+		readonly facility: {
+			readonly id: Id<'facility'>;
+			readonly name: string;
+			readonly bank_code: string;
+		};
 		readonly all_in_pct: string | null;
 	} | null>(null);
 	let sheet = $state<'allocate' | 'earmark'>('allocate');
 	let earmark = $state<Id<'drawdown'> | null>(null);
-	const choose = (row: { readonly facility: string; readonly all_in_pct: string | null }) => {
+	const choose = (row: { readonly facility: string; readonly all_in_pct?: string | null }) => {
 		const facility = facilities.find((f) => f.id === row.facility);
 		if (facility === undefined) return;
-		chosenBank = { facility, all_in_pct: row.all_in_pct };
+		chosenBank = { facility, all_in_pct: row.all_in_pct ?? null };
 		earmark = null;
 		sheet = mayAllocate ? 'allocate' : 'earmark';
 	};
@@ -204,47 +117,39 @@
 {/snippet}
 
 {#snippet calculatorTop()}
-	<Stack gap="sm">
-		<div
-			class="rounded-md border border-border bg-card p-4"
-			{@attach ctx.ui.landmarks?.anchor('invoice')}
-		>
-			<Grid minimum="compact" gap="sm">
-				<FieldControl id="costs-amount" label={t('app.costs.amount')}>
-					<Input id="costs-amount" type="number" bind:value={amount} />
-				</FieldControl>
-				<FieldControl id="costs-tenor" label={t('app.costs.tenor')}>
-					<Input id="costs-tenor" type="number" bind:value={tenor} />
-				</FieldControl>
-				<FieldControl id="costs-product" label={t('app.costs.product')}>
-					<Combobox
-						id="costs-product"
-						options={PRODUCT_CODES.filter((p) => PRODUCTS[p].trade).map((p) => ({
-							value: p,
-							label: t(`models.drawdown.fields.product.${p}`)
-						}))}
-						value={product}
-						on_change={(v) => (product = v ?? 'if')}
-					/>
-				</FieldControl>
-				<FieldControl id="costs-supplier" label={t('app.costs.supplier')}>
-					<Picker
-						{ctx}
-						id="costs-supplier"
-						of="business_partner"
-						value={supplier}
-						on_change={(v) => (supplier = v)}
-					/>
-				</FieldControl>
-			</Grid>
-		</div>
-		{#if quotes.length > 0}
-			<Cluster
-				gap="sm"
-				align="center"
-				justify="between"
-				class="rounded-md border border-border bg-card px-4 py-2.5 text-sm"
-			>
+	<Surface tone="card" padding="md" radius="control">
+		<Stack gap="sm">
+			<div {@attach ctx.ui.landmarks?.anchor('invoice')}>
+				<Grid minimum="compact" gap="sm">
+					<FieldControl id="costs-amount" label={t('app.costs.amount')}>
+						<Input id="costs-amount" type="number" inputmode="decimal" bind:value={amount} />
+					</FieldControl>
+					<FieldControl id="costs-tenor" label={t('app.costs.tenor')}>
+						<Input id="costs-tenor" type="number" inputmode="numeric" bind:value={tenor} />
+					</FieldControl>
+					<FieldControl id="costs-product" label={t('app.costs.product')}>
+						<Combobox
+							id="costs-product"
+							options={PRODUCT_CODES.filter((p) => PRODUCTS[p].trade).map((p) => ({
+								value: p,
+								label: t(`models.drawdown.fields.product.${p}`)
+							}))}
+							value={product}
+							on_change={(v) => (product = v ?? 'if')}
+						/>
+					</FieldControl>
+					<FieldControl id="costs-supplier" label={t('app.costs.supplier')}>
+						<Picker
+							{ctx}
+							id="costs-supplier"
+							of="business_partner"
+							value={supplier}
+							on_change={(v) => (supplier = v)}
+						/>
+					</FieldControl>
+				</Grid>
+			</div>
+			<Cluster gap="sm" align="center" justify="between" class="min-h-9 text-sm">
 				{#if best}
 					<p>
 						<Badge variant="success">{t('app.costs.eligible')}</Badge>
@@ -252,7 +157,7 @@
 							{t('app.costs.best_option', {
 								bank: best.bank,
 								facility: best.facility_name,
-								rate: best.all_in_pct === null ? '—' : Number(best.all_in_pct).toFixed(2),
+								rate: best.all_in_pct == null ? '—' : Number(best.all_in_pct).toFixed(2),
 								total: usd(best.total)
 							})}
 						</span>
@@ -266,31 +171,28 @@
 							{t('app.costs.allocate_earmark')}
 						</Button>
 					{/if}
-				{:else}
+				{:else if quotes.length > 0}
 					<p>
 						<Badge variant="warning">{t('app.costs.ineligible')}</Badge>
 						<span class="text-muted-foreground">{t('app.costs.no_eligible')}</span>
 					</p>
 				{/if}
 			</Cluster>
-		{/if}
-	</Stack>
+		</Stack>
+	</Surface>
 {/snippet}
 
 {#snippet calculator()}
 	{#if failed !== undefined}
-		<EmptyState title={t('app.dashboard.error')} hint={failed.message} />
-	{:else if loading}
+		<EmptyState title={t('app.dashboard.error')} hint={String(failed)} />
+	{:else if data === undefined}
 		<div aria-busy="true"><TableSkeleton /></div>
-	{:else if incomplete}
-		<EmptyState title={t('app.dashboard.error')} hint={t('reports.incomplete')} />
 	{:else}
 		<Cover size="fill" gap="md" top={calculatorTop}>
 			<Table
 				{ctx}
 				of={quotes}
-				controlled
-				toolbar={{ title: false }}
+				toolbar={{ title: false, new: false }}
 				columns={[
 					{ field: 'bank', label: t('app.line.bank') },
 					{ field: 'facility_name', label: t('app.line.facility') },
@@ -335,17 +237,14 @@
 
 {#snippet comparison()}
 	{#if failed !== undefined}
-		<EmptyState title={t('app.dashboard.error')} hint={failed.message} />
-	{:else if loading}
+		<EmptyState title={t('app.dashboard.error')} hint={String(failed)} />
+	{:else if data === undefined}
 		<div aria-busy="true"><TableSkeleton /></div>
-	{:else if incomplete}
-		<EmptyState title={t('app.dashboard.error')} hint={t('reports.incomplete')} />
 	{:else}
 		<Table
 			{ctx}
 			of={summary}
-			controlled
-			toolbar={{ title: false }}
+			toolbar={{ title: false, new: false }}
 			columns={[
 				{ field: 'rank', label: t('app.costs.rank'), kind: { kind: 'int' }, align: 'end' },
 				{ field: 'bank', label: t('app.line.bank') },
@@ -407,18 +306,15 @@
 
 {#snippet rates()}
 	{#if failed !== undefined}
-		<EmptyState title={t('app.dashboard.error')} hint={failed.message} />
-	{:else if loading}
+		<EmptyState title={t('app.dashboard.error')} hint={String(failed)} />
+	{:else if data === undefined}
 		<div aria-busy="true"><TableSkeleton /></div>
-	{:else if incomplete}
-		<EmptyState title={t('app.dashboard.error')} hint={t('reports.incomplete')} />
 	{:else}
 		<Table
 			{ctx}
 			of={heat}
-			controlled
 			layout="grid"
-			toolbar={{ title: false }}
+			toolbar={{ title: false, new: false }}
 			columns={[
 				{ field: 'bank', label: t('app.line.bank') },
 				...months.map((m) => ({
@@ -440,9 +336,19 @@
 >
 	<Tabs
 		tabs={[
-			{ name: 'calculator', title: t('app.costs.calculator'), body: calculator },
-			{ name: 'comparison', title: t('app.costs.comparison'), body: comparison },
-			{ name: 'rates', title: t('app.costs.by_month'), body: rates }
+			{
+				name: 'calculator',
+				title: t('app.costs.calculator'),
+				icon: 'lucide:calculator',
+				body: calculator
+			},
+			{
+				name: 'comparison',
+				title: t('app.costs.comparison'),
+				icon: 'lucide:scale',
+				body: comparison
+			},
+			{ name: 'rates', title: t('app.costs.by_month'), icon: 'lucide:grid-3x3', body: rates }
 		]}
 	/>
 	<Sheet
@@ -450,7 +356,7 @@
 		on_open_change={(open) => !open && (chosenBank = null)}
 		title={chosenBank === null
 			? ''
-			: `${chosenBank.facility.bank?.code ?? '—'} · ${chosenBank.facility.name}`}
+			: `${chosenBank.facility.bank_code} · ${chosenBank.facility.name}`}
 	>
 		{#if chosenBank !== null}
 			{@const facility = chosenBank.facility}
@@ -500,11 +406,11 @@
 						values={{
 							status: 'earmarked',
 							product,
-							...(Number(amount) > 0 ? { amount: String(Number(amount)) } : {}),
+							...(parsedAmount === null ? {} : { amount: parsedAmount }),
 							...(supplier === null ? {} : { supplier }),
 							...(mayAllocate
 								? { facility: facility.id }
-								: { notes: `${facility.bank?.code ?? '—'} · ${facility.name}` })
+								: { notes: `${facility.bank_code} · ${facility.name}` })
 						}}
 						fields={[
 							...(mayAllocate ? (['facility'] as const) : []),

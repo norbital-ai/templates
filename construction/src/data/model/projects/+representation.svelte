@@ -1,8 +1,4 @@
 <script lang="ts">
-	/**
-	 * Project Hub shell: Record form + tabs composed from focused co-located tab components
-	 * (`ProjectProgrammeTab`, `ProjectBimTab`, `ProjectFinanceTab`).
-	 */
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
@@ -271,7 +267,7 @@
 			{ctx}
 			of="adhoc_costs"
 			mode="create"
-			values={{ project_id: id, currency: record?.currency ?? 'SGD' }}
+			values={{ project_id: id }}
 			on_done={() => (createSheet = null)}
 		/>
 	{:else if createSheet?.kind === 'sustainability_log' && id}

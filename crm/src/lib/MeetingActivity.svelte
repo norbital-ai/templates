@@ -1,25 +1,21 @@
 <script lang="ts">
-	/**
-	 * One meeting or recording activity. Once it has a recording, what was said (each recording's audio, speakers and
-	 * transcript) reads beside what was made of it: the minutes, written from every transcript and again on demand once
-	 * speakers are named, and the activity's own fields. `Action items` are the tasks it led to. A recording is captured
-	 * here (pause and resume, kept in IndexedDB until it is saved) or uploaded, as many as the meeting has.
-	 */
 	import RunProgress from './RunProgress.svelte';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { FileRef, Id } from '@norbital-ai/fuselage';
 	import { watch } from '@norbital-ai/ui/behaviors';
-	import { async_action, attach, fork } from '@norbital-ai/ui/effect';
-	import { Duration, Effect, Exit, Fiber, Scope, Semaphore } from 'effect';
-	import { captureMeetingAudio } from './meeting-capture.js';
-	import type { RecordSection, RecordView } from '@norbital-ai/ui';
+	import { attach, fork } from '@norbital-ai/ui/effect';
+	import { Duration, Effect, Exit, Scope, Semaphore } from 'effect';
+	import type { FieldEditor, RecordSection, RecordView, Value } from '@norbital-ai/ui';
 	import {
 		Badge,
 		Button,
 		Combobox,
 		EmptyState,
+		FieldControl,
+		FileInput,
 		Form,
 		Icon,
+		Picker,
 		ReadonlyMarkdown,
 		RecordShell,
 		RunStatus,
@@ -31,26 +27,15 @@
 		notify_outcome,
 		use_act
 	} from '@norbital-ai/ui';
-	import { Cluster, Inline, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
+	import { Cluster, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
 	import { transcriptMarkdown, type Segment } from './ai.js';
 	import MeetingVoices from './MeetingVoices.svelte';
-	import {
-		buildRecordingFile,
-		clearRecordingDraft,
-		loadRecordingDraft,
-		RecordingUnreadable,
-		saveRecordingDraft,
-		type DraftStoreFailed,
-		type DraftStoreUnavailable,
-		type PersistedRecording
-	} from './recording-store.js';
+	import { AUDIO_UPLOAD_KIND, createRecordingCapture } from './recording-capture.svelte.js';
 	import { loadVoiceModel, VOICE_PROFILE_LIMIT, type VoiceModel } from './voice.js';
 
 	let { view, ctx }: { view: RecordView<'activities'>; ctx: PageContext } = $props();
+	const uid = $props.id();
 	const t = ctx.t;
-	const clock = $derived(
-		new Intl.DurationFormat(ctx.locale, { style: 'digital', hoursDisplay: 'auto' })
-	);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const isMeeting = $derived(record?.kind === 'meeting');
 	const SCHEDULE = [
@@ -65,6 +50,9 @@
 		'calendar_notify'
 	] as const;
 	const calendar = $derived(isMeeting ? record?.$sync?.['google_calendar'] : undefined);
+	const companyWhere = $derived(
+		record?.company ? { company_id: { eq: record.company } } : undefined
+	);
 
 	const sections = $derived<RecordSection[]>([
 		{
@@ -111,7 +99,6 @@
 				})
 	);
 
-	/** Read once for every recording on the page: each separated speaker, with its contact's consent. */
 	const speakersQuery = $derived(
 		record === null
 			? null
@@ -170,22 +157,18 @@
 		readonly revision: number;
 	};
 
-	const recordingItems = $derived.by((): readonly RecordingItem[] => {
-		const list: RecordingItem[] = [];
-		for (const rec of recordingsQuery?.current?.rows ?? []) {
-			list.push({
-				id: rec.id,
-				title: rec.title ?? rec.audio.name,
-				audio: rec.audio,
-				transcription: rec.transcription,
-				transcription_error: rec.transcription_error ?? null,
-				segments: rec.segments ?? [],
-				speakers: speakersByRecording.get(rec.id) ?? [],
-				revision: rec.revision
-			});
-		}
-		return list;
-	});
+	const recordingItems = $derived.by((): readonly RecordingItem[] =>
+		(recordingsQuery?.current?.rows ?? []).map((rec) => ({
+			id: rec.id,
+			title: rec.title ?? rec.audio.name,
+			audio: rec.audio,
+			transcription: rec.transcription,
+			transcription_error: rec.transcription_error ?? null,
+			segments: rec.segments ?? [],
+			speakers: speakersByRecording.get(rec.id) ?? [],
+			revision: rec.revision
+		}))
+	);
 
 	const hasTranscribed = $derived(recordingItems.some((r) => r.transcription === 'done'));
 	const anyTranscribing = $derived(recordingItems.some((r) => r.transcription === 'pending'));
@@ -219,7 +202,6 @@
 						: t('meetings.step.failed')
 	);
 
-	/** Maps raw diarizer UUID/hash labels to readable `Speaker 1`, `Speaker 2`, etc. */
 	function speakerLabels(speakers: readonly SpeakerRow[]): ReadonlyMap<string, string> {
 		const map = new Map<string, string>();
 		let n = 1;
@@ -244,93 +226,31 @@
 		);
 	}
 
-	type CaptureState =
-		| { readonly kind: 'idle' }
-		| { readonly kind: 'draft'; readonly draft: PersistedRecording }
-		| { readonly kind: 'starting'; readonly priorDraft: PersistedRecording | null }
-		| {
-				readonly kind: 'recording';
-				readonly recorder: MediaRecorder;
-				readonly seconds: number;
-				readonly draft: PersistedRecording | null;
-		  }
-		| {
-				readonly kind: 'paused';
-				readonly recorder: MediaRecorder;
-				readonly seconds: number;
-				readonly draft: PersistedRecording | null;
-		  }
-		| { readonly kind: 'uploading'; readonly priorDraft: PersistedRecording | null }
-		| { readonly kind: 'discarding' };
-
-	type CaptureSession = {
-		discarded: boolean;
-		readonly priorSegments: readonly (readonly Blob[])[];
-	};
-
 	let run = $state<string | null>(null);
-	let captureState = $state<CaptureState>({ kind: 'idle' });
-	let problem = $state<string | null>(null);
-	let fileInput = $state<HTMLInputElement | null>(null);
-	let activeParts: Blob[] = [];
-	let activeMime = '';
-	let startedAtIso = '';
-	let activeSeconds = 0;
-	let activeSession: CaptureSession | null = null;
-	let activeCapture: Fiber.Fiber<PersistedRecording | null> | null = null;
-	let owner = $state.raw<Scope.Scope | undefined>(undefined);
+	let uploadRefs = $state<readonly FileRef[]>([]);
 	const storageKey = $derived(record === null ? null : `activity:${record.id}`);
-	const isBusy = $derived(
-		captureState.kind === 'starting' ||
-			captureState.kind === 'uploading' ||
-			captureState.kind === 'discarding'
-	);
 
-	/** No IndexedDB here keeps no draft; a store that refuses says why. */
-	const reportStore = <A,>(effect: Effect.Effect<A, DraftStoreUnavailable | DraftStoreFailed>) =>
-		effect.pipe(
-			Effect.catchTags({
-				DraftStoreUnavailable: () => Effect.void,
-				DraftStoreFailed: (error) =>
-					Effect.sync(() => {
-						problem =
-							error.code === 'corrupted' ? t('errors.recording_draft_corrupted') : error.message;
-					})
-			})
-		);
-
-	const draftLoader = async_action((key: string) =>
-		reportStore(
-			loadRecordingDraft(key).pipe(
-				Effect.tap((draft) =>
-					Effect.sync(() => {
-						if (storageKey !== key) return;
-						if (captureState.kind === 'idle' || captureState.kind === 'draft')
-							captureState = draft !== null ? { kind: 'draft', draft } : { kind: 'idle' };
-					})
-				)
-			)
-		)
-	);
+	const capture = createRecordingCapture({
+		getLocale: () => ctx.locale,
+		getStorageKey: () => storageKey,
+		deniedMessage: () => t('meetings.mic_denied'),
+		corruptedMessage: () => t('errors.recording_draft_corrupted'),
+		emptyMessage: () => t('errors.recording_empty')
+	});
 
 	watch(
 		() => storageKey,
 		(key) => {
-			if (key === null) {
-				draftLoader.cancel();
-				return;
-			}
-			draftLoader.run(key);
-			return () => draftLoader.cancel();
+			capture.load(key);
+			return () => capture.cancelLoad();
 		}
 	);
 
-	/** The voice model, loaded on first use and shared by every recording on the page until it closes. */
 	let voiceModel = $state.raw<VoiceModel | undefined>(undefined);
 	const lifetime = attach(() =>
 		Effect.gen(function* () {
 			const scope = yield* Scope.Scope;
-			owner = scope;
+			capture.setScope(scope);
 			const session = yield* Effect.cachedWithTTL(
 				loadVoiceModel().pipe(Scope.provide(scope)),
 				(exit) => (Exit.isSuccess(exit) ? Duration.infinity : Duration.zero)
@@ -341,7 +261,7 @@
 		}).pipe(
 			Effect.ensuring(
 				Effect.sync(() => {
-					owner = undefined;
+					capture.setScope(undefined);
 					voiceModel = undefined;
 				})
 			)
@@ -349,6 +269,24 @@
 	);
 
 	const act = use_act(ctx);
+	const isFileRef = (v: unknown): v is FileRef =>
+		typeof v === 'object' && v !== null && 'id' in v && 'name' in v && 'mime' in v;
+
+	function onAudioUploaded(next: Value) {
+		const meeting = record;
+		const refs = Array.isArray(next) ? next.filter(isFileRef) : [];
+		if (meeting === null || refs.length === 0) {
+			uploadRefs = [];
+			return;
+		}
+		uploadRefs = [];
+		capture.problem = null;
+		act.run(
+			ctx.create.meeting_recordings(
+				refs.map((audio) => ({ meeting: meeting.id, title: audio.name, audio }))
+			)
+		);
+	}
 
 	function retryRecording(item: RecordingItem): void {
 		act.run(
@@ -390,319 +328,28 @@
 	}
 
 	function refreshMinutes(): void {
-		if (record === null) return;
+		if (record === null || !hasTranscribed || notesBusy || act.pending) return;
 		const handle = ctx.run('meeting_notes', { meeting: record.id });
 		run = handle.id;
 		act.run(handle);
 	}
 
-	const persistMeetingDraft = Effect.fnUntraced(function* (
-		extraSegments: readonly (readonly Blob[])[],
-		session: CaptureSession | null
-	) {
-		if (storageKey === null || session?.discarded) return null;
-		const segments = [...extraSegments, ...(activeParts.length > 0 ? [[...activeParts]] : [])];
-		if (segments.length === 0) return null;
-		const currentDraft =
-			captureState.kind === 'draft'
-				? captureState.draft
-				: captureState.kind === 'recording' || captureState.kind === 'paused'
-					? captureState.draft
-					: captureState.kind === 'uploading'
-						? captureState.priorDraft
-						: null;
-		const elapsedSeconds =
-			session !== null
-				? activeSeconds
-				: captureState.kind === 'recording' || captureState.kind === 'paused'
-					? captureState.seconds
-					: captureState.kind === 'uploading'
-						? activeSeconds
-						: (currentDraft?.elapsedSeconds ?? 0);
-		const draft: PersistedRecording = {
-			key: storageKey,
-			startedAt: startedAtIso || new Date().toISOString(),
-			elapsedSeconds,
-			mimeType: activeMime || currentDraft?.mimeType || 'audio/webm',
-			segments,
-			updatedAt: new Date().toISOString()
-		};
-		if (captureState.kind === 'recording' || captureState.kind === 'paused') {
-			captureState = { ...captureState, draft };
-		} else if (captureState.kind === 'idle' || captureState.kind === 'draft') {
-			captureState = { kind: 'draft', draft };
-		}
-		yield* reportStore(saveRecordingDraft(draft));
-		return session?.discarded ? null : draft;
-	});
-
-	function record_(existing: PersistedRecording | null = null): void {
+	function saveCaptured(): void {
 		const meeting = record;
-		const scope = owner;
-		const key = storageKey;
-		if (
-			meeting === null ||
-			scope === undefined ||
-			key === null ||
-			(captureState.kind !== 'idle' && captureState.kind !== 'draft')
-		)
-			return;
-		problem = null;
-		captureState = { kind: 'starting', priorDraft: existing };
-		const priorSegments = existing?.segments ?? [];
-		const baseSeconds = existing?.elapsedSeconds ?? 0;
-		const session: CaptureSession = { discarded: false, priorSegments };
-		activeSession = session;
-		activeSeconds = baseSeconds;
-		startedAtIso = existing?.startedAt ?? new Date().toISOString();
-		activeParts = [];
-		activeMime = existing?.mimeType ?? '';
-		const capture = captureMeetingAudio({
-			denied: t('meetings.mic_denied'),
-			ready: (next) => {
-				if (session.discarded) {
-					if (next.state !== 'inactive') next.stop();
-					return;
-				}
-				activeMime = next.mimeType || activeMime || 'audio/webm';
-				captureState = {
-					kind: 'recording',
-					recorder: next,
-					seconds: baseSeconds,
-					draft: existing
-				};
-			},
-			tick: () => {
-				if (!session.discarded && captureState.kind === 'recording') {
-					activeSeconds += 1;
-					captureState = { ...captureState, seconds: activeSeconds };
-				}
-			},
-			chunk: (part) => {
-				if (session.discarded) return;
-				activeParts.push(part);
-				fork(persistMeetingDraft(priorSegments, session));
-			}
-		}).pipe(
-			Effect.ensuring(
-				Effect.sync(() => {
-					if (session.discarded) return;
-					if (
-						captureState.kind === 'starting' ||
-						captureState.kind === 'recording' ||
-						captureState.kind === 'paused'
-					) {
-						const restDraft =
-							captureState.kind === 'starting' ? captureState.priorDraft : captureState.draft;
-						captureState =
-							restDraft !== null ? { kind: 'draft', draft: restDraft } : { kind: 'idle' };
-					}
-				})
-			)
-		);
-		const operation = Effect.fn('Meeting.recordCapture')(function* () {
-			const audio = yield* capture;
-			if (session.discarded) return null;
-			activeMime = audio.mimeType || activeMime;
-			if (audio.parts.length > 0) activeParts = [...audio.parts];
-			return yield* persistMeetingDraft(priorSegments, session);
-		})().pipe(
-			Effect.catch((error) =>
-				Effect.sync(() => {
-					problem = error.message;
-					return null;
-				})
-			),
-			Effect.ensuring(
-				Effect.sync(() => {
-					if (activeSession === session) {
-						activeSession = null;
-						activeCapture = null;
-					}
-				})
-			)
-		);
-		fork(
-			operation.pipe(
-				Effect.forkIn(scope),
-				Effect.tap((fiber) =>
-					Effect.sync(() => {
-						if (activeSession === session) activeCapture = fiber;
-					})
-				)
-			)
-		);
-	}
-
-	function pause_(): void {
-		if (captureState.kind === 'recording' && captureState.recorder.state === 'recording') {
-			captureState.recorder.pause();
-			captureState = {
-				kind: 'paused',
-				recorder: captureState.recorder,
-				seconds: captureState.seconds,
-				draft: captureState.draft
-			};
-			fork(persistMeetingDraft(activeSession?.priorSegments ?? [], activeSession));
-		}
-	}
-
-	function resume_(): void {
-		if (captureState.kind === 'paused' && captureState.recorder.state === 'paused') {
-			captureState.recorder.resume();
-			captureState = {
-				kind: 'recording',
-				recorder: captureState.recorder,
-				seconds: captureState.seconds,
-				draft: captureState.draft
-			};
-			return;
-		}
-		if (captureState.kind === 'draft') {
-			record_(captureState.draft);
-		}
-	}
-
-	/** Stops the live capture as it is now; the effect answers its last stored draft once that chunk is saved. */
-	function stopCapture(): Effect.Effect<PersistedRecording | null> {
-		const recorder =
-			captureState.kind === 'recording' || captureState.kind === 'paused'
-				? captureState.recorder
-				: null;
-		const pending = activeCapture;
-		return Effect.gen(function* () {
-			if (recorder !== null && recorder.state !== 'inactive') recorder.stop();
-			if (pending === null) return null;
-			const exit = yield* Fiber.await(pending);
-			return Exit.isSuccess(exit) ? exit.value : null;
-		});
-	}
-
-	function discard_(): void {
-		if (captureState.kind === 'discarding' || captureState.kind === 'uploading') return;
-		const key = storageKey;
-		if (activeSession !== null) activeSession.discarded = true;
-		const stopping = stopCapture();
-		captureState = { kind: 'discarding' };
-		activeParts = [];
-		fork(
+		if (meeting === null) return;
+		capture.commit(meeting.subject || 'recording', (file) =>
 			Effect.gen(function* () {
-				yield* stopping;
-				if (key !== null) yield* reportStore(clearRecordingDraft(key));
-			}).pipe(
-				Effect.ensuring(
-					Effect.sync(() => {
-						captureState = { kind: 'idle' };
-						if (storageKey !== key && storageKey !== null) draftLoader.run(storageKey);
-					})
-				)
-			)
-		);
-	}
-
-	function uploadFiles(files: readonly File[]): void {
-		const meeting = record;
-		if (
-			meeting === null ||
-			files.length === 0 ||
-			(captureState.kind !== 'idle' && captureState.kind !== 'draft')
-		)
-			return;
-		const priorDraft = captureState.kind === 'draft' ? captureState.draft : null;
-		problem = null;
-		captureState = { kind: 'uploading', priorDraft };
-		fork(
-			Effect.forEach(
-				files,
-				(file) =>
-					ctx
-						.upload(file, 'meeting_recordings.audio')
-						.pipe(Effect.map((audio) => ({ meeting: meeting.id, title: file.name, audio }))),
-				{ concurrency: 2 }
-			).pipe(
-				Effect.flatMap((rows) => ctx.create.meeting_recordings(rows)),
-				Effect.tap((outcome) =>
-					Effect.sync(() => {
-						if (outcome.kind === 'committed') return;
-						notify_outcome(ctx, outcome);
-						problem = t('meetings.failed');
-					})
-				),
-				Effect.ensuring(
-					Effect.sync(() => {
-						captureState =
-							priorDraft !== null ? { kind: 'draft', draft: priorDraft } : { kind: 'idle' };
-					})
-				)
-			),
-			(error) => {
-				problem = error.message;
-			}
-		);
-	}
-
-	function save_(): void {
-		const meeting = record;
-		const key = storageKey;
-		if (
-			meeting === null ||
-			key === null ||
-			(captureState.kind !== 'draft' &&
-				captureState.kind !== 'recording' &&
-				captureState.kind !== 'paused')
-		)
-			return;
-		problem = null;
-		const elapsedSeconds =
-			captureState.kind === 'recording' || captureState.kind === 'paused'
-				? captureState.seconds
-				: captureState.draft.elapsedSeconds;
-		const priorDraft = captureState.draft;
-		const stopping = stopCapture();
-		captureState = { kind: 'uploading', priorDraft };
-		fork(
-			Effect.gen(function* () {
-				const draft: PersistedRecording | null =
-					(yield* stopping) ??
-					priorDraft ??
-					(activeParts.length > 0
-						? {
-								key,
-								startedAt: startedAtIso || new Date().toISOString(),
-								elapsedSeconds,
-								mimeType: activeMime || 'audio/webm',
-								segments: [[...activeParts]],
-								updatedAt: new Date().toISOString()
-							}
-						: null);
-				if (draft === null) {
-					captureState = { kind: 'idle' };
-					return;
-				}
-				captureState = { kind: 'uploading', priorDraft: draft };
-				const file = yield* buildRecordingFile(draft, meeting.subject || 'recording');
 				const audio = yield* ctx.upload(file, 'meeting_recordings.audio');
 				const outcome = yield* ctx.create.meeting_recordings([
 					{ meeting: meeting.id, title: file.name, audio }
 				]);
 				if (outcome.kind !== 'committed') {
 					notify_outcome(ctx, outcome);
-					problem = t('meetings.failed');
-					captureState = { kind: 'draft', draft };
-					return;
+					capture.problem = t('meetings.failed');
+					return 'keep_draft' as const;
 				}
-				yield* reportStore(clearRecordingDraft(key));
-				activeParts = [];
-				captureState = { kind: 'idle' };
-			}),
-			(error) => {
-				problem =
-					error instanceof RecordingUnreadable && error.code === 'empty'
-						? t('errors.recording_empty')
-						: error.message;
-				const draft = captureState.kind === 'uploading' ? captureState.priorDraft : null;
-				captureState = draft !== null ? { kind: 'draft', draft } : { kind: 'idle' };
-			}
+				return 'committed' as const;
+			})
 		);
 	}
 
@@ -727,8 +374,32 @@
 	);
 </script>
 
+{#snippet scopedProject(field: FieldEditor)}
+	<Picker
+		{ctx}
+		of="projects"
+		id={field.id}
+		value={typeof field.value === 'string' ? field.value : null}
+		on_change={field.on_change}
+		{...companyWhere ? { where: companyWhere } : {}}
+		disabled={field.disabled}
+	/>
+{/snippet}
+
+{#snippet scopedContact(field: FieldEditor)}
+	<Picker
+		{ctx}
+		of="contacts"
+		id={field.id}
+		value={typeof field.value === 'string' ? field.value : null}
+		on_change={field.on_change}
+		{...companyWhere ? { where: companyWhere } : {}}
+		disabled={field.disabled}
+	/>
+{/snippet}
+
 {#snippet header()}
-	<span class="w-44 max-w-full truncate text-meta" role="status">
+	<span class="truncate text-meta" role="status">
 		{#if calendar?.status === 'failed'}
 			<span class="text-destructive" title={calendar.message}>{calendar.message}</span>
 		{:else if calendar?.status === 'pending'}
@@ -737,11 +408,13 @@
 			{headerStatus}
 		{/if}
 	</span>
-	{#if hasTranscribed && !notesBusy}
-		<Button variant="outline" disabled={act.pending} onclick={refreshMinutes}>
-			{t('meetings.refresh_minutes')}
-		</Button>
-	{/if}
+	<Button
+		variant="outline"
+		disabled={!hasTranscribed || notesBusy || act.pending}
+		onclick={refreshMinutes}
+	>
+		{t('meetings.refresh_minutes')}
+	</Button>
 	<RunProgress
 		label={t('meetings.notes')}
 		run={run ?? (notesBusy ? (latestNotesRun?.id ?? null) : null)}
@@ -756,72 +429,71 @@
 
 {#snippet recordings()}
 	<Stack gap="md">
-		<input
-			bind:this={fileInput}
-			type="file"
-			accept="audio/*,video/*"
-			multiple
-			class="hidden"
-			onchange={(event) => {
-				const list = event.currentTarget.files;
-				if (list && list.length > 0) {
-					uploadFiles(Array.from(list));
-					event.currentTarget.value = '';
-				}
-			}}
-		/>
 		<Section
 			name="capture"
 			icon="lucide:mic"
 			title={t('activities.choice.recording')}
-			problems={problem === null ? [] : [problem]}
+			problems={capture.problem === null ? [] : [capture.problem]}
 			first
 		>
-			<Cluster gap="sm" align="center">
-				{#if captureState.kind === 'draft'}
-					<Button disabled={isBusy} onclick={resume_}>{t('meetings.resume')}</Button>
-					<Button variant="outline" disabled={isBusy} onclick={save_}>
-						{t('meetings.save_recording')}
-					</Button>
-					<Button variant="ghost" disabled={isBusy} onclick={discard_}>
-						{t('meetings.discard')}
-					</Button>
-					<span class="text-sm tabular-nums" role="status">
-						{t('meetings.paused')}
-						{clock.format(Duration.parts(Duration.seconds(captureState.draft.elapsedSeconds)))}
-					</span>
-				{:else if captureState.kind === 'recording' || captureState.kind === 'paused'}
-					{#if captureState.kind === 'paused'}
-						<Button disabled={isBusy} onclick={resume_}>{t('meetings.resume')}</Button>
+			<Stack gap="sm">
+				<Cluster gap="sm" align="center">
+					{#if capture.state.kind === 'draft'}
+						<Button disabled={capture.isBusy} onclick={capture.resume}>
+							{t('meetings.resume')}
+						</Button>
+						<Button variant="outline" disabled={capture.isBusy} onclick={saveCaptured}>
+							{t('meetings.save_recording')}
+						</Button>
+						<Button variant="ghost" disabled={capture.isBusy} onclick={capture.discard}>
+							{t('meetings.discard')}
+						</Button>
+						<span class="text-sm tabular-nums" role="status">
+							{t('meetings.paused')}
+							{capture.formatDuration(capture.state.draft.elapsedSeconds)}
+						</span>
+					{:else if capture.state.kind === 'recording' || capture.state.kind === 'paused'}
+						{#if capture.state.kind === 'paused'}
+							<Button disabled={capture.isBusy} onclick={capture.resume}>
+								{t('meetings.resume')}
+							</Button>
+						{:else}
+							<Button variant="outline" disabled={capture.isBusy} onclick={capture.pause}>
+								{t('meetings.pause')}
+							</Button>
+						{/if}
+						<Button disabled={capture.isBusy} onclick={saveCaptured}>
+							{t('meetings.stop_and_save')}
+						</Button>
+						<Button variant="ghost" disabled={capture.isBusy} onclick={capture.discard}>
+							{t('meetings.discard')}
+						</Button>
+						<span class="text-sm tabular-nums" role="status">
+							{t(capture.state.kind === 'paused' ? 'meetings.paused' : 'meetings.recording')}
+							{capture.formatDuration(capture.state.seconds)}
+						</span>
 					{:else}
-						<Button variant="outline" disabled={isBusy} onclick={pause_}>
-							{t('meetings.pause')}
+						<Button disabled={capture.isBusy} onclick={() => capture.start(null)}>
+							<Icon name="lucide:mic" class="size-3.5" />
+							{t('meetings.record_start')}
 						</Button>
 					{/if}
-					<Button disabled={isBusy} onclick={save_}>
-						{t('meetings.stop_and_save')}
-					</Button>
-					<Button variant="ghost" disabled={isBusy} onclick={discard_}>
-						{t('meetings.discard')}
-					</Button>
-					<span class="text-sm tabular-nums" role="status">
-						{t(captureState.kind === 'paused' ? 'meetings.paused' : 'meetings.recording')}
-						{clock.format(Duration.parts(Duration.seconds(captureState.seconds)))}
-					</span>
-				{:else}
-					<Button disabled={isBusy} onclick={() => record_(null)}>
-						<Icon name="lucide:mic" class="mr-1.5 size-3.5" />
-						{t('meetings.record_start')}
-					</Button>
-					<Button variant="outline" disabled={isBusy} onclick={() => fileInput?.click()}>
-						<Icon name="lucide:upload" class="mr-1.5 size-3.5" />
-						{t('meetings.upload_audio')}
-					</Button>
-				{/if}
-				{#if captureState.kind === 'uploading'}<span class="text-meta" role="status">
-						{t('meetings.uploading')}
-					</span>{/if}
-			</Cluster>
+					{#if capture.state.kind === 'saving'}
+						<span class="text-meta" role="status">{t('meetings.uploading')}</span>
+					{/if}
+				</Cluster>
+				<FieldControl id={`${uid}-upload`} label={t('meetings.upload_audio')}>
+					<FileInput
+						{ctx}
+						id={`${uid}-upload`}
+						kind={AUDIO_UPLOAD_KIND}
+						name="meeting_recordings.audio"
+						value={uploadRefs}
+						disabled={capture.isBusy || act.pending}
+						on_change={onAudioUploaded}
+					/>
+				</FieldControl>
+			</Stack>
 		</Section>
 
 		{#each recordingItems as item (item.id)}
@@ -848,6 +520,7 @@
 					{/if}
 					<Button
 						variant="ghost"
+						size="icon"
 						aria-label={t('meetings.delete_recording')}
 						disabled={act.pending}
 						onclick={() => deleteRecording(item)}
@@ -889,21 +562,21 @@
 								{labelMap}
 							/>
 						{/if}
-						<Cluster gap="sm" align="center">
+						<Cluster gap="sm" align="end">
 							{#each item.speakers as sp (sp.id)}
-								<Inline gap="xs" align="center">
-									<span class="text-meta">{labelMap.get(sp.label) ?? sp.label}</span>
+								{@const speakerLabel = labelMap.get(sp.label) ?? sp.label}
+								<FieldControl id={`${uid}-sp-${sp.id}`} label={speakerLabel} dense>
 									<Combobox
+										id={`${uid}-sp-${sp.id}`}
 										variant="ghost"
 										clearable
-										aria-label={labelMap.get(sp.label) ?? sp.label}
 										placeholder={sp.name ?? t('meetings.pick_speaker')}
 										value={sp.contact?.id ?? null}
 										disabled={act.pending}
 										options={contacts.map((c) => ({ value: c.id, label: c.full_name }))}
 										on_change={(value) => assignSpeakerContact(sp, value ?? null)}
 									/>
-								</Inline>
+								</FieldControl>
 							{/each}
 						</Cluster>
 					{/if}
@@ -923,9 +596,9 @@
 		{#if record?.notes}
 			<ReadonlyMarkdown value={record.notes} />
 		{:else if anyTranscribing || notesBusy}
-			<Cluster gap="sm" align="center" justify="center" class="py-10">
+			<Cluster gap="sm" align="center" justify="center">
 				<Spinner class="size-4" />
-				<span class="text-sm text-muted-foreground">
+				<span class="text-meta" role="status">
 					{t(anyTranscribing ? 'meetings.transcribing' : 'meetings.notes_generating')}
 				</span>
 			</Cluster>
@@ -955,6 +628,7 @@
 			{record}
 			{fields}
 			{sections}
+			editors={{ project_id: scopedProject, contact_id: scopedContact }}
 			size="content"
 		/>
 	{/if}

@@ -1,10 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
 import { CHARGE_TYPES } from '../../../../lib/charges.js';
-/**
- * An actual charge on a line: commission, cable, SWIFT and the rest, at drawdown or at settlement, from the bank's
- * advice or typed in by Treasury (for example the bank's minimum). A stage with any actual charge, even 0, is no
- * longer estimated from the fee rules; removing its charges estimates it again.
- */
 export default model('drawdown_charge', {
 	description: 'models.drawdown_charge.description',
 	icon: 'lucide:receipt',
@@ -20,8 +15,18 @@ export default model('drawdown_charge', {
 		description: { kind: 'text', optional: true },
 		currency: { kind: 'currency', default: 'USD' },
 		amount: { kind: 'money', currency: 'currency', scale: 2 },
-		fx_rate_to_usd: { kind: 'decimal', scale: 12, min: 0, default: 1 },
+		fx_rate_to_usd: { kind: 'decimal', scale: 12, default: 1 },
 		amount_usd: { kind: 'decimal', scale: 2, computed: 'round(amount * fx_rate_to_usd, 2)' }
+	},
+	constraints: {
+		amount_not_negative: {
+			check: { amount: { gte: 0 } },
+			message: 'errors.amount_negative'
+		},
+		fx_rate_positive: {
+			check: { fx_rate_to_usd: { gt: 0 } },
+			message: 'errors.rate_positive'
+		}
 	},
 	queries: {
 		default: {

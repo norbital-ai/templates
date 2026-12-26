@@ -1,8 +1,4 @@
 <script lang="ts">
-	/**
-	 * One line of the book: what it is, the figures a person or a statement enters (the totals are worked out on save)
-	 * and what to research; then, once the agent has run, what it calculated and what it read, for reading only.
-	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Chart,
@@ -14,6 +10,7 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Bound, Grid, Stack } from '@norbital-ai/ui/layout';
+	import { isSafeHttpUrl, providerName } from '../../../lib/portfolio/market.ts';
 
 	let { ctx, view }: { ctx: PageContext; view: RecordView<'holding'> } = $props();
 	const t = ctx.t;
@@ -24,8 +21,7 @@
 	const money = (value: string | null, currency: string) =>
 		value === null ? '—' : format({ kind: 'money' }, value, { locale: ctx.locale, currency });
 
-	/** What the agent calculates from the quotes; the line's own fields, never edited here. */
-	const CALCULATED = [
+	const PRIMARY_SIGNALS = [
 		'live_price',
 		'live_value_base',
 		'live_change_pct',
@@ -35,18 +31,24 @@
 		'trend',
 		'pressure',
 		'movement',
+		'price_updated_at'
+	] as const;
+
+	const TECHNICAL_SIGNALS = [
 		'volume_ratio',
 		'rsi',
 		'money_flow',
 		'from_high_pct',
-		'volatility_pct',
-		'price_updated_at'
+		'volatility_pct'
 	] as const;
-	const day = new Intl.DateTimeFormat(ctx.locale, {
-		month: 'short',
-		day: 'numeric',
-		timeZone: 'UTC'
-	});
+
+	const day = $derived(
+		new Intl.DateTimeFormat(ctx.locale, {
+			month: 'short',
+			day: 'numeric',
+			timeZone: 'UTC'
+		})
+	);
 	const pnl = $derived(
 		(record?.pnl_history ?? []).map((one) => ({
 			date: day.format(new Date(`${one.date}T00:00:00Z`)),
@@ -61,6 +63,7 @@
 		{@const priced = asset_class !== 'cash' && asset_class !== 'loan'}
 		{@const currency = form.get('currency')}
 		{@const foreign = typeof currency === 'string' && currency !== base}
+		{@const statementBase = record?.statement_base_currency ?? base}
 
 		<Section
 			first
@@ -87,7 +90,7 @@
 			{...record === null
 				? {}
 				: {
-						summary: `${money(record.value_base, base)}${record.unrealised_pl === null ? '' : ` · ${t('component.dashboard.pnl')} ${money(record.unrealised_pl, record.currency)}`}`
+						summary: `${money(record.value_base, statementBase)}${record.unrealised_pl === null ? '' : ` · ${t('component.dashboard.pnl')} ${money(record.unrealised_pl, record.currency)}`}`
 					}}
 		>
 			<Grid minimum="compact">
@@ -131,17 +134,16 @@
 				<Stack gap="md">
 					{#if record.quote_basis}
 						{@const basis = record.quote_basis}
-						<p class="text-meta break-words">
-							{basis.currency} · {basis.observed_at == null
+						<p class="text-meta">
+							{providerName(basis.source)} · {basis.currency} · {basis.observed_at == null
 								? t('component.holding.unknown_market_time')
 								: format({ kind: 'instant' }, basis.observed_at, { locale: ctx.locale })}
-							<br /><span class="break-words">{basis.source}</span>
 						</p>
 					{:else}
 						<p class="text-meta">{t('component.holding.no_basis')}</p>
 					{/if}
 					<Grid minimum="compact">
-						{#each CALCULATED as name (name)}<Field {ctx} {name} readonly />{/each}
+						{#each PRIMARY_SIGNALS as name (name)}<Field {ctx} {name} readonly />{/each}
 					</Grid>
 					{#if pnl.length > 1}
 						<Bound height="16rem">
@@ -158,36 +160,56 @@
 					{/if}
 				</Stack>
 			</Section>
+
+			<Section
+				name="technicals"
+				icon="lucide:gauge"
+				title={t('component.holding.section_technicals')}
+				default_open={false}
+				summary={t('component.holding.technicals_summary')}
+			>
+				<Grid minimum="compact">
+					{#each TECHNICAL_SIGNALS as name (name)}<Field {ctx} {name} readonly />{/each}
+				</Grid>
+			</Section>
 		{/if}
 
-		{#if record !== null && record.research_at !== null}
+		{#if record !== null && (record.research_at !== null || (record.insights ?? []).length > 0)}
 			<Section
 				name="ai_research"
 				icon="lucide:sparkles"
 				title={t('component.holding.section_ai_research')}
-				summary={format({ kind: 'instant' }, record.research_at, { locale: ctx.locale })}
+				{...record.research_at === null
+					? {}
+					: { summary: format({ kind: 'instant' }, record.research_at, { locale: ctx.locale }) }}
 			>
 				<Stack gap="md">
 					{#if record.research_summary !== null}
 						<ReadonlyMarkdown value={record.research_summary} />
 					{/if}
-					<ul class="flex flex-col gap-1.5 text-sm">
-						{#each record.insights ?? [] as insight (insight.url)}
-							<li>
-								<a
-									href={insight.url}
-									target="_blank"
-									rel="noopener noreferrer"
-									class="text-brand-text underline-offset-4 hover:underline"
-								>
-									{insight.headline}
-								</a>
-								{#if insight.source_name}
-									<span class="text-meta">· {insight.source_name}</span>
-								{/if}
-							</li>
-						{/each}
-					</ul>
+					{#if (record.insights ?? []).length > 0}
+						<Stack as="ul" gap="xs" class="text-sm">
+							{#each record.insights ?? [] as insight (insight.url)}
+								<li>
+									{#if isSafeHttpUrl(insight.url)}
+										<a
+											href={insight.url}
+											target="_blank"
+											rel="noopener noreferrer"
+											class="text-brand-text underline-offset-4 hover:underline"
+										>
+											{insight.headline}
+										</a>
+									{:else}
+										<span>{insight.headline}</span>
+									{/if}
+									{#if insight.source_name}
+										<span class="text-meta">· {insight.source_name}</span>
+									{/if}
+								</li>
+							{/each}
+						</Stack>
+					{/if}
 				</Stack>
 			</Section>
 		{/if}

@@ -1,9 +1,13 @@
-import { Effect } from 'effect';
-import { automation, type CreateInput } from '@norbital-ai/fuselage';
-import { computeProjectCommercial } from '../lib/commercial/analytics.js';
+import { BigDecimal, Effect } from 'effect';
+import { automation, type CreateInput, type QueryRow } from '@norbital-ai/fuselage';
+import {
+	certifiedNetOfTax,
+	computeLeafTaskProgress,
+	computeProjectCommercial
+} from '../lib/commercial/analytics.js';
+import { toDecimal } from '../lib/commercial/decimal.js';
 
 const IN_FORCE = ['active', 'completed'] as const;
-/** The inflow documents a claim values: claims and invoices. */
 const CLAIMED = ['progress_claim', 'invoice'] as const;
 
 export default automation({
@@ -11,6 +15,7 @@ export default automation({
 	mode: 'call',
 	input: {
 		project_id: { kind: 'ref', to: 'projects' },
+		contract_id: { kind: 'ref', to: 'contracts', optional: true },
 		issue_date: { kind: 'date', optional: true },
 		description: { kind: 'text', optional: true }
 	},
@@ -32,10 +37,22 @@ export default automation({
 		const project_id = { eq: input.project_id };
 		const claimed = {
 			project_id,
-			direction: { eq: 'inflow' },
-			doc_type: { in: [...CLAIMED] }
-		} as const;
-		// every figure is a SQL total over the project's whole history, never a page of rows
+			direction: { eq: 'inflow' as const },
+			doc_type: { in: [...CLAIMED] },
+			...(input.contract_id ? { contract_id: { eq: input.contract_id } } : {})
+		};
+		// scanned first: a batched read clears what the claim's write is guarded by, so the figures it bills are read after it
+		const wbsTasks: QueryRow<'tasks', 'progress'>[] = [];
+		yield* ctx.query.tasks(
+			{
+				name: 'progress',
+				where: { project_id, status: { ne: 'cancelled' }, wbs_path: { is_null: false } },
+				limit: 500
+			},
+			function* (rows) {
+				wbsTasks.push(...rows);
+			}
+		);
 		const [data, terms] = yield* Effect.all(
 			[
 				Effect.all(
@@ -47,37 +64,46 @@ export default automation({
 						}),
 						contracts: ctx.query.contracts({
 							name: 'default',
-							where: { project_id, status: { in: [...IN_FORCE] } },
+							where: {
+								project_id,
+								status: { in: [...IN_FORCE] },
+								...(input.contract_id
+									? {
+											or: [
+												{ id: { eq: input.contract_id } },
+												{ parent_contract_id: { eq: input.contract_id } }
+											]
+										}
+									: {})
+							},
 							aggregate: { by: ['direction', 'contract_type'], sum: ['contract_value'] }
 						}),
 						tasks: ctx.query.tasks({
 							name: 'default',
-							where: { project_id, status: { ne: 'cancelled' } },
+							where: { project_id, status: { ne: 'cancelled' }, wbs_path: { is_null: true } },
 							aggregate: { count: true, sum: ['progress_pct'] }
 						}),
 						commercial_documents: ctx.query.commercial_documents({
 							name: 'default',
 							where: { ...claimed, status: { in: ['issued', 'verified', 'certified', 'paid'] } },
-							aggregate: { by: ['status'], sum: ['total_amount', 'certified_amount'] }
+							aggregate: { by: ['status', 'tax_rate'], sum: ['subtotal', 'certified_amount'] }
 						})
 					},
 					{ concurrency: 'unbounded' }
 				),
 				Effect.all(
 					{
-						// the client contract in force: the project's retention and tax terms
 						contracts: ctx.query.contracts({
 							name: 'register',
 							where: {
 								project_id,
 								direction: { eq: 'upstream' },
 								contract_type: { ne: 'variation_order' },
-								status: { in: [...IN_FORCE] }
+								status: { in: [...IN_FORCE] },
+								...(input.contract_id ? { id: { eq: input.contract_id } } : {})
 							},
-							order_by: { created_at: 'asc' },
-							limit: 1
+							order_by: { created_at: 'asc' }
 						}),
-						// certified documents with no certified amount count as billed
 						commercial_documents: ctx.query.commercial_documents({
 							name: 'default',
 							where: {
@@ -85,7 +111,7 @@ export default automation({
 								status: { in: ['certified', 'paid'] },
 								certified_amount: { is_null: true }
 							},
-							aggregate: { sum: ['total_amount'] }
+							aggregate: { sum: ['subtotal'] }
 						})
 					},
 					{ concurrency: 'unbounded' }
@@ -97,16 +123,43 @@ export default automation({
 		const project = data.projects.rows[0];
 		if (project === undefined) return yield* ctx.refuse('errors.project_not_found');
 
-		const upstreamContract = terms.contracts.rows[0];
+		const upstreamContracts = terms.contracts.rows;
+		if (upstreamContracts.length === 0)
+			return yield* ctx.refuse('errors.claim_needs_main_contract');
+		if (upstreamContracts.length > 1) {
+			const [first, ...rest] = upstreamContracts;
+			const diverging = rest.some(
+				(c) =>
+					!BigDecimal.equals(toDecimal(c.retention_rate), toDecimal(first?.retention_rate)) ||
+					!BigDecimal.equals(
+						toDecimal(c.retention_cap_rate),
+						toDecimal(first?.retention_cap_rate)
+					) ||
+					!BigDecimal.equals(toDecimal(c.tax_rate), toDecimal(first?.tax_rate))
+			);
+			if (diverging) return yield* ctx.refuse('errors.claim_ambiguous_main_contract');
+		}
+		const upstreamContract =
+			upstreamContracts.find((c) => c.contract_type === 'main_contract') ?? upstreamContracts[0];
 		if (upstreamContract === undefined)
 			return yield* ctx.refuse('errors.claim_needs_main_contract');
 
+		const leafWbs = computeLeafTaskProgress(wbsTasks);
+		const progress = {
+			total: BigDecimal.format(
+				BigDecimal.sum(toDecimal(leafWbs.total), toDecimal(data.tasks.sum?.progress_pct))
+			),
+			tasks: leafWbs.tasks + (data.tasks.count ?? 0)
+		};
+
 		const valued = data.commercial_documents.rows;
 		const certifiedAsCertified = valued.flatMap((b) =>
-			b.key.status === 'certified' || b.key.status === 'paid' ? [b.sum?.certified_amount] : []
+			(b.key.status === 'certified' || b.key.status === 'paid') && b.sum?.certified_amount != null
+				? [BigDecimal.format(certifiedNetOfTax(b.sum.certified_amount, b.key.tax_rate))]
+				: []
 		);
 		const pendingAsBilled = valued.flatMap((b) =>
-			b.key.status === 'issued' || b.key.status === 'verified' ? [b.sum?.total_amount] : []
+			b.key.status === 'issued' || b.key.status === 'verified' ? [b.sum?.subtotal] : []
 		);
 		const summary = computeProjectCommercial({
 			contracts: data.contracts.rows.map((b) => ({
@@ -115,9 +168,9 @@ export default automation({
 				value: b.sum?.contract_value
 			})),
 			client: upstreamContract,
-			progress: { total: data.tasks.sum?.progress_pct, tasks: data.tasks.count ?? 0 },
-			claimed: {
-				certified: [...certifiedAsCertified, terms.commercial_documents.sum?.total_amount],
+			progress,
+			claimedNetOfTax: {
+				certified: [...certifiedAsCertified, terms.commercial_documents.sum?.subtotal],
 				pending: pendingAsBilled
 			}
 		});

@@ -12,12 +12,6 @@ const EARMARK_FIELDS = [
 	'notes'
 ] as const;
 
-/**
- * Finance: opens every treasury page, plans payments as earmarks (and cancels them), keeps the supplier list,
- * keeps every purchase order as Accounts (edit, cancel or reopen it, record its supplier invoices, file or remove any
- * document, the issued LC included). Which banks finance a
- * supplier, and everything on a line once Treasury has allocated it, stay with Treasury.
- */
 export default policy({
 	description: 'Finance: plan earmarks, keep suppliers, record invoices; read everything else.',
 	capabilities: {
@@ -26,7 +20,12 @@ export default policy({
 			'drawdown_cancel',
 			'drawdown_earmark_po',
 			'facility_form_pack',
-			'purchase_order_read'
+			'purchase_order_read',
+			'treasury_overview',
+			'treasury_costs',
+			'month_end_preview',
+			'drawdown_analysis',
+			'hedging_snapshot'
 		]
 	},
 	grants: {

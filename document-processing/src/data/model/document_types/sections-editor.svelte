@@ -1,7 +1,3 @@
-<!--
-@component
-What is read from a document: groups of values, a group that repeats being the lines of a table.
--->
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Checkbox, Combobox, FieldControl, Input } from '@norbital-ai/ui';
@@ -30,18 +26,26 @@ What is read from a document: groups of values, a group that repeats being the l
 			.filter(Boolean);
 </script>
 
-{#snippet field(one: Field, change: (next: Field) => void)}
+{#snippet field(
+	one: Field,
+	change: (next: Field) => void,
+	sectionIndex: number,
+	fieldIndex: number
+)}
+	{@const base = `${prefix}-s${sectionIndex}-f${fieldIndex}`}
 	<Grid minimum="compact" align="end">
-		<FieldControl id={`${prefix}-title`} label={t('type.value')}>
+		<FieldControl id={`${base}-title`} label={t('type.value')}>
 			<Input
+				id={`${base}-title`}
 				value={one.title}
 				aria-label={t('type.value')}
 				{disabled}
 				oninput={(event) => change({ ...one, title: event.currentTarget.value })}
 			/>
 		</FieldControl>
-		<FieldControl id={`${prefix}-type`} label={t('type.kind')}>
+		<FieldControl id={`${base}-type`} label={t('type.kind')}>
 			<Combobox
+				id={`${base}-type`}
 				options={types}
 				value={one.type}
 				aria-label={t('type.kind')}
@@ -52,8 +56,9 @@ What is read from a document: groups of values, a group that repeats being the l
 			/>
 		</FieldControl>
 		{#if one.type === 'choice'}
-			<FieldControl id={`${prefix}-choices`} label={t('type.choices')}>
+			<FieldControl id={`${base}-choices`} label={t('type.choices')}>
 				<Input
+					id={`${base}-choices`}
 					value={(one.choices ?? []).join(', ')}
 					aria-label={t('type.choices')}
 					{disabled}
@@ -61,8 +66,9 @@ What is read from a document: groups of values, a group that repeats being the l
 				/>
 			</FieldControl>
 		{:else if one.type === 'number'}
-			<FieldControl id={`${prefix}-unit`} label={t('type.unit')}>
+			<FieldControl id={`${base}-unit`} label={t('type.unit')}>
 				<Input
+					id={`${base}-unit`}
 					value={one.unit ?? ''}
 					aria-label={t('type.unit')}
 					{disabled}
@@ -70,8 +76,9 @@ What is read from a document: groups of values, a group that repeats being the l
 				/>
 			</FieldControl>
 		{/if}
-		<FieldControl id={`${prefix}-hint`} label={t('type.hint')}>
+		<FieldControl id={`${base}-hint`} label={t('type.hint')}>
 			<Input
+				id={`${base}-hint`}
 				value={one.hint ?? ''}
 				aria-label={t('type.hint')}
 				{disabled}
@@ -89,11 +96,13 @@ What is read from a document: groups of values, a group that repeats being the l
 	</Grid>
 {/snippet}
 
-{#snippet section(one: Section, change: (next: Section) => void)}
+{#snippet section(one: Section, change: (next: Section) => void, sectionIndex: number)}
+	{@const base = `${prefix}-s${sectionIndex}`}
 	<Stack gap="sm">
 		<Grid minimum="compact" align="end">
-			<FieldControl id={`${prefix}-section`} label={t('type.section')}>
+			<FieldControl id={`${base}-title`} label={t('type.section')}>
 				<Input
+					id={`${base}-title`}
 					value={one.title}
 					aria-label={t('type.section')}
 					{disabled}
@@ -117,9 +126,12 @@ What is read from a document: groups of values, a group that repeats being the l
 				remove={t('action.delete')}
 				empty={t('type.no_values')}
 				{disabled}
-				entry={field}
 				on_change={(fields) => change({ ...one, fields })}
-			/>
+			>
+				{#snippet entry(item, update, fieldIndex)}
+					{@render field(item, update, sectionIndex, fieldIndex)}
+				{/snippet}
+			</EntryList>
 		</div>
 	</Stack>
 {/snippet}

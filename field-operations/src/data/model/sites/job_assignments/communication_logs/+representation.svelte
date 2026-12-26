@@ -1,8 +1,8 @@
 <script lang="ts">
-	/** A received message: read-only; messages are filed by the WhatsApp envoy, never typed here. */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { type RecordView, EmptyState, format, RecordShell } from '@norbital-ai/ui';
-	import { memberKeys, senderName } from '../../../../../lib/dispatch.js';
+	import { senderName } from '../../../../../lib/dispatch.js';
+
 	let {
 		ctx,
 		view
@@ -11,14 +11,6 @@
 		view: RecordView<'communication_logs'>;
 	} = $props();
 	const record = $derived(view.mode !== 'create' ? view.record : null);
-	/** Who sent it, by name: the member its sender names; a reader without members sees none. */
-	const keys = $derived(record == null ? null : memberKeys([record.sender]));
-	const members = $derived(
-		keys === null ? null : ctx.query.sys_user({ name: 'default', where: keys.where, limit: 2 })
-	);
-	const from = $derived(
-		record == null ? '—' : (senderName(record.sender, members?.current?.rows ?? []) ?? '—')
-	);
 </script>
 
 {#if record == null}
@@ -28,17 +20,19 @@
 		{ctx}
 		of="communication_logs"
 		id={record.id}
-		subtitle={`${from} · ${format({ kind: 'instant' }, record.sent_at, {
-			locale: ctx.locale,
-			zone: ctx.tz
-		})}`}
-		fields={['sent_at', 'job_assignment_id', 'message']}
+		subtitle={record.sender_user_id != null
+			? ['sender_user_id', 'sent_at']
+			: `${senderName(record.sender, []) ?? '—'} · ${format({ kind: 'instant' }, record.sent_at, {
+					locale: ctx.locale,
+					zone: ctx.tz
+				})}`}
+		fields={['sent_at', 'job_assignment_id', 'sender_user_id', 'message']}
 		sections={[
 			{
 				name: 'message',
 				icon: 'lucide:message-square',
 				title: ctx.t('section.message'),
-				fields: ['sent_at', 'job_assignment_id', 'message']
+				fields: ['sent_at', 'job_assignment_id', 'sender_user_id', 'message']
 			}
 		]}
 	/>

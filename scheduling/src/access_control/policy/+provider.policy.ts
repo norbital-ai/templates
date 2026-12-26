@@ -13,7 +13,7 @@ export default policy({
 	description: 'A provider’s own appointments, shift check-ins, completion, and live GPS position.',
 	capabilities: {
 		apps: ['provider'],
-		automations: ['appointments_confirm_shift', 'appointments_decline_shift']
+		automations: ['appointments_answer_shift']
 	},
 	grants: {
 		scheduling_settings: { queries: { provider: {} } },

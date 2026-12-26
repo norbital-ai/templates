@@ -1,8 +1,4 @@
 <script lang="ts">
-	/**
-	 * Visual, zero-JSON configuration editor for workspace BIM takeoff settings, one-click presets,
-	 * material densities, and MEP service aliases. Advanced limits sit in a collapsed section.
-	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Cluster, Column, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import {
@@ -27,6 +23,7 @@
 	let newMatVal = $state('');
 	let newSvcKey = $state('');
 	let newSvcTerms = $state('');
+	let aliasDrafts = $state<Readonly<Record<string, string>>>({});
 
 	function toDensityEntries(raw: unknown): {
 		readonly entries: readonly { key: string; value: number }[];
@@ -282,12 +279,14 @@
 							<span class="font-mono text-xs text-foreground">{item.key}</span>
 							<Inline gap="xs" align="center">
 								<Input
-									value={item.terms}
+									value={aliasDrafts[item.key] ?? item.terms}
 									disabled={field.disabled}
 									aria-label={item.key}
 									class="text-xs"
-									onblur={(e) => {
-										const parsed = parseTerms(e.currentTarget.value);
+									oninput={(e) => {
+										const raw = e.currentTarget.value;
+										aliasDrafts = { ...aliasDrafts, [item.key]: raw };
+										const parsed = parseTerms(raw);
 										field.on_change(
 											Object.fromEntries(
 												entries.map((row) => [
@@ -296,6 +295,10 @@
 												])
 											)
 										);
+									}}
+									onblur={() => {
+										const { [item.key]: _, ...rest } = aliasDrafts;
+										aliasDrafts = rest;
 									}}
 								/>
 								<Button

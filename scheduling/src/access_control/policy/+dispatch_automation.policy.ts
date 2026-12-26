@@ -12,7 +12,10 @@ export default policy({
 		services: { read: true },
 		openings: { crud: true },
 		drive_times: { read: true, create: {} },
-		providers: { read: true },
+		providers: {
+			read: true,
+			update: { fields: ['status', 'inactive_since'], moves: { status: ['active->inactive'] } }
+		},
 		provider_time_off: { read: true, create: {} },
 		customers: { read: true, create: {} },
 		availability_requests: { read: true, create: {} },

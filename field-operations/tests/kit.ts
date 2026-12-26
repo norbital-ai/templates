@@ -96,12 +96,8 @@ export const workspace = <P extends TestPorts = never>(options: Options<P> = {})
 		: acquireWorkspace({ root, seed: 'none', ...options });
 };
 /** One workspace a whole file shares through `layer(...)`: its tests read it with `yield* TestWorkspace`. */
-export const shared = <P extends TestPorts = never>(options: Options<P> = {}) => {
-	const { ports, fakes, ...rest } = options;
-	return ports === undefined && fakes === undefined
-		? TestWorkspace.layer({ root, seed: 'none', ...rest, ports: TestAi })
-		: TestWorkspace.layer({ root, seed: 'none', ...options });
-};
+export const shared = <P extends TestPorts>(options: Options<P> & { ports: Layer.Layer<P> }) =>
+	TestWorkspace.layer({ root, seed: 'none', ...options });
 export type T = Kit;
 let postal = 500000;
 /** A site (at a fresh postal code) and a pending job on it, as a controller files them. */

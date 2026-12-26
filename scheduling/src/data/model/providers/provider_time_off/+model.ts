@@ -12,7 +12,7 @@ export default model('provider_time_off', {
 	},
 	constraints: { one_absence: { no_overlap: 'period', per: ['provider'] } },
 	queries: {
-		default: { fields: 'all', provider: { fields: ['name'] } },
+		default: { fields: 'all', provider: { fields: ['name', 'user'] } },
 		row: { fields: 'all' },
 		/** Who is away when. */
 		matching: { fields: ['provider', 'period'] }

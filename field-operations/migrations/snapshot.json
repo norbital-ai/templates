@@ -119,6 +119,12 @@
 					"hidden": true,
 					"kind": "text"
 				},
+				"sender_user_id": {
+					"kind": "ref",
+					"on_delete": "set_null",
+					"optional": true,
+					"to": "sys_user"
+				},
 				"sent_at": {
 					"kind": "instant"
 				},
@@ -197,8 +203,8 @@
 					"kind": "count",
 					"of": "suspicion_logs",
 					"where": {
-						"resolved_at": {
-							"is_null": true
+						"status": {
+							"eq": "open"
 						}
 					}
 				},
@@ -216,12 +222,21 @@
 					"optional": true
 				},
 				"status": {
-					"default": "pending",
-					"kind": "enum",
-					"values": [
-						"pending",
-						"completed"
-					]
+					"initial": "pending",
+					"kind": "state",
+					"states": {
+						"completed": {
+							"stamp": "completed_at",
+							"to": [
+								"pending"
+							]
+						},
+						"pending": {
+							"to": [
+								"completed"
+							]
+						}
+					}
 				},
 				"summary": {
 					"kind": "text",
@@ -288,10 +303,7 @@
 					"or": [
 						{
 							"inspection": {
-								"in": [
-									"pending",
-									"claimed"
-								]
+								"eq": "pending"
 							},
 							"inspection_failure_reason": {
 								"is_null": true
@@ -360,28 +372,17 @@
 					"initial": "pending",
 					"kind": "state",
 					"states": {
-						"claimed": {
-							"stamp": "inspection_claimed_at",
-							"to": [
-								"inspected",
-								"failed"
-							]
-						},
 						"failed": {
 							"stamp": "inspection_failed_at"
 						},
 						"inspected": {},
 						"pending": {
 							"to": [
-								"claimed"
+								"inspected",
+								"failed"
 							]
 						}
 					}
-				},
-				"inspection_claimed_at": {
-					"hidden": true,
-					"kind": "instant",
-					"optional": true
 				},
 				"inspection_failed_at": {
 					"hidden": true,
@@ -396,14 +397,13 @@
 				"job_assignment_id": {
 					"inverse": "photo_evidence",
 					"kind": "ref",
-					"optional": true,
 					"to": "job_assignments"
 				},
 				"matched_evidence_ids": {
-					"default": [],
-					"hidden": true,
-					"kind": "text",
-					"many": true
+					"kind": "ref",
+					"many": true,
+					"optional": true,
+					"to": "photo_evidence"
 				},
 				"perceptual_embedding": {
 					"dim": 256,
@@ -421,7 +421,12 @@
 						"application/octet-stream"
 					],
 					"kind": "file",
-					"max": "20MiB"
+					"max": "5MiB"
+				},
+				"scene_attempts": {
+					"default": 0,
+					"hidden": true,
+					"kind": "int"
 				},
 				"scene_embedding": {
 					"dim": 256,
@@ -429,6 +434,12 @@
 					"kind": "vector",
 					"metric": "cosine",
 					"optional": true
+				},
+				"sender_user_id": {
+					"kind": "ref",
+					"on_delete": "set_null",
+					"optional": true,
+					"to": "sys_user"
 				},
 				"sha256": {
 					"hidden": true,
@@ -609,11 +620,19 @@
 								},
 								"candidates": {
 									"fields": {
+										"assignment_title": {
+											"kind": "text",
+											"optional": true
+										},
 										"distance": {
 											"kind": "number"
 										},
 										"file_id": {
 											"kind": "text"
+										},
+										"file_name": {
+											"kind": "text",
+											"optional": true
 										},
 										"flags": {
 											"kind": "enum",
@@ -663,27 +682,6 @@
 									"kind": "object",
 									"many": true
 								},
-								"job": {
-									"fields": {
-										"description": {
-											"kind": "text"
-										},
-										"id": {
-											"kind": "text"
-										},
-										"nature": {
-											"kind": "text",
-											"optional": true
-										},
-										"scheduled_for": {
-											"kind": "text"
-										},
-										"title": {
-											"kind": "text"
-										}
-									},
-									"kind": "object"
-								},
 								"photos": {
 									"fields": {
 										"created_at": {
@@ -692,6 +690,10 @@
 										},
 										"file_id": {
 											"kind": "text"
+										},
+										"file_name": {
+											"kind": "text",
+											"optional": true
 										},
 										"flags": {
 											"kind": "enum",
@@ -826,221 +828,58 @@
 		},
 		"suspicious_activity_logs": {
 			"audit": true,
-			"fields": {
-				"basis": {
-					"kind": "json",
-					"optional": true,
-					"shape": {
-						"arms": {
-							"human_judgement": {
-								"evidence_id": {
-									"kind": "text",
-									"optional": true
-								},
-								"reason": {
-									"kind": "text"
-								}
+			"check": {
+				"origin_review": {
+					"or": [
+						{
+							"origin": {
+								"eq": "automation"
 							},
-							"review": {
-								"assignment": {
-									"fields": {
-										"description": {
-											"kind": "text"
-										},
-										"id": {
-											"kind": "text"
-										},
-										"location": {
-											"fields": {
-												"lat": {
-													"kind": "number"
-												},
-												"lng": {
-													"kind": "number"
-												}
-											},
-											"kind": "object",
-											"optional": true
-										},
-										"nature": {
-											"kind": "text",
-											"optional": true
-										},
-										"scheduled_for": {
-											"kind": "text"
-										},
-										"site_id": {
-											"kind": "text"
-										},
-										"status": {
-											"kind": "text"
-										},
-										"summary": {
-											"kind": "text",
-											"optional": true
-										},
-										"title": {
-											"kind": "text"
-										}
-									},
-									"kind": "object"
-								},
-								"candidates": {
-									"fields": {
-										"distance": {
-											"kind": "number"
-										},
-										"file_id": {
-											"kind": "text"
-										},
-										"flags": {
-											"kind": "enum",
-											"many": true,
-											"values": [
-												"exact_duplicate",
-												"visual_duplicate",
-												"metadata_anomaly",
-												"edited_metadata",
-												"low_quality",
-												"missing_geolocation",
-												"location_mismatch"
-											]
-										},
-										"id": {
-											"kind": "ref",
-											"to": "photo_evidence"
-										},
-										"matched_photo_ids": {
-											"kind": "ref",
-											"many": true,
-											"to": "photo_evidence"
-										},
-										"sha256": {
-											"kind": "text",
-											"optional": true
-										}
-									},
-									"kind": "object",
-									"many": true
-								},
-								"communications": {
-									"fields": {
-										"message": {
-											"kind": "text"
-										},
-										"sender": {
-											"kind": "text"
-										},
-										"sent_at": {
-											"kind": "text"
-										},
-										"source_message_id": {
-											"kind": "text"
-										}
-									},
-									"kind": "object",
-									"many": true
-								},
-								"job": {
-									"fields": {
-										"description": {
-											"kind": "text"
-										},
-										"id": {
-											"kind": "text"
-										},
-										"nature": {
-											"kind": "text",
-											"optional": true
-										},
-										"scheduled_for": {
-											"kind": "text"
-										},
-										"title": {
-											"kind": "text"
-										}
-									},
-									"kind": "object"
-								},
-								"photos": {
-									"fields": {
-										"created_at": {
-											"kind": "text",
-											"optional": true
-										},
-										"file_id": {
-											"kind": "text"
-										},
-										"flags": {
-											"kind": "enum",
-											"many": true,
-											"values": [
-												"exact_duplicate",
-												"visual_duplicate",
-												"metadata_anomaly",
-												"edited_metadata",
-												"low_quality",
-												"missing_geolocation",
-												"location_mismatch"
-											]
-										},
-										"id": {
-											"kind": "text"
-										},
-										"matched_evidence_ids": {
-											"kind": "text",
-											"many": true
-										},
-										"sha256": {
-											"kind": "text",
-											"optional": true
-										}
-									},
-									"kind": "object",
-									"many": true
-								},
-								"site": {
-									"fields": {
-										"house_type": {
-											"kind": "enum",
-											"optional": true,
-											"values": [
-												"hdb_flat",
-												"condo",
-												"landed",
-												"commercial",
-												"industrial",
-												"other"
-											]
-										},
-										"id": {
-											"kind": "text"
-										},
-										"location": {
-											"fields": {
-												"lat": {
-													"kind": "number"
-												},
-												"lng": {
-													"kind": "number"
-												}
-											},
-											"kind": "object",
-											"optional": true
-										},
-										"name": {
-											"kind": "text"
-										}
-									},
-									"kind": "object",
-									"optional": true
-								}
+							"review_id": {
+								"is_null": false
 							}
 						},
-						"by": "kind",
-						"kind": "union"
-					}
+						{
+							"origin": {
+								"eq": "human"
+							},
+							"review_id": {
+								"is_null": true
+							}
+						}
+					]
 				},
+				"resolution_state": {
+					"or": [
+						{
+							"resolution": {
+								"is_null": true
+							},
+							"resolved_at": {
+								"is_null": true
+							},
+							"resolved_by": {
+								"is_null": true
+							},
+							"status": {
+								"eq": "open"
+							}
+						},
+						{
+							"resolution": {
+								"is_null": false
+							},
+							"resolved_at": {
+								"is_null": false
+							},
+							"status": {
+								"eq": "resolved"
+							}
+						}
+					]
+				}
+			},
+			"fields": {
 				"evidence_id": {
 					"kind": "ref",
 					"on_delete": "set_null",
@@ -1086,15 +925,43 @@
 				"source_key": {
 					"hidden": true,
 					"kind": "text"
+				},
+				"status": {
+					"initial": "open",
+					"kind": "state",
+					"states": {
+						"open": {
+							"to": [
+								"resolved"
+							]
+						},
+						"resolved": {
+							"stamp": "resolved_at"
+						}
+					}
 				}
 			},
 			"indexes": [
+				{
+					"on": [
+						"status"
+					]
+				},
 				{
 					"on": [
 						"resolved_at"
 					]
 				}
 			],
+			"locks": {
+				"resolved_sealed": {
+					"where": {
+						"status": {
+							"eq": "resolved"
+						}
+					}
+				}
+			},
 			"record_label": "record.reason",
 			"search": {
 				"text": [

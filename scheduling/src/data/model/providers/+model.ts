@@ -1,6 +1,15 @@
-import type { Instant } from '@norbital-ai/fuselage';
+import { DateTime } from 'effect';
+import type { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { model } from '@norbital-ai/fuselage';
+import { epochMs, toInstant } from '../../../lib/format.js';
 import { DAYS, normalizeSkill, type Point } from '../../../lib/matching.js';
+
+const dayAfter = (day: PlainDate, zone: string): Instant =>
+	toInstant(
+		DateTime.add(DateTime.makeZonedUnsafe(day, { timeZone: zone, adjustForTimeZone: true }), {
+			days: 1
+		})
+	);
 
 /** Five decimals (about a metre): finer GPS digits are jitter, not movement. */
 const rounded = (p: Point): Point => ({
@@ -79,12 +88,59 @@ export default model('providers', {
 	update: {
 		fields: { exclude: ['last_location_at'] },
 		transform: function* (changes, ctx) {
-			return changes.map(({ set }) =>
-				withLocationStamp(
-					set.skills === undefined ? set : { ...set, skills: cleanSkills(set.skills) },
-					ctx.now
-				)
+			const deactivating = changes.flatMap(({ before, set, after }, row) =>
+				before.status === 'active' && set.status === 'inactive'
+					? [
+							{
+								row,
+								id: before.id,
+								name: after.name,
+								after:
+									after.inactive_since === null ? ctx.now : dayAfter(after.inactive_since, ctx.tz)
+							}
+						]
+					: []
 			);
+			const [firstDeactivating] = deactivating;
+			if (firstDeactivating !== undefined) {
+				const minAfter = deactivating.reduce(
+					(acc, d) => (epochMs(d.after) < epochMs(acc) ? d.after : acc),
+					firstDeactivating.after
+				);
+				const { rows: remaining } = yield* ctx.query.appointments({
+					name: 'dispatch',
+					as_of: 'write',
+					where: {
+						provider: { in: deactivating.map((d) => d.id) },
+						status: { eq: 'scheduled' },
+						slot: { overlaps: { start: minAfter, end: null } }
+					},
+					limit: 2000
+				});
+				for (const d of deactivating) {
+					const cutoffMs = epochMs(d.after);
+					const conflict = remaining.some(
+						(a) => a.provider === d.id && (a.slot.end === null || epochMs(a.slot.end) > cutoffMs)
+					);
+					if (conflict)
+						return yield* ctx.refuse('errors.provider_has_appointments', {
+							row: d.row,
+							field: 'status',
+							values: { name: d.name }
+						});
+				}
+			}
+			return changes.map(({ before, set }) => {
+				const reactivating = before.status === 'inactive' && set.status === 'active';
+				return withLocationStamp(
+					{
+						...set,
+						...(set.skills === undefined ? {} : { skills: cleanSkills(set.skills) }),
+						...(reactivating && set.inactive_since === undefined ? { inactive_since: null } : {})
+					},
+					ctx.now
+				);
+			});
 		}
 	}
 });

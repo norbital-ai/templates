@@ -1,4 +1,3 @@
-<!-- @component High-density virtualized 4D construction programme timeline built for hundreds of subcontractors and daily updates, with work breakdown/Subcontractor/Trade/Zone grouping, quick filters, and inline 4D date scrubber. -->
 <script lang="ts">
 	import type { PlainDate, Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
@@ -99,7 +98,6 @@
 		)
 	);
 
-	/** The nearest task whose breakdown code prefixes this one's: `3.1.2` sits under `3.1`, else under `3`. */
 	function parentIdOf(task: TimelineTask): string | null {
 		const parts = task.wbs_path?.trim().split('.') ?? [];
 		for (let n = parts.length - 1; n > 0; n -= 1) {
@@ -333,7 +331,6 @@
 			return { rows, groupKeys };
 		}
 
-		// Grouped mode: Subcontractor / Trade / Zone (built for 100s of subcontractors)
 		const buckets = new Map<string, { label: string; items: TimelineTask[] }>();
 		const unassigned = t('timeline.unassigned_group');
 		for (const task of source) {
@@ -545,7 +542,6 @@
 	/>
 {:else}
 	<Surface tone="card" padding="none" radius="control" class="overflow-hidden">
-		<!-- Compact 2-strip command & 4D scrubber bar (minimal vertical overhead) -->
 		<div class="flex flex-col gap-1 border-b border-border bg-muted/20 px-2.5 py-1.5">
 			<div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
 				<div class="flex flex-wrap items-center gap-1.5">
@@ -580,7 +576,6 @@
 						<Button
 							size="icon"
 							variant="ghost"
-							class="size-6"
 							aria-label={allCollapsed ? t('timeline.expand_all') : t('timeline.collapse_all')}
 							hint={allCollapsed ? t('timeline.expand_all') : t('timeline.collapse_all')}
 							onclick={() => (allCollapsed ? expandAll() : collapseAll())}
@@ -592,27 +587,24 @@
 						</Button>
 					{/if}
 					{#if onInspectBim && snapshot.activeBimIds.length > 0}
-						<button
-							type="button"
-							class="inline-flex items-center gap-1 rounded-control border border-border bg-background px-2 py-0.5 text-micro font-medium text-foreground transition-colors hover:bg-muted"
+						<Button
+							variant="outline"
 							onclick={() => onInspectBim?.(snapshot.activeBimIds, currentIso)}
 						>
-							<Icon name="lucide:box" class="size-3" />
+							<Icon name="lucide:box" class="size-3.5" />
 							{t('timeline.bim_short', { count: snapshot.activeBimIds.length })}
-						</button>
+						</Button>
 					{/if}
-					<button
-						type="button"
+					<Button
+						variant="outline"
 						disabled={scrubDay === null || currentDay === todayOffset}
-						class="inline-flex items-center gap-1 rounded-control border border-border bg-background px-2 py-0.5 text-micro font-medium text-foreground transition-colors hover:bg-muted disabled:opacity-40"
 						onclick={() => (scrubDay = null)}
 					>
 						{t('timeline.today')}
-					</button>
+					</Button>
 				</div>
 			</div>
 
-			<!-- Inline 4D date scrubber strip -->
 			<div class="flex items-center gap-2 text-micro tabular-nums">
 				<span class="shrink-0 font-mono text-tiny text-muted-foreground">{bounds.startIso}</span>
 				<div
@@ -652,10 +644,9 @@
 			</div>
 		{:else}
 			<Scroll axis="x" name={t('timeline.programme_axis')}>
-				<div class="min-w-[52rem]">
-					<!-- Sticky compact axis header -->
+				<div class="timeline-canvas">
 					<div
-						class="grid grid-cols-[22rem_minmax(28rem,1fr)] items-center border-b border-border bg-muted/30 text-micro font-medium text-muted-foreground"
+						class="timeline-grid items-center border-b border-border bg-muted/30 text-micro font-medium text-muted-foreground"
 					>
 						<div class="flex items-center justify-between border-r border-border px-2.5 py-1">
 							<span>{t('timeline.work_package')}</span>
@@ -678,11 +669,10 @@
 						</div>
 					</div>
 
-					<!-- Single shared vertical gridlines + Today + 4D Scrubber overlay (O(1) DOM regardless of row count) -->
 					<div class="relative">
 						<div
 							aria-hidden="true"
-							class="pointer-events-none absolute inset-y-0 right-0 left-[22rem] overflow-hidden"
+							class="timeline-gridlines pointer-events-none absolute inset-y-0 right-0 overflow-hidden"
 						>
 							{#each monthTicks as tick (tick.label + tick.pct)}
 								<div
@@ -717,7 +707,7 @@
 										? positionOf(row.effectiveRange.from, row.effectiveRange.to)
 										: null}
 									<div
-										class="grid h-[30px] grid-cols-[22rem_minmax(28rem,1fr)] items-center bg-muted/25 hover:bg-muted/45"
+										class="timeline-grid timeline-row items-center bg-muted/25 hover:bg-muted/45"
 										{@attach rowWin.measure(row.key)}
 									>
 										<button
@@ -791,7 +781,7 @@
 										.filter(Boolean)
 										.join(' · ')}
 									<div
-										class="grid h-[30px] grid-cols-[22rem_minmax(28rem,1fr)] items-center transition-colors hover:bg-muted/35 {task.status ===
+										class="timeline-grid timeline-row items-center transition-colors hover:bg-muted/35 {task.status ===
 										'blocked'
 											? 'bg-tone-destructive-bg/20'
 											: ''}"
@@ -918,7 +908,7 @@
 													</button>
 												{/if}
 											{:else}
-												<span class="px-2 text-tiny leading-[30px] text-muted-foreground">
+												<span class="timeline-unscheduled px-2 text-tiny text-muted-foreground">
 													{t('timeline.unscheduled')}
 												</span>
 											{/if}
@@ -937,3 +927,24 @@
 		{/if}
 	</Surface>
 {/if}
+
+<style>
+	.timeline-canvas {
+		--timeline-label-width: clamp(14rem, 32%, 22rem);
+		--timeline-row-height: 1.875rem;
+		min-width: 46rem;
+	}
+	.timeline-grid {
+		display: grid;
+		grid-template-columns: var(--timeline-label-width) minmax(28rem, 1fr);
+	}
+	.timeline-gridlines {
+		left: var(--timeline-label-width);
+	}
+	.timeline-row {
+		height: var(--timeline-row-height);
+	}
+	.timeline-unscheduled {
+		line-height: var(--timeline-row-height);
+	}
+</style>

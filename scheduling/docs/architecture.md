@@ -64,7 +64,9 @@ An appointment also carries two signals for the desk:
 - `shift_check`: whether its provider has confirmed the day (`not_due`, `asked`, `confirmed`, `no_response`, `declined`).
 - `attention`: why someone should look (`none`, `unassigned`, `eta_risk`, `provider_inactive`, `awaiting_approval`).
 
-A change of provider resets the shift check and the arrival estimate.
+A change of provider or local day runs through the pure transition kernel in `src/lib/appointment-state.ts`, keeping
+`attention`, proposal holds, arrival estimates, and shift checks coherent across Board drags, direct edits, and
+automations. Adding an appointment to a day the provider has already confirmed inherits `shift_check: 'confirmed'`.
 
 ## 3. Who can take an appointment
 
@@ -106,12 +108,12 @@ The desk settles a follow-up from **Bookings → Portal requests**: book the req
 
 ## 5. Keeping the day on track
 
-| Automation     | Wakes when                                                             | Does                                                                                                                                                                                      |
-| -------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `check_drives` | Routes, rules or the Google Routes account change, or a route moves on | Fetches missing driving times, at most 25 origins a run. If a stop cannot be reached, reassigns it. Otherwise moves flexible future appointments to shorten driving and even out the week |
-| `shift_watch`  | An appointment or the rules change, or an ask or reply falls due       | Asks each provider to confirm before the first job of the day. A decline, or no reply in time, records a day off and proposes a replacement for each job                                  |
-| `eta_watch`    | An appointment, the rules or a provider's position changes             | Schedules an `eta_check` for each appointment entering its lead window                                                                                                                    |
-| `eta_check`    | Scheduled by `eta_watch`, and when a position goes stale               | Estimates arrival from the provider's position; a position older than 15 minutes counts as unknown. Flags `eta_risk` and tells operations when the arrival is late or unknown             |
+| Automation     | Wakes when                                                             | Does                                                                                                                                                                                                                                                         |
+| -------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `check_drives` | Routes, rules or the Google Routes account change, or a route moves on | Fetches missing driving times, at most 25 origins a run, while keeping same-day finished stops when measuring mid-day legs. If a stop cannot be reached, reassigns it. Otherwise moves flexible future appointments to shorten driving and even out the week |
+| `shift_watch`  | An appointment or the rules change, or an ask or reply falls due       | Prompts each provider at most once per local day before their first job and silently confirms later same-day additions. A decline, or no reply in time, records a day off and proposes a replacement for each job                                            |
+| `eta_watch`    | An appointment, the rules or a provider's position changes             | Schedules an `eta_check` for each appointment entering its lead window                                                                                                                                                                                       |
+| `eta_check`    | Scheduled by `eta_watch`, and when a position goes stale               | Estimates arrival from the provider's position; a position older than 15 minutes counts as unknown. Flags `eta_risk` and tells operations when the arrival is late or unknown                                                                                |
 
 **What is never moved automatically:** appointments inside the free-change window, those with a preferred provider, and any
 already flagged for attention. They move only when they have become unreachable.
@@ -119,11 +121,14 @@ already flagged for attention. They move only when they have become unreachable.
 **Position sharing.** While **My Day** is open and the provider is in working hours, `src/app/provider/+session.svelte`
 reports a position at most every 2 minutes when moving and every 10 minutes when still. Sharing stops outside working
 hours, on time off, or when the rule **Share GPS during work hours** is off; the server refuses a position then too.
+**My Day** never blocks viewing stops, calling customers, or starting and completing work when location permission is
+declined or GPS is unavailable.
 
-**Recovery.** Operations approve a proposed replacement, assign another provider or choose another time. The plan is
-checked again at that moment. Inside the free-change window a routine change of time is refused, but an appointment that has
-lost its provider may still move. Deactivating a provider proposes the closest match in skills for each later appointment:
-first at the same time, then within two hours, then over the next seven days.
+**Recovery.** Operations approve a proposed replacement, assign another provider or choose another time through
+`appointments_rebook`. The plan is checked again at that moment. Inside the free-change window a routine change of time
+is refused, but an appointment that has lost its provider may still move. Deactivating a provider runs through
+`providers_deactivate` (with an optional last working day; direct deactivation with future appointments is refused) and
+reserves each proposed replacement so later proposals cannot double-book.
 
 ## 6. Notices
 
@@ -131,11 +136,13 @@ A `customer_notices` row goes out on both channels.
 
 - **WhatsApp:** `deliver_notices` sends it once and records the message, or the reason it was not sent.
 - **Email:** the `mail` sync sends it when the customer has an address, then records sent, delivered, opened, bounced and
-  replied. A late report never moves the status backwards, and a reply always lands.
+  replied. A late report never moves the status backwards while still preserving its timestamp, and a reply always lands.
 
-Both write to the same row. When they collide, `deliver_notices` retries the write, never the message.
+Both write to the same row. When they collide, `deliver_notices` retries the write, never the message. Outbound customer
+notices and fallback messages for unlinked providers are localized in English and Chinese via `src/lib/notices.ts`.
 
-Providers get their own alert, in the app and on WhatsApp, when an upcoming appointment is assigned to them or moves.
+Providers with a linked user receive in-app and WhatsApp notifications through `ctx.notify`; unlinked providers with a
+phone number fall back to direct WhatsApp messaging.
 
 ## 7. Who may do what
 
@@ -146,7 +153,7 @@ Providers get their own alert, in the app and on WhatsApp, when an upcoming appo
 | `customer`            | Anyone who verifies a number | Use the portal; read their own bookings, appointments and notices; get a quote; submit a request; rate a completed visit once                 |
 | `portal_visitor`      | The public                   | Read active services and published open times                                                                                                 |
 | `dispatch_automation` | Background jobs              | What the jobs in sections 4 to 6 need                                                                                                         |
-| `provider_shift`      | Confirm and decline shift    | Set the shift check, after the automation checks the appointments belong to the person who started it                                         |
+| `provider_shift`      | `appointments_answer_shift`  | Set the shift check after the automation verifies operations membership or appointment ownership                                              |
 | `notice_mail`         | The email sync               | Record delivery on a notice                                                                                                                   |
 
 Each audience reads a named query of a model (`customer`, `provider`, `portal`), so private fields never reach it.
@@ -185,34 +192,37 @@ Request rates per policy are in `src/+workspace.ts`.
 
 ### Apps (`src/app/`)
 
-| App                                 | Pages                                                                                                                            |
-| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `scheduling` (**Scheduling**)       | `schedule` (By provider, List, Live map, Needs attention, Shift checks), `bookings` (All bookings, Portal requests), `customers` |
-| `configuration` (**Configuration**) | `services`, `providers`, `settings` (**Scheduling rules**)                                                                       |
-| `provider` (**My Day**)             | `today`; `+session.svelte` shares the provider's position                                                                        |
-| `portal` (**Booking portal**)       | `book`, `appointments`                                                                                                           |
+| App                                 | Pages                                                                                                                                            |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `scheduling` (**Scheduling**)       | `schedule` (Schedule with Board/List switcher, Live map, Needs attention, Shift checks), `bookings` (All bookings, Portal requests), `customers` |
+| `configuration` (**Configuration**) | `services`, `providers`, `settings` (**Scheduling rules**)                                                                                       |
+| `provider` (**My Day**)             | `today`; `+session.svelte` shares the provider's position                                                                                        |
+| `portal` (**Booking portal**)       | `book`, `appointments`                                                                                                                           |
 
 ### Automations (`src/automation/`)
 
-| Started by                    | Automations                                                                                                                                                                                                                                                                               |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A record change or a deadline | `publish_openings`, `check_drives`, `shift_watch`, `eta_watch`                                                                                                                                                                                                                            |
-| Another part of the workspace | `portal_intake`, `deliver_notices`, `eta_check`                                                                                                                                                                                                                                           |
-| A customer                    | `portal_quote`                                                                                                                                                                                                                                                                            |
-| A provider or operations      | `appointments_confirm_shift`, `appointments_decline_shift`                                                                                                                                                                                                                                |
-| Operations                    | `bookings_book`, `bookings_cancel`, `booking_requests_convert`, `appointments_cancel`, `appointments_rebook`, `appointments_recommend`, `appointments_accept_proposal`, `appointments_report_unavailable`, `appointments_mark_shift_confirmed`, `providers_deactivate`, `customers_erase` |
+| Started by                    | Automations                                                                                                                                                                       |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A record change or a deadline | `publish_openings`, `check_drives`, `shift_watch`, `eta_watch`                                                                                                                    |
+| Another part of the workspace | `portal_intake`, `deliver_notices`, `eta_check`                                                                                                                                   |
+| A customer                    | `portal_quote`                                                                                                                                                                    |
+| A provider or operations      | `appointments_answer_shift`                                                                                                                                                       |
+| Operations                    | `bookings_book`, `bookings_cancel`, `booking_requests_convert`, `appointments_cancel`, `appointments_rebook`, `appointments_recommend`, `providers_deactivate`, `customers_erase` |
 
 ### Shared code (`src/lib/`)
 
-| File                                                                             | Holds                                                                                      |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `matching.ts`                                                                    | Who can take an appointment, ranking, open times, recurring plans, route improvement       |
-| `dispatch.ts`                                                                    | Loading providers and holds, Google Routes calls, reassignment, proposals, provider alerts |
-| `booking.ts`                                                                     | Creating a booking with its appointments and confirmation; booking portal requests         |
-| `appointment-recovery.ts`                                                        | Rebooking, shift answers and whose appointments they are                                   |
-| `notice-delivery.ts`                                                             | Sending a notice once; the order of email statuses                                         |
-| `pool.svelte.ts`, `SlotPicker.svelte`                                            | Live open times on a page                                                                  |
-| `provider-location.svelte.ts`, `Countdown.svelte`, `row-actions.ts`, `format.ts` | Page state, the start countdown, table actions and date formats                            |
+| File                                                                             | Holds                                                                                                 |
+| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `matching.ts`                                                                    | Who can take an appointment, ranking, open times, recurring plans, route improvement, UI slot helpers |
+| `appointment-state.ts`                                                           | Closed-system appointment create/update transition kernel and per-(provider, day) shift_watch planner |
+| `dispatch.ts`                                                                    | Loading providers and holds, Google Routes calls, reassignment, proposals, provider alerts            |
+| `booking.ts`                                                                     | Creating a booking with its appointments and confirmation; booking portal requests                    |
+| `appointment-recovery.ts`                                                        | Rebooking, proposal approval, shift answers and appointment ownership checks                          |
+| `notices.ts`                                                                     | Localized EN/ZH customer notice and unlinked-provider message templates                               |
+| `notice-delivery.ts`                                                             | Sending a notice once; monotonic email status filter preserving timestamps                            |
+| `pool.svelte.ts`, `SlotPicker.svelte`, `DeactivateProviderDialog.svelte`         | Live open times, slot picker, and provider deactivation modal                                         |
+| `every-row.svelte.ts`                                                            | Every row of a page's read, the pages after its first included                                        |
+| `provider-location.svelte.ts`, `Countdown.svelte`, `row-actions.ts`, `format.ts` | Page state, the start countdown, table actions and memoized date formats                              |
 
 ### Access, seeds, tests and migrations
 
@@ -222,9 +232,13 @@ Request rates per policy are in `src/+workspace.ts`.
 | `seed/public/sys_team.json`                                      | The two starting teams                                                                                         |
 | `seed/test/`                                                     | Synthetic rows the tests load                                                                                  |
 | `seed/+seeder.ts`                                                | Names the demo's external data; none of it is in this repository                                               |
-| `tests/matching.test.ts`                                         | Matching rules                                                                                                 |
+| `tests/matching.test.ts`                                         | Matching rules and seeded property invariants                                                                  |
+| `tests/appointment-state.test.ts`                                | Seeded property tests for state transitions, per-day shift watch, and localized notices                        |
 | `tests/workflow.test.ts`                                         | Booking, portal, access and dispatch, end to end                                                               |
-| `tests/*-deadline.test.ts`                                       | When `check_drives` and `publish_openings` wake again                                                          |
-| `tests/dispatch-recovery.test.ts`, `tests/recovery-pool.test.ts` | Recovery                                                                                                       |
-| `tests/notice-conflict.test.ts`                                  | Both channels writing one notice                                                                               |
+| `tests/*-deadline.test.ts`                                       | When `check_drives`, `publish_openings` and `shift_watch` wake again; per-day shift prompts, midday route legs |
+| `tests/dispatch-recovery.test.ts`, `tests/recovery-pool.test.ts` | Recovery, Board drags, deactivation hold reservation, and proposal approval                                    |
+| `tests/customer-erasure.test.ts`                                 | PDPA customer erasure across profile, bookings, appointments, quotes, and history                              |
+| `tests/sibling-writes.test.ts`                                   | Concurrent automation drains and sibling settings edits                                                        |
+| `tests/notice-conflict.test.ts`                                  | Both channels writing one notice and monotonic delivery updates                                                |
+| `tests/every-row.test.ts`                                        | A page's read past its first page                                                                              |
 | `migrations/`                                                    | SQL history with its generated `snapshot.json`, `migrations.lock.json`, `physical.json`                        |

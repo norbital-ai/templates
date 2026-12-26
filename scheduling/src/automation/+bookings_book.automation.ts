@@ -23,8 +23,7 @@ export default automation({
 		kind: 'object',
 		fields: {
 			booking: { kind: 'ref', to: 'bookings' },
-			assigned: { kind: 'int' },
-			unassigned: { kind: 'int' }
+			assigned: { kind: 'int' }
 		}
 	},
 	policies: ['operations'],

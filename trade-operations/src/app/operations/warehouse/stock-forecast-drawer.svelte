@@ -510,13 +510,13 @@
 {#snippet orderCell({ row }: { row: (typeof shownRows)[number] })}
 	<span class="font-medium tabular-nums">{row.orderNumber}</span>
 	{#if row.batchLabel}
-		<span class="ms-1 text-xs text-muted-foreground">({row.batchLabel})</span>
+		{' '}<span class="text-xs text-muted-foreground">({row.batchLabel})</span>
 	{/if}
 	{#if row.order_items}
-		<span class="ms-1 text-xs text-muted-foreground">{row.order_items}</span>
+		{' '}<span class="text-xs text-muted-foreground">{row.order_items}</span>
 	{/if}
 	{#if row.ownerName}
-		<span class="ms-1 text-xs text-muted-foreground">{row.ownerName}</span>
+		{' '}<span class="text-xs text-muted-foreground">{row.ownerName}</span>
 	{/if}
 	{#each row.flags as flag (flag)}
 		<Badge inline variant="outline">{flagText(ctx, flag)}</Badge>

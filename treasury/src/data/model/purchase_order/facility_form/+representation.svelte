@@ -1,8 +1,4 @@
 <script lang="ts">
-	/**
-	 * A facility form: starting one asks only for its attachments, which fill the form as they land; then its fields
-	 * beside those attachments, with Download PDF pack and Read again in the footer.
-	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
@@ -11,12 +7,14 @@
 		Icon,
 		RecordShell,
 		RunStatus,
+		Sheet,
 		use_act,
 		type RecordSection,
 		type RecordView
 	} from '@norbital-ai/ui';
 	import SourceDocument from '../../../../lib/SourceDocument.svelte';
 	import UploadStart from '../../../../lib/UploadStart.svelte';
+	import { decodeNotes } from '../../../../lib/notes.js';
 	import { readAgain } from '../../../../lib/reading.js';
 	let { view, ctx }: { view: RecordView<'facility_form'>; ctx: PageContext } = $props();
 	const t = ctx.t;
@@ -26,7 +24,15 @@
 			ctx.policies.includes('purchasing') ||
 			ctx.policies.includes('treasury')
 	);
-	const sections: readonly RecordSection[] = [
+	const record = $derived(view.mode === 'create' ? null : view.record);
+	const showCredit = $derived(
+		record === null ||
+			record.facility_required === 'lc' ||
+			record.payment_terms !== null ||
+			record.lc_expiry_date !== null ||
+			record.documents_presentation_days !== null
+	);
+	const sections = $derived<readonly RecordSection[]>([
 		{
 			name: 'request',
 			icon: 'lucide:file-pen-line',
@@ -61,12 +67,16 @@
 				'expected_arrival'
 			]
 		},
-		{
-			name: 'credit',
-			icon: 'lucide:credit-card',
-			title: t('app.sections.credit'),
-			fields: ['payment_terms', 'lc_expiry_date', 'documents_presentation_days']
-		},
+		...(showCredit
+			? [
+					{
+						name: 'credit',
+						icon: 'lucide:credit-card',
+						title: t('app.sections.credit'),
+						fields: ['payment_terms', 'lc_expiry_date', 'documents_presentation_days']
+					}
+				]
+			: []),
 		{
 			name: 'planning',
 			icon: 'lucide:calendar-clock',
@@ -78,12 +88,71 @@
 			name: 'notes',
 			icon: 'lucide:notebook-pen',
 			title: t('app.sections.notes'),
-			fields: ['remarks', 'read_status', 'read_note'],
+			fields: ['remarks'],
 			default_open: false
 		}
-	];
+	]);
+	const editableFields = $derived(
+		showCredit
+			? ([
+					'purchase_order',
+					'po_number',
+					'po_date',
+					'vendor',
+					'buyer',
+					'requested_by',
+					'facility_required',
+					'currency',
+					'amount',
+					'pay_by_date',
+					'customer_po_number',
+					'ship_date',
+					'shipping_terms',
+					'latest_shipment_date',
+					'shipment_from',
+					'shipment_to',
+					'freight',
+					'partial_shipment',
+					'transhipment',
+					'expected_arrival',
+					'payment_terms',
+					'lc_expiry_date',
+					'documents_presentation_days',
+					'purpose',
+					'product_description',
+					'intended_period_of_sales',
+					'projected_sales',
+					'remarks'
+				] as const)
+			: ([
+					'purchase_order',
+					'po_number',
+					'po_date',
+					'vendor',
+					'buyer',
+					'requested_by',
+					'facility_required',
+					'currency',
+					'amount',
+					'pay_by_date',
+					'customer_po_number',
+					'ship_date',
+					'shipping_terms',
+					'latest_shipment_date',
+					'shipment_from',
+					'shipment_to',
+					'freight',
+					'partial_shipment',
+					'transhipment',
+					'expected_arrival',
+					'purpose',
+					'product_description',
+					'intended_period_of_sales',
+					'projected_sales',
+					'remarks'
+				] as const)
+	);
 
-	const record = $derived(view.mode === 'create' ? null : view.record);
 	const attached = $derived(
 		record === null
 			? null
@@ -95,10 +164,12 @@
 				})
 	);
 	const attachments = $derived(attached?.current?.rows ?? []);
+	const readHint = $derived(decodeNotes(record?.read_note, t).join(' · '));
 	let packRun = $state<string | null>(null);
 	const downloadPack = () => {
 		if (record === null) return;
-		const handle = ctx.run('facility_form_pack', { form: [record.id] });
+		const locale = ctx.locale.toLowerCase().startsWith('zh') ? ('zh' as const) : ('en' as const);
+		const handle = ctx.run('facility_form_pack', { form: [record.id], locale });
 		packRun = handle.id;
 		act.run(handle);
 	};
@@ -107,6 +178,12 @@
 		readAgain(ctx, act, { model: 'facility_form', id: record.id });
 	};
 </script>
+
+{#snippet attachmentsTab()}
+	{#if record !== null}
+		<ChildGrid {ctx} of="facility_form" id={record.id} relation="attachments" />
+	{/if}
+{/snippet}
 
 {#snippet actions()}
 	{#if record !== null && view.mode !== 'create'}
@@ -120,9 +197,6 @@
 			<Icon name="lucide:file-down" class="size-4" />
 			{t('app.forms.pack')}
 		</Button>
-		{#if packRun}
-			<RunStatus {ctx} automation="facility_form_pack" run={packRun} download />
-		{/if}
 	{/if}
 {/snippet}
 
@@ -145,11 +219,18 @@
 		{ctx}
 		of="facility_form"
 		id={record.id}
-		subtitle={['vendor', 'pay_by_date']}
+		subtitle={['vendor', 'pay_by_date', 'read_status']}
 		footer_actions={actions}
-		{...record.read_status === 'failed' || record.read_note === null
-			? {}
-			: { hint: record.read_note }}
+		{...record.read_status === 'failed' || readHint === '' ? {} : { hint: readHint }}
+		tabs={[
+			{
+				name: 'attachments',
+				title: t('models.facility_form.fields.attachments'),
+				icon: 'lucide:paperclip',
+				...(attachments.length > 0 ? { count: attachments.length } : {}),
+				body: attachmentsTab
+			}
+		]}
 	>
 		{#snippet children(shown)}
 			{#if shown.mode !== 'create'}
@@ -172,11 +253,20 @@
 						id={shown.record.id}
 						record={shown.record}
 						mode={shown.mode === 'view' ? 'view' : 'update'}
+						fields={editableFields}
 						{sections}
 					/>
-					<ChildGrid {ctx} of="facility_form" id={shown.record.id} relation="attachments" />
 				</SourceDocument>
 			{/if}
 		{/snippet}
 	</RecordShell>
+	<Sheet
+		open={packRun !== null}
+		on_open_change={(o) => !o && (packRun = null)}
+		title={t('app.forms.pack')}
+	>
+		{#if packRun !== null}
+			<RunStatus {ctx} automation="facility_form_pack" run={packRun} download />
+		{/if}
+	</Sheet>
 {/if}

@@ -1,8 +1,8 @@
 // Two-way Google Calendar on the real workspace against a fake Google Calendar API: cancellations keep their
 // meeting, HQ meetings write back through the write sync's `call` (guests emailed only when asked), a stale etag
-// yields to Google and is surfaced, and HQ's own writes coming back are linked, never applied again or echoed out.
-import { Context, Effect, Layer, Schema } from 'effect';
-import { expect, it } from '@effect/vitest';
+// yields to Google and is surfaced, HQ's own writes coming back are linked, and mixed-case attendee emails replay.
+import { Effect, Schema } from 'effect';
+import { expect, layer } from '@effect/vitest';
 import { committed, TestWorkspace } from '@norbital-ai/fuselage-cli/test';
 import type { Json } from '@norbital-ai/fuselage/engine';
 import { Instant, type Id } from '@norbital-ai/fuselage';
@@ -28,7 +28,6 @@ const Time = Schema.decodeUnknownSync(
 	})
 );
 
-/** One calendar as Google keeps it: every write a new etag and a new change for the sync token to replay. */
 const fakeGoogle = () => {
 	const events = new Map<string, Event>();
 	const log: string[] = [];
@@ -111,7 +110,6 @@ const fakeGoogle = () => {
 		calls,
 		answer,
 		page,
-		/** Someone edits the event in Google itself. */
 		edit: (id: string, change: Event) => {
 			const current = events.get(id);
 			if (current === undefined) throw new Error(`no Google event ${id}`);
@@ -120,236 +118,283 @@ const fakeGoogle = () => {
 	};
 };
 
-it.live(
-	'a meeting is one record both ways: HQ writes it to Google, Google changes and cancellations come back, nothing echoes',
-	() =>
-		Effect.gen(function* () {
-			const services = yield* Layer.build(
-				TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-10-12T08:00:00.000Z' })
-			);
-			const t = Context.get(services, TestWorkspace);
-			const admin = yield* t.as(t.admin);
-			const google = fakeGoogle();
-			t.fakes.links.answer = google.answer;
-			t.fakes.links.page = google.page;
-			const alice = yield* member(t, ['sales', 'crm']),
-				bob = yield* member(t, ['sales', 'crm']);
-			const account = yield* (yield* t.as(alice)).create.sys_integration([
-				{
-					integration: 'google_calendar',
-					name: 'Google Calendar',
-					owner: alice.id
-				}
-			]);
-			const accountId = committed(account).of('sys_integration').id;
-			// `seed/test` holds the client's PIC, client@example.test
-			// a client appointment made in Google itself
-			google.events.set('visit', {
-				id: 'visit',
-				etag: '"g1"',
-				status: 'confirmed',
-				summary: 'Client visit',
-				attendees: [{ email: 'client@example.test' }, { email: 'me@example.test', self: true }],
-				start: { dateTime: '2026-10-15T01:00:00Z' },
-				end: { dateTime: '2026-10-15T02:00:00Z' }
-			});
-			const feed = Effect.fnUntraced(function* (_step: string) {
-				yield* t.syncs.read('calendar_entries.sync.google_calendar');
+layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-10-12T08:00:00.000Z' }), {
+	excludeTestServices: true
+})('calendar two-way', (it) => {
+	it.effect(
+		'a meeting is one record both ways: HQ writes it to Google, Google changes and cancellations come back, and mixed-case attendee emails replay cleanly',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				const google = fakeGoogle();
+				t.fakes.links.answer = google.answer;
+				t.fakes.links.page = google.page;
+				const alice = yield* member(t, ['sales', 'crm']),
+					bob = yield* member(t, ['sales', 'crm']);
+				const account = yield* (yield* t.as(alice)).create.sys_integration([
+					{ integration: 'google_calendar', name: 'Google Calendar', owner: alice.id }
+				]);
+				const accountId = committed(account).of('sys_integration').id;
+
+				google.events.set('visit', {
+					id: 'visit',
+					etag: '"g1"',
+					status: 'confirmed',
+					summary: 'Client visit',
+					attendees: [{ email: 'client@example.test' }, { email: 'me@example.test', self: true }],
+					start: { dateTime: '2026-10-15T01:00:00Z' },
+					end: { dateTime: '2026-10-15T02:00:00Z' }
+				});
+				google.events.set('mixed-case-visit', {
+					id: 'mixed-case-visit',
+					etag: '"g2"',
+					status: 'confirmed',
+					summary: 'Mixed Case Discovery',
+					attendees: [{ email: 'Alice.Case@Replay.TEST' }],
+					start: { dateTime: '2026-10-16T01:00:00Z' },
+					end: { dateTime: '2026-10-16T02:00:00Z' }
+				});
+
+				const feed = Effect.fnUntraced(function* () {
+					yield* t.syncs.read('calendar_entries.sync.google_calendar', { instance: accountId });
+					yield* t.run_due();
+				});
+				const meeting = (id: Id<'activities'>) =>
+					admin.query
+						.activities({ name: 'row', where: { id: { eq: id } }, limit: 1 })
+						.pipe(Effect.map((answer) => answer.rows[0] ?? null));
+
+				const created = yield* (yield* t.as(alice)).create.activities([
+					{
+						kind: 'meeting',
+						subject: 'Kick-off',
+						scheduled_start_at: Instant.make('2026-10-15T01:00:00.000Z'),
+						scheduled_end_at: Instant.make('2026-10-15T02:00:00.000Z'),
+						location: 'Studio',
+						attendees: ['client@example.test']
+					}
+				]);
+				const id = committed(created).of('activities').id;
+				expect(yield* meeting(id)).toMatchObject({
+					calendar_account: accountId,
+					calendar_id: 'primary',
+					calendar_revision: 1,
+					$sync: { google_calendar: { status: 'pending' } }
+				});
 				yield* t.run_due();
-			});
-			const meeting = (id: Id<'activities'>) =>
-				admin.query
+				const eventId = eventIdOf(id);
+				expect(google.calls).toEqual([
+					{
+						method: 'POST',
+						path: '/calendars/primary/events',
+						sendUpdates: 'none',
+						ifMatch: null
+					}
+				]);
+				expect(google.events.get(eventId)).toMatchObject({
+					summary: 'Kick-off',
+					location: 'Studio',
+					attendees: [{ email: 'client@example.test' }],
+					extendedProperties: { private: { norbital_activity: id, norbital_revision: '1' } }
+				});
+				expect(yield* meeting(id)).toMatchObject({
+					calendar_etag: null,
+					$sync: { google_calendar: { status: 'ok' } }
+				});
+
+				yield* feed();
+				const entries = (yield* (yield* t.as(alice)).query.calendar_entries({
+					name: 'default',
+					where: { account: { eq: accountId } }
+				})).rows;
+				expect(entries).toHaveLength(3);
+				const kickoff = yield* meeting(id);
+				expect(kickoff).toMatchObject({ subject: 'Kick-off', calendar_etag: '"v1"' });
+				expect(entries.map((entry) => entry.id)).toContain(kickoff?.source_calendar);
+				const imported = (yield* admin.query.activities({
+					name: 'row',
+					where: { external_id: { eq: 'visit' } }
+				})).rows;
+				expect(imported).toHaveLength(1);
+				const visit = nativeId('activities', required(imported[0]).id);
+				expect(imported[0]).toMatchObject({
+					attendees: ['client@example.test'],
+					calendar_etag: '"g1"',
+					calendar_revision: 0
+				});
+				expect(google.calls).toHaveLength(1);
+
+				// Mixed-case Google attendee email was normalized to lowercase on calendar_entries; adding a contact
+				// replays and imports the meeting cleanly.
+				expect(
+					(yield* admin.query.activities({
+						name: 'row',
+						where: { external_id: { eq: 'mixed-case-visit' } }
+					})).rows
+				).toHaveLength(0);
+				const replayCompany = committed(
+					yield* admin.create.companies([{ name: 'Replay Case Co' }])
+				).of('companies').id;
+				yield* admin.create.contacts([
+					{
+						full_name: 'Alice Case',
+						email: 'alice.case@replay.test',
+						company_id: replayCompany
+					}
+				]);
+				yield* t.run_due();
+				expect(
+					(yield* admin.query.activities({
+						name: 'row',
+						where: { external_id: { eq: 'mixed-case-visit' } }
+					})).rows
+				).toMatchObject([{ company: replayCompany, subject: 'Mixed Case Discovery' }]);
+
+				expect(
+					yield* Effect.flip(
+						(yield* t.as(bob)).update.activities([
+							{
+								target: yield* t.target('activities', visit),
+								set: { subject: 'Not my calendar' }
+							}
+						])
+					)
+				).toMatchObject({
+					_tag: 'ActRefused',
+					key: 'errors.calendar_owner_only'
+				});
+
+				google.edit(eventId, { summary: 'Renamed in Google' });
+				const raced = yield* (yield* t.as(alice)).update.activities([
+					{ target: yield* t.target('activities', id), set: { subject: 'Renamed in HQ' } }
+				]);
+				if (raced.kind !== 'committed') throw new Error(JSON.stringify(raced));
+				yield* t.run_due();
+				expect(google.calls.slice(1).map((call) => call.method)).toEqual(['GET']);
+				expect(google.events.get(eventId)).toMatchObject({ summary: 'Renamed in Google' });
+				expect(yield* meeting(id)).toMatchObject({
+					subject: 'Kick-off',
+					$sync: {
+						google_calendar: {
+							status: 'failed',
+							message: expect.stringContaining('Google Calendar changed this meeting')
+						}
+					}
+				});
+
+				google.edit('visit', { status: 'cancelled' });
+				yield* feed();
+				expect(yield* meeting(visit)).toMatchObject({
+					subject: 'Client visit',
+					status: 'cancelled',
+					calendar_status: 'cancelled'
+				});
+
+				// an appointment with someone HQ did not know is no meeting of its; cancelled once they are a contact, it is none still
+				const { id: _id, etag: _etag, ...like } = required(google.events.get('visit'));
+				const met = (id: string, email: string) => {
+					google.events.set(id, { ...like, id, attendees: [{ email }] });
+					google.edit(id, { status: 'confirmed', summary: id });
+				};
+				met('dropped', 'new@example.test');
+				yield* feed();
+				yield* admin.create.contacts([
+					{ full_name: 'New Guest', email: 'new@example.test', company_id: replayCompany }
+				]);
+				google.edit('dropped', { status: 'cancelled' });
+				met('review', 'new@example.test');
+				yield* feed();
+				const later = (yield* admin.query.activities({
+					name: 'row',
+					where: { external_id: { in: ['dropped', 'review'] } }
+				})).rows;
+				expect(later).toMatchObject([{ external_id: 'review', status: 'open' }]);
+
+				// a guest who declined is no guest of the meeting, and an edit in HQ leaves their answer with Google
+				const declined = { email: 'busy@example.test', responseStatus: 'declined' };
+				google.edit(eventId, { attendees: [{ email: 'client@example.test' }, declined] });
+				yield* feed();
+				expect(yield* meeting(id)).toMatchObject({ attendees: ['client@example.test'] });
+				yield* (yield* t.as(alice)).update.activities([
+					{ target: yield* t.target('activities', id), set: { location: 'Client office' } }
+				]);
+				yield* t.run_due();
+				expect(google.events.get(eventId)).toMatchObject({
+					location: 'Client office',
+					attendees: expect.arrayContaining([declined])
+				});
+			})
+	);
+
+	it.effect(
+		'an event Google answers that HQ cannot read is refused, never acknowledged without its version',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const admin = yield* t.as(t.admin);
+				const google = fakeGoogle();
+				let garbled = false;
+				t.fakes.links.answer = (instance, raw) =>
+					google
+						.answer(instance, raw)
+						.pipe(
+							Effect.map((reply) =>
+								garbled && Op(raw).method === 'PATCH'
+									? { ...JsonObject(reply), body: { etag: 7 } }
+									: reply
+							)
+						);
+				t.fakes.links.page = google.page;
+				const carol = yield* member(t, ['sales', 'crm']);
+				const account = yield* (yield* t.as(carol)).create.sys_integration([
+					{ integration: 'google_calendar', name: 'Carol Calendar', owner: carol.id }
+				]);
+				const carolAccount = committed(account).of('sys_integration').id;
+				const writtenInstances = new Set<string>();
+				t.fakes.links.answer = (instance, raw) => {
+					writtenInstances.add(instance);
+					return google
+						.answer(instance, raw)
+						.pipe(
+							Effect.map((reply) =>
+								garbled && Op(raw).method === 'PATCH'
+									? { ...JsonObject(reply), body: { etag: 7 } }
+									: reply
+							)
+						);
+				};
+				const created = yield* (yield* t.as(carol)).create.activities([
+					{
+						kind: 'meeting',
+						subject: 'Kick-off Carol',
+						scheduled_start_at: Instant.make('2026-10-15T01:00:00.000Z'),
+						scheduled_end_at: Instant.make('2026-10-15T02:00:00.000Z')
+					}
+				]);
+				const id = committed(created).of('activities').id;
+				const meeting = admin.query
 					.activities({ name: 'row', where: { id: { eq: id } }, limit: 1 })
 					.pipe(Effect.map((answer) => answer.rows[0] ?? null));
+				yield* t.run_due();
+				expect(yield* meeting).toMatchObject({ $sync: { google_calendar: { status: 'ok' } } });
+				// Multi-user isolation: Carol's meeting writes only to Carol's calendar, never Alice's.
+				expect([...writtenInstances]).toEqual([carolAccount]);
 
-			// created in HQ: inserted once into the owner's primary calendar under the activity's own id, guests not emailed
-			const created = yield* (yield* t.as(alice)).create.activities([
-				{
-					kind: 'meeting',
-					subject: 'Kick-off',
-					scheduled_start_at: Instant.make('2026-10-15T01:00:00.000Z'),
-					scheduled_end_at: Instant.make('2026-10-15T02:00:00.000Z'),
-					location: 'Studio',
-					attendees: ['client@example.test']
-				}
-			]);
-			const id = committed(created).of('activities').id;
-			expect(yield* meeting(id)).toMatchObject({
-				calendar_account: accountId,
-				calendar_id: 'primary',
-				calendar_revision: 1,
-				$sync: { google_calendar: { status: 'pending' } }
-			});
-			yield* t.run_due();
-			const eventId = eventIdOf(id);
-			expect(google.calls).toEqual([
-				{
-					method: 'POST',
-					path: '/calendars/primary/events',
-					sendUpdates: 'none',
-					ifMatch: null
-				}
-			]);
-			expect(google.events.get(eventId)).toMatchObject({
-				summary: 'Kick-off',
-				location: 'Studio',
-				attendees: [{ email: 'client@example.test' }],
-				extendedProperties: { private: { norbital_activity: id, norbital_revision: '1' } }
-			});
-			expect(yield* meeting(id)).toMatchObject({
-				calendar_etag: null,
-				$sync: { google_calendar: { status: 'ok' } }
-			});
-
-			// the feed: the insert comes back linked to its meeting (never a second activity or a write); the visit is imported
-			yield* feed('first');
-			const entries = (yield* (yield* t.as(alice)).query.calendar_entries({ name: 'default' }))
-				.rows;
-			expect(entries).toHaveLength(2);
-			const kickoff = yield* meeting(id);
-			expect(kickoff).toMatchObject({ subject: 'Kick-off', calendar_etag: '"v1"' });
-			expect(entries.map((entry) => entry.id)).toContain(kickoff?.source_calendar);
-			const imported = (yield* admin.query.activities({
-				name: 'row',
-				where: { external_id: { eq: 'visit' } }
-			})).rows;
-			expect(imported).toHaveLength(1);
-			const visit = nativeId('activities', required(imported[0]).id);
-			expect(imported[0]).toMatchObject({
-				attendees: ['client@example.test'],
-				calendar_etag: '"g1"',
-				calendar_revision: 0
-			});
-			expect(google.calls).toHaveLength(1);
-			// an edit by anyone but the calendar's owner would write to their calendar: refused
-			expect(
-				yield* Effect.flip(
-					(yield* t.as(bob)).update.activities([
-						{
-							target: yield* t.target('activities', visit),
-							set: { subject: 'Not my calendar' }
+				garbled = true;
+				const edited = yield* (yield* t.as(carol)).update.activities([
+					{ target: yield* t.target('activities', id), set: { subject: 'Agenda changed' } }
+				]);
+				if (edited.kind !== 'committed') throw new Error(JSON.stringify(edited));
+				yield* t.run_due();
+				expect(yield* meeting).toMatchObject({
+					$sync: {
+						google_calendar: {
+							status: 'failed',
+							message: expect.stringContaining('cannot read')
 						}
-					])
-				)
-			).toMatchObject({
-				_tag: 'ActRefused',
-				key: 'errors.calendar_owner_only'
-			});
-
-			// Google moved on before HQ's edit reached it: the sync refuses and rolls back the edit, then reads Google's version.
-			google.edit(eventId, { summary: 'Renamed in Google' });
-			const raced = yield* (yield* t.as(alice)).update.activities([
-				{ target: yield* t.target('activities', id), set: { subject: 'Renamed in HQ' } }
-			]);
-			if (raced.kind !== 'committed') throw new Error(JSON.stringify(raced));
-			yield* t.run_due();
-			expect(google.calls.slice(1).map((call) => call.method)).toEqual(['GET']);
-			expect(google.events.get(eventId)).toMatchObject({ summary: 'Renamed in Google' });
-			expect(yield* meeting(id)).toMatchObject({
-				subject: 'Kick-off',
-				$sync: {
-					google_calendar: {
-						status: 'failed',
-						message: expect.stringContaining('Google Calendar changed this meeting')
 					}
-				}
-			});
-
-			// cancelled in Google: the meeting is cancelled and kept
-			google.edit('visit', { status: 'cancelled' });
-			yield* feed('cancelled');
-			expect(yield* meeting(visit)).toMatchObject({
-				subject: 'Client visit',
-				status: 'cancelled',
-				calendar_status: 'cancelled'
-			});
-
-			// an appointment with someone HQ did not know is no meeting of its; cancelled once they are a contact, it is none still
-			const { id: _id, etag: _etag, ...like } = required(google.events.get('visit'));
-			const met = (id: string, email: string) => {
-				google.events.set(id, { ...like, id, attendees: [{ email }] });
-				google.edit(id, { status: 'confirmed', summary: id });
-			};
-			met('dropped', 'new@example.test');
-			yield* feed('unknown guest');
-			const { company_id } = required(
-				(yield* admin.query.contacts({
-					name: 'default',
-					where: { email: { eq: 'client@example.test' } }
-				})).rows[0]
-			);
-			committed(
-				yield* admin.create.contacts([
-					{ full_name: 'New Guest', email: 'new@example.test', company_id: required(company_id).id }
-				])
-			);
-			google.edit('dropped', { status: 'cancelled' });
-			met('review', 'new@example.test');
-			yield* feed('known guest');
-			const later = (yield* admin.query.activities({
-				name: 'row',
-				where: { external_id: { in: ['dropped', 'review'] } }
-			})).rows;
-			expect(later).toMatchObject([{ external_id: 'review', status: 'open' }]);
-		}).pipe(Effect.scoped)
-);
-
-it.live(
-	'an event Google answers that HQ cannot read is refused, never acknowledged without its version',
-	() =>
-		Effect.gen(function* () {
-			const services = yield* Layer.build(
-				TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-10-12T08:00:00.000Z' })
-			);
-			const t = Context.get(services, TestWorkspace);
-			const admin = yield* t.as(t.admin);
-			const google = fakeGoogle();
-			// once garbled, Google's answer to a PATCH carries an etag that is not text
-			let garbled = false;
-			t.fakes.links.answer = (instance, raw) =>
-				google
-					.answer(instance, raw)
-					.pipe(
-						Effect.map((reply) =>
-							garbled && Op(raw).method === 'PATCH'
-								? { ...JsonObject(reply), body: { etag: 7 } }
-								: reply
-						)
-					);
-			t.fakes.links.page = google.page;
-			const alice = yield* member(t, ['sales', 'crm']);
-			const account = yield* (yield* t.as(alice)).create.sys_integration([
-				{ integration: 'google_calendar', name: 'Google Calendar', owner: alice.id }
-			]);
-			if (account.kind !== 'committed') throw new Error(JSON.stringify(account));
-			const created = yield* (yield* t.as(alice)).create.activities([
-				{
-					kind: 'meeting',
-					subject: 'Kick-off',
-					scheduled_start_at: Instant.make('2026-10-15T01:00:00.000Z'),
-					scheduled_end_at: Instant.make('2026-10-15T02:00:00.000Z')
-				}
-			]);
-			const id = committed(created).of('activities').id;
-			const meeting = admin.query
-				.activities({ name: 'row', where: { id: { eq: id } }, limit: 1 })
-				.pipe(Effect.map((answer) => answer.rows[0] ?? null));
-			yield* t.run_due();
-			expect(yield* meeting).toMatchObject({ $sync: { google_calendar: { status: 'ok' } } });
-
-			garbled = true;
-			const edited = yield* (yield* t.as(alice)).update.activities([
-				{ target: yield* t.target('activities', id), set: { subject: 'Agenda changed' } }
-			]);
-			if (edited.kind !== 'committed') throw new Error(JSON.stringify(edited));
-			yield* t.run_due();
-			expect(yield* meeting).toMatchObject({
-				$sync: {
-					google_calendar: {
-						status: 'failed',
-						message: expect.stringContaining('cannot read')
-					}
-				}
-			});
-		}).pipe(Effect.scoped)
-);
+				});
+			})
+	);
+});

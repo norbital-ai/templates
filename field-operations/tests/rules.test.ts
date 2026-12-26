@@ -1,31 +1,38 @@
-import { present } from './test-runtime.js';
+import { present, fixtureId } from './test-runtime.js';
 import { Instant, PlainDate, type Id, type UpdateInput } from '@norbital-ai/fuselage';
 import { committed, JobResult, TestWorkspace, type Caller } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { createHash } from 'node:crypto';
-/**
- * The data rules, one light check each: site identity and its location, dispatch stamps and the review reset, and a
- * human finding composed and resolved once. Photo provenance is `review.test.ts`.
- */
 import { expect, it, layer } from '@effect/vitest';
 import { siteKey } from '../src/lib/site-key.ts';
-import { fixtureId } from './test-runtime.js';
-import { completedRun, CONTRACTOR, CONTROLLER, person, rows, shared, siteWithJob } from './kit.ts';
-/** One site as the caller reads it, or `null`. */
+import {
+	completedRun,
+	CONTRACTOR,
+	CONTROLLER,
+	person,
+	rows,
+	shared,
+	siteWithJob,
+	TestAi
+} from './kit.ts';
+
 const siteRow = Effect.fnUntraced(function* (as: Caller, site: Id<'sites'>) {
 	return (
 		(yield* as.query.sites({ name: 'row', where: { id: { eq: site } }, limit: 1 })).rows[0] ?? null
 	);
 });
+
 it('a Singapore address is its postal code plus its unit, spelled one way', () => {
 	expect(siteKey('12 Sample Avenue, Singapore 100012', null)).toBe('100012');
 	expect(siteKey('Blk 460133', '#5-12')).toBe('460133#05-12');
-	expect(siteKey('Blk 460133 #5-12', null)).toBe('460133');
+	expect(siteKey('Blk 460133 #5-12', null)).toBe('460133#05-12');
+	expect(siteKey('Blk 460133 #B1-02', null)).toBe('460133#B1-02');
 	expect(siteKey('Sample Court 7, Singapore', '02-06')).toBe('SAMPLE COURT 7#02-06');
 	expect(siteKey('12  Block  Road Street Drive Avenue', null)).toBe('12 BLK RD ST DR AVE');
 	expect(siteKey('3 SAMPLE CLOSE SINGAPORE 100003', '16-03')).toBe('100003#16-03');
 });
-layer(shared())('field-operations rules', (it) => {
+
+layer(shared({ ports: TestAi }), { excludeTestServices: true })('field-operations rules', (it) => {
 	it.effect('an address already filed is refused at its location', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
@@ -52,7 +59,8 @@ layer(shared())('field-operations rules', (it) => {
 			});
 		})
 	);
-	it.effect('requires a location on writes and derives the title, keeping the unit', () =>
+
+	it.effect('requires a location on writes, strips embedded unit from name, and keeps unit', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			const as = yield* t.as(t.member(CONTROLLER));
@@ -76,7 +84,7 @@ layer(shared())('field-operations rules', (it) => {
 						target: yield* t.target('sites', site),
 						set: {
 							location: { lat: 1.35, lng: 103.78 },
-							address: 'Resolved map address, Singapore 100013'
+							address: 'Resolved map address #B1-02, Singapore 100013'
 						}
 					}
 				])
@@ -87,8 +95,9 @@ layer(shared())('field-operations rules', (it) => {
 			});
 		})
 	);
+
 	it.effect(
-		'a local contractor number links the member and dispatches; completing stamps once, and any change but the stamp makes the job unread',
+		'links contact, auto-clears stale assignee_contact on direct member assignment, stamps/clears completed_at on state moves',
 		() =>
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
@@ -99,7 +108,6 @@ layer(shared())('field-operations rules', (it) => {
 				});
 				const bob = yield* person(t, CONTRACTOR, '+6581234567');
 				const alice = yield* person(t, CONTRACTOR, '+6587654321');
-				// a local number names the member stored with +65
 				committed(
 					yield* as.update.job_assignments([
 						{
@@ -111,15 +119,11 @@ layer(shared())('field-operations rules', (it) => {
 				expect(yield* read()).toMatchObject({ status: 'pending', assignee_user_id: bob.id });
 				const dispatched = (yield* read()).dispatched_at;
 				expect(dispatched).not.toBeNull();
-				// switching directly to another workspace member clears stale assignee_contact cleanly
 				committed(
 					yield* as.update.job_assignments([
 						{
 							target: yield* t.target('job_assignments', job),
-							set: {
-								assignee_user_id: fixtureId('sys_user', alice.id),
-								assignee_contact: null
-							}
+							set: { assignee_user_id: fixtureId('sys_user', alice.id) }
 						}
 					])
 				);
@@ -133,6 +137,7 @@ layer(shared())('field-operations rules', (it) => {
 					])
 				);
 				const completed = (yield* read()).completed_at;
+				expect(completed).not.toBeNull();
 				t.clock.advance('1h');
 				committed(
 					yield* as.update.job_assignments([
@@ -144,8 +149,45 @@ layer(shared())('field-operations rules', (it) => {
 					completed_at: completed,
 					suspicion_checked_at: null
 				});
+				committed(
+					yield* as.update.job_assignments([
+						{ target: yield* t.target('job_assignments', job), set: { status: 'pending' } }
+					])
+				);
+				expect((yield* read()).completed_at).toBeNull();
 			})
 	);
+
+	it.effect(
+		'auto-links pending unassigned jobs when a matching contractor joins via link_contractor_assignments',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const { job } = yield* siteWithJob(t, { assignee_contact: '+6597776666' });
+				const [before] = yield* rows(
+					t,
+					'SELECT assignee_user_id FROM job_assignments WHERE id = $1',
+					[job]
+				);
+				expect(present(before).assignee_user_id).toBeNull();
+				const newcomer = yield* person(t, CONTRACTOR, '+6597776666');
+				const admin = yield* t.as(t.admin);
+				const started = yield* admin.run('link_contractor_assignments', {}, JobResult);
+				if (started.kind !== 'committed') throw new Error('Expected link automation to start');
+				expect(yield* completedRun(t, started.output.id)).toMatchObject({
+					state: 'succeeded',
+					output: { linked: 1 }
+				});
+				const [after] = yield* rows(
+					t,
+					'SELECT assignee_user_id, dispatched_at FROM job_assignments WHERE id = $1',
+					[job]
+				);
+				expect(present(after).assignee_user_id).toBe(newcomer.id);
+				expect(present(after).dispatched_at).not.toBeNull();
+			})
+	);
+
 	it.effect('a contractor hears once of the jobs they are handed, and of nothing else', () =>
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
@@ -153,7 +195,6 @@ layer(shared())('field-operations rules', (it) => {
 			const ben = yield* person(t, CONTRACTOR);
 			const controller = yield* person(t, CONTROLLER);
 			const as = yield* t.as(controller);
-			/** The notices that reached `member`, oldest first. */
 			const heard = Effect.fnUntraced(function* (member: string) {
 				yield* t.run_due();
 				return (yield* rows(
@@ -162,7 +203,6 @@ layer(shared())('field-operations rules', (it) => {
 					[member]
 				)).map(({ title, body, link }) => ({ title, body, link }));
 			});
-			// work filed under a new site: two jobs of one write are one notice
 			committed(
 				yield* as.create.sites([
 					{
@@ -195,82 +235,81 @@ layer(shared())('field-operations rules', (it) => {
 				link: { model: 'job_assignments', id: job }
 			};
 			expect(yield* heard(ben.id)).toMatchObject([handed]);
-			// a later change, taking it back, and the controller's own jobs are no news
 			yield* change({ summary: 'Bring the long bars' });
 			yield* change({ assignee_user_id: null });
 			yield* change({ assignee_user_id: fixtureId('sys_user', controller.id) });
 			expect(yield* heard(ben.id)).toHaveLength(1);
 			expect(yield* heard(controller.id)).toEqual([]);
-			// handed over again it is a new job again; finished work never is
 			yield* change({ assignee_user_id: fixtureId('sys_user', ben.id) });
 			expect(yield* heard(ben.id)).toMatchObject([handed, handed]);
 			yield* change({ status: 'completed', assignee_user_id: fixtureId('sys_user', ann.id) });
 			expect(yield* heard(ann.id)).toHaveLength(1);
 		})
 	);
-	it.effect('a human finding composes its basis and is resolved once', () =>
-		Effect.gen(function* () {
-			const t = yield* TestWorkspace;
-			const { job } = yield* siteWithJob(t);
-			const controller = yield* person(t, CONTROLLER);
-			const as = yield* t.as(controller);
-			const finding = committed(
-				yield* as.create.suspicious_activity_logs([
-					{ job_assignment_id: job, reason: 'Two sites in one set' }
-				])
-			).of('suspicious_activity_logs').id;
-			const stored = present(
-				(yield* rows(t, `SELECT basis, source_key FROM suspicious_activity_logs WHERE id = $1`, [
-					finding
-				]))[0]
-			);
-			expect(stored.basis).toMatchObject({
-				kind: 'human_judgement',
-				reason: 'Two sites in one set'
-			});
-			const basis = JSON.stringify({
-				kind: 'human_judgement',
-				reason: 'Two sites in one set',
-				evidence_id: null
-			});
-			expect(stored.source_key).toBe(
-				`human:${job}:${createHash('sha256').update(basis).digest('hex')}`
-			);
-			const resolve = Effect.fnUntraced(function* (resolution: string) {
-				const started = yield* as.run(
-					'suspicious_activity_logs_resolve',
-					{ finding: [finding], resolution },
-					JobResult
-				);
-				if (started.kind !== 'committed') throw new Error('The finding resolution did not start.');
-				return yield* completedRun(t, started.output.id);
-			});
-			expect(yield* resolve('Same site, two doors')).toMatchObject({ state: 'succeeded' });
-			const resolved = yield* rows(
-				t,
-				'SELECT resolution, resolved_at, resolved_by FROM suspicious_activity_logs WHERE id = $1',
-				[finding]
-			);
-			// the run's trigger is the controller who started it
-			expect(resolved).toMatchObject([
-				{ resolution: 'Same site, two doors', resolved_by: controller.id }
-			]);
-			expect(yield* resolve('again')).toMatchObject({
-				state: 'failed',
-				error: { code: 'refused' }
-			});
-			expect(
-				yield* Effect.flip(
-					as.create.suspicious_activity_logs([
-						{ job_assignment_id: job, origin: 'automation', reason: 'x' }
+
+	it.effect(
+		'a human finding starts open, derives its source_key, and is resolved and locked once',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const { job } = yield* siteWithJob(t);
+				const controller = yield* person(t, CONTROLLER);
+				const as = yield* t.as(controller);
+				const finding = committed(
+					yield* as.create.suspicious_activity_logs([
+						{ job_assignment_id: job, reason: 'Two sites in one set' }
 					])
-				)
-			).toMatchObject({
-				_tag: 'ActRefused',
-				key: 'errors.finding_basis_required'
-			});
-		})
+				).of('suspicious_activity_logs').id;
+				const stored = present(
+					(yield* rows(t, `SELECT status, source_key FROM suspicious_activity_logs WHERE id = $1`, [
+						finding
+					]))[0]
+				);
+				expect(stored.status).toBe('open');
+				const digestInput = JSON.stringify({
+					reason: 'Two sites in one set',
+					evidence_id: null
+				});
+				expect(stored.source_key).toBe(
+					`human:${job}:${createHash('sha256').update(digestInput).digest('hex')}`
+				);
+				const resolve = Effect.fnUntraced(function* (resolution: string) {
+					const started = yield* as.run(
+						'suspicious_activity_logs_resolve',
+						{ finding: [finding], resolution },
+						JobResult
+					);
+					if (started.kind !== 'committed')
+						throw new Error('The finding resolution did not start.');
+					return yield* completedRun(t, started.output.id);
+				});
+				expect(yield* resolve('Same site, two doors')).toMatchObject({ state: 'succeeded' });
+				const resolved = yield* rows(
+					t,
+					'SELECT status, resolution, resolved_at, resolved_by FROM suspicious_activity_logs WHERE id = $1',
+					[finding]
+				);
+				expect(resolved).toMatchObject([
+					{ status: 'resolved', resolution: 'Same site, two doors', resolved_by: controller.id }
+				]);
+				expect(present(resolved[0]).resolved_at).not.toBeNull();
+				expect(yield* resolve('again')).toMatchObject({
+					state: 'failed',
+					error: { code: 'locked' }
+				});
+				expect(
+					yield* Effect.flip(
+						as.create.suspicious_activity_logs([
+							{ job_assignment_id: job, origin: 'automation', reason: 'x' }
+						])
+					)
+				).toMatchObject({
+					_tag: 'ActRefused',
+					key: 'errors.finding_review_required'
+				});
+			})
 	);
+
 	it.effect(
 		'a controller neither forges an AI review nor closes a finding in someone else’s name',
 		() =>
@@ -291,8 +330,8 @@ layer(shared())('field-operations rules', (it) => {
 							{
 								target: yield* t.target('suspicious_activity_logs', finding),
 								set: {
+									status: 'resolved',
 									resolution: 'Closed for a colleague',
-									resolved_at: Instant.make('2026-09-25T10:00:00.000Z'),
 									resolved_by: fixtureId('sys_user', colleague.id)
 								}
 							}
@@ -316,13 +355,6 @@ layer(shared())('field-operations rules', (it) => {
 										description: '',
 										status: 'pending',
 										summary: null
-									},
-									job: {
-										id: job,
-										title: 'Forged',
-										nature: null,
-										scheduled_for: '2026-09-25',
-										description: ''
 									},
 									photos: [],
 									candidates: [],

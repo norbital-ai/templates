@@ -1,8 +1,4 @@
 <script lang="ts">
-	/**
-	 * The month-end report for any month: every line owed at its close with accrued interest, interest to maturity and
-	 * charges, and the headline figures. A locked month shows its frozen copy; any other follows live data.
-	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
@@ -16,97 +12,64 @@
 		open_record,
 		use_act
 	} from '@norbital-ai/ui';
-	import { AppShell, Cluster, Cover, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Cluster, Cover, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { addMonths, monthEnd, monthStart } from '../../lib/calculations.js';
 	import type { Product } from '../../lib/products.js';
-	import { monthEndFrom, monthEndLines, rateDates, ratesRead } from '../../lib/treasury.js';
+	import {
+		CHANGES,
+		cachedReport,
+		together,
+		viewerCacheKey
+	} from '../../lib/report-cache.svelte.js';
+
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
 	const act = use_act(ctx);
+	const mayClose = $derived(
+		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('treasury')
+	);
+
 	let picked = $state<string | null>(null);
-	// last month by default: the one to close
 	const month = $derived(monthStart(picked ?? addMonths(day.today, -1)));
-	const stored = $derived(
-		ctx.query.month_end({
-			name: 'row',
-			where: { month: { eq: month } },
-			limit: 1
-		})
+
+	const watch = $derived(
+		together([
+			ctx.query.month_end({ name: 'row', where: { month: { eq: month } }, limit: 1 }),
+			ctx.query.drawdown({ name: 'default', aggregate: CHANGES }),
+			ctx.query.facility({ name: 'default', aggregate: CHANGES }),
+			ctx.query.fx_rate({ name: 'default', aggregate: CHANGES })
+		])
 	);
-	const storedReport = $derived(stored.current?.rows[0]);
-	const live = $derived(
-		stored.current === undefined || storedReport?.is_locked === true
-			? null
-			: {
-					drawdown: ctx.query.drawdown({ name: 'month_end', where: monthEndLines(month) }),
-					facility: ctx.query.facility({ name: 'terms' }),
-					rate_date: ctx.query.fx_rate({ name: 'rates', ...rateDates(monthEnd(month)) })
-				}
-	);
-	// each currency's month-end rate: its latest on or before the month-end
-	const rateRead = $derived(
-		live?.rate_date.current === undefined ? null : ratesRead(live.rate_date.current.rows)
-	);
-	const rated = $derived(
-		rateRead === null ? null : ctx.query.fx_rate({ name: 'rates', ...rateRead })
-	);
-	const view = $derived.by(() => {
-		const failed = [stored, live?.drawdown, live?.facility, live?.rate_date, rated].find(
-			(read) => read?.error
-		);
-		if (failed) return { kind: 'error' as const, error: failed.error };
-		if (stored.current === undefined) return { kind: 'loading' as const };
-		const report = stored.current.rows[0];
-		if (report?.is_locked === true) {
-			return report.source === 'excel'
-				? { kind: 'locked_imported' as const, report }
-				: { kind: 'locked' as const, report };
-		}
-		if (
-			live?.drawdown.current === undefined ||
-			live.facility.current === undefined ||
-			live.rate_date.current === undefined ||
-			(rated !== null && rated.current === undefined)
-		)
-			return { kind: 'loading_live' as const, report };
-		return {
-			kind: 'live' as const,
-			report,
-			computed: monthEndFrom(
-				month,
-				live.drawdown.current.rows,
-				live.facility.current.rows,
-				rated?.current?.rows ?? []
-			)
-		};
+
+	const preview = cachedReport({
+		key: () => `${viewerCacheKey(ctx)}:${month}`,
+		first: () => watch.current,
+		load: () => ctx.run('month_end_preview', { month })
 	});
-	const figures = $derived(
-		view.kind === 'locked_imported' || view.kind === 'locked'
-			? view.report
-			: view.kind === 'live'
-				? view.computed.figures
-				: undefined
-	);
+
+	const failed = $derived(watch.error ?? preview.error);
+	const data = $derived(preview.current);
+	const figures = $derived(data?.figures);
 	const usd = (value: string | null | undefined) =>
 		value == null ? '—' : format({ kind: 'money' }, value, { locale: ctx.locale, currency: 'USD' });
 	const pct = (value: string | null | undefined) =>
 		value == null ? '—' : `${Number(value).toFixed(3)}%`;
+
 	const actions = $derived.by(() => {
-		if (view.kind === 'locked_imported' || view.kind === 'loading' || view.kind === 'error')
-			return [];
-		const currentReport = view.report;
+		if (data === undefined || data.kind === 'locked_imported') return [];
+		const reportId = data.report_id ?? null;
 		const details =
-			currentReport === undefined
+			reportId === null
 				? []
 				: [
 						{
 							icon: 'lucide:history',
 							name: t('app.month_end.details'),
-							run: () => open_record('month_end', currentReport.id)
+							run: () => open_record('month_end', reportId)
 						}
 					];
-		if (view.kind === 'locked') return details;
+		if (data.kind === 'locked') return details;
 		return [
 			...details,
 			{
@@ -131,6 +94,7 @@
 			}
 		];
 	});
+
 	const kpis = $derived(
 		figures === undefined
 			? []
@@ -181,51 +145,54 @@
 {/snippet}
 
 {#snippet pick()}
-	<Inline
-		as="label"
-		for="treasury-report-month"
-		gap="xs"
-		align="center"
-		class="rounded-md border border-border bg-card px-2.5 py-1.5 text-meta"
-		{@attach ctx.ui.landmarks?.anchor('month')}
-	>
-		<span>{t('app.month_end.month')}</span>
-		<TimeInput
-			{ctx}
-			id="treasury-report-month"
-			of="month"
-			value={month.slice(0, 7)}
-			on_change={(value: string | null) => (picked = value)}
-		/>
-	</Inline>
+	<Surface tone="card" padding="xs" radius="control">
+		<Inline
+			as="label"
+			for="treasury-report-month"
+			gap="xs"
+			align="center"
+			class="text-meta"
+			{@attach ctx.ui.landmarks?.anchor('month')}
+		>
+			<span>{t('app.month_end.month')}</span>
+			<TimeInput
+				{ctx}
+				id="treasury-report-month"
+				of="month"
+				value={month.slice(0, 7)}
+				on_change={(value: string | null) => (picked = value)}
+			/>
+		</Inline>
+	</Surface>
 {/snippet}
 
 {#snippet summary()}
 	<Stack gap="sm">
 		<Cluster justify="between" align="center" gap="sm">
 			<Cluster gap="sm" align="center">
-				{#if view.kind !== 'loading' && view.kind !== 'error'}
-					{@const isLocked = view.kind === 'locked' || view.kind === 'locked_imported'}
+				{#if data !== undefined}
+					{@const isLocked = data.kind === 'locked' || data.kind === 'locked_imported'}
 					<Badge variant={isLocked ? 'success' : 'info'}>
 						{isLocked ? t('app.month_end.status_locked') : t('app.month_end.status_live')}
 					</Badge>
 				{/if}
 				<p class="text-meta">
-					{view.kind === 'locked' || view.kind === 'locked_imported'
+					{data?.kind === 'locked' || data?.kind === 'locked_imported'
 						? t('app.month_end.locked_note', { end: monthEnd(month) })
 						: t('app.month_end.live_note', { end: monthEnd(month) })}
 				</p>
 			</Cluster>
-			{#if view.kind === 'locked'}
+			{#if mayClose && data?.kind === 'locked'}
+				{@const reportId = data.report_id}
 				<Button
 					variant="outline"
 					disabled={act.pending}
-					onclick={() => act.run(ctx.run('month_end_unlock', { report: [view.report.id] }))}
+					onclick={() => act.run(ctx.run('month_end_unlock', { report: [reportId] }))}
 				>
 					<Icon name="lucide:lock-open" class="size-4" />
 					{t('app.month_end.unlock')}
 				</Button>
-			{:else if (view.kind === 'live' || view.kind === 'loading_live') && view.report?.source !== 'excel'}
+			{:else if mayClose && data?.kind === 'live' && data.source !== 'excel'}
 				<Button
 					variant="brand"
 					disabled={act.pending}
@@ -240,7 +207,7 @@
 		{#if figures === undefined}
 			<Grid minimum="compact" data-metrics gap="sm" aria-busy="true">
 				{#each [0, 1, 2, 3] as i (i)}
-					<div class="rounded-md border border-border bg-card p-4">
+					<Surface tone="card" padding="md" radius="control">
 						<Stack gap="xs">
 							<div
 								class="h-3 animate-pulse rounded bg-muted motion-reduce:animate-none"
@@ -255,19 +222,19 @@
 								style="width:80%"
 							></div>
 						</Stack>
-					</div>
+					</Surface>
 				{/each}
 			</Grid>
 		{:else}
 			<Grid minimum="compact" data-metrics gap="sm">
 				{#each kpis as kpi (kpi.title)}
-					<div class="rounded-md border border-border bg-card p-4">
+					<Surface tone="card" padding="md" radius="control">
 						<Stack gap="xs">
 							<p class="text-meta">{kpi.title}</p>
-							<p class="text-metric">{kpi.value}</p>
+							<p class="text-metric tabular-nums">{kpi.value}</p>
 							<p class="text-meta">{kpi.hint}</p>
 						</Stack>
-					</div>
+					</Surface>
 				{/each}
 			</Grid>
 		{/if}
@@ -280,20 +247,20 @@
 	description={t('app.month_end.description')}
 	actions={pick}
 >
-	{#if view.kind === 'error'}
-		<EmptyState title={t('app.dashboard.error')} hint={String(view.error)} />
+	{#if failed !== undefined}
+		<EmptyState title={t('app.dashboard.error')} hint={String(failed)} />
 	{:else}
 		<Cover size="fill" gap="md" top={summary}>
-			{#if view.kind === 'loading' || view.kind === 'loading_live'}
+			{#if data === undefined}
 				<div aria-busy="true"><TableSkeleton /></div>
-			{:else if view.kind === 'locked_imported'}
+			{:else if data.kind === 'locked_imported'}
 				<EmptyState title={t('app.month_end.imported')} hint={t('app.month_end.imported_hint')} />
-			{:else if view.kind === 'locked'}
+			{:else if data.kind === 'locked'}
 				<Table
 					{ctx}
 					of="month_end_line"
 					key="frozen"
-					where={{ month_end: { eq: view.report.id } }}
+					where={{ month_end: { eq: data.report_id } }}
 					order_by={{ bank_code: 'asc' }}
 					columns={[
 						'bank_code',
@@ -318,8 +285,7 @@
 			{:else}
 				<Table
 					{ctx}
-					of={view.computed.lines}
-					controlled
+					of={data.lines}
 					columns={[
 						{ field: 'bank_code', label: t('app.month_end.col_bank_code') },
 						{ field: 'product', label: t('app.month_end.col_product'), cell: productCell },
@@ -369,7 +335,7 @@
 							align: 'end'
 						}
 					]}
-					toolbar={{ title: t('app.month_end.lines'), actions }}
+					toolbar={{ title: t('app.month_end.lines'), actions, new: false }}
 					on_open={(row) => open_record('drawdown', row.drawdown)}
 				/>
 			{/if}

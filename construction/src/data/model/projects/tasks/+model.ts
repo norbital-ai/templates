@@ -1,19 +1,17 @@
 import { model } from '@norbital-ai/fuselage';
 import { TRADE_SPECIALTIES } from '../../../../lib/trades.js';
 import { validateProjectZones } from '../../../../lib/zones.js';
+import { findProjectScopedRefViolation } from '../model-guards.js';
 
 export default model('tasks', {
 	description: 'models.tasks.description',
 	icon: 'lucide:list-checks',
 	record_label: "record.task_code != null ? record.task_code + ' · ' + record.title : record.title",
 	fields: {
-		/** The activity's identifier in the source schedule (P6 activity ID, MS Project ID, ACC code). */
 		task_code: { kind: 'text' },
-		/** Position in the work breakdown structure: `3.1.2` sits under `3.1`, which sits under `3`. The programme's hierarchy. */
 		wbs_path: { kind: 'text', optional: true },
 		external_id: { kind: 'text', optional: true },
 		title: { kind: 'text' },
-		/** `bim`: builds the model elements in `bim_express_ids`; `adhoc`: work the model does not show. */
 		kind: { kind: 'enum', values: ['bim', 'adhoc'], default: 'adhoc' },
 		is_milestone: { kind: 'bool', default: false },
 		zone: { kind: 'text', optional: true },
@@ -42,14 +40,10 @@ export default model('tasks', {
 		schedule_range: { kind: 'period', of: 'date', optional: true },
 		actual_range: { kind: 'period', of: 'date', optional: true },
 		progress_pct: { kind: 'decimal', scale: 1, default: 0 },
-		/** A BIM task's IFC element expressIDs: the model isolates them when the task is selected, and the 4D timeline shows them. */
 		bim_express_ids: { kind: 'int', many: true, optional: true },
-		/** Classification-agnostic IFC GlobalIds (22-char GUIDs) matching the task's elements so bindings survive IFC re-exports. */
 		bim_global_ids: { kind: 'text', many: true, optional: true },
 		last_updated_on: { kind: 'date', optional: true },
-		/** The task's body: anything worth writing down, with pictures pasted in (each stored in `attachments`). */
 		description: { kind: 'text', format: 'markdown', images: 'attachments', optional: true },
-		/** Pictures pasted into the task description or files attached from messages. */
 		attachments: { kind: 'file', accept: ['*/*'], max: '20MiB', many: true, optional: true },
 		project_id: { kind: 'ref', to: 'projects', inverse: 'tasks', owned: true },
 		contract_id: {
@@ -127,6 +121,10 @@ export default model('tasks', {
 				'external_id'
 			]
 		},
+		/** The plan each task was first given, which a schedule read again keeps. */
+		baselines: { fields: ['project_id', 'task_code', 'baseline_range'] },
+		/** How far each task is, by its place in the WBS. */
+		progress: { fields: ['project_id', 'status', 'wbs_path', 'progress_pct'] },
 		/** What a message is matched to a task by, and what filing it moves. */
 		filing: {
 			fields: [
@@ -159,6 +157,34 @@ export default model('tasks', {
 		filled: { fields: ['task_code'] },
 		transform: function* (changes, ctx) {
 			yield* validateProjectZones(changes, ctx);
+			const contractIds = [
+				...new Set(changes.flatMap(({ after }) => (after.contract_id ? [after.contract_id] : [])))
+			];
+			if (contractIds.length > 0) {
+				const contracts = (yield* ctx.query.contracts({
+					name: 'terms',
+					where: { id: { in: contractIds } },
+					limit: contractIds.length + 10,
+					as_of: 'write'
+				})).rows;
+				const v = findProjectScopedRefViolation(
+					changes.map(({ after }, row) => ({
+						row,
+						selfId: null,
+						projectId: after.project_id,
+						targetId: after.contract_id
+					})),
+					'contract_id',
+					new Map(contracts.map((c) => [c.id, c.project_id] as const))
+				);
+				if (v) {
+					return yield* ctx.refuse('errors.cross_project_ref', {
+						field: 'contract_id',
+						row: v.row,
+						values: { field: 'contract_id' }
+					});
+				}
+			}
 			const isRemoteSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;
 			const needsCode = changes.some((c) => !c.after.task_code?.trim());
 			const nextByProject = new Map<string, number>();
@@ -205,6 +231,38 @@ export default model('tasks', {
 		fields: 'all',
 		transform: function* (changes, ctx) {
 			yield* validateProjectZones(changes, ctx);
+			const contractIds = [
+				...new Set(
+					changes.flatMap((c) =>
+						c.changed('contract_id') && c.after.contract_id != null ? [c.after.contract_id] : []
+					)
+				)
+			];
+			if (contractIds.length > 0) {
+				const contracts = (yield* ctx.query.contracts({
+					name: 'terms',
+					where: { id: { in: contractIds } },
+					limit: contractIds.length + 10,
+					as_of: 'write'
+				})).rows;
+				const v = findProjectScopedRefViolation(
+					changes.map((c, row) => ({
+						row,
+						selfId: null,
+						projectId: c.before.project_id,
+						targetId: c.changed('contract_id') ? c.after.contract_id : null
+					})),
+					'contract_id',
+					new Map(contracts.map((r) => [r.id, r.project_id] as const))
+				);
+				if (v) {
+					return yield* ctx.refuse('errors.cross_project_ref', {
+						field: 'contract_id',
+						row: v.row,
+						values: { field: 'contract_id' }
+					});
+				}
+			}
 			const isRemoteSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;
 			if (isRemoteSync) return changes.map(({ set }) => set);
 			return changes.map((c) => {

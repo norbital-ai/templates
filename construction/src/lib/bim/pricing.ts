@@ -1,6 +1,3 @@
-/**
- * Pure BIM candidate catalog ranking and exact Effect `BigDecimal` Item Matrix pricing & BOQ totals.
- */
 import { BigDecimal } from 'effect';
 import {
 	HUNDRED,
@@ -78,7 +75,6 @@ function archetypeTokens(arch: BimArchetype): Set<string> {
 	);
 }
 
-/** Class-first candidate ranker for System 1 bounded choice selection. */
 export function rankCandidateMatrixRules(
 	archetypes: readonly BimArchetype[],
 	rules: readonly MatrixItem[],
@@ -215,7 +211,7 @@ export function describeArchetypeForAi(arch: BimArchetype): string {
 	].join(', ');
 }
 
-function priceLineCalc(
+export function priceLineCalc(
 	measured: BigDecimal.BigDecimal,
 	wasteRaw: DecimalLike,
 	rateRaw: DecimalLike,
@@ -223,11 +219,33 @@ function priceLineCalc(
 ) {
 	const waste = nonNegative(toDecimal(wasteRaw));
 	const pricedQty = BigDecimal.multiply(measured, BigDecimal.sum(ONE, divSafe(waste, HUNDRED)));
-	const rate = toDecimal(rateRaw);
+	const rate = nonNegative(toDecimal(rateRaw));
 	const amount = roundHalf(BigDecimal.multiply(pricedQty, rate), 2);
 	const carbonFactor = nonNegative(toDecimal(carbonFactorRaw));
 	const carbon = BigDecimal.multiply(pricedQty, carbonFactor);
 	return { waste, pricedQty, rate, amount, carbonFactor, carbon };
+}
+
+export function recomputeTakeoffLine(
+	row: BimTakeoffLine,
+	patch: Partial<Pick<BimTakeoffLine, 'measured_qty' | 'waste_factor_pct' | 'unit_rate'>>
+): BimTakeoffLine {
+	const nextMeasuredRaw = patch.measured_qty ?? row.measured_qty;
+	const nextWasteRaw = patch.waste_factor_pct ?? row.waste_factor_pct;
+	const nextRateRaw = patch.unit_rate ?? row.unit_rate;
+	const measured = nonNegative(toDecimal(nextMeasuredRaw));
+	const calc = priceLineCalc(measured, nextWasteRaw, nextRateRaw, row.carbon_factor);
+	return {
+		...row,
+		measured_qty: nextMeasuredRaw,
+		waste_factor_pct: nextWasteRaw,
+		unit_rate: nextRateRaw,
+		priced_qty: formatTrimmed(calc.pricedQty, 3),
+		amount: moneyStr(calc.amount),
+		carbon: formatTrimmed(calc.carbon, 2),
+		status: 'override' as const,
+		match_method: 'override' as const
+	};
 }
 
 const bucketQty = (b: BimStoreyBucket, basis: MatrixItem['quantity_basis']): [number, number] =>
@@ -415,10 +433,6 @@ export function buildBimCostEstimateFromExtracted(input: {
 	};
 }
 
-/**
- * Computes derived BIM takeoff lines (e.g. formwork/rebar/paint derived per storey from modelled items)
- * using exact `BigDecimal` arithmetic; shared by full takeoff pricing and estimate-only reclassification.
- */
 export function computeDerivedTakeoffLines(
 	activeCurrencyMatrix: readonly MatrixItem[],
 	sourceByCodeAndStorey: ReadonlyMap<

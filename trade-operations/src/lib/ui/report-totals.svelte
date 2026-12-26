@@ -2,6 +2,7 @@
 	// What a report adds up to: each figure under its label, a line a currency or unit. While a report loads its lines
 	// stay with dashes in their place, so nothing moves when they arrive.
 	import { cn } from '@norbital-ai/ui';
+	import { Stack } from '@norbital-ai/ui/layout';
 
 	/** What one currency or unit adds up to. */
 	type TotalsRow = {
@@ -31,30 +32,32 @@
 
 <div
 	aria-busy={rows === null}
-	class="min-w-0 shrink-0 rounded-control border border-border bg-surface-card px-4 py-2"
+	class="@container min-w-0 shrink-0 rounded-control border border-border bg-surface-card px-4 py-2"
 	style:--across={across}
 >
-	{#each shown as row, index (row.key)}
-		<dl
-			class={cn(
-				'grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-[repeat(var(--across),minmax(0,1fr))]',
-				index > 0 && 'mt-1 max-sm:border-t max-sm:pt-1'
-			)}
-		>
-			{#each row.figures as figure (figure.label)}
-				<div class="min-w-0">
-					<!-- said once, over the first line -->
-					<dt
-						class={cn('truncate text-xs text-muted-foreground', index > 0 && 'sm:sr-only')}
-						title={figure.label}
-					>
-						{figure.label}
-					</dt>
-					<dd class="truncate text-sm font-medium tabular-nums" title={figure.value}>
-						{figure.value}
-					</dd>
-				</div>
-			{/each}
-		</dl>
-	{/each}
+	<Stack gap="xs">
+		{#each shown as row, index (row.key)}
+			<dl
+				class={cn(
+					'grid grid-cols-2 gap-x-4 gap-y-1 @xl:grid-cols-[repeat(var(--across),minmax(0,1fr))]',
+					index > 0 && '@max-xl:border-t @max-xl:pt-1'
+				)}
+			>
+				{#each row.figures as figure (figure.label)}
+					<div class="min-w-0">
+						<!-- said once, over the first line -->
+						<dt
+							class={cn('truncate text-xs text-muted-foreground', index > 0 && '@xl:sr-only')}
+							title={figure.label}
+						>
+							{figure.label}
+						</dt>
+						<dd class="truncate text-sm font-medium tabular-nums" title={figure.value}>
+							{figure.value}
+						</dd>
+					</div>
+				{/each}
+			</dl>
+		{/each}
+	</Stack>
 </div>

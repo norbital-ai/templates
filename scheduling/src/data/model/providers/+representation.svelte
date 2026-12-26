@@ -3,9 +3,10 @@
 	import {
 		type RecordSection,
 		type RecordView,
+		Button,
 		format,
+		open_record,
 		RecordShell,
-		Sheet,
 		Table
 	} from '@norbital-ai/ui';
 
@@ -13,14 +14,18 @@
 	const t = (...args: Parameters<PageContext['t']>) => ctx.t(...args);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const canCreateTimeOff = $derived(ctx.catalog?.provider_time_off?.create !== undefined);
-	let addingTimeOff = $state(false);
+	const canUpdate = $derived(ctx.catalog?.providers?.update !== undefined);
+	let deactivating = $state(false);
 
 	const sections = $derived<RecordSection[]>([
 		{
 			name: 'provider',
 			icon: 'lucide:user-round',
 			title: t('models.providers.singular'),
-			fields: ['name', 'phone', 'email', 'status', 'inactive_since', 'skills']
+			fields:
+				record === null
+					? ['name', 'phone', 'email', 'skills']
+					: ['name', 'phone', 'email', 'status', 'inactive_since', 'skills']
 		},
 		{
 			name: 'availability',
@@ -73,11 +78,21 @@
 			key="provider-time-off"
 			toolbar={{
 				title: t('app.providers.time_off'),
-				new: canCreateTimeOff ? () => (addingTimeOff = true) : false
+				new: canCreateTimeOff
+					? () => open_record('provider_time_off', 'new', { values: { provider: record.id } })
+					: false
 			}}
 			where={{ provider: { eq: record.id } }}
 			columns={['period', 'reason']}
 		/>
+	{/if}
+{/snippet}
+
+{#snippet headerActions()}
+	{#if record !== null && record.status === 'active' && canUpdate}
+		<Button variant="outline" onclick={() => (deactivating = true)}>
+			{t('app.providers.deactivate')}
+		</Button>
 	{/if}
 {/snippet}
 
@@ -89,8 +104,6 @@
 			'name',
 			'phone',
 			'email',
-			'status',
-			'inactive_since',
 			'skills',
 			'work_days',
 			'day_start',
@@ -123,6 +136,7 @@
 		]}
 		id={record.id}
 		title={record.name}
+		actions={headerActions}
 		{sections}
 		tabs={[
 			{
@@ -140,23 +154,15 @@
 		]}
 	/>
 
-	<Sheet
-		open={addingTimeOff}
-		on_open_change={(open) => {
-			addingTimeOff = open;
-		}}
-		title={t('models.provider_time_off.singular')}
-	>
-		{#if addingTimeOff}
-			<RecordShell
+	{#if deactivating}
+		{#await import('../../../lib/DeactivateProviderDialog.svelte') then { default: DeactivateProviderDialog }}
+			<DeactivateProviderDialog
 				{ctx}
-				of="provider_time_off"
-				mode="create"
-				values={{ provider: record.id }}
-				on_done={() => {
-					addingTimeOff = false;
+				provider={{ id: record.id, name: record.name }}
+				on_close={() => {
+					deactivating = false;
 				}}
 			/>
-		{/if}
-	</Sheet>
+		{/await}
+	{/if}
 {/if}

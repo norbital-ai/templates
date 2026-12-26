@@ -43,9 +43,10 @@ sop_rules/
 ## Invariants
 
 - The server never parses IFC. The browser takes the model off (`projects/takeoff.ts`) and stores `bim_takeoff`; a new `bim_file` clears it and voids the estimate.
-- No rate, tolerance, size band, statutory rule or trade-specific word is hardcoded in `src/lib/bim/`: they are rows of `item_matrix`, `bim_settings` and `sop_rules`.
-- Every line of a contract or commercial document names an `item_matrix` code (`resolveCatalogLines`), and an `adhoc_costs` row needs an active `additional_cost` item.
-- Money is `BigDecimal` (`src/lib/commercial/decimal.ts`), never a number. Project totals are SQL aggregates, never a page of rows.
+- Workspace rates, tolerances, size bands, material densities, service aliases and statutory compliance rules are authored in `item_matrix`, `bim_settings` and `sop_rules`; `src/lib/bim/config.ts` holds only fallback defaults used when no `bim_settings` row overrides them (and `pricing.ts` / `reclassify.ts` fall back to ISO IFC class heuristics for discipline hints).
+- Every line of a contract or commercial document names an `item_matrix` code (`resolveCatalogLines`), and an `adhoc_costs` row needs an active `additional_cost` item (whose `unit` and `currency` are server-derived).
+- Money is `BigDecimal` (`src/lib/commercial/decimal.ts`), never a number. Progress claims evaluate strictly on a tax-exclusive basis (stripping GST from prior `certified_amount` via `certifiedNetOfTax`) over leaf tasks. Three-way match reconciles every active sibling atomically (`src/lib/commercial/match.ts`). Project totals are SQL aggregates, never a page of rows.
+- Project-owned child models never mutate `project_id`, and cross-project or self-referencing foreign keys are refused.
 - Contract terms live only on `contracts`.
 - A quantity surveyor's `asset_mappings` row (`source: qs`) wins over every model decision. A proposed rate prices nothing until approved.
 - A message a person classified is never routed again by a model.

@@ -9,25 +9,26 @@ import type {
 	StartInput
 } from '@norbital-ai/fuselage';
 import { dayOf, loadPool, settingsOf, targetOf } from './dispatch.js';
-import { epochMs, formatInstant } from './format.js';
+import { epochMs } from './format.js';
 import { rank, slotOf, type Slot } from './matching.js';
+import { formatCustomerNotice } from './notices.js';
 
 /**
  * Verify that the member who triggered a provider shift automation owns every target appointment.
  */
 export const ownAppointments = Effect.fnUntraced(function* (
-	ctx: Pick<AutomationCtx, 'query' | 'trigger' | 'refuse'>,
+	ctx: Pick<AutomationCtx, 'query' | 'starter' | 'refuse'>,
 	targets: readonly Id<'appointments'>[]
 ) {
-	const by = ctx.trigger;
-	const user = by.kind === 'person' && by.actor.kind === 'member' ? by.actor.id : null;
+	const user = ctx.starter?.id ?? null;
 	if (user === null) return yield* ctx.refuse('errors.unreadable', { field: 'targets' });
+	const uniqueTargets = [...new Set(targets)];
 	const { appointments, providers } = yield* Effect.all(
 		{
 			appointments: ctx.query.appointments({
 				name: 'provider',
-				where: { id: { in: targets } },
-				limit: targets.length + 1,
+				where: { id: { in: uniqueTargets } },
+				limit: uniqueTargets.length + 1,
 				omit: ['unavailable_provider', 'booking']
 			}),
 			providers: ctx.query.providers({ name: 'default', where: { user: { eq: user } }, limit: 1 })
@@ -36,7 +37,7 @@ export const ownAppointments = Effect.fnUntraced(function* (
 	);
 	const mine = new Set(providers.rows.map((p) => p.id));
 	if (
-		appointments.rows.length !== new Set(targets).size ||
+		appointments.rows.length !== uniqueTargets.length ||
 		appointments.rows.some((a) => a.provider === null || !mine.has(a.provider.id))
 	)
 		return yield* ctx.refuse('errors.unreadable', { field: 'targets' });
@@ -48,13 +49,14 @@ export const answerShift = (shift_check: 'confirmed' | 'declined') =>
 		{ targets }: { readonly targets: readonly Id<'appointments'>[] },
 		ctx: Pick<AutomationCtx, 'query' | 'update' | 'tz' | 'refuse'>
 	) {
+		const uniqueTargets = [...new Set(targets)];
 		const { rows } = yield* ctx.query.appointments({
 			name: 'provider',
-			where: { id: { in: targets } },
-			limit: targets.length + 1,
+			where: { id: { in: uniqueTargets } },
+			limit: uniqueTargets.length + 1,
 			omit: ['unavailable_provider', 'booking']
 		});
-		if (rows.length !== targets.length)
+		if (rows.length !== uniqueTargets.length)
 			return yield* ctx.refuse('errors.unreadable', { field: 'targets' });
 		const day = yield* sameDays(ctx, rows);
 		if (day.length > 0)
@@ -198,7 +200,7 @@ export const planRebookings = Effect.fnUntraced(function* (
 			a.provider
 		)[0];
 		if (best === undefined) return yield* ctx.refuse('errors.rebook_unavailable');
-		busy.push({ id: a.id, provider: best.provider, slot, location: a.location });
+		busy.push({ kind: 'assigned', id: a.id, provider: best.provider, slot, location: a.location });
 		updates.push({
 			target: targetOf(a),
 			set: {
@@ -211,14 +213,19 @@ export const planRebookings = Effect.fnUntraced(function* (
 		});
 		const customer = customers.get(a.booking);
 		if (customer === undefined) continue;
-		const when = formatInstant(slot.start, ctx.tz);
 		notices.push({
 			customer,
 			appointment: a.id,
-			subject: sameTime
-				? `Updated provider for your appointment on ${when}`
-				: `Appointment ${a.number} rescheduled`,
-			body: `${best.name} is scheduled for appointment ${a.number} on ${when}. Contact us if you need another time.`
+			...formatCustomerNotice(
+				{
+					kind: 'appointment_rebooked',
+					number: a.number,
+					start: slot.start,
+					provider: best.name,
+					sameTime
+				},
+				ctx.tz
+			)
 		});
 	}
 	return { updates, notices };

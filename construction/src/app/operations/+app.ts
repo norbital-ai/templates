@@ -4,7 +4,6 @@ export default app({
 	title: 'app.operations.title',
 	description: 'app.operations.description',
 	icon: 'lucide:hard-hat',
-	banner: 'app-media/construction_project_workspace-banner.webp',
 	pages: {
 		projects: {
 			title: 'app.operations.page_projects',

@@ -10,42 +10,30 @@
  *
  * Drive times use cached Google Routes legs (~1 km grid squares) when available, else Haversine estimate.
  */
-import type { Id, Instant, PlainDate, PlainTime } from '@norbital-ai/fuselage';
-import { BigDecimal, DateTime, Duration } from 'effect';
+import { PlainDate, type Id, type Instant, type PlainTime } from '@norbital-ai/fuselage';
+import { DateTime, Duration } from 'effect';
 import { epochMs, toInstant } from './format.js';
 
 export const DAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
 export const REPEATS = ['once', 'weekly', 'fortnightly', 'monthly'] as const;
 
-/** Default scheduling thresholds when no `scheduling_settings` row exists; model defaults match. */
 export const DEFAULTS = {
-	/** Spacing in minutes between offered booking start times. */
 	slot_interval_minutes: 30,
-	/** Arrival and turnaround buffer in minutes added on top of driving time. */
 	buffer_minutes: 15,
-	/** Number of calendar days ahead published on the self-service booking portal. */
 	booking_horizon_days: 14,
-	/** Live ETA threshold (minutes) above which dispatch is alerted, and check lead window. */
 	eta_limit_minutes: 30,
 	eta_check_lead_minutes: 60,
-	/** Pre-shift confirmation lead time before a provider's first appointment and reply cutoff. */
 	shift_check_lead_minutes: 120,
 	shift_reply_minutes: 60,
-	/** Rescheduling or cancelling inside this window before start is marked a late change. */
 	free_change_hours: 24
 };
 
-/** Default number of recurring occurrences booked ahead. */
 export const BOOKING_AHEAD = 8;
-/** Fallback drive estimate when either endpoint lacks coordinates. */
 const UNKNOWN_DRIVE_MINUTES = 30;
-/** Average urban door-to-door speed (km/h) for Haversine fallback estimates. */
 const KMH = 25;
-/** Soft ranking weights in equivalent drive minutes. */
 const LOAD_BALANCE = 180;
 const CONTINUITY = 15;
 
-/** Normalize a runtime skill tag so case and whitespace differences never split matching. */
 export const normalizeSkill = (value: string): string =>
 	value.trim().toLowerCase().replace(/\s+/g, '_');
 
@@ -59,7 +47,6 @@ export type Slot = {
 	readonly end: Instant;
 };
 
-/** Closed appointment slot; open-ended slots have no duration to place and return `null`. */
 export const closedSlot = (slot: {
 	readonly start: Instant;
 	readonly end: Instant | null;
@@ -76,21 +63,16 @@ export type Provider = {
 	readonly status: string;
 };
 
-/** A stored appointment a provider holds, or a provisional slot during booking planning. */
-export type Busy = {
+type BusyBase = {
 	readonly provider: Id<'providers'>;
 	readonly slot: Slot;
 	readonly location: Point | null;
-} & (
-	| {
-			readonly planned?: false;
-			readonly id: Id<'appointments'>;
-	  }
-	| {
-			readonly planned: true;
-			readonly id: string;
-	  }
-);
+};
+
+export type Busy =
+	| (BusyBase & { readonly kind: 'assigned'; readonly id: Id<'appointments'> })
+	| (BusyBase & { readonly kind: 'proposal'; readonly id: Id<'appointments'> })
+	| (BusyBase & { readonly kind: 'planned'; readonly id: string });
 
 type Off = {
 	readonly provider: Id<'providers'>;
@@ -104,7 +86,6 @@ type Need = {
 	readonly skill: string;
 	readonly slot: Slot;
 	readonly location: Point | null;
-	/** Appointment being re-matched: its own hold does not block itself. */
 	readonly appointment?: string;
 };
 
@@ -112,21 +93,16 @@ export type Pool = {
 	readonly providers: readonly Provider[];
 	readonly busy: readonly Busy[];
 	readonly off: readonly Off[];
-	/** Cached Google Routes minutes keyed by `legOf`. */
 	readonly drive?: ReadonlyMap<string, number>;
-	/** Turnaround buffer in minutes on top of driving time; defaults to `DEFAULTS.buffer_minutes`. */
 	readonly bufferMinutes?: number;
-	/** Base start-time interval in minutes; defaults to `DEFAULTS.slot_interval_minutes`. */
 	readonly slotIntervalMinutes?: number;
 };
 
-type Candidate = {
+export type Candidate = {
 	readonly provider: Id<'providers'>;
 	readonly name: string;
 	readonly score: number;
-	/** Net drive minutes added to the provider's day by inserting this appointment. */
 	readonly drive_minutes: number;
-	/** Hours of service already scheduled for the provider in that week. */
 	readonly week_hours: number;
 };
 
@@ -168,8 +144,10 @@ export function driveMinutes(
 	return Math.ceil((kilometres(a, b) / KMH) * 60);
 }
 
-const wallMinutes = (time: PlainTime): number =>
-	Duration.toMinutes(DateTime.toEpochMillis(DateTime.makeUnsafe(`1970-01-01T${time}Z`)));
+const wallMinutes = (time: PlainTime): number => {
+	const [h = '0', m = '0', s = '0'] = time.split(':');
+	return Number(h) * 60 + Number(m) + Number(s) / 60;
+};
 
 export function workingNow(
 	provider: Pick<Provider, 'status' | 'work_days' | 'day_start' | 'day_end'>,
@@ -186,23 +164,291 @@ export function workingNow(
 	);
 }
 
+type IndexedBusy = {
+	readonly busy: Busy;
+	readonly startMs: number;
+	readonly endMs: number;
+	readonly minutes: number;
+	readonly day: string;
+};
+
+type IndexedProvider = {
+	readonly provider: Provider;
+	readonly skills: ReadonlySet<string>;
+	readonly skillList: readonly string[];
+	readonly workDays: ReadonlySet<string>;
+	readonly startMin: number;
+	readonly endMin: number;
+	readonly dayCapacity: number;
+	readonly off: readonly Off[];
+};
+
+type PoolIndex = {
+	readonly pool: Pool;
+	readonly zone: string;
+	readonly bufferMinutes: number;
+	readonly providers: ReadonlyMap<Id<'providers'>, IndexedProvider>;
+	readonly skillCounts: ReadonlyMap<string, number>;
+	readonly byProvider: Map<Id<'providers'>, IndexedBusy[]>;
+	readonly byProviderDay: Map<string, IndexedBusy[]>;
+};
+
+const localDateOf = (instant: string, zone: string): string =>
+	DateTime.formatIsoDate(DateTime.makeZonedUnsafe(instant, { timeZone: zone }));
+
+const indexBusy = (busy: Busy, zone: string): IndexedBusy => {
+	const startMs = epochMs(busy.slot.start);
+	const endMs = epochMs(busy.slot.end);
+	return {
+		busy,
+		startMs,
+		endMs,
+		minutes: (endMs - startMs) / 60_000,
+		day: localDateOf(busy.slot.start, zone)
+	};
+};
+
+function addIndexedBusy(index: PoolIndex, item: IndexedBusy) {
+	const list = index.byProvider.get(item.busy.provider);
+	if (list === undefined) index.byProvider.set(item.busy.provider, [item]);
+	else list.push(item);
+	const key = `${item.busy.provider}|${item.day}`;
+	const dayList = index.byProviderDay.get(key);
+	if (dayList === undefined) index.byProviderDay.set(key, [item]);
+	else {
+		dayList.push(item);
+		dayList.sort((a, b) => a.startMs - b.startMs);
+	}
+}
+
+function removeIndexedBusy(index: PoolIndex, provider: Id<'providers'>, id: string, day: string) {
+	const list = index.byProvider.get(provider);
+	if (list !== undefined) {
+		const idx = list.findIndex((x) => x.busy.id === id);
+		if (idx >= 0) list.splice(idx, 1);
+	}
+	const key = `${provider}|${day}`;
+	const dayList = index.byProviderDay.get(key);
+	if (dayList !== undefined) {
+		const idx = dayList.findIndex((x) => x.busy.id === id);
+		if (idx >= 0) dayList.splice(idx, 1);
+	}
+}
+
+function buildIndex(pool: Pool, zone: string): PoolIndex {
+	const offByProvider = new Map<Id<'providers'>, Off[]>();
+	for (const o of pool.off) {
+		const list = offByProvider.get(o.provider);
+		if (list === undefined) offByProvider.set(o.provider, [o]);
+		else list.push(o);
+	}
+	const providers = new Map<Id<'providers'>, IndexedProvider>();
+	const skillCounts = new Map<string, number>();
+	for (const p of pool.providers) {
+		const skillList = [...new Set(p.skills.map(normalizeSkill))];
+		const startMin = wallMinutes(p.day_start);
+		const endMin = wallMinutes(p.day_end);
+		providers.set(p.id, {
+			provider: p,
+			skills: new Set(skillList),
+			skillList,
+			workDays: new Set(p.work_days),
+			startMin,
+			endMin,
+			dayCapacity: endMin - startMin,
+			off: offByProvider.get(p.id) ?? []
+		});
+		if (p.status === 'active')
+			for (const s of skillList) skillCounts.set(s, (skillCounts.get(s) ?? 0) + 1);
+	}
+	const index: PoolIndex = {
+		pool,
+		zone,
+		bufferMinutes: bufferOf(pool),
+		providers,
+		skillCounts,
+		byProvider: new Map(),
+		byProviderDay: new Map()
+	};
+	for (const b of pool.busy)
+		if (providers.has(b.provider)) addIndexedBusy(index, indexBusy(b, zone));
+	return index;
+}
+
+type ParsedNeed = {
+	readonly need: Need;
+	readonly wantSkill: string;
+	readonly startMs: number;
+	readonly endMs: number;
+	readonly lengthMin: number;
+	readonly day: string;
+	readonly weekDay: string | undefined;
+	readonly startMin: number;
+	readonly mondayIso: string;
+	readonly sundayIso: string;
+	readonly weekDays: readonly { readonly day: string; readonly weekDay: string | undefined }[];
+};
+
+function parseNeed(need: Need, zone: string): ParsedNeed {
+	const startMs = epochMs(need.slot.start);
+	const endMs = epochMs(need.slot.end);
+	const local = DateTime.makeZonedUnsafe(startMs, { timeZone: zone });
+	const parts = DateTime.toParts(local);
+	const monday = DateTime.startOf(local, 'week', { weekStartsOn: 1 });
+	const weekDays = Array.from({ length: 7 }, (_, i) => {
+		const d = DateTime.add(monday, { days: i });
+		return { day: DateTime.formatIsoDate(d), weekDay: DAYS.at(DateTime.toParts(d).weekDay) };
+	});
+	const firstDay = weekDays[0]?.day ?? DateTime.formatIsoDate(monday);
+	const lastDay = weekDays[6]?.day ?? firstDay;
+	return {
+		need,
+		wantSkill: normalizeSkill(need.skill),
+		startMs,
+		endMs,
+		lengthMin: (endMs - startMs) / 60_000,
+		day: DateTime.formatIsoDate(local),
+		weekDay: DAYS.at(parts.weekDay),
+		startMin: parts.hour * 60 + parts.minute + parts.second / 60 + parts.millisecond / 60_000,
+		mondayIso: firstDay,
+		sundayIso: lastDay,
+		weekDays
+	};
+}
+
+function refusalIndexed(ip: IndexedProvider, parsed: ParsedNeed, index: PoolIndex): Refusal | null {
+	if (ip.provider.status !== 'active') return 'inactive';
+	if (!ip.skills.has(parsed.wantSkill)) return 'skill';
+	if (parsed.weekDay === undefined || !ip.workDays.has(parsed.weekDay)) return 'day';
+	if (parsed.startMin < ip.startMin || parsed.startMin + parsed.lengthMin > ip.endMin)
+		return 'hours';
+	if (
+		ip.off.some(
+			(o) => o.period.from <= parsed.day && (o.period.to === null || parsed.day <= o.period.to)
+		)
+	)
+		return 'time_off';
+	const list = index.byProvider.get(ip.provider.id);
+	if (list !== undefined) {
+		const settle = index.bufferMinutes;
+		const drive = index.pool.drive;
+		for (const item of list) {
+			if (item.busy.id === parsed.need.appointment) continue;
+			const [first, second] =
+				item.startMs < parsed.startMs
+					? [item.busy.location, parsed.need.location]
+					: [parsed.need.location, item.busy.location];
+			const padMs = (driveMinutes(first, second, drive) + settle) * 60_000;
+			if (parsed.startMs < item.endMs + padMs && item.startMs < parsed.endMs + padMs)
+				return 'booked';
+		}
+	}
+	return null;
+}
+
+function detourIndexed(ip: IndexedProvider, parsed: ParsedNeed, index: PoolIndex): number {
+	const day = index.byProviderDay.get(`${ip.provider.id}|${parsed.day}`) ?? [];
+	let before: IndexedBusy | undefined;
+	let after: IndexedBusy | undefined;
+	for (const item of day) {
+		if (item.busy.id === parsed.need.appointment) continue;
+		if (item.endMs <= parsed.startMs && (before === undefined || item.endMs > before.endMs))
+			before = item;
+		if (item.startMs >= parsed.endMs && (after === undefined || item.startMs < after.startMs))
+			after = item;
+	}
+	const from = before === undefined ? ip.provider.home_location : before.busy.location;
+	const drive = index.pool.drive;
+	if (after === undefined) return driveMinutes(from, parsed.need.location, drive);
+	return Math.max(
+		0,
+		driveMinutes(from, parsed.need.location, drive) +
+			driveMinutes(parsed.need.location, after.busy.location, drive) -
+			driveMinutes(from, after.busy.location, drive)
+	);
+}
+
+function weeklyLoadIndexed(ip: IndexedProvider, parsed: ParsedNeed, index: PoolIndex) {
+	let service = 0;
+	let travel = 0;
+	const drive = index.pool.drive;
+	let workingDays = 0;
+	for (const wd of parsed.weekDays) {
+		const dayList = index.byProviderDay.get(`${ip.provider.id}|${wd.day}`);
+		if (dayList !== undefined && dayList.length > 0) {
+			let prev = ip.provider.home_location;
+			for (const item of dayList) {
+				if (item.busy.id === parsed.need.appointment) continue;
+				service += item.minutes;
+				travel += driveMinutes(prev, item.busy.location, drive);
+				prev = item.busy.location;
+			}
+		}
+		if (
+			wd.weekDay !== undefined &&
+			ip.workDays.has(wd.weekDay) &&
+			!ip.off.some(
+				(o) => o.period.from <= wd.day && (o.period.to === null || wd.day <= o.period.to)
+			)
+		)
+			workingDays += 1;
+	}
+	return { service, minutes: service + travel, capacity: workingDays * ip.dayCapacity };
+}
+
+function rankIndexed(
+	parsed: ParsedNeed,
+	index: PoolIndex,
+	keep: Id<'providers'> | null = null,
+	allowed?: ReadonlySet<Id<'providers'>>
+): Candidate[] {
+	const results: { readonly extra: number; readonly candidate: Candidate }[] = [];
+	for (const ip of index.providers.values()) {
+		if (allowed !== undefined && !allowed.has(ip.provider.id)) continue;
+		if (refusalIndexed(ip, parsed, index) !== null) continue;
+		const drive = detourIndexed(ip, parsed, index);
+		const load = weeklyLoadIndexed(ip, parsed, index);
+		const added = parsed.lengthMin + drive;
+		const balance =
+			(LOAD_BALANCE * ((load.minutes + added) ** 2 - load.minutes ** 2)) /
+			Math.max(1, load.capacity) ** 2;
+		let extra = 0;
+		for (const skill of ip.skillList)
+			if (skill !== parsed.wantSkill) extra += 1 / Math.max(1, index.skillCounts.get(skill) ?? 1);
+		results.push({
+			extra,
+			candidate: {
+				provider: ip.provider.id,
+				name: ip.provider.name,
+				score: -drive - balance + (ip.provider.id === keep ? CONTINUITY : 0),
+				drive_minutes: drive,
+				week_hours: Math.round((load.service / 60) * 10) / 10
+			}
+		});
+	}
+	return results
+		.sort(
+			(a, b) =>
+				b.candidate.score - a.candidate.score ||
+				a.extra - b.extra ||
+				a.candidate.name.localeCompare(b.candidate.name) ||
+				a.candidate.provider.localeCompare(b.candidate.provider)
+		)
+		.map(({ candidate }) => candidate);
+}
+
 /** First hard requirement `provider` fails for `need`, or `null` when eligible. */
 export function refusal(provider: Provider, need: Need, pool: Pool, zone: string): Refusal | null {
 	if (provider.status !== 'active') return 'inactive';
 	const wantSkill = normalizeSkill(need.skill);
 	if (!provider.skills.some((s) => normalizeSkill(s) === wantSkill)) return 'skill';
-	const local = DateTime.makeZonedUnsafe(need.slot.start, { timeZone: zone });
+	const startMs = epochMs(need.slot.start);
+	const endMs = epochMs(need.slot.end);
+	const local = DateTime.makeZonedUnsafe(startMs, { timeZone: zone });
 	const parts = DateTime.toParts(local);
 	const date = DateTime.formatIsoDate(local);
-	const minutes = Duration.toMinutes({
-		hours: parts.hour,
-		minutes: parts.minute,
-		seconds: parts.second,
-		milliseconds: parts.millisecond
-	});
-	const length = Duration.toMinutes(
-		DateTime.distance(DateTime.makeUnsafe(need.slot.start), DateTime.makeUnsafe(need.slot.end))
-	);
+	const minutes = parts.hour * 60 + parts.minute + parts.second / 60 + parts.millisecond / 60_000;
+	const length = (endMs - startMs) / 60_000;
 	if (!provider.work_days.some((d) => d === DAYS.at(parts.weekDay))) return 'day';
 	if (minutes < wallMinutes(provider.day_start) || minutes + length > wallMinutes(provider.day_end))
 		return 'hours';
@@ -215,114 +461,18 @@ export function refusal(provider: Provider, need: Need, pool: Pool, zone: string
 		)
 	)
 		return 'time_off';
-	const from = DateTime.makeUnsafe(need.slot.start);
-	const to = DateTime.makeUnsafe(need.slot.end);
 	const settle = bufferOf(pool);
+	const drive = pool.drive;
 	for (const b of pool.busy) {
 		if (b.provider !== provider.id || b.id === need.appointment) continue;
-		const start = DateTime.makeUnsafe(b.slot.start);
-		const [first, second] = DateTime.isLessThan(start, from)
-			? [b.location, need.location]
-			: [need.location, b.location];
-		const buffer = { minutes: driveMinutes(first, second, pool.drive) + settle };
-		if (
-			DateTime.isLessThan(from, DateTime.add(DateTime.makeUnsafe(b.slot.end), buffer)) &&
-			DateTime.isLessThan(start, DateTime.add(to, buffer))
-		)
-			return 'booked';
+		const bStart = epochMs(b.slot.start);
+		const bEnd = epochMs(b.slot.end);
+		const [first, second] =
+			bStart < startMs ? [b.location, need.location] : [need.location, b.location];
+		const padMs = (driveMinutes(first, second, drive) + settle) * 60_000;
+		if (startMs < bEnd + padMs && bStart < endMs + padMs) return 'booked';
 	}
 	return null;
-}
-
-/** Provider's appointments on the local day of `need`, excluding `need` itself. */
-function sameDay(provider: Provider, need: Need, pool: Pool, zone: string): Busy[] {
-	const day = DateTime.formatIsoDate(DateTime.makeZonedUnsafe(need.slot.start, { timeZone: zone }));
-	return pool.busy.filter(
-		(b) =>
-			b.provider === provider.id &&
-			b.id !== need.appointment &&
-			DateTime.formatIsoDate(DateTime.makeZonedUnsafe(b.slot.start, { timeZone: zone })) === day
-	);
-}
-
-/** Net drive minutes added to `provider`'s day by inserting `need`. */
-function detour(provider: Provider, need: Need, pool: Pool, zone: string): number {
-	const day = sameDay(provider, need, pool, zone);
-	const needStart = epochMs(need.slot.start);
-	const needEnd = epochMs(need.slot.end);
-	const before = day
-		.filter((b) => epochMs(b.slot.end) <= needStart)
-		.sort((a, b) => epochMs(b.slot.end) - epochMs(a.slot.end))[0];
-	const after = day
-		.filter((b) => epochMs(b.slot.start) >= needEnd)
-		.sort((a, b) => epochMs(a.slot.start) - epochMs(b.slot.start))[0];
-	const from = before === undefined ? provider.home_location : before.location;
-	const drive = (a: Point | null, b: Point | null) => driveMinutes(a, b, pool.drive);
-	if (after === undefined) return drive(from, need.location);
-	return Math.max(
-		0,
-		drive(from, need.location) + drive(need.location, after.location) - drive(from, after.location)
-	);
-}
-
-/** Service and travel minutes in the local Monday-started week, normalized by available capacity. */
-function weeklyLoad(provider: Provider, need: Need, pool: Pool, zone: string) {
-	const monday = DateTime.startOf(
-		DateTime.makeZonedUnsafe(need.slot.start, { timeZone: zone }),
-		'week',
-		{ weekStartsOn: 1 }
-	);
-	const mondayIso = DateTime.formatIsoDate(monday);
-	const sundayIso = DateTime.formatIsoDate(DateTime.add(monday, { days: 6 }));
-	const busy = pool.busy.filter((b) => {
-		const d = DateTime.formatIsoDate(DateTime.makeZonedUnsafe(b.slot.start, { timeZone: zone }));
-		return (
-			b.provider === provider.id && b.id !== need.appointment && mondayIso <= d && d <= sundayIso
-		);
-	});
-	const service = busy.reduce(
-		(sum, b) =>
-			sum +
-			Duration.toMinutes(
-				DateTime.distance(DateTime.makeUnsafe(b.slot.start), DateTime.makeUnsafe(b.slot.end))
-			),
-		0
-	);
-	const travel = routes({ ...pool, busy }, zone).reduce(
-		(sum, day) =>
-			sum +
-			legsOf(day, provider.home_location).reduce(
-				(total, [a, b]) => total + driveMinutes(a, b, pool.drive),
-				0
-			),
-		0
-	);
-	const days = Array.from({ length: 7 }, (_, i) => DateTime.add(monday, { days: i })).filter(
-		(day) => {
-			const d = DateTime.formatIsoDate(day);
-			return (
-				provider.work_days.some((wd) => wd === DAYS.at(DateTime.toParts(day).weekDay)) &&
-				!pool.off.some(
-					(o) =>
-						o.provider === provider.id &&
-						o.period.from <= d &&
-						(o.period.to === null || d <= o.period.to)
-				)
-			);
-		}
-	);
-	return {
-		service,
-		minutes: service + travel,
-		capacity:
-			days.length *
-			Duration.toMinutes(
-				DateTime.distance(
-					DateTime.makeUnsafe(`1970-01-01T${provider.day_start}Z`),
-					DateTime.makeUnsafe(`1970-01-01T${provider.day_end}Z`)
-				)
-			)
-	};
 }
 
 /** Feasible providers ranked by route insertion cost and marginal utilization. */
@@ -332,67 +482,7 @@ export function rank(
 	zone: string,
 	keep: Id<'providers'> | null = null
 ): Candidate[] {
-	const wantSkill = normalizeSkill(need.skill);
-	const scarcity = (p: Provider) =>
-		p.skills
-			.map(normalizeSkill)
-			.filter((s) => s !== wantSkill)
-			.reduce(
-				(sum, skill) =>
-					sum +
-					1 /
-						Math.max(
-							1,
-							pool.providers.filter(
-								(other) =>
-									other.status === 'active' &&
-									other.skills.some((os) => normalizeSkill(os) === skill)
-							).length
-						),
-				0
-			);
-	return pool.providers
-		.filter((p) => refusal(p, need, pool, zone) === null)
-		.map((p) => {
-			const drive = detour(p, need, pool, zone);
-			const load = weeklyLoad(p, need, pool, zone);
-			const added =
-				Duration.toMinutes(
-					DateTime.distance(
-						DateTime.makeUnsafe(need.slot.start),
-						DateTime.makeUnsafe(need.slot.end)
-					)
-				) + drive;
-			const balance =
-				(LOAD_BALANCE * ((load.minutes + added) ** 2 - load.minutes ** 2)) /
-				Math.max(1, load.capacity) ** 2;
-			return {
-				extra: scarcity(p),
-				candidate: {
-					provider: p.id,
-					name: p.name,
-					score: -drive - balance + (p.id === keep ? CONTINUITY : 0),
-					drive_minutes: drive,
-					week_hours: BigDecimal.toNumberUnsafe(
-						BigDecimal.scale(
-							BigDecimal.round(
-								BigDecimal.fromNumberUnsafe(Duration.toHours(Duration.minutes(load.service))),
-								{ scale: 1, mode: 'half-ceil' }
-							),
-							1
-						)
-					)
-				}
-			};
-		})
-		.sort(
-			(a, b) =>
-				b.candidate.score - a.candidate.score ||
-				a.extra - b.extra ||
-				a.candidate.name.localeCompare(b.candidate.name) ||
-				a.candidate.provider.localeCompare(b.candidate.provider)
-		)
-		.map(({ candidate }) => candidate);
+	return rankIndexed(parseNeed(need, zone), buildIndex(pool, zone), keep);
 }
 
 /** Shared planner for availability and confirmation. Writes nothing. */
@@ -407,25 +497,31 @@ export function planBooking(
 		preferred.length === 0
 			? pool.providers
 			: preferred.flatMap((id) => pool.providers.filter((p) => p.id === id));
-	const busy = [...pool.busy];
+	const index = buildIndex({ ...pool, providers }, zone);
 	const appointments: { slot: Slot; provider: Id<'providers'> }[] = [];
 	let keep: Id<'providers'> | null = null;
 	for (const [i, start] of starts.entries()) {
 		const slot = slotOf(start, need.minutes);
-		const found = rank({ ...need, slot }, { ...pool, providers, busy }, zone, keep);
+		const found = rankIndexed(parseNeed({ ...need, slot }, zone), index, keep);
 		const best =
 			preferred.length === 0
 				? found[0]
 				: preferred.flatMap((id) => found.filter((c) => c.provider === id))[0];
 		if (best === undefined) return { appointments, missing: i };
 		appointments.push({ slot, provider: best.provider });
-		busy.push({
-			planned: true,
-			id: `planned-${i}`,
-			provider: best.provider,
-			slot,
-			location: need.location
-		});
+		addIndexedBusy(
+			index,
+			indexBusy(
+				{
+					kind: 'planned',
+					id: `planned-${i}`,
+					provider: best.provider,
+					slot,
+					location: need.location
+				},
+				zone
+			)
+		);
 		keep = best.provider;
 	}
 	return { appointments, missing: null };
@@ -445,19 +541,21 @@ export function availableSlots(
 	const providers = pool.providers.filter(
 		(p) => preferred.length === 0 || preferred.includes(p.id)
 	);
+	const scoped = { ...pool, providers };
 	return days.map((day) => {
 		const possible = [
 			...new Set(
 				providers.flatMap((p) =>
-					openSlots(p, need, [day], pool, zone, now).flatMap((open) => open.starts)
+					openSlots(p, need, [day], scoped, zone, now).flatMap((open) => open.starts)
 				)
 			)
 		].sort((a, b) => epochMs(a) - epochMs(b));
+		if (repeat === 'once') return { day, starts: possible };
 		return {
 			day,
 			starts: possible.filter(
 				(start) =>
-					planBooking(need, occurrences(start, repeat, count, zone), pool, zone, preferred)
+					planBooking(need, occurrences(start, repeat, count, zone), scoped, zone, preferred)
 						.missing === null
 			)
 		};
@@ -468,7 +566,7 @@ export function availableSlots(
 export function routes(pool: Pool, zone: string): [Busy, ...Busy[]][] {
 	const by = new Map<string, [Busy, ...Busy[]]>();
 	for (const b of pool.busy) {
-		const key = `${b.provider}|${DateTime.formatIsoDate(DateTime.makeZonedUnsafe(b.slot.start, { timeZone: zone }))}`;
+		const key = `${b.provider}|${localDateOf(b.slot.start, zone)}`;
 		const held = by.get(key);
 		if (held === undefined) by.set(key, [b]);
 		else held.push(b);
@@ -499,7 +597,6 @@ export function lookups(pool: Pool, spots: readonly (Point | null)[], zone: stri
 	return [...new Set(legs.flatMap(([a, b]) => legOf(a, b) ?? []))];
 }
 
-/** Total planned drive minutes across every provider-day in `pool`. */
 function travelMinutes(pool: Pool, zone: string): number {
 	const homes = new Map(pool.providers.map((p) => [p.id, p.home_location]));
 	return routes(pool, zone).reduce(
@@ -520,23 +617,33 @@ export function improve<A extends string>(
 	zone: string,
 	sweeps = 20
 ) {
-	let busy = [...pool.busy];
+	const index = buildIndex(pool, zone);
+	const parsedMovable = movable.map((need) => ({ need, parsed: parseNeed(need, zone) }));
+	const currentById = new Map<string, IndexedBusy>();
+	for (const list of index.byProvider.values())
+		for (const item of list) currentById.set(item.busy.id, item);
+
 	const moves = new Map<A, { from: Id<'providers'>; to: Id<'providers'> }>();
 	for (let sweep = 0; sweep < sweeps; sweep++) {
 		let moved = false;
-		for (const need of movable) {
-			const held = busy.find((b) => b.id === need.appointment);
+		for (const { need, parsed } of parsedMovable) {
+			const held = currentById.get(need.appointment);
 			if (held === undefined) continue;
-			const best = rank(need, { ...pool, busy }, zone, held.provider)[0];
-			if (best === undefined || best.provider === held.provider) continue;
-			busy = busy.map((b) => (b.id === need.appointment ? { ...b, provider: best.provider } : b));
-			const from = moves.get(need.appointment)?.from ?? held.provider;
+			const best = rankIndexed(parsed, index, held.busy.provider)[0];
+			if (best === undefined || best.provider === held.busy.provider) continue;
+			const nextBusy: Busy = { ...held.busy, provider: best.provider };
+			const nextIndexed: IndexedBusy = { ...held, busy: nextBusy };
+			removeIndexedBusy(index, held.busy.provider, held.busy.id, held.day);
+			addIndexedBusy(index, nextIndexed);
+			currentById.set(need.appointment, nextIndexed);
+			const from = moves.get(need.appointment)?.from ?? held.busy.provider;
 			if (from === best.provider) moves.delete(need.appointment);
 			else moves.set(need.appointment, { from, to: best.provider });
 			moved = true;
 		}
 		if (!moved) break;
 	}
+	const busy = pool.busy.map((b) => currentById.get(b.id)?.busy ?? b);
 	return {
 		moves: [...moves].map(([appointment, m]) => ({ appointment, ...m })),
 		before: travelMinutes(pool, zone),
@@ -545,7 +652,6 @@ export function improve<A extends string>(
 	};
 }
 
-/** Jaccard skill overlap between two providers for replacement similarity. */
 function skillSimilarity(a: readonly string[], b: readonly string[]): number {
 	const setA = new Set(a.map(normalizeSkill));
 	const setB = new Set(b.map(normalizeSkill));
@@ -604,36 +710,37 @@ export function openSlots(
 	const from = wallMinutes(provider.day_start);
 	const to = wallMinutes(provider.day_end) - need.minutes;
 	const nowMs = epochMs(now);
+	const index = buildIndex({ ...pool, providers: [provider] }, zone);
+	const ip = index.providers.get(provider.id);
+	const providerBusy = index.byProvider.get(provider.id) ?? [];
+
 	return days.map((day) => {
+		if (ip === undefined) return { day, starts: [] };
 		const candidates = new Set<number>();
 		for (let m = from; m <= to; m += step) candidates.add(m);
-		for (const b of pool.busy) {
-			if (b.provider !== provider.id || b.id === need.appointment) continue;
-			const start = DateTime.makeZonedUnsafe(b.slot.start, { timeZone: zone });
-			const end = DateTime.makeZonedUnsafe(b.slot.end, { timeZone: zone });
-			if (DateTime.formatIsoDate(end) === day) {
-				const parts = DateTime.toParts(end);
+		for (const item of providerBusy) {
+			if (item.busy.id === need.appointment) continue;
+			const startZ = DateTime.makeZonedUnsafe(item.startMs, { timeZone: zone });
+			const endZ = DateTime.makeZonedUnsafe(item.endMs, { timeZone: zone });
+			if (DateTime.formatIsoDate(endZ) === day) {
+				const parts = DateTime.toParts(endZ);
 				const arrive =
-					Duration.toMinutes({
-						hours: parts.hour,
-						minutes: parts.minute,
-						seconds: parts.second,
-						milliseconds: parts.millisecond
-					}) +
-					driveMinutes(b.location, need.location, pool.drive) +
+					parts.hour * 60 +
+					parts.minute +
+					parts.second / 60 +
+					parts.millisecond / 60_000 +
+					driveMinutes(item.busy.location, need.location, pool.drive) +
 					settle;
 				candidates.add(Math.ceil(arrive / QUARTER) * QUARTER);
 			}
-			if (DateTime.formatIsoDate(start) === day) {
-				const parts = DateTime.toParts(start);
+			if (DateTime.formatIsoDate(startZ) === day) {
+				const parts = DateTime.toParts(startZ);
 				const leave =
-					Duration.toMinutes({
-						hours: parts.hour,
-						minutes: parts.minute,
-						seconds: parts.second,
-						milliseconds: parts.millisecond
-					}) -
-					driveMinutes(need.location, b.location, pool.drive) -
+					parts.hour * 60 +
+					parts.minute +
+					parts.second / 60 +
+					parts.millisecond / 60_000 -
+					driveMinutes(need.location, item.busy.location, pool.drive) -
 					settle -
 					need.minutes;
 				candidates.add(Math.floor(leave / QUARTER) * QUARTER);
@@ -651,32 +758,35 @@ export function openSlots(
 				),
 				need.minutes
 			);
-			if (epochMs(slot.start) > nowMs && refusal(provider, { ...need, slot }, pool, zone) === null)
+			if (
+				epochMs(slot.start) > nowMs &&
+				refusalIndexed(ip, parseNeed({ ...need, slot }, zone), index) === null
+			)
 				starts.push(slot.start);
 		}
 		return { day, starts };
 	});
 }
 
-/**
- * Replacement proposal for an appointment whose provider became inactive: same time with the closest
- * skill match, else nearest feasible time over the coming week.
- */
 export function proposal(
 	need: Need,
 	departingSkills: readonly string[],
 	pool: Pool,
-	zone: string
+	zone: string,
+	minStart: Instant
 ): { provider: Id<'providers'>; slot: Slot } | null {
 	const minutes = Duration.toMinutes(
 		DateTime.distance(DateTime.makeUnsafe(need.slot.start), DateTime.makeUnsafe(need.slot.end))
 	);
+	const minMs = epochMs(minStart);
+	const index = buildIndex(pool, zone);
 	for (const shift of [0, -60, 60, -120, 120, 1440, 2880, 4320, 5760, 7200, 8640, 10080]) {
 		const slot = slotOf(
 			DateTime.formatIso(DateTime.add(DateTime.makeUnsafe(need.slot.start), { minutes: shift })),
 			minutes
 		);
-		const found = rank({ ...need, slot }, pool, zone);
+		if (epochMs(slot.start) < minMs) continue;
+		const found = rankIndexed(parseNeed({ ...need, slot }, zone), index);
 		if (found.length === 0) continue;
 		const [best] = found
 			.flatMap((c) => {
@@ -690,4 +800,172 @@ export function proposal(
 		return { provider: best.candidate.provider, slot };
 	}
 	return null;
+}
+
+export type ProviderPreference =
+	| { readonly mode: 'any' }
+	| { readonly mode: 'preferred'; readonly providers: readonly Id<'providers'>[] };
+
+export type BookingSlotRefusal =
+	| { readonly key: 'errors.customer_service_required' }
+	| { readonly key: 'errors.preferred_provider_required' }
+	| { readonly key: 'errors.provider_unavailable' }
+	| { readonly key: 'errors.provider_lacks_skill'; readonly values: { readonly name: string } };
+
+export type Rematch = {
+	readonly id: Id<'appointments'>;
+	readonly slot: Slot;
+	readonly skill: string;
+	readonly location: Point | null;
+	readonly provider: Id<'providers'> | null;
+	readonly unavailable_provider: Id<'providers'> | null;
+};
+
+export function bookingWindow(
+	input: {
+		readonly from: PlainDate;
+		readonly days: number;
+		readonly repeat: (typeof REPEATS)[number];
+		readonly appointments?: number;
+	},
+	tz: string
+) {
+	const days = Array.from({ length: input.days }, (_, i) => PlainDate.addDays(input.from, i));
+	const midnight = (i: number) =>
+		DateTime.formatIso(
+			DateTime.makeZonedUnsafe(PlainDate.addDays(input.from, i), {
+				timeZone: tz,
+				adjustForTimeZone: true
+			})
+		);
+	const edge = { from: midnight(0), to: midnight(input.days - 1) };
+	return {
+		days,
+		from: edge.from,
+		to:
+			occurrences(edge.to, input.repeat, input.appointments ?? BOOKING_AHEAD, tz).at(-1) ?? edge.to
+	};
+}
+
+export function bookingSlots(
+	targetCustomer: { readonly location: Point | null } | null,
+	targetService: {
+		readonly skill: string;
+		readonly duration_minutes: number;
+		readonly active: boolean;
+	} | null,
+	input: {
+		readonly preference: ProviderPreference;
+		readonly repeat: (typeof REPEATS)[number];
+		readonly appointments?: number;
+	},
+	days: readonly PlainDate[],
+	currentPool: Pool,
+	tz: string,
+	now: string
+):
+	readonly { readonly day: PlainDate; readonly starts: readonly Instant[] }[] | BookingSlotRefusal {
+	if (targetCustomer === null || targetService === null || !targetService.active)
+		return { key: 'errors.customer_service_required' };
+	const preferred = input.preference.mode === 'preferred' ? input.preference.providers : [];
+	if (input.preference.mode === 'preferred' && preferred.length === 0)
+		return { key: 'errors.preferred_provider_required' };
+	const wantSkill = normalizeSkill(targetService.skill);
+	for (const id of preferred) {
+		const p = currentPool.providers.find((row) => row.id === id);
+		if (p === undefined) return { key: 'errors.provider_unavailable' };
+		if (!p.skills.some((s) => normalizeSkill(s) === wantSkill))
+			return { key: 'errors.provider_lacks_skill', values: { name: p.name } };
+	}
+	return availableSlots(
+		{
+			skill: targetService.skill,
+			minutes: targetService.duration_minutes,
+			location: targetCustomer.location
+		},
+		days,
+		currentPool,
+		tz,
+		now,
+		input.repeat,
+		input.appointments ?? BOOKING_AHEAD,
+		preferred
+	);
+}
+
+export function rebookingWindow(base: PlainDate, count: number, tz: string) {
+	const midnight = (i: number) =>
+		DateTime.formatIso(
+			DateTime.makeZonedUnsafe(PlainDate.addDays(base, i), {
+				timeZone: tz,
+				adjustForTimeZone: true
+			})
+		);
+	return { from: midnight(0), to: midnight(count - 1) };
+}
+
+export function rebookingSlots(
+	target: Rematch,
+	dates: readonly PlainDate[],
+	pool: Pool,
+	tz: string,
+	now: string
+): readonly { readonly day: PlainDate; readonly starts: readonly Instant[] }[] {
+	const freed = {
+		...pool,
+		busy: pool.busy.filter((b) => b.id !== target.id),
+		providers: pool.providers.filter((p) => p.id !== target.unavailable_provider)
+	};
+	const need = {
+		skill: target.skill,
+		location: target.location,
+		minutes: Duration.toMinutes(
+			DateTime.distance(
+				DateTime.makeUnsafe(target.slot.start),
+				DateTime.makeUnsafe(target.slot.end)
+			)
+		)
+	};
+	const starts = new Map(dates.map((d) => [d, new Set<Instant>()]));
+	for (const p of freed.providers)
+		for (const d of openSlots(p, need, dates, freed, tz, now))
+			for (const s of d.starts) starts.get(d.day)?.add(s);
+	return dates.map((day) => ({
+		day,
+		starts: [...(starts.get(day) ?? [])].sort((x, y) => epochMs(x) - epochMs(y))
+	}));
+}
+
+export function candidatesFor(
+	target: Rematch,
+	slotStart: Instant | undefined,
+	pool: Pool,
+	tz: string
+): Candidate[] {
+	const need = {
+		skill: target.skill,
+		slot: slotOf(
+			slotStart ?? target.slot.start,
+			Duration.toMinutes(
+				DateTime.distance(
+					DateTime.makeUnsafe(target.slot.start),
+					DateTime.makeUnsafe(target.slot.end)
+				)
+			)
+		),
+		location: target.location,
+		appointment: target.id
+	};
+	return rank(
+		need,
+		{
+			...pool,
+			providers: pool.providers.filter(
+				(p) =>
+					(slotStart !== undefined || p.id !== target.provider) &&
+					p.id !== target.unavailable_provider
+			)
+		},
+		tz
+	);
 }

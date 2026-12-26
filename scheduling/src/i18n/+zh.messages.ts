@@ -18,8 +18,8 @@ export default messages({
 	'errors.google_review_url':
 		'请输入来自 g.page、maps.app.goo.gl 或 search.google.com 的 Google 评价链接。',
 	'errors.rating_unavailable': '本次服务暂不可评分。',
+	'app.latest_shown': '显示最近 {shown} 条，共 {total} 条。',
 	'app.portal.rate': '本次服务如何？1 分为差，5 分为非常好。',
-	'app.portal.score': '{score} 分（满分 5 分）',
 	'app.portal.rated': '谢谢，您给本次服务评了 {score} 分（满分 5 分）。',
 	'app.portal.submit_rating': '提交评分',
 	'app.portal.google_review': '在 Google 上评价',
@@ -83,6 +83,7 @@ export default messages({
 	'app.provider.decline_shift': '申报无法出勤',
 	'app.provider.route_title': '每日路线',
 	'app.provider.route_start': '在地图中打开路线',
+	'app.provider.route_truncated': '地图路线包含前 10 个站点。',
 	'app.provider.route_description': '按时间顺序排列的当日预约及相邻路程估算。',
 	'app.provider.route_empty': '该日期暂无安排的预约。',
 	'app.provider.timeline_drive': '约 {minutes} 分钟车程',
@@ -113,15 +114,19 @@ export default messages({
 	'app.portal.repeat': '预约频率',
 	'app.portal.address': '服务地址',
 	'app.portal.name': '联系人姓名',
+	'app.portal.email': '电子邮箱（选填）',
 	'app.portal.notes': '特殊说明',
 	'app.portal.no_notes': '无',
 	'app.portal.choose_time': '查询可预约时间',
+	'app.portal.times_updated': '已更新可预约时段。',
 	'app.portal.no_times': '当前条件下暂无可预约时段。',
 	'app.portal.morning': '上午',
 	'app.portal.afternoon': '下午',
 	'app.portal.evening': '傍晚',
 	'app.portal.starts_count': '{count} 个时段',
 	'app.portal.your_appointment': '已选时段',
+	'app.portal.pick_a_time': '请在上方选择一个开始时间',
+	'app.portal.rating_label': '服务评分',
 	'app.portal.confirm': '确认预约',
 	'app.portal.back': '返回修改信息',
 	'app.portal.confirming': '正在确认预约…',
@@ -154,6 +159,8 @@ export default messages({
 	'app.schedule.new_booking': '新建预约',
 	'app.schedule.by_provider': '按服务人员',
 	'app.schedule.list': '列表视图',
+	'app.schedule.tab_schedule': '排班',
+	'app.schedule.view': '排班视图',
 	'app.schedule.unassigned': '未指派',
 	'app.schedule.auto_reassign': '推荐替补',
 	'app.schedule.auto_reassign_description': '为所选预约推荐替补人员，批准后才会改派。',
@@ -201,6 +208,8 @@ export default messages({
 	'app.customers.title': '客户档案',
 	'app.customers.description': '客户联系方式、默认服务地址、预约历史与通知记录。',
 	'app.customers.tab_profiles': '客户列表',
+	'app.customers.appointments': '预约排程',
+	'app.customers.appointments_view': '排程状态',
 	'app.customers.upcoming': '即将服务',
 	'app.customers.past_appointments': '历史预约',
 	'app.customers.bookings': '预约记录',
@@ -208,9 +217,10 @@ export default messages({
 	'app.customers.history_summary': '已完成 {completed} 次 · 已取消 {cancelled} 次',
 	'app.customers.history_empty': '暂无已完成或已取消的预约记录。',
 	'app.customers.erase': '抹除个人资料',
+	'app.customers.erased': '个人资料已抹除。',
 	'app.customers.erase_title': '抹除该客户的个人资料？',
 	'app.customers.erase_body':
-		'其姓名、号码、邮箱、地址、位置和备注，以及通知和门户请求中的相同资料，将被覆盖并从历史记录中移除。预订和预约保留。此操作无法撤销。',
+		'其姓名、号码、邮箱、地址、位置和备注，以及预约、排程、通知和门户请求中的相同资料，将被覆盖并从历史记录中移除。匿名化后的预约和排程保留。此操作无法撤销。',
 
 	'app.providers.title': '服务人员',
 	'app.providers.description': '服务人员档案、技能标签、工作时段、休假与已派任务。',
@@ -218,7 +228,11 @@ export default messages({
 	'app.providers.appointments': '预约记录',
 	'app.providers.time_off': '休假记录',
 	'app.providers.deactivate': '停用人员',
-	'app.providers.deactivate_confirm': '确认从今日起停用该服务人员，并为其后续预约生成替补建议？',
+	'app.providers.deactivate_title': '停用 {name}',
+	'app.providers.deactivate_description': '选择最后工作日，其后的已排程预约将自动生成替补建议。',
+	'app.providers.last_day': '最后工作日',
+	'app.providers.deactivated': '服务人员已停用并已生成替补建议。',
+	'app.providers.cancel': '取消',
 
 	// ── Booking & recovery components ──
 	'app.booking.provider': '偏好服务人员',
@@ -226,6 +240,8 @@ export default messages({
 	'app.booking.remove_provider': '移除 {name}',
 	'app.booking.no_preference': '不指定',
 	'app.booking.options': '预约选项',
+	'app.booking.service_details': '服务地址与备注',
+	'app.booking.default_address': '使用客户默认地址',
 	'app.booking.available_start': '可预约开始时间',
 	'app.booking.dates_from': '起始查询日期',
 	'app.booking.select_service': '请选择服务项目',
@@ -244,6 +260,8 @@ export default messages({
 	'app.recovery.no_match': '该时段暂无符合条件的可用服务人员。',
 	'app.recovery.refresh': '刷新推荐',
 	'app.recovery.other_time': '改选其他时间',
+	'app.recovery.back_to_current_time': '返回原定时间',
+	'app.recovery.past_slot': '该开始时间已过，请选择其他时间。',
 	'app.recovery.report_absence': '标记人员无法出勤',
 	'app.recovery.report_absence_description': '将服务人员登记为当日休假，并为其当日预约推荐替补。',
 	'app.recovery.scope': '改派仅影响本次预约，并会自动通知客户。',
@@ -511,6 +529,8 @@ export default messages({
 	'errors.no_recommendation': '该排程暂无待批准的替补建议。',
 	'errors.cancel_not_scheduled': '仅已排程的预约可以取消。',
 	'errors.provider_already_inactive': '{name} 已处于停用状态。',
+	'errors.provider_has_appointments':
+		'{name} 仍有后续已排程预约，请使用“停用人员”流程先为其生成替补方案。',
 	'errors.customer_not_created': '创建客户记录失败。',
 	'errors.customer_missing': '该客户已不存在。',
 	'errors.customer_erase_too_large': '该客户的记录过多，无法一次抹除。',
@@ -558,20 +578,13 @@ export default messages({
 	'models.openings.description': '某项服务在单个日历日对外开放的可预约开始时间。',
 
 	// ── Automation descriptions ──
-	'automations.appointments_accept_proposal.description':
-		'在重新核验实时空闲与车程后，批准推荐的替补服务人员。',
+	'automations.appointments_answer_shift.description':
+		'记录服务人员当日已排程预约的出勤确认或无法出勤反馈。',
 	'automations.appointments_cancel.description':
 		'取消一条或多条已排程预约；处于免费变更窗口内的取消将标记为临期取消。',
-	'automations.appointments_confirm_shift.description': '服务人员确认将出勤执行当日已排程预约。',
-	'automations.appointments_decline_shift.description':
-		'服务人员上报无法执行当日排程，由调度生成替补人选建议。',
-	'automations.appointments_mark_shift_confirmed.description':
-		'记录指派人员已与运营确认当日出勤（如电话确认），防止班次检查超时。',
 	'automations.appointments_rebook.description':
-		'将预约改派或改期至可行的时段与服务人员；异常恢复流程可绕过客户改期截止限制。',
+		'批准推荐替补，或将预约改派、改期至可行的时段与服务人员；异常恢复流程可绕过客户改期截止限制。',
 	'automations.appointments_recommend.description': '生成替补服务人员建议，提交调度员审批。',
-	'automations.appointments_report_unavailable.description':
-		'记录指派人员当日不可出勤，并触发替补人选建议。',
 	'automations.booking_requests_convert.description':
 		'在有合格人员空闲时，按客户要求时间自动预约待跟进的自助预约申请；其余保留待跟进并记录原因。',
 	'automations.bookings_book.description':
@@ -581,7 +594,7 @@ export default messages({
 	'automations.check_drives.description':
 		'缓存后续行程的 Google Routes 车程，改派无法按时到达的预约，并优化可调整预约的分配。',
 	'automations.customers_erase.description':
-		'应客户要求（PDPA）抹除其个人资料：客户记录、通知，以及以其号码提交的门户报价和预约请求。预订和预约保留，关联的客户已匿名化。',
+		'应客户要求（PDPA）抹除其个人资料：客户记录、预约、排程、通知，以及以其号码提交的门户报价和预约请求。匿名化后的预约与排程保留用于运营记录。',
 	'automations.deliver_notices.description':
 		'通过 WhatsApp 发送排队中的客户通知，并记录消息或失败原因。',
 	'automations.eta_check.description':

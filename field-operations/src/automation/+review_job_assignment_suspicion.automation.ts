@@ -1,33 +1,48 @@
-import { automation } from '@norbital-ai/fuselage';
+import { automation, type Id } from '@norbital-ai/fuselage';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
-import * as Option from 'effect/Option';
+import * as Result from 'effect/Result';
 import {
 	backfillScenes,
 	inspectPendingPhotos,
-	messageOf,
-	nextRetrySlot,
-	reviewAssignment,
-	withEvidence
+	judgeAssignment,
+	settleJudged,
+	withEvidence,
+	type Judged
 } from '../lib/suspicion-review.js';
-/** Reviews in flight at once: bounded by the provider's rate, not by the run. */
+import { nextRetrySlot } from '../lib/suspicion-kernel.js';
+import { ReviewRunFailed } from '../lib/suspicion-review-failures.js';
+
 const REVIEWS_AT_ONCE = 6;
-/** Unchecked assignments read per keyset batch. */
-const REVIEW_BATCH = 60;
-/** What the batches have done so far: the run's output, kept in its durable checkpoint. */
+const JOBS_PER_PAGE = 60;
+
 type Tally = {
 	readonly assignment_count: number;
 	readonly inference_count: number;
 	readonly counts: { readonly [status: string]: number };
 	readonly failures: readonly string[];
+	/** Verdicts the model gave that are still to be written. */
+	readonly judged: readonly Judged[];
 };
+
+const counted = (counts: Tally['counts'], status: string, n: number): Tally['counts'] =>
+	n === 0 ? counts : { ...counts, [status]: (counts[status] ?? 0) + n };
+
+const checked = (tally: Tally, statuses: ReadonlyMap<string, string>): Tally => ({
+	...tally,
+	counts: [...statuses.values()].reduce(
+		(counts, status) => counted(counts, status, 1),
+		counted(tally.counts, 'checked', statuses.size)
+	),
+	judged: tally.judged.filter(({ review }) => !statuses.has(review.job_assignment_id))
+});
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
 export default automation({
 	description: 'automations.review_job_assignment_suspicion.description',
 	input: {
-		/** Runs an inspection starts: the assignments that waited on its photos. */
-		ids: { kind: 'ref', to: 'job_assignments', many: true, optional: true },
-		/** Manual runs may target one unchecked assignment. */
 		assignment_id: { kind: 'ref', to: 'job_assignments', optional: true }
 	},
 	output: {
@@ -40,130 +55,182 @@ export default automation({
 			failures: { kind: 'text', many: true, optional: true }
 		}
 	},
+	on: [
+		{ model: 'photo_evidence', verbs: ['create', 'delete'] },
+		{ model: 'communication_logs', verbs: ['create'] },
+		{
+			model: 'job_assignments',
+			verbs: ['update'],
+			changed: [
+				'site_id',
+				'title',
+				'nature',
+				'scheduled_for',
+				'description',
+				'status',
+				'amount_charged',
+				'location',
+				'location_address',
+				'summary'
+			]
+		}
+	],
+	batch: '2s',
 	policies: ['suspicion_review_automation'],
 	concurrency: { max: 1 },
 	run: function* (input, ctx) {
 		yield* ctx.progress({ ratio: 0.02, text: 'Inspecting filed photos' });
 		const inspection = yield* inspectPendingPhotos(ctx);
-		const unreadable = new Set<string>(inspection.failures.map((failure) => failure.photo_id));
-		yield* ctx.progress({ ratio: 0.03, text: 'Placing photos without a scene' });
-		const scenes = yield* backfillScenes(ctx);
-		// A checked stamp must not hide a later scene match when these photos are retried.
-		// Staged timers commit atomically on success, so return the failures cleanly to keep the scheduled retry.
-		if (scenes.failures.length > 0) {
-			yield* ctx.schedule(
-				'review_job_assignment_suspicion',
-				{},
-				{ at: nextRetrySlot(ctx.now), key: 'suspicion_retry' }
-			);
-			return {
-				assignment_count: 0,
-				inference_count: 0,
-				failure_count: scenes.failures.length,
-				counts: {
-					checked: 0,
-					inspected_photos: inspection.inspected,
-					inspection_failed: inspection.failures.length,
-					scene_embeddings: scenes.filled
+		yield* ctx.progress({ ratio: 0.05, text: 'Backfilling scene embeddings' });
+		const scenes = yield* backfillScenes(ctx, inspection.failedScenePhotos);
+		const retryingJobs = new Set([...inspection.retryingJobs, ...scenes.retryingJobs]);
+		const sceneFailures = scenes.failures.map((f) => `${f.photo_id}: ${f.reason}`);
+
+		yield* ctx.progress({ ratio: 0.1, text: 'Reviewing unchecked assignments' });
+		const none: { readonly evidenced: readonly Id<'job_assignments'>[]; readonly bare: number } = {
+			evidenced: [],
+			bare: 0
+		};
+		const { evidenced, bare } = yield* ctx.query.job_assignments(
+			{
+				name: 'unchecked',
+				where: {
+					suspicion_checked_at: { is_null: true },
+					...(input.assignment_id == null ? {} : { id: { eq: input.assignment_id } })
 				},
-				failures: scenes.failures.map((f) => `${f.photo_id}: ${f.reason}`)
-			};
-		}
-		yield* ctx.progress({ ratio: 0.05, text: 'Reviewing unchecked assignments' });
-		const only = input.assignment_id != null ? [input.assignment_id] : (input.ids ?? undefined);
-		// an assignment with a photo another run is inspecting is reviewed by the run that run starts once it is settled
-		const held = new Set<string>(inspection.held);
+				limit: JOBS_PER_PAGE
+			},
+			function* (rows, { acc }) {
+				const jobs = yield* withEvidence(
+					ctx,
+					rows.map((row) => row.id)
+				);
+				return {
+					evidenced: [...acc.evidenced, ...jobs],
+					bare: acc.bare + rows.length - jobs.length
+				};
+			},
+			{ initial: none }
+		);
+		const ready = evidenced.filter((job) => !retryingJobs.has(job));
 		const initial: Tally = {
 			assignment_count: 0,
 			inference_count: 0,
 			counts: {
 				checked: 0,
 				inspected_photos: inspection.inspected,
-				inspection_failed: inspection.failures.length,
-				scene_embeddings: scenes.filled
+				inspection_failed: inspection.failed,
+				scene_embeddings: scenes.filled,
+				scene_failures: scenes.failures.length + inspection.failedScenePhotos.size,
+				...(bare > 0 ? { no_evidence: bare } : {}),
+				...(ready.length < evidenced.length
+					? { awaiting_scene: evidenced.length - ready.length }
+					: {})
 			},
-			failures: []
+			failures: [],
+			judged: []
 		};
-		// the unchecked worklist in keyset batches: stamps shrink it as reviews succeed
-		const tally = yield* ctx.query.job_assignments(
+		const asked = yield* ctx.query.job_assignments(
 			{
 				name: 'unchecked',
-				where: {
-					suspicion_checked_at: { is_null: true },
-					...(only === undefined ? {} : { id: { in: only } })
-				},
-				omit: ['suspicion_checked_at'],
-				limit: REVIEW_BATCH
+				where: { id: { in: ready }, suspicion_checked_at: { is_null: true } },
+				limit: REVIEWS_AT_ONCE
 			},
 			function* (rows, { acc }) {
-				const counts: Record<string, number> = { ...acc.counts };
-				const add = (status: string, n = 1) => {
-					if (n > 0) counts[status] = (counts[status] ?? 0) + n;
-				};
-				const failures = [...acc.failures];
-				let inferences = acc.inference_count;
-				const free = rows.filter((row) => !held.has(row.id));
-				add('awaiting_inspection', rows.length - free.length);
-				const assignments = yield* withEvidence(ctx, free);
-				add('no_evidence', free.length - assignments.length);
-				// each review is one model call on its own evidence: REVIEWS_AT_ONCE run side by side, not one after another
-				let done = acc.assignment_count;
-				const reviewOne = (assignment: (typeof assignments)[number]) =>
-					Effect.flatMap(Effect.exit(reviewAssignment(ctx, ctx.trigger.id, assignment)), (exit) => {
-						Exit.match(exit, {
-							onSuccess: (status) => {
-								inferences += 1;
-								add('checked');
-								add(status);
-							},
-							// any other failure, a defect included, is this assignment's: the run goes on and fails naming it
-							onFailure: (cause) => {
-								const error = Cause.squash(cause);
-								const failure = Cause.findErrorOption(cause);
-								const waiting =
-									Option.isSome(failure) &&
-									failure.value._tag === 'AwaitingInspection' &&
-									error === failure.value
-										? failure.value
-										: undefined;
-								if (waiting !== undefined && !unreadable.has(waiting.photoId))
-									add('awaiting_inspection');
-								else failures.push(`${assignment.id}: ${messageOf(error)}`);
-								if (waiting === undefined) inferences += 1;
-							}
-						});
-						done += 1;
-						return ctx.progress({ text: `Reviewed assignment ${done}` });
-					});
-				// Native reviews must finish before a progress failure releases the guest crossing.
-				yield* Effect.forEach(
-					assignments,
-					(assignment) => reviewOne(assignment).pipe(Effect.uninterruptible),
-					{ concurrency: REVIEWS_AT_ONCE, discard: true }
+				// the answers of the batch before: the reads behind them ended with it, so only what is read now holds their
+				// write. Those not written here are tried again below
+				const settled = yield* Effect.result(settleJudged(ctx, ctx.trigger.id, acc.judged));
+				const tally = Result.isSuccess(settled) ? checked(acc, settled.success) : acc;
+				const answers = yield* Effect.forEach(
+					rows,
+					(row) =>
+						Effect.exit(judgeAssignment(ctx, row)).pipe(
+							Effect.map((exit) => ({ job: row.id, exit })),
+							Effect.uninterruptible
+						),
+					{ concurrency: 'unbounded' }
 				);
+				const judged = answers.flatMap(({ exit }) =>
+					Exit.isSuccess(exit) && exit.value !== null ? [exit.value] : []
+				);
+				const failures = answers.flatMap(({ job, exit }) =>
+					Exit.isFailure(exit) ? [`${job}: ${messageOf(Cause.squash(exit.cause))}`] : []
+				);
+				const inferences = judged.length + failures.length;
+				const assignment_count = tally.assignment_count + rows.length;
+				yield* ctx.progress({ text: `Reviewed assignment ${assignment_count}` });
 				return {
-					assignment_count: acc.assignment_count + assignments.length,
-					inference_count: inferences,
-					counts,
-					failures
+					assignment_count,
+					inference_count: tally.inference_count + inferences,
+					counts: counted(tally.counts, 'awaiting_inspection', rows.length - inferences),
+					failures: [...tally.failures, ...failures],
+					judged: [...tally.judged, ...judged]
 				};
 			},
 			{ initial }
 		);
-		// anything left unread (a failed turn, a photo still queued) is retried at the next two-hour slot, once; a photo the
-		// host could not read is durably marked, so it is not re-inspected and schedules no retry of its own
-		if (tally.failures.length > 0 || (tally.counts.awaiting_inspection ?? 0) > 0)
+		// the answers still to be written, a job at a time, so what changed for one holds back no other
+		const tally = yield* ctx.query.job_assignments(
+			{
+				name: 'unchecked',
+				where: { id: { in: asked.judged.map(({ review }) => review.job_assignment_id) } },
+				limit: 1
+			},
+			function* (rows, { acc }) {
+				const own = acc.judged.filter(({ review }) =>
+					rows.some((row) => row.id === review.job_assignment_id)
+				);
+				const settled = yield* Effect.result(settleJudged(ctx, ctx.trigger.id, own));
+				if (Result.isSuccess(settled)) return checked(acc, settled.success);
+				if (settled.failure._tag === 'ActConflict') return acc;
+				const reason = messageOf(settled.failure);
+				return {
+					...acc,
+					failures: [
+						...acc.failures,
+						...own.map(({ review }) => `${review.job_assignment_id}: ${reason}`)
+					],
+					judged: acc.judged.filter((one) => !own.includes(one))
+				};
+			},
+			{ initial: asked }
+		);
+		const counts = counted(tally.counts, 'evidence_changed', tally.judged.length);
+
+		const allFailures = [...sceneFailures, ...tally.failures];
+		const needsRetry =
+			tally.failures.length > 0 ||
+			retryingJobs.size > 0 ||
+			(counts['awaiting_inspection'] ?? 0) > 0;
+		const isScheduledRetry =
+			ctx.trigger.kind === 'system' &&
+			ctx.trigger.cause === 'schedule' &&
+			ctx.trigger.key === 'suspicion_retry';
+		const madeProgress =
+			(counts['checked'] ?? 0) > 0 || scenes.filled > 0 || inspection.inspected > 0;
+
+		if (isScheduledRetry && tally.failures.length > 0 && !madeProgress) {
+			return yield* new ReviewRunFailed({
+				message: `Suspicion review retry failed with ${tally.failures.length} error(s): ${tally.failures[0]}`
+			});
+		}
+
+		if (inspection.more || tally.judged.length > 0) {
+			yield* ctx.schedule('review_job_assignment_suspicion', {}, { key: 'suspicion_continuation' });
+		}
+		if (needsRetry) {
 			yield* ctx.schedule(
 				'review_job_assignment_suspicion',
 				{},
 				{ at: nextRetrySlot(ctx.now), key: 'suspicion_retry' }
 			);
+		}
 		return {
 			assignment_count: tally.assignment_count,
 			inference_count: tally.inference_count,
-			failure_count: tally.failures.length,
-			counts: tally.counts,
-			...(tally.failures.length > 0 ? { failures: [...tally.failures] } : {})
+			failure_count: allFailures.length,
+			counts,
+			...(allFailures.length > 0 ? { failures: allFailures } : {})
 		};
 	}
 });

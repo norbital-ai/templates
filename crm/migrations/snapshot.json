@@ -171,15 +171,6 @@
 					"kind": "text",
 					"optional": true
 				},
-				"recording": {
-					"accept": [
-						"audio/*",
-						"video/*"
-					],
-					"kind": "file",
-					"max": "20MiB",
-					"optional": true
-				},
 				"scheduled_end_at": {
 					"kind": "instant",
 					"optional": true
@@ -251,20 +242,6 @@
 				},
 				"thread_key": {
 					"hidden": true,
-					"kind": "text",
-					"optional": true
-				},
-				"transcription": {
-					"default": "none",
-					"kind": "enum",
-					"values": [
-						"none",
-						"done",
-						"failed",
-						"unavailable"
-					]
-				},
-				"transcription_error": {
 					"kind": "text",
 					"optional": true
 				},
@@ -509,6 +486,12 @@
 						}
 					}
 				},
+				"attendee_emails": {
+					"hidden": true,
+					"kind": "text",
+					"many": true,
+					"optional": true
+				},
 				"calendar_id": {
 					"hidden": true,
 					"kind": "text"
@@ -529,6 +512,11 @@
 					"kind": "text",
 					"optional": true
 				},
+				"etag": {
+					"hidden": true,
+					"kind": "text",
+					"optional": true
+				},
 				"event_status": {
 					"kind": "enum",
 					"values": [
@@ -545,166 +533,15 @@
 					"kind": "text",
 					"optional": true
 				},
-				"source_event": {
+				"norbital_activity": {
 					"hidden": true,
-					"kind": "json",
-					"shape": {
-						"fields": {
-							"attendees": {
-								"fields": {
-									"displayName": {
-										"kind": "text",
-										"optional": true
-									},
-									"email": {
-										"kind": "text",
-										"optional": true
-									},
-									"optional": {
-										"kind": "bool",
-										"optional": true
-									},
-									"organizer": {
-										"kind": "bool",
-										"optional": true
-									},
-									"responseStatus": {
-										"kind": "text",
-										"optional": true
-									},
-									"self": {
-										"kind": "bool",
-										"optional": true
-									}
-								},
-								"kind": "object",
-								"many": true,
-								"optional": true,
-								"rest": {
-									"kind": "json"
-								}
-							},
-							"description": {
-								"kind": "text",
-								"optional": true
-							},
-							"end": {
-								"fields": {
-									"date": {
-										"kind": "text",
-										"optional": true
-									},
-									"dateTime": {
-										"kind": "text",
-										"optional": true
-									},
-									"timeZone": {
-										"kind": "text",
-										"optional": true
-									}
-								},
-								"kind": "object",
-								"optional": true,
-								"rest": {
-									"kind": "json"
-								}
-							},
-							"etag": {
-								"kind": "text",
-								"optional": true
-							},
-							"extendedProperties": {
-								"fields": {
-									"private": {
-										"kind": "record",
-										"of": {
-											"kind": "text"
-										},
-										"optional": true
-									}
-								},
-								"kind": "object",
-								"optional": true,
-								"rest": {
-									"kind": "json"
-								}
-							},
-							"id": {
-								"kind": "text",
-								"optional": true
-							},
-							"location": {
-								"kind": "text",
-								"optional": true
-							},
-							"organizer": {
-								"fields": {
-									"displayName": {
-										"kind": "text",
-										"optional": true
-									},
-									"email": {
-										"kind": "text",
-										"optional": true
-									},
-									"optional": {
-										"kind": "bool",
-										"optional": true
-									},
-									"organizer": {
-										"kind": "bool",
-										"optional": true
-									},
-									"responseStatus": {
-										"kind": "text",
-										"optional": true
-									},
-									"self": {
-										"kind": "bool",
-										"optional": true
-									}
-								},
-								"kind": "object",
-								"optional": true,
-								"rest": {
-									"kind": "json"
-								}
-							},
-							"start": {
-								"fields": {
-									"date": {
-										"kind": "text",
-										"optional": true
-									},
-									"dateTime": {
-										"kind": "text",
-										"optional": true
-									},
-									"timeZone": {
-										"kind": "text",
-										"optional": true
-									}
-								},
-								"kind": "object",
-								"optional": true,
-								"rest": {
-									"kind": "json"
-								}
-							},
-							"status": {
-								"kind": "text",
-								"optional": true
-							},
-							"summary": {
-								"kind": "text",
-								"optional": true
-							}
-						},
-						"kind": "object",
-						"rest": {
-							"kind": "json"
-						}
-					}
+					"kind": "text",
+					"optional": true
+				},
+				"organizer_email": {
+					"hidden": true,
+					"kind": "text",
+					"optional": true
 				},
 				"source_user": {
 					"kind": "ref",
@@ -747,6 +584,11 @@
 					"on": [
 						"calendar_id",
 						"external_id"
+					]
+				},
+				{
+					"on": [
+						"organizer_email"
 					]
 				}
 			],
@@ -1046,10 +888,6 @@
 				"name": {
 					"kind": "text"
 				},
-				"nda_required": {
-					"kind": "bool",
-					"optional": true
-				},
 				"notes": {
 					"format": "markdown",
 					"kind": "text",
@@ -1219,6 +1057,22 @@
 		},
 		"contacts": {
 			"audit": true,
+			"check": {
+				"signatory_needs_customer": {
+					"or": [
+						{
+							"company_signatory": {
+								"eq": false
+							}
+						},
+						{
+							"company_id": {
+								"is_null": false
+							}
+						}
+					]
+				}
+			},
 			"computed": {
 				"discord_key": {
 					"expr": {
@@ -1415,6 +1269,17 @@
 						"email_key"
 					],
 					"name": "one_contact_per_email"
+				},
+				{
+					"fields": [
+						"company_id"
+					],
+					"name": "one_signatory_per_company",
+					"where": {
+						"company_signatory": {
+							"eq": true
+						}
+					}
 				}
 			]
 		},
@@ -1646,104 +1511,6 @@
 				}
 			]
 		},
-		"notes": {
-			"audit": true,
-			"fields": {
-				"body": {
-					"kind": "text",
-					"optional": true
-				},
-				"title": {
-					"kind": "text"
-				}
-			},
-			"record_label": "record.title"
-		},
-		"offering_settings": {
-			"audit": true,
-			"fields": {
-				"offering_summary": {
-					"format": "markdown",
-					"kind": "text",
-					"optional": true
-				},
-				"research_focus": {
-					"format": "markdown",
-					"kind": "text",
-					"optional": true
-				},
-				"scope": {
-					"default": "workspace",
-					"hidden": true,
-					"kind": "enum",
-					"values": [
-						"workspace"
-					]
-				},
-				"seller_name": {
-					"kind": "text",
-					"optional": true
-				}
-			},
-			"record_label": "record.seller_name != null ? record.seller_name : \"Seller profile\"",
-			"unique": [
-				{
-					"fields": [
-						"scope"
-					],
-					"name": "one_offering_settings"
-				}
-			]
-		},
-		"outreach_settings": {
-			"audit": true,
-			"fields": {
-				"apollo_field_id": {
-					"hidden": true,
-					"kind": "text",
-					"optional": true
-				},
-				"apollo_projects_variable": {
-					"default": "{{potential_projects}}",
-					"kind": "text"
-				},
-				"email_guidance": {
-					"default": "- Write 80 to 150 words in plain, friendly language, to the contact by first name.\n- Open with one specific thing the research found about the company.\n- Offer the one or two products or services that fit it best, and say what each would do for the contact.\n- Ask for one small next step, such as a short call.\n- Sign off with the sender’s name and the seller’s company.",
-					"format": "markdown",
-					"kind": "text"
-				},
-				"projects_prompt": {
-					"format": "markdown",
-					"kind": "text"
-				},
-				"prompt_version": {
-					"default": 1,
-					"kind": "int",
-					"min": 1
-				},
-				"scope": {
-					"default": "workspace",
-					"hidden": true,
-					"kind": "enum",
-					"values": [
-						"workspace"
-					]
-				},
-				"sender_name": {
-					"kind": "text",
-					"optional": true
-				}
-			},
-			"record_label": "'Outreach settings'",
-			"unique": [
-				{
-					"fields": [
-						"scope"
-					],
-					"name": "one_outreach_settings"
-				}
-			]
-		},
 		"potential_projects": {
 			"audit": true,
 			"fields": {
@@ -1752,12 +1519,6 @@
 					"kind": "ref",
 					"on_delete": "cascade",
 					"to": "companies"
-				},
-				"prompt_version": {
-					"hidden": true,
-					"kind": "int",
-					"min": 1,
-					"optional": true
 				},
 				"rank": {
 					"default": 1,
@@ -4276,6 +4037,65 @@
 					"detail"
 				]
 			}
+		},
+		"workspace_settings": {
+			"audit": true,
+			"fields": {
+				"apollo_field_id": {
+					"hidden": true,
+					"kind": "text",
+					"optional": true
+				},
+				"apollo_projects_variable": {
+					"default": "{{potential_projects}}",
+					"kind": "text"
+				},
+				"email_guidance": {
+					"default": "- Write 80 to 150 words in plain, friendly language, to the contact by first name.\n- Open with one specific thing the research found about the company.\n- Offer the one or two products or services that fit it best, and say what each would do for the contact.\n- Ask for one small next step, such as a short call.\n- Sign off with the sender’s name and the seller’s company.",
+					"format": "markdown",
+					"kind": "text"
+				},
+				"offering_summary": {
+					"format": "markdown",
+					"kind": "text",
+					"optional": true
+				},
+				"projects_prompt": {
+					"format": "markdown",
+					"kind": "text",
+					"optional": true
+				},
+				"research_focus": {
+					"format": "markdown",
+					"kind": "text",
+					"optional": true
+				},
+				"scope": {
+					"default": "workspace",
+					"hidden": true,
+					"kind": "enum",
+					"values": [
+						"workspace"
+					]
+				},
+				"seller_name": {
+					"kind": "text",
+					"optional": true
+				},
+				"sender_name": {
+					"kind": "text",
+					"optional": true
+				}
+			},
+			"record_label": "record.seller_name != null ? record.seller_name : \"Workspace settings\"",
+			"unique": [
+				{
+					"fields": [
+						"scope"
+					],
+					"name": "one_workspace_settings"
+				}
+			]
 		}
 	},
 	"tz": "Asia/Singapore"

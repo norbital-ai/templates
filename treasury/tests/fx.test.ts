@@ -1,11 +1,15 @@
 import { describe, expect, it } from '@effect/vitest';
 import {
+	dealView,
+	fixingBaseUsd,
+	fxState,
 	gainUsd,
 	gainIn,
 	pairHistory,
 	odds,
 	play,
 	pointsToWeigh,
+	remainingNotionalUsd,
 	scenarios,
 	schedule,
 	workOut,
@@ -13,7 +17,6 @@ import {
 	type FxTerms
 } from '../src/lib/fx.js';
 
-/** FX hedge rules with synthetic deals: results from the bank's fixing rates, scenarios, schedules and the odds. */
 const terms = (over: Partial<FxTerms> = {}): FxTerms => ({
 	structure: 'trf',
 	pair: 'USDSGD',
@@ -55,18 +58,13 @@ const fixings = (
 const outcomes = (r: ReturnType<typeof workOut>) => r.results.map((x) => [x.outcome, x.amount]);
 
 describe('working out fixings', () => {
-	it('uses each option’s direction when a confirmation has no deal direction', () => {
+	it('uses each fixing’s typed side when a confirmation has no deal-level side', () => {
 		const deal = terms({ structure: 'other', side: null, notional: '100000' });
 		const rows = fixings(['1.31', '1.31', '1.29', '1.31']).map((f, i) => ({
 			...f,
 			firm: false,
-			condition:
-				[
-					'OPS buys a USD call if above 1.30',
-					'OPS is the seller if above 1.30',
-					'OPS sells a USD call if above 1.30',
-					'OPS buys and OPS sells if above 1.30'
-				][i] ?? null
+			side: (['buy', 'sell', 'sell', null] as const)[i] ?? null,
+			condition: 'Exercised if above 1.30'
 		}));
 		const realized = (side: FxTerms['side']) =>
 			workOut({ ...deal, side }, rows).results.map(({ outcome, gain }) => [outcome, gain]);
@@ -77,6 +75,52 @@ describe('working out fixings', () => {
 			[null, null]
 		]);
 		expect(realized('sell')[0]).toEqual(['exercised', '-1000']);
+	});
+
+	it('keeps a live deal with zero fixings live and values remaining notional cleanly', () => {
+		const empty = terms({ structure: 'fwd', pair: 'USDSGD', notional: '100000', strike: '1.30' });
+		expect(fxState('live', workOut(empty, []), empty, [], '2026-03-10')).toBe('live');
+
+		const rates = [
+			{ currency: 'SGD', rate_date: '2026-03-10', usd_per_unit: '0.75' },
+			{ currency: 'EUR', rate_date: '2026-03-10', usd_per_unit: '1.10' }
+		];
+		const open = fixings([null, null]);
+		const [firstOpen] = open;
+		if (firstOpen === undefined) throw new Error('Expected fixing.');
+		expect(remainingNotionalUsd(empty, open, '2026-03-10', rates)).toBe(200000);
+		const quoteNotional = terms({
+			pair: 'USDSGD',
+			notional_currency: 'SGD',
+			notional: '130000',
+			strike: '1.30'
+		});
+		expect(fixingBaseUsd(quoteNotional, firstOpen, '2026-03-10', rates)).toBeCloseTo(100000, 4);
+		const thirdCurrency = terms({
+			pair: 'USDSGD',
+			notional_currency: 'EUR',
+			notional: '100000',
+			strike: '1.30'
+		});
+		expect(fixingBaseUsd(thirdCurrency, firstOpen, '2026-03-10', rates)).toBeNull();
+		expect(remainingNotionalUsd(thirdCurrency, open, '2026-03-10', rates)).toBeNull();
+		expect(
+			dealView(
+				{
+					...thirdCurrency,
+					id: 'd-third',
+					status: 'live',
+					trade_date: null,
+					spot_reference: null,
+					forward_reference: null,
+					forward_reference_date: null,
+					dci_yield_pct: null,
+					fixings: open
+				},
+				rates,
+				'2026-03-10'
+			).position?.total_usd
+		).toBeNull();
 	});
 
 	it('pays the fixing that reaches a TRF target by its rule, and ends the deal', () => {

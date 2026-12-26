@@ -1,21 +1,16 @@
 <script lang="ts">
-	/**
-	 * One line: its fields (the generated form), then its figures (interest to maturity and accrued to today, charges
-	 * actual and estimated, the warnings, and for an earmark the room on every bank line), bank advices, and the
-	 * purchase orders it pays. Allocate ranks every facility by its estimated all-in cost above the form; choosing a row
-	 * fills in its facility.
-	 */
-	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Badge,
 		Button,
+		Field,
 		Form,
 		RecordShell,
 		RunStatus,
 		Sheet,
 		Table,
+		TableSkeleton,
 		format,
 		open_record,
 		value_object,
@@ -24,31 +19,21 @@
 		type Value
 	} from '@norbital-ai/ui';
 	import { Grid, Stack, Surface } from '@norbital-ai/ui/layout';
+	import { decodeNotes } from '../../../lib/notes.js';
+	import { CONVERTIBLE } from '../../../lib/products.js';
 	import {
-		accruedDays,
-		addMonths,
-		decimal,
-		interest,
-		sum,
-		tenorDays,
-		text
-	} from '../../../lib/calculations.js';
-	import { CONVERTIBLE, PRODUCTS } from '../../../lib/products.js';
-	import {
-		QUOTE_NOTES,
-		compareInvoice,
-		decodeFeeRow,
-		estimateCharges,
-		headroom,
-		lineFigures,
-		lineWarnings,
-		rateDates,
-		ratesRead,
-		subLimitUsage,
-		type Stage
-	} from '../../../lib/treasury.js';
+		CHANGES,
+		cachedReport,
+		together,
+		viewerCacheKey
+	} from '../../../lib/report-cache.svelte.js';
+
 	let { view, ctx }: { view: RecordView<'drawdown'>; ctx: PageContext } = $props();
 	const t = ctx.t;
+	const admin = $derived(ctx.actor?.kind === 'member' && ctx.actor.admin);
+	const mayTreasury = $derived(admin || ctx.policies.includes('treasury'));
+	const mayCancel = $derived(mayTreasury || ctx.policies.includes('finance'));
+
 	const sections: readonly RecordSection[] = [
 		{
 			name: 'financing',
@@ -111,11 +96,13 @@
 	];
 
 	const day = ctx.clock('day');
-	const since = $derived(addMonths(day.today, -11));
 	const record = $derived(view.mode === 'create' ? null : view.record);
-	const open = $derived(
+	const openForAdvice = $derived(
 		record !== null &&
 			(record.status === 'earmarked' || record.status === 'applied' || record.status === 'active')
+	);
+	const canSettle = $derived(
+		record !== null && (record.status === 'active' || record.status === 'unclear')
 	);
 	const bill = $derived(
 		record !== null &&
@@ -123,208 +110,61 @@
 			CONVERTIBLE[record.product] !== undefined
 	);
 
-	const rateAnchor = $derived(
-		record !== null && record.start_date !== null && record.start_date < since
-			? record.start_date
-			: since
-	);
-	const facilities = $derived(record === null ? null : ctx.query.facility({ name: 'terms' }));
-	const drawdowns = $derived(
-		record === null
-			? null
-			: ctx.query.drawdown({
-					name: 'figures',
-					where: {
-						or: [
-							{ status: { in: ['earmarked', 'applied', 'active', 'unclear'] } },
-							{
-								status: { eq: 'settled' },
-								or: [
-									{ start_date: { gte: since } },
-									{ start_date: { is_null: true }, application_date: { gte: since } }
-								]
-							}
-						]
-					},
-					limit: 10000,
-					omit: ['charges']
-				})
-	);
-	const facilityFees = $derived(record === null ? null : ctx.query.facility_fee({ name: 'row' }));
-	const rateDays = $derived(
-		record === null ? null : ctx.query.fx_rate({ name: 'rates', ...rateDates(rateAnchor) })
-	);
-	const supplierBanks = $derived(
-		record === null
-			? null
-			: ctx.query.supplier_bank({
-					name: 'default',
-					where: {
-						supplier: record.supplier === null ? { is_null: true } : { eq: record.supplier }
-					},
-					omit: ['supplier']
-				})
-	);
-	const subLimits = $derived(record === null ? null : ctx.query.sub_limit({ name: 'row' }));
-	const lineCharges = $derived(
-		record === null
-			? null
-			: ctx.query.drawdown_charge({ name: 'row', where: { drawdown: { eq: record.id } } })
-	);
-	const lineOrders = $derived(
-		record === null
-			? null
-			: ctx.query.po_financing({
-					name: 'default',
-					where: { drawdown: { eq: record.id } },
-					omit: ['drawdown']
-				})
-	);
-	/** Everything the figures are worked out from, once all of it has answered. */
-	const data = $derived(
-		facilities?.current &&
-			drawdowns?.current &&
-			facilityFees?.current &&
-			rateDays?.current &&
-			supplierBanks?.current &&
-			subLimits?.current &&
-			lineCharges?.current &&
-			lineOrders?.current && {
-				facility: facilities.current,
-				drawdown: drawdowns.current,
-				facility_fee: facilityFees.current,
-				fx_rate: rateDays.current,
-				supplier_bank: supplierBanks.current,
-				sub_limit: subLimits.current,
-				drawdown_charge: lineCharges.current,
-				po_financing: lineOrders.current
-			}
-	);
-	const rateRead = $derived(
-		data === undefined
-			? null
-			: ratesRead(data.fx_rate.rows, {
-					day: since,
-					currencies: [
-						...new Set(
-							data.facility_fee.rows.flatMap((f) =>
-								[f.currency, f.minimum_currency].flatMap((c) =>
-									c === null || c === 'USD' ? [] : [c]
-								)
-							)
-						)
-					]
-				})
-	);
-	const rated = $derived(
-		rateRead === null ? null : ctx.query.fx_rate({ name: 'rates', ...rateRead })
-	);
-	const fxRows = $derived(rated?.current?.rows ?? []);
-	const facility = $derived(data?.facility.rows.find((f) => f.id === record?.facility) ?? null);
-	const facilityNames = $derived(
-		new Map<string, string>((data?.facility.rows ?? []).map((f) => [f.id, f.name]))
-	);
-	const fees = $derived(
-		(data?.facility_fee.rows ?? []).flatMap((row) => {
-			const decoded = decodeFeeRow(row);
-			return decoded === null ? [] : [decoded];
-		})
-	);
-	const rounding = $derived(facility?.interest_rounding ?? 'nearest_cent');
-	const calculated = $derived(record === null ? null : lineFigures(record, facility));
-	const accrued = $derived(
-		record === null
-			? null
-			: interest(
-					record.amount,
-					record.interest_rate_pct,
-					accruedDays(record.start_date, record.due_date, day.today),
-					record.day_count_basis,
-					rounding
-				)
-	);
-	const actualStages = $derived<Stage[]>([
-		...new Set((data?.drawdown_charge.rows ?? []).map((c) => c.stage))
-	]);
-	const estimates = $derived(
-		record === null || data === undefined || (rated !== null && rated.current === undefined)
-			? []
-			: estimateCharges(record, fees, actualStages, fxRows, record.start_date ?? day.today)
-	);
-	const charges = $derived([
-		...(data?.drawdown_charge.rows ?? []).map((c) => ({ ...c, basis: t('app.line.actual') })),
-		...estimates.map((c) => ({
-			...c,
-			currency: 'USD',
-			description: null,
-			basis: t('app.line.estimate')
-		}))
-	]);
-	const openLines = $derived(
-		(data?.drawdown.rows ?? []).filter(
-			(l) => l.status === 'earmarked' || l.status === 'applied' || l.status === 'active'
-		)
-	);
-	const eligibleCodes = $derived(
-		record?.supplier === null || data === undefined
-			? null
-			: data.supplier_bank.rows.flatMap((s) => (s.bank == null ? [] : [s.bank.code]))
-	);
-	const warnings = $derived(
-		record === null || data === undefined
-			? []
-			: lineWarnings(record, {
-					facility,
-					offered:
-						facility === null
-							? []
-							: (data.facility.rows.find((f) => f.id === facility.id)?.bank?.offered_products ??
-								[]),
-					lines: openLines,
-					eligible_banks: eligibleCodes,
-					sub_limits: subLimitUsage(record, data.sub_limit.rows, openLines),
-					today: day.today
-				})
-	);
-	const room = $derived(
-		record?.status === 'earmarked' && data !== undefined
-			? headroom(data.facility.rows, openLines, record.id)
-			: []
-	);
-	const roomByFacility = $derived(new Map(room.map((r) => [r.facility, r.available])));
-	const allocationQuotes = $derived.by(() => {
-		if (record?.status !== 'earmarked' || data === undefined) return [];
-		const amountUsd = Number(record.amount_usd) > 0 ? record.amount_usd : record.amount;
-		const tenor =
-			record.terms_days ??
-			tenorDays(record.start_date ?? record.expected_draw_date, record.due_date) ??
-			90;
-		const product = PRODUCTS[record.product].trade ? record.product : 'if';
-		return compareInvoice(
-			{
-				amount: amountUsd,
-				tenor: Math.max(1, tenor),
-				product,
-				eligible:
-					eligibleCodes === null || eligibleCodes.length === 0 ? null : new Set(eligibleCodes),
-				supplier: record.supplier,
-				as_of: day.today
-			},
-			data.facility.rows,
-			data.drawdown.rows.filter((l) => l.id !== record.id),
-			fees,
-			fxRows,
-			data.sub_limit.rows
-		).map((q, index) => ({
-			...q,
-			rank: index + 1,
-			facility_name: facilityNames.get(q.facility) ?? '—',
-			available: roomByFacility.get(q.facility) ?? null,
-			notes: q.notes.map((n) => t(QUOTE_NOTES[n])).join(' · ')
-		}));
+	const watch = $derived.by(() => {
+		const line = record;
+		if (line === null) return null;
+		return together([
+			ctx.query.drawdown({ name: 'default', aggregate: CHANGES }),
+			ctx.query.drawdown_charge({
+				name: 'default',
+				where: { drawdown: { eq: line.id } },
+				aggregate: CHANGES
+			}),
+			ctx.query.po_financing({
+				name: 'default',
+				where: { drawdown: { eq: line.id } },
+				aggregate: CHANGES
+			}),
+			ctx.query.facility({ name: 'default', aggregate: CHANGES }),
+			ctx.query.facility_fee({ name: 'default', aggregate: CHANGES }),
+			ctx.query.sub_limit({ name: 'default', aggregate: CHANGES }),
+			ctx.query.fx_rate({ name: 'default', aggregate: CHANGES })
+		]);
 	});
-	const money = (value: string | null) =>
-		value === null
+
+	const report = cachedReport({
+		key: () =>
+			record === null
+				? null
+				: `${viewerCacheKey(ctx)}:${record.id}:${record.revision}:${day.today}`,
+		first: () =>
+			record === null || watch?.current === undefined
+				? undefined
+				: { id: record.id, stamp: watch.current },
+		load: ({ id }) => ctx.run('drawdown_analysis', { drawdown: id })
+	});
+	const analysis = $derived(report.current);
+
+	const charges = $derived(
+		(analysis?.charges ?? []).map((c) => ({
+			stage: t(`models.drawdown_charge.fields.stage.${c.stage}`),
+			charge_type: t(`models.drawdown_charge.fields.charge_type.${c.charge_type}`),
+			currency: c.currency,
+			amount: c.amount ?? null,
+			basis: c.actual ? t('app.line.actual') : t('app.line.estimate'),
+			actual: c.actual
+		}))
+	);
+	const allocationQuotes = $derived(
+		(analysis?.allocation_quotes ?? []).map((q) => ({
+			...q,
+			notes: q.note_keys.map((key) => t(key)).join(' · ')
+		}))
+	);
+	const discrepancies = $derived(decodeNotes(record?.discrepancy_note, t));
+
+	const money = (value: string | null | undefined) =>
+		value == null
 			? '—'
 			: format({ kind: 'money' }, value, {
 					locale: ctx.locale,
@@ -334,16 +174,10 @@
 	const adviceStart = $derived(record?.start_date ?? record?.expected_draw_date ?? null);
 	const converts = $derived(record === null ? undefined : CONVERTIBLE[record.product]?.[0]);
 	let sheet = $state<null | 'allocate' | 'advice' | 'settle' | 'close' | 'cancel'>(null);
-	/** The run the advice or settlement sheet started: it takes the form's place, so its refusal is read there. */
 	let run = $state<string | null>(null);
-	let pickedFacility = $state<Id<'facility'> | null>(null);
-	const pick = (id: string | undefined) => {
-		pickedFacility = data?.facility.rows.find((f) => f.id === id)?.id ?? null;
-	};
-	const openAllocate = () => {
-		pick(record?.facility ?? allocationQuotes.find((q) => q.ok)?.facility);
-		sheet = 'allocate';
-	};
+	const defaultFacility = $derived(
+		record?.facility ?? allocationQuotes.find((q) => q.ok)?.facility ?? null
+	);
 	const openRun = (next: 'advice' | 'settle') => {
 		run = null;
 		sheet = next;
@@ -367,52 +201,65 @@
 	</Badge>
 {/snippet}
 
+{#snippet basisCell({ value, row }: { value: string | undefined; row: (typeof charges)[number] })}
+	<Badge variant={row.actual ? 'outline' : 'default'}>{value ?? '—'}</Badge>
+{/snippet}
+
 {#snippet figures()}
-	<Stack gap="md">
-		<Grid minimum="compact">
-			{#each [[t('app.line.tenor'), calculated?.tenor_days == null ? '—' : t( 'app.line.days', { days: calculated.tenor_days } )], [t('app.line.interest_to_maturity'), money(calculated?.interest_to_maturity ?? null)], [t('app.line.accrued_today'), money(accrued)], [t('app.line.latest_due'), calculated?.latest_due_date == null ? '—' : format( { kind: 'date' }, calculated.latest_due_date, { locale: ctx.locale } )]] as const as [title, value] (title)}
-				<Surface tone="card" padding="md" radius="control">
-					<Stack gap="xs">
-						<p class="text-meta">{title}</p>
-						<p class="text-metric">{value}</p>
-					</Stack>
-				</Surface>
+	{#if analysis === undefined}
+		<div aria-busy="true"><TableSkeleton /></div>
+	{:else}
+		<Stack gap="md">
+			<Grid minimum="compact">
+				{#each [[t('app.line.tenor'), analysis.tenor_days == null ? '—' : t( 'app.line.days', { days: analysis.tenor_days } )], [t('app.line.interest_to_maturity'), money(analysis.interest_to_maturity)], [t('app.line.accrued_today'), money(analysis.accrued_today)], [t('app.line.latest_due'), analysis.latest_due_date == null ? '—' : format( { kind: 'date' }, analysis.latest_due_date, { locale: ctx.locale } )]] as const as [title, value] (title)}
+					<Surface tone="card" padding="md" radius="control">
+						<Stack gap="xs">
+							<p class="text-meta">{title}</p>
+							<p class="text-metric tabular-nums">{value}</p>
+						</Stack>
+					</Surface>
+				{/each}
+			</Grid>
+			{#each discrepancies as note, index (index)}
+				<Alert.Root variant="warning">
+					<Alert.Description>{note}</Alert.Description>
+				</Alert.Root>
 			{/each}
-		</Grid>
-		<Table
-			{ctx}
-			of={charges}
-			controlled
-			embedded
-			columns={[
-				{ field: 'stage', label: t('app.line.stage') },
-				{ field: 'charge_type', label: t('app.line.charge') },
-				{
-					field: 'amount',
-					label: t('app.line.amount'),
-					kind: { kind: 'money', currency: 'currency' },
-					align: 'end'
-				},
-				{ field: 'basis', label: t('app.line.basis') }
-			]}
-		/>
-		{#each warnings as w (w.key)}
-			<Alert.Root variant="warning">
-				<Alert.Description>{t(w.key, w.values)}</Alert.Description>
-			</Alert.Root>
-		{/each}
-		{#if estimates.some((e) => e.amount === null)}
-			<Alert.Root variant="warning">
-				<Alert.Description>{t('app.charges.missing_fx')}</Alert.Description>
-			</Alert.Root>
-		{/if}
-	</Stack>
+			<Table
+				{ctx}
+				of={charges}
+				controlled
+				embedded
+				columns={[
+					{ field: 'stage', label: t('app.line.stage') },
+					{ field: 'charge_type', label: t('app.line.charge') },
+					{
+						field: 'amount',
+						label: t('app.line.amount'),
+						kind: { kind: 'money', currency: 'currency' },
+						align: 'end'
+					},
+					{ field: 'basis', label: t('app.line.basis'), cell: basisCell }
+				]}
+			/>
+			{#each analysis.warnings as w (w.key)}
+				<Alert.Root variant="warning">
+					<Alert.Description>{t(w.key, w.values)}</Alert.Description>
+				</Alert.Root>
+			{/each}
+			{#if analysis.has_missing_fx}
+				<Alert.Root variant="warning">
+					<Alert.Description>{t('app.charges.missing_fx')}</Alert.Description>
+				</Alert.Root>
+			{/if}
+		</Stack>
+	{/if}
 {/snippet}
 
 {#snippet headroomTab()}
 	<Table
 		{ctx}
-		of={room}
+		of={analysis?.room ?? []}
 		controlled
 		embedded
 		columns={[
@@ -457,7 +304,9 @@
 			columns={['advice_reference', 'bank', 'doc_type', 'advice_date', 'read_status']}
 			toolbar={{
 				title: false,
-				new: () => open_record('bank_document', 'new', { values: { drawdown: line.id } })
+				new: mayTreasury
+					? () => open_record('bank_document', 'new', { values: { drawdown: line.id } })
+					: false
 			}}
 		/>
 	{/if}
@@ -466,15 +315,7 @@
 {#snippet orders()}
 	<Table
 		{ctx}
-		of={(data?.po_financing.rows ?? []).map((l) => ({
-			po_number: l.purchase_order?.po_number ?? '—',
-			po_date: l.purchase_order?.po_date ?? null,
-			currency: l.purchase_order?.currency ?? null,
-			amount:
-				l.purchase_order === null
-					? null
-					: text(sum(l.purchase_order.lines.map((line) => decimal(line.amount))))
-		}))}
+		of={analysis?.orders ?? []}
 		controlled
 		embedded
 		columns={[
@@ -487,23 +328,31 @@
 				align: 'end'
 			}
 		]}
+		on_open={(row) => open_record('purchase_order', row.id)}
 	/>
 {/snippet}
 
 {#snippet next()}
 	{#if record?.status === 'earmarked'}
-		<Button variant="brand" onclick={openAllocate}>{t('app.line.allocate')}</Button>
-		<Button variant="outline" onclick={() => (sheet = 'cancel')}>{t('app.line.cancel')}</Button>
+		{#if mayTreasury}
+			<Button variant="brand" onclick={() => (sheet = 'allocate')}>{t('app.line.allocate')}</Button>
+		{/if}
+		{#if mayCancel}
+			<Button variant="outline" onclick={() => (sheet = 'cancel')}>{t('app.line.cancel')}</Button>
+		{/if}
 	{/if}
-	{#if open}
-		<Button variant="outline" onclick={() => openRun('advice')}>
+	{#if mayTreasury && openForAdvice}
+		<Button
+			variant={record?.status === 'applied' ? 'brand' : 'outline'}
+			onclick={() => openRun('advice')}
+		>
 			{t('app.line.record_advice')}
 		</Button>
 	{/if}
-	{#if record?.status === 'applied' || record?.status === 'active'}
-		<Button variant="outline" onclick={() => openRun('settle')}>{t('app.line.settle')}</Button>
+	{#if mayTreasury && canSettle}
+		<Button variant="brand" onclick={() => openRun('settle')}>{t('app.line.settle')}</Button>
 	{/if}
-	{#if bill}
+	{#if mayTreasury && bill}
 		<Button variant="outline" onclick={() => (sheet = 'close')}>{t('app.line.close_bill')}</Button>
 	{/if}
 {/snippet}
@@ -537,7 +386,7 @@
 				icon: 'lucide:file-scan',
 				body: advicesTab
 			},
-			...(room.length > 0
+			...(record.status === 'earmarked'
 				? [
 						{
 							name: 'headroom',
@@ -555,64 +404,76 @@
 		on_open_change={(o) => !o && (sheet = null)}
 		title={t('app.line.allocate')}
 	>
-		<Stack gap="md">
-			{#if allocationQuotes.length > 0}
-				<Stack gap="xs">
-					<p class="text-label">{t('app.line.cost_ranking')}</p>
-					<Table
-						{ctx}
-						of={allocationQuotes}
-						controlled
-						embedded
-						columns={[
-							{ field: 'rank', label: t('app.costs.rank'), kind: { kind: 'int' }, align: 'end' },
-							{ field: 'bank', label: t('app.line.bank') },
-							{ field: 'facility_name', label: t('app.line.facility') },
-							{ field: 'ok', label: t('app.costs.eligibility'), cell: eligibilityCell },
-							{
-								field: 'all_in_pct',
-								label: t('app.costs.all_in'),
-								kind: { kind: 'decimal', scale: 2 },
-								align: 'end'
-							},
-							{
-								field: 'total',
-								label: t('app.costs.total'),
-								kind: { kind: 'money', currency: 'USD' },
-								align: 'end'
-							},
-							{
-								field: 'available',
-								label: t('app.line.available'),
-								kind: { kind: 'money', currency: 'USD' },
-								align: 'end'
-							},
-							{ field: 'notes', label: t('app.costs.notes') }
-						]}
-						on_open={(q) => pick(q.facility)}
-						row_class={(q) =>
-							q.facility === pickedFacility ? 'bg-accent/40 [&>td]:bg-accent' : undefined}
-					/>
+		<Form
+			{ctx}
+			of={{ automation: 'drawdown_allocate' }}
+			values={{
+				earmark: [record.id],
+				product: record.product,
+				...(defaultFacility === null ? {} : { facility: defaultFacility }),
+				...(record.interest_rate_pct === null
+					? {}
+					: { interest_rate_pct: record.interest_rate_pct })
+			}}
+			fields={['facility', 'product', 'interest_rate_pct', 'charge_rate_pct']}
+			submit={t('app.line.allocate')}
+			on_outcome={done}
+		>
+			{#snippet children(form)}
+				<Stack gap="md">
+					{#if allocationQuotes.length > 0}
+						<Stack gap="xs">
+							<p class="text-label">{t('app.line.cost_ranking')}</p>
+							<Table
+								{ctx}
+								of={allocationQuotes}
+								controlled
+								embedded
+								columns={[
+									{
+										field: 'rank',
+										label: t('app.costs.rank'),
+										kind: { kind: 'int' },
+										align: 'end'
+									},
+									{ field: 'bank', label: t('app.line.bank') },
+									{ field: 'facility_name', label: t('app.line.facility') },
+									{ field: 'ok', label: t('app.costs.eligibility'), cell: eligibilityCell },
+									{
+										field: 'all_in_pct',
+										label: t('app.costs.all_in'),
+										kind: { kind: 'decimal', scale: 2 },
+										align: 'end'
+									},
+									{
+										field: 'total',
+										label: t('app.costs.total'),
+										kind: { kind: 'money', currency: 'USD' },
+										align: 'end'
+									},
+									{
+										field: 'available',
+										label: t('app.line.available'),
+										kind: { kind: 'money', currency: 'USD' },
+										align: 'end'
+									},
+									{ field: 'notes', label: t('app.costs.notes') }
+								]}
+								on_open={(q) => form.set('facility', q.facility)}
+								row_class={(q) =>
+									q.facility === form.get('facility') ? 'bg-accent/40 [&>td]:bg-accent' : undefined}
+							/>
+						</Stack>
+					{/if}
+					<Grid minimum="compact" gap="md">
+						<Field {ctx} name="facility" />
+						<Field {ctx} name="product" />
+						<Field {ctx} name="interest_rate_pct" />
+						<Field {ctx} name="charge_rate_pct" />
+					</Grid>
 				</Stack>
-			{/if}
-			{#key pickedFacility}
-				<Form
-					{ctx}
-					of={{ automation: 'drawdown_allocate' }}
-					values={{
-						earmark: [record.id],
-						product: record.product,
-						...(pickedFacility === null ? {} : { facility: pickedFacility }),
-						...(record.interest_rate_pct === null
-							? {}
-							: { interest_rate_pct: record.interest_rate_pct })
-					}}
-					fields={['facility', 'product', 'interest_rate_pct', 'charge_rate_pct']}
-					submit={t('app.line.allocate')}
-					on_outcome={done}
-				/>
-			{/key}
-		</Stack>
+			{/snippet}
+		</Form>
 	</Sheet>
 	<Sheet
 		open={sheet === 'advice'}
@@ -661,9 +522,9 @@
 					line: [record.id],
 					principal: record.amount,
 					...(record.due_date === null ? {} : { settlement_date: record.due_date }),
-					...(calculated?.interest_to_maturity == null
+					...(analysis?.interest_to_maturity == null
 						? {}
-						: { interest: calculated.interest_to_maturity })
+						: { interest: analysis.interest_to_maturity })
 				}}
 				fields={[
 					'settlement_date',

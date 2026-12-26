@@ -9,13 +9,6 @@ import {
 import { CHARGES_INPUT, replaceStage } from '../lib/charges.js';
 import { CONVERTIBLE, PRODUCT_CODES } from '../lib/products.js';
 
-/**
- * The call on an LC, import bill or DA bill. Cash: the bill closes with the advice's charges and no interest.
- * Convert: the bill closes and a new financing line takes the amount (or the amount financed, when the advice
- * differs), with the bank's new number, due date and rate; interest runs from the conversion date. The new line keeps
- * the LC and bill numbers, points back at the bill, pays the same invoices and purchase orders, and carries the
- * advice's charges at drawdown.
- */
 export default automation({
 	mode: 'call',
 	description: 'automations.drawdown_close_bill.description',
@@ -42,7 +35,7 @@ export default automation({
 		kind: 'object',
 		fields: { converted: { kind: 'ref', to: 'drawdown', optional: true } }
 	},
-	policies: ['treasury'],
+	policies: ['bill_closing'],
 	run: function* (input, ctx) {
 		const bill = input.bill[0];
 		if (bill === undefined || input.bill.length !== 1) return yield* ctx.refuse('errors.one_bill');
@@ -146,7 +139,6 @@ export default automation({
 	}
 });
 
-/** Each PO whose invoices the bill paid now has them paid by the converted line. */
 function* invoicesTo(
 	byPo: ReadonlyMap<
 		Id<'purchase_order'>,

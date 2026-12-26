@@ -107,6 +107,20 @@
 		"holding": {
 			"audit": true,
 			"check": {
+				"fx_rate_positive": {
+					"or": [
+						{
+							"fx_rate": {
+								"is_null": true
+							}
+						},
+						{
+							"fx_rate": {
+								"gt": "0"
+							}
+						}
+					]
+				},
 				"loan_is_owed": {
 					"or": [
 						{
@@ -206,6 +220,7 @@
 							"optional": true
 						},
 						"url": {
+							"format": "url",
 							"kind": "text"
 						}
 					},
@@ -237,7 +252,6 @@
 					"scale": 2
 				},
 				"market_value": {
-					"default": 0,
 					"kind": "decimal",
 					"scale": 2
 				},
@@ -347,12 +361,17 @@
 							"kind": "text"
 						},
 						"url": {
+							"format": "url",
 							"kind": "text"
 						}
 					},
 					"key": "url",
 					"kind": "object",
 					"many": true,
+					"optional": true
+				},
+				"statement_base_currency": {
+					"kind": "currency",
 					"optional": true
 				},
 				"symbol": {
@@ -574,6 +593,9 @@
 								"selling"
 							]
 						},
+						"symbol": {
+							"kind": "text"
+						},
 						"trend": {
 							"kind": "enum",
 							"optional": true,
@@ -584,7 +606,7 @@
 							]
 						}
 					},
-					"key": "instrument",
+					"key": "symbol",
 					"kind": "object",
 					"many": true,
 					"optional": true
@@ -620,15 +642,22 @@
 							"optional": true,
 							"scale": 2
 						},
+						"currency": {
+							"kind": "currency"
+						},
 						"headline": {
 							"kind": "text",
 							"optional": true
+						},
+						"holding_id": {
+							"kind": "text"
 						},
 						"instrument": {
 							"kind": "text"
 						},
 						"pnl": {
 							"kind": "decimal",
+							"optional": true,
 							"scale": 2
 						},
 						"pnl_pct": {
@@ -649,7 +678,7 @@
 							"scale": 2
 						}
 					},
-					"key": "instrument",
+					"key": "holding_id",
 					"kind": "object",
 					"many": true,
 					"optional": true
@@ -730,9 +759,6 @@
 			"audit": true,
 			"fields": {
 				"user": {
-					"default": {
-						"var": "actor.id"
-					},
 					"kind": "ref",
 					"to": "sys_user"
 				}

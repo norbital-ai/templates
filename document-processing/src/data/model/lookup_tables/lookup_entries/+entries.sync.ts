@@ -1,19 +1,19 @@
 import { sync, type Finding, type Json } from '@norbital-ai/fuselage';
 
-/** `max_price=120; currency=SGD` as an entry's figures; `null` when a part is not `name=value`. */
-function attributesIn(cell: string): { [name: string]: Json } | null {
+export function attributesIn(cell: string): { [name: string]: Json } | null {
 	const held: { [name: string]: Json } = {};
 	for (const part of cell.split(/[;\n]/).map((one) => one.trim())) {
 		if (part === '') continue;
-		const [, name, value = ''] = /^([^=]+)=(.*)$/.exec(part) ?? [];
-		if (name === undefined) return null;
+		const [, rawName, rawValue = ''] = /^([^=]+)=(.*)$/.exec(part) ?? [];
+		const name = rawName?.trim() ?? '';
+		if (name === '') return null;
+		const value = rawValue.trim();
 		const number = Number(value);
-		held[name.trim()] = value.trim() === '' || Number.isNaN(number) ? value.trim() : number;
+		held[name] = value !== '' && Number.isFinite(number) ? number : value;
 	}
 	return held;
 }
 
-/** A lookup table's entries as a sheet: code, name, and the figures as `name=value; name=value`. */
 export default sync('lookup_entries', 'entries', {
 	with: 'file',
 	parser: ['xlsx', 'csv'],
@@ -26,6 +26,17 @@ export default sync('lookup_entries', 'entries', {
 	read: function* ({ records, context }) {
 		const findings: Finding[] = [];
 		const rows = records.flatMap(({ $at, code, label, attributes }) => {
+			const trimmedCode = code.trim();
+			const trimmedLabel = label.trim();
+			if (trimmedCode === '' || trimmedLabel === '') {
+				findings.push({
+					at: $at,
+					field: trimmedCode === '' ? 'code' : 'label',
+					severity: 'refuse',
+					message: 'errors.entries_blank'
+				});
+				return [];
+			}
 			const held = attributesIn(attributes ?? '');
 			if (held === null) {
 				findings.push({
@@ -39,8 +50,8 @@ export default sync('lookup_entries', 'entries', {
 			return [
 				{
 					table_id: context.table_id,
-					code: code.trim(),
-					label: label.trim(),
+					code: trimmedCode,
+					label: trimmedLabel,
 					attributes: held,
 					$at
 				}

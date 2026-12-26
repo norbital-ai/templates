@@ -173,10 +173,48 @@ export const apolloSteps = (
 export const ApolloSequence = Schema.Struct({
 	emailer_campaign: Schema.Struct({ id: Schema.String })
 });
+/** Search existing sequences before creating to make retries idempotent. */
+export const ApolloSequenceSearch = Schema.Struct({
+	emailer_campaigns: Schema.optionalKey(
+		Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.optionalKey(Schema.String) }))
+	)
+});
 /** Create a Custom Field's answer. */
 export const ApolloField = Schema.Struct({
 	typed_custom_fields: Schema.NonEmptyArray(Schema.Struct({ id: Schema.String }))
 });
+/** List existing custom fields before creating to make retries idempotent. */
+export const ApolloTypedFields = Schema.Struct({
+	typed_custom_fields: Schema.optionalKey(
+		Schema.Array(
+			Schema.Struct({
+				id: Schema.String,
+				name: Schema.optionalKey(Schema.NullOr(Schema.String)),
+				label: Schema.optionalKey(Schema.NullOr(Schema.String)),
+				modality: Schema.optionalKey(Schema.NullOr(Schema.String))
+			})
+		)
+	)
+});
+export const findApolloContactField = (
+	fields: readonly {
+		readonly id: string;
+		readonly name?: string | null | undefined;
+		readonly label?: string | null | undefined;
+		readonly modality?: string | null | undefined;
+	}[],
+	label: string
+): string | null =>
+	fields.find(
+		(f) =>
+			(f.modality == null || f.modality === 'contact') && (f.label === label || f.name === label)
+	)?.id ?? null;
+
+export const findApolloSequenceByName = (
+	campaigns: readonly { readonly id: string; readonly name?: string | undefined }[],
+	name: string
+): string | null => campaigns.find((c) => c.name === name)?.id ?? null;
+
 const ApolloContactRow = Schema.Struct({
 	id: Schema.String,
 	email: Schema.optionalKey(Schema.NullOr(Schema.String))
@@ -194,6 +232,7 @@ export const ApolloEnrolled = Schema.Struct({
 export const ApolloMessages = Schema.Struct({
 	emailer_messages: Schema.Array(
 		Schema.Struct({
+			id: Schema.optionalKey(Schema.String),
 			contact_id: Schema.NullOr(Schema.String),
 			completed_at: Schema.optionalKey(Schema.NullOr(Schema.String)),
 			campaign_position: Schema.optionalKey(Schema.NullOr(Schema.Number)),

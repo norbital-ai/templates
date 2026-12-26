@@ -9,6 +9,7 @@ import { fromSource } from '../../../integration/kingdee/polling.js';
  * Kingdee transaction. Kingdee checks first whether the DO is already audited and whether this release ID was already
  * logged in `t_Log`, so retries change nothing more and an un-audit before readback cannot apply one approval twice.
  */
+// fuselage-check:allow sync-unchanged -- Kingdee's snapshot is asked first; the workspace only for one that moved, or on the very first read
 export default sync('credit_releases', 'kingdee', {
 	with: 'kingdee',
 	policies: ['kingdee_sync'],

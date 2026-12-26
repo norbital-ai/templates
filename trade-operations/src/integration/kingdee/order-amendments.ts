@@ -93,7 +93,8 @@ const classifyScope = (tableName: string | null): 'header' | 'line' => {
 export const readOrderAmendments = Effect.fnUntraced(function* (
 	instance: InstanceId<'kingdee'>,
 	cursor: Json | null,
-	ctx: Pick<SyncCtx<'kingdee'>, 'query' | 'configuration' | 'request'>
+	ctx: Pick<SyncCtx<'kingdee'>, 'query' | 'configuration' | 'request'>,
+	unchanged: boolean
 ) {
 	const directions = directionsOf(ctx.configuration);
 	const directionsKey = directions.join('+');
@@ -127,6 +128,17 @@ export const readOrderAmendments = Effect.fnUntraced(function* (
 				'The source database, recovery fork or branch changed; review the source before resetting its cursor'
 		});
 	}
+
+	// a read ended, the log as it was and no order written here since: there is nothing to ask the workspace
+	if (
+		unchanged &&
+		prior !== null &&
+		prior.after === undefined &&
+		prior.directions === directionsKey &&
+		prior.max_fid === maxFid &&
+		prior.total_rows === totalRows
+	)
+		return { rows: [], cursor, more: false };
 
 	const orderStats = yield* ctx.query.orders({
 		name: 'default',

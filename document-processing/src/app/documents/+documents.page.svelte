@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { SegmentedControl, Table } from '@norbital-ai/ui';
+	import { Table, Tabs, toast, type Col, type ColumnsIn, type RowIn } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
 
@@ -14,20 +14,14 @@
 			.filter((row) => states.includes(row.key.status))
 			.reduce((sum, row) => sum + row.count, 0);
 
-	/** Each list, and the documents in it. One being read is nobody's to review yet. */
 	const LISTS = {
 		review: { status: { eq: 'needs_review' } },
 		reading: { status: { in: ['reading', 'failed'] } },
 		approved: { status: { eq: 'approved' } },
 		rejected: { status: { eq: 'rejected' } }
 	} as const;
-	const COLUMNS = {
-		review: ['title', 'doc_no', 'document_type_id', 'issues', 'created_at'],
-		reading: ['title', 'doc_no', 'document_type_id', 'status', 'read_error'],
-		approved: ['title', 'doc_no', 'document_type_id', 'reviewed_by', 'reviewed_at'],
-		rejected: ['title', 'doc_no', 'document_type_id', 'reviewed_by', 'review_note']
-	} as const;
-	let list = $state<keyof typeof LISTS>('review');
+	type ListKey = keyof typeof LISTS;
+	let list = $state<ListKey>('review');
 
 	const admin = ctx.actor?.kind === 'member' && ctx.actor.admin;
 	const processes = admin || ctx.policies.includes('document_processing');
@@ -36,15 +30,30 @@
 	type Selected = readonly Id<'documents'>[];
 	const approve = (ids: Selected) =>
 		ctx.query.documents({ name: 'row', where: { id: { in: [...ids] } }, limit: ids.length }).pipe(
-			Effect.flatMap((documents) =>
-				ctx.update.documents(
-					documents.rows.map((target) => ({
-						target,
-						set: { status: 'approved' }
-					}))
-				)
-			)
+			Effect.flatMap((documents) => {
+				const clean = documents.rows.filter(
+					(row) => !(row.checks ?? []).some((check) => check.status === 'fail')
+				);
+				const skipped = documents.rows.length - clean.length;
+				if (clean.length === 0) {
+					return Effect.sync(() => {
+						toast.warning(t('review.approve_none_clean'));
+					});
+				}
+				return ctx.update
+					.documents(clean.map((target) => ({ target, set: { status: 'approved' } })))
+					.pipe(
+						Effect.tap((outcome) =>
+							Effect.sync(() => {
+								if (outcome.kind === 'committed' && skipped > 0) {
+									toast.info(t('review.approved_partial', { approved: clean.length, skipped }));
+								}
+							})
+						)
+					);
+			})
 		);
+
 	const language = $derived(ctx.locale.startsWith('zh') ? ('zh' as const) : ('en' as const));
 	const exportReport = (to: 'pdf' | 'docx') => ({
 		icon: 'lucide:file-down',
@@ -60,30 +69,61 @@
 			});
 		}
 	});
+
+	const readErrorColumn: Col<RowIn<'documents'>, ColumnsIn<'documents'>> = {
+		field: 'read_error',
+		cell: readErrorCell
+	};
+	const columns = $derived.by((): readonly Col<RowIn<'documents'>, ColumnsIn<'documents'>>[] => {
+		switch (list) {
+			case 'review':
+				return ['title', 'doc_no', 'document_type_id', 'issues', 'created_at'];
+			case 'reading':
+				return ['title', 'doc_no', 'document_type_id', 'status', readErrorColumn];
+			case 'approved':
+				return ['title', 'doc_no', 'document_type_id', 'reviewed_by', 'reviewed_at'];
+			case 'rejected':
+				return ['title', 'doc_no', 'document_type_id', 'reviewed_by', 'review_note'];
+		}
+	});
+
+	const tabs = $derived([
+		{
+			name: 'review',
+			title: t('list.review'),
+			count: counted('needs_review'),
+			body: tableBody
+		},
+		{
+			name: 'reading',
+			title: t('list.reading'),
+			count: counted('reading', 'failed'),
+			body: tableBody
+		},
+		{
+			name: 'approved',
+			title: t('models.documents.fields.status.approved'),
+			body: tableBody
+		},
+		{
+			name: 'rejected',
+			title: t('models.documents.fields.status.rejected'),
+			body: tableBody
+		}
+	]);
 </script>
 
-{#snippet lists()}
-	<div {@attach ctx.ui.landmarks?.anchor('status')}>
-		<SegmentedControl
-			label={t('models.documents.fields.status')}
-			options={[
-				{ value: 'review', label: t('list.review'), count: counted('needs_review') },
-				{ value: 'reading', label: t('list.reading'), count: counted('reading', 'failed') },
-				{ value: 'approved', label: t('models.documents.fields.status.approved') },
-				{ value: 'rejected', label: t('models.documents.fields.status.rejected') }
-			]}
-			value={list}
-			on_change={(next) => (list = next)}
-		/>
-	</div>
+{#snippet readErrorCell({ value }: { value: unknown })}
+	<span class="truncate">
+		{value === 'errors.too_long'
+			? t('errors.too_long')
+			: typeof value === 'string' && value !== ''
+				? value
+				: '—'}
+	</span>
 {/snippet}
 
-<AppShell
-	icon="lucide:file-check-2"
-	title={t('app.documents.title')}
-	description={t('app.documents.description')}
-	banner="app-media/documents.webp"
->
+{#snippet tableBody()}
 	<Table
 		{ctx}
 		of="documents"
@@ -93,7 +133,6 @@
 		toolbar={{
 			title: false,
 			export: false,
-			controls: lists,
 			actions: [
 				...(reviews && list === 'review'
 					? [
@@ -137,6 +176,23 @@
 				exportReport('docx')
 			]
 		}}
-		columns={COLUMNS[list]}
+		{columns}
+	/>
+{/snippet}
+
+<AppShell
+	variant="full"
+	icon="lucide:file-check-2"
+	title={t('app.documents.title')}
+	description={t('app.documents.description')}
+	banner="app-media/documents.webp"
+>
+	<Tabs
+		landmark="status"
+		{tabs}
+		value={list}
+		on_value_change={(next) => {
+			if (next in LISTS) list = next as ListKey;
+		}}
 	/>
 </AppShell>

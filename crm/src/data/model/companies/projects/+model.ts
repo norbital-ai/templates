@@ -26,7 +26,7 @@ type Edit = Pick<
 	| 'fees'
 	| 'decisions'
 >;
-/** Extraction writes as the system; a person's edit becomes manual and is never regenerated over. */
+
 const marked = (input: Edit, before: StoredTree<'projects', 'update'> | undefined, actor: Actor) =>
 	actor.kind !== 'member'
 		? {}
@@ -58,37 +58,37 @@ const marked = (input: Edit, before: StoredTree<'projects', 'update'> | undefine
 				})
 			};
 
-type Signer = {
+type ContactCheck = {
 	readonly row: number;
-	readonly signatory: Id<'contacts'>;
+	readonly field: 'signatory' | 'lead_contact_id';
+	readonly contact: Id<'contacts'>;
 	readonly customer: Id<'companies'>;
 };
-/** The signer must be a contact of the job's customer. */
-const signersBelong = Effect.fnUntraced(function* (
-	signers: readonly Signer[],
+
+const contactsBelong = Effect.fnUntraced(function* (
+	checks: readonly ContactCheck[],
 	ctx: WriteCtx<'projects'>
 ) {
-	if (signers.length === 0) return;
-	const contacts = yield* ctx.query.contacts({
+	if (checks.length === 0) return;
+	const { rows } = yield* ctx.query.contacts({
 		name: 'card',
-		where: { id: { in: [...new Set(signers.map((s) => s.signatory))] } }
+		where: { id: { in: [...new Set(checks.map((c) => c.contact))] } }
 	});
-	const wrong = signers.find(
-		(s) => contacts.rows.find((row) => row.id === s.signatory)?.company_id !== s.customer
-	);
-	if (wrong !== undefined)
-		return yield* ctx.refuse('errors.signer_not_job_customer', {
-			field: 'signatory',
-			row: wrong.row
-		});
+	const companyByContact = new Map(rows.map((row) => [row.id, row.company_id]));
+	for (const check of checks) {
+		if (companyByContact.get(check.contact) !== check.customer)
+			return yield* ctx.refuse(
+				check.field === 'signatory'
+					? 'errors.signer_not_job_customer'
+					: 'errors.lead_contact_not_job_customer',
+				{ field: check.field, row: check.row }
+			);
+	}
 });
 
 /**
- * A delivery engagement for a customer: its PIC (`lead_contact_id`) and who signs for it (`signatory`), and the
- * structured scope of work and decisions `update_requirements` extracts from the job's filed activities and documents, images
- * and voice notes included. Its documents, Google Docs and files, are `project_documents`.
- * `manual_fields` and each item's `origin` mark what a person wrote, which extraction never replaces.
- * `generation_error` is the last extraction failure, cleared on success.
+ * A delivery engagement for a customer: its PIC (`lead_contact_id`), signer (`signatory`), and
+ * the structured scope of work and decisions extracted from filed activities and documents.
  */
 export default model('projects', {
 	description: 'models.projects.description',
@@ -96,6 +96,7 @@ export default model('projects', {
 	record_label: 'record.name',
 	fields: {
 		name: { kind: 'text' },
+		summary: { kind: 'text', optional: true },
 		capture_rules: { kind: 'text', format: 'markdown', optional: true, max: 8000 },
 		overview: { kind: 'text', format: 'markdown', optional: true },
 		...SOW_FIELDS,
@@ -108,7 +109,6 @@ export default model('projects', {
 			optional: true
 		},
 		target_on: { kind: 'date', optional: true },
-		summary: { kind: 'text', optional: true },
 		company_id: { kind: 'ref', to: 'companies', inverse: 'projects' },
 		lead_contact_id: { kind: 'ref', to: 'contacts', inverse: 'led_projects', optional: true },
 		signatory: {
@@ -146,20 +146,36 @@ export default model('projects', {
 		}
 	},
 	create: {
-		fields: 'all',
+		fields: { exclude: ['manual_fields', 'generation_error'] },
 		transform: function* (changes, ctx) {
 			const rows = changes.map(({ set }) => set);
-			yield* signersBelong(
-				rows.flatMap((input, row) =>
-					input.signatory == null
+			yield* contactsBelong(
+				rows.flatMap((input, row) => [
+					...(input.signatory == null
 						? []
-						: [{ row, signatory: input.signatory, customer: input.company_id }]
-				),
+						: [
+								{
+									row,
+									field: 'signatory' as const,
+									contact: input.signatory,
+									customer: input.company_id
+								}
+							]),
+					...(input.lead_contact_id == null
+						? []
+						: [
+								{
+									row,
+									field: 'lead_contact_id' as const,
+									contact: input.lead_contact_id,
+									customer: input.company_id
+								}
+							])
+				]),
 				ctx
 			);
 			return rows.map((input) => ({ ...input, ...marked(input, undefined, ctx.actor) }));
 		},
-		// a new job may be what its customer's captured messages were about
 		effect: function* (changes, ctx) {
 			yield* ctx.schedule('refresh_job_capture_rules', {
 				ids: changes.map(({ after }) => after.id)
@@ -167,30 +183,35 @@ export default model('projects', {
 		}
 	},
 	update: {
-		fields: 'all',
+		fields: { exclude: ['company_id'] },
 		transform: function* (changes, ctx) {
-			const row = changes.findIndex(
-				({ before, set }) => set.company_id !== undefined && set.company_id !== before.company_id
-			);
-			if (row >= 0)
-				return yield* ctx.refuse('errors.job_customer_fixed', { field: 'company_id', row });
-			yield* signersBelong(
-				changes.flatMap(({ set, after }, row) =>
-					set.signatory == null
+			yield* contactsBelong(
+				changes.flatMap(({ set, after }, row) => [
+					...(set.signatory == null
 						? []
 						: [
 								{
 									row,
-									signatory: set.signatory,
+									field: 'signatory' as const,
+									contact: set.signatory,
 									customer: after.company_id
 								}
-							]
-				),
+							]),
+					...(set.lead_contact_id == null
+						? []
+						: [
+								{
+									row,
+									field: 'lead_contact_id' as const,
+									contact: set.lead_contact_id,
+									customer: after.company_id
+								}
+							])
+				]),
 				ctx
 			);
 			return changes.map(({ before, set }) => ({ ...set, ...marked(set, before, ctx.actor) }));
 		},
-		// changed capture rules reconsider the job's captured messages
 		effect: function* (changes, ctx) {
 			const ids = changes.flatMap((change) =>
 				change.changed('capture_rules') ? [change.after.id] : []

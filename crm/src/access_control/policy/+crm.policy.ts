@@ -4,11 +4,27 @@ import { policy } from '@norbital-ai/fuselage';
 export default policy({
 	description: 'Shared lead pipeline and customer CRM.',
 	grants: {
-		// a lead moves through the pipeline; converting it makes it a client, and only an administrator reopens a lost one
 		companies: {
 			read: true,
 			create: {},
 			update: {
+				fields: [
+					'name',
+					'uen',
+					'address',
+					'domain',
+					'website',
+					'stage',
+					'progress',
+					'owner',
+					'source',
+					'follow_up_days',
+					'industry',
+					'description',
+					'preferences',
+					'region',
+					'notes'
+				],
 				moves: {
 					stage: [
 						'lead->qualified',
@@ -23,11 +39,32 @@ export default policy({
 			}
 		},
 		contacts: { queries: { default: {}, crm: {} }, create: {}, update: {} },
-		projects: { read: true, create: {}, update: {} },
+		projects: {
+			read: true,
+			create: {},
+			update: {
+				fields: [
+					'name',
+					'summary',
+					'capture_rules',
+					'overview',
+					'definitions',
+					'implementation_scope',
+					'data_migration',
+					'milestones',
+					'uat_tests',
+					'fees',
+					'decisions',
+					'status',
+					'target_on',
+					'lead_contact_id',
+					'signatory'
+				]
+			}
+		},
 		activities: {
 			read: true,
 			create: {},
-			// cancelling or reinstating a meeting writes it to its owner's Google Calendar
 			update: { moves: { status: ['open->cancelled', 'cancelled->open'] } }
 		},
 		tasks: {
@@ -54,18 +91,22 @@ export default policy({
 		project_documents: { read: true, create: {}, update: {} },
 		meeting_recordings: { crud: true },
 		meeting_speakers: { read: true, create: {}, update: {} },
-		notes: { read: true },
-		offering_settings: { read: true, create: {}, update: {} },
-		products: { crud: true },
-		// cold outreach: the prompt, email guidance and sender, each company's potential projects, sequences and cohorts; a cohort is
-		// launched by `launch_cohort` and finished by a person, and a person records only a member's booked meeting
-		outreach_settings: {
+		workspace_settings: {
 			read: true,
 			create: {},
 			update: {
-				fields: ['projects_prompt', 'email_guidance', 'sender_name', 'apollo_projects_variable']
+				fields: [
+					'seller_name',
+					'offering_summary',
+					'research_focus',
+					'projects_prompt',
+					'email_guidance',
+					'sender_name',
+					'apollo_projects_variable'
+				]
 			}
 		},
+		products: { crud: true },
 		potential_projects: { crud: true },
 		sequences: { crud: true },
 		cohorts: {
@@ -76,7 +117,6 @@ export default policy({
 			crud: true,
 			update: { fields: ['meeting_booked'] }
 		},
-		// runs holding this policy name members (a follow-up's owner) by the directory
 		sys_user: { queries: { directory: {} } }
 	}
 });

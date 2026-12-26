@@ -1,10 +1,10 @@
 <script lang="ts">
-	/** Imports a work-order sheet, and names the rows the latest import left out. */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Alert, Form } from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
 	import { Option, Schema } from 'effect';
 
+	const RunHandle = Schema.Struct({ id: Schema.String });
 	const LeftOut = Schema.Struct({
 		unlocated: Schema.Array(
 			Schema.Struct({
@@ -18,11 +18,15 @@
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
-	const latest = $derived(
-		ctx.runs.list({ automation: 'job_assignments_import_work_orders', limit: 1 })
+	let submittedRunId = $state<string | null>(null);
+	const recent = $derived(
+		submittedRunId === null
+			? null
+			: ctx.runs.list({ automation: 'job_assignments_import_work_orders', limit: 5 })
 	);
 	const leftOut = $derived.by(() => {
-		const run = latest.current?.rows[0];
+		if (submittedRunId === null) return [];
+		const run = recent?.current?.rows.find((row) => row.id === submittedRunId);
 		if (run?.status !== 'succeeded' || !('result' in run)) return [];
 		return Option.match(Schema.decodeUnknownOption(LeftOut)(run.result), {
 			onNone: () => [],
@@ -37,14 +41,24 @@
 		of={{ automation: 'job_assignments_import_work_orders' }}
 		fields={['file']}
 		size="content"
+		on_outcome={(outcome) => {
+			if (outcome.kind === 'committed') {
+				const handle = Option.getOrUndefined(Schema.decodeUnknownOption(RunHandle)(outcome.output));
+				submittedRunId = handle?.id ?? null;
+			} else if (outcome.kind === 'running') {
+				submittedRunId = outcome.run;
+			}
+		}}
 	/>
 	{#if leftOut.length > 0}
 		<Alert.Root variant="warning">
 			<Alert.Title>
-				{t('app.field_ops_controller.import_left_out', { count: leftOut.length })}
+				{leftOut.length === 1
+					? t('app.field_ops_controller.import_left_out_one')
+					: t('app.field_ops_controller.import_left_out_many', { count: leftOut.length })}
 			</Alert.Title>
 			<Alert.Description>
-				<ul class="list-disc pl-4">
+				<Stack as="ul" gap="xs" class="list-inside list-disc">
 					{#each leftOut as { row, title, site, scheduled_for } (row)}
 						<li>
 							{t('app.field_ops_controller.import_left_out_row', {
@@ -55,7 +69,7 @@
 							})}
 						</li>
 					{/each}
-				</ul>
+				</Stack>
 			</Alert.Description>
 		</Alert.Root>
 	{/if}

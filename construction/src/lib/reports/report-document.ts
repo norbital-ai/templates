@@ -1,20 +1,8 @@
-/**
- * Sustainability (BCA Green Mark 2021 WLC CN1.1 / EN 15978 / SGX GRI 301–306) and
- * BIM Compliance (BCA CORENET X IFC+SG / ISO 19650-2 / BCA / SCDF / PUB / URA / Company SOP)
- * report builder, HTML print-layout renderer, and fallback A4 stylesheet.
- */
 import type { FileRef, Id, QueryAnswer, Row } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect, Schema } from 'effect';
 import * as Base64 from 'effect/encoding/Base64';
-import { computeProjectCarbon } from '../commercial/analytics.js';
-import {
-	divSafe,
-	formatTrimmed,
-	HUNDRED,
-	toDecimal,
-	toNumber,
-	ZERO
-} from '../commercial/decimal.js';
+import { computeProjectCarbon, computeSiteEmissions } from '../commercial/analytics.js';
+import { divSafe, formatTrimmed, toDecimal, toNumber, ZERO } from '../commercial/decimal.js';
 import { classifyFindingResolution } from '../bim/remediation.js';
 import { validateReportTemplateBody } from './template-validation.js';
 
@@ -29,16 +17,12 @@ export class ReportUnavailable extends Schema.TaggedError<ReportUnavailable>()(
 	}
 ) {}
 
-/** BCA Green Mark 2021 Whole Life Carbon (CN1.1) reference embodied carbon baselines (kgCO₂e/m²). */
 export const BCA_CARBON_BASELINES: Readonly<Record<string, number>> = {
 	residential: 1500,
 	non_residential: 1000,
 	industrial: 2500
 };
 
-/** Singapore EMA grid emission factor (kgCO₂e per kWh) & diesel combustion factor (kgCO₂e per L). */
-const SG_GRID_FACTOR_KG_PER_KWH = BigDecimal.fromStringUnsafe('0.4057');
-const DIESEL_FACTOR_KG_PER_LITRE = BigDecimal.fromStringUnsafe('2.68');
 const THOUSAND = BigDecimal.fromBigInt(1000n);
 
 export const newestReportTemplateFirst = (
@@ -66,10 +50,6 @@ function escapeHtml(text: string): string {
 type PrintFields = Readonly<Record<string, string>>;
 type PrintSections = Readonly<Record<string, readonly PrintFields[]>>;
 
-/**
- * Renders a customizable HTML print layout supporting `{{field}}` placeholders and named
- * repeating section blocks `{{#section}}...{{/section}}` (HTML-escaped).
- */
 export function renderReportLayout(
 	source: string,
 	fields: PrintFields,
@@ -172,16 +152,11 @@ type ProjectReportAnswer = {
 	>;
 };
 
-/** The estimate's takeoff lines a report counts: none from a void estimate. */
 const reportBimAssets = (answer: ProjectReportAnswer) => {
 	const estimate = answer.cost_estimates.rows[0];
 	return estimate && estimate.status !== 'void' ? (estimate.bim_assets ?? []) : [];
 };
 
-/**
- * The catalogue items a report names, read after `projectReportReads`: its ad-hoc costs' items and its takeoff's matrix
- * codes, never the whole catalogue.
- */
 export const projectReportCatalogRead = (answer: ProjectReportAnswer) =>
 	({
 		name: 'carbon',
@@ -275,52 +250,10 @@ const FINDING_STATUS_LABELS: Readonly<Record<string, { en: string; zh: string }>
 export function summarizeSiteSustainability(
 	logs: ProjectReportAnswer['sustainability_logs']['rows']
 ) {
-	let electricityKwh = ZERO;
-	let dieselLitres = ZERO;
-	let transportT = ZERO;
-	let waterM3 = ZERO;
-	let newaterM3 = ZERO;
-	let wasteGenT = ZERO;
-	let wasteDivT = ZERO;
-	let wasteHazT = ZERO;
-
-	for (const log of logs) {
-		electricityKwh = BigDecimal.sum(electricityKwh, toDecimal(log.electricity_kwh));
-		dieselLitres = BigDecimal.sum(dieselLitres, toDecimal(log.diesel_litres));
-		transportT = BigDecimal.sum(transportT, toDecimal(log.transport_tco2e));
-		waterM3 = BigDecimal.sum(waterM3, toDecimal(log.water_m3));
-		newaterM3 = BigDecimal.sum(newaterM3, toDecimal(log.newater_m3));
-		wasteGenT = BigDecimal.sum(wasteGenT, toDecimal(log.waste_generated_t));
-		wasteDivT = BigDecimal.sum(wasteDivT, toDecimal(log.waste_diverted_t));
-		wasteHazT = BigDecimal.sum(wasteHazT, toDecimal(log.waste_hazardous_t));
-	}
-
-	const scope1Kg = BigDecimal.multiply(dieselLitres, DIESEL_FACTOR_KG_PER_LITRE);
-	const scope2Kg = BigDecimal.multiply(electricityKwh, SG_GRID_FACTOR_KG_PER_KWH);
-	const scope1T = divSafe(scope1Kg, THOUSAND);
-	const scope2T = divSafe(scope2Kg, THOUSAND);
-	const a4a5T = BigDecimal.sum(BigDecimal.sum(scope1T, scope2T), transportT);
-	const diversionPct = BigDecimal.isPositive(wasteGenT)
-		? BigDecimal.multiply(divSafe(wasteDivT, wasteGenT), HUNDRED)
-		: ZERO;
-	const newaterPct = BigDecimal.isPositive(waterM3)
-		? BigDecimal.multiply(divSafe(newaterM3, waterM3), HUNDRED)
-		: ZERO;
-
+	const totals = computeSiteEmissions(logs);
 	return {
-		electricity_kwh: formatTrimmed(electricityKwh, 1),
-		diesel_litres: formatTrimmed(dieselLitres, 1),
-		scope1_tco2e: formatTrimmed(scope1T, 2),
-		scope2_tco2e: formatTrimmed(scope2T, 2),
-		transport_tco2e: formatTrimmed(transportT, 2),
-		a4_a5_tco2e: formatTrimmed(a4a5T, 2),
-		water_m3: formatTrimmed(waterM3, 1),
-		newater_m3: formatTrimmed(newaterM3, 1),
-		newater_pct: formatTrimmed(newaterPct, 1),
-		waste_generated_t: formatTrimmed(wasteGenT, 2),
-		waste_diverted_t: formatTrimmed(wasteDivT, 2),
-		waste_hazardous_t: formatTrimmed(wasteHazT, 2),
-		waste_diversion_pct: formatTrimmed(diversionPct, 1)
+		...totals,
+		waste_diversion_pct: totals.waste_diversion_pct ?? '0'
 	};
 }
 
@@ -544,7 +477,6 @@ export const buildProjectReport = Effect.fnUntraced(function* (
 		} satisfies BuiltReportDocument;
 	}
 
-	// Compliance Report: BCA CORENET X (IFC+SG) + ISO 19650-2 + BCA / SCDF / PUB / URA / Company SOP lints
 	const compliance = project.bim_compliance ?? null;
 	const summary = project.bim_summary ?? null;
 	const ruleByCode = new Map(answer.sop_rules.rows.map((r) => [r.code, r] as const));

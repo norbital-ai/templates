@@ -1,10 +1,10 @@
 <script lang="ts">
+	import { Duration, Effect } from 'effect';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { async_action, fork } from '@norbital-ai/ui/effect';
 	import type { Cursor, Id, QueryRow } from '@norbital-ai/fuselage';
-	import { Duration, Effect } from 'effect';
 	import {
 		toast,
 		Icon,
@@ -19,9 +19,8 @@
 		open_record,
 		type TimelineEntry
 	} from '@norbital-ai/ui';
-	import { Cluster, Inline, Scroll } from '@norbital-ai/ui/layout';
+	import { Cluster, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import ConversationSlice from './ConversationSlice.svelte';
-	import ActivityCreate from './ActivityCreate.svelte';
 	import type { ActivityKindChoice } from './activity-create.js';
 	import { activitySlices, type TimelineItem } from './activity-timeline.js';
 	import {
@@ -61,7 +60,6 @@
 	const clock = $derived(
 		new Intl.DurationFormat(ctx.locale, { style: 'digital', hoursDisplay: 'auto' })
 	);
-	/** `ctx.t` as the catalog lookup `enum_text` reads an activity kind's words through. */
 	const words: { t(key: string): string } = ctx;
 	const read = (owner: typeof context, after?: Cursor) =>
 		ctx.query.activities({
@@ -77,7 +75,6 @@
 		project_name: row.project_id?.name ?? null
 	});
 	const latest = $derived(read(context));
-	// the newest page is live; a row it pushed out stays shown until a full page proves it gone
 	const retained = new Map<string, TimelineItem>();
 	let held: typeof latest | undefined;
 	const current = $derived.by(() => {
@@ -243,24 +240,31 @@
 </script>
 
 <Scroll name={t('crm.section.activities')} size="fill" inset>
-	<div class="mb-3">
+	<Stack gap="md">
 		<Inline align="center" justify="between">
 			<h3 class="text-sm font-medium">{t('crm.section.activities')}</h3>
 			{#if allowNew}
-				<Inline gap="xs">
-					<span class="inline-flex size-8 shrink-0 pointer-coarse:size-9" aria-live="polite">
-						{#if pendingDraft !== null}
-							<Popover.Root bind:open={draftOpen}>
-								<Popover.Trigger
-									class="inline-flex size-full items-center justify-center rounded-sm hover:bg-accent text-tone-warning-text"
-									aria-label={t('meetings.resume')}
-									title={t('meetings.resume')}
-								>
-									<Icon name="lucide:mic" class="size-4" />
-								</Popover.Trigger>
-								<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
-									<Alert.Root>
-										<Alert.Description class="flex flex-wrap items-center justify-between gap-2">
+				<Inline gap="xs" align="center">
+					{#if pendingDraft !== null}
+						<Popover.Root bind:open={draftOpen}>
+							<Popover.Trigger>
+								{#snippet child({ props })}
+									<Button
+										{...props}
+										variant="ghost"
+										size="icon"
+										class="text-tone-warning-text"
+										aria-label={t('meetings.resume')}
+										title={t('meetings.resume')}
+									>
+										<Icon name="lucide:mic" class="size-4" />
+									</Button>
+								{/snippet}
+							</Popover.Trigger>
+							<Popover.Content align="end" max_width={384}>
+								<Alert.Root>
+									<Alert.Description>
+										<Cluster align="center" justify="between" gap="sm">
 											<span class="text-sm">
 												{t('activities.draft_resume_hint', {
 													duration: clock.format(
@@ -301,55 +305,59 @@
 													{t('meetings.discard')}
 												</Button>
 											</Cluster>
-										</Alert.Description>
-									</Alert.Root>
-								</Popover.Content>
-							</Popover.Root>
-						{/if}
-					</span>
+										</Cluster>
+									</Alert.Description>
+								</Alert.Root>
+							</Popover.Content>
+						</Popover.Root>
+					{/if}
 					<Button variant="outline" onclick={() => (createSheet = {})}>
 						{t('timeline.new')}
 					</Button>
 				</Inline>
 			{/if}
 		</Inline>
-	</div>
-	{#if latest.error !== undefined}
-		<p role="alert">{t('timeline.read_failed')}</p>
-	{:else if current === undefined}<p class="text-sm text-muted-foreground">
-			{t('timeline.loading')}
-		</p>
-	{:else}
-		<Timeline entries={timelineEntries} label={t('crm.section.activities')}>
-			{#snippet item({ slice })}
-				{#if slice.kind === 'message'}
-					<ConversationSlice {ctx} messages={slice.messages} />
-				{/if}
-			{/snippet}
-			{#snippet empty()}
-				<EmptyState title={t('timeline.empty')} hint={t('timeline.empty_help')} />
-			{/snippet}
-		</Timeline>
-	{/if}
-	{#if olderFailed}<p role="alert" class="mt-3">{t('timeline.load_failed')}</p>{/if}
-	{#if next != null}
-		<div class="mt-3">
-			<Button variant="outline" disabled={loadingOlder} onclick={more}>
-				{t('timeline.older')}
-			</Button>
-		</div>
-	{/if}
+
+		{#if latest.error !== undefined}
+			<p role="alert">{t('timeline.read_failed')}</p>
+		{:else if current === undefined}
+			<p class="text-meta" role="status" aria-busy="true">{t('timeline.loading')}</p>
+		{:else}
+			<Timeline entries={timelineEntries} label={t('crm.section.activities')}>
+				{#snippet item({ slice })}
+					{#if slice.kind === 'message'}
+						<ConversationSlice {ctx} messages={slice.messages} />
+					{/if}
+				{/snippet}
+				{#snippet empty()}
+					<EmptyState title={t('timeline.empty')} hint={t('timeline.empty_help')} />
+				{/snippet}
+			</Timeline>
+		{/if}
+
+		{#if olderFailed}
+			<p role="alert" class="text-sm text-destructive">{t('timeline.load_failed')}</p>
+		{/if}
+		{#if next != null}
+			<Inline>
+				<Button variant="outline" disabled={loadingOlder} onclick={more}>
+					{t('timeline.older')}
+				</Button>
+			</Inline>
+		{/if}
+	</Stack>
 </Scroll>
 
-{#if allowNew}
+{#if allowNew && createSheet !== null}
+	{@const initialKind = createSheet.initial}
 	<Sheet
-		open={createSheet !== null}
+		open
 		on_open_change={(open) => {
 			if (!open) createSheet = null;
 		}}
 		title={t('timeline.new')}
 	>
-		{#if createSheet !== null}
+		{#await import('./ActivityCreate.svelte') then { default: ActivityCreate }}
 			<ActivityCreate
 				{ctx}
 				values={{
@@ -357,7 +365,7 @@
 					...(project ? { project_id: project } : {}),
 					...(contact ? { contact_id: contact } : {})
 				}}
-				initial={createSheet.initial}
+				initial={initialKind}
 				on_done={(outcome) => {
 					if (outcome.kind !== 'committed' && outcome.kind !== 'pending_approval') return;
 					createSheet = null;
@@ -368,6 +376,10 @@
 					if (activity !== undefined) open_record('activities', activity.id);
 				}}
 			/>
-		{/if}
+		{:catch}
+			<Alert.Root variant="destructive">
+				<Alert.Title>{t('crm.sheet_failed')}</Alert.Title>
+			</Alert.Root>
+		{/await}
 	</Sheet>
 {/if}

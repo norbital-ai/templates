@@ -122,8 +122,7 @@ const EMPTY = {
 };
 type JsonObject = { readonly [key: string]: Json };
 /**
- * The job extraction (`update_requirements`: its scope and plan, one answer) and the customer profile (`research_lead`),
- * answered by prompt; an absent part answers empty.
+ * Both job SOW extraction and customer profile extraction run on `update_requirements`, answered by prompt.
  */
 export const extraction =
 	(answers: { scope?: JsonObject; plan?: JsonObject; profile?: Json }) =>

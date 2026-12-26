@@ -1,11 +1,7 @@
 import { msg, sync, type Finding, type NoticeMsg, type SyncRow } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
+import { dec } from '../../../lib/portfolio/format.ts';
 
-/**
- * A bank statement as a sheet, over the book: a row updates the line with its ticker, else its ISIN, else its name, in
- * the same currency, and any other row is a new line. An empty cell leaves what the line holds; the totals it leaves
- * out are worked out (`valuation.ts`). Export writes the book as the same sheet.
- */
 export default sync('holding', 'statement', {
 	with: 'file',
 	parser: ['xlsx', 'csv'],
@@ -27,6 +23,7 @@ export default sync('holding', 'statement', {
 		market_value: { kind: 'decimal', scale: 2, optional: true },
 		value_base: { kind: 'decimal', scale: 2, optional: true },
 		accrued_interest: { kind: 'decimal', scale: 2, optional: true },
+		risk_rating: { kind: 'int', optional: true, min: 1, max: 5 },
 		price_date: { kind: 'date', optional: true },
 		detail: { kind: 'text', optional: true },
 		research_direction: { kind: 'text', optional: true }
@@ -34,34 +31,51 @@ export default sync('holding', 'statement', {
 	read: function* ({ records }, ctx) {
 		const holding = yield* ctx.query.holding({ name: 'statement' });
 		const key = (code: string, currency: string) => `${code.trim().toUpperCase()}:${currency}`;
-		/** The book by each code a line goes by; a ticker's line before an ISIN's, an ISIN's before a name's. */
-		const book = new Map(
-			(['instrument', 'isin', 'symbol'] as const).flatMap((code) =>
-				holding.rows.flatMap((row) =>
-					row[code] ? [[key(row[code], row.currency), row] as const] : []
-				)
-			)
-		);
+		const bySymbol = new Map<string, (typeof holding.rows)[number]>();
+		const byIsin = new Map<string, (typeof holding.rows)[number]>();
+		const byInstrument = new Map<string, (typeof holding.rows)[number]>();
+		for (const row of holding.rows) {
+			if (row.symbol) bySymbol.set(key(row.symbol, row.currency), row);
+			if (row.isin) byIsin.set(key(row.isin, row.currency), row);
+			byInstrument.set(key(row.instrument, row.currency), row);
+		}
+
 		const findings: Finding[] = [];
 		const rows: (Omit<SyncRow<'holding'>, '$id' | '$version'> & { readonly $at: number })[] = [];
 		const seen = new Set<string>();
+
 		for (const rec of records) {
 			const refuse = (field: string, message: NoticeMsg) =>
 				findings.push({ at: rec.$at, field, message, severity: 'refuse' });
-			const line = [rec.symbol, rec.isin, rec.instrument]
-				.map((code) => (code ? book.get(key(code, rec.currency)) : undefined))
-				.find((row) => row !== undefined);
+
+			const line =
+				(rec.symbol?.trim() ? bySymbol.get(key(rec.symbol, rec.currency)) : undefined) ??
+				(rec.isin?.trim() ? byIsin.get(key(rec.isin, rec.currency)) : undefined) ??
+				(rec.instrument.trim() ? byInstrument.get(key(rec.instrument, rec.currency)) : undefined);
+
 			const instrument = line?.instrument ?? rec.instrument.trim();
 			const asset_class = rec.asset_class ?? line?.asset_class;
-			const owned = (['value_base', 'market_value'] as const).find(
-				(field) =>
-					rec[field] != null && BigDecimal.isPositive(BigDecimal.fromStringUnsafe(rec[field]))
+
+			const positiveField = (['value_base', 'market_value'] as const).find(
+				(field) => rec[field] != null && BigDecimal.isPositive(dec(rec[field]))
 			);
+			const derivedLoanPositive =
+				asset_class === 'loan' &&
+				rec.value_base == null &&
+				rec.market_value == null &&
+				rec.unit_price != null &&
+				BigDecimal.isPositive(
+					BigDecimal.multiply(dec(rec.quantity ?? line?.quantity ?? '1'), dec(rec.unit_price))
+				);
+			const badFx = rec.fx_rate != null && !BigDecimal.isPositive(dec(rec.fx_rate));
+
 			if (instrument === '') refuse('instrument', 'errors.statement_instrument_required');
 			else if (seen.has(key(instrument, rec.currency)))
 				refuse('instrument', msg('errors.statement_instrument_twice', { instrument }));
-			else if (asset_class === 'loan' && owned !== undefined)
-				refuse(owned, 'errors.statement_loan_is_owed');
+			else if (badFx) refuse('fx_rate', 'errors.fx_rate_positive');
+			else if (asset_class === 'loan' && positiveField !== undefined)
+				refuse(positiveField, 'errors.statement_loan_is_owed');
+			else if (derivedLoanPositive) refuse('unit_price', 'errors.statement_loan_is_owed');
 			else
 				rows.push({
 					$at: rec.$at,
@@ -78,13 +92,14 @@ export default sync('holding', 'statement', {
 					...(rec.market_value == null ? {} : { market_value: rec.market_value }),
 					...(rec.value_base == null ? {} : { value_base: rec.value_base }),
 					...(rec.accrued_interest == null ? {} : { accrued_interest: rec.accrued_interest }),
+					...(rec.risk_rating == null ? {} : { risk_rating: rec.risk_rating }),
 					...(rec.price_date == null ? {} : { price_date: rec.price_date }),
 					...(rec.detail?.trim() ? { detail: rec.detail.trim() } : {}),
 					...(rec.research_direction?.trim()
 						? { research_direction: rec.research_direction.trim() }
 						: {})
 				});
-			seen.add(key(instrument, rec.currency));
+			if (instrument !== '') seen.add(key(instrument, rec.currency));
 		}
 		return { rows, findings };
 	},

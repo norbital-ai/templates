@@ -1,16 +1,15 @@
 # Portfolio Manager source
 
-For UI changes, plan the user’s task with `product-ux`, follow its `references/ui-standard.md` and verify the resulting phone and desktop flows with `workspace-eval`.
+For UI changes, plan the user's task with `product-ux`, follow its `references/ui-standard.md`, and verify the resulting phone and desktop flows with `workspace-eval`.
 
-This is the coding-agent map for this workspace. Norbius reads [`+agent.md`](./+agent.md); this file
-says where the source lives and what an edit must not break.
+This is the coding-agent map for this workspace. Norbius reads [`+agent.md`](./+agent.md).
 
 ## Model ownership
 
 `src/data/model/` mirrors ownership; only the leaf folder names the model.
 
 ```text
-holding/                  (+model.ts, +statement.sync.ts, +representation.svelte, valuation.ts)
+holding/                  (+model.ts, fields.ts, valuation.ts, +statement.sync.ts, +representation.svelte)
 portfolio_settings/       (+model.ts, +representation.svelte)
 report/                   (+model.ts, +representation.svelte)
 report_subscription/      (+model.ts)
@@ -18,32 +17,36 @@ report_subscription/      (+model.ts)
 
 ## Surfaces
 
-- App `portfolio` (daily operations; `portfolio_manage` and `portfolio_read`): `dashboard`, `holdings`, `reports`
-- App `configuration` (setup & distribution; `portfolio_manage` only): `settings` (tabs: Book and report, Subscribers)
-- Automations: `portfolio_agent` (daily, 08:00 in the workspace zone, `src/+workspace.ts` `tz`; records structured `warnings` on `report` when FX, quotes, benchmarks, research, model calls, or delivery partially fail), `report_pdf` (a report printed for download, as the agent sends it)
-- File sync: `holding/+statement.sync.ts` (`with: 'file'`, CSV/XLSX bulk statement import/export, upserts by `(instrument, currency)` `import_key` with ticker/ISIN resolution; never listed in `capabilities.syncs`)
-- Policies: `portfolio_manage`, `portfolio_read` (reads `portfolio_settings` via narrow `currency` query only; no `configuration` app), `portfolio_automation`
-- Teams: `sys_team` rows; seeded `investors` (holds `portfolio_manage`) and `portfolio_viewers` (holds `portfolio_read`)
-- Shared modules: `src/lib/portfolio/book.ts` (the totals), `src/lib/portfolio/market.ts` (rate, quote and headline readers, browser research, sources and citations), `src/lib/portfolio/channel.ts` (whether an account is connected)
+- App `portfolio` (`portfolio_manage` and `portfolio_read`): `dashboard`, `holdings`, `reports`.
+- App `configuration` (`portfolio_manage` only): `settings` with `Book and report` and `Subscribers` tabs.
+- Automations: `portfolio_agent` (`concurrency: { max: 1 }`, daily 08:00 in workspace `tz`, records structured `warnings` on `report`), `report_pdf` (renders the report record view to PDF).
+- File sync: `holding/+statement.sync.ts` (`with: 'file'`, CSV/XLSX bulk import/export matching by separate symbol, ISIN, and instrument indexes per currency; includes `risk_rating`).
+- Policies: `portfolio_manage` (owner fields on `holding`), `portfolio_read` (narrow `currency` query on `portfolio_settings`, self-only `report_subscription`), `portfolio_automation` (agent fields on `holding`, today-only `report.update`).
+- Teams: `sys_team` rows; seeded `investors` (`portfolio_manage`) and `portfolio_viewers` (`portfolio_read`).
+- Pure domain kernels (`src/lib/portfolio/`):
+  - `format.ts` (exact `BigDecimal` `half-from-zero` rounding, module-scope `Intl.NumberFormat`, workspace-timezone calendar dates)
+  - `book.ts` (`valueLine`, `lineValue`, `costInBase`, `isQuoteBeforeStatement`, `computeMetrics`)
+  - `market.ts` (Yahoo Finance, ExchangeRate-API, Google News RSS, bounded `signalsOf`, browser search fallback, `cite`, `isSafeHttpUrl`, `providerName`)
+  - `channel.ts` (`isConnected`, `resolveDeliveryChannel`, chat handle mapping)
+  - `report.ts` (consolidated position prompt builder with per-holding isolated sources, report entry builder, lead prompt builder, `dedupeMarkets`, `nextPnlHistory`)
+  - `labels.ts` (shared translated enum labels, badge variants, signed percentage formatting)
 - Record views:
-  - `src/data/model/holding/+representation.svelte` separates the figures a person enters from what the agent calculated and read (read-only)
-  - `src/data/model/portfolio_settings/+representation.svelte` unifies base currency, benchmarks, report focus, and delivery channel in one Save
-  - `src/data/model/report/+representation.svelte` is the client-facing report, with its PDF download; run warnings show to owners only, since the PDF, sent or downloaded, is this view printed
-- Custom fields, integrations: none; delivery goes through `portfolio_settings.report_channel` (chosen in Configuration → Book and report from active `sys_envoy_channel` chat bindings, or auto-selected only when a single connected chat envoy channel exists)
+  - `holding/+representation.svelte` separates editable statement inputs from read-only live signals, collapsible technical indicators, and cited research.
+  - `portfolio_settings/+representation.svelte` keeps base currency, delivery channel, benchmarks, and report focus in one section and one Save.
+  - `report/+representation.svelte` is the locked client-facing report and PDF view, with header PDF download popover, bounded charts, run warnings for owners only, and a rendered Sources footer.
 
 ## Gates
 
-`fuselage check` proves discovery, schema history, rules and types. `fuselage test` runs the tests.
-`fuselage build` writes `.norbital/` and the release artifact. Migrations under `migrations/` are
-generated: commit SQL, `snapshot.json`, `migrations.lock.json` and `physical.json` together.
+`fuselage check` checks discovery, schema history, rules, and types. `bun run test` runs all tests. `fuselage build` writes `.norbital/` and the release artifact. Commit generated SQL files under `migrations/` together with `snapshot.json`, `migrations.lock.json`, and `physical.json`.
 
 ## Invariants
 
-- Four models. Cash and facilities are `holding` lines; a facility's base value is never positive.
-- Holding valuation arithmetic (`cost_value`, `market_value`, `value_base`, `unrealised_pl`) is auto-derived in `holding` create/update transforms (`valuation.ts`) from unit inputs unless explicitly overridden; a foreign line whose rate nobody knows is refused, never valued one to one.
-- `portfolio_settings` exposes a narrow `currency` query (`base_currency` only) so read-only viewers (`portfolio_read`) format Holdings cleanly without accessing configuration or delivery channels.
-- Currency, benchmarks, `report_focus`, and `report_channel` live on the single `portfolio_settings` row; subscribers are `report_subscription` rows, one per user, each client's own: configuration, not code.
-- Every claim in a report links its source (`cite` in `market.ts`); an uncited section is dropped.
-- Partial failures during a run are stored in `report.warnings` and shown to owners, counted on the Dashboard and listed on the report.
-- One report per day: a second run that day updates it.
-- The agent asks the model for no host tool.
+- Four models. Cash and credit facilities (`loan`, `value_base <= 0`) are `holding` rows.
+- `holding/valuation.ts` (`normalizeHolding`) derives statement totals, stamps `statement_base_currency`, clears `fx_rate` when `currency === base`, clears cost/P&L on `cash`/`loan`, refuses `fx_rate <= 0` or unrated foreign lines, and clears stale live snapshots on statement edits.
+- `portfolio_settings` is enforced as a singleton in `create.transform` (`errors.settings_singleton`) and exposes a narrow `currency` query for `portfolio_read`.
+- `report.update` is enforced server-side in `update.transform`: only `portfolio_automation` may update today's report, and past reports are immutable (`errors.report_immutable`).
+- `holding.update` fields are partitioned between `OWNER_HOLDING_FIELDS` (`portfolio_manage`) and `AGENT_HOLDING_FIELDS` (`portfolio_automation`).
+- `report.positions` keys by `holding_id` (with `currency`) and `report.markets` keys by `symbol`, so dual-currency lines sharing an instrument name never collide.
+- Every commentary paragraph cites only its own holding's allowed sources; uncited or cross-cited sections are dropped.
+- Subscribed owners and unsubscribed owners share `once: report-<date>` so nobody receives duplicate daily report notices.
+- `portfolio_agent` requests no host tool from the model.

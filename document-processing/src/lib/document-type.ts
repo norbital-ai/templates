@@ -1,6 +1,5 @@
 import { compile, context, type Row } from '@norbital-ai/fuselage';
 
-/** How a value is written on a document and typed by a person. */
 export const FIELD_TYPES = ['text', 'number', 'date', 'choice', 'yes_no'] as const;
 
 export type DocumentType = Pick<
@@ -11,7 +10,7 @@ export type Section = NonNullable<DocumentType['sections']>[number];
 export type Field = Section['fields'][number];
 export type Lookup = NonNullable<DocumentType['lookups']>[number];
 
-const KEY = /^[a-z][a-z0-9_]*$/;
+export const KEY = /^[a-z][a-z0-9_]*$/;
 
 const unused = (wanted: string, taken: ReadonlySet<string>) => {
 	let key = wanted;
@@ -19,14 +18,19 @@ const unused = (wanted: string, taken: ReadonlySet<string>) => {
 	return key;
 };
 
-/** Each entry's key: the one it has, else its title in lower case; unique among its siblings. */
 function keyed<T extends { readonly key?: string | null; readonly title: string }>(
 	entries: readonly T[],
 	fallback: string
 ) {
-	const taken = new Set(entries.flatMap((entry) => (entry.key ? [entry.key] : [])));
+	const taken = new Set(
+		entries.flatMap((entry) => {
+			const own = entry.key?.trim();
+			return own ? [own] : [];
+		})
+	);
 	return entries.map((entry, index) => {
-		if (entry.key) return { ...entry, key: entry.key };
+		const own = entry.key?.trim();
+		if (own) return { ...entry, key: own };
 		const slug = entry.title
 			.toLowerCase()
 			.replace(/[^a-z0-9]+/g, '_')
@@ -37,14 +41,12 @@ function keyed<T extends { readonly key?: string | null; readonly title: string 
 	});
 }
 
-/** The sections with every key filled in, so a rule can name any value. */
 export const withKeys = (sections: DocumentType['sections'] | undefined) =>
 	keyed(sections ?? [], 'section').map((section) => ({
 		...section,
 		fields: keyed(section.fields, 'value')
 	}));
 
-/** Every value a rule, a lookup or a name can point at: `invoice.total`, or `lines[].price` on each line. */
 export const valuePaths = (sections: DocumentType['sections']) =>
 	withKeys(sections).flatMap((section) =>
 		section.fields.map((field) => ({
@@ -54,7 +56,6 @@ export const valuePaths = (sections: DocumentType['sections']) =>
 		}))
 	);
 
-/** A rule's formula reads each section by its key; a list section is a list of lines. */
 export const formula = (sections: DocumentType['sections'], expression: string) =>
 	compile(
 		context(
@@ -70,35 +71,72 @@ export const formula = (sections: DocumentType['sections'], expression: string) 
 		'bool'
 	);
 
-type Problem = {
-	readonly field: 'sections' | 'named_by' | 'rules' | 'lookups';
-	readonly key:
-		| 'errors.type_empty'
-		| 'errors.type_key'
-		| 'errors.type_choices'
-		| 'errors.type_path'
-		| 'errors.type_rule'
-		| 'errors.type_table'
-		| 'errors.type_attribute'
-		| 'errors.type_percent';
-	readonly values: Readonly<Record<'name' | 'path' | 'reason' | 'table', string>>;
-};
+type Problem =
+	| {
+			readonly field: 'sections';
+			readonly key: 'errors.type_title';
+	  }
+	| {
+			readonly field: 'rules' | 'lookups' | 'semantic_checks';
+			readonly key: 'errors.type_check_name';
+	  }
+	| {
+			readonly field: 'sections';
+			readonly key: 'errors.type_empty' | 'errors.type_key' | 'errors.type_choices';
+			readonly values: { readonly name: string };
+	  }
+	| {
+			readonly field: 'named_by' | 'lookups';
+			readonly key: 'errors.type_path';
+			readonly values: { readonly name: string; readonly path: string };
+	  }
+	| {
+			readonly field: 'rules';
+			readonly key: 'errors.type_rule';
+			readonly values: { readonly name: string; readonly reason: string };
+	  }
+	| {
+			readonly field: 'lookups';
+			readonly key: 'errors.type_table';
+			readonly values: { readonly name: string; readonly table: string };
+	  }
+	| {
+			readonly field: 'lookups';
+			readonly key: 'errors.type_attribute' | 'errors.type_percent';
+			readonly values: { readonly name: string };
+	  }
+	| {
+			readonly field: 'rules' | 'lookups' | 'semantic_checks';
+			readonly key: 'errors.type_duplicate_name';
+			readonly values: { readonly name: string };
+	  }
+	| {
+			readonly field: 'semantic_checks';
+			readonly key: 'errors.type_question';
+			readonly values: { readonly name: string };
+	  };
 
-const said = (values: Partial<Problem['values']>): Problem['values'] => ({
-	name: '',
-	path: '',
-	reason: '',
-	table: '',
-	...values
-});
+function checkUniqueNames(
+	field: 'rules' | 'lookups' | 'semantic_checks',
+	items: readonly { readonly name: string }[]
+): Problem | null {
+	const seen = new Set<string>();
+	for (const item of items) {
+		const name = item.name.trim();
+		if (name === '') return { field, key: 'errors.type_check_name' };
+		if (seen.has(name)) return { field, key: 'errors.type_duplicate_name', values: { name } };
+		seen.add(name);
+	}
+	return null;
+}
 
-/** What stops a document type being published: the first thing in it that could never read or check a document. */
 export function problemOf(
 	type: {
 		readonly sections?: DocumentType['sections'];
 		readonly named_by?: DocumentType['named_by'];
 		readonly rules?: DocumentType['rules'];
 		readonly lookups?: DocumentType['lookups'];
+		readonly semantic_checks?: DocumentType['semantic_checks'];
 	},
 	tables: ReadonlySet<string>
 ): Problem | null {
@@ -108,19 +146,23 @@ export function problemOf(
 		return {
 			field: 'sections',
 			key: 'errors.type_empty',
-			values: said({ name: empty?.title ?? '' })
+			values: { name: empty?.title ?? '' }
 		};
+	for (const section of sections) {
+		if (section.title.trim() === '' || section.fields.some((field) => field.title.trim() === ''))
+			return { field: 'sections', key: 'errors.type_title' };
+	}
 	for (const group of [sections, ...sections.map((section) => section.fields)]) {
 		const seen = new Set<string>();
 		for (const { key } of group) {
 			if (!KEY.test(key) || seen.has(key))
-				return { field: 'sections', key: 'errors.type_key', values: said({ name: key }) };
+				return { field: 'sections', key: 'errors.type_key', values: { name: key } };
 			seen.add(key);
 		}
 	}
 	for (const field of sections.flatMap((section) => section.fields))
-		if (field.type === 'choice' && !field.choices?.length)
-			return { field: 'sections', key: 'errors.type_choices', values: said({ name: field.title }) };
+		if (field.type === 'choice' && !field.choices?.some((choice) => choice.trim() !== ''))
+			return { field: 'sections', key: 'errors.type_choices', values: { name: field.title } };
 
 	const paths = new Set(valuePaths(sections).map(({ path }) => path));
 	const unknown = (type.named_by ?? []).find((path) => !paths.has(path) || path.includes('[]'));
@@ -128,33 +170,54 @@ export function problemOf(
 		return {
 			field: 'named_by',
 			key: 'errors.type_path',
-			values: said({ name: unknown, path: unknown })
+			values: { name: unknown, path: unknown }
 		};
-	for (const rule of type.rules ?? []) {
+
+	const rules = type.rules ?? [];
+	const ruleNameProblem = checkUniqueNames('rules', rules);
+	if (ruleNameProblem !== null) return ruleNameProblem;
+	for (const rule of rules) {
 		const program = formula(sections, rule.formula);
 		if ('error' in program)
 			return {
 				field: 'rules',
 				key: 'errors.type_rule',
-				values: said({ name: rule.name, reason: program.error })
+				values: { name: rule.name.trim(), reason: program.error }
 			};
 	}
-	for (const lookup of type.lookups ?? []) {
-		const refused = (key: Problem['key'], extra: Partial<Problem['values']> = {}): Problem => ({
-			field: 'lookups',
-			key,
-			values: said({ name: lookup.name, ...extra })
-		});
+
+	const lookups = type.lookups ?? [];
+	const lookupNameProblem = checkUniqueNames('lookups', lookups);
+	if (lookupNameProblem !== null) return lookupNameProblem;
+	for (const lookup of lookups) {
+		const name = lookup.name.trim();
 		const missing = [lookup.value, lookup.code].find((path) => !paths.has(path));
-		if (missing !== undefined) return refused('errors.type_path', { path: missing });
-		// a list's lines look themselves up, or all look up one value of a single section
+		if (missing !== undefined)
+			return { field: 'lookups', key: 'errors.type_path', values: { name, path: missing } };
 		const [list] = lookup.code.split('[]');
 		if (lookup.code.includes('[]') && !lookup.value.startsWith(`${list}[]`))
-			return refused('errors.type_path', { path: lookup.code });
-		if (!tables.has(lookup.table)) return refused('errors.type_table', { table: lookup.table });
-		if (lookup.compare !== 'listed' && !lookup.attribute) return refused('errors.type_attribute');
-		if (lookup.compare === 'within_percent' && !(lookup.percent != null && lookup.percent >= 0))
-			return refused('errors.type_percent');
+			return { field: 'lookups', key: 'errors.type_path', values: { name, path: lookup.code } };
+		if (!tables.has(lookup.table))
+			return { field: 'lookups', key: 'errors.type_table', values: { name, table: lookup.table } };
+		if (lookup.compare !== 'listed' && !lookup.attribute?.trim())
+			return { field: 'lookups', key: 'errors.type_attribute', values: { name } };
+		if (
+			lookup.compare === 'within_percent' &&
+			!(lookup.percent != null && Number.isFinite(lookup.percent) && lookup.percent >= 0)
+		)
+			return { field: 'lookups', key: 'errors.type_percent', values: { name } };
+	}
+
+	const semantic = type.semantic_checks ?? [];
+	const semanticNameProblem = checkUniqueNames('semantic_checks', semantic);
+	if (semanticNameProblem !== null) return semanticNameProblem;
+	for (const check of semantic) {
+		if (check.question.trim() === '')
+			return {
+				field: 'semantic_checks',
+				key: 'errors.type_question',
+				values: { name: check.name.trim() }
+			};
 	}
 	return null;
 }

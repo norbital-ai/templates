@@ -89,16 +89,24 @@ function* taskCompanies(
 	}[],
 	ctx: WriteCtx<'tasks'>
 ) {
+	const projectIds = [
+		...new Set(rows.flatMap((r) => (r.project_id == null ? [] : [r.project_id])))
+	];
+	const contactIds = [
+		...new Set(rows.flatMap((r) => (r.contact_id == null ? [] : [r.contact_id])))
+	];
+	if (projectIds.length === 0 && contactIds.length === 0)
+		return rows.map((value) => value.company ?? null);
 	const { projects, contacts } = yield* Effect.all(
 		{
-			projects: ctx.query.projects({
-				name: 'card',
-				where: { id: { in: rows.flatMap((r) => (r.project_id == null ? [] : [r.project_id])) } }
-			}),
-			contacts: ctx.query.contacts({
-				name: 'card',
-				where: { id: { in: rows.flatMap((r) => (r.contact_id == null ? [] : [r.contact_id])) } }
-			})
+			projects:
+				projectIds.length === 0
+					? Effect.succeed({ rows: [] })
+					: ctx.query.projects({ name: 'card', where: { id: { in: projectIds } } }),
+			contacts:
+				contactIds.length === 0
+					? Effect.succeed({ rows: [] })
+					: ctx.query.contacts({ name: 'card', where: { id: { in: contactIds } } })
 		},
 		{ concurrency: 'unbounded' }
 	);

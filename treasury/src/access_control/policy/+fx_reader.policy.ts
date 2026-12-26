@@ -1,5 +1,4 @@
 import { policy } from '@norbital-ai/fuselage';
-/** What the hedge readers hold: documents and proposals, the deals they file or create, and the bank list. */
 export default policy({
 	description: 'FX readers: read hedge documents and proposals into deals.',
 	grants: {
@@ -7,8 +6,10 @@ export default policy({
 		fx_document: { read: true, update: {} },
 		fx_proposal: { read: true, update: {} },
 		fx_deal: {
-			crud: true,
-			update: { fields: ['ended_on'], fixings: { fields: ['fixing_rate'] } }
+			read: true,
+			create: {},
+			update: { fields: ['ended_on'], fixings: { fields: ['fixing_rate'] } },
+			delete: { where: { status: { eq: 'proposal' } } }
 		},
 		fx_fixing: { read: true }
 	}

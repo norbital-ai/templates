@@ -93,12 +93,20 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-09-29T08:00:00
 			const provider = yield* t.as(t.member(['provider']));
 			expect(
 				yield* Effect.flip(
-					provider.run('appointments_mark_shift_confirmed', { targets: [ASKED] }, Schema.Unknown)
+					provider.run(
+						'appointments_answer_shift',
+						{ targets: [ASKED], answer: 'confirmed' },
+						Schema.Unknown
+					)
 				)
 			).toMatchObject({ _tag: 'ActRefused' });
 
 			const ops = yield* t.as(t.member(['operations']));
-			yield* ops.run('appointments_mark_shift_confirmed', { targets: [ASKED] }, Schema.Unknown);
+			yield* ops.run(
+				'appointments_answer_shift',
+				{ targets: [ASKED], answer: 'confirmed' },
+				Schema.Unknown
+			);
 			expect(yield* appointmentOf(t, ASKED)).toMatchObject({
 				provider: ALPHA,
 				shift_check: 'confirmed'
@@ -111,12 +119,8 @@ layer(TestWorkspace.layer({ root: `${process.cwd()}/`, now: '2026-09-29T08:00:00
 			const t = yield* TestWorkspace;
 			const ops = yield* t.as(t.member(['operations']));
 			const targets = [yield* bookUnassigned(t), yield* bookUnassigned(t)];
-			for (const automation of [
-				'appointments_recommend',
-				'appointments_accept_proposal'
-			] as const) {
-				yield* ops.run(automation, { targets }, Schema.Unknown);
-			}
+			yield* ops.run('appointments_recommend', { targets }, Schema.Unknown);
+			yield* ops.run('appointments_rebook', { targets, accept_proposal: true }, Schema.Unknown);
 			const settled = yield* Effect.forEach(targets, (id) => appointmentOf(t, id));
 			expect(settled.map((a) => a.provider).sort()).toEqual([ALPHA, CHARLIE].sort());
 			expect(settled.map((a) => a.attention)).toEqual(['none', 'none']);
