@@ -19,7 +19,20 @@ export default automation({
 				whatsapp_error: { is_null: true }
 			},
 			limit: ids.length + 1,
-			omit: ['whatsapp_message', 'appointment']
+			// a write holds only while what its run read stands, and the mail reports its delivery at the same time
+			omit: [
+				'whatsapp_message',
+				'appointment',
+				'delivery',
+				'delivery_reason',
+				'sent_at',
+				'delivered_at',
+				'delivery_presumed',
+				'opened_at',
+				'replied_at',
+				'reply_excerpt',
+				'auto_replied_at'
+			]
 		});
 		const account = rows.length === 0 ? null : yield* whatsappAccount(ctx);
 		yield* deliverNoticeRows(
