@@ -6,7 +6,6 @@ How far a document's reading is: its files opened, its values read, its checks m
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Button, Timeline, progressOf, progressText } from '@norbital-ai/ui';
-	import { observe } from '@norbital-ai/ui/effect';
 	import { Stack } from '@norbital-ai/ui/layout';
 
 	let {
@@ -16,8 +15,8 @@ How far a document's reading is: its files opened, its values read, its checks m
 	}: { ctx: PageContext; document: Id<'documents'>; on_again: (() => void) | null } = $props();
 	const t = ctx.t;
 
-	const runs = observe(() =>
-		ctx.runs('read_document', { where: { input: { eq: { document } } }, limit: 1 })
+	const runs = $derived(
+		ctx.runs.list({ automation: 'read_document', where: { input: { eq: { document } } }, limit: 1 })
 	);
 	const run = $derived(runs.current?.rows[0] ?? null);
 	const stopped = $derived(run !== null && (run.status === 'failed' || run.status === 'stopped'));

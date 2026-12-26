@@ -9,7 +9,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { FileRef, Id } from '@norbital-ai/fuselage';
 	import { watch } from '@norbital-ai/ui/behaviors';
-	import { async_action, attach, fork, observe } from '@norbital-ai/ui/effect';
+	import { async_action, attach, fork } from '@norbital-ai/ui/effect';
 	import { Duration, Effect, Exit, Fiber, Scope, Semaphore } from 'effect';
 	import { captureMeetingAudio } from './meeting-capture.js';
 	import type { RecordSection, RecordView } from '@norbital-ai/ui';
@@ -191,15 +191,16 @@
 	const anyTranscribing = $derived(recordingItems.some((r) => r.transcription === 'pending'));
 	const readable = $derived(recordingItems.length > 0 || !!record?.notes);
 
-	const notesRuns = observe(() =>
+	const notesRuns = $derived(
 		record === null
 			? null
-			: ctx.runs('meeting_notes', {
+			: ctx.runs.list({
+					automation: 'meeting_notes',
 					where: { input: { eq: { meeting: record.id } } },
 					limit: 1
 				})
 	);
-	const latestNotesRun = $derived(notesRuns.current?.rows[0] ?? null);
+	const latestNotesRun = $derived(notesRuns?.current?.rows[0] ?? null);
 	const notesBusy = $derived(
 		latestNotesRun?.status === 'queued' || latestNotesRun?.status === 'running'
 	);

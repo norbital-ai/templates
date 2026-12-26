@@ -1,7 +1,6 @@
 <script lang="ts">
 	/** Imports a work-order sheet, and names the rows the latest import left out. */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { observe } from '@norbital-ai/ui/effect';
 	import { Alert, Form } from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
 	import { Option, Schema } from 'effect';
@@ -19,7 +18,9 @@
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
-	const latest = observe(() => ctx.runs('job_assignments_import_work_orders', { limit: 1 }));
+	const latest = $derived(
+		ctx.runs.list({ automation: 'job_assignments_import_work_orders', limit: 1 })
+	);
 	const leftOut = $derived.by(() => {
 		const run = latest.current?.rows[0];
 		if (run?.status !== 'succeeded' || !('result' in run)) return [];

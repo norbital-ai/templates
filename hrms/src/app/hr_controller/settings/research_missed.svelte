@@ -2,19 +2,22 @@
 	/** The families of a jurisdiction that research has not looked at: the latest run of each failed. */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { CellOverflow } from '@norbital-ai/ui';
-	import { observe } from '@norbital-ai/ui/effect';
 	import {
 		FAMILIES,
 		SETTINGS_FAMILY
 	} from '../../../data/model/statutory_finding/service/research.js';
 
 	let { ctx, code }: { ctx: PageContext; code: string } = $props();
-	const latest = ([SETTINGS_FAMILY, ...FAMILIES] as const).map((family) => ({
-		family,
-		runs: observe(() =>
-			ctx.runs('statutory_research', { where: { input: { eq: { code, family } } }, limit: 1 })
-		)
-	}));
+	const latest = $derived(
+		([SETTINGS_FAMILY, ...FAMILIES] as const).map((family) => ({
+			family,
+			runs: ctx.runs.list({
+				automation: 'statutory_research',
+				where: { input: { eq: { code, family } } },
+				limit: 1
+			})
+		}))
+	);
 	const missed = $derived(
 		latest.flatMap(({ family, runs }) =>
 			runs.current?.rows[0]?.status === 'failed' ? [ctx.t(`law_family.${family}`)] : []
