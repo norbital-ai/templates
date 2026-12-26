@@ -175,6 +175,8 @@ type Do = {
 	cancelled: boolean;
 	/** Per-DO stock override (defaults to `kingdee.stock`). */
 	stock?: boolean;
+	/** Linked Kingdee SO `FInterID`, when the DO came from a sales order. */
+	order_fid?: string | null;
 };
 type Customer = '101' | '102';
 
@@ -225,7 +227,7 @@ const shown = (one: Do) => ({
 	stamp: one.saves,
 	contents: contents(one),
 	total: one.amount,
-	order_fid: null
+	order_fid: one.order_fid ?? null
 });
 const credit = (customer_id: string, holds: Account) => ({
 	customer_id,
@@ -407,8 +409,22 @@ const setup = Effect.fnUntraced(function* (over: { policy?: string; writes?: boo
 	// Close any leftover open release from an earlier test in this shared ledger
 	yield* t.pull('credit_releases');
 	const mine = new Set<string>();
-	const add = (fid: string, amount = '200.00', customer: Customer = '101') => {
-		const one: Do = { fid, customer, amount, saves: 1, status: 0, checker: 0, cancelled: false };
+	const add = (
+		fid: string,
+		amount = '200.00',
+		customer: Customer = '101',
+		order_fid: string | null = null
+	) => {
+		const one: Do = {
+			fid,
+			customer,
+			amount,
+			saves: 1,
+			status: 0,
+			checker: 0,
+			cancelled: false,
+			order_fid
+		};
 		kingdee.dos.push(one);
 		mine.add(fid);
 		return one;
@@ -1288,6 +1304,110 @@ layer(releasing, { excludeTestServices: true })('a credit release', (it) => {
 			expect(yield* s.stands).toEqual(['9991 approved']);
 			expect(yield* told).toEqual(['credit_blocked', 'credit_approved']);
 		})
+	);
+
+	it.effect(
+		'syncs blocked DOs linked to sales orders without violating sync ownership and mirrors order links for sales scope',
+		() =>
+			Effect.gen(function* () {
+				const s = yield* setup();
+				const seller = s.t.member(['sales'], { teams: ['sales'] });
+				const otherSeller = s.t.member(['sales'], { teams: ['sales'] });
+				const sellerAs = yield* s.t.as(seller);
+				const otherAs = yield* s.t.as(otherSeller);
+				const party = firstRow(
+					(yield* s.admin.query.parties({
+						name: 'default',
+						where: { external_code: { eq: '101' } },
+						limit: 1
+					})).rows
+				);
+				const settlement = firstRow(
+					(yield* s.admin.query.settlements({ name: 'default', limit: 1 })).rows
+				);
+				const instance = instance_id('kingdee', {
+					id: fixtureId('sys_integration', 'kingdee'),
+					integration: 'kingdee'
+				});
+				const order1 = committed(
+					yield* s.admin.create.orders([
+						{
+							direction: 'sales',
+							party: party.id,
+							owner: fixtureId('sys_user', seller.id),
+							currency: 'CNY',
+							payment_terms: settlement.id
+						}
+					])
+				).of('orders').id;
+				const order2 = committed(
+					yield* s.admin.create.orders([
+						{
+							direction: 'sales',
+							party: party.id,
+							owner: fixtureId('sys_user', otherSeller.id),
+							currency: 'CNY',
+							payment_terms: settlement.id
+						}
+					])
+				).of('orders').id;
+				for (const [id, fid] of [
+					[order1, '88001'],
+					[order2, '88002']
+				] as const) {
+					yield* s.t.db.write({
+						text: `UPDATE orders SET linked = true, ledger = $1, kingdee = $2::jsonb WHERE id = $3`,
+						params: [
+							instance,
+							JSON.stringify({
+								fid,
+								reference: `SO-${fid}`,
+								version: '000',
+								status: 'issued',
+								closed: false,
+								owner_verified: true,
+								exchange_rate: '1'
+							}),
+							id
+						]
+					});
+				}
+
+				// First blocked DO linked to order1 creates the open credit release via sync
+				s.add('99101', '200.00', '101', '88001');
+				expect(yield* s.read).toEqual(['99101 blocked']);
+				yield* s.t.run_due();
+
+				const opened = yield* s.caseOf('101');
+				expect(opened.deliveries.map((d) => d.order)).toEqual([order1]);
+				expect(
+					(yield* sellerAs.query.credit_releases({
+						name: 'row',
+						where: { id: { eq: opened.id } }
+					})).rows.map(({ id }) => id)
+				).toEqual([opened.id]);
+				expect(
+					(yield* otherAs.query.credit_releases({
+						name: 'row',
+						where: { id: { eq: opened.id } }
+					})).rows
+				).toEqual([]);
+
+				// Second blocked DO linked to order2 appends into the SAME open credit release via sync update
+				s.add('99102', '150.00', '101', '88002');
+				expect(yield* s.read).toEqual(['99101 blocked', '99102 blocked']);
+				yield* s.t.run_due();
+
+				const updated = yield* s.caseOf('101');
+				expect(updated.id).toBe(opened.id);
+				expect(updated.deliveries.map((d) => d.order).sort()).toEqual([order1, order2].sort());
+				expect(
+					(yield* otherAs.query.credit_releases({
+						name: 'row',
+						where: { id: { eq: opened.id } }
+					})).rows.map(({ id }) => id)
+				).toEqual([opened.id]);
+			})
 	);
 });
 

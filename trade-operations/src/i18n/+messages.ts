@@ -1979,6 +1979,8 @@ export default messages({
 		'Tells managers, logistics and the salesperson, in the app and by email, what others did to an order.',
 	'automations.order_approved.description':
 		'Notes who asked for and who approved a change to an order, so that neither is told of it.',
+	'automations.credit_release_links.description':
+		'Links each credit release case to the sales orders of its affected delivery orders.',
 	'app.commission.description': 'What each salesperson earned and was paid.',
 	'commission.of.mine': 'My commission',
 	'commission.of.everyone': 'Everyone',

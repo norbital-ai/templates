@@ -347,6 +347,7 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (test
 						}
 					])
 				).of('credit_releases').id;
+				yield* t.run_due();
 
 				// Finance can record an AR ageing note directly without approval
 				committed(

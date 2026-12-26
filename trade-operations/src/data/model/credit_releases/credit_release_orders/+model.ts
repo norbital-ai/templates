@@ -24,5 +24,6 @@ export default model('credit_release_orders', {
 	},
 	constraints: {
 		release_order_unique: { unique: ['release', 'order'] }
-	}
+	},
+	create: { fields: 'all' }
 });

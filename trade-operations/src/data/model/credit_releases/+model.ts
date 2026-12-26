@@ -1,12 +1,5 @@
 import { BigDecimal, Effect, Schema } from 'effect';
-import {
-	id_of,
-	model,
-	type EffectCtx,
-	type Id,
-	type Row,
-	type WriteCtx
-} from '@norbital-ai/fuselage';
+import { id_of, model, type EffectCtx, type Row, type WriteCtx } from '@norbital-ai/fuselage';
 import {
 	allocateDeliverySlots,
 	amountByFid,
@@ -113,17 +106,6 @@ type CreditNews = {
 const releasedBy = (bill_number: string, released_by: string | null | undefined) => [
 	released_by ? `${bill_number} · ${released_by}` : bill_number
 ];
-
-/** Distinct valid order IDs referenced across a release's deliveries. */
-const orderIdsOf = (
-	deliveries: readonly { readonly order?: string | null }[] | undefined
-): readonly Id<'orders'>[] => {
-	const ids = new Set<Id<'orders'>>();
-	for (const d of deliveries ?? []) {
-		if (d.order != null && isOrderId(d.order)) ids.add(d.order);
-	}
-	return [...ids];
-};
 
 /** Selected DOs of an approval request (explicit `approved_fids`, else all blocked DOs). */
 const selectedDeliveriesOf = (
@@ -286,16 +268,6 @@ export default model('credit_releases', {
 	},
 	create: {
 		fields: { exclude: APPROVAL_FIELDS },
-		transform: function* (changes) {
-			const links: { release: Id<'credit_releases'>; order: Id<'orders'> }[] = [];
-			for (const { after } of changes) {
-				for (const order of orderIdsOf(after.deliveries)) {
-					links.push({ release: after.id, order });
-				}
-			}
-			const sets = changes.map(({ set }) => set);
-			return links.length > 0 ? { sets, with: { credit_release_orders: { create: links } } } : sets;
-		},
 		effect: function* (changes, ctx) {
 			yield* noteReleases(
 				ctx,
@@ -390,30 +362,10 @@ export default model('credit_releases', {
 			}
 
 			if (isSync) {
-				const ids = changes.map(({ before }) => before.id);
-				const existingLinks =
-					ids.length > 0
-						? (yield* ctx.query.credit_release_orders({
-								name: 'row',
-								where: { release: { in: ids } },
-								limit: 5000
-							})).rows
-						: [];
-				const knownPairs = new Set(
-					existingLinks.map(({ release, order }) => `${release}:${order}`)
-				);
-				const newLinks: { release: Id<'credit_releases'>; order: Id<'orders'> }[] = [];
 				const sets: (typeof changes)[number]['set'][] = [];
 				for (const [i, { before, set, after }] of changes.entries()) {
 					if (before.approval_status === 'none' && after.approval_status === 'approved')
 						return yield* ctx.refuse('errors.credit_release_approval_only', { row: i });
-					for (const order of orderIdsOf(after.deliveries)) {
-						const key = `${before.id}:${order}`;
-						if (!knownPairs.has(key)) {
-							knownPairs.add(key);
-							newLinks.push({ release: before.id, order });
-						}
-					}
 					// If an approval committed during a poll, preserve its approved hashes when unchanged or supersede if edited.
 					if (
 						before.approval_status === 'approved' &&
@@ -444,9 +396,7 @@ export default model('credit_releases', {
 					}
 					sets.push(set);
 				}
-				return newLinks.length > 0
-					? { sets, with: { credit_release_orders: { create: newLinks } } }
-					: sets;
+				return sets;
 			}
 
 			const asked = changes.flatMap(({ before, after }) =>

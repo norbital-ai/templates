@@ -56,8 +56,8 @@ Keep a new model in the branch of the record that owns it. Moving a model folder
 
 - Apps: `analysis` (managers only), `commission` (one's own; everyone's for managers and Finance), `operations/dashboard`, `operations/partners`, `operations/trade`, `operations/warehouse`, `trade_configuration`
 - Kiosks: none
-- Automations: `warnings` (the alerts, including zero-cron midnight day-rollover `time` triggers; it also clears reservations whose date passed), `note_order_changes`, `order_approved` and `order_notices` (what was done to orders), `commission_run`, and the page calls `ask_for_goods`, `give_targets`, `give_reserved`, `kingdee_choices`, `kingdee_order_status`, `month_commission`, `team_day`
-- Policies: `all_orders`, `commission`, `configuration`, `finance`, `kingdee_sync`, `logistics`, `manager`, `order_notices`, `procurement`, `reports`, `sales`, `warnings`
+- Automations: `warnings` (the alerts, including zero-cron midnight day-rollover `time` triggers; it also clears reservations whose date passed), `note_order_changes`, `order_approved`, `order_notices` (what was done to orders), `credit_release_links` (links synced credit releases to affected sales orders), `commission_run`, and the page calls `ask_for_goods`, `give_targets`, `give_reserved`, `kingdee_choices`, `kingdee_order_status`, `month_commission`, `team_day`
+- Policies: `all_orders`, `commission`, `configuration`, `credit_release_links`, `finance`, `kingdee_sync`, `logistics`, `manager`, `order_notices`, `procurement`, `reports`, `sales`, `warnings`
 - Custom fields: none
 - Integrations: `kingdee`
 

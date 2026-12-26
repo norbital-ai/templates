@@ -1914,6 +1914,8 @@ export default messages({
 		'通过应用内通知和邮件，告知经理、物流和业务员他人对订单所做的变动。',
 	'automations.order_approved.description':
 		'记录订单变动的申请人和审批人，二者都不会收到该变动的通知。',
+	'automations.credit_release_links.description':
+		'将每条信用放行记录与其受影响出库单所属的销售订单关联。',
 	'app.commission.description': '每位业务员的提成与支付。',
 	'commission.of.mine': '我的提成',
 	'commission.of.everyone': '所有人',
