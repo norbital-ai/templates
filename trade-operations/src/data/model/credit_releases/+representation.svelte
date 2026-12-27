@@ -661,7 +661,6 @@
 	{ctx}
 	of="credit_releases"
 	mode={view.mode}
-	show_changes={false}
 	{...view.mode === 'create'
 		? { values: view.values }
 		: {

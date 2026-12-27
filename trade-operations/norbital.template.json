@@ -8,7 +8,7 @@
 	"counts": {
 		"models": 40,
 		"apps": 7,
-		"automations": 12
+		"automations": 13
 	},
 	"capabilities": [
 		"data_modeling",
