@@ -12,8 +12,8 @@
 	},
 	"dependencies": {
 		"@noble/hashes": "2.4.0",
-		"@norbital-ai/fuselage": "0.0.125",
-		"@norbital-ai/ui": "0.0.100",
+		"@norbital-ai/fuselage": "0.0.134",
+		"@norbital-ai/ui": "0.0.106",
 		"@vladmandic/human": "3.3.6",
 		"acorn": "8.19.0",
 		"effect": "4.1.7",
@@ -26,15 +26,12 @@
 	},
 	"devDependencies": {
 		"@effect/vitest": "4.1.7",
-		"@norbital-ai/fuselage-cli": "0.0.125",
+		"@norbital-ai/fuselage-cli": "0.0.134",
 		"@sveltejs/vite-plugin-svelte": "7.3.2",
 		"@types/node": "26.6.11",
-		"@typescript/native": "npm:typescript@7.0.2",
 		"happy-dom": "21.0.4",
 		"prettier": "3.10.1",
 		"prettier-plugin-svelte": "4.2.0",
-		"svelte2tsx": "0.7.63",
-		"typescript": "6.0.3",
 		"vitest": "5.1.2"
 	},
 	"trustedDependencies": [
