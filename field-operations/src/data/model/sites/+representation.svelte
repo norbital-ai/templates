@@ -47,7 +47,7 @@
 			key: row.id,
 			icon: row.status === 'completed' ? 'lucide:check-circle-2' : 'lucide:clock',
 			tone: row.status === 'completed' ? 'success' : 'warning',
-			title: row.title,
+			title: ctx.text(row, 'title'),
 			line: [
 				...(row.dispatched_at
 					? [
@@ -72,7 +72,9 @@
 				}),
 				variant: row.status === 'completed' ? ('success' as const) : ('outline' as const)
 			},
-			...(row.summary ? { notes: [{ kind: 'summary', text: row.summary }] } : {}),
+			...(row.summary
+				? { notes: [{ kind: 'summary', text: ctx.text(row, 'summary') ?? row.summary }] }
+				: {}),
 			interaction: { kind: 'pick', onpick: () => open_record('job_assignments', row.id) }
 		}))
 	);

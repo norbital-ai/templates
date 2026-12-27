@@ -68,7 +68,7 @@
 	>();
 	function trackJob(row: ListRow<'job_assignments'>) {
 		return () => {
-			const entry = { site: row.site_id, label: row.nature ?? row.title };
+			const entry = { site: row.site_id, label: ctx.text(row, 'nature') ?? ctx.text(row, 'title') };
 			knownJobs.set(row.id, entry);
 			return () => {
 				if (knownJobs.get(row.id) === entry) knownJobs.delete(row.id);
@@ -140,7 +140,9 @@
 					<Icon name="lucide:shield-alert" class="size-3.5 text-warning" />
 				</span>
 			{/if}
-			<p class="min-w-0 truncate text-sm font-medium">{row.nature ?? row.title}</p>
+			<p class="min-w-0 truncate text-sm font-medium">
+				{ctx.text(row, 'nature') ?? ctx.text(row, 'title')}
+			</p>
 		</Inline>
 		<Inline gap="xs" align="center" justify="between">
 			<p class="min-w-0 truncate text-meta">{siteById.get(row.site_id)?.name ?? '—'}</p>

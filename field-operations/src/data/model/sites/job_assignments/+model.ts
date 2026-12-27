@@ -75,10 +75,10 @@ export default model('job_assignments', {
 		assignee_user_id: { kind: 'ref', to: 'sys_user', optional: true },
 		assignee_contact: { kind: 'text', optional: true },
 		external_ref: { kind: 'text', optional: true },
-		title: { kind: 'text' },
-		nature: { kind: 'text', optional: true },
+		title: { kind: 'text', translate: true },
+		nature: { kind: 'text', translate: true, optional: true },
 		scheduled_for: { kind: 'date' },
-		description: { kind: 'text' },
+		description: { kind: 'text', translate: true },
 		dispatched_at: { kind: 'instant', optional: true },
 		status: {
 			kind: 'state',
@@ -92,7 +92,7 @@ export default model('job_assignments', {
 		amount_charged: { kind: 'money', optional: true },
 		location: { kind: 'point', optional: true },
 		location_address: { kind: 'text', optional: true },
-		summary: { kind: 'text', optional: true },
+		summary: { kind: 'text', translate: true, optional: true },
 		source_message_id: { kind: 'text', optional: true, hidden: true },
 		suspicion_checked_at: { kind: 'instant', optional: true, hidden: true },
 		open_findings: {

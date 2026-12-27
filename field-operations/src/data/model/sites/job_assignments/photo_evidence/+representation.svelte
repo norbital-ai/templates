@@ -260,8 +260,9 @@
 																	<Stack gap="xs" class="min-w-0">
 																		<p class="truncate text-sm font-medium">{match.photo.name}</p>
 																		<p class="truncate text-meta">
-																			{match.job_assignment_id?.title ??
-																				t('component.similar_photo_assignment_unavailable')}
+																			{match.job_assignment_id === null
+																				? t('component.similar_photo_assignment_unavailable')
+																				: ctx.text(match.job_assignment_id, 'title')}
 																		</p>
 																	</Stack>
 																</Inline>

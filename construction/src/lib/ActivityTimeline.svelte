@@ -79,7 +79,7 @@
 			return {
 				key: row.id,
 				icon: msg ? 'lucide:message-circle-more' : 'lucide:activity',
-				title: row.title,
+				title: ctx.text(row, 'title'),
 				line: [when, ...(who ? [who] : [])],
 				interaction: { kind: 'pick', onpick: () => open_record('activities', row.id) },
 				row
@@ -115,7 +115,9 @@
 					{#if row.description?.trim() || (row.attachments?.length ?? 0) > 0}
 						<Stack gap="xs">
 							{#if row.description?.trim()}
-								<p class="whitespace-pre-wrap text-sm text-foreground">{row.description}</p>
+								<p class="whitespace-pre-wrap text-sm text-foreground">
+									{ctx.text(row, 'description')}
+								</p>
 							{/if}
 							{#if row.attachments && row.attachments.length > 0}
 								<Cluster gap="xs">

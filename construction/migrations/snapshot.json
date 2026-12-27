@@ -31,7 +31,8 @@
 				},
 				"description": {
 					"kind": "text",
-					"optional": true
+					"optional": true,
+					"translate": true
 				},
 				"occurred_at": {
 					"default": {
@@ -54,7 +55,8 @@
 					"to": "project_messages"
 				},
 				"title": {
-					"kind": "text"
+					"kind": "text",
+					"translate": true
 				}
 			},
 			"indexes": [
