@@ -298,13 +298,19 @@ const woken = (t: Kit, id: Id<'payroll_run'>) =>
 const revisionOf = (t: Kit, model: string, id: string) =>
 	t.db.value(Schema.Int, { text: `SELECT revision FROM ${model} WHERE id = $1`, params: [id] });
 
-it.live('every input wakes the drafts it reaches, and no other', () =>
+/** The inputs in four parts, each on a workspace of its own: a run is gone through again after every write. */
+const SHARE = Math.ceil(INPUT_MODELS.length / 4);
+const PARTS = Array.from({ length: 4 }, (_, part) => {
+	const models = INPUT_MODELS.slice(part * SHARE, (part + 1) * SHARE);
+	return [models.join(', '), models] as const;
+});
+it.live.each(PARTS)('every input wakes the drafts it reaches, and no other: %s', ([, models]) =>
 	Effect.gen(function* () {
 		const t = yield* TestWorkspace;
 		const own = yield* run(t, '2026-01', PAY_GROUP);
 		const elsewhere = yield* run(t, '2026-01', OTHER_GROUP, ELSEWHERE);
 		const found: Record<string, unknown> = {};
-		for (const model of INPUT_MODELS) {
+		for (const model of models) {
 			yield* settled(t);
 			assert.equal(yield* woken(t, own.id), 'nobody', model);
 			const [name, set, id] = WRITES[model];
@@ -325,7 +331,7 @@ it.live('every input wakes the drafts it reaches, and no other', () =>
 		assert.deepEqual(
 			found,
 			Object.fromEntries(
-				INPUT_MODELS.map((model) => {
+				models.map((model) => {
 					const input = INPUTS[model];
 					return [
 						model,
