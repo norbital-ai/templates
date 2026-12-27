@@ -407,7 +407,7 @@ customer, so two releases of a customer go one after the other:
    Over it, the limit becomes `needed`, if an approval covers that much (`raise_to`) and the limit is no lower than when
    it was given (`raise_from`). Otherwise nothing is written, and the release asks for approval again (`more_needed`,
    `limit_lowered`). On the card policy it writes the card, which Kingdee enforces and its users edit, and keeps an
-   `ICCreditObject` row in step. `raiseAgreed` in `src/lib/credit-release.ts` is the same rule for the read and the page.
+   `ICCreditObject` row in step.
 4. The DO is audited as Kingdee's own program does it: marked audited by the connection's `approverId` (or the biller),
    each lot's stock goes down, what its order line has shipped goes up, the order closes once nothing of it is left to
    ship, and the audit is logged in `t_Log`. Its amount and quantities move from unaudited to audited in the running

@@ -198,15 +198,6 @@ export const orderLabels = Effect.fnUntraced(function* (
 		])
 	);
 });
-/** Each order's plain title in a notice. */
-export const orderTitles = Effect.fnUntraced(function* (
-	ctx: Pick<AutomationCtx, 'query'>,
-	orders: readonly (Named & { readonly id: Id<'orders'> })[],
-	users: readonly Pick<Row<'sys_user'>, 'id' | 'name'>[]
-) {
-	const labels = yield* orderLabels(ctx, orders, users);
-	return new Map([...labels].map(([id, label]) => [id, label.title]));
-});
 
 /** How much of a list or table is written out; the rest is a count. */
 const LIST_LINES = 15;

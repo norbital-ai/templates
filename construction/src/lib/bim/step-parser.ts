@@ -16,8 +16,7 @@ import type {
 	BimStoreyBucket,
 	ContinuityMode,
 	ExtractedBimModel,
-	IfcStreamStats,
-	ParsedIfcModel
+	IfcStreamStats
 } from './schema.js';
 
 const ASSET_CLASSES = new Set(
@@ -1362,25 +1361,6 @@ export function createIfcStepStreamParser(
 			relevant_statements: relevantStatements,
 			raw_assets: rawAssets.length
 		}),
-		finishFull(): ParsedIfcModel {
-			flush();
-			resolveUnits();
-			const classCounts: Record<string, number> = {};
-			const assets = wholes().map((raw) => {
-				const resolved = resolveElement(raw);
-				classCounts[resolved.ifc_class] = (classCounts[resolved.ifc_class] ?? 0) + 1;
-				return resolved;
-			});
-			return {
-				schema,
-				project_name: projectName,
-				storeys: [...new Set(storeys.values())],
-				storey_elevations: resolveStoreyElevations(),
-				assets,
-				topology_edges: resolveTopologyEdges(),
-				class_counts: classCounts
-			};
-		},
 		finish(): ExtractedBimModel {
 			flush();
 			resolveUnits();
@@ -1695,23 +1675,5 @@ export function aggregateResolvedAssets(
 			weight_kg: f4(b.weight_kg)
 		})),
 		...(Object.keys(elementGlobalIds).length > 0 ? { element_global_ids: elementGlobalIds } : {})
-	};
-}
-
-export function extractFromParsedModel(
-	parsed: ParsedIfcModel,
-	configInput?: BimSettingsRow | Partial<BimConfig> | null
-): ExtractedBimModel {
-	return {
-		...aggregateResolvedAssets(
-			parsed.schema,
-			parsed.project_name,
-			parsed.storeys,
-			parsed.assets,
-			configInput,
-			parsed.storey_elevations
-		),
-		elements: parsed.assets,
-		...(parsed.topology_edges.length > 0 ? { topology_edges: parsed.topology_edges } : {})
 	};
 }

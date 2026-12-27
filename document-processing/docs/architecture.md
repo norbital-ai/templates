@@ -22,7 +22,7 @@ A value path is `group.value`, or `group[line].value` in a repeating group. Repl
 5. **Review.** Files sit beside checks, values, the live A4 PDF report preview (with English and Chinese switching) and details. Selecting a value focuses its box on the page and vice versa. Reviewers can correct scalar values, add or remove repeating table lines, or drag a box to mark a value on the page.
 6. **Decide.** A reviewer approves or rejects. Approving with a failed check requires a review note. Approved and rejected documents stay locked on both `documents` and `source_files` until reopened.
 
-PDF pages render through pdf.js from its public CDN and fall back to the browser's viewer when unavailable. Word and Excel files open via `show_source` through the host converter. Plain text and CSV files decode directly in `show_source` without calling the converter.
+PDF pages render through pdf.js from its public CDN and fall back to the browser's viewer when unavailable. Word, Excel and CSV files open via `show_source` through the host converter. Plain text files decode directly in `show_source` without calling the converter.
 
 ## Invariants
 

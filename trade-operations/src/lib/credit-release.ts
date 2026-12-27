@@ -328,25 +328,6 @@ export const raiseToFit = (
 		2
 	)
 });
-/**
- * Whether a customer's limit may be brought to `needed`. It may where the limit has room already, or where an approver
- * agreed to that much and the limit is no lower than it was then: one lowered since was lowered on purpose.
- */
-export const raiseAgreed = (
-	limit: string,
-	needed: string,
-	agreed: readonly AgreedRaise[]
-): boolean => {
-	const [now, need] = [BigDecimal.fromStringUnsafe(limit), BigDecimal.fromStringUnsafe(needed)];
-	return (
-		!BigDecimal.isGreaterThan(need, now) ||
-		agreed.some(
-			({ raise_from, raise_to }) =>
-				!BigDecimal.isGreaterThan(BigDecimal.fromStringUnsafe(raise_from), now) &&
-				!BigDecimal.isGreaterThan(need, BigDecimal.fromStringUnsafe(raise_to))
-		)
-	);
-};
 
 export type CreditDeliveryStatus = 'blocked' | 'released' | 'cleared' | 'withdrawn' | 'bypassed';
 

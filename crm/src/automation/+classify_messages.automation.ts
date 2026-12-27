@@ -1,6 +1,7 @@
 import { DateTime, Duration, Effect } from 'effect';
 import {
 	automation,
+	classifier_keeps_out,
 	classifier_of,
 	handle_key,
 	Instant,
@@ -23,7 +24,6 @@ import {
 	messageImportAllows,
 	messageImportWhere,
 	skipRacedWrite,
-	wordsKeepOut,
 	type MessageImportWhere
 } from '../lib/message-import.js';
 import {
@@ -569,14 +569,13 @@ export default automation({
 					classifierOutcome = { kind: 'disabled' };
 				} else if (
 					sourceRow !== undefined &&
-					wordsKeepOut(
+					classifier_keeps_out(
 						classifier,
 						{
 							...sourceRow,
-							email: item.transport === 'email',
 							text: `${item.transport === 'email' ? item.subject : ''}\n${item.detail ?? ''}`
 						},
-						prior
+						{ earlier: prior, email: item.transport === 'email' }
 					)
 				) {
 					classifierOutcome = { kind: 'kept_out' };

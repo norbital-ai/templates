@@ -110,14 +110,6 @@ export const valueLine = (
 	return { value: ZERO, unconverted: true };
 };
 
-export const lineValue = (
-	row: Statement,
-	quote: { readonly price: number; readonly currency: string } | null,
-	rateOf: RateOf,
-	base?: string,
-	tz = 'UTC'
-): D => valueLine(row, quote, rateOf, base, tz).value;
-
 export const costInBase = (
 	row: Statement,
 	rateOf: RateOf = () => undefined,

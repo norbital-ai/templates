@@ -578,24 +578,6 @@ export function recomputeEstimateAfterReclassify(input: {
 	return recomputeCostEstimateTotals({ bim_assets: sorted, contingency_pct: contingencyPct });
 }
 
-/** Resolves stored IFC GlobalIds for a list of expressIds using the takeoff lookup table. */
-export function resolveGlobalIdsForExpressIds(
-	expressIds: readonly number[],
-	elementGlobalIds: Readonly<Record<string, string>> | null | undefined
-): string[] {
-	if (!elementGlobalIds) return [];
-	const out: string[] = [];
-	const seen = new Set<string>();
-	for (const id of expressIds) {
-		const gid = elementGlobalIds[String(id)];
-		if (gid && !seen.has(gid)) {
-			seen.add(gid);
-			out.push(gid);
-		}
-	}
-	return out.sort();
-}
-
 /** Remaps task `bim_express_ids` from classification-agnostic `bim_global_ids` after an IFC re-export. */
 export function remapTaskExpressIdsFromGlobalIds<
 	T extends {

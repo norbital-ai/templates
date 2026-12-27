@@ -13,7 +13,7 @@ import type {
 } from '@norbital-ai/fuselage';
 import { kingdeeEnded } from './order-state.js';
 import { regionKeyOf } from './quantities.js';
-import { evaluateTransferBalance, type TransferRefusalKey } from './reservation.js';
+import { evaluateTransferBalance } from './reservation.js';
 type Scope = Pick<Row<'orders'>, 'direction' | 'owner' | 'kingdee'>;
 /** The writer's member id; a system or visitor writer owns no order. */
 export const memberOf = (ctx: Pick<Clock, 'actor'>) =>
@@ -133,12 +133,6 @@ const raises = ({ before, after }: LineChange) =>
 		BigDecimal.fromStringUnsafe(before.reserved)
 	);
 const reservedOnly = ({ set }: LineChange) => Object.keys(set).every((key) => key === 'reserved');
-
-export type LineBatchAssessment =
-	| { readonly kind: 'own' }
-	| { readonly kind: 'outside' }
-	| { readonly kind: 'balanced' }
-	| { readonly kind: 'invalid'; readonly key: TransferRefusalKey; readonly row: number };
 
 /**
  * Classifies an `order_lines` update batch against the writer's ownership scope and strict reservation-transfer rules:

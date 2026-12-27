@@ -69,6 +69,7 @@ layer(
 						JSON.stringify({
 							monthly: null,
 							member: null,
+							translation: null,
 							policies: {},
 							models: [],
 							system1: null,

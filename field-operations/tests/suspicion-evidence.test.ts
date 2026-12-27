@@ -1,9 +1,9 @@
 import type { Id, Row } from '@norbital-ai/fuselage';
 import { expect, it } from '@effect/vitest';
-import { reviewCandidatesFrom, reviewPairsFrom } from '../src/lib/suspicion-evidence.ts';
+import { reviewPairsFrom } from '../src/lib/suspicion-evidence.ts';
 import { fixtureId } from './test-runtime.js';
 
-it('retains the newest decoded review evidence and comparison pairs in first-seen order', () => {
+it('retains the newest comparison pairs in first-seen order', () => {
 	const photo = (n: number) =>
 		fixtureId('photo_evidence', `019f6f10-0003-7000-8000-00000000000${n}`);
 	const first = photo(1);
@@ -72,10 +72,6 @@ it('retains the newest decoded review evidence and comparison pairs in first-see
 		candidate(second, 0.2, [photoB], 'Other Job 2')
 	]);
 	const older = basis([candidate(first, 0.5, [stale], 'Old Job')]);
-	expect(reviewCandidatesFrom([newest, older])).toEqual([
-		{ id: first, distance: 0.1, matchedPhotoIds: [photoA] },
-		{ id: second, distance: 0.2, matchedPhotoIds: [photoB] }
-	]);
 	expect(reviewPairsFrom([newest, older])).toEqual([
 		{
 			id: `${photoA}:${first}`,

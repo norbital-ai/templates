@@ -3,7 +3,6 @@ import type { Json } from '@norbital-ai/fuselage';
 import { calculated, codesOf, type Check } from '../src/lib/checks.js';
 import { problemOf, withKeys, type DocumentType, type Lookup } from '../src/lib/document-type.js';
 import { fileName, report } from '../src/lib/report.js';
-import { parseCsvSheet } from '../src/lib/source-file.js';
 import {
 	corrected,
 	dedupeCorrections,
@@ -430,17 +429,12 @@ describe('report and file helpers', () => {
 		expect(fileName({ doc_no: 'DOC-2026-0002', title: '' })).toBe('DOC-2026-0002');
 	});
 
-	it('parses lookup attributes and CSV sheets strictly', () => {
+	it('parses lookup attributes strictly', () => {
 		expect(attributesIn('=120')).toBeNull();
 		expect(attributesIn('max=Infinity')).toEqual({ max: 'Infinity' });
 		expect(attributesIn('max_price=120; currency=SGD')).toEqual({
 			max_price: 120,
 			currency: 'SGD'
-		});
-		expect(parseCsvSheet('\uFEFF"Item,Name",Price\r\n"Bolt ""M12""",12\r\n', 'items.csv')).toEqual({
-			name: 'items.csv',
-			columns: ['Item,Name', 'Price'],
-			rows: [['Bolt "M12"', '12']]
 		});
 	});
 });

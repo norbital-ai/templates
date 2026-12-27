@@ -117,6 +117,15 @@ export const converter = () => {
 				ingested.push(file.name);
 				if (file.name.startsWith('broken'))
 					return { unsupported: `${file.name} is password-protected` };
+				if (file.mime === 'text/csv')
+					return {
+						kind: 'data' as const,
+						json: {
+							sheets: [{ name: 'items', columns: ['Item', 'Price'], rows: [['A-1', 9]] }]
+						},
+						images: [],
+						meta: stats(1)
+					};
 				if (file.mime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
 					return {
 						kind: 'data' as const,

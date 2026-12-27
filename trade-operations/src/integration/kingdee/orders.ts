@@ -269,8 +269,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			extent: `${directions.join('+')}${kingdeeWriteTarget(ctx.configuration) === null ? '' : ':orders:all:names'}`
 		}
 	);
-	// An older cursor has no binding fingerprint. Upgrade the mirrors even on a quiet ledger.
-	if (unchanged && window.quiet && window.before?.includes('|')) return quietOwnedPage(cursor);
+	if (unchanged && window.quiet) return quietOwnedPage(cursor);
 	const {
 		orders: drafts,
 		parties: partyCount,

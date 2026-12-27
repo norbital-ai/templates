@@ -16,7 +16,7 @@ import {
 	rankCandidateMatrixRules
 } from '../src/lib/bim/pricing.js';
 import { UNKNOWN_CATALOG_CHOICE, type ArchetypeDecision } from '../src/lib/bim/schema.js';
-import { createIfcStepStreamParser, extractFromParsedModel } from '../src/lib/bim/step-parser.js';
+import { createIfcStepStreamParser } from '../src/lib/bim/step-parser.js';
 import {
 	parseMsProjectXml,
 	parsePrimaveraXer
@@ -214,12 +214,11 @@ const sharedCassette = [
 it('parses IFC STEP assets, enforces currency-matched Item Matrix pricing on System 1 decisions, and parses P6/MSP schedules', () => {
 	const parser = createIfcStepStreamParser();
 	parser.push(SAMPLE_IFC);
-	const parsed = parser.finishFull();
-	expect(parsed.schema).toBe('IFC2X3');
-	expect(parsed.storeys).toEqual(['Level 1', 'Roof']);
-	expect(parsed.assets.length).toBe(5);
+	const extracted = parser.finish();
+	expect(extracted.schema).toBe('IFC2X3');
+	expect(extracted.storeys).toEqual(['Level 1', 'Roof']);
+	expect(extracted.elements).toHaveLength(5);
 
-	const extracted = extractFromParsedModel(parsed);
 	const aiDecisions: Record<string, ArchetypeDecision> = {};
 	for (const arch of extracted.archetypes) {
 		if (arch.ifc_class === 'IFCFLOWCONTROLLER') {
@@ -459,7 +458,7 @@ it.layer(
 				const takeoffBytes = () => {
 					const parser = createIfcStepStreamParser();
 					parser.push(SAMPLE_IFC);
-					const taken = extractFromParsedModel(parser.finishFull());
+					const taken = parser.finish();
 					return new TextEncoder().encode(
 						JSON.stringify({
 							...taken,
@@ -858,7 +857,7 @@ it.layer(
 
 				yield* Effect.gen(function* () {
 					yield* t.db.write({
-						text: `INSERT INTO sys_config (key, value) VALUES ('agent', '{"monthly":null,"member":null,"policies":{},"models":[],"system1":null,"system2":null,"system":{"improve":false,"automations":false,"policies":[],"monthly":10,"task":1}}'::jsonb)
+						text: `INSERT INTO sys_config (key, value) VALUES ('agent', '{"monthly":null,"member":null,"translation":null,"policies":{},"models":[],"system1":null,"system2":null,"system":{"automations":false,"monthly":10,"task":1}}'::jsonb)
 					ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
 						params: []
 					});

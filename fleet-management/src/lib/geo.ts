@@ -1,17 +1,7 @@
-import { BigDecimal, DateTime, Option, Schema } from 'effect';
-import { Instant, type PlainTime } from '@norbital-ai/fuselage';
+import { BigDecimal, DateTime, Option } from 'effect';
+import { Instant } from '@norbital-ai/fuselage';
 import * as Predicate from 'effect/Predicate';
 import { isArray } from 'effect/Array';
-
-const PLAIN_TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/;
-
-export const PlainTimeSchema = Schema.declare(
-	(u: unknown): u is PlainTime => typeof u === 'string' && PLAIN_TIME_RE.test(u),
-	{ identifier: 'PlainTime', expected: 'an HH:MM or HH:MM:SS clock time' }
-);
-
-export const parsePlainTime = (raw: string | null | undefined): PlainTime | null =>
-	raw == null ? null : Option.getOrNull(Schema.decodeUnknownOption(PlainTimeSchema)(raw.trim()));
 
 export type GeoPoint = {
 	readonly lat: number;

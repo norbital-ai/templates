@@ -19,7 +19,6 @@ import {
 	creditBlockReasons,
 	orderCreditAssessment,
 	planCreditFormula,
-	raiseAgreed,
 	raiseToFit,
 	releaseMove,
 	resolveGlobalCreditPolicy,
@@ -144,7 +143,7 @@ it("adds up what a customer owes by Kingdee's own formula, and refuses one it do
 	]);
 });
 
-it('raises a limit just enough, only as far as was agreed, and never one lowered since', () => {
+it('raises a limit just enough', () => {
 	expect(
 		raiseToFit({ credit_limit: '1000.00', credit_used: '900.10' }, ['200.20', '0.05'])
 	).toEqual({ raise_from: '1000.00', raise_to: '1100.35' });
@@ -153,15 +152,6 @@ it('raises a limit just enough, only as far as was agreed, and never one lowered
 		raise_from: '1000.00',
 		raise_to: '1000.00'
 	});
-	const agreed = [{ raise_from: '1000.00', raise_to: '1100.00' }];
-	expect([
-		raiseAgreed('1000.00', '1100.00', agreed),
-		raiseAgreed('1050.00', '1100.00', agreed),
-		raiseAgreed('1000.00', '1100.01', agreed),
-		raiseAgreed('999.99', '1100.00', agreed),
-		raiseAgreed('999.99', '999.99', []),
-		raiseAgreed('1000.00', '1000.01', [])
-	]).toEqual([true, true, false, false, true, false]);
 });
 
 type Do = {

@@ -25,7 +25,7 @@ report_subscription/      (+model.ts)
 - Teams: `sys_team` rows; seeded `investors` (`portfolio_manage`) and `portfolio_viewers` (`portfolio_read`).
 - Pure domain kernels (`src/lib/portfolio/`):
   - `format.ts` (exact `BigDecimal` `half-from-zero` rounding, module-scope `Intl.NumberFormat`, workspace-timezone calendar dates)
-  - `book.ts` (`valueLine`, `lineValue`, `costInBase`, `isQuoteBeforeStatement`, `computeMetrics`)
+  - `book.ts` (`valueLine`, `costInBase`, `isQuoteBeforeStatement`, `computeMetrics`)
   - `market.ts` (Yahoo Finance, ExchangeRate-API, Google News RSS, bounded `signalsOf`, browser search fallback, `cite`, `isSafeHttpUrl`, `providerName`)
   - `channel.ts` (`isConnected`, `resolveDeliveryChannel`, chat handle mapping)
   - `report.ts` (consolidated position prompt builder with per-holding isolated sources, report entry builder, lead prompt builder, `dedupeMarkets`, `nextPnlHistory`)

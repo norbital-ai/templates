@@ -543,7 +543,7 @@ layer(TestWorkspace.layer({ root, ports }), { excludeTestServices: true })(
 		);
 
 		it.effect(
-			'serves show_source natively for text/CSV, via converter for Office, and exports values & reports',
+			'serves show_source natively for text, via converter for CSV and Office, and exports values & reports',
 			() =>
 				Effect.gen(function* () {
 					const { t, processor, reviewerOnly, intake, configurator } = yield* people;
@@ -604,15 +604,15 @@ layer(TestWorkspace.layer({ root, ports }), { excludeTestServices: true })(
 						ShowSourceOutput
 					);
 					expect(shownTxt.html).toBe('<pre>Line &lt;1&gt; &amp; 2</pre>');
+					expect(convert.ingested).toEqual([]);
 					const shownCsv = yield* reviewerOnly.run(
 						'show_source',
 						{ source: idFor('items.csv') },
 						ShowSourceOutput
 					);
 					expect(shownCsv.html).toBe(
-						'<h3>items.csv</h3><table><tr><th>Item</th><th>Price</th></tr><tr><td>A-1</td><td>9</td></tr></table>'
+						'<h3>items</h3><table><tr><th>Item</th><th>Price</th></tr><tr><td>A-1</td><td>9</td></tr></table>'
 					);
-					expect(convert.ingested).toEqual([]);
 
 					const shownDocx = yield* processor.run(
 						'show_source',
@@ -626,7 +626,7 @@ layer(TestWorkspace.layer({ root, ports }), { excludeTestServices: true })(
 						ShowSourceOutput
 					);
 					expect(shownXlsx.html).toContain('<h3>Prices</h3><table><tr><th>Code</th>');
-					expect(convert.ingested).toEqual(['memo.docx', 'sheet.xlsx']);
+					expect(convert.ingested).toEqual(['items.csv', 'memo.docx', 'sheet.xlsx']);
 
 					const bogusId = Schema.decodeUnknownSync(id_of('source_files'))(
 						'019c0007-0001-7000-8000-000000009999'

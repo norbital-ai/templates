@@ -216,16 +216,6 @@ export const ExtractedBimModelSchema = Schema.Struct({
 });
 export type ExtractedBimModel = typeof ExtractedBimModelSchema.Type;
 
-export type ParsedIfcModel = {
-	readonly schema: string;
-	readonly project_name: string | null;
-	readonly storeys: readonly string[];
-	readonly storey_elevations: Readonly<Record<string, number>>;
-	readonly assets: readonly BimAssetRecord[];
-	readonly topology_edges: readonly (readonly [number, number])[];
-	readonly class_counts: Readonly<Record<string, number>>;
-};
-
 export type IfcStreamStats = {
 	readonly statements_scanned: number;
 	readonly relevant_statements: number;

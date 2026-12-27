@@ -1,5 +1,6 @@
 import { Effect, Result } from 'effect';
 import {
+	classifier_keeps_out,
 	classifier_of,
 	handle_key,
 	type AutomationCtx,
@@ -18,7 +19,7 @@ import {
 	matchContact
 } from '../../../lib/conversations.js';
 import { instantToLocalDate } from '../../../lib/dates.js';
-import { MESSAGE_PARTS, skipRacedWrite, wordsKeepOut } from '../../../lib/message-import.js';
+import { MESSAGE_PARTS, skipRacedWrite } from '../../../lib/message-import.js';
 import {
 	buildFallbackExtractionWrites,
 	evidentProject,
@@ -336,10 +337,10 @@ export const fileMessages = Effect.fnUntraced(function* (
 				reason = 'Auto-processing is turned off for this connection.';
 			} else if (
 				sourceRow !== undefined &&
-				wordsKeepOut(
+				classifier_keeps_out(
 					classifier,
-					{ ...sourceRow, email, text: `${email ? item.subject : ''}\n${detail}` },
-					priorWindow
+					{ ...sourceRow, text: `${email ? item.subject : ''}\n${detail}` },
+					{ earlier: priorWindow, email }
 				)
 			) {
 				classification = 'ignored';

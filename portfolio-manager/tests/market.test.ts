@@ -6,7 +6,6 @@ import {
 	computeMetrics,
 	costInBase,
 	isQuoteBeforeStatement,
-	lineValue,
 	valueLine,
 	type Statement
 } from '../src/lib/portfolio/book.ts';

@@ -38,7 +38,7 @@ export type TransferRow = {
 	readonly before: string;
 	readonly after: string;
 };
-export type TransferRefusalKey =
+type TransferRefusalKey =
 	| 'errors.reserve_no_warehouse'
 	| 'errors.unit_mismatch'
 	| 'errors.give_region_mismatch'

@@ -1,5 +1,5 @@
 import { automation } from '@norbital-ai/fuselage';
-import { escapeHtml, parseCsvSheet, sheetHtml } from '../lib/source-file.js';
+import { escapeHtml, sheetHtml } from '../lib/source-file.js';
 
 export default automation({
 	mode: 'call',
@@ -16,9 +16,8 @@ export default automation({
 		});
 		const [held] = source_files.rows;
 		if (held === undefined) return yield* ctx.refuse('errors.file_gone');
-		if (held.file.mime.startsWith('text/')) {
+		if (held.file.mime === 'text/plain') {
 			const raw = new TextDecoder().decode(yield* ctx.files.get(held.file));
-			if (held.file.mime === 'text/csv') return { html: sheetHtml(parseCsvSheet(raw, held.title)) };
 			return { html: `<pre>${escapeHtml(raw)}</pre>` };
 		}
 		const read = yield* ctx.convert.ingest(held.file, { pictures: false });

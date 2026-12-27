@@ -11,7 +11,6 @@ import {
 } from '../src/lib/document-type.js';
 import { keptPlaces, reading, type Place, type ReadFile } from '../src/lib/reading.js';
 import { report } from '../src/lib/report.js';
-import { parseCsvSheet } from '../src/lib/source-file.js';
 import { corrected, fits, isValidIsoDate, written } from '../src/lib/values.js';
 import { boxBetween } from '../src/data/model/documents/places.js';
 import { attributesIn } from '../src/data/model/lookup_tables/lookup_entries/+entries.sync.js';
@@ -365,30 +364,6 @@ describe('document-type, report, and codec properties', () => {
 			expect(html).not.toContain('<script>');
 			expect(html).toContain('DOC-2026-0099');
 			expect(html).not.toContain('<td width="40%"></td>');
-		},
-		OPTS
-	);
-
-	const safeToken = Schema.String.check(
-		Schema.isMinLength(1),
-		Schema.isMaxLength(16),
-		Schema.isPattern(/^[a-zA-Z0-9_., -]+$/)
-	);
-
-	it.prop(
-		'parseCsvSheet round-trips RFC-4180 quoted rows',
-		{
-			rows: Schema.Array(Schema.Tuple([safeToken, safeToken])).check(
-				Schema.isMinLength(1),
-				Schema.isMaxLength(6)
-			)
-		},
-		({ rows }) => {
-			const quote = (cell: string) => `"${cell.replaceAll('"', '""')}"`;
-			const csv = ['col_a,col_b', ...rows.map(([a, b]) => `${quote(a)},${quote(b)}`)].join('\r\n');
-			const parsed = parseCsvSheet(csv, 'test.csv');
-			expect(parsed.columns).toEqual(['col_a', 'col_b']);
-			expect(parsed.rows).toEqual(rows.map(([a, b]) => [a, b]));
 		},
 		OPTS
 	);
