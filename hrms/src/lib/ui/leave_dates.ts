@@ -20,10 +20,20 @@ type Entry = {
 };
 
 const DATE = { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' } as const;
+const FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+const formatter = (locale: string, options: Intl.DateTimeFormatOptions) => {
+	const key = `${locale} ${Object.keys(options).join(' ')}`;
+	let cached = FORMATTERS.get(key);
+	if (cached === undefined) {
+		cached = new Intl.DateTimeFormat(locale, options);
+		FORMATTERS.set(key, cached);
+	}
+	return cached;
+};
 /** A range of days in words. `Intl` writes a Chinese one in slashes, so its last day leaves out what it shares instead. */
 const range = (locale: string, first: string, last: string): string => {
 	const at = (day: string) => new Date(`${day}T00:00:00Z`);
-	const full = new Intl.DateTimeFormat(locale, DATE);
+	const full = formatter(locale, DATE);
 	if (first === last || !locale.startsWith('zh')) return full.formatRange(at(first), at(last));
 	const { year, month, ...day } = DATE;
 	const rest =
@@ -32,7 +42,7 @@ const range = (locale: string, first: string, last: string): string => {
 			: first.slice(0, 4) === last.slice(0, 4)
 				? { month, ...day }
 				: { year, month, ...day };
-	return `${full.format(at(first))}至${new Intl.DateTimeFormat(locale, rest).format(at(last))}`;
+	return `${full.format(at(first))}至${formatter(locale, rest).format(at(last))}`;
 };
 
 /**

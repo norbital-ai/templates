@@ -36,6 +36,7 @@
 	);
 	const certificates = ctx.query.tax_certificate({
 		name: 'personal',
+		// fuselage-check:allow page-read-limit -- one person's own certificates, one a year, every one listed
 		limit: 1000
 	});
 	const mine = $derived(
@@ -93,7 +94,7 @@
 </script>
 
 {#snippet confirmation()}
-	<span class="flex h-8 w-44 max-w-full items-center sm:w-64 pointer-coarse:h-11">
+	<span class="flex h-8 w-64 max-w-full items-center pointer-coarse:h-11">
 		{#if confirmedOn?.slice(0, 4) === year}
 			<span class="line-clamp-2 whitespace-normal leading-tight" title={lastConfirmation}>
 				{lastConfirmation}
@@ -186,7 +187,7 @@
 			>
 				<Inline gap="sm">
 					<ProfileAvatar {ctx} name={me.name} photo={profilePhoto(me)} size="md" />
-					<Stack gap="none" class="min-w-0 flex-1">
+					<Stack gap="none" size="fill">
 						<span class="text-sm font-medium">{me.name}</span>
 					</Stack>
 				</Inline>

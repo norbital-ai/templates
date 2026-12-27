@@ -83,11 +83,15 @@
 				})
 	);
 	const who = $derived(claimant?.current?.rows[0]?.employee_id);
-	const balance = $derived(
-		who == null
-			? null
-			: ctx.query.employee_balance({ name: 'row', where: { employee_id: { eq: who } }, limit: 1 })
-	);
+	const balance = $derived.by(() => {
+		if (who == null) return null;
+		// fuselage-check:allow page-read-waterfall -- a balance is the person's and the form names a stint: only its row tells whose
+		return ctx.query.employee_balance({
+			name: 'row',
+			where: { employee_id: { eq: who } },
+			limit: 1
+		});
+	});
 	const accounts = $derived(accountsOf(balance?.current?.rows[0]?.account ?? {}));
 	/** What the person has left of a capped claim row; `null` where the law sets no cap. */
 	const leftOf = (row: JsonObject) =>

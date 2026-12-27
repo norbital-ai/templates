@@ -162,6 +162,7 @@
 
 	// Loaded once and kept live: the enrolled faces to match against. A person's day is the server's to read.
 	const enrolled = $derived(
+		// fuselage-check:allow page-read-waterfall -- a station matches the faces of the one company it is set up for
 		companyId === null ? null : ctx.query.employee_profile(stationFacesRead(companyId))
 	);
 	const gallery = $derived(
@@ -693,7 +694,7 @@
 				<span>{companyInitials}</span>
 			</Frame>
 		{/if}
-		<Stack gap="none" class="min-w-0 flex-1">
+		<Stack gap="none" size="fill">
 			<p class="text-overline">{ctx.t('kiosk.title')}</p>
 			<p class="truncate text-base font-medium text-foreground">{companyDisplayName}</p>
 		</Stack>
@@ -803,6 +804,7 @@
 					class="bg-background text-foreground"
 				>
 					<Scroll name={ctx.t('kiosk.title')} size="fill" inset layout="stack" align="center">
+						<!-- fuselage-check:allow banned-layout-class -- the card stands in the middle, and still scrolls from its top on a screen it is taller than -->
 						<Surface
 							as="section"
 							tone="card"
@@ -974,7 +976,7 @@
 														<span class="font-mono">{p.employee_number}</span>
 													</p>
 													{#if p.shift != null}
-														<p class="mt-1 text-xs text-muted-foreground">
+														<p class="pt-1 text-xs text-muted-foreground">
 															{ctx.t('kiosk.matched_shift')}: {p.shift.label} ·
 															{ctx.t('kiosk.schedule_source')}:
 															{p.shift.source === 'roster'
@@ -996,8 +998,8 @@
 												class="w-full border text-left {STATUS_TONE_CLASSES.warning}"
 											>
 												<Inline align="start" gap="sm" role="status" aria-live="polite">
-													<Icon name={b.icon} class="mt-0.5 size-5 shrink-0" />
-													<Stack gap="xs" class="min-w-0 flex-1">
+													<Icon name={b.icon} class="relative top-0.5 size-5 shrink-0" />
+													<Stack gap="xs" size="fill">
 														<p class="text-sm font-medium">{b.title}</p>
 														<p class="truncate text-xs">
 															{capturePhase.name} ·
@@ -1019,10 +1021,10 @@
 												role="status"
 												aria-live="polite"
 											>
-												<Icon name={notice.icon} class="mt-0.5 size-5 shrink-0" />
+												<Icon name={notice.icon} class="relative top-0.5 size-5 shrink-0" />
 												<div class="min-w-0">
 													<p class="text-sm font-medium">{notice.title}</p>
-													<p class="mt-0.5 text-xs text-muted-foreground">{notice.detail}</p>
+													<p class="pt-0.5 text-xs text-muted-foreground">{notice.detail}</p>
 												</div>
 											</Inline>
 											<Inline gap="sm" class="w-full">
@@ -1038,8 +1040,9 @@
 											{@const status = lensStatus(capturePhase)}
 											<Stack
 												align="center"
+												justify="center"
 												gap="xs"
-												class="min-h-14 w-full justify-center"
+												class="min-h-14 w-full"
 												role="status"
 												aria-live="polite"
 											>

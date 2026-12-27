@@ -186,7 +186,7 @@
 			</Cluster>
 			{#if entry.baseline}
 				<div class="overflow-hidden rounded-md border border-border bg-card">
-					<div class="grid grid-cols-2 gap-px bg-border sm:grid-cols-3">
+					<div class="grid grid-cols-[repeat(auto-fit,minmax(10rem,1fr))] gap-px bg-border">
 						{#each Object.entries(entry.change.patch) as [family, held] (family)}
 							{#if isJsonObject(held) && Object.keys(held).length > 0}
 								<div class="flex items-center justify-between gap-2 bg-card px-3 py-2 text-xs">

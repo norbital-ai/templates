@@ -104,6 +104,7 @@
 	);
 	// read beside the stint, so its company is at hand with it
 	const companies = $derived(
+		// fuselage-check:allow page-read-limit -- the workspace's own companies, read beside the stint so its zone is at hand with it
 		employmentId === null ? null : ctx.query.entity({ name: 'self_service', limit: 10000 })
 	);
 	const stint = $derived(stintRead?.current?.rows[0] ?? null);
@@ -131,49 +132,52 @@
 			? null
 			: { entity: entityId, date: validDate, stint: idOf('employment', employmentId) }
 	);
-	const shiftDefinitions = $derived(
-		planned === null
-			? null
-			: ctx.query.shift_definition({
-					name: 'kiosk',
-					where: { entity_id: { eq: planned.entity } },
-					limit: 10000
-				})
-	);
-	const shiftPatterns = $derived(
-		planned === null
-			? null
-			: ctx.query.shift_pattern({
-					name: 'kiosk',
-					where: { entity_id: { eq: planned.entity } },
-					limit: 10000
-				})
-	);
-	const publicHolidays = $derived(
-		planned === null
-			? null
-			: ctx.query.holiday({
-					name: 'kiosk',
-					where: {
-						entity_id: { eq: planned.entity },
-						published_at: { is_null: false },
-						or: [{ date: { eq: planned.date } }, { replaces: { eq: planned.date } }]
-					},
-					limit: 100
-				})
-	);
-	const leaveEntries = $derived(
-		planned === null
-			? null
-			: ctx.query.leave_catalog_entry({
-					name: schedule ? 'kiosk' : 'board',
-					where: {
-						employment_id: { eq: planned.stint },
-						leave_catalog_entry_day: { some: { incurred_on: { eq: planned.date } } }
-					},
-					limit: 1000
-				})
-	);
+	const shiftDefinitions = $derived.by(() => {
+		if (planned === null) return null;
+		// fuselage-check:allow page-read-waterfall -- the shifts are of the stint's own company
+		return ctx.query.shift_definition({
+			name: 'kiosk',
+			where: { entity_id: { eq: planned.entity } },
+			// fuselage-check:allow page-read-limit -- one company's shifts, every one a choice
+			limit: 10000
+		});
+	});
+	const shiftPatterns = $derived.by(() => {
+		if (planned === null) return null;
+		// fuselage-check:allow page-read-waterfall -- the patterns are of the stint's own company
+		return ctx.query.shift_pattern({
+			name: 'kiosk',
+			where: { entity_id: { eq: planned.entity } },
+			// fuselage-check:allow page-read-limit -- one company's patterns, the day's is among them
+			limit: 10000
+		});
+	});
+	const publicHolidays = $derived.by(() => {
+		if (planned === null) return null;
+		// fuselage-check:allow page-read-waterfall -- the holidays are of the stint's own company
+		return ctx.query.holiday({
+			name: 'kiosk',
+			where: {
+				entity_id: { eq: planned.entity },
+				published_at: { is_null: false },
+				or: [{ date: { eq: planned.date } }, { replaces: { eq: planned.date } }]
+			},
+			limit: 100
+		});
+	});
+	const leaveEntries = $derived.by(() => {
+		if (planned === null) return null;
+		// fuselage-check:allow page-read-waterfall -- the day is planned once its stint is known
+		return ctx.query.leave_catalog_entry({
+			name: schedule ? 'kiosk' : 'board',
+			where: {
+				employment_id: { eq: planned.stint },
+				leave_catalog_entry_day: { some: { incurred_on: { eq: planned.date } } }
+			},
+			// fuselage-check:allow page-read-limit -- one person's leave on one day
+			limit: 1000
+		});
+	});
 
 	const projected = $derived.by<{
 		readonly shift: ShiftRow | null;
@@ -440,8 +444,8 @@
 		{:else}
 			{#each items as item, index (index)}
 				{@const minutes = minutesOf(item)}
-				<Surface tone="subtle" padding="sm" radius="control">
-					<div class="grid gap-3 sm:grid-cols-[1fr_7rem_auto] sm:items-end">
+				<Surface tone="subtle" padding="sm" radius="control" class="@container">
+					<div class="grid gap-3 @md:grid-cols-[1fr_7rem_auto] @md:items-end">
 						<FieldControl id={`${field.id}-${index}-range`} label={ctx.t('roster.interval_range')}>
 							<Cluster gap="sm" align="center">
 								<TimeRangeInput

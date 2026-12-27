@@ -112,11 +112,15 @@
 				})
 	);
 	const settingsCode = $derived(company?.current?.rows[0]?.settings_code ?? null);
-	const paidIn = $derived(
-		settingsCode === null
-			? null
-			: ctx.query.jurisdiction({ name: 'default', where: { code: { eq: settingsCode } }, limit: 1 })
-	);
+	const paidIn = $derived.by(() => {
+		if (settingsCode === null) return null;
+		// fuselage-check:allow page-read-waterfall -- the currency is that of the law the run's company names
+		return ctx.query.jurisdiction({
+			name: 'default',
+			where: { code: { eq: settingsCode } },
+			limit: 1
+		});
+	});
 	const MONEY = $derived(moneyKind(paidIn?.current?.rows[0]?.currency));
 </script>
 

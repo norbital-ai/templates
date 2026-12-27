@@ -63,16 +63,17 @@
 	const groupOptions = $derived(groups.map((row) => ({ value: row.id, label: row.name })));
 	const schedule = $derived(jsonObject(group?.payment_schedule ?? {}));
 	// the group's on-cycle runs: a cycle has one, and none is made before the last closed
-	const runs = $derived(
-		group === undefined
-			? null
-			: ctx.query.payroll_run({
-					name: 'payroll',
-					where: { pay_group_id: { eq: group.id }, kind: { eq: 'ON_CYCLE' } },
-					order_by: { period: 'desc' },
-					limit: 1000
-				})
-	);
+	const runs = $derived.by(() => {
+		if (group === undefined) return null;
+		// fuselage-check:allow page-read-waterfall -- the pay group is the company's only one or HR's choice, known once they are read
+		return ctx.query.payroll_run({
+			name: 'payroll',
+			where: { pay_group_id: { eq: group.id }, kind: { eq: 'ON_CYCLE' } },
+			order_by: { period: 'desc' },
+			// fuselage-check:allow page-read-limit -- one pay group's cycles: the months offered are those none of them is of
+			limit: 1000
+		});
+	});
 	const taken = $derived(runs?.current?.rows);
 	const cycles = $derived.by(() => {
 		if (taken === undefined) return [];
@@ -101,34 +102,36 @@
 	let cycle = $state<string | null>(null);
 
 	// everyone the group has paid under its terms, and the open ad hoc entries an off-cycle run may pay
-	const listed = $derived(
-		open && group !== undefined
-			? ctx.query.employment({
-					name: 'names',
-					where: {
-						entity_id: { eq: companyId },
-						terms: { some: { pay_group_id: { eq: group.id } } }
-					},
-					omit: ['entity_id', 'terms'],
-					order_by: { employee_number: 'asc' },
-					limit: 10000
-				})
-			: null
-	);
-	const unpaid = $derived(
-		open && group !== undefined
-			? ctx.query.adhoc_catalog_entry({
-					name: 'open',
-					where: {
-						employment_id: { is: { entity_id: { eq: companyId } } },
-						payroll_run_id: { is_null: true },
-						catalog_code: { in: [...offCycleCodes.keys()] }
-					},
-					omit: ['payroll_run_id'],
-					limit: 10000
-				})
-			: null
-	);
+	const listed = $derived.by(() => {
+		if (!open || group === undefined) return null;
+		// fuselage-check:allow page-read-waterfall -- the pay group is the company's only one or HR's choice, known once they are read
+		return ctx.query.employment({
+			name: 'names',
+			where: {
+				entity_id: { eq: companyId },
+				terms: { some: { pay_group_id: { eq: group.id } } }
+			},
+			omit: ['entity_id', 'terms'],
+			order_by: { employee_number: 'asc' },
+			// fuselage-check:allow page-read-limit -- everyone the pay group has paid is a choice, a person once however many stints
+			limit: 10000
+		});
+	});
+	const unpaid = $derived.by(() => {
+		if (!open || group === undefined) return null;
+		// fuselage-check:allow page-read-waterfall -- the codes are those of the company's law, which its own row names
+		return ctx.query.adhoc_catalog_entry({
+			name: 'open',
+			where: {
+				employment_id: { is: { entity_id: { eq: companyId } } },
+				payroll_run_id: { is_null: true },
+				catalog_code: { in: [...offCycleCodes.keys()] }
+			},
+			omit: ['payroll_run_id'],
+			// fuselage-check:allow page-read-limit -- every unpaid entry of the company is a choice
+			limit: 10000
+		});
+	});
 	let who = $state<string[]>([]);
 	let what = $state<string[]>([]);
 	const stints = $derived(listed?.current?.rows ?? []);

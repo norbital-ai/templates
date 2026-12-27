@@ -106,7 +106,7 @@
 </script>
 
 <Center measure="full" class="max-w-3xl py-6">
-	<Stack as="section" gap="lg" class="rounded-md border bg-card p-5 sm:p-7">
+	<Stack as="section" gap="lg" class="rounded-md border bg-card p-6">
 		<Inline as="header" gap="md" class="border-b pb-5">
 			<Frame ratio="square" class="size-11 rounded-lg bg-muted">
 				<Icon name="lucide:keyboard" class="size-5" />
@@ -158,7 +158,7 @@
 			<Cluster gap="md" class="border-t pt-6">
 				<div class="min-w-0 grow basis-48">
 					<p class="truncate text-sm font-medium">{chosen.name}</p>
-					<p class="mt-1 font-mono text-meta">{chosen.numbers}</p>
+					<p class="pt-1 font-mono text-meta">{chosen.numbers}</p>
 				</div>
 				<Button
 					class="h-11"

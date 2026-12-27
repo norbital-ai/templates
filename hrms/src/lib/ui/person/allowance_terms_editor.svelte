@@ -61,7 +61,7 @@
 
 <Stack gap="sm">
 	{#each entries as [code, value], index (code)}
-		<Inline gap="sm" class="items-center">
+		<Inline gap="sm">
 			<Combobox
 				id={`${field.id}-${index}`}
 				disabled={field.disabled}

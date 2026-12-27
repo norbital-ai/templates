@@ -39,6 +39,7 @@
 					name: 'kiosk',
 					where: { entity_id: { eq: scope.id }, effective_range: { overlaps: { from, to } } },
 					omit: ['entity_id', 'employee_number'],
+					// fuselage-check:allow page-read-limit -- every stint of the twelve months counts as a headcount, a hire or a leaver
 					limit: 10000
 				});
 	});
@@ -56,6 +57,9 @@
 		}))
 	);
 	const today = $derived(String(clock.today));
+	const percents = $derived(
+		new Intl.NumberFormat(ctx.locale, { style: 'percent', maximumFractionDigits: 1 })
+	);
 	const current = $derived(
 		stints?.current === undefined
 			? undefined
@@ -115,7 +119,7 @@
 		{:else if error != null}
 			<p class="text-sm text-destructive" role="alert">{error}</p>
 		{:else}
-			<!-- repository-health:allow UI27 -- a 1px hairline between the cards; the gap scale has none -->
+			<!-- fuselage-check:allow banned-layout-class -- a 1px hairline between the cards; the gap scale has none -->
 			<Columns count={2} gap="none" class="gap-px rounded-lg border bg-border">
 				<Stack gap="none" class="bg-card p-4">
 					<p class="text-xs font-medium text-muted-foreground">{ctx.t('app.people.current')}</p>
@@ -126,12 +130,7 @@
 						{ctx.t('app.people.turnover_12m')}
 					</p>
 					<p class="text-metric">
-						{turnover === null
-							? '—'
-							: new Intl.NumberFormat(ctx.locale, {
-									style: 'percent',
-									maximumFractionDigits: 1
-								}).format(turnover / 100)}
+						{turnover === null ? '—' : percents.format(turnover / 100)}
 					</p>
 				</Stack>
 			</Columns>
@@ -146,7 +145,7 @@
 		<p class="text-sm text-destructive" role="alert">{error}</p>
 	{:else}
 		<div class="min-w-0 rounded-lg border bg-card p-4">
-			<div class="mb-2 flex items-center gap-1">
+			<div class="flex items-center gap-1 pb-2">
 				<h2 class="text-sm font-medium">{ctx.t('app.people.chart_title')}</h2>
 				<DescriptionHint text={ctx.t('app.people.chart_description')} />
 			</div>

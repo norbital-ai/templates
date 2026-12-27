@@ -66,6 +66,7 @@
 				or: [{ entity_id: { eq: entity } }, { partner_id: { eq: entity } }],
 				year: { eq: year }
 			},
+			// fuselage-check:allow page-read-limit -- one company's filings of one year, every version listed
 			limit: 1000
 		})
 	);

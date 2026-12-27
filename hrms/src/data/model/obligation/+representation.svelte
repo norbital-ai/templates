@@ -72,6 +72,7 @@
 					id: { in: ids.slice(i * 1000, (i + 1) * 1000) }
 				}))
 			},
+			// fuselage-check:allow page-read-limit -- the names of the people one filing holds, read by their ids
 			limit: 10000
 		});
 	});

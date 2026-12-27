@@ -60,15 +60,15 @@
 	);
 	const slip = $derived(owner?.current?.rows[0]);
 	const law = $derived(slip?.payroll_run_id?.entity_id?.settings_code);
-	const paidIn = $derived(
-		law === undefined
-			? null
-			: ctx.query.jurisdiction({
-					name: 'default',
-					where: { code: { eq: law } },
-					limit: 1
-				})
-	);
+	const paidIn = $derived.by(() => {
+		if (law === undefined) return null;
+		// fuselage-check:allow page-read-waterfall -- the currency is that of the law the payslip's company names
+		return ctx.query.jurisdiction({
+			name: 'default',
+			where: { code: { eq: law } },
+			limit: 1
+		});
+	});
 	const currency = $derived(paidIn?.current?.rows[0]?.currency);
 	const scale = $derived(moneyKind(currency).scale);
 	/** Whether an exit settled this leave row by paying days out, or by taking days back: one payslip may hold both. */
@@ -133,11 +133,10 @@
 		return undefined;
 	};
 
+	const quantities = $derived(new Intl.NumberFormat(ctx.locale, { maximumFractionDigits: 4 }));
 	const measure = (line: Line) => {
 		if (line.quantity === undefined || line.unit === undefined || line.unit === 'MONEY') return '';
-		const count = new Intl.NumberFormat(ctx.locale, { maximumFractionDigits: 4 }).format(
-			line.quantity
-		);
+		const count = quantities.format(line.quantity);
 		if (line.unit === 'DAY')
 			return ctx.t(
 				line.quantity === 1 ? 'app.payroll.unit.day_one' : 'app.payroll.unit.day_other',
@@ -195,7 +194,7 @@
 		justify="between"
 		align="start"
 		gap="md"
-		class={['text-sm', options.subtotal ? 'mt-1 border-t py-2 font-medium' : 'py-1.5'].join(' ')}
+		class={['text-sm', options.subtotal ? 'border-t py-2 font-medium' : 'py-1.5'].join(' ')}
 	>
 		<Stack gap="none">
 			<Inline gap="xs">

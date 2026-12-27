@@ -9,6 +9,7 @@ import { DateTime } from 'effect';
 export type Punch = StartOutput<'kiosk_punch'>;
 
 export const punchTime = (locale: string, time: string): string =>
+	// fuselage-check:allow intl-per-call -- once per punch a station shows
 	new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit' }).format(
 		DateTime.toDateUtc(DateTime.makeUnsafe(time))
 	);

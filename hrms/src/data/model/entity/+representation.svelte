@@ -70,6 +70,7 @@
 	const jurisdictions = ctx.query.jurisdiction({
 		name: 'default',
 		order_by: { name: 'asc' },
+		// fuselage-check:allow page-read-limit -- the laws of the countries the workspace serves, every one a choice
 		limit: 1000
 	});
 	const zones = Intl.supportedValuesOf('timeZone').map((value) => ({
@@ -92,6 +93,7 @@
 			: ctx.query.entity_change({
 					name: 'row',
 					where: { entity_id: { eq: record.id } },
+					// fuselage-check:allow page-read-limit -- one company's dated changes, every one on its timeline
 					limit: 10000
 				})
 	);
@@ -104,6 +106,7 @@
 			: ctx.query.entity_hr_controller({
 					name: 'default',
 					where: { entity_id: { eq: record.id } },
+					// fuselage-check:allow page-read-limit -- the few people named for one company, every one listed
 					limit: 1000,
 					omit: ['entity_id']
 				})
@@ -116,16 +119,16 @@
 			storedAssignments.flatMap((row) => (row.user_id === null ? [] : [row.user_id.id]))
 	);
 	// only the people named: the picker searches the rest
-	const named = $derived(
-		assignedUserIds.length === 0
-			? null
-			: ctx.query.sys_user({
-					name: 'default',
-					where: { id: { in: [...assignedUserIds] } },
-					omit: ['telegram', 'slack', 'discord', 'preferences'],
-					limit: assignedUserIds.length
-				})
-	);
+	const named = $derived.by(() => {
+		if (assignedUserIds.length === 0) return null;
+		// fuselage-check:allow page-read-waterfall -- the names are of the people assigned and of those just picked, not saved yet
+		return ctx.query.sys_user({
+			name: 'default',
+			where: { id: { in: [...assignedUserIds] } },
+			omit: ['telegram', 'slack', 'discord', 'preferences'],
+			limit: assignedUserIds.length
+		});
+	});
 	const userById = $derived(new Map((named?.current?.rows ?? []).map((u) => [u.id, u] as const)));
 	const addController = (next: Id<'sys_user'> | null) => {
 		if (next === null || assignedUserIds.includes(next)) return;

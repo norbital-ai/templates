@@ -422,7 +422,7 @@
 					</div>
 				</div>
 
-				<Stack gap="xs" align="center" class="min-h-16 w-full max-w-sm justify-center">
+				<Stack gap="xs" align="center" justify="center" class="min-h-16 w-full max-w-sm">
 					{#if enrollment._tag === 'loading_model'}
 						<ModelStatus
 							{ctx}

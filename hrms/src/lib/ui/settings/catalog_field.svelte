@@ -35,7 +35,7 @@
 		/** What is left of a row, shown beside it (`null`: no cap); a row with nothing left is not offered. */
 		leftOf?: (row: JsonObject) => number | null;
 	} = $props();
-	const amount = (value: number) => new Intl.NumberFormat(ctx.locale).format(value);
+	const amounts = $derived(new Intl.NumberFormat(ctx.locale));
 	const clock = ctx.clock('day');
 	const form = use_form();
 	const entity = $derived(form?.get('entity_id'));
@@ -49,6 +49,7 @@
 			: null
 	);
 	const code = $derived(law ?? company?.current?.rows[0]?.settings_code);
+	// fuselage-check:allow page-read-waterfall -- the law is the one the chosen company's row names
 	const laws = pageLaws(ctx, () => (code === undefined ? [] : [code]));
 	const day = $derived.by(() => {
 		const on = dated === undefined ? undefined : form?.get(dated);
@@ -64,7 +65,9 @@
 						value: String(row.code),
 						label: enum_text(String(row.code)),
 						...(typeof row.description === 'string' ? { description: row.description } : {}),
-						...(left === null ? {} : { suffix: ctx.t('claim.left', { amount: amount(left) }) })
+						...(left === null
+							? {}
+							: { suffix: ctx.t('claim.left', { amount: amounts.format(left) }) })
 					}
 				];
 			})

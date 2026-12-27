@@ -31,6 +31,7 @@
 	import CatalogTabs from './catalog_tabs.svelte';
 
 	let { ctx }: { ctx: PageContext } = $props();
+	// fuselage-check:allow page-read-limit -- the laws of the countries the workspace serves, every one a choice
 	const all = ctx.query.jurisdiction({ name: 'default', order_by: { code: 'asc' }, limit: 1000 });
 	const clock = ctx.clock('day');
 	let chosen = $state<string | null>(null);
@@ -38,6 +39,7 @@
 	const day = $derived(picked ?? clock.today);
 	const heads = $derived(all.current?.rows ?? []);
 	const head = $derived(heads.find((row) => row.code === chosen) ?? heads[0]);
+	// fuselage-check:allow page-read-waterfall -- the page opens on the first law of the list
 	const read = $derived(head === undefined ? null : lawChain(ctx, head.code));
 	const chain = $derived(read?.current?.rows ?? []);
 	const law = $derived(

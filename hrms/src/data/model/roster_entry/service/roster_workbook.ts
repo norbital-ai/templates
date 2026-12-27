@@ -227,6 +227,7 @@ export const changedDays = Effect.fnUntraced(function* (
 /** An instant as a sheet's clock cell on `date` in `zone`: its time, with its date when it falls on another day. */
 export const clockText = (zone: string) => {
 	// sv-SE writes `YYYY-MM-DD HH:mm`, the form a cell reads back
+	// fuselage-check:allow intl-per-call -- once per workbook: its clock is its company's zone
 	const local = new Intl.DateTimeFormat('sv-SE', {
 		timeZone: zone,
 		dateStyle: 'short',

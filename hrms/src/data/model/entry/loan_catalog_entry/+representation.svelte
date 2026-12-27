@@ -63,8 +63,8 @@
 	let draftState = $state<DraftState>({ mode: 'auto' });
 	let nextLocal = 0;
 
-	const moneyText = (amount: number) =>
-		new Intl.NumberFormat('en', { useGrouping: false, maximumFractionDigits: 20 }).format(amount);
+	const PLAIN = new Intl.NumberFormat('en', { useGrouping: false, maximumFractionDigits: 20 });
+	const moneyText = (amount: number) => PLAIN.format(amount);
 
 	const repaymentsQuery = $derived(
 		record === null || view.mode === 'create'
@@ -73,6 +73,7 @@
 					name: 'row',
 					where: { loan_id: { eq: record.id } },
 					order_by: { paid_on: 'asc' },
+					// fuselage-check:allow page-read-limit -- one loan's repayments, every one on its schedule
 					limit: 10000
 				})
 	);

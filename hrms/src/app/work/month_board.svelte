@@ -92,6 +92,7 @@
 		ctx.query.shift_definition({
 			name: 'kiosk',
 			where: { entity_id: { eq: companyId } },
+			// fuselage-check:allow page-read-limit -- one company's shifts, every one a choice on the board
 			limit: 10000
 		})
 	);
@@ -99,6 +100,7 @@
 		ctx.query.shift_pattern({
 			name: 'kiosk',
 			where: { entity_id: { eq: companyId } },
+			// fuselage-check:allow page-read-limit -- one company's patterns, every one a choice on the board
 			limit: 10000
 		})
 	);
@@ -109,6 +111,7 @@
 			employment_id: { is: { entity_id: { eq: companyId } } },
 			work_date: { gte: fromDate, lte: toDate }
 		},
+		// fuselage-check:allow page-read-limit -- the board draws every day of the month for everyone, and reads on past this many
 		limit: 10000
 	} as const);
 	// Keyed by company + month; fires in parallel with the company's (no waterfall) and bounds stints and leave to the visible month.
@@ -120,6 +123,7 @@
 				effective_range: { overlaps: { from: fromDate, to: toDate } }
 			},
 			order_by: { employee_number: 'asc' },
+			// fuselage-check:allow page-read-limit -- everyone employed that month has a line on the board
 			limit: 10000
 		})
 	);
@@ -132,6 +136,7 @@
 				published_at: { is_null: false },
 				or: [{ date: { gte: fromDate, lte: toDate } }, { replaces: { gte: fromDate, lte: toDate } }]
 			},
+			// fuselage-check:allow page-read-limit -- one company's holidays of one month
 			limit: 10000
 		})
 	);
@@ -143,6 +148,7 @@
 				encashment: { eq: false },
 				leave_catalog_entry_day: { some: { incurred_on: { gte: fromDate, lte: toDate } } }
 			},
+			// fuselage-check:allow page-read-limit -- the board draws every leave of the month
 			limit: 10000
 		})
 	);

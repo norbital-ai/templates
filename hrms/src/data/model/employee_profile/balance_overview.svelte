@@ -152,6 +152,7 @@
 						}
 					},
 					omit: ['payroll_run_id'],
+					// fuselage-check:allow page-read-limit -- one person's payslips of one year: what was paid is the sum of their lines
 					limit: 1000,
 					as_of: 'approved'
 				})

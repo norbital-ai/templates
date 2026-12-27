@@ -321,7 +321,7 @@
 					<span class="block text-micro tabular-nums text-muted-foreground">
 						{Number(date.slice(8))}
 					</span>
-					<div class="mt-1 flex flex-1 flex-col gap-0.5">
+					<div class="flex flex-1 flex-col gap-0.5 pt-1">
 						{#each PARTS as part (part)}
 							{@const key = slotKey(date, part)}
 							<button

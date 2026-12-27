@@ -33,6 +33,7 @@
 	const t = ctx.t;
 	const clock = ctx.clock('day');
 	let date = $state<PlainDate>(clock.today);
+	const PLAIN = new Intl.NumberFormat('en', { useGrouping: false, maximumFractionDigits: 20 });
 	let chosen = $state<string | null>(null);
 	let amount = $state<number | null>(null);
 	let note = $state('');
@@ -42,8 +43,10 @@
 		name: 'chain',
 		where: { employee_id: { eq: employeeId } },
 		omit: ['employee_id'],
+		// fuselage-check:allow page-read-limit -- one person's stints, few in a working life
 		limit: 1000
 	});
+	// fuselage-check:allow page-read-waterfall -- the laws are those of the companies the person's stints name
 	const laws = pageLaws(ctx, () => [
 		...new Set((stints.current?.rows ?? []).flatMap((row) => row.entity_id?.settings_code ?? []))
 	]);
@@ -102,10 +105,7 @@
 					account,
 					code: chosen.slice(chosen.indexOf(':') + 1),
 					measure: account === 'claim' ? 'limit' : 'entitled',
-					amount: new Intl.NumberFormat('en', {
-						useGrouping: false,
-						maximumFractionDigits: 20
-					}).format(Math.abs(amount)),
+					amount: PLAIN.format(Math.abs(amount)),
 					unit,
 					effective_on: date,
 					note: note.trim()
