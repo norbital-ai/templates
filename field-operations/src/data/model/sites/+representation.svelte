@@ -43,40 +43,41 @@
 				})
 	);
 	const historyEntries = $derived<TimelineEntry[]>(
-		(historyQuery?.current?.rows ?? []).map((row) => ({
-			key: row.id,
-			icon: row.status === 'completed' ? 'lucide:check-circle-2' : 'lucide:clock',
-			tone: row.status === 'completed' ? 'success' : 'warning',
-			title: ctx.text(row, 'title'),
-			line: [
-				...(row.dispatched_at
-					? [
-							`${t('component.dispatched')} ${format({ kind: 'instant' }, row.dispatched_at, { locale: ctx.locale, ...(ctx.tz == null ? {} : { zone: ctx.tz }) })}`
-						]
-					: []),
-				...(row.completed_at
-					? [
-							`${t('component.completed')} ${format({ kind: 'instant' }, row.completed_at, { locale: ctx.locale, ...(ctx.tz == null ? {} : { zone: ctx.tz }) })}`
-						]
-					: []),
-				...(row.amount_charged != null
-					? [format({ kind: 'money' }, row.amount_charged, { locale: ctx.locale })]
-					: []),
-				...(row.location_address ? [row.location_address] : [])
-			],
-			mark: {
-				text: enum_text(row.status, {
-					t: (k) => words.t(k),
-					model: 'job_assignments',
-					field: 'status'
-				}),
-				variant: row.status === 'completed' ? ('success' as const) : ('outline' as const)
-			},
-			...(row.summary
-				? { notes: [{ kind: 'summary', text: ctx.text(row, 'summary') ?? row.summary }] }
-				: {}),
-			interaction: { kind: 'pick', onpick: () => open_record('job_assignments', row.id) }
-		}))
+		(historyQuery?.current?.rows ?? []).map((row) => {
+			const summary = ctx.text(row, 'summary');
+			return {
+				key: row.id,
+				icon: row.status === 'completed' ? 'lucide:check-circle-2' : 'lucide:clock',
+				tone: row.status === 'completed' ? 'success' : 'warning',
+				title: ctx.text(row, 'title'),
+				line: [
+					...(row.dispatched_at
+						? [
+								`${t('component.dispatched')} ${format({ kind: 'instant' }, row.dispatched_at, { locale: ctx.locale, ...(ctx.tz == null ? {} : { zone: ctx.tz }) })}`
+							]
+						: []),
+					...(row.completed_at
+						? [
+								`${t('component.completed')} ${format({ kind: 'instant' }, row.completed_at, { locale: ctx.locale, ...(ctx.tz == null ? {} : { zone: ctx.tz }) })}`
+							]
+						: []),
+					...(row.amount_charged != null
+						? [format({ kind: 'money' }, row.amount_charged, { locale: ctx.locale })]
+						: []),
+					...(row.location_address ? [row.location_address] : [])
+				],
+				mark: {
+					text: enum_text(row.status, {
+						t: (k) => words.t(k),
+						model: 'job_assignments',
+						field: 'status'
+					}),
+					variant: row.status === 'completed' ? ('success' as const) : ('outline' as const)
+				},
+				...(summary ? { notes: [{ kind: 'summary', text: summary }] } : {}),
+				interaction: { kind: 'pick', onpick: () => open_record('job_assignments', row.id) }
+			};
+		})
 	);
 </script>
 

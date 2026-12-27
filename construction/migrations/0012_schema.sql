@@ -39,6 +39,6 @@ create index "activities__gin__242392e1" on "activities" using gin (fus_search);
 -- step create:trigger:activities.store_i18n (additive)
 create trigger store_i18n before update of "title", "description" on "activities" for each row execute function "activities__i18n__624c9554"();
 
--- step create:index:activities.activities__ix__5aef6b5d (additive)
+-- step create:index:activities.activities__ix__9c308dc1 (additive)
 -- operational risk: writes-blocked, table-scan
-create index "activities__ix__5aef6b5d" on "activities" ("id") where ((btrim("title") <> '' and not coalesce("fus_i18n" ? 'title', false)) or (btrim("description") <> '' and not coalesce("fus_i18n" ? 'description', false)));
+create index "activities__ix__9c308dc1" on "activities" ("id") where (("title" ~ '\S' and not coalesce("fus_i18n" ? 'title', false)) or ("description" ~ '\S' and not coalesce("fus_i18n" ? 'description', false)));

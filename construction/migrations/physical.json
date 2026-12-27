@@ -1717,7 +1717,7 @@
 		"column activities.fus_search tsvector default fus_search_document(((((((((COALESCE(fus_record_label_activities_5885c30b(title), ''::text) || ' '::text) || COALESCE(title, ''::text)) || ' '::text) || COALESCE(description, ''::text)) || ' '::text) || COALESCE(store_i18n_text(fus_i18n, 'title'::text), ''::text)) || ' '::text) || COALESCE(store_i18n_text(fus_i18n, 'description'::text), ''::text))) generated",
 		"function activities__i18n__624c9554 CREATE OR REPLACE FUNCTION public.activities__i18n__624c9554()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$ begin if new.\"title\" is distinct from old.\"title\" then new.\"fus_i18n\" := new.\"fus_i18n\" - 'title'; end if; if new.\"description\" is distinct from old.\"description\" then new.\"fus_i18n\" := new.\"fus_i18n\" - 'description'; end if; return new; end $function$\n",
 		"function store_i18n_text CREATE OR REPLACE FUNCTION public.store_i18n_text(i18n jsonb, field text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE\nRETURN (SELECT string_agg(jsonb_each_text.value, ' '::text ORDER BY jsonb_each_text.key) AS string_agg FROM jsonb_each_text((store_i18n_text.i18n -> store_i18n_text.field)) jsonb_each_text(key, value) WHERE (jsonb_each_text.key <> 'of'::text))\n",
-		"index activities__ix__5aef6b5d CREATE INDEX  ON public.activities USING btree (id) WHERE (((btrim(title) <> ''::text) AND (NOT COALESCE((fus_i18n ? 'title'::text), false))) OR ((btrim(description) <> ''::text) AND (NOT COALESCE((fus_i18n ? 'description'::text), false))))",
+		"index activities__ix__9c308dc1 CREATE INDEX  ON public.activities USING btree (id) WHERE (((title ~ '\\S'::text) AND (NOT COALESCE((fus_i18n ? 'title'::text), false))) OR ((description ~ '\\S'::text) AND (NOT COALESCE((fus_i18n ? 'description'::text), false))))",
 		"trigger activities.store_i18n CREATE TRIGGER store_i18n BEFORE UPDATE OF title, description ON public.activities FOR EACH ROW EXECUTE FUNCTION activities__i18n__624c9554()"
 	],
 	"prefixes": {
@@ -20901,8 +20901,8 @@
 			1278,
 			1279,
 			1280,
-			1702,
 			1281,
+			1702,
 			1282,
 			1283,
 			1284,

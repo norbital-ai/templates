@@ -39,6 +39,6 @@ create index "job_assignments__gin__242392e1" on "job_assignments" using gin (fu
 -- step create:trigger:job_assignments.store_i18n (additive)
 create trigger store_i18n before update of "title", "nature", "description", "summary" on "job_assignments" for each row execute function "job_assignments__i18n__28158d9d"();
 
--- step create:index:job_assignments.job_assignments__ix__1d200d05 (additive)
+-- step create:index:job_assignments.job_assignments__ix__cad2a484 (additive)
 -- operational risk: writes-blocked, table-scan
-create index "job_assignments__ix__1d200d05" on "job_assignments" ("id") where ((btrim("title") <> '' and not coalesce("fus_i18n" ? 'title', false)) or (btrim("nature") <> '' and not coalesce("fus_i18n" ? 'nature', false)) or (btrim("description") <> '' and not coalesce("fus_i18n" ? 'description', false)) or (btrim("summary") <> '' and not coalesce("fus_i18n" ? 'summary', false)));
+create index "job_assignments__ix__cad2a484" on "job_assignments" ("id") where (("title" ~ '\S' and not coalesce("fus_i18n" ? 'title', false)) or ("nature" ~ '\S' and not coalesce("fus_i18n" ? 'nature', false)) or ("description" ~ '\S' and not coalesce("fus_i18n" ? 'description', false)) or ("summary" ~ '\S' and not coalesce("fus_i18n" ? 'summary', false)));

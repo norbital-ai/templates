@@ -1094,7 +1094,7 @@
 		"column job_assignments.fus_search tsvector default fus_search_document(((((((((((((COALESCE(fus_record_label_job_assignments_5885c30b(title), ''::text) || ' '::text) || COALESCE(title, ''::text)) || ' '::text) || COALESCE(nature, ''::text)) || ' '::text) || COALESCE(summary, ''::text)) || ' '::text) || COALESCE(store_i18n_text(fus_i18n, 'title'::text), ''::text)) || ' '::text) || COALESCE(store_i18n_text(fus_i18n, 'nature'::text), ''::text)) || ' '::text) || COALESCE(store_i18n_text(fus_i18n, 'summary'::text), ''::text))) generated",
 		"function job_assignments__i18n__28158d9d CREATE OR REPLACE FUNCTION public.job_assignments__i18n__28158d9d()\n RETURNS trigger\n LANGUAGE plpgsql\nAS $function$ begin if new.\"title\" is distinct from old.\"title\" then new.\"fus_i18n\" := new.\"fus_i18n\" - 'title'; end if; if new.\"nature\" is distinct from old.\"nature\" then new.\"fus_i18n\" := new.\"fus_i18n\" - 'nature'; end if; if new.\"description\" is distinct from old.\"description\" then new.\"fus_i18n\" := new.\"fus_i18n\" - 'description'; end if; if new.\"summary\" is distinct from old.\"summary\" then new.\"fus_i18n\" := new.\"fus_i18n\" - 'summary'; end if; return new; end $function$\n",
 		"function store_i18n_text CREATE OR REPLACE FUNCTION public.store_i18n_text(i18n jsonb, field text)\n RETURNS text\n LANGUAGE sql\n IMMUTABLE PARALLEL SAFE\nRETURN (SELECT string_agg(jsonb_each_text.value, ' '::text ORDER BY jsonb_each_text.key) AS string_agg FROM jsonb_each_text((store_i18n_text.i18n -> store_i18n_text.field)) jsonb_each_text(key, value) WHERE (jsonb_each_text.key <> 'of'::text))\n",
-		"index job_assignments__ix__1d200d05 CREATE INDEX  ON public.job_assignments USING btree (id) WHERE (((btrim(title) <> ''::text) AND (NOT COALESCE((fus_i18n ? 'title'::text), false))) OR ((btrim(nature) <> ''::text) AND (NOT COALESCE((fus_i18n ? 'nature'::text), false))) OR ((btrim(description) <> ''::text) AND (NOT COALESCE((fus_i18n ? 'description'::text), false))) OR ((btrim(summary) <> ''::text) AND (NOT COALESCE((fus_i18n ? 'summary'::text), false))))",
+		"index job_assignments__ix__cad2a484 CREATE INDEX  ON public.job_assignments USING btree (id) WHERE (((title ~ '\\S'::text) AND (NOT COALESCE((fus_i18n ? 'title'::text), false))) OR ((nature ~ '\\S'::text) AND (NOT COALESCE((fus_i18n ? 'nature'::text), false))) OR ((description ~ '\\S'::text) AND (NOT COALESCE((fus_i18n ? 'description'::text), false))) OR ((summary ~ '\\S'::text) AND (NOT COALESCE((fus_i18n ? 'summary'::text), false))))",
 		"trigger job_assignments.store_i18n CREATE TRIGGER store_i18n BEFORE UPDATE OF title, nature, description, summary ON public.job_assignments FOR EACH ROW EXECUTE FUNCTION job_assignments__i18n__28158d9d()"
 	],
 	"prefixes": {
@@ -14723,11 +14723,11 @@
 			759,
 			760,
 			761,
-			1079,
 			762,
 			763,
 			764,
 			765,
+			1079,
 			766,
 			767,
 			768,
