@@ -3,8 +3,8 @@
  * with, and the Apollo request and answer shapes `launch_cohort` and `sync_cohort` use
  * (https://docs.apollo.io/reference). Browser-safe: the sequence preview renders with the same helpers.
  */
-import { Effect, Option, Schema } from 'effect';
-import { instance_id, type AutomationCtx, type Id, type Row } from '@norbital-ai/fuselage';
+import { Effect, Schema } from 'effect';
+import type { AutomationCtx, Id, Row } from '@norbital-ai/fuselage';
 
 /** How `research_lead` writes a lead's first email until the workspace's outreach settings say otherwise. */
 export const EMAIL_GUIDANCE = [
@@ -96,13 +96,10 @@ export const renderSteps = (steps: readonly Step[], values: Values) =>
 
 // ── Apollo ──
 
-const ApolloConfiguration = Schema.Struct({
-	email_account_id: Schema.optionalKey(Schema.NullOr(Schema.String))
-});
-/** The one active Apollo account and its mailbox; `null` when none or several are active (ambiguous routing). */
 /** The members a cohort launches or syncs in one run; a larger cohort is refused, never cut short. */
 export const COHORT_MEMBERS = 2_000;
 
+/** The one active Apollo account and its mailbox; `null` when none or several are active (ambiguous routing). */
 export const apolloAccount = Effect.fnUntraced(function* (ctx: Pick<AutomationCtx, 'query'>) {
 	const accounts = (yield* ctx.query.sys_integration({
 		name: 'default',
@@ -113,11 +110,8 @@ export const apolloAccount = Effect.fnUntraced(function* (ctx: Pick<AutomationCt
 	const [account] = accounts;
 	if (account === undefined || accounts.length > 1) return null;
 	return {
-		instance: instance_id('apollo', account),
-		email_account_id: Option.match(
-			Schema.decodeUnknownOption(ApolloConfiguration)(account.configuration),
-			{ onNone: () => null, onSome: (configuration) => configuration.email_account_id ?? null }
-		)
+		instance: account.id,
+		email_account_id: account.configuration.email_account_id ?? null
 	};
 });
 

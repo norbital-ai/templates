@@ -164,12 +164,6 @@ export default messages({
 	'component.purchase_orders': '采购订单',
 	'component.kingdee_off': '金蝶同步已关闭',
 	'component.kingdee_connection_error': '金蝶连接异常。请查看设置 → 连接 → 集成。',
-	'component.kingdee_review_needed': '金蝶同步需要核对',
-	'component.kingdee_badge_not_configured': '金蝶 · 未配置',
-	'component.kingdee_badge_off': '金蝶 · 未连接',
-	'component.kingdee_badge_healthy': '金蝶 · 正常',
-	'component.kingdee_badge_unhealthy': '金蝶 · 连接异常',
-	'component.kingdee_badge_attention': '金蝶 · 待处理',
 	'component.preview_quotation': '预览报价单',
 	'component.preview_contract': '预览合同',
 	'component.include_company_stamp': '加盖公司印章',
@@ -1138,14 +1132,8 @@ export default messages({
 	'component.kingdee_not_configured': '未配置金蝶连接',
 	'component.kingdee_not_configured_sync':
 		'请先在“设置 → 连接 → 集成”中配置并验证金蝶连接，再关联订单。',
-	'component.kingdee_not_configured_hint':
-		'尚未配置金蝶连接。请联系管理员在“设置 → 连接 → 集成”中连接金蝶，以同步基础资料、订单、库存与报表。',
-	'component.kingdee_not_configured_admin_hint':
-		'尚未配置金蝶连接。请在“设置 → 连接 → 集成”中配置并验证金蝶连接以开启实时同步。',
 	'component.kingdee_off_sync':
 		'金蝶同步已关闭。请先在“设置 → 连接 → 集成”中连接并验证金蝶后再关联。',
-	'component.kingdee_off_hint':
-		'金蝶实时同步已关闭。当前数据反映上次同步快照；订单同步及金蝶信用额度直写将在“设置 → 连接 → 集成”连接并验证后生效。',
 	'component.kingdee_attention_hint': '部分金蝶同步任务异常，请在“设置 → 连接 → 集成”中查看详情。',
 	'component.kingdee_connection_error_sync':
 		'金蝶连接异常。请先在“设置 → 连接 → 集成”中排查连接问题后再关联。',

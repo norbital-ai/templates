@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, layer } from '@effect/vitest';
-import { Instant, instance_id, type SnapshotQuery, type SyncCtx } from '@norbital-ai/fuselage';
+import { Instant, type SnapshotQuery, type SyncCtx } from '@norbital-ai/fuselage';
 import type { DatabaseResult } from '@norbital-ai/fuselage/engine';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { committed, held } from '@norbital-ai/fuselage-cli/test';
@@ -13,6 +13,7 @@ import {
 	judge,
 	readCreditReleaseSource
 } from '../src/integration/kingdee/credit-release-source.js';
+import { ledgersRead } from '../src/integration/kingdee/ledger.js';
 import {
 	allocateDeliverySlots,
 	computeCreditExposure,
@@ -381,7 +382,7 @@ const setup = Effect.fnUntraced(function* (over: { policy?: string; writes?: boo
 	const admin = yield* t.as(t.admin);
 	const finance = yield* t.as(t.member(['finance'], { teams: ['finance'] }));
 	const manager = yield* t.as(t.member(['manager'], { teams: ['commercial_managers'] }));
-	const instance = fixtureId('sys_integration', 'kingdee');
+	const { id: instance } = firstRow((yield* admin.query.sys_integration(ledgersRead)).rows);
 	yield* admin.update.sys_integration([
 		{
 			target: { id: instance },
@@ -1073,16 +1074,12 @@ layer(releasing, { excludeTestServices: true })('a credit release', (it) => {
 
 				// Partial unique constraint `one_open_per_party` allows at most one open blocked cycle per (source, party)
 				if (!blockedRow.party) throw new Error('Expected party on blocked row');
-				const kingdeeInstance = instance_id('kingdee', {
-					id: s.instance,
-					integration: 'kingdee'
-				});
 				expect(
 					yield* Effect.flip(
 						s.admin.create.credit_releases([
 							{
 								external_code: 'party:101:dup',
-								source: kingdeeInstance,
+								source: s.instance,
 								party: blockedRow.party.id,
 								currency: 'CNY',
 								source_status: 'blocked',
@@ -1198,11 +1195,7 @@ layer(releasing, { excludeTestServices: true })('a credit release', (it) => {
 				}
 			};
 
-			const kingdeeInstance = instance_id('kingdee', {
-				id: s.instance,
-				integration: 'kingdee'
-			});
-			const page = yield* readCreditReleaseSource(kingdeeInstance, null, fakeCtx);
+			const page = yield* readCreditReleaseSource(s.instance, null, fakeCtx);
 			expect(approvedMidPoll).toBe(true);
 			// Because nothing on 9931 changed, no redundant overwrite was emitted; even if a sync write runs with updated metadata, the concurrent approval & approved_content_hash stay intact!
 			expect(page.rows.find((one) => one.external_code === row.external_code)).toBeUndefined();
@@ -1315,10 +1308,6 @@ layer(releasing, { excludeTestServices: true })('a credit release', (it) => {
 				const settlement = firstRow(
 					(yield* s.admin.query.settlements({ name: 'default', limit: 1 })).rows
 				);
-				const instance = instance_id('kingdee', {
-					id: fixtureId('sys_integration', 'kingdee'),
-					integration: 'kingdee'
-				});
 				const order1 = committed(
 					yield* s.admin.create.orders([
 						{
@@ -1348,7 +1337,7 @@ layer(releasing, { excludeTestServices: true })('a credit release', (it) => {
 					yield* s.t.db.write({
 						text: `UPDATE orders SET linked = true, ledger = $1, kingdee = $2::jsonb WHERE id = $3`,
 						params: [
-							instance,
+							s.instance,
 							JSON.stringify({
 								fid,
 								reference: `SO-${fid}`,

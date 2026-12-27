@@ -1,14 +1,10 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { ConnectionBadge, type PageContext } from '@norbital-ai/fuselage/page';
 	import { Effect } from 'effect';
 	let { ctx }: { ctx: PageContext } = $props();
 	import { EmptyState, Table, Tabs, format, type Col } from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
-	import {
-		kingdeeIntegrationRead,
-		workspaceKingdeeSummary
-	} from '../../../integration/kingdee/connection-status.js';
-	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
+	import { ledgersRead } from '../../../integration/kingdee/ledger.js';
 	import {
 		downloadWorkbook,
 		exportAction,
@@ -31,12 +27,11 @@
 
 	const clock = ctx.clock('minute');
 	const day = ctx.clock('day');
-	const kingdeeRead = $derived(
-		ctx.catalog?.sys_integration ? ctx.query.sys_integration(kingdeeIntegrationRead) : null
+	const ledgers = $derived(
+		ctx.catalog?.sys_integration ? ctx.query.sys_integration(ledgersRead) : null
 	);
-	const kingdeeInstances = $derived(kingdeeRead?.current?.rows ?? null);
 	const disconnected = $derived(
-		kingdeeInstances !== null && workspaceKingdeeSummary(kingdeeInstances).state !== 'connected'
+		ledgers?.current?.rows.every(({ state }) => state !== 'connected') === true
 	);
 	const stockTabs = new Set(['stock', 'products', 'warehouses']);
 	const initialTab = (() => {
@@ -308,7 +303,7 @@
 	variant="full"
 >
 	{#snippet actions()}
-		<KingdeeStatusBadge {ctx} read={kingdeeRead} />
+		<ConnectionBadge {ctx} of="kingdee" name={ctx.t('component.kingdee')} />
 	{/snippet}
 	<Stack size="fill" gap="sm">
 		<Tabs

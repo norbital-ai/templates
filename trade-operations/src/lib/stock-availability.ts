@@ -1,6 +1,6 @@
 import type { Id, PlainDate, QueryAnswer, QueryRow } from '@norbital-ai/fuselage';
 import { BigDecimal, Duration, type Effect } from 'effect';
-import { confirmedAt, feeds } from '../integration/kingdee/connection-status.js';
+import { confirmedAt, feeds, ledgersRead } from '../integration/kingdee/ledger.js';
 import { firstOfMonth } from './period.js';
 import {
 	datedAhead,
@@ -36,10 +36,7 @@ export const openLinesRead = {
  * may read stock may make each of these reads. `stock_balance_history` is read only once a row is opened.
  */
 export const stockReads = <E>({ query }: Reader<E>, products?: readonly Id<'products'>[]) => ({
-	sys_integration: query.sys_integration({
-		name: 'default',
-		where: { integration: { eq: 'kingdee' } }
-	}),
+	sys_integration: query.sys_integration(ledgersRead),
 	products: query.products({
 		name: 'stock',
 		...(products ? { where: { id: { in: products } } } : {}),

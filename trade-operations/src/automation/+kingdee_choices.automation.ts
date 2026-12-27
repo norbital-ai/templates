@@ -1,4 +1,4 @@
-import { automation, instance_id } from '@norbital-ai/fuselage';
+import { automation } from '@norbital-ai/fuselage';
 import { Effect, Schema } from 'effect';
 import { sourceChoices } from '../integration/kingdee/sql.js';
 
@@ -45,8 +45,7 @@ export default automation({
 		});
 		const [instance] = sys_integration.rows;
 		if (!instance) return yield* ctx.refuse('errors.kingdee_choices_unread');
-		const connection = instance_id('kingdee', instance);
-		const read = yield* sourceChoices({ request: (op) => ctx.request(connection, op) }).pipe(
+		const read = yield* sourceChoices({ request: (op) => ctx.request(instance.id, op) }).pipe(
 			Effect.flatMap(Schema.decodeUnknownEffect(Rows)),
 			Effect.catch(() => ctx.refuse('errors.kingdee_choices_unread'))
 		);

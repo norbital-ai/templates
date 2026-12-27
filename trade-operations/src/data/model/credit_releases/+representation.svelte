@@ -24,10 +24,7 @@
 	} from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { Grid, Inline, Stack } from '@norbital-ai/ui/layout';
-	import {
-		kingdeeIntegrationRead,
-		workspaceKingdeeSummary
-	} from '../../../integration/kingdee/connection-status.js';
+	import { ledgersRead, writesCredit } from '../../../integration/kingdee/ledger.js';
 	import {
 		allocateDeliverySlots,
 		amountByFid,
@@ -53,8 +50,8 @@
 	const commercial = $derived(ctx.catalog?.credit_releases?.query === undefined);
 	const day = ctx.clock('day');
 	const isFinance = $derived(ctx.policies.includes('finance'));
-	const kingdeeRead = $derived(
-		ctx.catalog?.sys_integration ? ctx.query.sys_integration(kingdeeIntegrationRead) : null
+	const ledgers = $derived(
+		ctx.catalog?.sys_integration ? ctx.query.sys_integration(ledgersRead) : null
 	);
 	const owing = $derived(
 		view.mode !== 'create' && commercial && ctx.catalog?.account_entries
@@ -116,16 +113,13 @@
 			: null
 	);
 
-	const kingdeeSummary = $derived.by(() => {
-		const rows = kingdeeRead?.current?.rows;
-		if (!rows) return null;
-		const sourceId = view.mode !== 'create' ? view.record.source : null;
-		const matched = sourceId ? rows.filter((r) => r.id === sourceId) : rows;
-		return workspaceKingdeeSummary(matched);
+	const ledger = $derived.by(() => {
+		if (view.mode === 'create') return undefined;
+		const { source } = view.record;
+		return ledgers?.current?.rows.find(({ id }) => id === source);
 	});
-	const written = $derived(
-		kingdeeSummary?.state === 'connected' && kingdeeSummary.directCreditWrite
-	);
+	const disconnected = $derived(Boolean(ledgers?.current) && ledger?.state !== 'connected');
+	const written = $derived(ledger?.state === 'connected' && writesCredit(ledger.configuration));
 	const money = (amount: string) =>
 		format({ kind: 'money' }, amount, {
 			locale: ctx.locale,
@@ -301,8 +295,7 @@
 			rec.status === 'approved' &&
 			!rec.$approval &&
 			sync?.status === 'pending' &&
-			kingdeeSummary &&
-			kingdeeSummary.state !== 'connected'
+			disconnected
 		)
 			items.push(told(ctx.t('component.credit_release_sync_queued')));
 		if (rec.status === 'approved' && !rec.$approval && !written) {
@@ -765,7 +758,7 @@
 								<p class="text-meta">{customerError?.message ?? ctx.t('dashboard.loading')}</p>
 							{:else}
 								<Stack gap="md">
-									{#if kingdeeSummary && kingdeeSummary.state !== 'connected'}
+									{#if disconnected}
 										<p class="text-meta">
 											{ctx.t('component.credit_release_kingdee_disconnected')}
 										</p>

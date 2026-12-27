@@ -12,7 +12,7 @@ import {
 	type PlainMessageKey,
 	type Row
 } from '@norbital-ai/fuselage';
-import { BigDecimal, Effect, Schema } from 'effect';
+import { BigDecimal, Effect } from 'effect';
 import { numeric } from './commercial.js';
 import { moneyFirst } from './contract-terms.js';
 import { risksOf, type Risk } from './delivery-risks.js';
@@ -527,28 +527,27 @@ export const remember = Effect.fnUntraced(function* (
 	]);
 });
 
-/** A connected ledger whose read asks for a person while it succeeds. Fuselage tells of one that fails. */
-const Attention = Schema.Struct({
-	state: Schema.Literal('connected'),
-	health: Schema.Struct({
-		state: Schema.Literal('attention'),
-		code: Schema.optionalKey(Schema.NullOr(Schema.String)),
-		message: Schema.optionalKey(Schema.NullOr(Schema.String))
-	}),
-	failing: Schema.optionalKey(Schema.Record(Schema.String, Schema.String))
-});
+type Ledger = { readonly id: Id<'sys_integration'> } & Pick<
+	Row<'sys_integration'>,
+	'name' | 'state' | 'status'
+>;
 const reasons: Readonly<Record<string, PlainMessageKey>> = {
 	windowLag: 'notifications.source_health.window_lag'
 };
-/** What a ledger's reads ask of the administrators: a read that fell behind, or records Kingdee holds back. */
+/**
+ * What a connected ledger's reads ask of the administrators: a read that fell behind, or records Kingdee holds back.
+ * Fuselage tells of a read that fails.
+ */
 export const attentionNotices = (
-	ledgers: readonly { readonly id: string; readonly name: string; readonly status: unknown }[],
+	ledgers: readonly Ledger[],
 	admins: readonly Member[],
 	today: AutomationCtx['today']
 ) =>
-	ledgers.flatMap(({ id, name, status }) => {
-		if (!Schema.is(Attention)(status) || Object.keys(status.failing ?? {}).length > 0) return [];
-		const { code, message } = status.health;
+	ledgers.flatMap(({ id, name, state, status }) => {
+		const health = status?.health;
+		if (state !== 'connected' || health?.state !== 'attention') return [];
+		if (Object.keys(status?.failing ?? {}).length > 0) return [];
+		const { code, message } = health;
 		return [
 			{
 				to: admins.map((user) => ({ user })),
@@ -566,7 +565,7 @@ export const attentionNotices = (
 /** Tells the administrators what a ledger's reads ask of them. */
 export const tellAttention = Effect.fnUntraced(function* (
 	ctx: Pick<AutomationCtx, 'notify' | 'today'>,
-	ledgers: readonly { readonly id: string; readonly name: string; readonly status: unknown }[],
+	ledgers: readonly Ledger[],
 	admins: readonly Member[]
 ) {
 	const asking = attentionNotices(ledgers, admins, ctx.today);

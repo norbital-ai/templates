@@ -1,10 +1,7 @@
-import { Option, Schema } from 'effect';
+import type { ConnectionState } from '@norbital-ai/fuselage';
 
 export const CHAT_DRIVERS = ['whatsapp', 'telegram', 'slack', 'discord'] as const;
 export type ChatDriver = (typeof CHAT_DRIVERS)[number];
-const CHAT_DRIVER_SET: ReadonlySet<string> = new Set(CHAT_DRIVERS);
-
-export const isChatDriver = (value: string): value is ChatDriver => CHAT_DRIVER_SET.has(value);
 
 export const HANDLE_FIELD_BY_DRIVER = {
 	whatsapp: 'phone',
@@ -13,31 +10,14 @@ export const HANDLE_FIELD_BY_DRIVER = {
 	discord: 'discord'
 } as const satisfies Record<ChatDriver, 'phone' | 'telegram' | 'slack' | 'discord'>;
 
-const IntegrationStatus = Schema.Struct({
-	state: Schema.Literals([
-		'unpaired',
-		'connecting',
-		'pairing',
-		'connected',
-		'reconnecting',
-		'error'
-	])
-});
-const decodeIntegrationStatus = Schema.decodeUnknownOption(IntegrationStatus);
-
-export const isConnected = (status: unknown): boolean =>
-	Option.match(decodeIntegrationStatus(status), {
-		onNone: () => false,
-		onSome: (decoded) => decoded.state === 'connected'
-	});
-
 export type EnvoySummary = { readonly id: string; readonly name: string };
 export type EnvoyChannelBinding = { readonly envoy: string; readonly integration: string };
-export type IntegrationSummary<Id extends string = string> = {
-	readonly id: Id;
+/** One of the workspace's chat connections, as its row holds it. */
+export type ChatAccount = {
+	readonly id: string;
 	readonly name: string;
-	readonly integration: string;
-	readonly status: unknown;
+	readonly integration: ChatDriver;
+	readonly state: ConnectionState;
 };
 
 export type ChatChannel<Id extends string = string> = {
@@ -59,34 +39,31 @@ export type DeliveryResolution<Id extends string = string> =
 	| { readonly kind: 'unpaired_envoy' }
 	| { readonly kind: 'no_envoy' };
 
-export const resolveDeliveryChannel = <Id extends string>(input: {
+export const resolveDeliveryChannel = <A extends ChatAccount>(input: {
 	readonly envoys: readonly EnvoySummary[];
 	readonly bindings: readonly EnvoyChannelBinding[];
-	readonly integrations: readonly IntegrationSummary<Id>[];
+	readonly integrations: readonly A[];
 	readonly selectedId: string | null;
 }): {
-	readonly channels: readonly ChatChannel<Id>[];
-	readonly resolution: DeliveryResolution<Id>;
+	readonly channels: readonly ChatChannel<A['id']>[];
+	readonly resolution: DeliveryResolution<A['id']>;
 } => {
 	const envoyNames = new Map(input.envoys.map((envoy) => [envoy.id, envoy.name]));
-	const channels: ChatChannel<Id>[] = input.integrations.flatMap((account) => {
-		if (!isChatDriver(account.integration)) return [];
+	const channels = input.integrations.map((account): ChatChannel<A['id']> => {
 		const envoys = input.bindings.flatMap((binding) => {
 			if (binding.integration !== account.id) return [];
 			const name = envoyNames.get(binding.envoy);
 			return name === undefined ? [] : [name];
 		});
-		return [
-			{
-				id: account.id,
-				name: account.name,
-				integration: account.integration,
-				label: `${account.name} (${account.integration})`,
-				connected: isConnected(account.status),
-				envoys,
-				deployed: envoys.length > 0
-			}
-		];
+		return {
+			id: account.id,
+			name: account.name,
+			integration: account.integration,
+			label: `${account.name} (${account.integration})`,
+			connected: account.state === 'connected',
+			envoys,
+			deployed: envoys.length > 0
+		};
 	});
 
 	const deployed = channels.filter((channel) => channel.deployed);

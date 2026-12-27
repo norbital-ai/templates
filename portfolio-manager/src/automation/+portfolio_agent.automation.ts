@@ -1,11 +1,5 @@
 import { BigDecimal, Effect, Option, Result } from 'effect';
-import {
-	automation,
-	is_instance,
-	msg,
-	type CreateInput,
-	type UpdateInput
-} from '@norbital-ai/fuselage';
+import { automation, msg, type CreateInput, type UpdateInput } from '@norbital-ai/fuselage';
 import {
 	computeMetrics,
 	costInBase,
@@ -144,19 +138,11 @@ export default automation({
 						owner: { is_null: true },
 						integration: { in: [...CHAT_DRIVERS] }
 					},
-					omit: ['configuration', 'import_start', 'listen', 'classifier']
+					omit: ['configuration', 'import_start', 'listen', 'classifier', 'status']
 				})
 			},
 			{ concurrency: 'unbounded' }
 		);
-
-		const chatInstanceId = (one: (typeof sys_integration.rows)[number]) =>
-			is_instance('whatsapp', one) ||
-			is_instance('telegram', one) ||
-			is_instance('slack', one) ||
-			is_instance('discord', one)
-				? one.id
-				: null;
 
 		const { resolution } = resolveDeliveryChannel({
 			envoys: sys_envoy.rows,
@@ -165,18 +151,14 @@ export default automation({
 			selectedId: settings?.report_channel ?? null
 		});
 
-		const via: NonNullable<ReturnType<typeof chatInstanceId>>[] = [];
-		const pushChannel = (id: string) => {
-			const row = sys_integration.rows.find((one) => one.id === id);
-			const instanceId = row === undefined ? null : chatInstanceId(row);
-			if (instanceId !== null) via.push(instanceId);
-		};
-
+		const via =
+			resolution.kind === 'selected_ready' || resolution.kind === 'auto_single'
+				? [resolution.channel.id]
+				: [];
 		let deliveryLog = '';
 		switch (resolution.kind) {
 			case 'selected_ready':
 			case 'auto_single':
-				pushChannel(resolution.channel.id);
 				deliveryLog = `${subscribers.length} subscriber(s) sent through ${resolution.channel.label}`;
 				break;
 			case 'selected_not_deployed':

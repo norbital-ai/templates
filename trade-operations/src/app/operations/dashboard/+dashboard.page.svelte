@@ -4,7 +4,7 @@
 	// A tile shows only what the viewer's policies read and opens the table or report it counts; money stays in its own
 	// currency. The outer page stays fixed while only the active drill-down table scrolls internally.
 	import { PlainDate } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { ConnectionBadge, type PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
 		EmptyState,
@@ -26,11 +26,7 @@
 		agedEntries
 	} from '../../../lib/reports/accounts.js';
 	import { commissionReport, commissionScopes } from '../../../lib/commission-report.svelte.js';
-	import {
-		kingdeeIntegrationRead,
-		workspaceKingdeeSummary
-	} from '../../../integration/kingdee/connection-status.js';
-	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
+	import { ledgersRead } from '../../../integration/kingdee/ledger.js';
 	import OrderStatusBadge from '../../../lib/ui/order-status-badge.svelte';
 	import { failedOrders, followUpOrders } from './kingdee-follow-up.js';
 	import Tile from './tile.svelte';
@@ -62,12 +58,8 @@
 		if (myProfile) open_record('user_profiles', myProfile.id);
 		else open_record('user_profiles', 'new', { values: { user_id: me } });
 	}
-	const kingdeeRead = $derived(
-		ctx.catalog?.sys_integration ? ctx.query.sys_integration(kingdeeIntegrationRead) : null
-	);
-	const kingdeeInstances = $derived(kingdeeRead?.current?.rows ?? null);
-	const kingdeeSummary = $derived(
-		kingdeeInstances === null ? null : workspaceKingdeeSummary(kingdeeInstances)
+	const ledgers = $derived(
+		ctx.catalog?.sys_integration ? ctx.query.sys_integration(ledgersRead) : null
 	);
 	const orders = $derived(ctx.catalog?.orders);
 	// a narrower query (logistics) carries no commercial terms: drafts and sales are commercial work
@@ -202,23 +194,20 @@
 		6: '@3xl:grid-cols-3 @7xl:grid-cols-6'
 	};
 	// what a tile says of Kingdee when it cannot be trusted to be up to date
-	const kingdeeTrouble = $derived(
-		kingdeeRead?.error
-			? ctx.t('dashboard.unavailable')
-			: kingdeeSummary === null
-				? null
-				: kingdeeSummary.state === 'connected'
-					? kingdeeSummary.health.status === 'healthy'
-						? null
-						: (kingdeeSummary.health.detail ?? ctx.t('component.kingdee_attention_hint'))
-					: ctx.t(
-							kingdeeSummary.state === 'not_configured'
-								? 'dashboard.kingdee_not_configured'
-								: kingdeeSummary.state === 'off'
-									? 'component.kingdee_off'
-									: 'component.kingdee_connection_error'
-						)
-	);
+	const kingdeeTrouble = $derived.by(() => {
+		if (ledgers?.error) return ctx.t('dashboard.unavailable');
+		const rows = ledgers?.current?.rows;
+		if (!rows) return null;
+		if (rows.length === 0) return ctx.t('dashboard.kingdee_not_configured');
+		if (rows.some(({ state }) => state === 'error'))
+			return ctx.t('component.kingdee_connection_error');
+		const live = rows.filter(({ state }) => state === 'connected');
+		if (live.length === 0) return ctx.t('component.kingdee_off');
+		const asking = live.find(({ status }) => status?.health?.state === 'attention');
+		return asking
+			? (asking.status?.health?.message ?? ctx.t('component.kingdee_attention_hint'))
+			: null;
+	});
 	const failedFigure = () => ({ figure: '—', note: ctx.t('dashboard.unavailable') });
 	const counted = (
 		value: number | undefined,
@@ -315,7 +304,7 @@
 >
 	{#snippet actions()}
 		<Inline align="center" gap="xs">
-			<KingdeeStatusBadge {ctx} read={kingdeeRead} />
+			<ConnectionBadge {ctx} of="kingdee" name={ctx.t('component.kingdee')} />
 			{#if me}
 				<Button
 					variant="outline"

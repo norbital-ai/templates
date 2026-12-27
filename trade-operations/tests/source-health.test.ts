@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect';
 import { expect, it } from '@effect/vitest';
-import { msg, PlainDate } from '@norbital-ai/fuselage';
+import { msg, PlainDate, type ConnectionState, type Row } from '@norbital-ai/fuselage';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { attentionNotices } from '../src/lib/warnings.js';
 import { workspace, type T } from './kit.js';
@@ -51,11 +51,15 @@ it.live(
 			// what a morning's run tells of each ledger: once that day, to the administrators
 			const admins = [fixtureId('sys_user', admin.id)];
 			const today = PlainDate.make('2026-10-12');
-			const tells = (status: unknown, name: string) =>
-				attentionNotices([{ id: ledger, name, status }], admins, today);
+			const tells = (
+				state: ConnectionState,
+				status: Row<'sys_integration'>['status'],
+				name: string
+			) => attentionNotices([{ id: ledger, name, state, status }], admins, today);
 			expect(
 				tells(
-					{ state: 'connected', health: { state: 'attention', code: 'windowLag' }, failing: {} },
+					'connected',
+					{ health: { state: 'attention', code: 'windowLag' }, failing: {} },
 					'Head office'
 				)
 			).toEqual([
@@ -70,11 +74,12 @@ it.live(
 			const failing = { 'products.sync.kingdee': '2026-10-10T00:00:00Z' };
 			expect(
 				tells(
-					{ state: 'connected', health: { state: 'attention', message: 'Login failed.' }, failing },
+					'connected',
+					{ health: { state: 'attention', message: 'Login failed.' }, failing },
 					'Branch A'
 				)
 			).toEqual([]);
-			expect(tells({ state: 'error', error: 'SQL TCP refused' }, 'Branch B')).toEqual([]);
+			expect(tells('error', { error: 'SQL TCP refused' }, 'Branch B')).toEqual([]);
 		})
 );
 

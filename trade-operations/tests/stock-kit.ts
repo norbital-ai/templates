@@ -1,7 +1,7 @@
 // A workspace with Kingdee's stock of one product, and orders written against it.
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { feeds } from '../src/integration/kingdee/connection-status.js';
+import { feeds } from '../src/integration/kingdee/ledger.js';
 import { businessRows } from './business-source.js';
 import { CUSTOMER, NET30, PRODUCT, SUPPLIER, type T } from './kit.js';
 import { fixtureId } from './test-runtime.js';

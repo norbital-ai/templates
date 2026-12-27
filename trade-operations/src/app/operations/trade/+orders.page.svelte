@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { ConnectionBadge, type PageContext } from '@norbital-ai/fuselage/page';
 	let { ctx }: { ctx: PageContext } = $props();
 	import { Effect, Schema } from 'effect';
 	import {
@@ -19,13 +19,7 @@
 	import { PersistedState } from '@norbital-ai/ui/behaviors';
 	import { AppShell, Inline, Stack } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
-	import {
-		kingdeeIntegrationRead,
-		kingdeeConnectionStatus,
-		kingdeeStatusDetail,
-		workspaceKingdeeSummary
-	} from '../../../integration/kingdee/connection-status.js';
-	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
+	import { ledgerBlocked, ledgersRead } from '../../../integration/kingdee/ledger.js';
 	import OrderStatusBadge from '../../../lib/ui/order-status-badge.svelte';
 	import OverlayFailure from '../../../lib/ui/overlay-failure.svelte';
 	import type { OrderPreviewMode } from '../../../lib/order-document/order-document.js';
@@ -69,22 +63,20 @@
 			)
 		)
 	);
-	const kingdeeRead = $derived(
-		ctx.catalog?.sys_integration ? ctx.query.sys_integration(kingdeeIntegrationRead) : null
+	const ledgers = $derived(
+		ctx.catalog?.sys_integration ? ctx.query.sys_integration(ledgersRead) : null
 	);
-	const kingdeeInstances = $derived(kingdeeRead?.current?.rows ?? null);
-	const kingdeeSummary = $derived(
-		kingdeeInstances === null ? null : workspaceKingdeeSummary(kingdeeInstances)
-	);
-	const kingdeeBlocked = $derived(
-		kingdeeSummary?.state === 'not_configured'
-			? ctx.t('component.kingdee_not_configured_sync')
-			: kingdeeSummary?.state === 'off'
-				? ctx.t('component.kingdee_off_sync')
-				: kingdeeSummary?.state === 'connection_error'
-					? (kingdeeSummary.detail ?? ctx.t('component.kingdee_connection_error_sync'))
-					: null
-	);
+	// one connected ledger takes orders; with none, the one that failed says why
+	const kingdeeBlocked = $derived.by(() => {
+		const rows = ledgers?.current?.rows;
+		if (!rows) return null;
+		return ledgerBlocked(
+			ctx,
+			rows.find(({ state }) => state === 'connected') ??
+				rows.find(({ state }) => state === 'error') ??
+				rows[0]
+		);
+	});
 	const commercial = $derived(ctx.catalog?.orders?.query === undefined);
 	const lineFields = [
 		'id',
@@ -191,27 +183,25 @@
 						where: { id: { in: [...ids] }, linked: { eq: false }, archived: { eq: false } },
 						limit: ids.length
 					}),
-					sys_integration: ctx.query.sys_integration(kingdeeIntegrationRead)
+					sys_integration: ctx.query.sys_integration(ledgersRead)
 				},
 				{ concurrency: 'unbounded' }
 			);
 			if (drafts.rows.length === 0)
 				return yield* new NoDrafts({ message: ctx.t('component.sync_no_drafts_selected') });
 			// A connected ledger elsewhere never authorizes a local-only confirmation here.
-			const setups = new Map(
-				sys_integration.rows.map((row) => [row.id, orderSetup(row.configuration)])
-			);
 			const blocked: Unlinked[] = [];
 			const ready = drafts.rows.filter((draft) => {
 				const { ledger, payment_terms } = draft;
-				const setup = (ledger && setups.get(ledger.id)) ?? orderSetup(undefined);
+				const setup = orderSetup(
+					sys_integration.rows.find((row) => row.id === ledger?.id)?.configuration
+				);
 				const mapping = orderMapping(
 					setup,
 					draft.direction,
 					draft.currency,
 					payment_terms?.active ? payment_terms.code : ''
 				);
-				const state = ledger && kingdeeConnectionStatus(ledger);
 				const managerOtherSo =
 					draft.direction === 'sales' &&
 					actor !== null &&
@@ -222,18 +212,12 @@
 					? ctx.t('errors.manager_own_so_only')
 					: draft.$approval
 						? ctx.t('component.sync_pending_approval')
-						: !ledger
-							? ctx.t('component.kingdee_not_configured_sync')
-							: state === 'off'
-								? ctx.t('component.kingdee_off_sync')
-								: state === 'connection_error'
-									? (kingdeeStatusDetail(ledger) ??
-										ctx.t('component.kingdee_connection_error_sync'))
-									: !payment_terms
-										? ctx.t('errors.payment_terms')
-										: mapping.kind === 'incomplete'
-											? ctx.t(orderSetupMessage(mapping.field))
-											: null;
+						: (ledgerBlocked(ctx, ledger) ??
+							(!payment_terms
+								? ctx.t('errors.payment_terms')
+								: mapping.kind === 'incomplete'
+									? ctx.t(orderSetupMessage(mapping.field))
+									: null));
 				if (reason === null) return true;
 				blocked.push({ id: draft.id, number: draft.number, reason });
 				return false;
@@ -419,7 +403,12 @@
 	variant="full"
 >
 	{#snippet actions()}
-		<KingdeeStatusBadge {ctx} read={kingdeeRead} orders />
+		<ConnectionBadge
+			{ctx}
+			of="kingdee"
+			name={ctx.t('component.kingdee')}
+			note={ctx.t('component.kingdee_snapshot')}
+		/>
 	{/snippet}
 	<Tabs
 		value={tab}

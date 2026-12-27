@@ -21,7 +21,7 @@ import { CUSTOMER, NET30, PRODUCT, type T } from './kit.js';
 import { Office, WEST, buy, listener, move, numbers, office, open, sell, stock } from './office.js';
 import { fromKingdee, inKingdee, sync } from './synced-kit.js';
 import { stockOf } from './reads.js';
-import { fixtureId } from './test-runtime.js';
+import { fixtureId, ledgerId } from './test-runtime.js';
 
 /** The one title every alert has, for each of these people: `mia 2` hears of two orders. */
 const affected = (...who: readonly string[]) =>
@@ -282,7 +282,7 @@ test('an unpaid invoice is told once past its date and once past each limit', ()
 		reverses: null,
 		offsets: null,
 		standalone: false,
-		source: { id: fixtureId('sys_integration', 'kingdee'), revision: 1, name: 'Kingdee' },
+		source: { id: ledgerId('kingdee'), revision: 1, name: 'Kingdee' },
 		party: { id: CUSTOMER, revision: 1, name: 'Northline Manufacturing', related_party: false },
 		order: null
 	});

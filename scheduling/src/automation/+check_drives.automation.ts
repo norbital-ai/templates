@@ -35,7 +35,12 @@ export default automation({
 	on: [
 		{
 			model: 'sys_integration',
-			verbs: ['create', 'update']
+			where: {
+				integration: { eq: 'google_routes' },
+				state: { eq: 'connected' },
+				owner: { is_null: true }
+			},
+			enters: true
 		},
 		{
 			model: 'scheduling_settings',
@@ -78,31 +83,6 @@ export default automation({
 	policies: ['dispatch_automation'],
 	concurrency: { max: 1 },
 	run: function* (_, ctx) {
-		if (
-			ctx.trigger.kind === 'system' &&
-			ctx.trigger.cause === 'write' &&
-			ctx.trigger.overflow !== true
-		) {
-			const { changes } = ctx.trigger;
-			const connections = changes.flatMap((change) =>
-				change.model === 'sys_integration' ? [change.id] : []
-			);
-			// connections alone changed: only the workspace's Google Routes connection moves a drive time
-			if (connections.length === changes.length) {
-				const { rows } = yield* ctx.query.sys_integration({
-					name: 'default',
-					where: {
-						id: { in: connections },
-						integration: { eq: 'google_routes' },
-						active: { eq: true },
-						owner: { is_null: true }
-					},
-					limit: 1,
-					omit: ['name', 'configuration', 'import_start', 'listen', 'classifier', 'status']
-				});
-				if (rows.length === 0) return;
-			}
-		}
 		const now = DateTime.makeUnsafe(ctx.now);
 		const nowMs = epochMs(ctx.now);
 		const settings = yield* settingsOf(ctx);

@@ -368,7 +368,7 @@ export default model('orders', {
 			fields: 'all',
 			owner: { fields: ['name'] },
 			party: { fields: 'all' },
-			ledger: { fields: ['name', 'active', 'status'] },
+			ledger: { fields: ['name', 'state', 'status'] },
 			payment_terms: { fields: ['code', 'name', 'active'] },
 			contact: { fields: ['name', 'phone', 'email'] },
 			warehouse: { fields: ['name', 'address', 'group_code'] },
@@ -542,7 +542,7 @@ export default model('orders', {
 				'ledger',
 				'payment_terms'
 			],
-			ledger: { fields: ['name', 'active', 'status'] },
+			ledger: { fields: ['name', 'state', 'status'] },
 			payment_terms: { fields: ['code', 'name', 'active'] }
 		},
 		// an order as a notice tells of it

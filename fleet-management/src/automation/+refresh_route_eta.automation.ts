@@ -1,5 +1,5 @@
 import { DateTime, Duration, Effect, Option } from 'effect';
-import { automation, instance_id, type Id, type Row, type WriteInput } from '@norbital-ai/fuselage';
+import { automation, type Id, type Row, type WriteInput } from '@norbital-ai/fuselage';
 import { computeMultiStopEtas, type GeoPoint } from '../lib/geo.js';
 
 const DELAY_THRESHOLD_MINUTES = 15;
@@ -91,8 +91,7 @@ export default automation({
 			limit: 1,
 			omit: ['name', 'configuration', 'status']
 		});
-		const googleConn = sys_integration.rows[0];
-		const googleAccount = googleConn ? instance_id('google_routes', googleConn) : null;
+		const googleAccount = sys_integration.rows[0]?.id ?? null;
 		const nowDt = DateTime.makeUnsafe(ctx.now);
 
 		const querySingleLegGoogle = Effect.fnUntraced(function* (origin: GeoPoint, dest: GeoPoint) {

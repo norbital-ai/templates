@@ -59,7 +59,9 @@ export default automation({
 		);
 		if (owned.length === 0) return;
 		// a member's own mailbox or number files under its platform, as the workspace's does
-		const transportOf = new Map(owned.map((r) => [r.id, r.integration.replace(/^personal_/, '')]));
+		const transportOf = new Map<Id<'sys_integration'>, string>(
+			owned.map((r) => [r.id, r.integration.replace(/^personal_/, '')])
+		);
 		const boundary = {
 			...(yield* messageImportWhere(owned, ctx)),
 			deleted_at: { is_null: true }

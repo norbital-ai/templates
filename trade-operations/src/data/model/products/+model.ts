@@ -45,7 +45,7 @@ export default model('products', {
 		default: {
 			fields: 'all',
 			brand: { fields: ['name'] },
-			source: { fields: ['active', 'status'] },
+			source: { fields: ['state', 'status'] },
 			// the price book names each priced product once, by its floors
 			pricing_floors: {
 				fields: ['product', 'group_code', 'currency', 'effective_on', 'floor_net', 'unit']
@@ -73,7 +73,7 @@ export default model('products', {
 		logistics: {
 			fields: logisticsProduct,
 			brand: { fields: ['name'] },
-			source: { fields: ['active', 'status'] }
+			source: { fields: ['state', 'status'] }
 		}
 	},
 	constraints: { natural_key: { unique: ['source', 'external_code'], import_key: true } },

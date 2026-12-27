@@ -2,7 +2,6 @@ import { DateTime, Effect } from 'effect';
 import {
 	automation,
 	Instant,
-	instance_id,
 	new_id,
 	type Id,
 	type Row,
@@ -229,7 +228,7 @@ export default automation({
 			const destination = stations[stations.length - 1];
 			if (google === undefined || origin === undefined || destination === undefined) return null;
 			const answer = yield* ctx
-				.request(instance_id('google_routes', google), {
+				.request(google.id, {
 					method: 'POST',
 					path: '/directions/v2:computeRoutes',
 					query: { fields: 'routes.legs.duration' },

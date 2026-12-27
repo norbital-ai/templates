@@ -1,7 +1,7 @@
 import { Effect, Layer, Schema } from 'effect';
 import { expect, it, layer } from '@effect/vitest';
 import { committed, held } from '@norbital-ai/fuselage-cli/test';
-import { Instant, instance_id, PlainDate, type Id } from '@norbital-ai/fuselage';
+import { Instant, PlainDate, type Id } from '@norbital-ai/fuselage';
 import { brandHandlers, logisticsAssignments } from '../src/lib/logistics.js';
 import { PROBE_NET30, workspace } from './kit.js';
 import { kingdeeCatalogue, kingdeeFixture, Ledger } from './kingdee-fixture.js';
@@ -302,7 +302,6 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (test
 						limit: 1
 					})).rows
 				);
-				const instance = instance_id('kingdee', ledger);
 				const order = committed(
 					yield* admin.create.orders([
 						{
@@ -319,7 +318,7 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (test
 					yield* admin.create.credit_releases([
 						{
 							external_code: 'party:101:credit-test',
-							source: instance,
+							source: ledger.id,
 							party: party.id,
 							currency: 'CNY',
 							source_status: 'blocked',

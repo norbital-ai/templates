@@ -19,11 +19,11 @@ import { creditPositions, overLimits } from '../src/lib/reports/credit.js';
 import { kingdeeFixture } from './kingdee-fixture.js';
 import { CUSTOMER, SUPPLIER, confirm, draft, workspace } from './kit.js';
 import { sourceOrder } from './synced-kit.js';
-import { firstRow, fixtureId } from './test-runtime.js';
+import { firstRow, fixtureId, ledgerId } from './test-runtime.js';
 
 type Entry = QueryRow<'account_entries', 'aging'>;
 const TODAY = PlainDate.make('2026-11-22');
-const ledger = { id: fixtureId('sys_integration', 'ledger'), revision: 1, name: 'Ledger' };
+const ledger = { id: ledgerId('ledger'), revision: 1, name: 'Ledger' };
 const customer = (name: string, related_party = false) => ({
 	id: fixtureId('parties', name),
 	revision: 1,

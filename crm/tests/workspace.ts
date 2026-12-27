@@ -1,20 +1,12 @@
 import { Context, Effect, Layer, Schema } from 'effect';
 import {
 	committed,
-	KitInvalid,
 	TestWorkspace,
-	type Caller,
 	type Kit,
 	type TestOptions,
 	type TestPorts
 } from '@norbital-ai/fuselage-cli/test';
-import {
-	input_schema,
-	instance_id as checkedInstanceId,
-	type Kind,
-	type Id,
-	type ValueOf
-} from '@norbital-ai/fuselage';
+import { input_schema, type Kind, type Id, type ValueOf } from '@norbital-ai/fuselage';
 import type { Json } from '@norbital-ai/fuselage/engine';
 import { ActRefused } from '@norbital-ai/fuselage/errors';
 import sys_team from '../seed/test/sys_team.json' with { type: 'json' };
@@ -164,23 +156,6 @@ export const runRows = (t: Kit, automation: string) =>
 		text: 'SELECT state, error FROM sys_run WHERE automation = $1',
 		params: [automation]
 	});
-
-/** A definition brand is admitted only after reading that exact native integration row. */
-export const instance_id = Effect.fnUntraced(function* <D extends string>(
-	caller: Caller,
-	definition: D & Parameters<typeof checkedInstanceId<D>>[0],
-	id: Id<'sys_integration'>
-) {
-	const row =
-		(yield* caller.query.sys_integration({ name: 'default', where: { id: { eq: id } }, limit: 1 }))
-			.rows[0] ?? null;
-	if (row === null)
-		return yield* Effect.fail(new KitInvalid({ message: `Missing integration ${id}` }));
-	const integration = yield* Schema.decodeUnknownEffect(Schema.Literal(definition))(
-		row.integration
-	);
-	return checkedInstanceId<D>(definition, { id, integration });
-});
 
 export const required = <A>(value: A | null | undefined): A => {
 	if (value === null || value === undefined) throw new Error('Missing fixture value');

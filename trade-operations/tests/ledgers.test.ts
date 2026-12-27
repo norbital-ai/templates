@@ -6,7 +6,7 @@ import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { workspace, PROBE_NET30 } from './kit.js';
 import { kingdeeCatalogue, kingdeeFixture, kingdeeSale } from './kingdee-fixture.js';
 
-import { kingdeeIntegrationRead } from '../src/integration/kingdee/connection-status.js';
+import { ledgersRead } from '../src/integration/kingdee/ledger.js';
 import { committed } from '@norbital-ai/fuselage-cli/test';
 
 const first = fixtureId('sys_integration', 'kingdee');
@@ -244,14 +244,14 @@ layer(Layer.effect(Ledgers, ledgers()), { excludeTestServices: true })(
 			Effect.gen(function* () {
 				const { t } = yield* Ledgers;
 				const admin = yield* t.as(t.admin);
-				const before = (yield* admin.query.sys_integration(kingdeeIntegrationRead)).rows.length;
+				const before = (yield* admin.query.sys_integration(ledgersRead)).rows.length;
 				yield* admin.create.sys_integration(
 					Array.from({ length: 21 }, (_, index) => ({
 						integration: 'kingdee',
 						name: `Ledger ${index}`
 					}))
 				);
-				const sys_integration = yield* admin.query.sys_integration(kingdeeIntegrationRead);
+				const sys_integration = yield* admin.query.sys_integration(ledgersRead);
 				expect(sys_integration.rows).toHaveLength(before + 21);
 				expect(sys_integration.next).toBeNull();
 			})

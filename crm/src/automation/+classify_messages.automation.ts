@@ -716,23 +716,20 @@ export default automation({
 				})
 			)
 		];
-		const sourceAccounts = new Map(
-			(sourceAccountIds.length === 0
+		const sourceAccounts =
+			sourceAccountIds.length === 0
 				? []
 				: (yield* ctx.query.sys_integration({
 						name: 'default',
 						omit: ['status'],
 						where: { id: { in: sourceAccountIds } }
-					})).rows
-			).map((account) => [account.id, account] as const)
-		);
+					})).rows;
 		const importable = yield* Effect.filter(
 			routed,
 			Effect.fnUntraced(function* ({ item }) {
 				if (item.source_message == null) return true;
 				const source = sourceById.get(item.source_message.id);
-				const account =
-					source?.integration == null ? undefined : sourceAccounts.get(source.integration);
+				const account = sourceAccounts.find(({ id }) => id === source?.integration);
 				return (
 					source !== undefined &&
 					account !== undefined &&

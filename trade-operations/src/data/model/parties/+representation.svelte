@@ -15,10 +15,7 @@
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import ReleaseApproval from '../../../lib/ui/release-approval.svelte';
 	import { Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
-	import {
-		kingdeeIntegrationRead,
-		workspaceKingdeeSummary
-	} from '../../../integration/kingdee/connection-status.js';
+	import { ledgersRead } from '../../../integration/kingdee/ledger.js';
 	import OrderStatusBadge from '../../../lib/ui/order-status-badge.svelte';
 	let {
 		view,
@@ -58,15 +55,14 @@
 	// a narrower query (logistics) carries no commercial terms
 	const commercial = $derived(ctx.catalog?.orders?.query === undefined);
 	const canClassify = $derived(Boolean(ctx.catalog?.parties?.update));
-	const kingdeeRead = $derived(
-		ctx.catalog?.sys_integration ? ctx.query.sys_integration(kingdeeIntegrationRead) : null
+	const ledgers = $derived(
+		ctx.catalog?.sys_integration ? ctx.query.sys_integration(ledgersRead) : null
 	);
-	const kingdeeSummary = $derived.by(() => {
-		const rows = kingdeeRead?.current?.rows;
-		if (!rows) return null;
-		const sourceId = view.mode !== 'create' ? view.record.source : null;
-		const matched = sourceId ? rows.filter((r) => r.id === sourceId) : rows;
-		return workspaceKingdeeSummary(matched);
+	const disconnected = $derived.by(() => {
+		const rows = ledgers?.current?.rows;
+		if (!rows || view.mode === 'create') return false;
+		const { source } = view.record;
+		return rows.find((ledger) => ledger.id === source)?.state !== 'connected';
 	});
 	const creditCurrency = $derived(
 		latestCredit?.currency ?? (view.mode !== 'create' ? view.record.currency : 'CNY')
@@ -233,7 +229,7 @@
 							!creditQuery.error}
 						failure={creditQuery?.error?.message ?? null}
 						title={ctx.t('component.credit_snapshots_empty')}
-						hint={kingdeeSummary && kingdeeSummary.state !== 'connected'
+						hint={disconnected
 							? ctx.t('component.kingdee_empty_connect_hint')
 							: creditControl &&
 								  (creditControl.enforcement === 'disabled' || creditControl.enforcement === 'off')

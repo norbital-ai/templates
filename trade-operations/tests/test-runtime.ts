@@ -1,4 +1,4 @@
-import { input_schema, type Id } from '@norbital-ai/fuselage';
+import { input_schema, type Id, type InstanceId } from '@norbital-ai/fuselage';
 import { BigDecimal, Context, Effect, Layer, Schema } from 'effect';
 import { TestWorkspace, type TestOptions, type TestPorts } from '@norbital-ai/fuselage-cli/test';
 /** Each caller owns this workspace's scope and every engine service it acquired. */
@@ -17,6 +17,12 @@ export const fixtureId = <C extends string>(model: C, value: string) =>
 			)(input)
 		)
 	)(value);
+/** A made-up ledger's id, as a connection read by its integration has it. */
+export const ledgerId = Schema.decodeUnknownSync(
+	Schema.declare((input): input is InstanceId<'kingdee'> =>
+		Schema.is(input_schema({ kind: 'text' }))(input)
+	)
+);
 /** A decimal equal to `expected`: its exact text, or a `BigDecimal` of the same value. */
 export const decimalText = (expected: string) => ({
 	asymmetricMatch: (value: unknown) =>

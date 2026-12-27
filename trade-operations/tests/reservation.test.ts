@@ -1,7 +1,7 @@
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { expect, it as test, layer } from '@effect/vitest';
 import { Effect, Result, Schema } from 'effect';
-import { feeds } from '../src/integration/kingdee/connection-status.js';
+import { feeds } from '../src/integration/kingdee/ledger.js';
 import { Trade, confirm, shared, workspace, type T } from './kit.js';
 import {
 	LAST_WEEK,

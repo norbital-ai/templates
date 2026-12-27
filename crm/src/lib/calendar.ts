@@ -1,10 +1,4 @@
-import {
-	id_of,
-	instance_id,
-	type CreateInput,
-	type Row,
-	type StoredRow
-} from '@norbital-ai/fuselage';
+import { id_of, type CreateInput, type Row, type StoredRow } from '@norbital-ai/fuselage';
 import { Option, Schema } from 'effect';
 
 const Time = Schema.Struct({
@@ -82,9 +76,6 @@ export const participantEmails = (entry: {
 		...(entry.organizer_email == null ? [] : [entry.organizer_email])
 	])
 ];
-
-export const calendarAccountOf = (row: Pick<Row<'sys_integration'>, 'id' | 'integration'>) =>
-	instance_id('google_calendar', row);
 
 const SYNCED = [
 	'subject',

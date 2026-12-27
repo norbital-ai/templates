@@ -1,13 +1,7 @@
 import * as Predicate from 'effect/Predicate';
 import { isArray } from 'effect/Array';
 import { Effect, Schema } from 'effect';
-import {
-	files_of,
-	handle_key,
-	id_of,
-	is_instance,
-	type AutomationCtx
-} from '@norbital-ai/fuselage';
+import { files_of, handle_key, id_of, type AutomationCtx } from '@norbital-ai/fuselage';
 
 /** A message's `conversation` is its conversation's key held as text (no ref): the id a `sys_conversation` read filters by. */
 export const conversationId = Schema.decodeUnknownSync(id_of('sys_conversation'));
@@ -26,14 +20,13 @@ export const TURN_STATE = [
 
 /** The workspace's own active mailbox (no owner: not a member's personal account), or `null` while none is connected. */
 export const workspaceMail = Effect.fnUntraced(function* (ctx: Pick<AutomationCtx, 'query'>) {
-	const accounts = (yield* ctx.query.sys_integration({
+	const accounts = yield* ctx.query.sys_integration({
 		name: 'default',
 		where: { integration: { eq: 'email' }, owner: { is_null: true }, active: { eq: true } },
 		limit: 1,
 		omit: ['status']
-	})).rows;
-	const account = accounts[0];
-	return account !== undefined && is_instance('email', account) ? account.id : null;
+	});
+	return accounts.rows[0]?.id ?? null;
 });
 
 /**
@@ -41,7 +34,7 @@ export const workspaceMail = Effect.fnUntraced(function* (ctx: Pick<AutomationCt
  * each recipient member's WhatsApp, Telegram, Slack, Discord or email handle by direct message.
  */
 export const workspaceChannels = Effect.fnUntraced(function* (ctx: Pick<AutomationCtx, 'query'>) {
-	const accounts = (yield* ctx.query.sys_integration({
+	const accounts = yield* ctx.query.sys_integration({
 		name: 'default',
 		where: {
 			integration: { in: ['whatsapp', 'telegram', 'slack', 'discord', 'email'] },
@@ -49,16 +42,8 @@ export const workspaceChannels = Effect.fnUntraced(function* (ctx: Pick<Automati
 			active: { eq: true }
 		},
 		omit: ['status']
-	})).rows;
-	return accounts.flatMap((account) =>
-		is_instance('whatsapp', account) ||
-		is_instance('telegram', account) ||
-		is_instance('slack', account) ||
-		is_instance('discord', account) ||
-		is_instance('email', account)
-			? [account.id]
-			: []
-	);
+	});
+	return accounts.rows.map(({ id }) => id);
 });
 
 type Keyed = {

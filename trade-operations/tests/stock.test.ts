@@ -8,7 +8,7 @@ import {
 	inventoryReads,
 	purchaseLotCostRead
 } from '../src/lib/lot-cost.js';
-import { feeds } from '../src/integration/kingdee/connection-status.js';
+import { feeds } from '../src/integration/kingdee/ledger.js';
 import { stockAvailability } from '../src/lib/stock-availability.js';
 import { firstRow, fixtureId, sameDecimal } from './test-runtime.js';
 import { shared, Trade, PRODUCT } from './kit.js';

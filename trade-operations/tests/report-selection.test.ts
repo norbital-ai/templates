@@ -4,21 +4,6 @@ import { Effect, Layer, ManagedRuntime } from 'effect';
 import { mount_edge } from '@norbital-ai/ui/effect';
 import { flushSync } from 'svelte';
 import { reportSelection } from './report-selection.svelte.js';
-import { workspaceKingdeeSummary } from '../src/integration/kingdee/connection-status.js';
-
-it('a failed active ledger remains visible among healthy ledgers in any position', () => {
-	const good = { active: true, status: { state: 'connected', databaseVerified: true } };
-	const bad = { name: 'West', active: true, status: { state: 'error', error: 'Offline' } };
-	for (let seed = 1; seed <= 1000; seed++) {
-		const count = 1 + ((seed * 7919) % 41);
-		const position = (seed * 997) % (count + 1);
-		const ledgers = Array.from({ length: count + 1 }, (_, i) => (i === position ? bad : good));
-		expect(workspaceKingdeeSummary(ledgers), String(seed)).toMatchObject({
-			state: 'connected',
-			health: { status: 'failing', detail: 'West · Offline' }
-		});
-	}
-});
 
 it('a held report paints at once and is worked out again only when what it was read from changes', async () => {
 	const close = mount_edge(ManagedRuntime.make(Layer.empty));

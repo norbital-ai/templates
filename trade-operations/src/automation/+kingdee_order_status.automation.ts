@@ -1,4 +1,4 @@
-import { automation, instance_id } from '@norbital-ai/fuselage';
+import { automation } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { kingdeeWriteTarget } from '../integration/kingdee/configuration.js';
 import {
@@ -90,7 +90,7 @@ export default automation({
 			{ concurrency: 'unbounded' }
 		);
 		const ledger = sys_integration.rows[0];
-		const target = ledger?.active ? kingdeeWriteTarget(ledger.configuration) : null;
+		const target = ledger?.state === 'connected' ? kingdeeWriteTarget(ledger.configuration) : null;
 		if (
 			!ledger ||
 			!target ||
@@ -99,7 +99,6 @@ export default automation({
 		)
 			return yield* ctx.refuse('errors.kingdee_write_disabled');
 
-		const kingdeeInstance = instance_id('kingdee', ledger);
 		// a problem found before the write leaves Kingdee untouched: refused with its reason
 		const transition = yield* kingdeeStatusTransition(
 			{
@@ -121,7 +120,7 @@ export default automation({
 		// Kingdee's own refusal rolled its transaction back; past the write it may have applied it, so an unreadable
 		// reply fails the run, never a refusal
 		const nextKingdee = yield* transitionKingdeeOrderStatus(transition, {
-			request: (op) => ctx.request(kingdeeInstance, op)
+			request: (op) => ctx.request(ledger.id, op)
 		}).pipe(
 			Effect.catchIf(
 				(cause) => cause._tag === 'FacilityFailure' && cause.kind === 'invalid',

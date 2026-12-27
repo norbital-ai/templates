@@ -1,20 +1,10 @@
-import { DateTime, Effect, Option, Schema } from 'effect';
+import { DateTime, Effect } from 'effect';
 import { automation, msg } from '@norbital-ai/fuselage';
 import { cap, PROMPT_MAX } from '../lib/ai.js';
 import { editorOf } from '../lib/google-doc.js';
 
 /** The policy this run and its agent hold: an MCP server serves the agent only when its connection names it. */
 const POLICY = 'hq_automation';
-
-/** An MCP connection an agent nobody attends can use: on the workspace's account, connected, and naming the policy. */
-const Usable = Schema.Struct({
-	status: Schema.Struct({ state: Schema.Literal('connected') }),
-	configuration: Schema.Struct({
-		account: Schema.Literal('workspace'),
-		policies: Schema.Array(Schema.String)
-	})
-});
-const usable = Schema.decodeUnknownOption(Usable);
 
 /**
  * Writes a meeting's minutes into the Google Docs marked for them: its job's, else its company's own. A system agent
@@ -56,14 +46,16 @@ export default automation({
 			return link === null ? [] : [{ id: row.id, title: row.title, link }];
 		});
 		if (documents.length === 0) return;
-		const sys_integration = yield* ctx.query.sys_integration({
+		const servers = yield* ctx.query.sys_integration({
 			name: 'default',
-			where: { integration: { eq: 'mcp' }, active: { eq: true } }
+			where: { integration: { eq: 'mcp' }, state: { eq: 'connected' } }
 		});
-		const connected = sys_integration.rows.some((row) =>
-			Option.exists(usable(row), ({ configuration }) => configuration.policies.includes(POLICY))
+		// one an agent nobody attends can use: on the workspace's account, and naming the policy
+		const usable = servers.rows.some(
+			({ configuration }) =>
+				configuration.account !== 'personal' && configuration.policies?.includes(POLICY)
 		);
-		if (!connected) {
+		if (!usable) {
 			yield* ctx.notify({
 				to: [meeting.owner === null ? { policy: 'crm' } : { user: meeting.owner }],
 				title: msg('notify.meeting_document.no_connection', { subject: meeting.subject }),

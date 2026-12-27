@@ -4,6 +4,7 @@ import {
 	classifier_of,
 	handle_key,
 	type AutomationCtx,
+	type ClassifierConfig,
 	type FileRef,
 	type Id,
 	type Instant,
@@ -219,7 +220,7 @@ export const fileMessages = Effect.fnUntraced(function* (
 					.pipe(Effect.map((r) => r.rows)),
 		priorMessages
 	]);
-	const classifierByIntegration = new Map(
+	const classifierByIntegration = new Map<Id<'sys_integration'>, ClassifierConfig>(
 		yield* Effect.forEach(accounts, (a) =>
 			classifier_of(a.classifier).pipe(Effect.map((cfg) => [a.id, cfg] as const))
 		)

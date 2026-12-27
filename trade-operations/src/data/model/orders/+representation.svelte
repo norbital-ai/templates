@@ -55,11 +55,7 @@
 		orderSetup,
 		orderSetupMessage
 	} from '../../../integration/kingdee/configuration.js';
-	import {
-		kingdeeConnectionStatus,
-		kingdeeIntegrationRead,
-		kingdeeStatusDetail
-	} from '../../../integration/kingdee/connection-status.js';
+	import { ledgerBlocked, ledgersRead } from '../../../integration/kingdee/ledger.js';
 	import {
 		displayUnit,
 		isKgUnit,
@@ -458,29 +454,23 @@
 				(ctx.policies.includes('manager') && !managerViewingOtherSo))
 		)
 	);
-	const ledgersRead = $derived(
-		id && commercial ? ctx.query.sys_integration(kingdeeIntegrationRead) : null
-	);
+	const ledgers = $derived(id && commercial ? ctx.query.sys_integration(ledgersRead) : null);
 	const termsRead = $derived(
 		id && commercial
 			? ctx.query.orders({ name: 'terms', where: { id: { eq: id } }, limit: 1 })
 			: null
 	);
 	// both are needed to say anything of the connection
-	const held = $derived(ledgersRead?.current ? termsRead?.current?.rows[0] : undefined);
+	const held = $derived(ledgers?.current ? termsRead?.current?.rows[0] : undefined);
 	const ledger = $derived(held?.ledger ?? null);
 	// Logistics does not request the commercial ledger. An unread ledger says nothing about connectivity.
-	const ledgerLoaded = $derived(
-		ledgersRead?.current !== undefined && termsRead?.current !== undefined
-	);
-	const sourceState = $derived(
-		!ledgerLoaded ? null : ledger ? kingdeeConnectionStatus(ledger) : ('not_configured' as const)
-	);
+	const ledgerLoaded = $derived(ledgers?.current !== undefined && termsRead?.current !== undefined);
+	/** Why Kingdee takes nothing of this order now; null while its ledger is connected, or not read. */
+	const disconnected = $derived(ledgerLoaded ? ledgerBlocked(ctx, ledger) : null);
 	const setup = $derived(
-		orderSetup(ledgersRead?.current?.rows.find((row) => row.id === ledger?.id)?.configuration)
+		orderSetup(ledgers?.current?.rows.find((row) => row.id === ledger?.id)?.configuration)
 	);
 	const settlement = $derived(held?.payment_terms);
-	const sourceDetail = $derived(ledger ? kingdeeStatusDetail(ledger) : null);
 	// a line a commercial manager has yet to decide holds the sync; confirmed orders also track fulfilled qty
 	const linesRead = $derived(id ? ctx.query.order_lines(fulfillmentLines(id)) : null);
 	const linesPending = $derived(Boolean(linesRead?.current?.rows.some((line) => line.$approval)));
@@ -598,24 +588,18 @@
 	);
 	/** Why an order that is to be in Kingdee is not there yet, where the connection is the reason. */
 	const unsent = $derived.by(() => {
-		if (sourceState === 'connection_error')
-			return {
-				label: ctx.t('component.kingdee_connection_error'),
-				variant: 'destructive' as const,
-				detail: sourceDetail ?? ctx.t('component.kingdee_connection_error_sync')
-			};
-		if (sourceState === 'off')
-			return {
-				label: ctx.t('component.kingdee_off'),
-				variant: 'outline' as const,
-				detail: ctx.t('component.kingdee_off_sync')
-			};
-		if (sourceState === 'not_configured')
-			return {
-				label: ctx.t('component.kingdee_not_configured'),
-				variant: 'outline' as const,
-				detail: ctx.t('component.kingdee_not_configured_sync')
-			};
+		if (disconnected !== null)
+			return ledger?.state === 'error'
+				? {
+						label: ctx.t('component.kingdee_connection_error'),
+						variant: 'destructive' as const,
+						detail: disconnected
+					}
+				: {
+						label: ctx.t(ledger ? 'component.kingdee_off' : 'component.kingdee_not_configured'),
+						variant: 'outline' as const,
+						detail: disconnected
+					};
 		return view.mode !== 'create' && !view.record.write_target
 			? {
 					label: ctx.t('component.kingdee_not_sent'),
@@ -909,7 +893,7 @@
 			: []
 	);
 	function runKingdeeStatus(action: 'void' | 'close') {
-		if (!id || view.mode === 'create' || archived || sourceState !== 'connected' || disabled)
+		if (!id || view.mode === 'create' || archived || ledger?.state !== 'connected' || disabled)
 			return;
 		const start = ctx.run('kingdee_order_status', { order: id, action });
 
@@ -1094,7 +1078,7 @@
 	{/if}
 	{#if canManageKingdeeStatus && view.mode !== 'create' && view.record.kingdee}
 		{@const ends = (['void', 'close'] as const).find((move) => orderAllows(view.record, move))}
-		{#if ends && sourceState !== 'connected'}
+		{#if ends && ledger?.state !== 'connected'}
 			<span class="text-meta whitespace-normal" role="status">
 				{ctx.t(!ledgerLoaded ? 'dashboard.loading' : 'component.kingdee_status_unavailable')}
 			</span>
@@ -1128,15 +1112,8 @@
 							? ctx.t('errors.payment_terms')
 							: !ledgerLoaded
 								? ''
-								: sourceState === 'not_configured'
-									? ctx.t('component.kingdee_not_configured_sync')
-									: sourceState === 'off'
-										? ctx.t('component.kingdee_off_sync')
-										: sourceState === 'connection_error'
-											? (sourceDetail ?? ctx.t('component.kingdee_connection_error_sync'))
-											: mapping.kind === 'incomplete'
-												? ctx.t(orderSetupMessage(mapping.field))
-												: null}
+								: (disconnected ??
+									(mapping.kind === 'incomplete' ? ctx.t(orderSetupMessage(mapping.field)) : null))}
 		<!-- before the button, which stands at the right: a reason that comes or goes never moves it -->
 		{#if blocked}
 			<span class="text-meta whitespace-normal" role="status">{blocked}</span>
@@ -1341,7 +1318,7 @@
 					title={ctx.t(
 						isSalesOrder ? 'component.order_deliveries_empty' : 'component.order_receipts_empty'
 					)}
-					hint={sourceState && sourceState !== 'connected'
+					hint={disconnected !== null
 						? ctx.t('component.kingdee_empty_connect_hint')
 						: fulfillmentSummary?.anyDelivered && view.mode !== 'create' && view.record.kingdee
 							? ctx.t(

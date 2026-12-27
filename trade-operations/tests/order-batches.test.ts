@@ -2,7 +2,7 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { Effect, Schema } from 'effect';
 import { expect, it, layer } from '@effect/vitest';
 import { batchMovedTo } from '../src/data/model/orders/order-delivery.js';
-import { feeds } from '../src/integration/kingdee/connection-status.js';
+import { feeds } from '../src/integration/kingdee/ledger.js';
 import { businessRows } from './business-source.js';
 import { CUSTOMER, NET30, PRODUCT, SUPPLIER, shared, Trade, type T } from './kit.js';
 import { fixtureId } from './test-runtime.js';

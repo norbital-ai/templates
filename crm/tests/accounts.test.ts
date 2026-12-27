@@ -1,4 +1,4 @@
-import { sharedWorkspace, member, wireAct, instance_id, connectedAccount } from './workspace.js';
+import { sharedWorkspace, member, wireAct, required, connectedAccount } from './workspace.js';
 import { Effect, Predicate } from 'effect';
 import { committed, TestWorkspace, JobResult } from '@norbital-ai/fuselage-cli/test';
 import { expect, layer } from '@effect/vitest';
@@ -168,14 +168,6 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z', providers }), { excludeTest
 						{ integration: 'google_calendar', name: 'Google Calendar', owner: alice.id }
 					]);
 					if (created.kind !== 'committed') throw new Error(JSON.stringify(created));
-					const first = yield* instance_id(
-						yield* t.as(alice),
-						'google_calendar',
-						committed(created).of('sys_integration').id
-					);
-					expect(yield* Effect.flip(instance_id(yield* t.as(alice), 'email', first))).toMatchObject(
-						{ _tag: 'SchemaError' }
-					);
 					expect(
 						yield* Effect.flip(
 							(yield* t.as(alice)).create.sys_integration([
@@ -183,13 +175,14 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z', providers }), { excludeTest
 							])
 						)
 					).toMatchObject({ _tag: 'ActRefused' });
-					expect(
+					const account = required(
 						(yield* (yield* t.as(alice)).query.sys_integration({
 							name: 'default',
-							where: { id: { eq: first } },
-							limit: 1
-						})).rows[0] ?? null
-					).toMatchObject({
+							where: { integration: { eq: 'google_calendar' } }
+						})).rows[0]
+					);
+					expect(account).toMatchObject({
+						id: committed(created).of('sys_integration').id,
 						configuration: { calendars: ['primary'] }
 					});
 					expect(
@@ -222,9 +215,11 @@ layer(sharedWorkspace({ now: '2026-10-01T02:00:00Z', providers }), { excludeTest
 					yield* t.syncs.read('calendar_entries.sync.google_calendar');
 					const entries = yield* (yield* t.as(t.admin)).query.calendar_entries({
 						name: 'default',
-						where: { account: { eq: first } }
+						where: { account: { eq: account.id } }
 					});
-					expect(entries.rows.map((r) => [r.account, r.source_user])).toEqual([[first, alice.id]]);
+					expect(entries.rows.map((r) => [r.account, r.source_user])).toEqual([
+						[account.id, alice.id]
+					]);
 				})
 		);
 	}

@@ -1,10 +1,9 @@
 <script lang="ts">
 	import { PlainDate } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { ConnectionBadge, type PageContext } from '@norbital-ai/fuselage/page';
 	import { EmptyState, Tabs } from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
-	import KingdeeStatusBadge from '../../lib/ui/kingdee-status-badge.svelte';
 	import { periodSteps } from '../../lib/period.js';
 	import { tradeBases } from '../../lib/reports/trade.js';
 	import TradeReport from './trade-report.svelte';
@@ -93,7 +92,7 @@
 	variant="full"
 >
 	{#snippet actions()}
-		<KingdeeStatusBadge {ctx} />
+		<ConnectionBadge {ctx} of="kingdee" name={ctx.t('component.kingdee')} />
 	{/snippet}
 	{#if tab !== null}<Stack size="fill" gap="sm">
 			<Tabs

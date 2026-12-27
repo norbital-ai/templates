@@ -19,7 +19,7 @@
 		"test": "fuselage templates test"
 	},
 	"devDependencies": {
-		"@norbital-ai/fuselage-cli": "0.0.136",
+		"@norbital-ai/fuselage-cli": "0.0.138",
 		"pg": "^8.23.1",
 		"prettier": "^3.10.1",
 		"prettier-plugin-svelte": "^4.2.0",

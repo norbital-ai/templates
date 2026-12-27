@@ -4,7 +4,7 @@ import type { CreateInput, Row, StoredTree, WriteCtx } from '@norbital-ai/fusela
 import { customerForProject } from '../../../../../lib/customer.js';
 import { deriveFrom } from '../../../../../lib/derive.js';
 import { BEYOND_SOURCE, messageImportAllows } from '../../../../../lib/message-import.js';
-import { calendarAccountOf, syncedChange } from '../../../../../lib/calendar.js';
+import { syncedChange } from '../../../../../lib/calendar.js';
 
 const SOURCE = [
 	'source_key',
@@ -124,12 +124,13 @@ const derived = Effect.fnUntraced(function* (
 					},
 					omit: ['status']
 				})).rows;
-	const ownCalendars = accounts.filter(
-		(account) =>
-			defaultsCalendar &&
-			account.integration === 'google_calendar' &&
-			account.active &&
-			account.owner === member?.id
+	const [ownCalendar = null] = accounts.flatMap((account) =>
+		defaultsCalendar &&
+		account.integration === 'google_calendar' &&
+		account.active &&
+		account.owner === member?.id
+			? [account.id]
+			: []
 	);
 
 	const result: Patch[] = [];
@@ -168,8 +169,7 @@ const derived = Effect.fnUntraced(function* (
 				accounts.find((account) => account.id === input.calendar_account)?.owner !== member.id
 			)
 				return yield* ctx.refuse('errors.calendar_not_own', { field: 'calendar_account', row });
-			const own = before === undefined ? ownCalendars[0] : undefined;
-			const account = after.calendar_account ?? (own === undefined ? null : calendarAccountOf(own));
+			const account = after.calendar_account ?? (before === undefined ? ownCalendar : null);
 			if (account !== null && (before === undefined || syncedChange(input, before))) {
 				const owner = accounts.find((r) => r.id === account)?.owner;
 				if (owner !== member.id) return yield* ctx.refuse('errors.calendar_owner_only', { row });

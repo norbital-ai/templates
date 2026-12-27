@@ -57,7 +57,7 @@ export const workspace = Effect.fnUntraced(function* <P extends TestPorts = neve
 	});
 	// the host marks a ledger connected once its SQL test passes; a seed carries no status, so the kit does
 	yield* t.db.write({
-		text: `UPDATE sys_integration SET status = '{"state":"connected","databaseVerified":true}'::jsonb WHERE integration = 'kingdee'`,
+		text: `UPDATE sys_integration SET status = '{"state":"connected"}'::jsonb WHERE integration = 'kingdee'`,
 		params: []
 	});
 	/** The feed being read: what it asks of Kingdee is held to the tables the connection's check watches for it. */

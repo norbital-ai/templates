@@ -1478,6 +1478,38 @@
 			]
 		},
 		"sys_integration": {
+			"computed": {
+				"state": {
+					"expr": {
+						"when": [
+							{
+								"field": "active"
+							},
+							{
+								"coalesce": [
+									{
+										"json_text": [
+											{
+												"field": "status"
+											},
+											"state"
+										]
+									},
+									"unpaired"
+								]
+							},
+							"paused"
+						]
+					},
+					"kind": "enum",
+					"values": [
+						"connected",
+						"error",
+						"unpaired",
+						"paused"
+					]
+				}
+			},
 			"fields": {
 				"active": {
 					"default": true,

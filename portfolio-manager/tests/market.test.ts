@@ -234,10 +234,10 @@ it('resolves delivery channel states consistently across explicit and auto modes
 	const envoys = [{ id: 'e1', name: 'Desk' }];
 	const bindings = [{ envoy: 'e1', integration: 'c1' }];
 	const integrations = [
-		{ id: 'c1', name: 'WA 1', integration: 'whatsapp', status: { state: 'connected' } },
-		{ id: 'c2', name: 'TG 2', integration: 'telegram', status: { state: 'connected' } },
-		{ id: 'c3', name: 'SL 3', integration: 'slack', status: { state: 'unpaired' } }
-	];
+		{ id: 'c1', name: 'WA 1', integration: 'whatsapp', state: 'connected' },
+		{ id: 'c2', name: 'TG 2', integration: 'telegram', state: 'connected' },
+		{ id: 'c3', name: 'SL 3', integration: 'slack', state: 'unpaired' }
+	] as const;
 
 	expect(
 		resolveDeliveryChannel({ envoys, bindings, integrations, selectedId: null }).resolution
@@ -589,15 +589,15 @@ it.prop(
 				id: 'c1',
 				name: 'WA',
 				integration: 'whatsapp',
-				status: { state: c1Connected ? 'connected' : 'unpaired' }
+				state: c1Connected ? 'connected' : 'unpaired'
 			},
 			{
 				id: 'c2',
 				name: 'TG',
 				integration: 'telegram',
-				status: { state: c2Connected ? 'connected' : 'error' }
+				state: c2Connected ? 'connected' : 'error'
 			}
-		];
+		] as const;
 		const { resolution } = resolveDeliveryChannel({
 			envoys,
 			bindings,

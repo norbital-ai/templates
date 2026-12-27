@@ -1,8 +1,7 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { ConnectionBadge, type PageContext } from '@norbital-ai/fuselage/page';
 	import { Combobox, EmptyState, InputGroup, Table, type Row } from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
-	import KingdeeStatusBadge from '../../../lib/ui/kingdee-status-badge.svelte';
 	import ReleaseApproval from '../../../lib/ui/release-approval.svelte';
 	import ReportScope from '../../../lib/ui/report-scope.svelte';
 
@@ -62,7 +61,7 @@
 	variant="full"
 >
 	{#snippet actions()}
-		<KingdeeStatusBadge {ctx} />
+		<ConnectionBadge {ctx} of="kingdee" name={ctx.t('component.kingdee')} />
 	{/snippet}
 	{#if hasReleases}
 		<Stack size="fill" gap="sm">

@@ -1,6 +1,5 @@
 import { DateTime, Effect } from 'effect';
 import {
-	instance_id,
 	msg,
 	type WriteInput,
 	type AutomationCtx,
@@ -29,36 +28,41 @@ import {
 type Reads = Pick<AutomationCtx, 'query' | 'tz' | 'now' | 'refuse'>;
 type Writes = Reads & Pick<AutomationCtx, 'create' | 'update' | 'transaction' | 'notify'>;
 
-/** Single active shared integration account of `definition`, else `null`. */
-const accountOf = Effect.fnUntraced(function* (
-	ctx: Pick<AutomationCtx, 'query'>,
-	definition: string
+const ACCOUNT = { active: { eq: true }, owner: { is_null: true } } as const;
+/** An account's id is all that is asked of it; a second account says that none stands out. */
+const ACCOUNTS = {
+	name: 'default',
+	limit: 2,
+	omit: ['name', 'configuration', 'import_start', 'listen', 'classifier', 'status']
+} as const;
+/** The id of the one account there is, else `null`. */
+const onlyAccount = Effect.fnUntraced(function* <A>(
+	rows: readonly { readonly id: A }[],
+	integration: string
 ) {
-	const { rows } = yield* ctx.query.sys_integration({
-		name: 'default',
-		where: { integration: { eq: definition }, active: { eq: true }, owner: { is_null: true } },
-		limit: 2,
-		omit: ['name', 'configuration', 'import_start', 'listen', 'classifier', 'status']
-	});
 	const [only] = rows;
-	if (rows.length !== 1 || only === undefined) {
-		yield* Effect.logWarning(`No single active ${definition} account: skipping outbound call.`);
-		return null;
-	}
-	return only;
+	if (rows.length === 1 && only !== undefined) return only.id;
+	yield* Effect.logWarning(`No single active ${integration} account: skipping outbound call.`);
+	return null;
 });
 
 /** Workspace WhatsApp account used for customer notices and provider alerts. */
-export const whatsappAccount = (ctx: Pick<AutomationCtx, 'query'>) =>
-	accountOf(ctx, 'whatsapp').pipe(
-		Effect.map((row) => (row === null ? null : instance_id('whatsapp', row)))
-	);
+export const whatsappAccount = Effect.fnUntraced(function* (ctx: Pick<AutomationCtx, 'query'>) {
+	const { rows } = yield* ctx.query.sys_integration({
+		...ACCOUNTS,
+		where: { ...ACCOUNT, integration: { eq: 'whatsapp' } }
+	});
+	return yield* onlyAccount(rows, 'whatsapp');
+});
 
 /** Workspace Google Routes account used to time driving legs and live ETAs. */
-export const routesAccount = (ctx: Pick<AutomationCtx, 'query'>) =>
-	accountOf(ctx, 'google_routes').pipe(
-		Effect.map((row) => (row === null ? null : instance_id('google_routes', row)))
-	);
+export const routesAccount = Effect.fnUntraced(function* (ctx: Pick<AutomationCtx, 'query'>) {
+	const { rows } = yield* ctx.query.sys_integration({
+		...ACCOUNTS,
+		where: { ...ACCOUNT, integration: { eq: 'google_routes' } }
+	});
+	return yield* onlyAccount(rows, 'google_routes');
+});
 
 /** Workspace scheduling thresholds, falling back to `DEFAULTS`. */
 export const settingsOf = Effect.fnUntraced(function* (ctx: Pick<AutomationCtx, 'query'>) {

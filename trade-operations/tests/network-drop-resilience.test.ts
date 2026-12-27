@@ -4,10 +4,7 @@ import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import type { DatabaseRequest, DatabaseResult, Json } from '@norbital-ai/fuselage/engine';
 import { committed, held } from '@norbital-ai/fuselage-cli/test';
 import { kingdeeOrgCreditPolicy } from '../src/integration/kingdee/configuration.js';
-import {
-	kingdeeIntegrationRead,
-	workspaceKingdeeSummary
-} from '../src/integration/kingdee/connection-status.js';
+import { ledgersRead } from '../src/integration/kingdee/ledger.js';
 import { confirm } from './kit.js';
 import {
 	Ledger,
@@ -294,79 +291,9 @@ layer(dropping, { excludeTestServices: true })('network drops', (it) => {
 					'configuration'
 				] as const) {
 					const member = yield* t.as(t.member([role]));
-					const res = yield* member.query.sys_integration(kingdeeIntegrationRead);
-					expect(res.rows).toHaveLength(1);
-					expect(workspaceKingdeeSummary(res.rows).state).toBe('off');
+					const res = yield* member.query.sys_integration(ledgersRead);
+					expect(res.rows.map(({ state }) => state)).toEqual(['paused']);
 				}
 			})
 	);
-});
-
-it('workspaceKingdeeSummary classifies not_configured, off, connection_error, attention, failing, and connected states', () => {
-	expect(workspaceKingdeeSummary([])).toEqual({ state: 'not_configured' });
-	expect(workspaceKingdeeSummary([{ active: false, status: null }])).toEqual({ state: 'off' });
-	expect(
-		workspaceKingdeeSummary([
-			{ active: true, status: { state: 'connected', databaseVerified: false } }
-		])
-	).toEqual({ state: 'off' });
-	expect(
-		workspaceKingdeeSummary([
-			{ active: true, status: { state: 'error', error: 'TCP connection refused' } }
-		])
-	).toEqual({
-		state: 'connection_error',
-		detail: 'TCP connection refused'
-	});
-	expect(
-		workspaceKingdeeSummary([
-			{
-				active: true,
-				status: { state: 'connected', databaseVerified: true },
-				configuration: {
-					branchNo: '01',
-					baseCurrency: 'CNY',
-					writeAccount: '11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222',
-					directWriteCreditLimit: true
-				}
-			}
-		])
-	).toEqual({
-		state: 'connected',
-		health: { status: 'healthy' },
-		directCreditWrite: true
-	});
-	expect(
-		workspaceKingdeeSummary([
-			{
-				active: true,
-				status: {
-					state: 'connected',
-					databaseVerified: true,
-					health: { state: 'attention', message: 'Sync window lag' }
-				}
-			}
-		])
-	).toEqual({
-		state: 'connected',
-		health: { status: 'attention', detail: 'Sync window lag' },
-		directCreditWrite: false
-	});
-	expect(
-		workspaceKingdeeSummary([
-			{
-				active: true,
-				status: {
-					state: 'connected',
-					databaseVerified: true,
-					failing: { 'transactions.sync.kingdee': '2026-12-03T00:00:00Z' },
-					health: { state: 'attention', message: 'Sync failing' }
-				}
-			}
-		])
-	).toEqual({
-		state: 'connected',
-		health: { status: 'failing', detail: 'Sync failing' },
-		directCreditWrite: false
-	});
 });

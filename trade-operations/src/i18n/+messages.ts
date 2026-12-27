@@ -260,12 +260,6 @@ export default messages({
 	'component.kingdee_off': 'Kingdee sync off',
 	'component.kingdee_connection_error':
 		'Kingdee is disconnected. Check Settings → Connections → Integrations.',
-	'component.kingdee_review_needed': 'Kingdee sync needs review',
-	'component.kingdee_badge_not_configured': 'Kingdee · Not set up',
-	'component.kingdee_badge_off': 'Kingdee · Disconnected',
-	'component.kingdee_badge_healthy': 'Kingdee · Healthy',
-	'component.kingdee_badge_unhealthy': 'Kingdee · Unhealthy',
-	'component.kingdee_badge_attention': 'Kingdee · Needs review',
 	'component.preview_quotation': 'Preview quotation',
 	'component.preview_contract': 'Preview contract',
 	'component.include_company_stamp': 'Include company stamp',
@@ -1138,14 +1132,8 @@ export default messages({
 	'component.kingdee_not_configured': 'Kingdee not set up',
 	'component.kingdee_not_configured_sync':
 		'Set up and verify the Kingdee connection in Settings → Connections → Integrations before linking orders.',
-	'component.kingdee_not_configured_hint':
-		'No Kingdee connection is configured yet. Ask an administrator to connect Kingdee in Settings → Connections → Integrations to sync master data, orders, stock, and reports.',
-	'component.kingdee_not_configured_admin_hint':
-		'No Kingdee connection is configured yet. Connect and verify Kingdee in Settings → Connections → Integrations to enable live sync.',
 	'component.kingdee_off_sync':
 		'Kingdee sync is off. Connect and verify Kingdee in Settings → Connections → Integrations before linking.',
-	'component.kingdee_off_hint':
-		'Kingdee live sync is off. Figures reflect the last synced snapshot; order sync and direct Kingdee credit updates wait until Kingdee is connected and verified in Settings → Connections → Integrations.',
 	'component.kingdee_attention_hint':
 		'One or more Kingdee sync feeds need attention. Check Settings → Connections → Integrations for details.',
 	'component.kingdee_connection_error_sync':
