@@ -177,7 +177,8 @@
 					"optional": true
 				},
 				"description": {
-					"kind": "text"
+					"kind": "text",
+					"translate": true
 				},
 				"dispatched_at": {
 					"kind": "instant",
@@ -197,7 +198,8 @@
 				},
 				"nature": {
 					"kind": "text",
-					"optional": true
+					"optional": true,
+					"translate": true
 				},
 				"open_findings": {
 					"kind": "count",
@@ -240,7 +242,8 @@
 				},
 				"summary": {
 					"kind": "text",
-					"optional": true
+					"optional": true,
+					"translate": true
 				},
 				"suspicion_checked_at": {
 					"hidden": true,
@@ -248,7 +251,8 @@
 					"optional": true
 				},
 				"title": {
-					"kind": "text"
+					"kind": "text",
+					"translate": true
 				}
 			},
 			"indexes": [

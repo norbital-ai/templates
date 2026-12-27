@@ -76,9 +76,9 @@ export default model('activities', {
 			optional: true,
 			on_delete: 'cascade'
 		},
-		title: { kind: 'text' },
+		title: { kind: 'text', translate: true },
 		/** Plain-text notes (no rich markdown chrome). */
-		description: { kind: 'text', optional: true },
+		description: { kind: 'text', translate: true, optional: true },
 		/** When the activity happened. */
 		occurred_at: { kind: 'instant', default: { var: 'now' } },
 		/** Optional supporting documents or photos. */
