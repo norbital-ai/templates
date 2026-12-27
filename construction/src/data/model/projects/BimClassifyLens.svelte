@@ -669,6 +669,7 @@
 							{ctx}
 							id={`${uid}-item-matrix`}
 							of="item_matrix"
+							as_of="approved"
 							where={{
 								category: { eq: 'bim_asset' },
 								quantity_basis: { ne: 'derived' },

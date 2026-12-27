@@ -110,6 +110,8 @@ export default messages({
 	'errors.line_sealed':
 		'A settled or cancelled line cannot change; only its archive flag, discrepancy note and notes can.',
 	'errors.month_locked': 'This month is locked. Unlock it first.',
+	'errors.month_waiting':
+		'A change to drawdown {line} waits for approval. Approve or reject it, then lock the month.',
 	'errors.not_earmark': 'Only an earmark can be allocated or cancelled.',
 	'errors.facility_inactive': 'Choose an active bank line.',
 	'errors.line_not_open': 'This line is not open.',

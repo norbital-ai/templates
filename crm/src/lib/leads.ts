@@ -3,7 +3,7 @@
  * stored so a company is created once per domain and per `companyKey`, and a PIC once per email address.
  */
 import { Option, Schema } from 'effect';
-import type { CreateInput, Id, Json } from '@norbital-ai/fuselage';
+import type { CreateInput, Id, IngestSheet, Json } from '@norbital-ai/fuselage';
 
 /** A company's dedupe key: the host of a domain or website, lower case, without `www.`; `null` when there is none. */
 export const domainOf = (value: string | null | undefined): string | null => {
@@ -68,18 +68,8 @@ const text = (value: Json | undefined) => {
 	return out === '' ? null : out;
 };
 
-/** `ctx.convert.ingest`'s answer for a spreadsheet or CSV: its sheets' header row and cells. */
-export const IngestSheets = Schema.Struct({
-	sheets: Schema.Array(
-		Schema.Struct({
-			columns: Schema.Array(Schema.String),
-			rows: Schema.Array(Schema.Array(Schema.Json))
-		})
-	)
-});
-type Sheet = (typeof IngestSheets.Type)['sheets'][number];
 /** A sheet's rows as leads; a row with neither company nor domain is left out. */
-export const leadsFromSheet = (sheet: Sheet): Lead[] => {
+export const leadsFromSheet = (sheet: Pick<IngestSheet, 'columns' | 'rows'>): Lead[] => {
 	const headers = sheet.columns.map(norm);
 	const cell = (row: readonly Json[], names: readonly string[]) => {
 		const at = headers.findIndex((header) => names.includes(header));

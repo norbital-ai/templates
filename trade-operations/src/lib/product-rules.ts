@@ -66,6 +66,7 @@ export const productListReads = <E>({ query }: Reader<E>) => ({
 	}),
 	order_lines: query.order_lines({
 		name: 'default',
+		as_of: 'approved',
 		where: { order: { is: { voided: { eq: false } } } },
 		aggregate: {
 			by: ['product', 'order.direction'],

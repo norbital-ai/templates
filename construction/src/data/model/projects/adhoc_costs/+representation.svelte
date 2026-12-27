@@ -36,6 +36,7 @@
 			Effect.gen(function* () {
 				const cat = (yield* ctx.query.item_matrix({
 					name: 'price_list',
+					as_of: 'approved',
 					where: { id: { eq: picked } },
 					limit: 1
 				})).rows[0];
@@ -61,6 +62,7 @@
 	<Picker
 		{ctx}
 		of="item_matrix"
+		as_of="approved"
 		id={field.id}
 		where={{ active: { eq: true }, category: { eq: 'additional_cost' } }}
 		value={typeof field.value === 'string' ? field.value : null}

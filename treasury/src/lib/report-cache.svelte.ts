@@ -16,8 +16,11 @@ const keep = <T>(cache: SvelteMap<string, Held<T>>, key: string, held: Held<T>) 
 	}
 };
 
-/** How many rows a read matches, and their latest change: what a report is worked out again for. */
-export const CHANGES = { count: true, max: ['updated_at'] } as const;
+/**
+ * How many rows a read matches, their revisions and their latest change: what a report is worked out again for. An
+ * approved change keeps the time it was written, so only the revisions tell that it counts now.
+ */
+export const CHANGES = { count: true, sum: ['revision'], max: ['updated_at'] } as const;
 
 /** Several live reads as one: every answer once the last has come, and the first failure. */
 export const together = (

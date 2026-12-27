@@ -38,10 +38,7 @@ const exported = Effect.fnUntraced(function* (t: Kit, run: string) {
 	return new TextDecoder().decode(t.fakes.files.blobs.get(key)).trim().split(/\r?\n/);
 });
 
-const ShowSourceOutput = Schema.Struct({
-	html: Schema.optionalKey(Schema.String),
-	sheets: Schema.optionalKey(Schema.Json)
-});
+const ShowSourceOutput = Schema.Struct({ html: Schema.String });
 
 layer(TestWorkspace.layer({ root, ports }), { excludeTestServices: true })(
 	'document processing workspace',
@@ -612,9 +609,9 @@ layer(TestWorkspace.layer({ root, ports }), { excludeTestServices: true })(
 						{ source: idFor('items.csv') },
 						ShowSourceOutput
 					);
-					expect(shownCsv.sheets).toEqual({
-						sheets: [{ name: 'items.csv', columns: ['Item', 'Price'], rows: [['A-1', '9']] }]
-					});
+					expect(shownCsv.html).toBe(
+						'<h3>items.csv</h3><table><tr><th>Item</th><th>Price</th></tr><tr><td>A-1</td><td>9</td></tr></table>'
+					);
 					expect(convert.ingested).toEqual([]);
 
 					const shownDocx = yield* processor.run(
@@ -628,7 +625,7 @@ layer(TestWorkspace.layer({ root, ports }), { excludeTestServices: true })(
 						{ source: idFor('sheet.xlsx') },
 						ShowSourceOutput
 					);
-					expect(shownXlsx.sheets).toMatchObject({ sheets: [{ name: 'Prices' }] });
+					expect(shownXlsx.html).toContain('<h3>Prices</h3><table><tr><th>Code</th>');
 					expect(convert.ingested).toEqual(['memo.docx', 'sheet.xlsx']);
 
 					const bogusId = Schema.decodeUnknownSync(id_of('source_files'))(

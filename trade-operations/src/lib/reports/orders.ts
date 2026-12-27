@@ -22,6 +22,7 @@ const ordersRead = (
 ) =>
 	({
 		name: 'report',
+		as_of: 'approved',
 		where: {
 			direction: { eq: direction },
 			linked: { eq: true },
@@ -268,6 +269,7 @@ export const readOrdersOfKingdee = <E>(
 		(batch, page) =>
 			reader.query.orders({
 				name: 'kingdee_lines',
+				as_of: 'approved',
 				where: {
 					direction: { eq: direction },
 					ledger: { in: ledgers },

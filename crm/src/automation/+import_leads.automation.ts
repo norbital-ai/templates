@@ -1,6 +1,6 @@
-import { Effect, Option, Schema } from 'effect';
+import { Effect } from 'effect';
 import { automation } from '@norbital-ai/fuselage';
-import { companyKey, IngestSheets, leadsFromSheet, planLeads, type Lead } from '../lib/leads.js';
+import { companyKey, leadsFromSheet, planLeads, type Lead } from '../lib/leads.js';
 
 /**
  * Leads into the one company table: an uploaded CSV or spreadsheet (started by a person), or the Apollo contacts the
@@ -36,10 +36,7 @@ export default automation({
 		const leads: Lead[] = [];
 		if (input.file != null) {
 			const read = yield* ctx.convert.ingest(input.file);
-			const sheet =
-				read.kind === 'data'
-					? Option.getOrUndefined(Schema.decodeUnknownOption(IngestSheets)(read.json))?.sheets[0]
-					: undefined;
+			const sheet = read.kind === 'sheets' ? read.sheets[0] : undefined;
 			if (sheet === undefined) return yield* ctx.refuse('errors.leads_unreadable');
 			leads.push(...leadsFromSheet(sheet));
 		} else if (trigger.kind === 'system' && trigger.cause === 'write') {

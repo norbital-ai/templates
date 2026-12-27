@@ -9,7 +9,7 @@ import {
 	type DocumentType,
 	type Lookup
 } from '../src/lib/document-type.js';
-import { keptPlaces, pagesIn, reading, type Place, type ReadFile } from '../src/lib/reading.js';
+import { keptPlaces, reading, type Place, type ReadFile } from '../src/lib/reading.js';
 import { report } from '../src/lib/report.js';
 import { parseCsvSheet } from '../src/lib/source-file.js';
 import { corrected, fits, isValidIsoDate, written } from '../src/lib/values.js';
@@ -23,7 +23,6 @@ const F2 = fileId('019c0007-0001-7000-8000-000000000102');
 
 const finiteNum = Schema.Finite.check(Schema.isBetween({ minimum: -1e5, maximum: 1e5 }));
 const nonNegPercent = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 200 }));
-const smallInt = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 50 }));
 
 const baseType: DocumentType = {
 	named_by: null,
@@ -211,27 +210,6 @@ describe('reading, places, and geometry properties', () => {
 	);
 
 	it.prop(
-		'pagesIn always returns sorted unique in-bounds page numbers',
-		{
-			a: smallInt,
-			b: smallInt,
-			c: smallInt,
-			last: smallInt
-		},
-		({ a, b, c, last }) => {
-			const result = pagesIn(`${a}–${b}, ${c}`, last);
-			for (const [i, page] of result.entries()) {
-				expect(Number.isInteger(page)).toBe(true);
-				expect(page).toBeGreaterThanOrEqual(1);
-				expect(page).toBeLessThanOrEqual(last);
-				const prev = result[i - 1];
-				if (prev !== undefined) expect(page).toBeGreaterThan(prev);
-			}
-		},
-		OPTS
-	);
-
-	it.prop(
 		'keptPlaces preserves person marks on live files and deduplicates paths',
 		{
 			keepSecond: Schema.Boolean,
@@ -409,8 +387,8 @@ describe('document-type, report, and codec properties', () => {
 			const quote = (cell: string) => `"${cell.replaceAll('"', '""')}"`;
 			const csv = ['col_a,col_b', ...rows.map(([a, b]) => `${quote(a)},${quote(b)}`)].join('\r\n');
 			const parsed = parseCsvSheet(csv, 'test.csv');
-			expect(parsed.sheets[0]?.columns).toEqual(['col_a', 'col_b']);
-			expect(parsed.sheets[0]?.rows).toEqual(rows.map(([a, b]) => [a, b]));
+			expect(parsed.columns).toEqual(['col_a', 'col_b']);
+			expect(parsed.rows).toEqual(rows.map(([a, b]) => [a, b]));
 		},
 		OPTS
 	);

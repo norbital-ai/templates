@@ -176,6 +176,7 @@ it('plans one company for a name with and without its domain', () => {
 });
 
 const sheet = {
+	name: 'Leads',
 	columns: ['Company', 'Website', 'Name', 'Email'],
 	rows: [
 		['HARBOUR MERGE PTE. LTD.', 'https://harbour-merge.test', 'Ben Tan', 'ben@harbour-merge.test']

@@ -19,6 +19,7 @@
 		id && ctx.catalog?.order_lines && ctx.catalog.order_lines.query === undefined
 			? ctx.query.order_lines({
 					name: 'default',
+					as_of: 'approved',
 					where: {
 						product: { eq: id },
 						order: {

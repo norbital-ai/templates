@@ -1,3 +1,5 @@
+import type { IngestSheet } from '@norbital-ai/fuselage';
+
 export const SOURCE_FILE = {
 	kind: 'file',
 	accept: [
@@ -20,7 +22,15 @@ export const escapeHtml = (value: string) =>
 		.replaceAll('"', '&quot;')
 		.replaceAll("'", '&#39;');
 
-export function parseCsvSheet(text: string, name: string) {
+type Sheet = Pick<IngestSheet, 'name' | 'columns' | 'rows'>;
+
+const cells = (row: Sheet['rows'][number], tag: 'td' | 'th') =>
+	`<tr>${row.map((cell) => `<${tag}>${escapeHtml(String(cell ?? ''))}</${tag}>`).join('')}</tr>`;
+
+export const sheetHtml = ({ name, columns, rows }: Sheet) =>
+	`<h3>${escapeHtml(name)}</h3><table>${cells(columns, 'th')}${rows.map((row) => cells(row, 'td')).join('')}</table>`;
+
+export function parseCsvSheet(text: string, name: string): Sheet {
 	const rows: string[][] = [];
 	let current: string[] = [];
 	let cell = '';
@@ -60,5 +70,5 @@ export function parseCsvSheet(text: string, name: string) {
 		if (current.some((value) => value !== '')) rows.push(current);
 	}
 	const [header = [], ...body] = rows;
-	return { sheets: [{ name, columns: header, rows: body }] };
+	return { name, columns: header, rows: body };
 }

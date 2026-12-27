@@ -1,5 +1,5 @@
 import { DateTime, Effect, Schema, SchemaIssue } from 'effect';
-import { input_schema, PlainDate, type Id, type Json } from '@norbital-ai/fuselage';
+import { input_schema, PlainDate, type Id, type IngestSheet } from '@norbital-ai/fuselage';
 import { normalizeSitePlace } from './site-key.js';
 
 const text = Schema.optionalKey(Schema.String);
@@ -29,18 +29,9 @@ export type WorkOrder = typeof WORK_ORDER_ROW.Type;
 
 const REQUIRED = ['site', 'scheduled_for', 'title'];
 
-export const IngestSheets = Schema.Struct({
-	sheets: Schema.Array(
-		Schema.Struct({
-			columns: Schema.Array(Schema.String),
-			rows: Schema.Array(Schema.Array(Schema.Json))
-		})
-	)
-});
-
-export const sheetRecords = (sheet: (typeof IngestSheets.Type)['sheets'][number]) => {
+export const sheetRecords = (sheet: Pick<IngestSheet, 'columns' | 'rows'>) => {
 	const names = sheet.columns.map((name) => name.trim().toLowerCase());
-	return sheet.rows.flatMap((cells: readonly Json[]) => {
+	return sheet.rows.flatMap((cells) => {
 		const record = Object.fromEntries(
 			names.flatMap((name, column) => {
 				const value = cells[column] == null ? '' : String(cells[column]).trim();

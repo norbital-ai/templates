@@ -105,11 +105,13 @@ export default automation({
 			activeSopRules.filter((r) => r.metric === 'semantic_check').map((r) => [r.code, r] as const)
 		);
 		const today = ctx.today;
+		// a proposed item prices nothing until it is approved
 		const matrix: MatrixItem[] = catalogue.item_matrix.rows
 			.filter(
 				(r) =>
-					r.validity == null ||
-					(r.validity.from <= today && (r.validity.to == null || r.validity.to >= today))
+					!r.$approval &&
+					(r.validity == null ||
+						(r.validity.from <= today && (r.validity.to == null || r.validity.to >= today)))
 			)
 			.flatMap((r) => {
 				const item = toMatrixItem(r);
@@ -284,7 +286,7 @@ export default automation({
 								unknown.flatMap((a) => (a.signature ? [a.signature] : [])),
 								ctx
 							),
-							rules,
+							catalogue.item_matrix.rows,
 							project.currency,
 							config.max_proposals,
 							ctx,

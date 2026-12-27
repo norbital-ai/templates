@@ -36,7 +36,7 @@
 	const watch = $derived(
 		together([
 			ctx.query.month_end({ name: 'row', where: { month: { eq: month } }, limit: 1 }),
-			ctx.query.drawdown({ name: 'default', aggregate: CHANGES }),
+			ctx.query.drawdown({ name: 'default', aggregate: CHANGES, as_of: 'approved' }),
 			ctx.query.facility({ name: 'default', aggregate: CHANGES }),
 			ctx.query.fx_rate({ name: 'default', aggregate: CHANGES })
 		])

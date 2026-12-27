@@ -114,7 +114,7 @@
 		const line = record;
 		if (line === null) return null;
 		return together([
-			ctx.query.drawdown({ name: 'default', aggregate: CHANGES }),
+			ctx.query.drawdown({ name: 'default', aggregate: CHANGES, as_of: 'approved' }),
 			ctx.query.drawdown_charge({
 				name: 'default',
 				where: { drawdown: { eq: line.id } },

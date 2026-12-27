@@ -189,7 +189,8 @@ export default automation({
 							}
 						: { facility: { in: own }, status: { in: ['earmarked', 'applied', 'active'] } },
 					limit: 500,
-					omit: ['charges', 'charge_rate_pct']
+					omit: ['charges', 'charge_rate_pct'],
+					as_of: 'approved'
 				},
 				function* (batch) {
 					peerLines.push(...batch);

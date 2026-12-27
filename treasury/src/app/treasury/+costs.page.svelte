@@ -41,7 +41,7 @@
 
 	const watch = together([
 		ctx.query.facility({ name: 'default', aggregate: CHANGES }),
-		ctx.query.drawdown({ name: 'default', aggregate: CHANGES }),
+		ctx.query.drawdown({ name: 'default', aggregate: CHANGES, as_of: 'approved' }),
 		ctx.query.facility_fee({ name: 'default', aggregate: CHANGES }),
 		ctx.query.sub_limit({ name: 'default', aggregate: CHANGES }),
 		ctx.query.fx_rate({ name: 'default', aggregate: CHANGES }),

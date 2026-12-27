@@ -1,5 +1,6 @@
 // What was sold or bought in a period, added up by the database: by party, model, person or over time. Orders are
-// counted from the orders here, goods and invoices from Kingdee's own documents, and both sides are asked alike.
+// counted from the orders here as they were last approved, goods and invoices from Kingdee's own documents, and both
+// sides are asked alike.
 import { Decimal, type Id, type PlainDate, type Row } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect, Schema } from 'effect';
 import type { Period } from '../period.js';
@@ -146,11 +147,13 @@ const ofOrders = {
 		toldBoth(
 			query.orders({
 				name: 'default',
+				as_of: 'approved',
 				where: ordersWhere(scope),
 				aggregate: { by: ['party', 'currency'] }
 			}),
 			query.order_lines({
 				name: 'traded',
+				as_of: 'approved',
 				where: within(scope),
 				aggregate: {
 					by: ['order.party', 'currency', 'unit'],
@@ -175,6 +178,7 @@ const ofOrders = {
 		told(
 			query.order_lines({
 				name: 'traded',
+				as_of: 'approved',
 				where: within(scope),
 				aggregate: {
 					by: ['product', 'currency', 'unit'],
@@ -191,11 +195,13 @@ const ofOrders = {
 		toldBoth(
 			query.orders({
 				name: 'default',
+				as_of: 'approved',
 				where: ordersWhere(scope),
 				aggregate: { by: ['owner_name', 'currency'] }
 			}),
 			query.order_lines({
 				name: 'traded',
+				as_of: 'approved',
 				where: within(scope),
 				aggregate: { by: ['order.owner_name', 'currency', 'unit'], sum: ['quantity', 'net'] }
 			}),
@@ -217,6 +223,7 @@ const ofOrders = {
 		toldBoth(
 			query.orders({
 				name: 'default',
+				as_of: 'approved',
 				where: ordersWhere(scope),
 				aggregate: {
 					by: [
@@ -229,6 +236,7 @@ const ofOrders = {
 			}),
 			query.order_lines({
 				name: 'traded',
+				as_of: 'approved',
 				where: within(scope),
 				aggregate: {
 					by: [
@@ -297,6 +305,7 @@ const ofLines = {
 		told(
 			query.trade_lines({
 				name: 'default',
+				as_of: 'approved',
 				where: linesWhere(scope),
 				aggregate: { by: ['order.owner_name', ...perLine.by], sum: money, max: perLine.max }
 			}),
@@ -341,6 +350,7 @@ export const unpaidOfOrders = <E>({ query }: Reader<E>, scope: TradeScope) =>
 	told(
 		query.account_entries({
 			name: 'unpaid',
+			as_of: 'approved',
 			where: { direction: { eq: scope.direction }, kind: { eq: 'invoice' }, ...within(scope) },
 			aggregate: { by: ['order.currency', 'currency'], sum: ['remaining'] }
 		}),

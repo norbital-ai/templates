@@ -419,7 +419,12 @@ const matchedIn = (period: PlainDate) => ({
  * month without another receipt.
  */
 export const commissionWatch = <E>({ query }: Reader<E>, period: PlainDate) => ({
-	matched: query.source_payments({ name: 'matched', where: matchedIn(period), limit: 5000 }),
+	matched: query.source_payments({
+		name: 'matched',
+		as_of: 'approved',
+		where: matchedIn(period),
+		limit: 5000
+	}),
 	payments: query.source_payments({
 		name: 'row',
 		where: {
@@ -499,6 +504,7 @@ export const readCommission = <E>(
 				readAllPages((after) =>
 					query.source_payments({
 						name: 'matched',
+						as_of: 'approved',
 						where: matchedIn(period),
 						limit,
 						...(after ? { after } : {})
@@ -513,7 +519,13 @@ export const readCommission = <E>(
 		const [orders, invoices, payments, facts] = yield* Effect.all(
 			[
 				readNamed(owing, (batch, page) =>
-					query.orders({ name: 'commission', where: { id: { in: batch } }, limit, ...page })
+					query.orders({
+						name: 'commission',
+						as_of: 'approved',
+						where: { id: { in: batch } },
+						limit,
+						...page
+					})
 				),
 				readNamed(ids, (batch, page) =>
 					query.transactions({

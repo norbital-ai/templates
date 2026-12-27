@@ -5,7 +5,6 @@ import type { DocumentType } from '../src/lib/document-type.js';
 import {
 	answerSchema,
 	keptPlaces,
-	pagesIn,
 	prompt,
 	reading,
 	sanitizeValues,
@@ -95,15 +94,6 @@ describe('what the reader is asked', () => {
 		]);
 		expect(asked).toContain('<file number="2" name="scan.jpg">\n[Page 1 is picture 1.]');
 		expect(asked).toContain('- head.code: "H-2"');
-	});
-	it('parses page range strings safely within bounds', () => {
-		expect(pagesIn('', 5)).toEqual([]);
-		expect(pagesIn('1–3, 9', 10)).toEqual([1, 2, 3, 9]);
-		expect(pagesIn('1-3, 2', 5)).toEqual([1, 2, 3]);
-		expect(pagesIn('0–99', 4)).toEqual([1, 2, 3, 4]);
-		expect(pagesIn('1–2, …', 4)).toEqual([1, 2, 3, 4]);
-		expect(pagesIn('bad', 4)).toEqual([]);
-		expect(pagesIn('1–3', 0)).toEqual([]);
 	});
 });
 

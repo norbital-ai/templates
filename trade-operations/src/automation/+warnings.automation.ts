@@ -192,6 +192,7 @@ export default automation({
 		const payFirst = settlements.rows.flatMap(({ id, name }) => (moneyFirst(name) ? [id] : []));
 		const signed = yield* ctx.query.orders({
 			name: 'prepayment',
+			as_of: 'approved',
 			where: {
 				direction: { eq: 'sales' },
 				linked: { eq: true },

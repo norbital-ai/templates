@@ -160,6 +160,7 @@ const reportBimAssets = (answer: ProjectReportAnswer) => {
 export const projectReportCatalogRead = (answer: ProjectReportAnswer) =>
 	({
 		name: 'carbon',
+		as_of: 'approved',
 		where: {
 			or: [
 				{ id: { in: [...new Set(answer.adhoc_costs.rows.map((c) => c.catalog_item_id))] } },

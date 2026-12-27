@@ -1,8 +1,7 @@
-import { Effect, Option, Schema } from 'effect';
+import { Effect } from 'effect';
 import { automation } from '@norbital-ai/fuselage';
 import {
 	decodeWorkOrders,
-	IngestSheets,
 	planWorkOrderImport,
 	sheetRecords,
 	validateWorkOrders
@@ -42,10 +41,7 @@ export default automation({
 	},
 	run: function* ({ file }, ctx) {
 		const read = yield* ctx.convert.ingest(file);
-		const sheet =
-			read.kind === 'data'
-				? Option.getOrUndefined(Schema.decodeUnknownOption(IngestSheets)(read.json))?.sheets[0]
-				: undefined;
+		const sheet = read.kind === 'sheets' ? read.sheets[0] : undefined;
 		if (sheet === undefined) return yield* ctx.refuse('errors.sheet_unreadable');
 		const records = sheetRecords(sheet);
 		if (records.length === 0 || records.length > 5000)

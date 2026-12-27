@@ -151,4 +151,58 @@ it.layer(
 				expect(yield* classification).toBe('ignored');
 			})
 	);
+
+	it.effect('older messages pass the words of their connection before anything routes them', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const admin = yield* t.as(t.admin);
+			const setup = yield* admin.transaction([
+				admin.create.projects([{ project_name: 'Synthetic Pier', project_number: 'SVN-04' }]),
+				admin.create.sys_integration([
+					{
+						integration: 'whatsapp',
+						name: 'Pier line',
+						owner: null,
+						classifier: { enabled: false }
+					}
+				])
+			]);
+			const line = committed(setup).of('sys_integration');
+			for (const [time, text] of [
+				['01:00', 'SVN-04 good morning'],
+				['01:05', 'SVN-04 concrete is late'],
+				['01:10', 'SVN-04 by two hours'],
+				['01:12', 'SVN-04 raffle, concrete prizes'],
+				['03:00', 'SVN-04 lunch?']
+			])
+				yield* t.receive(line.id, {
+					id: `older-${time}`,
+					thread: 'pier@g.us',
+					sent_at: `2026-06-15T${time}:00.000Z`,
+					from: { handle: '6590002222@s.whatsapp.net', name: 'Foreman' },
+					text: text ?? '',
+					attachments: []
+				});
+			yield* admin.update.sys_integration([
+				{
+					target: line,
+					set: { classifier: { enabled: true, let_in: ['concrete'], keep_out: ['raffle'] } }
+				}
+			]);
+			t.clock.advance('2s');
+			yield* t.run_due();
+			const filed = yield* admin.query.project_messages({
+				name: 'row',
+				where: { source_key: { eq: line.id } },
+				order_by: { occurred_at: 'asc' }
+			});
+			expect(filed.rows.map((row) => [row.detail, row.classification])).toEqual([
+				['SVN-04 good morning', 'ignored'],
+				['SVN-04 concrete is late', 'useful'],
+				['SVN-04 by two hours', 'useful'],
+				['SVN-04 raffle, concrete prizes', 'ignored'],
+				['SVN-04 lunch?', 'ignored']
+			]);
+		})
+	);
 });

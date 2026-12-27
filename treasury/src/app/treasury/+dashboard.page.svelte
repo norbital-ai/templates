@@ -101,7 +101,7 @@
 	const watch = $derived(
 		together([
 			ctx.query.facility({ name: 'default', aggregate: CHANGES }),
-			ctx.query.drawdown({ name: 'default', aggregate: CHANGES }),
+			ctx.query.drawdown({ name: 'default', aggregate: CHANGES, as_of: 'approved' }),
 			ctx.query.month_end({ name: 'default', aggregate: CHANGES }),
 			...(tab === 'attention'
 				? [

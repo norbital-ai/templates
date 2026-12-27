@@ -19,6 +19,11 @@ export const ROUTE_TABLE = {
 		classified_by: 'hard_filter',
 		reason: 'Channel classifier is turned off for this connection.'
 	},
+	keptOut: {
+		classification: 'ignored',
+		classified_by: 'hard_filter',
+		reason: 'The words of this connection’s filter keep the message out.'
+	},
 	evident: {
 		classification: 'useful',
 		classified_by: 'hard_filter',
@@ -87,6 +92,7 @@ export type Reading = {
 
 export type ClassifierOutcome =
 	| { readonly kind: 'disabled' }
+	| { readonly kind: 'kept_out' }
 	| { readonly kind: 'ok'; readonly reading: Reading }
 	| { readonly kind: 'unavailable'; readonly reason: string };
 
@@ -144,6 +150,8 @@ export function route<
 	};
 	if (input.classifier.kind === 'disabled')
 		return { kind: 'classifierOff', ...ROUTE_TABLE.classifierOff, ...refs };
+	if (input.classifier.kind === 'kept_out')
+		return { kind: 'keptOut', ...ROUTE_TABLE.keptOut, ...refs };
 	const evident: Route<CompanyId, ContactId, ProjectId> | undefined =
 		input.evident === undefined
 			? undefined

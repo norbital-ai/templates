@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { isArray } from 'effect/Array';
-import { automation, files_of, type Id, type Where } from '@norbital-ai/fuselage';
+import { automation, classifier_of, files_of, type Id, type Where } from '@norbital-ai/fuselage';
 import {
 	conversationId,
 	jsonField,
@@ -16,7 +16,6 @@ import {
 	selectBatch,
 	skipRacedWrite
 } from '../lib/message-import.js';
-import { readClassifier } from '../lib/classifier.js';
 
 /** Old history read per run: filed rows past the prefix drop out, and still a full batch unfiled can remain. */
 const OLDEST_PAGE = 50;
@@ -56,7 +55,7 @@ export default automation({
 			omit: ['status']
 		});
 		const owned = yield* Effect.filter(connections.rows, (r) =>
-			readClassifier(r.classifier).pipe(Effect.map((cfg) => cfg.enabled))
+			classifier_of(r.classifier).pipe(Effect.map((cfg) => cfg.enabled))
 		);
 		if (owned.length === 0) return;
 		// a member's own mailbox or number files under its platform, as the workspace's does
@@ -245,7 +244,7 @@ export default automation({
 			name: 'default',
 			where: { id: { in: messageIds } },
 			limit: messageIds.length,
-			omit: DELIVERY
+			omit: ['addressed', ...DELIVERY]
 		})).rows;
 		const contentById = new Map(contentRows.map((row) => [row.id, row]));
 		const convIds = [

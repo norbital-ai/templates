@@ -3,12 +3,12 @@ import { Effect, Layer } from 'effect';
 import { Convert } from '@norbital-ai/fuselage/engine';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { committed, JobResult, TestWorkspace, type Caller } from '@norbital-ai/fuselage-cli/test';
-import type { Json } from '@norbital-ai/fuselage';
+import type { IngestSheet } from '@norbital-ai/fuselage';
 import { expect, it, layer } from '@effect/vitest';
 import { decodeWorkOrders, sheetRecords } from '../src/lib/work-order-sheet.ts';
 import { completedRun, CONTRACTOR, CONTROLLER, person, rows, shared, TestAi } from './kit.ts';
 
-type Sheet = { readonly columns: readonly string[]; readonly rows: readonly (readonly Json[])[] };
+type Sheet = Pick<IngestSheet, 'columns' | 'rows'>;
 const sheets = new Map<string, Sheet>();
 const SheetConvert = Layer.succeed(Convert, {
 	targets: [],
@@ -22,7 +22,13 @@ const SheetConvert = Layer.succeed(Convert, {
 				: {
 						kind: 'data' as const,
 						json: {
-							sheets: [{ columns: [...sheet.columns], rows: sheet.rows.map((row) => [...row]) }]
+							sheets: [
+								{
+									name: file.name,
+									columns: [...sheet.columns],
+									rows: sheet.rows.map((row) => [...row])
+								}
+							]
 						},
 						images: [],
 						meta: { stats: { pages: null, bytes: 0, cpuMs: 0, wallMs: 0 } }

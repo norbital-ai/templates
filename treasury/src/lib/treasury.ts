@@ -583,6 +583,15 @@ type MonthEndLine<Line extends string = string, DateT extends string = string> =
 	readonly charges: string;
 };
 
+/** Whether a line is drawn and not yet repaid at the end of `day`: what a month's report counts. */
+export const openAt = (l: LineRow, day: string) => {
+	const start = l.start_date ?? l.application_date;
+	if (!['applied', 'active', 'settled'].includes(l.status) || start === null || start > day)
+		return false;
+	const repaid = l.settlement_date ?? l.due_date;
+	return l.status !== 'settled' || (repaid !== null && repaid > day);
+};
+
 export function monthEndReport<
 	L extends LineRow & {
 		readonly bank_reference: string | null;
@@ -598,13 +607,7 @@ export function monthEndReport<
 		L['id'],
 		NonNullable<L['start_date'] | L['application_date'] | L['due_date']>
 	>[] = lines
-		.filter((l) => {
-			const start = l.start_date ?? l.application_date;
-			if (!['applied', 'active', 'settled'].includes(l.status) || start === null || start > end)
-				return false;
-			const repaid = l.settlement_date ?? l.due_date;
-			return l.status !== 'settled' || (repaid !== null && repaid > end);
-		})
+		.filter((l) => openAt(l, end))
 		.map((l) => {
 			const fx = usdOn(l.currency, end, rates) ?? l.fx_rate_to_usd;
 			const days =

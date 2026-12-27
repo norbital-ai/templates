@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { isArray } from 'effect/Array';
-import { automation, files_of, type Id, type Where } from '@norbital-ai/fuselage';
+import { automation, classifier_of, files_of, type Id, type Where } from '@norbital-ai/fuselage';
 import { conversationId, jsonField, sentMailHandle, voiceNote } from '../lib/conversations.js';
 import {
 	MESSAGE_PARTS,
@@ -9,7 +9,6 @@ import {
 	selectBatch,
 	skipRacedWrite
 } from '../lib/message-import.js';
-import { readClassifier } from '../lib/classifier.js';
 
 const OLDEST_PAGE = 50;
 const BATCH = 25;
@@ -44,7 +43,7 @@ export default automation({
 		const owned: (typeof connections.rows)[number][] = [];
 		const transportOf = new Map<Id<'sys_integration'>, SyncTransport>();
 		for (const r of connections.rows) {
-			if (!(yield* readClassifier(r.classifier)).enabled) continue;
+			if (!(yield* classifier_of(r.classifier)).enabled) continue;
 			const transport = syncTransport(r.integration);
 			if (transport === undefined) {
 				return yield* ctx.refuse('errors.intake_failed', {
@@ -60,7 +59,7 @@ export default automation({
 			deleted_at: { is_null: true }
 		} as const;
 		// what a scan reads without: the messages it picks are read whole, below
-		const omit = ['text', 'email', ...MESSAGE_PARTS] as const;
+		const omit = ['text', 'email', 'addressed', ...MESSAGE_PARTS] as const;
 		const filedOf = Effect.fnUntraced(function* (ids: readonly Id<'sys_message'>[]) {
 			const taken = (yield* ctx.query.project_messages({
 				name: 'filing',
@@ -198,7 +197,7 @@ export default automation({
 			name: 'default',
 			where: { id: { in: messageIds } },
 			limit: messageIds.length,
-			omit: MESSAGE_PARTS
+			omit: ['addressed', ...MESSAGE_PARTS]
 		})).rows;
 		const contentById = new Map(contentRows.map((row) => [row.id, row]));
 

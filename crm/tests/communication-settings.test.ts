@@ -1,7 +1,7 @@
 import { expect, it } from '@effect/vitest';
 import { Ai, DecisionResult, type AiRequest } from '@norbital-ai/fuselage/engine';
 import { Effect, Layer, Schema, Stream } from 'effect';
-import { committed } from '@norbital-ai/fuselage-cli/test';
+import { committed, Port, respond_system_1 } from '@norbital-ai/fuselage-cli/test';
 import { workspace, member } from './workspace.js';
 import { personalAccount } from './personal-fixture.js';
 
@@ -194,4 +194,73 @@ it.live(
 			expect(taskConvs.length).toBeGreaterThanOrEqual(1);
 			expect(seenAgentPrompts.length).toBeGreaterThanOrEqual(1);
 		}).pipe(Effect.scoped)
+);
+
+it.live('older messages pass the words of their connection before System 1 is asked', () =>
+	Effect.gen(function* () {
+		const asked: string[] = [];
+		const ports = Layer.succeed(Ai, {
+			maxChoices: undefined,
+			models: ['default'],
+			catalog: Port.unavailable('ai.catalog'),
+			deciders: Port.unavailable('ai.deciders'),
+			embed: () => Port.unavailable('ai.embed'),
+			infer: () => Stream.fromEffect(Port.unavailable('ai.infer')),
+			ask: (request) => {
+				if ('company' in request.questions) asked.push(JSON.stringify(request.state));
+				return respond_system_1(request);
+			}
+		});
+		const t = yield* workspace({ ports });
+		const alice = yield* member(t, ['sales', 'crm'], { email: 'alice@example.test' });
+		const line = yield* personalAccount(t, alice, 'personal_whatsapp');
+		const set = Effect.fnUntraced(function* (classifier: {
+			readonly enabled: boolean;
+			readonly let_in?: string[];
+			readonly keep_out?: string[];
+		}) {
+			const target = yield* t.target('sys_integration', line);
+			committed(
+				yield* (yield* t.as(alice)).update.sys_integration([{ target, set: { classifier } }])
+			);
+			t.clock.advance('2s');
+			yield* t.run_due();
+			yield* t.settled();
+		});
+		yield* set({ enabled: false });
+		const said = [
+			['02:00', 'Morning'],
+			['02:05', 'Can you send a quote?'],
+			['02:10', 'It is for forty chairs'],
+			['02:12', 'Our newsletter has a quote of the day'],
+			['02:38', 'By Friday'],
+			['04:00', 'Lunch?']
+		] as const;
+		for (const [time, text] of said)
+			yield* t.receive(line, {
+				id: `older-${time}`,
+				thread: '6590001234@s.whatsapp.net',
+				sent_at: `2026-10-01T${time}:00Z`,
+				from: { handle: '6590001234@s.whatsapp.net', name: 'Buyer' },
+				text,
+				attachments: []
+			});
+		yield* set({ enabled: true, let_in: ['quote'], keep_out: ['newsletter'] });
+		const filed = yield* (yield* t.as(t.admin)).query.activities({
+			name: 'row',
+			where: { source_user: { eq: alice.id } },
+			order_by: { occurred_at: 'asc' }
+		});
+		expect(
+			filed.rows.map((row) => [row.detail, row.classification === 'ignored', row.classified_by])
+		).toEqual([
+			['Morning', true, 'hard_filter'],
+			['Can you send a quote?', false, 'model'],
+			['It is for forty chairs', false, 'model'],
+			['Our newsletter has a quote of the day', true, 'hard_filter'],
+			['By Friday', false, 'model'],
+			['Lunch?', true, 'hard_filter']
+		]);
+		expect(asked).toHaveLength(3);
+	}).pipe(Effect.scoped)
 );

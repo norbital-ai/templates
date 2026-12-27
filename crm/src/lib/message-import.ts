@@ -1,11 +1,14 @@
 import { Effect } from 'effect';
 import {
+	classifier_verdicts,
 	message_import_allows,
 	message_import_where,
+	type ClassifierConfig,
 	type LayerWhere,
 	type MessageImportAccount,
 	type MessageImportCtx,
-	type MessageImportSource
+	type MessageImportSource,
+	type Row
 } from '@norbital-ai/fuselage';
 import { ActConflict, ActRefused } from '@norbital-ai/fuselage/errors';
 
@@ -26,11 +29,35 @@ export const DELIVERY = [
 	'read_by',
 	'delivered_turn',
 	'provider_id',
-	'addressed',
 	'refused'
 ] as const;
 /** What a `sys_message` read leaves out when it asks where a message came from and when, not what it says. */
-export const BEYOND_SOURCE = ['text', 'email', ...DELIVERY] as const;
+export const BEYOND_SOURCE = ['text', 'email', 'addressed', ...DELIVERY] as const;
+
+/** How long what follows a message that got through is let in with it, in a chat. In a mail thread, always. */
+const FOLLOWS_MS = 30 * 60_000;
+type Said = Pick<Row<'sys_message'>, 'text' | 'sent_at' | 'created_at' | 'addressed'>;
+/**
+ * Whether the words of a connection's filter keep an older message out, read after the `earlier` ones of its conversation,
+ * oldest first. Fuselage asks them of a new message itself: one it let in (`addressed`) stays in.
+ */
+export const wordsKeepOut = (
+	config: ClassifierConfig,
+	message: Said & { readonly email: boolean },
+	earlier: readonly Said[]
+): boolean => {
+	let out = false;
+	/** When a message of the conversation last got through. */
+	let through = Number.NEGATIVE_INFINITY;
+	for (const one of [...earlier, message]) {
+		const at = Date.parse(one.sent_at ?? one.created_at);
+		const going = at - through <= (message.email ? Number.MAX_VALUE : FOLLOWS_MS);
+		const [verdict] = classifier_verdicts(config, [one.text ?? ''], { going });
+		out = one.addressed !== true && verdict === 'out';
+		if (!out) through = at;
+	}
+	return out;
+};
 
 const IMPORT_OPTIONS = { refuse_key: 'errors.invalid_import_start' } as const;
 

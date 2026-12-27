@@ -10,6 +10,7 @@ import {
 	type CurrencyCode,
 	type FileRef,
 	type Id,
+	type Row,
 	type WriteInput
 } from '@norbital-ai/fuselage';
 import { cap, PROMPT_MAX } from '../ai.js';
@@ -536,7 +537,11 @@ export const proposeUnseenItems = Effect.fnUntraced(function* (
 	unknown: readonly BimArchetype[],
 	pictures: ReadonlyMap<string, FileRef>,
 	mappings: ReadonlyMap<string, RememberedMapping>,
-	matrix: readonly MatrixItem[],
+	/** Every item there is, those still waiting for approval too: none is proposed twice. */
+	catalogue: readonly Pick<
+		Row<'item_matrix'>,
+		'code' | 'name' | 'unit' | 'currency' | 'system_services'
+	>[],
 	currency: CurrencyCode,
 	maxProposals: number,
 	ctx: Pick<AutomationCtx, 'ai' | 'create' | 'update' | 'transaction' | 'progress'>,
@@ -558,12 +563,14 @@ export const proposeUnseenItems = Effect.fnUntraced(function* (
 			prompt: cap(
 				JSON.stringify({
 					currency,
-					existing_items: matrix.map((r) => ({
-						code: r.code,
-						name: r.name,
-						unit: r.unit,
-						...(r.system_services?.length ? { services: r.system_services } : {})
-					})),
+					existing_items: catalogue
+						.filter((r) => r.currency === currency)
+						.map((r) => ({
+							code: r.code,
+							name: r.name,
+							unit: r.unit,
+							...(r.system_services?.length ? { services: r.system_services } : {})
+						})),
 					assets: assets.map((a, index) => ({
 						index,
 						ifc_class: a.ifc_class,
@@ -608,7 +615,7 @@ export const proposeUnseenItems = Effect.fnUntraced(function* (
 		);
 	if (answer === null) return 0;
 
-	const taken = new Set(matrix.map((r) => r.code));
+	const taken = new Set(catalogue.map((r) => r.code));
 	const claimedMappings = new Set<string>();
 	const itemCreates = [];
 	const mappingUpdates = [];

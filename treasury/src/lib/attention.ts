@@ -350,8 +350,12 @@ export const readAttention = Effect.fnUntraced(function* (
 	const found = yield* Effect.all(
 		{
 			facility: ctx.query.facility({ name: 'terms' }),
-			drawdown: ctx.query.drawdown({ name: 'attention', ...needs.drawdown }),
-			purchase_order: ctx.query.purchase_order({ name: 'attention', ...needs.purchase_order }),
+			drawdown: ctx.query.drawdown({ name: 'attention', ...needs.drawdown, as_of: 'approved' }),
+			purchase_order: ctx.query.purchase_order({
+				name: 'attention',
+				...needs.purchase_order,
+				as_of: 'approved'
+			}),
 			facility_form: ctx.query.facility_form({ name: 'attention', ...needs.facility_form }),
 			bank_document: ctx.query.bank_document({ name: 'attention', ...needs.bank_document }),
 			fx_deal: ctx.query.fx_deal({ name: 'position', ...needs.fx_deal }),

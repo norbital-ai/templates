@@ -174,7 +174,8 @@ export default automation({
 					]
 				},
 				limit: 500,
-				omit: ['charges', 'charge_rate_pct', 'supplier']
+				omit: ['charges', 'charge_rate_pct', 'supplier'],
+				as_of: 'approved'
 			},
 			function* (batch) {
 				lines.push(...batch);

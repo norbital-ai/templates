@@ -51,12 +51,14 @@
 		term.current === ''
 			? ctx.query.item_matrix({
 					name: 'price_list',
+					as_of: 'approved',
 					where: { active: { eq: true } },
 					order_by: { code: 'asc' },
 					limit: CATALOG_PAGE
 				})
 			: ctx.query.item_matrix({
 					name: 'price_list',
+					as_of: 'approved',
 					where: { active: { eq: true } },
 					search: term.current,
 					limit: CATALOG_PAGE

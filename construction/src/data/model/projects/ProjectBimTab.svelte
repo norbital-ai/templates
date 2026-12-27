@@ -211,9 +211,10 @@
 	const matrixById = $derived(new Map(matrixRows.map((r) => [r.id, r] as const)));
 	const matrixByCode = $derived(new Map(matrixRows.map((r) => [r.code, r] as const)));
 	const matrixIdByCode = $derived(new Map(matrixRows.map((r) => [r.code, r.id] as const)));
+	// a proposed item prices nothing until it is approved; its code is taken
 	const matrixItems = $derived<readonly MatrixItem[]>(
 		matrixRows.flatMap((r) => {
-			const item = toMatrixItem(r);
+			const item = r.$approval ? null : toMatrixItem(r);
 			return item ? [item] : [];
 		})
 	);

@@ -13,7 +13,7 @@ export function* closingBook(
 	const facility: QueryRow<'facility', 'terms'>[] = [];
 	const month_end_line: QueryRow<'month_end_line', 'default', 'month_end'>[] = [];
 	yield* ctx.query.drawdown(
-		{ name: 'month_end', where: monthEndLines(month), limit: 500 },
+		{ name: 'month_end', where: monthEndLines(month), limit: 500, as_of: 'approved' },
 		function* (batch) {
 			drawdown.push(...batch);
 		}

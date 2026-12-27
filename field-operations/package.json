@@ -10,7 +10,6 @@
 		"format": "prettier --write ."
 	},
 	"dependencies": {
-		"@iconify/svelte": "^5.2.4",
 		"@norbital-ai/fuselage": "0.0.133",
 		"@norbital-ai/ui": "0.0.105",
 		"effect": "4.1.7",

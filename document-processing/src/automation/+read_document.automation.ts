@@ -4,7 +4,6 @@ import {
 	answerSchema,
 	decodeAnswer,
 	keptPlaces,
-	pagesIn,
 	prompt,
 	READER,
 	reading,
@@ -42,19 +41,20 @@ function* opened(file: FileRef, ctx: Pick<AutomationCtx, 'files' | 'convert'>, b
 			noTextPages: new Set<number>()
 		};
 	const read = yield* ctx.convert.ingest(file, { pictures: false });
-	if (read.kind === 'data')
+	if (read.kind !== 'document')
 		return {
 			pages: 1,
-			text: JSON.stringify(read.json),
+			text: JSON.stringify(read.kind === 'sheets' ? read.sheets : read.json),
 			pictured: [],
 			pictures: [],
 			noTextPages: new Set<number>()
 		};
 	const pages = Math.max(1, read.index.pages);
-	const noTextList = read.index.no_text === undefined ? [] : pagesIn(read.index.no_text, pages);
-	const noTextPages = new Set(noTextList);
+	const noTextPages = new Set(read.index.no_text);
 	const seen =
-		pages <= PICTURED_PAGES ? Array.from({ length: pages }, (_, index) => index + 1) : noTextList;
+		pages <= PICTURED_PAGES
+			? Array.from({ length: pages }, (_, index) => index + 1)
+			: read.index.no_text;
 	const pictured: number[] = [];
 	const pictures: FileRef[] = [];
 	for (const page of file.mime === 'application/pdf' ? seen.slice(0, budget) : []) {

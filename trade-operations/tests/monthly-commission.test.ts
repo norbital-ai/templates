@@ -1,4 +1,5 @@
 import { PlainDate } from '@norbital-ai/fuselage';
+import { held } from '@norbital-ai/fuselage-cli/test';
 import { expect, it } from '@effect/vitest';
 import { BigDecimal as D, Effect, Schema } from 'effect';
 import { receiptPortions } from '../src/lib/commission-cash.js';
@@ -16,7 +17,7 @@ import { firstOfMonth } from '../src/lib/period.js';
 import { businessRows } from './business-source.js';
 import { commissionRule as writeRule, commissionSale } from './commission-kit.js';
 import { bindKingdeeOwner, workspace, type T } from './kit.js';
-import { commissionTableOf } from './reads.js';
+import { commissionTableOf, tradeOf } from './reads.js';
 import { sourceOrder, sourcePayment, sourceTransaction } from './synced-kit.js';
 import { fixtureId } from './test-runtime.js';
 
@@ -543,5 +544,94 @@ it.live(
 			expect(yield* commissionTableOf(finance, { ...november, limit: 1 })).toEqual(
 				yield* commissionTableOf(finance, november)
 			);
+		})
+);
+
+it.live(
+	'a change that waits for approval moves no report, no commission and no page of either',
+	() =>
+		Effect.gen(function* () {
+			const t = yield* workspace();
+			yield* writeRule(t);
+			const { sales, own } = yield* commissionSale(t);
+			yield* bindKingdeeOwner(t, fixtureId('sys_user', sales.id));
+			const parent = yield* sourceOrder(t, own.order);
+			const invoice = yield* sourceTransaction(t, own, parent, 'invoice', '500', {
+				erp_id: 'invoice:1',
+				employee: '701',
+				issued_on: '2026-10-15',
+				due_on: '2026-11-15',
+				total: '1000.00'
+			});
+			yield* businessRows(t, 'trade_lines', [
+				{
+					external_code: 'invoice:1:1',
+					direction: 'sales',
+					kind: 'invoice',
+					order: own.order,
+					order_line: own.line,
+					reference: 'INV-1',
+					dated_on: '2026-10-15',
+					unit: 'kg',
+					quantity: '500',
+					currency: 'SGD',
+					net: '1000',
+					tax: '0'
+				}
+			]);
+			yield* sourcePayment(t, parent, invoice.id, '1000.00', 'R-1', {
+				allocations: [{ line: 'invoice:1:1', gross: '1000', amount: '1000.00' }],
+				received_on: '2026-10-20',
+				settled_on: '2026-10-20'
+			});
+			const reader = yield* t.as(t.admin);
+			const october = PlainDate.make('2026-10-01');
+			const reported = Effect.all({
+				sold: Effect.map(
+					tradeOf(reader, { from: null, to: null, direction: 'sales', basis: 'order' }),
+					(rows) => rows.map(({ quantity, net }) => ({ quantity, net }))
+				),
+				paid: Effect.map(commissionTableOf(reader, { period: october }), (rows) =>
+					rows.map(({ amount, unresolved }) => ({ amount, unresolved }))
+				)
+			});
+			const watched = Effect.map(
+				Effect.all(commissionWatch(reader, october), { concurrency: 'unbounded' }),
+				({ matched }) => matched.rows.map(({ order }) => order?.updated_at)
+			);
+			const approved = yield* reported;
+			expect(approved).toEqual({
+				sold: [{ quantity: '1000', net: '2000.00' }],
+				paid: [{ amount: '105.00', unresolved: 0 }]
+			});
+			const before = yield* watched;
+			t.clock.advance('60s');
+
+			// twice the goods, from a warehouse with no floor price: what was sold and what it pays both change
+			const request = held(
+				yield* (yield* t.as(sales)).update.orders([
+					{
+						target: yield* t.target('orders', own.order),
+						set: {
+							warehouse: null,
+							lines: {
+								update: [
+									{ target: yield* t.target('order_lines', own.line), set: { quantity: '2000' } }
+								]
+							}
+						}
+					}
+				])
+			);
+			expect(yield* reported).toEqual(approved);
+			expect(yield* watched).toEqual(before);
+
+			const manager = yield* t.as(t.member(['manager'], { teams: ['commercial_managers'] }));
+			yield* manager.approvals.decide(request, { decision: 'approve' });
+			expect(yield* watched).not.toEqual(before);
+			expect(yield* reported).toEqual({
+				sold: [{ quantity: '2000', net: '4000.00' }],
+				paid: [{ amount: '0.00', unresolved: 1 }]
+			});
 		})
 );

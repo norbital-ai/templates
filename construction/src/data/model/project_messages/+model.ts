@@ -51,7 +51,7 @@ const derived = Effect.fnUntraced(function* (
 					name: 'default',
 					where: { id: { in: sourceIds } },
 					limit: sourceIds.length,
-					omit: ['text', 'email', ...MESSAGE_PARTS],
+					omit: ['text', 'email', 'addressed', ...MESSAGE_PARTS],
 					as_of: 'write'
 				})).rows;
 	const integrationIds = ids(sourceMessages.map((m) => m.integration));

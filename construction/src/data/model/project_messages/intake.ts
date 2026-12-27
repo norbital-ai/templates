@@ -1,5 +1,6 @@
 import { Effect, Result } from 'effect';
 import {
+	classifier_of,
 	handle_key,
 	type AutomationCtx,
 	type FileRef,
@@ -16,9 +17,8 @@ import {
 	groupParticipantHandles,
 	matchContact
 } from '../../../lib/conversations.js';
-import { readClassifier } from '../../../lib/classifier.js';
 import { instantToLocalDate } from '../../../lib/dates.js';
-import { MESSAGE_PARTS, skipRacedWrite } from '../../../lib/message-import.js';
+import { MESSAGE_PARTS, skipRacedWrite, wordsKeepOut } from '../../../lib/message-import.js';
 import {
 	buildFallbackExtractionWrites,
 	evidentProject,
@@ -220,7 +220,7 @@ export const fileMessages = Effect.fnUntraced(function* (
 	]);
 	const classifierByIntegration = new Map(
 		yield* Effect.forEach(accounts, (a) =>
-			readClassifier(a.classifier).pipe(Effect.map((cfg) => [a.id, cfg] as const))
+			classifier_of(a.classifier).pipe(Effect.map((cfg) => [a.id, cfg] as const))
 		)
 	);
 	const participantHandles = new Map(
@@ -328,12 +328,24 @@ export const fileMessages = Effect.fnUntraced(function* (
 			classification = 'review';
 			projectId = null;
 
+			const priorWindow = sourceRow === undefined ? [] : (windows.get(sourceRow.id) ?? []);
+			const email = item.transport === 'email';
 			if (item.source_message != null && !classifier.enabled) {
 				classification = 'ignored';
 				classifiedBy = 'hard_filter';
 				reason = 'Auto-processing is turned off for this connection.';
+			} else if (
+				sourceRow !== undefined &&
+				wordsKeepOut(
+					classifier,
+					{ ...sourceRow, email, text: `${email ? item.subject : ''}\n${detail}` },
+					priorWindow
+				)
+			) {
+				classification = 'ignored';
+				classifiedBy = 'hard_filter';
+				reason = 'The words of this connection’s filter keep the message out.';
 			} else {
-				const priorWindow = sourceRow === undefined ? [] : (windows.get(sourceRow.id) ?? []);
 				const lower = `${item.subject}\n${detail}`.toLowerCase();
 				const partners = contact === null ? new Set<Id<'projects'>>() : partnerProjects(contact.id);
 				const choices =

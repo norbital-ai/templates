@@ -1,15 +1,16 @@
 import { DateTime, Duration, Effect } from 'effect';
 import {
 	automation,
+	classifier_of,
 	handle_key,
 	Instant,
 	type AutomationCtx,
+	type ClassifierConfig,
 	type FileRef,
 	type Id,
 	type QueryRow
 } from '@norbital-ai/fuselage';
 import { bounded, cap } from '../lib/ai.js';
-import { readClassifier, type ClassifierConfig } from '../lib/classifier.js';
 import {
 	matchContact,
 	groupParticipantHandles,
@@ -18,11 +19,11 @@ import {
 } from '../lib/conversations.js';
 import { READABLE_MIME, retryAt } from '../lib/evidence.js';
 import {
-	BEYOND_SOURCE,
 	DELIVERY,
 	messageImportAllows,
 	messageImportWhere,
 	skipRacedWrite,
+	wordsKeepOut,
 	type MessageImportWhere
 } from '../lib/message-import.js';
 import {
@@ -60,7 +61,7 @@ const loadContext = Effect.fnUntraced(function* (
 			: (yield* ctx.query.sys_message({
 					name: 'default',
 					where: { id: { in: sourceIds } },
-					omit: [...BEYOND_SOURCE, 'sent_at']
+					omit: ['text', 'email', ...DELIVERY]
 				})).rows;
 	const convIds = [
 		...new Set(
@@ -89,7 +90,7 @@ const loadContext = Effect.fnUntraced(function* (
 						},
 						order_by: { seq: 'desc' },
 						limit: Math.min(400, convIds.length * (ROUTING_LIMITS.window + 5)),
-						omit: ['email', 'sent_at', ...DELIVERY]
+						omit: ['email', ...DELIVERY]
 					})
 					.pipe(Effect.map((r) => r.rows))
 	]);
@@ -352,7 +353,7 @@ export default automation({
 		});
 		const classifiers = new Map<string, ClassifierConfig>(
 			yield* Effect.forEach(accounts.rows, (row) =>
-				readClassifier(row.classifier).pipe(Effect.map((cfg) => [row.id, cfg] as const))
+				classifier_of(row.classifier).pipe(Effect.map((cfg) => [row.id, cfg] as const))
 			)
 		);
 		const source = yield* messageImportWhere(accounts.rows, ctx);
@@ -506,7 +507,7 @@ export default automation({
 				const contact =
 					matchContact(item.handle ?? '', contacts) ??
 					(groupCustomers.length === 1 ? (groupContacts[0] ?? null) : null);
-				const priorRaw =
+				const prior =
 					sourceRow?.conversation == null
 						? []
 						: rawWindow
@@ -517,14 +518,13 @@ export default automation({
 										w.seq < sourceRow.seq
 								)
 								.slice(0, ROUTING_LIMITS.window)
-								.reverse()
-								.map((w) => ({
-									at: w.source_at ?? w.created_at,
-									from:
-										w.sender_name ?? w.sender ?? (w.direction === 'outbound' ? 'staff' : 'someone'),
-									text: cap(w.text ?? '', 280),
-									contextOnly: true as const
-								}));
+								.reverse();
+				const priorRaw = prior.map((w) => ({
+					at: w.source_at ?? w.created_at,
+					from: w.sender_name ?? w.sender ?? (w.direction === 'outbound' ? 'staff' : 'someone'),
+					text: cap(w.text ?? '', 280),
+					contextOnly: true as const
+				}));
 				const priorManual = contextRows.manualHistory
 					.filter(
 						(message) =>
@@ -567,6 +567,19 @@ export default automation({
 				let classifierOutcome: ClassifierOutcome;
 				if (skipAi) {
 					classifierOutcome = { kind: 'disabled' };
+				} else if (
+					sourceRow !== undefined &&
+					wordsKeepOut(
+						classifier,
+						{
+							...sourceRow,
+							email: item.transport === 'email',
+							text: `${item.transport === 'email' ? item.subject : ''}\n${item.detail ?? ''}`
+						},
+						prior
+					)
+				) {
+					classifierOutcome = { kind: 'kept_out' };
 				} else if (inferenceUnavailable !== null) {
 					classifierOutcome = { kind: 'unavailable', reason: inferenceUnavailable };
 				} else {

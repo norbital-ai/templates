@@ -85,6 +85,7 @@ export default messages({
 	'app.costs.note_fx': '缺少费用汇率',
 	'errors.line_sealed': '已结清或已取消的融资不能更改，仅可修改归档标记、通知书差异说明及备注。',
 	'errors.month_locked': '本月已锁定，请先解锁。',
+	'errors.month_waiting': '融资 {line} 的变更正在等待审批。请先批准或驳回，再锁定本月。',
 	'errors.not_earmark': '只有预留款项可以分配或取消。',
 	'errors.facility_inactive': '请选择有效的银行额度。',
 	'errors.line_not_open': '该笔融资未处于未结状态。',

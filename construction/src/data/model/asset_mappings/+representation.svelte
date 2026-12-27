@@ -17,6 +17,7 @@
 	<Picker
 		{ctx}
 		of="item_matrix"
+		as_of="approved"
 		id={field.id}
 		where={{
 			category: { eq: 'bim_asset' },

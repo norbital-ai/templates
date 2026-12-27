@@ -438,7 +438,9 @@ describe('report and file helpers', () => {
 			currency: 'SGD'
 		});
 		expect(parseCsvSheet('\uFEFF"Item,Name",Price\r\n"Bolt ""M12""",12\r\n', 'items.csv')).toEqual({
-			sheets: [{ name: 'items.csv', columns: ['Item,Name', 'Price'], rows: [['Bolt "M12"', '12']] }]
+			name: 'items.csv',
+			columns: ['Item,Name', 'Price'],
+			rows: [['Bolt "M12"', '12']]
 		});
 	});
 });

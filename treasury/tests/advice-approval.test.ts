@@ -3,6 +3,7 @@ import { PlainDate, id_of } from '@norbital-ai/fuselage';
 import { Convert } from '@norbital-ai/fuselage/engine';
 import { TestWorkspace, expect, it } from '@norbital-ai/fuselage-cli/test';
 import { WAITING_ADVICES } from '../src/lib/attention.js';
+import { CHANGES } from '../src/lib/report-cache.svelte.js';
 
 const extracted = (reference: string) => ({
 	doc_type: 'settlement_advice' as const,
@@ -59,6 +60,7 @@ it.layer(
 				cassette: {
 					default: [
 						extracted('SYNTHETIC-001'),
+						extracted('MONTH-001'),
 						{ ...extracted('BILL-0001'), interest_amount: undefined },
 						{ ...extracted('BILL-0002'), interest_amount: undefined },
 						extracted('AMBIGUOUS-001'),
@@ -177,6 +179,71 @@ it.layer(
 				expect((yield* readLine())?.$approval).toBeUndefined();
 				yield* t.run_due();
 			})
+	);
+
+	it.effect('counts a waiting advice as last approved and locks no month of it until decided', () =>
+		Effect.gen(function* () {
+			const t = yield* TestWorkspace;
+			const treasury = yield* t.as(t.member(['treasury'], { teams: ['treasury'] }));
+			const made = yield* treasury.create.drawdown([
+				{
+					bank_reference: 'MONTH-001',
+					amount: '100000',
+					start_date: PlainDate.make('2026-01-01'),
+					due_date: PlainDate.make('2026-02-01')
+				},
+				{ bank_reference: 'MONTH-OTHER', status: 'earmarked', amount: '1' }
+			]);
+			const [line, other] = made.records.map((row) =>
+				Schema.decodeUnknownSync(id_of('drawdown'))(row.id)
+			);
+			if (line === undefined || other === undefined) throw new Error('Missing financing.');
+			const february = { month: PlainDate.make('2026-02-01') };
+			const counted = treasury
+				.run(
+					'month_end_preview',
+					february,
+					Schema.Struct({ lines: Schema.Array(Schema.Struct({ drawdown: Schema.String })) })
+				)
+				.pipe(Effect.map(({ lines }) => lines.some((row) => row.drawdown === line)));
+			// what an open page works its figures out again for
+			const stamp = treasury.query.drawdown({
+				name: 'default',
+				aggregate: CHANGES,
+				as_of: 'approved'
+			});
+			const before = yield* stamp;
+			const upload = yield* treasury.upload('bank_document.file', {
+				name: 'month.pdf',
+				mime: 'application/pdf',
+				bytes: new TextEncoder().encode('%PDF-1.7 month')
+			});
+			if (upload.kind !== 'committed') throw new Error('Missing upload.');
+			yield* treasury.create.bank_document([{ file: upload.output }]);
+			yield* t.run_due();
+			const held = (yield* treasury.query.drawdown({
+				name: 'row',
+				where: { id: { in: [line, other] } }
+			})).rows;
+			const waiting = held.find((row) => row.id === line);
+			const beside = held.find((row) => row.id === other);
+			expect(waiting).toMatchObject({ status: 'settled', settlement_date: '2026-02-01' });
+			if (waiting?.$approval === undefined || beside === undefined)
+				throw new Error('Missing native approval.');
+			expect(yield* stamp).toEqual(before);
+			expect(yield* counted).toBe(true);
+			const refused = yield* Effect.flip(treasury.run('month_end_lock', february, Schema.Unknown));
+			expect(refused.message).toContain('MONTH-001');
+
+			// another line changed while it waited leaves the latest change where it is when the decision comes
+			yield* treasury.update.drawdown([{ target: beside, set: { notes: 'Changed meanwhile.' } }]);
+			const meanwhile = yield* stamp;
+			yield* treasury.approvals.decide(waiting.$approval.request_id, { decision: 'approve' });
+			yield* t.run_due();
+			expect(yield* stamp).not.toEqual(meanwhile);
+			expect(yield* counted).toBe(false);
+			yield* treasury.run('month_end_lock', february, Schema.Unknown);
+		})
 	);
 
 	const incomplete = Effect.fn(function* (reference: string) {

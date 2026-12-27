@@ -101,7 +101,8 @@ export default automation({
 						}
 					]
 				},
-				limit: 500
+				limit: 500,
+				as_of: 'approved'
 			},
 			function* (batch) {
 				lines.push(...batch);

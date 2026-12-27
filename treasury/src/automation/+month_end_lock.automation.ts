@@ -1,7 +1,7 @@
-import { automation } from '@norbital-ai/fuselage';
-import { monthStart } from '../lib/calculations.js';
+import { automation, type QueryRow } from '@norbital-ai/fuselage';
+import { monthEnd, monthStart } from '../lib/calculations.js';
 import { closingBook } from '../lib/closing.js';
-import { monthEndFrom } from '../lib/treasury.js';
+import { monthEndFrom, monthEndLines, openAt } from '../lib/treasury.js';
 
 export default automation({
 	mode: 'call',
@@ -18,6 +18,19 @@ export default automation({
 		if (existing?.source === 'excel') return yield* ctx.refuse('errors.month_imported');
 		if (existing?.is_locked) return yield* ctx.refuse('errors.month_locked');
 		const book = yield* closingBook(ctx, month, existing === undefined ? [] : [existing.id]);
+		// a change decided after the lock would never enter the month, whether its old or its new figures belong to it
+		const lines: QueryRow<'drawdown', 'month_end'>[] = [...book.drawdown];
+		yield* ctx.query.drawdown(
+			{ name: 'month_end', where: monthEndLines(month), limit: 500 },
+			function* (batch) {
+				lines.push(...batch);
+			}
+		);
+		const waiting = lines.find((l) => l.$approval !== undefined && openAt(l, monthEnd(month)));
+		if (waiting !== undefined)
+			return yield* ctx.refuse('errors.month_waiting', {
+				values: { line: waiting.bank_reference ?? `${waiting.currency} ${waiting.amount}` }
+			});
 		const report = monthEndFrom(month, book.drawdown, book.facility, book.fx_rate);
 		const set = { ...report.figures, is_locked: true, locked_at: ctx.now };
 		if (existing === undefined)
