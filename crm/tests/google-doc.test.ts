@@ -57,7 +57,6 @@ const clearMcp = Effect.fnUntraced(function* (t: Kit) {
 const connection = Effect.fnUntraced(function* (
 	t: Kit,
 	configuration: {
-		readonly account: 'workspace' | 'personal';
 		readonly policies: readonly string[];
 	},
 	state = 'connected'
@@ -220,7 +219,7 @@ layer(
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* clearMcp(t);
-			yield* connection(t, { account: 'workspace', policies: ['hq_automation'] });
+			yield* connection(t, { policies: ['hq_automation'] });
 			const startPrompts = model.prompts.length;
 			const startTasks = (yield* tasks(t)).length;
 			const startRuns = (yield* runRows(t, 'write_meeting_document')).length;
@@ -251,7 +250,7 @@ layer(
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* clearMcp(t);
-				yield* connection(t, { account: 'workspace', policies: ['hq_automation'] });
+				yield* connection(t, { policies: ['hq_automation'] });
 				const startPrompts = model.prompts.length;
 				const made = yield* meeting(t, {
 					tag: 'company-fallback',
@@ -278,7 +277,7 @@ layer(
 		Effect.gen(function* () {
 			const t = yield* TestWorkspace;
 			yield* clearMcp(t);
-			yield* connection(t, { account: 'workspace', policies: ['hq_automation'] });
+			yield* connection(t, { policies: ['hq_automation'] });
 			const startTasks = (yield* tasks(t)).length;
 			const made = yield* meeting(t, {
 				tag: 'none-takes',
@@ -296,9 +295,8 @@ layer(
 			Effect.gen(function* () {
 				const t = yield* TestWorkspace;
 				yield* clearMcp(t);
-				yield* connection(t, { account: 'personal', policies: ['hq_automation'] });
-				yield* connection(t, { account: 'workspace', policies: ['sales'] });
-				yield* connection(t, { account: 'workspace', policies: ['hq_automation'] }, 'unpaired');
+				yield* connection(t, { policies: ['sales'] });
+				yield* connection(t, { policies: ['hq_automation'] }, 'unpaired');
 				const startPrompts = model.prompts.length;
 				const startTasks = (yield* tasks(t)).length;
 				const first = yield* meeting(t, { tag: 'no-conn', linked: [JOB_NOTES], owned: true });

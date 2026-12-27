@@ -3970,6 +3970,9 @@
 					],
 					"name": "one_per_member",
 					"where": {
+						"integration": {
+							"ne": "personal_mcp"
+						},
 						"owner": {
 							"is_null": false
 						}

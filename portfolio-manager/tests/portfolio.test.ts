@@ -1037,12 +1037,20 @@ it.layer(
 				const [waA, waB] = accounts;
 				if (waA === undefined || waB === undefined)
 					return yield* Effect.die(new Error('missing accounts'));
+				yield* t.db.write({
+					text: `UPDATE sys_integration SET status = '{"state":"connected"}'::jsonb WHERE id IN ($1, $2)`,
+					params: [waA.id, waB.id]
+				});
 				yield* settled(
 					yield* admin.create.sys_envoy_channel([
 						{ envoy: deskA.id, integration: waA.id },
 						{ envoy: deskB.id, integration: waB.id }
 					])
 				);
+				yield* t.db.write({
+					text: `UPDATE sys_integration SET status = '{"state":"unpaired"}'::jsonb WHERE id IN ($1, $2)`,
+					params: [waA.id, waB.id]
+				});
 
 				t.clock.set('2026-11-03T23:00:00.000Z');
 				setAiReplies(defaultLinesAnswer, defaultLeadAnswer);

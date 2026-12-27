@@ -50,10 +50,9 @@ export default automation({
 			name: 'default',
 			where: { integration: { eq: 'mcp' }, state: { eq: 'connected' } }
 		});
-		// one an agent nobody attends can use: on the workspace's account, and naming the policy
-		const usable = servers.rows.some(
-			({ configuration }) =>
-				configuration.account !== 'personal' && configuration.policies?.includes(POLICY)
+		// one an agent nobody attends can use: a connected workspace MCP server naming the policy
+		const usable = servers.rows.some(({ configuration }) =>
+			configuration.policies?.includes(POLICY)
 		);
 		if (!usable) {
 			yield* ctx.notify({

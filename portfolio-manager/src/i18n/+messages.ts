@@ -226,18 +226,18 @@ export default messages({
 	'component.subscribers.description':
 		'Each morning, once the report is filed, the envoy sends it with its PDF to every subscriber on WhatsApp, Telegram, Slack or Discord. Readers can also subscribe themselves from Reports.',
 	'component.subscribers.no_envoy':
-		'No envoy is deployed: subscribers get the report in their inbox only. Deploy one on a chat account under Settings → Connections → Envoys.',
+		'No envoy is deployed: subscribers get the report in their inbox only. Deploy one on a connected chat channel under Workspace → Connection → Envoys.',
 	'component.subscribers.sent_through': 'Sent through {accounts}.',
 	'component.subscribers.channel_auto': 'Auto (when 1 channel is connected)',
 	'component.subscribers.connected': 'Connected',
 	'component.subscribers.not_connected': 'Not connected',
 	'component.subscribers.auto_single': 'Automatically sending through {channel}.',
 	'component.subscribers.selected_not_deployed':
-		'{channel} has no active envoy deployed. Assign an envoy in Settings → Connections → Envoys so reports deliver outside the app.',
+		'{channel} has no active envoy deployed. Assign an envoy in Workspace → Connection → Envoys so reports deliver outside the app.',
 	'component.subscribers.selected_unpaired':
-		'{channel} is not connected yet. Pair it in Settings → Connections → Envoys. Reports go to inboxes only until connected.',
+		'{channel} is not connected yet. Pair it in Workspace → Connection → Channels. Reports go to inboxes only until connected.',
 	'component.subscribers.unpaired_envoy':
-		'Your envoy channel is not connected yet. Pair it in Settings → Connections → Envoys. Subscribers get the report in their inbox only until paired.',
+		'Your envoy channel is not connected yet. Pair it in Workspace → Connection → Channels. Subscribers get the report in their inbox only until paired.',
 	'component.subscribers.multiple_envoys':
 		'{count} connected envoy channels found. Choose one so subscribers receive the daily report outside the app.',
 	'component.subscribers.channels_incomplete':

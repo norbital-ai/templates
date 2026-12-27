@@ -30,7 +30,7 @@ export default messages({
 	'sync.refusal.missing_po': '{record}：未在金蝶中找到该采购订单。系统不会自动重建此订单。',
 	'sync.refusal.missing_so': '{record}：未在金蝶中找到该销售订单。系统不会自动重建此订单。',
 	'sync.refusal.settlement':
-		'{record}：请先在“设置 → 连接 → 集成 → 金蝶”中检查此付款条件的账期规则，再提交订单。',
+		'{record}：请先在“工作区 → 连接 → 集成 → 金蝶”中检查此付款条件的账期规则，再提交订单。',
 	'component.price_book_no_stamp': '未找到下载时间，可能会覆盖较新的底价。请先核对变更。',
 	'component.price_book_review_counts':
 		'按表内库位导入，涉及 {regions} 个区域。新增 {added} 条，修改 {updated} 条，未变化 {unchanged} 条。',
@@ -39,7 +39,7 @@ export default messages({
 	'component.kingdee_draft_detail':
 		'金蝶中该订单仍为未审核草稿。请在金蝶中核对历史草稿。新关联的订单将自动审核。',
 	'component.kingdee_snapshot':
-		'订单显示上次从金蝶读取的状态。处理草稿前，请先在设置 → 连接 → 集成检查连接。',
+		'订单显示上次从金蝶读取的状态。处理草稿前，请先在工作区 → 连接 → 集成检查连接。',
 	'component.kingdee_unknown': '金蝶状态待确认',
 	'component.order_domestic': '国内订单',
 	'component.order_domestic_description': '国内交付，可选择含税或未税定价。',
@@ -163,7 +163,7 @@ export default messages({
 	'component.sales_orders': '销售订单',
 	'component.purchase_orders': '采购订单',
 	'component.kingdee_off': '金蝶同步已关闭',
-	'component.kingdee_connection_error': '金蝶连接异常。请查看设置 → 连接 → 集成。',
+	'component.kingdee_connection_error': '金蝶连接异常。请查看工作区 → 连接 → 集成。',
 	'component.preview_quotation': '预览报价单',
 	'component.preview_contract': '预览合同',
 	'component.include_company_stamp': '加盖公司印章',
@@ -1131,14 +1131,15 @@ export default messages({
 	'errors.profile_own_only': '您只能管理自己的档案。',
 	'component.kingdee_not_configured': '未配置金蝶连接',
 	'component.kingdee_not_configured_sync':
-		'请先在“设置 → 连接 → 集成”中配置并验证金蝶连接，再关联订单。',
+		'请先在“工作区 → 连接 → 集成”中配置并验证金蝶连接，再关联订单。',
 	'component.kingdee_off_sync':
-		'金蝶同步已关闭。请先在“设置 → 连接 → 集成”中连接并验证金蝶后再关联。',
-	'component.kingdee_attention_hint': '部分金蝶同步任务异常，请在“设置 → 连接 → 集成”中查看详情。',
+		'金蝶同步已关闭。请先在“工作区 → 连接 → 集成”中连接并验证金蝶后再关联。',
+	'component.kingdee_attention_hint':
+		'部分金蝶同步任务异常，请在“工作区 → 连接 → 集成”中查看详情。',
 	'component.kingdee_connection_error_sync':
-		'金蝶连接异常。请先在“设置 → 连接 → 集成”中排查连接问题后再关联。',
+		'金蝶连接异常。请先在“工作区 → 连接 → 集成”中排查连接问题后再关联。',
 	'component.kingdee_empty_connect_hint':
-		'请在“设置 → 连接 → 集成”中连接并验证金蝶以同步实时数据。',
+		'请在“工作区 → 连接 → 集成”中连接并验证金蝶以同步实时数据。',
 	'component.credit_release_kingdee_disconnected':
 		'金蝶尚未连接。提交审批将记录本地决策，自动临时提额或额度写入将等待金蝶连接后执行。',
 	'component.credit_release_sync_queued': '等待金蝶连接恢复后下发此已批准的信用变更。',

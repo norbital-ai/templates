@@ -41,7 +41,7 @@ export default messages({
 	'component.kingdee_draft_detail':
 		'Kingdee last reported an unaudited draft. Check this legacy draft in Kingdee. New links are audited automatically.',
 	'component.kingdee_snapshot':
-		'Orders show the last status received from Kingdee. Check the connection in Settings → Connections → Integrations before acting on a draft.',
+		'Orders show the last status received from Kingdee. Check the connection in Workspace → Connection → Integrations before acting on a draft.',
 	'component.kingdee_unknown': 'Kingdee status unconfirmed',
 	'component.order_domestic': 'Domestic order',
 	'component.order_domestic_description':
@@ -259,7 +259,7 @@ export default messages({
 	'component.purchase_orders': 'Purchase orders',
 	'component.kingdee_off': 'Kingdee sync off',
 	'component.kingdee_connection_error':
-		'Kingdee is disconnected. Check Settings → Connections → Integrations.',
+		'Kingdee is disconnected. Check Workspace → Connection → Integrations.',
 	'component.preview_quotation': 'Preview quotation',
 	'component.preview_contract': 'Preview contract',
 	'component.include_company_stamp': 'Include company stamp',
@@ -1131,15 +1131,15 @@ export default messages({
 	'errors.profile_own_only': 'You can only manage your own profile.',
 	'component.kingdee_not_configured': 'Kingdee not set up',
 	'component.kingdee_not_configured_sync':
-		'Set up and verify the Kingdee connection in Settings → Connections → Integrations before linking orders.',
+		'Set up and verify the Kingdee connection in Workspace → Connection → Integrations before linking orders.',
 	'component.kingdee_off_sync':
-		'Kingdee sync is off. Connect and verify Kingdee in Settings → Connections → Integrations before linking.',
+		'Kingdee sync is off. Connect and verify Kingdee in Workspace → Connection → Integrations before linking.',
 	'component.kingdee_attention_hint':
-		'One or more Kingdee sync feeds need attention. Check Settings → Connections → Integrations for details.',
+		'One or more Kingdee sync feeds need attention. Check Workspace → Connection → Integrations for details.',
 	'component.kingdee_connection_error_sync':
-		'Kingdee connection needs attention. Resolve the connection error in Settings → Connections → Integrations before linking.',
+		'Kingdee connection needs attention. Resolve the connection error in Workspace → Connection → Integrations before linking.',
 	'component.kingdee_empty_connect_hint':
-		'Connect and verify Kingdee in Settings → Connections → Integrations to sync live records.',
+		'Connect and verify Kingdee in Workspace → Connection → Integrations to sync live records.',
 	'component.credit_release_kingdee_disconnected':
 		'Kingdee is not connected. Submitting an approval records the decision here; automatic Kingdee temporary bumps or limit writes will wait until Kingdee is connected.',
 	'component.credit_release_sync_queued':

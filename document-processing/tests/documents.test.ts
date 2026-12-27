@@ -755,6 +755,10 @@ layer(TestWorkspace.layer({ root, ports }), { excludeTestServices: true })(
 					yield* admin.create.sys_integration([{ integration: 'whatsapp', name: 'Intake' }]),
 					'sys_integration'
 				);
+				yield* t.db.write({
+					text: `UPDATE sys_integration SET status = '{"state":"connected"}'::jsonb WHERE id = $1`,
+					params: [chat.id]
+				});
 				yield* admin.create.sys_envoy_channel([{ envoy: desk.id, integration: chat.id }]);
 
 				const jid = `${phone}@s.whatsapp.net`;
