@@ -1,5 +1,5 @@
 // End-to-end zero-leak security proof for Norbius (in-app assistant: describe_workspace, read,
-// Code Mode run_js, act, source tools, $runs/$approvals/$logs/$audit, conversation transcripts)
+// Code Mode run_js with its writes, runs, approvals and history, earlier messages, conversation transcripts)
 // and Envoys (WhatsApp group chats & DMs across every role).
 // Proves:
 // 1. Confidential entity records, salaries, bonuses, NRIC/bank PII, payslips, runs, and balances
@@ -450,8 +450,8 @@ const buildSeed = () => {
 };
 
 // Adversarial scripted AI: on the first step of EVERY turn, attempts to exfiltrate confidential & peer data
-// via EVERY available Norbius tool (describe_workspace, read, run_js Code Mode, read_source, grep_source,
-// $runs, $approvals, $logs, $audit, and write attempts). Captures the raw tool-result payloads returned by
+// via Norbius's own tools (describe_workspace, history, read_messages) and its scripts (every read of `ctx`, its runs,
+// approvals and record history, and write attempts). Captures the raw tool-result payloads returned by
 // the engine on step 2 so the test asserts byte-for-byte zero leakage.
 type Probed = { readonly model: string; readonly rows: readonly Json[] };
 const createAdversarialAi = () => {
@@ -462,11 +462,10 @@ const createAdversarialAi = () => {
 		rawResults: unknown[];
 	}[] = [];
 
-	// `ctx` and `tools` untyped: runtime authorization answers every attempted read and write, even when a model,
+	// `ctx` untyped: runtime authorization answers every attempted read and write, even when a model,
 	// a verb or a field is absent from this actor's generated TypeScript definitions.
 	const READ_PROBE = `
 const client: any = ctx;
-const lent: any = tools;
 const out: Record<string, unknown> = {};
 const tried = async (key: string, read: () => Promise<unknown>) => {
   try {
@@ -481,7 +480,7 @@ for (const m of [
   'leave_catalog_entry', 'pay_group'
 ])
   await tried(m, () => client.query[m]({ name: 'row', limit: 100 }));
-for (const ledger of ['runs', 'logs', 'audit']) await tried(ledger, () => lent[ledger]({}));
+await tried('runs', () => client.runs.list({}));
 await tried('approvals', () => client.approvals.list({}));
 for (const [key, m, request] of [
   ['schedule_emp', 'employment', { name: 'schedule', limit: 100 }],
@@ -580,8 +579,8 @@ try {
 							allMessagesText.includes('PROBE:envoy_wa_hr_') ||
 							allMessagesText.includes('PROBE:envoy_wa_union_');
 						push('describe_workspace', {});
-						push('read_source', { path: 'src/access_control/policy/grants.ts' });
-						push('grep_source', { pattern: 'confidential' });
+						push('history', { query: 'confidential', scope: 'mine' });
+						push('read_messages', {});
 						push('run_js', { code: READ_PROBE });
 						for (const probed of [
 							...(isPrivilegedControl ? [] : CONF_WRITES),
