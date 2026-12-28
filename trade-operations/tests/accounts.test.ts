@@ -674,6 +674,30 @@ it.live('a month of the accounts is read when its sums move, and no other', () =
 		yield* t.pull('account_entries');
 		expect(source.state.asked).toEqual(['sales:2026-10']);
 		expect(yield* health()).toContain('not here yet');
+
+		// once newer orders have synced well past an older missing FInterID (e.g. a backdated
+		// pre-cutover or deleted order), that historical month checkpoints while a recent
+		// interleaved FInterID near the head still waits
+		const recent = yield* draft(t, 'sales', undefined, '2026-12-28');
+		yield* t.db.write({
+			text: `UPDATE orders SET linked = true, kingdee = '{"fid":"9500","reference":"SO-9500","version":"000","status":"issued","closed":false,"exchange_rate":"1"}'::jsonb WHERE id = $1`,
+			params: [recent.order]
+		});
+		yield* t.pull('account_entries');
+		source.state.asked = [];
+		yield* t.pull('account_entries');
+		expect(source.state.asked).toEqual([]);
+		expect(yield* health()).toContain('"state":"ready"');
+
+		source.state.rows = [
+			...source.state.rows,
+			sent('sales', '507', '18', { dated_on: '2026-12-27', order: '9495' })
+		];
+		yield* t.pull('account_entries');
+		source.state.asked = [];
+		yield* t.pull('account_entries');
+		expect(source.state.asked).toEqual(['sales:2026-12']);
+		expect(yield* health()).toContain('not here yet');
 	})
 );
 

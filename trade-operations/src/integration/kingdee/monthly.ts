@@ -1,7 +1,7 @@
 // Reads a Kingdee book a month at a time. One checkpoint says what every month adds up to; only a month that adds up to
 // something else than when it was last read is read again, whole, the newest first.
 import { Effect, Option, Schema } from 'effect';
-import type { InstanceId, Json, SyncCtx } from '@norbital-ai/fuselage';
+import { PlainDate, type InstanceId, type Json, type SyncCtx } from '@norbital-ai/fuselage';
 import type { Direction } from './bills.js';
 import { inChunks } from './order-source.js';
 
@@ -138,17 +138,22 @@ const parseFid = (value: string | null | undefined): number | undefined => {
 	const parsed = Number(value);
 	return Number.isSafeInteger(parsed) ? parsed : undefined;
 };
+const RECENT_DAYS = 7;
+const RECENT_FIDS = 20;
 /**
- * The lowest Kingdee `FInterID` synced into `orders` per direction on this ledger.
- * On a cutover workspace that holds orders from a recent cutoff onward, any Kingdee order
- * with a smaller numeric `FInterID` predates the cutover and will never arrive in `orders`.
+ * Synced Kingdee `FInterID` bounds per direction on this ledger.
+ * - `min`: the lowest synced `FInterID` (for filtering pre-cutover history in SQL).
+ * - `before`: true for any `FInterID` that will never arrive in `orders` — either below `min`
+ *   (predates a cutover workspace) or strictly below the recent tail of synced orders (older than
+ *   `RECENT_DAYS` before the newest `FInterID`'s order date and at least `RECENT_FIDS` below it,
+ *   e.g. a backdated pre-cutover order, deleted order, archived amendment copy, or another branch).
  */
 export const orderFloors = Effect.fnUntraced(function* (
 	ctx: Reader,
 	instance: InstanceId<'kingdee'>,
 	directions: readonly Direction[]
 ) {
-	const readDirection = (direction: Direction) =>
+	const readDirection = (direction: Direction, order: 'asc' | 'desc') =>
 		directions.includes(direction)
 			? ctx.query.orders({
 					name: 'row',
@@ -157,35 +162,59 @@ export const orderFloors = Effect.fnUntraced(function* (
 						direction: { eq: direction },
 						kingdee_fid: { is_null: false }
 					},
-					order_by: { ordered_on: 'asc' },
+					order_by: { ordered_on: order },
 					limit: 200
 				})
 			: Effect.succeed({ rows: [] as const });
-	const { sales, purchasing } = yield* Effect.all(
+	const { salesAsc, salesDesc, purchasingAsc, purchasingDesc } = yield* Effect.all(
 		{
-			sales: readDirection('sales'),
-			purchasing: readDirection('purchasing')
+			salesAsc: readDirection('sales', 'asc'),
+			salesDesc: readDirection('sales', 'desc'),
+			purchasingAsc: readDirection('purchasing', 'asc'),
+			purchasingDesc: readDirection('purchasing', 'desc')
 		},
 		{ concurrency: 'unbounded' }
 	);
 	const mins = new Map<Direction, number>();
-	for (const [direction, rows] of [
-		['sales', sales.rows],
-		['purchasing', purchasing.rows]
+	const settled = new Map<Direction, number>();
+	for (const [direction, asc, desc] of [
+		['sales', salesAsc.rows, salesDesc.rows],
+		['purchasing', purchasingAsc.rows, purchasingDesc.rows]
 	] as const) {
 		let lowest: number | undefined;
-		for (const row of rows) {
+		for (const row of asc) {
 			const fid = parseFid(row.kingdee_fid);
 			if (fid !== undefined && (lowest === undefined || fid < lowest)) lowest = fid;
 		}
-		if (lowest !== undefined) mins.set(direction, lowest);
+		let highest: { readonly fid: number; readonly ordered_on: PlainDate } | undefined;
+		for (const row of desc) {
+			const fid = parseFid(row.kingdee_fid);
+			if (fid !== undefined && (lowest === undefined || fid < lowest)) lowest = fid;
+			if (fid !== undefined && (highest === undefined || fid > highest.fid))
+				highest = { fid, ordered_on: row.ordered_on };
+		}
+		if (lowest === undefined) continue;
+		mins.set(direction, lowest);
+		if (!highest) {
+			settled.set(direction, lowest);
+			continue;
+		}
+		const recentCutoff = PlainDate.addDays(highest.ordered_on, -RECENT_DAYS);
+		let recentMin: number | undefined;
+		for (const row of desc) {
+			if (row.ordered_on < recentCutoff) continue;
+			const fid = parseFid(row.kingdee_fid);
+			if (fid !== undefined && (recentMin === undefined || fid < recentMin)) recentMin = fid;
+		}
+		const tail = Math.min(recentMin ?? highest.fid, highest.fid - RECENT_FIDS);
+		settled.set(direction, Math.max(lowest, tail));
 	}
 	return {
 		min: (direction: Direction) => mins.get(direction),
 		before: (direction: Direction, fid: string) => {
-			const lowest = mins.get(direction);
+			const floor = settled.get(direction);
 			const parsed = parseFid(fid);
-			return lowest !== undefined && parsed !== undefined && parsed < lowest;
+			return floor !== undefined && parsed !== undefined && parsed < floor;
 		}
 	} satisfies OrderFloors;
 });

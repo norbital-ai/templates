@@ -397,5 +397,29 @@ it.live(
 			];
 			yield* pull;
 			expect((yield* pull).asked).toEqual(['invoice:2026-10']);
+
+			// once newer orders have synced well past an older missing FInterID (e.g. a backdated
+			// pre-cutover or deleted order), that historical month checkpoints while a recent
+			// interleaved FInterID near the head still waits
+			const recent = yield* draft(t, 'sales', undefined, '2026-12-28');
+			yield* t.db.write({
+				text: `UPDATE orders SET linked = true, kingdee = '{"fid":"9500","reference":"SO-9500","version":"000","status":"issued","closed":false,"exchange_rate":"1"}'::jsonb WHERE id = $1`,
+				params: [recent.order]
+			});
+			yield* pull;
+			expect((yield* pull).asked).toEqual([]);
+
+			source.state.documents = [
+				...source.state.documents,
+				row({
+					__key: '5:1',
+					document: '81',
+					reference: 'INV-81',
+					dated_on: '2026-12-27',
+					order: '9495'
+				})
+			];
+			yield* pull;
+			expect((yield* pull).asked).toEqual(['invoice:2026-12']);
 		})
 );
