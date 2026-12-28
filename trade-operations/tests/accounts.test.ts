@@ -646,6 +646,34 @@ it.live('a month of the accounts is read when its sums move, and no other', () =
 		source.state.strange = 2;
 		yield* t.pull('account_entries');
 		expect(yield* health()).toContain('2 Kingdee balances or settlements');
+
+		// a pre-cutover order below the workspace's lowest synced FInterID checkpoints without looping,
+		// while a missing order at or above the cutover floor still waits
+		source.state.strange = 0;
+		const sale = yield* draft(t, 'sales', undefined, '2026-10-05');
+		yield* t.db.write({
+			text: `UPDATE orders SET linked = true, kingdee = '{"fid":"9001","reference":"SO-9001","version":"000","status":"issued","closed":false,"exchange_rate":"1"}'::jsonb WHERE id = $1`,
+			params: [sale.order]
+		});
+		source.state.rows = [
+			...source.state.rows,
+			sent('sales', '505', '12', { dated_on: '2025-08-10', order: '5000' })
+		];
+		yield* t.pull('account_entries');
+		source.state.asked = [];
+		yield* t.pull('account_entries');
+		expect(source.state.asked).toEqual([]);
+		expect(yield* health()).toContain('"state":"ready"');
+
+		source.state.rows = [
+			...source.state.rows,
+			sent('sales', '506', '15', { dated_on: '2026-10-12', order: '9002' })
+		];
+		yield* t.pull('account_entries');
+		source.state.asked = [];
+		yield* t.pull('account_entries');
+		expect(source.state.asked).toEqual(['sales:2026-10']);
+		expect(yield* health()).toContain('not here yet');
 	})
 );
 

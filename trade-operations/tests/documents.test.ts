@@ -359,5 +359,43 @@ it.live(
 				documents: ['delivery:60 void', 'invoice:70 void'],
 				payments: ['receipt:500 of invoice:70 withdrawn']
 			});
+
+			// historical pre-cutover orders below the workspace's lowest synced FInterID (9001) do not
+			// trap months in endless re-reads, while missing orders at or above the floor still wait
+			source.state.documents = [
+				...source.state.documents,
+				row({
+					__key: '3:1',
+					document: '50',
+					reference: 'INV-50',
+					dated_on: '2024-06-15',
+					order: '5000'
+				})
+			];
+			source.state.matches = [
+				{
+					...paid,
+					__key: '2',
+					check: '400',
+					invoice: '50',
+					order: '5000',
+					settled_on: '2024-06-20'
+				}
+			];
+			yield* pull;
+			expect((yield* pull).asked).toEqual([]);
+
+			source.state.documents = [
+				...source.state.documents,
+				row({
+					__key: '4:1',
+					document: '80',
+					reference: 'INV-80',
+					dated_on: '2026-10-15',
+					order: '9002'
+				})
+			];
+			yield* pull;
+			expect((yield* pull).asked).toEqual(['invoice:2026-10']);
 		})
 );

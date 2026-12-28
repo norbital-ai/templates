@@ -23,10 +23,12 @@ import {
 import {
 	deleted,
 	monthsIn,
+	orderFloors,
 	ordersHere,
 	partiesHere,
 	readMonths,
-	settlementsHere
+	settlementsHere,
+	type OrderFloors
 } from './monthly.js';
 import { notedLines } from './noted-invoices.js';
 import { settlementDate, termDueOn } from './order-batch.js';
@@ -274,7 +276,7 @@ export const readAccounts = Effect.fnUntraced(function* (
 			JSON.stringify([base, rules, sides.map((side) => entriesRead(side, []).sql)])
 		),
 		now,
-		page: 1500,
+		page: 800,
 		gone: deleted,
 		waits: (months) =>
 			`Balances of ${months.join(', ')} name an order, a party or payment terms that are not here yet. They are read again.`,
@@ -293,6 +295,11 @@ export const readAccounts = Effect.fnUntraced(function* (
 				asked('accrual').length === 0
 					? []
 					: yield* readNativeRows(ctx, accrualsRead(asked('accrual')), { account });
+			const floors = yield* orderFloors(
+				ctx,
+				instance,
+				sides.map((side) => side.direction)
+			);
 			const orders = yield* ordersHere(
 				ctx,
 				instance,
@@ -336,7 +343,7 @@ export const readAccounts = Effect.fnUntraced(function* (
 				held,
 				found: yield* checked(() => [
 					...native.map(({ direction, row }) =>
-						accountEntry(direction, row, { orders, parties, settlements }, rules, base)
+						accountEntry(direction, row, { orders, parties, settlements, floors }, rules, base)
 					),
 					...accrued.map((row) => accrual(row, base))
 				])
@@ -419,6 +426,7 @@ function accountEntry(
 		readonly orders: Effect.Success<ReturnType<typeof ordersHere>>;
 		readonly parties: Effect.Success<ReturnType<typeof partiesHere>>;
 		readonly settlements: Effect.Success<ReturnType<typeof settlementsHere>>;
+		readonly floors: OrderFloors;
 	},
 	rules: typeof SettlementRules.Type,
 	base: ReturnType<typeof currency>
@@ -454,7 +462,7 @@ function accountEntry(
 		month: `${dated_on.slice(0, 7)}:${direction}`,
 		whole:
 			party !== null &&
-			(order === null || held !== null) &&
+			(order === null || held !== null || here.floors.before(direction, order)) &&
 			(terms === null || settlement !== null),
 		row: {
 			...none,

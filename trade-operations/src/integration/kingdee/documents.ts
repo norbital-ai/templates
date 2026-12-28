@@ -18,7 +18,7 @@ import {
 	kingdeeWriteAccount,
 	type SettlementRules
 } from './configuration.js';
-import { monthsIn, readMonths } from './monthly.js';
+import { monthsIn, noOrderFloors, orderFloors, readMonths, type OrderFloors } from './monthly.js';
 import { termDueOn } from './order-batch.js';
 import {
 	checked,
@@ -59,8 +59,10 @@ const termsOf = ({ direction, kind }: Book) => {
 				method: 'bought.FSettleID'
 			};
 };
+const floorFilter = (orderExpr: string, min: number | undefined) =>
+	min === undefined ? '' : ` AND ${orderExpr}>=${min}`;
 /** What each month of each kind adds up to: a document added, audited, voided, changed or dated due anew moves its month. */
-const checkpoint = (read: readonly Book[]) => ({
+const checkpoint = (read: readonly Book[], floors: OrderFloors = noOrderFloors) => ({
 	sql: `/* kingdee-documents-checkpoint */
 SELECT 'documents' AS __key,COALESCE((SELECT * FROM (${read
 		.map((book) => {
@@ -68,11 +70,15 @@ SELECT 'documents' AS __key,COALESCE((SELECT * FROM (${read
 			const terms = termsOf(book);
 			return `SELECT '${book.direction}' AS direction,'${book.kind}' AS kind,CONVERT(varchar(7),${of.on},23) AS [month],COUNT_BIG(*) AS n,
    SUM(CAST(h.FInterID AS bigint)*1000+e.FEntryID) AS ids,MAX(h.FOperDate) AS rv,SUM(e.FQty) AS q,SUM(CAST(DATEDIFF(day,'20000101',${terms.due}) AS bigint)) AS due
-  FROM ${of.from} ${terms.from} WHERE ${of.which} GROUP BY CONVERT(varchar(7),${of.on},23)`;
+  FROM ${of.from} ${terms.from} WHERE ${of.which}${floorFilter(of.order, floors.min(book.direction))} GROUP BY CONVERT(varchar(7),${of.on},23)`;
 		})
 		.join('\n UNION ALL ')}) months FOR JSON PATH),'[]') AS months`
 });
-const documentsRead = (book: Book, months: readonly string[]) => {
+const documentsRead = (
+	book: Book,
+	months: readonly string[],
+	floors: OrderFloors = noOrderFloors
+) => {
 	const of = linesOf(book);
 	const terms = termsOf(book);
 	const bill = bills[book.direction];
@@ -95,7 +101,7 @@ FROM ${of.from} ${terms.from}
  ${of.goods === null ? '' : `LEFT JOIN dbo.ICStockBill moved ON moved.FInterID=${of.goods}.FInterID`}
  ${terms.method === null ? '' : `LEFT JOIN dbo.t_Settle method ON method.FItemID=${terms.method}`}
  LEFT JOIN dbo.t_Currency money ON money.FCurrencyID=${of.currency}
-WHERE ${of.which} AND CONVERT(varchar(7),${of.on},23) IN (${monthsIn(months)})`
+WHERE ${of.which}${floorFilter(of.order, floors.min(book.direction))} AND CONVERT(varchar(7),${of.on},23) IN (${monthsIn(months)})`
 	};
 };
 export const testDocuments = Effect.fnUntraced(function* (
@@ -123,7 +129,8 @@ export const readDocuments = Effect.fnUntraced(function* (
 	// orders are written to one account set alone: their documents are read from no other
 	const pin = kingdeeWriteAccount(ctx.configuration);
 	const account = pin === null ? {} : { account: pin };
-	const [state] = yield* readNativeRows(ctx, checkpoint(read), account);
+	const floors = yield* orderFloors(ctx, instance, directions);
+	const [state] = yield* readNativeRows(ctx, checkpoint(read, floors), account);
 	if (!state)
 		return yield* new SourceRowInvalid({
 			column: '$result',
@@ -134,15 +141,22 @@ export const readDocuments = Effect.fnUntraced(function* (
 		cursor,
 		protocol: 'kingdee-documents-v1',
 		account: pin ?? '',
-		scope: sha256_hex(JSON.stringify([rules, read.map((book) => documentsRead(book, []).sql)])),
+		scope: sha256_hex(
+			JSON.stringify([rules, read.map((book) => documentsRead(book, [], floors).sql)])
+		),
 		now,
-		page: 1500,
+		page: 800,
 		// Kingdee voids a document, it never takes one away: one told no longer names this order
 		gone: (code) => ({ $id: code, erp_id: code, status: 'void' as const }),
 		waits: (months) =>
 			`Documents of ${months.join(', ')} name an order that is not here yet. They are read again.`,
 		read: Effect.fnUntraced(function* (page) {
-			const native = yield* readBooks(ctx, page, documentsRead, account);
+			const native = yield* readBooks(
+				ctx,
+				page,
+				(book, months) => documentsRead(book, months, floors),
+				account
+			);
 			const orders = yield* linesByOrder(
 				ctx,
 				instance,
@@ -182,7 +196,7 @@ export const readDocuments = Effect.fnUntraced(function* (
 							({ book, row }) =>
 								`${bills[book.direction].ids[book.kind]}:${exactId(row, 'document')}`
 						)
-					].flatMap(([code, lines]) => documentRows(code, lines, orders, rules))
+					].flatMap(([code, lines]) => documentRows(code, lines, orders, rules, floors))
 				)
 			};
 		})
@@ -249,7 +263,8 @@ export function documentRows(
 	code: string,
 	lines: readonly { readonly book: Book; readonly row: SqlRow }[],
 	orders: ReadonlyMap<string, HeldOrder>,
-	rules: typeof SettlementRules.Type
+	rules: typeof SettlementRules.Type,
+	floors: OrderFloors = noOrderFloors
 ): readonly Found[] {
 	const [first] = lines;
 	if (!first) return [];
@@ -298,7 +313,7 @@ export function documentRows(
 		const currency = isoCurrency(row);
 		const erp_id = named.size > 1 && order ? `${code}:${order.id}` : code;
 		return !order || items.size === 0
-			? [{ month, whole: false, row: null }]
+			? [{ month, whole: !order && floors.before(direction, fid), row: null }]
 			: [
 					{
 						month,

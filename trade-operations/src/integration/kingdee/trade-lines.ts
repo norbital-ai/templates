@@ -18,7 +18,15 @@ import {
 	kingdeeInvoiceAnalysisAccount,
 	oneLedgerPerAccount
 } from './configuration.js';
-import { deleted, monthsIn, ordersHere, partiesHere, readMonths } from './monthly.js';
+import {
+	deleted,
+	monthsIn,
+	orderFloors,
+	ordersHere,
+	partiesHere,
+	readMonths,
+	type OrderFloors
+} from './monthly.js';
 import { notedLines } from './noted-invoices.js';
 import {
 	checked,
@@ -259,11 +267,12 @@ export const readTradeLines = Effect.fnUntraced(function* (
 			`Lines of ${months.join(', ')} name an order, party or product that is not here yet. They are read again.`,
 		read: Effect.fnUntraced(function* (page) {
 			const native = yield* readBooks(ctx, page, linesRead, { account });
+			const floors = yield* orderFloors(ctx, instance, directions);
 			const refs = yield* namedHere(ctx, instance, native);
 			return {
 				held: yield* linesHere(ctx, instance, page),
 				found: yield* checked(() =>
-					native.map(({ book, row }) => tradeLine(book, row, refs, costed ? base : null))
+					native.map(({ book, row }) => tradeLine(book, row, refs, costed ? base : null, floors))
 				)
 			};
 		})
@@ -348,7 +357,8 @@ function tradeLine(
 	{ direction, kind }: Book,
 	row: SqlRow,
 	here: Named,
-	base: ReturnType<typeof currency> | null
+	base: ReturnType<typeof currency> | null,
+	floors: OrderFloors
 ) {
 	const dated_on = sourceDate(row, 'dated_on');
 	if (!dated_on)
@@ -381,7 +391,8 @@ function tradeLine(
 	return {
 		month: `${dated_on.slice(0, 7)}:${direction}:${kind}`,
 		whole:
-			(['order', 'party', 'product'] as const).every(
+			(named.order === null || refs.order !== null || floors.before(direction, named.order)) &&
+			(['party', 'product'] as const).every(
 				(name) => named[name] === null || refs[name] !== null
 			) &&
 			(refs.order === null || order_line !== null),

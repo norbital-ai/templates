@@ -14,7 +14,14 @@ import { stepRange } from '../../lib/period.js';
 import { currencyDigits } from '../../lib/purchase-listing.js';
 import { bills, directionsOf, type Direction } from './bills.js';
 import { kingdeeWriteAccount } from './configuration.js';
-import { monthsIn, ordersHere, readMonths } from './monthly.js';
+import {
+	monthsIn,
+	noOrderFloors,
+	orderFloors,
+	ordersHere,
+	readMonths,
+	type OrderFloors
+} from './monthly.js';
 import { notedLines } from './noted-invoices.js';
 import {
 	checked,
@@ -150,6 +157,7 @@ export const readPayments = Effect.fnUntraced(function* (
 							rows.map((row) => ({ direction, row }))
 						);
 			})).flat();
+			const floors = yield* orderFloors(ctx, instance, directions);
 			const orders = yield* ordersHere(
 				ctx,
 				instance,
@@ -199,7 +207,7 @@ export const readPayments = Effect.fnUntraced(function* (
 							native,
 							({ direction, row }) => `${direction}:${exactId(row, 'check')}`
 						).values()
-					].flatMap((matches) => paymentRows(matches, orders, invoices))
+					].flatMap((matches) => paymentRows(matches, orders, invoices, floors))
 				)
 			};
 		})
@@ -233,7 +241,8 @@ const sum = (rows: readonly { readonly row: SqlRow }[]) =>
 export function paymentRows(
 	matches: readonly { readonly direction: Direction; readonly row: SqlRow }[],
 	orders: ReadonlyMap<string, Id<'orders'>>,
-	invoices: ReadonlyMap<string, Id<'transactions'>>
+	invoices: ReadonlyMap<string, Id<'transactions'>>,
+	floors: OrderFloors = noOrderFloors
 ): readonly Found[] {
 	const several = new Set(matches.map(({ row }) => nullableText(row, 'receipt'))).size > 1;
 	return [
@@ -257,7 +266,8 @@ export function paymentRows(
 		const bill = `${ids.invoice}:${exactId(row, 'invoice')}`;
 		const alone = order && invoices.get(`${bill}/${order}`);
 		const invoice = alone ?? (order && invoices.get(`${bill}:${order}/${order}`));
-		if (!order || !invoice) return [{ month, whole: false, row: null }];
+		if (!order || !invoice)
+			return [{ month, whole: !order && floors.before(direction, fid), row: null }];
 		const receipt = nullableText(row, 'receipt');
 		const check = exactId(row, 'check');
 		const external_code = [

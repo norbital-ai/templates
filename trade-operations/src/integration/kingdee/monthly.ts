@@ -2,6 +2,7 @@
 // something else than when it was last read is read again, whole, the newest first.
 import { Effect, Option, Schema } from 'effect';
 import type { InstanceId, Json, SyncCtx } from '@norbital-ai/fuselage';
+import type { Direction } from './bills.js';
 import { inChunks } from './order-source.js';
 
 const Cursor = Schema.Struct({
@@ -124,6 +125,70 @@ export const monthsIn = (months: readonly string[]) =>
 	months.map((month) => `'${month.replaceAll("'", '')}'`).join(',');
 
 type Reader = Pick<SyncCtx<'kingdee'>, 'query'>;
+export type OrderFloors = {
+	readonly min: (direction: Direction) => number | undefined;
+	readonly before: (direction: Direction, fid: string) => boolean;
+};
+export const noOrderFloors: OrderFloors = {
+	min: () => undefined,
+	before: () => false
+};
+const parseFid = (value: string | null | undefined): number | undefined => {
+	if (!value || !/^[1-9]\d*$/.test(value)) return undefined;
+	const parsed = Number(value);
+	return Number.isSafeInteger(parsed) ? parsed : undefined;
+};
+/**
+ * The lowest Kingdee `FInterID` synced into `orders` per direction on this ledger.
+ * On a cutover workspace that holds orders from a recent cutoff onward, any Kingdee order
+ * with a smaller numeric `FInterID` predates the cutover and will never arrive in `orders`.
+ */
+export const orderFloors = Effect.fnUntraced(function* (
+	ctx: Reader,
+	instance: InstanceId<'kingdee'>,
+	directions: readonly Direction[]
+) {
+	const readDirection = (direction: Direction) =>
+		directions.includes(direction)
+			? ctx.query.orders({
+					name: 'row',
+					where: {
+						ledger: { eq: instance },
+						direction: { eq: direction },
+						kingdee_fid: { is_null: false }
+					},
+					order_by: { ordered_on: 'asc' },
+					limit: 200
+				})
+			: Effect.succeed({ rows: [] as const });
+	const { sales, purchasing } = yield* Effect.all(
+		{
+			sales: readDirection('sales'),
+			purchasing: readDirection('purchasing')
+		},
+		{ concurrency: 'unbounded' }
+	);
+	const mins = new Map<Direction, number>();
+	for (const [direction, rows] of [
+		['sales', sales.rows],
+		['purchasing', purchasing.rows]
+	] as const) {
+		let lowest: number | undefined;
+		for (const row of rows) {
+			const fid = parseFid(row.kingdee_fid);
+			if (fid !== undefined && (lowest === undefined || fid < lowest)) lowest = fid;
+		}
+		if (lowest !== undefined) mins.set(direction, lowest);
+	}
+	return {
+		min: (direction: Direction) => mins.get(direction),
+		before: (direction: Direction, fid: string) => {
+			const lowest = mins.get(direction);
+			const parsed = parseFid(fid);
+			return lowest !== undefined && parsed !== undefined && parsed < lowest;
+		}
+	} satisfies OrderFloors;
+});
 /** The orders held here by `<direction>:<Kingdee id>`, of those ids. */
 export const ordersHere = Effect.fnUntraced(function* (
 	ctx: Reader,
