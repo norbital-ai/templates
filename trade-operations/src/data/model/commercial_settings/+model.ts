@@ -34,6 +34,27 @@ export default model('commercial_settings', {
 			max: 60,
 			default: DEFAULT_CHECKS.delivery_order_days
 		},
+		// daily warning threshold for open sales orders and purchase orders still unfulfilled, with downstream impact
+		unfulfilled_so_days: {
+			kind: 'int',
+			min: 0,
+			max: 60,
+			default: DEFAULT_CHECKS.unfulfilled_so_days
+		},
+		unfulfilled_po_days: {
+			kind: 'int',
+			min: 0,
+			max: 60,
+			default: DEFAULT_CHECKS.unfulfilled_po_days
+		},
+		// at 08:00, release reservations on sales lines due within this many days that still have no DO (`null` disables)
+		reservation_release_days: {
+			kind: 'int',
+			min: 0,
+			max: 30,
+			optional: true,
+			default: DEFAULT_CHECKS.reservation_release_days
+		},
 		// a deposit is looked for this many days after its order's date, where the payment terms name no number of their own
 		prepayment_days: { kind: 'int', min: 0, max: 60, default: DEFAULT_CHECKS.prepayment_days },
 		old_stock_days: { kind: 'int', many: true, default: [...DEFAULT_CHECKS.old_stock_days] },
@@ -57,6 +78,9 @@ export default model('commercial_settings', {
 			'validity_months',
 			'remind_days',
 			'delivery_order_days',
+			'unfulfilled_so_days',
+			'unfulfilled_po_days',
+			'reservation_release_days',
 			'prepayment_days',
 			'old_stock_days',
 			'overdue_days',

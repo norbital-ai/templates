@@ -1,14 +1,12 @@
 import { logisticsLine } from '../../../../lib/logistics.js';
 import { lineDeletes } from '../../../../lib/order-review.js';
+import { amount, lineFact, lineFacts, moved } from '../../../../lib/order-notices.js';
 import {
-	amount,
-	byOf,
-	lineFact,
-	lineFacts,
-	moved,
-	note,
-	type OrderNote
-} from '../../../../lib/order-notices.js';
+	OrderNoticeService,
+	ordersWithHeaderChangeAt,
+	withOrderNotices,
+	type DirectOrderEvent
+} from '../../../../lib/services/order-notices.js';
 import { kingdeeEnded } from '../../../../lib/order-state.js';
 import { checkReserve, reservedGone, type Reserving } from '../../../../lib/reservation.js';
 import { computeOpenQty, fixedQty3 } from '../../../../lib/quantities.js';
@@ -60,9 +58,10 @@ const BROUGHT_IN_MS = 60 * 60 * 1000;
 const RECENT_DAYS = 7;
 /** Notes what an edit did to orders' lines: a product, a quantity, a price or a note, and the batch they go with. */
 const noteEdits = Effect.fnUntraced(function* (
-	ctx: Pick<EffectCtx<'order_lines'>, 'query' | 'schedule' | 'actor'>,
+	ctx: Pick<EffectCtx<'order_lines'>, 'query' | 'notify' | 'actor' | 'now'>,
 	changes: readonly { readonly before: Row<'order_lines'>; readonly after: Row<'order_lines'> }[]
 ) {
+	const orderIds = [...new Set(changes.map(({ after }) => after.order))];
 	const batches = [
 		...new Set(
 			changes.flatMap(({ before, after }) =>
@@ -70,24 +69,60 @@ const noteEdits = Effect.fnUntraced(function* (
 			)
 		)
 	];
-	const order_groups = yield* ctx.query.order_groups({
-		name: 'row',
-		where: { id: { in: batches } },
-		limit: Math.max(1, batches.length)
-	});
+	const { orders, order_groups } = yield* Effect.all(
+		{
+			orders:
+				orderIds.length > 0
+					? ctx.query.orders({
+							name: 'row',
+							where: { id: { in: orderIds } },
+							limit: orderIds.length
+						})
+					: Effect.succeed({ rows: [] }),
+			order_groups:
+				batches.length > 0
+					? ctx.query.order_groups({
+							name: 'row',
+							where: { id: { in: batches } },
+							limit: batches.length
+						})
+					: Effect.succeed({ rows: [] })
+		},
+		{ concurrency: 'unbounded' }
+	);
+	const firstAt = changes[0]?.after.updated_at;
+	const headerEdited =
+		firstAt !== undefined
+			? yield* ordersWithHeaderChangeAt(ctx, orders.rows, firstAt)
+			: new Set<Id<'orders'>>();
 	const dates = new Map(
 		order_groups.rows.map(({ id, estimated_delivery_date }) => [id, estimated_delivery_date])
 	);
-	yield* note(
+	const events = changes.flatMap(({ before, after }): readonly DirectOrderEvent[] => {
+		// Skip when edited inside a nested `orders.update` that also changed header terms (`orders.update.effect` merges it).
+		if (headerEdited.has(after.order)) return [];
+		const [was, is] = [before, after].map(({ group }) => (group ? dates.get(group) : undefined));
+		const facts = [
+			...lineFacts(before, after),
+			...(is !== undefined && is !== was ? [`${after.product_name} ${moved(was, is)}`] : [])
+		];
+		return facts.length > 0
+			? [
+					{
+						action: 'edited' as const,
+						order: after.order,
+						facts,
+						recordIds: [after.id, after.order],
+						at: after.updated_at
+					}
+				]
+			: [];
+	});
+	yield* withOrderNotices(
 		ctx,
-		byOf(ctx.actor),
-		changes.flatMap(({ before, after }): readonly OrderNote[] => {
-			const [was, is] = [before, after].map(({ group }) => (group ? dates.get(group) : undefined));
-			const facts = [
-				...lineFacts(before, after),
-				...(is !== undefined && is !== was ? [`${after.product_name} ${moved(was, is)}`] : [])
-			];
-			return facts.length > 0 ? [{ action: 'edited', order: after.order, facts }] : [];
+		Effect.gen(function* () {
+			const notices = yield* OrderNoticeService;
+			yield* notices.notifyOrders(events);
 		})
 	);
 });
@@ -796,25 +831,47 @@ export default model('order_lines', {
 			});
 			const byId = new Map(orders.rows.map((order) => [order.id, order]));
 			const isSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;
-			const isGiveAutomation =
-				ctx.actor.kind === 'system' &&
-				'automation' in ctx.actor.by &&
-				ctx.actor.by.automation === 'give_reserved';
-			yield* note(
-				ctx,
-				byOf(ctx.actor),
-				changes.flatMap(({ after }): readonly OrderNote[] => {
-					const order = byId.get(after.order);
-					if (!order) return [];
-					const age = Date.parse(after.created_at) - Date.parse(order.created_at);
-					// the lines an order was created with are told with it; Kingdee's read brings an order's lines in after it
-					if (age <= (isSync ? BROUGHT_IN_MS : 0))
-						return isSync && PlainDate.diffDays(ctx.today, order.ordered_on) <= RECENT_DAYS
-							? [{ action: 'created', order: after.order }]
-							: [];
-					return order.active
-						? [{ action: 'edited', order: after.order, facts: [`+ ${lineFact(after)}`] }]
+			const firstAt = changes[0]?.after.created_at;
+			const headerEdited =
+				!isSync && firstAt !== undefined
+					? yield* ordersWithHeaderChangeAt(ctx, orders.rows, firstAt)
+					: new Set<Id<'orders'>>();
+			const events = changes.flatMap(({ after }): readonly DirectOrderEvent[] => {
+				const order = byId.get(after.order);
+				if (!order) return [];
+				const age = Date.parse(after.created_at) - Date.parse(order.created_at);
+				// the lines an order was created with are told with it; Kingdee's read brings an order's lines in after it
+				if (age <= (isSync ? BROUGHT_IN_MS : 0))
+					return isSync && PlainDate.diffDays(ctx.today, order.ordered_on) <= RECENT_DAYS
+						? [
+								{
+									action: 'created' as const,
+									order: after.order,
+									recordIds: [after.id, after.order],
+									at: after.created_at,
+									dedupe: `created:${after.order}`
+								}
+							]
 						: [];
+				// Skip when added inside a nested `orders.update` that also changed header terms (`orders.update.effect` merges it).
+				if (headerEdited.has(after.order)) return [];
+				return order.active
+					? [
+							{
+								action: 'edited' as const,
+								order: after.order,
+								facts: [`+ ${lineFact(after)}`],
+								recordIds: [after.id, after.order],
+								at: after.created_at
+							}
+						]
+					: [];
+			});
+			yield* withOrderNotices(
+				ctx,
+				Effect.gen(function* () {
+					const notices = yield* OrderNoticeService;
+					yield* notices.notifyOrders(events);
 				})
 			);
 		}
@@ -992,17 +1049,24 @@ export default model('order_lines', {
 			const beyond = (line: Pick<StoredRow<'order_lines'>, 'quantity' | 'shipped_quantity'>) =>
 				Number(line.shipped_quantity ?? 0) > Number(line.quantity);
 			const over = changes.filter(({ before, after }) => beyond(after) && !beyond(before));
-			yield* note(
-				ctx,
-				null,
-				over.map(({ after }) => ({
-					action: 'over_shipped',
-					order: after.order,
-					facts: [
-						`${after.product_name} ${amount(after.shipped_quantity ?? '0', after.unit)} > ${amount(after.quantity, after.unit)}`
-					]
-				}))
-			);
+			if (over.length > 0) {
+				yield* withOrderNotices(
+					ctx,
+					Effect.gen(function* () {
+						const notices = yield* OrderNoticeService;
+						yield* notices.notifyOrders(
+							over.map(({ after }) => ({
+								action: 'over_shipped' as const,
+								order: after.order,
+								facts: [
+									`${after.product_name} ${amount(after.shipped_quantity ?? '0', after.unit)} > ${amount(after.quantity, after.unit)}`
+								],
+								dedupe: `over_shipped:${after.id}:${after.shipped_quantity ?? '0'}`
+							}))
+						);
+					})
+				);
+			}
 		}
 	},
 	delete: {
@@ -1013,14 +1077,19 @@ export default model('order_lines', {
 			);
 		},
 		effect: function* (changes, ctx) {
-			yield* note(
+			const events = changes.map(({ before }): DirectOrderEvent => ({
+				action: 'edited' as const,
+				order: before.order,
+				facts: [`− ${lineFact(before)}`],
+				recordIds: [before.id, before.order],
+				at: ctx.now
+			}));
+			yield* withOrderNotices(
 				ctx,
-				byOf(ctx.actor),
-				changes.map(({ before }) => ({
-					action: 'edited',
-					order: before.order,
-					facts: [`− ${lineFact(before)}`]
-				}))
+				Effect.gen(function* () {
+					const notices = yield* OrderNoticeService;
+					yield* notices.notifyOrders(events);
+				})
 			);
 		}
 	}

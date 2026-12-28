@@ -5,6 +5,7 @@ import {
 	commissionContext,
 	commissionRule,
 	evaluateCommission,
+	inCommissionGap,
 	DEFAULT_COMMISSION_EXPRESSION,
 	type CommissionRule
 } from '../commission-expressions.js';
@@ -83,7 +84,11 @@ export function commissionLines(
 				(fact.net === null || !sameUnit(fact.unit, line.unit) || fact.currency !== order.currency))
 		)
 			return { ...base, reason: 'expression_error' as const };
-		if (!rule) return { ...base, reason: 'rule_missing' as const };
+		if (!rule) {
+			return inCommissionGap(book.rules, order)
+				? { ...base, amount: BigDecimal.fromBigInt(0n), reason: 'no_rule_gap' as const }
+				: { ...base, reason: 'rule_missing' as const };
+		}
 		const quantity = fact
 			? BigDecimal.format(BigDecimal.abs(BigDecimal.fromStringUnsafe(fact.quantity)))
 			: line.quantity;

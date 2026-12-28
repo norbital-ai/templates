@@ -218,7 +218,6 @@ export const releaseFields = [
 	'raise_to',
 	'approved_fids',
 	'reason',
-	'ageing_note',
 	'audit_asked_at'
 ] as const;
 /**

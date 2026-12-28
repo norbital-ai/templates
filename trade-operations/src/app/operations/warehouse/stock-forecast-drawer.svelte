@@ -383,6 +383,13 @@
 				direction: line.direction,
 				linked: line.linked,
 				quantity: `${line.direction === 'sales' ? '−' : '+'}${fmt(one.quantity)}`,
+				partialReserved:
+					one.deliveries.length === 1 &&
+					one.deliveries[0] &&
+					BigDecimal.isPositive(one.deliveries[0].reserved) &&
+					BigDecimal.isPositive(one.deliveries[0].rest)
+						? `${fmt(one.deliveries[0].reserved)} / ${fmt(one.deliveries[0].open)} ${unitName}`
+						: null,
 				left: one.left === null ? '—' : fmt(one.left),
 				short: one.left !== null && BigDecimal.isNegative(one.left),
 				flags: one.flags
@@ -517,6 +524,11 @@
 	{/if}
 	{#if row.ownerName}
 		{' '}<span class="text-xs text-muted-foreground">{row.ownerName}</span>
+	{/if}
+	{#if row.partialReserved}
+		<Badge inline variant="info">
+			{ctx.t('cover.partial_reserved', { progress: row.partialReserved })}
+		</Badge>
 	{/if}
 	{#each row.flags as flag (flag)}
 		<Badge inline variant="outline">{flagText(ctx, flag)}</Badge>

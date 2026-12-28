@@ -338,7 +338,7 @@
 		"instrument_key": "minimum-wage-of-rm2-000-a-month-from-1-june-2027-the-order-and-its-small-company-exemption",
 		"title": "Minimum wage of RM2,000 a month from 1 June 2027: the order and its small-company exemption",
 		"fit": "VALUE",
-		"families": ["registered_rule"],
+		"families": ["registered_rule", "allowance_catalog"],
 		"summary": "Announced in the Budget 2027 speech (9 October 2026, para. 32); the Deputy Human Resources Minister gave 1 June 2027 in the Dewan Negara on 1 December 2026. The four MINIMUM_WAGE rules hold it from that date. Only the monthly rate is announced: RM10.26 an hour and RM76.92, RM92.31 and RM115.38 a day for a 6, 5 and 4-day week are worked out as the Minimum Wages Order 2024 works out its own (the month × 12 ÷ 52, ÷ 45 hours or ÷ the days a week). A micro, small or medium enterprise with annual sales below RM50 million is exempt from the increase and stays at the 2024 Order’s rates.",
 		"status": "PROPOSED",
 		"missing": "The gazetted Minimum Wages Order: whether its date and its monthly, daily and hourly rates match those held, when the exemption ends, which year’s sales count and whether a group’s are added together, and whether the status certificate of SME Corp. Malaysia is a condition.",

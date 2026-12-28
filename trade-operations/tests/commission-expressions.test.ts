@@ -150,9 +150,24 @@ layer(shared(), { excludeTestServices: true })('configured commission', (test) =
 		'a net percentage rule works on a confirmed SO without optional floor or conversion facts',
 		() =>
 			Effect.gen(function* () {
-				// runs after the configured rule: this later-effective rule applies to the new SO only
+				// runs after the configured rule: close the earlier rule on 2026-10-09 so chronological non-overlap holds
 				const t = yield* Trade;
 				const as = yield* t.as(t.admin);
+				const existing = yield* as.query.commission_rules({
+					name: 'default',
+					where: { currency: { eq: 'SGD' }, active: { eq: true } },
+					limit: 20
+				});
+				if (existing.rows.length > 0) {
+					committed(
+						yield* as.update.commission_rules(
+							existing.rows.map(({ id, revision }) => ({
+								target: { id, revision },
+								set: { effective_until: PlainDate.make('2026-10-09') }
+							}))
+						)
+					).of('commission_rules');
+				}
 				committed(
 					yield* as.create.commission_rules([
 						{

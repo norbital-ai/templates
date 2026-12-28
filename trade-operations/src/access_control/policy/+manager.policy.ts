@@ -45,6 +45,8 @@ export default policy({
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		// order owners, commission salespeople and logistics handlers
 		sys_user: { read: true },
+		sys_team: { read: true },
+		approval_request: { read: true },
 		source_lot_costs: { read: true },
 		source_stock_commitments: { read: true },
 		document_templates: { read: { where: { status: { eq: 'published' } } } },

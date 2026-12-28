@@ -348,26 +348,6 @@ layer(brands, { excludeTestServices: true })('brand logistics and credit', (test
 				).of('credit_releases').id;
 				yield* t.run_due();
 
-				// Finance can record an AR ageing note directly without approval
-				committed(
-					yield* financeAs.update.credit_releases([
-						{
-							target: yield* t.target('credit_releases', releaseId),
-							set: {
-								ageing_note: 'Customer has 12d overdue INV-OLD-1; remittance confirmed for Friday'
-							}
-						}
-					])
-				).of('credit_releases');
-				expect(
-					firstRow(
-						(yield* financeAs.query.credit_releases({
-							name: 'row',
-							where: { id: { eq: releaseId } }
-						})).rows
-					).ageing_note
-				).toBe('Customer has 12d overdue INV-OLD-1; remittance confirmed for Friday');
-
 				// Sales asks for the release
 				const req = held(
 					yield* salesAs.update.credit_releases([

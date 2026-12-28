@@ -16,7 +16,12 @@ import {
 	logisticsOrderGroup,
 	logisticsParty
 } from '../../../lib/logistics.js';
-import { byOf, moved, note, orderTitle, type OrderNote } from '../../../lib/order-notices.js';
+import { lineFact, lineFacts, moved, orderTitle } from '../../../lib/order-notices.js';
+import {
+	OrderNoticeService,
+	withOrderNotices,
+	type DirectOrderEvent
+} from '../../../lib/services/order-notices.js';
 import { reservedGone } from '../../../lib/reservation.js';
 import { regionKeyOf } from '../../../lib/quantities.js';
 import { overSellingLimit, sellingLimitsRead, type Selling } from '../../../lib/selling-limit.js';
@@ -777,10 +782,20 @@ export default model('orders', {
 		effect: function* (changes, ctx) {
 			// an order Kingdee's read brings in is told with its lines, which come after it
 			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by) return;
-			yield* note(
+			yield* withOrderNotices(
 				ctx,
-				byOf(ctx.actor),
-				changes.map(({ after }) => ({ action: 'created', order: after.id }))
+				Effect.gen(function* () {
+					const notices = yield* OrderNoticeService;
+					yield* notices.notifyOrders(
+						changes.map(({ after }) => ({
+							action: 'created' as const,
+							order: after.id,
+							recordIds: [after.id],
+							at: after.created_at,
+							dedupe: `created:${after.id}:${after.revision}`
+						}))
+					);
+				})
 			);
 		}
 	},
@@ -1320,36 +1335,120 @@ export default model('orders', {
 		},
 		effect: function* (changes, ctx) {
 			const facts = yield* headerFacts(ctx, changes);
+			// Merge any lines added, edited or removed in the same nested `orders.update` transaction into this single notice.
+			const updatedOrderIds = changes.map(({ after }) => after.id);
+			const currentLines =
+				updatedOrderIds.length > 0
+					? yield* ctx.query.order_lines({
+							name: 'row',
+							where: { order: { in: updatedOrderIds } },
+							limit: 10_000
+						})
+					: { rows: [] };
+			const currentByOrder = Map.groupBy(currentLines.rows, (line) => line.order);
+			const editedLineIds: Id<'order_lines'>[] = [];
+			const beforeTimes: Row<'orders'>['updated_at'][] = [];
+			for (const [i, { before, after }] of changes.entries()) {
+				if (!facts[i]) continue;
+				const lines = currentByOrder.get(after.id) ?? [];
+				const updated = lines.filter(
+					(line) => line.updated_at === after.updated_at && line.created_at !== after.updated_at
+				);
+				if (updated.length > 0 && before.updated_at < after.updated_at) {
+					beforeTimes.push(before.updated_at);
+					for (const line of updated) editedLineIds.push(line.id);
+				}
+			}
+			const earliestBefore = beforeTimes.toSorted()[0];
+			const prevLinesRead =
+				earliestBefore !== undefined && editedLineIds.length > 0
+					? yield* ctx.query.order_lines({
+							name: 'row',
+							where: { id: { in: [...new Set(editedLineIds)] } },
+							as_of: earliestBefore,
+							limit: editedLineIds.length
+						})
+					: { rows: [] };
+			const prevById = new Map(prevLinesRead.rows.map((line) => [line.id, line]));
+			const extraLineFacts = new Map<Id<'orders'>, string[]>();
+			for (const [i, { after }] of changes.entries()) {
+				if (!facts[i]) continue;
+				const lines = currentByOrder.get(after.id) ?? [];
+				const added: string[] = [];
+				for (const line of lines) {
+					if (line.created_at === after.updated_at && line.created_at !== after.created_at) {
+						added.push(`+ ${lineFact(line)}`);
+					} else if (line.updated_at === after.updated_at && line.updated_at !== after.created_at) {
+						const old = prevById.get(line.id);
+						if (old) added.push(...lineFacts(old, line));
+					}
+				}
+				if (added.length > 0) extraLineFacts.set(after.id, added);
+			}
 			// `kingdee_order_status` tells of its own, since it knows who asked for it
 			const byStatus =
 				ctx.actor.kind === 'system' &&
 				'automation' in ctx.actor.by &&
 				ctx.actor.by.automation === 'kingdee_order_status';
-			yield* note(
+			const events = changes.flatMap(({ before, after }, i): readonly DirectOrderEvent[] => {
+				const order = after.id;
+				const edit = facts[i];
+				const lineChanges = extraLineFacts.get(order) ?? [];
+				const combined = [...(edit ?? []), ...lineChanges];
+				return [
+					...(combined.length > 0
+						? [
+								{
+									action: 'edited' as const,
+									order,
+									facts: combined,
+									...(after.owner === before.owner ? {} : { former_owner: before.owner }),
+									recordIds: [order],
+									at: after.updated_at,
+									dedupe: `edited:${order}:${after.revision}`
+								}
+							]
+						: []),
+					...(!before.linked && after.linked
+						? [
+								{
+									action: 'sent' as const,
+									order,
+									recordIds: [order],
+									at: after.updated_at,
+									dedupe: `sent:${order}:${after.revision}`
+								}
+							]
+						: []),
+					...(!byStatus && kingdeeEnded(after) && !kingdeeEnded(before)
+						? [
+								{
+									action: 'ended' as const,
+									order,
+									recordIds: [order],
+									at: after.updated_at,
+									dedupe: `ended:${order}:${after.revision}`
+								}
+							]
+						: []),
+					...(after.archived === before.archived
+						? []
+						: [
+								{
+									action: after.archived ? ('archived' as const) : ('restored' as const),
+									order,
+									recordIds: [order],
+									at: after.updated_at,
+									dedupe: `${after.archived ? 'archived' : 'restored'}:${order}:${after.revision}`
+								}
+							])
+				];
+			});
+			yield* withOrderNotices(
 				ctx,
-				byOf(ctx.actor),
-				changes.flatMap(({ before, after }, i): readonly OrderNote[] => {
-					const order = after.id;
-					const edit = facts[i];
-					return [
-						...(edit
-							? [
-									{
-										action: 'edited',
-										order,
-										facts: edit,
-										...(after.owner === before.owner ? {} : { former_owner: before.owner })
-									} as const
-								]
-							: []),
-						...(!before.linked && after.linked ? [{ action: 'sent', order } as const] : []),
-						...(!byStatus && kingdeeEnded(after) && !kingdeeEnded(before)
-							? [{ action: 'ended', order } as const]
-							: []),
-						...(after.archived === before.archived
-							? []
-							: [{ action: after.archived ? 'archived' : 'restored', order } as const])
-					];
+				Effect.gen(function* () {
+					const notices = yield* OrderNoticeService;
+					yield* notices.notifyOrders(events);
 				})
 			);
 			// an order voided or closed in Kingdee lets go of what its lines reserve; a sync writes only its own model,
@@ -1379,24 +1478,35 @@ export default model('orders', {
 			const handlers = [
 				...new Set(changes.flatMap(({ before }) => before.logistics_handler ?? []))
 			];
-			const sys_user = yield* ctx.query.sys_user({
-				name: 'default',
-				where: { id: { in: handlers } },
-				limit: Math.max(1, handlers.length)
-			});
-			yield* note(
+			const sys_user =
+				handlers.length > 0
+					? yield* ctx.query.sys_user({
+							name: 'default',
+							where: { id: { in: handlers } },
+							limit: handlers.length
+						})
+					: { rows: [] };
+			yield* withOrderNotices(
 				ctx,
-				byOf(ctx.actor),
-				changes.map(({ before }) => ({
-					action: 'deleted',
-					order: null,
-					subject: before.id,
-					former_owner: before.owner,
-					named: orderTitle(
-						before,
-						sys_user.rows.flatMap(({ id, name }) => (id === before.logistics_handler ? [name] : []))
-					)
-				}))
+				Effect.gen(function* () {
+					const notices = yield* OrderNoticeService;
+					yield* notices.notifyOrders(
+						changes.map(({ before }) => ({
+							action: 'deleted' as const,
+							order: null,
+							former_owner: before.owner,
+							named: orderTitle(
+								before,
+								sys_user.rows.flatMap(({ id, name }) =>
+									id === before.logistics_handler ? [name] : []
+								)
+							),
+							recordIds: [before.id],
+							at: ctx.now,
+							dedupe: `deleted:${before.id}`
+						}))
+					);
+				})
 			);
 		}
 	}

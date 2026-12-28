@@ -19,7 +19,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Alert, Button, Combobox, Dialog, FieldControl, format, use_act } from '@norbital-ai/ui';
 	import { observe_once } from '@norbital-ai/ui/effect';
-	import { Stack } from '@norbital-ai/ui/layout';
+	import { Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { BigDecimal, Option } from 'effect';
 	import {
 		answerText,
@@ -174,6 +174,39 @@
 		if (typed === undefined) return most;
 		if (typed === null || typed.trim() === '') return ZERO;
 		return Option.getOrElse(BigDecimal.fromString(typed.trim()), () => ZERO);
+	});
+	const regionName = $derived(
+		product.regions.find(({ region_key }) => region_key === delivery.line.regionKey)?.region ??
+			ctx.t('stock.availability.no_region')
+	);
+	const amountError = $derived.by((): string | undefined => {
+		if (loadingGive || unit === null) return undefined;
+		if (!BigDecimal.isPositive(amount)) return ctx.t('errors.give_positive');
+		if (!BigDecimal.isGreaterThan(amount, most)) return undefined;
+		const u = shownUnit(ctx, unit);
+		if (kind === 'reserve') {
+			if (BigDecimal.isGreaterThan(amount, delivery.rest)) {
+				return ctx.t('cover.dialog.exceeds_line', {
+					rest: shownText(ctx, delivery.rest, unit) ?? '',
+					unit: u
+				});
+			}
+			return ctx.t('cover.dialog.exceeds_available', {
+				region: regionName,
+				available: shownText(ctx, reservable, unit) ?? '',
+				unit: u
+			});
+		}
+		if (kind === 'release') {
+			return ctx.t('cover.dialog.exceeds_reserved', {
+				reserved: shownText(ctx, delivery.reserved, unit) ?? '',
+				unit: u
+			});
+		}
+		return ctx.t('cover.dialog.exceeds_max', {
+			most: shownText(ctx, most, unit) ?? '',
+			unit: u
+		});
 	});
 	const valid = $derived(
 		!loadingGive &&
@@ -367,6 +400,34 @@
 						/>
 					</FieldControl>
 				{/if}
+				{#if kind !== 'ask' && unit !== null}
+					<Surface tone="subtle" padding="sm" radius="control">
+						<Stack gap="xs" class="text-xs tabular-nums">
+							<Inline justify="between" gap="sm">
+								<span class="text-muted-foreground">{ctx.t('cover.dialog.line_reserved')}</span>
+								<span class="font-medium text-foreground">
+									{shownText(ctx, delivery.reserved, unit) ?? '0'} / {shownText(
+										ctx,
+										delivery.open,
+										unit
+									) ?? '0'}
+									{shownUnit(ctx, unit)}
+								</span>
+							</Inline>
+							{#if kind === 'reserve' && region}
+								<Inline justify="between" gap="sm">
+									<span class="text-muted-foreground">
+										{ctx.t('cover.dialog.region_available', { region: regionName })}
+									</span>
+									<span class="font-medium text-foreground">
+										{shownText(ctx, reservable, unit) ?? '0'}
+										{shownUnit(ctx, unit)}
+									</span>
+								</Inline>
+							{/if}
+						</Stack>
+					</Surface>
+				{/if}
 				<FieldControl
 					id="reservation-amount"
 					label={ctx.t('cover.dialog.amount', {
@@ -374,6 +435,7 @@
 						unit: shownUnit(ctx, unit)
 					})}
 					help={ctx.t(`cover.dialog.${kind}_most`)}
+					{...amountError !== undefined ? { error: amountError } : {}}
 				>
 					<UnitQuantityInput
 						{ctx}

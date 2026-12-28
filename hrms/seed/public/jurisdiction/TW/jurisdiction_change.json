@@ -10,10 +10,10 @@
 					"lookup": {},
 					"references": [
 						{
-							"title": "健保法 §31(1): a bonus from the employer counts toward the supplementary premium above four times the insured amount",
+							"title": "全民健康保險法",
 							"locator": "§31(1)",
 							"url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=L0060001",
-							"quote": "bonuses included).",
+							"quote": "A bonus paid by the employer counts toward the 2.11% supplementary NHI premium on the cumulative excess above four times the employee's insured amount.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -1613,7 +1613,7 @@
 					"references": [
 						{
 							"title": "所得稅法 §14 (薪資所得): an outside payer's wage record and cost allocation evidence the taxable salary and the entity's share",
-							"locator": "§14 (",
+							"locator": "§14",
 							"url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0340003",
 							"quote": "an outside payer's wage record and cost allocation evidence the taxable salary and the entity's share.",
 							"effective_from": "2025-12-01"
@@ -2029,10 +2029,10 @@
 					"lookup": {},
 					"references": [
 						{
-							"title": "勞動基準法 §24(1): 延長工作時間在二小時以內者，按平日每小時工資額加給三分之一以上；再延長工作時間在二小時以內者，加給三分之二以上",
+							"title": "勞動基準法 §24(1)",
 							"locator": "§24(1)",
 							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030001&flno=24",
-							"quote": "each working day’s overtime: the time recorded past the planned shift’s hours in completed half-hours, less any banked as 補休 (work.days[].overtime_hours), the first two at 1⅓ and every further hour at 1⅔ of the hourly wage (monthly wage.",
+							"quote": "Working-day overtime past planned shift hours (excluding hours banked as compensatory time off) is paid at 1⅓ of the hourly wage (monthly wage ÷ 240) for the first two hours and 1⅔ for each further hour.",
 							"effective_from": "2025-12-01"
 						},
 						{
@@ -2133,9 +2133,9 @@
 					"references": [
 						{
 							"title": "勞動基準法 §39 with §24(1)",
-							"locator": "§39 with",
+							"locator": "§39, §24(1)",
 							"url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0030001",
-							"quote": "paid hours on a holiday beyond the eighth and past the planned shift (on a planned rest or off day, every recorded hour after the eighth), less any banked as 補休, at 4/3 for the first two and 5/3 after (改制前勞委會 87年9月14日(87)台勞動二字第039675號函;",
+							"quote": "Paid hours on a holiday beyond the eighth and past the planned shift (excluding hours banked as compensatory time off) are paid at 4/3 for the first two hours and 5/3 after (改制前勞委會 87年9月14日(87)台勞動二字第039675號函).",
 							"effective_from": "2025-12-01"
 						},
 						{
@@ -2336,7 +2336,7 @@
 							"title": "勞工保險條例",
 							"locator": "§6、§8、§9、§13–15",
 							"url": "https://www.bli.gov.tw/Files/25693",
-							"quote": "Ordinary-risk premium rate 12.5%, cut by 1% for every insured: 11.5% with the 1% employment insurance premium under 就業保險法 §41(2), and 11.5% alone outside employment insurance (行政院 91-12-27 院臺勞字第0910061906號函;",
+							"quote": "Ordinary-risk premium rate 12.5%, cut by 1% for every insured: 11.5% with the 1% employment insurance premium under 就業保險法 §41(2), and 11.5% alone outside employment insurance (行政院 91-12-27 院臺勞字第0910061906號函).",
 							"effective_from": "2025-12-01"
 						},
 						{
@@ -2741,7 +2741,7 @@
 							"title": "勞動基準法",
 							"locator": "§56(1)",
 							"url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0030001",
-							"quote": "雇主應依勞工每月薪資總額百分之二至百分之十五範圍內按月提撥勞工退休準備金 — a monthly appropriation, at the rate the entity declares (2–15%), of the total wages of the workers on the LSA (old) pension system: nationals in service before 1 July 2005 who kept it (勞退條例§8–9) and.",
+							"quote": "雇主應依勞工每月薪資總額百分之二至百分之十五範圍內按月提撥勞工退休準備金 — a monthly appropriation, at the rate the entity declares (2–15%), of the total wages of workers on the LSA (old) pension system (nationals in service before 1 July 2005 who kept it under 勞退條例 §8–9, and eligible foreign workers).",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -3804,10 +3804,10 @@
 					},
 					"references": [
 						{
-							"title": "勞工退休金條例 §18 ; 行政程序法 §48(2) A deadline on a Saturday, Sunday or published holiday moves to the next working day (行政程序法",
-							"locator": "§18",
+							"title": "勞工退休金條例; 行政程序法",
+							"locator": "勞退條例 §18; 行政程序法 §48(2), (4); 民法 §122",
 							"url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0030020",
-							"quote": "行政程序法 §48(2) A deadline on a Saturday, Sunday or published holiday moves to the next working day (行政程序法 §48(4), ; 民法 §122).",
+							"quote": "A deadline falling on a Saturday, Sunday or published holiday moves to the next working day.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -4367,8 +4367,8 @@
 					},
 					"references": [
 						{
-							"title": "就業服務法 §56(1). A deadline on a Saturday, Sunday or published holiday moves to the next working day (行政程序法 §48(4)",
-							"locator": "§56(1)",
+							"title": "就業服務法; 行政程序法",
+							"locator": "就業服務法 §56(1); 行政程序法 §48(4)",
 							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0090001&flno=56",
 							"quote": "Notifies the authorities within three days when a foreign worker is absent without contact for three days.",
 							"effective_from": "2025-12-01"
@@ -4617,7 +4617,7 @@
 						},
 						{
 							"title": "就業保險法 §40 (勞工保險條例 applies)",
-							"locator": "§40 (",
+							"locator": "§40",
 							"url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0050021",
 							"quote": "Raises the labour-insurance late-payment surcharge when the premium is paid after the grace period.",
 							"effective_from": "2025-12-01"
@@ -5700,7 +5700,7 @@
 					],
 					"validate": "// 大量解僱勞工保護法 §2: the first four thresholds are per 廠場. Every employment contract in a\n// site-counted engagement must name its establishment; a consultant or payee is not counted.\nconst engagement = get(ctx.entry, 'engagement', 'EMPLOYEE');\nif (!['EMPLOYEE', 'PART_TIME', 'INTERN', 'APPRENTICE', 'CONTRACTOR'].includes(engagement)) return true;\nreturn String(get(ctx.entry, 'terms.worksite', '')).trim() !== '';",
 					"order": 902,
-					"description": "Requires a native terms.worksite on every site-counted employment so the mass-layoff thresholds can be applied per 廠場."
+					"description": "Requires a worksite on every site-counted employment so the mass-layoff thresholds can be applied per 廠場."
 				}
 			},
 			"conversions": {
@@ -6306,10 +6306,10 @@
 					},
 					"references": [
 						{
-							"title": "勞工請假規則第2條 — 8 days on full wages. 勞工請假規則 §2",
+							"title": "勞工請假規則",
 							"locator": "§2",
 							"url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0030006",
-							"quote": "8 days on full wages. 勞工請假規則 §2: 結婚者給予婚假八日 — per marriage (entry event_id).",
+							"quote": "8 days on full wages per marriage (勞工請假規則 §2: 結婚者給予婚假八日).",
 							"effective_from": "2025-12-01"
 						},
 						{
@@ -6419,7 +6419,7 @@
 							"title": "性別平等工作法第15條第5項",
 							"locator": "§15(5)",
 							"url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0030014",
-							"quote": "7 days on full wages, raised from 5 days on 2022-01-18; the employer may reclaim the sixth and seventh day from the Bureau of Labor Insurance. 性別平等工作法 §15(5): 陪產檢及陪產假七日 — per pregnancy (entry event_id).",
+							"quote": "7 days on full wages per pregnancy, raised from 5 days on 2022-01-18; the employer may reclaim the sixth and seventh day from the Bureau of Labor Insurance (性別平等工作法 §15(5): 陪產檢及陪產假七日).",
 							"effective_from": "2025-12-01"
 						},
 						{
@@ -6444,10 +6444,10 @@
 					},
 					"references": [
 						{
-							"title": "性別平等工作法第15條第4項 — 7 days on full wages. 性別平等工作法 §15(4): 妊娠期間…產檢假七日 — per pregnancy (entry event_id)",
+							"title": "性別平等工作法",
 							"locator": "§15(4)",
 							"url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0030014",
-							"quote": "7 days on full wages. 性別平等工作法 §15(4): 妊娠期間…產檢假七日 — per pregnancy (entry event_id).",
+							"quote": "7 days on full wages per pregnancy (性別平等工作法 §15(4): 妊娠期間…產檢假七日).",
 							"effective_from": "2025-12-01"
 						},
 						{
@@ -6641,10 +6641,10 @@
 					},
 					"references": [
 						{
-							"title": "勞動基準法 §32-1(1): 雇主依第三十二條第一項及第二項規定使勞工延長工作時間，或使勞工於第三十六條所定休息日工作後，依勞工意願選擇補休並經雇主同意者，應依勞工工作之時數計算補休時數",
+							"title": "勞動基準法",
 							"locator": "§32-1(1)",
 							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030001&flno=32-1",
-							"quote": "the hours are owed by the hours worked. The roster's `overtime_as_time_off` marks those hours;",
+							"quote": "Overtime or rest-day work hours elected as compensatory time off with employer consent are credited hour for hour (勞動基準法 §32-1(1)).",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -6671,10 +6671,10 @@
 					"lookup": {},
 					"references": [
 						{
-							"title": "勞工請假規則 §5: sickness beyond the §4 limits may be taken as personal or annual leave, then as unpaid suspension (留職停薪) of",
+							"title": "勞工請假規則",
 							"locator": "§5",
 							"url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0030006",
-							"quote": "sickness beyond the §4 limits may be taken as personal or annual leave, then as unpaid suspension (留職停薪) of at most one year (per illness: event_id).",
+							"quote": "Sickness beyond the §4 limits may be taken as personal or annual leave, then as unpaid suspension (留職停薪) of at most one year per illness.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -6687,10 +6687,10 @@
 					"lookup": {},
 					"references": [
 						{
-							"title": "性別平等工作法 §19: a worker of an employer of thirty or more with a child under three may reduce working time by one hour a",
+							"title": "性別平等工作法",
 							"locator": "§19",
 							"url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0030014",
-							"quote": "at a smaller employer when the contract terms record the agreement (terms.childcare_reduction_agreed); 減少之工作時間，不得請求報酬 — recorded as an eighth of a day, deducted by this row.",
+							"quote": "A worker of an employer of thirty or more (or a smaller employer by agreement) with a child under three may reduce working time by one hour a day without pay (減少之工作時間，不得請求報酬).",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -6871,7 +6871,7 @@
 							"title": "育嬰留職停薪實施辦法 (amended 2025-11-21, in force 2026-01-01)",
 							"locator": "§16(1)",
 							"url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0030018",
-							"quote": "before each child turns three, up to thirty days may be taken by the day, inside the two-year parental leave it consumes (per child: event_id). 性別平等工作法 §16(1): after six months’ service.",
+							"quote": "Before each child turns three, up to thirty days may be taken by the day within the two-year parental leave allowance after six months’ service (性別平等工作法 §16(1)).",
 							"effective_from": "2026-01-01"
 						},
 						{
@@ -7132,7 +7132,7 @@
 							"title": "勞動基準法",
 							"locator": "§56(1)",
 							"url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=N0030001",
-							"quote": "雇主應依勞工每月薪資總額百分之二至百分之十五範圍內按月提撥勞工退休準備金 — a monthly appropriation, at the rate the entity declares (2–15%), of the total wages of the workers on the LSA (old) pension system: nationals in service before 1 July 2005 who kept it (勞退條例§8–9) and.",
+							"quote": "雇主應依勞工每月薪資總額百分之二至百分之十五範圍內按月提撥勞工退休準備金 — a monthly appropriation, at the rate the entity declares (2–15%), of the total wages of workers on the LSA (old) pension system (nationals in service before 1 July 2005 who kept it under 勞退條例 §8–9, and eligible foreign workers).",
 							"effective_from": "2026-04-01"
 						},
 						{
@@ -7309,10 +7309,10 @@
 				"MARRIAGE_LEAVE": {
 					"references": [
 						{
-							"title": "勞工請假規則 §2 as amended 2026-09-30, in force 2026-10-01 : 勞工結婚者給予婚假十四日，工資照給",
-							"locator": "§2 as amended 2026-09-30, in force 2026-10-01",
+							"title": "勞工請假規則 (amended 2026-09-30, effective 2026-10-01)",
+							"locator": "§2",
 							"url": "https://law.moj.gov.tw/LawClass/LawSingle.aspx?pcode=N0030006&flno=2",
-							"quote": "per marriage (entry event_id). A marriage registered before 1 October still inside its claim window whose eight days were not used up by 30 September takes the fourteen days less those taken;",
+							"quote": "14 days on full wages per marriage (勞工結婚者給予婚假十四日，工資照給). A marriage registered before 1 October still inside its claim window whose eight days were not exhausted by 30 September receives the fourteen days less days already taken.",
 							"effective_from": "2026-10-01"
 						},
 						{
@@ -7459,7 +7459,7 @@
 							"title": "所得稅法; 各類所得扣繳率標準",
 							"locator": "所得稅法§88; 扣繳率標準§3(1)(1)、§3(2)",
 							"url": "https://law.moj.gov.tw/LawClass/LawAll.aspx?pcode=G0340003",
-							"quote": "Non-resident salary, including taxable allowances and bonuses, is assessed monthly on the month's whole salary (全月給付總額) at 6% when it does not exceed 1.5 times the applicable minimum wage (NT$42,885 on 28,590; NT$44,250 on 29,500;",
+							"quote": "Non-resident salary, including taxable allowances and bonuses, is assessed monthly on the month's whole salary (全月給付總額) at 6% when it does not exceed 1.5 times the applicable minimum wage (NT$42,885 on 28,590; NT$44,250 on 29,500; NT$46,350 on 30,900) and 18% above.",
 							"effective_from": "2027-01-01"
 						}
 					]
@@ -7780,14 +7780,7 @@
 							"title": "勞動部 性別平等工作法部分條文修正新制Q&A (更新 2026-12-04)",
 							"locator": "Q1",
 							"url": "https://www.mol.gov.tw/1607/28162/28166/90735/100097/post",
-							"quote": "陪產檢及陪產假總日數增加為14日，116年1月1日還在配偶生產日15日內﹐原本陪產檢及陪產假日數尚未請完7日，例如僅請5天，則還有9天可以請。",
-							"effective_from": "2027-01-01"
-						},
-						{
-							"title": "勞動部 性別平等工作法部分條文修正新制Q&A (更新 2026-12-04)",
-							"locator": "Q1",
-							"url": "https://www.mol.gov.tw/1607/28162/28166/90735/100097/post",
-							"quote": "受僱者依性工法原規定得請的「8週產假、7日陪產檢及陪產假」如已請完，則不適用新規定。",
+							"quote": "陪產檢及陪產假總日數增加為14日，116年1月1日還在配偶生產日15日內﹐原本陪產檢及陪產假日數尚未請完7日，例如僅請5天，則還有9天可以請。 受僱者依性工法原規定得請的「8週產假、7日陪產檢及陪產假」如已請完，則不適用新規定。",
 							"effective_from": "2027-01-01"
 						},
 						{

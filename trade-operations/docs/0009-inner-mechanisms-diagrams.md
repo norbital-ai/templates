@@ -68,11 +68,12 @@ CDC jobs are installed in Kingdee.
 |  | Background Execution Layer                                                             |  |
 |  |                                                                                        |  |
 |  |  [Automations]                    [Sheet Syncs (XLSX/CSV)]     [Kingdee SQL Syncs]     |  |
-|  |   - warnings (08:00 + writes),     orders (sheet, lines)        4 write-capable        |  |
-|  |     order_notices (30 s)           pricing_floors (price_book)   (orders, order_groups,|  |
+|  |   - warnings (08:00 + writes)      orders (sheet, lines)        4 write-capable        |  |
+|  |   - commission_run                 pricing_floors (price_book)   (orders, order_groups,|  |
 |  |   - kingdee_order_status, ask_     commission_rules (sheet)      order_lines, credit_  |  |
-|  |     for_goods, kingdee_choices     parties, warehouses (out)     releases); the rest   |  |
-|  |     (RPC)                                                        read only             |  |
+|  |     for_goods, give_targets,       parties, warehouses (out)     releases); the rest   |  |
+|  |     give_reserved, kingdee_choices                               read only             |  |
+|  |     (RPC)                                                                              |  |
 |  +----------------------------------------------------+-----------------------------------+  |
 +-------------------------------------------------------|--------------------------------------+
                                                         | sqlserver (TDS, encrypted)
@@ -94,8 +95,8 @@ CDC jobs are installed in Kingdee.
 Models split cleanly into local commercial authority (orders, user profiles, configuration, approvals, statements)
 and ERP mirrors populated under `kingdee_sync` (with workspace-owned profile fields on `parties`). Foreign keys are `restrict`
 unless marked `owned` (cascade delete) or `opt` (optional reference). The diagram leaves out
-`brands`, `brand_assignments`, `check_alerts`, `commission_closings`, `commission_overrides`, `credit_controls`, `order_amendments`,
-`order_changes` and `stock_balance_history`.
+`brands`, `brand_assignments`, `check_alerts`, `commission_closings`, `commission_overrides`, `credit_controls`, `order_amendments`
+and `stock_balance_history`.
 
 ```text
 ================================= COMMERCIAL GOVERNANCE & SETTINGS =============================
@@ -894,12 +895,8 @@ The policies of background work:
 +-------------------+--------------------+-----------------------------------------------------+
 | (System)          | (none - auto)      | reports + warnings: read what the projection and    |
 | -> warnings job   |                    |   the morning checks need, and the members to tell; |
-|                   |                    |   write check_alerts; clear order_lines.reserved    |
-|                   |                    |   whose date has passed.                            |
-+-------------------+--------------------+-----------------------------------------------------+
-| (System)          | (none - auto)      | order_notices: write and delete order_changes, and  |
-| -> order_notices, |                    |   read the approval requests behind them. The       |
-|    order_approved |                    |   delete tells the people of each order.            |
+|                   |                    |   write check_alerts; release lapsed and no-DO      |
+|                   |                    |   reservations via ReservationReleaseService.       |
 +-------------------+--------------------+-----------------------------------------------------+
 | (System)          | (none - RPC)       | reports + commission: read every invoice, receipt   |
 | -> month_         |                    |   and rule, and answer the caller with their own    |

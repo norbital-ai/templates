@@ -37,7 +37,7 @@
 				value: choiceKey(option),
 				label: choiceLabel(name, option, ctx.locale, ctx.t)
 			}))}
-			value={current === null ? null : choiceKey(current)}
+			value={current === undefined ? null : choiceKey(current)}
 			on_change={(next) => {
 				if (next !== null) field.on_change(choiceOf(name, next));
 			}}
@@ -70,6 +70,9 @@
 					{@render rows([
 						'remind_days',
 						'delivery_order_days',
+						'unfulfilled_so_days',
+						'unfulfilled_po_days',
+						'reservation_release_days',
 						'prepayment_days',
 						'overdue_days',
 						'old_stock_days'

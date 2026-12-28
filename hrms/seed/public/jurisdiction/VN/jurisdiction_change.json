@@ -159,9 +159,9 @@
 					"references": [
 						{
 							"title": "Labour Code 2019 art.41(1)",
-							"locator": "Statutory provision",
+							"locator": "art.41(1)",
 							"url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2019/11/30232/29070-1-2019993-99445-2019-qh14.pdf",
-							"quote": "the employer reinstates the worker, pays the wage for the days not worked and at least two months' contract wage, and the wage for any notice days not given (entry facts days_not_worked, notice_shortfall_days",
+							"quote": "On unlawful unilateral termination, the employer reinstates the worker and pays wages for days not worked, at least two months' contract wage, and wages for any unserved notice days.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -1432,7 +1432,7 @@
 							"title": "Decision 61/QĐ-TLĐ of the Vietnam General Confederation of Labour",
 							"locator": "art.1",
 							"url": "https://vanban.chinhphu.vn",
-							"quote": "In force from 1 July 2025. A member in an enterprise outside the State sector pays dues of 0.5% of the salary the compulsory social insurance is based on, capped at 10% of the base salary (mức lương cơ sở) — at most 234,000 (10% of.",
+							"quote": "In force from 1 July 2025. A member in an enterprise outside the State sector pays dues of 0.5% of the salary the compulsory social insurance is based on, capped at 10% of the base salary (mức lương cơ sở) — at most VND 234,000 (10% of VND 2,340,000).",
 							"effective_from": "2025-07-01"
 						},
 						{
@@ -1641,10 +1641,10 @@
 					},
 					"references": [
 						{
-							"title": "Law on Tax Administration 38/2019/QH14 art.44(1)(a)–(b) (monthly by the 20th of the next month",
-							"locator": "s.8(1), 9 (monthly, or quarterly for an employer eligible to file VAT quarterly)",
+							"title": "Law on Tax Administration 38/2019/QH14; Decree 126/2020/NĐ-CP",
+							"locator": "Law 38/2019 arts.44(1)(a)–(b), 55(1), 59; Decree 126/2020 arts.8(1), 9",
 							"url": "https://vanban.chinhphu.vn/?pageid=27160&docid=197312",
-							"quote": "quarterly by the last day of the first month of the next quarter), art.55(1) (payment by the filing deadline), art.59 (late-payment interest 0.03% a day)",
+							"quote": "Monthly filing by the 20th of the next month (or quarterly by the last day of the first month of the next quarter where eligible); payment by the filing deadline; late-payment interest at 0.03% a day.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -2840,8 +2840,8 @@
 					},
 					"references": [
 						{
-							"title": "Decree 13/2023/NĐ-CP on personal data protection arts.9, 11, 13, 17 (in force 1 July 2023, art.43)",
-							"locator": "s.9, 11, 13, 17 (in force 1 July 2023, art",
+							"title": "Decree 13/2023/NĐ-CP on Personal Data Protection",
+							"locator": "arts.9, 11, 13, 17, 43",
 							"url": "https://xaydungchinhsach.chinhphu.vn/toan-van-nghi-dinh-13-2023-nd-cp-bao-ve-du-lieu-ca-nhan-119230516104357809.htm",
 							"quote": "Raises the task to obtain personal-data consent and give the processing notice under Decree 13/2023.",
 							"effective_from": "2025-12-01"
@@ -3637,8 +3637,8 @@
 					},
 					"references": [
 						{
-							"title": "Labour Code 45/2019/QH14 art.107(2)(b)",
-							"locator": "s.61–62)",
+							"title": "Labour Code 45/2019/QH14; Decree 145/2020/NĐ-CP",
+							"locator": "Labour Code art.107(2)(b), (3)–(4); Decree 145/2020 arts.61–62",
 							"url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2019/11/30232/29070-1-2019993-99445-2019-qh14.pdf",
 							"quote": "at most 200 hours a year; art.107(3): 300 hours in the sectors and cases listed, after notifying the provincial labour authority (art.107(4); Decree 145/2020/NĐ-CP arts.61–62).",
 							"effective_from": "2025-12-01"
@@ -5105,9 +5105,9 @@
 					"references": [
 						{
 							"title": "Labour Code 2019 art.99(2)",
-							"locator": "s.8(3)(a), 65(9) (Official Gazette 1203",
+							"locator": "art.99(2)",
 							"url": "https://congbaocdn.chinhphu.vn/CongBaoCP/VanBan/2019/11/30232/29070-1-2019993-99445-2019-qh14.pdf",
-							"quote": "the worker at fault is not paid. an unpaid day (`paid_share = 0`).",
+							"quote": "Where work stops due to the employee's fault, the employee is not paid.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -5488,15 +5488,15 @@
 					},
 					"references": [
 						{
-							"title": "Law on Personal Data Protection 91/2025/QH15 arts.9, 10, 19 (in force 1 January 2026, art.38(1))",
-							"locator": "s.9, 10, 19 (in force 1 January 2026, art",
+							"title": "Law on Personal Data Protection 91/2025/QH15; Decree 356/2025/NĐ-CP",
+							"locator": "arts.9, 10, 19, 38(1), 39(1)",
 							"url": "https://bocongan.gov.vn/chinh-sach-phap-luat/co-so-du-lieu-van-ban/luat-bao-ve-du-lieu-ca-nhan-1753688803",
 							"quote": "Decree 356/2025/NĐ-CP ; consents given under Decree 13/2023 remain valid (art.39(1))",
 							"effective_from": "2026-01-01"
 						},
 						{
-							"title": "Law on Personal Data Protection 91/2025/QH15 arts.9, 10, 19 (in force 1 January 2026, art.38(1))",
-							"locator": "s.9, 10, 19 (in force 1 January 2026, art",
+							"title": "Law on Personal Data Protection 91/2025/QH15; Decree 356/2025/NĐ-CP",
+							"locator": "arts.9, 10, 19, 38(1), 39(1)",
 							"url": "https://vanban.chinhphu.vn/?pageid=27160&docid=216387",
 							"quote": "Decree 356/2025/NĐ-CP ; consents given under Decree 13/2023 remain valid (art.39(1))",
 							"effective_from": "2026-01-01"
@@ -6123,7 +6123,7 @@
 							"title": "Decree 105/2026/NĐ-CP (replaced Decree 191/2013)",
 							"locator": "art.2(1), arts.11–13 (signed 31 March 2026)",
 							"url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/4/105-ndcp.signed.pdf",
-							"quote": "In force 16 May 2026. Art.2(1), reciting Law 50/2024 art.29(1)(b) as amended by Law 97/2025/QH15 art.2(8): payers are enterprises, public service units not paid 100% of their salaries from the State budget, cooperatives and unions of.",
+							"quote": "In force 16 May 2026. Art.2(1), reciting Law 50/2024 art.29(1)(b) as amended by Law 97/2025/QH15 art.2(8): payers are enterprises, public service units not paid 100% of their salaries from the State budget, cooperatives and unions of cooperatives.",
 							"effective_from": "2026-05-16"
 						},
 						{
@@ -6251,17 +6251,17 @@
 				"PIT_ANNUAL_FINALISATION": {
 					"references": [
 						{
-							"title": "Circular 89/2026/TT-BTC art.22(1)(a)(a.2) (the salary payer finalises for itself and for each individual who",
-							"locator": "s.51, 68 (finalisation on behalf of authorising employees)",
+							"title": "Circular 89/2026/TT-BTC; Decree 253/2026/NĐ-CP",
+							"locator": "Circular 89/2026 art.22(1)(a)(a.2); Decree 253/2026 arts.51, 68",
 							"url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/7/89-btc.signed.pdf",
-							"quote": "a finalisation return is due by the last day of the third month after the tax period ends Decree 253/2026/NĐ-CP arts.51, 68 (finalisation on behalf of authorising employees)",
+							"quote": "The salary payer finalises for itself and for each authorising employee by the last day of the third month after the tax period ends.",
 							"effective_from": "2026-07-01"
 						},
 						{
-							"title": "Circular 89/2026/TT-BTC art.22(1)(a)(a.2) (the salary payer finalises for itself and for each individual who",
-							"locator": "s.51, 68 (finalisation on behalf of authorising employees)",
+							"title": "Circular 89/2026/TT-BTC; Decree 253/2026/NĐ-CP",
+							"locator": "Circular 89/2026 art.22(1)(a)(a.2); Decree 253/2026 arts.51, 68",
 							"url": "https://xaydungchinhsach.chinhphu.vn/quy-dinh-thoi-han-nop-ho-so-khai-thue-119260703120801722.htm",
-							"quote": "a finalisation return is due by the last day of the third month after the tax period ends",
+							"quote": "The salary payer finalises for itself and for each authorising employee by the last day of the third month after the tax period ends.",
 							"effective_from": "2026-07-01"
 						}
 					]
@@ -6680,8 +6680,8 @@
 					},
 					"references": [
 						{
-							"title": "Resident salary withholding (Decree 253/2026/NĐ-CP art.50(1)",
-							"locator": "Statutory provision",
+							"title": "Decree 253/2026/NĐ-CP; Law on Personal Income Tax 109/2025/QH15",
+							"locator": "Decree 253/2026 arts.46(3), 50(1); Law 109/2025 art.9",
 							"url": "https://xaydungchinhsach.chinhphu.vn/thue-thu-nhap-ca-nhan-doi-voi-thu-nhap-tu-tien-luong-tien-cong-119260703141953435.htm",
 							"quote": "the month’s taxable income through the progressive table; art.46(3): income is taxed when paid; Law 109/2025/QH15 art.9 states the table by month and by year",
 							"effective_from": "2026-07-01"
@@ -6888,7 +6888,7 @@
 							"title": "Decree 105/2026/NĐ-CP (replaced Decree 191/2013)",
 							"locator": "art.2(1), arts.11–13 (signed 31 March 2026)",
 							"url": "https://datafiles.chinhphu.vn/cpp/files/vbpq/2026/4/105-ndcp.signed.pdf",
-							"quote": "In force 16 May 2026. Art.2(1), reciting Law 50/2024 art.29(1)(b) as amended by Law 97/2025/QH15 art.2(8): payers are enterprises, public service units not paid 100% of their salaries from the State budget, cooperatives and unions of.",
+							"quote": "In force 16 May 2026. Art.2(1), reciting Law 50/2024 art.29(1)(b) as amended by Law 97/2025/QH15 art.2(8): payers are enterprises, public service units not paid 100% of their salaries from the State budget, cooperatives and unions of cooperatives.",
 							"effective_from": "2026-05-16"
 						},
 						{
@@ -6971,7 +6971,7 @@
 							"title": "Decision 61/QĐ-TLĐ of the Vietnam General Confederation of Labour",
 							"locator": "art.1",
 							"url": "https://vanban.chinhphu.vn",
-							"quote": "In force from 1 July 2025. A member in an enterprise outside the State sector pays dues of 0.5% of the salary the compulsory social insurance is based on, capped at 10% of the base salary (mức lương cơ sở) — at most 253,000 (10% of.",
+							"quote": "In force from 1 July 2025. A member in an enterprise outside the State sector pays dues of 0.5% of the salary the compulsory social insurance is based on, capped at 10% of the base salary (mức lương cơ sở) — at most VND 253,000 (10% of VND 2,530,000).",
 							"effective_from": "2025-07-01"
 						},
 						{

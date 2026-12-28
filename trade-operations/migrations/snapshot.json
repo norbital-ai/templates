@@ -492,10 +492,29 @@
 					"max": 60,
 					"min": 2
 				},
+				"reservation_release_days": {
+					"default": 1,
+					"kind": "int",
+					"max": 30,
+					"min": 0,
+					"optional": true
+				},
 				"stock_fresh_minutes": {
 					"default": 30,
 					"kind": "int",
 					"min": 1
+				},
+				"unfulfilled_po_days": {
+					"default": 3,
+					"kind": "int",
+					"max": 60,
+					"min": 0
+				},
+				"unfulfilled_so_days": {
+					"default": 3,
+					"kind": "int",
+					"max": 60,
+					"min": 0
 				},
 				"validity_months": {
 					"default": 3,
@@ -617,6 +636,7 @@
 					"optional": true,
 					"values": [
 						"paid_late",
+						"no_rule_gap",
 						"not_eligible",
 						"owner_unverified",
 						"rule_missing",
@@ -763,6 +783,10 @@
 				"effective_on": {
 					"kind": "date"
 				},
+				"effective_until": {
+					"kind": "date",
+					"optional": true
+				},
 				"eligibility_expression": {
 					"default": "true",
 					"format": "cel",
@@ -806,7 +830,7 @@
 					"scale": 2
 				}
 			},
-			"record_label": "string(record.currency) + ' · ' + string(record.effective_on)",
+			"record_label": "string(record.currency) + ' · ' + string(record.effective_on) + (record.effective_until != null ? ' – ' + string(record.effective_until) : '')",
 			"search": {
 				"text": [
 					"basis_unit"
@@ -1142,10 +1166,6 @@
 				}
 			},
 			"fields": {
-				"ageing_note": {
-					"kind": "text",
-					"optional": true
-				},
 				"approval_status": {
 					"default": "none",
 					"kind": "enum",
@@ -1683,68 +1703,6 @@
 					"name": "natural_key"
 				}
 			]
-		},
-		"order_changes": {
-			"audit": true,
-			"fields": {
-				"action": {
-					"kind": "enum",
-					"values": [
-						"created",
-						"deleted",
-						"ended",
-						"archived",
-						"restored",
-						"sent",
-						"edited",
-						"over_shipped",
-						"credit_blocked",
-						"credit_bypassed",
-						"credit_approved",
-						"credit_superseded"
-					]
-				},
-				"by": {
-					"kind": "ref",
-					"optional": true,
-					"to": "sys_user"
-				},
-				"facts": {
-					"default": [],
-					"kind": "text",
-					"many": true
-				},
-				"former_owner": {
-					"kind": "ref",
-					"optional": true,
-					"to": "sys_user"
-				},
-				"named": {
-					"kind": "text",
-					"optional": true
-				},
-				"order": {
-					"kind": "ref",
-					"on_delete": "cascade",
-					"optional": true,
-					"to": "orders"
-				},
-				"release": {
-					"kind": "ref",
-					"on_delete": "cascade",
-					"optional": true,
-					"to": "credit_releases"
-				},
-				"silent": {
-					"default": false,
-					"kind": "bool"
-				},
-				"subject": {
-					"kind": "text",
-					"optional": true
-				}
-			},
-			"record_label": "record.action"
 		},
 		"order_files": {
 			"audit": true,

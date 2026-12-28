@@ -2780,14 +2780,7 @@
 					},
 					"references": [
 						{
-							"title": "社会保险法 第六十条第一款; 社会保险费征缴暂行条例 第十条. SH",
-							"locator": "第六十条",
-							"url": "https://www.gov.cn/guoqing/2021-10/29/content_5647616.htm",
-							"quote": "国家税务总局上海市税务局等五部门公告2023年第2号 (自2023年12月1日): \"用人单位应当于每月15日前自行向税务部门申报缴纳社会保险费\" KM: 国家税务总局云南省税务局公告2023年第5号 (自2023年7月1日): 用人单位应当于每月20日前申报应缴费额并缴纳社会保险费",
-							"effective_from": "2025-12-01"
-						},
-						{
-							"title": "社会保险法 第六十条第一款; 社会保险费征缴暂行条例 第十条. SH",
+							"title": "社会保险法 第六十条第一款; 社会保险费征缴暂行条例 第十条",
 							"locator": "第六十条",
 							"url": "https://www.gov.cn/guoqing/2021-10/29/content_5647616.htm",
 							"quote": "国家税务总局上海市税务局等五部门公告2023年第2号 (自2023年12月1日): \"用人单位应当于每月15日前自行向税务部门申报缴纳社会保险费\" KM: 国家税务总局云南省税务局公告2023年第5号 (自2023年7月1日): 用人单位应当于每月20日前申报应缴费额并缴纳社会保险费",
@@ -4541,10 +4534,10 @@
 					},
 					"references": [
 						{
-							"title": "劳部发〔1994〕503号: the approved comprehensive-hours cycle; comprehensive_overtime_review pays the excess",
-							"locator": "Statutory provision",
+							"title": "劳部发〔1994〕503号 关于企业实行不定时工作制和综合计算工时工作制的审批办法",
+							"locator": "第五条",
 							"url": "https://www.gov.cn/zhengce/2022-08/31/content_5711263.htm",
-							"quote": "the approved comprehensive-hours cycle; comprehensive_overtime_review pays the excess.",
+							"quote": "Hours worked above the approved comprehensive-hours cycle threshold are settled and paid as overtime.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -4585,10 +4578,10 @@
 					},
 					"references": [
 						{
-							"title": "住房公积金管理条例 第十七条: a first-ever job starts contributions in month two; hpf_first_employment records it",
+							"title": "住房公积金管理条例",
 							"locator": "第十七条",
 							"url": "https://www.gov.cn/gongbao/content/2019/content_5468861.htm",
-							"quote": "a first-ever job starts contributions in month two; hpf_first_employment records it.",
+							"quote": "A newly hired employee begins housing provident fund contributions from the second month of first-time employment.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -4629,10 +4622,10 @@
 					},
 					"references": [
 						{
-							"title": "职工带薪年休假条例 第四条; 企业职工带薪年休假实施办法 第八条: annual_leave_year_reviews holds one decision a year",
-							"locator": "第四条",
+							"title": "职工带薪年休假条例; 企业职工带薪年休假实施办法",
+							"locator": "条例第四条; 实施办法第八条",
 							"url": "https://www.gov.cn/zhengce/2007-12/16/content_2602498.htm",
-							"quote": "annual_leave_year_reviews holds one decision a year.",
+							"quote": "An annual review records whether long sick leave or statutory grounds disqualify annual leave for the year.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -6032,7 +6025,7 @@
 						"maximum": 1,
 						"default": 1,
 						"title": "China workday share",
-						"description": "财政部 税务总局公告2019年第35号 第二条: a non-resident's wage 收入额 is the China-workday share (境内工作天数 ÷ 当期公历天数). Customer input; default 1."
+						"description": "财政部 税务总局公告2019年第35号 第二条: a non-resident's wage 收入额 is the China-workday share (境内工作天数 ÷ 当期公历天数); defaults to 1."
 					},
 					"retirement_category": {
 						"type": "string",

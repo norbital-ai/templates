@@ -283,6 +283,7 @@ export default messages({
 	'models.commission_lines.fields.period': '月份',
 	'models.commission_lines.fields.reason': '原因',
 	'models.commission_lines.fields.reason.paid_late': '逾期付款',
+	'models.commission_lines.fields.reason.no_rule_gap': '处于提成规则空窗期',
 	'models.commission_lines.fields.reason.due_missing': '发票没有到期日',
 	'models.commission_lines.fields.reason.not_eligible': '不符合提成规则',
 	'models.commission_lines.fields.reason.owner_unverified':
@@ -332,6 +333,7 @@ export default messages({
 	'models.commission_rules.fields.code.default': '标准',
 	'models.commission_rules.fields.currency': '币种',
 	'models.commission_rules.fields.effective_on': '生效日',
+	'models.commission_rules.fields.effective_until': '截止日',
 	'models.commission_rules.fields.basis_unit': '计算单位',
 	'models.commission_rules.fields.fixed_rate': '固定提成率',
 	'models.commission_rules.fields.spread_pct': '价差（%）',
@@ -533,6 +535,9 @@ export default messages({
 		'使用 CEL 代码编写适用条件与单行提成公式。可用变量：quantity、net、floor_net、basis_quantity、spread、product、order、rule、params。支持 +、-、*、/、比较、min、max 与 decimal("0.05")。底价按签约日期实时引用底价表；已确认的月度提成单永久封存。',
 	'errors.commission_expression_invalid':
 		'提成表达式或命名参数无效。请检查 CEL 表达式以及名称唯一的小数参数。',
+	'errors.commission_date_order': '截止日不能早于生效日。',
+	'errors.commission_overlap':
+		'同一币种的提成规则日期不可重叠（{from} – {to} 与 {other} 重叠）。请先设置截止日，或留出空窗期。',
 	'section.lines': '订单明细',
 	'component.orders': '订单',
 	'component.export_xlsx': '导出 XLSX',
@@ -641,6 +646,13 @@ export default messages({
 	'commission.upcoming': '即将生效',
 	'commission.ended': '已结束',
 	'commission.off': '已停用',
+	'commission.gap_badge': '空窗期',
+	'commission.gap_between': '{from} 至 {to}',
+	'commission.gap_from': '自 {from} 起（持续中）',
+	'commission.gap_days': '共 {days} 天无规则覆盖',
+	'commission.gap_hint': '当前无生效提成规则——此区间内的订单不计提成',
+	'commission.gaps_banner':
+		'提成时间线存在 {count} 处空窗期。空窗期内的订单不计提成；点击下方空窗期可补建规则。',
 	'commission.per_unit': '每{unit} {amount}',
 	'commission.of_spread': '超出最低价部分的 {percent}%',
 	'commission.own_formula': '自定义公式',
@@ -729,6 +741,7 @@ export default messages({
 	'models.commission_rules.syncs.sheet.schema.fields.code': '代码',
 	'models.commission_rules.syncs.sheet.schema.fields.currency': '币种',
 	'models.commission_rules.syncs.sheet.schema.fields.effective_on': '生效日',
+	'models.commission_rules.syncs.sheet.schema.fields.effective_until': '截止日',
 	'models.commission_rules.syncs.sheet.schema.fields.basis_unit': '计算单位',
 	'models.commission_rules.syncs.sheet.schema.fields.fixed_rate': '固定提成率',
 	'models.commission_rules.syncs.sheet.schema.fields.spread_pct': '价差（%）',
@@ -1257,7 +1270,6 @@ export default messages({
 	'errors.kingdee_logistics_unbound': '请主管在成员档案中填写物流负责人的金蝶制单人内码。',
 	'errors.kingdee_owner_unbound': '请主管在成员档案中绑定订单负责人的金蝶业务员和部门内码。',
 	'approvals.manager_review': '商务审批',
-	'models.credit_releases.fields.ageing_note': '应收账龄核查备注',
 	'section.selling_limits': '销售限额',
 	'settings.selling_limits.description': '每个团队每天最多可卖的数量。超出限额的销售订单将被拒绝。',
 	'component.selling_limits_hint':
@@ -1278,8 +1290,6 @@ export default messages({
 		'只读：销售经理仅可审核批准他人负责的销售订单，不能直接修改或推送到金蝶。',
 	'component.credit_release_ar_ageing': '客户应收账龄（金蝶）',
 	'component.credit_release_ar_ageing_overdue': '存在逾期应收',
-	'component.credit_release_save_ageing_note': '保存账龄备注',
-	'component.credit_release_ageing_note_saved': '应收账龄备注已保存。',
 	'integrations.kingdee.configuration.fields.creditAccount': '信用管理使用的金蝶账套',
 	'integrations.kingdee.configuration.fields.creditPolicy': '金蝶信用额度来源',
 	'integrations.kingdee.configuration.help.writeAccount':
@@ -1571,6 +1581,13 @@ export default messages({
 	'cover.impact.nobody': '其他交货没有新的缺货',
 	'cover.impact.makes_short': '其他交货的新缺货：{count}',
 	'cover.dialog.amount': '数量（最多 {most} {unit}）',
+	'cover.dialog.line_reserved': '订单行已预留',
+	'cover.dialog.region_available': '{region}可用库存',
+	'cover.dialog.exceeds_line': '预留数量不能超过订单行剩余未预留数量（{rest} {unit}）。',
+	'cover.dialog.exceeds_available': '预留数量不能超过{region}当前可用库存（{available} {unit}）。',
+	'cover.dialog.exceeds_reserved': '释放数量不能超过当前已预留数量（{reserved} {unit}）。',
+	'cover.dialog.exceeds_max': '数量不能超过 {most} {unit}。',
+	'cover.partial_reserved': '已预留 {progress}',
 	'cover.dialog.cancel': '取消',
 	'cover.dialog.asked': '已向预留该货物的人提出申请',
 	'cover.dialog.give_loading': '正在加载该区域内可接收的交货…',
@@ -1715,6 +1732,12 @@ export default messages({
 		'晨间提醒向前查看多远：在此期限内到期、现有库存和在途采购都无法满足的交货，会通知经理、业务员和物流。',
 	'models.commercial_settings.help.delivery_order_days':
 		'晨间提醒向前查看多远：在此期限内到期、货已备齐但金蝶中尚无出库单的销售交货，会通知同样的人员。',
+	'models.commercial_settings.help.unfulfilled_so_days':
+		'每日晨间提醒在此期限内到期（或已逾期）且尚未完成发货的销售订单，并评估若按当前进度继续对下游订单的影响。',
+	'models.commercial_settings.help.unfulfilled_po_days':
+		'每日晨间提醒在此期限内到期（或已逾期）且尚未完成入库的已关联采购订单，并列明若未按期到货会导致哪些下游销售订单缺货。',
+	'models.commercial_settings.help.reservation_release_days':
+		'每天早上 08:00 自动释放此期限内到期（或已逾期）且金蝶中尚无出库单的销售订单预留库存。',
 	'models.commercial_settings.help.prepayment_days':
 		'订单经金蝶审核后，自订单日期起多久开始检查预付款是否到账。付款条件自带天数的，以其为准。应在发货前收到的货款，与出库单一样按提前天数检查。通知财务、经理、业务员和物流：到期时一次，之后与逾期发票相同的节点各一次。',
 	'models.commercial_settings.help.overdue_days':
@@ -1801,110 +1824,72 @@ export default messages({
 	'reports.credit.releases_scope': '被金蝶信用控制拦截的未审核出库单，以及已申请和已批准的放行',
 	'reports.credit.releases_empty': '暂无被拦截的出库单或信用放行记录',
 	'notifications.orders.created_one': '已创建 {order}',
-	'notifications.orders.created_many': '新建订单：{count}',
 	'notifications.orders.created_one_body': '{badges}\n\n| 日期 | 货品 |\n| --- | --- |\n{items}',
-	'notifications.orders.created_body':
-		'新建订单。\n\n| 订单 | 标签 | 客户 | 货品 |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.created': '创建',
+	'notifications.orders.created_many': '已创建订单：{count}',
+	'notifications.orders.created_many_body':
+		'| 订单 | 信息 | 往来单位 | 货品 |\n| --- | --- | --- | --- |\n{rows}',
 	'notifications.orders.edited_one': '已修改 {order}',
-	'notifications.orders.edited_many': '修改订单：{count}',
 	'notifications.orders.edited_one_body': '{badges}\n\n| 项目 | 变动 |\n| --- | --- |\n{items}',
-	'notifications.orders.edited_body':
-		'订单已修改。\n\n| 订单 | 标签 | 客户 | 变动 |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.edited': '修改',
+	'notifications.orders.edited_many': '已修改订单：{count}',
+	'notifications.orders.edited_many_body':
+		'| 订单 | 信息 | 往来单位 | 变动 |\n| --- | --- | --- | --- |\n{rows}',
 	'notifications.orders.sent_one': '已发送至金蝶 {order}',
-	'notifications.orders.sent_many': '发送至金蝶的订单：{count}',
 	'notifications.orders.sent_one_body':
 		'{badges}\n\n已同步至金蝶。\n\n| 日期 | 货品 |\n| --- | --- |\n{items}',
-	'notifications.orders.sent_body':
-		'已同步至金蝶。\n\n| 订单 | 标签 | 客户 | 货品 |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.sent': '发送至金蝶',
+	'notifications.orders.sent_many': '已发送至金蝶的订单：{count}',
+	'notifications.orders.sent_many_body':
+		'| 订单 | 信息 | 往来单位 | 货品 |\n| --- | --- | --- | --- |\n{rows}',
 	'notifications.orders.ended_one': '已作废或关闭 {order}',
-	'notifications.orders.ended_many': '作废或关闭的订单：{count}',
 	'notifications.orders.ended_one_body':
 		'{badges}\n\n已关闭，预留库存已释放。\n\n| 日期 | 货品 |\n| --- | --- |\n{items}',
-	'notifications.orders.ended_body':
-		'已关闭，预留库存已释放。\n\n| 订单 | 标签 | 客户 | 货品 |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.ended': '作废或关闭',
+	'notifications.orders.ended_many': '已作废或关闭的订单：{count}',
+	'notifications.orders.ended_many_body':
+		'| 订单 | 信息 | 往来单位 | 货品 |\n| --- | --- | --- | --- |\n{rows}',
 	'notifications.orders.archived_one': '已归档 {order}',
-	'notifications.orders.archived_many': '归档订单：{count}',
 	'notifications.orders.archived_one_body':
 		'{badges}\n\n已归档，预留库存已释放。\n\n| 日期 | 货品 |\n| --- | --- |\n{items}',
-	'notifications.orders.archived_body':
-		'已归档，预留库存已释放。\n\n| 订单 | 标签 | 客户 | 货品 |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.archived': '归档',
+	'notifications.orders.archived_many': '已归档订单：{count}',
+	'notifications.orders.archived_many_body':
+		'| 订单 | 信息 | 往来单位 | 货品 |\n| --- | --- | --- | --- |\n{rows}',
 	'notifications.orders.restored_one': '已恢复 {order}',
-	'notifications.orders.restored_many': '恢复订单：{count}',
 	'notifications.orders.restored_one_body':
 		'{badges}\n\n已恢复，如需预留请重新操作。\n\n| 日期 | 货品 |\n| --- | --- |\n{items}',
-	'notifications.orders.restored_body':
-		'已恢复，如需预留请重新操作。\n\n| 订单 | 标签 | 客户 | 货品 |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.restored': '恢复',
+	'notifications.orders.restored_many': '已恢复订单：{count}',
+	'notifications.orders.restored_many_body':
+		'| 订单 | 信息 | 往来单位 | 货品 |\n| --- | --- | --- | --- |\n{rows}',
 	'notifications.orders.deleted_one': '已删除 {order}',
-	'notifications.orders.deleted_many': '删除订单：{count}',
 	'notifications.orders.deleted_one_body': '{badges}\n\n草稿已删除。',
-	'notifications.orders.deleted_body':
-		'草稿已删除。\n\n| 订单 | 标签 | 客户 | 说明 |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.deleted': '删除',
+	'notifications.orders.deleted_many': '已删除订单：{count}',
+	'notifications.orders.deleted_many_body':
+		'| 订单 | 信息 | 往来单位 | 详情 |\n| --- | --- | --- | --- |\n{rows}',
 	'notifications.orders.over_shipped_one': '发货超过订购数量 {order}',
-	'notifications.orders.over_shipped_many': '发货超过订购数量的订单：{count}',
 	'notifications.orders.over_shipped_one_body':
 		'{badges}\n\n金蝶发货数量超过订购数量。\n\n| 货品 | 明细 |\n| --- | --- |\n{items}',
-	'notifications.orders.over_shipped_body':
-		'金蝶发货数量超过订购数量。\n\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.over_shipped': '发货超过订购数量',
-	'notifications.orders.credit_blocked_one': '交货因信用被冻结 {order}',
-	'notifications.orders.credit_blocked_many': '因信用被冻结的交货：{count}',
+	'notifications.orders.over_shipped_many': '发货超过订购数量的订单：{count}',
+	'notifications.orders.over_shipped_many_body':
+		'| 订单 | 信息 | 往来单位 | 明细 |\n| --- | --- | --- | --- |\n{rows}',
+	'notifications.orders.credit_blocked_one': '信用冻结 · {order}',
 	'notifications.orders.credit_blocked_one_body':
 		'{badges}\n\n受金蝶信用控制拦截。\n\n| 出库单 | 明细 |\n| --- | --- |\n{items}',
-	'notifications.orders.credit_blocked_body':
-		'受金蝶信用控制拦截。\n\n| 订单 | 标签 | 客户 | 出库单 |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.credit_blocked': '因信用被冻结',
-	'notifications.orders.credit_bypassed_one': '未经批准的信用放行 {order}',
-	'notifications.orders.credit_bypassed_many': '未经批准的信用放行：{count}',
+	'notifications.orders.credit_bypassed_one': '未经批准的信用放行 · {order}',
 	'notifications.orders.credit_bypassed_one_body':
 		'{badges}\n\n已在金蝶放行，无对应审批。\n\n| 出库单 | 明细 |\n| --- | --- |\n{items}',
-	'notifications.orders.credit_bypassed_body':
-		'已在金蝶放行，无对应审批。\n\n| 订单 | 标签 | 客户 | 出库单 |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.credit_bypassed': '未经批准放行',
-	'notifications.orders.credit_approved_one': '信用放行已批准 {order}',
-	'notifications.orders.credit_approved_many': '已批准的信用放行：{count}',
+	'notifications.orders.credit_approved_one': '信用放行已批准 · {order}',
 	'notifications.orders.credit_approved_one_body':
 		'{badges}\n\n已批准在金蝶放行。\n\n| 出库单 | 明细 |\n| --- | --- |\n{items}',
-	'notifications.orders.credit_approved_body':
-		'已批准在金蝶放行。\n\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.credit_approved': '信用放行已批准',
-	'notifications.orders.credit_superseded_one': '信用批准已失效 {order}',
-	'notifications.orders.credit_superseded_many': '已失效的信用批准：{count}',
+	'notifications.orders.credit_superseded_one': '信用批准已失效 · {order}',
 	'notifications.orders.credit_superseded_one_body':
 		'{badges}\n\n批准后金蝶有变动，请重新申请。\n\n| 出库单 | 明细 |\n| --- | --- |\n{items}',
-	'notifications.orders.credit_superseded_body':
-		'批准后金蝶有变动，请重新申请。\n\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.credit_superseded': '信用批准已失效',
 	'notifications.alerts.title': '受影响的订单：{count}，请查看。',
 	'notifications.alerts.changed_body':
 		'库存、采购或其他订单有变动。\n\n### 无法再按期交货\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{short}\n\n### 恢复可按期交货\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{again}\n\n### 预留货物缺失\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{reserved_short}',
 	'notifications.alerts.morning_body':
-		'### 即将到期但货物不足\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{short}\n\n### 恢复可按期交货\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{again}\n\n### 即将到期但无出库单\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{undelivered}\n\n### 到期未交货\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{late}\n\n### 到期未收货的采购\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{late_purchase}\n\n### 预留货物缺失\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{reserved_short}\n\n### 信息不全\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{details}\n\n### 预付款或货款未按期到账\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{unprepaid}\n\n### 未付发票\n| 发票 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{unpaid}',
+		'### 08:00 已自动释放预留（尚无出库单）\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{reservations_released}\n\n### 即将到期或逾期未发货的销售订单及下游影响\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{unfulfilled_so}\n\n### 即将到期或逾期未入库的采购订单及下游影响\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{unfulfilled_po}\n\n### 即将到期但货物不足\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{short}\n\n### 恢复可按期交货\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{again}\n\n### 即将到期但无出库单\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{undelivered}\n\n### 到期未交货\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{late}\n\n### 到期未收货的采购\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{late_purchase}\n\n### 预留货物缺失\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{reserved_short}\n\n### 信息不全\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{details}\n\n### 预付款或货款未按期到账\n| 订单 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{unprepaid}\n\n### 未付发票\n| 发票 | 标签 | 客户 | 明细 |\n| --- | --- | --- | --- |\n{unpaid}',
 	'models.commercial_settings.fields.delivery_order_days': '尚无出库单的交货',
+	'models.commercial_settings.fields.unfulfilled_so_days': '未完成销售订单每日预警',
+	'models.commercial_settings.fields.unfulfilled_po_days': '未完成采购订单每日预警',
+	'models.commercial_settings.fields.reservation_release_days': '08:00 无出库单自动释放预留',
 	'models.commercial_settings.fields.prepayment_days': '未收到的预付款',
-	'models.order_changes.label': '待通知的订单变动',
-	'models.order_changes.singular': '待通知的订单变动',
-	'models.order_changes.description': '已对订单做出、但尚未通知相关人员的变动。',
-	'models.order_changes.fields.action': '操作',
-	'models.order_changes.fields.by': '操作人',
-	'models.order_changes.fields.order': '订单',
-	'models.order_changes.fields.release': '信用放行',
-	'models.order_changes.fields.facts': '变动内容',
-	'models.order_changes.fields.former_owner': '原业务员',
-	'models.order_changes.fields.named': '名称',
-	'automations.note_order_changes.description': '保存对订单做出的变动，直到通知相关人员。',
-	'automations.order_notices.description':
-		'通过应用内通知和邮件，告知经理、物流和业务员他人对订单所做的变动。',
-	'automations.order_approved.description':
-		'记录订单变动的申请人和审批人，二者都不会收到该变动的通知。',
-	'automations.credit_release_links.description':
-		'将每条信用放行记录与其受影响出库单所属的销售订单关联。',
 	'app.commission.description': '每位业务员的提成与支付。',
 	'commission.of.mine': '我的提成',
 	'commission.of.everyone': '所有人',

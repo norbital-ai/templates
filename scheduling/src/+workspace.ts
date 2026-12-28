@@ -14,7 +14,6 @@ export default workspace({
 	locale: 'en',
 	languages: ['en', 'zh'],
 	currency: 'USD',
-	theme: { palette: 'crisp', accent: 'blue', radius: 'default' },
 	apps: ['scheduling', 'configuration', 'provider', 'portal'],
 	connections: [
 		{

@@ -16,6 +16,7 @@ export default model('commission_lines', {
 			optional: true,
 			values: [
 				'paid_late',
+				'no_rule_gap',
 				'not_eligible',
 				'owner_unverified',
 				'rule_missing',

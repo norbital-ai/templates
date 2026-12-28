@@ -11,7 +11,6 @@ export default workspace({
 	locale: 'en-SG',
 	languages: ['en', 'zh'],
 	currency: 'SGD',
-	theme: { palette: 'warm', accent: 'amber', radius: 'default' },
 	apps: ['operations', 'configuration'],
 	connections: [
 		{

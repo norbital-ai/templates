@@ -53,17 +53,17 @@
 					"party": "EMPLOYEE",
 					"references": [
 						{
-							"title": "ITA 1967 Schedule 6 para 25C (AGC online text as at 1 January 2026)",
-							"locator": "s.2",
+							"title": "Income Tax Act 1967 (Act 53)",
+							"locator": "Schedule 6 para 25C",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/3345910_BI/Act%2053%20(Online%202026).pdf",
-							"quote": "one cap shared with the long service award (which counts only after more than ten years with the same employer);",
+							"quote": "Service excellence, innovation, productivity or long service awards (after more than ten years with the same employer) share a combined RM2,000 annual tax exemption.",
 							"effective_from": "2025-12-01"
 						},
 						{
-							"title": "ITA 1967 Schedule 6 para 25C (AGC online text as at 1 January 2026)",
-							"locator": "s.2",
+							"title": "LHDN Public Ruling No. 5/2019 (Perquisites from Employment)",
+							"locator": "para 7.2.4",
 							"url": "https://web.archive.org/web/20261022232343id_/https://www.hasil.gov.my/wp-content/uploads/PR_05_2019_2.pdf",
-							"quote": "one cap shared with the long service award (which counts only after more than ten years with the same employer);",
+							"quote": "Awards for past achievement, service excellence, innovation, productivity or long service (>10 years with the same employer) are exempt up to RM2,000 a year in aggregate.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -87,6 +87,32 @@
 						}
 					],
 					"description": "Pays petrol, toll or travelling costs for official duties, at the amount entered. The first RM6,000 a year is tax-exempt (LHDN MTD specification 2026 E(9))."
+				},
+				"PER_DIEM_ALLOWANCE": {
+					"lookup": {},
+					"off_cycle_eligible": false,
+					"subtotal": "NET",
+					"eligibility": "// LHDN Public Ruling 5/2019 para 7.2.3(c): outstation (cross-state) per diem allowance at the employer's internal-circular rate.\nconst exit = get(ctx.subject.employment, 'effective_range.to', null);\nif (!(ctx.entry.quantity > 0)) return false;\nif (exit === null) return true;\nreturn ctx.entry.incurred_on <= exit;",
+					"conversion": "return ctx.entry.quantity;",
+					"direction": "ADD",
+					"party": "EMPLOYEE",
+					"references": [
+						{
+							"title": "LHDN Public Ruling No. 5/2019 (Perquisites from Employment)",
+							"locator": "para 7.2.3(c)",
+							"url": "https://web.archive.org/web/20261022232343id_/https://www.hasil.gov.my/wp-content/uploads/PR_05_2019_2.pdf",
+							"quote": "Meal or per diem allowances for outstation travel paid at fixed rates in the employer's internal circular or written instructions are tax-exempt.",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "Employees' Social Security Act 1969 (Act 4) s.2(24)(b)-(c); EPF Act 1991 (Act 452) s.2; PSMB Act 2001 (Act 612) s.2(b)-(c)",
+							"locator": "s.2(24)(b)-(c)",
+							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/3226981_BI/Act%204%20(Online%202026).pdf",
+							"quote": "Wages exclude any travelling allowance and any sum paid to defray special expenses incurred in the course of employment.",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"description": "Outstation (cross-state) per diem allowance paid at the fixed rate in the employer's internal circular or written policy, at the amount entered. Excluded from EPF, SOCSO, EIS, SKBBK and HRD wages, and exempt from tax (LHDN Public Ruling 5/2019 para 7.2.3(c))."
 				},
 				"TERMINATION_BENEFIT": {
 					"lookup": {
@@ -119,10 +145,10 @@
 					"party": "EMPLOYEE",
 					"references": [
 						{
-							"title": "Employment Act 1955 ss.12(2)-(4),13(1),14(1)(a),57. A written contractual notice governs",
-							"locator": "ss.12(2)-(4),13(1),14(1)(a),57",
+							"title": "Employment Act 1955 (Act 265)",
+							"locator": "ss.12(2)–(4), 13(1), 14(1)(a), 57",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
-							"quote": "the written contract's notice (terms.contract_notice_weeks), else not less than 4 / 6 / 8 weeks by service, the floor also applying on the s.12(3) structural grounds — less the days served from notice_given_on and the waived days;",
+							"quote": "Written contractual notice governs; otherwise statutory minimum notice of 4, 6 or 8 weeks by length of service applies (including s.12(3) structural grounds), less notice days served or waived.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -265,10 +291,10 @@
 					"party": "EMPLOYEE",
 					"references": [
 						{
-							"title": "Employment (Termination and Lay-Off Benefits) Regulations 1980 regs 3(1)(b), 5 and 6",
-							"locator": "regs 3(1)(b), 5 and 6",
+							"title": "Employment (Termination and Lay-Off Benefits) Regulations 1980",
+							"locator": "regs 3(1)(b), 5, 6",
 							"url": "https://web.archive.org/web/20240226180259id_/https://jtksm.mohr.gov.my/sites/default/files/2023-03/8.%20EMPLOYMENT%20%28TERMINATION%20%26%20LAY%20OFF%20BENEFITS%29%20REGULATIONS%201980_0.pdf",
-							"quote": "earned.months gross ÷ months × 12 ÷ 365, terms.monthly_wage × 12 ÷ 365 without history.",
+							"quote": "Lay-off benefit is computed on the average true day's wages over the preceding 12 completed months of service (or contractual monthly wage × 12 ÷ 365 where no prior history exists).",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -303,17 +329,10 @@
 					"party": "EMPLOYEE",
 					"references": [
 						{
-							"title": "MTD Specification 2026 E15",
-							"locator": "MTD Specification 2026 E15",
+							"title": "LHDN Specification for MTD Calculations Using Computerised Calculation 2026",
+							"locator": "Part E(15)",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
-							"quote": "actual payroll zakat is shown on the slip/EA; employee-paid TP1 zakat is separate. Record the employee’s written authorisation.",
-							"effective_from": "2025-12-01"
-						},
-						{
-							"title": "LHDN, MTD Specification 2026: zakat deducted from pay",
-							"locator": "LHDN, MTD Specification 2026: zakat deducted from pay",
-							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
-							"quote": "Deducts zakat from pay at the amount entered, with the employee's written authorisation. It is shown on the payslip and reduces the year's tax in PCB.",
+							"quote": "Payroll zakat deducted with the employee's written authorisation offsets monthly tax deduction (MTD) and is reported on Form EA; employee-paid Form TP1 zakat is tracked separately.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -364,10 +383,10 @@
 				"STATUTORY_REFUND": {
 					"references": [
 						{
-							"title": "A statutory correction is an adhoc entry on this item",
-							"locator": "A statutory correction is an adhoc entry on this item",
+							"title": "LHDN Specification for MTD Calculations Using Computerised Calculation 2026",
+							"locator": "Statutory adjustment",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
-							"quote": "Tax or a contribution overpaid, paid back to the employee. The entry quantity is the refund; the statutory schemes are not re-run.",
+							"quote": "Tax or a statutory contribution overpaid outside the run is refunded to the employee without re-running statutory schemes.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -403,9 +422,9 @@
 					"references": [
 						{
 							"title": "EPF Act 1991, SOCSO Act 1969, EIS Act 2017 and Income Tax Act 1967",
-							"locator": "EPF Act 1991, SOCSO Act 1969, EIS Act 2017 and Income Tax Act 1967",
+							"locator": "Statutory adjustment",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
-							"quote": "a statutory correction decided outside the run is deducted on this row.",
+							"quote": "A statutory underpayment or correction decided outside the payroll run is deducted on this row.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -544,7 +563,7 @@
 							"title": "Personal Data Protection Act 2010 (Act 709) s.12B, inserted by Act A1727",
 							"locator": "s.12B(1), (3)",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/3301061_BI/Act%20709%20(Reprint%202026).pdf",
-							"quote": "A data controller that has reason to believe a personal data breach has occurred must notify the Commissioner within seventy-two hours of becoming aware of it, and where the breach causes or is likely to cause significant harm, notify the.",
+							"quote": "A data controller that has reason to believe a personal data breach has occurred must notify the Commissioner within seventy-two hours of becoming aware of it, and where the breach causes or is likely to cause significant harm, notify the affected data subjects without unnecessary delay.",
 							"effective_from": "2025-06-01"
 						}
 					],
@@ -907,10 +926,10 @@
 					},
 					"references": [
 						{
-							"title": "LHDN Specification for MTD Calculations Using Computerised Calculation 2026, E(9), pp.20–22",
-							"locator": "s.2",
+							"title": "LHDN Specification for MTD Calculations Using Computerised Calculation 2026",
+							"locator": "Part E(9), pp.20–22",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
-							"quote": "the whole month ÷ the parts, a part month the employed days ÷ the month's calendar days, the last part settling the month less what the earlier parts paid.",
+							"quote": "Childcare allowance for children aged 12 and below is tax-exempt up to RM3,000 a year; as a contractual monthly allowance it is wages for EPF, SOCSO, EIS, SKBBK and HRD levy.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -944,17 +963,10 @@
 					},
 					"references": [
 						{
-							"title": "LHDN Specification for MTD Calculations Using Computerised Calculation 2026, E(9), pp.20–22",
-							"locator": "s.2",
+							"title": "LHDN Specification for MTD Calculations Using Computerised Calculation 2026",
+							"locator": "Part E(9), pp.20–22",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
-							"quote": "not a special expense (it does not arise from the nature of the work), so wages; lawful because it charges the contribution. An overtime or outstation meal allowance at an internal-circular rate is not this class.",
-							"effective_from": "2025-12-01"
-						},
-						{
-							"title": "LHDN Specification for MTD Calculations Using Computerised Calculation 2026, E(9), pp.20–22",
-							"locator": "s.2",
-							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
-							"quote": "not a special expense (it does not arise from the nature of the work), so wages; lawful because it charges the contribution.",
+							"quote": "A meal allowance provided to all employees at the same rate is exempt from MTD/income tax under Part E(9); as regular contractual remuneration it remains wages for EPF, SOCSO, EIS, SKBBK and HRD levy.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -970,10 +982,10 @@
 					},
 					"references": [
 						{
-							"title": "a fixed monthly on-call allowance on the contract is normal remuneration (MTD Specification 2026 D, Y1) and ordinary",
-							"locator": "s.18A",
+							"title": "LHDN Specification for MTD Calculations Using Computerised Calculation 2026; Employment Act 1955 (Act 265)",
+							"locator": "MTD Part D (Y1); EA s.18A",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
-							"quote": "the whole month ÷ the parts, a part month the employed days ÷ the month's calendar days, the last part settling the month less what the earlier parts paid.",
+							"quote": "A fixed monthly contractual on-call allowance is normal remuneration for MTD and ordinary wages for statutory schemes; under EA s.18A a part month is prorated by calendar days.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -989,10 +1001,10 @@
 					},
 					"references": [
 						{
-							"title": "LHDN Specification for MTD Calculations Using Computerised Calculation 2026, E(9), pp.20–22",
-							"locator": "s.2",
+							"title": "LHDN Specification for MTD Calculations Using Computerised Calculation 2026",
+							"locator": "Part E(9), pp.20–22",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
-							"quote": "it is not (parking at the workplace attends every employment, not this one’s nature), so SOCSO, EIS and SKBBK wages; lawful because it charges the contribution.",
+							"quote": "Parking allowance at the workplace is exempt from income tax under Part E(9); as a regular allowance not arising from special work expenses it remains wages for SOCSO, EIS and SKBBK.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -1008,10 +1020,10 @@
 					},
 					"references": [
 						{
-							"title": "Sub-monthly settlement: a fixed allowance is monthly wages under EA s.18A",
+							"title": "Employment Act 1955 (Act 265)",
 							"locator": "s.18A",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
-							"quote": "the whole month ÷ the parts, a part month the employed days ÷ the month's calendar days, the last part settling the month less what the earlier parts paid.",
+							"quote": "A fixed monthly allowance is monthly wages under EA s.18A: prorated by employed calendar days in a part month and settled across sub-monthly pay runs.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -1019,6 +1031,51 @@
 					"eligibility": "// Sub-monthly settlement s.18A: eligibility gate.\nreturn Number(get(ctx.subject.employment.terms, 'allowances.' + ctx.lookup.allowance + '.amount', 0)) > 0;",
 					"conversion": "const coverage = ctx.run.salary_coverage;\nconst amount = Number(\n\tget(ctx.subject.employment.terms, 'allowances.' + ctx.lookup.allowance + '.amount', 0)\n);\nconst month_days = calendar_distance_days(month_start(coverage.from), month_end(coverage.to)) + 1;\n// monthly amount × calendar days in the period ÷ calendar days in the month × paid share (days employed, less unpaid leave and absence)\nreturn ((amount * ctx.calendar_days) / month_days) * ctx.paid_share;",
 					"include_in_rate": true
+				},
+				"CORPORATE_DUTY_ALLOWANCE": {
+					"description": "Contractual fixed corporate duty allowance: the monthly amount on the contract, prorated by calendar days for days not employed and for unpaid leave or absence days in the period. Wages for tax, EPF, SOCSO, EIS, SKBBK, HRD and ordinary rate of pay.",
+					"lookup": {
+						"allowance": "CORPORATE_DUTY_ALLOWANCE"
+					},
+					"references": [
+						{
+							"title": "Employment Act 1955 (Act 265) s.2(1), s.18A",
+							"locator": "s.2(1), s.18A",
+							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
+							"quote": "A fixed monthly contractual allowance for work duties is wages under EA s.2(1) and is prorated by calendar days under s.18A.",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"subtotal": "REGULAR_PAY",
+					"eligibility": "// Employment Act 1955 s.18A: eligibility gate.\nreturn Number(get(ctx.subject.employment.terms, 'allowances.' + ctx.lookup.allowance + '.amount', 0)) > 0;",
+					"conversion": "const coverage = ctx.run.salary_coverage;\nconst amount = Number(\n\tget(ctx.subject.employment.terms, 'allowances.' + ctx.lookup.allowance + '.amount', 0)\n);\nconst month_days = calendar_distance_days(month_start(coverage.from), month_end(coverage.to)) + 1;\n// monthly amount × calendar days in the period ÷ calendar days in the month × paid share (days employed, less unpaid leave and absence)\nreturn ((amount * ctx.calendar_days) / month_days) * ctx.paid_share;",
+					"include_in_rate": true
+				},
+				"TRANSPORT_ALLOWANCE": {
+					"description": "Contractual fixed transport allowance for official travelling duties: the monthly amount on the contract, prorated by calendar days for days not employed and for unpaid leave or absence days in the period. Excluded from EPF, SOCSO, EIS, SKBBK, HRD levy and ordinary rate of pay; tax-exempt up to RM6,000 a year combined with official travel (LHDN Public Ruling 5/2019 para 7.2.1; MTD specification 2026 E(9)).",
+					"lookup": {
+						"allowance": "TRANSPORT_ALLOWANCE"
+					},
+					"references": [
+						{
+							"title": "LHDN Public Ruling No. 5/2019 (Perquisites from Employment)",
+							"locator": "para 7.2.1",
+							"url": "https://web.archive.org/web/20261022232343id_/https://www.hasil.gov.my/wp-content/uploads/PR_05_2019_2.pdf",
+							"quote": "Travelling allowance, petrol allowance or toll payment for official duties is exempt up to RM6,000 a year in aggregate.",
+							"effective_from": "2025-12-01"
+						},
+						{
+							"title": "Employment Act 1955 (Act 265) s.2(1); EPF Act 1991 (Act 452) s.2; SOCSO Act 1969 (Act 4) s.2(24)(b); PSMB Act 2001 (Act 612) s.2(b)",
+							"locator": "s.2(1)",
+							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
+							"quote": "Wages exclude any travelling allowance or the value of any travelling concession.",
+							"effective_from": "2025-12-01"
+						}
+					],
+					"subtotal": "OFFICIAL_TRAVEL",
+					"eligibility": "// LHDN Public Ruling 5/2019 para 7.2.1: eligibility gate.\nreturn Number(get(ctx.subject.employment.terms, 'allowances.' + ctx.lookup.allowance + '.amount', 0)) > 0;",
+					"conversion": "const coverage = ctx.run.salary_coverage;\nconst amount = Number(\n\tget(ctx.subject.employment.terms, 'allowances.' + ctx.lookup.allowance + '.amount', 0)\n);\nconst month_days = calendar_distance_days(month_start(coverage.from), month_end(coverage.to)) + 1;\n// monthly amount × calendar days in the period ÷ calendar days in the month × paid share (days employed, less unpaid leave and absence)\nreturn ((amount * ctx.calendar_days) / month_days) * ctx.paid_share;",
+					"include_in_rate": false
 				}
 			},
 			"statutory_contribution_catalog": {
@@ -1068,7 +1125,7 @@
 						},
 						{
 							"title": "KWSP, Contribution for Non-Malaysian Citizen Employees",
-							"locator": "KWSP, Contribution for Non-Malaysian Citizen Employees",
+							"locator": "Non-Malaysian citizens (pre-1 Aug 1998 members)",
 							"url": "https://web.archive.org/web/20250714092118id_/https://www.kwsp.gov.my/en/employer/responsibilities/non-malaysian-citizen-employees",
 							"quote": "A non-citizen who became a member before 1 August 1998 stays on Part A below 60 (Part C from 60) rather than Part F.",
 							"effective_from": "2025-12-01"
@@ -1165,9 +1222,9 @@
 						},
 						{
 							"title": "Employees Provident Fund Act 1991 (Act 452)",
-							"locator": "Third Schedule effective 1 October 2025 Checked 2026-09-28 in a browser (kwsp",
+							"locator": "Third Schedule (Parts A, C, E)",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1736246_BI/Act%20452%20(Online%202022).pdf",
-							"quote": "Checked 2026-09-28 in a browser (kwsp.gov.my answers 403 to non-browser clients): all 1,200 printed rows of Parts A, C and E equal the rule above, so the bands are derived from the printed rates, not transcribed.",
+							"quote": "Third Schedule effective 1 October 2025: all printed wage bands of Parts A, C and E follow the statutory percentage and rounding rules.",
 							"effective_from": "2025-10-01"
 						},
 						{
@@ -1186,7 +1243,7 @@
 						},
 						{
 							"title": "KWSP, Contribution for Non-Malaysian Citizen Employees",
-							"locator": "KWSP, Contribution for Non-Malaysian Citizen Employees",
+							"locator": "Non-Malaysian citizens (pre-1 Aug 1998 members)",
 							"url": "https://web.archive.org/web/20250714092118id_/https://www.kwsp.gov.my/en/employer/responsibilities/non-malaysian-citizen-employees",
 							"quote": "Part C also carries a non-citizen who became an EPF member before 1 August 1998 once 60.",
 							"effective_from": "2025-12-01"
@@ -1263,7 +1320,7 @@
 							"title": "Employees Provident Fund Act 1991 (Act 452)",
 							"locator": "First Schedule paras 3, (8), (13); s.2; s.48(1)-(2); s.51(2B)(a)",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1736246_BI/Act%20452%20(Online%202022).pdf",
-							"quote": "A person who has attained seventy-five is not an employee and s.51(2B)(a) credits nothing to a member after seventy-five, so Part F is not charged after the month the person turns 75: the Act and KWSP set no rule for a part month, so the.",
+							"quote": "A person who has attained seventy-five is not an employee and s.51(2B)(a) credits nothing to a member after seventy-five, so Part F stops after the month the employee turns 75.",
 							"effective_from": "2025-12-01"
 						},
 						{
@@ -1275,7 +1332,7 @@
 						},
 						{
 							"title": "KWSP, Contribution for Non-Malaysian Citizen Employees (archived)",
-							"locator": "KWSP, Contribution for Non-Malaysian Citizen Employees (archived)",
+							"locator": "Non-Malaysian citizens (coverage exclusions)",
 							"url": "https://web.archive.org/web/20250714092118id_/https://www.kwsp.gov.my/en/employer/responsibilities/non-malaysian-citizen-employees",
 							"quote": "Not liable: domestic workers and a worker without a valid work pass.",
 							"effective_from": "2025-12-01"
@@ -1363,7 +1420,7 @@
 						},
 						{
 							"title": "Employees’ Social Security Act 1969 (Act 4)",
-							"locator": "Employees’ Social Security Act 1969 (Act 4)",
+							"locator": "Third Schedule",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/3226981_BI/Act%204%20(Online%202026).pdf",
 							"quote": "RM6,000 wage ceiling and contribution bands.",
 							"effective_from": "2025-12-01"
@@ -1513,14 +1570,14 @@
 						},
 						{
 							"title": "Employment Insurance System Act 2017 (Act 800)",
-							"locator": "Employment Insurance System Act 2017 (Act 800)",
+							"locator": "Second Schedule",
 							"url": "https://web.archive.org/web/20260314090601id_/https://perkeso.gov.my/images/akta/ACT%20800/Akta%20800_EMPLOYMENT%20INSURANCE%20SYSTEM%20ACT%202017.pdf",
 							"quote": "RM6,000 wage ceiling and bands.",
 							"effective_from": "2025-12-01"
 						},
 						{
 							"title": "Employment Insurance System Act 2017 (Act 800)",
-							"locator": "Employment Insurance System Act 2017 (Act 800)",
+							"locator": "First Schedule (domestic workers)",
 							"url": "https://web.archive.org/web/20260314090601id_/https://perkeso.gov.my/images/akta/ACT%20800/Akta%20800_EMPLOYMENT%20INSURANCE%20SYSTEM%20ACT%202017.pdf",
 							"quote": "Local domestic workers are covered since 1 June 2021; foreign domestic workers are not.",
 							"effective_from": "2025-12-01"
@@ -1623,14 +1680,14 @@
 						},
 						{
 							"title": "Income Tax (Deduction from Remuneration) Rules 1994, as applied in LHDN's MTD Specification 2026",
-							"locator": "Income Tax (Deduction from Remuneration) Rules 1994, as applied in LHDN's MTD Specification 2026",
+							"locator": "Rules 1994; MTD Spec 2026",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
 							"quote": "Monthly tax deduction from the employee's pay: the year's tax is worked out from pay to date, reliefs, EPF and the amounts declared on Forms TP1 and TP3, then spread over the months left;",
 							"effective_from": "2025-12-01"
 						},
 						{
 							"title": "LHDN Public Ruling 7/2025, as applied in LHDN's MTD Specification 2026",
-							"locator": "LHDN Public Ruling 7/2025, as applied in LHDN's MTD Specification 2026",
+							"locator": "PR 7/2025 (child relief)",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
 							"quote": "A qualifying child under 18 at any time in the basis year remains eligible for that year.",
 							"effective_from": "2025-12-01"
@@ -1678,10 +1735,10 @@
 							"effective_from": "2025-12-01"
 						},
 						{
-							"title": "LHDN, MTD Specification 2026: year-to-date pay and one-off pay",
-							"locator": "LHDN, MTD Specification 2026: year-to-date pay and one-off pay",
+							"title": "LHDN Specification for MTD Calculations Using Computerised Calculation 2026",
+							"locator": "Part D(1)–(2); Part E",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
-							"quote": "sum(Y - K) and X come from this employee's ctx.balances for the tax year: ytd.FINAL_PAY less the year's exempt pay, and statutory_contribution for the EPF, SOCSO, EIS, SKBBK and PCB employee shares, never from a contract rate or a.",
+							"quote": "Accumulated net remuneration sum(Y - K) and prior tax X are taken from the employee's actual tax-year payroll totals (gross pay less exempt allowances and actual employee EPF, SOCSO, EIS, SKBBK and PCB).",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -1763,7 +1820,7 @@
 						"gratuity_full_years": 10
 					},
 					"eligibility": "// Income Tax (Deduction from Remuneration) Rules 1994: tax is deducted from an employee's pay, not from a fee.\nconst employment = ctx.subject.employment;\nreturn !['CONSULTANT', 'PAYEE'].includes(get(employment, 'engagement', ''));",
-					"employee_amount": "const employment = ctx.subject.employment;\nconst elections = get(employment, 'statutory_parameters.statutory.PCB', {});\nconst residency = get(employment, 'terms.residency_status', '');\nconst declared = get(elections, 'tax_residency', '');\nconst resident =\n\tdeclared === 'NON_RESIDENT' ? false\n\t: declared === 'RESIDENT' ? true\n\t: residency === 'CITIZEN' || residency === 'PERMANENT_RESIDENT';\n// D note, ITA s.25(1): taxed when received, so the pay date decides the month and year.\nconst period = String(\n\tget(ctx.run, 'pay_date', '') || get(ctx.run, 'period', '') || get(ctx.run, 'salary_coverage.from', '')\n);\nconst offCycle = get(ctx.run, 'kind', '') === 'OFF_CYCLE';\nconst months = get(ctx, 'balances.month', {});\n// MTD is a month's: a payroll that pays the month in two halves reckons the month to date. What the first half paid\n// and withheld counts as this month's, not as earlier months'.\nconst halves = !offCycle && get(ctx.subject.employer, 'payment_schedule.frequency', '') === 'SEMI_MONTHLY';\nconst held = (code) => {\n\tconst key = period.slice(0, 7) + '.' + code;\n\treturn halves && Object.hasOwn(months, key) ? Number(months[key]) : 0;\n};\n// What this month's entries put on an account of their own: this run's, or the month's once a first half has paid.\nconst inMonth = (code) => Math.max(Number(get(ctx.posted, code, 0)), held(code));\nconst moved = (value, by) => (halves ? round(Number(value) + by, ctx.lookup.minor_unit, 'HALF_UP') : value);\nconst run = ctx.subtotals;\nconst now = Object.fromEntries(Object.keys(run).map((code) => [code, moved(get(run, code, 0), held(code))]));\nconst paid = get(ctx, 'balances.ytd', {});\nconst ytd = Object.fromEntries(Object.keys(paid).map((code) => [code, moved(paid[code], -held(code))]));\nconst contributed = get(ctx, 'balances.statutory_contribution', {});\n// MTD E(11)-(12): the month's benefits in kind and living accommodation are normal pay, for the tax alone.\nconst benefits = inMonth('BENEFIT.employer');\nconst before = (code) => Math.max(0, Number(get(contributed, code, 0)) - inMonth(code));\nconst running = Object.fromEntries(\n\tObject.keys(now).map((code) => [code, Number(get(now, code, 0)) + Number(get(ytd, code, 0))])\n);\n// A pay class is the step between two checkpoints, in the month or over the tax year.\nconst step = (totals, to, from) =>\n\tObject.hasOwn(totals, to) && Object.hasOwn(totals, from) ? Number(totals[to]) - Number(totals[from]) : 0;\nconst meal = (totals) => step(totals, 'EXEMPT_ALLOWANCES', 'REGULAR_PAY');\nconst childcare = (totals) => step(totals, 'CHILDCARE', 'EXEMPT_ALLOWANCES');\nconst arrears = (totals) => step(totals, 'WAGE_ARREARS', 'CHILDCARE');\nconst irregular = (totals) => step(totals, 'IRREGULAR_COMMISSION', 'COMMISSION');\nconst excellence = (totals) => step(totals, 'AWARDS', 'IRREGULAR_COMMISSION');\nconst longService = (totals) => step(totals, 'LONG_SERVICE', 'AWARDS');\nconst incentive = (totals) => step(totals, 'INCENTIVE_OT', 'LONG_SERVICE');\nconst lump = (totals) => step(totals, 'ADDITIONAL_WAGES', 'ORDINARY_WAGES');\nconst compensation = (totals) => step(totals, 'SEPARATION_PAY', 'ADDITIONAL_WAGES');\nconst travel = (totals) => step(totals, 'OFFICIAL_TRAVEL', 'SEPARATION_PAY');\nconst hired = get(employment, 'service_started_on', get(employment, 'effective_range.from', ''));\nconst lastDay = () => {\n\tconst left = get(employment, 'effective_range.to', null);\n\treturn left !== null && left < ctx.as_of ? left : ctx.as_of;\n};\n// ITA Sch.6 para 25C: a long service award counts after more than ten years with the employer.\nconst longServed =\n\tlongService(running) > 0 && add_years(hired, ctx.lookup.long_service_years) < lastDay();\nconst awards = (totals) => excellence(totals) + (longServed ? longService(totals) : 0);\n// Para 15(1)(b): RM10,000 for each completed year of service.\nconst compensationCap =\n\tcompensation(running) > 0\n\t\t? ctx.lookup.compensation_exempt_per_year *\n\t\t\tMath.floor(calendar_completed_months(hired, lastDay()) / 12)\n\t\t: 0;\n// Sch.6 paras 25(1)(b), 25D: all of a gratuity on retirement at 55 after ten years, or RM1,000 for each completed year.\nconst gratuity = inMonth('GRATUITY.employee');\nconst priorGratuity = before('GRATUITY.employee');\nconst servedYears = gratuity + priorGratuity > 0 ? Math.floor(calendar_completed_months(hired, lastDay()) / 12) : 0;\nconst born = get(employment, 'payroll.date_of_birth', null);\nconst gratuityCap =\n\tget(employment, 'ending.ground', '') === 'RETIREMENT' && servedYears >= ctx.lookup.gratuity_full_years && born !== null && age_on(born, lastDay()) >= ctx.lookup.gratuity_full_age\n\t\t? gratuity + priorGratuity\n\t\t: ctx.lookup.gratuity_exempt_per_year * servedYears;\n// MTD E(9), PR 5/2019 para 7.5: none of these for an employee who controls the employer.\nconst relief =\n\tget(employment, 'statutory_parameters.controls_employer', false) === true ? 0 : 1;\nconst exemptPart = (part, cap) => relief * Math.min(part, cap);\nconst exemptIn = (totals) =>\n\trelief * meal(totals) +\n\texemptPart(childcare(totals), ctx.lookup.childcare_exempt) +\n\texemptPart(travel(totals), ctx.lookup.travel_exempt) +\n\texemptPart(awards(totals), ctx.lookup.award_exempt) +\n\tMath.min(compensation(totals), compensationCap);\n// An annual limit falls on the year's total, so the month is exempt by what the total adds.\nconst exemptNow = (part, cap) => exemptPart(part(running), cap) - exemptPart(part(ytd), cap);\nconst bp = get(ctx, 'back_pay', {});\n// Back-pay lines from later-signed terms keep each item's own subtotal (so overtime arrears stay outside EPF/HRDF);\n// under LHDN MTD D(2), all prior-period arrears enter P once as additional remuneration, never recurring monthly pay.\nconst backPayOrdinary =\n\tNumber(get(bp, 'ORDINARY_WAGES', 0)) -\n\tincentive(bp) -\n\tarrears(bp) -\n\tirregular(bp) -\n\texcellence(bp) -\n\tlongService(bp) -\n\trelief * meal(bp) -\n\t(childcare(bp) > 0 ? Math.min(childcare(bp), exemptNow(childcare, ctx.lookup.childcare_exempt)) : 0);\n// MTD D(1): normal pay recurs. D(2): one-off pay, arrears and final settlements enter P once.\nconst ordinary = Math.max(\n\t0,\n\tNumber(get(now, 'ORDINARY_WAGES', 0)) - incentive(now) -\n\t\tarrears(now) -\n\t\tirregular(now) -\n\t\texcellence(now) -\n\t\tlongService(now) -\n\t\trelief * meal(now) -\n\t\texemptNow(childcare, ctx.lookup.childcare_exempt) +\n\t\ttravel(now) -\n\t\texemptNow(travel, ctx.lookup.travel_exempt) -\n\t\tbackPayOrdinary\n);\n// an incentive is additional remuneration: taxed in the month it is paid, not spread over the year\nconst bonus = Math.max(\n\t0,\n\tlump(now) +\n\t\tincentive(now) +\n\t\tarrears(now) +\n\t\tirregular(now) +\n\t\texcellence(now) +\n\t\tlongService(now) -\n\t\texemptNow(awards, ctx.lookup.award_exempt) +\n\t\tcompensation(now) -\n\t\t(Math.min(compensation(running), compensationCap) -\n\t\t\tMath.min(compensation(ytd), compensationCap)) +\n\t\tstep(now, 'FINAL_PAY', 'OFFICIAL_TRAVEL') -\n\t\t(Math.min(gratuity + priorGratuity, gratuityCap) - Math.min(priorGratuity, gratuityCap)) +\n\t\tbackPayOrdinary\n);\nconst total = ordinary + benefits + bonus;\nif (!resident) {\n\tconst amount = round(total * ctx.lookup.nonresident_rate, ctx.lookup.five_minor_units, 'UP');\n\treturn Math.max(0, (amount < ctx.lookup.minimum ? 0 : amount) - held('PCB.employee'));\n}\nconst year = period.slice(0, 4);\nconst month = Number(period.slice(5, 7));\nconst remaining = month >= 1 && month <= 12 ? 13 - month : 12;\nconst subsequent = remaining - 1;\n// D(2): an off-cycle run pays one-offs, so the year still projects on the contract's month, and this month's\n// normal pay counts once: in Y once the on-cycle run has paid it, in Y1 until then. Someone leaving earns no more months.\nconst leaving = get(employment, 'effective_range.to', null);\n// The first half stands for the month: twice its normal pay, and half the month's MTD on it. The second half settles\n// the month on what it paid. Someone whose last day is in the first half has no second.\nconst coverage = get(ctx.run, 'salary_coverage', {});\nconst share =\n\thalves &&\n\tNumber(String(get(coverage, 'to', '')).slice(8, 10)) <= 15 &&\n\t!(leaving !== null && leaving <= get(coverage, 'to', ''))\n\t\t? 2\n\t\t: 1;\nconst normal =\n\t!offCycle ? ordinary * share + benefits\n\t: leaving !== null && leaving <= ctx.as_of ? 0\n\t: ctx.month_wage;\nconst paidBasic = period.slice(0, 7) + '.BASIC';\nconst thisMonth =\n\toffCycle && Object.hasOwn(months, paidBasic) && Number(months[paidBasic]) > 0 ? 0 : 1;\n// MTD Specification 2026 E(10): Form TP3 figures from earlier employers this year enter Y, K, X, Z and LP.\nconst tp3 = (field) =>\n\tString(get(elections, 'tp3_year', '')) === year ? Number(get(elections, field, 0)) : 0;\nconst priorGross =\n\tNumber(get(ytd, 'FINAL_PAY', 0)) -\n\texemptIn(ytd) -\n\tMath.min(priorGratuity, gratuityCap) +\n\tbefore('BENEFIT.employer') +\n\ttp3('tp3_prior_remuneration');\nconst priorScheme = (code) =>\n\tmoved(\n\t\tObject.hasOwn(contributed, code + '.employee') ? Number(contributed[code + '.employee']) : 0,\n\t\t-held(code + '.employee')\n\t);\nconst priorEpf = Math.min(\n\tctx.lookup.epf_relief_cap,\n\tpriorScheme('EPF') + priorScheme('EPF_PR') + priorScheme('EPF_NON_CITIZEN') + tp3('tp3_prior_epf')\n);\nconst priorTax = priorScheme('PCB') + tp3('tp3_prior_mtd');\n// Z: zakat and rebates of earlier months reduce the year's tax for good; ZAKAT is the payroll deduction.\nconst priorZakat =\n\tNumber(get(elections, 'tp1_zakat_prior', 0)) +\n\ttp3('tp3_prior_zakat') +\n\tstep(ytd, 'FINAL_PAY', 'ZAKAT');\nconst employee = (code) =>\n\tmoved(Object.hasOwn(ctx.statutory, code) ? ctx.statutory[code].employee : 0, held(code + '.employee'));\nconst extra =\n\tget(elections, 'socso_eis_relief', false) === true\n\t\t? Math.min(\n\t\t\t\tctx.lookup.socso_eis_relief_cap,\n\t\t\t\tpriorScheme('SOCSO') +\n\t\t\t\t\tpriorScheme('EIS') +\n\t\t\t\t\tpriorScheme('SKBBK') +\n\t\t\t\t\temployee('SOCSO') +\n\t\t\t\t\temployee('EIS') +\n\t\t\t\t\temployee('SKBBK')\n\t\t\t)\n\t\t: 0;\nconst children =\n\tctx.lookup.child_reliefs.under_18_or_studying *\n\t\tNumber(get(elections, 'children_under_18_or_studying', 0)) +\n\tctx.lookup.child_reliefs.under_18_or_studying_half *\n\t\tNumber(get(elections, 'children_under_18_or_studying_half', 0)) +\n\tctx.lookup.child_reliefs.tertiary_or_disabled *\n\t\tNumber(get(elections, 'children_tertiary_or_disabled', 0)) +\n\tctx.lookup.child_reliefs.tertiary_or_disabled_half *\n\t\tNumber(get(elections, 'children_tertiary_or_disabled_half', 0)) +\n\tctx.lookup.child_reliefs.disabled_tertiary *\n\t\tNumber(get(elections, 'children_disabled_tertiary', 0)) +\n\tctx.lookup.child_reliefs.disabled_tertiary_half *\n\t\tNumber(get(elections, 'children_disabled_tertiary_half', 0));\nconst reliefs =\n\tctx.lookup.personal_relief +\n\t(get(employment, 'statutory_parameters.disabled', false) === true\n\t\t? ctx.lookup.employee_disabled_relief\n\t\t: 0) +\n\t(get(employment, 'family', []).some((member) => member.relation === 'SPOUSE' && get(member, 'has_income', null) === false) ? ctx.lookup.spouse_relief : 0) +\n\t(get(employment, 'family', []).some((member) => member.relation === 'SPOUSE' && get(member, 'disabled', false) === true && get(member, 'has_income', null) === false) ? ctx.lookup.spouse_disabled_relief : 0) +\n\tchildren;\nconst tp1 =\n\tNumber(get(elections, 'tp1_deductions', 0)) +\n\ttp3('tp3_prior_deductions') +\n\textra;\nconst currentEpf = employee('EPF') + employee('EPF_PR') + employee('EPF_NON_CITIZEN');\n// E(13): EPF on exempt pay is K1, EPF on one-off pay is Kt (INCENTIVE_OT is EPF wages).\nconst epfWages = lump(now) + Number(get(now, 'AWARDS', 0)) + incentive(now);\nconst backPayEpf = Number(get(bp, 'AWARDS', 0)) - arrears(bp) - irregular(bp) - excellence(bp);\nconst epfOneOff = lump(now) + incentive(now) + arrears(now) + irregular(now) + excellence(now) + backPayEpf;\nconst normalEpf =\n\toffCycle ? Math.min(normal, epfWages > 0 ? (currentEpf * normal) / epfWages : 0)\n\t: bonus <= 0 || epfWages <= 0 ? currentEpf\n\t: (currentEpf * (epfWages - epfOneOff)) / epfWages;\nconst room = ctx.lookup.epf_relief_cap - priorEpf;\nconst k1 = Math.min(normalEpf * share, room);\nconst kNow = k1 * thisMonth;\nconst kt = Math.min(offCycle ? currentEpf : currentEpf - normalEpf, room - kNow);\n// E(1) and the worked examples: K2 is cut to the sen (RM3,395 / 11 = 308.63).\nconst k2 = (left) =>\n\tsubsequent > 0\n\t\t? Math.min(round(left / subsequent, ctx.lookup.minor_unit, 'TRUNCATE'), k1)\n\t\t: 0;\nconst k2Normal = k2(room - kNow);\nconst k2Total = k2(room - kNow - kt);\nconst base = priorGross - priorEpf - reliefs - tp1 + (normal - k1) * thisMonth;\nconst normalP = Math.max(0, base + (normal - k2Normal) * subsequent);\nconst totalP = Math.max(0, base + (normal - k2Total) * subsequent + bonus - kt);\n// MTD D(3)-(5): an approved scheme is taxed at 15%; the C-suite scheme gives no rebate.\nconst scheme = get(elections, 'approved_scheme', '');\nconst taxOn = (p) =>\n\tMath.max(\n\t\t0,\n\t\t(scheme === '' ? ladder(p, ctx.lookup.tax_bands) : p * ctx.lookup.flat_rate) -\n\t\t\t(p <= ctx.lookup.rebate_threshold && scheme !== 'C_SUITE'\n\t\t\t\t? ctx.lookup.rebate *\n\t\t\t\t\t(get(employment, 'family', []).some((member) => member.relation === 'SPOUSE' && get(member, 'has_income', null) === false) ? 2 : 1)\n\t\t\t\t: 0)\n\t);\n// E(1), E(3): each MTD is cut to the sen, and normal and additional MTD each fall away below RM10.\nconst mtd = (amount) => {\n\tconst cut = round(amount, ctx.lookup.minor_unit, 'TRUNCATE');\n\treturn cut < ctx.lookup.minimum ? 0 : cut;\n};\n// E(2): the amount deducted is rounded up to 5 sen, once.\nconst deducted = (amount) => round(Math.max(0, amount), ctx.lookup.five_minor_units, 'UP');\nconst left = subsequent + thisMonth;\nconst normalMtd = left > 0 ? mtd(Math.max(0, taxOn(normalP) - priorTax - priorZakat) / left) : 0;\nconst additional =\n\tbonus > 0\n\t\t? mtd(Math.max(0, taxOn(totalP) - priorTax - priorZakat - normalMtd * left))\n\t\t: 0;\nconst zakat = Number(get(elections, 'tp1_zakat_current', 0)) + step(now, 'FINAL_PAY', 'ZAKAT');\n// E(5)(ii): current-month zakat also offsets off-cycle additional-remuneration MTD.\nreturn offCycle\n\t? deducted(additional - zakat)\n\t: Math.max(\n\t\t\t0,\n\t\t\tdeducted(round(normalMtd / share, ctx.lookup.minor_unit, 'TRUNCATE') + additional - zakat) -\n\t\t\t\theld('PCB.employee')\n\t\t);",
+					"employee_amount": "const employment = ctx.subject.employment;\nconst elections = get(employment, 'statutory_parameters.statutory.PCB', {});\nconst residency = get(employment, 'terms.residency_status', '');\nconst declared = get(elections, 'tax_residency', '');\nconst resident =\n\tdeclared === 'NON_RESIDENT' ? false\n\t: declared === 'RESIDENT' ? true\n\t: residency === 'CITIZEN' || residency === 'PERMANENT_RESIDENT';\n// D note, ITA s.25(1): taxed when received, so the pay date decides the month and year.\nconst period = String(\n\tget(ctx.run, 'pay_date', '') || get(ctx.run, 'period', '') || get(ctx.run, 'salary_coverage.from', '')\n);\nconst offCycle = get(ctx.run, 'kind', '') === 'OFF_CYCLE';\nconst months = get(ctx, 'balances.month', {});\n// MTD is a month's: a payroll that pays the month in two halves reckons the month to date. What the first half paid\n// and withheld counts as this month's, not as earlier months'.\nconst halves = !offCycle && get(ctx.subject.employer, 'payment_schedule.frequency', '') === 'SEMI_MONTHLY';\nconst held = (code) => {\n\tconst key = period.slice(0, 7) + '.' + code;\n\treturn halves && Object.hasOwn(months, key) ? Number(months[key]) : 0;\n};\n// What this month's entries put on an account of their own: this run's, or the month's once a first half has paid.\nconst inMonth = (code) => Math.max(Number(get(ctx.posted, code, 0)), held(code));\nconst moved = (value, by) => (halves ? round(Number(value) + by, ctx.lookup.minor_unit, 'HALF_UP') : value);\nconst run = ctx.subtotals;\nconst now = Object.fromEntries(Object.keys(run).map((code) => [code, moved(get(run, code, 0), held(code))]));\nconst paid = get(ctx, 'balances.ytd', {});\nconst ytd = Object.fromEntries(Object.keys(paid).map((code) => [code, moved(paid[code], -held(code))]));\nconst contributed = get(ctx, 'balances.statutory_contribution', {});\n// MTD E(11)-(12): the month's benefits in kind and living accommodation are normal pay, for the tax alone.\nconst benefits = inMonth('BENEFIT.employer');\nconst before = (code) => Math.max(0, Number(get(contributed, code, 0)) - inMonth(code));\nconst running = Object.fromEntries(\n\tObject.keys(now).map((code) => [code, Number(get(now, code, 0)) + Number(get(ytd, code, 0))])\n);\n// A pay class is the step between two checkpoints, in the month or over the tax year.\nconst step = (totals, to, from) =>\n\tObject.hasOwn(totals, to) && Object.hasOwn(totals, from) ? Number(totals[to]) - Number(totals[from]) : 0;\nconst meal = (totals) => step(totals, 'EXEMPT_ALLOWANCES', 'REGULAR_PAY');\nconst childcare = (totals) => step(totals, 'CHILDCARE', 'EXEMPT_ALLOWANCES');\nconst arrears = (totals) => step(totals, 'WAGE_ARREARS', 'CHILDCARE');\nconst irregular = (totals) => step(totals, 'IRREGULAR_COMMISSION', 'COMMISSION');\nconst excellence = (totals) => step(totals, 'AWARDS', 'IRREGULAR_COMMISSION');\nconst longService = (totals) => step(totals, 'LONG_SERVICE', 'AWARDS');\nconst incentive = (totals) => step(totals, 'INCENTIVE_OT', 'LONG_SERVICE');\nconst lump = (totals) => step(totals, 'ADDITIONAL_WAGES', 'ORDINARY_WAGES');\nconst compensation = (totals) => step(totals, 'SEPARATION_PAY', 'ADDITIONAL_WAGES');\nconst travel = (totals) => step(totals, 'OFFICIAL_TRAVEL', 'SEPARATION_PAY');\nconst hired = get(employment, 'service_started_on', get(employment, 'effective_range.from', ''));\nconst lastDay = () => {\n\tconst left = get(employment, 'effective_range.to', null);\n\treturn left !== null && left < ctx.as_of ? left : ctx.as_of;\n};\n// ITA Sch.6 para 25C: a long service award counts after more than ten years with the employer.\nconst longServed =\n\tlongService(running) > 0 && add_years(hired, ctx.lookup.long_service_years) < lastDay();\nconst awards = (totals) => excellence(totals) + (longServed ? longService(totals) : 0);\n// Para 15(1)(b): RM10,000 for each completed year of service.\nconst compensationCap =\n\tcompensation(running) > 0\n\t\t? ctx.lookup.compensation_exempt_per_year *\n\t\t\tMath.floor(calendar_completed_months(hired, lastDay()) / 12)\n\t\t: 0;\n// Sch.6 paras 25(1)(b), 25D: all of a gratuity on retirement at 55 after ten years, or RM1,000 for each completed year.\nconst gratuity = inMonth('GRATUITY.employee');\nconst priorGratuity = before('GRATUITY.employee');\nconst servedYears = gratuity + priorGratuity > 0 ? Math.floor(calendar_completed_months(hired, lastDay()) / 12) : 0;\nconst born = get(employment, 'payroll.date_of_birth', null);\nconst gratuityCap =\n\tget(employment, 'ending.ground', '') === 'RETIREMENT' && servedYears >= ctx.lookup.gratuity_full_years && born !== null && age_on(born, lastDay()) >= ctx.lookup.gratuity_full_age\n\t\t? gratuity + priorGratuity\n\t\t: ctx.lookup.gratuity_exempt_per_year * servedYears;\n// MTD E(9), PR 5/2019 para 7.5: none of these for an employee who controls the employer.\nconst relief =\n\tget(employment, 'statutory_parameters.controls_employer', false) === true ? 0 : 1;\nconst exemptPart = (part, cap) => relief * Math.min(part, cap);\nconst exemptIn = (totals) =>\n\trelief * meal(totals) +\n\texemptPart(childcare(totals), ctx.lookup.childcare_exempt) +\n\texemptPart(travel(totals), ctx.lookup.travel_exempt) +\n\texemptPart(awards(totals), ctx.lookup.award_exempt) +\n\tMath.min(compensation(totals), compensationCap);\n// An annual limit falls on the year's total, so the month is exempt by what the total adds.\nconst exemptNow = (part, cap) => exemptPart(part(running), cap) - exemptPart(part(ytd), cap);\nconst bp = get(ctx, 'back_pay', {});\n// Back-pay lines from later-signed terms keep each item's own subtotal (so overtime arrears stay outside EPF/HRDF);\n// under LHDN MTD D(2), all prior-period arrears enter P once as additional remuneration, never recurring monthly pay.\nconst backPayOrdinary =\n\tNumber(get(bp, 'ORDINARY_WAGES', 0)) -\n\tincentive(bp) -\n\tarrears(bp) -\n\tirregular(bp) -\n\texcellence(bp) -\n\tlongService(bp) -\n\trelief * meal(bp) -\n\t(childcare(bp) > 0 ? Math.min(childcare(bp), exemptNow(childcare, ctx.lookup.childcare_exempt)) : 0) +\n\t(travel(bp) > 0 ? Math.min(travel(bp), Math.max(0, travel(now) - exemptNow(travel, ctx.lookup.travel_exempt))) : 0);\n// Positive leave encashments are additional remuneration (MTD D(2)); negative leave clawbacks reduce current ordinary pay.\nconst arrearsAdd = Math.max(0, arrears(now));\n// MTD D(1): normal pay recurs. D(2): one-off pay, arrears and final settlements enter P once.\nconst ordinary = Math.max(\n\t0,\n\tNumber(get(now, 'ORDINARY_WAGES', 0)) - incentive(now) -\n\t\tarrearsAdd -\n\t\tirregular(now) -\n\t\texcellence(now) -\n\t\tlongService(now) -\n\t\trelief * meal(now) -\n\t\texemptNow(childcare, ctx.lookup.childcare_exempt) +\n\t\ttravel(now) -\n\t\texemptNow(travel, ctx.lookup.travel_exempt) -\n\t\tbackPayOrdinary\n);\n// an incentive is additional remuneration: taxed in the month it is paid, not spread over the year\nconst bonus = Math.max(\n\t0,\n\tlump(now) +\n\t\tincentive(now) +\n\t\tarrearsAdd +\n\t\tirregular(now) +\n\t\texcellence(now) +\n\t\tlongService(now) -\n\t\texemptNow(awards, ctx.lookup.award_exempt) +\n\t\tcompensation(now) -\n\t\t(Math.min(compensation(running), compensationCap) -\n\t\t\tMath.min(compensation(ytd), compensationCap)) +\n\t\tstep(now, 'FINAL_PAY', 'OFFICIAL_TRAVEL') -\n\t\t(Math.min(gratuity + priorGratuity, gratuityCap) - Math.min(priorGratuity, gratuityCap)) +\n\t\tbackPayOrdinary\n);\nconst total = ordinary + benefits + bonus;\nif (!resident) {\n\tconst amount = round(total * ctx.lookup.nonresident_rate, ctx.lookup.five_minor_units, 'UP');\n\treturn Math.max(0, (amount < ctx.lookup.minimum ? 0 : amount) - held('PCB.employee'));\n}\nconst year = period.slice(0, 4);\nconst month = Number(period.slice(5, 7));\nconst remaining = month >= 1 && month <= 12 ? 13 - month : 12;\nconst subsequent = remaining - 1;\n// D(2): an off-cycle run pays one-offs, so the year still projects on the contract's month, and this month's\n// normal pay counts once: in Y once the on-cycle run has paid it, in Y1 until then. Someone leaving earns no more months.\nconst leaving = get(employment, 'effective_range.to', null);\n// The first half stands for the month: twice its normal pay, and half the month's MTD on it. The second half settles\n// the month on what it paid. Someone whose last day is in the first half has no second.\nconst coverage = get(ctx.run, 'salary_coverage', {});\nconst share =\n\thalves &&\n\tNumber(String(get(coverage, 'to', '')).slice(8, 10)) <= 15 &&\n\t!(leaving !== null && leaving <= get(coverage, 'to', ''))\n\t\t? 2\n\t\t: 1;\nconst normal =\n\t!offCycle ? ordinary * share + benefits\n\t: leaving !== null && leaving <= ctx.as_of ? 0\n\t: ctx.month_wage;\nconst paidBasic = period.slice(0, 7) + '.BASIC';\nconst thisMonth =\n\toffCycle && Object.hasOwn(months, paidBasic) && Number(months[paidBasic]) > 0 ? 0 : 1;\n// MTD Specification 2026 E(10): Form TP3 figures from earlier employers this year enter Y, K, X, Z and LP.\nconst tp3 = (field) =>\n\tString(get(elections, 'tp3_year', '')) === year ? Number(get(elections, field, 0)) : 0;\nconst priorGross =\n\tNumber(get(ytd, 'FINAL_PAY', 0)) -\n\texemptIn(ytd) -\n\tMath.min(priorGratuity, gratuityCap) +\n\tbefore('BENEFIT.employer') +\n\ttp3('tp3_prior_remuneration');\nconst priorScheme = (code) =>\n\tmoved(\n\t\tObject.hasOwn(contributed, code + '.employee') ? Number(contributed[code + '.employee']) : 0,\n\t\t-held(code + '.employee')\n\t);\nconst priorEpf = Math.min(\n\tctx.lookup.epf_relief_cap,\n\tpriorScheme('EPF') + priorScheme('EPF_PR') + priorScheme('EPF_NON_CITIZEN') + tp3('tp3_prior_epf')\n);\nconst priorTax = priorScheme('PCB') + tp3('tp3_prior_mtd');\n// Z: zakat and rebates of earlier months reduce the year's tax for good; ZAKAT is the payroll deduction.\nconst priorZakat =\n\tNumber(get(elections, 'tp1_zakat_prior', 0)) +\n\ttp3('tp3_prior_zakat') +\n\tstep(ytd, 'FINAL_PAY', 'ZAKAT');\nconst employee = (code) =>\n\tmoved(Object.hasOwn(ctx.statutory, code) ? ctx.statutory[code].employee : 0, held(code + '.employee'));\nconst extra =\n\tget(elections, 'socso_eis_relief', false) === true\n\t\t? Math.min(\n\t\t\t\tctx.lookup.socso_eis_relief_cap,\n\t\t\t\tpriorScheme('SOCSO') +\n\t\t\t\t\tpriorScheme('EIS') +\n\t\t\t\t\tpriorScheme('SKBBK') +\n\t\t\t\t\temployee('SOCSO') +\n\t\t\t\t\temployee('EIS') +\n\t\t\t\t\temployee('SKBBK')\n\t\t\t)\n\t\t: 0;\nconst children =\n\tctx.lookup.child_reliefs.under_18_or_studying *\n\t\tNumber(get(elections, 'children_under_18_or_studying', 0)) +\n\tctx.lookup.child_reliefs.under_18_or_studying_half *\n\t\tNumber(get(elections, 'children_under_18_or_studying_half', 0)) +\n\tctx.lookup.child_reliefs.tertiary_or_disabled *\n\t\tNumber(get(elections, 'children_tertiary_or_disabled', 0)) +\n\tctx.lookup.child_reliefs.tertiary_or_disabled_half *\n\t\tNumber(get(elections, 'children_tertiary_or_disabled_half', 0)) +\n\tctx.lookup.child_reliefs.disabled_tertiary *\n\t\tNumber(get(elections, 'children_disabled_tertiary', 0)) +\n\tctx.lookup.child_reliefs.disabled_tertiary_half *\n\t\tNumber(get(elections, 'children_disabled_tertiary_half', 0));\nconst reliefs =\n\tctx.lookup.personal_relief +\n\t(get(employment, 'statutory_parameters.disabled', false) === true\n\t\t? ctx.lookup.employee_disabled_relief\n\t\t: 0) +\n\t(get(employment, 'family', []).some((member) => member.relation === 'SPOUSE' && get(member, 'has_income', null) === false) ? ctx.lookup.spouse_relief : 0) +\n\t(get(employment, 'family', []).some((member) => member.relation === 'SPOUSE' && get(member, 'disabled', false) === true && get(member, 'has_income', null) === false) ? ctx.lookup.spouse_disabled_relief : 0) +\n\tchildren;\nconst tp1 =\n\tNumber(get(elections, 'tp1_deductions', 0)) +\n\ttp3('tp3_prior_deductions') +\n\textra;\nconst currentEpf = employee('EPF') + employee('EPF_PR') + employee('EPF_NON_CITIZEN');\n// E(13): EPF on exempt pay is K1, EPF on one-off pay is Kt (INCENTIVE_OT is EPF wages).\nconst epfWages = lump(now) + Number(get(now, 'AWARDS', 0)) + incentive(now);\nconst backPayEpf = Number(get(bp, 'AWARDS', 0)) - arrears(bp) - irregular(bp) - excellence(bp);\nconst epfOneOff = lump(now) + incentive(now) + arrearsAdd + irregular(now) + excellence(now) + backPayEpf;\nconst normalEpf =\n\toffCycle ? Math.min(normal, epfWages > 0 ? (currentEpf * normal) / epfWages : 0)\n\t: bonus <= 0 || epfWages <= 0 ? currentEpf\n\t: (currentEpf * (epfWages - epfOneOff)) / epfWages;\nconst room = ctx.lookup.epf_relief_cap - priorEpf;\nconst k1 = Math.min(normalEpf * share, room);\nconst kNow = k1 * thisMonth;\nconst kt = Math.min(offCycle ? currentEpf : currentEpf - normalEpf, room - kNow);\n// E(1) and the worked examples: K2 is cut to the sen (RM3,395 / 11 = 308.63).\nconst k2 = (left) =>\n\tsubsequent > 0\n\t\t? Math.min(round(left / subsequent, ctx.lookup.minor_unit, 'TRUNCATE'), k1)\n\t\t: 0;\nconst k2Normal = k2(room - kNow);\nconst k2Total = k2(room - kNow - kt);\nconst base = priorGross - priorEpf - reliefs - tp1 + (normal - k1) * thisMonth;\nconst normalP = Math.max(0, base + (normal - k2Normal) * subsequent);\nconst totalP = Math.max(0, base + (normal - k2Total) * subsequent + bonus - kt);\n// MTD D(3)-(5): an approved scheme is taxed at 15%; the C-suite scheme gives no rebate.\nconst scheme = get(elections, 'approved_scheme', '');\nconst taxOn = (p) =>\n\tMath.max(\n\t\t0,\n\t\t(scheme === '' ? ladder(p, ctx.lookup.tax_bands) : p * ctx.lookup.flat_rate) -\n\t\t\t(p <= ctx.lookup.rebate_threshold && scheme !== 'C_SUITE'\n\t\t\t\t? ctx.lookup.rebate *\n\t\t\t\t\t(get(employment, 'family', []).some((member) => member.relation === 'SPOUSE' && get(member, 'has_income', null) === false) ? 2 : 1)\n\t\t\t\t: 0)\n\t);\n// E(1), E(3): each MTD is cut to the sen, and normal and additional MTD each fall away below RM10.\nconst mtd = (amount) => {\n\tconst cut = round(amount, ctx.lookup.minor_unit, 'TRUNCATE');\n\treturn cut < ctx.lookup.minimum ? 0 : cut;\n};\n// E(2): the amount deducted is rounded up to 5 sen, once.\nconst deducted = (amount) => round(Math.max(0, amount), ctx.lookup.five_minor_units, 'UP');\nconst left = subsequent + thisMonth;\nconst normalMtd = left > 0 ? mtd(Math.max(0, taxOn(normalP) - priorTax - priorZakat) / left) : 0;\nconst additional =\n\tbonus > 0\n\t\t? mtd(Math.max(0, taxOn(totalP) - priorTax - priorZakat - normalMtd * left))\n\t\t: 0;\nconst zakat = Number(get(elections, 'tp1_zakat_current', 0)) + step(now, 'FINAL_PAY', 'ZAKAT');\n// E(5)(ii): current-month zakat also offsets off-cycle additional-remuneration MTD.\nreturn offCycle\n\t? deducted(additional - zakat)\n\t: Math.max(\n\t\t\t0,\n\t\t\tdeducted(round(normalMtd / share, ctx.lookup.minor_unit, 'TRUNCATE') + additional - zakat) -\n\t\t\t\theld('PCB.employee')\n\t\t);",
 					"employer_amount": "return 0;",
 					"balance_window": "MONTH",
 					"description": "Monthly tax deduction from the employee's pay: the year's tax is worked out from pay to date, reliefs, EPF and the amounts declared on Forms TP1 and TP3, then spread over the months left; a bonus or other additional pay is taxed in the month it is paid. A spouse who elects joint assessment is recorded in the family as having no income. A non-resident pays 30% (Income Tax Act 1967 s.107; LHDN MTD specification)."
@@ -1840,7 +1897,7 @@
 						},
 						{
 							"title": "KWSP, Employer Mandatory Contribution",
-							"locator": "KWSP, Employer Mandatory Contribution",
+							"locator": "Monthly remittance deadline (15th)",
 							"url": "https://web.archive.org/web/20240815224542id_/https://www.kwsp.gov.my/en/employer/responsibilities/mandatory-contribution",
 							"quote": "Raises the monthly EPF remittance task after a payroll run, due fifteen days after the salary period.",
 							"effective_from": "2025-12-01"
@@ -1884,10 +1941,10 @@
 					},
 					"references": [
 						{
-							"title": "Employees’ Social Security Act 1969 (Act 4) ss.6, 14A (AGC updated text as at 1 October 2024, latest amendment Act",
-							"locator": "ss.6, 14A (AGC updated text as at 1 October 2024, latest amendment Act A1724)",
+							"title": "Employees’ Social Security Act 1969 (Act 4); Employment Insurance System Act 2017 (Act 800)",
+							"locator": "Act 4 ss.6, 14A (as amended by Act A1788); Act 800 ss.18, 20, 21",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/3226981_BI/Act%204%20(Online%202026).pdf",
-							"quote": "s.6 as amended from 1 June 2026 by Act A1788 s.3)%20ACT%202026.pdf); Employment Insurance System Act 2017 (Act 800) ss.18, 20, 21 ; PERKESO, Contribution Payment",
+							"quote": "Monthly SOCSO, EIS and SKBBK contributions are remitted to PERKESO by the 15th of the following month.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -1937,7 +1994,7 @@
 						},
 						{
 							"title": "Pembangunan Sumber Manusia Berhad Act 2001 (Act 612)",
-							"locator": "Pembangunan Sumber Manusia Berhad Act 2001 (Act 612)",
+							"locator": "ss.14–16; Levy Regulations",
 							"url": "https://web.archive.org/web/20230607220751id_/https://jtksm.mohr.gov.my/sites/default/files/2023-03/10.%20Akta%20Pembangunan%20Sumber%20Manusia%202001.pdf",
 							"quote": "Raises the monthly HRD levy remittance task after a payroll run, due fifteen days after the salary period.",
 							"effective_from": "2025-12-01"
@@ -1989,14 +2046,14 @@
 						},
 						{
 							"title": "Income Tax (Deduction from Remuneration) Rules 1994, as applied in LHDN's MTD Specification 2026",
-							"locator": "Income Tax (Deduction from Remuneration) Rules 1994, as applied in LHDN's MTD Specification 2026",
+							"locator": "Rule 10; MTD Spec 2026",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
 							"quote": "Raises the monthly PCB withholding remittance task after a payroll run, due fifteen days after the salary period.",
 							"effective_from": "2025-12-01"
 						},
 						{
 							"title": "LHDN, Employer’s Responsibility",
-							"locator": "LHDN, Employer’s Responsibility",
+							"locator": "Monthly MTD remittance (15th)",
 							"url": "https://web.archive.org/web/20261221185935/https://www.hasil.gov.my/en/majikan/tanggungjawab-majikan/",
 							"quote": "Raises the monthly PCB withholding remittance task after a payroll run, due fifteen days after the salary period.",
 							"effective_from": "2025-12-01"
@@ -2045,7 +2102,7 @@
 						},
 						{
 							"title": "LHDN, Employer’s Responsibility",
-							"locator": "LHDN, Employer’s Responsibility",
+							"locator": "ITA 1967 s.83(1A) (Form EA by end of February)",
 							"url": "https://web.archive.org/web/20261221185935/https://www.hasil.gov.my/en/majikan/tanggungjawab-majikan/",
 							"quote": "Raises the annual Form EA task from the January payroll run, due by the end of the following month.",
 							"effective_from": "2025-12-01"
@@ -2091,6 +2148,8 @@
 								"PARKING_ALLOWANCE",
 								"CHILDCARE_ALLOWANCE",
 								"TRAVEL_OFFICIAL",
+								"TRANSPORT_ALLOWANCE",
+								"PER_DIEM_ALLOWANCE",
 								"EXCELLENCE_AWARD",
 								"LONG_SERVICE_AWARD"
 							],
@@ -2121,7 +2180,7 @@
 								"above": "B1c"
 							},
 							{
-								"items": ["TRAVEL_OFFICIAL"],
+								"items": ["TRAVEL_OFFICIAL", "TRANSPORT_ALLOWANCE"],
 								"up_to": 6000,
 								"above": "B1c"
 							},
@@ -2151,7 +2210,7 @@
 						},
 						{
 							"title": "LHDN, Employer’s Responsibility",
-							"locator": "LHDN, Employer’s Responsibility",
+							"locator": "ITA 1967 s.83(1) (Form E & CP8D by 31 March)",
 							"url": "https://web.archive.org/web/20261221185935/https://www.hasil.gov.my/en/majikan/tanggungjawab-majikan/",
 							"quote": "Raises the annual Form E and CP8D filing task from the January payroll run, due two months after the year ends.",
 							"effective_from": "2025-12-01"
@@ -2249,7 +2308,7 @@
 						},
 						{
 							"title": "KWSP, Employer Mandatory Contribution",
-							"locator": "KWSP, Employer Mandatory Contribution",
+							"locator": "Employee registration",
 							"url": "https://web.archive.org/web/20240728174324id_/https://www.kwsp.gov.my/en/employer/responsibilities/register-employee",
 							"quote": "Raises a task to register an employee with EPF by the middle of the following month.",
 							"effective_from": "2025-12-01"
@@ -2290,7 +2349,7 @@
 						},
 						{
 							"title": "Employees’ Social Security Act 1969 (Act 4)",
-							"locator": "Employees’ Social Security Act 1969 (Act 4)",
+							"locator": "s.5; Registration within 30 days",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/3226981_BI/Act%204%20(Online%202026).pdf",
 							"quote": "Raises a task to register an employee with SOCSO and EIS within thirty days of the contract start.",
 							"effective_from": "2025-12-01"
@@ -2331,7 +2390,7 @@
 						},
 						{
 							"title": "LHDN, Notification of New Employees",
-							"locator": "LHDN, Notification of New Employees",
+							"locator": "ITA 1967 s.83(2) (Form CP22)",
 							"url": "https://web.archive.org/web/20261218134616/https://www.hasil.gov.my/en/majikan/pemberitahuan-pekerja-baharu/",
 							"quote": "Raises a task to notify LHDN of a new employee (CP22) within thirty days of the contract start.",
 							"effective_from": "2025-12-01"
@@ -2406,7 +2465,7 @@
 						},
 						{
 							"title": "LHDN, Notification of Cessation of Employment",
-							"locator": "LHDN, Notification of Cessation of Employment",
+							"locator": "ITA 1967 s.83(3) & (5) (Form CP22A)",
 							"url": "https://web.archive.org/web/20261110054447/https://www.hasil.gov.my/en/majikan/pemberitahuan-pemberhentian-kerja/",
 							"quote": "Raises a task to notify LHDN of a cessation and withholding (CP22A) thirty days before an employment ends.",
 							"effective_from": "2025-12-01"
@@ -2447,7 +2506,7 @@
 						},
 						{
 							"title": "LHDN, Notification of Cessation of Employment",
-							"locator": "LHDN, Notification of Cessation of Employment",
+							"locator": "ITA 1967 s.83(4) & (5) (Form CP21)",
 							"url": "https://web.archive.org/web/20261110054447/https://www.hasil.gov.my/en/majikan/pemberitahuan-pemberhentian-kerja/",
 							"quote": "Raises a CP21 notice task thirty days before an employee's recorded departure from Malaysia.",
 							"effective_from": "2025-12-01"
@@ -2516,10 +2575,10 @@
 					},
 					"references": [
 						{
-							"title": "Employment (Termination and Lay-Off Benefits) Regulations 1980 regs. 3-6, 11, 12",
-							"locator": "s. 3-6, 11, 12",
+							"title": "Employment (Termination and Lay-Off Benefits) Regulations 1980; Employment Act 1955 (Act 265)",
+							"locator": "Regs 1980 regs 3–6, 11–12; EA 1955 First Schedule paras 1A, 2(5), ss.13(2), 14(3)",
 							"url": "https://web.archive.org/web/20240226180259id_/https://jtksm.mohr.gov.my/sites/default/files/2023-03/8.%20EMPLOYMENT%20%28TERMINATION%20%26%20LAY%20OFF%20BENEFITS%29%20REGULATIONS%201980_0.pdf",
-							"quote": "Employment Act 1955 First Schedule paras 1A, 2(5); ss.13(2), 14(3) .pdf)",
+							"quote": "Termination or lay-off benefits must be paid within seven days of the relevant termination date.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -2611,7 +2670,7 @@
 						},
 						{
 							"title": "JTKSM, Employees' Retrenchment FAQ",
-							"locator": "JTKSM, Employees' Retrenchment FAQ",
+							"locator": "Form PK; EA 1955 s.60N",
 							"url": "https://web.archive.org/web/20240229214407id_/https://jtksm.mohr.gov.my/sites/default/files/2022-12/garis-panduan-retrenchment_bm%20%281%29.pdf",
 							"quote": "Raises the Form PK retrenchment notification and the s.60N foreign-first check for a redundancy exercise, keyed by entity and exit date.",
 							"effective_from": "2025-12-01"
@@ -2681,7 +2740,7 @@
 						},
 						{
 							"title": "KWSP, Employer Responsibilities - Registration",
-							"locator": "KWSP, Employer Responsibilities - Registration",
+							"locator": "EPF Act 1991 s.41 (Employer registration)",
 							"url": "https://web.archive.org/web/20240518044434id_/https://www.kwsp.gov.my/en/employer/responsibilities/registration",
 							"quote": "Raises a task to confirm the employer's EPF registration on the company's change.",
 							"effective_from": "2025-12-01"
@@ -2809,7 +2868,7 @@
 						},
 						{
 							"title": "Employees’ Social Security Act 1969 (Act 4)",
-							"locator": "Employees’ Social Security Act 1969 (Act 4)",
+							"locator": "s.4 (Employer registration)",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/3226981_BI/Act%204%20(Online%202026).pdf",
 							"quote": "Raises a task to confirm the employer's SOCSO and EIS registration on the company's change.",
 							"effective_from": "2025-12-01"
@@ -2843,7 +2902,7 @@
 					"references": [
 						{
 							"title": "Employees’ Social Security Act 1969 (Act 4)",
-							"locator": "Employees’ Social Security Act 1969 (Act 4)",
+							"locator": "Regulations (Cessation of being an employer)",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/3226981_BI/Act%204%20(Online%202026).pdf",
 							"quote": "Cessation of Being An Employer.",
 							"effective_from": "2025-12-01"
@@ -2911,7 +2970,7 @@
 					"references": [
 						{
 							"title": "Pembangunan Sumber Manusia Berhad Act 2001 and its Registration of Employers and Payment of Levy Regulations",
-							"locator": "Pembangunan Sumber Manusia Berhad Act 2001 and its Registration of Employers and Payment of Levy Regulations",
+							"locator": "PSMB Act 2001; Registration Regulations (30 days)",
 							"url": "https://web.archive.org/web/20230607220751id_/https://jtksm.mohr.gov.my/sites/default/files/2023-03/10.%20Akta%20Pembangunan%20Sumber%20Manusia%202001.pdf",
 							"quote": "\"within 30 days after the company stops operating\".",
 							"effective_from": "2025-12-01"
@@ -3109,7 +3168,7 @@
 					"references": [
 						{
 							"title": "Immigration Department of Malaysia, Foreign Worker service page",
-							"locator": "Immigration Department of Malaysia, Foreign Worker service page",
+							"locator": "Foreign Worker Pass Renewal (FOMEMA, SPIKPA, FWCS)",
 							"url": "https://www.imi.gov.my/index.php/en/main-services/foreign-worker/",
 							"quote": "the renewal documents (FOMEMA, SPIKPA, FWCS).",
 							"effective_from": "2025-12-01"
@@ -3573,7 +3632,7 @@
 					"references": [
 						{
 							"title": "Immigration Department of Malaysia, Foreign Worker service page",
-							"locator": "Immigration Department of Malaysia, Foreign Worker service page",
+							"locator": "FOMEMA examination (30 days); Immigration Regulations 1963",
 							"url": "https://www.imi.gov.my/index.php/en/main-services/foreign-worker/",
 							"quote": "\"employers are given a period of 30 days to conduct health examination of foreign workers at the registered health centre with FOMEMA\"; Immigration Act 1959/63 and Immigration Regulations 1963 (visit pass conditions).",
 							"effective_from": "2025-12-01"
@@ -3945,16 +4004,16 @@
 					"references": [
 						{
 							"title": "Employment Act 1955 s.60A(7) and s.60C(2)",
-							"locator": "except in the emergencies of s.60A(2)(a) to (e), no employer shall require any",
+							"locator": "s.60A(7), s.60C(2)",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
-							"quote": "Checks that the rostered shift and its planned overtime do not take a day beyond twelve hours of work unless the day records its section 60A(2) ground and reference, and that a month's overtime on working or off days stays within the.",
+							"quote": "Except in s.60A(2)(a)–(e) emergencies, total daily work shall not exceed twelve hours, and monthly overtime on working or off days must stay within the 104-hour limit (Employment (Limitation of Overtime Work) Regulations 1980 reg.2).",
 							"effective_from": "2025-12-01"
 						},
 						{
 							"title": "Employment Act 1955 s.60A(9)",
-							"locator": "hours of work: the time the employee is at the disposal of the employer; an",
+							"locator": "s.60A(9)",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
-							"quote": "Checks that the rostered shift and its planned overtime do not take a day beyond twelve hours of work unless the day records its section 60A(2) ground and reference, and that a month's overtime on working or off days stays within the.",
+							"quote": "Hours of work are the time an employee is at the disposal of the employer and not free to dispose of their own time and movements.",
 							"effective_from": "2025-12-01"
 						},
 						{
@@ -4979,7 +5038,7 @@
 					"references": [
 						{
 							"title": "Employer dental benefit policy (not a statute; EA 1955 s.60F pays sick-leave days, not treatment)",
-							"locator": "Employer dental benefit policy (not a statute; EA 1955 s.60F pays sick-leave days, not treatment)",
+							"locator": "EA 1955 s.60F (non-statutory benefit)",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
 							"quote": "Reimbursement of dental treatment the employee has already paid for; it is paid against the approved receipt and is not wages, so no statutory contribution or MTD base includes it.",
 							"effective_from": "2025-12-01"
@@ -5325,8 +5384,8 @@
 					},
 					"references": [
 						{
-							"title": "Employment Act1955 s60FA",
-							"locator": "Employment Act1955 s60FA",
+							"title": "Employment Act 1955 (Act 265)",
+							"locator": "s.60FA",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
 							"quote": "seven consecutive days per confinement, married male, twelve months with the same employer, first five lifetime confinements irrespective of spouses; notification thirty days before expected confinement or as early as possible after birth.",
 							"effective_from": "2025-12-01"
@@ -5357,10 +5416,10 @@
 					},
 					"references": [
 						{
-							"title": "Employment Act 1955 (Act 265) s.18A(d), AGC reprint as at 1 August 2023",
-							"locator": "s.18A(d), AGC reprint as at 1 August 2023",
+							"title": "Employment Act 1955 (Act 265)",
+							"locator": "s.18A(d)",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/1744567_BI/Reprint%20Act%20265%20(Final).pdf",
-							"quote": "the same s.18A formula as unpaid leave, so the leave is unpaid (paid_share = 0) and the days are its own class, not UNPAID_LEAVE. Added 2026-09-30 (transcription: s.18A(d) was missing from every version).",
+							"quote": "National service leave is unpaid under the s.18A calendar-day proration formula and tracked separately from ordinary unpaid leave.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -5411,7 +5470,7 @@
 						},
 						{
 							"title": "Income Tax (Deduction from Remuneration) Rules 1994, as applied in LHDN's MTD Specification 2026",
-							"locator": "Income Tax (Deduction from Remuneration) Rules 1994, as applied in LHDN's MTD Specification 2026",
+							"locator": "Rules 1994; MTD Spec 2026",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
 							"quote": "Income Tax (Deduction from Remuneration) Rules 1994",
 							"effective_from": "2026-01-01"
@@ -5425,35 +5484,35 @@
 						},
 						{
 							"title": "LHDN, Form TP1 2026, as applied in LHDN's MTD Specification 2026",
-							"locator": "LHDN, Form TP1 2026, as applied in LHDN's MTD Specification 2026",
+							"locator": "Form TP1 2026",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
 							"quote": "Category caps, medical and education sublimits, shared contribution limits, alimony/spouse limits, claim intervals and joint-home interest shares apply to the tax-year totals.",
 							"effective_from": "2026-01-01"
 						},
 						{
 							"title": "LHDN, Nota Penerangan TP1 2026",
-							"locator": "LHDN, Nota Penerangan TP1 2026",
+							"locator": "Explanatory notes",
 							"url": "https://web.archive.org/web/20260414154201id_/https://www.hasil.gov.my/media/i1lcd0wn/bi-explanatory-notes-for-from-tp1-2026.pdf",
 							"quote": "LHDN, Nota Penerangan TP1 2026",
 							"effective_from": "2026-01-01"
 						},
 						{
 							"title": "LHDN Public Ruling 7/2025, as applied in LHDN's MTD Specification 2026",
-							"locator": "LHDN Public Ruling 7/2025, as applied in LHDN's MTD Specification 2026",
+							"locator": "PR 7/2025 (child relief)",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
 							"quote": "A qualifying child under 18 at any time in the basis year remains eligible for that year.",
 							"effective_from": "2026-01-01"
 						},
 						{
 							"title": "LHDN Public Ruling 1/2026, as applied in LHDN's MTD Specification 2026",
-							"locator": "LHDN Public Ruling 1/2026, as applied in LHDN's MTD Specification 2026",
+							"locator": "PR 1/2026 (REP scheme)",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
 							"quote": "An approved resident Malaysian REP individual and five consecutive assessment years are required.",
 							"effective_from": "2026-01-01"
 						},
 						{
 							"title": "Income Tax Act 1967 (Act 53) Schedule 6 para 21",
-							"locator": "Income Tax Act 1967 (Act 53) Schedule 6 para 21",
+							"locator": "Schedule 6 para 21",
 							"quote": "Schedule 6 paragraph 21 applies to employment exercised while in Malaysia for no more than 60 days, not physical presence days alone.",
 							"effective_from": "2026-01-01",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/3345910_BI/Act%2053%20(Online%202026).pdf"
@@ -5515,10 +5574,10 @@
 							"effective_from": "2026-01-01"
 						},
 						{
-							"title": "LHDN, MTD Specification 2026: year-to-date pay and one-off pay",
-							"locator": "LHDN, MTD Specification 2026: year-to-date pay and one-off pay",
+							"title": "LHDN Specification for MTD Calculations Using Computerised Calculation 2026",
+							"locator": "Part D(1)–(2); Part E",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
-							"quote": "sum(Y - K) and X come from this employee's ctx.balances for the tax year: ytd.FINAL_PAY less the year's exempt pay, and statutory_contribution for the EPF, SOCSO, EIS, SKBBK and PCB employee shares, never from a contract rate or a.",
+							"quote": "Accumulated net remuneration sum(Y - K) and prior tax X are taken from the employee's actual tax-year payroll totals (gross pay less exempt allowances and actual employee EPF, SOCSO, EIS, SKBBK and PCB).",
 							"effective_from": "2026-01-01"
 						}
 					]
@@ -5670,7 +5729,7 @@
 						},
 						{
 							"title": "Income Tax (Deduction from Remuneration) Rules 1994, as applied in LHDN's MTD Specification 2026",
-							"locator": "Income Tax (Deduction from Remuneration) Rules 1994, as applied in LHDN's MTD Specification 2026",
+							"locator": "Rules 1994; MTD Spec 2026",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
 							"quote": "Income Tax (Deduction from Remuneration) Rules 1994",
 							"effective_from": "2026-06-01"
@@ -5684,35 +5743,35 @@
 						},
 						{
 							"title": "LHDN, Form TP1 2026, as applied in LHDN's MTD Specification 2026",
-							"locator": "LHDN, Form TP1 2026, as applied in LHDN's MTD Specification 2026",
+							"locator": "Form TP1 2026",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
 							"quote": "Category caps, medical and education sublimits, shared contribution limits, alimony/spouse limits, claim intervals and joint-home interest shares apply to the tax-year totals.",
 							"effective_from": "2026-06-01"
 						},
 						{
 							"title": "LHDN, Nota Penerangan TP1 2026",
-							"locator": "LHDN, Nota Penerangan TP1 2026",
+							"locator": "Explanatory notes",
 							"url": "https://web.archive.org/web/20260414154201id_/https://www.hasil.gov.my/media/i1lcd0wn/bi-explanatory-notes-for-from-tp1-2026.pdf",
 							"quote": "LHDN, Nota Penerangan TP1 2026",
 							"effective_from": "2026-06-01"
 						},
 						{
 							"title": "LHDN Public Ruling 7/2025, as applied in LHDN's MTD Specification 2026",
-							"locator": "LHDN Public Ruling 7/2025, as applied in LHDN's MTD Specification 2026",
+							"locator": "PR 7/2025 (child relief)",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
 							"quote": "A qualifying child under 18 at any time in the basis year remains eligible for that year.",
 							"effective_from": "2026-06-01"
 						},
 						{
 							"title": "LHDN Public Ruling 1/2026, as applied in LHDN's MTD Specification 2026",
-							"locator": "LHDN Public Ruling 1/2026, as applied in LHDN's MTD Specification 2026",
+							"locator": "PR 1/2026 (REP scheme)",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
 							"quote": "An approved resident Malaysian REP individual and five consecutive assessment years are required.",
 							"effective_from": "2026-06-01"
 						},
 						{
 							"title": "Income Tax Act 1967 (Act 53) Schedule 6 para 21",
-							"locator": "Income Tax Act 1967 (Act 53) Schedule 6 para 21",
+							"locator": "Schedule 6 para 21",
 							"quote": "Schedule 6 paragraph 21 applies to employment exercised while in Malaysia for no more than 60 days, not physical presence days alone.",
 							"effective_from": "2026-06-01",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/3345910_BI/Act%2053%20(Online%202026).pdf"
@@ -5774,10 +5833,10 @@
 							"effective_from": "2026-06-01"
 						},
 						{
-							"title": "LHDN, MTD Specification 2026: year-to-date pay and one-off pay",
-							"locator": "LHDN, MTD Specification 2026: year-to-date pay and one-off pay",
+							"title": "LHDN Specification for MTD Calculations Using Computerised Calculation 2026",
+							"locator": "Part D(1)–(2); Part E",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
-							"quote": "sum(Y - K) and X come from this employee's ctx.balances for the tax year: ytd.FINAL_PAY less the year's exempt pay, and statutory_contribution for the EPF, SOCSO, EIS, SKBBK and PCB employee shares, never from a contract rate or a.",
+							"quote": "Accumulated net remuneration sum(Y - K) and prior tax X are taken from the employee's actual tax-year payroll totals (gross pay less exempt allowances and actual employee EPF, SOCSO, EIS, SKBBK and PCB).",
 							"effective_from": "2026-06-01"
 						}
 					]
@@ -6039,7 +6098,7 @@
 						},
 						{
 							"title": "Income Tax (Deduction from Remuneration) Rules 1994, as applied in LHDN's MTD Specification 2026",
-							"locator": "Income Tax (Deduction from Remuneration) Rules 1994, as applied in LHDN's MTD Specification 2026",
+							"locator": "Rules 1994; MTD Spec 2026",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
 							"quote": "Income Tax (Deduction from Remuneration) Rules 1994",
 							"effective_from": "2026-06-01"
@@ -6053,35 +6112,35 @@
 						},
 						{
 							"title": "LHDN, Form TP1 2026, as applied in LHDN's MTD Specification 2026",
-							"locator": "LHDN, Form TP1 2026, as applied in LHDN's MTD Specification 2026",
+							"locator": "Form TP1 2026",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
 							"quote": "Category caps, medical and education sublimits, shared contribution limits, alimony/spouse limits, claim intervals and joint-home interest shares apply to the tax-year totals.",
 							"effective_from": "2026-06-01"
 						},
 						{
 							"title": "LHDN, Nota Penerangan TP1 2026",
-							"locator": "LHDN, Nota Penerangan TP1 2026",
+							"locator": "Explanatory notes",
 							"url": "https://web.archive.org/web/20260414154201id_/https://www.hasil.gov.my/media/i1lcd0wn/bi-explanatory-notes-for-from-tp1-2026.pdf",
 							"quote": "LHDN, Nota Penerangan TP1 2026",
 							"effective_from": "2026-06-01"
 						},
 						{
 							"title": "LHDN Public Ruling 7/2025, as applied in LHDN's MTD Specification 2026",
-							"locator": "LHDN Public Ruling 7/2025, as applied in LHDN's MTD Specification 2026",
+							"locator": "PR 7/2025 (child relief)",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
 							"quote": "A qualifying child under 18 at any time in the basis year remains eligible for that year.",
 							"effective_from": "2026-06-01"
 						},
 						{
 							"title": "LHDN Public Ruling 1/2026, as applied in LHDN's MTD Specification 2026",
-							"locator": "LHDN Public Ruling 1/2026, as applied in LHDN's MTD Specification 2026",
+							"locator": "PR 1/2026 (REP scheme)",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
 							"quote": "An approved resident Malaysian REP individual and five consecutive assessment years are required.",
 							"effective_from": "2026-06-01"
 						},
 						{
 							"title": "Income Tax Act 1967 (Act 53) Schedule 6 para 21",
-							"locator": "Income Tax Act 1967 (Act 53) Schedule 6 para 21",
+							"locator": "Schedule 6 para 21",
 							"quote": "Schedule 6 paragraph 21 applies to employment exercised while in Malaysia for no more than 60 days, not physical presence days alone.",
 							"effective_from": "2026-06-01",
 							"url": "https://lom.agc.gov.my/ilims/upload/portal/akta/outputaktap/3345910_BI/Act%2053%20(Online%202026).pdf"
@@ -6143,10 +6202,10 @@
 							"effective_from": "2026-06-01"
 						},
 						{
-							"title": "LHDN, MTD Specification 2026: year-to-date pay and one-off pay",
-							"locator": "LHDN, MTD Specification 2026: year-to-date pay and one-off pay",
+							"title": "LHDN Specification for MTD Calculations Using Computerised Calculation 2026",
+							"locator": "Part D(1)–(2); Part E",
 							"url": "https://web.archive.org/web/20261026163316id_/https://www.hasil.gov.my/wp-content/uploads/spesifikasi-kaedah-pengiraan-berkomputer-pcb-2026.pdf",
-							"quote": "sum(Y - K) and X come from this employee's ctx.balances for the tax year: ytd.FINAL_PAY less the year's exempt pay, and statutory_contribution for the EPF, SOCSO, EIS, SKBBK and PCB employee shares, never from a contract rate or a.",
+							"quote": "Accumulated net remuneration sum(Y - K) and prior tax X are taken from the employee's actual tax-year payroll totals (gross pay less exempt allowances and actual employee EPF, SOCSO, EIS, SKBBK and PCB).",
 							"effective_from": "2026-06-01"
 						},
 						{

@@ -18,6 +18,7 @@
 		unit: Schema.String,
 		shipped_quantity: Schema.optional(Schema.NullOr(Schema.String)),
 		line_closed: Schema.optional(Schema.NullOr(Schema.Boolean)),
+		reserved: Schema.optional(Schema.NullOr(Schema.String)),
 		unit_price: Schema.optional(Schema.NullOr(Schema.String)),
 		discount_pct: Schema.optional(Schema.NullOr(Schema.String)),
 		tax_rate: Schema.optional(Schema.NullOr(Schema.String)),
@@ -269,6 +270,17 @@
 			align: 'end',
 			cell: balanceCell
 		},
+		...(isSales
+			? [
+					{
+						key: 'reserved',
+						label: label(ctx, 'order_lines', 'reserved'),
+						width: 136,
+						align: 'end' as const,
+						cell: reservedCell
+					}
+				]
+			: []),
 		...(commercial
 			? [
 					{
@@ -368,6 +380,24 @@
 	<span class={BigDecimal.isPositive(stock.remaining) ? 'font-medium' : 'text-muted-foreground'}>
 		{unitText ? `${shownBal} ${unitText}` : shownBal}
 	</span>
+{/snippet}
+
+{#snippet reservedCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
+	{@const stock = stockFor(line)}
+	{@const resBd = BigDecimal.fromStringUnsafe(line.reserved ?? '0')}
+	{@const unitText = displayUnit(line.unit, ctx.locale)}
+	{#if BigDecimal.isPositive(resBd)}
+		{@const full = BigDecimal.isGreaterThanOrEqualTo(resBd, stock.remaining)}
+		{@const shownRes = formatDisplayQty(line.reserved, line.unit)}
+		{@const shownOpen = formatDisplayQty(BigDecimal.format(stock.remaining), line.unit)}
+		<span
+			class={full ? 'font-medium text-success tabular-nums' : 'font-medium text-brand tabular-nums'}
+		>
+			{unitText ? `${shownRes} / ${shownOpen} ${unitText}` : `${shownRes} / ${shownOpen}`}
+		</span>
+	{:else}
+		<span class="text-muted-foreground">—</span>
+	{/if}
 {/snippet}
 
 {#snippet unitPriceCell({ row: line }: { readonly row: InlineLine; readonly index: number })}

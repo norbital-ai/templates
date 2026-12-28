@@ -5,7 +5,7 @@ import {
 	kingdeeStatusTransition,
 	transitionKingdeeOrderStatus
 } from '../integration/kingdee/submission.js';
-import { byOf, note } from '../lib/order-notices.js';
+import { OrderNoticeService, withOrderNotices } from '../lib/services/order-notices.js';
 import { orderAllows } from '../lib/order-state.js';
 
 /**
@@ -135,10 +135,27 @@ export default automation({
 				set: { kingdee: { ...order.kingdee, ...nextKingdee } }
 			}
 		]);
-		if (input.action !== 'approve')
-			yield* note(ctx, ctx.trigger.kind === 'person' ? byOf(ctx.trigger.actor) : null, [
-				{ action: 'ended', order: order.id }
-			]);
+		if (input.action !== 'approve') {
+			const noticeCtx = {
+				actor: ctx.trigger.kind === 'person' ? ctx.trigger.actor : ctx.actor,
+				query: ctx.query,
+				notify: ctx.notify,
+				now: ctx.now
+			};
+			yield* withOrderNotices(
+				noticeCtx,
+				Effect.gen(function* () {
+					const notices = yield* OrderNoticeService;
+					yield* notices.notifyOrders([
+						{
+							action: 'ended',
+							order: order.id,
+							dedupe: `ended:${order.id}:${input.action}`
+						}
+					]);
+				})
+			);
+		}
 		return nextKingdee;
 	}
 });

@@ -1,7 +1,13 @@
+import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
 import { logisticsOrderGroup } from '../../../../lib/logistics.js';
-import { byOf, moved, note } from '../../../../lib/order-notices.js';
+import { moved } from '../../../../lib/order-notices.js';
 import { kingdeeEnded } from '../../../../lib/order-state.js';
+import {
+	OrderNoticeService,
+	ordersWithHeaderChangeAt,
+	withOrderNotices
+} from '../../../../lib/services/order-notices.js';
 
 export default model('order_groups', {
 	description: 'models.order_groups.description',
@@ -156,20 +162,40 @@ export default model('order_groups', {
 			};
 		},
 		effect: function* (changes, ctx) {
-			yield* note(
+			const movedGroups = changes.filter(
+				({ before, after }) => after.estimated_delivery_date !== before.estimated_delivery_date
+			);
+			if (movedGroups.length === 0) return;
+			const orderIds = [...new Set(movedGroups.map(({ after }) => after.order))];
+			const orders = yield* ctx.query.orders({
+				name: 'row',
+				where: { id: { in: orderIds } },
+				limit: orderIds.length
+			});
+			const firstAt = movedGroups[0]?.after.updated_at;
+			const headerEdited =
+				firstAt !== undefined
+					? yield* ordersWithHeaderChangeAt(ctx, orders.rows, firstAt)
+					: new Set<string>();
+			const events = movedGroups.flatMap(({ before, after }) => {
+				// Skip when synced by `orders.update` in the same transaction (already included in the order's notice).
+				if (headerEdited.has(after.order)) return [];
+				return [
+					{
+						action: 'edited' as const,
+						order: after.order,
+						facts: [moved(before.estimated_delivery_date, after.estimated_delivery_date)],
+						recordIds: [after.id, after.order],
+						at: after.updated_at
+					}
+				];
+			});
+			yield* withOrderNotices(
 				ctx,
-				byOf(ctx.actor),
-				changes.flatMap(({ before, after }) =>
-					after.estimated_delivery_date === before.estimated_delivery_date
-						? []
-						: [
-								{
-									action: 'edited',
-									order: after.order,
-									facts: [moved(before.estimated_delivery_date, after.estimated_delivery_date)]
-								}
-							]
-				)
+				Effect.gen(function* () {
+					const notices = yield* OrderNoticeService;
+					yield* notices.notifyOrders(events);
+				})
 			);
 		}
 	},

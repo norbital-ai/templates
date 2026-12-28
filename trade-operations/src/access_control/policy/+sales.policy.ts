@@ -51,16 +51,20 @@ export default policy({
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		sys_user: {
-			// themselves, and the Logistics staff an order's logistics handler names
+			// themselves, Logistics handlers, managers and Finance (for order and credit-release notices)
 			read: {
 				where: {
 					or: [
 						{ id: { eq: { var: 'actor.id' } } },
-						{ team: { is: { policies: { has: 'logistics' } } } }
+						{ team: { is: { policies: { has: 'logistics' } } } },
+						{ team: { is: { policies: { has: 'manager' } } } },
+						{ team: { is: { policies: { has: 'finance' } } } }
 					]
 				}
 			}
 		},
+		sys_team: { read: true },
+		approval_request: { read: true },
 		source_stock_commitments: { read: true },
 		document_templates: { read: { where: { status: { eq: 'published' } } } },
 		transactions: { read: { where: own, history: true } },
@@ -166,6 +170,7 @@ export default policy({
 			queries: {
 				default: { where: own, history: true },
 				schedule: scheduled,
+				brands: { where: own },
 				flow: flowing,
 				traded: { where: own }
 			},

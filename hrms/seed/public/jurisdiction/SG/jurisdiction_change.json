@@ -2861,7 +2861,7 @@
 					"employer_amount": "return 0;",
 					"references": [
 						{
-							"title": "CPF (Contributions to Community Fund",
+							"title": "Central Provident Fund (Contributions to Community Fund (Eurasian)) Rules",
 							"locator": "r.2",
 							"url": "https://www.cpf.gov.sg/employer/employer-obligations/contributions-to-self-help-groups",
 							"quote": "Contribution rates are banded by the employee's Monthly Total Wages. Total Wages is the sum of Ordinary Wages and Additional Wages.",
@@ -3722,14 +3722,14 @@
 					"references": [
 						{
 							"title": "PDPC, Advisory Guidelines on Key Concepts in the PDPA",
-							"locator": "Personal Data Protection Act 2012 ss.13 (consent required), 14, 15 and 15A (deemed consent), 16 (withdrawal), 17 and",
+							"locator": "PDPA 2012 ss.13–18, 20",
 							"url": "https://www.pdpc.gov.sg/-/media/files/pdpc/pdf-files/advisory-guidelines/ag-on-key-concepts/advisory-guidelines-on-key-concepts-in-the-pdpa-17-may-2022.pdf",
 							"quote": "An organisation tells the individual the purposes for which it collects, uses or discloses the personal data, and obtains consent for them.",
 							"effective_from": "2025-12-01"
 						},
 						{
-							"title": "Personal Data Protection Act 2012 ss.13 (consent required), 14, 15 and 15A (deemed consent), 16 (withdrawal), 17 and",
-							"locator": "Second Schedules (without consent), 18 (limitation of purpose), 20 including s",
+							"title": "PDPC, Advisory Guidelines on the PDPA for Selected Topics (Employment)",
+							"locator": "PDPA 2012 ss.13–18, 20; First & Second Schedules",
 							"url": "https://www.pdpc.gov.sg/-/media/files/pdpc/pdf-files/advisory-guidelines/ag-on-selected-topics/advisory-guidelines-on-the-pdpa-for-selected-topics-(revised-may-2024).pdf",
 							"quote": "PDPC Advisory Guidelines on the PDPA for Selected Topics, Employment chapter",
 							"effective_from": "2025-12-01"
@@ -3821,14 +3821,14 @@
 							"title": "IRAS, Tax clearance for employees",
 							"locator": "Income Tax Act 1947 s.68(5)–(7) ; Employment Act 1968 s.24",
 							"url": "https://www.iras.gov.sg/taxes/individual-income-tax/employers/tax-clearance-for-foreign-spr-employees-(ir21)/tax-clearance-for-employees",
-							"quote": "a step-by-step guide /getting-tax-clearance-a-step-by-step-guide).",
+							"quote": "File Form IR21 at least one month before a non-citizen employee ceases employment or leaves Singapore for more than three months, and withhold monies due.",
 							"effective_from": "2025-12-01"
 						},
 						{
-							"title": "Income Tax Act 1947 s.68(5)–(7) ; Employment Act 1968 s.24 ; IRAS, Getting tax clearance",
-							"locator": "s.68(5)–(7)",
+							"title": "IRAS, Tax Clearance for Foreign & SPR Employees (IR21)",
+							"locator": "Income Tax Act 1947 s.68(5)–(7); Employment Act 1968 s.24",
 							"url": "https://www.iras.gov.sg/taxes/individual-income-tax/employers/tax-clearance-for-foreign-spr-employees-(ir21)",
-							"quote": "a step-by-step guide /getting-tax-clearance-a-step-by-step-guide).",
+							"quote": "Step-by-step tax clearance filing and withholding requirements for departing non-citizen employees.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -5086,10 +5086,10 @@
 					},
 					"references": [
 						{
-							"title": "IRAS Tax Clearance for Employees",
-							"locator": "Statutory provision",
+							"title": "IRAS, Tax Clearance for Employees",
+							"locator": "Income Tax Act 1947 s.68(7)",
 							"url": "https://www.iras.gov.sg/taxes/individual-income-tax/employers/tax-clearance-for-foreign-spr-employees-(ir21)/tax-clearance-for-employees",
-							"quote": "IRAS Tax Clearance for Employees : withhold all monies from awareness of impending cessation, irrespective of notice length. A recorded future exit establishes awareness; do not wait for the final salary period.)/tax-clearance-for-employees",
+							"quote": "Withhold all monies due from the date the employer is aware of impending cessation, irrespective of notice length.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -7335,7 +7335,7 @@
 							"title": "CPF Board, What constitutes wages for CPF contributions",
 							"locator": "CPF Act 1953 s.2(1)",
 							"url": "https://www.cpf.gov.sg/employer/employer-obligations/what-constitutes-wages-for-cpf-contributions",
-							"quote": "Excluded Payments) Notification 2019 paras.2–3 — medical expense reimbursement is not wages",
+							"quote": "CPF (Excluded Payments) Notification 2019 paras.2–3: medical expense reimbursement is not wages.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -7383,7 +7383,7 @@
 							"title": "CPF Board, What constitutes wages for CPF contributions",
 							"locator": "CPF Act 1953 s.2(1)",
 							"url": "https://www.cpf.gov.sg/employer/employer-obligations/what-constitutes-wages-for-cpf-contributions",
-							"quote": "Excluded Payments) Notification 2019 — medical and dental expense reimbursement is not wages",
+							"quote": "CPF (Excluded Payments) Notification 2019: medical and dental expense reimbursement is not wages.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -7909,13 +7909,6 @@
 							"effective_from": "2025-12-01"
 						},
 						{
-							"title": "MSF, Government-Paid Shared Parental Leave",
-							"locator": "Child Development Co-Savings Act 2001 ss.12DA–12DD & 2nd Sch",
-							"url": "https://www.profamilyleave.msf.gov.sg/schemes/shared-parental-leave",
-							"quote": "Shared Parental Leave rises from 6 weeks (42 days) to 10 weeks (70 days) for citizen children born or adopted (FIA) on or after 1 April 2026.",
-							"effective_from": "2025-12-01"
-						},
-						{
 							"title": "MSF ProFamily Leave — Shared Parental Leave (10 weeks)",
 							"locator": "From 1 Apr 2026",
 							"url": "https://www.profamilyleave.msf.gov.sg/schemes/shared-parental-leave",
@@ -8217,10 +8210,10 @@
 					},
 					"references": [
 						{
-							"title": "Employment Act 1968 (no statutory compassionate leave — contractual employer grant, paid as a normal day)",
+							"title": "Employment Act 1968 (no statutory compassionate leave)",
 							"locator": "Statutory provision",
 							"url": "https://www.mom.gov.sg",
-							"quote": "contractual employer grant, paid as a normal day)",
+							"quote": "Contractual employer grant, paid as a normal day.",
 							"effective_from": "2025-12-01"
 						}
 					],

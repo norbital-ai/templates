@@ -40,6 +40,7 @@ export default sync('commission_rules', 'sheet', {
 				eligibility_expression: record.eligibility_expression,
 				amount_expression: record.amount_expression
 			};
+			if (record.effective_until != null) row.effective_until = record.effective_until;
 			if (record.basis_unit != null && record.basis_unit.trim() !== '')
 				row.basis_unit = record.basis_unit;
 			if (parameters !== undefined) row.parameters = parameters;
@@ -59,6 +60,7 @@ export default sync('commission_rules', 'sheet', {
 			code: rule.code,
 			currency: rule.currency,
 			effective_on: rule.effective_on,
+			effective_until: rule.effective_until ?? null,
 			basis_unit: rule.basis_unit ?? '',
 			fixed_rate: Number(rule.fixed_rate),
 			spread_pct: Number(rule.spread_pct),

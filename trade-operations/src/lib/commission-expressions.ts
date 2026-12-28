@@ -166,42 +166,74 @@ export type CommissionRule = Pick<
 	| 'fixed_rate'
 	| 'spread_pct'
 	| 'paid_by'
->;
-/** The commission rule in force for an order's currency on its day: the latest one that is on. */
+> & { readonly effective_until?: PlainDate | null };
+/**
+ * The commission rule in force for an order's currency on its day: active, with `effective_on <= ordered_on`
+ * and (`effective_until` unset or `ordered_on <= effective_until`). Orders in an intentional gap return `undefined`.
+ */
 export const commissionRule = (
 	rules: readonly CommissionRule[],
 	{ currency, ordered_on }: Pick<Row<'orders'>, 'currency' | 'ordered_on'>
 ) =>
 	rules
-		.filter((r) => r.active && r.currency === currency && r.effective_on <= ordered_on)
+		.filter((r) => {
+			const until = r.effective_until ?? null;
+			return (
+				r.active &&
+				r.currency === currency &&
+				r.effective_on <= ordered_on &&
+				(until === null || ordered_on <= until)
+			);
+		})
 		.toSorted((a, b) => b.effective_on.localeCompare(a.effective_on))[0];
 
+/** True when the order's currency has active commission rules but `ordered_on` falls in a chronological gap after the earliest rule. */
+export const inCommissionGap = (
+	rules: readonly Pick<
+		CommissionRule,
+		'currency' | 'effective_on' | 'effective_until' | 'active'
+	>[],
+	{ currency, ordered_on }: Pick<Row<'orders'>, 'currency' | 'ordered_on'>
+) => {
+	const active = rules.filter((r) => r.active && r.currency === currency);
+	if (active.length === 0) return false;
+	const earliest = active.map((r) => r.effective_on).toSorted()[0];
+	if (!earliest || ordered_on < earliest) return false;
+	return !active.some((r) => {
+		const until = r.effective_until ?? null;
+		return r.effective_on <= ordered_on && (until === null || ordered_on <= until);
+	});
+};
+
 /**
- * One currency's rules as the versions they are, newest first: each pays the orders dated from its day until the day
- * before the next one that is on. Changing one therefore reaches the orders of its own days and no others.
+ * One currency's rules as the versions they are, newest first: each pays the orders dated in `[effective_on, effective_until]`
+ * (or up to the day before the next active version when `effective_until` is unset on legacy snapshots).
  */
-export const commissionVersions = <R extends Pick<CommissionRule, 'effective_on' | 'active'>>(
+export const commissionVersions = <
+	R extends Pick<CommissionRule, 'effective_on' | 'effective_until' | 'active'>
+>(
 	rules: readonly R[],
 	today: PlainDate
-) =>
-	rules
-		.toSorted((a, b) => b.effective_on.localeCompare(a.effective_on))
-		.map((rule) => {
-			const next = rules
-				.flatMap(({ active, effective_on }) =>
-					active && effective_on > rule.effective_on ? [effective_on] : []
-				)
-				.toSorted()[0];
-			const until = next === undefined ? null : PlainDate.addDays(next, -1);
-			return {
-				rule,
-				until,
-				state: !rule.active
-					? ('off' as const)
-					: rule.effective_on > today
-						? ('upcoming' as const)
-						: until !== null && until < today
-							? ('ended' as const)
-							: ('in_force' as const)
-			};
-		});
+) => {
+	const ordered = rules.toSorted((a, b) => b.effective_on.localeCompare(a.effective_on));
+	let nextActiveStart: PlainDate | null = null;
+	return ordered.map((rule) => {
+		const explicitUntil = rule.effective_until ?? null;
+		const implicitUntil =
+			explicitUntil === null && nextActiveStart !== null
+				? PlainDate.addDays(nextActiveStart, -1)
+				: explicitUntil;
+		if (rule.active) nextActiveStart = rule.effective_on;
+		return {
+			rule,
+			until: implicitUntil,
+			state: !rule.active
+				? ('off' as const)
+				: rule.effective_on > today
+					? ('upcoming' as const)
+					: implicitUntil !== null && implicitUntil < today
+						? ('ended' as const)
+						: ('in_force' as const)
+		};
+	});
+};

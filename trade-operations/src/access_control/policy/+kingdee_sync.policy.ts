@@ -4,7 +4,9 @@ export default policy({
 	grants: {
 		sys_user: { read: true },
 		sys_team: { read: true },
+		approval_request: { read: true },
 		user_profiles: { read: true },
+		brand_assignments: { read: true },
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		// an SO created in Kingdee is confirmed here under the commission rule in force
 		commission_rules: { read: true },
@@ -19,7 +21,7 @@ export default policy({
 		stock_snapshots: { crud: true },
 		credit_controls: { read: true, create: {}, update: {} },
 		credit_snapshots: { read: true, create: {}, update: {} },
-		credit_release_orders: { read: true },
+		credit_release_orders: { read: true, create: {} },
 		credit_releases: {
 			read: true,
 			create: {},
@@ -43,7 +45,6 @@ export default policy({
 					'approved_fids',
 					'approved_hashes',
 					'reason',
-					'ageing_note',
 					'released_by',
 					'released_at',
 					'observed_at'

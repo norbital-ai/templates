@@ -38,6 +38,8 @@ export default policy({
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		// order owners and logistics handlers
 		sys_user: { read: true },
+		sys_team: { read: true },
+		approval_request: { read: true },
 		source_stock_commitments: { read: true },
 		source_purchase_orders: { read: { history: true } },
 		document_templates: { read: { where: { status: { eq: 'published' } } } },
@@ -80,7 +82,7 @@ export default policy({
 		order_groups: batched,
 		order_lines: {
 			...batched,
-			queries: { ...batched.queries, flow: flowing, traded: { where: own } }
+			queries: { ...batched.queries, brands: { where: own }, flow: flowing, traded: { where: own } }
 		},
 		order_files: {
 			read: { where: own, history: true },

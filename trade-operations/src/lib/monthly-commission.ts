@@ -2,7 +2,7 @@ import { Decimal, PlainDate, type Id, type QueryRow, type Row } from '@norbital-
 import { BigDecimal, DateTime, Effect } from 'effect';
 import type { Floor } from './commercial.js';
 import { receiptPortions } from './commission-cash.js';
-import { commissionRule, type CommissionRule } from './commission-expressions.js';
+import { commissionRule, inCommissionGap, type CommissionRule } from './commission-expressions.js';
 import { firstOfMonth } from './period.js';
 import { currencyDigits } from './purchase-listing.js';
 import {
@@ -66,9 +66,13 @@ const paidInTime = (
 
 /** Why a line earns nothing, or cannot be worked out yet. */
 type Reason =
-	| Exclude<ReturnType<typeof commissionLines>[number]['reason'], 'resolved' | 'ineligible'>
+	| Exclude<
+			ReturnType<typeof commissionLines>[number]['reason'],
+			'resolved' | 'ineligible' | 'no_rule_gap'
+	  >
 	| 'owner_unverified'
 	| 'paid_late'
+	| 'no_rule_gap'
 	| 'due_missing'
 	| 'not_eligible'
 	| 'receipt_unmatched';
@@ -213,6 +217,16 @@ export function commissionReceipts(input: CommissionInput): readonly CommissionL
 							digits
 						);
 			for (const part of parts) {
+				if (rule === undefined && inCommissionGap(input.book.rules, order)) {
+					found.push({
+						...told(part),
+						...worked,
+						status: 'ineligible',
+						reason: 'no_rule_gap',
+						amount: Decimal.text(BigDecimal.fromBigInt(0n), digits)
+					});
+					continue;
+				}
 				const at = inTime.indexOf(part);
 				if (at < 0)
 					found.push({

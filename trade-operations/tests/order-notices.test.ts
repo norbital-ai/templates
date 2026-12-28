@@ -27,9 +27,7 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 				const { t, people } = yield* Office;
 				const heard = yield* listener(t, people, 'orders');
 				const order = yield* sell(t, people.anna, '30', '2026-11-20');
-				// nothing yet: what one save does is told together
-				expect((yield* heard).who).toEqual([]);
-				yield* settle(t);
+				// sent immediately via model effect (no batch delay)
 				const news = yield* heard;
 				const num = (yield* numbers(t, [order]))(order);
 				const title = `Created SO-anna · Northline Manufacturing · ${num}`;
@@ -49,11 +47,17 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 			const { t, people } = yield* Office;
 			const heard = yield* listener(t, people, 'orders');
 			const order = yield* buy(t, people.pat, '60', '2026-11-20');
-			yield* settle(t);
 			const news = yield* heard;
-			expect(news.who.map((who) => who.split(':')[0])).toEqual(['leo', 'mia', 'pat']);
-			expect(news.who[0]).toContain(`${(yield* numbers(t, [order]))(order)}`);
-			expect(news.who[0]).toMatch(/^leo: Created PO-pat · /);
+			const num = (yield* numbers(t, [order]))(order);
+			// `buy` creates the PO and immediately links it (`confirm`), emitting both real-time notices
+			expect(news.who).toEqual([
+				`leo: Created PO-pat · Meridian Materials · ${num}`,
+				`leo: Sent to Kingdee PO-pat · Meridian Materials · ${num}`,
+				`mia: Created PO-pat · Meridian Materials · ${num}`,
+				`mia: Sent to Kingdee PO-pat · Meridian Materials · ${num}`,
+				`pat: Created PO-pat · Meridian Materials · ${num}`,
+				`pat: Sent to Kingdee PO-pat · Meridian Materials · ${num}`
+			]);
 		})
 	);
 
@@ -370,7 +374,7 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 			const body = news.body('mia: Orders archived: 3');
 			for (const id of [mine, ...others]) expect(body).toContain(`| ${number(id)} |`);
 
-			// two saves half a minute apart or less are one notice as well
+			// two separate saves emit real-time notices independently as each commits
 			yield* admin.update.orders([
 				{ target: yield* t.target('orders', mine), set: { archived: false } }
 			]);
@@ -378,12 +382,13 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 			yield* admin.update.orders([
 				{ target: yield* t.target('orders', others[0] ?? mine), set: { archived: false } }
 			]);
-			yield* settle(t);
 			expect((yield* heard).who).toEqual([
 				`anna: Restored SO-anna · Northline Manufacturing · ${number(mine)}`,
 				`ben: Restored SO-ben · Northline Manufacturing · ${number(others[0] ?? mine)}`,
-				'leo: Orders restored: 2',
-				'mia: Orders restored: 2'
+				`leo: Restored SO-anna · Northline Manufacturing · ${number(mine)}`,
+				`leo: Restored SO-ben · Northline Manufacturing · ${number(others[0] ?? mine)}`,
+				`mia: Restored SO-anna · Northline Manufacturing · ${number(mine)}`,
+				`mia: Restored SO-ben · Northline Manufacturing · ${number(others[0] ?? mine)}`
 			]);
 		})
 	);
@@ -427,10 +432,12 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 				yield* (yield* t.as(t.admin)).delete.orders([
 					{ target: yield* t.target('orders', mistake) }
 				]);
-				yield* settle(t);
 				expect((yield* heard).who.map((who) => who.split(' SO-')[0])).toEqual([
+					'anna: Created',
 					'anna: Deleted',
+					'leo: Created',
 					'leo: Deleted',
+					'mia: Created',
 					'mia: Deleted'
 				]);
 			})
@@ -453,16 +460,17 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('order noti
 			const heard = yield* listener(t, people, 'orders');
 			for (const [index, order] of all.entries())
 				yield* inKingdee(t, order, { fid: String(9001 + index) });
-			yield* settle(t);
 			const sent = yield* heard;
-			// sent there in one go
-			expect(sent.who).toEqual(
-				['anna', 'leo', 'mia'].map((who) => `${who}: Orders sent to Kingdee: 5`)
-			);
 			const number = yield* numbers(t, all);
 			const told = (action: string, order: Id<'orders'>, owner = 'anna') =>
 				`${action} SO-${owner} · Northline Manufacturing · ${number(order)}`;
 			const everyone = (title: string) => ['anna', 'leo', 'mia'].map((who) => `${who}: ${title}`);
+			// each link writes immediately and emits its real-time notice
+			expect(sent.who).toEqual(
+				['anna', 'leo', 'mia'].flatMap((who) =>
+					all.map((order) => `${who}: ${told('Sent to Kingdee', order)}`)
+				)
+			);
 
 			yield* inKingdee(t, voided, { fid: '9001', status: 'void' });
 			yield* settle(t);

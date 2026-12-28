@@ -49,7 +49,6 @@
 	const isOrderId = Schema.is(id_of('orders'));
 	const commercial = $derived(ctx.catalog?.credit_releases?.query === undefined);
 	const day = ctx.clock('day');
-	const isFinance = $derived(ctx.policies.includes('finance'));
 	const ledgers = $derived(
 		ctx.catalog?.sys_integration ? ctx.query.sys_integration(ledgersRead) : null
 	);
@@ -154,14 +153,12 @@
 	let excludedFids = $state<readonly string[]>([]);
 	let customRaiseTo = $state<string | null>(null);
 	let reason = $state('');
-	let ageingNote = $state('');
 	let noteFor: string | null = null;
 	watch(
 		() => (view.mode === 'create' ? null : `${view.record.id}:${view.record.revision}`),
 		(key) => {
 			if (key === null || key === noteFor || view.mode === 'create') return;
 			noteFor = key;
-			ageingNote = view.record.ageing_note ?? '';
 			excludedFids = [];
 			customRaiseTo = null;
 		}
@@ -482,19 +479,6 @@
 		customRaiseTo = null;
 	}
 
-	function saveAgeingNote() {
-		if (view.mode === 'create' || !canRequest || !isFinance || save.pending) return;
-		save.run(
-			ctx.update.credit_releases([
-				{
-					target: { id: view.record.id, revision: view.record.revision },
-					set: { ageing_note: ageingNote.trim() || null }
-				}
-			]),
-			{ saved: ctx.t('component.credit_release_ageing_note_saved') }
-		);
-	}
-
 	const canAuditAgain = $derived(
 		view.mode !== 'create' &&
 			view.record.status === 'approved' &&
@@ -528,8 +512,7 @@
 						route: asks,
 						approved_fids: fids,
 						...(asks === 'permanent' && customRaiseTo !== null ? { raise_to: customRaiseTo } : {}),
-						reason: reason.trim() || null,
-						ageing_note: ageingNote.trim() || null
+						reason: reason.trim() || null
 					}
 				}
 			]),
@@ -557,11 +540,6 @@
 			></span>
 		</span>
 	</Button>
-	{#if isFinance}
-		<Button variant="outline" disabled={save.pending} onclick={saveAgeingNote}>
-			{ctx.t('component.credit_release_save_ageing_note')}
-		</Button>
-	{/if}
 {/snippet}
 
 {#snippet auditActions()}
@@ -825,13 +803,6 @@
 									>
 										<Textarea id="credit-release-reason" bind:value={reason} />
 									</FieldControl>
-									<FieldControl
-										id="credit-release-ageing-note"
-										label={ctx.t('models.credit_releases.fields.ageing_note')}
-										wide
-									>
-										<Textarea id="credit-release-ageing-note" bind:value={ageingNote} />
-									</FieldControl>
 								</Stack>
 							{/if}
 						{:else}
@@ -861,9 +832,6 @@
 									{/if}
 									{#if rec.reason}
 										<Field {ctx} name="reason" wide />
-									{/if}
-									{#if rec.ageing_note}
-										<Field {ctx} name="ageing_note" wide />
 									{/if}
 								</Grid>
 							</Form>

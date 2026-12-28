@@ -1,6 +1,16 @@
 <script lang="ts" module>
 	import type { Id, PlainDate } from '@norbital-ai/fuselage';
 	import type { Value } from '@norbital-ai/ui';
+	import type { ReservationKind } from '../../../lib/cover.js';
+	import type { Delivery } from '../../../lib/projection.js';
+	import type { ProjectedStock } from '../../../lib/stock-availability.js';
+
+	/** Reservation status and live actions for one saved sales order line. */
+	export type LineReservationInfo = {
+		readonly product: ProjectedStock;
+		readonly delivery: Delivery;
+		readonly actions: readonly ReservationKind[];
+	};
 
 	type DraftGroup = {
 		readonly id: Id<'order_groups'>;
@@ -80,6 +90,8 @@
 		floors,
 		stock,
 		line_count,
+		reservation_of,
+		on_reserve,
 		on_written,
 		on_sells,
 		on_latest_date
@@ -99,6 +111,10 @@
 		stock: boolean;
 		/** How many lines the order says it has, for the place they take while they are read. */
 		line_count: number;
+		/** Reservation state and actions for a saved sales line, when viewing/editing an active sales order. */
+		reservation_of?: ((lineId: Id<'order_lines'>) => LineReservationInfo | null) | undefined;
+		on_reserve?:
+			((product: ProjectedStock, kind: ReservationKind, delivery: Delivery) => void) | undefined;
 		/** The sales order as this form would leave it; `null` while nothing is being written. */
 		on_written: (written: OrderNow['written']) => void;
 		/** What that order sells in all, in tonnes, shipped or not; `null` while nothing is being written. */
@@ -808,6 +824,7 @@
 	const lineColumns = (shown: {
 		readonly moving: boolean;
 		readonly posted: boolean;
+		readonly reserved: boolean;
 		readonly floored: boolean;
 		readonly discounted: boolean;
 		readonly packed: boolean;
@@ -843,6 +860,16 @@
 							width: 112,
 							align: 'end' as const,
 							cell: openCell
+						}
+					]
+				: []),
+			...(shown.reserved
+				? [
+						{
+							key: 'reserved',
+							label: ctx.t('models.order_lines.fields.reserved'),
+							width: 248,
+							cell: reservedCell
 						}
 					]
 				: []),
@@ -1116,6 +1143,7 @@
 			columns={lineColumns({
 				moving: editing && canEditLine('group') && (batches.length > 1 || unplaced),
 				posted: stock && mode !== 'create',
+				reserved: isSales && mode !== 'create',
 				floored: commercial && isSales && floors,
 				discounted:
 					typing || stored.some((line) => Number(shownLine(line)['discount_pct'] ?? 0) !== 0),
@@ -1224,6 +1252,63 @@
 		>
 			—
 		</span>{/if}
+{/snippet}
+
+{#snippet reservedCell({ row }: LineCell)}
+	{#if row.kind === 'stored'}
+		{@const line = row.line}
+		{@const reservedBd = BigDecimal.fromStringUnsafe(line.reserved ?? '0')}
+		{@const openBd = BigDecimal.fromStringUnsafe(line.open_qty ?? line.quantity ?? '0')}
+		{@const hasReserved = BigDecimal.isPositive(reservedBd)}
+		{@const full = hasReserved && BigDecimal.isGreaterThanOrEqualTo(reservedBd, openBd)}
+		{@const unitText = displayUnit(line.unit, ctx.locale) || line.unit}
+		{@const shownRes = qtyToDisplay(line.reserved ?? '0', line.unit) ?? '0'}
+		{@const shownOpen = qtyToDisplay(line.open_qty ?? line.quantity ?? '0', line.unit) ?? '0'}
+		{@const info = reservation_of?.(line.id) ?? null}
+		<Inline align="center" gap="xs" class="flex-wrap">
+			{#if hasReserved}
+				<Badge variant={full ? 'success' : 'info'} class="tabular-nums">
+					{format(
+						{ kind: 'decimal', scale: Math.min(6, shownRes.split('.')[1]?.length ?? 0) },
+						shownRes,
+						{
+							locale: ctx.locale
+						}
+					)} / {format(
+						{ kind: 'decimal', scale: Math.min(6, shownOpen.split('.')[1]?.length ?? 0) },
+						shownOpen,
+						{ locale: ctx.locale }
+					)}
+					{unitText}
+				</Badge>
+			{:else}
+				<span class="text-xs tabular-nums text-muted-foreground">
+					0 / {format(
+						{ kind: 'decimal', scale: Math.min(6, shownOpen.split('.')[1]?.length ?? 0) },
+						shownOpen,
+						{ locale: ctx.locale }
+					)}
+					{unitText}
+				</span>
+			{/if}
+			{#if info && info.actions.length > 0 && !form.dirty && on_reserve}
+				{#each info.actions as kind (kind)}
+					<Button
+						type="button"
+						variant="outline"
+						disabled={form.pending}
+						onclick={() => on_reserve(info.product, kind, info.delivery)}
+					>
+						{ctx.t(`cover.action.${kind}`)}
+					</Button>
+				{/each}
+			{:else if line.$approval}
+				<Badge variant="outline">{ctx.t('cover.flag.held')}</Badge>
+			{/if}
+		</Inline>
+	{:else}
+		<span class="text-muted-foreground">—</span>
+	{/if}
 {/snippet}
 
 {#snippet unitPriceCell({ row }: LineCell)}

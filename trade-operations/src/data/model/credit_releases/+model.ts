@@ -1,17 +1,22 @@
-import { BigDecimal, Effect, Schema } from 'effect';
-import { id_of, model, type EffectCtx, type Row, type WriteCtx } from '@norbital-ai/fuselage';
+import { BigDecimal, Effect } from 'effect';
+import { model, type Row, type WriteCtx } from '@norbital-ai/fuselage';
 import {
 	allocateDeliverySlots,
 	amountByFid,
 	approvedHashByFid,
 	raiseToFit,
-	sumDeliveryAmounts,
 	type CreditReleaseDeliveryItem
 } from '../../../lib/credit-release.js';
 import { logisticsCreditRelease } from '../../../lib/logistics.js';
-import { byOf, moved, note, orderTitle, type OrderAction } from '../../../lib/order-notices.js';
-
-const isOrderId = Schema.is(id_of('orders'));
+import {
+	CreditReleaseLinksService,
+	withCreditReleaseLinks
+} from '../../../lib/services/credit-release-links.js';
+import {
+	OrderNoticeService,
+	withOrderNotices,
+	type CreditReleaseEvent
+} from '../../../lib/services/order-notices.js';
 
 export const creditReleaseDeliveriesShape = {
 	kind: 'object',
@@ -59,8 +64,7 @@ const APPROVAL_FIELDS = [
 	'raise_to',
 	'approved_fids',
 	'approved_hashes',
-	'reason',
-	'ageing_note'
+	'reason'
 ] as const;
 
 const SYNC_FIELDS = [
@@ -95,18 +99,6 @@ const creditsOf = Effect.fnUntraced(function* (
 	return rows;
 });
 
-type Release = Row<'credit_releases'>;
-type CreditNews = {
-	readonly action: Extract<OrderAction, `credit_${string}`>;
-	readonly release: Release;
-	readonly delivery: Pick<CreditReleaseDeliveryItem, 'bill_number' | 'order' | 'released_by'>;
-	readonly facts: readonly string[];
-};
-
-const releasedBy = (bill_number: string, released_by: string | null | undefined) => [
-	released_by ? `${bill_number} · ${released_by}` : bill_number
-];
-
 /** Selected DOs of an approval request (explicit `approved_fids`, else all blocked DOs). */
 const selectedDeliveriesOf = (
 	deliveries: readonly CreditReleaseDeliveryItem[],
@@ -117,56 +109,6 @@ const selectedDeliveriesOf = (
 	const chosen = new Set(approvedFids);
 	return blocked.filter((d) => chosen.has(d.fid));
 };
-
-/** Notes what became of deliveries Kingdee's credit control holds. */
-const noteReleases = Effect.fnUntraced(function* (
-	ctx: Pick<EffectCtx<'credit_releases'>, 'query' | 'schedule' | 'actor'>,
-	news: readonly CreditNews[]
-) {
-	if (news.length === 0) return;
-	const parties = [
-		...new Set(
-			news.flatMap(({ release, delivery }) =>
-				delivery.order != null && isOrderId(delivery.order) ? [] : [release.party]
-			)
-		)
-	];
-	const named =
-		parties.length > 0
-			? yield* ctx.query.parties({
-					name: 'default',
-					where: { id: { in: parties } },
-					limit: parties.length
-				})
-			: { rows: [] };
-	const names = new Map(named.rows.map(({ id, name }) => [id, name]));
-	yield* note(
-		ctx,
-		byOf(ctx.actor),
-		news.map(({ action, release, delivery, facts }) => {
-			const order = delivery.order != null && isOrderId(delivery.order) ? delivery.order : null;
-			return {
-				action,
-				order,
-				release: release.id,
-				facts,
-				...(order
-					? {}
-					: {
-							named: orderTitle(
-								{
-									direction: 'sales',
-									number: delivery.bill_number,
-									party_name: names.get(release.party) ?? null,
-									owner_name: null
-								},
-								[]
-							)
-						})
-			};
-		})
-	);
-});
 
 export default model('credit_releases', {
 	description: 'models.credit_releases.description',
@@ -227,7 +169,6 @@ export default model('credit_releases', {
 		/** When someone last asked for the audit again: each asking sends remaining approved DOs to Kingdee once more. */
 		audit_asked_at: { kind: 'instant', optional: true },
 		reason: { kind: 'text', optional: true },
-		ageing_note: { kind: 'text', optional: true },
 		released_by: { kind: 'text', optional: true },
 		released_at: { kind: 'instant', optional: true },
 		observed_at: { kind: 'instant' }
@@ -269,34 +210,29 @@ export default model('credit_releases', {
 	create: {
 		fields: { exclude: APPROVAL_FIELDS },
 		effect: function* (changes, ctx) {
-			yield* noteReleases(
+			const created = changes.map(({ after }) => after);
+			yield* withCreditReleaseLinks(
 				ctx,
-				changes.flatMap(({ after }): readonly CreditNews[] =>
-					after.deliveries.flatMap((delivery): readonly CreditNews[] =>
-						delivery.status === 'bypassed'
-							? [
-									{
-										action: 'credit_bypassed',
-										release: after,
-										delivery,
-										facts: releasedBy(
-											delivery.bill_number,
-											delivery.released_by ?? after.released_by
-										)
-									}
-								]
-							: delivery.status === 'blocked'
-								? [
-										{
-											action: 'credit_blocked',
-											release: after,
-											delivery,
-											facts: [delivery.bill_number]
-										}
-									]
-								: []
-					)
-				)
+				Effect.gen(function* () {
+					const links = yield* CreditReleaseLinksService;
+					yield* links.syncLinks(created);
+				})
+			);
+			const events: CreditReleaseEvent[] = [];
+			for (const release of created) {
+				const bypassed = release.deliveries.filter((d) => d.status === 'bypassed');
+				const blocked = release.deliveries.filter((d) => d.status === 'blocked');
+				if (bypassed.length > 0)
+					events.push({ action: 'credit_bypassed', release, deliveries: bypassed });
+				if (blocked.length > 0)
+					events.push({ action: 'credit_blocked', release, deliveries: blocked });
+			}
+			yield* withOrderNotices(
+				ctx,
+				Effect.gen(function* () {
+					const notices = yield* OrderNoticeService;
+					yield* notices.notifyCreditReleases(events);
+				})
 			);
 		}
 	},
@@ -491,8 +427,6 @@ export default model('credit_releases', {
 					});
 					continue;
 				}
-				if (set.ageing_note !== undefined && before.approval_status === 'approved')
-					return yield* ctx.refuse('errors.credit_release_approval_only', { row: i });
 				if (
 					set.route !== undefined ||
 					set.raise_from !== undefined ||
@@ -508,63 +442,64 @@ export default model('credit_releases', {
 			return sets;
 		},
 		effect: function* (changes, ctx) {
-			yield* noteReleases(
+			const deliveriesMoved = changes
+				.filter((change) => change.changed('deliveries'))
+				.map(({ after }) => after);
+			if (deliveriesMoved.length > 0) {
+				yield* withCreditReleaseLinks(
+					ctx,
+					Effect.gen(function* () {
+						const links = yield* CreditReleaseLinksService;
+						yield* links.syncLinks(deliveriesMoved);
+					})
+				);
+			}
+			const events: CreditReleaseEvent[] = [];
+			for (const { before, after } of changes) {
+				const prevStatus = new Map(before.deliveries.map((d) => [d.fid, d.status]));
+				if (before.approval_status === 'none' && after.approval_status === 'approved') {
+					const chosen = new Set(after.approved_fids ?? []);
+					const approvedDeliveries = after.deliveries.filter(
+						(d) => chosen.size === 0 || chosen.has(d.fid)
+					);
+					if (approvedDeliveries.length > 0)
+						events.push({
+							action: 'credit_approved',
+							release: after,
+							deliveries: approvedDeliveries,
+							at: after.updated_at
+						});
+				}
+				if (
+					before.approval_status === 'approved' &&
+					before.source_status === 'blocked' &&
+					after.source_status === 'blocked' &&
+					after.approval_status === 'none'
+				) {
+					const stillBlocked = after.deliveries.filter((d) => d.status === 'blocked');
+					if (stillBlocked.length > 0)
+						events.push({
+							action: 'credit_superseded',
+							release: after,
+							deliveries: stillBlocked
+						});
+				}
+				const newlyBypassed = after.deliveries.filter(
+					(d) => prevStatus.get(d.fid) !== 'bypassed' && d.status === 'bypassed'
+				);
+				if (newlyBypassed.length > 0)
+					events.push({ action: 'credit_bypassed', release: after, deliveries: newlyBypassed });
+				const newlyBlocked = after.deliveries.filter(
+					(d) => prevStatus.get(d.fid) !== 'blocked' && d.status === 'blocked'
+				);
+				if (newlyBlocked.length > 0)
+					events.push({ action: 'credit_blocked', release: after, deliveries: newlyBlocked });
+			}
+			yield* withOrderNotices(
 				ctx,
-				changes.flatMap(({ before, after }): readonly CreditNews[] => {
-					const items: CreditNews[] = [];
-					const prevStatus = new Map(before.deliveries.map((d) => [d.fid, d.status]));
-					if (before.approval_status === 'none' && after.approval_status === 'approved') {
-						const chosen = new Set(after.approved_fids ?? []);
-						const approvedDeliveries = after.deliveries.filter(
-							(d) => chosen.size === 0 || chosen.has(d.fid)
-						);
-						for (const delivery of approvedDeliveries) {
-							items.push({
-								action: 'credit_approved',
-								release: after,
-								delivery,
-								facts: [
-									after.raise_to === null
-										? delivery.bill_number
-										: `${delivery.bill_number} · ${moved(after.raise_from, after.raise_to)} ${after.currency}`
-								]
-							});
-						}
-					}
-					if (
-						before.approval_status === 'approved' &&
-						before.source_status === 'blocked' &&
-						after.source_status === 'blocked' &&
-						after.approval_status === 'none'
-					) {
-						for (const delivery of after.deliveries.filter((d) => d.status === 'blocked')) {
-							items.push({
-								action: 'credit_superseded',
-								release: after,
-								delivery,
-								facts: [delivery.bill_number]
-							});
-						}
-					}
-					for (const delivery of after.deliveries) {
-						const was = prevStatus.get(delivery.fid);
-						if (was !== 'bypassed' && delivery.status === 'bypassed') {
-							items.push({
-								action: 'credit_bypassed',
-								release: after,
-								delivery,
-								facts: releasedBy(delivery.bill_number, delivery.released_by ?? after.released_by)
-							});
-						} else if (was !== 'blocked' && delivery.status === 'blocked') {
-							items.push({
-								action: 'credit_blocked',
-								release: after,
-								delivery,
-								facts: [delivery.bill_number]
-							});
-						}
-					}
-					return items;
+				Effect.gen(function* () {
+					const notices = yield* OrderNoticeService;
+					yield* notices.notifyCreditReleases(events);
 				})
 			);
 		}

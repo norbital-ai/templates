@@ -1,8 +1,13 @@
+import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
 import {
 	commissionFault,
 	DEFAULT_COMMISSION_EXPRESSION
 } from '../../../../lib/commission-expressions.js';
+import {
+	CommissionRuleService,
+	withCommissionRules
+} from '../../../../lib/services/commission-rules.js';
 
 type Expressions = {
 	readonly eligibility: string;
@@ -25,7 +30,8 @@ const expressionFault = ({ eligibility, amount, parameters }: Expressions): stri
 };
 export default model('commission_rules', {
 	description: 'models.commission_rules.description',
-	record_label: "string(record.currency) + ' · ' + string(record.effective_on)",
+	record_label:
+		"string(record.currency) + ' · ' + string(record.effective_on) + (record.effective_until != null ? ' – ' + string(record.effective_until) : '')",
 	fields: {
 		eligibility_expression: { kind: 'text', format: 'cel', default: 'true' },
 		amount_expression: { kind: 'text', format: 'cel', default: DEFAULT_COMMISSION_EXPRESSION },
@@ -49,6 +55,11 @@ export default model('commission_rules', {
 		},
 		effective_on: {
 			kind: 'date'
+		},
+		// Inclusive end date; `null` means ongoing. Active rules per currency cannot overlap chronologically, but may leave gaps.
+		effective_until: {
+			kind: 'date',
+			optional: true
 		},
 		basis_unit: {
 			optional: true,
@@ -98,6 +109,7 @@ export default model('commission_rules', {
 			'code',
 			'currency',
 			'effective_on',
+			'effective_until',
 			'basis_unit',
 			'fixed_rate',
 			'spread_pct',
@@ -111,7 +123,25 @@ export default model('commission_rules', {
 				parameters: after.parameters ?? []
 			}));
 			if (expressions.some((item) => expressionFault(item) !== null))
-				yield* ctx.refuse('errors.commission_expression_invalid');
+				return yield* ctx.refuse('errors.commission_expression_invalid');
+			yield* withCommissionRules(
+				ctx,
+				Effect.gen(function* () {
+					const rules = yield* CommissionRuleService;
+					yield* rules.assertNonOverlapping(
+						changes.map(({ after }, row) => ({
+							row,
+							rule: {
+								id: after.id,
+								currency: after.currency,
+								effective_on: after.effective_on,
+								effective_until: after.effective_until ?? null,
+								active: after.active ?? true
+							}
+						}))
+					);
+				})
+			);
 			return changes.map(({ set }) => set);
 		}
 	},
@@ -121,6 +151,7 @@ export default model('commission_rules', {
 			'amount_expression',
 			'parameters',
 			'effective_on',
+			'effective_until',
 			'fixed_rate',
 			'spread_pct',
 			'paid_by',
@@ -133,7 +164,25 @@ export default model('commission_rules', {
 				parameters: after.parameters ?? []
 			}));
 			if (expressions.some((item) => expressionFault(item) !== null))
-				yield* ctx.refuse('errors.commission_expression_invalid');
+				return yield* ctx.refuse('errors.commission_expression_invalid');
+			yield* withCommissionRules(
+				ctx,
+				Effect.gen(function* () {
+					const rules = yield* CommissionRuleService;
+					yield* rules.assertNonOverlapping(
+						changes.map(({ after }, row) => ({
+							row,
+							rule: {
+								id: after.id,
+								currency: after.currency,
+								effective_on: after.effective_on,
+								effective_until: after.effective_until ?? null,
+								active: after.active
+							}
+						}))
+					);
+				})
+			);
 			return changes.map((c) => c.set);
 		}
 	}

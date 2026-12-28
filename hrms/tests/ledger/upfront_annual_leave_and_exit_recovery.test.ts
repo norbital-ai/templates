@@ -8,6 +8,7 @@ import { PlainDate } from '@norbital-ai/fuselage';
 import { TestWorkspace, type Kit } from '@norbital-ai/fuselage-cli/test';
 import { Effect } from 'effect';
 import { idOf } from '../../src/lib/reads.ts';
+import { isJsonObject } from '../../src/lib/foundation.ts';
 import { carriedFor, cents, closed, corrected, pay, run, signed, slip } from '../pay_kit.ts';
 import {
 	EMPLOYMENT,
@@ -389,5 +390,127 @@ describe('leave an exit settled, adjusted by hand after its payslip is closed', 
 				assert.deepEqual(yield* paidIn(t, '2026-05'), [owed]);
 				yield* ledgerWhole(t);
 			}).pipe(Effect.provide(newcomer()))
+	);
+});
+
+const calendarPack = (monthly: number, hiredOn: string) => {
+	const base = lawWith(pack('ZZ', 'Asia/Singapore', packTerms(monthly), {}, [], []), {
+		registered_rule: { ANNUAL_LEAVE_SERVICE: null },
+		leave_catalog: {
+			ANNUAL_LEAVE: {
+				lookup: {
+					window: null,
+					unit: 'DAY',
+					first_year_days: 7,
+					eligibility_months: 3,
+					carry: { windows: 1 },
+					entitlement: `const stint = ctx.subject.employment;
+						const started = get(stint, 'service_started_on', get(stint, 'effective_range.from', ctx.as_of));
+						const exit = get(stint, 'effective_range.to', null);
+						const year = Number(ctx.as_of.slice(0, 4));
+						const yearStart = String(year) + '-01-01';
+						const yearEnd = String(year) + '-12-31';
+						const spanStart = started > yearStart ? started : yearStart;
+						const spanEnd = exit !== null && exit < yearEnd ? exit : yearEnd;
+						if (spanEnd < spanStart) return 0;
+						const exitServed = exit === null ? null : calendar_completed_months(started, add_days(exit, 1));
+						if (exit !== null && exitServed < ctx.lookup.eligibility_months) return 0;
+						const full = ctx.lookup.first_year_days;
+						return spanStart === yearStart && spanEnd === yearEnd
+							? full
+							: round((full * calendar_completed_months(spanStart, add_days(spanEnd, 1))) / 12, 1, 'HALF_UP');`
+				}
+			}
+		}
+	});
+	return {
+		...base,
+		employment: (base.employment ?? []).map((row) => ({
+			...row,
+			service_started_on: hiredOn,
+			effective_range: { from: hiredOn, to: null }
+		})),
+		contract_terms: (base.contract_terms ?? []).map((row) => ({
+			...row,
+			effective_from: hiredOn
+		})),
+		statutory_parameters: (base.statutory_parameters ?? []).map((row) => ({
+			...row,
+			effective_from: hiredOn
+		}))
+	};
+};
+
+describe('late joiner under a calendar-year annual leave window', () => {
+	it.live(
+		'December joiner gets only the prorated remainder for the joining calendar year, full upfront grant on 1 January, and early-exit recovery through the same mechanism',
+		() =>
+			Effect.gen(function* () {
+				const t = yield* TestWorkspace;
+				const windowOf = (period: string) =>
+					accountsIn(t).pipe(
+						Effect.map((accounts) => {
+							const leave = isJsonObject(accounts.leave) ? accounts.leave : {};
+							const item = isJsonObject(leave[LEAVE]) ? leave[LEAVE] : {};
+							const row = isJsonObject(item[period]) ? item[period] : {};
+							return {
+								entitled: Number(row.entitled ?? 0),
+								carried: Number(row.carried ?? 0),
+								used: Number(row.used ?? 0),
+								left: Number(row.entitled ?? 0) + Number(row.carried ?? 0) - Number(row.used ?? 0)
+							};
+						})
+					);
+
+				yield* syncAll(t);
+				// Joined 2026-12-01 (1 completed month left in 2026): round(7 * 1 / 12) = 1 day, not full 7
+				assert.deepEqual(yield* windowOf('ZZ.Y.2026-01-01'), {
+					entitled: 1,
+					carried: 0,
+					used: 0,
+					left: 1
+				});
+
+				// Takes the 1 prorated day in December 2026
+				yield* takeLeave(t, ['2026-12-18']);
+				assert.equal((yield* windowOf('ZZ.Y.2026-01-01')).left, 0);
+
+				// On 1 January 2027, the new calendar year opens with the full 7 days upfront
+				t.clock.set('2027-01-05T02:00:00.000Z');
+				yield* syncAll(t);
+				assert.deepEqual(yield* windowOf('ZZ.Y.2027-01-01'), {
+					entitled: 7,
+					carried: 0,
+					used: 0,
+					left: 7
+				});
+
+				// Takes 3 days in January 2027, then resigns effective 2027-01-31 (2 completed months total < 3 -> 0 earned)
+				yield* takeLeave(t, ['2027-01-11', '2027-01-12', '2027-01-13']);
+				yield* resignOn(t, '2026-12-01', '2027-01-31');
+				assert.equal((yield* windowOf('ZZ.Y.2026-01-01')).entitled, 0);
+				assert.deepEqual(yield* windowOf('ZZ.Y.2027-01-01'), {
+					entitled: 0,
+					carried: 0,
+					used: 3,
+					left: -3
+				});
+
+				yield* pay(t, '2027-01');
+				const finalSlip = yield* slip(t, '2027-01');
+				assert.deepEqual(
+					(finalSlip.breakdown.cash_out ?? []).map((row) => [row.code, row.amount]),
+					[[LEAVE, -3]]
+				);
+				assert.equal((yield* windowOf('ZZ.Y.2027-01-01')).left, 0);
+				yield* ledgerWhole(t);
+			}).pipe(
+				Effect.provide(
+					workspace({
+						seed: calendarPack(3600, '2026-12-01'),
+						now: '2026-12-05T02:00:00.000Z'
+					})
+				)
+			)
 	);
 });

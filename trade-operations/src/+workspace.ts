@@ -5,6 +5,5 @@ export default workspace({
 	locale: 'en-SG',
 	languages: documentLanguages,
 	currency: workspaceCurrency,
-	theme: { palette: 'crisp', accent: 'blue', radius: 'default' },
 	convert: { to: ['pdf'] }
 });

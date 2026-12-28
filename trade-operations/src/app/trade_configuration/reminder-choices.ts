@@ -5,6 +5,9 @@
 export const REMINDER_CHOICES = {
 	remind_days: [3, 7, 14, 21, 30, 45, 60],
 	delivery_order_days: [0, 1, 2, 3, 5, 7, 14],
+	unfulfilled_so_days: [0, 1, 2, 3, 5, 7, 14],
+	unfulfilled_po_days: [0, 1, 2, 3, 5, 7, 14],
+	reservation_release_days: [null, 0, 1, 2, 3, 5, 7],
 	prepayment_days: [0, 1, 3, 5, 7, 14, 30],
 	overdue_days: [
 		[0],
@@ -18,35 +21,44 @@ export const REMINDER_CHOICES = {
 	old_stock_days: [[90], [90, 180], [60, 90, 180], [30, 60, 90], [180, 365], []],
 	stock_fresh_minutes: [15, 30, 60, 120, 240],
 	validity_months: [1, 2, 3, 6, 12]
-} as const satisfies Record<string, readonly (number | readonly number[])[]>;
+} as const satisfies Record<string, readonly (number | null | readonly number[])[]>;
 
 export type ReminderField = keyof typeof REMINDER_CHOICES;
-export type ReminderChoice = number | readonly number[];
+export type ReminderChoice = number | null | readonly number[];
 const LISTS: ReadonlySet<ReminderField> = new Set(['overdue_days', 'old_stock_days']);
+const NULLABLE: ReadonlySet<ReminderField> = new Set(['reservation_release_days']);
 
 export const isReminderField = (name: string): name is ReminderField =>
 	Object.hasOwn(REMINDER_CHOICES, name);
 
-/** A stored value as a choice: a whole number, or whole numbers in rising order. Anything else is no choice. */
-export function reminderChoice(field: ReminderField, value: unknown): ReminderChoice | null {
-	if (!LISTS.has(field)) return typeof value === 'number' && Number.isInteger(value) ? value : null;
+/** A stored value as a choice: a whole number, null (when optional), or whole numbers in rising order. */
+export function reminderChoice(field: ReminderField, value: unknown): ReminderChoice | undefined {
+	if (NULLABLE.has(field) && value === null) return null;
+	if (!LISTS.has(field))
+		return typeof value === 'number' && Number.isInteger(value) ? value : undefined;
 	return Array.isArray(value) && value.every((day) => typeof day === 'number')
 		? value.toSorted((a, b) => a - b)
-		: null;
+		: undefined;
 }
 /** A choice as the text an option is keyed by, and back. */
 export const choiceKey = (choice: ReminderChoice) =>
-	typeof choice === 'number' ? String(choice) : choice.join(',');
+	choice === null ? 'off' : typeof choice === 'number' ? String(choice) : choice.join(',');
 export const choiceOf = (field: ReminderField, key: string): ReminderChoice =>
-	LISTS.has(field) ? (key === '' ? [] : key.split(',').map(Number)) : Number(key);
+	NULLABLE.has(field) && key === 'off'
+		? null
+		: LISTS.has(field)
+			? key === ''
+				? []
+				: key.split(',').map(Number)
+			: Number(key);
 
 /** The choices of a setting, with the stored value first when it is none of them: it stays what it is until changed. */
 export function reminderChoices(
 	field: ReminderField,
-	current: ReminderChoice | null
+	current: ReminderChoice | undefined
 ): readonly ReminderChoice[] {
 	const choices: readonly ReminderChoice[] = REMINDER_CHOICES[field];
-	return current === null || choices.some((choice) => choiceKey(choice) === choiceKey(current))
+	return current === undefined || choices.some((choice) => choiceKey(choice) === choiceKey(current))
 		? choices
 		: [current, ...choices];
 }
@@ -81,6 +93,7 @@ export function choiceLabel(
 	t: Say
 ): string {
 	const span = (count: number, unit: Unit) => spanFormat(locale, unit).format(count);
+	if (choice === null) return t('settings.reminders.never');
 	if (typeof choice === 'number') {
 		if (field === 'stock_fresh_minutes')
 			return choice % 60 === 0 ? span(choice / 60, 'hour') : span(choice, 'minute');

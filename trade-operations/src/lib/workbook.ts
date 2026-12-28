@@ -64,6 +64,7 @@ export const commissionRuleWorkbook = {
 	code: { kind: 'text', default: 'default' },
 	currency: { kind: 'currency' },
 	effective_on: { kind: 'date' },
+	effective_until: { kind: 'date', optional: true },
 	basis_unit: { kind: 'text', optional: true },
 	fixed_rate: { kind: 'number' },
 	spread_pct: { kind: 'number' },

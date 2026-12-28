@@ -118,6 +118,7 @@ export default messages({
 	'models.commission_rules.syncs.sheet.schema.fields.code': 'Code',
 	'models.commission_rules.syncs.sheet.schema.fields.currency': 'Currency',
 	'models.commission_rules.syncs.sheet.schema.fields.effective_on': 'Effective date',
+	'models.commission_rules.syncs.sheet.schema.fields.effective_until': 'End date',
 	'models.commission_rules.syncs.sheet.schema.fields.basis_unit': 'Basis unit',
 	'models.commission_rules.syncs.sheet.schema.fields.fixed_rate': 'Fixed rate',
 	'models.commission_rules.syncs.sheet.schema.fields.spread_pct': 'Spread (%)',
@@ -370,6 +371,7 @@ export default messages({
 	'models.commission_lines.fields.period': 'Month',
 	'models.commission_lines.fields.reason': 'Why',
 	'models.commission_lines.fields.reason.paid_late': 'Paid late',
+	'models.commission_lines.fields.reason.no_rule_gap': 'Outside commission rule dates (gap)',
 	'models.commission_lines.fields.reason.due_missing': 'Invoice has no due date',
 	'models.commission_lines.fields.reason.not_eligible': 'Outside the commission rule',
 	'models.commission_lines.fields.reason.owner_unverified':
@@ -415,6 +417,7 @@ export default messages({
 	'models.commission_rules.fields.code.default': 'Standard',
 	'models.commission_rules.fields.currency': 'Currency',
 	'models.commission_rules.fields.effective_on': 'Effective on',
+	'models.commission_rules.fields.effective_until': 'Effective until',
 	'models.commission_rules.fields.basis_unit': 'Basis unit',
 	'models.commission_rules.fields.fixed_rate': 'Fixed rate',
 	'models.commission_rules.fields.spread_pct': 'Spread (%)',
@@ -604,6 +607,9 @@ export default messages({
 		'CEL code for eligibility and per-line commission. Facts: quantity, net, floor_net, basis_quantity, spread, product, order, rule, params. Decimal helpers: +, -, *, /, comparisons, min, max, decimal("0.05"). Floors resolve from the price book by signing date; acknowledged monthly statements are sealed.',
 	'errors.commission_expression_invalid':
 		'The commission expression or named parameters are invalid. Review the CEL source and unique decimal parameters.',
+	'errors.commission_date_order': 'The end date cannot be earlier than the effective date.',
+	'errors.commission_overlap':
+		'Commission rules in the same currency cannot overlap ({from} – {to} overlaps with {other}). Set an end date first, or leave a gap.',
 	'section.lines': 'Order lines',
 	'component.orders': 'Orders',
 	'component.export_xlsx': 'Export XLSX',
@@ -719,6 +725,13 @@ export default messages({
 	'commission.upcoming': 'Upcoming',
 	'commission.ended': 'Ended',
 	'commission.off': 'Turned off',
+	'commission.gap_badge': 'Gap',
+	'commission.gap_between': '{from} to {to}',
+	'commission.gap_from': 'From {from} (ongoing)',
+	'commission.gap_days': '{days} days uncovered',
+	'commission.gap_hint': 'No commission rule in force — orders dated here earn no commission',
+	'commission.gaps_banner':
+		'{count} chronological gap(s) in commission coverage. Orders dated inside a gap earn no commission; click a gap below to fill it.',
 	'commission.per_unit': '{amount} per {unit}',
 	'commission.of_spread': '{percent}% of the margin over the minimum price',
 	'commission.own_formula': 'Own formula',
@@ -1286,7 +1299,6 @@ export default messages({
 	'errors.kingdee_owner_unbound':
 		'Ask a manager to add the order owner’s Kingdee employee and department IDs in Profiles.',
 	'approvals.manager_review': 'Commercial review',
-	'models.credit_releases.fields.ageing_note': 'AR ageing check note',
 	'section.selling_limits': 'Selling limits',
 	'settings.selling_limits.description':
 		'The most each team may sell in a day. A sales order that would go over it is refused.',
@@ -1310,8 +1322,6 @@ export default messages({
 		'Read-only: managers review and approve other salespeople’s sales orders without editing or pushing them to Kingdee.',
 	'component.credit_release_ar_ageing': 'Customer AR ageing (Kingdee)',
 	'component.credit_release_ar_ageing_overdue': 'Overdue AR present',
-	'component.credit_release_save_ageing_note': 'Save ageing note',
-	'component.credit_release_ageing_note_saved': 'AR ageing note saved.',
 	'integrations.kingdee.configuration.fields.creditAccount': 'Kingdee account for credit control',
 	'integrations.kingdee.configuration.fields.creditPolicy': 'Where Kingdee keeps credit limits',
 	'integrations.kingdee.configuration.help.writeAccount':
@@ -1608,6 +1618,16 @@ export default messages({
 	'cover.impact.nobody': 'No new shortage for other deliveries',
 	'cover.impact.makes_short': 'New shortages for other deliveries: {count}',
 	'cover.dialog.amount': 'Quantity (at most {most} {unit})',
+	'cover.dialog.line_reserved': 'Order line reserved',
+	'cover.dialog.region_available': 'Available in {region}',
+	'cover.dialog.exceeds_line':
+		'Cannot reserve more than the remaining order line quantity ({rest} {unit}).',
+	'cover.dialog.exceeds_available':
+		'Cannot reserve more than available stock in {region} ({available} {unit}).',
+	'cover.dialog.exceeds_reserved':
+		'Cannot release more than currently reserved ({reserved} {unit}).',
+	'cover.dialog.exceeds_max': 'Cannot exceed {most} {unit}.',
+	'cover.partial_reserved': 'Reserved {progress}',
 	'cover.dialog.cancel': 'Cancel',
 	'cover.dialog.asked': 'Asked whoever has it reserved',
 	'cover.dialog.give_loading': 'Loading eligible deliveries in this region…',
@@ -1776,6 +1796,12 @@ export default messages({
 		'How far ahead the morning alert looks for a delivery that stock and incoming purchases cannot cover. Managers, the salesperson and logistics are told.',
 	'models.commercial_settings.help.delivery_order_days':
 		'How far ahead the morning alert looks for a sales delivery that has its goods but no delivery order in Kingdee yet. The same people are told.',
+	'models.commercial_settings.help.unfulfilled_so_days':
+		'Warn every morning for any unfulfilled sales order due within this many days (or overdue), showing downstream impact if the current trajectory remains.',
+	'models.commercial_settings.help.unfulfilled_po_days':
+		'Warn every morning for any unfulfilled linked purchase order due within this many days (or overdue), showing which downstream sales orders go short if it fails to arrive.',
+	'models.commercial_settings.help.reservation_release_days':
+		'At 08:00 each morning, automatically release reserved stock on sales deliveries due within this many days (or overdue) that still have no delivery order in Kingdee.',
 	'models.commercial_settings.help.prepayment_days':
 		"How long after an order's date its deposit is looked for, once Kingdee has audited the order. Payment terms that name their own number of days keep it. Money due before the goods is looked for as far ahead of them as a delivery order is. Finance, the managers, the salesperson and logistics are told, once when it falls due and once at each point an unpaid invoice is.",
 	'models.commercial_settings.help.overdue_days':
@@ -1864,111 +1890,73 @@ export default messages({
 	'reports.credit.releases_empty':
 		'No delivery is held for credit, and no release has been asked for',
 	'notifications.orders.created_one': 'Created {order}',
-	'notifications.orders.created_many': 'Orders created: {count}',
 	'notifications.orders.created_one_body': '{badges}\n\n| Date | Item |\n| --- | --- |\n{items}',
-	'notifications.orders.created_body':
-		'New orders created.\n\n| Order | Tags | Customer | Items |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.created': 'Created',
+	'notifications.orders.created_many': 'Orders created: {count}',
+	'notifications.orders.created_many_body':
+		'| Order | Info | Party | Items |\n| --- | --- | --- | --- |\n{rows}',
 	'notifications.orders.edited_one': 'Edited {order}',
-	'notifications.orders.edited_many': 'Orders edited: {count}',
 	'notifications.orders.edited_one_body': '{badges}\n\n| Item | Change |\n| --- | --- |\n{items}',
-	'notifications.orders.edited_body':
-		'Orders updated.\n\n| Order | Tags | Customer | Changes |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.edited': 'Edited',
+	'notifications.orders.edited_many': 'Orders edited: {count}',
+	'notifications.orders.edited_many_body':
+		'| Order | Info | Party | Changes |\n| --- | --- | --- | --- |\n{rows}',
 	'notifications.orders.sent_one': 'Sent to Kingdee {order}',
-	'notifications.orders.sent_many': 'Orders sent to Kingdee: {count}',
 	'notifications.orders.sent_one_body':
 		'{badges}\n\nSynced to Kingdee.\n\n| Date | Item |\n| --- | --- |\n{items}',
-	'notifications.orders.sent_body':
-		'Synced to Kingdee.\n\n| Order | Tags | Customer | Items |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.sent': 'Sent to Kingdee',
+	'notifications.orders.sent_many': 'Orders sent to Kingdee: {count}',
+	'notifications.orders.sent_many_body':
+		'| Order | Info | Party | Items |\n| --- | --- | --- | --- |\n{rows}',
 	'notifications.orders.ended_one': 'Voided or closed {order}',
-	'notifications.orders.ended_many': 'Orders voided or closed: {count}',
 	'notifications.orders.ended_one_body':
 		'{badges}\n\nClosed; reserved stock released.\n\n| Date | Item |\n| --- | --- |\n{items}',
-	'notifications.orders.ended_body':
-		'Closed; reserved stock released.\n\n| Order | Tags | Customer | Items |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.ended': 'Voided or closed',
+	'notifications.orders.ended_many': 'Orders voided or closed: {count}',
+	'notifications.orders.ended_many_body':
+		'| Order | Info | Party | Items |\n| --- | --- | --- | --- |\n{rows}',
 	'notifications.orders.archived_one': 'Archived {order}',
-	'notifications.orders.archived_many': 'Orders archived: {count}',
 	'notifications.orders.archived_one_body':
 		'{badges}\n\nArchived; reserved stock released.\n\n| Date | Item |\n| --- | --- |\n{items}',
-	'notifications.orders.archived_body':
-		'Archived; reserved stock released.\n\n| Order | Tags | Customer | Items |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.archived': 'Archived',
+	'notifications.orders.archived_many': 'Orders archived: {count}',
+	'notifications.orders.archived_many_body':
+		'| Order | Info | Party | Items |\n| --- | --- | --- | --- |\n{rows}',
 	'notifications.orders.restored_one': 'Restored {order}',
-	'notifications.orders.restored_many': 'Orders restored: {count}',
 	'notifications.orders.restored_one_body':
 		'{badges}\n\nRestored; re-reserve stock if needed.\n\n| Date | Item |\n| --- | --- |\n{items}',
-	'notifications.orders.restored_body':
-		'Restored; re-reserve stock if needed.\n\n| Order | Tags | Customer | Items |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.restored': 'Restored',
+	'notifications.orders.restored_many': 'Orders restored: {count}',
+	'notifications.orders.restored_many_body':
+		'| Order | Info | Party | Items |\n| --- | --- | --- | --- |\n{rows}',
 	'notifications.orders.deleted_one': 'Deleted {order}',
-	'notifications.orders.deleted_many': 'Orders deleted: {count}',
 	'notifications.orders.deleted_one_body': '{badges}\n\nDraft deleted.',
-	'notifications.orders.deleted_body':
-		'Drafts deleted.\n\n| Order | Tags | Customer | Details |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.deleted': 'Deleted',
+	'notifications.orders.deleted_many': 'Orders deleted: {count}',
+	'notifications.orders.deleted_many_body':
+		'| Order | Info | Party | Details |\n| --- | --- | --- | --- |\n{rows}',
 	'notifications.orders.over_shipped_one': 'More shipped than ordered {order}',
-	'notifications.orders.over_shipped_many': 'Orders with more shipped than ordered: {count}',
 	'notifications.orders.over_shipped_one_body':
 		'{badges}\n\nKingdee shipped more than ordered.\n\n| Item | Detail |\n| --- | --- |\n{items}',
-	'notifications.orders.over_shipped_body':
-		'Kingdee shipped more than ordered.\n\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.over_shipped': 'More shipped than ordered',
-	'notifications.orders.credit_blocked_one': 'Delivery held by credit {order}',
-	'notifications.orders.credit_blocked_many': 'Deliveries held by credit: {count}',
+	'notifications.orders.over_shipped_many': 'Orders with more shipped than ordered: {count}',
+	'notifications.orders.over_shipped_many_body':
+		'| Order | Info | Party | Detail |\n| --- | --- | --- | --- |\n{rows}',
+	'notifications.orders.credit_blocked_one': 'Credit hold · {order}',
 	'notifications.orders.credit_blocked_one_body':
 		'{badges}\n\nHeld by Kingdee credit control.\n\n| Delivery | Detail |\n| --- | --- |\n{items}',
-	'notifications.orders.credit_blocked_body':
-		'Held by Kingdee credit control.\n\n| Order | Tags | Customer | Deliveries |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.credit_blocked': 'Held by credit',
-	'notifications.orders.credit_bypassed_one': 'Credit released without approval {order}',
-	'notifications.orders.credit_bypassed_many': 'Credit released without approval: {count}',
+	'notifications.orders.credit_bypassed_one': 'Credit released without approval · {order}',
 	'notifications.orders.credit_bypassed_one_body':
 		'{badges}\n\nReleased in Kingdee without matching approval.\n\n| Delivery | Detail |\n| --- | --- |\n{items}',
-	'notifications.orders.credit_bypassed_body':
-		'Released in Kingdee without matching approval.\n\n| Order | Tags | Customer | Deliveries |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.credit_bypassed': 'Released without approval',
-	'notifications.orders.credit_approved_one': 'Credit release approved {order}',
-	'notifications.orders.credit_approved_many': 'Credit releases approved: {count}',
+	'notifications.orders.credit_approved_one': 'Credit release approved · {order}',
 	'notifications.orders.credit_approved_one_body':
 		'{badges}\n\nApproved for release in Kingdee.\n\n| Delivery | Detail |\n| --- | --- |\n{items}',
-	'notifications.orders.credit_approved_body':
-		'Approved for release in Kingdee.\n\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.credit_approved': 'Credit release approved',
-	'notifications.orders.credit_superseded_one': 'Credit approval no longer holds {order}',
-	'notifications.orders.credit_superseded_many': 'Credit approvals that no longer hold: {count}',
+	'notifications.orders.credit_superseded_one': 'Credit approval cleared · {order}',
 	'notifications.orders.credit_superseded_one_body':
 		'{badges}\n\nChanged in Kingdee after approval; request again.\n\n| Delivery | Detail |\n| --- | --- |\n{items}',
-	'notifications.orders.credit_superseded_body':
-		'Changed in Kingdee after approval; request again.\n\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{items}',
-	'models.order_changes.fields.action.credit_superseded': 'Credit approval no longer holds',
 	'notifications.alerts.title': 'Orders affected: {count}. Please review.',
 	'notifications.alerts.changed_body':
 		'Stock, a purchase or another order changed.\n\n### Can no longer be fulfilled\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{short}\n\n### Can be fulfilled again\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{again}\n\n### Reserved goods missing\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{reserved_short}',
 	'notifications.alerts.morning_body':
-		'### Due soon, short on stock\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{short}\n\n### Can be fulfilled again\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{again}\n\n### Due soon, no delivery order\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{undelivered}\n\n### Delivery overdue\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{late}\n\n### Purchase overdue\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{late_purchase}\n\n### Reserved goods missing\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{reserved_short}\n\n### Details missing\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{details}\n\n### Deposit or payment overdue\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{unprepaid}\n\n### Unpaid invoices\n| Invoice | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{unpaid}',
+		'### Reservations released at 08:00 (no delivery order)\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{reservations_released}\n\n### Unfulfilled sales orders & downstream impact\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{unfulfilled_so}\n\n### Unfulfilled purchase orders & downstream impact\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{unfulfilled_po}\n\n### Due soon, short on stock\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{short}\n\n### Can be fulfilled again\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{again}\n\n### Due soon, no delivery order\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{undelivered}\n\n### Delivery overdue\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{late}\n\n### Purchase overdue\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{late_purchase}\n\n### Reserved goods missing\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{reserved_short}\n\n### Details missing\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{details}\n\n### Deposit or payment overdue\n| Order | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{unprepaid}\n\n### Unpaid invoices\n| Invoice | Tags | Customer | Detail |\n| --- | --- | --- | --- |\n{unpaid}',
 	'models.commercial_settings.fields.delivery_order_days': 'Deliveries without a delivery order',
+	'models.commercial_settings.fields.unfulfilled_so_days': 'Unfulfilled sales orders warning',
+	'models.commercial_settings.fields.unfulfilled_po_days': 'Unfulfilled purchase orders warning',
+	'models.commercial_settings.fields.reservation_release_days':
+		'08:00 auto-release reservation (no DO)',
 	'models.commercial_settings.fields.prepayment_days': 'Deposits not received',
-	'models.order_changes.label': 'Order changes to tell',
-	'models.order_changes.singular': 'Order change to tell',
-	'models.order_changes.description': 'What was done to orders and nobody has been told yet.',
-	'models.order_changes.fields.action': 'What was done',
-	'models.order_changes.fields.by': 'By',
-	'models.order_changes.fields.order': 'Order',
-	'models.order_changes.fields.release': 'Credit release',
-	'models.order_changes.fields.facts': 'What changed',
-	'models.order_changes.fields.former_owner': 'Salesperson before',
-	'models.order_changes.fields.named': 'Known as',
-	'automations.note_order_changes.description':
-		'Keeps what was done to orders until people are told of it.',
-	'automations.order_notices.description':
-		'Tells managers, logistics and the salesperson, in the app and by email, what others did to an order.',
-	'automations.order_approved.description':
-		'Notes who asked for and who approved a change to an order, so that neither is told of it.',
-	'automations.credit_release_links.description':
-		'Links each credit release case to the sales orders of its affected delivery orders.',
 	'app.commission.description': 'What each salesperson earned and was paid.',
 	'commission.of.mine': 'My commission',
 	'commission.of.everyone': 'Everyone',

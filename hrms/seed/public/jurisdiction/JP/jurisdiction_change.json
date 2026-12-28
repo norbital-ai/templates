@@ -109,10 +109,10 @@
 					"lookup": {},
 					"references": [
 						{
-							"title": "No statute requires a retirement allowance",
-							"locator": "s.199, 203) on a slip of its own",
+							"title": "所得税法 (Income Tax Act — retirement income withholding)",
+							"locator": "arts.199, 203",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322AC0000000049",
-							"quote": "withheld when paid (所得税法 arts.199, 203) on a slip of its own; no premium is charged on it. Entry: quantity = the retirement allowance amount.",
+							"quote": "No statute requires a retirement allowance; when paid, income tax is withheld on its own slip (所得税法 arts.199, 203) and no social-insurance premium applies.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -147,10 +147,10 @@
 					"lookup": {},
 					"references": [
 						{
-							"title": "所得税法 art.28: a cash allowance paid in the month is salary income, remuneration for social insurance (健保法 art.3(5)) and",
-							"locator": "Statutory provision",
+							"title": "所得税法; 健康保険法",
+							"locator": "所得税法 art.28; 健保法 art.3(5)",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/340AC0000000033",
-							"quote": "including any excess over the night-duty or night-meal limits. Entry: quantity = the cash allowance amount; `lookup` holds the night limits above which an amount belongs here.",
+							"quote": "A cash allowance paid in the month is salary income and social-insurance remuneration, including any excess over statutory night-duty or night-meal tax-free limits.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -740,9 +740,9 @@
 					"references": [
 						{
 							"title": "労働基準法 arts.35 and 37(1) with 割増賃金令",
-							"locator": "s.35 and 37(1) with",
+							"locator": "arts.35, 37(1)",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322AC0000000049",
-							"quote": "the shift definitions mark the 法定休日; a non-statutory day off is OFF and its hours are ordinary overtime).",
+							"quote": "Work on a statutory rest day (法定休日) carries a 35% statutory premium; a non-statutory day off is paid as ordinary overtime.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -1708,10 +1708,10 @@
 					"lookup": {},
 					"references": [
 						{
-							"title": "健康保険法 art.3(5), 厚生年金保険法 art.3(1)(iii) (報酬), 雇用保険法 art.4(4) (賃金), 所得税法 art.28 (給与所得) and in the overtime base (労働基準法",
-							"locator": "Statutory provision",
+							"title": "健康保険法; 厚生年金保険法; 雇用保険法; 所得税法; 労働基準法; 最低賃金法",
+							"locator": "健保法 art.3(5); 厚年法 art.3(1)(iii); 雇保法 art.4(4); 所得税法 art.28; 最賃法 art.4(3)(iii)",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/211AC0000000070",
-							"quote": "excluded from the wage compared with the minimum wage (最低賃金法 art.4(3)(iii) with 施行規則 art.1(2)(i)).",
+							"quote": "Attendance allowance is remuneration for social insurance, employment insurance, income tax and overtime, and is excluded from the minimum-wage comparison base (最低賃金法 art.4(3)(iii) with 施行規則 art.1(2)(i)).",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -4690,7 +4690,7 @@
 							"title": "地方税法",
 							"locator": "321条の3、321条の4、321条の5",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/325AC0000000226",
-							"quote": "The employer deducts the individual resident tax each month from June to the following May in the amounts the municipality's 特別徴収税額決定通知書 states — the June amount (which carries the rounding remainder) and the July–May monthly amount — and.",
+							"quote": "The employer deducts individual resident tax each month from June to the following May in the amounts stated on the municipality's 特別徴収税額決定通知書 (the June amount carrying the rounding remainder, and the July–May monthly amount) and remits it by the 10th of the next month.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -4763,10 +4763,10 @@
 					"lookup": {},
 					"references": [
 						{
-							"title": "使用者の責に帰すべき事由による休業 (労働基準法 art.26",
-							"locator": "Statutory provision",
+							"title": "労働基準法 (Employer-attributable stoppage)",
+							"locator": "arts.12, 26",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322AC0000000049",
-							"quote": "休業手当 60% of the 平均賃金 (art.12) per scheduled day;",
+							"quote": "Employer-attributable stoppage requires 休業手当 of at least 60% of the average wage (平均賃金, art.12) per scheduled day.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -4776,10 +4776,10 @@
 					"lookup": {},
 					"references": [
 						{
-							"title": "天災事変その他の不可抗力による休業 (no 休業手当",
-							"locator": "Statutory provision",
+							"title": "労働基準法 (Force-majeure stoppage)",
+							"locator": "art.26; 基発0710第3号; 基監発0315第1号",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322AC0000000049",
-							"quote": "not attributable to the employer, 労働基準法 art.26; excluded from the 全労働日, 基発0710第3号; e.g. a natural disaster or a scheduled power cut, 平成23年3月15日 基監発0315第1号)",
+							"quote": "Stoppage not attributable to the employer (e.g. natural disaster or scheduled power cut) incurs no 休業手当 and is excluded from 全労働日.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -4789,10 +4789,10 @@
 					"lookup": {},
 					"references": [
 						{
-							"title": "正当な争議行為（同盟罷業）による不就労 (no wage for the days not worked, 民法 art.624(1)",
-							"locator": "Statutory provision",
+							"title": "民法; 労働基準法 (Lawful strike)",
+							"locator": "民法 art.624(1); 基発0710第3号; 最判昭和62年7月17日",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/129AC0000000089",
-							"quote": "excluded from the 全労働日, 基発0710第3号; non-strikers idled by a partial strike are not owed 休業手当, 最判昭和62年7月17日)",
+							"quote": "No wages are due for days not worked during a lawful strike; days are excluded from 全労働日, and non-strikers idled by a partial strike are not owed 休業手当.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -4802,10 +4802,10 @@
 					"lookup": {},
 					"references": [
 						{
-							"title": "正当なロックアウト (a defensive lockout releases the wage duty, 最判昭和50年4月25日 丸島水門事件",
-							"locator": "Statutory provision",
+							"title": "労働基準法; 最判昭和50年4月25日 (丸島水門事件)",
+							"locator": "art.26; 基発0710第3号",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322AC0000000049",
-							"quote": "excluded from the 全労働日, 基発0710第3号; an unjustified lockout is EMPLOYER_CAUSED)",
+							"quote": "A lawful defensive lockout releases the employer's wage obligation and is excluded from 全労働日; an unjustified lockout is treated as employer-caused stoppage.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -4815,10 +4815,10 @@
 					"lookup": {},
 					"references": [
 						{
-							"title": "法令・行政命令による休業 (a closure or work restriction ordered under law, e.g. 感染症法 art.18 就業制限",
-							"locator": "Statutory provision",
+							"title": "労働基準法; 感染症法 (Government-ordered closure)",
+							"locator": "労働基準法 art.26; 感染症法 art.18; 基発0710第3号",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322AC0000000049",
-							"quote": "not attributable to the employer, no 休業手当; excluded from the 全労働日 as force majeure, 基発0710第3号)",
+							"quote": "A closure or work restriction ordered under law is not attributable to the employer: no 休業手当 is due and days are excluded from 全労働日.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -5073,9 +5073,9 @@
 					"references": [
 						{
 							"title": "所得税法 art.216",
-							"locator": "Statutory provision",
+							"locator": "art.216",
 							"url": "https://www.nta.go.jp/taxes/shiraberu/taxanswer/gensen/2505.htm",
-							"quote": "an office paying fewer than 10 employees (常時十人未満) approved by the tax office pays January–June withholding by the 10th of the month after June and July–December by 20 January (NTA.",
+							"quote": "An office paying fewer than 10 employees (常時十人未満) approved by the tax office pays January–June withholding by 10 July and July–December withholding by 20 January.",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -5316,8 +5316,8 @@
 					"lookup": {},
 					"references": [
 						{
-							"title": "所得税法 arts.190–193 (the 扶養控除等申告書, 保険料控除申告書 and 基礎控除申告書 filed by then, arts.194–196)",
-							"locator": "s.190–193 (the",
+							"title": "所得税法",
+							"locator": "arts.190–196",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/340AC0000000033",
 							"quote": "Raises the year-end tax adjustment obligation for the December run.",
 							"effective_from": "2025-12-01"
@@ -5821,10 +5821,10 @@
 					},
 					"references": [
 						{
-							"title": "労働基準法 art.23(1) (7 days after the request; the due day assumes a request on the last day) and art.22",
-							"locator": "Statutory provision",
+							"title": "労働基準法",
+							"locator": "arts.22, 23(1)",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322AC0000000049",
-							"quote": "the due day assumes a request on the last day) and art.22.",
+							"quote": "Upon request by a departing employee, final wages and certificates must be delivered within seven days (due date measured from the last day when requested on exit).",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -5889,10 +5889,10 @@
 					},
 					"references": [
 						{
-							"title": "障害者の雇用の促進等に関する法律 art.43(7) with 施行規則 art.8: by 15 July, an employer bound by the employment quota",
-							"locator": "Statutory provision",
+							"title": "障害者の雇用の促進等に関する法律",
+							"locator": "art.43(7); 施行規則 art.8; 施行令 art.9 (令和5年政令第44号)",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/335AC0000000123",
-							"quote": "40.0 or more regular employees at the statutory rate of 2.5% (from 1 April 2024) (施行令 art.9 as amended by 令和5年政令第44号.",
+							"quote": "By 15 July each year, an employer with 40.0 or more regular employees reports compliance with the 2.5% statutory disability employment quota (from 1 April 2024).",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -6011,10 +6011,10 @@
 					},
 					"references": [
 						{
-							"title": "障害者の雇用の促進等に関する法律 arts.53, 56(1) with 施行規則 art.18",
-							"locator": "s.53, 56(1) with",
+							"title": "障害者の雇用の促進等に関する法律",
+							"locator": "arts.53, 56(1); 施行規則 art.18; 附則 art.4",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/335AC0000000123",
-							"quote": "an employer of more than 100 (101 or more) regular employees (附則 art.4.",
+							"quote": "An employer with more than 100 (101 or more) regular employees files the annual disability employment levy declaration.",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -6610,10 +6610,10 @@
 					},
 					"references": [
 						{
-							"title": "女性の職業生活における活躍の推進に関する法律 art.20 (as amended, from 1 April 2026",
-							"locator": "Statutory provision",
+							"title": "女性の職業生活における活躍の推進に関する法律; 一般事業主行動計画等に関する省令",
+							"locator": "法 art.20; 省令 art.19(4)",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/427AC0000000064",
-							"quote": "the gender wage gap and the female manager ratio for an employer of 101 or more, previously the wage gap for 301 or more) with 一般事業主行動計画等に関する省令 art.19(4) (\"おおむね一年に一回以上\");",
+							"quote": "From 1 April 2026, employers with 101 or more employees must publish both the gender wage gap and female manager ratio at least once a year (previously gender wage gap for 301 or more).",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -6763,9 +6763,9 @@
 					"references": [
 						{
 							"title": "労働保険の保険料の徴収等に関する法律 art.18 with 施行規則 arts.27–28",
-							"locator": "s.27–28",
+							"locator": "art.18; 施行規則 arts.27–28",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/344AC0000000084",
-							"quote": "10 July, 31 October and 31 January (14 November and 14 February for a member of a 労働保険事務組合, 施行規則 art.28(2).",
+							"quote": "Instalment payments are due 10 July, 31 October and 31 January (14 November and 14 February for members of a 労働保険事務組合 under 施行規則 art.28(2)).",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -6817,9 +6817,9 @@
 					"references": [
 						{
 							"title": "労働保険の保険料の徴収等に関する法律 art.18 with 施行規則 arts.27–28",
-							"locator": "s.27–28",
+							"locator": "art.18; 施行規則 arts.27–28",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/344AC0000000084",
-							"quote": "10 July, 31 October and 31 January (14 November and 14 February for a member of a 労働保険事務組合, 施行規則 art.28(2).",
+							"quote": "Instalment payments are due 10 July, 31 October and 31 January (14 November and 14 February for members of a 労働保険事務組合 under 施行規則 art.28(2)).",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -7495,10 +7495,10 @@
 					},
 					"references": [
 						{
-							"title": "有期労働契約の締結、更新及び雇止めに関する基準 (平成15年厚生労働省告示357号) arts.1–2 with 労働基準法 art.14(2) (renewal_count; service over a year)",
-							"locator": "s.1–2 with",
+							"title": "有期労働契約の締結、更新及び雇止めに関する基準 (平成15年厚生労働省告示357号); 労働基準法",
+							"locator": "告示 arts.1–2; 労働基準法 art.14(2)",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322AC0000000049",
-							"quote": "service over a year).",
+							"quote": "At least 30 days' advance notice of non-renewal is required where a fixed-term contract has been renewed three or more times or total service exceeds one year.",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -8158,10 +8158,10 @@
 					"lookup": {},
 					"references": [
 						{
-							"title": "育児・介護休業法 arts.21(1), 22(1) with 施行規則 art.71の2 (every employer from April 2022",
-							"locator": "s.21(1), 22(1) with",
+							"title": "育児・介護休業法; 施行規則",
+							"locator": "法 arts.21(1), 22(1), (4); 施行規則 art.71の2",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/403AC0000000076",
-							"quote": "care leave measures from April 2025, art.22(4)).",
+							"quote": "Every employer must implement childcare-leave environment measures (from April 2022) and nursing-care-leave environment measures (from April 2025, art.22(4)).",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -8191,8 +8191,8 @@
 					"lookup": {},
 					"references": [
 						{
-							"title": "労働施策の総合的な推進並びに労働者の雇用の安定及び職業生活の充実等に関する法律 art.30の2 (every employer from April 2022), 男女雇用機会均等法 arts.11, 11の3 and",
-							"locator": "s.11, 11",
+							"title": "労働施策総合推進法; 男女雇用機会均等法; 育児・介護休業法",
+							"locator": "労働施策総合推進法 art.30の2; 均等法 arts.11, 11の3; 育介法 art.25",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/341AC0000000132",
 							"quote": "Raises the harassment-prevention measures reminder on the company's change.",
 							"effective_from": "2025-12-01"
@@ -8796,9 +8796,9 @@
 					"references": [
 						{
 							"title": "個人情報保護法 art.26(1) with 施行規則 arts.7–8",
-							"locator": "s.7–8",
+							"locator": "art.26(1); 施行規則 arts.7–8",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/415AC0000000057",
-							"quote": "a leak (漏えい・滅失・毀損) of employee data is reported to the 個人情報保護委員会 where it involves 要配慮個人情報 (sensitive), property harm (financial_harm), an unlawful purpose (misconduct) or more than 1,000 people (affected_count);",
+							"quote": "A leak (漏えい・滅失・毀損) of personal data must be reported to the Personal Information Protection Commission where it involves sensitive data (要配慮個人情報), property harm, an unlawful purpose, or more than 1,000 affected individuals.",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -8864,10 +8864,10 @@
 					"lookup": {},
 					"references": [
 						{
-							"title": "所得税法 arts.190, 195の2 (基礎控除申告書, 配偶者控除等申告書, 所得金額調整控除申告書",
-							"locator": "s.190, 195",
+							"title": "所得税法; 租税特別措置法",
+							"locator": "所得税法 arts.190, 195の2, 196; 措法 arts.41の2の2, 41の3の4",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/340AC0000000033",
-							"quote": "租税特別措置法 art.41の3の4), 196 (保険料控除申告書) and 租税特別措置法 art.41の2の2 (住宅借入金等特別控除申告書): by the day of the last salary payment of the year, when the adjustment is made. Raised on the December run, due on its pay day.",
+							"quote": "Collect employee year-end adjustment declarations (基礎控除, 配偶者控除等, 所得金額調整控除, 保険料控除, 住宅借入金等特別控除) by the last salary payment date of the year.",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -8899,8 +8899,8 @@
 					},
 					"references": [
 						{
-							"title": "高年齢者等の雇用の安定等に関する法律 art.8 (a retirement age below 60 is void), art.9(1) (高年齢者雇用確保措置 to 65",
-							"locator": "Statutory provision",
+							"title": "高年齢者等の雇用の安定等に関する法律",
+							"locator": "arts.8, 9(1), 10の2",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/346AC0000000068",
 							"quote": "A mandatory retirement age is at least 60. Up to 65 the employer raises it, abolishes it or keeps on everyone who wishes (art.9), and makes an effort to offer work to 70 (art.10の2).",
 							"effective_from": "2025-12-01"
@@ -9317,9 +9317,9 @@
 					"references": [
 						{
 							"title": "労働基準法 art.36(2)(iv), (4)",
-							"locator": "Statutory provision",
+							"locator": "art.36(2)(iv), (4), (11)",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322AC0000000049",
-							"quote": "360 hours a year counted from the agreement's 起算日; else 1 January) over hours.months. 新技術・新商品等の研究開発 is outside the limits (art.36(11)).",
+							"quote": "Annual ordinary overtime is capped at 360 hours counted from the 36-agreement start date (起算日, or 1 January); R&D of new technology or products is exempt (art.36(11)).",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -9469,10 +9469,10 @@
 					},
 					"references": [
 						{
-							"title": "労働基準法 art.36(6)(iii) over hours.months",
-							"locator": "s.139–141)",
+							"title": "労働基準法",
+							"locator": "art.36(6)(iii), arts.139–141",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322AC0000000049",
-							"quote": "each month’s overtime beyond the statutory limits plus every hour worked on a statutory rest day (法定休日, day_type REST: the approved overtime of those days is counted once, as rest-day work);",
+							"quote": "Monthly overtime beyond statutory limits plus hours worked on statutory rest days (法定休日, counted once) must average under 80 hours across every 2-to-6-month span.",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -9546,9 +9546,9 @@
 					"references": [
 						{
 							"title": "労働基準法 art.36(5)",
-							"locator": "Statutory provision",
+							"locator": "art.36(5)",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322AC0000000049",
-							"quote": "the special clause may exceed 45 hours a month in at most six months of the agreement year (hours.months from the 起算日).",
+							"quote": "Under a special-clause 36 agreement, monthly overtime may exceed 45 hours in at most six months of the agreement year counted from the 起算日.",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -9794,9 +9794,9 @@
 					"references": [
 						{
 							"title": "労働基準法 art.66(2)–(3)",
-							"locator": "Statutory provision",
+							"locator": "art.66(2)–(3)",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322AC0000000049",
-							"quote": "on the worker's request no overtime, rest-day or night work (workplace case PREGNANCY_WORK_LIMIT_REQUEST).",
+							"quote": "On an expectant or nursing mother's request, the employer must not require overtime, statutory rest-day work, or night work.",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -9897,10 +9897,10 @@
 					},
 					"references": [
 						{
-							"title": "育児・介護休業法 art.16の8 (no work beyond the schedule, to pre-school age from April 2025), art.17 (at most 24 h a month and",
-							"locator": "Statutory provision",
+							"title": "育児・介護休業法",
+							"locator": "arts.16の8, 17, 18, 19, 20",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/403AC0000000076",
-							"quote": "Raises the childcare or care limits warning from the run's payslip.",
+							"quote": "Limits on overtime beyond scheduled hours (up to pre-school age from April 2025, art.16の8), monthly/annual overtime (24 h/month, 150 h/year, arts.17–18), and night work (arts.19–20) upon employee request.",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -10823,10 +10823,10 @@
 					},
 					"references": [
 						{
-							"title": "法定労働時間 1週40時間 (労働基準法 art.32(1)), 44 hours for a 特例措置対象事業場 (施行規則 art.25の2",
-							"locator": "Statutory provision",
+							"title": "労働基準法; 施行規則",
+							"locator": "法 art.32(1); 施行規則 art.25の2; 昭和63年1月1日 基発1号",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322AC0000000049",
-							"quote": "44); the week is the calendar week from (昭和63年1月1日 基発1号), read on its last day.",
+							"quote": "Statutory working hours are 40 hours per calendar week (44 hours for qualifying special-measure workplaces under 施行規則 art.25の2).",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -10971,9 +10971,9 @@
 					"references": [
 						{
 							"title": "労働基準法 art.35(1)",
-							"locator": "s.36, 37)",
+							"locator": "arts.35(1)–(2), 36, 37",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322AC0000000049",
-							"quote": "at least one rest day each week, unless the work rules use 4 rest days in 4 weeks (art.35(2). Rest-day work needs a 36 agreement and the 35% premium (arts.36, 37).",
+							"quote": "At least one rest day each week (or 4 rest days in 4 weeks under art.35(2)); rest-day work requires a 36 agreement and the 35% premium (arts.36, 37).",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -11186,9 +11186,9 @@
 					"references": [
 						{
 							"title": "労働基準法 art.66(2)",
-							"locator": "Statutory provision",
+							"locator": "art.66(2)",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/322AC0000000049",
-							"quote": "on the request of an 妊産婦 (workplace case PREGNANCY_WORK_LIMIT_REQUEST) the employer shall not make her work overtime beyond the statutory hours or on a rest day;",
+							"quote": "On the request of an expectant or nursing mother (妊産婦), the employer shall not require overtime beyond statutory hours or statutory rest-day work.",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -11318,9 +11318,9 @@
 					"references": [
 						{
 							"title": "育児・介護休業法 arts.16の8–16の9",
-							"locator": "s.16",
+							"locator": "arts.16の8–16の9",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/403AC0000000076",
-							"quote": "a worker caring for a child before school age (from April 2025) or a family member who asks (workplace case CHILDCARE_NO_OVERTIME_REQUEST) shall not be made to work beyond the scheduled hours: the approval is refused.",
+							"quote": "A worker caring for a pre-school child (from April 2025) or a family member who requests exemption shall not be required to work beyond scheduled hours.",
 							"effective_from": "2025-12-01"
 						}
 					]
@@ -11384,8 +11384,8 @@
 					},
 					"references": [
 						{
-							"title": "育児・介護休業法 arts.19–20 (workplace case CHILDCARE_NIGHT_WORK_EXEMPTION_REQUEST)",
-							"locator": "s.19–20 (workplace case CHILDCARE",
+							"title": "育児・介護休業法",
+							"locator": "arts.19–20",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/403AC0000000076",
 							"quote": "Refuses night work recorded for a worker who asked to be excused from night work for childcare or care.",
 							"effective_from": "2025-12-01"
@@ -11473,8 +11473,8 @@
 					},
 					"references": [
 						{
-							"title": "労働時間等の設定の改善に関する特別措置法 art.2(1) (the employer’s duty to try to secure rest between shifts",
-							"locator": "Statutory provision",
+							"title": "労働時間等の設定の改善に関する特別措置法",
+							"locator": "art.2(1); 令和4年厚生労働省告示第367号",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/404AC0000000090",
 							"quote": "The employer makes an effort to keep an interval between shifts: the one its rules adopt. For drivers the 改善基準告示 (令和4年厚生労働省告示第367号) sets at least 9 hours.",
 							"effective_from": "2025-12-01"
@@ -12524,10 +12524,10 @@
 					"lookup": {},
 					"references": [
 						{
-							"title": "A reimbursement of a business expense the employee paid is not remuneration (健康保険法 art.3(5)",
-							"locator": "Statutory provision",
+							"title": "健康保険法; 労働基準法; 所得税法 (Business expense reimbursement)",
+							"locator": "健保法 art.3(5); 労働基準法 art.11",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/211AC0000000070",
-							"quote": "労働の対償), not a wage and not salary income; it is paid outside gross pay against receipts.",
+							"quote": "Reimbursement of actual business expenses paid by an employee is not remuneration for labour (労働の対償), not a wage and not salary income; paid outside gross pay against receipts.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -12861,9 +12861,9 @@
 					"references": [
 						{
 							"title": "育児・介護休業法 arts.9の2–9の5",
-							"locator": "s.9",
+							"locator": "育介法 arts.9の2–9の5; 雇保法 art.61の8",
 							"url": "https://laws.e-gov.go.jp/api/1/lawdata/403AC0000000076",
-							"quote": "up to 4 weeks within 8 weeks of the birth, in up to two periods, requested 2 weeks ahead; 雇用保険法 art.61の8: 出生時育児休業給付金 paid by employment insurance. Metered per birth (event_id): 28 days.",
+							"quote": "Up to 4 weeks (28 days) per birth within 8 weeks of childbirth, in up to two periods requested 2 weeks ahead; 出生時育児休業給付金 is paid by employment insurance.",
 							"effective_from": "2025-12-01"
 						}
 					],
@@ -15658,7 +15658,7 @@
 							"title": "健康保険法; 子ども・子育て支援法",
 							"locator": "健保法156条1項、160条の2、161条; 子ども・子育て支援法71条の3",
 							"url": "https://www.kyoukaikenpo.or.jp/about/business/insurance_rate/premium_prefectures/r08/",
-							"quote": "As amended by 子ども・子育て支援法等の一部を改正する法律 (Law 47 of 2024): from the April 2026 premium (May payment) the health insurer collects the support levy with the health insurance premium on the same health 標準報酬月額 (grades 1–50, 58,000–1,390,000, not.",
+							"quote": "As amended by 子ども・子育て支援法等の一部を改正する法律 (Law 47 of 2024): from the April 2026 premium (May payment) the health insurer collects the child support levy alongside health insurance on the same health 標準報酬月額 (grades 1–50, JPY 58,000–1,390,000).",
 							"effective_from": "2026-04-01"
 						},
 						{
@@ -15731,10 +15731,10 @@
 					},
 					"references": [
 						{
-							"title": "障害者の雇用の促進等に関する法律 art.43(7) with 施行規則 art.8: by 15 July, an employer bound by the employment quota",
-							"locator": "Statutory provision",
+							"title": "障害者の雇用の促進等に関する法律",
+							"locator": "art.43(7); 施行規則 art.8; 施行令 art.9 (令和5年政令第44号)",
 							"url": "https://www.mhlw.go.jp/content/001064502.pdf",
-							"quote": "37.5 or more regular employees at the statutory rate of 2.7% (from 1 July 2026) (施行令 art.9 as amended by 令和5年政令第44号.",
+							"quote": "By 15 July each year, an employer with 37.5 or more regular employees reports compliance with the 2.7% statutory disability employment quota (from 1 July 2026).",
 							"effective_from": "2026-07-01"
 						}
 					]

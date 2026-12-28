@@ -29,6 +29,17 @@
 			? null
 			: ctx.query.commission_rules({
 					name: 'default',
+					omit: [
+						'code',
+						'currency',
+						'basis_unit',
+						'fixed_rate',
+						'spread_pct',
+						'eligibility_expression',
+						'amount_expression',
+						'parameters',
+						'paid_by'
+					],
 					where: { currency: { eq: currency } },
 					limit: 200
 				})
@@ -69,6 +80,7 @@
 		<Grid minimum="compact" gap="md">
 			<Field {ctx} name="currency" />
 			<Field {ctx} name="effective_on" />
+			<Field {ctx} name="effective_until" />
 			<Field {ctx} name="basis_unit" />
 			<Field {ctx} name="fixed_rate" />
 			<Field {ctx} name="spread_pct" />

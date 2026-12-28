@@ -34,7 +34,8 @@ export const logisticsLine = [
 	'shipped_quantity',
 	'line_closed',
 	'remaining_quantity',
-	'open_qty'
+	'open_qty',
+	'reserved'
 ] as const;
 export const logisticsDocument = [
 	'order',

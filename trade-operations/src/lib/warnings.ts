@@ -421,6 +421,9 @@ const sections = {
 	changed: ['short', 'again', 'reserved_short'],
 	/** Every morning. */
 	morning: [
+		'reservations_released',
+		'unfulfilled_so',
+		'unfulfilled_po',
 		'short',
 		'again',
 		'undelivered',
@@ -487,6 +490,9 @@ export function alertNotices(
 							reserved_short: said('reserved_short')
 						})
 					: msg('notifications.alerts.morning_body', {
+							reservations_released: said('reservations_released'),
+							unfulfilled_so: said('unfulfilled_so'),
+							unfulfilled_po: said('unfulfilled_po'),
 							short: said('short'),
 							again: said('again'),
 							undelivered: said('undelivered'),

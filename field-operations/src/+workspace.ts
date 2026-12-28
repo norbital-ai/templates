@@ -5,11 +5,6 @@ export default workspace({
 	locale: 'en-SG',
 	languages: ['en', 'zh'],
 	currency: 'SGD',
-	theme: {
-		palette: 'neutral',
-		accent: 'amber',
-		radius: 'default'
-	},
 	apps: ['field_ops_controller', 'field_ops_contractor'],
 	ai: { embeddings: ['scene', 'default'] },
 	connections: [

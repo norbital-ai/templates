@@ -73,17 +73,7 @@ export default policy({
 			update: {
 				fields: releaseFields,
 				verdict: function* (changes, ctx) {
-					// a note on the customer's aging, on a release nobody has asked for yet, decides nothing
-					const noteOnly = changes.every(({ before, set }) => {
-						const keys = Object.keys(set);
-						return (
-							before.source_status === 'blocked' &&
-							before.approval_status === 'none' &&
-							keys.length === 1 &&
-							keys[0] === 'ageing_note'
-						);
-					});
-					return noteOnly ? ctx.allow() : yield* reviewRelease(changes, ctx);
+					return yield* reviewRelease(changes, ctx);
 				}
 			}
 		},
@@ -91,6 +81,8 @@ export default policy({
 		pricing_floors: { read: { history: true } },
 		commission_rules: { read: true },
 		sys_user: { read: true },
+		sys_team: { read: true },
+		approval_request: { read: true },
 		orders: { read: { history: true } },
 		order_groups: {
 			queries: {

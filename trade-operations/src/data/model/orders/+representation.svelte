@@ -81,15 +81,25 @@
 	} from './order-delivery.js';
 	import { buildOrderFinancialLedger, type DocumentItems } from './order-history.js';
 	import OrderLineBook, { isCurrency, type LineBook } from './order-line-book.svelte';
-	import OrderGroupsEditor, { type LineFigure } from './order-groups-editor.svelte';
+	import OrderGroupsEditor, {
+		type LineFigure,
+		type LineReservationInfo
+	} from './order-groups-editor.svelte';
 	import OrderImpact from './order-impact.svelte';
 	import OrderProblems, { type OrderRelease } from './order-problems.svelte';
+	import { reservationActions, stockReadFor, type ReservationKind } from '../../../lib/cover.js';
 	import { openOf, type OrderNow } from '../../../lib/order-impact.js';
 	import { orderImpact } from '../../../lib/order-impact.svelte.js';
+	import {
+		freshAt,
+		stockProjection,
+		type ProjectedStock
+	} from '../../../lib/stock-availability.js';
 	import type { SellingNow } from '../../../lib/selling-limit.svelte.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import Quantity from '../../../lib/ui/quantity.svelte';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
+	import type { ReservationIntent } from '../../../lib/ui/reservation-dialog.svelte';
 
 	let {
 		view,
@@ -878,6 +888,61 @@
 			? { order: id, direction: direction === 'purchasing' ? 'purchasing' : 'sales', written }
 			: null
 	);
+	const minuteClock = ctx.clock('minute');
+	const showLineReservations = $derived(
+		view.mode !== 'create' &&
+			view.record.direction === 'sales' &&
+			view.record.active &&
+			Boolean(ctx.catalog?.stock_snapshots)
+	);
+	const reservationStockRead = $derived(showLineReservations ? stockReadFor(ctx) : null);
+	const reservationProjected = $derived.by(() => {
+		if (!showLineReservations || !reservationStockRead?.current || !id) return null;
+		const lineProducts = new Set(
+			reservationStockRead.current.answer.order_lines.rows
+				.filter((line) => line.order?.id === id)
+				.map((line) => line.product)
+		);
+		if (lineProducts.size === 0) return null;
+		return stockProjection(reservationStockRead.current.answer, {
+			today: day.today,
+			only: lineProducts,
+			others: reservationStockRead.current.others.rows
+		});
+	});
+	const lineReservations = $derived.by(() => {
+		const map = new Map<Id<'order_lines'>, LineReservationInfo>();
+		if (!reservationProjected || !id) return map;
+		for (const product of reservationProjected.products) {
+			for (const delivery of product.projection.deliveries) {
+				if (delivery.line.kind !== 'order' || delivery.line.orderId !== id || !delivery.line.line)
+					continue;
+				const actions = reservationActions(delivery, actorId, product.projection.deliveries);
+				map.set(delivery.line.line, { product, delivery, actions });
+			}
+		}
+		return map;
+	});
+	let activeReservation = $state<{
+		readonly product: ProjectedStock;
+		readonly intent: ReservationIntent;
+	} | null>(null);
+	const activeReservationProduct = $derived(
+		activeReservation && reservationProjected
+			? freshAt(
+					activeReservation.product,
+					reservationProjected.freshness,
+					Date.parse(minuteClock.now)
+				)
+			: null
+	);
+	function openReservation(
+		product: ProjectedStock,
+		kind: ReservationKind,
+		delivery: ReservationIntent['delivery']
+	) {
+		activeReservation = { product, intent: { kind, delivery } };
+	}
 	/** Always the last tab, and red while a delivery in it is short. */
 	const impactTabs = $derived<RecordTab[]>(
 		weighed
@@ -1246,6 +1311,10 @@
 		floors={commercial && Boolean(ctx.catalog?.pricing_floors)}
 		stock={!draft}
 		line_count={view.mode === 'create' ? 0 : (view.record.line_count ?? 0)}
+		reservation_of={showLineReservations
+			? (lineId) => lineReservations.get(lineId) ?? null
+			: undefined}
+		on_reserve={openReservation}
 		on_written={(next) => (written = next)}
 		on_sells={(next) => (sells = next)}
 		on_latest_date={(date) => {
@@ -1804,4 +1873,14 @@
 			{/snippet}
 		</Form>
 	</RecordShell>
+	{#if activeReservation && activeReservationProduct}
+		{#await import('../../../lib/ui/reservation-dialog.svelte') then { default: ReservationDialog }}
+			<ReservationDialog
+				{ctx}
+				product={activeReservationProduct}
+				intent={activeReservation.intent}
+				on_close={() => (activeReservation = null)}
+			/>
+		{/await}
+	{/if}
 {/if}

@@ -181,8 +181,15 @@ test.live('an order due soon is off the list once a delivery order is made out f
 		]);
 		t.clock.set('2026-10-12T00:00:30Z');
 		const made = yield* heard;
-		expect(made.who).toEqual(affected('anna 1', 'ben 1', 'leo 2', 'mia 2'));
-		expect(under(made.body(affected('mia 2')[0] ?? ''), NO_DO)).toEqual([]);
+		// `near` is off NO_DO once DO-1 is drafted, while remaining in daily Unfulfilled sales orders until shipped
+		expect(made.who).toEqual(affected('anna 2', 'ben 1', 'leo 3', 'mia 3'));
+		expect(under(made.body(affected('mia 3')[0] ?? ''), NO_DO)).toEqual([]);
+		expect(
+			under(
+				made.body(affected('mia 3')[0] ?? ''),
+				'Unfulfilled sales orders & downstream impact'
+			)?.join('\n')
+		).toContain('DO drafted');
 	})
 );
 
@@ -469,6 +476,16 @@ layer(office('2026-10-10T02:00:00Z'), { excludeTestServices: true })('told at on
 				yield* stock(t, '50');
 				const order = yield* sell(t, people.anna, '30', '2026-10-11');
 				const admin = yield* t.as(t.admin);
+				// Disable 08:00 no-DO auto-release for this test so missing reserved goods stay held across 2026-10-11 until the date passes
+				const settings = yield* admin.query.commercial_settings({ name: 'default', limit: 1 });
+				if (settings.rows[0]) {
+					yield* admin.update.commercial_settings([
+						{
+							target: { id: settings.rows[0].id, revision: settings.rows[0].revision },
+							set: { reservation_release_days: null }
+						}
+					]);
+				}
 				const order_lines = yield* admin.query.order_lines({
 					name: 'row',
 					where: { order: { eq: order } }

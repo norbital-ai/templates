@@ -4108,7 +4108,7 @@
 							"title": "PMK 168/2023",
 							"locator": "arts.5(3), 8, 12, 13, 15(1)–(2), 21(1); the tables are PP 58/2023 Lampiran A–C",
 							"url": "https://perpajakan.ddtc.co.id/sumber-hukum/peraturan-pusat/peraturan-menteri-keuangan-168-tahun-2023",
-							"quote": "For each tax period other than the last, PPh 21 of a permanent employee is the month's gross income (penghasilan bruto: all regular and irregular pay of the month, art.5(1), including the employer-paid JKK, JKM and BPJS Kesehatan premiums.",
+							"quote": "For each tax period other than the last, PPh 21 of a permanent employee is the month's gross income (penghasilan bruto: all regular and irregular pay of the month, art.5(1), including the employer-paid JKK, JKM and BPJS Kesehatan premiums).",
 							"effective_from": "2025-12-01"
 						},
 						{
@@ -6973,10 +6973,11 @@
 							"effective_from": "2025-12-01"
 						},
 						{
-							"title": "Minimum wages from 1 January 2025 (PP 36/2021 as amended by PP 51/2023; Permenaker 16/2024",
+							"title": "Minimum wages from 1 January 2025 (PP 36/2021 as amended by PP 51/2023; Permenaker 16/2024)",
 							"url": "https://jdih.kemnaker.go.id/asset/data_puu/PP362021.pdf",
-							"quote": "Banda Aceh 3,898,856, Aceh Tamiang 3,717,948; Sumatera Utara 22 UMKs (Kep. 188.44/833/KPTS/2024 for Medan); Jambi four (Kep. 953/Kep.Gub/DISNAKERTRANS-3.3/2024); Sumatera Selatan seven; Bengkulu four (Kep.",
-							"effective_from": "2025-01-01"
+							"quote": "Provincial (UMP) and district/city (UMK) minimum wages effective 1 January 2025 across all 38 provinces (e.g. Banda Aceh Rp3,898,856; Medan per Kep. 188.44/833/KPTS/2024; Jambi per Kep. 953/Kep.Gub/DISNAKERTRANS-3.3/2024).",
+							"effective_from": "2025-01-01",
+							"locator": "PP 36/2021 arts.23, 25; Permenaker 16/2024"
 						}
 					],
 					"lookup": {}
@@ -17552,7 +17553,7 @@
 							"title": "UU 27/2026 art.121(4); UU 4/2024 art.4(2)(b)",
 							"locator": "art.121(4)",
 							"url": "https://jdih.kemnaker.go.id/asset/data_puu/2026uu027.pdf",
-							"quote": "1.5 calendar months (45 calendar days) paid rest after miscarriage).",
+							"quote": "1.5 calendar months (45 calendar days) paid rest after miscarriage.",
 							"effective_from": "2026-10-28"
 						}
 					],
