@@ -31,15 +31,20 @@
 			}
 		];
 	});
+	const formatSpread = (value: unknown): string => {
+		const num = Number(value);
+		if (!Number.isFinite(num)) return String(value);
+		const rounded = Math.round(num * 100) / 100;
+		const normalized = Object.is(rounded, -0) ? 0 : rounded;
+		return format({ kind: 'decimal', scale: 2 }, normalized.toFixed(2), { locale: ctx.locale });
+	};
 </script>
 
 {#snippet spreadCell({ value }: { value: unknown })}
 	{#if value == null || value === ''}
 		<span class="text-muted-foreground">—</span>
 	{:else}
-		<span class="tabular-nums">
-			{format({ kind: 'decimal', scale: 2 }, String(value), { locale: ctx.locale })}
-		</span>
+		<span class="tabular-nums">{formatSpread(value)}</span>
 	{/if}
 {/snippet}
 
@@ -64,15 +69,15 @@
 				order_by={[{ status: 'asc' }, { period: 'desc' }, { received_on: 'desc' }]}
 				page_size={50}
 				columns={[
-					{ field: 'reference', width: 164 },
-					{ field: 'order', width: 120 },
+					{ field: 'reference', width: 148 },
+					{ field: 'order', width: 136 },
 					{ field: 'received', width: 112 },
-					{ field: 'due_on', width: 92 },
-					{ field: 'received_on', width: 92 },
+					{ field: 'due_on', width: 96 },
+					{ field: 'received_on', width: 96 },
 					{ field: 'amount', width: 96 },
-					{ field: 'spread', width: 92, align: 'end', cell: spreadCell },
-					{ field: 'product', width: 128 },
-					{ field: 'reason', width: 236 },
+					{ field: 'spread', width: 110, align: 'end', cell: spreadCell },
+					{ field: 'product', width: 120 },
+					{ field: 'reason', width: 228 },
 					{ field: 'paid_before', width: 100 },
 					{ field: 'period', width: 96 }
 				]}

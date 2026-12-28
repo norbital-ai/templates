@@ -876,7 +876,7 @@
 						{
 							key: 'reserved',
 							label: ctx.t('models.order_lines.fields.reserved'),
-							width: 212,
+							width: 180,
 							cell: reservedCell
 						}
 					]
@@ -886,7 +886,7 @@
 						{
 							key: 'unit_price',
 							label: head('unit_price'),
-							width: wide('unit_price') ? 188 : 112,
+							width: wide('unit_price') ? 188 : 124,
 							align: 'end' as const,
 							cell: unitPriceCell
 						},
@@ -928,7 +928,7 @@
 						{
 							key: 'total',
 							label: head('total'),
-							width: 120,
+							width: 138,
 							align: 'end' as const,
 							cell: totalCell
 						}
