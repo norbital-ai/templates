@@ -10,8 +10,8 @@
 		"format": "prettier --write ."
 	},
 	"dependencies": {
-		"@norbital-ai/fuselage": "0.0.139",
-		"@norbital-ai/ui": "0.0.109",
+		"@norbital-ai/fuselage": "0.0.140",
+		"@norbital-ai/ui": "0.0.110",
 		"effect": "4.1.7",
 		"pdf-lib": "1.17.1",
 		"svelte": "5.59.2",
@@ -25,7 +25,7 @@
 		"@effect/vitest": "4.1.7",
 		"@sveltejs/vite-plugin-svelte": "7.3.2",
 		"happy-dom": "21.0.4",
-		"@norbital-ai/fuselage-cli": "0.0.139"
+		"@norbital-ai/fuselage-cli": "0.0.140"
 	},
 	"trustedDependencies": [
 		"esbuild",
