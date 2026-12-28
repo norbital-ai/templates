@@ -39,15 +39,21 @@
 		{#each shown as row, index (row.key)}
 			<dl
 				class={cn(
-					'grid grid-cols-2 gap-x-4 gap-y-1 @xl:grid-cols-[repeat(var(--across),minmax(0,1fr))]',
-					index > 0 && '@max-xl:border-t @max-xl:pt-1'
+					across <= 3
+						? 'grid grid-cols-2 gap-x-4 gap-y-1 @md:grid-cols-[repeat(var(--across),minmax(0,1fr))]'
+						: 'grid grid-cols-2 gap-x-4 gap-y-1 @xl:grid-cols-[repeat(var(--across),minmax(0,1fr))]',
+					index > 0 &&
+						(across <= 3 ? '@max-md:border-t @max-md:pt-1' : '@max-xl:border-t @max-xl:pt-1')
 				)}
 			>
 				{#each row.figures as figure (figure.label)}
 					<div class="min-w-0">
 						<!-- said once, over the first line -->
 						<dt
-							class={cn('truncate text-xs text-muted-foreground', index > 0 && '@xl:sr-only')}
+							class={cn(
+								'truncate text-xs text-muted-foreground',
+								index > 0 && (across <= 3 ? '@md:sr-only' : '@xl:sr-only')
+							)}
 							title={figure.label}
 						>
 							{figure.label}

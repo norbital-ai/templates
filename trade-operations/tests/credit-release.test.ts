@@ -111,13 +111,21 @@ it('allocates ordered DO slots within a credit limit ceiling', () => {
 		limitNeeded: '1400.00',
 		availableAfter: '0.00'
 	});
-	// Zero fit: cap 1050 cannot fit even the first 200 DO when owed is 900
+	// Zero fit: cap 1050 cannot fit even the first 200 DO when owed is 900; Kingdee leaves limit at 1000
 	expect(allocateDeliverySlots('1000.00', '1050.00', '900.00', dos)).toMatchObject({
 		fitting: [],
 		overflow: dos,
 		usedAfter: '900.00',
 		limitNeeded: '1000.00',
-		availableAfter: '150.00'
+		availableAfter: '100.00'
+	});
+	// Ceiling above needed: limit 10000 -> cap 50000 for one 29000 DO raises limit to 29000 leaving 0 available
+	expect(
+		allocateDeliverySlots('10000.00', '50000.00', '0.00', [{ fid: '1', amount: '29000.00' }])
+	).toMatchObject({
+		usedAfter: '29000.00',
+		limitNeeded: '29000.00',
+		availableAfter: '0.00'
 	});
 });
 

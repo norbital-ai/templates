@@ -319,6 +319,7 @@
 			{
 				field: ctx.catalog?.orders?.fields?.kingdee ? 'kingdee' : 'linked',
 				label: ctx.t('component.order_status'),
+				width: 210,
 				cell: orderStatusCell
 			},
 			{ field: 'open_line_count', cell: balanceCell },

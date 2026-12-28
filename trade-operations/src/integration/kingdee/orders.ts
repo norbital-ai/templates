@@ -877,7 +877,8 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 					page
 				)
 			: [];
-	// batches no line is left in, but those a person added to fill: gone once Kingdee holds no line due on their date
+	// batches no line is left in (synced from Kingdee or already pushed to Kingdee), except newly added local
+	// unsynced batches waiting for lines: gone once Kingdee holds no line due on their date
 	const vacated = new Map<
 		Id<'orders'>,
 		Pick<Row<'order_groups'>, 'estimated_delivery_date' | 'source_key'>[]
@@ -893,7 +894,7 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 						is: { ledger: { eq: instance }, linked: { eq: true }, active: { eq: true } }
 					},
 					lines: { none: {} },
-					created_by: { is_null: true }
+					or: [{ created_by: { is_null: true } }, { $sync: { kingdee: { status: { eq: 'ok' } } } }]
 				},
 				limit: 1000
 			},

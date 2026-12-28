@@ -43,6 +43,7 @@
 		Alert,
 		Badge,
 		Button,
+		Changed,
 		Combobox,
 		Editor,
 		EmptyState,
@@ -53,6 +54,8 @@
 		Show,
 		Tooltip,
 		format,
+		open_record,
+		use_held_changes,
 		type FormState,
 		type NestedTableColumn,
 		type Row
@@ -123,6 +126,7 @@
 	} = $props();
 
 	const day = ctx.clock('day');
+	const held = use_held_changes();
 	const isSales = $derived(form.get('direction') !== 'purchasing');
 	const currency = $derived(
 		typeof form.get('currency') === 'string' && form.get('currency') !== ''
@@ -769,7 +773,11 @@
 		draftLines = [...draftLines, blankLine(groupId)];
 	};
 
-	const isExpanded = (groupId: string, index: number) => expandedIds[groupId] ?? index === 0;
+	const firstNonEmpty = $derived(
+		batches.findIndex((g) => linesIn(g.id).length + typedIn(g.id).length > 0)
+	);
+	const isExpanded = (groupId: string, index: number) =>
+		expandedIds[groupId] ?? (firstNonEmpty >= 0 ? index === firstNonEmpty : index === 0);
 	const toggleExpanded = (groupId: string, index: number) => {
 		expandedIds = { ...expandedIds, [groupId]: !isExpanded(groupId, index) };
 	};
@@ -834,14 +842,14 @@
 		const head = (field: LineField | 'product' | 'total') =>
 			ctx.t(`models.order_lines.fields.${field}`);
 		return [
-			{ key: 'product', label: head('product'), width: adding ? 240 : 224, cell: productCell },
+			{ key: 'product', label: head('product'), width: adding ? 228 : 172, cell: productCell },
 			...(shown.moving
-				? [{ key: 'group', label: head('group'), width: 200, cell: groupCell }]
+				? [{ key: 'group', label: head('group'), width: 184, cell: groupCell }]
 				: []),
 			{
 				key: 'quantity',
 				label: head('quantity'),
-				width: wide('quantity') ? 156 : 112,
+				width: wide('quantity') ? 148 : 96,
 				align: 'end' as const,
 				cell: quantityCell
 			},
@@ -850,14 +858,14 @@
 						{
 							key: 'posted',
 							label: ctx.t('component.order_fulfilled'),
-							width: 112,
+							width: 88,
 							align: 'end' as const,
 							cell: postedCell
 						},
 						{
 							key: 'open',
 							label: ctx.t('component.order_line_balance'),
-							width: 112,
+							width: 88,
 							align: 'end' as const,
 							cell: openCell
 						}
@@ -868,7 +876,7 @@
 						{
 							key: 'reserved',
 							label: ctx.t('models.order_lines.fields.reserved'),
-							width: 248,
+							width: 212,
 							cell: reservedCell
 						}
 					]
@@ -878,7 +886,7 @@
 						{
 							key: 'unit_price',
 							label: head('unit_price'),
-							width: wide('unit_price') ? 200 : 128,
+							width: wide('unit_price') ? 188 : 112,
 							align: 'end' as const,
 							cell: unitPriceCell
 						},
@@ -887,13 +895,13 @@
 									{
 										key: 'floor',
 										label: ctx.t('component.pricing_floor_check'),
-										width: 248,
+										width: 192,
 										cell: floorCell
 									},
 									{
 										key: 'delta',
 										label: ctx.t('component.floor_delta'),
-										width: 148,
+										width: 120,
 										align: 'end' as const,
 										cell: deltaCell
 									}
@@ -904,7 +912,7 @@
 									{
 										key: 'discount_pct',
 										label: head('discount_pct'),
-										width: wide('discount_pct') ? 96 : 80,
+										width: wide('discount_pct') ? 92 : 72,
 										align: 'end' as const,
 										cell: discountCell
 									}
@@ -913,14 +921,14 @@
 						{
 							key: 'tax_rate',
 							label: head('tax_rate'),
-							width: wide('tax_rate') ? 96 : 80,
+							width: wide('tax_rate') ? 92 : 64,
 							align: 'end' as const,
 							cell: taxRateCell
 						},
 						{
 							key: 'total',
 							label: head('total'),
-							width: 140,
+							width: 120,
 							align: 'end' as const,
 							cell: totalCell
 						}
@@ -931,7 +939,7 @@
 						{
 							key: 'packaging',
 							label: head('packaging'),
-							width: wide('packaging') ? 168 : 120,
+							width: wide('packaging') ? 160 : 116,
 							cell: packagingCell
 						}
 					]
@@ -941,13 +949,13 @@
 						{
 							key: 'purchase_order_no',
 							label: head('purchase_order_no'),
-							width: wide('purchase_order_no') ? 168 : 152,
+							width: wide('purchase_order_no') ? 160 : 140,
 							cell: purchaseOrderCell
 						}
 					]
 				: []),
 			...(adding || (editing && Boolean(lineInput?.delete))
-				? [{ key: 'remove', label: '', width: 56, cell: removeCell }]
+				? [{ key: 'remove', label: '', width: 52, cell: removeCell }]
 				: [])
 		];
 	};
@@ -984,26 +992,28 @@
 		{@const drafted = typedIn(shown.id)}
 		{@const added = draftGroups.some((g) => g.id === shown.id)}
 		{@const bare = stored.length + drafted.length === 0}
-		{@render batch({
-			...shown,
-			index,
-			stored,
-			drafted,
-			bare,
-			on_date:
-				mode === 'create' ||
-				(added && editing) ||
-				(changeable && groupInput?.update?.columns.includes('estimated_delivery_date'))
-					? (next) => setBatchDate(shown.id, next)
-					: null,
-			on_remove:
-				typing && batches.length > 1 && added
-					? () => removeDraftBatch(shown.id)
-					: editing && batches.length > 1 && bare && groupInput?.delete
-						? () => (removedGroups = [...removedGroups, shown.id])
+		{#if !(bare && !typing && firstNonEmpty >= 0)}
+			{@render batch({
+				...shown,
+				index,
+				stored,
+				drafted,
+				bare,
+				on_date:
+					mode === 'create' ||
+					(added && editing) ||
+					(changeable && groupInput?.update?.columns.includes('estimated_delivery_date'))
+						? (next) => setBatchDate(shown.id, next)
 						: null,
-			on_add: adding ? () => addDraftLine(shown.id) : null
-		})}
+				on_remove:
+					typing && batches.length > 1 && added
+						? () => removeDraftBatch(shown.id)
+						: editing && batches.length > 1 && bare && groupInput?.delete
+							? () => (removedGroups = [...removedGroups, shown.id])
+							: null,
+				on_add: adding ? () => addDraftLine(shown.id) : null
+			})}
+		{/if}
 	{/each}
 
 	{#if ungroupedSavedLines.length > 0}
@@ -1085,9 +1095,28 @@
 						/>
 					</div>
 				{:else}
-					<span class="tabular-nums">
-						{format({ kind: 'date' }, shown.date, { locale: ctx.locale })}
-					</span>
+					{@const dateWas = held?.was('order_groups', shown.id, 'estimated_delivery_date', {
+						estimated_delivery_date: shown.date
+					})}
+					{#if dateWas && dateWas.value !== shown.date}
+						<span
+							class="tabular-nums"
+							{@attach held?.draws('order_groups', shown.id, 'estimated_delivery_date')}
+						>
+							<Changed>
+								{#snippet was()}
+									{format({ kind: 'date' }, String(dateWas.value ?? ''), { locale: ctx.locale })}
+								{/snippet}
+								{#snippet now()}
+									{format({ kind: 'date' }, shown.date, { locale: ctx.locale })}
+								{/snippet}
+							</Changed>
+						</span>
+					{:else}
+						<span class="tabular-nums">
+							{format({ kind: 'date' }, shown.date, { locale: ctx.locale })}
+						</span>
+					{/if}
 				{/if}
 				{#if shown.on_remove}
 					<Button
@@ -1234,7 +1263,18 @@
 			</span>
 		</div>
 	{:else}
-		{@render amount(shownLine(row.line)['quantity'] ?? null, row.line.unit)}
+		{@const qtyVal = shownLine(row.line)['quantity'] ?? null}
+		{@const qtyWas = held?.was('order_lines', row.line.id, 'quantity', row.line)}
+		{#if qtyWas && !same(qtyWas.value, qtyVal)}
+			<span {@attach held?.draws('order_lines', row.line.id, 'quantity')}>
+				<Changed dense>
+					{#snippet was()}{@render amount(qtyWas.value, row.line.unit)}{/snippet}
+					{#snippet now()}{@render amount(qtyVal, row.line.unit)}{/snippet}
+				</Changed>
+			</span>
+		{:else}
+			{@render amount(qtyVal, row.line.unit)}
+		{/if}
 	{/if}
 {/snippet}
 
@@ -1303,7 +1343,19 @@
 					</Button>
 				{/each}
 			{:else if line.$approval}
-				<Badge variant="outline">{ctx.t('cover.flag.held')}</Badge>
+				<button
+					type="button"
+					class="focus-visible:ring-ring/40 inline-flex cursor-pointer items-center rounded-badge outline-none focus-visible:ring-2"
+					onclick={() => open_record('order_lines', line.id)}
+				>
+					<Badge
+						variant="outline"
+						class="gap-1 border-tone-warning-border bg-tone-warning-bg text-tone-warning-text hover:opacity-85"
+					>
+						{ctx.t('cover.flag.held')}
+						<Icon name="lucide:arrow-up-right" class="size-3 shrink-0" />
+					</Badge>
+				</button>
 			{/if}
 		</Inline>
 	{:else}
@@ -1340,14 +1392,43 @@
 			/>
 		</div>
 	{:else}
-		<UnitPriceInput
-			{ctx}
-			value={shownLine(row.line)['unit_price'] ?? null}
-			unit={row.line.unit}
-			{...currency ? { currency } : {}}
-			readonly
-			dense
-		/>
+		{@const priceVal = shownLine(row.line)['unit_price'] ?? null}
+		{@const priceWas = held?.was('order_lines', row.line.id, 'unit_price', row.line)}
+		{#if priceWas && !same(priceWas.value, priceVal)}
+			<span {@attach held?.draws('order_lines', row.line.id, 'unit_price')}>
+				<Changed dense>
+					{#snippet was()}
+						<UnitPriceInput
+							{ctx}
+							value={priceWas.value}
+							unit={row.line.unit}
+							{...currency ? { currency } : {}}
+							readonly
+							dense
+						/>
+					{/snippet}
+					{#snippet now()}
+						<UnitPriceInput
+							{ctx}
+							value={priceVal}
+							unit={row.line.unit}
+							{...currency ? { currency } : {}}
+							readonly
+							dense
+						/>
+					{/snippet}
+				</Changed>
+			</span>
+		{:else}
+			<UnitPriceInput
+				{ctx}
+				value={priceVal}
+				unit={row.line.unit}
+				{...currency ? { currency } : {}}
+				readonly
+				dense
+			/>
+		{/if}
 	{/if}
 {/snippet}
 
@@ -1359,7 +1440,30 @@
 
 {#snippet taxRateCell({ row }: LineCell)}{@render percent(row, 'tax_rate')}{/snippet}
 
-{#snippet totalCell({ row }: LineCell)}{@render figure(nowOf(row), 'total')}{/snippet}
+{#snippet totalCell({ row }: LineCell)}
+	{#if row.kind === 'stored'}
+		{@const lineTotalVal = 'total' in row.line ? row.line.total : null}
+		{@const lineCurrency = currency ?? ('currency' in row.line ? row.line.currency : undefined)}
+		{@const totalWas = held?.was('order_lines', row.line.id, 'total', row.line)}
+		{#if totalWas && !same(totalWas.value, lineTotalVal)}
+			<span {@attach held?.draws('order_lines', row.line.id, 'total')}>
+				<Changed dense>
+					{#snippet was()}
+						{format({ kind: 'money' }, totalWas.value, {
+							locale: ctx.locale,
+							...(lineCurrency ? { currency: lineCurrency } : {})
+						})}
+					{/snippet}
+					{#snippet now()}{@render figure(nowOf(row), 'total')}{/snippet}
+				</Changed>
+			</span>
+		{:else}
+			{@render figure(nowOf(row), 'total')}
+		{/if}
+	{:else}
+		{@render figure(nowOf(row), 'total')}
+	{/if}
+{/snippet}
 
 {#snippet packagingCell({ row }: LineCell)}
 	{#if row.kind === 'drafted'}

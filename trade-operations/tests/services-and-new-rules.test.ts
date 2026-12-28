@@ -756,3 +756,37 @@ it.live(
 			expect(nextPoRows[0]).toContain('No downstream shortage');
 		})
 );
+
+it.live(
+	'ranks shortage-causing POs first and omits non-shortage overdue duplicates from unfulfilled impact tables',
+	() =>
+		Effect.gen(function* () {
+			const { t, people } = yield* open('2026-10-09T10:00:00Z');
+			const heard = yield* listener(t, people);
+			// 20 MT on hand; old overdue PO (2026-09-01, no shortage relief since upcoming PO covers);
+			// upcoming PO-A (due in 1d, 5 MT, no shortage if lost); upcoming PO-B (due in 2d, 40 MT, causes -30 MT shortage!)
+			yield* stock(t, '20');
+			const stalePo = yield* buy(t, people.pat, '10', '2026-09-01');
+			const smallPo = yield* buy(t, people.pat, '5', '2026-10-11');
+			const criticalPo = yield* buy(t, people.pat, '40', '2026-10-12');
+			const so = yield* sell(t, people.ben, '50', '2026-10-15');
+			t.clock.advance('15s');
+			yield* heard;
+
+			t.clock.set('2026-10-10T00:00:30Z');
+			const morning = yield* heard;
+			const number = yield* numbers(t, [stalePo, smallPo, criticalPo, so]);
+			const miaTitle = morning.who.find((w) => w.startsWith('mia: ')) ?? '';
+			const poRows = under(
+				morning.body(miaTitle),
+				'Unfulfilled purchase orders & downstream impact'
+			);
+			// Critical shortage-causing PO must appear FIRST ahead of non-shortage upcoming PO
+			expect(poRows[0]).toContain(number(criticalPo));
+			expect(poRows[0]).toContain(`1 downstream SO short: ${number(so)}`);
+			// Non-shortage stale overdue PO must NOT duplicate into unfulfilled impact table (it lives in Purchase overdue)
+			expect(poRows.join('\n')).not.toContain(number(stalePo));
+			const overduePoRows = under(morning.body(miaTitle), 'Purchase overdue');
+			expect(overduePoRows.join('\n')).toContain(number(stalePo));
+		})
+);

@@ -364,16 +364,17 @@ export type SlotAllocation<T extends { readonly fid: string }> = {
 	readonly overflow: readonly T[];
 	/** Running credit used after auditing every fitting DO. */
 	readonly usedAfter: string;
-	/** Minimum credit limit required to audit every fitting DO (`max(currentLimit, usedAfter)`). */
+	/** Minimum credit limit required to audit every fitting DO (`max(currentLimit, usedAfter)`), matching what Kingdee writes. */
 	readonly limitNeeded: string;
-	/** Available credit remaining under `effectiveLimit` after auditing every fitting DO. */
+	/** Available credit remaining under `limitNeeded` after auditing every fitting DO (`limitNeeded - usedAfter`). */
 	readonly availableAfter: string;
 };
 
 /**
  * Deterministic slot allocation across ordered DOs given the customer's live `owed` balance and a target credit limit
  * ceiling (`max(currentLimit, ceiling)`). Walks DOs in order: each DO that keeps running exposure `<= effectiveLimit`
- * fits and will be audited; any DO that exceeds the ceiling stays blocked for the next cycle.
+ * fits and will be audited; any DO that exceeds the ceiling stays blocked for the next cycle. Kingdee raises the limit
+ * just enough to fit those DOs (`limitNeeded = max(currentLimit, usedAfter)`), never past `ceilingLimit`.
  */
 export function allocateDeliverySlots<
 	T extends { readonly fid: string; readonly amount: string | null }
@@ -399,12 +400,13 @@ export function allocateDeliverySlots<
 			overflow.push(item);
 		}
 	}
+	const limitAfter = BigDecimal.max(liveLimit, running);
 	return {
 		fitting,
 		overflow,
 		usedAfter: Decimal.text(running, 2),
-		limitNeeded: Decimal.text(BigDecimal.max(liveLimit, running), 2),
-		availableAfter: Decimal.text(BigDecimal.subtract(effective, running), 2)
+		limitNeeded: Decimal.text(limitAfter, 2),
+		availableAfter: Decimal.text(BigDecimal.subtract(limitAfter, running), 2)
 	};
 }
 

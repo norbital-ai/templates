@@ -33,6 +33,16 @@
 	});
 </script>
 
+{#snippet spreadCell({ value }: { value: unknown })}
+	{#if value == null || value === ''}
+		<span class="text-muted-foreground">—</span>
+	{:else}
+		<span class="tabular-nums">
+			{format({ kind: 'decimal', scale: 2 }, String(value), { locale: ctx.locale })}
+		</span>
+	{/if}
+{/snippet}
+
 <RecordShell
 	{ctx}
 	of="commission_statements"
@@ -54,17 +64,17 @@
 				order_by={[{ status: 'asc' }, { period: 'desc' }, { received_on: 'desc' }]}
 				page_size={50}
 				columns={[
-					'reference',
-					'order',
-					'received',
-					'due_on',
-					'received_on',
-					'amount',
-					'spread',
-					'product',
-					'reason',
-					'paid_before',
-					'period'
+					{ field: 'reference', width: 164 },
+					{ field: 'order', width: 120 },
+					{ field: 'received', width: 112 },
+					{ field: 'due_on', width: 92 },
+					{ field: 'received_on', width: 92 },
+					{ field: 'amount', width: 96 },
+					{ field: 'spread', width: 92, align: 'end', cell: spreadCell },
+					{ field: 'product', width: 128 },
+					{ field: 'reason', width: 236 },
+					{ field: 'paid_before', width: 100 },
+					{ field: 'period', width: 96 }
 				]}
 				toolbar={{ new: false, delete: false }}
 			/>

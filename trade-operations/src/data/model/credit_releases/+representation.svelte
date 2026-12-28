@@ -10,6 +10,7 @@
 		Field,
 		FieldControl,
 		Form,
+		Icon,
 		MoneyInput,
 		RecordShell,
 		Section,
@@ -636,7 +637,7 @@
 		? { values: view.values }
 		: {
 				id: view.record.id,
-				lock: ctx.t('component.readonly')
+				...(!canRequest && !canAuditAgain ? { lock: ctx.t('component.readonly') } : {})
 			}}
 	{...canRequest
 		? { footer_actions: requestActions }
@@ -698,9 +699,21 @@
 											label={ctx.t('component.credit_release_ar_ageing')}
 											readonly
 										>
-											<Badge variant="warning">
-												{ctx.t('component.credit_release_ar_ageing_overdue')}
-											</Badge>
+											<button
+												type="button"
+												class="focus-visible:ring-ring/40 inline-flex cursor-pointer items-center rounded-badge outline-none focus-visible:ring-2"
+												onclick={(e) => {
+													e.currentTarget
+														.closest('[role="dialog"], [data-record-shell]')
+														?.querySelector<HTMLButtonElement>('[role="tab"][id$="-tab-credit"]')
+														?.click();
+												}}
+											>
+												<Badge variant="warning" class="gap-1 hover:opacity-85">
+													{ctx.t('component.credit_release_ar_ageing_overdue')}
+													<Icon name="lucide:arrow-right" class="size-3 shrink-0" />
+												</Badge>
+											</button>
 										</FieldControl>
 									{/if}
 								</Grid>
