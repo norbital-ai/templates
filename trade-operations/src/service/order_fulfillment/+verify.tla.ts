@@ -39,7 +39,11 @@ export function setFulfillmentCase(s: ShippedCase, f: FallbackMode, e: boolean) 
 export function orderFulfillmentSound() {
 	const orderId = testId<'orders'>('ord-1');
 	const lineId = testId<'order_lines'>('line-1');
-	if (fulfillmentLines(orderId).where.order.eq !== orderId) return false;
+	if (
+		fulfillmentLines(orderId).name !== 'unpriced' ||
+		fulfillmentLines(orderId).where.order.eq !== orderId
+	)
+		return false;
 	if (orderDeliveries(orderId).where.kind.eq !== 'delivery') return false;
 
 	const d1 = PlainDate.make('2026-04-10');

@@ -496,7 +496,7 @@ export function buildOrderNotices(
 			via: ['email'] as const,
 			link: item.orderId
 				? { model: 'orders' as const, id: item.orderId }
-				: { path: '/app/operations/trade/orders' },
+				: { path: item.label.badges.includes('PO') ? '/app/purchasing' : '/app/sales' },
 			once: item.dedupe
 		};
 	};
@@ -558,7 +558,11 @@ export function buildOrderNotices(
 					rows: tableRows(rows)
 				}),
 				via: ['email'] as const,
-				link: { path: '/app/operations/trade/orders' },
+				link: {
+					path: batch.every((item) => item.label.badges.includes('PO'))
+						? '/app/purchasing'
+						: '/app/sales'
+				},
 				once: `${action}:many:${stableHash(batch.map((i) => i.dedupe).join('|'))}`
 			});
 		}

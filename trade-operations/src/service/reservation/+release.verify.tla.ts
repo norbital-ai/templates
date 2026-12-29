@@ -3,6 +3,7 @@ import { PlainDate, type Id } from '@norbital-ai/fuselage/pure';
 import { staffOf } from '../order_notices/+service.js';
 import {
 	releasedReservationFindings,
+	reservationExpiry,
 	selectLapsedReservations,
 	selectReservationsWithoutDo
 } from './+service.ts';
@@ -82,5 +83,25 @@ export function reservationAutoReleaseGuardsSound() {
 		})),
 		staff
 	);
-	return findings.length === selected.length;
+	if (findings.length !== selected.length) return false;
+
+	// Verify reservationExpiry across undated, lapsed, auto-release cutoff, at-risk window, and midnight-after-due
+	if (reservationExpiry(null, 1, TODAY).kind !== 'undated') return false;
+	const expWithRule = reservationExpiry(dueDate, 1, TODAY);
+	if (dueOffset === 'past' && expWithRule.kind !== 'lapsed') return false;
+	if (
+		dueOffset === 'within' &&
+		(expWithRule.kind !== 'no_do_cutoff' ||
+			expWithRule.releaseDate !== TODAY ||
+			expWithRule.daysLeft !== 0)
+	)
+		return false;
+	if (dueOffset === 'far' && (expWithRule.kind !== 'no_do_cutoff' || expWithRule.daysLeft !== 4))
+		return false;
+	const expAtRisk = reservationExpiry(TODAY, 2, TODAY);
+	if (expAtRisk.kind !== 'at_risk_no_do') return false;
+	const expMidnight = reservationExpiry(dueDate, null, TODAY);
+	if (dueOffset === 'past' && expMidnight.kind !== 'lapsed') return false;
+	if (dueOffset !== 'past' && expMidnight.kind !== 'midnight_after_due') return false;
+	return true;
 }

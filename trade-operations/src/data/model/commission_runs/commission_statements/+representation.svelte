@@ -48,6 +48,10 @@
 	{/if}
 {/snippet}
 
+{#snippet statementSummary()}
+	<ReportTotals rows={figures} labels={[]} />
+{/snippet}
+
 <RecordShell
 	{ctx}
 	of="commission_statements"
@@ -59,7 +63,6 @@
 >
 	{#if statement !== null}
 		<Stack size="fill" gap="md">
-			<ReportTotals rows={figures} labels={[]} />
 			<Table
 				{ctx}
 				of="commission_lines"
@@ -81,7 +84,12 @@
 					{ field: 'paid_before', width: 100 },
 					{ field: 'period', width: 96 }
 				]}
-				toolbar={{ new: false, delete: false }}
+				summary={statementSummary}
+				toolbar={{
+					title: ctx.t('models.commission_lines.label'),
+					new: false,
+					delete: false
+				}}
 			/>
 		</Stack>
 	{/if}

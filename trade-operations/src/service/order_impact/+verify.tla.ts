@@ -4,7 +4,7 @@ import type { InstanceId } from '@norbital-ai/fuselage';
 import type { StockAvailabilityAnswer } from '../stock_availability/+service.js';
 import { openOf, orderImpactOf, summarizeOrderImpact } from './+service.ts';
 
-type DraftMode = 'sales_short' | 'sales_undated' | 'purchase_covers';
+type DraftMode = 'sales_short' | 'sales_less' | 'sales_undated' | 'purchase_covers';
 type ShippedCase = '0' | '4' | '10';
 
 const TODAY = PlainDate.make('2026-06-15');
@@ -56,8 +56,9 @@ export function orderImpactAndOpenQtySound() {
 	const obs = Instant.make('2026-06-15T09:55:00.000Z');
 	const createdAt = Instant.make('2026-06-14T00:00:00.000Z');
 
-	// Warehouse has 10t stock; existing SO on DUE_2 wants 8t (covered when draftMode != purchase_covers, short when 12t wanted).
-	const existingWanted = draftMode === 'purchase_covers' ? '12' : '8';
+	// Warehouse has 10t stock; existing SO on DUE_2 wants 8t (short when draft takes 5t), 4t (less cushion when draft takes 5t), or 12t (covered by 5t PO).
+	const existingWanted =
+		draftMode === 'purchase_covers' ? '12' : draftMode === 'sales_less' ? '4' : '8';
 	const committed: StockAvailabilityAnswer = {
 		sys_integration: {
 			rows: [
@@ -172,11 +173,32 @@ export function orderImpactAndOpenQtySound() {
 	);
 
 	const summary = summarizeOrderImpact(result.affected, result.uncounted);
+	const managerSummary = summarizeOrderImpact(result.affected, result.uncounted, {
+		includeLess: true
+	});
 	if (summary.actionable.some((a) => a.part === 'less')) return false;
 	if (summary.ownShort + summary.ownCovered !== summary.ownTotal) return false;
+	if (managerSummary.downstreamLessCount !== summary.downstreamLessCount) return false;
 
 	if (draftMode === 'sales_undated') {
-		return result.uncounted.has('no_date') && result.affected.length === 0 && summary.hasUncounted;
+		return (
+			result.uncounted.has('no_date') &&
+			result.affected.length === 0 &&
+			summary.hasUncounted &&
+			managerSummary.actionable.length === 0
+		);
+	}
+	if (draftMode === 'sales_less') {
+		// Own line takes 5t on DUE_1 -> existing 4t on DUE_2 stays covered (10 - 5 - 4 = 1t left, was 6t left):
+		// hidden from regular users (`summary`), visible in full detail to approving managers (`managerSummary`).
+		const hasLess = result.affected.some((a) => a.part === 'less' && a.delivery.line.lineId === l1);
+		return (
+			hasLess &&
+			summary.downstreamShortCount === 0 &&
+			summary.downstreamLessCount === 1 &&
+			!summary.hasDownstreamEffect &&
+			managerSummary.actionable.some((a) => a.part === 'less' && a.delivery.line.lineId === l1)
+		);
 	}
 	if (draftMode === 'sales_short') {
 		// Own line takes 5t on DUE_1 -> existing 8t on DUE_2 goes short by 3t.
@@ -185,7 +207,11 @@ export function orderImpactAndOpenQtySound() {
 			(a) => a.part === 'short' && a.delivery.line.lineId === l1
 		);
 		return (
-			hasOwn && makesShort && summary.downstreamShortCount === 1 && summary.hasDownstreamEffect
+			hasOwn &&
+			makesShort &&
+			summary.downstreamShortCount === 1 &&
+			summary.hasDownstreamEffect &&
+			managerSummary.actionable.some((a) => a.part === 'short' && a.delivery.line.lineId === l1)
 		);
 	}
 	// Purchase of 5t on DUE_1 covers existing 12t on DUE_2 (10 + 5 = 15 >= 12).

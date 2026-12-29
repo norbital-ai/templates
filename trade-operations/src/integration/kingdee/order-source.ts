@@ -723,12 +723,18 @@ const verifyOwnedCursor = Effect.fnUntraced(function* (cursor: Json | null, sour
 const WAITING = 500;
 const within = (column: string) =>
 	`${column}>=CONVERT(binary(8),@from,1) AND ${column}<CONVERT(binary(8),@to,1)`;
-const liveHeaderFilter = [
-	'head.FBrNo=@branch',
-	within('head.FOperDate'),
-	// an amendment archives the version it replaces
-	'head.FChangeMark=0'
-].join(' AND ');
+const liveHeaderFilter = (bill: Bill, first: boolean) =>
+	[
+		'head.FBrNo=@branch',
+		// An order changes when its own header rowversion moves, or on incremental reads when a
+		// delivery/receipt (`ICStockBill`) referencing it moves — auditing or voiding a DO updates
+		// `SEOrderEntry.FStockQty` and `awaitsAudit` without bumping `SEOrder.FOperDate`.
+		first
+			? within('head.FOperDate')
+			: `(${within('head.FOperDate')} OR head.FInterID IN (SELECT moved.FOrderInterID FROM dbo.ICStockBill doc JOIN dbo.ICStockBillEntry moved ON moved.FInterID=doc.FInterID WHERE doc.FTranType=${bill.movement} AND ${within('doc.FOperDate')} AND moved.FOrderInterID>0))`,
+		// an amendment archives the version it replaces
+		'head.FChangeMark=0'
+	].join(' AND ');
 const missingDraftOrdersArm = `UNION ALL
 SELECT n.value('@d','varchar(20)') AS direction,
  LEFT(n.value('@d','varchar(20)'),1)+RIGHT(REPLICATE('0',20)+CONVERT(varchar(20),n.value('@f','int')),20) AS __key,
@@ -744,17 +750,17 @@ export const headerWindow = (directions: readonly Direction[], first = false) =>
 		.map(
 			(direction) =>
 				`SELECT '${direction}' AS direction,'${direction[0]}'+${padded('head.FInterID')} AS __key,${familyColumns(bills[direction])}
-WHERE ${liveHeaderFilter}`
+WHERE ${liveHeaderFilter(bills[direction], first)}`
 		)
 		.join('\nUNION ALL\n')}${first ? '' : `\n${missingDraftOrdersArm}`} /* kingdee-order-window */`;
 /** Lightweight header window for line syncs: carries only the owned UUID and FInterID without master joins. */
-export const headerUuidWindow = (directions: readonly Direction[]) =>
+export const headerUuidWindow = (directions: readonly Direction[], first = false) =>
 	`${directions
 		.map((direction) => {
 			const bill = bills[direction];
 			return `SELECT '${direction}' AS direction,'${direction[0]}'+${padded('head.FInterID')} AS __key,${textId('head.FInterID')} AS fid,CONVERT(varchar(36),head.${bill.correlation}) AS uuid,head.FChangeMark AS archive
 FROM dbo.${bill.order} head
-WHERE ${liveHeaderFilter}`;
+WHERE ${liveHeaderFilter(bill, first)}`;
 		})
 		.join('\nUNION ALL\n')} /* kingdee-order-window */`;
 const invalidCursor = (reason: string) => new SourceRowInvalid({ column: '$cursor', reason });

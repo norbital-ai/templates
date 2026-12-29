@@ -29,7 +29,7 @@ export default policy({
 	description:
 		'Commercial manager: the sales orders of their team and of every team under it, and all purchasing.',
 	capabilities: {
-		apps: ['operations', 'analysis', 'commission'],
+		apps: ['dashboard', 'sales', 'purchasing', 'logistics', 'finance', 'partners', 'reports'],
 		automations: [
 			'kingdee_order_status',
 			'ask_for_goods',
@@ -86,6 +86,7 @@ export default policy({
 		commission_rules: { read: true },
 		orders: {
 			read: { where: teamOrder, history: true },
+			queries: { ledger: { where: teamOrder } },
 			// Managers approve others' SOs and may create/edit/link their own SOs (and POs), never update/link others' SOs.
 			create: {
 				verdict: function* (changes, ctx) {
@@ -132,7 +133,8 @@ export default policy({
 				schedule: scheduled,
 				past: { where: team },
 				flow: flowing,
-				traded: { where: team }
+				traded: { where: team },
+				logistics: { where: team }
 			},
 			create: writable,
 			update: {

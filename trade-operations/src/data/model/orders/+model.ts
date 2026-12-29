@@ -570,6 +570,10 @@ export default model('orders', {
 		},
 		// what an order comes to in all
 		in_all: { fields: ['total', 'currency', 'line_count'] },
+		// what open stock commitments need from an order: its Kingdee id, side, warehouse and archived flag
+		placement: {
+			fields: ['ledger', 'direction', 'warehouse', 'archived', 'active', 'kingdee_fid']
+		},
 		// the lines of some Kingdee orders by their numbers there, how each amount splits into net and tax, and whose they are
 		kingdee_lines: {
 			fields: ['direction', 'ledger', 'kingdee_fid', 'owner_name'],

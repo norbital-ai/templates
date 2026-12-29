@@ -2,9 +2,11 @@
 	// One order's clear verdict & impact analysis:
 	// 1. Can this order be placed? (daily selling limit & customer credit check)
 	// 2. Own stock projection (shortage vs covered)
-	// 3. Downstream impact on other deliveries (counts only for colleagues' orders, never leaking details)
+	// 3. Downstream impact on other deliveries:
+	//    - Regular users: informative counts & anonymized rows only (never leaking colleagues' orders or owners)
+	//    - Approving managers/admins: full detail including clickable order numbers, warehouses, owners, and reduced-cushion rows
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Badge, Table, format, type Col } from '@norbital-ai/ui';
+	import { Badge, Table, format, open_record, type Col } from '@norbital-ai/ui';
 	import { Bound, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import type { OrderCreditWarning } from '../../../service/credit_release/+service.js';
 	import type { ImpactRow, OrderImpact } from '../../../lib/order-impact.svelte.js';
@@ -108,10 +110,29 @@
 		}
 	);
 
-	// what decides comes first and stays in view: which product, its status, and what that was without this order
+	const cushionVerdict = $derived(
+		impact.fullDetail && summary && summary.downstreamLessCount > 0
+			? ctx.t('cover.impact.less_cushion', { count: summary.downstreamLessCount })
+			: null
+	);
+
+	// what decides comes first and stays in view: which order/product/warehouse, its status, and what that was without this order
 	const columns = $derived<readonly Col<ImpactRow>[]>([
-		{ field: 'name', label: ctx.t('cover.column.order'), kind: text, width: 168 },
+		{
+			field: 'name',
+			label: ctx.t('cover.column.order'),
+			kind: text,
+			width: 168,
+			...(impact.fullDetail ? { cell: orderCell } : {})
+		},
 		{ field: 'product', label: ctx.t('cover.column.product'), kind: text, width: 124 },
+		{
+			field: 'warehouse',
+			hide: 'narrow',
+			label: ctx.t('models.orders.fields.warehouse'),
+			kind: text,
+			width: 124
+		},
 		{
 			field: 'answer',
 			card_label: ctx.t('cover.answer.label'),
@@ -141,10 +162,35 @@
 			align: 'end',
 			cell: quantityCell
 		},
-		{ field: 'owner', hide: 'narrow', label: ctx.t('cover.column.owner'), kind: text }
+		...(impact.fullDetail
+			? [
+					{
+						field: 'owner' as const,
+						hide: 'narrow' as const,
+						label: ctx.t('cover.column.owner'),
+						kind: text
+					}
+				]
+			: [])
 	]);
 </script>
 
+{#snippet orderCell({ row }: { row: ImpactRow })}
+	{#if row.orderId}
+		<button
+			type="button"
+			class="font-medium underline decoration-dotted underline-offset-2 hover:text-brand"
+			onclick={(event) => {
+				event.stopPropagation();
+				if (row.orderId) open_record('orders', row.orderId);
+			}}
+		>
+			{row.name}
+		</button>
+	{:else}
+		<span>{row.name}</span>
+	{/if}
+{/snippet}
 {#snippet quantityCell({ row, value }: { row: ImpactRow; value: string | null | undefined })}
 	<Quantity {ctx} {value} unit={row.unit} />
 {/snippet}
@@ -153,7 +199,7 @@
 {/snippet}
 
 <Stack size="fill" gap="sm">
-	{#if eligibility || projectionVerdict || downstreamVerdict}
+	{#if eligibility || projectionVerdict || downstreamVerdict || cushionVerdict}
 		<Surface tone="subtle" padding="sm" radius="control">
 			<Inline align="center" gap="sm" class="flex-wrap">
 				{#if eligibility}
@@ -165,6 +211,9 @@
 				{#if downstreamVerdict}
 					<Badge variant={downstreamVerdict.tone}>{downstreamVerdict.text}</Badge>
 				{/if}
+				{#if cushionVerdict}
+					<Badge variant="warning">{cushionVerdict}</Badge>
+				{/if}
 			</Inline>
 		</Surface>
 	{/if}
@@ -174,6 +223,13 @@
 			of={rows ?? []}
 			key="order_impact"
 			{columns}
+			{...impact.fullDetail
+				? {
+						on_open: (row: ImpactRow) => {
+							if (row.orderId) open_record('orders', row.orderId);
+						}
+					}
+				: {}}
 			toolbar={{ title: impact.outcome, description: impact.basis, new: false }}
 		>
 			{#snippet empty()}

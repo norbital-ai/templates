@@ -38,16 +38,10 @@ const ownPaid = {
 
 export default policy({
 	description: 'sales commercial work scoped by order.',
-	// Analysis is a manager's: a salesperson works from the dashboard, partners, their own orders, the warehouse and
-	// their own commission
+	// Reports are for Finance and Managers; a salesperson works from Dashboard (with My Commission),
+	// Sales, Logistics, Credit releases, and Business Partners.
 	capabilities: {
-		apps: [
-			'operations/dashboard',
-			'operations/partners',
-			'operations/trade',
-			'operations/warehouse',
-			'commission'
-		],
+		apps: ['dashboard', 'sales', 'logistics', 'finance/credit', 'partners'],
 		automations: ['ask_for_goods', 'give_targets', 'give_reserved', 'team_day', 'month_commission']
 	},
 	grants: {
@@ -174,7 +168,8 @@ export default policy({
 				schedule: scheduled,
 				brands: { where: own },
 				flow: flowing,
-				traded: { where: own }
+				traded: { where: own },
+				logistics: { where: own }
 			},
 			// Any line addition, edit or deletion on an existing SO requires manager approval.
 			create: reviewed,

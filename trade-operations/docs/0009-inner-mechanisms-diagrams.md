@@ -22,33 +22,28 @@ How the code carries out each mechanism, step by step, for an engineer changing 
 
 ## 1. System topology and runtime architecture
 
-The workspace mounts three capability surfaces (`operations` with 4 apps, `analysis` for managers, and
-`trade_configuration`), its automations (`src/automation/`), workbook syncs
-(XLSX/CSV), and Kingdee KIS SQL Server syncs over TDS (`sqlserver`). No triggers, staging tables, or
-CDC jobs are installed in Kingdee.
+The workspace mounts eight flat top-level sidebar modules (`dashboard`, `sales`, `purchasing`, `logistics` group [`warehouse`, `delivery_orders`], `finance` group [`invoices`, `commission`, `credit`], `partners`, `reports`, and `trade_configuration`), its automations (`src/automation/`), workbook syncs (XLSX/CSV), and Kingdee KIS SQL Server syncs over TDS (`sqlserver`). No triggers, staging tables, or CDC jobs are installed in Kingdee.
 
 ```text
 +----------------------------------------------------------------------------------------------+
 |                                   BROWSER / PAGE SDK CLIENT                                  |
 |                                                                                              |
 |  +----------------------------------------------------+  +--------------------------------+  |
-|  | App group: operations  (default_child: dashboard)  |  | App: trade_configuration       |  |
-|  |                                                    |  | (configurators & admins ONLY;  |  |
-|  |  [dashboard]  Attention queue & inline drill-down, |  |  no access to orders/invoices) |  |
-|  |               Kingdee profile                      |  |                                |  |
-|  |  [trade]      Orders (SO/PO, bulk Link to Kingdee, |  |  [templates]                   |  |
-|  |               OrderStatusBadge, Impact tab, PDF    |  |   6 fixed (kind, locale) slots |  |
-|  |               preview/zip) | Delivery plan         |  |  [pricing_floors]              |  |
-|  |  [partners]   Partners (+ Credit releases) | Credit|  |   Monthly price book & rules   |  |
-|  |  [warehouse]  Products, Stock (+ product sheet),   |  |  [commission] CEL rules        |  |
-|  |               Warehouses                           |  |  [profiles]   Kingdee user IDs |  |
-|  +----------------------------------------------------+  |  [selling_limits], [logistics],|  |
-|  | App: analysis  (managers & admins ONLY)            |  |  [reminders]                   |  |
-|  |               6 report tabs (XLSX exportable)      |  |                                |  |
-|  |               Sales | Purchases | Receivables |    |  |                                |  |
-|  |               Payables | Credit | Inventory |      |  |                                |  |
-|  | App: commission  (own; all: managers, finance)     |  |                                |  |
-|  +-------------------------+--------------------------+  +---------------+----------------+  |
+|  | 8 Flat Top-Level Modules                           |  | App: trade_configuration       |  |
+|  |                                                    |  | (Config — configurators/admins)|  |
+|  |  [dashboard]   Attention queue + in-place          |  |                                |  |
+|  |                My Commission + Kingdee profile     |  |  [templates]                   |  |
+|  |  [sales]       Sales Orders (shared OrdersView)    |  |   6 fixed (kind, locale) slots |  |
+|  |  [purchasing]  Purchase Orders (shared OrdersView) |  |  [pricing_floors]              |  |
+|  |  [logistics]   Warehouse (Delivery plan + Reserved |  |   Monthly price book & rules   |  |
+|  |                filter on board, Products, Wareh.)  |  |  [commission] CEL rules        |  |
+|  |                Delivery Orders (1 DO/GRN per row)  |  |  [profiles]   Kingdee user IDs |  |
+|  |  [finance]     Invoices (1 invoice/row + sheet)    |  |  [selling_limits], [reminders] |  |
+|  |                Commission (company/team runs)      |  +--------------------------------+  |
+|  |                Credit (credit_releases)            |                                      |
+|  |  [partners]    Business Partners directory         |                                      |
+|  |  [reports]     6 analytical tabs (XLSX exportable) |                                      |
+|  +-------------------------+--------------------------+                                      |
 +----------------------------|---------------------------------------------|-------------------+
                              | PageFuselage.query / ctx.run / ctx.preview_pdf  |
                              v                                             v

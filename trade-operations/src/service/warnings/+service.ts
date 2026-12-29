@@ -548,8 +548,8 @@ export function alertNotices(
 				: {
 						path:
 							all.length === own.unpaid?.length
-								? '/app/operations/dashboard'
-								: '/app/operations/trade/orders?tab=plan'
+								? '/app/dashboard'
+								: '/app/logistics/warehouse/stock?risk=1'
 					}
 		};
 	});

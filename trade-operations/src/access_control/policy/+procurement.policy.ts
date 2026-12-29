@@ -32,7 +32,10 @@ const batched = {
 
 export default policy({
 	description: 'procurement commercial work scoped by order.',
-	capabilities: { apps: ['operations'], automations: ['ask_for_goods'] },
+	capabilities: {
+		apps: ['dashboard', 'purchasing', 'logistics', 'finance/invoices', 'partners'],
+		automations: ['ask_for_goods']
+	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		// order owners and logistics handlers
@@ -86,7 +89,8 @@ export default policy({
 				past: { where: own },
 				brands: { where: own },
 				flow: flowing,
-				traded: { where: own }
+				traded: { where: own },
+				logistics: { where: own }
 			}
 		},
 		order_files: {

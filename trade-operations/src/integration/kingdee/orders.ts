@@ -844,9 +844,15 @@ export const readKingdeeOrderGroups = Effect.fnUntraced(function* (
 	unchanged: boolean
 ) {
 	const directions = directionsOf(ctx.configuration);
-	const window = yield* orderWindow(ctx, cursor, 100, headerUuidWindow(directions), {
-		skipInitialScan: true
-	});
+	const window = yield* orderWindow(
+		ctx,
+		cursor,
+		100,
+		(initial) => headerUuidWindow(directions, initial),
+		{
+			skipInitialScan: true
+		}
+	);
 	if (unchanged && window.quiet) return quietOwnedPage(cursor);
 	const edited = yield* unsettledGroups(ctx, instance);
 	const refused = edited.filter(({ write }) => write === 'failed');
@@ -1082,10 +1088,16 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 ) {
 	const directions = directionsOf(ctx.configuration);
 	// Kingdee first: a quiet window, with nothing changed here, asks the workspace nothing
-	const window = yield* orderWindow(ctx, cursor, 100, headerUuidWindow(directions), {
-		skipInitialScan: true,
-		localTokenPrefix: LINE_BASIS
-	});
+	const window = yield* orderWindow(
+		ctx,
+		cursor,
+		100,
+		(initial) => headerUuidWindow(directions, initial),
+		{
+			skipInitialScan: true,
+			localTokenPrefix: LINE_BASIS
+		}
+	);
 	if (unchanged && window.quiet) return quietOwnedPage(cursor);
 	const edited = yield* unsettledGroups(ctx, instance);
 	const { products: productCount, packagings } = yield* Effect.all(

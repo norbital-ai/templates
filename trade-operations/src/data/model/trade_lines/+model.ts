@@ -58,6 +58,21 @@ export default model('trade_lines', {
 		default: { fields: 'all', ...layers },
 		row: { fields: 'all' },
 		commercial: { fields: told, ...layers },
+		// the delivery costs joined to their order's date for the Finance Contract & Settlement Ledger
+		ledger_costs: {
+			fields: [
+				'direction',
+				'kind',
+				'order',
+				'order_line',
+				'quantity',
+				'unit',
+				'cost_currency',
+				'cost',
+				'margin'
+			],
+			order: { fields: ['ordered_on'] }
+		},
 		// the invoice lines commission is counted on
 		commission: {
 			fields: [

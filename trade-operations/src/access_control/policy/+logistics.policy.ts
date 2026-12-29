@@ -3,12 +3,17 @@ import { flowing, ownProfile } from '../../service/order_review/+service.js';
 
 export default policy({
 	description: 'Logistics records delivery and receipt quantities without commercial prices.',
-	capabilities: { apps: ['operations', 'analysis'], automations: ['ask_for_goods'] },
+	capabilities: {
+		apps: ['dashboard', 'sales', 'purchasing', 'logistics', 'partners'],
+		automations: ['ask_for_goods']
+	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		sys_user: { read: true },
 		source_stock_commitments: { read: true },
-		transactions: { queries: { logistics: { history: true } } },
+		transactions: {
+			queries: { logistics: { where: { kind: { eq: 'delivery' } }, history: true } }
+		},
 		credit_controls: { read: true },
 		credit_release_orders: { read: true },
 		credit_releases: { queries: { logistics: { history: true } } },

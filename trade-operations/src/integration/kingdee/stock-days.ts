@@ -94,7 +94,8 @@ const cursorSchema = Schema.Struct({
 	account: Schema.String,
 	day,
 	masters: Schema.String,
-	fingerprint: snapshotFingerprint
+	fingerprint: snapshotFingerprint,
+	page: Schema.optionalKey(Schema.Int)
 });
 const invalid = (column: string, reason: string) => new SourceRowInvalid({ column, reason });
 
@@ -194,7 +195,8 @@ export const readStockDays = Effect.fnUntraced(function* (
 			regionByCode: new Map(warehouses.rows.map((row) => [row.external_code, regionKeyOf(row)]))
 		};
 	});
-	const known = unchanged && prior ? null : yield* readMasters;
+	const paging = prior?.page !== undefined;
+	const known = unchanged && prior && !paging ? null : yield* readMasters;
 	const masters = known
 		? sha256_hex(JSON.stringify([[...known.productByCode].sort(), [...known.regionByCode].sort()]))
 		: (prior?.masters ?? '');
@@ -202,7 +204,7 @@ export const readStockDays = Effect.fnUntraced(function* (
 		ctx,
 		stockDays,
 		account,
-		prior?.day === ctx.today && prior.masters === masters ? prior.fingerprint : ''
+		!paging && prior?.day === ctx.today && prior.masters === masters ? prior.fingerprint : ''
 	);
 	const payload = current.entries;
 	if (payload === null) return { rows: [], cursor, more: false };
@@ -284,11 +286,20 @@ export const readStockDays = Effect.fnUntraced(function* (
 			unit: pool.unit
 		}));
 	});
-	// what does not fit is found again at the next page: what is written by then is right, and the rest comes out the same
+	// what does not fit is found again at the next page: advancing `page` gives each page a strictly new cursor while
+	// leaving the snapshot unsettled until the final page writes the remaining rows
 	const more = rows.length > PAGE_ROWS;
 	return {
 		rows: rows.slice(0, PAGE_ROWS),
-		cursor: more ? cursor : { account, day: ctx.today, masters, fingerprint: current.fingerprint },
+		cursor: more
+			? {
+					account,
+					day: ctx.today,
+					masters,
+					fingerprint: current.fingerprint,
+					page: (prior?.page ?? 0) + 1
+				}
+			: { account, day: ctx.today, masters, fingerprint: current.fingerprint },
 		more
 	};
 });

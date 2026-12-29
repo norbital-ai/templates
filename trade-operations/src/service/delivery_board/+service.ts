@@ -51,6 +51,8 @@ export type BoardItem = {
 	 * goods reserved for a delivery left the balance when they were reserved.
 	 */
 	readonly quantity: ScaledDecimal | null;
+	/** Portion already reserved in the stock's unit (present on reserved sales deliveries). */
+	readonly reserved?: ScaledDecimal;
 	readonly state: ItemState;
 };
 
@@ -135,10 +137,14 @@ export const boardDays = (
 		quantity: inUnit(line.openQty, line.unit),
 		state: stateOf(risks.get(line.lineId)?.reasons[0])
 	});
-	for (const { day, line, rest } of deliveries) {
+	for (const { day, line, rest, reserved } of deliveries) {
 		if (!matchesRegion(line.regionKey)) continue;
 		const item = open(line);
-		on(day, item.quantity === null ? item : { ...item, quantity: rest });
+		on(day, {
+			...item,
+			...(item.quantity === null ? {} : { quantity: rest }),
+			...(cmpDecimal(reserved, DECIMAL_ZERO) > 0 ? { reserved } : {})
+		});
 	}
 	for (const { day, line } of arrivals) {
 		if (!matchesRegion(line.regionKey)) continue;

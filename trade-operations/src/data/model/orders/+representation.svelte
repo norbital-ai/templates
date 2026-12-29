@@ -1482,7 +1482,11 @@
 			row_detail={itemsDetail}
 			has_row_detail={(row) => row.items.length > 0}
 			collapsible_detail
-			toolbar={{ new: false, title: false }}
+			on_open={(row) => open_record('transactions', row.id)}
+			toolbar={{
+				title: ctx.t(isSalesOrder ? 'section.order_deliveries' : 'section.order_receipts'),
+				new: false
+			}}
 		>
 			{#snippet empty()}
 				<ListState
@@ -1580,7 +1584,7 @@
 				...(summary?.currency ? { currency: summary.currency } : {})
 			})
 		})}
-		<Stack size="fill" gap="sm">
+		{#snippet billingSummary()}
 			<ReportTotals
 				rows={!summary || financialLedgerTruncated || summary.hasForeignCurrency
 					? null
@@ -1605,25 +1609,26 @@
 					ctx.t('component.order_ledger_open')
 				]}
 			/>
-			<Table
-				{ctx}
-				of={financialLedger?.rows ?? []}
-				key="order_billing_ledger"
-				columns={ledgerColumns}
-				row_detail={ledgerDetail}
-				has_row_detail={(row) => row.items.length > 0 || row.settledBy.length > 0}
-				collapsible_detail
-				toolbar={{ new: false }}
-			>
-				{#snippet empty()}
-					<ListState
-						{ctx}
-						loading={financialLedgerLoading}
-						title={ctx.t('component.order_billing_empty')}
-					/>
-				{/snippet}
-			</Table>
-		</Stack>
+		{/snippet}
+		<Table
+			{ctx}
+			of={financialLedger?.rows ?? []}
+			key="order_billing_ledger"
+			columns={ledgerColumns}
+			row_detail={ledgerDetail}
+			has_row_detail={(row) => row.items.length > 0 || row.settledBy.length > 0}
+			collapsible_detail
+			summary={billingSummary}
+			toolbar={{ title: ctx.t('section.order_billing'), new: false }}
+		>
+			{#snippet empty()}
+				<ListState
+					{ctx}
+					loading={financialLedgerLoading}
+					title={ctx.t('component.order_billing_empty')}
+				/>
+			{/snippet}
+		</Table>
 	{/if}{/snippet}
 {#snippet impactTab()}
 	{@const activeForm = recordController?.current ?? null}
@@ -1961,7 +1966,42 @@
 								<Field {ctx} name="delivery_address" wide readonly={!changeable} />
 								<Field {ctx} name="contract_remarks" wide />
 							{:else}
+								<Field
+									{ctx}
+									name="party_order_no"
+									label={ctx.t(`component.party_order_no_${side}`)}
+									readonly
+								/>
+								<Field
+									{ctx}
+									name="estimated_delivery_date"
+									label={ctx.t(
+										isSalesOrder
+											? 'orders.groups.estimated_delivery_date'
+											: 'orders.groups.estimated_arrival_date'
+									)}
+									readonly
+								/>
 								<Field {ctx} name="warehouse" readonly />
+								<Field {ctx} name="logistics_handler" readonly />
+								{#if view.mode !== 'create'}{@render orderTypeField(form)}{/if}
+								{#if tradeData.kind === 'foreign'}
+									<FieldControl
+										id="order-trade-shipping-terms-logistics"
+										label={ctx.t('models.orders.fields.shipping_terms')}
+										readonly
+										data-field="trade-shipping_terms"
+									>
+										{@const term = incoterms.find((one) => one === tradeData['shipping_terms'])}
+										<Inline>
+											{#if term}
+												<Badge variant="outline">
+													{ctx.t(`models.orders.fields.shipping_terms.${term}`)}
+												</Badge>
+											{:else}—{/if}
+										</Inline>
+									</FieldControl>
+								{/if}
 							{/if}
 						</Grid>
 					</Section>
@@ -2004,22 +2044,24 @@
 							</Section>
 						{/snippet}
 					</OrderLineBook>
-					{#if view.mode !== 'create' || (!isSalesOrder && commercial && form.get('currency') !== workspaceCurrency)}
-						{@const showDiscountFee =
-							commercial &&
-							isSalesOrder &&
-							Boolean(ctx.catalog?.orders?.fields?.acceptance_discount_fee)}
-						{@const showEstFx =
-							commercial &&
-							!isSalesOrder &&
-							Boolean(ctx.catalog?.orders?.fields?.estimated_fx_rate) &&
-							form.get('currency') !== workspaceCurrency}
+					{@const showLogisticsFee = Boolean(ctx.catalog?.orders?.fields?.logistics_fee)}
+					{@const showOtherFreight = Boolean(ctx.catalog?.orders?.fields?.other_freight)}
+					{@const showDiscountFee =
+						commercial &&
+						isSalesOrder &&
+						Boolean(ctx.catalog?.orders?.fields?.acceptance_discount_fee)}
+					{@const showEstFx =
+						commercial &&
+						!isSalesOrder &&
+						Boolean(ctx.catalog?.orders?.fields?.estimated_fx_rate) &&
+						form.get('currency') !== workspaceCurrency}
+					{#if showLogisticsFee || showOtherFreight || showDiscountFee || showEstFx}
 						<Section name="charges" icon="lucide:wallet" title={ctx.t('section.charges')}>
 							<Grid gap="md" minimum="compact">
-								{#if ctx.catalog?.orders?.fields?.logistics_fee}
+								{#if showLogisticsFee}
 									<Field {ctx} name="logistics_fee" />
 								{/if}
-								{#if ctx.catalog?.orders?.fields?.other_freight}
+								{#if showOtherFreight}
 									<Field {ctx} name="other_freight" />
 								{/if}
 								{#if showDiscountFee}

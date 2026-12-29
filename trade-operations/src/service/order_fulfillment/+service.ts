@@ -14,10 +14,9 @@ import type { Row } from '@norbital-ai/fuselage';
 
 export const fulfillmentLines = (order: Id<'orders'>) =>
 	({
-		name: 'logistics',
+		name: 'unpriced',
 		where: { order: { eq: order } },
-		limit: 200,
-		omit: ['product', 'order']
+		limit: 200
 	}) as const;
 
 export const orderDeliveries = (order: Id<'orders'>) =>

@@ -113,7 +113,9 @@ export type StockAvailabilityAnswer = {
 	readonly sys_integration: { readonly rows: readonly StockLedgerRow[] };
 	readonly products: { readonly rows: readonly Product[] };
 	readonly commercial_settings: {
-		readonly rows: readonly Pick<Row<'commercial_settings'>, 'stock_fresh_minutes'>[];
+		readonly rows: readonly (Pick<Row<'commercial_settings'>, 'stock_fresh_minutes'> & {
+			readonly reservation_release_days?: number | null;
+		})[];
 	};
 	readonly warehouses: { readonly rows: readonly QueryRow<'warehouses', 'row'>[] };
 	readonly stock_snapshots: {
@@ -484,11 +486,14 @@ export function stockProjection(
 	const { products, unplaced, regionOf, regionLabel } = stockParts(answer, asked);
 	const freshMinutes =
 		answer.commercial_settings.rows[0]?.stock_fresh_minutes ?? DEFAULT_STOCK_FRESH_MINUTES;
+	const reservationReleaseDays =
+		answer.commercial_settings.rows[0]?.reservation_release_days ?? null;
 	return {
 		unplaced,
 		regionOf,
 		regionLabel,
 		freshness: freshMinutes * 60_000,
+		reservationReleaseDays,
 		products: products.map((parts): ProjectedStock => {
 			const { product, unit, stock, lines, dated_ahead, stock_as_of } = parts;
 			const projection = project({ today, stock, unit, lines, datedAhead: dated_ahead });

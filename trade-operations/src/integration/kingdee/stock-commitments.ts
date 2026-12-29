@@ -96,8 +96,12 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 					where: { integration: { eq: 'kingdee' } }
 				}),
 				orders: ctx.query.orders({
-					name: 'default',
-					where: { ledger: { eq: instance } },
+					name: 'placement',
+					where: {
+						ledger: { eq: instance },
+						kingdee_fid: { is_null: false },
+						or: [{ active: { eq: true } }, { archived: { eq: true } }]
+					},
 					aggregate: { count: true, max: ['updated_at'] }
 				})
 			},
@@ -115,17 +119,17 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 			});
 		return `${orderAgg.count ?? 0}:${orderAgg.max?.updated_at ?? ''}`;
 	});
-	type Placed = Pick<Row<'orders'>, 'id' | 'kingdee' | 'warehouse' | 'direction' | 'archived'>;
+	type Placed = Pick<Row<'orders'>, 'id' | 'kingdee_fid' | 'warehouse' | 'direction' | 'archived'>;
 	// each Kingdee order's warehouse, keyed as the snapshot names it; one held by two orders has none. Archiving only takes
 	// an order off the lists here: while Kingdee holds it open it counts still, as one of Kingdee's own
 	const placements = (orders: readonly Placed[]) => {
 		const warehouses = new Map<string, { warehouse: string | null; orderId: string | null }>();
 		for (const order of orders) {
-			if (!order.kingdee) continue;
+			if (!order.kingdee_fid) continue;
 			const key = JSON.stringify([
 				ctx.configuration.branchNo,
 				order.direction === 'sales' ? 'out' : 'in',
-				order.kingdee.fid
+				order.kingdee_fid
 			]);
 			warehouses.set(
 				key,
@@ -136,13 +140,19 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 		}
 		return warehouses;
 	};
-	// the digest covers every Kingdee order of the ledger: a moved warehouse reads the snapshot again
+	// the digest covers every open or archived Kingdee order of the ledger (closed/voided orders cannot appear in the open
+	// Kingdee snapshot, and any reopened order changes Kingdee's snapshot fingerprint and is resolved by `kingdee_fid`)
 	const loadWarehouses = Effect.gen(function* () {
 		const orders: Placed[] = [];
 		yield* ctx.query.orders(
 			{
-				name: 'row',
-				where: { ledger: { eq: instance }, kingdee: { is_null: false } },
+				name: 'placement',
+				omit: ['ledger', 'active'],
+				where: {
+					ledger: { eq: instance },
+					kingdee_fid: { is_null: false },
+					or: [{ active: { eq: true } }, { archived: { eq: true } }]
+				},
 				limit: 1000
 			},
 			function* (batch) {
@@ -152,7 +162,7 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 		const warehouses = placements(orders);
 		return {
 			warehouses,
-			digest: sha256_hex(JSON.stringify(['summary_v1', ...[...warehouses].sort()]))
+			digest: sha256_hex(JSON.stringify(['summary_v2', ...[...warehouses].sort()]))
 		};
 	});
 	const ordersWatermark = unchanged && prior ? prior.ordersWatermark : yield* checkLedger;
@@ -185,7 +195,8 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 		placements(
 			(yield* Effect.forEach(inChunks([...new Set(decoded.map((row) => row.fid))]), (fids) =>
 				ctx.query.orders({
-					name: 'row',
+					name: 'placement',
+					omit: ['ledger', 'active'],
 					where: { ledger: { eq: instance }, kingdee_fid: { in: fids } },
 					limit: 10_000
 				})

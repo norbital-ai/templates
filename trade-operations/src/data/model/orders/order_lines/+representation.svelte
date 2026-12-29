@@ -541,6 +541,7 @@
 					readonly={pricingLocked}
 				/>
 				<Field {ctx} name="packaging" />
+				{#if reservable}<Field {ctx} name="reserved" view={quantityView} readonly />{/if}
 				<Field
 					{ctx}
 					name="unit_price"
@@ -548,7 +549,6 @@
 					view={unitPriceView}
 					readonly={pricingLocked}
 				/>
-				{#if reservable}<Field {ctx} name="reserved" view={quantityView} readonly />{/if}
 				<Field {ctx} name="discount_pct" readonly={pricingLocked} />
 				<Field {ctx} name="tax_rate" readonly={pricingLocked} />
 				{#if header?.direction === 'sales'}

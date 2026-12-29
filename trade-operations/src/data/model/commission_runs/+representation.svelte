@@ -117,6 +117,10 @@
 	{/if}
 {/snippet}
 
+{#snippet runSummary()}
+	<ReportTotals rows={paid?.current ? figures : null} labels={shown.map(said)} />
+{/snippet}
+
 <RecordShell
 	{ctx}
 	of="commission_runs"
@@ -151,9 +155,6 @@
 					</Grid>
 				</Section>
 			</Form>
-			{#if paid !== null}
-				<ReportTotals rows={paid.current ? figures : null} labels={shown.map(said)} />
-			{/if}
 			<Table
 				{ctx}
 				of="commission_statements"
@@ -172,7 +173,12 @@
 					'invoices',
 					'unresolved'
 				]}
-				toolbar={{ new: false, delete: false }}
+				summary={paid !== null ? runSummary : undefined}
+				toolbar={{
+					title: ctx.t('models.commission_statements.label'),
+					new: false,
+					delete: false
+				}}
 			/>
 		</Stack>
 	{/if}

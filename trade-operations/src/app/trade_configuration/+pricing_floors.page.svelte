@@ -13,7 +13,6 @@
 		DateMatrix,
 		type DateMatrixChange,
 		InputGroup,
-		InputGroupLabel,
 		notify_outcome,
 		open_record,
 		Tabs,
@@ -21,6 +20,7 @@
 		use_act
 	} from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
+	import ReportScope from '../../lib/ui/report-scope.svelte';
 	import {
 		buildFloorMatrixXlsx,
 		FloorMatrixError,
@@ -426,27 +426,23 @@
 
 {#snippet bookScope()}
 	<div class="max-w-full" {@attach ctx.ui.landmarks?.anchor('scope')}>
-		<InputGroup label={ctx.t('component.price_book_region')} for="price-book-group">
+		<InputGroup class="w-auto max-w-full">
 			<Combobox
 				id="price-book-group"
+				aria-label={ctx.t('component.price_book_region')}
 				options={groups}
 				value={group}
 				on_change={(value) => (chosenGroup = value)}
 				placeholder={ctx.t('models.pricing_floors.fields.group_code')}
 			/>
-			<InputGroupLabel for="price-book-currency">
-				{ctx.t('models.pricing_floors.fields.currency')}
-			</InputGroupLabel>
 			<Combobox
 				id="price-book-currency"
+				aria-label={ctx.t('models.pricing_floors.fields.currency')}
 				options={currencyOptions.map((value) => ({ value, label: value }))}
 				value={activeCurrency}
 				on_change={(value) => (chosenCurrency = currencyCode(value) ? value : null)}
 				placeholder={ctx.t('models.pricing_floors.fields.currency')}
 			/>
-			<InputGroupLabel for="price-book-month">
-				{ctx.t('component.price_book_month')}
-			</InputGroupLabel>
 			<TimeInput
 				{ctx}
 				id="price-book-month"
@@ -461,26 +457,41 @@
 	</div>
 {/snippet}
 
+{#snippet floorRuleControl()}
+	<InputGroup
+		label={ctx.t('component.price_book_floor_rule')}
+		for="price-book-floor-rule"
+		class="w-auto"
+	>
+		<Combobox
+			id="price-book-floor-rule"
+			searchable={false}
+			options={(['warn', 'approve', 'refuse'] as const).map((value) => ({
+				value,
+				label: ctx.t(`models.commercial_settings.fields.floor_rule.${value}`)
+			}))}
+			value={rules?.floor_rule ?? null}
+			disabled={!rules || save.pending}
+			on_change={(value) => {
+				if (value) setFloorRule(value);
+			}}
+		/>
+	</InputGroup>
+{/snippet}
+
 {#snippet floorRule()}
 	{#if ctx.catalog?.commercial_settings}
-		<InputGroup
-			label={ctx.t('component.price_book_floor_rule')}
-			for="price-book-floor-rule"
-			class="w-64"
-		>
-			<Combobox
-				id="price-book-floor-rule"
-				options={(['warn', 'approve', 'refuse'] as const).map((value) => ({
-					value,
-					label: ctx.t(`models.commercial_settings.fields.floor_rule.${value}`)
-				}))}
-				value={rules?.floor_rule ?? null}
-				disabled={!rules || save.pending}
-				on_change={(value) => {
-					if (value) setFloorRule(value);
-				}}
-			/>
-		</InputGroup>
+		<ReportScope
+			label={ctx.t('reports.scope.filters')}
+			items={[
+				{
+					key: 'floor_rule',
+					label: ctx.t('component.price_book_floor_rule'),
+					active: false,
+					snippet: floorRuleControl
+				}
+			]}
+		/>
 	{/if}
 {/snippet}
 

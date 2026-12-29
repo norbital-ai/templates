@@ -12,7 +12,6 @@ const readWithHistory = { read: { history: true } } as const;
 export const everyRecord = {
 	sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 	sys_user: { read: true },
-	source_lot_costs: { read: true },
 	source_stock_commitments: { read: true },
 	source_purchase_orders: readWithHistory,
 	document_templates: { read: { where: { status: { eq: 'published' } } } },
@@ -44,7 +43,8 @@ export const everyRecord = {
 			default: { history: true },
 			schedule: { where: activeOrderWhere },
 			traded: {},
-			past: {}
+			past: {},
+			logistics: {}
 		}
 	},
 	order_amendments: readWithHistory,
@@ -223,7 +223,8 @@ export const logisticsDocument = [
 	'kind',
 	'reference',
 	'status',
-	'issued_on'
+	'issued_on',
+	'items'
 ] as const;
 export const logisticsCreditRelease = [
 	'party',

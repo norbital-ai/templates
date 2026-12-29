@@ -1,10 +1,15 @@
 // What one order does to the others, live and in words: `orderImpactOf` over what is approved and the order as it
 // stands now, whichever of the two changes. It is only ever read: nothing of it is stored.
+// Regular users see informative verdicts and strictly anonymized downstream counts (never leaking colleagues' orders);
+// approving managers and admins see full per-order detail including affected order links, owners, warehouses, and
+// reduced-cushion deliveries.
+import type { Id } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import {
 	answerText,
 	answerTone,
 	lineName,
+	othersName,
 	shownQty,
 	shownText,
 	shownUnit,
@@ -22,8 +27,11 @@ import { openLinesRead } from '../service/stock_availability/+service.js';
 export type ImpactRow = {
 	readonly $id: string;
 	readonly part: 'own' | 'short' | 'covered' | 'less';
+	/** Clickable target order id for managers/admins inspecting downstream impact (`null` for own or anonymized rows). */
+	readonly orderId: Id<'orders'> | null;
 	readonly name: string;
 	readonly product: string;
+	readonly warehouse: string;
 	readonly owner: string | null;
 	readonly date: Delivery['line']['date'];
 	readonly quantity: string | null;
@@ -42,6 +50,11 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 	const clock = ctx.clock('minute');
 	const day = ctx.clock('day');
 	const order = $derived(now());
+	// Managers and administrators approving or reviewing orders see full downstream order detail (clickable orders,
+	// owners, and reduced-cushion rows). Non-managers never see colleagues' order identifiers or owners.
+	const fullDetail = $derived(
+		Boolean((ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('manager'))
+	);
 	const read = $derived(order === null ? null : stockReadFor(ctx));
 	// everyone's figures are the approved ones: whoever reads the order sees them with what it asks for
 	const id = $derived(order?.order ?? null);
@@ -69,22 +82,32 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 			: null
 	);
 	const summary = $derived<OrderImpactSummary | null>(
-		found ? summarizeOrderImpact(found.affected, found.uncounted) : null
+		found
+			? summarizeOrderImpact(found.affected, found.uncounted, { includeLess: fullDetail })
+			: null
 	);
 	const rows = $derived(
 		summary?.actionable.map(({ part, product, delivery, was }): ImpactRow => {
 			const { unit } = product.parts;
 			const { line } = delivery;
+			const warehouse =
+				product.regions.find((region) => region.region_key === line.regionKey)?.region ??
+				ctx.t('stock.availability.no_region');
+			const anonymize = part !== 'own' && !fullDetail;
 			return {
 				$id: `${part}:${line.lineId}`,
 				part,
-				// the orders of others it hits are told by how many, never by whose
+				orderId: part !== 'own' && fullDetail && line.kind === 'order' ? line.orderId : null,
+				// non-managers never see colleagues' order numbers even if a read policy exposes extra rows
 				name:
 					part === 'own' && line.kind === 'order'
 						? [ctx.t('cover.impact.own'), line.batchLabel].filter(Boolean).join(' ')
-						: lineName(ctx, line),
+						: anonymize
+							? othersName(ctx, line.direction, line.kind === 'others' ? line.lines : 1)
+							: lineName(ctx, line),
 				product: product.product,
-				owner: line.kind === 'order' ? line.ownerName : null,
+				warehouse,
+				owner: !anonymize && line.kind === 'order' ? line.ownerName : null,
 				date: line.date,
 				quantity: shownQty(delivery.open, unit),
 				unit: shownUnit(ctx, unit),
@@ -107,8 +130,9 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 	);
 	/** The outcome in one line, said in the heading: this order's own answer, then the others'. */
 	const outcome = $derived.by(() => {
-		const count = rows?.filter(({ part }) => part === 'short').length ?? 0;
-		const covered = rows?.filter(({ part }) => part === 'covered').length ?? 0;
+		const count = summary?.downstreamShortCount ?? 0;
+		const covered = summary?.downstreamCoveredCount ?? 0;
+		const less = fullDetail ? (summary?.downstreamLessCount ?? 0) : 0;
 		return [
 			...(found?.uncounted.has('passed') ? [ctx.t('cover.impact.own_passed')] : []),
 			...(found?.uncounted.has('no_date') ? [ctx.t('cover.impact.own_undated')] : []),
@@ -116,7 +140,8 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 				? [ctx.t('cover.impact.own_short')]
 				: []),
 			...(covered > 0 ? [ctx.t('cover.impact.covers', { count: covered })] : []),
-			count > 0 ? ctx.t('cover.impact.makes_short', { count }) : ctx.t('cover.impact.nobody')
+			count > 0 ? ctx.t('cover.impact.makes_short', { count }) : ctx.t('cover.impact.nobody'),
+			...(less > 0 ? [ctx.t('cover.impact.less_cushion', { count: less })] : [])
 		].join(' · ');
 	});
 	return {
@@ -125,6 +150,10 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 		},
 		get summary() {
 			return summary;
+		},
+		/** True for managers and admins who see full downstream order detail, owners, and reduced-cushion rows. */
+		get fullDetail() {
+			return fullDetail;
 		},
 		/** Read as it was sent for approval, not as a form is writing it. */
 		get saved() {

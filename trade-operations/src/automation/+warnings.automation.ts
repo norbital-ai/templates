@@ -311,7 +311,7 @@ export default automation({
 						})
 					)
 				}),
-				link: { path: '/app/operations/warehouse/stock?tab=stock' },
+				link: { path: '/app/logistics/warehouse/stock?tab=stock' },
 				once: `${trigger.id}:old_stock`
 			});
 		yield* remember(ctx, [...changed.memory, unreceived, unpaid, old]);

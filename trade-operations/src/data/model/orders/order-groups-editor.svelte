@@ -1115,9 +1115,6 @@
 			ctx.t(`models.order_lines.fields.${field}`);
 		return [
 			{ key: 'product', label: head('product'), width: adding ? 228 : 172, cell: productCell },
-			...(shown.moving
-				? [{ key: 'group', label: head('group'), width: 184, cell: groupCell }]
-				: []),
 			{
 				key: 'quantity',
 				label: head('quantity'),
@@ -1252,6 +1249,9 @@
 								]
 							: [])
 					]
+				: []),
+			...(shown.moving
+				? [{ key: 'group', label: head('group'), width: 184, cell: groupCell }]
 				: []),
 			...(adding || (editing && Boolean(lineInput?.delete))
 				? [{ key: 'remove', label: '', width: 52, cell: removeCell }]
@@ -1533,8 +1533,6 @@
 
 <!-- The only list of an order's items: stored lines, then the ones being typed, one row each under the columns' heads. -->
 {#snippet lineTable(stored: readonly SavedLine[], drafted: readonly DraftLine[], unplaced: boolean)}
-	{@const filled = (field: string) =>
-		typing || stored.some((line) => !same(shownLine(line)[field], null))}
 	{@const rows = rowsOf(stored, drafted)}
 	<div class="border-t border-border" data-order-lines>
 		<NestedTable
@@ -1544,12 +1542,9 @@
 				reserved: isSales && (mode !== 'create' || reserveCreateActive),
 				fulfillment: isSales && mode !== 'create' && reservation_of !== undefined,
 				floored: commercial && isSales && floors,
-				discounted:
-					typing || stored.some((line) => Number(shownLine(line)['discount_pct'] ?? 0) !== 0),
-				packed: filled('packaging'),
-				ordered:
-					isSales &&
-					(filled('purchase_order_no') || stored.some((line) => line.purchase_order !== null))
+				discounted: true,
+				packed: true,
+				ordered: isSales
 			})}
 			{rows}
 			max_rows={rows.length}

@@ -1,11 +1,10 @@
 <script lang="ts">
-	// The days a list or report covers, in one field that reads "Period: Month, Order date: December 2026" (every date has
-	// no second part). The arrows step to the period before or after; Today goes back to the one holding today. The field
-	// keeps its width whatever it says, so the arrows and Today stay put and pressing one again presses the same.
+	// The days a list or report covers, in one compact hairline-joined control ("Month | Dec 2026", or
+	// simply "All dates" when unfiltered). Optional arrows step to the period before or after.
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Button, Combobox, Icon, InputGroup, InputGroupLabel, TimeInput } from '@norbital-ai/ui';
-	import { Cluster, Inline } from '@norbital-ai/ui/layout';
+	import { Button, Combobox, Icon, InputGroup, TimeInput } from '@norbital-ai/ui';
+	import { Inline } from '@norbital-ai/ui/layout';
 	import {
 		periodRange,
 		periodSteps,
@@ -37,9 +36,10 @@
 </script>
 
 {#snippet field()}
-	<InputGroup label={ctx.t('component.period')} for={`${id}-step`} class="w-104 max-w-full">
+	<InputGroup class="w-auto max-w-full" title={`${ctx.t('component.period')} · ${label}`}>
 		<Combobox
 			id={`${id}-step`}
+			aria-label={ctx.t('component.period')}
 			value={period.step}
 			searchable={false}
 			options={periodSteps.map((step) => ({
@@ -54,7 +54,6 @@
 		<!-- a picker made anew for its step: nothing typed for a month lingers in a year -->
 		{#key period.step}
 			{#if period.step !== 'all' && held !== null}
-				<InputGroupLabel for={`${id}-on`}>{label}</InputGroupLabel>
 				<TimeInput
 					{ctx}
 					id={`${id}-on`}
@@ -70,9 +69,9 @@
 {/snippet}
 
 {#if paginate}
-	<Cluster align="center" gap="xs">
+	<Inline align="center" gap="xs" class="flex-nowrap">
 		{@render field()}
-		<Inline align="center" gap="none">
+		<Inline align="center" gap="none" class="shrink-0 flex-nowrap">
 			<Button
 				variant="ghost"
 				size="icon"
@@ -99,7 +98,7 @@
 				<Icon name="lucide:chevron-right" class="size-4" />
 			</Button>
 		</Inline>
-	</Cluster>
+	</Inline>
 {:else}
 	{@render field()}
 {/if}

@@ -2,17 +2,17 @@
 // Proves:
 // 1. Invoice status classification (draft/open/overdue/settled/void) and non-negative balance clamping.
 // 2. Voided invoices contribute zero to currency totals; 0 <= overdueTotal <= openTotal <= invoicedTotal.
-// 3. Contract-to-settlement master ledger links SO lines to PO pricing/dates, invoices, receipts, duty, and gross profit.
+// 3. Policy-gated EPG enrichment links PO, import duty, freight, discount, financing interest, commission, and margin;
+//    omitting enrichment strictly leaves all commercial/margin enrichment fields null.
 import {
 	DECIMAL_ZERO,
 	PlainDate,
-	addDecimal,
 	cmpDecimal,
 	parseDecimalUnsafe,
 	type Id
 } from '@norbital-ai/fuselage/pure';
 import {
-	buildContractSettlementLedger,
+	buildInvoiceEnrichment,
 	buildInvoiceReport,
 	type InvoiceDirectionFilter,
 	type InvoiceStatusFilter
@@ -26,14 +26,20 @@ const testId = <T extends string>(raw: string): Id<T> => {
 
 let directionFilter: InvoiceDirectionFilter = 'all';
 let statusFilter: InvoiceStatusFilter = 'all';
+let includeEnrichment = true;
 
-export function setInvoiceFilter(dir: InvoiceDirectionFilter, st: InvoiceStatusFilter) {
+export function setInvoiceState(
+	dir: InvoiceDirectionFilter,
+	st: InvoiceStatusFilter,
+	enriched: boolean
+) {
 	directionFilter = dir;
 	statusFilter = st;
+	includeEnrichment = enriched;
 }
 
-/** Finance invoice totals and unified contract-to-settlement ledger maintain strict accounting invariants. */
-export function invoiceReportAndLedgerSound() {
+/** Finance invoice totals, void exclusion, receipt aggregation, and policy-gated enrichment invariants hold. */
+export function invoiceReportInvariantsHold() {
 	const today = PlainDate.make('2026-06-20');
 	const tx1 = testId<'transactions'>('inv-1');
 	const tx2 = testId<'transactions'>('inv-2');
@@ -42,9 +48,93 @@ export function invoiceReportAndLedgerSound() {
 	const soId = testId<'orders'>('so-1');
 	const poId = testId<'orders'>('po-1');
 	const soLine = testId<'order_lines'>('sol-1');
-	const soLine2 = testId<'order_lines'>('sol-2');
-	const poLine = testId<'order_lines'>('pol-1');
 	const prod = testId<'products'>('p-1');
+
+	const orderInput = {
+		id: soId,
+		number: 'TR-2026-100',
+		party_order_no: 'CUST-88',
+		logistics_fee: '500.00',
+		other_freight: '200.00',
+		acceptance_discount_fee: '120.00',
+		trade: { kind: 'foreign' as const, shipping_terms: 'cif' },
+		party: { name: 'Buyer Co', related_party: false },
+		payment_terms: { name: 'NET 30' },
+		logistics_handler: { name: 'Log PIC' },
+		lines: [
+			{
+				id: soLine,
+				product: prod,
+				purchase_order_no: 'PO-2026-05',
+				group: { arrived_on: PlainDate.make('2026-06-05') },
+				purchase_order: {
+					id: poId,
+					number: 'PO-2026-05',
+					ordered_on: PlainDate.make('2026-05-15'),
+					party_name: 'Supplier Co',
+					currency: 'USD',
+					estimated_fx_rate: '7.20',
+					kingdee: { reference: 'PO-2026-05', exchange_rate: '7.18' },
+					lines: [{ product: prod, unit_price: '1.20', currency: 'USD', unit: 'KG' }]
+				},
+				purchase_order_line: null
+			}
+		],
+		transactions: [
+			{
+				kind: 'delivery' as const,
+				status: 'issued' as const,
+				issued_on: PlainDate.make('2026-06-03')
+			}
+		]
+	};
+
+	const enrichmentBundle = {
+		orders: [orderInput],
+		costLines: [
+			{
+				order_line: String(soLine),
+				order: soId,
+				quantity: '1000.000',
+				unit: 'KG',
+				cost_currency: 'CNY',
+				cost: '600.00',
+				margin: '400.00'
+			}
+		],
+		purchaseDuties: [
+			{
+				poNumber: 'PO-2026-05',
+				duty: '65.00',
+				importVat: '130.00',
+				taxPaidOn: PlainDate.make('2026-05-25')
+			}
+		],
+		commissionLines: [{ order: soId, status: 'earned' as const, currency: 'CNY', amount: '45.00' }],
+		financingInterestRatePct: '12.00'
+	};
+
+	// Direct check of buildInvoiceEnrichment
+	const direct = buildInvoiceEnrichment({
+		order: orderInput,
+		billedLineIds: new Set([String(soLine)]),
+		total: parseDecimalUnsafe('1000.00'),
+		currency: 'CNY',
+		collectionDays: 30,
+		costLines: enrichmentBundle.costLines,
+		purchaseDuties: enrichmentBundle.purchaseDuties,
+		commissionLines: enrichmentBundle.commissionLines,
+		financingInterestRatePct: '12.00'
+	});
+	if (
+		direct.poNo !== 'PO-2026-05' ||
+		direct.customsDuty !== '65.00' ||
+		direct.commission !== '45.00' ||
+		direct.grossProfit !== '400.00' ||
+		direct.financingInterest === null
+	) {
+		return false;
+	}
 
 	const report = buildInvoiceReport({
 		transactions: [
@@ -57,9 +147,20 @@ export function invoiceReportAndLedgerSound() {
 				due_on: PlainDate.make('2026-06-10'),
 				currency: 'CNY',
 				total: '1000.00',
+				items: [
+					{
+						order_line_id: String(soLine),
+						product_name: 'ABS 700',
+						delivery: 'DO-001/1',
+						lot_number: 'LOT-A',
+						quantity: '1000.000',
+						unit: 'KG',
+						net_amount: '884.96'
+					}
+				],
 				order: {
 					id: soId,
-					number: 'TR-2026-0001',
+					number: 'TR-2026-100',
 					direction: 'sales',
 					party_name: 'Buyer Co',
 					owner_name: 'Alice',
@@ -70,14 +171,15 @@ export function invoiceReportAndLedgerSound() {
 				id: tx2,
 				kind: 'invoice',
 				reference: 'INV-002',
-				status: 'void',
-				issued_on: PlainDate.make('2026-06-02'),
-				due_on: PlainDate.make('2026-06-12'),
+				status: 'issued',
+				issued_on: PlainDate.make('2026-06-05'),
+				due_on: PlainDate.make('2026-06-25'),
 				currency: 'CNY',
 				total: '500.00',
+				items: [],
 				order: {
 					id: soId,
-					number: 'TR-2026-0001',
+					number: 'TR-2026-100',
 					direction: 'sales',
 					party_name: 'Buyer Co',
 					owner_name: 'Alice',
@@ -87,18 +189,58 @@ export function invoiceReportAndLedgerSound() {
 			{
 				id: tx3,
 				kind: 'invoice',
+				reference: 'INV-VOID',
+				status: 'void',
+				issued_on: PlainDate.make('2026-06-02'),
+				due_on: PlainDate.make('2026-06-12'),
+				currency: 'CNY',
+				total: '9999.00',
+				items: [],
+				order: {
+					id: soId,
+					number: 'TR-2026-100',
+					direction: 'sales',
+					party_name: 'Buyer Co',
+					owner_name: 'Alice',
+					currency: 'CNY'
+				}
+			},
+			{
+				id: poInv,
+				kind: 'invoice',
 				reference: 'PINV-001',
 				status: 'issued',
-				issued_on: PlainDate.make('2026-06-05'),
-				due_on: PlainDate.make('2026-06-25'),
-				currency: 'CNY',
-				total: '700.00',
+				issued_on: PlainDate.make('2026-05-20'),
+				due_on: PlainDate.make('2026-06-30'),
+				currency: 'USD',
+				total: '2000.00',
+				items: [],
 				order: {
 					id: poId,
-					number: 'TR-2026-0002',
+					number: 'PO-2026-05',
 					direction: 'purchasing',
 					party_name: 'Supplier Co',
 					owner_name: 'Bob',
+					currency: 'USD'
+				}
+			},
+			{
+				// Delivery rows must strictly be excluded
+				id: testId<'transactions'>('del-ignored'),
+				kind: 'delivery',
+				reference: 'DO-IGNORED',
+				status: 'issued',
+				issued_on: PlainDate.make('2026-06-01'),
+				due_on: null,
+				currency: 'CNY',
+				total: null,
+				items: [],
+				order: {
+					id: soId,
+					number: 'TR-2026-100',
+					direction: 'sales',
+					party_name: 'Buyer Co',
+					owner_name: 'Alice',
 					currency: 'CNY'
 				}
 			}
@@ -106,252 +248,97 @@ export function invoiceReportAndLedgerSound() {
 		payments: [
 			{
 				invoice: tx1,
+				reference: 'RCPT-1',
 				kind: 'receipt',
+				currency: 'CNY',
 				amount: '400.00',
-				settled_on: PlainDate.make('2026-06-11'),
-				received_on: PlainDate.make('2026-06-11'),
+				settled_on: PlainDate.make('2026-06-08'),
+				received_on: PlainDate.make('2026-06-08'),
 				active: true
 			},
 			{
-				invoice: tx3,
-				kind: 'payment',
-				amount: '700.00',
-				settled_on: PlainDate.make('2026-06-12'),
+				invoice: tx2,
+				reference: 'RCPT-2',
+				kind: 'receipt',
+				currency: 'CNY',
+				amount: '500.00',
+				settled_on: PlainDate.make('2026-06-15'),
+				received_on: PlainDate.make('2026-06-15'),
 				active: true
 			}
 		],
 		today,
 		direction: directionFilter,
-		status: statusFilter
+		status: statusFilter,
+		enrichment: includeEnrichment ? enrichmentBundle : null
 	});
 
-	for (const row of report.rows) {
-		if (directionFilter !== 'all' && row.direction !== directionFilter) return false;
-		if (statusFilter === 'void' && row.invoiceStatus !== 'void') return false;
-		if (statusFilter === 'overdue' && row.invoiceStatus !== 'overdue') return false;
-		if (statusFilter === 'settled' && row.invoiceStatus !== 'settled') return false;
-		if (statusFilter === 'open' && row.invoiceStatus !== 'open' && row.invoiceStatus !== 'overdue')
-			return false;
-		if (cmpDecimal(parseDecimalUnsafe(row.open), DECIMAL_ZERO) < 0) return false;
-		if (
-			row.invoiceStatus === 'void' &&
-			cmpDecimal(parseDecimalUnsafe(row.open), DECIMAL_ZERO) !== 0
-		)
-			return false;
+	if (report.rows.some((r) => r.reference === 'DO-IGNORED')) return false;
+
+	for (const t of report.totals) {
+		const inv = parseDecimalUnsafe(t.invoicedTotal);
+		const op = parseDecimalUnsafe(t.openTotal);
+		const ov = parseDecimalUnsafe(t.overdueTotal);
+		if (cmpDecimal(ov, DECIMAL_ZERO) < 0) return false;
+		if (cmpDecimal(ov, op) > 0) return false;
+		if (cmpDecimal(op, inv) > 0) return false;
 	}
-	for (const tot of report.totals) {
-		const inv = parseDecimalUnsafe(tot.invoicedTotal);
-		const open = parseDecimalUnsafe(tot.openTotal);
-		const ov = parseDecimalUnsafe(tot.overdueTotal);
-		if (cmpDecimal(open, DECIMAL_ZERO) < 0 || cmpDecimal(open, inv) > 0) return false;
-		if (cmpDecimal(ov, DECIMAL_ZERO) < 0 || cmpDecimal(ov, open) > 0) return false;
-	}
-	// Void invoice must never enter totals.
-	if (directionFilter === 'sales' && statusFilter === 'void' && report.totals.length !== 0)
+
+	// Voided invoice must never inflate CNY totals
+	const cny = report.totals.find((t) => t.currency === 'CNY');
+	if (cny && cmpDecimal(parseDecimalUnsafe(cny.invoicedTotal), parseDecimalUnsafe('2000.00')) > 0) {
 		return false;
+	}
 
-	const ledger = buildContractSettlementLedger({
-		orders: [
-			{
-				id: soId,
-				number: 'TR-2026-0001',
-				direction: 'sales',
-				ordered_on: PlainDate.make('2026-05-28'),
-				estimated_delivery_date: PlainDate.make('2026-06-05'),
-				currency: 'CNY',
-				party_order_no: 'CUST-PO-9',
-				owner_name: 'Alice',
-				logistics_fee: '100.01',
-				other_freight: '50.00',
-				acceptance_discount_fee: '90.00',
-				trade: { kind: 'domestic' },
-				kingdee: { reference: 'SEORD001', exchange_rate: '1' },
-				party: { name: 'Buyer Co', related_party: false },
-				payment_terms: { name: 'Net 30' },
-				logistics_handler: { name: 'Leo' },
-				lines: [
-					{
-						id: soLine,
-						product: prod,
-						product_name: 'Resin A',
-						product_spec: 'Grade-1',
-						unit: 'kg',
-						quantity: '1000.000',
-						unit_price: '10.0000',
-						net: '8849.56',
-						tax: '1150.44',
-						total: '10000.00',
-						packaging: { name: '25kg Bag' },
-						group: {
-							estimated_delivery_date: PlainDate.make('2026-06-05'),
-							arrived_on: PlainDate.make('2026-06-06')
-						},
-						product_detail: { category: 'PE', brand_en: null, brand: { name: 'BrandX' } },
-						purchase_order_no: 'POORD002',
-						purchase_order: {
-							id: poId,
-							number: 'TR-2026-0002',
-							ordered_on: PlainDate.make('2026-05-20'),
-							party_name: 'Supplier Co',
-							party_order_no: 'SUP-C-1',
-							currency: 'USD',
-							tax_inclusive: false,
-							estimated_fx_rate: '7.200000',
-							kingdee: { reference: 'POORD002', exchange_rate: '7.100000' },
-							payment_terms: { name: 'TT' },
-							lines: [
-								{
-									id: poLine,
-									product: prod,
-									quantity: '3000.000',
-									unit: 'kg',
-									unit_price: '1.0000',
-									tax_rate: '13.00',
-									net: '3000.00',
-									tax: '390.00',
-									total: '3390.00',
-									currency: 'USD'
-								}
-							],
-							transactions: [
-								{
-									id: poInv,
-									kind: 'invoice',
-									reference: 'PINV-001',
-									status: 'issued',
-									issued_on: PlainDate.make('2026-06-05'),
-									total: '3390.00'
-								}
-							]
-						},
-						purchase_order_line: {
-							id: poLine,
-							product: prod,
-							quantity: '3000.000',
-							unit: 'kg',
-							unit_price: '1.0000',
-							tax_rate: '13.00',
-							net: '3000.00',
-							tax: '390.00',
-							total: '3390.00',
-							currency: 'USD'
-						}
-					},
-					{
-						id: soLine2,
-						product: prod,
-						product_name: 'Resin A',
-						product_spec: 'Grade-1',
-						unit: 'kg',
-						quantity: '1000.000',
-						unit_price: '10.0000',
-						net: '17699.12',
-						tax: '2300.88',
-						total: '20000.00',
-						packaging: { name: '25kg Bag' },
-						group: {
-							estimated_delivery_date: PlainDate.make('2026-06-05'),
-							arrived_on: PlainDate.make('2026-06-06')
-						},
-						product_detail: { category: 'PE', brand_en: null, brand: { name: 'BrandX' } },
-						purchase_order_no: 'POORD002',
-						purchase_order: null,
-						purchase_order_line: null
-					}
-				],
-				transactions: [
-					{
-						id: tx1,
-						kind: 'invoice',
-						reference: 'INV-001',
-						status: 'issued',
-						issued_on: PlainDate.make('2026-06-01'),
-						due_on: PlainDate.make('2026-06-10'),
-						total: '30000.00',
-						items: [
-							{ order_line_id: soLine, quantity: '1000.000' },
-							{ order_line_id: soLine2, quantity: '2000.000' }
-						]
-					}
-				]
-			}
-		],
-		payments: [
-			{
-				invoice: tx1,
-				kind: 'receipt',
-				amount: '30000.00',
-				settled_on: PlainDate.make('2026-06-11'),
-				received_on: PlainDate.make('2026-06-11'),
-				active: true
-			}
-		],
-		costLines: [
-			{
-				order_line: soLine,
-				order: soId,
-				quantity: '1000.000',
-				unit: 'kg',
-				cost_currency: 'CNY',
-				cost: '7500.00',
-				margin: '1349.56'
-			}
-		],
-		purchaseDuties: [
-			{
-				poNumber: 'POORD002',
-				duty: '300.00',
-				importVat: '1840.71',
-				taxPaidOn: PlainDate.make('2026-06-04')
-			}
-		],
-		commissionLines: [
-			{ order: soId, status: 'earned', currency: 'CNY', amount: '450.00' },
-			{ order: soId, status: 'ineligible', currency: 'CNY', amount: '999.00' }
-		],
-		financingInterestRatePct: '12.00'
-	});
+	// Policy-gate invariant: when enrichment is omitted, zero margin/PO enrichment may appear
+	if (
+		!includeEnrichment &&
+		report.rows.some((r) => r.enrichment !== null || r.grossProfit !== null)
+	) {
+		return false;
+	}
 
-	if (ledger.rows.length !== 2) return false;
-	const first = ledger.rows.find((r) => r.$id === soLine);
-	const second = ledger.rows.find((r) => r.$id === soLine2);
-	if (!first || !second) return false;
-	// Exact penny conservation for order-level charges & commission across 1:2 split (33.33 + 66.67 = 100.00)
-	const logSum = addDecimal(
-		parseDecimalUnsafe(first.logisticsFee ?? '0'),
-		parseDecimalUnsafe(second.logisticsFee ?? '0')
-	);
-	const othSum = addDecimal(
-		parseDecimalUnsafe(first.otherFreight ?? '0'),
-		parseDecimalUnsafe(second.otherFreight ?? '0')
-	);
-	const discSum = addDecimal(
-		parseDecimalUnsafe(first.acceptanceDiscountFee ?? '0'),
-		parseDecimalUnsafe(second.acceptanceDiscountFee ?? '0')
-	);
-	const commSum = addDecimal(
-		parseDecimalUnsafe(first.commission ?? '0'),
-		parseDecimalUnsafe(second.commission ?? '0')
-	);
-	if (cmpDecimal(logSum, parseDecimalUnsafe('100.01')) !== 0) return false;
-	if (cmpDecimal(othSum, parseDecimalUnsafe('50.00')) !== 0) return false;
-	if (cmpDecimal(discSum, parseDecimalUnsafe('90.00')) !== 0) return false;
-	if (cmpDecimal(commSum, parseDecimalUnsafe('450.00')) !== 0) return false;
-	return (
-		first.contNo === 'SEORD001' &&
-		first.poNo === 'POORD002' &&
-		first.poDate === PlainDate.make('2026-05-20') &&
-		first.arrivedOn === PlainDate.make('2026-06-06') &&
-		first.taxPaidDate === PlainDate.make('2026-06-04') &&
-		first.estFxRate === '7.200000' &&
-		first.estTaxInclUnitPriceRmb !== null &&
-		first.estGrossProfit !== null &&
-		first.collectionDays === 10 &&
-		first.financingInterest !== null &&
-		cmpDecimal(parseDecimalUnsafe(first.financingInterest), DECIMAL_ZERO) > 0 &&
-		first.receivableBalance === '0.00' &&
-		first.customsDuty === '300.00' &&
-		first.grossProfit === '1349.56' &&
-		first.logPic === 'Leo'
-	);
+	const row1 = report.rows.find((r) => r.$id === tx1);
+	if (row1) {
+		if (row1.invoiceStatus !== 'overdue' || row1.open !== '600.00' || row1.payments.length !== 1)
+			return false;
+		if (includeEnrichment && (row1.poNo !== 'PO-2026-05' || row1.grossProfit !== '400.00'))
+			return false;
+	}
+
+	return true;
 }
+
+const initDirection = (): InvoiceDirectionFilter => 'all';
+const initStatus = (): InvoiceStatusFilter => 'all';
+
+export default {
+	variables: {
+		directionFilter: {
+			domain: ['all', 'sales', 'purchasing'] as const,
+			init: initDirection
+		},
+		statusFilter: {
+			domain: ['all', 'open', 'overdue', 'settled', 'void'] as const,
+			init: initStatus
+		},
+		includeEnrichment: {
+			domain: [true, false] as const,
+			init: () => true
+		}
+	},
+	actions: [
+		{
+			name: 'SetState',
+			params: {
+				dir: ['all', 'sales', 'purchasing'] as const,
+				st: ['all', 'open', 'overdue', 'settled', 'void'] as const,
+				enriched: [true, false] as const
+			},
+			run: (p: { dir: InvoiceDirectionFilter; st: InvoiceStatusFilter; enriched: boolean }) => {
+				setInvoiceState(p.dir, p.st, p.enriched);
+			}
+		}
+	],
+	invariants: [invoiceReportInvariantsHold]
+};

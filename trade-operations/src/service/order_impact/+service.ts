@@ -235,26 +235,30 @@ export type OrderImpactSummary = {
 	readonly ownCovered: number;
 	readonly downstreamShortCount: number;
 	readonly downstreamCoveredCount: number;
+	readonly downstreamLessCount: number;
 	readonly hasDownstreamEffect: boolean;
 	readonly hasUncounted: boolean;
-	/** Signal-only affected rows: excludes noisy still-covered `'less'` rows while keeping own + shortages + newly covered. */
+	/** Affected rows for the viewer: regular users see own + shortages + newly covered; approving managers (`includeLess`) also see reduced-cushion rows. */
 	readonly actionable: readonly Affected[];
 };
 
 /**
- * Distills raw `orderImpactOf` output into clear verdict counters and actionable rows so a salesperson
- * immediately knows whether their own order is covered and whether it causes any downstream shortage,
- * without leaking or cluttering with unaffected colleagues' orders.
+ * Distills raw `orderImpactOf` output into clear verdict counters and rows.
+ * - Default (`includeLess: false`): signal-only rows for salespeople (own + shortages + newly covered), keeping output concise without noisy cushion-only rows.
+ * - Full detail (`includeLess: true`): complete breakdown for approving managers, including downstream deliveries whose stock buffer decreases.
  */
 export function summarizeOrderImpact(
 	affected: readonly Affected[],
-	uncounted: ReadonlySet<Uncounted['why']>
+	uncounted: ReadonlySet<Uncounted['why']>,
+	options?: { readonly includeLess?: boolean | undefined }
 ): OrderImpactSummary {
+	const includeLess = options?.includeLess === true;
 	let ownTotal = 0;
 	let ownShort = 0;
 	let ownCovered = 0;
 	let downstreamShortCount = 0;
 	let downstreamCoveredCount = 0;
+	let downstreamLessCount = 0;
 	const actionable: Affected[] = [];
 
 	for (const item of affected) {
@@ -270,6 +274,9 @@ export function summarizeOrderImpact(
 		} else if (item.part === 'covered') {
 			downstreamCoveredCount += count;
 			actionable.push(item);
+		} else if (item.part === 'less') {
+			downstreamLessCount += count;
+			if (includeLess) actionable.push(item);
 		}
 	}
 
@@ -279,6 +286,7 @@ export function summarizeOrderImpact(
 		ownCovered,
 		downstreamShortCount,
 		downstreamCoveredCount,
+		downstreamLessCount,
 		hasDownstreamEffect: downstreamShortCount > 0 || downstreamCoveredCount > 0,
 		hasUncounted: uncounted.size > 0,
 		actionable

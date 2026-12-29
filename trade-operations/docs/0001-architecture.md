@@ -126,8 +126,7 @@ draft --(Link to Kingdee, once)--> linked --(saved change: follows to Kingdee)--
 
 An order is never refused for stock. For each product the projection says of every delivery whether goods will be there
 on its date, from Kingdee's stock, the open order lines and what is reserved; it keeps nothing. A sales line reserves
-goods in stock now in the region its order ships from (`order_lines.reserved`), within what is Available there. The
-Delivery plan, the Stock tab, each product's sheet, an order's Impact tab and the `warnings` job all read the same
+goods in stock now in the region its order ships from (`order_lines.reserved`), within what is Available there. The unified **Delivery plan** in Warehouse, each product's sheet, an order's Impact tab and the `warnings` job all read the same
 calculation. [Stock projection and reservation](0008-stock-projection-and-reservation.md) has the rules, the states and
 what is guaranteed.
 
@@ -234,7 +233,7 @@ Configurators and administrators can read `commission_rules`.
 
 ### Reports
 
-**Analysis** is an app of its own that only Commercial Managers (`manager`) and administrators open. It reads what the syncs
+**Reports** (`src/app/reports/`) is a purely analytical app for Commercial Managers (`manager`), Finance (`finance`), and administrators. Operational read-only **Deliveries** (DOs & fulfilment) and **Invoices** (invoices & Contract & Settlement Ledger) sit under **Operations**, while **Delivery plan** overtakes **Stock** inside **Operations → Warehouse**. Reports reads what the syncs
 keep; nothing in it is stored a second time. The records behind it stay readable to whoever holds `all_orders`.
 
 - **Sales** and **Purchases** count a period by the order, the delivery (or receipt) or the invoice, by party, model,
@@ -256,8 +255,7 @@ keep; nothing in it is stored a second time. The records behind it stay readable
 - **Inventory aging** lists every lot oldest first. Age counts from the lot's first receipt into the company, not its
   arrival in its current warehouse, which shows beside it. **Shown** adds the same lots up by product or by warehouse, a
   unit at a time; a row opens its lots.
-- What a report is scoped to sits on its title's line, flush right: above the totals where a report has them, in the
-  table's own title line where it has none. What a row opened is named there, with the way back before it.
+- Every report and operational list compacts vertically: report title, inline view tools (`(i) 🔍 🎛️ ⚡`) and right-aligned auto-compacting scope controls share one non-wrapping toolbar row, with roll-up totals directly beneath in the table's `summary` strip and the table grid directly below that.
 - **Commission** is described above.
 
 ## 5. Documents and files
@@ -285,7 +283,7 @@ hold `all_orders` beside it:
 | ------------------- | --------------- | ----------------------------------------------------------------------------------------------------------- |
 | Sales               | `sales`         | Own sales orders, lines, activities and files; own commission                                               |
 | Procurement         | `procurement`   | Supplier commitments and their changes                                                                      |
-| Commercial Managers | `manager`       | Their team's sales orders and every purchase order, approvals, Analysis, order audit/void/close in Kingdee  |
+| Commercial Managers | `manager`       | Their team's sales orders and every purchase order, approvals, Reports, order audit/void/close in Kingdee   |
 | Finance             | `finance`       | Payments, invoices, credit and aging notes, receivables, commission runs, order audit/void/close in Kingdee |
 | Logistics           | `logistics`     | Operational quantities; commercial fields masked via a query                                                |
 | Configurators       | `configuration` | Business defaults, floors, rules, selling limits, layouts, member profiles and the brands they handle       |

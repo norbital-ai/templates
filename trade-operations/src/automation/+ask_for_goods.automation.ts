@@ -80,7 +80,7 @@ export default automation({
 				to: [{ user: holder }],
 				title: msg('notifications.stock.ask_title', said),
 				description: msg('notifications.stock.ask_body', said),
-				link: { path: `/app/operations/warehouse/stock?tab=stock&product=${product.id}` },
+				link: { path: `/app/logistics/warehouse/stock?tab=stock&product=${product.id}` },
 				// the same request said twice within the hour is told once
 				once: `ask:${asker}:${holder}:${product.id}:${input.for_order}:${input.quantity}:${ctx.now.slice(0, 13)}`
 			}))

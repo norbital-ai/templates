@@ -1,42 +1,26 @@
 <script lang="ts">
-	// What a report is scoped to, flush right on its title's line. A report with totals over its table gives its title
-	// here, so the line stands over both; one that is only a table passes the pickers to that table's own title line
-	// (`toolbar.trailing`).
-	import { Button } from '@norbital-ai/ui';
+	// Single-row auto-compacting scope bar for `ViewToolbar.trailing`, built directly on `@norbital-ai/ui`'s
+	// `<ScopeBar>`. Never wraps onto a second line: on narrow desktop panes or phones, overflowing
+	// scope selectors automatically fold right-to-left into a compact More (`⋯`) popover with an
+	// active-filter indicator.
+	import { ScopeBar, type ScopeBarItem } from '@norbital-ai/ui';
 	import type { Snippet } from 'svelte';
 
 	let {
 		label,
-		title,
-		back,
+		items,
 		children
 	}: {
 		label: string;
-		title?: string;
-		/** Out of the one account, product or lot the title names. */
-		back?: { readonly label: string; readonly run: () => void } | null;
-		children: Snippet;
+		/** Structured scope controls for per-item auto-compaction. */
+		items?: readonly ScopeBarItem[];
+		/** Single-slot fallback wrapped as one scope item when `items` is omitted. */
+		children?: Snippet;
 	} = $props();
+
+	const resolvedItems = $derived<readonly ScopeBarItem[]>(
+		items ?? (children ? [{ key: 'scope', snippet: children }] : [])
+	);
 </script>
 
-{#snippet pickers()}
-	<div
-		role="group"
-		aria-label={label}
-		class="flex min-w-0 grow max-w-full flex-wrap items-center justify-end gap-2 max-sm:w-full [&>*]:min-w-0 [&>*]:max-w-full max-sm:[&>*]:w-full"
-	>
-		{@render children()}
-	</div>
-{/snippet}
-
-{#if title === undefined}
-	{@render pickers()}
-{:else}
-	<div class="flex min-w-0 shrink-0 flex-wrap items-center gap-2">
-		{#if back}
-			<Button variant="outline" onclick={back.run}>{back.label}</Button>
-		{/if}
-		<h2 class="min-w-0 truncate text-sm font-medium max-md:text-base" {title}>{title}</h2>
-		{@render pickers()}
-	</div>
-{/if}
+<ScopeBar {label} items={resolvedItems} />

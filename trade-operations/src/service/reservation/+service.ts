@@ -616,6 +616,66 @@ export function releasedReservationFindings(
 	}));
 }
 
+/** Exact auto-release / expiry schedule for an active reservation if no Kingdee delivery order is posted. */
+export type ReservationExpiry =
+	| { readonly kind: 'undated' }
+	| { readonly kind: 'lapsed'; readonly dueDate: PlainDate }
+	| {
+			readonly kind: 'at_risk_no_do';
+			readonly releaseDate: PlainDate;
+			readonly dueDate: PlainDate;
+			readonly thresholdDays: number;
+	  }
+	| {
+			readonly kind: 'no_do_cutoff';
+			readonly releaseDate: PlainDate;
+			readonly dueDate: PlainDate;
+			readonly daysLeft: number;
+			readonly thresholdDays: number;
+	  }
+	| {
+			readonly kind: 'midnight_after_due';
+			readonly releaseDate: PlainDate;
+			readonly dueDate: PlainDate;
+			readonly daysLeft: number;
+	  };
+
+/**
+ * Pure kernel: computes when a reserved sales line will automatically release if unused (no Kingdee DO).
+ * Mirrors `warnings` automation:
+ * - At 08:00 daily, releases any reservation with `dueDate <= today + thresholdDays` and no DO
+ *   (so the cutoff date is `dueDate - thresholdDays` at 08:00).
+ * - At 00:00 midnight after `dueDate`, clears any unfulfilled lapsed reservation even if `thresholdDays` is null.
+ */
+export function reservationExpiry(
+	deliveryDate: PlainDate | null,
+	thresholdDays: number | null,
+	today: PlainDate
+): ReservationExpiry {
+	if (deliveryDate === null) return { kind: 'undated' };
+	if (deliveryDate < today) return { kind: 'lapsed', dueDate: deliveryDate };
+	if (thresholdDays !== null) {
+		const releaseDate = PlainDate.addDays(deliveryDate, -thresholdDays);
+		if (releaseDate < today) {
+			return { kind: 'at_risk_no_do', releaseDate, dueDate: deliveryDate, thresholdDays };
+		}
+		return {
+			kind: 'no_do_cutoff',
+			releaseDate,
+			dueDate: deliveryDate,
+			daysLeft: PlainDate.diffDays(releaseDate, today),
+			thresholdDays
+		};
+	}
+	const releaseDate = PlainDate.addDays(deliveryDate, 1);
+	return {
+		kind: 'midnight_after_due',
+		releaseDate,
+		dueDate: deliveryDate,
+		daysLeft: PlainDate.diffDays(releaseDate, today)
+	};
+}
+
 // ── Per-delivery reservation eligibility & action rules ──
 
 export type ReservationKind = 'reserve' | 'release' | 'give' | 'ask';

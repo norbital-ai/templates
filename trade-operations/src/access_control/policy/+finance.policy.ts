@@ -15,7 +15,7 @@ function* managerAgrees(_: unknown, ctx: Parameters<typeof review>[0]) {
 export default policy({
 	description: 'Finance manages order-scoped billing and payment evidence.',
 	capabilities: {
-		apps: ['operations', 'analysis', 'commission'],
+		apps: ['dashboard', 'sales', 'purchasing', 'logistics', 'finance', 'partners', 'reports'],
 		automations: ['kingdee_order_status', 'ask_for_goods', 'commission_run', 'month_commission']
 	},
 	grants: {
@@ -84,6 +84,7 @@ export default policy({
 		approval_request: { read: true },
 		orders: {
 			read: { history: true },
+			queries: { ledger: {} },
 			update: {
 				fields: ['logistics_fee', 'other_freight', 'acceptance_discount_fee', 'estimated_fx_rate']
 			}
@@ -101,7 +102,8 @@ export default policy({
 				schedule: { where: { order: { is: { active: { eq: true } } } } },
 				past: {},
 				flow: flowing,
-				traded: {}
+				traded: {},
+				logistics: {}
 			}
 		},
 		order_amendments: { read: { history: true } },

@@ -10,6 +10,7 @@
 		name,
 		kinds,
 		disabled,
+		always_show = false,
 		on_act,
 		on_open
 	}: {
@@ -19,6 +20,8 @@
 		kinds: readonly ReservationKind[];
 		/** Optional disabled reason tooltip keyed by action kind. */
 		disabled?: Readonly<Partial<Record<ReservationKind, string>>> | undefined;
+		/** Keep inline actions visible on touch viewports when rendered inside an explicit table column. */
+		always_show?: boolean;
 		on_act: (kind: ReservationKind) => void;
 		/** Opens its order, where the viewer may read it. */
 		on_open?: (() => void) | undefined;
@@ -28,7 +31,11 @@
 <div
 	class={[
 		'flex items-center gap-1',
-		name === undefined ? 'px-1 [@media(hover:none)]:hidden' : 'min-w-0 flex-1 flex-wrap justify-end'
+		name === undefined
+			? always_show
+				? 'justify-end'
+				: 'px-1 [@media(hover:none)]:hidden'
+			: 'min-w-0 flex-1 flex-wrap justify-end'
 	]}
 >
 	{#if name !== undefined}<span class="min-w-0 grow truncate text-sm">{name}</span>{/if}

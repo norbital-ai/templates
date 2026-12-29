@@ -7,6 +7,16 @@ import { everyRecord } from '../../service/order_review/+service.js';
 export default policy({
 	description:
 		'Every order and ledger in full, read-only, whoever owns it. Commission stays personal.',
-	capabilities: { apps: ['operations'] },
+	capabilities: {
+		apps: [
+			'dashboard',
+			'sales',
+			'purchasing',
+			'logistics',
+			'finance/invoices',
+			'finance/credit',
+			'partners'
+		]
+	},
 	grants: everyRecord
 });

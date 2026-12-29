@@ -746,21 +746,20 @@ their DO is audited.
 
 There is no app of its own. Three places show the projection, each for one question:
 
-| Where                      | The question it answers                                              | Who uses it                                              |
-| -------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------- |
-| Orders → **Delivery plan** | What might fail, and how does each product run over the coming days? | A salesperson for their own, buyers and managers for all |
-| An order's **Impact** tab  | Before it is approved: will it have its goods, and whom does it hit? | Its salesperson, and the approver                        |
-| A product's sheet          | What is reserved, and what can be moved?                             | Everyone. The buttons are on one's own deliveries        |
+| Where                                      | The question it answers                                                                                    | Who uses it                                                     |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Operations → Warehouse → **Delivery plan** | What is the stock balance at any date, what is reserved & when does it expire, and which order ships when? | Everyone (scoped by policy; zero leak for Sales)                |
+| An order's **Impact** tab                  | Before it is approved: will it have its goods, and whom does it hit?                                       | Its salesperson (zero-leak) and the approving manager           |
+| A product's sheet (`StockForecastDrawer`)  | What is reserved, when does it expire, and what can be moved?                                              | Everyone. Reserve/Release/Give on own deliveries; Ask on others |
 
-The Warehouse's **Stock** tab shows what there is now, not what is to come: stock, reserved, due today and Available,
-with its picker for one region.
+The unified **Delivery plan** overtakes the old flat Stock tab and merges **Reserved** as an interactive filter (`All stock | At risk | Reserved`). Every live `(product, warehouse)` row shows live Available, Stock, Reserved + auto-release expiry, and daily closing balances.
 
 Nobody gets a new right. A reader sees whole only the orders they may open, through the `schedule` query; everyone
 else's lines count through the `flow` query, in sums alone (section 10). The answers and the Delivery plan are for a
 product over all regions, as the projection is. Stock, Reserved and Available are shown region by region: on the Stock tab, one region
 at a time, and at the top of a product, all of them.
 
-**The Delivery plan** (`src/app/operations/trade/delivery-board.svelte`). One board, and nothing beside it that adds
+**The Delivery plan** (`src/app/logistics/warehouse/delivery-board.svelte`). One unified Virtual Warehouse board, and nothing beside it that adds
 the same deliveries up a second way. Products run down, days run across, every day the same width, before today and
 after it. Each cell is one product on one day: the balance that day leaves, and under it the day's orders and how the
 day changed the balance.
@@ -841,7 +840,7 @@ ahead; the rest are one line each way, for example `Other salespeople's orders: 
 fulfilled · −40 MT` on a past day, or `Other salespeople's orders: 3 orders · −40 MT` ahead. Kingdee's stock of the day
 is for everyone, and so are the day's figures and its count of orders.
 
-**A product: where goods are managed** (`src/app/operations/warehouse/stock-forecast-drawer.svelte`). It is the sheet
+**A product: where goods are managed** (`src/app/logistics/warehouse/stock-forecast-drawer.svelte`). It is the sheet
 that opens from the Stock tab and the Delivery plan, in two tabs. **Outlook** has the four figures, one line for each region
 the product is in, and the chart of both running totals, under one notice when goods run short: from which day, and by
 how much. **Sales and purchases** has the rows by day, each with one status. A purchase that is in Kingdee and still to
@@ -979,7 +978,7 @@ history. That is why the job takes every product each time, and nobody has to sa
 | Ask and Give (cross-salesperson)     | `src/automation/+ask_for_goods.automation.ts`, `src/automation/+give_targets.automation.ts`, `src/automation/+give_reserved.automation.ts`                                             |
 | Other people's orders, in sums       | `order_lines` `flow` query, `src/service/stock_availability/+service.ts`, `src/service/past_orders/+service.ts`, `src/lib/cover.ts`                                                    |
 | Past days, and documents dated ahead | `src/integration/kingdee/stock-days.ts`, `stock_balance_history` `+days.sync.ts`                                                                                                       |
-| Screens                              | `src/app/operations/trade/delivery-plan.svelte`, `src/app/operations/warehouse/`                                                                                                       |
+| Screens                              | `src/app/logistics/warehouse/`                                                                                                                                                         |
 | Formal verification & proofs         | `bunx fuselage check`, `bunx fuselage verify` (`src/service/**/+verify.tla.ts`), [`0008-proof.lean`](0008-proof.lean)                                                                  |
 
 Next: [workspace capabilities](0006-workspace-capabilities.md) · [inner mechanisms](0009-inner-mechanisms-diagrams.md)

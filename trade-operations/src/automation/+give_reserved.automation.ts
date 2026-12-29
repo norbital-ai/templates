@@ -201,7 +201,7 @@ export default automation({
 				to: [{ user: recipient }],
 				title: msg('notifications.stock.given_title', said),
 				description: msg('notifications.stock.given_body', said),
-				link: { path: `/app/operations/warehouse/stock?tab=stock&product=${product.id}` },
+				link: { path: `/app/logistics/warehouse/stock?tab=stock&product=${product.id}` },
 				once: `give:${giver}:${recipient}:${fromLine.id}:${toLine.id}:${fromLine.revision}`
 			});
 			notified = true;

@@ -1,4 +1,8 @@
-import { logisticsDocument, logisticsOrder } from '../../../../service/order_review/+service.js';
+import {
+	logisticsDocument,
+	logisticsOrder,
+	logisticsOrderGroup
+} from '../../../../service/order_review/+service.js';
 import { model } from '@norbital-ai/fuselage';
 
 const transactionItems = {
@@ -34,13 +38,28 @@ export default model('transactions', {
 		order: { kind: 'ref', to: 'orders', inverse: 'transactions' }
 	},
 	queries: {
-		default: { fields: 'all', order: { fields: 'all', ledger: { fields: ['name'] } } },
+		default: {
+			fields: 'all',
+			order: {
+				fields: 'all',
+				ledger: { fields: ['name'] },
+				warehouse: { fields: ['name'] },
+				groups: { fields: logisticsOrderGroup }
+			}
+		},
 		row: { fields: 'all' },
 		// the invoices commission is counted on
 		commission: {
 			fields: ['order', 'kind', 'status', 'erp_id', 'reference', 'currency', 'employee', 'due_on']
 		},
-		logistics: { fields: logisticsDocument, order: { fields: logisticsOrder } }
+		logistics: {
+			fields: logisticsDocument,
+			order: {
+				fields: logisticsOrder,
+				warehouse: { fields: ['name'] },
+				groups: { fields: logisticsOrderGroup }
+			}
+		}
 	},
 	constraints: { natural_key: { unique: ['source', 'erp_id'], import_key: true } },
 	// aging and sales collection query by order/kind/status, issued_on, and invoice reference

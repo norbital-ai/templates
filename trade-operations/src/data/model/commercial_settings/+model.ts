@@ -77,7 +77,13 @@ export default model('commercial_settings', {
 	queries: {
 		default: { fields: 'all' },
 		logistics: {
-			fields: ['code', 'stock_fresh_minutes', 'product_hidden_when', 'product_new_when']
+			fields: [
+				'code',
+				'stock_fresh_minutes',
+				'reservation_release_days',
+				'product_hidden_when',
+				'product_new_when'
+			]
 		}
 	},
 	constraints: { natural_key: { unique: ['code'], import_key: true } },

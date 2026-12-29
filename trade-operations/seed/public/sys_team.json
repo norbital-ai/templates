@@ -23,7 +23,7 @@
 	{
 		"id": "logistics",
 		"name": "Logistics",
-		"policies": ["logistics", "all_orders"]
+		"policies": ["logistics"]
 	},
 	{
 		"id": "configurators",

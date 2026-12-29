@@ -27,9 +27,12 @@ export {
 	isOwn,
 	reservableQty,
 	reservationActions,
+	reservationExpiry,
 	wantsFrom,
+	type ReservationExpiry,
 	type ReservationKind
 } from '../service/reservation/+service.js';
+import type { ReservationExpiry } from '../service/reservation/+service.js';
 
 /**
  * The stock read a page may make, with every open line in sums (`othersRead`), so the lines of orders it may not read
@@ -244,6 +247,50 @@ export const reserve = (
 			})
 		);
 	});
+
+/** Formats a verified reservation expiry schedule into a compact badge label, tooltip detail, and tone. */
+export const expiryDisplay = (
+	ctx: Pick<PageContext, 't' | 'locale'>,
+	expiry: ReservationExpiry
+): {
+	readonly text: string;
+	readonly detail: string;
+	readonly tone: 'outline' | 'warning' | 'destructive';
+} => {
+	const fmt = (date: PlainDate) => format({ kind: 'date' }, date, { locale: ctx.locale });
+	switch (expiry.kind) {
+		case 'undated':
+			return { text: '—', detail: ctx.t('stock.expiry.undated'), tone: 'outline' };
+		case 'lapsed':
+			return {
+				text: ctx.t('stock.expiry.lapsed'),
+				detail: ctx.t('stock.expiry.lapsed_detail', { date: fmt(expiry.dueDate) }),
+				tone: 'destructive'
+			};
+		case 'at_risk_no_do':
+			return {
+				text: ctx.t('stock.expiry.next_morning'),
+				detail: ctx.t('stock.expiry.no_do_detail', { date: fmt(expiry.releaseDate) }),
+				tone: 'destructive'
+			};
+		case 'no_do_cutoff': {
+			const date = fmt(expiry.releaseDate);
+			return {
+				text: ctx.t('stock.expiry.cutoff', { date }),
+				detail: ctx.t('stock.expiry.no_do_detail', { date }),
+				tone: expiry.daysLeft <= 2 ? 'warning' : 'outline'
+			};
+		}
+		case 'midnight_after_due': {
+			const date = fmt(expiry.releaseDate);
+			return {
+				text: ctx.t('stock.expiry.midnight', { date }),
+				detail: ctx.t('stock.expiry.midnight_detail', { date }),
+				tone: expiry.daysLeft <= 2 ? 'warning' : 'outline'
+			};
+		}
+	}
+};
 
 /** The look of the row whose actions stand at the foot of the sheet, in a table and on a phone's card. */
 export const PICKED_ROW =
