@@ -2,10 +2,13 @@
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { label, type Col, type Kind } from '@norbital-ai/ui';
 import { Effect } from 'effect';
-import { readOrderLines } from './orders.js';
-import { readPurchaseOrderLines } from './purchases.js';
-import type { TradeScope } from './trade.js';
-import { shownLine, type ShownTradeLine, type TradeLine } from './trade-line.js';
+import type { TradeScope } from '../../service/trade_reports/+service.js';
+import { readOrderLines, readPurchaseOrderLines } from '../../service/trade_reports/io.js';
+import {
+	shownLine,
+	type ShownTradeLine,
+	type TradeLine
+} from '../../service/purchase_listing/+service.js';
 
 type Listed = ShownTradeLine & { readonly relation: string; readonly payment_label: string };
 const money: Kind = { kind: 'money', currency: 'currency', optional: true };

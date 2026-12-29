@@ -15,11 +15,11 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
-	import { idOf, idsOf } from '../../../lib/reads.js';
+	import { idOf, idsOf } from '../../../service/reads/io.js';
 	import { asked } from '../../../lib/ui/asked.js';
 	import { pageLaws } from '../../../lib/ui/law.svelte.js';
 	import ScopedPersonField from '../../../lib/ui/person/scoped_person_field.svelte';
-	import { isHr } from '../../../lib/ui/scopes/hr_viewer.js';
+	import { isHr } from '../../../service/hr_access/+service.js';
 	import TaxFormSection from './tax_form.svelte';
 	import { formOf, yearOf } from './service/annual.js';
 

@@ -11,7 +11,7 @@
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { Center, Cluster, Frame, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { notRostered, punchTime, stationPeopleSearchRead, type Punch } from './punch.js';
-	import { getErrorMessage } from '../../lib/foundation.js';
+	import { getErrorMessage } from '../../service/foundation/+service.js';
 
 	let {
 		ctx,

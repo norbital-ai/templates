@@ -7,7 +7,7 @@ import {
 	resolveGlobalCreditPolicy,
 	type CreditControlScope,
 	type CreditEnforcementMode
-} from '../../lib/credit-release.js';
+} from '../../service/credit_release/+service.js';
 import {
 	kingdeeCreditAccount,
 	kingdeeCreditPolicyOf,

@@ -2,9 +2,14 @@ import { model, type EffectCtx } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { refusing } from '../../payroll_run/service/refusals.js';
 import { COMPANY_FIELDS, companyChange, companyOn, employerOn } from '../service/company.js';
-import { firstTouched } from '../../../../lib/dated.js';
-import { addDays, isJsonObject, jsonObject, type JsonObject } from '../../../../lib/foundation.js';
-import { idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
+import { firstTouched } from '../../../../service/dated/+service.js';
+import {
+	addDays,
+	isJsonObject,
+	jsonObject,
+	type JsonObject
+} from '../../../../service/foundation/+service.js';
+import { idsOf, queryRows, type Reader } from '../../../../service/reads/io.js';
 import { declaredWrite } from '../../jurisdiction/service/configuration.js';
 import {
 	applyRegisteredEffects,

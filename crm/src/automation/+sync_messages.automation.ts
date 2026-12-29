@@ -1,21 +1,15 @@
 import { Effect } from 'effect';
 import { isArray } from 'effect/Array';
 import { automation, classifier_of, files_of, type Id, type Where } from '@norbital-ai/fuselage';
-import {
-	conversationId,
-	jsonField,
-	sentMailHandle,
-	TURN_STATE,
-	voiceNote
-} from '../lib/conversations.js';
+import { jsonField, sentMailHandle, TURN_STATE } from '../service/conversations/+service.js';
+import { conversationId, voiceNote } from '../service/conversations/io.js';
 import {
 	BEYOND_SOURCE,
 	DELIVERY,
-	messageImportWhere,
 	newestOf,
-	selectBatch,
-	skipRacedWrite
-} from '../lib/message-import.js';
+	selectBatch
+} from '../service/message_import/+service.js';
+import { messageImportWhere, skipRacedWrite } from '../service/message_import/io.js';
 
 /** Old history read per run: filed rows past the prefix drop out, and still a full batch unfiled can remain. */
 const OLDEST_PAGE = 50;

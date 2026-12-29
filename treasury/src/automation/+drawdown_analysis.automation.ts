@@ -1,5 +1,5 @@
 import { automation, type QueryRow } from '@norbital-ai/fuselage';
-import { BigDecimal, Effect } from 'effect';
+import { Effect } from 'effect';
 import {
 	accruedDays,
 	addMonths,
@@ -8,9 +8,9 @@ import {
 	sum,
 	tenorDays,
 	text
-} from '../lib/calculations.js';
-import { CHARGE_TYPES } from '../lib/charges.js';
-import { PRODUCTS } from '../lib/products.js';
+} from '../service/calculations/+service.ts';
+import { CHARGE_TYPES } from '../service/charges/+service.ts';
+import { PRODUCTS } from '../service/products/+service.ts';
 import {
 	QUOTE_NOTES,
 	QUOTE_NOTE_KEYS,
@@ -25,7 +25,7 @@ import {
 	ratesRead,
 	subLimitUsage,
 	type Stage
-} from '../lib/treasury.js';
+} from '../service/treasury/+service.ts';
 
 export default automation({
 	mode: 'call',
@@ -258,11 +258,12 @@ export default automation({
 
 		const room = isEarmark ? headroom(facilities, openLines, record.id) : [];
 		const roomByFacility = new Map<string, string>(room.map((r) => [r.facility, r.available]));
-		const amountUsd = BigDecimal.isPositive(decimal(record.amount_usd))
-			? record.amount_usd
-			: record.currency === 'USD' && BigDecimal.isPositive(decimal(record.amount))
-				? record.amount
-				: null;
+		const amountUsd =
+			decimal(record.amount_usd).value > 0n
+				? record.amount_usd
+				: record.currency === 'USD' && decimal(record.amount).value > 0n
+					? record.amount
+					: null;
 		const allocationQuotes =
 			isEarmark && amountUsd !== null
 				? compareInvoice(

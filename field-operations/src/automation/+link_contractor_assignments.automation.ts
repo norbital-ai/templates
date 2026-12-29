@@ -1,5 +1,6 @@
 import { automation } from '@norbital-ai/fuselage';
-import { memberByContact, memberKeys } from '../lib/dispatch.js';
+import { memberKeys } from '../service/dispatch/io.js';
+import { memberByContact } from '../service/dispatch/+service.js';
 
 export default automation({
 	description: 'automations.link_contractor_assignments.description',

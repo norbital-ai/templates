@@ -7,11 +7,9 @@
 	import {
 		DEFAULT_HIDDEN_WHEN,
 		DEFAULT_NEW_WHEN,
-		listedProducts,
-		productList,
-		productListReads,
-		productMarks
-	} from '../../lib/product-rules.js';
+		listedProducts
+	} from '../../service/product_rules/+service.js';
+	import { productList, productListReads, productMarks } from '../../service/product_rules/io.js';
 	import ListState from '../../lib/ui/list-state.svelte';
 	import SettingRow from '../../lib/ui/setting-row.svelte';
 

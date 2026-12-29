@@ -3,14 +3,15 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import { pastLinesFor, pastOthersFor, stockReadFor } from '../../../lib/cover.js';
-	import type { Showing } from '../../../lib/delivery-board.js';
-	import { risksOf, type Risk } from '../../../lib/delivery-risks.js';
-	import { pastOthersOf } from '../../../lib/past-orders.js';
+	import type { Showing } from '../../../service/delivery_board/+service.js';
+	import { risksOf, type Risk } from '../../../service/projection/+service.js';
+	import { pastOthersOf } from '../../../service/past_orders/+service.js';
 	import {
 		freshAt,
 		stockProjection,
-		type ProjectedStock
-	} from '../../../lib/stock-availability.js';
+		type ProjectedStock,
+		type StockScope
+	} from '../../../service/stock_availability/+service.js';
 	import OverlayFailure from '../../../lib/ui/overlay-failure.svelte';
 	import DeliveryBoard, { PAST_DAYS } from './delivery-board.svelte';
 
@@ -56,19 +57,14 @@
 	);
 
 	const member = $derived(ctx.actor?.kind === 'member' ? ctx.actor : null);
-	const readsAll = $derived(
-		Boolean(
-			member &&
-			(member.admin || ctx.policies.some((p) => ['manager', 'finance', 'logistics'].includes(p)))
-		)
-	);
-	const buys = $derived(ctx.policies.includes('procurement'));
+	// Policy-driven: viewers whose catalog exposes full Kingdee commitment entries see all risks across teams.
+	const readsAll = $derived(Boolean(ctx.catalog?.source_stock_commitments?.fields?.entries));
 	const risks = $derived(supply ? risksOf(supply) : []);
 	const own = (ownerId: string | null) => ownerId !== null && ownerId === member?.id;
-	// a salesperson puts their own right; whoever buys looks at what everyone is short of
-	const mine = (risk: Risk<ProjectedStock>) => readsAll || buys || own(risk.ownerId);
+	const mine = (risk: Risk<ProjectedStock>) => readsAll || own(risk.ownerId);
 	type Opened = {
 		readonly product: string;
+		readonly scope: StockScope;
 		readonly on: 'overview' | 'movements';
 		readonly showing: Showing;
 	};
@@ -85,6 +81,7 @@
 <DeliveryBoard
 	{ctx}
 	products={failure === null ? (supply?.products ?? null) : null}
+	region_label={supply?.regionLabel}
 	{past}
 	{pastOthers}
 	{risks}
@@ -93,9 +90,10 @@
 	bind:turned
 	{failure}
 	on_open={(next) => {
-		// a product opens on its Outlook breakdown; a day or undated link opens those orders directly
+		// a product opens on its Outlook breakdown for that warehouse; a day or undated link opens those orders directly
 		opened = {
 			product: next.product,
+			scope: next.scope,
 			on: next.showing.kind === 'all' ? 'overview' : 'movements',
 			showing: next.showing
 		};
@@ -107,8 +105,10 @@
 		<StockForecastDrawer
 			{ctx}
 			{product}
+			region_label={supply?.regionLabel}
 			opens_on={opened?.on ?? 'overview'}
 			showing={opened?.showing ?? { kind: 'all' }}
+			initial_scope={opened?.scope ?? 'all'}
 			on_close={() => {
 				opened = null;
 			}}

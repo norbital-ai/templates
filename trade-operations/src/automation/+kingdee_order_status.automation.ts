@@ -5,8 +5,8 @@ import {
 	kingdeeStatusTransition,
 	transitionKingdeeOrderStatus
 } from '../integration/kingdee/submission.js';
-import { OrderNoticeService, withOrderNotices } from '../lib/services/order-notices.js';
-import { orderAllows } from '../lib/order-state.js';
+import { OrderNoticeService, withOrderNotices } from '../service/order_notices/io.js';
+import { orderAllows } from '../service/order_state/+service.js';
 
 /**
  * Guarded Kingdee order status transitions (`approve`, `void`, `close`) invoked explicitly from the UI

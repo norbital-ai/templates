@@ -4,7 +4,7 @@ import {
 	type XlsxWorkbook
 } from '../../payroll_run/service/exports/xlsx_sheet.js';
 import { IR8A_BOXES } from './ir8a.js';
-import type { TaxYear } from './tax_people.js';
+import type { TaxYear } from './tax_schema.js';
 import { boxTotal, cents, LEFT_OUT, MONTHS } from './tax_return.js';
 
 const HEADER = 'FFE7E6E6';

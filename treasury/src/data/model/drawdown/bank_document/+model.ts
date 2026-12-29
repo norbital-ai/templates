@@ -1,6 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
-import { ADVICE, ADVICE_NEEDS, gives } from '../../../../lib/charges.js';
-import { PRINTED } from '../../../../lib/documents.js';
+import { ADVICE, ADVICE_NEEDS, gives } from '../../../../service/charges/+service.ts';
+import { PRINTED } from '../../../../service/documents/+service.js';
 
 export default model('bank_document', {
 	description: 'models.bank_document.description',

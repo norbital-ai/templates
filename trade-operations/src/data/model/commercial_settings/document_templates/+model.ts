@@ -1,6 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { Effect } from 'effect';
-import { validateDocumentTemplate } from '../../../../lib/order-document/order-document.js';
+import { documentTemplateProblem } from '../../../../service/document/+service.js';
 
 const POSITIVE_INT_RE = /^[1-9]\d*$/;
 const parseVersion = (version: string) =>
@@ -45,12 +44,8 @@ export default model('document_templates', {
 		filled: { fields: ['version'] },
 		transform: function* (changes, ctx) {
 			for (const [i, { after }] of changes.entries()) {
-				if (after.body !== undefined) {
-					yield* validateDocumentTemplate(after.body).pipe(
-						Effect.catchTag('DocumentUnavailable', () =>
-							ctx.refuse('errors.document_template_invalid', { row: i, field: 'body' })
-						)
-					);
+				if (after.body !== undefined && documentTemplateProblem(after.body) !== null) {
+					return yield* ctx.refuse('errors.document_template_invalid', { row: i, field: 'body' });
 				}
 				if (after.version && parseVersion(after.version) === null)
 					return yield* ctx.refuse('errors.document_template_invalid', {
@@ -85,11 +80,8 @@ export default model('document_templates', {
 		fields: ['title', 'body', 'print_layout', 'letterhead', 'contract_stamp', 'status'],
 		transform: function* (changes, ctx) {
 			for (const [i, { after }] of changes.entries())
-				yield* validateDocumentTemplate(after.body).pipe(
-					Effect.catchTag('DocumentUnavailable', () =>
-						ctx.refuse('errors.document_template_invalid', { row: i, field: 'body' })
-					)
-				);
+				if (documentTemplateProblem(after.body) !== null)
+					return yield* ctx.refuse('errors.document_template_invalid', { row: i, field: 'body' });
 			return changes.map(({ set }) => set);
 		}
 	},

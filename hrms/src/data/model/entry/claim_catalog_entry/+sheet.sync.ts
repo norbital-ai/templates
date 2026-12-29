@@ -1,5 +1,10 @@
 import { sync } from '@norbital-ai/fuselage';
-import { lawCoded, refuseRepeats, sheetStints, stintOn } from '../../../../lib/workbook_rows.js';
+import {
+	lawCoded,
+	refuseRepeats,
+	sheetStints,
+	stintOn
+} from '../../../../service/workbook_rows/io.js';
 
 /** What makes two claims one: the stint, the catalogue row, the day and the amount. */
 const keyOf = (row: {

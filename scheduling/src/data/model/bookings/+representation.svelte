@@ -29,13 +29,14 @@
 	import { DateTime } from 'effect';
 	import { getContext } from 'svelte';
 	import SlotPicker from '../../../lib/SlotPicker.svelte';
-	import { epochMs, toInstant } from '../../../lib/format.js';
+	import { epochMs } from '../../../service/pool/+service.ts';
+	import { toInstant, zoneClock } from '../../../service/pool/io.ts';
 	import {
 		bookingSlots,
 		bookingWindow,
 		REPEATS,
 		type ProviderPreference
-	} from '../../../lib/matching.js';
+	} from '../../../service/matching/+service.ts';
 	import { bookingPool } from '../../../lib/pool.svelte.js';
 
 	const BOOKING_REQUEST = Symbol.for('scheduling.booking_request');
@@ -89,7 +90,7 @@
 	let notes = $state(given.notes ?? '');
 
 	const hasCustomAddress = $derived(customAddress.trim() !== '');
-	const horizon = $derived(bookingWindow({ from, days: 7, repeat }, zone));
+	const horizon = $derived(bookingWindow({ from, days: 7, repeat }, zoneClock(zone)));
 	const pool = bookingPool(
 		ctx,
 		() =>
@@ -120,7 +121,7 @@
 					{ preference, repeat },
 					horizon.days,
 					pool.current,
-					zone,
+					zoneClock(zone),
 					dayFloor
 				)
 	);

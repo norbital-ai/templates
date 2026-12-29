@@ -17,7 +17,7 @@
 		type Kind
 	} from '@norbital-ai/ui';
 	import { Bound, Stack } from '@norbital-ai/ui/layout';
-	import { earliestCutoff } from '../../lib/history.js';
+	import { earliestCutoff } from '../../service/period/+service.js';
 	import {
 		accountKey,
 		accountTotals,
@@ -26,9 +26,10 @@
 		agedAccounts,
 		agedEntries,
 		agingBuckets,
+		creditRead,
+		overLimits,
 		type AgedAccount
-	} from '../../lib/reports/accounts.js';
-	import { creditRead, overLimits } from '../../lib/reports/credit.js';
+	} from '../../service/accounts/+service.js';
 	import AgingName from '../../lib/ui/aging-name.svelte';
 	import ListState from '../../lib/ui/list-state.svelte';
 	import ReportScope from '../../lib/ui/report-scope.svelte';

@@ -1,4 +1,4 @@
-import { logisticsDocument, logisticsOrder } from '../../../../lib/logistics.js';
+import { logisticsDocument, logisticsOrder } from '../../../../service/order_review/+service.js';
 import { model } from '@norbital-ai/fuselage';
 
 const transactionItems = {

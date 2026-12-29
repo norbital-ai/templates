@@ -10,8 +10,9 @@ import {
 	type StoredRow,
 	type SyncCtx
 } from '@norbital-ai/fuselage';
-import { stepRange } from '../../lib/period.js';
-import { currencyDigits } from '../../lib/purchase-listing.js';
+import { floorFilterSql } from '../../service/kingdee_floors/+service.js';
+import { stepRange } from '../../service/period/+service.js';
+import { currencyDigits } from '../../service/quantities/+service.js';
 import { bills, directionsOf, type Direction } from './bills.js';
 import {
 	kingdeeSettlementRules,
@@ -59,8 +60,6 @@ const termsOf = ({ direction, kind }: Book) => {
 				method: 'bought.FSettleID'
 			};
 };
-const floorFilter = (orderExpr: string, min: number | undefined) =>
-	min === undefined ? '' : ` AND ${orderExpr}>=${min}`;
 /** What each month of each kind adds up to: a document added, audited, voided, changed or dated due anew moves its month. */
 const checkpoint = (read: readonly Book[], floors: OrderFloors = noOrderFloors) => ({
 	sql: `/* kingdee-documents-checkpoint */
@@ -70,7 +69,7 @@ SELECT 'documents' AS __key,COALESCE((SELECT * FROM (${read
 			const terms = termsOf(book);
 			return `SELECT '${book.direction}' AS direction,'${book.kind}' AS kind,CONVERT(varchar(7),${of.on},23) AS [month],COUNT_BIG(*) AS n,
    SUM(CAST(h.FInterID AS bigint)*1000+e.FEntryID) AS ids,MAX(h.FOperDate) AS rv,SUM(e.FQty) AS q,SUM(CAST(DATEDIFF(day,'20000101',${terms.due}) AS bigint)) AS due
-  FROM ${of.from} ${terms.from} WHERE ${of.which}${floorFilter(of.order, floors.min(book.direction))} GROUP BY CONVERT(varchar(7),${of.on},23)`;
+  FROM ${of.from} ${terms.from} WHERE ${of.which}${floorFilterSql(of.order, floors.min(book.direction))} GROUP BY CONVERT(varchar(7),${of.on},23)`;
 		})
 		.join('\n UNION ALL ')}) months FOR JSON PATH),'[]') AS months`
 });
@@ -101,7 +100,7 @@ FROM ${of.from} ${terms.from}
  ${of.goods === null ? '' : `LEFT JOIN dbo.ICStockBill moved ON moved.FInterID=${of.goods}.FInterID`}
  ${terms.method === null ? '' : `LEFT JOIN dbo.t_Settle method ON method.FItemID=${terms.method}`}
  LEFT JOIN dbo.t_Currency money ON money.FCurrencyID=${of.currency}
-WHERE ${of.which}${floorFilter(of.order, floors.min(book.direction))} AND CONVERT(varchar(7),${of.on},23) IN (${monthsIn(months)})`
+WHERE ${of.which}${floorFilterSql(of.order, floors.min(book.direction))} AND CONVERT(varchar(7),${of.on},23) IN (${monthsIn(months)})`
 	};
 };
 export const testDocuments = Effect.fnUntraced(function* (

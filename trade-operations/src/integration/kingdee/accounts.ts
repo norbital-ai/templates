@@ -9,9 +9,9 @@ import {
 	type StoredRow,
 	type SyncCtx
 } from '@norbital-ai/fuselage';
-import { earliestCutoff, historyFromSql } from '../../lib/history.js';
-import { stepRange } from '../../lib/period.js';
-import { currencyDigits } from '../../lib/purchase-listing.js';
+import { earliestCutoff, historyFromSql } from '../../service/period/+service.js';
+import { stepRange } from '../../service/period/+service.js';
+import { currencyDigits } from '../../service/quantities/+service.js';
 import { bills, type Direction } from './bills.js';
 import {
 	kingdeePayablesAccount,

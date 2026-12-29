@@ -2,13 +2,14 @@
 	// What can be done with one delivery. Over a table's row it shows on hover; with a name, it is the picked row's bar at
 	// the foot of the sheet, where a finger finds it.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Button } from '@norbital-ai/ui';
+	import { Button, Tooltip } from '@norbital-ai/ui';
 	import type { ReservationKind } from '../cover.js';
 
 	let {
 		ctx,
 		name,
 		kinds,
+		disabled,
 		on_act,
 		on_open
 	}: {
@@ -16,6 +17,8 @@
 		/** The picked row's name; absent over a row, which names itself. */
 		name?: string;
 		kinds: readonly ReservationKind[];
+		/** Optional disabled reason tooltip keyed by action kind. */
+		disabled?: Readonly<Partial<Record<ReservationKind, string>>> | undefined;
 		on_act: (kind: ReservationKind) => void;
 		/** Opens its order, where the viewer may read it. */
 		on_open?: (() => void) | undefined;
@@ -35,9 +38,22 @@
 			<Button variant="ghost" onclick={on_open}>{ctx.t('stock.forecast.open_order')}</Button>
 		{/if}
 		{#each kinds as kind (kind)}
-			<Button variant="outline" onclick={() => on_act(kind)}>
-				{ctx.t(`cover.action.${kind}`)}
-			</Button>
+			{@const reason = disabled?.[kind]}
+			{#if reason}
+				<Tooltip text={reason} side="top" content_class="max-w-72 whitespace-normal">
+					{#snippet trigger({ props })}
+						<span {...props} class="inline-flex">
+							<Button variant="outline" disabled>
+								{ctx.t(`cover.action.${kind}`)}
+							</Button>
+						</span>
+					{/snippet}
+				</Tooltip>
+			{:else}
+				<Button variant="outline" onclick={() => on_act(kind)}>
+					{ctx.t(`cover.action.${kind}`)}
+				</Button>
+			{/if}
 		{/each}
 	</div>
 </div>

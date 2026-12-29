@@ -1,6 +1,6 @@
 import { Effect, Schema } from 'effect';
 import { sync } from '@norbital-ai/fuselage';
-import { ApolloPage, apolloContactRows } from '../../../lib/leads.js';
+import { ApolloPage, apolloContactRows } from '../../../service/leads/io.js';
 
 /** Contacts per Apollo page, its maximum. */
 const PER_PAGE = 100;

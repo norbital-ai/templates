@@ -1,7 +1,8 @@
 import { automation, PlainDate, type QueryRow } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { ATTENTION_REASON_KEYS, readAttention } from '../lib/attention.js';
-import { addMonths, monthStart } from '../lib/calculations.js';
+import { readAttention } from '../service/attention/io.js';
+import { ATTENTION_REASON_KEYS } from '../service/attention/+service.ts';
+import { addMonths, monthStart } from '../service/calculations/+service.ts';
 import {
 	costOfFundsTrend,
 	maturities,
@@ -11,7 +12,7 @@ import {
 	simpleRate,
 	utilisation,
 	weightedRate
-} from '../lib/treasury.js';
+} from '../service/treasury/+service.ts';
 
 const USAGE_ROW = {
 	bank: { kind: 'text' },

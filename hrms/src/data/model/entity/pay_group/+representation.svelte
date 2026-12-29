@@ -17,7 +17,7 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
-	import { jsonObject } from '../../../../lib/foundation.js';
+	import { jsonObject } from '../../../../service/foundation/+service.js';
 	import { paidPeriods, undatedChanges } from '../../../../lib/ui/payroll/paid_period.svelte.js';
 	import { scheduleSummary } from '../../../../lib/ui/payroll/schedule_summary.js';
 

@@ -1,7 +1,7 @@
 import { automation, type QueryRow } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { addMonths } from '../lib/calculations.js';
-import { PRODUCT_CODES } from '../lib/products.js';
+import { addMonths } from '../service/calculations/+service.ts';
+import { PRODUCT_CODES } from '../service/products/+service.ts';
 import {
 	QUOTE_NOTES,
 	QUOTE_NOTE_KEYS,
@@ -12,7 +12,7 @@ import {
 	rateByMonth,
 	rateDates,
 	ratesRead
-} from '../lib/treasury.js';
+} from '../service/treasury/+service.ts';
 
 export default automation({
 	mode: 'call',

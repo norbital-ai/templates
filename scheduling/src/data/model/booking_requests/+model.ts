@@ -1,6 +1,6 @@
 import { DateTime } from 'effect';
 import { model } from '@norbital-ai/fuselage';
-import { REPEATS } from '../../../lib/matching.js';
+import { REPEATS } from '../../../service/matching/+service.ts';
 
 /** Maximum age of an availability quote before a customer must refresh open times. */
 const QUOTE_FRESH = { minutes: 15 };

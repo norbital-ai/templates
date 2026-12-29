@@ -21,10 +21,11 @@
 		accountsRead,
 		agedAccounts,
 		agedEntries,
+		creditPositions,
+		creditRead,
 		openInvoices,
 		overdueBuckets
-	} from '../../lib/reports/accounts.js';
-	import { creditPositions, creditRead } from '../../lib/reports/credit.js';
+	} from '../../service/accounts/+service.js';
 	import ListState from '../../lib/ui/list-state.svelte';
 	import ReportScope from '../../lib/ui/report-scope.svelte';
 	import ReportTotals from '../../lib/ui/report-totals.svelte';

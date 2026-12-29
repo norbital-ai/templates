@@ -13,10 +13,10 @@
 	} from '@norbital-ai/ui';
 	import { Inline, Stack } from '@norbital-ai/ui/layout';
 	import SourceDocument from '../../../../lib/SourceDocument.svelte';
-	import { missingAdviceFields } from '../../../../lib/charges.js';
-	import { decodeNotes } from '../../../../lib/notes.js';
+	import { missingAdviceFields } from '../../../../service/charges/+service.ts';
+	import { decodeNotes } from '../../../../service/notes/+service.ts';
 	import { readAgain } from '../../../../lib/reading.js';
-	import { adviceChecks } from '../../../../lib/treasury.js';
+	import { adviceChecks } from '../../../../service/treasury/+service.ts';
 	let { view, ctx }: { view: RecordView<'bank_document'>; ctx: PageContext } = $props();
 	const t = ctx.t;
 	const record = $derived(view.mode === 'create' ? null : view.record);

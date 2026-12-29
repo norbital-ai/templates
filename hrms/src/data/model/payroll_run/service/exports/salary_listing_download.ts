@@ -1,9 +1,9 @@
 import { Effect } from 'effect';
 import type { Id } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
-import { inForce } from '../../../../../lib/dated.js';
-import { queryRows, type AnyReader } from '../../../../../lib/reads.js';
-import { jsonObject } from '../../../../../lib/foundation.js';
+import { inForce } from '../../../../../service/dated/+service.js';
+import { queryRows, type AnyReader } from '../../../../../service/reads/io.js';
+import { jsonObject } from '../../../../../service/foundation/+service.js';
 import { termsChange } from '../../../employee_profile/service/person.js';
 import { sheetsOf, workbookOf } from './salary_listing_export.js';
 import { downloadWorkbook } from './xlsx_sheet.js';

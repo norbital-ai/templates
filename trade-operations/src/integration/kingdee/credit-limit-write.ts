@@ -7,7 +7,7 @@
 import { Effect, Schema } from 'effect';
 import { msg } from '@norbital-ai/fuselage';
 import { FacilityFailure, type Unavailable } from '@norbital-ai/fuselage/errors';
-import type { AgreedRaise } from '../../lib/credit-release.js';
+import type { AgreedRaise } from '../../service/credit_release/+service.js';
 import {
 	kingdeeCreditPolicy,
 	kingdeeCreditPolicyOf,

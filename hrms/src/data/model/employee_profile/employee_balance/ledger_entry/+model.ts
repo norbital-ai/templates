@@ -1,7 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 import { manualAdjustments } from '../service/entry_postings.js';
 import { syncLate, writesLedger } from '../service/entitlement_sync.js';
-import { jsonObject } from '../../../../../lib/foundation.js';
+import { jsonObject } from '../../../../../service/foundation/+service.js';
 import { refusing } from '../../../payroll_run/service/refusals.js';
 
 export default model('ledger_entry', {

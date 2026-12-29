@@ -6,9 +6,10 @@ import {
 	deriveAppointmentTransition,
 	type AppointmentStatus,
 	type ShiftCheck
-} from '../../../../lib/appointment-state.js';
-import { alertProviders } from '../../../../lib/dispatch.js';
-import { epochMs, toInstant, toPlainDate } from '../../../../lib/format.js';
+} from '../../../../service/appointment_state/+service.ts';
+import { alertProviders } from '../../../../service/dispatch/io.ts';
+import { epochMs } from '../../../../service/pool/+service.ts';
+import { toInstant, toPlainDate, zoneClock } from '../../../../service/pool/io.ts';
 import {
 	closedSlot,
 	DEFAULTS,
@@ -17,7 +18,7 @@ import {
 	refusal,
 	type Point,
 	type Refusal
-} from '../../../../lib/matching.js';
+} from '../../../../service/matching/+service.ts';
 
 const WHY = {
 	inactive: 'errors.provider.inactive',
@@ -176,7 +177,7 @@ const verifyAssignments = Effect.fnUntraced(function* (
 			p,
 			{ skill: r.skill, slot, location: r.location, appointment: r.id },
 			pool,
-			ctx.tz
+			zoneClock(ctx.tz)
 		);
 		if (no !== null)
 			return yield* ctx.refuse(WHY[no], {

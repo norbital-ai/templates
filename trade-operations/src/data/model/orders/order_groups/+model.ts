@@ -1,13 +1,13 @@
 import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
-import { logisticsOrderGroup } from '../../../../lib/logistics.js';
-import { moved } from '../../../../lib/order-notices.js';
-import { kingdeeEnded } from '../../../../lib/order-state.js';
+import { logisticsOrderGroup } from '../../../../service/order_review/+service.js';
+import { moved } from '../../../../service/order_notices/+service.js';
+import { kingdeeEnded } from '../../../../service/order_state/+service.js';
 import {
 	OrderNoticeService,
 	ordersWithHeaderChangeAt,
 	withOrderNotices
-} from '../../../../lib/services/order-notices.js';
+} from '../../../../service/order_notices/io.js';
 
 export default model('order_groups', {
 	description: 'models.order_groups.description',
@@ -17,6 +17,8 @@ export default model('order_groups', {
 		order: { kind: 'ref', to: 'orders', inverse: 'groups', owned: true },
 		sequence: { kind: 'int', min: 1, default: 1 },
 		estimated_delivery_date: { kind: 'date' },
+		// actual customer arrival / POD date (到货日); workspace-local, never synced back to Kingdee
+		arrived_on: { kind: 'date', optional: true },
 		// What the Kingdee sync knows the batch by (`groupKey`), whatever date it moves to. Without one, it is its date.
 		source_key: { kind: 'text', optional: true, hidden: true }
 	},
@@ -100,7 +102,7 @@ export default model('order_groups', {
 		}
 	},
 	update: {
-		fields: ['sequence', 'estimated_delivery_date'],
+		fields: ['sequence', 'estimated_delivery_date', 'arrived_on'],
 		transform: function* (changes, ctx) {
 			if (ctx.approving) return changes.map(({ set }) => set);
 			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by)

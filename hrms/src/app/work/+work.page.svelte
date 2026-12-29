@@ -6,7 +6,7 @@
 	import { DateTime, Effect } from 'effect';
 	import CompanyScope from '../../lib/ui/scopes/company_picker.svelte';
 	import { companyScope } from '../../lib/ui/scopes/company_scope.svelte.js';
-	import { isHr } from '../../lib/ui/scopes/hr_viewer.js';
+	import { isHr } from '../../service/hr_access/+service.js';
 	import MonthBoard from './month_board.svelte';
 	let { ctx }: { ctx: PageContext } = $props();
 	// HR and managers choose any company they read and see its whole board; supervisors and team leaders see their own company's schedule

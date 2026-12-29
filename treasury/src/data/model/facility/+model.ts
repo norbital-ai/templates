@@ -56,7 +56,7 @@ export default model('facility', {
 			}
 		},
 		row: { fields: 'all' },
-		/** What the figures in `lib/treasury.ts` read of a facility, with its bank's code and what the bank does. */
+		/** What the figures in `service/treasury/+service.ts` read of a facility, with its bank's code and what the bank does. */
 		terms: {
 			fields: [
 				'name',

@@ -1,6 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
 import { TERM_FIELDS } from '../../service/person.js';
-import { idOf } from '../../../../../lib/reads.js';
+import { idOf } from '../../../../../service/reads/io.js';
 import { afterDated, datedWrite } from '../+model.js';
 
 const named = (clears: readonly string[] | null | undefined) =>

@@ -9,7 +9,7 @@ import { parse, type AnyNode, type Pattern } from 'acorn';
 import { BigDecimal, DateTime, Schema } from 'effect';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { ROUNDING_MODES } from '../../../../lib/contracts.js';
+import { ROUNDING_MODES } from '../../../../service/contracts/+service.js';
 import {
 	completedMonths,
 	getErrorMessage,
@@ -18,7 +18,7 @@ import {
 	monthEndOf,
 	Refusal,
 	stableJson
-} from '../../../../lib/foundation.js';
+} from '../../../../service/foundation/+service.js';
 
 type Args = readonly unknown[];
 type Fn = (args: Args) => unknown;

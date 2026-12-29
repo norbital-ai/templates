@@ -1,5 +1,5 @@
 import { automation } from '@norbital-ai/fuselage';
-import { idsOf, queryRows } from '../lib/reads.js';
+import { idsOf, queryRows } from '../service/reads/io.js';
 import { applyRegisteredEffects } from '../data/model/jurisdiction/service/registrations.js';
 
 /**

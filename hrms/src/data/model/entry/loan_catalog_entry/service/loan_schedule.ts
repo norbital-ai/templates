@@ -1,5 +1,5 @@
 import { BigDecimal } from 'effect';
-import { addMonths } from '../../../../../lib/foundation.js';
+import { addMonths } from '../../../../../service/foundation/+service.js';
 
 /**
  * A loan repayment schedule is a small state machine:

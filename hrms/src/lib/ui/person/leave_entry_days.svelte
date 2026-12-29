@@ -20,7 +20,7 @@
 	import { observe_once } from '@norbital-ai/ui/effect';
 	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { paidPeriods } from '../payroll/paid_period.svelte.js';
-	import { isHr } from '../scopes/hr_viewer.js';
+	import { isHr } from '../../../service/hr_access/+service.js';
 	import { entryCompany } from './entry_company.svelte.js';
 
 	let {

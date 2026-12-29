@@ -1,7 +1,13 @@
 import { sync, type SyncRow } from '@norbital-ai/fuselage';
-import { BigDecimal, DateTime, Effect, Option, Schema } from 'effect';
-import { addDays, decimal, text } from '../../../lib/calculations.js';
-import { businessDays } from '../../../lib/fx.js';
+import { DateTime, Effect, Option, Schema } from 'effect';
+import {
+	addDays,
+	decimal,
+	ratio,
+	text,
+	type ScaledDecimal
+} from '../../../service/calculations/+service.ts';
+import { businessDays } from '../../../service/fx/+service.ts';
 
 const PATH =
 	'monthly_statistical_bulletin_non610ora/exchange_rates_end_of_period_daily/views/exchange_rates_end_of_period_daily';
@@ -62,27 +68,31 @@ export default sync('fx_rate', 'mas_rates', {
 				if (day < today) holidays.add(day);
 				continue;
 			}
-			const sgd = new Map<Uppercase<string>, BigDecimal.BigDecimal>([['SGD', decimal('1')]]);
+			const sgd = new Map<Uppercase<string>, ScaledDecimal>([['SGD', decimal('1')]]);
 			for (const [k, v] of Object.entries(element)) {
 				const m = KEY.exec(k);
 				const code = m?.[1]?.toUpperCase();
 				const n = typeof v === 'string' || typeof v === 'number' ? Number(v) : NaN;
 				if (m === null || code === undefined || !isCurrency(code) || !Number.isFinite(n) || n <= 0)
 					continue;
-				sgd.set(code, BigDecimal.divideUnsafe(decimal(String(v)), decimal(m[2] ? '100' : '1')));
+				const perUnit = ratio(decimal(String(v)), decimal(m[2] ? '100' : '1'), 16);
+				if (perUnit !== null) sgd.set(code, perUnit);
 			}
 			const usd = sgd.get('USD');
 			if (usd === undefined) continue;
 			const preliminary = String(element['preliminary']) === '1';
-			for (const [currency, perUnit] of sgd)
-				if (currency !== 'USD')
+			for (const [currency, perUnit] of sgd) {
+				if (currency === 'USD') continue;
+				const usdPerUnit = ratio(perUnit, usd, 12);
+				if (usdPerUnit !== null)
 					rows.push({
 						$id: `${currency}:${day}`,
 						currency,
 						rate_date: day,
-						usd_per_unit: text(BigDecimal.divideUnsafe(perUnit, usd), 12),
+						usd_per_unit: text(usdPerUnit, 12),
 						preliminary
 					});
+			}
 			if (!preliminary) final.add(day);
 		}
 		return { rows, cursor: { final: [...final].sort(), holidays: [...holidays].sort() } };

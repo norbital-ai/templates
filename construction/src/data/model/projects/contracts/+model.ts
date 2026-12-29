@@ -1,8 +1,12 @@
 import { model } from '@norbital-ai/fuselage';
-import { computeLinesTotals, resolveCatalogLines } from '../../../../lib/commercial/lines.js';
-import { moneyStr, toDecimal } from '../../../../lib/commercial/decimal.js';
-import { TRADE_SPECIALTIES } from '../../../../lib/trades.js';
-import { findProjectScopedRefViolation, loadCatalogAndBimForLines } from '../model-guards.js';
+import {
+	computeLinesTotals,
+	resolveCatalogLines
+} from '../../../../service/commercial_lines/+service.js';
+import { moneyStr, toDecimal } from '../../../../service/decimal/+service.js';
+import { TRADE_SPECIALTIES } from '../../../../service/trades/+service.js';
+import { loadCatalogAndBimForLines } from '../../../../service/commercial_lines/io.js';
+import { findProjectScopedRefViolation } from '../../../../service/project_guards/+service.js';
 
 export default model('contracts', {
 	description: 'models.contracts.description',

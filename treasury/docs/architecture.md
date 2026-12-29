@@ -21,9 +21,9 @@ flowchart LR
 ```
 
 - **Four apps:** Treasury, Hedging, Purchasing and Configuration.
-- **One set of calculations.** Pages, automations and exports call the same exact-decimal functions in `src/lib/`, so a
+- **One set of calculations.** Pages, automations and exports call the same exact-decimal functions in `src/service/`, so a
   figure on screen is the figure in the closing.
-- **Paginated server reports.** Overview, Costs, Month-end, financing detail and Hedging views call server-side `mode: 'call'` report automations (`reports` policy) that paginate through the book instead of shipping large tables to the browser. `month_end_lock` and `month_end_line.sheet` share the same paginated closing-book loader in `src/lib/closing.ts`.
+- **Paginated server reports.** Overview, Costs, Month-end, financing detail and Hedging views call server-side `mode: 'call'` report automations (`reports` policy) that paginate through the book instead of shipping large tables to the browser. `month_end_lock` and `month_end_line.sheet` share the same paginated closing-book loader (`closingBook`) in `src/service/treasury/io.ts`.
 - **Refusals appear where the work is.** Allocating, cancelling, closing a bill, earmarking and locking answer the form that
   started them. Recording an advice and settling run as jobs, and the line shows the run.
 
@@ -168,7 +168,7 @@ summaries (`errors.month_imported`).
 
 ## 8. Attention
 
-`src/lib/attention.ts` holds one list of rules over eight models. The **Attention** tab on the Overview shows it live, and
+`src/service/attention/+service.ts` (with `src/service/attention/io.ts`) holds one list of rules over eight models. The **Attention** tab on the Overview shows it live, and
 `daily_alerts` sends its count to Treasury at 08:00. No reminder is stored. The
 [rules](reference.md#attention-rules) are in the domain reference.
 
@@ -249,31 +249,37 @@ A child's folder sits inside its owner's. Folders marked † have their own `+re
 A reader starts when its document is uploaded or replaced, and again from **Read again**. All five AI document readers
 run in single-shot inference (`mode: 'single'`) with `concurrency: { max: 4 }`.
 
-### Shared code (`src/lib/`)
+### Pure services & formal verification (`src/service/`)
 
-| File                     | Holds                                                                                                        |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `calculations.ts`        | Exact decimals, dates, tenor, accrual, interest and strict `usdOn` FX rate lookup                            |
-| `products.ts`            | The 37 products: whether each uses the limit, its report line, whether it is compared, what it converts into |
-| `charges.ts`             | Charge types, discriminated `ADVICE` extraction schema and completeness helpers                              |
-| `closing.ts`             | Paginated closing-book loader shared by `month_end_lock`, `month_end_preview` and `month_end_line.sheet`     |
-| `notes.ts`               | Structured bilingual note codec (`encodeNote`, `appendNote`, `decodeNotes`)                                  |
-| `report-cache.svelte.ts` | Stale-while-revalidate reactive report cache over server RPC calls                                           |
-| `treasury.ts`            | Dated room, maturities, cost of funds, estimates, bank comparison, month-end report, warnings, advice checks |
-| `purchasing.ts`          | Payment days, invoice checks, order status                                                                   |
-| `fx.ts`                  | Structures, discriminated `FX_READ`, outcomes, fixings, value, scenarios, odds, the watch list               |
-| `attention.ts`           | The Attention rules, for the page and the morning notice                                                     |
-| `documents.ts`           | Turning an uploaded document into text and capped page images (max 16) for a reader                          |
-| `reading.ts`             | **Read again**                                                                                               |
-| `SourceDocument.svelte`  | A document beside its form and citation popover                                                              |
-| `UploadStart.svelte`     | Starting a record from its PDF or by hand                                                                    |
+Pure zero-dep domain services (`+service.ts`) paired with colocated TLA+ specs (`+verify.tla.ts` / `+<aspect>.verify.tla.ts`) verified by `fuselage verify`, plus thin `ctx` I/O companions (`io.ts`):
 
-### Access, seeds, tests and migrations
+| Folder in `src/service/` | Holds                                                                                                                              |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `attention/` (`+ io.ts`) | The Attention rules and multi-model exception triage for the page and morning notice                                               |
+| `calculations/`          | Exact decimals, dates, tenor, accrual, interest, facility headroom (`+headroom.verify.tla.ts`), and strict `usdOn` FX rate lookup  |
+| `charges/` (`+ io.ts`)   | Charge types, bank advice completeness/field-presence guards, charge stage replacement, and `documentApplied` I/O                  |
+| `documents/` (`+ io.ts`) | Extraction schema constants, non-overwriting field fill helper, and converting uploaded documents into text/capped images (max 16) |
+| `fx/`                    | Structures, outcomes, fixings, valuation, scenarios, Monte Carlo odds (`+analytics.verify.tla.ts`), and the watch list             |
+| `notes/`                 | Structured bilingual note codec (`encodeNote`, `appendNote`, `decodeNotes`)                                                        |
+| `products/`              | The 37 products: whether each uses the limit, its report line, whether it is compared, and what it converts into                   |
+| `purchasing/`            | Payment days, invoice checks, and purchase order status                                                                            |
+| `treasury/` (`+ io.ts`)  | Dated room, maturities, cost of funds, estimates, bank comparison, month-end reports (`+reports.verify.tla.ts`), `closingBook` I/O |
 
-| Path                         | Holds                                                                                                                                                                                                                                                           |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/access_control/policy/` | Four team policies (`treasury`, `finance`, `purchasing`, `viewer`) and nine for automations                                                                                                                                                                     |
-| `seed/public/sys_team.json`  | The four starting teams                                                                                                                                                                                                                                         |
-| `seed/+seeder.ts`            | Names the demo's external data; none of it is in this repository                                                                                                                                                                                                |
-| `tests/`                     | Figures and seeded property tests (`calculations`, `derived`, `fx`, `properties`), readers (`documents`, `fx-readers`, `pdf-pack`, `po-import`, `fx-rates`), approval (`advice-approval`), and access and workflow (`operations`, `treasury`, `narrowed-reads`) |
-| `migrations/`                | SQL history with its generated `snapshot.json`, `migrations.lock.json`, `physical.json`                                                                                                                                                                         |
+### Shared client/UI code (`src/lib/`)
+
+| File                     | Holds                                                              |
+| ------------------------ | ------------------------------------------------------------------ |
+| `report-cache.svelte.ts` | Stale-while-revalidate reactive report cache over server RPC calls |
+| `reading.ts`             | **Read again**                                                     |
+| `SourceDocument.svelte`  | A document beside its form and citation popover                    |
+| `UploadStart.svelte`     | Starting a record from its PDF or by hand                          |
+
+### Access, seeds, verification and migrations
+
+| Path                              | Holds                                                                                                                                                                                                                                        |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/access_control/policy/`      | Four team policies (`treasury`, `finance`, `purchasing`, `viewer`) and nine for automations                                                                                                                                                  |
+| `seed/public/sys_team.json`       | The four starting teams                                                                                                                                                                                                                      |
+| `seed/+seeder.ts`                 | Names the demo's external data; none of it is in this repository                                                                                                                                                                             |
+| `src/service/**/+*.verify.tla.ts` | Direct-import TLA+ formal verification specs across all nine `src/service/` domains (`attention`, `calculations`, `charges`, `documents`, `fx`, `notes`, `products`, `purchasing`, `treasury`), run with manifest laws via `fuselage verify` |
+| `migrations/`                     | SQL history with its generated `snapshot.json`, `migrations.lock.json`, `physical.json`                                                                                                                                                      |

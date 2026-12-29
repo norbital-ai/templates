@@ -1,5 +1,8 @@
 import { model } from '@norbital-ai/fuselage';
-import { purchaseExpenseNotice, purchaseOrderEntries } from '../../../lib/purchase-listing.js';
+import {
+	purchaseExpenseNotice,
+	purchaseOrderEntries
+} from '../../../service/purchase_listing/+service.js';
 
 export default model('source_purchase_orders', {
 	description: 'models.source_purchase_orders.description',

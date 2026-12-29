@@ -1,5 +1,5 @@
-import { numberOf, type Json, type JsonObject } from '../../../../lib/foundation.js';
-import { at, text, type TaxPerson } from './tax_people.js';
+import { numberOf, type Json, type JsonObject } from '../../../../service/foundation/+service.js';
+import { at, text, type TaxPerson } from './tax_schema.js';
 import { boxTotal } from './tax_return.js';
 
 const EMPLOYMENT_BOXES = ['B1a', 'B1b', 'B1c', 'B1d', 'B1e', 'B3', 'B4', 'B2', 'B6'] as const;

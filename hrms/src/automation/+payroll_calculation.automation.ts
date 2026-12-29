@@ -10,8 +10,15 @@ import {
 } from '@norbital-ai/fuselage';
 import type { ReadFailed } from '@norbital-ai/fuselage/errors';
 import { Cause, Effect, Record as Records } from 'effect';
-import { dayIn, isJsonObject, jsonObject, stableJson, type JsonObject } from '../lib/foundation.js';
-import { idOf, idsOf, objectValue, queryRows, refId, type Reader } from '../lib/reads.js';
+import { dayIn } from '../service/dated/io.js';
+import {
+	isJsonObject,
+	jsonObject,
+	stableJson,
+	type JsonObject
+} from '../service/foundation/+service.js';
+import { idOf, idsOf, queryRows, type Reader } from '../service/reads/io.js';
+import { objectValue, refId } from '../service/foundation/+service.js';
 import {
 	INPUTS,
 	PAY_WRITES,

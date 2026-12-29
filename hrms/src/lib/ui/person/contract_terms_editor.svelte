@@ -47,8 +47,8 @@
 		value_object
 	} from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
-	import type { Law } from '../../../data/model/jurisdiction/service/law.js';
-	import { categoryValues } from './contract_categories.js';
+	import type { Law } from '../../../service/law_fold/+service.js';
+	import { categoryValues } from '../../../service/contract_categories/+service.js';
 	import AllowanceTermsEditor from './allowance_terms_editor.svelte';
 
 	let {

@@ -1,6 +1,6 @@
 <script lang="ts" module>
 	import type { ReservationKind } from '../cover.js';
-	import type { Delivery } from '../projection.js';
+	import type { Delivery } from '../../service/projection/+service.js';
 
 	/** What is done with reserved goods, and the delivery it starts from. */
 	export type ReservationIntent = {
@@ -20,19 +20,34 @@
 	import { Alert, Button, Combobox, Dialog, FieldControl, format, use_act } from '@norbital-ai/ui';
 	import { observe_once } from '@norbital-ai/ui/effect';
 	import { Inline, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { BigDecimal, Option } from 'effect';
+	import {
+		DECIMAL_ZERO,
+		addDecimal,
+		cmpDecimal,
+		negDecimal,
+		parseDecimal,
+		parseDecimalUnsafe,
+		subDecimal,
+		type ScaledDecimal
+	} from '@norbital-ai/fuselage/pure';
 	import {
 		answerText,
 		isOwn,
 		lineName,
+		reservableQty,
 		reserve,
 		shownText,
 		shownUnit,
 		wantsFrom
 	} from '../cover.js';
-	import { impact, project, type OpenLine, type OrderLine } from '../projection.js';
-	import type { ProductStock } from '../stock-availability.js';
-	import { formatQty, toBaseQty } from '../quantities.js';
+	import {
+		impact,
+		project,
+		type OpenLine,
+		type OrderLine
+	} from '../../service/projection/+service.js';
+	import type { ProductStock } from '../../service/stock_availability/+service.js';
+	import { formatQty, toBaseQty } from '../../service/quantities/+service.js';
 	import UnitQuantityInput from './unit-quantity-input.svelte';
 
 	let {
@@ -49,7 +64,6 @@
 
 	const day = ctx.clock('day');
 	const act = use_act(ctx);
-	const ZERO = BigDecimal.fromBigInt(0n);
 	const { kind, delivery } = $derived(intent);
 	const unit = $derived(product.parts.unit);
 	const actorId = $derived(ctx.actor?.kind === 'member' ? ctx.actor.id : null);
@@ -100,11 +114,11 @@
 	);
 	/** What others have reserved in the region: what an Ask can be answered from. */
 	const theirs = $derived(
-		BigDecimal.sumAll(
-			product.projection.deliveries.flatMap((one) =>
+		product.projection.deliveries
+			.flatMap((one) =>
 				one.line.regionKey === delivery.line.regionKey && !isOwn(one, actorId) ? [one.reserved] : []
 			)
-		)
+			.reduce(addDecimal, DECIMAL_ZERO)
 	);
 	let picked = $state<string | null>(null);
 	const giveTarget = $derived(
@@ -117,18 +131,17 @@
 	const askTarget = $derived(
 		askDeliveries.find((candidate) => candidate.line.lineId === picked) ?? askDeliveries[0] ?? null
 	);
-	const least = (a: BigDecimal.BigDecimal, b: BigDecimal.BigDecimal) =>
-		BigDecimal.isLessThan(a, b) ? a : b;
+	const least = (a: ScaledDecimal, b: ScaledDecimal) => (cmpDecimal(a, b) < 0 ? a : b);
 	/**
 	 * What its own region can still give it. A delivery due today is itself among what is due there, so while Available is
 	 * not negative its own unreserved quantity is not held against it (reserving moves it from due to reserved). Once
 	 * Available is negative, reserving anything still leaves Available negative and is refused.
 	 */
-	const reservable = $derived.by(() => {
-		if (!region || BigDecimal.isNegative(region.available)) return ZERO;
-		return delivery.day === day.today
-			? BigDecimal.sum(region.available, delivery.rest)
-			: region.available;
+	const reservable = $derived(reservableQty(delivery, region, day.today));
+	const otherDue = $derived.by(() => {
+		if (!region) return DECIMAL_ZERO;
+		const diff = delivery.day === day.today ? subDecimal(region.due, delivery.rest) : region.due;
+		return cmpDecimal(diff, DECIMAL_ZERO) > 0 ? diff : DECIMAL_ZERO;
 	});
 	const giveRest = $derived(
 		giveTarget && unit ? toBaseQty(giveTarget.rest, giveTarget.unit, unit) : null
@@ -142,10 +155,14 @@
 				: kind === 'give'
 					? giveRest
 						? least(delivery.reserved, giveRest)
-						: ZERO
+						: DECIMAL_ZERO
 					: askTarget
 						? least(theirs, askTarget.rest)
-						: ZERO
+						: DECIMAL_ZERO
+	);
+	const regionName = $derived(
+		product.regions.find(({ region_key }) => region_key === delivery.line.regionKey)?.region ??
+			ctx.t('stock.availability.no_region')
 	);
 	/** Why nothing can be sent at all, in place of the form. */
 	const blocked = $derived.by(() => {
@@ -159,33 +176,34 @@
 			return null;
 		}
 		if (kind === 'ask' && !askTarget) return ctx.t('cover.dialog.ask_nobody');
-		return kind === 'reserve' && region && !BigDecimal.isPositive(most)
-			? ctx.t('cover.dialog.reserve_none', {
-					stock: shownText(ctx, region.stock, unit) ?? '',
-					reserved: shownText(ctx, region.reserved, unit) ?? '',
-					due: shownText(ctx, region.due, unit) ?? '',
-					unit: shownUnit(ctx, unit)
-				})
-			: null;
+		if (kind === 'reserve' && region && cmpDecimal(most, DECIMAL_ZERO) <= 0) {
+			const values = {
+				region: regionName,
+				stock: shownText(ctx, region.stock, unit) ?? '',
+				reserved: shownText(ctx, region.reserved, unit) ?? '',
+				due: shownText(ctx, otherDue, unit) ?? '',
+				unit: shownUnit(ctx, unit)
+			};
+			return cmpDecimal(otherDue, DECIMAL_ZERO) > 0
+				? ctx.t('cover.dialog.reserve_none', values)
+				: ctx.t('cover.dialog.reserve_none_plain', values);
+		}
+		return null;
 	});
 	const loadingGive = $derived(kind === 'give' && giveState.kind === 'loading');
 	let typed = $state<string | null | undefined>(undefined);
 	const amount = $derived.by(() => {
 		if (typed === undefined) return most;
-		if (typed === null || typed.trim() === '') return ZERO;
-		return Option.getOrElse(BigDecimal.fromString(typed.trim()), () => ZERO);
+		if (typed === null || typed.trim() === '') return DECIMAL_ZERO;
+		return parseDecimal(typed.trim()) ?? DECIMAL_ZERO;
 	});
-	const regionName = $derived(
-		product.regions.find(({ region_key }) => region_key === delivery.line.regionKey)?.region ??
-			ctx.t('stock.availability.no_region')
-	);
 	const amountError = $derived.by((): string | undefined => {
 		if (loadingGive || unit === null) return undefined;
-		if (!BigDecimal.isPositive(amount)) return ctx.t('errors.give_positive');
-		if (!BigDecimal.isGreaterThan(amount, most)) return undefined;
+		if (cmpDecimal(amount, DECIMAL_ZERO) <= 0) return ctx.t('errors.give_positive');
+		if (cmpDecimal(amount, most) <= 0) return undefined;
 		const u = shownUnit(ctx, unit);
 		if (kind === 'reserve') {
-			if (BigDecimal.isGreaterThan(amount, delivery.rest)) {
+			if (cmpDecimal(amount, delivery.rest) > 0) {
 				return ctx.t('cover.dialog.exceeds_line', {
 					rest: shownText(ctx, delivery.rest, unit) ?? '',
 					unit: u
@@ -210,8 +228,8 @@
 	});
 	const valid = $derived(
 		!loadingGive &&
-			BigDecimal.isPositive(amount) &&
-			!BigDecimal.isGreaterThan(amount, most) &&
+			cmpDecimal(amount, DECIMAL_ZERO) > 0 &&
+			cmpDecimal(amount, most) <= 0 &&
 			unit !== null
 	);
 	/** The change to one line (Reserve or Release), in the stock's unit. */
@@ -219,7 +237,7 @@
 		const own = lineOf(delivery);
 		if (own === null) return [];
 		if (kind === 'reserve') return [{ line: own, by: amount }];
-		if (kind === 'release') return [{ line: own, by: BigDecimal.negate(amount) }];
+		if (kind === 'release') return [{ line: own, by: negDecimal(amount) }];
 		return [];
 	});
 	/** What this would do: the giver's own delivery as it leaves it, and the others it makes short, or short by more. */
@@ -254,14 +272,11 @@
 					: product.parts.lines.findIndex((line) => matchesOther(line, false));
 			const lines = product.parts.lines.map((line, index) => {
 				if (line.kind === 'order' && line.line === fromLineId) {
-					const drop = toBaseQty(BigDecimal.negate(amount), unit, line.unit);
+					const drop = toBaseQty(negDecimal(amount), unit, line.unit);
 					return drop
 						? {
 								...line,
-								reserved: formatQty(
-									BigDecimal.sum(BigDecimal.fromStringUnsafe(line.reserved), drop),
-									6
-								)
+								reserved: formatQty(addDecimal(parseDecimalUnsafe(line.reserved), drop), 6)
 							}
 						: line;
 				}
@@ -273,10 +288,7 @@
 					return add
 						? {
 								...line,
-								reserved: formatQty(
-									BigDecimal.sum(BigDecimal.fromStringUnsafe(line.reserved), add),
-									6
-								)
+								reserved: formatQty(addDecimal(parseDecimalUnsafe(line.reserved), add), 6)
 							}
 						: line;
 				}
@@ -297,7 +309,7 @@
 			return by
 				? {
 						...line,
-						reserved: formatQty(BigDecimal.sum(BigDecimal.fromStringUnsafe(line.reserved), by), 6)
+						reserved: formatQty(addDecimal(parseDecimalUnsafe(line.reserved), by), 6)
 					}
 				: line;
 		});

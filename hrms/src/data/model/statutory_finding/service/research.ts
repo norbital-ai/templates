@@ -1,8 +1,19 @@
 import type { PlainDate } from '@norbital-ai/fuselage';
-import { inForce, leafLength, opens, patchOf, type Change } from '../../../../lib/dated.js';
-import { LAW_DEPTH, LAW_ROWS } from '../../jurisdiction/service/law.js';
-import type { JsonObject } from '../../../../lib/contracts.js';
-import { isDynObject, isJsonObject, stableJson, type Json } from '../../../../lib/foundation.js';
+import {
+	inForce,
+	leafLength,
+	opens,
+	patchOf,
+	type Change
+} from '../../../../service/dated/+service.js';
+import { LAW_DEPTH, LAW_ROWS } from '../../../../service/law_fold/+service.js';
+import type { JsonObject } from '../../../../service/contracts/io.js';
+import {
+	isDynObject,
+	isJsonObject,
+	stableJson,
+	type Json
+} from '../../../../service/foundation/+service.js';
 
 /** The law's own blocks as a finding's family; a change to one names no `row_code`. */
 export const SETTINGS_FAMILY = 'jurisdiction';

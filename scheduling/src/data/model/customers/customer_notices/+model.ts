@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { DELIVERY, stripRegressingDelivery } from '../../../../lib/notice-delivery.js';
+import { DELIVERY, stripRegressingDelivery } from '../../../../service/notice_delivery/+service.ts';
 
 /**
  * Outbound notice to a customer about their booking or appointment. Sent on WhatsApp via

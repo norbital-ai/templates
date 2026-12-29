@@ -1,4 +1,4 @@
-import type { CreditAmountKey } from '../../lib/credit-release.js';
+import type { CreditAmountKey } from '../../service/credit_release/+service.js';
 
 /**
  * Shared SQL Server (compatibility level 100+) credit exposure & overdue queries: Kingdee's own

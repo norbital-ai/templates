@@ -1,21 +1,61 @@
-import { automation, id_of, msg, type AutomationCtx, type FileRef } from '@norbital-ai/fuselage';
+import {
+	automation,
+	id_of,
+	msg,
+	type AutomationCtx,
+	type FileRef,
+	type Id
+} from '@norbital-ai/fuselage';
 import { Effect, Option, Result, Schema } from 'effect';
 import {
 	answerSchema,
-	decodeAnswer,
+	isUserReadableFailure,
 	keptPlaces,
 	prompt,
 	READER,
 	reading,
+	selectPagesToPicture,
 	titleOf,
 	type ReadFile
-} from '../lib/reading.js';
+} from '../service/reading/+service.js';
+
+const Spot = {
+	file: Schema.optionalKey(Schema.Number),
+	page: Schema.optionalKey(Schema.Number),
+	quote: Schema.optionalKey(Schema.String),
+	box: Schema.optionalKey(
+		Schema.Struct({ x: Schema.Number, y: Schema.Number, w: Schema.Number, h: Schema.Number })
+	)
+};
+const Answer = Schema.Struct({
+	values: Schema.Record(Schema.String, Schema.Json),
+	places: Schema.Array(Schema.Struct({ path: Schema.String, ...Spot })),
+	answers: Schema.optionalKey(
+		Schema.Array(
+			Schema.Struct({
+				name: Schema.String,
+				answer: Schema.Literals(['yes', 'no', 'unsure']),
+				finding: Schema.String,
+				...Spot
+			})
+		)
+	),
+	unreadable: Schema.optionalKey(
+		Schema.Array(
+			Schema.Struct({
+				file: Schema.Number,
+				page: Schema.optionalKey(Schema.Number),
+				reason: Schema.String
+			})
+		)
+	)
+});
+const decodeAnswer = Schema.decodeUnknownEffect(Answer);
 
 const PICTURED_PAGES = 12;
 const MAX_PICTURES = 24;
 const WORDS = 400_000;
 const INFER_STEPS = 4;
-const UNREADABLE = new Set(['invalid', 'unsupported']);
 const decodeDocumentId = Schema.decodeUnknownOption(id_of('documents'));
 
 function* opened(file: FileRef, ctx: Pick<AutomationCtx, 'files' | 'convert'>, budget: number) {
@@ -51,13 +91,15 @@ function* opened(file: FileRef, ctx: Pick<AutomationCtx, 'files' | 'convert'>, b
 		};
 	const pages = Math.max(1, read.index.pages);
 	const noTextPages = new Set(read.index.no_text);
-	const seen =
-		pages <= PICTURED_PAGES
-			? Array.from({ length: pages }, (_, index) => index + 1)
-			: read.index.no_text;
 	const pictured: number[] = [];
 	const pictures: FileRef[] = [];
-	for (const page of file.mime === 'application/pdf' ? seen.slice(0, budget) : []) {
+	for (const page of selectPagesToPicture(
+		file.mime,
+		pages,
+		read.index.no_text,
+		budget,
+		PICTURED_PAGES
+	)) {
 		const picture = yield* ctx.convert.ingest(file, { page, for: 'read_document' });
 		const [image] = picture.images ?? [];
 		if (image === undefined) continue;
@@ -66,6 +108,72 @@ function* opened(file: FileRef, ctx: Pick<AutomationCtx, 'files' | 'convert'>, b
 	}
 	return { pages, text: read.html, pictured, pictures, noTextPages };
 }
+
+const scheduleChangedDocuments = Effect.fnUntraced(function* (
+	changes: readonly {
+		readonly verb: 'create' | 'delete';
+		readonly id: Id<'source_files'>;
+		readonly refs?: Readonly<Record<string, string>>;
+	}[],
+	ctx: Pick<AutomationCtx, 'query' | 'schedule'>
+) {
+	const createdIds = changes
+		.filter((change) => change.verb === 'create')
+		.map((change) => change.id);
+	const deletedDocIds = changes.flatMap((change) =>
+		change.verb === 'delete' ? Option.toArray(decodeDocumentId(change.refs?.['document_id'])) : []
+	);
+	const createdDocIds =
+		createdIds.length === 0
+			? []
+			: (yield* ctx.query.source_files({
+					name: 'default',
+					where: { id: { in: createdIds } },
+					omit: ['title', 'file'],
+					limit: createdIds.length
+				})).rows.map((row) => row.document_id);
+	const candidateIds = [...new Set([...createdDocIds, ...deletedDocIds])];
+	if (candidateIds.length === 0) return;
+	const documents = yield* ctx.query.documents({
+		name: 'row',
+		where: {
+			id: { in: candidateIds },
+			status: { in: ['reading', 'failed', 'needs_review'] }
+		},
+		omit: ['extracted', 'corrections', 'places', 'checks'],
+		limit: candidateIds.length
+	});
+	for (const row of documents.rows)
+		yield* ctx.schedule(
+			'read_document',
+			{ document: row.id },
+			{ key: `read:${row.id}`, conflict: 'replace' }
+		);
+});
+
+const recordReadFailure = Effect.fnUntraced(function* (
+	document: Id<'documents'>,
+	now: {
+		readonly id: Id<'documents'>;
+		readonly revision: number;
+		readonly doc_no: string;
+		readonly created_by: Id<'sys_user'> | null;
+	},
+	readError: string | null,
+	notifyDescription: 'errors.too_long' | ReturnType<typeof msg> | undefined,
+	triggerId: string,
+	ctx: Pick<AutomationCtx, 'update' | 'notify'>
+) {
+	yield* ctx.update.documents([{ target: now, set: { status: 'failed', read_error: readError } }]);
+	if (now.created_by !== null)
+		yield* ctx.notify({
+			title: msg('notify.read_failed_title', { doc_no: now.doc_no }),
+			...(notifyDescription === undefined ? {} : { description: notifyDescription }),
+			to: [{ user: now.created_by }],
+			link: { model: 'documents', id: document },
+			once: `unread:${triggerId}`
+		});
+});
 
 export default automation({
 	description: 'automations.read_document.description',
@@ -77,41 +185,9 @@ export default automation({
 	run: function* ({ document }, ctx) {
 		if (document == null) {
 			const trigger = ctx.trigger;
-			if (trigger.kind !== 'system' || trigger.cause !== 'write') return;
-			const createdIds = trigger.changes
-				.filter((change) => change.verb === 'create')
-				.map((change) => change.id);
-			const deletedDocIds = trigger.changes.flatMap((change) =>
-				change.verb === 'delete'
-					? Option.toArray(decodeDocumentId(change.refs?.['document_id']))
-					: []
-			);
-			const createdDocIds =
-				createdIds.length === 0
-					? []
-					: (yield* ctx.query.source_files({
-							name: 'default',
-							where: { id: { in: createdIds } },
-							omit: ['title', 'file'],
-							limit: createdIds.length
-						})).rows.map((row) => row.document_id);
-			const candidateIds = [...new Set([...createdDocIds, ...deletedDocIds])];
-			if (candidateIds.length === 0) return;
-			const documents = yield* ctx.query.documents({
-				name: 'row',
-				where: {
-					id: { in: candidateIds },
-					status: { in: ['reading', 'failed', 'needs_review'] }
-				},
-				omit: ['extracted', 'corrections', 'places', 'checks'],
-				limit: candidateIds.length
-			});
-			for (const row of documents.rows)
-				yield* ctx.schedule(
-					'read_document',
-					{ document: row.id },
-					{ key: `read:${row.id}`, conflict: 'replace' }
-				);
+			if (trigger.kind === 'system' && trigger.cause === 'write') {
+				yield* scheduleChangedDocuments(trigger.changes, ctx);
+			}
 			return;
 		}
 		const held = () =>
@@ -167,37 +243,30 @@ export default automation({
 
 		if (Result.isFailure(read)) {
 			const { failure } = read;
-			const theirs =
-				failure._tag !== 'Unavailable' &&
-				(failure._tag !== 'FacilityFailure' || UNREADABLE.has(failure.kind));
-			yield* ctx.update.documents([
-				{ target: now, set: { status: 'failed', read_error: theirs ? failure.message : null } }
-			]);
-			if (now.created_by !== null)
-				yield* ctx.notify({
-					title: msg('notify.read_failed_title', { doc_no: now.doc_no }),
-					...(theirs
-						? { description: msg('notify.read_failed_detail', { reason: failure.message }) }
-						: {}),
-					to: [{ user: now.created_by }],
-					link: { model: 'documents', id: document },
-					once: `unread:${ctx.trigger.id}`
-				});
+			const theirs = isUserReadableFailure(
+				failure._tag,
+				failure._tag === 'FacilityFailure' ? failure.kind : undefined
+			);
+			yield* recordReadFailure(
+				document,
+				now,
+				theirs ? failure.message : null,
+				theirs ? msg('notify.read_failed_detail', { reason: failure.message }) : undefined,
+				ctx.trigger.id,
+				ctx
+			);
 			return theirs ? undefined : yield* Effect.fail(failure);
 		}
 
 		if (read.success.kind === 'too_long') {
-			yield* ctx.update.documents([
-				{ target: now, set: { status: 'failed', read_error: 'errors.too_long' } }
-			]);
-			if (now.created_by !== null)
-				yield* ctx.notify({
-					title: msg('notify.read_failed_title', { doc_no: now.doc_no }),
-					description: 'errors.too_long',
-					to: [{ user: now.created_by }],
-					link: { model: 'documents', id: document },
-					once: `unread:${ctx.trigger.id}`
-				});
+			yield* recordReadFailure(
+				document,
+				now,
+				'errors.too_long',
+				'errors.too_long',
+				ctx.trigger.id,
+				ctx
+			);
 			return;
 		}
 

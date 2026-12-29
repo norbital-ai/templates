@@ -1,6 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
 import * as Effect from 'effect/Effect';
-import { memberKeys, senderMemberId } from '../../../../../lib/dispatch.js';
+import { memberKeys } from '../../../../../service/dispatch/io.js';
+import { senderMemberId } from '../../../../../service/dispatch/+service.js';
 
 export default model('communication_logs', {
 	description: 'models.communication_logs.description',

@@ -1,5 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
-import { OWNER_HOLDING_FIELDS } from '../../data/model/holding/fields.ts';
+import { OWNER_HOLDING_FIELDS } from '../../service/holding/+service.ts';
 
 export default policy({
 	description:

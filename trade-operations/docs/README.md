@@ -25,17 +25,16 @@ From this template's directory. Installing reads `@norbital-ai/*` from GitHub Pa
 
 ```bash
 bun install --frozen-lockfile   # install the locked dependencies
-bunx fuselage check             # discovery, schema history, rules and types
-bun run test                    # unit and workspace tests, on PGlite
+bunx fuselage check             # discovery, schema history, SQL/policy EXPLAIN, rules and types
+bunx fuselage verify            # manifest laws and colocated TLA+ specs (src/service/**/+verify.tla.ts)
 bunx fuselage build             # write .norbital/ and the release artifact
 ```
 
-`bun run dev` rebuilds while you edit. The tests run no SQL Server: try a changed query on a Kingdee test account set.
+`bun run dev` rebuilds while you edit. Verification runs no SQL Server: try a changed query on a Kingdee test account set.
 
 ## Seeds and migrations
 
-- `seed/public/` ships the starting teams, commercial settings and document layouts. `seed/test/` holds synthetic rows for
-  tests. No credential and no ledger row ships with the template.
+- `seed/public/` ships the starting teams, commercial settings and document layouts. No credential and no ledger row ships with the template.
 - Each Kingdee ledger is connected at run time in **Settings → Connections → Integrations**.
 - After a model change, `bunx fuselage build` writes the next SQL file under `migrations/`. Commit it with
   `snapshot.json`, `migrations.lock.json` and `physical.json`. Never commit `.norbital/`.

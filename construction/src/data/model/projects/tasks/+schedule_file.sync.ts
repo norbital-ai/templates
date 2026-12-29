@@ -1,13 +1,13 @@
 import { msg, sync, type Finding, type PlainDate, type QueryRow } from '@norbital-ai/fuselage';
-import { BigDecimal, Option } from 'effect';
-import { HUNDRED, ZERO } from '../../../../lib/commercial/decimal.js';
-import { parseIsoDate } from '../../../../lib/dates.js';
+import { cmpDecimal, parseDecimal } from '@norbital-ai/fuselage/pure';
+import { HUNDRED, ZERO } from '../../../../service/decimal/+service.js';
+import { parseIsoDate } from '../../../../service/dates/+service.js';
 import {
 	parseMsProjectXml,
 	parsePrimaveraXer,
 	type ParsedScheduleTask
-} from './schedule-parsers.js';
-import { TRADE_SPECIALTIES, type TradeSpecialty } from '../../../../lib/trades.js';
+} from '../../../../service/schedule_import/+service.js';
+import { TRADE_SPECIALTIES, type TradeSpecialty } from '../../../../service/trades/+service.js';
 
 const toSyncRecord = (t: ParsedScheduleTask) => ({
 	$at: t.$at,
@@ -102,18 +102,15 @@ export default sync('tasks', 'schedule_file', {
 			const rawPct = r.progress_pct?.trim();
 			let progressPct = '0';
 			if (rawPct) {
-				const parsedPct = BigDecimal.fromString(rawPct);
-				if (Option.isNone(parsedPct)) {
+				const parsedPct = parseDecimal(rawPct);
+				if (parsedPct === undefined) {
 					findings.push({
 						at: r.$at,
 						field: 'progress_pct',
 						message: msg('errors.schedule_progress_invalid', { value: rawPct }),
 						severity: 'warn'
 					});
-				} else if (
-					BigDecimal.isLessThan(parsedPct.value, ZERO) ||
-					BigDecimal.isGreaterThan(parsedPct.value, HUNDRED)
-				) {
+				} else if (cmpDecimal(parsedPct, ZERO) < 0 || cmpDecimal(parsedPct, HUNDRED) > 0) {
 					findings.push({
 						at: r.$at,
 						field: 'progress_pct',

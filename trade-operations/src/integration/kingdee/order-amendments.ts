@@ -1,7 +1,7 @@
 import { Effect, Schema } from 'effect';
 import type { Id, InstanceId, Json, PlainDate, SyncCtx } from '@norbital-ai/fuselage';
-import { hash } from '../../lib/commercial.js';
-import { isCommercialAmendmentField } from '../../data/model/orders/order-history.js';
+import { hash } from '../../service/commercial/io.js';
+import { isCommercialAmendmentField } from '../../service/order_history/+service.js';
 import { bills, directionsOf } from './bills.js';
 import {
 	checked,

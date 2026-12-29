@@ -11,7 +11,7 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { paidPeriods } from '../../../../lib/ui/payroll/paid_period.svelte.js';
-	import { ALWAYS } from '../../../../lib/dated.js';
+	import { ALWAYS } from '../../../../service/dated/+service.js';
 	import { memberFrom } from '../service/person.js';
 	import DeleteButton from '../../../../lib/ui/person/delete_button.svelte';
 

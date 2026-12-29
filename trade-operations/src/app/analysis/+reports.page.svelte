@@ -4,12 +4,14 @@
 	import { EmptyState, Tabs } from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
-	import { periodSteps } from '../../lib/period.js';
-	import { tradeBases } from '../../lib/reports/trade.js';
+	import { periodSteps } from '../../service/period/+service.js';
+	import { tradeBases } from '../../service/trade_reports/+service.js';
 	import TradeReport from './trade-report.svelte';
-	import { basesFor, buysOnly, type TradePeriod } from './trade-period.js';
+	import { basesFor, buysOnly, type TradePeriod } from '../../lib/reports/trade-period.js';
 	import AgingReport from './aging-report.svelte';
 	import CreditReport from './credit-report.svelte';
+	import InvoiceReport from './invoice-report.svelte';
+	import LogisticsReport from './logistics-report.svelte';
 	import StockAging from './stock-aging.svelte';
 	let { ctx }: { ctx: PageContext } = $props();
 	const day = ctx.clock('day');
@@ -26,18 +28,29 @@
 		on: parseOptDate(linked.get('on'))
 	});
 	let as_of = $state<PlainDate>(parseOptDate(linked.get('as_of')) ?? day.today);
-	// each report shows to whoever reads its root: sales lines, purchase orders, AR/AP, credit, stock
+	// each report shows purely from the viewer's catalog grants: zero hardcoded role checks
 	const procurementOnly = $derived(buysOnly(ctx));
 	const ages = $derived(Boolean(ctx.catalog?.account_entries));
 	const shown = $derived({
 		sales: basesFor(ctx, 'sales').length > 0,
 		purchases: basesFor(ctx, 'purchasing').length > 0,
+		invoices: Boolean(ctx.catalog?.transactions?.fields?.total),
 		aging: ages && !procurementOnly,
 		payables: ages,
 		credit: !procurementOnly && (ages || Boolean(ctx.catalog?.credit_snapshots)),
+		logistics: Boolean(ctx.catalog?.transactions) && !procurementOnly,
 		stock: Boolean(ctx.catalog?.stock_snapshots)
 	});
-	const tabNames = ['sales', 'purchases', 'aging', 'payables', 'credit', 'stock'] as const;
+	const tabNames = [
+		'sales',
+		'purchases',
+		'invoices',
+		'aging',
+		'payables',
+		'credit',
+		'logistics',
+		'stock'
+	] as const;
 	let chosenTab = $state<string | null>(linked.get('tab'));
 	const tab = $derived(
 		tabNames.find((name) => name === chosenTab && shown[name]) ??
@@ -83,6 +96,8 @@
 {#snippet receivables()}{@render aging('sales')}{/snippet}
 {#snippet payables()}{@render aging('purchasing')}{/snippet}
 {#snippet credit()}<CreditReport {ctx} />{/snippet}
+{#snippet invoices()}<InvoiceReport {ctx} />{/snippet}
+{#snippet logistics()}<LogisticsReport {ctx} />{/snippet}
 {#snippet stock()}<StockAging {ctx} />{/snippet}
 
 <AppShell
@@ -105,6 +120,9 @@
 					...(shown.purchases
 						? [{ name: 'purchases', title: ctx.t('reports.trade.purchases'), body: purchases }]
 						: []),
+					...(shown.invoices
+						? [{ name: 'invoices', title: ctx.t('reports.invoices.tab'), body: invoices }]
+						: []),
 					...(shown.aging
 						? [{ name: 'aging', title: ctx.t('component.ar_aging'), body: receivables }]
 						: []),
@@ -113,6 +131,9 @@
 						: []),
 					...(shown.credit
 						? [{ name: 'credit', title: ctx.t('reports.credit.title'), body: credit }]
+						: []),
+					...(shown.logistics
+						? [{ name: 'logistics', title: ctx.t('reports.logistics.tab'), body: logistics }]
 						: []),
 					...(shown.stock
 						? [{ name: 'stock', title: ctx.t('component.stock_aging'), body: stock }]

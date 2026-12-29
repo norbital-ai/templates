@@ -1,7 +1,27 @@
 import type Human from '@vladmandic/human';
 import type { MessageKey } from '@norbital-ai/fuselage';
 import { Effect, Result, Schema } from 'effect';
-import { assessFaceQuality, type QualityFailureReason } from './align.js';
+import type {
+	FivePoints,
+	Point3D,
+	QualityFailureReason
+} from '../../service/face_enrollment/+service.js';
+import {
+	ARCFACE_INPUT_SIZE,
+	QUALITY_MAX_CENTER_OFFSET,
+	QUALITY_MAX_CLIPPED_RATIO,
+	QUALITY_MAX_FACE_SHARE,
+	QUALITY_MAX_LR_LUMA_DELTA,
+	QUALITY_MAX_LUMA,
+	QUALITY_MAX_ROLL_DEG,
+	QUALITY_MIN_3D_DEPTH_RATIO,
+	QUALITY_MIN_CONFIDENCE,
+	QUALITY_MIN_EYE_OPENNESS,
+	QUALITY_MIN_FACE_SHARE,
+	QUALITY_MIN_IOD_PX,
+	QUALITY_MIN_LUMA,
+	QUALITY_MIN_SHARPNESS
+} from './config.js';
 import { loadAntiSpoof, scoreAntiSpoof } from './anti_spoof.js';
 import { extractArcFaceEmbedding, loadArcFace, releaseSession } from './arcface.js';
 import {
@@ -13,7 +33,7 @@ import {
 	warmFaceEngine,
 	type FaceCandidate
 } from './face.js';
-import { getErrorMessage } from '../../lib/foundation.js';
+import { getErrorMessage } from '../../service/foundation/+service.js';
 
 /** What the kiosk and the enrollment read a face with, and the two canvases they read it on. */
 export type FaceEngines = Readonly<{
@@ -73,6 +93,150 @@ export const detectFaces = ({ human, analyse }: FaceEngines) =>
 			}),
 		catch: (cause) => new FaceUnavailable({ message: getErrorMessage(cause) })
 	});
+
+const dist2 = (a: Point3D, b: Point3D): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+const eyeOpennessFromMesh = (mesh: readonly Point3D[]): number => {
+	if (mesh.length < 468) return 0;
+	const ear = (outIdx: number, inIdx: number, topIdx: number, botIdx: number): number => {
+		const o = mesh[outIdx],
+			i = mesh[inIdx],
+			t = mesh[topIdx],
+			b = mesh[botIdx];
+		if (!o || !i || !t || !b) return 0;
+		const w = dist2(o, i);
+		return w > 1 ? dist2(t, b) / w : 0;
+	};
+	return Math.min(ear(33, 133, 159, 145), ear(362, 263, 386, 374));
+};
+
+const faceDepthRatioFromMesh = (mesh: readonly Point3D[]): number => {
+	const nose = mesh[1],
+		leftCheek = mesh[234],
+		rightCheek = mesh[454];
+	if (!nose || !leftCheek || !rightCheek) return 0;
+	const cheekSpan = Math.hypot(rightCheek[0] - leftCheek[0], rightCheek[1] - leftCheek[1]);
+	if (cheekSpan < 1) return 0;
+	const cheekZ = ((leftCheek[2] ?? 0) + (rightCheek[2] ?? 0)) / 2;
+	return Math.abs(cheekZ - (nose[2] ?? 0)) / cheekSpan;
+};
+
+type FaceQualityAssessment =
+	| Readonly<{ ok: true; qualityScore: number }>
+	| Readonly<{ ok: false; reason: QualityFailureReason }>;
+
+const measureCropMetrics = (rawRgba112: Uint8ClampedArray) => {
+	const size = ARCFACE_INPUT_SIZE;
+	const gray = new Float32Array(size * size);
+	let sumLuma = 0;
+	let clipped = 0;
+	let leftLuma = 0,
+		leftCount = 0;
+	let rightLuma = 0,
+		rightCount = 0;
+	let roiCount = 0;
+
+	for (let y = 0; y < size; y += 1) {
+		for (let x = 0; x < size; x += 1) {
+			const i = (y * size + x) * 4;
+			const l =
+				0.299 * (rawRgba112[i] ?? 0) +
+				0.587 * (rawRgba112[i + 1] ?? 0) +
+				0.114 * (rawRgba112[i + 2] ?? 0);
+			gray[y * size + x] = l;
+			if (x >= 16 && x < 96 && y >= 16 && y < 96) {
+				sumLuma += l;
+				roiCount += 1;
+				if (l < 12 || l > 245) clipped += 1;
+				if (x < 56) {
+					leftLuma += l;
+					leftCount += 1;
+				} else {
+					rightLuma += l;
+					rightCount += 1;
+				}
+			}
+		}
+	}
+
+	let lapSum = 0;
+	let lapSqSum = 0;
+	let lapCount = 0;
+	for (let y = 18; y < 94; y += 1) {
+		for (let x = 18; x < 94; x += 1) {
+			const c = gray[y * size + x] ?? 0;
+			const lap =
+				(gray[(y - 1) * size + x] ?? c) +
+				(gray[(y + 1) * size + x] ?? c) +
+				(gray[y * size + (x - 1)] ?? c) +
+				(gray[y * size + (x + 1)] ?? c) -
+				4 * c;
+			lapSum += lap;
+			lapSqSum += lap * lap;
+			lapCount += 1;
+		}
+	}
+	const meanLap = lapCount > 0 ? lapSum / lapCount : 0;
+	const sharpness = lapCount > 0 ? Math.max(0, lapSqSum / lapCount - meanLap * meanLap) : 0;
+	const meanLuma = roiCount > 0 ? sumLuma / roiCount : 0;
+	const clippedRatio = roiCount > 0 ? clipped / roiCount : 1;
+	const lrLumaDelta =
+		leftCount > 0 && rightCount > 0 ? Math.abs(leftLuma / leftCount - rightLuma / rightCount) : 0;
+	return { sharpness, meanLuma, clippedRatio, lrLumaDelta };
+};
+
+const assessFaceQuality = (input: {
+	readonly faceCount: number;
+	readonly score: number;
+	readonly box: readonly [number, number, number, number];
+	readonly imageWidth: number;
+	readonly imageHeight: number;
+	readonly fivePoints: FivePoints;
+	readonly mesh: readonly Point3D[];
+	readonly rollDeg: number;
+	readonly rawRgba112: Uint8ClampedArray;
+	readonly angled?: boolean;
+}): FaceQualityAssessment => {
+	const iodPx = Math.hypot(
+		input.fivePoints[1][0] - input.fivePoints[0][0],
+		input.fivePoints[1][1] - input.fivePoints[0][1]
+	);
+	const [bx, by, bw, bh] = input.box;
+	const minDim = Math.max(1, Math.min(input.imageWidth, input.imageHeight));
+	const faceShare = bh / minDim;
+	const cx = (bx + bw / 2) / Math.max(1, input.imageWidth) - 0.5;
+	const cy = (by + bh / 2) / Math.max(1, input.imageHeight) - 0.5;
+	const centerOffset = Math.hypot(cx, cy);
+
+	const fail = (reason: QualityFailureReason) => ({ ok: false, reason }) as const;
+	if (input.faceCount === 0) return fail('no_face');
+	if (input.faceCount > 1) return fail('multiple_faces');
+	if (input.score < QUALITY_MIN_CONFIDENCE) return fail('low_confidence');
+	if (iodPx < QUALITY_MIN_IOD_PX || faceShare < QUALITY_MIN_FACE_SHARE) return fail('too_far');
+	if (faceShare > QUALITY_MAX_FACE_SHARE) return fail('too_close');
+	if (centerOffset > QUALITY_MAX_CENTER_OFFSET) return fail('off_center');
+	if (Math.abs(input.rollDeg) > QUALITY_MAX_ROLL_DEG) return fail('tilted_head');
+	const crop = measureCropMetrics(input.rawRgba112);
+	if (crop.sharpness < QUALITY_MIN_SHARPNESS) return fail('blurry');
+	if (crop.meanLuma < QUALITY_MIN_LUMA) return fail('too_dark');
+	if (crop.meanLuma > QUALITY_MAX_LUMA || crop.clippedRatio > QUALITY_MAX_CLIPPED_RATIO)
+		return fail('too_bright');
+	const maxDelta = input.angled ? QUALITY_MAX_LR_LUMA_DELTA * 1.25 : QUALITY_MAX_LR_LUMA_DELTA;
+	if (crop.lrLumaDelta > maxDelta) return fail('uneven_lighting');
+	const minEar = input.angled ? QUALITY_MIN_EYE_OPENNESS * 0.75 : QUALITY_MIN_EYE_OPENNESS;
+	if (eyeOpennessFromMesh(input.mesh) < minEar) return fail('eyes_occluded');
+	if (faceDepthRatioFromMesh(input.mesh) < QUALITY_MIN_3D_DEPTH_RATIO) return fail('flat_surface');
+
+	const sharpScore = Math.min(1, crop.sharpness / 180);
+	const sizeScore = Math.min(1, iodPx / 95);
+	const lumaScore = 1 - Math.min(1, Math.abs(crop.meanLuma - 132) / 90);
+	const centerScore = 1 - Math.min(1, centerOffset / QUALITY_MAX_CENTER_OFFSET);
+	const qualityScore =
+		Math.round(
+			(sharpScore * 0.4 + sizeScore * 0.25 + lumaScore * 0.2 + centerScore * 0.15) * 1000
+		) / 1000;
+	return { ok: true, qualityScore };
+};
 
 const degrees = (radians: number) => (radians * 180) / Math.PI;
 

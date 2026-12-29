@@ -8,8 +8,9 @@ import {
 	stableJson,
 	type Json,
 	type JsonObject
-} from '../../../../lib/foundation.js';
-import { objectValue, queryRows, refId, type Reader } from '../../../../lib/reads.js';
+} from '../../../../service/foundation/+service.js';
+import { objectValue, refId } from '../../../../service/foundation/+service.js';
+import { queryRows, type Reader } from '../../../../service/reads/io.js';
 import { contextReads, evaluate } from './expressions.js';
 import { LAW_ROWS } from './law.js';
 

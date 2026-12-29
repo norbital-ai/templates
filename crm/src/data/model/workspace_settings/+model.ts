@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { EMAIL_GUIDANCE } from '../../../lib/outreach.js';
+import { EMAIL_GUIDANCE } from '../../../service/outreach/+service.js';
 
 export default model('workspace_settings', {
 	description: 'models.workspace_settings.description',

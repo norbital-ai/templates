@@ -1,7 +1,7 @@
 import { PlainDate, sync, type SyncCtx } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { addDays, isIsoDate } from '../../../../lib/foundation.js';
-import { lawCoded, sheetStints, stintOn } from '../../../../lib/workbook_rows.js';
+import { addDays, isIsoDate } from '../../../../service/foundation/+service.js';
+import { lawCoded, sheetStints, stintOn } from '../../../../service/workbook_rows/io.js';
 
 const PARTS = ['AM', 'PM'] as const;
 type Slot = { readonly incurred_on: PlainDate; readonly part: (typeof PARTS)[number] };

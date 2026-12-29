@@ -1,7 +1,8 @@
 import { Array as Arr, Effect } from 'effect';
 import { PlainDate, type CarriedWrites, type EffectCtx, type Id } from '@norbital-ai/fuselage';
-import { type JsonObject } from '../../../../../lib/foundation.js';
-import { idOf, idsOf, queryRows, refId, type Reader } from '../../../../../lib/reads.js';
+import type { JsonObject } from '../../../../../service/foundation/+service.js';
+import { idOf, idsOf, queryRows, type Reader } from '../../../../../service/reads/io.js';
+import { refId } from '../../../../../service/foundation/+service.js';
 import {
 	UNITS,
 	accountsOf,

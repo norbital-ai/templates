@@ -12,7 +12,7 @@ import {
 	type Review
 } from './annual.js';
 
-import { at, text, type TaxPerson } from './tax_people.js';
+import { at, text, type TaxPerson } from './tax_schema.js';
 import { IR8A_BOXES, IR8A_INCOME } from './ir8a.js';
 import { digits } from './lhdn.js';
 import { MONTHS } from './tax_return.js';

@@ -1,7 +1,7 @@
 import { model, PlainDate, type Id, type Row, type WriteCtx } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { jsonObject } from '../../../lib/foundation.js';
-import { queryRows } from '../../../lib/reads.js';
+import { jsonObject } from '../../../service/foundation/+service.js';
+import { queryRows } from '../../../service/reads/io.js';
 import { lawOn, lawsAt, type Law } from '../jurisdiction/service/law.js';
 import {
 	applyRegisteredEffects,

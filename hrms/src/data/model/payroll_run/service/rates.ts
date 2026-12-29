@@ -1,9 +1,15 @@
 import { BigDecimal, DateTime } from 'effect';
-import type { JsonObject, Party, Direction, Rounding, Unit } from '../../../../lib/contracts.js';
-import { ROUNDING_MODES } from '../../../../lib/contracts.js';
+import type {
+	JsonObject,
+	Party,
+	Direction,
+	Rounding,
+	Unit
+} from '../../../../service/contracts/io.js';
+import { ROUNDING_MODES } from '../../../../service/contracts/+service.js';
 import { evaluate } from '../../jurisdiction/service/expressions.js';
-import { chained } from '../../jurisdiction/service/law.js';
-import { daysIn, isJsonObject, monthEndOf } from '../../../../lib/foundation.js';
+import { chained } from '../../../../service/law_fold/+service.js';
+import { daysIn, isJsonObject, monthEndOf } from '../../../../service/foundation/+service.js';
 import { partsOf } from './pay_cycle.js';
 import { FormulaFailed, InputMissing, LawInvalid } from './refusals.js';
 import type { Cycle, Employer, PayLaw, People, Stretch, Terms, WorkDay } from './run_loader.js';

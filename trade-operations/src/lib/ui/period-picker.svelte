@@ -6,7 +6,12 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Button, Combobox, Icon, InputGroup, InputGroupLabel, TimeInput } from '@norbital-ai/ui';
 	import { Cluster, Inline } from '@norbital-ai/ui/layout';
-	import { periodRange, periodSteps, shiftPeriod, type Period } from '../period.js';
+	import {
+		periodRange,
+		periodSteps,
+		shiftPeriod,
+		type Period
+	} from '../../service/period/+service.js';
 
 	let {
 		ctx,

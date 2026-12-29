@@ -5,7 +5,7 @@ import {
 	applyRegisteredEffects,
 	validateRegistered
 } from '../../jurisdiction/service/registrations.js';
-import { jsonObject } from '../../../../lib/foundation.js';
+import { jsonObject } from '../../../../service/foundation/+service.js';
 import { capBreach } from '../service/deduction_cap.js';
 
 export default model('loan_catalog_entry', {

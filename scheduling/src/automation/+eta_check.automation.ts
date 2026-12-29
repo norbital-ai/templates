@@ -1,8 +1,9 @@
 import { DateTime, Effect } from 'effect';
 import { automation, Instant, msg } from '@norbital-ai/fuselage';
-import { googleMinutes, routesAccount, settingsOf, targetOf } from '../lib/dispatch.js';
-import { epochMs } from '../lib/format.js';
-import { driveMinutes } from '../lib/matching.js';
+import { targetOf } from '../service/dispatch/+service.ts';
+import { googleMinutes, routesAccount, settingsOf } from '../service/dispatch/io.ts';
+import { epochMs } from '../service/pool/+service.ts';
+import { driveMinutes } from '../service/matching/+service.ts';
 
 const FRESH_MINUTES = 15;
 

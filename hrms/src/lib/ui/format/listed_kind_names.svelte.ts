@@ -1,7 +1,7 @@
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { enum_text } from '@norbital-ai/ui';
 import { Option, Schema } from 'effect';
-import { isJsonObject } from '../../foundation.js';
+import { isJsonObject } from '../../../service/foundation/+service.js';
 import { pageLaws } from '../law.svelte.js';
 
 /** Named factual kind codes live in their governing settings' own lookup. */

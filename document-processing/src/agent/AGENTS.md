@@ -8,7 +8,8 @@ Norbius reads [`+agent.md`](./+agent.md). This file maps the source for coding a
 
 - `src/data/model/`: `documents` (with owned `source_files`), `document_types`, `lookup_tables` (with owned `lookup_entries`). Each folder holds its model, screens, transforms and file syncs.
 - `src/automation/`: `read_document` reads files on create/delete and manual reruns, `recheck_documents` updates open documents when lookup entries change, and `show_source` (call) opens Office, CSV and text files for the viewer.
-- `src/lib/`: `document-type.ts` (schema keys, CEL compiler, publish validator), `values.ts` (path values, repeating-row corrections, finite/date validation, cached `Intl` formatters), `checks.ts` (deterministic checks and shared check explanations), `reading.ts` (prompt, answer schema, sanitization, evidence grounding, `pagesIn`), `report.ts` (HTML report reusing the i18n catalogs), `source-file.ts` (accepted MIME types, HTML escape, RFC-4180 CSV parser).
+- `src/service/`: pure verified services with colocated `+verify.tla.ts` specs — `document_type` (schema keys, publish validation), `values` (path values, repeating-row corrections, finite/date validation, lookup comparisons), `checks` (deterministic checks and shared check explanations), `reading` (prompt, answer schema, sanitization, evidence grounding), `report` (deterministic HTML report), `source_file` (accepted MIME types, HTML escape, spreadsheet HTML).
+- `src/service/cel_rules/io.ts`: thin server-only CEL compiler/evaluator wrapper over `@norbital-ai/fuselage`.
 
 ## Keep true
 

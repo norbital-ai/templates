@@ -1,6 +1,6 @@
 import { msg, sync, type Finding } from '@norbital-ai/fuselage';
-import { caseVariants } from '../../../../automation/intake.js';
-import { formatDecimal, roundCoord } from '../../../../lib/geo.js';
+import { caseVariants } from '../../../../service/intake/+service.ts';
+import { formatDecimal, roundCoord } from '../../../../service/geo/+service.ts';
 
 export default sync('deliveries', 'stops_csv', {
 	with: 'file',

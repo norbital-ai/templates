@@ -22,7 +22,7 @@
 		open_record
 	} from '@norbital-ai/ui';
 	import { Cluster, Column, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
-	import type { ActivityKindChoice } from './activity-create.js';
+	import type { ActivityKindChoice } from '../service/activity_timeline/+service.js';
 	import { AUDIO_UPLOAD_KIND, createRecordingCapture } from './recording-capture.svelte.js';
 	import { recordingDraftKey } from './recording-store.js';
 

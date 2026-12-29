@@ -1,7 +1,11 @@
 import { model } from '@norbital-ai/fuselage';
 import type { Actor, CreateInput, StoredTree, UpdateInput } from '@norbital-ai/fuselage';
-import { manualFields, markManual, PREFERENCES_FIELD } from '../../../lib/extracted.js';
-import { companyKey, domainOf } from '../../../lib/leads.js';
+import {
+	manualFields,
+	markManual,
+	PREFERENCES_FIELD
+} from '../../../service/extracted/+service.js';
+import { companyKey, domainOf } from '../../../service/leads/+service.js';
 
 /** Filled only after creation by `update_requirements` and `research_lead`. */
 const DERIVED_FIELDS = [
@@ -102,7 +106,7 @@ export default model('companies', {
 		research_error: { kind: 'text', optional: true },
 		region: { kind: 'text', optional: true },
 		notes: { kind: 'text', format: 'markdown', optional: true },
-		// `companyKey` (`lib/leads.ts`) in SQL: computed by the database on every path, seed rows included
+		// `companyKey` (`service/leads/+service.ts`) in SQL: computed by the database on every path, seed rows included
 		company_key: {
 			kind: 'text',
 			computed:

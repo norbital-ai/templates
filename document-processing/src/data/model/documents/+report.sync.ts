@@ -1,5 +1,7 @@
 import { sync } from '@norbital-ai/fuselage';
-import { fileName, report } from '../../../lib/report.js';
+import en from '../../../i18n/+messages.js';
+import zh from '../../../i18n/+zh.messages.js';
+import { fileName, report } from '../../../service/report/+service.js';
 
 /** One document as a PDF or Word file. */
 export default sync('documents', 'report', {
@@ -26,7 +28,8 @@ export default sync('documents', 'report', {
 						type: document.document_type_id,
 						reviewer: document.reviewed_by?.name ?? null
 					},
-					context.language
+					context.language,
+					context.language === 'zh' ? zh : en
 				)
 			}
 		};

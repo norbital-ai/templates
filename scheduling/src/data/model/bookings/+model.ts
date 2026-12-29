@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { REPEATS } from '../../../lib/matching.js';
+import { REPEATS } from '../../../service/matching/+service.ts';
 
 /**
  * Customer service booking: one-off or recurring series with optional preferred providers. Each

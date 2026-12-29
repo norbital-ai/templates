@@ -1,6 +1,6 @@
 import { PlainDate } from '@norbital-ai/fuselage';
 import { DateTime } from 'effect';
-import { type JsonObject } from '../../../../lib/foundation.js';
+import type { JsonObject } from '../../../../service/foundation/+service.js';
 
 export interface PayWindow {
 	readonly from: string;

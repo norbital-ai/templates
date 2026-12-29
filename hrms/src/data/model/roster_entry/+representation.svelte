@@ -23,11 +23,11 @@
 	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { DateTime, Result } from 'effect';
-	import { isIsoDate, isJsonObject, jsonObject } from '../../../lib/foundation.js';
-	import { idOf } from '../../../lib/reads.js';
+	import { isIsoDate, isJsonObject, jsonObject } from '../../../service/foundation/+service.js';
+	import { idOf } from '../../../service/reads/io.js';
 	import { paidPeriods } from '../../../lib/ui/payroll/paid_period.svelte.js';
 	import DeleteButton from '../../../lib/ui/person/delete_button.svelte';
-	import { isHr } from '../../../lib/ui/scopes/hr_viewer.js';
+	import { isHr } from '../../../service/hr_access/+service.js';
 	import {
 		breaksOf,
 		clockOf,

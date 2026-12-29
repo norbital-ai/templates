@@ -8,7 +8,8 @@ import {
 	type WorkspaceQuery
 } from '@norbital-ai/fuselage';
 import * as Effect from 'effect/Effect';
-import { memberByContact, memberKeys } from '../../../../lib/dispatch.js';
+import { memberKeys } from '../../../../service/dispatch/io.js';
+import { memberByContact } from '../../../../service/dispatch/+service.js';
 
 const contacted = (contact: string | null | undefined) => (contact?.trim() ?? '') !== '';
 

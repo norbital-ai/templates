@@ -1,7 +1,8 @@
 import { model } from '@norbital-ai/fuselage';
-import { projectCustomerRows } from '../../../../../lib/customer.js';
-import { deriveFrom, readable } from '../../../../../lib/derive.js';
-import { wrongLink } from '../../../../../lib/google-doc.js';
+import { projectCustomerRows } from '../../../../../service/customer/io.js';
+import { readable } from '../../../../../service/evidence/+service.js';
+import { deriveFrom } from '../../../../../service/evidence/io.js';
+import { wrongLink } from '../../../../../service/google_doc/+service.js';
 
 /**
  * A document of a company or of one of its jobs: a Google Doc by its link, a file, or text. `write_meeting_document`

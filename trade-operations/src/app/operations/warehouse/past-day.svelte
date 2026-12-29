@@ -4,7 +4,7 @@
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { Snippet } from 'svelte';
-	import { BigDecimal } from 'effect';
+	import { DECIMAL_ZERO, addDecimal } from '@norbital-ai/fuselage/pure';
 	import { Badge, Table, open_record, type Col } from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
 	import {
@@ -14,13 +14,13 @@
 		pastLinesFor,
 		pastOthersFor
 	} from '../../../lib/cover.js';
-	import { dayFigures, type Books } from '../../../lib/delivery-board.js';
-	import { lastMovedOn, outcomeOf, pastOthersOf } from '../../../lib/past-orders.js';
-	import { formatQty } from '../../../lib/quantities.js';
-	import type { ProductStock } from '../../../lib/stock-availability.js';
+	import { dayFigures, type Books } from '../../../service/delivery_board/+service.js';
+	import { lastMovedOn, outcomeOf, pastOthersOf } from '../../../service/past_orders/+service.js';
+	import { formatQty, regionKeyOf } from '../../../service/quantities/+service.js';
+	import type { ProductStock } from '../../../service/stock_availability/+service.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import Quantity from '../../../lib/ui/quantity.svelte';
-	import { displayUnit, qtyToDisplay } from '../../../lib/unit-display.js';
+	import { displayUnit, qtyToDisplay } from '../../../service/quantities/+service.js';
 	import DayTotals from './day-totals.svelte';
 
 	let {
@@ -79,10 +79,13 @@
 	const rows = $derived.by(() => {
 		if (!read.current || !sums.current || (moved && !moved.current)) return null;
 		const movedOn = lastMovedOn(moved?.current?.rows ?? []);
+		const matchesWarehouse = (warehouse: string | null | undefined) =>
+			books.regionKey === undefined ||
+			(warehouse ? regionKeyOf({ id: warehouse }) : null) === books.regionKey;
 		const lines = read.current.rows;
 		const own = lines.flatMap((line) => {
 			const { group, order, unit } = line;
-			if (!order) return [];
+			if (!order || !matchesWarehouse(order.warehouse)) return [];
 			const outcome = outcomeOf(line, day.today);
 			return [
 				{
@@ -106,7 +109,9 @@
 		// of the orders the reader may not open, one row each way: how many, of how much, and what came of them
 		const others = [
 			...Map.groupBy(
-				pastOthersOf(sums.current.rows, lines, day.today),
+				pastOthersOf(sums.current.rows, lines, day.today).filter((entry) =>
+					matchesWarehouse(entry.warehouse)
+				),
 				({ direction, unit }) => `${direction}:${unit}`
 			).values()
 		].flatMap((alike) => {
@@ -120,7 +125,7 @@
 				closed: count('closed')
 			};
 			const all = (figure: 'quantity' | 'shipped') =>
-				formatQty(BigDecimal.sumAll(alike.map((one) => one[figure])));
+				formatQty(alike.map((one) => one[figure]).reduce(addDecimal, DECIMAL_ZERO));
 			return [
 				{
 					$id: `others:${first.direction}:${first.unit}`,

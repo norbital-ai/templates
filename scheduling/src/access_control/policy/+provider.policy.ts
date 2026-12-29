@@ -1,5 +1,6 @@
 import { Effect } from 'effect';
-import { workingNow } from '../../lib/matching.js';
+import { workingNow } from '../../service/matching/+service.ts';
+import { zoneClock } from '../../service/pool/io.ts';
 import { policy } from '@norbital-ai/fuselage';
 
 const SELF = { user: { eq: { var: 'actor.id' } } } as const;
@@ -41,7 +42,7 @@ export default policy({
 					if (
 						scheduling_settings.rows[0]?.share_location === false ||
 						provider_time_off.rows.length ||
-						changes.some((c) => !workingNow(c.before, ctx.now, ctx.tz))
+						changes.some((c) => !workingNow(c.before, ctx.now, zoneClock(ctx.tz)))
 					)
 						return yield* ctx.refuse('app.provider.sharing_paused');
 					return ctx.allow();

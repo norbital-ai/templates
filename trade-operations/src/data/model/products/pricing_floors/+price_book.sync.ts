@@ -1,5 +1,5 @@
 import { sync, type Finding, type StoredRow } from '@norbital-ai/fuselage';
-import { unitRatio } from '../../../../lib/commercial.js';
+import { unitRatio } from '../../../../service/quantities/+service.js';
 
 const priceBook = {
 	ledger: { kind: 'text' },

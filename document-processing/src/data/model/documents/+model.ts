@@ -1,7 +1,8 @@
 import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
-import { dedupeCorrections } from '../../../lib/values.js';
-import { evaluateChanges } from './recheck.js';
+import { resolveDocumentReview } from '../../../service/checks/+service.js';
+import { evaluateChanges } from '../../../service/checks/io.js';
+import { dedupeCorrections } from '../../../service/values/+service.js';
 
 export default model('documents', {
 	description: 'models.documents.description',
@@ -185,27 +186,28 @@ export default model('documents', {
 				});
 			const sets = [];
 			for (const [row, { before, set, after }] of changes.entries()) {
-				const decided =
-					set.status !== undefined && set.status !== before.status && ctx.actor.kind === 'member';
-				const approved = decided && after.status === 'approved';
-				const nextChecks = evaluated.checks[row]?.checks ?? after.checks ?? [];
-				if (
-					approved &&
-					!after.review_note?.trim() &&
-					nextChecks.some((check) => check.status === 'fail')
-				)
+				const review = resolveDocumentReview({
+					statusChanged: set.status !== undefined && set.status !== before.status,
+					actorIsMember: ctx.actor.kind === 'member',
+					afterStatus: after.status,
+					reviewNote: after.review_note,
+					nextChecks: evaluated.checks[row]?.checks ?? after.checks ?? []
+				});
+				if (!review.ok)
 					return yield* ctx.refuse('errors.note_needed', { row, field: 'review_note' });
+				const reviewPatch =
+					review.reviewStamp === 'stamp' && ctx.actor.kind === 'member'
+						? { reviewed_by: ctx.actor.id, reviewed_at: ctx.now }
+						: review.reviewStamp === 'clear'
+							? { reviewed_by: null, reviewed_at: null, review_note: null }
+							: {};
 				sets.push({
 					...set,
 					...(set.corrections !== undefined
 						? { corrections: dedupeCorrections(set.corrections) }
 						: {}),
 					...evaluated.checks[row],
-					...(decided && (approved || after.status === 'rejected')
-						? { reviewed_by: ctx.actor.id, reviewed_at: ctx.now }
-						: decided
-							? { reviewed_by: null, reviewed_at: null, review_note: null }
-							: {})
+					...reviewPatch
 				});
 			}
 			return sets;

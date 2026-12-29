@@ -445,6 +445,13 @@
 					"max": 60,
 					"min": 0
 				},
+				"financing_interest_rate_pct": {
+					"default": "12.00",
+					"kind": "decimal",
+					"max": 100,
+					"min": 0,
+					"scale": 2
+				},
 				"floor_rule": {
 					"default": "warn",
 					"kind": "enum",
@@ -1730,6 +1737,10 @@
 		"order_groups": {
 			"audit": true,
 			"fields": {
+				"arrived_on": {
+					"kind": "date",
+					"optional": true
+				},
 				"estimated_delivery_date": {
 					"kind": "date"
 				},
@@ -1955,6 +1966,23 @@
 					"kind": "text",
 					"optional": true
 				},
+				"purchase_order": {
+					"kind": "ref",
+					"on_delete": "set_null",
+					"optional": true,
+					"to": "orders",
+					"where": {
+						"direction": {
+							"eq": "purchasing"
+						}
+					}
+				},
+				"purchase_order_line": {
+					"kind": "ref",
+					"on_delete": "set_null",
+					"optional": true,
+					"to": "order_lines"
+				},
 				"purchase_order_no": {
 					"kind": "text",
 					"optional": true
@@ -2147,6 +2175,12 @@
 				}
 			},
 			"fields": {
+				"acceptance_discount_fee": {
+					"kind": "decimal",
+					"min": 0,
+					"optional": true,
+					"scale": 2
+				},
 				"archived": {
 					"default": false,
 					"kind": "bool"
@@ -2178,6 +2212,12 @@
 				"estimated_delivery_date": {
 					"kind": "date",
 					"optional": true
+				},
+				"estimated_fx_rate": {
+					"kind": "decimal",
+					"min": 0,
+					"optional": true,
+					"scale": 6
 				},
 				"kingdee": {
 					"hidden": true,
@@ -2237,6 +2277,12 @@
 					"default": false,
 					"kind": "bool"
 				},
+				"logistics_fee": {
+					"kind": "decimal",
+					"min": 0,
+					"optional": true,
+					"scale": 2
+				},
 				"logistics_handler": {
 					"kind": "ref",
 					"optional": true,
@@ -2269,6 +2315,12 @@
 						"var": "today"
 					},
 					"kind": "date"
+				},
+				"other_freight": {
+					"kind": "decimal",
+					"min": 0,
+					"optional": true,
+					"scale": 2
 				},
 				"owner": {
 					"default": {
@@ -3118,6 +3170,10 @@
 								"kind": "text",
 								"optional": true
 							},
+							"tax_paid_on": {
+								"kind": "date",
+								"optional": true
+							},
 							"unit": {
 								"kind": "text",
 								"optional": true
@@ -3248,6 +3304,44 @@
 						"integration": {
 							"eq": "kingdee"
 						}
+					}
+				},
+				"summary_entries": {
+					"kind": "json",
+					"optional": true,
+					"shape": {
+						"fields": {
+							"delivery_on": {
+								"kind": "date",
+								"optional": true
+							},
+							"direction": {
+								"kind": "enum",
+								"values": [
+									"out",
+									"in"
+								]
+							},
+							"order_count": {
+								"kind": "int"
+							},
+							"product_code": {
+								"kind": "text"
+							},
+							"quantity": {
+								"kind": "text"
+							},
+							"unit": {
+								"kind": "text",
+								"optional": true
+							},
+							"warehouse": {
+								"kind": "text",
+								"optional": true
+							}
+						},
+						"kind": "object",
+						"many": true
 					}
 				}
 			},

@@ -26,20 +26,20 @@ vehicles/
 - Custom fields: `geofence_boundary`, `route_track`, `vehicle_log_details`
 - Syncs: `deliveries.stops_csv`, `vehicles.gps_csv`, `vehicles.transponder`
 - Integrations: `google_routes`, `gps_transponder`, plus workspace `whatsapp` and `email`
-- Pure domain kernels: `src/lib/geo.ts`, `src/lib/planner.ts`, `src/lib/analytics.ts`, `src/data/model/vehicles/telemetry.ts`, `src/data/model/vehicles/vehicle_logs/rules.ts`, `src/data/model/routes/dispatch.ts`, `src/data/model/routes/deliveries/pod.ts`, `src/automation/health.ts`, `src/automation/intake.ts`
+- Verified pure services: `src/service/geo/+service.ts`, `src/service/planner/+service.ts`, `src/service/analytics/+service.ts`, `src/service/dispatch/+service.ts`, `src/service/pod/+service.ts`, `src/service/telemetry/+service.ts`, `src/service/vehicle_logs/+service.ts`, `src/service/health/+service.ts`, `src/service/intake/+service.ts` (each with a colocated `+verify.tla.ts`); client board query/selection helpers: `src/lib/board.ts`
 
 ## Gates
 
 Run these inside this directory before finishing a change:
 
 - `fuselage check` validates declarations, migrations, rules, and types (0 errors, 0 notes).
-- `bun run test` runs `tests/fleet-kernel.prop.test.ts` (seeded property tests) and the 7 single-workspace behavioral suites.
+- `fuselage verify` proves manifest laws and colocated direct-import `src/service/*/+verify.tla.ts` specs over pure `src/service/` modules.
 - `fuselage build` generates `.norbital/` and the next migration when schema changes. Commit the generated SQL file, `snapshot.json`, `migrations.lock.json`, and `physical.json` together. Never edit prior committed migrations.
 
 ## Invariants
 
 - Keep `deliveries` as the sole stop source for routes. Never reintroduce duplicate waypoint arrays on `routes`.
-- Keep business rules in the pure domain kernels and test them with seeded `it.prop` tests. Keep `+model.ts`, `+automation.ts`, and `.svelte` files thin.
+- Keep business rules in the pure `src/service/*/+service.ts` domain kernels and verify them with colocated `+verify.tla.ts` / `+*.verify.tla.ts` specs via `fuselage verify`. Keep `+model.ts`, `+automation.ts`, and `.svelte` files thin.
 - Never add a raw GPS ping table. Fixes fold into the vehicle snapshot and a compressed route track of at most 60 points, rejecting stale timestamps and never overwriting `maintenance`.
 - Store `Id<'geofences'>` in `vehicles.active_geofences` and prune deactivated or deleted zones from vehicles.
 - Keep `gps_transponder`'s `check` probe and stationary write suppression intact so quiet gateways do not wake the database.

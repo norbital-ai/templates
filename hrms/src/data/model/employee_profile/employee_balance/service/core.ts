@@ -9,7 +9,7 @@ import {
 	objectsOf,
 	Refusal,
 	type JsonObject
-} from '../../../../../lib/foundation.js';
+} from '../../../../../service/foundation/+service.js';
 
 /**
  * The ledger's pure core. A value lives at `account / code / period / measure`, and a source says what it should have

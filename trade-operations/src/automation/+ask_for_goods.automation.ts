@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { automation, msg } from '@norbital-ai/fuselage';
-import { regionKeyOf, regionLabelOf } from '../lib/quantities.js';
+import { regionKeyOf, regionLabelOf } from '../service/quantities/+service.js';
 
 /**
  * Ask, from the reservation dialog: tells whoever has goods of a product reserved in a region, for a delivery dated today

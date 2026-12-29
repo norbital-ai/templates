@@ -11,7 +11,7 @@
 		type MapRoute
 	} from '@norbital-ai/ui';
 	import { AppShell, Split } from '@norbital-ai/ui/layout';
-	import type { GeoPoint } from '../../lib/geo.js';
+	import type { GeoPoint } from '../../service/geo/+service.ts';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);

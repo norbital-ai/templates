@@ -4,7 +4,7 @@
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { Table, Tabs } from '@norbital-ai/ui';
 	import { Effect, Schema } from 'effect';
-	import { needsAttention, refile } from '../../data/model/project_messages/attention.js';
+	import { needsAttention, refile } from '../../service/message_intake/+service.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const attention = ctx.query.project_messages({

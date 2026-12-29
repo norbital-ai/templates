@@ -3,8 +3,9 @@ import { automation, type PlainDate } from '@norbital-ai/fuselage';
 import { leaveDaysOf } from '../data/model/employee_profile/service/person.js';
 import { leaveOffDay } from '../data/model/roster_entry/service/attendance.js';
 import { patternShiftId } from '../data/model/roster_entry/service/time_evidence.js';
-import { addDays, dayIn, jsonObject } from '../lib/foundation.js';
-import { idOf } from '../lib/reads.js';
+import { addDays, jsonObject } from '../service/foundation/+service.js';
+import { dayIn } from '../service/dated/io.js';
+import { idOf } from '../service/reads/io.js';
 
 /** A punch this soon after the last is the same punch made twice. */
 const COOLDOWN_MS = 60_000;

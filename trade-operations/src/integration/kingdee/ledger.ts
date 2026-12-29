@@ -1,13 +1,10 @@
 // The workspace's Kingdee ledgers as its pages, orders and checks read them: each a `sys_integration` row.
 import type { Row } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
+import { confirmedAt, feeds, ledgersRead } from '../../service/stock_availability/+service.js';
 import { kingdeeWriteTarget } from './configuration.js';
 
-/** Every ledger. An answer too long to hold them all fails instead of leaving one out. */
-export const ledgersRead = {
-	name: 'default',
-	where: { integration: { eq: 'kingdee' } }
-} as const;
+export { confirmedAt, feeds, ledgersRead };
 
 type Ledger = Pick<Row<'sys_integration'>, 'state' | 'status'>;
 
@@ -39,20 +36,3 @@ export const writesCredit = (
 	configuration.directWriteCreditLimit === true &&
 	configuration.baseCurrency === 'CNY' &&
 	kingdeeWriteTarget(configuration) !== null;
-
-/** The Kingdee feeds whose figures a page judges for freshness. */
-export const feeds = {
-	stock: 'stock_snapshots.sync.kingdee',
-	days: 'stock_balance_history.sync.days',
-	commitments: 'source_stock_commitments.sync.kingdee',
-	lotCosts: 'source_lot_costs.sync.kingdee',
-	credit: 'credit_snapshots.sync.kingdee',
-	orders: 'orders.sync.kingdee',
-	orderLines: 'order_lines.sync.kingdee'
-} as const;
-
-/** Only a completed read confirms a feed. A connection, a clock tick or a failure cannot confirm it. */
-export const confirmedAt = (
-	{ state, status }: Ledger,
-	feed: (typeof feeds)[keyof typeof feeds]
-): string | null => (state === 'connected' ? (status?.observed?.[feed] ?? null) : null);

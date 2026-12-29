@@ -3,7 +3,7 @@
 	// at it is told why in words; the days stand in their own column too, so the colour never says it alone.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Tooltip, format } from '@norbital-ai/ui';
-	import type { AgingConcern } from '../reports/accounts.js';
+	import type { AgingConcern } from '../../service/accounts/+service.js';
 
 	let {
 		ctx,

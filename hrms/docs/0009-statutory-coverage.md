@@ -139,9 +139,9 @@ These checks still need information or decisions outside the statutory calculati
 
 ## How it is verified
 
-- **Mechanisms are proved by tests.** The tests under `tests/` use invented fixtures, all but the one below. They prove that the engine applies what a row says: the chain, proration, statutory order, refunds, limits, carry, corrections of a closed month, approvals, exits. They do not certify that a seeded rate or threshold is the law.
-- **The seed is checked for form.** `tests/configuration/seeded_laws.test.ts` reads the nine public laws as they ship. On every change date and the day before it, each law folds and passes the checks a save runs; the change dates ascend; each later change changes something; and no reference cites a host that refuses a plain reader. It asserts no figure.
+- **Mechanisms and invariants are proved formally.** `bunx fuselage check` validates declarations, migrations, SQL/policy `EXPLAIN` plans, and seed schemas; `bunx fuselage verify` proves manifest laws and exhaustively model-checks the colocated `src/service/**/+verify.tla.ts` specs. They prove mechanisms and structural invariants, never that a seeded rate or threshold is the law.
+- **The seed is checked for form.** `bunx fuselage check` validates the nine public laws as they ship against the compiled model schema, and write-time law validation enforces ascending change dates, valid references, and closed-set fields on save. It asserts no figure.
 - **Legal values are proved by reconciliation.** Private data is run through the seed and reconciled, payslip line by payslip line, to real payrolls. That data and its record are kept outside this repository.
 - **Reconciled to real payrolls:** MY, ID, PH.
-- **Not reconciled to a real payroll:** CN, JP, SG, TH, TW, VN. Their rows are encoded from the statutes each row cites and are exercised only by the mechanism tests.
+- **Not reconciled to a real payroll:** CN, JP, SG, TH, TW, VN. Their rows are encoded from the statutes each row cites and validated structurally by `bunx fuselage check` and `bunx fuselage verify`.
 - **Every row names its statute.** A reader can check a value against the row's `references` in Settings, or in the seed file `seed/public/jurisdiction/<CODE>/jurisdiction_change.json`.

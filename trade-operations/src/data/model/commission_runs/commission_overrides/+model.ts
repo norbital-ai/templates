@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { firstOfMonth } from '../../../../lib/period.js';
+import { firstOfMonth } from '../../../../service/period/+service.js';
 
 /** An exception a manager agreed to: an amount added to, or taken from, one month of one salesperson. */
 export default model('commission_overrides', {

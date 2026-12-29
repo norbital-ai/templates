@@ -13,7 +13,7 @@
 		type ComboboxOption
 	} from '@norbital-ai/ui';
 	import { Bound, Cluster, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { TRADE_SPECIALTIES, type TradeSpecialty } from '../../../lib/trades.js';
+	import { TRADE_SPECIALTIES, type TradeSpecialty } from '../../../service/trades/+service.js';
 
 	export type MatrixUnit = Row<'item_matrix'>['unit'];
 	export type DirectMatrixBasis = Exclude<Row<'item_matrix'>['quantity_basis'], 'derived'>;

@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { projectCustomerRows } from '../../../../../lib/customer.js';
+import { projectCustomerRows } from '../../../../../service/customer/io.js';
 
 /** A raised issue on a submitted or in-flight project. */
 export default model('issues', {

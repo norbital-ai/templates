@@ -1,7 +1,7 @@
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import type { FormProps } from '@norbital-ai/ui';
 import { observe_once } from '@norbital-ai/ui/effect';
-import { stableJson } from '../../foundation.js';
+import { stableJson } from '../../../service/foundation/+service.js';
 
 type FormConfirm = NonNullable<FormProps['confirm']>;
 /** A changed day; with `onwards`, a fact that holds from it and so reaches every later period too. */

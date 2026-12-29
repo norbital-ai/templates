@@ -1,7 +1,8 @@
 import { Effect, Schema } from 'effect';
 import { sync } from '@norbital-ai/fuselage';
 import { type FacilityFailure, type Unavailable } from '@norbital-ai/fuselage/errors';
-import { eventIdOf, GoogleEvent } from '../../../../../lib/calendar.js';
+import { eventIdOf } from '../../../../../service/calendar/+service.js';
+import { GoogleEvent } from '../../../../../service/calendar/io.js';
 
 type Answer = { readonly status: number; readonly body: unknown; readonly message: string };
 const answered = <A>(request: Effect.Effect<A, FacilityFailure | Unavailable>) =>

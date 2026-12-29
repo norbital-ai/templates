@@ -1,6 +1,6 @@
 <script lang="ts" module>
 	import type { Id, Row } from '@norbital-ai/fuselage';
-	import type { OrderCreditWarning } from '../../../lib/credit-release.js';
+	import type { OrderCreditWarning } from '../../../service/credit_release/+service.js';
 
 	export type OrderRelease = {
 		readonly id: Id<'credit_releases'>;
@@ -25,7 +25,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Button, format, Icon, open_record, Popover } from '@norbital-ai/ui';
 	import { Inline, Stack } from '@norbital-ai/ui/layout';
-	import { releaseStatus } from '../../../lib/credit-release.js';
+	import { releaseStatus } from '../../../service/credit_release/+service.js';
 	import type { OrderImpact } from '../../../lib/order-impact.svelte.js';
 	import { sellingLimit, type SellingNow } from '../../../lib/selling-limit.svelte.js';
 

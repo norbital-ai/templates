@@ -1,7 +1,8 @@
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { Effect, Option, Result, Schema, SchemaIssue } from 'effect';
-import { firstTouched, ordered } from '../../../../lib/dated.js';
-import { Declared, LawBlocks, LawRows, settingsConstants } from '../../../../lib/contracts.js';
+import { firstTouched, ordered } from '../../../../service/dated/+service.js';
+import { Declared, LawBlocks, LawRows } from '../../../../service/contracts/io.js';
+import { settingsConstants } from '../../../../service/contracts/+service.js';
 import {
 	LAW_ROWS,
 	changeOf,
@@ -24,8 +25,8 @@ import {
 	stableJson,
 	type Json,
 	type JsonObject
-} from '../../../../lib/foundation.js';
-import { type Reader, idsOf, queryRows } from '../../../../lib/reads.js';
+} from '../../../../service/foundation/+service.js';
+import { type Reader, idsOf, queryRows } from '../../../../service/reads/io.js';
 import { holesIn, pathValue, unreadable, whereOf } from './rule_reads.js';
 
 const issuesOf = SchemaIssue.makeFormatterStandardSchemaV1({
@@ -531,7 +532,7 @@ export const declaredWrite = Effect.fn('payroll.declaredWrite')(function* (
 			'',
 			before == null ? undefined : set(before)
 		);
-		if (problem !== undefined) return yield* new Refusal({ message: problem });
+		if (problem !== undefined) return yield* Effect.fail(new Refusal({ message: problem }));
 	}
 });
 
@@ -636,10 +637,12 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 		const from = firstTouched(before, after);
 		if (from === undefined) continue;
 		if (before.length > 0 && after.length > 0 && ordered(before)[0]?.id !== ordered(after)[0]?.id)
-			return yield* new Refusal({
-				message:
-					'The first change of a law holds the whole law. It stays the first while later ones exist.'
-			});
+			return yield* Effect.fail(
+				new Refusal({
+					message:
+						'The first change of a law holds the whole law. It stays the first while later ones exist.'
+				})
+			);
 		const days = [
 			...new Set([from, ...after.map((row) => row.effective_from).filter((day) => day > from)])
 		].toSorted();
@@ -650,7 +653,8 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 				return law === undefined ? [] : shapeOf(law, seen).problems;
 			})
 		);
-		if (misshapen.size > 0) return yield* new Refusal({ message: [...misshapen].join(' ') });
+		if (misshapen.size > 0)
+			return yield* Effect.fail(new Refusal({ message: [...misshapen].join(' ') }));
 		// the codes each family loses, from the first day it loses one
 		const lost = new Map<LawFamily, { readonly codes: Set<string>; readonly from: string }>();
 		for (const day of days) {
@@ -681,9 +685,11 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 			entity_id: { is: { settings_code: { in: [...moved.keys()] } } }
 		}))
 	)
-		return yield* new Refusal({
-			message: `${subtotal}: companies under this law have closed runs. A subtotal their pay lines stand under keeps its code and its place in the chain, as those periods were worked out.`
-		});
+		return yield* Effect.fail(
+			new Refusal({
+				message: `${subtotal}: companies under this law have closed runs. A subtotal their pay lines stand under keeps its code and its place in the chain, as those periods were worked out.`
+			})
+		);
 	if (asked.length === 0) return;
 	/**
 	 * One entry that names a lost code of this family on or after the day it went (`dated`): enough to refuse, so a page
@@ -751,7 +757,9 @@ export const lawWrite = Effect.fn('payroll.lawWrite')(function* (
 	);
 	for (const [model, { rows }] of Object.entries(named))
 		for (const { catalog_code } of rows)
-			return yield* new Refusal({
-				message: `${catalog_code}: ${model} rows dated on or after this change name it. Move or delete them before taking the row away.`
-			});
+			return yield* Effect.fail(
+				new Refusal({
+					message: `${catalog_code}: ${model} rows dated on or after this change name it. Move or delete them before taking the row away.`
+				})
+			);
 });

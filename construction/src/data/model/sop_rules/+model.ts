@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { validateSopRule } from '../../../lib/bim/compliance.js';
+import { validateSopRule } from '../../../service/bim_compliance/+service.js';
 
 export default model('sop_rules', {
 	description: 'models.sop_rules.description',

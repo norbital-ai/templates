@@ -3,10 +3,9 @@ import {
 	flowing,
 	localContacts,
 	ownProfile,
-	releaseFields,
-	review,
-	reviewRelease
-} from '../../lib/order-review.js';
+	releaseFields
+} from '../../service/order_review/+service.js';
+import { review, reviewRelease } from '../../service/order_review/io.js';
 
 /** An exception to commission is a commercial manager's to agree to. */
 function* managerAgrees(_: unknown, ctx: Parameters<typeof review>[0]) {
@@ -16,7 +15,7 @@ function* managerAgrees(_: unknown, ctx: Parameters<typeof review>[0]) {
 export default policy({
 	description: 'Finance manages order-scoped billing and payment evidence.',
 	capabilities: {
-		apps: ['operations', 'commission'],
+		apps: ['operations', 'analysis', 'commission'],
 		automations: ['kingdee_order_status', 'ask_for_goods', 'commission_run', 'month_commission']
 	},
 	grants: {
@@ -77,23 +76,30 @@ export default policy({
 				}
 			}
 		},
-		commercial_settings: { read: true },
+		commercial_settings: { read: true, update: { fields: ['financing_interest_rate_pct'] } },
 		pricing_floors: { read: { history: true } },
 		commission_rules: { read: true },
 		sys_user: { read: true },
 		sys_team: { read: true },
 		approval_request: { read: true },
-		orders: { read: { history: true } },
+		orders: {
+			read: { history: true },
+			update: {
+				fields: ['logistics_fee', 'other_freight', 'acceptance_discount_fee', 'estimated_fx_rate']
+			}
+		},
 		order_groups: {
 			queries: {
 				default: { history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } }
-			}
+			},
+			update: { fields: ['arrived_on'] }
 		},
 		order_lines: {
 			queries: {
 				default: { history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } },
+				past: {},
 				flow: flowing,
 				traded: {}
 			}

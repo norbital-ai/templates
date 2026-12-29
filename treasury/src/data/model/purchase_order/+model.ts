@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { paymentDay } from '../../../lib/purchasing.js';
+import { paymentDay } from '../../../service/purchasing/+service.ts';
 
 const INVOICE_FIELDS = [
 	'invoice_number',

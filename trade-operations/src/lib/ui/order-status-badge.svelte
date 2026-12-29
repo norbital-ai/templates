@@ -3,7 +3,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Option, Schema } from 'effect';
 	import { Badge, Tooltip, type Row } from '@norbital-ai/ui';
-	import { orderState, orderStateLook } from '../order-state.js';
+	import { orderState, orderStateLook } from '../../service/order_state/+service.js';
 
 	let { ctx, row }: { ctx: PageContext; row: Row } = $props();
 

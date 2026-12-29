@@ -23,7 +23,7 @@
 	} from '@norbital-ai/ui';
 	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { Option, Schema } from 'effect';
-	import { Day, mayHold } from '../../../lib/contracts.js';
+	import { Day, mayHold } from '../../../service/dated/io.js';
 	import type { DatedEntry } from '../../../lib/ui/dated/dated_facts.svelte';
 	import { asked } from '../../../lib/ui/asked.js';
 	import { paidPeriods } from '../../../lib/ui/payroll/paid_period.svelte.js';
@@ -32,7 +32,7 @@
 	import DeleteButton from '../../../lib/ui/person/delete_button.svelte';
 	import ExitAnswers from '../../../lib/ui/person/exit_answers.svelte';
 	import type { PersonRead, StintRow } from '../../../lib/ui/person/person_read.svelte.js';
-	import { mayWrite } from '../../../lib/ui/scopes/may_write.js';
+	import { mayWrite } from '../../../service/hr_access/+service.js';
 	import StintEnd from '../../../lib/ui/person/stint_end.svelte';
 	import StintEventsEditor from '../../../lib/ui/person/stint_events_editor.svelte';
 	import StintStart from '../../../lib/ui/person/stint_start.svelte';

@@ -1,4 +1,4 @@
-import type { JsonObject } from '../../../../lib/foundation.js';
+import type { JsonObject } from '../../../../service/foundation/+service.js';
 import type { Line } from './annual_documents.js';
 import {
 	children,
@@ -10,7 +10,7 @@ import {
 	registration,
 	takenOf
 } from './lhdn.js';
-import { at, text, type TaxCompany, type TaxPerson } from './tax_people.js';
+import { at, text, type TaxCompany, type TaxPerson } from './tax_schema.js';
 import { boxTotal, cents } from './tax_return.js';
 
 const MONEY = new Intl.NumberFormat('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

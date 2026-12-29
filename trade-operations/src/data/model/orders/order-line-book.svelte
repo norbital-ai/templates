@@ -1,6 +1,6 @@
 <script lang="ts" module>
 	import type { CurrencyCode, Id } from '@norbital-ai/fuselage';
-	import type { FloorBook } from '../../../lib/commercial.js';
+	import type { FloorBook } from '../../../service/commercial/+service.js';
 	/** What an order's line grid prices against, as its form stands. */
 	export type LineBook = {
 		/** The warehouse's region: no floor applies without one. */
@@ -23,7 +23,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { FormState } from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
-	import { brandHandlers, logisticsAssignments } from '../../../lib/logistics.js';
+	import { brandHandlers, logisticsAssignments } from '../../../service/order_review/+service.js';
 	import { orderFloors } from '../../../lib/order-floors.svelte.js';
 
 	let {

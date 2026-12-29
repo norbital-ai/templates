@@ -3,11 +3,15 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Icon, Section } from '@norbital-ai/ui';
 	import { Bound, Inline, Stack } from '@norbital-ai/ui/layout';
-	import { checkReason, type Check, type CheckMessageKey } from '../../../lib/checks.js';
-	import type { DocumentType } from '../../../lib/document-type.js';
-	import type { Place } from '../../../lib/reading.js';
-	import { corrected, valuesOf, type Correction } from '../../../lib/values.js';
-	import { shown } from './shown.js';
+	import {
+		checkReason,
+		type Check,
+		type CheckMessageKey
+	} from '../../../service/checks/+service.js';
+	import type { DocumentType } from '../../../service/document_type/+service.js';
+	import type { Place } from '../../../service/reading/+service.js';
+	import { corrected, valuesOf, type Correction } from '../../../service/values/+service.js';
+	import { shown } from '../../../lib/shown.js';
 
 	let {
 		ctx,

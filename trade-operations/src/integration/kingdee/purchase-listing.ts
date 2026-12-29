@@ -2,6 +2,7 @@ import { validDate, paymentPlans, safeDueDate } from './payment-plans.js';
 import { BigDecimal, Effect, Option, Schema } from 'effect';
 import {
 	Decimal,
+	PlainDate,
 	sha256_hex,
 	type InstanceId,
 	type Json,
@@ -9,14 +10,14 @@ import {
 	type SyncCtx
 } from '@norbital-ai/fuselage';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
-import { historyFromSql } from '../../lib/history.js';
+import { historyFromSql } from '../../service/period/+service.js';
+import { currencyDigits } from '../../service/quantities/+service.js';
 import {
-	currencyDigits,
 	purchasePaymentStatus,
 	summarizeExpenses,
 	type ExpenseLine,
 	type HookWeight
-} from '../../lib/purchase-listing.js';
+} from '../../service/purchase_listing/+service.js';
 import {
 	kingdeePurchaseListingAccount,
 	kingdeeSettlementRules,
@@ -275,7 +276,11 @@ function mapHookWeight(row: SqlRow): HookWeight {
 
 export function mapPurchaseListingEntry(
 	row: SqlRow,
-	share: { readonly duty: string | null; readonly import_vat: string | null },
+	share: {
+		readonly duty: string | null;
+		readonly import_vat: string | null;
+		readonly tax_paid_on: string | null;
+	},
 	rules: typeof SettlementRules.Type,
 	moneyScale: number,
 	invoiceNumbers: string | null
@@ -354,6 +359,7 @@ export function mapPurchaseListingEntry(
 		invoice_amount,
 		duty: share.duty,
 		vat_amount,
+		tax_paid_on: share.tax_paid_on === null ? null : (PlainDate.parse(share.tax_paid_on) ?? null),
 		net_amount,
 		settlement,
 		due_on,
@@ -513,7 +519,7 @@ export const readPurchaseListing = Effect.fnUntraced(function* (
 		const { shares, notice } = summarizeExpenses(expenses, weights, reportKeys, digits);
 		const mapped = rawLines.map((row) => {
 			const key = `${exactId(row, 'order_id')}/${exactId(row, 'entry_id')}`;
-			const share = shares.get(key) ?? { duty: null, import_vat: null };
+			const share = shares.get(key) ?? { duty: null, import_vat: null, tax_paid_on: null };
 			const nos = invoicesByLine.get(key);
 			const invoiceNumbers = nos ? [...nos].sort().join(', ') : null;
 			return mapPurchaseListingEntry(row, share, rules, digits, invoiceNumbers);

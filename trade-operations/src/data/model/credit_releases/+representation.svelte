@@ -33,9 +33,9 @@
 		raiseToFit,
 		sumDeliveryAmounts,
 		type CreditReleaseDeliveryItem
-	} from '../../../lib/credit-release.js';
-	import { releaseAsker } from '../../../lib/order-review.js';
-	import { accountsRead, agedAccounts, agedEntries } from '../../../lib/reports/accounts.js';
+	} from '../../../service/credit_release/+service.js';
+	import { releaseAsker } from '../../../service/order_review/+service.js';
+	import { accountsRead, agedAccounts, agedEntries } from '../../../service/accounts/+service.js';
 	import ReleaseApproval from '../../../lib/ui/release-approval.svelte';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 

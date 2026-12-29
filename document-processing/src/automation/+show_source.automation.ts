@@ -1,5 +1,5 @@
 import { automation } from '@norbital-ai/fuselage';
-import { escapeHtml, sheetHtml } from '../lib/source-file.js';
+import { escapeHtml, sheetHtml } from '../service/source_file/+service.js';
 
 export default automation({
 	mode: 'call',

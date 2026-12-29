@@ -33,6 +33,7 @@ export default policy({
 						'qualified->lost',
 						'lead->client',
 						'qualified->client',
+						'client->qualified',
 						'lost->client'
 					]
 				}
@@ -65,7 +66,9 @@ export default policy({
 		activities: {
 			read: true,
 			create: {},
-			update: { moves: { status: ['open->cancelled', 'cancelled->open'] } }
+			update: {
+				moves: { status: ['open->done', 'open->cancelled', 'done->open', 'cancelled->open'] }
+			}
 		},
 		tasks: {
 			read: true,

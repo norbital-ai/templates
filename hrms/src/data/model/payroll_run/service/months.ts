@@ -20,7 +20,7 @@ import {
 } from '../../employee_profile/employee_balance/service/entry_postings.js';
 import { movementOf } from '../../employee_profile/employee_balance/service/ledger_store.js';
 import { employerOn } from '../../entity/service/company.js';
-import { jsonObject, type JsonObject } from '../../../../lib/foundation.js';
+import { jsonObject, type JsonObject } from '../../../../service/foundation/+service.js';
 import { workEventsIn } from '../../roster_entry/service/attendance.js';
 import { attendanceOf, cyclesThrough, nextMonth, payDateOf, type PayWindow } from './pay_cycle.js';
 import {
@@ -49,7 +49,7 @@ import {
 	type Run,
 	type Stretch
 } from './run_loader.js';
-import { covers } from '../../../../lib/dated.js';
+import { covers } from '../../../../service/dated/+service.js';
 
 /**
  * What a run pays. The records say what each month should pay; the closed payslips say what was paid for it. A run works

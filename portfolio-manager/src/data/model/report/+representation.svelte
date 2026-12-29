@@ -23,7 +23,7 @@
 		pressureLabel,
 		trendLabel
 	} from '../../../lib/portfolio/labels.ts';
-	import { isSafeHttpUrl } from '../../../lib/portfolio/market.ts';
+	import { isSafeHttpUrl } from '../../../service/market/+service.ts';
 
 	let { ctx, view }: { ctx: PageContext; view: RecordView<'report'> } = $props();
 	type ReportRecord = Extract<RecordView<'report'>, { mode: 'view' | 'edit' }>['record'];

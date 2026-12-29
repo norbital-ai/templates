@@ -2,7 +2,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Button, SteadyLabel, Table, format, use_act } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
-	import { unlinked } from '../../lib/portfolio/market.ts';
+	import { unlinked } from '../../service/market/+service.ts';
 
 	let { ctx }: { ctx: PageContext } = $props();
 

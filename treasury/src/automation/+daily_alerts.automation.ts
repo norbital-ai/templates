@@ -1,5 +1,5 @@
 import { automation, msg } from '@norbital-ai/fuselage';
-import { readAttention } from '../lib/attention.js';
+import { readAttention } from '../service/attention/io.js';
 
 export default automation({
 	description: 'automations.daily_alerts.description',

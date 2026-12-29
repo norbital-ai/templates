@@ -1,11 +1,11 @@
-import { DateTime, Effect } from 'effect';
+import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
-import { parseInstant, serviceKmDue } from '../../../lib/geo.js';
+import { parseInstantMs, serviceKmDue } from '../../../service/geo/+service.ts';
 import {
 	applyVehicleTelemetrySnapshot,
 	evaluateTelemetryEffects,
 	type TelemetryVehicleChange
-} from './telemetry.js';
+} from '../../../service/telemetry/+service.ts';
 
 const MAX_ACTIVE_GEOFENCES = 1000;
 
@@ -186,9 +186,9 @@ export default model('vehicles', {
 			for (const c of changes) {
 				if (c.after.last_location == null || c.after.last_ping_at == null) continue;
 				if (!c.changed('last_ping_at') && !c.changed('last_location')) continue;
-				const beforeDt = parseInstant(c.before.last_ping_at);
-				const afterDt = parseInstant(c.after.last_ping_at);
-				if (beforeDt !== null && afterDt !== null && DateTime.isLessThan(afterDt, beforeDt)) {
+				const beforeMs = parseInstantMs(c.before.last_ping_at);
+				const afterMs = parseInstantMs(c.after.last_ping_at);
+				if (beforeMs !== null && afterMs !== null && afterMs < beforeMs) {
 					continue;
 				}
 				telemetryChanges.push({

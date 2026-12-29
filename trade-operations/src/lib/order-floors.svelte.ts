@@ -1,18 +1,38 @@
-// The floors an order's lines are priced against, as a page holds them: those of its products in its warehouse's region
-// and its currency, on or before its date.
-import type { Id, PlainDate } from '@norbital-ai/fuselage';
+// Client-only runes store for pricing floor reads on an order form.
+import type { Id, PlainDate, Row } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
-import { orderFloorsRead, type FloorBook, type FloorScope } from './commercial.js';
+import type { FloorBook } from '../service/commercial/+service.js';
 
 type PricedOrder = {
 	readonly warehouse: Id<'warehouses'> | null;
-	readonly currency: FloorScope['currency'] | null;
+	readonly currency: Row<'pricing_floors'>['currency'] | null;
 	readonly on: PlainDate;
-	/** The products its lines name; `null` until they are known. */
 	readonly products: readonly Id<'products'>[] | null;
 };
 
-/** `order` is `null` where no floor applies (a purchase, or a reader of no prices): then nothing is read. */
+const orderFloorsRead = ({
+	currency,
+	group_code,
+	on,
+	products
+}: {
+	readonly currency: Row<'pricing_floors'>['currency'];
+	readonly group_code: string;
+	readonly on: Row<'pricing_floors'>['effective_on'];
+	readonly products: readonly Id<'products'>[];
+}) =>
+	({
+		name: 'book',
+		where: {
+			product: { in: products },
+			currency: { eq: currency },
+			group_code: { eq: group_code },
+			effective_on: { lte: on }
+		},
+		order_by: { effective_on: 'desc' },
+		limit: 10_000
+	}) as const;
+
 export function orderFloors(ctx: PageContext, order: () => PricedOrder | null) {
 	const priced = $derived(order());
 	const regionRead = $derived(
@@ -42,11 +62,9 @@ export function orderFloors(ctx: PageContext, order: () => PricedOrder | null) {
 		};
 	});
 	return {
-		/** The warehouse's region; no floor applies without one. */
 		get group_code() {
 			return groupCode;
 		},
-		/** `null` until the warehouse is read. */
 		get book() {
 			return book;
 		},

@@ -26,7 +26,7 @@
 	import { Grid, Inline, Stack, Cluster } from '@norbital-ai/ui/layout';
 	import BalanceAdjustment from './balance_adjustment.svelte';
 	import BalanceLedger from './balance_ledger.svelte';
-	import { jsonObject } from '../../../lib/foundation.js';
+	import { jsonObject } from '../../../service/foundation/+service.js';
 	import BalanceOverview from './balance_overview.svelte';
 	import DatedFamily from '../../../lib/ui/person/dated_family.svelte';
 	import { datedFamily } from '../../../lib/ui/person/dated_family.svelte.js';

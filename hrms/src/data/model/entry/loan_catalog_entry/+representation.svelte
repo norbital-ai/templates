@@ -22,7 +22,7 @@
 	import type { Id } from '@norbital-ai/fuselage';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { asked } from '../../../../lib/ui/asked.js';
-	import { isJsonObject, numberOf } from '../../../../lib/foundation.js';
+	import { isJsonObject, numberOf } from '../../../../service/foundation/+service.js';
 	import CatalogField from '../../../../lib/ui/settings/catalog_field.svelte';
 	import { entryCompany } from '../../../../lib/ui/person/entry_company.svelte.js';
 	import ScopedPersonField from '../../../../lib/ui/person/scoped_person_field.svelte';

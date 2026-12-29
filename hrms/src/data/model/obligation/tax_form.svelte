@@ -12,10 +12,10 @@
 	import { Cluster, Stack, Grid } from '@norbital-ai/ui/layout';
 	import { async_action } from '@norbital-ai/ui/effect';
 	import { Effect } from 'effect';
-	import type { Law } from '../jurisdiction/service/law.js';
-	import { getErrorMessage } from '../../../lib/foundation.js';
-	import { idOf } from '../../../lib/reads.js';
-	import { canManageHr } from '../../../lib/ui/scopes/hr_viewer.js';
+	import type { Law } from '../../../service/law_fold/+service.js';
+	import { getErrorMessage } from '../../../service/foundation/+service.js';
+	import { idOf } from '../../../service/reads/io.js';
+	import { canManageHr } from '../../../service/hr_access/+service.js';
 	import { chooseFiles } from '../../../lib/ui/workbook/workbook_import.js';
 	import {
 		type Sheet,

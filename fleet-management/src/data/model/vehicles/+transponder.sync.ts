@@ -1,11 +1,12 @@
-import { DateTime, Option, Schema } from 'effect';
+import { Option, Schema } from 'effect';
 import { sync } from '@norbital-ai/fuselage';
-import { normalizeTransponderPayload } from '../../../lib/geo.js';
+import { Instant } from '@norbital-ai/fuselage/pure';
+import { normalizeTransponderPayload, parseInstantMs } from '../../../service/geo/+service.ts';
 import {
 	foldTransponderFixes,
 	isMeaningfulTelemetryDelta,
 	transponderPositionsStamp
-} from './telemetry.js';
+} from '../../../service/telemetry/+service.ts';
 
 /** The newest fix read, and a stamp of the answer it came in: a late fix is older than `since` but moves the stamp. */
 const PollCursor = Schema.Struct({ since: Schema.String, positions: Schema.String });
@@ -29,13 +30,12 @@ export default sync('vehicles', 'transponder', {
 			return { rows: [], cursor };
 		}
 
-		const { byTransponder, maxInstant } = foldTransponderFixes(fixes);
-		const prevCursorDt = last === null ? null : Option.getOrNull(DateTime.make(last.since));
-		const effectiveMax =
-			maxInstant !== null &&
-			(prevCursorDt === null || DateTime.isGreaterThan(maxInstant, prevCursorDt))
-				? maxInstant
-				: prevCursorDt;
+		const { byTransponder, maxInstantMs } = foldTransponderFixes(fixes);
+		const prevCursorMs = last === null ? null : parseInstantMs(last.since);
+		const effectiveMaxMs =
+			maxInstantMs !== null && (prevCursorMs === null || maxInstantMs > prevCursorMs)
+				? maxInstantMs
+				: prevCursorMs;
 
 		const transponderIds = [...byTransponder.keys()];
 		const vehicles = yield* ctx.query.vehicles({
@@ -74,7 +74,9 @@ export default sync('vehicles', 'transponder', {
 		return {
 			rows,
 			cursor:
-				effectiveMax === null ? cursor : { since: DateTime.formatIso(effectiveMax), positions }
+				effectiveMaxMs === null
+					? cursor
+					: { since: Instant.fromEpochMillis(effectiveMaxMs), positions }
 		};
 	},
 	write: function* (changes) {

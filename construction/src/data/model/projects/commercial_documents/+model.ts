@@ -5,16 +5,26 @@ import {
 	type QueryRow,
 	type WriteCtx
 } from '@norbital-ai/fuselage';
-import { BigDecimal, Effect } from 'effect';
-import { computeDocumentTotals, resolveCatalogLines } from '../../../../lib/commercial/lines.js';
+import {
+	addDecimal,
+	formatDecimalPlain,
+	subDecimal,
+	type ScaledDecimal
+} from '@norbital-ai/fuselage/pure';
+import { Effect } from 'effect';
+import {
+	computeDocumentTotals,
+	resolveCatalogLines
+} from '../../../../service/commercial_lines/+service.js';
 import {
 	reconcileThreeWayMatchGroups,
 	type MatchChildInput,
 	type MatchParentSummary
-} from '../../../../lib/commercial/match.js';
-import { toDecimal, ZERO } from '../../../../lib/commercial/decimal.js';
-import { addCalendarDays } from '../../../../lib/dates.js';
-import { findProjectScopedRefViolation, loadCatalogAndBimForLines } from '../model-guards.js';
+} from '../../../../service/commercial_match/+service.js';
+import { isZeroDecimal, toDecimal, ZERO } from '../../../../service/decimal/+service.js';
+import { addCalendarDays } from '../../../../service/dates/+service.js';
+import { loadCatalogAndBimForLines } from '../../../../service/commercial_lines/io.js';
+import { findProjectScopedRefViolation } from '../../../../service/project_guards/+service.js';
 
 const DERIVED = [
 	'tax_amount',
@@ -56,20 +66,17 @@ const loadSiblingsAndOverflow = Effect.fnUntraced(function* (
 			where,
 			aggregate: { by: ['parent_document_id', 'doc_type'], sum: ['total_amount'] }
 		})).rows;
-		const loadedSums = new Map<string, BigDecimal.BigDecimal>();
+		const loadedSums = new Map<string, ScaledDecimal>();
 		for (const sib of page.rows) {
 			if (sib.parent_document_id == null) continue;
 			const k = `${sib.parent_document_id}:${sib.doc_type}`;
-			loadedSums.set(k, BigDecimal.sum(loadedSums.get(k) ?? ZERO, toDecimal(sib.total_amount)));
+			loadedSums.set(k, addDecimal(loadedSums.get(k) ?? ZERO, toDecimal(sib.total_amount)));
 		}
 		for (const bucket of totals) {
 			if (bucket.key.parent_document_id == null) continue;
 			const k = `${bucket.key.parent_document_id}:${bucket.key.doc_type}`;
-			const diff = BigDecimal.subtract(
-				toDecimal(bucket.sum?.total_amount),
-				loadedSums.get(k) ?? ZERO
-			);
-			if (!BigDecimal.isZero(diff)) overflowByGroup.set(k, BigDecimal.format(diff));
+			const diff = subDecimal(toDecimal(bucket.sum?.total_amount), loadedSums.get(k) ?? ZERO);
+			if (!isZeroDecimal(diff)) overflowByGroup.set(k, formatDecimalPlain(diff));
 		}
 	}
 	return { siblings: page.rows, overflowByGroup };

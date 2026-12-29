@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { PRODUCT_CODES } from '../../../../lib/products.js';
+import { PRODUCT_CODES } from '../../../../service/products/+service.ts';
 export default model('sub_limit', {
 	description: 'models.sub_limit.description',
 	icon: 'lucide:split',

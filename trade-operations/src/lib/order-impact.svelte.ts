@@ -10,9 +10,14 @@ import {
 	shownUnit,
 	stockReadFor
 } from './cover.js';
-import { orderImpactOf, type OrderNow } from './order-impact.js';
-import type { Delivery, Uncounted } from './projection.js';
-import { openLinesRead } from './stock-availability.js';
+import {
+	orderImpactOf,
+	summarizeOrderImpact,
+	type OrderImpactSummary,
+	type OrderNow
+} from '../service/order_impact/+service.js';
+import type { Delivery, Uncounted } from '../service/projection/+service.js';
+import { openLinesRead } from '../service/stock_availability/+service.js';
 
 export type ImpactRow = {
 	readonly $id: string;
@@ -63,8 +68,11 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 				})
 			: null
 	);
+	const summary = $derived<OrderImpactSummary | null>(
+		found ? summarizeOrderImpact(found.affected, found.uncounted) : null
+	);
 	const rows = $derived(
-		found?.affected.map(({ part, product, delivery, was }): ImpactRow => {
+		summary?.actionable.map(({ part, product, delivery, was }): ImpactRow => {
 			const { unit } = product.parts;
 			const { line } = delivery;
 			return {
@@ -114,6 +122,9 @@ export function orderImpact(ctx: PageContext, now: () => OrderNow | null) {
 	return {
 		get rows() {
 			return rows;
+		},
+		get summary() {
+			return summary;
 		},
 		/** Read as it was sent for approval, not as a form is writing it. */
 		get saved() {

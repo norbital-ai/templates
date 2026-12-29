@@ -1,9 +1,10 @@
 <script lang="ts">
-	import { workspaceCurrency } from '../../../lib/workspace-defaults.js';
+	import { workspaceCurrency } from '../../../service/period/+service.js';
 	import type { Snippet } from 'svelte';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal, Effect, Schema } from 'effect';
 	import { id_of, PlainDate, type Id } from '@norbital-ai/fuselage';
+	import type { ScaledDecimal } from '@norbital-ai/fuselage/pure';
 	import { fork } from '@norbital-ai/ui/effect';
 	import {
 		defaultDeliveryAddress,
@@ -14,7 +15,7 @@
 		tradeStart,
 		warehousePlace,
 		type OrderTrade
-	} from '../../../lib/order-trade.js';
+	} from '../../../service/order_trade/+service.js';
 	import {
 		confirm_action,
 		Field,
@@ -61,9 +62,16 @@
 		isKgUnit,
 		priceToDisplay,
 		qtyToDisplay
-	} from '../../../lib/unit-display.js';
-	import { orderCreditAssessment, releaseStatus } from '../../../lib/credit-release.js';
-	import { evaluateSalesLineFloor, floorsFor, price } from '../../../lib/commercial.js';
+	} from '../../../service/quantities/+service.js';
+	import {
+		orderCreditAssessment,
+		releaseStatus
+	} from '../../../service/credit_release/+service.js';
+	import {
+		evaluateSalesLineFloor,
+		floorsFor,
+		price
+	} from '../../../service/commercial/+service.js';
 	import {
 		canDeleteOrderLine,
 		orderAllows,
@@ -71,30 +79,40 @@
 		orderState,
 		orderStateLook,
 		worstSync
-	} from '../../../lib/order-state.js';
+	} from '../../../service/order_state/+service.js';
 	import {
 		deliveredByLine,
 		fulfillmentLine,
 		fulfillmentLines,
 		orderDeliveries,
 		orderFulfillmentTotals
-	} from './order-delivery.js';
-	import { buildOrderFinancialLedger, type DocumentItems } from './order-history.js';
+	} from '../../../service/order_fulfillment/+service.js';
+	import {
+		buildOrderFinancialLedger,
+		type DocumentItems
+	} from '../../../service/order_history/+service.js';
 	import OrderLineBook, { isCurrency, type LineBook } from './order-line-book.svelte';
 	import OrderGroupsEditor, {
+		type CreateWarehouseStock,
 		type LineFigure,
 		type LineReservationInfo
 	} from './order-groups-editor.svelte';
 	import OrderImpact from './order-impact.svelte';
 	import OrderProblems, { type OrderRelease } from './order-problems.svelte';
-	import { reservationActions, stockReadFor, type ReservationKind } from '../../../lib/cover.js';
-	import { openOf, type OrderNow } from '../../../lib/order-impact.js';
+	import {
+		reservableQty,
+		reservationActions,
+		stockReadFor,
+		type ReservationKind
+	} from '../../../lib/cover.js';
+	import { DECIMAL_ZERO, cmpDecimal, formatDecimalPlain } from '@norbital-ai/fuselage/pure';
+	import { openOf, type OrderNow } from '../../../service/order_impact/+service.js';
 	import { orderImpact } from '../../../lib/order-impact.svelte.js';
 	import {
 		freshAt,
 		stockProjection,
 		type ProjectedStock
-	} from '../../../lib/stock-availability.js';
+	} from '../../../service/stock_availability/+service.js';
 	import type { SellingNow } from '../../../lib/selling-limit.svelte.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import Quantity from '../../../lib/ui/quantity.svelte';
@@ -213,17 +231,15 @@
 		);
 		const currency = form.get('currency');
 		if (!isCurrency(currency) || !quantity || !unit_price || !tax_rate) return null;
-		return BigDecimal.format(
-			price(
-				{ currency, tax_inclusive: form.get('tax_inclusive') === true },
-				{
-					quantity: BigDecimal.format(quantity),
-					unit_price: BigDecimal.format(unit_price),
-					discount_pct: discount ? BigDecimal.format(discount) : '0',
-					tax_rate: BigDecimal.format(tax_rate)
-				}
-			).total
-		);
+		return price(
+			{ currency, tax_inclusive: form.get('tax_inclusive') === true },
+			{
+				quantity: BigDecimal.format(quantity),
+				unit_price: BigDecimal.format(unit_price),
+				discount_pct: discount ? BigDecimal.format(discount) : '0',
+				tax_rate: BigDecimal.format(tax_rate)
+			}
+		).total;
 	}
 	const canEditTrade = (form: FormState) =>
 		recordController?.historical !== true &&
@@ -402,9 +418,18 @@
 	const day = ctx.clock('day');
 	const isOwner = Schema.is(id_of('sys_user'));
 	const preset = create_values<InsertOf<'orders'>>();
-	// an order that opens with its type (a write Norbius proposes) is past the choice
-	let choice = $state<OrderTrade['kind'] | null>(
+	// an order that opens with its type (a write Norbius proposes, or a restored local create draft) is past the choice
+	const restoredTradeKind = $derived.by((): OrderTrade['kind'] | null => {
+		if (view.mode !== 'create' || !recordController?.current?.restored) return null;
+		const k = tradeValue(recordController.current.get('trade'))['kind'];
+		return k === 'foreign' ? 'foreign' : 'domestic';
+	});
+	let pickedChoice = $state<OrderTrade['kind'] | null>(
 		view.mode === 'create' ? (view.values.trade?.kind ?? null) : null
+	);
+	let clearedChoice = $state(false);
+	const choice = $derived<OrderTrade['kind'] | null>(
+		clearedChoice ? pickedChoice : (pickedChoice ?? restoredTradeKind)
 	);
 	let latestBatchDate = $state<PlainDate | null>(null);
 	const creationValues = $derived.by(() => {
@@ -508,15 +533,15 @@
 		const progress = totals.groups
 			.map((group) => {
 				const unitText = displayUnit(group.unit, ctx.locale);
-				const del = formatDisplayQty(BigDecimal.format(group.delivered), group.unit);
-				const agr = formatDisplayQty(BigDecimal.format(group.agreed), group.unit);
+				const del = formatDisplayQty(formatDecimalPlain(group.delivered), group.unit);
+				const agr = formatDisplayQty(formatDecimalPlain(group.agreed), group.unit);
 				return unitText ? `${del} / ${agr} ${unitText}` : `${del} / ${agr}`;
 			})
 			.join(' · ');
 		const posted = totals.groups
 			.map((group) =>
 				[
-					formatDisplayQty(BigDecimal.format(group.delivered), group.unit),
+					formatDisplayQty(formatDecimalPlain(group.delivered), group.unit),
 					displayUnit(group.unit, ctx.locale)
 				]
 					.filter(Boolean)
@@ -845,7 +870,7 @@
 	/** An order's effect on the others, for whoever reads stock: as it is committed, or as its form would leave it. */
 	let written = $state.raw<OrderNow['written']>(null);
 	/** What the sales order being written comes to, in tonnes. */
-	let sells = $state.raw<BigDecimal.BigDecimal | null>(null);
+	let sells = $state.raw<ScaledDecimal | null>(null);
 	const sellingNow = (form: FormState): SellingNow | null => {
 		const owner = form.id<'sys_user'>('owner');
 		return sells === null || owner === null
@@ -857,11 +882,21 @@
 					asked: sells
 				};
 	};
+	const closedPostDeliveryEditable = $derived(
+		view.mode !== 'create' &&
+			!archived &&
+			view.record.kingdee?.closed === true &&
+			view.record.kingdee?.status !== 'void' &&
+			Boolean(ctx.catalog?.orders?.update) &&
+			!managerViewingOtherSo
+	);
 	const effectiveLock = $derived(
-		orderLock ?? (managerViewingOtherSo ? 'component.manager_other_so_readonly' : null)
+		closedPostDeliveryEditable
+			? null
+			: (orderLock ?? (managerViewingOtherSo ? 'component.manager_other_so_readonly' : null))
 	);
 	const locked = $derived(effectiveLock !== null && view.mode !== 'create');
-	const editingOrder = $derived(view.mode === 'edit' && !locked);
+	const editingOrder = $derived(view.mode === 'edit' && !locked && changeable);
 	const openLines = $derived(
 		(linesRead?.current?.rows ?? []).filter(
 			(line) =>
@@ -895,7 +930,12 @@
 			view.record.active &&
 			Boolean(ctx.catalog?.stock_snapshots)
 	);
-	const reservationStockRead = $derived(showLineReservations ? stockReadFor(ctx) : null);
+	const showCreateStock = $derived(
+		view.mode === 'create' && direction === 'sales' && Boolean(ctx.catalog?.stock_snapshots)
+	);
+	const reservationStockRead = $derived(
+		showLineReservations || showCreateStock ? stockReadFor(ctx) : null
+	);
 	const reservationProjected = $derived.by(() => {
 		if (!showLineReservations || !reservationStockRead?.current || !id) return null;
 		const lineProducts = new Set(
@@ -910,19 +950,81 @@
 			others: reservationStockRead.current.others.rows
 		});
 	});
+	const createProjected = $derived(
+		showCreateStock && reservationStockRead?.current
+			? stockProjection(reservationStockRead.current.answer, {
+					today: day.today,
+					others: reservationStockRead.current.others.rows
+				})
+			: null
+	);
+	const createStockFor = (warehouseId: Id<'warehouses'> | null): CreateWarehouseStock | null => {
+		if (!showCreateStock || !createProjected || !reservationStockRead?.current) return null;
+		if (warehouseId === null) {
+			return { warehouseSelected: false, fresh: true, products: new Map() };
+		}
+		const key = `warehouse:${warehouseId}`;
+		const warehouseRow = reservationStockRead.current.answer.warehouses.rows.find(
+			(w) => w.id === warehouseId
+		);
+		const warehouseSource = warehouseRow?.source ?? null;
+		const nowMs = Date.parse(minuteClock.now);
+		let fresh = true;
+		let sawStock = false;
+		const products = new Map<
+			Id<'products'>,
+			{ readonly available: ScaledDecimal; readonly unit: string | null }
+		>();
+		for (const product of createProjected.products) {
+			const reg = product.projection.regions.find((r) => r.regionKey === key);
+			const belongsToLedger =
+				warehouseSource !== null ? product.source_id === warehouseSource : reg !== undefined;
+			if (!belongsToLedger) continue;
+			const checked = freshAt(product, createProjected.freshness, nowMs);
+			if (product.stock_as_of !== null) {
+				sawStock = true;
+				if (!checked.stock_fresh) fresh = false;
+			}
+			if (reg && product.projection.known && cmpDecimal(reg.available, DECIMAL_ZERO) > 0) {
+				products.set(product.$id, { available: reg.available, unit: product.parts.unit });
+			}
+		}
+		return { warehouseSelected: true, fresh: sawStock ? fresh : false, products };
+	};
 	const lineReservations = $derived.by(() => {
-		const map = new Map<Id<'order_lines'>, LineReservationInfo>();
+		const map = new Map<Id<'order_lines'>, Omit<LineReservationInfo, 'stockFresh'>>();
 		if (!reservationProjected || !id) return map;
 		for (const product of reservationProjected.products) {
 			for (const delivery of product.projection.deliveries) {
 				if (delivery.line.kind !== 'order' || delivery.line.orderId !== id || !delivery.line.line)
 					continue;
 				const actions = reservationActions(delivery, actorId, product.projection.deliveries);
-				map.set(delivery.line.line, { product, delivery, actions });
+				const region = product.projection.regions.find(
+					(r) => r.regionKey === delivery.line.regionKey
+				);
+				const warehouseName =
+					product.regions.find((r) => r.region_key === delivery.line.regionKey)?.region ??
+					ctx.t('stock.availability.no_region');
+				map.set(delivery.line.line, {
+					product,
+					delivery,
+					actions,
+					reservable: reservableQty(delivery, region, day.today),
+					warehouseName
+				});
 			}
 		}
 		return map;
 	});
+	const reservationFor = (lineId: Id<'order_lines'>): LineReservationInfo | null => {
+		const info = lineReservations.get(lineId);
+		if (!info || !reservationProjected) return null;
+		return {
+			...info,
+			stockFresh: freshAt(info.product, reservationProjected.freshness, Date.parse(minuteClock.now))
+				.stock_fresh
+		};
+	};
 	let activeReservation = $state<{
 		readonly product: ProjectedStock;
 		readonly intent: ReservationIntent;
@@ -1070,6 +1172,9 @@
 		id={field.id}
 		value={form.id<'contacts'>('contact')}
 		where={party ? { party: { eq: party } } : { id: { in: [] } }}
+		inline_create={party
+			? { field: 'name', values: { party }, fields: ['phone', 'email'] }
+			: undefined}
 		disabled={field.disabled || !party}
 		invalid={Boolean(field.error)}
 		on_change={field.on_change}
@@ -1277,20 +1382,20 @@
 				? 'font-medium tabular-nums text-warning'
 				: complete
 					? 'font-medium tabular-nums text-success'
-					: BigDecimal.isPositive(delivered)
+					: cmpDecimal(delivered, DECIMAL_ZERO) > 0
 						? 'font-medium tabular-nums'
 						: 'tabular-nums text-muted-foreground'}
 		>
-			{formatDisplayQty(BigDecimal.format(delivered), unit)}
+			{formatDisplayQty(formatDecimalPlain(delivered), unit)}
 			{unitText}
 		</span>
 	{:else}
 		<span
-			class={BigDecimal.isPositive(left)
+			class={cmpDecimal(left, DECIMAL_ZERO) > 0
 				? 'font-medium tabular-nums'
 				: 'tabular-nums text-muted-foreground'}
 		>
-			{formatDisplayQty(BigDecimal.format(left), unit)}
+			{formatDisplayQty(formatDecimalPlain(left), unit)}
 			{unitText}
 		</span>
 	{/if}
@@ -1311,9 +1416,8 @@
 		floors={commercial && Boolean(ctx.catalog?.pricing_floors)}
 		stock={!draft}
 		line_count={view.mode === 'create' ? 0 : (view.record.line_count ?? 0)}
-		reservation_of={showLineReservations
-			? (lineId) => lineReservations.get(lineId) ?? null
-			: undefined}
+		reservation_of={showLineReservations ? reservationFor : undefined}
+		create_stock={showCreateStock ? createStockFor(form.id<'warehouses'>('warehouse')) : undefined}
 		on_reserve={openReservation}
 		on_written={(next) => (written = next)}
 		on_sells={(next) => (sells = next)}
@@ -1521,7 +1625,31 @@
 			</Table>
 		</Stack>
 	{/if}{/snippet}
-{#snippet impactTab()}<OrderImpact {ctx} {impact} />{/snippet}
+{#snippet impactTab()}
+	{@const activeForm = recordController?.current ?? null}
+	{@const orderCurrency =
+		activeForm && typeof activeForm.get('currency') === 'string'
+			? String(activeForm.get('currency'))
+			: view.mode !== 'create'
+				? view.record.currency
+				: null}
+	<OrderImpact
+		{ctx}
+		{impact}
+		selling={activeForm ? sellingNow(activeForm) : null}
+		credit={direction !== 'purchasing'
+			? orderCreditAssessment(
+					partyCreditRows.find((row) => row.currency === orderCurrency) ??
+						partyCreditRows[0] ??
+						null,
+					orderCurrency,
+					draft && view.mode !== 'create' && view.record.total != null
+						? String(view.record.total)
+						: null
+				)
+			: null}
+	/>
+{/snippet}
 {#snippet filed()}{#if id}<Table
 			{ctx}
 			of="order_files"
@@ -1545,7 +1673,14 @@
 {/snippet}
 {#snippet stateBadges()}
 	{#if view.mode === 'create' && choice !== null}
-		<Button variant="ghost" type="button" onclick={() => (choice = null)}>
+		<Button
+			variant="ghost"
+			type="button"
+			onclick={() => {
+				clearedChoice = true;
+				pickedChoice = null;
+			}}
+		>
 			<Icon name="lucide:arrow-left" />
 			{ctx.t('component.change_order_type')}
 		</Button>
@@ -1575,7 +1710,8 @@
 								class="rounded-control border border-border bg-surface-card text-start transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-ring"
 								onclick={() => {
 									if (tradeValue(form.get('trade')).kind !== kind) form.set('trade', { kind });
-									choice = kind;
+									clearedChoice = false;
+									pickedChoice = kind;
 								}}
 							>
 								<Stack as="span" gap="md">
@@ -1612,7 +1748,8 @@
 		on_done={(o) => {
 			// a new order returns its sheet to the type choice and mints a fresh id for the next order
 			if (view.mode === 'create' && (o.kind === 'committed' || o.kind === 'pending_approval')) {
-				choice = null;
+				clearedChoice = true;
+				pickedChoice = null;
 				partyPick = null;
 			}
 		}}
@@ -1628,6 +1765,8 @@
 				...(commercial ? ['total'] : []),
 				'ordered_on',
 				'estimated_delivery_date',
+				'logistics_fee',
+				'other_freight',
 				...(commercial
 					? [
 							'currency',
@@ -1637,7 +1776,9 @@
 							'party_order_no',
 							'delivery_address',
 							'logistics_handler',
-							'contract_remarks'
+							'contract_remarks',
+							'acceptance_discount_fee',
+							'estimated_fx_rate'
 						]
 					: [])
 			],
@@ -1722,30 +1863,37 @@
 						<!-- every field takes one equal column; only long text takes a row of its own, remarks last -->
 						<Grid gap="md" minimum="compact">
 							<!-- the page a new order is opened from fixes its direction (`open_record`) -->
-							{#if !fixedDirection}<Field {ctx} name="direction" />{/if}
-							<Field {ctx} name="party">
+							{#if !fixedDirection}<Field {ctx} name="direction" readonly={!changeable} />{/if}
+							<Field {ctx} name="party" readonly={!changeable}>
 								{#snippet editor(field)}{@render party(form, field)}{/snippet}
 							</Field>
 							{#if commercial}
-								<Field {ctx} name="contact" label={ctx.t(`component.order_contact_${side}`)}>
+								<Field
+									{ctx}
+									name="contact"
+									label={ctx.t(`component.order_contact_${side}`)}
+									readonly={!changeable}
+								>
 									{#snippet editor(field)}{@render contactPicker(form, field)}{/snippet}
 								</Field>
 								<Field
 									{ctx}
 									name="party_order_no"
 									label={ctx.t(`component.party_order_no_${side}`)}
+									readonly={!changeable}
 								/>
 							{/if}
 							<Field
 								{ctx}
 								name="owner"
-								readonly={isSalesOrder &&
-									!isAdmin &&
-									(ctx.policies.includes('sales') || ctx.policies.includes('manager'))}
+								readonly={!changeable ||
+									(isSalesOrder &&
+										!isAdmin &&
+										(ctx.policies.includes('sales') || ctx.policies.includes('manager')))}
 							>
 								{#snippet editor(field)}{@render salesOwner(form, field)}{/snippet}
 							</Field>
-							<Field {ctx} name="ordered_on" />
+							<Field {ctx} name="ordered_on" readonly={!changeable} />
 							{#if commercial}
 								<Field
 									{ctx}
@@ -1757,33 +1905,34 @@
 									)}
 									readonly={!changeable}
 								/>
-								<Field {ctx} name="warehouse">
+								<Field {ctx} name="warehouse" readonly={!changeable}>
 									{#snippet editor(field)}{@render warehouse(form, field)}{/snippet}
 								</Field>
-								<Field {ctx} name="logistics_handler">
+								<Field {ctx} name="logistics_handler" readonly={!changeable}>
 									{#snippet editor(field)}{@render logisticsPicker(form, field)}{/snippet}
 								</Field>
 								<Field
 									{ctx}
 									name="payment_terms"
+									readonly={!changeable}
 									{...view.mode === 'create'
 										? { label: ctx.t('component.order_terms_required') }
 										: {}}
 								>
 									{#snippet editor(field)}{@render paymentTerms(form, field)}{/snippet}
 								</Field>
-								<Field {ctx} name="currency" />
-								<Field {ctx} name="tax_inclusive" />
+								<Field {ctx} name="currency" readonly={!changeable} />
+								<Field {ctx} name="tax_inclusive" readonly={!changeable} />
 								<!-- a new order's type was chosen before the form, and its heading changes it -->
 								{#if view.mode !== 'create'}{@render orderTypeField(form)}{/if}
 								{#if tradeData.kind === 'foreign'}
 									<FieldControl
 										id="order-trade-shipping-terms"
 										label={ctx.t('models.orders.fields.shipping_terms')}
-										readonly={!tradeEditable}
+										readonly={!changeable || !tradeEditable}
 										data-field="trade-shipping_terms"
 									>
-										{#if tradeEditable}
+										{#if changeable && tradeEditable}
 											<Editor
 												{ctx}
 												kind={orderTrade.arms.foreign.shipping_terms}
@@ -1809,10 +1958,10 @@
 										{/if}
 									</FieldControl>
 								{/if}
-								<Field {ctx} name="delivery_address" wide />
+								<Field {ctx} name="delivery_address" wide readonly={!changeable} />
 								<Field {ctx} name="contract_remarks" wide />
 							{:else}
-								<Field {ctx} name="warehouse" />
+								<Field {ctx} name="warehouse" readonly />
 							{/if}
 						</Grid>
 					</Section>
@@ -1855,6 +2004,33 @@
 							</Section>
 						{/snippet}
 					</OrderLineBook>
+					{#if view.mode !== 'create' || (!isSalesOrder && commercial && form.get('currency') !== workspaceCurrency)}
+						{@const showDiscountFee =
+							commercial &&
+							isSalesOrder &&
+							Boolean(ctx.catalog?.orders?.fields?.acceptance_discount_fee)}
+						{@const showEstFx =
+							commercial &&
+							!isSalesOrder &&
+							Boolean(ctx.catalog?.orders?.fields?.estimated_fx_rate) &&
+							form.get('currency') !== workspaceCurrency}
+						<Section name="charges" icon="lucide:wallet" title={ctx.t('section.charges')}>
+							<Grid gap="md" minimum="compact">
+								{#if ctx.catalog?.orders?.fields?.logistics_fee}
+									<Field {ctx} name="logistics_fee" />
+								{/if}
+								{#if ctx.catalog?.orders?.fields?.other_freight}
+									<Field {ctx} name="other_freight" />
+								{/if}
+								{#if showDiscountFee}
+									<Field {ctx} name="acceptance_discount_fee" />
+								{/if}
+								{#if showEstFx}
+									<Field {ctx} name="estimated_fx_rate" />
+								{/if}
+							</Grid>
+						</Section>
+					{/if}
 				{/snippet}
 				{#if view.mode === 'create' && ctx.catalog?.stock_snapshots}
 					<Tabs

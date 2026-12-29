@@ -1,9 +1,22 @@
 import { BigDecimal, Effect, Option, Schema } from 'effect';
+import {
+	DECIMAL_ZERO,
+	addDecimal,
+	cmpDecimal,
+	parseDecimalUnsafe,
+	subDecimal
+} from '@norbital-ai/fuselage/pure';
 import { automation, id_of, msg } from '@norbital-ai/fuselage';
-import { kingdeeEnded } from '../lib/order-state.js';
-import { fixedQty3, formatQty, regionKeyOf, regionLabelOf, toBaseQty } from '../lib/quantities.js';
-import { evaluateTransferBalance } from '../lib/reservation.js';
-import { displayUnit, qtyToDisplay } from '../lib/unit-display.js';
+import { kingdeeEnded } from '../service/order_state/+service.js';
+import {
+	fixedQty3,
+	formatQty,
+	regionKeyOf,
+	regionLabelOf,
+	toBaseQty
+} from '../service/quantities/+service.js';
+import { evaluateTransferBalance } from '../service/reservation/+service.js';
+import { displayUnit, qtyToDisplay } from '../service/quantities/+service.js';
 
 const parseLineId = Schema.decodeUnknownOption(id_of('order_lines'));
 
@@ -122,22 +135,20 @@ export default automation({
 		if (fromDate === null || fromDate < ctx.today || toDate === null || toDate < ctx.today)
 			return yield* ctx.refuse('errors.reserve_late');
 
-		const drop = toBaseQty(parsed.value, input.unit, fromLine.unit);
-		const add = toBaseQty(parsed.value, input.unit, toLine.unit);
+		const drop = toBaseQty(BigDecimal.format(parsed.value), input.unit, fromLine.unit);
+		const add = toBaseQty(BigDecimal.format(parsed.value), input.unit, toLine.unit);
 		if (drop === null || add === null) return yield* ctx.refuse('errors.unit_mismatch');
-		if (!BigDecimal.isPositive(drop) || !BigDecimal.isPositive(add))
+		if (cmpDecimal(drop, DECIMAL_ZERO) <= 0 || cmpDecimal(add, DECIMAL_ZERO) <= 0)
 			return yield* ctx.refuse('errors.give_positive');
 
-		const fromBefore = BigDecimal.fromStringUnsafe(fromLine.reserved);
-		const toBefore = BigDecimal.fromStringUnsafe(toLine.reserved);
-		const toOpen = BigDecimal.fromStringUnsafe(toLine.open_qty ?? '0');
-		if (BigDecimal.isGreaterThan(drop, fromBefore))
-			return yield* ctx.refuse('errors.give_exceeds_reserved');
-		const toAfter = BigDecimal.sum(toBefore, add);
-		if (BigDecimal.isGreaterThan(toAfter, toOpen))
-			return yield* ctx.refuse('errors.reserve_above_open');
+		const fromBefore = parseDecimalUnsafe(fromLine.reserved);
+		const toBefore = parseDecimalUnsafe(toLine.reserved);
+		const toOpen = parseDecimalUnsafe(toLine.open_qty ?? '0');
+		if (cmpDecimal(drop, fromBefore) > 0) return yield* ctx.refuse('errors.give_exceeds_reserved');
+		const toAfter = addDecimal(toBefore, add);
+		if (cmpDecimal(toAfter, toOpen) > 0) return yield* ctx.refuse('errors.reserve_above_open');
 
-		const fromAfter = BigDecimal.subtract(fromBefore, drop);
+		const fromAfter = subDecimal(fromBefore, drop);
 		const fromNext = fixedQty3(fromAfter);
 		const toNext = fixedQty3(toAfter);
 

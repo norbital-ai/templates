@@ -1,9 +1,5 @@
 import { automation } from '@norbital-ai/fuselage';
-import {
-	failStalled,
-	fileMessages,
-	requeueMessages
-} from '../data/model/project_messages/intake.js';
+import { failStalled, fileMessages, requeueMessages } from '../service/message_intake/io.js';
 
 export default automation({
 	description: 'automations.file_project_messages.description',

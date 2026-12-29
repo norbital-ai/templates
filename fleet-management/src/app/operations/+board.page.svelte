@@ -31,7 +31,7 @@
 		select_stop,
 		unrouted_stops,
 		type BoardSelection
-	} from './board.js';
+	} from '../../lib/board.ts';
 	import LivePanel from './live-panel.svelte';
 	import PlanPanel from './plan-panel.svelte';
 

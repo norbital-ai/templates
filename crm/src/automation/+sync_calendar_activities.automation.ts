@@ -1,7 +1,8 @@
 import { automation, type WriteInput } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { matchContact } from '../lib/conversations.js';
-import { activityIdOf, participantEmails } from '../lib/calendar.js';
+import { matchContact } from '../service/conversations/io.js';
+import { participantEmails } from '../service/calendar/+service.js';
+import { activityIdOf } from '../service/calendar/io.js';
 
 export default automation({
 	description: 'automations.sync_calendar_activities.description',

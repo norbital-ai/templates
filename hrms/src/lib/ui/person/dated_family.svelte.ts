@@ -2,13 +2,13 @@ import { id_of } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { label } from '@norbital-ai/ui';
 import { DateTime, Schema } from 'effect';
-import { Day, JsonObject, mayHold } from '../../contracts.js';
-import { factRows, factWrites, factsOf, type Fact } from '../../dated_facts.js';
+import { Day, JsonObject, factRows, mayHold } from '../../../service/dated/io.js';
+import { factWrites, factsOf, type Fact } from '../../../service/dated/+service.js';
 import { TERM_FIELDS } from '../../../data/model/employee_profile/service/person.js';
-import { jsonObject } from '../../foundation.js';
+import { jsonObject } from '../../../service/foundation/+service.js';
 import { declaredParameters } from '../dated/parameter_facts.js';
 import { pageLaws } from '../law.svelte.js';
-import { categoryValues } from './contract_categories.js';
+import { categoryValues } from '../../../service/contract_categories/+service.js';
 import type { PersonRead, StintRow } from './person_read.svelte.js';
 
 const Period = Schema.Struct({ from: Day, to: Schema.NullOr(Day) });

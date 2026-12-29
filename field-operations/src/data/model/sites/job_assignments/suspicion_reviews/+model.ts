@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { REVIEW_BASIS } from '../../../../../lib/basis.js';
+import { REVIEW_BASIS } from './basis.js';
 /** An immutable inference audit ledger: the review automation appends; nothing changes or deletes a row. */
 export default model('suspicion_reviews', {
 	description: 'models.suspicion_reviews.description',

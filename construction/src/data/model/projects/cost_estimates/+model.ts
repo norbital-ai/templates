@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { recomputeCostEstimateTotals } from '../../../../lib/bim/pricing.js';
+import { recomputeCostEstimateTotals } from '../../../../service/bim_pricing/+service.js';
 
 const DERIVED = [
 	'bim_asset_count',

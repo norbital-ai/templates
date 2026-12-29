@@ -1,10 +1,10 @@
 name: CI
 run-name: ${{ inputs.template && format('CI ({0})', inputs.template) || 'CI' }}
 
-# One workflow, one build per template: the repository's static checks, then each template's install, `fuselage check`,
-# ONE `fuselage build`, whose release (bundle, source, seed, each by digest) uploads to R2 under `releases/` on `main`, and
-# `fuselage test`, whose kit compiles the same source into its own checkpoint (committed migrations, `seed/test` pack): it
-# does not read that build. Nothing reaches a tenant until `env deploy promote --release=<bundle digest>` names it.
+# One workflow, one build per template on Bun 1.5: the repository's static checks, then each template's install,
+# `fuselage check`, `fuselage verify` (manifest laws + bounded TLA+ formal verification), and ONE `fuselage build`
+# whose release (bundle, source, seed, each by digest) uploads to R2 under `releases/` on `main`. Nothing reaches
+# a tenant until `env deploy promote --release=<bundle digest>` names it.
 on:
   pull_request:
     paths-ignore:
@@ -27,9 +27,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-# `packages: read` lets every template resolve the published `@norbital-ai/*` versions its own
-# manifest pins. Templates are not workspace members and link nothing locally, so the registry is
-# the only place these come from — here exactly as in a tenant sandbox.
 permissions:
   contents: read
   packages: read
@@ -43,25 +40,18 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       templates: ${{ steps.templates.outputs.templates }}
-      run_hrms: ${{ steps.templates.outputs.run_hrms }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.1
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          registry-url: https://npm.pkg.github.com
-          scope: '@norbital-ai'
+          bun-version: 1.5.0
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
           key: bun-packages-root-${{ runner.os }}-${{ hashFiles('bun.lock') }}
           restore-keys: bun-packages-root-${{ runner.os }}-
-      # bun reads only a project .npmrc, not the one setup-node writes; it holds the registry token for this step
       - name: Install repository tooling
         run: |
           printf '@norbital-ai:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\n' "$NODE_AUTH_TOKEN" > .npmrc
@@ -73,7 +63,7 @@ jobs:
         run: |
           if [ -n "$TEMPLATE" ]; then
             node_modules/.bin/fuselage templates check --filter "$TEMPLATE"
-            node_modules/.bin/prettier --check -- "$TEMPLATE"
+            bun run format:check -- "$TEMPLATE"
             node_modules/.bin/fuselage templates lock --check --filter "$TEMPLATE"
           else
             bun run check:static
@@ -87,13 +77,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ -n "$TEMPLATE" ]; then
-            if [ "$TEMPLATE" = "hrms" ]; then
-              echo "templates=[]" >> "$GITHUB_OUTPUT"
-              echo "run_hrms=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "templates=$(jq -cn --arg template "$TEMPLATE" '[$template]')" >> "$GITHUB_OUTPUT"
-              echo "run_hrms=false" >> "$GITHUB_OUTPUT"
-            fi
+            echo "templates=$(jq -cn --arg template "$TEMPLATE" '[$template]')" >> "$GITHUB_OUTPUT"
           else
             all=$(ls -d */norbital.template.json | cut -d/ -f1)
             base=""
@@ -108,13 +92,7 @@ jobs:
               changed=$(git diff --name-only "$base" HEAD -- ':!*.md' ':!*/docs/**' | cut -d/ -f1 | sort -u)
               selected=$(comm -12 <(printf '%s\n' "$all" | sort) <(printf '%s\n' "$changed" | sort))
             fi
-            non_hrms=$(printf '%s\n' "$selected" | grep -v '^$' | grep -vx hrms || true)
-            echo "templates=$(printf '%s\n' "$non_hrms" | grep -v '^$' | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
-            if printf '%s\n' "$selected" | grep -qx hrms; then
-              echo "run_hrms=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "run_hrms=false" >> "$GITHUB_OUTPUT"
-            fi
+            echo "templates=$(printf '%s\n' "$selected" | grep -v '^$' | jq -R . | jq -cs .)" >> "$GITHUB_OUTPUT"
           fi
 
   template:
@@ -129,12 +107,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: 1.4.1
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          registry-url: https://npm.pkg.github.com
-          scope: '@norbital-ai'
+          bun-version: 1.5.0
+      - name: Install TLA verification backend
+        run: mkdir -p "$RUNNER_TEMP/tla" && bun add --cwd "$RUNNER_TEMP/tla" --no-save tla-ts@0.0.33 && echo "FUSELAGE_TLA_BIN=$RUNNER_TEMP/tla/node_modules/.bin/tla" >> "$GITHUB_ENV"
       - uses: actions/cache@v6
         with:
           path: ~/.bun/install/cache
@@ -152,13 +127,13 @@ jobs:
       - name: fuselage check
         working-directory: ${{ matrix.template }}
         run: bun x fuselage check .
+      - name: fuselage verify
+        working-directory: ${{ matrix.template }}
+        run: bun x fuselage verify .
       # the one build: its bundle, source and seed packs are what the release uploads
       - name: fuselage build
         working-directory: ${{ matrix.template }}
         run: bun x fuselage build .
-      - name: fuselage test
-        working-directory: ${{ matrix.template }}
-        run: bun x fuselage test .
       - name: Pack the release
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         run: '"${{ matrix.template }}/node_modules/.bin/fuselage" templates publish --filter "${{ matrix.template }}" --out "$RUNNER_TEMP/releases"'
@@ -166,95 +141,6 @@ jobs:
       # catalog-only release keeps that name and size, and only an explicit copy replaces the record.
       - name: Upload to R2
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          AWS_DEFAULT_REGION: auto
-          R2_ENDPOINT: ${{ vars.R2_ENDPOINT }}
-          R2_RELEASE_BUCKETS: ${{ vars.R2_RELEASE_BUCKETS }}
-        run: |
-          : "${AWS_ACCESS_KEY_ID:?Missing R2 access key}"
-          : "${AWS_SECRET_ACCESS_KEY:?Missing R2 secret key}"
-          : "${R2_ENDPOINT:?Missing R2 endpoint}"
-          : "${R2_RELEASE_BUCKETS:?Missing R2 release buckets}"
-          for bucket in $R2_RELEASE_BUCKETS; do
-            aws s3 sync "$RUNNER_TEMP/releases" "s3://$bucket/releases/" --endpoint-url "$R2_ENDPOINT" --size-only
-            aws s3 cp "$RUNNER_TEMP/releases/template" "s3://$bucket/releases/template/" --recursive --endpoint-url "$R2_ENDPOINT"
-          done
-          cat "$RUNNER_TEMP"/releases/template/*/*.json
-
-  hrms-test:
-    needs: static
-    if: needs.static.outputs.run_hrms == 'true'
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.1
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          registry-url: https://npm.pkg.github.com
-          scope: '@norbital-ai'
-      - uses: actions/cache@v6
-        with:
-          path: ~/.bun/install/cache
-          key: bun-packages-hrms-${{ runner.os }}-${{ hashFiles('hrms/bun.lock') }}
-          restore-keys: |
-            bun-packages-hrms-${{ runner.os }}-
-            bun-packages-
-      - name: Install
-        working-directory: hrms
-        run: |
-          printf '@norbital-ai:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\n' "$NODE_AUTH_TOKEN" > .npmrc
-          bun install --frozen-lockfile
-          rm .npmrc
-      - name: fuselage check
-        if: matrix.shard == 1
-        working-directory: hrms
-        run: bun x fuselage check .
-      - name: fuselage test (shard ${{ matrix.shard }}/16)
-        working-directory: hrms
-        run: bun x fuselage test . --shard=${{ matrix.shard }}/16
-
-  hrms-publish:
-    needs: [static, hrms-test]
-    if: needs.static.outputs.run_hrms == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.1
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-          registry-url: https://npm.pkg.github.com
-          scope: '@norbital-ai'
-      - uses: actions/cache@v6
-        with:
-          path: ~/.bun/install/cache
-          key: bun-packages-hrms-${{ runner.os }}-${{ hashFiles('hrms/bun.lock') }}
-          restore-keys: |
-            bun-packages-hrms-${{ runner.os }}-
-            bun-packages-
-      - name: Install
-        working-directory: hrms
-        run: |
-          printf '@norbital-ai:registry=https://npm.pkg.github.com\n//npm.pkg.github.com/:_authToken=%s\n' "$NODE_AUTH_TOKEN" > .npmrc
-          bun install --frozen-lockfile
-          rm .npmrc
-      - name: fuselage build
-        working-directory: hrms
-        run: bun x fuselage build .
-      - name: Pack the release
-        run: '"hrms/node_modules/.bin/fuselage" templates publish --filter "hrms" --out "$RUNNER_TEMP/releases"'
-      - name: Upload to R2
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

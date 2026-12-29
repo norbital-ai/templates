@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { PRODUCT_CODES } from '../../../../lib/products.js';
+import { PRODUCT_CODES } from '../../../../service/products/+service.ts';
 /**
  * One line as it stood at a locked month-end, copied so later edits never change a closed month.
  */

@@ -1,6 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
-import { CHARGE_TYPES } from '../../../../lib/charges.js';
-import { PRODUCT_CODES } from '../../../../lib/products.js';
+import { CHARGE_TYPES } from '../../../../service/charges/+service.ts';
+import { PRODUCT_CODES } from '../../../../service/products/+service.ts';
 /**
  * How a bank charges on a line, used to estimate charges until its advice arrives.
  */

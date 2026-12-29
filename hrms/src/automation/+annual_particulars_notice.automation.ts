@@ -1,6 +1,6 @@
 import { automation, msg, PlainDate, type Id, type Zone } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { Refusal } from '../lib/foundation.js';
+import { Refusal } from '../service/foundation/+service.js';
 
 /** The annual review runs on 1 January in each company’s zone.
  * New hires confirm their details in Self-Service during onboarding.

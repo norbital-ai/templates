@@ -13,7 +13,7 @@ import {
 	manualFields,
 	markManual,
 	SOW_FIELDS
-} from '../../../../lib/extracted.js';
+} from '../../../../service/extracted/+service.js';
 
 type Edit = Pick<
 	CreateInput<'projects'> | UpdateInput<'projects'>,

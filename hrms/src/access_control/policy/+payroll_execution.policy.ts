@@ -1,5 +1,6 @@
 import { policy } from '@norbital-ai/fuselage';
-import { READ_ALL, HR_OPERATIONS } from './grants.js';
+import { READ_ALL } from '../../service/policy_grants/+service.js';
+import { HR_OPERATIONS } from '../../service/policy_grants/io.js';
 // System jobs do not receive the HR filing archive or the employee's `personal` query.
 const {
 	tax_filing: _filing,

@@ -3,7 +3,7 @@
 	import { Table } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import Quantity from '../../lib/ui/quantity.svelte';
-	import { displayUnit } from '../../lib/unit-display.js';
+	import { displayUnit } from '../../service/quantities/+service.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
 </script>

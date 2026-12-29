@@ -1,5 +1,12 @@
 import { BigDecimal, Effect, Option, Schema } from 'effect';
 import { columnName, xml, zip } from '../../lib/xlsx.js';
+import type {
+	FloorMatrixExportRow,
+	ParsedFloorCell,
+	ParsedFloorMatrix
+} from '../../service/price_book/+service.js';
+
+export type { FloorMatrixExportRow, ParsedFloorMatrix };
 
 export const FLOOR_MATRIX_SHEET = '每日基准价格汇总';
 export const FLOOR_STAMP_SHEET = '模板信息';
@@ -29,36 +36,6 @@ const unreadable = () =>
 		code: 'unreadable',
 		message: 'The uploaded file is not a readable .xlsx workbook.'
 	});
-
-export type FloorMatrixExportRow = {
-	readonly code: string;
-	readonly spec?: string | null;
-	readonly brand?: string | null;
-	readonly category?: string | null;
-	readonly groupLabel: string;
-	readonly latestPrice?: string | null;
-	readonly cells: Readonly<Record<string, string>>;
-};
-
-type ParsedFloorCell = {
-	/** 1-based worksheet row number (header is row 1). */
-	readonly rowNo: number;
-	readonly code: string;
-	readonly group: string;
-	readonly date: string;
-	readonly price: string;
-};
-
-export type ParsedFloorMatrix = {
-	readonly cells: readonly ParsedFloorCell[];
-	readonly stamp: string | null;
-	readonly months: readonly string[];
-	readonly invalid: readonly {
-		readonly rowNo: number;
-		readonly column: string;
-		readonly raw: string;
-	}[];
-};
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();

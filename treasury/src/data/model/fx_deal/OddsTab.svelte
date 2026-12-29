@@ -11,7 +11,7 @@
 		format
 	} from '@norbital-ai/ui';
 	import { Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
-	import type { FxRateRow } from '../../../lib/calculations.js';
+	import type { FxRateRow } from '../../../service/calculations/+service.ts';
 	import {
 		odds,
 		pairHistory,
@@ -19,7 +19,7 @@
 		type DealView,
 		type FxDealRow,
 		type Odds
-	} from '../../../lib/fx.js';
+	} from '../../../service/fx/+service.ts';
 
 	let {
 		ctx,

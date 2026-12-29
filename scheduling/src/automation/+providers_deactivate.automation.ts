@@ -1,9 +1,10 @@
 import { automation, Instant, type WriteInput, type CreateInput } from '@norbital-ai/fuselage';
 import { DateTime } from 'effect';
-import { loadPool, targetOf } from '../lib/dispatch.js';
-import { epochMs, toInstant } from '../lib/format.js';
-import { closedSlot, proposal, type Pool } from '../lib/matching.js';
-import { formatCustomerNotice } from '../lib/notices.js';
+import { targetOf } from '../service/dispatch/+service.ts';
+import { loadPool } from '../service/dispatch/io.ts';
+import { epochMs } from '../service/pool/+service.ts';
+import { formatCustomerNotice, toInstant, zoneClock } from '../service/pool/io.ts';
+import { closedSlot, proposal, type Pool } from '../service/matching/+service.ts';
 
 export default automation({
 	mode: 'call',
@@ -64,7 +65,13 @@ export default automation({
 			const slot = closedSlot(a.slot);
 			if (provider === undefined || slot === null) continue;
 			const need = { skill: a.skill, slot, location: a.location, appointment: a.id };
-			const found = proposal(need, provider.skills, { ...others, busy }, ctx.tz, minStart);
+			const found = proposal(
+				need,
+				provider.skills,
+				{ ...others, busy },
+				zoneClock(ctx.tz),
+				minStart
+			);
 			if (found === null) open += 1;
 			else
 				busy.push({

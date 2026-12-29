@@ -16,7 +16,7 @@
 	} from '@norbital-ai/ui';
 	import { Bound, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { Option, Schema } from 'effect';
-	import { SOURCE_FILE } from '../../../lib/source-file.js';
+	import { SOURCE_FILE } from '../../../service/source_file/+service.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;

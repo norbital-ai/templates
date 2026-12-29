@@ -2,12 +2,12 @@ import type Human from '@vladmandic/human';
 import { Effect, Schema } from 'effect';
 import {
 	estimateSimilarityTransform,
-	fivePointsFromMesh,
-	warpFace112,
 	type FivePoints,
-	type Point3D
-} from './align.js';
+	type Point3D,
+	type SimilarityTransform
+} from '../../service/face_enrollment/+service.js';
 import {
+	ARCFACE_INPUT_SIZE,
 	KIOSK_ANALYSE_HEIGHT,
 	KIOSK_ANALYSE_WIDTH,
 	KIOSK_CAPTURE_HEIGHT,
@@ -174,6 +174,89 @@ export const drawVideoFrame = (video: HTMLVideoElement, canvas: HTMLCanvasElemen
 	if (canvas.height !== targetHeight) canvas.height = targetHeight;
 	ctx.drawImage(video, 0, 0, targetWidth, targetHeight);
 	return true;
+};
+
+/** Extract 5 canonical ArcFace points from Human/MediaPipe's 468-point FaceMesh. */
+const fivePointsFromMesh = (mesh: readonly Point3D[]): FivePoints | null => {
+	if (mesh.length < 468) return null;
+	const p = (idx: number): Point3D | undefined => mesh[idx];
+	const lOut = p(33),
+		lIn = p(133),
+		rIn = p(362),
+		rOut = p(263),
+		nose = p(1),
+		lMouth = p(61),
+		rMouth = p(291);
+	if (
+		lOut === undefined ||
+		lIn === undefined ||
+		rIn === undefined ||
+		rOut === undefined ||
+		nose === undefined ||
+		lMouth === undefined ||
+		rMouth === undefined
+	)
+		return null;
+	const leftEye: readonly [number, number] = [(lOut[0] + lIn[0]) / 2, (lOut[1] + lIn[1]) / 2];
+	const rightEye: readonly [number, number] = [(rIn[0] + rOut[0]) / 2, (rIn[1] + rOut[1]) / 2];
+	const orderedEyes =
+		leftEye[0] <= rightEye[0] ? ([leftEye, rightEye] as const) : ([rightEye, leftEye] as const);
+	const lm: readonly [number, number] = [lMouth[0], lMouth[1]];
+	const rm: readonly [number, number] = [rMouth[0], rMouth[1]];
+	const orderedMouth = lm[0] <= rm[0] ? ([lm, rm] as const) : ([rm, lm] as const);
+	return [orderedEyes[0], orderedEyes[1], [nose[0], nose[1]], orderedMouth[0], orderedMouth[1]];
+};
+
+/** Bilinear warp from a source RGBA buffer into a canonical 112x112 RGBA aligned face crop. */
+const warpFace112 = (
+	srcRgba: Uint8ClampedArray,
+	srcWidth: number,
+	srcHeight: number,
+	transform: SimilarityTransform
+): Uint8ClampedArray => {
+	const size = ARCFACE_INPUT_SIZE;
+	const out = new Uint8ClampedArray(size * size * 4);
+	const det = transform.a * transform.a + transform.b * transform.b;
+	const ia = transform.a / det;
+	const ib = -transform.b / det;
+	const maxX = srcWidth - 1;
+	const maxY = srcHeight - 1;
+
+	for (let y = 0; y < size; y += 1) {
+		const dy = y - transform.ty;
+		for (let x = 0; x < size; x += 1) {
+			const dx = x - transform.tx;
+			const sx = ia * dx - ib * dy;
+			const sy = ib * dx + ia * dy;
+			const dstIdx = (y * size + x) * 4;
+			const cx = Math.max(0, Math.min(maxX, sx));
+			const cy = Math.max(0, Math.min(maxY, sy));
+			const x0 = Math.floor(cx);
+			const y0 = Math.floor(cy);
+			const x1 = Math.min(maxX, x0 + 1);
+			const y1 = Math.min(maxY, y0 + 1);
+			const fx = cx - x0;
+			const fy = cy - y0;
+			const w00 = (1 - fx) * (1 - fy);
+			const w10 = fx * (1 - fy);
+			const w01 = (1 - fx) * fy;
+			const w11 = fx * fy;
+			const i00 = (y0 * srcWidth + x0) * 4;
+			const i10 = (y0 * srcWidth + x1) * 4;
+			const i01 = (y1 * srcWidth + x0) * 4;
+			const i11 = (y1 * srcWidth + x1) * 4;
+
+			for (let channel = 0; channel < 3; channel += 1)
+				out[dstIdx + channel] = Math.round(
+					(srcRgba[i00 + channel] ?? 0) * w00 +
+						(srcRgba[i10 + channel] ?? 0) * w10 +
+						(srcRgba[i01 + channel] ?? 0) * w01 +
+						(srcRgba[i11 + channel] ?? 0) * w11
+				);
+			out[dstIdx + 3] = 255;
+		}
+	}
+	return out;
 };
 
 /** Extract canonical 5-point Umeyama-aligned 112x112 RGBA crop from the analysed canvas. */

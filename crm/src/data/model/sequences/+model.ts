@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { STEPS_FIELD } from '../../../lib/outreach.js';
+import { STEPS_FIELD } from '../../../service/outreach/+service.js';
 
 /**
  * The owner's outreach template: ordered steps (`day_offset` from enrolment, email or call, subject, body). Subject and

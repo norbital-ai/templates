@@ -1,7 +1,7 @@
 import type { WriteCtx } from '@norbital-ai/fuselage';
 import { Effect, Predicate, Result, Schema } from 'effect';
-import { Refusal } from '../../../../lib/foundation.js';
-import type { Reader } from '../../../../lib/reads.js';
+import { Refusal } from '../../../../service/foundation/+service.js';
+import type { Reader } from '../../../../service/reads/io.js';
 
 /** The law in force does not have a law's shape, or does not hold together: the message names the family, the row and the key. */
 export class LawInvalid extends Schema.TaggedError<LawInvalid>()('LawInvalid', {

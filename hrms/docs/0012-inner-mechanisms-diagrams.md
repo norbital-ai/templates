@@ -8,7 +8,7 @@ How the code carries out each mechanism, step by step, for an engineer changing 
 
 1. [System Topology & Runtime Architecture](#1-system-topology--runtime-architecture)
 2. [Data Model & Ownership ER Diagram](#2-data-model--ownership-er-diagram)
-3. [Dated Resolution & Patch Fold (`dated.ts`)](#3-dated-resolution--patch-fold-datedts)
+3. [Dated Resolution & Patch Fold (`src/service/dated/+service.ts`)](#3-dated-resolution--patch-fold-srcservicedatedservicets)
 4. [Payroll Run: Draft, Calculation & Closing](#4-payroll-run-draft-calculation--closing)
 5. [Linear Subtotal Chain, Rate Basis & Statutory Dependency DAG](#5-linear-subtotal-chain-rate-basis--statutory-dependency-dag)
 6. [Every Closed Month Again: Corrections, Standing & Back Pay](#6-every-closed-month-again-corrections-standing--back-pay)
@@ -62,7 +62,7 @@ The workspace comprises **10 apps**, **32 models**, **3 custom fields**, **14 au
 +==============================================================================================+
 |  Access Control (11 seeded teams, 13 policies; one-step requestReview manager review)        |
 |  Model Transforms & Effects (src/data/model/**/service/)                                     |
-|   +-- Dated Fold (lib/dated.ts)          : law.ts, company.ts, person.ts                     |
+|   +-- Dated Fold (service/dated/+service.ts) : law.ts, company.ts, person.ts                 |
 |   +-- Payroll Engine (payroll_run/svc)   : run_loader -> months -> run_calculation -> engine |
 |   +-- Single Ledger Writer (balance/svc) : core, entitlement, guards, postings, sync         |
 |   +-- Rules & Effects (jurisdiction/svc) : configuration, expressions, registrations         |
@@ -204,9 +204,9 @@ Folder layout under `src/data/model/` mirrors ownership. Every fact has exactly 
 
 ---
 
-## 3. Dated Resolution & Patch Fold (`dated.ts`)
+## 3. Dated Resolution & Patch Fold (`src/service/dated/+service.ts`)
 
-Jurisdiction law (`jurisdiction_change`), company methods/parameters (`entity_change`), contract terms (`contract_terms`), and employee statutory parameters (`statutory_parameters`) all share one deterministic patch-fold engine in `src/lib/dated.ts`.
+Jurisdiction law (`jurisdiction_change`), company methods/parameters (`entity_change`), contract terms (`contract_terms`), and employee statutory parameters (`statutory_parameters`) all share one deterministic patch-fold engine in `src/service/dated/+service.ts`.
 
 ```text
   Dated Change Rows (sorted by effective_from ASC, id ASC)
@@ -338,7 +338,7 @@ Creating a `payroll_run` only admits it. The `payroll_calculation` automation wo
 ```
 
 - **Deleting:** an open run goes with its payslips and nothing else, because it posted nothing. A `CLOSED` run is locked (`closed_run`).
-- **A person closes, only the automation calculates.** `CLOSE_OR_REOPEN` in `grants.ts` gives HR the two moves `DRAFT -> CLOSED` and `CLOSED -> PREPARING`; no policy a person holds writes a payslip.
+- **A person closes, only the automation calculates.** `RUN_UPDATE` in `src/service/policy_grants/+service.ts` gives HR the two moves `DRAFT -> CLOSED` and `CLOSED -> PREPARING`; no policy a person holds writes a payslip.
 
 ---
 
@@ -720,7 +720,7 @@ An `employment` is one continuous stint of one person with one legal entity (`no
     flags `late_notice_policies` (`once: late-absent:<id>`); arms earliest future unclocked shift
     deadline via `ctx.schedule` (or `ctx.unschedule` when idle)
 
-  Face Enrolment (`face_enroll_flow.svelte`, `guided_capture.ts`):
+  Face Enrolment (`face_enroll_flow.svelte`, `src/service/face_enrollment/+service.ts`):
   loading_model (download %) -> positioning (3 steady frontal frames) -> scanning (8 ring sectors,
   clockwise from up, each filled only in turn) -> saving -> done | failed; forward only, and
   "Capture again" only from done or failed.
@@ -894,7 +894,7 @@ An `employment` is one continuous stint of one person with one legal entity (`no
   NONE -> PENDING (self) -> APPROVED <-> SUSPENDED ; NONE -> APPROVED (HR) ; PENDING -> NONE (reject)
 ```
 
-### Manager Review Approval Flow (`requestReview` in `grants.ts`)
+### Manager Review Approval Flow (`requestReview` in `src/service/policy_grants/io.ts`)
 
 ```text
   A person asks for their own leave_catalog_entry or claim_catalog_entry (a holder of `requester`, or HR
@@ -935,7 +935,7 @@ An `employment` is one continuous stint of one person with one legal entity (`no
   Note: HR-keyed leave/claims bypass approval and post immediately in their own write.
         Reject restores checkpoint; requester alone may withdraw.
         An HR controller's closing of a run is held the same way for the `hr_manager` teams
-        (`payrollPaymentReview`); an HR manager closes directly.
+        (`payrollRunStateVerdict` in `src/service/policy_grants/io.ts`); an HR manager closes directly.
 ```
 
 ### Who holds what
@@ -951,7 +951,7 @@ The seeded teams, their policies and apps are in [the architecture](0001-hrms-ca
   -------------------------------------------------------------------------
   * Shared `xlsx_sheet.ts`: tab naming, header/totals styling, and browser `.xlsx` download
     (`downloadWorkbook`, also used by `src/app/work/roster_download.ts`). Rows come page by page
-    through `restOf` (`src/lib/reads.ts`).
+    through `restOf` (`src/service/reads/io.ts`).
   * Salary Listing (`salary_listing_export.ts` + `salary_listing_download.ts`): reads saved
     payslips only (NEVER recalculates). 1 sheet per selected run (ordered along subtotal chain,
     signed corrections merged into each catalogue column, employee vs employer separated, saved
@@ -987,7 +987,7 @@ The seeded teams, their policies and apps are in [the architecture](0001-hrms-ca
   * The page passes the context: the company (`entity_id`), and on the Work board the days shown and
     whether the reader is a team leader. The holiday sheet takes none.
   * `read` turns the file's rows into the model's: the stint an employee number names on the day, a
-    code however it is typed, by the law in force that day (`src/lib/workbook_rows.ts`; the roster's
+    code however it is typed, by the law in force that day (`src/service/workbook_rows/io.ts`; the roster's
     times and stored-day comparison in `roster_entry/service/roster_workbook.ts`).
   * A row that cannot be taken refuses the whole file, naming the row. A claim, ad hoc entry, loan,
     repayment or case an earlier row states, or the model already holds, is refused; a holiday

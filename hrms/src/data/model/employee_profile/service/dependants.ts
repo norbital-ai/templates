@@ -1,11 +1,17 @@
 import { PlainDate, type EffectCtx } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect } from 'effect';
 import { isExit, termsChange } from './person.js';
-import { inForce } from '../../../../lib/dated.js';
-import { addDays, getErrorMessage, Refusal, type JsonObject } from '../../../../lib/foundation.js';
+import { inForce } from '../../../../service/dated/+service.js';
+import {
+	addDays,
+	getErrorMessage,
+	Refusal,
+	type JsonObject
+} from '../../../../service/foundation/+service.js';
 import { buildLoanSchedule } from '../../entry/loan_catalog_entry/service/loan_schedule.js';
 import { closedCycles, closedTo } from '../../entry/loan_catalog_entry/service/loan_settlement.js';
-import { idsOf, objectValue, queryRows } from '../../../../lib/reads.js';
+import { idsOf, queryRows } from '../../../../service/reads/io.js';
+import { objectValue } from '../../../../service/foundation/+service.js';
 
 /**
  * What an exit leaves besides pay. The last payslip settles the leave itself (`run_calculation.ts`), so nothing is

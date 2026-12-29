@@ -16,7 +16,7 @@
 	} from '@norbital-ai/ui';
 	import { Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { Option, Schema } from 'effect';
-	import { FIELD_TYPES, valuePaths } from '../../../lib/document-type.js';
+	import { FIELD_TYPES, valuePaths } from '../../../service/document_type/+service.js';
 	import ChecksEditor from './checks-editor.svelte';
 	import SectionsEditor from './sections-editor.svelte';
 

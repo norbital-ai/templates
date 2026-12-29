@@ -6,9 +6,8 @@
 	import { observe, observe_once } from '@norbital-ai/ui/effect';
 	import { Bound, Center, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import type { Snippet } from 'svelte';
-	import type { Place } from '../../../lib/reading.js';
+	import { boxBetween, type Box, type Place } from '../../../service/reading/+service.js';
 	import { drawPage, pdfStream, placed } from './pdf.js';
-	import { boxBetween, type Box } from './places.js';
 	import TextSource from './text-source.svelte';
 
 	type Source = {

@@ -1,8 +1,9 @@
 import { automation } from '@norbital-ai/fuselage';
 import { Unavailable } from '@norbital-ai/fuselage/errors';
 import { Effect } from 'effect';
-import { whatsapp, whatsappAccount } from '../lib/dispatch.js';
-import { deliverNoticeRows } from '../lib/notice-delivery.js';
+import { whatsapp } from '../service/dispatch/+service.ts';
+import { whatsappAccount } from '../service/dispatch/io.ts';
+import { deliverNoticeRows } from '../service/notice_delivery/io.ts';
 
 /** Sends customer notices through the workspace WhatsApp connection and records each one's message, or why none went. */
 export default automation({

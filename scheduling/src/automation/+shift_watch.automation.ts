@@ -1,19 +1,20 @@
 import { automation, Instant, msg, type Id, type WriteInput } from '@norbital-ai/fuselage';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
-import { planShiftWatch, type ShiftWatchAppointment } from '../lib/appointment-state.js';
 import {
-	appointmentsToMove,
-	dayOf,
-	recommend,
-	settingsOf,
-	targetOf,
-	whatsapp,
-	whatsappAccount
-} from '../lib/dispatch.js';
-import { epochMs, toInstant, toPlainDate } from '../lib/format.js';
-import type { Slot } from '../lib/matching.js';
-import { formatUnlinkedProviderMessage } from '../lib/notices.js';
+	planShiftWatch,
+	type ShiftWatchAppointment
+} from '../service/appointment_state/+service.ts';
+import { appointmentsToMove, targetOf, whatsapp } from '../service/dispatch/+service.ts';
+import { dayOf, recommend, settingsOf, whatsappAccount } from '../service/dispatch/io.ts';
+import { epochMs } from '../service/pool/+service.ts';
+import {
+	formatUnlinkedProviderMessage,
+	toInstant,
+	toPlainDate,
+	zoneClock
+} from '../service/pool/io.ts';
+import type { Slot } from '../service/matching/+service.ts';
 
 export default automation({
 	description: 'automations.shift_watch.description',
@@ -92,7 +93,7 @@ export default automation({
 				nowMs,
 				lead,
 				reply,
-				ctx.tz
+				zoneClock(ctx.tz)
 			);
 			const updates: Extract<WriteInput<'appointments.update'>, readonly unknown[]>[number][] = [
 				...planned.syncConfirmed.map((a) => ({
@@ -272,7 +273,7 @@ export default automation({
 				}
 			}
 		);
-		let next = planShiftWatch(scanned, nowMs, lead, reply, ctx.tz).nextWakeMs;
+		let next = planShiftWatch(scanned, nowMs, lead, reply, zoneClock(ctx.tz)).nextWakeMs;
 		const { rows: beyond } = yield* ctx.query.appointments({
 			name: 'shift',
 			where: {

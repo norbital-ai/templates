@@ -1,8 +1,10 @@
 import { automation, type WriteInput, type ValueOf } from '@norbital-ai/fuselage';
-import { BigDecimal, Effect, Result } from 'effect';
-import { decimal } from '../lib/calculations.js';
-import { CITE, PRINTED, blank, documentSource, type Printed } from '../lib/documents.js';
-import { encodeNote } from '../lib/notes.js';
+import { cmpDecimal } from '@norbital-ai/fuselage/pure';
+import { Effect, Result } from 'effect';
+import { decimal } from '../service/calculations/+service.ts';
+import { CITE, PRINTED, blank, type Printed } from '../service/documents/+service.js';
+import { documentSource } from '../service/documents/io.js';
+import { encodeNote } from '../service/notes/+service.ts';
 
 const KINDS = ['purchase_order', 'proforma', 'customer_po', 'planning_detail', 'other'] as const;
 const FILLS: readonly string[] = ['purchase_order', 'proforma', 'customer_po'];
@@ -160,7 +162,7 @@ export default automation({
 			if (
 				proforma?.total_amount != null &&
 				amount != null &&
-				!BigDecimal.equals(decimal(proforma.total_amount), decimal(amount))
+				cmpDecimal(decimal(proforma.total_amount), decimal(amount)) !== 0
 			)
 				notes.push(encodeNote('notes.form_proforma_total'));
 			if (proforma?.currency != null && currency != null && proforma.currency !== currency)

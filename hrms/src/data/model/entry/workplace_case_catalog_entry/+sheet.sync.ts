@@ -1,7 +1,12 @@
 import { sync } from '@norbital-ai/fuselage';
 import { Option, Schema } from 'effect';
-import { JsonObject } from '../../../../lib/contracts.js';
-import { lawCoded, refuseRepeats, sheetStints, stintOn } from '../../../../lib/workbook_rows.js';
+import { JsonObject } from '../../../../service/contracts/io.js';
+import {
+	lawCoded,
+	refuseRepeats,
+	sheetStints,
+	stintOn
+} from '../../../../service/workbook_rows/io.js';
 
 /** What makes two cases one: the stint, the catalogue row and the day it opened. */
 const keyOf = (row: {

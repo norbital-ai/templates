@@ -6,7 +6,8 @@ import {
 	type StoredTree,
 	type WriteCtx
 } from '@norbital-ai/fuselage';
-import { MESSAGE_PARTS, messageImportAllows } from '../../../lib/message-import.js';
+import { MESSAGE_PARTS } from '../../../service/message_import/+service.js';
+import { messageImportAllows } from '../../../service/message_import/io.js';
 
 const SOURCE = [
 	'source_message',

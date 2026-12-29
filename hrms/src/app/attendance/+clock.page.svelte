@@ -31,7 +31,7 @@
 	import ManualTab from './manual.svelte';
 	import ModelStatus, { type ModelStatus as ModelLoad } from './model_status.svelte';
 	import { notRostered, punchTime, stationFacesRead, type Punch } from './punch.js';
-	import type { QualityFailureReason } from './align.js';
+	import type { QualityFailureReason } from '../../service/face_enrollment/+service.js';
 	import { BLOCKER_TEXT, detectFaces, readFace, type FaceEngines } from './engines.js';
 	import { drawVideoFrame, showStream } from './face.js';
 	import { prepareGallery } from './embed.js';
@@ -45,7 +45,7 @@
 	import { browserNarratorPlatform, createKioskNarrator } from './voice.js';
 	import { kioskVoiceLanguage, type KioskPhraseKey } from './phrases.js';
 	import { kioskHoldProgress, observeKioskHold, settleKioskHold, type KioskHold } from './hold.js';
-	import { getErrorMessage } from '../../lib/foundation.js';
+	import { getErrorMessage } from '../../service/foundation/+service.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
 

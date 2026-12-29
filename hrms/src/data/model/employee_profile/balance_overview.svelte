@@ -10,16 +10,16 @@
 	import { accountsOf, periodKey, seenIn } from './employee_balance/service/core.js';
 	import { linesOf } from '../payroll_run/service/payslip_breakdown.js';
 	import { PlainDate } from '@norbital-ai/fuselage';
-	import { standingIn } from './employee_balance/service/entry_postings.js';
-	import { withheld, type Withheld } from './employee_balance/service/posting_plans.js';
+	import { standingIn, withheld, type Withheld } from './employee_balance/service/posting_plans.js';
 	import { employmentOn, startsOf } from './service/person.js';
 	import {
 		getErrorMessage,
 		isJsonObject,
 		jsonObject,
+		objectValue,
 		type JsonObject
-	} from '../../../lib/foundation.js';
-	import { idOf, objectValue } from '../../../lib/reads.js';
+	} from '../../../service/foundation/+service.js';
+	import { idOf } from '../../../service/reads/io.js';
 	import { pageLaws } from '../../../lib/ui/law.svelte.js';
 	import type { PersonRead } from '../../../lib/ui/person/person_read.svelte.js';
 

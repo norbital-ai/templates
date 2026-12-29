@@ -1,5 +1,5 @@
 import { workspace } from '@norbital-ai/fuselage';
-import { AUTOMATION_LIMITS, MEMBER_LIMITS } from './access_control/policy/grants.js';
+import { AUTOMATION_LIMITS, MEMBER_LIMITS } from './service/policy_grants/+service.js';
 
 /**
  * Multi-country HR and payroll. Money is stated in each row's own currency (a jurisdiction settings version names

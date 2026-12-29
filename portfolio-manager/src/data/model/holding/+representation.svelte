@@ -10,7 +10,7 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Bound, Grid, Stack } from '@norbital-ai/ui/layout';
-	import { isSafeHttpUrl, providerName } from '../../../lib/portfolio/market.ts';
+	import { isSafeHttpUrl, providerName } from '../../../service/market/+service.ts';
 
 	let { ctx, view }: { ctx: PageContext; view: RecordView<'holding'> } = $props();
 	const t = ctx.t;

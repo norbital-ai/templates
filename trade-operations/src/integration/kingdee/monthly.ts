@@ -1,7 +1,13 @@
 // Reads a Kingdee book a month at a time. One checkpoint says what every month adds up to; only a month that adds up to
 // something else than when it was last read is read again, whole, the newest first.
 import { Effect, Option, Schema } from 'effect';
-import { PlainDate, type InstanceId, type Json, type SyncCtx } from '@norbital-ai/fuselage';
+import type { InstanceId, Json, SyncCtx } from '@norbital-ai/fuselage';
+import {
+	computeDirectionFloor,
+	makeOrderFloors,
+	noOrderFloors,
+	type OrderFloors
+} from '../../service/kingdee_floors/+service.js';
 import type { Direction } from './bills.js';
 import { inChunks } from './order-source.js';
 
@@ -125,28 +131,11 @@ export const monthsIn = (months: readonly string[]) =>
 	months.map((month) => `'${month.replaceAll("'", '')}'`).join(',');
 
 type Reader = Pick<SyncCtx<'kingdee'>, 'query'>;
-export type OrderFloors = {
-	readonly min: (direction: Direction) => number | undefined;
-	readonly before: (direction: Direction, fid: string) => boolean;
-};
-export const noOrderFloors: OrderFloors = {
-	min: () => undefined,
-	before: () => false
-};
-const parseFid = (value: string | null | undefined): number | undefined => {
-	if (!value || !/^[1-9]\d*$/.test(value)) return undefined;
-	const parsed = Number(value);
-	return Number.isSafeInteger(parsed) ? parsed : undefined;
-};
-const RECENT_DAYS = 7;
-const RECENT_FIDS = 20;
+export { noOrderFloors, type OrderFloors };
 /**
  * Synced Kingdee `FInterID` bounds per direction on this ledger.
- * - `min`: the lowest synced `FInterID` (for filtering pre-cutover history in SQL).
- * - `before`: true for any `FInterID` that will never arrive in `orders` — either below `min`
- *   (predates a cutover workspace) or strictly below the recent tail of synced orders (older than
- *   `RECENT_DAYS` before the newest `FInterID`'s order date and at least `RECENT_FIDS` below it,
- *   e.g. a backdated pre-cutover order, deleted order, archived amendment copy, or another branch).
+ * - `min`: lowest synced `FInterID` (for filtering pre-cutover history in SQL).
+ * - `before`: true for any `FInterID` below the cutover/settled tail that will never arrive in `orders`.
  */
 export const orderFloors = Effect.fnUntraced(function* (
 	ctx: Reader,
@@ -175,48 +164,12 @@ export const orderFloors = Effect.fnUntraced(function* (
 		},
 		{ concurrency: 'unbounded' }
 	);
-	const mins = new Map<Direction, number>();
-	const settled = new Map<Direction, number>();
-	for (const [direction, asc, desc] of [
-		['sales', salesAsc.rows, salesDesc.rows],
-		['purchasing', purchasingAsc.rows, purchasingDesc.rows]
-	] as const) {
-		let lowest: number | undefined;
-		for (const row of asc) {
-			const fid = parseFid(row.kingdee_fid);
-			if (fid !== undefined && (lowest === undefined || fid < lowest)) lowest = fid;
-		}
-		let highest: { readonly fid: number; readonly ordered_on: PlainDate } | undefined;
-		for (const row of desc) {
-			const fid = parseFid(row.kingdee_fid);
-			if (fid !== undefined && (lowest === undefined || fid < lowest)) lowest = fid;
-			if (fid !== undefined && (highest === undefined || fid > highest.fid))
-				highest = { fid, ordered_on: row.ordered_on };
-		}
-		if (lowest === undefined) continue;
-		mins.set(direction, lowest);
-		if (!highest) {
-			settled.set(direction, lowest);
-			continue;
-		}
-		const recentCutoff = PlainDate.addDays(highest.ordered_on, -RECENT_DAYS);
-		let recentMin: number | undefined;
-		for (const row of desc) {
-			if (row.ordered_on < recentCutoff) continue;
-			const fid = parseFid(row.kingdee_fid);
-			if (fid !== undefined && (recentMin === undefined || fid < recentMin)) recentMin = fid;
-		}
-		const tail = Math.min(recentMin ?? highest.fid, highest.fid - RECENT_FIDS);
-		settled.set(direction, Math.max(lowest, tail));
-	}
-	return {
-		min: (direction: Direction) => mins.get(direction),
-		before: (direction: Direction, fid: string) => {
-			const floor = settled.get(direction);
-			const parsed = parseFid(fid);
-			return floor !== undefined && parsed !== undefined && parsed < floor;
-		}
-	} satisfies OrderFloors;
+	const sales = computeDirectionFloor(salesAsc.rows, salesDesc.rows);
+	const purchasing = computeDirectionFloor(purchasingAsc.rows, purchasingDesc.rows);
+	return makeOrderFloors({
+		...(sales === undefined ? {} : { sales }),
+		...(purchasing === undefined ? {} : { purchasing })
+	});
 });
 /** The orders held here by `<direction>:<Kingdee id>`, of those ids. */
 export const ordersHere = Effect.fnUntraced(function* (

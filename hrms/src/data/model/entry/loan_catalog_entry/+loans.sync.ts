@@ -1,5 +1,10 @@
 import { sync } from '@norbital-ai/fuselage';
-import { lawCoded, refuseRepeats, sheetStints, stintOn } from '../../../../lib/workbook_rows.js';
+import {
+	lawCoded,
+	refuseRepeats,
+	sheetStints,
+	stintOn
+} from '../../../../service/workbook_rows/io.js';
 
 /** What makes two loans one: the stint, the catalogue row, the principal and the repayment period. */
 const keyOf = (row: {

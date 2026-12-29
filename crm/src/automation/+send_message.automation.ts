@@ -1,5 +1,6 @@
 import { automation } from '@norbital-ai/fuselage';
-import { conversationId, TURN_STATE, workspaceMail } from '../lib/conversations.js';
+import { TURN_STATE } from '../service/conversations/+service.js';
+import { conversationId, workspaceMail } from '../service/conversations/io.js';
 
 /**
  * A message to a client: a reply in its thread through the workspace connection the conversation is on (by mail or in

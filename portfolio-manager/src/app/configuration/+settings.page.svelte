@@ -14,7 +14,7 @@
 		CHAT_DRIVERS,
 		HANDLE_FIELD_BY_DRIVER,
 		resolveDeliveryChannel
-	} from '../../lib/portfolio/channel.ts';
+	} from '../../service/channel/+service.ts';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;

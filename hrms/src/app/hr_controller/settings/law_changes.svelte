@@ -16,9 +16,14 @@
 		type TimelineEntry
 	} from '@norbital-ai/ui';
 	import { Cluster, Stack } from '@norbital-ai/ui/layout';
-	import { inForce, leaves, type Change } from '../../../lib/dated.js';
-	import { LAW_DEPTH } from '../../../data/model/jurisdiction/service/law.js';
-	import { isJsonObject, stableJson, type Json, type JsonObject } from '../../../lib/foundation.js';
+	import { inForce, leaves, type Change } from '../../../service/dated/+service.js';
+	import { LAW_DEPTH } from '../../../service/law_fold/+service.js';
+	import {
+		isJsonObject,
+		stableJson,
+		type Json,
+		type JsonObject
+	} from '../../../service/foundation/+service.js';
 	import { familyLabel } from '../../../lib/ui/settings/family_label.js';
 	import { changeOf, standingChanges, type LawChange } from '../../../lib/ui/settings/law_save.js';
 

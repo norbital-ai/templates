@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { REPEATS } from '../../../lib/matching.js';
+import { REPEATS } from '../../../service/matching/+service.ts';
 
 /**
  * The open start times `portal_quote` offered a customer for a service at their address; a booking takes one of them.

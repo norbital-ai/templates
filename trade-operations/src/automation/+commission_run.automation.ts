@@ -11,16 +11,17 @@ import {
 } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect } from 'effect';
 import {
+	commissionTotals,
 	correctionLines,
 	monthLines,
 	sameLines,
 	settled,
 	type OwnedLine,
 	type Paid
-} from '../lib/commission-run.js';
-import { commissionTotals, readCommission } from '../lib/monthly-commission.js';
-import { firstOfMonth } from '../lib/period.js';
-import { currencyDigits } from '../lib/purchase-listing.js';
+} from '../service/commission/+service.js';
+import { readCommission } from '../service/commission/io.js';
+import { firstOfMonth } from '../service/period/+service.js';
+import { currencyDigits } from '../service/quantities/+service.js';
 
 type Run = QueryRow<'commission_runs', 'row'>;
 /** How soon a draft that missed a change while its closing waited looks again. */
@@ -217,7 +218,7 @@ const workMonth = Effect.fnUntraced(function* (
 		const figures = own
 			? {
 					invoices: total?.invoices ?? 0,
-					earned: total ? Decimal.text(total.amount, currencyDigits(total.currency)) : '0'
+					earned: total ? total.amount : '0'
 				}
 			: null;
 		const before = statement ? (lines.get(statement.id) ?? []) : [];

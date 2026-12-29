@@ -20,7 +20,7 @@
 	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { isMessageKey } from './format.js';
-	import { reviewPairsFrom } from './suspicion-evidence.js';
+	import { reviewPairsFrom } from '../service/suspicion_evidence/+service.js';
 
 	let {
 		ctx,

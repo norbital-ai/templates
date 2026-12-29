@@ -1,14 +1,25 @@
-import { printAmounts } from './print-amounts.js';
-import { BigDecimal, Effect, Schema } from 'effect';
+import { Effect, Schema } from 'effect';
 import type { AutomationCtx, Id, Row } from '@norbital-ai/fuselage';
 import * as Base64 from 'effect/encoding/Base64';
-import { numeric, snapshot, type Terms } from '../commercial.js';
-import { paymentTiming } from '../contract-terms.js';
-import { orderLocale } from '../order-trade.js';
-import type { Reader } from '../reads.js';
-import { displayUnit, qtyToDisplay } from '../unit-display.js';
-import { DEFAULT_VALIDITY_MONTHS } from '../workspace-defaults.js';
+import type { Terms } from '../../service/commercial/+service.js';
+import {
+	contractKind,
+	currentTemplate,
+	documentTemplateProblem,
+	newestFirst
+} from '../../service/document/+service.js';
+import {
+	batchDates,
+	buildPrintValues,
+	prepareOrderDocument,
+	renderPrintLayoutHtml,
+	type OrderPreviewMode,
+	type PrintFields
+} from '../../service/order_document/+service.js';
+import type { Reader } from '../../service/reads/io.js';
 import { commercialDocument, escape, paragraphs } from './commercial-document.js';
+
+export { batchDates, contractKind, currentTemplate, newestFirst, type OrderPreviewMode };
 
 type ConvertSource = Parameters<AutomationCtx['convert']['document']>[0];
 export class DocumentUnavailable extends Schema.TaggedError<DocumentUnavailable>()(
@@ -18,15 +29,23 @@ export class DocumentUnavailable extends Schema.TaggedError<DocumentUnavailable>
 	}
 ) {}
 
-const variables = ['reference', 'title', 'agreement', 'version'];
 export function validateDocumentTemplate(body: string): Effect.Effect<void, DocumentUnavailable> {
-	if (!body.trim() || !body.includes('{agreement}'))
-		return Effect.fail(new DocumentUnavailable({ message: 'Agreement required' }));
-	for (const [, key] of body.matchAll(/\{([^{}]+)\}/g))
-		if (!variables.some((name) => name === key))
-			return Effect.fail(new DocumentUnavailable({ message: 'Unknown variable' }));
-	return Effect.void;
+	const problem = documentTemplateProblem(body);
+	return problem === null
+		? Effect.void
+		: Effect.fail(new DocumentUnavailable({ message: problem }));
 }
+
+const currencySymbolOf = (currency: string): string => {
+	// fuselage-check:allow intl-per-call -- once per printed document, in its currency
+	const symbol = new Intl.NumberFormat('en', {
+		style: 'currency',
+		currency,
+		currencyDisplay: 'narrowSymbol'
+	});
+	return symbol.formatToParts(0).find((part) => part.type === 'currency')?.value ?? currency;
+};
+
 const tableStyles = `
 	h1 { text-align: center; margin: 0 0 5mm; }
 	.terms { margin-bottom: 4mm; }
@@ -48,29 +67,6 @@ function documentPage(title: string, content: string, locale: Row<'document_temp
 }
 type DocumentTemplate = Row<'document_templates'>;
 
-type DocumentKind = DocumentTemplate['kind'];
-/** Which commercial document the user explicitly chose to preview (`quotation` or `contract`), untethered from Kingdee link state. */
-export type OrderPreviewMode = 'quotation' | 'contract';
-/** What a contract preview prints as: a sales contract, or a purchase contract. */
-export const contractKind = (direction: Row<'orders'>['direction']): DocumentKind =>
-	direction === 'purchasing' ? 'purchase_contract' : 'sales_contract';
-const templateKind = (
-	direction: Row<'orders'>['direction'],
-	mode: OrderPreviewMode
-): DocumentKind => (mode === 'quotation' ? 'quotation' : contractKind(direction));
-/** Newest version first; an upgraded workspace's equal versions order by id. */
-export const newestFirst = (
-	a: Pick<DocumentTemplate, 'id' | 'version'>,
-	b: Pick<DocumentTemplate, 'id' | 'version'>
-) => Number(b.version) - Number(a.version) || b.id.localeCompare(a.id);
-/** A case's current layout in one language: its newest published version. */
-export function currentTemplate<
-	T extends Pick<DocumentTemplate, 'id' | 'kind' | 'locale' | 'status' | 'version'>
->(rows: readonly T[], kind: DocumentKind, locale: DocumentTemplate['locale']) {
-	return rows
-		.filter((row) => row.status === 'published' && row.kind === kind && row.locale === locale)
-		.sort(newestFirst)[0];
-}
 function templateValues(
 	template: Pick<DocumentTemplate, 'version'>,
 	seal: Terms,
@@ -113,278 +109,74 @@ function templateBody(
 		Effect.map(() => template.body.replace(/\{([^{}]+)\}/g, (_, key: string) => values[key] ?? ''))
 	);
 }
-type PrintFields = Readonly<Record<string, string>>;
-
-type PrintContext = {
-	owner: string;
-	logistics_handler: string;
-	party_address: string;
-	party_phone: string;
-	/** Each delivery date with its quantity, where the order ships in several batches. */
-	batch_dates: string | null;
-	products: ReadonlyMap<string, { brand: string; brand_en: string; producing_area: string }>;
-};
-function printValues(
-	template: DocumentTemplate,
-	seal: Terms,
-	reference: string,
-	date: string,
-	agreement: string,
-	termsText: string,
-	context: PrintContext
-) {
-	if (!template.print_layout) return null;
-	const amounts = printAmounts(seal, template.locale);
-	return {
-		file: template.print_layout,
-		fields: {
-			...amounts.fields,
-			title: template.title,
-			reference,
-			order_title: seal.party_name,
-			party: seal.party_name,
-			ordered_on: date,
-			currency: seal.currency,
-			valid_until: seal.valid_until,
-			payment_terms: seal.payment_terms,
-			payment_timing: paymentTiming(seal.payment_terms),
-			shipping_terms: seal.shipping_terms,
-			packaging: seal.packaging,
-			// a layout's own words for whom it names: the buyer on a sale, the supplier on a purchase
-			buyer_contact: seal.contact.name,
-			buyer_mobile: seal.contact.phone,
-			buyer_email: seal.contact.email,
-			customer_po_no: seal.party_order_no,
-			delivery_address: seal.delivery_address,
-			delivery_date: context.batch_dates ?? seal.delivery_on,
-			contract_remarks: seal.contract_remarks,
-			party_code: seal.party_code,
-			party_address: context.party_address,
-			party_phone: context.party_phone,
-			owner: context.owner,
-			logistics_handler: context.logistics_handler,
-			terms: termsText.trim(),
-			agreement,
-			net: seal.net,
-			tax: seal.tax,
-			total: seal.total
-		},
-		lines: amounts.lines.map(({ line, ...amount }) => ({
-			...amount,
-			...(context.products.get(line.product) ?? { brand: '', brand_en: '', producing_area: '' }),
-			product: line.product_name,
-			product_code: line.product_code,
-			product_spec: line.product_spec ?? '',
-			unit: line.unit,
-			quantity: line.quantity,
-			unit_price: line.unit_price,
-			discount: line.discount_pct,
-			tax_rate: line.tax_rate,
-			net: line.net,
-			tax: line.tax,
-			total: line.total
-		}))
-	};
-}
 
 export function renderPrintLayout(
 	source: string,
 	fields: PrintFields,
 	lines: readonly PrintFields[]
 ): Effect.Effect<string, DocumentUnavailable> {
-	const sections = source.split(/\{\{#lines\}\}([\s\S]*?)\{\{\/lines\}\}/);
-	if (sections.length > 3 || sections.some((part) => /\{\{[#/]/.test(part)))
-		return Effect.fail(new DocumentUnavailable({ message: 'Use one matched print line block' }));
-	const fill = (html: string, values: PrintFields): Effect.Effect<string, DocumentUnavailable> => {
-		let missing: string | null = null;
-		const rendered = html.replace(/\{\{([a-z_][a-z0-9_]*)\}\}/g, (_, key: string) => {
-			if (!Object.hasOwn(values, key)) {
-				missing ??= key;
-				return '';
-			}
-			return escape(values[key] ?? '');
-		});
-		return missing !== null
-			? Effect.fail(new DocumentUnavailable({ message: `Unknown print field: ${missing}` }))
-			: Effect.succeed(rendered);
-	};
-	const [head, block, tail] = sections;
-	if (head !== undefined && block !== undefined && tail !== undefined) {
-		return Effect.gen(function* () {
-			const renderedHead = yield* fill(head, fields);
-			const renderedLines = yield* Effect.forEach(lines, (line) =>
-				fill(block, { ...fields, ...line })
-			);
-			const renderedTail = yield* fill(tail, fields);
-			return renderedHead + renderedLines.join('') + renderedTail;
-		});
-	}
-	return fill(source, fields);
+	const rendered = renderPrintLayoutHtml(source, fields, lines);
+	return rendered.ok
+		? Effect.succeed(rendered.html)
+		: Effect.fail(new DocumentUnavailable({ message: rendered.message }));
 }
 
 /** The orders' terms, parties, lines, and the published layouts: one read for every document printed together. */
-export const readDocuments = <E>({ query }: Reader<E>, orders: readonly Id<'orders'>[]) =>
+export const readDocuments = <E>(ctx: Reader<E>, orders: readonly Id<'orders'>[]) =>
 	Effect.all(
 		{
-			orders: query.orders({
+			orders: ctx.query.orders({
 				name: 'document',
 				where: { id: { in: [...orders] } },
 				limit: Math.max(1, orders.length)
 			}),
-			document_templates: query.document_templates({
+			document_templates: ctx.query.document_templates({
 				name: 'default',
 				where: { status: { eq: 'published' } }
 			}),
-			commercial_settings: query.commercial_settings({
+			commercial_settings: ctx.query.commercial_settings({
 				name: 'default',
 				where: { code: { eq: 'default' } },
 				limit: 1
 			}),
 			// the seller's people by name: every member reads the directory
-			sys_user: query.sys_user({ name: 'directory' })
+			sys_user: ctx.query.sys_user({ name: 'directory' })
 		},
 		{ concurrency: 'unbounded' }
 	);
 export type DocumentAnswer = Effect.Success<ReturnType<typeof readDocuments>>;
-/** A quantity grouped, to every place it has, without trailing zeros. */
-const grouped = new Intl.NumberFormat('en', { maximumFractionDigits: 100 });
-/** `2026-12-04 (1,990 MT), 2026-12-11 (5 MT)`: what ships when, or `null` where the order ships on one date. */
-export function batchDates(
-	groups: readonly { readonly id: string; readonly estimated_delivery_date: string }[],
-	lines: readonly {
-		readonly group: string | null;
-		readonly quantity: string;
-		readonly unit: string;
-	}[],
-	locale: DocumentTemplate['locale']
-): string | null {
-	const dated = groups.flatMap((group) => {
-		const own = lines.filter((line) => line.group === group.id);
-		if (own.length === 0) return [];
-		const units = new Map<string, BigDecimal.BigDecimal>();
-		for (const line of own)
-			units.set(
-				line.unit,
-				BigDecimal.sum(
-					units.get(line.unit) ?? BigDecimal.fromBigInt(0n),
-					BigDecimal.fromStringUnsafe(line.quantity)
-				)
-			);
-		const amounts = [...units].map(([unit, total]) => {
-			const shown = qtyToDisplay(BigDecimal.format(total), unit) ?? BigDecimal.format(total);
-			return `${grouped.format(numeric(shown))} ${displayUnit(unit, locale) || unit}`;
-		});
-		return [
-			locale === 'zh'
-				? `${group.estimated_delivery_date}（${amounts.join('、')}）`
-				: `${group.estimated_delivery_date} (${amounts.join(', ')})`
-		];
-	});
-	return dated.length < 2 ? null : dated.join(locale === 'zh' ? '、' : ', ');
-}
+
 /** An order's current terms in the chosen published layout (`quotation` or `contract`), independent of link state. */
 export const orderDocument = Effect.fnUntraced(function* (
 	answer: DocumentAnswer,
 	id: Id<'orders'>,
 	mode: OrderPreviewMode = 'contract'
 ) {
-	const order = answer.orders.rows.find((row) => row.id === id);
-	if (!order) return yield* new DocumentUnavailable({ message: 'Commercial document unavailable' });
-	const reference = order.number;
-	const purchase = order.direction === 'purchasing';
-	const kind = templateKind(order.direction, mode);
-	const locale = orderLocale(order.trade);
-	// pick the published layout for the chosen kind and derived locale (falling back to the other locale if only one is published, e.g. purchase contracts)
-	const template =
-		currentTemplate(answer.document_templates.rows, kind, locale) ??
-		currentTemplate(answer.document_templates.rows, kind, locale === 'zh' ? 'en' : 'zh');
-	if (!template)
-		return yield* new DocumentUnavailable({ message: 'errors.document_layout_unpublished' });
-	if (!order.party || !order.lines.length)
-		return yield* new DocumentUnavailable({ message: 'Draft document is incomplete' });
-	const lines = order.lines.flatMap(({ product, packaging: _packaging, ...line }) =>
-		// a customer or supplier reads the SKU's own code, never Kingdee's key for it
-		product
-			? [
-					{
-						...line,
-						product: product.id,
-						product_code: product.source_number ?? line.product_code
-					}
-				]
-			: []
-	);
-	if (lines.length !== order.lines.length)
-		return yield* new DocumentUnavailable({ message: 'Draft document is incomplete' });
-	// derive printed packaging from line-level Kingdee packaging selections
-	const linePackagings = [
-		...new Set(
-			order.lines.map((line) => line.packaging?.name?.trim() ?? '').filter((name) => name !== '')
-		)
-	];
-	const packaging = linePackagings.join(template.locale === 'zh' ? '、' : ', ');
-	// documents list lines as they were entered; the snapshot keeps its own (id) order
-	const entered = new Map(order.lines.map((line) => [line.id, line.created_at]));
-	const validity = answer.commercial_settings.rows[0]?.validity_months ?? DEFAULT_VALIDITY_MONTHS;
-	const sealed = snapshot(order, order.party, lines, template.version, validity, {
-		payment_terms: order.payment_terms?.name ?? '',
-		contact: {
-			name: order.contact?.name ?? '',
-			phone: order.contact?.phone ?? '',
-			email: order.contact?.email ?? ''
-		},
-		packaging
-	});
-	const terms = {
-		...sealed,
-		lines: [...sealed.lines].sort(
-			(a, b) =>
-				(entered.get(a.id) ?? '').localeCompare(entered.get(b.id) ?? '') || a.id.localeCompare(b.id)
-		)
-	};
-	const names = new Map(answer.sys_user.rows.map((user) => [user.id, user.name]));
-	const agreement = commercialDocument(terms, template.locale, reference, order.ordered_on).text;
+	const prepared = prepareOrderDocument(answer, id, mode);
+	if (!prepared.ok) return yield* new DocumentUnavailable({ message: prepared.message });
+	const { template, terms, reference, orderedOn, filename, stamp, letterhead, context } = prepared;
+	const agreement = commercialDocument(terms, template.locale, reference, orderedOn).text;
 	const text = yield* templateBody(template, terms, reference, agreement);
 	const termsText = yield* templateBody(template, terms, reference, '');
-	const html = yield* renderTableDocument(template, terms, reference, order.ordered_on);
+	const html = yield* renderTableDocument(template, terms, reference, orderedOn);
 	return {
 		title: template.title,
 		html,
-		filename: `${reference}-${mode === 'quotation' ? 'quotation' : 'contract'}.pdf`,
+		filename,
 		reference,
 		template_version: template.version,
-		// the seller's stamp goes on its quotations and sales contracts, never on a purchase contract
-		stamp: kind === 'purchase_contract' ? null : (template.contract_stamp ?? null),
-		letterhead: template.letterhead ?? null,
-		print: printValues(template, terms, reference, order.ordered_on, text, termsText, {
-			owner: names.get(order.owner) ?? '',
-			logistics_handler: (order.logistics_handler && names.get(order.logistics_handler)) ?? '',
-			party_address: order.party.address ?? '',
-			party_phone: order.party.phone ?? '',
-			batch_dates: batchDates(
-				order.groups.toSorted((a, b) =>
-					a.estimated_delivery_date.localeCompare(b.estimated_delivery_date)
-				),
-				order.lines,
-				template.locale
-			),
-			products: new Map(
-				order.lines.flatMap(({ product }) =>
-					product
-						? [
-								[
-									product.id,
-									{
-										brand: product.brand?.name ?? '',
-										brand_en: product.brand_en ?? '',
-										producing_area: product.producing_area ?? ''
-									}
-								] as const
-							]
-						: []
-				)
-			)
-		})
+		stamp,
+		letterhead,
+		print: buildPrintValues(
+			template,
+			terms,
+			reference,
+			orderedOn,
+			text,
+			termsText,
+			context,
+			currencySymbolOf(terms.currency)
+		)
 	};
 });
 
@@ -403,7 +195,7 @@ export function documentSource<E>(
 		html: string;
 		stamp: Artwork['contract_stamp'];
 		letterhead: Artwork['letterhead'];
-		print: ReturnType<typeof printValues>;
+		print: ReturnType<typeof buildPrintValues>;
 	},
 	read: (
 		file: NonNullable<Artwork['contract_stamp']>,

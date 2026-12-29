@@ -13,8 +13,8 @@
 		use_act
 	} from '@norbital-ai/ui';
 	import { AppShell, Cluster, Cover, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { addMonths, monthEnd, monthStart } from '../../lib/calculations.js';
-	import type { Product } from '../../lib/products.js';
+	import { addMonths, monthEnd, monthStart } from '../../service/calculations/+service.ts';
+	import type { Product } from '../../service/products/+service.ts';
 	import {
 		CHANGES,
 		cachedReport,

@@ -1,6 +1,6 @@
 import { model, type WriteCtx } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { TRADE_SPECIALTIES } from '../../../lib/trades.js';
+import { TRADE_SPECIALTIES } from '../../../service/trades/+service.js';
 
 const validateDerivedItemRefs = Effect.fnUntraced(function* (
 	rows: readonly {

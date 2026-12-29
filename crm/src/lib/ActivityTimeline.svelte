@@ -21,8 +21,11 @@
 	} from '@norbital-ai/ui';
 	import { Cluster, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import ConversationSlice from './ConversationSlice.svelte';
-	import type { ActivityKindChoice } from './activity-create.js';
-	import { activitySlices, type TimelineItem } from './activity-timeline.js';
+	import {
+		activitySlices,
+		type ActivityKindChoice,
+		type TimelineItem
+	} from '../service/activity_timeline/+service.js';
 	import {
 		clearRecordingDraft,
 		loadRecordingDraft,

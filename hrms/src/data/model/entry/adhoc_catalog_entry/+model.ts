@@ -3,9 +3,9 @@ import { Effect } from 'effect';
 import { entryDelete, entryWrite } from '../service/entries.js';
 import { applyRegisteredEffects } from '../../jurisdiction/service/registrations.js';
 import { refusing } from '../../payroll_run/service/refusals.js';
-import { jsonObject } from '../../../../lib/foundation.js';
+import { jsonObject } from '../../../../service/foundation/+service.js';
 import { capBreach } from '../service/deduction_cap.js';
-import { adhocDeducts } from '../../../../lib/deduction_cap.js';
+import { adhocDeducts } from '../../../../service/deduction_cap/+service.js';
 import type { Id, WriteCtx } from '@norbital-ai/fuselage';
 
 /** No ad hoc deduction takes its month past the jurisdiction's deduction cap (`capBreach`), as the act leaves the month. */

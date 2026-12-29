@@ -1,7 +1,8 @@
 import type { Id } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
-import { driveRequest, poolOf, poolRequest, withDrive } from './dispatch.js';
-import { lookups, type Point } from './matching.js';
+import { driveRequest, poolOf, poolRequest, withDrive } from '../service/pool/+service.ts';
+import { lookups, type Point } from '../service/matching/+service.ts';
+import { zoneClock } from '../service/pool/io.ts';
 
 /** The pool as the page sees it now. Past its read caps it refuses, as `loadPool` does, rather than leave out a hold. */
 export function livePool(
@@ -14,7 +15,7 @@ export function livePool(
 		const w = window();
 		const z = zone();
 		if (w === null) return null;
-		const request = poolRequest(w.from, w.to, z);
+		const request = poolRequest(w.from, w.to, zoneClock(z));
 		return {
 			w,
 			z,
@@ -45,12 +46,14 @@ export function livePool(
 					{ scheduling_settings, providers, appointments, provider_time_off },
 					read.w.from,
 					read.w.to,
-					read.z
+					zoneClock(read.z)
 				);
 	});
 	const legs = $derived.by(() => {
 		const s = spots();
-		return pool === undefined || read === null || s === null ? undefined : lookups(pool, s, read.z);
+		return pool === undefined || read === null || s === null
+			? undefined
+			: lookups(pool, s, zoneClock(read.z));
 	});
 	const drive = $derived(
 		legs === undefined || legs.length === 0 ? null : ctx.query.drive_times(driveRequest(legs))

@@ -1,5 +1,5 @@
 import ExcelJSBrowser from 'exceljs/dist/exceljs.bare.min.js';
-import type { JsonObject } from '../../../../../lib/contracts.js';
+import type { JsonObject } from '../../../../../service/contracts/io.js';
 import type { PayslipBreakdown } from '../payslip_breakdown.js';
 import {
 	addDetailSheet,

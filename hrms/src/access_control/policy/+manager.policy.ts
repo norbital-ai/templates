@@ -1,5 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
-import { READ_ALL } from './grants.js';
+import { READ_ALL } from '../../service/policy_grants/+service.js';
 
 export default policy({
 	description:

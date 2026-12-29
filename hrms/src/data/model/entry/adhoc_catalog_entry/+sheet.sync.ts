@@ -1,5 +1,10 @@
 import { sync } from '@norbital-ai/fuselage';
-import { lawCoded, refuseRepeats, sheetStints, stintOn } from '../../../../lib/workbook_rows.js';
+import {
+	lawCoded,
+	refuseRepeats,
+	sheetStints,
+	stintOn
+} from '../../../../service/workbook_rows/io.js';
 
 /** What makes two ad hoc entries one: the stint, the catalogue row, the day, the amount and what it is for. */
 const keyOf = (row: {

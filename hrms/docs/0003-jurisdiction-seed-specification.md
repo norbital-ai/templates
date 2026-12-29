@@ -59,7 +59,7 @@ law
 - A row's code is its key. A row holds no `id` and no `code` field.
 - Rows name each other by code: a catalogue row its `subtotal`, a statutory row its `employer_cost_subtotal`, a subtotal its `previous`. The first subtotal has no `previous`.
 - A row's fields are those [the model specification](0002-model-specification.md#4-catalogues) lists for its family.
-- The shape is closed and written once, in `src/lib/contracts.ts`: `LawBlocks` names the blocks above and `LawRows` the fields of a row of each family, with the values of every closed set. A key neither names, a misspelt one included, is refused when the law is saved ([the architecture](0001-hrms-calculation-architecture.md#how-the-law-changes)), and `tests/configuration/seeded_laws.test.ts` holds the shipped laws to it.
+- The shape is closed and written once, in `src/service/contracts/+service.ts` (and `src/service/contracts/io.ts`): `LawBlocks` names the blocks above and `LawRows` the fields of a row of each family, with the values of every closed set. A key neither names, a misspelt one included, is refused when the law is saved ([the architecture](0001-hrms-calculation-architecture.md#how-the-law-changes)), `bunx fuselage check` validates the shipped seed packs, and `src/service/contracts/+verify.tla.ts` formally verifies the law contract.
 - A row's `lookup` is open but for the keys the code reads by name, which have a set shape: a leave row's `window` (`SERVICE_YEAR`, `LIFETIME`, `EVENT`; left out, the row counts by the year), `unit`, `proration`, `eligibility.gender`, `eligibility.engagement` and `accounts`; a claim row's `window`; an ad hoc row's `accounts`; a statutory row's `below_zero`.
 
 ## 4. Changes
@@ -85,7 +85,7 @@ Formulas select an evidenced base and assess an amount. The ledger service owns 
 - Legal distinctions and dated exceptions are preserved. Splitting a formula across more fields does not count as simplification.
 - Minification, opaque helpers and copied orchestration are rejected.
 - A rule or effect validates nothing the model's own write boundary already checks (the agreed rate, normal time, category, work region and shift length). Seed JSON holds law, not guards.
-- The statutory parameter declarations are authored in the seed, on each law's first change, in the part of JSON Schema that `Declared` (`src/lib/contracts.ts`) names: no other keyword. A formula reads only a parameter its law declares, and a leave row's `eligibility.marital_status` is one of the values the `marital_status` parameter lists; the save refuses either otherwise. A value HR records is checked against the same declaration when it is written ([the model specification](0002-model-specification.md#6-employer-employee-and-calendar)).
+- The statutory parameter declarations are authored in the seed, on each law's first change, in the part of JSON Schema that `Declared` (`src/service/contracts/io.ts`) names: no other keyword. A formula reads only a parameter its law declares, and a leave row's `eligibility.marital_status` is one of the values the `marital_status` parameter lists; the save refuses either otherwise. A value HR records is checked against the same declaration when it is written ([the model specification](0002-model-specification.md#6-employer-employee-and-calendar)).
 - A row's `lookup` declares no shape: the save refuses a formula that reads a value neither the row nor the shared lookup holds, so read an optional one with `get(ctx.lookup, '<key>', <default>)`.
 - A formula is a function body that returns its answer. One list, in `expressions.ts`, decides what it may hold, for the save and for the run alike, so a formula that saves is one a run can read:
   - statements `const`, `let`, `if`, `for`, `for…of`, `continue`, `return` and `throw`; arrow functions; `?:`, `&&`, `||`, `??`, `?.`; the operators `+ - * / %` and their assignments, and the comparisons;
@@ -125,7 +125,7 @@ Formulas select an evidenced base and assess an amount. The ledger service owns 
 - Where the authority's page refuses a reader, cite a copy that opens, in this order: the authority's own API or file endpoint; another official host carrying the same text; a dated `web.archive.org` snapshot of the page (`/web/<timestamp>/<url>`, with `id_` or `if_` after the timestamp for a PDF).
 - A source that does not open is not cited: the reference names its instrument with no link, or goes. Research takes no host as a place to read unless a reference cites it directly.
 - A reference says what its source says. Where the seed's method goes beyond the source's words, the quote names the method and why.
-- A test (`tests/configuration/seeded_laws.test.ts`) loads the shipped laws and refuses a reference that cites a host below. It opens no page, so pack maintenance still reviews that each cited copy opens and that a reference's wording says what its source says.
+- Pack maintenance reviews the shipped laws so no reference cites a host below, each cited copy opens for a plain reader, and each reference's wording says what its source says.
 
 These hosts refuse a plain reader. The seed cites the copy on the right instead:
 

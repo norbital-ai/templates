@@ -1,9 +1,11 @@
 import { Array as Arr, Effect, Option, Schema } from 'effect';
 import { id_of, type EffectCtx } from '@norbital-ai/fuselage';
 import { UNNAMED, contextReads, evaluate } from './expressions.js';
-import { Refusal, isJsonObject } from '../../../../lib/foundation.js';
-import { Day, JsonObject, mayHold, settingsConstants } from '../../../../lib/contracts.js';
-import { idsOf, refId, restOf, type Reader } from '../../../../lib/reads.js';
+import { Refusal, isJsonObject } from '../../../../service/foundation/+service.js';
+import { Day, JsonObject, mayHold } from '../../../../service/contracts/io.js';
+import { settingsConstants } from '../../../../service/contracts/+service.js';
+import { idsOf, restOf, type Reader } from '../../../../service/reads/io.js';
+import { refId } from '../../../../service/foundation/+service.js';
 import type { Law } from './law.js';
 import {
 	DATED,
@@ -56,9 +58,11 @@ const assertPlaced = Effect.fnUntraced(function* (
 		const codes = new Set(law.rows[catalog].map((row) => String(row.code)));
 		const unknown = at.find((index) => !codes.has(String(rows[index]?.catalog_code)));
 		if (unknown !== undefined)
-			return yield* new Refusal({
-				message: `${String(rows[unknown]?.catalog_code)} is not a row of the law this company follows (${law.code}).`
-			});
+			return yield* Effect.fail(
+				new Refusal({
+					message: `${String(rows[unknown]?.catalog_code)} is not a row of the law this company follows (${law.code}).`
+				})
+			);
 	}
 	for (const row of rows) {
 		const stint = rangeObject(stintOf(row)?.parts.stint.effective_range);
@@ -71,9 +75,11 @@ const assertPlaced = Effect.fnUntraced(function* (
 				(day < from || (after_last_day !== true && to !== null && day > to))
 		);
 		if (outside !== undefined)
-			return yield* new Refusal({
-				message: `${String(outside)} is outside this employment (${from} to ${to ?? 'now'}).`
-			});
+			return yield* Effect.fail(
+				new Refusal({
+					message: `${String(outside)} is outside this employment (${from} to ${to ?? 'now'}).`
+				})
+			);
 	}
 });
 
@@ -107,7 +113,7 @@ const refuseIneligible = Effect.fnUntraced(function* (
 			const context = { entry, subject, lookup: constantsFor(law, item) };
 			const answer = yield* evaluated(source, context, field);
 			if (typeof answer !== 'boolean')
-				return yield* new Refusal({ message: `${field}: must return a boolean.` });
+				return yield* Effect.fail(new Refusal({ message: `${field}: must return a boolean.` }));
 			if (answer) continue;
 			const who = subject.employment.employee_number;
 			const why = typeof item.description === 'string' ? ` (${item.description})` : '';
@@ -116,7 +122,7 @@ const refuseIneligible = Effect.fnUntraced(function* (
 					'Open the row under Settings → Catalog to see what it needs, correct the entry or the company and employee facts it reads, then save again.'
 			);
 		}
-	if (refused.length > 0) return yield* new Refusal({ message: refused.join('\n') });
+	if (refused.length > 0) return yield* Effect.fail(new Refusal({ message: refused.join('\n') }));
 });
 
 /**
@@ -308,9 +314,11 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 		const action = effect.target_action;
 		// `checkLaw` holds a law to these: a stored row that breaks them fails here, never in silence
 		if (effect.target_collection !== 'obligation' || (action !== 'create' && action !== 'update'))
-			return yield* new Refusal({
-				message: `${code}: target_action must be create or update, and its target_collection obligation.`
-			});
+			return yield* Effect.fail(
+				new Refusal({
+					message: `${code}: target_action must be create or update, and its target_collection obligation.`
+				})
+			);
 		const { entry, lookup } = read;
 		const context = {
 			...read,
@@ -320,7 +328,9 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 		if (!(yield* holds(effect, context))) continue;
 		const emitted = taskRows(yield* evaluated(effect.effects, context, `${code}.effects`));
 		if (Option.isNone(emitted))
-			return yield* new Refusal({ message: `${code}.effects: must return a list of records.` });
+			return yield* Effect.fail(
+				new Refusal({ message: `${code}.effects: must return a list of records.` })
+			);
 		// Group individual payroll findings before the import. Leave employer-wide
 		// period keys intact (e.g. one remittance shared by two payroll runs).
 		const { form } = lookup;
@@ -340,7 +350,9 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 						((row.employee_id != null && row.employee_id !== entry.employee_id) ||
 							(row.employment_id != null && row.employment_id !== entry.employment_id)))
 				)
-					return yield* new Refusal({ message: `${code}: invalid payroll review scope.` });
+					return yield* Effect.fail(
+						new Refusal({ message: `${code}: invalid payroll review scope.` })
+					);
 				const key = `${law.code}:${code}:RUN:${run}`;
 				const group = reviews.get(key) ?? {
 					entity: row.entity_id,
@@ -363,13 +375,15 @@ export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects'
 					row.employee_id != null ||
 					row.employment_id != null
 				)
-					return yield* new Refusal({
-						message: `${code}: expected an employer filing with a deadline.`
-					});
+					return yield* Effect.fail(
+						new Refusal({
+							message: `${code}: expected an employer filing with a deadline.`
+						})
+					);
 				const year = String(Number(row.due_on.slice(0, 4)) - 1);
 				const bundle = annual.get(run) ?? { entity: row.entity_id, year, duties: new Map() };
 				if (bundle.year !== year)
-					return yield* new Refusal({ message: `${code}: inconsistent tax years.` });
+					return yield* Effect.fail(new Refusal({ message: `${code}: inconsistent tax years.` }));
 				bundle.duties.set(code, { due: row.due_on, form });
 				annual.set(run, bundle);
 			}

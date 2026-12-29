@@ -2,7 +2,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { Table } from '@norbital-ai/ui';
-	import { isController } from '../../lib/dispatch.js';
+	import { isController } from '../../service/dispatch/+service.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;

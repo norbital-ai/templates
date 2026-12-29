@@ -1,14 +1,14 @@
 import { Effect } from 'effect';
 import { isArray } from 'effect/Array';
 import { automation, classifier_of, files_of, type Id, type Where } from '@norbital-ai/fuselage';
-import { conversationId, jsonField, sentMailHandle, voiceNote } from '../lib/conversations.js';
+import { jsonField, sentMailHandle, voiceNote } from '../service/conversations/+service.js';
+import { MESSAGE_PARTS, selectBatch } from '../service/message_import/+service.js';
 import {
-	MESSAGE_PARTS,
+	conversationId,
 	messageImportWhere,
 	newestOf,
-	selectBatch,
 	skipRacedWrite
-} from '../lib/message-import.js';
+} from '../service/message_import/io.js';
 
 const OLDEST_PAGE = 50;
 const BATCH = 25;

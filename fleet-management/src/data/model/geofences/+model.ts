@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { polygonCentroid } from '../../../lib/geo.js';
+import { polygonCentroid } from '../../../service/geo/+service.ts';
 
 export default model('geofences', {
 	description: 'models.geofences.description',

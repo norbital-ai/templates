@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { CHARGE_TYPES } from '../../../../lib/charges.js';
+import { CHARGE_TYPES } from '../../../../service/charges/+service.ts';
 export default model('drawdown_charge', {
 	description: 'models.drawdown_charge.description',
 	icon: 'lucide:receipt',

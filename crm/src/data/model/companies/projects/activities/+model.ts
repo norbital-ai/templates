@@ -1,10 +1,11 @@
 import { DateTime, Effect } from 'effect';
 import { Instant, model } from '@norbital-ai/fuselage';
 import type { CreateInput, Row, StoredTree, WriteCtx } from '@norbital-ai/fuselage';
-import { customerForProject } from '../../../../../lib/customer.js';
-import { deriveFrom } from '../../../../../lib/derive.js';
-import { BEYOND_SOURCE, messageImportAllows } from '../../../../../lib/message-import.js';
-import { syncedChange } from '../../../../../lib/calendar.js';
+import { customerForProject } from '../../../../../service/customer/+service.js';
+import { deriveFrom } from '../../../../../service/evidence/io.js';
+import { BEYOND_SOURCE } from '../../../../../service/message_import/+service.js';
+import { messageImportAllows } from '../../../../../service/message_import/io.js';
+import { syncedChange } from '../../../../../service/calendar/+service.js';
 
 const SOURCE = [
 	'source_key',

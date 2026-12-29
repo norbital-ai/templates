@@ -27,9 +27,9 @@
 	import { Effect } from 'effect';
 	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { onDestroy, type Snippet } from 'svelte';
-	import type { Fact } from '../../dated_facts.js';
-	import { jsonObject, type Json } from '../../foundation.js';
-	import { mayWrite } from '../scopes/may_write.js';
+	import type { Fact } from '../../../service/dated/+service.js';
+	import { jsonObject, type Json } from '../../../service/foundation/+service.js';
+	import { mayWrite } from '../../../service/hr_access/+service.js';
 
 	type Relation = { targets: readonly string[] };
 	/** Something else dated on the same line of time (the day a stint began, its last day, a life event). */

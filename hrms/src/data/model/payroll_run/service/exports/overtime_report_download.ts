@@ -1,21 +1,14 @@
-import { Clock, Effect, Schema } from 'effect';
+import { Clock, DateTime, Effect, Schema } from 'effect';
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
-import { inForce } from '../../../../../lib/dated.js';
-import { dayIn, jsonObject } from '../../../../../lib/foundation.js';
-import {
-	byStint,
-	idsOf,
-	objectValue,
-	queryRows,
-	type AnyReader
-} from '../../../../../lib/reads.js';
-import { termsChange } from '../../../employee_profile/service/person.js';
+import { inForce } from '../../../../../service/dated/+service.js';
+import { byStint, jsonObject, objectValue } from '../../../../../service/foundation/+service.js';
+import { idsOf, queryRows, type AnyReader } from '../../../../../service/reads/io.js';
+import { termsChange, withStints } from '../../../employee_profile/service/person.js';
 import { employerOn } from '../../../entity/service/company.js';
 import { attended, contractsPaid, stretchOf } from '../../../roster_entry/service/attendance.js';
 import { attendanceOf, type PayWindow } from '../pay_cycle.js';
 import { PayslipBreakdown } from '../payslip_breakdown.js';
-import { withStints } from '../run_loader.js';
 import {
 	hoursOf,
 	overtimeWorkbookOf,
@@ -171,7 +164,13 @@ export const overtimeReportForRuns = Effect.fn('payroll.overtimeReportForRuns')(
 					payment_schedule: schedule
 				},
 				zone: text(entity.time_zone),
-				today: dayIn(yield* Clock.currentTimeMillis, text(entity.time_zone))
+				today: PlainDate.unsafe(
+					DateTime.formatIsoDate(
+						DateTime.makeZonedUnsafe(yield* Clock.currentTimeMillis, {
+							timeZone: text(entity.time_zone)
+						})
+					)
+				)
 			}
 		);
 		const people: OvertimePerson[] = [];

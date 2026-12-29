@@ -1,5 +1,5 @@
 import Excel from 'exceljs/dist/exceljs.bare.min.js';
-import { isIsoDate } from '../../../../lib/foundation.js';
+import { isIsoDate } from '../../../../service/foundation/+service.js';
 import {
 	type XlsxWorkbook,
 	styleDetailSheet
@@ -17,7 +17,7 @@ import {
 	tin,
 	withheld
 } from './annual.js';
-import { type TaxPerson, at, text } from './tax_people.js';
+import { type TaxPerson, at, text } from './tax_schema.js';
 import { cents } from './tax_return.js';
 import { escaped } from './ir8a.js';
 import { digits } from './lhdn.js';

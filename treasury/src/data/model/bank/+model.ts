@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { PRODUCT_CODES } from '../../../lib/products.js';
+import { PRODUCT_CODES } from '../../../service/products/+service.ts';
 /**
  * A bank the group holds trade and loan facilities with. How the team refers to it, its
  * cut-off time, and its facility terms word for word. Contacts and facilities hang off it.

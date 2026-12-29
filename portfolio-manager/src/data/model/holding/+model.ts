@@ -1,6 +1,6 @@
 import { model } from '@norbital-ai/fuselage';
-import { OWNER_HOLDING_FIELDS } from './fields.ts';
-import { withTotals } from './valuation.ts';
+import { OWNER_HOLDING_FIELDS } from '../../../service/holding/+service.ts';
+import { withTotals } from '../../../service/holding/io.ts';
 
 export default model('holding', {
 	description: 'models.holding.description',

@@ -13,7 +13,7 @@ import {
 } from '../../roster_entry/service/time_evidence.js';
 import { calculatePayroll } from './engine.js';
 import { sharesPay, type BackPayLine, type PayWages, type ProjectedDay } from './rates.js';
-import { addDays, daysIn } from '../../../../lib/foundation.js';
+import { addDays, daysIn } from '../../../../service/foundation/+service.js';
 import { breakdownOf, type PayslipBreakdown } from './payslip_breakdown.js';
 import {
 	leftIn,
@@ -41,7 +41,7 @@ import {
 	type People,
 	type Stretch
 } from './run_loader.js';
-import { covers } from '../../../../lib/dated.js';
+import { covers } from '../../../../service/dated/+service.js';
 
 /** Where a person stands as a month begins: what the months before it add up to, and what they already priced. */
 export interface Standing {

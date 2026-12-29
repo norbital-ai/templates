@@ -1,8 +1,8 @@
 import { automation, new_id, PlainDate, type WriteInput } from '@norbital-ai/fuselage';
 import { Effect, Hash, Schema } from 'effect';
 import { lawRead, lawsOf, standing } from '../data/model/jurisdiction/service/law.js';
-import { queryRows } from '../lib/reads.js';
-import { Refusal, stableJson } from '../lib/foundation.js';
+import { queryRows } from '../service/reads/io.js';
+import { Refusal, stableJson } from '../service/foundation/+service.js';
 import {
 	FAMILIES,
 	planChanges,

@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { idOf, idsOf } from '../../../lib/reads.js';
+import { idOf, idsOf } from '../../../service/reads/io.js';
 import { RECOVERY, linesOf, recoveryKey } from '../payroll_run/service/payslip_breakdown.js';
 import { applyRegisteredEffects } from '../jurisdiction/service/registrations.js';
 import { yearOf } from './service/annual.js';

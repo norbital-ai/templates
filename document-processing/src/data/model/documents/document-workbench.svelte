@@ -29,11 +29,13 @@
 	import { Effect, Schema } from 'effect';
 	import * as ReadonlyArray from 'effect/Array';
 	import * as Predicate from 'effect/Predicate';
-	import type { Check } from '../../../lib/checks.js';
-	import type { Place } from '../../../lib/reading.js';
-	import { fileName, report, type ReportLanguage } from '../../../lib/report.js';
-	import { SOURCE_FILE } from '../../../lib/source-file.js';
-	import { corrected, rowsOf, valuesOf, type Value } from '../../../lib/values.js';
+	import en from '../../../i18n/+messages.js';
+	import zh from '../../../i18n/+zh.messages.js';
+	import type { Check } from '../../../service/checks/+service.js';
+	import type { Place } from '../../../service/reading/+service.js';
+	import { fileName, report, type ReportLanguage } from '../../../service/report/+service.js';
+	import { SOURCE_FILE } from '../../../service/source_file/+service.js';
+	import { corrected, rowsOf, valuesOf, type Value } from '../../../service/values/+service.js';
 	import CheckList from './check-list.svelte';
 	import ReadingProgress from './reading-progress.svelte';
 	import SourceViewer from './source-viewer.svelte';
@@ -268,7 +270,8 @@
 								type,
 								reviewer: reviewerName
 							},
-							reportLanguage
+							reportLanguage,
+							reportLanguage === 'zh' ? zh : en
 						)
 					},
 					{ page: 'A4' }

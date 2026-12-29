@@ -20,7 +20,7 @@
 	} from '@norbital-ai/ui';
 	import { AppShell, Bound, Cluster, Grid, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { assetClassLabel, callLabel, callVariant } from '../../lib/portfolio/labels.ts';
-	import { unlinked } from '../../lib/portfolio/market.ts';
+	import { unlinked } from '../../service/market/+service.ts';
 
 	let { ctx }: { ctx: PageContext } = $props();
 

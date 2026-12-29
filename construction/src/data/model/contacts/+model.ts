@@ -1,6 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
-import { TRADE_SPECIALTIES } from '../../../lib/trades.js';
-import { handlesOf, requeueMessages } from '../project_messages/intake.js';
+import { TRADE_SPECIALTIES } from '../../../service/trades/+service.js';
+import { handlesOf } from '../../../service/message_intake/+service.js';
+import { requeueMessages } from '../../../service/message_intake/io.js';
 
 /**
  * Subcontractors (specialized by trade: roofing, flooring, MnE, structural, etc.), suppliers,

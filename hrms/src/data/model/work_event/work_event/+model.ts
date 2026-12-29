@@ -1,4 +1,4 @@
-import { jsonObject } from '../../../../lib/foundation.js';
+import { jsonObject } from '../../../../service/foundation/+service.js';
 import {
 	applyRegisteredEffects,
 	validateRegistered

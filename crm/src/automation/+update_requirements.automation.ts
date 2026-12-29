@@ -1,16 +1,16 @@
 import { Effect, Result } from 'effect';
 import { automation, type AutomationCtx, type Id } from '@norbital-ai/fuselage';
-import { cap, PROMPT_MAX } from '../lib/ai.js';
-import { EVIDENCE } from '../lib/derive.js';
+import { cap, PROMPT_MAX } from '../service/ai/+service.js';
 import {
 	buildEvidence,
+	EVIDENCE,
 	EVIDENCE_ACTIVITIES,
 	EVIDENCE_DOCUMENTS,
 	EXTRACTION_ATTEMPTS,
 	retryAt,
 	retryFailureText
-} from '../lib/evidence.js';
-import { JOB_ANSWER, mergeGenerated, PROFILE_ANSWER } from '../lib/extracted.js';
+} from '../service/evidence/+service.js';
+import { JOB_ANSWER, mergeGenerated, PROFILE_ANSWER } from '../service/extracted/+service.js';
 
 const USEFUL = { or: [{ kind: { ne: 'message' } }, { classification: { eq: 'useful' } }] } as const;
 

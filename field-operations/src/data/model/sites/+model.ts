@@ -1,6 +1,6 @@
 import { model, type Point, type StoredRow, type WriteCtx } from '@norbital-ai/fuselage';
 import * as Effect from 'effect/Effect';
-import { normalizeSitePlace } from '../../../lib/site-key.js';
+import { normalizeSitePlace } from '../../../service/site_key/+service.js';
 const jobs = [
 	'external_ref',
 	'title',

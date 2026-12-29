@@ -1,7 +1,8 @@
 import { automation, new_id, type WriteInput, type Id } from '@norbital-ai/fuselage';
 import { Effect, Result } from 'effect';
-import { CITE, PRINTED, documentSource } from '../lib/documents.js';
-import { dealFrom, FX_READ, refKey } from '../lib/fx.js';
+import { CITE, PRINTED } from '../service/documents/+service.js';
+import { documentSource } from '../service/documents/io.js';
+import { dealFrom, FX_READ, refKey } from '../service/fx/+service.ts';
 
 const FX_INFER = {
 	kind: 'union',

@@ -2,8 +2,8 @@ import { applyRegisteredEffects } from '../../jurisdiction/service/registrations
 import { model } from '@norbital-ai/fuselage';
 import { closedUnder } from '../../payroll_run/service/refusals.js';
 import { cyclesIn, payDateOf } from '../../payroll_run/service/pay_cycle.js';
-import { ALWAYS } from '../../../../lib/dated.js';
-import { jsonObject } from '../../../../lib/foundation.js';
+import { ALWAYS } from '../../../../service/dated/+service.js';
+import { jsonObject } from '../../../../service/foundation/+service.js';
 
 /** Whether a cycle of the schedule has no day to pay on: every weekday is non-working and its pay day moves off them. */
 const paysOnNoDay = (schedule: unknown, today: string) => {

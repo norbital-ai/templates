@@ -1,13 +1,8 @@
 import { automation, PlainDate, type Id, type Instant } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
-import { workspaceChannels } from '../lib/conversations.js';
-import {
-	leadFollowUps,
-	reminderFor,
-	reminderMail,
-	reminderStep,
-	type Step
-} from '../lib/follow-ups.js';
+import { workspaceChannels } from '../service/conversations/io.js';
+import { leadFollowUps, reminderMail } from '../service/follow_ups/io.js';
+import { reminderFor, reminderStep, type Step } from '../service/follow_ups/+service.js';
 
 const laterInstant = (a: Instant | null, b: Instant | null): Instant | null =>
 	a === null ? b : b === null || a >= b ? a : b;

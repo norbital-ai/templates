@@ -1,7 +1,7 @@
 import { automation, msg } from '@norbital-ai/fuselage';
-import { bookRequests } from '../lib/booking.js';
-import { targetOf } from '../lib/dispatch.js';
-import { formatCustomerNotice } from '../lib/notices.js';
+import { bookRequests } from '../service/booking/io.ts';
+import { targetOf } from '../service/dispatch/+service.ts';
+import { formatCustomerNotice } from '../service/pool/io.ts';
 
 /**
  * Books verified customer portal requests automatically when a qualified provider is free;

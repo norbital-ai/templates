@@ -16,8 +16,8 @@
 	import { Stack } from '@norbital-ai/ui/layout';
 	import SourceDocument from '../../../lib/SourceDocument.svelte';
 	import UploadStart from '../../../lib/UploadStart.svelte';
-	import type { Product } from '../../../lib/products.js';
-	import { invoiceFindings, poStatus } from '../../../lib/purchasing.js';
+	import type { Product } from '../../../service/products/+service.ts';
+	import { invoiceFindings, poStatus } from '../../../service/purchasing/+service.ts';
 	let { view, ctx }: { view: RecordView<'purchase_order'>; ctx: PageContext } = $props();
 	const t = ctx.t;
 	const admin = $derived(ctx.actor?.kind === 'member' && ctx.actor.admin);

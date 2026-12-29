@@ -1,5 +1,5 @@
 import { sync } from '@norbital-ai/fuselage';
-import { partyWorkbook } from '../../../lib/workbook.js';
+import { partyWorkbook } from '../../../service/order_trade/+service.js';
 
 export default sync('parties', 'sheet', {
 	with: 'file',

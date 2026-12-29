@@ -2,7 +2,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { CustomFieldView } from '@norbital-ai/fuselage';
 	import { format, type UiContext } from '@norbital-ai/ui';
-	import { senderName } from '../../../lib/dispatch.js';
+	import { senderName } from '../../../service/dispatch/+service.js';
 
 	let {
 		ctx,

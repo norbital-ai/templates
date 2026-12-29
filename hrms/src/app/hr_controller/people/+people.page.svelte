@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { canManageHr } from '../../../lib/ui/scopes/hr_viewer.js';
+	import { canManageHr } from '../../../service/hr_access/+service.js';
 	/**
 	 * Workforce health for one legal entity (headcount in force today and twelve months of turnover and hire rate,
 	 * derived from the first and last days of its stints held in those months, never stored) and one profile per person

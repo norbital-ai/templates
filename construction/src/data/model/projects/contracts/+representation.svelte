@@ -16,11 +16,11 @@
 		Table,
 		use_record_controller
 	} from '@norbital-ai/ui';
-	import { Option, Result, Schema } from 'effect';
+	import { Option, Schema } from 'effect';
 	import ActivityTimeline from '../../../../lib/ActivityTimeline.svelte';
 	import BesideSource from '../../../../lib/BesideSource.svelte';
 	import CatalogLinesEditor from '../../../../lib/CatalogLinesEditor.svelte';
-	import { decodePricedLines } from '../../../../lib/commercial/lines.js';
+	import { decodePricedLines } from '../../../../service/commercial_lines/+service.js';
 
 	let { view, ctx }: { view: RecordView<'contracts'>; ctx: PageContext } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
@@ -84,14 +84,14 @@
 
 {#snippet catalogLinesEditor(field: FieldEditor)}
 	{@const decoded = decodePricedLines(field.value)}
-	{#if Result.isFailure(decoded)}
+	{#if !decoded.ok}
 		<Alert.Root variant="destructive">
-			<Alert.Title>{decoded.failure}</Alert.Title>
+			<Alert.Title>{decoded.error}</Alert.Title>
 		</Alert.Root>
 	{:else}
 		<CatalogLinesEditor
 			{ctx}
-			value={decoded.success}
+			value={decoded.lines}
 			disabled={field.disabled}
 			projectId={scopedProject}
 			parentContractId={scopedParentContract}

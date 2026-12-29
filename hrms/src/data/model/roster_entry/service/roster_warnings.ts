@@ -1,6 +1,6 @@
 import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import { Effect, Result } from 'effect';
-import type { Reader } from '../../../../lib/reads.js';
+import type { Reader } from '../../../../service/reads/io.js';
 import { lawsAt } from '../../jurisdiction/service/law.js';
 import {
 	Refusal,
@@ -8,7 +8,7 @@ import {
 	isJsonObject,
 	monthEndOf,
 	type Json
-} from '../../../../lib/foundation.js';
+} from '../../../../service/foundation/+service.js';
 import {
 	closedSpans,
 	dateWeekday,
@@ -16,7 +16,7 @@ import {
 	intervalSpans,
 	spanMinutes
 } from './time_evidence.js';
-import type { JsonObject } from '../../../../lib/contracts.js';
+import type { JsonObject } from '../../../../service/contracts/io.js';
 
 export type DayType = 'WORK' | 'REST' | 'OFF' | 'ABS';
 /** A roster day as its checks read it, stored or about to be. */

@@ -6,7 +6,7 @@ import {
 	DEFAULT_MATERIAL_DENSITIES,
 	DEFAULT_SERVICE_ALIASES,
 	DEFAULT_SIZE_BANDS_MM
-} from '../../../lib/bim/config.js';
+} from '../../../service/bim_config/+service.js';
 
 const MaterialDensitiesSchema = Schema.Record(
 	Schema.String,

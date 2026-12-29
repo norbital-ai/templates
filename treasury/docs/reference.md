@@ -21,7 +21,7 @@ work moves between them.
 
 ## Products
 
-Defined in [`src/lib/products.ts`](../src/lib/products.ts). An `lc` or `import_bill` may convert into `if` or
+Defined in [`src/service/products/+service.ts`](../src/service/products/+service.ts). An `lc` or `import_bill` may convert into `if` or
 `if_after_lc_or_da`; a `da` or `tb` into `if_after_lc_or_da`.
 
 | Code                      | Product                                                       | Report bucket | Consumes limit | Trade cost comparison |
@@ -54,7 +54,7 @@ Defined in [`src/lib/products.ts`](../src/lib/products.ts). An `lc` or `import_b
 
 ## Calculations
 
-Amounts use exact decimals (`src/lib/calculations.ts`, `src/lib/treasury.ts`). A currency converts at
+Amounts use exact decimals (`src/service/calculations/+service.ts`, `src/service/treasury/+service.ts`). A currency converts at
 `amount × usd_per_unit` using `usdOn`, which selects the latest positive rate on or before the valuation date and never
 falls back to future rates.
 
@@ -110,7 +110,7 @@ carry their drawdown-stage charges only. The export has 19 columns and refuses i
 
 ### Invoice checks
 
-`src/lib/purchasing.ts` reports each difference between an invoice and its purchase order:
+`src/service/purchasing/+service.ts` reports each difference between an invoice and its purchase order:
 
 1. the invoice total differs from the sum of its lines;
 2. the currency differs;
@@ -120,7 +120,7 @@ carry their drawdown-stage charges only. The export has 19 columns and refuses i
 
 ## FX hedging
 
-`src/lib/fx.ts` covers 11 structures: `fwd`, `trf`, `dci`, `exko`, `eko`, `eko_eki`, `enh`, `enh_spot`, `pivot`, `acc` and
+`src/service/fx/+service.ts` covers 11 structures: `fwd`, `trf`, `dci`, `exko`, `eko`, `eko_eki`, `enh`, `enh_spot`, `pivot`, `acc` and
 `other`.
 
 **What a fixing does.** Fixings are worked through in date order. Each leg uses the deal's `side` or, when omitted on a
@@ -151,7 +151,7 @@ planning figures, not valuations.
 
 ## Attention rules
 
-`src/lib/attention.ts`, evaluated against today in the workspace time zone:
+`src/service/attention/+service.ts`, evaluated against today in the workspace time zone:
 
 | Record            | Needs attention when                                                                                                                                                                                                    |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

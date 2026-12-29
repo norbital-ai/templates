@@ -18,14 +18,14 @@
 	import { Cluster, Stack, Surface } from '@norbital-ai/ui/layout';
 	import Countdown from '../../../../lib/Countdown.svelte';
 	import SlotPicker from '../../../../lib/SlotPicker.svelte';
-	import { toInstant } from '../../../../lib/format.js';
+	import { toInstant, zoneClock } from '../../../../service/pool/io.ts';
 	import {
 		candidatesFor,
 		closedSlot,
 		rebookingSlots,
 		rebookingWindow,
 		type Rematch
-	} from '../../../../lib/matching.js';
+	} from '../../../../service/matching/+service.ts';
 	import { livePool } from '../../../../lib/pool.svelte.js';
 
 	let {
@@ -102,7 +102,7 @@
 		() => {
 			if (!canUpdate || rematch === undefined) return null;
 			return timing.mode === 'other_time'
-				? rebookingWindow(from, 14, zone)
+				? rebookingWindow(from, 14, zoneClock(zone))
 				: { from: record.slot.start, to: record.slot.start };
 		},
 		() => (rematch === undefined ? null : [rematch.location]),
@@ -115,12 +115,17 @@
 	const days = $derived(
 		timing.mode !== 'other_time' || rematch === undefined || pool.current === undefined
 			? undefined
-			: rebookingSlots(rematch, fortnight, pool.current, zone, dayFloor)
+			: rebookingSlots(rematch, fortnight, pool.current, zoneClock(zone), dayFloor)
 	);
 	const candidates = $derived(
 		rematch === undefined || start === null || pool.current === undefined
 			? undefined
-			: candidatesFor(rematch, timing.mode === 'other_time' ? start : undefined, pool.current, zone)
+			: candidatesFor(
+					rematch,
+					timing.mode === 'other_time' ? start : undefined,
+					pool.current,
+					zoneClock(zone)
+				)
 	);
 	const best = $derived(
 		candidates?.find((c) => c.provider === chosen) ??

@@ -18,12 +18,13 @@
 		stockProjection,
 		scopeOf,
 		type StockScope
-	} from '../../../lib/stock-availability.js';
+	} from '../../../service/stock_availability/+service.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import OverlayFailure from '../../../lib/ui/overlay-failure.svelte';
 	import Quantity from '../../../lib/ui/quantity.svelte';
+	import ReservedGoods from './reserved-goods.svelte';
 	import StockRegionPicker from './stock-region-picker.svelte';
-	import { displayUnit, qtyToDisplay } from '../../../lib/unit-display.js';
+	import { displayUnit, qtyToDisplay } from '../../../service/quantities/+service.js';
 
 	const clock = ctx.clock('minute');
 	const day = ctx.clock('day');
@@ -33,25 +34,31 @@
 	const disconnected = $derived(
 		ledgers?.current?.rows.every(({ state }) => state !== 'connected') === true
 	);
-	const stockTabs = new Set(['stock', 'products', 'warehouses']);
+	const stockTabs = new Set(['stock', 'reserved', 'products', 'warehouses']);
 	const initialTab = (() => {
 		if (typeof location === 'undefined') return 'stock';
 		const q = new URL(location.href).searchParams.get('tab');
 		return q && stockTabs.has(q) ? q : 'stock';
 	})();
 	let tab = $state(initialTab);
-	let stockVisited = $state(initialTab === 'stock');
+	let stockVisited = $state(initialTab === 'stock' || initialTab === 'reserved');
 	let scope = $state<StockScope>('all');
-	/** The product whose sheet is open, and which of its views it opened on. */
-	type Opened = { readonly product: string; readonly on: 'overview' | 'movements' };
+	/** The product (and specific warehouse) whose sheet is open, and which of its views it opened on. */
+	type Opened = {
+		readonly product: string;
+		readonly scope: StockScope;
+		readonly on: 'overview' | 'movements';
+	};
 	// a notice about goods, reserved or asked for, opens the page on its product's orders
 	const linked =
 		typeof location === 'undefined' ? null : new URL(location.href).searchParams.get('product');
-	let opened = $state.raw<Opened | null>(linked ? { product: linked, on: 'movements' } : null);
+	let opened = $state.raw<Opened | null>(
+		linked ? { product: linked, scope: 'all', on: 'movements' } : null
+	);
 
 	function selectTab(next: string) {
 		tab = next;
-		if (next === 'stock') stockVisited = true;
+		if (next === 'stock' || next === 'reserved') stockVisited = true;
 		if (typeof location !== 'undefined' && typeof history !== 'undefined') {
 			const url = new URL(location.href);
 			url.searchParams.set('tab', next);
@@ -75,24 +82,31 @@
 		supply
 			?.filter(isLive)
 			.flatMap((product) => {
-				const part =
-					scope === 'all' ? product : product.regions.find((region) => scopeOf(region) === scope);
-				if (!part) return [];
+				const regions =
+					scope === 'all'
+						? product.regions
+						: product.regions.filter((region) => scopeOf(region) === scope);
 				const shown = (value: string | null) => qtyToDisplay(value, product.parts.unit);
-				return [
-					{
-						$id: product.$id,
+				return regions.map((region) => {
+					const regionScope = scopeOf(region);
+					return {
+						$id: `${product.$id}::${regionScope}`,
+						productId: product.$id,
+						scope: regionScope,
+						warehouse: region.region ?? ctx.t('stock.availability.no_region'),
 						code: product.code,
 						product: product.product,
 						unit: displayUnit(product.unit, ctx.locale) || product.unit,
-						stock: shown(part.stock),
-						reserved: shown(part.reserved),
-						due: shown(part.due),
-						available: shown(part.available)
-					}
-				];
+						stock: shown(region.stock),
+						reserved: shown(region.reserved),
+						due: shown(region.due),
+						available: shown(region.available)
+					};
+				});
 			})
-			.sort((a, b) => a.product.localeCompare(b.product)) ?? null
+			.sort(
+				(a, b) => a.product.localeCompare(b.product) || a.warehouse.localeCompare(b.warehouse)
+			) ?? null
 	);
 	type StockRow = NonNullable<typeof rows>[number];
 	/** When Kingdee's stock was read: the oldest reading, where ledgers differ. */
@@ -114,6 +128,7 @@
 	const quantityKind = { kind: 'decimal', scale: 3, optional: true } as const;
 	const stockColumns = $derived<readonly Col<StockRow>[]>([
 		{ field: 'product', label: ctx.t('models.stock_snapshots.fields.product') },
+		{ field: 'warehouse', label: ctx.t('models.orders.fields.warehouse') },
 		{ field: 'code', hide: 'narrow', label: ctx.t('models.products.fields.source_number') },
 		{
 			field: 'available',
@@ -244,7 +259,7 @@
 		key="stock_cover"
 		columns={stockColumns}
 		on_open={(row) => {
-			opened = { product: row.$id, on: 'overview' };
+			opened = { product: row.productId, scope: row.scope, on: 'overview' };
 		}}
 		toolbar={{
 			title: !supply
@@ -269,6 +284,16 @@
 			/>
 		{/snippet}
 	</Table>
+{/snippet}
+{#snippet reserved()}
+	<ReservedGoods
+		{ctx}
+		products={supply}
+		freshness={projected?.freshness ?? 0}
+		{scope}
+		failure={failure?.message ?? null}
+		on_scope_change={(next) => (scope = next)}
+	/>
 {/snippet}
 {#snippet warehouseRegionCell({ row }: { row: Record<string, unknown> })}
 	{String(row['group_name'] || row['group_code'] || '—')}
@@ -311,6 +336,7 @@
 			on_value_change={selectTab}
 			tabs={[
 				{ name: 'stock', title: ctx.t('models.stock_snapshots.label'), body: stock },
+				{ name: 'reserved', title: ctx.t('stock.reserved.tab'), body: reserved },
 				{ name: 'products', title: ctx.t('models.products.label'), body: products },
 				{ name: 'warehouses', title: ctx.t('models.warehouses.label'), body: warehouses }
 			]}
@@ -323,7 +349,9 @@
 		<StockForecastDrawer
 			{ctx}
 			{product}
+			region_label={projected?.regionLabel}
 			opens_on={opened?.on ?? 'overview'}
+			initial_scope={opened?.scope ?? scope}
 			on_close={() => {
 				opened = null;
 			}}

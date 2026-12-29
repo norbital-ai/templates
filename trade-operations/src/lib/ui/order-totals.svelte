@@ -4,7 +4,7 @@
 	import type { Row } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { format } from '@norbital-ai/ui';
-	import type { OrderTotals } from '../order-totals.js';
+	import type { OrderTotals } from '../../service/order_trade/+service.js';
 
 	let {
 		ctx,

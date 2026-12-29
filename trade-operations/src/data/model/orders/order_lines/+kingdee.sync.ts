@@ -14,9 +14,10 @@ export default sync('order_lines', 'kingdee', {
 		return yield* readKingdeeOrderLines(instance, cursor, ctx, local_unchanged);
 	},
 	write: function* (all, ctx) {
-		// a reservation is this workspace's own: Kingdee holds no field for it
+		// reservations and relational PO pointers stay local; Kingdee receives `purchase_order_no` (`FEntrySelfS0173`)
+		const localOnly = new Set(['reserved', 'purchase_order', 'purchase_order_line']);
 		const local = (change: (typeof all)[number]) =>
-			change.op === 'update' && change.changed.every((field) => field === 'reserved');
+			change.op === 'update' && change.changed.every((field) => localOnly.has(field));
 		const changes = all.filter((change) => !local(change));
 		const removed = new Map<Id<'orders'>, Set<string>>();
 		for (const { op, row } of changes)

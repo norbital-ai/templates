@@ -3,7 +3,7 @@ import { requireWriteAccount } from './sql.js';
 import { awaitsAudit, bills, unauditedDelivery, type Direction } from './bills.js';
 import { batchTypes, escape, type OrderPayload, type SourceOrderBatch } from './order-batch.js';
 import { formatDecimal } from './polling.js';
-import { currencyDigits } from '../../lib/purchase-listing.js';
+import { currencyDigits } from '../../service/quantities/+service.js';
 
 export const q = (name: string) => `[${name}]`;
 export const declaration = (types: Readonly<Record<string, string>>) =>

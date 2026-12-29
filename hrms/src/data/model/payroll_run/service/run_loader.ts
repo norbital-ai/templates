@@ -3,27 +3,26 @@ import { Effect, Result, Schema, SchemaIssue } from 'effect';
 import {
 	LawBlocks,
 	LawRows,
-	settingsConstants,
 	type JsonObject,
 	type Lookup,
 	type Rounding
-} from '../../../../lib/contracts.js';
-import { byCompany, byRun, byStint, idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
-import { isJsonObject } from '../../../../lib/foundation.js';
+} from '../../../../service/contracts/io.js';
+import { settingsConstants } from '../../../../service/contracts/+service.js';
+import { idsOf, queryRows, type Reader } from '../../../../service/reads/io.js';
+import {
+	byCompany,
+	byRun,
+	byStint,
+	isJsonObject
+} from '../../../../service/foundation/+service.js';
 import { PayslipBreakdown } from './payslip_breakdown.js';
 import { statutoryOrder, subtotalChain } from './rates.js';
 import { InputMissing, LawInvalid } from './refusals.js';
 import { lawsWith, type Law } from '../../jurisdiction/service/law.js';
 import { totalsScope } from '../../employee_profile/employee_balance/service/core.js';
-import {
-	chainOf,
-	employmentOn,
-	familyDays,
-	isExit,
-	partsIn,
-	segmentsOf,
-	startsOf
-} from '../../employee_profile/service/person.js';
+import { withStints } from '../../employee_profile/service/person.js';
+
+export { withStints };
 
 /** One person's payslip as a run works it out. */
 export interface CalculatedPayslip {
@@ -674,37 +673,4 @@ export const peopleOf = (read: RunData): Result.Result<People, InputMissing> => 
 		);
 		return { ...people, payslip };
 	});
-};
-
-/**
- * The stints a run read, as it prices them: one row for each stretch of a stint between its changes, the stint as it
- * stands in that stretch, `effective_range` the stretch. Each carries the service start worked out from the person's
- * stints, as windows and expressions read it.
- */
-export const withStints = (data: RunData): RunData => {
-	const { chain, lineage } = chainOf(
-		(data.employee_profile ?? []).flatMap((row) =>
-			Array.isArray(row.employment) ? row.employment.filter(isJsonObject) : []
-		)
-	);
-	const profiles = (data.employee_profile ?? []).map((row) =>
-		Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'employment'))
-	);
-	return {
-		...data,
-		employee_profile: profiles,
-		employment: partsIn({ ...data, employee_profile: profiles }).flatMap((parts) => {
-			const exit = isExit(parts.stint);
-			return segmentsOf(parts, familyDays(parts.dependants)).map((segment, index, segments) => {
-				const contract = employmentOn(parts, segment.from);
-				return {
-					...contract,
-					...startsOf(contract, chain, lineage),
-					effective_range: segment,
-					// the employment ends only at an exit, with the stint's last stretch
-					exit: exit && index === segments.length - 1
-				};
-			});
-		})
-	};
 };

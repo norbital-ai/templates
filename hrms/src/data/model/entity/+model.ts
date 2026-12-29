@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import { applyRegisteredEffects } from '../jurisdiction/service/registrations.js';
 import { model } from '@norbital-ai/fuselage';
-import { ALWAYS } from '../../../lib/dated.js';
+import { ALWAYS } from '../../../service/dated/+service.js';
 import { LATE_NOTICE_POLICIES } from './service/company.js';
 
 /** The company's fields a writer sets. */

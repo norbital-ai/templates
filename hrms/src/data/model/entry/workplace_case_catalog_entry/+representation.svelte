@@ -15,7 +15,7 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
-	import { isJsonObject } from '../../../../lib/foundation.js';
+	import { isJsonObject } from '../../../../service/foundation/+service.js';
 	import { pageLaws } from '../../../../lib/ui/law.svelte.js';
 	import CatalogField from '../../../../lib/ui/settings/catalog_field.svelte';
 	import { entryCompany } from '../../../../lib/ui/person/entry_company.svelte.js';

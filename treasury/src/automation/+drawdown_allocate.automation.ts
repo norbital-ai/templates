@@ -1,5 +1,5 @@
 import { automation } from '@norbital-ai/fuselage';
-import { PRODUCT_CODES } from '../lib/products.js';
+import { PRODUCT_CODES } from '../service/products/+service.ts';
 
 /**
  * Treasury puts an earmark on a bank line: the facility, the product and, if negotiated, the agreed rate and charge

@@ -21,19 +21,20 @@ import {
 	termsChange,
 	type Parts
 } from '../service/person.js';
-import { firstTouched } from '../../../../lib/dated.js';
+import { firstTouched } from '../../../../service/dated/+service.js';
 import {
 	isJsonObject,
 	jsonObject,
 	objectsOf,
 	type JsonObject
-} from '../../../../lib/foundation.js';
+} from '../../../../service/foundation/+service.js';
 import {
 	rangeObject,
 	applyRegisteredEffects,
 	validateRegistered
 } from '../../jurisdiction/service/registrations.js';
-import { type Reader, idOf, idsOf, objectValue, queryRows } from '../../../../lib/reads.js';
+import { type Reader, idOf, idsOf, queryRows } from '../../../../service/reads/io.js';
+import { objectValue } from '../../../../service/foundation/+service.js';
 
 type Verb = 'create' | 'update' | 'delete';
 type Family = 'contract_terms' | 'statutory_parameters';

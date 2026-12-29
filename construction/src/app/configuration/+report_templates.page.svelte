@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { everyPage, type PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Badge,
@@ -13,8 +13,7 @@
 	import { fork } from '@norbital-ai/ui/effect';
 	import { AppShell, Bound, Inline } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
-	import { everyRow } from '../../lib/every-row.js';
-	import { newestReportTemplateFirst } from '../../lib/reports/report-document.js';
+	import { newestReportTemplateFirst } from '../../service/report_document/+service.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
@@ -24,7 +23,7 @@
 	type Kind = (typeof kinds)[number];
 	type Locale = (typeof locales)[number];
 
-	const read = everyRow((after) =>
+	const read = everyPage((after) =>
 		ctx.query.report_templates({
 			name: 'default',
 			limit: 200,

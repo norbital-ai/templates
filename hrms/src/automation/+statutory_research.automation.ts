@@ -1,10 +1,10 @@
 import { automation } from '@norbital-ai/fuselage';
 import type { ReadFailed } from '@norbital-ai/fuselage/errors';
 import { Effect } from 'effect';
-import type { JsonObject } from '../lib/contracts.js';
+import type { JsonObject } from '../service/contracts/io.js';
 import { LAW_ROWS, lawRead, lawsOf, standing } from '../data/model/jurisdiction/service/law.js';
-import { queryRows, type Reader } from '../lib/reads.js';
-import { isJsonObject, jsonObject, Refusal, type Json } from '../lib/foundation.js';
+import { queryRows, type Reader } from '../service/reads/io.js';
+import { isJsonObject, jsonObject, Refusal, type Json } from '../service/foundation/+service.js';
 import {
 	asksAbout,
 	FAMILIES,

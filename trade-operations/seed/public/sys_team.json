@@ -3,7 +3,7 @@
 		"id": "sales",
 		"name": "Sales",
 		"parent": "commercial_managers",
-		"policies": ["sales", "all_orders"]
+		"policies": ["sales"]
 	},
 	{
 		"id": "procurement",

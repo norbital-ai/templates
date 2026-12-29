@@ -11,21 +11,17 @@ import {
 	type Id,
 	type QueryRow
 } from '@norbital-ai/fuselage';
-import { bounded, cap } from '../lib/ai.js';
+import { bounded, cap } from '../service/ai/+service.js';
+import { groupParticipantHandles, TURN_STATE } from '../service/conversations/+service.js';
+import { conversationId, matchContact } from '../service/conversations/io.js';
+import { READABLE_MIME, retryAt } from '../service/evidence/+service.js';
+import { DELIVERY } from '../service/message_import/+service.js';
 import {
-	matchContact,
-	groupParticipantHandles,
-	conversationId,
-	TURN_STATE
-} from '../lib/conversations.js';
-import { READABLE_MIME, retryAt } from '../lib/evidence.js';
-import {
-	DELIVERY,
 	messageImportAllows,
 	messageImportWhere,
 	skipRacedWrite,
 	type MessageImportWhere
-} from '../lib/message-import.js';
+} from '../service/message_import/io.js';
 import {
 	evidentJob,
 	route,
@@ -33,7 +29,10 @@ import {
 	ROUTING_LIMITS,
 	type ClassifierOutcome,
 	type Route
-} from '../lib/routing.js';
+} from '../service/routing/+service.js';
+
+const RETRY_AFTER = Duration.minutes(ROUTING_LIMITS.retryAfterMinutes);
+const CONTEXT_WINDOW = Duration.minutes(ROUTING_LIMITS.contextWindowMinutes);
 
 const INTAKE_ATTEMPTS = 3;
 
@@ -178,10 +177,7 @@ const loadContext = Effect.fnUntraced(function* (
 						occurred_at: {
 							gte: Instant.unsafe(
 								DateTime.formatIso(
-									DateTime.subtractDuration(
-										DateTime.makeUnsafe(item.occurred_at),
-										ROUTING_LIMITS.contextWindow
-									)
+									DateTime.subtractDuration(DateTime.makeUnsafe(item.occurred_at), CONTEXT_WINDOW)
 								)
 							),
 							lte: item.occurred_at
@@ -292,7 +288,7 @@ const runIntake = Effect.fnUntraced(function* (
 			})
 		);
 	if (outcome === 'retry') {
-		const at = retryAt(ctx.now, attempt, INTAKE_ATTEMPTS, Duration.minutes(1));
+		const at = retryAt(ctx.now, attempt, INTAKE_ATTEMPTS);
 		if (at !== null) {
 			yield* ctx.schedule(
 				'classify_messages',
@@ -421,9 +417,7 @@ export default automation({
 			or: [{ source_message: { is_null: true } }, { source_message: { is: source } }]
 		} as const;
 		const cutoff = Instant.unsafe(
-			DateTime.formatIso(
-				DateTime.subtractDuration(DateTime.makeUnsafe(ctx.now), ROUTING_LIMITS.retryAfter)
-			)
+			DateTime.formatIso(DateTime.subtractDuration(DateTime.makeUnsafe(ctx.now), RETRY_AFTER))
 		);
 		const where = {
 			...eligible,
@@ -446,9 +440,7 @@ export default automation({
 					{},
 					{
 						at: Instant.unsafe(
-							DateTime.formatIso(
-								DateTime.addDuration(DateTime.makeUnsafe(next), ROUTING_LIMITS.retryAfter)
-							)
+							DateTime.formatIso(DateTime.addDuration(DateTime.makeUnsafe(next), RETRY_AFTER))
 						),
 						key: 'crm-message-classification-retry'
 					}
@@ -535,10 +527,7 @@ export default automation({
 							message.occurred_at <= item.occurred_at &&
 							DateTime.isGreaterThanOrEqualTo(
 								DateTime.makeUnsafe(message.occurred_at),
-								DateTime.subtractDuration(
-									DateTime.makeUnsafe(item.occurred_at),
-									ROUTING_LIMITS.contextWindow
-								)
+								DateTime.subtractDuration(DateTime.makeUnsafe(item.occurred_at), CONTEXT_WINDOW)
 							)
 					)
 					.slice(0, ROUTING_LIMITS.window)

@@ -1,6 +1,9 @@
 import { Effect } from 'effect';
 import { sync, type SyncWriteAck } from '@norbital-ai/fuselage';
-import { approvedHashByFid, sortCreditDeliveries } from '../../../lib/credit-release.js';
+import {
+	approvedHashByFid,
+	sortCreditDeliveries
+} from '../../../service/credit_release/+service.js';
 import {
 	creditWriter,
 	type ApprovedDelivery,

@@ -3,7 +3,8 @@
 	import { attach } from '@norbital-ai/ui/effect';
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { kilometres, workingNow, type Point } from '../../lib/matching.js';
+	import { kilometres, workingNow, type Point } from '../../service/matching/+service.ts';
+	import { zoneClock } from '../../service/pool/io.ts';
 	import { providerLocation } from '../../lib/provider-location.svelte.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
@@ -49,7 +50,7 @@
 			!off.error &&
 			off.current.rows.length === 0 &&
 			provider !== undefined &&
-			workingNow(provider, clock.now, ctx.tz)
+			workingNow(provider, clock.now, zoneClock(ctx.tz))
 	);
 	const geo = $derived(ctx.device?.geolocation?.api ?? navigator.geolocation);
 
@@ -66,7 +67,7 @@
 				let reported: Point | null = null;
 				let watching: number | undefined;
 				const allowed = (now: number) =>
-					enabled && provider?.id === id && workingNow(provider, now, ctx.tz);
+					enabled && provider?.id === id && workingNow(provider, now, zoneClock(ctx.tz));
 				const armAt = (now: number) => {
 					if (!allowed(now)) return;
 					providerLocation.state = 'locating';

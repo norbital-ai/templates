@@ -12,8 +12,8 @@ import {
 	type Row,
 	type SyncCtx
 } from '@norbital-ai/fuselage';
-import { addDays, isIsoDate } from '../../../../lib/foundation.js';
-import { refId } from '../../../../lib/reads.js';
+import { addDays, isIsoDate } from '../../../../service/foundation/+service.js';
+import { refId } from '../../../../service/foundation/+service.js';
 
 type RosterInterval = { readonly start: Instant; readonly end: Instant };
 type StoredInterval = { readonly start: string; readonly end?: string | null | undefined };

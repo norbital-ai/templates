@@ -1,12 +1,7 @@
 import { Effect, Schema } from 'effect';
 import { automation } from '@norbital-ai/fuselage';
-import {
-	apolloAccount,
-	ApolloMessages,
-	COHORT_MEMBERS,
-	type ApolloMessage,
-	progress
-} from '../lib/outreach.js';
+import { apolloAccount, ApolloMessages } from '../service/outreach/io.js';
+import { COHORT_MEMBERS, progress, type ApolloMessage } from '../service/outreach/+service.js';
 
 const PER_PAGE = 100;
 const WINDOW_PAGES = 10;

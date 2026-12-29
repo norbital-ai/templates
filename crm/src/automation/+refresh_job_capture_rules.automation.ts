@@ -1,5 +1,5 @@
 import { automation } from '@norbital-ai/fuselage';
-import { skipRacedWrite } from '../lib/message-import.js';
+import { skipRacedWrite } from '../service/message_import/io.js';
 
 const BATCH = 250;
 

@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { FX_OUTCOMES } from '../../../../lib/fx.js';
+import { FX_OUTCOMES } from '../../../../service/fx/+service.ts';
 export default model('fx_fixing', {
 	description: 'models.fx_fixing.description',
 	icon: 'lucide:calendar-clock',

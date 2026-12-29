@@ -7,9 +7,9 @@ import {
 	type Row,
 	type WriteInput
 } from '@norbital-ai/fuselage';
-import { computeRouteDistanceKm, type GeoPoint } from '../lib/geo.js';
-import { MAX_STOPS_PER_RUN, planRuns, runTimes } from '../lib/planner.js';
-import { isDriverDispatchable, isVehicleDispatchable } from '../data/model/routes/dispatch.js';
+import { computeRouteDistanceKm, type GeoPoint } from '../service/geo/+service.ts';
+import { MAX_STOPS_PER_RUN, planRuns, runTimes } from '../service/planner/+service.ts';
+import { isDriverDispatchable, isVehicleDispatchable } from '../service/dispatch/+service.ts';
 
 const MAX_STOPS = 300;
 const MAX_VEHICLES = 100;

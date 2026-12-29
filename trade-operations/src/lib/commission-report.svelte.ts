@@ -1,15 +1,13 @@
-// A month's commission table as a page holds it: worked out by the server for whoever asks (`month_commission`), kept
-// while nothing behind it changes, shared between a figure and the table it opens.
+// Client-only runes store for monthly commission report watching and caching.
 import type { PlainDate } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { Effect } from 'effect';
-import { commissionWatch, type CommissionRow } from './monthly-commission.js';
-import { firstOfMonth } from './period.js';
+import type { CommissionRow } from '../service/commission/+service.js';
+import { endOfMonth, firstOfMonth } from '../service/period/+service.js';
 import { cachedReport, createReportCache, viewerCacheKey } from './report-cache.svelte.js';
 
-/** Whose commission is asked for. The server refuses everyone's to whoever does not answer for it. */
 export type CommissionScope = 'mine' | 'everyone';
-/** What the reader may ask for, the widest first; nothing for who neither earns nor answers for commission. */
+
 export const commissionScopes = (ctx: PageContext): readonly CommissionScope[] => {
 	const admin = ctx.actor?.kind === 'member' && ctx.actor.admin;
 	const holds = (...names: readonly string[]) => ctx.policies.some((name) => names.includes(name));
@@ -19,8 +17,44 @@ export const commissionScopes = (ctx: PageContext): readonly CommissionScope[] =
 	];
 };
 
+const changeMarks = { count: true, max: ['updated_at'] as const } as const;
+const commissionWatch = ({ query }: PageContext, period: PlainDate) => ({
+	matched: query.source_payments({
+		name: 'matched',
+		as_of: 'approved',
+		where: {
+			active: { eq: true },
+			kind: { in: ['receipt', 'refund'] as const },
+			invoice: { is_null: false },
+			settled_on: { gte: period, lte: endOfMonth(period) },
+			order: { is: { direction: { eq: 'sales' as const }, linked: { eq: true } } }
+		},
+		limit: 5000
+	}),
+	payments: query.source_payments({
+		name: 'row',
+		where: {
+			active: { eq: true },
+			kind: { in: ['receipt', 'refund'] },
+			invoice: { is_null: false }
+		},
+		aggregate: changeMarks
+	}),
+	invoices: query.transactions({
+		name: 'row',
+		where: { kind: { eq: 'invoice' }, status: { eq: 'issued' } },
+		aggregate: changeMarks
+	}),
+	lines: query.trade_lines({
+		name: 'commission',
+		where: { direction: { eq: 'sales' }, kind: { eq: 'invoice' } },
+		aggregate: changeMarks
+	}),
+	floors: query.pricing_floors({ name: 'book', aggregate: changeMarks })
+});
+
 const commissions = createReportCache<readonly CommissionRow[]>();
-/** Nothing is read while `of` is `null`. */
+
 export function commissionReport(
 	ctx: PageContext,
 	of: () => CommissionScope | null,
@@ -29,7 +63,6 @@ export function commissionReport(
 	const scope = $derived(of());
 	const period = $derived(firstOfMonth(month()));
 	const watch = $derived(scope === null ? null : Object.values(commissionWatch(ctx, period)));
-	// a rule that changes is noticed by whoever may read the rules
 	const rules = $derived(
 		scope !== null && ctx.catalog?.commission_rules
 			? ctx.query.commission_rules({

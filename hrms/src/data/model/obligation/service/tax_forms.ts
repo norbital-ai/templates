@@ -1,5 +1,5 @@
 import { zipSync, strToU8 } from 'fflate';
-import { isJsonObject, numberOf } from '../../../../lib/foundation.js';
+import { isJsonObject, numberOf } from '../../../../service/foundation/+service.js';
 import { ASSET_BASE } from '../../../../lib/ui/asset_base.js';
 import { cp8dLine, cp8dName } from './cp8d.js';
 import { eaAnswers } from './form_ea.js';

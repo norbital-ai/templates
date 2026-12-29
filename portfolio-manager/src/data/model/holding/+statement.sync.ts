@@ -1,6 +1,6 @@
 import { msg, sync, type Finding, type NoticeMsg, type SyncRow } from '@norbital-ai/fuselage';
-import { BigDecimal } from 'effect';
-import { dec } from '../../../lib/portfolio/format.ts';
+import { mulDecimal } from '@norbital-ai/fuselage/pure';
+import { dec } from '../../../service/book/+service.ts';
 
 export default sync('holding', 'statement', {
 	with: 'file',
@@ -57,17 +57,15 @@ export default sync('holding', 'statement', {
 			const asset_class = rec.asset_class ?? line?.asset_class;
 
 			const positiveField = (['value_base', 'market_value'] as const).find(
-				(field) => rec[field] != null && BigDecimal.isPositive(dec(rec[field]))
+				(field) => rec[field] != null && dec(rec[field]).value > 0n
 			);
 			const derivedLoanPositive =
 				asset_class === 'loan' &&
 				rec.value_base == null &&
 				rec.market_value == null &&
 				rec.unit_price != null &&
-				BigDecimal.isPositive(
-					BigDecimal.multiply(dec(rec.quantity ?? line?.quantity ?? '1'), dec(rec.unit_price))
-				);
-			const badFx = rec.fx_rate != null && !BigDecimal.isPositive(dec(rec.fx_rate));
+				mulDecimal(dec(rec.quantity ?? line?.quantity ?? '1'), dec(rec.unit_price)).value > 0n;
+			const badFx = rec.fx_rate != null && dec(rec.fx_rate).value <= 0n;
 
 			if (instrument === '') refuse('instrument', 'errors.statement_instrument_required');
 			else if (seen.has(key(instrument, rec.currency)))

@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { normalizeSkill } from '../../../lib/matching.js';
+import { normalizeSkill } from '../../../service/matching/+service.ts';
 
 /** Bookable service catalog: runtime skill tag, category, duration, and price. */
 export default model('services', {

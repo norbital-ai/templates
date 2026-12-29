@@ -19,15 +19,15 @@ import {
 } from '../data/model/employee_profile/employee_balance/service/entry_postings.js';
 import { leaveDaysOf } from '../data/model/employee_profile/service/person.js';
 import { leaveOffDay } from '../data/model/roster_entry/service/attendance.js';
-import { covers } from '../lib/dated.js';
+import { covers } from '../service/dated/+service.js';
 import {
 	daysIn,
 	jsonObject,
 	monthEndOf,
 	type JsonObject,
 	type Refusal
-} from '../lib/foundation.js';
-import { objectValue } from '../lib/reads.js';
+} from '../service/foundation/+service.js';
+import { objectValue } from '../service/foundation/+service.js';
 
 const PARTS = ['AM', 'PM'] as const;
 

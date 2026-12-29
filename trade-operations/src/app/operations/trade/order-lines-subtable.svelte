@@ -1,12 +1,39 @@
 <script lang="ts" module>
-	import { id_of, PlainDate } from '@norbital-ai/fuselage';
+	import { id_of, PlainDate, type Id } from '@norbital-ai/fuselage';
 	import { BigDecimal, Option, Schema } from 'effect';
 	import LineLink from '../../../lib/ui/line-link.svelte';
-	import { computeOpenQty } from '../../../lib/quantities.js';
+	import {
+		DECIMAL_ZERO,
+		cmpDecimal,
+		formatDecimalPlain,
+		parseDecimalUnsafe
+	} from '@norbital-ai/fuselage/pure';
+	import { computeOpenQty } from '../../../service/quantities/+service.js';
 
 	const InlinePackaging = Schema.NullOr(
 		Schema.Struct({
 			name: Schema.String
+		})
+	);
+	const InlinePoLine = Schema.Struct({
+		product: id_of('products'),
+		unit_price: Schema.String,
+		currency: Schema.String,
+		unit: Schema.String
+	});
+	const InlinePlainDate = Schema.declare(
+		(value): value is PlainDate => typeof value === 'string' && PlainDate.parse(value) === value
+	);
+	const InlinePurchaseOrder = Schema.NullOr(
+		Schema.Struct({
+			id: id_of('orders'),
+			number: Schema.String,
+			ordered_on: InlinePlainDate,
+			currency: Schema.String,
+			kingdee: Schema.optional(
+				Schema.NullOr(Schema.Struct({ reference: Schema.optional(Schema.NullOr(Schema.String)) }))
+			),
+			lines: Schema.optional(Schema.NullOr(Schema.Array(InlinePoLine)))
 		})
 	);
 	const InlineOrderLine = Schema.Struct({
@@ -28,6 +55,8 @@
 		group: Schema.optional(
 			Schema.NullOr(Schema.Struct({ estimated_delivery_date: Schema.String }))
 		),
+		purchase_order: Schema.optional(InlinePurchaseOrder),
+		purchase_order_line: Schema.optional(Schema.NullOr(InlinePoLine)),
 		purchase_order_no: Schema.optional(Schema.NullOr(Schema.String))
 	});
 	type InlineLine = Schema.Schema.Type<typeof InlineOrderLine>;
@@ -54,26 +83,35 @@
 	export const inlineLinesOf = (row: { readonly [key: string]: unknown }): readonly InlineLine[] =>
 		Option.getOrElse(decodeLines(row['lines']), () => []);
 
-	/** A batch's date has passed with goods still to move. */
-	export const isLateOrder = (row: { readonly [key: string]: unknown }, today: string): boolean =>
-		row['active'] === true &&
-		inlineLinesOf(row).some(
-			(line) =>
-				line.group &&
-				line.group.estimated_delivery_date < today &&
-				BigDecimal.isPositive(
-					computeOpenQty({
-						quantity: line.quantity,
-						shipped_quantity: line.shipped_quantity ?? null,
-						line_closed: line.line_closed ?? null
-					})
-				)
+	/** A batch's (or ungrouped order's) date has passed with goods still to move. */
+	export const isLateOrder = (row: { readonly [key: string]: unknown }, today: string): boolean => {
+		const orderDate =
+			typeof row['estimated_delivery_date'] === 'string' ? row['estimated_delivery_date'] : null;
+		return (
+			row['active'] === true &&
+			inlineLinesOf(row).some((line) => {
+				const dueDate = line.group?.estimated_delivery_date ?? orderDate;
+				return (
+					dueDate !== null &&
+					dueDate < today &&
+					cmpDecimal(
+						computeOpenQty({
+							quantity: line.quantity,
+							shipped_quantity: line.shipped_quantity ?? null,
+							line_closed: line.line_closed ?? null
+						}),
+						DECIMAL_ZERO
+					) > 0
+				);
+			})
 		);
+	};
 </script>
 
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
+		Badge,
 		format,
 		label,
 		NestedTable,
@@ -81,17 +119,21 @@
 		type NestedTableColumn,
 		type Row
 	} from '@norbital-ai/ui';
-	import { evaluateSalesLineFloor, floorsFor } from '../../../lib/commercial.js';
+	import { evaluateSalesLineFloor, floorsFor } from '../../../service/commercial/+service.js';
+	import type { Delivery } from '../../../service/projection/+service.js';
+	import { shownText, shownUnit } from '../../../lib/cover.js';
+	import CoverAnswer from '../../../lib/ui/cover-answer.svelte';
 	import { orderFloors } from '../../../lib/order-floors.svelte.js';
 	import { purchaseOrderOf, purchaseOrdersNamed } from '../../../lib/purchase-orders.js';
-	import { deliveredByLine, fulfillmentLine } from '../../../data/model/orders/order-delivery.js';
+	import { resolvePurchaseLinkInfo } from '../../../service/purchase_link/+service.js';
+	import { deliveredByLine, fulfillmentLine } from '../../../service/order_fulfillment/+service.js';
 	import { isCurrency } from '../../../data/model/orders/order-line-book.svelte';
 	import {
 		displayUnit,
 		isKgUnit,
 		priceToDisplay,
 		qtyToDisplay
-	} from '../../../lib/unit-display.js';
+	} from '../../../service/quantities/+service.js';
 
 	const isOrderId = Schema.is(id_of('orders'));
 	const isWarehouseId = Schema.is(id_of('warehouses'));
@@ -105,12 +147,18 @@
 		ctx,
 		order,
 		direction,
-		commercial
+		commercial,
+		delivery_of
 	}: {
 		ctx: PageContext;
 		order: Row;
 		direction: 'sales' | 'purchasing';
 		commercial: boolean;
+		delivery_of?:
+			| ((
+					lineId: Id<'order_lines'>
+			  ) => { readonly delivery: Delivery; readonly unit: string | null } | null)
+			| undefined;
 	} = $props();
 
 	const orderId = $derived(isOrderId(order['id']) ? order['id'] : null);
@@ -126,6 +174,9 @@
 		)
 	);
 	const isSales = $derived(direction === 'sales');
+	const showPurchaseLinkDetails = $derived(
+		commercial && isSales && Boolean(ctx.catalog?.source_purchase_orders)
+	);
 	const purchases = $derived(
 		purchaseOrdersNamed(ctx, isSales ? lines.map((line) => line.purchase_order_no) : [])
 	);
@@ -270,6 +321,12 @@
 			align: 'end',
 			cell: balanceCell
 		},
+		{
+			key: 'packaging',
+			label: label(ctx, 'order_lines', 'packaging'),
+			width: 104,
+			cell: packagingCell
+		},
 		...(isSales
 			? [
 					{
@@ -278,7 +335,17 @@
 						width: 136,
 						align: 'end' as const,
 						cell: reservedCell
-					}
+					},
+					...(delivery_of && order['active'] === true
+						? [
+								{
+									key: 'fulfillment',
+									label: ctx.t('orders.fulfillment.column'),
+									width: 196,
+									cell: fulfillmentCell
+								}
+							]
+						: [])
 				]
 			: []),
 		...(commercial
@@ -330,12 +397,6 @@
 					}
 				]
 			: []),
-		{
-			key: 'packaging',
-			label: label(ctx, 'order_lines', 'packaging'),
-			width: 104,
-			cell: packagingCell
-		},
 		...(commercial && isSales
 			? [
 					{
@@ -344,7 +405,24 @@
 						width: 134,
 						mono: true as const,
 						cell: poNoCell
-					}
+					},
+					...(showPurchaseLinkDetails
+						? [
+								{
+									key: 'purchase_unit_price',
+									label: ctx.t('orders.po_link.unit_price'),
+									width: 124,
+									align: 'end' as const,
+									cell: poPriceCell
+								},
+								{
+									key: 'purchase_date',
+									label: ctx.t('orders.po_link.date'),
+									width: 108,
+									cell: poDateCell
+								}
+							]
+						: [])
 				]
 			: [])
 	]);
@@ -357,8 +435,8 @@
 {#snippet fulfilledCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
 	{@const stock = stockFor(line)}
 	{@const unitText = displayUnit(line.unit, ctx.locale)}
-	{@const partial = BigDecimal.isPositive(stock.delivered) && !stock.complete}
-	{@const shownDel = formatDisplayQty(BigDecimal.format(stock.delivered), line.unit)}
+	{@const partial = cmpDecimal(stock.delivered, DECIMAL_ZERO) > 0 && !stock.complete}
+	{@const shownDel = formatDisplayQty(formatDecimalPlain(stock.delivered), line.unit)}
 	{@const shownAgr = formatDisplayQty(line.quantity, line.unit)}
 	<span
 		class={stock.over
@@ -376,20 +454,22 @@
 {#snippet balanceCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
 	{@const stock = stockFor(line)}
 	{@const unitText = displayUnit(line.unit, ctx.locale)}
-	{@const shownBal = formatDisplayQty(BigDecimal.format(stock.remaining), line.unit)}
-	<span class={BigDecimal.isPositive(stock.remaining) ? 'font-medium' : 'text-muted-foreground'}>
+	{@const shownBal = formatDisplayQty(formatDecimalPlain(stock.remaining), line.unit)}
+	<span
+		class={cmpDecimal(stock.remaining, DECIMAL_ZERO) > 0 ? 'font-medium' : 'text-muted-foreground'}
+	>
 		{unitText ? `${shownBal} ${unitText}` : shownBal}
 	</span>
 {/snippet}
 
 {#snippet reservedCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
 	{@const stock = stockFor(line)}
-	{@const resBd = BigDecimal.fromStringUnsafe(line.reserved ?? '0')}
+	{@const resDec = parseDecimalUnsafe(line.reserved ?? '0')}
 	{@const unitText = displayUnit(line.unit, ctx.locale)}
-	{#if BigDecimal.isPositive(resBd)}
-		{@const full = BigDecimal.isGreaterThanOrEqualTo(resBd, stock.remaining)}
+	{#if cmpDecimal(resDec, DECIMAL_ZERO) > 0}
+		{@const full = cmpDecimal(resDec, stock.remaining) >= 0}
 		{@const shownRes = formatDisplayQty(line.reserved, line.unit)}
-		{@const shownOpen = formatDisplayQty(BigDecimal.format(stock.remaining), line.unit)}
+		{@const shownOpen = formatDisplayQty(formatDecimalPlain(stock.remaining), line.unit)}
 		<span
 			class={full ? 'font-medium text-success tabular-nums' : 'font-medium text-brand tabular-nums'}
 		>
@@ -397,6 +477,47 @@
 		</span>
 	{:else}
 		<span class="text-muted-foreground">—</span>
+	{/if}
+{/snippet}
+
+{#snippet fulfillmentCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
+	{@const stock = stockFor(line)}
+	{#if cmpDecimal(stock.remaining, DECIMAL_ZERO) <= 0}
+		<span class="text-xs text-muted-foreground">{ctx.t('orders.fulfillment.fulfilled')}</span>
+	{:else}
+		{@const info = delivery_of?.(line.id) ?? null}
+		{#if info}
+			{@const leftText = shownText(ctx, info.delivery.left, info.unit)}
+			{@const u = shownUnit(ctx, info.unit)}
+			<div class="flex flex-col items-start gap-0.5">
+				<CoverAnswer {ctx} answer={info.delivery.answer} unit={info.unit} />
+				{#if leftText !== null}
+					<span
+						class={[
+							'text-xs tabular-nums',
+							info.delivery.answer.kind === 'short' ? 'text-destructive' : 'text-muted-foreground'
+						]}
+					>
+						{ctx.t('orders.fulfillment.balance', { left: leftText, unit: u })}
+					</span>
+				{/if}
+			</div>
+		{:else}
+			{@const lineDate =
+				line.group?.estimated_delivery_date ??
+				(typeof order['estimated_delivery_date'] === 'string'
+					? order['estimated_delivery_date']
+					: null)}
+			{#if !lineDate}
+				<Badge inline variant="warning">{ctx.t('orders.fulfillment.no_date')}</Badge>
+			{:else if lineDate < day.today}
+				<Badge inline variant="destructive">{ctx.t('orders.fulfillment.overdue')}</Badge>
+			{:else if !isWarehouseId(order['warehouse'])}
+				<Badge inline variant="destructive">{ctx.t('orders.fulfillment.no_warehouse')}</Badge>
+			{:else}
+				<span class="text-muted-foreground">—</span>
+			{/if}
+		{/if}
 	{/if}
 {/snippet}
 
@@ -488,11 +609,30 @@
 {/snippet}
 
 {#snippet poNoCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
-	{@const purchase = purchaseOrderOf(purchases, line.purchase_order_no)}
-	{#if purchase}
-		<LineLink to={{ model: 'orders', id: purchase }} name={line.purchase_order_no} />
-	{:else if line.purchase_order_no}
-		{line.purchase_order_no}
+	{@const info = resolvePurchaseLinkInfo(line)}
+	{@const purchase = info.poId ?? purchaseOrderOf(purchases, info.poNumber)}
+	{#if purchase && info.poNumber}
+		<LineLink to={{ model: 'orders', id: purchase }} name={info.poNumber} />
+	{:else if info.poNumber}
+		{info.poNumber}
+	{:else}
+		<span class="text-muted-foreground">—</span>
+	{/if}
+{/snippet}
+
+{#snippet poPriceCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
+	{@const info = resolvePurchaseLinkInfo(line)}
+	{#if info.poUnitPrice !== null}
+		{formatDisplayPrice(info.poUnitPrice, info.poUnit ?? line.unit, info.poCurrency)}
+	{:else}
+		<span class="text-muted-foreground">—</span>
+	{/if}
+{/snippet}
+
+{#snippet poDateCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
+	{@const info = resolvePurchaseLinkInfo(line)}
+	{#if info.poDate}
+		{format({ kind: 'date' }, info.poDate, { locale: ctx.locale })}
 	{:else}
 		<span class="text-muted-foreground">—</span>
 	{/if}

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { canManageHr } from '../../../lib/ui/scopes/hr_viewer.js';
+	import { canManageHr } from '../../../service/hr_access/+service.js';
 	/** What a company's payroll prices beyond the contract: leave, claims, ad hoc entries and loans, each on its own tab. */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell } from '@norbital-ai/ui/layout';

@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { msg, sync, type Finding, type NoticeMsg, type SyncRow } from '@norbital-ai/fuselage';
-import { paymentDay } from '../../../lib/purchasing.js';
+import { paymentDay } from '../../../service/purchasing/+service.ts';
 
 const key = (value: string) => value.trim().toLowerCase();
 

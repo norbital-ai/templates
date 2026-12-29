@@ -4,7 +4,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Alert, Button, FieldControl, Picker, Sheet, Table, use_act } from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
-	import { planCohortEnrolment } from '../../lib/outreach.js';
+	import { planCohortEnrolment } from '../../service/outreach/+service.js';
 
 	let {
 		ctx,

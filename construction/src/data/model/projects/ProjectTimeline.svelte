@@ -15,8 +15,12 @@
 	import { create_slider } from '@norbital-ai/ui/behaviors';
 	import { Scroll } from '@norbital-ai/ui/layout';
 	import { DateTime, Option } from 'effect';
-	import { toNumber, type DecimalLike } from '../../../lib/commercial/decimal.js';
-	import { addCalendarDays, diffCalendarDays, parseIsoDate } from '../../../lib/dates.js';
+	import { toNumber, type DecimalLike } from '../../../service/decimal/+service.js';
+	import {
+		addCalendarDays,
+		diffCalendarDays,
+		parseIsoDate
+	} from '../../../service/dates/+service.js';
 
 	type SubcontractorRef =
 		| string

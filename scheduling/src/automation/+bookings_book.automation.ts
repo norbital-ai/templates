@@ -1,7 +1,7 @@
 import { automation, new_id } from '@norbital-ai/fuselage';
-import { bookService } from '../lib/booking.js';
-import { targetOf } from '../lib/dispatch.js';
-import { REPEATS } from '../lib/matching.js';
+import { bookService } from '../service/booking/io.ts';
+import { targetOf } from '../service/dispatch/+service.ts';
+import { REPEATS } from '../service/matching/+service.ts';
 
 export default automation({
 	mode: 'call',

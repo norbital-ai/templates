@@ -1,17 +1,17 @@
 import { automation, Instant, type Id } from '@norbital-ai/fuselage';
 import * as DateTime from 'effect/DateTime';
 import * as Effect from 'effect/Effect';
+import { appointmentsToMove, HELD_SHIFT } from '../service/dispatch/+service.ts';
 import {
-	appointmentsToMove,
 	dayOf,
-	HELD_SHIFT,
 	learnLegs,
 	loadPool,
 	optimise,
 	reassign,
 	settingsOf
-} from '../lib/dispatch.js';
-import { epochMs, toInstant } from '../lib/format.js';
+} from '../service/dispatch/io.ts';
+import { epochMs } from '../service/pool/+service.ts';
+import { toInstant, zoneClock } from '../service/pool/io.ts';
 import {
 	cellOf,
 	driveMinutes,
@@ -20,7 +20,7 @@ import {
 	routes,
 	type Busy,
 	type Point
-} from '../lib/matching.js';
+} from '../service/matching/+service.ts';
 
 /** Maximum uncached Google Routes calls per run (one per origin grid square). */
 const MAX_CALLS = 25;
@@ -98,7 +98,7 @@ export default automation({
 				...pool,
 				busy: pool.busy.filter((b) => epochMs(b.slot.end) > todayStartMs)
 			},
-			ctx.tz
+			zoneClock(ctx.tz)
 		);
 		const drive = new Map(pool.drive);
 		const todo = new Map<string, { from: Point; to: Map<string, Point> }>();

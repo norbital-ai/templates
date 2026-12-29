@@ -1,6 +1,6 @@
 import { automation, PlainDate } from '@norbital-ai/fuselage';
 import { Cause, Effect } from 'effect';
-import { isJsonObject } from '../lib/foundation.js';
+import { isJsonObject } from '../service/foundation/+service.js';
 import {
 	raiseFailure,
 	retire,

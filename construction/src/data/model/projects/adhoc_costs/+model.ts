@@ -1,20 +1,21 @@
 import { model } from '@norbital-ai/fuselage';
-import { BigDecimal } from 'effect';
-import { formatTrimmed, moneyStr, toDecimal } from '../../../../lib/commercial/decimal.js';
+import { mulDecimal } from '@norbital-ai/fuselage/pure';
+import {
+	formatTrimmed,
+	isPositiveDecimal,
+	moneyStr,
+	nonNegative,
+	roundHalf,
+	toDecimal
+} from '../../../../service/decimal/+service.js';
 
 function computeAmount(
 	qtyLike: string | number | null | undefined,
 	rateLike: string | number | null | undefined
 ) {
-	const qty = BigDecimal.max(BigDecimal.fromBigInt(0n), toDecimal(qtyLike));
-	const rate = BigDecimal.max(BigDecimal.fromBigInt(0n), toDecimal(rateLike));
-	const amount = BigDecimal.scale(
-		BigDecimal.round(BigDecimal.multiply(qty, rate), {
-			scale: 2,
-			mode: 'half-from-zero'
-		}),
-		2
-	);
+	const qty = nonNegative(toDecimal(qtyLike));
+	const rate = nonNegative(toDecimal(rateLike));
+	const amount = roundHalf(mulDecimal(qty, rate), 2);
 	return {
 		qty: formatTrimmed(qty, 3),
 		unit_rate: moneyStr(rate),
@@ -108,7 +109,7 @@ export default model('adhoc_costs', {
 					});
 				}
 				const rateInput =
-					set.unit_rate !== undefined && BigDecimal.isPositive(toDecimal(after.unit_rate))
+					set.unit_rate !== undefined && isPositiveDecimal(toDecimal(after.unit_rate))
 						? after.unit_rate
 						: cat.unit_rate;
 				const computed = computeAmount(after.qty, rateInput);

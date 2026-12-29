@@ -36,18 +36,17 @@ From this template's directory. Installing reads `@norbital-ai/*` from GitHub Pa
 
 ```bash
 bun install --frozen-lockfile   # install the locked dependencies
-bunx fuselage check             # declarations, schema history, rules and types
-bun run test                    # mechanism tests
+bunx fuselage check             # declarations, schema history, SQL/policy EXPLAIN plans, rules and types
+bunx fuselage verify            # manifest laws and colocated src/service/**/+verify.tla.ts formal verification
 bunx fuselage build             # write .norbital/ and the release artifact
 ```
 
 `bun run dev` rebuilds while you edit.
 
-## Seeds, tests and migrations
+## Seeds, verification and migrations
 
 - **Public law** is in `seed/public/jurisdiction/<CODE>/` for `CN`, `ID`, `JP`, `MY`, `PH`, `SG`, `TH`, `TW` and `VN`: the whole
   law on 1 December 2025, then each dated change. It ships in the release.
-- **Tests** use invented laws in `seed/test/`. They prove that the engine applies a rule, and never that a seeded rate is the
-  law. `HR_SEED` replays a random test; `HR_PEOPLE`, `HR_LIVES`, `HR_RECORDS` and `HR_QUIET` lengthen the ones that read them.
+- **Verification** runs `bunx fuselage check` (declarations, migrations, SQL/policy `EXPLAIN` plans, seed schema, and pure service checks) and `bunx fuselage verify` (manifest laws + colocated `src/service/**/+verify.tla.ts` TLA+ specs). They prove mechanisms and invariants, never that a seeded rate is the law.
 - **Migrations:** after a model change, `bunx fuselage build` writes the next SQL file under `migrations/`. Commit it with
   `snapshot.json`, `migrations.lock.json` and `physical.json`. Never commit `.norbital/`.

@@ -4,7 +4,7 @@
 	import { BigDecimal } from 'effect';
 	import { Chart, EmptyState, Field, RecordForm, Section, type RecordView } from '@norbital-ai/ui';
 	import { Bound, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
-	import { displayUnit, shownPrice } from '../../../lib/unit-display.js';
+	import { displayUnit, shownPrice } from '../../../service/quantities/+service.js';
 	let {
 		view,
 		ctx

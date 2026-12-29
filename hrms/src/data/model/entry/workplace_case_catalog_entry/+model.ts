@@ -1,6 +1,10 @@
 import { model, type WriteCtx } from '@norbital-ai/fuselage';
-import { isJsonObject, jsonObject, type JsonObject } from '../../../../lib/foundation.js';
-import type { Reader } from '../../../../lib/reads.js';
+import {
+	isJsonObject,
+	jsonObject,
+	type JsonObject
+} from '../../../../service/foundation/+service.js';
+import type { Reader } from '../../../../service/reads/io.js';
 import { lawsFor } from '../../jurisdiction/service/registration_context.js';
 import { Effect } from 'effect';
 import {

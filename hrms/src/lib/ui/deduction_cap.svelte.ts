@@ -1,17 +1,16 @@
 import { PlainDate } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
-import { Option } from 'effect';
 import {
 	adhocDeducts,
 	breachValues,
-	decodeDeductionCap,
 	firstBreach,
 	monthOf,
+	parseDeductionCap,
 	type DatedDeduction,
 	type ProposedDeduction
-} from '../deduction_cap.js';
-import { addMonths } from '../foundation.js';
-import { idOf } from '../reads.js';
+} from '../../service/deduction_cap/+service.js';
+import { addMonths } from '../../service/foundation/+service.js';
+import { idOf } from '../../service/reads/io.js';
 import { pageLaws } from './law.svelte.js';
 
 /**
@@ -99,12 +98,10 @@ export function pageDeductionCap(
 			)
 				return undefined;
 			const gone = new Set(replaced);
-			const inputs: ProposedDeduction[] = proposed.flatMap((input, index) =>
-				Option.match(decodeDeductionCap(laws.on(code, input.on)?.settings.deduction_cap ?? null), {
-					onNone: () => [],
-					onSome: (cap) => [{ index, cap, input }]
-				})
-			);
+			const inputs: ProposedDeduction[] = proposed.flatMap((input, index) => {
+				const cap = parseDeductionCap(laws.on(code, input.on)?.settings.deduction_cap ?? null);
+				return cap === undefined ? [] : [{ index, cap, input }];
+			});
 			const deductions: DatedDeduction[] = [
 				...held.repayments.flatMap((row) =>
 					gone.has(String(row.id)) || row.paid_on == null || row.loan_id == null

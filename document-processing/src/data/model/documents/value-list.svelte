@@ -11,8 +11,12 @@
 	} from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { Bound, Cluster, Column, Columns, Inline, Stack } from '@norbital-ai/ui/layout';
-	import { withKeys, type DocumentType, type Field } from '../../../lib/document-type.js';
-	import type { Place } from '../../../lib/reading.js';
+	import {
+		withKeys,
+		type DocumentType,
+		type Field
+	} from '../../../service/document_type/+service.js';
+	import type { Place } from '../../../service/reading/+service.js';
 	import {
 		corrected,
 		isValueCorrected,
@@ -20,8 +24,8 @@
 		valuesOf,
 		type Correction,
 		type Value
-	} from '../../../lib/values.js';
-	import { shown } from './shown.js';
+	} from '../../../service/values/+service.js';
+	import { shown } from '../../../lib/shown.js';
 
 	let {
 		ctx,

@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { automation } from '@norbital-ai/fuselage';
-import { enrol, recognise, VOICE_PROFILE_LIMIT } from '../lib/voice.js';
+import { enrol, recognise, VOICE_PROFILE_LIMIT } from '../service/voice/+service.js';
 
 export default automation({
 	mode: 'call',

@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import { automation, Instant } from '@norbital-ai/fuselage';
-import { settingsOf } from '../lib/dispatch.js';
-import { epochMs } from '../lib/format.js';
+import { settingsOf } from '../service/dispatch/io.ts';
+import { epochMs } from '../service/pool/+service.ts';
 
 /**
  * Arms each appointment's ETA lead check and refreshes it when its provider reports new GPS data.

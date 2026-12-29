@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { KEY } from '../../../lib/document-type.js';
+import { KEY } from '../../../service/document_type/+service.js';
 
 export default model('lookup_tables', {
 	description: 'models.lookup_tables.description',

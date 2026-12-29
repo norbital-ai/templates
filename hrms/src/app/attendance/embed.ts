@@ -4,11 +4,19 @@
  */
 import { Option, Schema } from 'effect';
 import {
+	buildFaceTemplateBank,
+	cosineSimilarity,
+	l2Normalize,
+	weightedMeanEmbedding
+} from '../../service/face_enrollment/+service.js';
+import {
 	ARCFACE_EMBEDDING_DIM,
 	ARCFACE_MODEL_ID,
 	KIOSK_IMPOSTOR_MARGIN,
 	KIOSK_MATCH_MIN_SIMILARITY
 } from './config.js';
+
+export { buildFaceTemplateBank, cosineSimilarity, l2Normalize, weightedMeanEmbedding };
 
 const FaceTemplateBankSchema = Schema.Struct({
 	model: Schema.String,
@@ -20,119 +28,6 @@ const FaceTemplateBankSchema = Schema.Struct({
 		})
 	)
 });
-
-type FaceTemplateBank = typeof FaceTemplateBankSchema.Type;
-type FaceTemplateVector = FaceTemplateBank['vectors'][number];
-
-/** Unit-length L2 normalization; returns empty array if unusable. */
-export const l2Normalize = (vector: readonly number[]): number[] => {
-	let sumSq = 0;
-	for (const value of vector) {
-		if (!Number.isFinite(value)) return [];
-		sumSq += value * value;
-	}
-	const norm = Math.sqrt(sumSq);
-	if (!Number.isFinite(norm) || norm <= 1e-12) return [];
-	return vector.map((value) => value / norm);
-};
-
-/** Cosine similarity in [-1, 1]; NaN when vectors are empty or mismatched. */
-export const cosineSimilarity = (left: readonly number[], right: readonly number[]): number => {
-	if (left.length === 0 || left.length !== right.length) return Number.NaN;
-	let dot = 0;
-	let leftNorm = 0;
-	let rightNorm = 0;
-	for (let i = 0; i < left.length; i += 1) {
-		const a = left[i];
-		const b = right[i];
-		if (a === undefined || b === undefined) return Number.NaN;
-		dot += a * b;
-		leftNorm += a * a;
-		rightNorm += b * b;
-	}
-	const denom = Math.sqrt(leftNorm * rightNorm);
-	return Number.isFinite(denom) && denom > 1e-12 ? dot / denom : Number.NaN;
-};
-
-/** Quality-weighted mean embedding, L2-normalized (favors sharpest, best-lit frames). */
-export const weightedMeanEmbedding = (
-	items: ReadonlyArray<Readonly<{ embedding: readonly number[]; quality: number }>>
-): number[] => {
-	const dim = items[0]?.embedding.length ?? 0;
-	if (dim === 0) return [];
-	const acc = new Array<number>(dim).fill(0);
-	let totalWeight = 0;
-	for (const item of items) {
-		if (item.embedding.length !== dim) continue;
-		const w = Math.max(0.05, Number.isFinite(item.quality) ? item.quality : 0.5);
-		totalWeight += w;
-		for (let i = 0; i < dim; i += 1) acc[i] = (acc[i] ?? 0) + (item.embedding[i] ?? 0) * w;
-	}
-	if (totalWeight <= 0) return [];
-	return l2Normalize(acc.map((v) => v / totalWeight));
-};
-
-/**
- * Curates a compact multi-template prototype bank (up to 6 vectors) from circular enrollment shots:
- * - Always includes the quality-weighted frontal anchor (`frontal`).
- * - Adds up to 5 maximally diverse / high-quality directional prototypes from the 360° sweep
- *   (greedy farthest-point selection in embedding space weighted by frame quality).
- */
-export const buildFaceTemplateBank = (input: {
-	readonly frontalShots: ReadonlyArray<Readonly<{ embedding: readonly number[]; quality: number }>>;
-	readonly sweepShots: ReadonlyArray<
-		Readonly<{ tag: string; embedding: readonly number[]; quality: number }>
-	>;
-	readonly model?: string;
-}): FaceTemplateBank => {
-	const model = input.model ?? ARCFACE_MODEL_ID;
-	const primary = weightedMeanEmbedding(input.frontalShots);
-	const frontalQuality =
-		input.frontalShots.length > 0 ? Math.max(...input.frontalShots.map((s) => s.quality)) : 0;
-	const selected: FaceTemplateVector[] =
-		primary.length === ARCFACE_EMBEDDING_DIM
-			? [{ tag: 'frontal', embedding: primary, quality: Math.round(frontalQuality * 1000) / 1000 }]
-			: [];
-
-	const pickDiverse = (
-		pool: ReadonlyArray<Readonly<{ tag: string; embedding: readonly number[]; quality: number }>>,
-		limit: number
-	) => {
-		const remaining = pool
-			.map((item) => ({
-				tag: item.tag,
-				embedding: l2Normalize(item.embedding),
-				quality: Math.round(item.quality * 1000) / 1000
-			}))
-			.filter((item) => item.embedding.length === ARCFACE_EMBEDDING_DIM);
-
-		for (let step = 0; step < limit && remaining.length > 0; step += 1) {
-			let bestIdx = -1;
-			let bestScore = -Infinity;
-			for (let i = 0; i < remaining.length; i += 1) {
-				const candidate = remaining[i];
-				if (candidate === undefined) continue;
-				const maxSim =
-					selected.length === 0
-						? 0
-						: Math.max(...selected.map((s) => cosineSimilarity(candidate.embedding, s.embedding)));
-				// Balance new angle/appearance diversity (1 - maxSim) with frame sharpness/quality.
-				const score = (1 - maxSim) * 0.65 + candidate.quality * 0.35;
-				if (score > bestScore) {
-					bestScore = score;
-					bestIdx = i;
-				}
-			}
-			if (bestIdx < 0) break;
-			const [picked] = remaining.splice(bestIdx, 1);
-			if (picked !== undefined) selected.push(picked);
-		}
-	};
-
-	pickDiverse(input.sweepShots, 5);
-
-	return { model, vectors: selected };
-};
 
 export type GalleryHolder<ID extends string = string> = Readonly<{
 	id: ID;

@@ -1,5 +1,6 @@
 import { model, type WriteCtx } from '@norbital-ai/fuselage';
-import { FIELD_TYPES, KEY, problemOf, withKeys } from '../../../lib/document-type.js';
+import { validateRuleFormula } from '../../../service/cel_rules/io.js';
+import { FIELD_TYPES, KEY, problemOf, withKeys } from '../../../service/document_type/+service.js';
 
 function refuseProblem(
 	problem: NonNullable<ReturnType<typeof problemOf>>,
@@ -177,7 +178,7 @@ export default model('document_types', {
 					return yield* ctx.refuse('errors.type_title', { row, field: 'name' });
 				const sections = withKeys(after.sections);
 				if (after.status === 'published') {
-					const problem = problemOf({ ...after, sections }, tables);
+					const problem = problemOf({ ...after, sections }, tables, validateRuleFormula);
 					if (problem !== null) return yield* refuseProblem(problem, row, ctx);
 				}
 				sets.push({

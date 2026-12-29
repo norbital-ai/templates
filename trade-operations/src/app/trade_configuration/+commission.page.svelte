@@ -6,10 +6,10 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Alert, Button, EmptyState, Icon, Timeline, format, open_record } from '@norbital-ai/ui';
 	import { AppShell, Cluster, Stack } from '@norbital-ai/ui/layout';
-	import { DEFAULT_COMMISSION_EXPRESSION } from '../../lib/commission-expressions.js';
-	import { commissionTimeline } from '../../lib/services/commission-rules.js';
+	import { DEFAULT_COMMISSION_EXPRESSION } from '../../service/commission/+service.js';
+	import { commissionTimeline } from '../../service/commission/+service.js';
 	import ListState from '../../lib/ui/list-state.svelte';
-	import { displayUnit } from '../../lib/unit-display.js';
+	import { displayUnit } from '../../service/quantities/+service.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
 	const day = ctx.clock('day');

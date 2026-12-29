@@ -13,8 +13,8 @@ From this directory:
 
 ```bash
 bun install --frozen-lockfile   # install the exact versions locked in bun.lock
-bunx fuselage check             # validate declarations, migrations, rules, and types
-bun run test                    # run property tests and workspace behavioral tests
+bunx fuselage check             # validate declarations, migrations, SQL/policy EXPLAIN plans, rules, and types
+bunx fuselage verify            # prove manifest laws and colocated src/service/**/+verify.tla.ts specs
 bunx fuselage build             # build .norbital/ and generate the next migration after schema changes
 ```
 

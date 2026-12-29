@@ -5,15 +5,15 @@
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import ListState from '../../lib/ui/list-state.svelte';
 	import SettingRow from '../../lib/ui/setting-row.svelte';
+	import { choiceLabel } from '../../lib/reminder-labels.js';
 	import {
 		choiceKey,
-		choiceLabel,
 		choiceOf,
 		isReminderField,
 		reminderChoice,
 		reminderChoices,
 		type ReminderField
-	} from './reminder-choices.js';
+	} from '../../service/reminders/+service.js';
 
 	const settings = ctx.query.commercial_settings({
 		name: 'default',
@@ -81,6 +81,20 @@
 				<section>
 					<h4 class="text-overline">{ctx.t('settings.reminders.figures')}</h4>
 					{@render rows(['stock_fresh_minutes', 'validity_months'])}
+					<div class="border-t border-border/60">
+						<SettingRow
+							title={ctx.t('models.commercial_settings.fields.financing_interest_rate_pct')}
+							hint={ctx.t('models.commercial_settings.help.financing_interest_rate_pct')}
+							wide
+						>
+							<Field
+								{ctx}
+								name="financing_interest_rate_pct"
+								label={ctx.t('models.commercial_settings.fields.financing_interest_rate_pct')}
+								dense
+							/>
+						</SettingRow>
+					</div>
 				</section>
 			</Stack>
 		</Form>

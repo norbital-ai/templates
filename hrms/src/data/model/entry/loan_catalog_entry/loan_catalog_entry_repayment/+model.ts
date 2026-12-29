@@ -4,7 +4,7 @@ import {
 	applyRegisteredEffects,
 	validateRegistered
 } from '../../../jurisdiction/service/registrations.js';
-import { jsonObject } from '../../../../../lib/foundation.js';
+import { jsonObject } from '../../../../../service/foundation/+service.js';
 import { repaymentProblem } from '../service/loan_schedule.js';
 import { capBreach } from '../../service/deduction_cap.js';
 import { refusing } from '../../../payroll_run/service/refusals.js';

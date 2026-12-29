@@ -5,7 +5,7 @@
 	import { Button, EmptyState, Image, Surface } from '@norbital-ai/ui';
 	import { Bound, Frame, Grid, Imposter, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime, Duration, Option } from 'effect';
-	import { senderName } from './dispatch.js';
+	import { senderName } from '../service/dispatch/+service.js';
 
 	type Photo = {
 		id: string;

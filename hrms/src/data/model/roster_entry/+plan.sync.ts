@@ -1,6 +1,11 @@
 import { Effect } from 'effect';
 import { sync, type Row } from '@norbital-ai/fuselage';
-import { codeNamed, refuseRepeats, sheetStints, stintOn } from '../../../lib/workbook_rows.js';
+import {
+	codeNamed,
+	refuseRepeats,
+	sheetStints,
+	stintOn
+} from '../../../service/workbook_rows/io.js';
 import {
 	changedDays,
 	clockText,

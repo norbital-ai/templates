@@ -1,7 +1,8 @@
 import { automation, type WriteInput } from '@norbital-ai/fuselage';
 import { Effect, Result } from 'effect';
-import { ADVICE } from '../lib/charges.js';
-import { CITE, PRINTED, documentSource } from '../lib/documents.js';
+import { ADVICE } from '../service/charges/+service.ts';
+import { CITE, PRINTED } from '../service/documents/+service.js';
+import { documentSource } from '../service/documents/io.js';
 
 const key = (value: string | null | undefined) =>
 	(value ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');

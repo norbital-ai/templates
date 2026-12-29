@@ -1,11 +1,12 @@
-import { BigDecimal, Effect } from 'effect';
+import { Effect } from 'effect';
 import { automation, type CreateInput, type QueryRow } from '@norbital-ai/fuselage';
+import { addDecimal, cmpDecimal, formatDecimalPlain } from '@norbital-ai/fuselage/pure';
 import {
 	certifiedNetOfTax,
 	computeLeafTaskProgress,
 	computeProjectCommercial
-} from '../lib/commercial/analytics.js';
-import { toDecimal } from '../lib/commercial/decimal.js';
+} from '../service/commercial_analytics/+service.js';
+import { toDecimal } from '../service/decimal/+service.js';
 
 const IN_FORCE = ['active', 'completed'] as const;
 const CLAIMED = ['progress_claim', 'invoice'] as const;
@@ -130,12 +131,9 @@ export default automation({
 			const [first, ...rest] = upstreamContracts;
 			const diverging = rest.some(
 				(c) =>
-					!BigDecimal.equals(toDecimal(c.retention_rate), toDecimal(first?.retention_rate)) ||
-					!BigDecimal.equals(
-						toDecimal(c.retention_cap_rate),
-						toDecimal(first?.retention_cap_rate)
-					) ||
-					!BigDecimal.equals(toDecimal(c.tax_rate), toDecimal(first?.tax_rate))
+					cmpDecimal(toDecimal(c.retention_rate), toDecimal(first?.retention_rate)) !== 0 ||
+					cmpDecimal(toDecimal(c.retention_cap_rate), toDecimal(first?.retention_cap_rate)) !== 0 ||
+					cmpDecimal(toDecimal(c.tax_rate), toDecimal(first?.tax_rate)) !== 0
 			);
 			if (diverging) return yield* ctx.refuse('errors.claim_ambiguous_main_contract');
 		}
@@ -146,8 +144,8 @@ export default automation({
 
 		const leafWbs = computeLeafTaskProgress(wbsTasks);
 		const progress = {
-			total: BigDecimal.format(
-				BigDecimal.sum(toDecimal(leafWbs.total), toDecimal(data.tasks.sum?.progress_pct))
+			total: formatDecimalPlain(
+				addDecimal(toDecimal(leafWbs.total), toDecimal(data.tasks.sum?.progress_pct))
 			),
 			tasks: leafWbs.tasks + (data.tasks.count ?? 0)
 		};
@@ -155,7 +153,7 @@ export default automation({
 		const valued = data.commercial_documents.rows;
 		const certifiedAsCertified = valued.flatMap((b) =>
 			(b.key.status === 'certified' || b.key.status === 'paid') && b.sum?.certified_amount != null
-				? [BigDecimal.format(certifiedNetOfTax(b.sum.certified_amount, b.key.tax_rate))]
+				? [formatDecimalPlain(certifiedNetOfTax(b.sum.certified_amount, b.key.tax_rate))]
 				: []
 		);
 		const pendingAsBilled = valued.flatMap((b) =>

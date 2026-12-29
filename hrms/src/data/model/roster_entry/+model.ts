@@ -1,6 +1,6 @@
 import { model, type Instant, type PlainDate, type WriteCtx } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { addDays, jsonObject } from '../../../lib/foundation.js';
+import { addDays, jsonObject } from '../../../service/foundation/+service.js';
 import { validateRegistered } from '../jurisdiction/service/registrations.js';
 import { rosterFindings } from './service/roster_warnings.js';
 import { refusing } from '../payroll_run/service/refusals.js';

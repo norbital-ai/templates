@@ -1,5 +1,5 @@
 import { automation, PlainDate, type QueryRow } from '@norbital-ai/fuselage';
-import { addDays, addMonths, usdOn, type FxRateRow } from '../lib/calculations.js';
+import { addDays, addMonths, usdOn, type FxRateRow } from '../service/calculations/+service.ts';
 import {
 	FX_OUTCOMES,
 	FX_STRUCTURES,
@@ -9,7 +9,7 @@ import {
 	fixingBaseUsd,
 	gainUsd,
 	watch
-} from '../lib/fx.js';
+} from '../service/fx/+service.ts';
 
 const REFERENCE = ['SGD', 'MYR', 'IDR', 'JPY', 'CNY', 'EUR'] as const;
 const isCurrency = (code: string): code is Uppercase<string> => /^[A-Z]{3}$/.test(code);

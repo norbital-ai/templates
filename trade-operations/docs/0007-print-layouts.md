@@ -49,7 +49,7 @@ it does not supply a tenant's artwork or impose a separate signing workflow.
 
 `payment_terms` prints the settlement method's name. `payment_timing` prints `before_delivery` when that name asks for all
 the money before the goods (款到发货, a deposit with 余款发货前付清, T/T before shipment), and `after_delivery` for
-everything else, names it does not recognize included (`src/lib/contract-terms.ts`). It is for switching clauses, not for
+everything else, names it does not recognize included (`paymentTiming` in `src/service/period/+service.ts`, used by `src/service/order_document/+service.ts`). It is for switching clauses, not for
 reading. `shipping_terms` prints the Incoterm code (CIF). `customer_po_no` is the other side's own number for the order:
 the buyer's (需方合同号) on a sale, the supplier's (供方订单号) on a purchase. `product_code` is the SKU's own code.
 `buyer_contact`, `buyer_mobile` and `buyer_email` are the name, phone and email of the order's contact, who is the

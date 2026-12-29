@@ -1,5 +1,5 @@
 import { model, type Actor } from '@norbital-ai/fuselage';
-import { monthStart } from '../../../lib/calculations.js';
+import { monthStart } from '../../../service/calculations/+service.ts';
 
 const FIGURES = [
 	'credit_line',

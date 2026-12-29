@@ -1,7 +1,7 @@
 import { Decimal } from '@norbital-ai/fuselage';
 import { BigDecimal, Option } from 'effect';
 import { download_blob } from '@norbital-ai/ui';
-import { currencyDigits } from './purchase-listing.js';
+import { currencyDigits } from '../service/quantities/+service.js';
 
 type XlsxNumericFormat =
 	| { readonly kind: 'number'; readonly scale?: number }

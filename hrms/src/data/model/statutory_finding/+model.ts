@@ -2,7 +2,7 @@ import { refusing } from '../payroll_run/service/refusals.js';
 import { model } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
 import { lawWrite } from '../jurisdiction/service/configuration.js';
-import { queryRows } from '../../../lib/reads.js';
+import { queryRows } from '../../../service/reads/io.js';
 import { hostOf, instrumentKey, officialSource } from './service/research.js';
 
 /** Whether a write moves a finding into or out of force: its changes of law move with it. */

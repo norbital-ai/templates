@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { id_of, type FileRef, type Row } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { everyPage, type PageContext } from '@norbital-ai/fuselage/page';
 	import { create_clipboard } from '@norbital-ai/ui/behaviors';
 	import {
 		Bound,
@@ -42,8 +42,7 @@
 	} from '@norbital-ai/ui';
 	import { Effect, Option, Schema } from 'effect';
 	import ActivityTimeline from '../../../../lib/ActivityTimeline.svelte';
-	import { toNumber } from '../../../../lib/commercial/decimal.js';
-	import { everyRow } from '../../../../lib/every-row.js';
+	import { toNumber } from '../../../../service/decimal/+service.js';
 	import type { IFCSelectedElement, IFCViewerMarkerGroup } from '../../../../lib/viewer/types.js';
 
 	type TaskStatus = Row<'tasks'>['status'];
@@ -263,7 +262,7 @@
 	);
 	const subTasksQuery = $derived(
 		record && wbsPath
-			? everyRow((after) =>
+			? everyPage((after) =>
 					ctx.query.tasks({
 						name: 'programme',
 						where: {

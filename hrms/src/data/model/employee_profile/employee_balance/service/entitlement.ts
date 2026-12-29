@@ -5,8 +5,8 @@ import {
 	completedMonths,
 	daysIn,
 	isJsonObject
-} from '../../../../../lib/foundation.js';
-import type { JsonObject } from '../../../../../lib/contracts.js';
+} from '../../../../../service/foundation/+service.js';
+import type { JsonObject } from '../../../../../service/contracts/io.js';
 import type { Event } from './core.js';
 
 export type LeaveRow = { readonly code: string; readonly lookup: JsonObject };

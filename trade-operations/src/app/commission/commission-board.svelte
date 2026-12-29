@@ -23,8 +23,8 @@
 	import { tick } from 'svelte';
 	import { payTotals } from '../../lib/commission-pay.js';
 	import { commissionReport, type CommissionScope } from '../../lib/commission-report.svelte.js';
-	import type { CommissionRow } from '../../lib/monthly-commission.js';
-	import { firstOfMonth } from '../../lib/period.js';
+	import type { CommissionRow } from '../../service/commission/+service.js';
+	import { firstOfMonth } from '../../service/period/+service.js';
 	import ListState from '../../lib/ui/list-state.svelte';
 	import ReportScope from '../../lib/ui/report-scope.svelte';
 	import { exportAction } from '../../lib/xlsx.js';

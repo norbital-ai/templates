@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
-import { SOURCE_FILE } from '../../../../lib/source-file.js';
+import { SOURCE_FILE } from '../../../../service/source_file/+service.js';
 
 export default model('source_files', {
 	description: 'models.source_files.description',

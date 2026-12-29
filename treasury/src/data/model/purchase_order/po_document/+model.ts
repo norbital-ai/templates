@@ -1,5 +1,5 @@
 import { model, type EffectCtx, type Row } from '@norbital-ai/fuselage';
-import { DEFAULT_PO_DOCUMENT_KIND, PRINTED } from '../../../../lib/documents.js';
+import { DEFAULT_PO_DOCUMENT_KIND, PRINTED } from '../../../../service/documents/+service.js';
 export default model('po_document', {
 	description: 'models.po_document.description',
 	icon: 'lucide:paperclip',

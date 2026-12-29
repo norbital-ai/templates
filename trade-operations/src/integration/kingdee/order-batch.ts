@@ -1,7 +1,7 @@
 import type { PlainDate as FuselagePlainDate } from '@norbital-ai/fuselage';
 import { BigDecimal, DateTime } from 'effect';
-import { price } from '../../lib/commercial.js';
-import { currencyDigits } from '../../lib/purchase-listing.js';
+import { price } from '../../service/commercial/+service.js';
+import { currencyDigits } from '../../service/quantities/+service.js';
 import { bills } from './bills.js';
 import { currency, formatDecimal, PlainDate, SourceRowInvalid } from './polling.js';
 
@@ -444,9 +444,9 @@ export function sourceOrderBatch(
 		};
 		if (
 			!line.held &&
-			(!BigDecimal.equals(actual.net, priced.net) ||
-				!BigDecimal.equals(actual.tax, priced.tax) ||
-				!BigDecimal.equals(actual.total, priced.total))
+			(!BigDecimal.equals(actual.net, BigDecimal.fromStringUnsafe(priced.net)) ||
+				!BigDecimal.equals(actual.tax, BigDecimal.fromStringUnsafe(priced.tax)) ||
+				!BigDecimal.equals(actual.total, BigDecimal.fromStringUnsafe(priced.total)))
 		)
 			return invalid('lines', 'The line amounts do not match its quantity, price and tax');
 		const discounted = BigDecimal.scale(

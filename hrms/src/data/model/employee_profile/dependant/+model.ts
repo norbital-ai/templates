@@ -4,8 +4,8 @@ import { refusing } from '../../payroll_run/service/refusals.js';
 import { assertFactsHold } from '../employee_balance/service/guards.js';
 import { stintsOf, stintsRead, syncSoon } from '../employee_balance/service/ledger_store.js';
 import { FAMILY, employmentOn, memberFrom, segmentsOf } from '../service/person.js';
-import { ALWAYS } from '../../../../lib/dated.js';
-import { idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
+import { ALWAYS } from '../../../../service/dated/+service.js';
+import { idsOf, queryRows, type Reader } from '../../../../service/reads/io.js';
 
 /** A dependant taken away or moved must not leave days taken under it with nothing behind them. */
 const factsHold = Effect.fnUntraced(function* (read: Reader, people: readonly unknown[]) {

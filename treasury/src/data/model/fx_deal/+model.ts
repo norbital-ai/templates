@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { FX_STRUCTURES } from '../../../lib/fx.js';
+import { FX_STRUCTURES } from '../../../service/fx/+service.ts';
 
 const FIXING_FIELDS = [
 	'fixing_date',

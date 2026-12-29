@@ -1,5 +1,5 @@
 import { sync } from '@norbital-ai/fuselage';
-import { warehouseWorkbook } from '../../../lib/workbook.js';
+import { warehouseWorkbook } from '../../../service/order_trade/+service.js';
 
 export default sync('warehouses', 'sheet', {
 	with: 'file',

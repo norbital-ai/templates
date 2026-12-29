@@ -13,9 +13,8 @@
 		TableSkeleton
 	} from '@norbital-ai/ui';
 	import { AppShell, Center, Cluster, Scroll, Stack, Surface } from '@norbital-ai/ui/layout';
-	import type { PublicPageContext } from '@norbital-ai/fuselage/page';
-	import { everyRow } from '../../lib/every-row.svelte.js';
-	import { epochMs } from '../../lib/format.js';
+	import { everyPage, type PublicPageContext } from '@norbital-ai/fuselage/page';
+	import { epochMs } from '../../service/pool/+service.ts';
 
 	let { ctx }: { ctx: PublicPageContext } = $props();
 	const t = (...args: Parameters<PublicPageContext['t']>) => ctx.t(...args);
@@ -24,9 +23,9 @@
 	const statusWord = (value: 'in_progress' | 'completed') =>
 		ctx.t(`models.appointments.fields.status.${value}`);
 
-	const next = everyRow(() =>
+	const next = $derived(
 		me
-			? (after) =>
+			? everyPage((after) =>
 					ctx.query.appointments({
 						name: 'customer',
 						where: { status: { in: ['scheduled', 'in_progress'] } },
@@ -34,6 +33,7 @@
 						after,
 						omit: ['booking.customer']
 					})
+				)
 			: null
 	);
 	const notices = $derived(
@@ -60,9 +60,9 @@
 	const settings = $derived(
 		me ? ctx.query.scheduling_settings({ name: 'customer', limit: 1 }) : null
 	);
-	const failure = $derived(next.error ?? notices?.error ?? history?.error ?? settings?.error);
+	const failure = $derived(next?.error ?? notices?.error ?? history?.error ?? settings?.error);
 	const upcoming = $derived(
-		[...(next.rows ?? [])].sort((a, b) => epochMs(a.slot.start) - epochMs(b.slot.start))
+		[...(next?.current ?? [])].sort((a, b) => epochMs(a.slot.start) - epochMs(b.slot.start))
 	);
 	const completed = $derived(history?.current?.rows ?? []);
 	const rules = $derived(settings?.current?.rows[0]);
@@ -170,7 +170,7 @@
 					{/if}
 					<Stack gap="sm">
 						<h2 class="text-overline">{t('app.portal.appointments_upcoming')}</h2>
-						{#if next.rows === undefined}
+						{#if next?.current === undefined}
 							<TableSkeleton />
 						{:else if upcoming.length === 0}
 							<EmptyState variant="card" title={t('app.portal.appointments_nothing_upcoming')} />

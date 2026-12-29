@@ -1,22 +1,21 @@
-import { BigDecimal, Effect } from 'effect';
+import { Effect } from 'effect';
 import { model, type Row, type WriteCtx } from '@norbital-ai/fuselage';
 import {
-	allocateDeliverySlots,
-	amountByFid,
-	approvedHashByFid,
-	raiseToFit,
-	type CreditReleaseDeliveryItem
-} from '../../../lib/credit-release.js';
-import { logisticsCreditRelease } from '../../../lib/logistics.js';
+	planCreditReleaseMemberUpdates,
+	planCreditReleaseSyncUpdates,
+	validateCreditReleaseApproving,
+	type CreditReleaseRefusal
+} from '../../../service/credit_release/+service.js';
+import { logisticsCreditRelease } from '../../../service/order_review/+service.js';
 import {
 	CreditReleaseLinksService,
 	withCreditReleaseLinks
-} from '../../../lib/services/credit-release-links.js';
+} from '../../../service/credit_release/io.js';
 import {
 	OrderNoticeService,
 	withOrderNotices,
 	type CreditReleaseEvent
-} from '../../../lib/services/order-notices.js';
+} from '../../../service/order_notices/io.js';
 
 export const creditReleaseDeliveriesShape = {
 	kind: 'object',
@@ -67,22 +66,14 @@ const APPROVAL_FIELDS = [
 	'reason'
 ] as const;
 
-const SYNC_FIELDS = [
-	'source',
-	'source_status',
-	'party',
-	'currency',
-	'deliveries',
-	'delivery_amounts',
-	'delivery_count',
-	'bill_numbers',
-	'total_amount',
-	'block_reasons',
-	'released_by',
-	'released_at',
-	'external_code',
-	'observed_at'
-] as const;
+const refuseCreditRelease = (
+	refusal: CreditReleaseRefusal,
+	ctx: Pick<WriteCtx<'credit_releases'>, 'refuse'>
+) =>
+	ctx.refuse(refusal.key, {
+		row: refusal.row,
+		...(refusal.field === undefined ? {} : { field: refusal.field })
+	});
 
 /** What is known of the customers a release is asked for: their live credit snapshots. */
 const creditsOf = Effect.fnUntraced(function* (
@@ -98,17 +89,6 @@ const creditsOf = Effect.fnUntraced(function* (
 	});
 	return rows;
 });
-
-/** Selected DOs of an approval request (explicit `approved_fids`, else all blocked DOs). */
-const selectedDeliveriesOf = (
-	deliveries: readonly CreditReleaseDeliveryItem[],
-	approvedFids: readonly string[] | null | undefined
-) => {
-	const blocked = deliveries.filter((d) => d.status === 'blocked');
-	if (!approvedFids || approvedFids.length === 0) return blocked;
-	const chosen = new Set(approvedFids);
-	return blocked.filter((d) => chosen.has(d.fid));
-};
 
 export default model('credit_releases', {
 	description: 'models.credit_releases.description',
@@ -244,202 +224,28 @@ export default model('credit_releases', {
 					before.approval_status === 'approved' && before.route === 'permanent' ? [before] : []
 				);
 				const credits = yield* creditsOf(ctx, permanent);
-				for (const [i, { before }] of changes.entries()) {
-					if (before.source_status !== 'blocked')
-						return yield* ctx.refuse('errors.credit_release_not_blocked', { row: i });
-					if (before.approval_status !== 'approved') continue;
-					const selected = selectedDeliveriesOf(before.deliveries, before.approved_fids);
-					const approvedHashes = approvedHashByFid(before.approved_hashes);
-					if (
-						selected.length === 0 ||
-						selected.some((d) => approvedHashes.get(d.fid) !== d.content_hash)
-					)
-						return yield* ctx.refuse('errors.credit_release_changed', { row: i });
-					if (before.route !== 'permanent') continue;
-					if (before.raise_from === null || before.raise_to === null)
-						return yield* ctx.refuse('errors.credit_release_outgrown', { row: i, field: 'route' });
-					const credit = credits.find(({ party }) => party === before.party);
-					if (!credit || credit.credit_limit === null || credit.credit_used === null)
-						return yield* ctx.refuse('errors.credit_limit_unknown', { row: i, field: 'route' });
-					if (
-						BigDecimal.isLessThan(
-							BigDecimal.fromStringUnsafe(credit.credit_limit),
-							BigDecimal.fromStringUnsafe(before.raise_from)
-						)
-					)
-						return yield* ctx.refuse('errors.credit_release_outgrown', { row: i, field: 'route' });
-					const amounts = amountByFid(before.delivery_amounts);
-					const slots = allocateDeliverySlots(
-						credit.credit_limit,
-						before.raise_to,
-						credit.credit_used,
-						selected.map((d) => ({ fid: d.fid, amount: amounts.get(d.fid) ?? null }))
-					);
-					if (slots.fitting.length === 0)
-						return yield* ctx.refuse('errors.credit_release_outgrown', { row: i, field: 'route' });
-				}
+				const check = validateCreditReleaseApproving(
+					changes.map(({ before }) => before),
+					credits
+				);
+				if (!check.ok) return yield* refuseCreditRelease(check, ctx);
 				return changes.map(({ set }) => set);
 			}
 
 			const isSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;
-			if (!isSync) {
-				for (const [i, { before, set }] of changes.entries()) {
-					if (before.source_status === 'released' || before.source_status === 'bypassed')
-						return yield* ctx.refuse('errors.credit_release_locked', { row: i });
-					if (before.source_status !== 'blocked')
-						return yield* ctx.refuse('errors.credit_release_not_blocked', { row: i });
-					const forbidden = SYNC_FIELDS.find((field) => set[field] !== undefined);
-					if (forbidden !== undefined)
-						return yield* ctx.refuse('errors.credit_release_sync_field', {
-							row: i,
-							field: forbidden
-						});
-				}
-			}
-
 			if (isSync) {
-				const sets: (typeof changes)[number]['set'][] = [];
-				for (const [i, { before, set, after }] of changes.entries()) {
-					if (before.approval_status === 'none' && after.approval_status === 'approved')
-						return yield* ctx.refuse('errors.credit_release_approval_only', { row: i });
-					// If an approval committed during a poll, preserve its approved hashes when unchanged or supersede if edited.
-					if (
-						before.approval_status === 'approved' &&
-						after.approval_status === 'approved' &&
-						after.source_status === 'blocked' &&
-						set.deliveries !== undefined
-					) {
-						const chosen = new Set(before.approved_fids ?? []);
-						const approvedHashes = approvedHashByFid(before.approved_hashes);
-						const changedApproved = set.deliveries.some((d) => {
-							if (d.status !== 'blocked') return false;
-							if (chosen.size > 0 && !chosen.has(d.fid)) return false;
-							const expected = approvedHashes.get(d.fid);
-							return expected !== undefined && d.content_hash !== expected;
-						});
-						if (changedApproved) {
-							sets.push({
-								...set,
-								approval_status: 'none' as const,
-								route: null,
-								raise_from: null,
-								raise_to: null,
-								approved_fids: null,
-								approved_hashes: null
-							});
-							continue;
-						}
-					}
-					sets.push(set);
-				}
-				return sets;
+				const planned = planCreditReleaseSyncUpdates(changes);
+				if (!planned.ok) return yield* refuseCreditRelease(planned, ctx);
+				return planned.sets;
 			}
 
 			const asked = changes.flatMap(({ before, after }) =>
 				before.approval_status === 'none' && after.approval_status === 'approved' ? [after] : []
 			);
 			const credits = yield* creditsOf(ctx, asked);
-			const sets: (typeof changes)[number]['set'][] = [];
-			for (const [i, { before, set, after }] of changes.entries()) {
-				if (before.approval_status === 'approved' && after.approval_status === 'none')
-					return yield* ctx.refuse('errors.credit_release_approval_only', { row: i });
-				if (before.approval_status === 'none' && after.approval_status === 'approved') {
-					if (set.raise_from !== undefined || set.approved_hashes !== undefined)
-						return yield* ctx.refuse('errors.credit_release_approval_only', { row: i });
-					if (after.route !== 'one_time' && after.route !== 'permanent')
-						return yield* ctx.refuse('errors.credit_route_required', { row: i, field: 'route' });
-					const blocked = before.deliveries.filter((d) => d.status === 'blocked');
-					const blockedFids = new Set(blocked.map((d) => d.fid));
-					let selectedFids: readonly string[];
-					if (set.approved_fids !== undefined && set.approved_fids !== null) {
-						const unique = [...new Set(set.approved_fids)];
-						if (unique.length === 0 || unique.some((fid) => !blockedFids.has(fid)))
-							return yield* ctx.refuse('errors.credit_release_not_blocked', { row: i });
-						selectedFids = blocked.filter((d) => unique.includes(d.fid)).map((d) => d.fid);
-					} else {
-						selectedFids = blocked.map((d) => d.fid);
-					}
-					if (selectedFids.length === 0)
-						return yield* ctx.refuse('errors.credit_release_not_blocked', { row: i });
-					const chosen = new Set(selectedFids);
-					const selected = blocked.filter((d) => chosen.has(d.fid));
-					const approved_hashes = selected.map((d) => ({ fid: d.fid, hash: d.content_hash }));
-					if (after.route === 'one_time') {
-						if (set.raise_to !== undefined && set.raise_to !== null)
-							return yield* ctx.refuse('errors.credit_release_approval_only', {
-								row: i,
-								field: 'raise_to'
-							});
-						sets.push({
-							...set,
-							approved_fids: [...selectedFids],
-							approved_hashes,
-							raise_from: null,
-							raise_to: null
-						});
-						continue;
-					}
-					if (!selected.some((d) => d.block_reasons.includes('over_limit')))
-						return yield* ctx.refuse('errors.credit_raise_overdue_only', {
-							row: i,
-							field: 'route'
-						});
-					const credit = credits.find(({ party }) => party === after.party);
-					if (!credit || credit.credit_limit === null || credit.credit_used === null)
-						return yield* ctx.refuse('errors.credit_limit_unknown', { row: i, field: 'route' });
-					const amounts = amountByFid(before.delivery_amounts);
-					const selectedWithAmounts = selected.map((d) => ({
-						fid: d.fid,
-						amount: amounts.get(d.fid) ?? null
-					}));
-					const defaultRaise = raiseToFit(
-						{ credit_limit: credit.credit_limit, credit_used: credit.credit_used },
-						selectedWithAmounts.flatMap(({ amount }) => (amount === null ? [] : [amount]))
-					);
-					let targetRaiseTo = defaultRaise.raise_to;
-					if (set.raise_to !== undefined && set.raise_to !== null) {
-						const requested = BigDecimal.fromStringUnsafe(set.raise_to);
-						const currentLimit = BigDecimal.fromStringUnsafe(credit.credit_limit);
-						if (BigDecimal.isLessThan(requested, currentLimit))
-							return yield* ctx.refuse('errors.credit_release_outgrown', {
-								row: i,
-								field: 'raise_to'
-							});
-						const slots = allocateDeliverySlots(
-							credit.credit_limit,
-							set.raise_to,
-							credit.credit_used,
-							selectedWithAmounts
-						);
-						if (slots.fitting.length === 0)
-							return yield* ctx.refuse('errors.credit_release_outgrown', {
-								row: i,
-								field: 'raise_to'
-							});
-						targetRaiseTo = set.raise_to;
-					}
-					sets.push({
-						...set,
-						approved_fids: [...selectedFids],
-						approved_hashes,
-						raise_from: defaultRaise.raise_from,
-						raise_to: targetRaiseTo
-					});
-					continue;
-				}
-				if (
-					set.route !== undefined ||
-					set.raise_from !== undefined ||
-					set.raise_to !== undefined ||
-					set.approved_fids !== undefined ||
-					set.approved_hashes !== undefined
-				)
-					return yield* ctx.refuse('errors.credit_release_approval_only', { row: i });
-				if (set.audit_asked_at !== undefined && before.approval_status !== 'approved')
-					return yield* ctx.refuse('errors.credit_release_not_approved', { row: i });
-				sets.push(set);
-			}
-			return sets;
+			const planned = planCreditReleaseMemberUpdates(changes, credits);
+			if (!planned.ok) return yield* refuseCreditRelease(planned, ctx);
+			return planned.sets;
 		},
 		effect: function* (changes, ctx) {
 			const deliveriesMoved = changes

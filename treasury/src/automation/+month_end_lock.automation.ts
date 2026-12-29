@@ -1,7 +1,7 @@
 import { automation, type QueryRow } from '@norbital-ai/fuselage';
-import { monthEnd, monthStart } from '../lib/calculations.js';
-import { closingBook } from '../lib/closing.js';
-import { monthEndFrom, monthEndLines, openAt } from '../lib/treasury.js';
+import { monthEnd, monthStart } from '../service/calculations/+service.ts';
+import { closingBook } from '../service/treasury/io.js';
+import { monthEndFrom, monthEndLines, openAt } from '../service/treasury/+service.ts';
 
 export default automation({
 	mode: 'call',

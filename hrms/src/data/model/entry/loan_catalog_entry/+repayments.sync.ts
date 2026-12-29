@@ -1,6 +1,11 @@
 import { Effect } from 'effect';
 import { sync } from '@norbital-ai/fuselage';
-import { codeNamed, refuseRepeats, sheetStints, stintOn } from '../../../../lib/workbook_rows.js';
+import {
+	codeNamed,
+	refuseRepeats,
+	sheetStints,
+	stintOn
+} from '../../../../service/workbook_rows/io.js';
 
 /** What makes two repayments one: the stint, the loan, the amount and the day. */
 const keyOf = (row: {

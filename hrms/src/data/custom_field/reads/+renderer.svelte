@@ -19,7 +19,7 @@
 	} from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
 	import { Schema } from 'effect';
-	import { JsonObject } from '../../../lib/contracts.js';
+	import { JsonObject } from '../../../service/dated/io.js';
 
 	type Layer = {
 		readonly where?: JsonObject;

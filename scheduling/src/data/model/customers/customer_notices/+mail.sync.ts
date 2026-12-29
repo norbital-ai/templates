@@ -1,5 +1,5 @@
 import { sync, type SyncRow } from '@norbital-ai/fuselage';
-import { moves } from '../../../../lib/notice-delivery.js';
+import { moves } from '../../../../service/notice_delivery/+service.ts';
 
 /**
  * Send each newly filed customer notice by email when the customer has an email address, and fold

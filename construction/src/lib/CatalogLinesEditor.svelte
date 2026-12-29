@@ -14,9 +14,9 @@
 	} from '@norbital-ai/ui';
 	import { Debounced } from '@norbital-ai/ui/behaviors';
 	import { Cluster, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
-	import { BigDecimal } from 'effect';
-	import { formatTrimmed, moneyStr, toDecimal } from './commercial/decimal.js';
-	import type { NormalizedPricedLine } from './commercial/lines.js';
+	import { mulDecimal } from '@norbital-ai/fuselage/pure';
+	import { formatTrimmed, moneyStr, toDecimal } from '../service/decimal/+service.js';
+	import type { NormalizedPricedLine } from '../service/commercial_lines/+service.js';
 
 	type Line = NormalizedPricedLine;
 
@@ -155,7 +155,7 @@
 			seen.add(dedupeKey);
 			const qty = formatTrimmed(toDecimal(b.measured_qty), 3);
 			const rate = moneyStr(toDecimal(b.unit_rate));
-			const amount = moneyStr(BigDecimal.multiply(toDecimal(qty), toDecimal(rate)));
+			const amount = moneyStr(mulDecimal(toDecimal(qty), toDecimal(rate)));
 			out.push({
 				key: `bim::${b.asset_key}`,
 				line: {
@@ -257,7 +257,7 @@
 				if (i !== index) return line;
 				const nextQty = patch.qty ?? line.qty;
 				const nextRate = patch.unit_rate ?? line.unit_rate;
-				const amount = moneyStr(BigDecimal.multiply(toDecimal(nextQty), toDecimal(nextRate)));
+				const amount = moneyStr(mulDecimal(toDecimal(nextQty), toDecimal(nextRate)));
 				return { ...line, qty: nextQty, unit_rate: nextRate, amount };
 			})
 		);

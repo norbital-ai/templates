@@ -32,7 +32,7 @@ Every value payroll reads is one of three kinds.
 
 ## 2. Reading
 
-- **One fold, used three times.** `inForce(rows, day)` in `src/lib/dated.ts` applies the change rows dated on or before `day`, oldest first, and remembers which row set each field. Person, company and law use the same function.
+- **One fold, used three times.** `inForce(rows, day)` in `src/service/dated/+service.ts` applies the change rows dated on or before `day`, oldest first, and remembers which row set each field. Person, company and law use the same function.
 - **A month folds for its own dates.** The law on its pay date, the company on the last day of its salary period, and the person day by day. A closed month a run works out again folds the same way, on the rows as they stand now.
 - **No stored checkpoint.** The folded state is derived and never written. A chain is a dozen rows at most.
 - **Forward only.** The base is the oldest row and patches run forward, so a correction to the base reaches every later day unless a later row set the same field.

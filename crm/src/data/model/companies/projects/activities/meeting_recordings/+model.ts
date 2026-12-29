@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
-import { deriveFrom } from '../../../../../../lib/derive.js';
+import { deriveFrom } from '../../../../../../service/evidence/io.js';
 
 /**
  * One audio or video recording on an activity (a meeting can have several). Each recording owns its audio file,

@@ -1,20 +1,22 @@
-import { logisticsLine } from '../../../../lib/logistics.js';
-import { lineDeletes } from '../../../../lib/order-review.js';
-import { amount, lineFact, lineFacts, moved } from '../../../../lib/order-notices.js';
+import { logisticsLine } from '../../../../service/order_review/+service.js';
+import { lineDeletes } from '../../../../service/order_review/io.js';
+import { amount, lineFact, lineFacts, moved } from '../../../../service/order_notices/+service.js';
 import {
 	OrderNoticeService,
 	ordersWithHeaderChangeAt,
 	withOrderNotices,
 	type DirectOrderEvent
-} from '../../../../lib/services/order-notices.js';
-import { kingdeeEnded } from '../../../../lib/order-state.js';
-import { checkReserve, reservedGone, type Reserving } from '../../../../lib/reservation.js';
-import { computeOpenQty, fixedQty3 } from '../../../../lib/quantities.js';
+} from '../../../../service/order_notices/io.js';
+import { kingdeeEnded } from '../../../../service/order_state/+service.js';
 import {
+	checkReserve,
 	overSellingLimit,
-	sellingLimitsRead,
+	reservedGone,
+	type Reserving,
 	type Selling
-} from '../../../../lib/selling-limit.js';
+} from '../../../../service/reservation/io.js';
+import { computeOpenQty, fixedQty3 } from '../../../../service/quantities/+service.js';
+import { sellingLimitsRead } from '../../../../service/reservation/+service.js';
 import {
 	Decimal,
 	type EffectCtx,
@@ -27,18 +29,32 @@ import {
 } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect } from 'effect';
 import {
-	floorFor,
-	floorNetInUnit,
-	price,
-	quoteBelowFloor,
-	scopedFloors
-} from '../../../../lib/commercial.js';
+	evaluateOrderLineBatch,
+	evaluateReserveRefusal,
+	LINE_CELLS,
+	LINE_NOTES,
+	reservedAfter,
+	sameDecimalText as sameNumber,
+	within,
+	type OrderLineAmounts,
+	type OrderLinePricingInput,
+	type OrderLinePricingRefusal
+} from '../../../../service/order_pricing/+service.js';
+import {
+	syncPurchaseOrderNo,
+	validatePurchaseLink
+} from '../../../../service/purchase_link/+service.js';
+import {
+	DECIMAL_ZERO,
+	cmpDecimal,
+	parseDecimalUnsafe,
+	subDecimal,
+	type ScaledDecimal
+} from '@norbital-ai/fuselage/pure';
+import { scopedFloors } from '../../../../service/commercial/io.js';
 
-const sameNumber = (left: string, right: string) =>
-	BigDecimal.equals(BigDecimal.fromStringUnsafe(left), BigDecimal.fromStringUnsafe(right));
-const cells = ['quantity', 'unit_price', 'discount_pct', 'tax_rate'] as const;
-// what Kingdee takes on an order it has audited, as a note
-const notes = ['packaging', 'purchase_order_no'] as const;
+const cells = LINE_CELLS;
+const notes = LINE_NOTES;
 // what `priced` derives, from the Kingdee read's own amounts where it brings the line in
 const derived = [
 	'product_code',
@@ -52,6 +68,11 @@ const derived = [
 	'floor_net',
 	'floor_on'
 ] as const;
+
+const refuseOrderLinePricing = (
+	refusal: OrderLinePricingRefusal,
+	ctx: Pick<WriteCtx<'order_lines'>, 'refuse'>
+) => ctx.refuse(refusal.key, refusal.field === undefined ? undefined : { field: refusal.field });
 /** An order whose lines Kingdee's read brings in within this time of it came in with them. */
 const BROUGHT_IN_MS = 60 * 60 * 1000;
 /** An order Kingdee dates earlier than this many days ago is one of its older ones, read for the first time: no news. */
@@ -126,21 +147,8 @@ const noteEdits = Effect.fnUntraced(function* (
 		})
 	);
 });
-/** One line to price: its order and product, the cells the writer sent, and the stored line an update changes. */
-type Pricing = {
-	readonly order: Id<'orders'>;
-	readonly group: Id<'order_groups'> | null;
-	readonly batch_sequence?: number | null;
-	readonly product: Id<'products'>;
-	readonly cells: { readonly [K in (typeof cells)[number]]?: string | null } & Partial<
-		Pick<StoredRow<'order_lines'>, (typeof notes)[number]>
-	>;
-	readonly before: StoredRow<'order_lines'> | null;
-	readonly source_entry_id?: string | null;
-	/** Kingdee's amounts for a line its read brings in: they stand, whatever price they were computed from. */
-	readonly held?: Amounts | undefined;
-};
-type Amounts = Pick<StoredRow<'order_lines'>, 'net' | 'tax' | 'total'>;
+type Pricing = OrderLinePricingInput;
+type Amounts = OrderLineAmounts;
 /** The amounts of a line the Kingdee read writes, which binds it to its entry. */
 const heldBy = (
 	ctx: WriteCtx<'order_lines'>,
@@ -164,7 +172,6 @@ const priced = Effect.fnUntraced(function* (
 ) {
 	const productIds = [...new Set(lines.flatMap((l) => (l.product ? [l.product] : [])))];
 	const groupIds = [...new Set(lines.flatMap((l) => (l.group ? [l.group] : [])))];
-	// an order or group created with its lines in the same act is read as the act leaves it
 	const ids = [...new Set(lines.flatMap((l) => (l.order ? [l.order] : [])))];
 	const {
 		orders: { rows: orders },
@@ -206,9 +213,8 @@ const priced = Effect.fnUntraced(function* (
 	const groupById = new Map(groups.map((g) => [g.id, g]));
 	const groupByOrderSeq = new Map(groups.map((g) => [`${g.order}:${g.sequence}`, g]));
 	const orderById = new Map(orders.map((o) => [o.id, o]));
-	// the Kingdee read brings lines in as Kingdee holds them
+	const productById = new Map(products.rows.map((p) => [p.id, p]));
 	const refuseBelow = settings.rows[0]?.floor_rule === 'refuse' && ctx.actor.kind !== 'system';
-	// a sales order's lines are priced against the floors of its warehouse's region
 	const sales = orders.filter((order) => order.direction === 'sales');
 	const warehouseIds = [...new Set(sales.flatMap((order) => order.warehouse ?? []))];
 	const warehouses = warehouseIds.length
@@ -218,12 +224,11 @@ const priced = Effect.fnUntraced(function* (
 				limit: warehouseIds.length
 			})
 		: { rows: [] };
-	const groupOf = (warehouse: Id<'warehouses'> | null) =>
-		warehouses.rows.find((v) => v.id === warehouse)?.group_code;
+	const warehouseGroupById = new Map(warehouses.rows.map((w) => [w.id, w.group_code]));
 	const floors = yield* scopedFloors(
 		ctx,
 		sales.flatMap((order) => {
-			const group = groupOf(order.warehouse);
+			const group = order.warehouse ? warehouseGroupById.get(order.warehouse) : undefined;
 			return group
 				? [
 						{
@@ -236,202 +241,107 @@ const priced = Effect.fnUntraced(function* (
 				: [];
 		})
 	);
-	const out: Pick<
-		StoredRow<'order_lines'>,
-		| 'source_entry_id'
-		| 'quantity'
-		| 'unit_price'
-		| 'discount_pct'
-		| 'tax_rate'
-		| 'product_code'
-		| 'product_name'
-		| 'product_spec'
-		| 'unit'
-		| 'currency'
-		| 'net'
-		| 'tax'
-		| 'total'
-		| 'floor_net'
-		| 'floor_on'
-	>[] = [];
-	for (const {
-		order: orderId,
-		group: groupId,
-		batch_sequence: batchSeq,
-		product: productId,
-		cells: input,
-		before: old,
-		source_entry_id: requestedEntry,
-		held
-	} of lines) {
-		const order = orderById.get(orderId);
-		const product = products.rows.find((p) => p.id === productId);
-		if (!order || order.archived) return yield* ctx.refuse('errors.order_archived');
-		if (groupId !== null) {
-			const group = groupById.get(groupId);
-			if (!group || group.order !== orderId)
-				return yield* ctx.refuse('errors.group_order_mismatch', { field: 'group' });
-		} else if (batchSeq != null) {
-			const matched = groupByOrderSeq.get(`${orderId}:${batchSeq}`);
-			if (!matched) return yield* ctx.refuse('errors.group_order_mismatch', { field: 'group' });
-		}
-		if (
-			!order.linked &&
-			order.source_order_key?.startsWith('kingdee:') &&
-			ctx.actor.kind !== 'system'
-		)
-			return yield* ctx.refuse('errors.evidence_sealed');
-		if (!product || (!product.active && ctx.actor.kind !== 'system'))
-			return yield* ctx.refuse('errors.product_inactive');
-		if (product.source !== order.ledger)
-			return yield* ctx.refuse('errors.ledger_mismatch', { field: 'product' });
-		const source_entry_id =
-			requestedEntry !== undefined ? requestedEntry : (old?.source_entry_id ?? null);
-		// only the Kingdee read binds a line to its SO entry
-		if (source_entry_id !== (old?.source_entry_id ?? null) && ctx.actor.kind !== 'system')
-			return yield* ctx.refuse('errors.evidence_sealed');
-		const quantity = input.quantity ?? old?.quantity;
-		const unit_price = input.unit_price ?? old?.unit_price;
-		// the field's `default: 0` reaches the callback as a number, not its decimal text
-		const discount_pct = String(input.discount_pct ?? old?.discount_pct ?? '0');
-		const tax_rate = input.tax_rate ?? old?.tax_rate ?? product.tax_rate;
-		const changedProduct = old != null && product.id !== old.product;
-		const unit = changedProduct ? product.unit : (old?.unit ?? product.unit);
-		if (unit == null || unit.trim() === '')
-			return yield* ctx.refuse('errors.unit_mismatch', { field: 'product' });
-		if (tax_rate == null) return yield* ctx.refuse('errors.percentage', { field: 'tax_rate' });
-		if (
-			quantity == null ||
-			(ctx.actor.kind === 'system'
-				? BigDecimal.isNegative(BigDecimal.fromStringUnsafe(quantity))
-				: BigDecimal.isLessThanOrEqualTo(
-						BigDecimal.fromStringUnsafe(quantity),
-						BigDecimal.fromBigInt(0n)
-					))
-		)
-			return yield* ctx.refuse('errors.quantity_positive', { field: 'quantity' });
-		// Kingdee refuses these when the line reaches it
-		if (
-			ctx.actor.kind !== 'system' &&
-			old &&
-			notes.some((note) => input[note] !== undefined && input[note] !== old[note]) &&
-			kingdeeEnded(order)
-		)
-			return yield* ctx.refuse('errors.kingdee_ended');
-		if (
-			ctx.actor.kind !== 'system' &&
-			(!old ||
-				cells.some((cell) => {
-					const value = input[cell];
-					return value != null && !sameNumber(value, old[cell]);
-				}))
-		) {
-			if (kingdeeEnded(order)) return yield* ctx.refuse('errors.kingdee_ended');
-			if (
-				old &&
-				!sameNumber(quantity, old.quantity) &&
-				BigDecimal.isLessThan(
-					BigDecimal.fromStringUnsafe(quantity),
-					BigDecimal.fromStringUnsafe(old.shipped_quantity ?? '0')
-				)
-			)
-				return yield* ctx.refuse('errors.quantity_shipped', { field: 'quantity' });
-		}
-		if (unit_price == null || BigDecimal.isNegative(BigDecimal.fromStringUnsafe(unit_price)))
-			return yield* ctx.refuse('errors.price_required', { field: 'unit_price' });
-		if (
-			BigDecimal.isNegative(BigDecimal.fromStringUnsafe(discount_pct)) ||
-			BigDecimal.isGreaterThan(
-				BigDecimal.fromStringUnsafe(discount_pct),
-				BigDecimal.fromBigInt(100n)
-			) ||
-			BigDecimal.isNegative(BigDecimal.fromStringUnsafe(tax_rate)) ||
-			BigDecimal.isGreaterThan(BigDecimal.fromStringUnsafe(tax_rate), BigDecimal.fromBigInt(100n))
-		)
-			return yield* ctx.refuse('errors.percentage');
-		const floor = floorFor(
-			order,
-			groupOf(order.warehouse),
-			{ product: product.id, quantity, unit },
-			floors
-		);
-		const floor_net = floor ? floorNetInUnit(floor, unit) : null;
-		if (floor && floor_net === null) return yield* ctx.refuse('errors.unit_mismatch');
-		if (
-			refuseBelow &&
-			order.direction === 'sales' &&
-			(floor_net === null ||
-				quoteBelowFloor({ unit_price, discount_pct, tax_rate, floor_net }, order.tax_inclusive))
-		)
-			return yield* ctx.refuse(floor_net === null ? 'errors.floor_missing' : 'errors.floor_below', {
-				field: 'unit_price'
-			});
-		const amounts = price(order, { quantity, unit_price, discount_pct, tax_rate });
-		const money = (amount: BigDecimal.BigDecimal) => Decimal.text(amount, amount.scale);
-		out.push({
-			source_entry_id,
-			quantity,
-			unit_price,
-			discount_pct,
-			tax_rate,
-			product_code: changedProduct
-				? product.external_code
-				: (old?.product_code ?? product.external_code),
-			product_name: changedProduct ? product.name : (old?.product_name ?? product.name),
-			product_spec: changedProduct ? product.spec : old ? old.product_spec : product.spec,
-			unit,
-			currency: amounts.currency,
-			...(held ?? {
-				net: money(amounts.net),
-				tax: money(amounts.tax),
-				total: money(amounts.total)
-			}),
-			floor_net,
-			floor_on: floor?.effective_on ?? null
-		});
-	}
-	return { rows: out, orderById, groupById, groupByOrderSeq, limits: selling_limits.rows };
+	const evaluated = evaluateOrderLineBatch({
+		lines,
+		isSystemActor: ctx.actor.kind === 'system',
+		refuseBelow,
+		orderById,
+		productById,
+		groupById,
+		groupByOrderSeq,
+		warehouseGroupById,
+		floors
+	});
+	if (!evaluated.ok) return yield* refuseOrderLinePricing(evaluated, ctx);
+	return {
+		rows: evaluated.rows,
+		orderById,
+		groupById,
+		groupByOrderSeq,
+		limits: selling_limits.rows
+	};
 });
 
-const ZERO = BigDecimal.fromBigInt(0n);
-/** Never less than nothing, never more than is still to ship. */
-const within = (value: BigDecimal.BigDecimal, open: BigDecimal.BigDecimal) =>
-	BigDecimal.isNegative(value) ? ZERO : BigDecimal.isGreaterThan(value, open) ? open : value;
-/**
- * What is reserved for a line once a write stands: what was asked, and never more than it still has to ship. A line
- * that wants less keeps no more than that.
- */
-const reservedAfter = (
-	after: Parameters<typeof computeOpenQty>[0] & { readonly reserved?: string | number | null }
-) => within(BigDecimal.fromStringUnsafe(String(after.reserved ?? '0')), computeOpenQty(after));
+/** Validates relational SO -> PO links and derives synced Kingdee `purchase_order_no` for a write batch. */
+const resolvePurchaseLinks = Effect.fnUntraced(function* (
+	ctx: WriteCtx<'order_lines'>,
+	entries: readonly {
+		readonly row: number;
+		readonly order: Pick<StoredRow<'orders'>, 'direction' | 'ledger'>;
+		readonly product: Id<'products'>;
+		readonly beforePo: Id<'orders'> | null;
+		readonly afterPo: Id<'orders'> | null;
+		readonly afterPoLine: Id<'order_lines'> | null;
+		readonly beforeNo: string | null;
+		readonly setNo: string | null | undefined;
+	}[]
+) {
+	const poIds = [...new Set(entries.flatMap((e) => (e.afterPo ? [e.afterPo] : [])))];
+	const poLineIds = [...new Set(entries.flatMap((e) => (e.afterPoLine ? [e.afterPoLine] : [])))];
+	const { pos, poLines } = yield* Effect.all(
+		{
+			pos:
+				poIds.length > 0
+					? ctx.query.orders({ name: 'row', where: { id: { in: poIds } }, limit: poIds.length })
+					: Effect.succeed({ rows: [] }),
+			poLines:
+				poLineIds.length > 0
+					? ctx.query.order_lines({
+							name: 'row',
+							where: { id: { in: poLineIds } },
+							limit: poLineIds.length
+						})
+					: Effect.succeed({ rows: [] })
+		},
+		{ concurrency: 'unbounded' }
+	);
+	const poById = new Map(pos.rows.map((po) => [po.id, po]));
+	const poLineById = new Map(poLines.rows.map((l) => [l.id, l]));
+	const syncedNos = new Map<number, string | null>();
+	for (const entry of entries) {
+		const linkedPo = entry.afterPo ? poById.get(entry.afterPo) : undefined;
+		const linkedPoLine = entry.afterPoLine ? poLineById.get(entry.afterPoLine) : undefined;
+		const check = validatePurchaseLink({
+			order: entry.order,
+			lineProduct: entry.product,
+			purchaseOrderId: entry.afterPo,
+			purchaseOrderLineId: entry.afterPoLine,
+			purchaseOrder: linkedPo,
+			purchaseOrderLine: linkedPoLine
+		});
+		if (!check.ok) {
+			return yield* ctx.refuse(check.key, { row: entry.row, field: check.field });
+		}
+		syncedNos.set(
+			entry.row,
+			syncPurchaseOrderNo({
+				beforePurchaseOrder: entry.beforePo,
+				afterPurchaseOrder: entry.afterPo,
+				linkedPo,
+				beforeNo: entry.beforeNo,
+				setNo: entry.setNo
+			})
+		);
+	}
+	return syncedNos;
+});
 
-/**
- * Why a person may not leave this reserved for a line, or `null`. Only sales reserve, and never more than is still to
- * ship. Nobody but the order's own salesperson lets go of what is reserved: a reservation is given, never taken.
- */
 const reserveRefusal = (
 	ctx: WriteCtx<'order_lines'>,
 	order: Pick<StoredRow<'orders'>, 'direction' | 'owner' | 'kingdee'>,
 	before: Pick<StoredRow<'order_lines'>, 'reserved'> | null,
 	leaves: Parameters<typeof reservedAfter>[0],
-	kept: BigDecimal.BigDecimal,
+	kept: ScaledDecimal,
 	checkOwner = true
-) => {
-	const asked = BigDecimal.fromStringUnsafe(String(leaves.reserved ?? '0'));
-	const was = BigDecimal.fromStringUnsafe(before?.reserved ?? '0');
-	if (BigDecimal.isGreaterThan(asked, kept)) return 'errors.reserve_above_open' as const;
-	if (BigDecimal.isPositive(asked) && order.direction !== 'sales')
-		return 'errors.reserve_sales_only' as const;
-	if (BigDecimal.isGreaterThan(asked, was) && kingdeeEnded(order))
-		return 'errors.kingdee_ended' as const;
-	if (
-		checkOwner &&
-		BigDecimal.isLessThan(asked, was) &&
-		!(ctx.actor.kind === 'member' && ctx.actor.id === order.owner)
-	)
-		return 'errors.reserve_owner_only' as const;
-	return null;
-};
+) =>
+	evaluateReserveRefusal({
+		actorMemberId: ctx.actor.kind === 'member' ? ctx.actor.id : null,
+		order,
+		beforeReserved: before?.reserved ?? null,
+		afterReserved: leaves.reserved,
+		kept,
+		checkOwner
+	});
 export default model('order_lines', {
 	description: 'models.order_lines.description',
 	record_label: "record.order.number + ' · ' + record.product_name",
@@ -522,6 +432,20 @@ export default model('order_lines', {
 			optional: true,
 			where: { active: { eq: true } }
 		},
+		// optional relational link to the supplying purchase order (and specific PO line) for sales lines
+		purchase_order: {
+			kind: 'ref',
+			to: 'orders',
+			optional: true,
+			where: { direction: { eq: 'purchasing' } },
+			on_delete: 'set_null'
+		},
+		purchase_order_line: {
+			kind: 'ref',
+			to: 'order_lines',
+			optional: true,
+			on_delete: 'set_null'
+		},
 		// the purchase order that supplies a sales line (采购订单号)
 		purchase_order_no: { kind: 'text', optional: true },
 		net: {
@@ -575,7 +499,25 @@ export default model('order_lines', {
 					'trade'
 				]
 			},
-			group: { fields: ['sequence', 'estimated_delivery_date'] }
+			group: { fields: ['sequence', 'estimated_delivery_date'] },
+			purchase_order: {
+				fields: [
+					'number',
+					'ordered_on',
+					'party_name',
+					'party_order_no',
+					'currency',
+					'tax_inclusive',
+					'kingdee'
+				],
+				payment_terms: { fields: ['name'] },
+				lines: {
+					fields: ['product', 'quantity', 'unit', 'unit_price', 'net', 'tax', 'total', 'currency']
+				}
+			},
+			purchase_order_line: {
+				fields: ['product', 'quantity', 'unit', 'unit_price', 'net', 'tax', 'total', 'currency']
+			}
 		},
 		row: { fields: 'all' },
 		// what the trade report adds up: the goods and money of a line, and whose order it is of
@@ -623,6 +565,7 @@ export default model('order_lines', {
 				fields: [
 					'number',
 					'direction',
+					'warehouse',
 					'linked',
 					'archived',
 					'voided',
@@ -667,21 +610,29 @@ export default model('order_lines', {
 		unpriced: { fields: logisticsLine },
 		logistics: {
 			fields: logisticsLine,
-			product: { fields: ['name', 'external_code'] },
+			product: {
+				fields: ['name', 'external_code', 'category', 'brand_en'],
+				brand: { fields: ['name'] }
+			},
+			packaging: { fields: ['name'] },
 			order: {
 				fields: [
 					'number',
-					'ledger',
 					'direction',
-					'linked',
-					'archived',
-					'voided',
 					'active',
+					'party_name',
+					'party_order_no',
 					'owner_name',
-					'estimated_delivery_date'
-				]
+					'ordered_on',
+					'estimated_delivery_date',
+					'trade',
+					'logistics_fee',
+					'other_freight'
+				],
+				warehouse: { fields: ['name'] },
+				logistics_handler: { fields: ['name'] }
 			},
-			group: { fields: ['sequence', 'estimated_delivery_date'] }
+			group: { fields: ['sequence', 'estimated_delivery_date', 'arrived_on'] }
 		}
 	},
 	constraints: {
@@ -723,10 +674,6 @@ export default model('order_lines', {
 				return changes.map(({ set }) => set);
 			}
 			const isSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;
-			const isGiveAutomation =
-				ctx.actor.kind === 'system' &&
-				'automation' in ctx.actor.by &&
-				ctx.actor.by.automation === 'give_reserved';
 			if (
 				ctx.actor.kind !== 'system' &&
 				changes.some(({ set }) => set.shipped_quantity != null || set.line_closed != null)
@@ -751,6 +698,30 @@ export default model('order_lines', {
 					...(row.source_entry_id !== undefined ? { source_entry_id: row.source_entry_id } : {})
 				}))
 			);
+
+			const syncedPoNos =
+				ctx.actor.kind !== 'system'
+					? yield* resolvePurchaseLinks(
+							ctx,
+							changes.flatMap(({ set, after }, row) => {
+								const order = orderById.get(after.order);
+								return order
+									? [
+											{
+												row,
+												order,
+												product: after.product,
+												beforePo: null,
+												afterPo: after.purchase_order ?? null,
+												afterPoLine: after.purchase_order_line ?? null,
+												beforeNo: null,
+												setNo: set.purchase_order_no
+											}
+										]
+									: [];
+							})
+						)
+					: new Map<number, string | null>();
 
 			const out = [];
 			const reserving: Reserving[] = [];
@@ -794,11 +765,13 @@ export default model('order_lines', {
 						open: fixedQty3(computeOpenQty(leaves)),
 						reserved: fixedQty3(kept),
 						beforeReserved: '0',
-						raised: BigDecimal.isPositive(kept)
+						raised: cmpDecimal(kept, DECIMAL_ZERO) > 0
 					});
 				}
+				const syncedNo = syncedPoNos.get(i);
 				out.push({
 					...set,
+					...(syncedPoNos.has(i) ? { purchase_order_no: syncedNo ?? null } : {}),
 					...(resolvedGroup && !after.group ? { group: resolvedGroup.id } : {}),
 					...(!isSync && set.batch_sequence !== undefined ? { batch_sequence: null } : {}),
 					line_key: set.line_key ?? crypto.randomUUID(),
@@ -941,6 +914,37 @@ export default model('order_lines', {
 				}))
 			);
 
+			const syncedPoNos =
+				ctx.actor.kind !== 'system'
+					? yield* resolvePurchaseLinks(
+							ctx,
+							changes.flatMap(({ before, set, after }, row) => {
+								if (
+									set.purchase_order === undefined &&
+									set.purchase_order_line === undefined &&
+									set.purchase_order_no === undefined
+								) {
+									return [];
+								}
+								const order = orderById.get(before.order);
+								return order
+									? [
+											{
+												row,
+												order,
+												product: set.product ?? before.product,
+												beforePo: before.purchase_order,
+												afterPo: after.purchase_order ?? null,
+												afterPoLine: after.purchase_order_line ?? null,
+												beforeNo: before.purchase_order_no,
+												setNo: set.purchase_order_no
+											}
+										]
+									: [];
+							})
+						)
+					: new Map<number, string | null>();
+
 			const out = [];
 			const reserving: Reserving[] = [];
 			const selling: Selling[] = [];
@@ -984,11 +988,13 @@ export default model('order_lines', {
 						open: fixedQty3(computeOpenQty(leaves)),
 						reserved: fixedQty3(kept),
 						beforeReserved: before.reserved,
-						raised: BigDecimal.isGreaterThan(kept, BigDecimal.fromStringUnsafe(before.reserved))
+						raised: cmpDecimal(kept, parseDecimalUnsafe(before.reserved)) > 0
 					});
 				}
+				const syncedNo = syncedPoNos.get(i);
 				out.push({
 					...set,
+					...(syncedPoNos.has(i) ? { purchase_order_no: syncedNo ?? null } : {}),
 					...(added ? { group: added.id } : {}),
 					...(set.batch_sequence !== undefined ? { batch_sequence: null } : {}),
 					// a sync writes only its own fields: what its read changes is followed by this model's effect
@@ -1021,14 +1027,14 @@ export default model('order_lines', {
 			// goods that left on an audited DO come out of the line's reservation first, as Kingdee lowers its own lock;
 			// a line that is closed, or wants less, keeps no more than it still has to ship
 			const lowered = changes.flatMap(({ before, after }) => {
-				const kept = BigDecimal.fromStringUnsafe(before.reserved);
-				const left = BigDecimal.subtract(
-					BigDecimal.fromStringUnsafe(after.shipped_quantity ?? '0'),
-					BigDecimal.fromStringUnsafe(before.shipped_quantity ?? '0')
+				const kept = parseDecimalUnsafe(before.reserved);
+				const left = subDecimal(
+					parseDecimalUnsafe(after.shipped_quantity ?? '0'),
+					parseDecimalUnsafe(before.shipped_quantity ?? '0')
 				);
-				const rest = BigDecimal.isPositive(left) ? BigDecimal.subtract(kept, left) : kept;
+				const rest = cmpDecimal(left, DECIMAL_ZERO) > 0 ? subDecimal(kept, left) : kept;
 				const most = within(rest, computeOpenQty(after));
-				return BigDecimal.isLessThan(most, kept) ? [{ id: after.id, most }] : [];
+				return cmpDecimal(most, kept) < 0 ? [{ id: after.id, most }] : [];
 			});
 			if (lowered.length > 0) {
 				const now = yield* ctx.query.order_lines({
@@ -1039,7 +1045,7 @@ export default model('order_lines', {
 				// against what is reserved now, so a run that is tried again lowers nothing twice
 				const updates = now.rows.flatMap(({ id, revision, reserved }) => {
 					const most = lowered.find((line) => line.id === id)?.most;
-					return most && BigDecimal.isGreaterThan(BigDecimal.fromStringUnsafe(reserved), most)
+					return most && cmpDecimal(parseDecimalUnsafe(reserved), most) > 0
 						? [{ target: { id, revision }, set: { reserved: fixedQty3(most) } }]
 						: [];
 				});

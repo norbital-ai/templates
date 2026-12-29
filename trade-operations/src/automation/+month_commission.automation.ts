@@ -1,8 +1,8 @@
 import { Effect } from 'effect';
 import { automation } from '@norbital-ai/fuselage';
-import { readCommission } from '../lib/monthly-commission.js';
-import { staffOf } from '../lib/order-notices.js';
-import { firstOfMonth } from '../lib/period.js';
+import { readCommission } from '../service/commission/io.js';
+import { staffOf } from '../service/order_notices/+service.js';
+import { firstOfMonth } from '../service/period/+service.js';
 
 /**
  * A month's commission as it stands, for the commission page. What it is worked out with (the rules, and everyone's

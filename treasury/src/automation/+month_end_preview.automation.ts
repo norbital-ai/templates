@@ -1,8 +1,8 @@
 import { automation } from '@norbital-ai/fuselage';
-import { monthStart } from '../lib/calculations.js';
-import { closingBook } from '../lib/closing.js';
-import { PRODUCT_CODES } from '../lib/products.js';
-import { monthEndFrom } from '../lib/treasury.js';
+import { monthStart } from '../service/calculations/+service.ts';
+import { closingBook } from '../service/treasury/io.js';
+import { PRODUCT_CODES } from '../service/products/+service.ts';
+import { monthEndFrom } from '../service/treasury/+service.ts';
 
 const FIGURES = {
 	credit_line: { kind: 'text', optional: true },

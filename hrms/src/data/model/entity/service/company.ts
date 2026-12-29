@@ -1,5 +1,9 @@
-import { inForce, type Change } from '../../../../lib/dated.js';
-import { isJsonObject, type Json, type JsonObject } from '../../../../lib/foundation.js';
+import { inForce, type Change } from '../../../../service/dated/+service.js';
+import {
+	isJsonObject,
+	type Json,
+	type JsonObject
+} from '../../../../service/foundation/+service.js';
 
 /** Who a company may have notified of a late clock-in: the policies people hold. */
 export const LATE_NOTICE_POLICIES = [

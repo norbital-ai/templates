@@ -14,8 +14,8 @@
 	} from '@norbital-ai/ui';
 	import { create_clipboard } from '@norbital-ai/ui/behaviors';
 	import { Bound, Cluster, Inline, Stack } from '@norbital-ai/ui/layout';
-	import type { Reference } from './research.js';
-	import { linkCitations, parseResearch, parseUseCase } from './research.js';
+	import type { Reference } from '../service/research/+service.js';
+	import { linkCitations, parseResearch, parseUseCase } from '../service/research/+service.js';
 
 	let {
 		research,

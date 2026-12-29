@@ -1,6 +1,6 @@
 import { msg, sync, type Finding, type Json } from '@norbital-ai/fuselage';
 import { Result, Schema } from 'effect';
-import { commissionRuleWorkbook } from '../../../../lib/workbook.js';
+import { commissionRuleWorkbook } from '../../../../service/order_trade/+service.js';
 
 const decodeParameters = Schema.decodeUnknownResult(
 	Schema.fromJsonString(Schema.Array(Schema.Struct({ name: Schema.String, value: Schema.String })))

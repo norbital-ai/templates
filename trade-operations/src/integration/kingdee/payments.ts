@@ -10,8 +10,8 @@ import {
 	type StoredRow,
 	type SyncCtx
 } from '@norbital-ai/fuselage';
-import { stepRange } from '../../lib/period.js';
-import { currencyDigits } from '../../lib/purchase-listing.js';
+import { stepRange } from '../../service/period/+service.js';
+import { currencyDigits } from '../../service/quantities/+service.js';
 import { bills, directionsOf, type Direction } from './bills.js';
 import { kingdeeWriteAccount } from './configuration.js';
 import {

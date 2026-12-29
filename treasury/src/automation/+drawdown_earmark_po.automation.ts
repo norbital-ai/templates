@@ -1,6 +1,7 @@
 import { automation, new_id } from '@norbital-ai/fuselage';
-import { BigDecimal, Effect } from 'effect';
-import { decimal, sum, text, usdOn } from '../lib/calculations.js';
+import { cmpDecimal, subDecimal } from '@norbital-ai/fuselage/pure';
+import { Effect } from 'effect';
+import { decimal, sum, text, usdOn } from '../service/calculations/+service.ts';
 
 export default automation({
 	mode: 'call',
@@ -36,17 +37,17 @@ export default automation({
 		if (order === undefined || order.is_cancelled || order.no_financing)
 			return yield* ctx.refuse('errors.po_covered');
 		const orderAmount = decimal(order.amount);
-		if (order.supplier === null || !BigDecimal.isPositive(orderAmount))
+		if (order.supplier === null || orderAmount.value <= 0n)
 			return yield* ctx.refuse('errors.po_incomplete');
 		const covered = sum(
 			po_financing.rows.flatMap((f) =>
 				f.drawdown !== null && f.drawdown.status !== 'cancelled' ? [decimal(f.drawdown.amount)] : []
 			)
 		);
-		const remaining = BigDecimal.subtract(orderAmount, covered);
-		if (!BigDecimal.isPositive(remaining)) return yield* ctx.refuse('errors.po_covered');
+		const remaining = subDecimal(orderAmount, covered);
+		if (remaining.value <= 0n) return yield* ctx.refuse('errors.po_covered');
 		const requested = amount == null ? remaining : decimal(amount);
-		if (!BigDecimal.isPositive(requested) || BigDecimal.isGreaterThan(requested, remaining))
+		if (requested.value <= 0n || cmpDecimal(requested, remaining) > 0)
 			return yield* ctx.refuse('errors.po_covered');
 		const on = order.po_date ?? ctx.today;
 		const rates =

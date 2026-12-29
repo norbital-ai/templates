@@ -1,6 +1,6 @@
 import { DateTime, Duration, Effect, Option } from 'effect';
 import { automation, type Id, type Row, type WriteInput } from '@norbital-ai/fuselage';
-import { computeMultiStopEtas, type GeoPoint } from '../lib/geo.js';
+import { computeMultiStopEtas, type GeoPoint } from '../service/geo/+service.ts';
 
 const DELAY_THRESHOLD_MINUTES = 15;
 const GOOGLE_CONCURRENCY = 8;

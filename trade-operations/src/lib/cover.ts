@@ -1,15 +1,35 @@
-import { deliveryMoves } from './delivery-state.js';
-import type { Id, Row } from '@norbital-ai/fuselage';
+import { PlainDate, type Id, type Row } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { format } from '@norbital-ai/ui';
-import { BigDecimal, Effect, Option } from 'effect';
-import type { Reason } from './delivery-risks.js';
-import type { Answer, Delivery, Flag, OpenLine } from './projection.js';
-import { daysAheadRead, othersRead, stockReads } from './stock-availability.js';
-import { pastLinesRead, pastOthersRead } from './past-orders.js';
-import { formatQty, toBaseQty } from './quantities.js';
-import type { Read } from './reads.js';
-import { displayUnit, qtyToDisplay } from './unit-display.js';
+import { DateTime, Duration, Effect, Option } from 'effect';
+import {
+	DECIMAL_ZERO,
+	absDecimal,
+	addDecimal,
+	cmpDecimal,
+	parseDecimalUnsafe,
+	type ScaledDecimal
+} from '@norbital-ai/fuselage/pure';
+import type { Reason } from '../service/projection/+service.js';
+import type { Answer, Flag, OpenLine } from '../service/projection/+service.js';
+import {
+	commitmentQueryFor,
+	daysAheadRead,
+	othersRead
+} from '../service/stock_availability/+service.js';
+import { stockReads } from '../service/stock_availability/io.js';
+import { pastLinesRead, pastOthersRead } from '../service/past_orders/+service.js';
+import { formatQty, toBaseQty } from '../service/quantities/+service.js';
+import type { Read } from '../service/reads/io.js';
+import { displayUnit, qtyToDisplay } from '../service/quantities/+service.js';
+
+export {
+	isOwn,
+	reservableQty,
+	reservationActions,
+	wantsFrom,
+	type ReservationKind
+} from '../service/reservation/+service.js';
 
 /**
  * The stock read a page may make, with every open line in sums (`othersRead`), so the lines of orders it may not read
@@ -18,8 +38,11 @@ import { displayUnit, qtyToDisplay } from './unit-display.js';
  * no figure comes of it and every page that asks is told why.
  */
 export const stockReadFor = (ctx: PageContext) => {
+	const commitmentsQuery = commitmentQueryFor(
+		Boolean(ctx.catalog?.source_stock_commitments?.fields?.entries)
+	);
 	const reads = {
-		...stockReads(ctx),
+		...stockReads(ctx, undefined, commitmentsQuery),
 		stock_balance_history: ctx.query.stock_balance_history(daysAheadRead(ctx.clock('day').today))
 	};
 	const sums = ctx.query.order_lines(othersRead);
@@ -63,6 +86,21 @@ export const pastLinesFor = (ctx: PageContext, ...asked: Parameters<typeof pastL
 export const pastOthersFor = (ctx: PageContext, ...asked: Parameters<typeof pastOthersRead>) =>
 	ctx.query.order_lines(pastOthersRead(...asked));
 
+const ONE_READ = Duration.minutes(10);
+
+/** Last calendar day guaranteed complete in `zone` given a feed observation timestamp. */
+export const knownThrough = (read_at: string | null, zone: string | undefined): PlainDate | null =>
+	read_at === null
+		? null
+		: DateTime.make(read_at).pipe(
+				Option.map(DateTime.subtractDuration(ONE_READ)),
+				Option.flatMap((began) => DateTime.makeZoned(began, { timeZone: zone ?? 'UTC' })),
+				Option.map((began) =>
+					PlainDate.addDays(PlainDate.unsafe(DateTime.formatIsoDate(began)), -1)
+				),
+				Option.getOrNull
+			);
+
 /** Who a line is in words: its order and batch, or the orders of others it stands for, by how many lines. */
 export const lineName = (ctx: Pick<PageContext, 't'>, line: OpenLine) =>
 	line.kind === 'order'
@@ -105,7 +143,7 @@ export const orderInAll = (
 });
 
 /** A quantity in the stock's unit, as a screen shows it; its unit is named beside it. */
-export const shownQty = (value: BigDecimal.BigDecimal | null, unit: string | null) => {
+export const shownQty = (value: ScaledDecimal | null, unit: string | null) => {
 	if (value === null) return null;
 	const text = formatQty(value);
 	return qtyToDisplay(text, unit) ?? text;
@@ -113,7 +151,7 @@ export const shownQty = (value: BigDecimal.BigDecimal | null, unit: string | nul
 /** The same quantity as text people read. */
 export const shownText = (
 	ctx: Pick<PageContext, 'locale'>,
-	value: BigDecimal.BigDecimal | null,
+	value: ScaledDecimal | null,
 	unit: string | null
 ) => {
 	const shown = shownQty(value, unit);
@@ -124,12 +162,13 @@ export const shownText = (
 /** A change with its sign: −2, +5, or 0. */
 export const signedText = (
 	ctx: Pick<PageContext, 'locale'>,
-	value: BigDecimal.BigDecimal | null,
+	value: ScaledDecimal | null,
 	unit: string | null
 ) => {
 	if (value === null) return null;
-	const text = shownText(ctx, BigDecimal.abs(value), unit);
-	const sign = BigDecimal.isNegative(value) ? '−' : BigDecimal.isPositive(value) ? '+' : '';
+	const text = shownText(ctx, absDecimal(value), unit);
+	const cmp = cmpDecimal(value, DECIMAL_ZERO);
+	const sign = cmp < 0 ? '−' : cmp > 0 ? '+' : '';
 	return text === null ? null : `${sign}${text}`;
 };
 export const shownUnit = (ctx: Pick<PageContext, 'locale'>, unit: string | null) =>
@@ -179,7 +218,7 @@ export const flagText = (
 export const reserve = (
 	ctx: PageContext,
 	/** The change for each line, in the stock's unit; below zero lets go. */
-	changes: readonly { readonly line: Id<'order_lines'>; readonly by: BigDecimal.BigDecimal }[],
+	changes: readonly { readonly line: Id<'order_lines'>; readonly by: ScaledDecimal }[],
 	unit: string | null
 ) =>
 	Effect.gen(function* () {
@@ -193,12 +232,12 @@ export const reserve = (
 				const change = changes.find(({ line }) => line === row.id);
 				const by = change && toBaseQty(change.by, unit, row.unit);
 				if (!by) return [];
-				const next = BigDecimal.sum(BigDecimal.fromStringUnsafe(row.reserved), by);
+				const next = addDecimal(parseDecimalUnsafe(row.reserved), by);
 				return [
 					{
 						target: { id: row.id, revision: row.revision },
 						set: {
-							reserved: formatQty(BigDecimal.isNegative(next) ? BigDecimal.fromBigInt(0n) : next)
+							reserved: formatQty(cmpDecimal(next, DECIMAL_ZERO) < 0 ? DECIMAL_ZERO : next)
 						}
 					}
 				];
@@ -206,44 +245,6 @@ export const reserve = (
 		);
 	});
 
-/**
- * Whether goods of a region can still be reserved for a delivery: it ships from there, wants more, and no approval
- * holds it, since nothing of it changes until that is decided.
- */
-export const wantsFrom = (delivery: Delivery, regionKey: string | null) =>
-	regionKey !== null &&
-	delivery.line.kind === 'order' &&
-	delivery.line.orderId !== null &&
-	delivery.line.regionKey === regionKey &&
-	deliveryMoves[delivery.state].includes('reserve') &&
-	BigDecimal.isPositive(delivery.rest);
 /** The look of the row whose actions stand at the foot of the sheet, in a table and on a phone's card. */
 export const PICKED_ROW =
 	'bg-brand/10 [--row-bg:color-mix(in_oklab,var(--color-brand)_14%,var(--color-card))]!';
-export type ReservationKind = 'reserve' | 'release' | 'give' | 'ask';
-/** A delivery of the reader's own. */
-export const isOwn = ({ line }: Pick<Delivery, 'line'>, actorId: string | null) =>
-	actorId !== null && line.kind === 'order' && line.ownerId === actorId;
-/**
- * What a member may start from a delivery: on their own, Reserve, Release and Give; on goods another has reserved, Ask,
- * where a delivery of their own wants them. Ask goes to whoever has reserved goods of the product in that region, so it
- * stands as well on the lines of orders the reader may not read.
- */
-export const reservationActions = (
-	delivery: Delivery,
-	actorId: string | null,
-	deliveries: readonly Delivery[]
-) => {
-	const { line } = delivery;
-	if (actorId === null || (line.kind === 'order' && line.orderId === null)) return [];
-	if (!isOwn(delivery, actorId))
-		return BigDecimal.isPositive(delivery.reserved) &&
-			deliveries.some((own) => isOwn(own, actorId) && wantsFrom(own, line.regionKey))
-			? (['ask'] as const)
-			: [];
-	const { regionKey } = line;
-	return [
-		...(wantsFrom(delivery, regionKey) ? (['reserve'] as const) : []),
-		...(['release', 'give'] as const).filter((move) => deliveryMoves[delivery.state].includes(move))
-	];
-};

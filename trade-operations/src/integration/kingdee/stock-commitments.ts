@@ -150,7 +150,10 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 			}
 		);
 		const warehouses = placements(orders);
-		return { warehouses, digest: sha256_hex(JSON.stringify([...warehouses].sort())) };
+		return {
+			warehouses,
+			digest: sha256_hex(JSON.stringify(['summary_v1', ...[...warehouses].sort()]))
+		};
 	});
 	const ordersWatermark = unchanged && prior ? prior.ordersWatermark : yield* checkLedger;
 	const ordersUnchanged =
@@ -189,7 +192,7 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 			)).flatMap(({ rows }) => rows)
 		);
 	const header = { $id: 'open-stock', observed_at: current.observed_at };
-	const entries = yield* checked(() => {
+	const { entries, summary_entries } = yield* checked(() => {
 		const rows = decoded;
 		if (rows.length > 10000)
 			throw invalid('SEOrderEntry', 'The open order snapshot exceeds its row bound');
@@ -210,6 +213,18 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 						quantity: BigDecimal.BigDecimal;
 					}
 				>;
+			}
+		>();
+		const summaryTotals = new Map<
+			string,
+			{
+				direction: 'out' | 'in';
+				product_code: string;
+				warehouse: string | null;
+				unit: string | null;
+				delivery_on: string | null;
+				quantity: BigDecimal.BigDecimal;
+				order_keys: Set<string>;
 			}
 		>();
 		for (const row of rows) {
@@ -250,26 +265,56 @@ export const readStockCommitments = Effect.fnUntraced(function* (
 					delivery_on: deliveryOnRaw,
 					quantity
 				});
+
+			if (orderId === null) {
+				const sumKey = JSON.stringify([row.direction, row.item, warehouse, unit, deliveryOnRaw]);
+				const existingSum = summaryTotals.get(sumKey);
+				if (existingSum) {
+					existingSum.quantity = BigDecimal.sum(existingSum.quantity, quantity);
+					existingSum.order_keys.add(`${row.branch}:${row.fid}`);
+				} else {
+					summaryTotals.set(sumKey, {
+						direction: row.direction,
+						product_code: row.item,
+						warehouse,
+						unit,
+						delivery_on: deliveryOnRaw,
+						quantity,
+						order_keys: new Set([`${row.branch}:${row.fid}`])
+					});
+				}
+			}
 		}
-		return [...totals.values()].map((entry) => ({
-			direction: entry.direction,
-			product_code: entry.product_code,
-			warehouse: entry.warehouse,
-			unit: entry.unit,
-			quantity: formatDecimal(entry.quantity),
-			orders: [...entry.orders.values()]
-				.sort((a, b) =>
-					a.reference === b.reference
-						? (a.delivery_on ?? '').localeCompare(b.delivery_on ?? '')
-						: a.reference.localeCompare(b.reference)
-				)
-				.map((order) => ({
-					reference: order.reference,
-					order_id: order.order_id,
-					...(order.delivery_on ? { delivery_on: order.delivery_on } : {}),
-					quantity: formatDecimal(order.quantity)
-				}))
-		}));
+		return {
+			entries: [...totals.values()].map((entry) => ({
+				direction: entry.direction,
+				product_code: entry.product_code,
+				warehouse: entry.warehouse,
+				unit: entry.unit,
+				quantity: formatDecimal(entry.quantity),
+				orders: [...entry.orders.values()]
+					.sort((a, b) =>
+						a.reference === b.reference
+							? (a.delivery_on ?? '').localeCompare(b.delivery_on ?? '')
+							: a.reference.localeCompare(b.reference)
+					)
+					.map((order) => ({
+						reference: order.reference,
+						order_id: order.order_id,
+						...(order.delivery_on ? { delivery_on: order.delivery_on } : {}),
+						quantity: formatDecimal(order.quantity)
+					}))
+			})),
+			summary_entries: [...summaryTotals.values()].map((entry) => ({
+				direction: entry.direction,
+				product_code: entry.product_code,
+				warehouse: entry.warehouse,
+				unit: entry.unit,
+				...(entry.delivery_on ? { delivery_on: entry.delivery_on } : {}),
+				quantity: formatDecimal(entry.quantity),
+				order_count: entry.order_keys.size
+			}))
+		};
 	});
-	return { rows: [{ ...header, entries }], cursor: checkpoint, more: false };
+	return { rows: [{ ...header, entries, summary_entries }], cursor: checkpoint, more: false };
 });

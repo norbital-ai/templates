@@ -1,26 +1,17 @@
 import type { InferenceSession } from 'onnxruntime-web/wasm';
 import { Effect, Schema } from 'effect';
+import {
+	VOICE_MATCH_THRESHOLD,
+	VOICE_PROFILE_LIMIT,
+	cosine,
+	enrol,
+	recognise,
+	suggest,
+	unit
+} from '../service/voice/+service.js';
 
-/**
- * Speaker identification in the browser: the meeting recording is decoded here, each diarized speaker's audio becomes
- * one CAM++ voice embedding (`loadVoiceModel`), and that vector is compared with the voice profiles of the
- * customer's contacts. The server stores only the vector and the contact assignment.
- */
+export { VOICE_MATCH_THRESHOLD, VOICE_PROFILE_LIMIT, cosine, enrol, recognise, suggest };
 
-/**
- * Cosine at or above which a profile is offered as "Tag as …?", clear of the next profile by the margin. CAM++ puts
- * unrelated voices as high as ~0.7, so a lone profile near that is no suggestion. Validate on real meetings.
- */
-export const VOICE_MATCH_THRESHOLD = 0.75;
-const VOICE_MATCH_MARGIN = 0.05;
-/** Automatic assignment requires a stronger match and clear separation from the next profile. */
-const VOICE_AUTO_MATCH_THRESHOLD = 0.8;
-const VOICE_AUTO_MATCH_MARGIN = 0.1;
-/**
- * The most consenting voice profiles one comparison reads, most recently enrolled first. When more consent (a meeting
- * without a customer compares the whole workspace), a voice is only ever suggested, never assigned automatically.
- */
-export const VOICE_PROFILE_LIMIT = 100;
 const VOICE_RATE = 16_000;
 /** Segments shorter than this carry too little voice to embed. */
 const VOICE_MIN_SEGMENT_SECONDS = 1;
@@ -32,69 +23,6 @@ const SHIFT = 160; // 10 ms
 const FFT = 512;
 
 export type Segment = { readonly speaker: string; readonly start: number; readonly end: number };
-type VoiceProfile = {
-	readonly id: string;
-	readonly name: string;
-	readonly embedding: readonly number[];
-};
-
-const unit = (vector: readonly number[]): number[] => {
-	const norm = Math.hypot(...vector);
-	return norm === 0 ? [...vector] : vector.map((value) => value / norm);
-};
-
-export const cosine = (a: readonly number[], b: readonly number[]): number => {
-	let dot = 0;
-	let na = 0;
-	let nb = 0;
-	for (let i = 0; i < a.length; i += 1) {
-		const x = a[i] ?? 0;
-		const y = b[i] ?? 0;
-		dot += x * y;
-		na += x * x;
-		nb += y * y;
-	}
-	return na === 0 || nb === 0 ? 0 : dot / Math.sqrt(na * nb);
-};
-
-/** A profile after one more enrolled meeting: the running mean of `samples` unit vectors, re-normalized. */
-export const enrol = (
-	profile: readonly number[] | null | undefined,
-	samples: number,
-	next: readonly number[]
-): number[] => {
-	const added = unit(next);
-	if (profile == null || samples <= 0) return added;
-	return unit(profile.map((value, i) => (value * samples + (added[i] ?? 0)) / (samples + 1)));
-};
-
-/** The best profile at or above `threshold` and `margin` clear of the runner-up (or of 0 alone), else null. */
-const separated = <P extends VoiceProfile>(
-	embedding: readonly number[],
-	profiles: readonly P[],
-	threshold: number,
-	margin: number
-): (P & { readonly score: number }) | null => {
-	const [best, next] = profiles
-		.map((profile) => ({ ...profile, score: cosine(embedding, profile.embedding) }))
-		.sort((a, b) => b.score - a.score);
-	return best !== undefined && best.score >= threshold && best.score - (next?.score ?? 0) >= margin
-		? best
-		: null;
-};
-
-/** A suggestion only; a person accepts it. */
-export const suggest = <P extends VoiceProfile>(
-	embedding: readonly number[],
-	profiles: readonly P[],
-	threshold = VOICE_MATCH_THRESHOLD
-) => separated(embedding, profiles, threshold, VOICE_MATCH_MARGIN);
-
-/** Automatic assignment; ambiguous matches always stay available for a person to tag. */
-export const recognise = <P extends VoiceProfile>(
-	embedding: readonly number[],
-	profiles: readonly P[]
-) => separated(embedding, profiles, VOICE_AUTO_MATCH_THRESHOLD, VOICE_AUTO_MATCH_MARGIN);
 
 /** One speaker's segments as sample ranges: short ones skipped, the total capped at `VOICE_MAX_SECONDS`. */
 export const speakerRanges = (

@@ -12,7 +12,7 @@
 	} from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
 	import SourceDocument from '../../../../lib/SourceDocument.svelte';
-	import { decodeNotes } from '../../../../lib/notes.js';
+	import { decodeNotes } from '../../../../service/notes/+service.ts';
 	import { readAgain } from '../../../../lib/reading.js';
 	let { view, ctx }: { view: RecordView<'fx_document'>; ctx: PageContext } = $props();
 	const t = ctx.t;

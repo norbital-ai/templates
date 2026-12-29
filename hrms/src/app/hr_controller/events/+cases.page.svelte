@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { canManageHr } from '../../../lib/ui/scopes/hr_viewer.js';
+	import { canManageHr } from '../../../service/hr_access/+service.js';
 	/** Workplace case files of one legal entity: requests, incidents and changes its version lists. */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { Row } from '@norbital-ai/fuselage';

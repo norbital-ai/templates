@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { sync, type Finding, type NoticeMsg } from '@norbital-ai/fuselage';
-import { orderLineWorkbook } from '../../../lib/workbook.js';
+import { orderLineWorkbook } from '../../../service/order_trade/+service.js';
 
 // The line workbook: one row per line, matched by order number and the stable line key.
 export default sync('orders', 'lines', {

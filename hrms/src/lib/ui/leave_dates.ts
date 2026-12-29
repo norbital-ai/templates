@@ -1,5 +1,5 @@
 import type { PageContext } from '@norbital-ai/fuselage/page';
-import { daysIn } from '../foundation.js';
+import { daysIn } from '../../service/foundation/+service.js';
 
 /** How leave entries are read to tell each one's dates (`leaveDatesOf`): its half days, and whether they are paid out. */
 export const LEAVE_SPAN = { name: 'dates', omit: ['employment_id'], limit: 10000 } as const;

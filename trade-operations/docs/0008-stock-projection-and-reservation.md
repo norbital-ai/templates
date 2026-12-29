@@ -102,7 +102,7 @@ A sale counts whether it is linked to Kingdee or not; a purchase counts once it 
 holds counts too (`source_stock_commitments`), and so does one archived here that Kingdee still holds open. A product's
 sheet can add the draft purchases, to see what they would change.
 
-**How it is worked out,** one product at a time (`project` in `src/lib/projection.ts`):
+**How it is worked out,** one product at a time (`project` in `src/service/projection/+service.ts`):
 
 1. Take the stock, less what is reserved.
 2. Put the deliveries that still want goods in one list: by date, then in the order their orders were written (the date
@@ -286,7 +286,7 @@ the one order as it was asked for, and only whoever opens that order sees it:
 ```
 
 It is live from the first line typed, on a new order and on an edit. It is worked out from two things: what is approved
-now, and the order as it stands in the form or in its request (`src/lib/order-impact.ts`). Whenever either changes (another salesperson
+now, and the order as it stands in the form or in its request (`orderImpactOf` in `src/service/order_impact/+service.ts`, mounted via `src/lib/order-impact.svelte.ts`). Whenever either changes (another salesperson
 saves, a manager approves, Kingdee's stock moves, or a quantity is typed), it is worked out again, with nobody
 refreshing. Nothing is stored, so there is nothing to bring up to date and no _As of_. What the form shows is what saving
 would show, as long as nobody else saves in between; and when somebody does, the form shows that too. Part 3 of the
@@ -354,7 +354,7 @@ or goods that today's deliveries need. POs never count. Only a sales order reser
 - **The region** is the group of the order's warehouse, or the warehouse itself where it has no group. An order that
   names no warehouse cannot reserve until it names one.
 - **Reserve** is a change to the order (`order_lines.reserved`). A salesperson's goes to a manager with the Impact tab,
-  as every change does. It is checked against Available when it is saved (`checkReserve` in `src/lib/reservation.ts`).
+  as every change does. It is checked against Available when it is saved (`checkReserve` in `src/service/reservation/io.ts`).
   That goes by Kingdee's stock as it was last read: 5 minutes ago at most when all runs well, and refused when that is
   older than **Kingdee stock counts as out of date after** (Trade configuration → Reminders, 30 minutes to start with).
   When two reach for the last goods at once, one gets them. A reservation that waits for approval keeps nobody else from
@@ -479,7 +479,7 @@ seen after.
 
 ## 7. Every case has an outcome
 
-**The states of a delivery.** It is always in exactly one of six (`deliveryState` in `src/lib/delivery-state.ts`).
+**The states of a delivery.** It is always in exactly one of six (`deliveryState` in `src/service/delivery_state/+service.ts`).
 
 | State      | What it means                                                              | Has goods reserved |
 | ---------- | -------------------------------------------------------------------------- | ------------------ |
@@ -634,14 +634,13 @@ Anything that writes into Kingdee's database directly breaks the first fact, and
   need (3), keeping a reservation when the warehouse moves to another region (4), a reservation that outlives its date
   (5), giving across regions (6), the warehouse shipping or moving anything (6).
 - Rule 8 has a machine-checked proof, for any number of documents and orders, dated, changed, voided and undone in any
-  way and in any order. Random lives of a product, with documents dated back and dated ahead, orders written, moved,
-  shipped, closed and voided, and nights passing, go through the workspace's own code in its tests
-  (`tests/stock-every-day.test.ts`): after each input every day is held to the proven rule. The proof's own definitions,
-  run by Lean on 600 random histories, gave the workspace's figure on each of 27,000 days. A test account set's year was
-  played again as it happened, each document reaching the code on the day it was audited: the past it showed was what the
-  books said on that day, at every point. One product is lived through twenty years of documents, with months closed
-  late and opened again (`tests/stock-days.test.ts`): every day of them reads right from the rows of its own month, and
-  no read took more than the months Kingdee had open.
+  way and in any order. The workspace's pure stock, projection, past-orders, delivery-state and reservation services are
+  checked directly via `bunx fuselage check` and `bunx fuselage verify` (`src/service/projection/+verify.tla.ts`,
+  `src/service/projection/+risks.verify.tla.ts`, `src/service/past_orders/+verify.tla.ts`,
+  `src/service/delivery_state/+verify.tla.ts`, `src/service/reservation/+verify.tla.ts`, and
+  `src/service/stock_availability/+verify.tla.ts`). The proof's own definitions, run by Lean on 600 random histories,
+  gave the workspace's figure on each of 27,000 days, and a test account set's year was replayed as it happened so every
+  month-scoped day read matched Kingdee's books.
 - Rules 1 and 3 have a machine-checked proof for any number of deliveries, region by region, and so has the heart of 4
   and 7: a new delivery or a reservation moves what is left on exactly the rows section 4 names
   ([`0008-proof.lean`](0008-proof.lean)).
@@ -691,11 +690,11 @@ What is done in Kingdee the workspace cannot stop. It sees it at its next read o
 every 5 minutes for orders, audited DOs and the stock together, and tells whoever must act. They are asked about in one
 question on purpose: goods that the workspace knows have left must not still count as there.
 
-Two things tell. The `warnings` job (`src/automation/+warnings.automation.ts`, words in `src/lib/warnings.ts`) runs within
+Two things tell. The `warnings` job (`src/automation/+warnings.automation.ts`, backed by `src/service/warnings/{+service.ts,io.ts}`) runs within
 10 seconds of a change to an order, a reservation or Kingdee's stock, immediately at midnight (`00:00` workspace time)
 when any planned delivery or purchase date rolls past via declarative `time` triggers (no cron polling), and at 08:00 for
 the daily reminder digest. The models tell what Kingdee did to an order within half a minute of its read
-(`src/lib/order-notices.ts`).
+(`src/service/order_notices/{+service.ts,io.ts}`).
 
 Whatever is seen, the same people hear of it: the order's salesperson, or its buyer, all managers and the whole logistics
 team, in the app and by email. Each run gives a person one notice of all their orders, "Orders affected: 3. Please
@@ -793,7 +792,8 @@ day changed the balance.
   is Kingdee's: RESIN lost 30 on the 4th, whatever was planned. From today on it is what the orders move, and a
   delivery counts only what is not reserved for it. Today also sets aside every reserved good, and takes whatever
   Kingdee moved since yesterday ended: RESIN's −90 is 60 reserved for Fri 8 and 30 going out today, so on Fri 8 that
-  order moves nothing more. A test holds every row to this (`tests/delivery-board.test.ts`).
+  order moves nothing more. `bunx fuselage verify` (`src/service/projection/+verify.tla.ts`) proves balance conservation
+  across days, ahead-dated moves and per-warehouse pools.
 - **What was planned and what moved can differ.** RESIN's 4th had 30 to go out and 20 to come in; the 30 left and the
   20 did not come, so its 2 orders are red and the change is −30. ABS planned 10 for the 4th and they left on the 5th:
   the 4th shows the order, done, and the 5th shows the −10.
@@ -817,7 +817,7 @@ day changed the balance.
 - It lists the products that something is planned for, what runs short first. The others have only their stock, which
   is in the Warehouse.
 
-A line is **at risk** when (`src/lib/delivery-risks.ts`):
+A line is **at risk** when (`risksOf` in `src/service/projection/+service.ts`):
 
 | Risk             | When                                                                                            | What puts it right                                           |
 | ---------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -827,7 +827,7 @@ A line is **at risk** when (`src/lib/delivery-risks.ts`):
 | Missing details  | No date, no warehouse, not audited, a product not known here, or a quantity that cannot be read | Fill it in                                                   |
 
 **A click on a day** opens the product on that day, with its figures over its orders. They add up the same way: the
-balance before, changed by what the day moved, is the balance after (`dayFigures` in `src/lib/delivery-board.ts`).
+balance before, changed by what the day moved, is the balance after (`dayFigures` in `src/service/delivery_board/+service.ts`).
 
 | The day      | Its figures                                                                                                        |
 | ------------ | ------------------------------------------------------------------------------------------------------------------ |
@@ -881,7 +881,7 @@ move, which way, on which day, and how they stand, together, as one line of the 
 `Purchase orders` to a salesperson. Never its number, salesperson, customer, price, total, terms or notes, and nothing
 of it opens. A salesperson opens their own; a manager, their team's and every team's under it, and every purchase.
 
-How it is kept so (`othersRead` in `src/lib/stock-availability.ts`, `pastOthersRead` in `src/lib/past-orders.ts`):
+How it is kept so (`othersRead` in `src/service/stock_availability/+service.ts`, `pastOthersRead` in `src/service/past_orders/+service.ts`):
 
 - The `schedule` query, which the pages read lines through, holds only the orders the reader may open: the policy
   that grants it scopes it as it scopes the orders.
@@ -970,16 +970,16 @@ history. That is why the job takes every product each time, and nobody has to sa
 
 ## Where it lives
 
-| Part                                 | Source                                                                                                                                     |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| The projection and the impact        | `src/lib/projection.ts`, `src/lib/order-impact.ts`, `src/lib/order-impact.svelte.ts`                                                       |
-| Stock by product and region          | `src/lib/stock-availability.ts`, `src/lib/quantities.ts` (`regionKeyOf`)                                                                   |
-| States, moves and reservation checks | `src/lib/delivery-state.ts`, `src/lib/reservation.ts`, `order_lines` `+model.ts`                                                           |
-| What is at risk, and who is told     | `src/lib/delivery-risks.ts`, `src/lib/warnings.ts`, `src/automation/+warnings.automation.ts`                                               |
-| Ask and Give (cross-salesperson)     | `src/automation/+ask_for_goods.automation.ts`, `src/automation/+give_targets.automation.ts`, `src/automation/+give_reserved.automation.ts` |
-| Other people's orders, in sums       | `order_lines` `flow` query, `src/lib/stock-availability.ts`, `src/lib/past-orders.ts`                                                      |
-| Past days, and documents dated ahead | `src/integration/kingdee/stock-days.ts`, `stock_balance_history` `+days.sync.ts`                                                           |
-| Screens                              | `src/app/operations/trade/delivery-plan.svelte`, `src/app/operations/warehouse/`                                                           |
-| Proofs                               | [`0008-proof.lean`](0008-proof.lean)                                                                                                       |
+| Part                                 | Source                                                                                                                                                                                 |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The projection and the impact        | `src/service/projection/+service.ts`, `src/service/order_impact/+service.ts`, `src/lib/order-impact.svelte.ts`                                                                         |
+| Stock by product and warehouse       | `src/service/stock_availability/+service.ts`, `src/service/quantities/+service.ts` (`regionKeyOf`)                                                                                     |
+| States, moves and reservation checks | `src/service/delivery_state/+service.ts`, `src/service/reservation/{+service.ts,io.ts}`, `order_lines` `+model.ts`                                                                     |
+| What is at risk, and who is told     | `src/service/projection/+service.ts` (`risksOf`), `src/service/fulfillment_warnings/+service.ts`, `src/service/warnings/{+service.ts,io.ts}`, `src/automation/+warnings.automation.ts` |
+| Ask and Give (cross-salesperson)     | `src/automation/+ask_for_goods.automation.ts`, `src/automation/+give_targets.automation.ts`, `src/automation/+give_reserved.automation.ts`                                             |
+| Other people's orders, in sums       | `order_lines` `flow` query, `src/service/stock_availability/+service.ts`, `src/service/past_orders/+service.ts`, `src/lib/cover.ts`                                                    |
+| Past days, and documents dated ahead | `src/integration/kingdee/stock-days.ts`, `stock_balance_history` `+days.sync.ts`                                                                                                       |
+| Screens                              | `src/app/operations/trade/delivery-plan.svelte`, `src/app/operations/warehouse/`                                                                                                       |
+| Formal verification & proofs         | `bunx fuselage check`, `bunx fuselage verify` (`src/service/**/+verify.tla.ts`), [`0008-proof.lean`](0008-proof.lean)                                                                  |
 
 Next: [workspace capabilities](0006-workspace-capabilities.md) · [inner mechanisms](0009-inner-mechanisms-diagrams.md)

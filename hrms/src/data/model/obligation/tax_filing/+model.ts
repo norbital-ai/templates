@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
 import { companyOn } from '../../entity/service/company.js';
-import { jsonObject } from '../../../../lib/foundation.js';
+import { jsonObject } from '../../../../service/foundation/+service.js';
 import { yearOf } from '../service/annual.js';
 
 // The archive is immutable from creation. The only subsequent write adds a receipt once.

@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { PRODUCT_CODES } from '../../../lib/products.js';
+import { PRODUCT_CODES } from '../../../service/products/+service.ts';
 
 const CHARGE_FIELDS = [
 	'charge_type',
@@ -9,7 +9,7 @@ const CHARGE_FIELDS = [
 	'amount',
 	'fx_rate_to_usd'
 ] as const;
-/** What the figures in `lib/treasury.ts` read of a line. */
+/** What the figures in `service/treasury/+service.ts` read of a line. */
 const LINE_FIELDS = [
 	'status',
 	'product',

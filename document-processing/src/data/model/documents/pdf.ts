@@ -2,8 +2,7 @@
 import type { Json } from '@norbital-ai/fuselage';
 import { Effect, Schema, Stream } from 'effect';
 import * as Predicate from 'effect/Predicate';
-import type { Place } from '../../../lib/reading.js';
-import type { Box } from './places.js';
+import type { Box, Place } from '../../../service/reading/+service.js';
 
 const PDFJS = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.10.38/build';
 

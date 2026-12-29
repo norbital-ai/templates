@@ -67,16 +67,16 @@ Long forms use native `RecordShell sections` in create, edit and read modes. Gro
 
 ## Gates
 
-`fuselage check` proves discovery, schema history, rules and types. `fuselage test` runs the workspace tests. `fuselage build` writes `.norbital/` and the release artifact; run it only when a schema or release change is intended. Migrations under `migrations/` are generated: commit SQL, `snapshot.json`, `migrations.lock.json` and `physical.json` together.
+`fuselage check` proves discovery, schema history, SQL/policy EXPLAIN plans, rules and types. `fuselage verify` proves manifest laws and direct-import `src/service/*/+verify.tla.ts` specs over pure `src/service/*/+service.ts` services. `fuselage build` writes `.norbital/` and the release artifact; run it only when a schema or release change is intended. Migrations under `migrations/` are generated: commit SQL, `snapshot.json`, `migrations.lock.json` and `physical.json` together.
 
 ## Invariants
 
 - A line's status only moves forward; a settled or cancelled line is sealed (`sealed_line`). Direct `drawdown.update` calls under `treasury` cannot move a line to `active` or `settled` or write settlement fields.
-- Every figure comes from `src/lib/calculations.ts`, `treasury.ts`, `purchasing.ts` and `fx.ts`; pages,
+- Every figure comes from `src/service/calculations/+service.ts`, `src/service/treasury/+service.ts`, `src/service/purchasing/+service.ts` and `src/service/fx/+service.ts`; pages,
   automations and write callbacks share them. `usdOn` never falls back to future rates. Estimated charges are computed, never stored.
 - Advice extraction and `bank_document.update.effect` schedule `drawdown_record_advice` or `drawdown_settle` directly under `bank_advices`; the line, charges
   and evidence share one native Treasury approval. Never add a direct allow to that automation policy.
-- Automation-written discrepancy and reader notes use structured bilingual encoding via `src/lib/notes.ts` and append rather than overwrite.
+- Automation-written discrepancy and reader notes use structured bilingual encoding via `src/service/notes/+service.ts` and append rather than overwrite.
 - A locked month-end never changes (`locked_month`).
 - Purchasing never writes treasury records and is scoped to its own purchase orders, financing requests (`facility_form`) and attachments (`facility_attachment`).
 
@@ -85,4 +85,4 @@ Long forms use native `RecordShell sections` in create, edit and read modes. Gro
 - [`+agent.md`](./+agent.md) — the workspace brief Norbius loads.
 - `README.md` and `docs/` — operator walkthrough and design detail.
 
-Every titled form section uses a meaningful native section icon. Preserve the overview’s grouped total facilities, horizontal bank usage, funding-cost period, maturity, due-date and actionable Attention hierarchy. Reuse the existing financial helpers. The Overview's Attention tab and the daily notification share `src/lib/attention.ts`; change their rules together there, never duplicate a reminder model. A document's reading is its `read_status`; pages send one back to its reader through `src/lib/reading.ts`. Use `read` on `sys_workspace` / `sys_user` and `act` for personal display names and administrator workspace display names, not source edits.
+Every titled form section uses a meaningful native section icon. Preserve the overview’s grouped total facilities, horizontal bank usage, funding-cost period, maturity, due-date and actionable Attention hierarchy. Reuse the existing financial helpers. The Overview's Attention tab and the daily notification share `src/service/attention/+service.ts` and `src/service/attention/io.ts`; change their rules together there, never duplicate a reminder model. A document's reading is its `read_status`; pages send one back to its reader through `src/lib/reading.ts`. Use `read` on `sys_workspace` / `sys_user` and `act` for personal display names and administrator workspace display names, not source edits.

@@ -14,7 +14,7 @@
 		Table,
 		open_record
 	} from '@norbital-ai/ui';
-	import { computeTcoSummary, RECENT_FUEL_LOGS } from '../../../lib/analytics.js';
+	import { computeTcoSummary, RECENT_FUEL_LOGS } from '../../../service/analytics/+service.ts';
 	import VehicleMapTab from './vehicle-map-tab.svelte';
 
 	let { view, ctx }: { view: RecordView<'vehicles'>; ctx: PageContext } = $props();

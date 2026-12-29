@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Row } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { everyPage, type PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Board,
@@ -15,8 +15,7 @@
 	} from '@norbital-ai/ui';
 	import { Bound, Inline, Scroll } from '@norbital-ai/ui/layout';
 	import ProjectTimeline from './ProjectTimeline.svelte';
-	import { toNumber } from '../../../lib/commercial/decimal.js';
-	import { everyRow } from '../../../lib/every-row.js';
+	import { toNumber } from '../../../service/decimal/+service.js';
 
 	let {
 		ctx,
@@ -42,7 +41,7 @@
 
 	const tasksQuery = $derived(
 		tasksView === 'timeline'
-			? everyRow((after) =>
+			? everyPage((after) =>
 					ctx.query.tasks({
 						name: 'programme',
 						where: { project_id: { eq: record.id } },

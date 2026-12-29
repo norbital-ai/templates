@@ -1,6 +1,12 @@
-import { addDays, addMonths, objectsOf, type JsonObject } from '../../../../../lib/foundation.js';
-import { objectValue } from '../../../../../lib/reads.js';
 import {
+	addDays,
+	addMonths,
+	objectValue,
+	objectsOf,
+	type JsonObject
+} from '../../../../../service/foundation/+service.js';
+import {
+	eventsOf,
 	measureOf,
 	isPeriodKey,
 	periodOf,
@@ -504,3 +510,46 @@ export const entitlementPlans = (
 	for (const period of gone) plan(period, {}, '');
 	return [...plans.values()];
 };
+
+/**
+ * A leave or claim row's person on a day: `starts.service_started_on` is service across stints; unbroken tenure is
+ * `employment_started_on`.
+ */
+export const personOf = (
+	contract: JsonObject,
+	starts: Starts,
+	employer?: JsonObject,
+	workEvents: readonly JsonObject[] = []
+): LeavePerson => {
+	const payroll = objectValue(contract.payroll);
+	const extension = objectValue(contract.statutory_parameters);
+	const facts = Object.fromEntries(
+		Object.entries(extension).filter(([key]) => key !== 'statutory')
+	);
+	const employerExtension = objectValue(employer?.statutory_parameters ?? {});
+	return {
+		started: starts.service_started_on,
+		partTime: contract.engagement === 'PART_TIME',
+		gender: typeof payroll.gender === 'string' ? payroll.gender : null,
+		maritalStatus: typeof payroll.marital_status === 'string' ? payroll.marital_status : null,
+		terms: objectValue(contract.terms),
+		facts,
+		stateOwned: employerExtension.state_owned === true,
+		workEvents,
+		employment: { ...contract, ...starts },
+		...(employer === undefined ? {} : { employer })
+	};
+};
+
+/** An employment as it stands on a day (`employmentOn`), with the starts of its service, as a row of a law reads it. */
+export const standingIn = (
+	scope: string,
+	contract: JsonObject,
+	starts: Starts,
+	...facts: [employer?: JsonObject, workEvents?: readonly JsonObject[]]
+): Omit<RowDay, 'lookup' | 'payout'> => ({
+	person: personOf(contract, starts, ...facts),
+	subject: { scope, started: starts.service_started_on, events: eventsOf(contract) },
+	employed: starts.employment_started_on,
+	previous: starts.previous
+});

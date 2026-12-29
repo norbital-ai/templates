@@ -1,5 +1,5 @@
 import { sync } from '@norbital-ai/fuselage';
-import { corrected, isValueCorrected, valuesOf } from '../../../lib/values.js';
+import { corrected, isValueCorrected, valuesOf } from '../../../service/values/+service.js';
 
 export default sync('documents', 'values', {
 	with: 'file',

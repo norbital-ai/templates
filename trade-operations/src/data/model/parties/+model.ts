@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { logisticsParty } from '../../../lib/logistics.js';
+import { logisticsParty } from '../../../service/order_review/+service.js';
 
 export default model('parties', {
 	description: 'models.parties.description',

@@ -68,8 +68,9 @@ one write of the connection's status
 
 A feed is read whatever its stamp says when its last read failed or has pages left, when a write here touched something it
 reads from the workspace, when the connection's settings changed, when the day turned, and at least once an hour. While a
-Kingdee write is still open the question vouches for nothing, and every feed is read. `tests/kingdee-check.test.ts` holds
-each feed's list of tables to the statements the feed sends.
+Kingdee write is still open the question vouches for nothing, and every feed is read. `bunx fuselage check` validates the
+workspace rules, queries and types, and `bunx fuselage verify` model-checks the pure domain services under
+`src/service/**/+verify.tla.ts`.
 
 | Feed                                                                   | What a read costs                                                                                                                                                   |
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -316,8 +317,8 @@ day, of an `attention` a read reports while it succeeds. The record's status is 
 3. Decide whether it is a change feed, a complete listing or a book read month by month (`monthly.ts`); if it can be
    deleted in source, add reconciliation.
 4. Add the model's queries and policy grants. Source mirrors stay read-only to members.
-5. Add a test that decodes a changed page, a replay and a missing parent, and try the query against a Kingdee test
-   account set.
+5. Add or extend a colocated `src/service/**/+verify.tla.ts` spec for any new pure domain logic, run `bunx fuselage check`
+   and `bunx fuselage verify`, and try the query against a Kingdee test account set.
 6. Document the new local table and source table here and in [the source reference](0003-source-reference.md).
 
 ## 9. Credit
@@ -352,7 +353,7 @@ without a limit.
 ### Blocked deliveries
 
 Kingdee never says that it refused an audit, so each unaudited DO is judged here as Kingdee would judge it
-(`src/integration/kingdee/credit-release-source.ts`, `releaseMove` in `src/lib/credit-release.ts`). `credit_releases`
+(`src/integration/kingdee/credit-release-source.ts`, `releaseMove` in `src/service/credit_release/+service.ts`). `credit_releases`
 holds one row for each unaudited blue delivery Kingdee would block, linked to an order or not, until it is audited.
 Kingdee must check deliveries at audit for one to wait (信用管理 → 工具 → 公式 → 销售出库 → 控制时点 → 审核单据,
 `ICCreditOption.FCreditType=1`): checked at save, a delivery over the limit is never stored.

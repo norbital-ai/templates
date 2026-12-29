@@ -16,8 +16,8 @@ From this template's directory. Installing reads `@norbital-ai/*` from GitHub Pa
 
 ```bash
 bun install --frozen-lockfile   # install the locked dependencies
-bunx fuselage check             # discovery, schema history, rules and types
-bun run test                    # unit and workspace tests, on PGlite
+bunx fuselage check             # discovery, schema history, SQL/policy EXPLAIN plans, rules and types
+bunx fuselage verify            # manifest laws and colocated src/service/**/+verify.tla.ts formal verification
 bunx fuselage build             # write .norbital/ and the release artifact
 ```
 
@@ -37,6 +37,5 @@ Most settings are records, so a workspace changes them without touching source.
 ## Seeds and migrations
 
 - A new workspace starts with its two teams and no holdings.
-- Tests load a four-line synthetic book from `seed/test/holding.json`.
 - After a model change, `bunx fuselage build` writes the next SQL file under `migrations/`. Commit it with
   `snapshot.json`, `migrations.lock.json` and `physical.json`. Never commit `.norbital/`.

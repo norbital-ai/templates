@@ -1,8 +1,0 @@
-[
-	{ "id": "processing", "name": "Processing", "policies": ["document_processing"] },
-	{
-		"id": "reviewers",
-		"name": "Reviewers",
-		"policies": ["document_processing", "document_review"]
-	}
-]

@@ -2,7 +2,7 @@
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Field, Picker, use_form, type FieldEditor } from '@norbital-ai/ui';
-	import { idOf } from '../../reads.js';
+	import { idOf } from '../../../service/reads/io.js';
 
 	/** An employment or a person picked within the form's current (or fixed) company. */
 	let {

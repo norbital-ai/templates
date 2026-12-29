@@ -1,4 +1,4 @@
-import { automation, type Id } from '@norbital-ai/fuselage';
+import { automation, Instant, type Id } from '@norbital-ai/fuselage';
 import * as Cause from 'effect/Cause';
 import * as Effect from 'effect/Effect';
 import * as Exit from 'effect/Exit';
@@ -7,12 +7,12 @@ import {
 	backfillScenes,
 	inspectPendingPhotos,
 	judgeAssignment,
+	ReviewRunFailed,
 	settleJudged,
 	withEvidence,
 	type Judged
-} from '../lib/suspicion-review.js';
-import { nextRetrySlot } from '../lib/suspicion-kernel.js';
-import { ReviewRunFailed } from '../lib/suspicion-review-failures.js';
+} from '../service/suspicion_review/io.js';
+import { nextRetrySlotIso } from '../service/suspicion/+service.js';
 
 const REVIEWS_AT_ONCE = 6;
 const JOBS_PER_PAGE = 60;
@@ -222,7 +222,7 @@ export default automation({
 			yield* ctx.schedule(
 				'review_job_assignment_suspicion',
 				{},
-				{ at: nextRetrySlot(ctx.now), key: 'suspicion_retry' }
+				{ at: Instant.unsafe(nextRetrySlotIso(String(ctx.now))), key: 'suspicion_retry' }
 			);
 		}
 		return {

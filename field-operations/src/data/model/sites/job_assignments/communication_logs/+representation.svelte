@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { type RecordView, EmptyState, format, RecordShell } from '@norbital-ai/ui';
-	import { senderName } from '../../../../../lib/dispatch.js';
+	import { senderName } from '../../../../../service/dispatch/+service.js';
 
 	let {
 		ctx,

@@ -1,9 +1,9 @@
 import { policy } from '@norbital-ai/fuselage';
-import { flowing, ownProfile } from '../../lib/order-review.js';
+import { flowing, ownProfile } from '../../service/order_review/+service.js';
 
 export default policy({
 	description: 'Logistics records delivery and receipt quantities without commercial prices.',
-	capabilities: { apps: ['operations'], automations: ['ask_for_goods'] },
+	capabilities: { apps: ['operations', 'analysis'], automations: ['ask_for_goods'] },
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		sys_user: { read: true },
@@ -22,17 +22,22 @@ export default policy({
 		stock_balance_history: { read: true },
 		contacts: { read: true },
 		products: { queries: { logistics: {} } },
-		orders: { queries: { logistics: { history: true } } },
+		orders: {
+			queries: { logistics: { history: true } },
+			update: { fields: ['logistics_fee', 'other_freight'] }
+		},
 		order_groups: {
 			queries: {
 				logistics: { history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } }
-			}
+			},
+			update: { fields: ['arrived_on'] }
 		},
 		order_lines: {
 			queries: {
 				logistics: { history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } },
+				past: {},
 				flow: flowing
 			}
 		},

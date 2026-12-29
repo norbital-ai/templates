@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { ALWAYS } from '../../../lib/dated.js';
+import { ALWAYS } from '../../../service/dated/+service.js';
 import { closedUnder } from '../payroll_run/service/refusals.js';
 
 export default model('jurisdiction', {

@@ -11,17 +11,18 @@
 		type UiContext
 	} from '@norbital-ai/ui';
 	import { Bound, Inline, Stack } from '@norbital-ai/ui/layout';
-	import { BigDecimal } from 'effect';
-	import { recomputeTakeoffLine } from '../../../lib/bim/pricing.js';
+	import { addDecimal, mulDecimal } from '@norbital-ai/fuselage/pure';
+	import { recomputeTakeoffLine } from '../../../service/bim_pricing/+service.js';
 	import {
 		divSafe,
 		HUNDRED,
+		isPositiveDecimal,
 		moneyStr,
 		ONE,
 		roundHalf,
 		toDecimal
-	} from '../../../lib/commercial/decimal.js';
-	import type { BimTakeoffLine } from '../../../lib/bim/schema.js';
+	} from '../../../service/decimal/+service.js';
+	import type { BimTakeoffLine } from '../../../service/bim_schema/+service.js';
 
 	let {
 		view,
@@ -149,13 +150,13 @@
 	function applyBulkRateFactor(pctDelta: number): void {
 		if (view.mode !== 'edit' || !Number.isFinite(pctDelta) || pctDelta === 0) return;
 		const visibleIdx = new Set(tableRows.map((x) => x._index));
-		const factor = BigDecimal.sum(ONE, divSafe(toDecimal(pctDelta), HUNDRED));
+		const factor = addDecimal(ONE, divSafe(toDecimal(pctDelta), HUNDRED));
 		view.on_change(
 			rows.map((row, i) => {
 				if (!visibleIdx.has(i)) return row;
 				const curRate = toDecimal(row.unit_rate);
-				if (!BigDecimal.isPositive(curRate)) return row;
-				const nextRate = moneyStr(roundHalf(BigDecimal.multiply(curRate, factor), 2));
+				if (!isPositiveDecimal(curRate)) return row;
+				const nextRate = moneyStr(roundHalf(mulDecimal(curRate, factor), 2));
 				return recomputeTakeoffLine(row, { unit_rate: nextRate });
 			})
 		);

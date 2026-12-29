@@ -1,6 +1,6 @@
 import { automation } from '@norbital-ai/fuselage';
-import { matchContact } from '../lib/conversations.js';
-import { skipRacedWrite } from '../lib/message-import.js';
+import { matchContact } from '../service/conversations/io.js';
+import { skipRacedWrite } from '../service/message_import/io.js';
 
 /** Messages re-queued per write; the scan resumes from its last batch after a restart. */
 const REPLAY_BATCH = 250;

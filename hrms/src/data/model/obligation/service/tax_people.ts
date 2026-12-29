@@ -1,66 +1,35 @@
 import { Effect, Schema } from 'effect';
-import { id_of, type Id, type Row } from '@norbital-ai/fuselage';
-import { JsonObject } from '../../../../lib/contracts.js';
-import { covers } from '../../../../lib/dated.js';
-import { getErrorMessage, isJsonObject, Refusal, type Json } from '../../../../lib/foundation.js';
-import { byStint, idOf, idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
+import type { Id, Row } from '@norbital-ai/fuselage';
+import { JsonObject } from '../../../../service/contracts/io.js';
+import { covers } from '../../../../service/dated/+service.js';
+import {
+	Refusal,
+	byStint,
+	getErrorMessage,
+	type JsonObject as PlainJsonObject
+} from '../../../../service/foundation/+service.js';
+import { idOf, idsOf, queryRows, type Reader } from '../../../../service/reads/io.js';
 import { employmentOn, partsIn, type Parts } from '../../employee_profile/service/person.js';
 import { companyOn } from '../../entity/service/company.js';
-import { yearReturn, countedOn, BoxItem, type FormRules, type PaidSlip } from './tax_return.js';
+import {
+	yearReturn,
+	countedOn,
+	type BoxItem,
+	type FormRules,
+	type PaidSlip
+} from './tax_return.js';
+import { TaxPerson, TaxYear, at, paysFee, text, type TaxCompany } from './tax_schema.js';
 
-/**
- * A person on a company's tax form, as they stood on the last day of the year they worked: what the forms print of
- * them and nothing else of the person (`personIn`). A filing task stores them so.
- */
-export const TaxPerson = Schema.Struct({
-	id: Schema.String,
-	origin: id_of('entity'),
-	number: Schema.String,
-	name: Schema.String,
-	/** The first and last day of service, where the year holds it. */
-	joined: Schema.NullOr(Schema.String),
-	left: Schema.NullOr(Schema.String),
-	/** The stint on that day, as every formula reads one (`employmentOn`). */
-	employment: JsonObject,
-	profile: JsonObject,
-	dependants: Schema.Array(JsonObject),
-	items: Schema.Array(BoxItem)
-});
-export type TaxPerson = typeof TaxPerson.Type;
+export { TaxPerson, TaxYear, at, paysFee, text, type TaxCompany };
 
-/** A company's year for its tax forms: what each person was paid, box by box, and how they and the company stood at its end. */
-export const TaxYear = Schema.Struct({
-	year: Schema.String,
-	company: Schema.Struct({
-		name: Schema.String,
-		address: Schema.String,
-		/** What the law asks of the company itself, as at the end of the year. */
-		parameters: JsonObject
-	}),
-	people: Schema.Array(TaxPerson),
-	/** Whether the year's last regular run is closed, and how many payslips count in the year. */
-	closing: Schema.Boolean,
-	slips: Schema.Number
-});
-export type TaxYear = typeof TaxYear.Type;
-export type TaxCompany = TaxYear['company'];
-
-export const text = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
-/** The value at a path of a fact, or nothing. */
-export const at = (fact: Json | undefined, ...path: readonly string[]): Json | undefined =>
-	path.reduce<Json | undefined>(
-		(value, key) => (isJsonObject(value) ? value[key] : undefined),
-		fact
-	);
-
-const daysOf = (stint: JsonObject) => ({
+const daysOf = (stint: PlainJsonObject) => ({
 	from: text(at(stint, 'service_started_on')) || text(at(stint, 'effective_range', 'from')),
 	starts: text(at(stint, 'effective_range', 'from')),
 	to: text(at(stint, 'effective_range', 'to')) || null
 });
 
 /** The fields of a fact that hold a value: what a form prints of it. */
-const printed = (fact: Json | undefined, ...fields: readonly string[]): JsonObject =>
+const printed = (fact: Parameters<typeof at>[0], ...fields: readonly string[]): PlainJsonObject =>
 	Object.fromEntries(
 		fields.flatMap((field) => {
 			const value = at(fact, field);
@@ -73,14 +42,6 @@ const stintsBy = (stints: readonly Parts[], day: string) =>
 	stints
 		.filter(({ stint }) => daysOf(stint).starts <= day)
 		.toSorted((a, b) => daysOf(a.stint).starts.localeCompare(daysOf(b.stint).starts));
-
-/** Whose pay is taxed as a fee, off the yearly form of wages. Singapore's takes a board member's fees. */
-const FEES: Readonly<Record<string, readonly string[]>> = {
-	SG: ['CONSULTANT'],
-	ID: ['INTERN', 'APPRENTICE', 'CONSULTANT', 'PAYEE']
-};
-export const paysFee = (country: string, engagement: string) =>
-	(FEES[country] ?? ['CONSULTANT', 'PAYEE']).includes(engagement);
 /** How a person was engaged at the end of a payroll period's month. */
 const engagedIn = (stints: readonly Parts[], period: string): string => {
 	const end = `${period.slice(0, 7)}-31`;

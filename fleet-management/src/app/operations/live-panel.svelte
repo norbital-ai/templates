@@ -26,7 +26,7 @@
 		type BoardRoute,
 		type BoardSelection,
 		type BoardStop
-	} from './board.js';
+	} from '../../lib/board.ts';
 
 	let {
 		ctx,

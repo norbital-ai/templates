@@ -14,10 +14,13 @@
 		Table
 	} from '@norbital-ai/ui';
 	import { Bound, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
-	import type { BimTakeoffLine } from '../../../lib/bim/schema.js';
-	import { computeProjectCarbon, computeSiteEmissions } from '../../../lib/commercial/analytics.js';
-	import { formatCarbon, toNumber } from '../../../lib/commercial/decimal.js';
-	import { BCA_CARBON_BASELINES } from '../../../lib/reports/report-document.js';
+	import type { BimTakeoffLine } from '../../../service/bim_schema/+service.js';
+	import {
+		computeProjectCarbon,
+		computeSiteEmissions
+	} from '../../../service/commercial_analytics/+service.js';
+	import { formatCarbon, toNumber } from '../../../service/decimal/+service.js';
+	import { BCA_CARBON_BASELINES } from '../../../service/report_document/+service.js';
 
 	type SubView = 'carbon' | 'logs';
 

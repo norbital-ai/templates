@@ -7,7 +7,7 @@
 		withKeys,
 		type DocumentType,
 		type Lookup
-	} from '../../../lib/document-type.js';
+	} from '../../../service/document_type/+service.js';
 	import AttributePicker from './attribute-picker.svelte';
 	import EntryList from './entry-list.svelte';
 

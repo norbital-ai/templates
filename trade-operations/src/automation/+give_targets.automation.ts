@@ -1,7 +1,7 @@
 import { BigDecimal, Effect } from 'effect';
 import { automation } from '@norbital-ai/fuselage';
-import { kingdeeEnded } from '../lib/order-state.js';
-import { formatQty, regionKeyOf, toBaseQty } from '../lib/quantities.js';
+import { kingdeeEnded } from '../service/order_state/+service.js';
+import { formatQty, regionKeyOf, toBaseQty } from '../service/quantities/+service.js';
 
 const numbers = new Intl.Collator('en', { numeric: true });
 

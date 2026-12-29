@@ -1,7 +1,7 @@
 import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
-import { jsonObject, objectsOf, type JsonObject } from '../../../../lib/foundation.js';
-import { objectValue } from '../../../../lib/reads.js';
+import { jsonObject, objectsOf, type JsonObject } from '../../../../service/foundation/+service.js';
+import { objectValue } from '../../../../service/foundation/+service.js';
 import { refusing } from '../../payroll_run/service/refusals.js';
 import {
 	assertLeft,

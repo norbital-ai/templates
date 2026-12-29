@@ -1,4 +1,19 @@
+import {
+	ARCFACE_EMBEDDING_DIM,
+	ARCFACE_MODEL_ID,
+	ENROLL_COHERENCE_MIN_SIMILARITY,
+	KIOSK_LIVE_BORDERLINE_MIN,
+	KIOSK_LIVE_MIN
+} from '../../service/face_enrollment/+service.js';
 import { ASSET_BASE } from '../../lib/ui/asset_base.js';
+
+export {
+	ARCFACE_EMBEDDING_DIM,
+	ARCFACE_MODEL_ID,
+	ENROLL_COHERENCE_MIN_SIMILARITY,
+	KIOSK_LIVE_BORDERLINE_MIN,
+	KIOSK_LIVE_MIN
+};
 
 /**
  * Kiosk & biometric constants.
@@ -17,11 +32,9 @@ export const ANTI_SPOOF_MODEL_URL =
 	'https://cdn.jsdelivr.net/gh/norbital-ai/templates@914350d79f4f7c579fc817e4cd882c62171bf063/hrms/assets/models/minifasnet.onnx';
 
 /** InsightFace buffalo_l ArcFace ResNet-50 (w600k_r50, 512-d L2-normalized), pinned immutable commit. */
-export const ARCFACE_MODEL_ID = 'arcface-w600k-r50-v1';
 export const ARCFACE_MODEL_URL =
 	'https://huggingface.co/immich-app/buffalo_l/resolve/d09715916a0778919a770c343533641e250b8699/recognition/model.onnx';
 export const ARCFACE_MODEL_CACHE = 'norbital-face-models-v1';
-export const ARCFACE_EMBEDDING_DIM = 512;
 export const ARCFACE_INPUT_SIZE = 112;
 
 /** The narration clips: `assets/kiosk-voice/<language>/<key>.mp3`. */
@@ -30,15 +43,9 @@ export const KIOSK_VOICE_BASE = `${ASSET_BASE}/kiosk-voice/`;
 /** Human model keys required for 3D face tracking, canonical 5-pt alignment, and pose estimation. */
 export const KIOSK_REQUIRED_MODELS: readonly string[] = ['blazeface', 'facemesh'];
 
-/** MiniFASNet real-class probability thresholds (high confidence vs borderline micro-motion check). */
-export const KIOSK_LIVE_MIN = 0.8;
-export const KIOSK_LIVE_BORDERLINE_MIN = 0.62;
-
 /** ArcFace ResNet-50 1:N matching operating points (cosine similarity in [-1, 1]). */
 export const KIOSK_MATCH_MIN_SIMILARITY = 0.48;
 export const KIOSK_IMPOSTOR_MARGIN = 0.08;
-/** Minimum similarity between an enrollment rotation shot and the frontal anchor (prevents person swap). */
-export const ENROLL_COHERENCE_MIN_SIMILARITY = 0.44;
 /** Minimum similarity to consider consecutive kiosk frames the same person. */
 export const KIOSK_SAME_PERSON_MIN_SIMILARITY = 0.52;
 

@@ -8,7 +8,7 @@
 	import { EmptyState, Section, type Value } from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
 	import type { Snippet } from 'svelte';
-	import type { Fact } from '../../dated_facts.js';
+	import type { Fact } from '../../../service/dated/+service.js';
 	import DatedFacts, { type DatedEntry } from '../dated/dated_facts.svelte';
 	import AllowanceTermsEditor from './allowance_terms_editor.svelte';
 	import type { DatedFamily } from './dated_family.svelte.js';

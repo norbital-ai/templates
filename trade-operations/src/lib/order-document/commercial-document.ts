@@ -1,7 +1,12 @@
-import type { Terms } from '../commercial.js';
+import { Schema } from 'effect';
 import type { Row } from '@norbital-ai/fuselage';
-import { numeric } from '../commercial.js';
-import { currencyDigits } from '../purchase-listing.js';
+import type { Terms } from '../../service/commercial/+service.js';
+import { escape, paragraphs } from '../../service/document/+service.js';
+import { currencyDigits } from '../../service/quantities/+service.js';
+
+/** Decimal text as the numeric literal `Intl.NumberFormat` formats at full precision; anything else throws. */
+export const numeric = Schema.decodeUnknownSync(Schema.TemplateLiteral([Schema.Number]));
+export { escape, paragraphs };
 
 type Locale = Row<'document_templates'>['locale'];
 
@@ -53,21 +58,6 @@ const labels = {
 		total: '价税合计'
 	}
 } as const;
-
-export const escape = (text: string) =>
-	text
-		.replaceAll('&', '&amp;')
-		.replaceAll('<', '&lt;')
-		.replaceAll('>', '&gt;')
-		.replaceAll('"', '&quot;')
-		.replaceAll("'", '&#39;');
-
-export function paragraphs(text: string) {
-	return text
-		.split('\n')
-		.map((line) => `<p>${line ? escape(line) : '<br>'}</p>`)
-		.join('');
-}
 
 /** The published table layout projects only customer-facing order terms. */
 export function commercialDocument(seal: Terms, locale: Locale, reference: string, date: string) {

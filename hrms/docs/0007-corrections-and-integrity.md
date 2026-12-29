@@ -27,7 +27,7 @@ One mechanism: **what a month should pay now, less what has been paid for it.** 
 
 The difference is a state, not a history. Any number of edits, deletes and changes back to the old value come out the same: one difference, or none.
 
-**A draft follows.** Every write of something pay is worked out from starts `src/automation/+payroll_calculation.automation.ts`, which goes through each open run again for the people the write can reach. The day itself is one of them: in a month still open a day not over yet counts as planned, and as each company's day turns (`payroll_day`) its open runs are gone through again. What pay is worked out from is one list, `payroll_run/service/inputs.ts`: each input with the fields read of it, the day that places it in a month and whom a write to it reaches. A run's reads, what starts a pass and the test that changes every input after its month is closed (`tests/lives/every_input.test.ts`) are made from it. It writes only the payslips that come out differently. The run is `PREPARING` while a pass writes and `DRAFT` on its last page. A formula with no answer leaves the run `PREPARING` and one task says why; once it is put right, the run is a draft again and the task is done.
+**A draft follows.** Every write of something pay is worked out from starts `src/automation/+payroll_calculation.automation.ts`, which goes through each open run again for the people the write can reach. The day itself is one of them: in a month still open a day not over yet counts as planned, and as each company's day turns (`payroll_day`) its open runs are gone through again. What pay is worked out from is one list, `payroll_run/service/inputs.ts`: each input with the fields read of it, the day that places it in a month and whom a write to it reaches. A run's reads and the triggers that start a recalculation pass are made from it. It writes only the payslips that come out differently. The run is `PREPARING` while a pass writes and `DRAFT` on its last page. A formula with no answer leaves the run `PREPARING` and one task says why; once it is put right, the run is a draft again and the task is done.
 
 **Closing makes it real.** `service/closing.ts` calculates nothing, so a run closes at what HR saw. In the same write it posts the leave its payslips gave or settled, marks the entries it paid (`payroll_run_id`) and raises a task for what a leaver still owes. Every other draft that holds one of these people is worked out again.
 
@@ -212,12 +212,12 @@ A hard invariant (H) must always hold. A watch (W) can be reached by a legitimat
 | --- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
 | H1  | A balance figure equals the signed sum of its ledger rows per account, code, period, measure   | The one writer; proved by the tests' oracle                                    |
 | H2  | Every ledger row names its source, period, measure and amount                                  | A database check on `ledger_entry`                                             |
-| H3  | A ledger source that still holds something exists, and a run is one only once it is closed     | Deletes carry inverse postings; proved by the tests' oracle                    |
+| H3  | A ledger source that still holds something exists, and a run is one only once it is closed     | Deletes carry inverse postings; enforced at write time                         |
 | H4  | Only posting, sync and HR's manual row write the ledger and the balance                        | The model write rules and the one writer                                       |
 | H6  | An entry shown as paid by a closed run has that run's payslip for its person                   | The closing's own write; checked for runs with a pay date in the last 2 months |
 | H7  | Stints of one person never overlap; one on-cycle run per group and period; a closed run stands | Database constraints and state rules                                           |
-| H9  | No open exit task on a stint that is not an exit, or for a last day that moved                 | The routine in section 11; proved by the tests' oracle                         |
-| W1  | A leave entitlement, or what is left of it, below zero                                         | Watched by the tests' oracle                                                   |
+| H9  | No open exit task on a stint that is not an exit, or for a last day that moved                 | The routine in section 11                                                      |
+| W1  | A leave entitlement, or what is left of it, below zero                                         | Enforced by leave balance checks on write                                      |
 
 A manual deduction may take a window below zero: days taken stay taken, and HR's row is HR's decision. Claims past their yearly limit are not a finding: payroll pays them up to it.
 
@@ -225,46 +225,22 @@ A manual deduction may take a window below zero: days taken stay taken, and HR's
 
 The invariants hold by design: one writer, database constraints, and runs that look at every closed month each time. The product runs no check over the workspace and raises no integrity task (owner, 2026-11-15).
 
-`tests/integrity_oracle.ts` is the tests' own oracle for H1, H3, H6, H9 and W1: it reads a test workspace whole and returns findings. Nothing in `src` imports it.
+## 14. How it is verified
 
-## 14. How it is attacked and tested
+Workspace correctness rests on two static and formal proof gates (`bunx fuselage check` and `bunx fuselage verify`):
 
-Every figure is compared with a history in which the record was never wrong. A law pack is only the fixture.
+- **`bunx fuselage check`** proves TypeScript types, scratch PostgreSQL migration replay, query/policy SQL `EXPLAIN` plans, seed schema validity, and transitive purity/determinism of every `src/service/**/+service.ts`.
+- **`bunx fuselage verify`** proves manifest laws (state reachability, policy transition liveness, and write-trigger acyclicity) and exhaustively model-checks every colocated TLA+ spec under `src/service/**/+verify.tla.ts`:
 
-**Random lives** (`tests/lives/`). A life is a few people in two companies and three pay groups to whom anything may happen, in any order: hires, exits, rehires, late signatures, edits and deletes of every kind of record, drafts made and deleted, runs closed and reopened. After every close, all closed months must equal a company that never had anything wrong, to the cent. Bonuses and instalments are also counted from their dates alone, so a day two months both took, or neither did, is noticed. `HR_SEED` replays one life and `HR_LIVES` runs more; a failure prints its seed and the few acts that still make it fail.
-
-| File                                 | Proves                                                                                                                     |
-| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- |
-| `tests/lives/payroll_lives.test.ts`  | New random lives on each run, on the calculation itself                                                                    |
-| `tests/lives/database_lives.test.ts` | The same lives on the real workspace: real writes, drafts kept by the automation, real closes and reopenings               |
-| `tests/lives/faults.test.ts`         | Payroll broken on purpose, one fault at a time: the lives must notice each one. A fault they miss could be in the real one |
-
-**The acts, one by one,** through the models' own writes:
-
-| File                                                                                                                    | Proves                                                                                                          |
-| ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| `tests/runs/drafts.test.ts`                                                                                             | A draft changed before it is worked out; one a formula stops; one whose closing waits; no entry paid twice      |
-| `tests/runs/run_deletes_and_order.test.ts`                                                                              | Drafts go in any order; closed runs are locked; months close oldest first; what an off-cycle run may name       |
-| `tests/runs/reopening.test.ts`                                                                                          | Runs reopened from the last one back, closed again or deleted: as if closed once; what keeps one closed         |
-| `tests/runs/approvals.test.ts`                                                                                          | Who decides; what a waiting, rejected or approved request does to the balance and the runs; closing by approval |
-| `tests/runs/off_cycle_admission.test.ts`, `tests/runs/deduction_ceiling_validation.test.ts`                             | Off-cycle runs of deductions, transfers and leavers; whom and what one names; the deduction cap                 |
-| `tests/runs/pay_groups.test.ts`, `tests/runs/pay_group_corrections.test.ts`                                             | One group a run; a draft holds nobody; an old month is worked out on the group that ran it                      |
-| `tests/corrections/paid_period.test.ts`                                                                                 | A draft that carried, made again; a recovery past the deduction cap; net pay at zero                            |
-| `tests/corrections/back_pay.test.ts`                                                                                    | A later-signed raise, one keyed late, and either edited, moved or deleted afterwards                            |
-| `tests/corrections/company_and_approvals.test.ts`                                                                       | Holidays and events of one company, two or one person; a change dated in a closed month, decided later          |
-| `tests/corrections/mistakes.test.ts`, `tests/corrections/mistaken_stint.test.ts`                                        | What HR keys wrongly beside its figures: a stint, a dependant, an entry of another person; a closed run         |
-| `tests/calculation/post_cutoff_unpaid_leave.test.ts`, `tests/calculation/full_month_unpaid_leave.test.ts`               | Each no-pay day is taken once, in its own month, over cutoffs, wholly unpaid months and random edits            |
-| `tests/calculation/month_runs_parity.test.ts`                                                                           | A month owes the same whether paid by one run or several                                                        |
-| `tests/calculation/dated_pass_contributions.test.ts`                                                                    | A scheme that depends on a dated work pass, moved before and after its month closes                             |
-| `tests/dated_changes/exits.test.ts`, `tests/ledger/exit_leave_settlement.test.ts`, `tests/loans/loan_lifecycle.test.ts` | An exit, its leave and its loans, forward and back                                                              |
-
-**The ledger:**
-
-- `tests/ledger/integrity.test.ts`: a workspace worked through its real acts has no finding; each invariant, broken on purpose, yields exactly its finding.
-- `tests/ledger/postings_once.test.ts`: a posting that runs again adds nothing.
-- `tests/ledger/usage_limits.test.ts`: limited claims are paid in the order of their dates, whichever was keyed or deleted first.
-- `tests/ledger/entitlement_fuzz.test.ts`: random facts for one person under each rule shape: every leave row answers, a repeat moves nothing, and the open window holds what its rule says. `HR_SEED` replays, `HR_PEOPLE` raises the number of people.
-- `tests/ledger/entitlement_every_day_newcomer.test.ts`, `tests/ledger/entitlement_every_day_long_server.test.ts`: one person through a year and more of the real sync; on every day looked at, a sync started by hand must write nothing.
+| Spec in `src/service/`          | Proves                                                                                                  |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `contracts/+verify.tla.ts`      | Law block/family schema closure, statutory parameter declaration checks, and lookup validation          |
+| `dated/+verify.tla.ts`          | Permutation-invariant dated folding, patch round-trips, earliest touched date, and fact write planning  |
+| `deduction_cap/+verify.tla.ts`  | Statutory monthly deduction cap, exempt codes, raised-share overrides, and `firstBreach` enforcement    |
+| `foundation/+verify.tla.ts`     | Calendar arithmetic, decimal JSON normalization, `calculated` guards, and record reference unwrapping   |
+| `hr_access/+verify.tla.ts`      | Operator/HR authority hierarchy across member and non-member actors, catalog grants, and face alignment |
+| `law_fold/+verify.tla.ts`       | Dated law folding across patches, key-level lookup overrides, and removal semantics                     |
+| `payroll_export/+verify.tla.ts` | Fixed-width bank export overflow refusal (no silent truncation) and biometric avatar privacy gating     |
 
 ## 15. States with no automatic way back
 

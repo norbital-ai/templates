@@ -1,5 +1,5 @@
 import type { PageContext } from '@norbital-ai/fuselage/page';
-import { idOf } from '../../reads.js';
+import { idOf } from '../../../service/reads/io.js';
 import { companyScope } from '../scopes/company_scope.svelte.js';
 
 /**

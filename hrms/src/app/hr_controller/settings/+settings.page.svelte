@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { canManageHr } from '../../../lib/ui/scopes/hr_viewer.js';
+	import { canManageHr } from '../../../service/hr_access/+service.js';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell, Grid, Inline, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
 	import {
@@ -16,9 +16,14 @@
 		open_record,
 		use_act
 	} from '@norbital-ai/ui';
-	import { LAW_DEPTH, lawsOf } from '../../../data/model/jurisdiction/service/law.js';
-	import { patchOf } from '../../../lib/dated.js';
-	import { isJsonObject, jsonObject, type Json, type JsonObject } from '../../../lib/foundation.js';
+	import { LAW_DEPTH, lawsOf } from '../../../service/law_fold/+service.js';
+	import { patchOf } from '../../../service/dated/+service.js';
+	import {
+		isJsonObject,
+		jsonObject,
+		type Json,
+		type JsonObject
+	} from '../../../service/foundation/+service.js';
 	import LawBlock from './law_block.svelte';
 	import LawChanges from './law_changes.svelte';
 	import ResearchMissed from './research_missed.svelte';

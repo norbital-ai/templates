@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { workspaceCurrency } from '../../lib/workspace-defaults.js';
+	import { workspaceCurrency } from '../../service/period/+service.js';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	let { ctx }: { ctx: PageContext } = $props();
 	import { PlainDate, type CurrencyCode } from '@norbital-ai/fuselage';
@@ -26,6 +26,7 @@
 		FloorMatrixError,
 		parseFloorMatrixXlsx
 	} from './floor-matrix-xlsx.js';
+	import { priceBookReads } from '../../lib/price-book-reads.js';
 	import {
 		buildFloorMatrixExportRows,
 		monthDays,
@@ -39,15 +40,14 @@
 		priceBookImportTermsRead,
 		priceBookImportProductsRead,
 		priceBookMonths,
-		priceBookReads,
 		priceBookRows,
 		priceBookTermsRead,
 		warehouseRegionLabels,
 		type FloorMatrixImportIssue,
 		type PriceEdit,
 		type PriceRow
-	} from './price-book.js';
-	import { readAllPages, reportPages } from '../../lib/reports/reader.js';
+	} from '../../service/price_book/+service.js';
+	import { readAllPages, reportPages } from '../../service/trade_reports/io.js';
 	import BrandList from './brand-list.svelte';
 	import ProductRules from './product-rules.svelte';
 	import ListState from '../../lib/ui/list-state.svelte';

@@ -4,7 +4,13 @@
 	import { untrack } from 'svelte';
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { BigDecimal } from 'effect';
+	import {
+		DECIMAL_ZERO,
+		addDecimal,
+		cmpDecimal,
+		subDecimal,
+		type ScaledDecimal
+	} from '@norbital-ai/fuselage/pure';
 	import {
 		Alert,
 		Badge,
@@ -26,15 +32,16 @@
 	import {
 		PICKED_ROW,
 		flagText,
+		knownThrough,
 		orderInAll,
 		orderTotalsFor,
-		othersName,
+		reservableQty,
 		reservationActions,
 		shownText,
 		shownUnit,
 		type ReservationKind
 	} from '../../../lib/cover.js';
-	import { dayFigures, type Showing } from '../../../lib/delivery-board.js';
+	import { dayFigures, type Showing } from '../../../service/delivery_board/+service.js';
 	import {
 		BOOK_DAYS,
 		firstShort,
@@ -45,15 +52,14 @@
 		type Flag,
 		type OpenLine,
 		type Uncounted
-	} from '../../../lib/projection.js';
-	import { knownThrough } from '../../../lib/past-orders.js';
-	import { toBaseQty } from '../../../lib/quantities.js';
-	import { qtyToDisplay } from '../../../lib/unit-display.js';
+	} from '../../../service/projection/+service.js';
+	import { qtyToDisplay, regionKeyOf, toBaseQty } from '../../../service/quantities/+service.js';
 	import {
 		pastDaysRead,
 		type ProductStock,
-		type StockFigures
-	} from '../../../lib/stock-availability.js';
+		type StockFigures,
+		type StockScope
+	} from '../../../service/stock_availability/+service.js';
 	import CoverAnswer from '../../../lib/ui/cover-answer.svelte';
 	import ReservationDialog, {
 		type ReservationIntent
@@ -69,15 +75,21 @@
 	let {
 		ctx,
 		product,
+		region_label,
 		opens_on = 'overview',
 		showing = { kind: 'all' },
+		initial_scope = 'all',
 		on_close
 	}: {
 		ctx: PageContext;
 		product: ProductStock;
+		/** Resolves a canonical warehouse key (`warehouse:<id>`) to its display name, including past-only warehouses. */
+		region_label?: ((regionKey: string | null) => string | null) | undefined;
 		/** Which of its two views it opens on, and which of its orders that lists. */
 		opens_on?: 'overview' | 'movements';
 		showing?: Showing;
+		/** Initial warehouse scope from the Stock tab; defaults to `'all'` (or the sole warehouse when only one exists). */
+		initial_scope?: StockScope;
 		on_close: () => void;
 	} = $props();
 
@@ -85,6 +97,24 @@
 	const today = $derived(day.today);
 	let horizon = $state<'14' | '30' | '60' | 'all'>('30');
 	let includeDraftPurchases = $state(false);
+	let selectedScope = $state<StockScope>(
+		untrack(() =>
+			initial_scope !== 'all'
+				? initial_scope
+				: product.regions.length === 1
+					? (product.regions[0]?.region_key ?? 'none')
+					: 'all'
+		)
+	);
+	const activeRegionKey = $derived<string | null | undefined>(
+		selectedScope === 'all' ? undefined : selectedScope === 'none' ? null : selectedScope
+	);
+	const warehouseLabel = (regionKey: string | null) =>
+		product.regions.find((r) => r.region_key === regionKey)?.region ??
+		(regionKey !== null ? (region_label?.(regionKey) ?? regionKey) : null) ??
+		ctx.t('stock.availability.no_region');
+	const matchesScope = (line: OpenLine) =>
+		activeRegionKey === undefined || line.regionKey === activeRegionKey;
 	let shown = $state<Showing>(untrack(() => showing));
 	const selectedDate = $derived(shown.kind === 'day' ? shown.day : null);
 	let tab = $state<'overview' | 'movements'>(untrack(() => opens_on));
@@ -126,12 +156,16 @@
 	);
 
 	const unitName = $derived(shownUnit(ctx, unit));
-	const fmt = (value: BigDecimal.BigDecimal | null) => shownText(ctx, value, unit) ?? '—';
+	const fmt = (value: ScaledDecimal | null) => shownText(ctx, value, unit) ?? '—';
 	const point = (value: number | null) =>
 		value === null ? null : Number(qtyToDisplay(String(value), unit) ?? value);
 	const aheadDays = $derived.by(() => {
 		if (horizon !== 'all') return Number(horizon);
-		const last = projection.steps.at(-1)?.day;
+		const steps =
+			activeRegionKey === undefined
+				? projection.steps
+				: (projection.regions.find((r) => r.regionKey === activeRegionKey)?.steps ?? []);
+		const last = steps.at(-1)?.day;
 		if (!last || last <= today) return 60;
 		return Math.min(Math.max(60, PlainDate.diffDays(last, today)), 365);
 	});
@@ -142,7 +176,8 @@
 			ahead: aheadDays,
 			back: HISTORY_DAYS,
 			history,
-			known_through: known
+			known_through: known,
+			...(activeRegionKey !== undefined ? { regionKey: activeRegionKey } : {})
 		}).map(({ date, past, needed, available }) => ({
 			date,
 			past: point(past),
@@ -151,7 +186,7 @@
 		}))
 	);
 	const counted = ['stock', 'reserved', 'due', 'available'] as const;
-	/** What can be reserved is each region's own: one row for each, and all of them together where there are several. */
+	/** What can be reserved is each warehouse's own: one row for each, and all of them together where there are several. */
 	const figures = $derived.by(() => {
 		const row = (id: string, region: string, held: StockFigures) => ({
 			$id: id,
@@ -161,19 +196,35 @@
 			due: qtyToDisplay(held.due, unit),
 			available: qtyToDisplay(held.available, unit)
 		});
-		const regions = product.regions.map((held) =>
-			row(held.region_key ?? 'none', held.region ?? ctx.t('stock.availability.no_region'), held)
-		);
+		const zero = projection.known ? '0' : null;
+		const scopedMissing =
+			initial_scope !== 'all' &&
+			!product.regions.some((held) => (held.region_key ?? 'none') === initial_scope)
+				? [
+						row(initial_scope, warehouseLabel(initial_scope === 'none' ? null : initial_scope), {
+							stock: projection.stocked ? '0' : null,
+							reserved: zero,
+							due: zero,
+							available: zero
+						})
+					]
+				: [];
+		const regions = [
+			...product.regions.map((held) =>
+				row(held.region_key ?? 'none', held.region ?? ctx.t('stock.availability.no_region'), held)
+			),
+			...scopedMissing
+		];
 		return regions.length === 1
 			? regions
 			: [...regions, row('all', ctx.t('stock.availability.all_regions'), product)];
 	});
-	const short = $derived(firstShort(projection));
+	const short = $derived(firstShort(projection, activeRegionKey));
 	/** How many order lines a line stands for: one, or as many of others' as it counts together. */
 	const linesOf = (line: OpenLine) => (line.kind === 'others' ? line.lines : 1);
 	/** What is counted on no day, counted by deliveries and purchases. */
 	const countUncounted = (why: Uncounted['why']) => {
-		const lines = projection.uncounted.filter((one) => one.why === why);
+		const lines = projection.uncounted.filter((one) => one.why === why && matchesScope(one.line));
 		const count = (direction: OpenLine['direction']) =>
 			lines.reduce((sum, { line }) => sum + (line.direction === direction ? linesOf(line) : 0), 0);
 		return { sales: count('sales'), purchases: count('purchasing') };
@@ -206,29 +257,40 @@
 				open_qty: { gt: '0' },
 				order: { is: { active: { eq: true }, direction: { eq: 'sales' } } }
 			},
-			aggregate: { by: ['unit'], sum: ['open_qty'] },
-			limit: 100
+			aggregate: { by: ['unit', 'order.warehouse'], sum: ['open_qty'] },
+			limit: 500
 		})
 	);
 	/** What requests waiting for approval want beyond the approved lines: no figure here counts it. */
 	const waiting = $derived.by(() => {
 		if (!storedRead.current || !unit) return null;
 		const total = (lines: readonly { readonly openQty: string; readonly unit: string }[]) =>
-			BigDecimal.sumAll(lines.flatMap((line) => toBaseQty(line.openQty, line.unit, unit) ?? []));
-		const more = BigDecimal.subtract(
+			lines
+				.flatMap((line) => toBaseQty(line.openQty, line.unit, unit) ?? [])
+				.reduce(addDecimal, DECIMAL_ZERO);
+		const more = subDecimal(
 			total(
-				storedRead.current.rows.map(({ key, sum }) => ({
-					openQty: sum?.open_qty ?? '0',
-					unit: key.unit
-				}))
+				storedRead.current.rows
+					.filter(({ key }) => {
+						if (activeRegionKey === undefined) return true;
+						const wh = key['order.warehouse'];
+						return (wh ? regionKeyOf({ id: wh }) : null) === activeRegionKey;
+					})
+					.map(({ key, sum }) => ({
+						openQty: sum?.open_qty ?? '0',
+						unit: key.unit
+					}))
 			),
 			total(
 				product.parts.lines.filter(
-					(line) => line.direction === 'sales' && (line.kind === 'others' || line.orderId !== null)
+					(line) =>
+						line.direction === 'sales' &&
+						(line.kind === 'others' || line.orderId !== null) &&
+						matchesScope(line)
 				)
 			)
 		);
-		return BigDecimal.isPositive(more) ? more : null;
+		return cmpDecimal(more, DECIMAL_ZERO) > 0 ? more : null;
 	});
 
 	const actorId = $derived(ctx.actor?.kind === 'member' ? ctx.actor.id : null);
@@ -253,8 +315,8 @@
 			readonly lines: number;
 			/** The deliveries it tells, in the order they were walked: its answer and its buttons. */
 			readonly deliveries: readonly Delivery[];
-			readonly quantity: BigDecimal.BigDecimal | null;
-			readonly left: BigDecimal.BigDecimal | null;
+			readonly quantity: ScaledDecimal | null;
+			readonly left: ScaledDecimal | null;
 			readonly flags: readonly Flag[];
 		};
 		const entry = (
@@ -268,7 +330,7 @@
 			key:
 				line.kind === 'order'
 					? told.$id
-					: [part, told.day, line.direction, line.linked, told.held ? line.regionKey : ''].join(':')
+					: [part, told.day, line.direction, line.linked, line.regionKey ?? ''].join(':')
 		});
 		const ofDelivery = (delivery: Delivery, held: boolean) =>
 			entry(held ? 'held' : 'walked', delivery.line, {
@@ -292,11 +354,17 @@
 					deliveries: [],
 					quantity: arrival.quantity,
 					left: null,
-					flags: []
+					flags:
+						arrival.line.regionKey === null &&
+						(arrival.line.kind === 'others' || arrival.line.orderId !== null)
+							? ['no_warehouse']
+							: []
 				})
 			),
 			...projection.deliveries
-				.filter(({ rest, answer }) => BigDecimal.isPositive(rest) || answer.kind === 'unknown')
+				.filter(
+					({ rest, answer }) => cmpDecimal(rest, DECIMAL_ZERO) > 0 || answer.kind === 'unknown'
+				)
 				.map((delivery) => ofDelivery(delivery, false))
 		]
 			// what arrives on a day can go out that day; deliveries keep the order they were walked in
@@ -327,15 +395,21 @@
 		);
 		// what is reserved is always listed: whoever asks for goods looks for who holds them
 		const held = projection.deliveries
-			.filter(({ reserved }) => BigDecimal.isPositive(reserved))
+			.filter(({ reserved }) => cmpDecimal(reserved, DECIMAL_ZERO) > 0)
 			.map((delivery) => ofDelivery(delivery, true));
 		const listed = [
 			...uncounted,
 			...held,
 			// a day picked on the timeline may lie further ahead; "All" shows every future delivery
 			...walked.filter((one) => selectedDate !== null || until === null || (one.day ?? '') <= until)
-		].filter((one) =>
-			shown.kind === 'all' ? true : shown.kind === 'day' ? one.day === shown.day : one.day === null
+		].filter(
+			(one) =>
+				matchesScope(one.line) &&
+				(shown.kind === 'all'
+					? true
+					: shown.kind === 'day'
+						? one.day === shown.day
+						: one.day === null)
 		);
 		// the lines of others of one day are one row, where the last of them stands
 		const merged = new Map<string, Entry>();
@@ -351,53 +425,76 @@
 							lines: was.lines + one.lines,
 							deliveries: [...was.deliveries, ...one.deliveries],
 							quantity:
-								was.quantity && one.quantity ? BigDecimal.sum(was.quantity, one.quantity) : null,
+								was.quantity && one.quantity ? addDecimal(was.quantity, one.quantity) : null,
 							flags: [...new Set([...was.flags, ...one.flags])]
 						}
 					: one
 			);
 		}
 		const told = new Map<string, Pick<Entry, 'deliveries' | 'held'>>();
-		const rows = [...merged.values()].map((one) => {
+		const rows = [];
+		let othersSalesQty: ScaledDecimal = DECIMAL_ZERO;
+		let othersSalesLines = 0;
+		let othersPurchaseQty: ScaledDecimal = DECIMAL_ZERO;
+		let othersPurchaseLines = 0;
+		for (const one of merged.values()) {
 			const { line } = one;
+			if (line.kind === 'others') {
+				if (line.direction === 'sales') {
+					othersSalesLines += one.lines;
+					if (one.quantity) othersSalesQty = addDecimal(othersSalesQty, one.quantity);
+				} else {
+					othersPurchaseLines += one.lines;
+					if (one.quantity) othersPurchaseQty = addDecimal(othersPurchaseQty, one.quantity);
+				}
+				continue;
+			}
 			told.set(one.$id, one);
-			return {
+			rows.push({
 				$id: one.$id,
 				day: one.day,
 				arrival: one.arrival,
 				held: one.held,
 				date: line.date,
-				...(line.kind === 'order'
-					? {
-							orderId: line.orderId,
-							orderNumber: line.orderNumber,
-							batchLabel: line.batchLabel,
-							ownerName: line.ownerName
-						}
-					: {
-							orderId: null,
-							orderNumber: othersName(ctx, line.direction, one.lines),
-							batchLabel: '',
-							ownerName: null
-						}),
+				orderId: line.orderId,
+				orderNumber: line.orderNumber,
+				batchLabel: line.batchLabel,
+				ownerName: line.ownerName,
 				direction: line.direction,
 				linked: line.linked,
+				warehouseName:
+					activeRegionKey === undefined && product.regions.length > 1
+						? warehouseLabel(line.regionKey)
+						: null,
 				quantity: `${line.direction === 'sales' ? '−' : '+'}${fmt(one.quantity)}`,
 				partialReserved:
 					one.deliveries.length === 1 &&
 					one.deliveries[0] &&
-					BigDecimal.isPositive(one.deliveries[0].reserved) &&
-					BigDecimal.isPositive(one.deliveries[0].rest)
+					cmpDecimal(one.deliveries[0].reserved, DECIMAL_ZERO) > 0 &&
+					cmpDecimal(one.deliveries[0].rest, DECIMAL_ZERO) > 0
 						? `${fmt(one.deliveries[0].reserved)} / ${fmt(one.deliveries[0].open)} ${unitName}`
 						: null,
 				left: one.left === null ? '—' : fmt(one.left),
-				short: one.left !== null && BigDecimal.isNegative(one.left),
+				short: one.left !== null && cmpDecimal(one.left, DECIMAL_ZERO) < 0,
 				flags: one.flags
-			};
-		});
-		return { rows, told };
+			});
+		}
+		return {
+			rows,
+			told,
+			othersSummary:
+				othersSalesLines > 0 || othersPurchaseLines > 0
+					? {
+							salesQty: othersSalesQty,
+							salesLines: othersSalesLines,
+							purchaseQty: othersPurchaseQty,
+							purchaseLines: othersPurchaseLines
+						}
+					: null
+		};
 	});
 	const rows = $derived(sheet.rows);
+	const othersSummary = $derived(sheet.othersSummary);
 	/** The answer of a row: what is reserved, or how its deliveries stand, short by all they are short of. */
 	const answerOf = (row: SheetRow): Answer | null => {
 		const found = sheet.told.get(row.$id);
@@ -411,7 +508,7 @@
 			? last.answer
 			: {
 					kind: 'short',
-					by: BigDecimal.sumAll(short.map(({ by }) => by)),
+					by: short.map(({ by }) => by).reduce(addDecimal, DECIMAL_ZERO),
 					until: short.at(-1)?.until ?? null
 				};
 	};
@@ -423,6 +520,23 @@
 					.filter((kind) => (found.held ? kind !== 'reserve' : kind === 'reserve'))
 					.map((kind) => ({ kind, delivery }))
 			: [];
+	};
+	const disabledActionsOf = (row: SheetRow): Readonly<Partial<Record<ReservationKind, string>>> => {
+		const reserveAction = actionsOf(row).find((a) => a.kind === 'reserve');
+		if (!reserveAction) return {};
+		if (!product.stock_fresh) return { reserve: ctx.t('orders.create.reserve_stale') };
+		const region = projection.regions.find(
+			(r) => r.regionKey === reserveAction.delivery.line.regionKey
+		);
+		if (cmpDecimal(reservableQty(reserveAction.delivery, region, today), DECIMAL_ZERO) <= 0) {
+			return {
+				reserve: ctx.t('orders.fulfillment.reserve_unavailable_hint', {
+					unit: unitName,
+					warehouse: warehouseLabel(reserveAction.delivery.line.regionKey)
+				})
+			};
+		}
+		return {};
 	};
 	type SheetRow = (typeof rows)[number];
 	const totals = $derived(
@@ -439,7 +553,8 @@
 		projection,
 		history,
 		unit,
-		knownThrough: known
+		knownThrough: known,
+		...(activeRegionKey !== undefined ? { regionKey: activeRegionKey } : {})
 	});
 	/** A picked day from today on. */
 	const nextDay = $derived(
@@ -525,6 +640,9 @@
 	{#if row.ownerName}
 		{' '}<span class="text-xs text-muted-foreground">{row.ownerName}</span>
 	{/if}
+	{#if row.warehouseName}
+		<Badge inline variant="outline">{row.warehouseName}</Badge>
+	{/if}
 	{#if row.partialReserved}
 		<Badge inline variant="info">
 			{ctx.t('cover.partial_reserved', { progress: row.partialReserved })}
@@ -584,7 +702,7 @@
 				<thead class="text-xs text-muted-foreground">
 					<tr>
 						<th class="pb-1 text-start font-normal">
-							{ctx.t('models.warehouses.fields.group_code')}
+							{ctx.t('models.orders.fields.warehouse')}
 						</th>
 						{#each counted as field (field)}
 							<th class="pb-1 ps-3 text-end font-normal">{ctx.t(`stock.availability.${field}`)}</th>
@@ -593,7 +711,15 @@
 				</thead>
 				<tbody>
 					{#each figures as held (held.$id)}
-						<tr>
+						<tr
+							class={[
+								figures.length > 1 && 'cursor-pointer transition-colors hover:bg-muted/50',
+								figures.length > 1 && selectedScope === held.$id && 'bg-brand/10 font-medium'
+							]}
+							onclick={() => {
+								if (figures.length > 1) selectedScope = held.$id;
+							}}
+						>
 							<td class="py-1">{held.region}</td>
 							{#each counted as field (field)}
 								<td class="py-1 ps-3 text-end">
@@ -632,10 +758,10 @@
 							}
 						]}
 						series_styles={{
-							past: { label: ctx.t('stock.forecast.past'), color: 'var(--color-chart-1)' },
+							past: { label: ctx.t('stock.forecast.past'), color: 'var(--chart-1)' },
 							available: {
 								label: ctx.t('stock.forecast.col_there'),
-								color: 'var(--color-chart-3)'
+								color: 'var(--chart-3)'
 							},
 							needed: {
 								label: ctx.t('stock.forecast.col_wanted'),
@@ -685,6 +811,7 @@
 		<DeliveryActions
 			{ctx}
 			kinds={actionsOf(row).map(({ kind }) => kind)}
+			disabled={disabledActionsOf(row)}
 			on_act={(kind) => act(row, kind)}
 			on_open={canOpen(row) ? () => openOrder(row) : undefined}
 		/>
@@ -701,7 +828,8 @@
 				day={dayFigures(books, today, nextDay)}
 				affected={projection.deliveries.reduce(
 					(sum, { day: on, answer, line }) =>
-						sum + (on >= nextDay && answer.kind === 'short' ? linesOf(line) : 0),
+						sum +
+						(on >= nextDay && answer.kind === 'short' && matchesScope(line) ? linesOf(line) : 0),
 					0
 				)}
 			/>
@@ -710,29 +838,61 @@
 	{:else}{@render planned()}{/if}
 {/snippet}
 {#snippet planned()}
-	<Table
-		{ctx}
-		of={shownRows}
-		key="stock_forecast_movements"
-		{columns}
-		on_open={(row) => {
-			if (canOpen(row) || actionsOf(row).length > 0)
-				pickedId = pickedId === row.$id ? null : row.$id;
-		}}
-		row_class={(row) => (row.$id === pickedId ? PICKED_ROW : undefined)}
-		row_trailing={rowActions}
-		toolbar={{
-			title: false,
-			new: false,
-			export: true,
-			controls: movementControls,
-			trailing: horizonControl
-		}}
-	>
-		{#snippet empty()}
-			<EmptyState title={ctx.t('stock.forecast.movements_empty')} />
-		{/snippet}
-	</Table>
+	<Stack size="fill" gap="xs">
+		{#if othersSummary}
+			<Alert.Root variant="info" size="sm">
+				<Alert.Description>
+					{ctx.t('stock.forecast.others_summary', {
+						parts: [
+							...(othersSummary.salesLines > 0
+								? [
+										ctx.t('stock.forecast.others_sales_part', {
+											qty: fmt(othersSummary.salesQty),
+											unit: unitName,
+											count: othersSummary.salesLines
+										})
+									]
+								: []),
+							...(othersSummary.purchaseLines > 0
+								? [
+										ctx.t('stock.forecast.others_purchases_part', {
+											qty: fmt(othersSummary.purchaseQty),
+											unit: unitName,
+											count: othersSummary.purchaseLines
+										})
+									]
+								: [])
+						].join(' · ')
+					})}
+				</Alert.Description>
+			</Alert.Root>
+		{/if}
+		<Bound size="fill" min_height="12rem">
+			<Table
+				{ctx}
+				of={shownRows}
+				key="stock_forecast_movements"
+				{columns}
+				on_open={(row) => {
+					if (canOpen(row) || actionsOf(row).length > 0)
+						pickedId = pickedId === row.$id ? null : row.$id;
+				}}
+				row_class={(row) => (row.$id === pickedId ? PICKED_ROW : undefined)}
+				row_trailing={rowActions}
+				toolbar={{
+					title: false,
+					new: false,
+					export: true,
+					controls: movementControls,
+					trailing: horizonControl
+				}}
+			>
+				{#snippet empty()}
+					<EmptyState title={ctx.t('stock.forecast.movements_empty')} />
+				{/snippet}
+			</Table>
+		</Bound>
+	</Stack>
 {/snippet}
 {#snippet pickedBar()}
 	{#if picked}
@@ -741,6 +901,7 @@
 			{ctx}
 			name={[row.orderNumber, row.batchLabel, row.ownerName].filter(Boolean).join(' · ')}
 			kinds={actionsOf(row).map(({ kind }) => kind)}
+			disabled={disabledActionsOf(row)}
 			on_act={(kind) => act(row, kind)}
 			on_open={canOpen(row) ? () => openOrder(row) : undefined}
 		/>

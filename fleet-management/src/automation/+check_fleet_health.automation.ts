@@ -1,4 +1,4 @@
-import { DateTime, Effect } from 'effect';
+import { DateTime, Duration, Effect } from 'effect';
 import {
 	automation,
 	Instant,
@@ -14,7 +14,7 @@ import {
 	evaluateVehicleCompliance,
 	evaluateVehicleMaintenance,
 	EXPIRY_LEAD_DAYS,
-	OFFLINE_THRESHOLD,
+	OFFLINE_THRESHOLD_MINUTES,
 	SERVICE_LEAD_DAYS,
 	type ComplianceVehicle,
 	type DriverComplianceRow,
@@ -22,7 +22,7 @@ import {
 	type HeartbeatVehicle,
 	type MaintenanceVehicle,
 	type VehicleOfflineUpdate
-} from './health.js';
+} from '../service/health/+service.ts';
 
 type Found = {
 	readonly vehicleUpdates: readonly VehicleOfflineUpdate[];
@@ -121,12 +121,17 @@ export default automation({
 	concurrency: { max: 1 },
 	run: function* (_input, ctx) {
 		const nowDt = DateTime.makeUnsafe(ctx.now);
+		const nowMs = DateTime.toEpochMillis(nowDt);
 		const expiryHorizon = PlainDate.addDays(ctx.today, EXPIRY_LEAD_DAYS);
 		const serviceHorizon = PlainDate.addDays(ctx.today, SERVICE_LEAD_DAYS);
 		const silent = {
 			status: { in: ['en_route', 'idle'] },
 			last_ping_at: {
-				lte: Instant.unsafe(DateTime.formatIso(DateTime.subtractDuration(nowDt, OFFLINE_THRESHOLD)))
+				lte: Instant.unsafe(
+					DateTime.formatIso(
+						DateTime.subtractDuration(nowDt, Duration.minutes(OFFLINE_THRESHOLD_MINUTES))
+					)
+				)
 			}
 		} as const;
 
@@ -191,7 +196,7 @@ export default automation({
 			vehicles: readonly HeartbeatVehicle[],
 			openOffline: ReadonlySet<HeartbeatVehicle['id']>
 		) {
-			const { invalidPings, ...found } = evaluateHeartbeats(vehicles, openOffline, nowDt, ctx.now);
+			const { invalidPings, ...found } = evaluateHeartbeats(vehicles, openOffline, nowMs, ctx.now);
 			for (const bad of invalidPings) {
 				yield* Effect.logWarning('Skipping heartbeat check: invalid last_ping_at instant', {
 					vehicle_id: bad.id,

@@ -1,5 +1,5 @@
 import { integration } from '@norbital-ai/fuselage';
-import { transponderPositionsStamp } from '../../data/model/vehicles/telemetry.js';
+import { transponderPositionsStamp } from '../../service/telemetry/+service.ts';
 
 export default integration('gps_transponder', {
 	description: 'integrations.gps_transponder.description',

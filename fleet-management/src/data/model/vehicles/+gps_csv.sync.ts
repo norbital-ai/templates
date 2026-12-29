@@ -1,7 +1,7 @@
 import { msg, sync, type Finding } from '@norbital-ai/fuselage';
-import { caseVariants } from '../../../automation/intake.js';
-import { formatDecimal, roundCoord, type NormalizedFix } from '../../../lib/geo.js';
-import { foldTransponderFixes } from './telemetry.js';
+import { caseVariants } from '../../../service/intake/+service.ts';
+import { formatDecimal, roundCoord, type NormalizedFix } from '../../../service/geo/+service.ts';
+import { foldTransponderFixes } from '../../../service/telemetry/+service.ts';
 
 export default sync('vehicles', 'gps_csv', {
 	with: 'file',

@@ -16,8 +16,7 @@ is a separate job. Staff can keep changing and approving orders while the link i
 The outbox retains pending source writes for retry.
 
 It is written for SQL Server 2017 and later. An account set upgraded from an older engine stays at compatibility level 100 unless
-raised, so every statement here is valid at 100: no `TRY_CONVERT`/`TRY_CAST` (110) or `OPENJSON` (130). A test guards
-the source. Confirm the level with `SELECT @@VERSION, compatibility_level FROM sys.databases WHERE name = DB_NAME()`.
+raised, so every statement here is valid at 100: no `TRY_CONVERT`/`TRY_CAST` (110) or `OPENJSON` (130). Confirm the level with `SELECT @@VERSION, compatibility_level FROM sys.databases WHERE name = DB_NAME()`.
 
 ```text
 Kingdee SQL Server  <-- TDS over the configured network path -->  Trade Operations runtime
@@ -224,7 +223,7 @@ settlement's date or an entry deleted outright moves its month. Entries of a kin
 settlements with no date, are counted (`accountsIncomplete`), never dropped in silence.
 
 The reports restate any day from 31 December 2024 on: a past balance is what is left now plus what was settled after
-that day (`src/lib/reports/accounts.ts`). Each credit note is taken off the invoice it belongs to, in this order:
+that day (`src/service/accounts/+service.ts`). Each credit note is taken off the invoice it belongs to, in this order:
 Kingdee's recorded offsets; the invoice it reverses (unless that was a month-end estimate); the one standalone VAT
 invoice of the same amount within 45 days, else several that add up exactly; the reversed invoice as a fallback; the
 same order. What is left of the credits, with receipts no invoice names, pays the oldest due first, invoices with no due
@@ -381,8 +380,8 @@ it.
 
 ## Local validation
 
-Template tests cover SQL calls, mappings, rowversion windows, continuation validation, verified submissions, source
-lineage and financial ambiguity guards. `fuselage test` runs no SQL Server, so a changed query is tried against a
-Kingdee test account set before release.
+`bunx fuselage check` validates discovery, schema migration replay, SQL/policy `EXPLAIN` plans, static rules and types,
+and `bunx fuselage verify` proves manifest laws and colocated TLA+ specs (`src/service/**/+verify.tla.ts`). Verification
+runs no SQL Server, so a changed query is tried against a Kingdee test account set before release.
 
 Next: [Kingdee order lifecycle](0005-kingdee-order-lifecycle.md)

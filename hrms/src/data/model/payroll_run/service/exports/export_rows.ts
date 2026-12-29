@@ -1,9 +1,9 @@
 import { Effect } from 'effect';
 import type { Id } from '@norbital-ai/fuselage';
-import { idsOf, objectValue, queryRows, type Reader } from '../../../../../lib/reads.js';
-import { Refusal, isJsonObject } from '../../../../../lib/foundation.js';
+import { idsOf, queryRows, type Reader } from '../../../../../service/reads/io.js';
+import { Refusal, isJsonObject, objectValue } from '../../../../../service/foundation/+service.js';
 import { employmentOn, partsIn } from '../../../employee_profile/service/person.js';
-import type { PayrollExportRow } from './export_format.js';
+import type { PayrollExportRow } from '../../../../../service/payroll_export/+service.js';
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '');
 const amount = (value: unknown): number =>

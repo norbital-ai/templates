@@ -1,7 +1,7 @@
 import { automation } from '@norbital-ai/fuselage';
 import { Effect, Hash, Option } from 'effect';
-import { jsonObject, stableJson } from '../lib/foundation.js';
-import { queryRows } from '../lib/reads.js';
+import { jsonObject, stableJson } from '../service/foundation/+service.js';
+import { queryRows } from '../service/reads/io.js';
 import { companyOn } from '../data/model/entity/service/company.js';
 import { lawsAt } from '../data/model/jurisdiction/service/law.js';
 import {

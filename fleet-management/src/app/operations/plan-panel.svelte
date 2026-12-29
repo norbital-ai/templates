@@ -29,8 +29,8 @@
 		type BoardRoute,
 		type BoardSelection,
 		type BoardStop
-	} from './board.js';
-	import { readStopLines, type PastedLine } from './bulk-stops.js';
+	} from '../../lib/board.ts';
+	import { readStopLines, type PastedLine } from '../../service/planner/+service.ts';
 
 	let {
 		ctx,

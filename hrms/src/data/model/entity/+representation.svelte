@@ -29,9 +29,9 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
-	import { Day, JsonObject, mayHold } from '../../../lib/contracts.js';
-	import { factRows, factWrites, factsOf, type Fact } from '../../../lib/dated_facts.js';
-	import { jsonObject } from '../../../lib/foundation.js';
+	import { Day, JsonObject, factRows, mayHold } from '../../../service/dated/io.js';
+	import { factWrites, factsOf, type Fact } from '../../../service/dated/+service.js';
+	import { jsonObject } from '../../../service/foundation/+service.js';
 	import DatedFacts from '../../../lib/ui/dated/dated_facts.svelte';
 	import { declaredParameters } from '../../../lib/ui/dated/parameter_facts.js';
 	import { pageLaws } from '../../../lib/ui/law.svelte.js';

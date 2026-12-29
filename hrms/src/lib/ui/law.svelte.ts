@@ -1,6 +1,6 @@
 import type { PageContext } from '@norbital-ai/fuselage/page';
-import { lawsOf, type Law } from '../../data/model/jurisdiction/service/law.js';
-import { jsonObject } from '../foundation.js';
+import { lawsOf, type Law } from '../../service/law_fold/+service.js';
+import { jsonObject } from '../../service/foundation/+service.js';
 
 /**
  * The laws of these jurisdictions, live: `on(code, day)` is the law in force on a day. A law is megabytes: a screen

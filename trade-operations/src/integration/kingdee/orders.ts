@@ -8,7 +8,8 @@ import {
 import { BigDecimal, Effect, Result, Schema } from 'effect';
 import { msg, type Id, type InstanceId, type Json, type Row } from '@norbital-ai/fuselage';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
-import { hash } from '../../lib/commercial.js';
+import { hash } from '../../service/commercial/io.js';
+import { matchKingdeePurchaseOrder } from '../../service/purchase_link/+service.js';
 import { kingdeeWriteTarget } from './configuration.js';
 import { columns, formatDecimal, SourceRowInvalid, type SqlRow } from './polling.js';
 import {
@@ -1323,6 +1324,50 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 			.flatMap(({ rows }) => rows)
 			.map((product) => [product.external_code, product] as const)
 	);
+	// Auto-link Kingdee SEOrderEntry.FEntrySelfS0173 (`purchase_order_no`) to mirrored purchasing orders when unique.
+	const poRefs = [
+		...new Set(
+			sources.flatMap(({ direction, source }) =>
+				direction === 'sales'
+					? source.lines.flatMap((entry) =>
+							entry.purchase_order_no?.trim() ? [entry.purchase_order_no.trim()] : []
+						)
+					: []
+			)
+		)
+	];
+	const linkedPoCandidates =
+		poRefs.length > 0
+			? yield* Effect.gen(function* () {
+					const matchedPos = (yield* ctx.query.orders({
+						name: 'row',
+						where: {
+							ledger: { eq: instance },
+							direction: { eq: 'purchasing' },
+							archived: { eq: false },
+							or: poRefs.flatMap((ref) => [
+								{ kingdee: { contains: { reference: ref } } },
+								{ number: { eq: ref } }
+							])
+						},
+						limit: 500
+					})).rows;
+					if (matchedPos.length === 0) return [];
+					const poIds = matchedPos.map((po) => po.id);
+					const poLines = (yield* ctx.query.order_lines({
+						name: 'row',
+						where: { order: { in: poIds } },
+						limit: 2000
+					})).rows;
+					const linesByPo = Map.groupBy(poLines, (l) => l.order);
+					return matchedPos.map((po) => ({
+						id: po.id,
+						number: po.number,
+						kingdee: po.kingdee,
+						lines: (linesByPo.get(po.id) ?? []).map((l) => ({ id: l.id, product: l.product }))
+					}));
+				})
+			: [];
 	for (const { direction, order: ownedId, reference, source } of sources) {
 		const owned = ownedById.get(ownedId);
 		if (!owned) continue;
@@ -1380,6 +1425,14 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 			const due = groupByOrderDate.get(`${order.id}\0${entryDate}`);
 			const matchedGroup = own?.write === 'pending' ? own.id : (due ?? own?.id ?? null);
 			if (matchedGroup !== null && matchedGroup !== due) waiting.push(source.uuid);
+			const matchedPo =
+				direction === 'sales'
+					? matchKingdeePurchaseOrder({
+							purchaseOrderNo: entry.purchase_order_no,
+							product: productId,
+							purchaseOrders: linkedPoCandidates
+						})
+					: { purchase_order: null, purchase_order_line: null };
 			// the line's own transform prices it; a sync page names every field it writes
 			rows.push({
 				$id: `${id}:${entry.entry}`,
@@ -1389,9 +1442,16 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 						? hash({
 								...entry,
 								group: matchedGroup,
+								purchase_order: matchedPo.purchase_order,
+								purchase_order_line: matchedPo.purchase_order_line,
 								refused: line.revision
 							})
-						: hash([lineVersion(entry, order.currency), matchedGroup]),
+						: hash([
+								lineVersion(entry, order.currency),
+								matchedGroup,
+								matchedPo.purchase_order,
+								matchedPo.purchase_order_line
+							]),
 				order: order.id,
 				group: matchedGroup,
 				line_key: line?.line_key ?? `kingdee:${entry.entry}`,
@@ -1404,6 +1464,12 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 				discount_pct: kept ? line.discount_pct : '0',
 				tax_rate: fitScale(entry.tax_rate, 2),
 				packaging,
+				...(matchedPo.purchase_order !== null
+					? {
+							purchase_order: matchedPo.purchase_order,
+							purchase_order_line: matchedPo.purchase_order_line
+						}
+					: {}),
 				purchase_order_no: entry.purchase_order_no,
 				product_code: entry.item,
 				product_name:

@@ -3,8 +3,11 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Badge, Button, Icon, Picker } from '@norbital-ai/ui';
 	import { Inline, Stack } from '@norbital-ai/ui/layout';
-	import { resolveTappedElement, type AssetMappingRef } from '../../../lib/bim/reclassify.js';
-	import type { BimTakeoffLine, ExtractedBimModel } from '../../../lib/bim/schema.js';
+	import {
+		resolveTappedElement,
+		type AssetMappingRef
+	} from '../../../service/bim_reclassify/+service.js';
+	import type { BimTakeoffLine, ExtractedBimModel } from '../../../service/bim_schema/+service.js';
 	import type { IFCSelectedElement } from '../../../lib/viewer/types.js';
 
 	export type TappedReclassifyTarget = {

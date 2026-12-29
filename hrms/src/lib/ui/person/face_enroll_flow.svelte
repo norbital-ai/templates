@@ -33,7 +33,7 @@
 	import { kioskVoiceLanguage, type KioskPhraseKey } from '../../../app/attendance/phrases.js';
 	import { readKioskSettings } from '../../../app/attendance/settings.js';
 	import { browserNarratorPlatform, createKioskNarrator } from '../../../app/attendance/voice.js';
-	import { getErrorMessage } from '../../foundation.js';
+	import { getErrorMessage } from '../../../service/foundation/+service.js';
 	import {
 		advanceEnrollment,
 		enrollmentChange,
@@ -49,7 +49,7 @@
 		type Enrollment,
 		type EnrollmentEvent,
 		type FrameObservation
-	} from './guided_capture.js';
+	} from '../../../service/face_enrollment/+service.js';
 
 	let {
 		ctx,

@@ -3,7 +3,7 @@
 	roster entry, or creates one for that roster and date.
 -->
 <script lang="ts">
-	import { canManageHr } from '../../lib/ui/scopes/hr_viewer.js';
+	import { canManageHr } from '../../service/hr_access/+service.js';
 	import { PlainDate, type Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
@@ -20,8 +20,8 @@
 	import { Scroll } from '@norbital-ai/ui/layout';
 	import { observe_once } from '@norbital-ai/ui/effect';
 	import { Effect } from 'effect';
-	import { isJsonObject, jsonObject } from '../../lib/foundation.js';
-	import { idOf, restOf } from '../../lib/reads.js';
+	import { isJsonObject, jsonObject } from '../../service/foundation/+service.js';
+	import { idOf, restOf } from '../../service/reads/io.js';
 	import { employmentOn, segmentsOf } from '../../data/model/employee_profile/service/person.js';
 	import { downloadRosterWorkbook } from './roster_download.js';
 	import DayCell from './day_cell.svelte';

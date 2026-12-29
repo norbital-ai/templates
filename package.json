@@ -3,35 +3,28 @@
 	"version": "0.0.1",
 	"private": true,
 	"type": "module",
-	"packageManager": "bun@1.4.1",
+	"packageManager": "bun@1.5.0",
 	"engines": {
-		"node": ">=26.0.0"
+		"bun": ">=1.5.0"
 	},
 	"scripts": {
 		"check": "bun run check:static && bun run templates:verify",
 		"check:static": "bun run templates:check && bun run format:check && bun run templates:lock:check",
-		"format": "prettier --write .",
-		"format:check": "prettier --check .",
+		"format": "bun fmt --ignore-pattern='**/migrations/snapshot.json' --ignore-pattern='**/migrations/physical.json' --ignore-pattern='**/bunfig.toml' --ignore-pattern='bunfig.toml' --ignore-pattern='**/assets/models/**'",
+		"format:check": "bun fmt --check --ignore-pattern='**/migrations/snapshot.json' --ignore-pattern='**/migrations/physical.json' --ignore-pattern='**/bunfig.toml' --ignore-pattern='bunfig.toml' --ignore-pattern='**/assets/models/**'",
 		"templates:check": "fuselage templates check",
 		"templates:lock": "fuselage templates lock",
 		"templates:lock:check": "fuselage templates lock --check",
 		"templates:verify": "fuselage templates verify",
-		"test": "fuselage templates test"
+		"verify": "fuselage templates verify"
 	},
 	"devDependencies": {
-		"@norbital-ai/fuselage-cli": "0.0.148",
-		"pg": "^8.23.1",
-		"prettier": "^3.10.1",
-		"prettier-plugin-svelte": "^4.2.0",
+		"@norbital-ai/fuselage-cli": "0.0.149",
 		"svelte": "^5.59.2"
 	},
-	"trustedDependencies": [
-		"esbuild"
-	],
 	"overrides": {
 		"effect": "4.1.7",
-		"@effect/platform-node": "4.1.7",
-		"@effect/platform-node-shared": "4.1.7",
-		"@effect/vitest": "4.1.7"
+		"@effect/platform-bun": "4.1.7",
+		"@effect/platform-node-shared": "4.1.7"
 	}
 }

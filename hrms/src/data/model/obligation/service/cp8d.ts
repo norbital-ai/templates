@@ -1,4 +1,4 @@
-import type { JsonObject } from '../../../../lib/foundation.js';
+import type { JsonObject } from '../../../../service/foundation/+service.js';
 import {
 	children,
 	digits,
@@ -12,7 +12,7 @@ import {
 	spouse,
 	takenOf
 } from './lhdn.js';
-import { at, text, type TaxPerson } from './tax_people.js';
+import { at, text, type TaxPerson } from './tax_schema.js';
 import { boxTotal, cents } from './tax_return.js';
 
 /** 1 single; 2 married to someone who does not work; 3 married to someone who does, or on one's own with children or before. */

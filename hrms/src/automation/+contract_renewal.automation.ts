@@ -1,7 +1,7 @@
 import { automation, msg, PlainDate, type Notice } from '@norbital-ai/fuselage';
-import { addDays, jsonObject, type JsonObject } from '../lib/foundation.js';
-import { inForce } from '../lib/dated.js';
-import { objectValue } from '../lib/reads.js';
+import { addDays, jsonObject, type JsonObject } from '../service/foundation/+service.js';
+import { inForce } from '../service/dated/+service.js';
+import { objectValue } from '../service/foundation/+service.js';
 import { termsChange } from '../data/model/employee_profile/service/person.js';
 
 const NOTICE_DAYS = 60;

@@ -1,6 +1,6 @@
 import { automation } from '@norbital-ai/fuselage';
-import { soldOrders, tonnesOf } from '../lib/selling-limit.js';
-import { plainDecimal } from '../lib/unit-display.js';
+import { soldOrders, tonnesOf } from '../service/reservation/+service.js';
+import { plainDecimal } from '../service/quantities/+service.js';
 
 /**
  * What a salesperson's team has sold on a day, for the order form to hold against the team's limit before it is saved: a

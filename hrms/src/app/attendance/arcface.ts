@@ -16,8 +16,139 @@ import {
 	ARCFACE_MODEL_CACHE,
 	ARCFACE_MODEL_URL
 } from './config.js';
-import { normalizePhotometric112, toArcFaceTensorData } from './align.js';
 import { l2Normalize } from './embed.js';
+
+const clamp255 = (v: number): number => (v < 0 ? 0 : v > 255 ? 255 : Math.round(v));
+
+/**
+ * Photometric normalization for cross-device, cross-lighting, and sweat/specular robustness:
+ * 1. Clamped gray-world white balance (neutralizes laptop vs mobile ISP and warm/fluorescent tint).
+ * 2. Soft-knee specular highlight compression (tames sweaty forehead / spectacle lens glare).
+ * 3. Mild gamma + 4x4 tiled CLAHE luminance equalization (normalizes backlight and dim rooms).
+ */
+const normalizePhotometric112 = (rgba: Uint8ClampedArray): Uint8ClampedArray => {
+	const size = ARCFACE_INPUT_SIZE;
+	const pixels = size * size;
+	let sumR = 0,
+		sumG = 0,
+		sumB = 0,
+		count = 0;
+	for (let y = 16; y < 96; y += 1) {
+		for (let x = 16; x < 96; x += 1) {
+			const i = (y * size + x) * 4;
+			const r = rgba[i] ?? 0;
+			const g = rgba[i + 1] ?? 0;
+			const b = rgba[i + 2] ?? 0;
+			if (r > 245 && g > 245 && b > 245) continue;
+			sumR += r;
+			sumG += g;
+			sumB += b;
+			count += 1;
+		}
+	}
+	const avgR = count > 0 ? sumR / count : 128;
+	const avgG = count > 0 ? sumG / count : 128;
+	const avgB = count > 0 ? sumB / count : 128;
+	const gray = (avgR + avgG + avgB) / 3;
+	const clampGain = (g: number) => Math.max(0.78, Math.min(1.32, g));
+	const gainR = avgR > 8 ? clampGain(gray / avgR) : 1;
+	const gainG = avgG > 8 ? clampGain(gray / avgG) : 1;
+	const gainB = avgB > 8 ? clampGain(gray / avgB) : 1;
+
+	const balR = new Float32Array(pixels);
+	const balG = new Float32Array(pixels);
+	const balB = new Float32Array(pixels);
+	const luma = new Uint8Array(pixels);
+	const softKnee = (v: number): number => (v <= 220 ? v : 220 + (v - 220) * 0.45);
+	for (let p = 0; p < pixels; p += 1) {
+		const i = p * 4;
+		const r = softKnee(Math.min(255, (rgba[i] ?? 0) * gainR));
+		const g = softKnee(Math.min(255, (rgba[i + 1] ?? 0) * gainG));
+		const b = softKnee(Math.min(255, (rgba[i + 2] ?? 0) * gainB));
+		balR[p] = r;
+		balG[p] = g;
+		balB[p] = b;
+		luma[p] = clamp255(0.299 * r + 0.587 * g + 0.114 * b);
+	}
+
+	const grid = 4;
+	const tile = size / grid;
+	const bins = 64;
+	const binScale = bins / 256;
+	const clipLimit = Math.max(2, Math.round((tile * tile * 2.2) / bins));
+	const cdfs: Float32Array[] = [];
+	for (let ty = 0; ty < grid; ty += 1) {
+		for (let tx = 0; tx < grid; tx += 1) {
+			const hist = new Int32Array(bins);
+			for (let y = ty * tile; y < (ty + 1) * tile; y += 1) {
+				for (let x = tx * tile; x < (tx + 1) * tile; x += 1) {
+					const b = Math.min(bins - 1, Math.floor((luma[y * size + x] ?? 0) * binScale));
+					hist[b] = (hist[b] ?? 0) + 1;
+				}
+			}
+			let excess = 0;
+			for (let b = 0; b < bins; b += 1) {
+				const h = hist[b] ?? 0;
+				if (h > clipLimit) {
+					excess += h - clipLimit;
+					hist[b] = clipLimit;
+				}
+			}
+			const redist = excess / bins;
+			const cdf = new Float32Array(bins);
+			let acc = 0;
+			const total = tile * tile;
+			for (let b = 0; b < bins; b += 1) {
+				acc += (hist[b] ?? 0) + redist;
+				cdf[b] = (acc / total) * 255;
+			}
+			cdfs.push(cdf);
+		}
+	}
+
+	const out = new Uint8ClampedArray(pixels * 4);
+	for (let y = 0; y < size; y += 1) {
+		const gy = (y + 0.5) / tile - 0.5;
+		const ty0 = Math.max(0, Math.min(grid - 1, Math.floor(gy)));
+		const ty1 = Math.min(grid - 1, ty0 + 1);
+		const wy = Math.max(0, Math.min(1, gy - ty0));
+		for (let x = 0; x < size; x += 1) {
+			const gx = (x + 0.5) / tile - 0.5;
+			const tx0 = Math.max(0, Math.min(grid - 1, Math.floor(gx)));
+			const tx1 = Math.min(grid - 1, tx0 + 1);
+			const wx = Math.max(0, Math.min(1, gx - tx0));
+			const p = y * size + x;
+			const yOrig = luma[p] ?? 0;
+			const bin = Math.min(bins - 1, Math.floor(yOrig * binScale));
+			const c00 = cdfs[ty0 * grid + tx0]?.[bin] ?? yOrig;
+			const c10 = cdfs[ty0 * grid + tx1]?.[bin] ?? yOrig;
+			const c01 = cdfs[ty1 * grid + tx0]?.[bin] ?? yOrig;
+			const c11 = cdfs[ty1 * grid + tx1]?.[bin] ?? yOrig;
+			const yEq = (c00 * (1 - wx) + c10 * wx) * (1 - wy) + (c01 * (1 - wx) + c11 * wx) * wy;
+			const yTarget = yOrig * 0.65 + yEq * 0.35;
+			const ratio = yOrig > 4 ? Math.max(0.65, Math.min(1.6, yTarget / yOrig)) : 1;
+			const i = p * 4;
+			out[i] = clamp255((balR[p] ?? 0) * ratio);
+			out[i + 1] = clamp255((balG[p] ?? 0) * ratio);
+			out[i + 2] = clamp255((balB[p] ?? 0) * ratio);
+			out[i + 3] = 255;
+		}
+	}
+	return out;
+};
+
+/** InsightFace ArcFace NCHW float32 RGB input normalized to [-1, 1]: `(pixel - 127.5) / 127.5`. */
+const toArcFaceTensorData = (rgba112: Uint8ClampedArray): Float32Array => {
+	const pixels = ARCFACE_INPUT_SIZE * ARCFACE_INPUT_SIZE;
+	const data = new Float32Array(pixels * 3);
+	for (let p = 0; p < pixels; p += 1) {
+		const i = p * 4;
+		data[p] = ((rgba112[i] ?? 0) - 127.5) / 127.5;
+		data[pixels + p] = ((rgba112[i + 1] ?? 0) - 127.5) / 127.5;
+		data[2 * pixels + p] = ((rgba112[i + 2] ?? 0) - 127.5) / 127.5;
+	}
+	return data;
+};
 
 class FaceModelUnavailable extends Schema.TaggedError<FaceModelUnavailable>()(
 	'FaceModelUnavailable',

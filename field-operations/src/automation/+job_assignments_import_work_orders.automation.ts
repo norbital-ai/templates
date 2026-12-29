@@ -1,11 +1,11 @@
 import { Effect } from 'effect';
-import { automation } from '@norbital-ai/fuselage';
+import { automation, PlainDate } from '@norbital-ai/fuselage';
+import { decodeWorkOrders } from '../service/work_orders/io.js';
 import {
-	decodeWorkOrders,
 	planWorkOrderImport,
 	sheetRecords,
 	validateWorkOrders
-} from '../lib/work-order-sheet.js';
+} from '../service/work_orders/+service.js';
 
 export default automation({
 	description: 'automations.job_assignments_import_work_orders.description',
@@ -83,7 +83,10 @@ export default automation({
 					omit: ['photo_evidence'],
 					where: {
 						or: [
-							{ site_id: { is: MATCHED }, scheduled_for: { in: [...validated.days] } },
+							{
+								site_id: { is: MATCHED },
+								scheduled_for: { in: validated.days.map((d) => PlainDate.unsafe(d)) }
+							},
 							{ external_ref: { in: [...validated.refs] } }
 						]
 					}
@@ -126,12 +129,19 @@ export default automation({
 			address: site.address,
 			unit_number: site.unit_number,
 			location: site.location,
-			job_assignments: [...site.job_assignments]
+			job_assignments: site.job_assignments.map((job) => ({
+				...job,
+				scheduled_for: PlainDate.unsafe(job.scheduled_for)
+			}))
 		}));
-		if (newSites.length > 0 || plan.onSites.length > 0)
+		const onSites = plan.onSites.map((job) => ({
+			...job,
+			scheduled_for: PlainDate.unsafe(job.scheduled_for)
+		}));
+		if (newSites.length > 0 || onSites.length > 0)
 			yield* ctx.transaction([
 				...(newSites.length > 0 ? [ctx.create.sites(newSites)] : []),
-				...(plan.onSites.length > 0 ? [ctx.create.job_assignments([...plan.onSites])] : [])
+				...(onSites.length > 0 ? [ctx.create.job_assignments(onSites)] : [])
 			]);
 		return {
 			created: plan.created,

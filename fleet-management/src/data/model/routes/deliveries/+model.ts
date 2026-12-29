@@ -1,13 +1,13 @@
 import { Effect } from 'effect';
 import { model, type WriteInput, type FileRef, type Id } from '@norbital-ai/fuselage';
-import { computeRouteDistanceKm } from '../../../../lib/geo.js';
+import { computeRouteDistanceKm } from '../../../../service/geo/+service.ts';
 import {
 	classifyDeliveryAlert,
 	computePodDistanceMeters,
 	evaluatePodStatus,
 	isFlaggedPodStatus,
 	selectCanonicalPhotoHash
-} from './pod.js';
+} from '../../../../service/pod/+service.ts';
 
 const hasPod = (status: string) =>
 	status === 'delivered' || status === 'partial' || status === 'failed';

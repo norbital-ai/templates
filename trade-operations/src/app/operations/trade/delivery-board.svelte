@@ -25,8 +25,9 @@
 	} from '@norbital-ai/ui';
 	import { PersistedState } from '@norbital-ai/ui/behaviors';
 	import { Cluster, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
-	import { BigDecimal, Schema } from 'effect';
-	import { shownQty, shownText, shownUnit, signedText } from '../../../lib/cover.js';
+	import { DECIMAL_ZERO, cmpDecimal, type ScaledDecimal } from '@norbital-ai/fuselage/pure';
+	import { Schema } from 'effect';
+	import { knownThrough, shownQty, shownText, shownUnit, signedText } from '../../../lib/cover.js';
 	import {
 		boardDays,
 		rowDays,
@@ -36,22 +37,29 @@
 		type DaySum,
 		type ItemState,
 		type Showing
-	} from '../../../lib/delivery-board.js';
-	import type { Risk } from '../../../lib/delivery-risks.js';
+	} from '../../../service/delivery_board/+service.js';
+	import type { Risk } from '../../../service/projection/+service.js';
 	import {
-		knownThrough,
 		plannedOn,
 		type PastLine,
 		type PastOthers
-	} from '../../../lib/past-orders.js';
-	import { BOOK_DAYS } from '../../../lib/projection.js';
-	import { pastDaysRead, type ProjectedStock } from '../../../lib/stock-availability.js';
+	} from '../../../service/past_orders/+service.js';
+	import { BOOK_DAYS } from '../../../service/projection/+service.js';
+	import { regionKeyOf } from '../../../service/quantities/+service.js';
+	import {
+		pastDaysRead,
+		scopeOf,
+		type ProjectedStock,
+		type StockScope
+	} from '../../../service/stock_availability/+service.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
+	import StockRegionPicker from '../warehouse/stock-region-picker.svelte';
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 
 	let {
 		ctx,
 		products,
+		region_label,
 		past,
 		pastOthers,
 		risks,
@@ -64,6 +72,8 @@
 		ctx: PageContext;
 		/** `null` while they are read. */
 		products: readonly ProjectedStock[] | null;
+		/** Resolves a canonical warehouse key (`warehouse:<id>`) to its display name, including past-only warehouses. */
+		region_label?: ((regionKey: string | null) => string | null) | undefined;
 		/** The lines planned on the past days shown: those the reader may open, and the others by how many. */
 		past: readonly PastLine[];
 		pastOthers: readonly PastOthers[];
@@ -76,8 +86,12 @@
 		/** The first day the reader turned to; `null` starts where `PAST_DAYS` before today does. */
 		turned: PlainDate | null;
 		failure: string | null;
-		/** A product, with all its orders, one day's, or those with no date. */
-		on_open: (opened: { readonly product: string; readonly showing: Showing }) => void;
+		/** A product + warehouse row, with all its orders, one day's, or those with no date. */
+		on_open: (opened: {
+			readonly product: string;
+			readonly scope: StockScope;
+			readonly showing: Showing;
+		}) => void;
 	} = $props();
 
 	const LONGEST = 92;
@@ -146,16 +160,36 @@
 			({ product }): string => product
 		)
 	);
+	let warehouseScope = $state<StockScope>('all');
+	const riskRowId = (productId: string, regionKey: string | null) =>
+		`${productId}::${scopeOf({ region_key: regionKey })}`;
 	const riskOf = $derived(new Map(risks.map((risk) => [risk.$id, risk])));
-	/** The rows with something at risk that is the reader's to put right; a row no product is known for goes by its name. */
-	const owedRisks = $derived(
-		Map.groupBy(risks.filter(mine), (risk): string => risk.product?.$id ?? risk.productName)
-	);
-	const owed = $derived(new Set(owedRisks.keys()));
-	/** Severity and short breakdown for an at-risk product row. */
-	const rowRisk = (id: string) => {
-		const items = owedRisks.get(id);
-		if (!items || items.length === 0) return null;
+	/** Risks scoped per (product, warehouse) row; product-wide risks (e.g. unreadable unit) apply to every row of that product. */
+	const owedRisks = $derived.by(() => {
+		const grouped = new Map<string, Risk<ProjectedStock>[]>();
+		const push = (key: string, risk: Risk<ProjectedStock>) => {
+			const list = grouped.get(key);
+			if (list) list.push(risk);
+			else grouped.set(key, [risk]);
+		};
+		for (const risk of risks) {
+			if (!mine(risk)) continue;
+			if (risk.product === null) push(risk.productName, risk);
+			else if (risk.line !== null) push(riskRowId(risk.product.$id, risk.line.regionKey), risk);
+			else push(`${risk.product.$id}::*`, risk);
+		}
+		return grouped;
+	});
+	const risksForRow = (rowId: string, productId: string | null) => [
+		...(owedRisks.get(rowId) ?? []),
+		...(productId === null ? [] : (owedRisks.get(`${productId}::*`) ?? []))
+	];
+	const isRowOwed = (rowId: string, productId: string | null) =>
+		owedRisks.has(rowId) || (productId !== null && owedRisks.has(`${productId}::*`));
+	/** Severity and short breakdown for an at-risk (product, warehouse) row. */
+	const rowRisk = (rowId: string, productId: string | null) => {
+		const items = risksForRow(rowId, productId);
+		if (items.length === 0) return null;
 		let shortages = 0;
 		let overdue = 0;
 		let details = 0;
@@ -175,14 +209,15 @@
 			summary: parts.join(' · ')
 		};
 	};
-	const inUnit = ({ parts: { unit } }: ProjectedStock, value: BigDecimal.BigDecimal | null) =>
+	const inUnit = ({ parts: { unit } }: ProjectedStock, value: ScaledDecimal | null) =>
 		`${shownText(ctx, value, unit) ?? '—'} ${shownUnit(ctx, unit)}`;
-	const booksOf = (product: ProjectedStock): Books => ({
+	const booksOf = (product: ProjectedStock, regionKey: string | null): Books => ({
 		projection: product.projection,
 		history: historyOf.get(product.$id) ?? [],
 		unit: product.parts.unit,
 		// until the past is read nothing is known of it: a day with no row would read as nothing held
-		knownThrough: historyRead?.current ? knownThrough(product.parts.days_read_at, ctx.tz) : null
+		knownThrough: historyRead?.current ? knownThrough(product.parts.days_read_at, ctx.tz) : null,
+		regionKey
 	});
 	/** What runs short comes first, the soonest first; then whatever moves nearest to today, before it or after. */
 	const urgency = (short_from: string | null, days: ReadonlyMap<PlainDate, unknown>) =>
@@ -190,17 +225,46 @@
 		`9999-${String(
 			Math.min(...[...days.keys()].map((date) => Math.abs(daysFrom(day.today, date) - 1)))
 		).padStart(6, '0')}`;
-	// the plan is of what is bought and sold: a product nothing is planned for is on the Stock tab
-	const all = $derived([
+	const warehouseNameByRegion = $derived.by(() => {
+		const labels = new Map<string, string>();
+		for (const product of products ?? []) {
+			for (const region of product.regions) {
+				if (region.region_key !== null && region.region !== null && !labels.has(region.region_key))
+					labels.set(region.region_key, region.region);
+			}
+		}
+		return labels;
+	});
+	type BoardRow = {
+		readonly id: string;
+		readonly productId: string | null;
+		readonly regionKey: string | null;
+		readonly scope: StockScope;
+		readonly product: string;
+		readonly warehouse: string;
+		readonly under: string;
+		readonly held: ProjectedStock | null;
+		readonly books: Books | null;
+		readonly undated: number;
+		readonly urgency: string;
+		readonly days: ReadonlyMap<PlainDate, readonly BoardItem[]>;
+	};
+	const unassignedScope: StockScope = scopeOf({ region_key: null });
+	// Strictly per warehouse per SKU (never merged across warehouses): a SKU with activity in N warehouses shows N rows.
+	const all = $derived<readonly BoardRow[]>([
 		// what Kingdee holds for a product not known here has no product to open
 		...[
 			...Map.groupBy(
 				risks.filter(({ product }) => product === null),
 				({ productName }) => productName
 			)
-		].map(([name, rows]) => ({
+		].map(([name, rows]): BoardRow => ({
 			id: name,
+			productId: null,
+			regionKey: null,
+			scope: unassignedScope,
 			product: name,
+			warehouse: ctx.t('stock.availability.no_region'),
 			under: '',
 			held: null,
 			books: null,
@@ -220,53 +284,104 @@
 			])
 		})),
 		...(products ?? []).flatMap((product) => {
-			const { days, undated } = boardDays(
-				product.projection,
-				{
-					lines: pastOf.get(product.$id) ?? [],
-					others: pastOthersOf.get(product.$id) ?? [],
-					// a day before today that is shown is read; one turned to ahead leaves none to read
-					from: from < day.today ? from : day.today
-				},
-				riskOf,
-				product.parts.unit,
-				day.today
-			);
-			return days.size === 0 && undated.length === 0
-				? []
-				: [
-						{
-							id: String(product.$id),
-							product: product.product,
-							under: [
-								product.code,
-								inUnit(product, product.parts.stock ? product.projection.stock : null),
-								...(BigDecimal.isPositive(product.projection.reserved)
-									? [
-											ctx.t('stock.timeline.reserved', {
-												quantity: inUnit(product, product.projection.reserved)
-											})
-										]
-									: [])
-							].join(' · '),
-							held: product,
-							books: booksOf(product),
-							// how many orders have no date: amber, as a detail is missing
-							undated: sumDay(undated)?.orders ?? 0,
-							urgency: urgency(product.short_from, days),
-							days
-						}
-					];
+			const productPast = pastOf.get(product.$id) ?? [];
+			const productPastOthers = pastOthersOf.get(product.$id) ?? [];
+			const regionKeys = new Set<string | null>([
+				...product.projection.regions.map((region) => region.regionKey),
+				...productPast.map((line) =>
+					line.order?.warehouse ? regionKeyOf({ id: line.order.warehouse }) : null
+				),
+				...productPastOthers.map((entry) =>
+					entry.warehouse ? regionKeyOf({ id: entry.warehouse }) : null
+				)
+			]);
+			return [...regionKeys].flatMap((regionKey) => {
+				const { days, undated } = boardDays(
+					product.projection,
+					{
+						lines: productPast,
+						others: productPastOthers,
+						// a day before today that is shown is read; one turned to ahead leaves none to read
+						from: from < day.today ? from : day.today
+					},
+					riskOf,
+					product.parts.unit,
+					day.today,
+					regionKey
+				);
+				if (days.size === 0 && undated.length === 0) return [];
+				const regionCount = product.projection.regions.find((r) => r.regionKey === regionKey);
+				const regionMeta = product.regions.find((r) => r.region_key === regionKey);
+				const warehouse =
+					regionMeta?.region ??
+					(regionKey !== null
+						? (region_label?.(regionKey) ?? warehouseNameByRegion.get(regionKey) ?? regionKey)
+						: null) ??
+					ctx.t('stock.availability.no_region');
+				const stockValue =
+					regionKey === null
+						? DECIMAL_ZERO
+						: product.parts.stock
+							? (regionCount?.stock ?? DECIMAL_ZERO)
+							: null;
+				const reservedValue = regionCount?.reserved ?? DECIMAL_ZERO;
+				const rowScope = scopeOf({ region_key: regionKey });
+				return [
+					{
+						id: riskRowId(product.$id, regionKey),
+						productId: String(product.$id),
+						regionKey,
+						scope: rowScope,
+						product: product.product,
+						warehouse,
+						under: [
+							product.code,
+							warehouse,
+							inUnit(product, stockValue),
+							...(cmpDecimal(reservedValue, DECIMAL_ZERO) > 0
+								? [
+										ctx.t('stock.timeline.reserved', {
+											quantity: inUnit(product, reservedValue)
+										})
+									]
+								: [])
+						].join(' · '),
+						held: product,
+						books: booksOf(product, regionKey),
+						// how many orders have no date: amber, as a detail is missing
+						undated: sumDay(undated)?.orders ?? 0,
+						urgency: urgency(regionCount?.shortFrom?.from ?? null, days),
+						days
+					}
+				];
+			});
 		})
 	]);
 	let atRisk = $state(linked);
-	const atRiskRows = $derived(all.filter(({ id }) => owed.has(id)).length);
+	const pickerRegions = $derived([
+		...(products?.flatMap((product) => product.regions) ?? []),
+		...all.map((row) => ({
+			region_key: row.regionKey,
+			region: row.regionKey === null ? null : row.warehouse
+		}))
+	]);
+	const scopedAll = $derived(
+		warehouseScope === 'all' ? all : all.filter((row) => row.scope === warehouseScope)
+	);
+	const atRiskRows = $derived(
+		scopedAll.filter(({ id, productId }) => isRowOwed(id, productId)).length
+	);
 	// part of the past is no figure to show: then nothing is listed, and the reason is
 	const rows = $derived(
 		pastFailure === null
-			? all
-					.filter(({ id }) => !atRisk || owed.has(id))
-					.sort((a, b) => a.urgency.localeCompare(b.urgency) || a.product.localeCompare(b.product))
+			? scopedAll
+					.filter(({ id, productId }) => !atRisk || isRowOwed(id, productId))
+					.sort(
+						(a, b) =>
+							a.urgency.localeCompare(b.urgency) ||
+							a.product.localeCompare(b.product) ||
+							a.warehouse.localeCompare(b.warehouse)
+					)
 			: []
 	);
 	type Row = (typeof rows)[number];
@@ -283,20 +398,23 @@
 		const left = shown?.balance ?? null;
 		if (!books || left === null) return { text: '—', change: null, tone: 'text-muted-foreground' };
 		const change = shown?.change ?? null;
-		const moved = change !== null && !BigDecimal.isZero(change);
+		const moved = change !== null && cmpDecimal(change, DECIMAL_ZERO) !== 0;
 		return {
 			text: shownText(ctx, left, books.unit) ?? '—',
 			change: moved ? signedText(ctx, change, books.unit) : null,
-			tone: BigDecimal.isNegative(left)
-				? 'font-medium text-destructive'
-				: moved
-					? 'font-medium'
-					: 'text-muted-foreground'
+			tone:
+				cmpDecimal(left, DECIMAL_ZERO) < 0
+					? 'font-medium text-destructive'
+					: moved
+						? 'font-medium'
+						: 'text-muted-foreground'
 		};
 	};
 
 	// the view searches and filters by what a row is called; the board draws the rows it leaves
-	const listed = $derived(rows.map(({ id, product, under }) => ({ id, product, under })));
+	const listed = $derived(
+		rows.map(({ id, product, warehouse, under }) => ({ id, product, warehouse, under }))
+	);
 	const byId = $derived(new Map(rows.map((row) => [row.id, row])));
 	let shownIds = $state.raw<readonly string[]>([]);
 	const take = (next: readonly { readonly id: string }[]) => () => {
@@ -379,20 +497,23 @@
 	) =>
 		[
 			row.product,
+			row.warehouse,
 			format({ kind: 'date' }, date, { locale: ctx.locale }),
 			cell.text,
 			...(cell.change === null ? [] : [cell.change]),
 			...(day === null ? [] : [ordersText(day.orders), ctx.t(`plan.board.state.${day.state}`)])
 		].join(' · ');
-	/** A day opens that product on that day, orders or none; the product column opens all of it. */
+	/** A day opens that product + warehouse on that day, orders or none; the product column opens all of it. */
 	const open = (row: Row, date: PlainDate) => {
-		on_open({ product: row.id, showing: { kind: 'day', day: date } });
+		if (row.productId === null) return;
+		on_open({ product: row.productId, scope: row.scope, showing: { kind: 'day', day: date } });
 	};
 
 	function exportDays() {
 		const sheet = rows.map((row) => ({
 			id: row.id,
 			product: row.product,
+			warehouse: row.warehouse,
 			code: row.held?.code ?? '',
 			...Object.fromEntries(
 				dates.map((date) => [
@@ -404,6 +525,7 @@
 		const columns: readonly Col<Record<string, string | null>>[] = [
 			{ field: 'code', label: ctx.t('models.products.fields.source_number') },
 			{ field: 'product', label: ctx.t('cover.column.product') },
+			{ field: 'warehouse', label: ctx.t('models.orders.fields.warehouse') },
 			...dates.map((date) => ({
 				field: date,
 				label: date,
@@ -453,33 +575,39 @@
 {/snippet}
 
 {#snippet risky()}
-	<Tooltip
-		text={ctx.t('plan.board.at_risk_tooltip')}
-		side="bottom"
-		content_class="max-w-72 whitespace-pre-line"
-	>
-		{#snippet trigger({ props })}
-			{@const { onclick: onTipClick, ...tipProps } = props as {
-				onclick?: (event: MouseEvent) => void;
-			} & Record<string, unknown>}
-			<Button
-				{...tipProps}
-				variant={atRisk ? 'default' : 'outline'}
-				aria-label={ctx.t('plan.board.at_risk')}
-				aria-pressed={atRisk}
-				onclick={(event) => {
-					onTipClick?.(event);
-					atRisk = !atRisk;
-				}}
-			>
-				<Icon
-					name="lucide:alert-triangle"
-					class={cn('size-3.5', !atRisk && atRiskRows > 0 && 'text-destructive')}
-				/>
-				<span class="tabular-nums">{products === null ? '—' : atRiskRows}</span>
-			</Button>
-		{/snippet}
-	</Tooltip>
+	<Cluster align="center" gap="xs">
+		<StockRegionPicker
+			{ctx}
+			regions={pickerRegions}
+			scope={warehouseScope}
+			on_change={(next) => (warehouseScope = next)}
+		/>
+		<Tooltip
+			text={ctx.t('plan.board.at_risk_tooltip')}
+			side="bottom"
+			content_class="max-w-72 whitespace-pre-line"
+		>
+			{#snippet trigger({ props })}
+				{@const { onclick: onTipClick, ...tipProps } = props}
+				<Button
+					{...tipProps}
+					variant={atRisk ? 'default' : 'outline'}
+					aria-label={ctx.t('plan.board.at_risk')}
+					aria-pressed={atRisk}
+					onclick={(event) => {
+						if (typeof onTipClick === 'function') onTipClick(event);
+						atRisk = !atRisk;
+					}}
+				>
+					<Icon
+						name="lucide:alert-triangle"
+						class={cn('size-3.5', !atRisk && atRiskRows > 0 && 'text-destructive')}
+					/>
+					<span class="tabular-nums">{products === null ? '—' : atRiskRows}</span>
+				</Button>
+			{/snippet}
+		</Tooltip>
+	</Cluster>
 {/snippet}
 {#snippet dayHead(date: PlainDate)}
 	<th
@@ -538,6 +666,7 @@
 	of={listed}
 	fields={[
 		{ field: 'product', label: ctx.t('cover.column.product') },
+		{ field: 'warehouse', label: ctx.t('models.orders.fields.warehouse') },
 		{ field: 'under', label: ctx.t('models.products.fields.source_number') }
 	]}
 	key="delivery_board"
@@ -622,7 +751,7 @@
 						</tr>
 					{/if}
 					{#each list.slice(shownRows) as row (row.id)}
-						{@const risk = rowRisk(row.id)}
+						{@const risk = rowRisk(row.id, row.productId)}
 						<tr style:height={`${ROW_REM}rem`}>
 							<th
 								scope="row"
@@ -640,9 +769,17 @@
 										aria-label={[row.product, row.under, ...(risk ? [risk.summary] : [])].join(
 											' · '
 										)}
-										title={risk ? `${row.product} · ${risk.summary}` : row.product}
-										disabled={row.held === null}
-										onclick={() => on_open({ product: row.id, showing: { kind: 'all' } })}
+										title={risk
+											? `${row.product} · ${row.warehouse} · ${risk.summary}`
+											: `${row.product} · ${row.warehouse}`}
+										disabled={row.held === null || row.productId === null}
+										onclick={() =>
+											row.productId !== null &&
+											on_open({
+												product: row.productId,
+												scope: row.scope,
+												showing: { kind: 'all' }
+											})}
 									></button>
 									<span
 										class={cn(
@@ -674,7 +811,13 @@
 												)}
 												aria-label={words}
 												title={words}
-												onclick={() => on_open({ product: row.id, showing: { kind: 'undated' } })}
+												onclick={() =>
+													row.productId !== null &&
+													on_open({
+														product: row.productId,
+														scope: row.scope,
+														showing: { kind: 'undated' }
+													})}
 											>
 												{ctx.t('plan.board.undated', { count: row.undated })}
 											</button>

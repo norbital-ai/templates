@@ -14,7 +14,7 @@
 	} from '@norbital-ai/ui';
 	import { Bound, Cover, Inline, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
 	import type { Snippet } from 'svelte';
-	import type { Printed } from './documents.js';
+	import type { Printed } from '../service/documents/+service.js';
 	import { readAgain, type ReadDocument } from './reading.js';
 
 	type Source = {

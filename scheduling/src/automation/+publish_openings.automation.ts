@@ -7,9 +7,11 @@ import {
 	type AutomationCtx,
 	type CreateInput
 } from '@norbital-ai/fuselage';
-import { loadPool, settingsOf, targetOf } from '../lib/dispatch.js';
-import { epochMs } from '../lib/format.js';
-import { normalizeSkill, openSlots } from '../lib/matching.js';
+import { targetOf } from '../service/dispatch/+service.ts';
+import { loadPool, settingsOf } from '../service/dispatch/io.ts';
+import { epochMs } from '../service/pool/+service.ts';
+import { zoneClock } from '../service/pool/io.ts';
+import { normalizeSkill, openSlots } from '../service/matching/+service.ts';
 
 const nextRefresh = (
 	ctx: Pick<AutomationCtx, 'now' | 'schedule' | 'today' | 'tz'>,
@@ -173,7 +175,7 @@ export default automation({
 								{ skill: s.skill, location: null, minutes: s.duration_minutes },
 								[d],
 								pool,
-								ctx.tz,
+								zoneClock(ctx.tz),
 								ctx.now
 							).flatMap((slot) => slot.starts)
 						)

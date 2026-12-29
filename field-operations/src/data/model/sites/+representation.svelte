@@ -17,7 +17,7 @@
 		type TimelineEntry
 	} from '@norbital-ai/ui';
 	import { Grid, Scroll } from '@norbital-ai/ui/layout';
-	import { isController } from '../../../lib/dispatch.js';
+	import { isController } from '../../../service/dispatch/+service.js';
 	let {
 		ctx,
 		view

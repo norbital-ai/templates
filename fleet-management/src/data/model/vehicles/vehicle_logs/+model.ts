@@ -1,6 +1,7 @@
-import { BigDecimal, Effect } from 'effect';
+import { Effect } from 'effect';
 import { model, type Id, type Instant, type WriteInput } from '@norbital-ai/fuselage';
-import { toDecimal } from '../../../../lib/geo.js';
+import { DECIMAL_ZERO, cmpDecimal } from '@norbital-ai/fuselage/pure';
+import { toScaledDecimal } from '../../../../service/geo/+service.ts';
 import {
 	computeFuelLogEfficiencies,
 	computeNextServiceKm,
@@ -10,9 +11,7 @@ import {
 	reconcileVehicleGrounding,
 	type LogBlockerInput,
 	type VehicleLogPatch
-} from './rules.js';
-
-const ZERO = BigDecimal.fromBigInt(0n);
+} from '../../../../service/vehicle_logs/+service.ts';
 
 function toBlocker(row: {
 	readonly id: string;
@@ -298,9 +297,9 @@ export default model('vehicle_logs', {
 
 				let patch: VehicleLogPatch = {};
 				if (after.odometer_km != null) {
-					const curr = toDecimal(veh.odometer_km, ZERO);
-					const next = toDecimal(after.odometer_km, ZERO);
-					if (BigDecimal.isGreaterThan(next, curr)) {
+					const curr = toScaledDecimal(veh.odometer_km, DECIMAL_ZERO);
+					const next = toScaledDecimal(after.odometer_km, DECIMAL_ZERO);
+					if (cmpDecimal(next, curr) > 0) {
 						patch = { ...patch, odometer_km: after.odometer_km };
 					}
 				}
@@ -512,10 +511,10 @@ export default model('vehicle_logs', {
 				const veh = vehicleById.get(c.after.vehicle_id);
 				if (
 					veh &&
-					BigDecimal.isGreaterThan(
-						toDecimal(c.after.odometer_km, ZERO),
-						toDecimal(veh.odometer_km, ZERO)
-					)
+					cmpDecimal(
+						toScaledDecimal(c.after.odometer_km, DECIMAL_ZERO),
+						toScaledDecimal(veh.odometer_km, DECIMAL_ZERO)
+					) > 0
 				) {
 					mergePatch(veh.id, { odometer_km: c.after.odometer_km });
 				}

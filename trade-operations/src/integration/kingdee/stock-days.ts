@@ -23,9 +23,9 @@ import {
 	type SyncCtx
 } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect, Option, Schema } from 'effect';
-import { firstOfMonth } from '../../lib/period.js';
-import { BOOK_DAYS } from '../../lib/projection.js';
-import { fixedQty3, regionKeyOf } from '../../lib/quantities.js';
+import { firstOfMonth } from '../../service/period/+service.js';
+import { BOOK_DAYS } from '../../service/projection/+service.js';
+import { fixedQty3, regionKeyOf } from '../../service/quantities/+service.js';
 import { momentStatement, readChangedSnapshot, snapshotFingerprint } from './changed-snapshot.js';
 import { kingdeeStockAvailabilityAccount } from './configuration.js';
 import { checked } from './order-source.js';

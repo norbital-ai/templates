@@ -1,6 +1,6 @@
 import { DateTime, Duration } from 'effect';
-import { covers, inForce, type Change } from '../../../../lib/dated.js';
-import { refId } from '../../../../lib/reads.js';
+import { covers, inForce, type Change } from '../../../../service/dated/+service.js';
+import { refId } from '../../../../service/foundation/+service.js';
 import type { LeaveDays } from '../../roster_entry/service/attendance.js';
 import {
 	addDays,
@@ -8,7 +8,7 @@ import {
 	isJsonObject,
 	jsonObject,
 	type JsonObject
-} from '../../../../lib/foundation.js';
+} from '../../../../service/foundation/+service.js';
 
 /** What was agreed with a person changes by date: a `contract_terms` row holds any of these. */
 export const TERM_FIELDS = [
@@ -407,5 +407,40 @@ export const leaveDaysOf = (
 		),
 		holidays: plan.holiday ?? [],
 		employee: String(held.stint.employee_id)
+	};
+};
+
+/**
+ * The stints a run read, as it prices them: one row for each stretch of a stint between its changes, the stint as it
+ * stands in that stretch, `effective_range` the stretch. Each carries the service start worked out from the person's
+ * stints, as windows and expressions read it.
+ */
+export const withStints = <Data extends Readonly<Record<string, readonly JsonObject[]>>>(
+	data: Data
+): Readonly<Record<string, readonly JsonObject[]>> => {
+	const { chain, lineage } = chainOf(
+		(data.employee_profile ?? []).flatMap((row) =>
+			Array.isArray(row.employment) ? row.employment.filter(isJsonObject) : []
+		)
+	);
+	const profiles = (data.employee_profile ?? []).map((row) =>
+		Object.fromEntries(Object.entries(row).filter(([key]) => key !== 'employment'))
+	);
+	return {
+		...data,
+		employee_profile: profiles,
+		employment: partsIn({ ...data, employee_profile: profiles }).flatMap((parts) => {
+			const exit = isExit(parts.stint);
+			return segmentsOf(parts, familyDays(parts.dependants)).map((segment, index, segments) => {
+				const contract = employmentOn(parts, segment.from);
+				return {
+					...contract,
+					...startsOf(contract, chain, lineage),
+					effective_range: segment,
+					// the employment ends only at an exit, with the stint's last stretch
+					exit: exit && index === segments.length - 1
+				};
+			});
+		})
 	};
 };

@@ -1,5 +1,5 @@
 import { model, type EffectCtx, type Row } from '@norbital-ai/fuselage';
-import { PRINTED } from '../../../../../lib/documents.js';
+import { PRINTED } from '../../../../../service/documents/+service.js';
 export default model('facility_attachment', {
 	description: 'models.facility_attachment.description',
 	icon: 'lucide:paperclip',

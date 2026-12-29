@@ -16,7 +16,7 @@
 		Show
 	} from '@norbital-ai/ui';
 	import { Bound, Cover, Grid, Imposter, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
-	import { editorOf } from './google-doc.js';
+	import { editorOf } from '../service/google_doc/+service.js';
 	import GoogleDoc from './GoogleDoc.svelte';
 
 	let {

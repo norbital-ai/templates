@@ -1,8 +1,8 @@
 import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { inForce } from '../../../../../lib/dated.js';
-import { type JsonObject } from '../../../../../lib/foundation.js';
-import { idsOf, queryRows } from '../../../../../lib/reads.js';
+import { inForce } from '../../../../../service/dated/+service.js';
+import type { JsonObject } from '../../../../../service/foundation/+service.js';
+import { idsOf, queryRows } from '../../../../../service/reads/io.js';
 import { declaredWrite } from '../../../jurisdiction/service/configuration.js';
 import { refusing } from '../../../payroll_run/service/refusals.js';
 import { PARAMETER_FIELDS, parametersChange } from '../../service/person.js';

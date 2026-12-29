@@ -14,7 +14,7 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { moneyKind } from '../../../lib/ui/format/money_kind.js';
-	import { isHr } from '../../../lib/ui/scopes/hr_viewer.js';
+	import { isHr } from '../../../service/hr_access/+service.js';
 	import { exportRunOvertimeReport } from './service/exports/overtime_report_download.js';
 	import { exportSalaryListing } from './service/exports/salary_listing_download.js';
 	let { view, ctx }: { view: RecordView<'payroll_run'>; ctx: PageContext } = $props();

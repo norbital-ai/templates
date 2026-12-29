@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { everyPage, type PageContext } from '@norbital-ai/fuselage/page';
 	import type { Id, ListRow, Row } from '@norbital-ai/fuselage';
 	import {
 		Popover,
@@ -23,8 +23,8 @@
 	import { AppShell, Cluster, Inline, Split, Stack } from '@norbital-ai/ui/layout';
 	import { DateTime } from 'effect';
 	import Countdown from '../../lib/Countdown.svelte';
-	import { everyRow } from '../../lib/every-row.svelte.js';
-	import { epochMs, formatInstant, toInstant } from '../../lib/format.js';
+	import { epochMs } from '../../service/pool/+service.ts';
+	import { formatInstant, toInstant } from '../../service/pool/io.ts';
 	import { onRow, onSelection, type RowAct } from '../../lib/row-actions.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
@@ -89,8 +89,8 @@
 	});
 	const where = $derived({ slot: { overlaps: span }, status: { ne: 'cancelled' as const } });
 
-	const providers = everyRow(
-		() => (after) =>
+	const providers = $derived(
+		everyPage((after) =>
 			ctx.query.providers({
 				name: 'board',
 				where: { status: { eq: 'active' } },
@@ -98,9 +98,10 @@
 				limit: 200,
 				after
 			})
+		)
 	);
-	const bookings = everyRow(
-		() => (after) =>
+	const bookings = $derived(
+		everyPage((after) =>
 			ctx.query.bookings({
 				name: 'board',
 				where: { appointments: { some: where } },
@@ -108,10 +109,11 @@
 				after,
 				omit: ['appointments']
 			})
+		)
 	);
 	const laneFailure = $derived(providers.error ?? bookings.error);
 	const lanes = $derived.by(() => {
-		const rows = providers.rows ?? [];
+		const rows = providers.current ?? [];
 		const names = new globalThis.Map<string, number>();
 		for (const { name } of rows) names.set(name, (names.get(name) ?? 0) + 1);
 		return [
@@ -125,7 +127,7 @@
 	});
 	const forWhom = $derived(
 		new globalThis.Map(
-			(bookings.rows ?? []).map((b) => [
+			(bookings.current ?? []).map((b) => [
 				b.id,
 				`${b.customer?.name ?? '—'} · ${b.service?.name ?? '—'}`
 			])
@@ -142,8 +144,10 @@
 			}
 		]
 	});
-	const live = everyRow(
-		() => (after) => ctx.query.appointments({ name: 'live', where: underWay, limit: 200, after })
+	const live = $derived(
+		everyPage((after) =>
+			ctx.query.appointments({ name: 'live', where: underWay, limit: 200, after })
+		)
 	);
 
 	type Focus =
@@ -157,7 +161,7 @@
 		focus !== null && focus.id === (focus.kind === 'appointment' ? id : provider);
 
 	const stops = $derived(
-		(live.rows ?? [])
+		(live.current ?? [])
 			.filter((a) => focus === null || focusedOn(a.id, a.provider?.id ?? null))
 			.sort((a, b) => epochMs(a.slot.start) - epochMs(b.slot.start))
 	);

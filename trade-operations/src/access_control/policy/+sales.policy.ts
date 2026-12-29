@@ -1,7 +1,6 @@
 import { id_of, policy } from '@norbital-ai/fuselage';
 import { Schema } from 'effect';
 import {
-	assessLineUpdate,
 	unlinkedOrders,
 	memberOf,
 	ownOrder,
@@ -11,11 +10,14 @@ import {
 	flowing,
 	pureLinkUpdate,
 	releaseOnly,
+	releaseFields
+} from '../../service/order_review/+service.js';
+import {
+	assessLineUpdate,
 	review,
-	releaseFields,
 	reviewRelease,
 	scopedOrders
-} from '../../lib/order-review.js';
+} from '../../service/order_review/io.js';
 const isOrderId = Schema.is(id_of('orders'));
 const own = { order: { is: ownOrder } } as const;
 /** The open lines of their own orders, which the stock pages read in full; everyone else's only in sums (`flow`). */
@@ -65,7 +67,7 @@ export default policy({
 		},
 		sys_team: { read: true },
 		approval_request: { read: true },
-		source_stock_commitments: { read: true },
+		source_stock_commitments: { queries: { summary: {} } },
 		document_templates: { read: { where: { status: { eq: 'published' } } } },
 		transactions: { read: { where: own, history: true } },
 		order_amendments: { read: { where: own, history: true } },

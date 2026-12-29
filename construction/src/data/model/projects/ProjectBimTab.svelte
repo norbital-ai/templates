@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { new_id, type Id, type Row } from '@norbital-ai/fuselage';
 	import { ReadFailed } from '@norbital-ai/fuselage/errors';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { everyPage, type PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Badge,
@@ -21,27 +21,29 @@
 	import { use_debounce, watch } from '@norbital-ai/ui/behaviors';
 	import { async_action } from '@norbital-ai/ui/effect';
 	import { Bound, Cluster, Inline, Split, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { Effect, Schema } from 'effect';
-	import { cleanAndOrganizeIfcStep, type BimAssetOverride } from './organizer.js';
-	import { recomputeCostEstimateTotals } from '../../../lib/bim/pricing.js';
+	import { Effect } from 'effect';
+	import {
+		cleanAndOrganizeIfcStep,
+		type BimAssetOverride
+	} from '../../../service/bim_organizer/+service.js';
+	import { recomputeCostEstimateTotals } from '../../../service/bim_pricing/+service.js';
 	import {
 		recomputeEstimateAfterReclassify,
 		suggestNewMatrixItemDefaults,
 		type AssetMappingRef,
 		type ReclassifyOverride
-	} from '../../../lib/bim/reclassify.js';
+	} from '../../../service/bim_reclassify/+service.js';
 	import {
-		ExtractedBimModelSchema,
+		parseExtractedBimModelJson,
 		toMatrixItem,
 		type BimTakeoffLine,
 		type ContinuityMode,
 		type ExtractedBimModel,
 		type MatrixItem,
 		type SopRule
-	} from '../../../lib/bim/schema.js';
-	import { everyRow } from '../../../lib/every-row.js';
+	} from '../../../service/bim_schema/+service.js';
 	import { safeFilename } from './download.js';
-	import { storeProjectTakeoff, takeoffProgressText } from './takeoff.js';
+	import { storeProjectTakeoff, takeoffProgressText } from '../../../lib/viewer/takeoff.js';
 	import {
 		fetchEffect,
 		type IFCSelectedElement,
@@ -105,7 +107,12 @@
 		  }
 		| { readonly status: 'failed'; readonly error: string };
 
-	const decodeTakeoff = Schema.decodeUnknownEffect(Schema.fromJsonString(ExtractedBimModelSchema));
+	const decodeTakeoff = (text: string) => {
+		const parsed = parseExtractedBimModelJson(text);
+		return parsed !== null
+			? Effect.succeed(parsed)
+			: Effect.fail(new Error('Invalid BIM takeoff JSON.'));
+	};
 
 	let {
 		ctx,
@@ -148,7 +155,7 @@
 	);
 
 	const bimTasksQuery = $derived(
-		everyRow((after) =>
+		everyPage((after) =>
 			ctx.query.tasks({
 				name: 'elements',
 				where: { project_id: { eq: record.id }, kind: { eq: 'bim' } },
@@ -164,7 +171,7 @@
 		ctx.query.sop_rules({ name: 'checks', where: { active: { eq: true } }, limit: 200 })
 	);
 	const matrixQuery = $derived(
-		everyRow((after) =>
+		everyPage((after) =>
 			ctx.query.item_matrix({
 				name: 'default',
 				where: { active: { eq: true }, category: { eq: 'bim_asset' } },
@@ -189,7 +196,7 @@
 
 	const mappingsQuery = $derived(
 		projectSignatures.length > 0
-			? everyRow((after) =>
+			? everyPage((after) =>
 					ctx.query.asset_mappings({
 						name: 'default',
 						where: { signature: { in: [...projectSignatures] } },

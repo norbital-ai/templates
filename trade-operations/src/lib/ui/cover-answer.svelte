@@ -3,7 +3,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Badge } from '@norbital-ai/ui';
 	import { answerText, answerTone } from '../cover.js';
-	import type { Answer } from '../projection.js';
+	import type { Answer } from '../../service/projection/+service.js';
 
 	let {
 		ctx,

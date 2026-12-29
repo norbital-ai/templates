@@ -1,6 +1,6 @@
 import { model, type EffectCtx, type Row } from '@norbital-ai/fuselage';
-import { PRINTED } from '../../../../lib/documents.js';
-import { FX_READ } from '../../../../lib/fx.js';
+import { PRINTED } from '../../../../service/documents/+service.js';
+import { FX_READ } from '../../../../service/fx/+service.ts';
 
 export default model('fx_document', {
 	description: 'models.fx_document.description',

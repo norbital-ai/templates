@@ -1,6 +1,6 @@
 import { BigDecimal, DateTime, Duration, Option } from 'effect';
-import { isJsonObject, Refusal, type JsonObject } from '../../../../lib/foundation.js';
-import { objectValue, valueText } from '../../../../lib/reads.js';
+import { isJsonObject, Refusal, type JsonObject } from '../../../../service/foundation/+service.js';
+import { objectValue, valueText } from '../../../../service/foundation/+service.js';
 import type { DayType } from './roster_warnings.js';
 export interface TimeSpan {
 	readonly start: number;

@@ -1,8 +1,8 @@
 import { automation, type WriteInput, type CreateInput } from '@norbital-ai/fuselage';
 import { DateTime } from 'effect';
-import { settingsOf } from '../lib/dispatch.js';
-import { customersOf } from '../lib/appointment-recovery.js';
-import { formatCustomerNotice } from '../lib/notices.js';
+import { settingsOf } from '../service/dispatch/io.ts';
+import { customersOf } from '../service/recovery/io.ts';
+import { formatCustomerNotice } from '../service/pool/io.ts';
 
 export default automation({
 	mode: 'call',

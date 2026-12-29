@@ -11,7 +11,7 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
-	import { commissionVersions } from '../../../../lib/commission-expressions.js';
+	import { commissionVersions } from '../../../../service/commission/+service.js';
 
 	let {
 		view,

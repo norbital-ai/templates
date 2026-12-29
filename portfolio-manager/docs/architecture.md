@@ -4,7 +4,7 @@ How the workspace values a multi-currency book, researches it, and files one cit
 
 ## 1. Closed-system design
 
-A family office holds securities, cash, and credit facilities across currencies and reconciles them against statements and daily market data. Each real-world fact has one owner, and every derived figure is computed by a pure module under `src/lib/portfolio/` or `src/data/model/holding/valuation.ts`.
+A family office holds securities, cash, and credit facilities across currencies and reconciles them against statements and daily market data. Each real-world fact has one owner, and every derived figure is computed by pure services under `src/service/` (`book`, `channel`, `holding`, `market`, `report`, with thin `io.ts` adapters where needed) alongside UI label helpers in `src/lib/portfolio/labels.ts`.
 
 ```mermaid
 flowchart LR
@@ -54,27 +54,27 @@ erDiagram
   }
 ```
 
-| Invariant                                                                                    | Where enforced                                                               |
-| -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| One holding per `(instrument, currency)`                                                     | `holding` unique constraint (`holding_key`)                                  |
-| Loan `value_base <= 0` and statement loan `<= 0`                                             | `holding` check (`loan_is_owed`), `holding/+statement.sync.ts`               |
-| `fx_rate > 0` when present                                                                   | `holding` check (`fx_rate_positive`), `valuation.ts`, `+statement.sync.ts`   |
-| `holding.sources.url` and `insights.url` are valid HTTP(S) URLs                              | `holding` `format: 'url'` schema + `isSafeHttpUrl` guard                     |
-| `holding.documents` capped at 10 MiB per file                                                | `holding` field spec                                                         |
-| `currency === base` clears `fx_rate`; `cash`/`loan` clear cost and P&L                       | `normalizeHolding` in `holding/valuation.ts`                                 |
-| Editing quantity, symbol, currency, class, or statement value clears stale live quotes       | `normalizeHolding` in `holding/valuation.ts`                                 |
-| Only one `portfolio_settings` row may exist                                                  | `portfolio_settings` `create.transform` (`errors.settings_singleton`)        |
-| Past reports are immutable; only `portfolio_automation` may update today's report            | `report` `update.transform` (`errors.report_immutable`)                      |
-| Owners edit statement fields only; the agent updates quote, signal, and research fields only | `portfolio_manage` and `portfolio_automation` policies (`holding/fields.ts`) |
-| Dual-currency holdings sharing a name never collide in reports                               | `report.positions` keyed by `holding_id`, `report.markets` keyed by `symbol` |
-| Quote dates compare against `price_date` in workspace `tz`                                   | `isQuoteBeforeStatement` in `src/lib/portfolio/book.ts`                      |
-| Foreign cost and value never fall back to unconverted local amounts                          | `valueLine` and `costInBase` in `src/lib/portfolio/book.ts`                  |
-| Every commentary paragraph cites only its own holding's sources                              | `buildPositionsPrompt` + `buildPositionReportEntry` + `cite`                 |
-| Subscribed owners receive one report notification per day                                    | Shared `once: report-<date>` key across subscriber and manager notices       |
+| Invariant                                                                                    | Where enforced                                                                                                                              |
+| -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| One holding per `(instrument, currency)`                                                     | `holding` unique constraint (`holding_key`)                                                                                                 |
+| Loan `value_base <= 0` and statement loan `<= 0`                                             | `holding` check (`loan_is_owed`), `holding/+statement.sync.ts`                                                                              |
+| `fx_rate > 0` when present                                                                   | `holding` check (`fx_rate_positive`), `src/service/holding/+service.ts`, `+statement.sync.ts`                                               |
+| `holding.sources.url` and `insights.url` are valid HTTP(S) URLs                              | `holding` `format: 'url'` schema + `isSafeHttpUrl` guard                                                                                    |
+| `holding.documents` capped at 10 MiB per file                                                | `holding` field spec                                                                                                                        |
+| `currency === base` clears `fx_rate`; `cash`/`loan` clear cost and P&L                       | `normalizeHolding` in `src/service/holding/+service.ts`                                                                                     |
+| Editing quantity, symbol, currency, class, or statement value clears stale live quotes       | `normalizeHolding` in `src/service/holding/+service.ts`                                                                                     |
+| Only one `portfolio_settings` row may exist                                                  | `portfolio_settings` `create.transform` (`errors.settings_singleton`)                                                                       |
+| Past reports are immutable; only `portfolio_automation` may update today's report            | `report` `update.transform` (`errors.report_immutable`)                                                                                     |
+| Owners edit statement fields only; the agent updates quote, signal, and research fields only | `portfolio_manage` and `portfolio_automation` policies (`OWNER_HOLDING_FIELDS`/`AGENT_HOLDING_FIELDS` in `src/service/holding/+service.ts`) |
+| Dual-currency holdings sharing a name never collide in reports                               | `report.positions` keyed by `holding_id`, `report.markets` keyed by `symbol`                                                                |
+| Quote dates compare against `price_date` in workspace `tz`                                   | `isQuoteBeforeStatement` in `src/service/book/+service.ts`                                                                                  |
+| Foreign cost and value never fall back to unconverted local amounts                          | `valueLine` and `costInBase` in `src/service/book/+service.ts`                                                                              |
+| Every commentary paragraph cites only its own holding's sources                              | `buildPositionsPrompt` + `buildPositionReportEntry` + `cite`                                                                                |
+| Subscribed owners receive one report notification per day                                    | Shared `once: report-<date>` key across subscriber and manager notices                                                                      |
 
 ## 3. Holding valuation and statement import
 
-`normalizeHolding` in `src/data/model/holding/valuation.ts` is a pure, idempotent transform invoked on `holding` create and update:
+`normalizeHolding` in `src/service/holding/+service.ts` is a pure, idempotent transform invoked on `holding` create and update:
 
 - Derives `cost_value = quantity * avg_cost`, `market_value = quantity * unit_price`, `value_base = market_value * rate`, and `unrealised_pl = market_value - cost_value` unless explicitly supplied.
 - Stamps `statement_base_currency` with the active `portfolio_settings.base_currency` (default `USD`).
@@ -87,20 +87,20 @@ erDiagram
 
 ## 4. Book valuation and market signals
 
-`src/lib/portfolio/book.ts` computes line values, base costs, and portfolio totals in exact `BigDecimal` arithmetic using `half-from-zero` rounding from `src/lib/portfolio/format.ts`:
+`src/service/book/+service.ts` computes line values, base costs, and portfolio totals in exact `ScaledDecimal` arithmetic using `half-from-zero` rounding:
 
 - `valueLine` selects the first applicable value: live quote multiplied by quantity and quote-currency FX plus accrued interest; stored `live_value_base` matching the active base currency and dated on or after `price_date` in `ctx.tz`; or statement `market_value` plus accrued interest converted at today's FX rate (or the statement rate only when `statement_base_currency` matches `base`). A foreign line whose base currency changed with no available FX rate returns `unconverted: true` and `0` with a report `fx` warning rather than mixing currencies.
 - `costInBase` returns `null` when `cost_value` is absent or when no conversion rate exists for a foreign currency in the active base. When `statement_base_currency` matches `base`, it uses `fx_rate`, then implied statement rate, then live FX; when base currency switched, it converts cost at live FX so P&L stays accurate in the new base currency.
 - `computeMetrics` aggregates `invested`, `cash`, `total_assets`, `liabilities`, `net_assets`, `unrealised_pl`, `allocation`, and `exposure` with deterministic tie-breaking and excludes loans from allocation and currency exposure.
 
-`src/lib/portfolio/market.ts` parses Yahoo Finance charts, ExchangeRate-API quotes, and Google News RSS (including named and numeric HTML entities), computes bounded technical signals in `signalsOf` (`0 <= rsi <= 100`, `-1 <= money_flow <= 1`, `from_high_pct <= 0`, `volatility_pct >= 0`), and searches Bing, DuckDuckGo, and Mojeek in order via `ctx.browser` with `ctx.web.read` fallback and strict `http(s)` URL validation.
+`src/service/market/+service.ts` parses Yahoo Finance charts, ExchangeRate-API quotes, and Google News RSS (including named and numeric HTML entities) and computes bounded technical signals in `signalsOf` (`0 <= rsi <= 100`, `-1 <= money_flow <= 1`, `from_high_pct <= 0`, `volatility_pct >= 0`), while `src/service/market/io.ts` searches Bing, DuckDuckGo, and Mojeek in order via `ctx.browser` with `ctx.web.read` fallback and strict `http(s)` URL validation.
 
 ## 5. Daily run orchestration
 
 `src/automation/+portfolio_agent.automation.ts` runs with `concurrency: { max: 1 }` under `portfolio_automation`:
 
 1. Loads holdings (max 200), settings (singleton), subscribers (max 1,000), and active envoy chat bindings.
-2. Resolves outbound delivery through `resolveDeliveryChannel` (`src/lib/portfolio/channel.ts`), requiring both an active envoy binding and a `connected` integration status.
+2. Resolves outbound delivery through `resolveDeliveryChannel` (`src/service/channel/+service.ts`), requiring both an active envoy binding and a `connected` integration status.
 3. Fetches FX rates, holding quotes (`concurrency: 4`), and benchmark quotes (`concurrency: 4`), accepting quotes whose calendar date in `ctx.tz` is on or after `price_date`.
 4. Values the book, runs browser search on the market and top 6 positions, reads RSS feeds for remaining positions, and reads stored `holding.sources`.
 5. Sends one consolidated `ctx.ai.sys_2.infer` call for all eligible positions (`buildPositionsPrompt`) and validates each position's commentary strictly against `[QUOTE_SOURCE, ...line.pages]` (`buildPositionReportEntry`), preventing cross-holding citation leakage.
@@ -124,10 +124,10 @@ erDiagram
 
 ## 7. File map
 
-- **Models (`src/data/model/`):** `holding/` (`+model.ts`, `fields.ts`, `valuation.ts`, `+statement.sync.ts`, `+representation.svelte`), `portfolio_settings/` (`+model.ts`, `+representation.svelte`), `report/` (`+model.ts`, `+representation.svelte`), `report_subscription/` (`+model.ts`).
+- **Models (`src/data/model/`):** `holding/` (`+model.ts`, `+statement.sync.ts`, `+representation.svelte`), `portfolio_settings/` (`+model.ts`, `+representation.svelte`), `report/` (`+model.ts`, `+representation.svelte`), `report_subscription/` (`+model.ts`).
 - **Automations (`src/automation/`):** `+portfolio_agent.automation.ts`, `+report_pdf.automation.ts`.
 - **Apps (`src/app/`):** `portfolio/` (`+app.ts`, `+dashboard.page.svelte`, `+holdings.page.svelte`, `+reports.page.svelte`), `configuration/` (`+app.ts`, `+settings.page.svelte`).
-- **Pure kernels (`src/lib/portfolio/`):** `format.ts`, `book.ts`, `market.ts`, `channel.ts`, `report.ts`, `labels.ts`.
+- **Pure services & verification (`src/service/<domain>/`):** `book/`, `channel/`, `holding/` (`+ io.ts`), `market/` (`+ io.ts`), `report/` (`+assembly.verify.tla.ts`) (`+service.ts` + colocated `+verify.tla.ts` specs run with manifest laws via `fuselage verify`).
+- **UI helpers (`src/lib/portfolio/`):** `labels.ts`.
 - **Policies (`src/access_control/policy/`):** `+portfolio_manage.policy.ts`, `+portfolio_read.policy.ts`, `+portfolio_automation.policy.ts`.
 - **i18n (`src/i18n/`):** `+messages.ts`, `+zh.messages.ts`.
-- **Tests (`tests/`):** `market.test.ts` (unit and fixed-seed `it.prop` property suites), `research.test.ts` (multi-engine browser fallback), `portfolio.test.ts` (single shared `TestWorkspace` end-to-end suite).

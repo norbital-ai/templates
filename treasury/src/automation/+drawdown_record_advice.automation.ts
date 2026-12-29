@@ -1,8 +1,9 @@
 import { automation, type WriteInput } from '@norbital-ai/fuselage';
-import { BigDecimal } from 'effect';
-import { decimal } from '../lib/calculations.js';
-import { CHARGES_INPUT, documentApplied, replaceStage } from '../lib/charges.js';
-import { appendNote, encodeNote } from '../lib/notes.js';
+import { cmpDecimal } from '@norbital-ai/fuselage/pure';
+import { documentApplied } from '../service/charges/io.js';
+import { decimal } from '../service/calculations/+service.ts';
+import { CHARGES_INPUT, replaceStage } from '../service/charges/+service.ts';
+import { appendNote, encodeNote } from '../service/notes/+service.ts';
 
 export default automation({
 	description: 'automations.drawdown_record_advice.description',
@@ -35,7 +36,7 @@ export default automation({
 				rate !== null &&
 				target.rate_source === 'manual' &&
 				target.interest_rate_pct !== null &&
-				!BigDecimal.equals(decimal(target.interest_rate_pct), decimal(rate));
+				cmpDecimal(decimal(target.interest_rate_pct), decimal(rate)) !== 0;
 			return {
 				target,
 				set: {

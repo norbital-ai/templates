@@ -27,6 +27,25 @@
 		"0009_schema.sql": "98fb16e5faa1337623cc6faa19664df54d09bf95527fc92c31b3c7560090fa5e",
 		"0010_schema.sql": "4150de0357a94b2f5edc26d469da1e57dac3229f6a4e9030fc735fb9dece0392",
 		"0011_schema.sql": "64e3cd0981cd4985f386969bbd3aa06fac6214a3e8b5d207538f348dab6ff537",
-		"0012_schema.sql": "5f6554b35100e4e2cd95181ea1032ead87746e6244ad1e102fa849de09428a13"
-	}
+		"0012_schema.sql": "5f6554b35100e4e2cd95181ea1032ead87746e6244ad1e102fa849de09428a13",
+		"0002_squash_baseline_e7ec5c78d146.sql": "4357932c7d59a5d026f1c96ede073d31da1caf1abb1cb3543c1864aaa4592f2e"
+	},
+	"squashes": [
+		{
+			"file": "0002_squash_baseline_e7ec5c78d146.sql",
+			"checksum": "ae00748d585d741b0b4a6b7db8109c1862593549f5f761060738068a9c515750",
+			"archive": "e7ec5c78d146a0cbb48873167c041640950a5532043e530142e726870a2be739",
+			"replaces": [
+				{
+					"name": "0001_initial.sql",
+					"checksum": "cf56acca2a2c603f7c89580fefbf5c92fde3c6baf22b099e1df67c5cb4e5789d"
+				},
+				{
+					"name": "0002_schema.sql",
+					"checksum": "498c2f7e4b0c32d02ede1b1dffd241473d1c9ce29d46e9b3a876af87eda246a2"
+				}
+			],
+			"proof": "4357932c7d59a5d026f1c96ede073d31da1caf1abb1cb3543c1864aaa4592f2e"
+		}
+	]
 }

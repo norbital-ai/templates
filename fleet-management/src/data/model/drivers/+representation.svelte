@@ -2,7 +2,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Column, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { Badge, Field, RecordForm, type RecordView, Section } from '@norbital-ai/ui';
-	import { computeDriverScorecard, RECENT_FUEL_LOGS } from '../../../lib/analytics.js';
+	import { computeDriverScorecard, RECENT_FUEL_LOGS } from '../../../service/analytics/+service.ts';
 
 	let { view, ctx }: { view: RecordView<'drivers'>; ctx: PageContext } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);

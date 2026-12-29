@@ -1,5 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
-import { OWN_EMPLOYEE } from './grants.js';
+import { OWN_EMPLOYEE } from '../../service/policy_grants/+service.js';
 const profileColumns = [
 	'name',
 	'email',

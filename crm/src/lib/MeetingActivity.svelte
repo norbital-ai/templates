@@ -28,7 +28,7 @@
 		use_act
 	} from '@norbital-ai/ui';
 	import { Cluster, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
-	import { transcriptMarkdown, type Segment } from './ai.js';
+	import { transcriptMarkdown, type Segment } from '../service/ai/+service.js';
 	import MeetingVoices from './MeetingVoices.svelte';
 	import { AUDIO_UPLOAD_KIND, createRecordingCapture } from './recording-capture.svelte.js';
 	import { loadVoiceModel, VOICE_PROFILE_LIMIT, type VoiceModel } from './voice.js';

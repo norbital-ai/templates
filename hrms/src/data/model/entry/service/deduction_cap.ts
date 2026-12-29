@@ -1,16 +1,16 @@
 import { PlainDate } from '@norbital-ai/fuselage';
-import { Effect, Option } from 'effect';
+import { Effect } from 'effect';
 import {
 	adhocDeducts,
 	breachValues,
-	decodeDeductionCap,
 	firstBreach,
 	monthOf,
+	parseDeductionCap,
 	type DatedDeduction,
 	type ProposedDeduction
-} from '../../../../lib/deduction_cap.js';
-import { addMonths, type JsonObject } from '../../../../lib/foundation.js';
-import { idsOf, queryRows, type Reader } from '../../../../lib/reads.js';
+} from '../../../../service/deduction_cap/+service.js';
+import { addMonths, type JsonObject } from '../../../../service/foundation/+service.js';
+import { idsOf, queryRows, type Reader } from '../../../../service/reads/io.js';
 import type { Law } from '../../jurisdiction/service/law.js';
 import { lawsFor } from '../../jurisdiction/service/registration_context.js';
 
@@ -28,16 +28,15 @@ export const capBreach = Effect.fnUntraced(function* (
 ) {
 	if (rows.length === 0) return undefined;
 	const { laws } = yield* lawsFor(read, collection, 'create', rows);
-	const proposed: (ProposedDeduction & { readonly law: Law })[] = laws.flatMap(({ law, at }) =>
-		Option.match(decodeDeductionCap(law.settings.deduction_cap ?? null), {
-			onNone: () => [],
-			onSome: (cap) =>
-				at.flatMap((index) => {
+	const proposed: (ProposedDeduction & { readonly law: Law })[] = laws.flatMap(({ law, at }) => {
+		const cap = parseDeductionCap(law.settings.deduction_cap ?? null);
+		return cap === undefined
+			? []
+			: at.flatMap((index) => {
 					const input = deduction(index, law);
 					return input === undefined ? [] : [{ index, cap, input, law }];
-				})
-		})
-	);
+				});
+	});
 	if (proposed.length === 0) return undefined;
 	const months = [...new Set(proposed.map(({ input }) => monthOf(input.on)))].toSorted();
 	const first = months[0] ?? '',

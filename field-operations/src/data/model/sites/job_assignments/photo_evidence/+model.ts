@@ -1,7 +1,8 @@
 import { model } from '@norbital-ai/fuselage';
 import * as Effect from 'effect/Effect';
-import { memberKeys, senderMemberId } from '../../../../../lib/dispatch.js';
-import { photoSourceKey } from '../../../../../lib/photo-integrity.js';
+import { memberKeys } from '../../../../../service/dispatch/io.js';
+import { senderMemberId } from '../../../../../service/dispatch/+service.js';
+import { photoSourceKey } from '../../../../../service/photo_integrity/+service.js';
 
 const PROBE = { vector: { kind: 'number', many: true } } as const;
 

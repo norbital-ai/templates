@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { canManageHr } from '../../../lib/ui/scopes/hr_viewer.js';
+	import { canManageHr } from '../../../service/hr_access/+service.js';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { open_record, Table } from '@norbital-ai/ui';
 	import EventPage from '../../../lib/ui/events/event_page.svelte';

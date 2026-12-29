@@ -1,5 +1,5 @@
 import { automation } from '@norbital-ai/fuselage';
-import { planRebookings, type Rebooking } from '../lib/appointment-recovery.js';
+import { planRebookings, type Rebooking } from '../service/recovery/io.ts';
 
 export default automation({
 	mode: 'call',

@@ -9,16 +9,18 @@
 		Dialog,
 		EmptyState,
 		InputGroup,
+		format,
 		label,
 		open_record,
 		sum_money,
 		Table,
 		Tabs,
+		Tooltip,
 		type Row
 	} from '@norbital-ai/ui';
 	import { PersistedState } from '@norbital-ai/ui/behaviors';
 	import { AppShell, Inline, Stack } from '@norbital-ai/ui/layout';
-	import type { Id } from '@norbital-ai/fuselage';
+	import { id_of, type Id } from '@norbital-ai/fuselage';
 	import { ledgerBlocked, ledgersRead } from '../../../integration/kingdee/ledger.js';
 	import OrderStatusBadge from '../../../lib/ui/order-status-badge.svelte';
 	import OverlayFailure from '../../../lib/ui/overlay-failure.svelte';
@@ -29,16 +31,57 @@
 		orderMapping,
 		orderSetupMessage
 	} from '../../../integration/kingdee/configuration.js';
-	import { linkDrafts } from './link-orders.js';
-	import { Period, periodRange } from '../../../lib/period.js';
-	import { orderTotals, orderTotalsReads } from '../../../lib/order-totals.js';
+	import type { ActFailure, ProtocolFailed } from '@norbital-ai/fuselage/errors';
+	import { PlainDate } from '@norbital-ai/fuselage';
+	import { periodRange, periodSteps, type Period } from '../../../service/period/+service.js';
+
+	const linkDrafts = <Draft, Linked>(
+		drafts: readonly Draft[],
+		link: (drafts: readonly Draft[]) => Effect.Effect<Linked, ActFailure | ProtocolFailed>
+	) =>
+		link(drafts).pipe(
+			Effect.map((linked) => ({ linked, unlinked: [] })),
+			Effect.catchTag(['ActRefused', 'ActConflict'], () =>
+				Effect.map(
+					Effect.partition(drafts, (draft) =>
+						Effect.mapError(link([draft]), (failure) => ({ draft, failure }))
+					),
+					([linked, unlinked]) => ({ linked: linked[0], unlinked })
+				)
+			)
+		);
+
+	const PeriodSchema = Schema.Struct({
+		step: Schema.Literals(periodSteps),
+		on: Schema.NullOr(
+			Schema.declare(
+				(value): value is PlainDate => typeof value === 'string' && PlainDate.parse(value) === value
+			)
+		)
+	});
+	import {
+		orderScopes,
+		orderTotals,
+		ordersIn,
+		type OrderScope
+	} from '../../../service/order_trade/+service.js';
+	import { orderTotalsReads } from '../../../service/order_trade/io.js';
 	import DeliveryPlan from './delivery-plan.svelte';
-	import { orderScopes, ordersIn, type OrderScope } from '../../../lib/order-scope.js';
+	import {
+		orderShortages,
+		type Delivery,
+		type OrderShortageSummary
+	} from '../../../service/projection/+service.js';
+	import { stockProjection } from '../../../service/stock_availability/+service.js';
+	import { summarizeOrderPurchaseLinks } from '../../../service/purchase_link/+service.js';
+	import { displayUnit, isKgUnit, priceToDisplay } from '../../../service/quantities/+service.js';
+	import { shownText, shownUnit, stockReadFor } from '../../../lib/cover.js';
 	import PeriodPicker from '../../../lib/ui/period-picker.svelte';
 	import ReportScope from '../../../lib/ui/report-scope.svelte';
 	import OrderTotals from '../../../lib/ui/order-totals.svelte';
 	import OrderLinesSubtable, { inlineLinesOf, isLateOrder } from './order-lines-subtable.svelte';
 
+	const isOrderId = Schema.is(id_of('orders'));
 	const actor = $derived(ctx.actor?.kind === 'member' ? ctx.actor : null);
 	const canCreate = (direction: 'sales' | 'purchasing') =>
 		ctx.catalog?.orders?.create &&
@@ -55,13 +98,9 @@
 			)
 		)
 	);
-	const showPurchase = $derived(
-		Boolean(
-			actor?.admin ||
-			ctx.policies.some((policy) =>
-				['all_orders', 'procurement', 'manager', 'finance', 'logistics'].includes(policy)
-			)
-		)
+	const showPurchase = $derived(Boolean(ctx.catalog?.source_stock_commitments?.fields?.entries));
+	const showPlan = $derived(
+		Boolean(ctx.catalog?.stock_snapshots && ctx.catalog?.order_lines?.queries?.includes('past'))
 	);
 	const ledgers = $derived(
 		ctx.catalog?.sys_integration ? ctx.query.sys_integration(ledgersRead) : null
@@ -78,6 +117,7 @@
 		);
 	});
 	const commercial = $derived(ctx.catalog?.orders?.query === undefined);
+	const showSalesPoColumns = $derived(commercial && Boolean(ctx.catalog?.source_purchase_orders));
 	const lineFields = [
 		'id',
 		'product',
@@ -86,7 +126,8 @@
 		'quantity',
 		'unit',
 		'shipped_quantity',
-		'line_closed'
+		'line_closed',
+		'reserved'
 	];
 	const orderInclude = $derived({
 		lines: {
@@ -98,6 +139,8 @@
 						'tax_rate',
 						'total',
 						'currency',
+						'purchase_order',
+						'purchase_order_line',
 						'purchase_order_no'
 					]
 				: lineFields,
@@ -106,6 +149,20 @@
 		},
 		'lines.packaging': { fields: ['name'] },
 		'lines.group': { fields: ['estimated_delivery_date'] },
+		...(showSalesPoColumns
+			? {
+					'lines.purchase_order': {
+						fields: ['number', 'ordered_on', 'currency', 'kingdee']
+					},
+					'lines.purchase_order.lines': {
+						fields: ['product', 'unit_price', 'currency', 'unit'],
+						limit: 50
+					},
+					'lines.purchase_order_line': {
+						fields: ['product', 'unit_price', 'currency', 'unit']
+					}
+				}
+			: {}),
 		...(commercial
 			? {
 					transactions: {
@@ -116,20 +173,95 @@
 				}
 			: {})
 	});
-	// a notice about a delivery opens the page on the plan
+	// a notice about a delivery opens the page on the plan (when policy grants plan access)
 	const linkedTab =
 		typeof location === 'undefined' ? null : new URL(location.href).searchParams.get('tab');
-	let tab = $state(linkedTab === 'plan' ? 'plan' : purchaseOnly ? 'purchasing' : 'sales');
+	let chosenTab = $state(linkedTab === 'plan' ? 'plan' : purchaseOnly ? 'purchasing' : 'sales');
+	const tab = $derived(
+		chosenTab === 'plan' && !showPlan
+			? purchaseOnly
+				? 'purchasing'
+				: 'sales'
+			: chosenTab === 'purchasing' && !showPurchase
+				? 'sales'
+				: chosenTab
+	);
 	// one period for both sides, by the date each order was signed, kept with the viewer: every order until one is picked
 	const day = ctx.clock('day');
 	const period = new PersistedState<Period>(
 		'trade:orders-period',
 		{ step: 'all', on: null },
-		{ schema: Period }
+		{ schema: PeriodSchema }
 	);
 	const range = $derived(periodRange(period.current, day.today));
 	// what is still open, each time the page opens
 	let scope = $state<OrderScope>('active');
+	let onlyAtRisk = $state(false);
+	// Live per-warehouse stock projection on the Sales tab: flags unfulfillable SOs without extra per-row reads.
+	const salesStockRead = $derived(
+		tab === 'sales' && Boolean(ctx.catalog?.stock_snapshots) ? stockReadFor(ctx) : null
+	);
+	const salesProjected = $derived(
+		salesStockRead?.current
+			? stockProjection(salesStockRead.current.answer, {
+					today: day.today,
+					others: salesStockRead.current.others.rows
+				})
+			: null
+	);
+	const shortagesByOrder = $derived<ReadonlyMap<Id<'orders'>, OrderShortageSummary>>(
+		salesProjected ? orderShortages(salesProjected.products) : new Map()
+	);
+	const deliveryByLine = $derived.by(() => {
+		const map = new Map<
+			Id<'order_lines'>,
+			{ readonly delivery: Delivery; readonly unit: string | null }
+		>();
+		if (!salesProjected) return map;
+		for (const product of salesProjected.products) {
+			for (const delivery of product.projection.deliveries) {
+				if (delivery.line.kind === 'order' && delivery.line.line !== null) {
+					map.set(delivery.line.line, { delivery, unit: product.parts.unit });
+				}
+			}
+		}
+		return map;
+	});
+	const atRiskOrderIds = $derived.by(() => {
+		const ids = new Set<Id<'orders'>>(shortagesByOrder.keys());
+		if (salesProjected) {
+			for (const product of salesProjected.products) {
+				for (const { why, line } of product.projection.uncounted) {
+					if (
+						why === 'passed' &&
+						line.kind === 'order' &&
+						line.direction === 'sales' &&
+						line.orderId !== null
+					) {
+						ids.add(line.orderId);
+					}
+				}
+			}
+		}
+		return [...ids];
+	});
+	const shortBadgeText = (summary: OrderShortageSummary) =>
+		summary.singleUnit !== null && summary.totalShort !== null
+			? ctx.t('orders.list.short_badge', {
+					by: `−${shownText(ctx, summary.totalShort, summary.singleUnit) ?? ''} ${shownUnit(ctx, summary.singleUnit)}`
+				})
+			: ctx.t('orders.list.short_multi', { count: summary.lines.length });
+	const shortTooltipText = (summary: OrderShortageSummary) =>
+		summary.lines
+			.map((line) => {
+				const u = shownUnit(ctx, line.unit);
+				const by = shownText(ctx, line.by, line.unit) ?? '';
+				const left = shownText(ctx, line.left, line.unit);
+				const bal =
+					left !== null ? ` (${ctx.t('orders.fulfillment.balance', { left, unit: u })})` : '';
+				return `${line.product} · ${line.day} · −${by} ${u}${bal}`;
+			})
+			.join('\n');
 	// what the listed orders add up to, under their list, for whoever reads orders with their prices; what is archived
 	// or void was never a sale or a purchase, so it adds up to nothing
 	const totalled = $derived(
@@ -250,12 +382,88 @@
 </script>
 
 {#snippet orderStatusCell({ row }: { field: string; row: Row })}
-	<Inline align="center" gap="xs">
+	{@const orderId = isOrderId(row['id']) ? row['id'] : null}
+	{@const short = row['active'] === true && orderId ? shortagesByOrder.get(orderId) : undefined}
+	<Inline align="center" gap="xs" class="flex-wrap">
 		<OrderStatusBadge {ctx} {row} />
 		{#if isLateOrder(row, day.today)}
 			<Badge variant="destructive">{ctx.t('orders.groups.late')}</Badge>
 		{/if}
+		{#if short}
+			<Tooltip
+				text={shortTooltipText(short)}
+				side="bottom"
+				content_class="max-w-80 whitespace-pre-line"
+			>
+				{#snippet trigger({ props })}
+					<Badge {...props} tabindex={0} variant="destructive" class="cursor-help tabular-nums">
+						{shortBadgeText(short)}
+					</Badge>
+				{/snippet}
+			</Tooltip>
+		{/if}
 	</Inline>
+{/snippet}
+{#snippet poNumberCell({ row }: { row: Row })}
+	{@const summary = summarizeOrderPurchaseLinks(inlineLinesOf(row))}
+	{#if summary.poNumbers.length === 0}
+		<span class="text-muted-foreground">—</span>
+	{:else}
+		{@const primary = summary.poNumbers[0] ?? ''}
+		{@const extra = summary.poNumbers.length - 1}
+		<span class="inline-flex items-center gap-1 font-mono text-xs tabular-nums">
+			{#if summary.firstPoId}
+				<button
+					type="button"
+					class="underline decoration-dotted underline-offset-2 hover:text-brand"
+					onclick={(e) => {
+						e.stopPropagation();
+						if (summary.firstPoId) open_record('orders', summary.firstPoId);
+					}}
+				>
+					{primary}
+				</button>
+			{:else}
+				<span>{primary}</span>
+			{/if}
+			{#if extra > 0}
+				<Badge variant="outline">+{extra}</Badge>
+			{/if}
+		</span>
+	{/if}
+{/snippet}
+{#snippet poUnitPriceCell({ row }: { row: Row })}
+	{@const summary = summarizeOrderPurchaseLinks(inlineLinesOf(row))}
+	{#if summary.prices.length === 0}
+		<span class="text-muted-foreground">—</span>
+	{:else}
+		{@const first = summary.prices[0]}
+		{#if first}
+			{@const shown = priceToDisplay(first.unitPrice, first.unit) ?? first.unitPrice}
+			{@const scale = isKgUnit(first.unit) ? 2 : 4}
+			{@const u = displayUnit(first.unit, ctx.locale) || first.unit || ''}
+			<span class="tabular-nums text-xs">
+				{first.currency ? `${first.currency} ` : ''}{format({ kind: 'decimal', scale }, shown, {
+					locale: ctx.locale
+				})}{u ? `/${u}` : ''}{#if summary.prices.length > 1}{' '}(+{summary.prices.length - 1}){/if}
+			</span>
+		{/if}
+	{/if}
+{/snippet}
+{#snippet poDateCell({ row }: { row: Row })}
+	{@const summary = summarizeOrderPurchaseLinks(inlineLinesOf(row))}
+	{#if summary.poDates.length === 0}
+		<span class="text-muted-foreground">—</span>
+	{:else}
+		{@const first = summary.poDates[0]}
+		{#if first}
+			<span class="tabular-nums text-xs">
+				{format({ kind: 'date' }, first, {
+					locale: ctx.locale
+				})}{#if summary.poDates.length > 1}{' '}(+{summary.poDates.length - 1}){/if}
+			</span>
+		{/if}
+	{/if}
 {/snippet}
 {#snippet balanceCell({ row }: { row: Row })}
 	{#if !row['linked'] || !row['active'] || !row['line_count']}
@@ -292,11 +500,28 @@
 			paginate={false}
 			on_change={(next) => (period.current = next)}
 		/>
+		{#if tab === 'sales' && (atRiskOrderIds.length > 0 || onlyAtRisk)}
+			<Button
+				type="button"
+				variant={onlyAtRisk ? 'destructive' : 'outline'}
+				onclick={() => (onlyAtRisk = !onlyAtRisk)}
+			>
+				{ctx.t('orders.list.at_risk_filter', { count: atRiskOrderIds.length })}
+			</Button>
+		{/if}
 	</ReportScope>
 {/snippet}
 {#snippet orders(direction: 'sales' | 'purchasing')}
 	{#snippet orderLinesDetail(row: Row)}
-		<OrderLinesSubtable {ctx} order={row} {direction} {commercial} />
+		<OrderLinesSubtable
+			{ctx}
+			order={row}
+			{direction}
+			{commercial}
+			delivery_of={direction === 'sales' && salesProjected
+				? (lineId) => deliveryByLine.get(lineId) ?? null
+				: undefined}
+		/>
 	{/snippet}
 	<Table
 		{ctx}
@@ -306,6 +531,7 @@
 		where={{
 			...ordersIn[scope],
 			direction: { eq: direction },
+			...(direction === 'sales' && onlyAtRisk ? { id: { in: atRiskOrderIds } } : {}),
 			...(range ? { ordered_on: { gte: range.from, lt: range.until } } : {})
 		}}
 		order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
@@ -324,7 +550,33 @@
 			},
 			{ field: 'open_line_count', cell: balanceCell },
 			...(ctx.catalog?.orders?.fields?.total ? (['total'] as const) : []),
-			'owner'
+			'owner',
+			...(direction === 'sales' && showSalesPoColumns
+				? [
+						{
+							field: 'lines' as const,
+							label: ctx.t('models.order_lines.fields.purchase_order_no'),
+							width: 150,
+							hide: 'narrow' as const,
+							cell: poNumberCell
+						},
+						{
+							field: 'groups' as const,
+							label: ctx.t('orders.po_link.unit_price'),
+							width: 136,
+							align: 'end' as const,
+							hide: 'narrow' as const,
+							cell: poUnitPriceCell
+						},
+						{
+							field: 'amendments' as const,
+							label: ctx.t('orders.po_link.date'),
+							width: 112,
+							hide: 'narrow' as const,
+							cell: poDateCell
+						}
+					]
+				: [])
 		]}
 		selection_matrix_aggregation={{
 			...(ctx.catalog?.orders?.fields?.total
@@ -413,7 +665,7 @@
 	{/snippet}
 	<Tabs
 		value={tab}
-		on_value_change={(next) => (tab = next)}
+		on_value_change={(next) => (chosenTab = next)}
 		tabs={[
 			...(purchaseOnly
 				? []
@@ -421,9 +673,7 @@
 			...(showPurchase
 				? [{ name: 'purchasing', title: ctx.t('component.purchase_orders'), body: purchases }]
 				: []),
-			...(ctx.catalog?.stock_snapshots
-				? [{ name: 'plan', title: ctx.t('plan.title'), body: plan }]
-				: [])
+			...(showPlan ? [{ name: 'plan', title: ctx.t('plan.title'), body: plan }] : [])
 		]}
 	/>
 </AppShell>

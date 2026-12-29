@@ -3,10 +3,7 @@ import {
 	accountsOf,
 	latestLeft
 } from '../../../data/model/employee_profile/employee_balance/service/core.js';
-import {
-	loansOf,
-	owing
-} from '../../../data/model/entry/loan_catalog_entry/service/loan_settlement.js';
+import { loansOf, owing } from '../../../data/model/entry/loan_catalog_entry/service/loan_owed.js';
 import type { PersonRead, StintRow } from './person_read.svelte.js';
 
 /**

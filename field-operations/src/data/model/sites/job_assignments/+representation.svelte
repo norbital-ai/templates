@@ -27,7 +27,7 @@
 	import { Cluster, Column, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { Array as Arr, Option, Schema } from 'effect';
 	import Conversation from '../../../../lib/conversation.svelte';
-	import { isController } from '../../../../lib/dispatch.js';
+	import { isController } from '../../../../service/dispatch/+service.js';
 	import SuspicionPanel from '../../../../lib/suspicion-panel.svelte';
 
 	type AssignMode = 'member' | 'contact';

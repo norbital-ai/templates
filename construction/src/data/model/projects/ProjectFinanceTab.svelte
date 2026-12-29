@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Row, Where } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { everyPage, type PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Popover,
 		Alert,
@@ -19,19 +19,19 @@
 		Tabs
 	} from '@norbital-ai/ui';
 	import { Bound, Cluster, Grid, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
-	import { BigDecimal } from 'effect';
-	import { computeCatalogCashflowBreakdown } from '../../../lib/commercial/analytics.js';
+	import { mulDecimal, subDecimal } from '@norbital-ai/fuselage/pure';
+	import { computeCatalogCashflowBreakdown } from '../../../service/commercial_analytics/+service.js';
 	import {
 		clampPct,
 		divSafe,
 		formatTrimmed,
 		HUNDRED,
+		isPositiveDecimal,
 		moneyStr,
 		toDecimal,
 		toNumber,
 		ZERO
-	} from '../../../lib/commercial/decimal.js';
-	import { everyRow } from '../../../lib/every-row.js';
+	} from '../../../service/decimal/+service.js';
 	import {
 		adhocLedgerCosts,
 		adhocTotalsRead,
@@ -41,7 +41,7 @@
 		IN_FORCE,
 		negativeCreditsRead,
 		projectCashflow
-	} from './cashflow.js';
+	} from '../../../service/project_cashflow/+service.js';
 
 	let {
 		ctx,
@@ -148,12 +148,12 @@
 
 	const contractLinesQuery = $derived(
 		activeTab === 'ledger'
-			? everyRow((after) => ctx.query.contracts(contractLinesRead(record.id, after)))
+			? everyPage((after) => ctx.query.contracts(contractLinesRead(record.id, after)))
 			: null
 	);
 	const documentLinesQuery = $derived(
 		activeTab === 'ledger'
-			? everyRow((after) => ctx.query.commercial_documents(documentLinesRead(record.id, after)))
+			? everyPage((after) => ctx.query.commercial_documents(documentLinesRead(record.id, after)))
 			: null
 	);
 	const adhocTotalsQuery = $derived(
@@ -185,8 +185,8 @@
 			toDecimal(contracts.rows.find((r) => r.key.direction === direction)?.sum?.contract_value);
 		const revised = contractSum('upstream');
 		const downstream = contractSum('downstream');
-		const marginPct = BigDecimal.isPositive(revised)
-			? BigDecimal.multiply(divSafe(BigDecimal.subtract(revised, downstream), revised), HUNDRED)
+		const marginPct = isPositiveDecimal(revised)
+			? mulDecimal(divSafe(subDecimal(revised, downstream), revised), HUNDRED)
 			: ZERO;
 
 		const cash = projectCashflow(bills.rows, negative.rows, today);

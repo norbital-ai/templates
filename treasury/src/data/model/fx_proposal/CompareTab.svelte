@@ -3,7 +3,7 @@
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Table, TableSkeleton } from '@norbital-ai/ui';
-	import { dealView, odds, pairHistory, play, toFxDealRow } from '../../../lib/fx.js';
+	import { dealView, odds, pairHistory, play, toFxDealRow } from '../../../service/fx/+service.ts';
 	import {
 		CHANGES,
 		cachedReport,

@@ -19,8 +19,8 @@
 		type Value
 	} from '@norbital-ai/ui';
 	import { Grid, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { decodeNotes } from '../../../lib/notes.js';
-	import { CONVERTIBLE } from '../../../lib/products.js';
+	import { decodeNotes } from '../../../service/notes/+service.ts';
+	import { CONVERTIBLE } from '../../../service/products/+service.ts';
 	import {
 		CHANGES,
 		cachedReport,

@@ -2,10 +2,14 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 import { id_of, type Id } from '@norbital-ai/fuselage';
 import { Option, Schema } from 'effect';
-import { JsonObject } from '../../../../lib/contracts.js';
-import { isJsonObject, numberOf, stableJson } from '../../../../lib/foundation.js';
-import type { Law } from '../../jurisdiction/service/law.js';
-import { at, paysFee, text, TaxYear, type TaxPerson } from './tax_people.js';
+import {
+	isJsonObject,
+	numberOf,
+	stableJson,
+	type JsonObject
+} from '../../../../service/foundation/+service.js';
+import type { Law } from '../../../../service/law_fold/+service.js';
+import { TaxJsonObject, at, paysFee, text, TaxYear, type TaxPerson } from './tax_schema.js';
 import { boxTotal, cents, FormRules } from './tax_return.js';
 import { idTypeOf } from './ir8a.js';
 import { digits, identityCard, passport, marital, registration, grossOf } from './lhdn.js';
@@ -76,7 +80,7 @@ export const TaxFigures = Schema.Struct({
 	problems: Schema.Array(Schema.String),
 	country: Schema.String,
 	/** What the forms print from the law itself (`lawFigures`). */
-	lookup: JsonObject,
+	lookup: TaxJsonObject,
 	tax: TaxYear
 });
 export type TaxFigures = typeof TaxFigures.Type;

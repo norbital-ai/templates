@@ -1,7 +1,8 @@
 import { DateTime, Effect } from 'effect';
 import { automation, new_id, PlainDate } from '@norbital-ai/fuselage';
-import { learnLegs, loadPool, settingsOf } from '../lib/dispatch.js';
-import { epochMs } from '../lib/format.js';
+import { learnLegs, loadPool, settingsOf } from '../service/dispatch/io.ts';
+import { epochMs } from '../service/pool/+service.ts';
+import { zoneClock } from '../service/pool/io.ts';
 import {
 	availableSlots,
 	BOOKING_AHEAD,
@@ -12,7 +13,7 @@ import {
 	occurrences,
 	REPEATS,
 	type Point
-} from '../lib/matching.js';
+} from '../service/matching/+service.ts';
 
 const MAX_SYNC_TIMED_ORIGIN_CELLS = 10;
 
@@ -82,7 +83,7 @@ export default automation({
 			);
 		const from = midnight(ctx.today);
 		const last = midnight(PlainDate.addDays(ctx.today, booking_horizon_days - 1));
-		const until = occurrences(last, input.repeat, BOOKING_AHEAD, ctx.tz).at(-1) ?? last;
+		const until = occurrences(last, input.repeat, BOOKING_AHEAD, zoneClock(ctx.tz)).at(-1) ?? last;
 		const pool = yield* loadPool(ctx, from, until, [location]);
 		const wantSkill = normalizeSkill(service.skill);
 		const preferred = input.provider == null ? [] : [input.provider];
@@ -157,7 +158,7 @@ export default automation({
 		const estimated =
 			location === null ||
 			uncached.length > timed.length ||
-			lookups(scopedPool, [location], ctx.tz).some((leg) => !drive.has(leg)) ||
+			lookups(scopedPool, [location], zoneClock(ctx.tz)).some((leg) => !drive.has(leg)) ||
 			timed.some((place) =>
 				[legOf(location, place), legOf(place, location)].some(
 					(leg) => leg !== null && !drive.has(leg)
@@ -167,7 +168,7 @@ export default automation({
 			{ skill: service.skill, minutes: service.duration_minutes, location },
 			days,
 			scopedPool,
-			ctx.tz,
+			zoneClock(ctx.tz),
 			ctx.now,
 			input.repeat,
 			BOOKING_AHEAD,

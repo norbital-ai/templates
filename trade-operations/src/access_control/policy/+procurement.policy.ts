@@ -4,10 +4,9 @@ import {
 	localContacts,
 	ownProfile,
 	purchasing,
-	pureLinkUpdate,
-	review,
-	scopedOrders
-} from '../../lib/order-review.js';
+	pureLinkUpdate
+} from '../../service/order_review/+service.js';
+import { review, scopedOrders } from '../../service/order_review/io.js';
 
 const own = { order: { is: { direction: { eq: 'purchasing' } } } } as const;
 const billed = { direction: { eq: 'purchasing' }, order: { is_null: false } } as const;
@@ -82,7 +81,13 @@ export default policy({
 		order_groups: batched,
 		order_lines: {
 			...batched,
-			queries: { ...batched.queries, brands: { where: own }, flow: flowing, traded: { where: own } }
+			queries: {
+				...batched.queries,
+				past: { where: own },
+				brands: { where: own },
+				flow: flowing,
+				traded: { where: own }
+			}
 		},
 		order_files: {
 			read: { where: own, history: true },

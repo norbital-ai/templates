@@ -1,8 +1,9 @@
 import { automation, type WriteInput } from '@norbital-ai/fuselage';
 import { DateTime } from 'effect';
-import { loadPool } from '../lib/dispatch.js';
-import { epochMs } from '../lib/format.js';
-import { closedSlot, rank, type Slot } from '../lib/matching.js';
+import { loadPool } from '../service/dispatch/io.ts';
+import { epochMs } from '../service/pool/+service.ts';
+import { zoneClock } from '../service/pool/io.ts';
+import { closedSlot, rank, type Slot } from '../service/matching/+service.ts';
 
 export default automation({
 	mode: 'call',
@@ -45,7 +46,7 @@ export default automation({
 						(p) => p.id !== a.provider && p.id !== a.unavailable_provider
 					)
 				},
-				ctx.tz
+				zoneClock(ctx.tz)
 			)[0];
 			if (best !== undefined)
 				busy.push({

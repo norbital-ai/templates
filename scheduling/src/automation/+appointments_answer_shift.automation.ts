@@ -1,5 +1,5 @@
 import { automation } from '@norbital-ai/fuselage';
-import { answerShift, ownAppointments } from '../lib/appointment-recovery.js';
+import { answerShift, ownAppointments } from '../service/recovery/io.ts';
 
 export default automation({
 	mode: 'call',

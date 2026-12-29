@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { automation } from '@norbital-ai/fuselage';
-import { targetOf } from '../lib/dispatch.js';
+import { targetOf } from '../service/dispatch/+service.ts';
 
 const ERASED = 'Erased';
 

@@ -1,6 +1,6 @@
 import { msg, sync, type Finding, type QueryRow } from '@norbital-ai/fuselage';
 import { BigDecimal, Option } from 'effect';
-import { TRADE_SPECIALTIES } from '../../../lib/trades.js';
+import { TRADE_SPECIALTIES } from '../../../service/trades/+service.js';
 
 const CATEGORIES = ['bim_asset', 'additional_cost'] as const;
 const DISCIPLINES = [

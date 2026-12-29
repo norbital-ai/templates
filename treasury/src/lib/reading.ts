@@ -1,21 +1,9 @@
-import type { Id } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import type { use_act } from '@norbital-ai/ui';
 import { Effect } from 'effect';
+import type { ReadDocument } from '../service/attention/+service.js';
 
-type Reading<M extends 'bank_document' | 'fx_document' | 'fx_proposal'> = {
-	readonly model: M;
-	readonly id: Id<M>;
-	readonly revision: number;
-	readonly read_status: string;
-};
-/** A document a page can send back to its reader, and where its last reading stands. */
-export type ReadDocument =
-	| { readonly model: 'facility_form'; readonly id: Id<'facility_form'> }
-	| { readonly model: 'purchase_order'; readonly id: Id<'purchase_order'> }
-	| Reading<'bank_document'>
-	| Reading<'fx_document'>
-	| Reading<'fx_proposal'>;
+export type { ReadDocument };
 
 /**
  * Reads a document again. One still waiting (and every order and financing request, read from documents of their own)

@@ -14,7 +14,12 @@
 		RecordShell
 	} from '@norbital-ai/ui';
 	import { Scroll, Stack } from '@norbital-ai/ui/layout';
-	import { bullets, leadValues, renderSteps, VARIABLES } from '../../../lib/outreach.js';
+	import {
+		bullets,
+		leadValues,
+		renderSteps,
+		VARIABLES
+	} from '../../../service/outreach/+service.js';
 
 	let { view, ctx }: { view: RecordView<'sequences'>; ctx: PageContext } = $props();
 	const uid = $props.id();

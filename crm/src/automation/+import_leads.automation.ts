@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { automation } from '@norbital-ai/fuselage';
-import { companyKey, leadsFromSheet, planLeads, type Lead } from '../lib/leads.js';
+import { companyKey, leadsFromSheet, planLeads, type Lead } from '../service/leads/+service.js';
 
 /**
  * Leads into the one company table: an uploaded CSV or spreadsheet (started by a person), or the Apollo contacts the

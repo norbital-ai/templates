@@ -1,6 +1,6 @@
 import { automation, PlainDate } from '@norbital-ai/fuselage';
 import { DateTime, Effect } from 'effect';
-import { cap, normalizeActionTitle, PROMPT_MAX, transcriptPrompt } from '../lib/ai.js';
+import { cap, normalizeActionTitle, PROMPT_MAX, transcriptPrompt } from '../service/ai/+service.js';
 
 export default automation({
 	description: 'automations.meeting_notes.description',

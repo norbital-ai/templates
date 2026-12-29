@@ -1,7 +1,7 @@
 import { model } from '@norbital-ai/fuselage';
-import { TRADE_SPECIALTIES } from '../../../../lib/trades.js';
-import { validateProjectZones } from '../../../../lib/zones.js';
-import { findProjectScopedRefViolation } from '../model-guards.js';
+import { TRADE_SPECIALTIES } from '../../../../service/trades/+service.js';
+import { validateProjectZones } from '../../../../service/project_zones/io.js';
+import { findProjectScopedRefViolation } from '../../../../service/project_guards/+service.js';
 
 export default model('tasks', {
 	description: 'models.tasks.description',

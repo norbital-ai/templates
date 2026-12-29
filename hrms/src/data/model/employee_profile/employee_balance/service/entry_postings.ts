@@ -1,23 +1,19 @@
 import { PlainDate, type CarriedWrites, type Id } from '@norbital-ai/fuselage';
 import { Effect } from 'effect';
-import { covers } from '../../../../../lib/dated.js';
+import { covers } from '../../../../../service/dated/+service.js';
 import {
 	Refusal,
 	addMonths,
+	byStint,
 	isJsonObject,
 	jsonObject,
-	objectsOf,
-	type JsonObject
-} from '../../../../../lib/foundation.js';
-import {
-	byStint,
-	idsOf,
 	objectValue,
-	queryRows,
+	objectsOf,
 	refId,
-	type Reader
-} from '../../../../../lib/reads.js';
-import { eventsOf, periodOn, totalsScope, type PeriodKey, type Wanted } from './core.js';
+	type JsonObject
+} from '../../../../../service/foundation/+service.js';
+import { idsOf, queryRows, type Reader } from '../../../../../service/reads/io.js';
+import { periodOn, totalsScope, type PeriodKey, type Wanted } from './core.js';
 import { employerOn } from '../../../entity/service/company.js';
 import { validateRegistered, type Operation } from '../../../jurisdiction/service/registrations.js';
 import { employmentOn, startsOf, type Parts, type Starts } from '../../service/person.js';
@@ -39,45 +35,19 @@ import {
 	claimWanted,
 	leaveWanted,
 	payslipLeave,
+	personOf,
+	standingIn,
 	type Family,
 	type RowDay,
 	type RowOn
 } from './posting_plans.js';
 
+export { personOf, standingIn };
+
 export const rowOfCatalog = (row: JsonObject): LeaveRow => ({
 	code: String(row.code),
 	lookup: objectValue(row.lookup)
 });
-/**
- * The facts a leave row can read about a person, from their employment (`employmentOn`) and their employer as they stand
- * on the day. Its rule reads the starts worked out from the stints as the employment's `service_started_on` and
- * `employment_started_on`.
- */
-export const personOf = (
-	contract: JsonObject,
-	starts: Starts,
-	employer?: JsonObject,
-	workEvents: readonly JsonObject[] = []
-): LeavePerson => {
-	const payroll = objectValue(contract.payroll);
-	const extension = objectValue(contract.statutory_parameters);
-	const facts = Object.fromEntries(
-		Object.entries(extension).filter(([key]) => key !== 'statutory')
-	);
-	const employerExtension = objectValue(employer?.statutory_parameters ?? {});
-	return {
-		started: starts.service_started_on,
-		partTime: contract.engagement === 'PART_TIME',
-		gender: typeof payroll.gender === 'string' ? payroll.gender : null,
-		maritalStatus: typeof payroll.marital_status === 'string' ? payroll.marital_status : null,
-		terms: objectValue(contract.terms),
-		facts,
-		stateOwned: employerExtension.state_owned === true,
-		workEvents,
-		employment: { ...contract, ...starts },
-		...(employer === undefined ? {} : { employer })
-	};
-};
 
 /** Rows read, by model. */
 export type Found = Readonly<Record<string, readonly JsonObject[] | undefined>>;
@@ -369,18 +339,6 @@ export const rowsBy =
 		const row = stand?.rowOf(family, code);
 		return stand === undefined || row === undefined ? undefined : { ...stand, ...row };
 	};
-/** An employment as it stands on a day (`employmentOn`), with the starts of its service, as a row of a law reads it. */
-export const standingIn = (
-	scope: string,
-	contract: JsonObject,
-	starts: Starts,
-	...facts: [employer?: JsonObject, workEvents?: readonly JsonObject[]]
-): Omit<RowDay, 'lookup' | 'payout'> => ({
-	person: personOf(contract, starts, ...facts),
-	subject: { scope, started: starts.service_started_on, events: eventsOf(contract) },
-	employed: starts.employment_started_on,
-	previous: starts.previous
-});
 /** A stint on a day: its employment as it stands then, under its company's law of that day; none where no law holds. */
 type StintStand = Stand & { readonly contract: JsonObject; readonly law: Law };
 export type StandOn = (day: string) => StintStand | undefined;

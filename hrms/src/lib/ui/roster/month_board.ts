@@ -9,7 +9,7 @@ import {
 	plannedShiftMinutes,
 	spanMinutes
 } from '../../../data/model/roster_entry/service/time_evidence.js';
-import { isIsoDate, isJsonObject } from '../../foundation.js';
+import { isIsoDate, isJsonObject } from '../../../service/foundation/+service.js';
 
 type EntryRow = Pick<
 	Row<'roster_entry'>,

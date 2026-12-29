@@ -15,8 +15,14 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { dealView, gainUsd, scenarios, toFxDealRow, watch } from '../../../lib/fx.js';
-	import { decodeNotes } from '../../../lib/notes.js';
+	import {
+		dealView,
+		gainUsd,
+		scenarios,
+		toFxDealRow,
+		watch
+	} from '../../../service/fx/+service.ts';
+	import { decodeNotes } from '../../../service/notes/+service.ts';
 	import {
 		CHANGES,
 		cachedReport,

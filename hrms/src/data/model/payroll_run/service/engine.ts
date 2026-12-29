@@ -1,7 +1,7 @@
-import type { Lookup } from '../../../../lib/contracts.js';
-import { UNITS } from '../../../../lib/contracts.js';
+import type { Lookup } from '../../../../service/contracts/io.js';
+import { UNITS } from '../../../../service/contracts/+service.js';
 import { contextReads } from '../../jurisdiction/service/expressions.js';
-import { isJsonObject, monthEndOf } from '../../../../lib/foundation.js';
+import { isJsonObject, monthEndOf } from '../../../../service/foundation/+service.js';
 import {
 	eventOn,
 	eventsOf,

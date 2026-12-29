@@ -41,9 +41,7 @@ services/
 
 ## Gates
 
-Run `fuselage check` to verify discovery, schema history, rules, and types; `fuselage test` for the
-workspace test suite; `fuselage build` when changing schema or producing a release artifact. Commit
-generated SQL files, `snapshot.json`, `migrations.lock.json`, and `physical.json` together.
+Run `fuselage check` to verify discovery, schema history, SQL/policy EXPLAIN plans, rules, and types; `fuselage verify` for manifest laws and colocated direct-import `src/service/*/+verify.tla.ts` specs; `fuselage build` when changing schema or producing a release artifact. Commit generated SQL files, `snapshot.json`, `migrations.lock.json`, and `physical.json` together.
 
 ## Invariants
 
@@ -52,9 +50,11 @@ generated SQL files, `snapshot.json`, `migrations.lock.json`, and `physical.json
   on both `appointments.create` and `appointments.update`).
 - No provider may hold overlapping non-cancelled appointments (enforced natively via `no_overlap`
   and in `appointments` write transforms).
-- `src/lib/appointment-state.ts` owns appointment `attention`, proposal-hold, ETA, and shift-check
+- `src/service/appointment_state/+service.ts` owns appointment `attention`, proposal-hold, ETA, and shift-check
   transitions across Board drags, direct edits, and automations, and enforces at most one shift
-  prompt per provider per local day.
+  prompt per provider per local day. Pure booking, recovery, dispatch, matching, pool, notices, and
+  notice-delivery rules live under `src/service/<domain>/+service.ts` with colocated `+verify.tla.ts`
+  specs and thin `src/service/<domain>/io.ts` adapters.
 - Retiring an active provider with future scheduled appointments must go through
   `providers_deactivate`; direct `active` to `inactive` edits are refused by policy and model guard.
 - `customers_erase` erases personal fields and purges history across `customers`, `bookings`,

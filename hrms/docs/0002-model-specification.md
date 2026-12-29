@@ -73,7 +73,7 @@ src/data/custom_field/
 
 `jurisdiction_code`, `effective_from`, optional `finding_id` (a `statutory_finding`), `law` (JSON).
 
-- `law` is keyed by family, then row code, then field, as [the seed specification](0003-jurisdiction-seed-specification.md#3-row-shapes) lays out. The shape is closed: `LawBlocks` and `LawRows` in `src/lib/contracts.ts` name every block and every field of a row. Nothing in a law has an id: a row's code is its key in its family, and rows name each other by code.
+- `law` is keyed by family, then row code, then field, as [the seed specification](0003-jurisdiction-seed-specification.md#3-row-shapes) lays out. The shape is closed: `LawBlocks` and `LawRows` in `src/service/contracts/io.ts` name every block and every field of a row. Nothing in a law has an id: a row's code is its key in its family, and rows name each other by code.
 - How the changes fold into the law on a day, what a write is checked for, and how a finding puts a change in force are in [the architecture](0001-hrms-calculation-architecture.md#3-the-law-by-date).
 - The ledger sync follows each write: at once for a change in force today, otherwise on its day.
 

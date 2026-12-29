@@ -14,8 +14,8 @@
 		Table
 	} from '@norbital-ai/ui';
 	import { Bound, Cluster, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { classifyFindingResolution } from '../../../lib/bim/remediation.js';
-	import type { SopRule } from '../../../lib/bim/schema.js';
+	import { classifyFindingResolution } from '../../../service/bim_remediation/+service.js';
+	import type { SopRule } from '../../../service/bim_schema/+service.js';
 
 	let {
 		ctx,

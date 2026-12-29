@@ -3,7 +3,7 @@
 	import { Alert, Button, ReadonlyMarkdown, Sheet, format, open_record } from '@norbital-ai/ui';
 	import { Cluster, Inline, Stack } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { TimelineItem } from './activity-timeline.js';
+	import type { TimelineItem } from '../service/activity_timeline/+service.js';
 
 	let { ctx, messages }: { ctx: PageContext; messages: readonly TimelineItem[] } = $props();
 	let visible = $state(20);

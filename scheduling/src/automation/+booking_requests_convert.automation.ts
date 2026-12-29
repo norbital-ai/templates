@@ -1,6 +1,6 @@
 import { automation } from '@norbital-ai/fuselage';
-import { bookRequests } from '../lib/booking.js';
-import { targetOf } from '../lib/dispatch.js';
+import { bookRequests } from '../service/booking/io.ts';
+import { targetOf } from '../service/dispatch/+service.ts';
 
 export default automation({
 	description: 'automations.booking_requests_convert.description',

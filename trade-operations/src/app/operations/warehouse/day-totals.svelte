@@ -2,9 +2,9 @@
 	// One product on one day in figures that add up: the balance before, changed by what the day moved, is the balance
 	// after. On a day that has passed they are Kingdee's books; today and after, what is planned.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import type { BigDecimal } from 'effect';
+	import type { ScaledDecimal } from '@norbital-ai/fuselage/pure';
 	import { shownText, shownUnit, signedText } from '../../../lib/cover.js';
-	import type { DayFigures } from '../../../lib/delivery-board.js';
+	import type { DayFigures } from '../../../service/delivery_board/+service.js';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 
 	let {
@@ -20,7 +20,7 @@
 		affected: number | null;
 	} = $props();
 	const told = (text: string | null) => (text === null ? '—' : `${text} ${shownUnit(ctx, unit)}`);
-	const plain = (value: BigDecimal.BigDecimal | null) => told(shownText(ctx, value, unit));
+	const plain = (value: ScaledDecimal | null) => told(shownText(ctx, value, unit));
 	const figures = $derived([
 		{ label: ctx.t('plan.day.before'), value: plain(day.before) },
 		...(day.kind === 'past'

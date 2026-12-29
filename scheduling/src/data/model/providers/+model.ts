@@ -1,8 +1,9 @@
 import { DateTime } from 'effect';
 import type { Instant, PlainDate } from '@norbital-ai/fuselage';
 import { model } from '@norbital-ai/fuselage';
-import { epochMs, toInstant } from '../../../lib/format.js';
-import { DAYS, normalizeSkill, type Point } from '../../../lib/matching.js';
+import { epochMs } from '../../../service/pool/+service.ts';
+import { toInstant } from '../../../service/pool/io.ts';
+import { DAYS, normalizeSkill, type Point } from '../../../service/matching/+service.ts';
 
 const dayAfter = (day: PlainDate, zone: string): Instant =>
 	toInstant(

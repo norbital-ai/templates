@@ -2,7 +2,11 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Checkbox, Combobox, FieldControl, Input } from '@norbital-ai/ui';
 	import { Grid, Inline, Stack } from '@norbital-ai/ui/layout';
-	import { FIELD_TYPES, type Field, type Section } from '../../../lib/document-type.js';
+	import {
+		FIELD_TYPES,
+		type Field,
+		type Section
+	} from '../../../service/document_type/+service.js';
 	import EntryList from './entry-list.svelte';
 
 	let {

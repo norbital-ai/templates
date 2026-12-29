@@ -2,7 +2,8 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { FormState } from '@norbital-ai/ui';
 	import { BigDecimal, Option } from 'effect';
-	import { inventoryCost, inventoryReads, purchaseLotCostRead } from '../../../../lib/lot-cost.js';
+	import { inventoryCost, purchaseLotCostRead } from '../../../../service/lot_cost/+service.js';
+	import { inventoryReads } from '../../../../service/lot_cost/io.js';
 
 	let {
 		form,

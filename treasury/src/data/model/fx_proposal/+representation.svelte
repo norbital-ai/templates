@@ -12,7 +12,7 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import SourceDocument from '../../../lib/SourceDocument.svelte';
-	import { decodeNotes } from '../../../lib/notes.js';
+	import { decodeNotes } from '../../../service/notes/+service.ts';
 	import { readAgain } from '../../../lib/reading.js';
 	import CompareTab from './CompareTab.svelte';
 	let { view, ctx }: { view: RecordView<'fx_proposal'>; ctx: PageContext } = $props();

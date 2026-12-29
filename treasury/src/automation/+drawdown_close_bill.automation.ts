@@ -6,8 +6,8 @@ import {
 	type AutomationCtx,
 	type Id
 } from '@norbital-ai/fuselage';
-import { CHARGES_INPUT, replaceStage } from '../lib/charges.js';
-import { CONVERTIBLE, PRODUCT_CODES } from '../lib/products.js';
+import { CHARGES_INPUT, replaceStage } from '../service/charges/+service.ts';
+import { CONVERTIBLE, PRODUCT_CODES } from '../service/products/+service.ts';
 
 export default automation({
 	mode: 'call',

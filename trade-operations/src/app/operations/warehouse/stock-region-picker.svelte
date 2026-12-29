@@ -2,7 +2,11 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Combobox, InputGroup } from '@norbital-ai/ui';
 	import ReportScope from '../../../lib/ui/report-scope.svelte';
-	import { scopeOf, type RegionStock, type StockScope } from '../../../lib/stock-availability.js';
+	import {
+		scopeOf,
+		type RegionStock,
+		type StockScope
+	} from '../../../service/stock_availability/+service.js';
 
 	let {
 		ctx,
@@ -33,7 +37,7 @@
 </script>
 
 <ReportScope label={ctx.t('reports.scope.filters')}>
-	<InputGroup label={ctx.t('models.warehouses.fields.group_code')} for="stock-region">
+	<InputGroup label={ctx.t('models.orders.fields.warehouse')} for="stock-region">
 		<Combobox
 			id="stock-region"
 			searchable={false}

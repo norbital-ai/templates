@@ -4,7 +4,7 @@
 // page so `one_open_per_party` holds natively in PostgreSQL.
 import { BigDecimal, Effect, Schema } from 'effect';
 import type { Id, InstanceId, Json, SnapshotQuery, SyncCtx } from '@norbital-ai/fuselage';
-import { hash } from '../../lib/commercial.js';
+import { hash } from '../../service/commercial/io.js';
 import {
 	allocateDeliverySlots,
 	approvedHashByFid,
@@ -20,7 +20,7 @@ import {
 	type CreditReleaseDeliveryAmount,
 	type CreditReleaseDeliveryItem,
 	type DeliveryNow
-} from '../../lib/credit-release.js';
+} from '../../service/credit_release/+service.js';
 import {
 	kingdeeCreditAccount,
 	kingdeeCreditPolicyOf,

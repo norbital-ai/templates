@@ -1,8 +1,9 @@
 import { automation, type WriteInput } from '@norbital-ai/fuselage';
 import { Effect, Result } from 'effect';
-import { CITE, PRINTED, blank, documentSource } from '../lib/documents.js';
-import { dealFrom, FX_PROPOSAL_READ, refKey, schedule } from '../lib/fx.js';
-import { encodeNote } from '../lib/notes.js';
+import { CITE, PRINTED, blank } from '../service/documents/+service.js';
+import { documentSource } from '../service/documents/io.js';
+import { dealFrom, FX_PROPOSAL_READ, refKey, schedule } from '../service/fx/+service.ts';
+import { encodeNote } from '../service/notes/+service.ts';
 
 const SYSTEM = [
 	"You read a banker's FX hedge proposal: an email, chat message or file offering one or more alternatives.",

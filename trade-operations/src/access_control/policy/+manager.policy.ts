@@ -1,16 +1,14 @@
 import { policy } from '@norbital-ai/fuselage';
 import {
-	assessLineUpdate,
 	flowing,
 	localContacts,
 	managerWritableOrder,
 	memberOf,
 	ownOrder,
 	releaseFields,
-	reviewRelease,
-	scopedOrders,
 	unlinkedOrders
-} from '../../lib/order-review.js';
+} from '../../service/order_review/+service.js';
+import { assessLineUpdate, reviewRelease, scopedOrders } from '../../service/order_review/io.js';
 
 // A manager's sales orders are their team's and those of every team under it: the team graph says who answers to
 // whom, and a salesperson still reads only their own. Purchasing is the managers' own desk.
@@ -132,6 +130,7 @@ export default policy({
 			queries: {
 				default: { where: team, history: true },
 				schedule: scheduled,
+				past: { where: team },
 				flow: flowing,
 				traded: { where: team }
 			},

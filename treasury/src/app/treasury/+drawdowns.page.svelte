@@ -6,7 +6,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Table, Tabs } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
-	import { WAITING_ADVICES } from '../../lib/attention.js';
+	import { WAITING_ADVICES } from '../../service/attention/+service.ts';
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	const pending = ctx.query.bank_document({

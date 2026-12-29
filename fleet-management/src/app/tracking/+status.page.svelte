@@ -13,6 +13,7 @@
 		StateBadge
 	} from '@norbital-ai/ui';
 	import { async_action } from '@norbital-ai/ui/effect';
+	import * as Effect from 'effect/Effect';
 	import {
 		AppShell,
 		Center,
@@ -37,18 +38,20 @@
 	let tokenInput = $state(initialToken);
 	let submittedToken = $state(initialToken);
 
-	const lookup = async_action((token: string) => ctx.run('track_delivery', { token }));
+	let settled = $state<{ readonly token: string; readonly delivery: DeliveryResult } | null>(null);
+	const lookup = async_action((token: string) =>
+		ctx.run('track_delivery', { token }).pipe(
+			Effect.tap((res) =>
+				Effect.sync(() => {
+					settled = { token, delivery: res.delivery };
+				})
+			)
+		)
+	);
 	type DeliveryResult = Extract<
 		typeof lookup.phase,
 		{ readonly status: 'succeeded' }
 	>['value']['delivery'];
-
-	let settled = $state<{ readonly token: string; readonly delivery: DeliveryResult } | null>(null);
-	$effect(() => {
-		if (lookup.phase.status === 'succeeded') {
-			settled = { token: submittedToken, delivery: lookup.phase.value.delivery };
-		}
-	});
 
 	const refreshing = $derived(lookup.phase.status === 'running');
 	const delivery = $derived(

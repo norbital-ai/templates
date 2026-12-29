@@ -1,5 +1,6 @@
 import { policy } from '@norbital-ai/fuselage';
-import { openDays, SCHEDULE_READ_GRANTS, scheduleReview } from './grants.js';
+import { SCHEDULE_READ_GRANTS } from '../../service/policy_grants/+service.js';
+import { openDays, scheduleReview } from '../../service/policy_grants/io.js';
 
 const SCHEDULE_CREATE_FIELDS = [
 	'employment_id',

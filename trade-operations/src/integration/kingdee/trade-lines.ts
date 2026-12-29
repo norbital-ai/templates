@@ -10,8 +10,8 @@ import {
 	type Json,
 	type SyncCtx
 } from '@norbital-ai/fuselage';
-import { currencyDigits } from '../../lib/purchase-listing.js';
-import { stepRange } from '../../lib/period.js';
+import { currencyDigits } from '../../service/quantities/+service.js';
+import { stepRange } from '../../service/period/+service.js';
 import { bills, directionsOf, type Bill, type Direction } from './bills.js';
 import {
 	kingdeeDeliveryCostAccount,

@@ -21,6 +21,8 @@
 	} from '@norbital-ai/ui';
 	import { Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import OrderImpact from '../order-impact.svelte';
+	import PurchaseOrderLinkPicker from '../purchase-order-link-picker.svelte';
+	import { resolvePurchaseLinkInfo } from '../../../../service/purchase_link/+service.js';
 	import { orderImpact } from '../../../../lib/order-impact.svelte.js';
 	import UnitPriceInput from '../../../../lib/ui/unit-price-input.svelte';
 	import UnitQuantityInput from '../../../../lib/ui/unit-quantity-input.svelte';
@@ -29,15 +31,15 @@
 		floorFor,
 		floorNetInUnit,
 		quoteBelowFloor
-	} from '../../../../lib/commercial.js';
+	} from '../../../../service/commercial/+service.js';
 	import {
 		displayUnit,
 		isKgUnit,
 		plainDecimal,
 		priceToDisplay
-	} from '../../../../lib/unit-display.js';
-	import { lineProductEditable } from '../../../../lib/order-review.js';
-	import { orderAllows, orderFormLock } from '../../../../lib/order-state.js';
+	} from '../../../../service/quantities/+service.js';
+	import { lineProductEditable } from '../../../../service/order_review/+service.js';
+	import { orderAllows, orderFormLock } from '../../../../service/order_state/+service.js';
 	let {
 		view,
 		ctx
@@ -54,6 +56,30 @@
 		parent ? ctx.query.orders({ name: 'row', where: { id: { eq: parent } }, limit: 1 }) : null
 	);
 	const header = $derived(order?.current?.rows[0]);
+	const linkedPoId = $derived(view.mode !== 'create' ? view.record.purchase_order : null);
+	const canReadPo = $derived(
+		Boolean(ctx.catalog?.source_purchase_orders && ctx.catalog?.orders?.fields?.kingdee)
+	);
+	const linkedPoRead = $derived(
+		linkedPoId && canReadPo
+			? ctx.query.orders({
+					name: 'default',
+					omit: [
+						'owner',
+						'party',
+						'ledger',
+						'payment_terms',
+						'contact',
+						'warehouse',
+						'groups',
+						'transactions',
+						'amendments'
+					],
+					where: { id: { eq: linkedPoId } },
+					limit: 1
+				})
+			: null
+	);
 	const reservable = $derived(
 		view.mode !== 'create' && header?.direction === 'sales' && Boolean(ctx.catalog?.stock_snapshots)
 	);
@@ -411,6 +437,86 @@
 		{/if}
 	</Stack>
 {/snippet}
+{#snippet purchaseOrderEditor(field: FieldEditor)}
+	<PurchaseOrderLinkPicker
+		{ctx}
+		product={selectedProductId}
+		purchase_order={field.form.id<'orders'>('purchase_order')}
+		purchase_order_line={field.form.id<'order_lines'>('purchase_order_line')}
+		purchase_order_no={typeof field.value === 'string' ? field.value : ''}
+		disabled={field.disabled}
+		on_change={(next) => {
+			field.form.set('purchase_order', next.purchase_order);
+			field.form.set('purchase_order_line', next.purchase_order_line);
+			field.on_change(next.purchase_order_no || null);
+		}}
+	/>
+{/snippet}
+{#snippet purchaseOrderView(field: FieldView)}
+	{@const po = linkedPoRead?.current?.rows[0] ?? null}
+	{@const poLines = po
+		? po.lines.flatMap((l) =>
+				l.product
+					? [
+							{
+								id: l.id,
+								product: l.product.id,
+								unit_price: l.unit_price,
+								currency: l.currency,
+								unit: l.unit
+							}
+						]
+					: []
+			)
+		: undefined}
+	{@const matchedLine =
+		view.mode !== 'create' && view.record.purchase_order_line
+			? (poLines?.find((l) => l.id === view.record.purchase_order_line) ?? null)
+			: null}
+	{@const info =
+		view.mode !== 'create'
+			? resolvePurchaseLinkInfo({
+					product: view.record.product,
+					purchase_order_no: view.record.purchase_order_no,
+					purchase_order: po
+						? {
+								id: po.id,
+								number: po.number,
+								ordered_on: po.ordered_on,
+								currency: po.currency,
+								kingdee: po.kingdee,
+								lines: poLines
+							}
+						: null,
+					purchase_order_line: matchedLine
+				})
+			: {
+					poId: null,
+					poNumber: typeof field.value === 'string' ? field.value : null,
+					poDate: null,
+					poUnitPrice: null,
+					poCurrency: null,
+					poUnit: null,
+					multiplePrices: false
+				}}
+	<Stack gap="xs">
+		<span class="font-mono text-sm">{info.poNumber ?? '—'}</span>
+		{#if info.poDate || info.poUnitPrice}
+			<span class="text-xs tabular-nums text-muted-foreground">
+				{[
+					info.poUnitPrice !== null
+						? `${ctx.t('orders.po_link.unit_price')}: ${info.poCurrency ? `${info.poCurrency} ` : ''}${format({ kind: 'decimal', scale: isKgUnit(info.poUnit ?? lineUnit) ? 2 : 4 }, priceToDisplay(info.poUnitPrice, info.poUnit ?? lineUnit) ?? info.poUnitPrice, { locale: ctx.locale })}`
+						: null,
+					info.poDate
+						? `${ctx.t('orders.po_link.date')}: ${format({ kind: 'date' }, info.poDate, { locale: ctx.locale })}`
+						: null
+				]
+					.filter(Boolean)
+					.join(' · ')}
+			</span>
+		{/if}
+	</Stack>
+{/snippet}
 {#key added}
 	<RecordForm
 		{ctx}
@@ -434,6 +540,7 @@
 					view={quantityView}
 					readonly={pricingLocked}
 				/>
+				<Field {ctx} name="packaging" />
 				<Field
 					{ctx}
 					name="unit_price"
@@ -444,8 +551,14 @@
 				{#if reservable}<Field {ctx} name="reserved" view={quantityView} readonly />{/if}
 				<Field {ctx} name="discount_pct" readonly={pricingLocked} />
 				<Field {ctx} name="tax_rate" readonly={pricingLocked} />
-				<Field {ctx} name="packaging" />
-				{#if header?.direction === 'sales'}<Field {ctx} name="purchase_order_no" />{/if}
+				{#if header?.direction === 'sales'}
+					<Field
+						{ctx}
+						name="purchase_order_no"
+						editor={purchaseOrderEditor}
+						view={purchaseOrderView}
+					/>
+				{/if}
 			</Grid>
 		</Section>
 		{#if weighed}

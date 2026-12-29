@@ -1,5 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
-import { DEFAULT_PO_DOCUMENT_KIND } from '../../lib/documents.js';
+import { DEFAULT_PO_DOCUMENT_KIND } from '../../service/documents/+service.js';
 
 const OWN = { created_by: { eq: { var: 'actor.id' } } } as const;
 const OWN_PO = { po: { is: OWN } } as const;

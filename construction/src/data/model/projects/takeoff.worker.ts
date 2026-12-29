@@ -1,15 +1,17 @@
 /// <reference lib="webworker" />
 import { Effect, Schema } from 'effect';
 import {
-	BimConfigSchema,
+	parseBimConfig,
 	type BimConfig,
 	type ExtractedBimModel
-} from '../../../lib/bim/schema.js';
-import { createIfcStepStreamParser } from '../../../lib/bim/step-parser.js';
+} from '../../../service/bim_schema/+service.js';
+import { createIfcStepStreamParser } from '../../../service/bim_step/+service.js';
 import { messageOf } from '../../../lib/viewer/types.js';
 
 declare const self: DedicatedWorkerGlobalScope;
 const SLICE_BYTES = 4 * 1024 * 1024;
+
+const BimConfigSchema = Schema.declare((u): u is BimConfig => parseBimConfig(u) !== null);
 
 const TakeoffRequestSchema = Schema.Union([
 	Schema.Struct({

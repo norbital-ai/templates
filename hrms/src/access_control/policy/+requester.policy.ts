@@ -1,5 +1,6 @@
 import { policy } from '@norbital-ai/fuselage';
-import { OWN, OWN_EMPLOYEE, OWN_EMPLOYMENT, requestReview } from './grants.js';
+import { OWN, OWN_EMPLOYEE, OWN_EMPLOYMENT } from '../../service/policy_grants/+service.js';
+import { requestReview } from '../../service/policy_grants/io.js';
 const claimColumns = [
 	'employment_id',
 	'catalog_code',

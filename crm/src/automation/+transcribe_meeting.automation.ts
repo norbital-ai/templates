@@ -1,6 +1,6 @@
 import { Effect } from 'effect';
 import { automation, type Id } from '@norbital-ai/fuselage';
-import { wordsOf } from '../lib/conversations.js';
+import { wordsOf } from '../service/conversations/+service.js';
 
 const VOICE_FALLBACK = /^\[voice note — transcription (?:failed|unavailable)\]$/;
 const stripVoiceFallback = (detail: string | null | undefined) =>

@@ -1,7 +1,7 @@
 import { DateTime, Effect } from 'effect';
 import { automation, msg } from '@norbital-ai/fuselage';
-import { cap, PROMPT_MAX } from '../lib/ai.js';
-import { editorOf } from '../lib/google-doc.js';
+import { cap, PROMPT_MAX } from '../service/ai/+service.js';
+import { editorOf } from '../service/google_doc/+service.js';
 
 /** The policy this run and its agent hold: an MCP server serves the agent only when its connection names it. */
 const POLICY = 'hq_automation';

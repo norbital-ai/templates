@@ -18,7 +18,7 @@
 	} from '@norbital-ai/ui';
 	import { Grid } from '@norbital-ai/ui/layout';
 	import { DateTime } from 'effect';
-	import { jsonObject } from '../../../lib/foundation.js';
+	import { jsonObject } from '../../../service/foundation/+service.js';
 	import { cyclesIn } from '../../../data/model/payroll_run/service/pay_cycle.js';
 	import { periodLabel } from '../../../lib/ui/format/period_label.js';
 	import { pageLaws } from '../../../lib/ui/law.svelte.js';

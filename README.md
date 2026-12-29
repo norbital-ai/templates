@@ -41,7 +41,7 @@ Each manifest lists the Fuselage capabilities its template demonstrates, so you 
 
 ## Working with a template
 
-You need [Bun](https://bun.sh) 1.4.1 and Node 26 or later. The `@norbital-ai` packages are on GitHub Packages, so installing needs a token with `read:packages`. Put it in your `~/.npmrc`, never in a template:
+You need [Bun](https://bun.sh) 1.5.0 or later (no separate Node.js installation required). The `@norbital-ai` packages are on GitHub Packages, so installing needs a token with `read:packages`. Put it in your `~/.npmrc`, never in a template:
 
 ```ini
 @norbital-ai:registry=https://npm.pkg.github.com
@@ -53,8 +53,8 @@ Each template has its own `package.json` and `bun.lock` and takes nothing from t
 ```bash
 cd construction
 bun install --frozen-lockfile
-bunx fuselage check     # declarations, migration history, rules and types
-bun run test            # its tests
+bunx fuselage check     # declarations, migration history, SQL/policy EXPLAIN proofs, rules and types
+bunx fuselage verify    # manifest laws + colocated src/service/**/+verify.tla.ts formal verification
 bunx fuselage build     # the release in .norbital/
 ```
 
@@ -65,19 +65,19 @@ bunx fuselage build     # the release in .norbital/
 From this directory, after `bun install`:
 
 ```bash
-bun run check                  # what CI checks; installs and tests each template changed since origin/main
+bun run check                  # what CI checks; installs, checks, verifies, and builds each template changed since origin/main
 bun run templates:lock         # only when moving a template's dependencies: rewrites its toolchain pins and lockfile
 bun run templates:lock:check   # fails when a lockfile no longer matches its package.json
-bun run format                 # Prettier
+bun run format                 # bun fmt
 ```
 
 These commands read the registry token from `NODE_AUTH_TOKEN`.
 
-A push to `main` checks, builds and tests each changed template once and uploads its release, named by its digest. Nothing is deployed by that: Norbital's operators choose which release each environment serves, and a workspace keeps its own until it is updated. Changes to Markdown files and `docs/` alone do not start CI.
+A push to `main` checks, verifies, and builds each changed template once and uploads its release, named by its digest. Nothing is deployed by that: Norbital's operators choose which release each environment serves, and a workspace keeps its own until it is updated. Changes to Markdown files and `docs/` alone do not start CI.
 
 ## Adding a template
 
-Make a kebab-case directory with a private `package.json` that pins exact versions and has `build` and `test` scripts, its `bun.lock`, and a `norbital.template.json`:
+Make a kebab-case directory with a private `package.json` that pins exact versions and has `build` and `verify` scripts, pure zero-dep domain services under `src/service/<domain>/+service.ts` verified by colocated `+verify.tla.ts` specs, its `bun.lock`, and a `norbital.template.json`:
 
 ```json
 {

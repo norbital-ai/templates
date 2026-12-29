@@ -4,7 +4,7 @@
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Badge, Button, Combobox } from '@norbital-ai/ui';
-	import type { ListedProduct, ProductMark } from '../../../lib/product-rules.js';
+	import type { ListedProduct, ProductMark } from '../../../service/product_rules/+service.js';
 
 	let {
 		ctx,
@@ -13,6 +13,7 @@
 		status,
 		value,
 		disabled = false,
+		available_by_product = null,
 		on_change
 	}: {
 		ctx: PageContext;
@@ -22,12 +23,17 @@
 		status: 'idle' | 'loading' | 'failed';
 		value: Id<'products'> | null;
 		disabled?: boolean;
+		/** When provided (Reserve-from-stock mode), restricts options strictly to products with existing available inventory and displays live Available qty. */
+		available_by_product?: ReadonlyMap<Id<'products'>, string> | null;
 		on_change(next: Id<'products'> | null): void;
 	} = $props();
 
 	let unfolded = $state(false);
 	const byId = $derived(new Map(products.map((product) => [product.id, product])));
-	const folded = $derived(products.filter(({ id }) => marks.get(id) === 'hidden'));
+	const inStockOnly = $derived(available_by_product !== null);
+	const folded = $derived(
+		inStockOnly ? [] : products.filter(({ id }) => marks.get(id) === 'hidden')
+	);
 	const option = (product: ListedProduct, group?: string) => ({
 		value: product.id,
 		label: product.name,
@@ -35,16 +41,26 @@
 		title: `${product.code} | ${product.name}`,
 		...(group === undefined ? {} : { group })
 	});
-	const options = $derived([
-		...products.filter(({ id }) => marks.get(id) !== 'hidden').map((product) => option(product)),
-		...(unfolded ? folded.map((product) => option(product, ctx.t('products.hidden'))) : [])
-	]);
+	const options = $derived(
+		inStockOnly
+			? products
+					.filter(({ id }) => available_by_product?.has(id) || id === value)
+					.map((product) => option(product))
+			: [
+					...products
+						.filter(({ id }) => marks.get(id) !== 'hidden')
+						.map((product) => option(product)),
+					...(unfolded ? folded.map((product) => option(product, ctx.t('products.hidden'))) : [])
+				]
+	);
 </script>
 
 {#snippet lead(row: { readonly value: Id<'products'> })}
 	{@const product = byId.get(row.value)}
+	{@const avail = available_by_product?.get(row.value)}
 	{#if product}
 		<Badge variant="outline">{product.code}</Badge>
+		{#if avail}<Badge variant="info">{avail}</Badge>{/if}
 		{#if marks.get(product.id) === 'new'}<Badge variant="success">
 				{ctx.t('products.new')}
 			</Badge>{/if}

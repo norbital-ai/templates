@@ -1,6 +1,7 @@
 import { Effect, Schema } from 'effect';
 import { Instant, PlainDate, sync } from '@norbital-ai/fuselage';
-import { extractCalendarEvent, GoogleEvent } from '../../../lib/calendar.js';
+import { extractCalendarEvent } from '../../../service/calendar/+service.js';
+import { GoogleEvent } from '../../../service/calendar/io.js';
 
 const decodeSource = Schema.decodeUnknownEffect(GoogleEvent);
 

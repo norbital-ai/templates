@@ -15,8 +15,8 @@
 		accountsOf,
 		latestLeft
 	} from '../../../data/model/employee_profile/employee_balance/service/core.js';
-	import { isJsonObject, type JsonObject } from '../../foundation.js';
-	import { idOf } from '../../reads.js';
+	import { isJsonObject, type JsonObject } from '../../../service/foundation/+service.js';
+	import { idOf } from '../../../service/reads/io.js';
 	import CatalogField from '../settings/catalog_field.svelte';
 	import { paidPeriods } from '../payroll/paid_period.svelte.js';
 	import { entryCompany } from './entry_company.svelte.js';

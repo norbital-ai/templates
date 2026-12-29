@@ -6,7 +6,7 @@ import {
 	photoRow,
 	type HandoverJobRow,
 	type HandoverPhotoRow
-} from '../lib/handover.js';
+} from '../service/handover/+service.js';
 
 export default automation({
 	description: 'automations.site_handover.description',

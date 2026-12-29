@@ -1,5 +1,6 @@
 import { policy } from '@norbital-ai/fuselage';
-import { READ_ALL, HR_OPERATIONS, CONFIGURATION, PAYROLL_STARTS } from './grants.js';
+import { CONFIGURATION, PAYROLL_STARTS, READ_ALL } from '../../service/policy_grants/+service.js';
+import { HR_OPERATIONS } from '../../service/policy_grants/io.js';
 export default policy({
 	description:
 		'Authorised HR source, configuration and payroll operations through guarded native workflows.',

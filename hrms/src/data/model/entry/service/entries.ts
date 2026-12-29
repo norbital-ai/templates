@@ -6,7 +6,7 @@ import {
 	entryRead
 } from '../../employee_profile/employee_balance/service/entry_postings.js';
 import { refusing } from '../../payroll_run/service/refusals.js';
-import { jsonObject } from '../../../../lib/foundation.js';
+import { jsonObject } from '../../../../service/foundation/+service.js';
 
 /** The entries priced on their one day (`incurred_on`). */
 type Dated = 'claim_catalog_entry' | 'adhoc_catalog_entry';

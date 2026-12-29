@@ -1,5 +1,6 @@
 import { policy } from '@norbital-ai/fuselage';
-import { ASSIGNED_ENTITY, SCOPED_STARTS, scopedHrGrants } from './grants.js';
+import { ASSIGNED_ENTITY, SCOPED_STARTS } from '../../service/policy_grants/+service.js';
+import { scopedHrGrants } from '../../service/policy_grants/io.js';
 
 export default policy({
 	description:

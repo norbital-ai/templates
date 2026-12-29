@@ -3,7 +3,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Badge, type UiContext } from '@norbital-ai/ui';
 	import { Cluster, Stack } from '@norbital-ai/ui/layout';
-	import { computeTrackDistanceKm } from '../../../lib/geo.js';
+	import { computeTrackDistanceKm } from '../../../service/geo/+service.ts';
 	import PointMap from '../../../lib/point-map.svelte';
 
 	type Point = NonNullable<CustomFieldView<'route_track'>['value']>[number];

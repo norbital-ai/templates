@@ -5,9 +5,10 @@ import {
 	jsonObject,
 	Refusal,
 	type Json
-} from '../../../../lib/foundation.js';
-import { JsonObject } from '../../../../lib/contracts.js';
-import { idsOf, queryRows, refId, type Reader } from '../../../../lib/reads.js';
+} from '../../../../service/foundation/+service.js';
+import { JsonObject } from '../../../../service/contracts/io.js';
+import { idsOf, queryRows, type Reader } from '../../../../service/reads/io.js';
+import { refId } from '../../../../service/foundation/+service.js';
 import { keyOf, matches, resolveRead, ruleRead, unreadable, whereOf } from './rule_reads.js';
 import { LAW_ROWS, lawsWith, type Law, type LawFamily } from './law.js';
 import { employerOn } from '../../entity/service/company.js';

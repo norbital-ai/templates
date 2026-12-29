@@ -269,7 +269,7 @@ Before a field is added, five questions decide whether it has a second owner. A 
 | Which period a payslip line belongs to                 | The line's `period`; empty is the payslip's own             |
 | How back pay from later-signed terms posts             | `conversions.back_pay` in the law (`true` or subtotal)      |
 
-Three tests guard this: `tests/configuration/configuration_ownership.test.ts` (every `lookup` key of a law is a shared table, no contract-term duplicate, no bare `ctx.` read), `tests/configuration/statutory_parameter_fields.test.ts` (every extension field has a reader) and `tests/configuration/lookup_keys.test.ts` (no declared key without a reader).
+Write-time law validation (`src/data/model/jurisdiction/service/configuration.ts` and `src/service/contracts/+service.ts`) and colocated formal verification (`bunx fuselage verify` over `src/service/**/+verify.tla.ts`) guard this: every `lookup` key of a law is a shared table, no contract-term duplicate, no bare `ctx.` read, and every declared extension field and lookup key has a reader.
 
 ## 3. The law by date
 
@@ -277,7 +277,7 @@ A law is one `jurisdiction` row (`code` such as `MY` or `SG`, name, currency, ti
 
 - The first change holds the whole law: `conversions`, `ledger`, `deduction_cap` where the statute caps a month's deductions, `lookup`, `work_regions`, the two statutory parameter declarations, the subtotal chain, the nine catalogue families, registered rules and registered effects.
 - Each later change is a patch: only what changes from its date. A field or a row set to `null` is removed. A row's `lookup` is patched key by key: a change names only the keys it changes, and a key set to `null` is removed. Anything else, a table inside a lookup key, a list of citations or an expression, is replaced whole.
-- The law on a day is the fold: the changes dated on or before it, applied oldest first (`src/lib/dated.ts`, `src/data/model/jurisdiction/service/law.ts`). A day before the first change answers to the first change.
+- The law on a day is the fold: the changes dated on or before it, applied oldest first (`src/service/dated/+service.ts`, `src/data/model/jurisdiction/service/law.ts`). A day before the first change answers to the first change.
 - Nothing in a law has an id. A catalogue row names its subtotal by code (`subtotal`), a subtotal its predecessor (`previous`), and an entry its catalogue row (`catalog_code`).
 - The seed starts on 1 December 2025. Each later change is dated the day a change in law took effect.
 - A change already enacted with a later date is seeded in advance, as its own change from that date. It is not in force until its day.
@@ -314,7 +314,7 @@ A run refuses when no law is in force on its pay date. A run and a payslip store
 
 Every write to `jurisdiction_change`, and every finding moved into or out of force, is checked on the folded law at the change's date and at every later change date:
 
-- The law has its one shape, `LawBlocks` and `LawRows` in `src/lib/contracts.ts`: a block, a family or a row field the shape does not name is refused, and so is a value outside a closed set. One refusal names every such problem on every day the write reaches, by row and key, so one edit clears them. A row's `lookup` stays open, but for the keys the code reads by name.
+- The law has its one shape, `LawBlocks` and `LawRows` in `src/service/contracts/io.ts`: a block, a family or a row field the shape does not name is refused, and so is a value outside a closed set. One refusal names every such problem on every day the write reaches, by row and key, so one edit clears them. A row's `lookup` stays open, but for the keys the code reads by name.
 - Expressions hold only what a run can work out, and read only what their row is given: their family's context roots, the subtotals before them, the schemes they depend on and the reads they declare.
 - The subtotal chain is linear, and every row posts to a subtotal of the law.
 - Statutory dependencies are acyclic.
@@ -582,11 +582,14 @@ src/data/model/
   statutory_finding/service/ research.ts
   **/+<name>.sync.ts        file syncs: bank files on payroll_run; the sheets of the entries,
                             holidays and roster (0012, section 11)
-src/lib/                    foundation.ts, contracts.ts, reads.ts, dated.ts, dated_facts.ts,
-                            workbook_rows.ts, deduction_cap.ts,
-                            ui/ (shared shells and pickers)
+src/service/                pure zero-dep services (`+service.ts` + colocated `+verify.tla.ts`):
+                            contract_categories/, contracts/ (+ io.ts), dated/ (+ io.ts),
+                            deduction_cap/, face_enrollment/, foundation/, hr_access/,
+                            law_fold/, payroll_export/, policy_grants/ (+ io.ts),
+                            reads/io.ts, workbook_rows/ (+ io.ts)
+src/lib/ui/                 shared UI shells, runes stores, formatters and pickers
 src/automation/             the automations (section 8)
-src/access_control/         policies and shared approval/grant helpers
+src/access_control/         policies (backed by src/service/policy_grants/)
 src/app/                    HR controller apps, Work, employee self-service, attendance kiosk
 ```
 

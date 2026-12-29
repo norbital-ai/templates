@@ -1,7 +1,7 @@
-import type { OrderTrade } from '../../../lib/order-trade.js';
+import type { OrderTrade } from '../../../service/order_trade/+service.js';
 import { Effect, Equal } from 'effect';
 import { sync, type Finding, type NoticeMsg } from '@norbital-ai/fuselage';
-import { orderWorkbook } from '../../../lib/workbook.js';
+import { orderWorkbook } from '../../../service/order_trade/+service.js';
 
 // The table workbook: one header row per order, matched by its sequential number.
 export default sync('orders', 'sheet', {

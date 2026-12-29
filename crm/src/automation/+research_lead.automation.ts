@@ -1,8 +1,9 @@
 import { Effect, Result, Schema } from 'effect';
 import { automation, type AutomationCtx, type Id } from '@norbital-ai/fuselage';
-import { cap, PROMPT_MAX } from '../lib/ai.js';
-import { apolloAccount, EMAIL_GUIDANCE } from '../lib/outreach.js';
-import { assembleResearch } from '../lib/research.js';
+import { cap, PROMPT_MAX } from '../service/ai/+service.js';
+import { apolloAccount } from '../service/outreach/io.js';
+import { EMAIL_GUIDANCE } from '../service/outreach/+service.js';
+import { assembleResearch } from '../service/research/+service.js';
 
 const RESEARCH_ANSWER = {
 	kind: 'object',

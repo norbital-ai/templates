@@ -24,11 +24,11 @@
 		accountsRead,
 		agedAccounts,
 		agedEntries
-	} from '../../../lib/reports/accounts.js';
+	} from '../../../service/accounts/+service.js';
 	import { commissionReport, commissionScopes } from '../../../lib/commission-report.svelte.js';
 	import { ledgersRead } from '../../../integration/kingdee/ledger.js';
 	import OrderStatusBadge from '../../../lib/ui/order-status-badge.svelte';
-	import { failedOrders, followUpOrders } from './kingdee-follow-up.js';
+	import { failedOrders, followUpOrders } from '../../../service/order_state/+service.js';
 	import Tile from './tile.svelte';
 
 	let { ctx }: { ctx: PageContext } = $props();
@@ -132,10 +132,8 @@
 			}))
 	);
 
-	// Analysis is the managers' app: for them the figure opens its report, for anyone else nothing
-	const analyses = $derived(
-		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('manager')
-	);
+	// Policy-driven link to Analysis aging report: granted when viewer reads accounts + lot costs (Finance/Manager/Admin).
+	const analyses = $derived(Boolean(ctx.catalog?.account_entries && ctx.catalog?.source_lot_costs));
 	// what customers the viewer may see owe past its due date, on the receivables report's own figures
 	const owing = $derived(ages ? ctx.query.account_entries(accountsRead('sales', day.today)) : null);
 	const overdue = $derived(

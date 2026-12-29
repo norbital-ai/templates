@@ -23,7 +23,7 @@
 	} from '@norbital-ai/ui';
 	import { create_radio_group } from '@norbital-ai/ui/behaviors';
 	import { Instant, type Id } from '@norbital-ai/fuselage';
-	import type { PublicPageContext } from '@norbital-ai/fuselage/page';
+	import { everyPage, type PublicPageContext } from '@norbital-ai/fuselage/page';
 	import {
 		AppShell,
 		Bound,
@@ -36,9 +36,9 @@
 		Surface
 	} from '@norbital-ai/ui/layout';
 	import SlotPicker from '../../lib/SlotPicker.svelte';
-	import { everyRow } from '../../lib/every-row.svelte.js';
-	import { epochMs, formatCalendarDate } from '../../lib/format.js';
-	import { normalizeSkill, REPEATS } from '../../lib/matching.js';
+	import { epochMs } from '../../service/pool/+service.ts';
+	import { formatCalendarDate } from '../../service/pool/io.ts';
+	import { normalizeSkill, REPEATS } from '../../service/matching/+service.ts';
 
 	let { ctx }: { ctx: PublicPageContext } = $props();
 	const uid = $props.id();
@@ -49,21 +49,25 @@
 		ctx.t(`models.bookings.fields.repeat.${value}`);
 	const STEPS = ['details', 'time', 'done'] as const;
 
-	const catalog = everyRow(() =>
+	const catalog = $derived(
 		me !== null
 			? null
-			: (after) =>
+			: everyPage((after) =>
 					ctx.query.services({ name: 'portal', order_by: { name: 'asc' }, limit: 50, after })
+				)
 	);
-	const openings = everyRow(() =>
+	const openings = $derived(
 		me !== null
 			? null
-			: (after) =>
+			: everyPage((after) =>
 					ctx.query.openings({ name: 'portal', order_by: { day: 'asc' }, limit: 500, after })
+				)
 	);
+	const catalogRows = $derived(catalog?.current);
+	const openingRows = $derived(openings?.current);
 	const openingSummary = $derived.by(() => {
 		const by = new Map<Id<'services'>, { count: number; nextDay: string | null }>();
-		for (const row of openings.rows ?? []) {
+		for (const row of openingRows ?? []) {
 			if (row.starts.length === 0) continue;
 			const cur = by.get(row.service);
 			if (cur === undefined) by.set(row.service, { count: row.starts.length, nextDay: row.day });
@@ -75,10 +79,10 @@
 	const customers = $derived(
 		me === null ? null : ctx.query.customers({ name: 'customer', limit: 1 })
 	);
-	const services = everyRow(() =>
+	const services = $derived(
 		me === null
 			? null
-			: (after) =>
+			: everyPage((after) =>
 					ctx.query.services({
 						name: 'customer',
 						order_by: { name: 'asc' },
@@ -86,19 +90,24 @@
 						after,
 						omit: ['category', 'price']
 					})
+				)
 	);
-	const providers = everyRow(() =>
-		me === null ? null : (after) => ctx.query.providers({ name: 'customer', limit: 100, after })
+	const providers = $derived(
+		me === null
+			? null
+			: everyPage((after) => ctx.query.providers({ name: 'customer', limit: 100, after }))
 	);
-	const failure = $derived(customers?.error ?? services.error ?? providers.error);
+	const serviceRows = $derived(services?.current);
+	const providerRows = $derived(providers?.current);
+	const failure = $derived(customers?.error ?? services?.error ?? providers?.error);
 	const known = $derived(customers?.current?.rows[0]);
 
 	let service = $state<Id<'services'> | null>(null);
 	const serviceGroup = create_radio_group({
-		items: () => (catalog.rows ?? []).map((item) => item.id),
+		items: () => (catalogRows ?? []).map((item) => item.id),
 		value: () => service ?? undefined,
 		on_change: (next) => {
-			const match = catalog.rows?.find((item) => item.id === next);
+			const match = catalogRows?.find((item) => item.id === next);
 			if (match !== undefined) service = match.id;
 		},
 		orientation: 'both'
@@ -151,7 +160,7 @@
 	});
 
 	const settled = $derived(
-		wizard._tag !== 'done'
+		me === null || wizard._tag !== 'done'
 			? null
 			: ctx.query.booking_requests({
 					name: 'customer',
@@ -165,9 +174,9 @@
 			(a, b) => epochMs(a.slot.start) - epochMs(b.slot.start)
 		)[0]
 	);
-	const chosen = $derived(services.rows?.find((s) => s.id === service));
+	const chosen = $derived(serviceRows?.find((s) => s.id === service));
 	const eligibleProviders = $derived.by(() => {
-		const all = providers.rows ?? [];
+		const all = providerRows ?? [];
 		if (chosen === undefined) return all;
 		const want = normalizeSkill(chosen.skill);
 		return all.filter((p) => p.skills.some((s) => normalizeSkill(s) === want));
@@ -342,13 +351,13 @@
 				{#if wizard._tag === 'details'}
 					{#if me === null}
 						<Stack gap="lg">
-							{#if catalog.error || openings.error}
+							{#if catalog?.error || openings?.error}
 								<Alert.Root variant="destructive">
-									<Alert.Title>{(catalog.error ?? openings.error)?.message}</Alert.Title>
+									<Alert.Title>{(catalog?.error ?? openings?.error)?.message}</Alert.Title>
 								</Alert.Root>
-							{:else if catalog.rows === undefined || openings.rows === undefined}
+							{:else if catalogRows === undefined || openingRows === undefined}
 								<TableSkeleton />
-							{:else if catalog.rows.length > 0}
+							{:else if catalogRows.length > 0}
 								<Stack gap="sm">
 									<h2 class="text-overline">{t('app.portal.browse_services')}</h2>
 									<Grid
@@ -357,7 +366,7 @@
 										{...serviceGroup.root_attrs()}
 										aria-label={t('app.portal.browse_services')}
 									>
-										{#each catalog.rows as item (item.id)}
+										{#each catalogRows as item (item.id)}
 											{@const stats = openingSummary.get(item.id)}
 											{@const selected = service === item.id}
 											<Bound
@@ -417,7 +426,7 @@
 						<Alert.Root variant="destructive">
 							<Alert.Title>{failure.message}</Alert.Title>
 						</Alert.Root>
-					{:else if customers?.current === undefined || services.rows === undefined || providers.rows === undefined}
+					{:else if customers?.current === undefined || serviceRows === undefined || providerRows === undefined}
 						<TableSkeleton />
 					{:else}
 						<Stack gap="lg">
@@ -438,17 +447,17 @@
 										value={service}
 										clearable
 										placeholder={t('app.booking.select_service')}
-										options={services.rows.map((s) => ({
+										options={serviceRows.map((s) => ({
 											value: s.id,
 											label: s.name
 										}))}
 										on_change={(value) => {
 											service = value;
-											const nextService = services.rows?.find((s) => s.id === value);
+											const nextService = serviceRows?.find((s) => s.id === value);
 											const choice = providerChoice;
 											if (choice.kind === 'preferred' && nextService !== undefined) {
 												const want = normalizeSkill(nextService.skill);
-												const stillQualified = providers.rows?.some(
+												const stillQualified = providerRows?.some(
 													(p) =>
 														p.id === choice.provider &&
 														p.skills.some((s) => normalizeSkill(s) === want)

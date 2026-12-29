@@ -1,6 +1,6 @@
 import { Array as Arr, Effect, Hash, Result } from 'effect';
 import { PlainDate, new_id, type EffectCtx, type Id } from '@norbital-ai/fuselage';
-import { covers } from '../../../../../lib/dated.js';
+import { covers } from '../../../../../service/dated/+service.js';
 import {
 	addDays,
 	addMonths,
@@ -9,16 +9,14 @@ import {
 	jsonObject,
 	stableJson,
 	type JsonObject
-} from '../../../../../lib/foundation.js';
+} from '../../../../../service/foundation/+service.js';
 import {
 	byCompany,
 	byStint,
-	idOf,
-	idsOf,
 	objectValue,
-	queryRows,
 	refId
-} from '../../../../../lib/reads.js';
+} from '../../../../../service/foundation/+service.js';
+import { idOf, idsOf, queryRows } from '../../../../../service/reads/io.js';
 import {
 	NEVER,
 	accountsOf,

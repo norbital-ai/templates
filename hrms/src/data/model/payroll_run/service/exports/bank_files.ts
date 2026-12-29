@@ -1,6 +1,6 @@
 import type { InputFields } from '@norbital-ai/fuselage';
 import { BigDecimal } from 'effect';
-import { fixed, type ExportFormat } from './export_format.js';
+import { fixed, type ExportFormat } from '../../../../../service/payroll_export/+service.js';
 
 const schema = { line: { kind: 'text' } } as const satisfies InputFields;
 const cents = (amount: number): string =>

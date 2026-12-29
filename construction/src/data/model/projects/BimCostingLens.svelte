@@ -14,9 +14,9 @@
 		Table
 	} from '@norbital-ai/ui';
 	import { Bound, Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { buildTenderBoqCsv } from './organizer.js';
-	import { recomputeTakeoffLine } from '../../../lib/bim/pricing.js';
-	import type { BimTakeoffLine } from '../../../lib/bim/schema.js';
+	import { buildTenderBoqCsv } from '../../../service/bim_organizer/+service.js';
+	import { recomputeTakeoffLine } from '../../../service/bim_pricing/+service.js';
+	import type { BimTakeoffLine } from '../../../service/bim_schema/+service.js';
 	import { safeFilename } from './download.js';
 
 	let {

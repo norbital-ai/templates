@@ -18,7 +18,7 @@
 		format
 	} from '@norbital-ai/ui';
 	import { AppShell, Cluster, Cover, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { PRODUCTS, PRODUCT_CODES, type Product } from '../../lib/products.js';
+	import { PRODUCTS, PRODUCT_CODES, type Product } from '../../service/products/+service.ts';
 	import {
 		CHANGES,
 		cachedReport,

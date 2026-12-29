@@ -24,15 +24,15 @@
 	import { fork } from '@norbital-ai/ui/effect';
 	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { BigDecimal, DateTime, Effect, Schema } from 'effect';
-	import { inForce } from '../../dated.js';
+	import { inForce } from '../../../service/dated/+service.js';
 	import {
 		parametersChange,
 		termsChange
 	} from '../../../data/model/employee_profile/service/person.js';
-	import { jsonObject, type JsonObject } from '../../foundation.js';
+	import { jsonObject, type JsonObject } from '../../../service/foundation/+service.js';
 	import { pageLaws } from '../law.svelte.js';
 	import { paidPeriods } from '../payroll/paid_period.svelte.js';
-	import { categoryValues } from './contract_categories.js';
+	import { categoryValues } from '../../../service/contract_categories/+service.js';
 	import ContractTermsEditor, { datedKind } from './contract_terms_editor.svelte';
 	import { FAMILY } from './dated_family.svelte.js';
 	import ExitAnswers, { type ExitAnswers as Answers } from './exit_answers.svelte';

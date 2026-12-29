@@ -22,7 +22,7 @@
 		Stack,
 		Surface
 	} from '@norbital-ai/ui/layout';
-	import type { FxSide } from '../../lib/fx.js';
+	import type { FxSide } from '../../service/fx/+service.ts';
 	import {
 		CHANGES,
 		cachedReport,

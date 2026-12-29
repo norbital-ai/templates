@@ -1,5 +1,5 @@
 import { policy } from '@norbital-ai/fuselage';
-import { everyRecord } from '../../lib/every-record.js';
+import { everyRecord } from '../../service/order_review/+service.js';
 
 // Automations run as the system, where nobody's team exists, so they cannot borrow `manager`: a manager's sales
 // orders are scoped to their team. This grants the same reads with no one to scope them to.

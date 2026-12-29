@@ -1,7 +1,7 @@
 import { Schema } from 'effect';
 import type { PayrollResult } from './rates.js';
-import { isJsonObject, type JsonObject } from '../../../../lib/foundation.js';
-import { objectValue } from '../../../../lib/reads.js';
+import { isJsonObject, type JsonObject } from '../../../../service/foundation/+service.js';
+import { objectValue } from '../../../../service/foundation/+service.js';
 
 /** The line that keeps a payslip from ending below zero: what could not be taken back, left for the next one. */
 export const RECOVERY = 'RECOVERY_CARRIED';

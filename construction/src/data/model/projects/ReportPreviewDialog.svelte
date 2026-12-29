@@ -15,15 +15,17 @@
 	import { Cluster, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
 	import {
-		buildProjectReport,
 		newestReportTemplateFirst,
 		projectReportCatalogRead,
 		projectReportReads,
-		reportConvertSource,
-		ReportUnavailable,
 		type ReportKind,
 		type ReportLocale
-	} from '../../../lib/reports/report-document.js';
+	} from '../../../service/report_document/+service.js';
+	import {
+		buildProjectReport,
+		reportConvertSource,
+		ReportUnavailable
+	} from '../../../service/report_document/io.js';
 
 	let {
 		ctx,

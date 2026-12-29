@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { everyPage, type PageContext } from '@norbital-ai/fuselage/page';
 	import { PlainDate, type Id } from '@norbital-ai/fuselage';
 	import {
 		Alert,
@@ -28,9 +28,9 @@
 		Surface
 	} from '@norbital-ai/ui/layout';
 	import { DateTime, Duration } from 'effect';
-	import { everyRow } from '../../lib/every-row.svelte.js';
-	import { epochMs, formatInstant, toInstant } from '../../lib/format.js';
-	import { DEFAULTS, driveMinutes, type Point } from '../../lib/matching.js';
+	import { epochMs } from '../../service/pool/+service.ts';
+	import { formatInstant, toInstant } from '../../service/pool/io.ts';
+	import { DEFAULTS, driveMinutes, type Point } from '../../service/matching/+service.ts';
 	import { providerLocation } from '../../lib/provider-location.svelte.js';
 
 	let { ctx }: { ctx: PageContext } = $props();
@@ -72,10 +72,10 @@
 	const settings = $derived(
 		actor?.kind === 'member' ? ctx.query.scheduling_settings({ name: 'provider', limit: 1 }) : null
 	);
-	const visits = everyRow(() => {
+	const visits = $derived.by(() => {
 		if (actor?.kind !== 'member') return null;
 		const user = actor.id;
-		return (after) =>
+		return everyPage((after) =>
 			ctx.query.appointments({
 				name: 'provider',
 				where: {
@@ -86,7 +86,8 @@
 				limit: 50,
 				after,
 				omit: ['provider', 'unavailable_provider']
-			});
+			})
+		);
 	});
 	const off = $derived(
 		actor?.kind === 'member'
@@ -100,11 +101,11 @@
 				})
 			: null
 	);
-	const failure = $derived(me?.error ?? settings?.error ?? visits.error ?? off?.error);
+	const failure = $derived(me?.error ?? settings?.error ?? visits?.error ?? off?.error);
 	const loaded = $derived(
 		me?.current !== undefined &&
 			settings?.current !== undefined &&
-			visits.rows !== undefined &&
+			visits?.current !== undefined &&
 			off?.current !== undefined
 	);
 
@@ -114,7 +115,7 @@
 	);
 	const away = $derived((off?.current?.rows.length ?? 0) > 0);
 	const route = $derived(
-		[...(visits.rows ?? [])].sort((a, b) => epochMs(a.slot.start) - epochMs(b.slot.start))
+		[...(visits?.current ?? [])].sort((a, b) => epochMs(a.slot.start) - epochMs(b.slot.start))
 	);
 	const appointments = $derived(route.filter((a) => a.status !== 'completed'));
 	const current = $derived(appointments.find((a) => a.status === 'in_progress'));

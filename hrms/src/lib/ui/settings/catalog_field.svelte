@@ -8,8 +8,8 @@
 		type FieldEditor,
 		type FieldView
 	} from '@norbital-ai/ui';
-	import type { JsonObject } from '../../foundation.js';
-	import { idOf } from '../../reads.js';
+	import type { JsonObject } from '../../../service/foundation/+service.js';
+	import { idOf } from '../../../service/reads/io.js';
 	import { pageLaws } from '../law.svelte.js';
 
 	/** An entry's catalogue field: the codes of its company's law, as in force on the entry's date. */

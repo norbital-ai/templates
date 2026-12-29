@@ -2,7 +2,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Combobox, Field, RecordForm, Section, type RecordView } from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
-	import { CHAT_DRIVERS, resolveDeliveryChannel } from '../../../lib/portfolio/channel.ts';
+	import { CHAT_DRIVERS, resolveDeliveryChannel } from '../../../service/channel/+service.ts';
 
 	let { ctx, view }: { ctx: PageContext; view: RecordView<'portfolio_settings'> } = $props();
 	const t = ctx.t;

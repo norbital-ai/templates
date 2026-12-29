@@ -19,7 +19,7 @@
 		type RecordView
 	} from '@norbital-ai/ui';
 	import { Cluster, Frame, Grid, Inline, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
-	import { isController } from '../../../../../lib/dispatch.js';
+	import { isController } from '../../../../../service/dispatch/+service.js';
 	import { isMessageKey } from '../../../../../lib/format.js';
 
 	let { ctx, view }: { ctx: PageContext; view: RecordView<'photo_evidence'> } = $props();

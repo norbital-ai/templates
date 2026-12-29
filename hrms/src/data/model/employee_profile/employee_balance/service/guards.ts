@@ -4,8 +4,9 @@ import {
 	getErrorMessage,
 	objectsOf,
 	type JsonObject
-} from '../../../../../lib/foundation.js';
-import { idsOf, objectValue, queryRows, type Reader } from '../../../../../lib/reads.js';
+} from '../../../../../service/foundation/+service.js';
+import { idsOf, queryRows, type Reader } from '../../../../../service/reads/io.js';
+import { objectValue } from '../../../../../service/foundation/+service.js';
 import { accountsOf, leftIn, openedBy, unlimited, type Wanted } from './core.js';
 import { employerOn } from '../../../entity/service/company.js';
 import { chainOf, leaveDaysOf, startsOf } from '../../service/person.js';

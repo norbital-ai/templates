@@ -24,12 +24,12 @@
 	} from '@norbital-ai/ui';
 	import { Bound, Cluster, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
-	import type { AssetMappingRef } from '../../../lib/bim/reclassify.js';
+	import type { AssetMappingRef } from '../../../service/bim_reclassify/+service.js';
 	import type {
 		BimTakeoffLine,
 		ContinuityMode,
 		ExtractedBimModel
-	} from '../../../lib/bim/schema.js';
+	} from '../../../service/bim_schema/+service.js';
 
 	type FilterMode = 'all' | 'unmatched' | 'proposals';
 

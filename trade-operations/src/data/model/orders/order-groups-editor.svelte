@@ -1,15 +1,29 @@
 <script lang="ts" module>
 	import type { Id, PlainDate } from '@norbital-ai/fuselage';
 	import type { Value } from '@norbital-ai/ui';
+	import type { ScaledDecimal } from '@norbital-ai/fuselage/pure';
 	import type { ReservationKind } from '../../../lib/cover.js';
-	import type { Delivery } from '../../../lib/projection.js';
-	import type { ProjectedStock } from '../../../lib/stock-availability.js';
+	import type { Delivery } from '../../../service/projection/+service.js';
+	import type { ProjectedStock } from '../../../service/stock_availability/+service.js';
 
-	/** Reservation status and live actions for one saved sales order line. */
+	/** Reservation status, live fulfillment projection, and actions for one saved sales order line. */
 	export type LineReservationInfo = {
 		readonly product: ProjectedStock;
 		readonly delivery: Delivery;
 		readonly actions: readonly ReservationKind[];
+		readonly reservable: ScaledDecimal;
+		readonly stockFresh: boolean;
+		readonly warehouseName: string;
+	};
+
+	/** Live available inventory for the currently selected warehouse during Sales Order creation. */
+	export type CreateWarehouseStock = {
+		readonly warehouseSelected: boolean;
+		readonly fresh: boolean;
+		readonly products: ReadonlyMap<
+			Id<'products'>,
+			{ readonly available: ScaledDecimal; readonly unit: string | null }
+		>;
 	};
 
 	type DraftGroup = {
@@ -23,10 +37,14 @@
 		groupId: Id<'order_groups'>;
 		product: Id<'products'> | null;
 		quantity: string;
+		reserved: string;
+		reservedManual: boolean;
 		unit_price: string;
 		discount_pct: string;
 		tax_rate: string;
 		packaging: Id<'packagings'> | null;
+		purchase_order: Id<'orders'> | null;
+		purchase_order_line: Id<'order_lines'> | null;
 		purchase_order_no: string;
 	};
 
@@ -38,17 +56,27 @@
 	import type { Snippet } from 'svelte';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { id_of, new_id, PlainDate as PlainDateCodec } from '@norbital-ai/fuselage';
+	import {
+		DECIMAL_ZERO,
+		addDecimal,
+		cmpDecimal,
+		minDecimal,
+		parseDecimal,
+		subDecimal
+	} from '@norbital-ai/fuselage/pure';
 	import { BigDecimal, Effect, Result, Schema } from 'effect';
 	import {
 		Alert,
 		Badge,
 		Button,
 		Changed,
+		Checkbox,
 		Combobox,
 		Editor,
 		EmptyState,
 		Icon,
 		Input,
+		Label,
 		NestedTable,
 		Picker,
 		Show,
@@ -62,24 +90,38 @@
 	} from '@norbital-ai/ui';
 	import { disclosure_slide, watch } from '@norbital-ai/ui/behaviors';
 	import { Inline, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { openOf, type OrderNow } from '../../../lib/order-impact.js';
+	import { shownText, shownUnit } from '../../../lib/cover.js';
+	import CoverAnswer from '../../../lib/ui/cover-answer.svelte';
+	import { openOf, type OrderNow } from '../../../service/order_impact/+service.js';
 	import {
 		listedProducts,
-		productList,
-		productListReads,
-		productMarks,
 		productRulesOf,
 		type ListedProduct,
 		type ProductMark
-	} from '../../../lib/product-rules.js';
+	} from '../../../service/product_rules/+service.js';
+	import {
+		productList,
+		productListReads,
+		productMarks
+	} from '../../../service/product_rules/io.js';
 	import { purchaseOrderOf, purchaseOrdersNamed } from '../../../lib/purchase-orders.js';
-	import { tonnesOf } from '../../../lib/selling-limit.js';
-	import { displayUnit, plainDecimal, qtyToDisplay } from '../../../lib/unit-display.js';
+	import { resolvePurchaseLinkInfo } from '../../../service/purchase_link/+service.js';
+	import PurchaseOrderLinkPicker from './purchase-order-link-picker.svelte';
+	import { tonnesOf } from '../../../service/reservation/+service.js';
+	import {
+		displayUnit,
+		formatQty,
+		isKgUnit,
+		plainDecimal,
+		priceToDisplay,
+		qtyToDisplay,
+		toBaseQty
+	} from '../../../service/quantities/+service.js';
 	import LineLink from '../../../lib/ui/line-link.svelte';
 	import ProductPicker from '../products/product-picker.svelte';
 	import UnitPriceInput from '../../../lib/ui/unit-price-input.svelte';
 	import UnitQuantityInput from '../../../lib/ui/unit-quantity-input.svelte';
-	import { batchMovedTo } from './order-delivery.js';
+	import { batchMovedTo } from '../../../service/order_fulfillment/+service.js';
 
 	let {
 		ctx,
@@ -94,6 +136,7 @@
 		stock,
 		line_count,
 		reservation_of,
+		create_stock,
 		on_reserve,
 		on_written,
 		on_sells,
@@ -116,12 +159,14 @@
 		line_count: number;
 		/** Reservation state and actions for a saved sales line, when viewing/editing an active sales order. */
 		reservation_of?: ((lineId: Id<'order_lines'>) => LineReservationInfo | null) | undefined;
+		/** Warehouse stock availability for Reserve-on-Create mode. */
+		create_stock?: CreateWarehouseStock | null | undefined;
 		on_reserve?:
 			((product: ProjectedStock, kind: ReservationKind, delivery: Delivery) => void) | undefined;
 		/** The sales order as this form would leave it; `null` while nothing is being written. */
 		on_written: (written: OrderNow['written']) => void;
 		/** What that order sells in all, in tonnes, shipped or not; `null` while nothing is being written. */
-		on_sells: (tonnes: BigDecimal.BigDecimal | null) => void;
+		on_sells: (tonnes: ScaledDecimal | null) => void;
 		on_latest_date: (date: PlainDate | null) => void;
 	} = $props();
 
@@ -148,7 +193,12 @@
 	const linesOf = { order_by: { created_at: 'asc' }, limit: 1000 } as const;
 	const pricedLinesRead = $derived(
 		order_id && commercial
-			? ctx.query.order_lines({ name: 'row', where: { order: { eq: order_id } }, ...linesOf })
+			? ctx.query.order_lines({
+					name: 'default',
+					omit: ['order'],
+					where: { order: { eq: order_id } },
+					...linesOf
+				})
 			: null
 	);
 	const plainLinesRead = $derived(
@@ -164,10 +214,57 @@
 		)
 	);
 	const savedGroups = $derived(storedGroupsRead?.current?.rows ?? []);
-	const savedLines = $derived(
-		pricedLinesRead?.current?.rows ??
-			(plainLinesRead?.current?.rows ?? []).map((line) => ({ ...line, purchase_order_no: null }))
+	const plainExtras: {
+		readonly total: string | null;
+		readonly currency: string | null;
+		readonly purchase_order: Id<'orders'> | null;
+		readonly purchase_order_line: Id<'order_lines'> | null;
+	} = {
+		total: null,
+		currency: null,
+		purchase_order: null,
+		purchase_order_line: null
+	};
+	const linkedPoByLineId = $derived(
+		new Map(
+			(pricedLinesRead?.current?.rows ?? []).map((line) => [
+				line.id,
+				{ po: line.purchase_order, poLine: line.purchase_order_line }
+			])
+		)
 	);
+	const savedLines = $derived(
+		pricedLinesRead?.current
+			? pricedLinesRead.current.rows.flatMap((line) => {
+					if (!line.product) return [];
+					const { product, group, purchase_order, purchase_order_line, ...rest } = line;
+					return [
+						{
+							...rest,
+							product: product.id,
+							group: group?.id ?? null,
+							purchase_order: purchase_order?.id ?? null,
+							purchase_order_line: purchase_order_line?.id ?? null
+						}
+					];
+				})
+			: (plainLinesRead?.current?.rows ?? []).map((line) => ({
+					...line,
+					...plainExtras
+				}))
+	);
+	const canReadPurchaseOrders = $derived(
+		commercial && isSales && Boolean(ctx.catalog?.source_purchase_orders)
+	);
+	const purchaseLinkOf = (line: SavedLine) => {
+		const linked = linkedPoByLineId.get(line.id);
+		return resolvePurchaseLinkInfo({
+			product: line.product,
+			purchase_order_no: line.purchase_order_no,
+			purchase_order: linked?.po ?? null,
+			purchase_order_line: linked?.poLine ?? null
+		});
+	};
 	const purchases = $derived(
 		purchaseOrdersNamed(
 			ctx,
@@ -186,19 +283,96 @@
 		groupId,
 		product: null,
 		quantity: '',
+		reserved: '',
+		reservedManual: false,
 		unit_price: '',
 		discount_pct: '0',
 		tax_rate: '',
 		packaging: null,
+		purchase_order: null,
+		purchase_order_line: null,
 		purchase_order_no: ''
 	});
 	let draftGroups = $state<DraftGroup[]>(mode === 'create' ? [firstBatch()] : []);
 	let draftLines = $state<DraftLine[]>([]);
+	let reserveOnCreate = $state(false);
 	let expandedIds = $state<Record<string, boolean>>({});
 	let draftUnits = $state<Record<string, string | null>>({});
 	let duplicateDateError = $state<string | null>(null);
 	/** Save was refused for a batch with nothing in it: each such batch says so. */
 	let emptyShown = $state(false);
+
+	const canReserveOnCreate = $derived(
+		mode === 'create' && isSales && Boolean(create_stock?.warehouseSelected && create_stock?.fresh)
+	);
+	const reserveCreateActive = $derived(canReserveOnCreate && reserveOnCreate);
+	const availableLabelsByProduct = $derived.by((): ReadonlyMap<Id<'products'>, string> | null => {
+		if (!reserveCreateActive || !create_stock) return null;
+		const map = new Map<Id<'products'>, string>();
+		for (const [productId, entry] of create_stock.products) {
+			const qty = shownText(ctx, entry.available, entry.unit);
+			if (qty !== null) {
+				map.set(
+					productId,
+					ctx.t('orders.create.reserve_available_hint', {
+						available: qty,
+						unit: shownUnit(ctx, entry.unit)
+					})
+				);
+			}
+		}
+		return map;
+	});
+	const maxReserveForDraft = (line: DraftLine): ScaledDecimal => {
+		if (!reserveCreateActive || !create_stock || !line.product) return DECIMAL_ZERO;
+		const entry = create_stock.products.get(line.product);
+		if (!entry) return DECIMAL_ZERO;
+		const lineUnit = draftUnit(line) ?? entry.unit;
+		let siblingClaimed: ScaledDecimal = DECIMAL_ZERO;
+		for (const other of draftLines) {
+			if (other.key === line.key || other.product !== line.product) continue;
+			const otherReserved = parseDecimal(other.reserved.trim());
+			if (!otherReserved || cmpDecimal(otherReserved, DECIMAL_ZERO) <= 0) continue;
+			const otherUnit = draftUnit(other) ?? entry.unit;
+			const inEntryUnit =
+				otherUnit && entry.unit ? toBaseQty(otherReserved, otherUnit, entry.unit) : otherReserved;
+			if (inEntryUnit) siblingClaimed = addDecimal(siblingClaimed, inEntryUnit);
+		}
+		const remainingInEntryUnit = subDecimal(entry.available, siblingClaimed);
+		if (cmpDecimal(remainingInEntryUnit, DECIMAL_ZERO) <= 0) return DECIMAL_ZERO;
+		const availInLineUnit =
+			lineUnit && entry.unit
+				? toBaseQty(remainingInEntryUnit, entry.unit, lineUnit)
+				: remainingInEntryUnit;
+		if (!availInLineUnit || cmpDecimal(availInLineUnit, DECIMAL_ZERO) <= 0) return DECIMAL_ZERO;
+		const qty = parseDecimal(line.quantity.trim());
+		if (!qty || cmpDecimal(qty, DECIMAL_ZERO) <= 0) return availInLineUnit;
+		return minDecimal(qty, availInLineUnit);
+	};
+	const syncAutoReserved = (line: DraftLine) => {
+		if (!reserveCreateActive || line.reservedManual) return;
+		if (!line.product || line.quantity.trim() === '') {
+			line.reserved = '';
+			return;
+		}
+		const max = maxReserveForDraft(line);
+		line.reserved = cmpDecimal(max, DECIMAL_ZERO) > 0 ? formatQty(max, 3) : '0';
+	};
+	watch(
+		() => form.id<'warehouses'>('warehouse'),
+		(next, prev) => {
+			if (next === prev) return;
+			if (!next) reserveOnCreate = false;
+			for (const line of draftLines) {
+				line.reservedManual = false;
+				line.reserved = '';
+			}
+			if (next) {
+				for (const line of draftLines) syncAutoReserved(line);
+			}
+		},
+		{ lazy: true }
+	);
 
 	// Entering a new order starts with one batch; a created order's batches and lines are stored, not typed, from then on.
 	watch(
@@ -207,6 +381,7 @@
 			if (next === was || (next !== 'create' && was !== 'create')) return;
 			draftGroups = next === 'create' ? [firstBatch()] : [];
 			draftLines = [];
+			reserveOnCreate = false;
 			expandedIds = {};
 			duplicateDateError = null;
 			emptyShown = false;
@@ -223,6 +398,8 @@
 		| 'discount_pct'
 		| 'tax_rate'
 		| 'packaging'
+		| 'purchase_order'
+		| 'purchase_order_line'
 		| 'purchase_order_no';
 	type LineDraft = {
 		/** The line as it stood when it was first changed here. */
@@ -232,10 +409,15 @@
 	};
 	const isProduct = Schema.is(id_of('products'));
 	const isPackaging = Schema.is(id_of('packagings'));
+	const isOrderId = Schema.is(id_of('orders'));
+	const isOrderLineId = Schema.is(id_of('order_lines'));
 	const required: readonly LineField[] = ['quantity', 'unit_price'];
 	let lineDrafts = $state.raw<Readonly<Record<string, LineDraft>>>({});
 	let dateDrafts = $state.raw<
 		Readonly<Record<string, { readonly from: Row; readonly date: PlainDate }>>
+	>({});
+	let arrivedDrafts = $state.raw<
+		Readonly<Record<string, { readonly from: Row; readonly arrived: PlainDate | null }>>
 	>({});
 	let removedGroups = $state.raw<readonly string[]>([]);
 	const editing = $derived(mode === 'edit');
@@ -257,6 +439,10 @@
 	const groupOf = (line: SavedLine) => shownLine(line)['group'] ?? null;
 	const dateOf = (group: (typeof savedGroups)[number]) =>
 		dateDrafts[group.id]?.date ?? group.estimated_delivery_date;
+	const arrivedOf = (group: (typeof savedGroups)[number]): PlainDate | null =>
+		group.id in arrivedDrafts
+			? (arrivedDrafts[group.id]?.arrived ?? null)
+			: (group.arrived_on ?? null);
 	const incomplete = (line: SavedLine, field: LineField) => {
 		const set = lineDrafts[line.id]?.set;
 		return (
@@ -327,17 +513,29 @@
 		...savedGroups.flatMap((group): LineOperation[] => {
 			if (removedGroups.includes(group.id))
 				return [{ action: 'delete', id: group.id, revision: group.revision }];
-			const draft = dateDrafts[group.id];
-			return !draft || draft.date === group.estimated_delivery_date
-				? []
-				: [
-						{
-							action: 'update',
-							id: group.id,
-							revision: revisionFor({ ...group }, draft.from, ['estimated_delivery_date']),
-							set: { estimated_delivery_date: draft.date }
-						}
-					];
+			const dateDraft = dateDrafts[group.id];
+			const arrivedDraft = arrivedDrafts[group.id];
+			const dateChanged = Boolean(dateDraft && dateDraft.date !== group.estimated_delivery_date);
+			const arrivedChanged = Boolean(
+				arrivedDraft && arrivedDraft.arrived !== (group.arrived_on ?? null)
+			);
+			if (!dateChanged && !arrivedChanged) return [];
+			const changedFields: string[] = [
+				...(dateChanged ? ['estimated_delivery_date'] : []),
+				...(arrivedChanged ? ['arrived_on'] : [])
+			];
+			const from = dateDraft?.from ?? arrivedDraft?.from ?? { ...group };
+			return [
+				{
+					action: 'update',
+					id: group.id,
+					revision: revisionFor({ ...group }, from, changedFields),
+					set: {
+						...(dateChanged && dateDraft ? { estimated_delivery_date: dateDraft.date } : {}),
+						...(arrivedChanged && arrivedDraft ? { arrived_on: arrivedDraft.arrived } : {})
+					}
+				}
+			];
 		}),
 		...draftGroups.map((group) => ({
 			action: 'create' as const,
@@ -377,6 +575,15 @@
 					...dateDrafts,
 					[group.id]: { from: { ...group, revision: operation.revision }, date }
 				};
+			if (group && 'arrived_on' in operation.set) {
+				const rawArr = operation.set['arrived_on'];
+				const arrived =
+					rawArr === null || rawArr === '' ? null : (PlainDateCodec.parse(text(rawArr)) ?? null);
+				arrivedDrafts = {
+					...arrivedDrafts,
+					[group.id]: { from: { ...group, revision: operation.revision }, arrived }
+				};
+			}
 		}
 		// a new order always has a batch: lines that name none of those given go in the first
 		if (mode === 'create' && draftGroups.length === 0) draftGroups.push(firstBatch());
@@ -385,14 +592,22 @@
 				const { values } = operation;
 				const groupId = batchOf(values) ?? (mode === 'create' ? draftGroups[0]?.id : undefined);
 				if (!groupId) continue;
+				const reservedText = text(values['reserved']);
+				if (mode === 'create' && reservedText !== '') reserveOnCreate = true;
 				draftLines.push({
 					...blankLine(groupId),
 					product: isProduct(values['product']) ? values['product'] : null,
 					quantity: text(values['quantity']),
+					reserved: reservedText,
+					reservedManual: reservedText !== '',
 					unit_price: text(values['unit_price']),
 					discount_pct: text(values['discount_pct']),
 					tax_rate: text(values['tax_rate']),
 					packaging: isPackaging(values['packaging']) ? values['packaging'] : null,
+					purchase_order: isOrderId(values['purchase_order']) ? values['purchase_order'] : null,
+					purchase_order_line: isOrderLineId(values['purchase_order_line'])
+						? values['purchase_order_line']
+						: null,
 					purchase_order_no: text(values['purchase_order_no'])
 				});
 				continue;
@@ -433,6 +648,16 @@
 			mode === 'create' ? draftWrites : { lines: lineOperations, groups: groupOperations }
 		);
 	}
+	const draftReserveInvalid = (line: DraftLine): boolean => {
+		if (!reserveCreateActive || !line.product) return false;
+		const trimmed = line.reserved.trim();
+		if (trimmed === '') return false;
+		const parsed = parseDecimal(trimmed);
+		if (!parsed) return true;
+		if (cmpDecimal(parsed, DECIMAL_ZERO) < 0) return true;
+		return cmpDecimal(parsed, maxReserveForDraft(line)) > 0;
+	};
+
 	let restored = false;
 	watch(
 		() =>
@@ -483,6 +708,7 @@
 						for (const id of blank) expandedIds = { ...expandedIds, [id]: true };
 						return (
 							blank.length === 0 &&
+							!draftLines.some(draftReserveInvalid) &&
 							(mode === 'create' ||
 								(!savedLines.some((line) => required.some((field) => incomplete(line, field))) &&
 									!draftLines.some((line) => line.product === null || line.quantity.trim() === '')))
@@ -541,20 +767,27 @@
 			draftUnits = Object.fromEntries(rows.map((p) => [p.id, p.unit]));
 			// Default tax rate on newly selected products without overwriting user-entered values.
 			for (const line of draftLines) {
-				if (!line.product || line.tax_rate !== '') continue;
-				const found = rows.find((p) => p.id === line.product);
-				if (found?.tax_rate != null) {
-					line.tax_rate = plainDecimal(BigDecimal.fromStringUnsafe(String(found.tax_rate)));
+				if (line.product && line.tax_rate === '') {
+					const found = rows.find((p) => p.id === line.product);
+					if (found?.tax_rate != null) {
+						line.tax_rate = plainDecimal(BigDecimal.fromStringUnsafe(String(found.tax_rate)));
+					}
 				}
+				syncAutoReserved(line);
 			}
 		}
 	);
 
 	const shownGroups = $derived(savedGroups.filter((g) => !removedGroups.includes(g.id)));
 	/** Every batch on screen, stored ones first, as a line may be moved between them. */
+	const noArrival: PlainDate | null = null;
 	const batches = $derived([
-		...shownGroups.map((g) => ({ id: g.id, date: dateOf(g) })),
-		...draftGroups.map((g) => ({ id: g.id, date: g.estimated_delivery_date }))
+		...shownGroups.map((g) => ({ id: g.id, date: dateOf(g), arrived: arrivedOf(g) })),
+		...draftGroups.map((g) => ({
+			id: g.id,
+			date: g.estimated_delivery_date,
+			arrived: noArrival
+		}))
 	]);
 	// the head's date follows the latest batch's
 	const latestBatchDate = $derived(
@@ -613,11 +846,25 @@
 						? []
 						: [{ id: line.id, product: line.product, open, date: onBatch(groupOf(line)) }];
 				}),
-				...draftLines.flatMap(({ product, quantity, groupId }) => {
+				...draftLines.flatMap(({ product, quantity, reserved, groupId }) => {
 					const open = openOf({ quantity });
+					const resVal =
+						reserveCreateActive && reserved.trim() !== ''
+							? parseDecimal(reserved.trim())
+							: undefined;
 					return product === null || open === null
 						? []
-						: [{ id: null, product, open, date: onBatch(groupId) }];
+						: [
+								{
+									id: null,
+									product,
+									open,
+									date: onBatch(groupId),
+									...(resVal && cmpDecimal(resVal, DECIMAL_ZERO) > 0
+										? { reserved: formatQty(resVal, 3) }
+										: {})
+								}
+							];
 				})
 			]
 		};
@@ -645,13 +892,22 @@
 
 	/** What a line being typed writes: blanks are left out. */
 	function lineValues(line: DraftLine) {
+		const resVal =
+			reserveCreateActive && line.reserved.trim() !== ''
+				? parseDecimal(line.reserved.trim())
+				: undefined;
 		return {
 			...(line.product ? { product: line.product } : {}),
 			...(line.quantity.trim() !== '' ? { quantity: line.quantity } : {}),
+			...(resVal && cmpDecimal(resVal, DECIMAL_ZERO) > 0 ? { reserved: formatQty(resVal, 3) } : {}),
 			...(line.unit_price.trim() !== '' ? { unit_price: line.unit_price } : {}),
 			...(line.discount_pct.trim() !== '' ? { discount_pct: line.discount_pct } : {}),
 			...(line.tax_rate.trim() !== '' ? { tax_rate: line.tax_rate } : {}),
 			...(line.packaging ? { packaging: line.packaging } : {}),
+			...(isSales && line.purchase_order ? { purchase_order: line.purchase_order } : {}),
+			...(isSales && line.purchase_order_line
+				? { purchase_order_line: line.purchase_order_line }
+				: {}),
 			...(isSales && line.purchase_order_no.trim() !== ''
 				? { purchase_order_no: line.purchase_order_no.trim() }
 				: {})
@@ -769,6 +1025,21 @@
 		);
 	}
 
+	function setBatchArrived(groupId: Id<'order_groups'>, nextRaw: Value) {
+		const saved = savedGroups.find((g) => g.id === groupId);
+		if (!saved) return;
+		const next =
+			nextRaw === null || nextRaw === ''
+				? null
+				: typeof nextRaw === 'string'
+					? (PlainDateCodec.parse(nextRaw) ?? null)
+					: null;
+		arrivedDrafts = {
+			...arrivedDrafts,
+			[groupId]: { from: arrivedDrafts[groupId]?.from ?? { ...saved }, arrived: next }
+		};
+	}
+
 	const addDraftLine = (groupId: Id<'order_groups'>) => {
 		draftLines = [...draftLines, blankLine(groupId)];
 	};
@@ -833,6 +1104,7 @@
 		readonly moving: boolean;
 		readonly posted: boolean;
 		readonly reserved: boolean;
+		readonly fulfillment: boolean;
 		readonly floored: boolean;
 		readonly discounted: boolean;
 		readonly packed: boolean;
@@ -853,6 +1125,16 @@
 				align: 'end' as const,
 				cell: quantityCell
 			},
+			...(shown.packed
+				? [
+						{
+							key: 'packaging',
+							label: head('packaging'),
+							width: wide('packaging') ? 160 : 116,
+							cell: packagingCell
+						}
+					]
+				: []),
 			...(shown.posted
 				? [
 						{
@@ -876,8 +1158,18 @@
 						{
 							key: 'reserved',
 							label: ctx.t('models.order_lines.fields.reserved'),
-							width: 180,
+							width: mode === 'create' ? 156 : 180,
 							cell: reservedCell
+						}
+					]
+				: []),
+			...(shown.fulfillment
+				? [
+						{
+							key: 'fulfillment',
+							label: ctx.t('orders.fulfillment.column'),
+							width: 196,
+							cell: fulfillmentCell
 						}
 					]
 				: []),
@@ -934,24 +1226,31 @@
 						}
 					]
 				: []),
-			...(shown.packed
-				? [
-						{
-							key: 'packaging',
-							label: head('packaging'),
-							width: wide('packaging') ? 160 : 116,
-							cell: packagingCell
-						}
-					]
-				: []),
 			...(commercial && shown.ordered
 				? [
 						{
 							key: 'purchase_order_no',
 							label: head('purchase_order_no'),
-							width: wide('purchase_order_no') ? 160 : 140,
+							width: wide('purchase_order_no') ? 210 : 148,
 							cell: purchaseOrderCell
-						}
+						},
+						...(canReadPurchaseOrders
+							? [
+									{
+										key: 'purchase_unit_price',
+										label: ctx.t('orders.po_link.unit_price'),
+										width: 132,
+										align: 'end' as const,
+										cell: purchasePriceCell
+									},
+									{
+										key: 'purchase_date',
+										label: ctx.t('orders.po_link.date'),
+										width: 112,
+										cell: purchaseDateCell
+									}
+								]
+							: [])
 					]
 				: []),
 			...(adding || (editing && Boolean(lineInput?.delete))
@@ -966,6 +1265,48 @@
 		<Alert.Root variant="destructive" size="sm">
 			<Alert.Description>{duplicateDateError}</Alert.Description>
 		</Alert.Root>
+	{/if}
+
+	{#if mode === 'create' && isSales && create_stock !== undefined}
+		<Inline align="center" gap="sm" class="flex-wrap">
+			<Inline align="center" gap="xs">
+				<Checkbox
+					id="order-reserve-stock"
+					checked={reserveCreateActive}
+					disabled={!canReserveOnCreate || form.pending}
+					on_checked_change={(checked) => {
+						const next = checked === true;
+						reserveOnCreate = next;
+						for (const line of draftLines) {
+							line.reserved = '';
+							line.reservedManual = false;
+						}
+						if (next) {
+							for (const line of draftLines) syncAutoReserved(line);
+						}
+					}}
+				/>
+				<Label
+					for="order-reserve-stock"
+					class={canReserveOnCreate ? 'cursor-pointer' : 'cursor-not-allowed text-muted-foreground'}
+				>
+					{ctx.t('orders.create.reserve_from_stock')}
+				</Label>
+			</Inline>
+			{#if create_stock && !create_stock.warehouseSelected}
+				<span class="text-xs text-muted-foreground">
+					{ctx.t('orders.create.reserve_pick_warehouse')}
+				</span>
+			{:else if create_stock && !create_stock.fresh}
+				<span class="text-xs text-warning">
+					{ctx.t('orders.create.reserve_stale')}
+				</span>
+			{:else if reserveCreateActive && create_stock && create_stock.products.size === 0}
+				<span class="text-xs text-warning">
+					{ctx.t('orders.create.reserve_none_in_warehouse')}
+				</span>
+			{/if}
+		</Inline>
 	{/if}
 
 	{#if reading}
@@ -1005,6 +1346,10 @@
 					(changeable && groupInput?.update?.columns.includes('estimated_delivery_date'))
 						? (next) => setBatchDate(shown.id, next)
 						: null,
+				on_arrived:
+					editing && !added && stock && groupInput?.update?.columns.includes('arrived_on')
+						? (next) => setBatchArrived(shown.id, next)
+						: null,
 				on_remove:
 					typing && batches.length > 1 && added
 						? () => removeDraftBatch(shown.id)
@@ -1040,10 +1385,12 @@
 	id: Id<'order_groups'>;
 	index: number;
 	date: PlainDate;
+	arrived: PlainDate | null;
 	bare: boolean;
 	stored: readonly SavedLine[];
 	drafted: readonly DraftLine[];
 	on_date: ((next: Value) => void) | null;
+	on_arrived: ((next: Value) => void) | null;
 	on_remove: (() => void) | null;
 	on_add: (() => void) | null;
 })}
@@ -1118,6 +1465,28 @@
 						</span>
 					{/if}
 				{/if}
+				{#if stock && (shown.on_arrived !== null || shown.arrived !== null)}
+					<span class="text-xs text-muted-foreground">
+						{ctx.t('models.order_groups.fields.arrived_on')}
+					</span>
+					{#if shown.on_arrived}
+						<div class="w-40">
+							<Editor
+								{ctx}
+								kind={{ kind: 'date', optional: true }}
+								name={`batch_arrived_${shown.id}`}
+								id={`batch-arrived-${shown.id}`}
+								value={shown.arrived}
+								on_change={shown.on_arrived}
+								disabled={form.pending}
+							/>
+						</div>
+					{:else if shown.arrived}
+						<span class="tabular-nums">
+							{format({ kind: 'date' }, shown.arrived, { locale: ctx.locale })}
+						</span>
+					{/if}
+				{/if}
 				{#if shown.on_remove}
 					<Button
 						type="button"
@@ -1172,12 +1541,15 @@
 			columns={lineColumns({
 				moving: editing && canEditLine('group') && (batches.length > 1 || unplaced),
 				posted: stock && mode !== 'create',
-				reserved: isSales && mode !== 'create',
+				reserved: isSales && (mode !== 'create' || reserveCreateActive),
+				fulfillment: isSales && mode !== 'create' && reservation_of !== undefined,
 				floored: commercial && isSales && floors,
 				discounted:
 					typing || stored.some((line) => Number(shownLine(line)['discount_pct'] ?? 0) !== 0),
 				packed: filled('packaging'),
-				ordered: isSales && filled('purchase_order_no')
+				ordered:
+					isSales &&
+					(filled('purchase_order_no') || stored.some((line) => line.purchase_order !== null))
 			})}
 			{rows}
 			max_rows={rows.length}
@@ -1198,10 +1570,13 @@
 				marks={catalogue.marks}
 				status={catalogue.status}
 				value={line.product}
+				available_by_product={availableLabelsByProduct}
 				disabled={form.pending}
 				on_change={(next) => {
 					line.product = next;
 					line.tax_rate = '';
+					line.reservedManual = false;
+					syncAutoReserved(line);
 				}}
 			/>
 		</div>
@@ -1241,7 +1616,10 @@
 				dense
 				disabled={form.pending}
 				aria_label={words}
-				on_change={(next) => (line.quantity = text(next))}
+				on_change={(next) => {
+					line.quantity = text(next);
+					syncAutoReserved(line);
+				}}
 			/>
 			<span class="text-xs text-muted-foreground">{displayUnit(unit, ctx.locale) || '—'}</span>
 		</div>
@@ -1333,14 +1711,37 @@
 			{/if}
 			{#if info && info.actions.length > 0 && !form.dirty && on_reserve}
 				{#each info.actions as kind (kind)}
-					<Button
-						type="button"
-						variant="outline"
-						disabled={form.pending}
-						onclick={() => on_reserve(info.product, kind, info.delivery)}
-					>
-						{ctx.t(`cover.action.${kind}`)}
-					</Button>
+					{@const blockedReason =
+						kind === 'reserve'
+							? !info.stockFresh
+								? ctx.t('orders.create.reserve_stale')
+								: cmpDecimal(info.reservable, DECIMAL_ZERO) <= 0
+									? ctx.t('orders.fulfillment.reserve_unavailable_hint', {
+											unit: unitText,
+											warehouse: info.warehouseName
+										})
+									: null
+							: null}
+					{#if blockedReason}
+						<Tooltip text={blockedReason} side="top" content_class="max-w-72 whitespace-normal">
+							{#snippet trigger({ props })}
+								<span {...props} class="inline-flex">
+									<Button type="button" variant="outline" disabled>
+										{ctx.t(`cover.action.${kind}`)}
+									</Button>
+								</span>
+							{/snippet}
+						</Tooltip>
+					{:else}
+						<Button
+							type="button"
+							variant="outline"
+							disabled={form.pending}
+							onclick={() => on_reserve(info.product, kind, info.delivery)}
+						>
+							{ctx.t(`cover.action.${kind}`)}
+						</Button>
+					{/if}
 				{/each}
 			{:else if line.$approval}
 				<button
@@ -1358,8 +1759,73 @@
 				</button>
 			{/if}
 		</Inline>
+	{:else if reserveCreateActive}
+		{@const line = row.line}
+		{@const unit = draftUnit(line)}
+		<div class="flex items-center gap-1.5 px-0.5 py-1.5">
+			<UnitQuantityInput
+				{ctx}
+				value={line.reserved}
+				{unit}
+				dense
+				disabled={form.pending || !line.product}
+				invalid={draftReserveInvalid(line)}
+				aria_label={ctx.t('models.order_lines.fields.reserved')}
+				on_change={(next) => {
+					line.reserved = text(next);
+					line.reservedManual = true;
+				}}
+			/>
+			<span class="text-xs text-muted-foreground">{displayUnit(unit, ctx.locale) || '—'}</span>
+		</div>
 	{:else}
 		<span class="text-muted-foreground">—</span>
+	{/if}
+{/snippet}
+
+{#snippet fulfillmentCell({ row }: LineCell)}
+	{#if row.kind !== 'stored'}
+		<span class="text-muted-foreground">—</span>
+	{:else}
+		{@const line = row.line}
+		{@const openBd = BigDecimal.fromStringUnsafe(line.open_qty ?? line.quantity ?? '0')}
+		{#if !BigDecimal.isPositive(openBd)}
+			<span class="text-xs text-muted-foreground">{ctx.t('orders.fulfillment.fulfilled')}</span>
+		{:else}
+			{@const info = reservation_of?.(line.id) ?? null}
+			{#if info}
+				{@const unit = info.product.parts.unit}
+				{@const leftText = shownText(ctx, info.delivery.left, unit)}
+				<div class="flex flex-col items-start gap-0.5 py-0.5">
+					<CoverAnswer {ctx} answer={info.delivery.answer} {unit} />
+					{#if leftText !== null}
+						<span
+							class={info.delivery.answer.kind === 'short'
+								? 'text-xs font-medium tabular-nums text-destructive'
+								: 'text-xs tabular-nums text-muted-foreground'}
+						>
+							{ctx.t('orders.fulfillment.balance', {
+								left: leftText,
+								unit: shownUnit(ctx, unit)
+							})}
+						</span>
+					{/if}
+				</div>
+			{:else}
+				{@const orderDate = PlainDateCodec.parse(text(form.get('estimated_delivery_date'))) ?? null}
+				{@const batchDate = batches.find((b) => b.id === groupOf(line))?.date ?? orderDate}
+				{@const wh = form.id<'warehouses'>('warehouse')}
+				{#if batchDate === null}
+					<Badge variant="warning">{ctx.t('orders.fulfillment.no_date')}</Badge>
+				{:else if batchDate < day.today}
+					<Badge variant="destructive">{ctx.t('orders.fulfillment.overdue')}</Badge>
+				{:else if wh === null}
+					<Badge variant="destructive">{ctx.t('orders.fulfillment.no_warehouse')}</Badge>
+				{:else}
+					<span class="text-muted-foreground">—</span>
+				{/if}
+			{/if}
+		{/if}
 	{/if}
 {/snippet}
 
@@ -1442,8 +1908,8 @@
 
 {#snippet totalCell({ row }: LineCell)}
 	{#if row.kind === 'stored'}
-		{@const lineTotalVal = 'total' in row.line ? row.line.total : null}
-		{@const lineCurrency = currency ?? ('currency' in row.line ? row.line.currency : undefined)}
+		{@const lineTotalVal = row.line.total}
+		{@const lineCurrency = currency ?? row.line.currency ?? undefined}
 		{@const totalWas = held?.was('order_lines', row.line.id, 'total', row.line)}
 		{#if totalWas && !same(totalWas.value, lineTotalVal)}
 			<span {@attach held?.draws('order_lines', row.line.id, 'total')}>
@@ -1499,31 +1965,96 @@
 	{#if row.kind === 'drafted'}
 		{@const line = row.line}
 		<div class="px-0.5 py-1.5">
-			<Input
-				aria-label={words}
+			<PurchaseOrderLinkPicker
+				{ctx}
+				product={line.product}
+				purchase_order={line.purchase_order}
+				purchase_order_line={line.purchase_order_line}
+				purchase_order_no={line.purchase_order_no}
 				disabled={form.pending}
-				value={line.purchase_order_no}
-				oninput={(event) => (line.purchase_order_no = event.currentTarget.value)}
+				aria_label={words}
+				on_change={(next) => {
+					line.purchase_order = next.purchase_order;
+					line.purchase_order_line = next.purchase_order_line;
+					line.purchase_order_no = next.purchase_order_no;
+				}}
 			/>
 		</div>
 	{:else if canEditLine('purchase_order_no')}
 		{@const line = row.line}
+		{@const now = shownLine(line)}
+		{@const curPo =
+			'purchase_order' in (lineDrafts[line.id]?.set ?? {})
+				? isOrderId(now['purchase_order'])
+					? now['purchase_order']
+					: null
+				: line.purchase_order}
+		{@const curPoLine =
+			'purchase_order_line' in (lineDrafts[line.id]?.set ?? {})
+				? isOrderLineId(now['purchase_order_line'])
+					? now['purchase_order_line']
+					: null
+				: line.purchase_order_line}
 		<div class="px-0.5 py-1.5">
-			<Input
-				aria-label={words}
+			<PurchaseOrderLinkPicker
+				{ctx}
+				product={line.product}
+				purchase_order={curPo}
+				purchase_order_line={curPoLine}
+				purchase_order_no={String(now['purchase_order_no'] ?? '')}
 				disabled={form.pending}
-				value={String(shownLine(line)['purchase_order_no'] ?? '')}
-				oninput={(event) => editLine(line, 'purchase_order_no', event.currentTarget.value)}
+				aria_label={words}
+				on_change={(next) => {
+					if (canEditLine('purchase_order')) editLine(line, 'purchase_order', next.purchase_order);
+					if (canEditLine('purchase_order_line'))
+						editLine(line, 'purchase_order_line', next.purchase_order_line);
+					editLine(line, 'purchase_order_no', next.purchase_order_no);
+				}}
 			/>
 		</div>
 	{:else}
-		{@const number = row.line.purchase_order_no}
-		{@const purchase = purchaseOrderOf(purchases, number)}
-		{#if purchase}
-			<LineLink to={{ model: 'orders', id: purchase }} name={number} />
+		{@const info = purchaseLinkOf(row.line)}
+		{@const purchase = info.poId ?? purchaseOrderOf(purchases, info.poNumber)}
+		{#if purchase && info.poNumber}
+			<LineLink to={{ model: 'orders', id: purchase }} name={info.poNumber} />
 		{:else}
-			{number ?? '—'}
+			{info.poNumber ?? '—'}
 		{/if}
+	{/if}
+{/snippet}
+
+{#snippet purchasePriceCell({ row }: LineCell)}
+	{#if row.kind === 'stored'}
+		{@const info = purchaseLinkOf(row.line)}
+		{#if info.poUnitPrice !== null}
+			{@const unit = info.poUnit ?? row.line.unit}
+			{@const shown = priceToDisplay(info.poUnitPrice, unit) ?? info.poUnitPrice}
+			{@const scale = isKgUnit(unit) ? 2 : 4}
+			<span class="tabular-nums">
+				{info.poCurrency ? `${info.poCurrency} ` : ''}{format({ kind: 'decimal', scale }, shown, {
+					locale: ctx.locale
+				})}
+			</span>
+		{:else}
+			<span class="text-muted-foreground">—</span>
+		{/if}
+	{:else}
+		<span class="text-muted-foreground">—</span>
+	{/if}
+{/snippet}
+
+{#snippet purchaseDateCell({ row }: LineCell)}
+	{#if row.kind === 'stored'}
+		{@const info = purchaseLinkOf(row.line)}
+		{#if info.poDate}
+			<span class="tabular-nums">
+				{format({ kind: 'date' }, info.poDate, { locale: ctx.locale })}
+			</span>
+		{:else}
+			<span class="text-muted-foreground">—</span>
+		{/if}
+	{:else}
+		<span class="text-muted-foreground">—</span>
 	{/if}
 {/snippet}
 

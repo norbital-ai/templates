@@ -14,7 +14,7 @@ flowchart LR
   customer[Customer portal] -->|quote, then request| booking
   desk[Operations desk] --> booking[Booking]
   booking --> appointment[Appointments]
-  rules[Matching rules<br/>src/lib/matching.ts] --- booking
+  rules[Matching rules<br/>src/service/matching/+service.ts] --- booking
   appointment --> day[Provider's My Day]
   day -->|GPS, start, complete| appointment
   watch[Background checks] -->|drives, shifts, arrivals| appointment
@@ -23,7 +23,7 @@ flowchart LR
 
 - **Four apps.** `scheduling` and `configuration` for operations, `provider` (**My Day**) for field staff, `portal` for
   customers. The portal is public and can be embedded in a website.
-- **The rules are pure functions** in `src/lib/matching.ts`. Pages use them to preview open times; every write checks them
+- **The rules are pure functions** in `src/service/matching/+service.ts`. Pages use them to preview open times; every write checks them
   again against stored records, so a stale preview cannot double-book.
 - **Connections.** WhatsApp and email carry notices. Google Routes (`google_routes`) supplies driving times and is
   optional: without it, distances are estimated.
@@ -64,7 +64,7 @@ An appointment also carries two signals for the desk:
 - `shift_check`: whether its provider has confirmed the day (`not_due`, `asked`, `confirmed`, `no_response`, `declined`).
 - `attention`: why someone should look (`none`, `unassigned`, `eta_risk`, `provider_inactive`, `awaiting_approval`).
 
-A change of provider or local day runs through the pure transition kernel in `src/lib/appointment-state.ts`, keeping
+A change of provider or local day runs through the pure transition kernel in `src/service/appointment_state/+service.ts`, keeping
 `attention`, proposal holds, arrival estimates, and shift checks coherent across Board drags, direct edits, and
 automations. Adding an appointment to a day the provider has already confirmed inherits `shift_check: 'confirmed'`.
 
@@ -139,7 +139,7 @@ A `customer_notices` row goes out on both channels.
   replied. A late report never moves the status backwards while still preserving its timestamp, and a reply always lands.
 
 Both write to the same row. When they collide, `deliver_notices` retries the write, never the message. Outbound customer
-notices and fallback messages for unlinked providers are localized in English and Chinese via `src/lib/notices.ts`.
+notices and fallback messages for unlinked providers are localized in English and Chinese via `src/service/notices/+service.ts`.
 
 Providers with a linked user receive in-app and WhatsApp notifications through `ctx.notify`; unlinked providers with a
 phone number fall back to direct WhatsApp messaging.
@@ -209,36 +209,31 @@ Request rates per policy are in `src/+workspace.ts`.
 | A provider or operations      | `appointments_answer_shift`                                                                                                                                                       |
 | Operations                    | `bookings_book`, `bookings_cancel`, `booking_requests_convert`, `appointments_cancel`, `appointments_rebook`, `appointments_recommend`, `providers_deactivate`, `customers_erase` |
 
-### Shared code (`src/lib/`)
+### Pure services & formal verification (`src/service/`)
 
-| File                                                                             | Holds                                                                                                 |
-| -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `matching.ts`                                                                    | Who can take an appointment, ranking, open times, recurring plans, route improvement, UI slot helpers |
-| `appointment-state.ts`                                                           | Closed-system appointment create/update transition kernel and per-(provider, day) shift_watch planner |
-| `dispatch.ts`                                                                    | Loading providers and holds, Google Routes calls, reassignment, proposals, provider alerts            |
-| `booking.ts`                                                                     | Creating a booking with its appointments and confirmation; booking portal requests                    |
-| `appointment-recovery.ts`                                                        | Rebooking, proposal approval, shift answers and appointment ownership checks                          |
-| `notices.ts`                                                                     | Localized EN/ZH customer notice and unlinked-provider message templates                               |
-| `notice-delivery.ts`                                                             | Sending a notice once; monotonic email status filter preserving timestamps                            |
-| `pool.svelte.ts`, `SlotPicker.svelte`, `DeactivateProviderDialog.svelte`         | Live open times, slot picker, and provider deactivation modal                                         |
-| `every-row.svelte.ts`                                                            | Every row of a page's read, the pages after its first included                                        |
-| `provider-location.svelte.ts`, `Countdown.svelte`, `row-actions.ts`, `format.ts` | Page state, the start countdown, table actions and memoized date formats                              |
+| Folder               | Holds (`+service.ts` + colocated `+verify.tla.ts` / `+<aspect>.verify.tla.ts`, plus optional `io.ts`)                             |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `appointment_state/` | Closed-system appointment create/update transition kernel and per-(provider, day) shift_watch planner                             |
+| `booking/`           | Booking request validation, preferred-provider checks, intake mapping, and `io.ts` (`ctx` booking creation and portal conversion) |
+| `dispatch/`          | Dispatch planning, route-matrix parsing, proposal recommendation, provider alert partitioning, and `io.ts` (Google Routes / pool) |
+| `matching/`          | Who can take an appointment, ranking, open times, recurring plans, route improvement, UI slot helpers                             |
+| `notice_delivery/`   | Monotonic email status filter preserving timestamps and delivery state transitions, plus `io.ts` (WhatsApp delivery & CAS retry)  |
+| `notices/`           | Localized EN/ZH customer notice and unlinked-provider message templates                                                           |
+| `pool/`              | Time-zone clock, pool types, date/epoch helpers, and `io.ts` (`DateTime` / `Intl` formatting adapters)                            |
+| `recovery/`          | Appointment recovery validation, ownership, shift replies, pooled rebooking planner, and `io.ts` (`ctx` recovery adapter)         |
 
-### Access, seeds, tests and migrations
+### Shared client/UI code (`src/lib/`)
 
-| Path                                                             | Holds                                                                                                          |
-| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `src/access_control/policy/`                                     | `operations`, `provider`, `customer`, `portal_visitor`, `dispatch_automation`, `provider_shift`, `notice_mail` |
-| `seed/public/sys_team.json`                                      | The two starting teams                                                                                         |
-| `seed/test/`                                                     | Synthetic rows the tests load                                                                                  |
-| `seed/+seeder.ts`                                                | Names the demo's external data; none of it is in this repository                                               |
-| `tests/matching.test.ts`                                         | Matching rules and seeded property invariants                                                                  |
-| `tests/appointment-state.test.ts`                                | Seeded property tests for state transitions, per-day shift watch, and localized notices                        |
-| `tests/workflow.test.ts`                                         | Booking, portal, access and dispatch, end to end                                                               |
-| `tests/*-deadline.test.ts`                                       | When `check_drives`, `publish_openings` and `shift_watch` wake again; per-day shift prompts, midday route legs |
-| `tests/dispatch-recovery.test.ts`, `tests/recovery-pool.test.ts` | Recovery, Board drags, deactivation hold reservation, and proposal approval                                    |
-| `tests/customer-erasure.test.ts`                                 | PDPA customer erasure across profile, bookings, appointments, quotes, and history                              |
-| `tests/sibling-writes.test.ts`                                   | Concurrent automation drains and sibling settings edits                                                        |
-| `tests/notice-conflict.test.ts`                                  | Both channels writing one notice and monotonic delivery updates                                                |
-| `tests/every-row.test.ts`                                        | A page's read past its first page                                                                              |
-| `migrations/`                                                    | SQL history with its generated `snapshot.json`, `migrations.lock.json`, `physical.json`                        |
+| File                                                                     | Holds                                                         |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| `pool.svelte.ts`, `SlotPicker.svelte`, `DeactivateProviderDialog.svelte` | Live open times, slot picker, and provider deactivation modal |
+| `provider-location.svelte.ts`, `Countdown.svelte`, `row-actions.ts`      | Page state, the start countdown, and table actions            |
+
+### Access, seeds and migrations
+
+| Path                         | Holds                                                                                                          |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `src/access_control/policy/` | `operations`, `provider`, `customer`, `portal_visitor`, `dispatch_automation`, `provider_shift`, `notice_mail` |
+| `seed/public/sys_team.json`  | The two starting teams                                                                                         |
+| `seed/+seeder.ts`            | Names the demo's external data; none of it is in this repository                                               |
+| `migrations/`                | SQL history with its generated `snapshot.json`, `migrations.lock.json`, `physical.json`                        |

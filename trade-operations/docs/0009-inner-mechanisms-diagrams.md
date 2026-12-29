@@ -3,20 +3,20 @@
 How the code carries out each mechanism, step by step, for an engineer changing it. Read
 [the architecture](0001-architecture.md) first for what the parts are.
 
-| #   | Mechanism                                                | Primary source files                                                                            |
-| --- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| 1   | System topology and runtime architecture                 | `src/+workspace.ts`, `src/app/**`, `src/integration/kingdee/**`, `src/automation/**`            |
-| 2   | Data ownership and ER graph                              | `src/data/model/**/+model.ts`                                                                   |
-| 3   | Order lifecycle, header ownership and cascade re-pricing | `src/data/model/orders/+model.ts`, `src/data/model/orders/order_lines/+model.ts`                |
-| 4   | Two-way Kingdee SO/PO sync, create and audited amendment | `src/integration/kingdee/orders.ts`, `submission.ts`, `amendment.ts`, `order-batch.ts`          |
-| 5   | Kingdee polling patterns, account pinning and health     | `src/integration/kingdee/polling.ts`, `changed-snapshot.ts`, `reconciliation.ts`, `sql.ts`      |
-| 6   | Pricing math, floor rules and price-book concurrency     | `src/lib/commercial.ts`, `src/lib/order-review.ts`, `src/data/model/products/pricing_floors/`   |
-| 7   | Credit exposure, release approvals and the DO audit      | `src/integration/kingdee/credit-source.ts`, `credit-release-source.ts`, `credit-limit-write.ts` |
-| 8   | Stock projection, reservation, warnings and lot cost     | `src/lib/projection.ts`, `src/lib/reservation.ts`, `src/lib/warnings.ts`, `src/lib/lot-cost.ts` |
-| 9   | Bilingual document publishing and on-demand PDF pipeline | `src/data/model/commercial_settings/document_templates/`, `src/lib/order-document/`             |
-| 10  | Commission: rule by date, CEL evaluation, 30-day rule    | `src/lib/commission-expressions.ts`, `src/lib/monthly-commission.ts`                            |
-| 11  | Financial analysis, as-at balances and trade lines       | `src/lib/reports/`, `src/integration/kingdee/accounts.ts`, `trade-lines.ts`, `monthly.ts`       |
-| 12  | Access control, field masking and separation of duties   | `src/lib/order-review.ts`, `src/access_control/policy/+*.policy.ts`                             |
+| #   | Mechanism                                                | Primary source files                                                                                                                                                        |
+| --- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | System topology and runtime architecture                 | `src/+workspace.ts`, `src/app/**`, `src/integration/kingdee/**`, `src/automation/**`                                                                                        |
+| 2   | Data ownership and ER graph                              | `src/data/model/**/+model.ts`                                                                                                                                               |
+| 3   | Order lifecycle, header ownership and cascade re-pricing | `src/data/model/orders/+model.ts`, `src/data/model/orders/order_lines/+model.ts`                                                                                            |
+| 4   | Two-way Kingdee SO/PO sync, create and audited amendment | `src/integration/kingdee/orders.ts`, `submission.ts`, `amendment.ts`, `order-batch.ts`                                                                                      |
+| 5   | Kingdee polling patterns, account pinning and health     | `src/integration/kingdee/polling.ts`, `changed-snapshot.ts`, `reconciliation.ts`, `sql.ts`                                                                                  |
+| 6   | Pricing math, floor rules and price-book concurrency     | `src/service/commercial/+service.ts`, `src/service/order_review/{+service.ts,io.ts}`, `src/data/model/products/pricing_floors/`                                             |
+| 7   | Credit exposure, release approvals and the DO audit      | `src/integration/kingdee/credit-source.ts`, `credit-release-source.ts`, `credit-limit-write.ts`                                                                             |
+| 8   | Stock projection, reservation, warnings and lot cost     | `src/service/projection/+service.ts`, `src/service/reservation/{+service.ts,io.ts}`, `src/service/warnings/{+service.ts,io.ts}`, `src/service/lot_cost/{+service.ts,io.ts}` |
+| 9   | Bilingual document publishing and on-demand PDF pipeline | `src/data/model/commercial_settings/document_templates/`, `src/service/order_document/+service.ts`, `src/lib/order-document/`                                               |
+| 10  | Commission: rule by date, CEL evaluation, 30-day rule    | `src/service/commission/{+service.ts,io.ts}`                                                                                                                                |
+| 11  | Financial analysis, as-at balances and trade lines       | `src/service/trade_reports/`, `src/service/accounts/`, `src/lib/reports/`, `src/integration/kingdee/accounts.ts`, `trade-lines.ts`, `monthly.ts`                            |
+| 12  | Access control, field masking and separation of duties   | `src/service/order_review/{+service.ts,io.ts}`, `src/access_control/policy/+*.policy.ts`                                                                                    |
 
 ---
 
@@ -466,8 +466,8 @@ rounding drift. The `refuse` floor rule is enforced in the model
 transforms.
 
 ```text
-  LINE PRICING PIPELINE (price() in src/lib/commercial.ts)
-  ========================================================
+  LINE PRICING PIPELINE (price() in src/service/commercial/+service.ts)
+  =====================================================================
   Inputs: quantity, unit_price, discount_pct (0..100), tax_rate (0..100), tax_inclusive, ccy
        |
        v
@@ -620,8 +620,8 @@ Kingdee holds (`source_stock_commitments`). The pricing floor editor compares a 
 the lots in stock.
 
 ```text
-  THE PROJECTION, ONE LIST PER PRODUCT (src/lib/projection.ts)
-  ================================================================================
+  THE PROJECTION, ONE LIST PER PRODUCT (src/service/projection/+service.ts)
+  =========================================================================
   +------------------+   +--------------------------+   +--------------------------+
   | stock_snapshots  |   | order_lines on the date  |   | source_stock_commitments |
   | = Kingdee stock  |   | of their batch, and what |   | (order not held here)    |
@@ -643,8 +643,8 @@ the lots in stock.
         (project, impact)       and have no goods        (stock - reserved - due)
                                                          (checkReserve)
 
-  THE ALERTS (src/automation/+warnings.automation.ts, src/lib/warnings.ts)
-  ================================================================================
+  THE ALERTS (src/automation/+warnings.automation.ts, src/service/warnings/{+service.ts,io.ts})
+  =============================================================================================
   on: 08:00 | stock_snapshots.on_hand | order_groups date | order_lines | orders   (batch 10 s)
        |
        v
@@ -668,8 +668,8 @@ the lots in stock.
   one notice a person: "Orders affected: N. Please review."  -> order.owner + managers + logistics
   check_alerts remembers what was told of flips and limits; what no longer holds is forgotten
 
-  WEIGHTED-AVERAGE LOT COST UNDER A PRICING FLOOR (averageLotCost, src/lib/lot-cost.ts)
-  =====================================================================================
+  WEIGHTED-AVERAGE LOT COST UNDER A PRICING FLOOR (averageLotCost, src/service/lot_cost/+service.ts)
+  ==================================================================================================
   positive stock_snapshots of the product, in a unit and currency that fit
        |
        v
@@ -758,8 +758,8 @@ is calculated live; a commission run keeps what was paid, and the next one pays 
                     newest active rule with effective_on <= ordered_on
   floor           pricing_floors on ordered_on, for the order's warehouse group
 
-  2. MONTHLY COMMISSION EVALUATION (monthly-commission.ts & commission-expressions.ts)
-  ====================================================================================
+  2. MONTHLY COMMISSION EVALUATION (src/service/commission/{+service.ts,io.ts})
+  =============================================================================
   What counts:
    - Active receipts and refunds matched to an issued invoice of a linked, non-void sales order.
    - A receipt counts when received_on <= the last day its order's version sets: the invoice's due
@@ -794,8 +794,8 @@ is calculated live; a commission run keeps what was paid, and the next one pays 
    - amount     = the resolved lines added up
    - unresolved = how many lines could not be calculated, shown beside the amount
 
-  3. WHAT A RUN PAYS (+commission_run.automation.ts & commission-run.ts)
-  ======================================================================
+  3. WHAT A RUN PAYS (+commission_run.automation.ts & src/service/commission/+service.ts)
+  =======================================================================================
   any input changes -> a minute later the open run is gone through again; only differences are written
   each closed month M, oldest first, one automation run a month:
      due(M, line)  = the calculation above, today          e.g. INV-2 in October    52.50
@@ -818,8 +818,8 @@ conversion in the workspace converts foreign sales net to inventory cost currenc
 Kingdee exchange rate so a sale's margin is computed accurately.
 
 ```text
-  A. SALES AND PURCHASES (trade-report.svelte + src/lib/reports/trade.ts)
-  =======================================================================
+  A. SALES AND PURCHASES (trade-report.svelte + src/service/trade_reports/{+service.ts,io.ts})
+  ============================================================================================
   One report seen from either side, added up by the database.
 
   Dated by           Sales and purchases alike
@@ -834,8 +834,8 @@ Kingdee exchange rate so a sale's margin is computed accurately.
        v
   a currency and a unit at a time; by party, model, person or day, or line by line
 
-  B. AS-AT RECEIVABLES / PAYABLES (aging-report.svelte + src/lib/reports/accounts.ts)
-  ===================================================================================
+  B. AS-AT RECEIVABLES / PAYABLES (aging-report.svelte + src/service/accounts/+service.ts)
+  ========================================================================================
   Inputs: direction (sales | purchasing), as_of (from 2024-12-31), basis ('left' | 'invoiced')
        |
        v
@@ -857,11 +857,11 @@ Kingdee exchange rate so a sale's margin is computed accurately.
   Buckets by (as_of - due_on): not_due | 1_30 | 31_60 | 61_90 | over_90 | undated
   Concerns: over limit, or overdue past 30 / 60 / 90; "Unaged" = owed with no open invoice
   Payables: related parties apart; the month's accrual (GL 2202.03) as "Not yet invoiced"
-  Credit (credit-report.svelte, src/lib/reports/credit.ts): the same read and buckets beside each limit;
+  Credit (credit-report.svelte, src/service/accounts/+service.ts): the same read and buckets beside each limit;
    a row opens the customer's open invoices (openInvoices), each with what was taken off it
 
-  C. CUSTOMS CHARGES OF A PURCHASE (src/lib/purchase-listing.ts)
-  ==============================================================
+  C. CUSTOMS CHARGES OF A PURCHASE (src/service/purchase_listing/+service.ts)
+  ===========================================================================
   Expenses from Kingdee ICExpenses: code '005' (customs duty), code '002' (import VAT)
        |
        v
@@ -878,7 +878,7 @@ Kingdee exchange rate so a sale's margin is computed accurately.
 The teams, their policies and what each may do are in [the architecture](0001-architecture.md#6-access-control). Source names
 policies, never teams, and an approval step goes to the teams holding its policy. Two rules hold it together:
 
-- **`review`** (`src/lib/order-review.ts`) holds a write by Sales or Procurement for the `manager` policy. Linking an approved
+- **`review`** (`src/service/order_review/io.ts`) holds a write by Sales or Procurement for the `manager` policy. Linking an approved
   order and releasing reserved goods are direct.
 - **Named queries** hide fields: `logistics` removes prices, totals, floors, costs, margins and credit amounts; `commercial`
   removes the booked cost of a sales line.

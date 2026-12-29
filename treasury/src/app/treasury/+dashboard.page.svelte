@@ -30,7 +30,7 @@
 		Stack,
 		Surface
 	} from '@norbital-ai/ui/layout';
-	import { addDays, addMonths, monthEnd, monthStart } from '../../lib/calculations.js';
+	import { addDays, addMonths, monthEnd, monthStart } from '../../service/calculations/+service.ts';
 	import { readAgain, type ReadDocument } from '../../lib/reading.js';
 	import {
 		CHANGES,
@@ -42,7 +42,8 @@
 	let { ctx }: { ctx: PageContext } = $props();
 	const t = ctx.t;
 	const act = use_act(ctx);
-	let busyId = $state<string | null>(null);
+	let lastBusyId = $state<string | null>(null);
+	const busyId = $derived(act.pending ? lastBusyId : null);
 	const admin = $derived(ctx.actor?.kind === 'member' && ctx.actor.admin);
 	const mayRead = $derived(admin || ctx.policies.includes('treasury'));
 	const mayEarmark = $derived(mayRead || ctx.policies.includes('finance'));
@@ -224,12 +225,9 @@
 	} as const;
 
 	const runRowRead = (rowId: string, doc: ReadDocument) => {
-		busyId = rowId;
+		lastBusyId = rowId;
 		readAgain(ctx, act, doc);
 	};
-	$effect(() => {
-		if (!act.pending) busyId = null;
-	});
 </script>
 
 {#snippet asOf()}
@@ -284,7 +282,7 @@
 			variant="outline"
 			disabled={busyId === item.id && act.pending}
 			onclick={() => {
-				busyId = item.id;
+				lastBusyId = item.id;
 				act.run(ctx.run('drawdown_earmark_po', { po }));
 			}}
 		>

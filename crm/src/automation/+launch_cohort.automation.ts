@@ -7,13 +7,15 @@ import {
 	ApolloField,
 	ApolloSequence,
 	ApolloSequenceSearch,
-	ApolloTypedFields,
+	ApolloTypedFields
+} from '../service/outreach/io.js';
+import {
 	apolloSteps,
 	bullets,
 	COHORT_MEMBERS,
 	findApolloContactField,
 	findApolloSequenceByName
-} from '../lib/outreach.js';
+} from '../service/outreach/+service.js';
 
 const BATCH = 100;
 const FIELD_LABEL = 'potential_projects';

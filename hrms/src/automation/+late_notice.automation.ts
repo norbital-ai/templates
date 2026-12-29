@@ -9,7 +9,8 @@ import {
 import { Effect } from 'effect';
 import { expectedShiftSpans, scheduled } from '../data/model/roster_entry/service/attendance.js';
 import { holidaysForDay } from '../data/model/roster_entry/service/time_evidence.js';
-import { addDays, dayIn, jsonObject } from '../lib/foundation.js';
+import { addDays, jsonObject } from '../service/foundation/+service.js';
+import { dayIn } from '../service/dated/io.js';
 
 const clocked = (day: { readonly actual_worked_intervals: readonly unknown[] | null }) =>
 	(day.actual_worked_intervals ?? []).length > 0;

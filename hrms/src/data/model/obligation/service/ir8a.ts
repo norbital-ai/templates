@@ -1,5 +1,5 @@
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
-import { at, text, type TaxPerson } from './tax_people.js';
+import { at, text, type TaxPerson } from './tax_schema.js';
 import { boxTotal, cents } from './tax_return.js';
 
 /** IRAS's IR8A import template, as published on myTax Portal (`assets/tax-forms/SOURCE.md`). */

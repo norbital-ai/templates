@@ -15,8 +15,8 @@
 		type BadgeVariant
 	} from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
-	import { addDays } from '../../lib/calculations.js';
-	import { RATE_ANCHOR, type FxOutcome, type FxSide } from '../../lib/fx.js';
+	import { addDays } from '../../service/calculations/+service.ts';
+	import { RATE_ANCHOR, type FxOutcome, type FxSide } from '../../service/fx/+service.ts';
 	import {
 		CHANGES,
 		cachedReport,

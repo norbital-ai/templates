@@ -14,7 +14,7 @@
 		Table,
 		use_act
 	} from '@norbital-ai/ui';
-	import { refile } from './attention.js';
+	import { refile } from '../../../service/message_intake/+service.js';
 
 	let { view, ctx }: { view: RecordView<'project_messages'>; ctx: PageContext } = $props();
 	const record = $derived(view.mode !== 'create' ? view.record : null);

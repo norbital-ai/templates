@@ -29,17 +29,17 @@ Answer these four for each person who will open the workspace:
 
 ## 2. Then author in this order
 
-| Step                  | Where                                             | Keep it small                                                                                            |
-| --------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Models                | `src/data/model/<name>/+model.ts`                 | A model only for what has its own identity, lifecycle, permissions or history; else a field on its owner |
-| Policies              | `src/access_control/policy/+<name>.policy.ts`     | One per kind of person; approvals are part of the grant                                                  |
-| Starting teams        | `seed/public/sys_team.json`                       | Each names the policies its members hold; an administrator edits them in Settings                        |
-| Automations and syncs | `src/automation/`, `+<sync>.sync.ts` by its model | External systems sync in; deadlines are time triggers; nothing polls                                     |
-| Record views          | `+representation.svelte` beside the model         | The record, its children and its evidence in one place                                                   |
-| Integrations          | `src/integration/<name>/+integration.ts`          | Only for a system Norbital has no built-in connection to; accounts are connected in Settings             |
-| Apps and pages        | `src/app/<app>/+app.ts`, `+<page>.page.svelte`    | One page per job, from native views (`Table`, `Board`, `Map`, `RecordShell`)                             |
-| Words                 | `src/i18n/+messages.ts`, `+zh.messages.ts`        | The person's own terms, one name per thing                                                               |
-| Tests                 | `tests/*.test.ts`                                 | Every automation and every refusal                                                                       |
+| Step                  | Where                                                | Keep it small                                                                                            |
+| --------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Models                | `src/data/model/<name>/+model.ts`                    | A model only for what has its own identity, lifecycle, permissions or history; else a field on its owner |
+| Policies              | `src/access_control/policy/+<name>.policy.ts`        | One per kind of person; approvals are part of the grant                                                  |
+| Starting teams        | `seed/public/sys_team.json`                          | Each names the policies its members hold; an administrator edits them in Settings                        |
+| Automations and syncs | `src/automation/`, `+<sync>.sync.ts` by its model    | External systems sync in; deadlines are time triggers; nothing polls                                     |
+| Record views          | `+representation.svelte` beside the model            | The record, its children and its evidence in one place                                                   |
+| Integrations          | `src/integration/<name>/+integration.ts`             | Only for a system Norbital has no built-in connection to; accounts are connected in Settings             |
+| Apps and pages        | `src/app/<app>/+app.ts`, `+<page>.page.svelte`       | One page per job, from native views (`Table`, `Board`, `Map`, `RecordShell`)                             |
+| Words                 | `src/i18n/+messages.ts`, `+zh.messages.ts`           | The person's own terms, one name per thing                                                               |
+| Services & proofs     | `src/service/<domain>/+service.ts`, `+verify.tla.ts` | Pure zero-dep domain services and colocated TLA+ formal verification                                     |
 
 A child model sits inside its owner's folder, and only the last folder names the model. Delete `src/data/model/notes/` when the first real model exists. The declaration contract is in the
 [`@norbital-ai/fuselage`](https://github.com/norbital-ai/oss/tree/main/packages/fuselage) package.

@@ -1,6 +1,6 @@
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { enum_text } from '@norbital-ai/ui';
-import { LAW_ROWS } from '../../../data/model/jurisdiction/service/law.js';
+import { LAW_ROWS } from '../../../service/law_fold/+service.js';
 
 /** What a family of the law's rows is called in Settings. */
 export const familyLabel = (ctx: PageContext, family: string): string => {

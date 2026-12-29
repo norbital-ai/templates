@@ -1,9 +1,9 @@
 import { Duration } from 'effect';
-import type { JsonObject } from '../../../../lib/contracts.js';
+import type { JsonObject } from '../../../../service/contracts/io.js';
 import { isWorkingDay, offDaysFor } from '../../payroll_run/service/engine.js';
-import { addDays, isJsonObject } from '../../../../lib/foundation.js';
-import { covers } from '../../../../lib/dated.js';
-import { objectValue, valueText } from '../../../../lib/reads.js';
+import { addDays, isJsonObject } from '../../../../service/foundation/+service.js';
+import { covers } from '../../../../service/dated/+service.js';
+import { objectValue, valueText } from '../../../../service/foundation/+service.js';
 import type { PayWindow } from '../../payroll_run/service/pay_cycle.js';
 import type { DayType } from './roster_warnings.js';
 import {

@@ -14,7 +14,7 @@
 	} from '@norbital-ai/ui';
 	import SourceDocument from '../../../../lib/SourceDocument.svelte';
 	import UploadStart from '../../../../lib/UploadStart.svelte';
-	import { decodeNotes } from '../../../../lib/notes.js';
+	import { decodeNotes } from '../../../../service/notes/+service.ts';
 	import { readAgain } from '../../../../lib/reading.js';
 	let { view, ctx }: { view: RecordView<'facility_form'>; ctx: PageContext } = $props();
 	const t = ctx.t;

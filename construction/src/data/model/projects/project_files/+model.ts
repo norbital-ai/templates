@@ -1,5 +1,5 @@
 import { model } from '@norbital-ai/fuselage';
-import { validateProjectZones } from '../../../../lib/zones.js';
+import { validateProjectZones } from '../../../../service/project_zones/io.js';
 
 export default model('project_files', {
 	description: 'models.project_files.description',

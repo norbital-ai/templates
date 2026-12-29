@@ -1,19 +1,16 @@
 import { Decimal, automation, msg } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect, Hash } from 'effect';
-import { moneyFirst } from '../lib/contract-terms.js';
-import { orderLabels, staffOf, tableRows } from '../lib/order-notices.js';
-import { currencyDigits } from '../lib/purchase-listing.js';
-import { accountsRead, agedAccounts, agedEntries } from '../lib/reports/accounts.js';
-import { decimal } from '../lib/reports/trade-line.js';
-import {
-	FulfillmentWarningService,
-	FulfillmentWarningServiceLive
-} from '../lib/services/fulfillment-warnings.js';
-import {
-	ReservationReleaseService,
-	withReservationRelease
-} from '../lib/services/reservation-release.js';
-import { stockAvailability, stockReads } from '../lib/stock-availability.js';
+import { moneyFirst } from '../service/period/+service.js';
+import { staffOf, tableRows } from '../service/order_notices/+service.js';
+import { orderLabels } from '../service/order_notices/io.js';
+import { currencyDigits } from '../service/quantities/+service.js';
+import { accountsRead, agedAccounts, agedEntries } from '../service/accounts/+service.js';
+const decimal = (value: string | null | undefined) =>
+	value ? BigDecimal.fromStringUnsafe(value) : BigDecimal.fromBigInt(0n);
+import { unfulfilledWithDownstreamImpact } from '../service/fulfillment_warnings/+service.js';
+import { ReservationReleaseService, withReservationRelease } from '../service/reservation/io.js';
+import { stockAvailability } from '../service/stock_availability/+service.js';
+import { stockReads } from '../service/stock_availability/io.js';
 import {
 	against,
 	alertNotices,
@@ -22,12 +19,11 @@ import {
 	oldMoney,
 	oldStock,
 	ordersDue,
-	remember,
-	tellAttention,
 	unprepaid,
 	type Findings
-} from '../lib/warnings.js';
-import { DEFAULT_CHECKS } from '../lib/workspace-defaults.js';
+} from '../service/warnings/+service.js';
+import { remember, tellAttention } from '../service/warnings/io.js';
+import { DEFAULT_CHECKS } from '../service/period/+service.js';
 
 /**
  * The workspace's single scheduled cron (`0 8 * * *`) + real-time projection monitor:
@@ -35,7 +31,7 @@ import { DEFAULT_CHECKS } from '../lib/workspace-defaults.js';
  *   lapsed reservations whose delivery date has passed.
  * - Every morning at 08:00 (or manual Run now):
  *   1. Releases reservations on sales lines within `reservation_release_days` that still have no DO (`ReservationReleaseService`).
- *   2. Evaluates daily unfulfilled SO & PO warnings with downstream trajectory impact (`FulfillmentWarningService`).
+ *   2. Evaluates daily unfulfilled SO & PO warnings with downstream trajectory impact (`unfulfilledWithDownstreamImpact`).
  *   3. Sends each person one role-scoped HTML digest covering released reservations, unfulfilled SOs/POs + downstream
  *      impact, shortages, missing DOs, overdue orders, old stock, and overdue deposits/invoices.
  */
@@ -276,17 +272,14 @@ export default automation({
 			staff,
 			admins
 		});
-		const fulfillment = yield* Effect.gen(function* () {
-			const service = yield* FulfillmentWarningService;
-			return yield* service.evaluateDailyFulfillment({
-				today,
-				products: stock.products,
-				unfulfilledSoDays: settings.unfulfilled_so_days,
-				unfulfilledPoDays: settings.unfulfilled_po_days,
-				onDeliveryOrder,
-				staff
-			});
-		}).pipe(Effect.provide(FulfillmentWarningServiceLive));
+		const fulfillment = unfulfilledWithDownstreamImpact({
+			today,
+			products: stock.products,
+			unfulfilledSoDays: settings.unfulfilled_so_days,
+			unfulfilledPoDays: settings.unfulfilled_po_days,
+			onDeliveryOrder,
+			staff
+		});
 		const known = new Set(found.short.map(({ subject }) => subject));
 		yield* tell('morning', {
 			...found,

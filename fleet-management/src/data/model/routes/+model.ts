@@ -1,13 +1,43 @@
 import { Effect } from 'effect';
-import { model, type Id, type WriteInput } from '@norbital-ai/fuselage';
+import { model, type WriteCtx } from '@norbital-ai/fuselage';
+import { computeRouteDistanceKm, estimateEtaMinutes } from '../../../service/geo/+service.ts';
 import {
-	computeMultiStopEtas,
-	computeRouteDistanceKm,
-	estimateEtaMinutes
-} from '../../../lib/geo.js';
-import { checkDispatchCompliance, deriveActualDistanceKm } from './dispatch.js';
+	checkRouteBatchDispatchCompliance,
+	collectRouteUpdateLookups,
+	planRouteUpdates,
+	type DispatchRefusal,
+	type RouteUpdateChangeInput
+} from '../../../service/dispatch/+service.ts';
 
-const isActive = (status: string) => status === 'dispatched' || status === 'en_route';
+const refuseDispatch = (verdict: DispatchRefusal, ctx: Pick<WriteCtx<'routes'>, 'refuse'>) => {
+	switch (verdict.messageKey) {
+		case 'errors.dispatch_vehicle_maintenance':
+			return ctx.refuse('errors.dispatch_vehicle_maintenance', {
+				field: verdict.field,
+				values: verdict.values
+			});
+		case 'errors.dispatch_vehicle_expired':
+			return ctx.refuse('errors.dispatch_vehicle_expired', {
+				field: verdict.field,
+				values: verdict.values
+			});
+		case 'errors.dispatch_driver_inactive':
+			return ctx.refuse('errors.dispatch_driver_inactive', {
+				field: verdict.field,
+				values: verdict.values
+			});
+		case 'errors.dispatch_driver_license_expired':
+			return ctx.refuse('errors.dispatch_driver_license_expired', {
+				field: verdict.field,
+				values: verdict.values
+			});
+		case 'errors.dispatch_driver_license_mismatch':
+			return ctx.refuse('errors.dispatch_driver_license_mismatch', {
+				field: verdict.field,
+				values: verdict.values
+			});
+	}
+};
 
 export default model('routes', {
 	description: 'models.routes.description',
@@ -219,295 +249,80 @@ export default model('routes', {
 	update: {
 		fields: { exclude: ['kind'] },
 		transform: function* (changes, ctx) {
-			// a vehicle's readings move with every ping, so only a change that draws on them reads them
-			const vehicleIds = [
-				...new Set(
-					changes.flatMap((c) => {
-						const active = isActive(c.after.status);
-						const drawsOnVehicle =
-							c.changed('status') ||
-							(c.changed('vehicle_id', 'driver_id') && (active || isActive(c.before.status))) ||
-							(c.changed('origin_location', 'destination_location') &&
-								(active || c.set.eta_minutes === undefined));
-						return drawsOnVehicle ? [c.before.vehicle_id, c.after.vehicle_id] : [];
-					})
-				)
-			];
-			const driverIds = [
-				...new Set(
-					changes
-						.map((c) => c.after.driver_id)
-						.filter((id): id is NonNullable<typeof id> => id != null)
-				)
-			];
-			const vehicles = yield* ctx.query.vehicles({
-				name: 'row',
-				where: { id: { in: vehicleIds } },
-				limit: vehicleIds.length + 10,
-				as_of: 'write'
-			});
-			const vehicleById = new Map(vehicles.rows.map((v) => [v.id, v]));
-
-			const driversRes =
-				driverIds.length > 0
-					? (yield* ctx.query.drivers({
-							name: 'default',
-							where: { id: { in: driverIds } },
-							limit: driverIds.length + 10,
-							as_of: 'write'
-						})).rows
-					: [];
-			const driverById = new Map(driversRes.map((d) => [d.id, d]));
-
-			for (const c of changes) {
-				const enteringActive =
-					c.after.kind === 'dispatched' &&
-					isActive(c.after.status) &&
-					(c.changed('status') || c.changed('vehicle_id') || c.changed('driver_id'));
-				if (!enteringActive) continue;
-
-				const vehicle = vehicleById.get(c.after.vehicle_id);
-				if (!vehicle) continue;
-				const driver = c.after.driver_id != null ? driverById.get(c.after.driver_id) : undefined;
-				const verdict = checkDispatchCompliance({ vehicle, driver, today: ctx.today });
-				if (!verdict.ok) {
-					switch (verdict.messageKey) {
-						case 'errors.dispatch_vehicle_maintenance':
-							return yield* ctx.refuse('errors.dispatch_vehicle_maintenance', {
-								field: verdict.field,
-								values: verdict.values
-							});
-						case 'errors.dispatch_vehicle_expired':
-							return yield* ctx.refuse('errors.dispatch_vehicle_expired', {
-								field: verdict.field,
-								values: verdict.values
-							});
-						case 'errors.dispatch_driver_inactive':
-							return yield* ctx.refuse('errors.dispatch_driver_inactive', {
-								field: verdict.field,
-								values: verdict.values
-							});
-						case 'errors.dispatch_driver_license_expired':
-							return yield* ctx.refuse('errors.dispatch_driver_license_expired', {
-								field: verdict.field,
-								values: verdict.values
-							});
-						case 'errors.dispatch_driver_license_mismatch':
-							return yield* ctx.refuse('errors.dispatch_driver_license_mismatch', {
-								field: verdict.field,
-								values: verdict.values
-							});
-					}
-				}
-			}
-
-			const needStopsIds = changes.flatMap(({ after, changed }) =>
-				(changed('status') &&
-					(after.status === 'dispatched' ||
-						after.status === 'en_route' ||
-						after.status === 'cancelled')) ||
-				changed('origin_location', 'destination_location')
-					? [after.id]
-					: []
+			const inputs: RouteUpdateChangeInput<(typeof changes)[number]['set']>[] = changes.map(
+				(c) => ({
+					before: c.before,
+					after: c.after,
+					set: c.set,
+					changedStatus: c.changed('status'),
+					changedVehicle: c.changed('vehicle_id'),
+					changedDriver: c.changed('driver_id'),
+					changedGeometry: c.changed('origin_location', 'destination_location'),
+					changedPlannedDistance: c.changed('planned_distance_km'),
+					changedActualDistance: c.changed('actual_distance_km'),
+					changedOdoOrTrack: c.changed('start_odometer_km', 'end_odometer_km', 'track')
+				})
 			);
-			const stops =
-				needStopsIds.length === 0
-					? []
-					: (yield* ctx.query.deliveries({
-							name: 'stop',
-							where: {
-								route_id: { in: needStopsIds },
-								status: { in: ['pending', 'en_route', 'arrived'] }
-							},
-							order_by: { stop_sequence: 'asc' },
-							limit: 10_000,
-							as_of: 'write'
-						})).rows;
 
-			const stopsByRoute = new Map<Id<'routes'>, (typeof stops)[number][]>();
-			for (const stop of stops) {
-				if (stop.route_id === null) continue;
-				const list = stopsByRoute.get(stop.route_id) ?? [];
-				list.push(stop);
-				stopsByRoute.set(stop.route_id, list);
-			}
-
-			const stopUpdates = new Map<Id<'deliveries'>, WriteInput<'deliveries.update'>[number]>();
-			const vehicleUpdates = new Map<
-				Id<'vehicles'>,
+			const { vehicleIds, driverIds, needStopsIds } = collectRouteUpdateLookups(inputs);
+			const { vehicles, drivers, stops } = yield* Effect.all(
 				{
-					readonly target: { readonly id: Id<'vehicles'>; readonly revision: number };
-					readonly set: { readonly status: 'available' | 'en_route' };
-				}
-			>();
+					vehicles: ctx.query.vehicles({
+						name: 'row',
+						where: { id: { in: vehicleIds } },
+						limit: vehicleIds.length + 10,
+						as_of: 'write'
+					}),
+					drivers:
+						driverIds.length > 0
+							? ctx.query.drivers({
+									name: 'default',
+									where: { id: { in: driverIds } },
+									limit: driverIds.length + 10,
+									as_of: 'write'
+								})
+							: Effect.succeed({ rows: [] }),
+					stops:
+						needStopsIds.length > 0
+							? ctx.query.deliveries({
+									name: 'stop',
+									where: {
+										route_id: { in: needStopsIds },
+										status: { in: ['pending', 'en_route', 'arrived'] }
+									},
+									order_by: { stop_sequence: 'asc' },
+									limit: 10_000,
+									as_of: 'write'
+								})
+							: Effect.succeed({ rows: [] })
+				},
+				{ concurrency: 'unbounded' }
+			);
 
-			const sets = changes.map((c) => {
-				const vehicle = vehicleById.get(c.after.vehicle_id);
-				const priorVehicle =
-					c.before.vehicle_id !== c.after.vehicle_id
-						? vehicleById.get(c.before.vehicle_id)
-						: undefined;
+			const vehicleById = new Map(vehicles.rows.map((v) => [v.id, v]));
+			const driverById = new Map(drivers.rows.map((d) => [d.id, d]));
 
-				const routeStops = stopsByRoute.get(c.after.id) ?? [];
-				const geometryChanged = c.changed('origin_location', 'destination_location');
-				const plannedDistance =
-					geometryChanged && !c.changed('planned_distance_km')
-						? computeRouteDistanceKm(
-								c.after.origin_location,
-								c.after.destination_location,
-								routeStops.map((s) => s.location)
-							)
-						: undefined;
+			const verdict = checkRouteBatchDispatchCompliance({
+				changes: inputs,
+				vehicleById,
+				driverById,
+				today: ctx.today
+			});
+			if (!verdict.ok) return yield* refuseDispatch(verdict, ctx);
 
-				const statusChanged = c.changed('status');
-				const actualDeparture =
-					statusChanged && c.after.status === 'en_route' && c.after.actual_departure == null
-						? ctx.now
-						: undefined;
-				const reachedDestination =
-					statusChanged && (c.after.status === 'arrived' || c.after.status === 'completed');
-				const actualArrival =
-					reachedDestination && c.after.actual_arrival == null ? ctx.now : undefined;
-
-				const startOdo =
-					statusChanged &&
-					c.after.status === 'en_route' &&
-					c.after.start_odometer_km == null &&
-					vehicle?.odometer_km != null
-						? vehicle.odometer_km
-						: undefined;
-				const endOdo =
-					reachedDestination && c.after.end_odometer_km == null && vehicle?.odometer_km != null
-						? vehicle.odometer_km
-						: undefined;
-
-				const effStart = startOdo ?? c.after.start_odometer_km;
-				const effEnd = endOdo ?? c.after.end_odometer_km;
-				const derivedActualDist =
-					!c.changed('actual_distance_km') &&
-					(startOdo !== undefined ||
-						endOdo !== undefined ||
-						c.changed('start_odometer_km', 'end_odometer_km', 'track') ||
-						reachedDestination)
-						? (deriveActualDistanceKm({
-								startOdometerKm: effStart,
-								endOdometerKm: effEnd,
-								track: c.after.track
-							}) ?? undefined)
-						: undefined;
-
-				const nowActive = isActive(c.after.status);
-				const wasActive = isActive(c.before.status);
-				const becameActive = statusChanged && nowActive;
-
-				const multiEta =
-					!reachedDestination && (geometryChanged || becameActive)
-						? computeMultiStopEtas({
-								origin: vehicle?.last_location ?? c.after.origin_location,
-								fallbackDestination: c.after.destination_location,
-								stops: routeStops.map((s) => ({
-									id: s.id,
-									location: s.location,
-									arrived: s.status === 'arrived'
-								})),
-								currentSpeedKmh: vehicle?.current_speed_kmh
-							})
-						: null;
-				const etaByStopId =
-					multiEta === null
-						? null
-						: new Map(multiEta.perStop.map((item) => [item.id, item.eta_minutes]));
-
-				if (statusChanged && c.after.status === 'cancelled') {
-					for (const stop of routeStops) {
-						stopUpdates.set(stop.id, {
-							target: { id: stop.id, revision: stop.revision },
-							set: {
-								route_id: null,
-								status: 'pending' as const,
-								eta_minutes: null,
-								arrived_at: null
-							}
-						});
-					}
-				} else if (becameActive || (geometryChanged && nowActive)) {
-					for (const stop of routeStops) {
-						const moveEnRoute = becameActive && stop.status === 'pending';
-						// a writer that brings the route's arrival time brings its stops' too
-						const stopEta =
-							moveEnRoute || c.set.eta_minutes === undefined
-								? etaByStopId?.get(stop.id)
-								: undefined;
-						if (moveEnRoute || stopEta !== undefined) {
-							stopUpdates.set(stop.id, {
-								target: { id: stop.id, revision: stop.revision },
-								set: {
-									...(moveEnRoute ? { status: 'en_route' as const } : {}),
-									...(stopEta !== undefined ? { eta_minutes: stopEta } : {})
-								}
-							});
-						}
-					}
-				}
-
-				const etaMinutes = reachedDestination
-					? 0
-					: multiEta !== null && c.set.eta_minutes === undefined
-						? multiEta.routeEtaMinutes
-						: undefined;
-
-				if (priorVehicle !== undefined && wasActive && priorVehicle.status !== 'maintenance') {
-					vehicleUpdates.set(priorVehicle.id, {
-						target: { id: priorVehicle.id, revision: priorVehicle.revision },
-						set: { status: 'available' }
-					});
-				}
-
-				if (
-					vehicle !== undefined &&
-					c.after.kind === 'dispatched' &&
-					vehicle.status !== 'maintenance'
-				) {
-					if (
-						nowActive &&
-						c.after.status === 'en_route' &&
-						(statusChanged || c.changed('vehicle_id')) &&
-						vehicle.status !== 'en_route'
-					) {
-						vehicleUpdates.set(vehicle.id, {
-							target: { id: vehicle.id, revision: vehicle.revision },
-							set: { status: 'en_route' }
-						});
-					} else if (
-						statusChanged &&
-						(c.after.status === 'completed' || c.after.status === 'cancelled') &&
-						vehicle.status !== 'available'
-					) {
-						vehicleUpdates.set(vehicle.id, {
-							target: { id: vehicle.id, revision: vehicle.revision },
-							set: { status: 'available' }
-						});
-					}
-				}
-
-				return {
-					...c.set,
-					...(plannedDistance !== undefined ? { planned_distance_km: plannedDistance } : {}),
-					...(actualDeparture !== undefined ? { actual_departure: actualDeparture } : {}),
-					...(actualArrival !== undefined ? { actual_arrival: actualArrival } : {}),
-					...(startOdo !== undefined ? { start_odometer_km: startOdo } : {}),
-					...(endOdo !== undefined ? { end_odometer_km: endOdo } : {}),
-					...(derivedActualDist !== undefined ? { actual_distance_km: derivedActualDist } : {}),
-					...(etaMinutes !== undefined ? { eta_minutes: etaMinutes } : {})
-				};
+			const { sets, vehicleUpdates, stopUpdates } = planRouteUpdates({
+				changes: inputs,
+				vehicleById,
+				stops: stops.rows,
+				now: ctx.now
 			});
 
-			if (vehicleUpdates.size === 0 && stopUpdates.size === 0) return sets;
+			if (vehicleUpdates.length === 0 && stopUpdates.length === 0) return sets;
 			return {
 				sets,
 				with: {
-					vehicles: { update: [...vehicleUpdates.values()] },
-					deliveries: { update: [...stopUpdates.values()] }
+					vehicles: { update: vehicleUpdates },
+					deliveries: { update: stopUpdates }
 				}
 			};
 		}

@@ -1,10 +1,18 @@
-import { model } from '@norbital-ai/fuselage';
-import { DEFAULT_CHECKS, DEFAULT_VALIDITY_MONTHS } from '../../../lib/workspace-defaults.js';
-import {
-	DEFAULT_HIDDEN_WHEN,
-	DEFAULT_NEW_WHEN,
-	productRuleFault
-} from '../../../lib/product-rules.js';
+import { context, formula, model } from '@norbital-ai/fuselage';
+import { DEFAULT_CHECKS, DEFAULT_VALIDITY_MONTHS } from '../../../service/period/+service.js';
+import { DEFAULT_HIDDEN_WHEN, DEFAULT_NEW_WHEN } from '../../../service/product_rules/+service.js';
+
+const months = { kind: 'int' } as const;
+const productFacts = context({
+	months_since_last_sale: months,
+	months_since_last_purchase: months,
+	months_since_last_order: months,
+	months_since_added: months
+});
+const productRuleFault = (rule: string): string | undefined =>
+	rule.trim() === '' || rule.length > 2000
+		? 'A product rule must have 1–2000 characters.'
+		: formula(productFacts, 'bool')(rule);
 
 export default model('commercial_settings', {
 	description: 'models.commercial_settings.description',
@@ -28,6 +36,8 @@ export default model('commercial_settings', {
 		// what the morning looks for: deliveries this many days ahead without goods, and without a delivery order; lots and
 		// unpaid invoices past these ages
 		remind_days: { kind: 'int', min: 2, max: 60, default: DEFAULT_CHECKS.remind_days },
+		// annual financing interest rate (%) used in the Finance Contract & Settlement Ledger (e.g. 12.00% p.a.)
+		financing_interest_rate_pct: { kind: 'decimal', scale: 2, min: 0, max: 100, default: '12.00' },
 		delivery_order_days: {
 			kind: 'int',
 			min: 0,
@@ -76,6 +86,7 @@ export default model('commercial_settings', {
 			'floor_rule',
 			'stock_fresh_minutes',
 			'validity_months',
+			'financing_interest_rate_pct',
 			'remind_days',
 			'delivery_order_days',
 			'unfulfilled_so_days',

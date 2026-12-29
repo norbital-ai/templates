@@ -1,8 +1,10 @@
 import { automation } from '@norbital-ai/fuselage';
-import { Effect, BigDecimal } from 'effect';
-import { decimal, interest, tenorDays } from '../lib/calculations.js';
-import { CHARGES_INPUT, documentApplied, replaceStage } from '../lib/charges.js';
-import { appendNote, encodeNote } from '../lib/notes.js';
+import { absDecimal, cmpDecimal, subDecimal } from '@norbital-ai/fuselage/pure';
+import { Effect } from 'effect';
+import { documentApplied } from '../service/charges/io.js';
+import { decimal, interest, tenorDays } from '../service/calculations/+service.ts';
+import { CHARGES_INPUT, replaceStage } from '../service/charges/+service.ts';
+import { appendNote, encodeNote } from '../service/notes/+service.ts';
 
 export default automation({
 	description: 'automations.drawdown_settle.description',
@@ -56,10 +58,10 @@ export default automation({
 					);
 					const differs =
 						expected !== null &&
-						BigDecimal.isGreaterThanOrEqualTo(
-							BigDecimal.abs(BigDecimal.subtract(decimal(expected), decimal(input.interest))),
+						cmpDecimal(
+							absDecimal(subDecimal(decimal(expected), decimal(input.interest))),
 							decimal('0.01')
-						);
+						) >= 0;
 					if (differs) discrepancies += 1;
 					return {
 						target,

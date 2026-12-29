@@ -16,7 +16,7 @@
 		use_act
 	} from '@norbital-ai/ui';
 	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
-	import { isJsonObject, type JsonObject } from '../../../lib/foundation.js';
+	import { isJsonObject, type JsonObject } from '../../../service/foundation/+service.js';
 	import { pageLaws } from '../../../lib/ui/law.svelte.js';
 
 	let {

@@ -25,12 +25,12 @@ Keep a new model in the branch of the record that owns it. Moving a model folder
 - Automations: `job_assignments_import_work_orders`, `link_contractor_assignments`, `review_job_assignment_suspicion`, `site_handover`, `suspicious_activity_logs_resolve`
 - Policies: `field_ops_contractor`, `field_ops_controller`, `field_ops_whatsapp`, `suspicion_resolution_automation`, `suspicion_review_automation`
 - Custom fields: `photo_source`
-- Pure kernels (`src/lib/`): `suspicion-kernel.ts`, `photo-integrity.ts`, `site-key.ts`, `dispatch.ts`, `work-order-sheet.ts`, `handover.ts`
+- Verified services (`src/service/`): `dispatch`, `handover`, `photo_integrity`, `site_key`, `suspicion`, `suspicion_evidence`, `suspicion_review`, `work_orders` (each with colocated `+verify.tla.ts` / `+*.verify.tla.ts` specs and thin `io.ts` adapters where shared `ctx`/Effect I/O is needed)
 - Built-in connections: WhatsApp (`src/+workspace.ts`)
 
 ## Gates
 
-`fuselage check` proves discovery, schema history, rules and types (must pass with 0 errors and 0 notes). `bun run test` runs the seeded property suites and workspace integration tests. `fuselage build` writes `.norbital/` and the release artifact; run it when a schema or release change is intended. Migrations under `migrations/` are generated: commit SQL, `snapshot.json`, `migrations.lock.json` and `physical.json` together.
+`fuselage check` proves discovery, schema history, SQL/policy EXPLAIN plans, rules and types (must pass with 0 errors and 0 notes). `fuselage verify` proves manifest laws and direct-import `src/service/**/+*.verify.tla.ts` specs over pure `src/service/` services. `fuselage build` writes `.norbital/` and the release artifact; run it when a schema or release change is intended. Migrations under `migrations/` are generated: commit SQL, `snapshot.json`, `migrations.lock.json` and `physical.json` together.
 
 ## Invariants
 

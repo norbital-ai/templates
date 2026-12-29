@@ -1,13 +1,11 @@
 import { Effect } from 'effect';
 import { model } from '@norbital-ai/fuselage';
-import {
-	commissionFault,
-	DEFAULT_COMMISSION_EXPRESSION
-} from '../../../../lib/commission-expressions.js';
+import { DEFAULT_COMMISSION_EXPRESSION } from '../../../../service/commission/+service.js';
 import {
 	CommissionRuleService,
+	commissionFault,
 	withCommissionRules
-} from '../../../../lib/services/commission-rules.js';
+} from '../../../../service/commission/io.js';
 
 type Expressions = {
 	readonly eligibility: string;
