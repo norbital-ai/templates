@@ -129,7 +129,7 @@ jobs:
         run: bun x fuselage check .
       - name: fuselage verify
         working-directory: ${{ matrix.template }}
-        run: bun x fuselage verify .
+        run: bun x fuselage verify . --timeout-ms=30000
       # the one build: its bundle, source and seed packs are what the release uploads
       - name: fuselage build
         working-directory: ${{ matrix.template }}
