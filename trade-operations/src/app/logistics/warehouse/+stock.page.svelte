@@ -50,6 +50,8 @@
 	let stockVisited = $state(initialTab === 'stock');
 	let scope = $state<StockScope>('all');
 	let turned = $state.raw<PlainDate | null>(null);
+	let includeUnauditedSales = $state(true);
+	let includeUnauditedPurchases = $state(false);
 
 	type Opened = {
 		readonly product: string;
@@ -126,7 +128,9 @@
 			? stockProjection(book.answer, {
 					today: day.today,
 					also: new Set([...past, ...pastOthers].map(({ product }) => product)),
-					others: book.others.rows
+					others: book.others.rows,
+					includeUnauditedSales,
+					includeUnauditedPurchases
 				})
 			: null
 	);
@@ -276,6 +280,8 @@
 		{planFilter}
 		bind:scope
 		bind:turned
+		bind:includeUnauditedSales
+		bind:includeUnauditedPurchases
 		reservationReleaseDays={projected?.reservationReleaseDays ?? null}
 		{readAt}
 		leadingScopeItems={filterItems}
@@ -384,6 +390,8 @@
 			opens_on={opened?.on ?? 'overview'}
 			showing={opened?.showing ?? { kind: 'all' }}
 			initial_scope={opened?.scope ?? scope}
+			bind:includeUnauditedSales
+			bind:includeUnauditedPurchases
 			reservation_release_days={projected?.reservationReleaseDays ?? null}
 			on_close={() => {
 				opened = null;

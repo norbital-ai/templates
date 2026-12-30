@@ -57,6 +57,8 @@ export function orderFinancialLedgerSound() {
 							kind: 'invoice' as const,
 							reference: 'CN-1',
 							status: 'issued' as const,
+							credit_note: true,
+							original_invoice: 'INV-1',
 							issued_on: d2,
 							due_on: null,
 							total: '-20.00',
@@ -134,6 +136,19 @@ export function orderFinancialLedgerSound() {
 	if (Math.abs(open - (net - settled)) > 1e-6) return false;
 	if (invStatus === 'void' && gross !== 0) return false;
 	if (payMode === 'foreign' && !s.hasForeignCurrency) return false;
+
+	if (hasCreditNote) {
+		const cnRow = ledger.rows.find((r) => r.id === `inv:${invCn}`);
+		if (
+			!cnRow ||
+			cnRow.rowKind !== 'credit_note' ||
+			cnRow.originalInvoice !== 'INV-1' ||
+			cnRow.docStatus !== 'issued' ||
+			!cnRow.amount.startsWith('-')
+		) {
+			return false;
+		}
+	}
 
 	const invRow = ledger.rows.find((r) => r.id === `inv:${inv1}`);
 	if (!invRow || invRow.state === 'unmatched') return false;

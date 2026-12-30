@@ -485,7 +485,16 @@ export type ProductStock = ProjectedStock & { readonly stock_fresh: boolean };
 
 export function stockProjection(
 	answer: StockAvailabilityAnswer,
-	{ today, ...asked }: Asked & { readonly today: PlainDate }
+	{
+		today,
+		includeUnauditedSales,
+		includeUnauditedPurchases,
+		...asked
+	}: Asked & {
+		readonly today: PlainDate;
+		readonly includeUnauditedSales?: boolean;
+		readonly includeUnauditedPurchases?: boolean;
+	}
 ) {
 	const { products, unplaced, regionOf, regionLabel } = stockParts(answer, asked);
 	const freshMinutes =
@@ -500,7 +509,15 @@ export function stockProjection(
 		reservationReleaseDays,
 		products: products.map((parts): ProjectedStock => {
 			const { product, unit, stock, lines, dated_ahead, stock_as_of } = parts;
-			const projection = project({ today, stock, unit, lines, datedAhead: dated_ahead });
+			const projection = project({
+				today,
+				stock,
+				unit,
+				lines,
+				datedAhead: dated_ahead,
+				...(includeUnauditedSales !== undefined ? { includeUnauditedSales } : {}),
+				...(includeUnauditedPurchases !== undefined ? { includeUnauditedPurchases } : {})
+			});
 			const other = lines.find((line) => unit && toBaseQty('1', line.unit, unit) === null)?.unit;
 			const shown = (value: ScaledDecimal) => (projection.known ? formatQty(value) : null);
 			return {

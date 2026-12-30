@@ -105,17 +105,13 @@ export default policy({
 			queries: {
 				default: { history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } },
-				planned_payables: {},
+				unbilled_orders: {},
 				brands: {},
 				past: {},
 				flow: flowing,
 				traded: {},
 				unpriced: {},
 				logistics: {}
-			},
-			update: {
-				fields: ['estimated_payment_date'],
-				where: { order: { is: { direction: { eq: 'purchasing' } } } }
 			}
 		},
 		order_line_purchase_links: { read: { history: true } },

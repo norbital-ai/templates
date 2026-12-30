@@ -30,7 +30,7 @@ const testLedger = (raw: string): InstanceId<'kingdee'> => {
 
 type ActorMode = 'member_owner' | 'member_other' | 'sync' | 'give_reserved';
 type DirectionMode = 'sales' | 'purchasing';
-type WriteScenario = 'normal' | 'sealed' | 'product_change' | 'est_pay_date' | 'batch_seq';
+type WriteScenario = 'normal' | 'sealed' | 'product_change' | 'batch_seq';
 
 let actorMode: ActorMode = 'member_owner';
 let directionMode: DirectionMode = 'sales';
@@ -183,7 +183,6 @@ export function orderLinesWriteInvariantsHold(): boolean {
 		discount_pct: '0',
 		tax_rate: '13',
 		packaging: null,
-		estimated_payment_date: null,
 		purchase_order: null,
 		purchase_order_line: null,
 		purchase_order_no: null,
@@ -257,7 +256,6 @@ export function orderLinesWriteInvariantsHold(): boolean {
 	};
 
 	const createSet: CreateOrderLineSetBase = {
-		estimated_payment_date: writeScenario === 'est_pay_date' ? due : null,
 		batch_sequence: writeScenario === 'batch_seq' ? 1 : undefined,
 		line_key: null
 	};
@@ -286,27 +284,17 @@ export function orderLinesWriteInvariantsHold(): boolean {
 		syncedPoNos: new Map([[0, 'PO-1']])
 	});
 
-	if (!actor.isSystem && writeScenario === 'est_pay_date' && directionMode === 'sales') {
-		if (createPlan.ok || createPlan.key !== 'errors.estimated_payment_purchasing_only')
-			return false;
-	} else {
-		if (!createPlan.ok) return false;
-		if (writeScenario === 'batch_seq' && createPlan.sets[0]?.group !== grp1) return false;
-		if (
-			writeScenario === 'batch_seq' &&
-			!actor.isSync &&
-			createPlan.sets[0]?.batch_sequence !== null
-		)
-			return false;
-		if (createPlan.sets[0]?.line_key !== 'lk-1') return false;
-		const expectSalesChecks = directionMode === 'sales' && !actor.isSystem ? 1 : 0;
-		if (createPlan.reserving.length !== expectSalesChecks) return false;
-		if (createPlan.selling.length !== expectSalesChecks) return false;
-	}
+	if (!createPlan.ok) return false;
+	if (writeScenario === 'batch_seq' && createPlan.sets[0]?.group !== grp1) return false;
+	if (writeScenario === 'batch_seq' && !actor.isSync && createPlan.sets[0]?.batch_sequence !== null)
+		return false;
+	if (createPlan.sets[0]?.line_key !== 'lk-1') return false;
+	const expectSalesChecks = directionMode === 'sales' && !actor.isSystem ? 1 : 0;
+	if (createPlan.reserving.length !== expectSalesChecks) return false;
+	if (createPlan.selling.length !== expectSalesChecks) return false;
 
 	// Update evaluation: dropping reserved from 5 -> 2 must be allowed for owner & `give_reserved`, refused for other member
 	const updateSet: UpdateOrderLineSetBase = {
-		estimated_payment_date: writeScenario === 'est_pay_date' ? due : null,
 		batch_sequence: writeScenario === 'batch_seq' ? 1 : undefined,
 		reserved: directionMode === 'sales' ? '2.000' : undefined
 	};
@@ -331,10 +319,7 @@ export function orderLinesWriteInvariantsHold(): boolean {
 		syncedPoNos: new Map()
 	});
 
-	if (!actor.isSystem && writeScenario === 'est_pay_date' && directionMode === 'sales') {
-		if (updatePlan.ok || updatePlan.key !== 'errors.estimated_payment_purchasing_only')
-			return false;
-	} else if (actorMode === 'member_other' && directionMode === 'sales') {
+	if (actorMode === 'member_other' && directionMode === 'sales') {
 		if (updatePlan.ok || updatePlan.key !== 'errors.reserve_owner_only') return false;
 	} else {
 		if (!updatePlan.ok) return false;

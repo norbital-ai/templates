@@ -13,8 +13,10 @@
 	import {
 		Badge,
 		Button,
+		Checkbox,
 		CustomView,
 		Icon,
+		Label,
 		TimeRangeInput,
 		cn,
 		format,
@@ -86,6 +88,8 @@
 		planFilter = 'all',
 		scope = $bindable<StockScope>('all'),
 		turned = $bindable<PlainDate | null>(null),
+		includeUnauditedSales = $bindable(true),
+		includeUnauditedPurchases = $bindable(false),
 		reservationReleaseDays = null,
 		readAt = null,
 		leadingScopeItems = [],
@@ -110,6 +114,10 @@
 		scope: StockScope;
 		/** The first day the reader turned to; `null` starts where `PAST_DAYS` before today does. */
 		turned: PlainDate | null;
+		/** Include unlinked / unaudited Sales Orders in projected demand. */
+		includeUnauditedSales?: boolean;
+		/** Include unlinked / unaudited Purchase Orders in projected arrivals. */
+		includeUnauditedPurchases?: boolean;
 		/** Workspace auto-release threshold (days before due date at 08:00 if no Kingdee DO). */
 		reservationReleaseDays?: number | null;
 		/** Timestamp of the oldest live stock snapshot. */
@@ -751,6 +759,32 @@
 	<StockRegionPicker {ctx} regions={pickerRegions} {scope} on_change={(next) => (scope = next)} />
 {/snippet}
 
+{#snippet unauditedSalesToggle()}
+	<Inline align="center" gap="xs">
+		<Checkbox
+			id="delivery-board-unaudited-sos"
+			checked={includeUnauditedSales}
+			on_checked_change={(checked) => (includeUnauditedSales = checked === true)}
+		/>
+		<Label for="delivery-board-unaudited-sos" class="cursor-pointer whitespace-nowrap text-xs">
+			{ctx.t('stock.forecast.include_unaudited_sos')}
+		</Label>
+	</Inline>
+{/snippet}
+
+{#snippet unauditedPurchasesToggle()}
+	<Inline align="center" gap="xs">
+		<Checkbox
+			id="delivery-board-unaudited-pos"
+			checked={includeUnauditedPurchases}
+			on_checked_change={(checked) => (includeUnauditedPurchases = checked === true)}
+		/>
+		<Label for="delivery-board-unaudited-pos" class="cursor-pointer whitespace-nowrap text-xs">
+			{ctx.t('stock.forecast.include_unaudited_pos')}
+		</Label>
+	</Inline>
+{/snippet}
+
 {#snippet boardScope()}
 	<ReportScope
 		label={ctx.t('reports.scope.filters')}
@@ -767,6 +801,18 @@
 				label: ctx.t('stock.timeline.days'),
 				active: turned !== null,
 				snippet: range
+			},
+			{
+				key: 'unaudited_sos',
+				label: ctx.t('stock.forecast.include_unaudited_sos'),
+				active: !includeUnauditedSales,
+				snippet: unauditedSalesToggle
+			},
+			{
+				key: 'unaudited_pos',
+				label: ctx.t('stock.forecast.include_unaudited_pos'),
+				active: includeUnauditedPurchases,
+				snippet: unauditedPurchasesToggle
 			}
 		]}
 	/>

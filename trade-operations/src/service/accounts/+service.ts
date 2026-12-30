@@ -4,9 +4,11 @@ import {
 	PlainDate,
 	addDecimal,
 	cmpDecimal,
+	divDecimal,
 	formatDecimalFixed,
 	maxDecimal,
 	minDecimal,
+	mulDecimal,
 	negDecimal,
 	parseDecimalUnsafe,
 	subDecimal,
@@ -106,10 +108,14 @@ export const accrualsOn = (entries: readonly Entry[]) => {
 	});
 };
 
-const standing = (entries: readonly Entry[], on: PlainDate) =>
+export type AgedEntryKind = 'invoice' | 'expense' | 'receipt' | 'payment' | 'order';
+const widenEntryKind = (kind: AgedEntryKind): AgedEntryKind => kind;
+
+const standing = (entries: readonly Entry[], on: PlainDate, includeUnaudited = false) =>
 	entries.flatMap((entry) => {
 		const { party, source, order, kind, currency } = entry;
 		if (kind === 'accrual' || !party) return [];
+		if (!includeUnaudited && entry.audited === false) return [];
 		const left = sumDecs([
 			dec(entry.remaining),
 			...entry.settlements.filter((one) => one.on > on).map((one) => dec(one.amount))
@@ -119,9 +125,10 @@ const standing = (entries: readonly Entry[], on: PlainDate) =>
 		const credit = !cash && cmpDecimal(left, DECIMAL_ZERO) < 0;
 		return [
 			{
-				id: entry.id,
+				id: String(entry.id),
 				code: entry.external_code,
-				kind,
+				kind: widenEntryKind(kind),
+				audited: entry.audited !== false,
 				reference: entry.reference,
 				currency,
 				party: party.id,
@@ -253,8 +260,13 @@ function settleAccount(rows: readonly Standing[]) {
 const daysLate = (due: PlainDate | null, on: PlainDate) =>
 	due !== null && due < on ? PlainDate.diffDays(on, due) : null;
 
-export const agedEntries = (entries: readonly Entry[], on: PlainDate, gross = false) => {
-	const rows = standing(entries, on);
+export const agedEntries = (
+	entries: readonly Entry[],
+	on: PlainDate,
+	gross = false,
+	options?: { readonly includeUnaudited?: boolean }
+) => {
+	const rows = standing(entries, on, options?.includeUnaudited === true);
 	const grouped = new Map<string, Standing[]>();
 	if (!gross) {
 		for (const row of rows) {
@@ -383,16 +395,17 @@ export type AgedAccount = ReturnType<typeof agedAccounts>[number];
  */
 export const currentOverdueTotals = (entries: readonly CurrentOpenEntry[], on: PlainDate) => {
 	const rows: Standing[] = entries.flatMap((entry) => {
-		if (entry.kind === 'accrual' || !entry.party) return [];
+		if (entry.kind === 'accrual' || !entry.party || entry.audited === false) return [];
 		const left = dec(entry.remaining);
 		if (cmpDecimal(left, DECIMAL_ZERO) === 0) return [];
 		const cash = entry.kind === 'receipt' || entry.kind === 'payment';
 		const credit = !cash && cmpDecimal(left, DECIMAL_ZERO) < 0;
 		return [
 			{
-				id: entry.id,
+				id: String(entry.id),
 				code: entry.external_code,
 				kind: entry.kind,
+				audited: true,
 				reference: '',
 				currency: entry.currency,
 				party: entry.party,
@@ -567,3 +580,262 @@ export function creditPositions(
 				compareAscii(a.party_name, b.party_name)
 		);
 }
+
+// ── Opt-in unaudited / unlinked order projection merged into AR / AP Aging (zero double-counting) ──
+
+export type SettlementTermRule = {
+	readonly creditDays: number;
+	readonly fromMonthEnd: boolean;
+};
+
+/** Parses Kingdee ledger `settlementRules` JSON (`{ code: { creditDays, fromMonthEnd } }`) safely without runtime deps. */
+export function parseSettlementRules(raw: unknown): Readonly<Record<string, SettlementTermRule>> {
+	if (typeof raw !== 'string' || raw.trim() === '') return {};
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {};
+		const out: Record<string, SettlementTermRule> = {};
+		for (const [code, val] of Object.entries(parsed)) {
+			if (typeof val !== 'object' || val === null) continue;
+			const creditDays = Reflect.get(val, 'creditDays');
+			const fromMonthEnd = Reflect.get(val, 'fromMonthEnd');
+			if (
+				typeof creditDays === 'number' &&
+				Number.isInteger(creditDays) &&
+				creditDays >= 0 &&
+				creditDays <= 3650 &&
+				typeof fromMonthEnd === 'boolean'
+			) {
+				out[code] = { creditDays, fromMonthEnd };
+			}
+		}
+		return out;
+	} catch {
+		return {};
+	}
+}
+
+/** Computes `estimated_delivery_date + payment_terms.credit_days` (or month-end + `credit_days`); `null` when either is missing. */
+export function dueDateForTerm(
+	baseDate: PlainDate | null,
+	rule: SettlementTermRule | undefined
+): PlainDate | null {
+	if (baseDate === null || rule === undefined) return null;
+	if (!rule.fromMonthEnd) return PlainDate.addDays(baseDate, rule.creditDays);
+	const year = Number(baseDate.slice(0, 4));
+	const month = Number(baseDate.slice(5, 7));
+	const nextYear = month === 12 ? year + 1 : year;
+	const nextMonth = month === 12 ? 1 : month + 1;
+	const firstOfNext = PlainDate.unsafe(
+		`${String(nextYear).padStart(4, '0')}-${String(nextMonth).padStart(2, '0')}-01`
+	);
+	const monthEnd = PlainDate.addDays(firstOfNext, -1);
+	return PlainDate.addDays(monthEnd, rule.creditDays);
+}
+
+/** Active unaudited / unlinked order lines for opt-in AR/AP aging projection. */
+export const unbilledOrdersRead = (direction: Direction) =>
+	({
+		name: 'unbilled_orders',
+		where: {
+			order: {
+				is: {
+					direction: { eq: direction },
+					active: { eq: true },
+					archived: { eq: false },
+					voided: { eq: false },
+					or: [{ linked: { eq: false } }, { unaudited: { eq: true } }]
+				}
+			}
+		},
+		limit: 10_000
+	}) as const;
+
+/** Non-void invoices of one direction used to subtract already-invoiced line quantities with zero double-counting. */
+export const unbilledInvoicesRead = (direction: Direction) =>
+	({
+		name: 'invoice_list',
+		where: {
+			kind: { eq: 'invoice' as const },
+			status: { ne: 'void' as const },
+			order: { is: { direction: { eq: direction } } }
+		},
+		limit: 10_000
+	}) as const;
+
+export type UnbilledOrderLineInput = {
+	readonly id: Id<'order_lines'>;
+	readonly quantity: string;
+	readonly total: string;
+	readonly currency: Uppercase<string>;
+	readonly line_closed?: boolean | null | undefined;
+	readonly group?: { readonly estimated_delivery_date: PlainDate } | null | undefined;
+	readonly order: {
+		readonly id: Id<'orders'>;
+		readonly number: string;
+		readonly direction: Direction;
+		readonly ordered_on: PlainDate;
+		readonly estimated_delivery_date?: PlainDate | null | undefined;
+		readonly linked: boolean;
+		readonly unaudited: boolean;
+		readonly active: boolean;
+		readonly archived: boolean;
+		readonly voided: boolean;
+		readonly owner?: Id<'sys_user'> | null | undefined;
+		readonly owner_name?: string | null | undefined;
+		readonly party: {
+			readonly id: Id<'parties'>;
+			readonly name: string;
+			readonly related_party: boolean;
+		} | null;
+		readonly ledger?:
+			{ readonly id: Id<'sys_integration'>; readonly name: string } | null | undefined;
+		readonly payment_terms?:
+			| {
+					readonly name: string;
+					readonly external_code?: string | null | undefined;
+			  }
+			| null
+			| undefined;
+	} | null;
+};
+
+export type UnbilledOrderInvoiceInput = {
+	readonly status: 'draft' | 'issued' | 'void';
+	readonly items?:
+		| readonly {
+				readonly order_line_id: string;
+				readonly quantity: string;
+		  }[]
+		| null
+		| undefined;
+};
+
+/**
+ * Projects unbilled balances of unaudited / unlinked Sales Orders (AR) or Purchase Orders (AP) as `AgedEntry` rows:
+ * - Unbilled line balance = `max(0, ordered - invoiced) / ordered * line_total` (zero double-counting with posted or unaudited invoices).
+ * - Due date = `estimated_delivery_date + payment_terms.credit_days` (else `null` -> `undated`).
+ */
+export function buildUnbilledOrderEntries(args: {
+	readonly direction: Direction;
+	readonly lines: readonly UnbilledOrderLineInput[];
+	readonly invoices: readonly UnbilledOrderInvoiceInput[];
+	readonly settlementRulesByLedger: ReadonlyMap<
+		string,
+		Readonly<Record<string, SettlementTermRule>>
+	>;
+	readonly on: PlainDate;
+	readonly includeUnauditedInvoices: boolean;
+}): readonly AgedEntry[] {
+	const invoicedByLine = new Map<string, ScaledDecimal>();
+	for (const inv of args.invoices) {
+		if (inv.status === 'void') continue;
+		if (inv.status === 'draft' && !args.includeUnauditedInvoices) continue;
+		for (const item of inv.items ?? []) {
+			const prev = invoicedByLine.get(item.order_line_id) ?? DECIMAL_ZERO;
+			invoicedByLine.set(item.order_line_id, addDecimal(prev, dec(item.quantity)));
+		}
+	}
+
+	type BucketedOrder = {
+		readonly order: NonNullable<UnbilledOrderLineInput['order']>;
+		readonly party: NonNullable<NonNullable<UnbilledOrderLineInput['order']>['party']>;
+		readonly currency: Uppercase<string>;
+		readonly dueOn: PlainDate | null;
+		amount: ScaledDecimal;
+	};
+	const grouped = new Map<string, BucketedOrder>();
+
+	for (const line of args.lines) {
+		const order = line.order;
+		if (!order || !order.party) continue;
+		if (order.direction !== args.direction) continue;
+		if (!order.active || order.archived || order.voided) continue;
+		if (order.linked && !order.unaudited) continue;
+		if (order.ordered_on > args.on) continue;
+		if (line.line_closed === true) continue;
+
+		const ordered = dec(line.quantity);
+		if (cmpDecimal(ordered, DECIMAL_ZERO) <= 0) continue;
+		const invoiced = maxDecimal(DECIMAL_ZERO, invoicedByLine.get(line.id) ?? DECIMAL_ZERO);
+		const unbilled = maxDecimal(DECIMAL_ZERO, subDecimal(ordered, invoiced));
+		if (cmpDecimal(unbilled, DECIMAL_ZERO) <= 0) continue;
+
+		const digits = currencyDigits(line.currency);
+		const lineTotal = dec(line.total);
+		if (cmpDecimal(lineTotal, DECIMAL_ZERO) <= 0) continue;
+		const share = divDecimal(mulDecimal(lineTotal, unbilled), ordered, digits, 'half-from-zero');
+		if (share === undefined || cmpDecimal(share, DECIMAL_ZERO) <= 0) continue;
+
+		const baseDate = line.group?.estimated_delivery_date ?? order.estimated_delivery_date ?? null;
+		const ledgerRules = order.ledger
+			? args.settlementRulesByLedger.get(order.ledger.id)
+			: undefined;
+		const termCode = order.payment_terms?.external_code?.trim() ?? '';
+		const rule = termCode && ledgerRules ? ledgerRules[termCode] : undefined;
+		const dueOn = dueDateForTerm(baseDate, rule);
+
+		const groupKey = `${order.id}:${line.currency}:${dueOn ?? 'undated'}`;
+		const existing = grouped.get(groupKey);
+		if (existing) {
+			existing.amount = addDecimal(existing.amount, share);
+		} else {
+			grouped.set(groupKey, {
+				order,
+				party: order.party,
+				currency: line.currency,
+				dueOn,
+				amount: share
+			});
+		}
+	}
+
+	const entries: AgedEntry[] = [];
+	for (const [key, item] of grouped) {
+		const balance = money(item.amount, item.currency);
+		if (balance === null) continue;
+		const late = daysLate(item.dueOn, args.on);
+		entries.push({
+			id: `order:${key}`,
+			code: `order:${key}`,
+			kind: 'order',
+			audited: false,
+			reference: item.order.number,
+			currency: item.currency,
+			party: item.party.id,
+			party_name: item.party.name,
+			related_party: item.party.related_party,
+			ledger: item.order.ledger?.id ?? '',
+			ledger_name: item.order.ledger?.name ?? '',
+			order: item.order.id,
+			order_number: item.order.number,
+			owner: item.order.owner ?? null,
+			staff_name: item.order.owner_name ?? null,
+			dated_on: item.order.ordered_on,
+			due_on: item.dueOn,
+			settlement: item.order.payment_terms?.name ?? null,
+			delivered_on: null,
+			reverses: null,
+			standalone: false,
+			offsets: [],
+			balance,
+			credit: null,
+			unapplied: null,
+			applied: null,
+			left: balance,
+			taken: [],
+			days_overdue: late,
+			bucket: agingBucket(item.dueOn, args.on)
+		});
+	}
+	return entries.toSorted(
+		(a, b) =>
+			compareAscii(a.due_on ?? '9999', b.due_on ?? '9999') || compareAscii(a.reference, b.reference)
+	);
+}
+
+/** Merges posted/unaudited Kingdee account entries with optional projected unbilled order entries. */
+export const mergeAgingEntries = (
+	posted: readonly AgedEntry[],
+	orderEntries: readonly AgedEntry[]
+): readonly AgedEntry[] => [...posted, ...orderEntries];

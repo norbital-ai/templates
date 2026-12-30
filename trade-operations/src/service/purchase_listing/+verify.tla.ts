@@ -11,6 +11,7 @@ import {
 	purchasePaymentStatus,
 	sharesOffReport,
 	shownLine,
+	splitKingdeeExpenseLine,
 	summarizeExpenses,
 	type ExpenseSharePair
 } from './+service.ts';
@@ -36,8 +37,41 @@ export function setPaymentCase(code: PayCode, iq: InvQty) {
 	invQty = iq;
 }
 
-/** Expense allocation conserves every single cent across PO lines and off-report buckets with zero rounding drift. */
+/** Expense allocation conserves every single cent across PO lines, duty/VAT splits, and off-report buckets. */
 export function expenseAllocationConservesExactCents() {
+	const split002 = splitKingdeeExpenseLine(
+		{
+			expense_id: '20',
+			expense_entry_id: '1',
+			group_id: 'g1',
+			dated_on: '2026-03-01',
+			item_code: '002',
+			amount: '150.00',
+			tax_amount: '110.00'
+		},
+		2
+	);
+	const vatPart = split002.find((l) => l.kind === 'import_vat');
+	const dutyPart = split002.find((l) => l.kind === 'duty');
+	if (!vatPart || !dutyPart || vatPart.amount !== '110.00' || dutyPart.amount !== '40.00') {
+		return false;
+	}
+	const split003 = splitKingdeeExpenseLine(
+		{
+			expense_id: '21',
+			expense_entry_id: '1',
+			group_id: 'g1',
+			dated_on: '2026-03-01',
+			item_code: '003',
+			amount: '35.00',
+			tax_amount: '0.00'
+		},
+		2
+	);
+	if (split003.length !== 1 || split003[0]?.kind !== 'duty' || split003[0]?.amount !== '35.00') {
+		return false;
+	}
+
 	const reportKeys = new Set<string>(inReport2 ? ['1/1', '2/1'] : ['1/1']);
 	const charge = '100.00';
 	const summary = summarizeExpenses(

@@ -456,14 +456,19 @@
 	const ledgerColumns = $derived<readonly Col<LedgerRow>[]>([
 		{ field: 'date', label: ctx.t('component.order_ledger_date'), kind: ledgerDateKind },
 		{ field: 'rowKind', label: ctx.t('component.order_ledger_type'), cell: ledgerTypeCell },
-		{ field: 'reference', label: ctx.t('component.order_ledger_document') },
+		{
+			field: 'reference',
+			label: ctx.t('component.order_ledger_document'),
+			cell: ledgerRefCell
+		},
 		{ field: 'state', label: ctx.t('component.order_ledger_state'), cell: ledgerStateCell },
 		{ field: 'dueOn', label: label(ctx, 'orders', 'due_on'), kind: ledgerDateKind },
 		{
 			field: 'amount',
 			label: ctx.t('component.order_ledger_amount'),
 			kind: ledgerMoneyKind,
-			align: 'end'
+			align: 'end',
+			cell: ledgerAmountCell
 		},
 		{
 			field: 'open',
@@ -1649,18 +1654,57 @@
 {#snippet ledgerTypeCell({ row }: { field: string; row: LedgerRow })}
 	{@render ledgerKind(row.rowKind)}
 {/snippet}
-{#snippet ledgerStateCell({ row }: { field: string; row: LedgerRow })}
-	<Badge
-		variant={row.state === 'settled'
-			? 'success'
-			: row.state === 'void'
-				? 'destructive'
-				: row.state === 'part' || row.state === 'unmatched'
-					? 'warning'
-					: 'outline'}
+{#snippet ledgerRefCell({ row }: { field: string; row: LedgerRow })}
+	<Stack gap="none">
+		<span class="font-medium">{row.reference}</span>
+		{#if row.rowKind === 'credit_note' && row.originalInvoice}
+			<span class="text-xs text-muted-foreground">
+				{ctx.t('component.order_ledger_credits_ref', { invoice: row.originalInvoice })}
+			</span>
+		{/if}
+	</Stack>
+{/snippet}
+{#snippet ledgerAmountCell({ row }: { field: string; row: LedgerRow })}
+	<span
+		class={row.rowKind === 'credit_note' || row.amount.startsWith('-')
+			? 'font-medium tabular-nums text-warning'
+			: 'tabular-nums'}
 	>
-		{ctx.t(`component.order_ledger_state_${row.state}`)}
-	</Badge>
+		{format({ kind: 'money' }, row.amount, { locale: ctx.locale, currency: row.currency })}
+	</span>
+{/snippet}
+{#snippet ledgerStateCell({ row }: { field: string; row: LedgerRow })}
+	{#if row.rowKind === 'credit_note'}
+		<Badge
+			variant={row.docStatus === 'void'
+				? 'destructive'
+				: row.docStatus === 'draft'
+					? 'warning'
+					: 'success'}
+		>
+			{ctx.t(`models.transactions.fields.status.${row.docStatus}`)}
+		</Badge>
+	{:else}
+		<Inline align="center" gap="xs">
+			{#if row.rowKind === 'invoice' && row.docStatus !== 'issued'}
+				<Badge variant={row.docStatus === 'void' ? 'destructive' : 'warning'}>
+					{ctx.t(`models.transactions.fields.status.${row.docStatus}`)}
+				</Badge>
+			{:else}
+				<Badge
+					variant={row.state === 'settled'
+						? 'success'
+						: row.state === 'void'
+							? 'destructive'
+							: row.state === 'part' || row.state === 'unmatched'
+								? 'warning'
+								: 'outline'}
+				>
+					{ctx.t(`component.order_ledger_state_${row.state}`)}
+				</Badge>
+			{/if}
+		</Inline>
+	{/if}
 {/snippet}
 {#snippet settlementDate({ row }: { row: Settlement })}
 	{format({ kind: 'date' }, row.date, { locale: ctx.locale })}

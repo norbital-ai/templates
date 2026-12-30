@@ -1,11 +1,12 @@
 <script lang="ts">
-	// Purely analytical reports: Sales, Purchases, Receivables aging, Payables aging, Credit, and Inventory aging.
-	// Operational Delivery Plan lives in Warehouse; read-only Deliveries (DO) and Invoices live under Operations.
+	// Purely analytical reports: Sales, Purchases, Receivables aging, Payables aging, Credit, and Inventory aging,
+	// plus direct 2-sheet XLSX export (`salecontract` + `payment`) in the header actions.
+	// Operational Delivery Plan lives in Warehouse; read-only Deliveries (DO) live under Logistics.
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import { ConnectionBadge, type AppPageContext } from '@norbital-ai/fuselage/page';
 	import { Tabs } from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
-	import { AppShell, Stack } from '@norbital-ai/ui/layout';
+	import { AppShell, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { periodSteps } from '../../service/period/+service.js';
 	import { tradeBases } from '../../service/trade_reports/+service.js';
 	import TradeReport from './trade-report.svelte';
@@ -13,6 +14,7 @@
 	import AgingReport from './aging-report.svelte';
 	import CreditReport from './credit-report.svelte';
 	import StockAging from './stock-aging.svelte';
+	import EpgWorkbookExport from './epg-workbook-export.svelte';
 
 	let { ctx }: { ctx: AppPageContext<'reports', 'overview'> } = $props();
 	const day = ctx.clock('day');
@@ -78,7 +80,10 @@
 	variant="full"
 >
 	{#snippet actions()}
-		<ConnectionBadge {ctx} of="kingdee" name={ctx.t('component.kingdee')} />
+		<Inline align="center" gap="xs">
+			<EpgWorkbookExport {ctx} />
+			<ConnectionBadge {ctx} of="kingdee" name={ctx.t('component.kingdee')} />
+		</Inline>
 	{/snippet}
 	<Stack size="fill" gap="sm">
 		<Tabs

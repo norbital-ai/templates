@@ -192,7 +192,6 @@
 						'tax_rate',
 						'total',
 						'currency',
-						...(direction === 'purchasing' ? ['estimated_payment_date'] : []),
 						...(direction === 'sales'
 							? ['purchase_order', 'purchase_order_line', 'purchase_order_no']
 							: [])

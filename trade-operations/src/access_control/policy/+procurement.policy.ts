@@ -89,7 +89,6 @@ export default policy({
 			...batched,
 			queries: {
 				...batched.queries,
-				planned_payables: { where: own },
 				past: { where: own },
 				brands: { where: own },
 				flow: flowing,

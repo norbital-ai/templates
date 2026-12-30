@@ -87,6 +87,7 @@ export function agingPrepaymentAndHealthAlertsSound() {
 		id: testId<'account_entries'>('ae1'),
 		code: '1',
 		kind: 'invoice',
+		audited: true,
 		reference: 'INV-1',
 		currency: 'CNY',
 		party: p1,

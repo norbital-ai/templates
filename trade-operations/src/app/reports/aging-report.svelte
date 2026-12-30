@@ -1,12 +1,15 @@
 <script lang="ts">
-	// What customers owe or suppliers are owed on a day, how long past due, and the invoices and payments behind it. One
-	// account's own open in a sheet beside the list, which stays where it was.
+	// What customers owe or suppliers are owed on a day, how long past due, and the invoices and payments behind it.
+	// Default toggles OFF = exact Kingdee posted AR/AP. Opt-in toggles merge unaudited Kingdee entries and/or
+	// unaudited / unlinked orders using `(ordered - invoiced) / ordered * line_total` with zero double-counting.
 	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
+		Checkbox,
 		Combobox,
 		InputGroup,
+		Label,
 		Sheet,
 		Table,
 		TimeInput,
@@ -15,7 +18,7 @@
 		type Col,
 		type Kind
 	} from '@norbital-ai/ui';
-	import { Bound } from '@norbital-ai/ui/layout';
+	import { Bound, Inline } from '@norbital-ai/ui/layout';
 	import { earliestCutoff } from '../../service/period/+service.js';
 	import {
 		accountKey,
@@ -25,18 +28,17 @@
 		agedAccounts,
 		agedEntries,
 		agingBuckets,
+		buildUnbilledOrderEntries,
 		creditRead,
+		mergeAgingEntries,
 		overLimits,
-		type AgedAccount
+		parseSettlementRules,
+		unbilledInvoicesRead,
+		unbilledOrdersRead,
+		type AgedAccount,
+		type SettlementTermRule
 	} from '../../service/accounts/+service.js';
-	import {
-		buildPlannedPayables,
-		plannedPayablesInvoicesRead,
-		plannedPayablesLinesRead,
-		type PlannedPayableRow,
-		type PlannedPayablesBucket
-	} from '../../service/planned_payables/+service.js';
-	import { displayUnit, qtyToDisplay } from '../../service/quantities/+service.js';
+	import { ledgersRead } from '../../integration/kingdee/ledger.js';
 	import AgingName from '../../lib/ui/aging-name.svelte';
 	import ListState from '../../lib/ui/list-state.svelte';
 	import ReportScope from '../../lib/ui/report-scope.svelte';
@@ -58,34 +60,24 @@
 	const day = ctx.clock('day');
 	const told = $derived(on >= earliestCutoff && on <= day.today);
 	let basis = $state<'left' | 'invoiced'>('left');
+	let includeUnaudited = $state(false);
+	let includeOrders = $state(false);
 	let picked = $state<{ readonly key: string; readonly name: string } | null>(null);
-	let view = $state<'accounts' | 'planned'>('accounts');
-	const isPlanned = $derived(direction === 'purchasing' && view === 'planned');
 
-	const read = $derived(
-		told && !isPlanned ? ctx.query.account_entries(accountsRead(direction, on)) : null
-	);
+	const read = $derived(told ? ctx.query.account_entries(accountsRead(direction, on)) : null);
 	// a limit is today's: it says nothing of an earlier day
 	const limits = $derived(
 		direction === 'sales' && on === day.today ? ctx.query.credit_snapshots(creditRead) : null
 	);
-	const plannedLinesRead = $derived(
-		isPlanned ? ctx.query.order_lines(plannedPayablesLinesRead) : null
+	// Lazily fetch unaudited/unlinked order lines, invoices, and ledger settlement terms ONLY when toggled ON.
+	const orderLinesRead = $derived(
+		told && includeOrders ? ctx.query.order_lines(unbilledOrdersRead(direction)) : null
 	);
-	const plannedInvoicesRead = $derived(
-		isPlanned ? ctx.query.transactions(plannedPayablesInvoicesRead) : null
+	const orderInvoicesRead = $derived(
+		told && includeOrders ? ctx.query.transactions(unbilledInvoicesRead(direction)) : null
 	);
-	const plannedResult = $derived(
-		isPlanned && plannedLinesRead?.current && (!plannedInvoicesRead || plannedInvoicesRead.current)
-			? buildPlannedPayables({
-					lines: plannedLinesRead.current.rows,
-					invoices: plannedInvoicesRead?.current?.rows ?? [],
-					asOf: on
-				})
-			: null
-	);
-	const plannedFailure = $derived(
-		isPlanned ? ((plannedLinesRead?.error ?? plannedInvoicesRead?.error)?.message ?? null) : null
+	const ledgersQuery = $derived(
+		told && includeOrders ? ctx.query.sys_integration(ledgersRead) : null
 	);
 
 	const answer = $derived(read?.current ?? null);
@@ -94,12 +86,43 @@
 			? ctx.t('errors.report_future')
 			: on < earliestCutoff
 				? ctx.t('reports.aging.early_cutoff')
-				: read?.error || answer?.next
+				: read?.error || answer?.next || orderLinesRead?.error || orderInvoicesRead?.error
 					? ctx.t('reports.aging.incomplete')
 					: null
 	);
+	const settlementRulesByLedger = $derived.by(() => {
+		const map = new Map<string, Readonly<Record<string, SettlementTermRule>>>();
+		for (const ledger of ledgersQuery?.current?.rows ?? []) {
+			const cfg = ledger.configuration;
+			const raw =
+				typeof cfg === 'object' && cfg !== null ? Reflect.get(cfg, 'settlementRules') : undefined;
+			map.set(ledger.id, parseSettlementRules(raw));
+		}
+		return map;
+	});
+	const postedEntries = $derived(
+		answer && failure === null
+			? agedEntries(answer.rows, on, basis === 'invoiced', { includeUnaudited })
+			: null
+	);
+	const ordersReady = $derived(
+		!includeOrders ||
+			Boolean(orderLinesRead?.current && orderInvoicesRead?.current && ledgersQuery?.current)
+	);
+	const orderEntries = $derived(
+		includeOrders && ordersReady && failure === null
+			? buildUnbilledOrderEntries({
+					direction,
+					lines: orderLinesRead?.current?.rows ?? [],
+					invoices: orderInvoicesRead?.current?.rows ?? [],
+					settlementRulesByLedger,
+					on,
+					includeUnauditedInvoices: includeUnaudited
+				})
+			: []
+	);
 	const entries = $derived(
-		answer && failure === null ? agedEntries(answer.rows, on, basis === 'invoiced') : null
+		postedEntries && ordersReady ? mergeAgingEntries(postedEntries, orderEntries) : null
 	);
 	/** The one account opened from the list: its invoices and payments, and its own figures. */
 	const pickedEntries = $derived(
@@ -207,136 +230,7 @@
 			? [{ field: 'ledger_name' as const, label: ctx.t('reports.aging.ledger') }]
 			: [])
 	]);
-	const plannedSummaryRows = $derived(
-		plannedResult?.totals.map((t) => ({
-			key: t.currency,
-			figures: [
-				{ label: ctx.t('reports.aging.planned.total'), value: amount(t.currency, t.total) },
-				{ label: ctx.t('reports.aging.overdue'), value: amount(t.currency, t.overdue) },
-				{ label: ctx.t('reports.aging.planned.due_7d'), value: amount(t.currency, t.due_7d) },
-				{ label: ctx.t('reports.aging.planned.due_30d'), value: amount(t.currency, t.due_30d) },
-				{ label: ctx.t('reports.aging.planned.due_60d'), value: amount(t.currency, t.due_60d) },
-				{ label: ctx.t('reports.aging.planned.over_60d'), value: amount(t.currency, t.over_60d) },
-				{ label: ctx.t('reports.aging.planned.undated'), value: amount(t.currency, t.undated) }
-			]
-		})) ?? null
-	);
-	const plannedBucketLabel = (bucket: PlannedPayablesBucket) =>
-		bucket === 'overdue'
-			? ctx.t('reports.aging.overdue')
-			: ctx.t(`reports.aging.planned.${bucket}`);
-	const plannedBucketVariant = (
-		bucket: PlannedPayablesBucket
-	): 'destructive' | 'warning' | 'info' | 'outline' =>
-		bucket === 'overdue'
-			? 'destructive'
-			: bucket === 'due_7d'
-				? 'warning'
-				: bucket === 'due_30d'
-					? 'info'
-					: 'outline';
-	const plannedColumns = $derived<readonly Col<PlannedPayableRow>[]>([
-		{ field: 'party_name', label: ctx.t('reports.trade.party.purchasing') },
-		{ field: 'order_number', label: ctx.t('models.orders.fields.number') },
-		{ field: 'product_name', label: ctx.t('models.order_lines.fields.product') },
-		{
-			field: 'unbilled_qty',
-			label: ctx.t('reports.aging.planned.unbilled_qty'),
-			align: 'end',
-			cell: plannedQtyCell
-		},
-		{
-			field: 'estimated_payment_date',
-			label: ctx.t('reports.aging.planned.payment_date'),
-			kind: { kind: 'date', optional: true }
-		},
-		{
-			field: 'bucket',
-			label: ctx.t('reports.aging.planned.bucket'),
-			cell: plannedBucketCell
-		},
-		{
-			field: 'days_until_due',
-			label: ctx.t('reports.aging.planned.days_until'),
-			kind: { kind: 'int', optional: true },
-			align: 'end'
-		},
-		{
-			field: 'unbilled_amount',
-			label: ctx.t('reports.aging.planned.unbilled_amount'),
-			kind: moneyKind,
-			align: 'end'
-		},
-		{
-			field: 'delivery_date',
-			label: ctx.t('reports.aging.planned.delivery_date'),
-			kind: { kind: 'date', optional: true }
-		},
-		{ field: 'payment_terms', label: ctx.t('reports.aging.settlement') },
-		{ field: 'owner_name', label: ctx.t('models.orders.fields.owner') }
-	]);
 </script>
-
-{#snippet plannedQtyCell({ row }: { row: PlannedPayableRow })}
-	{@const unbilled = qtyToDisplay(row.unbilled_qty, row.unit) ?? row.unbilled_qty}
-	{@const ordered = qtyToDisplay(row.ordered_qty, row.unit) ?? row.ordered_qty}
-	{@const u = displayUnit(row.unit, ctx.locale) || row.unit}
-	<span class="tabular-nums">{unbilled} / {ordered} {u}</span>
-{/snippet}
-{#snippet plannedBucketCell({ row }: { row: PlannedPayableRow })}
-	<Badge variant={plannedBucketVariant(row.bucket)}>{plannedBucketLabel(row.bucket)}</Badge>
-{/snippet}
-{#snippet plannedTable()}
-	<Table
-		{ctx}
-		layout="grid"
-		of={plannedResult?.rows ?? []}
-		key="planned_payables_purchasing"
-		columns={plannedColumns}
-		selection_matrix_aggregation={{
-			unbilled_amount: sum_money(ctx.t('reports.aging.planned.unbilled_amount'))
-		}}
-		on_open={(row) => ctx.open('orders', row.order_id)}
-		toolbar={{
-			title: ctx.t('reports.aging.planned.title'),
-			trailing: scopeBar,
-			description: ctx.t('reports.aging.planned.about'),
-			new: false,
-			export: true,
-			actions: exportAction(
-				ctx.t('reports.export_all'),
-				'planned-po-payments',
-				on,
-				plannedColumns,
-				plannedResult?.rows ?? null
-			)
-		}}
-		summary={plannedSummary}
-	>
-		{#snippet empty()}
-			<ListState
-				{ctx}
-				failure={plannedFailure}
-				loading={!plannedResult}
-				title={ctx.t('reports.aging.planned.empty')}
-			/>
-		{/snippet}
-	</Table>
-{/snippet}
-{#snippet plannedSummary()}
-	<ReportTotals
-		rows={plannedFailure === null ? plannedSummaryRows : null}
-		labels={[
-			ctx.t('reports.aging.planned.total'),
-			ctx.t('reports.aging.overdue'),
-			ctx.t('reports.aging.planned.due_7d'),
-			ctx.t('reports.aging.planned.due_30d'),
-			ctx.t('reports.aging.planned.due_60d'),
-			ctx.t('reports.aging.planned.over_60d'),
-			ctx.t('reports.aging.planned.undated')
-		]}
-	/>
-{/snippet}
 
 {#snippet accountName({ row }: { row: AgedAccount })}
 	<AgingName {ctx} name={row.party_name} concerns={row.concerns} />
@@ -417,22 +311,6 @@
 	/>
 {/snippet}
 
-{#snippet viewControl()}
-	<Combobox
-		id="aging-view"
-		aria-label={ctx.t('reports.trade.view')}
-		class="w-auto"
-		searchable={false}
-		value={view}
-		options={[
-			{ value: 'accounts', label: said('accounts') },
-			{ value: 'planned', label: ctx.t('reports.aging.planned.view') }
-		] as const}
-		on_change={(next) => {
-			if (next !== null) view = next;
-		}}
-	/>
-{/snippet}
 {#snippet asOfControl()}
 	<InputGroup label={ctx.t('component.aging_as_of')} for="aging-on" class="w-auto">
 		<TimeInput {ctx} id="aging-on" value={on} {on_change} />
@@ -454,37 +332,59 @@
 		}}
 	/>
 {/snippet}
+{#snippet unauditedControl()}
+	<Inline align="center" gap="xs" class="px-1">
+		<Checkbox
+			id={`aging-unaudited-${direction}`}
+			checked={includeUnaudited}
+			on_checked_change={(checked) => (includeUnaudited = checked === true)}
+		/>
+		<Label for={`aging-unaudited-${direction}`} class="cursor-pointer whitespace-nowrap text-xs">
+			{ctx.t('reports.aging.include_unaudited')}
+		</Label>
+	</Inline>
+{/snippet}
+{#snippet ordersControl()}
+	<Inline align="center" gap="xs" class="px-1">
+		<Checkbox
+			id={`aging-orders-${direction}`}
+			checked={includeOrders}
+			on_checked_change={(checked) => (includeOrders = checked === true)}
+		/>
+		<Label for={`aging-orders-${direction}`} class="cursor-pointer whitespace-nowrap text-xs">
+			{ctx.t(`reports.aging.include_orders.${direction}`)}
+		</Label>
+	</Inline>
+{/snippet}
 
 {#snippet scopeBar()}
 	<ReportScope
 		label={ctx.t('reports.scope.filters')}
 		items={[
-			...(direction === 'purchasing'
-				? [
-						{
-							key: 'view',
-							label: ctx.t('reports.trade.view'),
-							active: view !== 'accounts',
-							snippet: viewControl
-						}
-					]
-				: []),
 			{
 				key: 'as_of',
 				label: ctx.t('component.aging_as_of'),
 				active: on !== day.today,
 				snippet: asOfControl
 			},
-			...(!isPlanned
-				? [
-						{
-							key: 'basis',
-							label: ctx.t('reports.aging.basis'),
-							active: basis !== 'left',
-							snippet: basisControl
-						}
-					]
-				: [])
+			{
+				key: 'basis',
+				label: ctx.t('reports.aging.basis'),
+				active: basis !== 'left',
+				snippet: basisControl
+			},
+			{
+				key: 'unaudited',
+				label: ctx.t('reports.aging.include_unaudited'),
+				active: includeUnaudited,
+				snippet: unauditedControl
+			},
+			{
+				key: 'orders',
+				label: ctx.t(`reports.aging.include_orders.${direction}`),
+				active: includeOrders,
+				snippet: ordersControl
+			}
 		]}
 	/>
 {/snippet}
@@ -496,11 +396,7 @@
 {/snippet}
 
 <Bound size="fill" min_height="18rem">
-	{#if isPlanned}
-		{@render plannedTable()}
-	{:else}
-		{@render accountsTable()}
-	{/if}
+	{@render accountsTable()}
 </Bound>
 <Sheet
 	open={picked !== null}

@@ -32,6 +32,9 @@ export default model('transactions', {
 		issued_on: { kind: 'date', optional: true },
 		due_on: { kind: 'date', optional: true },
 		total: { kind: 'money', currency: 'currency', optional: true },
+		// red-ink credit note (`FROB = -1` in Kingdee) and the invoice number it credits
+		credit_note: { kind: 'bool', default: false },
+		original_invoice: { kind: 'text', optional: true },
 		// the Kingdee employee who sold it, on an invoice: whose commission it is, whoever holds the order since
 		employee: { kind: 'text', hidden: true, optional: true },
 		source: { kind: 'ref', to: 'sys_integration', where: { integration: { eq: 'kingdee' } } },
@@ -48,9 +51,20 @@ export default model('transactions', {
 			}
 		},
 		row: { fields: 'all' },
-		// lean list query for Finance Invoices table (avoids full order + groups join on 500 rows)
+		// lean list query for payment & margin analytical ledger
 		invoice_list: {
-			fields: ['kind', 'reference', 'status', 'issued_on', 'due_on', 'currency', 'total', 'items'],
+			fields: [
+				'kind',
+				'reference',
+				'status',
+				'issued_on',
+				'due_on',
+				'currency',
+				'total',
+				'credit_note',
+				'original_invoice',
+				'items'
+			],
 			order: {
 				fields: ['number', 'direction', 'party_name', 'owner_name', 'currency']
 			}

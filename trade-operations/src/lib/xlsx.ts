@@ -170,18 +170,39 @@ export const zip = (files: readonly { readonly name: string; readonly bytes: Uin
 	}
 	return bytes;
 };
-/** The report workbook: one sheet, the columns in the order the page shows them. */
-export function xlsxWorkbook(
-	name: string,
-	columns: readonly XlsxColumn[],
-	rows: readonly { readonly [field: string]: unknown }[]
-) {
-	const sheet = xml(name.slice(0, 31) || 'Report');
+export type XlsxSheet = {
+	readonly name: string;
+	readonly columns: readonly XlsxColumn[];
+	readonly rows: readonly { readonly [field: string]: unknown }[];
+};
+
+/** Multi-sheet XLSX workbook writer: one zip archive containing N worksheets in order. */
+export function xlsxMultiSheetWorkbook(sheets: readonly XlsxSheet[]) {
+	const safe = sheets.map((s, idx) => ({
+		name: xml((s.name.slice(0, 31) || `Sheet${idx + 1}`).replace(/[\\/*?:[\]]/g, '_')),
+		columns: s.columns,
+		rows: s.rows
+	}));
+	const overrides = safe
+		.map(
+			(_, idx) =>
+				`<Override PartName="/xl/worksheets/sheet${idx + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`
+		)
+		.join('');
+	const sheetTags = safe
+		.map((s, idx) => `<sheet name="${s.name}" sheetId="${idx + 1}" r:id="rId${idx + 1}"/>`)
+		.join('');
+	const sheetRels = safe
+		.map(
+			(_, idx) =>
+				`<Relationship Id="rId${idx + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${idx + 1}.xml"/>`
+		)
+		.join('');
 	return zip(
 		[
 			{
 				name: '[Content_Types].xml',
-				text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`
+				text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>${overrides}</Types>`
 			},
 			{
 				name: '_rels/.rels',
@@ -189,15 +210,27 @@ export function xlsxWorkbook(
 			},
 			{
 				name: 'xl/workbook.xml',
-				text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${sheet}" sheetId="1" r:id="rId1"/></sheets></workbook>`
+				text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheetTags}</sheets></workbook>`
 			},
 			{
 				name: 'xl/_rels/workbook.xml.rels',
-				text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`
+				text: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheetRels}</Relationships>`
 			},
-			{ name: 'xl/worksheets/sheet1.xml', text: sheetXml(columns, rows) }
+			...safe.map((s, idx) => ({
+				name: `xl/worksheets/sheet${idx + 1}.xml`,
+				text: sheetXml(s.columns, s.rows)
+			}))
 		].map(({ name, text }) => ({ name, bytes: encoder.encode(text) }))
 	);
+}
+
+/** The report workbook: one sheet, the columns in the order the page shows them. */
+export function xlsxWorkbook(
+	name: string,
+	columns: readonly XlsxColumn[],
+	rows: readonly { readonly [field: string]: unknown }[]
+) {
+	return xlsxMultiSheetWorkbook([{ name, columns, rows }]);
 }
 
 type ReportColumnKind =

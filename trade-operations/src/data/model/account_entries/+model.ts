@@ -51,7 +51,9 @@ export default model('account_entries', {
 			}
 		},
 		// an invoice entered with no delivery behind it, as the VAT invoice that replaces a month-end estimate is
-		standalone: { kind: 'bool', hidden: true, default: false }
+		standalone: { kind: 'bool', hidden: true, default: false },
+		// whether Kingdee has audited this contact entry (`t_RP_Contact.FStatus > 0`)
+		audited: { kind: 'bool', default: true }
 	},
 	queries: {
 		default: {
@@ -79,7 +81,8 @@ export default model('account_entries', {
 				'settlements',
 				'reverses',
 				'offsets',
-				'standalone'
+				'standalone',
+				'audited'
 			],
 			source: { fields: ['name'] },
 			party: { fields: ['name', 'related_party'] },
@@ -99,7 +102,8 @@ export default model('account_entries', {
 				'currency',
 				'remaining',
 				'reverses',
-				'standalone'
+				'standalone',
+				'audited'
 			]
 		},
 		// what the trade report adds up: what is unpaid of a period's orders

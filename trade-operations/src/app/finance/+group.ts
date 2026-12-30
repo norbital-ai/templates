@@ -3,5 +3,5 @@ export default group({
 	title: 'component.finance_group',
 	description: 'component.finance_description',
 	icon: 'lucide:landmark',
-	default_child: 'invoices'
+	default_child: 'credit'
 });

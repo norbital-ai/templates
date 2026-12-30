@@ -80,6 +80,8 @@
 		opens_on = 'overview',
 		showing = { kind: 'all' },
 		initial_scope = 'all',
+		includeUnauditedSales = $bindable(true),
+		includeUnauditedPurchases = $bindable(false),
 		reservation_release_days = null,
 		on_close
 	}: {
@@ -92,6 +94,10 @@
 		showing?: Showing;
 		/** Initial warehouse scope from the Stock tab; defaults to `'all'` (or the sole warehouse when only one exists). */
 		initial_scope?: StockScope;
+		/** Include unlinked / unaudited Sales Orders in projected demand. */
+		includeUnauditedSales?: boolean;
+		/** Include unlinked / unaudited Purchase Orders in projected arrivals. */
+		includeUnauditedPurchases?: boolean;
 		/** Workspace auto-release threshold (days before delivery date at 08:00 if no Kingdee DO). */
 		reservation_release_days?: number | null;
 		on_close: () => void;
@@ -100,7 +106,6 @@
 	const day = ctx.clock('day');
 	const today = $derived(day.today);
 	let horizon = $state<'14' | '30' | '60' | 'all'>('30');
-	let includeDraftPurchases = $state(false);
 	let selectedScope = $state<StockScope>(
 		untrack(() =>
 			initial_scope !== 'all'
@@ -153,7 +158,8 @@
 			unit,
 			lines: product.parts.lines,
 			datedAhead: product.parts.dated_ahead,
-			includeDraftPurchases
+			includeUnauditedSales,
+			includeUnauditedPurchases
 		})
 	);
 
@@ -356,11 +362,13 @@
 					deliveries: [],
 					quantity: arrival.quantity,
 					left: null,
-					flags:
-						arrival.line.regionKey === null &&
+					flags: [
+						...(arrival.line.regionKey === null &&
 						(arrival.line.kind === 'others' || arrival.line.orderId !== null)
-							? ['no_warehouse']
-							: []
+							? (['no_warehouse'] as const)
+							: []),
+						...(arrival.line.unaudited ? (['unaudited'] as const) : [])
+					]
 				})
 			),
 			...projection.deliveries
@@ -809,15 +817,27 @@
 {/snippet}
 {#snippet movementControls()}
 	{@render pickedDay()}
-	<Inline align="center" gap="xs" class="ps-1">
-		<Checkbox
-			id="stock-draft-purchases"
-			checked={includeDraftPurchases}
-			on_checked_change={(checked) => (includeDraftPurchases = checked === true)}
-		/>
-		<Label for="stock-draft-purchases" class="cursor-pointer whitespace-nowrap">
-			{ctx.t('stock.forecast.include_draft_pos')}
-		</Label>
+	<Inline align="center" gap="sm" class="flex-wrap ps-1">
+		<Inline align="center" gap="xs">
+			<Checkbox
+				id="stock-unaudited-sales"
+				checked={includeUnauditedSales}
+				on_checked_change={(checked) => (includeUnauditedSales = checked === true)}
+			/>
+			<Label for="stock-unaudited-sales" class="cursor-pointer whitespace-nowrap">
+				{ctx.t('stock.forecast.include_unaudited_sos')}
+			</Label>
+		</Inline>
+		<Inline align="center" gap="xs">
+			<Checkbox
+				id="stock-unaudited-purchases"
+				checked={includeUnauditedPurchases}
+				on_checked_change={(checked) => (includeUnauditedPurchases = checked === true)}
+			/>
+			<Label for="stock-unaudited-purchases" class="cursor-pointer whitespace-nowrap">
+				{ctx.t('stock.forecast.include_unaudited_pos')}
+			</Label>
+		</Inline>
 	</Inline>
 {/snippet}
 {#snippet rowActions(row: SheetRow)}

@@ -14,6 +14,7 @@ import { historyFromSql } from '../../service/period/+service.js';
 import { currencyDigits } from '../../service/quantities/+service.js';
 import {
 	purchasePaymentStatus,
+	splitKingdeeExpenseLine,
 	summarizeExpenses,
 	type ExpenseLine,
 	type HookWeight
@@ -91,6 +92,7 @@ SELECT 'pl' AS __key,CONVERT(varchar(33),SYSUTCDATETIME(),126)+'Z' AS observed_a
    (SELECT COUNT_BIG(*) FROM dbo.ICExpenses WHERE FCancellation=0) AS expenses,
    (SELECT SUM(CAST(FHookInterID AS bigint)) FROM dbo.ICExpenses WHERE FCancellation=0) AS attached,
    (SELECT SUM(FStdAmount) FROM dbo.ICExpensesEntry) AS charged,
+   (SELECT SUM(ISNULL(FStdTaxAmount,0)) FROM dbo.ICExpensesEntry) AS charged_tax,
    (SELECT COUNT_BIG(*) FROM dbo.ICHookRelations WHERE FHookType=0 AND FTranType=1) AS hooks
   FOR JSON PATH,WITHOUT_ARRAY_WRAPPER) AS shared`
 };
@@ -175,7 +177,7 @@ FROM (SELECT DISTINCT b.oid, b.oentry, b.inv, b.inv_no FROM ${billed} b JOIN dbo
  WHERE ${inReport}${whereExtra} AND LTRIM(RTRIM(b.inv_no))<>'') x`
 });
 
-/** Customs-duty (`005`) and import-VAT (`002`) expense-invoice lines, with the receipts they are attached to, if any yet. */
+/** Customs-duty (`003`, `005`) and import-VAT (`002`, split `FStdTaxAmount -> vat_amount`, `FStdAmount - FStdTaxAmount -> duty`) expense-invoice lines. */
 const expenseLines = (whereExtra = ''): NativeProjection => ({
 	sql: `/* kingdee-purchase-listing-expense-lines */
 SELECT
@@ -183,12 +185,13 @@ SELECT
  e.FInterID AS expense_id, e.FEntryID AS expense_entry_id,
  ISNULL(x.FHookInterID,0) AS group_id,
  CONVERT(varchar(10),x.FDate,23) AS dated_on,
- CASE WHEN xi.FNumber='005' THEN 'duty' ELSE 'import_vat' END AS kind,
- CONVERT(varchar(40),e.FStdAmount) AS amount
+ xi.FNumber AS item_code,
+ CONVERT(varchar(40),e.FStdAmount) AS amount,
+ CONVERT(varchar(40),ISNULL(e.FStdTaxAmount,0)) AS tax_amount
 FROM dbo.ICExpenses x
 JOIN dbo.ICExpensesEntry e ON e.FInterID=x.FInterID
 JOIN dbo.t_Item xi ON xi.FItemID=e.FItemID
-WHERE xi.FNumber IN ('002','005') AND x.FCancellation=0${whereExtra}`
+WHERE xi.FNumber IN ('002','003','005') AND x.FCancellation=0${whereExtra}`
 });
 
 /** Single-pass receipt weights per hook group referenced by hooked duty/import-VAT expenses. */
@@ -210,7 +213,7 @@ FROM (
   FROM dbo.ICExpenses x
   JOIN dbo.ICExpensesEntry e ON e.FInterID=x.FInterID
   JOIN dbo.t_Item xi ON xi.FItemID=e.FItemID
-  WHERE xi.FNumber IN ('002','005') AND x.FCancellation=0 AND x.FHookInterID>0
+  WHERE xi.FNumber IN ('002','003','005') AND x.FCancellation=0 AND x.FHookInterID>0
  )
  GROUP BY h.FGroupNo, pe.FOrderInterID, pe.FOrderEntryID
 ) gl
@@ -244,22 +247,27 @@ const sumOptional = (a: string | null, b: string | null, scale: number): string 
 
 type Entry = Row<'source_purchase_orders'>['entries'][number];
 
-function mapExpenseLine(row: SqlRow, moneyScale: number): ExpenseLine {
-	const kind = text(row, 'kind');
-	if (kind !== 'duty' && kind !== 'import_vat')
-		throw invalid('kind', 'Expected duty or import_vat expense kind');
+function mapExpenseLines(row: SqlRow, moneyScale: number): readonly ExpenseLine[] {
+	const itemCode = text(row, 'item_code');
+	if (itemCode !== '002' && itemCode !== '003' && itemCode !== '005')
+		throw invalid('item_code', 'Expected 002, 003, or 005 expense item code');
 	const dated_on = sourceDate(row, 'dated_on');
 	const amount = decimalOrNull(row, 'amount', moneyScale);
+	const tax_amount = decimalOrNull(row, 'tax_amount', moneyScale) ?? '0';
 	if (!dated_on || amount === null)
 		throw invalid('ICExpensesEntry', 'Expense line requires a date and numeric amount');
-	return {
-		expense_id: exactId(row, 'expense_id'),
-		expense_entry_id: exactId(row, 'expense_entry_id'),
-		group_id: exactId(row, 'group_id'),
-		dated_on,
-		kind,
-		amount
-	};
+	return splitKingdeeExpenseLine(
+		{
+			expense_id: exactId(row, 'expense_id'),
+			expense_entry_id: exactId(row, 'expense_entry_id'),
+			group_id: exactId(row, 'group_id'),
+			dated_on,
+			item_code: itemCode,
+			amount,
+			tax_amount
+		},
+		moneyScale
+	);
 }
 
 function mapHookWeight(row: SqlRow): HookWeight {
@@ -509,7 +517,7 @@ export const readPurchaseListing = Effect.fnUntraced(function* (
 				throw invalid('POOrderEntry', `Purchase listing returned duplicate PO line ${key}`);
 			seen.add(key);
 		}
-		const expenses = rawExpenses.map((row) => mapExpenseLine(row, digits));
+		const expenses = rawExpenses.flatMap((row) => mapExpenseLines(row, digits));
 		const weights = rawWeights.map(mapHookWeight);
 		// the months read, and for the others the lines a duty or VAT share names
 		const reportKeys = new Set([

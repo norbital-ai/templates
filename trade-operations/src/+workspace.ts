@@ -11,7 +11,6 @@ export default workspace({
 		'purchasing',
 		'logistics/warehouse',
 		'logistics/delivery_orders',
-		'finance/invoices',
 		'finance/commission',
 		'finance/credit',
 		'partners',

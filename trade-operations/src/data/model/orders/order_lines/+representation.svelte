@@ -681,9 +681,6 @@
 				/>
 				<Field {ctx} name="discount_pct" readonly={pricingLocked} />
 				<Field {ctx} name="tax_rate" readonly={pricingLocked} />
-				{#if header?.direction === 'purchasing'}
-					<Field {ctx} name="estimated_payment_date" />
-				{/if}
 				{#if header?.direction === 'sales'}
 					<Field
 						{ctx}

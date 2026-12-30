@@ -74,7 +74,9 @@ const deliveries = (bill: Bill) => ({
 	rate: 'o.FExchangeRate',
 	cost: 'e.FAmount',
 	moves: 'e.FAmount',
-	prices: 'ol.FAmount'
+	prices: 'ol.FAmount',
+	creditNote: '0=1',
+	originalInvoice: 'NULL'
 });
 /** A credit note's goods are those of the invoice it corrects, and a hand-entered line's those its note names. */
 const invoices = (bill: Bill) => {
@@ -86,6 +88,7 @@ const invoices = (bill: Bill) => {
 	return {
 		from: `dbo.${bill.invoice} h JOIN dbo.${bill.invoice}Entry e ON e.FInterID=h.FInterID
  LEFT JOIN dbo.${bill.invoice}Entry c ON e.FSourceTranType IN (${bill.invoiceTypes.join(',')}) AND c.FInterID=e.FSourceInterId AND c.FEntryID=e.FSourceEntryID
+ LEFT JOIN dbo.${bill.invoice} ch ON ch.FInterID=c.FInterID
  ${sales ? `LEFT JOIN (${notedLines}) n ON n.fid=e.FInterID AND n.entry=e.FEntryID` : ''}
  LEFT JOIN dbo.ICStockBillEntry g ON g.FInterID=${goods('FSourceInterId', 'source_fid')} AND g.FEntryID=${goods('FSourceEntryID', 'source_entry')}`,
 		which: '1=1',
@@ -93,10 +96,12 @@ const invoices = (bill: Bill) => {
 		on: 'COALESCE(h.FFincDate,h.FDate)',
 		party: `h.${bill.party}`,
 		currency: 'h.FCurrencyID',
-		order: sales ? 'COALESCE(NULLIF(e.FOrderInterID,0),n.order_fid)' : 'e.FOrderInterID',
+		order: sales
+			? 'COALESCE(NULLIF(e.FOrderInterID,0),NULLIF(c.FOrderInterID,0),n.order_fid)'
+			: 'COALESCE(NULLIF(e.FOrderInterID,0),NULLIF(c.FOrderInterID,0))',
 		entry: sales
-			? `COALESCE(NULLIF(e.FOrderEntryID,0),CASE n.source_type WHEN ${bill.movement} THEN g.FOrderEntryID WHEN ${bill.type} THEN n.source_entry END)`
-			: 'e.FOrderEntryID',
+			? `COALESCE(NULLIF(e.FOrderEntryID,0),NULLIF(c.FOrderEntryID,0),CASE n.source_type WHEN ${bill.movement} THEN g.FOrderEntryID WHEN ${bill.type} THEN n.source_entry END)`
+			: 'COALESCE(NULLIF(e.FOrderEntryID,0),NULLIF(c.FOrderEntryID,0))',
 		lot: 'g.FBatchNo',
 		goods: 'g',
 		net: 'e.FAmount',
@@ -106,7 +111,9 @@ const invoices = (bill: Bill) => {
 		rate: 'h.FExchangeRate',
 		cost: 'g.FAmount*e.FQty/NULLIF(g.FQty,0)',
 		moves: 'g.FAmount',
-		prices: 'e.FAmount'
+		prices: 'e.FAmount',
+		creditNote: 'h.FROB=-1',
+		originalInvoice: 'ch.FBillNo'
 	};
 };
 const kinds = { delivery: deliveries, invoice: invoices } as const;

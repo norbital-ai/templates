@@ -5,6 +5,7 @@ import {
 	addDecimal,
 	cmpDecimal,
 	formatDecimalFixed,
+	negDecimal,
 	parseDecimalUnsafe,
 	subDecimal,
 	type Id,
@@ -87,6 +88,8 @@ export type HistoryTransactionInput =
 			readonly due_on: PlainDate | null;
 			readonly total: string | null;
 			readonly currency: string;
+			readonly credit_note?: boolean | null | undefined;
+			readonly original_invoice?: string | null | undefined;
 			readonly items: Row<'transactions'>['items'];
 	  });
 
@@ -124,9 +127,13 @@ export type OrderFinancialRow =
 			readonly id: string;
 			readonly date: PlainDate | null;
 			readonly rowKind: 'invoice' | 'credit_note';
+			/** Underlying Kingdee document status (`draft` = unaudited, `issued`, `void`). */
+			readonly docStatus: 'draft' | 'issued' | 'void';
 			/** How much of it is settled; a void or draft document settles nothing. */
 			readonly state: 'void' | 'draft' | 'open' | 'part' | 'settled';
 			readonly reference: string;
+			/** For credit notes, the invoice reference credited (`original_invoice`). */
+			readonly originalInvoice: string | null;
 			readonly dueOn: PlainDate | null;
 			readonly currency: string;
 			readonly amount: string;
@@ -135,7 +142,9 @@ export type OrderFinancialRow =
 			readonly settledBy: readonly Settlement[];
 	  }
 	| (Settlement & {
+			readonly docStatus: 'issued';
 			readonly state: 'unmatched';
+			readonly originalInvoice: null;
 			readonly dueOn: null;
 			readonly open: null;
 			readonly items: DocumentItems;
@@ -222,7 +231,9 @@ export function buildOrderFinancialLedger(input: {
 
 	const rows: OrderFinancialRow[] = settlementsOf(null).map((settlement) => ({
 		...settlement,
-		state: 'unmatched',
+		docStatus: 'issued' as const,
+		state: 'unmatched' as const,
+		originalInvoice: null,
 		dueOn: null,
 		open: null,
 		items: [],
@@ -230,9 +241,16 @@ export function buildOrderFinancialLedger(input: {
 	}));
 
 	for (const inv of invoices) {
-		const total =
+		const rawTotal =
 			'total' in inv && inv.total != null ? parseDecimalUnsafe(inv.total) : DECIMAL_ZERO;
-		const isCreditNote = cmpDecimal(total, DECIMAL_ZERO) < 0;
+		const isCreditNote =
+			('credit_note' in inv && inv.credit_note === true) || cmpDecimal(rawTotal, DECIMAL_ZERO) < 0;
+		const total =
+			isCreditNote && cmpDecimal(rawTotal, DECIMAL_ZERO) > 0 ? negDecimal(rawTotal) : rawTotal;
+		const originalInvoice =
+			'original_invoice' in inv && inv.original_invoice?.trim()
+				? inv.original_invoice.trim()
+				: null;
 		const rowCurrency = txCurrency(inv) ?? input.orderCurrency;
 		if (inv.status === 'issued') {
 			if (rowCurrency !== input.orderCurrency) {
@@ -244,22 +262,28 @@ export function buildOrderFinancialLedger(input: {
 			}
 		}
 		const invSettled = settledByInvoice.get(inv.id) ?? DECIMAL_ZERO;
-		const invOpen = inv.status === 'issued' ? subDecimal(total, invSettled) : null;
+		const invOpen = inv.status === 'issued' && !isCreditNote ? subDecimal(total, invSettled) : null;
 		rows.push({
 			id: `inv:${inv.id}`,
 			date: inv.issued_on,
 			rowKind: isCreditNote ? 'credit_note' : 'invoice',
+			docStatus: inv.status,
 			state:
-				invOpen === null
-					? inv.status === 'draft'
-						? 'draft'
-						: 'void'
-					: cmpDecimal(invOpen, DECIMAL_ZERO) === 0
-						? 'settled'
-						: cmpDecimal(invSettled, DECIMAL_ZERO) === 0
-							? 'open'
-							: 'part',
+				inv.status === 'draft'
+					? 'draft'
+					: inv.status === 'void'
+						? 'void'
+						: isCreditNote
+							? 'settled'
+							: invOpen === null
+								? 'open'
+								: cmpDecimal(invOpen, DECIMAL_ZERO) === 0
+									? 'settled'
+									: cmpDecimal(invSettled, DECIMAL_ZERO) === 0
+										? 'open'
+										: 'part',
 			reference: inv.reference,
+			originalInvoice,
 			dueOn: 'due_on' in inv ? inv.due_on : null,
 			currency: rowCurrency,
 			amount: fmt(total, rowCurrency),

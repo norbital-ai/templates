@@ -4,6 +4,10 @@
 		"account_entries": {
 			"audit": true,
 			"fields": {
+				"audited": {
+					"default": true,
+					"kind": "bool"
+				},
 				"currency": {
 					"kind": "currency"
 				},
@@ -2052,10 +2056,6 @@
 					"max": 100,
 					"min": 0,
 					"scale": 2
-				},
-				"estimated_payment_date": {
-					"kind": "date",
-					"optional": true
 				},
 				"floor_net": {
 					"currency": "currency",
@@ -5742,6 +5742,10 @@
 		"transactions": {
 			"audit": true,
 			"fields": {
+				"credit_note": {
+					"default": false,
+					"kind": "bool"
+				},
 				"currency": {
 					"kind": "currency"
 				},
@@ -5809,6 +5813,10 @@
 					"inverse": "transactions",
 					"kind": "ref",
 					"to": "orders"
+				},
+				"original_invoice": {
+					"kind": "text",
+					"optional": true
 				},
 				"reference": {
 					"kind": "text"

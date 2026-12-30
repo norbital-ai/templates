@@ -14,13 +14,8 @@ export default sync('order_lines', 'kingdee', {
 		return yield* readKingdeeOrderLines(instance, cursor, ctx, local_unchanged);
 	},
 	write: function* (all, ctx) {
-		// reservations, PO planned payment dates, and relational PO pointers stay local; Kingdee receives `purchase_order_no` (`FEntrySelfS0173`)
-		const localOnly = new Set([
-			'reserved',
-			'estimated_payment_date',
-			'purchase_order',
-			'purchase_order_line'
-		]);
+		// reservations and relational PO pointers stay local; Kingdee receives `purchase_order_no` (`FEntrySelfS0173`)
+		const localOnly = new Set(['reserved', 'purchase_order', 'purchase_order_line']);
 		const local = (change: (typeof all)[number]) =>
 			change.op === 'update' && change.changed.every((field) => localOnly.has(field));
 		const changes = all.filter((change) => !local(change));

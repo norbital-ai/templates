@@ -47,7 +47,6 @@
 		discount_pct: string;
 		tax_rate: string;
 		packaging: Id<'packagings'> | null;
-		estimated_payment_date: PlainDate | null;
 		purchase_order: Id<'orders'> | null;
 		purchase_order_line: Id<'order_lines'> | null;
 		purchase_order_no: string;
@@ -244,13 +243,11 @@
 	const plainExtras: {
 		readonly total: string | null;
 		readonly currency: string | null;
-		readonly estimated_payment_date: PlainDate | null;
 		readonly purchase_order: Id<'orders'> | null;
 		readonly purchase_order_line: Id<'order_lines'> | null;
 	} = {
 		total: null,
 		currency: null,
-		estimated_payment_date: null,
 		purchase_order: null,
 		purchase_order_line: null
 	};
@@ -363,7 +360,6 @@
 		discount_pct: '0',
 		tax_rate: '',
 		packaging: null,
-		estimated_payment_date: null,
 		purchase_order: null,
 		purchase_order_line: null,
 		purchase_order_no: '',
@@ -493,7 +489,6 @@
 		| 'discount_pct'
 		| 'tax_rate'
 		| 'packaging'
-		| 'estimated_payment_date'
 		| 'purchase_order'
 		| 'purchase_order_line'
 		| 'purchase_order_no';
@@ -752,7 +747,6 @@
 					? values['purchase_order_line']
 					: null;
 				const restoredPoNo = text(values['purchase_order_no']);
-				const restoredEstPay = PlainDateCodec.parse(text(values['estimated_payment_date'])) ?? null;
 				const restoredLinks: PurchaseOrderLinkDraft[] =
 					restoredPo !== null
 						? [
@@ -781,7 +775,6 @@
 					discount_pct: text(values['discount_pct']),
 					tax_rate: text(values['tax_rate']),
 					packaging: isPackaging(values['packaging']) ? values['packaging'] : null,
-					estimated_payment_date: restoredEstPay,
 					purchase_order: restoredPo,
 					purchase_order_line: restoredPoLine,
 					purchase_order_no: restoredPoNo,
@@ -1084,9 +1077,6 @@
 			...(line.discount_pct.trim() !== '' ? { discount_pct: line.discount_pct } : {}),
 			...(line.tax_rate.trim() !== '' ? { tax_rate: line.tax_rate } : {}),
 			...(line.packaging ? { packaging: line.packaging } : {}),
-			...(!isSales && line.estimated_payment_date !== null
-				? { estimated_payment_date: line.estimated_payment_date }
-				: {}),
 			...(isSales && line.purchase_order ? { purchase_order: line.purchase_order } : {}),
 			...(isSales && line.purchase_order_line
 				? { purchase_order_line: line.purchase_order_line }
@@ -1405,17 +1395,7 @@
 							width: 138,
 							align: 'end' as const,
 							cell: totalCell
-						},
-						...(!isSales
-							? [
-									{
-										key: 'estimated_payment_date',
-										label: head('estimated_payment_date'),
-										width: wide('estimated_payment_date') ? 168 : 118,
-										cell: estimatedPaymentDateCell
-									}
-								]
-							: [])
+						}
 					]
 				: []),
 			...(commercial && shown.ordered
@@ -2165,68 +2145,6 @@
 		</div>
 	{:else}
 		<Show {ctx} kind={{ kind: 'ref', to: 'packagings' }} value={row.line.packaging} readonly />
-	{/if}
-{/snippet}
-
-{#snippet estimatedPaymentDateCell({ row }: LineCell)}
-	{#if row.kind === 'drafted'}
-		{@const line = row.line}
-		<div class="px-0.5 py-1.5">
-			<Editor
-				{ctx}
-				kind={{ kind: 'date', optional: true }}
-				name={`line_pay_date_${line.key}`}
-				id={`line-pay-date-${line.key}`}
-				value={line.estimated_payment_date}
-				disabled={form.pending}
-				on_change={(next) => {
-					line.estimated_payment_date =
-						typeof next === 'string' ? (PlainDateCodec.parse(next) ?? null) : null;
-				}}
-			/>
-		</div>
-	{:else if canEditLine('estimated_payment_date')}
-		{@const line = row.line}
-		{@const now = shownLine(line)}
-		<div class="px-0.5 py-1.5">
-			<Editor
-				{ctx}
-				kind={{ kind: 'date', optional: true }}
-				name={`line_pay_date_${line.id}`}
-				id={`line-pay-date-${line.id}`}
-				value={typeof now['estimated_payment_date'] === 'string'
-					? now['estimated_payment_date']
-					: null}
-				disabled={form.pending}
-				on_change={(next) => {
-					const parsed = typeof next === 'string' ? (PlainDateCodec.parse(next) ?? null) : null;
-					editLine(line, 'estimated_payment_date', parsed);
-				}}
-			/>
-		</div>
-	{:else}
-		{@const payVal = shownLine(row.line)['estimated_payment_date'] ?? null}
-		{@const payWas = held?.was('order_lines', row.line.id, 'estimated_payment_date', row.line)}
-		{#if payWas && !same(payWas.value, payVal)}
-			<span {@attach held?.draws('order_lines', row.line.id, 'estimated_payment_date')}>
-				<Changed dense>
-					{#snippet was()}
-						{payWas.value
-							? format({ kind: 'date' }, String(payWas.value), { locale: ctx.locale })
-							: '—'}
-					{/snippet}
-					{#snippet now()}
-						{payVal ? format({ kind: 'date' }, String(payVal), { locale: ctx.locale }) : '—'}
-					{/snippet}
-				</Changed>
-			</span>
-		{:else if payVal}
-			<span class="tabular-nums">
-				{format({ kind: 'date' }, String(payVal), { locale: ctx.locale })}
-			</span>
-		{:else}
-			<span class="text-muted-foreground">—</span>
-		{/if}
 	{/if}
 {/snippet}
 

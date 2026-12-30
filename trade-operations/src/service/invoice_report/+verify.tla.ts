@@ -14,6 +14,7 @@ import {
 import {
 	buildInvoiceEnrichment,
 	buildInvoiceReport,
+	buildSalesContractLedger,
 	type InvoiceDirectionFilter,
 	type InvoiceStatusFilter
 } from './+service.ts';
@@ -129,9 +130,149 @@ export function invoiceReportInvariantsHold() {
 	if (
 		direct.poNo !== 'PO-2026-05' ||
 		direct.customsDuty !== '65.00' ||
+		direct.inputVat !== '130.00' ||
 		direct.commission !== '45.00' ||
 		direct.grossProfit !== '400.00' ||
-		direct.financingInterest === null
+		direct.financingInterest === null ||
+		direct.netMargin === null
+	) {
+		return false;
+	}
+
+	// Credit note row (`FROB = -1`) reduces net invoiced total, keeps open === 0, and preserves `originalInvoice`.
+	const cnId = testId<'transactions'>('cn-1');
+	const cnReport = buildInvoiceReport({
+		transactions: [
+			{
+				id: tx1,
+				kind: 'invoice',
+				reference: 'INV-001',
+				status: 'issued',
+				issued_on: PlainDate.make('2026-06-01'),
+				due_on: PlainDate.make('2026-06-10'),
+				currency: 'CNY',
+				total: '1000.00',
+				items: [],
+				order: {
+					id: soId,
+					number: 'TR-2026-100',
+					direction: 'sales',
+					party_name: 'Buyer Co',
+					owner_name: 'Alice',
+					currency: 'CNY'
+				}
+			},
+			{
+				id: cnId,
+				kind: 'invoice',
+				reference: 'CN-001',
+				status: 'issued',
+				credit_note: true,
+				original_invoice: 'INV-001',
+				issued_on: PlainDate.make('2026-06-04'),
+				due_on: null,
+				currency: 'CNY',
+				total: '200.00',
+				items: [],
+				order: {
+					id: soId,
+					number: 'TR-2026-100',
+					direction: 'sales',
+					party_name: 'Buyer Co',
+					owner_name: 'Alice',
+					currency: 'CNY'
+				}
+			}
+		],
+		payments: [
+			{
+				invoice: tx1,
+				reference: 'OFF-1',
+				kind: 'offset',
+				currency: 'CNY',
+				amount: '200.00',
+				settled_on: PlainDate.make('2026-06-04'),
+				received_on: PlainDate.make('2026-06-04'),
+				active: true
+			}
+		],
+		today,
+		direction: 'sales',
+		status: 'all',
+		enrichment: null
+	});
+	const cnRow = cnReport.rows.find((r) => r.$id === cnId);
+	const cnTot = cnReport.totals.find((t) => t.currency === 'CNY');
+	if (
+		!cnRow ||
+		!cnRow.creditNote ||
+		cnRow.originalInvoice !== 'INV-001' ||
+		cnRow.total !== '-200.00' ||
+		cnRow.open !== '0.00' ||
+		cnRow.invoiceStatus !== 'settled' ||
+		cnTot?.invoicedTotal !== '800.00' ||
+		cnTot?.openTotal !== '800.00'
+	) {
+		return false;
+	}
+
+	// Sales Contract Ledger (`salecontract`): order-to-delivery deal margin, duty/VAT split, and void/purchasing exclusion.
+	const [firstOrderLine] = orderInput.lines;
+	if (!firstOrderLine) return false;
+	const contractLedger = buildSalesContractLedger({
+		orders: [
+			{
+				...orderInput,
+				direction: 'sales',
+				linked: true,
+				voided: false,
+				ordered_on: PlainDate.make('2026-05-20'),
+				estimated_delivery_date: PlainDate.make('2026-06-10'),
+				currency: 'CNY',
+				owner_name: 'Alice',
+				kingdee: { status: 'issued', closed: false },
+				lines: [
+					{
+						...firstOrderLine,
+						product_name: 'ABS 700',
+						product_spec: 'Natural',
+						unit: 'KG',
+						quantity: '1000.000',
+						unit_price: '1.0000',
+						shipped_quantity: '400.000',
+						net: '884.96',
+						tax: '115.04',
+						total: '1000.00',
+						packaging: { name: '25KG/Bag' }
+					}
+				]
+			},
+			{
+				...orderInput,
+				id: poId,
+				number: 'PO-IGNORED',
+				direction: 'purchasing',
+				linked: true,
+				voided: false,
+				ordered_on: PlainDate.make('2026-05-15'),
+				currency: 'USD',
+				kingdee: { status: 'issued', closed: false },
+				lines: []
+			}
+		],
+		costLines: enrichmentBundle.costLines,
+		purchaseDuties: enrichmentBundle.purchaseDuties,
+		status: 'all'
+	});
+	const cRow = contractLedger.rows[0];
+	if (
+		contractLedger.rows.length !== 1 ||
+		!cRow ||
+		cRow.customsDuty !== '65.00' ||
+		cRow.inputVat !== '130.00' ||
+		cRow.grossProfit !== '400.00' ||
+		cRow.grossMarginPct !== '45.20' ||
+		contractLedger.totals[0]?.salesTotal !== '1000.00'
 	) {
 		return false;
 	}

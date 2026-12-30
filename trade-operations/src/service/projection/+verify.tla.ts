@@ -348,6 +348,137 @@ export function projectionConservationAndImpactSound() {
 			ppTom?.needed !== 0
 		)
 			return false;
+
+		// Symmetric unaudited/unlinked SO & PO inclusion toggles.
+		const mixedLines: readonly OpenLine[] = [
+			{
+				kind: 'order',
+				lineId: 'so_unlinked',
+				line: null,
+				orderId: testId<'orders'>('ord-unlinked-so'),
+				orderNumber: 'SO-DRAFT',
+				direction: 'sales',
+				linked: false,
+				ownerId: null,
+				ownerName: null,
+				batchLabel: '',
+				date: TOMORROW,
+				openQty: '2',
+				reserved: '0',
+				unit: 't',
+				orderedOn: TODAY,
+				createdAt: '2026-06-15T04:00:00Z',
+				regionKey: WH1,
+				unaudited: false,
+				held: false
+			},
+			{
+				kind: 'order',
+				lineId: 'so_unaudited',
+				line: null,
+				orderId: testId<'orders'>('ord-unaudited-so'),
+				orderNumber: 'SO-UNAUD',
+				direction: 'sales',
+				linked: true,
+				ownerId: null,
+				ownerName: null,
+				batchLabel: '',
+				date: TOMORROW,
+				openQty: '3',
+				reserved: '0',
+				unit: 't',
+				orderedOn: TODAY,
+				createdAt: '2026-06-15T05:00:00Z',
+				regionKey: WH1,
+				unaudited: true,
+				held: false
+			},
+			{
+				kind: 'order',
+				lineId: 'po_unlinked',
+				line: null,
+				orderId: testId<'orders'>('ord-unlinked-po'),
+				orderNumber: 'PO-DRAFT',
+				direction: 'purchasing',
+				linked: false,
+				ownerId: null,
+				ownerName: null,
+				batchLabel: '',
+				date: TOMORROW,
+				openQty: '4',
+				reserved: '0',
+				unit: 't',
+				orderedOn: TODAY,
+				createdAt: '2026-06-15T04:00:00Z',
+				regionKey: WH1,
+				unaudited: false,
+				held: false
+			},
+			{
+				kind: 'order',
+				lineId: 'po_unaudited',
+				line: null,
+				orderId: testId<'orders'>('ord-unaudited-po'),
+				orderNumber: 'PO-UNAUD',
+				direction: 'purchasing',
+				linked: true,
+				ownerId: null,
+				ownerName: null,
+				batchLabel: '',
+				date: TOMORROW,
+				openQty: '5',
+				reserved: '0',
+				unit: 't',
+				orderedOn: TODAY,
+				createdAt: '2026-06-15T05:00:00Z',
+				regionKey: WH1,
+				unaudited: true,
+				held: false
+			}
+		];
+		const noneOn = project({
+			today: TODAY,
+			stock,
+			unit: 't',
+			lines: mixedLines,
+			includeUnauditedSales: false,
+			includeUnauditedPurchases: false
+		});
+		const salesOnly = project({
+			today: TODAY,
+			stock,
+			unit: 't',
+			lines: mixedLines,
+			includeUnauditedSales: true,
+			includeUnauditedPurchases: false
+		});
+		const purchasesOnly = project({
+			today: TODAY,
+			stock,
+			unit: 't',
+			lines: mixedLines,
+			includeUnauditedSales: false,
+			includeUnauditedPurchases: true
+		});
+		const bothOn = project({
+			today: TODAY,
+			stock,
+			unit: 't',
+			lines: mixedLines,
+			includeUnauditedSales: true,
+			includeUnauditedPurchases: true
+		});
+		if (
+			noneOn.deliveries.length !== 0 ||
+			noneOn.arrivals.length !== 0 ||
+			salesOnly.deliveries.length !== 2 ||
+			salesOnly.arrivals.length !== 0 ||
+			purchasesOnly.deliveries.length !== 0 ||
+			purchasesOnly.arrivals.length !== 2 ||
+			bothOn.deliveries.length !== 2 ||
+			bothOn.arrivals.length !== 2
+		)
+			return false;
 	}
 	return true;
 }

@@ -100,7 +100,6 @@ export function orderLinePricingAndReservationSound() {
 					purchase_order: null,
 					purchase_order_line: null,
 					purchase_order_no: null,
-					estimated_payment_date: null,
 					shipped_quantity: '5.000',
 					source_entry_id: null,
 					group: null

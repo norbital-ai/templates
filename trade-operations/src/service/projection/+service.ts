@@ -154,7 +154,8 @@ export type ProjectionInput = {
 	readonly stock: ReadonlyMap<string | null, ScaledDecimal> | null;
 	readonly unit: string | null;
 	readonly lines: readonly OpenLine[];
-	readonly includeDraftPurchases?: boolean;
+	readonly includeUnauditedSales?: boolean;
+	readonly includeUnauditedPurchases?: boolean;
 	readonly datedAhead?: readonly DatedAhead[];
 };
 
@@ -190,7 +191,9 @@ export function project(input: ProjectionInput): Projection {
 		const buys = line.direction === 'purchasing';
 		const open = inUnit(line.openQty, line.unit);
 		if (open !== null && cmpDecimal(open, DECIMAL_ZERO) <= 0) continue;
-		if (buys && !line.linked && !input.includeDraftPurchases) continue;
+		if (buys && (!line.linked || line.unaudited) && !input.includeUnauditedPurchases) continue;
+		if (!buys && (!line.linked || line.unaudited) && input.includeUnauditedSales === false)
+			continue;
 		const { date } = line;
 		if (date === null) {
 			uncounted.push({ line, why: 'no_date' });

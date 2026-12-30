@@ -113,7 +113,7 @@ export default policy({
 			queries: {
 				default: { history: true },
 				schedule: { where: activeOrderWhere },
-				planned_payables: {},
+				unbilled_orders: {},
 				brands: {},
 				past: {},
 				flow: flowing,

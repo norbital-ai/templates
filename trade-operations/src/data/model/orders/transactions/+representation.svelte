@@ -263,6 +263,8 @@
 					kind: defaultRow.kind,
 					reference: defaultRow.reference,
 					status: defaultRow.status,
+					credit_note: defaultRow.credit_note,
+					original_invoice: defaultRow.original_invoice,
 					issued_on: defaultRow.issued_on,
 					due_on: defaultRow.due_on,
 					currency: defaultRow.currency,
@@ -488,6 +490,24 @@
 				<Section first name="invoice_overview">
 					<Grid gap="md" minimum="compact">
 						{@render fact(label(ctx, 'transactions', 'reference'), invoiceRow.reference)}
+						{#if invoiceRow.creditNote}
+							<div class="flex flex-col gap-0.5">
+								<span class="text-xs text-muted-foreground">
+									{ctx.t('component.order_ledger_type')}
+								</span>
+								<Inline align="center" gap="xs">
+									<Badge variant="warning">{ctx.t('component.order_ledger_kind_credit_note')}</Badge
+									>
+									{#if invoiceRow.originalInvoice}
+										<span class="text-xs text-muted-foreground">
+											{ctx.t('component.order_ledger_credits_ref', {
+												invoice: invoiceRow.originalInvoice
+											})}
+										</span>
+									{/if}
+								</Inline>
+							</div>
+						{/if}
 						<div class="flex flex-col gap-0.5">
 							<span class="text-xs text-muted-foreground">
 								{label(ctx, 'transactions', 'status')}
@@ -580,6 +600,11 @@
 							{@render fact(
 								ctx.t('reports.ledger.gross_profit'),
 								fmtMoney(e.grossProfit, e.costCurrency ?? invoiceRow.currency),
+								true
+							)}
+							{@render fact(
+								ctx.t('reports.ledger.net_margin'),
+								fmtMoney(e.netMargin, e.costCurrency ?? invoiceRow.currency),
 								true
 							)}
 							{@render fact(

@@ -346,11 +346,6 @@ export default model('order_lines', {
 			optional: true,
 			where: { active: { eq: true } }
 		},
-		/** Planned payment date on a purchasing line for un-invoiced AP cashflow forecasting; workspace-local. */
-		estimated_payment_date: {
-			kind: 'date',
-			optional: true
-		},
 		// optional relational link to the supplying purchase order (and specific PO line) for sales lines
 		purchase_order: {
 			kind: 'ref',
@@ -449,22 +444,9 @@ export default model('order_lines', {
 			}
 		},
 		row: { fields: 'all' },
-		// Active purchasing lines for un-invoiced AP cashflow forecasting (strictly separate from posted Kingdee AP).
-		planned_payables: {
-			fields: [
-				'order',
-				'group',
-				'product',
-				'product_name',
-				'unit',
-				'currency',
-				'quantity',
-				'shipped_quantity',
-				'line_closed',
-				'open_qty',
-				'total',
-				'estimated_payment_date'
-			],
+		// Active unaudited / unlinked order lines for opt-in AR/AP aging projection (strictly separate from posted Kingdee AR/AP).
+		unbilled_orders: {
+			fields: ['order', 'group', 'quantity', 'total', 'currency', 'line_closed'],
 			order: {
 				fields: [
 					'number',
@@ -472,19 +454,21 @@ export default model('order_lines', {
 					'ledger',
 					'party',
 					'party_name',
+					'owner',
 					'owner_name',
 					'ordered_on',
 					'estimated_delivery_date',
+					'linked',
+					'unaudited',
 					'active',
 					'archived',
-					'voided',
-					'kingdee'
+					'voided'
 				],
-				party: { fields: ['related_party'] },
+				party: { fields: ['name', 'related_party'] },
 				ledger: { fields: ['name'] },
-				payment_terms: { fields: ['name'] }
+				payment_terms: { fields: ['name', 'external_code'] }
 			},
-			group: { fields: ['sequence', 'estimated_delivery_date'] }
+			group: { fields: ['estimated_delivery_date'] }
 		},
 		// what the trade report adds up: the goods and money of a line, and whose order it is of
 		traded: {

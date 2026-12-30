@@ -48,7 +48,7 @@ export const everyRecord = {
 		queries: {
 			default: { history: true },
 			schedule: { where: activeOrderWhere },
-			planned_payables: {},
+			unbilled_orders: {},
 			brands: {},
 			traded: {},
 			past: {},

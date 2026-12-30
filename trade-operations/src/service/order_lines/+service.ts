@@ -269,14 +269,13 @@ export function buildUpdatePurchaseLinkEntries(
 	});
 }
 
-export type OrderLineWriteRefusalKey =
-	'errors.order_archived' | 'errors.estimated_payment_purchasing_only' | ReserveRefusalKey;
+export type OrderLineWriteRefusalKey = 'errors.order_archived' | ReserveRefusalKey;
 
 export type OrderLineWriteRefusal = {
 	readonly ok: false;
 	readonly key: OrderLineWriteRefusalKey;
 	readonly row: number;
-	readonly field?: 'estimated_payment_date' | 'reserved';
+	readonly field?: 'reserved';
 };
 
 export type OrderLineContextOrder = Pick<
@@ -290,7 +289,6 @@ export type OrderLineContextGroup = Pick<
 >;
 
 export type CreateOrderLineSetBase = {
-	readonly estimated_payment_date?: PlainDate | null | undefined;
 	readonly batch_sequence?: number | null | undefined;
 	readonly line_key?: string | null | undefined;
 };
@@ -343,18 +341,6 @@ export function evaluateCreateOrderLines<TSet extends CreateOrderLineSetBase>(ar
 		if (!derivedRow) continue;
 		const order = args.orderById.get(after.order);
 		if (!order) return { ok: false, key: 'errors.order_archived', row: i };
-		if (
-			!args.actor.isSystem &&
-			set.estimated_payment_date != null &&
-			order.direction !== 'purchasing'
-		) {
-			return {
-				ok: false,
-				key: 'errors.estimated_payment_purchasing_only',
-				row: i,
-				field: 'estimated_payment_date'
-			};
-		}
 		const resolvedGroup = after.group
 			? args.groupById.get(after.group)
 			: after.batch_sequence != null
@@ -418,7 +404,6 @@ export function evaluateCreateOrderLines<TSet extends CreateOrderLineSetBase>(ar
 }
 
 export type UpdateOrderLineSetBase = {
-	readonly estimated_payment_date?: PlainDate | null | undefined;
 	readonly batch_sequence?: number | null | undefined;
 	readonly reserved?: string | undefined;
 };
@@ -473,18 +458,6 @@ export function evaluateUpdateOrderLines<TSet extends UpdateOrderLineSetBase>(ar
 		if (!derivedRow) continue;
 		const order = args.orderById.get(before.order);
 		if (!order) return { ok: false, key: 'errors.order_archived', row: i };
-		if (
-			!args.actor.isSystem &&
-			set.estimated_payment_date != null &&
-			order.direction !== 'purchasing'
-		) {
-			return {
-				ok: false,
-				key: 'errors.estimated_payment_purchasing_only',
-				row: i,
-				field: 'estimated_payment_date'
-			};
-		}
 		const added =
 			set.batch_sequence != null
 				? args.groupByOrderSeq.get(`${before.order}:${set.batch_sequence}`)

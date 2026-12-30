@@ -59,7 +59,6 @@
 		total: Schema.optional(Schema.NullOr(Schema.String)),
 		currency: Schema.optional(Schema.NullOr(Schema.String)),
 		packaging: Schema.optional(InlinePackaging),
-		estimated_payment_date: Schema.optional(Schema.NullOr(InlinePlainDate)),
 		group: Schema.optional(
 			Schema.NullOr(Schema.Struct({ estimated_delivery_date: Schema.String }))
 		),
@@ -387,16 +386,6 @@
 					}
 				]
 			: []),
-		...(commercial && !isSales
-			? [
-					{
-						key: 'estimated_payment_date',
-						label: label(ctx, 'order_lines', 'estimated_payment_date'),
-						width: 120,
-						cell: estPayDateCell
-					}
-				]
-			: []),
 		...(commercial && isSales
 			? [
 					{
@@ -603,16 +592,6 @@
 {#snippet packagingCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
 	{#if line.packaging?.name}
 		{line.packaging.name}
-	{:else}
-		<span class="text-muted-foreground">—</span>
-	{/if}
-{/snippet}
-
-{#snippet estPayDateCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
-	{#if line.estimated_payment_date}
-		<span class="tabular-nums">
-			{format({ kind: 'date' }, line.estimated_payment_date, { locale: ctx.locale })}
-		</span>
 	{:else}
 		<span class="text-muted-foreground">—</span>
 	{/if}

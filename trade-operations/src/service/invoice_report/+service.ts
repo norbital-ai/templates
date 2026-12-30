@@ -10,6 +10,7 @@ import {
 	divDecimal,
 	formatDecimalFixed,
 	mulDecimal,
+	negDecimal,
 	parseDecimalUnsafe,
 	subDecimal,
 	type Id,
@@ -45,6 +46,8 @@ export type InvoiceTransactionInput = {
 	readonly kind: 'invoice' | 'delivery';
 	readonly reference: string;
 	readonly status: 'draft' | 'issued' | 'void';
+	readonly credit_note?: boolean | null | undefined;
+	readonly original_invoice?: string | null | undefined;
 	readonly issued_on: PlainDate | null;
 	readonly due_on: PlainDate | null;
 	readonly currency: string;
@@ -249,11 +252,14 @@ export type InvoiceSettlementEnrichment = {
 	readonly landedCost: string | null;
 	readonly costCurrency: string | null;
 	readonly grossProfit: string | null;
+	readonly netMargin: string | null;
 };
 
 export type InvoiceReportRow = {
 	readonly $id: Id<'transactions'>;
 	readonly reference: string;
+	readonly creditNote: boolean;
+	readonly originalInvoice: string | null;
 	readonly direction: 'sales' | 'purchasing';
 	readonly orderId: Id<'orders'> | null;
 	readonly orderNumber: string;
@@ -290,6 +296,7 @@ export type InvoiceReportRow = {
 	readonly landedCost: string | null;
 	readonly costCurrency: string | null;
 	readonly grossProfit: string | null;
+	readonly netMargin: string | null;
 };
 
 export type InvoiceCurrencyTotals = {
@@ -506,7 +513,21 @@ export function buildInvoiceEnrichment(args: {
 			: order.trade.kind
 		: null;
 
-	const costDigits = currencyDigits(costCurrency ?? args.currency);
+	const costCur = costCurrency ?? args.currency;
+	const costDigits = currencyDigits(costCur);
+	let netMarginDec: ScaledDecimal | null = grossProfitDec;
+	if (netMarginDec !== null) {
+		const deductions: readonly (ScaledDecimal | null)[] = [
+			optDec(order.logistics_fee),
+			optDec(order.other_freight),
+			optDec(order.acceptance_discount_fee),
+			args.currency === costCur ? optDec(financingInterest) : null,
+			(commCurrency ?? args.currency) === costCur ? commDec : null
+		];
+		for (const item of deductions) {
+			if (item !== null) netMarginDec = subDecimal(netMarginDec, item);
+		}
+	}
 	return {
 		customerNature: order.party ? (order.party.related_party ? 'related' : 'third_party') : null,
 		customerPoNo: order.party_order_no ?? null,
@@ -535,7 +556,8 @@ export function buildInvoiceEnrichment(args: {
 		commissionCurrency: commCurrency,
 		landedCost: landedCostDec !== null ? formatDecimalFixed(landedCostDec, costDigits) : null,
 		costCurrency,
-		grossProfit: grossProfitDec !== null ? formatDecimalFixed(grossProfitDec, costDigits) : null
+		grossProfit: grossProfitDec !== null ? formatDecimalFixed(grossProfitDec, costDigits) : null,
+		netMargin: netMarginDec !== null ? formatDecimalFixed(netMarginDec, costDigits) : null
 	};
 }
 
@@ -571,10 +593,15 @@ export function buildInvoiceReport(args: {
 
 		const currency = tx.currency || tx.order?.currency || 'CNY';
 		const digits = currencyDigits(currency);
-		const totalDec = dec(tx.total);
+		const rawTotal = dec(tx.total);
+		const creditNote = tx.credit_note === true || cmpDecimal(rawTotal, DECIMAL_ZERO) < 0;
+		const totalDec =
+			creditNote && cmpDecimal(rawTotal, DECIMAL_ZERO) > 0 ? negDecimal(rawTotal) : rawTotal;
+		const originalInvoice = tx.original_invoice?.trim() ? tx.original_invoice.trim() : null;
 		const settledRaw = sums.get(tx.id) ?? DECIMAL_ZERO;
 		const settledDec = cmpDecimal(settledRaw, DECIMAL_ZERO) < 0 ? DECIMAL_ZERO : settledRaw;
-		const rawOpen = tx.status === 'void' ? DECIMAL_ZERO : subDecimal(totalDec, settledDec);
+		const rawOpen =
+			tx.status === 'void' || creditNote ? DECIMAL_ZERO : subDecimal(totalDec, settledDec);
 		const openDec = cmpDecimal(rawOpen, DECIMAL_ZERO) < 0 ? DECIMAL_ZERO : rawOpen;
 		const paidOn = paidDates.get(tx.id) ?? null;
 
@@ -584,7 +611,7 @@ export function buildInvoiceReport(args: {
 			invoiceStatus = 'void';
 		} else if (tx.status === 'draft') {
 			invoiceStatus = 'draft';
-		} else if (cmpDecimal(openDec, DECIMAL_ZERO) <= 0) {
+		} else if (creditNote || cmpDecimal(openDec, DECIMAL_ZERO) <= 0) {
 			invoiceStatus = 'settled';
 		} else if (tx.due_on !== null && tx.due_on < args.today) {
 			invoiceStatus = 'overdue';
@@ -624,6 +651,8 @@ export function buildInvoiceReport(args: {
 		allRows.push({
 			$id: tx.id,
 			reference: tx.reference,
+			creditNote,
+			originalInvoice,
 			direction,
 			orderId: tx.order?.id ?? null,
 			orderNumber: tx.order?.number ?? '—',
@@ -658,7 +687,8 @@ export function buildInvoiceReport(args: {
 			commissionCurrency: enrichment?.commissionCurrency ?? null,
 			landedCost: enrichment?.landedCost ?? null,
 			costCurrency: enrichment?.costCurrency ?? null,
-			grossProfit: enrichment?.grossProfit ?? null
+			grossProfit: enrichment?.grossProfit ?? null,
+			netMargin: enrichment?.netMargin ?? null
 		});
 	}
 
@@ -718,4 +748,340 @@ export function buildInvoiceReport(args: {
 		});
 
 	return { rows: allRows, totals };
+}
+
+// ── EPG Sales Contract Ledger (`salecontract`, 1 row = 1 sales order line) ──
+
+export type SalesContractStatusFilter = 'all' | 'open' | 'shipped' | 'unaudited';
+export type DerivedContractStatus = 'local' | 'draft' | 'issued' | 'closed';
+
+export type SalesContractOrderInput = Omit<InvoiceOrderEnrichmentInput, 'lines'> & {
+	readonly direction: 'sales' | 'purchasing';
+	readonly linked: boolean;
+	readonly voided: boolean;
+	readonly ordered_on: PlainDate;
+	readonly estimated_delivery_date?: PlainDate | null | undefined;
+	readonly currency: string;
+	readonly owner_name?: string | null | undefined;
+	readonly kingdee?: {
+		readonly status: 'draft' | 'issued' | 'void';
+		readonly closed: boolean;
+	} | null;
+	readonly lines: readonly (NonNullable<InvoiceOrderEnrichmentInput['lines']>[number] & {
+		readonly product_name: string;
+		readonly product_spec?: string | null | undefined;
+		readonly unit: string;
+		readonly quantity: string;
+		readonly unit_price: string;
+		readonly shipped_quantity?: string | null | undefined;
+		readonly net: string;
+		readonly tax: string;
+		readonly total: string;
+		readonly packaging?: { readonly name: string } | null | undefined;
+		readonly group?: {
+			readonly estimated_delivery_date?: PlainDate | null | undefined;
+			readonly arrived_on?: PlainDate | null | undefined;
+		} | null;
+	})[];
+};
+
+export type SalesContractRow = {
+	readonly $id: Id<'order_lines'>;
+	readonly orderId: Id<'orders'>;
+	readonly orderNumber: string;
+	readonly orderedOn: PlainDate;
+	readonly estimatedDeliveryDate: PlainDate | null;
+	readonly orderStatus: DerivedContractStatus;
+	readonly partyName: string;
+	readonly customerNature: 'related' | 'third_party' | null;
+	readonly customerPoNo: string | null;
+	readonly ownerName: string;
+	readonly paymentTerms: string | null;
+	readonly shippingMode: string | null;
+	readonly logPic: string | null;
+	readonly productName: string;
+	readonly productSpec: string | null;
+	readonly packaging: string | null;
+	readonly unit: string;
+	readonly quantity: string;
+	readonly shippedQuantity: string;
+	readonly openQuantity: string;
+	readonly currency: string;
+	readonly unitPrice: string;
+	readonly salesNet: string;
+	readonly salesTotal: string;
+	readonly poNo: string | null;
+	readonly poDate: PlainDate | null;
+	readonly supplier: string | null;
+	readonly poCurrency: string | null;
+	readonly poUnitPrice: string | null;
+	readonly poExchangeRate: string | null;
+	readonly estFxRate: string | null;
+	readonly customsDuty: string | null;
+	readonly inputVat: string | null;
+	readonly taxPaidDate: PlainDate | null;
+	readonly shippedOn: PlainDate | null;
+	readonly arrivedOn: PlainDate | null;
+	readonly costCurrency: string | null;
+	readonly landedCost: string | null;
+	readonly grossProfit: string | null;
+	readonly grossMarginPct: string | null;
+	readonly logisticsFee: string | null;
+	readonly otherFreight: string | null;
+	readonly acceptanceDiscountFee: string | null;
+};
+
+export type SalesContractCurrencyTotals = {
+	readonly currency: string;
+	readonly orderCount: number;
+	readonly lineCount: number;
+	readonly salesTotal: string;
+	readonly salesNet: string;
+	readonly landedCost: string | null;
+	readonly grossProfit: string | null;
+};
+
+export type SalesContractLedger = {
+	readonly rows: readonly SalesContractRow[];
+	readonly totals: readonly SalesContractCurrencyTotals[];
+};
+
+/**
+ * Builds the EPG order-to-delivery Sales Contract Ledger (`salecontract`, 1 row = 1 sales order line)
+ * strictly by joining our synced Fuselage models (`orders.ledger`, delivery `trade_lines.ledger_costs`,
+ * and `source_purchase_orders.row`).
+ */
+export function buildSalesContractLedger(args: {
+	readonly orders: readonly SalesContractOrderInput[];
+	readonly costLines: readonly InvoiceCostLineInput[];
+	readonly purchaseDuties: readonly InvoicePurchaseDutyInput[];
+	readonly status: SalesContractStatusFilter;
+}): SalesContractLedger {
+	const dutyByPo = new Map<string, InvoicePurchaseDutyInput[]>();
+	for (const d of args.purchaseDuties) {
+		const list = dutyByPo.get(d.poNumber) ?? [];
+		list.push(d);
+		dutyByPo.set(d.poNumber, list);
+	}
+	const costsByLine = new Map<string, InvoiceCostLineInput[]>();
+	for (const c of args.costLines) {
+		if (!c.order_line) continue;
+		const list = costsByLine.get(c.order_line) ?? [];
+		list.push(c);
+		costsByLine.set(c.order_line, list);
+	}
+
+	const rows: SalesContractRow[] = [];
+	for (const order of args.orders) {
+		if (order.direction !== 'sales' || order.voided) continue;
+		const orderStatus: DerivedContractStatus = !order.linked
+			? 'local'
+			: order.kingdee?.status === 'draft'
+				? 'draft'
+				: order.kingdee?.closed
+					? 'closed'
+					: 'issued';
+		const digits = currencyDigits(order.currency);
+		const shippedOn = latestDate(
+			(order.transactions ?? [])
+				.filter((t) => t.kind === 'delivery' && t.status === 'issued')
+				.map((t) => t.issued_on)
+		);
+		const shippingMode = order.trade
+			? order.trade.kind === 'foreign' && order.trade.shipping_terms
+				? `foreign:${order.trade.shipping_terms}`
+				: order.trade.kind
+			: null;
+
+		for (const line of order.lines) {
+			const qtyDec = dec(line.quantity);
+			const shippedDec = dec(line.shipped_quantity);
+			const rawOpen = subDecimal(qtyDec, shippedDec);
+			const openDec = cmpDecimal(rawOpen, DECIMAL_ZERO) > 0 ? rawOpen : DECIMAL_ZERO;
+			const isShipped = cmpDecimal(openDec, DECIMAL_ZERO) <= 0 || orderStatus === 'closed';
+
+			if (args.status === 'unaudited' && orderStatus !== 'draft' && orderStatus !== 'local')
+				continue;
+			if (
+				args.status === 'open' &&
+				(isShipped || orderStatus === 'draft' || orderStatus === 'local')
+			)
+				continue;
+			if (args.status === 'shipped' && !isShipped) continue;
+
+			const linked = resolvePurchaseLinkInfo(line);
+			const poNumbers =
+				linked.links.length > 0
+					? [...new Set(linked.links.map((item) => item.poNumber))]
+					: linked.poNumber
+						? [linked.poNumber]
+						: [];
+			const sourcePos = [
+				...(line.purchase_links ?? []).flatMap((entry) =>
+					entry.purchase_order ? [entry.purchase_order] : []
+				),
+				...(line.purchase_order ? [line.purchase_order] : [])
+			];
+			const firstPo = sourcePos[0] ?? null;
+
+			let dutySum: ScaledDecimal | null = null;
+			let vatSum: ScaledDecimal | null = null;
+			let taxPaidDate: PlainDate | null = null;
+			for (const poNo of poNumbers) {
+				for (const d of dutyByPo.get(poNo) ?? []) {
+					const dv = optDec(d.duty);
+					if (dv !== null) dutySum = addDecimal(dutySum ?? DECIMAL_ZERO, dv);
+					const vv = optDec(d.importVat);
+					if (vv !== null) vatSum = addDecimal(vatSum ?? DECIMAL_ZERO, vv);
+					if (d.taxPaidOn && (taxPaidDate === null || d.taxPaidOn > taxPaidDate)) {
+						taxPaidDate = d.taxPaidOn;
+					}
+				}
+			}
+
+			let landedCostDec: ScaledDecimal | null = null;
+			let grossProfitDec: ScaledDecimal | null = null;
+			let costCurrency: string | null = null;
+			for (const c of costsByLine.get(String(line.id)) ?? []) {
+				if (c.cost_currency && costCurrency === null) costCurrency = c.cost_currency;
+				const cv = optDec(c.cost);
+				if (cv !== null) landedCostDec = addDecimal(landedCostDec ?? DECIMAL_ZERO, cv);
+				const mv = optDec(c.margin);
+				if (mv !== null) grossProfitDec = addDecimal(grossProfitDec ?? DECIMAL_ZERO, mv);
+			}
+
+			const salesNetDec = dec(line.net);
+			const salesTotalDec = dec(line.total);
+			const costDigits = currencyDigits(costCurrency ?? order.currency);
+			let grossMarginPct: string | null = null;
+			if (
+				grossProfitDec !== null &&
+				(costCurrency === null || costCurrency === order.currency) &&
+				cmpDecimal(salesNetDec, DECIMAL_ZERO) > 0
+			) {
+				const pct = divDecimal(
+					mulDecimal(grossProfitDec, parseDecimalUnsafe('100')),
+					salesNetDec,
+					2,
+					'half-from-zero'
+				);
+				if (pct !== undefined) grossMarginPct = formatDecimalFixed(pct, 2);
+			}
+
+			rows.push({
+				$id: line.id,
+				orderId: order.id,
+				orderNumber: order.number,
+				orderedOn: order.ordered_on,
+				estimatedDeliveryDate:
+					line.group?.estimated_delivery_date ?? order.estimated_delivery_date ?? null,
+				orderStatus,
+				partyName: order.party?.name ?? '—',
+				customerNature: order.party
+					? order.party.related_party
+						? 'related'
+						: 'third_party'
+					: null,
+				customerPoNo: order.party_order_no ?? null,
+				ownerName: order.owner_name ?? '—',
+				paymentTerms: order.payment_terms?.name ?? null,
+				shippingMode,
+				logPic: order.logistics_handler?.name ?? null,
+				productName: line.product_name,
+				productSpec: line.product_spec ?? null,
+				packaging: line.packaging?.name ?? null,
+				unit: line.unit,
+				quantity: qtyToDisplay(line.quantity, line.unit) ?? line.quantity,
+				shippedQuantity: qtyToDisplay(formatDecimalFixed(shippedDec, 3), line.unit) ?? '0',
+				openQuantity: qtyToDisplay(formatDecimalFixed(openDec, 3), line.unit) ?? '0',
+				currency: order.currency,
+				unitPrice: line.unit_price,
+				salesNet: formatDecimalFixed(salesNetDec, digits),
+				salesTotal: formatDecimalFixed(salesTotalDec, digits),
+				poNo: poNumbers.length > 0 ? poNumbers.join(', ') : null,
+				poDate: linked.poDate ?? null,
+				supplier: firstPo?.party_name ?? null,
+				poCurrency: linked.poCurrency ?? firstPo?.currency ?? null,
+				poUnitPrice: linked.poUnitPrice ?? null,
+				poExchangeRate: firstPo?.kingdee?.exchange_rate ?? null,
+				estFxRate: firstPo?.estimated_fx_rate ?? null,
+				customsDuty: dutySum !== null ? formatDecimalFixed(dutySum, 2) : null,
+				inputVat: vatSum !== null ? formatDecimalFixed(vatSum, 2) : null,
+				taxPaidDate,
+				shippedOn,
+				arrivedOn: line.group?.arrived_on ?? null,
+				costCurrency,
+				landedCost: landedCostDec !== null ? formatDecimalFixed(landedCostDec, costDigits) : null,
+				grossProfit:
+					grossProfitDec !== null ? formatDecimalFixed(grossProfitDec, costDigits) : null,
+				grossMarginPct,
+				logisticsFee: order.logistics_fee ?? null,
+				otherFreight: order.other_freight ?? null,
+				acceptanceDiscountFee: order.acceptance_discount_fee ?? null
+			});
+		}
+	}
+
+	rows.sort(
+		(a, b) =>
+			compareAscii(b.orderedOn, a.orderedOn) ||
+			compareAscii(b.orderNumber, a.orderNumber) ||
+			compareAscii(a.productName, b.productName)
+	);
+
+	const byCurrency = new Map<
+		string,
+		{
+			orders: Set<Id<'orders'>>;
+			lineCount: number;
+			salesTotal: ScaledDecimal;
+			salesNet: ScaledDecimal;
+			landedCost: ScaledDecimal | null;
+			grossProfit: ScaledDecimal | null;
+		}
+	>();
+	for (const row of rows) {
+		const agg = byCurrency.get(row.currency) ?? {
+			orders: new Set<Id<'orders'>>(),
+			lineCount: 0,
+			salesTotal: DECIMAL_ZERO,
+			salesNet: DECIMAL_ZERO,
+			landedCost: null,
+			grossProfit: null
+		};
+		agg.orders.add(row.orderId);
+		agg.lineCount += 1;
+		agg.salesTotal = addDecimal(agg.salesTotal, dec(row.salesTotal));
+		agg.salesNet = addDecimal(agg.salesNet, dec(row.salesNet));
+		if (
+			row.landedCost !== null &&
+			(row.costCurrency === null || row.costCurrency === row.currency)
+		) {
+			agg.landedCost = addDecimal(agg.landedCost ?? DECIMAL_ZERO, dec(row.landedCost));
+		}
+		if (
+			row.grossProfit !== null &&
+			(row.costCurrency === null || row.costCurrency === row.currency)
+		) {
+			agg.grossProfit = addDecimal(agg.grossProfit ?? DECIMAL_ZERO, dec(row.grossProfit));
+		}
+		byCurrency.set(row.currency, agg);
+	}
+
+	const totals = [...byCurrency]
+		.sort(([a], [b]) => compareAscii(a, b))
+		.map(([currency, agg]): SalesContractCurrencyTotals => {
+			const digits = currencyDigits(currency);
+			return {
+				currency,
+				orderCount: agg.orders.size,
+				lineCount: agg.lineCount,
+				salesTotal: formatDecimalFixed(agg.salesTotal, digits),
+				salesNet: formatDecimalFixed(agg.salesNet, digits),
+				landedCost: agg.landedCost !== null ? formatDecimalFixed(agg.landedCost, digits) : null,
+				grossProfit: agg.grossProfit !== null ? formatDecimalFixed(agg.grossProfit, digits) : null
+			};
+		});
+
+	return { rows, totals };
 }

@@ -68,7 +68,9 @@ SELECT 'documents' AS __key,COALESCE((SELECT * FROM (${read
 			const of = linesOf(book);
 			const terms = termsOf(book);
 			return `SELECT '${book.direction}' AS direction,'${book.kind}' AS kind,CONVERT(varchar(7),${of.on},23) AS [month],COUNT_BIG(*) AS n,
-   SUM(CAST(h.FInterID AS bigint)*1000+e.FEntryID) AS ids,MAX(h.FOperDate) AS rv,SUM(e.FQty) AS q,SUM(CAST(DATEDIFF(day,'20000101',${terms.due}) AS bigint)) AS due
+   SUM(CAST(h.FInterID AS bigint)*1000+e.FEntryID) AS ids,MAX(h.FOperDate) AS rv,SUM(e.FQty) AS q,SUM(CAST(DATEDIFF(day,'20000101',${terms.due}) AS bigint)) AS due,
+   SUM(CASE WHEN h.FCheckDate IS NOT NULL THEN 1 ELSE 0 END) AS audited_n,
+   SUM(CASE WHEN h.FCancellation=1 THEN 1 ELSE 0 END) AS void_n
   FROM ${of.from} ${terms.from} WHERE ${of.which}${floorFilterSql(of.order, floors.min(book.direction))} GROUP BY CONVERT(varchar(7),${of.on},23)`;
 		})
 		.join('\n UNION ALL ')}) months FOR JSON PATH),'[]') AS months`
@@ -89,6 +91,7 @@ const documentsRead = (
 SELECT RIGHT(REPLICATE('0',20)+${id('h.FInterID')},20)+':'+RIGHT(REPLICATE('0',10)+${id('e.FEntryID')},10) AS __key,
  ${id('h.FInterID')} AS document,h.FBillNo AS reference,${day(of.on)} AS dated_on,
  CASE WHEN h.FCancellation=1 THEN 'void' WHEN h.FCheckDate IS NULL THEN 'draft' ELSE 'issued' END AS status,
+ CONVERT(bit,CASE WHEN ${of.creditNote} THEN 1 ELSE 0 END) AS credit_note,${of.originalInvoice} AS original_invoice,
  ${id(`NULLIF(${of.order},0)`)} AS [order],${id(of.entry)} AS order_entry,${id('e.FItemID')} AS product,${of.lot} AS lot,
  money.FNumber AS currency,${amount('e.FQty')} AS quantity,${day(terms.due)} AS due_on,${
 		of.goods === null
@@ -252,6 +255,8 @@ type Found = {
 				| 'issued_on'
 				| 'due_on'
 				| 'total'
+				| 'credit_note'
+				| 'original_invoice'
 				| 'employee'
 				| 'items'
 		  > & { readonly $id: string })
@@ -328,6 +333,15 @@ export function documentRows(
 							issued_on,
 							due_on: dueOn(direction, kind, issued_on, own, rules),
 							total: kind === 'invoice' ? Decimal.text(total, currencyDigits(currency)) : null,
+							credit_note:
+								kind === 'invoice' &&
+								own.some(({ row: lineRow }) => columns(lineRow).bool('credit_note')),
+							original_invoice:
+								kind === 'invoice'
+									? (own
+											.map(({ row: lineRow }) => nullableText(lineRow, 'original_invoice'))
+											.find((val) => val !== null) ?? null)
+									: null,
 							employee: nullableText(head, 'employee'),
 							items: [...items.values()]
 						}

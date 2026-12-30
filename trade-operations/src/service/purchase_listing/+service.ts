@@ -99,6 +99,65 @@ export type HookWeight = {
 	readonly in_report: boolean;
 };
 
+export type RawKingdeeExpenseLine = {
+	readonly expense_id: string;
+	readonly expense_entry_id: string;
+	readonly group_id: string;
+	readonly dated_on: string;
+	readonly item_code: '002' | '003' | '005';
+	readonly amount: string;
+	readonly tax_amount: string;
+};
+
+/**
+ * Splits a Kingdee `ICExpenses` line into exact `duty` (关税) and `import_vat` (进项增值税) components:
+ * - `'002'` (`进口增值税`): `FStdTaxAmount -> import_vat`, `FStdAmount - FStdTaxAmount -> duty`.
+ * - `'003'` (`进口关税`) and `'005'` (`反倾销税`): full `FStdAmount -> duty`.
+ */
+export function splitKingdeeExpenseLine(
+	raw: RawKingdeeExpenseLine,
+	scale = 2
+): readonly ExpenseLine[] {
+	const total = parseDecimalUnsafe(raw.amount);
+	if (raw.item_code === '003' || raw.item_code === '005') {
+		if (cmpDecimal(total, DECIMAL_ZERO) === 0) return [];
+		return [
+			{
+				expense_id: raw.expense_id,
+				expense_entry_id: raw.expense_entry_id,
+				group_id: raw.group_id,
+				dated_on: raw.dated_on,
+				kind: 'duty',
+				amount: formatDecimalFixed(total, scale)
+			}
+		];
+	}
+	const vat = parseDecimalUnsafe(raw.tax_amount);
+	const dutyPart = subDecimal(total, vat);
+	const out: ExpenseLine[] = [];
+	if (cmpDecimal(vat, DECIMAL_ZERO) !== 0) {
+		out.push({
+			expense_id: raw.expense_id,
+			expense_entry_id: `${raw.expense_entry_id}:vat`,
+			group_id: raw.group_id,
+			dated_on: raw.dated_on,
+			kind: 'import_vat',
+			amount: formatDecimalFixed(vat, scale)
+		});
+	}
+	if (cmpDecimal(dutyPart, DECIMAL_ZERO) !== 0) {
+		out.push({
+			expense_id: raw.expense_id,
+			expense_entry_id: `${raw.expense_entry_id}:duty`,
+			group_id: raw.group_id,
+			dated_on: raw.dated_on,
+			kind: 'duty',
+			amount: formatDecimalFixed(dutyPart, scale)
+		});
+	}
+	return out;
+}
+
 /**
  * Partition hooked expense-invoice lines (`005` customs duty, `002` import VAT) into exactly one
  * bucket each: allocated PO-line shares, unattached (no positive receipt weight), or before-start

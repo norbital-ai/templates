@@ -4,7 +4,8 @@
 	import type { Snippet } from 'svelte';
 	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Table, format, label, sum_money, type Col, type Kind } from '@norbital-ai/ui';
+	import { Badge, Table, format, label, sum_money, type Col, type Kind } from '@norbital-ai/ui';
+	import { Inline } from '@norbital-ai/ui/layout';
 	import { lateness, type AgedEntry } from '../../service/accounts/+service.js';
 	import AgingName from '../../lib/ui/aging-name.svelte';
 	import ListState from '../../lib/ui/list-state.svelte';
@@ -132,7 +133,12 @@
 </script>
 
 {#snippet entryName({ row }: { row: Shown })}
-	<AgingName {ctx} name={row.reference} concerns={lateness(row.days_overdue)} />
+	<Inline align="center" gap="xs">
+		<AgingName {ctx} name={row.reference} concerns={lateness(row.days_overdue)} />
+		{#if !row.audited && row.kind !== 'order'}
+			<Badge variant="warning">{ctx.t('models.transactions.fields.status.draft')}</Badge>
+		{/if}
+	</Inline>
 {/snippet}
 
 <Table
@@ -149,7 +155,7 @@
 	}}
 	on_open={(row) => {
 		if (row.order) ctx.open('orders', row.order);
-		else ctx.open('account_entries', row.id);
+		else if (row.kind !== 'order') ctx.open('account_entries', row.id);
 	}}
 	toolbar={{
 		title,

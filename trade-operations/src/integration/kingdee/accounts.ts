@@ -75,7 +75,7 @@ const entriesOf = (direction: Direction, left: readonly string[]) => {
  LEFT JOIN ${paymentPlans(rp)} plans ON plans.FInterID=i.FInterID
  LEFT JOIN (SELECT k.FContactID,COUNT_BIG(*) AS n,SUM(CAST(DATEDIFF(day,'20000101',k.FCheckDate) AS bigint)) AS days,SUM(k.FCheckAmount) AS amount
   FROM dbo.t_RP_NewCheckInfo k WHERE ${settled} GROUP BY k.FContactID) done ON done.FContactID=c.FID`,
-		where: `c.FRP=${rp} AND c.FType IN (${types}) AND c.FStatus>0 AND (c.FRemainAmount<>0 OR done.n>0)${
+		where: `c.FRP=${rp} AND c.FType IN (${types}) AND COALESCE(i.FCancellation,0)=0 AND (c.FRemainAmount<>0 OR done.n>0)${
 			left.length > 0 ? ` AND c.FID NOT IN (${left.join(',')})` : ''
 		}`,
 		// what no kind above covers, or no day can be given: it would be missing from the account
@@ -96,12 +96,13 @@ const checkpoint = (sides: readonly Side[]) => {
 		const of = entriesOf(direction, left);
 		return `SELECT '${direction}' AS book,CONVERT(varchar(7),c.FFincDate,23) AS [month],COUNT_BIG(*) AS n,SUM(CAST(c.FID AS bigint)) AS ids,
    SUM(c.FRemainAmount) AS q,SUM(CAST(c.FID AS bigint)*DATEDIFF(day,'20000101',${of.due})) AS due,MAX(c.FModifyTime) AS rv,MAX(i.FOperDate) AS iv,
+   SUM(CASE WHEN c.FStatus>0 THEN 1 ELSE 0 END) AS audited_n,
    SUM(done.n) AS sn,SUM(CAST(c.FID AS bigint)*done.days) AS sd,SUM(done.amount) AS sa
   FROM ${of.from} WHERE ${of.where} GROUP BY CONVERT(varchar(7),c.FFincDate,23)`;
 	});
 	const none = 'CAST(NULL AS bigint)';
 	if (sides.some(({ direction }) => direction === 'purchasing'))
-		books.push(`SELECT 'accrual',${accrualMonth},1,${none},-SUM(b.FEndBalance),${none},CAST(NULL AS binary(8)),CAST(NULL AS binary(8)),${none},${none},${none}
+		books.push(`SELECT 'accrual',${accrualMonth},1,${none},-SUM(b.FEndBalance),${none},CAST(NULL AS binary(8)),CAST(NULL AS binary(8)),${none},${none},${none},${none}
   ${accruals} GROUP BY b.FYear,b.FPeriod`);
 	return {
 		sql: `/* kingdee-accounts-checkpoint */
@@ -130,6 +131,7 @@ SELECT RIGHT(REPLICATE('0',20)+${id('c.FID')},20) AS __key,${id('c.FID')} AS ent
  staff.FName AS staff_name,method.FName AS settlement,method.FNumber AS settlement_code,${day('made.delivered_on')} AS delivered_on,${id('made.order_fid')} AS [order],
  ${amount('c.FRemainAmount')} AS remaining,CASE WHEN c.FAmount<0 THEN ${id('origin.FID')} END AS reverses,
  CONVERT(bit,CASE WHEN c.FAmount>0 AND made.sourced=0 THEN 1 ELSE 0 END) AS standalone,
+ CONVERT(bit,CASE WHEN c.FStatus>0 THEN 1 ELSE 0 END) AS audited,
  (SELECT ${day('k.FCheckDate')} AS [on],${amount('SUM(k.FCheckAmount)')} AS amount FROM dbo.t_RP_NewCheckInfo k
   WHERE k.FContactID=c.FID AND ${of.settled} GROUP BY ${day('k.FCheckDate')} HAVING SUM(k.FCheckAmount)<>0 ORDER BY [on] FOR JSON PATH) AS settlements,
  CASE WHEN c.FAmount<0 AND i.FInterID IS NOT NULL THEN (SELECT ${day('k.FCheckDate')} AS [on],${id('other.FID')} AS against,${amount('SUM(-ce.FCheckAmount)')} AS amount
@@ -385,6 +387,7 @@ type Found = {
 		| 'reverses'
 		| 'offsets'
 		| 'standalone'
+		| 'audited'
 	> & { readonly $id: string };
 };
 const none = {
@@ -398,7 +401,8 @@ const none = {
 	settlements: [],
 	reverses: null,
 	offsets: null,
-	standalone: false
+	standalone: false,
+	audited: true
 };
 function accrual(row: SqlRow, base: ReturnType<typeof currency>): Found {
 	const month = text(row, 'month');
@@ -491,7 +495,8 @@ function accountEntry(
 			settlements: parts,
 			reverses: nullableText(row, 'reverses'),
 			offsets: offsets.length > 0 ? offsets : null,
-			standalone: r.bool('standalone')
+			standalone: r.bool('standalone'),
+			audited: r.bool('audited')
 		}
 	};
 }
