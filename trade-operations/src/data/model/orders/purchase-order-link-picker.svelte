@@ -1,38 +1,44 @@
-<script lang="ts">
-	// Searchable Purchase Order link picker for Sales Order lines.
-	// Policy-driven: when the viewer's catalog grants purchasing order access (`source_purchase_orders`),
-	// lets them pick a mirrored PO (or specific PO line matching the product) and still fall back to
-	// external PO text for unmirrored Kingdee POs; otherwise degrades cleanly to plain `purchase_order_no` text.
+<script lang="ts" module>
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Combobox, Input, format } from '@norbital-ai/ui';
-	import { purchaseOrderRef } from '../../../service/purchase_link/+service.js';
-	import { displayUnit, isKgUnit, priceToDisplay } from '../../../service/quantities/+service.js';
 
-	export type PurchaseOrderSelection = {
+	/** One linked Purchase Order (or external PO reference) attached to a Sales Order line (1:N). */
+	export type PurchaseOrderLinkDraft = {
+		readonly id?: Id<'order_line_purchase_links'> | undefined;
 		readonly purchase_order: Id<'orders'> | null;
 		readonly purchase_order_line: Id<'order_lines'> | null;
-		readonly purchase_order_no: string;
+		readonly external_po_no: string | null;
+		readonly allocated_qty: string;
+		readonly label: string;
 	};
+</script>
+
+<script lang="ts">
+	// Multi-select searchable Purchase Order link picker (1:N) for Sales Order lines.
+	// Policy-driven: when the viewer's catalog grants purchasing order access (`source_purchase_orders`),
+	// lets them link 1..N mirrored POs (or specific PO lines matching the product) and still fall back to
+	// external PO text for unmirrored Kingdee POs; otherwise degrades cleanly to `&`-separated PO text.
+	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { Badge, Combobox, Icon, Input, format } from '@norbital-ai/ui';
+	import {
+		purchaseOrderRef,
+		splitKingdeePurchaseRefs
+	} from '../../../service/purchase_link/+service.js';
+	import { displayUnit, isKgUnit, priceToDisplay } from '../../../service/quantities/+service.js';
 
 	let {
 		ctx,
 		product,
-		purchase_order,
-		purchase_order_line,
-		purchase_order_no,
+		links,
 		disabled = false,
 		aria_label,
 		on_change
 	}: {
 		ctx: PageContext;
 		product: Id<'products'> | null;
-		purchase_order: Id<'orders'> | null;
-		purchase_order_line: Id<'order_lines'> | null;
-		purchase_order_no: string;
+		links: readonly PurchaseOrderLinkDraft[];
 		disabled?: boolean;
 		aria_label?: string;
-		on_change: (next: PurchaseOrderSelection) => void;
+		on_change: (next: readonly PurchaseOrderLinkDraft[]) => void;
 	} = $props();
 
 	// Policy-driven check: never hardcode role names.
@@ -45,7 +51,7 @@
 	const trimmedSearch = $derived(search.trim());
 
 	const posRead = $derived(
-		canPickPurchaseOrder && (opened || purchase_order !== null)
+		canPickPurchaseOrder && opened
 			? ctx.query.orders({
 					name: 'default',
 					omit: [
@@ -94,6 +100,15 @@
 		readonly matchesProduct: boolean;
 	};
 
+	const linkKeyOf = (entry: {
+		readonly purchase_order: Id<'orders'> | null;
+		readonly purchase_order_line: Id<'order_lines'> | null;
+		readonly external_po_no: string | null;
+	}) =>
+		`${entry.purchase_order ?? ''}|${entry.purchase_order_line ?? ''}|${entry.external_po_no ?? ''}`;
+
+	const selectedKeys = $derived(new Set(links.map(linkKeyOf)));
+
 	const choices = $derived.by((): readonly Choice[] => {
 		const rows = posRead?.current?.rows ?? [];
 		const out: Choice[] = [];
@@ -132,36 +147,42 @@
 				});
 			}
 		}
-		return out.toSorted((a, b) => Number(b.matchesProduct) - Number(a.matchesProduct));
+		return out
+			.filter(
+				(c) =>
+					!selectedKeys.has(
+						linkKeyOf({
+							purchase_order: c.poId,
+							purchase_order_line: c.poLineId,
+							external_po_no: null
+						})
+					)
+			)
+			.toSorted((a, b) => Number(b.matchesProduct) - Number(a.matchesProduct));
 	});
 
-	const currentValue = $derived.by((): string | null => {
-		if (purchase_order !== null) {
-			const exact = `${purchase_order}::${purchase_order_line ?? ''}`;
-			if (choices.some((c) => c.value === exact)) return exact;
-			const byPo = choices.find((c) => c.poId === purchase_order);
-			return byPo?.value ?? exact;
-		}
-		return purchase_order_no.trim() !== '' ? `ext:${purchase_order_no.trim()}` : null;
-	});
-
-	const options = $derived.by(() => {
-		const base = choices.map((c) => ({
+	const options = $derived(
+		choices.map((c) => ({
 			value: c.value,
 			label: `${c.label} (${c.detail})`
-		}));
-		if (
-			purchase_order === null &&
-			purchase_order_no.trim() !== '' &&
-			!base.some((o) => o.value === `ext:${purchase_order_no.trim()}`)
-		) {
-			base.unshift({
-				value: `ext:${purchase_order_no.trim()}`,
-				label: purchase_order_no.trim()
-			});
-		}
-		return base;
-	});
+		}))
+	);
+
+	const appendLink = (entry: PurchaseOrderLinkDraft) => {
+		const key = linkKeyOf(entry);
+		if (selectedKeys.has(key)) return;
+		on_change([...links, entry]);
+	};
+
+	const removeAt = (index: number) => {
+		on_change(links.filter((_, idx) => idx !== index));
+	};
+
+	const setQtyAt = (index: number, nextQty: string) => {
+		on_change(
+			links.map((entry, idx) => (idx === index ? { ...entry, allocated_qty: nextQty } : entry))
+		);
+	};
 
 	const externalOption = $derived.by(() => {
 		if (!trimmedSearch) return null;
@@ -171,63 +192,107 @@
 			prefix: ctx.t('orders.po_link.use_external'),
 			label: trimmedSearch,
 			on_create: () => {
-				on_change({
+				appendLink({
 					purchase_order: null,
 					purchase_order_line: null,
-					purchase_order_no: trimmedSearch
+					external_po_no: trimmedSearch,
+					allocated_qty: '',
+					label: trimmedSearch
 				});
 				search = '';
 				opened = false;
 			}
 		};
 	});
+
+	const plainTextValue = $derived(
+		links
+			.map((l) => l.label)
+			.filter(Boolean)
+			.join('&')
+	);
 </script>
 
 {#if canPickPurchaseOrder}
-	<Combobox
-		open={opened}
-		on_open_change={(next) => (opened = next)}
-		{options}
-		value={currentValue}
-		placeholder={ctx.t('orders.po_link.placeholder')}
-		search_placeholder={ctx.t('orders.po_link.search')}
-		{disabled}
-		aria-label={aria_label ?? ctx.t('models.order_lines.fields.purchase_order_no')}
-		on_search={(q) => (search = q)}
-		create_option={externalOption}
-		on_change={(next) => {
-			if (next === null) {
-				on_change({ purchase_order: null, purchase_order_line: null, purchase_order_no: '' });
-				return;
-			}
-			if (next.startsWith('ext:')) {
-				on_change({
-					purchase_order: null,
-					purchase_order_line: null,
-					purchase_order_no: next.slice(4)
-				});
-				return;
-			}
-			const found = choices.find((c) => c.value === next);
-			if (found) {
-				on_change({
-					purchase_order: found.poId,
-					purchase_order_line: found.poLineId,
-					purchase_order_no: found.poNo
-				});
-			}
-		}}
-	/>
+	<div class="flex flex-col gap-1">
+		{#if links.length > 0}
+			<div class="flex flex-wrap items-center gap-1">
+				{#each links as link, idx (`${linkKeyOf(link)}:${idx}`)}
+					<Badge
+						variant="outline"
+						class="inline-flex max-w-full items-center gap-1 pr-1 font-mono text-xs"
+					>
+						<span class="truncate">{link.label}</span>
+						{#if links.length >= 2}
+							<input
+								type="text"
+								inputmode="decimal"
+								{disabled}
+								value={link.allocated_qty}
+								placeholder={ctx.t('orders.po_link.allocated_qty_placeholder')}
+								aria-label={ctx.t('models.order_line_purchase_links.fields.allocated_qty')}
+								class="border-border bg-background text-foreground w-12 rounded border px-1 py-0 text-right font-sans text-xs tabular-nums outline-none focus:border-ring"
+								oninput={(event) => setQtyAt(idx, event.currentTarget.value)}
+							/>
+						{/if}
+						{#if !disabled}
+							<button
+								type="button"
+								class="text-muted-foreground hover:text-foreground inline-flex size-4 cursor-pointer items-center justify-center rounded-sm"
+								aria-label={ctx.t('orders.po_link.remove_po')}
+								onclick={() => removeAt(idx)}
+							>
+								<Icon name="lucide:x" class="size-3" />
+							</button>
+						{/if}
+					</Badge>
+				{/each}
+			</div>
+		{/if}
+		<Combobox
+			open={opened}
+			on_open_change={(next) => (opened = next)}
+			{options}
+			value={null}
+			placeholder={ctx.t(links.length > 0 ? 'orders.po_link.add_po' : 'orders.po_link.placeholder')}
+			search_placeholder={ctx.t('orders.po_link.search')}
+			{disabled}
+			aria-label={aria_label ?? ctx.t('models.order_lines.fields.purchase_order_no')}
+			on_search={(q) => (search = q)}
+			create_option={externalOption}
+			on_change={(next) => {
+				if (next === null) return;
+				const found = choices.find((c) => c.value === next);
+				if (found) {
+					appendLink({
+						purchase_order: found.poId,
+						purchase_order_line: found.poLineId,
+						external_po_no: null,
+						allocated_qty: '',
+						label: found.poNo
+					});
+					search = '';
+					opened = false;
+				}
+			}}
+		/>
+	</div>
 {:else}
 	<Input
 		aria-label={aria_label ?? ctx.t('models.order_lines.fields.purchase_order_no')}
 		{disabled}
-		value={purchase_order_no}
-		oninput={(event) =>
-			on_change({
-				purchase_order: null,
-				purchase_order_line: null,
-				purchase_order_no: event.currentTarget.value
-			})}
+		value={plainTextValue}
+		oninput={(event) => {
+			const tokens = splitKingdeePurchaseRefs(event.currentTarget.value);
+			on_change(
+				tokens.map((token) => ({
+					purchase_order: null,
+					purchase_order_line: null,
+					external_po_no: token,
+					allocated_qty: '',
+					label: token
+				}))
+			);
+		}}
 	/>
 {/if}

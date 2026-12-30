@@ -30,13 +30,7 @@ export default policy({
 		'Commercial manager: the sales orders of their team and of every team under it, and all purchasing.',
 	capabilities: {
 		apps: ['dashboard', 'sales', 'purchasing', 'logistics', 'finance', 'partners', 'reports'],
-		automations: [
-			'kingdee_order_status',
-			'give_targets',
-			'give_reserved',
-			'team_day',
-			'month_commission'
-		]
+		automations: ['give_targets', 'give_reserved', 'team_day', 'month_commission']
 	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
@@ -130,6 +124,7 @@ export default policy({
 			queries: {
 				default: { where: team, history: true },
 				schedule: scheduled,
+				planned_payables: { where: team },
 				brands: { where: team },
 				past: { where: team },
 				flow: flowing,
@@ -147,6 +142,21 @@ export default policy({
 				}
 			},
 			delete: writable
+		},
+		order_line_purchase_links: {
+			read: { where: { sales_line: { is: team } }, history: true },
+			create: {
+				where: { sales_line: { is: { order: { is: ownOrder } } } },
+				refuse: 'errors.manager_own_so_only'
+			},
+			update: {
+				where: { sales_line: { is: { order: { is: ownOrder } } } },
+				refuse: 'errors.manager_own_so_only'
+			},
+			delete: {
+				where: { sales_line: { is: { order: { is: ownOrder } } } },
+				refuse: 'errors.manager_own_so_only'
+			}
 		},
 		order_files: { read: { where: team, history: true }, create: {} },
 		activities: { read: { where: team, history: true }, create: {}, update: {} },

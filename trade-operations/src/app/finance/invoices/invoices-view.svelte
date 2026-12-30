@@ -197,7 +197,8 @@
 									group: l.group,
 									purchase_order_no: l.purchase_order_no,
 									purchase_order: l.purchase_order,
-									purchase_order_line: l.purchase_order_line
+									purchase_order_line: l.purchase_order_line,
+									purchase_links: l.purchase_links
 								}
 							]
 						: []

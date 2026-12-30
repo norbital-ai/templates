@@ -1218,10 +1218,6 @@ export default messages({
 	'component.kingdee_close': '在金蝶关闭',
 	'errors.kingdee_status_order_unlinked': '订单必须先关联至金蝶，才能变更金蝶状态。',
 	'errors.kingdee_status_action_invalid': '订单当前的金蝶状态不允许执行此操作。',
-	'errors.kingdee_status_configuration': '金蝶未变更：该账套无法写入此状态变更（{reason}）。',
-	'errors.kingdee_status_pending_approval':
-		'金蝶未变更：该订单正在等待审批。请待审批有结果后再操作。',
-	'errors.kingdee_write_disabled': '此金蝶连接尚未开启订单写入，请联系管理员。',
 	'models.commercial_settings.description': '底价校验、库存数据时效与每日检查的全局商务配置。',
 	'models.commission_rules.description':
 		'业务员的提成规则，各自从生效日期起适用。要更改费率，请新增规则。更正已有规则会影响其适用的所有订单，差额由下一次提成结算支付。',
@@ -1249,8 +1245,8 @@ export default messages({
 		'从金蝶同步的按商品和仓库汇总的未结订单数量，含待发货销售订单与待收货采购订单。',
 	'models.user_profiles.description': '包含金蝶业务员、部门、制单人及负责品牌的成员档案。',
 	'models.warehouses.description': '从金蝶同步的仓库及仓库区域分组资料。',
-	'automations.kingdee_order_status.description':
-		'对已关联的金蝶订单执行审核、作废或关闭操作，并同步回写最新状态。',
+	'models.kingdee_directories.description':
+		'按连接同步的金蝶账套标识及基础目录选项（用户、业务员、币种与结算方式）。',
 	'integrations.kingdee.description':
 		'从金蝶读取库存、订单、发票和信用额度，并在金蝶中创建我们的订单。',
 	'notifications.source_health.attention_title': '{name} 需要关注',
@@ -1754,8 +1750,6 @@ export default messages({
 	'kingdee_settings.behind': '读取滞后时提醒',
 	'kingdee_settings.behind.hint': '金蝶让我们等待多久后，连接会提示需要处理。',
 	'kingdee_settings.behind.minutes': '{count} 分钟后',
-	'automations.kingdee_choices.description': '读取设置金蝶连接所需的用户、员工、币种和付款条件。',
-	'errors.kingdee_choices_unread': '金蝶没有返回用户和付款条件。请测试连接后重试。',
 	'section.reminders': '提醒',
 	'settings.reminders.description':
 		'晨间提醒检查什么、库存数字何时视为过时，以及报价的有效期。每项设置都从列表中选择。',
@@ -2021,5 +2015,36 @@ export default messages({
 	'stock.expiry.cutoff': '{date} · 08:00',
 	'stock.expiry.no_do_detail': '若无金蝶出库单，将于 {date} 08:00 自动释放预留。',
 	'stock.expiry.midnight': '{date} · 00:00',
-	'stock.expiry.midnight_detail': '若未履约，将于 {date} 00:00 自动释放预留。'
+	'stock.expiry.midnight_detail': '若未履约，将于 {date} 00:00 自动释放预留。',
+	'models.order_lines.fields.estimated_payment_date': '预计付款日',
+	'models.order_line_purchase_links.description': '供应销售订单明细的采购订单关联。',
+	'models.order_line_purchase_links.fields.sales_line': '销售明细',
+	'models.order_line_purchase_links.fields.purchase_order': '采购订单',
+	'models.order_line_purchase_links.fields.purchase_order_line': '采购明细',
+	'models.order_line_purchase_links.fields.external_po_no': '外部采购单号',
+	'models.order_line_purchase_links.fields.allocated_qty': '分配数量',
+	'errors.estimated_payment_purchasing_only': '仅采购订单明细可设置预计付款日。',
+	'errors.purchase_link_required': '请选择采购订单或填写外部采购单号。',
+	'orders.po_link.add_po': '添加采购单…',
+	'orders.po_link.remove_po': '移除关联采购单',
+	'orders.po_link.allocated_qty_placeholder': '数量',
+	'reports.aging.planned.view': '计划付款（未开票采购单）',
+	'reports.aging.planned.title': '计划付款预测（未开票采购单）',
+	'reports.aging.planned.about':
+		'按采购明细预计付款日统计尚未在金蝶开票的在途采购订单金额，与金蝶已入账应付账龄完全独立，不重复计算。',
+	'reports.aging.planned.empty': '暂无未开票的在途采购订单明细',
+	'reports.aging.planned.total': '未开票计划总额',
+	'reports.aging.planned.due_7d': '7天内到期',
+	'reports.aging.planned.due_30d': '8–30天到期',
+	'reports.aging.planned.due_60d': '31–60天到期',
+	'reports.aging.planned.over_60d': '60天以上',
+	'reports.aging.planned.undated': '未设付款日',
+	'reports.aging.planned.unbilled_amount': '未开票金额',
+	'reports.aging.planned.unbilled_qty': '未开票数量',
+	'reports.aging.planned.invoiced_qty': '已开票数量',
+	'reports.aging.planned.ordered_qty': '订购数量',
+	'reports.aging.planned.delivery_date': '预计到货日',
+	'reports.aging.planned.payment_date': '预计付款日',
+	'reports.aging.planned.days_until': '距到期天数',
+	'reports.aging.planned.bucket': '到期区间'
 });

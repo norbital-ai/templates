@@ -41,6 +41,8 @@ import {
 	type OrderLinePricingRefusal
 } from '../../../../service/order_pricing/+service.js';
 import {
+	parseKingdeePurchaseLinks,
+	splitKingdeePurchaseRefs,
 	syncPurchaseOrderNo,
 	validatePurchaseLink
 } from '../../../../service/purchase_link/+service.js';
@@ -326,6 +328,126 @@ const resolvePurchaseLinks = Effect.fnUntraced(function* (
 	return syncedNos;
 });
 
+/**
+ * Reconciles `order_line_purchase_links` child rows for Kingdee-synced sales lines whenever `purchase_order_no`
+ * (`SEOrderEntry.FEntrySelfS0173`) arrives or changes, supporting both single PO refs and `&`-joined 1:N PO refs.
+ */
+const reconcileSyncedPurchaseLinks = Effect.fnUntraced(function* (
+	ctx: Pick<EffectCtx<'order_lines'>, 'query' | 'transaction' | 'create' | 'delete'>,
+	lines: readonly Row<'order_lines'>[],
+	ordersById: ReadonlyMap<Id<'orders'>, Pick<StoredRow<'orders'>, 'id' | 'direction' | 'ledger'>>
+) {
+	const salesLines = lines.filter((l) => ordersById.get(l.order)?.direction === 'sales');
+	if (salesLines.length === 0) return;
+	const lineIds = salesLines.map((l) => l.id);
+	const allTokens = [
+		...new Set(salesLines.flatMap((l) => splitKingdeePurchaseRefs(l.purchase_order_no)))
+	];
+	const ledgers = [
+		...new Set(
+			salesLines.flatMap((l) => {
+				const ledger = ordersById.get(l.order)?.ledger;
+				return ledger ? [ledger] : [];
+			})
+		)
+	];
+	const { existing, matchedPos } = yield* Effect.all(
+		{
+			existing: ctx.query.order_line_purchase_links({
+				name: 'row',
+				where: { sales_line: { in: lineIds } },
+				limit: Math.max(100, lineIds.length * 20)
+			}),
+			matchedPos:
+				allTokens.length > 0 && ledgers.length > 0
+					? ctx.query.orders({
+							name: 'row',
+							where: {
+								ledger: { in: ledgers },
+								direction: { eq: 'purchasing' },
+								archived: { eq: false },
+								or: allTokens.flatMap((ref) => [
+									{ kingdee: { contains: { reference: ref } } },
+									{ number: { eq: ref } }
+								])
+							},
+							limit: 500
+						})
+					: Effect.succeed({ rows: [] })
+		},
+		{ concurrency: 'unbounded' }
+	);
+	const poIds = matchedPos.rows.map((po) => po.id);
+	const poLines =
+		poIds.length > 0
+			? (yield* ctx.query.order_lines({
+					name: 'row',
+					where: { order: { in: poIds } },
+					limit: 2000
+				})).rows
+			: [];
+	const linesByPo = Map.groupBy(poLines, (l) => l.order);
+	const candidatesByLedger = Map.groupBy(matchedPos.rows, (po) => po.ledger);
+	const existingByLine = Map.groupBy(existing.rows, (row) => row.sales_line);
+
+	const toDelete: {
+		readonly target: { readonly id: Id<'order_line_purchase_links'>; readonly revision: number };
+	}[] = [];
+	const toCreate: {
+		readonly sales_line: Id<'order_lines'>;
+		readonly purchase_order: Id<'orders'> | null;
+		readonly purchase_order_line: Id<'order_lines'> | null;
+		readonly external_po_no: string | null;
+	}[] = [];
+
+	const linkKey = (entry: {
+		readonly purchase_order: Id<'orders'> | null;
+		readonly purchase_order_line: Id<'order_lines'> | null;
+		readonly external_po_no: string | null;
+	}) =>
+		`${entry.purchase_order ?? ''}|${entry.purchase_order_line ?? ''}|${entry.external_po_no ?? ''}`;
+
+	for (const line of salesLines) {
+		const order = ordersById.get(line.order);
+		if (!order) continue;
+		const candidates = (candidatesByLedger.get(order.ledger) ?? []).map((po) => ({
+			id: po.id,
+			number: po.number,
+			kingdee: po.kingdee,
+			lines: (linesByPo.get(po.id) ?? []).map((l) => ({ id: l.id, product: l.product }))
+		}));
+		const desired = parseKingdeePurchaseLinks({
+			purchaseOrderNo: line.purchase_order_no,
+			product: line.product,
+			purchaseOrders: candidates
+		});
+		const current = existingByLine.get(line.id) ?? [];
+		const desiredKeys = new Set(desired.map(linkKey));
+		const currentKeys = new Set(current.map(linkKey));
+		for (const row of current) {
+			if (!desiredKeys.has(linkKey(row))) {
+				toDelete.push({ target: { id: row.id, revision: row.revision } });
+			}
+		}
+		for (const item of desired) {
+			if (!currentKeys.has(linkKey(item))) {
+				toCreate.push({
+					sales_line: line.id,
+					purchase_order: item.purchase_order,
+					purchase_order_line: item.purchase_order_line,
+					external_po_no: item.external_po_no
+				});
+			}
+		}
+	}
+	if (toDelete.length > 0 || toCreate.length > 0) {
+		yield* ctx.transaction([
+			...(toDelete.length > 0 ? [ctx.delete.order_line_purchase_links(toDelete)] : []),
+			...(toCreate.length > 0 ? [ctx.create.order_line_purchase_links(toCreate)] : [])
+		]);
+	}
+});
+
 const reserveRefusal = (
 	ctx: WriteCtx<'order_lines'>,
 	order: Pick<StoredRow<'orders'>, 'direction' | 'owner' | 'kingdee'>,
@@ -432,6 +554,11 @@ export default model('order_lines', {
 			optional: true,
 			where: { active: { eq: true } }
 		},
+		/** Planned payment date on a purchasing line for un-invoiced AP cashflow forecasting; workspace-local. */
+		estimated_payment_date: {
+			kind: 'date',
+			optional: true
+		},
 		// optional relational link to the supplying purchase order (and specific PO line) for sales lines
 		purchase_order: {
 			kind: 'ref',
@@ -517,9 +644,56 @@ export default model('order_lines', {
 			},
 			purchase_order_line: {
 				fields: ['product', 'quantity', 'unit', 'unit_price', 'net', 'tax', 'total', 'currency']
+			},
+			purchase_links: {
+				fields: ['id', 'purchase_order', 'purchase_order_line', 'external_po_no', 'allocated_qty'],
+				purchase_order: {
+					fields: ['number', 'ordered_on', 'party_name', 'currency', 'kingdee'],
+					lines: { fields: ['product', 'quantity', 'unit', 'unit_price', 'currency'] }
+				},
+				purchase_order_line: {
+					fields: ['product', 'quantity', 'unit', 'unit_price', 'currency']
+				}
 			}
 		},
 		row: { fields: 'all' },
+		// Active purchasing lines for un-invoiced AP cashflow forecasting (strictly separate from posted Kingdee AP).
+		planned_payables: {
+			fields: [
+				'order',
+				'group',
+				'product',
+				'product_name',
+				'unit',
+				'currency',
+				'quantity',
+				'shipped_quantity',
+				'line_closed',
+				'open_qty',
+				'total',
+				'estimated_payment_date'
+			],
+			order: {
+				fields: [
+					'number',
+					'direction',
+					'ledger',
+					'party',
+					'party_name',
+					'owner_name',
+					'ordered_on',
+					'estimated_delivery_date',
+					'active',
+					'archived',
+					'voided',
+					'kingdee'
+				],
+				party: { fields: ['related_party'] },
+				ledger: { fields: ['name'] },
+				payment_terms: { fields: ['name'] }
+			},
+			group: { fields: ['sequence', 'estimated_delivery_date'] }
+		},
 		// what the trade report adds up: the goods and money of a line, and whose order it is of
 		traded: {
 			fields: ['product', 'product_name', 'product_spec', 'currency', 'unit', 'quantity', 'net'],
@@ -666,6 +840,9 @@ export default model('order_lines', {
 			'source_entry_id',
 			...derived
 		],
+		purchase_links: {
+			fields: ['purchase_order', 'purchase_order_line', 'external_po_no', 'allocated_qty']
+		},
 		filled: { fields: ['unit_price', 'tax_rate', ...derived] },
 		transform: function* (changes, ctx) {
 			if (ctx.approving) {
@@ -732,6 +909,16 @@ export default model('order_lines', {
 				if (!derivedRow) continue;
 				const order = orderById.get(after.order);
 				if (!order) return yield* ctx.refuse('errors.order_archived', { row: i });
+				if (
+					ctx.actor.kind !== 'system' &&
+					set.estimated_payment_date != null &&
+					order.direction !== 'purchasing'
+				) {
+					return yield* ctx.refuse('errors.estimated_payment_purchasing_only', {
+						row: i,
+						field: 'estimated_payment_date'
+					});
+				}
 				const resolvedGroup = after.group
 					? groupById.get(after.group)
 					: after.batch_sequence != null
@@ -804,6 +991,13 @@ export default model('order_lines', {
 			});
 			const byId = new Map(orders.rows.map((order) => [order.id, order]));
 			const isSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;
+			if (isSync) {
+				yield* reconcileSyncedPurchaseLinks(
+					ctx,
+					changes.filter(({ after }) => after.purchase_order_no?.trim()).map(({ after }) => after),
+					byId
+				);
+			}
 			const firstAt = changes[0]?.after.created_at;
 			const headerEdited =
 				!isSync && firstAt !== undefined
@@ -863,6 +1057,9 @@ export default model('order_lines', {
 			'source_entry_id',
 			...derived
 		],
+		purchase_links: {
+			fields: ['purchase_order', 'purchase_order_line', 'external_po_no', 'allocated_qty']
+		},
 		transform: function* (changes, ctx) {
 			if (ctx.approving) {
 				// what the held lines reserve must still fit in Kingdee's stock and Available in their regions
@@ -954,6 +1151,16 @@ export default model('order_lines', {
 				if (!derivedRow) continue;
 				const order = orderById.get(before.order);
 				if (!order) return yield* ctx.refuse('errors.order_archived', { row: i });
+				if (
+					ctx.actor.kind !== 'system' &&
+					set.estimated_payment_date != null &&
+					order.direction !== 'purchasing'
+				) {
+					return yield* ctx.refuse('errors.estimated_payment_purchasing_only', {
+						row: i,
+						field: 'estimated_payment_date'
+					});
+				}
 				const added =
 					set.batch_sequence != null
 						? groupByOrderSeq.get(`${before.order}:${set.batch_sequence}`)
@@ -1024,6 +1231,28 @@ export default model('order_lines', {
 		effect: function* (changes, ctx) {
 			yield* noteEdits(ctx, changes);
 			if (ctx.actor.kind !== 'system') return;
+			const isSync = 'sync' in ctx.actor.by;
+			if (isSync) {
+				const poNoChanged = changes
+					.filter(
+						({ before, after }) =>
+							(before.purchase_order_no ?? null) !== (after.purchase_order_no ?? null)
+					)
+					.map(({ after }) => after);
+				if (poNoChanged.length > 0) {
+					const orderIds = [...new Set(poNoChanged.map((l) => l.order))];
+					const orders = yield* ctx.query.orders({
+						name: 'row',
+						where: { id: { in: orderIds } },
+						limit: orderIds.length
+					});
+					yield* reconcileSyncedPurchaseLinks(
+						ctx,
+						poNoChanged,
+						new Map(orders.rows.map((o) => [o.id, o]))
+					);
+				}
+			}
 			// goods that left on an audited DO come out of the line's reservation first, as Kingdee lowers its own lock;
 			// a line that is closed, or wants less, keeps no more than it still has to ship
 			const lowered = changes.flatMap(({ before, after }) => {

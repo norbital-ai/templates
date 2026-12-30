@@ -1149,7 +1149,9 @@
 				const unavailable =
 					ledger?.state !== 'connected'
 						? ctx.t(!ledgerLoaded ? 'dashboard.loading' : 'component.kingdee_status_unavailable')
-						: null;
+						: rec.kingdee_action != null
+							? ctx.t('component.kingdee_sending')
+							: null;
 				list.push({
 					key: `kingdee_${ends}`,
 					icon: ends === 'void' ? 'lucide:ban' : 'lucide:archive',
@@ -1164,8 +1166,19 @@
 						destructive: true
 					},
 					run: () => {
-						if (!id || archived || ledger?.state !== 'connected' || disabled) return;
-						save.run(ctx.run('kingdee_order_status', { order: id, action: ends }));
+						if (
+							!id ||
+							archived ||
+							ledger?.state !== 'connected' ||
+							disabled ||
+							rec.kingdee_action != null
+						)
+							return;
+						save.run(
+							ctx.update.orders([
+								{ target: { id, revision: view.record.revision }, set: { kingdee_action: ends } }
+							])
+						);
 					}
 				});
 			}

@@ -16,7 +16,7 @@ export default policy({
 	description: 'Finance manages order-scoped billing and payment evidence.',
 	capabilities: {
 		apps: ['dashboard', 'sales', 'purchasing', 'logistics', 'finance', 'partners', 'reports'],
-		automations: ['kingdee_order_status', 'commission_run', 'month_commission']
+		automations: ['commission_run', 'month_commission']
 	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
@@ -86,7 +86,13 @@ export default policy({
 			read: { history: true },
 			queries: { ledger: {} },
 			update: {
-				fields: ['logistics_fee', 'other_freight', 'acceptance_discount_fee', 'estimated_fx_rate']
+				fields: [
+					'logistics_fee',
+					'other_freight',
+					'acceptance_discount_fee',
+					'estimated_fx_rate',
+					'kingdee_action'
+				]
 			}
 		},
 		order_groups: {
@@ -100,13 +106,19 @@ export default policy({
 			queries: {
 				default: { history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } },
+				planned_payables: {},
 				brands: {},
 				past: {},
 				flow: flowing,
 				traded: {},
 				logistics: {}
+			},
+			update: {
+				fields: ['estimated_payment_date'],
+				where: { order: { is: { direction: { eq: 'purchasing' } } } }
 			}
 		},
+		order_line_purchase_links: { read: { history: true } },
 		order_amendments: { read: { history: true } },
 		order_files: { read: { history: true } },
 		activities: { read: { history: true }, create: {}, update: {} },

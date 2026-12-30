@@ -110,7 +110,7 @@ export type InvoiceOrderEnrichmentInput = {
 	readonly logistics_handler?: { readonly name: string } | null | undefined;
 	readonly lines?: readonly (Omit<
 		PurchaseLinkLineInput,
-		'purchase_order' | 'purchase_order_line'
+		'purchase_order' | 'purchase_order_line' | 'purchase_links'
 	> & {
 		readonly id: Id<'order_lines'>;
 		readonly group?: { readonly arrived_on?: PlainDate | null | undefined } | null | undefined;
@@ -141,6 +141,46 @@ export type InvoiceOrderEnrichmentInput = {
 					readonly unit: string;
 					readonly total?: string;
 			  }
+			| null
+			| undefined;
+		readonly purchase_links?:
+			| readonly {
+					readonly id?: Id<'order_line_purchase_links'> | undefined;
+					readonly external_po_no?: string | null | undefined;
+					readonly allocated_qty?: string | null | undefined;
+					readonly purchase_order?:
+						| {
+								readonly id: Id<'orders'>;
+								readonly number: string;
+								readonly ordered_on: PlainDate;
+								readonly party_name: string | null;
+								readonly currency: string;
+								readonly estimated_fx_rate?: string | null | undefined;
+								readonly kingdee?: {
+									readonly reference: string;
+									readonly exchange_rate: string;
+								} | null;
+								readonly lines?: readonly {
+									readonly product: Id<'products'>;
+									readonly unit_price: string;
+									readonly currency: string;
+									readonly unit: string;
+									readonly total?: string;
+								}[];
+						  }
+						| null
+						| undefined;
+					readonly purchase_order_line?:
+						| {
+								readonly product: Id<'products'>;
+								readonly unit_price: string;
+								readonly currency: string;
+								readonly unit: string;
+								readonly total?: string;
+						  }
+						| null
+						| undefined;
+			  }[]
 			| null
 			| undefined;
 	})[];
@@ -358,16 +398,30 @@ export function buildInvoiceEnrichment(args: {
 
 	for (const line of scopedLines) {
 		const linked = resolvePurchaseLinkInfo(line);
-		if (linked.poNumber && !seenPo.has(linked.poNumber)) {
-			seenPo.add(linked.poNumber);
-			poNumbers.push(linked.poNumber);
+		const linePoRefs =
+			linked.links.length > 0
+				? linked.links.map((item) => item.poNumber)
+				: linked.poNumber
+					? [linked.poNumber]
+					: [];
+		for (const poNo of linePoRefs) {
+			if (!seenPo.has(poNo)) {
+				seenPo.add(poNo);
+				poNumbers.push(poNo);
+			}
 		}
 		if (linked.poDate && (poDate === null || linked.poDate > poDate)) poDate = linked.poDate;
-		if (line.purchase_order) {
-			supplier ??= line.purchase_order.party_name ?? null;
-			poCurrency ??= line.purchase_order.currency;
-			poExchangeRate ??= line.purchase_order.kingdee?.exchange_rate ?? null;
-			estFxRate ??= line.purchase_order.estimated_fx_rate ?? null;
+		const sourcePos = [
+			...(line.purchase_links ?? []).flatMap((entry) =>
+				entry.purchase_order ? [entry.purchase_order] : []
+			),
+			...(line.purchase_order ? [line.purchase_order] : [])
+		];
+		for (const po of sourcePos) {
+			supplier ??= po.party_name ?? null;
+			poCurrency ??= po.currency;
+			poExchangeRate ??= po.kingdee?.exchange_rate ?? null;
+			estFxRate ??= po.estimated_fx_rate ?? null;
 		}
 	}
 

@@ -11,6 +11,7 @@
 		Table,
 		TimeInput,
 		format,
+		open_record,
 		sum_money,
 		type Col,
 		type Kind
@@ -29,6 +30,14 @@
 		overLimits,
 		type AgedAccount
 	} from '../../service/accounts/+service.js';
+	import {
+		buildPlannedPayables,
+		plannedPayablesInvoicesRead,
+		plannedPayablesLinesRead,
+		type PlannedPayableRow,
+		type PlannedPayablesBucket
+	} from '../../service/planned_payables/+service.js';
+	import { displayUnit, qtyToDisplay } from '../../service/quantities/+service.js';
 	import AgingName from '../../lib/ui/aging-name.svelte';
 	import ListState from '../../lib/ui/list-state.svelte';
 	import ReportScope from '../../lib/ui/report-scope.svelte';
@@ -49,16 +58,40 @@
 	} = $props();
 	const day = ctx.clock('day');
 	const told = $derived(on >= earliestCutoff && on <= day.today);
-	const read = $derived(told ? ctx.query.account_entries(accountsRead(direction, on)) : null);
+	let basis = $state<'left' | 'invoiced'>('left');
+	let picked = $state<{ readonly key: string; readonly name: string } | null>(null);
+	let view = $state<'accounts' | 'entries' | 'planned'>('accounts');
+	const isPlanned = $derived(direction === 'purchasing' && view === 'planned');
+
+	const read = $derived(
+		told && !isPlanned ? ctx.query.account_entries(accountsRead(direction, on)) : null
+	);
 	// a limit is today's: it says nothing of an earlier day
 	const limits = $derived(
 		direction === 'sales' && on === day.today && ctx.catalog?.credit_snapshots
 			? ctx.query.credit_snapshots(creditRead)
 			: null
 	);
-	let basis = $state<'left' | 'invoiced'>('left');
-	let picked = $state<{ readonly key: string; readonly name: string } | null>(null);
-	let view = $state<'accounts' | 'entries'>('accounts');
+	const plannedLinesRead = $derived(
+		isPlanned && ctx.catalog?.order_lines ? ctx.query.order_lines(plannedPayablesLinesRead) : null
+	);
+	const plannedInvoicesRead = $derived(
+		isPlanned && ctx.catalog?.transactions
+			? ctx.query.transactions(plannedPayablesInvoicesRead)
+			: null
+	);
+	const plannedResult = $derived(
+		isPlanned && plannedLinesRead?.current && (!plannedInvoicesRead || plannedInvoicesRead.current)
+			? buildPlannedPayables({
+					lines: plannedLinesRead.current.rows,
+					invoices: plannedInvoicesRead?.current?.rows ?? [],
+					asOf: on
+				})
+			: null
+	);
+	const plannedFailure = $derived(
+		isPlanned ? ((plannedLinesRead?.error ?? plannedInvoicesRead?.error)?.message ?? null) : null
+	);
 
 	const answer = $derived(read?.current ?? null);
 	const failure = $derived(
@@ -179,7 +212,136 @@
 			? [{ field: 'ledger_name' as const, label: ctx.t('reports.aging.ledger') }]
 			: [])
 	]);
+	const plannedSummaryRows = $derived(
+		plannedResult?.totals.map((t) => ({
+			key: t.currency,
+			figures: [
+				{ label: ctx.t('reports.aging.planned.total'), value: amount(t.currency, t.total) },
+				{ label: ctx.t('reports.aging.overdue'), value: amount(t.currency, t.overdue) },
+				{ label: ctx.t('reports.aging.planned.due_7d'), value: amount(t.currency, t.due_7d) },
+				{ label: ctx.t('reports.aging.planned.due_30d'), value: amount(t.currency, t.due_30d) },
+				{ label: ctx.t('reports.aging.planned.due_60d'), value: amount(t.currency, t.due_60d) },
+				{ label: ctx.t('reports.aging.planned.over_60d'), value: amount(t.currency, t.over_60d) },
+				{ label: ctx.t('reports.aging.planned.undated'), value: amount(t.currency, t.undated) }
+			]
+		})) ?? null
+	);
+	const plannedBucketLabel = (bucket: PlannedPayablesBucket) =>
+		bucket === 'overdue'
+			? ctx.t('reports.aging.overdue')
+			: ctx.t(`reports.aging.planned.${bucket}`);
+	const plannedBucketVariant = (
+		bucket: PlannedPayablesBucket
+	): 'destructive' | 'warning' | 'info' | 'outline' =>
+		bucket === 'overdue'
+			? 'destructive'
+			: bucket === 'due_7d'
+				? 'warning'
+				: bucket === 'due_30d'
+					? 'info'
+					: 'outline';
+	const plannedColumns = $derived<readonly Col<PlannedPayableRow>[]>([
+		{ field: 'party_name', label: ctx.t('reports.trade.party.purchasing') },
+		{ field: 'order_number', label: ctx.t('models.orders.fields.number') },
+		{ field: 'product_name', label: ctx.t('models.order_lines.fields.product') },
+		{
+			field: 'unbilled_qty',
+			label: ctx.t('reports.aging.planned.unbilled_qty'),
+			align: 'end',
+			cell: plannedQtyCell
+		},
+		{
+			field: 'estimated_payment_date',
+			label: ctx.t('reports.aging.planned.payment_date'),
+			kind: { kind: 'date', optional: true }
+		},
+		{
+			field: 'bucket',
+			label: ctx.t('reports.aging.planned.bucket'),
+			cell: plannedBucketCell
+		},
+		{
+			field: 'days_until_due',
+			label: ctx.t('reports.aging.planned.days_until'),
+			kind: { kind: 'int', optional: true },
+			align: 'end'
+		},
+		{
+			field: 'unbilled_amount',
+			label: ctx.t('reports.aging.planned.unbilled_amount'),
+			kind: moneyKind,
+			align: 'end'
+		},
+		{
+			field: 'delivery_date',
+			label: ctx.t('reports.aging.planned.delivery_date'),
+			kind: { kind: 'date', optional: true }
+		},
+		{ field: 'payment_terms', label: ctx.t('reports.aging.settlement') },
+		{ field: 'owner_name', label: ctx.t('models.orders.fields.owner') }
+	]);
 </script>
+
+{#snippet plannedQtyCell({ row }: { row: PlannedPayableRow })}
+	{@const unbilled = qtyToDisplay(row.unbilled_qty, row.unit) ?? row.unbilled_qty}
+	{@const ordered = qtyToDisplay(row.ordered_qty, row.unit) ?? row.ordered_qty}
+	{@const u = displayUnit(row.unit, ctx.locale) || row.unit}
+	<span class="tabular-nums">{unbilled} / {ordered} {u}</span>
+{/snippet}
+{#snippet plannedBucketCell({ row }: { row: PlannedPayableRow })}
+	<Badge variant={plannedBucketVariant(row.bucket)}>{plannedBucketLabel(row.bucket)}</Badge>
+{/snippet}
+{#snippet plannedTable()}
+	<Table
+		{ctx}
+		layout="grid"
+		of={plannedResult?.rows ?? []}
+		key="planned_payables_purchasing"
+		columns={plannedColumns}
+		selection_matrix_aggregation={{
+			unbilled_amount: sum_money(ctx.t('reports.aging.planned.unbilled_amount'))
+		}}
+		on_open={(row) => open_record('orders', row.order_id)}
+		toolbar={{
+			title: ctx.t('reports.aging.planned.title'),
+			trailing: scopeBar,
+			description: ctx.t('reports.aging.planned.about'),
+			new: false,
+			export: true,
+			actions: exportAction(
+				ctx.t('reports.export_all'),
+				'planned-po-payments',
+				on,
+				plannedColumns,
+				plannedResult?.rows ?? null
+			)
+		}}
+		summary={plannedSummary}
+	>
+		{#snippet empty()}
+			<ListState
+				{ctx}
+				failure={plannedFailure}
+				loading={!plannedResult}
+				title={ctx.t('reports.aging.planned.empty')}
+			/>
+		{/snippet}
+	</Table>
+{/snippet}
+{#snippet plannedSummary()}
+	<ReportTotals
+		rows={plannedFailure === null ? plannedSummaryRows : null}
+		labels={[
+			ctx.t('reports.aging.planned.total'),
+			ctx.t('reports.aging.overdue'),
+			ctx.t('reports.aging.planned.due_7d'),
+			ctx.t('reports.aging.planned.due_30d'),
+			ctx.t('reports.aging.planned.due_60d'),
+			ctx.t('reports.aging.planned.over_60d'),
+			ctx.t('reports.aging.planned.undated')
+		]}
+	/>
+{/snippet}
 
 {#snippet accountName({ row }: { row: AgedAccount })}
 	<AgingName {ctx} name={row.party_name} concerns={row.concerns} />
@@ -271,10 +433,16 @@
 		class="w-auto"
 		searchable={false}
 		value={view}
-		options={[
-			{ value: 'accounts', label: said('accounts') },
-			{ value: 'entries', label: ctx.t('reports.aging.entries') }
-		] as const}
+		options={direction === 'purchasing'
+			? ([
+					{ value: 'accounts', label: said('accounts') },
+					{ value: 'entries', label: ctx.t('reports.aging.entries') },
+					{ value: 'planned', label: ctx.t('reports.aging.planned.view') }
+				] as const)
+			: ([
+					{ value: 'accounts', label: said('accounts') },
+					{ value: 'entries', label: ctx.t('reports.aging.entries') }
+				] as const)}
 		on_change={(next) => {
 			if (next !== null) view = next;
 		}}
@@ -318,12 +486,16 @@
 				active: on !== day.today,
 				snippet: asOfControl
 			},
-			{
-				key: 'basis',
-				label: ctx.t('reports.aging.basis'),
-				active: basis !== 'left',
-				snippet: basisControl
-			}
+			...(!isPlanned
+				? [
+						{
+							key: 'basis',
+							label: ctx.t('reports.aging.basis'),
+							active: basis !== 'left',
+							snippet: basisControl
+						}
+					]
+				: [])
 		]}
 	/>
 {/snippet}
@@ -335,7 +507,9 @@
 {/snippet}
 
 <Bound size="fill" min_height="18rem">
-	{#if view === 'accounts'}
+	{#if isPlanned}
+		{@render plannedTable()}
+	{:else if view === 'accounts'}
 		{@render accountsTable()}
 	{:else}
 		{@render entriesTable(entries, 'all')}

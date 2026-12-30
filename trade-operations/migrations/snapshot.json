@@ -1613,6 +1613,102 @@
 				]
 			}
 		},
+		"kingdee_directories": {
+			"audit": true,
+			"fields": {
+				"account_id": {
+					"kind": "text"
+				},
+				"account_name": {
+					"kind": "text"
+				},
+				"currencies": {
+					"kind": "json",
+					"shape": {
+						"fields": {
+							"code": {
+								"kind": "text"
+							},
+							"id": {
+								"kind": "text"
+							},
+							"name": {
+								"kind": "text"
+							}
+						},
+						"kind": "object",
+						"many": true
+					}
+				},
+				"employees": {
+					"kind": "json",
+					"shape": {
+						"fields": {
+							"id": {
+								"kind": "text"
+							},
+							"name": {
+								"kind": "text"
+							}
+						},
+						"kind": "object",
+						"many": true
+					}
+				},
+				"observed_at": {
+					"kind": "instant"
+				},
+				"source": {
+					"kind": "ref",
+					"on_delete": "cascade",
+					"to": "sys_integration",
+					"where": {
+						"integration": {
+							"eq": "kingdee"
+						}
+					}
+				},
+				"terms": {
+					"kind": "json",
+					"shape": {
+						"fields": {
+							"id": {
+								"kind": "text"
+							},
+							"name": {
+								"kind": "text"
+							}
+						},
+						"kind": "object",
+						"many": true
+					}
+				},
+				"users": {
+					"kind": "json",
+					"shape": {
+						"fields": {
+							"id": {
+								"kind": "text"
+							},
+							"name": {
+								"kind": "text"
+							}
+						},
+						"kind": "object",
+						"many": true
+					}
+				}
+			},
+			"record_label": "record.account_name",
+			"unique": [
+				{
+					"fields": [
+						"source"
+					],
+					"name": "per_source"
+				}
+			]
+		},
 		"order_amendments": {
 			"audit": true,
 			"fields": {
@@ -1786,6 +1882,57 @@
 				}
 			]
 		},
+		"order_line_purchase_links": {
+			"audit": true,
+			"fields": {
+				"allocated_qty": {
+					"kind": "decimal",
+					"min": 0,
+					"optional": true,
+					"scale": 3
+				},
+				"external_po_no": {
+					"kind": "text",
+					"optional": true
+				},
+				"purchase_order": {
+					"kind": "ref",
+					"on_delete": "set_null",
+					"optional": true,
+					"to": "orders",
+					"where": {
+						"direction": {
+							"eq": "purchasing"
+						}
+					}
+				},
+				"purchase_order_line": {
+					"kind": "ref",
+					"on_delete": "set_null",
+					"optional": true,
+					"to": "order_lines"
+				},
+				"sales_line": {
+					"inverse": "purchase_links",
+					"kind": "ref",
+					"owned": true,
+					"to": "order_lines"
+				}
+			},
+			"indexes": [
+				{
+					"on": [
+						"sales_line"
+					]
+				},
+				{
+					"on": [
+						"purchase_order"
+					]
+				}
+			],
+			"record_label": "record.sales_line.product_name"
+		},
 		"order_lines": {
 			"audit": true,
 			"check": {
@@ -1905,6 +2052,10 @@
 					"max": 100,
 					"min": 0,
 					"scale": 2
+				},
+				"estimated_payment_date": {
+					"kind": "date",
+					"optional": true
 				},
 				"floor_net": {
 					"currency": "currency",
@@ -2263,6 +2414,15 @@
 						},
 						"kind": "object"
 					}
+				},
+				"kingdee_action": {
+					"hidden": true,
+					"kind": "enum",
+					"optional": true,
+					"values": [
+						"void",
+						"close"
+					]
 				},
 				"ledger": {
 					"kind": "ref",

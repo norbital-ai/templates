@@ -36,6 +36,13 @@
 			lines: Schema.optional(Schema.NullOr(Schema.Array(InlinePoLine)))
 		})
 	);
+	const InlinePurchaseLink = Schema.Struct({
+		id: Schema.optional(id_of('order_line_purchase_links')),
+		purchase_order: Schema.optional(InlinePurchaseOrder),
+		purchase_order_line: Schema.optional(Schema.NullOr(InlinePoLine)),
+		external_po_no: Schema.optional(Schema.NullOr(Schema.String)),
+		allocated_qty: Schema.optional(Schema.NullOr(Schema.String))
+	});
 	const InlineOrderLine = Schema.Struct({
 		id: id_of('order_lines'),
 		product: id_of('products'),
@@ -52,12 +59,14 @@
 		total: Schema.optional(Schema.NullOr(Schema.String)),
 		currency: Schema.optional(Schema.NullOr(Schema.String)),
 		packaging: Schema.optional(InlinePackaging),
+		estimated_payment_date: Schema.optional(Schema.NullOr(InlinePlainDate)),
 		group: Schema.optional(
 			Schema.NullOr(Schema.Struct({ estimated_delivery_date: Schema.String }))
 		),
 		purchase_order: Schema.optional(InlinePurchaseOrder),
 		purchase_order_line: Schema.optional(Schema.NullOr(InlinePoLine)),
-		purchase_order_no: Schema.optional(Schema.NullOr(Schema.String))
+		purchase_order_no: Schema.optional(Schema.NullOr(Schema.String)),
+		purchase_links: Schema.optional(Schema.NullOr(Schema.Array(InlinePurchaseLink)))
 	});
 	type InlineLine = Schema.Schema.Type<typeof InlineOrderLine>;
 	const InlineOrderLines = Schema.Array(InlineOrderLine);
@@ -397,6 +406,16 @@
 					}
 				]
 			: []),
+		...(commercial && !isSales
+			? [
+					{
+						key: 'estimated_payment_date',
+						label: label(ctx, 'order_lines', 'estimated_payment_date'),
+						width: 120,
+						cell: estPayDateCell
+					}
+				]
+			: []),
 		...(commercial && isSales
 			? [
 					{
@@ -608,21 +627,54 @@
 	{/if}
 {/snippet}
 
-{#snippet poNoCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
-	{@const info = resolvePurchaseLinkInfo(line)}
-	{@const purchase = info.poId ?? purchaseOrderOf(purchases, info.poNumber)}
-	{#if purchase && info.poNumber}
-		<LineLink to={{ model: 'orders', id: purchase }} name={info.poNumber} />
-	{:else if info.poNumber}
-		{info.poNumber}
+{#snippet estPayDateCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
+	{#if line.estimated_payment_date}
+		<span class="tabular-nums">
+			{format({ kind: 'date' }, line.estimated_payment_date, { locale: ctx.locale })}
+		</span>
 	{:else}
 		<span class="text-muted-foreground">—</span>
 	{/if}
 {/snippet}
 
+{#snippet poNoCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
+	{@const info = resolvePurchaseLinkInfo(line)}
+	{#if info.links.length > 1}
+		<span class="inline-flex flex-wrap items-center gap-1">
+			{#each info.links as link, idx (`${link.poNumber}:${idx}`)}
+				{@const purchase = link.poId ?? purchaseOrderOf(purchases, link.poNumber)}
+				{#if idx > 0}<span class="text-muted-foreground">&amp;</span>{/if}
+				{#if purchase}
+					<LineLink to={{ model: 'orders', id: purchase }} name={link.poNumber} />
+				{:else}
+					<span>{link.poNumber}</span>
+				{/if}
+			{/each}
+		</span>
+	{:else}
+		{@const purchase = info.poId ?? purchaseOrderOf(purchases, info.poNumber)}
+		{#if purchase && info.poNumber}
+			<LineLink to={{ model: 'orders', id: purchase }} name={info.poNumber} />
+		{:else if info.poNumber}
+			{info.poNumber}
+		{:else}
+			<span class="text-muted-foreground">—</span>
+		{/if}
+	{/if}
+{/snippet}
+
 {#snippet poPriceCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
 	{@const info = resolvePurchaseLinkInfo(line)}
-	{#if info.poUnitPrice !== null}
+	{#if info.multiplePrices}
+		{@const distinct = [
+			...new Set(
+				info.links
+					.filter((l) => l.poUnitPrice !== null)
+					.map((l) => formatDisplayPrice(l.poUnitPrice, l.poUnit ?? line.unit, l.poCurrency))
+			)
+		]}
+		<span class="tabular-nums">{distinct.join(' / ')}</span>
+	{:else if info.poUnitPrice !== null}
 		{formatDisplayPrice(info.poUnitPrice, info.poUnit ?? line.unit, info.poCurrency)}
 	{:else}
 		<span class="text-muted-foreground">—</span>
@@ -631,7 +683,12 @@
 
 {#snippet poDateCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
 	{@const info = resolvePurchaseLinkInfo(line)}
-	{#if info.poDate}
+	{@const dates = [...new Set(info.links.flatMap((l) => (l.poDate ? [l.poDate] : [])))]}
+	{#if dates.length > 1}
+		<span class="tabular-nums">
+			{dates.map((d) => format({ kind: 'date' }, d, { locale: ctx.locale })).join(', ')}
+		</span>
+	{:else if info.poDate}
 		{format({ kind: 'date' }, info.poDate, { locale: ctx.locale })}
 	{:else}
 		<span class="text-muted-foreground">—</span>

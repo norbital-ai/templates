@@ -137,6 +137,8 @@ export default policy({
 			},
 			update: {
 				verdict: function* (changes, ctx) {
+					if (changes.some(({ set }) => set.kingdee_action !== undefined))
+						return yield* ctx.refuse('errors.sales_scope', { field: 'kingdee_action' });
 					yield* scopedOrders(changes, ctx, ownSales(ctx), 'errors.sales_scope');
 					// Linking an approved draft executes directly; any other edit to an existing SO (unlinked or linked) requires manager approval.
 					if (pureLinkUpdate(changes)) return ctx.allow();
@@ -189,6 +191,30 @@ export default policy({
 				}
 			},
 			delete: reviewed
+		},
+		order_line_purchase_links: {
+			read: { where: { sales_line: { is: own } }, history: true },
+			create: {
+				where: { sales_line: { is: own } },
+				refuse: 'errors.sales_scope',
+				verdict: function* (_changes, ctx) {
+					return yield* review(ctx);
+				}
+			},
+			update: {
+				where: { sales_line: { is: own } },
+				refuse: 'errors.sales_scope',
+				verdict: function* (_changes, ctx) {
+					return yield* review(ctx);
+				}
+			},
+			delete: {
+				where: { sales_line: { is: own } },
+				refuse: 'errors.sales_scope',
+				verdict: function* (_changes, ctx) {
+					return yield* review(ctx);
+				}
+			}
 		},
 		order_files: {
 			read: { where: own, history: true },

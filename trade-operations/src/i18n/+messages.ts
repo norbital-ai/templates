@@ -1226,12 +1226,6 @@ export default messages({
 		'Order must be linked to Kingdee before changing its Kingdee status.',
 	'errors.kingdee_status_action_invalid':
 		'This Kingdee status action is not allowed in the order’s current Kingdee state.',
-	'errors.kingdee_status_configuration':
-		'Kingdee was not changed: the ledger cannot write this status change ({reason}).',
-	'errors.kingdee_status_pending_approval':
-		'Kingdee was not changed: this order is waiting for approval. Decide its request first.',
-	'errors.kingdee_write_disabled':
-		'This Kingdee connection is not set up to write orders. Ask an administrator.',
 	'models.commercial_settings.description':
 		'Workspace commercial defaults for floor pricing, stock freshness and the daily checks.',
 	'models.commission_rules.description':
@@ -1274,8 +1268,8 @@ export default messages({
 	'models.user_profiles.description':
 		'User profile with Kingdee employee, department and document maker, and the brands the member handles.',
 	'models.warehouses.description': 'Warehouses and regional groups synced from Kingdee.',
-	'automations.kingdee_order_status.description':
-		'Approves, voids, or closes a linked Kingdee order and mirrors its updated status.',
+	'models.kingdee_directories.description':
+		'Synced Kingdee account identity and directory choices (users, staff, currencies, settlement terms) per connection.',
 	'integrations.kingdee.description':
 		'Brings stock, orders, invoices and credit limits in from Kingdee, and makes our orders there.',
 	'notifications.source_health.attention_title': '{name} needs attention',
@@ -1818,10 +1812,6 @@ export default messages({
 	'kingdee_settings.behind.hint':
 		'How long Kingdee may keep us waiting before the connection asks for attention.',
 	'kingdee_settings.behind.minutes': 'After {count} minutes',
-	'automations.kingdee_choices.description':
-		'Reads the users, staff, currencies and payment terms a Kingdee connection is set up from.',
-	'errors.kingdee_choices_unread':
-		'Kingdee did not answer with its users and payment terms. Test the connection and try again.',
 	'section.reminders': 'Reminders',
 	'settings.reminders.description':
 		'What the morning alert looks for, when stock figures count as out of date and how long an offer stands. Every setting is a list to pick from.',
@@ -2093,5 +2083,38 @@ export default messages({
 	'stock.expiry.no_do_detail':
 		'Auto-releases on {date} at 08:00 if no Kingdee delivery order exists.',
 	'stock.expiry.midnight': '{date} · 00:00',
-	'stock.expiry.midnight_detail': 'Auto-releases at midnight ({date} 00:00) if unfulfilled.'
+	'stock.expiry.midnight_detail': 'Auto-releases at midnight ({date} 00:00) if unfulfilled.',
+	'models.order_lines.fields.estimated_payment_date': 'Est. payment date',
+	'models.order_line_purchase_links.description': 'Purchase orders supplying a sales order line.',
+	'models.order_line_purchase_links.fields.sales_line': 'Sales line',
+	'models.order_line_purchase_links.fields.purchase_order': 'Purchase order',
+	'models.order_line_purchase_links.fields.purchase_order_line': 'Purchase order line',
+	'models.order_line_purchase_links.fields.external_po_no': 'External PO no.',
+	'models.order_line_purchase_links.fields.allocated_qty': 'Allocated qty',
+	'errors.estimated_payment_purchasing_only':
+		'Estimated payment date can only be set on purchase order lines.',
+	'errors.purchase_link_required':
+		'Choose a purchase order or enter an external purchase order number.',
+	'orders.po_link.add_po': 'Add PO…',
+	'orders.po_link.remove_po': 'Remove linked PO',
+	'orders.po_link.allocated_qty_placeholder': 'Qty',
+	'reports.aging.planned.view': 'Planned PO payments',
+	'reports.aging.planned.title': 'Planned PO payments (un-invoiced forecast)',
+	'reports.aging.planned.about':
+		'Forecast of active purchase order lines not yet invoiced in Kingdee, grouped by each line’s estimated payment date. Separate from posted Kingdee AP aging totals.',
+	'reports.aging.planned.empty': 'No un-invoiced purchase order lines found',
+	'reports.aging.planned.total': 'Planned un-invoiced',
+	'reports.aging.planned.due_7d': 'Due ≤ 7 days',
+	'reports.aging.planned.due_30d': 'Due 8–30 days',
+	'reports.aging.planned.due_60d': 'Due 31–60 days',
+	'reports.aging.planned.over_60d': 'Over 60 days',
+	'reports.aging.planned.undated': 'No payment date',
+	'reports.aging.planned.unbilled_amount': 'Un-invoiced amount',
+	'reports.aging.planned.unbilled_qty': 'Un-invoiced qty',
+	'reports.aging.planned.invoiced_qty': 'Invoiced qty',
+	'reports.aging.planned.ordered_qty': 'Ordered qty',
+	'reports.aging.planned.delivery_date': 'Est. arrival',
+	'reports.aging.planned.payment_date': 'Est. payment date',
+	'reports.aging.planned.days_until': 'Days until due',
+	'reports.aging.planned.bucket': 'Horizon'
 });

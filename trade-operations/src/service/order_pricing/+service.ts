@@ -22,6 +22,7 @@ const HUNDRED: ScaledDecimal = { value: 100n, scale: 0 };
 export const LINE_CELLS = ['quantity', 'unit_price', 'discount_pct', 'tax_rate'] as const;
 export const LINE_NOTES = [
 	'packaging',
+	'estimated_payment_date',
 	'purchase_order',
 	'purchase_order_line',
 	'purchase_order_no'
@@ -95,6 +96,7 @@ export type OrderLinePricingInput = {
 		| 'discount_pct'
 		| 'tax_rate'
 		| 'packaging'
+		| 'estimated_payment_date'
 		| 'purchase_order'
 		| 'purchase_order_line'
 		| 'purchase_order_no'

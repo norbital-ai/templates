@@ -47,9 +47,11 @@
 		discount_pct: string;
 		tax_rate: string;
 		packaging: Id<'packagings'> | null;
+		estimated_payment_date: PlainDate | null;
 		purchase_order: Id<'orders'> | null;
 		purchase_order_line: Id<'order_lines'> | null;
 		purchase_order_no: string;
+		purchase_links: readonly PurchaseOrderLinkDraft[];
 	};
 
 	/** What the order's form works out for a line: its pricing floor, distance from it, total, and stock posted or open. */
@@ -109,8 +111,15 @@
 		productMarks
 	} from '../../../service/product_rules/io.js';
 	import { purchaseOrderOf, purchaseOrdersNamed } from '../../../lib/purchase-orders.js';
-	import { resolvePurchaseLinkInfo } from '../../../service/purchase_link/+service.js';
-	import PurchaseOrderLinkPicker from './purchase-order-link-picker.svelte';
+	import {
+		formatKingdeePurchaseLinks,
+		purchaseOrderRef,
+		resolvePurchaseLinkInfo,
+		splitKingdeePurchaseRefs
+	} from '../../../service/purchase_link/+service.js';
+	import PurchaseOrderLinkPicker, {
+		type PurchaseOrderLinkDraft
+	} from './purchase-order-link-picker.svelte';
 	import { tonnesOf } from '../../../service/reservation/+service.js';
 	import {
 		displayUnit,
@@ -221,11 +230,13 @@
 	const plainExtras: {
 		readonly total: string | null;
 		readonly currency: string | null;
+		readonly estimated_payment_date: PlainDate | null;
 		readonly purchase_order: Id<'orders'> | null;
 		readonly purchase_order_line: Id<'order_lines'> | null;
 	} = {
 		total: null,
 		currency: null,
+		estimated_payment_date: null,
 		purchase_order: null,
 		purchase_order_line: null
 	};
@@ -233,7 +244,11 @@
 		new Map(
 			(pricedLinesRead?.current?.rows ?? []).map((line) => [
 				line.id,
-				{ po: line.purchase_order, poLine: line.purchase_order_line }
+				{
+					po: line.purchase_order,
+					poLine: line.purchase_order_line,
+					links: line.purchase_links
+				}
 			])
 		)
 	);
@@ -241,7 +256,14 @@
 		pricedLinesRead?.current
 			? pricedLinesRead.current.rows.flatMap((line) => {
 					if (!line.product) return [];
-					const { product, group, purchase_order, purchase_order_line, ...rest } = line;
+					const {
+						product,
+						group,
+						purchase_order,
+						purchase_order_line,
+						purchase_links: _,
+						...rest
+					} = line;
 					return [
 						{
 							...rest,
@@ -266,8 +288,42 @@
 			product: line.product,
 			purchase_order_no: line.purchase_order_no,
 			purchase_order: linked?.po ?? null,
-			purchase_order_line: linked?.poLine ?? null
+			purchase_order_line: linked?.poLine ?? null,
+			purchase_links: linked?.links ?? null
 		});
+	};
+	const savedLinksOf = (line: SavedLine): readonly PurchaseOrderLinkDraft[] => {
+		const linked = linkedPoByLineId.get(line.id);
+		if (linked?.links && linked.links.length > 0) {
+			return linked.links.map((entry) => ({
+				id: entry.id,
+				purchase_order: entry.purchase_order?.id ?? null,
+				purchase_order_line: entry.purchase_order_line?.id ?? null,
+				external_po_no: entry.external_po_no ?? null,
+				allocated_qty: entry.allocated_qty ?? '',
+				label: entry.purchase_order
+					? purchaseOrderRef(entry.purchase_order)
+					: (entry.external_po_no ?? '')
+			}));
+		}
+		if (line.purchase_order !== null && linked?.po) {
+			return [
+				{
+					purchase_order: line.purchase_order,
+					purchase_order_line: line.purchase_order_line,
+					external_po_no: null,
+					allocated_qty: '',
+					label: purchaseOrderRef(linked.po)
+				}
+			];
+		}
+		return splitKingdeePurchaseRefs(line.purchase_order_no).map((token) => ({
+			purchase_order: null,
+			purchase_order_line: null,
+			external_po_no: token,
+			allocated_qty: '',
+			label: token
+		}));
 	};
 	const purchases = $derived(
 		purchaseOrdersNamed(
@@ -293,9 +349,11 @@
 		discount_pct: '0',
 		tax_rate: '',
 		packaging: null,
+		estimated_payment_date: null,
 		purchase_order: null,
 		purchase_order_line: null,
-		purchase_order_no: ''
+		purchase_order_no: '',
+		purchase_links: []
 	});
 	let draftGroups = $state<DraftGroup[]>(mode === 'create' ? [firstBatch()] : []);
 	let draftLines = $state<DraftLine[]>([]);
@@ -421,6 +479,7 @@
 		| 'discount_pct'
 		| 'tax_rate'
 		| 'packaging'
+		| 'estimated_payment_date'
 		| 'purchase_order'
 		| 'purchase_order_line'
 		| 'purchase_order_no';
@@ -436,6 +495,9 @@
 	const isOrderLineId = Schema.is(id_of('order_lines'));
 	const required: readonly LineField[] = ['quantity', 'unit_price'];
 	let lineDrafts = $state.raw<Readonly<Record<string, LineDraft>>>({});
+	let purchaseLinksDrafts = $state.raw<Readonly<Record<string, readonly PurchaseOrderLinkDraft[]>>>(
+		{}
+	);
 	let dateDrafts = $state.raw<
 		Readonly<Record<string, { readonly from: Row; readonly date: PlainDate }>>
 	>({});
@@ -509,21 +571,75 @@
 		const added = draftGroups.find((g) => g.id === groupId);
 		return added ? { batch_sequence: added.sequence } : { group: groupId };
 	};
+	const linkPayload = (entry: PurchaseOrderLinkDraft) => ({
+		...(entry.purchase_order ? { purchase_order: entry.purchase_order } : {}),
+		...(entry.purchase_order_line ? { purchase_order_line: entry.purchase_order_line } : {}),
+		...(entry.purchase_order === null
+			? { external_po_no: entry.external_po_no?.trim() || entry.label.trim() }
+			: {}),
+		...(entry.allocated_qty.trim() !== '' ? { allocated_qty: entry.allocated_qty.trim() } : {})
+	});
+	const editLinePurchaseLinks = (line: SavedLine, next: readonly PurchaseOrderLinkDraft[]) => {
+		purchaseLinksDrafts = { ...purchaseLinksDrafts, [line.id]: next };
+		const primary = next.find((entry) => entry.purchase_order !== null) ?? null;
+		const formattedNo =
+			formatKingdeePurchaseLinks(next.map((entry) => ({ external_po_no: entry.label }))) ?? '';
+		if (canEditLine('purchase_order')) {
+			editLine(line, 'purchase_order', primary?.purchase_order ?? null);
+		}
+		if (canEditLine('purchase_order_line')) {
+			editLine(line, 'purchase_order_line', primary?.purchase_order_line ?? null);
+		}
+		editLine(line, 'purchase_order_no', formattedNo);
+	};
+	const buildPurchaseLinksUpdate = (
+		line: SavedLine,
+		next: readonly PurchaseOrderLinkDraft[]
+	): { readonly [action: string]: Value } | null => {
+		const existing = linkedPoByLineId.get(line.id)?.links ?? [];
+		const keptIds = new Set(next.flatMap((entry) => (entry.id ? [entry.id] : [])));
+		const deletes = existing
+			.filter((entry) => !keptIds.has(entry.id))
+			.map((entry) => ({ id: entry.id, revision: entry.revision }));
+		const creates = next.filter((entry) => entry.id === undefined).map(linkPayload);
+		const updates = next.flatMap((entry) => {
+			if (entry.id === undefined) return [];
+			const prev = existing.find((row) => row.id === entry.id);
+			if (!prev) return [];
+			const nextQty = entry.allocated_qty.trim() || null;
+			if ((prev.allocated_qty ?? null) === nextQty) return [];
+			return [{ id: prev.id, revision: prev.revision, set: { allocated_qty: nextQty } }];
+		});
+		if (deletes.length === 0 && creates.length === 0 && updates.length === 0) return null;
+		return {
+			...(creates.length > 0 ? { create: creates } : {}),
+			...(updates.length > 0 ? { update: updates } : {}),
+			...(deletes.length > 0 ? { delete: deletes } : {})
+		};
+	};
 	const lineOperations = $derived<readonly LineOperation[]>([
 		...savedLines.flatMap((line): LineOperation[] => {
 			const draft = lineDrafts[line.id];
-			if (!draft) return [];
-			if (draft.removed) return [{ action: 'delete', id: line.id, revision: line.revision }];
-			const fields = Object.keys(draft.set);
-			const { group, ...set } = draft.set;
-			return fields.length === 0
+			const linksDraft = purchaseLinksDrafts[line.id];
+			if (!draft && linksDraft === undefined) return [];
+			if (draft?.removed) return [{ action: 'delete', id: line.id, revision: line.revision }];
+			const rawSet = draft?.set ?? {};
+			const fields = Object.keys(rawSet);
+			const { group, ...set } = rawSet;
+			const nestedLinks =
+				isSales && linksDraft !== undefined ? buildPurchaseLinksUpdate(line, linksDraft) : null;
+			return fields.length === 0 && nestedLinks === null
 				? []
 				: [
 						{
 							action: 'update',
 							id: line.id,
-							revision: revisionFor({ ...line }, draft.from, fields),
-							set: { ...set, ...('group' in draft.set ? placed(group ?? null) : {}) }
+							revision: draft ? revisionFor({ ...line }, draft.from, fields) : line.revision,
+							set: {
+								...set,
+								...('group' in rawSet ? placed(group ?? null) : {}),
+								...(nestedLinks !== null ? { purchase_links: nestedLinks } : {})
+							}
 						}
 					];
 		}),
@@ -617,6 +733,30 @@
 				if (!groupId) continue;
 				const reservedText = text(values['reserved']);
 				if (mode === 'create' && reservedText !== '') reserveOnCreate = true;
+				const restoredPo = isOrderId(values['purchase_order']) ? values['purchase_order'] : null;
+				const restoredPoLine = isOrderLineId(values['purchase_order_line'])
+					? values['purchase_order_line']
+					: null;
+				const restoredPoNo = text(values['purchase_order_no']);
+				const restoredEstPay = PlainDateCodec.parse(text(values['estimated_payment_date'])) ?? null;
+				const restoredLinks: PurchaseOrderLinkDraft[] =
+					restoredPo !== null
+						? [
+								{
+									purchase_order: restoredPo,
+									purchase_order_line: restoredPoLine,
+									external_po_no: null,
+									allocated_qty: '',
+									label: restoredPoNo || restoredPo
+								}
+							]
+						: splitKingdeePurchaseRefs(restoredPoNo).map((token) => ({
+								purchase_order: null,
+								purchase_order_line: null,
+								external_po_no: token,
+								allocated_qty: '',
+								label: token
+							}));
 				draftLines.push({
 					...blankLine(groupId),
 					product: isProduct(values['product']) ? values['product'] : null,
@@ -627,11 +767,11 @@
 					discount_pct: text(values['discount_pct']),
 					tax_rate: text(values['tax_rate']),
 					packaging: isPackaging(values['packaging']) ? values['packaging'] : null,
-					purchase_order: isOrderId(values['purchase_order']) ? values['purchase_order'] : null,
-					purchase_order_line: isOrderLineId(values['purchase_order_line'])
-						? values['purchase_order_line']
-						: null,
-					purchase_order_no: text(values['purchase_order_no'])
+					estimated_payment_date: restoredEstPay,
+					purchase_order: restoredPo,
+					purchase_order_line: restoredPoLine,
+					purchase_order_no: restoredPoNo,
+					purchase_links: restoredLinks
 				});
 				continue;
 			}
@@ -707,6 +847,7 @@
 		(owner) => {
 			const clear = () => {
 				lineDrafts = {};
+				purchaseLinksDrafts = {};
 				dateDrafts = {};
 				removedGroups = [];
 				duplicateDateError = null;
@@ -927,12 +1068,18 @@
 			...(line.discount_pct.trim() !== '' ? { discount_pct: line.discount_pct } : {}),
 			...(line.tax_rate.trim() !== '' ? { tax_rate: line.tax_rate } : {}),
 			...(line.packaging ? { packaging: line.packaging } : {}),
+			...(!isSales && line.estimated_payment_date !== null
+				? { estimated_payment_date: line.estimated_payment_date }
+				: {}),
 			...(isSales && line.purchase_order ? { purchase_order: line.purchase_order } : {}),
 			...(isSales && line.purchase_order_line
 				? { purchase_order_line: line.purchase_order_line }
 				: {}),
 			...(isSales && line.purchase_order_no.trim() !== ''
 				? { purchase_order_no: line.purchase_order_no.trim() }
+				: {}),
+			...(isSales && line.purchase_links.length > 0
+				? { purchase_links: line.purchase_links.map(linkPayload) }
 				: {})
 		};
 	}
@@ -1242,7 +1389,17 @@
 							width: 138,
 							align: 'end' as const,
 							cell: totalCell
-						}
+						},
+						...(!isSales
+							? [
+									{
+										key: 'estimated_payment_date',
+										label: head('estimated_payment_date'),
+										width: wide('estimated_payment_date') ? 168 : 118,
+										cell: estimatedPaymentDateCell
+									}
+								]
+							: [])
 					]
 				: []),
 			...(commercial && shown.ordered
@@ -1250,7 +1407,7 @@
 						{
 							key: 'purchase_order_no',
 							label: head('purchase_order_no'),
-							width: wide('purchase_order_no') ? 210 : 148,
+							width: wide('purchase_order_no') ? 236 : 164,
 							cell: purchaseOrderCell
 						},
 						...(canReadPurchaseOrders
@@ -1995,6 +2152,68 @@
 	{/if}
 {/snippet}
 
+{#snippet estimatedPaymentDateCell({ row }: LineCell)}
+	{#if row.kind === 'drafted'}
+		{@const line = row.line}
+		<div class="px-0.5 py-1.5">
+			<Editor
+				{ctx}
+				kind={{ kind: 'date', optional: true }}
+				name={`line_pay_date_${line.key}`}
+				id={`line-pay-date-${line.key}`}
+				value={line.estimated_payment_date}
+				disabled={form.pending}
+				on_change={(next) => {
+					line.estimated_payment_date =
+						typeof next === 'string' ? (PlainDateCodec.parse(next) ?? null) : null;
+				}}
+			/>
+		</div>
+	{:else if canEditLine('estimated_payment_date')}
+		{@const line = row.line}
+		{@const now = shownLine(line)}
+		<div class="px-0.5 py-1.5">
+			<Editor
+				{ctx}
+				kind={{ kind: 'date', optional: true }}
+				name={`line_pay_date_${line.id}`}
+				id={`line-pay-date-${line.id}`}
+				value={typeof now['estimated_payment_date'] === 'string'
+					? now['estimated_payment_date']
+					: null}
+				disabled={form.pending}
+				on_change={(next) => {
+					const parsed = typeof next === 'string' ? (PlainDateCodec.parse(next) ?? null) : null;
+					editLine(line, 'estimated_payment_date', parsed);
+				}}
+			/>
+		</div>
+	{:else}
+		{@const payVal = shownLine(row.line)['estimated_payment_date'] ?? null}
+		{@const payWas = held?.was('order_lines', row.line.id, 'estimated_payment_date', row.line)}
+		{#if payWas && !same(payWas.value, payVal)}
+			<span {@attach held?.draws('order_lines', row.line.id, 'estimated_payment_date')}>
+				<Changed dense>
+					{#snippet was()}
+						{payWas.value
+							? format({ kind: 'date' }, String(payWas.value), { locale: ctx.locale })
+							: '—'}
+					{/snippet}
+					{#snippet now()}
+						{payVal ? format({ kind: 'date' }, String(payVal), { locale: ctx.locale }) : '—'}
+					{/snippet}
+				</Changed>
+			</span>
+		{:else if payVal}
+			<span class="tabular-nums">
+				{format({ kind: 'date' }, String(payVal), { locale: ctx.locale })}
+			</span>
+		{:else}
+			<span class="text-muted-foreground">—</span>
+		{/if}
+	{/if}
+{/snippet}
+
 {#snippet purchaseOrderCell({ row }: LineCell)}
 	{@const words = ctx.t('models.order_lines.fields.purchase_order_no')}
 	{#if row.kind === 'drafted'}
@@ -2003,57 +2222,54 @@
 			<PurchaseOrderLinkPicker
 				{ctx}
 				product={line.product}
-				purchase_order={line.purchase_order}
-				purchase_order_line={line.purchase_order_line}
-				purchase_order_no={line.purchase_order_no}
+				links={line.purchase_links}
 				disabled={form.pending}
 				aria_label={words}
 				on_change={(next) => {
-					line.purchase_order = next.purchase_order;
-					line.purchase_order_line = next.purchase_order_line;
-					line.purchase_order_no = next.purchase_order_no;
+					line.purchase_links = next;
+					const primary = next.find((entry) => entry.purchase_order !== null) ?? null;
+					line.purchase_order = primary?.purchase_order ?? null;
+					line.purchase_order_line = primary?.purchase_order_line ?? null;
+					line.purchase_order_no =
+						formatKingdeePurchaseLinks(next.map((entry) => ({ external_po_no: entry.label }))) ??
+						'';
 				}}
 			/>
 		</div>
 	{:else if canEditLine('purchase_order_no')}
 		{@const line = row.line}
-		{@const now = shownLine(line)}
-		{@const curPo =
-			'purchase_order' in (lineDrafts[line.id]?.set ?? {})
-				? isOrderId(now['purchase_order'])
-					? now['purchase_order']
-					: null
-				: line.purchase_order}
-		{@const curPoLine =
-			'purchase_order_line' in (lineDrafts[line.id]?.set ?? {})
-				? isOrderLineId(now['purchase_order_line'])
-					? now['purchase_order_line']
-					: null
-				: line.purchase_order_line}
+		{@const curLinks = purchaseLinksDrafts[line.id] ?? savedLinksOf(line)}
 		<div class="px-0.5 py-1.5">
 			<PurchaseOrderLinkPicker
 				{ctx}
 				product={line.product}
-				purchase_order={curPo}
-				purchase_order_line={curPoLine}
-				purchase_order_no={String(now['purchase_order_no'] ?? '')}
+				links={curLinks}
 				disabled={form.pending}
 				aria_label={words}
-				on_change={(next) => {
-					if (canEditLine('purchase_order')) editLine(line, 'purchase_order', next.purchase_order);
-					if (canEditLine('purchase_order_line'))
-						editLine(line, 'purchase_order_line', next.purchase_order_line);
-					editLine(line, 'purchase_order_no', next.purchase_order_no);
-				}}
+				on_change={(next) => editLinePurchaseLinks(line, next)}
 			/>
 		</div>
 	{:else}
 		{@const info = purchaseLinkOf(row.line)}
-		{@const purchase = info.poId ?? purchaseOrderOf(purchases, info.poNumber)}
-		{#if purchase && info.poNumber}
-			<LineLink to={{ model: 'orders', id: purchase }} name={info.poNumber} />
+		{#if info.links.length > 1}
+			<span class="inline-flex flex-wrap items-center gap-1">
+				{#each info.links as link, idx (`${link.poNumber}:${idx}`)}
+					{@const purchase = link.poId ?? purchaseOrderOf(purchases, link.poNumber)}
+					{#if idx > 0}<span class="text-muted-foreground">&amp;</span>{/if}
+					{#if purchase}
+						<LineLink to={{ model: 'orders', id: purchase }} name={link.poNumber} />
+					{:else}
+						<span class="font-mono text-xs">{link.poNumber}</span>
+					{/if}
+				{/each}
+			</span>
 		{:else}
-			{info.poNumber ?? '—'}
+			{@const purchase = info.poId ?? purchaseOrderOf(purchases, info.poNumber)}
+			{#if purchase && info.poNumber}
+				<LineLink to={{ model: 'orders', id: purchase }} name={info.poNumber} />
+			{:else}
+				{info.poNumber ?? '—'}
+			{/if}
 		{/if}
 	{/if}
 {/snippet}
@@ -2061,7 +2277,21 @@
 {#snippet purchasePriceCell({ row }: LineCell)}
 	{#if row.kind === 'stored'}
 		{@const info = purchaseLinkOf(row.line)}
-		{#if info.poUnitPrice !== null}
+		{#if info.multiplePrices}
+			{@const distinct = [
+				...new Set(
+					info.links
+						.filter((l) => l.poUnitPrice !== null)
+						.map((l) => {
+							const unit = l.poUnit ?? row.line.unit;
+							const shown = priceToDisplay(l.poUnitPrice, unit) ?? l.poUnitPrice ?? '';
+							const scale = isKgUnit(unit) ? 2 : 4;
+							return `${l.poCurrency ? `${l.poCurrency} ` : ''}${format({ kind: 'decimal', scale }, shown, { locale: ctx.locale })}`;
+						})
+				)
+			]}
+			<span class="tabular-nums">{distinct.join(' / ')}</span>
+		{:else if info.poUnitPrice !== null}
 			{@const unit = info.poUnit ?? row.line.unit}
 			{@const shown = priceToDisplay(info.poUnitPrice, unit) ?? info.poUnitPrice}
 			{@const scale = isKgUnit(unit) ? 2 : 4}
@@ -2081,7 +2311,12 @@
 {#snippet purchaseDateCell({ row }: LineCell)}
 	{#if row.kind === 'stored'}
 		{@const info = purchaseLinkOf(row.line)}
-		{#if info.poDate}
+		{@const dates = [...new Set(info.links.flatMap((l) => (l.poDate ? [l.poDate] : [])))]}
+		{#if dates.length > 1}
+			<span class="tabular-nums">
+				{dates.map((d) => format({ kind: 'date' }, d, { locale: ctx.locale })).join(', ')}
+			</span>
+		{:else if info.poDate}
 			<span class="tabular-nums">
 				{format({ kind: 'date' }, info.poDate, { locale: ctx.locale })}
 			</span>

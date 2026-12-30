@@ -21,8 +21,15 @@
 	} from '@norbital-ai/ui';
 	import { Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import OrderImpact from '../order-impact.svelte';
-	import PurchaseOrderLinkPicker from '../purchase-order-link-picker.svelte';
-	import { resolvePurchaseLinkInfo } from '../../../../service/purchase_link/+service.js';
+	import PurchaseOrderLinkPicker, {
+		type PurchaseOrderLinkDraft
+	} from '../purchase-order-link-picker.svelte';
+	import {
+		formatKingdeePurchaseLinks,
+		purchaseOrderRef,
+		resolvePurchaseLinkInfo,
+		splitKingdeePurchaseRefs
+	} from '../../../../service/purchase_link/+service.js';
 	import { orderImpact } from '../../../../lib/order-impact.svelte.js';
 	import UnitPriceInput from '../../../../lib/ui/unit-price-input.svelte';
 	import UnitQuantityInput from '../../../../lib/ui/unit-quantity-input.svelte';
@@ -80,6 +87,54 @@
 				})
 			: null
 	);
+	const savedLinksRead = $derived(
+		view.mode !== 'create' && ctx.catalog?.order_line_purchase_links
+			? ctx.query.order_line_purchase_links({
+					name: 'default',
+					where: { sales_line: { eq: view.record.id } },
+					order_by: { created_at: 'asc' },
+					limit: 50
+				})
+			: null
+	);
+	let editedLinks = $state.raw<readonly PurchaseOrderLinkDraft[] | null>(null);
+	const initialLinks = $derived.by((): readonly PurchaseOrderLinkDraft[] => {
+		const rows = savedLinksRead?.current?.rows ?? [];
+		if (rows.length > 0) {
+			return rows.map((entry) => ({
+				id: entry.id,
+				purchase_order: entry.purchase_order?.id ?? null,
+				purchase_order_line: entry.purchase_order_line?.id ?? null,
+				external_po_no: entry.external_po_no ?? null,
+				allocated_qty: entry.allocated_qty ?? '',
+				label: entry.purchase_order
+					? purchaseOrderRef(entry.purchase_order)
+					: (entry.external_po_no ?? '')
+			}));
+		}
+		if (view.mode !== 'create' && view.record.purchase_order) {
+			const po = linkedPoRead?.current?.rows[0];
+			return [
+				{
+					purchase_order: view.record.purchase_order,
+					purchase_order_line: view.record.purchase_order_line,
+					external_po_no: null,
+					allocated_qty: '',
+					label: po
+						? purchaseOrderRef(po)
+						: (view.record.purchase_order_no ?? view.record.purchase_order)
+				}
+			];
+		}
+		const rawNo = view.mode !== 'create' ? view.record.purchase_order_no : null;
+		return splitKingdeePurchaseRefs(rawNo).map((token) => ({
+			purchase_order: null,
+			purchase_order_line: null,
+			external_po_no: token,
+			allocated_qty: '',
+			label: token
+		}));
+	});
 	const reservable = $derived(
 		view.mode !== 'create' && header?.direction === 'sales' && Boolean(ctx.catalog?.stock_snapshots)
 	);
@@ -441,14 +496,57 @@
 	<PurchaseOrderLinkPicker
 		{ctx}
 		product={selectedProductId}
-		purchase_order={field.form.id<'orders'>('purchase_order')}
-		purchase_order_line={field.form.id<'order_lines'>('purchase_order_line')}
-		purchase_order_no={typeof field.value === 'string' ? field.value : ''}
+		links={editedLinks ?? initialLinks}
 		disabled={field.disabled}
 		on_change={(next) => {
-			field.form.set('purchase_order', next.purchase_order);
-			field.form.set('purchase_order_line', next.purchase_order_line);
-			field.on_change(next.purchase_order_no || null);
+			editedLinks = next;
+			const primary = next.find((entry) => entry.purchase_order !== null) ?? null;
+			const formattedNo = formatKingdeePurchaseLinks(
+				next.map((entry) => ({ external_po_no: entry.label }))
+			);
+			field.form.set('purchase_order', primary?.purchase_order ?? null);
+			field.form.set('purchase_order_line', primary?.purchase_order_line ?? null);
+			field.on_change(formattedNo);
+			const existing = savedLinksRead?.current?.rows ?? [];
+			const keptIds = new Set(next.flatMap((entry) => (entry.id ? [entry.id] : [])));
+			const ops = [
+				...existing
+					.filter((row) => !keptIds.has(row.id))
+					.map((row) => ({ action: 'delete' as const, id: row.id, revision: row.revision })),
+				...next
+					.filter((entry) => entry.id === undefined)
+					.map((entry) => ({
+						action: 'create' as const,
+						values: {
+							...(entry.purchase_order ? { purchase_order: entry.purchase_order } : {}),
+							...(entry.purchase_order_line
+								? { purchase_order_line: entry.purchase_order_line }
+								: {}),
+							...(entry.purchase_order === null
+								? { external_po_no: entry.external_po_no?.trim() || entry.label.trim() }
+								: {}),
+							...(entry.allocated_qty.trim() !== ''
+								? { allocated_qty: entry.allocated_qty.trim() }
+								: {})
+						}
+					})),
+				...next.flatMap((entry) => {
+					if (entry.id === undefined) return [];
+					const prev = existing.find((row) => row.id === entry.id);
+					if (!prev) return [];
+					const nextQty = entry.allocated_qty.trim() || null;
+					if ((prev.allocated_qty ?? null) === nextQty) return [];
+					return [
+						{
+							action: 'update' as const,
+							id: prev.id,
+							revision: prev.revision,
+							set: { allocated_qty: nextQty }
+						}
+					];
+				})
+			];
+			field.form.queue_children('purchase_links', ops);
 		}}
 	/>
 {/snippet}
@@ -488,7 +586,8 @@
 								lines: poLines
 							}
 						: null,
-					purchase_order_line: matchedLine
+					purchase_order_line: matchedLine,
+					purchase_links: savedLinksRead?.current?.rows ?? null
 				})
 			: {
 					poId: null,
@@ -497,7 +596,8 @@
 					poUnitPrice: null,
 					poCurrency: null,
 					poUnit: null,
-					multiplePrices: false
+					multiplePrices: false,
+					links: []
 				}}
 	<Stack gap="xs">
 		<span class="font-mono text-sm">{info.poNumber ?? '—'}</span>
@@ -551,6 +651,9 @@
 				/>
 				<Field {ctx} name="discount_pct" readonly={pricingLocked} />
 				<Field {ctx} name="tax_rate" readonly={pricingLocked} />
+				{#if header?.direction === 'purchasing'}
+					<Field {ctx} name="estimated_payment_date" />
+				{/if}
 				{#if header?.direction === 'sales'}
 					<Field
 						{ctx}

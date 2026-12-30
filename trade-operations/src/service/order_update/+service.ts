@@ -2,7 +2,7 @@
 import type { Id, PlainDate, Row, StoredRow, UpdateInput } from '@norbital-ai/fuselage';
 import { floorFor, floorNetInUnit, quoteBelowFloor, type Floor } from '../commercial/+service.js';
 import { logisticsStaff } from '../order_review/+service.js';
-import { kingdeeEnded } from '../order_state/+service.js';
+import { kingdeeEnded, orderAllows } from '../order_state/+service.js';
 import {
 	defaultDeliveryAddress,
 	isSelfPickupTerms,
@@ -59,6 +59,12 @@ const LOCAL_METADATA_KEYS: ReadonlySet<string> = new Set([
 /** A workspace-local metadata/charge or archive change: it touches no commercial term, line or Kingdee status. */
 export const metadataOnly = (set: object): boolean =>
 	Object.keys(set).every((key) => LOCAL_METADATA_KEYS.has(key));
+
+/** A pure Kingdee lifecycle transition request (`void` / `close` or clearing it) pushed via `orders/+kingdee.sync.ts`. */
+export const kingdeeActionOnly = (set: object): boolean => {
+	const keys = Object.keys(set);
+	return keys.length === 1 && keys[0] === 'kingdee_action';
+};
 
 export type OrderContact = Pick<StoredRow<'contacts'>, 'id' | 'party' | 'primary'>;
 
@@ -135,7 +141,7 @@ export function collectOrderUpdateLookups(changes: readonly OrderUpdateChange[])
 	readonly namedIds: readonly Id<'sys_user'>[];
 	readonly handlerIds: readonly Id<'sys_user'>[];
 } {
-	const priced = changes.filter(({ set }) => !metadataOnly(set));
+	const priced = changes.filter(({ set }) => !metadataOnly(set) && !kingdeeActionOnly(set));
 	const ids = [
 		...new Set([
 			...priced.map((c) => c.before.id),
@@ -228,6 +234,8 @@ export type OrderUpdateRefusalKey =
 	| 'errors.logistics_handler'
 	| 'errors.order_archived'
 	| 'errors.kingdee_ended'
+	| 'errors.kingdee_status_order_unlinked'
+	| 'errors.kingdee_status_action_invalid'
 	| 'errors.kingdee_owner_unbound'
 	| 'errors.kingdee_logistics_unbound'
 	| 'errors.contact_party'
@@ -256,7 +264,8 @@ export type OrderUpdateRefusal = {
 		| 'ordered_on'
 		| 'party_order_no'
 		| 'estimated_delivery_date'
-		| 'contact';
+		| 'contact'
+		| 'kingdee_action';
 };
 
 export type OrderMappingResolution =
@@ -411,6 +420,32 @@ export function evaluateOrderUpdates<
 		const metadata = metadataOnly(input);
 		if (old.archived && Object.keys(input).some((key) => key !== 'archived'))
 			return { ok: false, key: 'errors.order_archived' };
+		if (input.kingdee_action !== undefined) {
+			if (!kingdeeActionOnly(input))
+				return {
+					ok: false,
+					key: 'errors.kingdee_status_action_invalid',
+					field: 'kingdee_action'
+				};
+			if (input.kingdee_action === null) {
+				transformed.push({ kingdee_action: null });
+				continue;
+			}
+			if (!old.linked || !old.kingdee || !old.write_target || !old.source_order_key)
+				return {
+					ok: false,
+					key: 'errors.kingdee_status_order_unlinked',
+					field: 'kingdee_action'
+				};
+			if (!orderAllows(old, input.kingdee_action))
+				return {
+					ok: false,
+					key: 'errors.kingdee_status_action_invalid',
+					field: 'kingdee_action'
+				};
+			transformed.push({ kingdee_action: input.kingdee_action });
+			continue;
+		}
 		if (input.archived === true && !metadata) return { ok: false, key: 'errors.order_archived' };
 		if (metadata) {
 			if (input.archived === true) letGo.push(...(args.byOrder.get(old.id) ?? []));

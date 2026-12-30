@@ -32,7 +32,10 @@ import {
 	type SqlRow
 } from './polling.js';
 
-export type OrderSourceContext = Pick<SyncCtx<'kingdee'>, 'query' | 'configuration' | 'request'>;
+export type OrderSourceContext = Pick<
+	SyncCtx<'kingdee'>,
+	'query' | 'configuration' | 'request' | 'today'
+>;
 export const exactId = (row: SqlRow, name: string): string => {
 	const value = row[name];
 	if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) return String(value);

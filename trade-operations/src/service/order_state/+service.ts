@@ -27,6 +27,7 @@ export type OrderFacts = Pick<Row<'orders'>, 'linked' | 'archived'> & {
 		NonNullable<Row<'orders'>['kingdee']>,
 		'status' | 'closed' | 'owner_verified'
 	> | null;
+	readonly kingdee_action?: 'void' | 'close' | null | undefined;
 	readonly sync?: 'pending' | 'ok' | 'failed' | undefined;
 };
 
@@ -37,12 +38,18 @@ export const kingdeeEnded = ({
 	readonly kingdee: Pick<NonNullable<OrderFacts['kingdee']>, 'status' | 'closed'> | null;
 }) => kingdee?.status === 'void' || kingdee?.closed === true;
 
-export const orderState = ({ linked, archived, kingdee, sync }: OrderFacts): OrderState => {
+export const orderState = ({
+	linked,
+	archived,
+	kingdee,
+	kingdee_action,
+	sync
+}: OrderFacts): OrderState => {
 	if (archived) return 'archived';
 	if (!linked) return 'draft';
 	if (kingdeeEnded({ kingdee })) return kingdee?.status === 'void' ? 'void' : 'closed';
 	if (sync === 'failed') return 'refused';
-	if (sync === 'pending' || !kingdee) return 'sending';
+	if (sync === 'pending' || !kingdee || kingdee_action != null) return 'sending';
 	if (kingdee.status === 'draft') return 'unaudited';
 	return kingdee.owner_verified === false ? 'unverified' : 'audited';
 };

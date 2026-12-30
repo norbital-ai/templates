@@ -143,5 +143,8 @@ export function onlyUnauditedAllowsApproveAndWorstSyncMonotone() {
 	const worst = worstSync(['ok', s]);
 	if (s === 'failed' && worst !== 'failed') return false;
 	if (s === 'pending' && worst !== 'pending') return false;
+	if (linked && !archived && !kingdeeEnded(facts) && s !== 'failed') {
+		if (orderState({ ...facts, kingdee_action: 'close' }) !== 'sending') return false;
+	}
 	return orderAllows(facts, 'approve') === (orderState(facts) === 'unaudited');
 }

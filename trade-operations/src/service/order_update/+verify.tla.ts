@@ -9,6 +9,7 @@ import {
 	collectOrderUpdateLookups,
 	contactOf,
 	evaluateOrderUpdates,
+	kingdeeActionOnly,
 	metadataOnly,
 	type OrderUpdateChange,
 	type OrderUpdateLineRow,
@@ -49,7 +50,9 @@ export function orderUpdateRulesSound() {
 			estimated_fx_rate: '7.250000'
 		}) ||
 		metadataOnly({ archived: true, currency: 'USD' }) ||
-		metadataOnly({ logistics_fee: '350.00', payment_terms: null })
+		metadataOnly({ logistics_fee: '350.00', payment_terms: null }) ||
+		!kingdeeActionOnly({ kingdee_action: 'close' }) ||
+		kingdeeActionOnly({ kingdee_action: 'close', currency: 'USD' })
 	)
 		return false;
 
@@ -240,5 +243,89 @@ export function orderUpdateRulesSound() {
 	if (scenario === 'confirm_below_floor') {
 		return !evaluated.ok && evaluated.key === 'errors.floor_below';
 	}
-	return evaluated.ok && evaluated.transformed[0]?.source_order_key === 'src-key-1';
+	if (!evaluated.ok || evaluated.transformed[0]?.source_order_key !== 'src-key-1') return false;
+	// Guarded sync-routed Kingdee void/close: refused when unlinked, accepted when audited & linked.
+	const linkedAudited: OrderUpdateRow = {
+		...baseOrder,
+		linked: true,
+		source_order_key: 'src-key-1',
+		write_target: { account: 'a/b', branch: '0' },
+		kingdee: {
+			status: 'issued',
+			closed: false,
+			owner_verified: true,
+			exchange_rate: '1',
+			fid: 'f1',
+			reference: 'SO-1',
+			version: '1'
+		}
+	};
+	const closeUnlinked = evaluateOrderUpdates({
+		changes: [{ before: baseOrder, set: { kingdee_action: 'close' }, after: baseOrder }],
+		isSystemActor: false,
+		handlers: [],
+		teams: [],
+		parties: [party],
+		byOrder,
+		groupsOf: new Map(),
+		config: { floor_rule: 'refuse' },
+		byWarehouse: new Map([[whSouth, wh1]]),
+		contacts: [],
+		profileOf: new Map(),
+		termsById: new Map(),
+		settlementNameById: new Map(),
+		movedOwnerNameById: new Map(),
+		activeProducts: new Set(),
+		floors: [],
+		resolveMapping: () => ({ kind: 'none' }),
+		newSourceKey: () => 'src-key-1'
+	});
+	const closeAudited = evaluateOrderUpdates({
+		changes: [{ before: linkedAudited, set: { kingdee_action: 'close' }, after: linkedAudited }],
+		isSystemActor: false,
+		handlers: [],
+		teams: [],
+		parties: [party],
+		byOrder,
+		groupsOf: new Map(),
+		config: { floor_rule: 'refuse' },
+		byWarehouse: new Map([[whSouth, wh1]]),
+		contacts: [],
+		profileOf: new Map(),
+		termsById: new Map(),
+		settlementNameById: new Map(),
+		movedOwnerNameById: new Map(),
+		activeProducts: new Set(),
+		floors: [],
+		resolveMapping: () => ({ kind: 'none' }),
+		newSourceKey: () => 'src-key-1'
+	});
+	const voidAudited = evaluateOrderUpdates({
+		changes: [{ before: linkedAudited, set: { kingdee_action: 'void' }, after: linkedAudited }],
+		isSystemActor: false,
+		handlers: [],
+		teams: [],
+		parties: [party],
+		byOrder,
+		groupsOf: new Map(),
+		config: { floor_rule: 'refuse' },
+		byWarehouse: new Map([[whSouth, wh1]]),
+		contacts: [],
+		profileOf: new Map(),
+		termsById: new Map(),
+		settlementNameById: new Map(),
+		movedOwnerNameById: new Map(),
+		activeProducts: new Set(),
+		floors: [],
+		resolveMapping: () => ({ kind: 'none' }),
+		newSourceKey: () => 'src-key-1'
+	});
+	return (
+		!closeUnlinked.ok &&
+		closeUnlinked.key === 'errors.kingdee_status_order_unlinked' &&
+		closeAudited.ok &&
+		closeAudited.transformed[0]?.kingdee_action === 'close' &&
+		!voidAudited.ok &&
+		voidAudited.key === 'errors.kingdee_status_action_invalid'
+	);
 }

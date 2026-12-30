@@ -74,6 +74,8 @@ export default policy({
 			// procurement links its own purchase orders directly; any other edit to an existing PO (unlinked or linked) requires manager approval
 			update: {
 				verdict: function* (changes, ctx) {
+					if (changes.some(({ set }) => set.kingdee_action !== undefined))
+						return yield* ctx.refuse('errors.purchasing_scope', { field: 'kingdee_action' });
 					yield* scopedOrders(changes, ctx, purchasing, 'errors.purchasing_scope');
 					if (pureLinkUpdate(changes)) return ctx.allow();
 					return yield* review(ctx);
@@ -85,6 +87,7 @@ export default policy({
 			...batched,
 			queries: {
 				...batched.queries,
+				planned_payables: { where: own },
 				past: { where: own },
 				brands: { where: own },
 				flow: flowing,

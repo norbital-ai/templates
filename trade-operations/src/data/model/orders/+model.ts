@@ -357,6 +357,13 @@ export default model('orders', {
 				}
 			}
 		},
+		// Requested Kingdee lifecycle action pushed through `orders/+kingdee.sync.ts` `write` and cleared once Kingdee confirms.
+		kingdee_action: {
+			hidden: true,
+			kind: 'enum',
+			values: ['void', 'close'],
+			optional: true
+		},
 		// the Kingdee SO's FInterID, filterable: a sync reads only the orders a Kingdee window names
 		kingdee_fid: { kind: 'text', computed: 'json_text(kingdee, "fid")' }
 	},
@@ -384,7 +391,21 @@ export default model('orders', {
 					fields: ['number', 'ordered_on', 'currency', 'kingdee'],
 					lines: { fields: ['product', 'unit_price', 'currency', 'unit'] }
 				},
-				purchase_order_line: { fields: ['product', 'unit_price', 'currency', 'unit'] }
+				purchase_order_line: { fields: ['product', 'unit_price', 'currency', 'unit'] },
+				purchase_links: {
+					fields: [
+						'id',
+						'purchase_order',
+						'purchase_order_line',
+						'external_po_no',
+						'allocated_qty'
+					],
+					purchase_order: {
+						fields: ['number', 'ordered_on', 'currency', 'kingdee'],
+						lines: { fields: ['product', 'unit_price', 'currency', 'unit'] }
+					},
+					purchase_order_line: { fields: ['product', 'unit_price', 'currency', 'unit'] }
+				}
 			},
 			transactions: { fields: 'all' },
 			amendments: { fields: ['version'] }
@@ -504,6 +525,54 @@ export default model('orders', {
 						'total',
 						'currency'
 					]
+				},
+				purchase_links: {
+					fields: [
+						'id',
+						'purchase_order',
+						'purchase_order_line',
+						'external_po_no',
+						'allocated_qty'
+					],
+					purchase_order: {
+						fields: [
+							'number',
+							'ordered_on',
+							'party_name',
+							'party_order_no',
+							'currency',
+							'tax_inclusive',
+							'kingdee',
+							'estimated_fx_rate'
+						],
+						payment_terms: { fields: ['name'] },
+						lines: {
+							fields: [
+								'product',
+								'quantity',
+								'unit',
+								'unit_price',
+								'tax_rate',
+								'net',
+								'tax',
+								'total',
+								'currency'
+							]
+						}
+					},
+					purchase_order_line: {
+						fields: [
+							'product',
+							'quantity',
+							'unit',
+							'unit_price',
+							'tax_rate',
+							'net',
+							'tax',
+							'total',
+							'currency'
+						]
+					}
 				}
 			},
 			transactions: {
@@ -601,6 +670,7 @@ export default model('orders', {
 				'write_target',
 				'source_order_key',
 				'kingdee',
+				'kingdee_action',
 				'kingdee_fid',
 				'owner',
 				'logistics_handler',
@@ -634,6 +704,7 @@ export default model('orders', {
 				'owner',
 				'currency',
 				'kingdee',
+				'kingdee_action',
 				'ledger',
 				'payment_terms'
 			],
@@ -725,13 +796,17 @@ export default model('orders', {
 				'discount_pct',
 				'tax_rate',
 				'packaging',
+				'estimated_payment_date',
 				'purchase_order',
 				'purchase_order_line',
 				'purchase_order_no',
 				'reserved',
 				'line_key',
 				'source_entry_id'
-			]
+			],
+			purchase_links: {
+				fields: ['purchase_order', 'purchase_order_line', 'external_po_no', 'allocated_qty']
+			}
 		},
 		filled: { fields: ['ledger'], lines: { fields: ['unit_price', 'tax_rate'] } },
 		transform: function* (changes, ctx) {
@@ -910,6 +985,7 @@ export default model('orders', {
 			'archived',
 			'source_order_key',
 			'kingdee',
+			'kingdee_action',
 			'party_name',
 			'owner_name'
 		],
@@ -926,11 +1002,15 @@ export default model('orders', {
 				'discount_pct',
 				'tax_rate',
 				'packaging',
+				'estimated_payment_date',
 				'purchase_order',
 				'purchase_order_line',
 				'purchase_order_no',
 				'reserved'
-			]
+			],
+			purchase_links: {
+				fields: ['purchase_order', 'purchase_order_line', 'external_po_no', 'allocated_qty']
+			}
 		},
 		transform: function* (changes, ctx) {
 			if (ctx.approving) {
@@ -938,14 +1018,8 @@ export default model('orders', {
 				yield* reservedGone(ctx, { orders: changes.map(({ after }) => after.id) });
 				return changes.map(({ set }) => set);
 			}
-			// the Kingdee read writes what the SO holds; the guarded status automation mirrors explicit Kingdee status transitions
-			if (
-				ctx.actor.kind === 'system' &&
-				('sync' in ctx.actor.by ||
-					('automation' in ctx.actor.by &&
-						ctx.actor.by.automation === 'kingdee_order_status' &&
-						changes.every(({ set }) => Object.keys(set).every((k) => k === 'kingdee'))))
-			)
+			// the Kingdee sync writes what the SO or PO holds
+			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by)
 				return changes.map(({ set }) => set);
 			if (
 				changes.some(
@@ -1164,11 +1238,6 @@ export default model('orders', {
 				}
 				if (added.length > 0) extraLineFacts.set(after.id, added);
 			}
-			// `kingdee_order_status` tells of its own, since it knows who asked for it
-			const byStatus =
-				ctx.actor.kind === 'system' &&
-				'automation' in ctx.actor.by &&
-				ctx.actor.by.automation === 'kingdee_order_status';
 			const events = changes.flatMap(({ before, after }, i): readonly DirectOrderEvent[] => {
 				const order = after.id;
 				const edit = facts[i];
@@ -1199,7 +1268,7 @@ export default model('orders', {
 								}
 							]
 						: []),
-					...(!byStatus && kingdeeEnded(after) && !kingdeeEnded(before)
+					...(kingdeeEnded(after) && !kingdeeEnded(before)
 						? [
 								{
 									action: 'ended' as const,

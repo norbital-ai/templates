@@ -9,7 +9,10 @@ import { BigDecimal, Effect, Result, Schema } from 'effect';
 import { msg, type Id, type InstanceId, type Json, type Row } from '@norbital-ai/fuselage';
 import { FacilityFailure } from '@norbital-ai/fuselage/errors';
 import { hash } from '../../service/commercial/io.js';
-import { matchKingdeePurchaseOrder } from '../../service/purchase_link/+service.js';
+import {
+	parseKingdeePurchaseLinks,
+	splitKingdeePurchaseRefs
+} from '../../service/purchase_link/+service.js';
 import { kingdeeWriteTarget } from './configuration.js';
 import { columns, formatDecimal, SourceRowInvalid, type SqlRow } from './polling.js';
 import {
@@ -38,9 +41,11 @@ import {
 } from './order-source.js';
 import { sourceEntryIds, type OrderPayload } from './order-batch.js';
 import {
+	kingdeeStatusTransition,
 	SourceOrderConflict,
 	sourceOrderUuid,
 	submitOrder,
+	transitionKingdeeOrderStatus,
 	writeOrderNotes
 } from './submission.js';
 
@@ -468,6 +473,7 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 			owner_verified,
 			exchange_rate: source.exchange_rate
 		},
+		...(source.status === 'void' || source.closed ? { kingdee_action: null } : {}),
 		currency: source.currency,
 		payment_terms,
 		ordered_on: source.ordered_on
@@ -613,7 +619,8 @@ export const readKingdeeOrders = Effect.fnUntraced(function* (
 						),
 						source_order_key: order.source_order_key,
 						$version: hash([voided, order.owner]),
-						kingdee: voided
+						kingdee: voided,
+						kingdee_action: null
 					});
 				}
 				continue;
@@ -1336,14 +1343,12 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 			.flatMap(({ rows }) => rows)
 			.map((product) => [product.external_code, product] as const)
 	);
-	// Auto-link Kingdee SEOrderEntry.FEntrySelfS0173 (`purchase_order_no`) to mirrored purchasing orders when unique.
+	// Auto-link Kingdee SEOrderEntry.FEntrySelfS0173 (`purchase_order_no`, 1 or `&`-joined N POs) to mirrored purchasing orders.
 	const poRefs = [
 		...new Set(
 			sources.flatMap(({ direction, source }) =>
 				direction === 'sales'
-					? source.lines.flatMap((entry) =>
-							entry.purchase_order_no?.trim() ? [entry.purchase_order_no.trim()] : []
-						)
+					? source.lines.flatMap((entry) => splitKingdeePurchaseRefs(entry.purchase_order_no))
 					: []
 			)
 		)
@@ -1437,14 +1442,19 @@ export const readKingdeeOrderLines = Effect.fnUntraced(function* (
 			const due = groupByOrderDate.get(`${order.id}\0${entryDate}`);
 			const matchedGroup = own?.write === 'pending' ? own.id : (due ?? own?.id ?? null);
 			if (matchedGroup !== null && matchedGroup !== due) waiting.push(source.uuid);
-			const matchedPo =
+			const parsedLinks =
 				direction === 'sales'
-					? matchKingdeePurchaseOrder({
+					? parseKingdeePurchaseLinks({
 							purchaseOrderNo: entry.purchase_order_no,
 							product: productId,
 							purchaseOrders: linkedPoCandidates
 						})
-					: { purchase_order: null, purchase_order_line: null };
+					: [];
+			const firstMatchedLink = parsedLinks.find((link) => link.purchase_order !== null) ?? null;
+			const matchedPo = {
+				purchase_order: firstMatchedLink?.purchase_order ?? null,
+				purchase_order_line: firstMatchedLink?.purchase_order_line ?? null
+			};
 			// the line's own transform prices it; a sync page names every field it writes
 			rows.push({
 				$id: `${id}:${entry.entry}`,
@@ -1914,6 +1924,46 @@ export const orderWriter = Effect.fnUntraced(function* (
 		});
 		const conflictToFacility = (cause: SourceOrderConflict) =>
 			Effect.fail(cause.reason === 'moved' ? defer(cause.message) : refuse(cause.message));
+		// Guarded Void/Close transition requested on `orders.kingdee_action`, pushed through `orders/+kingdee.sync.ts`.
+		if (order.kingdee_action && order.kingdee) {
+			if (order.kingdee.status === 'void' || order.kingdee.closed) {
+				return {
+					$id: binding(direction, ctx.configuration.branchNo, order.kingdee.fid, key),
+					fid: order.kingdee.fid,
+					lines: []
+				};
+			}
+			const target = kingdeeWriteTarget(ctx.configuration);
+			if (target === null)
+				return yield* new OrderRefusal({
+					key: 'sync.refusal.readonly',
+					message: 'Kingdee is read-only here: order writes are switched off.'
+				});
+			if (target.account !== writeTarget.account || target.branch !== writeTarget.branch)
+				return yield* new OrderRefusal({
+					key: 'sync.refusal.branch',
+					message: 'The order belongs to another Kingdee account or branch.'
+				});
+			const transition = yield* kingdeeStatusTransition(
+				{
+					order_id: order.id,
+					key,
+					direction,
+					fid: order.kingdee.fid,
+					action: order.kingdee_action,
+					check_date: ctx.today,
+					biller_override: ownerProfile?.kingdee_biller_id ?? null,
+					write_target: writeTarget
+				},
+				ctx.configuration
+			).pipe(Effect.catchTag('SourceRowInvalid', sourceRefused));
+			yield* transitionKingdeeOrderStatus(transition, ctx);
+			return {
+				$id: binding(direction, ctx.configuration.branchNo, order.kingdee.fid, key),
+				fid: order.kingdee.fid,
+				lines: []
+			};
+		}
 		// Brand-new unlinked orders go straight to submitOrder (its SERIALIZABLE FUUID check is idempotent);
 		// fall back to observe() only if a prior crash left a divergent Kingdee row.
 		if (!order.kingdee && !identity) {

@@ -130,6 +130,7 @@ export const reads = {
 	'credit_controls.kingdee': credit,
 	'credit_releases.kingdee': [...credit, 'SEOrder', 't_Settle', 't_User'],
 	'credit_snapshots.kingdee': credit,
+	'kingdee_directories.kingdee': ['t_Currency', 't_Emp', 't_Settle', 't_User'],
 	'order_amendments.kingdee': ['ICOrderAlter'],
 	'order_groups.kingdee': headers,
 	'order_lines.kingdee': headers,

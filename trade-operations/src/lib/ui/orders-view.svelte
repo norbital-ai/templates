@@ -123,9 +123,10 @@
 						'tax_rate',
 						'total',
 						'currency',
-						'purchase_order',
-						'purchase_order_line',
-						'purchase_order_no'
+						...(direction === 'purchasing' ? ['estimated_payment_date'] : []),
+						...(direction === 'sales'
+							? ['purchase_order', 'purchase_order_line', 'purchase_order_no']
+							: [])
 					]
 				: lineFields,
 			order_by: [{ created_at: 'asc' }, { id: 'asc' }],
@@ -139,6 +140,16 @@
 						fields: ['number', 'ordered_on', 'currency', 'kingdee']
 					},
 					'lines.purchase_order_line': {
+						fields: ['product', 'unit_price', 'currency', 'unit']
+					},
+					'lines.purchase_links': {
+						fields: ['id', 'external_po_no', 'allocated_qty'],
+						limit: 20
+					},
+					'lines.purchase_links.purchase_order': {
+						fields: ['number', 'ordered_on', 'currency', 'kingdee']
+					},
+					'lines.purchase_links.purchase_order_line': {
 						fields: ['product', 'unit_price', 'currency', 'unit']
 					}
 				}

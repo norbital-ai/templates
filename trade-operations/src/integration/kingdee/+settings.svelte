@@ -3,7 +3,6 @@ so nobody types an internal ID; the account identity each feature is pinned to i
 <script lang="ts">
 	import type { IntegrationSettingsProps } from '@norbital-ai/fuselage/page';
 	import { Badge, Button, Combobox, format, Icon, Input } from '@norbital-ai/ui';
-	import { observe_once } from '@norbital-ai/ui/effect';
 	import { Stack } from '@norbital-ai/ui/layout';
 	import { Predicate, Result, Schema } from 'effect';
 	import type { Snippet } from 'svelte';
@@ -12,10 +11,27 @@ so nobody types an internal ID; the account identity each feature is pinned to i
 
 	let { ctx, connection, value, on_change, disabled }: IntegrationSettingsProps = $props();
 
-	const choices = observe_once(() =>
-		connection === null ? null : ctx.run('kingdee_choices', { connection })
+	const directoryRead = $derived(
+		connection === null || !ctx.catalog?.kingdee_directories
+			? null
+			: ctx.query.kingdee_directories({
+					name: 'default',
+					where: { source: { eq: connection } },
+					limit: 1
+				})
 	);
-	const kingdee = $derived(choices.current);
+	const directoryRow = $derived(directoryRead?.current?.rows[0]);
+	const kingdee = $derived(
+		directoryRow === undefined
+			? undefined
+			: {
+					account: { id: directoryRow.account_id, name: directoryRow.account_name },
+					users: directoryRow.users,
+					employees: directoryRow.employees,
+					terms: directoryRow.terms,
+					currencies: directoryRow.currencies
+				}
+	);
 	const control = $derived(
 		connection === null || !ctx.catalog?.credit_controls
 			? null
@@ -146,7 +162,7 @@ so nobody types an internal ID; the account identity each feature is pinned to i
 				{ctx.t('kingdee_settings.connect_first')}
 			{:else if kingdee !== undefined}
 				{ctx.t('kingdee_settings.opens', { name: kingdee.account.name })}
-			{:else if choices.error !== undefined}
+			{:else if directoryRead?.error !== undefined}
 				{ctx.t('kingdee_settings.unread')}
 			{:else}
 				{ctx.t('kingdee_settings.reading')}

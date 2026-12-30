@@ -21,6 +21,7 @@ export default policy({
 		stock_snapshots: { crud: true },
 		credit_controls: { read: true, create: {}, update: {} },
 		credit_snapshots: { read: true, create: {}, update: {} },
+		kingdee_directories: { read: true, create: {}, update: {} },
 		credit_release_orders: { read: true, create: {} },
 		credit_releases: {
 			read: true,
@@ -77,6 +78,7 @@ export default policy({
 		order_amendments: { read: true, create: {}, update: {} },
 		orders: { read: true, create: {}, update: {} },
 		order_groups: { crud: true },
-		order_lines: { crud: true }
+		order_lines: { crud: true },
+		order_line_purchase_links: { crud: true }
 	}
 });

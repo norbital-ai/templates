@@ -42,12 +42,14 @@ export const everyRecord = {
 		queries: {
 			default: { history: true },
 			schedule: { where: activeOrderWhere },
+			planned_payables: {},
 			brands: {},
 			traded: {},
 			past: {},
 			logistics: {}
 		}
 	},
+	order_line_purchase_links: readWithHistory,
 	order_amendments: readWithHistory,
 	order_files: readWithHistory,
 	activities: readWithHistory
