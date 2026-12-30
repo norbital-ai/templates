@@ -12,8 +12,8 @@
 		"verify": "fuselage verify"
 	},
 	"dependencies": {
-		"@norbital-ai/fuselage": "0.0.155",
-		"@norbital-ai/ui": "0.0.155",
+		"@norbital-ai/fuselage": "0.0.156",
+		"@norbital-ai/ui": "0.0.156",
 		"effect": "4.1.7",
 		"svelte": "5.59.2",
 		"vite": "8.4.0"
@@ -21,7 +21,7 @@
 	"devDependencies": {
 		"@types/node": "26.6.11",
 		"@sveltejs/vite-plugin-svelte": "7.3.2",
-		"@norbital-ai/fuselage-cli": "0.0.155"
+		"@norbital-ai/fuselage-cli": "0.0.156"
 	},
 	"trustedDependencies": [
 		"esbuild",
