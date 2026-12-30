@@ -165,6 +165,7 @@ export function agingSettlementAndTotalsSound() {
 			id: e.id,
 			revision: e.revision,
 			external_code: e.external_code,
+			direction: e.direction,
 			kind: e.kind,
 			party: e.party?.id ?? null,
 			order: null,

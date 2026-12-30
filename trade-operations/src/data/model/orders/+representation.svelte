@@ -934,15 +934,8 @@
 	const showCreateStock = $derived(
 		view.mode === 'create' && direction === 'sales' && Boolean(ctx.catalog?.stock_snapshots)
 	);
-	const openLineProductIds = $derived(
-		[...new Set(openLines.map((line) => line.product))].toSorted()
-	);
 	const reservationStockRead = $derived(
-		showCreateStock
-			? stockReadFor(ctx)
-			: showLineReservations && openLineProductIds.length > 0
-				? stockReadFor(ctx, openLineProductIds)
-				: null
+		showLineReservations || showCreateStock ? stockReadFor(ctx) : null
 	);
 	const reservationProjected = $derived.by(() => {
 		if (!showLineReservations || !reservationStockRead?.current || !id) return null;

@@ -90,6 +90,7 @@ export default model('account_entries', {
 		current_open: {
 			fields: [
 				'external_code',
+				'direction',
 				'kind',
 				'party',
 				'order',
