@@ -1,9 +1,13 @@
 // Direct-import formal verification of Trade Operations credit release transform rules (`./+service.ts`).
 // Proves approving hash/limit re-validation, sync hash supersession, and member request/route/slot gating.
+import type { Actor } from '@norbital-ai/fuselage';
 import type { Id } from '@norbital-ai/fuselage/pure';
 import {
+	creditReleaseUpdateMode,
+	creditReleaseUpdateParties,
 	planCreditReleaseMemberUpdates,
 	planCreditReleaseSyncUpdates,
+	planCreditReleaseUpdates,
 	selectedDeliveriesOf,
 	validateCreditReleaseApproving,
 	type CreditReleaseApprovingRow,
@@ -33,6 +37,32 @@ export function setTransformCase(r: RouteKind, h: HashState, l: LimitState) {
 /** Credit release approving checks, sync supersession, and member approval validation stay sound. */
 export function creditReleaseTransformsSound() {
 	const partyId = testId<'parties'>('party-1');
+	const syncActor: Actor = {
+		kind: 'system',
+		run: testId<'sys_run'>('run-1'),
+		by: {
+			sync: 'credit_releases.sync.kingdee',
+			instance: testId<'sys_integration'>('int-1')
+		}
+	};
+	const memberActor: Actor = {
+		kind: 'member',
+		id: testId<'sys_user'>('user-1'),
+		email: null,
+		phone: null,
+		external: false,
+		teams: [],
+		team_path: [],
+		admin: false,
+		party: null
+	};
+	if (
+		creditReleaseUpdateMode(true, syncActor) !== 'approving' ||
+		creditReleaseUpdateMode(false, syncActor) !== 'sync' ||
+		creditReleaseUpdateMode(false, memberActor) !== 'member'
+	)
+		return false;
+
 	const delivery: CreditReleaseDeliveryItem = {
 		fid: '101',
 		bill_number: 'DO-101',
@@ -63,6 +93,24 @@ export function creditReleaseTransformsSound() {
 	};
 
 	const approving = validateCreditReleaseApproving([approvedBefore], [creditSnap]);
+	const approvingChanges = [
+		{
+			before: approvedBefore,
+			set: {},
+			after: {
+				party: partyId,
+				source_status: 'blocked' as const,
+				approval_status: 'approved' as const,
+				route: routeKind
+			}
+		}
+	];
+	const approvingParties = creditReleaseUpdateParties('approving', approvingChanges);
+	if (approvingParties.length !== (routeKind === 'permanent' ? 1 : 0)) return false;
+	const approvingDispatched = planCreditReleaseUpdates('approving', approvingChanges, [creditSnap]);
+	if (approvingDispatched.ok !== approving.ok) return false;
+	if (!approvingDispatched.ok && !approving.ok && approvingDispatched.key !== approving.key)
+		return false;
 	if (hashState === 'changed') {
 		if (approving.ok || approving.key !== 'errors.credit_release_changed') return false;
 	} else if (routeKind === 'permanent' && limitState !== 'fits') {
@@ -71,21 +119,25 @@ export function creditReleaseTransformsSound() {
 		return false;
 	}
 
-	const syncPlan = planCreditReleaseSyncUpdates([
+	const syncChanges = [
 		{
 			before: approvedBefore,
 			set: { deliveries: [delivery] },
 			after: {
 				party: partyId,
-				source_status: 'blocked',
-				approval_status: 'approved',
+				source_status: 'blocked' as const,
+				approval_status: 'approved' as const,
 				route: routeKind
 			}
 		}
-	]);
-	if (!syncPlan.ok) return false;
+	];
+	if (creditReleaseUpdateParties('sync', syncChanges).length !== 0) return false;
+	const syncPlan = planCreditReleaseSyncUpdates(syncChanges);
+	const syncDispatched = planCreditReleaseUpdates('sync', syncChanges, []);
+	if (!syncPlan.ok || !syncDispatched.ok) return false;
 	const superseded = syncPlan.sets[0]?.approval_status === 'none';
 	if (superseded !== (hashState === 'changed')) return false;
+	if ((syncDispatched.sets[0]?.approval_status === 'none') !== superseded) return false;
 
 	const openBefore: CreditReleaseApprovingRow = {
 		...approvedBefore,
@@ -96,25 +148,26 @@ export function creditReleaseTransformsSound() {
 		approved_fids: null,
 		approved_hashes: null
 	};
-	const memberPlan = planCreditReleaseMemberUpdates(
-		[
-			{
-				before: openBefore,
-				set: {
-					approval_status: 'approved',
-					route: routeKind,
-					...(routeKind === 'permanent' && limitState === 'too_small' ? { raise_to: '110.00' } : {})
-				},
-				after: {
-					party: partyId,
-					source_status: 'blocked',
-					approval_status: 'approved',
-					route: routeKind
-				}
+	const memberChanges = [
+		{
+			before: openBefore,
+			set: {
+				approval_status: 'approved' as const,
+				route: routeKind,
+				...(routeKind === 'permanent' && limitState === 'too_small' ? { raise_to: '110.00' } : {})
+			},
+			after: {
+				party: partyId,
+				source_status: 'blocked' as const,
+				approval_status: 'approved' as const,
+				route: routeKind
 			}
-		],
-		[creditSnap]
-	);
+		}
+	];
+	if (creditReleaseUpdateParties('member', memberChanges).length !== 1) return false;
+	const memberPlan = planCreditReleaseMemberUpdates(memberChanges, [creditSnap]);
+	const memberDispatched = planCreditReleaseUpdates('member', memberChanges, [creditSnap]);
+	if (memberPlan.ok !== memberDispatched.ok) return false;
 	if (routeKind === 'permanent' && limitState === 'too_small') {
 		return !memberPlan.ok && memberPlan.key === 'errors.credit_release_outgrown';
 	}

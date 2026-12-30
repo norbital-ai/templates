@@ -4,10 +4,12 @@
 import { PlainDate, type Id } from '@norbital-ai/fuselage/pure';
 import {
 	KINGDEE_PO_FIELD_MAX,
+	collectLinePurchaseLinkLookupIds,
 	formatKingdeePurchaseLinks,
 	matchKingdeePurchaseOrder,
 	parseKingdeePurchaseLinks,
 	purchaseOrderRef,
+	resolveLinePurchaseLinksBatch,
 	resolvePurchaseLinkInfo,
 	splitKingdeePurchaseRefs,
 	summarizeOrderPurchaseLinks,
@@ -240,6 +242,35 @@ export function purchaseLinkInvariantsHold() {
 	) {
 		return false;
 	}
+
+	const lineEntries = [
+		{
+			row: 0,
+			order: { direction: orderDir, ledger: ledger1 },
+			product: p1,
+			beforePo: syncCase === 'unlink_clear' ? po1Id : null,
+			afterPo: purchaseOrderId,
+			afterPoLine: purchaseOrderLineId,
+			beforeNo: syncCase === 'unlink_clear' ? 'POORD0010' : 'EXT-01',
+			setNo:
+				syncCase === 'link_override'
+					? 'CUSTOM-9'
+					: syncCase === 'external_text'
+						? 'EXT-02'
+						: undefined
+		}
+	];
+	const lineIds = collectLinePurchaseLinkLookupIds(lineEntries);
+	if (lineIds.poIds.length !== (purchaseOrderId ? 1 : 0)) return false;
+	if (lineIds.poLineIds.length !== (purchaseOrderLineId ? 1 : 0)) return false;
+
+	const resolvedBatch = resolveLinePurchaseLinksBatch({
+		entries: lineEntries,
+		purchaseOrders: [po1],
+		purchaseOrderLines: [poLine1]
+	});
+	if (validation.ok !== resolvedBatch.ok) return false;
+	if (resolvedBatch.ok && !resolvedBatch.syncedNos.has(0)) return false;
 
 	return true;
 }

@@ -12,7 +12,8 @@ import {
 	floorNetInUnit,
 	price,
 	quoteBelowFloor,
-	type Floor
+	type Floor,
+	type PricedFloorScope
 } from '../commercial/+service.js';
 import { kingdeeEnded } from '../order_state/+service.js';
 import { computeOpenQty } from '../quantities/+service.js';
@@ -169,6 +170,58 @@ export type PricingProductRow = Pick<
 >;
 
 export type PricingGroupRow = Pick<StoredRow<'order_groups'>, 'id' | 'order' | 'sequence'>;
+
+/** Collects deduplicated order/product lookup IDs and whether order-group lookup is needed for pricing a write batch. */
+export function planPricingLookups(lines: readonly OrderLinePricingInput[]): {
+	readonly orderIds: readonly Id<'orders'>[];
+	readonly productIds: readonly Id<'products'>[];
+	readonly needGroups: boolean;
+} {
+	const orderIds = [...new Set(lines.flatMap((l) => (l.order ? [l.order] : [])))];
+	const productIds = [...new Set(lines.flatMap((l) => (l.product ? [l.product] : [])))];
+	const needGroups = lines.some(
+		(l) => Boolean(l.group) || l.batch_sequence != null || l.before?.group != null
+	);
+	return { orderIds, productIds, needGroups };
+}
+
+/** Filters orders to sales orders and collects deduplicated warehouse IDs needed for floor lookups. */
+export function planSalesFloorLookups<
+	TOrder extends Pick<PricingOrderRow, 'id' | 'direction' | 'warehouse'>
+>(
+	orders: readonly TOrder[]
+): {
+	readonly salesOrders: readonly TOrder[];
+	readonly warehouseIds: readonly Id<'warehouses'>[];
+} {
+	const salesOrders = orders.filter((order) => order.direction === 'sales');
+	const warehouseIds = [...new Set(salesOrders.flatMap((order) => order.warehouse ?? []))];
+	return { salesOrders, warehouseIds };
+}
+
+/** Builds per-sales-order pricing-floor lookup scopes from resolved warehouse region groups. */
+export function buildFloorScopes(args: {
+	readonly salesOrders: readonly Pick<
+		PricingOrderRow,
+		'id' | 'currency' | 'ordered_on' | 'warehouse'
+	>[];
+	readonly lines: readonly Pick<OrderLinePricingInput, 'order' | 'product'>[];
+	readonly warehouseGroupById: ReadonlyMap<Id<'warehouses'>, string | null>;
+}): readonly PricedFloorScope[] {
+	return args.salesOrders.flatMap((order) => {
+		const group = order.warehouse ? args.warehouseGroupById.get(order.warehouse) : undefined;
+		return group
+			? [
+					{
+						currency: order.currency,
+						group_code: group,
+						on: order.ordered_on,
+						products: args.lines.filter((l) => l.order === order.id).map((l) => l.product)
+					}
+				]
+			: [];
+	});
+}
 
 export function evaluateOrderLineBatch(args: {
 	readonly lines: readonly OrderLinePricingInput[];

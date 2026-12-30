@@ -520,3 +520,361 @@ export function summarizeOrderPurchaseLinks(
 		hasMultiplePrices
 	};
 }
+
+// ── Batch write-validation, line sync, and Kingdee child-link reconciliation kernels ──
+
+export type PurchaseLinkBatchEntry = {
+	readonly row: number;
+	readonly salesLineId: Id<'order_lines'>;
+	readonly purchaseOrderId: Id<'orders'> | null;
+	readonly purchaseOrderLineId: Id<'order_lines'> | null;
+	readonly externalPoNo: string | null;
+};
+
+/** Collects deduplicated lookup IDs needed to validate a batch of `order_line_purchase_links` writes. */
+export function collectPurchaseLinkBatchIds(entries: readonly PurchaseLinkBatchEntry[]): {
+	readonly salesLineIds: readonly Id<'order_lines'>[];
+	readonly poIds: readonly Id<'orders'>[];
+	readonly poLineIds: readonly Id<'order_lines'>[];
+} {
+	return {
+		salesLineIds: [...new Set(entries.map((e) => e.salesLineId))],
+		poIds: [...new Set(entries.flatMap((e) => (e.purchaseOrderId ? [e.purchaseOrderId] : [])))],
+		poLineIds: [
+			...new Set(entries.flatMap((e) => (e.purchaseOrderLineId ? [e.purchaseOrderLineId] : [])))
+		]
+	};
+}
+
+export type PurchaseLinkBatchRefusalKey =
+	| 'errors.order_archived'
+	| 'errors.purchase_link_sales_only'
+	| 'errors.purchase_link_required'
+	| 'errors.purchase_link_invalid'
+	| 'errors.ledger_mismatch'
+	| 'errors.purchase_link_line_mismatch';
+
+export type PurchaseLinkBatchValidationResult =
+	| { readonly ok: true }
+	| {
+			readonly ok: false;
+			readonly row: number;
+			readonly key: PurchaseLinkBatchRefusalKey;
+			readonly field?: 'purchase_order' | 'purchase_order_line';
+	  };
+
+/** Validates a batch of `order_line_purchase_links` writes against resolved parent sales lines, orders, and target POs. */
+export function validatePurchaseLinkBatch(args: {
+	readonly entries: readonly PurchaseLinkBatchEntry[];
+	readonly salesLines: readonly {
+		readonly id: Id<'order_lines'>;
+		readonly order: Id<'orders'>;
+		readonly product: Id<'products'>;
+	}[];
+	readonly salesOrders: readonly {
+		readonly id: Id<'orders'>;
+		readonly direction: 'sales' | 'purchasing';
+		readonly ledger: Id<'sys_integration'>;
+	}[];
+	readonly purchaseOrders: readonly PurchaseLinkOrderRow[];
+	readonly purchaseOrderLines: readonly PurchaseLinkLineRow[];
+}): PurchaseLinkBatchValidationResult {
+	const salesLineById = new Map(args.salesLines.map((l) => [l.id, l]));
+	const salesOrderById = new Map(args.salesOrders.map((o) => [o.id, o]));
+	const poById = new Map(args.purchaseOrders.map((po) => [po.id, po]));
+	const poLineById = new Map(args.purchaseOrderLines.map((l) => [l.id, l]));
+
+	for (const entry of args.entries) {
+		const salesLine = salesLineById.get(entry.salesLineId);
+		const salesOrder = salesLine ? salesOrderById.get(salesLine.order) : undefined;
+		if (!salesLine || !salesOrder) {
+			return { ok: false, row: entry.row, key: 'errors.order_archived' };
+		}
+		if (salesOrder.direction !== 'sales') {
+			return {
+				ok: false,
+				row: entry.row,
+				key: 'errors.purchase_link_sales_only',
+				field: 'purchase_order'
+			};
+		}
+		const trimmedExt = entry.externalPoNo?.trim() || null;
+		if (entry.purchaseOrderId === null && trimmedExt === null) {
+			return {
+				ok: false,
+				row: entry.row,
+				key: 'errors.purchase_link_required',
+				field: 'purchase_order'
+			};
+		}
+		const check = validatePurchaseLink({
+			order: salesOrder,
+			lineProduct: salesLine.product,
+			purchaseOrderId: entry.purchaseOrderId,
+			purchaseOrderLineId: entry.purchaseOrderLineId,
+			purchaseOrder: entry.purchaseOrderId ? poById.get(entry.purchaseOrderId) : undefined,
+			purchaseOrderLine: entry.purchaseOrderLineId
+				? poLineById.get(entry.purchaseOrderLineId)
+				: undefined
+		});
+		if (!check.ok) {
+			return { ok: false, row: entry.row, key: check.key, field: check.field };
+		}
+	}
+	return { ok: true };
+}
+
+export type LinePurchaseLinkEntry = {
+	readonly row: number;
+	readonly order: {
+		readonly direction: 'sales' | 'purchasing';
+		readonly ledger: Id<'sys_integration'>;
+	};
+	readonly product: Id<'products'>;
+	readonly beforePo: Id<'orders'> | null;
+	readonly afterPo: Id<'orders'> | null;
+	readonly afterPoLine: Id<'order_lines'> | null;
+	readonly beforeNo: string | null;
+	readonly setNo: string | null | undefined;
+};
+
+/** Collects deduplicated PO and PO-line lookup IDs for a batch of `order_lines` link writes. */
+export function collectLinePurchaseLinkLookupIds(entries: readonly LinePurchaseLinkEntry[]): {
+	readonly poIds: readonly Id<'orders'>[];
+	readonly poLineIds: readonly Id<'order_lines'>[];
+} {
+	return {
+		poIds: [...new Set(entries.flatMap((e) => (e.afterPo ? [e.afterPo] : [])))],
+		poLineIds: [...new Set(entries.flatMap((e) => (e.afterPoLine ? [e.afterPoLine] : [])))]
+	};
+}
+
+export type ResolveLinePurchaseLinksResult =
+	| { readonly ok: true; readonly syncedNos: ReadonlyMap<number, string | null> }
+	| {
+			readonly ok: false;
+			readonly row: number;
+			readonly key:
+				| 'errors.purchase_link_sales_only'
+				| 'errors.purchase_link_invalid'
+				| 'errors.ledger_mismatch'
+				| 'errors.purchase_link_line_mismatch';
+			readonly field: 'purchase_order' | 'purchase_order_line';
+	  };
+
+/** Validates relational SO -> PO links and derives synced `purchase_order_no` values for an `order_lines` write batch. */
+export function resolveLinePurchaseLinksBatch(args: {
+	readonly entries: readonly LinePurchaseLinkEntry[];
+	readonly purchaseOrders: readonly PurchaseLinkOrderRow[];
+	readonly purchaseOrderLines: readonly PurchaseLinkLineRow[];
+}): ResolveLinePurchaseLinksResult {
+	const poById = new Map(args.purchaseOrders.map((po) => [po.id, po]));
+	const poLineById = new Map(args.purchaseOrderLines.map((l) => [l.id, l]));
+	const syncedNos = new Map<number, string | null>();
+	for (const entry of args.entries) {
+		const linkedPo = entry.afterPo ? poById.get(entry.afterPo) : undefined;
+		const linkedPoLine = entry.afterPoLine ? poLineById.get(entry.afterPoLine) : undefined;
+		const check = validatePurchaseLink({
+			order: entry.order,
+			lineProduct: entry.product,
+			purchaseOrderId: entry.afterPo,
+			purchaseOrderLineId: entry.afterPoLine,
+			purchaseOrder: linkedPo,
+			purchaseOrderLine: linkedPoLine
+		});
+		if (!check.ok) {
+			return { ok: false, row: entry.row, key: check.key, field: check.field };
+		}
+		syncedNos.set(
+			entry.row,
+			syncPurchaseOrderNo({
+				beforePurchaseOrder: entry.beforePo,
+				afterPurchaseOrder: entry.afterPo,
+				linkedPo,
+				beforeNo: entry.beforeNo,
+				setNo: entry.setNo
+			})
+		);
+	}
+	return { ok: true, syncedNos };
+}
+
+export type SyncedPurchaseLinkLine = {
+	readonly id: Id<'order_lines'>;
+	readonly order: Id<'orders'>;
+	readonly product: Id<'products'>;
+	readonly purchase_order_no: string | null;
+};
+
+export type SyncedPurchaseLinkOrder<TLedger extends string = string> = {
+	readonly id: Id<'orders'>;
+	readonly direction: 'sales' | 'purchasing';
+	readonly ledger: TLedger;
+};
+
+export type ExistingPurchaseLinkRow = {
+	readonly id: Id<'order_line_purchase_links'>;
+	readonly revision: number;
+	readonly sales_line: Id<'order_lines'>;
+	readonly purchase_order: Id<'orders'> | null;
+	readonly purchase_order_line: Id<'order_lines'> | null;
+	readonly external_po_no: string | null;
+};
+
+export type MatchedPurchaseOrderRow<TLedger extends string = string> = {
+	readonly id: Id<'orders'>;
+	readonly ledger: TLedger;
+	readonly number: string;
+	readonly kingdee?: { readonly reference?: string | null | undefined } | null | undefined;
+};
+
+export type MatchedPurchaseOrderLineRow = {
+	readonly id: Id<'order_lines'>;
+	readonly order: Id<'orders'>;
+	readonly product: Id<'products'>;
+};
+
+/** Plans query filters for reconciling synced Kingdee sales-line `purchase_order_no` references into child links. */
+export function planSyncedPurchaseLinkQuery<
+	TLedger extends string,
+	TLine extends SyncedPurchaseLinkLine
+>(
+	lines: readonly TLine[],
+	ordersById: ReadonlyMap<Id<'orders'>, SyncedPurchaseLinkOrder<TLedger>>
+): {
+	readonly salesLines: readonly TLine[];
+	readonly lineIds: Id<'order_lines'>[];
+	readonly existingLimit: number;
+	readonly poWhere: {
+		readonly ledger: { readonly in: TLedger[] };
+		readonly direction: { readonly eq: 'purchasing' };
+		readonly archived: { readonly eq: false };
+		readonly or: (
+			| { readonly kingdee: { readonly contains: { readonly reference: string } } }
+			| { readonly number: { readonly eq: string } }
+		)[];
+	} | null;
+} | null {
+	const salesLines = lines.filter((l) => ordersById.get(l.order)?.direction === 'sales');
+	if (salesLines.length === 0) return null;
+	const lineIds = salesLines.map((l) => l.id);
+	const tokens = [
+		...new Set(salesLines.flatMap((l) => splitKingdeePurchaseRefs(l.purchase_order_no)))
+	];
+	const ledgers = [
+		...new Set(
+			salesLines.flatMap((l) => {
+				const ledger = ordersById.get(l.order)?.ledger;
+				return ledger ? [ledger] : [];
+			})
+		)
+	];
+	const poWhere =
+		tokens.length > 0 && ledgers.length > 0
+			? {
+					ledger: { in: ledgers },
+					direction: { eq: 'purchasing' as const },
+					archived: { eq: false as const },
+					or: tokens.flatMap((ref) => [
+						{ kingdee: { contains: { reference: ref } } },
+						{ number: { eq: ref } }
+					])
+				}
+			: null;
+	return {
+		salesLines,
+		lineIds,
+		existingLimit: Math.max(100, lineIds.length * 20),
+		poWhere
+	};
+}
+
+const purchaseLinkDiffKey = (entry: {
+	readonly purchase_order: Id<'orders'> | null;
+	readonly purchase_order_line: Id<'order_lines'> | null;
+	readonly external_po_no: string | null;
+}): string =>
+	`${entry.purchase_order ?? ''}|${entry.purchase_order_line ?? ''}|${entry.external_po_no ?? ''}`;
+
+/** Computes idempotent delete/create sets reconciling `order_line_purchase_links` against Kingdee `purchase_order_no`. */
+export function diffSyncedPurchaseLinks<TLedger extends string>(args: {
+	readonly salesLines: readonly SyncedPurchaseLinkLine[];
+	readonly ordersById: ReadonlyMap<Id<'orders'>, SyncedPurchaseLinkOrder<TLedger>>;
+	readonly existingLinks: readonly ExistingPurchaseLinkRow[];
+	readonly matchedPos: readonly MatchedPurchaseOrderRow<TLedger>[];
+	readonly poLines: readonly MatchedPurchaseOrderLineRow[];
+}): {
+	readonly toDelete: readonly {
+		readonly target: { readonly id: Id<'order_line_purchase_links'>; readonly revision: number };
+	}[];
+	readonly toCreate: readonly {
+		readonly sales_line: Id<'order_lines'>;
+		readonly purchase_order: Id<'orders'> | null;
+		readonly purchase_order_line: Id<'order_lines'> | null;
+		readonly external_po_no: string | null;
+	}[];
+} {
+	const linesByPo = new Map<Id<'orders'>, MatchedPurchaseOrderLineRow[]>();
+	for (const poLine of args.poLines) {
+		const list = linesByPo.get(poLine.order);
+		if (list) list.push(poLine);
+		else linesByPo.set(poLine.order, [poLine]);
+	}
+	const candidatesByLedger = new Map<TLedger, MatchedPurchaseOrderRow<TLedger>[]>();
+	for (const po of args.matchedPos) {
+		const list = candidatesByLedger.get(po.ledger);
+		if (list) list.push(po);
+		else candidatesByLedger.set(po.ledger, [po]);
+	}
+	const existingByLine = new Map<Id<'order_lines'>, ExistingPurchaseLinkRow[]>();
+	for (const row of args.existingLinks) {
+		const list = existingByLine.get(row.sales_line);
+		if (list) list.push(row);
+		else existingByLine.set(row.sales_line, [row]);
+	}
+
+	const toDelete: {
+		readonly target: { readonly id: Id<'order_line_purchase_links'>; readonly revision: number };
+	}[] = [];
+	const toCreate: {
+		readonly sales_line: Id<'order_lines'>;
+		readonly purchase_order: Id<'orders'> | null;
+		readonly purchase_order_line: Id<'order_lines'> | null;
+		readonly external_po_no: string | null;
+	}[] = [];
+
+	for (const line of args.salesLines) {
+		const order = args.ordersById.get(line.order);
+		if (!order) continue;
+		const candidates = (candidatesByLedger.get(order.ledger) ?? []).map((po) => ({
+			id: po.id,
+			number: po.number,
+			kingdee: po.kingdee,
+			lines: (linesByPo.get(po.id) ?? []).map((l) => ({ id: l.id, product: l.product }))
+		}));
+		const desired = parseKingdeePurchaseLinks({
+			purchaseOrderNo: line.purchase_order_no,
+			product: line.product,
+			purchaseOrders: candidates
+		});
+		const current = existingByLine.get(line.id) ?? [];
+		const desiredKeys = new Set(desired.map(purchaseLinkDiffKey));
+		const currentKeys = new Set(current.map(purchaseLinkDiffKey));
+		for (const row of current) {
+			if (!desiredKeys.has(purchaseLinkDiffKey(row))) {
+				toDelete.push({ target: { id: row.id, revision: row.revision } });
+			}
+		}
+		for (const item of desired) {
+			if (!currentKeys.has(purchaseLinkDiffKey(item))) {
+				toCreate.push({
+					sales_line: line.id,
+					purchase_order: item.purchase_order,
+					purchase_order_line: item.purchase_order_line,
+					external_po_no: item.external_po_no
+				});
+			}
+		}
+	}
+	return { toDelete, toCreate };
+}

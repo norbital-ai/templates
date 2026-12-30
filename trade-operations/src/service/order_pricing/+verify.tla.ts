@@ -3,8 +3,11 @@
 import { PlainDate, formatDecimalPlain, type Id } from '@norbital-ai/fuselage/pure';
 import type { InstanceId } from '@norbital-ai/fuselage';
 import {
+	buildFloorScopes,
 	evaluateOrderLineBatch,
 	evaluateReserveRefusal,
+	planPricingLookups,
+	planSalesFloorLookups,
 	reservedAfter,
 	sameDecimalText,
 	within
@@ -162,7 +165,44 @@ export function orderLinePricingAndReservationSound() {
 		afterReserved: reserveCase === 'above_open' ? '8.000' : '4.000',
 		kept
 	});
-	if (reserveCase === 'above_open') return refusal === 'errors.reserve_above_open';
-	if (reserveCase === 'wrong_owner') return refusal === 'errors.reserve_owner_only';
-	return refusal === null;
+	if (reserveCase === 'above_open' && refusal !== 'errors.reserve_above_open') return false;
+	if (reserveCase === 'wrong_owner' && refusal !== 'errors.reserve_owner_only') return false;
+	if (reserveCase === 'valid' && refusal !== null) return false;
+
+	// Pricing lookup planning and floor-scope projection invariants
+	const grpId = testId<'order_groups'>('grp-1');
+	const poOrderId = testId<'orders'>('po-1');
+	const lookupLines = [
+		{
+			order: orderId,
+			group: priceCase === 'valid' ? grpId : null,
+			batch_sequence: priceCase === 'ended' ? 1 : null,
+			product: prodId,
+			cells: { quantity: '10.000', unit_price: '113.0000', discount_pct: '0', tax_rate: '13' },
+			before: null
+		}
+	];
+	const lookups = planPricingLookups(lookupLines);
+	if (lookups.orderIds.length !== 1 || lookups.productIds.length !== 1) return false;
+	if (lookups.needGroups !== (priceCase === 'valid' || priceCase === 'ended')) return false;
+
+	const floorLookups = planSalesFloorLookups([
+		order,
+		{ ...order, id: poOrderId, direction: 'purchasing' as const }
+	]);
+	if (floorLookups.salesOrders.length !== 1 || floorLookups.warehouseIds.length !== 1) return false;
+
+	const scopes = buildFloorScopes({
+		salesOrders: floorLookups.salesOrders,
+		lines: lookupLines,
+		warehouseGroupById: new Map([[whId, priceCase === 'archived' ? null : 'SOUTH']])
+	});
+	if (priceCase === 'archived' && scopes.length !== 0) return false;
+	if (
+		priceCase !== 'archived' &&
+		(scopes.length !== 1 || scopes[0]?.group_code !== 'SOUTH' || scopes[0]?.products[0] !== prodId)
+	)
+		return false;
+
+	return true;
 }

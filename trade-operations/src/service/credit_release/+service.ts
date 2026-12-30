@@ -10,7 +10,7 @@ import {
 	type Id,
 	type ScaledDecimal
 } from '@norbital-ai/fuselage/pure';
-import type { Row } from '@norbital-ai/fuselage';
+import type { Actor, Row } from '@norbital-ai/fuselage';
 
 const compareAscii = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -859,4 +859,60 @@ export function planCreditReleaseMemberUpdates<TSet extends CreditReleaseSetShap
 		sets.push(set);
 	}
 	return { ok: true, sets };
+}
+
+export type CreditReleaseUpdateMode = 'approving' | 'sync' | 'member';
+
+/** Classifies a `credit_releases.update` write into approving re-check, Kingdee sync, or member request. */
+export const creditReleaseUpdateMode = (
+	approving: boolean,
+	actor: Actor
+): CreditReleaseUpdateMode =>
+	approving ? 'approving' : actor.kind === 'system' && 'sync' in actor.by ? 'sync' : 'member';
+
+/** Returns the distinct customer parties whose live credit snapshots must be read for this update batch. */
+export function creditReleaseUpdateParties(
+	mode: CreditReleaseUpdateMode,
+	changes: readonly CreditReleaseUpdateChange[]
+): readonly Id<'parties'>[] {
+	if (mode === 'sync') return [];
+	if (mode === 'approving') {
+		return [
+			...new Set(
+				changes.flatMap(({ before }) =>
+					before.approval_status === 'approved' && before.route === 'permanent'
+						? [before.party]
+						: []
+				)
+			)
+		];
+	}
+	return [
+		...new Set(
+			changes.flatMap(({ before, after }) =>
+				before.approval_status === 'none' && after.approval_status === 'approved'
+					? [after.party]
+					: []
+			)
+		)
+	];
+}
+
+/** Dispatches a `credit_releases.update` batch through approving validation, sync supersession, or member planning. */
+export function planCreditReleaseUpdates<TSet extends CreditReleaseSetShape>(
+	mode: CreditReleaseUpdateMode,
+	changes: readonly CreditReleaseUpdateChange<TSet>[],
+	credits: readonly CreditSnapshotCheck[]
+):
+	| { readonly ok: true; readonly sets: readonly (TSet & CreditReleaseSetShape)[] }
+	| CreditReleaseRefusal {
+	if (mode === 'approving') {
+		const check = validateCreditReleaseApproving(
+			changes.map(({ before }) => before),
+			credits
+		);
+		return check.ok ? { ok: true, sets: changes.map(({ set }) => set) } : check;
+	}
+	if (mode === 'sync') return planCreditReleaseSyncUpdates(changes);
+	return planCreditReleaseMemberUpdates(changes, credits);
 }

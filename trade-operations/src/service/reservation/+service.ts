@@ -6,20 +6,25 @@ import {
 	cmpDecimal,
 	formatDecimalPlain,
 	mulDecimal,
+	parseDecimal,
 	parseDecimalUnsafe,
 	subDecimal,
 	type Id,
 	type ScaledDecimal
 } from '@norbital-ai/fuselage/pure';
-import type { QueryRow } from '@norbital-ai/fuselage';
+import type { LocalizedMessage, MessageKey, QueryRow } from '@norbital-ai/fuselage';
 import { deliveryMoves } from '../delivery_state/+service.js';
 import { amount, concerned, type Staff } from '../order_notices/+service.js';
+import { kingdeeEnded } from '../order_state/+service.js';
 import { project, type Delivery, type OpenLine } from '../projection/+service.js';
 import {
 	DEFAULT_STOCK_FRESH_MINUTES,
 	displayUnit,
+	fixedQty3,
 	formatQty,
 	qtyToDisplay,
+	regionKeyOf,
+	regionLabelOf,
 	toBaseQty,
 	unitRatio
 } from '../quantities/+service.js';
@@ -778,3 +783,472 @@ export const reservationActions = (
 		...(mayGive ? (['give'] as const) : [])
 	];
 };
+
+// ── Reservation transfer (`give_reserved` & `give_targets`) pure planning and selection kernels ──
+
+const compareAscii = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Deterministic natural numeric comparator (replaces `Intl.Collator('en', { numeric: true })`). */
+function naturalCompare(a: string, b: string): number {
+	if (a === b) return 0;
+	const partsA = a.match(/\d+|\D+/g) ?? [];
+	const partsB = b.match(/\d+|\D+/g) ?? [];
+	const len = Math.min(partsA.length, partsB.length);
+	for (let i = 0; i < len; i++) {
+		const pa = partsA[i] ?? '';
+		const pb = partsB[i] ?? '';
+		if (pa === pb) continue;
+		const aNum = /^\d+$/.test(pa);
+		const bNum = /^\d+$/.test(pb);
+		if (aNum && bNum) {
+			const na = BigInt(pa);
+			const nb = BigInt(pb);
+			if (na !== nb) return na < nb ? -1 : 1;
+			if (pa.length !== pb.length) return pa.length - pb.length;
+			continue;
+		}
+		return compareAscii(pa, pb);
+	}
+	return partsA.length - partsB.length;
+}
+
+const localized = (
+	key: MessageKey,
+	values?: { readonly [name: string]: string | number }
+): LocalizedMessage => (values === undefined ? { key } : { key, values });
+
+const normalizeDecimalInput = (raw: string): string => {
+	const trimmed = raw.trim();
+	const withLead = trimmed.startsWith('.')
+		? `0${trimmed}`
+		: trimmed.startsWith('+.')
+			? `+0${trimmed.slice(1)}`
+			: trimmed.startsWith('-.')
+				? `-0${trimmed.slice(1)}`
+				: trimmed;
+	return withLead.replace(/^([+-]?\d+)\.([eE][+-]?\d+)?$/, '$1$2');
+};
+
+export type TransferRequestRefusalKey =
+	| 'errors.reserve_owner_only'
+	| 'errors.order_archived'
+	| 'errors.give_same_line'
+	| 'errors.give_positive';
+
+export type TransferRequestCheck =
+	| { readonly ok: false; readonly key: TransferRequestRefusalKey }
+	| {
+			readonly ok: true;
+			readonly giver: Id<'sys_user'>;
+			readonly toLineId: Id<'order_lines'>;
+			readonly amount: ScaledDecimal;
+	  };
+
+/** Pre-query request validation for `give_reserved`: authenticated member, valid distinct target line, positive amount. */
+export function validateTransferRequest(input: {
+	readonly giver: Id<'sys_user'> | null;
+	readonly fromLineId: Id<'order_lines'>;
+	readonly toLineId: Id<'order_lines'> | null;
+	readonly amountRaw: string;
+}): TransferRequestCheck {
+	if (input.giver === null) return { ok: false, key: 'errors.reserve_owner_only' };
+	if (input.toLineId === null) return { ok: false, key: 'errors.order_archived' };
+	if (input.fromLineId === input.toLineId) return { ok: false, key: 'errors.give_same_line' };
+	const parsed = parseDecimal(normalizeDecimalInput(input.amountRaw));
+	if (parsed === undefined || cmpDecimal(parsed, DECIMAL_ZERO) <= 0)
+		return { ok: false, key: 'errors.give_positive' };
+	return {
+		ok: true,
+		giver: input.giver,
+		toLineId: input.toLineId,
+		amount: parsed
+	};
+}
+
+export type TransferLineInput = {
+	readonly id: Id<'order_lines'>;
+	readonly revision: number;
+	readonly product: Id<'products'>;
+	readonly unit: string;
+	readonly reserved: string;
+	readonly open_qty: string | null;
+	readonly $approval?: unknown;
+	readonly group: {
+		readonly sequence: number;
+		readonly estimated_delivery_date: PlainDate;
+	} | null;
+};
+
+export type TransferOrderInput = {
+	readonly id: Id<'orders'>;
+	readonly number: string;
+	readonly direction: 'sales' | 'purchasing';
+	readonly owner: Id<'sys_user'> | null;
+	readonly warehouse: Id<'warehouses'> | null;
+	readonly archived: boolean;
+	readonly active: boolean;
+	readonly estimated_delivery_date: PlainDate | null;
+	readonly kingdee: {
+		readonly status: 'draft' | 'issued' | 'void';
+		readonly closed: boolean;
+		readonly owner_verified?: boolean | null;
+	} | null;
+	readonly $approval?: unknown;
+};
+
+export type TransferWarehouseInput = {
+	readonly id: Id<'warehouses'>;
+	readonly name: string;
+	readonly group_code?: string | null;
+	readonly group_name?: string | null;
+};
+
+export type TransferUserInput = {
+	readonly id: Id<'sys_user'>;
+	readonly admin: boolean;
+	readonly team: Id<'sys_team'> | null;
+	readonly name?: string | null;
+	readonly email?: string | null;
+};
+
+export type TransferPlanRefusalKey =
+	| 'errors.order_archived'
+	| 'errors.give_held'
+	| 'errors.reserve_sales_only'
+	| 'errors.give_manager_only'
+	| 'errors.kingdee_ended'
+	| 'errors.give_unbalanced'
+	| 'errors.reserve_no_warehouse'
+	| 'errors.give_region_mismatch'
+	| 'errors.reserve_late'
+	| 'errors.unit_mismatch'
+	| 'errors.give_positive'
+	| 'errors.give_exceeds_reserved'
+	| 'errors.reserve_above_open';
+
+export type TransferNotice = {
+	readonly to: readonly { readonly user: Id<'sys_user'> }[];
+	readonly title: LocalizedMessage;
+	readonly description: LocalizedMessage;
+	readonly link: { readonly path: string };
+	readonly once: string;
+};
+
+export type ReservationTransferPlan =
+	| { readonly ok: false; readonly key: TransferPlanRefusalKey }
+	| {
+			readonly ok: true;
+			readonly fromNext: string;
+			readonly toNext: string;
+			readonly updates: readonly [
+				{
+					readonly target: { readonly id: Id<'order_lines'>; readonly revision: number };
+					readonly set: { readonly reserved: string };
+				},
+				{
+					readonly target: { readonly id: Id<'order_lines'>; readonly revision: number };
+					readonly set: { readonly reserved: string };
+				}
+			];
+			readonly notices: readonly TransferNotice[];
+	  };
+
+/**
+ * Pure execution planner for `give_reserved`:
+ * enforces approval locks, sales direction, Manager-only team authorization, active/non-archived state,
+ * same product and warehouse region, non-lapsed delivery dates, unit conversion, reserve/open bounds,
+ * exact zero-sum balance after 3-decimal storage rounding, and dual-party notification payloads.
+ */
+export function planReservationTransfer(input: {
+	readonly giver: Id<'sys_user'>;
+	readonly amount: ScaledDecimal;
+	readonly unit: string;
+	readonly today: PlainDate;
+	readonly fromLine: TransferLineInput;
+	readonly toLine: TransferLineInput;
+	readonly fromOrder: TransferOrderInput | undefined;
+	readonly toOrder: TransferOrderInput | undefined;
+	readonly warehouses: readonly TransferWarehouseInput[];
+	readonly callerUser: TransferUserInput | null;
+	readonly fromOwnerUser: {
+		readonly id: Id<'sys_user'>;
+		readonly team: Id<'sys_team'> | null;
+	} | null;
+	readonly teams: readonly TeamTreeNode[];
+	readonly product: { readonly id: Id<'products'>; readonly name: string } | null;
+}): ReservationTransferPlan {
+	const {
+		giver,
+		amount: amountVal,
+		unit,
+		today,
+		fromLine,
+		toLine,
+		fromOrder,
+		toOrder,
+		warehouses,
+		callerUser,
+		fromOwnerUser,
+		teams,
+		product
+	} = input;
+	if (!fromOrder || !toOrder) return { ok: false, key: 'errors.order_archived' };
+	if (fromLine.$approval || toLine.$approval || fromOrder.$approval || toOrder.$approval)
+		return { ok: false, key: 'errors.give_held' };
+	if (fromOrder.direction !== 'sales' || toOrder.direction !== 'sales')
+		return { ok: false, key: 'errors.reserve_sales_only' };
+	if (fromOrder.kingdee && fromOrder.kingdee.owner_verified !== true)
+		return { ok: false, key: 'errors.give_manager_only' };
+	if (!canManageTransfer({ caller: callerUser, fromOwner: fromOwnerUser, teams }))
+		return { ok: false, key: 'errors.give_manager_only' };
+	if (fromOrder.archived || toOrder.archived) return { ok: false, key: 'errors.order_archived' };
+	if (!fromOrder.active || !toOrder.active || kingdeeEnded(fromOrder) || kingdeeEnded(toOrder))
+		return { ok: false, key: 'errors.kingdee_ended' };
+	if (fromLine.product !== toLine.product) return { ok: false, key: 'errors.give_unbalanced' };
+
+	const regionOf = new Map(warehouses.map((warehouse) => [warehouse.id, regionKeyOf(warehouse)]));
+	const fromRegion = fromOrder.warehouse ? (regionOf.get(fromOrder.warehouse) ?? null) : null;
+	const toRegion = toOrder.warehouse ? (regionOf.get(toOrder.warehouse) ?? null) : null;
+	if (fromRegion === null || toRegion === null)
+		return { ok: false, key: 'errors.reserve_no_warehouse' };
+	if (fromRegion !== toRegion) return { ok: false, key: 'errors.give_region_mismatch' };
+
+	const fromDate =
+		fromLine.group?.estimated_delivery_date ?? fromOrder.estimated_delivery_date ?? null;
+	const toDate = toLine.group?.estimated_delivery_date ?? toOrder.estimated_delivery_date ?? null;
+	if (fromDate === null || fromDate < today || toDate === null || toDate < today)
+		return { ok: false, key: 'errors.reserve_late' };
+
+	const drop = toBaseQty(amountVal, unit, fromLine.unit);
+	const add = toBaseQty(amountVal, unit, toLine.unit);
+	if (drop === null || add === null) return { ok: false, key: 'errors.unit_mismatch' };
+	if (cmpDecimal(drop, DECIMAL_ZERO) <= 0 || cmpDecimal(add, DECIMAL_ZERO) <= 0)
+		return { ok: false, key: 'errors.give_positive' };
+
+	const fromBefore = parseDecimalUnsafe(fromLine.reserved);
+	const toBefore = parseDecimalUnsafe(toLine.reserved);
+	const toOpen = parseDecimalUnsafe(toLine.open_qty ?? '0');
+	if (cmpDecimal(drop, fromBefore) > 0) return { ok: false, key: 'errors.give_exceeds_reserved' };
+	const toAfter = addDecimal(toBefore, add);
+	if (cmpDecimal(toAfter, toOpen) > 0) return { ok: false, key: 'errors.reserve_above_open' };
+
+	const fromAfter = subDecimal(fromBefore, drop);
+	const fromNext = fixedQty3(fromAfter);
+	const toNext = fixedQty3(toAfter);
+
+	const balance = evaluateTransferBalance([
+		{
+			row: 0,
+			product: fromLine.product,
+			regionKey: fromRegion,
+			unit: fromLine.unit,
+			before: fromLine.reserved,
+			after: fromNext
+		},
+		{
+			row: 1,
+			product: toLine.product,
+			regionKey: toRegion,
+			unit: toLine.unit,
+			before: toLine.reserved,
+			after: toNext
+		}
+	]);
+	if (balance.kind !== 'balanced')
+		return { ok: false, key: balance.kind === 'invalid' ? balance.key : 'errors.give_unbalanced' };
+
+	const notices: TransferNotice[] = [];
+	const recipient = toOrder.owner;
+	const originalHolder = fromOrder.owner;
+	if (product) {
+		const rawQty = formatQty(amountVal);
+		const shownQty = qtyToDisplay(rawQty, unit) ?? rawQty;
+		const shownUnit = displayUnit(unit, 'en') || unit;
+		const fromBatch = fromLine.group ? ` B${fromLine.group.sequence}` : '';
+		const toBatch = toLine.group ? ` B${toLine.group.sequence}` : '';
+		const said = {
+			sender: callerUser?.name?.trim() || (callerUser?.email ?? ''),
+			quantity: `${shownQty} ${shownUnit}`,
+			product: product.name,
+			region: regionLabelOf(fromRegion, warehouses) ?? '',
+			from_order: `${fromOrder.number}${fromBatch}`,
+			to_order: `${toOrder.number}${toBatch}`
+		};
+		if (recipient !== null && recipient !== giver) {
+			notices.push({
+				to: [{ user: recipient }],
+				title: localized('notifications.stock.given_title', said),
+				description: localized('notifications.stock.given_body', said),
+				link: { path: `/app/logistics/warehouse/stock?tab=stock&product=${product.id}` },
+				once: `give:${giver}:${recipient}:${fromLine.id}:${toLine.id}:${fromLine.revision}`
+			});
+		}
+		if (originalHolder !== null && originalHolder !== giver && originalHolder !== recipient) {
+			notices.push({
+				to: [{ user: originalHolder }],
+				title: localized('notifications.stock.transferred_from_title', said),
+				description: localized('notifications.stock.transferred_from_body', said),
+				link: { path: `/app/logistics/warehouse/stock?tab=stock&product=${product.id}` },
+				once: `give-from:${giver}:${originalHolder}:${fromLine.id}:${toLine.id}:${fromLine.revision}`
+			});
+		}
+	}
+
+	return {
+		ok: true,
+		fromNext,
+		toNext,
+		updates: [
+			{ target: { id: fromLine.id, revision: fromLine.revision }, set: { reserved: fromNext } },
+			{ target: { id: toLine.id, revision: toLine.revision }, set: { reserved: toNext } }
+		],
+		notices
+	};
+}
+
+export type TransferSourceRefusalKey =
+	| 'errors.order_archived'
+	| 'errors.reserve_sales_only'
+	| 'errors.give_manager_only'
+	| 'errors.kingdee_ended'
+	| 'errors.reserve_no_warehouse'
+	| 'errors.reserve_late'
+	| 'errors.give_held';
+
+export type TransferSourceCheck =
+	| { readonly kind: 'refuse'; readonly key: TransferSourceRefusalKey }
+	| { readonly kind: 'empty' }
+	| { readonly kind: 'ready'; readonly fromRegion: string };
+
+/**
+ * Pure source-line eligibility validator for `give_targets`:
+ * verifies sales direction, Kingdee owner verification, Manager-only team scope, active/non-archived state,
+ * warehouse region, delivery date >= today, no pending approval, and positive reserved quantity.
+ */
+export function validateTransferSource(input: {
+	readonly fromLine: Pick<TransferLineInput, 'reserved' | '$approval' | 'group'>;
+	readonly fromOrder: TransferOrderInput | undefined;
+	readonly callerUser: TransferUserInput | null;
+	readonly ownerUser: { readonly id: Id<'sys_user'>; readonly team: Id<'sys_team'> | null } | null;
+	readonly teams: readonly TeamTreeNode[];
+	readonly warehouses: readonly TransferWarehouseInput[];
+	readonly today: PlainDate;
+}): TransferSourceCheck {
+	const { fromLine, fromOrder, callerUser, ownerUser, teams, warehouses, today } = input;
+	if (!fromOrder) return { kind: 'refuse', key: 'errors.order_archived' };
+	if (fromOrder.direction !== 'sales') return { kind: 'refuse', key: 'errors.reserve_sales_only' };
+	if (fromOrder.kingdee && fromOrder.kingdee.owner_verified !== true)
+		return { kind: 'refuse', key: 'errors.give_manager_only' };
+	if (!canManageTransfer({ caller: callerUser, fromOwner: ownerUser, teams }))
+		return { kind: 'refuse', key: 'errors.give_manager_only' };
+	if (fromOrder.archived) return { kind: 'refuse', key: 'errors.order_archived' };
+	if (!fromOrder.active || kingdeeEnded(fromOrder))
+		return { kind: 'refuse', key: 'errors.kingdee_ended' };
+
+	const regionOf = new Map(warehouses.map((warehouse) => [warehouse.id, regionKeyOf(warehouse)]));
+	const fromRegion = fromOrder.warehouse ? (regionOf.get(fromOrder.warehouse) ?? null) : null;
+	if (fromRegion === null) return { kind: 'refuse', key: 'errors.reserve_no_warehouse' };
+
+	const fromDate =
+		fromLine.group?.estimated_delivery_date ?? fromOrder.estimated_delivery_date ?? null;
+	if (fromDate === null || fromDate < today) return { kind: 'refuse', key: 'errors.reserve_late' };
+	if (fromLine.$approval || fromOrder.$approval) return { kind: 'refuse', key: 'errors.give_held' };
+	if (cmpDecimal(parseDecimalUnsafe(fromLine.reserved), DECIMAL_ZERO) <= 0)
+		return { kind: 'empty' };
+	return { kind: 'ready', fromRegion };
+}
+
+export type TransferTargetCandidateLine = {
+	readonly id: Id<'order_lines'>;
+	readonly order: { readonly id: Id<'orders'> } | null;
+	readonly unit: string;
+	readonly open_qty: string | null;
+	readonly reserved: string;
+	readonly created_at: string;
+	readonly $approval?: unknown;
+	readonly group: {
+		readonly sequence: number;
+		readonly estimated_delivery_date: PlainDate;
+	} | null;
+};
+
+export type TransferTargetCandidateOrder = TransferOrderInput & {
+	readonly owner_name: string | null;
+	readonly ordered_on: PlainDate | null;
+};
+
+export type TransferTargetRow = {
+	readonly line: Id<'order_lines'>;
+	readonly order_number: string;
+	readonly batch_label: string;
+	readonly date: PlainDate;
+	readonly owner_name: string;
+	readonly own: boolean;
+	readonly unit: string;
+	readonly open_qty: string;
+	readonly reserved: string;
+	readonly rest: string;
+	readonly ordered_on: string;
+	readonly created_at: string;
+};
+
+/**
+ * Pure target selection & deterministic ordering for `give_targets`:
+ * keeps active, non-held, non-ended, same-region, unit-compatible sales deliveries dated >= `today`
+ * with positive remaining unreserved open quantity (`open_qty - reserved > 0`), ordered by
+ * `(date, ordered_on || '9999-12-31', created_at, naturalCompare(order_number))`.
+ */
+export function selectTransferTargets(input: {
+	readonly fromLineId: Id<'order_lines'>;
+	readonly fromUnit: string;
+	readonly fromRegion: string;
+	readonly caller: Id<'sys_user'>;
+	readonly today: PlainDate;
+	readonly warehouses: readonly TransferWarehouseInput[];
+	readonly candidates: readonly TransferTargetCandidateLine[];
+	readonly orders: readonly TransferTargetCandidateOrder[];
+}): readonly TransferTargetRow[] {
+	const { fromLineId, fromUnit, fromRegion, caller, today, warehouses, candidates, orders } = input;
+	const regionOf = new Map(warehouses.map((warehouse) => [warehouse.id, regionKeyOf(warehouse)]));
+	const orderById = new Map(orders.map((order) => [order.id, order]));
+
+	return candidates
+		.flatMap((row): readonly TransferTargetRow[] => {
+			if (row.id === fromLineId || row.$approval) return [];
+			const order = row.order ? orderById.get(row.order.id) : undefined;
+			if (!order || order.$approval || order.archived || !order.active || kingdeeEnded(order))
+				return [];
+			const region = order.warehouse ? (regionOf.get(order.warehouse) ?? null) : null;
+			if (region !== fromRegion) return [];
+			const date = row.group?.estimated_delivery_date ?? order.estimated_delivery_date ?? null;
+			if (date === null || date < today) return [];
+			if (toBaseQty('1', fromUnit, row.unit) === null) return [];
+			const open = parseDecimalUnsafe(row.open_qty ?? '0');
+			const reserved = parseDecimalUnsafe(row.reserved);
+			const rest = subDecimal(open, reserved);
+			if (cmpDecimal(rest, DECIMAL_ZERO) <= 0) return [];
+			return [
+				{
+					line: row.id,
+					order_number: order.number,
+					batch_label: row.group ? `B${row.group.sequence}` : '',
+					date,
+					owner_name: order.owner_name ?? '',
+					own: order.owner === caller,
+					unit: row.unit,
+					open_qty: row.open_qty ?? '0',
+					reserved: row.reserved,
+					rest: formatQty(rest),
+					ordered_on: order.ordered_on ?? '',
+					created_at: new Date(row.created_at).toISOString()
+				}
+			];
+		})
+		.toSorted(
+			(a, b) =>
+				compareAscii(a.date, b.date) ||
+				compareAscii(a.ordered_on || '9999-12-31', b.ordered_on || '9999-12-31') ||
+				compareAscii(a.created_at, b.created_at) ||
+				naturalCompare(a.order_number, b.order_number)
+		);
+}

@@ -2,6 +2,7 @@
 import type { Actor, LocalizedMessage, MessageKey, Row } from '@norbital-ai/fuselage';
 import type { Id } from '@norbital-ai/fuselage/pure';
 import type { CreditReleaseDeliveryItem } from '../credit_release/+service.js';
+import { kingdeeEnded } from '../order_state/+service.js';
 import { displayUnit, qtyToDisplay } from '../quantities/+service.js';
 
 type Member = Id<'sys_user'>;
@@ -700,4 +701,290 @@ export function buildOrderStandings(
 			return [order.id, { id: order.id, owner: order.owner, label, deliveries }];
 		})
 	);
+}
+
+export type CreditReleaseUpdateEffectChange = {
+	readonly before: Pick<Row<'credit_releases'>, 'source_status' | 'approval_status' | 'deliveries'>;
+	readonly after: CreditReleaseEvent['release'] &
+		Pick<
+			Row<'credit_releases'>,
+			'source_status' | 'approval_status' | 'approved_fids' | 'deliveries' | 'updated_at'
+		>;
+};
+
+/** Derives all credit-release notification events (`credit_approved`, `credit_superseded`, `credit_bypassed`, `credit_blocked`) for an update batch. */
+export function creditReleaseUpdateEvents(
+	changes: readonly CreditReleaseUpdateEffectChange[]
+): readonly CreditReleaseEvent[] {
+	const events: CreditReleaseEvent[] = [];
+	for (const { before, after } of changes) {
+		const prevStatus = new Map(before.deliveries.map((d) => [d.fid, d.status]));
+		if (before.approval_status === 'none' && after.approval_status === 'approved') {
+			const chosen = new Set(after.approved_fids ?? []);
+			const approvedDeliveries = after.deliveries.filter(
+				(d) => chosen.size === 0 || chosen.has(d.fid)
+			);
+			if (approvedDeliveries.length > 0)
+				events.push({
+					action: 'credit_approved',
+					release: after,
+					deliveries: approvedDeliveries,
+					at: after.updated_at
+				});
+		}
+		if (
+			before.approval_status === 'approved' &&
+			before.source_status === 'blocked' &&
+			after.source_status === 'blocked' &&
+			after.approval_status === 'none'
+		) {
+			const stillBlocked = after.deliveries.filter((d) => d.status === 'blocked');
+			if (stillBlocked.length > 0)
+				events.push({
+					action: 'credit_superseded',
+					release: after,
+					deliveries: stillBlocked
+				});
+		}
+		const newlyBypassed = after.deliveries.filter(
+			(d) => prevStatus.get(d.fid) !== 'bypassed' && d.status === 'bypassed'
+		);
+		if (newlyBypassed.length > 0)
+			events.push({ action: 'credit_bypassed', release: after, deliveries: newlyBypassed });
+		const newlyBlocked = after.deliveries.filter(
+			(d) => prevStatus.get(d.fid) !== 'blocked' && d.status === 'blocked'
+		);
+		if (newlyBlocked.length > 0)
+			events.push({ action: 'credit_blocked', release: after, deliveries: newlyBlocked });
+	}
+	return events;
+}
+
+export type OrderHeaderTermKey = (typeof ORDER_HEADER_TERMS)[number];
+
+export type OrderHeaderFactRow = Pick<
+	Row<'orders'>,
+	OrderHeaderTermKey | 'party_name' | 'owner_name'
+>;
+
+export type OrderHeaderFactChange = {
+	readonly before: OrderHeaderFactRow;
+	readonly after: OrderHeaderFactRow;
+};
+
+/** Computes changed header term keys per order and collects distinct reference IDs needing display-name lookups. */
+export function planOrderHeaderFactLookups(
+	changes: readonly OrderHeaderFactChange[],
+	isSystem: boolean
+): {
+	readonly edits: readonly (readonly OrderHeaderTermKey[])[];
+	readonly warehouses: readonly Id<'warehouses'>[];
+	readonly members: readonly Member[];
+	readonly settlements: readonly Id<'settlements'>[];
+	readonly contacts: readonly Id<'contacts'>[];
+} {
+	const edits = changes.map(({ before, after }) =>
+		ORDER_HEADER_TERMS.filter(
+			(key) =>
+				JSON.stringify(before[key]) !== JSON.stringify(after[key]) &&
+				!(isSystem && before[key] === null)
+		)
+	);
+	const named = <
+		K extends 'warehouse' | 'owner' | 'logistics_handler' | 'payment_terms' | 'contact'
+	>(
+		key: K
+	) => [
+		...new Set(
+			changes.flatMap(({ before, after }, i) =>
+				edits[i]?.includes(key) ? [before[key] ?? [], after[key] ?? []].flat() : []
+			)
+		)
+	];
+	return {
+		edits,
+		warehouses: named('warehouse'),
+		members: [...new Set([...named('owner'), ...named('logistics_handler')])],
+		settlements: named('payment_terms'),
+		contacts: named('contact')
+	};
+}
+
+/** Formats changed order header fields into human-readable `before → after` notice facts (`null` when no header term changed). */
+export function formatOrderHeaderFacts(
+	changes: readonly OrderHeaderFactChange[],
+	edits: readonly (readonly OrderHeaderTermKey[])[],
+	names: ReadonlyMap<string, string | null>
+): readonly (readonly string[] | null)[] {
+	return changes.map(({ before, after }, i) => {
+		const keys = edits[i] ?? [];
+		if (keys.length === 0) return null;
+		return keys.flatMap((key) => {
+			switch (key) {
+				case 'party':
+					return [moved(before.party_name, after.party_name)];
+				case 'owner':
+					return [
+						moved(
+							names.get(before.owner) ?? before.owner_name,
+							names.get(after.owner) ?? after.owner_name
+						)
+					];
+				case 'warehouse':
+				case 'logistics_handler':
+				case 'payment_terms':
+				case 'contact':
+					return [
+						moved(
+							names.get(before[key] ?? '') ?? before[key],
+							names.get(after[key] ?? '') ?? after[key]
+						)
+					];
+				case 'ordered_on':
+				case 'estimated_delivery_date':
+				case 'currency':
+				case 'party_order_no':
+				case 'payment_time':
+				case 'delivery_address':
+				case 'contract_remarks':
+					return [moved(before[key], after[key])];
+				case 'direction':
+				case 'tax_inclusive':
+				case 'trade':
+					return [];
+			}
+		});
+	});
+}
+
+export type OrderUpdateEffectRow = Pick<
+	Row<'orders'>,
+	'id' | 'revision' | 'owner' | 'linked' | 'archived' | 'kingdee' | 'created_at' | 'updated_at'
+>;
+
+export type OrderUpdateEffectChange = {
+	readonly before: OrderUpdateEffectRow;
+	readonly after: OrderUpdateEffectRow;
+};
+
+export type OrderUpdateEffectLine = Line &
+	Pick<Row<'order_lines'>, 'id' | 'order' | 'created_at' | 'updated_at'>;
+
+/** Identifies lines modified in the same transaction as a header edit so their pre-update snapshot can be fetched. */
+export function planEditedOrderLineSnapshot(
+	changes: readonly {
+		readonly before: Pick<Row<'orders'>, 'updated_at'>;
+		readonly after: Pick<Row<'orders'>, 'id' | 'updated_at'>;
+	}[],
+	facts: readonly (readonly string[] | null)[],
+	currentLines: readonly Pick<Row<'order_lines'>, 'id' | 'order' | 'created_at' | 'updated_at'>[]
+): {
+	readonly editedLineIds: readonly Id<'order_lines'>[];
+	readonly earliestBefore: Row<'orders'>['updated_at'] | undefined;
+} {
+	const currentByOrder = Map.groupBy(currentLines, (line) => line.order);
+	const editedLineIds: Id<'order_lines'>[] = [];
+	const beforeTimes: Row<'orders'>['updated_at'][] = [];
+	for (const [i, { before, after }] of changes.entries()) {
+		if (!facts[i]) continue;
+		const lines = currentByOrder.get(after.id) ?? [];
+		const updated = lines.filter(
+			(line) => line.updated_at === after.updated_at && line.created_at !== after.updated_at
+		);
+		if (updated.length > 0 && before.updated_at < after.updated_at) {
+			beforeTimes.push(before.updated_at);
+			for (const line of updated) editedLineIds.push(line.id);
+		}
+	}
+	return {
+		editedLineIds: [...new Set(editedLineIds)],
+		earliestBefore: beforeTimes.toSorted(compareAscii)[0]
+	};
+}
+
+/** Merges header and nested line edits into order lifecycle notice events and identifies orders newly ended in Kingdee. */
+export function buildOrderUpdateEffectEvents(
+	changes: readonly OrderUpdateEffectChange[],
+	facts: readonly (readonly string[] | null)[],
+	currentLines: readonly OrderUpdateEffectLine[],
+	prevLines: readonly (Line & Pick<Row<'order_lines'>, 'id'>)[]
+): {
+	readonly events: readonly DirectOrderEvent[];
+	readonly endedOrderIds: readonly Id<'orders'>[];
+} {
+	const currentByOrder = Map.groupBy(currentLines, (line) => line.order);
+	const prevById = new Map(prevLines.map((line) => [line.id, line]));
+	const extraLineFacts = new Map<Id<'orders'>, string[]>();
+	for (const [i, { after }] of changes.entries()) {
+		if (!facts[i]) continue;
+		const lines = currentByOrder.get(after.id) ?? [];
+		const added: string[] = [];
+		for (const line of lines) {
+			if (line.created_at === after.updated_at && line.created_at !== after.created_at) {
+				added.push(`+ ${lineFact(line)}`);
+			} else if (line.updated_at === after.updated_at && line.updated_at !== after.created_at) {
+				const old = prevById.get(line.id);
+				if (old) added.push(...lineFacts(old, line));
+			}
+		}
+		if (added.length > 0) extraLineFacts.set(after.id, added);
+	}
+	const events = changes.flatMap(({ before, after }, i): readonly DirectOrderEvent[] => {
+		const order = after.id;
+		const edit = facts[i];
+		const lineChanges = extraLineFacts.get(order) ?? [];
+		const combined = [...(edit ?? []), ...lineChanges];
+		return [
+			...(combined.length > 0
+				? [
+						{
+							action: 'edited' as const,
+							order,
+							facts: combined,
+							...(after.owner === before.owner ? {} : { former_owner: before.owner }),
+							recordIds: [order],
+							at: after.updated_at,
+							dedupe: `edited:${order}:${after.revision}`
+						}
+					]
+				: []),
+			...(!before.linked && after.linked
+				? [
+						{
+							action: 'sent' as const,
+							order,
+							recordIds: [order],
+							at: after.updated_at,
+							dedupe: `sent:${order}:${after.revision}`
+						}
+					]
+				: []),
+			...(kingdeeEnded(after) && !kingdeeEnded(before)
+				? [
+						{
+							action: 'ended' as const,
+							order,
+							recordIds: [order],
+							at: after.updated_at,
+							dedupe: `ended:${order}:${after.revision}`
+						}
+					]
+				: []),
+			...(after.archived === before.archived
+				? []
+				: [
+						{
+							action: after.archived ? ('archived' as const) : ('restored' as const),
+							order,
+							recordIds: [order],
+							at: after.updated_at,
+							dedupe: `${after.archived ? 'archived' : 'restored'}:${order}:${after.revision}`
+						}
+					])
+		];
+	});
+	const endedOrderIds = changes.flatMap(({ before, after }) =>
+		kingdeeEnded(after) && !kingdeeEnded(before) ? [after.id] : []
+	);
+	return { events, endedOrderIds };
 }

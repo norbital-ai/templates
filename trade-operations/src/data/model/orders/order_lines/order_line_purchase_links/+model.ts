@@ -1,38 +1,36 @@
 import { Effect } from 'effect';
 import { model, type EffectCtx, type Id, type Row, type WriteCtx } from '@norbital-ai/fuselage';
 import {
+	collectPurchaseLinkBatchIds,
 	formatKingdeePurchaseLinks,
-	validatePurchaseLink
+	validatePurchaseLinkBatch,
+	type PurchaseLinkBatchEntry,
+	type PurchaseLinkBatchValidationResult
 } from '../../../../../service/purchase_link/+service.js';
+
+const refusePurchaseLink = (
+	refusal: Extract<PurchaseLinkBatchValidationResult, { readonly ok: false }>,
+	ctx: Pick<WriteCtx<'order_line_purchase_links'>, 'refuse'>
+) =>
+	ctx.refuse(
+		refusal.key,
+		refusal.field === undefined ? { row: refusal.row } : { row: refusal.row, field: refusal.field }
+	);
 
 const validateLinkBatch = Effect.fnUntraced(function* (
 	ctx: WriteCtx<'order_line_purchase_links'>,
-	entries: readonly {
-		readonly row: number;
-		readonly salesLineId: Id<'order_lines'>;
-		readonly purchaseOrderId: Id<'orders'> | null;
-		readonly purchaseOrderLineId: Id<'order_lines'> | null;
-		readonly externalPoNo: string | null;
-	}[]
+	entries: readonly PurchaseLinkBatchEntry[]
 ) {
-	const salesLineIds = [...new Set(entries.map((e) => e.salesLineId))];
-	const poIds = [
-		...new Set(entries.flatMap((e) => (e.purchaseOrderId ? [e.purchaseOrderId] : [])))
-	];
-	const poLineIds = [
-		...new Set(entries.flatMap((e) => (e.purchaseOrderLineId ? [e.purchaseOrderLineId] : [])))
-	];
+	if (entries.length === 0) return;
+	const { salesLineIds, poIds, poLineIds } = collectPurchaseLinkBatchIds(entries);
 	const { salesLines, pos, poLines } = yield* Effect.all(
 		{
-			salesLines:
-				salesLineIds.length > 0
-					? ctx.query.order_lines({
-							name: 'row',
-							where: { id: { in: salesLineIds } },
-							as_of: 'write',
-							limit: salesLineIds.length
-						})
-					: Effect.succeed({ rows: [] }),
+			salesLines: ctx.query.order_lines({
+				name: 'row',
+				where: { id: { in: salesLineIds } },
+				as_of: 'write',
+				limit: salesLineIds.length
+			}),
 			pos:
 				poIds.length > 0
 					? ctx.query.orders({
@@ -52,7 +50,6 @@ const validateLinkBatch = Effect.fnUntraced(function* (
 		},
 		{ concurrency: 'unbounded' }
 	);
-	const salesLineById = new Map(salesLines.rows.map((l) => [l.id, l]));
 	const orderIds = [...new Set(salesLines.rows.map((l) => l.order))];
 	const salesOrders =
 		orderIds.length > 0
@@ -63,43 +60,14 @@ const validateLinkBatch = Effect.fnUntraced(function* (
 					limit: orderIds.length
 				})).rows
 			: [];
-	const salesOrderById = new Map(salesOrders.map((o) => [o.id, o]));
-	const poById = new Map(pos.rows.map((po) => [po.id, po]));
-	const poLineById = new Map(poLines.rows.map((l) => [l.id, l]));
-
-	for (const entry of entries) {
-		const salesLine = salesLineById.get(entry.salesLineId);
-		const salesOrder = salesLine ? salesOrderById.get(salesLine.order) : undefined;
-		if (!salesLine || !salesOrder) {
-			return yield* ctx.refuse('errors.order_archived', { row: entry.row });
-		}
-		if (salesOrder.direction !== 'sales') {
-			return yield* ctx.refuse('errors.purchase_link_sales_only', {
-				row: entry.row,
-				field: 'purchase_order'
-			});
-		}
-		const trimmedExt = entry.externalPoNo?.trim() || null;
-		if (entry.purchaseOrderId === null && trimmedExt === null) {
-			return yield* ctx.refuse('errors.purchase_link_required', {
-				row: entry.row,
-				field: 'purchase_order'
-			});
-		}
-		const check = validatePurchaseLink({
-			order: salesOrder,
-			lineProduct: salesLine.product,
-			purchaseOrderId: entry.purchaseOrderId,
-			purchaseOrderLineId: entry.purchaseOrderLineId,
-			purchaseOrder: entry.purchaseOrderId ? poById.get(entry.purchaseOrderId) : undefined,
-			purchaseOrderLine: entry.purchaseOrderLineId
-				? poLineById.get(entry.purchaseOrderLineId)
-				: undefined
-		});
-		if (!check.ok) {
-			return yield* ctx.refuse(check.key, { row: entry.row, field: check.field });
-		}
-	}
+	const result = validatePurchaseLinkBatch({
+		entries,
+		salesLines: salesLines.rows,
+		salesOrders,
+		purchaseOrders: pos.rows,
+		purchaseOrderLines: poLines.rows
+	});
+	if (!result.ok) return yield* refusePurchaseLink(result, ctx);
 });
 
 /** Synchronizes each parent sales line's `purchase_order_no` (for Kingdee `FEntrySelfS0173`) and primary PO ref. */

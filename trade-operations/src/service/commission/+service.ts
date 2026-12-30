@@ -1156,3 +1156,196 @@ export function settled(
 		to_recover: said(owes && !active ? negDecimal(balance) : DECIMAL_ZERO)
 	};
 }
+
+export type CommissionRunSummary = Pick<
+	QueryRow<'commission_runs', 'row'>,
+	'kind' | 'status' | 'period'
+> & {
+	readonly $approval?: unknown;
+};
+
+export type CommissionRunRefusalKey =
+	| 'errors.commission_draft_open'
+	| 'errors.commission_month_open'
+	| 'errors.commission_first_month'
+	| 'errors.commission_none_closed';
+
+export type CommissionRunPlan<R extends CommissionRunSummary> =
+	| { readonly kind: 'noop' }
+	| { readonly kind: 'defer_catch_up' }
+	| {
+			readonly kind: 'work';
+			readonly run: R;
+			readonly from: PlainDate;
+			readonly restartFrom: PlainDate;
+	  }
+	| { readonly kind: 'refuse'; readonly key: CommissionRunRefusalKey }
+	| {
+			readonly kind: 'create';
+			readonly period: PlainDate;
+			readonly firstStep: PlainDate;
+	  };
+
+/**
+ * Pure trigger planner for `commission_run`:
+ * - System triggers resume an open run (deferring while waiting on approval, no-oping when all runs are closed).
+ * - Manual starts refuse if any run is still open, step monthly runs strictly +1 month after the last closed monthly
+ *   run (or the supplied first month) without opening a current/future month, and keep off-cycle runs on the last
+ *   closed monthly period.
+ */
+export function planCommissionRunTrigger<R extends CommissionRunSummary>(input: {
+	readonly runs: readonly R[];
+	readonly isSystem: boolean;
+	readonly kind: 'monthly' | 'off_cycle';
+	readonly month: PlainDate | null | undefined;
+	readonly step: PlainDate | null | undefined;
+	readonly today: PlainDate;
+}): CommissionRunPlan<R> {
+	const { runs, isSystem, kind, month, step, today } = input;
+	const first = runs.find((r) => r.kind === 'monthly' && r.status === 'closed');
+	if (isSystem) {
+		const run = runs.find((r) => r.status !== 'closed');
+		if (!run) return { kind: 'noop' };
+		if (run.$approval) return { kind: 'defer_catch_up' };
+		const restartFrom = first?.period ?? run.period;
+		return { kind: 'work', run, from: step ?? restartFrom, restartFrom };
+	}
+	if (runs.some((r) => r.status !== 'closed'))
+		return { kind: 'refuse', key: 'errors.commission_draft_open' };
+	let last: PlainDate | undefined;
+	for (let i = runs.length - 1; i >= 0; i--) {
+		const candidate = runs[i];
+		if (candidate && candidate.kind === 'monthly') {
+			last = candidate.period;
+			break;
+		}
+	}
+	let period = last;
+	if (kind === 'monthly') {
+		period = last ? firstOfMonth(last, 1) : month ? firstOfMonth(month) : undefined;
+		if (period && period >= firstOfMonth(today))
+			return { kind: 'refuse', key: 'errors.commission_month_open' };
+	}
+	if (!period)
+		return {
+			kind: 'refuse',
+			key: kind === 'monthly' ? 'errors.commission_first_month' : 'errors.commission_none_closed'
+		};
+	return { kind: 'create', period, firstStep: first?.period ?? period };
+}
+
+const personCurrencyKey = (owner: string, currency: string) => `${owner}:${currency}`;
+const sameMoneyDecimal = (a: string, b: string) =>
+	cmpDecimal(parseDecimalUnsafe(a), parseDecimalUnsafe(b)) === 0;
+
+export type StatementSnapshot = Pick<
+	Row<'commission_statements'>,
+	'id' | 'owner' | 'currency' | 'invoices' | 'earned'
+>;
+
+export type HeldCommissionLine = RunLine & {
+	readonly statement: { readonly id: Id<'commission_statements'> } | null;
+};
+
+export type MonthStatementCreate = {
+	readonly owner: Id<'sys_user'>;
+	readonly currency: Row<'orders'>['currency'];
+	readonly invoices?: number;
+	readonly earned?: string;
+	readonly lines: readonly RunLine[];
+};
+
+export type MonthStatementUpdate<S extends StatementSnapshot, L extends HeldCommissionLine> = {
+	readonly target: S;
+	readonly set: {
+		readonly invoices?: number;
+		readonly earned?: string;
+		readonly lines: { readonly delete: readonly L[]; readonly create: readonly RunLine[] };
+	};
+};
+
+/**
+ * Pure reconciliation diff for one month of an open commission run:
+ * computes the minimal statement `create` and `update` mutations so held lines and own-month earned totals match the
+ * computed receipts/overrides (and closed-run paid totals for prior-month corrections). Idempotent when already in sync.
+ */
+export function diffMonthStatements<
+	S extends StatementSnapshot,
+	L extends HeldCommissionLine
+>(input: {
+	readonly own: boolean;
+	readonly period: PlainDate;
+	readonly receipts: readonly CommissionLine[];
+	readonly overrides: readonly CommissionOverride[];
+	readonly paid: readonly Paid[];
+	readonly statements: readonly S[];
+	readonly heldLines: readonly L[];
+}): {
+	readonly create: readonly MonthStatementCreate[];
+	readonly update: readonly MonthStatementUpdate<S, L>[];
+} {
+	const { own, period, receipts, overrides, paid, statements, heldLines } = input;
+	const linesByStatement = new Map<Id<'commission_statements'> | undefined, L[]>();
+	for (const line of heldLines) {
+		const id = line.statement?.id;
+		const list = linesByStatement.get(id);
+		if (list) list.push(line);
+		else linesByStatement.set(id, [line]);
+	}
+	const computed = own
+		? monthLines(period, receipts, overrides)
+		: correctionLines(period, receipts, overrides, paid);
+	const wanted = new Map<string, OwnedLine[]>();
+	for (const entry of computed) {
+		const key = personCurrencyKey(entry.owner, entry.line.currency);
+		const list = wanted.get(key);
+		if (list) list.push(entry);
+		else wanted.set(key, [entry]);
+	}
+	const kept = new Map(
+		statements.map((row) => [personCurrencyKey(row.owner, row.currency), row] as const)
+	);
+	const earned = new Map(
+		own
+			? commissionTotals(receipts).map(
+					(total) => [personCurrencyKey(total.owner, total.currency), total] as const
+				)
+			: []
+	);
+	const create: MonthStatementCreate[] = [];
+	const update: MonthStatementUpdate<S, L>[] = [];
+	for (const key of new Set([...kept.keys(), ...wanted.keys()])) {
+		const statement = kept.get(key);
+		const owned = wanted.get(key) ?? [];
+		const said = owned.map(({ line }) => line);
+		const total = earned.get(key);
+		const figures = own
+			? {
+					invoices: total?.invoices ?? 0,
+					earned: total ? total.amount : '0'
+				}
+			: null;
+		const before = statement ? (linesByStatement.get(statement.id) ?? []) : [];
+		if (statement === undefined) {
+			const [first] = owned;
+			if (first)
+				create.push({
+					owner: first.owner,
+					currency: first.line.currency,
+					...(figures ?? {}),
+					lines: said
+				});
+		} else if (
+			!sameLines(before, said) ||
+			(figures &&
+				(figures.invoices !== statement.invoices ||
+					!sameMoneyDecimal(figures.earned, statement.earned)))
+		) {
+			update.push({
+				target: statement,
+				set: { ...(figures ?? {}), lines: { delete: before, create: said } }
+			});
+		}
+	}
+	return { create, update };
+}

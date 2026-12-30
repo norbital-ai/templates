@@ -5,9 +5,9 @@
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
-		Button,
 		Chart,
 		Combobox,
+		Sheet,
 		Table,
 		format,
 		label,
@@ -79,7 +79,12 @@
 	const chosen = new PersistedState<typeof TradeView.Type>('trade:report-view', 'party', {
 		schema: TradeView
 	});
-	const views = $derived(tradeViews.filter((name) => name !== 'date' || period.step !== 'day'));
+	const views = $derived(
+		tradeViews.filter(
+			(name) =>
+				(name !== 'date' || period.step !== 'day') && (name !== 'lines' || basis !== 'order')
+		)
+	);
 	const view = $derived(views.find((name) => name === chosen.current) ?? 'party');
 	/** One party, model, person or date picked to see its lines. */
 	let picked = $state<
@@ -322,8 +327,7 @@
 			: held.from.slice(0, period.step === 'year' ? 4 : period.step === 'month' ? 7 : 10)
 	);
 	const toolbar = $derived({
-		title: picked?.name ?? ctx.t(sales ? 'reports.trade.sales' : 'reports.trade.purchases'),
-		...(picked ? { controls: backControl } : {}),
+		title: ctx.t(sales ? 'reports.trade.sales' : 'reports.trade.purchases'),
 		trailing: scopeBar,
 		description: about,
 		new: false,
@@ -349,13 +353,6 @@
 	} as const);
 </script>
 
-{#snippet backControl()}
-	{#if picked}
-		<Button variant="outline" onclick={() => (picked = null)}>
-			{ctx.t('reports.trade.show_all')}
-		</Button>
-	{/if}
-{/snippet}
 {#snippet scopeBar()}
 	<ReportScope
 		label={ctx.t('reports.scope.filters')}
@@ -417,7 +414,6 @@
 		on_open={(row) => {
 			const { key, party, product } = row;
 			picked = { by, key, party, product, name: by === 'date' ? dated(key) : row.name };
-			chosen.current = 'lines';
 		}}
 		{toolbar}
 		summary={by === 'date' ? dateSummary : reportSummary}
@@ -428,52 +424,29 @@
 	{#if view !== 'lines'}{@render counted(view)}{/if}
 {/snippet}
 {#snippet linesTab()}
-	{#if basis === 'order'}
-		<Table
-			{ctx}
-			of="orders"
-			key="trade_orders"
-			hidden_where={ofOrders}
-			order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
-			page_size={50}
-			columns={[
-				'number',
-				'ordered_on',
-				'party',
-				'owner_name',
-				'line_count',
-				'net',
-				'total',
-				'estimated_delivery_date'
-			]}
-			{toolbar}
-			summary={reportSummary}
-		/>
-	{:else}
-		<Table
-			{ctx}
-			of="trade_lines"
-			key="trade_lines"
-			hidden_where={ofLines}
-			order_by={[{ dated_on: 'desc' }, { reference: 'desc' }]}
-			page_size={50}
-			columns={[
-				'reference',
-				'dated_on',
-				'order',
-				'party',
-				'product',
-				'lot_number',
-				'quantity',
-				'unit',
-				'net',
-				'tax',
-				...(hasMargin ? (['cost', 'margin'] as const) : [])
-			]}
-			{toolbar}
-			summary={reportSummary}
-		/>
-	{/if}
+	<Table
+		{ctx}
+		of="trade_lines"
+		key="trade_lines"
+		hidden_where={linesWhere(scope)}
+		order_by={[{ dated_on: 'desc' }, { reference: 'desc' }]}
+		page_size={50}
+		columns={[
+			'reference',
+			'dated_on',
+			'order',
+			'party',
+			'product',
+			'lot_number',
+			'quantity',
+			'unit',
+			'net',
+			'tax',
+			...(hasMargin ? (['cost', 'margin'] as const) : [])
+		]}
+		{toolbar}
+		summary={reportSummary}
+	/>
 {/snippet}
 
 {#snippet basisControl()}
@@ -504,10 +477,7 @@
 		value={view}
 		options={views.map((name) => ({
 			value: name,
-			label:
-				name === 'lines'
-					? ctx.t(basis === 'order' ? 'reports.trade.documents.order' : 'reports.trade.view.lines')
-					: nameOf(name)
+			label: name === 'lines' ? ctx.t('reports.trade.view.lines') : nameOf(name)
 		}))}
 		on_change={(next) => {
 			const name = views.find((one) => one === next);
@@ -537,3 +507,60 @@
 		{@render groupTab()}
 	{/if}
 </Bound>
+<Sheet
+	open={picked !== null}
+	on_open_change={(next) => {
+		if (!next) picked = null;
+	}}
+	title={picked?.name ?? ''}
+	memory={`trade-report-${direction}`}
+>
+	<Bound size="fill" min_height="18rem">
+		{#if picked}
+			{#if basis === 'order'}
+				<Table
+					{ctx}
+					of="orders"
+					key={`trade_orders_${direction}_drill`}
+					hidden_where={ofOrders}
+					order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
+					page_size={50}
+					columns={[
+						'number',
+						'ordered_on',
+						'party',
+						'owner_name',
+						'line_count',
+						'net',
+						'total',
+						'estimated_delivery_date'
+					]}
+					toolbar={{ title: false, new: false, export: true }}
+				/>
+			{:else}
+				<Table
+					{ctx}
+					of="trade_lines"
+					key={`trade_lines_${direction}_drill`}
+					hidden_where={ofLines}
+					order_by={[{ dated_on: 'desc' }, { reference: 'desc' }]}
+					page_size={50}
+					columns={[
+						'reference',
+						'dated_on',
+						'order',
+						'party',
+						'product',
+						'lot_number',
+						'quantity',
+						'unit',
+						'net',
+						'tax',
+						...(hasMargin ? (['cost', 'margin'] as const) : [])
+					]}
+					toolbar={{ title: false, new: false, export: true }}
+				/>
+			{/if}
+		{/if}
+	</Bound>
+</Sheet>

@@ -1,15 +1,19 @@
-import { BigDecimal, Effect } from 'effect';
-import { automation } from '@norbital-ai/fuselage';
-import { kingdeeEnded } from '../service/order_state/+service.js';
-import { formatQty, regionKeyOf, toBaseQty } from '../service/quantities/+service.js';
-import { canManageTransfer } from '../service/reservation/+service.js';
+import { Effect } from 'effect';
+import { automation, type AutomationCtx, type Id } from '@norbital-ai/fuselage';
+import { selectTransferTargets, validateTransferSource } from '../service/reservation/+service.js';
 
-const numbers = new Intl.Collator('en', { numeric: true });
+const memberActor = (trigger: AutomationCtx['trigger']) =>
+	trigger.kind === 'person' && trigger.actor.kind === 'member' ? trigger.actor.id : null;
+
+const candidateOrderIdsOf = (
+	rows: readonly { readonly order: { readonly id: Id<'orders'> } | null }[]
+) => [...new Set(rows.flatMap(({ order }) => (order ? [order.id] : [])))];
 
 /**
  * Lists active, non-held sales order lines in the same product and warehouse region that still want goods and are
- * dated today or later, so a salesperson holding a live reservation can transfer part or all of it directly to any
- * eligible delivery (including another salesperson's) without exposing commercial terms, prices or customer names.
+ * dated today or later, so an authorized manager holding or overseeing a live reservation can transfer part or all of
+ * it directly to any eligible delivery (including another salesperson's) without exposing commercial terms, prices or
+ * customer names.
  */
 export default automation({
 	description: 'automations.give_targets.description',
@@ -42,10 +46,7 @@ export default automation({
 	},
 	policies: ['kingdee_sync', 'reports'],
 	run: function* (input, ctx) {
-		const caller =
-			ctx.trigger.kind === 'person' && ctx.trigger.actor.kind === 'member'
-				? ctx.trigger.actor.id
-				: null;
+		const caller = memberActor(ctx.trigger);
 		if (caller === null) return yield* ctx.refuse('errors.reserve_owner_only');
 
 		const { sourceLines, warehouses, sys_team, callerUsers } = yield* Effect.all(
@@ -67,53 +68,33 @@ export default automation({
 			{ concurrency: 'unbounded' }
 		);
 		const [fromLine] = sourceLines.rows;
-		if (!fromLine || !fromLine.order) return yield* ctx.refuse('errors.order_archived');
+		if (!fromLine?.order) return yield* ctx.refuse('errors.order_archived');
 		const fromOrderRows = yield* ctx.query.orders({
 			name: 'row',
 			where: { id: { eq: fromLine.order.id } },
 			limit: 1
 		});
 		const [fromOrder] = fromOrderRows.rows;
-		if (!fromOrder) return yield* ctx.refuse('errors.order_archived');
-		if (fromOrder.direction !== 'sales') return yield* ctx.refuse('errors.reserve_sales_only');
-		if (fromOrder.kingdee && fromOrder.kingdee.owner_verified !== true)
-			return yield* ctx.refuse('errors.give_manager_only');
 		const ownerUsers =
-			fromOrder.owner !== null
+			fromOrder?.owner != null
 				? yield* ctx.query.sys_user({
 						name: 'default',
 						where: { id: { eq: fromOrder.owner } },
 						limit: 1
 					})
 				: { rows: [] };
-		const callerUser = callerUsers.rows[0] ?? null;
-		const ownerUser = ownerUsers.rows[0] ?? null;
-		if (
-			!canManageTransfer({
-				caller: callerUser,
-				fromOwner: ownerUser,
-				teams: sys_team.rows
-			})
-		)
-			return yield* ctx.refuse('errors.give_manager_only');
-		if (fromOrder.archived) return yield* ctx.refuse('errors.order_archived');
-		if (!fromOrder.active || kingdeeEnded(fromOrder))
-			return yield* ctx.refuse('errors.kingdee_ended');
 
-		const regionOf = new Map(
-			warehouses.rows.map((warehouse) => [warehouse.id, regionKeyOf(warehouse)])
-		);
-		const fromRegion = fromOrder.warehouse ? (regionOf.get(fromOrder.warehouse) ?? null) : null;
-		if (fromRegion === null) return yield* ctx.refuse('errors.reserve_no_warehouse');
-
-		const fromDate =
-			fromLine.group?.estimated_delivery_date ?? fromOrder.estimated_delivery_date ?? null;
-		if (fromDate === null || fromDate < ctx.today) return yield* ctx.refuse('errors.reserve_late');
-
-		if (fromLine.$approval || fromOrder.$approval) return yield* ctx.refuse('errors.give_held');
-
-		if (!BigDecimal.isPositive(BigDecimal.fromStringUnsafe(fromLine.reserved)))
-			return { targets: [] };
+		const source = validateTransferSource({
+			fromLine,
+			fromOrder,
+			callerUser: callerUsers.rows[0] ?? null,
+			ownerUser: ownerUsers.rows[0] ?? null,
+			teams: sys_team.rows,
+			warehouses: warehouses.rows,
+			today: ctx.today
+		});
+		if (source.kind === 'refuse') return yield* ctx.refuse(source.key);
+		if (source.kind === 'empty') return { targets: [] };
 
 		const candidates = yield* ctx.query.order_lines({
 			name: 'schedule',
@@ -125,9 +106,7 @@ export default automation({
 			},
 			limit: 10_000
 		});
-		const candidateOrderIds = [
-			...new Set(candidates.rows.flatMap(({ order }) => (order ? [order.id] : [])))
-		];
+		const candidateOrderIds = candidateOrderIdsOf(candidates.rows);
 		const candidateOrders =
 			candidateOrderIds.length > 0
 				? yield* ctx.query.orders({
@@ -136,48 +115,17 @@ export default automation({
 						limit: candidateOrderIds.length
 					})
 				: { rows: [] };
-		const orderById = new Map(candidateOrders.rows.map((order) => [order.id, order]));
 
-		const targets = candidates.rows
-			.flatMap((row) => {
-				if (row.id === fromLine.id || row.$approval) return [];
-				const order = row.order ? orderById.get(row.order.id) : undefined;
-				if (!order || order.$approval || order.archived || !order.active || kingdeeEnded(order))
-					return [];
-				const region = order.warehouse ? (regionOf.get(order.warehouse) ?? null) : null;
-				if (region !== fromRegion) return [];
-				const date = row.group?.estimated_delivery_date ?? order.estimated_delivery_date ?? null;
-				if (date === null || date < ctx.today) return [];
-				if (toBaseQty('1', fromLine.unit, row.unit) === null) return [];
-				const open = BigDecimal.fromStringUnsafe(row.open_qty ?? '0');
-				const reserved = BigDecimal.fromStringUnsafe(row.reserved);
-				const rest = BigDecimal.subtract(open, reserved);
-				if (!BigDecimal.isPositive(rest)) return [];
-				return [
-					{
-						line: row.id,
-						order_number: order.number,
-						batch_label: row.group ? `B${row.group.sequence}` : '',
-						date,
-						owner_name: order.owner_name ?? '',
-						own: order.owner === caller,
-						unit: row.unit,
-						open_qty: row.open_qty ?? '0',
-						reserved: row.reserved,
-						rest: formatQty(rest),
-						ordered_on: order.ordered_on ?? '',
-						created_at: new Date(row.created_at).toISOString()
-					}
-				];
-			})
-			.toSorted(
-				(a, b) =>
-					a.date.localeCompare(b.date) ||
-					(a.ordered_on || '9999-12-31').localeCompare(b.ordered_on || '9999-12-31') ||
-					a.created_at.localeCompare(b.created_at) ||
-					numbers.compare(a.order_number, b.order_number)
-			);
-
-		return { targets };
+		const targets = selectTransferTargets({
+			fromLineId: fromLine.id,
+			fromUnit: fromLine.unit,
+			fromRegion: source.fromRegion,
+			caller,
+			today: ctx.today,
+			warehouses: warehouses.rows,
+			candidates: candidates.rows,
+			orders: candidateOrders.rows
+		});
+		return { targets: [...targets] };
 	}
 });

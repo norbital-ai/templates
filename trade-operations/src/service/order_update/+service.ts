@@ -1,7 +1,7 @@
 // Pure zero-runtime-dep order update validation, confirmation, repricing/rebatching, and selling-delta service.
-import type { Id, PlainDate, Row, StoredRow, UpdateInput } from '@norbital-ai/fuselage';
+import type { Actor, Id, PlainDate, Row, StoredRow, UpdateInput } from '@norbital-ai/fuselage';
 import { floorFor, floorNetInUnit, quoteBelowFloor, type Floor } from '../commercial/+service.js';
-import { logisticsStaff } from '../order_review/+service.js';
+import { brandHandlers, logisticsStaff } from '../order_review/+service.js';
 import { kingdeeEnded, orderAllows } from '../order_state/+service.js';
 import {
 	defaultDeliveryAddress,
@@ -679,4 +679,241 @@ export function evaluateOrderUpdates<
 	const selling = collectOrderSellingDeltas(args.changes, args.byOrder);
 	const holding = letGo.filter((line) => Number(line.reserved) > 0);
 	return { ok: true, transformed, holding, selling };
+}
+
+/** True when a write comes from a Kingdee sync run rather than a member or automation. */
+export const isOrderSyncActor = (actor: Actor): boolean =>
+	actor.kind === 'system' && 'sync' in actor.by;
+
+/** True when any row in an update batch is an unlinked order whose `source_order_key` is Kingdee-sealed. */
+export const hasSealedKingdeeDraft = (
+	changes: readonly {
+		readonly before: Pick<OrderUpdateRow, 'linked' | 'source_order_key'>;
+	}[]
+): boolean =>
+	changes.some(({ before }) => !before.linked && before.source_order_key?.startsWith('kingdee:'));
+
+export type OrderCreateRow = {
+	readonly linked?: boolean | undefined;
+	readonly direction: StoredRow<'orders'>['direction'];
+	readonly party: Id<'parties'>;
+	readonly owner?: Id<'sys_user'> | undefined;
+	readonly warehouse?: Id<'warehouses'> | null | undefined;
+	readonly payment_terms?: Id<'settlements'> | null | undefined;
+	readonly contact?: Id<'contacts'> | null | undefined;
+	readonly logistics_handler?: Id<'sys_user'> | null | undefined;
+	readonly source_order_key?: string | null | undefined;
+};
+
+export type OrderCreateSetShape = {
+	readonly write_target?: unknown;
+	readonly kingdee?: unknown;
+	readonly ledger?: unknown;
+	readonly party_name?: unknown;
+	readonly owner_name?: unknown;
+	readonly delivery_address?: string | null | undefined;
+	readonly contact?: Id<'contacts'> | null | undefined;
+	readonly logistics_handler?: Id<'sys_user'> | null | undefined;
+	readonly source_order_key?: string | null | undefined;
+	readonly lines?: readonly { readonly product: Id<'products'> }[] | undefined;
+};
+
+export type OrderCreateChange<TSet extends OrderCreateSetShape = OrderCreateSetShape> = {
+	readonly after: OrderCreateRow;
+	readonly set: TSet;
+};
+
+/** Validates that a create batch carries no sealed/confirmation fields and collects reference lookup IDs. */
+export function collectOrderCreateLookups(changes: readonly OrderCreateChange[]):
+	| { readonly ok: false; readonly key: 'errors.save_before_confirm' }
+	| {
+			readonly ok: true;
+			readonly partyIds: readonly Id<'parties'>[];
+			readonly warehouseIds: readonly Id<'warehouses'>[];
+			readonly contactIds: readonly Id<'contacts'>[];
+			readonly settlementIds: readonly Id<'settlements'>[];
+			readonly ownerIds: readonly Id<'sys_user'>[];
+			readonly lineProductIds: readonly Id<'products'>[];
+			readonly handlerIds: readonly Id<'sys_user'>[];
+	  } {
+	if (
+		changes.some(
+			({ after, set }) =>
+				after.linked !== false ||
+				set.write_target ||
+				set.kingdee ||
+				set.ledger ||
+				set.party_name ||
+				set.owner_name
+		)
+	)
+		return { ok: false, key: 'errors.save_before_confirm' };
+	const rows = changes.map(({ after }) => after);
+	return {
+		ok: true,
+		partyIds: [...new Set(rows.flatMap((r) => (r.party ? [r.party] : [])))],
+		warehouseIds: [...new Set(rows.flatMap((r) => r.warehouse ?? []))],
+		contactIds: rows.flatMap((r) => r.contact ?? []),
+		settlementIds: [...new Set(rows.flatMap((r) => r.payment_terms ?? []))],
+		ownerIds: [...new Set(rows.flatMap((r) => (r.owner ? [r.owner] : [])))],
+		lineProductIds: [
+			...new Set(
+				changes.flatMap(({ after, set }) =>
+					!after.logistics_handler && set.lines?.length ? set.lines.map((l) => l.product) : []
+				)
+			)
+		],
+		handlerIds: rows.flatMap((r) => r.logistics_handler ?? [])
+	};
+}
+
+export type OrderCreateAssignment = {
+	readonly brand: { readonly id: Id<'brands'> } | null;
+	readonly profile: { readonly user_id: { readonly id: Id<'sys_user'> } | null } | null;
+};
+
+/** Validates an order create batch and derives default logistics handler, delivery address, contact, ledger, and cached names. */
+export function evaluateOrderCreates<TSet extends OrderCreateSetShape>(args: {
+	readonly changes: readonly OrderCreateChange<TSet>[];
+	readonly parties: readonly OrderUpdatePartyRow[];
+	readonly warehouses: readonly Pick<
+		OrderUpdateWarehouseRow,
+		'id' | 'source' | 'name' | 'address'
+	>[];
+	readonly contacts: readonly OrderContact[];
+	readonly settlements: readonly Pick<StoredRow<'settlements'>, 'id' | 'name'>[];
+	readonly ownerUsers: readonly Pick<StoredRow<'sys_user'>, 'id' | 'name'>[];
+	readonly products: readonly Pick<StoredRow<'products'>, 'id' | 'brand'>[];
+	readonly brandAssignments: readonly OrderCreateAssignment[];
+	readonly handlers: readonly Pick<Row<'sys_user'>, 'id' | 'team' | 'active'>[];
+	readonly teams: readonly Pick<Row<'sys_team'>, 'id'>[];
+	readonly newSourceKey: () => string;
+}):
+	| {
+			readonly ok: true;
+			readonly sets: readonly (TSet & {
+				readonly logistics_handler?: Id<'sys_user'> | null | undefined;
+				readonly delivery_address?: string | null | undefined;
+				readonly contact?: Id<'contacts'> | null | undefined;
+				readonly source_order_key: string;
+				readonly ledger: StoredRow<'orders'>['ledger'];
+				readonly party_name: string;
+				readonly owner_name: string | null;
+			})[];
+	  }
+	| OrderUpdateRefusal {
+	const settlementNameById = new Map(args.settlements.map((s) => [s.id, s.name]));
+	const ownerNameById = new Map(args.ownerUsers.map((u) => [u.id, u.name]));
+	const brandOf = new Map(args.products.map(({ id, brand }) => [id, brand]));
+	const out: (TSet & {
+		readonly logistics_handler?: Id<'sys_user'> | null | undefined;
+		readonly delivery_address?: string | null | undefined;
+		readonly contact?: Id<'contacts'> | null | undefined;
+		readonly source_order_key: string;
+		readonly ledger: StoredRow<'orders'>['ledger'];
+		readonly party_name: string;
+		readonly owner_name: string | null;
+	})[] = [];
+	for (const { after: row, set } of args.changes) {
+		if (!row.payment_terms)
+			return { ok: false, key: 'errors.payment_terms_required', field: 'payment_terms' };
+		if (row.logistics_handler && !logisticsStaff(args.handlers, args.teams, row.logistics_handler))
+			return { ok: false, key: 'errors.logistics_handler', field: 'logistics_handler' };
+		const matched = row.logistics_handler
+			? null
+			: brandHandlers(
+					(set.lines ?? []).map(({ product }) => brandOf.get(product) ?? null),
+					args.brandAssignments
+				).lead;
+		const warehouse = args.warehouses.find((w) => w.id === row.warehouse);
+		const admitted = admitPartyCheck(
+			args.parties.find((p) => p.id === row.party),
+			row.direction,
+			warehouse
+		);
+		if (!admitted.ok) return admitted;
+		const party = admitted.party;
+		if (row.contact && !args.contacts.some((c) => c.id === row.contact && c.party === row.party))
+			return { ok: false, key: 'errors.contact_party', field: 'contact' };
+		const deliveryDefault = defaultDeliveryAddress(row.direction, {
+			warehouse: warehousePlace(warehouse),
+			partyAddress: party.address,
+			selfPickup: isSelfPickupTerms(settlementNameById.get(row.payment_terms))
+		});
+		out.push({
+			...set,
+			...(matched ? { logistics_handler: matched } : {}),
+			...(set.delivery_address === undefined && deliveryDefault !== null
+				? { delivery_address: deliveryDefault }
+				: {}),
+			...(set.contact === undefined ? { contact: contactOf(args.contacts, row.party) } : {}),
+			source_order_key: row.source_order_key ?? args.newSourceKey(),
+			ledger: party.source,
+			party_name: party.name,
+			owner_name: row.owner ? (ownerNameById.get(row.owner) ?? null) : null
+		});
+	}
+	return { ok: true, sets: out };
+}
+
+export type OrderFloorQuery = {
+	readonly currency: Row<'orders'>['currency'];
+	readonly group_code: string;
+	readonly on: PlainDate;
+	readonly products: readonly Id<'products'>[];
+};
+
+/** Computes the product IDs and pricing-floor scopes that must be read before confirming orders. */
+export function planConfirmingReads(
+	confirming: readonly Pick<
+		OrderUpdateRow,
+		'id' | 'direction' | 'warehouse' | 'currency' | 'ordered_on'
+	>[],
+	byOrder: ReadonlyMap<Id<'orders'>, readonly Pick<OrderUpdateLineRow, 'product'>[]>,
+	byWarehouse: ReadonlyMap<Id<'warehouses'>, Pick<OrderUpdateWarehouseRow, 'group_code'>>,
+	floorRule: string | undefined
+): {
+	readonly productIds: readonly Id<'products'>[];
+	readonly floorQueries: readonly OrderFloorQuery[];
+} {
+	const productIds = [
+		...new Set(confirming.flatMap((order) => (byOrder.get(order.id) ?? []).map((l) => l.product)))
+	];
+	const floorQueries =
+		floorRule === 'refuse'
+			? confirming.flatMap((order) => {
+					const group = order.warehouse ? byWarehouse.get(order.warehouse)?.group_code : undefined;
+					return order.direction === 'sales' && group
+						? [
+								{
+									currency: order.currency,
+									group_code: group,
+									on: order.ordered_on,
+									products: (byOrder.get(order.id) ?? []).map((line) => line.product)
+								}
+							]
+						: [];
+				})
+			: [];
+	return { productIds, floorQueries };
+}
+
+/** Attaches the carried `order_lines` reservation-release writes when an order update frees reserved stock. */
+export function orderUpdateTransformResult<TSet>(
+	sets: readonly TSet[],
+	holding: readonly Pick<StoredRow<'order_lines'>, 'id' | 'revision'>[]
+) {
+	return holding.length > 0
+		? {
+				sets,
+				with: {
+					order_lines: {
+						update: holding.map(({ id, revision }) => ({
+							target: { id, revision },
+							set: { reserved: '0.000' }
+						}))
+					}
+				}
+			}
+		: sets;
 }

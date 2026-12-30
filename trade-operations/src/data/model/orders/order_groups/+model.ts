@@ -1,5 +1,11 @@
 import { Effect } from 'effect';
-import { model } from '@norbital-ai/fuselage';
+import { model, type WriteCtx } from '@norbital-ai/fuselage';
+import {
+	orderGroupUpdateResult,
+	planOrderGroupCreates,
+	planOrderGroupUpdates,
+	type OrderGroupRefusal
+} from '../../../../service/order_groups/+service.js';
 import { logisticsOrderGroup } from '../../../../service/order_review/+service.js';
 import { moved } from '../../../../service/order_notices/+service.js';
 import { kingdeeEnded } from '../../../../service/order_state/+service.js';
@@ -8,6 +14,15 @@ import {
 	ordersWithHeaderChangeAt,
 	withOrderNotices
 } from '../../../../service/order_notices/io.js';
+
+const refuseOrderGroup = (
+	refusal: OrderGroupRefusal,
+	ctx: Pick<WriteCtx<'order_groups'>, 'refuse'>
+) =>
+	ctx.refuse(refusal.key, {
+		row: refusal.row,
+		...(refusal.field === undefined ? {} : { field: refusal.field })
+	});
 
 export default model('order_groups', {
 	description: 'models.order_groups.description',
@@ -85,20 +100,11 @@ export default model('order_groups', {
 				as_of: 'write',
 				limit: Math.max(1, orderIds.length)
 			});
-			const orderById = new Map(orders.rows.map((o) => [o.id, o]));
-			for (const [row, { after }] of changes.entries()) {
-				const order = orderById.get(after.order);
-				if (!order || order.archived) return yield* ctx.refuse('errors.order_archived', { row });
-				if (
-					!order.linked &&
-					order.source_order_key?.startsWith('kingdee:') &&
-					ctx.actor.kind !== 'system'
-				)
-					return yield* ctx.refuse('errors.evidence_sealed', { row });
-				if (ctx.actor.kind !== 'system' && kingdeeEnded(order))
-					return yield* ctx.refuse('errors.kingdee_ended', { row });
-			}
-			return changes.map(({ set }) => ({ ...set, source_key: crypto.randomUUID() }));
+			const planned = planOrderGroupCreates(changes, orders.rows, ctx.actor.kind === 'system', () =>
+				crypto.randomUUID()
+			);
+			if (!planned.ok) return yield* refuseOrderGroup(planned, ctx);
+			return planned.sets;
 		}
 	},
 	update: {
@@ -114,54 +120,22 @@ export default model('order_groups', {
 				as_of: 'write',
 				limit: Math.max(1, orderIds.length)
 			});
-			const orderById = new Map(orders.rows.map((o) => [o.id, o]));
-			const revived: (typeof changes)[number]['before']['id'][] = [];
-			const sets = [];
-			for (const [row, { before, set }] of changes.entries()) {
-				const order = orderById.get(before.order);
-				if (!order || order.archived) return yield* ctx.refuse('errors.order_archived', { row });
-				if (
-					!order.linked &&
-					order.source_order_key?.startsWith('kingdee:') &&
-					ctx.actor.kind !== 'system'
-				)
-					return yield* ctx.refuse('errors.evidence_sealed', { row });
-				const dateChanged =
-					set.estimated_delivery_date !== undefined &&
-					set.estimated_delivery_date !== before.estimated_delivery_date;
-				if (ctx.actor.kind !== 'system' && dateChanged && kingdeeEnded(order))
-					return yield* ctx.refuse('errors.kingdee_ended', {
-						row,
-						field: 'estimated_delivery_date'
-					});
-				if (dateChanged && before.estimated_delivery_date < ctx.today) revived.push(before.id);
-				// Kingdee's read knew the batch by the date it leaves
-				sets.push(
-					dateChanged && before.source_key === null
-						? { ...set, source_key: before.estimated_delivery_date }
-						: set
-				);
-			}
-			if (revived.length === 0) return sets;
+			const planned = planOrderGroupUpdates(
+				changes,
+				orders.rows,
+				ctx.actor.kind === 'system',
+				ctx.today
+			);
+			if (!planned.ok) return yield* refuseOrderGroup(planned, ctx);
+			if (planned.revived.length === 0) return planned.sets;
 			// a reservation ran out when its batch's date passed: a new date does not bring it back
 			const expired = yield* ctx.query.order_lines({
 				name: 'row',
-				where: { group: { in: revived }, reserved: { gt: '0' } },
+				where: { group: { in: [...planned.revived] }, reserved: { gt: '0' } },
 				as_of: 'write',
 				limit: 10_000
 			});
-			if (expired.rows.length === 0) return sets;
-			return {
-				sets,
-				with: {
-					order_lines: {
-						update: expired.rows.map(({ id, revision }) => ({
-							target: { id, revision },
-							set: { reserved: '0.000' }
-						}))
-					}
-				}
-			};
+			return orderGroupUpdateResult(planned.sets, expired.rows);
 		},
 		effect: function* (changes, ctx) {
 			const movedGroups = changes.filter(

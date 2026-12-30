@@ -1,21 +1,20 @@
+import { orderTrade } from '../../../service/order_trade/+service.js';
 import {
-	defaultDeliveryAddress,
-	isSelfPickupTerms,
-	orderTrade,
-	warehousePlace
-} from '../../../service/order_trade/+service.js';
-import {
-	admitPartyCheck,
+	collectOrderCreateLookups,
 	collectOrderUpdateLookups,
-	contactOf,
+	evaluateOrderCreates,
 	evaluateOrderUpdates,
+	hasSealedKingdeeDraft,
+	isOrderSyncActor,
 	ORDER_TERMS,
+	orderUpdateTransformResult,
+	planConfirmingReads,
+	type OrderMappingResolution,
+	type OrderSellingDelta,
 	type OrderUpdateRefusal
 } from '../../../service/order_update/+service.js';
 import {
 	logisticsTeams,
-	logisticsStaff,
-	brandHandlers,
 	logisticsAssignments,
 	logisticsDocument,
 	logisticsLine,
@@ -23,15 +22,16 @@ import {
 	logisticsOrderGroup,
 	logisticsParty
 } from '../../../service/order_review/+service.js';
-import { kingdeeEnded } from '../../../service/order_state/+service.js';
-import { lineFact, lineFacts, moved, orderTitle } from '../../../service/order_notices/+service.js';
 import {
-	OrderNoticeService,
-	withOrderNotices,
-	type DirectOrderEvent
-} from '../../../service/order_notices/io.js';
+	buildOrderUpdateEffectEvents,
+	formatOrderHeaderFacts,
+	orderTitle,
+	planEditedOrderLineSnapshot,
+	planOrderHeaderFactLookups
+} from '../../../service/order_notices/+service.js';
+import { OrderNoticeService, withOrderNotices } from '../../../service/order_notices/io.js';
 import { reservedGone, overSellingLimit } from '../../../service/reservation/io.js';
-import { sellingLimitsRead } from '../../../service/reservation/+service.js';
+import { sellingLimitsRead, type SellingLimit } from '../../../service/reservation/+service.js';
 import {
 	orderMapping,
 	orderSetup,
@@ -69,19 +69,57 @@ const refuseOrderUpdate = (refusal: OrderUpdateRefusal, ctx: Pick<WriteCtx<'orde
 		...(refusal.row === undefined ? {} : { row: refusal.row }),
 		...(refusal.field === undefined ? {} : { field: refusal.field })
 	});
-/** The party and warehouse an order names must be active, match its direction, and share the party's ledger. */
-const admitParty = Effect.fnUntraced(function* <
-	P extends Pick<StoredRow<'parties'>, 'active' | 'kind' | 'source' | 'name' | 'address'>
->(
+const autoBrandLookup = (ctx: WriteCtx<'orders'>, productIds: readonly Id<'products'>[]) =>
+	productIds.length
+		? Effect.all(
+				{
+					products: ctx.query.products({
+						name: 'row',
+						where: { id: { in: [...productIds] } },
+						limit: productIds.length
+					}),
+					brand_assignments: ctx.query.brand_assignments(logisticsAssignments)
+				},
+				{ concurrency: 'unbounded' }
+			)
+		: Effect.succeed({ products: { rows: [] }, brand_assignments: { rows: [] } });
+const productsByIds = (ctx: WriteCtx<'orders'>, productIds: readonly Id<'products'>[]) =>
+	productIds.length
+		? ctx.query.products({
+				name: 'row',
+				where: { id: { in: [...productIds] } },
+				limit: productIds.length
+			})
+		: Effect.succeed({ rows: [] });
+const resolveLedgerMapping = (
+	byLedger: ReadonlyMap<StoredRow<'orders'>['ledger'], ReturnType<typeof orderSetup>>,
+	input: {
+		readonly ledger: StoredRow<'orders'>['ledger'];
+		readonly direction: Row<'orders'>['direction'];
+		readonly currency: Row<'orders'>['currency'];
+		readonly termsCode: string;
+		readonly audited: boolean;
+	}
+): OrderMappingResolution => {
+	const setup = byLedger.get(input.ledger);
+	if (!setup || (setup.kind === 'incomplete' && setup.field === 'writeAccount'))
+		return { kind: 'none' };
+	const mapping = orderMapping(
+		setup,
+		input.direction,
+		input.currency,
+		input.termsCode,
+		input.audited
+	);
+	return mapping.kind === 'incomplete'
+		? { kind: 'incomplete', key: orderSetupMessage(mapping.field) }
+		: { kind: 'ready', target: mapping.target };
+};
+const checkSellingLimit = (
 	ctx: WriteCtx<'orders'>,
-	party: P | undefined,
-	direction: Row<'orders'>['direction'],
-	warehouse: Pick<StoredRow<'warehouses'>, 'source'> | undefined
-) {
-	const check = admitPartyCheck(party, direction, warehouse);
-	if (!check.ok) return yield* refuseOrderUpdate(check, ctx);
-	return check.party;
-});
+	limits: readonly SellingLimit[],
+	selling: readonly OrderSellingDelta[]
+) => (ctx.actor.kind === 'system' ? Effect.succeed(null) : overSellingLimit(ctx, limits, selling));
 /** The contacts a batch of orders can name: each party's Kingdee contact and each contact set. */
 const contactsRead = (parties: readonly Id<'parties'>[], named: readonly Id<'contacts'>[]) =>
 	({
@@ -98,53 +136,28 @@ const headerFacts = Effect.fnUntraced(function* (
 	ctx: Pick<EffectCtx<'orders'>, 'query' | 'actor'>,
 	changes: readonly { readonly before: Row<'orders'>; readonly after: Row<'orders'> }[]
 ) {
-	const isSync = ctx.actor.kind === 'system';
-	const edits = changes.map(({ before, after }) =>
-		terms.filter(
-			(key) =>
-				JSON.stringify(before[key]) !== JSON.stringify(after[key]) &&
-				// what a read fills in for the first time is no edit
-				!(isSync && before[key] === null)
-		)
-	);
-	const named = <
-		K extends 'warehouse' | 'owner' | 'logistics_handler' | 'payment_terms' | 'contact'
-	>(
-		key: K
-	) => [
-		...new Set(
-			changes.flatMap(({ before, after }, i) =>
-				edits[i]?.includes(key) ? [before[key] ?? [], after[key] ?? []].flat() : []
-			)
-		)
-	];
-	const [warehouses, members, settled, contacts] = [
-		named('warehouse'),
-		[...named('owner'), ...named('logistics_handler')],
-		named('payment_terms'),
-		named('contact')
-	];
+	const plan = planOrderHeaderFactLookups(changes, ctx.actor.kind === 'system');
 	const read = yield* Effect.all(
 		{
 			warehouses: ctx.query.warehouses({
 				name: 'row',
-				where: { id: { in: warehouses } },
-				limit: Math.max(1, warehouses.length)
+				where: { id: { in: [...plan.warehouses] } },
+				limit: Math.max(1, plan.warehouses.length)
 			}),
 			sys_user: ctx.query.sys_user({
 				name: 'default',
-				where: { id: { in: members } },
-				limit: Math.max(1, members.length)
+				where: { id: { in: [...plan.members] } },
+				limit: Math.max(1, plan.members.length)
 			}),
 			settlements: ctx.query.settlements({
 				name: 'default',
-				where: { id: { in: settled } },
-				limit: Math.max(1, settled.length)
+				where: { id: { in: [...plan.settlements] } },
+				limit: Math.max(1, plan.settlements.length)
 			}),
 			contacts: ctx.query.contacts({
 				name: 'row',
-				where: { id: { in: contacts } },
-				limit: Math.max(1, contacts.length)
+				where: { id: { in: [...plan.contacts] } },
+				limit: Math.max(1, plan.contacts.length)
 			})
 		},
 		{ concurrency: 'unbounded' }
@@ -157,55 +170,7 @@ const headerFacts = Effect.fnUntraced(function* (
 			...read.contacts.rows
 		].map(({ id, name }) => [id, name])
 	);
-	return changes.map(({ before, after }, i) => {
-		const keys = edits[i] ?? [];
-		if (keys.length === 0) return null;
-		return keys.flatMap((key) => {
-			switch (key) {
-				case 'party':
-					return [moved(before.party_name, after.party_name)];
-				case 'owner':
-					return [
-						moved(
-							names.get(before.owner) ?? before.owner_name,
-							names.get(after.owner) ?? after.owner_name
-						)
-					];
-				case 'warehouse':
-				case 'logistics_handler':
-				case 'payment_terms':
-				case 'contact':
-					return [
-						moved(
-							names.get(before[key] ?? '') ?? before[key],
-							names.get(after[key] ?? '') ?? after[key]
-						)
-					];
-				case 'ordered_on':
-				case 'estimated_delivery_date':
-				case 'currency':
-				case 'party_order_no':
-				case 'payment_time':
-				case 'delivery_address':
-				case 'contract_remarks':
-					return [moved(before[key], after[key])];
-				case 'direction':
-				case 'tax_inclusive':
-				case 'trade':
-					return [];
-			}
-		});
-	});
-});
-
-/** The carried write that lets go of what these lines reserve. */
-const released = (lines: readonly Pick<StoredRow<'order_lines'>, 'id' | 'revision'>[]) => ({
-	order_lines: {
-		update: lines.map(({ id, revision }) => ({
-			target: { id, revision },
-			set: { reserved: '0.000' }
-		}))
-	}
+	return formatOrderHeaderFacts(changes, plan.edits, names);
 });
 
 export default model('orders', {
@@ -817,33 +782,9 @@ export default model('orders', {
 				return changes.map(({ set }) => set);
 			}
 			// the Kingdee read brings an SO created there in as it stands
-			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by)
-				return changes.map(({ set }) => set);
-			if (
-				changes.some(
-					({ after, set }) =>
-						after.linked !== false ||
-						set.write_target ||
-						set.kingdee ||
-						set.ledger ||
-						set.party_name ||
-						set.owner_name
-				)
-			)
-				return yield* ctx.refuse('errors.save_before_confirm');
-			const rows = changes.map(({ after }) => after);
-			// a create can arrive without its party: it is refused below, not read with an empty id
-			const partyIds = [...new Set(rows.flatMap((r) => (r.party ? [r.party] : [])))];
-			const warehouseIds = [...new Set(rows.flatMap((r) => r.warehouse ?? []))];
-			const settlementIds = [...new Set(rows.flatMap((r) => r.payment_terms ?? []))];
-			const ownerIds = [...new Set(rows.flatMap((r) => (r.owner ? [r.owner] : [])))];
-			const lineProductIds = [
-				...new Set(
-					changes.flatMap(({ after, set }) =>
-						!after.logistics_handler && set.lines?.length ? set.lines.map((l) => l.product) : []
-					)
-				)
-			];
+			if (isOrderSyncActor(ctx.actor)) return changes.map(({ set }) => set);
+			const lookups = collectOrderCreateLookups(changes);
+			if (!lookups.ok) return yield* refuseOrderUpdate(lookups, ctx);
 			const [
 				{ parties, warehouses, contacts, settlements, sys_user: ownerUsers },
 				autoLookup,
@@ -854,104 +795,48 @@ export default model('orders', {
 						{
 							parties: ctx.query.parties({
 								name: 'default',
-								where: { id: { in: partyIds } },
-								limit: Math.max(1, partyIds.length)
+								where: { id: { in: [...lookups.partyIds] } },
+								limit: Math.max(1, lookups.partyIds.length)
 							}),
 							warehouses: ctx.query.warehouses({
 								name: 'row',
-								where: { id: { in: warehouseIds } },
-								limit: Math.max(1, warehouseIds.length)
+								where: { id: { in: [...lookups.warehouseIds] } },
+								limit: Math.max(1, lookups.warehouseIds.length)
 							}),
-							contacts: ctx.query.contacts(
-								contactsRead(
-									partyIds,
-									rows.flatMap((r) => r.contact ?? [])
-								)
-							),
+							contacts: ctx.query.contacts(contactsRead(lookups.partyIds, lookups.contactIds)),
 							settlements: ctx.query.settlements({
 								name: 'default',
-								where: { id: { in: settlementIds } },
-								limit: Math.max(1, settlementIds.length)
+								where: { id: { in: [...lookups.settlementIds] } },
+								limit: Math.max(1, lookups.settlementIds.length)
 							}),
 							sys_user: ctx.query.sys_user({
 								name: 'default',
-								where: { id: { in: ownerIds } },
-								limit: Math.max(1, ownerIds.length)
+								where: { id: { in: [...lookups.ownerIds] } },
+								limit: Math.max(1, lookups.ownerIds.length)
 							})
 						},
 						{ concurrency: 'unbounded' }
 					),
-					lineProductIds.length
-						? Effect.all(
-								{
-									products: ctx.query.products({
-										name: 'row',
-										where: { id: { in: lineProductIds } },
-										limit: lineProductIds.length
-									}),
-									brand_assignments: ctx.query.brand_assignments(logisticsAssignments)
-								},
-								{ concurrency: 'unbounded' }
-							)
-						: Effect.succeed({ products: { rows: [] }, brand_assignments: { rows: [] } }),
-					staffOf(
-						ctx,
-						rows.flatMap((r) => r.logistics_handler ?? [])
-					)
+					autoBrandLookup(ctx, lookups.lineProductIds),
+					staffOf(ctx, lookups.handlerIds)
 				],
 				{ concurrency: 'unbounded' }
 			);
-			const settlementNameById = new Map(settlements.rows.map((s) => [s.id, s.name]));
-			const ownerNameById = new Map(ownerUsers.rows.map((u) => [u.id, u.name]));
-			const brandOf = new Map(autoLookup.products.rows.map(({ id, brand }) => [id, brand]));
-			const out = [];
-			for (const { after: row, set } of changes) {
-				// Kingdee takes no order without its settlement method, so an order starts with one
-				if (!row.payment_terms)
-					return yield* ctx.refuse('errors.payment_terms_required', { field: 'payment_terms' });
-				if (
-					row.logistics_handler &&
-					!logisticsStaff(handlers.rows, teams.rows, row.logistics_handler)
-				)
-					return yield* ctx.refuse('errors.logistics_handler', { field: 'logistics_handler' });
-				// an order that names nobody takes the one person in logistics who handles most of its brands
-				const matched = row.logistics_handler
-					? null
-					: brandHandlers(
-							(set.lines ?? []).map(({ product }) => brandOf.get(product) ?? null),
-							autoLookup.brand_assignments.rows
-						).lead;
-				const warehouse = warehouses.rows.find((w) => w.id === row.warehouse);
-				const party = yield* admitParty(
-					ctx,
-					parties.rows.find((p) => p.id === row.party),
-					row.direction,
-					warehouse
-				);
-				if (
-					row.contact &&
-					!contacts.rows.some((c) => c.id === row.contact && c.party === row.party)
-				)
-					return yield* ctx.refuse('errors.contact_party', { field: 'contact' });
-				const deliveryDefault = defaultDeliveryAddress(row.direction, {
-					warehouse: warehousePlace(warehouse),
-					partyAddress: party.address,
-					selfPickup: isSelfPickupTerms(settlementNameById.get(row.payment_terms))
-				});
-				out.push({
-					...set,
-					...(matched ? { logistics_handler: matched } : {}),
-					...(set.delivery_address === undefined && deliveryDefault !== null
-						? { delivery_address: deliveryDefault }
-						: {}),
-					...(set.contact === undefined ? { contact: contactOf(contacts.rows, row.party) } : {}),
-					source_order_key: row.source_order_key ?? crypto.randomUUID(),
-					ledger: party.source,
-					party_name: party.name,
-					owner_name: row.owner ? (ownerNameById.get(row.owner) ?? null) : null
-				});
-			}
-			return out;
+			const evaluated = evaluateOrderCreates({
+				changes,
+				parties: parties.rows,
+				warehouses: warehouses.rows,
+				contacts: contacts.rows,
+				settlements: settlements.rows,
+				ownerUsers: ownerUsers.rows,
+				products: autoLookup.products.rows,
+				brandAssignments: autoLookup.brand_assignments.rows,
+				handlers: handlers.rows,
+				teams: teams.rows,
+				newSourceKey: () => crypto.randomUUID()
+			});
+			if (!evaluated.ok) return yield* refuseOrderUpdate(evaluated, ctx);
+			return evaluated.sets;
 		},
 		effect: function* (changes, ctx) {
 			// an order Kingdee's read brings in is told with its lines, which come after it
@@ -1020,14 +905,8 @@ export default model('orders', {
 				return changes.map(({ set }) => set);
 			}
 			// the Kingdee sync writes what the SO or PO holds
-			if (ctx.actor.kind === 'system' && 'sync' in ctx.actor.by)
-				return changes.map(({ set }) => set);
-			if (
-				changes.some(
-					({ before }) => !before.linked && before.source_order_key?.startsWith('kingdee:')
-				)
-			)
-				return yield* ctx.refuse('errors.evidence_sealed');
+			if (isOrderSyncActor(ctx.actor)) return changes.map(({ set }) => set);
+			if (hasSealedKingdeeDraft(changes)) return yield* ctx.refuse('errors.evidence_sealed');
 
 			const lookups = collectOrderUpdateLookups(changes);
 			const [
@@ -1107,40 +986,16 @@ export default model('orders', {
 			const byOrder = Map.groupBy(lines.rows, (line) => line.order);
 			const byWarehouse = new Map(warehouses.rows.map((row) => [row.id, row]));
 			const byLedger = new Map(ledgers.rows.map((row) => [row.id, orderSetup(row.configuration)]));
-			const confirmingProducts = [
-				...new Set(
-					lookups.confirming.flatMap((order) => (byOrder.get(order.id) ?? []).map((l) => l.product))
-				)
-			];
+			const confirmingRead = planConfirmingReads(
+				lookups.confirming,
+				byOrder,
+				byWarehouse,
+				config?.floor_rule
+			);
 			const [products, floors] = yield* Effect.all(
 				[
-					confirmingProducts.length
-						? ctx.query.products({
-								name: 'row',
-								where: { id: { in: confirmingProducts } },
-								limit: confirmingProducts.length
-							})
-						: Effect.succeed({ rows: [] }),
-					config?.floor_rule === 'refuse'
-						? scopedFloors(
-								ctx,
-								lookups.confirming.flatMap((order) => {
-									const group = order.warehouse
-										? byWarehouse.get(order.warehouse)?.group_code
-										: undefined;
-									return order.direction === 'sales' && group
-										? [
-												{
-													currency: order.currency,
-													group_code: group,
-													on: order.ordered_on,
-													products: (byOrder.get(order.id) ?? []).map((line) => line.product)
-												}
-											]
-										: [];
-								})
-							)
-						: Effect.succeed([])
+					productsByIds(ctx, confirmingRead.productIds),
+					scopedFloors(ctx, confirmingRead.floorQueries)
 				],
 				{ concurrency: 'unbounded' }
 			);
@@ -1164,28 +1019,15 @@ export default model('orders', {
 				movedOwnerNameById: new Map(movedOwners.rows.map((u) => [u.id, u.name])),
 				activeProducts: new Set(products.rows.filter((row) => row.active).map((row) => row.id)),
 				floors,
-				resolveMapping: ({ ledger, direction, currency, termsCode, audited }) => {
-					const setup = byLedger.get(ledger);
-					if (!setup || (setup.kind === 'incomplete' && setup.field === 'writeAccount'))
-						return { kind: 'none' };
-					const mapping = orderMapping(setup, direction, currency, termsCode, audited);
-					return mapping.kind === 'incomplete'
-						? { kind: 'incomplete', key: orderSetupMessage(mapping.field) }
-						: { kind: 'ready', target: mapping.target };
-				},
+				resolveMapping: (input) => resolveLedgerMapping(byLedger, input),
 				newSourceKey: () => crypto.randomUUID()
 			});
 			if (!evaluated.ok) return yield* refuseOrderUpdate(evaluated, ctx);
 
-			const over =
-				ctx.actor.kind === 'system'
-					? null
-					: yield* overSellingLimit(ctx, limits.rows, evaluated.selling);
+			const over = yield* checkSellingLimit(ctx, limits.rows, evaluated.selling);
 			if (over)
 				return yield* ctx.refuse('errors.selling_limit', { row: over.row, values: over.values });
-			return evaluated.holding.length > 0
-				? { sets: evaluated.transformed, with: released(evaluated.holding) }
-				: evaluated.transformed;
+			return orderUpdateTransformResult(evaluated.transformed, evaluated.holding);
 		},
 		effect: function* (changes, ctx) {
 			const facts = yield* headerFacts(ctx, changes);
@@ -1199,100 +1041,22 @@ export default model('orders', {
 							limit: 10_000
 						})
 					: { rows: [] };
-			const currentByOrder = Map.groupBy(currentLines.rows, (line) => line.order);
-			const editedLineIds: Id<'order_lines'>[] = [];
-			const beforeTimes: Row<'orders'>['updated_at'][] = [];
-			for (const [i, { before, after }] of changes.entries()) {
-				if (!facts[i]) continue;
-				const lines = currentByOrder.get(after.id) ?? [];
-				const updated = lines.filter(
-					(line) => line.updated_at === after.updated_at && line.created_at !== after.updated_at
-				);
-				if (updated.length > 0 && before.updated_at < after.updated_at) {
-					beforeTimes.push(before.updated_at);
-					for (const line of updated) editedLineIds.push(line.id);
-				}
-			}
-			const earliestBefore = beforeTimes.toSorted()[0];
+			const snap = planEditedOrderLineSnapshot(changes, facts, currentLines.rows);
 			const prevLinesRead =
-				earliestBefore !== undefined && editedLineIds.length > 0
+				snap.earliestBefore !== undefined && snap.editedLineIds.length > 0
 					? yield* ctx.query.order_lines({
 							name: 'row',
-							where: { id: { in: [...new Set(editedLineIds)] } },
-							as_of: earliestBefore,
-							limit: editedLineIds.length
+							where: { id: { in: [...snap.editedLineIds] } },
+							as_of: snap.earliestBefore,
+							limit: snap.editedLineIds.length
 						})
 					: { rows: [] };
-			const prevById = new Map(prevLinesRead.rows.map((line) => [line.id, line]));
-			const extraLineFacts = new Map<Id<'orders'>, string[]>();
-			for (const [i, { after }] of changes.entries()) {
-				if (!facts[i]) continue;
-				const lines = currentByOrder.get(after.id) ?? [];
-				const added: string[] = [];
-				for (const line of lines) {
-					if (line.created_at === after.updated_at && line.created_at !== after.created_at) {
-						added.push(`+ ${lineFact(line)}`);
-					} else if (line.updated_at === after.updated_at && line.updated_at !== after.created_at) {
-						const old = prevById.get(line.id);
-						if (old) added.push(...lineFacts(old, line));
-					}
-				}
-				if (added.length > 0) extraLineFacts.set(after.id, added);
-			}
-			const events = changes.flatMap(({ before, after }, i): readonly DirectOrderEvent[] => {
-				const order = after.id;
-				const edit = facts[i];
-				const lineChanges = extraLineFacts.get(order) ?? [];
-				const combined = [...(edit ?? []), ...lineChanges];
-				return [
-					...(combined.length > 0
-						? [
-								{
-									action: 'edited' as const,
-									order,
-									facts: combined,
-									...(after.owner === before.owner ? {} : { former_owner: before.owner }),
-									recordIds: [order],
-									at: after.updated_at,
-									dedupe: `edited:${order}:${after.revision}`
-								}
-							]
-						: []),
-					...(!before.linked && after.linked
-						? [
-								{
-									action: 'sent' as const,
-									order,
-									recordIds: [order],
-									at: after.updated_at,
-									dedupe: `sent:${order}:${after.revision}`
-								}
-							]
-						: []),
-					...(kingdeeEnded(after) && !kingdeeEnded(before)
-						? [
-								{
-									action: 'ended' as const,
-									order,
-									recordIds: [order],
-									at: after.updated_at,
-									dedupe: `ended:${order}:${after.revision}`
-								}
-							]
-						: []),
-					...(after.archived === before.archived
-						? []
-						: [
-								{
-									action: after.archived ? ('archived' as const) : ('restored' as const),
-									order,
-									recordIds: [order],
-									at: after.updated_at,
-									dedupe: `${after.archived ? 'archived' : 'restored'}:${order}:${after.revision}`
-								}
-							])
-				];
-			});
+			const { events, endedOrderIds } = buildOrderUpdateEffectEvents(
+				changes,
+				facts,
+				currentLines.rows,
+				prevLinesRead.rows
+			);
 			yield* withOrderNotices(
 				ctx,
 				Effect.gen(function* () {
@@ -1302,13 +1066,10 @@ export default model('orders', {
 			);
 			// an order voided or closed in Kingdee lets go of what its lines reserve; a sync writes only its own model,
 			// so this follows its write
-			const ended = changes.flatMap(({ before, after }) =>
-				kingdeeEnded(after) && !kingdeeEnded(before) ? [after.id] : []
-			);
-			if (ended.length > 0) {
+			if (endedOrderIds.length > 0) {
 				const holding = yield* ctx.query.order_lines({
 					name: 'row',
-					where: { order: { in: ended }, reserved: { gt: '0' } },
+					where: { order: { in: [...endedOrderIds] }, reserved: { gt: '0' } },
 					limit: 10_000
 				});
 				if (holding.rows.length > 0)

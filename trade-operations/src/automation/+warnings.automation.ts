@@ -1,12 +1,8 @@
-import { Decimal, automation, msg } from '@norbital-ai/fuselage';
-import { BigDecimal, Effect, Hash } from 'effect';
-import { moneyFirst } from '../service/period/+service.js';
-import { staffOf, tableRows } from '../service/order_notices/+service.js';
+import { automation, type AutomationCtx, type Id, type QueryRow } from '@norbital-ai/fuselage';
+import { Effect, Hash } from 'effect';
+import { staffOf, type Staff } from '../service/order_notices/+service.js';
 import { orderLabels } from '../service/order_notices/io.js';
-import { currencyDigits } from '../service/quantities/+service.js';
 import { accountsRead, agedAccounts, agedEntries } from '../service/accounts/+service.js';
-const decimal = (value: string | null | undefined) =>
-	value ? BigDecimal.fromStringUnsafe(value) : BigDecimal.fromBigInt(0n);
 import { unfulfilledWithDownstreamImpact } from '../service/fulfillment_warnings/+service.js';
 import { ReservationReleaseService, withReservationRelease } from '../service/reservation/io.js';
 import { stockAvailability } from '../service/stock_availability/+service.js';
@@ -16,14 +12,179 @@ import {
 	alertNotices,
 	everyMorning,
 	flips,
+	mergeMorningFindings,
 	oldMoney,
 	oldStock,
+	oldStockNotice,
 	ordersDue,
+	prepaymentContracts,
+	prepaymentSettlementIds,
 	unprepaid,
-	type Findings
+	warningsRunMode,
+	type Finding,
+	type Findings,
+	type Told
 } from '../service/warnings/+service.js';
 import { remember, tellAttention } from '../service/warnings/io.js';
 import { DEFAULT_CHECKS } from '../service/period/+service.js';
+
+type Settings = QueryRow<'commercial_settings', 'default'> | typeof DEFAULT_CHECKS;
+type ActiveUser = QueryRow<'sys_user', 'default'>;
+type WarningsCtx = Pick<
+	AutomationCtx,
+	'query' | 'create' | 'update' | 'delete' | 'transaction' | 'notify' | 'today'
+> & {
+	readonly trigger: { readonly id: string };
+};
+
+const tellAlerts = Effect.fnUntraced(function* (
+	ctx: WarningsCtx,
+	users: readonly ActiveUser[],
+	kind: 'changed' | 'morning',
+	found: Findings
+) {
+	const ids = [
+		...new Set(Object.values(found).flatMap((rows) => rows.flatMap(({ order }) => order ?? [])))
+	];
+	const orders =
+		ids.length > 0
+			? yield* ctx.query.orders({
+					name: 'row',
+					where: { id: { in: ids } },
+					limit: ids.length
+				})
+			: { rows: [] };
+	const labels = yield* orderLabels(ctx, orders.rows, users);
+	const notices = alertNotices(kind, found, labels);
+	if (notices.length > 0)
+		yield* ctx.notify(
+			notices.map(({ user, ...notice }) => ({
+				to: [{ user }],
+				...notice,
+				via: ['email' as const],
+				once: `${ctx.trigger.id}:${kind}:${user}:${Hash.string(JSON.stringify(notice))}`
+			}))
+		);
+});
+
+const runMorningChecks = Effect.fnUntraced(function* (input: {
+	readonly ctx: WarningsCtx;
+	readonly settings: Settings;
+	readonly stock: ReturnType<typeof stockAvailability>;
+	readonly changed: ReturnType<typeof flips>;
+	readonly releasedReservations: readonly Finding[];
+	readonly staff: Staff;
+	readonly admins: readonly Id<'sys_user'>[];
+	readonly users: readonly ActiveUser[];
+	readonly told: readonly Told[];
+}) {
+	const { ctx, settings, stock, changed, releasedReservations, staff, admins, users, told } = input;
+	const { today, trigger } = ctx;
+	const doWindow = Math.max(settings.delivery_order_days, settings.unfulfilled_so_days);
+	const due = ordersDue(stock, today, doWindow);
+	const { transactions: made, stock_snapshots: held } = yield* Effect.all(
+		{
+			transactions:
+				due.length > 0
+					? ctx.query.transactions({
+							name: 'row',
+							where: { order: { in: due }, kind: { eq: 'delivery' }, status: { eq: 'draft' } },
+							limit: 10_000
+						})
+					: Effect.succeed({ rows: [] }),
+			stock_snapshots: ctx.query.stock_snapshots({
+				name: 'lots',
+				where: { received_on: { is_null: false } },
+				limit: 10_000
+			})
+		},
+		{ concurrency: 'unbounded' }
+	);
+	const onDeliveryOrder = new Set(
+		made.rows.flatMap(({ items }) => (items ?? []).flatMap((item) => item.order_line_id ?? []))
+	);
+	const owed = yield* ctx.query.account_entries(accountsRead('sales', today));
+	const aged = agedEntries(owed.rows, today);
+	const unpaid = against(
+		'old_money',
+		oldMoney({ today, limits: settings.overdue_days, entries: aged, staff }),
+		told
+	);
+	const settlements = yield* ctx.query.settlements({ name: 'default', limit: 10_000 });
+	const payFirst = prepaymentSettlementIds(settlements.rows);
+	const signed = yield* ctx.query.orders({
+		name: 'prepayment',
+		as_of: 'approved',
+		where: {
+			direction: { eq: 'sales' },
+			linked: { eq: true },
+			active: { eq: true },
+			unaudited: { eq: false },
+			payment_terms: { in: [...payFirst] }
+		},
+		limit: 10_000
+	});
+	if (signed.next) return yield* Effect.die(new Error('more rows than one read takes: orders'));
+	const paidCredits = new Map(
+		agedAccounts(aged)
+			.filter(
+				(entry): entry is typeof entry & { readonly in_credit: string } => entry.in_credit !== null
+			)
+			.map(({ key, in_credit }) => [key, in_credit])
+	);
+	const unreceived = against(
+		'unprepaid',
+		unprepaid({
+			today,
+			depositDays: settings.prepayment_days,
+			aheadDays: settings.delivery_order_days,
+			limits: settings.overdue_days,
+			contracts: prepaymentContracts(signed.rows),
+			paid: paidCredits,
+			staff
+		}),
+		told
+	);
+	const found = everyMorning({
+		today,
+		shortDays: settings.remind_days,
+		deliveryOrderDays: settings.delivery_order_days,
+		stock,
+		onDeliveryOrder,
+		staff,
+		admins
+	});
+	const fulfillment = unfulfilledWithDownstreamImpact({
+		today,
+		products: stock.products,
+		unfulfilledSoDays: settings.unfulfilled_so_days,
+		unfulfilledPoDays: settings.unfulfilled_po_days,
+		onDeliveryOrder,
+		staff
+	});
+	yield* tellAlerts(
+		ctx,
+		users,
+		'morning',
+		mergeMorningFindings({
+			found,
+			changed,
+			releasedReservations,
+			unfulfilledSo: fulfillment.unfulfilled_so,
+			unfulfilledPo: fulfillment.unfulfilled_po,
+			unprepaid: unreceived.news,
+			unpaid: unpaid.news
+		})
+	);
+	const old = against(
+		'old_stock',
+		oldStock({ today, limits: settings.old_stock_days, lots: held.rows, staff }),
+		told
+	);
+	const oldNotice = oldStockNotice(old.news, trigger.id);
+	if (oldNotice) yield* ctx.notify(oldNotice);
+	yield* remember(ctx, [...changed.memory, unreceived, unpaid, old]);
+});
 
 /**
  * The workspace's single scheduled cron (`0 8 * * *`) + real-time projection monitor:
@@ -77,9 +238,7 @@ export default automation({
 	policies: ['reports', 'warnings'],
 	run: function* (_input, ctx) {
 		const { trigger, today } = ctx;
-		const morning =
-			(trigger.kind === 'system' && trigger.cause === 'cron') || trigger.kind === 'person';
-		const rollover = trigger.kind === 'system' && trigger.cause === 'time';
+		const mode = warningsRunMode(trigger);
 
 		const { commercial_settings, sys_user, sys_team, check_alerts } = yield* Effect.all(
 			{
@@ -100,62 +259,40 @@ export default automation({
 		);
 		const settings = commercial_settings.rows[0] ?? DEFAULT_CHECKS;
 		const staff = staffOf(sys_user.rows, sys_team.rows);
-		const admins = sys_user.rows.flatMap(({ id, admin }) => (admin ? [id] : []));
+		const admins = sys_user.rows.filter((u) => u.admin).map((u) => u.id);
 
 		// At 08:00, release reservations that still have no DO within threshold BEFORE reading stock so
 		// the morning projection and downstream impact reflect the newly freed stock.
-		const releasedReservations = morning
-			? yield* withReservationRelease(
-					ctx,
-					Effect.gen(function* () {
-						const releaser = yield* ReservationReleaseService;
-						yield* releaser.releaseLapsed();
-						return yield* releaser.releaseWithoutDo(
-							settings.reservation_release_days ?? null,
-							staff
-						);
-					})
-				)
-			: [];
+		const releasedReservations =
+			mode === 'morning'
+				? yield* withReservationRelease(
+						ctx,
+						Effect.gen(function* () {
+							const releaser = yield* ReservationReleaseService;
+							yield* releaser.releaseLapsed();
+							return yield* releaser.releaseWithoutDo(
+								settings.reservation_release_days ?? null,
+								staff
+							);
+						})
+					)
+				: [];
 
 		const now = Date.parse(ctx.now);
 		const book = yield* Effect.all(stockReads(ctx), { concurrency: 'unbounded' });
-		const cut = Object.entries(book).flatMap(([model, { next }]) => (next ? [model] : []));
+		const cut = Object.entries(book)
+			.filter(([, { next }]) => Boolean(next))
+			.map(([model]) => model);
 		if (cut.length > 0)
 			return yield* Effect.die(new Error(`more rows than one read takes: ${cut.join(', ')}`));
 		const stock = stockAvailability(book, { today, now });
 		yield* tellAttention(ctx, book.sys_integration.rows, admins);
 
 		const changed = flips(stock, staff, check_alerts.rows);
-		const tell = function* (kind: 'changed' | 'morning', found: Findings) {
-			const ids = [
-				...new Set(Object.values(found).flatMap((rows) => rows.flatMap(({ order }) => order ?? [])))
-			];
-			const orders =
-				ids.length > 0
-					? yield* ctx.query.orders({
-							name: 'row',
-							where: { id: { in: ids } },
-							limit: ids.length
-						})
-					: { rows: [] };
-			const labels = yield* orderLabels(ctx, orders.rows, sys_user.rows);
-			const notices = alertNotices(kind, found, labels);
-			if (notices.length > 0)
-				yield* ctx.notify(
-					notices.map(({ user, ...notice }) => ({
-						to: [{ user }],
-						...notice,
-						via: ['email' as const],
-						once: `${trigger.id}:${kind}:${user}:${Hash.string(JSON.stringify(notice))}`
-					}))
-				);
-		};
-
-		if (!morning) {
-			yield* tell('changed', changed);
+		if (mode !== 'morning') {
+			yield* tellAlerts(ctx, sys_user.rows, 'changed', changed);
 			yield* remember(ctx, changed.memory);
-			if (rollover) {
+			if (mode === 'rollover') {
 				yield* withReservationRelease(
 					ctx,
 					Effect.gen(function* () {
@@ -167,153 +304,16 @@ export default automation({
 			return;
 		}
 
-		const doWindow = Math.max(settings.delivery_order_days, settings.unfulfilled_so_days);
-		const due = ordersDue(stock, today, doWindow);
-		const { transactions: made, stock_snapshots: held } = yield* Effect.all(
-			{
-				transactions:
-					due.length > 0
-						? ctx.query.transactions({
-								name: 'row',
-								where: { order: { in: due }, kind: { eq: 'delivery' }, status: { eq: 'draft' } },
-								limit: 10_000
-							})
-						: Effect.succeed({ rows: [] }),
-				stock_snapshots: ctx.query.stock_snapshots({
-					name: 'lots',
-					where: { received_on: { is_null: false } },
-					limit: 10_000
-				})
-			},
-			{ concurrency: 'unbounded' }
-		);
-		const onDeliveryOrder = new Set(
-			made.rows.flatMap(({ items }) => (items ?? []).flatMap((item) => item.order_line_id ?? []))
-		);
-		const owed = yield* ctx.query.account_entries(accountsRead('sales', today));
-		const aged = agedEntries(owed.rows, today);
-		const unpaid = against(
-			'old_money',
-			oldMoney({ today, limits: settings.overdue_days, entries: aged, staff }),
-			check_alerts.rows
-		);
-		const settlements = yield* ctx.query.settlements({ name: 'default', limit: 10_000 });
-		const payFirst = settlements.rows.flatMap(({ id, name }) => (moneyFirst(name) ? [id] : []));
-		const signed = yield* ctx.query.orders({
-			name: 'prepayment',
-			as_of: 'approved',
-			where: {
-				direction: { eq: 'sales' },
-				linked: { eq: true },
-				active: { eq: true },
-				unaudited: { eq: false },
-				payment_terms: { in: payFirst }
-			},
-			limit: 10_000
-		});
-		if (signed.next) return yield* Effect.die(new Error('more rows than one read takes: orders'));
-		const unreceived = against(
-			'unprepaid',
-			unprepaid({
-				today,
-				depositDays: settings.prepayment_days,
-				aheadDays: settings.delivery_order_days,
-				limits: settings.overdue_days,
-				contracts: signed.rows.flatMap((order) => {
-					if (!order.party || !order.payment_terms) return [];
-					const open = order.lines.filter((line) => BigDecimal.isPositive(decimal(line.open_qty)));
-					return [
-						{
-							order: order.id,
-							party: order.party.id,
-							related_party: order.party.related_party,
-							owner: order.owner ?? null,
-							currency: order.currency,
-							ordered_on: order.ordered_on,
-							terms: order.payment_terms.name,
-							total: order.total ?? '0',
-							open: Decimal.text(
-								BigDecimal.sumAll(
-									open.map((line) =>
-										BigDecimal.multiply(
-											decimal(line.total),
-											BigDecimal.divideUnsafe(decimal(line.open_qty), decimal(line.quantity))
-										)
-									)
-								),
-								currencyDigits(order.currency)
-							),
-							due:
-								open
-									.flatMap(
-										(line) =>
-											line.group?.estimated_delivery_date ?? order.estimated_delivery_date ?? []
-									)
-									.toSorted()[0] ?? null,
-							shipped: order.lines.some((line) =>
-								BigDecimal.isPositive(decimal(line.shipped_quantity))
-							)
-						}
-					];
-				}),
-				paid: new Map(
-					agedAccounts(aged).flatMap(({ key, in_credit }) => (in_credit ? [[key, in_credit]] : []))
-				),
-				staff
-			}),
-			check_alerts.rows
-		);
-		const found = everyMorning({
-			today,
-			shortDays: settings.remind_days,
-			deliveryOrderDays: settings.delivery_order_days,
+		yield* runMorningChecks({
+			ctx,
+			settings,
 			stock,
-			onDeliveryOrder,
+			changed,
+			releasedReservations,
 			staff,
-			admins
+			admins,
+			users: sys_user.rows,
+			told: check_alerts.rows
 		});
-		const fulfillment = unfulfilledWithDownstreamImpact({
-			today,
-			products: stock.products,
-			unfulfilledSoDays: settings.unfulfilled_so_days,
-			unfulfilledPoDays: settings.unfulfilled_po_days,
-			onDeliveryOrder,
-			staff
-		});
-		const known = new Set(found.short.map(({ subject }) => subject));
-		yield* tell('morning', {
-			...found,
-			reservations_released: releasedReservations,
-			unfulfilled_so: fulfillment.unfulfilled_so,
-			unfulfilled_po: fulfillment.unfulfilled_po,
-			short: [...found.short, ...changed.short.filter(({ subject }) => !known.has(subject))],
-			again: changed.again,
-			unprepaid: unreceived.news,
-			unpaid: unpaid.news
-		});
-		const old = against(
-			'old_stock',
-			oldStock({ today, limits: settings.old_stock_days, lots: held.rows, staff }),
-			check_alerts.rows
-		);
-		const [first] = old.news;
-		if (first)
-			yield* ctx.notify({
-				to: first.people.map((user) => ({ user })),
-				title: msg('notifications.checks.old_stock_title', { count: old.news.length }),
-				description: msg('notifications.checks.old_stock_body', {
-					items: tableRows(
-						old.news.map(({ line }) => {
-							const parts = line.split(' · ');
-							return parts.length >= 4
-								? [parts[0] ?? '—', parts[1] ?? '—', parts[2] ?? '—', parts.slice(3).join(' · ')]
-								: [parts[0] ?? '—', '—', parts[1] ?? '—', parts.slice(2).join(' · ') || '—'];
-						})
-					)
-				}),
-				link: { path: '/app/logistics/warehouse/stock?tab=stock' },
-				once: `${trigger.id}:old_stock`
-			});
-		yield* remember(ctx, [...changed.memory, unreceived, unpaid, old]);
 	}
 });

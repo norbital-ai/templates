@@ -4,6 +4,7 @@ import {
 	PlainDate,
 	addDecimal,
 	cmpDecimal,
+	divDecimal,
 	formatDecimalFixed,
 	minDecimal,
 	mulDecimal,
@@ -591,3 +592,134 @@ export const attentionNotices = (
 			}
 		];
 	});
+
+// ── Warnings automation trigger classification, prepayment contract projection, morning merge, and old-stock digest ──
+
+export type WarningsRunMode = 'morning' | 'rollover' | 'change';
+
+/** Classifies a `warnings` automation trigger into its mutually exclusive execution mode. */
+export function warningsRunMode(
+	trigger: { readonly kind: 'system'; readonly cause: string } | { readonly kind: string }
+): WarningsRunMode {
+	if (trigger.kind === 'person') return 'morning';
+	if (trigger.kind === 'system' && 'cause' in trigger) {
+		if (trigger.cause === 'cron') return 'morning';
+		if (trigger.cause === 'time') return 'rollover';
+	}
+	return 'change';
+}
+
+/** Selects settlement ids whose payment-terms name requires money before goods (`moneyFirst`). */
+export function prepaymentSettlementIds<I extends string>(
+	settlements: readonly { readonly id: I; readonly name: string }[]
+): readonly I[] {
+	return settlements.flatMap(({ id, name }) => (moneyFirst(name) ? [id] : []));
+}
+
+export type SignedPrepaymentOrder = {
+	readonly id: Id<'orders'>;
+	readonly owner: Member | null;
+	readonly currency: string;
+	readonly ordered_on: PlainDate;
+	readonly estimated_delivery_date: PlainDate | null;
+	readonly total: string | null;
+	readonly party: {
+		readonly id: Id<'parties'>;
+		readonly related_party: boolean;
+	} | null;
+	readonly payment_terms: { readonly name: string } | null;
+	readonly lines: readonly {
+		readonly quantity: string;
+		readonly shipped_quantity: string | null;
+		readonly open_qty: string | null;
+		readonly total: string | null;
+		readonly group: { readonly estimated_delivery_date: PlainDate } | null;
+	}[];
+};
+
+/** Projects signed sales orders into prepayment `Contract` records with prorated open monetary amounts and earliest due dates. */
+export function prepaymentContracts(orders: readonly SignedPrepaymentOrder[]): readonly Contract[] {
+	return orders.flatMap((order): readonly Contract[] => {
+		if (!order.party || !order.payment_terms) return [];
+		const open = order.lines.filter((line) => cmpDecimal(dec(line.open_qty), DECIMAL_ZERO) > 0);
+		let openTotal: ScaledDecimal = DECIMAL_ZERO;
+		for (const line of open) {
+			const qty = dec(line.quantity);
+			const openQty = dec(line.open_qty);
+			const lineTotal = dec(line.total);
+			const share =
+				cmpDecimal(openQty, qty) === 0
+					? lineTotal
+					: (divDecimal(mulDecimal(lineTotal, openQty), qty, 18, 'half-from-zero') ?? DECIMAL_ZERO);
+			openTotal = addDecimal(openTotal, share);
+		}
+		const dueDates = open
+			.flatMap((line) => line.group?.estimated_delivery_date ?? order.estimated_delivery_date ?? [])
+			.toSorted(compareAscii);
+		return [
+			{
+				order: order.id,
+				party: order.party.id,
+				related_party: order.party.related_party,
+				owner: order.owner ?? null,
+				currency: order.currency,
+				ordered_on: order.ordered_on,
+				terms: order.payment_terms.name,
+				total: order.total ?? '0',
+				open: formatDecimalFixed(openTotal, currencyDigits(order.currency)),
+				due: dueDates[0] ?? null,
+				shipped: order.lines.some(
+					(line) => cmpDecimal(dec(line.shipped_quantity), DECIMAL_ZERO) > 0
+				)
+			}
+		];
+	});
+}
+
+/** Merges morning digest findings, deduplicating projection-flip shortages already covered in the morning window. */
+export function mergeMorningFindings(input: {
+	readonly found: ReturnType<typeof everyMorning>;
+	readonly changed: Pick<ReturnType<typeof flips>, 'short' | 'again'>;
+	readonly releasedReservations: readonly Finding[];
+	readonly unfulfilledSo: readonly Finding[];
+	readonly unfulfilledPo: readonly Finding[];
+	readonly unprepaid: readonly Finding[];
+	readonly unpaid: readonly Finding[];
+}): Findings {
+	const known = new Set(input.found.short.map(({ subject }) => subject));
+	return {
+		...input.found,
+		reservations_released: input.releasedReservations,
+		unfulfilled_so: input.unfulfilledSo,
+		unfulfilled_po: input.unfulfilledPo,
+		short: [
+			...input.found.short,
+			...input.changed.short.filter(({ subject }) => !known.has(subject))
+		],
+		again: input.changed.again,
+		unprepaid: input.unprepaid,
+		unpaid: input.unpaid
+	};
+}
+
+/** Formats the batched old-stock digest notification from newly triggered aging-lot findings, or `null` when empty. */
+export function oldStockNotice(news: readonly Finding[], triggerId: string) {
+	const [first] = news;
+	if (!first) return null;
+	return {
+		to: first.people.map((user) => ({ user })),
+		title: localized('notifications.checks.old_stock_title', { count: news.length }),
+		description: localized('notifications.checks.old_stock_body', {
+			items: tableRows(
+				news.map(({ line }) => {
+					const parts = line.split(' · ');
+					return parts.length >= 4
+						? [parts[0] ?? '—', parts[1] ?? '—', parts[2] ?? '—', parts.slice(3).join(' · ')]
+						: [parts[0] ?? '—', '—', parts[1] ?? '—', parts.slice(2).join(' · ') || '—'];
+				})
+			)
+		}),
+		link: { path: '/app/logistics/warehouse/stock?tab=stock' },
+		once: `${triggerId}:old_stock`
+	};
+}

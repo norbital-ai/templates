@@ -1,5 +1,4 @@
 import {
-	Decimal,
 	automation,
 	Instant,
 	new_id,
@@ -11,17 +10,13 @@ import {
 } from '@norbital-ai/fuselage';
 import { BigDecimal, Effect } from 'effect';
 import {
-	commissionTotals,
-	correctionLines,
-	monthLines,
-	sameLines,
+	diffMonthStatements,
+	planCommissionRunTrigger,
 	settled,
-	type OwnedLine,
 	type Paid
 } from '../service/commission/+service.js';
 import { readCommission } from '../service/commission/io.js';
 import { firstOfMonth } from '../service/period/+service.js';
-import { currencyDigits } from '../service/quantities/+service.js';
 
 type Run = QueryRow<'commission_runs', 'row'>;
 /** How soon a draft that missed a change while its closing waited looks again. */
@@ -85,47 +80,44 @@ export default automation({
 			// closed only once its closing is agreed to
 			as_of: 'approved'
 		});
-		const first = runs.find(({ kind, status }) => kind === 'monthly' && status === 'closed');
-		if (ctx.trigger.kind === 'system') {
-			const run = runs.find(({ status }) => status !== 'closed');
-			if (!run) return;
+		const plan = planCommissionRunTrigger({
+			runs,
+			isSystem: ctx.trigger.kind === 'system',
+			kind: input.kind,
+			month: input.month,
+			step: input.step,
+			today: ctx.today
+		});
+		if (plan.kind === 'noop') return;
+		if (plan.kind === 'defer_catch_up')
 			// one waiting for a manager is agreed to as it was asked for: agreed to, the next run pays what changed
 			// meanwhile; sent back, it catches up
-			if (run.$approval)
-				return yield* ctx.schedule(
-					'commission_run',
-					{},
-					{ key: 'commission_run', at: Instant.fromEpochMillis(Date.parse(ctx.now) + CATCH_UP_MS) }
-				);
-			yield* workNext(ctx, run, runs, input.step ?? first?.period ?? run.period).pipe(
+			return yield* ctx.schedule(
+				'commission_run',
+				{},
+				{ key: 'commission_run', at: Instant.fromEpochMillis(Date.parse(ctx.now) + CATCH_UP_MS) }
+			);
+		if (plan.kind === 'work') {
+			yield* workNext(ctx, plan.run, runs, plan.from).pipe(
 				// closed or noted on meanwhile
-				Effect.catchTag('ActConflict', () => continues(ctx, first?.period ?? run.period))
+				Effect.catchTag('ActConflict', () => continues(ctx, plan.restartFrom))
 			);
 			return;
 		}
-		if (runs.some(({ status }) => status !== 'closed'))
-			return yield* ctx.refuse('errors.commission_draft_open');
-		const last = runs.findLast(({ kind }) => kind === 'monthly')?.period;
-		let period = last;
-		if (input.kind === 'monthly') {
-			period = last ? firstOfMonth(last, 1) : input.month ? firstOfMonth(input.month) : undefined;
-			if (period && period >= firstOfMonth(ctx.today))
-				return yield* ctx.refuse('errors.commission_month_open');
-		}
-		if (!period)
-			return yield* ctx.refuse(
-				input.kind === 'monthly' ? 'errors.commission_first_month' : 'errors.commission_none_closed'
-			);
+		if (plan.kind === 'refuse') return yield* ctx.refuse(plan.key);
 		yield* ctx.create.commission_runs([
 			{
 				id: new_id('commission_runs'),
 				kind: input.kind,
-				period,
-				prepared_by: ctx.trigger.actor.kind === 'member' ? ctx.trigger.actor.id : null,
+				period: plan.period,
+				prepared_by:
+					ctx.trigger.kind === 'person' && ctx.trigger.actor.kind === 'member'
+						? ctx.trigger.actor.id
+						: null,
 				prepared_at: ctx.now
 			}
 		]);
-		yield* continues(ctx, first?.period ?? period);
+		yield* continues(ctx, plan.firstStep);
 	}
 });
 
@@ -184,69 +176,28 @@ const workMonth = Effect.fnUntraced(function* (
 		},
 		{ concurrency: 'unbounded' }
 	);
-	const lines = Map.groupBy(commission_lines.rows, ({ statement }) => statement?.id);
-	const wanted = Map.groupBy(
-		own
-			? monthLines(next, receipts, commission_overrides.rows)
-			: correctionLines(
-					next,
-					receipts,
-					commission_overrides.rows,
-					yield* paidFor(
-						ctx,
-						next,
-						runs.flatMap(({ id, status }) => (status === 'closed' ? [id] : []))
-					)
-				),
-		({ owner, line }) => personKey(owner, line.currency)
-	);
-	const kept = new Map(
-		commission_statements.rows.map((row) => [personKey(row.owner, row.currency), row])
-	);
-	const earned = new Map(
-		own
-			? commissionTotals(receipts).map((total) => [personKey(total.owner, total.currency), total])
-			: []
-	);
-	const create = [];
-	const update = [];
-	for (const key of new Set([...kept.keys(), ...wanted.keys()])) {
-		const statement = kept.get(key);
-		const owned = wanted.get(key) ?? [];
-		const said = owned.map(({ line }) => line);
-		const total = earned.get(key);
-		const figures = own
-			? {
-					invoices: total?.invoices ?? 0,
-					earned: total ? total.amount : '0'
-				}
-			: null;
-		const before = statement ? (lines.get(statement.id) ?? []) : [];
-		if (statement === undefined) {
-			const [first] = owned;
-			if (first)
-				create.push({
-					owner: first.owner,
-					currency: first.line.currency,
-					...figures,
-					lines: said
-				});
-		} else if (
-			!sameLines(before, said) ||
-			(figures &&
-				(figures.invoices !== statement.invoices || !sameMoney(figures.earned, statement.earned)))
-		)
-			update.push({
-				target: statement,
-				set: { ...figures, lines: { delete: before, create: said } }
-			});
-	}
+	const paid = own
+		? []
+		: yield* paidFor(
+				ctx,
+				next,
+				runs.filter(({ status }) => status === 'closed').map(({ id }) => id)
+			);
+	const { create, update } = diffMonthStatements({
+		own,
+		period: next,
+		receipts,
+		overrides: commission_overrides.rows,
+		paid,
+		statements: commission_statements.rows,
+		heldLines: commission_lines.rows
+	});
 	if (create.length + update.length === 0) return run;
 	const { records } = yield* ctx.update.commission_runs([
 		{
 			target: run,
 			// nobody closes it between here and its statements being added up again
-			set: { status: 'preparing', statements: { create, update } }
+			set: { status: 'preparing', statements: { create: [...create], update: [...update] } }
 		}
 	]);
 	// a run that was being prepared already is not written itself: only its statements are

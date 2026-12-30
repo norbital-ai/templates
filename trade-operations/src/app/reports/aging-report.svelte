@@ -60,7 +60,7 @@
 	const told = $derived(on >= earliestCutoff && on <= day.today);
 	let basis = $state<'left' | 'invoiced'>('left');
 	let picked = $state<{ readonly key: string; readonly name: string } | null>(null);
-	let view = $state<'accounts' | 'entries' | 'planned'>('accounts');
+	let view = $state<'accounts' | 'planned'>('accounts');
 	const isPlanned = $derived(direction === 'purchasing' && view === 'planned');
 
 	const read = $derived(
@@ -392,18 +392,17 @@
 		{/snippet}
 	</Table>
 {/snippet}
-{#snippet entriesTable(rows: typeof entries, of: 'all' | 'account')}
+{#snippet entriesTable(rows: typeof entries)}
 	<AccountEntries
 		{ctx}
 		{direction}
 		{on}
-		key={`account_entries_${direction}_${of}`}
+		key={`account_entries_${direction}_account`}
 		entries={rows}
 		{failure}
 		fields={[
 			'reference',
 			'kind_name',
-			...(of === 'account' ? [] : (['party_name'] as const)),
 			'order_number',
 			'staff_name',
 			'dated_on',
@@ -416,11 +415,8 @@
 			'credit',
 			'unapplied'
 		]}
-		title={of === 'all'
-			? ctx.t(direction === 'sales' ? 'component.ar_aging' : 'component.ap_aging')
-			: false}
-		trailing={of === 'all' ? scopeBar : undefined}
-		summary={of === 'all' ? reportSummary : pickedSummary}
+		title={false}
+		summary={pickedSummary}
 		description={about}
 		nothing={said('empty')}
 	/>
@@ -433,16 +429,10 @@
 		class="w-auto"
 		searchable={false}
 		value={view}
-		options={direction === 'purchasing'
-			? ([
-					{ value: 'accounts', label: said('accounts') },
-					{ value: 'entries', label: ctx.t('reports.aging.entries') },
-					{ value: 'planned', label: ctx.t('reports.aging.planned.view') }
-				] as const)
-			: ([
-					{ value: 'accounts', label: said('accounts') },
-					{ value: 'entries', label: ctx.t('reports.aging.entries') }
-				] as const)}
+		options={[
+			{ value: 'accounts', label: said('accounts') },
+			{ value: 'planned', label: ctx.t('reports.aging.planned.view') }
+		] as const}
 		on_change={(next) => {
 			if (next !== null) view = next;
 		}}
@@ -474,12 +464,16 @@
 	<ReportScope
 		label={ctx.t('reports.scope.filters')}
 		items={[
-			{
-				key: 'view',
-				label: ctx.t('reports.trade.view'),
-				active: view !== 'accounts',
-				snippet: viewControl
-			},
+			...(direction === 'purchasing'
+				? [
+						{
+							key: 'view',
+							label: ctx.t('reports.trade.view'),
+							active: view !== 'accounts',
+							snippet: viewControl
+						}
+					]
+				: []),
 			{
 				key: 'as_of',
 				label: ctx.t('component.aging_as_of'),
@@ -509,10 +503,8 @@
 <Bound size="fill" min_height="18rem">
 	{#if isPlanned}
 		{@render plannedTable()}
-	{:else if view === 'accounts'}
-		{@render accountsTable()}
 	{:else}
-		{@render entriesTable(entries, 'all')}
+		{@render accountsTable()}
 	{/if}
 </Bound>
 <Sheet
@@ -524,6 +516,6 @@
 	memory={`trade-aging-${direction}`}
 >
 	<Bound size="fill" min_height="18rem">
-		{@render entriesTable(pickedEntries, 'account')}
+		{@render entriesTable(pickedEntries)}
 	</Bound>
 </Sheet>

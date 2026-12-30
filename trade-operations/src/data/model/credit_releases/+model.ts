@@ -1,9 +1,9 @@
 import { Effect } from 'effect';
-import { model, type Row, type WriteCtx } from '@norbital-ai/fuselage';
+import { model, type Id, type WriteCtx } from '@norbital-ai/fuselage';
 import {
-	planCreditReleaseMemberUpdates,
-	planCreditReleaseSyncUpdates,
-	validateCreditReleaseApproving,
+	creditReleaseUpdateMode,
+	creditReleaseUpdateParties,
+	planCreditReleaseUpdates,
 	type CreditReleaseRefusal
 } from '../../../service/credit_release/+service.js';
 import { logisticsCreditRelease } from '../../../service/order_review/+service.js';
@@ -11,6 +11,7 @@ import {
 	CreditReleaseLinksService,
 	withCreditReleaseLinks
 } from '../../../service/credit_release/io.js';
+import { creditReleaseUpdateEvents } from '../../../service/order_notices/+service.js';
 import {
 	OrderNoticeService,
 	withOrderNotices,
@@ -78,13 +79,12 @@ const refuseCreditRelease = (
 /** What is known of the customers a release is asked for: their live credit snapshots. */
 const creditsOf = Effect.fnUntraced(function* (
 	ctx: Pick<WriteCtx<'credit_releases'>, 'query'>,
-	asked: readonly Pick<Row<'credit_releases'>, 'party'>[]
+	parties: readonly Id<'parties'>[]
 ) {
-	const parties = [...new Set(asked.map(({ party }) => party))];
 	if (parties.length === 0) return [];
 	const { rows } = yield* ctx.query.credit_snapshots({
 		name: 'row',
-		where: { party: { in: parties } },
+		where: { party: { in: [...parties] } },
 		limit: parties.length
 	});
 	return rows;
@@ -219,31 +219,9 @@ export default model('credit_releases', {
 	update: {
 		fields: 'all',
 		transform: function* (changes, ctx) {
-			if (ctx.approving) {
-				const permanent = changes.flatMap(({ before }) =>
-					before.approval_status === 'approved' && before.route === 'permanent' ? [before] : []
-				);
-				const credits = yield* creditsOf(ctx, permanent);
-				const check = validateCreditReleaseApproving(
-					changes.map(({ before }) => before),
-					credits
-				);
-				if (!check.ok) return yield* refuseCreditRelease(check, ctx);
-				return changes.map(({ set }) => set);
-			}
-
-			const isSync = ctx.actor.kind === 'system' && 'sync' in ctx.actor.by;
-			if (isSync) {
-				const planned = planCreditReleaseSyncUpdates(changes);
-				if (!planned.ok) return yield* refuseCreditRelease(planned, ctx);
-				return planned.sets;
-			}
-
-			const asked = changes.flatMap(({ before, after }) =>
-				before.approval_status === 'none' && after.approval_status === 'approved' ? [after] : []
-			);
-			const credits = yield* creditsOf(ctx, asked);
-			const planned = planCreditReleaseMemberUpdates(changes, credits);
+			const mode = creditReleaseUpdateMode(ctx.approving, ctx.actor);
+			const credits = yield* creditsOf(ctx, creditReleaseUpdateParties(mode, changes));
+			const planned = planCreditReleaseUpdates(mode, changes, credits);
 			if (!planned.ok) return yield* refuseCreditRelease(planned, ctx);
 			return planned.sets;
 		},
@@ -260,47 +238,7 @@ export default model('credit_releases', {
 					})
 				);
 			}
-			const events: CreditReleaseEvent[] = [];
-			for (const { before, after } of changes) {
-				const prevStatus = new Map(before.deliveries.map((d) => [d.fid, d.status]));
-				if (before.approval_status === 'none' && after.approval_status === 'approved') {
-					const chosen = new Set(after.approved_fids ?? []);
-					const approvedDeliveries = after.deliveries.filter(
-						(d) => chosen.size === 0 || chosen.has(d.fid)
-					);
-					if (approvedDeliveries.length > 0)
-						events.push({
-							action: 'credit_approved',
-							release: after,
-							deliveries: approvedDeliveries,
-							at: after.updated_at
-						});
-				}
-				if (
-					before.approval_status === 'approved' &&
-					before.source_status === 'blocked' &&
-					after.source_status === 'blocked' &&
-					after.approval_status === 'none'
-				) {
-					const stillBlocked = after.deliveries.filter((d) => d.status === 'blocked');
-					if (stillBlocked.length > 0)
-						events.push({
-							action: 'credit_superseded',
-							release: after,
-							deliveries: stillBlocked
-						});
-				}
-				const newlyBypassed = after.deliveries.filter(
-					(d) => prevStatus.get(d.fid) !== 'bypassed' && d.status === 'bypassed'
-				);
-				if (newlyBypassed.length > 0)
-					events.push({ action: 'credit_bypassed', release: after, deliveries: newlyBypassed });
-				const newlyBlocked = after.deliveries.filter(
-					(d) => prevStatus.get(d.fid) !== 'blocked' && d.status === 'blocked'
-				);
-				if (newlyBlocked.length > 0)
-					events.push({ action: 'credit_blocked', release: after, deliveries: newlyBlocked });
-			}
+			const events = creditReleaseUpdateEvents(changes);
 			yield* withOrderNotices(
 				ctx,
 				Effect.gen(function* () {
