@@ -1586,7 +1586,8 @@ export default messages({
 	'cover.dialog.release_most': 'What is reserved for it.',
 	'cover.dialog.give_title': 'Transfer reserved stock to another delivery',
 	'cover.dialog.give_send': 'Transfer',
-	'cover.dialog.give_most': 'The less of what is reserved and what the target delivery still wants.',
+	'cover.dialog.give_most':
+		'The less of what is reserved and what the target delivery still wants.',
 	'cover.dialog.give_other': 'Transfer to',
 	'cover.dialog.give_nobody':
 		'No other delivery in this warehouse still wants goods. One whose date has passed needs a new date first.',

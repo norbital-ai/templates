@@ -292,11 +292,7 @@
 				{/if}
 			</Stack>
 			<Dialog.Footer>
-				<Button
-					variant="outline"
-					disabled={downloadState.kind === 'generating'}
-					onclick={on_close}
-				>
+				<Button variant="outline" disabled={downloadState.kind === 'generating'} onclick={on_close}>
 					{ctx.t('cover.dialog.cancel')}
 				</Button>
 				<Button

@@ -25,14 +25,7 @@
 		subDecimal,
 		type ScaledDecimal
 	} from '@norbital-ai/fuselage/pure';
-	import {
-		answerText,
-		lineName,
-		reservableQty,
-		reserve,
-		shownText,
-		shownUnit
-	} from '../cover.js';
+	import { answerText, lineName, reservableQty, reserve, shownText, shownUnit } from '../cover.js';
 	import { impact, project, type OpenLine } from '../../service/projection/+service.js';
 	import type { ProductStock } from '../../service/stock_availability/+service.js';
 	import { formatQty, toBaseQty } from '../../service/quantities/+service.js';

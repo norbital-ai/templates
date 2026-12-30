@@ -42,7 +42,9 @@ export function uniqueZipNames(names: readonly string[]): readonly string[] {
 		seen.set(base, count + 1);
 		if (count === 0) return base;
 		const dot = base.lastIndexOf('.');
-		return dot > 0 ? `${base.slice(0, dot)}-${count + 1}${base.slice(dot)}` : `${base}-${count + 1}`;
+		return dot > 0
+			? `${base.slice(0, dot)}-${count + 1}${base.slice(dot)}`
+			: `${base}-${count + 1}`;
 	});
 }
 
