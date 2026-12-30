@@ -46,6 +46,8 @@
 			name: 'logistics',
 			where: {
 				kind: { eq: 'delivery' },
+				...(direction !== 'all' ? { order: { is: { direction: { eq: direction } } } } : {}),
+				...(docStatus !== 'all' ? { status: { eq: docStatus } } : {}),
 				...(range ? { issued_on: { gte: range.from, lt: range.until } } : {})
 			},
 			order_by: [{ issued_on: 'desc' }, { reference: 'desc' }],

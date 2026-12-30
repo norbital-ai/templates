@@ -27,7 +27,7 @@ export default model('commission_statements', {
 		default: {
 			fields: 'all',
 			owner: { fields: ['name'] },
-			run: { fields: ['number', 'kind', 'period', 'status'] }
+			run: { fields: ['number', 'kind', 'period', 'status'], closings: { fields: ['id'] } }
 		},
 		row: { fields: 'all' }
 	},

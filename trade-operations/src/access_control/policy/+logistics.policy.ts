@@ -42,6 +42,7 @@ export default policy({
 			queries: {
 				logistics: { history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } },
+				brands: {},
 				past: {},
 				flow: flowing
 			}

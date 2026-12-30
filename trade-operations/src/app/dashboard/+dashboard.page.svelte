@@ -66,13 +66,16 @@
 	// a narrower query (logistics) carries no commercial terms: drafts and sales are commercial work
 	const commercial = $derived(Boolean(orders && orders.query === undefined));
 	const ages = $derived(Boolean(ctx.catalog?.account_entries));
+	const credit = $derived(
+		Boolean(ctx.catalog?.credit_releases && ctx.catalog.credit_releases.query !== 'logistics')
+	);
 	const myCommission = $derived(commissionScopes(ctx).includes('mine'));
 	const shown = $derived({
 		drafts: commercial,
 		approvals: Boolean(orders || ctx.catalog?.credit_releases || ctx.catalog?.parties),
 		kingdee: Boolean(orders),
 		overdue: ages,
-		credit: Boolean(ctx.catalog?.credit_releases),
+		credit,
 		// Personal "My Commission" expandable right on Dashboard
 		commission: myCommission
 	});
@@ -154,7 +157,7 @@
 	);
 	// how many releases stand blocked or bypassed in Kingdee, counted per status in the read
 	const creditReleases = $derived(
-		ctx.catalog?.credit_releases
+		credit
 			? ctx.query.credit_releases({
 					name: 'released',
 					where: { source_status: { in: ['blocked', 'bypassed'] as const } },

@@ -61,6 +61,8 @@
 			omit: ['source', 'erp_id', 'employee'],
 			where: {
 				kind: { eq: 'invoice' },
+				...(direction !== 'all' ? { order: { is: { direction: { eq: direction } } } } : {}),
+				...(status === 'void' ? { status: { eq: 'void' } } : {}),
 				...(range ? { issued_on: { gte: range.from, lt: range.until } } : {})
 			},
 			order_by: [{ issued_on: 'desc' }, { reference: 'desc' }],

@@ -100,6 +100,7 @@ export default policy({
 			queries: {
 				default: { history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } },
+				brands: {},
 				past: {},
 				flow: flowing,
 				traded: {},

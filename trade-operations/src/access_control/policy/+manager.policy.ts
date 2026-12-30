@@ -131,6 +131,7 @@ export default policy({
 			queries: {
 				default: { where: team, history: true },
 				schedule: scheduled,
+				brands: { where: team },
 				past: { where: team },
 				flow: flowing,
 				traded: { where: team },
