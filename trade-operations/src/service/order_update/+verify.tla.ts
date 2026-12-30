@@ -320,12 +320,65 @@ export function orderUpdateRulesSound() {
 		resolveMapping: () => ({ kind: 'none' }),
 		newSourceKey: () => 'src-key-1'
 	});
-	return (
+	if (
 		!closeUnlinked.ok &&
 		closeUnlinked.key === 'errors.kingdee_status_order_unlinked' &&
 		closeAudited.ok &&
 		closeAudited.transformed[0]?.kingdee_action === 'close' &&
 		!voidAudited.ok &&
 		voidAudited.key === 'errors.kingdee_status_action_invalid'
-	);
+	) {
+		// Clearing warehouse on update is refused, while metadata edits on a Kingdee order without warehouse stay allowed.
+		const clearWh = evaluateOrderUpdates({
+			changes: [
+				{ before: baseOrder, set: { warehouse: null }, after: { ...baseOrder, warehouse: null } }
+			],
+			isSystemActor: false,
+			handlers: [],
+			teams: [],
+			parties: [party],
+			byOrder,
+			groupsOf: new Map(),
+			config: { floor_rule: 'refuse' },
+			byWarehouse: new Map([[whSouth, wh1]]),
+			contacts: [],
+			profileOf: new Map(),
+			termsById: new Map(),
+			settlementNameById: new Map(),
+			movedOwnerNameById: new Map(),
+			activeProducts: new Set(),
+			floors: [],
+			resolveMapping: () => ({ kind: 'none' }),
+			newSourceKey: () => 'src-key-1'
+		});
+		const kdNoWh: OrderUpdateRow = { ...linkedAudited, warehouse: null };
+		const metaOnKdNoWh = evaluateOrderUpdates({
+			changes: [
+				{
+					before: kdNoWh,
+					set: { contract_remarks: 'note' },
+					after: { ...kdNoWh, contract_remarks: 'note' }
+				}
+			],
+			isSystemActor: false,
+			handlers: [],
+			teams: [],
+			parties: [party],
+			byOrder,
+			groupsOf: new Map(),
+			config: { floor_rule: 'refuse' },
+			byWarehouse: new Map(),
+			contacts: [],
+			profileOf: new Map(),
+			termsById: new Map(),
+			settlementNameById: new Map(),
+			movedOwnerNameById: new Map(),
+			activeProducts: new Set(),
+			floors: [],
+			resolveMapping: () => ({ kind: 'none' }),
+			newSourceKey: () => 'src-key-1'
+		});
+		return !clearWh.ok && clearWh.key === 'errors.warehouse_required' && metaOnKdNoWh.ok;
+	}
+	return false;
 }

@@ -207,7 +207,9 @@ export function buildOrderFinancialLedger(input: {
 	let creditNotes: ScaledDecimal = DECIMAL_ZERO;
 	let cashSettled: ScaledDecimal = DECIMAL_ZERO;
 	let offsets: ScaledDecimal = DECIMAL_ZERO;
+	let externalOffsets: ScaledDecimal = DECIMAL_ZERO;
 	let refunds: ScaledDecimal = DECIMAL_ZERO;
+	const creditNoteBudgetByRef = new Map<string, ScaledDecimal>();
 
 	const newestFirst = <T extends { readonly date: PlainDate | null; readonly reference: string }>(
 		a: T,
@@ -256,7 +258,15 @@ export function buildOrderFinancialLedger(input: {
 			if (rowCurrency !== input.orderCurrency) {
 				hasForeignCurrency = true;
 			} else if (isCreditNote) {
-				creditNotes = addDecimal(creditNotes, absDecimal(total));
+				const absCn = absDecimal(total);
+				creditNotes = addDecimal(creditNotes, absCn);
+				const ref = inv.reference.trim();
+				if (ref !== '') {
+					creditNoteBudgetByRef.set(
+						ref,
+						addDecimal(creditNoteBudgetByRef.get(ref) ?? DECIMAL_ZERO, absCn)
+					);
+				}
 			} else {
 				invoicedGross = addDecimal(invoicedGross, total);
 			}
@@ -302,6 +312,18 @@ export function buildOrderFinancialLedger(input: {
 				hasForeignCurrency = true;
 			} else if (p.kind === 'offset') {
 				offsets = addDecimal(offsets, amt);
+				// A credit note already counted in `creditNotes` on this order also produces a Kingdee offset row
+				// when applied to an invoice; deduct only the uncounted portion so `openBalance` never double-credits it.
+				const against = p.offset_against?.trim() ?? '';
+				const budget =
+					against !== '' ? (creditNoteBudgetByRef.get(against) ?? DECIMAL_ZERO) : DECIMAL_ZERO;
+				if (cmpDecimal(budget, DECIMAL_ZERO) > 0 && cmpDecimal(amt, DECIMAL_ZERO) > 0) {
+					const absorbed = cmpDecimal(amt, budget) <= 0 ? amt : budget;
+					creditNoteBudgetByRef.set(against, subDecimal(budget, absorbed));
+					externalOffsets = addDecimal(externalOffsets, subDecimal(amt, absorbed));
+				} else {
+					externalOffsets = addDecimal(externalOffsets, amt);
+				}
 			} else if (p.kind === 'refund') {
 				refunds = addDecimal(refunds, absDecimal(amt));
 			} else {
@@ -313,7 +335,7 @@ export function buildOrderFinancialLedger(input: {
 	rows.sort(newestFirst);
 
 	const invoicedNet = subDecimal(invoicedGross, creditNotes);
-	const totalSettled = addDecimal(subDecimal(cashSettled, refunds), offsets);
+	const totalSettled = addDecimal(subDecimal(cashSettled, refunds), externalOffsets);
 	const openBalance = subDecimal(invoicedNet, totalSettled);
 
 	return {

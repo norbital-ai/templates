@@ -230,6 +230,7 @@ export type OrderUpdateRefusalKey =
 	| OrderSetupRefusalKey
 	| 'errors.evidence_sealed'
 	| 'errors.line_basis_locked'
+	| 'errors.warehouse_required'
 	| 'errors.payment_terms_required'
 	| 'errors.logistics_handler'
 	| 'errors.order_archived'
@@ -409,6 +410,8 @@ export function evaluateOrderUpdates<
 		if (old.linked && input.linked === false) return { ok: false, key: 'errors.evidence_sealed' };
 		if (input.direction !== undefined && input.direction !== old.direction)
 			return { ok: false, key: 'errors.line_basis_locked', field: 'direction' };
+		if (input.warehouse === null)
+			return { ok: false, key: 'errors.warehouse_required', field: 'warehouse' };
 		if (input.payment_terms === null)
 			return { ok: false, key: 'errors.payment_terms_required', field: 'payment_terms' };
 		if (
@@ -624,7 +627,8 @@ export function evaluateOrderUpdates<
 		if (!args.config) return { ok: false, key: 'errors.configuration_missing' };
 		if (!own.length) return { ok: false, key: 'errors.lines_required' };
 		if (own.some((l) => l.$approval)) return { ok: false, key: 'errors.lines_pending' };
-		if (old.warehouse && !warehouse?.active) return { ok: false, key: 'errors.warehouse_inactive' };
+		if (!old.warehouse) return { ok: false, key: 'errors.warehouse_required', field: 'warehouse' };
+		if (!warehouse?.active) return { ok: false, key: 'errors.warehouse_inactive' };
 		if (!old.payment_terms)
 			return { ok: false, key: 'errors.payment_terms', field: 'payment_terms' };
 		if (own.some((l) => !args.activeProducts.has(l.product)))
@@ -815,6 +819,7 @@ export function evaluateOrderCreates<TSet extends OrderCreateSetShape>(args: {
 		readonly owner_name: string | null;
 	})[] = [];
 	for (const { after: row, set } of args.changes) {
+		if (!row.warehouse) return { ok: false, key: 'errors.warehouse_required', field: 'warehouse' };
 		if (!row.payment_terms)
 			return { ok: false, key: 'errors.payment_terms_required', field: 'payment_terms' };
 		if (row.logistics_handler && !logisticsStaff(args.handlers, args.teams, row.logistics_handler))

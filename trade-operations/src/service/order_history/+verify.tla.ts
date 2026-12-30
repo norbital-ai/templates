@@ -93,7 +93,7 @@ export function orderFinancialLedgerSound() {
 									reference: 'REC-1',
 									offset_against: null,
 									settled_on: d2,
-									amount: '70.00',
+									amount: hasCreditNote ? '80.00' : '70.00',
 									currency: 'CNY',
 									invoice: inv1,
 									active: true
@@ -102,9 +102,9 @@ export function orderFinancialLedgerSound() {
 									id: pay2,
 									kind: 'offset',
 									reference: 'OFF-1',
-									offset_against: 'CN-1',
+									offset_against: hasCreditNote ? 'CN-1' : 'CN-EXTERNAL',
 									settled_on: d2,
-									amount: '30.00',
+									amount: hasCreditNote ? '20.00' : '30.00',
 									currency: 'CNY',
 									invoice: inv1,
 									active: true
@@ -134,6 +134,8 @@ export function orderFinancialLedgerSound() {
 
 	if (Math.abs(net - (gross - cn)) > 1e-6) return false;
 	if (Math.abs(open - (net - settled)) > 1e-6) return false;
+	if (invStatus === 'issued' && payMode === 'full_with_offset' && Math.abs(open) > 1e-6)
+		return false;
 	if (invStatus === 'void' && gross !== 0) return false;
 	if (payMode === 'foreign' && !s.hasForeignCurrency) return false;
 

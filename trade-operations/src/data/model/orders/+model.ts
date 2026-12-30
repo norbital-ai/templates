@@ -437,6 +437,7 @@ export default model('orders', {
 					'unit',
 					'quantity',
 					'unit_price',
+					'tax_rate',
 					'shipped_quantity',
 					'net',
 					'tax',
@@ -476,6 +477,20 @@ export default model('orders', {
 					},
 					transactions: {
 						fields: ['kind', 'reference', 'status', 'issued_on', 'total']
+					},
+					source_payments: {
+						fields: [
+							'invoice',
+							'order',
+							'reference',
+							'offset_against',
+							'kind',
+							'currency',
+							'amount',
+							'settled_on',
+							'received_on',
+							'active'
+						]
 					}
 				},
 				purchase_order_line: {
@@ -523,6 +538,23 @@ export default model('orders', {
 								'total',
 								'currency'
 							]
+						},
+						transactions: {
+							fields: ['kind', 'reference', 'status', 'issued_on', 'total']
+						},
+						source_payments: {
+							fields: [
+								'invoice',
+								'order',
+								'reference',
+								'offset_against',
+								'kind',
+								'currency',
+								'amount',
+								'settled_on',
+								'received_on',
+								'active'
+							]
 						}
 					},
 					purchase_order_line: {
@@ -541,7 +573,30 @@ export default model('orders', {
 				}
 			},
 			transactions: {
-				fields: ['kind', 'reference', 'status', 'issued_on', 'due_on', 'total', 'items']
+				fields: [
+					'kind',
+					'reference',
+					'status',
+					'credit_note',
+					'issued_on',
+					'due_on',
+					'total',
+					'items'
+				]
+			},
+			source_payments: {
+				fields: [
+					'invoice',
+					'order',
+					'reference',
+					'offset_against',
+					'kind',
+					'currency',
+					'amount',
+					'settled_on',
+					'received_on',
+					'active'
+				]
 			}
 		},
 		// the sales commission is counted on

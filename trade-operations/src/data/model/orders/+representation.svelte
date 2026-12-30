@@ -1333,16 +1333,81 @@
 	/>
 {/snippet}
 {#snippet warehouse(form: FormState, field: FieldEditor)}
-	<Picker
-		{ctx}
-		of="warehouses"
-		id={field.id}
-		value={form.id<'warehouses'>('warehouse')}
-		where={{ active: { eq: true } }}
-		disabled={field.disabled}
-		invalid={Boolean(field.error)}
-		on_change={(next) => pickWarehouse(form, field, next)}
-	/>
+	{@const currentWh = form.id<'warehouses'>('warehouse')}
+	{@const missingFromKingdee =
+		view.mode !== 'create' &&
+		currentWh === null &&
+		(view.record.linked || view.record.kingdee !== null)}
+	{#if missingFromKingdee && !field.error}
+		<div
+			class="flex items-center gap-1.5 rounded-control border border-tone-warning-border bg-tone-warning-bg/25 p-1"
+			data-warehouse-missing-kingdee
+		>
+			<div class="min-w-0 flex-1">
+				<Picker
+					{ctx}
+					of="warehouses"
+					id={field.id}
+					value={currentWh}
+					where={{ active: { eq: true } }}
+					disabled={field.disabled}
+					invalid={Boolean(field.error)}
+					on_change={(next) => pickWarehouse(form, field, next)}
+				/>
+			</div>
+			<Tooltip
+				text={ctx.t('component.order_warehouse_kingdee_missing')}
+				side="top"
+				content_class="max-w-72 whitespace-normal"
+			>
+				{#snippet trigger({ props })}
+					<button
+						{...props}
+						type="button"
+						aria-label={ctx.t('component.order_warehouse_kingdee_missing')}
+						class="inline-flex shrink-0 cursor-help items-center justify-center rounded-sm p-1 text-warning outline-none focus-visible:ring-2 focus-visible:ring-ring"
+					>
+						<Icon name="lucide:triangle-alert" class="size-4 shrink-0" />
+					</button>
+				{/snippet}
+			</Tooltip>
+		</div>
+	{:else}
+		<Picker
+			{ctx}
+			of="warehouses"
+			id={field.id}
+			value={currentWh}
+			where={{ active: { eq: true } }}
+			disabled={field.disabled}
+			invalid={Boolean(field.error)}
+			on_change={(next) => pickWarehouse(form, field, next)}
+		/>
+	{/if}
+{/snippet}
+{#snippet warehouseMissingReadonly()}
+	<div
+		class="inline-flex w-full items-center justify-between gap-2 rounded-control border border-tone-warning-border bg-tone-warning-bg/25 px-2.5 py-1.5 text-sm text-tone-warning-text"
+		data-warehouse-missing-kingdee
+	>
+		<span>{ctx.t('component.order_warehouse_unset')}</span>
+		<Tooltip
+			text={ctx.t('component.order_warehouse_kingdee_missing')}
+			side="top"
+			content_class="max-w-72 whitespace-normal"
+		>
+			{#snippet trigger({ props })}
+				<button
+					{...props}
+					type="button"
+					aria-label={ctx.t('component.order_warehouse_kingdee_missing')}
+					class="inline-flex shrink-0 cursor-help items-center justify-center rounded-sm text-warning outline-none focus-visible:ring-2 focus-visible:ring-ring"
+				>
+					<Icon name="lucide:triangle-alert" class="size-4 shrink-0" />
+				</button>
+			{/snippet}
+		</Tooltip>
+	</div>
 {/snippet}
 {#snippet paymentTerms(form: FormState, field: FieldEditor)}
 	<Picker
@@ -2087,7 +2152,19 @@
 									)}
 									readonly={!changeable}
 								/>
-								<Field {ctx} name="warehouse" readonly={!changeable}>
+								{@const warehouseMissingFromKingdee =
+									view.mode !== 'create' &&
+									!form.id<'warehouses'>('warehouse') &&
+									(view.record.linked || view.record.kingdee !== null)}
+								<Field
+									{ctx}
+									name="warehouse"
+									readonly={!changeable}
+									{...view.mode === 'create'
+										? { label: ctx.t('component.order_warehouse_required') }
+										: {}}
+									{...warehouseMissingFromKingdee ? { view: warehouseMissingReadonly } : {}}
+								>
 									{#snippet editor(field)}{@render warehouse(form, field)}{/snippet}
 								</Field>
 								<Field {ctx} name="logistics_handler" readonly={!changeable}>
@@ -2166,7 +2243,16 @@
 									)}
 									readonly
 								/>
-								<Field {ctx} name="warehouse" readonly />
+								{@const logisticsWarehouseMissing =
+									view.mode !== 'create' &&
+									!form.id<'warehouses'>('warehouse') &&
+									(view.record.linked || view.record.kingdee !== null)}
+								<Field
+									{ctx}
+									name="warehouse"
+									readonly
+									{...logisticsWarehouseMissing ? { view: warehouseMissingReadonly } : {}}
+								/>
 								<Field {ctx} name="logistics_handler" readonly />
 								{#if view.mode !== 'create'}{@render orderTypeField(form)}{/if}
 								{#if tradeData.kind === 'foreign'}

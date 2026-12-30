@@ -25,7 +25,12 @@ const testLedger = (raw: string): InstanceId<'kingdee'> => {
 };
 
 type CreateCase =
-	'ok_auto_handler' | 'sealed_field' | 'missing_terms' | 'bad_contact' | 'bad_handler';
+	| 'ok_auto_handler'
+	| 'sealed_field'
+	| 'missing_warehouse'
+	| 'missing_terms'
+	| 'bad_contact'
+	| 'bad_handler';
 type ConfirmReadCase = 'refuse_sales' | 'warn_sales' | 'refuse_purchasing';
 
 let createCase: CreateCase = 'ok_auto_handler';
@@ -99,7 +104,7 @@ export function orderCreatesAndConfirmReadsSound() {
 		direction: 'sales',
 		party: partyId,
 		owner: ownerId,
-		warehouse: whId,
+		warehouse: createCase === 'missing_warehouse' ? null : whId,
 		payment_terms: createCase === 'missing_terms' ? null : settleId,
 		contact: createCase === 'bad_contact' ? foreignContactId : null,
 		logistics_handler: createCase === 'bad_handler' ? nonLogId : null,
@@ -150,7 +155,9 @@ export function orderCreatesAndConfirmReadsSound() {
 		newSourceKey: () => 'generated-key'
 	});
 
-	if (createCase === 'missing_terms') {
+	if (createCase === 'missing_warehouse') {
+		if (evaluated.ok || evaluated.key !== 'errors.warehouse_required') return false;
+	} else if (createCase === 'missing_terms') {
 		if (evaluated.ok || evaluated.key !== 'errors.payment_terms_required') return false;
 	} else if (createCase === 'bad_handler') {
 		if (evaluated.ok || evaluated.key !== 'errors.logistics_handler') return false;
