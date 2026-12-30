@@ -266,9 +266,9 @@ export default model('orders', {
 			optional: true,
 			where: { active: { eq: true } }
 		},
-		// Editable text printed in Contract Clause 5 (`五、付款时间`); auto-derived from `payment_terms` unless manually overridden (does not alter AR aging)
+		// Optional payment date printed in Contract Clause 5 (`五、付款时间`); does not alter AR aging
 		payment_time: {
-			kind: 'text',
+			kind: 'date',
 			optional: true
 		},
 		trade: { kind: 'json', shape: orderTrade, default: { kind: 'domestic' } },

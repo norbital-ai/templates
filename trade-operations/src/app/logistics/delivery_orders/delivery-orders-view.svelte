@@ -5,18 +5,16 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
-		Button,
 		Combobox,
-		Icon,
 		NestedTable,
 		Table,
-		format,
 		label,
 		open_record,
 		type Col,
-		type Kind
+		type Kind,
+		type NestedTableColumn
 	} from '@norbital-ai/ui';
-	import { Bound, Inline, Stack } from '@norbital-ai/ui/layout';
+	import { Bound } from '@norbital-ai/ui/layout';
 	import { periodRange, type Period } from '../../../service/period/+service.js';
 	import {
 		buildDeliveryOrdersReport,
@@ -117,7 +115,7 @@
 	const deliveryColumns = $derived<readonly Col<LogisticsDeliveryRow>[]>([
 		{ field: 'reference', label: ctx.t('delivery_orders.col.do_no') },
 		{ field: 'direction', label: ctx.t('models.orders.fields.direction'), cell: docDirCell },
-		{ field: 'orderNumber', label: ctx.t('cover.column.order') },
+		{ field: 'orderNumber', label: ctx.t('cover.column.order'), cell: orderCell },
 		{ field: 'partyName', label: ctx.t('models.orders.fields.party') },
 		{ field: 'productSummary', label: ctx.t('cover.column.product') },
 		{
@@ -137,21 +135,40 @@
 		{ field: 'status', label: label(ctx, 'transactions', 'status'), cell: docStatusCell }
 	]);
 
-	const itemColumns = $derived([
-		{ key: 'productName', label: ctx.t('cover.column.product'), cell: itemProductCell },
+	const itemColumns = $derived<readonly NestedTableColumn<DeliveryOrderItemRow>[]>([
+		{ key: 'productName', label: ctx.t('cover.column.product'), width: 240, cell: itemProductCell },
 		{
 			key: 'lotNumber',
 			label: ctx.t('models.stock_snapshots.fields.lot_number'),
+			width: 180,
 			cell: itemLotCell
 		},
 		{
 			key: 'quantityDisplay',
 			label: ctx.t('cover.column.quantity'),
-			align: 'end' as const,
+			width: 112,
+			align: 'end',
 			cell: itemQtyCell
 		}
 	]);
 </script>
+
+{#snippet orderCell({ row }: { row: LogisticsDeliveryRow })}
+	{#if row.orderId && row.orderNumber}
+		<button
+			type="button"
+			class="underline decoration-dotted underline-offset-2 hover:text-brand"
+			onclick={(event) => {
+				event.stopPropagation();
+				if (row.orderId) open_record('orders', row.orderId);
+			}}
+		>
+			{row.orderNumber}
+		</button>
+	{:else}
+		{row.orderNumber ?? '—'}
+	{/if}
+{/snippet}
 
 {#snippet docDirCell({ row }: { row: LogisticsDeliveryRow })}
 	<Badge variant="outline">
@@ -198,40 +215,7 @@
 {/snippet}
 
 {#snippet rowDetail(row: LogisticsDeliveryRow)}
-	<Stack gap="xs">
-		<Inline
-			align="center"
-			justify="between"
-			gap="sm"
-			class="flex-wrap text-xs text-muted-foreground"
-		>
-			<Inline align="center" gap="md" class="flex-wrap">
-				{#if row.warehouseName}
-					<span
-						>{ctx.t('models.orders.fields.warehouse')}:
-						<span class="font-medium text-foreground">{row.warehouseName}</span></span
-					>
-				{/if}
-				{#if row.arrivedOn}
-					<span
-						>{ctx.t('models.order_groups.fields.arrived_on')}:
-						<span class="font-medium text-foreground tabular-nums"
-							>{format({ kind: 'date' }, row.arrivedOn, { locale: ctx.locale })}</span
-						></span
-					>
-				{/if}
-			</Inline>
-			{#if row.orderId}
-				<Button variant="ghost" onclick={() => row.orderId && open_record('orders', row.orderId)}>
-					<Icon name="lucide:external-link" class="size-3.5" />
-					{ctx.t('delivery_orders.open_order', { number: row.orderNumber })}
-				</Button>
-			{/if}
-		</Inline>
-		{#if row.items.length > 0}
-			<NestedTable columns={itemColumns} rows={row.items} />
-		{/if}
-	</Stack>
+	<NestedTable columns={itemColumns} rows={row.items} />
 {/snippet}
 
 {#snippet directionControl()}
@@ -325,12 +309,12 @@
 		key="logistics_delivery_orders"
 		columns={deliveryColumns}
 		row_detail={rowDetail}
-		has_row_detail={(row) => row.items.length > 0 || row.orderId !== null}
+		has_row_detail={(row) => row.items.length > 0}
 		collapsible_detail
 		default_detail_collapsed
 		on_open={(row) => open_record('transactions', row.$id)}
 		toolbar={{
-			title: ctx.t('app.delivery_orders.title'),
+			title: false,
 			trailing: scopeBar,
 			description: ctx.t('app.delivery_orders.description'),
 			new: false,

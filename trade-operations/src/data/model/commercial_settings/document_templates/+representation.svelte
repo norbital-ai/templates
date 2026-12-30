@@ -45,7 +45,6 @@
 				})
 			: null
 	);
-	let added = $state(0);
 </script>
 
 {#snippet longText(field: FieldEditor)}
@@ -87,48 +86,45 @@
 	</Button>
 {/snippet}
 <!-- a published layout is locked by the model's own constraint -->
-{#key added}
-	<RecordShell
+<RecordShell
+	{ctx}
+	of={view.model}
+	mode={view.mode}
+	{...view.mode === 'create' ? { values } : { id: view.record.id }}
+	{...published ? { footer_actions: revision } : {}}
+	on_done={(o) => {
+		if (view.mode !== 'create' || o.kind !== 'committed' || !o.records[0]) return;
+		open_record(view.model, o.records[0].id);
+	}}
+	subtitle={['kind', 'locale', 'version']}
+>
+	<Form
 		{ctx}
 		of={view.model}
 		mode={view.mode}
-		{...view.mode === 'create' ? { values } : { id: view.record.id }}
-		{...published ? { footer_actions: revision } : {}}
-		on_done={(o) => {
-			if (view.mode !== 'create' || o.kind !== 'committed' || !o.records[0]) return;
-			// a create its opener scopes stays open for the next one
-			if (Object.keys(values).length > 0) added++;
-			else open_record(view.model, o.records[0].id);
-		}}
-		subtitle={['kind', 'locale', 'version']}
+		size="content"
+		{...view.mode === 'create' ? { values } : { id: view.record.id, record: view.record }}
 	>
-		<Form
-			{ctx}
-			of={view.model}
-			mode={view.mode}
-			size="content"
-			{...view.mode === 'create' ? { values } : { id: view.record.id, record: view.record }}
-		>
-			<Section first name="template">
-				<Grid gap="md" minimum="compact">
-					{#if values.kind == null}<Field {ctx} name="kind" />{/if}
-					{#if values.locale == null}<Field {ctx} name="locale" />{/if}
-					{#if values.title == null}<Field {ctx} name="title" />{/if}
-					{#if view.mode === 'create'}<Field {ctx} name="status" />
-					{:else}<Field {ctx} name="status" editor={statusMoves} />{/if}
-					{#if values.body == null}<Field {ctx} name="body" wide editor={longText} />{/if}
-					{#if values.print_layout == null}<Field {ctx} name="print_layout" wide />{/if}
-					{#if values.letterhead == null}<Field {ctx} name="letterhead" wide />{/if}
-					{#if values.contract_stamp == null}<Field {ctx} name="contract_stamp" wide />{/if}
-				</Grid>
-				{#if !published}<p class="text-sm text-muted-foreground">
-						{ctx.t('component.template_help')} <code>{'{agreement}'}</code> ·
-						<code>{'{reference}'}</code>
-						· <code>{'{title}'}</code> · <code>{'{version}'}</code>
-					</p>
-					<p class="text-sm text-muted-foreground">
-						{ctx.t('component.print_layout_help')}
-					</p>{/if}
-			</Section>
-		</Form>
-	</RecordShell>{/key}
+		<Section first name="template">
+			<Grid gap="md" minimum="compact">
+				{#if values.kind == null}<Field {ctx} name="kind" />{/if}
+				{#if values.locale == null}<Field {ctx} name="locale" />{/if}
+				<Field {ctx} name="title" />
+				{#if view.mode === 'create'}<Field {ctx} name="status" />
+				{:else}<Field {ctx} name="status" editor={statusMoves} />{/if}
+				<Field {ctx} name="body" wide editor={longText} />
+				<Field {ctx} name="print_layout" wide />
+				<Field {ctx} name="letterhead" wide />
+				<Field {ctx} name="contract_stamp" wide />
+			</Grid>
+			{#if !published}<p class="text-sm text-muted-foreground">
+					{ctx.t('component.template_help')} <code>{'{agreement}'}</code> ·
+					<code>{'{reference}'}</code>
+					· <code>{'{title}'}</code> · <code>{'{version}'}</code>
+				</p>
+				<p class="text-sm text-muted-foreground">
+					{ctx.t('component.print_layout_help')}
+				</p>{/if}
+		</Section>
+	</Form>
+</RecordShell>

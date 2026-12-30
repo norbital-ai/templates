@@ -386,7 +386,7 @@ export function orderDocumentRulesSound() {
 	return (
 		built !== null &&
 		built.fields.owner === 'Alice' &&
-		built.fields.payment_time === '按实际交货日起计算支付时间' &&
+		built.fields.payment_time === '' &&
 		builtCustom?.fields.payment_time === '2026-12-30' &&
 		built.lines.length === 2 &&
 		built.lines[0]?.brand === 'BrandA'

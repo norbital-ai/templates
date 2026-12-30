@@ -2363,7 +2363,7 @@
 					}
 				},
 				"payment_time": {
-					"kind": "text",
+					"kind": "date",
 					"optional": true
 				},
 				"source_order_key": {

@@ -1,9 +1,5 @@
 <script lang="ts">
-	import {
-		defaultPaymentTime,
-		effectivePaymentTime,
-		workspaceCurrency
-	} from '../../../service/period/+service.js';
+	import { workspaceCurrency } from '../../../service/period/+service.js';
 	import type { Snippet } from 'svelte';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal, Effect, Schema } from 'effect';
@@ -14,7 +10,6 @@
 		defaultDeliveryAddress,
 		isSelfPickupTerms,
 		incoterms,
-		orderLocale,
 		orderTrade,
 		partyCurrency,
 		tradeStart,
@@ -511,18 +506,6 @@
 		orderSetup(ledgers?.current?.rows.find((row) => row.id === ledger?.id)?.configuration)
 	);
 	const settlement = $derived(held?.payment_terms);
-	const settlementsRead = $derived(
-		commercial && ctx.catalog?.settlements
-			? ctx.query.settlements({ name: 'default', limit: 500 })
-			: null
-	);
-	const settlementNameById = $derived(
-		new Map((settlementsRead?.current?.rows ?? []).map((row) => [row.id, row.name]))
-	);
-	const settlementNameOf = (sid: Id<'settlements'> | null): string | null => {
-		if (!sid) return null;
-		return settlementNameById.get(sid) ?? (settlement?.id === sid ? settlement.name : null);
-	};
 	// a line a commercial manager has yet to decide holds the sync; confirmed orders also track fulfilled qty
 	const linesRead = $derived(id ? ctx.query.order_lines(fulfillmentLines(id)) : null);
 	const linesPending = $derived(Boolean(linesRead?.current?.rows.some((line) => line.$approval)));
@@ -1900,22 +1883,6 @@
 					fn: () => latestBatchDate ?? undefined,
 					enabled: (f) => f.mode !== 'view' && changeable,
 					source: ctx.t('orders.derive.latest_batch')
-				},
-				payment_time: {
-					fn: (f) => {
-						const sid = f.id<'settlements'>('payment_terms');
-						if (!sid) return null;
-						const name = settlementNameOf(sid);
-						if (name === null) return undefined;
-						const rawTrade = tradeValue(f.get('trade'));
-						const trade =
-							rawTrade['kind'] === 'foreign'
-								? ({ kind: 'foreign' } as const)
-								: ({ kind: 'domestic' } as const);
-						return defaultPaymentTime(name, orderLocale(trade));
-					},
-					enabled: (f) => f.mode !== 'view' && commercial,
-					source: ctx.t('orders.derive.payment_terms')
 				}
 			}}
 		>
@@ -1983,25 +1950,13 @@
 									{ctx}
 									name="payment_terms"
 									readonly={!changeable}
-									help={ctx.t('component.payment_terms_contract_hint')}
 									{...view.mode === 'create'
 										? { label: ctx.t('component.order_terms_required') }
 										: {}}
 								>
 									{#snippet editor(field)}{@render paymentTerms(form, field)}{/snippet}
 								</Field>
-								<Field {ctx} name="payment_time" help={ctx.t('component.payment_time_help')}>
-									{#snippet view(field)}
-										{@const raw = typeof field.value === 'string' ? field.value : null}
-										{@const termsName =
-											settlementNameOf(form.id<'settlements'>('payment_terms')) ?? ''}
-										{@const trade =
-											tradeData['kind'] === 'foreign'
-												? ({ kind: 'foreign' } as const)
-												: ({ kind: 'domestic' } as const)}
-										{effectivePaymentTime(raw, termsName, orderLocale(trade)) || '—'}
-									{/snippet}
-								</Field>
+								<Field {ctx} name="payment_time" help={ctx.t('component.payment_time_help')} />
 								<Field {ctx} name="currency" readonly={!changeable} />
 								<Field {ctx} name="tax_inclusive" readonly={!changeable} />
 								<!-- a new order's type was chosen before the form, and its heading changes it -->

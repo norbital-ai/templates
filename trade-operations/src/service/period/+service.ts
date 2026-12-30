@@ -126,23 +126,6 @@ export function paymentTiming(terms: string): 'before_delivery' | 'after_deliver
 		: 'after_delivery';
 }
 
-/** Default text printed in Contract Clause 5 (`五、付款时间`) derived from settlement terms and document locale. */
-export function defaultPaymentTime(terms: string, locale: 'en' | 'zh' = 'zh'): string {
-	if (!terms.trim()) return '';
-	if (paymentTiming(terms) === 'before_delivery') return '/';
-	return locale === 'en' ? 'Calculated from actual delivery date' : '按实际交货日起计算支付时间';
-}
-
-/** Effective contract Clause 5 text: explicit manual override when non-blank, otherwise derived from settlement terms. */
-export function effectivePaymentTime(
-	manual: string | null | undefined,
-	terms: string,
-	locale: 'en' | 'zh' = 'zh'
-): string {
-	const trimmed = manual?.trim();
-	return trimmed ? trimmed : defaultPaymentTime(terms, locale);
-}
-
 const deposit = /预[付收]|[定订]金|\bdeposit\b|\bin advance\b|\bprepa(?:y|id|yment)\b/i;
 const afterSigning = /合同签订\s*(\d+)\s*(?:个)?(?:工作)?[日天]内/;
 const share = /(\d{1,3}(?:\.\d+)?)\s*[%％]/;

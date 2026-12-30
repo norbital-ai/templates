@@ -184,10 +184,8 @@ export default messages({
 	'component.batch_doc_generating': '正在生成 {done} / {total}…',
 	'component.download_all_zip': '打包下载 ({count} 份)',
 	'component.include_company_stamp': '加盖公司印章',
-	'component.payment_terms_contract_hint':
-		'「付款时间」将默认跟随所选结算方式自动填写，必要时可直接手动修改。',
 	'component.payment_time_help':
-		'打印在合同「五、付款时间」栏，默认跟随结算方式自动填写；可手动输入具体日期或说明（不影响财务账龄到期日）。',
+		'可选付款日期，打印在合同「五、付款时间」栏（不影响财务账龄到期日）。',
 	'component.internal_memo_help':
 		'仅限内部沟通（如请主管协调调拨预留库存），绝不会打印在合同或报价单上。',
 	'component.document_unavailable': '文档无法生成，请检查模板和订单。',
@@ -1415,7 +1413,6 @@ export default messages({
 	'errors.group_order_mismatch': '所选批次不属于此订单。',
 	'errors.group_has_lines': '删除批次前请先移出或删除其中的所有明细行。',
 	'orders.derive.latest_batch': '自动跟随最晚批次的预计交货日期。',
-	'orders.derive.payment_terms': '自动跟随结算方式。',
 	'orders.groups.batch_default': '批次 {index}',
 	'orders.groups.add_batch': '新增批次',
 	'orders.groups.remove_batch': '删除批次',
@@ -1960,7 +1957,6 @@ export default messages({
 	'stock.reserved.others_total': '其他订单预留',
 	'stock.reserved.grand_total': '预留总计',
 	'stock.reserved.lines_count': '{count} 行',
-	'reports.invoices.title': '发票',
 	'reports.invoices.description':
 		'金蝶同步的销售与采购发票明细，含收付款核销、未结余额及回款周期。',
 	'reports.invoices.empty': '该期间暂无发票。',

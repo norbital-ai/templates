@@ -9,9 +9,7 @@
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
-		Button,
 		Combobox,
-		Icon,
 		NestedTable,
 		Table,
 		format,
@@ -19,7 +17,8 @@
 		open_record,
 		sum_money,
 		type Col,
-		type Kind
+		type Kind,
+		type NestedTableColumn
 	} from '@norbital-ai/ui';
 	import { Bound, Inline, Stack } from '@norbital-ai/ui/layout';
 	import { periodRange, type Period } from '../../../service/period/+service.js';
@@ -307,7 +306,7 @@
 	const invoiceColumns = $derived<readonly Col<InvoiceReportRow>[]>([
 		{ field: 'reference', label: label(ctx, 'transactions', 'reference') },
 		{ field: 'direction', label: ctx.t('models.orders.fields.direction'), cell: directionCell },
-		{ field: 'orderNumber', label: ctx.t('cover.column.order') },
+		{ field: 'orderNumber', label: ctx.t('cover.column.order'), cell: orderCell },
 		{ field: 'partyName', label: ctx.t('models.orders.fields.party') },
 		{ field: 'ownerName', hide: 'narrow', label: ctx.t('models.orders.fields.owner') },
 		{ field: 'issuedOn', label: ctx.t('models.transactions.fields.issued_on'), kind: dateKind },
@@ -407,40 +406,90 @@
 			: [])
 	]);
 
-	const itemCols = $derived([
-		{ key: 'productName', label: ctx.t('cover.column.product'), cell: itemProductCell },
-		{ key: 'delivery', label: ctx.t('delivery_orders.col.do_no'), cell: itemDeliveryCell },
+	const itemCols = $derived<readonly NestedTableColumn<InvoiceItemRow>[]>([
+		{ key: 'productName', label: ctx.t('cover.column.product'), width: 220, cell: itemProductCell },
+		{
+			key: 'delivery',
+			label: ctx.t('delivery_orders.col.do_no'),
+			width: 196,
+			cell: itemDeliveryCell
+		},
 		{
 			key: 'lotNumber',
 			label: ctx.t('models.stock_snapshots.fields.lot_number'),
+			width: 172,
 			cell: itemLotCell
 		},
 		{
 			key: 'quantityDisplay',
 			label: ctx.t('cover.column.quantity'),
-			align: 'end' as const,
+			width: 108,
+			align: 'end',
 			cell: itemQtyCell
 		},
 		{
 			key: 'netAmount',
 			label: ctx.t('models.order_lines.fields.net'),
-			align: 'end' as const,
+			width: 120,
+			align: 'end',
 			cell: itemNetCell
 		}
 	]);
 
-	const receiptCols = $derived([
-		{ key: 'reference', label: ctx.t('component.order_ledger_document'), cell: receiptRefCell },
-		{ key: 'kind', label: ctx.t('component.order_ledger_type'), cell: receiptKindCell },
-		{ key: 'date', label: ctx.t('reports.invoices.paid_on'), cell: receiptDateCell },
+	const receiptCols = $derived<readonly NestedTableColumn<InvoiceReceiptRow>[]>([
+		{
+			key: 'reference',
+			label: ctx.t('component.order_ledger_document'),
+			width: 196,
+			cell: receiptRefCell
+		},
+		{
+			key: 'kind',
+			label: ctx.t('component.order_ledger_type'),
+			width: 120,
+			cell: receiptKindCell
+		},
+		{ key: 'date', label: ctx.t('reports.invoices.paid_on'), width: 112, cell: receiptDateCell },
 		{
 			key: 'amount',
 			label: ctx.t('reports.invoices.settled'),
-			align: 'end' as const,
+			width: 132,
+			align: 'end',
 			cell: receiptAmountCell
 		}
 	]);
+
+	const hasEnrichment = (e: InvoiceReportRow['enrichment']): boolean =>
+		Boolean(
+			e &&
+			(e.poNo ||
+				e.customsDuty ||
+				e.taxPaidDate ||
+				e.logisticsFee ||
+				e.otherFreight ||
+				e.acceptanceDiscountFee ||
+				e.financingInterest ||
+				e.commission ||
+				e.grossProfit)
+		);
 </script>
+
+{#snippet orderCell({ row }: { row: InvoiceReportRow })}
+	{#if row.orderId && row.orderNumber}
+		<button
+			type="button"
+			class="underline decoration-dotted underline-offset-2 hover:text-brand"
+			onclick={(event) => {
+				event.stopPropagation();
+				if (row.orderId) open_record('orders', row.orderId);
+			}}
+		>
+			{row.orderNumber}
+		</button>
+	{:else}
+		{row.orderNumber ?? '—'}
+	{/if}
+{/snippet}
 
 {#snippet directionCell({ row }: { row: InvoiceReportRow })}
 	<Badge variant="outline">
@@ -491,85 +540,81 @@
 
 {#snippet rowDetail(row: InvoiceReportRow)}
 	{@const e = row.enrichment}
-	<Stack gap="sm">
-		<Inline
-			align="center"
-			justify="between"
-			gap="sm"
-			class="flex-wrap text-xs text-muted-foreground"
-		>
-			<Inline align="center" gap="md" class="flex-wrap">
-				{#if e?.poNo}
-					<span
-						>{ctx.t('models.order_lines.fields.purchase_order_no')}:
-						<span class="font-medium text-foreground">{e.poNo}</span></span
-					>
-				{/if}
-				{#if e?.customsDuty}
-					<span
-						>{ctx.t('reports.trade.duty')}:
-						<span class="font-medium text-foreground tabular-nums">{e.customsDuty}</span></span
-					>
-				{/if}
-				{#if e?.taxPaidDate}
-					<span
-						>{ctx.t('reports.ledger.tax_paid_date')}:
-						<span class="font-medium text-foreground tabular-nums"
-							>{format({ kind: 'date' }, e.taxPaidDate, { locale: ctx.locale })}</span
-						></span
-					>
-				{/if}
-				{#if e?.logisticsFee}
-					<span
-						>{ctx.t('models.orders.fields.logistics_fee')}:
-						<span class="font-medium text-foreground tabular-nums">{e.logisticsFee}</span></span
-					>
-				{/if}
-				{#if e?.otherFreight}
-					<span
-						>{ctx.t('models.orders.fields.other_freight')}:
-						<span class="font-medium text-foreground tabular-nums">{e.otherFreight}</span></span
-					>
-				{/if}
-				{#if e?.acceptanceDiscountFee}
-					<span
-						>{ctx.t('models.orders.fields.acceptance_discount_fee')}:
-						<span class="font-medium text-foreground tabular-nums">{e.acceptanceDiscountFee}</span
-						></span
-					>
-				{/if}
-				{#if e?.financingInterest}
-					<span
-						>{ctx.t('reports.ledger.financing_interest')}:
-						<span class="font-medium text-foreground tabular-nums"
-							>{fmtMoney(e.financingInterest, row.currency)}</span
-						></span
-					>
-				{/if}
-				{#if e?.commission}
-					<span
-						>{ctx.t('component.commission')}:
-						<span class="font-medium text-foreground tabular-nums"
-							>{fmtMoney(e.commission, e.commissionCurrency ?? row.currency)}</span
-						></span
-					>
-				{/if}
-				{#if e?.grossProfit}
-					<span
-						>{ctx.t('reports.ledger.gross_profit')}:
-						<span class="font-medium text-foreground tabular-nums"
-							>{fmtMoney(e.grossProfit, e.costCurrency ?? row.currency)}</span
-						></span
-					>
-				{/if}
-			</Inline>
-			{#if row.orderId}
-				<Button variant="ghost" onclick={() => row.orderId && open_record('orders', row.orderId)}>
-					<Icon name="lucide:external-link" class="size-3.5" />
-					{ctx.t('delivery_orders.open_order', { number: row.orderNumber })}
-				</Button>
-			{/if}
-		</Inline>
+	<Stack gap="none">
+		{#if hasEnrichment(e)}
+			<div style="padding-left:16px">
+				<div
+					class="border-b border-l border-border bg-[color-mix(in_oklab,var(--color-background)_48%,var(--color-card))] px-3 py-1.5 text-xs text-muted-foreground"
+				>
+					<Inline align="center" gap="md" class="flex-wrap">
+						{#if e?.poNo}
+							<span
+								>{ctx.t('models.order_lines.fields.purchase_order_no')}:
+								<span class="font-medium text-foreground">{e.poNo}</span></span
+							>
+						{/if}
+						{#if e?.customsDuty}
+							<span
+								>{ctx.t('reports.trade.duty')}:
+								<span class="font-medium text-foreground tabular-nums">{e.customsDuty}</span></span
+							>
+						{/if}
+						{#if e?.taxPaidDate}
+							<span
+								>{ctx.t('reports.ledger.tax_paid_date')}:
+								<span class="font-medium text-foreground tabular-nums"
+									>{format({ kind: 'date' }, e.taxPaidDate, { locale: ctx.locale })}</span
+								></span
+							>
+						{/if}
+						{#if e?.logisticsFee}
+							<span
+								>{ctx.t('models.orders.fields.logistics_fee')}:
+								<span class="font-medium text-foreground tabular-nums">{e.logisticsFee}</span></span
+							>
+						{/if}
+						{#if e?.otherFreight}
+							<span
+								>{ctx.t('models.orders.fields.other_freight')}:
+								<span class="font-medium text-foreground tabular-nums">{e.otherFreight}</span></span
+							>
+						{/if}
+						{#if e?.acceptanceDiscountFee}
+							<span
+								>{ctx.t('models.orders.fields.acceptance_discount_fee')}:
+								<span class="font-medium text-foreground tabular-nums"
+									>{e.acceptanceDiscountFee}</span
+								></span
+							>
+						{/if}
+						{#if e?.financingInterest}
+							<span
+								>{ctx.t('reports.ledger.financing_interest')}:
+								<span class="font-medium text-foreground tabular-nums"
+									>{fmtMoney(e.financingInterest, row.currency)}</span
+								></span
+							>
+						{/if}
+						{#if e?.commission}
+							<span
+								>{ctx.t('component.commission')}:
+								<span class="font-medium text-foreground tabular-nums"
+									>{fmtMoney(e.commission, e.commissionCurrency ?? row.currency)}</span
+								></span
+							>
+						{/if}
+						{#if e?.grossProfit}
+							<span
+								>{ctx.t('reports.ledger.gross_profit')}:
+								<span class="font-medium text-foreground tabular-nums"
+									>{fmtMoney(e.grossProfit, e.costCurrency ?? row.currency)}</span
+								></span
+							>
+						{/if}
+					</Inline>
+				</div>
+			</div>
+		{/if}
 		{#if row.items.length > 0}
 			<NestedTable columns={itemCols} rows={row.items} />
 		{/if}
@@ -670,10 +715,7 @@
 		columns={invoiceColumns}
 		row_detail={rowDetail}
 		has_row_detail={(row) =>
-			row.items.length > 0 ||
-			row.payments.length > 0 ||
-			row.enrichment !== null ||
-			row.orderId !== null}
+			row.items.length > 0 || row.payments.length > 0 || hasEnrichment(row.enrichment)}
 		collapsible_detail
 		default_detail_collapsed
 		selection_matrix_aggregation={{
@@ -683,7 +725,7 @@
 		}}
 		on_open={(row) => open_record('transactions', row.$id)}
 		toolbar={{
-			title: ctx.t('reports.invoices.title'),
+			title: false,
 			trailing: scopeBar,
 			description: ctx.t('reports.invoices.description'),
 			new: false,

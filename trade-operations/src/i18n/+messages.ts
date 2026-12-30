@@ -284,10 +284,8 @@ export default messages({
 	'component.batch_doc_generating': 'Generating {done} / {total}…',
 	'component.download_all_zip': 'Download ZIP ({count})',
 	'component.include_company_stamp': 'Include company stamp',
-	'component.payment_terms_contract_hint':
-		'Sets Contract Clause 5 (Payment time) automatically; override Payment time if a specific date or wording is needed.',
 	'component.payment_time_help':
-		'Printed in Contract Clause 5 (Payment time). Follows Payment terms automatically; edit to override for this contract (does not affect accounting due dates).',
+		'Optional payment date printed in Contract Clause 5 (Payment time); does not affect accounting due dates.',
 	'component.internal_memo_help':
 		'Internal only — never printed on contracts or quotations (e.g., note urgent reserved-stock transfer requests for your manager).',
 	'component.document_unavailable': 'Document unavailable. Check the published template and order.',
@@ -1448,7 +1446,6 @@ export default messages({
 	'errors.group_order_mismatch': 'The selected batch does not belong to this order.',
 	'errors.group_has_lines': 'Move or remove all lines from this batch before deleting it.',
 	'orders.derive.latest_batch': 'Tracks the latest batch’s estimated delivery date.',
-	'orders.derive.payment_terms': 'Tracks Payment terms automatically.',
 	'orders.groups.batch_default': 'Batch {index}',
 	'orders.groups.add_batch': 'Add batch',
 	'orders.groups.remove_batch': 'Remove batch',
@@ -2030,7 +2027,6 @@ export default messages({
 	'stock.reserved.others_total': 'Other orders reserved',
 	'stock.reserved.grand_total': 'Total reserved',
 	'stock.reserved.lines_count': '{count} lines',
-	'reports.invoices.title': 'Invoices',
 	'reports.invoices.description':
 		'Sales and purchase invoices mirrored from Kingdee with matched receipts/payments, open balances, and collection cycle.',
 	'reports.invoices.empty': 'No invoices in this period.',
