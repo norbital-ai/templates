@@ -7,7 +7,6 @@
 	// Policy-gated via `reports/+app.ts` to Managers, Finance, and Admin (zero price/margin leak to Logistics).
 	import { PlainDate } from '@norbital-ai/fuselage';
 	import type { AppPageContext } from '@norbital-ai/fuselage/page';
-	import { Effect } from 'effect';
 	import {
 		Badge,
 		Combobox,
@@ -32,7 +31,7 @@
 	import PeriodPicker from '../../lib/ui/period-picker.svelte';
 	import ReportScope from '../../lib/ui/report-scope.svelte';
 	import ReportTotals from '../../lib/ui/report-totals.svelte';
-	import { downloadWorkbook, reportColumnsToXlsx, xlsxWorkbook } from '../../lib/xlsx.js';
+	import { exportAction } from '../../lib/xlsx.js';
 
 	let { ctx }: { ctx: AppPageContext<'reports', 'overview'> } = $props();
 	const day = ctx.clock('day');
@@ -696,25 +695,7 @@
 			: null
 	);
 
-	const exportActiveTable = (): Effect.Effect<void, Error> =>
-		Effect.sync(() => {
-			const tag = untilInclusive ?? day.today;
-			if (view === 'salecontract' && contractLedger) {
-				const bytes = xlsxWorkbook(
-					'salecontract',
-					reportColumnsToXlsx(contractExportColumns),
-					contractLedger.rows
-				);
-				downloadWorkbook(`salecontract-${tag}.xlsx`, bytes);
-			} else if (view === 'payment' && paymentReport) {
-				const bytes = xlsxWorkbook(
-					'payment',
-					reportColumnsToXlsx(paymentExportColumns),
-					paymentReport.rows
-				);
-				downloadWorkbook(`payment-${tag}.xlsx`, bytes);
-			}
-		});
+	const exportDay = $derived(untilInclusive ?? day.today);
 </script>
 
 {#snippet contractOrderCell({ row }: { row: SalesContractRow })}
@@ -870,15 +851,13 @@
 				description: ctx.t('reports.settlement.about.salecontract'),
 				new: false,
 				export: true,
-				actions: contractLedger?.rows.length
-					? [
-							{
-								icon: 'lucide:file-spreadsheet',
-								name: ctx.t('component.export_xlsx'),
-								run: () => exportActiveTable()
-							}
-						]
-					: []
+				actions: exportAction(
+					ctx.t('component.export_xlsx'),
+					'salecontract',
+					exportDay,
+					contractExportColumns,
+					contractLedger?.rows ?? null
+				)
 			}}
 			summary={contractSummary}
 		>
@@ -909,15 +888,13 @@
 				description: ctx.t('reports.settlement.about.payment'),
 				new: false,
 				export: true,
-				actions: paymentReport?.rows.length
-					? [
-							{
-								icon: 'lucide:file-spreadsheet',
-								name: ctx.t('component.export_xlsx'),
-								run: () => exportActiveTable()
-							}
-						]
-					: []
+				actions: exportAction(
+					ctx.t('component.export_xlsx'),
+					'payment',
+					exportDay,
+					paymentExportColumns,
+					paymentReport?.rows ?? null
+				)
 			}}
 			summary={paymentSummary}
 		>
