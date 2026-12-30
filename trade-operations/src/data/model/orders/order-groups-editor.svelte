@@ -16,13 +16,17 @@
 		readonly warehouseName: string;
 	};
 
-	/** Live available inventory for the currently selected warehouse during Sales Order creation. */
+	/** Live available & reserved inventory for the currently selected warehouse during Sales Order creation. */
 	export type CreateWarehouseStock = {
 		readonly warehouseSelected: boolean;
 		readonly fresh: boolean;
 		readonly products: ReadonlyMap<
 			Id<'products'>,
-			{ readonly available: ScaledDecimal; readonly unit: string | null }
+			{
+				readonly available: ScaledDecimal;
+				readonly reserved: ScaledDecimal;
+				readonly unit: string | null;
+			}
 		>;
 	};
 
@@ -307,21 +311,40 @@
 	);
 	const reserveCreateActive = $derived(canReserveOnCreate && reserveOnCreate);
 	const availableLabelsByProduct = $derived.by((): ReadonlyMap<Id<'products'>, string> | null => {
-		if (!reserveCreateActive || !create_stock) return null;
+		if (mode !== 'create' || !isSales || !create_stock?.warehouseSelected) return null;
 		const map = new Map<Id<'products'>, string>();
 		for (const [productId, entry] of create_stock.products) {
-			const qty = shownText(ctx, entry.available, entry.unit);
-			if (qty !== null) {
-				map.set(
-					productId,
-					ctx.t('orders.create.reserve_available_hint', {
-						available: qty,
-						unit: shownUnit(ctx, entry.unit)
-					})
-				);
-			}
+			const hasAvail = cmpDecimal(entry.available, DECIMAL_ZERO) > 0;
+			const hasRes = cmpDecimal(entry.reserved, DECIMAL_ZERO) > 0;
+			if (reserveCreateActive && !hasAvail) continue;
+			if (!hasAvail && !hasRes) continue;
+			const availText = shownText(ctx, hasAvail ? entry.available : DECIMAL_ZERO, entry.unit);
+			const resText = shownText(ctx, entry.reserved, entry.unit);
+			const unitLabel = shownUnit(ctx, entry.unit);
+			if (availText === null) continue;
+			map.set(
+				productId,
+				hasRes && resText !== null
+					? ctx.t('orders.create.warehouse_stock_hint', {
+							available: availText,
+							reserved: resText,
+							unit: unitLabel
+						})
+					: ctx.t('orders.create.reserve_available_hint', {
+							available: availText,
+							unit: unitLabel
+						})
+			);
 		}
 		return map;
+	});
+	const reservableProductCount = $derived.by(() => {
+		if (!create_stock?.warehouseSelected) return 0;
+		let count = 0;
+		for (const entry of create_stock.products.values()) {
+			if (cmpDecimal(entry.available, DECIMAL_ZERO) > 0) count += 1;
+		}
+		return count;
 	});
 	const maxReserveForDraft = (line: DraftLine): ScaledDecimal => {
 		if (!reserveCreateActive || !create_stock || !line.product) return DECIMAL_ZERO;
@@ -1301,7 +1324,7 @@
 				<span class="text-xs text-warning">
 					{ctx.t('orders.create.reserve_stale')}
 				</span>
-			{:else if reserveCreateActive && create_stock && create_stock.products.size === 0}
+			{:else if reserveCreateActive && create_stock && reservableProductCount === 0}
 				<span class="text-xs text-warning">
 					{ctx.t('orders.create.reserve_none_in_warehouse')}
 				</span>
@@ -1558,7 +1581,13 @@
 		<LineLink to={{ model: 'products', id: row.line.product }} name={row.line.product_name} />
 	{:else}
 		{@const line = row.line}
-		<div class="px-0.5 py-1.5">
+		{@const lineStock =
+			mode === 'create' && isSales && create_stock?.warehouseSelected && line.product
+				? create_stock.products.get(line.product)
+				: undefined}
+		{@const hasLineReserved =
+			lineStock !== undefined && cmpDecimal(lineStock.reserved, DECIMAL_ZERO) > 0}
+		<div class="flex flex-col gap-1 px-0.5 py-1.5">
 			<ProductPicker
 				{ctx}
 				products={catalogue.products}
@@ -1566,6 +1595,7 @@
 				status={catalogue.status}
 				value={line.product}
 				available_by_product={availableLabelsByProduct}
+				in_stock_only={reserveCreateActive}
 				disabled={form.pending}
 				on_change={(next) => {
 					line.product = next;
@@ -1574,6 +1604,17 @@
 					syncAutoReserved(line);
 				}}
 			/>
+			{#if hasLineReserved && lineStock}
+				{@const availVal =
+					cmpDecimal(lineStock.available, DECIMAL_ZERO) > 0 ? lineStock.available : DECIMAL_ZERO}
+				<span class="text-xs leading-tight text-muted-foreground tabular-nums">
+					{ctx.t('orders.create.reserved_transfer_hint', {
+						available: shownText(ctx, availVal, lineStock.unit) ?? '0',
+						reserved: shownText(ctx, lineStock.reserved, lineStock.unit) ?? '0',
+						unit: shownUnit(ctx, lineStock.unit)
+					})}
+				</span>
+			{/if}
 		</div>
 	{/if}
 {/snippet}

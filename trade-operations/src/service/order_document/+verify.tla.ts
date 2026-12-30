@@ -122,6 +122,7 @@ export function orderDocumentRulesSound() {
 		tax_inclusive: taxInclusive,
 		valid_until: PlainDate.make('2026-09-15'),
 		payment_terms: 'Net 30',
+		payment_time: '',
 		shipping_terms: '',
 		packaging: 'Bag',
 		delivery_on: delivery1,
@@ -239,6 +240,7 @@ export function orderDocumentRulesSound() {
 						trade,
 						party_order_no: 'PO-9',
 						delivery_address: 'Port',
+						payment_time: null,
 						contract_remarks: null,
 						owner: u1,
 						logistics_handler: null,
@@ -371,9 +373,21 @@ export function orderDocumentRulesSound() {
 		prepared.context,
 		'¥'
 	);
+	const builtCustom = buildPrintValues(
+		prepared.template,
+		{ ...prepared.terms, payment_time: '2026-12-30' },
+		prepared.reference,
+		prepared.orderedOn,
+		'agreement',
+		'terms',
+		prepared.context,
+		'¥'
+	);
 	return (
 		built !== null &&
 		built.fields.owner === 'Alice' &&
+		built.fields.payment_time === '按实际交货日起计算支付时间' &&
+		builtCustom?.fields.payment_time === '2026-12-30' &&
 		built.lines.length === 2 &&
 		built.lines[0]?.brand === 'BrandA'
 	);

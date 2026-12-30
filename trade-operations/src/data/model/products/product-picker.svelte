@@ -14,6 +14,7 @@
 		value,
 		disabled = false,
 		available_by_product = null,
+		in_stock_only = false,
 		on_change
 	}: {
 		ctx: PageContext;
@@ -23,14 +24,16 @@
 		status: 'idle' | 'loading' | 'failed';
 		value: Id<'products'> | null;
 		disabled?: boolean;
-		/** When provided (Reserve-from-stock mode), restricts options strictly to products with existing available inventory and displays live Available qty. */
+		/** Optional live warehouse stock badges (Available / Reserved) keyed by product id. */
 		available_by_product?: ReadonlyMap<Id<'products'>, string> | null;
+		/** When true (Reserve-from-stock mode), restricts options strictly to products present in `available_by_product`. */
+		in_stock_only?: boolean;
 		on_change(next: Id<'products'> | null): void;
 	} = $props();
 
 	let unfolded = $state(false);
 	const byId = $derived(new Map(products.map((product) => [product.id, product])));
-	const inStockOnly = $derived(available_by_product !== null);
+	const inStockOnly = $derived(in_stock_only && available_by_product !== null);
 	const folded = $derived(
 		inStockOnly ? [] : products.filter(({ id }) => marks.get(id) === 'hidden')
 	);

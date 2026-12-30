@@ -4,8 +4,7 @@ import { flowing, ownProfile } from '../../service/order_review/+service.js';
 export default policy({
 	description: 'Logistics records delivery and receipt quantities without commercial prices.',
 	capabilities: {
-		apps: ['dashboard', 'sales', 'purchasing', 'logistics', 'partners'],
-		automations: ['ask_for_goods']
+		apps: ['dashboard', 'sales', 'purchasing', 'logistics', 'partners']
 	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },

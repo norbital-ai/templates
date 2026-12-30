@@ -162,6 +162,7 @@ export function noticeFormattingAndHelpersSound() {
 		currency: 'CNY' as const,
 		tax_inclusive: true,
 		payment_terms: null,
+		payment_time: null,
 		trade: { kind: 'domestic' as const },
 		contact: null,
 		party_order_no: null,

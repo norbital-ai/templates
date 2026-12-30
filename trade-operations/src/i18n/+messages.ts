@@ -272,10 +272,24 @@ export default messages({
 	'component.kingdee_off': 'Kingdee sync off',
 	'component.kingdee_connection_error':
 		'Kingdee is disconnected. Check Workspace → Connection → Integrations.',
-	'component.preview_quotation': 'Preview quotation',
-	'component.preview_contract': 'Preview contract',
+	'component.preview_quotation': 'Generate quotation',
+	'component.preview_contract': 'Generate contract',
+	'component.preview_quotations': 'Generate quotations',
+	'component.preview_contracts': 'Generate contracts',
+	'component.preview_quotations_batch': 'Generate {count} quotations',
+	'component.preview_contracts_batch': 'Generate {count} contracts',
+	'component.back_to_batch': 'Back to list',
+	'component.batch_doc_ready': 'Ready',
+	'component.preview_single': 'Preview',
+	'component.batch_doc_generating': 'Generating {done} / {total}…',
+	'component.download_all_zip': 'Download ZIP ({count})',
 	'component.include_company_stamp': 'Include company stamp',
-	'component.select_one_order': 'Select one order.',
+	'component.payment_terms_contract_hint':
+		'Sets Contract Clause 5 (Payment time) automatically; override Payment time if a specific date or wording is needed.',
+	'component.payment_time_help':
+		'Printed in Contract Clause 5 (Payment time). Follows Payment terms automatically; edit to override for this contract (does not affect accounting due dates).',
+	'component.internal_memo_help':
+		'Internal only — never printed on contracts or quotations (e.g., note urgent reserved-stock transfer requests for your manager).',
 	'component.document_unavailable': 'Document unavailable. Check the published template and order.',
 	'component.overlay_failed': 'This could not be opened. Refresh the page to try again.',
 	'component.poc': 'Contacts',
@@ -516,6 +530,7 @@ export default messages({
 	'models.orders.fields.tax_inclusive': 'Tax inclusive',
 	'errors.document_layout_unpublished': 'Choose a published document layout.',
 	'models.orders.fields.payment_terms': 'Payment terms',
+	'models.orders.fields.payment_time': 'Payment time',
 	'models.orders.fields.shipping_terms': 'Shipping terms',
 	'models.orders.fields.shipping_terms.exw': 'EXW · Ex Works',
 	'models.orders.fields.shipping_terms.fca': 'FCA · Free Carrier',
@@ -536,6 +551,7 @@ export default messages({
 	'models.orders.fields.delivery_address': 'Delivery address',
 	'models.orders.fields.logistics_handler': 'Logistics handler',
 	'models.orders.fields.contract_remarks': 'Contract remarks',
+	'models.orders.fields.internal_memo': 'Internal memo',
 	'models.orders.fields.party_order_no': 'Customer or supplier order no.',
 	'models.orders.fields.party_name': 'Party name',
 	'models.orders.fields.net': 'Net',
@@ -1431,8 +1447,8 @@ export default messages({
 	'models.stock_balance_history.fields.on_date': 'Date',
 	'errors.group_order_mismatch': 'The selected batch does not belong to this order.',
 	'errors.group_has_lines': 'Move or remove all lines from this batch before deleting it.',
-	'errors.ask_nobody': 'Nobody else has goods of this product reserved in that warehouse now.',
 	'orders.derive.latest_batch': 'Tracks the latest batch’s estimated delivery date.',
+	'orders.derive.payment_terms': 'Tracks Payment terms automatically.',
 	'orders.groups.batch_default': 'Batch {index}',
 	'orders.groups.add_batch': 'Add batch',
 	'orders.groups.remove_batch': 'Remove batch',
@@ -1560,8 +1576,7 @@ export default messages({
 	'cover.column.quantity': 'Quantity',
 	'cover.action.reserve': 'Reserve',
 	'cover.action.release': 'Release',
-	'cover.action.give': 'Give',
-	'cover.action.ask': 'Ask',
+	'cover.action.give': 'Transfer',
 	'cover.dialog.reserve_title': 'Reserve goods in stock',
 	'cover.dialog.reserve_send': 'Reserve',
 	'cover.dialog.reserve_most':
@@ -1569,18 +1584,12 @@ export default messages({
 	'cover.dialog.release_title': 'Release reserved goods',
 	'cover.dialog.release_send': 'Release',
 	'cover.dialog.release_most': 'What is reserved for it.',
-	'cover.dialog.give_title': 'Give reserved goods to another delivery',
-	'cover.dialog.give_send': 'Give',
-	'cover.dialog.give_most': 'The less of what is reserved and what the other delivery still wants.',
-	'cover.dialog.give_other': 'Give to',
+	'cover.dialog.give_title': 'Transfer reserved stock to another delivery',
+	'cover.dialog.give_send': 'Transfer',
+	'cover.dialog.give_most': 'The less of what is reserved and what the target delivery still wants.',
+	'cover.dialog.give_other': 'Transfer to',
 	'cover.dialog.give_nobody':
 		'No other delivery in this warehouse still wants goods. One whose date has passed needs a new date first.',
-	'cover.dialog.ask_title': 'Ask for reserved goods',
-	'cover.dialog.ask_send': 'Ask',
-	'cover.dialog.ask_most': 'The less of what is reserved and what your delivery still wants.',
-	'cover.dialog.ask_other': 'For your delivery',
-	'cover.dialog.ask_nobody':
-		'None of your deliveries in this warehouse still wants goods. One whose date has passed needs a new date first.',
 	'cover.answer.label': 'Status',
 	'cover.answer.reserved': 'Reserved',
 	'cover.answer.ok_stock': 'Enough stock',
@@ -1637,13 +1646,12 @@ export default messages({
 	'cover.dialog.exceeds_max': 'Cannot exceed {most} {unit}.',
 	'cover.partial_reserved': 'Reserved {progress}',
 	'cover.dialog.cancel': 'Cancel',
-	'cover.dialog.asked': 'Asked whoever has it reserved',
 	'cover.dialog.give_loading': 'Loading eligible deliveries in this warehouse…',
-	'cover.dialog.given': 'Reserved goods transferred',
+	'cover.dialog.given': 'Reserved stock transferred',
 	'errors.reserve_above_open': 'No more can be reserved than the line still has to ship.',
 	'errors.reserve_sales_only': 'Only a sales order reserves goods.',
-	'errors.reserve_owner_only':
-		"Only the order's own salesperson releases or gives what it reserves. Ask them.",
+	'errors.reserve_owner_only': "Only the order's own salesperson can release its reservation.",
+	'errors.give_manager_only': 'Only a commercial manager can transfer reserved stock.',
 	'errors.reserve_late': "This delivery's date has passed. Give it a new date, then reserve.",
 	'errors.reserve_no_warehouse':
 		"Name the order's warehouse first: goods are reserved in the warehouse it ships from.",
@@ -1651,7 +1659,7 @@ export default messages({
 	'errors.reserve_unknown':
 		'A quantity of this product cannot be read, so nothing more can be reserved for it.',
 	'errors.reserve_unavailable':
-		'Only {available} {unit} of {product} can still be reserved in {region}. Reserve less, or ask whoever has reserved goods there.',
+		'Only {available} {unit} of {product} can still be reserved in {region}. Reserve less, or ask a commercial manager to transfer reserved stock.',
 	'errors.reserve_stock_gone':
 		'Kingdee now holds {stock} {unit} of {product} in {region}, less than is reserved there. Have the reservation lowered before approving.',
 	'errors.reserve_available_gone':
@@ -1694,27 +1702,26 @@ export default messages({
 	'models.check_alerts.fields.check.short': 'Shortage',
 	'models.check_alerts.fields.check.reserved_short': 'Reserved goods missing',
 	'cover.impact.was_left': '{answer} · {left} {unit} left',
-	'automations.ask_for_goods.description':
-		'Asks whoever has goods reserved in a warehouse to let another order have some of them.',
 	'automations.give_targets.description':
-		'Lists active sales deliveries in the same warehouse eligible to receive a reservation transfer.',
+		'Lists active sales deliveries in the same warehouse eligible to receive a manager reservation transfer.',
 	'automations.give_reserved.description':
-		"Atomically transfers part or all of a salesperson's reserved goods to another delivery of the same product and warehouse.",
-	'notifications.stock.ask_title': '{sender} asks for {quantity} of your {product}',
-	'notifications.stock.ask_body':
-		'You have it reserved in {region}; they need it for {for_order}. To hand some over, press Give on your delivery to transfer it directly to their order, or Release so they can reserve it.',
-	'notifications.stock.given_title': '{sender} gave you {quantity} of {product}',
+		'Atomically transfers part or all of a reserved delivery to another sales delivery of the same product and warehouse (commercial manager only).',
+	'notifications.stock.given_title': '{sender} transferred {quantity} of {product} to {to_order}',
 	'notifications.stock.given_body':
-		'Reserved in {region} and transferred directly to your delivery {to_order}.',
+		'Reserved in {region} and transferred to your delivery {to_order} from {from_order}.',
+	'notifications.stock.transferred_from_title':
+		'{sender} transferred {quantity} of {product} from {from_order}',
+	'notifications.stock.transferred_from_body':
+		'{sender} transferred {quantity} of reserved {product} in {region} from {from_order} to {to_order}.',
 	'stock.availability.read_at': 'Stock · read {time}',
 	'stock.forecast.horizon': 'Days ahead',
 	'stock.forecast.horizon_days': '{days} days',
 	'stock.forecast.horizon_all': 'All',
 	'cover.dialog.reserve_none':
-		'Nothing is Available in {region}: {stock} {unit} in stock, {reserved} reserved, {due} due today for other orders. Ask whoever has reserved goods there.',
+		'Nothing is Available in {region}: {stock} {unit} in stock, {reserved} reserved, {due} due today for other orders. Contact a commercial manager to request a reserved-stock transfer.',
 	'cover.dialog.reserve_none_plain':
-		'Nothing is Available in {region}: {stock} {unit} in stock, {reserved} reserved. Ask whoever has reserved goods there.',
-	'cover.dialog.own_after': 'Your delivery then: {answer}',
+		'Nothing is Available in {region}: {stock} {unit} in stock, {reserved} reserved. Contact a commercial manager to request a reserved-stock transfer.',
+	'cover.dialog.own_after': 'Source delivery then: {answer}',
 	'orders.create.reserve_from_stock': 'Reserve from existing stock',
 	'orders.create.reserve_pick_warehouse': 'Select a warehouse first to reserve available stock.',
 	'orders.create.reserve_stale':
@@ -1722,6 +1729,9 @@ export default messages({
 	'orders.create.reserve_none_in_warehouse':
 		'No products currently have available stock in this warehouse.',
 	'orders.create.reserve_available_hint': 'Avail {available} {unit}',
+	'orders.create.warehouse_stock_hint': 'Avail {available} · Res {reserved} {unit}',
+	'orders.create.reserved_transfer_hint':
+		'Warehouse stock: {available} {unit} available · {reserved} {unit} reserved (note in Internal memo to ask a manager for transfer).',
 	'orders.fulfillment.column': 'Fulfillment',
 	'orders.fulfillment.fulfilled': 'Fulfilled',
 	'orders.fulfillment.balance': 'Bal {left} {unit}',

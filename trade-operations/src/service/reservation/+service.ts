@@ -678,7 +678,53 @@ export function reservationExpiry(
 
 // ── Per-delivery reservation eligibility & action rules ──
 
-export type ReservationKind = 'reserve' | 'release' | 'give' | 'ask';
+export type ReservationKind = 'reserve' | 'release' | 'give';
+
+export type TeamTreeNode = {
+	readonly id: Id<'sys_team'>;
+	readonly parent: Id<'sys_team'> | null;
+	readonly policies: readonly string[];
+};
+
+/**
+ * Pure kernel: returns whether `caller` is authorized to transfer a reservation away from `fromOwner`.
+ * Only Admins or Commercial Managers (`policies.includes('manager')`) may execute reservation transfers;
+ * non-admin managers are strictly scoped to their own team tree (same team, descendant teams, or own order).
+ * Salespeople may never transfer reserved goods — not even between two of their own orders.
+ */
+export function canManageTransfer(input: {
+	readonly caller: {
+		readonly id: Id<'sys_user'>;
+		readonly admin: boolean;
+		readonly team: Id<'sys_team'> | null;
+	} | null;
+	readonly fromOwner: {
+		readonly id: Id<'sys_user'>;
+		readonly team: Id<'sys_team'> | null;
+	} | null;
+	readonly teams: readonly TeamTreeNode[];
+}): boolean {
+	const { caller, fromOwner, teams } = input;
+	if (!caller || !fromOwner) return false;
+	if (caller.admin) return true;
+	if (caller.team === null) return false;
+	const callerTeam = teams.find((team) => team.id === caller.team);
+	if (!callerTeam || !callerTeam.policies.includes('manager')) return false;
+	if (fromOwner.id === caller.id) return true;
+	if (fromOwner.team === null) return false;
+	const allowed = new Set<Id<'sys_team'>>([caller.team]);
+	let grew = true;
+	while (grew) {
+		grew = false;
+		for (const team of teams) {
+			if (team.parent !== null && allowed.has(team.parent) && !allowed.has(team.id)) {
+				allowed.add(team.id);
+				grew = true;
+			}
+		}
+	}
+	return allowed.has(fromOwner.team);
+}
 
 /**
  * What a delivery's own warehouse can still let it reserve. A delivery due today is itself among what is due there, so
@@ -711,25 +757,24 @@ export const isOwn = ({ line }: Pick<Delivery, 'line'>, actorId: string | null) 
 	actorId !== null && line.kind === 'order' && line.ownerId === actorId;
 
 /**
- * What a member may start from a delivery: on their own, Reserve, Release and Give; on goods another has reserved, Ask,
- * where a delivery of their own wants them. Ask goes to whoever has reserved goods of the product in that region, so it
- * stands as well on the lines of orders the reader may not read.
+ * What a member may start from a delivery:
+ * - On their own delivery: `reserve` and `release` (plus `give` ONLY when `canTransfer` is true, i.e. Commercial Manager / Admin).
+ * - On a subordinate's reserved delivery: `give` ONLY when `canTransfer` is true.
+ * Salespeople never transfer reserved goods (even between their own orders); managers execute all transfers.
  */
 export const reservationActions = (
 	delivery: Delivery,
 	actorId: string | null,
-	deliveries: readonly Delivery[]
+	canTransfer = false
 ): readonly ReservationKind[] => {
 	const { line } = delivery;
-	if (actorId === null || (line.kind === 'order' && line.orderId === null)) return [];
-	if (!isOwn(delivery, actorId))
-		return cmpDecimal(delivery.reserved, DECIMAL_ZERO) > 0 &&
-			deliveries.some((own) => isOwn(own, actorId) && wantsFrom(own, line.regionKey))
-			? (['ask'] as const)
-			: [];
+	if (actorId === null || line.kind !== 'order' || line.orderId === null) return [];
+	const mayGive = canTransfer && deliveryMoves[delivery.state].includes('give');
+	if (!isOwn(delivery, actorId)) return mayGive ? (['give'] as const) : [];
 	const { regionKey } = line;
 	return [
 		...(wantsFrom(delivery, regionKey) ? (['reserve'] as const) : []),
-		...(['release', 'give'] as const).filter((move) => deliveryMoves[delivery.state].includes(move))
+		...(deliveryMoves[delivery.state].includes('release') ? (['release'] as const) : []),
+		...(mayGive ? (['give'] as const) : [])
 	];
 };

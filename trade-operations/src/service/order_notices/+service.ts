@@ -582,6 +582,7 @@ export const ORDER_HEADER_TERMS = [
 	'currency',
 	'tax_inclusive',
 	'payment_terms',
+	'payment_time',
 	'trade',
 	'contact',
 	'party_order_no',

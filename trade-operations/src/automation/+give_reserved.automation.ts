@@ -15,7 +15,7 @@ import {
 	regionLabelOf,
 	toBaseQty
 } from '../service/quantities/+service.js';
-import { evaluateTransferBalance } from '../service/reservation/+service.js';
+import { canManageTransfer, evaluateTransferBalance } from '../service/reservation/+service.js';
 import { displayUnit, qtyToDisplay } from '../service/quantities/+service.js';
 
 const parseLineId = Schema.decodeUnknownOption(id_of('order_lines'));
@@ -67,7 +67,7 @@ export default automation({
 		if (Option.isNone(parsed) || !BigDecimal.isPositive(parsed.value))
 			return yield* ctx.refuse('errors.give_positive');
 
-		const { order_lines, warehouses, sys_user } = yield* Effect.all(
+		const { order_lines, warehouses, sys_user, sys_team } = yield* Effect.all(
 			{
 				order_lines: ctx.query.order_lines({
 					name: 'schedule',
@@ -75,7 +75,8 @@ export default automation({
 					limit: 2
 				}),
 				warehouses: ctx.query.warehouses({ name: 'row', limit: 10_000 }),
-				sys_user: ctx.query.sys_user({ name: 'default', where: { id: { eq: giver } }, limit: 1 })
+				sys_user: ctx.query.sys_user({ name: 'default', where: { id: { eq: giver } }, limit: 1 }),
+				sys_team: ctx.query.sys_team({ name: 'default', limit: 1000 })
 			},
 			{ concurrency: 'unbounded' }
 		);
@@ -109,11 +110,26 @@ export default automation({
 			return yield* ctx.refuse('errors.give_held');
 		if (fromOrder.direction !== 'sales' || toOrder.direction !== 'sales')
 			return yield* ctx.refuse('errors.reserve_sales_only');
+		if (fromOrder.kingdee && fromOrder.kingdee.owner_verified !== true)
+			return yield* ctx.refuse('errors.give_manager_only');
+		const fromOwnerRows =
+			fromOrder.owner !== null
+				? yield* ctx.query.sys_user({
+						name: 'default',
+						where: { id: { eq: fromOrder.owner } },
+						limit: 1
+					})
+				: { rows: [] };
+		const callerUser = sys_user.rows[0] ?? null;
+		const fromOwnerUser = fromOwnerRows.rows[0] ?? null;
 		if (
-			fromOrder.owner !== giver ||
-			(fromOrder.kingdee && fromOrder.kingdee.owner_verified !== true)
+			!canManageTransfer({
+				caller: callerUser,
+				fromOwner: fromOwnerUser,
+				teams: sys_team.rows
+			})
 		)
-			return yield* ctx.refuse('errors.reserve_owner_only');
+			return yield* ctx.refuse('errors.give_manager_only');
 		if (fromOrder.archived || toOrder.archived) return yield* ctx.refuse('errors.order_archived');
 		if (!fromOrder.active || !toOrder.active || kingdeeEnded(fromOrder) || kingdeeEnded(toOrder))
 			return yield* ctx.refuse('errors.kingdee_ended');
@@ -183,28 +199,43 @@ export default automation({
 
 		let notified = false;
 		const recipient = toOrder.owner;
+		const originalHolder = fromOrder.owner;
 		const [product] = products.rows;
 		const [sender] = sys_user.rows;
-		if (recipient !== null && recipient !== giver && product) {
+		if (product) {
 			const rawQty = formatQty(parsed.value);
 			const shownQty = qtyToDisplay(rawQty, input.unit) ?? rawQty;
 			const shownUnit = displayUnit(input.unit, 'en') || input.unit;
-			const batch = toLine.group ? ` B${toLine.group.sequence}` : '';
+			const fromBatch = fromLine.group ? ` B${fromLine.group.sequence}` : '';
+			const toBatch = toLine.group ? ` B${toLine.group.sequence}` : '';
 			const said = {
 				sender: sender?.name?.trim() || (sender?.email ?? ''),
 				quantity: `${shownQty} ${shownUnit}`,
 				product: product.name,
 				region: regionLabelOf(fromRegion, warehouses.rows) ?? '',
-				to_order: `${toOrder.number}${batch}`
+				from_order: `${fromOrder.number}${fromBatch}`,
+				to_order: `${toOrder.number}${toBatch}`
 			};
-			yield* ctx.notify({
-				to: [{ user: recipient }],
-				title: msg('notifications.stock.given_title', said),
-				description: msg('notifications.stock.given_body', said),
-				link: { path: `/app/logistics/warehouse/stock?tab=stock&product=${product.id}` },
-				once: `give:${giver}:${recipient}:${fromLine.id}:${toLine.id}:${fromLine.revision}`
-			});
-			notified = true;
+			if (recipient !== null && recipient !== giver) {
+				yield* ctx.notify({
+					to: [{ user: recipient }],
+					title: msg('notifications.stock.given_title', said),
+					description: msg('notifications.stock.given_body', said),
+					link: { path: `/app/logistics/warehouse/stock?tab=stock&product=${product.id}` },
+					once: `give:${giver}:${recipient}:${fromLine.id}:${toLine.id}:${fromLine.revision}`
+				});
+				notified = true;
+			}
+			if (originalHolder !== null && originalHolder !== giver && originalHolder !== recipient) {
+				yield* ctx.notify({
+					to: [{ user: originalHolder }],
+					title: msg('notifications.stock.transferred_from_title', said),
+					description: msg('notifications.stock.transferred_from_body', said),
+					link: { path: `/app/logistics/warehouse/stock?tab=stock&product=${product.id}` },
+					once: `give-from:${giver}:${originalHolder}:${fromLine.id}:${toLine.id}:${fromLine.revision}`
+				});
+				notified = true;
+			}
 		}
 
 		return { from_reserved: fromNext, to_reserved: toNext, notified };

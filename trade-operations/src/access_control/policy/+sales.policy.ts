@@ -42,7 +42,7 @@ export default policy({
 	// Sales, Logistics, Credit releases, and Business Partners.
 	capabilities: {
 		apps: ['dashboard', 'sales', 'logistics', 'finance/credit', 'partners'],
-		automations: ['ask_for_goods', 'give_targets', 'give_reserved', 'team_day', 'month_commission']
+		automations: ['team_day', 'month_commission']
 	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
@@ -179,9 +179,12 @@ export default policy({
 					if (assessment.kind === 'outside') return yield* ctx.refuse('errors.sales_scope');
 					if (assessment.kind === 'invalid')
 						return yield* ctx.refuse(assessment.key, { row: assessment.row, field: 'reserved' });
-					// Letting go of reserved goods (Release) or an exact zero-sum Give takes effect at once;
+					// Letting go of reserved goods (Release) takes effect at once;
+					// reservation transfers (Give) are Commercial Manager-only (even between own orders);
 					// Reserve and any other edit of a line go to a commercial manager.
-					if (assessment.kind === 'balanced' || releaseOnly(changes)) return ctx.allow();
+					if (assessment.kind === 'balanced')
+						return yield* ctx.refuse('errors.give_manager_only', { field: 'reserved' });
+					if (releaseOnly(changes)) return ctx.allow();
 					return yield* review(ctx);
 				}
 			},

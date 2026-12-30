@@ -2,6 +2,7 @@ import { BigDecimal, Effect } from 'effect';
 import { automation } from '@norbital-ai/fuselage';
 import { kingdeeEnded } from '../service/order_state/+service.js';
 import { formatQty, regionKeyOf, toBaseQty } from '../service/quantities/+service.js';
+import { canManageTransfer } from '../service/reservation/+service.js';
 
 const numbers = new Intl.Collator('en', { numeric: true });
 
@@ -47,7 +48,7 @@ export default automation({
 				: null;
 		if (caller === null) return yield* ctx.refuse('errors.reserve_owner_only');
 
-		const { sourceLines, warehouses } = yield* Effect.all(
+		const { sourceLines, warehouses, sys_team, callerUsers } = yield* Effect.all(
 			{
 				sourceLines: ctx.query.order_lines({
 					name: 'schedule',
@@ -55,7 +56,13 @@ export default automation({
 					where: { id: { eq: input.from_line } },
 					limit: 1
 				}),
-				warehouses: ctx.query.warehouses({ name: 'row', limit: 10_000 })
+				warehouses: ctx.query.warehouses({ name: 'row', limit: 10_000 }),
+				sys_team: ctx.query.sys_team({ name: 'default', limit: 1000 }),
+				callerUsers: ctx.query.sys_user({
+					name: 'default',
+					where: { id: { eq: caller } },
+					limit: 1
+				})
 			},
 			{ concurrency: 'unbounded' }
 		);
@@ -69,11 +76,26 @@ export default automation({
 		const [fromOrder] = fromOrderRows.rows;
 		if (!fromOrder) return yield* ctx.refuse('errors.order_archived');
 		if (fromOrder.direction !== 'sales') return yield* ctx.refuse('errors.reserve_sales_only');
+		if (fromOrder.kingdee && fromOrder.kingdee.owner_verified !== true)
+			return yield* ctx.refuse('errors.give_manager_only');
+		const ownerUsers =
+			fromOrder.owner !== null
+				? yield* ctx.query.sys_user({
+						name: 'default',
+						where: { id: { eq: fromOrder.owner } },
+						limit: 1
+					})
+				: { rows: [] };
+		const callerUser = callerUsers.rows[0] ?? null;
+		const ownerUser = ownerUsers.rows[0] ?? null;
 		if (
-			fromOrder.owner !== caller ||
-			(fromOrder.kingdee && fromOrder.kingdee.owner_verified !== true)
+			!canManageTransfer({
+				caller: callerUser,
+				fromOwner: ownerUser,
+				teams: sys_team.rows
+			})
 		)
-			return yield* ctx.refuse('errors.reserve_owner_only');
+			return yield* ctx.refuse('errors.give_manager_only');
 		if (fromOrder.archived) return yield* ctx.refuse('errors.order_archived');
 		if (!fromOrder.active || kingdeeEnded(fromOrder))
 			return yield* ctx.refuse('errors.kingdee_ended');

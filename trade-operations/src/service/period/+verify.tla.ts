@@ -1,6 +1,8 @@
 // Direct-import formal verification of `./+service.ts` (period arithmetic, month clamping, payment terms parsing).
 import { PlainDate } from '@norbital-ai/fuselage/pure';
 import {
+	defaultPaymentTime,
+	effectivePaymentTime,
 	endOfMonth,
 	firstOfMonth,
 	moneyFirst,
@@ -53,11 +55,21 @@ export function periodRangesAndShiftsInvertible() {
 
 /** Payment timing and money-first classification distinguish full advance, deposits, and post-delivery terms. */
 export function paymentTermsClassificationSound() {
+	if (defaultPaymentTime('   ', 'zh') !== '' || effectivePaymentTime('  ', '  ', 'en') !== '')
+		return false;
 	switch (termKind) {
 		case 'advance_full': {
 			const t = '款到发货';
 			const mf = moneyFirst(t);
-			return paymentTiming(t) === 'before_delivery' && mf?.kind === 'all' && mf.by === 'delivery';
+			return (
+				paymentTiming(t) === 'before_delivery' &&
+				mf?.kind === 'all' &&
+				mf.by === 'delivery' &&
+				defaultPaymentTime(t, 'zh') === '/' &&
+				defaultPaymentTime(t, 'en') === '/' &&
+				effectivePaymentTime(null, t, 'zh') === '/' &&
+				effectivePaymentTime(' 2026-12-30 ', t, 'zh') === '2026-12-30'
+			);
 		}
 		case 'deposit_30': {
 			const t = '30% in advance, balance after delivery';
@@ -66,12 +78,20 @@ export function paymentTermsClassificationSound() {
 				paymentTiming(t) === 'after_delivery' &&
 				mf?.kind === 'share' &&
 				mf.percent === 30 &&
-				mf.by === 'signing'
+				mf.by === 'signing' &&
+				defaultPaymentTime(t, 'en') === 'Calculated from actual delivery date' &&
+				effectivePaymentTime('', t, 'en') === 'Calculated from actual delivery date'
 			);
 		}
 		case 'net_30': {
 			const t = '货到30天月结';
-			return paymentTiming(t) === 'after_delivery' && moneyFirst(t) === null;
+			return (
+				paymentTiming(t) === 'after_delivery' &&
+				moneyFirst(t) === null &&
+				defaultPaymentTime(t, 'zh') === '按实际交货日起计算支付时间' &&
+				effectivePaymentTime('   ', t, 'zh') === '按实际交货日起计算支付时间' &&
+				effectivePaymentTime('2026年12月31日前', t, 'zh') === '2026年12月31日前'
+			);
 		}
 		case 'signed_sum': {
 			const t = '合同签订5日内预付10万，余款货到付清';
@@ -81,7 +101,8 @@ export function paymentTermsClassificationSound() {
 				mf?.kind === 'sum' &&
 				mf.amount === 100_000 &&
 				mf.by === 'signing' &&
-				mf.days === 5
+				mf.days === 5 &&
+				defaultPaymentTime(t, 'zh') === '按实际交货日起计算支付时间'
 			);
 		}
 	}

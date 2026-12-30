@@ -32,7 +32,6 @@ export default policy({
 		apps: ['dashboard', 'sales', 'purchasing', 'logistics', 'finance', 'partners', 'reports'],
 		automations: [
 			'kingdee_order_status',
-			'ask_for_goods',
 			'give_targets',
 			'give_reserved',
 			'team_day',

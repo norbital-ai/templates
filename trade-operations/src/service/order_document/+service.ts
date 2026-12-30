@@ -21,7 +21,11 @@ import {
 	type DocumentKind
 } from '../document/+service.js';
 import { orderLocale } from '../order_trade/+service.js';
-import { DEFAULT_VALIDITY_MONTHS, paymentTiming } from '../period/+service.js';
+import {
+	DEFAULT_VALIDITY_MONTHS,
+	effectivePaymentTime,
+	paymentTiming
+} from '../period/+service.js';
 import {
 	KILOGRAMS,
 	TONNES,
@@ -306,6 +310,7 @@ export function buildPrintValues(
 			currency: seal.currency,
 			valid_until: seal.valid_until,
 			payment_terms: seal.payment_terms,
+			payment_time: effectivePaymentTime(seal.payment_time, seal.payment_terms, template.locale),
 			payment_timing: paymentTiming(seal.payment_terms),
 			shipping_terms: seal.shipping_terms,
 			packaging: seal.packaging,

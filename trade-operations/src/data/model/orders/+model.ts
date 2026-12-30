@@ -185,6 +185,7 @@ const headerFacts = Effect.fnUntraced(function* (
 				case 'estimated_delivery_date':
 				case 'currency':
 				case 'party_order_no':
+				case 'payment_time':
 				case 'delivery_address':
 				case 'contract_remarks':
 					return [moved(before[key], after[key])];
@@ -265,6 +266,11 @@ export default model('orders', {
 			optional: true,
 			where: { active: { eq: true } }
 		},
+		// Editable text printed in Contract Clause 5 (`五、付款时间`); auto-derived from `payment_terms` unless manually overridden (does not alter AR aging)
+		payment_time: {
+			kind: 'text',
+			optional: true
+		},
 		trade: { kind: 'json', shape: orderTrade, default: { kind: 'domestic' } },
 		// one of the party's contacts: its name, phone and email print on the documents
 		contact: { kind: 'ref', to: 'contacts', optional: true, was: 'buyer_contact' },
@@ -280,6 +286,11 @@ export default model('orders', {
 		},
 		// printed at the bottom of contracts above the signing block
 		contract_remarks: {
+			kind: 'text',
+			optional: true
+		},
+		// workspace-internal note for Sales/Manager coordination (e.g., urgent transfer requests); NEVER printed on contracts or quotations
+		internal_memo: {
 			kind: 'text',
 			optional: true
 		},
@@ -530,6 +541,7 @@ export default model('orders', {
 				'trade',
 				'party_order_no',
 				'delivery_address',
+				'payment_time',
 				'contract_remarks',
 				'owner',
 				'logistics_handler'
@@ -687,6 +699,7 @@ export default model('orders', {
 		// each line prices itself in its own `create.transform`, after this one
 		fields: [
 			...terms,
+			'internal_memo',
 			'logistics_fee',
 			'other_freight',
 			'acceptance_discount_fee',
@@ -888,6 +901,7 @@ export default model('orders', {
 		// the last three are the transform's own; the Kingdee read writes them for an SO that moves customer or arrives
 		fields: [
 			...terms,
+			'internal_memo',
 			'logistics_fee',
 			'other_freight',
 			'acceptance_discount_fee',

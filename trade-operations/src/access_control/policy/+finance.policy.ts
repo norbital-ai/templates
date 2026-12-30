@@ -16,7 +16,7 @@ export default policy({
 	description: 'Finance manages order-scoped billing and payment evidence.',
 	capabilities: {
 		apps: ['dashboard', 'sales', 'purchasing', 'logistics', 'finance', 'partners', 'reports'],
-		automations: ['kingdee_order_status', 'ask_for_goods', 'commission_run', 'month_commission']
+		automations: ['kingdee_order_status', 'commission_run', 'month_commission']
 	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },

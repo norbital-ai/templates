@@ -1,4 +1,4 @@
-// Direct-import formal verification of `./+service.ts` per-delivery reservation actions (`reservableQty`, `wantsFrom`, `isOwn`, `reservationActions`).
+// Direct-import formal verification of `./+service.ts` per-delivery reservation actions (`reservableQty`, `wantsFrom`, `isOwn`, `reservationActions`, `canManageTransfer`).
 import {
 	DECIMAL_ZERO,
 	PlainDate,
@@ -7,7 +7,14 @@ import {
 	type Id
 } from '@norbital-ai/fuselage/pure';
 import type { Delivery } from '../projection/+service.js';
-import { isOwn, reservableQty, reservationActions, wantsFrom } from './+service.ts';
+import {
+	canManageTransfer,
+	isOwn,
+	reservableQty,
+	reservationActions,
+	wantsFrom,
+	type TeamTreeNode
+} from './+service.ts';
 
 type DayCase = 'today' | 'future';
 type AvailCase = 'positive' | 'zero' | 'negative' | 'missing';
@@ -16,8 +23,19 @@ type TargetCase =
 	| 'own_reserved'
 	| 'own_waiting'
 	| 'other_reserved'
+	| 'other_open'
 	| 'others_kind'
 	| 'kingdee_unlinked';
+type TransferAuthCase =
+	| 'admin'
+	| 'manager_same_team'
+	| 'manager_child_team'
+	| 'manager_own_order'
+	| 'manager_other_branch'
+	| 'sales_self'
+	| 'sales_peer'
+	| 'cycle_unrelated'
+	| 'missing_caller';
 
 const TODAY = PlainDate.make('2026-06-15');
 const FUTURE = PlainDate.make('2026-06-18');
@@ -28,22 +46,34 @@ let dayCase: DayCase = 'today';
 let availCase: AvailCase = 'positive';
 let targetCase: TargetCase = 'own_reserved';
 let actorPresent = true;
-let peerOwnWants = true;
+let canTransferFlag = false;
+let transferAuthCase: TransferAuthCase = 'admin';
 
 export function setReservableCase(d: DayCase, a: AvailCase) {
 	dayCase = d;
 	availCase = a;
 	targetCase = 'own_reserved';
 	actorPresent = true;
-	peerOwnWants = true;
+	canTransferFlag = false;
+	transferAuthCase = 'admin';
 }
 
-export function setActionCase(t: TargetCase, hasActor: boolean, ownWants: boolean) {
+export function setActionCase(t: TargetCase, hasActor: boolean, canTransfer: boolean) {
 	dayCase = 'today';
 	availCase = 'positive';
 	targetCase = t;
 	actorPresent = hasActor;
-	peerOwnWants = ownWants;
+	canTransferFlag = canTransfer;
+	transferAuthCase = 'admin';
+}
+
+export function setTransferAuthCase(c: TransferAuthCase) {
+	dayCase = 'today';
+	availCase = 'positive';
+	targetCase = 'own_reserved';
+	actorPresent = true;
+	canTransferFlag = true;
+	transferAuthCase = c;
 }
 
 const isTestId = <T extends string>(raw: string): raw is Id<T> => raw.length > 0;
@@ -52,14 +82,17 @@ const testId = <T extends string>(raw: string): Id<T> => {
 	return raw;
 };
 
-/** `reservableQty`, `wantsFrom`, `isOwn`, and `reservationActions` enforce warehouse availability, ownership, approval lock, and Ask eligibility. */
+/** `reservableQty`, `wantsFrom`, `isOwn`, `reservationActions`, and `canManageTransfer` enforce strict Manager-only transfer authority, warehouse availability, ownership, and approval lock. */
 export function reservationActionRulesSound() {
 	const u1 = testId<'sys_user'>('u1');
 	const u2 = testId<'sys_user'>('u2');
 	const o1 = testId<'orders'>('o1');
-	const o2 = testId<'orders'>('o2');
 	const l1 = testId<'order_lines'>('l1');
-	const l2 = testId<'order_lines'>('l2');
+	const tMgr = testId<'sys_team'>('t-mgr');
+	const tSalesChild = testId<'sys_team'>('t-sales-child');
+	const tSalesOther = testId<'sys_team'>('t-sales-other');
+	const tCycleA = testId<'sys_team'>('t-cycle-a');
+	const tCycleB = testId<'sys_team'>('t-cycle-b');
 
 	const region =
 		availCase === 'missing'
@@ -80,40 +113,6 @@ export function reservationActionRulesSound() {
 		const expected = availCase === 'positive' ? '4' : '0';
 		if (cmpDecimal(qty, parseDecimalUnsafe(expected)) !== 0) return false;
 	}
-
-	const ownPeer: Delivery = {
-		line: {
-			kind: 'order',
-			lineId: l2,
-			line: l2,
-			orderId: o2,
-			orderNumber: 'SO-OWN',
-			direction: 'sales',
-			linked: true,
-			ownerId: u1,
-			ownerName: 'Alice',
-			batchLabel: '',
-			date: FUTURE,
-			openQty: '5',
-			reserved: '0',
-			unit: 't',
-			orderedOn: TODAY,
-			createdAt: '2026-06-15T00:00:00.000Z',
-			regionKey: peerOwnWants ? REGION_A : REGION_B,
-			unaudited: false,
-			held: false
-		},
-		day: FUTURE,
-		open: parseDecimalUnsafe('5'),
-		reserved: DECIMAL_ZERO,
-		rest: parseDecimalUnsafe('5'),
-		there: parseDecimalUnsafe('9'),
-		wanted: parseDecimalUnsafe('5'),
-		left: parseDecimalUnsafe('4'),
-		answer: { kind: 'ok', on: 'stock' },
-		state: 'open',
-		flags: []
-	};
 
 	const target: Delivery =
 		targetCase === 'others_kind'
@@ -155,7 +154,11 @@ export function reservationActionRulesSound() {
 						direction: 'sales',
 						linked: true,
 						ownerId:
-							targetCase === 'other_reserved' ? u2 : targetCase === 'kingdee_unlinked' ? null : u1,
+							targetCase === 'other_reserved' || targetCase === 'other_open'
+								? u2
+								: targetCase === 'kingdee_unlinked'
+									? null
+									: u1,
 						ownerName: 'User',
 						batchLabel: '',
 						date: day,
@@ -200,24 +203,105 @@ export function reservationActionRulesSound() {
 	const wantsB = wantsFrom(target, REGION_B);
 	if (wantsB) return false;
 	const expectedWantsA =
-		targetCase === 'own_open' || targetCase === 'own_reserved' || targetCase === 'other_reserved';
+		targetCase === 'own_open' ||
+		targetCase === 'own_reserved' ||
+		targetCase === 'other_reserved' ||
+		targetCase === 'other_open';
 	if (wantsA !== expectedWantsA) return false;
 	if (wantsFrom(target, null)) return false;
 
-	const actions = reservationActions(target, actorId, [target, ownPeer]);
-	if (!actorPresent || targetCase === 'kingdee_unlinked' || targetCase === 'own_waiting') {
-		return actions.length === 0;
+	const actions = reservationActions(target, actorId, canTransferFlag);
+	let actionsOk = false;
+	if (
+		!actorPresent ||
+		targetCase === 'kingdee_unlinked' ||
+		targetCase === 'own_waiting' ||
+		targetCase === 'others_kind' ||
+		targetCase === 'other_open'
+	) {
+		actionsOk = actions.length === 0;
+	} else if (targetCase === 'other_reserved') {
+		actionsOk = canTransferFlag
+			? actions.length === 1 && actions[0] === 'give'
+			: actions.length === 0;
+	} else if (targetCase === 'own_open') {
+		actionsOk = actions.length === 1 && actions[0] === 'reserve';
+	} else {
+		actionsOk = canTransferFlag
+			? actions.length === 3 &&
+				actions[0] === 'reserve' &&
+				actions[1] === 'release' &&
+				actions[2] === 'give'
+			: actions.length === 2 && actions[0] === 'reserve' && actions[1] === 'release';
 	}
-	if (targetCase === 'other_reserved' || targetCase === 'others_kind') {
-		return peerOwnWants ? actions.length === 1 && actions[0] === 'ask' : actions.length === 0;
-	}
-	if (targetCase === 'own_open') {
-		return actions.length === 1 && actions[0] === 'reserve';
-	}
-	return (
-		actions.length === 3 &&
-		actions[0] === 'reserve' &&
-		actions[1] === 'release' &&
-		actions[2] === 'give'
-	);
+	if (!actionsOk) return false;
+
+	// Verify Manager-only transfer authorization across team hierarchy and cycle edge cases.
+	const teams: readonly TeamTreeNode[] = [
+		{ id: tMgr, parent: null, policies: ['manager'] },
+		{ id: tSalesChild, parent: tMgr, policies: ['sales'] },
+		{ id: tSalesOther, parent: null, policies: ['sales'] },
+		{ id: tCycleA, parent: tCycleB, policies: ['sales'] },
+		{ id: tCycleB, parent: tCycleA, policies: ['sales'] }
+	];
+	const authAllowed =
+		transferAuthCase === 'admin'
+			? canManageTransfer({
+					caller: { id: u1, admin: true, team: null },
+					fromOwner: { id: u2, team: tSalesOther },
+					teams
+				})
+			: transferAuthCase === 'manager_same_team'
+				? canManageTransfer({
+						caller: { id: u1, admin: false, team: tMgr },
+						fromOwner: { id: u2, team: tMgr },
+						teams
+					})
+				: transferAuthCase === 'manager_child_team'
+					? canManageTransfer({
+							caller: { id: u1, admin: false, team: tMgr },
+							fromOwner: { id: u2, team: tSalesChild },
+							teams
+						})
+					: transferAuthCase === 'manager_own_order'
+						? canManageTransfer({
+								caller: { id: u1, admin: false, team: tMgr },
+								fromOwner: { id: u1, team: tMgr },
+								teams
+							})
+						: transferAuthCase === 'manager_other_branch'
+							? canManageTransfer({
+									caller: { id: u1, admin: false, team: tMgr },
+									fromOwner: { id: u2, team: tSalesOther },
+									teams
+								})
+							: transferAuthCase === 'sales_self'
+								? canManageTransfer({
+										caller: { id: u1, admin: false, team: tSalesChild },
+										fromOwner: { id: u1, team: tSalesChild },
+										teams
+									})
+								: transferAuthCase === 'sales_peer'
+									? canManageTransfer({
+											caller: { id: u1, admin: false, team: tSalesChild },
+											fromOwner: { id: u2, team: tSalesChild },
+											teams
+										})
+									: transferAuthCase === 'cycle_unrelated'
+										? canManageTransfer({
+												caller: { id: u1, admin: false, team: tMgr },
+												fromOwner: { id: u2, team: tCycleA },
+												teams
+											})
+										: canManageTransfer({
+												caller: null,
+												fromOwner: { id: u2, team: tSalesChild },
+												teams
+											});
+	const expectedAllowed =
+		transferAuthCase === 'admin' ||
+		transferAuthCase === 'manager_same_team' ||
+		transferAuthCase === 'manager_child_team' ||
+		transferAuthCase === 'manager_own_order';
+	return authAllowed === expectedAllowed;
 }

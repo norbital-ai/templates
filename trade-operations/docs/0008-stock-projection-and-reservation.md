@@ -368,28 +368,24 @@ or goods that today's deliveries need. POs never count. Only a sales order reser
   declarative per-record `time` triggers (`estimated_delivery_date + 1d @ 00:00`, no cron polling) wake `warnings` at
   midnight to clear the lapsed reservation on the line and immediately notify any orders whose fulfilment status flipped.
   The delivery leaves the projection the same day (section 2).
-- **Give** moves part or all of a reservation to another active, non-held sales delivery of the **same product** and
-  **same warehouse region** (`regionKeyOf(warehouse)`) that still wants goods and is dated today or later — including
-  **another salesperson's** order.
-  - **Strict UI & API parity (exact zero-sum cap):** Both the `Give` dialog (`give_reserved`) and direct `order_lines`
+- **Transfer (`Give`)** moves part or all of a reservation to another active, non-held sales delivery of the **same
+  product** and **same warehouse** that still wants goods and is dated today or later — **strictly Commercial Manager /
+  Admin only** (`canManageTransfer`). Salespeople never transfer reserved stock (not to colleagues and not even between
+  two of their own orders); instead they see warehouse `Available` and `Reserved` totals during Sales Order creation
+  (with zero colleague details exposed) so they can coordinate with a Commercial Manager offline or leave a note in
+  `orders.internal_memo` (never printed on contracts/quotations).
+  - **Strict UI & API parity (exact zero-sum cap):** Both the Transfer dialog (`give_reserved`) and direct `order_lines`
     API updates (`evaluateTransferBalance` + `checkReserve`) enforce the exact same strict rule: transfer quantity must
     satisfy `0 < amount <= min(giver.reserved, recipient.open_qty - recipient.reserved)`, and any mixed drop+raise batch
-    must sum to **exact zero** per `(product, regionKey)` in the finest common unit. Unbalanced batches (e.g. dropping 1
-    and raising 2), cross-region transfers, cross-product transfers, transfers from a passed delivery, or transfers
+    must sum to **exact zero** per `(product, warehouse)` in the finest common unit. Unbalanced batches (e.g. dropping 1
+    and raising 2), cross-warehouse transfers, cross-product transfers, transfers from a passed delivery, or transfers
     exceeding reserved or open quantity are **strictly refused** — never silently falling back to drawing from `Available`.
-  - **Atomic transaction & zero approval:** Only the salesperson who owns the reserved order can start a Give. Both line
-    updates commit together in one `ctx.transaction` with optimistic revision checks (`target: { id, revision }`), so a
-    partial transfer can never happen. Because total reserved in the region is strictly unchanged (`delta = 0`), a balanced
-    Give requires **no Commercial Manager approval** (unlike **Reserve**, which still requires manager approval for Sales,
-    fresh Kingdee stock, and positive `Available`), and works even when `Available = 0` or Kingdee stock is stale.
-  - **Direct cross-salesperson privacy:** `give_targets` lists eligible deliveries in the same `(product, region)` with
-    only order number, batch, date, salesperson name, and open/reserved/remaining quantities — never customer name, unit
-    price, totals, margins, or payment terms. When given to another salesperson, the recipient is notified immediately.
-- **Ask** is a message to whoever has reserved goods of the product in that region, for a delivery dated today or
-  later (`ask_for_goods`). It says how much is asked for and for which order of the asker's own, and opens the product,
-  where Give and Release are. Whoever asks need not know whose the goods are, and is not told: section 10. The holder
-  can hand goods straight over with **Give** (selecting the asker's order directly, no approval needed) or **Release**
-  them back to Available.
+  - **Atomic transaction & notifications:** Both line updates commit together in one `ctx.transaction` with optimistic
+    revision checks (`target: { id, revision }`), so a partial transfer can never happen. Because total reserved in the
+    warehouse is strictly unchanged (`delta = 0`), a manager/admin transfer works even when `Available = 0` or Kingdee
+    stock is stale, and automatically notifies both the original holder and the receiving salesperson.
+  - **Manager-scoped targets:** `give_targets` lists eligible deliveries in the same `(product, warehouse)` within the
+    Commercial Manager's team tree (or all orders for Admins), without exposing commercial margins or payment terms.
 - **Another warehouse.** If the order's warehouse moves to another region, what was reserved is released. The same
   change can reserve again there, within what is Available there.
 
@@ -975,7 +971,7 @@ history. That is why the job takes every product each time, and nobody has to sa
 | Stock by product and warehouse       | `src/service/stock_availability/+service.ts`, `src/service/quantities/+service.ts` (`regionKeyOf`)                                                                                     |
 | States, moves and reservation checks | `src/service/delivery_state/+service.ts`, `src/service/reservation/{+service.ts,io.ts}`, `order_lines` `+model.ts`                                                                     |
 | What is at risk, and who is told     | `src/service/projection/+service.ts` (`risksOf`), `src/service/fulfillment_warnings/+service.ts`, `src/service/warnings/{+service.ts,io.ts}`, `src/automation/+warnings.automation.ts` |
-| Ask and Give (cross-salesperson)     | `src/automation/+ask_for_goods.automation.ts`, `src/automation/+give_targets.automation.ts`, `src/automation/+give_reserved.automation.ts`                                             |
+| Manager-only transfer (`Give`)       | `src/automation/+give_targets.automation.ts`, `src/automation/+give_reserved.automation.ts`, `src/service/reservation/+service.ts`                                                    |
 | Other people's orders, in sums       | `order_lines` `flow` query, `src/service/stock_availability/+service.ts`, `src/service/past_orders/+service.ts`, `src/lib/cover.ts`                                                    |
 | Past days, and documents dated ahead | `src/integration/kingdee/stock-days.ts`, `stock_balance_history` `+days.sync.ts`                                                                                                       |
 | Screens                              | `src/app/logistics/warehouse/`                                                                                                                                                         |

@@ -66,6 +66,7 @@ export function pricingConservesNetPlusTax() {
 			ordered_on: PlainDate.make('2026-06-15'),
 			warehouse: null,
 			estimated_delivery_date: null,
+			payment_time: null,
 			contract_remarks: null
 		},
 		{ name: 'Acme', external_code: 'C1', source_number: null },

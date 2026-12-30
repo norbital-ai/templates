@@ -2219,6 +2219,10 @@
 					"optional": true,
 					"scale": 6
 				},
+				"internal_memo": {
+					"kind": "text",
+					"optional": true
+				},
 				"kingdee": {
 					"hidden": true,
 					"kind": "json",
@@ -2357,6 +2361,10 @@
 							"eq": true
 						}
 					}
+				},
+				"payment_time": {
+					"kind": "text",
+					"optional": true
 				},
 				"source_order_key": {
 					"hidden": true,

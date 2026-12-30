@@ -42,6 +42,7 @@ export function orderUpdateRulesSound() {
 	if (
 		!metadataOnly({ archived: true }) ||
 		!metadataOnly({
+			payment_time: '2026-12-30',
 			logistics_fee: '350.00',
 			other_freight: '120.00',
 			acceptance_discount_fee: '80.00',
@@ -109,6 +110,7 @@ export function orderUpdateRulesSound() {
 		currency: 'CNY',
 		tax_inclusive: true,
 		payment_terms: settleId,
+		payment_time: null,
 		trade: { kind: 'domestic' },
 		contact: contactId,
 		party_order_no: null,

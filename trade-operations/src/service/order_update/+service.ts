@@ -20,6 +20,7 @@ export const ORDER_TERMS = [
 	'currency',
 	'tax_inclusive',
 	'payment_terms',
+	'payment_time',
 	'trade',
 	'contact',
 	'party_order_no',
@@ -46,6 +47,8 @@ export const PRICING_BASIS_FIELDS = [
 
 const LOCAL_METADATA_KEYS: ReadonlySet<string> = new Set([
 	'contract_remarks',
+	'internal_memo',
+	'payment_time',
 	'archived',
 	'logistics_fee',
 	'other_freight',
@@ -100,6 +103,7 @@ export type OrderUpdateRow = Pick<
 	| 'currency'
 	| 'tax_inclusive'
 	| 'payment_terms'
+	| 'payment_time'
 	| 'trade'
 	| 'contact'
 	| 'party_order_no'

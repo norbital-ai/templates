@@ -90,6 +90,7 @@ type Header = Pick<
 	| 'ordered_on'
 	| 'warehouse'
 	| 'estimated_delivery_date'
+	| 'payment_time'
 	| 'contract_remarks'
 >;
 
@@ -127,6 +128,7 @@ export function snapshot(
 		tax_inclusive: order.tax_inclusive,
 		valid_until: validUntil(order.ordered_on, validityMonths),
 		payment_terms: named.payment_terms,
+		payment_time: order.payment_time ?? '',
 		shipping_terms:
 			(order.trade.kind === 'foreign' ? order.trade.shipping_terms?.toUpperCase() : null) ?? '',
 		packaging: named.packaging ?? '',

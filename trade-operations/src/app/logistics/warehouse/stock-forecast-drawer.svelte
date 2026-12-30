@@ -517,11 +517,14 @@
 					until: short.at(-1)?.until ?? null
 				};
 	};
+	const canTransfer = $derived(
+		Boolean(ctx.actor?.kind === 'member' && (ctx.actor.admin || ctx.policies.includes('manager')))
+	);
 	const actionsOf = (row: SheetRow) => {
 		const found = sheet.told.get(row.$id);
 		const [delivery] = found?.deliveries ?? [];
 		return found && delivery
-			? reservationActions(delivery, actorId, projection.deliveries)
+			? reservationActions(delivery, actorId, canTransfer)
 					.filter((kind) => (found.held ? kind !== 'reserve' : kind === 'reserve'))
 					.map((kind) => ({ kind, delivery }))
 			: [];

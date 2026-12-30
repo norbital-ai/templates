@@ -65,10 +65,9 @@ The workspace mounts eight flat top-level sidebar modules (`dashboard`, `sales`,
 |  |  [Automations]                    [Sheet Syncs (XLSX/CSV)]     [Kingdee SQL Syncs]     |  |
 |  |   - warnings (08:00 + writes)      orders (sheet, lines)        4 write-capable        |  |
 |  |   - commission_run                 pricing_floors (price_book)   (orders, order_groups,|  |
-|  |   - kingdee_order_status, ask_     commission_rules (sheet)      order_lines, credit_  |  |
-|  |     for_goods, give_targets,       parties, warehouses (out)     releases); the rest   |  |
-|  |     give_reserved, kingdee_choices                               read only             |  |
-|  |     (RPC)                                                                              |  |
+|  |   - kingdee_order_status, give_  commission_rules (sheet)      order_lines, credit_  |  |
+|  |     targets, give_reserved,      parties, warehouses (out)     releases); the rest   |  |
+|  |     kingdee_choices (RPC)                                        read only             |  |
 |  +----------------------------------------------------+-----------------------------------+  |
 +-------------------------------------------------------|--------------------------------------+
                                                         | sqlserver (TDS, encrypted)

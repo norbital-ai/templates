@@ -4,18 +4,13 @@
 
 	/** What is done with reserved goods, and the delivery it starts from. */
 	export type ReservationIntent = {
-		/**
-		 * `ask` starts from goods someone else has reserved, and asks whoever has reserved them in that region; the others
-		 * from a delivery of one's own.
-		 */
 		readonly kind: ReservationKind;
 		readonly delivery: Delivery;
 	};
 </script>
 
 <script lang="ts">
-	// Reserve, Release, Give and Ask for one delivery of one product, each with what it does to the other deliveries
-	// before it is sent.
+	// Reserve, Release, and Manager-only Transfer (Give) for one delivery of one product, each with live Impact preview.
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { Alert, Button, Combobox, Dialog, FieldControl, format, use_act } from '@norbital-ai/ui';
 	import { observe_once } from '@norbital-ai/ui/effect';
@@ -32,20 +27,13 @@
 	} from '@norbital-ai/fuselage/pure';
 	import {
 		answerText,
-		isOwn,
 		lineName,
 		reservableQty,
 		reserve,
 		shownText,
-		shownUnit,
-		wantsFrom
+		shownUnit
 	} from '../cover.js';
-	import {
-		impact,
-		project,
-		type OpenLine,
-		type OrderLine
-	} from '../../service/projection/+service.js';
+	import { impact, project, type OpenLine } from '../../service/projection/+service.js';
 	import type { ProductStock } from '../../service/stock_availability/+service.js';
 	import { formatQty, toBaseQty } from '../../service/quantities/+service.js';
 	import UnitQuantityInput from './unit-quantity-input.svelte';
@@ -66,7 +54,6 @@
 	const act = use_act(ctx);
 	const { kind, delivery } = $derived(intent);
 	const unit = $derived(product.parts.unit);
-	const actorId = $derived(ctx.actor?.kind === 'member' ? ctx.actor.id : null);
 	const region = $derived(
 		product.projection.regions.find((count) => count.regionKey === delivery.line.regionKey)
 	);
@@ -74,12 +61,11 @@
 		line.date ? format({ kind: 'date' }, line.date, { locale: ctx.locale }) : '';
 	const named = (other: Delivery) =>
 		[lineName(ctx, other.line), dated(other.line)].filter(Boolean).join(' · ');
-	const ownerOf = ({ line }: Delivery) => (line.kind === 'order' ? line.ownerName : null);
 	const lineOf = ({ line }: Delivery) => (line.kind === 'order' ? line.line : null);
 
 	/**
-	 * For Give, fetch all eligible active sales deliveries in the same product and warehouse region — including other
-	 * salespeople's orders — via `give_targets` without exposing prices, margins or customer names.
+	 * For Manager Transfer (`give`), fetch all eligible active sales deliveries in the same product and warehouse
+	 * via `give_targets` so the manager can transfer reserved stock to an urgent sales order.
 	 */
 	const fromLineId = $derived(kind === 'give' ? lineOf(delivery) : null);
 	const giveTargets = observe_once(() =>
@@ -101,25 +87,6 @@
 		return [ref, on, target.owner_name].filter(Boolean).join(' · ');
 	};
 
-	/** For Ask, choose which of one's own deliveries in the same region needs the reserved goods. */
-	const askDeliveries = $derived(
-		kind === 'ask'
-			? product.projection.deliveries.filter(
-					(other) =>
-						other.line.lineId !== delivery.line.lineId &&
-						wantsFrom(other, delivery.line.regionKey) &&
-						isOwn(other, actorId)
-				)
-			: []
-	);
-	/** What others have reserved in the region: what an Ask can be answered from. */
-	const theirs = $derived(
-		product.projection.deliveries
-			.flatMap((one) =>
-				one.line.regionKey === delivery.line.regionKey && !isOwn(one, actorId) ? [one.reserved] : []
-			)
-			.reduce(addDecimal, DECIMAL_ZERO)
-	);
 	let picked = $state<string | null>(null);
 	const giveTarget = $derived(
 		giveState.kind === 'ready'
@@ -128,15 +95,7 @@
 					null)
 			: null
 	);
-	const askTarget = $derived(
-		askDeliveries.find((candidate) => candidate.line.lineId === picked) ?? askDeliveries[0] ?? null
-	);
 	const least = (a: ScaledDecimal, b: ScaledDecimal) => (cmpDecimal(a, b) < 0 ? a : b);
-	/**
-	 * What its own region can still give it. A delivery due today is itself among what is due there, so while Available is
-	 * not negative its own unreserved quantity is not held against it (reserving moves it from due to reserved). Once
-	 * Available is negative, reserving anything still leaves Available negative and is refused.
-	 */
 	const reservable = $derived(reservableQty(delivery, region, day.today));
 	const otherDue = $derived.by(() => {
 		if (!region) return DECIMAL_ZERO;
@@ -152,13 +111,9 @@
 			? least(delivery.rest, reservable)
 			: kind === 'release'
 				? delivery.reserved
-				: kind === 'give'
-					? giveRest
-						? least(delivery.reserved, giveRest)
-						: DECIMAL_ZERO
-					: askTarget
-						? least(theirs, askTarget.rest)
-						: DECIMAL_ZERO
+				: giveRest
+					? least(delivery.reserved, giveRest)
+					: DECIMAL_ZERO
 	);
 	const regionName = $derived(
 		product.regions.find(({ region_key }) => region_key === delivery.line.regionKey)?.region ??
@@ -175,7 +130,6 @@
 			if (giveState.kind === 'ready' && !giveTarget) return ctx.t('cover.dialog.give_nobody');
 			return null;
 		}
-		if (kind === 'ask' && !askTarget) return ctx.t('cover.dialog.ask_nobody');
 		if (kind === 'reserve' && region && cmpDecimal(most, DECIMAL_ZERO) <= 0) {
 			const values = {
 				region: regionName,
@@ -240,7 +194,7 @@
 		if (kind === 'release') return [{ line: own, by: negDecimal(amount) }];
 		return [];
 	});
-	/** What this would do: the giver's own delivery as it leaves it, and the others it makes short, or short by more. */
+	/** What this would do: the source delivery as it leaves it, and the others it makes short, or short by more. */
 	const effect = $derived.by(() => {
 		if (!valid || !unit || !product.projection.known) return null;
 		const basis = {
@@ -324,21 +278,6 @@
 
 	function send() {
 		if (!valid || unit === null) return;
-		if (kind === 'ask') {
-			const regionKey = delivery.line.regionKey;
-			const mine: OrderLine | null = askTarget?.line.kind === 'order' ? askTarget.line : null;
-			if (!mine || regionKey === null) return;
-			act.run(
-				ctx.run('ask_for_goods', {
-					region: regionKey,
-					for_order: mine.orderNumber,
-					product: product.$id,
-					quantity: `${shownText(ctx, amount, unit) ?? ''} ${shownUnit(ctx, unit)}`
-				}),
-				{ saved: ctx.t('cover.dialog.asked'), then: on_close }
-			);
-			return;
-		}
 		if (kind === 'give') {
 			if (fromLineId === null || !giveTarget) return;
 			act.run(
@@ -364,12 +303,8 @@
 >
 	<Dialog.Content class="max-h-[85dvh] max-w-lg overflow-y-auto">
 		<Dialog.Title>{ctx.t(`cover.dialog.${kind}_title`)}</Dialog.Title>
-		<!-- an Ask goes to whoever has goods reserved in the region, so it names the region -->
 		<Dialog.Description>
-			{product.product} · {kind === 'ask'
-				? (product.regions.find(({ region_key }) => region_key === delivery.line.regionKey)
-						?.region ?? '')
-				: named(delivery)}
+			{product.product} · {named(delivery)}
 		</Dialog.Description>
 		<Stack gap="md">
 			{#if blocked}
@@ -396,23 +331,8 @@
 							}}
 						/>
 					</FieldControl>
-				{:else if kind === 'ask'}
-					<FieldControl id="reservation-other" label={ctx.t('cover.dialog.ask_other')}>
-						<Combobox
-							id="reservation-other"
-							value={askTarget?.line.lineId ?? null}
-							options={askDeliveries.map((candidate) => ({
-								value: candidate.line.lineId,
-								label: [named(candidate), ownerOf(candidate)].filter(Boolean).join(' · ')
-							}))}
-							on_change={(next) => {
-								picked = next;
-								typed = undefined;
-							}}
-						/>
-					</FieldControl>
 				{/if}
-				{#if kind !== 'ask' && unit !== null}
+				{#if unit !== null}
 					<Surface tone="subtle" padding="sm" radius="control">
 						<Stack gap="xs" class="text-xs tabular-nums">
 							<Inline justify="between" gap="sm">

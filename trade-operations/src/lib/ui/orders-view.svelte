@@ -251,18 +251,16 @@
 	);
 	// the document preview loads when one is first opened
 	const documentDialog = () => import('./order-document-dialog.svelte');
-	let preview = $state<{ readonly order: Id<'orders'>; readonly mode: OrderPreviewMode } | null>(
-		null
-	);
+	let preview = $state<{
+		readonly orders: readonly Id<'orders'>[];
+		readonly mode: OrderPreviewMode;
+	} | null>(null);
 	const previewAction = (icon: string, name: string, mode: OrderPreviewMode) => ({
 		icon,
 		name,
 		requires_selection: true as const,
-		disabled: (ids: readonly Id<'orders'>[]) =>
-			ids.length === 1 ? null : ctx.t('component.select_one_order'),
 		run: (ids: readonly Id<'orders'>[]) => {
-			const id = ids[0];
-			if (id) preview = { order: id, mode };
+			if (ids.length > 0) preview = { orders: [...ids], mode };
 		}
 	});
 	class NoDrafts extends Schema.TaggedError<NoDrafts>()('NoDrafts', { message: Schema.String }) {}
@@ -621,12 +619,12 @@
 								? [
 										previewAction(
 											'lucide:file-text',
-											ctx.t('component.preview_quotation'),
+											ctx.t('component.preview_quotations'),
 											'quotation'
 										)
 									]
 								: []),
-							previewAction('lucide:eye', ctx.t('component.preview_contract'), 'contract')
+							previewAction('lucide:file-down', ctx.t('component.preview_contracts'), 'contract')
 						]
 					: [])
 			]
@@ -649,7 +647,7 @@
 	{#await documentDialog() then { default: OrderDocumentDialog }}
 		<OrderDocumentDialog
 			{ctx}
-			order={opened.order}
+			orders={opened.orders}
 			mode={opened.mode}
 			on_close={() => (preview = null)}
 		/>

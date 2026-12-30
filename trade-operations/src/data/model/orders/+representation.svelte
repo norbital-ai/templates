@@ -1,5 +1,9 @@
 <script lang="ts">
-	import { workspaceCurrency } from '../../../service/period/+service.js';
+	import {
+		defaultPaymentTime,
+		effectivePaymentTime,
+		workspaceCurrency
+	} from '../../../service/period/+service.js';
 	import type { Snippet } from 'svelte';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import { BigDecimal, Effect, Schema } from 'effect';
@@ -10,6 +14,7 @@
 		defaultDeliveryAddress,
 		isSelfPickupTerms,
 		incoterms,
+		orderLocale,
 		orderTrade,
 		partyCurrency,
 		tradeStart,
@@ -506,6 +511,18 @@
 		orderSetup(ledgers?.current?.rows.find((row) => row.id === ledger?.id)?.configuration)
 	);
 	const settlement = $derived(held?.payment_terms);
+	const settlementsRead = $derived(
+		commercial && ctx.catalog?.settlements
+			? ctx.query.settlements({ name: 'default', limit: 500 })
+			: null
+	);
+	const settlementNameById = $derived(
+		new Map((settlementsRead?.current?.rows ?? []).map((row) => [row.id, row.name]))
+	);
+	const settlementNameOf = (sid: Id<'settlements'> | null): string | null => {
+		if (!sid) return null;
+		return settlementNameById.get(sid) ?? (settlement?.id === sid ? settlement.name : null);
+	};
 	// a line a commercial manager has yet to decide holds the sync; confirmed orders also track fulfilled qty
 	const linesRead = $derived(id ? ctx.query.order_lines(fulfillmentLines(id)) : null);
 	const linesPending = $derived(Boolean(linesRead?.current?.rows.some((line) => line.$approval)));
@@ -973,7 +990,11 @@
 		let sawStock = false;
 		const products = new Map<
 			Id<'products'>,
-			{ readonly available: ScaledDecimal; readonly unit: string | null }
+			{
+				readonly available: ScaledDecimal;
+				readonly reserved: ScaledDecimal;
+				readonly unit: string | null;
+			}
 		>();
 		for (const product of createProjected.products) {
 			const reg = product.projection.regions.find((r) => r.regionKey === key);
@@ -985,12 +1006,23 @@
 				sawStock = true;
 				if (!checked.stock_fresh) fresh = false;
 			}
-			if (reg && product.projection.known && cmpDecimal(reg.available, DECIMAL_ZERO) > 0) {
-				products.set(product.$id, { available: reg.available, unit: product.parts.unit });
+			if (
+				reg &&
+				product.projection.known &&
+				(cmpDecimal(reg.available, DECIMAL_ZERO) > 0 || cmpDecimal(reg.reserved, DECIMAL_ZERO) > 0)
+			) {
+				products.set(product.$id, {
+					available: reg.available,
+					reserved: reg.reserved,
+					unit: product.parts.unit
+				});
 			}
 		}
 		return { warehouseSelected: true, fresh: sawStock ? fresh : false, products };
 	};
+	const canTransferReservation = $derived(
+		Boolean(ctx.actor?.kind === 'member' && (ctx.actor.admin || ctx.policies.includes('manager')))
+	);
 	const lineReservations = $derived.by(() => {
 		const map = new Map<Id<'order_lines'>, Omit<LineReservationInfo, 'stockFresh'>>();
 		if (!reservationProjected || !id) return map;
@@ -998,7 +1030,7 @@
 			for (const delivery of product.projection.deliveries) {
 				if (delivery.line.kind !== 'order' || delivery.line.orderId !== id || !delivery.line.line)
 					continue;
-				const actions = reservationActions(delivery, actorId, product.projection.deliveries);
+				const actions = reservationActions(delivery, actorId, canTransferReservation);
 				const region = product.projection.regions.find(
 					(r) => r.regionKey === delivery.line.regionKey
 				);
@@ -1029,6 +1061,7 @@
 		readonly product: ProjectedStock;
 		readonly intent: ReservationIntent;
 	} | null>(null);
+	let documentPreview = $state<'quotation' | 'contract' | null>(null);
 	const activeReservationProduct = $derived(
 		activeReservation && reservationProjected
 			? freshAt(
@@ -1261,6 +1294,18 @@
 				{ctx.t(`component.kingdee_${ends}`)}
 			</Button>
 		{/if}
+	{/if}
+	{#if view.mode !== 'create' && commercial && Boolean(ctx.catalog?.document_templates) && (view.record.line_count ?? 0) > 0}
+		{#if view.record.direction === 'sales'}
+			<Button variant="outline" {disabled} onclick={() => (documentPreview = 'quotation')}>
+				<Icon name="lucide:file-text" class="size-3.5" />
+				{ctx.t('component.preview_quotation')}
+			</Button>
+		{/if}
+		<Button variant="outline" {disabled} onclick={() => (documentPreview = 'contract')}>
+			<Icon name="lucide:file-down" class="size-3.5" />
+			{ctx.t('component.preview_contract')}
+		</Button>
 	{/if}
 	{#if view.mode !== 'create' && draft && commercial && !managerViewingOtherSo && Boolean(ctx.catalog?.orders?.update)}
 		{@const activeForm = recordController?.current ?? null}
@@ -1776,12 +1821,14 @@
 					? [
 							'currency',
 							'payment_terms',
+							'payment_time',
 							'trade',
 							'contact',
 							'party_order_no',
 							'delivery_address',
 							'logistics_handler',
 							'contract_remarks',
+							'internal_memo',
 							'acceptance_discount_fee',
 							'estimated_fx_rate'
 						]
@@ -1853,6 +1900,22 @@
 					fn: () => latestBatchDate ?? undefined,
 					enabled: (f) => f.mode !== 'view' && changeable,
 					source: ctx.t('orders.derive.latest_batch')
+				},
+				payment_time: {
+					fn: (f) => {
+						const sid = f.id<'settlements'>('payment_terms');
+						if (!sid) return null;
+						const name = settlementNameOf(sid);
+						if (name === null) return undefined;
+						const rawTrade = tradeValue(f.get('trade'));
+						const trade =
+							rawTrade['kind'] === 'foreign'
+								? ({ kind: 'foreign' } as const)
+								: ({ kind: 'domestic' } as const);
+						return defaultPaymentTime(name, orderLocale(trade));
+					},
+					enabled: (f) => f.mode !== 'view' && commercial,
+					source: ctx.t('orders.derive.payment_terms')
 				}
 			}}
 		>
@@ -1920,11 +1983,24 @@
 									{ctx}
 									name="payment_terms"
 									readonly={!changeable}
+									help={ctx.t('component.payment_terms_contract_hint')}
 									{...view.mode === 'create'
 										? { label: ctx.t('component.order_terms_required') }
 										: {}}
 								>
 									{#snippet editor(field)}{@render paymentTerms(form, field)}{/snippet}
+								</Field>
+								<Field {ctx} name="payment_time" help={ctx.t('component.payment_time_help')}>
+									{#snippet view(field)}
+										{@const raw = typeof field.value === 'string' ? field.value : null}
+										{@const termsName =
+											settlementNameOf(form.id<'settlements'>('payment_terms')) ?? ''}
+										{@const trade =
+											tradeData['kind'] === 'foreign'
+												? ({ kind: 'foreign' } as const)
+												: ({ kind: 'domestic' } as const)}
+										{effectivePaymentTime(raw, termsName, orderLocale(trade)) || '—'}
+									{/snippet}
 								</Field>
 								<Field {ctx} name="currency" readonly={!changeable} />
 								<Field {ctx} name="tax_inclusive" readonly={!changeable} />
@@ -1965,6 +2041,12 @@
 								{/if}
 								<Field {ctx} name="delivery_address" wide readonly={!changeable} />
 								<Field {ctx} name="contract_remarks" wide />
+								<Field
+									{ctx}
+									name="internal_memo"
+									wide
+									help={ctx.t('component.internal_memo_help')}
+								/>
 							{:else}
 								<Field
 									{ctx}
@@ -2098,6 +2180,17 @@
 				product={activeReservationProduct}
 				intent={activeReservation.intent}
 				on_close={() => (activeReservation = null)}
+			/>
+		{/await}
+	{/if}
+	{#if documentPreview !== null && id !== null}
+		{@const previewMode = documentPreview}
+		{#await import('../../../lib/ui/order-document-dialog.svelte') then { default: OrderDocumentDialog }}
+			<OrderDocumentDialog
+				{ctx}
+				orders={[id]}
+				mode={previewMode}
+				on_close={() => (documentPreview = null)}
 			/>
 		{/await}
 	{/if}
