@@ -39,12 +39,13 @@
 		ctx
 	}: {
 		view: CustomFieldView<'bim_pin'>;
-		ctx: UiContext & Partial<Pick<PageContext, 't' | 'query' | 'file_url'>>;
+		ctx: UiContext & Partial<Pick<PageContext, 't' | 'file_url' | 'with'>>;
 	} = $props();
 
 	const t = (key: Parameters<PageContext['t']>[0], vars?: Record<string, string | number>) =>
 		ctx.t?.(key, vars) ?? key;
 
+	const projectCtx = $derived(ctx.with?.({ query: { projects: 'row' } }) ?? null);
 	const uid = $props.id();
 	const controller = use_record_controller();
 	const scopedProject = $derived.by(() => {
@@ -56,8 +57,8 @@
 
 	let pickerOpen = $state(false);
 	const projectQuery = $derived(
-		pickerOpen && scopedProject && ctx.query
-			? ctx.query.projects({ name: 'row', where: { id: { eq: scopedProject } }, limit: 1 })
+		pickerOpen && scopedProject && projectCtx
+			? projectCtx.query.projects({ name: 'row', where: { id: { eq: scopedProject } }, limit: 1 })
 			: null
 	);
 	const projectBimFile = $derived(projectQuery?.current?.rows[0]?.bim_file ?? null);
@@ -188,7 +189,7 @@
 					<span class="text-sm text-muted-foreground">{t('bim.unpinned_issue')}</span>
 				{/if}
 				<Cluster gap="xs">
-					{#if scopedProject && ctx.query && ctx.file_url}
+					{#if scopedProject && projectCtx && ctx.file_url}
 						<Button variant="outline" disabled={view.disabled} onclick={() => (pickerOpen = true)}>
 							<Icon name="lucide:mouse-pointer-click" class="size-3.5" />
 							{t('tasks.bim_tag_in_3d')}

@@ -26,6 +26,7 @@ export default automation({
 		owner: { kind: 'ref', to: 'sys_user', optional: true }
 	},
 	policies: ['hq_automation'],
+	starters: ['sales'],
 	concurrency: { max: 1 },
 	agent: 'confirm',
 	run: function* (input, ctx) {

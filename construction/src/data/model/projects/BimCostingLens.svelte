@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Row } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Button,
@@ -41,7 +41,7 @@
 		onViewUnmatched,
 		onUnlock
 	}: {
-		ctx: PageContext;
+		ctx: ModelPageContext<'projects'>;
 		projectName: string;
 		currency: string;
 		lines: readonly BimTakeoffLine[];

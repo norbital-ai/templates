@@ -1,13 +1,6 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import {
-		Field,
-		RecordForm,
-		Section,
-		create_values,
-		type InsertOf,
-		type RecordView
-	} from '@norbital-ai/ui';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
+	import { Field, RecordForm, Section, create_values, type InsertOf } from '@norbital-ai/ui';
 	import { Grid } from '@norbital-ai/ui/layout';
 	import BrandsField from './brands-field.svelte';
 
@@ -15,17 +8,12 @@
 		view,
 		ctx
 	}: {
-		view: RecordView<'user_profiles'>;
-		ctx: PageContext;
+		view: ModelRecordView<'user_profiles'>;
+		ctx: ModelPageContext<'user_profiles'>;
 	} = $props();
 	// a create opened for a member (their own profile) keeps that member
 	const preset = create_values<InsertOf<'user_profiles'>>();
-	const manageBindings = $derived(
-		ctx.actor?.kind === 'member' &&
-			(ctx.actor.admin ||
-				ctx.policies.includes('manager') ||
-				ctx.policies.includes('configuration'))
-	);
+	const manageBindings = $derived(ctx.for('manager', 'configuration') !== null);
 </script>
 
 <RecordForm {ctx} {view}>

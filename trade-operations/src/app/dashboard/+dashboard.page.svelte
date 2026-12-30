@@ -4,14 +4,13 @@
 	// A tile shows only what the viewer's policies read and opens the table or report it counts; money stays in its own
 	// currency. The outer page stays fixed while only the active drill-down table scrolls internally.
 	import { PlainDate } from '@norbital-ai/fuselage';
-	import { ConnectionBadge, type PageContext } from '@norbital-ai/fuselage/page';
+	import { ConnectionBadge, type AppPageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
 		EmptyState,
 		Icon,
 		Table,
 		format,
-		open_record,
 		singular,
 		sum_money,
 		type Row
@@ -27,11 +26,10 @@
 	import { failedOrders, followUpOrders } from '../../service/order_state/+service.js';
 	import Tile from './tile.svelte';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'dashboard', 'dashboard'> } = $props();
 	const day = ctx.clock('day');
-	const me = $derived(
-		ctx.actor?.kind === 'member' && ctx.catalog?.user_profiles ? ctx.actor.id : null
-	);
+	const isAdmin = $derived(ctx.for('admin') !== null);
+	const me = $derived(ctx.actor?.kind === 'member' ? ctx.actor.id : null);
 	const mine = $derived(
 		me
 			? ctx.query.user_profiles({
@@ -47,28 +45,57 @@
 		Boolean(
 			mine?.current &&
 			!(myProfile?.kingdee_employee_id && myProfile.kingdee_department_id) &&
-			ctx.policies.some((policy) => ['sales', 'procurement', 'manager'].includes(policy))
+			!isAdmin &&
+			ctx.for('sales', 'sales_all_orders', 'procurement', 'procurement_all_orders', 'manager') !==
+				null
 		)
 	);
 	function openMyProfile() {
-		if (myProfile) open_record('user_profiles', myProfile.id);
-		else open_record('user_profiles', 'new', { values: { user_id: me } });
+		if (myProfile) ctx.open('user_profiles', myProfile.id);
+		else ctx.open('user_profiles', 'new', { values: { user_id: me } });
 	}
-	const ledgers = $derived(
-		ctx.catalog?.sys_integration ? ctx.query.sys_integration(ledgersRead) : null
+	const ledgers = $derived(ctx.query.sys_integration(ledgersRead));
+	const orderMode = $derived(
+		ctx.match({
+			commercial: [
+				'admin',
+				'manager',
+				'finance',
+				'sales',
+				'sales_all_orders',
+				'procurement',
+				'procurement_all_orders'
+			],
+			logistics: ['logistics']
+		})
 	);
-	const orders = $derived(ctx.catalog?.orders);
 	// a narrower query (logistics) carries no commercial terms: drafts and sales are commercial work
-	const commercial = $derived(Boolean(orders && orders.query === undefined));
-	const ages = $derived(Boolean(ctx.catalog?.account_entries));
-	const credit = $derived(
-		Boolean(ctx.catalog?.credit_releases && ctx.catalog.credit_releases.query !== 'logistics')
+	const commercial = $derived(orderMode.kind === 'commercial');
+	const overdueCtx = $derived(
+		ctx.for('manager', 'finance', 'sales', 'sales_all_orders', 'procurement_all_orders')
 	);
-	const myCommission = $derived(commissionScopes(ctx).includes('mine'));
+	const creditCtx = $derived(
+		ctx.for('manager', 'finance', 'sales', 'sales_all_orders', 'procurement_all_orders')
+	);
+	const releaseOpenCtx = $derived(
+		ctx.for(
+			'manager',
+			'finance',
+			'sales',
+			'sales_all_orders',
+			'procurement_all_orders',
+			'logistics'
+		)
+	);
+	const reportsCtx = $derived(ctx.for('manager', 'finance'));
+	const commissionCtx = $derived(ctx.for('manager', 'sales', 'sales_all_orders'));
+	const ages = $derived(overdueCtx !== null);
+	const credit = $derived(creditCtx !== null);
+	const myCommission = $derived(commissionScopes(ctx).includes('mine') && commissionCtx !== null);
 	const shown = $derived({
 		drafts: commercial,
-		approvals: Boolean(orders || ctx.catalog?.credit_releases || ctx.catalog?.parties),
-		kingdee: Boolean(orders),
+		approvals: true,
+		kingdee: true,
 		overdue: ages,
 		credit,
 		// Personal "My Commission" expandable right on Dashboard
@@ -92,26 +119,40 @@
 
 	const draft = { linked: { eq: false }, archived: { eq: false } } as const;
 	const drafts = $derived(
-		commercial ? ctx.query.orders({ name: 'row', where: draft, limit: 1 }) : null
+		orderMode.kind === 'commercial'
+			? orderMode.ctx.query.orders({ name: 'row', where: draft, limit: 1 })
+			: null
 	);
 	// counted, not listed: a count reads no row; Logistics uses its price-free `logistics` query while commercial roles use `default`
 	const followUp = $derived(
-		orders
-			? orders.query === 'logistics'
-				? ctx.query.orders({ name: 'logistics', where: followUpOrders, aggregate: { count: true } })
-				: ctx.query.orders({ name: 'default', where: followUpOrders, aggregate: { count: true } })
-			: null
+		orderMode.kind === 'logistics'
+			? orderMode.ctx.query.orders({
+					name: 'logistics',
+					where: followUpOrders,
+					aggregate: { count: true }
+				})
+			: orderMode.ctx.query.orders({
+					name: 'default',
+					where: followUpOrders,
+					aggregate: { count: true }
+				})
 	);
 	const failed = $derived(
-		orders
-			? orders.query === 'logistics'
-				? ctx.query.orders({ name: 'logistics', where: failedOrders, aggregate: { count: true } })
-				: ctx.query.orders({ name: 'default', where: failedOrders, aggregate: { count: true } })
-			: null
+		orderMode.kind === 'logistics'
+			? orderMode.ctx.query.orders({
+					name: 'logistics',
+					where: failedOrders,
+					aggregate: { count: true }
+				})
+			: orderMode.ctx.query.orders({
+					name: 'default',
+					where: failedOrders,
+					aggregate: { count: true }
+				})
 	);
 	const kingdeeCounts = $derived.by(() => {
-		const all = followUp?.current?.count;
-		const gone = failed?.current?.count;
+		const all = followUp.current?.count;
+		const gone = failed.current?.count;
 		return all === undefined || gone === undefined ? undefined : { all, failed: gone };
 	});
 
@@ -136,19 +177,19 @@
 			}))
 	);
 
-	// Policy-driven link to Analysis aging report: granted when viewer reads accounts + lot costs (Finance/Manager/Admin).
-	const analyses = $derived(Boolean(ctx.catalog?.account_entries && ctx.catalog?.source_lot_costs));
 	// what customers the viewer may see owe past its due date, using the lean join-free current_open query
 	const owing = $derived(
-		ages ? ctx.query.account_entries(currentOverdueRead('sales', day.today)) : null
+		overdueCtx !== null
+			? overdueCtx.query.account_entries(currentOverdueRead('sales', day.today))
+			: null
 	);
 	const overdue = $derived(
 		owing?.current ? currentOverdueTotals(owing.current.rows, day.today) : null
 	);
 	// how many releases stand blocked or bypassed in Kingdee, counted per status in the read
 	const creditReleases = $derived(
-		credit
-			? ctx.query.credit_releases({
+		creditCtx !== null
+			? creditCtx.query.credit_releases({
 					name: 'released',
 					where: { source_status: { in: ['blocked', 'bypassed'] as const } },
 					aggregate: { by: ['source_status'] as const },
@@ -180,8 +221,11 @@
 			if (next) chosen = next;
 		}
 	});
-	const analysis = (tab: 'aging') =>
-		`${ctx.href('reports', 'overview')}?${new URLSearchParams({ tab, as_of: day.today })}`;
+	const analysisHref = $derived(
+		reportsCtx !== null
+			? `${reportsCtx.href('reports', 'overview')}?${new URLSearchParams({ tab: 'aging', as_of: day.today })}`
+			: null
+	);
 	// the tiles fill whole rows on a wide screen, however many the viewer's policies show
 	const tiles = $derived(Object.values(shown).filter(Boolean).length);
 	const across: Record<number, string> = {
@@ -192,8 +236,8 @@
 	};
 	// what a tile says of Kingdee when it cannot be trusted to be up to date
 	const kingdeeTrouble = $derived.by(() => {
-		if (ledgers?.error) return ctx.t('dashboard.unavailable');
-		const rows = ledgers?.current?.rows;
+		if (ledgers.error) return ctx.t('dashboard.unavailable');
+		const rows = ledgers.current?.rows;
 		if (!rows) return null;
 		if (rows.length === 0) return ctx.t('dashboard.kingdee_not_configured');
 		if (rows.some(({ state }) => state === 'error'))
@@ -238,27 +282,51 @@
 			note: [first.note, ...others.map((row) => `${amount(row)} · ${row.note}`)].join(' · ')
 		};
 	};
-	const orderColumns = $derived([
+	const commercialOrderColumns = $derived([
 		'number',
 		'party',
 		'direction',
 		{
-			field: orders?.fields?.kingdee ? 'kingdee' : 'linked',
+			field: 'kingdee',
 			label: ctx.t('component.order_status'),
 			cell: orderStatusCell
 		},
-		...(orders?.fields?.total ? (['total'] as const) : []),
+		'total',
 		'owner'
 	] as const);
+	const logisticsOrderColumns = $derived([
+		'number',
+		'party',
+		'direction',
+		{
+			field: 'kingdee',
+			label: ctx.t('component.order_status'),
+			cell: orderStatusCell
+		},
+		'owner'
+	] as const);
+	function openApprovalRecord(model: string, record: string) {
+		if (model === 'orders') ctx.open('orders', record);
+		else if (model === 'order_lines') ctx.open('order_lines', record);
+		else if (model === 'parties') ctx.open('parties', record);
+		else if (model === 'credit_releases' && releaseOpenCtx !== null)
+			releaseOpenCtx.open('credit_releases', record);
+	}
 </script>
 
 {#snippet orderStatusCell({ row }: { field: string; row: Row })}
 	<OrderStatusBadge {ctx} {row} />
 {/snippet}
 
+{#snippet emptyOrders()}
+	<EmptyState
+		title={opened === 'drafts' ? ctx.t('dashboard.no_drafts') : ctx.t('dashboard.no_follow_up')}
+	/>
+{/snippet}
+
 {#snippet table()}
-	{#if opened === 'commission'}
-		<CommissionBoard {ctx} of="mine" />
+	{#if opened === 'commission' && commissionCtx !== null}
+		<CommissionBoard ctx={commissionCtx} of="mine" />
 	{:else if opened === 'approvals'}
 		<Table
 			{ctx}
@@ -270,28 +338,32 @@
 				{ field: 'by', label: ctx.t('dashboard.approval_by') },
 				{ field: 'at', label: ctx.t('dashboard.approval_at'), kind: { kind: 'instant' } }
 			]}
-			on_open={(row) => open_record(row.model, row.record)}
+			on_open={(row) => openApprovalRecord(row.model, row.record)}
 			toolbar={{ title: ctx.t('dashboard.approvals'), new: false, delete: false }}
 		/>
-	{:else if opened}
+	{:else if (opened === 'drafts' || opened === 'kingdee') && orderMode.kind === 'commercial'}
 		<Table
-			{ctx}
+			ctx={orderMode.ctx}
 			of="orders"
 			key={`dashboard_${opened}`}
 			where={opened === 'drafts' ? draft : followUpOrders}
 			order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
-			columns={orderColumns}
-			selection_matrix_aggregation={{
-				...(orders?.fields?.total ? { total: sum_money(ctx.t('models.orders.fields.total')) } : {})
-			}}
+			columns={commercialOrderColumns}
+			selection_matrix_aggregation={{ total: sum_money(ctx.t('models.orders.fields.total')) }}
 			toolbar={{ title: ctx.t(`dashboard.${opened}`), new: false, delete: false }}
-		>
-			{#snippet empty()}<EmptyState
-					title={opened === 'drafts'
-						? ctx.t('dashboard.no_drafts')
-						: ctx.t('dashboard.no_follow_up')}
-				/>{/snippet}
-		</Table>
+			empty={emptyOrders}
+		/>
+	{:else if opened === 'drafts' || opened === 'kingdee'}
+		<Table
+			ctx={orderMode.ctx}
+			of="orders"
+			key={`dashboard_${opened}`}
+			where={opened === 'drafts' ? draft : followUpOrders}
+			order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
+			columns={logisticsOrderColumns}
+			toolbar={{ title: ctx.t(`dashboard.${opened}`), new: false, delete: false }}
+			empty={emptyOrders}
+		/>
 	{/if}
 {/snippet}
 
@@ -379,7 +451,7 @@
 						<Tile
 							title={ctx.t('dashboard.overdue')}
 							icon="lucide:clock-alert"
-							{...analyses ? { href: analysis('aging') } : {}}
+							{...analysisHref !== null ? { href: analysisHref } : {}}
 							{...moneyed(
 								overdue?.map(({ currency, accounts, figures }) => ({
 									currency,
@@ -401,11 +473,11 @@
 							{...moneyed(commissionTotals, commission.failed)}
 						/>
 					{/if}
-					{#if shown.credit}
+					{#if creditCtx !== null}
 						<Tile
 							title={ctx.t('component.credit_exceptions')}
 							icon="lucide:shield-alert"
-							href={ctx.href('finance/credit', 'credit')}
+							href={creditCtx.href('finance/credit', 'credit')}
 							{...counted(creditHeadline, creditReleases?.error, [
 								[ctx.t('dashboard.credit_blocked'), blockedReleases],
 								[ctx.t('dashboard.credit_bypassed'), bypassedReleases]

@@ -9,7 +9,15 @@ import {
 import { JsonObject } from '../../../../service/contracts/io.js';
 import { idsOf, queryRows, type Reader } from '../../../../service/reads/io.js';
 import { refId } from '../../../../service/foundation/+service.js';
-import { keyOf, matches, resolveRead, ruleRead, unreadable, whereOf } from './rule_reads.js';
+import {
+	keyOf,
+	matches,
+	resolveRead,
+	ruleRead,
+	unreadable,
+	whereOf,
+	type RuleReader
+} from './rule_reads.js';
 import { LAW_ROWS, lawsWith, type Law, type LawFamily } from './law.js';
 import { employerOn } from '../../entity/service/company.js';
 import {
@@ -124,7 +132,19 @@ type StintKeys = Readonly<Record<'id' | 'employee_id' | 'entity_id', Iterable<st
  * The five reads that say how the stints these keys name stand: every stint of their people (the starts count them
  * all), the named stints' dated rows, the people, with `people` beside them, and their dependants.
  */
-const stintLayers = (read: Reader, keys: StintKeys, people: readonly string[] = []) => {
+export type RegistrationReader = RuleReader &
+	Pick<
+		Reader,
+		| 'jurisdiction'
+		| 'jurisdiction_change'
+		| 'entity'
+		| 'employment'
+		| 'dependant'
+		| 'employee_profile'
+		| 'pay_group'
+		| 'statutory_parameters'
+	>;
+const stintLayers = (read: RegistrationReader, keys: StintKeys, people: readonly string[] = []) => {
 	const named = {
 		or: [
 			{ id: { in: idsOf('employment', keys.id) } },
@@ -177,7 +197,7 @@ const stintOn = ({ parts, starts }: Held, day: string): JsonObject => {
 	return { ...contract, ...starts(contract) };
 };
 /** What a subject reads of its company: its plain fields, its dated changes and its pay groups. */
-const companyLayers = (read: Reader, companies: Iterable<string>) => {
+const companyLayers = (read: RegistrationReader, companies: Iterable<string>) => {
 	const ids = { in: idsOf('entity', companies) };
 	return {
 		entity: read.entity({ name: 'payroll', where: { id: ids }, limit: 50 }),
@@ -229,7 +249,7 @@ interface Reading {
  * the law in force.
  */
 export const declaredReads = Effect.fnUntraced(function* (
-	read: Reader,
+	read: RegistrationReader,
 	readings: readonly Reading[]
 ) {
 	const wanted = yield* Effect.forEach(readings, ({ rule, law, entry, subject, day }) =>
@@ -307,7 +327,7 @@ type Place = { readonly entity: string; readonly on: string };
  * (`codes`). `whole` are the rows with the company and month they do not hold themselves.
  */
 const placesOf = Effect.fnUntraced(function* (
-	read: Reader,
+	read: RegistrationReader,
 	collection: string,
 	operation: Operation,
 	rows: Rows
@@ -448,7 +468,7 @@ export type UnderLaw = { readonly law: Law; readonly at: number[] };
  * on either side of a change in the law stand under different laws.
  */
 export const lawsFor = Effect.fnUntraced(function* (
-	read: Reader,
+	read: RegistrationReader,
 	collection: string,
 	operation: Operation,
 	rows: Rows

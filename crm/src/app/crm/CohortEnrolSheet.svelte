@@ -10,7 +10,8 @@
 		ctx,
 		companies,
 		on_close
-	}: { ctx: PageContext; companies: readonly Id<'companies'>[]; on_close: () => void } = $props();
+	}: { ctx: PageContext<'sales'>; companies: readonly Id<'companies'>[]; on_close: () => void } =
+		$props();
 	const uid = $props.id();
 	const t = ctx.t;
 	const act = use_act(ctx);

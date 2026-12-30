@@ -5,6 +5,7 @@ import { policy } from '@norbital-ai/fuselage';
  * follow-up reminders, meeting transcription, evidence extraction, and Google Doc meeting notes.
  */
 export default policy({
+	audience: 'system',
 	description:
 		'Background work: import and research leads, launch and sync outreach cohorts, send messages, remind follow-up owners, file new client conversations, transcribe meetings, and write them into their Google Docs.',
 	grants: {
@@ -29,5 +30,5 @@ export default policy({
 		cohorts: { read: true, update: { moves: { status: ['draft->launched'] } } },
 		cohort_members: { read: true, update: {} }
 	},
-	capabilities: { tools: ['web_search'] }
+	tools: ['web_search']
 });

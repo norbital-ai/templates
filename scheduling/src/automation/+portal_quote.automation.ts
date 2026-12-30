@@ -42,6 +42,7 @@ export default automation({
 		}
 	},
 	policies: ['dispatch_automation'],
+	starters: ['customer'],
 	run: function* (input, ctx) {
 		const { actor } = ctx.trigger;
 		const phone = actor.kind === 'member' ? actor.phone : null;

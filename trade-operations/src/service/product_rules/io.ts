@@ -1,8 +1,21 @@
-// Thin CEL compilation, evaluation, and `Reader` query adapter for product catalogue mark rules.
+// Thin CEL compilation, evaluation, and `PageContext` query adapter for product catalogue mark rules.
 import { compile, context, evaluate, type Id } from '@norbital-ai/fuselage';
+import type { PageContext } from '@norbital-ai/fuselage/page';
 import { Result } from 'effect';
-import type { Reader } from '../reads/io.js';
 import type { ListedProduct, ProductMark, ProductRules } from './+service.js';
+
+type ProductListCtx = Pick<
+	PageContext<
+		| 'manager'
+		| 'finance'
+		| 'sales'
+		| 'sales_all_orders'
+		| 'procurement'
+		| 'procurement_all_orders'
+		| '$approval'
+	>,
+	'query'
+>;
 
 const months = { kind: 'int' } as const;
 const facts = context({
@@ -32,7 +45,7 @@ export function productMarks(
 	});
 }
 
-export const productListReads = <E>(ctx: Reader<E>) => ({
+export const productListReads = (ctx: ProductListCtx) => ({
 	products: ctx.query.products({
 		name: 'listed',
 		where: { active: { eq: true } },

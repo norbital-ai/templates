@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Effect } from 'effect';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Button,
@@ -11,7 +11,6 @@
 		Table,
 		TableSkeleton,
 		Tabs,
-		open_record,
 		type BadgeVariant
 	} from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
@@ -24,7 +23,7 @@
 		viewerCacheKey
 	} from '../../lib/report-cache.svelte.js';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'hedging', 'book'> } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
 	let activeTab = $state('deals');
@@ -218,7 +217,7 @@
 					align: 'end'
 				}
 			]}
-			on_open={(row) => open_record('fx_deal', row.deal)}
+			on_open={(row) => ctx.open('fx_deal', row.deal)}
 		/>
 	{/if}
 {/snippet}

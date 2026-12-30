@@ -2,6 +2,7 @@ import { policy } from '@norbital-ai/fuselage';
 
 /** Email sync: record mailbox delivery lifecycle events on each customer notice. */
 export default policy({
+	audience: 'system',
 	description: 'Notice mail sync: record delivery status updates from the mailbox.',
 	grants: {
 		customer_notices: {

@@ -37,5 +37,9 @@ export default workspace({
 			description: 'connections.discord.description'
 		}
 	],
+	personal_connections: [
+		{ type: 'personal_whatsapp', policies: ['sales'] },
+		{ type: 'personal_email', policies: ['sales'] }
+	],
 	ai: {}
 });

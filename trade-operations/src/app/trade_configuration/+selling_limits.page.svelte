@@ -1,11 +1,11 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { Table } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import Quantity from '../../lib/ui/quantity.svelte';
 	import { displayUnit } from '../../service/quantities/+service.js';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'trade_configuration', 'selling_limits'> } = $props();
 </script>
 
 {#snippet quantityCell({ value }: { value: string | null | undefined })}

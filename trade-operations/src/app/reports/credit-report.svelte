@@ -30,13 +30,12 @@
 	import { exportAction } from '../../lib/xlsx.js';
 	import AccountEntries from './account-entries.svelte';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: PageContext<'manager' | 'finance'> } = $props();
 	const day = ctx.clock('day');
-	const seesLimits = $derived(Boolean(ctx.catalog?.credit_snapshots));
-	const limits = $derived(seesLimits ? ctx.query.credit_snapshots(creditRead) : null);
+	const limits = $derived(ctx.query.credit_snapshots(creditRead));
 	const owing = $derived(ctx.query.account_entries(accountsRead('sales', day.today)));
 	const failure = $derived(
-		limits?.error || limits?.current?.next || owing.error || owing.current?.next
+		limits.error || limits.current?.next || owing.error || owing.current?.next
 			? ctx.t('reports.aging.incomplete')
 			: null
 	);
@@ -48,8 +47,8 @@
 		failure === null && owing.current ? agedEntries(owing.current.rows, day.today) : null
 	);
 	const rows = $derived(
-		entries && (!limits || limits.current)
-			? creditPositions(limits?.current?.rows ?? [], agedAccounts(entries))
+		entries && limits.current
+			? creditPositions(limits.current.rows, agedAccounts(entries))
 					.filter(({ reasons }) => filter === 'all' || reasons.length > 0)
 					.map((row) => ({
 						...row,
@@ -70,11 +69,7 @@
 			date: format({ kind: 'date' }, day.today, { locale: ctx.locale })
 		})
 	);
-	const figures = $derived(
-		(['owed', 'overdue', 'over_limit'] as const).filter(
-			(field) => field !== 'over_limit' || seesLimits
-		)
-	);
+	const figures = ['owed', 'overdue', 'over_limit'] as const;
 	const said = (
 		field:
 			| 'owed'
@@ -124,9 +119,7 @@
 			kind: { kind: 'int', optional: true },
 			align: 'end'
 		},
-		...(seesLimits
-			? (['credit_limit', 'credit_used', 'credit_available', 'over_limit'] as const).map(money)
-			: [])
+		...(['credit_limit', 'credit_used', 'credit_available', 'over_limit'] as const).map(money)
 	]);
 </script>
 

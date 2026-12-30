@@ -1,5 +1,9 @@
 <script lang="ts">
-	import { file_ref, type PageContext } from '@norbital-ai/fuselage/page';
+	import {
+		file_ref,
+		type ModelPageContext,
+		type ModelRecordView
+	} from '@norbital-ai/fuselage/page';
 	import type { FileRef, Id } from '@norbital-ai/fuselage';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import {
@@ -7,7 +11,6 @@
 		type FieldView,
 		type FormState,
 		type RecordAction,
-		type RecordView,
 		type Value,
 		Badge,
 		Button,
@@ -28,7 +31,6 @@
 	import { Cluster, Column, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { Array as Arr, Option, Schema } from 'effect';
 	import Conversation from '../../../../lib/conversation.svelte';
-	import { isController } from '../../../../service/dispatch/+service.js';
 	import SuspicionPanel from '../../../../lib/suspicion-panel.svelte';
 
 	type AssignMode = 'member' | 'contact';
@@ -55,26 +57,25 @@
 		ctx,
 		view
 	}: {
-		ctx: PageContext;
-		view: RecordView<'job_assignments'>;
+		ctx: ModelPageContext<'job_assignments'>;
+		view: ModelRecordView<'job_assignments'>;
 	} = $props();
 	const t = ctx.t;
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const id = $derived(record?.id);
-	const reviewer = $derived(isController(ctx));
-	const talker = $derived(reviewer || ctx.policies.includes('field_ops_contractor'));
-	const canUploadPhoto = $derived.by(() => {
-		const exposure = ctx.catalog?.['photo_evidence'];
-		const grant = exposure?.grants?.create;
-		return grant !== undefined
-			? grant === 'allow' || grant === 'conditional'
-			: exposure?.create !== undefined;
-	});
+	const controllerCtx = $derived(ctx.for('field_ops_controller'));
+	const controllerView = $derived(controllerCtx !== null ? view.for(controllerCtx) : null);
+	const controllerRecord = $derived(
+		controllerView !== null && controllerView.mode !== 'create' ? controllerView.record : null
+	);
+	const talkCtx = $derived(ctx.for('field_ops_controller', 'field_ops_contractor'));
+	const uploadCtx = $derived(
+		ctx.with({ create: { photo_evidence: ['job_assignment_id', 'photo'] } })
+	);
 	const defaultAssignMode = $derived<AssignMode>(
-		record != null &&
-			reviewer &&
-			record.assignee_user_id == null &&
-			(record.assignee_contact?.trim() ?? '') !== ''
+		controllerRecord != null &&
+			controllerRecord.assignee_user_id == null &&
+			(controllerRecord.assignee_contact?.trim() ?? '') !== ''
 			? 'contact'
 			: 'member'
 	);
@@ -88,9 +89,9 @@
 	const assignMode = $derived<AssignMode>(assignModeOverride ?? defaultAssignMode);
 
 	const open = $derived(
-		id == null || !reviewer
+		id == null || controllerCtx === null
 			? null
-			: ctx.query.suspicious_activity_logs({
+			: controllerCtx.query.suspicious_activity_logs({
 					name: 'row',
 					where: { job_assignment_id: { eq: id }, status: { eq: 'open' } },
 					limit: 1
@@ -127,9 +128,9 @@
 
 	function submitPhotos(jobId: Id<'job_assignments'>): void {
 		const photos = stagedPhotos;
-		if (photos.length === 0) return;
+		if (photos.length === 0 || uploadCtx === null) return;
 		photoUploadAct.run(
-			ctx.create.photo_evidence(
+			uploadCtx.create.photo_evidence(
 				photos.map((photo) => ({
 					job_assignment_id: jobId,
 					photo
@@ -148,7 +149,7 @@
 		);
 	}
 	const recordActions = $derived<readonly RecordAction[]>(
-		canUploadPhoto
+		uploadCtx !== null
 			? [
 					{
 						key: 'upload-photo-evidence',
@@ -164,13 +165,13 @@
 </script>
 
 {#snippet conversation()}
-	{#if id}<Conversation {ctx} job={id} on_open={show} />{/if}
+	{#if id && talkCtx !== null}<Conversation ctx={talkCtx} job={id} on_open={show} />{/if}
 {/snippet}
 
 {#snippet evidence()}
-	{#if id}
+	{#if id && controllerCtx !== null}
 		<Scroll name={t('component.suspicion_logs')} size="fill" inset>
-			<SuspicionPanel {ctx} job={id} on_open={show} />
+			<SuspicionPanel ctx={controllerCtx} job={id} on_open={show} />
 		</Scroll>
 	{/if}
 {/snippet}
@@ -229,9 +230,9 @@
 	{@const linkedId = idTextOf(value)}
 	{#if linkedId !== null}
 		<Picker {ctx} of="sys_user" id={controlId} value={linkedId} on_change={() => {}} readonly />
-	{:else if reviewer && (record?.assignee_contact?.trim() ?? '') !== ''}
+	{:else if controllerRecord != null && (controllerRecord.assignee_contact?.trim() ?? '') !== ''}
 		<Cluster gap="xs" align="center">
-			<span id={controlId} class="text-sm">{record?.assignee_contact}</span>
+			<span id={controlId} class="text-sm">{controllerRecord.assignee_contact}</span>
 			<Badge variant="warning">{t('component.no_contractor')}</Badge>
 		</Cluster>
 	{:else}
@@ -256,7 +257,7 @@
 		>
 			{#snippet children(form)}
 				{#snippet newSiteAction()}
-					{#if view.mode !== 'create' || view.values.site_id == null}
+					{#if controllerCtx !== null && (view.mode !== 'create' || view.values.site_id == null)}
 						<Button variant="outline" onclick={() => (addingSiteFor = form)}>
 							<Icon name="lucide:map-pin-plus" class="size-4" />{t('component.new_site_by_address')}
 						</Button>
@@ -298,10 +299,10 @@
 		}}
 		title={t('component.new_site_by_address')}
 	>
-		{#if addingSiteFor !== null}
+		{#if addingSiteFor !== null && controllerCtx !== null}
 			{@const targetForm = addingSiteFor}
 			<Form
-				{ctx}
+				ctx={controllerCtx}
 				of="sites"
 				mode="create"
 				submit={t('component.add_site')}
@@ -314,8 +315,8 @@
 			>
 				{#snippet children()}
 					<Grid minimum="compact">
-						<Field {ctx} name="location" address="address" />
-						<Field {ctx} name="unit_number" />
+						<Field ctx={controllerCtx} name="location" address="address" />
+						<Field ctx={controllerCtx} name="unit_number" />
 					</Grid>
 				{/snippet}
 			</Form>
@@ -332,10 +333,10 @@
 			? { icon: 'lucide:shield-alert', badge: t('component.suspicion_open'), hint: finding.reason }
 			: {}}
 		tabs={[
-			...(talker
+			...(talkCtx !== null
 				? [{ name: 'conversation', title: t('component.conversation'), body: conversation }]
 				: []),
-			...(reviewer
+			...(controllerCtx !== null
 				? [{ name: 'suspicions', title: t('component.suspicion_logs'), body: evidence }]
 				: [])
 		]}
@@ -404,14 +405,14 @@
 		}}
 		title={t('component.upload_photo_evidence')}
 	>
-		{#if uploadingPhotos && id != null}
+		{#if uploadingPhotos && id != null && uploadCtx !== null}
 			{@const busy = bytesUploading || photoUploadAct.pending}
 			<Stack gap="md">
 				<p class="text-sm text-muted-foreground">
 					{t('component.upload_photo_evidence_description')}
 				</p>
 				<FileInput
-					{ctx}
+					ctx={uploadCtx}
 					name="photo_evidence.photo"
 					kind={PHOTO_UPLOAD_KIND}
 					value={stagedPhotos}

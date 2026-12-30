@@ -82,10 +82,3 @@ export const senderName = (
 	if (phone !== undefined) return `+${phone}`;
 	return JID.test(sender) || MEMBER_ID.test(sender) ? null : sender;
 };
-
-export const isController = (viewer: {
-	readonly actor?: { readonly kind: string; readonly admin?: boolean } | null;
-	readonly policies: readonly string[];
-}): boolean =>
-	(viewer.actor?.kind === 'member' && viewer.actor.admin === true) ||
-	viewer.policies.includes('field_ops_controller');

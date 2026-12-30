@@ -1,14 +1,12 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { Button, SteadyLabel, Table, format, use_act } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { unlinked } from '../../service/market/+service.ts';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'portfolio', 'reports'> } = $props();
 
-	const mayManage = $derived(
-		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('portfolio_manage')
-	);
+	const manageCtx = $derived(ctx.for('portfolio_manage'));
 	const mine = ctx.query.report_subscription({
 		name: 'row',
 		where: { user: { eq: { var: 'actor.id' } } },
@@ -102,14 +100,14 @@
 			title: false,
 			new: false,
 			trailing: subscribe,
-			...(mayManage
+			...(manageCtx !== null
 				? {
 						actions: [
 							{
 								icon: 'lucide:sparkles',
 								name: ctx.t('component.run_report'),
 								description: ctx.t('component.run_report_description'),
-								run: () => ctx.run('portfolio_agent', {})
+								run: () => manageCtx.run('portfolio_agent', {})
 							}
 						]
 					}

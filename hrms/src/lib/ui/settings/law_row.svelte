@@ -278,11 +278,14 @@
 		chain,
 		target = $bindable()
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager'>;
 		law: Law;
 		chain: readonly LawChange[];
 		target: LawRowTarget | null;
 	} = $props();
+	const editCtx = $derived(
+		ctx.with({ create: ['jurisdiction_change'], update: ['jurisdiction_change'] })
+	);
 
 	let edits = $state<Record<string, Json>>({});
 	const held = $derived(
@@ -342,7 +345,7 @@
 		}
 	);
 	function write(patch: JsonObject) {
-		if (mode._tag === 'view' || saving.pending) return;
+		if (editCtx === null || mode._tag === 'view' || saving.pending) return;
 		if (Object.keys(patch).length === 0) return close();
 		const writes = lawWrites(
 			chain,
@@ -352,9 +355,9 @@
 		);
 		if (writes.create.length === 0 && writes.update.length === 0) return close();
 		saving.run(
-			ctx.transaction([
-				ctx.create.jurisdiction_change(writes.create),
-				ctx.update.jurisdiction_change(writes.update)
+			editCtx.transaction([
+				editCtx.create.jurisdiction_change(writes.create),
+				editCtx.update.jurisdiction_change(writes.update)
 			]),
 			{
 				then: (outcome) => {
@@ -488,32 +491,34 @@
 					{/each}
 				</Stack>
 			</div>
-			<Cluster as="footer" gap="sm" justify="end">
-				{#if mode._tag === 'view'}
-					<Button variant="outline" onclick={() => (mode = { _tag: 'correction' })}>
-						{ctx.t('law_row.correct')}
-					</Button>
-					<Button onclick={() => (mode = { _tag: 'change', date: null })}>
-						{ctx.t('law_row.add_change')}
-					</Button>
-				{:else}
-					{#if !adding}
-						<Button variant="destructive" disabled={saving.pending} onclick={remove}>
-							{ctx.t(always ? 'law_row.remove_always' : 'law_row.remove_from')}
+			{#if editCtx !== null}
+				<Cluster as="footer" gap="sm" justify="end">
+					{#if mode._tag === 'view'}
+						<Button variant="outline" onclick={() => (mode = { _tag: 'correction' })}>
+							{ctx.t('law_row.correct')}
+						</Button>
+						<Button onclick={() => (mode = { _tag: 'change', date: null })}>
+							{ctx.t('law_row.add_change')}
+						</Button>
+					{:else}
+						{#if !adding}
+							<Button variant="destructive" disabled={saving.pending} onclick={remove}>
+								{ctx.t(always ? 'law_row.remove_always' : 'law_row.remove_from')}
+							</Button>
+						{/if}
+						<Button
+							variant="outline"
+							disabled={saving.pending}
+							onclick={() => (adding ? close() : stop())}
+						>
+							{ctx.t('component.cancel')}
+						</Button>
+						<Button disabled={!valid || saving.pending} onclick={submit}>
+							{ctx.t(always ? 'law_row.save_correction' : 'law_row.save_change')}
 						</Button>
 					{/if}
-					<Button
-						variant="outline"
-						disabled={saving.pending}
-						onclick={() => (adding ? close() : stop())}
-					>
-						{ctx.t('component.cancel')}
-					</Button>
-					<Button disabled={!valid || saving.pending} onclick={submit}>
-						{ctx.t(always ? 'law_row.save_correction' : 'law_row.save_change')}
-					</Button>
-				{/if}
-			</Cluster>
+				</Cluster>
+			{/if}
 		</div>
 	{/if}
 </Sheet>

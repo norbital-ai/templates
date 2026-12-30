@@ -11,7 +11,8 @@ export default automation({
 		targets: { kind: 'rows', of: 'bookings' }
 	},
 	output: { kind: 'object', fields: { cancelled: { kind: 'int' }, late: { kind: 'int' } } },
-	policies: ['operations'],
+	policies: ['operations_automation'],
+	starters: ['operations'],
 	run: function* ({ targets }, ctx) {
 		const { free_change_hours } = yield* settingsOf(ctx);
 		const cutoff = DateTime.add(DateTime.makeUnsafe(ctx.now), { hours: free_change_hours });

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { everyPage, type PageContext } from '@norbital-ai/fuselage/page';
+	import { everyPage, type AppPageContext, type PageContext } from '@norbital-ai/fuselage/page';
 	import { PlainDate, type Id } from '@norbital-ai/fuselage';
 	import {
 		Alert,
@@ -33,7 +33,7 @@
 	import { DEFAULTS, driveMinutes, type Point } from '../../service/matching/+service.ts';
 	import { providerLocation } from '../../lib/provider-location.svelte.js';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'provider', 'today'> } = $props();
 	const uid = $props.id();
 	const t = (...args: Parameters<PageContext['t']>) => ctx.t(...args);
 	const zone = $derived(ctx.tz);
@@ -41,7 +41,12 @@
 	const dayClock = $derived(ctx.clock('day'));
 	const minuteClock = $derived(ctx.clock('minute'));
 	const today = $derived(dayClock.today);
-	const canUpdateAppointment = $derived(ctx.catalog?.appointments?.update !== undefined);
+	const updateAppointmentCtx = $derived(
+		ctx.with({
+			update: { appointments: ['status', 'completion_notes'] },
+			run: ['appointments_answer_shift']
+		})
+	);
 
 	const statusWord = (value: 'in_progress' | 'completed') =>
 		ctx.t(`models.appointments.fields.status.${value}`);
@@ -315,7 +320,7 @@
 					</Button>
 				{/if}
 			</Cluster>
-			{#if canUpdateAppointment}
+			{#if updateAppointmentCtx}
 				{#if a.status === 'in_progress'}
 					<Button
 						variant="brand"
@@ -414,7 +419,7 @@
 						<Surface tone="subtle" padding="md" radius="control" role="status">
 							<p class="text-label">{t('app.provider.declined')}</p>
 						</Surface>
-					{:else if asked && askedActive && canUpdateAppointment}
+					{:else if asked && askedActive && updateAppointmentCtx}
 						<Surface
 							tone="subtle"
 							padding="md"

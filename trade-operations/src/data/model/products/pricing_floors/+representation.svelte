@@ -1,14 +1,12 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		create_values,
 		Field,
-		open_record,
 		RecordForm,
 		Section,
 		type FormState,
-		type InsertOf,
-		type RecordView
+		type InsertOf
 	} from '@norbital-ai/ui';
 	import { Grid } from '@norbital-ai/ui/layout';
 	import FloorWarning from './floor-warning.svelte';
@@ -16,10 +14,10 @@
 		view,
 		ctx
 	}: {
-		view: RecordView<'pricing_floors'>;
-		ctx: PageContext;
+		view: ModelRecordView<'pricing_floors'>;
+		ctx: ModelPageContext<'pricing_floors'>;
 	} = $props();
-	// a floor opened from the price book (`open_record`) carries its region, currency and day: fixed, not asked
+	// a floor opened from the price book carries its region, currency and day: fixed, not asked
 	const preset = create_values<InsertOf<'pricing_floors'>>();
 	const scoped = $derived(
 		Object.keys(preset).length > 0 ||
@@ -41,7 +39,7 @@
 			if (view.mode !== 'create' || o.kind !== 'committed' || !o.records[0]) return;
 			// a create its opener scopes stays open for the next one
 			if (scoped) added++;
-			else open_record(view.model, o.records[0].id);
+			else ctx.open('pricing_floors', o.records[0].id);
 		}}
 		view={view.mode === 'create' ? { ...view, values } : view}
 		subtitle={['product', 'currency', 'unit']}

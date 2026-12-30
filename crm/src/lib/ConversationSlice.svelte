@@ -1,11 +1,16 @@
 <script lang="ts">
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Alert, Button, ReadonlyMarkdown, Sheet, format, open_record } from '@norbital-ai/ui';
+	import { Alert, Button, ReadonlyMarkdown, Sheet, format } from '@norbital-ai/ui';
 	import { Cluster, Inline, Stack } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { TimelineItem } from '../service/activity_timeline/+service.js';
 
-	let { ctx, messages }: { ctx: PageContext; messages: readonly TimelineItem[] } = $props();
+	let {
+		ctx,
+		messages
+	}: { ctx: PageContext<'crm' | 'sales' | '$approval'>; messages: readonly TimelineItem[] } =
+		$props();
+	const salesCtx = $derived(ctx.for('sales'));
 	let visible = $state(20);
 	let reassigning = $state<Id<'activities'> | null>(null);
 	const t = ctx.t;
@@ -38,12 +43,14 @@
 				<time class="text-meta tabular-nums" datetime={message.occurred_at}>
 					{format({ kind: 'instant' }, message.occurred_at, { locale: ctx.locale })}
 				</time>
-				<Button variant="ghost" onclick={() => open_record('activities', message.id)}>
+				<Button variant="ghost" onclick={() => ctx.open('activities', message.id)}>
 					{t('timeline.message_details')}
 				</Button>
-				<Button variant="ghost" onclick={() => (reassigning = message.id)}>
-					{t('timeline.reassign')}
-				</Button>
+				{#if salesCtx !== null}
+					<Button variant="ghost" onclick={() => (reassigning = message.id)}>
+						{t('timeline.reassign')}
+					</Button>
+				{/if}
 			</Cluster>
 			{#if details?.error !== undefined}
 				<p role="alert" class="text-sm text-destructive">{t('timeline.message_failed')}</p>
@@ -64,11 +71,11 @@
 	{/if}
 </Stack>
 
-{#if reassigning !== null && reassigned !== undefined}
+{#if reassigning !== null && reassigned !== undefined && salesCtx !== null}
 	{@const activity = reassigning}
 	{#await import('./FileActivitySheet.svelte') then { default: FileActivitySheet }}
 		<FileActivitySheet
-			{ctx}
+			ctx={salesCtx}
 			title={t('timeline.reassign')}
 			activities={[activity]}
 			filed={reassigned}

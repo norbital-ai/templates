@@ -10,7 +10,8 @@ export default automation({
 	input: {
 		targets: { kind: 'rows', of: 'appointments' }
 	},
-	policies: ['operations'],
+	policies: ['operations_automation'],
+	starters: ['operations'],
 	run: function* ({ targets }, ctx) {
 		const { free_change_hours } = yield* settingsOf(ctx);
 		const cutoff = DateTime.add(DateTime.makeUnsafe(ctx.now), { hours: free_change_hours });

@@ -51,7 +51,7 @@ export const plannedPayablesInvoicesRead = {
 	omit: ['order'] as const,
 	where: {
 		kind: { eq: 'invoice' as const },
-		status: { ne: 'void' as const },
+		status: { in: ['draft', 'issued'] as const },
 		order: {
 			is: {
 				direction: { eq: 'purchasing' as const },

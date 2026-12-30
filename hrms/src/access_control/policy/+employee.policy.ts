@@ -17,8 +17,8 @@ const profileColumns = [
 	'face_enrollment_status'
 ] as const;
 export default policy({
+	audience: 'member',
 	description: 'Read and maintain only the profile linked to the signed-in member.',
-	capabilities: { apps: ['hr_employee'] },
 	grants: {
 		tax_certificate: { queries: { personal: { where: { employee_id: { is: OWN_EMPLOYEE } } } } },
 		employee_profile: {

@@ -1,6 +1,21 @@
 <script lang="ts">
-	import { ConnectionBadge, type PageContext } from '@norbital-ai/fuselage/page';
-	let { ctx, direction }: { ctx: PageContext; direction: 'sales' | 'purchasing' } = $props();
+	import {
+		ConnectionBadge,
+		type AppPageContext,
+		type PageContext
+	} from '@norbital-ai/fuselage/page';
+	type OrdersViewProps =
+		| { readonly ctx: AppPageContext<'sales', 'orders'>; readonly direction: 'sales' }
+		| { readonly ctx: AppPageContext<'purchasing', 'orders'>; readonly direction: 'purchasing' };
+	type OrderCommercialCtx = PageContext<
+		'manager' | 'finance' | 'sales' | 'sales_all_orders' | 'procurement' | 'procurement_all_orders'
+	>;
+	type OrderWriteCtx = PageContext<
+		'manager' | 'sales' | 'sales_all_orders' | 'procurement' | 'procurement_all_orders'
+	>;
+	let props: OrdersViewProps = $props();
+	const ctx = $derived<StockViewerCtx>(props.ctx);
+	const direction = $derived(props.direction);
 	import { Effect, Schema } from 'effect';
 	import {
 		Badge,
@@ -10,7 +25,6 @@
 		EmptyState,
 		format,
 		label,
-		open_record,
 		sum_money,
 		Table,
 		Tooltip,
@@ -63,7 +77,7 @@
 		ordersIn,
 		type OrderScope
 	} from '../../service/order_trade/+service.js';
-	import { orderTotalsReads } from '../../service/order_trade/io.js';
+	import { orderTotalsReads } from '../order-totals-reads.js';
 	import {
 		orderShortages,
 		type Delivery,
@@ -76,7 +90,7 @@
 		summarizeOrderPurchaseLinks
 	} from '../../service/purchase_link/+service.js';
 	import { displayUnit, isKgUnit, priceToDisplay } from '../../service/quantities/+service.js';
-	import { shownText, shownUnit, stockReadFor } from '../cover.js';
+	import { shownText, shownUnit, stockReadFor, type StockViewerCtx } from '../cover.js';
 	import { batchOrderFloors } from '../order-floors.svelte.js';
 	import { purchaseOrderOf, purchaseOrdersNamed } from '../purchase-orders.js';
 	import PeriodPicker from './period-picker.svelte';
@@ -96,17 +110,55 @@
 		return next;
 	};
 	const actor = $derived(ctx.actor?.kind === 'member' ? ctx.actor : null);
-	const canCreate = (dir: 'sales' | 'purchasing') =>
-		ctx.catalog?.orders?.create &&
-		(actor?.admin ||
-			ctx.policies.includes('manager') ||
-			ctx.policies.includes(dir === 'sales' ? 'sales' : 'procurement'));
-	const ledgers = $derived(
-		ctx.catalog?.sys_integration ? ctx.query.sys_integration(ledgersRead) : null
+	const isAdmin = $derived(ctx.for('admin') !== null);
+	const isManager = $derived(!isAdmin && ctx.for('manager') !== null);
+	const viewMode = $derived.by(() => {
+		if (props.direction === 'sales') {
+			const matched = props.ctx.match({
+				commercial: [
+					'admin',
+					'manager',
+					'finance',
+					'sales',
+					'sales_all_orders',
+					'procurement_all_orders'
+				],
+				logistics: ['logistics']
+			});
+			return matched.kind === 'commercial'
+				? ({ kind: 'sales_commercial', ctx: matched.ctx } as const)
+				: ({ kind: 'sales_logistics', ctx: matched.ctx } as const);
+		}
+		const matched = props.ctx.match({
+			commercial: [
+				'admin',
+				'manager',
+				'finance',
+				'sales_all_orders',
+				'procurement',
+				'procurement_all_orders'
+			],
+			logistics: ['logistics']
+		});
+		return matched.kind === 'commercial'
+			? ({ kind: 'purchasing_commercial', ctx: matched.ctx } as const)
+			: ({ kind: 'purchasing_logistics', ctx: matched.ctx } as const);
+	});
+	const commercialCtx = $derived<OrderCommercialCtx | null>(
+		viewMode.kind === 'sales_commercial' || viewMode.kind === 'purchasing_commercial'
+			? viewMode.ctx
+			: null
 	);
+	const commercial = $derived(commercialCtx !== null);
+	const writeCtx = $derived<OrderWriteCtx | null>(
+		props.direction === 'sales'
+			? props.ctx.for('manager', 'sales', 'sales_all_orders')
+			: props.ctx.for('manager', 'procurement', 'procurement_all_orders')
+	);
+	const ledgers = $derived(ctx.query.sys_integration(ledgersRead));
 	// one connected ledger takes orders; with none, the one that failed says why
 	const kingdeeBlocked = $derived.by(() => {
-		const rows = ledgers?.current?.rows;
+		const rows = ledgers.current?.rows;
 		if (!rows) return null;
 		return ledgerBlocked(
 			ctx,
@@ -115,8 +167,10 @@
 				rows[0]
 		);
 	});
-	const commercial = $derived(ctx.catalog?.orders?.query === undefined);
-	const showSalesPoColumns = $derived(commercial && Boolean(ctx.catalog?.source_purchase_orders));
+	const showSalesPoColumns = $derived(
+		viewMode.kind === 'sales_commercial' &&
+			viewMode.ctx.with({ query: { source_purchase_orders: 'row' } }) !== null
+	);
 	const lineFields = [
 		'id',
 		'product',
@@ -193,7 +247,7 @@
 	});
 	// Live per-warehouse stock projection on Sales: scoped to the visible page's SKUs unless filtering all At-risk orders.
 	const salesStockRead = $derived(
-		direction === 'sales' && Boolean(ctx.catalog?.stock_snapshots)
+		direction === 'sales'
 			? onlyAtRisk
 				? stockReadFor(ctx)
 				: visibleProductIds.length > 0
@@ -210,15 +264,13 @@
 		}
 		return [...ids].toSorted();
 	});
-	const showFloors = $derived(
-		direction === 'sales' && commercial && Boolean(ctx.catalog?.pricing_floors)
-	);
-	const pageFloors = batchOrderFloors(ctx, () => ({
+	const showFloors = $derived(viewMode.kind === 'sales_commercial');
+	const pageFloors = batchOrderFloors(props.ctx, () => ({
 		enabled: showFloors,
 		products: visibleProductIds,
 		warehouses: visibleWarehouseIds,
 		knownWarehouses: salesStockRead?.current?.answer.warehouses.rows,
-		readWarehouses: !ctx.catalog?.stock_snapshots && Boolean(ctx.catalog?.warehouses)
+		readWarehouses: false
 	}));
 	const warehouseGroupById = $derived(pageFloors.warehouseGroupById);
 	const floorBook = $derived(pageFloors.book);
@@ -242,8 +294,9 @@
 	const unlinkedPurchasesRead = $derived(
 		direction === 'sales' ? purchaseOrdersNamed(ctx, unlinkedPoNumbers) : null
 	);
+	const txCtx = $derived(ctx.with({ query: { transactions: 'row' } }));
 	const missingShippedOrderIds = $derived.by((): readonly Id<'orders'>[] => {
-		if (!commercial || !ctx.catalog?.transactions) return [];
+		if (!commercial || txCtx === null) return [];
 		const ids: Id<'orders'>[] = [];
 		for (const row of visibleOrderRows) {
 			if (!row['linked'] || !isOrderId(row['id'])) continue;
@@ -252,8 +305,8 @@
 		return ids;
 	});
 	const fallbackDeliveriesRead = $derived(
-		missingShippedOrderIds.length > 0
-			? ctx.query.transactions({
+		txCtx !== null && missingShippedOrderIds.length > 0
+			? txCtx.query.transactions({
 					name: 'row',
 					omit: ['source', 'erp_id', 'employee', 'due_on', 'total'],
 					where: {
@@ -338,20 +391,20 @@
 			.join('\n');
 	// what the listed orders add up to, under their list, for whoever reads orders with their prices; what is archived
 	// or void was never a sale or a purchase, so it adds up to nothing
-	const totalled = $derived(
-		scope !== 'archived' &&
-			commercial &&
-			ctx.catalog?.order_lines !== undefined &&
-			ctx.catalog.order_lines.query === undefined
+	const totalled = $derived(scope !== 'archived' && commercial);
+	const totalsRead = $derived(
+		scope === 'archived'
+			? null
+			: viewMode.kind === 'sales_commercial'
+				? orderTotalsReads({ direction: 'sales', ctx: viewMode.ctx }, range, scope)
+				: viewMode.kind === 'purchasing_commercial'
+					? orderTotalsReads({ direction: 'purchasing', ctx: viewMode.ctx }, range, scope)
+					: null
 	);
-	const totalsRead = $derived(totalled ? orderTotalsReads(ctx, direction, range, scope) : null);
 	const totals = $derived(
 		totalsRead?.orders.current && totalsRead.lines.current
 			? orderTotals(totalsRead.orders.current, totalsRead.lines.current, ctx.locale)
 			: null
-	);
-	const canSync = $derived(
-		Boolean(ctx.catalog?.orders?.update && ctx.catalog?.orders?.fields?.total)
 	);
 	// the document preview loads when one is first opened
 	const documentDialog = () => import('./order-document-dialog.svelte');
@@ -374,16 +427,16 @@
 		readonly orders: readonly Unlinked[];
 	} | null>(null);
 	// the drafts in the selection go to Kingdee in one act; the ones that cannot are listed with why
-	const linkSelected = (ids: readonly Id<'orders'>[]) =>
+	const linkSelected = (linkCtx: OrderWriteCtx, ids: readonly Id<'orders'>[]) =>
 		Effect.gen(function* () {
 			const { drafts, sys_integration } = yield* Effect.all(
 				{
-					drafts: ctx.query.orders({
+					drafts: linkCtx.query.orders({
 						name: 'terms',
 						where: { id: { in: [...ids] }, linked: { eq: false }, archived: { eq: false } },
 						limit: ids.length
 					}),
-					sys_integration: ctx.query.sys_integration(ledgersRead)
+					sys_integration: linkCtx.query.sys_integration(ledgersRead)
 				},
 				{ concurrency: 'unbounded' }
 			);
@@ -403,11 +456,7 @@
 					payment_terms?.active ? payment_terms.code : ''
 				);
 				const managerOtherSo =
-					draft.direction === 'sales' &&
-					actor !== null &&
-					!actor.admin &&
-					ctx.policies.includes('manager') &&
-					draft.owner !== actor.id;
+					draft.direction === 'sales' && actor !== null && isManager && draft.owner !== actor.id;
 				const reason = managerOtherSo
 					? ctx.t('errors.manager_own_so_only')
 					: draft.$approval
@@ -427,7 +476,7 @@
 				return;
 			}
 			const outcome = yield* linkDrafts(ready, (some) =>
-				ctx.update.orders(some.map((target) => ({ target, set: { linked: true } })))
+				linkCtx.update.orders(some.map((target) => ({ target, set: { linked: true } })))
 			);
 			if (blocked.length === 0 && outcome.unlinked.length === 0) return outcome.linked;
 			unlinked = {
@@ -447,6 +496,45 @@
 				]
 			};
 		});
+	const orderToolbar = $derived({
+		title: ctx.t(
+			direction === 'purchasing' ? 'component.purchase_orders' : 'component.sales_orders'
+		),
+		new:
+			writeCtx !== null
+				? () => writeCtx.open('orders', 'new', { values: { direction } })
+				: (false as const),
+		trailing: scopeBar,
+		actions: [
+			...(writeCtx !== null
+				? [
+						{
+							icon: 'lucide:refresh-cw',
+							landmark: 'link',
+							name: ctx.t('component.sync_kingdee'),
+							description: ctx.t('component.sync_kingdee_bulk_hint'),
+							requires_selection: true as const,
+							disabled: () => kingdeeBlocked,
+							run: (ids: readonly Id<'orders'>[]) => linkSelected(writeCtx, ids)
+						}
+					]
+				: []),
+			...(commercialCtx !== null
+				? [
+						...(direction === 'sales'
+							? [
+									previewAction(
+										'lucide:file-text',
+										ctx.t('component.preview_quotations'),
+										'quotation'
+									)
+								]
+							: []),
+						previewAction('lucide:file-down', ctx.t('component.preview_contracts'), 'contract')
+					]
+				: [])
+		]
+	});
 </script>
 
 {#snippet orderStatusCell({ row }: { field: string; row: Row })}
@@ -486,7 +574,7 @@
 					class="underline decoration-dotted underline-offset-2 hover:text-brand"
 					onclick={(e) => {
 						e.stopPropagation();
-						if (summary.firstPoId) open_record('orders', summary.firstPoId);
+						if (summary.firstPoId) ctx.open('orders', summary.firstPoId);
 					}}
 				>
 					{primary}
@@ -629,6 +717,15 @@
 			: undefined}
 	/>
 {/snippet}
+{#snippet emptyOrders()}
+	<EmptyState title={ctx.t(`component.order_scope_empty.${scope}`)}>
+		{#if scope !== 'all'}
+			<Button variant="outline" onclick={() => (scope = 'all')}>
+				{ctx.t('component.order_scope_show_all')}
+			</Button>
+		{/if}
+	</EmptyState>
+{/snippet}
 <AppShell
 	description={ctx.t(
 		direction === 'purchasing' ? 'app.purchasing.description' : 'app.sales.description'
@@ -644,125 +741,153 @@
 			note={ctx.t('component.kingdee_snapshot')}
 		/>
 	{/snippet}
-	<Table
-		{ctx}
-		of="orders"
-		key={direction === 'sales' ? 'sales_orders' : 'purchase_orders'}
-		landmark="orders"
-		where={{
-			...ordersIn[scope],
-			direction: { eq: direction },
-			...(direction === 'sales' && onlyAtRisk ? { id: { in: atRiskOrderIds } } : {}),
-			...(range ? { ordered_on: { gte: range.from, lt: range.until } } : {})
-		}}
-		order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
-		include={orderInclude}
-		on_rows={(rows) => {
-			visibleOrderRows = rows;
-		}}
-		row_detail={orderLinesDetail}
-		has_row_detail={(row) => inlineLinesOf(row).length > 0}
-		collapsible_detail
-		columns={[
-			'number',
-			'party',
-			{
-				field: ctx.catalog?.orders?.fields?.kingdee ? 'kingdee' : 'linked',
-				label: ctx.t('component.order_status'),
-				width: 210,
-				cell: orderStatusCell
-			},
-			{ field: 'open_line_count', cell: balanceCell },
-			...(ctx.catalog?.orders?.fields?.total ? (['total'] as const) : []),
-			'owner',
-			...(direction === 'sales' && showSalesPoColumns
-				? [
-						{
-							field: 'lines' as const,
-							label: ctx.t('models.order_lines.fields.purchase_order_no'),
-							width: 150,
-							hide: 'narrow' as const,
-							cell: poNumberCell
-						},
-						{
-							field: 'trade' as const,
-							label: ctx.t('orders.po_link.unit_price'),
-							width: 136,
-							align: 'end' as const,
-							hide: 'narrow' as const,
-							cell: poUnitPriceCell
-						},
-						{
-							field: 'unreported_line_count' as const,
-							label: ctx.t('orders.po_link.date'),
-							width: 112,
-							hide: 'narrow' as const,
-							cell: poDateCell
-						}
-					]
-				: [])
-		]}
-		selection_matrix_aggregation={{
-			...(ctx.catalog?.orders?.fields?.total
-				? { total: sum_money(ctx.t('models.orders.fields.total')) }
-				: {})
-		}}
-		toolbar={{
-			title: ctx.t(
-				direction === 'purchasing' ? 'component.purchase_orders' : 'component.sales_orders'
-			),
-			new: canCreate(direction)
-				? () => open_record('orders', 'new', { values: { direction } })
-				: false,
-			trailing: scopeBar,
-			actions: [
-				...(canSync
+	{#if viewMode.kind === 'sales_commercial'}
+		<Table
+			ctx={viewMode.ctx}
+			of="orders"
+			key="sales_orders"
+			landmark="orders"
+			where={{
+				...ordersIn[scope],
+				direction: { eq: 'sales' },
+				...(onlyAtRisk ? { id: { in: atRiskOrderIds } } : {}),
+				...(range ? { ordered_on: { gte: range.from, lt: range.until } } : {})
+			}}
+			order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
+			include={orderInclude}
+			on_rows={(rows) => {
+				visibleOrderRows = rows;
+			}}
+			row_detail={orderLinesDetail}
+			has_row_detail={(row) => inlineLinesOf(row).length > 0}
+			collapsible_detail
+			columns={[
+				'number',
+				'party',
+				{
+					field: 'kingdee',
+					label: ctx.t('component.order_status'),
+					width: 210,
+					cell: orderStatusCell
+				},
+				{ field: 'open_line_count', cell: balanceCell },
+				'total',
+				'owner',
+				...(showSalesPoColumns
 					? [
 							{
-								icon: 'lucide:refresh-cw',
-								landmark: 'link',
-								name: ctx.t('component.sync_kingdee'),
-								description: ctx.t('component.sync_kingdee_bulk_hint'),
-								requires_selection: true as const,
-								disabled: () => kingdeeBlocked,
-								run: linkSelected
+								field: 'lines' as const,
+								label: ctx.t('models.order_lines.fields.purchase_order_no'),
+								width: 150,
+								hide: 'narrow' as const,
+								cell: poNumberCell
+							},
+							{
+								field: 'trade' as const,
+								label: ctx.t('orders.po_link.unit_price'),
+								width: 136,
+								align: 'end' as const,
+								hide: 'narrow' as const,
+								cell: poUnitPriceCell
+							},
+							{
+								field: 'unreported_line_count' as const,
+								label: ctx.t('orders.po_link.date'),
+								width: 112,
+								hide: 'narrow' as const,
+								cell: poDateCell
 							}
 						]
-					: []),
-				...(ctx.catalog?.document_templates && ctx.catalog?.orders?.fields?.total
-					? [
-							...(direction === 'sales'
-								? [
-										previewAction(
-											'lucide:file-text',
-											ctx.t('component.preview_quotations'),
-											'quotation'
-										)
-									]
-								: []),
-							previewAction('lucide:file-down', ctx.t('component.preview_contracts'), 'contract')
-						]
 					: [])
-			]
-		}}
-		summary={totalled ? ordersSummary : undefined}
-	>
-		{#snippet empty()}
-			<EmptyState title={ctx.t(`component.order_scope_empty.${scope}`)}>
-				{#if scope !== 'all'}
-					<Button variant="outline" onclick={() => (scope = 'all')}>
-						{ctx.t('component.order_scope_show_all')}
-					</Button>
-				{/if}
-			</EmptyState>
-		{/snippet}
-	</Table>
+			]}
+			selection_matrix_aggregation={{
+				total: sum_money(ctx.t('models.orders.fields.total'))
+			}}
+			toolbar={orderToolbar}
+			summary={totalled ? ordersSummary : undefined}
+			empty={emptyOrders}
+		/>
+	{:else if viewMode.kind === 'purchasing_commercial'}
+		<Table
+			ctx={viewMode.ctx}
+			of="orders"
+			key="purchase_orders"
+			landmark="orders"
+			where={{
+				...ordersIn[scope],
+				direction: { eq: 'purchasing' },
+				...(range ? { ordered_on: { gte: range.from, lt: range.until } } : {})
+			}}
+			order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
+			include={orderInclude}
+			on_rows={(rows) => {
+				visibleOrderRows = rows;
+			}}
+			row_detail={orderLinesDetail}
+			has_row_detail={(row) => inlineLinesOf(row).length > 0}
+			collapsible_detail
+			columns={[
+				'number',
+				'party',
+				{
+					field: 'kingdee',
+					label: ctx.t('component.order_status'),
+					width: 210,
+					cell: orderStatusCell
+				},
+				{ field: 'open_line_count', cell: balanceCell },
+				'total',
+				'owner'
+			]}
+			selection_matrix_aggregation={{
+				total: sum_money(ctx.t('models.orders.fields.total'))
+			}}
+			toolbar={orderToolbar}
+			summary={totalled ? ordersSummary : undefined}
+			empty={emptyOrders}
+		/>
+	{:else}
+		<Table
+			ctx={viewMode.ctx}
+			of="orders"
+			key={direction === 'sales' ? 'sales_orders' : 'purchase_orders'}
+			landmark="orders"
+			where={{
+				...ordersIn[scope],
+				direction: { eq: direction },
+				...(direction === 'sales' && onlyAtRisk ? { id: { in: atRiskOrderIds } } : {}),
+				...(range ? { ordered_on: { gte: range.from, lt: range.until } } : {})
+			}}
+			order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
+			include={orderInclude}
+			on_rows={(rows) => {
+				visibleOrderRows = rows;
+			}}
+			row_detail={orderLinesDetail}
+			has_row_detail={(row) => inlineLinesOf(row).length > 0}
+			collapsible_detail
+			columns={[
+				'number',
+				'party',
+				{
+					field: 'kingdee',
+					label: ctx.t('component.order_status'),
+					width: 210,
+					cell: orderStatusCell
+				},
+				{ field: 'open_line_count', cell: balanceCell },
+				'owner'
+			]}
+			toolbar={orderToolbar}
+			empty={emptyOrders}
+		/>
+	{/if}
 </AppShell>
-{#if preview}
+{#if preview && commercialCtx}
 	{@const opened = preview}
 	{#await documentDialog() then { default: OrderDocumentDialog }}
 		<OrderDocumentDialog
-			{ctx}
+			ctx={commercialCtx}
 			orders={opened.orders}
 			mode={opened.mode}
 			on_close={() => (preview = null)}
@@ -803,7 +928,7 @@
 				]}
 				on_open={(order) => {
 					unlinked = null;
-					open_record('orders', order.id);
+					ctx.open('orders', order.id);
 				}}
 			/>
 		</Dialog.Content>

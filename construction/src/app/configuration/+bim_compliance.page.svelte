@@ -1,13 +1,14 @@
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext, PageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell, Bound, Inline } from '@norbital-ai/ui/layout';
 	import { Alert, RecordShell, Spinner, Table, Tabs } from '@norbital-ai/ui';
 	import { Effect } from 'effect';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'configuration', 'bim_compliance'> } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
-	const canEditRule = $derived(ctx.catalog?.sop_rules?.update !== undefined);
+	const editRuleCtx = $derived(ctx.with({ update: ['sop_rules'] }));
+	const createSettingCtx = $derived(ctx.with({ create: ['bim_settings'] }));
 
 	const settingsQuery = ctx.query.bim_settings({
 		name: 'default',
@@ -19,14 +20,17 @@
 		return rows.find((r) => r.code === 'default') ?? rows[0] ?? null;
 	});
 
-	const toggleActive = (ids: readonly Id<'sop_rules'>[]) =>
+	const toggleActive = (
+		editCtx: NonNullable<typeof editRuleCtx>,
+		ids: readonly Id<'sop_rules'>[]
+	) =>
 		Effect.gen(function* () {
-			const rows = (yield* ctx.query.sop_rules({
+			const rows = (yield* editCtx.query.sop_rules({
 				name: 'checks',
 				where: { id: { in: [...ids] } },
 				limit: ids.length
 			})).rows;
-			return yield* ctx.update.sop_rules(
+			return yield* editCtx.update.sop_rules(
 				rows.map((row) => ({
 					target: { id: row.id, revision: row.revision },
 					set: { active: !row.active }
@@ -45,14 +49,14 @@
 		page_size={50}
 		toolbar={{
 			title: false,
-			actions: canEditRule
+			actions: editRuleCtx
 				? [
 						{
 							icon: 'lucide:power',
 							name: t('sop_rules.toggle_active'),
 							description: t('sop_rules.toggle_active_desc'),
 							requires_selection: true,
-							run: toggleActive
+							run: (ids) => toggleActive(editRuleCtx, ids)
 						}
 					]
 				: []
@@ -88,9 +92,9 @@
 		</Bound>
 	{:else if defaultSetting}
 		<RecordShell {ctx} of="bim_settings" header={false} mode="view" id={defaultSetting.id} />
-	{:else}
+	{:else if createSettingCtx}
 		<RecordShell
-			{ctx}
+			ctx={createSettingCtx}
 			of="bim_settings"
 			header={false}
 			mode="create"

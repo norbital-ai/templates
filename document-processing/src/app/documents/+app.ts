@@ -5,6 +5,7 @@ export default app({
 	description: 'app.documents.description',
 	icon: 'lucide:file-check-2',
 	banner: 'app-media/documents.webp',
+	policies: ['document_processing', 'document_review'],
 	pages: {
 		documents: {
 			title: 'app.documents.title',

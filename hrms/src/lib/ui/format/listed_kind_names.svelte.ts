@@ -27,8 +27,12 @@ const kindsOf = (
  * A stored kind code as the name the law's typed catalogue lists it under (`case_kinds`), across these jurisdictions'
  * laws in force today, live; a code no law names reads as words. Call during component initialisation.
  */
+type ListedKindCtx = PageContext<
+	'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager' | '$approval'
+>;
+
 export function listedKindNames(
-	ctx: Pick<PageContext, 'query' | 'clock'>,
+	ctx: Pick<ListedKindCtx, 'query' | 'clock'>,
 	rule: 'case_kinds',
 	codes: () => readonly string[]
 ) {

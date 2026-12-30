@@ -382,6 +382,7 @@ export default automation({
 		finding: { kind: 'text', optional: true }
 	},
 	policies: ['configuration_execution'],
+	starters: ['entity_hr_controller', 'hr_controller', 'hr_manager'],
 	concurrency: { max: 16 },
 	// a search, a model or a page that fails for a moment loses no family: the run starts again
 	retry: { attempts: 3, backoff: '1min' },

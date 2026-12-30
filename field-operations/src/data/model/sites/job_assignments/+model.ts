@@ -117,6 +117,7 @@ export default model('job_assignments', {
 	queries: {
 		default: {
 			fields: 'all',
+			assignee_user_id: { fields: ['name'] },
 			photo_evidence: { fields: ['photo', 'source', 'flags', 'created_at'] },
 			site_id: {
 				fields: [

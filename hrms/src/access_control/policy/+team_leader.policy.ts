@@ -17,9 +17,10 @@ const SCHEDULE_UPDATE_FIELDS = [
 ] as const;
 
 export default policy({
+	audience: 'member',
+	extends: ['employee'],
 	description:
 		'Upload, edit and delete shift schedules for the member’s own non-confidential company, held for supervisor / production manager approval; a day of a closed month is HR’s to correct. Zero access to HR Controller, other employees’ profiles, salaries, or payroll.',
-	capabilities: { apps: ['hr_employee', 'work'] },
 	grants: {
 		...SCHEDULE_READ_GRANTS,
 		roster_entry: {

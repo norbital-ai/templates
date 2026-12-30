@@ -1,17 +1,17 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext, PageContext } from '@norbital-ai/fuselage/page';
 	import type { Id, ListRow } from '@norbital-ai/fuselage';
 	import { Table } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'configuration', 'providers'> } = $props();
 	const t = (...args: Parameters<PageContext['t']>) => ctx.t(...args);
-	const canUpdate = $derived(ctx.catalog?.providers?.update !== undefined);
+	const deactivateCtx = $derived(ctx.with({ run: ['providers_deactivate'] }));
 
 	let deactivating = $state<{ readonly id: Id<'providers'>; readonly name: string } | null>(null);
 
 	const providerActions = $derived(
-		canUpdate
+		deactivateCtx
 			? [
 					{
 						run: (row: ListRow<'providers'>) => {
@@ -41,10 +41,10 @@
 	/>
 </AppShell>
 
-{#if deactivating !== null}
+{#if deactivating !== null && deactivateCtx !== null}
 	{#await import('../../lib/DeactivateProviderDialog.svelte') then { default: DeactivateProviderDialog }}
 		<DeactivateProviderDialog
-			{ctx}
+			ctx={deactivateCtx}
 			provider={deactivating}
 			on_close={() => {
 				deactivating = null;

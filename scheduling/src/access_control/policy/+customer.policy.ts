@@ -19,9 +19,9 @@ const OTHER_NUMBER = 'errors.other_number';
  * requests under their verified phone number, and their own profile, bookings, appointments, and notices.
  */
 export default policy({
+	audience: 'external',
 	description:
 		'A customer: book on the portal and view their own bookings, appointments, and notices.',
-	capabilities: { apps: ['portal'], automations: ['portal_quote'] },
 	grants: {
 		scheduling_settings: { queries: { customer: {} } },
 		customers: {

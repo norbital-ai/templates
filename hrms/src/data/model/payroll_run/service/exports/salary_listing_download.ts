@@ -2,7 +2,7 @@ import { Effect } from 'effect';
 import type { Id } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { inForce } from '../../../../../service/dated/+service.js';
-import { queryRows, type AnyReader } from '../../../../../service/reads/io.js';
+import { queryRows } from '../../../../../service/reads/io.js';
 import { jsonObject } from '../../../../../service/foundation/+service.js';
 import { termsChange } from '../../../employee_profile/service/person.js';
 import { sheetsOf, workbookOf } from './salary_listing_export.js';
@@ -12,8 +12,10 @@ import { downloadWorkbook } from './xlsx_sheet.js';
  * Every selected run's listing, read for the whole selection in two waves: the runs with their payslips, each with its
  * stint as it stood at the period's end, then those people's stints, which say who has left.
  */
+type HrExportCtx = PageContext<'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager'>;
+
 export const listingRead = Effect.fn('payroll.listingRead')(function* (
-	read: AnyReader,
+	read: HrExportCtx['query'],
 	ids: readonly Id<'payroll_run'>[]
 ) {
 	const {
@@ -85,7 +87,7 @@ export const listingRead = Effect.fn('payroll.listingRead')(function* (
 
 /** Reads the selected runs and downloads their salary listing: one workbook, a sheet each. */
 export const exportSalaryListing = (
-	ctx: Pick<PageContext, 'query'>,
+	ctx: Pick<HrExportCtx, 'query'>,
 	ids: readonly Id<'payroll_run'>[]
 ) =>
 	listingRead(ctx.query, ids).pipe(

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Instant, ListRow } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext, PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Button,
@@ -10,7 +10,6 @@
 		SegmentedControl,
 		Sheet,
 		Show,
-		open_record,
 		photon_geocoder,
 		toast,
 		type MapPin,
@@ -35,15 +34,9 @@
 	import LivePanel from './live-panel.svelte';
 	import PlanPanel from './plan-panel.svelte';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'operations', 'board'> } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
-
-	const may = $derived({
-		plan:
-			ctx.catalog?.deliveries?.create !== undefined && ctx.catalog?.routes?.create !== undefined,
-		refresh: ctx.catalog?.routes?.update !== undefined,
-		check: ctx.catalog?.vehicles?.update !== undefined
-	});
+	const opsCtx = $derived(ctx.for('fleet_operations', 'fleet_configuration'));
 
 	let mode = $state<'live' | 'plan'>('live');
 	let liveTab = $state('routes');
@@ -56,7 +49,7 @@
 	const routesRead = $derived(open_routes(ctx));
 	const stopsRead = $derived(open_stops(ctx));
 	const queueRead = $derived(mode === 'plan' ? unrouted_stops(ctx) : null);
-	const queueCountRead = $derived(mode === 'live' && may.plan ? queued_count(ctx) : null);
+	const queueCountRead = $derived(mode === 'live' && opsCtx !== null ? queued_count(ctx) : null);
 	const alertsRead = $derived(mode === 'live' ? open_alerts(ctx) : null);
 
 	const routes = $derived(routesRead.current?.rows ?? []);
@@ -109,18 +102,18 @@
 
 	function openVehicle(id: string): void {
 		const route = routes.find((candidate) => candidate.vehicle_id?.id === id);
-		if (route === undefined) open_record('vehicles', id);
+		if (route === undefined) ctx.open('vehicles', id);
 		else {
 			liveTab = 'routes';
 			selection = select_route(route);
 		}
 	}
 
-	function runRefreshEta() {
-		return ctx.run('refresh_route_eta', {}).pipe(
+	function runRefreshEta(ops: PageContext<'fleet_operations' | 'fleet_configuration'>) {
+		return ops.run('refresh_route_eta', {}).pipe(
 			Effect.tap((res) =>
 				Effect.sync(() => {
-					const observedAt = ctx.clock('minute').now;
+					const observedAt = ops.clock('minute').now;
 					lastEtaRefresh = { at: observedAt, usedGoogle: res.used_google_routes };
 					toast.info(
 						res.used_google_routes
@@ -215,7 +208,7 @@
 		<Badge variant="info">{selection.label}</Badge>
 		<Button
 			variant="outline"
-			onclick={() => selection !== null && open_record(selection.model, selection.id)}
+			onclick={() => selection !== null && ctx.open(selection.model, selection.id)}
 		>
 			{t('board.open')}
 		</Button>
@@ -276,37 +269,32 @@
 				title: mode === 'plan' ? t('board.map_plan_title') : t('board.map_live_title'),
 				new: false,
 				trailing: focus,
-				actions: [
-					...(may.refresh
+				actions:
+					opsCtx !== null
 						? [
 								{
 									icon: 'lucide:timer-reset',
 									name: t('board.refresh_eta'),
 									description: t('board.refresh_eta_desc'),
-									run: runRefreshEta
-								}
-							]
-						: []),
-					...(may.check
-						? [
+									run: () => runRefreshEta(opsCtx)
+								},
 								{
 									icon: 'lucide:heart-pulse',
 									name: t('board.check_health'),
 									description: t('board.check_health_desc'),
-									run: () => ctx.run('check_fleet_health', {})
+									run: () => opsCtx.run('check_fleet_health', {})
 								}
 							]
-						: [])
-				]
+						: []
 			}}
 		/>
 	{/if}
 {/snippet}
 
 {#snippet panel()}
-	{#if mode === 'plan'}
+	{#if mode === 'plan' && opsCtx !== null}
 		<PlanPanel
-			{ctx}
+			ctx={opsCtx}
 			{routes}
 			{stops}
 			{queue}
@@ -322,7 +310,7 @@
 	{:else}
 		<LivePanel
 			{ctx}
-			{...may.plan ? { on_plan: () => (mode = 'plan') } : {}}
+			{...opsCtx !== null ? { on_plan: () => (mode = 'plan') } : {}}
 			{routes}
 			{stops}
 			{alerts}
@@ -340,7 +328,7 @@
 	description={t('app.operations.board_description')}
 >
 	{#snippet actions()}
-		{#if may.plan}
+		{#if opsCtx !== null}
 			<SegmentedControl
 				label={t('board.mode_label')}
 				options={[
@@ -373,7 +361,7 @@
 </AppShell>
 
 <Sheet open={adding !== null} on_open_change={(open) => !open && stopAdding()}>
-	{#if adding !== null}
-		<RecordShell {ctx} of="deliveries" mode="create" values={adding} on_done={stopAdding} />
+	{#if adding !== null && opsCtx !== null}
+		<RecordShell ctx={opsCtx} of="deliveries" mode="create" values={adding} on_done={stopAdding} />
 	{/if}
 </Sheet>

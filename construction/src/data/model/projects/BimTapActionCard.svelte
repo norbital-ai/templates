@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, PageContext } from '@norbital-ai/fuselage/page';
 	import { Badge, Button, Icon, Picker } from '@norbital-ai/ui';
 	import { Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
@@ -47,7 +47,7 @@
 		onUnlockEstimate,
 		onReclassify
 	}: {
-		ctx: PageContext;
+		ctx: ModelPageContext<'projects'>;
 		element: IFCSelectedElement;
 		activeLens: 'classify' | 'costing' | 'tasks' | 'compliance' | 'sustainability';
 		focusedTask: {

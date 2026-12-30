@@ -24,17 +24,19 @@ const reviewed = {
 } as const;
 /** A purchase order's batches and lines alike. */
 const batched = {
-	queries: { default: { where: own, history: true }, schedule: scheduled },
+	queries: {
+		default: { where: own, history: true },
+		schedule: scheduled,
+		logistics: { where: own }
+	},
 	create: reviewed,
 	update: reviewed,
 	delete: reviewed
 } as const;
 
 export default policy({
+	audience: 'member',
 	description: 'procurement commercial work scoped by order.',
-	capabilities: {
-		apps: ['dashboard', 'purchasing', 'logistics', 'finance/invoices', 'partners']
-	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		// order owners and logistics handlers
@@ -92,6 +94,7 @@ export default policy({
 				brands: { where: own },
 				flow: flowing,
 				traded: { where: own },
+				unpriced: { where: own },
 				logistics: { where: own }
 			}
 		},

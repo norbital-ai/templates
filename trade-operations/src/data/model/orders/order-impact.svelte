@@ -5,11 +5,15 @@
 	// 3. Downstream impact on other deliveries:
 	//    - Regular users: informative counts & anonymized rows only (never leaking colleagues' orders or owners)
 	//    - Approving managers/admins: full detail including clickable order numbers, warehouses, owners, and reduced-cushion rows
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Badge, EmptyState, Table, format, open_record, type Col } from '@norbital-ai/ui';
+	import { Badge, EmptyState, Table, format, type Col } from '@norbital-ai/ui';
 	import { Bound, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import type { OrderCreditWarning } from '../../../service/credit_release/+service.js';
-	import type { ImpactRow, OrderImpact } from '../../../lib/order-impact.svelte.js';
+	import type { StockViewerCtx } from '../../../lib/cover.js';
+	import type {
+		AnonymizedImpactRow,
+		ManagerImpactRow,
+		OrderImpact
+	} from '../../../lib/order-impact.svelte.js';
 	import { sellingLimit, type SellingNow } from '../../../lib/selling-limit.svelte.js';
 	import ListState from '../../../lib/ui/list-state.svelte';
 	import Quantity from '../../../lib/ui/quantity.svelte';
@@ -21,7 +25,7 @@
 		selling = null,
 		credit = null
 	}: {
-		ctx: PageContext;
+		ctx: StockViewerCtx;
 		impact: OrderImpact;
 		selling?: SellingNow | null;
 		credit?: OrderCreditWarning | null;
@@ -29,8 +33,8 @@
 
 	const limit = sellingLimit(ctx, () => selling);
 	const state = $derived(impact.state);
-	const rows = $derived(state.kind === 'ready' ? state.rows : null);
 	const summary = $derived(state.kind === 'ready' ? state.summary : null);
+	const managerCtx = $derived(ctx.for('manager'));
 	const text = { kind: 'text', optional: true } as const;
 
 	const eligibility = $derived.by(
@@ -118,14 +122,7 @@
 	);
 
 	// what decides comes first and stays in view: which order/product/warehouse, its status, and what that was without this order
-	const columns = $derived<readonly Col<ImpactRow>[]>([
-		{
-			field: 'name',
-			label: ctx.t('cover.column.order'),
-			kind: text,
-			width: 168,
-			...(impact.fullDetail ? { cell: orderCell } : {})
-		},
+	const sharedColumns = $derived<readonly Col<AnonymizedImpactRow>[]>([
 		{ field: 'product', label: ctx.t('cover.column.product'), kind: text, width: 124 },
 		{
 			field: 'warehouse',
@@ -162,28 +159,40 @@
 			kind: { kind: 'decimal', scale: 3, optional: true },
 			align: 'end',
 			cell: quantityCell
+		}
+	]);
+
+	const anonymizedColumns = $derived<readonly Col<AnonymizedImpactRow>[]>([
+		{ field: 'name', label: ctx.t('cover.column.order'), kind: text, width: 168 },
+		...sharedColumns
+	]);
+
+	const managerColumns = $derived<readonly Col<ManagerImpactRow>[]>([
+		{
+			field: 'name',
+			label: ctx.t('cover.column.order'),
+			kind: text,
+			width: 168,
+			cell: managerOrderCell
 		},
-		...(impact.fullDetail
-			? [
-					{
-						field: 'owner' as const,
-						hide: 'narrow' as const,
-						label: ctx.t('cover.column.owner'),
-						kind: text
-					}
-				]
-			: [])
+		...sharedColumns,
+		{
+			field: 'owner',
+			hide: 'narrow',
+			label: ctx.t('cover.column.owner'),
+			kind: text
+		}
 	]);
 </script>
 
-{#snippet orderCell({ row }: { row: ImpactRow })}
-	{#if row.orderId}
+{#snippet managerOrderCell({ row }: { row: ManagerImpactRow })}
+	{#if row.orderId && managerCtx !== null}
 		<button
 			type="button"
 			class="font-medium underline decoration-dotted underline-offset-2 hover:text-brand"
 			onclick={(event) => {
 				event.stopPropagation();
-				if (row.orderId) open_record('orders', row.orderId);
+				if (row.orderId) managerCtx.open('orders', row.orderId);
 			}}
 		>
 			{row.name}
@@ -192,11 +201,35 @@
 		<span>{row.name}</span>
 	{/if}
 {/snippet}
-{#snippet quantityCell({ row, value }: { row: ImpactRow; value: string | null | undefined })}
+{#snippet quantityCell({
+	row,
+	value
+}: {
+	row: AnonymizedImpactRow;
+	value: string | null | undefined;
+})}
 	<Quantity {ctx} {value} unit={row.unit} />
 {/snippet}
-{#snippet answerCell({ row }: { row: ImpactRow })}
+{#snippet answerCell({ row }: { row: AnonymizedImpactRow })}
 	<Badge inline variant={row.tone}>{row.answer}</Badge>
+{/snippet}
+{#snippet emptyImpact()}
+	<ListState
+		{ctx}
+		failure={state.kind === 'error' ? state.message : null}
+		loading={state.kind === 'loading'}
+		title={ctx.t(
+			impact.uncounted.has('no_date')
+				? 'cover.impact.undated'
+				: impact.uncounted.has('passed')
+					? 'cover.impact.passed'
+					: impact.saved
+						? 'cover.empty'
+						: impact.buys
+							? 'cover.impact.covers_none'
+							: 'cover.impact.empty'
+		)}
+	/>
 {/snippet}
 
 {#if state.kind === 'incomplete' || state.kind === 'idle'}
@@ -228,43 +261,37 @@
 			</Surface>
 		{/if}
 		<Bound size="fill" min_height="14rem">
-			<Table
-				{ctx}
-				of={rows ?? []}
-				key="order_impact"
-				{columns}
-				{...impact.fullDetail
-					? {
-							on_open: (row: ImpactRow) => {
-								if (row.orderId) open_record('orders', row.orderId);
-							}
-						}
-					: {}}
-				toolbar={{
-					title: state.kind === 'ready' ? impact.outcome : ctx.t('cover.impact.tab'),
-					description: impact.basis,
-					new: false
-				}}
-			>
-				{#snippet empty()}
-					<ListState
-						{ctx}
-						failure={state.kind === 'error' ? state.message : null}
-						loading={state.kind === 'loading'}
-						title={ctx.t(
-							impact.uncounted.has('no_date')
-								? 'cover.impact.undated'
-								: impact.uncounted.has('passed')
-									? 'cover.impact.passed'
-									: impact.saved
-										? 'cover.empty'
-										: impact.buys
-											? 'cover.impact.covers_none'
-											: 'cover.impact.empty'
-						)}
-					/>
-				{/snippet}
-			</Table>
+			{#if state.kind === 'ready' && state.detail === 'manager'}
+				{@const readyManager = state}
+				<Table
+					ctx={readyManager.ctx}
+					of={readyManager.rows}
+					key="order_impact"
+					columns={managerColumns}
+					on_open={(row: ManagerImpactRow) => {
+						if (row.orderId) readyManager.ctx.open('orders', row.orderId);
+					}}
+					toolbar={{
+						title: impact.outcome,
+						description: impact.basis,
+						new: false
+					}}
+					empty={emptyImpact}
+				/>
+			{:else}
+				<Table
+					{ctx}
+					of={state.kind === 'ready' ? state.rows : []}
+					key="order_impact"
+					columns={anonymizedColumns}
+					toolbar={{
+						title: state.kind === 'ready' ? impact.outcome : ctx.t('cover.impact.tab'),
+						description: impact.basis,
+						new: false
+					}}
+					empty={emptyImpact}
+				/>
+			{/if}
 		</Bound>
 	</Stack>
 {/if}

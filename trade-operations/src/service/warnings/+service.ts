@@ -321,7 +321,7 @@ export function oldStock(input: {
 				sumByUnit(held.map(({ on_hand, unit }) => ({ quantity: on_hand, unit }))),
 				`${on} (${age}d)`
 			),
-			people: input.staff('manager', 'procurement', 'logistics')
+			people: input.staff('manager', 'procurement', 'procurement_all_orders', 'logistics')
 		}));
 }
 

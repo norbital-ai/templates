@@ -5,6 +5,7 @@ export default app({
 	description: 'app.field_ops_controller.header_description',
 	icon: 'lucide:building-2',
 	banner: 'app-media/field_ops_controller-banner.webp',
+	policies: ['field_ops_controller'],
 	pages: {
 		dispatch: {
 			title: 'app.field_ops_controller.tab_dispatch',

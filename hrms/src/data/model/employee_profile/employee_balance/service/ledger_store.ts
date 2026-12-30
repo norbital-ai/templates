@@ -36,7 +36,7 @@ export type Plan = {
 	readonly wanted: readonly Wanted[];
 };
 export type Ctx = Pick<
-	EffectCtx,
+	EffectCtx<'employee_balance', 'create'>,
 	'query' | 'create' | 'update' | 'import' | 'transaction' | 'today'
 >;
 
@@ -83,7 +83,13 @@ export const heldBy = (rows: readonly JsonObject[]): ReadonlyMap<string, Account
 /**
  * The stints of these people, each with its dated rows, its person and their dependants: the reads of one request.
  */
-export const stintsRead = (read: Reader, people: readonly Id<'employee_profile'>[]) => {
+export const stintsRead = (
+	read: Pick<
+		Reader,
+		'employment' | 'contract_terms' | 'statutory_parameters' | 'employee_profile' | 'dependant'
+	>,
+	people: readonly Id<'employee_profile'>[]
+) => {
 	const theirs = { employment_id: { is: { employee_id: { in: people } } } } as const;
 	return {
 		employment: read.employment({

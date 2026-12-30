@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
 	import { Column, Grid, Inline } from '@norbital-ai/ui/layout';
 	import {
 		Button,
@@ -8,27 +8,27 @@
 		Icon,
 		RecordForm,
 		RecordShell,
-		type RecordView,
 		Section,
 		Sheet,
 		Table,
 		use_act
 	} from '@norbital-ai/ui';
 
-	let { view, ctx }: { view: RecordView<'routes'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'routes'>; ctx: ModelPageContext<'routes'> } =
+		$props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const hideVehicle = $derived(view.mode === 'create' && view.values.vehicle_id != null);
-	const mayUpdate = $derived(ctx.catalog?.routes?.update !== undefined);
+	const opsCtx = $derived(ctx.for('fleet_operations', 'fleet_configuration'));
 	const move = use_act(ctx);
 	let createDeliveryOpen = $state(false);
 
 	function transitionTo(
 		next: 'dispatched' | 'en_route' | 'arrived' | 'completed' | 'cancelled'
 	): void {
-		if (record === null) return;
+		if (record === null || opsCtx === null) return;
 		move.run(
-			ctx.update.routes([
+			opsCtx.update.routes([
 				{ target: { id: record.id, revision: record.revision }, set: { status: next } }
 			])
 		);
@@ -36,7 +36,7 @@
 </script>
 
 {#snippet routeActions()}
-	{#if record !== null && mayUpdate}
+	{#if record !== null && opsCtx !== null}
 		<Inline gap="xs" align="center">
 			{#if record.status === 'planned'}
 				<Button variant="brand" disabled={move.pending} onclick={() => transitionTo('dispatched')}>
@@ -133,7 +133,7 @@
 			order_by={{ stop_sequence: 'asc' }}
 			toolbar={{
 				title: false,
-				new: ctx.catalog?.deliveries?.create ? () => (createDeliveryOpen = true) : false
+				new: opsCtx !== null ? () => (createDeliveryOpen = true) : false
 			}}
 			columns={[
 				'stop_sequence',
@@ -171,9 +171,9 @@
 	</RecordShell>
 
 	<Sheet open={createDeliveryOpen} on_open_change={(open) => !open && (createDeliveryOpen = false)}>
-		{#if createDeliveryOpen}
+		{#if createDeliveryOpen && opsCtx !== null}
 			<RecordShell
-				{ctx}
+				ctx={opsCtx}
 				of="deliveries"
 				mode="create"
 				values={{ route_id: record.id }}

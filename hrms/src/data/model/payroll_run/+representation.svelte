@@ -1,20 +1,17 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import { Stack } from '@norbital-ai/ui/layout';
-	import {
-		Alert,
-		Form,
-		RecordShell,
-		Table,
-		type RecordAction,
-		type RecordView
-	} from '@norbital-ai/ui';
+	import { Alert, Form, RecordShell, Table, type RecordAction } from '@norbital-ai/ui';
 	import { moneyKind } from '../../../lib/ui/format/money_kind.js';
-	import { isHr } from '../../../service/hr_access/+service.js';
 	import { exportRunOvertimeReport } from './service/exports/overtime_report_download.js';
 	import { exportSalaryListing } from './service/exports/salary_listing_download.js';
-	let { view, ctx }: { view: RecordView<'payroll_run'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'payroll_run'>; ctx: ModelPageContext<'payroll_run'> } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
+	const hrCtx = $derived(ctx.for('manager', 'entity_hr_controller', 'hr_controller', 'hr_manager'));
+	const updateCtx = $derived(ctx.with({ update: { payroll_run: ['state'] } }));
 	/** Whom an off-cycle run names is seen on its payslips. */
 	const FIELDS = [
 		'state',
@@ -75,9 +72,10 @@
 			: null;
 	});
 	const recordActions = $derived.by<readonly RecordAction[]>(() => {
-		if (record === null || move === null) return [];
+		if (record === null || move === null || updateCtx === null) return [];
 		const target = { id: record.id, revision: record.revision };
 		const { to, direct, label } = move;
+		const updater = updateCtx;
 		return [
 			{
 				key: to === 'CLOSED' ? 'close-run' : 'reopen-run',
@@ -93,7 +91,7 @@
 				},
 				run: () => {
 					if (move?.to !== to || record?.id !== target.id) return;
-					return ctx.update.payroll_run([{ target, set: { state: to } }]);
+					return updater.update.payroll_run([{ target, set: { state: to } }]);
 				}
 			}
 		];
@@ -168,20 +166,21 @@
 					new: false,
 					delete: false,
 					title: ctx.t('v2.payslips'),
-					actions: isHr(ctx)
-						? [
-								{
-									icon: 'lucide:file-spreadsheet',
-									name: ctx.t('app.payroll.export_listing'),
-									run: () => exportSalaryListing(ctx, [record.id])
-								},
-								{
-									icon: 'lucide:clock',
-									name: ctx.t('app.payroll.export_overtime'),
-									run: () => exportRunOvertimeReport(ctx, [record.id])
-								}
-							]
-						: []
+					actions:
+						hrCtx !== null
+							? [
+									{
+										icon: 'lucide:file-spreadsheet',
+										name: ctx.t('app.payroll.export_listing'),
+										run: () => exportSalaryListing(hrCtx, [record.id])
+									},
+									{
+										icon: 'lucide:clock',
+										name: ctx.t('app.payroll.export_overtime'),
+										run: () => exportRunOvertimeReport(hrCtx, [record.id])
+									}
+								]
+							: []
 				}}
 				columns={[
 					'employee_id',

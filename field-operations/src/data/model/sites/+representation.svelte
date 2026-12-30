@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		EmptyState,
 		Field,
@@ -9,25 +9,22 @@
 		Timeline,
 		enum_text,
 		format,
-		open_record,
 		use_act,
 		type RecordAction,
-		type RecordView,
 		type TimelineEntry
 	} from '@norbital-ai/ui';
 	import { Grid, Scroll } from '@norbital-ai/ui/layout';
-	import { isController } from '../../../service/dispatch/+service.js';
 	let {
 		ctx,
 		view
 	}: {
-		ctx: PageContext;
-		view: RecordView<'sites'>;
+		ctx: ModelPageContext<'sites'>;
+		view: ModelRecordView<'sites'>;
 	} = $props();
 	const t = ctx.t;
 	const words: { t(key: string): string } = ctx;
 	const record = $derived(view.mode !== 'create' ? view.record : null);
-	const canHandover = $derived(isController(ctx));
+	const controllerCtx = $derived(ctx.for('field_ops_controller'));
 	const handoverAct = use_act(ctx);
 	const clock = ctx.clock('day');
 	const HISTORY_SHOWN = 100;
@@ -74,19 +71,19 @@
 					variant: row.status === 'completed' ? ('success' as const) : ('outline' as const)
 				},
 				...(summary ? { notes: [{ kind: 'summary', text: summary }] } : {}),
-				interaction: { kind: 'pick', onpick: () => open_record('job_assignments', row.id) }
+				interaction: { kind: 'pick', onpick: () => ctx.open('job_assignments', row.id) }
 			};
 		})
 	);
 	const recordActions = $derived<readonly RecordAction[]>(
-		record !== null && canHandover
+		record !== null && controllerCtx !== null
 			? [
 					{
 						key: 'site-handover',
 						icon: 'lucide:key-round',
 						label: t('app.field_ops_controller.site_handover'),
 						disabled: handoverAct.pending,
-						run: () => handoverAct.run(ctx.run('site_handover', { ids: [record.id] }))
+						run: () => handoverAct.run(controllerCtx.run('site_handover', { ids: [record.id] }))
 					}
 				]
 			: []
@@ -148,10 +145,10 @@
 		id={record.id}
 		subtitle={['client_name', 'house_type']}
 		record_actions={recordActions}
-		runs={canHandover
+		runs={controllerCtx !== null
 			? [
 					{
-						ctx,
+						ctx: controllerCtx,
 						automation: 'site_handover',
 						title: t('app.field_ops_controller.site_handover'),
 						where: { input: { eq: { ids: [record.id] } } }

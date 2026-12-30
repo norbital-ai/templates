@@ -1,21 +1,23 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Combobox,
 		create_values,
 		Field,
-		open_record,
 		RecordForm,
 		Section,
 		Textarea,
 		type FieldEditor,
 		type InsertOf,
-		type RecordView,
 		use_enum_text
 	} from '@norbital-ai/ui';
 	import { Column, Grid, Stack } from '@norbital-ai/ui/layout';
 
-	let { view, ctx }: { view: RecordView<'report_templates'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'report_templates'>; ctx: ModelPageContext<'report_templates'> } =
+		$props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const words = use_enum_text(() => ctx);
 	const published = $derived(view.mode !== 'create' && view.record.status === 'published');
@@ -56,7 +58,7 @@
 		on_done={(o) => {
 			if (view.mode !== 'create' || o.kind !== 'committed' || !o.records[0]) return;
 			if (Object.keys(values).length > 0) added++;
-			else open_record(view.model, o.records[0].id);
+			else ctx.open('report_templates', o.records[0].id);
 		}}
 		view={view.mode === 'create' ? { ...view, values } : view}
 		subtitle={['kind', 'locale', 'version', 'status']}

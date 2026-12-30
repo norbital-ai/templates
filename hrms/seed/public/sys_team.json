@@ -1,10 +1,10 @@
 [
-	{ "id": "senior_management", "name": "Senior Management", "policies": ["senior_management"] },
+	{ "id": "senior_management", "name": "Senior Management", "policies": [] },
 	{
 		"id": "manager",
 		"name": "L1 Manager",
 		"parent": "senior_management",
-		"policies": ["employee", "manager"]
+		"policies": ["manager"]
 	},
 	{
 		"id": "hr_manager",
@@ -16,13 +16,13 @@
 		"id": "supervisor",
 		"name": "Supervisor",
 		"parent": "hr_manager",
-		"policies": ["employee", "supervisor"]
+		"policies": ["supervisor"]
 	},
 	{
 		"id": "production_manager",
 		"name": "Production Manager",
 		"parent": "hr_manager",
-		"policies": ["employee", "supervisor"]
+		"policies": ["supervisor"]
 	},
 	{
 		"id": "employee",
@@ -34,25 +34,25 @@
 		"id": "team_leader",
 		"name": "Team Leader",
 		"parent": "production_manager",
-		"policies": ["employee", "team_leader"]
+		"policies": ["team_leader"]
 	},
 	{
 		"id": "hr_controller",
 		"name": "HQ Payroll HR",
 		"parent": "hr_manager",
-		"policies": ["employee", "hr_controller"]
+		"policies": ["hr_controller"]
 	},
 	{
 		"id": "entity_hr_controller",
 		"name": "Entity HR Controller",
 		"parent": "hr_manager",
-		"policies": ["employee", "entity_hr_controller"]
+		"policies": ["entity_hr_controller"]
 	},
 	{
 		"id": "manager_hr_controller",
 		"name": "Manager (HR Controller)",
 		"parent": "hr_manager",
-		"policies": ["employee", "hr_controller"]
+		"policies": ["hr_controller"]
 	},
 	{ "id": "attendance_kiosk", "name": "Attendance Kiosk", "policies": ["kiosk"] }
 ]

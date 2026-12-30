@@ -4,6 +4,14 @@ export default app({
 	description: 'app.purchasing.description',
 	icon: 'lucide:shopping-cart',
 	banner: 'app-media/orders-resin-banner.webp',
+	policies: [
+		'manager',
+		'finance',
+		'sales_all_orders',
+		'procurement',
+		'procurement_all_orders',
+		'logistics'
+	],
 	pages: {
 		orders: {
 			title: 'component.purchase_orders',

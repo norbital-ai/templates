@@ -14,6 +14,7 @@ const PollCursor = Schema.Struct({ since: Schema.String, positions: Schema.Strin
 export default sync('vehicles', 'transponder', {
 	with: 'gps_transponder',
 	policies: ['fleet_automation'],
+	starters: ['fleet_operations', 'fleet_configuration'],
 	read: function* ({ cursor, local_unchanged }, ctx) {
 		const last = Option.getOrNull(Schema.decodeUnknownOption(PollCursor)(cursor));
 		const pollPath = ctx.configuration.poll_path || '/api/positions';

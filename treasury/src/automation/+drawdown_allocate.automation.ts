@@ -16,7 +16,8 @@ export default automation({
 		interest_rate_pct: { kind: 'decimal', scale: 6, optional: true },
 		charge_rate_pct: { kind: 'decimal', scale: 6, optional: true }
 	},
-	policies: ['treasury'],
+	policies: ['treasury_system'],
+	starters: ['treasury'],
 	run: function* ({ earmark, facility, product, interest_rate_pct, charge_rate_pct }, ctx) {
 		const row = earmark.findIndex((d) => d.status !== 'earmarked');
 		if (row >= 0) return yield* ctx.refuse('errors.not_earmark', { row });

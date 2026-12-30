@@ -1,15 +1,12 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
-	import {
-		Field,
-		RecordForm,
-		type RecordView,
-		Section,
-		use_record_controller
-	} from '@norbital-ai/ui';
+	import { Field, RecordForm, Section, use_record_controller } from '@norbital-ai/ui';
 
-	let { view, ctx }: { view: RecordView<'item_matrix'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'item_matrix'>; ctx: ModelPageContext<'item_matrix'> } = $props();
 	const controller = use_record_controller();
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const category = $derived(

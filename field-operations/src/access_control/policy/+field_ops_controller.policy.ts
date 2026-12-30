@@ -17,17 +17,9 @@ const JOB_FIELDS = [
 ] as const;
 
 export default policy({
+	audience: 'member',
 	description:
 		'Controller access to dispatch records, private review records, and immutable communication or AI audit ledgers.',
-	capabilities: {
-		apps: ['field_ops_controller', 'field_ops_contractor'],
-		automations: [
-			'review_job_assignment_suspicion',
-			'site_handover',
-			'job_assignments_import_work_orders',
-			'suspicious_activity_logs_resolve'
-		]
-	},
 	grants: {
 		sites: { crud: true },
 		job_assignments: {

@@ -33,6 +33,7 @@ export default automation({
 	concurrency: { max: 4 },
 	input: { document: { kind: 'ref', to: 'fx_document', many: true, optional: true } },
 	policies: ['fx_reader'],
+	starters: ['treasury'],
 	run: function* ({ document }, ctx) {
 		const { fx_document, bank } = yield* Effect.all(
 			{

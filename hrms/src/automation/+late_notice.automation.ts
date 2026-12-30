@@ -48,6 +48,7 @@ export default automation({
 	],
 	batch: '0s',
 	policies: ['payroll_execution'],
+	starters: ['hr_manager'],
 	run: function* (_, ctx) {
 		const { trigger } = ctx;
 		const now = Date.parse(ctx.now);
@@ -60,8 +61,14 @@ export default automation({
 		const companies = new Map(
 			entity.rows.flatMap(
 				({ id, confidential, time_zone, late_notice_minutes: minutes, late_notice_policies }) => {
-					const policies = (late_notice_policies ?? []).filter((policy) =>
-						confidential ? policy === 'hr_manager' : policy !== 'senior_management'
+					const policies = (late_notice_policies ?? []).flatMap((policy) =>
+						confidential
+							? policy === 'hr_manager'
+								? [policy]
+								: []
+							: policy === 'senior_management'
+								? []
+								: [policy]
 					);
 					return minutes == null || policies.length === 0
 						? []
@@ -189,7 +196,7 @@ export default automation({
 			)
 		);
 
-		const notices: Notice[] = [];
+		const notices: Notice<'manager' | 'hr_controller' | 'hr_manager'>[] = [];
 		const deadlines: number[] = [];
 		for (const { day, stint, employee, company, spans } of shifts) {
 			const onLeave = (part: 'AM' | 'PM') => leave.has(`${stint.id}:${day.work_date}:${part}`);

@@ -34,8 +34,8 @@ services/
   `appointments_recommend`, `booking_requests_convert`, `bookings_book`, `bookings_cancel`,
   `check_drives`, `customers_erase`, `deliver_notices`, `eta_check`, `eta_watch`, `portal_intake`,
   `portal_quote`, `providers_deactivate`, `publish_openings`, `shift_watch`
-- Policies: `customer`, `dispatch_automation`, `notice_mail`, `operations`, `portal_visitor`,
-  `provider`, `provider_shift`
+- Policies: `customer`, `dispatch_automation`, `notice_mail`, `operations`, `operations_automation`,
+  `portal_visitor`, `provider`, `provider_shift`
 - Custom fields: none
 - Integrations: `google_routes` (plus built-in `whatsapp` and `email`)
 

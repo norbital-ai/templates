@@ -36,6 +36,7 @@ export default automation({
 		fields: { converted: { kind: 'ref', to: 'drawdown', optional: true } }
 	},
 	policies: ['bill_closing'],
+	starters: ['treasury'],
 	run: function* (input, ctx) {
 		const bill = input.bill[0];
 		if (bill === undefined || input.bill.length !== 1) return yield* ctx.refuse('errors.one_bill');

@@ -1,11 +1,38 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell } from '@norbital-ai/ui/layout';
-	import { EmptyState, Table, Tabs, format, open_record, singular } from '@norbital-ai/ui';
+	import { EmptyState, Table, Tabs, format, singular } from '@norbital-ai/ui';
 	import { periodLabel } from '../../../lib/ui/format/period_label.js';
 	import CompanyScope from '../../../lib/ui/scopes/company_picker.svelte';
 	import { companyScope } from '../../../lib/ui/scopes/company_scope.svelte.js';
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'hr_controller/dashboard', 'dashboard'> } = $props();
+	const APPROVAL_MODELS = [
+		'leave_catalog_entry',
+		'claim_catalog_entry',
+		'roster_entry',
+		'payroll_run',
+		'adhoc_catalog_entry',
+		'loan_catalog_entry',
+		'loan_catalog_entry_repayment',
+		'workplace_case_catalog_entry',
+		'work_event',
+		'employee_profile',
+		'employment',
+		'contract_terms',
+		'statutory_parameters',
+		'dependant',
+		'entity',
+		'entity_change',
+		'pay_group',
+		'holiday',
+		'shift_definition',
+		'shift_pattern',
+		'obligation',
+		'jurisdiction',
+		'jurisdiction_change',
+		'statutory_finding',
+		'statutory_source'
+	] as const;
 	const scope = companyScope(ctx);
 	const company = $derived(scope.company);
 	// what waits on the controller for this company: each tab is one list, and its title counts it (the read's total)
@@ -75,7 +102,10 @@
 			{ field: 'by', label: ctx.t('app.dashboard.approval_by') },
 			{ field: 'at', label: ctx.t('app.dashboard.approval_at') }
 		]}
-		on_open={(row) => open_record(row.model, row.record)}
+		on_open={(row) => {
+			const model = APPROVAL_MODELS.find((m) => m === row.model);
+			if (model !== undefined) ctx.open(model, row.record);
+		}}
 	/>{/snippet}
 {#snippet runs()}{#if company}<Table
 			landmark="list"

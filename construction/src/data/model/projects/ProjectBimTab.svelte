@@ -1,14 +1,13 @@
 <script lang="ts">
 	import { new_id, type Id, type Row } from '@norbital-ai/fuselage';
 	import { ReadFailed } from '@norbital-ai/fuselage/errors';
-	import { everyPage, type PageContext } from '@norbital-ai/fuselage/page';
+	import { everyPage, type ModelPageContext, type PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Badge,
 		Button,
 		download_blob,
 		Icon,
-		open_record,
 		Popover,
 		RunStatus,
 		Spinner,
@@ -123,7 +122,7 @@
 		onCreateTask,
 		onCreateSustainabilityLog
 	}: {
-		ctx: PageContext;
+		ctx: ModelPageContext<'projects'>;
 		record: Row<'projects'>;
 		today: string;
 		focus: BimViewerFocus | null;
@@ -134,17 +133,63 @@
 
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 
-	const canUpdateProject = $derived(ctx.catalog?.projects?.update !== undefined);
-	const canEditCosting = $derived(ctx.catalog?.cost_estimates?.update !== undefined);
-	const canEditMapping = $derived(ctx.catalog?.asset_mappings?.update !== undefined);
-	const canCreateItem = $derived(ctx.catalog?.item_matrix?.create !== undefined);
-	const canEditTask = $derived(ctx.catalog?.tasks?.update !== undefined);
-	const canCreateTask = $derived(ctx.catalog?.tasks?.create !== undefined);
-	const canRunAnalyze = $derived(canEditCosting || canUpdateProject);
-	const canPrice = $derived(
-		ctx.policies.includes('construction_commercial') ||
-			(ctx.actor?.kind === 'member' && ctx.actor.admin)
+	const uploadBimCtx = $derived(
+		ctx.with({
+			query: {
+				bim_settings: 'default',
+				asset_mappings: 'memory',
+				projects: 'row',
+				tasks: 'elements'
+			},
+			update: {
+				projects: ['bim_file', 'bim_takeoff', 'bim_takeoff_views'],
+				tasks: ['bim_express_ids']
+			}
+		})
 	);
+	const takeoffCtx = $derived(
+		ctx.with({
+			query: {
+				bim_settings: 'default',
+				asset_mappings: 'memory',
+				projects: 'row',
+				tasks: 'elements'
+			},
+			update: {
+				projects: ['bim_takeoff', 'bim_takeoff_views'],
+				tasks: ['bim_express_ids']
+			}
+		})
+	);
+	const editCostingCtx = $derived(
+		ctx.with({ update: { cost_estimates: ['bim_assets', 'contingency_pct', 'status'] } })
+	);
+	const editMappingCtx = $derived(ctx.with({ update: ['asset_mappings'] }));
+	const createItemCtx = $derived(ctx.with({ create: ['item_matrix'] }));
+	const commercialEditCtx = $derived(
+		ctx.with({
+			create: ['item_matrix'],
+			update: {
+				asset_mappings: ['item_id', 'ifc_class', 'continuity', 'service'],
+				cost_estimates: ['bim_assets', 'contingency_pct', 'status']
+			}
+		})
+	);
+	const editTaskCtx = $derived(
+		ctx.with({ update: { tasks: ['bim_express_ids', 'bim_global_ids'] } })
+	);
+	const createTaskCtx = $derived(ctx.with({ create: ['tasks'] }));
+	const analyzeCtx = $derived(ctx.with({ run: ['analyze_bim_file'] }));
+	const priceCtx = $derived(ctx.for('construction_commercial', 'construction_admin'));
+
+	const canUpdateProject = $derived(uploadBimCtx !== null);
+	const canEditCosting = $derived(editCostingCtx !== null);
+	const canEditMapping = $derived(editMappingCtx !== null);
+	const canCreateItem = $derived(createItemCtx !== null);
+	const canEditTask = $derived(editTaskCtx !== null);
+	const canCreateTask = $derived(createTaskCtx !== null);
+	const canRunAnalyze = $derived(analyzeCtx !== null);
+	const canPrice = $derived(priceCtx !== null);
 
 	const estimateQuery = $derived(
 		ctx.query.cost_estimates({
@@ -415,11 +460,11 @@
 
 	const saveFigures = use_debounce(
 		(edited: Extract<Figures, { kind: 'editing' }>, revision: number) => {
-			if (figuresSaver.pending) return;
+			if (figuresSaver.pending || editCostingCtx === null) return;
 			const submitted: Figures = { ...edited, kind: 'submitted' };
 			figures = submitted;
 			figuresSaver.run(
-				ctx.update.cost_estimates([
+				editCostingCtx.update.cost_estimates([
 					{
 						target: { id: edited.estimate, revision },
 						set: { bim_assets: [...edited.lines], contingency_pct: edited.contingency }
@@ -577,7 +622,7 @@
 
 	function toggleElementOnFocusedTask(element: IFCSelectedElement) {
 		const task = focusedTask;
-		if (!task || !canEditTask || bimBusy) return;
+		if (!task || !editTaskCtx || bimBusy) return;
 		const prevIds = [...(task.bim_express_ids ?? [])];
 		const prevGids = [...(task.bim_global_ids ?? [])];
 		const hasId = prevIds.includes(element.expressId);
@@ -594,7 +639,7 @@
 				? [...new Set([...prevGids, gid])].sort()
 				: prevGids;
 		bimWriter.run(
-			ctx.update.tasks([
+			editTaskCtx.update.tasks([
 				{
 					target: { id: task.id, revision: task.revision },
 					set: {
@@ -628,9 +673,9 @@
 	}
 
 	function unlockBaselinedEstimate() {
-		if (!singleEstimate || !canEditCosting || bimBusy || !costingLocked) return;
+		if (!singleEstimate || !editCostingCtx || bimBusy || !costingLocked) return;
 		bimWriter.run(
-			ctx.update.cost_estimates([
+			editCostingCtx.update.cost_estimates([
 				{
 					target: { id: singleEstimate.id, revision: singleEstimate.revision },
 					set: { status: 'draft' as const }
@@ -744,15 +789,16 @@
 					]
 				: [];
 
-		if (mappingWrite.length === 0 && estimateWrite.length === 0) {
+		const editCtx = commercialEditCtx;
+		if (editCtx === null || (mappingWrite.length === 0 && estimateWrite.length === 0)) {
 			if (costingLocked) toast.error(t('bim_costing.locked_hint'));
 			return;
 		}
 
 		bimWriter.run(
-			ctx.transaction([
-				...(mappingWrite.length > 0 ? [ctx.update.asset_mappings(mappingWrite)] : []),
-				...(estimateWrite.length > 0 ? [ctx.update.cost_estimates(estimateWrite)] : [])
+			editCtx.transaction([
+				...(mappingWrite.length > 0 ? [editCtx.update.asset_mappings(mappingWrite)] : []),
+				...(estimateWrite.length > 0 ? [editCtx.update.cost_estimates(estimateWrite)] : [])
 			]),
 			{
 				saved: nextItem
@@ -766,8 +812,8 @@
 	}
 
 	function syncEstimateAfterProposal() {
-		if (!singleEstimate || costingLocked || !canPrice || !record.bim_takeoff) return;
-		estimateSync.run(ctx.run('analyze_bim_file', { project_id: record.id, phase: 'cost' }));
+		if (!singleEstimate || costingLocked || !priceCtx || !analyzeCtx || !record.bim_takeoff) return;
+		estimateSync.run(analyzeCtx.run('analyze_bim_file', { project_id: record.id, phase: 'cost' }));
 	}
 
 	function openAddNewItemSheet(target: ReclassifyTarget | null) {
@@ -802,7 +848,8 @@
 			.toUpperCase()
 			.replace(/[^A-Z0-9-]+/g, '-');
 		const name = draft.name.trim();
-		if (!canCreateItem || !code || !name) return;
+		const editCtx = commercialEditCtx;
+		if (!editCtx || !code || !name) return;
 		const newItemId = new_id('item_matrix');
 		const rateVal = numText(draft.rate);
 		const wasteVal = numText(draft.waste);
@@ -847,8 +894,8 @@
 			: null;
 
 		bimWriter.run(
-			ctx.transaction([
-				ctx.create.item_matrix([
+			editCtx.transaction([
+				editCtx.create.item_matrix([
 					{
 						id: newItemId,
 						code,
@@ -870,7 +917,7 @@
 				]),
 				...(target?.mapping && canEditMapping && target.mapping.$approval == null
 					? [
-							ctx.update.asset_mappings([
+							editCtx.update.asset_mappings([
 								{
 									target: { id: target.mapping.id, revision: target.mapping.revision },
 									set: { item_id: newItemId }
@@ -880,7 +927,7 @@
 					: []),
 				...(nextLines && singleEstimate && canEditCosting && !costingLocked
 					? [
-							ctx.update.cost_estimates([
+							editCtx.update.cost_estimates([
 								{
 									target: { id: singleEstimate.id, revision: singleEstimate.revision },
 									set: { bim_assets: nextLines }
@@ -902,12 +949,14 @@
 	function startAnalyzeRun(phase: 'all' | 'prepare' | 'cost' = 'all') {
 		if (takeoffWriter.pending || analyzer.pending || !projectBimFile) return;
 		if (record.bim_takeoff == null) {
-			runTakeoff(takeOff(record.id, ctx.file_url(projectBimFile)));
+			if (!takeoffCtx) return;
+			runTakeoff(takeOff(takeoffCtx, record.id, ctx.file_url(projectBimFile)));
 			return;
 		}
+		if (!analyzeCtx) return;
 		const baselineAt = record.bim_summary?.analyzed_at ?? null;
 		analyzer.run(
-			ctx.run('analyze_bim_file', {
+			analyzeCtx.run('analyze_bim_file', {
 				project_id: record.id,
 				phase: canPrice || phase === 'prepare' ? phase : 'prepare'
 			}),
@@ -919,10 +968,14 @@
 		);
 	}
 
-	const takeOff = (projectId: Id<'projects'>, source: File | string) =>
+	const takeOff = (
+		writeCtx: NonNullable<typeof takeoffCtx>,
+		projectId: Id<'projects'>,
+		source: File | string
+	) =>
 		Effect.suspend(() => {
 			pipeline = { status: 'streaming', notice: null };
-			return storeProjectTakeoff(ctx, projectId, source, (progress) => {
+			return storeProjectTakeoff(writeCtx, projectId, source, (progress) => {
 				pipeline = { status: 'streaming', notice: takeoffProgressText(t, progress) };
 			});
 		}).pipe(
@@ -965,18 +1018,19 @@
 		if (!(target instanceof HTMLInputElement)) return;
 		const file = target.files?.[0];
 		target.value = '';
-		if (!file || takeoffWriter.pending) return;
+		const uploadCtx = uploadBimCtx;
+		if (!file || !uploadCtx || takeoffWriter.pending) return;
 		pipeline = { status: 'uploading' };
 		const projectId = record.id;
 		const revision = record.revision;
 		runTakeoff(
 			Effect.gen(function* () {
-				const bim_file = yield* ctx.upload(file, 'projects.bim_file');
-				const stored = yield* ctx.update.projects([
+				const bim_file = yield* uploadCtx.upload(file, 'projects.bim_file');
+				const stored = yield* uploadCtx.update.projects([
 					{ target: { id: projectId, revision }, set: { bim_file } }
 				]);
 
-				return stored.kind === 'committed' ? yield* takeOff(projectId, file) : stored;
+				return stored.kind === 'committed' ? yield* takeOff(uploadCtx, projectId, file) : stored;
 			})
 		);
 	}
@@ -1077,7 +1131,7 @@
 						focusedRowKey = null;
 						onFocusChange(null);
 					}}
-					onOpenTask={(taskId) => open_record('tasks', taskId)}
+					onOpenTask={(taskId) => ctx.open('tasks', taskId)}
 					{...viewerExcludeClasses ? { excludeClasses: viewerExcludeClasses } : {}}
 				/>
 			{:catch error}
@@ -1109,7 +1163,7 @@
 			hint={t('bim.open_task')}
 			onclick={(e) => {
 				e.stopPropagation();
-				open_record('tasks', row.id);
+				ctx.open('tasks', row.id);
 			}}
 		>
 			<Icon name="lucide:maximize-2" class="size-3.5" />

@@ -80,6 +80,7 @@ export default automation({
 		}
 	},
 	policies: ['fleet_automation'],
+	starters: ['fleet_operations', 'fleet_configuration'],
 	run: function* (_input, ctx) {
 		const sys_integration = yield* ctx.query.sys_integration({
 			name: 'default',

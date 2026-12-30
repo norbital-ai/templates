@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { everyPage, type PageContext } from '@norbital-ai/fuselage/page';
+	import { everyPage, type AppPageContext, type PageContext } from '@norbital-ai/fuselage/page';
 	import type { Id, ListRow, Row } from '@norbital-ai/fuselage';
 	import {
 		Popover,
@@ -16,7 +16,6 @@
 		Table,
 		Tabs,
 		TimeInput,
-		open_record,
 		type MapPin,
 		type MapRoute
 	} from '@norbital-ai/ui';
@@ -27,14 +26,23 @@
 	import { formatInstant, toInstant } from '../../service/pool/io.ts';
 	import { onRow, onSelection, type RowAct } from '../../lib/row-actions.js';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'scheduling', 'schedule'> } = $props();
 	const uid = $props.id();
 	const t = (...args: Parameters<PageContext['t']>) => ctx.t(...args);
 	const zone = $derived(ctx.tz);
 	const dayClock = $derived(ctx.clock('day'));
 	const hourClock = $derived(ctx.clock('hour'));
-	const canUpdate = $derived(ctx.catalog?.appointments?.update !== undefined);
-	const canCreateBooking = $derived(ctx.catalog?.bookings?.create !== undefined);
+	const recoveryCtx = $derived(
+		ctx.with({
+			run: [
+				'appointments_recommend',
+				'appointments_rebook',
+				'appointments_answer_shift',
+				'appointments_cancel'
+			]
+		})
+	);
+	const createBookingCtx = $derived(ctx.with({ create: ['bookings'] }));
 
 	type Appointment = Row<'appointments'>;
 	const word = (
@@ -77,8 +85,8 @@
 		description: t('app.schedule.mark_shift_confirmed_description'),
 		run: (targets) => ctx.run('appointments_answer_shift', { targets, answer: 'confirmed' })
 	});
-	const recovery = $derived(canUpdate ? [recommend, accept, unavailable, cancel] : []);
-	const shiftRecovery = $derived(canUpdate ? [confirmShift, unavailable] : []);
+	const recovery = $derived(recoveryCtx ? [recommend, accept, unavailable, cancel] : []);
+	const shiftRecovery = $derived(recoveryCtx ? [confirmShift, unavailable] : []);
 
 	let scheduleView = $state<'board' | 'list'>('board');
 	let dayOverride = $state<string | null>(null);
@@ -205,7 +213,7 @@
 	);
 	const openProvider = (id: string) => {
 		const under = onMap.find((provider) => provider === id);
-		if (under === undefined) open_record('providers', id);
+		if (under === undefined) ctx.open('providers', id);
 		else toggle({ kind: 'provider', id: under });
 	};
 
@@ -252,10 +260,10 @@
 			on_change={(next: string | null) => (dayOverride = next ?? dayClock.today)}
 		/>
 	</FieldControl>
-	{#if canCreateBooking}
+	{#if createBookingCtx}
 		<Button
 			variant="brand"
-			onclick={() => open_record('bookings', 'new')}
+			onclick={() => createBookingCtx.open('bookings', 'new')}
 			{@attach ctx.ui.landmarks?.anchor('new_booking')}
 		>
 			<Icon name="lucide:plus" />
@@ -377,7 +385,7 @@
 		row_class={(row) =>
 			focusedOn(row.id, row.provider) ? 'bg-accent/40 [&>td]:bg-accent' : undefined}
 		on_open={(row) => toggle({ kind: 'appointment', id: row.id })}
-		actions={[{ label: t('app.schedule.open'), run: (row) => open_record('appointments', row.id) }]}
+		actions={[{ label: t('app.schedule.open'), run: (row) => ctx.open('appointments', row.id) }]}
 	/>
 {/snippet}
 

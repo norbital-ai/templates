@@ -30,7 +30,7 @@
 		voiceModel,
 		labelMap = new Map()
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<'sales'>;
 		audio: FileRef | null | undefined;
 		segments: readonly Segment[] | null | undefined;
 		/** This recording's separated speakers, as the meeting page reads them for all its recordings. */

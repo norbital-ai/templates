@@ -1,10 +1,10 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import type { RecordSection } from '@norbital-ai/ui';
 	import { EmptyState, RecordShell } from '@norbital-ai/ui';
 	import { AppShell, Bound } from '@norbital-ai/ui/layout';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'configuration', 'settings'> } = $props();
 	const t = ctx.t;
 	const settings = ctx.query.workspace_settings({ name: 'default', limit: 1 });
 	const row = $derived(settings.current?.rows[0] ?? null);

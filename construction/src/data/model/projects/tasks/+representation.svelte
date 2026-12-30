@@ -1,7 +1,12 @@
 <script lang="ts">
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { id_of, type FileRef, type Row } from '@norbital-ai/fuselage';
-	import { everyPage, type PageContext } from '@norbital-ai/fuselage/page';
+	import {
+		everyPage,
+		type ModelPageContext,
+		type ModelRecordView,
+		type PageContext
+	} from '@norbital-ai/fuselage/page';
 	import { create_clipboard } from '@norbital-ai/ui/behaviors';
 	import {
 		Bound,
@@ -29,10 +34,8 @@
 		Icon,
 		Image,
 		Input,
-		open_record,
 		Picker,
 		RecordShell,
-		type RecordView,
 		RichMarkdownEditor,
 		Section,
 		SegmentedControl,
@@ -70,7 +73,7 @@
 		return `${from} → ${to}`;
 	}
 
-	let { view, ctx }: { view: RecordView<'tasks'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'tasks'>; ctx: ModelPageContext<'tasks'> } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const rawT = (key: string): string => {
 		const words: { t(k: string): string } = ctx;
@@ -78,13 +81,15 @@
 	};
 
 	const record = $derived(view.mode !== 'create' ? view.record : null);
-	const canEditTask = $derived(ctx.catalog?.tasks?.update !== undefined);
-	const canCreateTask = $derived(ctx.catalog?.tasks?.create !== undefined);
+	const editTaskCtx = $derived(
+		ctx.with({ update: { tasks: ['title', 'description', 'attachments'] } })
+	);
+	const createTaskCtx = $derived(ctx.with({ create: ['tasks'] }));
 
 	const controller = use_record_controller();
 	const liveForm = $derived(controller?.current ?? null);
 	const isReadOnly = $derived(
-		record !== null && (view.mode === 'view' || !canEditTask || controller?.historical === true)
+		record !== null && (view.mode === 'view' || !editTaskCtx || controller?.historical === true)
 	);
 	const fixedProject = $derived(
 		record?.project_id ??
@@ -299,8 +304,8 @@
 		'size' in value &&
 		typeof value.size === 'number';
 
-	const uploadDescriptionImage = (file: File) =>
-		ctx.upload(file, 'tasks.attachments').pipe(
+	const uploadDescriptionImage = (uploadCtx: NonNullable<typeof editTaskCtx>, file: File) =>
+		uploadCtx.upload(file, 'tasks.attachments').pipe(
 			Effect.tap((ref) =>
 				Effect.sync(() => {
 					if (!liveForm) return;
@@ -309,7 +314,7 @@
 					liveForm.set('attachments', [...kept, ref]);
 				})
 			),
-			Effect.map((ref) => ctx.file_url(ref))
+			Effect.map((ref) => uploadCtx.file_url(ref))
 		);
 
 	const formatPeriod = (
@@ -412,7 +417,7 @@
 				variant="ghost"
 				class="max-w-44 min-w-0 shrink justify-start px-1.5"
 				hint={projectRef?.project_name ?? t('models.tasks.fields.project_id')}
-				onclick={() => open_record('projects', record.project_id)}
+				onclick={() => ctx.open('projects', record.project_id)}
 			>
 				<Icon name="lucide:building-2" class="size-3.5 shrink-0 text-muted-foreground" />
 				<span class="truncate">
@@ -425,7 +430,7 @@
 					variant="ghost"
 					class="max-w-60 min-w-0 shrink justify-start px-1.5"
 					hint={`${parentTask.task_code} ${parentTask.title}`}
-					onclick={() => open_record('tasks', parentTask.id)}
+					onclick={() => ctx.open('tasks', parentTask.id)}
 				>
 					<span class="shrink-0 font-mono text-xs text-muted-foreground">
 						{parentTask.task_code}
@@ -500,7 +505,9 @@
 						autofocus={record === null}
 						placeholder={t('tasks.description_placeholder')}
 						aria-label={t('models.tasks.fields.description')}
-						upload={uploadDescriptionImage}
+						{...editTaskCtx
+							? { upload: (file: File) => uploadDescriptionImage(editTaskCtx, file) }
+							: {}}
 						on_change={(next) => liveForm?.set('description', next === '' ? null : next)}
 					/>
 
@@ -531,7 +538,7 @@
 			</Center>
 		</Scroll>
 
-		{#if record !== null && (subTasks.length > 0 || (record.wbs_path && canCreateTask))}
+		{#if record !== null && (subTasks.length > 0 || (record.wbs_path && createTaskCtx))}
 			<div class="shrink-0 border-t border-border pt-3">
 				<Stack gap="xs">
 					<Cluster align="center" justify="between" gap="xs">
@@ -545,7 +552,7 @@
 								{subTasksQuery?.current ? `${subTasksDone}/${subTasks.length}` : '—'}
 							</span>
 						</Button>
-						{#if canCreateTask}
+						{#if createTaskCtx}
 							<Button
 								size="icon"
 								variant="ghost"
@@ -568,7 +575,7 @@
 													<button
 														type="button"
 														class="w-full px-3 py-2 text-left transition-colors hover:bg-muted"
-														onclick={() => open_record('tasks', sub.id)}
+														onclick={() => ctx.open('tasks', sub.id)}
 													>
 														<Inline align="center" justify="between" gap="sm">
 															<Inline align="center" gap="sm">
@@ -867,9 +874,9 @@
 		</Form>
 	</RecordShell>
 	<Sheet open={subtaskSheetOpen} on_open_change={(open) => !open && (subtaskSheetOpen = false)}>
-		{#if subtaskSheetOpen}
+		{#if subtaskSheetOpen && createTaskCtx}
 			<RecordShell
-				{ctx}
+				ctx={createTaskCtx}
 				of="tasks"
 				mode="create"
 				values={{
@@ -883,9 +890,9 @@
 			/>
 		{/if}
 	</Sheet>
-{:else if view.mode === 'create'}
-	<RecordShell {ctx} of="tasks" mode="create" values={view.values}>
-		<Form {ctx} of="tasks" mode="create" values={view.values} size="fill">
+{:else if view.mode === 'create' && createTaskCtx}
+	<RecordShell ctx={createTaskCtx} of="tasks" mode="create" values={view.values}>
+		<Form ctx={createTaskCtx} of="tasks" mode="create" values={view.values} size="fill">
 			{@render twoPaneBody()}
 		</Form>
 	</RecordShell>

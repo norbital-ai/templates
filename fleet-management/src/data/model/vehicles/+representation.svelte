@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
 	import { Cluster, Column, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
 	import {
 		Badge,
@@ -7,19 +7,19 @@
 		Form,
 		RecordForm,
 		RecordShell,
-		type RecordView,
 		Section,
 		Sheet,
 		Show,
-		Table,
-		open_record
+		Table
 	} from '@norbital-ai/ui';
 	import { computeTcoSummary, RECENT_FUEL_LOGS } from '../../../service/analytics/+service.ts';
 	import VehicleMapTab from './vehicle-map-tab.svelte';
 
-	let { view, ctx }: { view: RecordView<'vehicles'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'vehicles'>; ctx: ModelPageContext<'vehicles'> } =
+		$props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
+	const opsCtx = $derived(ctx.for('fleet_operations', 'fleet_configuration'));
 
 	let createSheet = $state<'vehicle_logs' | 'fleet_alerts' | null>(null);
 
@@ -96,7 +96,7 @@
 				<button
 					type="button"
 					class="cursor-pointer rounded-control"
-					onclick={() => open_record('geofences', zone.id)}
+					onclick={() => ctx.open('geofences', zone.id)}
 				>
 					<Badge variant="outline">{zone.code} · {zone.name}</Badge>
 				</button>
@@ -249,7 +249,7 @@
 			order_by={{ occurred_at: 'desc' }}
 			toolbar={{
 				title: false,
-				new: ctx.catalog?.vehicle_logs?.create ? () => (createSheet = 'vehicle_logs') : false
+				new: opsCtx !== null ? () => (createSheet = 'vehicle_logs') : false
 			}}
 			columns={[
 				'log_number',
@@ -298,7 +298,7 @@
 			order_by={{ recorded_at: 'desc' }}
 			toolbar={{
 				title: false,
-				new: ctx.catalog?.fleet_alerts?.create ? () => (createSheet = 'fleet_alerts') : false
+				new: opsCtx !== null ? () => (createSheet = 'fleet_alerts') : false
 			}}
 			columns={[
 				'alert_number',
@@ -332,9 +332,9 @@
 	</RecordShell>
 
 	<Sheet open={createSheet !== null} on_open_change={(open) => !open && (createSheet = null)}>
-		{#if createSheet === 'vehicle_logs'}
+		{#if createSheet === 'vehicle_logs' && opsCtx !== null}
 			<RecordShell
-				{ctx}
+				ctx={opsCtx}
 				of="vehicle_logs"
 				mode="create"
 				values={{
@@ -344,9 +344,9 @@
 				}}
 				on_done={() => (createSheet = null)}
 			/>
-		{:else if createSheet === 'fleet_alerts'}
+		{:else if createSheet === 'fleet_alerts' && opsCtx !== null}
 			<RecordShell
-				{ctx}
+				ctx={opsCtx}
 				of="fleet_alerts"
 				mode="create"
 				values={{ vehicle_id: record.id }}

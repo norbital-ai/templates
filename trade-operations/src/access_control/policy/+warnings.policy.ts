@@ -1,6 +1,8 @@
 import { policy } from '@norbital-ai/fuselage';
 
 export default policy({
+	audience: 'system',
+	extends: ['reports'],
 	description:
 		'Lets the warnings find who to tell, remember what was told, and clear away a reservation whose date has passed.',
 	grants: {

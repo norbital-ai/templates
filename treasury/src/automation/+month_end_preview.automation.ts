@@ -70,6 +70,7 @@ export default automation({
 		}
 	},
 	policies: ['reports'],
+	starters: ['treasury', 'finance', 'viewer'],
 	run: function* (input, ctx) {
 		const month = monthStart(input.month);
 		const stored = (yield* ctx.query.month_end({

@@ -1,45 +1,58 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Combobox, Field, RecordForm, Section, type RecordView } from '@norbital-ai/ui';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
+	import { Combobox, Field, RecordForm, Section } from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
 	import { CHAT_DRIVERS, resolveDeliveryChannel } from '../../../service/channel/+service.ts';
 
-	let { ctx, view }: { ctx: PageContext; view: RecordView<'portfolio_settings'> } = $props();
+	let {
+		ctx,
+		view
+	}: {
+		ctx: ModelPageContext<'portfolio_settings'>;
+		view: ModelRecordView<'portfolio_settings'>;
+	} = $props();
 	const t = ctx.t;
 	const AUTO = '__auto__';
 
-	const envoyRead = ctx.query.sys_envoy({
-		name: 'default',
-		where: { active: { eq: true } },
-		limit: 100,
-		omit: ['task', 'policies']
-	});
-	const deploymentRead = ctx.query.sys_envoy_channel({
-		name: 'default',
-		where: { active: { eq: true } },
-		limit: 100
-	});
-	const accountRead = ctx.query.sys_integration({
-		name: 'default',
-		where: {
-			active: { eq: true },
-			owner: { is_null: true },
-			integration: { in: [...CHAT_DRIVERS] }
-		},
-		limit: 100
-	});
-	const failure = $derived(envoyRead.error ?? deploymentRead.error ?? accountRead.error);
+	const manageCtx = $derived(ctx.for('portfolio_manage'));
+	const envoyRead = $derived(
+		manageCtx?.query.sys_envoy({
+			name: 'default',
+			where: { active: { eq: true } },
+			limit: 100,
+			omit: ['task', 'policies']
+		})
+	);
+	const deploymentRead = $derived(
+		manageCtx?.query.sys_envoy_channel({
+			name: 'default',
+			where: { active: { eq: true } },
+			limit: 100
+		})
+	);
+	const accountRead = $derived(
+		manageCtx?.query.sys_integration({
+			name: 'default',
+			where: {
+				active: { eq: true },
+				owner: { is_null: true },
+				integration: { in: [...CHAT_DRIVERS] }
+			},
+			limit: 100
+		})
+	);
+	const failure = $derived(envoyRead?.error ?? deploymentRead?.error ?? accountRead?.error);
 	const incomplete = $derived(
 		[envoyRead, deploymentRead, accountRead].some(
-			(one) => one.current !== undefined && one.current.next !== null
+			(one) => one?.current !== undefined && one.current.next !== null
 		)
 	);
 
 	const deliveryFor = (chosen: string | null) => {
 		if (
-			envoyRead.current === undefined ||
-			deploymentRead.current === undefined ||
-			accountRead.current === undefined
+			envoyRead?.current === undefined ||
+			deploymentRead?.current === undefined ||
+			accountRead?.current === undefined
 		)
 			return null;
 		const { channels, resolution } = resolveDeliveryChannel({

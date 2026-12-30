@@ -72,6 +72,7 @@ export default automation({
 	batch: '60s',
 	concurrency: { max: 1 },
 	policies: ['reports', 'commission'],
+	starters: ['finance'],
 	run: function* (input, ctx) {
 		const { rows: runs } = yield* ctx.query.commission_runs({
 			name: 'row',

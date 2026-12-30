@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { id_of } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
 	import { Column, Grid, Inline } from '@norbital-ai/ui/layout';
 	import {
 		Button,
@@ -9,19 +9,21 @@
 		Icon,
 		Picker,
 		RecordForm,
-		type RecordView,
 		Section,
 		use_act,
 		use_record_controller
 	} from '@norbital-ai/ui';
 	import { Option, Schema } from 'effect';
 
-	let { view, ctx }: { view: RecordView<'fleet_alerts'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'fleet_alerts'>; ctx: ModelPageContext<'fleet_alerts'> } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const controller = use_record_controller();
 	const liveForm = $derived(controller?.current ?? null);
-	const mayUpdate = $derived(ctx.catalog?.fleet_alerts?.update !== undefined);
+	const opsCtx = $derived(ctx.for('fleet_operations', 'fleet_configuration'));
 	const move = use_act(ctx);
 
 	const fixedVehicle = $derived(
@@ -48,9 +50,9 @@
 	);
 
 	function transitionTo(next: 'acknowledged' | 'resolved'): void {
-		if (record === null) return;
+		if (record === null || opsCtx === null) return;
 		move.run(
-			ctx.update.fleet_alerts([
+			opsCtx.update.fleet_alerts([
 				{ target: { id: record.id, revision: record.revision }, set: { status: next } }
 			])
 		);
@@ -58,7 +60,7 @@
 </script>
 
 {#snippet alertActions()}
-	{#if record !== null && mayUpdate && (record.status === 'open' || record.status === 'acknowledged')}
+	{#if record !== null && opsCtx !== null && (record.status === 'open' || record.status === 'acknowledged')}
 		<Inline gap="xs" align="center">
 			{#if record.status === 'open'}
 				<Button

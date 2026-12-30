@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Badge,
@@ -13,7 +13,6 @@
 		Icon,
 		Image,
 		Input,
-		open_record,
 		Picker,
 		SegmentedControl,
 		type SegmentedOption,
@@ -72,7 +71,7 @@
 		onDownloadCleanIfc,
 		onProposalDecided
 	}: {
-		ctx: PageContext;
+		ctx: ModelPageContext<'projects'>;
 		extracted: ExtractedBimModel | null;
 		mappings: readonly AssetMappingRef[];
 		estimateLines: readonly BimTakeoffLine[];
@@ -742,7 +741,7 @@
 				<Cluster justify="between" align="center" gap="xs">
 					{#if item.mapping}
 						{@const mappingId = item.mapping.id}
-						<Button variant="ghost" onclick={() => open_record('asset_mappings', mappingId)}>
+						<Button variant="ghost" onclick={() => ctx.open('asset_mappings', mappingId)}>
 							<Icon name="lucide:arrow-up-right" class="size-3.5" />
 							{t('bim_review.open_record')}
 						</Button>

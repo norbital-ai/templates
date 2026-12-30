@@ -22,8 +22,8 @@
 	// What is wrong with an order, one line each, behind an icon and their count on the heading of its lines: a record that
 	// could not be read, the customer's credit, goods that will not be there, and more than the team may sell that day.
 	// The server refuses the last; the others are the reader's to judge.
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Button, format, Icon, open_record, Popover } from '@norbital-ai/ui';
+	import type { ModelPageContext } from '@norbital-ai/fuselage/page';
+	import { Button, format, Icon, Popover } from '@norbital-ai/ui';
 	import { Inline, Stack } from '@norbital-ai/ui/layout';
 	import { releaseStatus } from '../../../service/credit_release/+service.js';
 	import type { OrderImpact } from '../../../lib/order-impact.svelte.js';
@@ -37,7 +37,7 @@
 		credit,
 		releases
 	}: {
-		ctx: PageContext;
+		ctx: ModelPageContext<'orders'>;
 		impact: OrderImpact;
 		/** What the form would sell; `null` while it writes nothing. */
 		selling: SellingNow | null;
@@ -48,6 +48,17 @@
 		releases: readonly OrderRelease[];
 	} = $props();
 
+	const releaseOpenCtx = $derived(
+		ctx.for(
+			'manager',
+			'finance',
+			'sales',
+			'sales_all_orders',
+			'procurement_all_orders',
+			'logistics',
+			'$approval'
+		)
+	);
 	const limit = sellingLimit(ctx, () => selling);
 	const day = (value: string) => format({ kind: 'date' }, value, { locale: ctx.locale });
 	const problems = $derived.by((): readonly Problem[] => {
@@ -122,8 +133,11 @@
 				{#each problems as { key, text, release } (key)}
 					<Inline align="center" justify="between" gap="sm">
 						<p class="text-sm text-destructive">{text}</p>
-						{#if release}
-							<Button variant="outline" onclick={() => open_record('credit_releases', release)}>
+						{#if release && releaseOpenCtx !== null}
+							<Button
+								variant="outline"
+								onclick={() => releaseOpenCtx.open('credit_releases', release)}
+							>
 								{ctx.t('component.order_credit_open_release')}
 							</Button>
 						{/if}

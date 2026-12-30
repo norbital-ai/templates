@@ -48,6 +48,7 @@ export default automation({
 		}
 	},
 	policies: ['delivery_tracking'],
+	starters: ['fleet_tracking'],
 	run: function* (input, ctx) {
 		const token = input.token.trim();
 		if (token === '') return { delivery: null };

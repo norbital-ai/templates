@@ -19,9 +19,9 @@ const punchable = {
  * self-service or by HR.
  */
 export default policy({
+	audience: 'kiosk',
 	description:
 		'Attendance-kiosk device access: the attendance kiosk only. It reads the people of non-confidential companies to recognise them and asks the server to record a punch; it writes nothing and enrols no face.',
-	capabilities: { apps: ['attendance'], automations: ['kiosk_punch'] },
 	grants: {
 		employee_profile: {
 			queries: {

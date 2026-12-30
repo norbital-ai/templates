@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { id_of } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
 	import {
 		Alert,
@@ -10,7 +10,6 @@
 		Picker,
 		RecordForm,
 		RecordShell,
-		type RecordView,
 		Section,
 		Sheet,
 		Table,
@@ -22,8 +21,19 @@
 	import CatalogLinesEditor from '../../../../lib/CatalogLinesEditor.svelte';
 	import { decodePricedLines } from '../../../../service/commercial_lines/+service.js';
 
-	let { view, ctx }: { view: RecordView<'contracts'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'contracts'>; ctx: ModelPageContext<'contracts'> } =
+		$props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
+	const linesEditorCtx = $derived(
+		ctx.with({
+			query: {
+				item_matrix: 'price_list',
+				cost_estimates: 'takeoff',
+				contracts: 'ledger',
+				commercial_documents: 'ledger'
+			}
+		})
+	);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const controller = use_record_controller();
 	const liveForm = $derived(controller?.current ?? null);
@@ -60,8 +70,9 @@
 		| { kind: 'transaction'; doc_type: 'delivery_order' | 'invoice' | 'progress_claim' }
 		| { kind: 'variation' };
 	let childSheet = $state<ChildSheet>(null);
-	const canCreateTx = $derived(ctx.catalog?.commercial_documents?.create !== undefined);
-	const canCreateVo = $derived(ctx.catalog?.contracts?.create !== undefined);
+	const createTxCtx = $derived(ctx.with({ create: ['commercial_documents'] }));
+	const claimCtx = $derived(ctx.with({ run: ['generate_payment_claim'] }));
+	const createVoCtx = $derived(ctx.with({ create: ['contracts'] }));
 	const txDirection = $derived(record?.direction === 'upstream' ? 'inflow' : 'outflow');
 	const activeContractType = $derived(
 		String(liveForm?.get('contract_type') ?? record?.contract_type ?? 'subcontract')
@@ -88,9 +99,9 @@
 		<Alert.Root variant="destructive">
 			<Alert.Title>{decoded.error}</Alert.Title>
 		</Alert.Root>
-	{:else}
+	{:else if linesEditorCtx}
 		<CatalogLinesEditor
-			{ctx}
+			ctx={linesEditorCtx}
 			value={decoded.lines}
 			disabled={field.disabled}
 			projectId={scopedProject}
@@ -169,39 +180,41 @@
 			order_by={{ issue_date: 'desc' }}
 			toolbar={{
 				title: t('commercial.tab_transactions'),
-				actions: canCreateTx
-					? [
-							{
-								icon: 'lucide:truck',
-								name: t('commercial.new_do'),
-								run: () => {
-									childSheet = { kind: 'transaction', doc_type: 'delivery_order' };
+				actions: [
+					...(createTxCtx
+						? [
+								{
+									icon: 'lucide:truck',
+									name: t('commercial.new_do'),
+									run: () => {
+										childSheet = { kind: 'transaction', doc_type: 'delivery_order' };
+									}
+								},
+								{
+									icon: 'lucide:receipt',
+									name: t('commercial.new_invoice'),
+									run: () => {
+										childSheet = { kind: 'transaction', doc_type: 'invoice' };
+									}
 								}
-							},
-							{
-								icon: 'lucide:receipt',
-								name: t('commercial.new_invoice'),
-								run: () => {
-									childSheet = { kind: 'transaction', doc_type: 'invoice' };
+							]
+						: []),
+					...(claimCtx && record.direction === 'upstream'
+						? [
+								{
+									icon: 'lucide:file-plus-2',
+									name: t('commercial.draft_claim'),
+									description: t('commercial.draft_claim_desc'),
+									run: () =>
+										claimCtx.run('generate_payment_claim', {
+											project_id: record.project_id,
+											contract_id: record.id
+										})
 								}
-							},
-							...(record.direction === 'upstream'
-								? [
-										{
-											icon: 'lucide:file-plus-2',
-											name: t('commercial.draft_claim'),
-											description: t('commercial.draft_claim_desc'),
-											run: () =>
-												ctx.run('generate_payment_claim', {
-													project_id: record.project_id,
-													contract_id: record.id
-												})
-										}
-									]
-								: [])
-						]
-					: [],
-				new: canCreateTx
+							]
+						: [])
+				],
+				new: createTxCtx
 					? () =>
 							(childSheet = {
 								kind: 'transaction',
@@ -234,7 +247,7 @@
 			order_by={{ updated_at: 'desc' }}
 			toolbar={{
 				title: t('commercial.tab_vo'),
-				new: canCreateVo ? () => (childSheet = { kind: 'variation' }) : false
+				new: createVoCtx ? () => (childSheet = { kind: 'variation' }) : false
 			}}
 			columns={[
 				'contract_number',
@@ -300,9 +313,9 @@
 {/if}
 
 <Sheet open={childSheet !== null} on_open_change={(open) => !open && (childSheet = null)}>
-	{#if childSheet?.kind === 'transaction' && record}
+	{#if childSheet?.kind === 'transaction' && record && createTxCtx}
 		<RecordShell
-			{ctx}
+			ctx={createTxCtx}
 			of="commercial_documents"
 			mode="create"
 			values={{
@@ -315,9 +328,9 @@
 			}}
 			on_done={() => (childSheet = null)}
 		/>
-	{:else if childSheet?.kind === 'variation' && record}
+	{:else if childSheet?.kind === 'variation' && record && createVoCtx}
 		<RecordShell
-			{ctx}
+			ctx={createVoCtx}
 			of="contracts"
 			mode="create"
 			values={{

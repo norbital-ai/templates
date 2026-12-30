@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Row } from '@norbital-ai/fuselage';
-	import { everyPage, type PageContext } from '@norbital-ai/fuselage/page';
+	import { everyPage, type ModelPageContext, type PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Board,
@@ -24,7 +24,7 @@
 		onInspectBim,
 		onCreateTask
 	}: {
-		ctx: PageContext;
+		ctx: ModelPageContext<'projects'>;
 		record: Row<'projects'>;
 		today: string;
 		onInspectBim: (expressIds: readonly number[], label: string) => void;
@@ -32,6 +32,7 @@
 	} = $props();
 
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
+	const createTaskCtx = $derived(ctx.with({ create: ['tasks'] }));
 	const rawT = (key: string): string => {
 		const words: { t(k: string): string } = ctx;
 		return words.t(key);
@@ -160,7 +161,7 @@
 			title: t('programme.tasks_title'),
 			trailing: tasksViewToggle,
 			context: { project_id: record.id },
-			new: ctx.catalog?.tasks?.create ? () => onCreateTask({ project_id: record.id }) : false
+			new: createTaskCtx ? () => onCreateTask({ project_id: record.id }) : false
 		}}
 		columns={[
 			{ field: 'task_code', width: 88 },
@@ -191,7 +192,7 @@
 			trailing: tasksViewToggle,
 			select: false,
 			context: { project_id: record.id },
-			new: ctx.catalog?.tasks?.create ? () => onCreateTask({ project_id: record.id }) : false
+			new: createTaskCtx ? () => onCreateTask({ project_id: record.id }) : false
 		}}
 	/>
 {:else if tasksQuery?.error}
@@ -219,7 +220,7 @@
 			title: t('programme.tasks_title'),
 			trailing: tasksViewToggle,
 			context: { project_id: record.id },
-			new: ctx.catalog?.tasks?.create ? () => onCreateTask({ project_id: record.id }) : false
+			new: createTaskCtx ? () => onCreateTask({ project_id: record.id }) : false
 		}}
 	>
 		{#snippet children(shownTasks)}

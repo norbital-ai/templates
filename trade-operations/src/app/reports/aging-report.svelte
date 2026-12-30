@@ -11,7 +11,6 @@
 		Table,
 		TimeInput,
 		format,
-		open_record,
 		sum_money,
 		type Col,
 		type Kind
@@ -51,7 +50,7 @@
 		on,
 		on_change
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<'manager' | 'finance'>;
 		direction: 'sales' | 'purchasing';
 		on: PlainDate;
 		on_change: (on: string | null) => void;
@@ -68,17 +67,13 @@
 	);
 	// a limit is today's: it says nothing of an earlier day
 	const limits = $derived(
-		direction === 'sales' && on === day.today && ctx.catalog?.credit_snapshots
-			? ctx.query.credit_snapshots(creditRead)
-			: null
+		direction === 'sales' && on === day.today ? ctx.query.credit_snapshots(creditRead) : null
 	);
 	const plannedLinesRead = $derived(
-		isPlanned && ctx.catalog?.order_lines ? ctx.query.order_lines(plannedPayablesLinesRead) : null
+		isPlanned ? ctx.query.order_lines(plannedPayablesLinesRead) : null
 	);
 	const plannedInvoicesRead = $derived(
-		isPlanned && ctx.catalog?.transactions
-			? ctx.query.transactions(plannedPayablesInvoicesRead)
-			: null
+		isPlanned ? ctx.query.transactions(plannedPayablesInvoicesRead) : null
 	);
 	const plannedResult = $derived(
 		isPlanned && plannedLinesRead?.current && (!plannedInvoicesRead || plannedInvoicesRead.current)
@@ -301,7 +296,7 @@
 		selection_matrix_aggregation={{
 			unbilled_amount: sum_money(ctx.t('reports.aging.planned.unbilled_amount'))
 		}}
-		on_open={(row) => open_record('orders', row.order_id)}
+		on_open={(row) => ctx.open('orders', row.order_id)}
 		toolbar={{
 			title: ctx.t('reports.aging.planned.title'),
 			trailing: scopeBar,

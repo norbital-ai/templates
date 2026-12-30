@@ -6,15 +6,7 @@
 	 */
 	import type { Id } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import {
-		Badge,
-		Button,
-		Timeline,
-		cn,
-		format,
-		open_record,
-		type TimelineEntry
-	} from '@norbital-ai/ui';
+	import { Badge, Button, Timeline, cn, format, type TimelineEntry } from '@norbital-ai/ui';
 	import { Cluster, Stack } from '@norbital-ai/ui/layout';
 	import { inForce, leaves, type Change } from '../../../service/dated/+service.js';
 	import { LAW_DEPTH } from '../../../service/law_fold/+service.js';
@@ -27,8 +19,15 @@
 	import { familyLabel } from '../../../lib/ui/settings/family_label.js';
 	import { changeOf, standingChanges, type LawChange } from '../../../lib/ui/settings/law_save.js';
 
-	let { ctx, chain, today }: { ctx: PageContext; chain: readonly LawChange[]; today: string } =
-		$props();
+	let {
+		ctx,
+		chain,
+		today
+	}: {
+		ctx: PageContext<'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager'>;
+		chain: readonly LawChange[];
+		today: string;
+	} = $props();
 
 	/** Walks a folded law state along a `/`-separated leaf path; returns `undefined` when absent. */
 	const readAt = (state: JsonObject, path: string): Json | undefined => {
@@ -178,14 +177,11 @@
 			<Cluster gap="xs" justify="end">
 				{#if entry.finding}{@const finding = entry.finding}<Button
 						variant="outline"
-						onclick={() => open_record('statutory_finding', finding)}
+						onclick={() => ctx.open('statutory_finding', finding)}
 					>
 						{ctx.t('law_changes.open_finding')}
 					</Button>{/if}
-				<Button
-					variant="outline"
-					onclick={() => open_record('jurisdiction_change', entry.change.id)}
-				>
+				<Button variant="outline" onclick={() => ctx.open('jurisdiction_change', entry.change.id)}>
 					{ctx.t('law_changes.open_record')}
 				</Button>
 			</Cluster>

@@ -6,7 +6,11 @@ import { jsonObject } from '../../service/foundation/+service.js';
  * The laws of these jurisdictions, live: `on(code, day)` is the law in force on a day. A law is megabytes: a screen
  * names the ones it shows. Call during component initialisation.
  */
-export function pageLaws(ctx: Pick<PageContext, 'query'>, codes: () => readonly string[]) {
+type LawPageCtx = PageContext<
+	'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager' | '$approval'
+>;
+
+export function pageLaws(ctx: Pick<LawPageCtx, 'query'>, codes: () => readonly string[]) {
 	const jurisdiction = $derived(
 		ctx.query.jurisdiction({ name: 'default', where: { code: { in: [...codes()] } }, limit: 1000 })
 	);

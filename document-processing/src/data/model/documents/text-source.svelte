@@ -4,7 +4,7 @@ A Word, Excel or text file beside its values: its words or sheets on a plain pag
 -->
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { PageContextFor } from '@norbital-ai/fuselage/page';
 	import { EmptyState, Spinner } from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { observe_once } from '@norbital-ai/ui/effect';
@@ -14,7 +14,11 @@ A Word, Excel or text file beside its values: its words or sheets on a plain pag
 		ctx,
 		source,
 		quote
-	}: { ctx: PageContext; source: Id<'source_files'>; quote: string | null } = $props();
+	}: {
+		ctx: PageContextFor<{ run: ['show_source'] }>;
+		source: Id<'source_files'>;
+		quote: string | null;
+	} = $props();
 
 	const shown = observe_once(() => ctx.run('show_source', { source }));
 	/** The file runs no script: the frame is sandboxed, and only this page reaches into it. */

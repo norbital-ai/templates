@@ -18,8 +18,7 @@
 		Picker,
 		Section,
 		SegmentedControl,
-		format,
-		open_record
+		format
 	} from '@norbital-ai/ui';
 	import { Cluster, Column, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import type { ActivityKindChoice } from '../service/activity_timeline/+service.js';
@@ -34,7 +33,7 @@
 		initial = undefined,
 		on_done
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<'sales'>;
 		values?: Partial<InsertOf<'activities'>>;
 		initial?: ActivityKindChoice | undefined;
 		on_done?: (outcome: Outcome) => void;
@@ -138,7 +137,7 @@
 			const created = outcome.records.find(
 				(r: { model: string; id: string }) => r.model === 'activities'
 			);
-			if (created !== undefined) open_record('activities', created.id);
+			if (created !== undefined) ctx.open('activities', created.id);
 		}
 	}
 

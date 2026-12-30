@@ -1,10 +1,10 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { Table } from '@norbital-ai/ui';
 	import { Schema } from 'effect';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'trade_configuration', 'profiles'> } = $props();
 	const Handled = Schema.Array(Schema.Struct({ brand: Schema.Struct({ name: Schema.String }) }));
 	const namesOf = (value: unknown) =>
 		value === undefined

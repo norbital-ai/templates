@@ -234,7 +234,7 @@ Configurators and administrators can read `commission_rules`.
 ### Reports
 
 **Reports** (`src/app/reports/`) is a purely analytical app for Commercial Managers (`manager`), Finance (`finance`), and administrators. Operational read-only **Deliveries** (DOs & fulfilment) and **Invoices** (invoices & Contract & Settlement Ledger) sit under **Operations**, while **Delivery plan** overtakes **Stock** inside **Operations → Warehouse**. Reports reads what the syncs
-keep; nothing in it is stored a second time. The records behind it stay readable to whoever holds `all_orders`.
+keep; nothing in it is stored a second time. The records behind it stay readable to Commercial Managers (`manager`), Finance (`finance`), and teams assigned `sales_all_orders` or `procurement_all_orders`.
 
 - **Sales** and **Purchases** count a period by the order, the delivery (or receipt) or the invoice, by party, model,
   person or day, a currency at a time. Orders come from the orders here; goods and invoices from `trade_lines`. Cost and
@@ -276,22 +276,18 @@ returns, filed on the order (`order_files`), is the evidence of what was signed.
 
 ## 6. Access control
 
-The starting teams are seed rows (`seed/public/sys_team.json`) an administrator edits; each holds its own policy, and all but Configurators
-hold `all_orders` beside it:
+The starting teams are seed rows (`seed/public/sys_team.json`) an administrator edits; each team holds a single member policy:
 
-| Team                | Policy          | Scope                                                                                                       |
-| ------------------- | --------------- | ----------------------------------------------------------------------------------------------------------- |
-| Sales               | `sales`         | Own sales orders, lines, activities and files; own commission                                               |
-| Procurement         | `procurement`   | Supplier commitments and their changes                                                                      |
-| Commercial Managers | `manager`       | Their team's sales orders and every purchase order, approvals, Reports, order audit/void/close in Kingdee   |
-| Finance             | `finance`       | Payments, invoices, credit and aging notes, receivables, commission runs, order audit/void/close in Kingdee |
-| Logistics           | `logistics`     | Operational quantities; commercial fields masked via a query                                                |
-| Configurators       | `configuration` | Business defaults, floors, rules, selling limits, layouts, member profiles and the brands they handle       |
+| Team                | Policy                   | Scope                                                                                                                                          |
+| ------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Sales               | `sales`                  | Own sales orders, lines, activities and files; own commission (switch team to `sales_all_orders` — `extends: ['sales']` — to read every order) |
+| Procurement         | `procurement_all_orders` | Supplier commitments and their changes (`extends: ['procurement']`) plus read-only visibility across all orders and balances                   |
+| Commercial Managers | `manager`                | Every sales and purchase order, approvals, Reports, order audit/void/close in Kingdee                                                          |
+| Finance             | `finance`                | Payments, invoices, credit and aging notes, receivables, commission runs, every order read-only, order audit/void/close in Kingdee             |
+| Logistics           | `logistics`              | Operational quantities; commercial fields masked via narrow `logistics` / `unpriced` queries                                                   |
+| Configurators       | `configuration`          | Business defaults, floors, rules, selling limits, layouts, member profiles and the brands they handle                                          |
 
-The table is what each policy gives on its own. `all_orders` opens every order, price, cost, invoice, payment and
-credit figure to a team, read-only, whoever owns the record; without it a team is back to its own policy's scope. Commission
-is pay and stays personal: a salesperson reads their own; managers and Finance read everyone's. Every approval is a
-Commercial Manager's, and never the requester's own.
+Composed policies (`sales_all_orders` extending `sales`, `procurement_all_orders` extending `procurement`) replace multi-policy team stacking: an administrator swaps a team's single policy in **Settings → Organization → Teams** to widen or narrow order visibility. Commission is pay and stays personal: a salesperson reads their own; managers and Finance read everyone's. Every approval is a Commercial Manager's, and never the requester's own.
 
 Policies filter rows and choose queries; they never reshape a model. The `logistics` query removes
 commercial prices and totals while preserving quantities, dates and references. Direct permission executes; a

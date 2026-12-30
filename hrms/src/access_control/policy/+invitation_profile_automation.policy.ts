@@ -1,6 +1,7 @@
 import { policy } from '@norbital-ai/fuselage';
 
 export default policy({
+	audience: 'system',
 	description: 'Create employee profiles for staff invitations and link them when members join.',
 	grants: {
 		sys_invitation: { queries: { default: {} } },

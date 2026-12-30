@@ -385,6 +385,7 @@ export default automation({
 		force: { kind: 'bool', default: false }
 	},
 	policies: ['hq_automation'],
+	starters: ['sales'],
 	concurrency: { max: 10 },
 	agent: 'confirm',
 	run: function* (input, ctx) {

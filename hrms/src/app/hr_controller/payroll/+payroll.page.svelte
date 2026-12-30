@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { canManageHr } from '../../../service/hr_access/+service.js';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { EmptyState, Table, format } from '@norbital-ai/ui';
 	import CompanyScope from '../../../lib/ui/scopes/company_picker.svelte';
@@ -9,9 +8,10 @@
 	import { exportRunOvertimeReport } from '../../../data/model/payroll_run/service/exports/overtime_report_download.js';
 	import { exportSalaryListing } from '../../../data/model/payroll_run/service/exports/salary_listing_download.js';
 	import { periodLabel } from '../../../lib/ui/format/period_label.js';
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'hr_controller/payroll', 'payroll'> } = $props();
 
 	const scope = companyScope(ctx);
+	const createCtx = $derived(ctx.with({ create: ['payroll_run'] }));
 	let creating = $state(false);
 </script>
 
@@ -43,7 +43,7 @@
 			toolbar={{
 				export: false,
 				title: ctx.t('app.payroll.runs_title'),
-				new: canManageHr(ctx) ? () => (creating = true) : false,
+				new: createCtx !== null ? () => (creating = true) : false,
 				delete: true,
 				actions: [
 					{
@@ -74,6 +74,8 @@
 				'state'
 			]}
 		/>
-		<RunCreate {ctx} companyId={scope.id} bind:open={creating} />
+		{#if createCtx !== null}
+			<RunCreate ctx={createCtx} companyId={scope.id} bind:open={creating} />
+		{/if}
 	{/if}
 </AppShell>

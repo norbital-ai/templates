@@ -16,7 +16,6 @@
 		Timeline,
 		enum_text,
 		format,
-		open_record,
 		type TimelineEntry
 	} from '@norbital-ai/ui';
 	import { Cluster, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
@@ -40,12 +39,14 @@
 		contact,
 		allowNew = true
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<'crm' | 'sales' | '$approval'>;
 		company?: Id<'companies'>;
 		project?: Id<'projects'>;
 		contact?: Id<'contacts'>;
 		allowNew?: boolean;
 	} = $props();
+	const salesCtx = $derived(ctx.for('sales'));
+	const canCreate = $derived(allowNew && salesCtx !== null);
 	const scope = $derived(
 		project
 			? { project_id: { eq: project } }
@@ -170,7 +171,7 @@
 					}),
 					...(projectName ? [projectName] : [])
 				],
-				interaction: { kind: 'pick', onpick: () => open_record('activities', slice.id) },
+				interaction: { kind: 'pick', onpick: () => ctx.open('activities', slice.id) },
 				slice
 			};
 		})
@@ -203,7 +204,7 @@
 		)
 	);
 	watch(
-		() => ({ allowNew, key: storageKey, sheetOpen: createSheet !== null }),
+		() => ({ allowNew: canCreate, key: storageKey, sheetOpen: createSheet !== null }),
 		({ allowNew: enabled, key, sheetOpen }) => {
 			if (!enabled) {
 				draftLoader.cancel();
@@ -246,7 +247,7 @@
 	<Stack gap="md">
 		<Inline align="center" justify="between">
 			<h3 class="text-sm font-medium">{t('crm.section.activities')}</h3>
-			{#if allowNew}
+			{#if canCreate}
 				<Inline gap="xs" align="center">
 					{#if pendingDraft !== null}
 						<Popover.Root bind:open={draftOpen}>
@@ -351,7 +352,7 @@
 	</Stack>
 </Scroll>
 
-{#if allowNew && createSheet !== null}
+{#if salesCtx !== null && allowNew && createSheet !== null}
 	{@const initialKind = createSheet.initial}
 	<Sheet
 		open
@@ -362,7 +363,7 @@
 	>
 		{#await import('./ActivityCreate.svelte') then { default: ActivityCreate }}
 			<ActivityCreate
-				{ctx}
+				ctx={salesCtx}
 				values={{
 					...(company ? { company } : {}),
 					...(project ? { project_id: project } : {}),
@@ -376,7 +377,7 @@
 					const activity = outcome.records.find(
 						(record: { model: string; id: string }) => record.model === 'activities'
 					);
-					if (activity !== undefined) open_record('activities', activity.id);
+					if (activity !== undefined) salesCtx.open('activities', activity.id);
 				}}
 			/>
 		{:catch}

@@ -9,7 +9,6 @@
 		Button,
 		EmptyState,
 		Icon,
-		open_record,
 		ReadonlyMarkdown,
 		RecordShell,
 		Sheet,
@@ -23,8 +22,13 @@
 		ctx,
 		company,
 		project = null
-	}: { ctx: PageContext; company: Id<'companies'>; project?: Id<'projects'> | null } = $props();
+	}: {
+		ctx: PageContext<'crm' | 'sales' | '$approval'>;
+		company: Id<'companies'>;
+		project?: Id<'projects'> | null;
+	} = $props();
 	const t = ctx.t;
+	const salesCtx = $derived(ctx.for('sales'));
 	const read = $derived(
 		ctx.query.project_documents({
 			name: 'default',
@@ -56,10 +60,12 @@
 </script>
 
 {#snippet add()}
-	<Button variant="outline" onclick={() => (creating = true)}>
-		<Icon name="lucide:plus" class="size-3.5" />
-		{t('documents.new')}
-	</Button>
+	{#if salesCtx !== null}
+		<Button variant="outline" onclick={() => (creating = true)}>
+			<Icon name="lucide:plus" class="size-3.5" />
+			{t('documents.new')}
+		</Button>
+	{/if}
 {/snippet}
 
 {#if read.error}
@@ -120,7 +126,7 @@
 										size="icon"
 										title={t('documents.edit')}
 										aria-label={t('documents.edit')}
-										onclick={() => open_record('project_documents', row.id)}
+										onclick={() => ctx.open('project_documents', row.id)}
 									>
 										<Icon name="lucide:pencil" class="size-4" />
 									</Button>
@@ -156,9 +162,9 @@
 {/if}
 
 <Sheet open={creating} on_open_change={(shown) => (creating = shown)} title={t('documents.new')}>
-	{#if creating}
+	{#if creating && salesCtx !== null}
 		<RecordShell
-			{ctx}
+			ctx={salesCtx}
 			of="project_documents"
 			mode="create"
 			values={{ company, project_id: project, meeting_notes: takesNotes }}

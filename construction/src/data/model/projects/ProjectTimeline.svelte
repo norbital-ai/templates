@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { PlainDate, Row } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
 		EmptyState,
@@ -9,7 +9,6 @@
 		type SegmentedOption,
 		Surface,
 		enum_text,
-		open_record,
 		virtual_list
 	} from '@norbital-ai/ui';
 	import { create_slider } from '@norbital-ai/ui/behaviors';
@@ -80,7 +79,7 @@
 		today,
 		onInspectBim
 	}: {
-		ctx: PageContext;
+		ctx: ModelPageContext<'projects'>;
 		projectRange: { readonly from: string; readonly to: string | null } | null;
 		tasks: readonly TimelineTask[];
 		today: string;
@@ -816,7 +815,7 @@
 												type="button"
 												class="flex min-w-0 flex-1 items-center gap-1.5 text-left hover:underline"
 												title={barTip}
-												onclick={() => open_record('tasks', task.id)}
+												onclick={() => ctx.open('tasks', task.id)}
 											>
 												{#if task.is_milestone}
 													<Icon
@@ -878,7 +877,7 @@
 															? 'border-tone-success-border bg-tone-success-text'
 															: 'border-tone-warning-border bg-tone-warning-text'}"
 														style={`left: ${pos.left}%`}
-														onclick={() => open_record('tasks', task.id)}
+														onclick={() => ctx.open('tasks', task.id)}
 													></button>
 												{:else if isSummary}
 													<button
@@ -887,7 +886,7 @@
 														title={barTip}
 														class="absolute top-1/2 h-2 -translate-y-1/2 rounded-xs border border-primary/50 bg-primary/15 text-left transition-colors hover:brightness-95"
 														style={`left: ${pos.left}%; width: ${pos.width}%`}
-														onclick={() => open_record('tasks', task.id)}
+														onclick={() => ctx.open('tasks', task.id)}
 													>
 														<div
 															class="h-full rounded-xs bg-primary/70"
@@ -903,7 +902,7 @@
 															task.status
 														)}"
 														style={`left: ${pos.left}%; width: ${pos.width}%`}
-														onclick={() => open_record('tasks', task.id)}
+														onclick={() => ctx.open('tasks', task.id)}
 													>
 														<div
 															class="h-full rounded-inset {fillTone(task.status)}"

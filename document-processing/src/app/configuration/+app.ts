@@ -5,6 +5,7 @@ export default app({
 	description: 'app.configuration.description',
 	icon: 'lucide:sliders-horizontal',
 	banner: 'app-media/configuration.webp',
+	policies: ['configuration'],
 	pages: {
 		document_types: {
 			title: 'models.document_types.label',

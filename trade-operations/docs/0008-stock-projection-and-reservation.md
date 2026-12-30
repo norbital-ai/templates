@@ -884,7 +884,7 @@ How it is kept so (`othersRead` in `src/service/stock_availability/+service.ts`,
   direction, the warehouse, the dates and how a line stands; and only in sums (`aggregate`), bucketed by those and by
   when the line was placed, which is what decides who is short first on a shared day. So no order id, number, owner,
   customer or price reaches the reader.
-- The sums count every line, the reader's own too, so that whoever holds more than one policy counts nothing twice:
+- The sums count every line, the reader's own too, so that composed policies (`extends`) count nothing twice:
   what a page reads whole is taken back out of them, and what is left is others'. The two reads are live: a moment
   apart, a bucket the whole read already emptied is gone.
 

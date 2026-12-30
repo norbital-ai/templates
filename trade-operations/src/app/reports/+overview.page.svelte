@@ -2,19 +2,19 @@
 	// Purely analytical reports: Sales, Purchases, Receivables aging, Payables aging, Credit, and Inventory aging.
 	// Operational Delivery Plan lives in Warehouse; read-only Deliveries (DO) and Invoices live under Operations.
 	import { PlainDate } from '@norbital-ai/fuselage';
-	import { ConnectionBadge, type PageContext } from '@norbital-ai/fuselage/page';
-	import { EmptyState, Tabs } from '@norbital-ai/ui';
+	import { ConnectionBadge, type AppPageContext } from '@norbital-ai/fuselage/page';
+	import { Tabs } from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import { periodSteps } from '../../service/period/+service.js';
 	import { tradeBases } from '../../service/trade_reports/+service.js';
 	import TradeReport from './trade-report.svelte';
-	import { basesFor, buysOnly, type TradePeriod } from '../../lib/reports/trade-period.js';
+	import type { TradePeriod } from '../../lib/reports/trade-period.js';
 	import AgingReport from './aging-report.svelte';
 	import CreditReport from './credit-report.svelte';
 	import StockAging from './stock-aging.svelte';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'reports', 'overview'> } = $props();
 	const day = ctx.clock('day');
 	const parseOptDate = (value: string | null): PlainDate | null =>
 		value ? (PlainDate.parse(value) ?? null) : null;
@@ -27,25 +27,11 @@
 		on: parseOptDate(linked.get('on'))
 	});
 	let as_of = $state<PlainDate>(parseOptDate(linked.get('as_of')) ?? day.today);
-	const procurementOnly = $derived(buysOnly(ctx));
-	const ages = $derived(Boolean(ctx.catalog?.account_entries));
-	const shown = $derived({
-		sales: basesFor(ctx, 'sales').length > 0,
-		purchases: basesFor(ctx, 'purchasing').length > 0,
-		aging: ages && !procurementOnly,
-		payables: ages,
-		credit: !procurementOnly && (ages || Boolean(ctx.catalog?.credit_snapshots)),
-		stock: Boolean(ctx.catalog?.stock_snapshots)
-	});
 	const tabNames = ['sales', 'purchases', 'aging', 'payables', 'credit', 'stock'] as const;
 	let chosenTab = $state<string | null>(linked.get('tab'));
-	const tab = $derived(
-		tabNames.find((name) => name === chosenTab && shown[name]) ??
-			tabNames.find((name) => shown[name]) ??
-			null
-	);
+	const tab = $derived(tabNames.find((name) => name === chosenTab) ?? tabNames[0]);
 	watch([() => tab, () => as_of, () => period], () => {
-		if (!tab || typeof history === 'undefined' || typeof location === 'undefined') return;
+		if (typeof history === 'undefined' || typeof location === 'undefined') return;
 		const url = new URL(location.href),
 			q = url.searchParams;
 		for (const key of ['as_of', 'month', 'from', 'to', 'basis', 'step', 'on']) q.delete(key);
@@ -94,30 +80,18 @@
 	{#snippet actions()}
 		<ConnectionBadge {ctx} of="kingdee" name={ctx.t('component.kingdee')} />
 	{/snippet}
-	{#if tab !== null}<Stack size="fill" gap="sm">
-			<Tabs
-				value={tab}
-				on_value_change={(next) => (chosenTab = next)}
-				tabs={[
-					...(shown.sales
-						? [{ name: 'sales', title: ctx.t('reports.trade.sales'), body: sales }]
-						: []),
-					...(shown.purchases
-						? [{ name: 'purchases', title: ctx.t('reports.trade.purchases'), body: purchases }]
-						: []),
-					...(shown.aging
-						? [{ name: 'aging', title: ctx.t('component.ar_aging'), body: receivables }]
-						: []),
-					...(shown.payables
-						? [{ name: 'payables', title: ctx.t('component.ap_aging'), body: payables }]
-						: []),
-					...(shown.credit
-						? [{ name: 'credit', title: ctx.t('reports.credit.title'), body: credit }]
-						: []),
-					...(shown.stock
-						? [{ name: 'stock', title: ctx.t('component.stock_aging'), body: stock }]
-						: [])
-				]}
-			/>
-		</Stack>{:else}<EmptyState title={ctx.t('component.reports_access')} />{/if}
+	<Stack size="fill" gap="sm">
+		<Tabs
+			value={tab}
+			on_value_change={(next) => (chosenTab = next)}
+			tabs={[
+				{ name: 'sales', title: ctx.t('reports.trade.sales'), body: sales },
+				{ name: 'purchases', title: ctx.t('reports.trade.purchases'), body: purchases },
+				{ name: 'aging', title: ctx.t('component.ar_aging'), body: receivables },
+				{ name: 'payables', title: ctx.t('component.ap_aging'), body: payables },
+				{ name: 'credit', title: ctx.t('reports.credit.title'), body: credit },
+				{ name: 'stock', title: ctx.t('component.stock_aging'), body: stock }
+			]}
+		/>
+	</Stack>
 </AppShell>

@@ -1,6 +1,7 @@
 import { policy } from '@norbital-ai/fuselage';
 
 export default policy({
+	audience: 'system',
 	description:
 		'Closes an open suspicion finding with the conclusion of the controller who started the resolution.',
 	grants: {

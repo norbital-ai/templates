@@ -20,8 +20,7 @@
 	import { observe_once } from '@norbital-ai/ui/effect';
 	import { Cluster, Column, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { paidPeriods } from '../payroll/paid_period.svelte.js';
-	import { isHr } from '../../../service/hr_access/+service.js';
-	import { entryCompany } from './entry_company.svelte.js';
+	import { chosenCompanyId } from '../scopes/company_scope.svelte.js';
 
 	let {
 		ctx,
@@ -30,7 +29,14 @@
 		person = false,
 		locked = false
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<
+			| 'requester'
+			| 'manager'
+			| 'entity_hr_controller'
+			| 'hr_controller'
+			| 'hr_manager'
+			| '$approval'
+		>;
 		employmentId?: Id<'employment'> | null;
 		/** A filed entry: its half-days change in place. One a run paid may go too: the next run carries the difference. */
 		entry?: Id<'leave_catalog_entry'> | null;
@@ -45,14 +51,38 @@
 	const fixedEmployment = initialEmployment != null;
 	const showPerson = $derived(!fixedEmployment || person);
 	const editable = $derived(!locked && form.mode !== 'view');
-	const paid = paidPeriods(ctx);
+	const hrCtx = $derived(ctx.for('manager', 'entity_hr_controller', 'hr_controller', 'hr_manager'));
+	const askCtx = $derived(
+		ctx.for('requester', 'manager', 'entity_hr_controller', 'hr_controller', 'hr_manager')
+	);
+	const paid = paidPeriods({ t: ctx.t, query: () => hrCtx?.query ?? null });
 	const clock = ctx.clock('day');
 	/** The first day of last year: a person who left before it is not offered. */
 	const recent = $derived(`${Number(clock.today.slice(0, 4)) - 1}-01-01`);
 	const chosen = $derived(form.id<'employment'>('employment_id'));
-	const company = entryCompany(ctx, () => chosen);
+	const hrEntities = $derived(
+		hrCtx === null
+			? null
+			: hrCtx.query.entity({ name: 'row', order_by: { name: 'asc' }, limit: 1000 })
+	);
+	const stintEntity = $derived(
+		hrCtx === null || chosen === null
+			? null
+			: hrCtx.query.entity({
+					name: 'default',
+					where: { employment: { some: { id: { eq: chosen } } } },
+					limit: 1,
+					omit: ['changes', 'hr_controllers', 'pay_groups', 'shift_definition', 'employment']
+				})
+	);
 	/** Whose leave a member may file is their own: HR's list is the page's company. */
-	const entityId = $derived(isHr(ctx) ? company.id : null);
+	const entityId = $derived.by(() => {
+		if (hrCtx === null) return null;
+		if (stintEntity !== null) return stintEntity.current?.rows[0]?.id ?? null;
+		const list = hrEntities?.current?.rows ?? [];
+		const picked = chosenCompanyId();
+		return (list.find((row) => row.id === picked) ?? list[0])?.id ?? null;
+	});
 	const catalog = $derived(
 		typeof form.get('catalog_code') === 'string' ? String(form.get('catalog_code')) : null
 	);
@@ -114,19 +144,16 @@
 	};
 
 	const month = $derived(DateTime.formatIsoDateUtc(at));
-	/** Who holds the call's start: HR, L1 oversight, and whoever files their own leave. */
-	const asks = $derived(isHr(ctx) || ctx.policies.includes('requester'));
 	// The server reads the law, the ledger and the person's days, and judges as the save does (`leave_days`). It says
 	// what leave is on offer and how each day of the month shown stands. A filed entry opened read-only asks too, for
 	// its days to be shaded, and is shown as stored where the server does not answer its reader.
 	const shown = observe_once(() =>
 		chosen === null ||
-		// whoever holds the start has asked before the form is edited: editing asks nothing again
-		!(asks || editable) ||
+		askCtx === null ||
 		// a filed entry opens on the month of its own days: it asks once they are read
 		(captures !== null && captures.current === undefined)
 			? null
-			: ctx.run('leave_days', {
+			: askCtx.run('leave_days', {
 					employment: chosen,
 					month: PlainDate.unsafe(month),
 					days: [],
@@ -141,9 +168,13 @@
 		() => Math.min(3000, Math.max(400, 100 * sessions.length))
 	);
 	const fit = observe_once(() =>
-		!editable || chosen === null || catalog === null || settled.current.length === 0
+		!editable ||
+		askCtx === null ||
+		chosen === null ||
+		catalog === null ||
+		settled.current.length === 0
 			? null
-			: ctx.run('leave_days', {
+			: askCtx.run('leave_days', {
 					employment: chosen,
 					code: catalog,
 					days: settled.current.map((row) => ({

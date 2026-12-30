@@ -32,19 +32,15 @@
 		ctx,
 		record
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<'operations'>;
 		record: RecordOf<'appointments'>;
 	} = $props();
 
 	const uid = $props.id();
-	const t = (...args: Parameters<PageContext['t']>) => ctx.t(...args);
+	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const zone = $derived(ctx.tz);
 	const dayClock = $derived(ctx.clock('day'));
 	const minuteClock = $derived(ctx.clock('minute'));
-	const canUpdate = $derived(
-		ctx.catalog?.scheduling_settings !== undefined &&
-			ctx.catalog?.appointments?.update !== undefined
-	);
 
 	const booking = $derived(
 		ctx.query.bookings({
@@ -100,7 +96,7 @@
 	const pool = livePool(
 		ctx,
 		() => {
-			if (!canUpdate || rematch === undefined) return null;
+			if (rematch === undefined) return null;
 			return timing.mode === 'other_time'
 				? rebookingWindow(from, 14, zoneClock(zone))
 				: { from: record.slot.start, to: record.slot.start };
@@ -150,19 +146,17 @@
 	const save = use_act(ctx);
 
 	function approve() {
-		if (!canUpdate || start === null || best === undefined || startInPast) return;
+		if (start === null || best === undefined || startInPast) return;
 		save.run(
 			ctx.run('appointments_rebook', { targets: [record.id], start, provider: best.provider })
 		);
 	}
 	const refresh = () => {
-		if (!canUpdate) return;
 		save.run(ctx.run('appointments_recommend', { targets: [record.id] }), {
 			then: () => (chosen = null)
 		});
 	};
 	const reportUnavailable = () => {
-		if (!canUpdate) return;
 		save.run(ctx.run('appointments_answer_shift', { targets: [record.id], answer: 'declined' }));
 	};
 </script>
@@ -191,7 +185,7 @@
 		</Stack>
 	</Surface>
 
-	{#if record.status === 'scheduled' && canUpdate}
+	{#if record.status === 'scheduled'}
 		{#if timing.mode === 'other_time'}
 			<Stack gap="sm">
 				<FieldControl id={`${uid}-from`} label={t('app.recovery.from')}>

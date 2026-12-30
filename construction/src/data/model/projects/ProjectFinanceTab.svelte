@@ -1,6 +1,6 @@
 <script lang="ts">
-	import type { Row, Where } from '@norbital-ai/fuselage';
-	import { everyPage, type PageContext } from '@norbital-ai/fuselage/page';
+	import type { Row } from '@norbital-ai/fuselage';
+	import { everyPage, type ModelPageContext, type PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Popover,
 		Alert,
@@ -50,7 +50,7 @@
 		onCreateContract,
 		onCreateAdhocCost
 	}: {
-		ctx: PageContext;
+		ctx: ModelPageContext<'projects'>;
 		record: Row<'projects'>;
 		today: string;
 		onCreateContract: (
@@ -61,6 +61,9 @@
 	} = $props();
 
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
+	const claimCtx = $derived(ctx.with({ run: ['generate_payment_claim'] }));
+	const createContractCtx = $derived(ctx.with({ create: ['contracts'] }));
+	const createAdhocCtx = $derived(ctx.with({ create: ['adhoc_costs'] }));
 	const money = { kind: 'money', currency: 'currency' } as const;
 
 	type DocFilter = 'all' | 'variance' | 'pending';
@@ -108,18 +111,18 @@
 		},
 		{ value: 'pending', label: t('commercial.filter_pending') }
 	]);
-	const documentsWhere = $derived.by((): Where<'commercial_documents'> => {
+	const documentsWhere = $derived.by(() => {
 		if (docFilter === 'variance') {
 			return {
 				project_id: { eq: record.id },
-				match_status: { eq: 'variance' },
-				status: { ne: 'cancelled' }
+				match_status: { eq: 'variance' as const },
+				status: { ne: 'cancelled' as const }
 			};
 		}
 		if (docFilter === 'pending') {
 			return {
 				project_id: { eq: record.id },
-				status: { in: ['draft', 'issued', 'verified', 'disputed'] }
+				status: { in: ['draft', 'issued', 'verified', 'disputed'] as const }
 			};
 		}
 		return { project_id: { eq: record.id } };
@@ -138,10 +141,10 @@
 			icon: 'lucide:arrow-up-right'
 		}
 	]);
-	const contractsWhere = $derived.by((): Where<'contracts'> => {
-		const base: Where<'contracts'> = {
+	const contractsWhere = $derived.by(() => {
+		const base = {
 			project_id: { eq: record.id },
-			contract_type: { ne: 'variation_order' }
+			contract_type: { ne: 'variation_order' as const }
 		};
 		return contractDirection === 'all' ? base : { ...base, direction: { eq: contractDirection } };
 	});
@@ -423,18 +426,17 @@
 			title: t('commercial.tab_contracts'),
 			controls: contractDirectionControl,
 			actions:
-				ctx.catalog?.commercial_documents?.create !== undefined &&
-				contractDirection !== 'downstream'
+				claimCtx !== null && contractDirection !== 'downstream'
 					? [
 							{
 								icon: 'lucide:file-plus-2',
 								name: t('commercial.draft_claim'),
 								description: t('commercial.draft_claim_desc'),
-								run: () => ctx.run('generate_payment_claim', { project_id: record.id })
+								run: () => claimCtx.run('generate_payment_claim', { project_id: record.id })
 							}
 						]
 					: [],
-			new: ctx.catalog?.contracts?.create
+			new: createContractCtx
 				? () =>
 						contractDirection === 'upstream'
 							? onCreateContract('upstream', 'main_contract')
@@ -505,7 +507,7 @@
 		order_by={{ updated_at: 'desc' }}
 		toolbar={{
 			title: t('commercial.tab_adhoc'),
-			new: ctx.catalog?.adhoc_costs?.create ? onCreateAdhocCost : false
+			new: createAdhocCtx ? onCreateAdhocCost : false
 		}}
 		columns={[
 			'cost_number',

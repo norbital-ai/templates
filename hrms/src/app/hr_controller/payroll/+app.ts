@@ -4,6 +4,7 @@ export default app({
 	description: 'app.payroll.runs_description',
 	icon: 'lucide:receipt',
 	banner: 'app-media/entities-banner.webp',
+	policies: ['manager', 'entity_hr_controller', 'hr_controller', 'hr_manager'],
 	pages: {
 		payroll: {
 			title: 'app.payroll.runs_title',

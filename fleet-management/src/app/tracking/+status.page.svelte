@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PublicPageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Badge,
@@ -26,8 +26,8 @@
 	} from '@norbital-ai/ui/layout';
 	import { onMount } from 'svelte';
 
-	let { ctx }: { ctx: PublicPageContext } = $props();
-	const t = (...args: Parameters<PublicPageContext['t']>) => ctx.t(...args);
+	let { ctx }: { ctx: AppPageContext<'tracking', 'status'> } = $props();
+	const t = (...args: Parameters<AppPageContext<'tracking', 'status'>['t']>) => ctx.t(...args);
 	const uid = $props.id();
 
 	const initialToken = (

@@ -1,15 +1,14 @@
 <script lang="ts">
-	import type { Where } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { open_record, SegmentedControl, type SegmentedOption, Table } from '@norbital-ai/ui';
+	import type { AppPageContext, PageContext } from '@norbital-ai/fuselage/page';
+	import { SegmentedControl, type SegmentedOption, Table } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 
 	type RoleLens = 'all' | 'customers' | 'vendors' | 'subcontractors';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'operations', 'partners'> } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	let roleLens = $state<RoleLens>('all');
-	const canCreate = $derived(ctx.catalog?.contacts?.create !== undefined);
+	const createCtx = $derived(ctx.with({ create: ['contacts'] }));
 
 	const roleOptions = $derived<readonly SegmentedOption<RoleLens>[]>([
 		{ value: 'all', label: t('partners.tab_all'), icon: 'lucide:users' },
@@ -18,10 +17,10 @@
 		{ value: 'subcontractors', label: t('partners.tab_subcontractors'), icon: 'lucide:hard-hat' }
 	]);
 
-	const where = $derived.by((): Where<'contacts'> | undefined => {
-		if (roleLens === 'customers') return { role: { in: ['client', 'main_contractor'] } };
-		if (roleLens === 'vendors') return { role: { eq: 'supplier' } };
-		if (roleLens === 'subcontractors') return { role: { eq: 'subcontractor' } };
+	const where = $derived.by(() => {
+		if (roleLens === 'customers') return { role: { in: ['client', 'main_contractor'] as const } };
+		if (roleLens === 'vendors') return { role: { eq: 'supplier' as const } };
+		if (roleLens === 'subcontractors') return { role: { eq: 'subcontractor' as const } };
 		return undefined;
 	});
 
@@ -54,8 +53,8 @@
 		toolbar={{
 			title: false,
 			controls: roleControls,
-			new: canCreate
-				? () => open_record('contacts', 'new', { values: { role: defaultCreateRole } })
+			new: createCtx
+				? () => createCtx.open('contacts', 'new', { values: { role: defaultCreateRole } })
 				: false
 		}}
 		columns={[

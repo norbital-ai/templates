@@ -50,6 +50,7 @@ export default automation({
 		fields: { file: { kind: 'file', accept: ['application/pdf'], max: '4MiB' } }
 	},
 	policies: ['facility_forms'],
+	starters: ['treasury', 'finance', 'purchasing', 'viewer'],
 	run: function* ({ form, locale }, ctx) {
 		const f = form[0];
 		if (f === undefined || form.length !== 1) return yield* ctx.refuse('errors.one_form');

@@ -33,7 +33,7 @@ Answer these four for each person who will open the workspace:
 | --------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | Models                | `src/data/model/<name>/+model.ts`                    | A model only for what has its own identity, lifecycle, permissions or history; else a field on its owner |
 | Policies              | `src/access_control/policy/+<name>.policy.ts`        | One per kind of person; approvals are part of the grant                                                  |
-| Starting teams        | `seed/public/sys_team.json`                          | Each names the policies its members hold; an administrator edits them in Settings                        |
+| Starting teams        | `seed/public/sys_team.json`                          | Each names at most one policy its members hold; an administrator edits them in Settings                  |
 | Automations and syncs | `src/automation/`, `+<sync>.sync.ts` by its model    | External systems sync in; deadlines are time triggers; nothing polls                                     |
 | Record views          | `+representation.svelte` beside the model            | The record, its children and its evidence in one place                                                   |
 | Integrations          | `src/integration/<name>/+integration.ts`             | Only for a system Norbital has no built-in connection to; accounts are connected in Settings             |

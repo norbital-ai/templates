@@ -230,13 +230,12 @@ export default model('credit_releases', {
 				.filter((change) => change.changed('deliveries'))
 				.map(({ after }) => after);
 			if (deliveriesMoved.length > 0) {
-				yield* withCreditReleaseLinks(
-					ctx,
-					Effect.gen(function* () {
-						const links = yield* CreditReleaseLinksService;
-						yield* links.syncLinks(deliveriesMoved);
-					})
-				);
+				yield* ctx.schedule('order_followups', {
+					task: {
+						kind: 'sync_credit_release_links',
+						release_ids: deliveriesMoved.map((r) => r.id)
+					}
+				});
 			}
 			const events = creditReleaseUpdateEvents(changes);
 			yield* withOrderNotices(

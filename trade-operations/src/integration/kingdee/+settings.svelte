@@ -12,7 +12,7 @@ so nobody types an internal ID; the account identity each feature is pinned to i
 	let { ctx, connection, value, on_change, disabled }: IntegrationSettingsProps = $props();
 
 	const directoryRead = $derived(
-		connection === null || !ctx.catalog?.kingdee_directories
+		connection === null
 			? null
 			: ctx.query.kingdee_directories({
 					name: 'default',
@@ -33,7 +33,7 @@ so nobody types an internal ID; the account identity each feature is pinned to i
 				}
 	);
 	const control = $derived(
-		connection === null || !ctx.catalog?.credit_controls
+		connection === null
 			? null
 			: ctx.query.credit_controls({
 					name: 'row',

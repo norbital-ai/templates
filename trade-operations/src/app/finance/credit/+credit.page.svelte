@@ -1,13 +1,11 @@
 <script lang="ts">
-	import { ConnectionBadge, type PageContext } from '@norbital-ai/fuselage/page';
+	import { ConnectionBadge, type AppPageContext } from '@norbital-ai/fuselage/page';
 	import { Combobox, EmptyState, Table, type Row } from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import ReleaseApproval from '../../../lib/ui/release-approval.svelte';
 	import ReportScope from '../../../lib/ui/report-scope.svelte';
 
-	let { ctx }: { ctx: PageContext } = $props();
-	const hasReleases = $derived(Boolean(ctx.catalog?.credit_releases));
-	const commercialReleases = $derived(ctx.catalog?.credit_releases?.query === undefined);
+	let { ctx }: { ctx: AppPageContext<'finance/credit', 'credit'> } = $props();
 	// active is a customer case Kingdee still holds; the rest was audited, voided or cleared
 	const scopes = {
 		active: { source_status: { eq: 'blocked' } },
@@ -27,9 +25,9 @@
 		'delivery_count',
 		statusCol,
 		'block_reasons',
-		...(commercialReleases ? (['total_amount'] as const) : []),
+		'total_amount',
 		'route',
-		...(commercialReleases ? (['raise_to'] as const) : []),
+		'raise_to',
 		'observed_at'
 	] as const);
 </script>
@@ -74,34 +72,30 @@
 	{#snippet actions()}
 		<ConnectionBadge {ctx} of="kingdee" name={ctx.t('component.kingdee')} />
 	{/snippet}
-	{#if hasReleases}
-		<Stack size="fill" gap="sm">
-			<Table
-				{ctx}
-				layout="grid"
-				of="credit_releases"
-				where={scopes[scope]}
-				landmark="releases"
-				columns={releaseColumns}
-				toolbar={{
-					title: ctx.t('component.credit_exceptions'),
-					description: ctx.t('reports.credit.releases_scope'),
-					new: false,
-					trailing: scopeBar
-				}}
-			>
-				{#snippet empty()}
-					<EmptyState
-						title={ctx.t(
-							scope === 'active'
-								? 'reports.credit.releases_none_active'
-								: 'reports.credit.releases_empty'
-						)}
-					/>
-				{/snippet}
-			</Table>
-		</Stack>
-	{:else}
-		<EmptyState title={ctx.t('reports.credit.releases_empty')} />
-	{/if}
+	<Stack size="fill" gap="sm">
+		<Table
+			{ctx}
+			layout="grid"
+			of="credit_releases"
+			where={scopes[scope]}
+			landmark="releases"
+			columns={releaseColumns}
+			toolbar={{
+				title: ctx.t('component.credit_exceptions'),
+				description: ctx.t('reports.credit.releases_scope'),
+				new: false,
+				trailing: scopeBar
+			}}
+		>
+			{#snippet empty()}
+				<EmptyState
+					title={ctx.t(
+						scope === 'active'
+							? 'reports.credit.releases_none_active'
+							: 'reports.credit.releases_empty'
+					)}
+				/>
+			{/snippet}
+		</Table>
+	</Stack>
 </AppShell>

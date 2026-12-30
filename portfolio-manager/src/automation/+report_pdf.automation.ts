@@ -11,6 +11,7 @@ export default automation({
 	},
 	// the sent copy's authority, so both print the same
 	policies: ['portfolio_automation'],
+	starters: ['portfolio_manage', 'portfolio_read'],
 	run: function* ({ report }, ctx) {
 		const files = yield* Effect.forEach(report, (one) =>
 			ctx.convert

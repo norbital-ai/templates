@@ -11,8 +11,12 @@ import type { PersonRead, StintRow } from './person_read.svelte.js';
  * owes on that day, read and worked out as the stint's own write will (`loansOf`, `owing`). Call during component
  * initialisation.
  */
+type LastDayCtx = PageContext<
+	'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager' | '$approval'
+>;
+
 export function lastDayOf(
-	ctx: Pick<PageContext, 'query'>,
+	ctx: Pick<LastDayCtx, 'query'>,
 	read: PersonRead,
 	stint: StintRow,
 	day: () => string | null

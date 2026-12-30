@@ -6,7 +6,7 @@
 	 */
 	import { async_action } from '@norbital-ai/ui/effect';
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { toast, DescriptionHint, Button, Combobox, Icon } from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { Center, Cluster, Frame, Inline, Stack } from '@norbital-ai/ui/layout';
@@ -17,7 +17,11 @@
 		ctx,
 		companyId,
 		ondone
-	}: { ctx: PageContext; companyId: Id<'entity'> | null; ondone: () => void } = $props();
+	}: {
+		ctx: AppPageContext<'attendance', 'clock'>;
+		companyId: Id<'entity'> | null;
+		ondone: () => void;
+	} = $props();
 
 	let term = $state('');
 	let chosen = $state<{

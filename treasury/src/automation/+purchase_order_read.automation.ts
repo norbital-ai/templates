@@ -35,6 +35,7 @@ export default automation({
 	concurrency: { max: 4 },
 	input: { po: { kind: 'ref', to: 'purchase_order', many: true } },
 	policies: ['purchase_orders'],
+	starters: ['treasury', 'finance', 'purchasing'],
 	run: function* ({ po }, ctx) {
 		const { purchase_order, po_document } = yield* Effect.all(
 			{
@@ -53,7 +54,11 @@ export default automation({
 		if (ctx.trigger.kind === 'person') {
 			const starter = ctx.starter;
 			if (starter === null) return yield* ctx.refuse('errors.po_owner');
-			if (!starter.policies.includes('treasury') && !starter.policies.includes('finance')) {
+			if (
+				!starter.policies.includes('treasury') &&
+				!starter.policies.includes('finance') &&
+				starter.policies.includes('purchasing')
+			) {
 				const away = purchase_order.rows.findIndex((o) => o.created_by !== starter.id);
 				if (away >= 0) return yield* ctx.refuse('errors.po_owner', { row: away });
 				const invoiced = purchase_order.rows.findIndex((o) => o.invoice_count > 0);

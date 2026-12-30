@@ -13,21 +13,8 @@ const EARMARK_FIELDS = [
 ] as const;
 
 export default policy({
+	audience: 'member',
 	description: 'Finance: plan earmarks, keep suppliers, record invoices; read everything else.',
-	capabilities: {
-		apps: ['treasury', 'hedging', 'purchasing', 'configuration'],
-		automations: [
-			'drawdown_cancel',
-			'drawdown_earmark_po',
-			'facility_form_pack',
-			'purchase_order_read',
-			'treasury_overview',
-			'treasury_costs',
-			'month_end_preview',
-			'drawdown_analysis',
-			'hedging_snapshot'
-		]
-	},
 	grants: {
 		bank: { read: true },
 		watch_point: { read: true },

@@ -4,6 +4,7 @@ export default app({
 	title: 'app.operations.title',
 	description: 'app.operations.description',
 	icon: 'lucide:navigation',
+	policies: ['fleet_read', 'fleet_operations', 'fleet_configuration'],
 	pages: {
 		board: {
 			title: 'app.operations.page_board',

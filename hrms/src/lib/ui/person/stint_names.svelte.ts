@@ -5,8 +5,12 @@ import type { PageContext } from '@norbital-ai/fuselage/page';
  * A company's stints by their employee number and the person's name, for a list that names a stint: a reference
  * shows what it points at, never its id. Call during component initialisation.
  */
+type StintNamesCtx = PageContext<
+	'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager' | '$approval'
+>;
+
 export function stintNames(
-	ctx: Pick<PageContext, 'query'>,
+	ctx: Pick<StintNamesCtx, 'query'>,
 	/** The company whose stints are named; `'all'` for a list across companies; `null` reads nothing. */
 	company: () => Id<'entity'> | 'all' | null
 ) {

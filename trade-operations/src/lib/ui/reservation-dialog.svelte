@@ -25,7 +25,15 @@
 		subDecimal,
 		type ScaledDecimal
 	} from '@norbital-ai/fuselage/pure';
-	import { answerText, lineName, reservableQty, reserve, shownText, shownUnit } from '../cover.js';
+	import {
+		answerText,
+		lineName,
+		reservableQty,
+		reserve,
+		shownText,
+		shownUnit,
+		type StockViewerCtx
+	} from '../cover.js';
 	import { impact, project, type OpenLine } from '../../service/projection/+service.js';
 	import type { ProductStock } from '../../service/stock_availability/+service.js';
 	import { formatQty, toBaseQty } from '../../service/quantities/+service.js';
@@ -37,7 +45,7 @@
 		intent,
 		on_close
 	}: {
-		ctx: PageContext;
+		ctx: StockViewerCtx;
 		product: ProductStock;
 		intent: ReservationIntent;
 		on_close: () => void;
@@ -45,6 +53,10 @@
 
 	const day = ctx.clock('day');
 	const act = use_act(ctx);
+	const giveCtx = $derived(ctx.for('manager'));
+	const reserveCtx = $derived(
+		ctx.with({ query: { order_lines: 'schedule' }, update: { order_lines: ['reserved'] } })
+	);
 	const { kind, delivery } = $derived(intent);
 	const unit = $derived(product.parts.unit);
 	const region = $derived(
@@ -62,7 +74,9 @@
 	 */
 	const fromLineId = $derived(kind === 'give' ? lineOf(delivery) : null);
 	const giveTargets = observe_once(() =>
-		fromLineId === null ? null : ctx.run('give_targets', { from_line: fromLineId })
+		fromLineId === null || giveCtx === null
+			? null
+			: giveCtx.run('give_targets', { from_line: fromLineId })
 	);
 	type GiveTarget = NonNullable<typeof giveTargets.current>['targets'][number];
 	type GiveState =
@@ -272,9 +286,9 @@
 	function send() {
 		if (!valid || unit === null) return;
 		if (kind === 'give') {
-			if (fromLineId === null || !giveTarget) return;
+			if (fromLineId === null || !giveTarget || giveCtx === null) return;
 			act.run(
-				ctx.run('give_reserved', {
+				giveCtx.run('give_reserved', {
 					from_line: fromLineId,
 					to_line: giveTarget.line,
 					amount: formatQty(amount, 6),
@@ -284,7 +298,8 @@
 			);
 			return;
 		}
-		act.run(reserve(ctx, changes, unit), { then: on_close });
+		if (reserveCtx === null) return;
+		act.run(reserve(reserveCtx, changes, unit), { then: on_close });
 	}
 </script>
 

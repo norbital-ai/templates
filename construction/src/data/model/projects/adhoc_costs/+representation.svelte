@@ -1,13 +1,12 @@
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
 	import {
 		Field,
 		type FieldEditor,
 		Picker,
 		RecordForm,
-		type RecordView,
 		Section,
 		toast,
 		use_record_controller
@@ -15,7 +14,10 @@
 	import { fork } from '@norbital-ai/ui/effect';
 	import { Effect } from 'effect';
 
-	let { view, ctx }: { view: RecordView<'adhoc_costs'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'adhoc_costs'>; ctx: ModelPageContext<'adhoc_costs'> } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const controller = use_record_controller();

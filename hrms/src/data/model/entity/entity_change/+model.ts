@@ -25,7 +25,7 @@ type Change = { readonly before: object | null; readonly after: object | null };
  * without it (`was`). A write reads its own rows as its act leaves them (`as_of: 'write'`).
  */
 const companies = Effect.fnUntraced(function* (
-	read: Reader,
+	read: Pick<Reader, 'entity' | 'entity_change'>,
 	written: readonly Change[],
 	act: { readonly as_of?: 'write' } = {}
 ) {
@@ -144,7 +144,7 @@ const companyWrite = Effect.fnUntraced(function* (
  * and the ledger syncs now for a change in force today, else on the change's day.
  */
 const afterWrite = Effect.fnUntraced(function* (
-	ctx: EffectCtx,
+	ctx: EffectCtx<'entity_change', 'create' | 'update' | 'delete'>,
 	verb: Verb,
 	written: readonly Change[]
 ) {

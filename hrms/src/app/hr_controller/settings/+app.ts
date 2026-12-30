@@ -5,6 +5,7 @@ export default app({
 	description: 'app.settings.header_description',
 	icon: 'lucide:settings-2',
 	banner: 'app-media/settings-banner.webp',
+	policies: ['manager', 'entity_hr_controller', 'hr_controller', 'hr_manager'],
 	pages: {
 		settings: {
 			title: 'app.settings.header_title',

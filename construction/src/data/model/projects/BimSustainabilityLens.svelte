@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import type { Row } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		toast,
 		Badge,
@@ -33,7 +33,7 @@
 		onHighlight,
 		onCreateSustainabilityLog
 	}: {
-		ctx: PageContext;
+		ctx: ModelPageContext<'projects'>;
 		record: Row<'projects'>;
 		today: string;
 		lines: readonly BimTakeoffLine[];
@@ -43,7 +43,7 @@
 	} = $props();
 
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
-	const canCreateLog = $derived(ctx.catalog?.sustainability_logs?.create !== undefined);
+	const createLogCtx = $derived(ctx.with({ create: ['sustainability_logs'] }));
 
 	let subView = $state<SubView>('carbon');
 	let reportOpen = $state(false);
@@ -323,7 +323,7 @@
 					select: false,
 					export: false,
 					delete: false,
-					new: canCreateLog ? onCreateSustainabilityLog : false
+					new: createLogCtx ? onCreateSustainabilityLog : false
 				}}
 				columns={[
 					{ field: 'reporting_period', width: 132 },

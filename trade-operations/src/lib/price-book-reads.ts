@@ -1,11 +1,11 @@
 // Client PageContext read helper for the pricing floor monthly book.
 import type { CurrencyCode } from '@norbital-ai/fuselage';
-import type { PageContext } from '@norbital-ai/fuselage/page';
+import type { PageContextFor } from '@norbital-ai/fuselage/page';
 import { priceBookFilter } from '../service/price_book/+service.js';
 
 /** One month's dated book in one currency, and each product it prices once (not once per price). */
 export const priceBookReads = (
-	ctx: Pick<PageContext, 'query'>,
+	ctx: PageContextFor<{ query: { pricing_floors: 'prices'; products: 'default' } }>,
 	group: string,
 	currency: CurrencyCode,
 	month: string

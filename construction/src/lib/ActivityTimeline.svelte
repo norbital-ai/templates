@@ -1,7 +1,7 @@
 <!-- @component Polymorphic chronological activity timeline backed by `@norbital-ai/ui` `<Timeline>`, scoped to a project (with roll-up), task, contract, or business partner. -->
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Button,
@@ -14,7 +14,6 @@
 		Timeline,
 		enum_text,
 		format,
-		open_record,
 		type TimelineEntry
 	} from '@norbital-ai/ui';
 	import { Cluster, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
@@ -29,7 +28,7 @@
 		ctx,
 		about
 	}: {
-		ctx: PageContext;
+		ctx: ModelPageContext<'activities'>;
 		about: AboutTarget;
 	} = $props();
 
@@ -38,7 +37,7 @@
 		const words: { t(k: string): string } = ctx;
 		return words.t(key);
 	};
-	const canCreate = $derived(ctx.catalog?.activities?.create !== undefined);
+	const createCtx = $derived(ctx.with({ create: ['activities'] }));
 	let createOpen = $state(false);
 
 	const whereClause = $derived.by(() => {
@@ -81,7 +80,7 @@
 				icon: msg ? 'lucide:message-circle-more' : 'lucide:activity',
 				title: ctx.text(row, 'title'),
 				line: [when, ...(who ? [who] : [])],
-				interaction: { kind: 'pick', onpick: () => open_record('activities', row.id) },
+				interaction: { kind: 'pick', onpick: () => ctx.open('activities', row.id) },
 				row
 			};
 		})
@@ -92,7 +91,7 @@
 	<Stack gap="md">
 		<Inline align="center" justify="between">
 			<span class="text-overline">{t('tasks.activity_title')}</span>
-			{#if canCreate}
+			{#if createCtx}
 				<Button variant="outline" onclick={() => (createOpen = true)}>
 					<Icon name="lucide:plus" class="size-3.5" />
 					{t('activities.log')}
@@ -156,7 +155,7 @@
 	</Stack>
 </Scroll>
 
-{#if canCreate}
+{#if createCtx}
 	<Sheet
 		open={createOpen}
 		on_open_change={(open) => {
@@ -166,7 +165,7 @@
 	>
 		{#if createOpen}
 			<RecordShell
-				{ctx}
+				ctx={createCtx}
 				of="activities"
 				mode="create"
 				values={{ about }}

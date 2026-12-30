@@ -10,6 +10,7 @@ export default automation({
 	description: 'automations.annual_particulars_notice.description',
 	on: [{ cron: '0 9 1 1 *', zone: { model: 'entity', field: 'time_zone' } }],
 	policies: ['payroll_execution'],
+	starters: ['entity_hr_controller', 'hr_controller', 'hr_manager'],
 	run: function* (_, ctx) {
 		const year = ctx.today.slice(0, 4);
 		const { trigger } = ctx;

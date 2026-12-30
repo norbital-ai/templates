@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Button,
@@ -9,7 +9,6 @@
 		TableSkeleton,
 		TimeInput,
 		format,
-		open_record,
 		use_act
 	} from '@norbital-ai/ui';
 	import { AppShell, Cluster, Cover, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
@@ -22,13 +21,11 @@
 		viewerCacheKey
 	} from '../../lib/report-cache.svelte.js';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'treasury', 'month_end'> } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
 	const act = use_act(ctx);
-	const mayClose = $derived(
-		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('treasury')
-	);
+	const closeCtx = $derived(ctx.for('treasury'));
 
 	let picked = $state<string | null>(null);
 	const month = $derived(monthStart(picked ?? addMonths(day.today, -1)));
@@ -66,7 +63,7 @@
 						{
 							icon: 'lucide:history',
 							name: t('app.month_end.details'),
-							run: () => open_record('month_end', reportId)
+							run: () => ctx.open('month_end', reportId)
 						}
 					];
 		if (data.kind === 'locked') return details;
@@ -182,21 +179,23 @@
 						: t('app.month_end.live_note', { end: monthEnd(month) })}
 				</p>
 			</Cluster>
-			{#if mayClose && data?.kind === 'locked'}
+			{#if closeCtx !== null && data?.kind === 'locked'}
 				{@const reportId = data.report_id}
+				{@const closer = closeCtx}
 				<Button
 					variant="outline"
 					disabled={act.pending}
-					onclick={() => act.run(ctx.run('month_end_unlock', { report: [reportId] }))}
+					onclick={() => act.run(closer.run('month_end_unlock', { report: [reportId] }))}
 				>
 					<Icon name="lucide:lock-open" class="size-4" />
 					{t('app.month_end.unlock')}
 				</Button>
-			{:else if mayClose && data?.kind === 'live' && data.source !== 'excel'}
+			{:else if closeCtx !== null && data?.kind === 'live' && data.source !== 'excel'}
+				{@const closer = closeCtx}
 				<Button
 					variant="brand"
 					disabled={act.pending}
-					onclick={() => act.run(ctx.run('month_end_lock', { month }))}
+					onclick={() => act.run(closer.run('month_end_lock', { month }))}
 					{@attach ctx.ui.landmarks?.anchor('lock')}
 				>
 					<Icon name="lucide:lock" class="size-4" />
@@ -336,7 +335,7 @@
 						}
 					]}
 					toolbar={{ title: t('app.month_end.lines'), actions, new: false }}
-					on_open={(row) => open_record('drawdown', row.drawdown)}
+					on_open={(row) => ctx.open('drawdown', row.drawdown)}
 				/>
 			{/if}
 		</Cover>

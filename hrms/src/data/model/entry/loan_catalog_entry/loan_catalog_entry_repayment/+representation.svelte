@@ -1,10 +1,15 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Form, RecordShell, type RecordView } from '@norbital-ai/ui';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
+	import { Form, RecordShell } from '@norbital-ai/ui';
 	import { entryCompany } from '../../../../../lib/ui/person/entry_company.svelte.js';
 	import { paidPeriods } from '../../../../../lib/ui/payroll/paid_period.svelte.js';
-	let { view, ctx }: { view: RecordView<'loan_catalog_entry_repayment'>; ctx: PageContext } =
-		$props();
+	let {
+		view,
+		ctx
+	}: {
+		view: ModelRecordView<'loan_catalog_entry_repayment'>;
+		ctx: ModelPageContext<'loan_catalog_entry_repayment'>;
+	} = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
 	const paid = paidPeriods(ctx);
 	const company = entryCompany(ctx, () => record?.employment_id);

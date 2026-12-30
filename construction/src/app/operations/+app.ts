@@ -4,6 +4,12 @@ export default app({
 	title: 'app.operations.title',
 	description: 'app.operations.description',
 	icon: 'lucide:hard-hat',
+	policies: [
+		'construction_read',
+		'construction_delivery',
+		'construction_commercial',
+		'construction_admin'
+	],
 	pages: {
 		projects: {
 			title: 'app.operations.page_projects',

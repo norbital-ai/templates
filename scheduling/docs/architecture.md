@@ -146,15 +146,16 @@ phone number fall back to direct WhatsApp messaging.
 
 ## 7. Who may do what
 
-| Policy                | Held by                      | May                                                                                                                                           |
-| --------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| `operations`          | Team **Operations**          | Use Scheduling, Configuration and My Day; maintain every record; run every desk action; erase a customer's personal data on request           |
-| `provider`            | Team **Providers**           | Use My Day; read their own profile, time off, appointments and those customers; report their position; confirm or decline; start and complete |
-| `customer`            | Anyone who verifies a number | Use the portal; read their own bookings, appointments and notices; get a quote; submit a request; rate a completed visit once                 |
-| `portal_visitor`      | The public                   | Read active services and published open times                                                                                                 |
-| `dispatch_automation` | Background jobs              | What the jobs in sections 4 to 6 need                                                                                                         |
-| `provider_shift`      | `appointments_answer_shift`  | Set the shift check after the automation verifies operations membership or appointment ownership                                              |
-| `notice_mail`         | The email sync               | Record delivery on a notice                                                                                                                   |
+| Policy                  | Held by                        | May                                                                                                                                                                                                                      |
+| ----------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `operations`            | Team **Operations** (`member`) | Use Scheduling, Configuration and My Day; maintain every record; run every desk action; erase a customer's personal data on request                                                                                      |
+| `operations_automation` | Desk automations (`system`)    | System-audience counterpart for desk automations (`bookings_book`, `bookings_cancel`, `appointments_cancel`/`rebook`/`recommend`, `customers_erase`, `providers_deactivate`, `booking_requests_convert`, `portal_quote`) |
+| `provider`              | Team **Providers**             | Use My Day; read their own profile, time off, appointments and those customers; report their position; confirm or decline; start and complete                                                                            |
+| `customer`              | Anyone who verifies a number   | Use the portal; read their own bookings, appointments and notices; get a quote; submit a request; rate a completed visit once                                                                                            |
+| `portal_visitor`        | The public                     | Read active services and published open times                                                                                                                                                                            |
+| `dispatch_automation`   | Background jobs                | What the jobs in sections 4 to 6 need                                                                                                                                                                                    |
+| `provider_shift`        | `appointments_answer_shift`    | Set the shift check after the automation verifies operations membership or appointment ownership                                                                                                                         |
+| `notice_mail`           | The email sync                 | Record delivery on a notice                                                                                                                                                                                              |
 
 Each audience reads a named query of a model (`customer`, `provider`, `portal`), so private fields never reach it.
 Operations cannot delete bookings, appointments or providers: they are cancelled or deactivated, and the history stays.
@@ -231,9 +232,9 @@ Request rates per policy are in `src/+workspace.ts`.
 
 ### Access, seeds and migrations
 
-| Path                         | Holds                                                                                                          |
-| ---------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `src/access_control/policy/` | `operations`, `provider`, `customer`, `portal_visitor`, `dispatch_automation`, `provider_shift`, `notice_mail` |
-| `seed/public/sys_team.json`  | The two starting teams                                                                                         |
-| `seed/+seeder.ts`            | Names the demo's external data; none of it is in this repository                                               |
-| `migrations/`                | SQL history with its generated `snapshot.json`, `migrations.lock.json`, `physical.json`                        |
+| Path                         | Holds                                                                                                                                   |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/access_control/policy/` | `operations`, `operations_automation`, `provider`, `customer`, `portal_visitor`, `dispatch_automation`, `provider_shift`, `notice_mail` |
+| `seed/public/sys_team.json`  | The two starting teams                                                                                                                  |
+| `seed/+seeder.ts`            | Names the demo's external data; none of it is in this repository                                                                        |
+| `migrations/`                | SQL history with its generated `snapshot.json`, `migrations.lock.json`, `physical.json`                                                 |

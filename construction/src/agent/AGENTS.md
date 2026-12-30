@@ -31,7 +31,7 @@ sop_rules/
 
 - Apps: `operations` (`projects`, `partners`), `configuration` (`item_matrix`, `bim_compliance`, `report_templates`)
 - Automations: `analyze_bim_file`, `file_project_messages`, `generate_payment_claim`, `sync_messages`
-- Policies: `construction_automation`, `construction_commercial`, `construction_connections`, `construction_delivery`, `construction_read`
+- Policies: `construction_admin`, `construction_automation`, `construction_commercial`, `construction_delivery`, `construction_read`
 - Custom fields: `bim_pin`, `bim_takeoff`, `priced_lines`, `project_zones`
 - Syncs: `item_matrix.matrix`, `project_files.autodesk_files`, `tasks.autodesk_schedule`, `tasks.schedule_file`
 - Integrations: `autodesk_acc` (and Fuselage's own `whatsapp`, `email`, `personal_whatsapp`, `personal_email`)

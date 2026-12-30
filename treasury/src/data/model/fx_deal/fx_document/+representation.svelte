@@ -1,19 +1,21 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Form,
 		RecordShell,
 		use_act,
 		type RecordAction,
-		type RecordSection,
-		type RecordView
+		type RecordSection
 	} from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
 	import SourceDocument from '../../../../lib/SourceDocument.svelte';
 	import { decodeNotes } from '../../../../service/notes/+service.ts';
 	import { readAgain } from '../../../../lib/reading.js';
-	let { view, ctx }: { view: RecordView<'fx_document'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'fx_document'>; ctx: ModelPageContext<'fx_document'> } = $props();
 	const t = ctx.t;
 	const record = $derived(view.mode === 'create' ? null : view.record);
 	const upload: readonly RecordSection[] = [

@@ -4,6 +4,7 @@ export default app({
 	title: 'app.hedging.title',
 	description: 'app.hedging.description',
 	icon: 'lucide:arrow-left-right',
+	policies: ['treasury', 'finance', 'viewer'],
 	pages: {
 		overview: {
 			title: 'app.hedging.overview',

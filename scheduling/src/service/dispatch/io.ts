@@ -4,7 +4,6 @@ import {
 	msg,
 	type AutomationCtx,
 	type CreateInput,
-	type EffectCtx,
 	type Id,
 	type InstanceId
 } from '@norbital-ai/fuselage';
@@ -337,7 +336,7 @@ export const optimise = Effect.fnUntraced(function* (
 
 export const alertProviders = Effect.fnUntraced(function* (
 	ids: readonly Id<'appointments'>[],
-	ctx: EffectCtx
+	ctx: Pick<AutomationCtx, 'query' | 'now' | 'tz' | 'notify' | 'send'>
 ) {
 	if (ids.length === 0) return;
 	const { rows } = yield* ctx.query.appointments({

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Button,
@@ -8,7 +8,6 @@
 		Dialog,
 		Icon,
 		Label,
-		open_record,
 		PdfPreview,
 		SegmentedControl
 	} from '@norbital-ai/ui';
@@ -34,7 +33,7 @@
 		today,
 		onClose
 	}: {
-		ctx: PageContext;
+		ctx: ModelPageContext<'projects'>;
 		projectId: Id<'projects'>;
 		kind: ReportKind;
 		today: string;
@@ -42,7 +41,7 @@
 	} = $props();
 
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
-	const canManageTemplates = $derived(ctx.catalog?.report_templates?.create !== undefined);
+	const manageTemplatesCtx = $derived(ctx.with({ create: ['report_templates'] }));
 
 	/** What the preview last printed: its name, its template's version, and whether it can carry the company stamp. */
 	let printed = $state.raw<{
@@ -73,11 +72,11 @@
 
 	function handleEditTemplate() {
 		if (slot.draft) {
-			open_record('report_templates', slot.draft.id);
+			ctx.open('report_templates', slot.draft.id);
 			return;
 		}
 		const from = slot.published;
-		open_record('report_templates', 'new', {
+		ctx.open('report_templates', 'new', {
 			values: {
 				kind,
 				locale,
@@ -198,7 +197,7 @@
 						</Inline>
 					{/if}
 				</Cluster>
-				{#if canManageTemplates}
+				{#if manageTemplatesCtx}
 					<Button variant="outline" onclick={handleEditTemplate}>
 						<Icon name="lucide:file-pen-line" class="size-3.5" />
 						{slot.draft ? t('reports.open_draft_template') : t('reports.update_template')}

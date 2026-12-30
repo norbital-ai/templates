@@ -1,9 +1,9 @@
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { Alert, Sheet, Table, Tabs } from '@norbital-ai/ui';
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'crm', 'tasks'> } = $props();
 	const t = ctx.t;
 
 	/** The viewer's own captured messages, and those of the accounts the workspace shares (nobody's own). */

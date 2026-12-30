@@ -10,7 +10,8 @@ export default automation({
 		provider: { kind: 'ref', to: 'providers', optional: true },
 		accept_proposal: { kind: 'bool', optional: true }
 	},
-	policies: ['operations'],
+	policies: ['operations_automation'],
+	starters: ['operations'],
 	run: function* ({ start, provider, accept_proposal, targets }, ctx) {
 		const rebookings: Rebooking[] = [];
 		for (const appointment of targets) {

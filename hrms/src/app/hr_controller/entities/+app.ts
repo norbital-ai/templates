@@ -5,6 +5,7 @@ export default app({
 	description: 'app.hr_controller.entities_description',
 	icon: 'lucide:building-2',
 	banner: 'app-media/entities-banner.webp',
+	policies: ['manager', 'entity_hr_controller', 'hr_controller', 'hr_manager'],
 	pages: {
 		entities: {
 			title: 'app.hr_controller.entities_title',

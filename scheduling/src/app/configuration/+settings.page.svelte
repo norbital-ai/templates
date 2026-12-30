@@ -1,9 +1,9 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext, PageContext } from '@norbital-ai/fuselage/page';
 	import { Alert, Field, Form, RecordShell, Section, TableSkeleton } from '@norbital-ai/ui';
 	import { AppShell, Grid, Stack } from '@norbital-ai/ui/layout';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'configuration', 'settings'> } = $props();
 	const t = (...args: Parameters<PageContext['t']>) => ctx.t(...args);
 	const settings = $derived(ctx.query.scheduling_settings({ name: 'default', limit: 1 }));
 	const row = $derived(settings.current?.rows[0]);

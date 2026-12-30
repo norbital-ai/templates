@@ -1,23 +1,34 @@
 <script lang="ts">
 	import { Decimal, PlainDate } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import { BigDecimal } from 'effect';
-	import { Chart, EmptyState, Field, RecordForm, Section, type RecordView } from '@norbital-ai/ui';
+	import { Chart, EmptyState, Field, RecordForm, Section } from '@norbital-ai/ui';
 	import { Bound, Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { displayUnit, shownPrice } from '../../../service/quantities/+service.js';
 	let {
 		view,
 		ctx
 	}: {
-		view: RecordView<'products'>;
-		ctx: PageContext;
+		view: ModelRecordView<'products'>;
+		ctx: ModelPageContext<'products'>;
 	} = $props();
 	const id = $derived(view.mode !== 'create' ? view.record.id : null);
 	const day = ctx.clock('day');
+	const salesLinesCtx = $derived(
+		ctx.for(
+			'manager',
+			'finance',
+			'sales',
+			'sales_all_orders',
+			'procurement_all_orders',
+			'$approval'
+		)
+	);
+	const floorsCtx = $derived(ctx.with({ query: { pricing_floors: 'prices', warehouses: 'row' } }));
 	// what it was sold at in the last year, order by order, against the floor of its day
 	const sales = $derived(
-		id && ctx.catalog?.order_lines && ctx.catalog.order_lines.query === undefined
-			? ctx.query.order_lines({
+		id && salesLinesCtx !== null
+			? salesLinesCtx.query.order_lines({
 					name: 'default',
 					as_of: 'approved',
 					where: {
@@ -60,8 +71,8 @@
 			.sort((a, b) => a.on.localeCompare(b.on))
 	);
 	const floorsRead = $derived(
-		id && ctx.catalog?.pricing_floors
-			? ctx.query.pricing_floors({
+		id && floorsCtx !== null
+			? floorsCtx.query.pricing_floors({
 					name: 'prices',
 					where: { product: { eq: id } },
 					order_by: { effective_on: 'desc' },
@@ -71,8 +82,8 @@
 	);
 	// each region's name, once
 	const regionsRead = $derived(
-		id && ctx.catalog?.pricing_floors
-			? ctx.query.warehouses({ name: 'row', aggregate: { by: ['group_code', 'group_name'] } })
+		id && floorsCtx !== null
+			? floorsCtx.query.warehouses({ name: 'row', aggregate: { by: ['group_code', 'group_name'] } })
 			: null
 	);
 	const floorsError = $derived(floorsRead?.error ?? regionsRead?.error);
@@ -222,7 +233,7 @@
 	{ctx}
 	{view}
 	lock={ctx.t('component.kingdee_readonly')}
-	tabs={id && (ctx.catalog?.pricing_floors || ctx.catalog?.order_lines)
+	tabs={id && (floorsCtx !== null || salesLinesCtx !== null)
 		? [
 				{
 					name: 'pricing',

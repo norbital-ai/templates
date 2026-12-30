@@ -467,7 +467,7 @@ export const retire = Effect.fn('ledger.retire')(function* (ctx: Ctx) {
  * posted these sources, the people whose it is sync again. A closed run asks for everyone it paid (`payroll_closed`).
  */
 export const syncLate = Effect.fn('ledger.syncLate')(function* (
-	ctx: Pick<EffectCtx, 'query' | 'schedule' | 'today'>,
+	ctx: Pick<EffectCtx<'leave_catalog_entry', 'create'>, 'query' | 'schedule' | 'today'>,
 	sources: readonly string[]
 ) {
 	const recorded = sources.filter((source) => /^(leave_catalog_entry|manual):/.test(source));

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { PlainDate } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Popover,
 		Alert,
@@ -19,7 +19,6 @@
 		type FieldEditor,
 		type FieldView,
 		type RecordAction,
-		type RecordView,
 		type Value
 	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
@@ -27,7 +26,6 @@
 	import { isIsoDate, isJsonObject, jsonObject } from '../../../service/foundation/+service.js';
 	import { idOf } from '../../../service/reads/io.js';
 	import { paidPeriods } from '../../../lib/ui/payroll/paid_period.svelte.js';
-	import { isHr } from '../../../service/hr_access/+service.js';
 	import {
 		breaksOf,
 		clockOf,
@@ -57,13 +55,24 @@
 		readonly breaks?: readonly { readonly start: string; readonly end: string }[];
 	};
 
-	let { view, ctx }: { view: RecordView<'roster_entry'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'roster_entry'>; ctx: ModelPageContext<'roster_entry'> } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
-	const paid = paidPeriods(ctx);
-	const clock = ctx.clock('day');
 	// a team leader or supervisor reads the crew through the schedule queries, as the Work board does
-	const schedule =
-		!isHr(ctx) && (ctx.policies.includes('team_leader') || ctx.policies.includes('supervisor'));
+	const mode = $derived(
+		ctx.match({
+			hr: ['admin', 'manager', 'entity_hr_controller', 'hr_controller', 'hr_manager', '$approval'],
+			schedule: ['supervisor', 'team_leader']
+		})
+	);
+	const schedule = $derived(mode.kind === 'schedule');
+	const paid = paidPeriods({
+		t: ctx.t,
+		query: () => (mode.kind === 'hr' ? mode.ctx.query : null)
+	});
+	const clock = ctx.clock('day');
 
 	const lockedEmployment = $derived(
 		record !== null || (view.mode === 'create' && view.values.employment_id != null)
@@ -168,15 +177,23 @@
 	const leaveEntries = $derived.by(() => {
 		if (planned === null) return null;
 		// fuselage-check:allow page-read-waterfall -- the day is planned once its stint is known
-		return ctx.query.leave_catalog_entry({
-			name: schedule ? 'kiosk' : 'board',
-			where: {
-				employment_id: { eq: planned.stint },
-				leave_catalog_entry_day: { some: { incurred_on: { eq: planned.date } } }
-			},
-			// fuselage-check:allow page-read-limit -- one person's leave on one day
-			limit: 1000
-		});
+		const where = {
+			employment_id: { eq: planned.stint },
+			leave_catalog_entry_day: { some: { incurred_on: { eq: planned.date } } }
+		};
+		return mode.kind === 'schedule'
+			? mode.ctx.query.leave_catalog_entry({
+					name: 'kiosk',
+					where,
+					// fuselage-check:allow page-read-limit -- one person's leave on one day
+					limit: 1000
+				})
+			: mode.ctx.query.leave_catalog_entry({
+					name: 'board',
+					where,
+					// fuselage-check:allow page-read-limit -- one person's leave on one day
+					limit: 1000
+				});
 	});
 
 	const projected = $derived.by<{
@@ -230,13 +247,20 @@
 						)
 					)
 				];
-				const label = 'catalog_code' in row ? row.catalog_code : ctx.t('roster.leave');
+				const label =
+					'catalog_code' in row && typeof row.catalog_code === 'string'
+						? row.catalog_code
+						: ctx.t('roster.leave');
 				return parts.length < 2 ? `${label} ${parts.join('/')}` : label;
 			});
 		return { shift, holidays, leave };
 	});
 
-	const recordFindings = $derived(findingsOf(record?.findings));
+	const recordFindings = $derived.by(() => {
+		if (mode.kind !== 'hr') return [];
+		const hrView = view.for(mode.ctx);
+		return hrView.mode === 'create' ? [] : findingsOf(hrView.record.findings);
+	});
 
 	/** The day's shift: the one recorded on it, else the pattern's. It places planned overtime's times. */
 	const dayShift = $derived.by<ShiftRow | null>(() => {
@@ -373,11 +397,18 @@
 
 	// the day's delete as the record's permissions read it: direct, or held for approval
 	const deletion = $derived(liveForm?.capabilities?.delete);
+	const deleteCtx = $derived(ctx.with({ delete: ['roster_entry'] }));
 	const recordActions = $derived.by<readonly RecordAction[]>(() => {
-		if (record === null || (deletion?.allowed !== true && deletion?.proposal !== true)) return [];
+		if (
+			record === null ||
+			deleteCtx === null ||
+			(deletion?.allowed !== true && deletion?.proposal !== true)
+		)
+			return [];
 		const target = { id: record.id, revision: record.revision };
 		const question = paid.question([{ day: record.work_date, entity: entityId }]);
 		const label = ctx.t('roster.delete_day');
+		const deleter = deleteCtx;
 		return [
 			{
 				key: 'delete',
@@ -396,7 +427,7 @@
 					destructive: true
 				},
 				run: () =>
-					ctx.delete.roster_entry([{ target }]).pipe(
+					deleter.delete.roster_entry([{ target }]).pipe(
 						Effect.tap((outcome) =>
 							Effect.sync(() => {
 								if (outcome.kind === 'committed') history.back();
@@ -668,14 +699,14 @@
 					view={intervalView}
 				/>
 
-				{#if !schedule}<Section
+				{#if mode.kind === 'hr'}<Section
 						name="roster_consent"
 						title={ctx.t('roster.consent_section')}
 						icon="lucide:file-check"
 						default_open={hasConsent}
 						summary={consentSummaryOf(consentVal)}
 					>
-						<Field {ctx} name="consent" label={ctx.t('roster.consent_section')} />
+						<Field ctx={mode.ctx} name="consent" label={ctx.t('roster.consent_section')} />
 					</Section>{/if}
 			</Stack>
 		{/snippet}

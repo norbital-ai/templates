@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { canManageHr } from '../../../service/hr_access/+service.js';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { open_record, Table } from '@norbital-ai/ui';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
+	import { Table } from '@norbital-ai/ui';
 	import EventPage from '../../../lib/ui/events/event_page.svelte';
 	import { companyScope } from '../../../lib/ui/scopes/company_scope.svelte.js';
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'hr_controller/obligations', 'obligations'> } = $props();
 	const scope = companyScope(ctx);
+	const canCreate = $derived(ctx.with({ create: ['obligation'] }) !== null);
 </script>
 
 <EventPage
@@ -25,8 +25,8 @@
 			order_by={{ due_on: 'asc' }}
 			initial_filter={{ state: { eq: 'OPEN' } }}
 			toolbar={{
-				new: canManageHr(ctx)
-					? () => open_record('obligation', 'new', { values: { entity_id: companyId } })
+				new: canCreate
+					? () => ctx.open('obligation', 'new', { values: { entity_id: companyId } })
 					: false,
 				title: ctx.t('app.obligations.title')
 			}}

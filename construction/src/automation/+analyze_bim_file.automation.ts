@@ -447,6 +447,7 @@ export default automation({
 	},
 	output: { kind: 'object', fields: { priced: { kind: 'ref', to: 'cost_estimates', many: true } } },
 	policies: ['construction_automation'],
+	starters: ['construction_delivery', 'construction_commercial', 'construction_admin'],
 	concurrency: { max: 1 },
 	run: function* (input, ctx) {
 		const plan = planAnalysisRun({

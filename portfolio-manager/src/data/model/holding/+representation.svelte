@@ -1,23 +1,17 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import {
-		Chart,
-		Field,
-		ReadonlyMarkdown,
-		RecordForm,
-		Section,
-		format,
-		type RecordView
-	} from '@norbital-ai/ui';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
+	import { Chart, Field, ReadonlyMarkdown, RecordForm, Section, format } from '@norbital-ai/ui';
 	import { Bound, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { isSafeHttpUrl, providerName } from '../../../service/market/+service.ts';
 
-	let { ctx, view }: { ctx: PageContext; view: RecordView<'holding'> } = $props();
+	let { ctx, view }: { ctx: ModelPageContext<'holding'>; view: ModelRecordView<'holding'> } =
+		$props();
 	const t = ctx.t;
 	const record = $derived(view.mode === 'create' ? null : view.record);
 
-	const settings = ctx.query.portfolio_settings({ name: 'currency', limit: 1 });
-	const base = $derived(settings.current?.rows[0]?.base_currency ?? 'USD');
+	const settingsCtx = $derived(ctx.for('portfolio_manage', 'portfolio_read'));
+	const settings = $derived(settingsCtx?.query.portfolio_settings({ name: 'currency', limit: 1 }));
+	const base = $derived(settings?.current?.rows[0]?.base_currency ?? 'USD');
 	const money = (value: string | null, currency: string) =>
 		value === null ? '—' : format({ kind: 'money' }, value, { locale: ctx.locale, currency });
 

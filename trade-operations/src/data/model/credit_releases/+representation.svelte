@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import { BigDecimal, Schema } from 'effect';
 	import { Decimal, id_of, type Id } from '@norbital-ai/fuselage';
 	import {
@@ -18,11 +18,9 @@
 		Table,
 		Textarea,
 		format,
-		open_record,
 		use_act,
 		type Col,
-		type RecordAction,
-		type RecordView
+		type RecordAction
 	} from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { Grid, Inline, Stack } from '@norbital-ai/ui/layout';
@@ -35,7 +33,7 @@
 		sumDeliveryAmounts,
 		type CreditReleaseDeliveryItem
 	} from '../../../service/credit_release/+service.js';
-	import { releaseAsker } from '../../../service/order_review/+service.js';
+	import { releaseAsker, type ReleaseAskerRole } from '../../../service/order_review/+service.js';
 	import { accountsRead, agedAccounts, agedEntries } from '../../../service/accounts/+service.js';
 	import ReleaseApproval from '../../../lib/ui/release-approval.svelte';
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
@@ -44,24 +42,62 @@
 		view,
 		ctx
 	}: {
-		view: RecordView<'credit_releases'>;
-		ctx: PageContext;
+		view: ModelRecordView<'credit_releases'>;
+		ctx: ModelPageContext<'credit_releases'>;
 	} = $props();
 
 	const isOrderId = Schema.is(id_of('orders'));
-	const commercial = $derived(ctx.catalog?.credit_releases?.query === undefined);
-	const day = ctx.clock('day');
-	const ledgers = $derived(
-		ctx.catalog?.sys_integration ? ctx.query.sys_integration(ledgersRead) : null
+	const mode = $derived(
+		ctx.match({
+			commercial: [
+				'admin',
+				'manager',
+				'finance',
+				'sales',
+				'sales_all_orders',
+				'procurement_all_orders',
+				'$approval'
+			],
+			logistics: ['logistics'],
+			configuration: ['configuration']
+		})
 	);
+	const orderOpenCtx = $derived(
+		ctx.for(
+			'manager',
+			'finance',
+			'sales',
+			'sales_all_orders',
+			'procurement_all_orders',
+			'logistics',
+			'$approval'
+		)
+	);
+	const commercial = $derived(mode.kind === 'commercial');
+	const commercialView = $derived(mode.kind === 'commercial' ? view.for(mode.ctx) : null);
+	const commercialRec = $derived(
+		commercialView !== null && commercialView.mode !== 'create' ? commercialView.record : null
+	);
+	const updateCtx = $derived(
+		ctx.with({ update: { credit_releases: ['approval_status', 'audit_asked_at'] } })
+	);
+	const releaseRole = $derived<ReleaseAskerRole>(
+		ctx.for('manager', 'finance') !== null
+			? 'manager_or_finance'
+			: ctx.for('sales', 'sales_all_orders') !== null
+				? 'sales'
+				: 'other'
+	);
+	const day = ctx.clock('day');
+	const ledgers = $derived(ctx.query.sys_integration(ledgersRead));
 	const owing = $derived(
-		view.mode !== 'create' && commercial && ctx.catalog?.account_entries
-			? ctx.query.account_entries(accountsRead('sales', day.today, view.record.party))
+		mode.kind === 'commercial' && commercialRec !== null
+			? mode.ctx.query.account_entries(accountsRead('sales', day.today, commercialRec.party))
 			: null
 	);
 	const account = $derived.by(() => {
-		if (view.mode === 'create' || !owing?.current) return null;
-		const { currency } = view.record;
+		if (commercialRec === null || !owing?.current) return null;
+		const { currency } = commercialRec;
 		const accounts = agedAccounts(agedEntries(owing.current.rows, day.today));
 		return accounts.find((one) => one.currency === currency) ?? accounts[0] ?? null;
 	});
@@ -76,19 +112,16 @@
 		return [...ids];
 	});
 	const customerReads = $derived(
-		creditOf
+		mode.kind === 'commercial' && commercialRec !== null
 			? {
-					credit:
-						commercial && ctx.catalog?.credit_snapshots
-							? ctx.query.credit_snapshots({
-									name: 'row',
-									where: { party: { eq: creditOf.party } },
-									limit: 1
-								})
-							: null,
+					credit: mode.ctx.query.credit_snapshots({
+						name: 'row',
+						where: { party: { eq: commercialRec.party } },
+						limit: 1
+					}),
 					orders:
-						commercial && linkedOrderIds.length > 0 && ctx.catalog?.orders
-							? ctx.query.orders({
+						linkedOrderIds.length > 0
+							? mode.ctx.query.orders({
 									name: 'terms',
 									where: { id: { in: linkedOrderIds } },
 									limit: linkedOrderIds.length
@@ -115,22 +148,20 @@
 	);
 
 	const ledger = $derived.by(() => {
-		if (view.mode === 'create') return undefined;
-		const { source } = view.record;
-		return ledgers?.current?.rows.find(({ id }) => id === source);
+		if (commercialRec === null) return undefined;
+		const { source } = commercialRec;
+		return ledgers.current?.rows.find(({ id }) => id === source);
 	});
-	const disconnected = $derived(Boolean(ledgers?.current) && ledger?.state !== 'connected');
+	const disconnected = $derived(Boolean(ledgers.current) && ledger?.state !== 'connected');
 	const written = $derived(ledger?.state === 'connected' && writesCredit(ledger.configuration));
 	const money = (amount: string) =>
 		format({ kind: 'money' }, amount, {
 			locale: ctx.locale,
-			currency: view.mode === 'create' ? 'CNY' : view.record.currency
+			currency: commercialRec?.currency ?? 'CNY'
 		});
 
 	const amountsMap = $derived(
-		view.mode !== 'create' && commercial && 'delivery_amounts' in view.record
-			? amountByFid(view.record.delivery_amounts)
-			: new Map<string, string>()
+		commercialRec !== null ? amountByFid(commercialRec.delivery_amounts) : new Map<string, string>()
 	);
 	const deliveries = $derived<readonly CreditReleaseDeliveryItem[]>(
 		view.mode !== 'create' ? view.record.deliveries : []
@@ -146,7 +177,7 @@
 			view.record.$approval
 		)
 			return 'closed';
-		return releaseAsker(ctx, ordersLoaded);
+		return releaseAsker(releaseRole, ctx.actor, ordersLoaded);
 	});
 	const canRequest = $derived(asking === 'may');
 
@@ -191,8 +222,8 @@
 	);
 	const asks = $derived(defaultRaise === null ? 'one_time' : route);
 	const effectiveRaiseTo = $derived.by(() => {
-		if (view.mode === 'create') return null;
-		if (view.record.approval_status === 'approved') return view.record.raise_to;
+		if (commercialRec === null) return null;
+		if (commercialRec.approval_status === 'approved') return commercialRec.raise_to;
 		if (asks !== 'permanent' || defaultRaise === null) return null;
 		return customRaiseTo ?? defaultRaise.raise_to;
 	});
@@ -266,8 +297,8 @@
 
 	/** Submitted permanent raise whose ceiling no longer fits any waiting approved DO, or limit was lowered. */
 	const outgrown = $derived.by(() => {
-		if (view.mode === 'create' || credit === null) return false;
-		const { approval_status, source_status, route: r, raise_from, raise_to } = view.record;
+		if (commercialRec === null || credit === null) return false;
+		const { approval_status, source_status, route: r, raise_from, raise_to } = commercialRec;
 		if (approval_status !== 'approved' || source_status !== 'blocked' || r !== 'permanent')
 			return false;
 		if (raise_from == null || raise_to == null) return false;
@@ -300,10 +331,10 @@
 		if (rec.status === 'approved' && !rec.$approval && !written) {
 			items.push(
 				told(
-					rec.route === 'permanent' && commercial && rec.raise_to != null
+					rec.route === 'permanent' && commercialRec !== null && commercialRec.raise_to != null
 						? ctx.t('component.credit_release_kis_permanent', {
 								bill: rec.bill_numbers,
-								limit: money(rec.raise_to)
+								limit: money(commercialRec.raise_to)
 							})
 						: ctx.t('component.credit_release_kis_one_time', { bill: rec.bill_numbers })
 				)
@@ -324,12 +355,12 @@
 	});
 
 	const position = $derived.by(() => {
-		if (!commercial || !customerReads?.credit) return null;
-		if (view.mode === 'create' || customerReads.credit.current === undefined) return null;
+		if (commercialRec === null || !customerReads?.credit) return null;
+		if (customerReads.credit.current === undefined) return null;
 		const said = (amount: string | null | undefined) => (amount == null ? '—' : money(amount));
 		return [
 			{
-				key: view.record.currency,
+				key: commercialRec.currency,
 				figures: [
 					{
 						label: ctx.t('models.credit_snapshots.fields.credit_limit'),
@@ -349,10 +380,10 @@
 	});
 
 	const impactFigures = $derived.by(() => {
-		if (!impact || view.mode === 'create') return null;
+		if (!impact || commercialRec === null) return null;
 		return [
 			{
-				key: view.record.currency,
+				key: commercialRec.currency,
 				figures: [
 					{
 						label: ctx.t('models.credit_snapshots.fields.credit_limit'),
@@ -428,7 +459,7 @@
 	});
 	type DeliveryRow = (typeof deliveryRows)[number];
 	const deliveryColumns = $derived.by((): readonly Col<DeliveryRow>[] => {
-		const currency = view.mode === 'create' ? 'CNY' : view.record.currency;
+		const currency = commercialRec?.currency ?? 'CNY';
 		const cols: Col<DeliveryRow>[] = [
 			{
 				field: 'bill_number',
@@ -487,12 +518,12 @@
 			!view.record.$approval &&
 			view.record.$sync?.kingdee?.status === 'failed' &&
 			written &&
-			Boolean(ctx.catalog?.credit_releases?.update)
+			updateCtx !== null
 	);
 	function auditAgain() {
-		if (view.mode === 'create' || !canAuditAgain || save.pending) return;
+		if (view.mode === 'create' || !canAuditAgain || updateCtx === null || save.pending) return;
 		save.run(
-			ctx.update.credit_releases([
+			updateCtx.update.credit_releases([
 				{
 					target: { id: view.record.id, revision: view.record.revision },
 					set: { audit_asked_at: ctx.clock('minute').now }
@@ -503,10 +534,10 @@
 	}
 
 	function submitRelease() {
-		if (view.mode === 'create' || !canSubmit || save.pending) return;
+		if (view.mode === 'create' || !canSubmit || updateCtx === null || save.pending) return;
 		const fids = selectedDeliveries.map((d) => d.fid);
 		save.run(
-			ctx.update.credit_releases([
+			updateCtx.update.credit_releases([
 				{
 					target: { id: view.record.id, revision: view.record.revision },
 					set: {
@@ -560,9 +591,13 @@
 {#snippet orderCell({ row }: { row: DeliveryRow })}
 	{#if row.order && isOrderId(row.order)}
 		{@const orderId = row.order}
-		<Button variant="link" onclick={() => open_record('orders', orderId)}>
-			{row.order_number ?? row.order}
-		</Button>
+		{#if orderOpenCtx !== null}
+			<Button variant="link" onclick={() => orderOpenCtx.open('orders', orderId)}>
+				{row.order_number ?? row.order}
+			</Button>
+		{:else}
+			<span class="font-medium tabular-nums">{row.order_number ?? row.order}</span>
+		{/if}
 	{:else}
 		<span class="text-muted-foreground">—</span>
 	{/if}
@@ -782,7 +817,7 @@
 													<MoneyInput
 														{ctx}
 														id="credit-release-raise-to"
-														currency={rec.currency}
+														currency={commercialRec?.currency ?? 'CNY'}
 														value={customRaiseTo ?? defaultRaise.raise_to}
 														invalid={impact?.capInvalid === true}
 														on_change={(next) => {
@@ -852,7 +887,7 @@
 									{#if rec.released_at}
 										<Field {ctx} name="released_at" />
 									{/if}
-									{#if rec.reason}
+									{#if commercialRec?.reason}
 										<Field {ctx} name="reason" wide />
 									{/if}
 								</Grid>

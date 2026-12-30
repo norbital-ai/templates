@@ -6,6 +6,7 @@ export default automation({
 	description: 'automations.month_end_unlock.description',
 	input: { report: { kind: 'rows', of: 'month_end' } },
 	policies: ['month_end_closing'],
+	starters: ['treasury'],
 	run: function* ({ report }, ctx) {
 		if (report.some((r) => r.source !== 'portal'))
 			return yield* ctx.refuse('errors.month_imported');

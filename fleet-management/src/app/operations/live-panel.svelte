@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Id, Instant } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext, PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Button,
@@ -11,8 +11,7 @@
 		StateBadge,
 		Surface,
 		Table,
-		Tabs,
-		open_record
+		Tabs
 	} from '@norbital-ai/ui';
 	import { Cluster, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -38,7 +37,7 @@
 		tab = $bindable(),
 		selection = $bindable()
 	}: {
-		ctx: PageContext;
+		ctx: AppPageContext<'operations', 'board'>;
 		routes: readonly BoardRoute[];
 		stops: readonly BoardStop[];
 		alerts: readonly BoardAlert[];
@@ -48,9 +47,7 @@
 		selection: BoardSelection | null;
 	} = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
-
-	const mayResolve = $derived(ctx.catalog?.fleet_alerts?.update !== undefined);
-	const mayReport = $derived(ctx.catalog?.fleet_alerts?.create !== undefined);
+	const opsCtx = $derived(ctx.for('fleet_operations', 'fleet_configuration'));
 	let reportingAt = $state<Instant | null>(null);
 	const expandedRoutes = new SvelteSet<string>();
 
@@ -119,7 +116,7 @@
 										variant="ghost"
 										size="icon"
 										aria-label={t('board.open')}
-										onclick={() => open_record('routes', route.id)}
+										onclick={() => ctx.open('routes', route.id)}
 									>
 										<Icon name="lucide:external-link" class="size-3.5" />
 									</Button>
@@ -195,7 +192,7 @@
 												variant="ghost"
 												size="icon"
 												aria-label={t('board.open')}
-												onclick={() => open_record('deliveries', stop.id)}
+												onclick={() => ctx.open('deliveries', stop.id)}
 											>
 												<Icon name="lucide:external-link" class="size-3.5" />
 											</Button>
@@ -220,7 +217,7 @@
 		order_by={{ created_at: 'desc' }}
 		on_open={({ id }) => {
 			const stop = stops.find((candidate) => candidate.id === id);
-			if (stop === undefined) open_record('deliveries', id);
+			if (stop === undefined) ctx.open('deliveries', id);
 			else
 				toggle(
 					select_stop(
@@ -230,7 +227,7 @@
 				);
 		}}
 		row_class={rowClass}
-		actions={[{ label: t('board.open'), run: ({ id }) => open_record('deliveries', id) }]}
+		actions={[{ label: t('board.open'), run: ({ id }) => ctx.open('deliveries', id) }]}
 		toolbar={{ title: false }}
 		columns={[
 			'consignee_name',
@@ -253,28 +250,28 @@
 		order_by={{ recorded_at: 'desc' }}
 		on_open={({ id }) => {
 			const alert = alerts.find((candidate) => candidate.id === id);
-			if (alert === undefined) open_record('fleet_alerts', id);
+			if (alert === undefined) ctx.open('fleet_alerts', id);
 			else toggle(select_alert(alert));
 		}}
 		row_class={rowClass}
 		actions={[
-			{ label: t('board.open'), run: (alert) => open_record('fleet_alerts', alert.id) },
-			...(mayResolve
+			{ label: t('board.open'), run: (alert) => ctx.open('fleet_alerts', alert.id) },
+			...(opsCtx !== null
 				? [
 						{
 							label: t('board.acknowledge'),
 							run: (alert: { readonly id: Id<'fleet_alerts'>; readonly revision: number }) =>
-								ctx.update.fleet_alerts([{ target: alert, set: { status: 'acknowledged' } }])
+								opsCtx.update.fleet_alerts([{ target: alert, set: { status: 'acknowledged' } }])
 						},
 						{
 							label: t('board.resolve'),
 							run: (alert: { readonly id: Id<'fleet_alerts'>; readonly revision: number }) =>
-								ctx.update.fleet_alerts([{ target: alert, set: { status: 'resolved' } }])
+								opsCtx.update.fleet_alerts([{ target: alert, set: { status: 'resolved' } }])
 						}
 					]
 				: [])
 		]}
-		toolbar={{ title: false, new: mayReport ? openReportSheet : false }}
+		toolbar={{ title: false, new: opsCtx !== null ? openReportSheet : false }}
 		columns={['severity', 'summary', 'status', 'alert_type', 'vehicle_id', 'recorded_at']}
 	/>
 {/snippet}
@@ -307,9 +304,9 @@
 />
 
 <Sheet open={reportingAt !== null} on_open_change={(open) => !open && (reportingAt = null)}>
-	{#if reportingAt !== null}
+	{#if reportingAt !== null && opsCtx !== null}
 		<RecordShell
-			{ctx}
+			ctx={opsCtx}
 			of="fleet_alerts"
 			mode="create"
 			values={{ recorded_at: reportingAt }}

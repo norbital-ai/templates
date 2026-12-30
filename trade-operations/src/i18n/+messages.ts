@@ -1,6 +1,8 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
 	'dashboard.no_follow_up': 'No Kingdee follow-up required',
+	'automations.order_followups.description':
+		'Process order lifecycle notices, synced purchase links, and reservation releases after order writes.',
 	'reports.scope.filters': 'Report filters',
 
 	'dashboard.no_drafts': 'No drafts awaiting action',
@@ -164,7 +166,6 @@ export default messages({
 	'component.pricing_history_empty': 'No price history yet',
 	'component.price_book_help':
 		'Each cell is the minimum unit price effective from that date. Orders match the latest floor on or before their signing date.\n\n“Below the floor” sets the rule for lines under minimum or without a floor: warn, require approval, or refuse.',
-	'component.price_book_empty': 'No prices this month. Choose another month.',
 	'component.price_book_loading': 'Loading price book…',
 	'component.price_book_region': 'Region',
 	'component.price_book_floor_rule': 'Floor rule',
@@ -329,7 +330,6 @@ export default messages({
 	'reports.aging.early_cutoff': 'Kingdee account history starts on 31 December 2024.',
 	'reports.aging.ledger': 'Ledger',
 	'reports.aging.reference': 'Invoice or payment',
-	'component.reports_access': 'No reports are available with your current access.',
 	'models.activities.label': 'Activities',
 	'models.order_files.label': 'Filed documents',
 	'models.order_files.singular': 'Filed document',

@@ -547,6 +547,7 @@ export default automation({
 	concurrency: { max: 1 },
 	on: [{ cron: '0 8 * * *' }],
 	policies: ['portfolio_automation'],
+	starters: ['portfolio_manage'],
 	run: function* (input, ctx) {
 		const sink: RunSink = { log: [], warnings: [] };
 		yield* ctx.progress({ text: 'Reading book and settings', ratio: 0.05 });

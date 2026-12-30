@@ -1,11 +1,11 @@
 <script lang="ts">
 	import RunProgress from './RunProgress.svelte';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import type { FileRef, Id } from '@norbital-ai/fuselage';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { attach, fork } from '@norbital-ai/ui/effect';
 	import { Duration, Effect, Exit, Scope, Semaphore } from 'effect';
-	import type { FieldEditor, RecordSection, RecordView, Value } from '@norbital-ai/ui';
+	import type { FieldEditor, RecordSection, Value } from '@norbital-ai/ui';
 	import {
 		Badge,
 		Button,
@@ -33,9 +33,11 @@
 	import { AUDIO_UPLOAD_KIND, createRecordingCapture } from './recording-capture.svelte.js';
 	import { loadVoiceModel, VOICE_PROFILE_LIMIT, type VoiceModel } from './voice.js';
 
-	let { view, ctx }: { view: RecordView<'activities'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'activities'>; ctx: ModelPageContext<'activities'> } =
+		$props();
 	const uid = $props.id();
 	const t = ctx.t;
+	const salesCtx = $derived(ctx.for('sales'));
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const isMeeting = $derived(record?.kind === 'meeting');
 	const SCHEDULE = [
@@ -275,22 +277,23 @@
 	function onAudioUploaded(next: Value) {
 		const meeting = record;
 		const refs = Array.isArray(next) ? next.filter(isFileRef) : [];
-		if (meeting === null || refs.length === 0) {
+		if (salesCtx === null || meeting === null || refs.length === 0) {
 			uploadRefs = [];
 			return;
 		}
 		uploadRefs = [];
 		capture.problem = null;
 		act.run(
-			ctx.create.meeting_recordings(
+			salesCtx.create.meeting_recordings(
 				refs.map((audio) => ({ meeting: meeting.id, title: audio.name, audio }))
 			)
 		);
 	}
 
 	function retryRecording(item: RecordingItem): void {
+		if (salesCtx === null) return;
 		act.run(
-			ctx.update.meeting_recordings([
+			salesCtx.update.meeting_recordings([
 				{
 					target: { id: item.id, revision: item.revision },
 					set: { transcription: 'pending', transcription_error: null }
@@ -300,6 +303,8 @@
 	}
 
 	function deleteRecording(item: RecordingItem): void {
+		const writer = salesCtx;
+		if (writer === null) return;
 		fork(
 			confirm_action({
 				title: t('meetings.delete_recording_confirm'),
@@ -309,7 +314,9 @@
 				Effect.map((yes) => {
 					if (yes)
 						act.run(
-							ctx.delete.meeting_recordings([{ target: { id: item.id, revision: item.revision } }])
+							writer.delete.meeting_recordings([
+								{ target: { id: item.id, revision: item.revision } }
+							])
 						);
 				})
 			)
@@ -317,8 +324,9 @@
 	}
 
 	function assignSpeakerContact(speaker: SpeakerRow, contactId: Id<'contacts'> | null): void {
+		if (salesCtx === null) return;
 		act.run(
-			ctx.update.meeting_speakers([
+			salesCtx.update.meeting_speakers([
 				{
 					target: { id: speaker.id, revision: speaker.revision },
 					set: { contact: contactId }
@@ -328,23 +336,24 @@
 	}
 
 	function refreshMinutes(): void {
-		if (record === null || !hasTranscribed || notesBusy || act.pending) return;
-		const handle = ctx.run('meeting_notes', { meeting: record.id });
+		if (salesCtx === null || record === null || !hasTranscribed || notesBusy || act.pending) return;
+		const handle = salesCtx.run('meeting_notes', { meeting: record.id });
 		run = handle.id;
 		act.run(handle);
 	}
 
 	function saveCaptured(): void {
+		const writer = salesCtx;
 		const meeting = record;
-		if (meeting === null) return;
+		if (writer === null || meeting === null) return;
 		capture.commit(meeting.subject || 'recording', (file) =>
 			Effect.gen(function* () {
-				const audio = yield* ctx.upload(file, 'meeting_recordings.audio');
-				const outcome = yield* ctx.create.meeting_recordings([
+				const audio = yield* writer.upload(file, 'meeting_recordings.audio');
+				const outcome = yield* writer.create.meeting_recordings([
 					{ meeting: meeting.id, title: file.name, audio }
 				]);
 				if (outcome.kind !== 'committed') {
-					notify_outcome(ctx, outcome);
+					notify_outcome(writer, outcome);
 					capture.problem = t('meetings.failed');
 					return 'keep_draft' as const;
 				}
@@ -408,13 +417,15 @@
 			{headerStatus}
 		{/if}
 	</span>
-	<Button
-		variant="outline"
-		disabled={!hasTranscribed || notesBusy || act.pending}
-		onclick={refreshMinutes}
-	>
-		{t('meetings.refresh_minutes')}
-	</Button>
+	{#if salesCtx !== null}
+		<Button
+			variant="outline"
+			disabled={!hasTranscribed || notesBusy || act.pending}
+			onclick={refreshMinutes}
+		>
+			{t('meetings.refresh_minutes')}
+		</Button>
+	{/if}
 	<RunProgress
 		label={t('meetings.notes')}
 		run={run ?? (notesBusy ? (latestNotesRun?.id ?? null) : null)}
@@ -429,72 +440,74 @@
 
 {#snippet recordings()}
 	<Stack gap="md">
-		<Section
-			name="capture"
-			icon="lucide:mic"
-			title={t('activities.choice.recording')}
-			problems={capture.problem === null ? [] : [capture.problem]}
-			first
-		>
-			<Stack gap="sm">
-				<Cluster gap="sm" align="center">
-					{#if capture.state.kind === 'draft'}
-						<Button disabled={capture.isBusy} onclick={capture.resume}>
-							{t('meetings.resume')}
-						</Button>
-						<Button variant="outline" disabled={capture.isBusy} onclick={saveCaptured}>
-							{t('meetings.save_recording')}
-						</Button>
-						<Button variant="ghost" disabled={capture.isBusy} onclick={capture.discard}>
-							{t('meetings.discard')}
-						</Button>
-						<span class="text-sm tabular-nums" role="status">
-							{t('meetings.paused')}
-							{capture.formatDuration(capture.state.draft.elapsedSeconds)}
-						</span>
-					{:else if capture.state.kind === 'recording' || capture.state.kind === 'paused'}
-						{#if capture.state.kind === 'paused'}
+		{#if salesCtx !== null}
+			<Section
+				name="capture"
+				icon="lucide:mic"
+				title={t('activities.choice.recording')}
+				problems={capture.problem === null ? [] : [capture.problem]}
+				first
+			>
+				<Stack gap="sm">
+					<Cluster gap="sm" align="center">
+						{#if capture.state.kind === 'draft'}
 							<Button disabled={capture.isBusy} onclick={capture.resume}>
 								{t('meetings.resume')}
 							</Button>
+							<Button variant="outline" disabled={capture.isBusy} onclick={saveCaptured}>
+								{t('meetings.save_recording')}
+							</Button>
+							<Button variant="ghost" disabled={capture.isBusy} onclick={capture.discard}>
+								{t('meetings.discard')}
+							</Button>
+							<span class="text-sm tabular-nums" role="status">
+								{t('meetings.paused')}
+								{capture.formatDuration(capture.state.draft.elapsedSeconds)}
+							</span>
+						{:else if capture.state.kind === 'recording' || capture.state.kind === 'paused'}
+							{#if capture.state.kind === 'paused'}
+								<Button disabled={capture.isBusy} onclick={capture.resume}>
+									{t('meetings.resume')}
+								</Button>
+							{:else}
+								<Button variant="outline" disabled={capture.isBusy} onclick={capture.pause}>
+									{t('meetings.pause')}
+								</Button>
+							{/if}
+							<Button disabled={capture.isBusy} onclick={saveCaptured}>
+								{t('meetings.stop_and_save')}
+							</Button>
+							<Button variant="ghost" disabled={capture.isBusy} onclick={capture.discard}>
+								{t('meetings.discard')}
+							</Button>
+							<span class="text-sm tabular-nums" role="status">
+								{t(capture.state.kind === 'paused' ? 'meetings.paused' : 'meetings.recording')}
+								{capture.formatDuration(capture.state.seconds)}
+							</span>
 						{:else}
-							<Button variant="outline" disabled={capture.isBusy} onclick={capture.pause}>
-								{t('meetings.pause')}
+							<Button disabled={capture.isBusy} onclick={() => capture.start(null)}>
+								<Icon name="lucide:mic" class="size-3.5" />
+								{t('meetings.record_start')}
 							</Button>
 						{/if}
-						<Button disabled={capture.isBusy} onclick={saveCaptured}>
-							{t('meetings.stop_and_save')}
-						</Button>
-						<Button variant="ghost" disabled={capture.isBusy} onclick={capture.discard}>
-							{t('meetings.discard')}
-						</Button>
-						<span class="text-sm tabular-nums" role="status">
-							{t(capture.state.kind === 'paused' ? 'meetings.paused' : 'meetings.recording')}
-							{capture.formatDuration(capture.state.seconds)}
-						</span>
-					{:else}
-						<Button disabled={capture.isBusy} onclick={() => capture.start(null)}>
-							<Icon name="lucide:mic" class="size-3.5" />
-							{t('meetings.record_start')}
-						</Button>
-					{/if}
-					{#if capture.state.kind === 'saving'}
-						<span class="text-meta" role="status">{t('meetings.uploading')}</span>
-					{/if}
-				</Cluster>
-				<FieldControl id={`${uid}-upload`} label={t('meetings.upload_audio')}>
-					<FileInput
-						{ctx}
-						id={`${uid}-upload`}
-						kind={AUDIO_UPLOAD_KIND}
-						name="meeting_recordings.audio"
-						value={uploadRefs}
-						disabled={capture.isBusy || act.pending}
-						on_change={onAudioUploaded}
-					/>
-				</FieldControl>
-			</Stack>
-		</Section>
+						{#if capture.state.kind === 'saving'}
+							<span class="text-meta" role="status">{t('meetings.uploading')}</span>
+						{/if}
+					</Cluster>
+					<FieldControl id={`${uid}-upload`} label={t('meetings.upload_audio')}>
+						<FileInput
+							ctx={salesCtx}
+							id={`${uid}-upload`}
+							kind={AUDIO_UPLOAD_KIND}
+							name="meeting_recordings.audio"
+							value={uploadRefs}
+							disabled={capture.isBusy || act.pending}
+							on_change={onAudioUploaded}
+						/>
+					</FieldControl>
+				</Stack>
+			</Section>
+		{/if}
 
 		{#each recordingItems as item (item.id)}
 			{@const labelMap = speakerLabels(item.speakers)}
@@ -513,20 +526,22 @@
 					</Badge>
 				{/snippet}
 				{#snippet actions()}
-					{#if item.transcription === 'failed'}
-						<Button variant="outline" disabled={act.pending} onclick={() => retryRecording(item)}>
-							{t('meetings.retry')}
+					{#if salesCtx !== null}
+						{#if item.transcription === 'failed'}
+							<Button variant="outline" disabled={act.pending} onclick={() => retryRecording(item)}>
+								{t('meetings.retry')}
+							</Button>
+						{/if}
+						<Button
+							variant="ghost"
+							size="icon"
+							aria-label={t('meetings.delete_recording')}
+							disabled={act.pending}
+							onclick={() => deleteRecording(item)}
+						>
+							<Icon name="lucide:trash-2" class="size-3.5" />
 						</Button>
 					{/if}
-					<Button
-						variant="ghost"
-						size="icon"
-						aria-label={t('meetings.delete_recording')}
-						disabled={act.pending}
-						onclick={() => deleteRecording(item)}
-					>
-						<Icon name="lucide:trash-2" class="size-3.5" />
-					</Button>
 				{/snippet}
 				<Show
 					{ctx}
@@ -550,9 +565,9 @@
 					/>
 				{:else if item.transcription === 'done'}
 					{#if item.speakers.length > 0}
-						{#if voiceModel !== undefined}
+						{#if salesCtx !== null && voiceModel !== undefined}
 							<MeetingVoices
-								{ctx}
+								ctx={salesCtx}
 								audio={item.audio}
 								segments={item.segments}
 								speakers={speakersByRecording.get(item.id) ?? []}
@@ -572,7 +587,7 @@
 										clearable
 										placeholder={sp.name ?? t('meetings.pick_speaker')}
 										value={sp.contact?.id ?? null}
-										disabled={act.pending}
+										disabled={act.pending || salesCtx === null}
 										options={contacts.map((c) => ({ value: c.id, label: c.full_name }))}
 										on_change={(value) => assignSpeakerContact(sp, value ?? null)}
 									/>

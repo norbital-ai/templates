@@ -1,6 +1,6 @@
 // Pure zero-runtime-dep order authorization predicates, logistics field projections, and brand handler routing service.
 import { cmpDecimal, parseDecimalUnsafe, type Id } from '@norbital-ai/fuselage/pure';
-import type { Clock, PolicyName, Row, StoredRow, UpdateInput } from '@norbital-ai/fuselage';
+import type { Clock, Row, StoredRow, UpdateInput } from '@norbital-ai/fuselage';
 import { kingdeeEnded } from '../order_state/+service.js';
 import { regionKeyOf } from '../quantities/+service.js';
 import { evaluateTransferBalance, type TransferRefusalKey } from '../reservation/+service.js';
@@ -37,7 +37,13 @@ export const everyRecord = {
 	selling_limits: { read: true },
 	pricing_floors: readWithHistory,
 	orders: readWithHistory,
-	order_groups: { queries: { default: { history: true }, schedule: { where: activeOrderWhere } } },
+	order_groups: {
+		queries: {
+			default: { history: true },
+			schedule: { where: activeOrderWhere },
+			logistics: {}
+		}
+	},
 	order_lines: {
 		queries: {
 			default: { history: true },
@@ -46,6 +52,7 @@ export const everyRecord = {
 			brands: {},
 			traded: {},
 			past: {},
+			unpriced: {},
 			logistics: {}
 		}
 	},
@@ -146,20 +153,20 @@ export const releaseFields = [
 	'audit_asked_at'
 ] as const;
 
+export type ReleaseAskerRole = 'manager_or_finance' | 'sales' | 'other';
+
 /**
  * Whether a person may ask for a credit release, as the policies judge it: Finance and managers on any release, a
  * salesperson when at least one affected DO belongs to their own sales order. `reading` until those orders load.
  */
 export const releaseAsker = (
-	{
-		actor,
-		policies
-	}: { readonly actor: Clock['actor'] | null; readonly policies: readonly PolicyName[] },
+	role: ReleaseAskerRole,
+	actor: Clock['actor'] | null,
 	orders: readonly OrderScopeRow[] | undefined
 ): 'may' | 'may_not' | 'reading' => {
 	if (actor?.kind !== 'member') return 'may_not';
-	if (actor.admin || policies.includes('finance') || policies.includes('manager')) return 'may';
-	if (!policies.includes('sales')) return 'may_not';
+	if (role === 'manager_or_finance') return 'may';
+	if (role !== 'sales') return 'may_not';
 	if (orders === undefined) return 'reading';
 	return orders.some((order) => ownSales({ actor })(order)) ? 'may' : 'may_not';
 };

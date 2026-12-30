@@ -7,11 +7,12 @@
 	import RunProgress from '../../../lib/RunProgress.svelte';
 	import { Effect } from 'effect';
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import type { RecordView } from '@norbital-ai/ui';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import { Button, RecordShell, RunStatus, Sheet, Table, use_act } from '@norbital-ai/ui';
-	let { view, ctx }: { view: RecordView<'cohorts'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'cohorts'>; ctx: ModelPageContext<'cohorts'> } =
+		$props();
 	const t = ctx.t;
+	const salesCtx = $derived(ctx.for('sales'));
 	const fields = [
 		'name',
 		'sequence',
@@ -31,20 +32,20 @@
 	} | null>(null);
 	const act = use_act(ctx);
 	const start = (which: 'launch_cohort' | 'sync_cohort') => {
-		if (record === null) return;
-		const handle = ctx.run(which, { cohort: record.id });
+		if (salesCtx === null || record === null) return;
+		const handle = salesCtx.run(which, { cohort: record.id });
 		activeRun = { automation: which, id: handle.id };
 		act.run(handle);
 	};
 </script>
 
 {#snippet header()}
-	{#if record && record.status !== 'done'}
+	{#if salesCtx !== null && record && record.status !== 'done'}
 		<Button onclick={() => start('launch_cohort')} disabled={act.pending}>
 			{t(record.status === 'draft' ? 'cohorts.launch' : 'cohorts.enrol_new')}
 		</Button>
 	{/if}
-	{#if record?.apollo_sequence_id}
+	{#if salesCtx !== null && record?.apollo_sequence_id}
 		<Button variant="outline" onclick={() => start('sync_cohort')} disabled={act.pending}>
 			{t('cohorts.sync')}
 		</Button>
@@ -63,7 +64,9 @@
 			{ctx}
 			of="cohort_members"
 			key="cohort-members"
-			toolbar={{ new: record.status === 'done' ? false : () => (adding = true) }}
+			toolbar={{
+				new: salesCtx === null || record.status === 'done' ? false : () => (adding = true)
+			}}
 			where={{ cohort: { eq: record.id } }}
 			columns={[
 				'contact',
@@ -125,10 +128,10 @@
 	}}
 	title={t('cohorts.add_members')}
 >
-	{#if record && adding}
+	{#if salesCtx !== null && record && adding}
 		<!-- the PICs of companies no active cohort holds -->
 		<Table
-			{ctx}
+			ctx={salesCtx}
 			of="contacts"
 			key="cohort-candidates"
 			where={{ company_id: { is: { cohort_memberships: { none: { active: { eq: true } } } } } }}
@@ -144,7 +147,7 @@
 						description: t('cohorts.add_members_hint'),
 						requires_selection: true as const,
 						run: (contacts: readonly Id<'contacts'>[]) =>
-							ctx.create
+							salesCtx.create
 								.cohort_members(
 									contacts.map((contact) => ({
 										cohort: record.id,

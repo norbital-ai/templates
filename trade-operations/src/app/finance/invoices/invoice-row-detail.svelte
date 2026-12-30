@@ -19,19 +19,21 @@
 	let {
 		ctx,
 		row,
-		canEnrichMargin
+		enrich_ctx
 	}: {
 		ctx: PageContext;
 		row: InvoiceReportRow;
-		canEnrichMargin: boolean;
+		enrich_ctx: PageContext<'manager' | 'finance'> | null;
 	} = $props();
 
-	const enrichOrderId = $derived(canEnrichMargin && row.direction === 'sales' ? row.orderId : null);
+	const enrichOrderId = $derived(
+		enrich_ctx !== null && row.direction === 'sales' ? row.orderId : null
+	);
 
 	// All 5 single-order enrichment reads fire in parallel ONLY when this row is expanded.
 	const orderEnrichRead = $derived(
-		enrichOrderId
-			? ctx.query.orders({
+		enrichOrderId && enrich_ctx !== null
+			? enrich_ctx.query.orders({
 					name: 'ledger',
 					as_of: 'approved',
 					omit: ['direction', 'linked', 'voided'],
@@ -41,8 +43,8 @@
 			: null
 	);
 	const costsRead = $derived(
-		enrichOrderId
-			? ctx.query.trade_lines({
+		enrichOrderId && enrich_ctx !== null
+			? enrich_ctx.query.trade_lines({
 					name: 'ledger_costs',
 					omit: ['direction', 'kind'],
 					where: {
@@ -55,13 +57,13 @@
 			: null
 	);
 	const dutyRead = $derived(
-		enrichOrderId && ctx.catalog?.source_purchase_orders
-			? ctx.query.source_purchase_orders({ name: 'row', limit: 200 })
+		enrichOrderId && enrich_ctx !== null
+			? enrich_ctx.query.source_purchase_orders({ name: 'row', limit: 200 })
 			: null
 	);
 	const settingsRead = $derived(
-		enrichOrderId && ctx.catalog?.commercial_settings
-			? ctx.query.commercial_settings({
+		enrichOrderId && enrich_ctx !== null
+			? enrich_ctx.query.commercial_settings({
 					name: 'default',
 					omit: [
 						'code',
@@ -85,8 +87,8 @@
 			: null
 	);
 	const commissionRead = $derived(
-		enrichOrderId && ctx.catalog?.commission_lines
-			? ctx.query.commission_lines({
+		enrichOrderId && enrich_ctx !== null
+			? enrich_ctx.query.commission_lines({
 					name: 'row',
 					omit: [
 						'statement',

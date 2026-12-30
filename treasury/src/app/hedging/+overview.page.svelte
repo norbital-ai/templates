@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Effect } from 'effect';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Badge,
@@ -9,8 +9,7 @@
 		Icon,
 		Table,
 		TableSkeleton,
-		format,
-		open_record
+		format
 	} from '@norbital-ai/ui';
 	import {
 		AppShell,
@@ -30,7 +29,7 @@
 		viewerCacheKey
 	} from '../../lib/report-cache.svelte.js';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'hedging', 'overview'> } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
 
@@ -235,7 +234,7 @@
 									align: 'end'
 								}
 							]}
-							on_open={(row) => open_record('fx_deal', row.id)}
+							on_open={(row) => ctx.open('fx_deal', row.id)}
 						/>
 					</Stack>
 				</Surface>
@@ -265,7 +264,7 @@
 										gap="xs"
 										align="center"
 										class="text-left"
-										onclick={() => open_record('fx_deal', w.deal)}
+										onclick={() => ctx.open('fx_deal', w.deal)}
 									>
 										<Icon name={w.warn ? 'lucide:triangle-alert' : 'lucide:info'} class="size-4" />
 										<span>{w.name}: {t(w.key, w.values)}</span>

@@ -9,6 +9,7 @@
 		orderDocument,
 		readDocuments,
 		type DocumentAnswer,
+		type OrderDocumentReaderCtx,
 		type OrderPreviewMode
 	} from '../order-document/order-document.js';
 	import { buildZipArchive } from '../../service/zip/+service.js';
@@ -23,7 +24,7 @@
 		orders: readonly Id<'orders'>[];
 		mode: OrderPreviewMode;
 		on_close: () => void;
-		ctx: PageContext;
+		ctx: OrderDocumentReaderCtx;
 	} = $props();
 
 	/** What the single-order preview last printed: its name, and whether it can carry the company stamp. */

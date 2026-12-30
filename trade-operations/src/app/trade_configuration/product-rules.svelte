@@ -13,7 +13,7 @@
 	import ListState from '../../lib/ui/list-state.svelte';
 	import SettingRow from '../../lib/ui/setting-row.svelte';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: PageContext<'configuration'> } = $props();
 	const day = ctx.clock('day');
 	const settings = ctx.query.commercial_settings({
 		name: 'default',
@@ -21,9 +21,12 @@
 		limit: 1
 	});
 	const rules = $derived(settings.current?.rows[0]);
-	const list = productListReads(ctx);
-	const answer = $derived(productList(list));
-	const failure = $derived(Object.values(list).find((read) => read.error)?.error);
+	const listCtx = $derived(ctx.with({ query: { order_lines: 'default', products: 'listed' } }));
+	const list = $derived(listCtx !== null ? productListReads(listCtx) : null);
+	const answer = $derived(list !== null ? productList(list) : null);
+	const failure = $derived(
+		list !== null ? Object.values(list).find((read) => read.error)?.error : undefined
+	);
 	const products = $derived(answer ? listedProducts(answer, day.today) : null);
 
 	const RULES = ['product_hidden_when', 'product_new_when'] as const;
@@ -68,6 +71,7 @@
 	];
 	/** What the rules as typed would do to today's products, or why one cannot be read. */
 	const outcome = (form: FormState) => {
+		if (listCtx === null) return '';
 		// whoever sets the rules without reading orders is told so here, and can still set them
 		if (failure) return failure.message;
 		if (!products) return ctx.t('component.reports_loading');

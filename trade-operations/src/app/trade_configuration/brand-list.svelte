@@ -4,7 +4,7 @@
 	import { Table } from '@norbital-ai/ui';
 	import { Schema } from 'effect';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: PageContext<'configuration'> } = $props();
 	const People = Schema.Array(
 		Schema.Struct({
 			profile: Schema.NullOr(

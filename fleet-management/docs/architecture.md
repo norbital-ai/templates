@@ -79,11 +79,11 @@ Travel times default to `haversineKm * 1.22` at 42 km/h plus 10 minutes unload t
 
 Default teams live in [`seed/public/sys_team.json`](../seed/public/sys_team.json) and can be edited in Settings -> Organization -> Teams.
 
-| Policy                | Viewers | Dispatchers | Administrators | Scope                                                                                                                |
-| --------------------- | :-----: | :---------: | :------------: | -------------------------------------------------------------------------------------------------------------------- |
-| `fleet_read`          |    ✓    |      ✓      |       ✓        | Read all fleet records and open both staff apps                                                                      |
-| `fleet_operations`    |         |      ✓      |       ✓        | Write vehicles, routes, deliveries, logs, and alerts; run planning, ETA refresh, health checks, and transponder sync |
-| `fleet_configuration` |         |             |       ✓        | Write drivers, geofences, and workspace connections                                                                  |
+| Policy                | Extends            | Seeded team    | Scope                                                                                                                |
+| --------------------- | ------------------ | -------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `fleet_read`          | —                  | Viewers        | Read all fleet records and open both staff apps                                                                      |
+| `fleet_operations`    | `fleet_read`       | Dispatchers    | Write vehicles, routes, deliveries, logs, and alerts; run planning, ETA refresh, health checks, and transponder sync |
+| `fleet_configuration` | `fleet_operations` | Administrators | Write drivers, geofences, and workspace connections                                                                  |
 
 Internal policies are `fleet_automation` (syncs and automations), `delivery_tracking` (`track_delivery` read scope), and `fleet_tracking` (public visitor call scope).
 

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { BigDecimal, Effect } from 'effect';
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import { run } from '@norbital-ai/ui/effect';
 	import {
 		create_values,
@@ -9,12 +9,10 @@
 		Field,
 		Icon,
 		format,
-		open_record,
 		type InsertOf,
 		Picker,
 		RecordForm,
 		Section,
-		type RecordView,
 		type FormState,
 		type FieldEditor,
 		type FieldView
@@ -51,25 +49,59 @@
 		view,
 		ctx
 	}: {
-		view: RecordView<'order_lines'>;
-		ctx: PageContext;
+		view: ModelRecordView<'order_lines'>;
+		ctx: ModelPageContext<'order_lines'>;
 	} = $props();
-	// a new line is opened from its order (`open_record`)
+	const mode = $derived(
+		ctx.match({
+			commercial: [
+				'admin',
+				'manager',
+				'finance',
+				'sales',
+				'sales_all_orders',
+				'procurement',
+				'procurement_all_orders',
+				'$approval'
+			],
+			logistics: ['logistics']
+		})
+	);
+	const commercialView = $derived(mode.kind === 'commercial' ? view.for(mode.ctx) : null);
+	const commercialRec = $derived(
+		commercialView !== null && commercialView.mode !== 'create' ? commercialView.record : null
+	);
+	const poReadCtx = $derived(
+		ctx.for(
+			'manager',
+			'finance',
+			'sales_all_orders',
+			'procurement',
+			'procurement_all_orders',
+			'$approval'
+		)
+	);
+	const linksCtx = $derived(ctx.with({ query: { order_line_purchase_links: 'default' } }));
+	const floorsCtx = $derived(
+		ctx.with({
+			query: { warehouses: 'row', commercial_settings: 'default', pricing_floors: 'book' }
+		})
+	);
+	// a new line is opened from its order
 	const preset = create_values<InsertOf<'order_lines'>>();
 	const parent = $derived(
 		view.mode !== 'create' ? view.record.order : (view.values.order ?? preset.order)
 	);
 	const order = $derived(
-		parent ? ctx.query.orders({ name: 'row', where: { id: { eq: parent } }, limit: 1 }) : null
+		parent && mode.kind === 'commercial'
+			? mode.ctx.query.orders({ name: 'row', where: { id: { eq: parent } }, limit: 1 })
+			: null
 	);
 	const header = $derived(order?.current?.rows[0]);
-	const linkedPoId = $derived(view.mode !== 'create' ? view.record.purchase_order : null);
-	const canReadPo = $derived(
-		Boolean(ctx.catalog?.source_purchase_orders && ctx.catalog?.orders?.fields?.kingdee)
-	);
+	const linkedPoId = $derived(commercialRec?.purchase_order ?? null);
 	const linkedPoRead = $derived(
-		linkedPoId && canReadPo
-			? ctx.query.orders({
+		linkedPoId && poReadCtx !== null
+			? poReadCtx.query.orders({
 					name: 'default',
 					omit: [
 						'owner',
@@ -88,8 +120,8 @@
 			: null
 	);
 	const savedLinksRead = $derived(
-		view.mode !== 'create' && ctx.catalog?.order_line_purchase_links
-			? ctx.query.order_line_purchase_links({
+		view.mode !== 'create' && linksCtx !== null
+			? linksCtx.query.order_line_purchase_links({
 					name: 'default',
 					where: { sales_line: { eq: view.record.id } },
 					order_by: { created_at: 'asc' },
@@ -112,17 +144,17 @@
 					: (entry.external_po_no ?? '')
 			}));
 		}
-		if (view.mode !== 'create' && view.record.purchase_order) {
+		if (commercialRec?.purchase_order) {
 			const po = linkedPoRead?.current?.rows[0];
 			return [
 				{
-					purchase_order: view.record.purchase_order,
-					purchase_order_line: view.record.purchase_order_line,
+					purchase_order: commercialRec.purchase_order,
+					purchase_order_line: commercialRec.purchase_order_line,
 					external_po_no: null,
 					allocated_qty: '',
 					label: po
 						? purchaseOrderRef(po)
-						: (view.record.purchase_order_no ?? view.record.purchase_order)
+						: (commercialRec.purchase_order_no ?? commercialRec.purchase_order)
 				}
 			];
 		}
@@ -135,9 +167,7 @@
 			label: token
 		}));
 	});
-	const reservable = $derived(
-		view.mode !== 'create' && header?.direction === 'sales' && Boolean(ctx.catalog?.stock_snapshots)
-	);
+	const reservable = $derived(view.mode !== 'create' && header?.direction === 'sales');
 	/** The sales order whose effect on the others stands with the line, while a change of it waits for approval. */
 	const weighed = $derived(
 		reservable && view.mode !== 'create' && view.record.$approval ? (header?.id ?? null) : null
@@ -149,15 +179,15 @@
 	const pricingLocked = $derived(header != null && !orderAllows(header, 'edit'));
 	const productLocked = $derived(!lineProductEditable(view.mode));
 	let chosenProduct = $state<Id<'products'> | null>(null);
-	const currency = $derived(view.mode !== 'create' ? view.record.currency : header?.currency);
+	const currency = $derived(commercialRec?.currency ?? header?.currency);
 	const selectedProductId = $derived(
 		view.mode !== 'create'
 			? view.record.product
 			: (chosenProduct ?? view.values.product ?? preset.product ?? null)
 	);
 	const selectedProduct = $derived(
-		view.mode === 'create' && selectedProductId
-			? ctx.query.products({ name: 'row', where: { id: { eq: selectedProductId } }, limit: 1 })
+		view.mode === 'create' && selectedProductId && mode.kind === 'commercial'
+			? mode.ctx.query.products({ name: 'row', where: { id: { eq: selectedProductId } }, limit: 1 })
 			: null
 	);
 	const lineUnit = $derived(
@@ -165,21 +195,21 @@
 	);
 	// the floor a sales line is priced against, read as the order stands: its region's newest on or before the order date
 	const priced = $derived(
-		header?.direction === 'sales' && header.currency && ctx.catalog?.pricing_floors ? header : null
+		header?.direction === 'sales' && header.currency && floorsCtx !== null ? header : null
 	);
 	const regionRead = $derived.by(() => {
-		if (!priced) return null;
+		if (!priced || floorsCtx === null) return null;
 		// fuselage-check:allow page-read-waterfall -- the book is of the order's warehouse region, which only the order read names
-		return ctx.query.warehouses({
+		return floorsCtx.query.warehouses({
 			name: 'row',
 			where: { id: { in: priced.warehouse ? [priced.warehouse] : [] } },
 			limit: 1
 		});
 	});
 	const settingsRead = $derived.by(() => {
-		if (!priced) return null;
+		if (!priced || floorsCtx === null) return null;
 		// fuselage-check:allow page-read-waterfall -- the rule matters to a sales order alone, which only the order read tells
-		return ctx.query.commercial_settings({
+		return floorsCtx.query.commercial_settings({
 			name: 'default',
 			where: { code: { eq: 'default' } },
 			limit: 1
@@ -187,9 +217,9 @@
 	});
 	const groupCode = $derived(regionRead?.current?.rows[0]?.group_code ?? null);
 	const floorRead = $derived.by(() => {
-		if (!priced || groupCode === null || !selectedProductId) return null;
+		if (!priced || floorsCtx === null || groupCode === null || !selectedProductId) return null;
 		// fuselage-check:allow page-read-waterfall -- the floor in force is of the order's currency, date and warehouse region, which only those reads name
-		return ctx.query.pricing_floors({
+		return floorsCtx.query.pricing_floors({
 			name: 'book',
 			where: {
 				product: { eq: selectedProductId },
@@ -261,8 +291,8 @@
 		};
 	}
 	const savedFloorState = $derived.by(() => {
-		if (view.mode === 'create' || header?.direction !== 'sales') return null;
-		const rec = view.record;
+		if (commercialRec === null || header?.direction !== 'sales') return null;
+		const rec = commercialRec;
 		const liveFloor = book
 			? floorFor(
 					header,
@@ -345,7 +375,8 @@
 		if (orderId === null) return;
 		const oldTax = form.get('tax_rate');
 		const current = () => form.id('product') === id && form.id('order') === orderId;
-		yield* ctx.query.products({ name: 'row', where: { id: { eq: id } }, limit: 1 }).pipe(
+		if (mode.kind !== 'commercial') return;
+		yield* mode.ctx.query.products({ name: 'row', where: { id: { eq: id } }, limit: 1 }).pipe(
 			Effect.tap((products) =>
 				Effect.sync(() => {
 					const productRow = products.rows[0];
@@ -567,10 +598,9 @@
 					: []
 			)
 		: undefined}
-	{@const matchedLine =
-		view.mode !== 'create' && view.record.purchase_order_line
-			? (poLines?.find((l) => l.id === view.record.purchase_order_line) ?? null)
-			: null}
+	{@const matchedLine = commercialRec?.purchase_order_line
+		? (poLines?.find((l) => l.id === commercialRec.purchase_order_line) ?? null)
+		: null}
 	{@const info =
 		view.mode !== 'create'
 			? resolvePurchaseLinkInfo({
@@ -624,7 +654,7 @@
 			if (view.mode !== 'create' || o.kind !== 'committed' || !o.records[0]) return;
 			// a create its opener scopes stays open for the next one
 			if (Object.keys(values).length > 0) added++;
-			else open_record(view.model, o.records[0].id);
+			else ctx.open('order_lines', o.records[0].id);
 		}}
 		view={view.mode === 'create' ? { ...view, values } : view}
 		{...lineLock ? { lock: ctx.t(lineLock) } : {}}

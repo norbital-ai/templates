@@ -1,9 +1,16 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { RecordShell, type RecordSection, type RecordView } from '@norbital-ai/ui';
+	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
+	import { RecordShell, type RecordSection } from '@norbital-ai/ui';
 
-	let { view, ctx }: { view: RecordView<'provider_time_off'>; ctx: PageContext } = $props();
-	const t = (...args: Parameters<PageContext['t']>) => ctx.t(...args);
+	let {
+		view,
+		ctx
+	}: {
+		view: ModelRecordView<'provider_time_off'>;
+		ctx: ModelPageContext<'provider_time_off'>;
+	} = $props();
+	const t: PageContext['t'] = (...args) => ctx.t(...args);
+	const createCtx = $derived(ctx.with({ create: ['provider_time_off'] }));
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const scopedProvider = $derived(
 		record !== null || (view.mode === 'create' && view.values.provider != null)
@@ -23,15 +30,17 @@
 	]);
 </script>
 
-{#if record === null}
-	<RecordShell
-		{ctx}
-		of="provider_time_off"
-		fields={[...fields]}
-		mode="create"
-		values={view.mode === 'create' ? view.values : {}}
-		{sections}
-	/>
+{#if view.mode === 'create'}
+	{#if createCtx}
+		<RecordShell
+			ctx={createCtx}
+			of="provider_time_off"
+			fields={[...fields]}
+			mode="create"
+			values={view.values}
+			{sections}
+		/>
+	{/if}
 {:else}
-	<RecordShell {ctx} of="provider_time_off" fields={[...fields]} id={record.id} {sections} />
+	<RecordShell {ctx} of="provider_time_off" fields={[...fields]} id={view.record.id} {sections} />
 {/if}

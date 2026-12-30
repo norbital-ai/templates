@@ -1,14 +1,14 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { type RecordView, EmptyState, format, RecordShell } from '@norbital-ai/ui';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
+	import { EmptyState, format, RecordShell } from '@norbital-ai/ui';
 	import { senderName } from '../../../../../service/dispatch/+service.js';
 
 	let {
 		ctx,
 		view
 	}: {
-		ctx: PageContext;
-		view: RecordView<'communication_logs'>;
+		ctx: ModelPageContext<'communication_logs'>;
+		view: ModelRecordView<'communication_logs'>;
 	} = $props();
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 </script>

@@ -2,10 +2,8 @@ import { policy } from '@norbital-ai/fuselage';
 import { flowing, ownProfile } from '../../service/order_review/+service.js';
 
 export default policy({
+	audience: 'member',
 	description: 'Logistics records delivery and receipt quantities without commercial prices.',
-	capabilities: {
-		apps: ['dashboard', 'sales', 'purchasing', 'logistics', 'partners']
-	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		sys_user: { read: true },
@@ -19,13 +17,14 @@ export default policy({
 		commercial_settings: { queries: { logistics: {} } },
 		parties: { queries: { logistics: {} } },
 		warehouses: { read: true },
+		settlements: { read: true },
 		packagings: { read: true },
 		brands: { read: true },
 		brand_assignments: { read: true },
-		stock_snapshots: { queries: { logistics: {} } },
+		stock_snapshots: { queries: { logistics: {}, row: {} } },
 		stock_balance_history: { read: true },
 		contacts: { read: true },
-		products: { queries: { logistics: {} } },
+		products: { queries: { logistics: {}, stock: {} } },
 		orders: {
 			queries: { logistics: { history: true } },
 			update: { fields: ['logistics_fee', 'other_freight'] }
@@ -39,6 +38,7 @@ export default policy({
 		},
 		order_lines: {
 			queries: {
+				unpriced: {},
 				logistics: { history: true },
 				schedule: { where: { order: { is: { active: { eq: true } } } } },
 				brands: {},

@@ -1,22 +1,15 @@
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
-	import { everyPage, type PageContext } from '@norbital-ai/fuselage/page';
-	import {
-		Alert,
-		Badge,
-		DescriptionHint,
-		Spinner,
-		Table,
-		open_record,
-		toast
-	} from '@norbital-ai/ui';
+	import { everyPage, type AppPageContext, type PageContext } from '@norbital-ai/fuselage/page';
+	import { Alert, Badge, DescriptionHint, Spinner, Table, toast } from '@norbital-ai/ui';
 	import { fork } from '@norbital-ai/ui/effect';
 	import { AppShell, Bound, Inline } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
 	import { newestReportTemplateFirst } from '../../service/report_document/+service.js';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'configuration', 'report_templates'> } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
+	const editTemplateCtx = $derived(ctx.with({ create: ['report_templates'] }));
 
 	const kinds = ['sustainability_report', 'compliance_report'] as const;
 	const locales = ['en', 'zh'] as const;
@@ -71,7 +64,7 @@
 								where: { id: { eq: from } },
 								limit: 1
 							})).rows[0];
-				open_record('report_templates', 'new', {
+				ctx.open('report_templates', 'new', {
 					values: {
 						kind,
 						locale,
@@ -161,20 +154,22 @@
 			]}
 			on_open={(row) => {
 				const { current, draft } = slot(row.kind, row.locale);
-				if (current) open_record('report_templates', current.id);
-				else if (draft) open_record('report_templates', draft.id);
-				else revise(row.kind, row.locale, undefined);
+				if (current) ctx.open('report_templates', current.id);
+				else if (draft) ctx.open('report_templates', draft.id);
+				else if (editTemplateCtx) revise(row.kind, row.locale, undefined);
 			}}
-			actions={[
-				{
-					label: t('reports.revise'),
-					run: (row) => {
-						const { current, draft } = slot(row.kind, row.locale);
-						if (draft) open_record('report_templates', draft.id);
-						else revise(row.kind, row.locale, current?.id);
-					}
-				}
-			]}
+			actions={editTemplateCtx
+				? [
+						{
+							label: t('reports.revise'),
+							run: (row) => {
+								const { current, draft } = slot(row.kind, row.locale);
+								if (draft) ctx.open('report_templates', draft.id);
+								else revise(row.kind, row.locale, current?.id);
+							}
+						}
+					]
+				: []}
 			toolbar={{ title: false, description: t('reports.page_help'), new: false }}
 		/>
 	{/if}

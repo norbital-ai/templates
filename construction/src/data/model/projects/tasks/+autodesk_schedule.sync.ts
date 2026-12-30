@@ -53,6 +53,7 @@ const trimmed = (v: string | null | undefined): string | null => {
 export default sync('tasks', 'autodesk_schedule', {
 	with: 'autodesk_acc',
 	policies: ['construction_automation'],
+	starters: ['construction_delivery', 'construction_admin'],
 	read: function* (input, ctx) {
 		return yield* accPage(
 			input,

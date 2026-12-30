@@ -5,6 +5,7 @@ import {
 	type Id,
 	type Page,
 	type QueryAnswer,
+	type QueryRead,
 	type SnapshotQuery
 } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
@@ -25,10 +26,15 @@ export type Reader = SnapshotQuery['query'];
 type PageReadFailed = Effect.Error<ReturnType<PageContext['refresh']>>;
 /** Where a page starts: nowhere for the first, the last one's `next` for each after it. */
 type From = { readonly after?: Cursor };
+type QueryParamName<C extends keyof Reader> = Reader[C] extends (read: infer R) => unknown
+	? R extends { readonly name: infer N }
+		? N
+		: never
+	: never;
 /** The reads a page and a server body both make: `ctx.query` of either. */
 export type AnyReader = {
 	readonly [C in keyof Reader]: {
-		read<const R extends Parameters<Reader[C]>[0]>(
+		read<const R extends { readonly name: QueryParamName<C> } & QueryRead<C, R['name']>>(
 			read: R
 		): Effect.Effect<QueryAnswer<C, R>, PageReadFailed>;
 	}['read'];

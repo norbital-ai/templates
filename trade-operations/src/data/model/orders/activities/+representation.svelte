@@ -1,8 +1,9 @@
 <script lang="ts">
-	/** The generated record view; a new one opened from its order (`open_record`) starts with that order. */
-	import { create_values, RecordShell, type InsertOf, type RecordView } from '@norbital-ai/ui';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	let { view, ctx }: { view: RecordView<'activities'>; ctx: PageContext } = $props();
+	/** The generated record view; a new one opened from its order starts with that order. */
+	import { create_values, RecordShell, type InsertOf } from '@norbital-ai/ui';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
+	let { view, ctx }: { view: ModelRecordView<'activities'>; ctx: ModelPageContext<'activities'> } =
+		$props();
 	const preset = create_values<InsertOf<'activities'>>();
 </script>
 

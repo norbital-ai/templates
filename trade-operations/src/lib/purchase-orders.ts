@@ -5,12 +5,19 @@ import type { PageContext } from '@norbital-ai/fuselage/page';
  * purchase order here, the rest a supplier's own.
  */
 export const purchaseOrdersNamed = (
-	ctx: Pick<PageContext, 'query' | 'catalog'>,
+	ctx: PageContext,
 	numbers: readonly (string | null | undefined)[]
 ) => {
+	const poCtx = ctx.for(
+		'manager',
+		'finance',
+		'sales_all_orders',
+		'procurement',
+		'procurement_all_orders'
+	);
 	const named = [...new Set(numbers.flatMap((number) => (number?.trim() ? [number.trim()] : [])))];
-	return named.length > 0 && ctx.catalog?.orders?.fields?.kingdee
-		? ctx.query.orders({
+	return named.length > 0 && poCtx !== null
+		? poCtx.query.orders({
 				name: 'row',
 				where: {
 					direction: { eq: 'purchasing' },

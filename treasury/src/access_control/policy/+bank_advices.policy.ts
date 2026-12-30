@@ -2,6 +2,7 @@ import { policy } from '@norbital-ai/fuselage';
 
 /** Document automation can extract freely; every financing change requires Treasury's native approval. */
 export default policy({
+	audience: 'system',
 	description: 'Read bank advices and submit financing changes for Treasury approval.',
 	grants: {
 		bank: { read: true },

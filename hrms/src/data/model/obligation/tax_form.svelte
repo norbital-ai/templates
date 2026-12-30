@@ -15,7 +15,6 @@
 	import type { Law } from '../../../service/law_fold/+service.js';
 	import { getErrorMessage } from '../../../service/foundation/+service.js';
 	import { idOf } from '../../../service/reads/io.js';
-	import { canManageHr } from '../../../service/hr_access/+service.js';
 	import { chooseFiles } from '../../../lib/ui/workbook/workbook_import.js';
 	import {
 		type Sheet,
@@ -43,7 +42,7 @@
 		figures,
 		details
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager'>;
 		law: Law;
 		entity: Id<'entity'>;
 		task: Id<'obligation'>;
@@ -55,10 +54,13 @@
 		/** What HR gave that payroll does not hold, as the task stores it. */
 		details: Row<'obligation'>['tax_inputs'];
 	} = $props();
+	type WriteCtx = PageContext<'entity_hr_controller' | 'hr_controller' | 'hr_manager'>;
 	const year = $derived(yearOf({ occurrence_key: occurrence }));
 	const clock = ctx.clock('day');
 	const duties = $derived(filingDuties(law, occurrence));
-	const write = $derived(canManageHr(ctx) && taskState !== 'WAIVED');
+	const writeCtx = $derived(
+		taskState === 'WAIVED' ? null : ctx.for('entity_hr_controller', 'hr_controller', 'hr_manager')
+	);
 	const versions = $derived(
 		ctx.query.tax_filing({
 			name: 'default',
@@ -138,7 +140,7 @@
 	);
 	const running = $derived(doing.phase.status === 'running');
 	// the server works the year out again, and the stored year follows: this page only asks
-	const again = () => ctx.run('tax_figures', { task }).pipe(Effect.as(''));
+	const again = (w: WriteCtx) => w.run('tax_figures', { task }).pipe(Effect.as(''));
 
 	const book = (s: Sheet, kind: 'report' | 'details') =>
 		wait(() =>
@@ -147,7 +149,7 @@
 				`${law.code} ${year} ${kind === 'details' ? 'additional details' : 'detailed report'}.xlsx`
 			)
 		).pipe(Effect.as(''));
-	const keep = (s: Sheet) =>
+	const keep = (w: WriteCtx, s: Sheet) =>
 		Effect.gen(function* () {
 			const [file] = yield* chooseFiles('.xlsx');
 			if (!file) return '';
@@ -160,7 +162,7 @@
 						return p.origin !== company || answers === undefined ? [] : [[p.id, answers]];
 					})
 				);
-			const outcome = yield* ctx.update.obligation([
+			const outcome = yield* w.update.obligation([
 				{
 					target: { id: task, revision },
 					set: {
@@ -181,7 +183,7 @@
 			]);
 			return outcome.kind === 'committed' ? '' : ctx.t('offboarding.pending');
 		});
-	const archive = (s: Sheet, print: string) =>
+	const archive = (w: WriteCtx, s: Sheet, print: string) =>
 		Effect.gen(function* () {
 			// the package is made from the figures HR approved: worked out again meanwhile, they are reviewed again
 			if (own?.fingerprint !== print) return yield* fail(ctx.t('annual.recheck'));
@@ -190,8 +192,8 @@
 			const file = new File([new Uint8Array(bytes)], `${law.code} ${year} v${version}.zip`, {
 				type: 'application/zip'
 			});
-			const kept = yield* ctx.upload(file, 'tax_filing.archive');
-			const outcome = yield* ctx.create.tax_filing([
+			const kept = yield* w.upload(file, 'tax_filing.archive');
+			const outcome = yield* w.create.tax_filing([
 				{
 					entity_id: entity,
 					partner_id: partner,
@@ -231,7 +233,7 @@
 			held = { kind: 'issuing', of: print, picked, verified: false };
 			return '';
 		});
-	const issue = (version: Filed, picked: readonly Picked[]) =>
+	const issue = (w: WriteCtx, version: Filed, picked: readonly Picked[]) =>
 		Effect.gen(function* () {
 			if (
 				!(yield* confirm_action({
@@ -244,7 +246,7 @@
 			const rows = yield* Effect.forEach(
 				picked,
 				(entry) =>
-					ctx.upload(entry.file, 'tax_certificate.certificate').pipe(
+					w.upload(entry.file, 'tax_certificate.certificate').pipe(
 						Effect.map((certificate) => ({
 							filing_id: version.id,
 							entity_id: entry.origin,
@@ -254,7 +256,7 @@
 					),
 				{ concurrency: 3 }
 			);
-			const outcome = yield* ctx.create.tax_certificate(rows);
+			const outcome = yield* w.create.tax_certificate(rows);
 			if (outcome.kind !== 'committed') return ctx.t('offboarding.pending');
 			held = { kind: 'reviewing' };
 			return ctx.t('annual.issued');
@@ -266,7 +268,7 @@
 				return '';
 			})
 		);
-	const record = (version: Filed, entry: Receipt) =>
+	const record = (w: WriteCtx, version: Filed, entry: Receipt) =>
 		Effect.gen(function* () {
 			if (entry.receipt === null) return '';
 			if (
@@ -277,8 +279,8 @@
 				}))
 			)
 				return '';
-			const proof = yield* ctx.upload(entry.receipt, 'tax_filing.receipt');
-			const outcome = yield* ctx.update.tax_filing([
+			const proof = yield* w.upload(entry.receipt, 'tax_filing.receipt');
+			const outcome = yield* w.update.tax_filing([
 				{
 					target: { id: version.id, revision: version.revision },
 					set: {
@@ -314,10 +316,11 @@
 						</p>
 						<p class="text-metric font-medium tabular-nums">{year}</p>
 					</div>
-					{#if write}
+					{#if writeCtx !== null}
+						{@const w = writeCtx}
 						{@render act(
 							ctx.t(sheet ? 'annual.refresh' : 'annual.preview'),
-							again,
+							() => again(w),
 							sheet ? 'outline' : 'default'
 						)}
 					{/if}
@@ -380,9 +383,10 @@
 			<p class="text-sm text-muted-foreground">{ctx.t('annual.review')}</p>
 			<Cluster gap="xs">
 				{@render act(ctx.t('annual.details'), () => book(s, 'report'))}
-				{#if write && s.by === 'here'}
+				{#if writeCtx !== null && s.by === 'here'}
+					{@const w = writeCtx}
 					{@render act(ctx.t('annual.template'), () => book(s, 'details'))}
-					{@render act(ctx.t('annual.import'), () => keep(s))}
+					{@render act(ctx.t('annual.import'), () => keep(w, s))}
 				{/if}
 			</Cluster>
 			{#if people.length}
@@ -412,7 +416,8 @@
 						{#if current}<p class="text-sm font-medium">
 								{ctx.t(matching ? 'annual.unchanged' : 'annual.changed')}
 							</p>{/if}
-						{#if write && !matching}
+						{#if writeCtx !== null && !matching}
+							{@const w = writeCtx}
 							{@const unfit = s.problems.length > 0 || versions.loading || !!versions.error}
 							<label class="flex items-start gap-2 text-sm">
 								<Checkbox
@@ -424,14 +429,15 @@
 							</label>
 							{@render act(
 								ctx.t(current ? 'annual.amend' : 'annual.generate'),
-								() => archive(s, print),
+								() => archive(w, s, print),
 								'default',
 								step.kind !== 'approved' || unfit
 							)}
 						{/if}
 					</Stack>
 				</Section>
-				{#if current && write}
+				{#if current && writeCtx !== null}
+					{@const w = writeCtx}
 					{@const version = current}
 					{#if matching}
 						<Section name="annual_send" title={ctx.t('annual.employee')} icon="lucide:lock-keyhole">
@@ -452,7 +458,7 @@
 									</label>
 									{@render act(
 										ctx.t('annual.distribute') + ' · ' + batch.picked.length,
-										() => issue(version, batch.picked),
+										() => issue(w, version, batch.picked),
 										'default',
 										!batch.verified
 									)}
@@ -489,7 +495,7 @@
 									{@render act(receipt.receipt?.name ?? ctx.t('annual.add'), () => attach(receipt))}
 									{@render act(
 										ctx.t('annual.confirm'),
-										() => record(version, receipt),
+										() => record(w, version, receipt),
 										'default',
 										receipt.receipt === null ||
 											!receipt.reference.trim() ||

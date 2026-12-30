@@ -29,7 +29,6 @@
 	import { onDestroy, type Snippet } from 'svelte';
 	import type { Fact } from '../../../service/dated/+service.js';
 	import { jsonObject, type Json } from '../../../service/foundation/+service.js';
-	import { mayWrite } from '../../../service/hr_access/+service.js';
 
 	type Relation = { targets: readonly string[] };
 	/** Something else dated on the same line of time (the day a stint began, its last day, a life event). */
@@ -60,10 +59,12 @@
 		entryBody,
 		onchange
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<
+			'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager' | '$approval'
+		>;
 		id: string;
 		/** The model whose fields the facts are: a choice reads its label from there. */
-		of: string;
+		of: 'contract_terms' | 'statutory_parameters' | 'entity_change';
 		facts: readonly Fact[];
 		/** The list as stored: a fact it did not already take away is asked about before it is saved so. */
 		base: readonly Fact[];
@@ -94,9 +95,26 @@
 	const clock = ctx.clock('day');
 	// the enclosing form while it only shows the record, or a viewer who may not write the facts: read, not edited
 	const form = use_form();
-	const viewing = $derived(
-		form?.mode === 'view' || !(mayWrite(ctx, of, 'create') || mayWrite(ctx, of, 'update'))
-	);
+	const canEdit = $derived.by(() => {
+		switch (of) {
+			case 'contract_terms':
+				return (
+					ctx.with({ create: ['contract_terms'] }) !== null ||
+					ctx.with({ update: ['contract_terms'] }) !== null
+				);
+			case 'statutory_parameters':
+				return (
+					ctx.with({ create: ['statutory_parameters'] }) !== null ||
+					ctx.with({ update: ['statutory_parameters'] }) !== null
+				);
+			case 'entity_change':
+				return (
+					ctx.with({ create: ['entity_change'] }) !== null ||
+					ctx.with({ update: ['entity_change'] }) !== null
+				);
+		}
+	});
+	const viewing = $derived(form?.mode === 'view' || !canEdit);
 	const day = (value: string) => format({ kind: 'date' }, value, { locale: ctx.locale });
 	const stored = (value: Value) => jsonObject({ value }).value ?? null;
 	const labelOf = (name: string) => names.find((option) => option.value === name)?.label ?? name;

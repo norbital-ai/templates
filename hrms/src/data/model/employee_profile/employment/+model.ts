@@ -126,7 +126,17 @@ const termsProblem = (terms: JsonObject, law: Law | undefined) => {
  * and a first day moves with the rows dated on it.
  */
 const standing = Effect.fnUntraced(function* (
-	read: Reader,
+	read: Pick<
+		Reader,
+		| 'employment'
+		| 'contract_terms'
+		| 'statutory_parameters'
+		| 'employee_profile'
+		| 'dependant'
+		| 'entity'
+		| 'pay_group'
+		| 'shift_pattern'
+	>,
 	stints: readonly unknown[],
 	act: { readonly as_of?: 'write' } = {}
 ) {
@@ -400,7 +410,7 @@ const pair = (before: JsonObject | undefined, after: JsonObject | undefined) =>
  * else on the row's day.
  */
 export const afterDated = Effect.fnUntraced(function* (
-	ctx: EffectCtx,
+	ctx: EffectCtx<'employment', 'create' | 'update' | 'delete'>,
 	verb: Verb,
 	family: Family,
 	written: readonly Change[],
@@ -585,7 +595,10 @@ const assertEndings = function* (
  * a write to the stint makes, moves or cancels it; an unmoved exit raises nothing. The leave is the last payslip's,
  * from the exit's `encash_leave`.
  */
-const raiseExits = Effect.fnUntraced(function* (ctx: EffectCtx, written: readonly Change[]) {
+const raiseExits = Effect.fnUntraced(function* (
+	ctx: EffectCtx<'employment', 'create' | 'update' | 'delete'>,
+	written: readonly Change[]
+) {
 	if (written.length === 0) return;
 	const changes = writtenOf(written);
 	const lastDay = (row: JsonObject | undefined) =>

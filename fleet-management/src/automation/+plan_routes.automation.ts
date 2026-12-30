@@ -50,6 +50,7 @@ export default automation({
 		}
 	},
 	policies: ['fleet_automation'],
+	starters: ['fleet_operations', 'fleet_configuration'],
 	run: function* (input, ctx) {
 		const replan = input.replan_planned === true;
 		// What a ping moves is read in batches, whose guards end with them, so no position that arrives while Google is

@@ -1,17 +1,11 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import {
-		create_values,
-		Field,
-		Form,
-		RecordShell,
-		type InsertOf,
-		type RecordView
-	} from '@norbital-ai/ui';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
+	import { create_values, Field, Form, RecordShell, type InsertOf } from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
 	import CatalogField from '../../../../lib/ui/settings/catalog_field.svelte';
 	import ScopedPersonField from '../../../../lib/ui/person/scoped_person_field.svelte';
-	let { view, ctx }: { view: RecordView<'work_event'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'work_event'>; ctx: ModelPageContext<'work_event'> } =
+		$props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
 	const given = create_values<InsertOf<'work_event'>>();
 	const fixedEntity = $derived(record?.entity_id ?? given.entity_id ?? null);

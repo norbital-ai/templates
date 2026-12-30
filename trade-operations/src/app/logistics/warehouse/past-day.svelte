@@ -2,17 +2,17 @@
 	// One product on a day that has passed: every line planned for it, with what came of it and when its goods last moved.
 	// The lines of orders the reader may not open are one row each way, by how many they are and what came of them.
 	import { PlainDate } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { Snippet } from 'svelte';
 	import { DECIMAL_ZERO, addDecimal } from '@norbital-ai/fuselage/pure';
-	import { Badge, Table, format, open_record, type Col } from '@norbital-ai/ui';
+	import { Badge, Table, format, type Col } from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
 	import {
 		orderInAll,
 		orderTotalsFor,
 		othersName,
 		pastLinesFor,
-		pastOthersFor
+		pastOthersFor,
+		type StockViewerCtx
 	} from '../../../lib/cover.js';
 	import { dayFigures, type Books } from '../../../service/delivery_board/+service.js';
 	import { lastMovedOn, outcomeOf, pastOthersOf } from '../../../service/past_orders/+service.js';
@@ -31,7 +31,7 @@
 		controls,
 		on_leave
 	}: {
-		ctx: PageContext;
+		ctx: StockViewerCtx;
 		product: ProductStock;
 		on: PlainDate;
 		/** What its days are read from. */
@@ -50,12 +50,13 @@
 		pastOthersFor(ctx, day.today, { from: on, until: PlainDate.addDays(on, 1) }, product.$id)
 	);
 	// the papers name prices, so whoever reads no prices sees what became of a line without the day
-	const dated = $derived(ctx.catalog?.transactions?.fields?.items !== undefined);
+	const txCtx = $derived(ctx.with({ query: { transactions: 'row' } }));
+	const dated = $derived(txCtx !== null);
 	const orders = $derived([...new Set(read.current?.rows.flatMap(({ order }) => order?.id ?? []))]);
 	const moved = $derived.by(() => {
-		if (!dated || orders.length === 0) return null;
+		if (txCtx === null || orders.length === 0) return null;
 		// fuselage-check:allow page-read-waterfall -- the papers are of the orders the day's lines name, under the reader's own grants: the lines' query carries none
-		return ctx.query.transactions({
+		return txCtx.query.transactions({
 			name: 'row',
 			where: {
 				kind: { eq: 'delivery' },
@@ -237,7 +238,7 @@
 			// the orders of others do not open
 			if (row.order === null) return;
 			on_leave();
-			open_record('orders', row.order);
+			ctx.open('orders', row.order);
 		}}
 		summary={pastDaySummary}
 		toolbar={{

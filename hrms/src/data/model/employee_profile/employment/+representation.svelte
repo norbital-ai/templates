@@ -4,7 +4,7 @@
 	 * dated life events and, once it has a last day, the exit answers. HR works on a stint from the person's Contract
 	 * tab, where these answers sit on its line of time and the stint is moved or deleted.
 	 */
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Editor,
 		Field,
@@ -15,16 +15,21 @@
 		value_object,
 		type FieldEditor,
 		type FieldView,
-		type FormProps,
-		type RecordView
+		type FormProps
 	} from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
 	import { paidPeriods } from '../../../../lib/ui/payroll/paid_period.svelte.js';
 
-	let { view, ctx }: { view: RecordView<'employment'>; ctx: PageContext } = $props();
-	const record = $derived(view.mode === 'create' ? null : view.record);
+	let { view, ctx }: { view: ModelRecordView<'employment'>; ctx: ModelPageContext<'employment'> } =
+		$props();
+	const mode = $derived(
+		ctx.match({
+			hr: ['admin', 'manager', 'entity_hr_controller', 'hr_controller', 'hr_manager', '$approval'],
+			limited: ['requester', 'supervisor', 'team_leader']
+		})
+	);
 	const t: PageContext['t'] = (key, vars) => ctx.t(key, vars);
-	const paid = paidPeriods(ctx);
+	const paid = paidPeriods({ t: ctx.t, query: () => (mode.kind === 'hr' ? mode.ctx.query : null) });
 	const dayOf = (range: unknown, end: 'from' | 'to') =>
 		value_object(range) && range[end] != null ? String(range[end]).slice(0, 10) : null;
 	const eventDays = (row: { readonly [field: string]: unknown }) =>
@@ -71,49 +76,85 @@
 		value={dayOf(field.value, 'to')}
 	/>{/snippet}
 
-<RecordShell
-	{ctx}
-	of="employment"
-	mode={view.mode}
-	{...record === null ? { values: view.mode === 'create' ? view.values : {} } : { id: record.id }}
->
-	{#if record === null}
-		<Form {ctx} of="employment" mode="create" values={view.mode === 'create' ? view.values : {}} />
-	{:else}
-		<Form {ctx} of="employment" mode="update" id={record.id} {record} {confirm}>
-			{#snippet children(form)}
-				{@const range = form.get('effective_range') ?? record.effective_range}
-				{@const firstDay = dayOf(range, 'from')}
-				{@const hasLastDay = dayOf(range, 'to') !== null}
-				<Stack gap="md">
+{#if mode.kind === 'hr'}
+	{@const hrView = view.for(mode.ctx)}
+	{@const hrCtx = mode.ctx}
+	{@const record = hrView.mode === 'create' ? null : hrView.record}
+	<RecordShell
+		ctx={hrCtx}
+		of="employment"
+		mode={hrView.mode}
+		{...record === null
+			? { values: hrView.mode === 'create' ? hrView.values : {} }
+			: { id: record.id }}
+	>
+		{#if record === null}
+			<Form
+				ctx={hrCtx}
+				of="employment"
+				mode="create"
+				values={hrView.mode === 'create' ? hrView.values : {}}
+			/>
+		{:else}
+			<Form ctx={hrCtx} of="employment" mode="update" id={record.id} {record} {confirm}>
+				{#snippet children(form)}
+					{@const range = form.get('effective_range') ?? record.effective_range}
+					{@const firstDay = dayOf(range, 'from')}
+					{@const hasLastDay = dayOf(range, 'to') !== null}
+					<Stack gap="md">
+						<Grid minimum="compact">
+							{#each ['employee_id', 'entity_id', 'employee_number'] as name (name)}<Field
+									ctx={hrCtx}
+									{name}
+								/>{/each}
+							<FieldControl id="employment-first-day" label={t('person.first_day')} readonly>
+								<Show
+									ctx={hrCtx}
+									readonly
+									id="employment-first-day"
+									name="first_day"
+									kind={{ kind: 'date' }}
+									value={firstDay}
+								/>
+							</FieldControl>
+							<Field
+								ctx={hrCtx}
+								name="effective_range"
+								label={t('contract.last_working_day')}
+								editor={lastDay}
+								view={lastDayShown}
+							/>
+							<Field ctx={hrCtx} name="service_started_on" />
+							{#if hasLastDay}<Field ctx={hrCtx} name="ending" />{/if}
+						</Grid>
+						<Field ctx={hrCtx} name="events" />
+					</Stack>
+				{/snippet}
+			</Form>
+		{/if}
+	</RecordShell>
+{:else}
+	{@const limView = view.for(mode.ctx)}
+	{@const limCtx = mode.ctx}
+	{#if limView.mode !== 'create'}
+		<RecordShell ctx={limCtx} of="employment" mode="view" id={limView.record.id}>
+			<Form
+				ctx={limCtx}
+				of="employment"
+				mode="view"
+				id={limView.record.id}
+				record={limView.record}
+				readonly
+			>
+				{#snippet children()}
 					<Grid minimum="compact">
-						{#each ['employee_id', 'entity_id', 'employee_number'] as name (name)}<Field
-								{ctx}
+						{#each ['employee_id', 'entity_id', 'employee_number', 'effective_range'] as name (name)}<Field
+								ctx={limCtx}
 								{name}
 							/>{/each}
-						<FieldControl id="employment-first-day" label={t('person.first_day')} readonly>
-							<Show
-								{ctx}
-								readonly
-								id="employment-first-day"
-								name="first_day"
-								kind={{ kind: 'date' }}
-								value={firstDay}
-							/>
-						</FieldControl>
-						<Field
-							{ctx}
-							name="effective_range"
-							label={t('contract.last_working_day')}
-							editor={lastDay}
-							view={lastDayShown}
-						/>
-						<Field {ctx} name="service_started_on" />
-						{#if hasLastDay}<Field {ctx} name="ending" />{/if}
 					</Grid>
-					<Field {ctx} name="events" />
-				</Stack>
-			{/snippet}
-		</Form>
+				{/snippet}
+			</Form>
+		</RecordShell>
 	{/if}
-</RecordShell>
+{/if}

@@ -11,7 +11,7 @@
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { Clock, Effect, Schedule, Schema } from 'effect';
 	import type { Id, MessageKey } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { PageContextFor } from '@norbital-ai/fuselage/page';
 	import { Button, Icon } from '@norbital-ai/ui';
 	import { Cluster, Frame, Stack } from '@norbital-ai/ui/layout';
 	import { KIOSK_LOOP_MS } from '../../../app/attendance/config.js';
@@ -56,7 +56,9 @@
 		record,
 		onclose
 	}: {
-		ctx: PageContext;
+		ctx: PageContextFor<{
+			update: { employee_profile: ['face_templates', 'face_photo', 'face_enrollment_status'] };
+		}>;
 		record: {
 			readonly id: Id<'employee_profile'>;
 			readonly revision: number;

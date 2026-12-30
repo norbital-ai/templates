@@ -7,7 +7,6 @@ import {
 	type AppointmentStatus,
 	type ShiftCheck
 } from '../../../../service/appointment_state/+service.ts';
-import { alertProviders } from '../../../../service/dispatch/io.ts';
 import { epochMs } from '../../../../service/pool/+service.ts';
 import { toInstant, toPlainDate, zoneClock } from '../../../../service/pool/io.ts';
 import {
@@ -399,12 +398,6 @@ export default model('appointments', {
 					...(derived.shift_check === 'confirmed' ? { shift_check: 'confirmed' as const } : {})
 				};
 			});
-		},
-		effect: function* (changes, ctx) {
-			yield* alertProviders(
-				changes.flatMap(({ after }) => (after.provider === null ? [] : [after.id])),
-				ctx
-			);
 		}
 	},
 	update: {
@@ -449,14 +442,6 @@ export default model('appointments', {
 						set.slot !== undefined && localDay(before.slot.start) !== localDay(after.slot.start),
 					sameDayConfirmed: sameDayConfirmed.has(row)
 				})
-			);
-		},
-		effect: function* (changes, ctx) {
-			yield* alertProviders(
-				changes.flatMap((c) =>
-					c.changed('provider', 'slot') && c.after.provider !== null ? [c.after.id] : []
-				),
-				ctx
 			);
 		}
 	},

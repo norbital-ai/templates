@@ -84,7 +84,7 @@ All named runs use the reserved system identity and the listed policies. A manua
 
 - Integration definitions: `kingdee`.
 - Named connections: none; each Kingdee ledger is a `sys_integration` row an administrator adds at run time.
-- Source policies: `all_orders`, `commission`, `configuration`, `finance`, `kingdee_sync`, `logistics`, `manager`, `procurement`, `reports`, `sales`, `warnings`.
+- Source policies: `commission`, `configuration`, `finance`, `kingdee_sync`, `logistics`, `manager`, `procurement`, `procurement_all_orders`, `reports`, `sales`, `sales_all_orders`, `warnings`.
 - Custom datatypes: none.
 
 Pairing and credentials belong to the host's Connections surface; defining a connection does not mean it is paired.

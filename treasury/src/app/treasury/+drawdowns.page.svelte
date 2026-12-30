@@ -3,11 +3,11 @@
 	 * The financing lines, and beside them every bank advice, unmatched and unread ones included, counted until it is
 	 * submitted to its line or a person has closed the line.
 	 */
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { Table, Tabs } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { WAITING_ADVICES } from '../../service/attention/+service.ts';
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'treasury', 'drawdowns'> } = $props();
 	const t = ctx.t;
 	const pending = ctx.query.bank_document({
 		name: 'default',

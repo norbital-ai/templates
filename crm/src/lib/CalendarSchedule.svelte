@@ -8,12 +8,11 @@
 		Popover,
 		Show,
 		Surface,
-		open_record,
 		type CalendarEvent
 	} from '@norbital-ai/ui';
 	import { Bound, Grid, Inline, Scroll, Stack } from '@norbital-ai/ui/layout';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: PageContext<'sales'> } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
 	const WINDOW_LIMIT = 200;
@@ -248,7 +247,7 @@
 
 	const open = (key: string) => {
 		const [model, id] = key.split('/');
-		if (model && id) open_record(model, id);
+		if ((model === 'calendar_entries' || model === 'tasks') && id) ctx.open(model, id);
 	};
 </script>
 
@@ -314,7 +313,7 @@
 													class="w-full cursor-pointer rounded-md text-left text-sm transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
 													onclick={() => {
 														openMetric = null;
-														open_record(item.model, item.id);
+														ctx.open(item.model, item.id);
 													}}
 												>
 													<Inline justify="between" align="center" gap="sm">

@@ -28,15 +28,12 @@
 	import ListState from '../../lib/ui/list-state.svelte';
 	import Quantity from '../../lib/ui/quantity.svelte';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: PageContext<'manager' | 'finance'> } = $props();
 	const day = ctx.clock('day');
 	const stock = $derived(ctx.query.stock_snapshots(stockAgingRead));
-	const seesCosts = $derived(Boolean(ctx.catalog?.source_lot_costs));
-	const prices = $derived(seesCosts ? ctx.query.source_lot_costs(lotPricesRead) : null);
+	const prices = $derived(ctx.query.source_lot_costs(lotPricesRead));
 	const answer = $derived(
-		stock.current && (!prices || prices.current)
-			? { lots: stock.current, prices: prices?.current?.rows ?? [] }
-			: null
+		stock.current && prices.current ? { lots: stock.current, prices: prices.current.rows } : null
 	);
 	const VIEWS = ['lots', 'product', 'warehouse'] as const;
 	let view = $state<(typeof VIEWS)[number]>('lots');
@@ -58,7 +55,7 @@
 	const held = $derived(rows && view !== 'lots' ? stockHeld(rows, view) : null);
 	const quantityKind = { kind: 'decimal', scale: 3, optional: true } as const;
 	const failure = $derived(
-		stock.error || prices?.error || answer?.lots.next ? ctx.t('reports.stock.incomplete') : null
+		stock.error || prices.error || answer?.lots.next ? ctx.t('reports.stock.incomplete') : null
 	);
 	const dated = stockAges.filter((age) => age !== 'unknown');
 	const totals = $derived(
@@ -119,16 +116,12 @@
 			label: ctx.t('models.stock_snapshots.fields.shipped_on'),
 			kind: dateKind
 		},
-		...(seesCosts
-			? [
-					{
-						field: 'value' as const,
-						label: ctx.t('reports.stock.value'),
-						kind: { kind: 'money', currency: 'currency', optional: true } as const,
-						align: 'end' as const
-					}
-				]
-			: [])
+		{
+			field: 'value',
+			label: ctx.t('reports.stock.value'),
+			kind: { kind: 'money', currency: 'currency', optional: true },
+			align: 'end'
+		}
 	]);
 	const heldQuantity = (field: 'quantity' | (typeof stockAges)[number]) => ({
 		field,
@@ -160,16 +153,12 @@
 			kind: { kind: 'int', optional: true },
 			align: 'end'
 		},
-		...(seesCosts
-			? [
-					{
-						field: 'value' as const,
-						label: ctx.t('reports.stock.value'),
-						kind: { kind: 'money', currency: 'currency', optional: true } as const,
-						align: 'end' as const
-					}
-				]
-			: [])
+		{
+			field: 'value',
+			label: ctx.t('reports.stock.value'),
+			kind: { kind: 'money', currency: 'currency', optional: true },
+			align: 'end'
+		}
 	]);
 	const title = $derived(
 		ctx.t('reports.scope.today', {
@@ -178,9 +167,7 @@
 		})
 	);
 	const about = $derived(
-		[ctx.t('reports.stock.scope'), ...(seesCosts ? [ctx.t('reports.stock.value_scope')] : [])].join(
-			'\n\n'
-		)
+		[ctx.t('reports.stock.scope'), ctx.t('reports.stock.value_scope')].join('\n\n')
 	);
 </script>
 
@@ -252,7 +239,7 @@
 			{columns}
 			selection_matrix_aggregation={{
 				quantity: sum_quantity_by_unit(label(ctx, 'orders', 'quantity')),
-				...(seesCosts ? { value: sum_money(ctx.t('reports.stock.value')) } : {})
+				value: sum_money(ctx.t('reports.stock.value'))
 			}}
 			toolbar={{
 				title: picked?.name ?? title,

@@ -1,6 +1,7 @@
 import { policy } from '@norbital-ai/fuselage';
 
 export default policy({
+	audience: 'system',
 	description: 'For automations: open files, write what was read, and recheck against lookups.',
 	grants: {
 		document_types: { read: true },

@@ -5,6 +5,7 @@ import { policy } from '@norbital-ai/fuselage';
  * cache route drive times, monitor shift checks and ETAs, and deliver customer notices.
  */
 export default policy({
+	audience: 'system',
 	description:
 		'Dispatch automations: publish openings, book portal requests, rebalance routes, monitor shifts and ETAs, and deliver notices.',
 	grants: {

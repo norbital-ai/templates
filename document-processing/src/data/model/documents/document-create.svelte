@@ -10,7 +10,6 @@
 		RecordShell,
 		SegmentedControl,
 		Table,
-		open_record,
 		use_act,
 		type Value
 	} from '@norbital-ai/ui';
@@ -18,7 +17,7 @@
 	import { Option, Schema } from 'effect';
 	import { SOURCE_FILE } from '../../../service/source_file/+service.js';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: PageContext<'document_processing' | 'document_review'> } = $props();
 	const t = ctx.t;
 	const prefix = $props.id();
 	const creating = use_act(ctx);
@@ -63,7 +62,7 @@
 							: []
 					);
 					const [first] = ids;
-					if (ids.length === 1 && first !== undefined) open_record('documents', first);
+					if (ids.length === 1 && first !== undefined) ctx.open('documents', first);
 					else made = ids;
 				}
 			}

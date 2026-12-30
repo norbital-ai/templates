@@ -64,11 +64,11 @@ export const listingColumns = (
 ];
 
 /** The listing's lines: a purchase ledger's own list carries the duty and VAT it paid at the border. */
-export const readListing = (ctx: PageContext, scope: TradeScope) =>
+export const readListing = (ctx: PageContext<'manager' | 'finance'>, scope: TradeScope) =>
 	Effect.map(
-		scope.direction === 'purchasing' && ctx.catalog?.source_purchase_orders
+		scope.direction === 'purchasing'
 			? Effect.map(
-					readPurchaseOrderLines(ctx, scope, { orders: Boolean(ctx.catalog.orders) }),
+					readPurchaseOrderLines(ctx, scope, { orders: true }),
 					({ lines }): readonly TradeLine[] => lines
 				)
 			: readOrderLines(ctx, scope.direction, scope),

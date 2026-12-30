@@ -5,6 +5,7 @@ export default app({
 	description: 'app.configuration.description',
 	icon: 'lucide:settings',
 	banner: 'app-media/configuration.webp',
+	policies: ['treasury', 'finance', 'viewer'],
 	pages: {
 		banks: { title: 'app.configuration.banks', icon: 'lucide:landmark' },
 		facilities: {

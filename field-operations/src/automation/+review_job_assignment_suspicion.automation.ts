@@ -77,6 +77,7 @@ export default automation({
 	],
 	batch: '2s',
 	policies: ['suspicion_review_automation'],
+	starters: ['field_ops_controller'],
 	concurrency: { max: 1 },
 	run: function* (input, ctx) {
 		yield* ctx.progress({ ratio: 0.02, text: 'Inspecting filed photos' });

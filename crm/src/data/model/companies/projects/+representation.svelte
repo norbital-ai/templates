@@ -1,10 +1,10 @@
 <script lang="ts">
 	import RunProgress from '../../../../lib/RunProgress.svelte';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import { id_of, type Id } from '@norbital-ai/fuselage';
 	import { Option, Schema } from 'effect';
 	import * as Predicate from 'effect/Predicate';
-	import type { FieldEditor, RecordSection, RecordView } from '@norbital-ai/ui';
+	import type { FieldEditor, RecordSection } from '@norbital-ai/ui';
 	import {
 		Badge,
 		Button,
@@ -25,8 +25,10 @@
 	import ActivityTimeline from '../../../../lib/ActivityTimeline.svelte';
 	import Documents from '../../../../lib/Documents.svelte';
 
-	let { view, ctx }: { view: RecordView<'projects'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'projects'>; ctx: ModelPageContext<'projects'> } =
+		$props();
 	const t = ctx.t;
+	const salesCtx = $derived(ctx.for('sales'));
 	let creating = $state(false);
 	const sowFields = [
 		'overview',
@@ -243,15 +245,17 @@
 	);
 	const act = use_act(ctx);
 	const extract = () => {
-		if (record === null || act.pending) return;
-		const handle = ctx.run('update_requirements', { project: record.id });
+		if (salesCtx === null || record === null || act.pending) return;
+		const handle = salesCtx.run('update_requirements', { project: record.id });
 		run = handle.id;
 		act.run(handle);
 	};
 </script>
 
 {#snippet header()}
-	<Button variant="outline" disabled={act.pending} onclick={extract}>{t('jobs.generate')}</Button>
+	{#if salesCtx !== null}
+		<Button variant="outline" disabled={act.pending} onclick={extract}>{t('jobs.generate')}</Button>
+	{/if}
 
 	<RunProgress label={t('jobs.generate')} {run}>
 		{#if run}<RunStatus {ctx} automation="update_requirements" {run} />{/if}
@@ -335,7 +339,7 @@
 	/>
 {/snippet}
 
-{#snippet body(shown: RecordView)}
+{#snippet body(shown: { readonly mode: 'create' | 'view' | 'edit' })}
 	{#if record !== null}
 		<Form
 			{ctx}

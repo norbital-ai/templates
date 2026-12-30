@@ -1,5 +1,5 @@
 // Direct-import formal verification of `./+service.ts` (order ownership, credit release authority, link/release guards, brand handlers).
-import type { Clock, PolicyName } from '@norbital-ai/fuselage';
+import type { Clock } from '@norbital-ai/fuselage';
 import type { Id } from '@norbital-ai/fuselage/pure';
 import {
 	brandHandlers,
@@ -13,7 +13,8 @@ import {
 	releaseAsker,
 	releaseOnly,
 	unlinkedOrders,
-	type OrderScopeRow
+	type OrderScopeRow,
+	type ReleaseAskerRole
 } from './+service.ts';
 
 type RoleKind = 'admin' | 'sales' | 'finance' | 'other' | 'system';
@@ -53,13 +54,13 @@ const makeActor = (r: RoleKind): Clock['actor'] =>
 				party: null
 			};
 
-const makePolicies = (r: RoleKind): readonly PolicyName[] =>
-	r === 'sales' ? ['sales'] : r === 'finance' ? ['finance'] : [];
+const makeReleaseRole = (r: RoleKind): ReleaseAskerRole =>
+	r === 'admin' || r === 'finance' ? 'manager_or_finance' : r === 'sales' ? 'sales' : 'other';
 
 /** Order ownership, manager write authority, and credit release asker permissions obey strict role boundaries. */
 export function orderAndReleaseAuthoritySound() {
 	const actor = makeActor(role);
-	const policies = makePolicies(role);
+	const releaseRole = makeReleaseRole(role);
 	const u1 = testId<'sys_user'>('u1');
 	const u2 = testId<'sys_user'>('u2');
 
@@ -87,7 +88,7 @@ export function orderAndReleaseAuthoritySound() {
 	if (managerWritableOrder({ actor })(order) !== (orderDir === 'purchasing' || expectedOwn))
 		return false;
 
-	const asker = releaseAsker({ actor, policies }, [order]);
+	const asker = releaseAsker(releaseRole, actor, [order]);
 	if (role === 'system' || role === 'other') {
 		if (asker !== 'may_not') return false;
 	} else if (role === 'admin' || role === 'finance') {
@@ -96,7 +97,7 @@ export function orderAndReleaseAuthoritySound() {
 		return false;
 	}
 	return (
-		releaseAsker({ actor, policies }, undefined) ===
+		releaseAsker(releaseRole, actor, undefined) ===
 		(role === 'sales' ? 'reading' : role === 'admin' || role === 'finance' ? 'may' : 'may_not')
 	);
 }

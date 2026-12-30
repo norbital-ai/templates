@@ -24,6 +24,7 @@ export default automation({
 		}
 	},
 	policies: ['reports'],
+	starters: ['manager', 'sales', 'sales_all_orders'],
 	run: function* ({ owner, on, order }, ctx) {
 		const sys_user = yield* ctx.query.sys_user({
 			name: 'default',

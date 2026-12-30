@@ -600,7 +600,13 @@ export const mergePurchaseLines = (
 			compareAscii(y.ordered_on, x.ordered_on) || compareAscii(x.order_number, y.order_number)
 	);
 
-const SALES_POLICIES = new Set(['all_orders', 'sales', 'manager', 'finance']);
+const SALES_POLICIES = new Set([
+	'sales',
+	'sales_all_orders',
+	'procurement_all_orders',
+	'manager',
+	'finance'
+]);
 
 export type TradeCatalogAccess = {
 	readonly isAdmin: boolean;

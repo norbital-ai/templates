@@ -1,19 +1,11 @@
 <script lang="ts">
 	import type { Id, Row } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import {
-		Badge,
-		Button,
-		Map,
-		Table,
-		open_record,
-		type MapOverlay,
-		type MapRoute
-	} from '@norbital-ai/ui';
+	import type { AppPageContext, PageContext } from '@norbital-ai/fuselage/page';
+	import { Badge, Button, Map, Table, type MapOverlay, type MapRoute } from '@norbital-ai/ui';
 	import { AppShell, Split } from '@norbital-ai/ui/layout';
 	import type { GeoPoint } from '../../service/geo/+service.ts';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'configuration', 'geofences'> } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 
 	let selectedId = $state<Id<'geofences'> | null>(null);
@@ -101,7 +93,7 @@
 {#snippet mapFocusControls()}
 	{#if selectedZone}
 		<Badge variant="info">{selectedZone.name}</Badge>
-		<Button variant="outline" onclick={() => open_record('geofences', selectedZone.id)}>
+		<Button variant="outline" onclick={() => ctx.open('geofences', selectedZone.id)}>
 			{t('geofences.open_zone')}
 		</Button>
 		<Button variant="ghost" onclick={() => (selectedId = null)}>{t('geofences.show_all')}</Button>
@@ -120,7 +112,7 @@
 		actions={[
 			{
 				label: t('geofences.open_zone'),
-				run: (row) => open_record('geofences', row.id)
+				run: (row) => ctx.open('geofences', row.id)
 			}
 		]}
 		toolbar={{ title: t('app.configuration.geofences_list_title') }}

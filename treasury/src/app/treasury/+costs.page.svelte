@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Button,
@@ -26,13 +26,11 @@
 		viewerCacheKey
 	} from '../../lib/report-cache.svelte.js';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'treasury', 'costs'> } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
-	const mayAllocate = $derived(
-		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('treasury')
-	);
-	const mayEarmark = $derived(mayAllocate || ctx.policies.includes('finance'));
+	const allocateCtx = $derived(ctx.for('treasury'));
+	const earmarkCtx = $derived(ctx.for('treasury', 'finance'));
 
 	let amount = $state('500000');
 	let tenor = $state('150');
@@ -103,7 +101,7 @@
 		if (facility === undefined) return;
 		chosenBank = { facility, all_in_pct: row.all_in_pct ?? null };
 		earmark = null;
-		sheet = mayAllocate ? 'allocate' : 'earmark';
+		sheet = allocateCtx !== null ? 'allocate' : 'earmark';
 	};
 	const done = (outcome: { kind: string }) => {
 		if (outcome.kind === 'committed') chosenBank = null;
@@ -162,7 +160,7 @@
 							})}
 						</span>
 					</p>
-					{#if mayEarmark}
+					{#if earmarkCtx !== null}
 						<Button
 							variant="brand"
 							onclick={() => choose(best)}
@@ -229,7 +227,7 @@
 					},
 					{ field: 'notes', label: t('app.costs.notes') }
 				]}
-				{...mayEarmark ? { on_open: choose } : {}}
+				{...earmarkCtx !== null ? { on_open: choose } : {}}
 			/>
 		</Cover>
 	{/if}
@@ -299,7 +297,7 @@
 					align: 'end'
 				}
 			]}
-			{...mayEarmark ? { on_open: choose } : {}}
+			{...earmarkCtx !== null ? { on_open: choose } : {}}
 		/>
 	{/if}
 {/snippet}
@@ -366,7 +364,7 @@
 						{t('app.costs.all_in')}: {Number(chosenBank.all_in_pct).toFixed(2)}%
 					</p>
 				{/if}
-				{#if mayAllocate}
+				{#if allocateCtx !== null}
 					<SegmentedControl
 						label={t('app.costs.allocate_earmark')}
 						options={[
@@ -377,10 +375,10 @@
 						on_change={(value) => (sheet = value)}
 					/>
 				{/if}
-				{#if sheet === 'allocate'}
+				{#if sheet === 'allocate' && allocateCtx !== null}
 					<FieldControl id="costs-earmark" label={t('app.costs.earmark')}>
 						<Picker
-							{ctx}
+							ctx={allocateCtx}
 							id="costs-earmark"
 							of="drawdown"
 							where={{ status: { eq: 'earmarked' } }}
@@ -390,7 +388,7 @@
 					</FieldControl>
 					{#if earmark !== null}
 						<Form
-							{ctx}
+							ctx={allocateCtx}
 							of={{ automation: 'drawdown_allocate' }}
 							values={{ earmark: [earmark], facility: facility.id, product }}
 							fields={['interest_rate_pct', 'charge_rate_pct']}
@@ -398,22 +396,44 @@
 							on_outcome={done}
 						/>
 					{/if}
-				{:else}
+				{:else if allocateCtx !== null}
 					<Form
-						{ctx}
+						ctx={allocateCtx}
 						of="drawdown"
 						mode="create"
 						values={{
 							status: 'earmarked',
 							product,
+							facility: facility.id,
 							...(parsedAmount === null ? {} : { amount: parsedAmount }),
-							...(supplier === null ? {} : { supplier }),
-							...(mayAllocate
-								? { facility: facility.id }
-								: { notes: `${facility.bank_code} · ${facility.name}` })
+							...(supplier === null ? {} : { supplier })
 						}}
 						fields={[
-							...(mayAllocate ? (['facility'] as const) : []),
+							'facility',
+							'supplier',
+							'product',
+							'currency',
+							'amount',
+							'expected_draw_date',
+							'purpose',
+							'notes'
+						]}
+						submit={t('app.costs.create_earmark')}
+						on_outcome={done}
+					/>
+				{:else if earmarkCtx !== null}
+					<Form
+						ctx={earmarkCtx}
+						of="drawdown"
+						mode="create"
+						values={{
+							status: 'earmarked',
+							product,
+							notes: `${facility.bank_code} · ${facility.name}`,
+							...(parsedAmount === null ? {} : { amount: parsedAmount }),
+							...(supplier === null ? {} : { supplier })
+						}}
+						fields={[
 							'supplier',
 							'product',
 							'currency',

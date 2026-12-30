@@ -4,9 +4,9 @@ const OWN = { assignee_user_id: { eq: { var: 'actor.id' } } } as const;
 const OWN_JOB = { job_assignment_id: { is: OWN } } as const;
 
 export default policy({
+	audience: 'member',
 	description:
 		'Self-scoped access to assigned work, with narrowly fielded mutations and linked evidence.',
-	capabilities: { apps: ['field_ops_contractor'] },
 	grants: {
 		sites: {
 			queries: {

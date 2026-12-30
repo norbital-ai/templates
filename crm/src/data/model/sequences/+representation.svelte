@@ -4,8 +4,7 @@
 	 * using the workspace's sender name and the company's kept potential projects.
 	 */
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import type { RecordView } from '@norbital-ai/ui';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Combobox,
 		EmptyState,
@@ -21,7 +20,8 @@
 		VARIABLES
 	} from '../../../service/outreach/+service.js';
 
-	let { view, ctx }: { view: RecordView<'sequences'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'sequences'>; ctx: ModelPageContext<'sequences'> } =
+		$props();
 	const uid = $props.id();
 	const t = ctx.t;
 	const record = $derived(view.mode !== 'create' ? view.record : null);

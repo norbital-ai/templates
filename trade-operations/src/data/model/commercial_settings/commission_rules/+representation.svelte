@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		create_values,
@@ -7,8 +7,7 @@
 		format,
 		RecordForm,
 		Section,
-		type InsertOf,
-		type RecordView
+		type InsertOf
 	} from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
 	import { commissionVersions } from '../../../../service/commission/+service.js';
@@ -17,8 +16,8 @@
 		view,
 		ctx
 	}: {
-		view: RecordView<'commission_rules'>;
-		ctx: PageContext;
+		view: ModelRecordView<'commission_rules'>;
+		ctx: ModelPageContext<'commission_rules'>;
 	} = $props();
 	// opened from the timeline, a new version starts as the latest one stands
 	const preset = create_values<InsertOf<'commission_rules'>>();

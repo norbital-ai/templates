@@ -5,6 +5,7 @@ export default app({
 	description: 'app.provider.description',
 	icon: 'lucide:clipboard-check',
 	banner: 'app-media/provider-banner.webp',
+	policies: ['operations', 'provider'],
 	requires: ['notifications'],
 	pages: {
 		today: {

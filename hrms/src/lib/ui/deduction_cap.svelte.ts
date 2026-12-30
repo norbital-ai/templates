@@ -19,8 +19,12 @@ import { pageLaws } from './law.svelte.js';
  * force on its day, or undefined when none does or a read is still on its way (the server still decides). `replaced` are
  * the stored rows the inputs stand in for. Call during component initialisation.
  */
+type CapPageCtx = PageContext<
+	'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager' | '$approval'
+>;
+
 export function pageDeductionCap(
-	ctx: Pick<PageContext, 'query'>,
+	ctx: Pick<CapPageCtx, 'query'>,
 	of: () => {
 		/** The code of the law the stint's company follows. */
 		readonly law: string | undefined;

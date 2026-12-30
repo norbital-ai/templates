@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		EmptyState,
@@ -16,7 +16,7 @@
 		resolveDeliveryChannel
 	} from '../../service/channel/+service.ts';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'configuration', 'settings'> } = $props();
 	const t = ctx.t;
 
 	const read = ctx.query.portfolio_settings({ name: 'default', limit: 1 });

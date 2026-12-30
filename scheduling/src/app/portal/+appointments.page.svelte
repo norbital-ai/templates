@@ -13,20 +13,30 @@
 		TableSkeleton
 	} from '@norbital-ai/ui';
 	import { AppShell, Center, Cluster, Scroll, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { everyPage, type PublicPageContext } from '@norbital-ai/fuselage/page';
+	import {
+		everyPage,
+		type AppPageContext,
+		type PublicPageContext
+	} from '@norbital-ai/fuselage/page';
 	import { epochMs } from '../../service/pool/+service.ts';
 
-	let { ctx }: { ctx: PublicPageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'portal', 'appointments'> } = $props();
 	const t = (...args: Parameters<PublicPageContext['t']>) => ctx.t(...args);
 	const zone = $derived(ctx.tz);
-	const me = $derived(ctx.actor?.kind === 'member');
+	const access = $derived(
+		ctx.match({
+			customer: ['admin', 'customer'],
+			visitor: ['portal_visitor']
+		})
+	);
+	const customerCtx = $derived(access.kind === 'customer' ? access.ctx : null);
 	const statusWord = (value: 'in_progress' | 'completed') =>
 		ctx.t(`models.appointments.fields.status.${value}`);
 
 	const next = $derived(
-		me
+		customerCtx
 			? everyPage((after) =>
-					ctx.query.appointments({
+					customerCtx.query.appointments({
 						name: 'customer',
 						where: { status: { in: ['scheduled', 'in_progress'] } },
 						limit: 50,
@@ -37,8 +47,8 @@
 			: null
 	);
 	const notices = $derived(
-		me
-			? ctx.query.customer_notices({
+		customerCtx
+			? customerCtx.query.customer_notices({
 					name: 'customer',
 					order_by: { created_at: 'desc' },
 					limit: 10,
@@ -47,8 +57,8 @@
 			: null
 	);
 	const history = $derived(
-		me
-			? ctx.query.appointments({
+		customerCtx
+			? customerCtx.query.appointments({
 					name: 'customer',
 					where: { status: { eq: 'completed' } },
 					order_by: { completed_at: 'desc' },
@@ -58,7 +68,7 @@
 			: null
 	);
 	const settings = $derived(
-		me ? ctx.query.scheduling_settings({ name: 'customer', limit: 1 }) : null
+		customerCtx ? customerCtx.query.scheduling_settings({ name: 'customer', limit: 1 }) : null
 	);
 	const failure = $derived(next?.error ?? notices?.error ?? history?.error ?? settings?.error);
 	const upcoming = $derived(
@@ -117,9 +127,9 @@
 				<Button
 					disabled={save.pending || selection?.id !== a.id}
 					onclick={() => {
-						if (selection?.id !== a.id) return;
+						if (selection?.id !== a.id || customerCtx === null) return;
 						save.run(
-							ctx.update.appointments([
+							customerCtx.update.appointments([
 								{ target: { id: a.id, revision: a.revision }, set: { rating: selection.score } }
 							])
 						);
@@ -157,7 +167,7 @@
 		<Center measure="reading">
 			<Stack gap="lg">
 				<p class="text-caption" data-portal-org>{ctx.org.name}</p>
-				{#if !me}
+				{#if customerCtx === null}
 					<p class="text-body text-muted-foreground">{t('app.portal.verify_to_see')}</p>
 					<PhoneVerify {ctx} session={ctx.session} />
 				{:else if failure}

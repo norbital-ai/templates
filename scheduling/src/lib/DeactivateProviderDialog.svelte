@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { PlainDate, type Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { PageContext, PageContextFor } from '@norbital-ai/fuselage/page';
 	import { Button, Dialog, FieldControl, SteadyLabel, TimeInput, use_act } from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
 
@@ -9,7 +9,7 @@
 		provider,
 		on_close
 	}: {
-		ctx: PageContext;
+		ctx: PageContextFor<{ run: ['providers_deactivate'] }>;
 		provider: { readonly id: Id<'providers'>; readonly name: string };
 		on_close: () => void;
 	} = $props();

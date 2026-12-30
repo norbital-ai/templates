@@ -17,6 +17,7 @@ const unchecked = Effect.fnUntraced(function* (
 });
 
 export default policy({
+	audience: 'system',
 	description:
 		'Inspects filed photos awaiting facts, reviews unchecked assignments, appends immutable suspicion evidence, and marks a completed review checked.',
 	grants: {

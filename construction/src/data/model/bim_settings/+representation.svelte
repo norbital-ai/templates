@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
 	import { Cluster, Column, Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import {
 		Alert,
@@ -12,11 +12,13 @@
 		Section,
 		type FieldEditor,
 		type FieldView,
-		type FormState,
-		type RecordView
+		type FormState
 	} from '@norbital-ai/ui';
 
-	let { view, ctx }: { view: RecordView<'bim_settings'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'bim_settings'>; ctx: ModelPageContext<'bim_settings'> } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 
 	let newMatKey = $state('');

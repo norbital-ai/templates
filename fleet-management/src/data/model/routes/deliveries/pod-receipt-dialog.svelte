@@ -1,6 +1,5 @@
 <script lang="ts">
-	import type { Row } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
 	import { Dialog, PdfPreview, SegmentedControl } from '@norbital-ai/ui';
 	import { Inline, Stack } from '@norbital-ai/ui/layout';
 	import { buildPodReceiptHtml } from './pod-pdf.js';
@@ -10,8 +9,8 @@
 		record,
 		open = $bindable()
 	}: {
-		ctx: PageContext;
-		record: Row<'deliveries'>;
+		ctx: ModelPageContext<'deliveries'>;
+		record: Exclude<ModelRecordView<'deliveries'>, { mode: 'create' }>['record'];
 		open: boolean;
 	} = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);

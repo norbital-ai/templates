@@ -1,13 +1,9 @@
 <script lang="ts">
-	import { ConnectionBadge, type PageContext } from '@norbital-ai/fuselage/page';
-	import { EmptyState } from '@norbital-ai/ui';
+	import { ConnectionBadge, type AppPageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import InvoicesView from './invoices-view.svelte';
 
-	let { ctx }: { ctx: PageContext } = $props();
-	const allowed = $derived(
-		Boolean(ctx.catalog?.transactions && ctx.catalog?.transactions.query !== 'logistics')
-	);
+	let { ctx }: { ctx: AppPageContext<'finance/invoices', 'invoices'> } = $props();
 </script>
 
 <AppShell
@@ -19,9 +15,5 @@
 	{#snippet actions()}
 		<ConnectionBadge {ctx} of="kingdee" name={ctx.t('component.kingdee')} />
 	{/snippet}
-	{#if !allowed}
-		<EmptyState title={ctx.t('component.reports_access')} />
-	{:else}
-		<InvoicesView {ctx} />
-	{/if}
+	<InvoicesView {ctx} />
 </AppShell>

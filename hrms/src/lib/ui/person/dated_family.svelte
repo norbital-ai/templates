@@ -26,7 +26,9 @@
 		extra,
 		entryBody
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<
+			'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager' | '$approval'
+		>;
 		family: DatedFamily;
 		read: PersonRead;
 		/** Each stint under its own heading; without, the facts sit in the enclosing section. */

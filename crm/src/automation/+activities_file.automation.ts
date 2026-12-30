@@ -10,7 +10,8 @@ export default automation({
 		contact: { kind: 'ref', to: 'contacts', optional: true },
 		project: { kind: 'ref', to: 'projects' }
 	},
-	policies: ['crm'],
+	policies: ['crm_system'],
+	starters: ['sales'],
 	run: function* (input, ctx) {
 		if (!ctx.starter?.policies.includes('sales')) return yield* ctx.refuse('errors.sales_only');
 		const row = input.activities.findIndex(

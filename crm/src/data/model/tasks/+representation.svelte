@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Field,
 		Form,
@@ -8,13 +8,13 @@
 		RecordShell,
 		Section,
 		type FieldEditor,
-		type RecordAction,
-		type RecordView
+		type RecordAction
 	} from '@norbital-ai/ui';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
 
-	let { view, ctx }: { view: RecordView<'tasks'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'tasks'>; ctx: ModelPageContext<'tasks'> } = $props();
 	const t = ctx.t;
+	const salesCtx = $derived(ctx.for('sales'));
 	const record = $derived(view.mode === 'create' ? null : view.record);
 	const scopedCompany = $derived(view.mode === 'create' ? (view.values.company ?? null) : null);
 	let pickedCompany = $state<Id<'companies'> | null>(null);
@@ -37,7 +37,7 @@
 		['cancelled', 'tasks.cancel', 'lucide:ban']
 	] as const;
 	const recordActions = $derived<readonly RecordAction[]>(
-		record === null
+		record === null || salesCtx === null
 			? []
 			: transitions
 					.filter(([status]) => moves.includes(status))
@@ -46,7 +46,7 @@
 						icon,
 						label: t(label),
 						...(status === 'cancelled' ? { group: 'danger' as const, destructive: true } : {}),
-						run: () => ctx.update.tasks([{ target: record, set: { status } }])
+						run: () => salesCtx.update.tasks([{ target: record, set: { status } }])
 					}))
 	);
 
@@ -100,7 +100,7 @@
 	/>
 {/snippet}
 
-{#snippet body(shown: RecordView)}
+{#snippet body(shown: { readonly mode: 'create' | 'view' | 'edit' })}
 	{#if record === null}
 		<Form
 			{ctx}

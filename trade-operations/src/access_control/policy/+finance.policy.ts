@@ -13,11 +13,8 @@ function* managerAgrees(_: unknown, ctx: Parameters<typeof review>[0]) {
 }
 
 export default policy({
+	audience: 'member',
 	description: 'Finance manages order-scoped billing and payment evidence.',
-	capabilities: {
-		apps: ['dashboard', 'sales', 'purchasing', 'logistics', 'finance', 'partners', 'reports'],
-		automations: ['commission_run', 'month_commission']
-	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		source_lot_costs: { read: true },
@@ -77,6 +74,7 @@ export default policy({
 			}
 		},
 		commercial_settings: { read: true, update: { fields: ['financing_interest_rate_pct'] } },
+		selling_limits: { read: true },
 		pricing_floors: { read: { history: true } },
 		commission_rules: { read: true },
 		sys_user: { read: true },
@@ -98,7 +96,8 @@ export default policy({
 		order_groups: {
 			queries: {
 				default: { history: true },
-				schedule: { where: { order: { is: { active: { eq: true } } } } }
+				schedule: { where: { order: { is: { active: { eq: true } } } } },
+				logistics: {}
 			},
 			update: { fields: ['arrived_on'] }
 		},
@@ -111,6 +110,7 @@ export default policy({
 				past: {},
 				flow: flowing,
 				traded: {},
+				unpriced: {},
 				logistics: {}
 			},
 			update: {

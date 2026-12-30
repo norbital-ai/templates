@@ -5,6 +5,14 @@ export default app({
 	description: 'app.work.description',
 	icon: 'lucide:calendar-clock',
 	banner: 'app-media/scheduling-banner.webp',
+	policies: [
+		'supervisor',
+		'team_leader',
+		'manager',
+		'entity_hr_controller',
+		'hr_controller',
+		'hr_manager'
+	],
 	pages: {
 		work: {
 			title: 'app.work.title',

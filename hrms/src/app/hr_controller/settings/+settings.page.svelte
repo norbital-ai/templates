@@ -1,6 +1,5 @@
 <script lang="ts">
-	import { canManageHr } from '../../../service/hr_access/+service.js';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell, Grid, Inline, Scroll, Split, Stack, Surface } from '@norbital-ai/ui/layout';
 	import {
 		Button,
@@ -13,7 +12,6 @@
 		Section,
 		Table,
 		Tabs,
-		open_record,
 		use_act
 	} from '@norbital-ai/ui';
 	import { LAW_DEPTH, lawsOf } from '../../../service/law_fold/+service.js';
@@ -35,7 +33,12 @@
 	import { paidPeriods, undatedChanges } from '../../../lib/ui/payroll/paid_period.svelte.js';
 	import CatalogTabs from './catalog_tabs.svelte';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'hr_controller/settings', 'settings'> } = $props();
+	const researchCtx = $derived(ctx.with({ run: ['statutory_research'] }));
+	const lawEditCtx = $derived(
+		ctx.with({ create: ['jurisdiction_change'], update: ['jurisdiction_change'] })
+	);
+	const canCreateFinding = $derived(ctx.with({ create: ['statutory_finding'] }) !== null);
 	// fuselage-check:allow page-read-limit -- the laws of the countries the workspace serves, every one a choice
 	const all = ctx.query.jurisdiction({ name: 'default', order_by: { code: 'asc' }, limit: 1000 });
 	const clock = ctx.clock('day');
@@ -89,11 +92,11 @@
 	const FAMILIES: readonly Family[] = [...blocks.map(([family]) => family), 'lookup'];
 	const patch = $derived(patchFor(FAMILIES));
 	const writes = () => {
-		if (law === undefined || Object.keys(patch).length === 0) return [];
+		if (law === undefined || lawEditCtx === null || Object.keys(patch).length === 0) return [];
 		const changes = lawWrites(chain, law, patch, always ? null : (changesOn ?? law.on));
 		return [
-			ctx.create.jurisdiction_change(changes.create),
-			ctx.update.jurisdiction_change(changes.update)
+			lawEditCtx.create.jurisdiction_change(changes.create),
+			lawEditCtx.update.jurisdiction_change(changes.update)
 		];
 	};
 	const reset = () => {
@@ -147,12 +150,12 @@
 <!-- the change log is the law's changes; research is the automation that files them, started from here. Beside them,
 	the open points: findings a person decides, and memos, which wait for what is not published yet -->
 {#snippet changeLog()}{#if head}<Stack size="fill" gap="sm">
-			{#if canManageHr(ctx)}<Inline justify="end">
+			{#if researchCtx !== null}<Inline justify="end">
 					<ResearchMissed {ctx} code={head.code} />
 					<Button
 						variant="outline"
 						disabled={research.pending}
-						onclick={() => research.run(ctx.run('statutory_research', { code: head.code }))}
+						onclick={() => research.run(researchCtx.run('statutory_research', { code: head.code }))}
 					>
 						{ctx.t('scheduled.research')}
 					</Button>
@@ -169,10 +172,12 @@
 						where={{ jurisdiction_code: { eq: head.code }, status: { eq: 'PROPOSED' } }}
 						order_by={[{ updated_at: 'desc' }, { check_by: 'asc' }]}
 						toolbar={{
-							new: () =>
-								open_record('statutory_finding', 'new', {
-									values: { jurisdiction_code: head.code }
-								}),
+							new: canCreateFinding
+								? () =>
+										ctx.open('statutory_finding', 'new', {
+											values: { jurisdiction_code: head.code }
+										})
+								: false,
 							delete: false,
 							title: ctx.t('app.settings.open_points')
 						}}

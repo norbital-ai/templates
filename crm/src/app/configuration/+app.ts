@@ -4,6 +4,7 @@ export default app({
 	title: 'app.configuration.title',
 	description: 'app.configuration.description',
 	icon: 'lucide:settings-2',
+	policies: ['sales'],
 	pages: {
 		products: {
 			title: 'products.title',

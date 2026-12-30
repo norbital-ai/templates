@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Badge,
@@ -12,8 +12,7 @@
 		RunStatus,
 		Surface,
 		format,
-		use_act,
-		type RecordView
+		use_act
 	} from '@norbital-ai/ui';
 	import { Bound, Center, Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
@@ -25,13 +24,13 @@
 	} from '../../../lib/portfolio/labels.ts';
 	import { isSafeHttpUrl } from '../../../service/market/+service.ts';
 
-	let { ctx, view }: { ctx: PageContext; view: RecordView<'report'> } = $props();
-	type ReportRecord = Extract<RecordView<'report'>, { mode: 'view' | 'edit' }>['record'];
+	let { ctx, view }: { ctx: ModelPageContext<'report'>; view: ModelRecordView<'report'> } =
+		$props();
+	type ReportRecord = Extract<ModelRecordView<'report'>, { mode: 'view' | 'edit' }>['record'];
 	const t = ctx.t;
 	const act = use_act(ctx);
-	const mayManage = $derived(
-		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('portfolio_manage')
-	);
+	const manageCtx = $derived(ctx.for('portfolio_manage'));
+	const pdfCtx = $derived(ctx.for('portfolio_manage', 'portfolio_read'));
 
 	const past = $derived(
 		view.mode === 'create'
@@ -199,7 +198,8 @@
 	let pdf = $state<string | null>(null);
 	let showPdf = $state(false);
 	const download = (id: ReportRecord['id']) => {
-		const handle = ctx.run('report_pdf', { report: [id] });
+		if (pdfCtx === null) return;
+		const handle = pdfCtx.run('report_pdf', { report: [id] });
 		pdf = handle.id;
 		showPdf = true;
 		act.run(handle);
@@ -234,30 +234,32 @@
 		}))}
 
 	{#snippet reportActions()}
-		<Popover.Root bind:open={showPdf}>
-			<Popover.Trigger>
-				{#snippet child({ props })}
-					<Button
-						{...props}
-						variant="outline"
-						disabled={act.pending}
-						onclick={() => download(report.id)}
-					>
-						<Icon name="lucide:file-down" class="size-4" />
-						<span>{t('component.report_download_pdf')}</span>
-					</Button>
-				{/snippet}
-			</Popover.Trigger>
-			{#if pdf !== null}
-				<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
-					<RunStatus {ctx} automation="report_pdf" run={pdf} download />
-				</Popover.Content>
-			{/if}
-		</Popover.Root>
+		{#if pdfCtx !== null}
+			<Popover.Root bind:open={showPdf}>
+				<Popover.Trigger>
+					{#snippet child({ props })}
+						<Button
+							{...props}
+							variant="outline"
+							disabled={act.pending}
+							onclick={() => download(report.id)}
+						>
+							<Icon name="lucide:file-down" class="size-4" />
+							<span>{t('component.report_download_pdf')}</span>
+						</Button>
+					{/snippet}
+				</Popover.Trigger>
+				{#if pdf !== null}
+					<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
+						<RunStatus ctx={pdfCtx} automation="report_pdf" run={pdf} download />
+					</Popover.Content>
+				{/if}
+			</Popover.Root>
+		{/if}
 	{/snippet}
 
 	{#snippet reportWarnings()}
-		{#if mayManage && (report.warnings ?? []).length > 0}
+		{#if manageCtx !== null && (report.warnings ?? []).length > 0}
 			<Popover.Root>
 				<Popover.Trigger>
 					{#snippet child({ props })}
@@ -284,7 +286,7 @@
 									<Button
 										variant="outline"
 										disabled={act.pending}
-										onclick={() => act.run(ctx.run('portfolio_agent', {}))}
+										onclick={() => act.run(manageCtx.run('portfolio_agent', {}))}
 									>
 										{t('component.run_report')}
 									</Button>
@@ -314,7 +316,9 @@
 		id={report.id}
 		lock={t('component.report_locked')}
 		actions={reportActions}
-		{...mayManage && (report.warnings ?? []).length > 0 ? { trailing: reportWarnings } : {}}
+		{...manageCtx !== null && (report.warnings ?? []).length > 0
+			? { trailing: reportWarnings }
+			: {}}
 	>
 		<Center as="article" measure="wide" layout="stack" gap="lg">
 			<ReadonlyMarkdown value={`**${report.headline}**`} />

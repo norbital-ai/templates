@@ -1,6 +1,7 @@
 import { policy } from '@norbital-ai/fuselage';
 
 export default policy({
+	audience: 'system',
 	description:
 		'Lets commission be worked out: a month as it stands, and a draft run with what it pays each salesperson.',
 	grants: {

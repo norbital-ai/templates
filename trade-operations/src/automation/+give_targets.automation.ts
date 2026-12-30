@@ -45,6 +45,7 @@ export default automation({
 		}
 	},
 	policies: ['kingdee_sync', 'reports'],
+	starters: ['manager'],
 	run: function* (input, ctx) {
 		const caller = memberActor(ctx.trigger);
 		if (caller === null) return yield* ctx.refuse('errors.reserve_owner_only');

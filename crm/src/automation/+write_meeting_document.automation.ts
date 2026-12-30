@@ -56,7 +56,7 @@ export default automation({
 		);
 		if (!usable) {
 			yield* ctx.notify({
-				to: [meeting.owner === null ? { policy: 'crm' } : { user: meeting.owner }],
+				to: [meeting.owner === null ? { policy: 'sales' } : { user: meeting.owner }],
 				title: msg('notify.meeting_document.no_connection', { subject: meeting.subject }),
 				description: 'notify.meeting_document.no_connection_help',
 				link: { model: 'activities', id: meeting.id },

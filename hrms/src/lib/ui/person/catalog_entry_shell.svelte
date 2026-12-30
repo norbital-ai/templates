@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { PageContext, RecordView } from '@norbital-ai/fuselage/page';
 	import {
 		create_values,
 		Field,
@@ -7,7 +7,6 @@
 		RecordShell,
 		use_record_controller,
 		type InsertOf,
-		type RecordView,
 		type Value
 	} from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
@@ -23,14 +22,18 @@
 	import ScopedPersonField from './scoped_person_field.svelte';
 	import { pageDeductionCap } from '../deduction_cap.svelte.js';
 
+	type EntryPolicies =
+		'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager' | '$approval';
 	let {
 		ctx,
 		view,
 		gridFields,
 		bodyFields
 	}: {
-		ctx: PageContext;
-		view: RecordView<'adhoc_catalog_entry'> | RecordView<'claim_catalog_entry'>;
+		ctx: PageContext<EntryPolicies>;
+		view:
+			| RecordView<'adhoc_catalog_entry', EntryPolicies>
+			| RecordView<'claim_catalog_entry', EntryPolicies>;
 		gridFields: readonly string[];
 		bodyFields: readonly string[];
 	} = $props();

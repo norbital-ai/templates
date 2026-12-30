@@ -1,14 +1,12 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { EmptyState, Table, TableSkeleton, format, sum_money } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { BigDecimal, Option } from 'effect';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'portfolio', 'holdings'> } = $props();
 
-	const mayManage = $derived(
-		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('portfolio_manage')
-	);
+	const manageCtx = $derived(ctx.for('portfolio_manage'));
 	const settings = ctx.query.portfolio_settings({ name: 'currency', limit: 1 });
 	const baseCurrency = $derived(
 		settings.current === undefined ? null : (settings.current.rows[0]?.base_currency ?? 'USD')
@@ -80,14 +78,14 @@
 			]}
 			toolbar={{
 				title: false,
-				...(mayManage
+				...(manageCtx !== null
 					? {
 							actions: [
 								{
 									icon: 'lucide:sparkles',
 									name: ctx.t('component.run_report'),
 									description: ctx.t('component.run_report_description'),
-									run: () => ctx.run('portfolio_agent', {})
+									run: () => manageCtx.run('portfolio_agent', {})
 								}
 							]
 						}

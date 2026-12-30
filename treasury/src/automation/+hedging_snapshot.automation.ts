@@ -165,6 +165,7 @@ export default automation({
 		}
 	},
 	policies: ['reports'],
+	starters: ['treasury', 'finance', 'viewer'],
 	run: function* ({ scope, deal: dealId, proposal: proposalId }, ctx) {
 		const today = ctx.today;
 		const loadRates = function* (currencies: readonly string[], since?: PlainDate) {

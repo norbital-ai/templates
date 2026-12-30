@@ -1,19 +1,15 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import {
-		RecordShell,
-		Table,
-		open_record,
-		type Col,
-		type ColumnsIn,
-		type RecordView,
-		type RowIn
-	} from '@norbital-ai/ui';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
+	import { RecordShell, Table, type Col, type ColumnsIn, type RowIn } from '@norbital-ai/ui';
 	import * as ReadonlyArray from 'effect/Array';
 	import * as Predicate from 'effect/Predicate';
 
-	let { view, ctx }: { view: RecordView<'lookup_tables'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'lookup_tables'>; ctx: ModelPageContext<'lookup_tables'> } = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
+	const configCtx = $derived(ctx.for('configuration'));
 
 	const formatAttributes = (attributes: unknown) => {
 		if (!Predicate.isObject(attributes) || ReadonlyArray.isArray(attributes)) return '—';
@@ -44,7 +40,12 @@
 			toolbar={{
 				title: false,
 				context: { table_id: record.id },
-				new: () => open_record('lookup_entries', 'new', { values: { table_id: record.id } })
+				...(configCtx !== null
+					? {
+							new: () =>
+								configCtx.open('lookup_entries', 'new', { values: { table_id: record.id } })
+						}
+					: { new: false })
 			}}
 			columns={entryColumns}
 		/>

@@ -15,7 +15,7 @@
 		filed = { company: null, project_id: null, contact_id: null },
 		on_close
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<'sales'>;
 		title: string;
 		activities: readonly Id<'activities'>[];
 		/** Where the one message is filed now. */

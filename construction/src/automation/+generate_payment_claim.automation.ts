@@ -34,6 +34,7 @@ export default automation({
 		}
 	},
 	policies: ['construction_automation'],
+	starters: ['construction_commercial', 'construction_admin'],
 	run: function* (input, ctx) {
 		const project_id = { eq: input.project_id };
 		const claimed = {

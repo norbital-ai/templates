@@ -4,6 +4,7 @@ export default app({
 	title: 'app.configuration.title',
 	description: 'app.configuration.description',
 	icon: 'lucide:sliders-horizontal',
+	policies: ['portfolio_manage'],
 	pages: {
 		settings: {
 			title: 'app.configuration.settings',

@@ -2,12 +2,9 @@ import { policy } from '@norbital-ai/fuselage';
 import { OWNER_HOLDING_FIELDS } from '../../service/holding/+service.ts';
 
 export default policy({
+	audience: 'member',
 	description:
 		'Full access to the book and the reports, configuration, and the agent that researches and reports on it.',
-	capabilities: {
-		apps: ['portfolio', 'configuration'],
-		automations: ['portfolio_agent', 'report_pdf']
-	},
 	grants: {
 		holding: {
 			read: true,

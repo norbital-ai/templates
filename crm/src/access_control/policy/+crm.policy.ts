@@ -1,7 +1,8 @@
 import { policy } from '@norbital-ai/fuselage';
 
-/** The shared lead pipeline and customer CRM; it names no member, so the sales automations hold it too. */
+/** The shared lead pipeline and customer CRM grants inherited by sales roles. */
 export default policy({
+	audience: 'member',
 	description: 'Shared lead pipeline and customer CRM.',
 	grants: {
 		companies: {

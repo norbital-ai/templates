@@ -1,7 +1,7 @@
 import { policy } from '@norbital-ai/fuselage';
 export default policy({
+	audience: 'member',
 	description: 'Commercial rule configuration; no order access.',
-	capabilities: { apps: ['trade_configuration'] },
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		sys_user: { read: true },

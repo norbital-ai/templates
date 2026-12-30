@@ -1,4 +1,4 @@
-import type { WriteCtx } from '@norbital-ai/fuselage';
+import type { Where, WriteCtx } from '@norbital-ai/fuselage';
 import { Effect, Predicate, Result, Schema } from 'effect';
 import { Refusal } from '../../../../service/foundation/+service.js';
 import type { Reader } from '../../../../service/reads/io.js';
@@ -50,14 +50,13 @@ export const refusing =
 /** Whether a closed run answers this filter. What closed months were worked out on keeps its shape: a change is a new one. */
 export const closedUnder = Effect.fn('payroll.closedUnder')(function* (
 	read: Reader,
-	where: NonNullable<Parameters<Reader['payroll_run']>[0]['where']>
+	where: Where<'payroll_run', 'payroll'>
 ) {
-	const asked: Parameters<Reader['payroll_run']>[0] = {
+	const payroll_run = yield* read.payroll_run({
 		name: 'payroll',
 		where: { ...where, state: { eq: 'CLOSED' } },
 		limit: 1,
 		as_of: 'approved'
-	};
-	const payroll_run = yield* read.payroll_run(asked);
+	});
 	return payroll_run.rows.length > 0;
 });

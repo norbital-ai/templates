@@ -24,7 +24,8 @@ export default automation({
 			quotes: { kind: 'int' }
 		}
 	},
-	policies: ['operations'],
+	policies: ['operations_automation'],
+	starters: ['operations'],
 	run: function* ({ customer }, ctx) {
 		const [person] = (yield* ctx.query.customers({
 			name: 'default',

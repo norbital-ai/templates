@@ -21,7 +21,11 @@
 	import { Schema } from 'effect';
 	import { tick } from 'svelte';
 	import { payTotals } from '../commission-pay.js';
-	import { commissionReport, type CommissionScope } from '../commission-report.svelte.js';
+	import {
+		commissionReport,
+		type CommissionCtx,
+		type CommissionScope
+	} from '../commission-report.svelte.js';
 	import type { CommissionRow } from '../../service/commission/+service.js';
 	import { firstOfMonth } from '../../service/period/+service.js';
 	import ListState from './list-state.svelte';
@@ -34,16 +38,17 @@
 	} as const;
 	type View = (typeof VIEWS)[CommissionScope][number];
 
-	let { ctx, of }: { ctx: PageContext; of: CommissionScope } = $props();
+	let { ctx, of }: { ctx: CommissionCtx; of: CommissionScope } = $props();
 
 	type RunRow = Pick<Row<'commission_runs'>, 'status'> & {
 		readonly statements?: Parameters<typeof payTotals>[1];
 	};
 	const isRun = Schema.is(id_of('commission_runs'));
 	const day = ctx.clock('day');
-	const admin = $derived(ctx.actor?.kind === 'member' && ctx.actor.admin);
-	const oversees = $derived(of === 'everyone');
-	const prepares = $derived(admin || ctx.policies.includes('finance'));
+	const overseeCtx = $derived(ctx.for('manager', 'finance'));
+	const prepareCtx = $derived(ctx.for('finance'));
+	const oversees = $derived(of === 'everyone' && overseeCtx !== null);
+	const prepares = $derived(prepareCtx !== null);
 	const views = $derived<readonly View[]>(VIEWS[of]);
 	let chosen = $state<View | null>(null);
 	const view = $derived(views.find((name) => name === chosen) ?? views[0] ?? 'month');
@@ -84,8 +89,8 @@
 	]);
 
 	const known = $derived(
-		oversees
-			? ctx.query.commission_runs({
+		oversees && overseeCtx !== null
+			? overseeCtx.query.commission_runs({
 					name: 'row',
 					order_by: [{ period: 'desc' }, { prepared_at: 'desc' }],
 					limit: 25
@@ -130,8 +135,10 @@
 	/** The first month ever paid here; the month before this one unless picked. */
 	let first = $state<PlainDate | null>(null);
 	const firstMonth = $derived(first ?? firstOfMonth(day.today, -1));
-	const prepare = (input: { kind?: 'monthly' | 'off_cycle'; month?: PlainDate }) =>
-		start.run(ctx.run('commission_run', input));
+	const prepare = (input: { kind?: 'monthly' | 'off_cycle'; month?: PlainDate }) => {
+		if (!prepareCtx) return;
+		start.run(prepareCtx.run('commission_run', input));
+	};
 </script>
 
 {#snippet amountCell({ row }: { row: CommissionRow })}
@@ -296,9 +303,9 @@
 				/>
 			{/snippet}
 		</Table>
-	{:else if view === 'runs'}
+	{:else if view === 'runs' && overseeCtx}
 		<Table
-			{ctx}
+			ctx={overseeCtx}
 			of="commission_runs"
 			key="commission_runs"
 			order_by={[{ period: 'desc' }, { prepared_at: 'desc' }]}
@@ -363,9 +370,9 @@
 				trailing: scope
 			}}
 		/>
-	{:else}
+	{:else if overseeCtx}
 		<Table
-			{ctx}
+			ctx={overseeCtx}
 			of="commission_overrides"
 			key="commission_exceptions"
 			order_by={[{ period: 'desc' }]}

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { workspaceCurrency } from '../../service/period/+service.js';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	let { ctx }: { ctx: PageContext } = $props();
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
+	let { ctx }: { ctx: AppPageContext<'trade_configuration', 'pricing_floors'> } = $props();
 	import { PlainDate, type CurrencyCode } from '@norbital-ai/fuselage';
 	import { BigDecimal, DateTime, Effect } from 'effect';
 	import { fork } from '@norbital-ai/ui/effect';
@@ -14,7 +14,6 @@
 		type DateMatrixChange,
 		InputGroup,
 		notify_outcome,
-		open_record,
 		Tabs,
 		TimeInput,
 		use_act
@@ -207,7 +206,7 @@
 			);
 		});
 	function create() {
-		open_record('pricing_floors', 'new', {
+		ctx.open('pricing_floors', 'new', {
 			values: {
 				...(group === null ? {} : { group_code: group }),
 				...(currency === null ? {} : { currency }),
@@ -480,19 +479,17 @@
 {/snippet}
 
 {#snippet floorRule()}
-	{#if ctx.catalog?.commercial_settings}
-		<ReportScope
-			label={ctx.t('reports.scope.filters')}
-			items={[
-				{
-					key: 'floor_rule',
-					label: ctx.t('component.price_book_floor_rule'),
-					active: false,
-					snippet: floorRuleControl
-				}
-			]}
-		/>
-	{/if}
+	<ReportScope
+		label={ctx.t('reports.scope.filters')}
+		items={[
+			{
+				key: 'floor_rule',
+				label: ctx.t('component.price_book_floor_rule'),
+				active: false,
+				snippet: floorRuleControl
+			}
+		]}
+	/>
 {/snippet}
 
 {#snippet bookState()}
@@ -507,11 +504,7 @@
 		loading={counts.loading ||
 			warehouses.loading ||
 			Boolean(book?.pricing_floors.loading || book?.products.loading)}
-		title={ctx.t(
-			ctx.catalog?.pricing_floors?.create
-				? 'component.price_book_empty_edit'
-				: 'component.price_book_empty'
-		)}
+		title={ctx.t('component.price_book_empty_edit')}
 	/>
 {/snippet}
 
@@ -530,7 +523,7 @@
 		toolbar={{
 			title: false,
 			description: ctx.t('component.price_book_help'),
-			new: ctx.catalog?.pricing_floors?.create ? create : false,
+			new: create,
 			trailing: floorRule,
 			actions: [
 				{
@@ -539,17 +532,13 @@
 					run: downloadBook,
 					disabled: bookBusy
 				},
-				...(ctx.catalog?.pricing_floors?.create
-					? [
-							{
-								icon: 'lucide:upload',
-								landmark: 'upload',
-								name: ctx.t('component.price_book_upload_xlsx'),
-								run: () => fileInput?.click(),
-								disabled: bookBusy
-							}
-						]
-					: [])
+				{
+					icon: 'lucide:upload',
+					landmark: 'upload',
+					name: ctx.t('component.price_book_upload_xlsx'),
+					run: () => fileInput?.click(),
+					disabled: bookBusy
+				}
 			]
 		}}
 	>
@@ -574,9 +563,7 @@
 						}))}
 						value={priceAt}
 						validate={priceProblem}
-						grant={ctx.catalog?.pricing_floors?.create && ctx.catalog.pricing_floors.update
-							? 'allow'
-							: 'denied'}
+						grant="allow"
 						on_save={savePrices}
 						numeric
 					/>

@@ -6,7 +6,13 @@ import {
 	type ShiftWatchAppointment
 } from '../service/appointment_state/+service.ts';
 import { appointmentsToMove, targetOf, whatsapp } from '../service/dispatch/+service.ts';
-import { dayOf, recommend, settingsOf, whatsappAccount } from '../service/dispatch/io.ts';
+import {
+	alertProviders,
+	dayOf,
+	recommend,
+	settingsOf,
+	whatsappAccount
+} from '../service/dispatch/io.ts';
 import { epochMs } from '../service/pool/+service.ts';
 import {
 	formatUnlinkedProviderMessage,
@@ -41,6 +47,16 @@ export default automation({
 	policies: ['dispatch_automation'],
 	concurrency: { max: 1 },
 	run: function* (_, ctx) {
+		if (
+			ctx.trigger.kind === 'system' &&
+			ctx.trigger.cause === 'write' &&
+			ctx.trigger.overflow !== true
+		) {
+			const assignedIds = ctx.trigger.changes.flatMap((c) =>
+				c.model === 'appointments' ? [c.id] : []
+			);
+			if (assignedIds.length > 0) yield* alertProviders(assignedIds, ctx);
+		}
 		const now = DateTime.makeUnsafe(ctx.now);
 		const settings = yield* settingsOf(ctx);
 		const nowMs = epochMs(ctx.now);

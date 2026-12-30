@@ -1,6 +1,6 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { type RecordView, EmptyState, Field, Form, RecordShell, Section } from '@norbital-ai/ui';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
+	import { EmptyState, Field, Form, RecordShell, Section } from '@norbital-ai/ui';
 	import { Column, Grid, Scroll } from '@norbital-ai/ui/layout';
 	import Conversation from '../../../../../lib/conversation.svelte';
 	import EvidenceBasis from '../../../../../lib/evidence-basis.svelte';
@@ -10,8 +10,8 @@
 		ctx,
 		view
 	}: {
-		ctx: PageContext;
-		view: RecordView<'suspicion_reviews'>;
+		ctx: ModelPageContext<'suspicion_reviews'>;
+		view: ModelRecordView<'suspicion_reviews'>;
 	} = $props();
 	const t = ctx.t;
 	const record = $derived(view.mode !== 'create' ? view.record : null);

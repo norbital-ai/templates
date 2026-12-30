@@ -23,12 +23,12 @@ import {
 	logisticsParty
 } from '../../../service/order_review/+service.js';
 import {
-	buildOrderUpdateEffectEvents,
+	byOf,
 	formatOrderHeaderFacts,
 	orderTitle,
-	planEditedOrderLineSnapshot,
 	planOrderHeaderFactLookups
 } from '../../../service/order_notices/+service.js';
+import { kingdeeEnded } from '../../../service/order_state/+service.js';
 import { OrderNoticeService, withOrderNotices } from '../../../service/order_notices/io.js';
 import { reservedGone, overSellingLimit } from '../../../service/reservation/io.js';
 import { sellingLimitsRead, type SellingLimit } from '../../../service/reservation/+service.js';
@@ -1031,54 +1031,32 @@ export default model('orders', {
 		},
 		effect: function* (changes, ctx) {
 			const facts = yield* headerFacts(ctx, changes);
-			// Merge any lines added, edited or removed in the same nested `orders.update` transaction into this single notice.
-			const updatedOrderIds = changes.map(({ after }) => after.id);
-			const currentLines =
-				updatedOrderIds.length > 0
-					? yield* ctx.query.order_lines({
-							name: 'row',
-							where: { order: { in: updatedOrderIds } },
-							limit: 10_000
-						})
-					: { rows: [] };
-			const snap = planEditedOrderLineSnapshot(changes, facts, currentLines.rows);
-			const prevLinesRead =
-				snap.earliestBefore !== undefined && snap.editedLineIds.length > 0
-					? yield* ctx.query.order_lines({
-							name: 'row',
-							where: { id: { in: [...snap.editedLineIds] } },
-							as_of: snap.earliestBefore,
-							limit: snap.editedLineIds.length
-						})
-					: { rows: [] };
-			const { events, endedOrderIds } = buildOrderUpdateEffectEvents(
-				changes,
-				facts,
-				currentLines.rows,
-				prevLinesRead.rows
-			);
-			yield* withOrderNotices(
-				ctx,
-				Effect.gen(function* () {
-					const notices = yield* OrderNoticeService;
-					yield* notices.notifyOrders(events);
-				})
-			);
-			// an order voided or closed in Kingdee lets go of what its lines reserve; a sync writes only its own model,
-			// so this follows its write
-			if (endedOrderIds.length > 0) {
-				const holding = yield* ctx.query.order_lines({
-					name: 'row',
-					where: { order: { in: [...endedOrderIds] }, reserved: { gt: '0' } },
-					limit: 10_000
+			const actorUser = byOf(ctx.actor);
+			const items = changes.map(({ before, after }, i) => ({
+				id: after.id,
+				revision: after.revision,
+				before_owner: before.owner,
+				after_owner: after.owner,
+				before_linked: before.linked,
+				after_linked: after.linked,
+				before_archived: before.archived,
+				after_archived: after.archived,
+				before_ended: kingdeeEnded(before),
+				after_ended: kingdeeEnded(after),
+				created_at: after.created_at,
+				before_updated_at: before.updated_at,
+				after_updated_at: after.updated_at,
+				has_facts: facts[i] !== null,
+				facts: [...(facts[i] ?? [])]
+			}));
+			if (items.length > 0) {
+				yield* ctx.schedule('order_followups', {
+					task: {
+						kind: 'orders_updated',
+						...(actorUser ? { actor_user: actorUser } : {}),
+						items
+					}
 				});
-				if (holding.rows.length > 0)
-					yield* ctx.update.order_lines(
-						holding.rows.map(({ id, revision }) => ({
-							target: { id, revision },
-							set: { reserved: '0' }
-						}))
-					);
 			}
 		}
 	},

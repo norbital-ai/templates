@@ -1,6 +1,6 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	let { ctx }: { ctx: PageContext } = $props();
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
+	let { ctx }: { ctx: AppPageContext<'trade_configuration', 'reminders'> } = $props();
 	import { Combobox, Field, Form, type FieldEditor } from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import ListState from '../../lib/ui/list-state.svelte';

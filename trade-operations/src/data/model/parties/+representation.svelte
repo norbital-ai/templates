@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Field,
@@ -8,8 +8,6 @@
 		Section,
 		Table,
 		format,
-		open_record,
-		type RecordView,
 		type Row
 	} from '@norbital-ai/ui';
 	import ListState from '../../../lib/ui/list-state.svelte';
@@ -21,16 +19,44 @@
 		view,
 		ctx
 	}: {
-		view: RecordView<'parties'>;
-		ctx: PageContext;
+		view: ModelRecordView<'parties'>;
+		ctx: ModelPageContext<'parties'>;
 	} = $props();
 	const id = $derived(view.mode !== 'create' ? view.record.id : null);
 	const isCustomer = $derived(
 		view.mode !== 'create' && (view.record.kind === 'customer' || view.record.kind === 'both')
 	);
+	const mode = $derived(
+		ctx.match({
+			commercial: [
+				'admin',
+				'manager',
+				'finance',
+				'sales',
+				'sales_all_orders',
+				'procurement',
+				'procurement_all_orders',
+				'$approval'
+			],
+			logistics: ['logistics'],
+			configuration: ['configuration']
+		})
+	);
+	const commercialView = $derived(mode.kind === 'commercial' ? view.for(mode.ctx) : null);
+	const commercialRec = $derived(
+		commercialView !== null && commercialView.mode !== 'create' ? commercialView.record : null
+	);
+	const contactsCtx = $derived(ctx.with({ query: { contacts: 'default' } }));
+	const creditSnapCtx = $derived(ctx.with({ query: { credit_snapshots: 'row' } }));
+	const creditCtrlCtx = $derived(ctx.with({ query: { credit_controls: 'row' } }));
+	const contactCreateCtx = $derived(
+		ctx.with({ query: { contacts: 'default' }, create: ['contacts'] })
+	);
+	const releasesCommercialCtx = $derived(ctx.with({ query: { credit_releases: 'default' } }));
+	const releasesLogisticsCtx = $derived(ctx.with({ query: { credit_releases: 'logistics' } }));
 	const creditQuery = $derived(
-		id && isCustomer && ctx.catalog?.credit_snapshots
-			? ctx.query.credit_snapshots({
+		id && isCustomer && creditSnapCtx !== null
+			? creditSnapCtx.query.credit_snapshots({
 					name: 'row',
 					where: { party: { eq: id } },
 					order_by: { as_of: 'desc' },
@@ -40,92 +66,130 @@
 	);
 	const latestCredit = $derived(creditQuery?.current?.rows[0] ?? null);
 	const creditControlQuery = $derived(
-		id && isCustomer && ctx.catalog?.credit_controls
-			? ctx.query.credit_controls({
+		id && isCustomer && creditCtrlCtx !== null
+			? creditCtrlCtx.query.credit_controls({
 					name: 'row',
-					...(view.mode !== 'create' && view.record.source
-						? { where: { source: { eq: view.record.source } } }
-						: {}),
+					...(commercialRec?.source ? { where: { source: { eq: commercialRec.source } } } : {}),
 					limit: 1
 				})
 			: null
 	);
 	const creditControl = $derived(creditControlQuery?.current?.rows[0] ?? null);
 	const effectiveMode = $derived(latestCredit?.control_mode ?? creditControl?.enforcement ?? null);
-	// a narrower query (logistics) carries no commercial terms
-	const commercial = $derived(ctx.catalog?.orders?.query === undefined);
-	const canClassify = $derived(Boolean(ctx.catalog?.parties?.update));
-	const ledgers = $derived(
-		ctx.catalog?.sys_integration ? ctx.query.sys_integration(ledgersRead) : null
-	);
+	const canClassify = $derived(ctx.with({ update: { parties: ['related_party'] } }) !== null);
+	const ledgers = $derived(ctx.query.sys_integration(ledgersRead));
 	const disconnected = $derived.by(() => {
-		const rows = ledgers?.current?.rows;
-		if (!rows || view.mode === 'create') return false;
-		const { source } = view.record;
+		const rows = ledgers.current?.rows;
+		if (!rows || commercialRec === null) return false;
+		const { source } = commercialRec;
 		return rows.find((ledger) => ledger.id === source)?.state !== 'connected';
 	});
-	const creditCurrency = $derived(
-		latestCredit?.currency ?? (view.mode !== 'create' ? view.record.currency : 'CNY')
-	);
+	const creditCurrency = $derived(latestCredit?.currency ?? commercialRec?.currency ?? 'CNY');
 	const fmtMoney = (value: string | null | undefined) =>
 		value == null
 			? '—'
 			: format({ kind: 'money' }, value, { locale: ctx.locale, currency: creditCurrency });
 </script>
 
-{#snippet contacts()}{#if id}<Table
-			{ctx}
+{#snippet contacts()}{#if id && contactsCtx !== null}<Table
+			ctx={contactsCtx}
 			of="contacts"
 			where={{ party: { eq: id } }}
 			columns={['name', 'email', 'phone', 'primary']}
 			order_by={[{ primary: 'desc' }, { name: 'asc' }]}
 			toolbar={{
-				new: ctx.catalog?.contacts?.create
-					? () => open_record('contacts', 'new', { values: { party: id } })
-					: false
+				new:
+					contactCreateCtx !== null
+						? () => contactCreateCtx.open('contacts', 'new', { values: { party: id } })
+						: false
 			}}
 		/>{/if}{/snippet}
 {#snippet orderStatusCell({ row }: { field: string; row: Row })}
 	<OrderStatusBadge {ctx} {row} />
 {/snippet}
-{#snippet orders()}{#if id}<Table
-			{ctx}
-			of="orders"
-			where={{ party: { eq: id } }}
-			order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
-			columns={[
-				'number',
-				{
-					field: ctx.catalog?.orders?.fields?.kingdee ? 'kingdee' : 'linked',
-					label: ctx.t('component.order_status'),
-					cell: orderStatusCell
-				},
-				'ordered_on',
-				...(commercial ? (['total'] as const) : [])
-			]}
-			toolbar={{ new: false }}
-		/>{/if}{/snippet}
+{#snippet orders()}{#if id}
+		{#if mode.kind === 'commercial'}
+			<Table
+				ctx={mode.ctx}
+				of="orders"
+				where={{ party: { eq: id } }}
+				order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
+				columns={[
+					'number',
+					{
+						field: 'kingdee',
+						label: ctx.t('component.order_status'),
+						cell: orderStatusCell
+					},
+					'ordered_on',
+					'total'
+				]}
+				toolbar={{ new: false }}
+			/>
+		{:else if mode.kind === 'logistics'}
+			<Table
+				ctx={mode.ctx}
+				of="orders"
+				where={{ party: { eq: id } }}
+				order_by={[{ ordered_on: 'desc' }, { number: 'desc' }]}
+				columns={[
+					'number',
+					{
+						field: 'kingdee',
+						label: ctx.t('component.order_status'),
+						cell: orderStatusCell
+					},
+					'ordered_on'
+				]}
+				toolbar={{ new: false }}
+			/>
+		{/if}
+	{/if}{/snippet}
 {#snippet statusCell({ row }: { row: Row })}<ReleaseApproval {ctx} {row} />{/snippet}
-{#snippet releases()}{#if id}<Table
-			{ctx}
-			of="credit_releases"
-			where={{ party: { eq: id } }}
-			columns={[
-				'bill_numbers',
-				'delivery_count',
-				{
-					field: 'status',
-					label: ctx.t('models.credit_releases.fields.status'),
-					cell: statusCell
-				},
-				'block_reasons',
-				...(commercial ? (['total_amount'] as const) : []),
-				'route',
-				'observed_at'
-			]}
-			order_by={{ observed_at: 'desc' }}
-			toolbar={{ new: false }}
-		/>{/if}{/snippet}
+{#snippet releases()}{#if id}
+		{#if releasesCommercialCtx !== null}
+			<Table
+				ctx={releasesCommercialCtx}
+				of="credit_releases"
+				where={{ party: { eq: id } }}
+				columns={[
+					'bill_numbers',
+					'delivery_count',
+					{
+						field: 'status',
+						label: ctx.t('models.credit_releases.fields.status'),
+						cell: statusCell
+					},
+					'block_reasons',
+					'total_amount',
+					'route',
+					'observed_at'
+				]}
+				order_by={{ observed_at: 'desc' }}
+				toolbar={{ new: false }}
+			/>
+		{:else if releasesLogisticsCtx !== null}
+			<Table
+				ctx={releasesLogisticsCtx}
+				of="credit_releases"
+				where={{ party: { eq: id } }}
+				columns={[
+					'bill_numbers',
+					'delivery_count',
+					{
+						field: 'status',
+						label: ctx.t('models.credit_releases.fields.status'),
+						cell: statusCell
+					},
+					'block_reasons',
+					'route',
+					'observed_at'
+				]}
+				order_by={{ observed_at: 'desc' }}
+				toolbar={{ new: false }}
+			/>
+		{/if}
+	{/if}{/snippet}
 {#snippet fact(id: string, label: string, text: string, tone: string)}
 	<FieldControl {id} {label} readonly><span class={tone}>{text}</span></FieldControl>
 {/snippet}
@@ -246,14 +310,20 @@
 	{view}
 	{...canClassify ? {} : { lock: ctx.t('component.kingdee_readonly') }}
 	tabs={[
-		{ name: 'poc', icon: 'lucide:users', title: ctx.t('component.poc'), body: contacts },
-		{
-			name: 'orders',
-			icon: 'lucide:clipboard-list',
-			title: ctx.t('component.orders'),
-			body: orders
-		},
-		...(isCustomer && ctx.catalog?.credit_snapshots
+		...(contactsCtx !== null
+			? [{ name: 'poc', icon: 'lucide:users', title: ctx.t('component.poc'), body: contacts }]
+			: []),
+		...(mode.kind !== 'configuration'
+			? [
+					{
+						name: 'orders',
+						icon: 'lucide:clipboard-list',
+						title: ctx.t('component.orders'),
+						body: orders
+					}
+				]
+			: []),
+		...(isCustomer && creditSnapCtx !== null
 			? [
 					{
 						name: 'credit',
@@ -263,7 +333,7 @@
 					}
 				]
 			: []),
-		...(isCustomer && ctx.catalog?.credit_releases
+		...(isCustomer && (releasesCommercialCtx !== null || releasesLogisticsCtx !== null)
 			? [
 					{
 						name: 'credit_releases',

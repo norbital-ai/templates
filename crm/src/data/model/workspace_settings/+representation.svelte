@@ -1,9 +1,15 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import type { RecordSection, RecordView } from '@norbital-ai/ui';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
+	import type { RecordSection } from '@norbital-ai/ui';
 	import { RecordShell } from '@norbital-ai/ui';
 
-	let { view, ctx }: { view: RecordView<'workspace_settings'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: {
+		view: ModelRecordView<'workspace_settings'>;
+		ctx: ModelPageContext<'workspace_settings'>;
+	} = $props();
 	const t = ctx.t;
 	const fields = [
 		'seller_name',

@@ -130,7 +130,7 @@ export const lineDeletes = Effect.fnUntraced(function* (
 
 /** Who handles each order's logistics: the person it names, else those its lines' brands have. */
 export const orderLogisticsTargets = Effect.fnUntraced(function* (
-	ctx: Pick<EffectCtx<'orders'>, 'query'>,
+	ctx: Pick<EffectCtx<'orders', 'create'>, 'query'>,
 	orders: readonly {
 		readonly id: Id<'orders'>;
 		readonly logistics_handler: Id<'sys_user'> | null;

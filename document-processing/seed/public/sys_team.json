@@ -7,7 +7,7 @@
 	{
 		"id": "reviewers",
 		"name": "Document reviewers",
-		"policies": ["document_processing", "document_review"]
+		"policies": ["document_review"]
 	},
 	{
 		"id": "configuration",

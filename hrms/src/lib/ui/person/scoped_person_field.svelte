@@ -10,7 +10,14 @@
 		name = 'employment_id',
 		entityId
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<
+			| 'requester'
+			| 'manager'
+			| 'entity_hr_controller'
+			| 'hr_controller'
+			| 'hr_manager'
+			| '$approval'
+		>;
 		name?: 'employment_id' | 'employee_id';
 		entityId: Id<'entity'> | null;
 	} = $props();

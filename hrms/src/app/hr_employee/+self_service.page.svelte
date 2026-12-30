@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell, Bound, Cluster, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
 		Button,
@@ -19,7 +19,7 @@
 	import FaceEnrollFlow from '../../lib/ui/person/face_enroll_flow.svelte';
 	import ProfileAvatar from '../../data/model/employee_profile/profile_avatar.svelte';
 	import { profilePhoto } from '../../data/model/employee_profile/profile_photo.js';
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'hr_employee', 'self_service'> } = $props();
 	// the shell's chrome in the page's locale, with the native virtual-label search described in employee terms
 	set_ui_text({ ...ui_text_for(ctx.locale), searchFields: ctx.t('v2.search_records_hint') });
 

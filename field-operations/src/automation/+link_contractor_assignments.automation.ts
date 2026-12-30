@@ -4,7 +4,7 @@ import { memberByContact } from '../service/dispatch/+service.js';
 
 export default automation({
 	description: 'automations.link_contractor_assignments.description',
-	policies: ['field_ops_controller'],
+	policies: ['field_ops_system'],
 	on: [{ model: 'sys_user', verbs: ['create', 'update'], changed: ['email', 'phone'] }],
 	batch: '2s',
 	output: { kind: 'object', fields: { linked: { kind: 'int' } } },

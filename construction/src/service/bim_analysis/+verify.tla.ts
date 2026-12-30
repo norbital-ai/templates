@@ -24,7 +24,8 @@ import {
 	type AnalysisPhase
 } from './+service.ts';
 
-type TriggerKind = 'person_comm' | 'person_non_comm' | 'system_write' | 'system_empty';
+type TriggerKind =
+	'person_comm' | 'person_admin' | 'person_non_comm' | 'system_write' | 'system_empty';
 type MappingKind = 'none' | 'qs_priced' | 'qs_unpriced' | 'pending_proposal';
 type EstimateState = 'none' | 'void' | 'baselined';
 
@@ -104,7 +105,12 @@ const MODEL: ExtractedBimModel = {
 /** Analysis planning enforces commercial authority, estimate baseline locks, matrix validity, recalled QS overrides, and consistent write payloads. */
 export function bimAnalysisOrchestrationSound() {
 	const plan = planAnalysisRun({
-		projectId: triggerKind === 'person_comm' || triggerKind === 'person_non_comm' ? 'proj_1' : null,
+		projectId:
+			triggerKind === 'person_comm' ||
+			triggerKind === 'person_admin' ||
+			triggerKind === 'person_non_comm'
+				? 'proj_1'
+				: null,
 		phase,
 		trigger:
 			triggerKind === 'system_write'
@@ -113,7 +119,11 @@ export function bimAnalysisOrchestrationSound() {
 					? { kind: 'system', cause: 'write', changes: [] }
 					: { kind: 'person' },
 		starterPolicies:
-			triggerKind === 'person_comm' ? ['construction_commercial'] : ['construction_delivery']
+			triggerKind === 'person_comm'
+				? ['construction_commercial']
+				: triggerKind === 'person_admin'
+					? ['construction_admin']
+					: ['construction_delivery']
 	});
 	if (triggerKind === 'system_empty' && plan.kind !== 'empty') return false;
 	if (
@@ -124,7 +134,9 @@ export function bimAnalysisOrchestrationSound() {
 		return false;
 	}
 	if (
-		(triggerKind === 'person_comm' || triggerKind === 'system_write') &&
+		(triggerKind === 'person_comm' ||
+			triggerKind === 'person_admin' ||
+			triggerKind === 'system_write') &&
 		(plan.kind !== 'run' || plan.ids.length !== 1)
 	) {
 		return false;

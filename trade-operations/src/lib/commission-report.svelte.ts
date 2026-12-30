@@ -7,18 +7,15 @@ import { endOfMonth, firstOfMonth } from '../service/period/+service.js';
 import { cachedReport, createReportCache, viewerCacheKey } from './report-cache.svelte.js';
 
 export type CommissionScope = 'mine' | 'everyone';
+export type CommissionCtx = PageContext<'manager' | 'finance' | 'sales' | 'sales_all_orders'>;
 
-export const commissionScopes = (ctx: PageContext): readonly CommissionScope[] => {
-	const admin = ctx.actor?.kind === 'member' && ctx.actor.admin;
-	const holds = (...names: readonly string[]) => ctx.policies.some((name) => names.includes(name));
-	return [
-		...(admin || holds('manager', 'finance') ? (['everyone'] as const) : []),
-		...(admin || holds('manager', 'sales') ? (['mine'] as const) : [])
-	];
-};
+export const commissionScopes = (ctx: PageContext): readonly CommissionScope[] => [
+	...(ctx.for('manager', 'finance') !== null ? (['everyone'] as const) : []),
+	...(ctx.for('manager', 'sales', 'sales_all_orders') !== null ? (['mine'] as const) : [])
+];
 
 const changeMarks = { count: true, max: ['updated_at'] as const } as const;
-const commissionWatch = ({ query }: PageContext, period: PlainDate) => ({
+const commissionWatch = ({ query }: CommissionCtx, period: PlainDate) => ({
 	matched: query.source_payments({
 		name: 'matched',
 		as_of: 'approved',
@@ -60,27 +57,34 @@ export function commissionReport(
 	of: () => CommissionScope | null,
 	month: () => PlainDate
 ) {
+	const commCtx = $derived(ctx.for('manager', 'finance', 'sales', 'sales_all_orders'));
 	const scope = $derived(of());
 	const period = $derived(firstOfMonth(month()));
-	const watch = $derived(scope === null ? null : Object.values(commissionWatch(ctx, period)));
+	const watch = $derived(
+		scope === null || commCtx === null ? null : Object.values(commissionWatch(commCtx, period))
+	);
+	const rulesCtx = $derived(ctx.for('manager', 'finance'));
 	const rules = $derived(
-		scope !== null && ctx.catalog?.commission_rules
-			? ctx.query.commission_rules({
+		scope !== null && rulesCtx !== null
+			? rulesCtx.query.commission_rules({
 					name: 'default',
 					aggregate: { count: true, max: ['updated_at'] }
 				})
 			: null
 	);
 	const report = cachedReport(commissions, {
-		key: () => (scope === null ? null : `${viewerCacheKey(ctx)}:${scope}:${period}`),
+		key: () =>
+			scope === null || commCtx === null ? null : `${viewerCacheKey(ctx)}:${scope}:${period}`,
 		first: () =>
 			watch?.every(({ current }) => current) && (rules === null || rules.current)
 				? [...watch.map(({ current }) => current), rules?.current ?? null]
 				: undefined,
 		load: () =>
-			ctx
-				.run('month_commission', { of: scope ?? 'mine', month: period })
-				.pipe(Effect.map(({ rows }) => rows))
+			commCtx === null
+				? Effect.succeed<readonly CommissionRow[]>([])
+				: commCtx
+						.run('month_commission', { of: scope ?? 'mine', month: period })
+						.pipe(Effect.map(({ rows }) => rows))
 	});
 	return {
 		get period() {

@@ -41,18 +41,25 @@
 		on_change: (next: readonly PurchaseOrderLinkDraft[]) => void;
 	} = $props();
 
-	// Policy-driven check: never hardcode role names.
-	const canPickPurchaseOrder = $derived(
-		Boolean(ctx.catalog?.source_purchase_orders && ctx.catalog?.orders?.fields?.kingdee)
+	const poCtx = $derived(
+		ctx.for(
+			'manager',
+			'finance',
+			'sales_all_orders',
+			'procurement',
+			'procurement_all_orders',
+			'$approval'
+		)
 	);
+	const canPickPurchaseOrder = $derived(poCtx !== null);
 
 	let search = $state('');
 	let opened = $state(false);
 	const trimmedSearch = $derived(search.trim());
 
 	const posRead = $derived(
-		canPickPurchaseOrder && opened
-			? ctx.query.orders({
+		poCtx !== null && opened
+			? poCtx.query.orders({
 					name: 'default',
 					omit: [
 						'owner',

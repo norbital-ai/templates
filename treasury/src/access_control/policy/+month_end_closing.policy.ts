@@ -1,6 +1,7 @@
 import { policy } from '@norbital-ai/fuselage';
 /** Only closing automations hold ledger-writing authority; people use native run permission. */
 export default policy({
+	audience: 'system',
 	description: 'Calculate, close and reopen month-end ledgers.',
 	grants: {
 		bank: { read: true },

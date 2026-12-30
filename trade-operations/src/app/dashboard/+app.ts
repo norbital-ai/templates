@@ -4,6 +4,15 @@ export default app({
 	description: 'app.dashboard.description',
 	icon: 'lucide:layout-dashboard',
 	banner: 'app-media/dashboard-resin-banner.webp',
+	policies: [
+		'manager',
+		'finance',
+		'sales',
+		'sales_all_orders',
+		'procurement',
+		'procurement_all_orders',
+		'logistics'
+	],
 	pages: {
 		dashboard: {
 			title: 'component.dashboard',

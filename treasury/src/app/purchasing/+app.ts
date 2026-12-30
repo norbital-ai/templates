@@ -5,6 +5,7 @@ export default app({
 	description: 'app.purchasing.description',
 	icon: 'lucide:file-text',
 	banner: 'app-media/purchasing.webp',
+	policies: ['treasury', 'finance', 'purchasing', 'viewer'],
 	pages: {
 		purchase_orders: {
 			title: 'app.purchasing.purchase_orders',

@@ -19,7 +19,12 @@
 		read,
 		stint,
 		onclose
-	}: { ctx: PageContext; read: PersonRead; stint: StintRow; onclose: () => void } = $props();
+	}: {
+		ctx: PageContext<'entity_hr_controller' | 'hr_controller' | 'hr_manager'>;
+		read: PersonRead;
+		stint: StintRow;
+		onclose: () => void;
+	} = $props();
 	const t: PageContext['t'] = (key, vars) => ctx.t(key, vars);
 	const today = ctx.clock('day').today;
 	const paid = paidPeriods(ctx);

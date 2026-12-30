@@ -5,7 +5,7 @@
 	// - Invoices (`kind === 'invoice'`): full invoice & settlement detail (reference, direction, status, dates,
 	//   collection/overdue days, Total/Settled/Open KPI strip, billed line items, payment receipts, plus
 	//   policy-gated EPG Contract Cost & Settlement breakdown for Finance/Managers/Admin only + 1-click Order link).
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Button,
@@ -14,9 +14,7 @@
 		RecordShell,
 		Section,
 		format,
-		label,
-		open_record,
-		type RecordView
+		label
 	} from '@norbital-ai/ui';
 	import { Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
@@ -32,28 +30,43 @@
 	import Quantity from '../../../../lib/ui/quantity.svelte';
 	import ReportTotals from '../../../../lib/ui/report-totals.svelte';
 
-	let { ctx, view }: { ctx: PageContext; view: RecordView<'transactions'> } = $props();
+	let {
+		ctx,
+		view
+	}: {
+		ctx: ModelPageContext<'transactions'>;
+		view: ModelRecordView<'transactions'>;
+	} = $props();
 	const day = ctx.clock('day');
 	const tx = $derived(view.mode === 'create' ? null : view.record);
 	const isDelivery = $derived(tx?.kind === 'delivery');
 	const isInvoice = $derived(tx?.kind === 'invoice');
 
 	// Policy-driven gate: Logistics holds only `transactions.logistics` (never `source_payments`, `trade_lines`, or prices).
-	const isLogisticsOnly = $derived(ctx.catalog?.transactions?.query === 'logistics');
-	const canSeePayments = $derived(
-		isInvoice && !isLogisticsOnly && Boolean(ctx.catalog?.source_payments)
+	const mode = $derived(
+		ctx.match({
+			commercial: [
+				'admin',
+				'manager',
+				'finance',
+				'sales',
+				'sales_all_orders',
+				'procurement',
+				'procurement_all_orders',
+				'$approval'
+			],
+			logistics: ['logistics']
+		})
 	);
-	const canEnrichMargin = $derived(
-		isInvoice &&
-			!isLogisticsOnly &&
-			Boolean(ctx.catalog?.trade_lines && ctx.catalog?.source_lot_costs)
-	);
+	const paymentsCtx = $derived(ctx.with({ query: { source_payments: 'row' } }));
+	const enrichCtx = $derived(ctx.for('manager', 'finance'));
+	const canEnrichMargin = $derived(isInvoice && enrichCtx !== null);
 	const orderId = $derived(tx?.order ?? null);
 
 	// Split typed reads (zero waterfall; all dependent reads fire in parallel using `tx.id` and `tx.order`)
 	const txLogisticsRead = $derived(
-		tx && isLogisticsOnly
-			? ctx.query.transactions({
+		tx && mode.kind === 'logistics'
+			? mode.ctx.query.transactions({
 					name: 'logistics',
 					where: { id: { eq: tx.id } },
 					limit: 1
@@ -61,8 +74,8 @@
 			: null
 	);
 	const txDefaultRead = $derived(
-		tx && !isLogisticsOnly
-			? ctx.query.transactions({
+		tx && mode.kind === 'commercial'
+			? mode.ctx.query.transactions({
 					name: 'default',
 					where: { id: { eq: tx.id } },
 					limit: 1
@@ -89,8 +102,8 @@
 
 	// ── Invoice settlement & policy-gated EPG enrichment reads (parallel using `tx.id` & `orderId`) ──
 	const paymentsRead = $derived(
-		canSeePayments && tx
-			? ctx.query.source_payments({
+		isInvoice && paymentsCtx !== null && tx
+			? paymentsCtx.query.source_payments({
 					name: 'row',
 					omit: ['external_code', 'offset_against', 'allocations', 'source', 'order'],
 					where: { active: { eq: true }, invoice: { eq: tx.id } },
@@ -100,8 +113,8 @@
 			: null
 	);
 	const orderEnrichRead = $derived(
-		canEnrichMargin && orderId
-			? ctx.query.orders({
+		isInvoice && enrichCtx !== null && orderId
+			? enrichCtx.query.orders({
 					name: 'ledger',
 					as_of: 'approved',
 					omit: ['direction', 'linked', 'voided'],
@@ -111,8 +124,8 @@
 			: null
 	);
 	const costLinesRead = $derived(
-		canEnrichMargin && orderId
-			? ctx.query.trade_lines({
+		isInvoice && enrichCtx !== null && orderId
+			? enrichCtx.query.trade_lines({
 					name: 'ledger_costs',
 					omit: ['direction', 'kind'],
 					where: {
@@ -125,13 +138,13 @@
 			: null
 	);
 	const dutyRead = $derived(
-		canEnrichMargin && ctx.catalog?.source_purchase_orders
-			? ctx.query.source_purchase_orders({ name: 'row', limit: 200 })
+		isInvoice && enrichCtx !== null
+			? enrichCtx.query.source_purchase_orders({ name: 'row', limit: 200 })
 			: null
 	);
 	const settingsRead = $derived(
-		canEnrichMargin && ctx.catalog?.commercial_settings
-			? ctx.query.commercial_settings({
+		isInvoice && enrichCtx !== null
+			? enrichCtx.query.commercial_settings({
 					name: 'default',
 					omit: [
 						'code',
@@ -155,8 +168,8 @@
 			: null
 	);
 	const commissionRead = $derived(
-		canEnrichMargin && orderId && ctx.catalog?.commission_lines
-			? ctx.query.commission_lines({
+		isInvoice && enrichCtx !== null && orderId
+			? enrichCtx.query.commission_lines({
 					name: 'row',
 					omit: [
 						'statement',
@@ -383,7 +396,7 @@
 >
 	{#snippet actions()}
 		{#if orderRef}
-			<Button variant="outline" onclick={() => open_record('orders', orderRef.id)}>
+			<Button variant="outline" onclick={() => ctx.open('orders', orderRef.id)}>
 				<Icon name="lucide:external-link" class="size-3.5" />
 				{ctx.t('delivery_orders.open_order', { number: orderRef.number })}
 			</Button>

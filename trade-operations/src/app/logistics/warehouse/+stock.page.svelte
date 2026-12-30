@@ -5,7 +5,7 @@
 	//   and planned orders per date without leaking colleagues' orders.
 	// - Tab 2 (`Products`) and Tab 3 (`Warehouses`) keep master catalogues read-only.
 	import { PlainDate } from '@norbital-ai/fuselage';
-	import { ConnectionBadge, type PageContext } from '@norbital-ai/fuselage/page';
+	import { ConnectionBadge, type AppPageContext } from '@norbital-ai/fuselage/page';
 	import { Effect } from 'effect';
 	import { Combobox, EmptyState, Table, Tabs } from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
@@ -28,15 +28,13 @@
 	import DeliveryBoard, { PAST_DAYS } from './delivery-board.svelte';
 	import { displayUnit } from '../../../service/quantities/+service.js';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'logistics/warehouse', 'stock'> } = $props();
 
 	const clock = ctx.clock('minute');
 	const day = ctx.clock('day');
-	const ledgers = $derived(
-		ctx.catalog?.sys_integration ? ctx.query.sys_integration(ledgersRead) : null
-	);
+	const ledgers = $derived(ctx.query.sys_integration(ledgersRead));
 	const disconnected = $derived(
-		ledgers?.current?.rows.every(({ state }) => state !== 'connected') === true
+		ledgers.current?.rows.every(({ state }) => state !== 'connected') === true
 	);
 
 	type PlanFilter = 'all' | 'at_risk' | 'reserved';
@@ -77,7 +75,21 @@
 		}
 	}
 
-	const logistics = $derived(ctx.catalog?.products?.query === 'logistics');
+	const productMode = $derived(
+		ctx.match({
+			commercial: [
+				'admin',
+				'manager',
+				'finance',
+				'sales',
+				'sales_all_orders',
+				'procurement',
+				'procurement_all_orders'
+			],
+			logistics: ['logistics']
+		})
+	);
+	const logistics = $derived(productMode.kind === 'logistics');
 	const anyProductRead = $derived(
 		tab === 'products' ? ctx.query.products({ name: 'stock', limit: 1 }) : null
 	);
@@ -128,7 +140,7 @@
 	});
 
 	const member = $derived(ctx.actor?.kind === 'member' ? ctx.actor : null);
-	const readsAll = $derived(Boolean(ctx.catalog?.source_stock_commitments?.fields?.entries));
+	const readsAll = $derived(ctx.with({ query: { source_stock_commitments: 'default' } }) !== null);
 	const risks = $derived(projected ? risksOf(projected) : []);
 	const own = (ownerId: string | null) => ownerId !== null && ownerId === member?.id;
 	const mine = (risk: Risk<ProjectedStock>) => readsAll || own(risk.ownerId);
@@ -194,19 +206,20 @@
 	]);
 	const exportProducts = (): Effect.Effect<void, Error> =>
 		Effect.gen(function* () {
-			const answer = logistics
-				? yield* ctx.query.products({
-						name: 'logistics',
-						// fuselage-check:allow page-read-limit -- the workbook lists every product, read once when it is downloaded
-						limit: 10000,
-						omit: ['source']
-					})
-				: yield* ctx.query.products({
-						name: 'default',
-						// fuselage-check:allow page-read-limit -- the workbook lists every product, read once when it is downloaded
-						limit: 10000,
-						omit: ['source', 'pricing_floors']
-					});
+			const answer =
+				productMode.kind === 'logistics'
+					? yield* productMode.ctx.query.products({
+							name: 'logistics',
+							// fuselage-check:allow page-read-limit -- the workbook lists every product, read once when it is downloaded
+							limit: 10000,
+							omit: ['source']
+						})
+					: yield* productMode.ctx.query.products({
+							name: 'default',
+							// fuselage-check:allow page-read-limit -- the workbook lists every product, read once when it is downloaded
+							limit: 10000,
+							omit: ['source', 'pricing_floors']
+						});
 			const mapped = answer.rows.map((row) => ({
 				...row,
 				brand: row.brand?.name ?? null,

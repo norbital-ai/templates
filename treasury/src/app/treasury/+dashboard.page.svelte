@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { PlainDate } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Button,
@@ -15,7 +15,6 @@
 		TimeInput,
 		TimeRangeInput,
 		format,
-		open_record,
 		use_act,
 		value_object,
 		type Value
@@ -39,14 +38,13 @@
 		viewerCacheKey
 	} from '../../lib/report-cache.svelte.js';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'treasury', 'dashboard'> } = $props();
 	const t = ctx.t;
 	const act = use_act(ctx);
 	let lastBusyId = $state<string | null>(null);
 	const busyId = $derived(act.pending ? lastBusyId : null);
-	const admin = $derived(ctx.actor?.kind === 'member' && ctx.actor.admin);
-	const mayRead = $derived(admin || ctx.policies.includes('treasury'));
-	const mayEarmark = $derived(mayRead || ctx.policies.includes('finance'));
+	const treasuryCtx = $derived(ctx.for('treasury'));
+	const earmarkCtx = $derived(ctx.for('treasury', 'finance'));
 
 	const monthsFmt = $derived(
 		new Intl.DateTimeFormat(ctx.locale, { month: 'short', year: '2-digit', timeZone: 'UTC' })
@@ -177,8 +175,8 @@
 			amount: item.amount ?? null,
 			currency: item.currency ?? null,
 			reasons: item.reasons.map((key) => t(key)).join(' · '),
-			readDoc: mayRead ? toReadDoc(item.action) : null,
-			earmarkPo: mayEarmark && item.action.kind === 'earmark' ? item.action.po : null
+			readDoc: treasuryCtx !== null ? toReadDoc(item.action) : null,
+			earmarkPo: earmarkCtx !== null && item.action.kind === 'earmark' ? item.action.po : null
 		}))
 	);
 
@@ -225,8 +223,9 @@
 	} as const;
 
 	const runRowRead = (rowId: string, doc: ReadDocument) => {
+		if (treasuryCtx === null) return;
 		lastBusyId = rowId;
-		readAgain(ctx, act, doc);
+		readAgain(treasuryCtx, act, doc);
 	};
 </script>
 
@@ -276,14 +275,15 @@
 		>
 			{t('app.reading.again')}
 		</Button>
-	{:else if item.earmarkPo !== null}
+	{:else if item.earmarkPo !== null && earmarkCtx !== null}
 		{@const po = item.earmarkPo}
+		{@const writer = earmarkCtx}
 		<Button
 			variant="outline"
 			disabled={busyId === item.id && act.pending}
 			onclick={() => {
 				lastBusyId = item.id;
-				act.run(ctx.run('drawdown_earmark_po', { po }));
+				act.run(writer.run('drawdown_earmark_po', { po }));
 			}}
 		>
 			{t('app.orders.earmark')}
@@ -316,7 +316,7 @@
 					align: 'end'
 				}
 			]}
-			on_open={(item) => open_record(item.model, item.id)}
+			on_open={(item) => ctx.open(item.model, item.id)}
 			row_trailing={recover}
 			empty={clear}
 		/>

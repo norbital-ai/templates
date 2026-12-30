@@ -54,7 +54,7 @@
 		period,
 		on_change
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<'manager' | 'finance'>;
 		direction: TradeDirection;
 		/** What is counted, and its days: every one, or a step's, today's until another is picked. */
 		period: TradePeriod;
@@ -99,9 +99,7 @@
 	const groups = $derived(
 		view !== 'lines' && view !== 'date' ? tradeGroups(ctx, scope, view) : days
 	);
-	const billed = $derived(
-		scope.basis === 'order' && ctx.catalog?.account_entries ? unpaidOfOrders(ctx, scope) : null
-	);
+	const billed = $derived(scope.basis === 'order' ? unpaidOfOrders(ctx, scope) : null);
 	const unpaid = (currency: string) => {
 		const left = billed?.current?.get(currency);
 		return left ? amount(left.amount, left.currency) : '—';
@@ -155,14 +153,9 @@
 	);
 
 	// ── what a reader is told of it ──
-	const whole = $derived(
-		(ctx.actor?.kind === 'member' && ctx.actor.admin) ||
-			ctx.policies.some((policy) => policy === 'finance' || policy === 'all_orders')
-	);
 	const about = $derived(
 		[
 			ctx.t(`reports.trade.about.${direction}_${basis}`),
-			...(sales && !whole ? [ctx.t('reports.trade.scope.team')] : []),
 			...(basis === 'order' ? [ctx.t('reports.trade.about.unpaid')] : []),
 			...(hasMargin
 				? [
@@ -182,9 +175,7 @@
 			: null
 	);
 	// how fast a model sells against how much is left decides its price
-	const stockRead = $derived(
-		sales && view === 'model' && ctx.catalog?.stock_snapshots ? stockReadFor(ctx) : null
-	);
+	const stockRead = $derived(sales && view === 'model' ? stockReadFor(ctx) : null);
 	const available = $derived(
 		new Map<string, { readonly unit: string; readonly quantity: string | null }>(
 			stockRead?.current
@@ -269,7 +260,7 @@
 					}
 				]
 			: []),
-		...(by === 'model' && sales && ctx.catalog?.stock_snapshots
+		...(by === 'model' && sales
 			? [
 					{
 						field: 'available' as const,

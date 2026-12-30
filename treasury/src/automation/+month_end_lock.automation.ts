@@ -8,6 +8,7 @@ export default automation({
 	description: 'automations.month_end_lock.description',
 	input: { month: { kind: 'date' } },
 	policies: ['month_end_closing'],
+	starters: ['treasury'],
 	run: function* (input, ctx) {
 		const month = monthStart(input.month);
 		const existing = (yield* ctx.query.month_end({

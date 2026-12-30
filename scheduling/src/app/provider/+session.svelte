@@ -7,7 +7,7 @@
 	import { zoneClock } from '../../service/pool/io.ts';
 	import { providerLocation } from '../../lib/provider-location.svelte.js';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: PageContext<'operations' | 'provider'> } = $props();
 	const EVERY = Duration.minutes(2);
 	const ALIVE = Duration.minutes(10);
 	const MOVED_KM = 0.05;

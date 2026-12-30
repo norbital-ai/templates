@@ -4,7 +4,7 @@ import { UNNAMED, contextReads, evaluate } from './expressions.js';
 import { Refusal, isJsonObject } from '../../../../service/foundation/+service.js';
 import { Day, JsonObject, mayHold } from '../../../../service/contracts/io.js';
 import { settingsConstants } from '../../../../service/contracts/+service.js';
-import { idsOf, restOf, type Reader } from '../../../../service/reads/io.js';
+import { idsOf, restOf } from '../../../../service/reads/io.js';
 import { refId } from '../../../../service/foundation/+service.js';
 import type { Law } from './law.js';
 import {
@@ -14,6 +14,7 @@ import {
 	lawsFor,
 	rangeObject,
 	type Operation,
+	type RegistrationReader,
 	type UnderLaw
 } from './registration_context.js';
 import { pathValue } from './rule_reads.js';
@@ -130,7 +131,7 @@ const refuseIneligible = Effect.fnUntraced(function* (
  * read there, in rule order. Every declared read of the batch crosses together.
  */
 const registered = Effect.fnUntraced(function* (
-	read: Reader,
+	read: RegistrationReader,
 	family: 'registered_rule' | 'registered_effect',
 	event: { readonly operation: Operation; readonly collection: string },
 	{ rows, laws, on, subjectOf }: Batch
@@ -175,7 +176,7 @@ const registered = Effect.fnUntraced(function* (
  * new; without it a rule reads the row.
  */
 export const validateRegistered = Effect.fn('payroll.validateRegistered')(function* (
-	read: Reader,
+	read: RegistrationReader,
 	collection: string,
 	operation: Operation,
 	rows: readonly JsonObject[],
@@ -282,7 +283,7 @@ const emittedAs = <A, I>(rows: Schema.Codec<A, I>, emitted: readonly JsonObject[
  */
 export const applyRegisteredEffects = Effect.fn('payroll.applyRegisteredEffects')(function* (
 	// a model effect and the automation that runs held effects both give it these two
-	ctx: Pick<EffectCtx, 'query' | 'update' | 'import' | 'transaction'>,
+	ctx: Pick<EffectCtx<'obligation', 'update'>, 'query' | 'update' | 'import' | 'transaction'>,
 	operation: Operation,
 	collection: string,
 	changes: readonly WrittenChange[]

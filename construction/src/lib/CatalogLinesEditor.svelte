@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { PageContext, PageContextFor } from '@norbital-ai/fuselage/page';
 	import {
 		toast,
 		Badge,
@@ -29,7 +29,17 @@
 		parentDocumentId = null,
 		onChange
 	}: {
-		ctx: Pick<PageContext, 'query' | 't'>;
+		ctx: Pick<
+			PageContextFor<{
+				query: {
+					item_matrix: 'price_list';
+					cost_estimates: 'takeoff';
+					contracts: 'ledger';
+					commercial_documents: 'ledger';
+				};
+			}>,
+			'query' | 't'
+		>;
 		value: readonly Line[] | null | undefined;
 		disabled?: boolean;
 		projectId?: Id<'projects'> | null;

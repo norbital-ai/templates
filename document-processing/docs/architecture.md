@@ -45,7 +45,7 @@ A document with an unreadable, damaged or oversized file moves to `failed` with 
 | Policy                | Seeded team            | Grants                                                                                                |
 | --------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------- |
 | `document_processing` | Document processing    | Add documents and files, correct values, mark places, read again, delete undecided documents, export. |
-| `document_review`     | Document reviewers     | Approve, reject, reopen, preview sources (the seeded team also holds `document_processing`).          |
+| `document_review`     | Document reviewers     | Approve, reject, reopen, preview sources (`extends: ['document_processing']`).                        |
 | `configuration`       | Document configuration | Manage document types, lookup tables and lookup entries.                                              |
 | `intake`              | None (for an envoy)    | Add documents and files from inbound channels and read their status.                                  |
 | `reading`             | None (for automations) | Read files, lookup tables and entries, write reading results and recheck open documents.              |

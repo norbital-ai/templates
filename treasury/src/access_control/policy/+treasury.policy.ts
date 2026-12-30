@@ -1,32 +1,8 @@
 import { policy } from '@norbital-ai/fuselage';
 
 export default policy({
+	audience: 'member',
 	description: 'Treasury: change banks, facilities, lines, charges, month-ends; link POs to lines.',
-	capabilities: {
-		apps: ['treasury', 'hedging', 'purchasing', 'configuration'],
-		automations: [
-			'facility_form_read',
-			'facility_form_pack',
-			'purchase_order_read',
-			'drawdown_allocate',
-			'drawdown_earmark_po',
-			'drawdown_cancel',
-			'drawdown_record_advice',
-			'drawdown_settle',
-			'drawdown_close_bill',
-			'bank_document_read',
-			'month_end_lock',
-			'month_end_unlock',
-			'fx_document_read',
-			'fx_proposal_read',
-			'treasury_overview',
-			'treasury_costs',
-			'month_end_preview',
-			'drawdown_analysis',
-			'hedging_snapshot'
-		],
-		syncs: ['fx_rate.mas_rates']
-	},
 	grants: {
 		bank: { read: true, create: {}, update: {} },
 		watch_point: { read: true, create: {}, update: {} },

@@ -11,6 +11,7 @@ export default automation({
 	description: 'automations.sync_cohort.description',
 	input: { cohort: { kind: 'ref', to: 'cohorts' } },
 	policies: ['hq_automation'],
+	starters: ['sales'],
 	concurrency: { max: 1 },
 	agent: 'confirm',
 	run: function* (input, ctx) {

@@ -5,11 +5,8 @@ const OWN = { created_by: { eq: { var: 'actor.id' } } } as const;
 const OWN_PO = { po: { is: OWN } } as const;
 const PURCHASER_KINDS: readonly string[] = ['purchase_order', 'supporting', 'other'];
 export default policy({
+	audience: 'member',
 	description: 'Purchasing: raise and change your own purchase orders; prepare financing requests.',
-	capabilities: {
-		apps: ['purchasing'],
-		automations: ['facility_form_read', 'facility_form_pack', 'purchase_order_read']
-	},
 	grants: {
 		business_partner: { read: true },
 		purchase_order: {

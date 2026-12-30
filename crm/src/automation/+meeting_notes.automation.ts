@@ -5,7 +5,8 @@ import { cap, normalizeActionTitle, PROMPT_MAX, transcriptPrompt } from '../serv
 export default automation({
 	description: 'automations.meeting_notes.description',
 	input: { meeting: { kind: 'ref', to: 'activities' } },
-	policies: ['crm'],
+	policies: ['crm_system'],
+	starters: ['sales'],
 	concurrency: { max: 4 },
 	run: function* ({ meeting }, ctx) {
 		if (ctx.trigger.kind !== 'system' && !ctx.starter?.policies.includes('sales'))

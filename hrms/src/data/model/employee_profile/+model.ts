@@ -1,5 +1,4 @@
 import { model } from '@norbital-ai/fuselage';
-import { applyRegisteredEffects } from '../jurisdiction/service/registrations.js';
 import { syncSoon } from './employee_balance/service/ledger_store.js';
 import { PROFILE_FIELDS, STINT_FIELDS } from './service/person.js';
 
@@ -231,11 +230,6 @@ export default model('employee_profile', {
 					.filter((change) => change.changed(...ENTITLEMENT_PRICED))
 					.map(({ after }) => after.id)
 			);
-			// s.113 register particulars only: email, phone, user_id, face and documents are not
-			// register changes, so they do not raise EMPLOYEE_REGISTER_UPDATE.
-			const register = registerChanged(changes);
-			if (register.length > 0)
-				yield* applyRegisteredEffects(ctx, 'update', 'employee_profile', register);
 		}
 	}
 });

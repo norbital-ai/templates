@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { workspaceCurrency } from '../../../service/period/+service.js';
 	import type { Snippet } from 'svelte';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import { BigDecimal, Effect, Schema } from 'effect';
 	import { id_of, PlainDate, type Id } from '@norbital-ai/fuselage';
 	import type { ScaledDecimal } from '@norbital-ai/fuselage/pure';
@@ -38,7 +38,6 @@
 		type NestedTableColumn,
 		label,
 		create_values,
-		open_record,
 		use_record_controller,
 		use_act,
 		type Col,
@@ -48,7 +47,6 @@
 		type Kind,
 		type RecordAction,
 		type RecordTab,
-		type RecordView,
 		type Row
 	} from '@norbital-ai/ui';
 	import { Bound, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
@@ -124,11 +122,62 @@
 		view,
 		ctx
 	}: {
-		view: RecordView<'orders'>;
-		ctx: PageContext;
+		view: ModelRecordView<'orders'>;
+		ctx: ModelPageContext<'orders'>;
 	} = $props();
 	// a narrower query (logistics) carries no commercial terms
-	const commercial = $derived(ctx.catalog?.orders?.query === undefined);
+	const mode = $derived(
+		ctx.match({
+			commercial: [
+				'admin',
+				'manager',
+				'finance',
+				'sales',
+				'sales_all_orders',
+				'procurement',
+				'procurement_all_orders',
+				'$approval'
+			],
+			logistics: ['logistics']
+		})
+	);
+	const commercial = $derived(mode.kind === 'commercial');
+	const commercialView = $derived(mode.kind === 'commercial' ? view.for(mode.ctx) : null);
+	const commercialRec = $derived(
+		commercialView !== null && commercialView.mode !== 'create' ? commercialView.record : null
+	);
+	const isAdmin = $derived(ctx.for('admin') !== null);
+	const isManager = $derived(!isAdmin && ctx.for('manager') !== null);
+	const isSalesPolicy = $derived(!isAdmin && ctx.for('sales', 'sales_all_orders') !== null);
+	const isFinance = $derived(!isAdmin && ctx.for('finance') !== null);
+	const canUpdateOrder = $derived(
+		ctx.for(
+			'manager',
+			'finance',
+			'sales',
+			'sales_all_orders',
+			'procurement',
+			'procurement_all_orders',
+			'logistics'
+		) !== null
+	);
+	const linkCtx = $derived(ctx.with({ update: { orders: ['linked'] } }));
+	const kingdeeActionCtx = $derived(ctx.with({ update: { orders: ['kingdee_action'] } }));
+	const sysTeamCtx = $derived(ctx.with({ query: { sys_team: 'default' } }));
+	const orderFilesCtx = $derived(ctx.with({ query: { order_files: 'default' } }));
+	const orderFilesCreateCtx = $derived(
+		ctx.with({ query: { order_files: 'default' }, create: ['order_files'] })
+	);
+	const releasesCommercialCtx = $derived(
+		ctx.for(
+			'manager',
+			'finance',
+			'sales',
+			'sales_all_orders',
+			'procurement_all_orders',
+			'$approval'
+		)
+	);
 	const recordController = use_record_controller();
 	const roundDisplay = (value: string | null, unit: string | null, abs = false): string | null => {
 		if (value === null) return null;
@@ -256,14 +305,14 @@
 		limit: 200
 	} as const;
 	const pricedDocumentsRead = $derived(
-		id !== null && ctx.catalog?.transactions && ctx.catalog.transactions.query !== 'logistics'
-			? ctx.query.transactions({ name: 'row', where: { order: { eq: id } }, ...documentsOf })
+		id !== null && mode.kind === 'commercial'
+			? mode.ctx.query.transactions({ name: 'row', where: { order: { eq: id } }, ...documentsOf })
 			: null
 	);
 	/** The same documents for logistics, which reads no price and no line of them. */
 	const plainDocumentsRead = $derived(
-		id !== null && ctx.catalog?.transactions?.query === 'logistics'
-			? ctx.query.transactions({
+		id !== null && mode.kind === 'logistics'
+			? mode.ctx.query.transactions({
 					name: 'logistics',
 					where: { order: { eq: id } },
 					omit: ['order'],
@@ -273,8 +322,8 @@
 	);
 	const orderTransactionsRead = $derived(pricedDocumentsRead ?? plainDocumentsRead);
 	const orderPaymentsRead = $derived(
-		id !== null && commercial && ctx.catalog?.source_payments
-			? ctx.query.source_payments({
+		id !== null && mode.kind === 'commercial'
+			? mode.ctx.query.source_payments({
 					name: 'row',
 					where: { order: { eq: id }, active: { eq: true } },
 					order_by: [{ settled_on: 'desc' }, { id: 'desc' }],
@@ -283,15 +332,23 @@
 			: null
 	);
 	const orderReleasesRead = $derived(
-		id !== null && ctx.catalog?.credit_releases
-			? ctx.query.credit_releases({
+		id !== null && releasesCommercialCtx !== null
+			? releasesCommercialCtx.query.credit_releases({
 					name: 'released',
 					where: { order_links: { some: { order: { eq: id } } } },
 					order_by: { observed_at: 'desc' },
 					limit: 50,
 					omit: ['party']
 				})
-			: null
+			: id !== null && mode.kind === 'logistics'
+				? mode.ctx.query.credit_releases({
+						name: 'logistics',
+						where: { order_links: { some: { order: { eq: id } } } },
+						order_by: { observed_at: 'desc' },
+						limit: 50,
+						omit: ['party']
+					})
+				: null
 	);
 	const financialLedgerLoading = $derived(
 		commercial &&
@@ -302,9 +359,8 @@
 		Boolean(orderTransactionsRead?.current?.next || orderPaymentsRead?.current?.next)
 	);
 	const financialLedger = $derived.by(() => {
-		if (view.mode === 'create' || !commercial || financialLedgerLoading) return null;
-		const rec = view.record;
-		const orderCurrency = 'currency' in rec && rec.currency ? rec.currency : workspaceCurrency;
+		if (commercialRec === null || financialLedgerLoading) return null;
+		const orderCurrency = commercialRec.currency || workspaceCurrency;
 		return buildOrderFinancialLedger({
 			orderCurrency,
 			transactions: pricedDocumentsRead?.current?.rows ?? [],
@@ -456,24 +512,26 @@
 		return canDeleteOrderLine(view.record, row['shipped_quantity']);
 	};
 	const actorId = $derived(ctx.actor?.kind === 'member' ? ctx.actor.id : null);
-	const isAdmin = $derived(ctx.actor?.kind === 'member' && ctx.actor.admin);
 	const managerViewingOtherSo = $derived(
 		view.mode !== 'create' &&
 			view.record.direction === 'sales' &&
-			ctx.actor?.kind === 'member' &&
-			!ctx.actor.admin &&
-			ctx.policies.includes('manager') &&
-			view.record.owner !== ctx.actor.id
+			actorId !== null &&
+			isManager &&
+			view.record.owner !== actorId
 	);
 	let matchedLogisticsHandlers = $state<readonly Id<'sys_user'>[]>([]);
-	const staffTeamsRead = ctx.query.sys_team({ name: 'default', limit: 200 });
+	const staffTeamsRead = $derived(
+		sysTeamCtx !== null ? sysTeamCtx.query.sys_team({ name: 'default', limit: 200 }) : null
+	);
 	const salesTeamIds = $derived(
-		(staffTeamsRead.current?.rows ?? [])
-			.filter((team) => team.policies.includes('sales'))
+		(staffTeamsRead?.current?.rows ?? [])
+			.filter(
+				(team) => team.policies.includes('sales') || team.policies.includes('sales_all_orders')
+			)
 			.map((team) => team.id)
 	);
 	const logisticsTeamIds = $derived(
-		(staffTeamsRead.current?.rows ?? [])
+		(staffTeamsRead?.current?.rows ?? [])
 			.filter((team) => team.policies.includes('logistics'))
 			.map((team) => team.id)
 	);
@@ -484,16 +542,16 @@
 			!archived &&
 			view.mode !== 'create' &&
 			view.record.kingdee &&
-			ctx.actor?.kind === 'member' &&
-			(ctx.actor.admin ||
-				ctx.policies.includes('finance') ||
-				(ctx.policies.includes('manager') && !managerViewingOtherSo))
+			kingdeeActionCtx !== null &&
+			(isAdmin || isFinance || (isManager && !managerViewingOtherSo))
 		)
 	);
-	const ledgers = $derived(id && commercial ? ctx.query.sys_integration(ledgersRead) : null);
+	const ledgers = $derived(
+		id && mode.kind === 'commercial' ? mode.ctx.query.sys_integration(ledgersRead) : null
+	);
 	const termsRead = $derived(
-		id && commercial
-			? ctx.query.orders({ name: 'terms', where: { id: { eq: id } }, limit: 1 })
+		id && mode.kind === 'commercial'
+			? mode.ctx.query.orders({ name: 'terms', where: { id: { eq: id } }, limit: 1 })
 			: null
 	);
 	// both are needed to say anything of the connection
@@ -514,10 +572,9 @@
 		Boolean(linesRead?.current?.rows.some((line) => line.shipped_quantity == null))
 	);
 	const deliveriesRead = $derived.by(() => {
-		if (!id || draft || !commercial || !needsDeliveryFallback || !ctx.catalog?.transactions)
-			return null;
+		if (!id || draft || mode.kind !== 'commercial' || !needsDeliveryFallback) return null;
 		// fuselage-check:allow page-read-waterfall -- the deliveries stand in only for lines Kingdee gave no shipped quantity, which only the lines tell: most orders never read them
-		return ctx.query.transactions(orderDeliveries(id));
+		return mode.ctx.query.transactions(orderDeliveries(id));
 	});
 	const deliveredMap = $derived(deliveredByLine(deliveriesRead?.current?.rows ?? []));
 	const formatDisplayQty = (stored: string | null, unit: string | null): string => {
@@ -582,8 +639,8 @@
 		partyPick && partyPick.key === id ? partyPick.id : initialPartyId
 	);
 	const partyCreditRead = $derived(
-		activePartyId && commercial && ctx.catalog?.credit_snapshots
-			? ctx.query.credit_snapshots({
+		activePartyId && mode.kind === 'commercial'
+			? mode.ctx.query.credit_snapshots({
 					name: 'row',
 					where: { party: { eq: activePartyId } },
 					limit: 5
@@ -636,7 +693,7 @@
 						variant: 'outline' as const,
 						detail: disconnected
 					};
-		return view.mode !== 'create' && !view.record.write_target
+		return commercialRec !== null && !commercialRec.write_target
 			? {
 					label: ctx.t('component.kingdee_not_sent'),
 					variant: 'destructive' as const,
@@ -673,9 +730,11 @@
 	});
 	// once: from then on the order and its Kingdee SO or PO stay in step
 	function syncOrder() {
-		if (!id || view.mode === 'create' || archived) return;
+		if (!id || view.mode === 'create' || archived || linkCtx === null) return;
 		save.run(
-			ctx.update.orders([{ target: { id, revision: view.record.revision }, set: { linked: true } }])
+			linkCtx.update.orders([
+				{ target: { id, revision: view.record.revision }, set: { linked: true } }
+			])
 		);
 	}
 	// the warehouse, party and terms fill the delivery address while the form still holds their previous default
@@ -707,6 +766,8 @@
 	function pickWarehouse(form: FormState, field: FieldEditor, next: Id<'warehouses'> | null) {
 		const before = form.id<'warehouses'>('warehouse');
 		field.on_change(next);
+		if (mode.kind !== 'commercial') return;
+		const commercialCtx = mode.ctx;
 		const direction = form.get('direction') === 'purchasing' ? 'purchasing' : 'sales';
 		const partyId = form.id<'parties'>('party');
 		const termsId = form.id<'settlements'>('payment_terms');
@@ -715,16 +776,24 @@
 			() => form.id<'warehouses'>('warehouse') === next,
 			Effect.all(
 				{
-					warehouses: ctx.query.warehouses({
+					warehouses: commercialCtx.query.warehouses({
 						name: 'row',
 						where: { id: { in: [before, next].flatMap((w) => (w ? [w] : [])) } },
 						limit: 2
 					}),
 					parties: partyId
-						? ctx.query.parties({ name: 'default', where: { id: { eq: partyId } }, limit: 1 })
+						? commercialCtx.query.parties({
+								name: 'default',
+								where: { id: { eq: partyId } },
+								limit: 1
+							})
 						: Effect.succeed({ rows: [] }),
 					settlements: termsId
-						? ctx.query.settlements({ name: 'default', where: { id: { eq: termsId } }, limit: 1 })
+						? commercialCtx.query.settlements({
+								name: 'default',
+								where: { id: { eq: termsId } },
+								limit: 1
+							})
 						: Effect.succeed({ rows: [] })
 				},
 				{ concurrency: 'unbounded' }
@@ -743,7 +812,9 @@
 	function pickPaymentTerms(form: FormState, field: FieldEditor, next: Id<'settlements'> | null) {
 		const before = form.id<'settlements'>('payment_terms');
 		field.on_change(next);
-		if (next === before || form.get('direction') === 'purchasing') return;
+		if (next === before || form.get('direction') === 'purchasing' || mode.kind !== 'commercial')
+			return;
+		const commercialCtx = mode.ctx;
 		const partyId = form.id<'parties'>('party');
 		const warehouseId = form.id<'warehouses'>('warehouse');
 		if (!partyId && !warehouseId) return;
@@ -752,16 +823,24 @@
 			() => form.id<'settlements'>('payment_terms') === next,
 			Effect.all(
 				{
-					settlements: ctx.query.settlements({
+					settlements: commercialCtx.query.settlements({
 						name: 'default',
 						where: { id: { in: [before, next].flatMap((s) => (s ? [s] : [])) } },
 						limit: 2
 					}),
 					parties: partyId
-						? ctx.query.parties({ name: 'default', where: { id: { eq: partyId } }, limit: 1 })
+						? commercialCtx.query.parties({
+								name: 'default',
+								where: { id: { eq: partyId } },
+								limit: 1
+							})
 						: Effect.succeed({ rows: [] }),
 					warehouses: warehouseId
-						? ctx.query.warehouses({ name: 'row', where: { id: { eq: warehouseId } }, limit: 1 })
+						? commercialCtx.query.warehouses({
+								name: 'row',
+								where: { id: { eq: warehouseId } },
+								limit: 1
+							})
 						: Effect.succeed({ rows: [] })
 				},
 				{ concurrency: 'unbounded' }
@@ -791,7 +870,8 @@
 		const before = form.id<'parties'>('party');
 		partyPick = { key: id, id: next };
 		field.on_change(next);
-		if (next === before) return;
+		if (next === before || mode.kind !== 'commercial') return;
+		const commercialCtx = mode.ctx;
 		form.set('contact', null);
 		const takesCurrency = view.mode === 'create' && !(view.values.currency ?? preset.currency);
 		if (next === null && !before) return;
@@ -802,21 +882,29 @@
 			() => form.id<'parties'>('party') === next,
 			Effect.all(
 				{
-					parties: ctx.query.parties({
+					parties: commercialCtx.query.parties({
 						name: 'default',
 						where: { id: { in: [before, next].flatMap((p) => (p ? [p] : [])) } },
 						limit: 2
 					}),
-					contacts: ctx.query.contacts({
+					contacts: commercialCtx.query.contacts({
 						name: 'row',
 						where: { party: { in: next ? [next] : [] }, primary: { eq: true } },
 						limit: 1
 					}),
 					warehouses: warehouseId
-						? ctx.query.warehouses({ name: 'row', where: { id: { eq: warehouseId } }, limit: 1 })
+						? commercialCtx.query.warehouses({
+								name: 'row',
+								where: { id: { eq: warehouseId } },
+								limit: 1
+							})
 						: Effect.succeed({ rows: [] }),
 					settlements: termsId
-						? ctx.query.settlements({ name: 'default', where: { id: { eq: termsId } }, limit: 1 })
+						? commercialCtx.query.settlements({
+								name: 'default',
+								where: { id: { eq: termsId } },
+								limit: 1
+							})
 						: Effect.succeed({ rows: [] })
 				},
 				{ concurrency: 'unbounded' }
@@ -888,7 +976,7 @@
 			!archived &&
 			view.record.kingdee?.closed === true &&
 			view.record.kingdee?.status !== 'void' &&
-			Boolean(ctx.catalog?.orders?.update) &&
+			canUpdateOrder &&
 			!managerViewingOtherSo
 	);
 	const effectiveLock = $derived(
@@ -910,7 +998,6 @@
 	);
 	/** Its effect on the others is shown while it is not committed: being written, being changed, or awaiting approval. */
 	const weighed = $derived.by(() => {
-		if (!ctx.catalog?.stock_snapshots) return false;
 		if (view.mode === 'create') return true;
 		if (!view.record.active) return false;
 		if (editingOrder) return openLines.length > 0 || (written?.lines.length ?? 0) > 0;
@@ -926,14 +1013,9 @@
 	);
 	const minuteClock = ctx.clock('minute');
 	const showLineReservations = $derived(
-		view.mode !== 'create' &&
-			view.record.direction === 'sales' &&
-			view.record.active &&
-			Boolean(ctx.catalog?.stock_snapshots)
+		view.mode !== 'create' && view.record.direction === 'sales' && view.record.active
 	);
-	const showCreateStock = $derived(
-		view.mode === 'create' && direction === 'sales' && Boolean(ctx.catalog?.stock_snapshots)
-	);
+	const showCreateStock = $derived(view.mode === 'create' && direction === 'sales');
 	const reservationStockRead = $derived(
 		showLineReservations || showCreateStock ? stockReadFor(ctx) : null
 	);
@@ -1004,9 +1086,7 @@
 		}
 		return { warehouseSelected: true, fresh: sawStock ? fresh : false, products };
 	};
-	const canTransferReservation = $derived(
-		Boolean(ctx.actor?.kind === 'member' && (ctx.actor.admin || ctx.policies.includes('manager')))
-	);
+	const canTransferReservation = $derived(ctx.for('manager') !== null);
 	const lineReservations = $derived.by(() => {
 		const map = new Map<Id<'order_lines'>, Omit<LineReservationInfo, 'stockFresh'>>();
 		if (!reservationProjected || !id) return map;
@@ -1082,16 +1162,16 @@
 		const rec = view.record;
 		if (
 			draft &&
-			commercial &&
+			commercialRec !== null &&
 			!managerViewingOtherSo &&
-			Boolean(ctx.catalog?.orders?.update) &&
+			linkCtx !== null &&
 			!rec.$approval
 		) {
 			const activeForm = recordController?.current ?? null;
 			const mapping = orderMapping(
 				setup,
-				rec.direction,
-				rec.currency,
+				commercialRec.direction,
+				commercialRec.currency,
 				settlement?.active ? settlement.code : ''
 			);
 			const blocked = archived
@@ -1102,7 +1182,7 @@
 						? ctx.t('component.sync_pending_approval')
 						: !rec.line_count
 							? ctx.t('errors.lines_required')
-							: !rec.payment_terms
+							: !commercialRec.payment_terms
 								? ctx.t('errors.payment_terms')
 								: !ledgerLoaded
 									? ''
@@ -1119,7 +1199,7 @@
 				run: syncOrder
 			});
 		}
-		if (commercial && Boolean(ctx.catalog?.document_templates) && (rec.line_count ?? 0) > 0) {
+		if (commercialRec !== null && (rec.line_count ?? 0) > 0) {
 			if (rec.direction === 'sales') {
 				list.push({
 					key: 'preview_quotation',
@@ -1143,13 +1223,13 @@
 				}
 			});
 		}
-		if (canManageKingdeeStatus && rec.kingdee) {
-			const ends = (['void', 'close'] as const).find((move) => orderAllows(rec, move));
+		if (canManageKingdeeStatus && commercialRec !== null && commercialRec.kingdee) {
+			const ends = (['void', 'close'] as const).find((move) => orderAllows(commercialRec, move));
 			if (ends) {
 				const unavailable =
 					ledger?.state !== 'connected'
 						? ctx.t(!ledgerLoaded ? 'dashboard.loading' : 'component.kingdee_status_unavailable')
-						: rec.kingdee_action != null
+						: commercialRec.kingdee_action != null
 							? ctx.t('component.kingdee_sending')
 							: null;
 				list.push({
@@ -1171,11 +1251,12 @@
 							archived ||
 							ledger?.state !== 'connected' ||
 							disabled ||
-							rec.kingdee_action != null
+							commercialRec.kingdee_action != null ||
+							kingdeeActionCtx === null
 						)
 							return;
 						save.run(
-							ctx.update.orders([
+							kingdeeActionCtx.update.orders([
 								{ target: { id, revision: view.record.revision }, set: { kingdee_action: ends } }
 							])
 						);
@@ -1194,12 +1275,12 @@
 		of="sys_user"
 		id={field.id}
 		value={form.id<'sys_user'>('owner')}
-		where={isSales && (salesTeamIds.length > 0 || (actorId && ctx.policies.includes('manager')))
+		where={isSales && (salesTeamIds.length > 0 || (actorId !== null && isManager))
 			? {
 					active: { eq: true },
 					or: [
 						...(salesTeamIds.length > 0 ? [{ team: { in: salesTeamIds } }] : []),
-						...(actorId && ctx.policies.includes('manager') ? [{ id: { eq: actorId } }] : [])
+						...(actorId !== null && isManager ? [{ id: { eq: actorId } }] : [])
 					]
 				}
 			: { active: { eq: true } }}
@@ -1336,8 +1417,8 @@
 						partyCreditRows[0] ??
 						null,
 					orderCurrency,
-					draft && view.mode !== 'create' && view.record.total != null
-						? String(view.record.total)
+					draft && commercialRec !== null && commercialRec.total != null
+						? String(commercialRec.total)
 						: null
 				)
 			: null}
@@ -1459,7 +1540,7 @@
 		{changeable}
 		can_delete_line={canDeleteLine}
 		{figure}
-		floors={commercial && Boolean(ctx.catalog?.pricing_floors)}
+		floors={commercial}
 		stock={!draft}
 		line_count={view.mode === 'create' ? 0 : (view.record.line_count ?? 0)}
 		reservation_of={showLineReservations ? reservationFor : undefined}
@@ -1528,7 +1609,7 @@
 			row_detail={itemsDetail}
 			has_row_detail={(row) => row.items.length > 0}
 			collapsible_detail
-			on_open={(row) => open_record('transactions', row.id)}
+			on_open={(row) => ctx.open('transactions', row.id)}
 			toolbar={{
 				title: ctx.t(isSalesOrder ? 'section.order_deliveries' : 'section.order_receipts'),
 				new: false
@@ -1681,9 +1762,7 @@
 	{@const orderCurrency =
 		activeForm && typeof activeForm.get('currency') === 'string'
 			? String(activeForm.get('currency'))
-			: view.mode !== 'create'
-				? view.record.currency
-				: null}
+			: (commercialRec?.currency ?? null)}
 	<OrderImpact
 		{ctx}
 		{impact}
@@ -1694,22 +1773,22 @@
 						partyCreditRows[0] ??
 						null,
 					orderCurrency,
-					draft && view.mode !== 'create' && view.record.total != null
-						? String(view.record.total)
+					draft && commercialRec !== null && commercialRec.total != null
+						? String(commercialRec.total)
 						: null
 				)
 			: null}
 	/>
 {/snippet}
-{#snippet filed()}{#if id}<Table
-			{ctx}
+{#snippet filed()}{#if id && orderFilesCtx !== null}<Table
+			ctx={orderFilesCtx}
 			of="order_files"
 			where={{ order: { eq: id } }}
 			columns={['title', 'file', 'created_at']}
 			toolbar={{
 				new:
-					ctx.catalog?.order_files?.create && !archived
-						? () => open_record('order_files', 'new', { values: { order: id } })
+					orderFilesCreateCtx !== null && !archived
+						? () => orderFilesCreateCtx.open('order_files', 'new', { values: { order: id } })
 						: false
 			}}
 		/>{/if}{/snippet}
@@ -1862,7 +1941,7 @@
 						),
 						body: deliveriesTab
 					},
-					...(commercial && (ctx.catalog?.transactions || ctx.catalog?.source_payments)
+					...(commercial
 						? [
 								{
 									name: 'billing',
@@ -1872,7 +1951,7 @@
 								}
 							]
 						: []),
-					...(commercial && ctx.catalog?.order_files
+					...(commercial && orderFilesCtx !== null
 						? [
 								{
 									name: 'files',
@@ -1924,7 +2003,7 @@
 					<Section first name="order" icon="lucide:file-text" title={ctx.t('section.details')}>
 						<!-- every field takes one equal column; only long text takes a row of its own, remarks last -->
 						<Grid gap="md" minimum="compact">
-							<!-- the page a new order is opened from fixes its direction (`open_record`) -->
+							<!-- the page a new order is opened from fixes its direction -->
 							{#if !fixedDirection}<Field {ctx} name="direction" readonly={!changeable} />{/if}
 							<Field {ctx} name="party" readonly={!changeable}>
 								{#snippet editor(field)}{@render party(form, field)}{/snippet}
@@ -1948,10 +2027,7 @@
 							<Field
 								{ctx}
 								name="owner"
-								readonly={!changeable ||
-									(isSalesOrder &&
-										!isAdmin &&
-										(ctx.policies.includes('sales') || ctx.policies.includes('manager')))}
+								readonly={!changeable || (isSalesOrder && (isSalesPolicy || isManager))}
 							>
 								{#snippet editor(field)}{@render salesOwner(form, field)}{/snippet}
 							</Field>
@@ -2073,7 +2149,7 @@
 						{ctx}
 						{form}
 						order={id}
-						priced={commercial && Boolean(ctx.catalog?.pricing_floors)}
+						priced={commercial}
 						on_logistics_handlers={(handlers) => {
 							matchedLogisticsHandlers = handlers;
 						}}
@@ -2108,37 +2184,23 @@
 							</Section>
 						{/snippet}
 					</OrderLineBook>
-					{@const showLogisticsFee = Boolean(ctx.catalog?.orders?.fields?.logistics_fee)}
-					{@const showOtherFreight = Boolean(ctx.catalog?.orders?.fields?.other_freight)}
-					{@const showDiscountFee =
-						commercial &&
-						isSalesOrder &&
-						Boolean(ctx.catalog?.orders?.fields?.acceptance_discount_fee)}
+					{@const showDiscountFee = commercial && isSalesOrder}
 					{@const showEstFx =
-						commercial &&
-						!isSalesOrder &&
-						Boolean(ctx.catalog?.orders?.fields?.estimated_fx_rate) &&
-						form.get('currency') !== workspaceCurrency}
-					{#if showLogisticsFee || showOtherFreight || showDiscountFee || showEstFx}
-						<Section name="charges" icon="lucide:wallet" title={ctx.t('section.charges')}>
-							<Grid gap="md" minimum="compact">
-								{#if showLogisticsFee}
-									<Field {ctx} name="logistics_fee" />
-								{/if}
-								{#if showOtherFreight}
-									<Field {ctx} name="other_freight" />
-								{/if}
-								{#if showDiscountFee}
-									<Field {ctx} name="acceptance_discount_fee" />
-								{/if}
-								{#if showEstFx}
-									<Field {ctx} name="estimated_fx_rate" />
-								{/if}
-							</Grid>
-						</Section>
-					{/if}
+						commercial && !isSalesOrder && form.get('currency') !== workspaceCurrency}
+					<Section name="charges" icon="lucide:wallet" title={ctx.t('section.charges')}>
+						<Grid gap="md" minimum="compact">
+							<Field {ctx} name="logistics_fee" />
+							<Field {ctx} name="other_freight" />
+							{#if showDiscountFee}
+								<Field {ctx} name="acceptance_discount_fee" />
+							{/if}
+							{#if showEstFx}
+								<Field {ctx} name="estimated_fx_rate" />
+							{/if}
+						</Grid>
+					</Section>
 				{/snippet}
-				{#if view.mode === 'create' && ctx.catalog?.stock_snapshots}
+				{#if view.mode === 'create'}
 					<Tabs
 						tabs={[
 							{
@@ -2165,11 +2227,11 @@
 			/>
 		{/await}
 	{/if}
-	{#if documentPreview !== null && id !== null}
+	{#if documentPreview !== null && id !== null && mode.kind === 'commercial'}
 		{@const previewMode = documentPreview}
 		{#await import('../../../lib/ui/order-document-dialog.svelte') then { default: OrderDocumentDialog }}
 			<OrderDocumentDialog
-				{ctx}
+				ctx={mode.ctx}
 				orders={[id]}
 				mode={previewMode}
 				on_close={() => (documentPreview = null)}

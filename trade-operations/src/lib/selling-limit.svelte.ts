@@ -14,17 +14,18 @@ export type SellingNow = {
 
 export function sellingLimit(ctx: PageContext, now: () => SellingNow | null) {
 	const selling = $derived(now());
+	const limitCtx = $derived(ctx.with({ query: { selling_limits: 'default' }, run: ['team_day'] }));
 	const limits = $derived(
-		selling && ctx.catalog?.selling_limits ? ctx.query.selling_limits(sellingLimitsRead) : null
+		selling && limitCtx !== null ? limitCtx.query.selling_limits(sellingLimitsRead) : null
 	);
 	const limited = $derived((limits?.current?.rows.length ?? 0) > 0);
 	const owner = $derived(limited ? (selling?.owner ?? null) : null);
 	const on = $derived(selling?.on ?? null);
 	const order = $derived(selling?.order ?? null);
 	const day = observe_once(() =>
-		owner === null || on === null
+		owner === null || on === null || limitCtx === null
 			? null
-			: ctx.run('team_day', { owner, on, ...(order === null ? {} : { order }) })
+			: limitCtx.run('team_day', { owner, on, ...(order === null ? {} : { order }) })
 	);
 	const over = $derived.by(() => {
 		const told = day.current;

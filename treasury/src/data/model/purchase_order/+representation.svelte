@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Badge,
@@ -8,22 +8,25 @@
 		RecordShell,
 		Table,
 		automation_outcome,
-		open_record,
 		type RecordAction,
-		type RecordSection,
-		type RecordView
+		type RecordSection
 	} from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
 	import SourceDocument from '../../../lib/SourceDocument.svelte';
 	import UploadStart from '../../../lib/UploadStart.svelte';
 	import type { Product } from '../../../service/products/+service.ts';
 	import { invoiceFindings, poStatus } from '../../../service/purchasing/+service.ts';
-	let { view, ctx }: { view: RecordView<'purchase_order'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'purchase_order'>; ctx: ModelPageContext<'purchase_order'> } =
+		$props();
 	const t = ctx.t;
-	const admin = $derived(ctx.actor?.kind === 'member' && ctx.actor.admin);
-	const mayLink = $derived(admin || ctx.policies.includes('treasury'));
-	const mayEarmark = $derived(mayLink || ctx.policies.includes('finance'));
-	const mayOpenDrawdown = $derived(mayEarmark || ctx.policies.includes('viewer'));
+	const linkCtx = $derived(ctx.for('treasury'));
+	const earmarkCtx = $derived(ctx.for('treasury', 'finance'));
+	const drawdownCtx = $derived(ctx.for('treasury', 'finance', 'viewer'));
+	const createCtx = $derived(ctx.for('purchasing'));
+	const poDocCreateCtx = $derived(ctx.for('treasury', 'finance', 'purchasing'));
 
 	const editSections: readonly RecordSection[] = [
 		{
@@ -98,14 +101,15 @@
 			po.financings.every((f) => f.drawdown?.status === 'cancelled')
 	);
 	const recordActions = $derived.by<readonly RecordAction[]>(() => {
-		if (!mayEarmark || !uncovered || record === null) return [];
+		if (earmarkCtx === null || !uncovered || record === null) return [];
 		const poId = record.id;
+		const writer = earmarkCtx;
 		return [
 			{
 				key: 'earmark',
 				icon: 'lucide:hand-coins',
 				label: t('app.orders.earmark'),
-				run: () => automation_outcome(ctx.run('drawdown_earmark_po', { po: poId }))
+				run: () => automation_outcome(writer.run('drawdown_earmark_po', { po: poId }))
 			}
 		];
 	});
@@ -175,17 +179,17 @@
 				{ field: 'lc_number', label: t('app.orders.lc_number') },
 				{ field: 'due_date', label: t('app.orders.due'), kind: { kind: 'date' } }
 			]}
-			{...mayOpenDrawdown
+			{...drawdownCtx !== null
 				? {
 						on_open: (row: (typeof financings)[number]) => {
-							if (row.drawdown_id !== null) open_record('drawdown', row.drawdown_id);
+							if (row.drawdown_id !== null) drawdownCtx.open('drawdown', row.drawdown_id);
 						}
 					}
 				: {}}
 		/>
-		{#if record !== null && mayLink}
+		{#if record !== null && linkCtx !== null}
 			<Form
-				{ctx}
+				ctx={linkCtx}
 				of="po_financing"
 				mode="create"
 				values={{ purchase_order: record.id }}
@@ -207,29 +211,35 @@
 			columns={['kind', 'file', 'created_at']}
 			toolbar={{
 				title: false,
-				new: () => open_record('po_document', 'new', { values: { po: order } })
+				new:
+					poDocCreateCtx !== null
+						? () => poDocCreateCtx.open('po_document', 'new', { values: { po: order } })
+						: false
 			}}
 		/>
 	{/if}
 {/snippet}
 
 {#if record === null}
-	<UploadStart
-		{ctx}
-		of="purchase_order"
-		field="po_document.file"
-		many={false}
-		hint={t('app.orders.upload_hint')}
-		values={view.mode === 'create' ? view.values : {}}
-		sections={createSections}
-		create={(start, files, opened) =>
-			start.run(
-				ctx.create.purchase_order([
-					{ documents: files.map((file) => ({ kind: 'purchase_order', file })) }
-				]),
-				{ then: opened }
-			)}
-	/>
+	{#if createCtx !== null}
+		{@const creator = createCtx}
+		<UploadStart
+			ctx={creator}
+			of="purchase_order"
+			field="po_document.file"
+			many={false}
+			hint={t('app.orders.upload_hint')}
+			values={view.mode === 'create' ? view.values : {}}
+			sections={createSections}
+			create={(start, files, opened) =>
+				start.run(
+					creator.create.purchase_order([
+						{ documents: files.map((file) => ({ kind: 'purchase_order', file })) }
+					]),
+					{ then: opened }
+				)}
+		/>
+	{/if}
 {:else}
 	<RecordShell
 		{ctx}

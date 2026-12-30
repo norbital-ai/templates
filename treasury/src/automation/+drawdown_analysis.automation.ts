@@ -101,6 +101,7 @@ export default automation({
 		}
 	},
 	policies: ['reports'],
+	starters: ['treasury', 'finance', 'viewer'],
 	run: function* ({ drawdown: lineId }, ctx) {
 		const today = ctx.today;
 		const since = addMonths(today, -11);

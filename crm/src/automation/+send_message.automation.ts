@@ -15,6 +15,7 @@ export default automation({
 		text: { kind: 'text', optional: true }
 	},
 	policies: ['hq_automation'],
+	starters: ['sales'],
 	run: function* (input, ctx) {
 		const text = input.text?.trim() ?? '';
 		if (text === '') return yield* ctx.refuse('errors.message_empty');

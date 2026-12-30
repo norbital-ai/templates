@@ -21,7 +21,6 @@ export default workspace({
 		kiosk: MEMBER_LIMITS,
 		manager: MEMBER_LIMITS,
 		payroll_execution: AUTOMATION_LIMITS,
-		senior_management: MEMBER_LIMITS,
 		supervisor: MEMBER_LIMITS,
 		team_leader: MEMBER_LIMITS
 	}

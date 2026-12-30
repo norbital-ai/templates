@@ -13,10 +13,12 @@
 		onadjust,
 		oncounted
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<
+			'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager' | '$approval'
+		>;
 		balanceId: Id<'employee_balance'>;
-		onadjust: () => void;
-		oncounted: () => void;
+		onadjust?: (() => void) | undefined;
+		oncounted?: (() => void) | undefined;
 	} = $props();
 	const SOURCES = [
 		'manual',
@@ -45,17 +47,21 @@
 	toolbar={{
 		title: ctx.t('balance.ledger'),
 		description: ctx.t('balance.ledger_help'),
-		new: onadjust,
-		actions: [
-			{
-				icon: 'lucide:calendar-clock',
-				name: ctx.t('models.employee_balance.fields.kept_from'),
-				// the menu closes on an action that returns nothing
-				run: () => {
-					oncounted();
-				}
-			}
-		]
+		new: onadjust ?? false,
+		...(oncounted === undefined
+			? {}
+			: {
+					actions: [
+						{
+							icon: 'lucide:calendar-clock',
+							name: ctx.t('models.employee_balance.fields.kept_from'),
+							// the menu closes on an action that returns nothing
+							run: () => {
+								oncounted();
+							}
+						}
+					]
+				})
 	}}
 	columns={[
 		'effective_on',

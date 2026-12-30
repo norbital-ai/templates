@@ -106,7 +106,11 @@ export const staffOf = (
 	teams: readonly Pick<Row<'sys_team'>, 'id' | 'policies'>[]
 ) => {
 	const policies = new Map(teams.map((team) => [team.id, team.policies]));
-	return (...names: readonly ('manager' | 'logistics' | 'procurement' | 'finance')[]) =>
+	return (
+		...names: readonly (
+			'manager' | 'logistics' | 'procurement' | 'procurement_all_orders' | 'finance'
+		)[]
+	) =>
 		users.flatMap(({ id, team }) =>
 			team && names.some((name) => policies.get(team)?.includes(name)) ? [id] : []
 		);

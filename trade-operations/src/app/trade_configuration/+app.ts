@@ -4,6 +4,7 @@ export default app({
 	description: 'app.trade_configuration.description',
 	icon: 'lucide:settings',
 	banner: 'app-media/configuration-resin-banner.webp',
+	policies: ['configuration'],
 	pages: {
 		templates: { title: 'section.documents', icon: 'lucide:file-text' },
 		pricing_floors: {

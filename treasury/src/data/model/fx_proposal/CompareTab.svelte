@@ -16,7 +16,7 @@
 		proposalId,
 		today
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<'treasury' | 'finance' | 'viewer'>;
 		proposalId: Id<'fx_proposal'>;
 		today: string;
 	} = $props();

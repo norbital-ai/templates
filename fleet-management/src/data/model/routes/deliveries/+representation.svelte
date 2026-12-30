@@ -1,31 +1,24 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
 	import { Column, Grid, Inline } from '@norbital-ai/ui/layout';
-	import {
-		Button,
-		Field,
-		Icon,
-		RecordForm,
-		type RecordView,
-		Section,
-		use_act
-	} from '@norbital-ai/ui';
+	import { Button, Field, Icon, RecordForm, Section, use_act } from '@norbital-ai/ui';
 	import { Effect } from 'effect';
 	import BesideEvidence from '../../../../lib/beside-evidence.svelte';
 
-	let { view, ctx }: { view: RecordView<'deliveries'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'deliveries'>; ctx: ModelPageContext<'deliveries'> } =
+		$props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const onRoute = $derived(view.mode === 'create' && view.values.route_id != null);
-	const mayUpdate = $derived(ctx.catalog?.deliveries?.update !== undefined);
+	const opsCtx = $derived(ctx.for('fleet_operations', 'fleet_configuration'));
 	const action = use_act(ctx);
 
 	let showingReceipt = $state(false);
 
 	function verifyPod(): void {
-		if (record === null) return;
+		if (record === null || opsCtx === null) return;
 		action.run(
-			ctx.update.deliveries([
+			opsCtx.update.deliveries([
 				{
 					target: { id: record.id, revision: record.revision },
 					set: { pod_verification_status: 'verified' }
@@ -35,10 +28,11 @@
 	}
 
 	function requeueFailed(): void {
-		if (record === null) return;
+		if (record === null || opsCtx === null) return;
+		const writer = opsCtx;
 		action.run(
 			Effect.gen(function* () {
-				const alerts = yield* ctx.query.fleet_alerts({
+				const alerts = yield* writer.query.fleet_alerts({
 					name: 'row',
 					where: {
 						delivery_id: { eq: record.id },
@@ -47,8 +41,8 @@
 					limit: 50,
 					omit: ['summary', 'resolution_notes']
 				});
-				return yield* ctx.transaction([
-					ctx.update.deliveries([
+				return yield* writer.transaction([
+					writer.update.deliveries([
 						{
 							target: { id: record.id, revision: record.revision },
 							set: { status: 'pending', route_id: null }
@@ -56,7 +50,7 @@
 					]),
 					...(alerts.rows.length > 0
 						? [
-								ctx.update.fleet_alerts(
+								writer.update.fleet_alerts(
 									alerts.rows.map((alert) => ({
 										target: alert,
 										set: {
@@ -77,12 +71,12 @@
 {#snippet deliveryActions()}
 	{#if record !== null}
 		<Inline gap="xs" align="center">
-			{#if mayUpdate && record.status === 'failed'}
+			{#if opsCtx !== null && record.status === 'failed'}
 				<Button variant="brand" disabled={action.pending} onclick={requeueFailed}>
 					<Icon name="lucide:rotate-ccw" class="size-3.5" />
 					{t('board.requeue_stop')}
 				</Button>
-			{:else if mayUpdate && record.status === 'delivered' && record.pod_verification_status !== 'verified'}
+			{:else if opsCtx !== null && record.status === 'delivered' && record.pod_verification_status !== 'verified'}
 				<Button variant="brand" disabled={action.pending} onclick={verifyPod}>
 					<Icon name="lucide:badge-check" class="size-3.5" />
 					{t('pod.action_verify')}

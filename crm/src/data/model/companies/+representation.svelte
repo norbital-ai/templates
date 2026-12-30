@@ -5,9 +5,8 @@
 	 * projects and Tasks tabs.
 	 */
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import { Predicate } from 'effect';
-	import type { RecordView } from '@norbital-ai/ui';
 	import {
 		Button,
 		Field,
@@ -24,8 +23,10 @@
 	import Documents from '../../../lib/Documents.svelte';
 	import ResearchView from '../../../lib/ResearchView.svelte';
 
-	let { view, ctx }: { view: RecordView<'companies'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'companies'>; ctx: ModelPageContext<'companies'> } =
+		$props();
 	const t = ctx.t;
+	const salesCtx = $derived(ctx.for('sales'));
 	let creating = $state<'contact' | 'project' | 'potential_project' | 'task' | null>(null);
 
 	const customerFields = [
@@ -53,18 +54,19 @@
 
 	const act = use_act(ctx);
 	const research = () => {
-		if (record === null || act.pending) return;
-		act.run(ctx.run('research_lead', { company: record.id, force: true }));
+		if (salesCtx === null || record === null || act.pending) return;
+		act.run(salesCtx.run('research_lead', { company: record.id, force: true }));
 	};
 	const extractProfile = () => {
-		if (record === null || act.pending) return;
-		act.run(ctx.run('update_requirements', { company: record.id }));
+		if (salesCtx === null || record === null || act.pending) return;
+		act.run(salesCtx.run('update_requirements', { company: record.id }));
 	};
 	const setPotentialProjectStatus = (
+		writer: NonNullable<typeof salesCtx>,
 		row: { readonly id: Id<'potential_projects'>; readonly revision: number },
 		status: 'kept' | 'discarded'
 	) =>
-		ctx.update.potential_projects([
+		writer.update.potential_projects([
 			{ target: { id: row.id, revision: row.revision }, set: { status } }
 		]);
 	const createTitle = $derived(
@@ -79,7 +81,7 @@
 </script>
 
 {#snippet headerActions()}
-	{#if record !== null}
+	{#if salesCtx !== null && record !== null}
 		<Button variant="outline" disabled={act.pending} onclick={research}>
 			<Icon name="lucide:sparkles" class="size-3.5" />
 			{t(record.researched_at == null ? 'lead.research_action' : 'lead.research_again')}
@@ -88,7 +90,7 @@
 {/snippet}
 
 {#snippet profileActions()}
-	{#if record !== null}
+	{#if salesCtx !== null && record !== null}
 		<Button variant="ghost" disabled={act.pending} onclick={extractProfile}>
 			{t('customer.reextract_profile')}
 		</Button>
@@ -118,7 +120,7 @@
 	/>
 {/snippet}
 
-{#snippet body(shown: RecordView)}
+{#snippet body(shown: { readonly mode: 'create' | 'view' | 'edit' })}
 	{#if record !== null}
 		<Form
 			{ctx}
@@ -208,26 +210,39 @@
 
 {#snippet potentialProjects()}
 	{#if record}
-		<Table
-			{ctx}
-			of="potential_projects"
-			key="company-potential-projects"
-			toolbar={{ title: false, new: () => (creating = 'potential_project') }}
-			where={{ company: { eq: record.id } }}
-			order_by={{ rank: 'asc' }}
-			reorder_by="rank"
-			columns={['rank', 'summary', 'status']}
-			actions={[
-				{
-					label: t('potential_projects.keep'),
-					run: (row) => setPotentialProjectStatus(row, 'kept')
-				},
-				{
-					label: t('potential_projects.discard'),
-					run: (row) => setPotentialProjectStatus(row, 'discarded')
-				}
-			]}
-		/>
+		{#if salesCtx !== null}
+			{@const writer = salesCtx}
+			<Table
+				ctx={writer}
+				of="potential_projects"
+				key="company-potential-projects"
+				toolbar={{ title: false, new: () => (creating = 'potential_project') }}
+				where={{ company: { eq: record.id } }}
+				order_by={{ rank: 'asc' }}
+				reorder_by="rank"
+				columns={['rank', 'summary', 'status']}
+				actions={[
+					{
+						label: t('potential_projects.keep'),
+						run: (row) => setPotentialProjectStatus(writer, row, 'kept')
+					},
+					{
+						label: t('potential_projects.discard'),
+						run: (row) => setPotentialProjectStatus(writer, row, 'discarded')
+					}
+				]}
+			/>
+		{:else}
+			<Table
+				{ctx}
+				of="potential_projects"
+				key="company-potential-projects"
+				toolbar={{ title: false, new: false }}
+				where={{ company: { eq: record.id } }}
+				order_by={{ rank: 'asc' }}
+				columns={['rank', 'summary', 'status']}
+			/>
+		{/if}
 	{/if}
 {/snippet}
 

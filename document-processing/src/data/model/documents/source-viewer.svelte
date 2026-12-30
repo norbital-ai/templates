@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { FileRef, Id, Json } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext } from '@norbital-ai/fuselage/page';
 	import { Button, Combobox, EmptyState, Icon, Image, PdfPreview, Spinner } from '@norbital-ai/ui';
 	import { bind_drag, watch } from '@norbital-ai/ui/behaviors';
 	import { observe, observe_once } from '@norbital-ai/ui/effect';
@@ -28,7 +28,7 @@
 		on_select,
 		on_mark
 	}: {
-		ctx: PageContext;
+		ctx: ModelPageContext<'documents'>;
 		sources: readonly Source[];
 		places: readonly Place[];
 		values: ReadonlyMap<string, Json>;
@@ -41,6 +41,7 @@
 		on_mark(spot: { file: Id<'source_files'>; page: number; box: Box }): void;
 	} = $props();
 	const t = ctx.t;
+	const sourceCtx = $derived(ctx.with({ run: ['show_source'] }));
 
 	let chosen = $state<string | null>(null);
 	let turned = $state(1);
@@ -262,7 +263,11 @@
 			{#if source === null || file === null}
 				<EmptyState title={t('viewer.empty')} icon="file" size="fill" />
 			{:else if kind === 'text'}
-				<TextSource {ctx} source={source.id} quote={place?.quote ?? null} />
+				{#if sourceCtx !== null}
+					<TextSource ctx={sourceCtx} source={source.id} quote={place?.quote ?? null} />
+				{:else}
+					<EmptyState title={t('viewer.empty')} icon="file" size="fill" />
+				{/if}
 			{:else if broken === source.id}
 				<EmptyState
 					title={t('viewer.failed')}

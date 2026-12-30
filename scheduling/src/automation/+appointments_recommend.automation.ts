@@ -11,7 +11,8 @@ export default automation({
 	input: {
 		targets: { kind: 'rows', of: 'appointments' }
 	},
-	policies: ['operations'],
+	policies: ['operations_automation'],
+	starters: ['operations'],
 	run: function* ({ targets }, ctx) {
 		const now = DateTime.makeUnsafe(ctx.now);
 		const needs: { readonly a: (typeof targets)[number]; readonly slot: Slot }[] = [];

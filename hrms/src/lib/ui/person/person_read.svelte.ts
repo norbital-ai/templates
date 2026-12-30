@@ -5,8 +5,12 @@ import type { PageContext } from '@norbital-ai/fuselage/page';
  * A person's stints with their dated rows, and their dependants, live: what the profile's tabs show. Call during
  * component initialisation.
  */
+type PersonReadCtx = PageContext<
+	'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager' | '$approval'
+>;
+
 export function personRead(
-	ctx: Pick<PageContext, 'query'>,
+	ctx: Pick<PersonReadCtx, 'query'>,
 	person: () => Id<'employee_profile'> | null
 ) {
 	const id = $derived(person());

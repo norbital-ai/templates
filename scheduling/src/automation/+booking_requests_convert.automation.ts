@@ -8,7 +8,8 @@ export default automation({
 		targets: { kind: 'rows', of: 'booking_requests' }
 	},
 	output: { kind: 'object', fields: { booked: { kind: 'int' }, waiting: { kind: 'int' } } },
-	policies: ['operations'],
+	policies: ['operations_automation'],
+	starters: ['operations'],
 	run: function* ({ targets }, ctx) {
 		if (targets.some((r) => r.status !== 'follow_up'))
 			return yield* ctx.refuse('errors.request_not_follow_up');

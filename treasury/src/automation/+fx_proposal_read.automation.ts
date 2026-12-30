@@ -21,6 +21,7 @@ export default automation({
 	concurrency: { max: 4 },
 	input: { proposal: { kind: 'ref', to: 'fx_proposal', many: true, optional: true } },
 	policies: ['fx_reader'],
+	starters: ['treasury'],
 	run: function* ({ proposal }, ctx) {
 		const { fx_proposal, bank } = yield* Effect.all(
 			{

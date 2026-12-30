@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Field,
@@ -9,8 +9,7 @@
 		Section,
 		Table,
 		use_act,
-		type RecordAction,
-		type RecordView
+		type RecordAction
 	} from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
 	import { payTotals } from '../../../lib/commission-pay.js';
@@ -29,7 +28,13 @@
 	/** Said even at nothing; the rest only where there is some. */
 	const ALWAYS: ReadonlyArray<Figure> = ['earned', 'adjustments', 'amount'];
 
-	let { view, ctx }: { view: RecordView<'commission_runs'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: {
+		view: ModelRecordView<'commission_runs'>;
+		ctx: ModelPageContext<'commission_runs'>;
+	} = $props();
 
 	const run = $derived(view.mode === 'create' ? null : view.record);
 	const month = $derived(
@@ -74,6 +79,7 @@
 	const unresolved = $derived(totals.reduce((count, row) => count + row.unresolved, 0));
 
 	const act = use_act(ctx);
+	const closeCtx = $derived(ctx.with({ update: { commission_runs: ['status'] } }));
 	/** Closing it outright, or asking a commercial manager to. */
 	const closes = $derived(
 		view.mode !== 'create' && view.capabilities?.moves['status']?.includes('closed') === true
@@ -85,7 +91,7 @@
 	);
 	const draft = $derived(run?.status === 'draft' && !run.$approval ? run : null);
 	const recordActions = $derived<readonly RecordAction[]>(
-		draft !== null && closes !== null
+		draft !== null && closes !== null && closeCtx !== null
 			? [
 					{
 						key: 'close',
@@ -104,7 +110,7 @@
 						run: () => {
 							if (act.pending) return;
 							act.run(
-								ctx.update.commission_runs([
+								closeCtx.update.commission_runs([
 									{
 										target: { id: draft.id, revision: draft.revision },
 										set: { status: 'closed' }

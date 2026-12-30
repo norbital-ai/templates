@@ -1,18 +1,16 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Combobox,
 		create_values,
 		Field,
 		Form,
-		open_record,
 		RecordShell,
 		Section,
 		Textarea,
 		type FieldEditor,
 		type InsertOf,
 		type RecordAction,
-		type RecordView,
 		use_enum_text
 	} from '@norbital-ai/ui';
 	import { Grid } from '@norbital-ai/ui/layout';
@@ -22,19 +20,22 @@
 		view,
 		ctx
 	}: {
-		view: RecordView<'document_templates'>;
-		ctx: PageContext;
+		view: ModelRecordView<'document_templates'>;
+		ctx: ModelPageContext<'document_templates'>;
 	} = $props();
 	const words = use_enum_text(() => ctx);
+	const editCtx = $derived(
+		ctx.with({ query: { document_templates: 'default' }, create: ['document_templates'] })
+	);
 	const published = $derived(view.mode !== 'create' && view.record.status === 'published');
-	// a revision opened from the documents page (`open_record`) carries what orders print now: fixed, not asked
+	// a revision opened from the documents page carries what orders print now: fixed, not asked
 	const preset = create_values<InsertOf<'document_templates'>>();
 	const values: Partial<InsertOf<'document_templates'>> = $derived(
 		view.mode === 'create' ? { ...preset, ...view.values } : {}
 	);
 	const drafts = $derived(
-		view.mode !== 'create' && published
-			? ctx.query.document_templates({
+		editCtx !== null && view.mode !== 'create' && published
+			? editCtx.query.document_templates({
 					name: 'default',
 					where: {
 						kind: { eq: view.record.kind },
@@ -47,7 +48,7 @@
 	);
 	// what orders print now is never edited: its next version is, the draft already begun or a new one from it
 	const recordActions = $derived<readonly RecordAction[]>(
-		view.mode !== 'create' && published
+		editCtx !== null && view.mode !== 'create' && published
 			? [
 					{
 						key: 'revise',
@@ -56,8 +57,8 @@
 						disabled: !drafts?.current,
 						run: () => {
 							const draft = [...(drafts?.current?.rows ?? [])].sort(newestFirst)[0];
-							if (draft) open_record('document_templates', draft.id);
-							else reviseTemplate(view.record.kind, view.record.locale, view.record);
+							if (draft) editCtx.open('document_templates', draft.id);
+							else reviseTemplate(editCtx, view.record.kind, view.record.locale, view.record);
 						}
 					}
 				]
@@ -97,7 +98,7 @@
 	record_actions={recordActions}
 	on_done={(o) => {
 		if (view.mode !== 'create' || o.kind !== 'committed' || !o.records[0]) return;
-		open_record(view.model, o.records[0].id);
+		ctx.open('document_templates', o.records[0].id);
 	}}
 	subtitle={['kind', 'locale', 'version']}
 >

@@ -1,5 +1,5 @@
 import { PlainDate, type Id, type Row } from '@norbital-ai/fuselage';
-import type { PageContext } from '@norbital-ai/fuselage/page';
+import type { PageContext, PageContextFor } from '@norbital-ai/fuselage/page';
 import { format } from '@norbital-ai/ui';
 import { DateTime, Duration, Effect, Option } from 'effect';
 import {
@@ -13,11 +13,11 @@ import {
 import type { Reason } from '../service/projection/+service.js';
 import type { Answer, Flag, OpenLine } from '../service/projection/+service.js';
 import {
-	commitmentQueryFor,
 	daysAheadRead,
+	ledgersRead,
+	openLinesRead,
 	othersRead
 } from '../service/stock_availability/+service.js';
-import { stockReads } from '../service/stock_availability/io.js';
 import { pastLinesRead, pastOthersRead } from '../service/past_orders/+service.js';
 import { formatQty, toBaseQty } from '../service/quantities/+service.js';
 import type { Read } from '../service/reads/io.js';
@@ -34,22 +34,73 @@ export {
 } from '../service/reservation/+service.js';
 import type { ReservationExpiry } from '../service/reservation/+service.js';
 
+export type StockViewerCtx = PageContext<
+	| 'manager'
+	| 'finance'
+	| 'sales'
+	| 'sales_all_orders'
+	| 'procurement'
+	| 'procurement_all_orders'
+	| 'logistics'
+	| '$approval'
+>;
+
+export type ReserveCtx = PageContextFor<{
+	query: { order_lines: 'schedule' };
+	update: { order_lines: ['reserved'] };
+}>;
+
 /**
  * The stock read a page may make, with every open line in sums (`othersRead`), so the lines of orders it may not read
  * count without being named, and the days recorded ahead. All
  * together, once all are read, and only whole: a read cut at its limit holds part of the stock or of the open lines, so
  * no figure comes of it and every page that asks is told why.
  */
-export const stockReadFor = (ctx: PageContext, products?: readonly Id<'products'>[]) => {
-	const commitmentsQuery = commitmentQueryFor(
-		Boolean(ctx.catalog?.source_stock_commitments?.fields?.entries)
+export const stockReadFor = (ctx: StockViewerCtx, products?: readonly Id<'products'>[]) => {
+	const fullCommitments = ctx.for(
+		'manager',
+		'finance',
+		'procurement',
+		'procurement_all_orders',
+		'logistics',
+		'$approval'
 	);
-	const reads = {
-		...stockReads(ctx, products, commitmentsQuery),
-		stock_balance_history: ctx.query.stock_balance_history(
-			daysAheadRead(ctx.clock('day').today, products)
-		)
+	const baseReads = {
+		sys_integration: ctx.query.sys_integration(ledgersRead),
+		products: ctx.query.products({
+			name: 'stock',
+			...(products ? { where: { id: { in: products } } } : {}),
+			limit: 10_000
+		}),
+		commercial_settings: ctx.query.commercial_settings({
+			name: 'logistics',
+			where: { code: { eq: 'default' } },
+			limit: 1
+		}),
+		warehouses: ctx.query.warehouses({ name: 'row', limit: 10_000 }),
+		stock_snapshots: ctx.query.stock_snapshots({
+			name: 'row',
+			...(products ? { where: { product: { in: products } } } : {}),
+			aggregate: { by: ['source', 'product', 'warehouse', 'unit'], sum: ['on_hand'] },
+			limit: 10_000
+		}),
+		order_lines: ctx.query.order_lines({
+			...openLinesRead,
+			where: { ...openLinesRead.where, ...(products ? { product: { in: products } } : {}) },
+			as_of: 'approved'
+		})
 	};
+	const fullCommitmentsRead =
+		fullCommitments !== null
+			? fullCommitments.query.source_stock_commitments({ name: 'default', limit: 1000 })
+			: null;
+	const summaryCommitmentsRead =
+		fullCommitments === null
+			? ctx.query.source_stock_commitments({ name: 'summary', limit: 1000 })
+			: null;
+	const historyRead = ctx.query.stock_balance_history(
+		daysAheadRead(ctx.clock('day').today, products)
+	);
 	const sums = ctx.query.order_lines({
 		...othersRead,
 		where: { ...othersRead.where, ...(products ? { product: { in: products } } : {}) }
@@ -58,14 +109,19 @@ export const stockReadFor = (ctx: PageContext, products?: readonly Id<'products'
 		Option.getOrUndefined(
 			Option.all({
 				answer: Option.all({
-					sys_integration: answered(reads.sys_integration),
-					products: answered(reads.products),
-					commercial_settings: answered(reads.commercial_settings),
-					warehouses: answered(reads.warehouses),
-					stock_snapshots: answered(reads.stock_snapshots),
-					order_lines: answered(reads.order_lines),
-					source_stock_commitments: answered(reads.source_stock_commitments),
-					stock_balance_history: answered(reads.stock_balance_history)
+					sys_integration: answered(baseReads.sys_integration),
+					products: answered(baseReads.products),
+					commercial_settings: answered(baseReads.commercial_settings),
+					warehouses: answered(baseReads.warehouses),
+					stock_snapshots: answered(baseReads.stock_snapshots),
+					order_lines: answered(baseReads.order_lines),
+					source_stock_commitments:
+						fullCommitmentsRead !== null
+							? answered(fullCommitmentsRead)
+							: summaryCommitmentsRead !== null
+								? answered(summaryCommitmentsRead)
+								: Option.none(),
+					stock_balance_history: answered(historyRead)
 				}),
 				others: answered(sums)
 			})
@@ -78,7 +134,13 @@ export const stockReadFor = (ctx: PageContext, products?: readonly Id<'products'
 			return found && !cut(found) ? found : undefined;
 		},
 		get error(): { readonly message: string } | undefined {
-			const failed = [...Object.values(reads), sums].find(({ error }) => error);
+			const failed = [
+				...Object.values(baseReads),
+				...(fullCommitmentsRead ? [fullCommitmentsRead] : []),
+				...(summaryCommitmentsRead ? [summaryCommitmentsRead] : []),
+				historyRead,
+				sums
+			].find(({ error }) => error);
 			if (failed) return failed.error;
 			const found = all();
 			return found && cut(found) ? { message: ctx.t('stock.availability.incomplete') } : undefined;
@@ -88,10 +150,10 @@ export const stockReadFor = (ctx: PageContext, products?: readonly Id<'products'
 const answered = <A>(read: Read<A, unknown>) => Option.fromUndefinedOr(read.current);
 
 /** The lines planned on past days, as far as the reader may open their orders. */
-export const pastLinesFor = (ctx: PageContext, ...asked: Parameters<typeof pastLinesRead>) =>
+export const pastLinesFor = (ctx: StockViewerCtx, ...asked: Parameters<typeof pastLinesRead>) =>
 	ctx.query.order_lines(pastLinesRead(...asked));
 /** Every line planned on those days in sums, which counts the lines of orders the reader may not open. */
-export const pastOthersFor = (ctx: PageContext, ...asked: Parameters<typeof pastOthersRead>) =>
+export const pastOthersFor = (ctx: StockViewerCtx, ...asked: Parameters<typeof pastOthersRead>) =>
 	ctx.query.order_lines(pastOthersRead(...asked));
 
 const ONE_READ = Duration.minutes(10);
@@ -130,9 +192,13 @@ export const othersName = (
  * of others stays a number.
  */
 export const orderTotalsFor = (ctx: PageContext, ids: readonly Id<'orders'>[]) => {
-	const readable = ctx.catalog?.orders;
-	return ids.length > 0 && readable && readable.query === undefined
-		? ctx.query.orders({ name: 'in_all', where: { id: { in: ids.slice(0, 500) } }, limit: 500 })
+	const totalsCtx = ctx.with({ query: { orders: 'in_all' } });
+	return ids.length > 0 && totalsCtx !== null
+		? totalsCtx.query.orders({
+				name: 'in_all',
+				where: { id: { in: ids.slice(0, 500) } },
+				limit: 500
+			})
 		: null;
 };
 export const orderInAll = (
@@ -224,7 +290,7 @@ export const flagText = (
  * again first, so the write names its latest revision and adds to what is reserved now.
  */
 export const reserve = (
-	ctx: PageContext,
+	ctx: ReserveCtx,
 	/** The change for each line, in the stock's unit; below zero lets go. */
 	changes: readonly { readonly line: Id<'order_lines'>; readonly by: ScaledDecimal }[],
 	unit: string | null

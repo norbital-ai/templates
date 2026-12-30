@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		enum_text,
@@ -9,35 +9,40 @@
 		format,
 		Icon,
 		Image,
-		open_record,
 		Popover,
 		RecordShell,
 		Section,
 		Spinner,
 		Surface,
-		type BadgeVariant,
-		type RecordView
+		type BadgeVariant
 	} from '@norbital-ai/ui';
 	import { Cluster, Frame, Grid, Inline, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
-	import { isController } from '../../../../../service/dispatch/+service.js';
 	import { isMessageKey } from '../../../../../lib/format.js';
 
-	let { ctx, view }: { ctx: PageContext; view: RecordView<'photo_evidence'> } = $props();
+	let {
+		ctx,
+		view
+	}: { ctx: ModelPageContext<'photo_evidence'>; view: ModelRecordView<'photo_evidence'> } =
+		$props();
 	const t = ctx.t;
 	const tk = (key: string) => (isMessageKey(key) ? ctx.t(key) : key);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const values = $derived(view.mode === 'create' ? view.values : {});
-	const controller = $derived(isController(ctx));
+	const controllerCtx = $derived(ctx.for('field_ops_controller'));
+	const controllerView = $derived(controllerCtx !== null ? view.for(controllerCtx) : null);
+	const controllerRecord = $derived(
+		controllerView !== null && controllerView.mode !== 'create' ? controllerView.record : null
+	);
 
 	let opened = $state<{ name: string; url: string } | null>(null);
 
 	const matchedIds = $derived<readonly Id<'photo_evidence'>[]>(
-		!controller || record === null ? [] : (record.matched_evidence_ids ?? [])
+		controllerRecord === null ? [] : (controllerRecord.matched_evidence_ids ?? [])
 	);
 	const matchedQuery = $derived(
-		matchedIds.length === 0
+		controllerCtx === null || matchedIds.length === 0
 			? null
-			: ctx.query.photo_evidence({
+			: controllerCtx.query.photo_evidence({
 					name: 'matched',
 					where: { id: { in: matchedIds } },
 					limit: 25
@@ -79,9 +84,9 @@
 		{ctx}
 		of="photo_evidence"
 		id={record.id}
-		{...controller && record.inspection != null
+		{...controllerRecord != null
 			? {
-					subtitle: enum_text(record.inspection, {
+					subtitle: enum_text(controllerRecord.inspection, {
 						t: tk,
 						model: 'photo_evidence',
 						field: 'inspection'
@@ -92,8 +97,9 @@
 		{#snippet children(shown)}
 			{#if shown.mode !== 'create'}
 				{@const r = shown.record}
-				{@const flags = r.flags ?? []}
-				{@const inspection = r.inspection}
+				{@const cr = controllerRecord}
+				{@const flags = cr?.flags ?? []}
+				{@const inspection = cr?.inspection}
 				{@const hasMissingGps = flags.includes('missing_geolocation')}
 				{@const hasLocationMismatch = flags.includes('location_mismatch')}
 				<Split
@@ -104,7 +110,7 @@
 					gap="md"
 					switch_labels={[
 						t('models.photo_evidence.singular'),
-						controller ? t('component.evidence_facts') : t('component.photo_details')
+						controllerCtx !== null ? t('component.evidence_facts') : t('component.photo_details')
 					]}
 				>
 					{#snippet start()}
@@ -136,7 +142,7 @@
 					{#snippet end()}
 						<Scroll name={t('component.evidence_facts')} size="fill">
 							<Stack gap="md">
-								{#if controller && inspection != null}
+								{#if controllerCtx !== null && cr != null && inspection != null}
 									<Section
 										first
 										icon="lucide:shield-check"
@@ -170,7 +176,7 @@
 																		<Icon name="lucide:info" class="size-4" />
 																	</Popover.Trigger>
 																	<Popover.Content max_width={384} class="text-sm wrap-anywhere">
-																		{r.inspection_failure_reason ?? t('component.not_recorded')}
+																		{cr.inspection_failure_reason ?? t('component.not_recorded')}
 																	</Popover.Content>
 																</Popover.Root>
 															{/if}
@@ -203,12 +209,12 @@
 														</dd>
 													</Stack>
 												{/if}
-												{#if r.inspection_failed_at != null}
+												{#if cr.inspection_failed_at != null}
 													<Stack gap="xs">
 														<dt class="text-label text-muted-foreground">
 															{t('models.photo_evidence.fields.inspection_failed_at')}
 														</dt>
-														<dd class="text-sm">{formatInstant(r.inspection_failed_at)}</dd>
+														<dd class="text-sm">{formatInstant(cr.inspection_failed_at)}</dd>
 													</Stack>
 												{/if}
 											</Grid>
@@ -248,7 +254,7 @@
 																align="center"
 																justify="between"
 																class="w-full text-left"
-																onclick={() => open_record('photo_evidence', match.id)}
+																onclick={() => controllerCtx.open('photo_evidence', match.id)}
 															>
 																<Inline gap="sm" align="center" class="min-w-0">
 																	<Image
@@ -290,7 +296,7 @@
 								>
 									{#snippet children()}
 										<Section
-											first={!controller || inspection == null}
+											first={controllerCtx === null || inspection == null}
 											icon="lucide:info"
 											name="details"
 											title={t('component.photo_details')}

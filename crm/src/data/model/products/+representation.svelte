@@ -1,9 +1,10 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import type { RecordSection, RecordView } from '@norbital-ai/ui';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
+	import type { RecordSection } from '@norbital-ai/ui';
 	import { RecordShell } from '@norbital-ai/ui';
 
-	let { view, ctx }: { view: RecordView<'products'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'products'>; ctx: ModelPageContext<'products'> } =
+		$props();
 	const t = ctx.t;
 	const fields = ['name', 'category', 'active', 'summary', 'fit_criteria'] as const;
 	const sections: RecordSection[] = [

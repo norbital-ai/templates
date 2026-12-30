@@ -1,12 +1,11 @@
 <script lang="ts">
-	import { canManageHr } from '../../../service/hr_access/+service.js';
 	/**
 	 * Workforce health for one legal entity (headcount in force today and twelve months of turnover and hire rate,
 	 * derived from the first and last days of its stints held in those months, never stored) and one profile per person
 	 * employed there.
 	 */
 	import { PlainDate, type FileRef } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell, Columns, Scroll, Split, Stack } from '@norbital-ai/ui/layout';
 	import { DescriptionHint, Chart, EmptyState, Table, Tabs } from '@norbital-ai/ui';
 	import CompanyScope from '../../../lib/ui/scopes/company_picker.svelte';
@@ -14,7 +13,8 @@
 	import { BigDecimal, DateTime } from 'effect';
 	import ProfileAvatar from '../../../data/model/employee_profile/profile_avatar.svelte';
 	import { profilePhoto } from '../../../data/model/employee_profile/profile_photo.js';
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'hr_controller/people', 'people'> } = $props();
+	const canCreate = $derived(ctx.with({ create: ['employee_profile'] }) !== null);
 
 	const clock = ctx.clock('day');
 	const scope = companyScope(ctx);
@@ -189,7 +189,7 @@
 				key={`people-${scope.id}`}
 				toolbar={{
 					title: ctx.t('app.people.profiles_title'),
-					new: canManageHr(ctx)
+					new: canCreate
 				}}
 				where={{
 					employment: {

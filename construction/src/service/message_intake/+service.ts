@@ -29,14 +29,14 @@ export const INTAKE_LIMITS = {
 const UNHEARD: readonly Row<'project_messages'>['transcription'][] = ['failed', 'unavailable'];
 
 /** The messages someone must act on: no project was found, the voice note was not heard, or no updates were extracted. */
-export const needsAttention: Where<'project_messages'> = {
+export const needsAttention = {
 	classification: { ne: 'ignored' },
 	or: [
 		{ classification: { eq: 'review' }, project_id: { is_null: true } },
 		{ transcription: { in: UNHEARD } },
 		{ extraction_status: { eq: 'failed' } }
 	]
-};
+} as const satisfies Where<'project_messages'>;
 
 /**
  * What files a message again: its voice note is heard again if it was not, then its project's updates are extracted, or

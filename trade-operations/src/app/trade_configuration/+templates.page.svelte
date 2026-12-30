@@ -1,8 +1,8 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import type { Row } from '@norbital-ai/fuselage';
-	let { ctx }: { ctx: PageContext } = $props();
-	import { Badge, Table, open_record } from '@norbital-ai/ui';
+	let { ctx }: { ctx: AppPageContext<'trade_configuration', 'templates'> } = $props();
+	import { Badge, Table } from '@norbital-ai/ui';
 	import { AppShell, Stack } from '@norbital-ai/ui/layout';
 	import { newestFirst } from '../../lib/order-document/order-document.js';
 	import { reviseTemplate } from '../../lib/order-document/revise.js';
@@ -102,9 +102,9 @@
 		]}
 		on_open={(row) => {
 			const { current, draft } = slot(row.kind, row.locale);
-			if (current) open_record('document_templates', current.id);
-			else if (draft) open_record('document_templates', draft.id);
-			else reviseTemplate(row.kind, row.locale, undefined);
+			if (current) ctx.open('document_templates', current.id);
+			else if (draft) ctx.open('document_templates', draft.id);
+			else reviseTemplate(ctx, row.kind, row.locale, undefined);
 		}}
 		toolbar={{ title: false, description: ctx.t('settings.documents.help'), new: false }}
 	/>

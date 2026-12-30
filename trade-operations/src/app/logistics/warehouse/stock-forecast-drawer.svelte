@@ -3,7 +3,6 @@
 	// reserved goods are managed.
 	import { untrack } from 'svelte';
 	import { PlainDate } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		DECIMAL_ZERO,
 		addDecimal,
@@ -23,7 +22,6 @@
 		Sheet,
 		Table,
 		format,
-		open_record,
 		type Col,
 		Icon,
 		Tabs
@@ -41,7 +39,8 @@
 		reservationExpiry,
 		shownText,
 		shownUnit,
-		type ReservationKind
+		type ReservationKind,
+		type StockViewerCtx
 	} from '../../../lib/cover.js';
 	import { dayFigures, type Showing } from '../../../service/delivery_board/+service.js';
 	import {
@@ -84,7 +83,7 @@
 		reservation_release_days = null,
 		on_close
 	}: {
-		ctx: PageContext;
+		ctx: StockViewerCtx;
 		product: ProductStock;
 		/** Resolves a canonical warehouse key (`warehouse:<id>`) to its display name, including past-only warehouses. */
 		region_label?: ((regionKey: string | null) => string | null) | undefined;
@@ -133,19 +132,17 @@
 
 	// every past day a sheet can open on, and the day before the first of them: the product's months, and no further back
 	const historyRead = $derived(
-		ctx.catalog?.stock_balance_history
-			? ctx.query.stock_balance_history(
-					pastDaysRead(PlainDate.addDays(today, -BOOK_DAYS - 1), today, {
-						source: product.source_id,
-						product: product.$id
-					})
-				)
-			: null
+		ctx.query.stock_balance_history(
+			pastDaysRead(PlainDate.addDays(today, -BOOK_DAYS - 1), today, {
+				source: product.source_id,
+				product: product.$id
+			})
+		)
 	);
-	const history = $derived(historyRead?.current?.rows ?? []);
+	const history = $derived(historyRead.current?.rows ?? []);
 	/** A past that was read in part says too little to show: then no past day is known. */
 	const known = $derived(
-		historyRead?.current && !historyRead.current.next
+		historyRead.current && !historyRead.current.next
 			? knownThrough(product.parts.days_read_at, ctx.tz)
 			: null
 	);
@@ -517,9 +514,7 @@
 					until: short.at(-1)?.until ?? null
 				};
 	};
-	const canTransfer = $derived(
-		Boolean(ctx.actor?.kind === 'member' && (ctx.actor.admin || ctx.policies.includes('manager')))
-	);
+	const canTransfer = $derived(ctx.for('manager') !== null);
 	const actionsOf = (row: SheetRow) => {
 		const found = sheet.told.get(row.$id);
 		const [delivery] = found?.deliveries ?? [];
@@ -577,7 +572,7 @@
 	};
 	const openOrder = (row: SheetRow) => {
 		on_close();
-		if (row.orderId) open_record('orders', row.orderId);
+		if (row.orderId) ctx.open('orders', row.orderId);
 	};
 	const inUnit = (text: string) => (unitName ? `${text} (${unitName})` : text);
 	const columns = $derived<readonly Col<(typeof shownRows)[number]>[]>([

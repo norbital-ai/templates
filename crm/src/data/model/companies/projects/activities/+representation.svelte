@@ -3,15 +3,17 @@
 	 * An activity: meetings and recordings open in `MeetingActivity`; notes, calls, milestones and
 	 * messages open in `RecordShell` with any voice-note audio shown inline (no single-file tab).
 	 */
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import type { RecordSection, RecordView } from '@norbital-ai/ui';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
+	import type { RecordSection } from '@norbital-ai/ui';
 	import ActivityCreate from '../../../../../lib/ActivityCreate.svelte';
 	import MeetingActivity from '../../../../../lib/MeetingActivity.svelte';
 	import { Badge, Field, Form, RecordShell, Section, Show } from '@norbital-ai/ui';
 	import { Column, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 
-	let { view, ctx }: { view: RecordView<'activities'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'activities'>; ctx: ModelPageContext<'activities'> } =
+		$props();
 	const t = ctx.t;
+	const salesCtx = $derived(ctx.for('sales'));
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const isMessage = $derived(record?.kind === 'message');
 	const fields = $derived([
@@ -59,7 +61,7 @@
 	const voiceRecordings = $derived(voiceNoteQuery?.current?.rows ?? []);
 </script>
 
-{#snippet messageBody(shown: RecordView)}
+{#snippet messageBody(shown: { readonly mode: 'create' | 'view' | 'edit' })}
 	{#if record !== null}
 		<Form
 			{ctx}
@@ -141,7 +143,7 @@
 {:else}
 	<RecordShell {ctx} of="activities" mode="create" values={view.values} {sections} {fields}>
 		{#snippet children()}
-			<ActivityCreate {ctx} values={view.values} />
+			{#if salesCtx !== null}<ActivityCreate ctx={salesCtx} values={view.values} />{/if}
 		{/snippet}
 	</RecordShell>
 {/if}

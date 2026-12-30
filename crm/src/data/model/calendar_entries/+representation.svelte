@@ -1,17 +1,19 @@
 <script lang="ts">
-	import type { RecordView } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		EmptyState,
 		RecordShell,
 		Timeline,
 		enum_text,
 		format,
-		open_record,
 		type TimelineEntry
 	} from '@norbital-ai/ui';
 	import { Scroll } from '@norbital-ai/ui/layout';
-	let { view, ctx }: { view: RecordView<'calendar_entries'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'calendar_entries'>; ctx: ModelPageContext<'calendar_entries'> } =
+		$props();
 	const t = ctx.t;
 	const words: { t(key: string): string } = ctx;
 	const record = $derived(view.mode !== 'create' ? view.record : null);
@@ -71,7 +73,7 @@
 						}
 					}
 				: {}),
-			interaction: { kind: 'pick', onpick: () => open_record('activities', row.id) }
+			interaction: { kind: 'pick', onpick: () => ctx.open('activities', row.id) }
 		}))
 	);
 </script>

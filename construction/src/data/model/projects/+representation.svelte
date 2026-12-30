@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Field,
 		Form,
@@ -9,8 +9,7 @@
 		Section,
 		Sheet,
 		Table,
-		type InsertOf,
-		type RecordView
+		type InsertOf
 	} from '@norbital-ai/ui';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
 	import type { IFCViewerFocus } from '../../../lib/viewer/types.js';
@@ -19,8 +18,14 @@
 	import ProjectFinanceTab from './ProjectFinanceTab.svelte';
 	import ProjectProgrammeTab from './ProjectProgrammeTab.svelte';
 
-	let { view, ctx }: { view: RecordView<'projects'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'projects'>; ctx: ModelPageContext<'projects'> } =
+		$props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
+	const createFileCtx = $derived(ctx.with({ create: ['project_files'] }));
+	const createTaskCtx = $derived(ctx.with({ create: ['tasks'] }));
+	const createContractCtx = $derived(ctx.with({ create: ['contracts'] }));
+	const createAdhocCostCtx = $derived(ctx.with({ create: ['adhoc_costs'] }));
+	const createLogCtx = $derived(ctx.with({ create: ['sustainability_logs'] }));
 	const day = ctx.clock('day');
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const id = $derived(record?.id);
@@ -160,7 +165,7 @@
 			order_by={{ updated_at: 'desc' }}
 			toolbar={{
 				title: t('project_files.register_title'),
-				new: ctx.catalog?.project_files?.create ? () => (createSheet = { kind: 'file' }) : false
+				new: createFileCtx ? () => (createSheet = { kind: 'file' }) : false
 			}}
 			columns={[
 				'document_number',
@@ -233,25 +238,25 @@
 {/if}
 
 <Sheet open={createSheet !== null} on_open_change={(open) => !open && (createSheet = null)}>
-	{#if createSheet?.kind === 'file' && id}
+	{#if createSheet?.kind === 'file' && id && createFileCtx}
 		<RecordShell
-			{ctx}
+			ctx={createFileCtx}
 			of="project_files"
 			mode="create"
 			values={{ project_id: id }}
 			on_done={() => (createSheet = null)}
 		/>
-	{:else if createSheet?.kind === 'task'}
+	{:else if createSheet?.kind === 'task' && createTaskCtx}
 		<RecordShell
-			{ctx}
+			ctx={createTaskCtx}
 			of="tasks"
 			mode="create"
 			values={createSheet.values}
 			on_done={() => (createSheet = null)}
 		/>
-	{:else if createSheet?.kind === 'contract' && id}
+	{:else if createSheet?.kind === 'contract' && id && createContractCtx}
 		<RecordShell
-			{ctx}
+			ctx={createContractCtx}
 			of="contracts"
 			mode="create"
 			values={{
@@ -262,17 +267,17 @@
 			}}
 			on_done={() => (createSheet = null)}
 		/>
-	{:else if createSheet?.kind === 'adhoc_cost' && id}
+	{:else if createSheet?.kind === 'adhoc_cost' && id && createAdhocCostCtx}
 		<RecordShell
-			{ctx}
+			ctx={createAdhocCostCtx}
 			of="adhoc_costs"
 			mode="create"
 			values={{ project_id: id }}
 			on_done={() => (createSheet = null)}
 		/>
-	{:else if createSheet?.kind === 'sustainability_log' && id}
+	{:else if createSheet?.kind === 'sustainability_log' && id && createLogCtx}
 		<RecordShell
-			{ctx}
+			ctx={createLogCtx}
 			of="sustainability_logs"
 			mode="create"
 			values={{ project_id: id }}

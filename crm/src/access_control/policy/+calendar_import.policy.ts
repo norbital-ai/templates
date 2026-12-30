@@ -2,6 +2,7 @@ import { policy } from '@norbital-ai/fuselage';
 
 /** The `google_calendar` read: file each member's calendar events as entries, naming their account and owner. */
 export default policy({
+	audience: 'system',
 	description: 'Files the events read from members’ Google Calendars as calendar entries.',
 	grants: {
 		calendar_entries: { read: true, create: {}, update: {} },

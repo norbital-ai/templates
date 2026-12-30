@@ -1,6 +1,7 @@
 import { policy } from '@norbital-ai/fuselage';
 
 export default policy({
+	audience: 'system',
 	description:
 		'The WhatsApp envoy may read every site and job assignment and update any one: its status and summary, the photos sent and the messages they came in.',
 	grants: {

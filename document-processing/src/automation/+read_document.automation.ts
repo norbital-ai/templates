@@ -181,6 +181,7 @@ export default automation({
 	on: [{ model: 'source_files', verbs: ['create', 'delete'] }],
 	batch: '1s',
 	policies: ['reading'],
+	starters: ['document_processing', 'document_review'],
 	concurrency: { max: 8 },
 	run: function* ({ document }, ctx) {
 		if (document == null) {

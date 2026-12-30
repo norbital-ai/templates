@@ -12,10 +12,10 @@ const claimUpdateColumns = ['quantity', 'incurred_on', 'evidence_file'] as const
 const leaveColumns = ['employment_id', 'catalog_code', 'evidence_file'] as const;
 const leaveUpdateColumns = ['catalog_code', 'evidence_file'] as const;
 export default policy({
+	audience: 'member',
+	extends: ['employee'],
 	description:
 		'Optional leave and claim requests for the linked employee. No team receives this by default.',
-	// the leave form asks the server what a request takes; the call checks its caller against the person
-	capabilities: { automations: ['leave_days'] },
 	grants: {
 		// Ref fields require a readable target. Do not expose payroll terms through the link.
 		entity: { queries: { self_service: { where: { employment: { some: OWN_EMPLOYMENT } } } } },

@@ -1,6 +1,10 @@
 <script lang="ts">
 	import type { FileRef, Json } from '@norbital-ai/fuselage';
-	import { file_ref, type PageContext } from '@norbital-ai/fuselage/page';
+	import {
+		file_ref,
+		type ModelPageContext,
+		type ModelRecordView
+	} from '@norbital-ai/fuselage/page';
 	import {
 		Button,
 		Dialog,
@@ -21,7 +25,6 @@
 		use_act,
 		use_record_controller,
 		type RecordAction,
-		type RecordView,
 		type Value as FieldValue
 	} from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
@@ -45,11 +48,16 @@
 	let {
 		view,
 		ctx
-	}: { view: Exclude<RecordView<'documents'>, { mode: 'create' }>; ctx: PageContext } = $props();
+	}: {
+		view: Exclude<ModelRecordView<'documents'>, { mode: 'create' }>;
+		ctx: ModelPageContext<'documents'>;
+	} = $props();
 	const t = ctx.t;
 	const prefix = $props.id();
 	const act = use_act(ctx);
 	const controller = use_record_controller();
+	const processCtx = $derived(ctx.for('document_processing', 'document_review'));
+	const reviewCtx = $derived(ctx.for('document_review'));
 
 	const record = $derived(view.record);
 	const id = $derived(record.id);
@@ -105,15 +113,20 @@
 	);
 
 	const target = $derived({ id, revision: record.revision });
-	const readAgain = () => act.run(ctx.run('read_document', { document: id }));
+	const readAgain = () => {
+		if (processCtx === null) return;
+		act.run(processCtx.run('read_document', { document: id }));
+	};
 	const save = (
 		set: { corrections?: typeof corrections; places?: readonly Place[] },
 		saved: string
-	) =>
-		act.run(ctx.update.documents([{ target, set }]), {
+	) => {
+		if (processCtx === null) return;
+		act.run(processCtx.update.documents([{ target, set }]), {
 			saved,
 			then: () => (marking = null)
 		});
+	};
 
 	const correct = (value: Value, next: FieldValue) => {
 		const listEdit =
@@ -218,15 +231,20 @@
 		Schema.Struct({ id: Schema.String, name: Schema.String, mime: Schema.String })
 	);
 	function addFiles(next: FieldValue) {
+		if (processCtx === null) return;
 		const files: FileRef[] = [next].flat().flatMap((one) => (isFile(one) ? [file_ref(one)] : []));
 		if (files.length === 0) return;
 		act.run(
-			ctx.create.source_files(files.map((file) => ({ document_id: id, title: file.name, file }))),
+			processCtx.create.source_files(
+				files.map((file) => ({ document_id: id, title: file.name, file }))
+			),
 			{ saved: t('files.added') }
 		);
 	}
 
-	const removeFile = (file: (typeof sources)[number]) =>
+	const removeFile = (file: (typeof sources)[number]) => {
+		const writer = processCtx;
+		if (writer === null) return;
 		fork(
 			confirm_action({
 				title: t('files.remove_title', { name: file.title }),
@@ -235,21 +253,23 @@
 			}).pipe(
 				Effect.map((yes) => {
 					if (yes)
-						act.run(ctx.delete.source_files([{ target: file }]), {
+						act.run(writer.delete.source_files([{ target: file }]), {
 							saved: t('files.removed')
 						});
 				})
 			)
 		);
+	};
 
 	const closeDecision = () => {
 		deciding = null;
 		note = '';
 	};
 
-	const decide = (status: 'approved' | 'rejected' | 'needs_review') =>
+	const decide = (status: 'approved' | 'rejected' | 'needs_review') => {
+		if (reviewCtx === null) return;
 		act.run(
-			ctx.update.documents([
+			reviewCtx.update.documents([
 				{ target, set: { status, ...(note.trim() === '' ? {} : { review_note: note.trim() }) } }
 			]),
 			{
@@ -257,6 +277,7 @@
 				then: closeDecision
 			}
 		);
+	};
 	const approve = () =>
 		checks.some((check) => check.status === 'fail') ? (deciding = 'approved') : decide('approved');
 
@@ -301,7 +322,7 @@
 	const recordActions = $derived.by<readonly RecordAction[]>(() => {
 		if (view.mode !== 'view') return [];
 		const list: RecordAction[] = [];
-		if (moves.includes('approved')) {
+		if (reviewCtx !== null && moves.includes('approved')) {
 			list.push({
 				key: 'approve',
 				icon: 'lucide:check',
@@ -312,7 +333,7 @@
 				}
 			});
 		}
-		if (closed && moves.includes('needs_review')) {
+		if (reviewCtx !== null && closed && moves.includes('needs_review')) {
 			list.push({
 				key: 'reopen',
 				icon: 'lucide:rotate-ccw',
@@ -321,7 +342,7 @@
 				run: () => decide('needs_review')
 			});
 		}
-		if (mayCorrect && record.status === 'needs_review') {
+		if (processCtx !== null && mayCorrect && record.status === 'needs_review') {
 			list.push({
 				key: 'read-again',
 				icon: 'lucide:scan-text',
@@ -335,7 +356,7 @@
 				run: readAgain
 			});
 		}
-		if (moves.includes('rejected')) {
+		if (reviewCtx !== null && moves.includes('rejected')) {
 			list.push({
 				key: 'reject',
 				icon: 'lucide:ban',
@@ -482,7 +503,7 @@
 
 {#snippet fileActions(shown: { readonly id: string } | null)}
 	{@const file = sources.find((one) => one.id === shown?.id)}
-	{#if mayMark && !closed}
+	{#if processCtx !== null && mayMark && !closed}
 		{#if file !== undefined}
 			<Button
 				variant="ghost"
@@ -495,7 +516,7 @@
 			</Button>
 		{/if}
 		<FileInput
-			{ctx}
+			ctx={processCtx}
 			name="source_files.file"
 			kind={{ ...SOURCE_FILE, many: true }}
 			value={[]}

@@ -6,16 +6,7 @@
 	 */
 	import type { PageContext } from '@norbital-ai/fuselage/page';
 	import type { WriteInput, Id } from '@norbital-ai/fuselage';
-	import {
-		Button,
-		Combobox,
-		FieldControl,
-		format,
-		open_record,
-		Sheet,
-		Tabs,
-		use_act
-	} from '@norbital-ai/ui';
+	import { Button, Combobox, FieldControl, format, Sheet, Tabs, use_act } from '@norbital-ai/ui';
 	import { Grid } from '@norbital-ai/ui/layout';
 	import { DateTime } from 'effect';
 	import { jsonObject } from '../../../service/foundation/+service.js';
@@ -27,7 +18,11 @@
 		ctx,
 		companyId,
 		open = $bindable(false)
-	}: { ctx: PageContext; companyId: Id<'entity'>; open?: boolean } = $props();
+	}: {
+		ctx: PageContext<'entity_hr_controller' | 'hr_controller' | 'hr_manager'>;
+		companyId: Id<'entity'>;
+		open?: boolean;
+	} = $props();
 
 	const today = ctx.clock().today;
 	const payGroups = $derived(
@@ -172,7 +167,7 @@
 				if (outcome.kind !== 'committed') return;
 				open = false;
 				const created = outcome.records.find((r) => r.model === 'payroll_run');
-				if (created) open_record('payroll_run', created.id);
+				if (created) ctx.open('payroll_run', created.id);
 			}
 		});
 	const runOnCycle = () => {

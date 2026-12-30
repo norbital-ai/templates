@@ -52,6 +52,7 @@ export default automation({
 		{ model: 'jurisdiction_change' }
 	],
 	policies: ['payroll_execution'],
+	starters: ['entity_hr_controller', 'hr_controller', 'hr_manager'],
 	concurrency: { max: 1 },
 	// a task HR edited while its year was read is worked out again
 	retry: { attempts: 3, backoff: '10s' },

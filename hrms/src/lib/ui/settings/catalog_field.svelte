@@ -20,7 +20,9 @@
 		law,
 		leftOf = () => null
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<
+			'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager' | '$approval'
+		>;
 		of:
 			| 'adhoc_catalog'
 			| 'claim_catalog'

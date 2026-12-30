@@ -25,7 +25,7 @@
 		balanceId,
 		onclose
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<'entity_hr_controller' | 'hr_controller'>;
 		employeeId: Id<'employee_profile'>;
 		balanceId: Id<'employee_balance'>;
 		onclose: () => void;

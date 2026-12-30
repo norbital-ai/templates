@@ -1,8 +1,8 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { Table } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'purchasing', 'facility_forms'> } = $props();
 	const t = ctx.t;
 	const packLocale = $derived<'en' | 'zh'>(ctx.locale.startsWith('zh') ? 'zh' : 'en');
 </script>

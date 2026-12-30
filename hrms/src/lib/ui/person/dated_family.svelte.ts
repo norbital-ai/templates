@@ -81,8 +81,12 @@ const parameterRows = factRows(
  * what the enclosing form's one Save writes for them. A statutory parameter is one the law of the stint's company
  * declares. Call during component initialisation.
  */
+type DatedFamilyCtx = PageContext<
+	'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager' | '$approval'
+>;
+
 export function datedFamily(
-	ctx: PageContext,
+	ctx: DatedFamilyCtx,
 	of: 'contract_terms' | 'statutory_parameters',
 	read: PersonRead
 ) {
@@ -168,19 +172,21 @@ export function datedFamily(
 		},
 		/** What the form's Save writes for the family. */
 		writes: () => {
+			const writeCtx = ctx.for('entity_hr_controller', 'hr_controller', 'hr_manager');
+			if (writeCtx === null) return [];
 			if (of === 'contract_terms') {
 				const rows = termsRows(all());
 				return [
-					ctx.create.contract_terms(rows.create),
-					ctx.update.contract_terms(rows.update),
-					ctx.delete.contract_terms(rows.delete)
+					writeCtx.create.contract_terms(rows.create),
+					writeCtx.update.contract_terms(rows.update),
+					writeCtx.delete.contract_terms(rows.delete)
 				];
 			}
 			const rows = parameterRows(all());
 			return [
-				ctx.create.statutory_parameters(rows.create),
-				ctx.update.statutory_parameters(rows.update),
-				ctx.delete.statutory_parameters(rows.delete)
+				writeCtx.create.statutory_parameters(rows.create),
+				writeCtx.update.statutory_parameters(rows.update),
+				writeCtx.delete.statutory_parameters(rows.delete)
 			];
 		},
 		/** What keeps the family from being saved: a fact still being typed, such as a rate without its amount. */

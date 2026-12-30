@@ -3,7 +3,7 @@
 	 * A pay group: its name, the day it is true as of and its schedule, which the record's one Save stores as the model
 	 * holds it.
 	 */
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Editor,
 		Field,
@@ -13,15 +13,15 @@
 		type FieldEditor,
 		type Fields,
 		type FieldView,
-		type Kind,
-		type RecordView
+		type Kind
 	} from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
 	import { jsonObject } from '../../../../service/foundation/+service.js';
 	import { paidPeriods, undatedChanges } from '../../../../lib/ui/payroll/paid_period.svelte.js';
 	import { scheduleSummary } from '../../../../lib/ui/payroll/schedule_summary.js';
 
-	let { view, ctx }: { view: RecordView<'pay_group'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'pay_group'>; ctx: ModelPageContext<'pay_group'> } =
+		$props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
 	const paid = paidPeriods(ctx);
 	const fixedEntity = $derived(

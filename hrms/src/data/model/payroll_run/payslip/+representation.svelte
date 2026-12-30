@@ -1,7 +1,7 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import { Exit, Schema } from 'effect';
-	import { enum_text, format, Icon, RecordShell, Tooltip, type RecordView } from '@norbital-ai/ui';
+	import { enum_text, format, Icon, RecordShell, Tooltip } from '@norbital-ai/ui';
 	import { Inline, Stack } from '@norbital-ai/ui/layout';
 	import {
 		emptyPayslipBreakdown,
@@ -14,7 +14,8 @@
 
 	const signedValue = (line: Line) => (line.direction === 'DEDUCT' ? -line.amount : line.amount);
 
-	let { view, ctx }: { view: RecordView<'payslip'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'payslip'>; ctx: ModelPageContext<'payslip'> } =
+		$props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
 	const breakdownState = $derived.by(() => {
 		if (record === null) return { ok: true as const, value: emptyPayslipBreakdown };

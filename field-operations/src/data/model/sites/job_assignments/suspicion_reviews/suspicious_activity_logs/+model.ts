@@ -1,4 +1,4 @@
-import { model, msg, sha256_hex } from '@norbital-ai/fuselage';
+import { model, msg, sha256_hex, type Notice } from '@norbital-ai/fuselage';
 import * as Effect from 'effect/Effect';
 
 export default model('suspicious_activity_logs', {
@@ -147,7 +147,7 @@ export default model('suspicious_activity_logs', {
 			});
 			const titleOf = new Map(jobs.rows.map((job) => [job.id, job.title]));
 			yield* ctx.notify(
-				logs.map((log) => {
+				logs.map((log): Notice<'field_ops_controller'> => {
 					const jobTitle = titleOf.get(log.job_assignment_id);
 					return {
 						title: 'notifications.suspicion_raised.title',

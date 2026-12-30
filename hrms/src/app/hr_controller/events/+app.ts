@@ -5,6 +5,7 @@ export default app({
 	description: 'app.events.description',
 	icon: 'lucide:inbox',
 	banner: 'app-media/scheduling-banner.webp',
+	policies: ['manager', 'entity_hr_controller', 'hr_controller', 'hr_manager'],
 	pages: {
 		entries: {
 			title: 'app.entries.title',

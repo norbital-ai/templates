@@ -1,12 +1,23 @@
 import type { Id } from '@norbital-ai/fuselage';
-import type { PageContext } from '@norbital-ai/fuselage/page';
+import type { PageContextFor } from '@norbital-ai/fuselage/page';
 import { driveRequest, poolOf, poolRequest, withDrive } from '../service/pool/+service.ts';
 import { lookups, type Point } from '../service/matching/+service.ts';
 import { zoneClock } from '../service/pool/io.ts';
 
 /** The pool as the page sees it now. Past its read caps it refuses, as `loadPool` does, rather than leave out a hold. */
 export function livePool(
-	ctx: Pick<PageContext, 'query' | 't'>,
+	ctx: Pick<
+		PageContextFor<{
+			query: {
+				scheduling_settings: 'default';
+				providers: 'matching';
+				appointments: 'dispatch';
+				provider_time_off: 'row';
+				drive_times: 'default';
+			};
+		}>,
+		'query' | 't'
+	>,
 	window: () => { readonly from: string; readonly to: string } | null,
 	spots: () => readonly (Point | null)[] | null,
 	zone: () => string
@@ -82,7 +93,20 @@ export function livePool(
 
 /** The pool a new booking picks its start from, read beside the customer and the service it is for. */
 export function bookingPool(
-	ctx: Pick<PageContext, 'query' | 't'>,
+	ctx: Pick<
+		PageContextFor<{
+			query: {
+				scheduling_settings: 'default';
+				providers: 'matching';
+				appointments: 'dispatch';
+				provider_time_off: 'row';
+				drive_times: 'default';
+				customers: 'default';
+				services: 'matching';
+			};
+		}>,
+		'query' | 't'
+	>,
 	input: () => {
 		readonly from: string;
 		readonly to: string;

@@ -5,22 +5,9 @@ import { policy } from '@norbital-ai/fuselage';
  * customer's PDPA request to erase their personal data (`customers_erase`).
  */
 export default policy({
+	audience: 'member',
 	description:
 		'Operations: scheduling rules, services, customers, bookings, portal requests, appointments, providers, time off, and notices; erases a customer’s personal data on request.',
-	capabilities: {
-		apps: ['scheduling', 'configuration', 'provider'],
-		automations: [
-			'providers_deactivate',
-			'bookings_book',
-			'bookings_cancel',
-			'appointments_cancel',
-			'appointments_answer_shift',
-			'appointments_recommend',
-			'appointments_rebook',
-			'booking_requests_convert',
-			'customers_erase'
-		]
-	},
 	grants: {
 		scheduling_settings: { queries: { default: {}, provider: {} }, create: {}, update: {} },
 		services: { crud: true },

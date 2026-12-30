@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Form,
@@ -8,8 +8,7 @@
 		label,
 		use_act,
 		type RecordAction,
-		type RecordSection,
-		type RecordView
+		type RecordSection
 	} from '@norbital-ai/ui';
 	import { Inline, Stack } from '@norbital-ai/ui/layout';
 	import SourceDocument from '../../../../lib/SourceDocument.svelte';
@@ -17,10 +16,13 @@
 	import { decodeNotes } from '../../../../service/notes/+service.ts';
 	import { readAgain } from '../../../../lib/reading.js';
 	import { adviceChecks } from '../../../../service/treasury/+service.ts';
-	let { view, ctx }: { view: RecordView<'bank_document'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'bank_document'>; ctx: ModelPageContext<'bank_document'> } = $props();
 	const t = ctx.t;
 	const record = $derived(view.mode === 'create' ? null : view.record);
-	const admin = $derived(ctx.actor?.kind === 'member' && ctx.actor.admin);
+	const adminCtx = $derived(ctx.for('admin'));
 	const upload: readonly RecordSection[] = [
 		{ name: 'advice', icon: 'lucide:file-text', title: t('app.advices.title'), fields: ['file'] }
 	];
@@ -160,8 +162,8 @@
 					: 'app.advices.review_hint'
 		)}
 		record_actions={recordActions}
-		{...admin
-			? { runs: [{ ctx, automation: 'bank_document_read', limit: 20, where: runWhere }] }
+		{...adminCtx !== null
+			? { runs: [{ ctx: adminCtx, automation: 'bank_document_read', limit: 20, where: runWhere }] }
 			: {}}
 	>
 		{#snippet children(shown)}

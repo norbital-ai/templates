@@ -23,7 +23,7 @@ Keep a new model in the branch of the record that owns it. Moving a model folder
 
 - Apps: `field_ops_contractor` (`+jobs`), `field_ops_controller` (`+dispatch`, `+sites`, `+findings`)
 - Automations: `job_assignments_import_work_orders`, `link_contractor_assignments`, `review_job_assignment_suspicion`, `site_handover`, `suspicious_activity_logs_resolve`
-- Policies: `field_ops_contractor`, `field_ops_controller`, `field_ops_whatsapp`, `suspicion_resolution_automation`, `suspicion_review_automation`
+- Policies: `field_ops_contractor`, `field_ops_controller`, `field_ops_system`, `field_ops_whatsapp`, `suspicion_resolution_automation`, `suspicion_review_automation`
 - Custom fields: `photo_source`
 - Verified services (`src/service/`): `dispatch`, `handover`, `photo_integrity`, `site_key`, `suspicion`, `suspicion_evidence`, `suspicion_review`, `work_orders` (each with colocated `+verify.tla.ts` / `+*.verify.tla.ts` specs and thin `io.ts` adapters where shared `ctx`/Effect I/O is needed)
 - Built-in connections: WhatsApp (`src/+workspace.ts`)

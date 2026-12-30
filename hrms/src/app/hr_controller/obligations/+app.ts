@@ -5,6 +5,7 @@ export default app({
 	description: 'app.obligations.description',
 	icon: 'lucide:clipboard-check',
 	banner: 'app-media/entities-banner.webp',
+	policies: ['manager', 'entity_hr_controller', 'hr_controller', 'hr_manager'],
 	pages: {
 		obligations: {
 			title: 'app.obligations.title',

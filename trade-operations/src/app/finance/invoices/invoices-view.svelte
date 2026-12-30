@@ -7,7 +7,7 @@
 	//   cost/margin enrichment for ONLY that expanded order.
 	// - Full Excel export fetches policy-gated EPG enrichment on-demand when clicked.
 	import { PlainDate, type Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { Effect } from 'effect';
 	import {
 		Badge,
@@ -15,7 +15,6 @@
 		Table,
 		format,
 		label,
-		open_record,
 		sum_money,
 		type Col,
 		type Kind
@@ -36,7 +35,7 @@
 	import { downloadXlsx } from '../../../lib/xlsx.js';
 	import InvoiceRowDetail from './invoice-row-detail.svelte';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'finance/invoices', 'invoices'> } = $props();
 	const day = ctx.clock('day');
 	let period = $state.raw<Period>({ step: 'all', on: null });
 	let direction = $state<InvoiceDirectionFilter>('all');
@@ -45,67 +44,84 @@
 	const range = $derived(periodRange(period, day.today));
 	const untilInclusive = $derived(range ? PlainDate.addDays(range.until, -1) : null);
 
-	// Policy-driven gate: only Finance, Managers, and Admin hold `trade_lines` + `source_lot_costs`.
+	// Policy-driven gate: only Finance, Managers, and Admin hold `trade_lines` + `source_lot_costs` + `orders.ledger`.
 	// Procurement holds neither `source_lot_costs` nor `orders.ledger`, so zero commercial cost/margin enrichment is queried or exported for Procurement.
-	const canEnrichMargin = $derived(
-		Boolean(ctx.catalog?.trade_lines && ctx.catalog?.source_lot_costs)
+	const enrichCtx = $derived(ctx.for('manager', 'finance'));
+	const canEnrichMargin = $derived(enrichCtx !== null);
+	const scopeMode = $derived(
+		ctx.match({
+			all: ['admin', 'manager', 'finance', 'sales_all_orders', 'procurement_all_orders'],
+			purchasing: ['procurement']
+		})
 	);
 
 	// ── Lean initial page load: 2 parallel queries only (no 4-level ledger joins on open) ──
-	const invoicesRead = $derived(
-		ctx.query.transactions({
+	const invoicesRead = $derived.by(() => {
+		const baseWhere = {
+			kind: { eq: 'invoice' as const },
+			...(status === 'void' ? { status: { eq: 'void' as const } } : {}),
+			...(range ? { issued_on: { gte: range.from, lt: range.until } } : {})
+		};
+		if (scopeMode.kind === 'all') {
+			return scopeMode.ctx.query.transactions({
+				name: 'invoice_list',
+				where: {
+					...baseWhere,
+					...(direction !== 'all' ? { order: { is: { direction: { eq: direction } } } } : {})
+				},
+				order_by: [{ issued_on: 'desc' }, { reference: 'desc' }],
+				limit: 500
+			});
+		}
+		if (direction === 'sales') return null;
+		return scopeMode.ctx.query.transactions({
 			name: 'invoice_list',
-			where: {
-				kind: { eq: 'invoice' },
-				...(direction !== 'all' ? { order: { is: { direction: { eq: direction } } } } : {}),
-				...(status === 'void' ? { status: { eq: 'void' } } : {}),
-				...(range ? { issued_on: { gte: range.from, lt: range.until } } : {})
-			},
+			where: baseWhere,
 			order_by: [{ issued_on: 'desc' }, { reference: 'desc' }],
+			limit: 500
+		});
+	});
+	const paymentsRead = $derived(
+		ctx.query.source_payments({
+			name: 'row',
+			omit: ['external_code', 'offset_against', 'allocations', 'source', 'order'],
+			where: { active: { eq: true }, invoice: { is_null: false } },
+			order_by: [{ settled_on: 'desc' }],
 			limit: 500
 		})
 	);
-	const paymentsRead = $derived(
-		ctx.catalog?.source_payments
-			? ctx.query.source_payments({
-					name: 'row',
-					omit: ['external_code', 'offset_against', 'allocations', 'source', 'order'],
-					where: { active: { eq: true }, invoice: { is_null: false } },
-					order_by: [{ settled_on: 'desc' }],
-					limit: 500
-				})
-			: null
-	);
 
 	const invoiceInputs = $derived(
-		invoicesRead.current?.rows.map((tx) => ({
-			id: tx.id,
-			kind: tx.kind,
-			reference: tx.reference,
-			status: tx.status,
-			issued_on: tx.issued_on,
-			due_on: tx.due_on,
-			currency: tx.currency,
-			total: tx.total,
-			items: tx.items,
-			order: tx.order
-				? {
-						id: tx.order.id,
-						number: tx.order.number,
-						direction: tx.order.direction,
-						party_name: tx.order.party_name,
-						owner_name: tx.order.owner_name,
-						currency: tx.order.currency
-					}
-				: null
-		})) ?? null
+		invoicesRead === null
+			? []
+			: (invoicesRead.current?.rows.map((tx) => ({
+					id: tx.id,
+					kind: tx.kind,
+					reference: tx.reference,
+					status: tx.status,
+					issued_on: tx.issued_on,
+					due_on: tx.due_on,
+					currency: tx.currency,
+					total: tx.total,
+					items: tx.items,
+					order: tx.order
+						? {
+								id: tx.order.id,
+								number: tx.order.number,
+								direction: tx.order.direction,
+								party_name: tx.order.party_name,
+								owner_name: tx.order.owner_name,
+								currency: tx.order.currency
+							}
+						: null
+				})) ?? null)
 	);
 
 	const report = $derived(
-		invoiceInputs !== null && (!paymentsRead || paymentsRead.current)
+		invoiceInputs !== null && paymentsRead.current
 			? buildInvoiceReport({
 					transactions: invoiceInputs,
-					payments: paymentsRead?.current?.rows ?? [],
+					payments: paymentsRead.current.rows,
 					today: day.today,
 					direction,
 					status,
@@ -114,7 +130,7 @@
 			: null
 	);
 
-	const failure = $derived((invoicesRead.error ?? paymentsRead?.error)?.message ?? null);
+	const failure = $derived((invoicesRead?.error ?? paymentsRead.error)?.message ?? null);
 
 	const fmtMoney = (value: string | null, currency: string) =>
 		value === null
@@ -270,7 +286,7 @@
 	const exportInvoices = (): Effect.Effect<void, Error> =>
 		Effect.gen(function* () {
 			if (!report || !invoiceInputs) return;
-			if (!canEnrichMargin) {
+			if (enrichCtx === null) {
 				downloadXlsx('invoices', untilInclusive ?? day.today, exportColumns, report.rows);
 				return;
 			}
@@ -286,14 +302,14 @@
 					? null
 					: yield* Effect.all(
 							{
-								orders: ctx.query.orders({
+								orders: enrichCtx.query.orders({
 									name: 'ledger',
 									as_of: 'approved',
 									omit: ['direction', 'linked', 'voided'],
 									where: { id: { in: salesOrderIds } },
 									limit: Math.max(1, salesOrderIds.length)
 								}),
-								costs: ctx.query.trade_lines({
+								costs: enrichCtx.query.trade_lines({
 									name: 'ledger_costs',
 									omit: ['direction', 'kind'],
 									where: {
@@ -303,62 +319,56 @@
 									},
 									limit: 500
 								}),
-								duties: ctx.catalog?.source_purchase_orders
-									? ctx.query.source_purchase_orders({ name: 'row', limit: 200 })
-									: Effect.succeed({ rows: [] }),
-								settings: ctx.catalog?.commercial_settings
-									? ctx.query.commercial_settings({
-											name: 'default',
-											omit: [
-												'code',
-												'floor_rule',
-												'stock_fresh_minutes',
-												'validity_months',
-												'remind_days',
-												'delivery_order_days',
-												'unfulfilled_so_days',
-												'unfulfilled_po_days',
-												'reservation_release_days',
-												'prepayment_days',
-												'old_stock_days',
-												'overdue_days',
-												'product_hidden_when',
-												'product_new_when'
-											],
-											where: { code: { eq: 'default' } },
-											limit: 1
-										})
-									: Effect.succeed({ rows: [] }),
-								commissions: ctx.catalog?.commission_lines
-									? ctx.query.commission_lines({
-											name: 'row',
-											omit: [
-												'statement',
-												'period',
-												'subject',
-												'reason',
-												'reference',
-												'invoiced_on',
-												'product',
-												'quantity',
-												'unit',
-												'floor_net',
-												'spread',
-												'basis_unit',
-												'receipt',
-												'due_on',
-												'received_on',
-												'days_to_pay',
-												'received',
-												'paid_before'
-											],
-											where: {
-												order: { in: salesOrderIds },
-												status: { in: ['earned', 'adjustment'] }
-											},
-											limit: 500
-										})
-									: Effect.succeed({ rows: [] })
+								duties: enrichCtx.query.source_purchase_orders({ name: 'row', limit: 200 }),
+								settings: enrichCtx.query.commercial_settings({
+									name: 'default',
+									omit: [
+										'code',
+										'floor_rule',
+										'stock_fresh_minutes',
+										'validity_months',
+										'remind_days',
+										'delivery_order_days',
+										'unfulfilled_so_days',
+										'unfulfilled_po_days',
+										'reservation_release_days',
+										'prepayment_days',
+										'old_stock_days',
+										'overdue_days',
+										'product_hidden_when',
+										'product_new_when'
+									],
+									where: { code: { eq: 'default' } },
+									limit: 1
+								}),
+								commissions: enrichCtx.query.commission_lines({
+									name: 'row',
+									omit: [
+										'statement',
+										'period',
+										'subject',
+										'reason',
+										'reference',
+										'invoiced_on',
+										'product',
+										'quantity',
+										'unit',
+										'floor_net',
+										'spread',
+										'basis_unit',
+										'receipt',
+										'due_on',
+										'received_on',
+										'days_to_pay',
+										'received',
+										'paid_before'
+									],
+									where: {
+										order: { in: salesOrderIds },
+										status: { in: ['earned', 'adjustment'] }
+									},
+									limit: 500
+								})
 							},
 							{ concurrency: 'unbounded' }
 						).pipe(
@@ -433,7 +443,7 @@
 			class="underline decoration-dotted underline-offset-2 hover:text-brand"
 			onclick={(event) => {
 				event.stopPropagation();
-				if (row.orderId) open_record('orders', row.orderId);
+				if (row.orderId) ctx.open('orders', row.orderId);
 			}}
 		>
 			{row.orderNumber}
@@ -464,7 +474,7 @@
 {/snippet}
 
 {#snippet rowDetail(row: InvoiceReportRow)}
-	<InvoiceRowDetail {ctx} {row} {canEnrichMargin} />
+	<InvoiceRowDetail {ctx} {row} enrich_ctx={enrichCtx} />
 {/snippet}
 
 {#snippet directionControl()}
@@ -568,7 +578,7 @@
 			settled: sum_money(ctx.t('reports.invoices.settled')),
 			open: sum_money(ctx.t('reports.invoices.open'))
 		}}
-		on_open={(row) => open_record('transactions', row.$id)}
+		on_open={(row) => ctx.open('transactions', row.$id)}
 		toolbar={{
 			title: false,
 			trailing: scopeBar,

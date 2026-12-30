@@ -5,6 +5,7 @@ export default app({
 	title: 'app.crm.title',
 	description: 'app.crm.description',
 	icon: 'lucide:contact-round',
+	policies: ['sales'],
 	pages: {
 		dashboard: {
 			title: 'dashboard.title',

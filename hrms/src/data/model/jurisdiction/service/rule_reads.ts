@@ -40,12 +40,29 @@ const KEYS: Readonly<Record<string, readonly string[]>> = {
 	workplace_case_catalog_entry: ['employment_id', 'entity_id']
 };
 
-type Asked<C extends keyof Reader> = Parameters<Reader[C]>[0];
+export type RuleReader = Pick<
+	Reader,
+	| 'contract_terms'
+	| 'employee_balance'
+	| 'entity_change'
+	| 'holiday'
+	| 'leave_catalog_entry'
+	| 'leave_catalog_entry_day'
+	| 'obligation'
+	| 'payroll_run'
+	| 'payslip'
+	| 'roster_entry'
+	| 'shift_definition'
+	| 'workplace_case_catalog_entry'
+>;
+type Asked<C extends keyof RuleReader> = RuleReader[C] extends (read: infer R) => unknown
+	? R
+	: never;
 /** What a declared read asks of a model, worked out at run time. */
 type Stored = { readonly where: JsonObject; readonly limit: number };
 /** How each of those models is read: `facts` joins the refs a `where` may reach through. */
 const READS: Readonly<
-	Record<string, (read: Reader, stored: Stored) => Effect.Effect<Page<unknown>, ReadFailed>>
+	Record<string, (read: RuleReader, stored: Stored) => Effect.Effect<Page<unknown>, ReadFailed>>
 > = {
 	contract_terms: (read, stored) => {
 		const asked: Asked<'contract_terms'> = { name: 'facts', ...stored };
@@ -307,7 +324,7 @@ const widest = (wheres: readonly JsonObject[]): JsonObject =>
  * its id. A key a hole left empty finds no row.
  */
 export const ruleRead = Effect.fnUntraced(function* (
-	read: Reader,
+	read: RuleReader,
 	needs: readonly { readonly model: string; readonly where: JsonObject }[]
 ) {
 	const asked = needs.map(({ model, where }) => ({

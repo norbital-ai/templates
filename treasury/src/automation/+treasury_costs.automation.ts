@@ -83,6 +83,7 @@ export default automation({
 		}
 	},
 	policies: ['reports'],
+	starters: ['treasury', 'finance', 'viewer'],
 	run: function* ({ as_of, amount, tenor, product, supplier }, ctx) {
 		const since = addMonths(as_of, -11);
 		const lines: QueryRow<'drawdown', 'figures'>[] = [];

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
 	import {
 		Button,
@@ -9,16 +9,19 @@
 		Icon,
 		RecordForm,
 		RecordShell,
-		type RecordView,
 		Section,
 		Table,
 		use_act
 	} from '@norbital-ai/ui';
 	import { refile } from '../../../service/message_intake/+service.js';
 
-	let { view, ctx }: { view: RecordView<'project_messages'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'project_messages'>; ctx: ModelPageContext<'project_messages'> } =
+		$props();
 	const record = $derived(view.mode !== 'create' ? view.record : null);
-	const canExtract = $derived(ctx.catalog?.project_messages?.update !== undefined);
+	const extractCtx = $derived(ctx.with({ update: ['project_messages'] }));
 	const made = $derived.by(() => {
 		if (!record) return null;
 		const count = {
@@ -123,13 +126,13 @@
 {/snippet}
 
 {#snippet headerActions()}
-	{#if canExtract && record && again}
+	{#if extractCtx && record && again}
 		<Button
 			variant="outline"
 			disabled={extract.pending}
 			onclick={() =>
 				extract.run(
-					ctx.update.project_messages([
+					extractCtx.update.project_messages([
 						{ target: { id: record.id, revision: record.revision }, set: again }
 					]),
 					{ saved: ctx.t('messages.retry_queued') }

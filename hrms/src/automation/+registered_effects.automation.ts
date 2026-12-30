@@ -14,7 +14,8 @@ export default automation({
 	on: [
 		{ model: 'leave_catalog_entry', verbs: ['create', 'update'] },
 		{ model: 'claim_catalog_entry', verbs: ['create', 'update'] },
-		{ model: 'employee_profile', verbs: ['create'] }
+		{ model: 'employee_profile', verbs: ['create'] },
+		{ model: 'employee_profile', verbs: ['update'], changed: ['name', 'address'] }
 	],
 	policies: ['payroll_execution'],
 	run: function* (_, ctx) {

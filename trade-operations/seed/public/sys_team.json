@@ -8,17 +8,17 @@
 	{
 		"id": "procurement",
 		"name": "Procurement",
-		"policies": ["procurement", "all_orders"]
+		"policies": ["procurement_all_orders"]
 	},
 	{
 		"id": "commercial_managers",
 		"name": "Commercial Managers",
-		"policies": ["manager", "all_orders"]
+		"policies": ["manager"]
 	},
 	{
 		"id": "finance",
 		"name": "Finance",
-		"policies": ["finance", "all_orders"]
+		"policies": ["finance"]
 	},
 	{
 		"id": "logistics",

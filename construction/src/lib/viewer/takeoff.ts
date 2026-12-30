@@ -1,5 +1,5 @@
 import type { Id } from '@norbital-ai/fuselage';
-import type { PageContext } from '@norbital-ai/fuselage/page';
+import type { PageContext, PageContextFor } from '@norbital-ai/fuselage/page';
 import { Effect, Result, Schema } from 'effect';
 import { resolveBimConfig } from '../../service/bim_config/+service.js';
 import { remapTaskExpressIdsFromGlobalIds } from '../../service/bim_reclassify/+service.js';
@@ -144,7 +144,7 @@ function runWorkerRequest(
 
 /** The workspace's BIM settings (`default`, else the first row; none configured → the defaults). A failed read fails the takeoff. */
 function loadWorkspaceBimConfig(
-	ctx: Pick<PageContext, 'query'>
+	ctx: Pick<PageContextFor<{ query: { bim_settings: 'default' } }>, 'query'>
 ): Effect.Effect<BimConfig, BimStreamError> {
 	return ctx.query
 		.bim_settings({
@@ -172,7 +172,21 @@ export const takeoffProgressText = (t: PageContext['t'], progress: BimTakeoffPro
 				});
 
 export const storeProjectTakeoff = (
-	ctx: Pick<PageContext, 'upload' | 'query' | 'update' | 'transaction'>,
+	ctx: Pick<
+		PageContextFor<{
+			query: {
+				bim_settings: 'default';
+				asset_mappings: 'memory';
+				projects: 'row';
+				tasks: 'elements';
+			};
+			update: {
+				projects: ['bim_takeoff', 'bim_takeoff_views'];
+				tasks: ['bim_express_ids'];
+			};
+		}>,
+		'upload' | 'query' | 'update' | 'transaction'
+	>,
 	project: Id<'projects'>,
 	source: File | string,
 	onProgress?: (progress: BimTakeoffProgress) => void

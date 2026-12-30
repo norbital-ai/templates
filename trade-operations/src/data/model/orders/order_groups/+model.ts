@@ -7,13 +7,8 @@ import {
 	type OrderGroupRefusal
 } from '../../../../service/order_groups/+service.js';
 import { logisticsOrderGroup } from '../../../../service/order_review/+service.js';
-import { moved } from '../../../../service/order_notices/+service.js';
+import { byOf } from '../../../../service/order_notices/+service.js';
 import { kingdeeEnded } from '../../../../service/order_state/+service.js';
-import {
-	OrderNoticeService,
-	ordersWithHeaderChangeAt,
-	withOrderNotices
-} from '../../../../service/order_notices/io.js';
 
 const refuseOrderGroup = (
 	refusal: OrderGroupRefusal,
@@ -142,37 +137,20 @@ export default model('order_groups', {
 				({ before, after }) => after.estimated_delivery_date !== before.estimated_delivery_date
 			);
 			if (movedGroups.length === 0) return;
-			const orderIds = [...new Set(movedGroups.map(({ after }) => after.order))];
-			const orders = yield* ctx.query.orders({
-				name: 'row',
-				where: { id: { in: orderIds } },
-				limit: orderIds.length
-			});
-			const firstAt = movedGroups[0]?.after.updated_at;
-			const headerEdited =
-				firstAt !== undefined
-					? yield* ordersWithHeaderChangeAt(ctx, orders.rows, firstAt)
-					: new Set<string>();
-			const events = movedGroups.flatMap(({ before, after }) => {
-				// Skip when synced by `orders.update` in the same transaction (already included in the order's notice).
-				if (headerEdited.has(after.order)) return [];
-				return [
-					{
-						action: 'edited' as const,
+			const actorUser = byOf(ctx.actor);
+			yield* ctx.schedule('order_followups', {
+				task: {
+					kind: 'group_dates_moved',
+					...(actorUser ? { actor_user: actorUser } : {}),
+					moves: movedGroups.map(({ before, after }) => ({
+						id: after.id,
 						order: after.order,
-						facts: [moved(before.estimated_delivery_date, after.estimated_delivery_date)],
-						recordIds: [after.id, after.order],
-						at: after.updated_at
-					}
-				];
+						before_date: before.estimated_delivery_date,
+						after_date: after.estimated_delivery_date,
+						updated_at: after.updated_at
+					}))
+				}
 			});
-			yield* withOrderNotices(
-				ctx,
-				Effect.gen(function* () {
-					const notices = yield* OrderNoticeService;
-					yield* notices.notifyOrders(events);
-				})
-			);
 		}
 	},
 	delete: {

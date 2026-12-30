@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { id_of } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
 	import {
 		Alert,
@@ -10,7 +10,6 @@
 		Picker,
 		RecordForm,
 		RecordShell,
-		type RecordView,
 		Section,
 		Sheet,
 		Table,
@@ -21,8 +20,24 @@
 	import CatalogLinesEditor from '../../../../lib/CatalogLinesEditor.svelte';
 	import { decodePricedLines } from '../../../../service/commercial_lines/+service.js';
 
-	let { view, ctx }: { view: RecordView<'commercial_documents'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: {
+		view: ModelRecordView<'commercial_documents'>;
+		ctx: ModelPageContext<'commercial_documents'>;
+	} = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
+	const linesEditorCtx = $derived(
+		ctx.with({
+			query: {
+				item_matrix: 'price_list',
+				cost_estimates: 'takeoff',
+				contracts: 'ledger',
+				commercial_documents: 'ledger'
+			}
+		})
+	);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const controller = use_record_controller();
 	const liveForm = $derived(controller?.current ?? null);
@@ -67,7 +82,7 @@
 	});
 
 	let createLinkedType = $state<'delivery_order' | 'invoice' | null>(null);
-	const canCreateTx = $derived(ctx.catalog?.commercial_documents?.create !== undefined);
+	const createTxCtx = $derived(ctx.with({ create: ['commercial_documents'] }));
 	const activeDocType = $derived(
 		String(liveForm?.get('doc_type') ?? record?.doc_type ?? 'invoice')
 	);
@@ -123,9 +138,9 @@
 		<Alert.Root variant="destructive">
 			<Alert.Title>{decoded.error}</Alert.Title>
 		</Alert.Root>
-	{:else}
+	{:else if linesEditorCtx}
 		<CatalogLinesEditor
-			{ctx}
+			ctx={linesEditorCtx}
 			value={decoded.lines}
 			disabled={field.disabled}
 			projectId={scopedProject}
@@ -214,7 +229,7 @@
 			order_by={{ issue_date: 'desc' }}
 			toolbar={{
 				title: t('commercial.tab_transactions'),
-				actions: canCreateTx
+				actions: createTxCtx
 					? [
 							{
 								icon: 'lucide:truck',
@@ -283,9 +298,9 @@
 	open={createLinkedType !== null}
 	on_open_change={(open) => !open && (createLinkedType = null)}
 >
-	{#if createLinkedType !== null && record}
+	{#if createLinkedType !== null && record && createTxCtx}
 		<RecordShell
-			{ctx}
+			ctx={createTxCtx}
 			of="commercial_documents"
 			mode="create"
 			values={{

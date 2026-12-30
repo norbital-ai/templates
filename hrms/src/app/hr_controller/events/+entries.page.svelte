@@ -1,9 +1,8 @@
 <script lang="ts">
-	import { canManageHr } from '../../../service/hr_access/+service.js';
 	/** What a company's payroll prices beyond the contract: leave, claims, ad hoc entries and loans, each on its own tab. */
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell } from '@norbital-ai/ui/layout';
-	import { EmptyState, open_record, Table, Tabs } from '@norbital-ai/ui';
+	import { EmptyState, Table, Tabs } from '@norbital-ai/ui';
 	import {
 		LEAVE_APART,
 		LEAVE_SPAN,
@@ -16,11 +15,11 @@
 	import { companyScope } from '../../../lib/ui/scopes/company_scope.svelte.js';
 	import { stintNames } from '../../../lib/ui/person/stint_names.svelte.js';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'hr_controller/events', 'entries'> } = $props();
 	const clock = ctx.clock('day');
 	const scope = companyScope(ctx);
 	const stints = stintNames(ctx, () => scope.id);
-	const manages = canManageHr(ctx);
+	const manages = $derived(ctx.for('entity_hr_controller', 'hr_controller', 'hr_manager') !== null);
 
 	const apart = $derived(
 		scope.id === null
@@ -66,7 +65,7 @@
 				where={{ employment_id: { is: { entity_id: { eq: entity_id } } } }}
 				order_by={{ created_at: 'desc' }}
 				toolbar={{
-					new: manages ? () => open_record('leave_catalog_entry', 'new') : false,
+					new: manages ? () => ctx.open('leave_catalog_entry', 'new') : false,
 					title: ctx.t('v2.leave_requests'),
 					description: ctx.t('v2.leave_help'),
 					context: { entity_id }
@@ -87,7 +86,7 @@
 				toolbar={{
 					new: manages
 						? () =>
-								open_record('claim_catalog_entry', 'new', {
+								ctx.open('claim_catalog_entry', 'new', {
 									values: { incurred_on: clock.today }
 								})
 						: false,
@@ -111,7 +110,7 @@
 				where={{ employment_id: { is: { entity_id: { eq: entity_id } } } }}
 				order_by={{ incurred_on: 'desc' }}
 				toolbar={{
-					new: manages ? () => open_record('adhoc_catalog_entry', 'new') : false,
+					new: manages ? () => ctx.open('adhoc_catalog_entry', 'new') : false,
 					title: ctx.t('app.adhoc.title'),
 					description: ctx.t('app.adhoc.description'),
 					context: { entity_id }
@@ -133,7 +132,7 @@
 				where={{ employment_id: { is: { entity_id: { eq: entity_id } } } }}
 				order_by={{ created_at: 'desc' }}
 				toolbar={{
-					new: manages ? () => open_record('loan_catalog_entry', 'new') : false,
+					new: manages ? () => ctx.open('loan_catalog_entry', 'new') : false,
 					title: ctx.t('app.loans.title'),
 					description: ctx.t('v2.loans_help'),
 					context: { entity_id }

@@ -9,7 +9,7 @@ export default app({
 	description: 'app.portal.description',
 	icon: 'lucide:calendar-heart',
 	banner: 'app-media/portal-banner.webp',
-	audience: { public: ['portal_visitor'] },
+	audience: { public: ['portal_visitor'], external: ['customer'] },
 	pages: {
 		book: { title: 'app.portal.tab_book', icon: 'lucide:calendar-plus', portal: true },
 		appointments: {

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { createKioskSession } from './kiosk_session.svelte.js';
 	import { Clock, Data, Effect, Result } from 'effect';
 	import { create_switch, watch } from '@norbital-ai/ui/behaviors';
@@ -47,7 +47,7 @@
 	import { kioskHoldProgress, observeKioskHold, settleKioskHold, type KioskHold } from './hold.js';
 	import { getErrorMessage } from '../../service/foundation/+service.js';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'attendance', 'clock'> } = $props();
 
 	type Screen = 'setup' | 'landing' | 'capture' | 'manual';
 

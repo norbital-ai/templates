@@ -2,6 +2,8 @@ import { policy } from '@norbital-ai/fuselage';
 
 /** Commercial & QS authority: contracts, variations, PO/DO/Invoices/Claims, ad-hoc costs, Item Matrix, BIM cost estimation, and comments on tasks. */
 export default policy({
+	audience: 'member',
+	extends: ['construction_read'],
 	description:
 		'Commercial writes for contracts/variations, PO/DO/invoices/claims, ad-hoc costs, quantifiable item matrix, and BIM cost estimation.',
 	grants: {
@@ -45,8 +47,5 @@ export default policy({
 		},
 		// Commercial & QS members log polymorphic activities across projects, tasks, contracts, and business partners.
 		activities: { read: true, create: {}, update: {} }
-	},
-	capabilities: {
-		automations: ['generate_payment_claim', 'analyze_bim_file']
 	}
 });

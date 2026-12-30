@@ -31,7 +31,10 @@ export const exitsIn = (chain: readonly JsonObject[]): ReadonlyMap<string, strin
  * exit stands again; so are the tasks to renew a contract that has ended or been renewed. One HR waived stays waived.
  */
 export const reconcile = Effect.fn('dependants.reconcile')(function* (
-	ctx: Pick<EffectCtx, 'query' | 'create' | 'update' | 'delete' | 'transaction'>,
+	ctx: Pick<
+		EffectCtx<'employment', 'create' | 'update' | 'delete'>,
+		'query' | 'create' | 'update' | 'delete' | 'transaction'
+	>,
 	employees: readonly string[]
 ) {
 	// every stint of each person: a task or loan hangs on the stint whose exit it answered

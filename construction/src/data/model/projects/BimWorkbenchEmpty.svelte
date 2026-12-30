@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { FileRef } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, PageContext } from '@norbital-ai/fuselage/page';
 	import { Alert, Badge, Button, EmptyState, Icon, RunStatus, Spinner } from '@norbital-ai/ui';
 	import { Bound, Center, Cluster, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 
@@ -18,7 +18,7 @@
 		onUploadClick,
 		onStartAnalyze
 	}: {
-		ctx: PageContext;
+		ctx: ModelPageContext<'projects'>;
 		projectBimFile: FileRef | null;
 		bimVersion: string | null;
 		canUpdateProject: boolean;

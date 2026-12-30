@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { PageContextFor } from '@norbital-ai/fuselage/page';
 	import { Combobox } from '@norbital-ai/ui';
 
 	let {
@@ -10,7 +10,7 @@
 		disabled,
 		on_change
 	}: {
-		ctx: PageContext;
+		ctx: PageContextFor<{ query: { lookup_entries: 'default' } }>;
 		id: string;
 		table: string;
 		value: string | null;

@@ -1,7 +1,7 @@
 // Thin `Effect`/`Reader` I/O adapter for paginated report reads, trade group queries, and order/purchase listings.
 import { Effect, Option, Schema, Stream } from 'effect';
 import type { Cursor, Id, Page, Row } from '@norbital-ai/fuselage';
-import type { Read, Reader } from '../reads/io.js';
+import type { Read, ReaderFor } from '../reads/io.js';
 import type { TradeLine } from '../purchase_listing/+service.js';
 import {
 	borderNotices,
@@ -100,7 +100,7 @@ export const readNamed = <K, A extends { readonly id: string }, E>(
 	).pipe(Effect.map((pages) => pages.flat()));
 
 /** Every related party, as `<ledger>:<Kingdee code>` and `<ledger>:<id>`: the reports tell their amounts apart. */
-export const readRelatedKeys = <E>(reader: Reader<E>) =>
+export const readRelatedKeys = <E>(reader: ReaderFor<E, { parties: 'default' }>) =>
 	readAllPages((after) =>
 		reader.query.parties({
 			name: 'default',
@@ -164,8 +164,26 @@ const costed = <K extends object>(
 ) => ({ ...key, cost_currency: max?.cost_currency ?? null });
 const within = (scope: TradeScope) => ({ order: { is: ordersWhere(scope) } });
 
+type OrdersTradeReader<E> = ReaderFor<E, { orders: 'default'; order_lines: 'traded' }>;
+type LinesTradeReader<E> = ReaderFor<E, { trade_lines: 'default' }>;
+type TradeGroupsReader<E> = OrdersTradeReader<E> & LinesTradeReader<E>;
+type OrderLinesReader<E> = ReaderFor<
+	E,
+	{ orders: 'report'; products: 'row'; source_payments: 'row' }
+>;
+type PurchaseOrderLinesReader<E> = ReaderFor<
+	E,
+	{
+		source_purchase_orders: 'row';
+		parties: 'default';
+		orders: 'report' | 'kingdee_lines';
+		products: 'row';
+		source_payments: 'row';
+	}
+>;
+
 const ofOrders = {
-	party: <E>({ query }: Reader<E>, scope: TradeScope) =>
+	party: <E>({ query }: OrdersTradeReader<E>, scope: TradeScope) =>
 		toldBoth(
 			query.orders({
 				name: 'default',
@@ -196,7 +214,7 @@ const ofOrders = {
 				);
 			}
 		),
-	model: <E>({ query }: Reader<E>, scope: TradeScope) =>
+	model: <E>({ query }: OrdersTradeReader<E>, scope: TradeScope) =>
 		told(
 			query.order_lines({
 				name: 'traded',
@@ -213,7 +231,7 @@ const ofOrders = {
 					makeTradeGroup(key.product, max.product_spec || max.product_name, key, sum)
 				)
 		),
-	staff: <E>({ query }: Reader<E>, scope: TradeScope) =>
+	staff: <E>({ query }: OrdersTradeReader<E>, scope: TradeScope) =>
 		toldBoth(
 			query.orders({
 				name: 'default',
@@ -240,7 +258,7 @@ const ofOrders = {
 				);
 			}
 		),
-	date: <E>({ query }: Reader<E>, scope: TradeScope) =>
+	date: <E>({ query }: OrdersTradeReader<E>, scope: TradeScope) =>
 		toldBoth(
 			query.orders({
 				name: 'default',
@@ -286,7 +304,7 @@ const ofOrders = {
 };
 
 const ofLines = {
-	party: <E>({ query }: Reader<E>, scope: TradeScope) =>
+	party: <E>({ query }: LinesTradeReader<E>, scope: TradeScope) =>
 		told(
 			query.trade_lines({
 				name: 'default',
@@ -302,7 +320,7 @@ const ofLines = {
 					makeTradeGroup(key.party, max['party.name'], costed(key, max), sum)
 				)
 		),
-	model: <E>({ query }: Reader<E>, scope: TradeScope) =>
+	model: <E>({ query }: LinesTradeReader<E>, scope: TradeScope) =>
 		told(
 			query.trade_lines({
 				name: 'default',
@@ -323,7 +341,7 @@ const ofLines = {
 					)
 				)
 		),
-	staff: <E>({ query }: Reader<E>, scope: TradeScope) =>
+	staff: <E>({ query }: LinesTradeReader<E>, scope: TradeScope) =>
 		told(
 			query.trade_lines({
 				name: 'default',
@@ -336,7 +354,7 @@ const ofLines = {
 					makeTradeGroup(key['order.owner_name'], key['order.owner_name'], costed(key, max), sum)
 				)
 		),
-	date: <E>({ query }: Reader<E>, scope: TradeScope) =>
+	date: <E>({ query }: LinesTradeReader<E>, scope: TradeScope) =>
 		told(
 			query.trade_lines({
 				name: 'default',
@@ -358,11 +376,14 @@ const ofLines = {
 };
 
 /** A period counted one way. */
-export const tradeGroups = <E>(reader: Reader<E>, scope: TradeScope, by: TradeBy) =>
+export const tradeGroups = <E>(reader: TradeGroupsReader<E>, scope: TradeScope, by: TradeBy) =>
 	(scope.basis === 'order' ? ofOrders : ofLines)[by](reader, scope);
 
 /** What is left unpaid on the invoices of a period's orders, as their accounts stand now, by order currency. */
-export const unpaidOfOrders = <E>({ query }: Reader<E>, scope: TradeScope) =>
+export const unpaidOfOrders = <E>(
+	{ query }: ReaderFor<E, { account_entries: 'unpaid' }>,
+	scope: TradeScope
+) =>
 	told(
 		query.account_entries({
 			name: 'unpaid',
@@ -374,7 +395,7 @@ export const unpaidOfOrders = <E>({ query }: Reader<E>, scope: TradeScope) =>
 	);
 
 /** How many lines Kingdee has not costed yet: the margin leaves them out. */
-export const linesWithoutCost = <E>({ query }: Reader<E>, scope: TradeScope) =>
+export const linesWithoutCost = <E>({ query }: LinesTradeReader<E>, scope: TradeScope) =>
 	told(
 		query.trade_lines({
 			name: 'default',
@@ -384,7 +405,10 @@ export const linesWithoutCost = <E>({ query }: Reader<E>, scope: TradeScope) =>
 		(lines) => lines.count
 	);
 
-const readCategories = <E>(reader: Reader<E>, products: Iterable<Id<'products'>>) =>
+const readCategories = <E>(
+	reader: ReaderFor<E, { products: 'row' }>,
+	products: Iterable<Id<'products'>>
+) =>
 	readNamed(products, (batch, page) =>
 		reader.query.products({ name: 'row', where: { id: { in: batch } }, limit: 500, ...page })
 	).pipe(
@@ -399,7 +423,7 @@ const readCategories = <E>(reader: Reader<E>, products: Iterable<Id<'products'>>
  * is read instead.
  */
 export const readOrderLines = <E>(
-	reader: Reader<E>,
+	reader: OrderLinesReader<E>,
 	direction: TradeDirection,
 	range: TradeDays,
 	covered: readonly Id<'sys_integration'>[] = []
@@ -436,7 +460,7 @@ export const readOrderLines = <E>(
 
 /** The orders held here of some Kingdee orders, by `<ledger>:<Kingdee id>`. */
 export const readOrdersOfKingdee = <E>(
-	reader: Reader<E>,
+	reader: ReaderFor<E, { orders: 'kingdee_lines' }>,
 	direction: TradeDirection,
 	keys: readonly { readonly ledger: Id<'sys_integration'>; readonly fid: string }[]
 ) => {
@@ -464,7 +488,7 @@ export const readOrdersOfKingdee = <E>(
 
 /** The purchase lines ordered in `range`: from each ledger's own list where it has one, else from the orders here. */
 export const readPurchaseOrderLines = <E>(
-	reader: Reader<E>,
+	reader: PurchaseOrderLinesReader<E>,
 	range: TradeDays,
 	may: { readonly orders: boolean }
 ) =>

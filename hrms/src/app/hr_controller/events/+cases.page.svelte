@@ -1,14 +1,14 @@
 <script lang="ts">
-	import { canManageHr } from '../../../service/hr_access/+service.js';
 	/** Workplace case files of one legal entity: requests, incidents and changes its version lists. */
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import type { Row } from '@norbital-ai/fuselage';
-	import { open_record, Table } from '@norbital-ai/ui';
+	import { Table } from '@norbital-ai/ui';
 	import EventPage from '../../../lib/ui/events/event_page.svelte';
 	import { companyScope } from '../../../lib/ui/scopes/company_scope.svelte.js';
 	import { stintNames } from '../../../lib/ui/person/stint_names.svelte.js';
 	import { listedKindNames } from '../../../lib/ui/format/listed_kind_names.svelte.js';
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'hr_controller/events', 'cases'> } = $props();
+	const canCreate = $derived(ctx.with({ create: ['workplace_case_catalog_entry'] }) !== null);
 
 	const scope = companyScope(ctx);
 	const stints = stintNames(ctx, () => scope.id);
@@ -43,7 +43,7 @@
 			order_by={{ opened_on: 'desc' }}
 			toolbar={{
 				title: t('app.cases.title'),
-				new: canManageHr(ctx) ? () => open_record('workplace_case_catalog_entry', 'new') : false,
+				new: canCreate ? () => ctx.open('workplace_case_catalog_entry', 'new') : false,
 				context: { entity_id: companyId }
 			}}
 			columns={[

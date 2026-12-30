@@ -5,6 +5,7 @@ export default app({
 	description: 'app.dashboard.description',
 	icon: 'lucide:layout-dashboard',
 	banner: 'app-media/entities-banner.webp',
+	policies: ['manager', 'entity_hr_controller', 'hr_controller', 'hr_manager'],
 	pages: {
 		dashboard: {
 			title: 'app.dashboard.title',

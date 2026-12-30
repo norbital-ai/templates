@@ -5,6 +5,7 @@ export default app({
 	description: 'app.scheduling.description',
 	icon: 'lucide:calendar-range',
 	banner: 'app-media/scheduling-banner.webp',
+	policies: ['operations'],
 	pages: {
 		schedule: {
 			title: 'app.scheduling.tab_schedule',

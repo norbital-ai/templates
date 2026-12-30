@@ -5,7 +5,8 @@ export default automation({
 	mode: 'call',
 	description: 'automations.drawdown_cancel.description',
 	input: { earmark: { kind: 'rows', of: 'drawdown' } },
-	policies: ['finance'],
+	policies: ['finance_system'],
+	starters: ['treasury', 'finance'],
 	run: function* ({ earmark }, ctx) {
 		const row = earmark.findIndex((d) => d.status !== 'earmarked');
 		if (row >= 0) return yield* ctx.refuse('errors.not_earmark', { row });

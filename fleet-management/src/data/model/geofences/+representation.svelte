@@ -1,17 +1,17 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
 	import {
 		Field,
 		type FieldEditor,
 		RecordForm,
-		type RecordView,
 		Section,
 		SegmentedControl,
 		use_record_controller
 	} from '@norbital-ai/ui';
 
-	let { view, ctx }: { view: RecordView<'geofences'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'geofences'>; ctx: ModelPageContext<'geofences'> } =
+		$props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const controller = use_record_controller();

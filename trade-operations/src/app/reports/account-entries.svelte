@@ -4,15 +4,7 @@
 	import type { Snippet } from 'svelte';
 	import type { PlainDate } from '@norbital-ai/fuselage';
 	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import {
-		Table,
-		format,
-		label,
-		open_record,
-		sum_money,
-		type Col,
-		type Kind
-	} from '@norbital-ai/ui';
+	import { Table, format, label, sum_money, type Col, type Kind } from '@norbital-ai/ui';
 	import { lateness, type AgedEntry } from '../../service/accounts/+service.js';
 	import AgingName from '../../lib/ui/aging-name.svelte';
 	import ListState from '../../lib/ui/list-state.svelte';
@@ -55,7 +47,7 @@
 		description,
 		nothing
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<'manager' | 'finance'>;
 		direction: 'sales' | 'purchasing';
 		on: PlainDate;
 		/** Names the table in the URL and the exported file. */
@@ -156,8 +148,8 @@
 		unapplied: sum_money(ctx.t(`reports.aging.${direction}.unapplied`))
 	}}
 	on_open={(row) => {
-		if (row.order) open_record('orders', row.order);
-		else open_record('account_entries', row.id);
+		if (row.order) ctx.open('orders', row.order);
+		else ctx.open('account_entries', row.id);
 	}}
 	toolbar={{
 		title,

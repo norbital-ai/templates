@@ -1,10 +1,10 @@
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { Alert, Form, Sheet, Table, Tabs } from '@norbital-ai/ui';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'crm', 'companies'> } = $props();
 	const t = ctx.t;
 	let sheet = $state<
 		| { readonly kind: 'closed' }

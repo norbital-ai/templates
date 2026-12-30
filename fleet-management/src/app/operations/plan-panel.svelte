@@ -12,7 +12,6 @@
 		Table,
 		Tabs,
 		Textarea,
-		open_record,
 		photon_geocoder,
 		toast,
 		use_act,
@@ -42,7 +41,7 @@
 		on_add,
 		on_dispatched
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<'fleet_operations' | 'fleet_configuration'>;
 		routes: readonly BoardRoute[];
 		stops: readonly BoardStop[];
 		queue: readonly BoardStop[];
@@ -201,7 +200,7 @@
 		page_size={100}
 		on_open={({ id }) => {
 			const stop = queue.find((candidate) => candidate.id === id);
-			if (stop === undefined) open_record('deliveries', id);
+			if (stop === undefined) ctx.open('deliveries', id);
 			else toggle(select_stop(stop, undefined));
 		}}
 		row_class={rowClass}
@@ -245,12 +244,12 @@
 		order_by={{ planned_departure: 'asc' }}
 		on_open={(draft) => {
 			const route = drafts.find((candidate) => candidate.id === draft.id);
-			if (route === undefined) open_record('routes', draft.id);
+			if (route === undefined) ctx.open('routes', draft.id);
 			else toggle(select_route(route));
 		}}
 		row_class={rowClass}
 		actions={[
-			{ label: t('board.open'), run: (draft) => open_record('routes', draft.id) },
+			{ label: t('board.open'), run: (draft) => ctx.open('routes', draft.id) },
 			{
 				label: t('board.dispatch'),
 				run: (draft) => dispatch(drafts.filter((route) => route.id === draft.id))

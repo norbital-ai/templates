@@ -5,6 +5,7 @@ export default app({
 	description: 'app.portfolio.description',
 	icon: 'lucide:briefcase',
 	banner: 'app-media/portfolio-banner.svg',
+	policies: ['portfolio_manage', 'portfolio_read'],
 	pages: {
 		dashboard: {
 			title: 'app.portfolio.dashboard',

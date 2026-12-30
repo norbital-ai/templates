@@ -1,19 +1,9 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { PlainDate, type Id, type ListRow } from '@norbital-ai/fuselage';
 	import { AppShell, Cluster, Inline, Split, Stack } from '@norbital-ai/ui/layout';
-	import {
-		toast,
-		Badge,
-		Board,
-		Button,
-		Icon,
-		Map,
-		open_record,
-		Sheet,
-		TimeInput
-	} from '@norbital-ai/ui';
+	import { toast, Badge, Board, Button, Icon, Map, Sheet, TimeInput } from '@norbital-ai/ui';
 
 	type Focus = {
 		readonly model: 'job_assignments' | 'sites';
@@ -22,7 +12,7 @@
 		readonly label: string;
 	};
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'field_ops_controller', 'dispatch'> } = $props();
 	const t = ctx.t;
 	const clock = ctx.clock('day');
 	let day = $state<string>(new URL(location.href).searchParams.get('day') ?? clock.today);
@@ -79,7 +69,7 @@
 	function selectJob(id: string): void {
 		const job = knownJobs.get(id);
 		const site = job === undefined ? undefined : siteById.get(job.site);
-		if (job === undefined || site?.location == null) open_record('job_assignments', id);
+		if (job === undefined || site?.location == null) ctx.open('job_assignments', id);
 		else toggle({ model: 'job_assignments', id, site: job.site, label: job.label });
 	}
 
@@ -119,7 +109,7 @@
 {#snippet focusControls()}
 	{#if focus !== null}
 		<Badge variant="info" class="max-w-44 truncate">{focus.label}</Badge>
-		<Button variant="outline" onclick={() => focus !== null && open_record(focus.model, focus.id)}>
+		<Button variant="outline" onclick={() => focus !== null && ctx.open(focus.model, focus.id)}>
 			{t('app.field_ops_controller.focus_open')}
 		</Button>
 		<Button variant="ghost" onclick={() => (focus = null)}>

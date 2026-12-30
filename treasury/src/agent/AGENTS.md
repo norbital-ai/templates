@@ -61,7 +61,7 @@ Long forms use native `RecordShell sections` in create, edit and read modes. Gro
 - Syncs: files `month_end_line.sheet` (month-end export) and `purchase_order.import` (orders in and out), remote `fx_rate.mas_rates` (official rates)
 - Kiosks: none
 - Automations: `bank_document_read`, `daily_alerts`, `drawdown_allocate`, `drawdown_analysis`, `drawdown_cancel`, `drawdown_close_bill`, `drawdown_earmark_po`, `drawdown_record_advice`, `drawdown_settle`, `facility_form_pack`, `facility_form_read`, `fx_document_read`, `fx_proposal_read`, `hedging_snapshot`, `month_end_lock`, `month_end_preview`, `month_end_unlock`, `purchase_order_read`, `treasury_costs`, `treasury_overview`
-- Policies: `bank_advices`, `bill_closing`, `facility_forms`, `finance`, `fx_rates`, `fx_reader`, `month_end_closing`, `po_earmarks`, `purchase_orders`, `purchasing`, `reports`, `treasury`, `viewer`
+- Policies: `bank_advices`, `bill_closing`, `facility_forms`, `finance`, `finance_system`, `fx_rates`, `fx_reader`, `month_end_closing`, `po_earmarks`, `purchase_orders`, `purchasing`, `reports`, `treasury`, `treasury_system`, `viewer`
 - Custom fields: none
 - Integrations: `mas_rates` (official daily exchange rates, read by the `fx_rate` `mas_rates` sync; the account is a tenant connection, never seeded)
 

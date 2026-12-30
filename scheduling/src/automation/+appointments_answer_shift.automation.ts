@@ -9,6 +9,7 @@ export default automation({
 		answer: { kind: 'enum', values: ['confirmed', 'declined'] }
 	},
 	policies: ['provider_shift'],
+	starters: ['operations', 'provider'],
 	run: function* ({ targets, answer }, ctx) {
 		if (!ctx.starter?.policies.includes('operations')) yield* ownAppointments(ctx, targets);
 		yield* answerShift(answer)({ targets }, ctx);

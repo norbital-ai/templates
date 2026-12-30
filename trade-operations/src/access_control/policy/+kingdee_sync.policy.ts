@@ -1,5 +1,6 @@
 import { policy } from '@norbital-ai/fuselage';
 export default policy({
+	audience: 'system',
 	description: 'The Kingdee syncs mirror ledger rows.',
 	grants: {
 		sys_user: { read: true },

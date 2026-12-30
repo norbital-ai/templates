@@ -11,6 +11,7 @@ export default automation({
 		amount: { kind: 'decimal', scale: 2, optional: true }
 	},
 	policies: ['po_earmarks'],
+	starters: ['treasury', 'finance'],
 	run: function* ({ po, amount }, ctx) {
 		const { purchase_order, po_financing, facility_form } = yield* Effect.all(
 			{

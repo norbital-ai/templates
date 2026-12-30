@@ -8,6 +8,7 @@ const {
 	...jobs
 } = { ...READ_ALL, ...HR_OPERATIONS };
 export default policy({
+	audience: 'system',
 	description:
 		'Canonical payroll, recognition, settlement and draft-lock operations. This policy is held only by declared system automations.',
 	grants: {

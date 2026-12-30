@@ -2,6 +2,7 @@ import { policy } from '@norbital-ai/fuselage';
 import { AGENT_HOLDING_FIELDS } from '../../service/holding/+service.ts';
 
 export default policy({
+	audience: 'system',
 	description:
 		'The daily portfolio agent: read the book and the settings, write the research and the report.',
 	grants: {

@@ -32,6 +32,7 @@ export default automation({
 	batch: '2s',
 	input: { batch: { kind: 'int', optional: true } },
 	policies: ['construction_automation'],
+	starters: ['construction_delivery', 'construction_admin'],
 	concurrency: { max: 1 },
 	run: function* (input, ctx) {
 		const batch = Math.min(input.batch ?? BATCH, BATCH);

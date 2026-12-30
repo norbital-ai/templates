@@ -6,7 +6,11 @@ import { companyScope } from '../scopes/company_scope.svelte.js';
  * The company an entry's form works in: its stint's, or the page's while no one is named. None while the stint's is
  * read. Call during component initialisation.
  */
-export function entryCompany(ctx: Pick<PageContext, 'query' | 't'>, stint: () => unknown) {
+type EntryCompanyCtx = PageContext<
+	'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager' | '$approval'
+>;
+
+export function entryCompany(ctx: Pick<EntryCompanyCtx, 'query' | 't'>, stint: () => unknown) {
 	const scope = companyScope(ctx);
 	const named = $derived(stint());
 	const read = $derived(

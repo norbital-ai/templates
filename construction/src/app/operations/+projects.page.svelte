@@ -1,12 +1,13 @@
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { Table, Tabs } from '@norbital-ai/ui';
 	import { Effect, Schema } from 'effect';
 	import { needsAttention, refile } from '../../service/message_intake/+service.js';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'operations', 'projects'> } = $props();
+	const updateMessagesCtx = $derived(ctx.with({ update: ['project_messages'] }));
 	const attention = ctx.query.project_messages({
 		name: 'default',
 		where: needsAttention,
@@ -17,9 +18,12 @@
 	class NothingToRetry extends Schema.TaggedError<NothingToRetry>()('NothingToRetry', {
 		message: Schema.String
 	}) {}
-	const retrySelected = (ids: readonly Id<'project_messages'>[]) =>
+	const retrySelected = (
+		editCtx: NonNullable<typeof updateMessagesCtx>,
+		ids: readonly Id<'project_messages'>[]
+	) =>
 		Effect.gen(function* () {
-			const messages = yield* ctx.query.project_messages({
+			const messages = yield* editCtx.query.project_messages({
 				name: 'filing',
 				where: { id: { in: [...ids] } },
 				limit: ids.length
@@ -29,8 +33,8 @@
 				return set === null ? [] : [{ target, set }];
 			});
 			if (updates.length === 0)
-				return yield* new NothingToRetry({ message: ctx.t('messages.retry_none') });
-			return yield* ctx.update.project_messages(updates);
+				return yield* new NothingToRetry({ message: editCtx.t('messages.retry_none') });
+			return yield* editCtx.update.project_messages(updates);
 		});
 </script>
 
@@ -64,14 +68,14 @@
 		toolbar={{
 			title: false,
 			description: ctx.t('messages.attention_description'),
-			actions: ctx.catalog?.project_messages?.update
+			actions: updateMessagesCtx
 				? [
 						{
 							icon: 'lucide:refresh-cw',
 							name: ctx.t('messages.retry_selected'),
 							description: ctx.t('messages.retry_selected_desc'),
 							requires_selection: true,
-							run: retrySelected
+							run: (ids) => retrySelected(updateMessagesCtx, ids)
 						}
 					]
 				: [],

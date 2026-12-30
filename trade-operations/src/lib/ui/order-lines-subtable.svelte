@@ -115,7 +115,6 @@
 		format,
 		label,
 		NestedTable,
-		open_record,
 		type NestedTableColumn,
 		type Row
 	} from '@norbital-ai/ui';
@@ -125,7 +124,7 @@
 		type FloorBook
 	} from '../../service/commercial/+service.js';
 	import type { Delivery } from '../../service/projection/+service.js';
-	import { shownText, shownUnit } from '../cover.js';
+	import { shownText, shownUnit, type StockViewerCtx } from '../cover.js';
 	import CoverAnswer from './cover-answer.svelte';
 	import { resolvePurchaseLinkInfo } from '../../service/purchase_link/+service.js';
 	import { fulfillmentLine } from '../../service/order_fulfillment/+service.js';
@@ -158,7 +157,7 @@
 		delivered,
 		delivery_of
 	}: {
-		ctx: PageContext;
+		ctx: StockViewerCtx;
 		order: Row;
 		direction: 'sales' | 'purchasing';
 		commercial: boolean;
@@ -179,9 +178,11 @@
 	const lines = $derived(inlineLinesOf(order));
 	const isSales = $derived(direction === 'sales');
 	const showPurchaseLinkDetails = $derived(
-		commercial && isSales && Boolean(ctx.catalog?.source_purchase_orders)
+		commercial && isSales && ctx.with({ query: { source_purchase_orders: 'row' } }) !== null
 	);
-	const showFloors = $derived(commercial && isSales && Boolean(ctx.catalog?.pricing_floors));
+	const showFloors = $derived(
+		commercial && isSales && ctx.with({ query: { pricing_floors: 'book' } }) !== null
+	);
 	const ended = $derived(
 		Boolean(order['archived']) ||
 			(isKingdeeEnded(order['kingdee']) &&
@@ -428,7 +429,7 @@
 </script>
 
 {#snippet productCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
-	<LineLink to={{ model: 'products', id: line.product }} name={line.product_name} />
+	<LineLink {ctx} to={{ model: 'products', id: line.product }} name={line.product_name} />
 {/snippet}
 
 {#snippet fulfilledCell({ row: line }: { readonly row: InlineLine; readonly index: number })}
@@ -625,7 +626,7 @@
 				{@const purchase = link.poId ?? purchase_order_of?.(link.poNumber)}
 				{#if idx > 0}<span class="text-muted-foreground">&amp;</span>{/if}
 				{#if purchase}
-					<LineLink to={{ model: 'orders', id: purchase }} name={link.poNumber} />
+					<LineLink {ctx} to={{ model: 'orders', id: purchase }} name={link.poNumber} />
 				{:else}
 					<span>{link.poNumber}</span>
 				{/if}
@@ -634,7 +635,7 @@
 	{:else}
 		{@const purchase = info.poId ?? purchase_order_of?.(info.poNumber)}
 		{#if purchase && info.poNumber}
-			<LineLink to={{ model: 'orders', id: purchase }} name={info.poNumber} />
+			<LineLink {ctx} to={{ model: 'orders', id: purchase }} name={info.poNumber} />
 		{:else if info.poNumber}
 			{info.poNumber}
 		{:else}
@@ -680,7 +681,7 @@
 		{columns}
 		rows={lines}
 		on_row_click={() => {
-			if (orderId) open_record('orders', orderId);
+			if (orderId) ctx.open('orders', orderId);
 		}}
 	/>
 {/if}

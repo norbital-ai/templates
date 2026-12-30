@@ -1,17 +1,7 @@
 import { policy } from '@norbital-ai/fuselage';
 export default policy({
+	audience: 'member',
 	description: 'View: read every treasury and purchasing record; change nothing.',
-	capabilities: {
-		apps: ['treasury', 'hedging', 'purchasing', 'configuration'],
-		automations: [
-			'facility_form_pack',
-			'treasury_overview',
-			'treasury_costs',
-			'month_end_preview',
-			'drawdown_analysis',
-			'hedging_snapshot'
-		]
-	},
 	grants: {
 		bank: { read: true },
 		watch_point: { read: true },

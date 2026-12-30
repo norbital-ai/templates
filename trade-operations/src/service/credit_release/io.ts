@@ -9,7 +9,11 @@ import {
 
 export type { OrderLinkPair, ReleaseLinkTarget };
 
-export type CreditReleaseLinksCtx = Pick<EffectCtx<'credit_releases'>, 'query' | 'create'>;
+type CreateCtx = EffectCtx<'credit_releases', 'create'>;
+export type CreditReleaseLinksCtx = {
+	readonly query: Pick<CreateCtx['query'], 'credit_release_orders'>;
+	readonly create: Pick<CreateCtx['create'], 'credit_release_orders'>;
+};
 
 export interface CreditReleaseLinksServiceShape {
 	readonly syncLinks: (

@@ -27,6 +27,7 @@ const Cursor = Schema.Struct({
 export default sync('fx_rate', 'mas_rates', {
 	with: 'mas_rates',
 	policies: ['fx_rates'],
+	starters: ['treasury'],
 	read: function* ({ cursor }, ctx) {
 		const today = ctx.today_in(ZONE);
 		const out =

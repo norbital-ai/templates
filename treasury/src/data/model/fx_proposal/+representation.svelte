@@ -1,22 +1,24 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Form,
 		RecordShell,
 		Table,
-		open_record,
 		use_act,
 		type RecordAction,
-		type RecordSection,
-		type RecordView
+		type RecordSection
 	} from '@norbital-ai/ui';
 	import SourceDocument from '../../../lib/SourceDocument.svelte';
 	import { decodeNotes } from '../../../service/notes/+service.ts';
 	import { readAgain } from '../../../lib/reading.js';
 	import CompareTab from './CompareTab.svelte';
-	let { view, ctx }: { view: RecordView<'fx_proposal'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'fx_proposal'>; ctx: ModelPageContext<'fx_proposal'> } = $props();
 	const t = ctx.t;
 	const day = ctx.clock('day');
+	const compareCtx = $derived(ctx.for('treasury', 'finance', 'viewer'));
 	const sections: readonly RecordSection[] = [
 		{
 			name: 'proposal',
@@ -82,13 +84,13 @@
 			{ field: 'target', label: t('fx.target'), align: 'end' },
 			{ field: 'status', label: t('fx.status') }
 		]}
-		on_open={(row) => open_record('fx_deal', row.id)}
+		on_open={(row) => ctx.open('fx_deal', row.id)}
 	/>
 {/snippet}
 
 {#snippet comparison()}
-	{#if record !== null}
-		<CompareTab {ctx} proposalId={record.id} today={day.today} />
+	{#if record !== null && compareCtx !== null}
+		<CompareTab ctx={compareCtx} proposalId={record.id} today={day.today} />
 	{/if}
 {/snippet}
 

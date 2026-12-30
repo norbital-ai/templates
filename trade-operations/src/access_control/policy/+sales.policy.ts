@@ -37,13 +37,8 @@ const ownPaid = {
 } as const;
 
 export default policy({
+	audience: 'member',
 	description: 'sales commercial work scoped by order.',
-	// Reports are for Finance and Managers; a salesperson works from Dashboard (with My Commission),
-	// Sales, Logistics, Credit releases, and Business Partners.
-	capabilities: {
-		apps: ['dashboard', 'sales', 'logistics', 'finance/credit', 'partners'],
-		automations: ['team_day', 'month_commission']
-	},
 	grants: {
 		sys_integration: { read: { where: { integration: { eq: 'kingdee' } } } },
 		sys_user: {
@@ -159,7 +154,11 @@ export default policy({
 			}
 		},
 		order_groups: {
-			queries: { default: { where: own, history: true }, schedule: scheduled },
+			queries: {
+				default: { where: own, history: true },
+				schedule: scheduled,
+				logistics: { where: own }
+			},
 			create: reviewed,
 			update: reviewed,
 			delete: reviewed
@@ -171,6 +170,7 @@ export default policy({
 				brands: { where: own },
 				flow: flowing,
 				traded: { where: own },
+				unpriced: { where: own },
 				logistics: { where: own }
 			},
 			// Any line addition, edit or deletion on an existing SO requires manager approval.
@@ -226,7 +226,7 @@ export default policy({
 			update: { where: own, refuse: 'errors.sales_scope' }
 		},
 		source_payments: { read: { where: own, history: true } },
-		trade_lines: { queries: { commercial: { where: own } } },
+		trade_lines: { queries: { commercial: { where: own }, commission: { where: own } } },
 		account_entries: { read: { where: own }, queries: { unpaid: { where: own } } },
 		user_profiles: { ...ownProfile, queries: { employees: {} } }
 	}

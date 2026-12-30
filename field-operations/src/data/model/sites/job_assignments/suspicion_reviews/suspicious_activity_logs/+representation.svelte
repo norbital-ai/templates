@@ -1,14 +1,6 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import {
-		type RecordAction,
-		type RecordView,
-		Field,
-		Form,
-		RecordShell,
-		Section,
-		Sheet
-	} from '@norbital-ai/ui';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
+	import { type RecordAction, Field, Form, RecordShell, Section, Sheet } from '@norbital-ai/ui';
 	import { Grid, Scroll, Stack } from '@norbital-ai/ui/layout';
 	import Conversation from '../../../../../../lib/conversation.svelte';
 	import EvidenceBasis from '../../../../../../lib/evidence-basis.svelte';
@@ -18,11 +10,12 @@
 		ctx,
 		view
 	}: {
-		ctx: PageContext;
-		view: RecordView<'suspicious_activity_logs'>;
+		ctx: ModelPageContext<'suspicious_activity_logs'>;
+		view: ModelRecordView<'suspicious_activity_logs'>;
 	} = $props();
 	const t = ctx.t;
 	const record = $derived(view.mode !== 'create' ? view.record : null);
+	const controllerCtx = $derived(ctx.for('field_ops_controller'));
 	const isOpen = $derived(record?.status === 'open');
 	const linkedReview = $derived(
 		record?.review_id == null
@@ -39,7 +32,7 @@
 	const show = (photo: { name: string; url: string }) => (opened = photo);
 
 	const recordActions = $derived<readonly RecordAction[]>(
-		isOpen
+		isOpen && controllerCtx !== null
 			? [
 					{
 						key: 'resolve',
@@ -156,9 +149,9 @@
 	</RecordShell>
 
 	<Sheet bind:open={resolving} title={t('component.suspicion_resolution')}>
-		{#if resolving}
+		{#if resolving && controllerCtx !== null}
 			<Form
-				{ctx}
+				ctx={controllerCtx}
 				of={{ automation: 'suspicious_activity_logs_resolve' }}
 				values={{ finding: [record.id] }}
 				fields={['resolution']}

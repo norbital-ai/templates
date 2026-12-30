@@ -2,6 +2,8 @@ import { policy } from '@norbital-ai/fuselage';
 
 /** Site & delivery authority: projects, large-scale WBS tasks, polymorphic activities, BIM files, contacts, and WhatsApp/email intake. */
 export default policy({
+	audience: 'member',
+	extends: ['construction_read'],
 	description:
 		'Delivery writes for projects, BIM files, WBS tasks, polymorphic activities, contacts, and WhatsApp/email coordination messages.',
 	grants: {
@@ -37,10 +39,5 @@ export default policy({
 		activities: { crud: true },
 		contacts: { crud: true },
 		project_messages: { read: true, create: {}, update: {} }
-	},
-	capabilities: {
-		// `analyze_bim_file` runs its preparation for delivery; its pricing refuses a starter without commercial authority
-		automations: ['sync_messages', 'analyze_bim_file'],
-		syncs: ['tasks.autodesk_schedule', 'project_files.autodesk_files']
 	}
 });

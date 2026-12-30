@@ -1,10 +1,16 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { format, RecordShell, Table, type RecordView } from '@norbital-ai/ui';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
+	import { format, RecordShell, Table } from '@norbital-ai/ui';
 	import { Stack } from '@norbital-ai/ui/layout';
 	import ReportTotals from '../../../../lib/ui/report-totals.svelte';
 
-	let { view, ctx }: { view: RecordView<'commission_statements'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: {
+		view: ModelRecordView<'commission_statements'>;
+		ctx: ModelPageContext<'commission_statements'>;
+	} = $props();
 
 	const statement = $derived(view.mode === 'create' ? null : view.record);
 	/** How it comes to what it pays, in the order it is added up; what is not part of it stays out. */

@@ -3,13 +3,15 @@
 	 * A contact: their details and one chronological Activities tab.
 	 * Hides `company_id` on scoped creates where the parent company is already fixed.
 	 */
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import type { RecordSection, RecordView } from '@norbital-ai/ui';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
+	import type { RecordSection } from '@norbital-ai/ui';
 	import { Button, RecordShell, use_act } from '@norbital-ai/ui';
 	import ActivityTimeline from '../../../../lib/ActivityTimeline.svelte';
 
-	let { view, ctx }: { view: RecordView<'contacts'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'contacts'>; ctx: ModelPageContext<'contacts'> } =
+		$props();
 	const t = ctx.t;
+	const salesCtx = $derived(ctx.for('sales'));
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const scopedCompany = $derived(view.mode === 'create' && view.values.company_id != null);
 	const contactFields = $derived(
@@ -56,9 +58,10 @@
 		}
 	]);
 	const act = use_act(ctx);
-	const removeVoice = (contact: Pick<NonNullable<typeof record>, 'id' | 'revision'>) =>
+	const removeVoice = (contact: Pick<NonNullable<typeof record>, 'id' | 'revision'>) => {
+		if (salesCtx === null) return;
 		act.run(
-			ctx.update.contacts([
+			salesCtx.update.contacts([
 				{
 					target: { id: contact.id, revision: contact.revision },
 					set: {
@@ -71,10 +74,11 @@
 				}
 			])
 		);
+	};
 </script>
 
 {#snippet voice()}
-	{#if record !== null && record.voice_samples > 0}
+	{#if salesCtx !== null && record !== null && record.voice_samples > 0}
 		<span class="text-meta">{t('voice.profile_samples', { count: record.voice_samples })}</span>
 		<Button variant="outline" disabled={act.pending} onclick={() => removeVoice(record)}>
 			{t('voice.remove')}

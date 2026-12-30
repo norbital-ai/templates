@@ -362,6 +362,7 @@ export default automation({
 		attempt: { kind: 'int', min: 1, max: EXTRACTION_ATTEMPTS, optional: true }
 	},
 	policies: ['hq_automation'],
+	starters: ['sales'],
 	concurrency: { max: 4 },
 	run: function* (input, ctx) {
 		if ((input.project == null) === (input.company == null)) {

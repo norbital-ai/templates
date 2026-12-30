@@ -11,13 +11,22 @@
 		ctx
 	}: {
 		view: CustomFieldView<'priced_lines'>;
-		ctx: UiContext & Partial<Pick<PageContext, 'query' | 't'>>;
+		ctx: UiContext & Partial<Pick<PageContext, 't' | 'with'>>;
 	} = $props();
 
 	const t = (key: Parameters<PageContext['t']>[0]) => ctx.t?.(key) ?? key;
 	const lines = $derived<readonly NormalizedPricedLine[]>(view.value ?? []);
-	const hasShell = $derived(ctx.query !== undefined);
-	const editorCtx = $derived(ctx.query && ctx.t ? { query: ctx.query, t: ctx.t } : null);
+	const hasShell = $derived(ctx.with !== undefined);
+	const editorCtx = $derived(
+		ctx.with?.({
+			query: {
+				item_matrix: 'price_list',
+				cost_estimates: 'takeoff',
+				contracts: 'ledger',
+				commercial_documents: 'ledger'
+			}
+		}) ?? null
+	);
 
 	type PricedLineRow = {
 		readonly id: string;

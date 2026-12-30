@@ -3,6 +3,7 @@ import { policy } from '@norbital-ai/fuselage';
 const draft = { finding_id: { is: { status: { eq: 'PROPOSED' } } } } as const;
 
 export default policy({
+	audience: 'system',
 	description: 'Research and draft statutory changes. Only HR can confirm findings.',
 	grants: {
 		jurisdiction: { read: true },
@@ -21,5 +22,5 @@ export default policy({
 		},
 		statutory_source: { read: true, create: {}, update: { moves: 'all' } }
 	},
-	capabilities: { tools: ['web_search'] }
+	tools: ['web_search']
 });

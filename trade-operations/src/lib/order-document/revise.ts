@@ -1,15 +1,16 @@
 import type { Row } from '@norbital-ai/fuselage';
-import { open_record } from '@norbital-ai/ui';
+import type { PageContextFor } from '@norbital-ai/fuselage/page';
 
 type Template = Row<'document_templates'>;
 
 /** A revision starts from what orders print now; publishing it makes it current for orders not yet confirmed. */
 export const reviseTemplate = (
+	ctx: PageContextFor<{ query: { document_templates: 'default' }; create: ['document_templates'] }>,
 	kind: Template['kind'],
 	locale: Template['locale'],
 	from: Template | undefined
 ) =>
-	open_record('document_templates', 'new', {
+	ctx.open('document_templates', 'new', {
 		values: {
 			kind,
 			locale,

@@ -16,7 +16,7 @@
 		)
 	});
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: PageContext<'field_ops_controller'> } = $props();
 	const t = ctx.t;
 	let submittedRunId = $state<string | null>(null);
 	const recent = $derived(

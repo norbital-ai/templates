@@ -2,14 +2,13 @@
 	// Strictly price-free Logistics Delivery Orders (`1 row = 1 actual DO/GRN`) view.
 	// Uses `transactions.logistics` only (DB policy enforces `kind = 'delivery'` and SQL sync writes null prices).
 	// Click any row to open `transactions/+representation.svelte`; expand inline for items/lots/warehouse/POD + 1-click Order link.
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Combobox,
 		NestedTable,
 		Table,
 		label,
-		open_record,
 		type Col,
 		type Kind,
 		type NestedTableColumn
@@ -31,39 +30,76 @@
 	import ReportTotals from '../../../lib/ui/report-totals.svelte';
 	import { exportAction } from '../../../lib/xlsx.js';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'logistics/delivery_orders', 'delivery_orders'> } = $props();
 	const day = ctx.clock('day');
 	let period = $state.raw<Period>({ step: 'all', on: null });
 	let direction = $state<LogisticsDirectionFilter>('all');
 	let docStatus = $state<LogisticsDocStatusFilter>('all');
 
 	const range = $derived(periodRange(period, day.today));
-
-	const deliveriesRead = $derived(
-		ctx.query.transactions({
-			name: 'logistics',
-			where: {
-				kind: { eq: 'delivery' },
-				...(direction !== 'all' ? { order: { is: { direction: { eq: direction } } } } : {}),
-				...(docStatus !== 'all' ? { status: { eq: docStatus } } : {}),
-				...(range ? { issued_on: { gte: range.from, lt: range.until } } : {})
-			},
-			order_by: [{ issued_on: 'desc' }, { reference: 'desc' }],
-			limit: 500
+	const scopeMode = $derived(
+		ctx.match({
+			all: [
+				'admin',
+				'manager',
+				'finance',
+				'sales_all_orders',
+				'procurement_all_orders',
+				'logistics'
+			],
+			sales: ['sales'],
+			purchasing: ['procurement']
 		})
 	);
 
+	const deliveriesRead = $derived.by(() => {
+		const baseWhere = {
+			kind: { eq: 'delivery' as const },
+			...(docStatus !== 'all' ? { status: { eq: docStatus } } : {}),
+			...(range ? { issued_on: { gte: range.from, lt: range.until } } : {})
+		};
+		if (scopeMode.kind === 'all') {
+			return scopeMode.ctx.query.transactions({
+				name: 'logistics',
+				where: {
+					...baseWhere,
+					...(direction !== 'all' ? { order: { is: { direction: { eq: direction } } } } : {})
+				},
+				order_by: [{ issued_on: 'desc' }, { reference: 'desc' }],
+				limit: 500
+			});
+		}
+		if (scopeMode.kind === 'sales') {
+			if (direction === 'purchasing') return null;
+			return scopeMode.ctx.query.transactions({
+				name: 'logistics',
+				where: baseWhere,
+				order_by: [{ issued_on: 'desc' }, { reference: 'desc' }],
+				limit: 500
+			});
+		}
+		if (direction === 'sales') return null;
+		return scopeMode.ctx.query.transactions({
+			name: 'logistics',
+			where: baseWhere,
+			order_by: [{ issued_on: 'desc' }, { reference: 'desc' }],
+			limit: 500
+		});
+	});
+
 	const report = $derived(
-		deliveriesRead.current
-			? buildDeliveryOrdersReport({
-					transactions: deliveriesRead.current.rows,
-					direction,
-					docStatus
-				})
-			: null
+		deliveriesRead === null
+			? buildDeliveryOrdersReport({ transactions: [], direction, docStatus })
+			: deliveriesRead.current
+				? buildDeliveryOrdersReport({
+						transactions: deliveriesRead.current.rows,
+						direction,
+						docStatus
+					})
+				: null
 	);
 
-	const failure = $derived(deliveriesRead.error?.message ?? null);
+	const failure = $derived(deliveriesRead?.error?.message ?? null);
 
 	const summaryLabels = $derived([
 		ctx.t('delivery_orders.kpi.total'),
@@ -160,7 +196,7 @@
 			class="underline decoration-dotted underline-offset-2 hover:text-brand"
 			onclick={(event) => {
 				event.stopPropagation();
-				if (row.orderId) open_record('orders', row.orderId);
+				if (row.orderId) ctx.open('orders', row.orderId);
 			}}
 		>
 			{row.orderNumber}
@@ -312,7 +348,7 @@
 		has_row_detail={(row) => row.items.length > 0}
 		collapsible_detail
 		default_detail_collapsed
-		on_open={(row) => open_record('transactions', row.$id)}
+		on_open={(row) => ctx.open('transactions', row.$id)}
 		toolbar={{
 			title: false,
 			trailing: scopeBar,

@@ -21,6 +21,7 @@ export default automation({
 		recording_ids: { kind: 'ref', to: 'meeting_recordings', many: true }
 	},
 	policies: ['hq_automation'],
+	starters: ['sales'],
 	concurrency: { max: 4 },
 	retry: { attempts: 3, backoff: '1min' },
 	run: function* ({ recording_ids }, ctx) {

@@ -7,6 +7,7 @@ import {
 	withOrderNotices,
 	type DirectOrderEvent
 } from '../../../../service/order_notices/io.js';
+import { formatQty } from '../../../../service/quantities/+service.js';
 import {
 	checkReserve,
 	overSellingLimit,
@@ -34,8 +35,6 @@ import {
 } from '../../../../service/order_pricing/+service.js';
 import {
 	collectLinePurchaseLinkLookupIds,
-	diffSyncedPurchaseLinks,
-	planSyncedPurchaseLinkQuery,
 	resolveLinePurchaseLinksBatch,
 	type LinePurchaseLinkEntry
 } from '../../../../service/purchase_link/+service.js';
@@ -52,7 +51,6 @@ import {
 	computeLoweredReservationCaps,
 	evaluateCreateOrderLines,
 	evaluateUpdateOrderLines,
-	planReservationLoweringUpdates,
 	selectSyncedPurchaseOrderNoChanges,
 	validateCreateOrderLinePreflight,
 	validateUpdateOrderLinePreflight,
@@ -257,58 +255,6 @@ const resolvePurchaseLinks = Effect.fnUntraced(function* (
 		return yield* ctx.refuse(resolved.key, { row: resolved.row, field: resolved.field });
 	}
 	return resolved.syncedNos;
-});
-
-/**
- * Reconciles `order_line_purchase_links` child rows for Kingdee-synced sales lines whenever `purchase_order_no`
- * (`SEOrderEntry.FEntrySelfS0173`) arrives or changes, supporting both single PO refs and `&`-joined 1:N PO refs.
- */
-const reconcileSyncedPurchaseLinks = Effect.fnUntraced(function* (
-	ctx: Pick<EffectCtx<'order_lines'>, 'query' | 'transaction' | 'create' | 'delete'>,
-	lines: readonly Row<'order_lines'>[],
-	ordersById: ReadonlyMap<Id<'orders'>, Pick<StoredRow<'orders'>, 'id' | 'direction' | 'ledger'>>
-) {
-	const plan = planSyncedPurchaseLinkQuery(lines, ordersById);
-	if (!plan) return;
-	const { existing, matchedPos } = yield* Effect.all(
-		{
-			existing: ctx.query.order_line_purchase_links({
-				name: 'row',
-				where: { sales_line: { in: plan.lineIds } },
-				limit: plan.existingLimit
-			}),
-			matchedPos:
-				plan.poWhere !== null
-					? ctx.query.orders({
-							name: 'row',
-							where: plan.poWhere,
-							limit: 500
-						})
-					: Effect.succeed({ rows: [] })
-		},
-		{ concurrency: 'unbounded' }
-	);
-	const poIds = matchedPos.rows.map((po) => po.id);
-	const poLines =
-		poIds.length > 0
-			? (yield* ctx.query.order_lines({
-					name: 'row',
-					where: { order: { in: poIds } },
-					limit: 2000
-				})).rows
-			: [];
-	const { toDelete, toCreate } = diffSyncedPurchaseLinks({
-		salesLines: plan.salesLines,
-		ordersById,
-		existingLinks: existing.rows,
-		matchedPos: matchedPos.rows,
-		poLines
-	});
-	const ops = [
-		...(toDelete.length > 0 ? [ctx.delete.order_line_purchase_links(toDelete)] : []),
-		...(toCreate.length > 0 ? [ctx.create.order_line_purchase_links(toCreate)] : [])
-	];
-	if (ops.length > 0) yield* ctx.transaction(ops);
 });
 export default model('order_lines', {
 	description: 'models.order_lines.description',
@@ -746,11 +692,14 @@ export default model('order_lines', {
 			const byId = new Map(orders.rows.map((order) => [order.id, order]));
 			const { isSync } = classifyOrderLineActor(ctx.actor);
 			if (isSync) {
-				yield* reconcileSyncedPurchaseLinks(
-					ctx,
-					changes.filter(({ after }) => after.purchase_order_no?.trim()).map(({ after }) => after),
-					byId
-				);
+				const linkLineIds = changes
+					.filter(({ after }) => after.purchase_order_no?.trim())
+					.map(({ after }) => after.id);
+				if (linkLineIds.length > 0) {
+					yield* ctx.schedule('order_followups', {
+						task: { kind: 'reconcile_purchase_links', line_ids: linkLineIds }
+					});
+				}
 			}
 			const firstAt = changes[0]?.after.created_at;
 			const headerEdited =
@@ -837,30 +786,20 @@ export default model('order_lines', {
 			if (!actor.isSystem) return;
 			const poNoChanged = selectSyncedPurchaseOrderNoChanges(changes, actor.isSync);
 			if (poNoChanged.length > 0) {
-				const orderIds = [...new Set(poNoChanged.map((l) => l.order))];
-				const orders = yield* ctx.query.orders({
-					name: 'row',
-					where: { id: { in: orderIds } },
-					limit: orderIds.length
+				yield* ctx.schedule('order_followups', {
+					task: { kind: 'reconcile_purchase_links', line_ids: poNoChanged.map((l) => l.id) }
 				});
-				yield* reconcileSyncedPurchaseLinks(
-					ctx,
-					poNoChanged,
-					new Map(orders.rows.map((o) => [o.id, o]))
-				);
 			}
 			// goods that left on an audited DO come out of the line's reservation first, as Kingdee lowers its own lock;
 			// a line that is closed, or wants less, keeps no more than it still has to ship
 			const lowered = computeLoweredReservationCaps(changes);
 			if (lowered.length > 0) {
-				const now = yield* ctx.query.order_lines({
-					name: 'row',
-					where: { id: { in: lowered.map(({ id }) => id) } },
-					limit: lowered.length
+				yield* ctx.schedule('order_followups', {
+					task: {
+						kind: 'lower_reservations',
+						caps: lowered.map(({ id, most }) => ({ id, most: formatQty(most) }))
+					}
 				});
-				// against what is reserved now, so a run that is tried again lowers nothing twice
-				const updates = planReservationLoweringUpdates(now.rows, lowered);
-				if (updates.length > 0) yield* ctx.update.order_lines(updates);
 			}
 			// a DO for more than its order says: Kingdee allows it, so it is told once it is read
 			const overEvents = buildOverShippedEvents(changes);

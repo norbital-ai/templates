@@ -16,7 +16,7 @@ import {
 	type OrderPreviewMode,
 	type PrintFields
 } from '../../service/order_document/+service.js';
-import type { Reader } from '../../service/reads/io.js';
+import type { PageContext } from '@norbital-ai/fuselage/page';
 import { commercialDocument, escape, paragraphs } from './commercial-document.js';
 
 export { batchDates, contractKind, currentTemplate, newestFirst, type OrderPreviewMode };
@@ -121,8 +121,21 @@ export function renderPrintLayout(
 		: Effect.fail(new DocumentUnavailable({ message: rendered.message }));
 }
 
+export type OrderDocumentReaderCtx = PageContext<
+	| 'manager'
+	| 'finance'
+	| 'sales'
+	| 'sales_all_orders'
+	| 'procurement'
+	| 'procurement_all_orders'
+	| '$approval'
+>;
+
 /** The orders' terms, parties, lines, and the published layouts: one read for every document printed together. */
-export const readDocuments = <E>(ctx: Reader<E>, orders: readonly Id<'orders'>[]) =>
+export const readDocuments = (
+	ctx: Pick<OrderDocumentReaderCtx, 'query'>,
+	orders: readonly Id<'orders'>[]
+) =>
 	Effect.all(
 		{
 			orders: ctx.query.orders({

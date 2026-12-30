@@ -24,6 +24,7 @@ export default automation({
 		}
 	],
 	policies: ['payroll_execution'],
+	starters: ['hr_manager'],
 	run: function* (_, ctx) {
 		const today = ctx.today;
 		const horizon = addDays(today, NOTICE_DAYS);

@@ -34,10 +34,15 @@ const orderFloorsRead = ({
 	}) as const;
 
 export function orderFloors(ctx: PageContext, order: () => PricedOrder | null) {
+	const floorsCtx = $derived(ctx.with({ query: { warehouses: 'row', pricing_floors: 'book' } }));
 	const priced = $derived(order());
 	const regionRead = $derived(
-		priced?.warehouse
-			? ctx.query.warehouses({ name: 'row', where: { id: { eq: priced.warehouse } }, limit: 1 })
+		floorsCtx !== null && priced?.warehouse
+			? floorsCtx.query.warehouses({
+					name: 'row',
+					where: { id: { eq: priced.warehouse } },
+					limit: 1
+				})
 			: null
 	);
 	const groupCode = $derived(regionRead?.current?.rows[0]?.group_code || null);
@@ -51,7 +56,9 @@ export function orderFloors(ctx: PageContext, order: () => PricedOrder | null) {
 				}
 			: null
 	);
-	const floorsRead = $derived(scope ? ctx.query.pricing_floors(orderFloorsRead(scope)) : null);
+	const floorsRead = $derived(
+		floorsCtx !== null && scope ? floorsCtx.query.pricing_floors(orderFloorsRead(scope)) : null
+	);
 	const book = $derived.by((): FloorBook | null => {
 		if (!priced?.products || (regionRead !== null && !regionRead.current)) return null;
 		const answered = floorsRead?.current;
@@ -88,10 +95,11 @@ export function batchOrderFloors(
 		readonly readWarehouses: boolean;
 	}
 ) {
+	const floorsCtx = $derived(ctx.with({ query: { warehouses: 'row', pricing_floors: 'book' } }));
 	const current = $derived(params());
 	const warehousesRead = $derived(
-		current.enabled && current.readWarehouses && current.warehouses.length > 0
-			? ctx.query.warehouses({
+		floorsCtx !== null && current.enabled && current.readWarehouses && current.warehouses.length > 0
+			? floorsCtx.query.warehouses({
 					name: 'row',
 					where: { id: { in: current.warehouses } },
 					limit: current.warehouses.length
@@ -108,8 +116,8 @@ export function batchOrderFloors(
 		return map;
 	});
 	const floorsRead = $derived(
-		current.enabled && current.products.length > 0
-			? ctx.query.pricing_floors({
+		floorsCtx !== null && current.enabled && current.products.length > 0
+			? floorsCtx.query.pricing_floors({
 					name: 'book',
 					where: { product: { in: current.products } },
 					order_by: { effective_on: 'desc' },

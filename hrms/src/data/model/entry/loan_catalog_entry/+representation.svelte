@@ -14,10 +14,9 @@
 		use_record_controller,
 		type FormState,
 		type InsertOf,
-		type RecordView,
 		type Value
 	} from '@norbital-ai/ui';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import { Bound, Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
 	import type { Id } from '@norbital-ai/fuselage';
 	import { watch } from '@norbital-ai/ui/behaviors';
@@ -34,7 +33,13 @@
 	} from './service/loan_schedule.js';
 	import { pageDeductionCap } from '../../../../lib/ui/deduction_cap.svelte.js';
 
-	let { view, ctx }: { view: RecordView<'loan_catalog_entry'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: {
+		view: ModelRecordView<'loan_catalog_entry'>;
+		ctx: ModelPageContext<'loan_catalog_entry'>;
+	} = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
 	const clock = ctx.clock('day');
 	const controller = use_record_controller();

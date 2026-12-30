@@ -1,8 +1,8 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import CalendarSchedule from '../../lib/CalendarSchedule.svelte';
 	import { AppShell } from '@norbital-ai/ui/layout';
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'crm', 'dashboard'> } = $props();
 </script>
 
 <AppShell

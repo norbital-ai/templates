@@ -9,7 +9,7 @@
 	// pinned left column, and exact daily closing balance + planned orders across every date column. Hovering any date
 	// cell lists every planned order (policy-safe, zero colleague leakage); clicking opens StockForecastDrawer on that date.
 	import { PlainDate } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Button,
@@ -92,7 +92,7 @@
 		failure,
 		on_open
 	}: {
-		ctx: PageContext;
+		ctx: AppPageContext<'logistics/warehouse', 'stock'>;
 		/** `null` while they are read. */
 		products: readonly ProjectedStock[] | null;
 		/** Resolves a canonical warehouse key (`warehouse:<id>`) to its display name, including past-only warehouses. */
@@ -150,15 +150,13 @@
 
 	// ── past daily stock balances ──
 	const historyRead = $derived(
-		ctx.catalog?.stock_balance_history
-			? ctx.query.stock_balance_history(pastDaysRead(PlainDate.addDays(earliest, -1), day.today))
-			: null
+		ctx.query.stock_balance_history(pastDaysRead(PlainDate.addDays(earliest, -1), day.today))
 	);
-	const history = $derived(historyRead?.current?.rows ?? []);
+	const history = $derived(historyRead.current?.rows ?? []);
 	const historyOf = $derived(Map.groupBy(history, (row): string => row.product));
 	const pastFailure = $derived(
-		historyRead?.error?.message ??
-			(historyRead?.current?.next ? ctx.t('stock.availability.incomplete') : null)
+		historyRead.error?.message ??
+			(historyRead.current?.next ? ctx.t('stock.availability.incomplete') : null)
 	);
 	const halves = $derived([
 		{ name: 'past', dates: dates.filter((date) => date < day.today) },

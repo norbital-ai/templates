@@ -24,6 +24,16 @@ export default workspace({
 			description: 'connections.email.description'
 		}
 	],
+	personal_connections: [
+		{
+			type: 'personal_whatsapp',
+			policies: ['construction_delivery', 'construction_commercial', 'construction_admin']
+		},
+		{
+			type: 'personal_email',
+			policies: ['construction_delivery', 'construction_commercial', 'construction_admin']
+		}
+	],
 	ai: {},
 	convert: { to: ['pdf'] },
 	limits: {

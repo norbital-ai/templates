@@ -1,11 +1,11 @@
 // Client PageContext query helpers and board selection state for the Operations board.
 import type { Id, QueryRow } from '@norbital-ai/fuselage';
-import type { PageContext } from '@norbital-ai/fuselage/page';
+import type { PageContextFor } from '@norbital-ai/fuselage/page';
 import type { GeoPoint } from '../service/geo/+service.ts';
 
 export const QUEUE = { route_id: { is_null: true }, status: { eq: 'pending' } } as const;
 
-export const open_routes = (ctx: PageContext) =>
+export const open_routes = (ctx: PageContextFor<{ query: { routes: 'board' } }>) =>
 	ctx.query.routes({
 		name: 'board',
 		where: { status: { in: ['planned', 'dispatched', 'en_route'] } },
@@ -13,7 +13,7 @@ export const open_routes = (ctx: PageContext) =>
 		limit: 200
 	});
 
-export const open_stops = (ctx: PageContext) =>
+export const open_stops = (ctx: PageContextFor<{ query: { deliveries: 'stop' } }>) =>
 	ctx.query.deliveries({
 		name: 'stop',
 		where: { route_id: { is: { status: { in: ['planned', 'dispatched', 'en_route'] } } } },
@@ -21,10 +21,10 @@ export const open_stops = (ctx: PageContext) =>
 		limit: 500
 	});
 
-export const queued_count = (ctx: PageContext) =>
+export const queued_count = (ctx: PageContextFor<{ query: { deliveries: 'stop' } }>) =>
 	ctx.query.deliveries({ name: 'stop', where: QUEUE, aggregate: { count: true } });
 
-export const unrouted_stops = (ctx: PageContext) =>
+export const unrouted_stops = (ctx: PageContextFor<{ query: { deliveries: 'stop' } }>) =>
 	ctx.query.deliveries({
 		name: 'stop',
 		where: QUEUE,
@@ -32,7 +32,7 @@ export const unrouted_stops = (ctx: PageContext) =>
 		limit: 300
 	});
 
-export const open_alerts = (ctx: PageContext) =>
+export const open_alerts = (ctx: PageContextFor<{ query: { fleet_alerts: 'row' } }>) =>
 	ctx.query.fleet_alerts({
 		name: 'row',
 		where: { status: { in: ['open', 'acknowledged'] } },

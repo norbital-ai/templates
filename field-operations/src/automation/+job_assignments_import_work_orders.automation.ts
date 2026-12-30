@@ -9,7 +9,8 @@ import {
 
 export default automation({
 	description: 'automations.job_assignments_import_work_orders.description',
-	policies: ['field_ops_controller'],
+	policies: ['field_ops_system'],
+	starters: ['field_ops_controller'],
 	input: {
 		file: {
 			kind: 'file',

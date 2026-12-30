@@ -15,7 +15,8 @@ export default automation({
 		kind: 'object',
 		fields: { files: { kind: 'file', accept: ['*/*'], max: '20MiB', many: true } }
 	},
-	policies: ['field_ops_controller'],
+	policies: ['field_ops_system'],
+	starters: ['field_ops_controller'],
 	run: function* ({ ids }, ctx) {
 		const put = (text: string, name: string, mime: string) =>
 			ctx.files.put(new TextEncoder().encode(text), { name, mime, for: 'site_handover' });

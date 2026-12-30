@@ -5,8 +5,8 @@ import { policy } from '@norbital-ai/fuselage';
  * grant, so they read and list nothing.
  */
 export default policy({
+	audience: 'visitor',
 	description:
 		'Public customer delivery tracking: look up the one delivery a tracking token names.',
-	grants: {},
-	capabilities: { automations: ['track_delivery'] }
+	grants: {}
 });

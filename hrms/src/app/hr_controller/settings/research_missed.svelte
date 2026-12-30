@@ -7,7 +7,13 @@
 		SETTINGS_FAMILY
 	} from '../../../data/model/statutory_finding/service/research.js';
 
-	let { ctx, code }: { ctx: PageContext; code: string } = $props();
+	let {
+		ctx,
+		code
+	}: {
+		ctx: PageContext<'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager'>;
+		code: string;
+	} = $props();
 	const latest = $derived(
 		([SETTINGS_FAMILY, ...FAMILIES] as const).map((family) => ({
 			family,

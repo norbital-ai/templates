@@ -1,11 +1,11 @@
 <script lang="ts">
 	import type { Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext, PageContext } from '@norbital-ai/fuselage/page';
 	import { Table, Tabs, toast, type Col, type ColumnsIn, type RowIn } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'documents', 'documents'> } = $props();
 	const t = ctx.t;
 
 	const counts = ctx.query.documents({ name: 'row', aggregate: { count: true, by: 'status' } });
@@ -21,38 +21,39 @@
 		rejected: { status: { eq: 'rejected' } }
 	} as const;
 	type ListKey = keyof typeof LISTS;
+	const isListKey = (key: string): key is ListKey => key in LISTS;
 	let list = $state<ListKey>('review');
 
-	const admin = ctx.actor?.kind === 'member' && ctx.actor.admin;
-	const processes = admin || ctx.policies.includes('document_processing');
-	const reviews = admin || ctx.policies.includes('document_review');
+	const reviewCtx = $derived(ctx.for('document_review'));
 
 	type Selected = readonly Id<'documents'>[];
-	const approve = (ids: Selected) =>
-		ctx.query.documents({ name: 'row', where: { id: { in: [...ids] } }, limit: ids.length }).pipe(
-			Effect.flatMap((documents) => {
-				const clean = documents.rows.filter(
-					(row) => !(row.checks ?? []).some((check) => check.status === 'fail')
-				);
-				const skipped = documents.rows.length - clean.length;
-				if (clean.length === 0) {
-					return Effect.sync(() => {
-						toast.warning(t('review.approve_none_clean'));
-					});
-				}
-				return ctx.update
-					.documents(clean.map((target) => ({ target, set: { status: 'approved' } })))
-					.pipe(
-						Effect.tap((outcome) =>
-							Effect.sync(() => {
-								if (outcome.kind === 'committed' && skipped > 0) {
-									toast.info(t('review.approved_partial', { approved: clean.length, skipped }));
-								}
-							})
-						)
+	const approve = (ids: Selected, reviewer: PageContext<'document_review'>) =>
+		reviewer.query
+			.documents({ name: 'row', where: { id: { in: [...ids] } }, limit: ids.length })
+			.pipe(
+				Effect.flatMap((documents) => {
+					const clean = documents.rows.filter(
+						(row) => !(row.checks ?? []).some((check) => check.status === 'fail')
 					);
-			})
-		);
+					const skipped = documents.rows.length - clean.length;
+					if (clean.length === 0) {
+						return Effect.sync(() => {
+							toast.warning(t('review.approve_none_clean'));
+						});
+					}
+					return reviewer.update
+						.documents(clean.map((target) => ({ target, set: { status: 'approved' } })))
+						.pipe(
+							Effect.tap((outcome) =>
+								Effect.sync(() => {
+									if (outcome.kind === 'committed' && skipped > 0) {
+										toast.info(t('review.approved_partial', { approved: clean.length, skipped }));
+									}
+								})
+							)
+						);
+				})
+			);
 
 	const language = $derived(ctx.locale.startsWith('zh') ? ('zh' as const) : ('en' as const));
 	const exportReport = (to: 'pdf' | 'docx') => ({
@@ -134,18 +135,18 @@
 			title: false,
 			export: false,
 			actions: [
-				...(reviews && list === 'review'
+				...(reviewCtx !== null && list === 'review'
 					? [
 							{
 								icon: 'lucide:check',
 								name: t('review.approve'),
 								description: t('review.approve_many'),
 								requires_selection: true as const,
-								run: approve
+								run: (ids: Selected) => approve(ids, reviewCtx)
 							}
 						]
 					: []),
-				...(processes && (list === 'review' || list === 'reading')
+				...(list === 'review' || list === 'reading'
 					? [
 							{
 								icon: 'lucide:scan-text',
@@ -192,7 +193,7 @@
 		{tabs}
 		value={list}
 		on_value_change={(next) => {
-			if (next in LISTS) list = next as ListKey;
+			if (isListKey(next)) list = next;
 		}}
 	/>
 </AppShell>

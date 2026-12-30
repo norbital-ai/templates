@@ -61,11 +61,10 @@ export function planAnalysisRun<PId extends string>(input: {
 	if (ids.length === 0) return { kind: 'empty' };
 	const writesCost = phase === 'cost' || phase === 'all';
 	const runsPrepare = phase === 'prepare' || phase === 'all';
-	if (
-		writesCost &&
-		input.trigger.kind === 'person' &&
-		!(input.starterPolicies ?? []).includes('construction_commercial')
-	) {
+	const policies = input.starterPolicies ?? [];
+	const hasCommercial =
+		policies.includes('construction_commercial') || policies.includes('construction_admin');
+	if (writesCost && input.trigger.kind === 'person' && !hasCommercial) {
 		return { kind: 'refuse_authority' };
 	}
 	return { kind: 'run', asked, isAutomaticTrigger, phase, ids, writesCost, runsPrepare };

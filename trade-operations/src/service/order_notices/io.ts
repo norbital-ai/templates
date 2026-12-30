@@ -56,7 +56,10 @@ export const orderLabels = Effect.fnUntraced(function* (
 	);
 });
 
-export type OrderNoticeCtx = Pick<EffectCtx<'orders'>, 'actor' | 'query' | 'notify' | 'now'>;
+export type OrderNoticeCtx = Pick<
+	EffectCtx<'orders', 'create'>,
+	'actor' | 'query' | 'notify' | 'now'
+>;
 
 /**
  * Returns the subset of `orders` that had a commercial header term modified in the exact transaction at `at`.
@@ -64,7 +67,7 @@ export type OrderNoticeCtx = Pick<EffectCtx<'orders'>, 'actor' | 'query' | 'noti
  * into `orders.update.effect`, while never skipping standalone line/batch edits where only order rollups moved.
  */
 export const ordersWithHeaderChangeAt = Effect.fnUntraced(function* (
-	ctx: Pick<EffectCtx<'orders'>, 'query'>,
+	ctx: Pick<EffectCtx<'orders', 'create'>, 'query'>,
 	orders: readonly Row<'orders'>[],
 	at: string
 ): Effect.fn.Return<ReadonlySet<Id<'orders'>>, BodyError> {

@@ -1,6 +1,8 @@
 import { messages } from '@norbital-ai/fuselage';
 export default messages({
 	'dashboard.no_follow_up': '暂无需跟进的金蝶订单',
+	'automations.order_followups.description':
+		'在订单写入后处理订单变更通知、同步采购关联及预留释放。',
 	'reports.scope.filters': '报表筛选',
 
 	'dashboard.no_drafts': '暂无待处理的草稿',
@@ -67,7 +69,6 @@ export default messages({
 		'数据行数超过单次读取上限。只读到一部分的数字会出错，因此这里不显示任何数字。',
 	'component.pricing_history_loading': '正在加载价格历史…',
 	'component.pricing_history_empty': '暂无价格历史',
-	'component.price_book_empty': '本月没有价格。请选择其他月份。',
 	'component.price_book_loading': '正在加载价格表…',
 	'component.price_book_region': '区域',
 	'component.price_book_floor_rule': '底价规则',
@@ -232,7 +233,6 @@ export default messages({
 	'reports.aging.early_cutoff': '金蝶账套历史自 2024 年 12 月 31 日起可用。',
 	'reports.aging.ledger': '账套',
 	'reports.aging.reference': '发票或收退款单',
-	'component.reports_access': '您当前的权限没有可用报表。',
 	'models.activities.label': '活动',
 	'models.order_files.label': '归档文件',
 	'models.order_files.singular': '归档文件',

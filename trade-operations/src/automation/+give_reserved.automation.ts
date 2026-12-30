@@ -43,6 +43,7 @@ export default automation({
 		}
 	},
 	policies: ['kingdee_sync', 'reports'],
+	starters: ['manager'],
 	run: function* (input, ctx) {
 		const check = validateTransferRequest({
 			giver: memberActor(ctx.trigger),

@@ -1,19 +1,12 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
-	import {
-		Field,
-		Form,
-		RecordForm,
-		RecordShell,
-		type RecordView,
-		Section,
-		Table
-	} from '@norbital-ai/ui';
+	import { Field, Form, RecordForm, RecordShell, Section, Table } from '@norbital-ai/ui';
 
 	import ActivityTimeline from '../../../lib/ActivityTimeline.svelte';
 
-	let { view, ctx }: { view: RecordView<'contacts'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'contacts'>; ctx: ModelPageContext<'contacts'> } =
+		$props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const id = $derived(record?.id);

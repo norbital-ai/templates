@@ -3,16 +3,14 @@
 	roster entry, or creates one for that roster and date.
 -->
 <script lang="ts">
-	import { canManageHr } from '../../service/hr_access/+service.js';
 	import { PlainDate, type Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Icon,
 		Popover,
 		ApprovalAccent,
 		cn,
 		CustomView,
-		open_record,
 		RecordShell,
 		Sheet,
 		virtual_grid
@@ -51,7 +49,7 @@
 		today,
 		scheduleMode = false
 	}: {
-		ctx: PageContext;
+		ctx: AppPageContext<'work', 'work'>;
 		company: {
 			readonly id: Id<'entity'>;
 			readonly name: string;
@@ -83,9 +81,13 @@
 	const rowPx = $derived(Math.round(remPx * ROW_REM + 1));
 	const dayPx = $derived(remPx * DAY_REM);
 
-	const canUpload = $derived(
-		scheduleMode ? ctx.policies.includes('team_leader') : canManageHr(ctx)
+	const mode = $derived(
+		ctx.match({
+			hr: ['admin', 'manager', 'entity_hr_controller', 'hr_controller', 'hr_manager'],
+			schedule: ['supervisor', 'team_leader']
+		})
 	);
+	const canUpload = $derived(ctx.with({ create: ['roster_entry'] }) !== null);
 
 	// Keyed by company only so month changes hit the live cache and never refetch shift definitions.
 	const shiftDefinitions = $derived(
@@ -104,16 +106,10 @@
 			limit: 10000
 		})
 	);
-	/** The month's roster days: the query a viewer reads decides whether a day names its findings. */
-	const rosterEntries = $derived({
-		name: scheduleMode ? 'day' : 'board',
-		where: {
-			employment_id: { is: { entity_id: { eq: companyId } } },
-			work_date: { gte: fromDate, lte: toDate }
-		},
-		// fuselage-check:allow page-read-limit -- the board draws every day of the month for everyone, and reads on past this many
-		limit: 10000
-	} as const);
+	const rosterWhere = $derived({
+		employment_id: { is: { entity_id: { eq: companyId } } },
+		work_date: { gte: fromDate, lte: toDate }
+	});
 	// Keyed by company + month; fires in parallel with the company's (no waterfall) and bounds stints and leave to the visible month.
 	const stints = $derived(
 		ctx.query.employment({
@@ -127,7 +123,22 @@
 			limit: 10000
 		})
 	);
-	const rosterDays = $derived(ctx.query.roster_entry(rosterEntries));
+	/** The month's roster days: the query a viewer reads decides whether a day names its findings. */
+	const rosterDays = $derived(
+		mode.kind === 'schedule'
+			? mode.ctx.query.roster_entry({
+					name: 'day',
+					where: rosterWhere,
+					// fuselage-check:allow page-read-limit -- the board draws every day of the month for everyone, and reads on past this many
+					limit: 10000
+				})
+			: mode.ctx.query.roster_entry({
+					name: 'board',
+					where: rosterWhere,
+					// fuselage-check:allow page-read-limit -- the board draws every day of the month for everyone, and reads on past this many
+					limit: 10000
+				})
+	);
 	const holidays = $derived(
 		ctx.query.holiday({
 			name: 'kiosk',
@@ -141,16 +152,27 @@
 		})
 	);
 	const leave = $derived(
-		ctx.query.leave_catalog_entry({
-			name: scheduleMode ? 'kiosk' : 'board',
-			where: {
-				employment_id: { is: { entity_id: { eq: companyId } } },
-				encashment: { eq: false },
-				leave_catalog_entry_day: { some: { incurred_on: { gte: fromDate, lte: toDate } } }
-			},
-			// fuselage-check:allow page-read-limit -- the board draws every leave of the month
-			limit: 10000
-		})
+		mode.kind === 'schedule'
+			? mode.ctx.query.leave_catalog_entry({
+					name: 'kiosk',
+					where: {
+						employment_id: { is: { entity_id: { eq: companyId } } },
+						encashment: { eq: false },
+						leave_catalog_entry_day: { some: { incurred_on: { gte: fromDate, lte: toDate } } }
+					},
+					// fuselage-check:allow page-read-limit -- the board draws every leave of the month
+					limit: 10000
+				})
+			: mode.ctx.query.leave_catalog_entry({
+					name: 'board',
+					where: {
+						employment_id: { is: { entity_id: { eq: companyId } } },
+						encashment: { eq: false },
+						leave_catalog_entry_day: { some: { incurred_on: { gte: fromDate, lte: toDate } } }
+					},
+					// fuselage-check:allow page-read-limit -- the board draws every leave of the month
+					limit: 10000
+				})
 	);
 	const reads = $derived([shiftDefinitions, shiftPatterns, stints, rosterDays, holidays, leave]);
 
@@ -158,8 +180,15 @@
 	const extraRosterEntries = observe_once(() => {
 		const first = rosterDays.current;
 		if (first?.next == null) return null;
-		const request = rosterEntries;
-		return restOf(first, (after) => ctx.query.roster_entry({ ...request, after }));
+		const where = rosterWhere;
+		const active = mode;
+		return active.kind === 'schedule'
+			? restOf(first, (after) =>
+					active.ctx.query.roster_entry({ name: 'day', where, limit: 10000, after })
+				)
+			: restOf(first, (after) =>
+					active.ctx.query.roster_entry({ name: 'board', where, limit: 10000, after })
+				);
 	});
 
 	const truncated = $derived(
@@ -360,7 +389,7 @@
 	function openDay(day: Day, person: BoardPerson) {
 		if (!day.employed) return;
 		if (day.entryId != null) {
-			open_record('roster_entry', day.entryId);
+			ctx.open('roster_entry', day.entryId);
 			return;
 		}
 		if (!canUpload) return;

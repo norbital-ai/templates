@@ -26,7 +26,8 @@ export default automation({
 			assigned: { kind: 'int' }
 		}
 	},
-	policies: ['operations'],
+	policies: ['operations_automation'],
+	starters: ['operations'],
 	run: function* (input, ctx) {
 		if (input.request == null) return yield* bookService(input, ctx);
 		const [request] = (yield* ctx.query.booking_requests({

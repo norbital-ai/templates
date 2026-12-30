@@ -1,12 +1,11 @@
 <script lang="ts">
 	import type { FileRef } from '@norbital-ai/fuselage';
-	import { file_ref, type PageContext } from '@norbital-ai/fuselage/page';
+	import { file_ref, type PageContextFor } from '@norbital-ai/fuselage/page';
 	import {
 		FieldControl,
 		FileInput,
 		RecordShell,
 		SegmentedControl,
-		open_record,
 		use_act,
 		type RecordSection,
 		type Value
@@ -27,7 +26,10 @@
 		sections,
 		create
 	}: {
-		ctx: PageContext;
+		ctx: PageContextFor<{
+			create: ['purchase_order', 'facility_form'];
+			query: { purchase_order: 'default'; facility_form: 'default' };
+		}>;
 		of: 'purchase_order' | 'facility_form';
 		field: 'po_document.file' | 'facility_attachment.file';
 		many: boolean;
@@ -47,7 +49,7 @@
 	let uploading = $state(false);
 	const opened = ({ kind, records }: Made) => {
 		const made = records?.find((one) => one.model === of);
-		if (kind === 'committed' && made !== undefined) open_record(of, made.id);
+		if (kind === 'committed' && made !== undefined) ctx.open(of, made.id);
 	};
 	const DOCUMENT = {
 		kind: 'file',

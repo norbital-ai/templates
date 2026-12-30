@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		Badge,
@@ -12,11 +12,9 @@
 		TableSkeleton,
 		automation_outcome,
 		format,
-		open_record,
 		value_object,
 		type RecordAction,
 		type RecordSection,
-		type RecordView,
 		type Value
 	} from '@norbital-ai/ui';
 	import { Grid, Stack, Surface } from '@norbital-ai/ui/layout';
@@ -29,11 +27,12 @@
 		viewerCacheKey
 	} from '../../../lib/report-cache.svelte.js';
 
-	let { view, ctx }: { view: RecordView<'drawdown'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'drawdown'>; ctx: ModelPageContext<'drawdown'> } =
+		$props();
 	const t = ctx.t;
-	const admin = $derived(ctx.actor?.kind === 'member' && ctx.actor.admin);
-	const mayTreasury = $derived(admin || ctx.policies.includes('treasury'));
-	const mayCancel = $derived(mayTreasury || ctx.policies.includes('finance'));
+	const treasuryCtx = $derived(ctx.for('treasury'));
+	const cancelCtx = $derived(ctx.for('treasury', 'finance'));
+	const reportCtx = $derived(ctx.for('treasury', 'finance', 'viewer'));
 
 	const sections: readonly RecordSection[] = [
 		{
@@ -135,14 +134,14 @@
 
 	const report = cachedReport({
 		key: () =>
-			record === null
+			record === null || reportCtx === null
 				? null
 				: `${viewerCacheKey(ctx)}:${record.id}:${record.revision}:${day.today}`,
 		first: () =>
-			record === null || watch?.current === undefined
+			record === null || reportCtx === null || watch?.current === undefined
 				? undefined
-				: { id: record.id, stamp: watch.current },
-		load: ({ id }) => ctx.run('drawdown_analysis', { drawdown: id })
+				: { id: record.id, stamp: watch.current, reader: reportCtx },
+		load: ({ id, reader }) => reader.run('drawdown_analysis', { drawdown: id })
 	});
 	const analysis = $derived(report.current);
 
@@ -198,7 +197,7 @@
 		if (record === null) return [];
 		const row = record;
 		const items: RecordAction[] = [];
-		if (row.status === 'earmarked' && mayTreasury) {
+		if (row.status === 'earmarked' && treasuryCtx !== null) {
 			items.push({
 				key: 'allocate',
 				icon: 'lucide:landmark',
@@ -208,7 +207,7 @@
 				}
 			});
 		}
-		if (mayTreasury && openForAdvice) {
+		if (treasuryCtx !== null && openForAdvice) {
 			items.push({
 				key: 'record_advice',
 				icon: 'lucide:file-scan',
@@ -218,7 +217,7 @@
 				}
 			});
 		}
-		if (mayTreasury && canSettle) {
+		if (treasuryCtx !== null && canSettle) {
 			items.push({
 				key: 'settle',
 				icon: 'lucide:badge-check',
@@ -228,7 +227,7 @@
 				}
 			});
 		}
-		if (mayTreasury && bill) {
+		if (treasuryCtx !== null && bill) {
 			items.push({
 				key: 'close_bill',
 				icon: 'lucide:arrow-left-right',
@@ -238,7 +237,8 @@
 				}
 			});
 		}
-		if (row.status === 'earmarked' && mayCancel) {
+		if (row.status === 'earmarked' && cancelCtx !== null) {
+			const canceller = cancelCtx;
 			items.push({
 				key: 'cancel',
 				icon: 'lucide:ban',
@@ -251,7 +251,7 @@
 					confirm_label: t('app.line.cancel'),
 					destructive: true
 				},
-				run: () => automation_outcome(ctx.run('drawdown_cancel', { earmark: [row.id] }))
+				run: () => automation_outcome(canceller.run('drawdown_cancel', { earmark: [row.id] }))
 			});
 		}
 		return items;
@@ -367,9 +367,10 @@
 			columns={['advice_reference', 'bank', 'doc_type', 'advice_date', 'read_status']}
 			toolbar={{
 				title: false,
-				new: mayTreasury
-					? () => open_record('bank_document', 'new', { values: { drawdown: line.id } })
-					: false
+				new:
+					treasuryCtx !== null
+						? () => treasuryCtx.open('bank_document', 'new', { values: { drawdown: line.id } })
+						: false
 			}}
 		/>
 	{/if}
@@ -391,7 +392,7 @@
 				align: 'end'
 			}
 		]}
-		on_open={(row) => open_record('purchase_order', row.id)}
+		on_open={(row) => ctx.open('purchase_order', row.id)}
 	/>
 {/snippet}
 
@@ -437,168 +438,173 @@
 			{ name: 'orders', title: t('app.line.orders'), icon: 'lucide:file-text', body: orders }
 		]}
 	/>
-	<Sheet
-		open={sheet === 'allocate'}
-		on_open_change={(o) => !o && (sheet = null)}
-		title={t('app.line.allocate')}
-	>
-		<Form
-			{ctx}
-			of={{ automation: 'drawdown_allocate' }}
-			values={{
-				earmark: [record.id],
-				product: record.product,
-				...(defaultFacility === null ? {} : { facility: defaultFacility }),
-				...(record.interest_rate_pct === null
-					? {}
-					: { interest_rate_pct: record.interest_rate_pct })
-			}}
-			fields={['facility', 'product', 'interest_rate_pct', 'charge_rate_pct']}
-			submit={t('app.line.allocate')}
-			on_outcome={done}
+	{#if treasuryCtx !== null}
+		{@const writer = treasuryCtx}
+		<Sheet
+			open={sheet === 'allocate'}
+			on_open_change={(o) => !o && (sheet = null)}
+			title={t('app.line.allocate')}
 		>
-			{#snippet children(form)}
-				<Stack gap="md">
-					{#if allocationQuotes.length > 0}
-						<Stack gap="xs">
-							<p class="text-label">{t('app.line.cost_ranking')}</p>
-							<Table
-								{ctx}
-								of={allocationQuotes}
-								controlled
-								embedded
-								columns={[
-									{
-										field: 'rank',
-										label: t('app.costs.rank'),
-										kind: { kind: 'int' },
-										align: 'end'
-									},
-									{ field: 'bank', label: t('app.line.bank') },
-									{ field: 'facility_name', label: t('app.line.facility') },
-									{ field: 'ok', label: t('app.costs.eligibility'), cell: eligibilityCell },
-									{
-										field: 'all_in_pct',
-										label: t('app.costs.all_in'),
-										kind: { kind: 'decimal', scale: 2 },
-										align: 'end'
-									},
-									{
-										field: 'total',
-										label: t('app.costs.total'),
-										kind: { kind: 'money', currency: 'USD' },
-										align: 'end'
-									},
-									{
-										field: 'available',
-										label: t('app.line.available'),
-										kind: { kind: 'money', currency: 'USD' },
-										align: 'end'
-									},
-									{ field: 'notes', label: t('app.costs.notes') }
-								]}
-								on_open={(q) => form.set('facility', q.facility)}
-								row_class={(q) =>
-									q.facility === form.get('facility') ? 'bg-accent/40 [&>td]:bg-accent' : undefined}
-							/>
-						</Stack>
-					{/if}
-					<Grid minimum="compact" gap="md">
-						<Field {ctx} name="facility" />
-						<Field {ctx} name="product" />
-						<Field {ctx} name="interest_rate_pct" />
-						<Field {ctx} name="charge_rate_pct" />
-					</Grid>
-				</Stack>
-			{/snippet}
-		</Form>
-	</Sheet>
-	<Sheet
-		open={sheet === 'advice'}
-		on_open_change={(o) => !o && (sheet = null)}
-		title={t('app.line.record_advice')}
-	>
-		{#if run === null}
 			<Form
-				{ctx}
-				of={{ automation: 'drawdown_record_advice' }}
+				ctx={writer}
+				of={{ automation: 'drawdown_allocate' }}
 				values={{
-					line: [record.id],
-					...(record.bank_reference === null ? {} : { bank_reference: record.bank_reference }),
-					...(adviceStart === null ? {} : { start_date: adviceStart }),
-					...(record.due_date === null ? {} : { due_date: record.due_date }),
+					earmark: [record.id],
+					product: record.product,
+					...(defaultFacility === null ? {} : { facility: defaultFacility }),
 					...(record.interest_rate_pct === null
 						? {}
 						: { interest_rate_pct: record.interest_rate_pct })
 				}}
-				fields={[
-					'bank_reference',
-					'start_date',
-					'due_date',
-					'released_date',
-					'interest_rate_pct',
-					'charges',
-					'document'
-				]}
-				submit={t('app.line.record_advice')}
-				on_outcome={follow}
-			/>
-		{:else}
-			<RunStatus {ctx} automation="drawdown_record_advice" {run} />
-		{/if}
-	</Sheet>
-	<Sheet
-		open={sheet === 'settle'}
-		on_open_change={(o) => !o && (sheet = null)}
-		title={t('app.line.settle')}
-	>
-		{#if run === null}
+				fields={['facility', 'product', 'interest_rate_pct', 'charge_rate_pct']}
+				submit={t('app.line.allocate')}
+				on_outcome={done}
+			>
+				{#snippet children(form)}
+					<Stack gap="md">
+						{#if allocationQuotes.length > 0}
+							<Stack gap="xs">
+								<p class="text-label">{t('app.line.cost_ranking')}</p>
+								<Table
+									ctx={writer}
+									of={allocationQuotes}
+									controlled
+									embedded
+									columns={[
+										{
+											field: 'rank',
+											label: t('app.costs.rank'),
+											kind: { kind: 'int' },
+											align: 'end'
+										},
+										{ field: 'bank', label: t('app.line.bank') },
+										{ field: 'facility_name', label: t('app.line.facility') },
+										{ field: 'ok', label: t('app.costs.eligibility'), cell: eligibilityCell },
+										{
+											field: 'all_in_pct',
+											label: t('app.costs.all_in'),
+											kind: { kind: 'decimal', scale: 2 },
+											align: 'end'
+										},
+										{
+											field: 'total',
+											label: t('app.costs.total'),
+											kind: { kind: 'money', currency: 'USD' },
+											align: 'end'
+										},
+										{
+											field: 'available',
+											label: t('app.line.available'),
+											kind: { kind: 'money', currency: 'USD' },
+											align: 'end'
+										},
+										{ field: 'notes', label: t('app.costs.notes') }
+									]}
+									on_open={(q) => form.set('facility', q.facility)}
+									row_class={(q) =>
+										q.facility === form.get('facility')
+											? 'bg-accent/40 [&>td]:bg-accent'
+											: undefined}
+								/>
+							</Stack>
+						{/if}
+						<Grid minimum="compact" gap="md">
+							<Field ctx={writer} name="facility" />
+							<Field ctx={writer} name="product" />
+							<Field ctx={writer} name="interest_rate_pct" />
+							<Field ctx={writer} name="charge_rate_pct" />
+						</Grid>
+					</Stack>
+				{/snippet}
+			</Form>
+		</Sheet>
+		<Sheet
+			open={sheet === 'advice'}
+			on_open_change={(o) => !o && (sheet = null)}
+			title={t('app.line.record_advice')}
+		>
+			{#if run === null}
+				<Form
+					ctx={writer}
+					of={{ automation: 'drawdown_record_advice' }}
+					values={{
+						line: [record.id],
+						...(record.bank_reference === null ? {} : { bank_reference: record.bank_reference }),
+						...(adviceStart === null ? {} : { start_date: adviceStart }),
+						...(record.due_date === null ? {} : { due_date: record.due_date }),
+						...(record.interest_rate_pct === null
+							? {}
+							: { interest_rate_pct: record.interest_rate_pct })
+					}}
+					fields={[
+						'bank_reference',
+						'start_date',
+						'due_date',
+						'released_date',
+						'interest_rate_pct',
+						'charges',
+						'document'
+					]}
+					submit={t('app.line.record_advice')}
+					on_outcome={follow}
+				/>
+			{:else}
+				<RunStatus ctx={writer} automation="drawdown_record_advice" {run} />
+			{/if}
+		</Sheet>
+		<Sheet
+			open={sheet === 'settle'}
+			on_open_change={(o) => !o && (sheet = null)}
+			title={t('app.line.settle')}
+		>
+			{#if run === null}
+				<Form
+					ctx={writer}
+					of={{ automation: 'drawdown_settle' }}
+					values={{
+						line: [record.id],
+						principal: record.amount,
+						...(record.due_date === null ? {} : { settlement_date: record.due_date }),
+						...(analysis?.interest_to_maturity == null
+							? {}
+							: { interest: analysis.interest_to_maturity })
+					}}
+					fields={[
+						'settlement_date',
+						'principal',
+						'interest',
+						'interest_rate_pct',
+						'charges',
+						'document'
+					]}
+					submit={t('app.line.settle')}
+					on_outcome={follow}
+				/>
+			{:else}
+				<RunStatus ctx={writer} automation="drawdown_settle" {run} />
+			{/if}
+		</Sheet>
+		<Sheet
+			open={sheet === 'close'}
+			on_open_change={(o) => !o && (sheet = null)}
+			title={t('app.line.close_bill')}
+		>
 			<Form
-				{ctx}
-				of={{ automation: 'drawdown_settle' }}
+				ctx={writer}
+				of={{ automation: 'drawdown_close_bill' }}
 				values={{
-					line: [record.id],
-					principal: record.amount,
-					...(record.due_date === null ? {} : { settlement_date: record.due_date }),
-					...(analysis?.interest_to_maturity == null
-						? {}
-						: { interest: analysis.interest_to_maturity })
+					bill: [record.id],
+					...(record.due_date === null ? {} : { date: record.due_date }),
+					settlement: {
+						how: 'convert',
+						due_date: record.due_date ?? day.today,
+						...(converts === undefined ? {} : { new_product: converts })
+					}
 				}}
-				fields={[
-					'settlement_date',
-					'principal',
-					'interest',
-					'interest_rate_pct',
-					'charges',
-					'document'
-				]}
-				submit={t('app.line.settle')}
-				on_outcome={follow}
+				fields={['date', 'settlement', 'charges']}
+				submit={t('app.line.close_bill')}
+				on_outcome={done}
 			/>
-		{:else}
-			<RunStatus {ctx} automation="drawdown_settle" {run} />
-		{/if}
-	</Sheet>
-	<Sheet
-		open={sheet === 'close'}
-		on_open_change={(o) => !o && (sheet = null)}
-		title={t('app.line.close_bill')}
-	>
-		<Form
-			{ctx}
-			of={{ automation: 'drawdown_close_bill' }}
-			values={{
-				bill: [record.id],
-				...(record.due_date === null ? {} : { date: record.due_date }),
-				settlement: {
-					how: 'convert',
-					due_date: record.due_date ?? day.today,
-					...(converts === undefined ? {} : { new_product: converts })
-				}
-			}}
-			fields={['date', 'settlement', 'charges']}
-			submit={t('app.line.close_bill')}
-			on_outcome={done}
-		/>
-	</Sheet>
+		</Sheet>
+	{/if}
 {/if}

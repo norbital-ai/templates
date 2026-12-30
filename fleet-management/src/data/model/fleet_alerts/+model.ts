@@ -132,7 +132,7 @@ export default model('fleet_alerts', {
 						.map((a) => a.summary)
 						.join(' · ')
 				}),
-				to: [{ policy: 'fleet_operations' }],
+				to: [{ policy: 'fleet_operations' }, { policy: 'fleet_configuration' }],
 				link:
 					offlineAlerts.length === 1 && offlineAlerts[0]
 						? { model: 'fleet_alerts', id: offlineAlerts[0].id }

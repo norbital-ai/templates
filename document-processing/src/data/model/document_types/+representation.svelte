@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Combobox,
 		Field,
@@ -7,11 +7,9 @@
 		RecordShell,
 		Section,
 		Textarea,
-		open_record,
 		use_act,
 		type FieldEditor,
 		type RecordAction,
-		type RecordView,
 		type Value
 	} from '@norbital-ai/ui';
 	import { Grid, Inline, Stack } from '@norbital-ai/ui/layout';
@@ -20,18 +18,27 @@
 	import ChecksEditor from './checks-editor.svelte';
 	import SectionsEditor from './sections-editor.svelte';
 
-	let { view, ctx }: { view: RecordView<'document_types'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'document_types'>; ctx: ModelPageContext<'document_types'> } =
+		$props();
 	const t = ctx.t;
 	const act = use_act(ctx);
 	const record = $derived(view.mode === 'create' ? null : view.record);
+	const configCtx = $derived(ctx.for('configuration'));
 
-	const lookupTables = ctx.query.lookup_tables({
-		name: 'default',
-		omit: ['description'],
-		order_by: { name: 'asc' },
-		limit: 500
-	});
-	const tables = $derived(lookupTables.current?.rows ?? []);
+	const lookupTables = $derived(
+		configCtx === null
+			? null
+			: configCtx.query.lookup_tables({
+					name: 'default',
+					omit: ['description'],
+					order_by: { name: 'asc' },
+					limit: 500
+				})
+	);
+	const tables = $derived(lookupTables?.current?.rows ?? []);
 	const tableName = (key: string) => tables.find((table) => table.key === key)?.name ?? key;
 
 	const text = Schema.optionalKey(Schema.NullOr(Schema.String));
@@ -78,9 +85,9 @@
 	const named = (path: string) =>
 		valuePaths(record?.sections ?? null).find((one) => one.path === path)?.field.title ?? path;
 
-	const newVersion = (from: NonNullable<typeof record>) =>
+	const newVersion = (from: NonNullable<typeof record>, writer: PageContext<'configuration'>) =>
 		act.run(
-			ctx.create.document_types([
+			writer.create.document_types([
 				{
 					key: from.key,
 					name: from.name,
@@ -96,19 +103,20 @@
 				then: (outcome) => {
 					if (outcome.kind !== 'committed') return;
 					const created = outcome.records.find(({ model }) => model === 'document_types');
-					if (created !== undefined) open_record('document_types', created.id);
+					if (created !== undefined) writer.open('document_types', created.id);
 				}
 			}
 		);
-	const publish = (draft: NonNullable<typeof record>) =>
+	const publish = (draft: NonNullable<typeof record>, writer: PageContext<'configuration'>) =>
 		act.run(
-			ctx.update.document_types([
+			writer.update.document_types([
 				{ target: { id: draft.id, revision: draft.revision }, set: { status: 'published' } }
 			]),
 			{ saved: t('type.published') }
 		);
 
 	const recordActions = $derived.by<readonly RecordAction[]>(() => {
+		if (configCtx === null) return [];
 		if (view.mode === 'view' && record?.status === 'draft') {
 			return [
 				{
@@ -116,7 +124,7 @@
 					icon: 'lucide:circle-check',
 					label: t('type.publish'),
 					disabled: act.pending,
-					run: () => publish(record)
+					run: () => publish(record, configCtx)
 				}
 			];
 		}
@@ -127,7 +135,7 @@
 					icon: 'lucide:copy-plus',
 					label: t('type.new_version'),
 					disabled: act.pending,
-					run: () => newVersion(record)
+					run: () => newVersion(record, configCtx)
 				}
 			];
 		}
@@ -209,7 +217,7 @@
 		checks={{ of: 'lookups', held: held(Lookups, value) }}
 		sections={[...held(Sections, form.values['sections'] ?? null)]}
 		{tables}
-		more_tables={lookupTables.current !== undefined && lookupTables.current.next !== null}
+		more_tables={lookupTables?.current !== undefined && lookupTables.current.next !== null}
 		{disabled}
 		{on_change}
 	/>

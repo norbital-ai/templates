@@ -37,11 +37,12 @@ export default automation({
 	concurrency: { max: 4 },
 	input: { form: { kind: 'rows', of: 'facility_form' } },
 	policies: ['facility_forms'],
+	starters: ['treasury', 'purchasing'],
 	run: function* ({ form }, ctx) {
 		if (ctx.trigger.kind === 'person') {
 			const starter = ctx.starter;
 			if (starter === null) return yield* ctx.refuse('errors.form_owner');
-			if (!starter.policies.includes('treasury') && !starter.policies.includes('finance')) {
+			if (!starter.policies.includes('treasury') && starter.policies.includes('purchasing')) {
 				const facility_form = yield* ctx.query.facility_form({
 					name: 'row',
 					where: { id: { in: form.map((f) => f.id) } }

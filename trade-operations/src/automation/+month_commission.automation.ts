@@ -35,6 +35,7 @@ export default automation({
 		}
 	},
 	policies: ['reports', 'commission'],
+	starters: ['manager', 'finance', 'sales', 'sales_all_orders'],
 	run: function* ({ of, month }, ctx) {
 		const { trigger } = ctx;
 		if (trigger.kind !== 'person' || trigger.actor.kind !== 'member')

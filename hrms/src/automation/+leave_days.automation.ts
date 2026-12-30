@@ -89,6 +89,7 @@ export default automation({
 		}
 	},
 	policies: ['payroll_execution'],
+	starters: ['requester', 'manager', 'entity_hr_controller', 'hr_controller', 'hr_manager'],
 	run: function* ({ employment, code, days, entry, month }, ctx) {
 		const { actor } = ctx.trigger;
 		if (actor.kind !== 'member') return yield* ctx.refuse('errors.employee_own_leave_request');

@@ -1,16 +1,13 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
-	import {
-		Field,
-		Picker,
-		RecordForm,
-		type FieldEditor,
-		type RecordView,
-		Section
-	} from '@norbital-ai/ui';
+	import { Field, Picker, RecordForm, type FieldEditor, Section } from '@norbital-ai/ui';
 
-	let { view, ctx }: { view: RecordView<'asset_mappings'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'asset_mappings'>; ctx: ModelPageContext<'asset_mappings'> } =
+		$props();
 </script>
 
 {#snippet itemEditor(field: FieldEditor)}

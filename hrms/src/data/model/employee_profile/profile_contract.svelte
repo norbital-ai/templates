@@ -32,7 +32,6 @@
 	import DeleteButton from '../../../lib/ui/person/delete_button.svelte';
 	import ExitAnswers from '../../../lib/ui/person/exit_answers.svelte';
 	import type { PersonRead, StintRow } from '../../../lib/ui/person/person_read.svelte.js';
-	import { mayWrite } from '../../../service/hr_access/+service.js';
 	import StintEnd from '../../../lib/ui/person/stint_end.svelte';
 	import StintEventsEditor from '../../../lib/ui/person/stint_events_editor.svelte';
 	import StintStart from '../../../lib/ui/person/stint_start.svelte';
@@ -41,7 +40,13 @@
 		ctx,
 		person,
 		read
-	}: { ctx: PageContext; person: Id<'employee_profile'>; read: PersonRead } = $props();
+	}: {
+		ctx: PageContext<
+			'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager' | '$approval'
+		>;
+		person: Id<'employee_profile'>;
+		read: PersonRead;
+	} = $props();
 	const t: PageContext['t'] = (key, vars) => ctx.t(key, vars);
 	const clock = ctx.clock('day');
 	const paid = paidPeriods(ctx);
@@ -50,9 +55,12 @@
 	let starting = $state<{ from: StintRow | null } | null>(null);
 	let ending = $state<StintRow | null>(null);
 	// what the viewer may do here: an employee opens their own contract only to read it
-	const mayHire = $derived(mayWrite(ctx, 'employment', 'create'));
-	const mayMove = $derived(mayWrite(ctx, 'employment', 'update'));
-	const mayDelete = $derived(mayWrite(ctx, 'employment', 'delete'));
+	const hireCtx = $derived(ctx.with({ create: ['employment'], update: ['employment'] }));
+	const moveCtx = $derived(ctx.with({ update: ['employment'] }));
+	const deleteCtx = $derived(ctx.with({ delete: ['employment'], update: ['employment'] }));
+	const mayHire = $derived(hireCtx !== null);
+	const mayMove = $derived(moveCtx !== null);
+	const mayDelete = $derived(deleteCtx !== null);
 	const open = (stint: StintRow) => (stint.effective_range.to ?? clock.today) >= clock.today;
 	/** Someone with a stint that has not ended is hired already. */
 	const employed = $derived(read.stints.some(open));
@@ -129,6 +137,7 @@
 			: [])
 	];
 	const writes = () => {
+		if (moveCtx === null) return family.writes();
 		const rows = typed.flatMap(({ stint, ending, rest }) => {
 			if (Option.isNone(rest)) return [];
 			// a last day cleared cancels the exit: its answers go with it
@@ -140,7 +149,7 @@
 				? []
 				: [{ target: { id: stint.id, revision: stint.revision }, set }];
 		});
-		return [...family.writes(), ctx.update.employment(rows)];
+		return [...family.writes(), moveCtx.update.employment(rows)];
 	};
 	/** A last day or a life event set, moved or cleared in a paid period amends it: HR is asked first. */
 	const confirm: NonNullable<FormProps['confirm']> = () =>
@@ -174,7 +183,7 @@
 	const moving = use_act(ctx);
 	/** The first day moves in one write: the stint carries its first terms and statutory parameters along. */
 	function move() {
-		if (moved === null || moved.firstDay === null) return;
+		if (moved === null || moved.firstDay === null || moveCtx === null) return;
 		const { stint, firstDay } = moved;
 		const { from, to = null } = stint.effective_range;
 		const since = [from, firstDay].map((day) => ({
@@ -182,9 +191,10 @@
 			entity: stint.entity_id,
 			onwards: true as const
 		}));
+		const updater = moveCtx;
 		asked(paid.question(since), () =>
 			moving.run(
-				ctx.update.employment([
+				updater.update.employment([
 					{
 						target: { id: stint.id, revision: stint.revision },
 						set: { effective_range: { from: firstDay, to } }
@@ -295,7 +305,7 @@
 						>
 							{t('person.move_first_day')}
 						</Button>{/if}
-					{#if mayDelete}<DeleteButton
+					{#if deleteCtx !== null}{@const deleter = deleteCtx}<DeleteButton
 							{ctx}
 							label={t('person.delete_stint')}
 							title={t('person.delete_stint_title')}
@@ -306,12 +316,14 @@
 								// the stint that ended in this one takes that back in the same write: a transfer is undone and the
 								// stint open again, an exit no longer opens its loans here
 								const prior = endedIn(stint);
-								return ctx.transaction([
-									ctx.delete.employment([{ target: { id: stint.id, revision: stint.revision } }]),
+								return deleter.transaction([
+									deleter.delete.employment([
+										{ target: { id: stint.id, revision: stint.revision } }
+									]),
 									...(prior?.ending == null
 										? []
 										: [
-												ctx.update.employment([
+												deleter.update.employment([
 													{
 														target: { id: prior.id, revision: prior.revision },
 														set:
@@ -414,11 +426,17 @@
 		</Stack>
 	{/snippet}
 </Form>
-{#if starting !== null}
-	<StintStart {ctx} {person} {read} from={starting.from} onclose={() => (starting = null)} />
+{#if starting !== null && hireCtx !== null}
+	<StintStart
+		ctx={hireCtx}
+		{person}
+		{read}
+		from={starting.from}
+		onclose={() => (starting = null)}
+	/>
 {/if}
-{#if ending !== null}
-	<StintEnd {ctx} {read} stint={ending} onclose={() => (ending = null)} />
+{#if ending !== null && moveCtx !== null}
+	<StintEnd ctx={moveCtx} {read} stint={ending} onclose={() => (ending = null)} />
 {/if}
 {#if moved !== null}
 	{@const { stint, firstDay } = moved}

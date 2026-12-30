@@ -28,6 +28,7 @@ export default automation({
 	concurrency: { max: 4 },
 	input: { advice: { kind: 'ref', to: 'bank_document', many: true, optional: true } },
 	policies: ['bank_advices'],
+	starters: ['treasury'],
 	run: function* ({ advice }, ctx) {
 		const { bank_document, bank } = yield* Effect.all(
 			{

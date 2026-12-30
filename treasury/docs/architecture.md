@@ -195,7 +195,7 @@ Each automation that crosses these lines runs under a narrow policy of its own:
 | `fx_rates`          | `fx_rate.mas_rates`                                                                                 | Writes exchange rates                                                                                  |
 | `reports`           | `treasury_overview`, `treasury_costs`, `month_end_preview`, `drawdown_analysis`, `hedging_snapshot` | Read-only access across reporting models                                                               |
 
-`drawdown_allocate` and `daily_alerts` run under `treasury`; `drawdown_cancel` runs under `finance`.
+`drawdown_allocate` runs under `treasury_system`, `daily_alerts` runs under `reports`, and `drawdown_cancel` runs under `finance_system`.
 
 ## 10. Where the code is
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		create_values,
 		Field,
@@ -11,8 +11,7 @@
 		type FieldEditor,
 		type FieldView,
 		type InsertOf,
-		type JsonSchema,
-		type RecordView
+		type JsonSchema
 	} from '@norbital-ai/ui';
 	import { Grid, Stack } from '@norbital-ai/ui/layout';
 	import { isJsonObject } from '../../../../service/foundation/+service.js';
@@ -21,8 +20,13 @@
 	import { entryCompany } from '../../../../lib/ui/person/entry_company.svelte.js';
 	import ScopedPersonField from '../../../../lib/ui/person/scoped_person_field.svelte';
 
-	let { view, ctx }: { view: RecordView<'workplace_case_catalog_entry'>; ctx: PageContext } =
-		$props();
+	let {
+		view,
+		ctx
+	}: {
+		view: ModelRecordView<'workplace_case_catalog_entry'>;
+		ctx: ModelPageContext<'workplace_case_catalog_entry'>;
+	} = $props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
 	const clock = ctx.clock('day');
 	const controller = use_record_controller();

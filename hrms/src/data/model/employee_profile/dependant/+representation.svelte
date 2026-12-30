@@ -1,6 +1,6 @@
 <script lang="ts">
 	/** One member of a person's family, true from its first day: edited where it stands, ended, or deleted. */
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		create_values,
 		Form,
@@ -8,15 +8,16 @@
 		value_object,
 		type FormProps,
 		type InsertOf,
-		type RecordAction,
-		type RecordView
+		type RecordAction
 	} from '@norbital-ai/ui';
 	import { Effect } from 'effect';
 	import { paidPeriods } from '../../../../lib/ui/payroll/paid_period.svelte.js';
 	import { ALWAYS } from '../../../../service/dated/+service.js';
 	import { memberFrom } from '../service/person.js';
 
-	let { view, ctx }: { view: RecordView<'dependant'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'dependant'>; ctx: ModelPageContext<'dependant'> } =
+		$props();
+	const deleteCtx = $derived(ctx.with({ delete: ['dependant'] }));
 	const record = $derived(view.mode === 'create' ? null : view.record);
 	const given = create_values<InsertOf<'dependant'>>();
 	const paid = paidPeriods(ctx);
@@ -36,7 +37,13 @@
 		);
 	const deletion = $derived(view.mode === 'create' ? undefined : view.capabilities?.delete);
 	const recordActions = $derived.by<readonly RecordAction[]>(() => {
-		if (record === null || (deletion?.allowed !== true && deletion?.proposal !== true)) return [];
+		if (
+			record === null ||
+			deleteCtx === null ||
+			(deletion?.allowed !== true && deletion?.proposal !== true)
+		)
+			return [];
+		const deleter = deleteCtx;
 		const target = { id: record.id, revision: record.revision };
 		const label = ctx.t('person.delete_dependant');
 		return [
@@ -53,7 +60,7 @@
 					destructive: true
 				},
 				run: () =>
-					ctx.delete.dependant([{ target }]).pipe(
+					deleter.delete.dependant([{ target }]).pipe(
 						Effect.tap((outcome) =>
 							Effect.sync(() => {
 								if (outcome.kind === 'committed') history.back();

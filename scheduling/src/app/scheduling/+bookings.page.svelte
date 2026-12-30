@@ -1,7 +1,7 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext, PageContext } from '@norbital-ai/fuselage/page';
 	import type { Id, ListRow } from '@norbital-ai/fuselage';
-	import { Table, Tabs, open_record } from '@norbital-ai/ui';
+	import { Table, Tabs } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { Effect } from 'effect';
 	import { onRow, onSelection, type RowAct } from '../../lib/row-actions.js';
@@ -9,21 +9,23 @@
 	/** The follow-up portal request a booking answers, read by the booking composer. */
 	const BOOKING_REQUEST = Symbol.for('scheduling.booking_request');
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'scheduling', 'bookings'> } = $props();
 	const t = (...args: Parameters<PageContext['t']>) => ctx.t(...args);
-	const canUpdateBookings = $derived(ctx.catalog?.bookings?.update !== undefined);
-	const canCreateBooking = $derived(ctx.catalog?.bookings?.create !== undefined);
-	const canUpdateRequests = $derived(ctx.catalog?.booking_requests?.update !== undefined);
+	const cancelBookingsCtx = $derived(ctx.with({ run: ['bookings_cancel'] }));
+	const createBookingCtx = $derived(ctx.with({ create: ['bookings'] }));
+	const updateRequestsCtx = $derived(
+		ctx.with({ update: ['booking_requests'], run: ['booking_requests_convert'] })
+	);
 
 	const bookingActs = $derived<readonly RowAct<'bookings'>[]>(
-		canUpdateBookings
+		cancelBookingsCtx
 			? [
 					{
 						icon: 'lucide:x-circle',
 						name: t('app.schedule.cancel_booking'),
 						description: t('app.schedule.cancel_booking_description'),
 						confirm: t('app.schedule.cancel_booking_confirm'),
-						run: (targets) => ctx.run('bookings_cancel', { targets })
+						run: (targets) => cancelBookingsCtx.run('bookings_cancel', { targets })
 					}
 				]
 			: []
@@ -69,7 +71,7 @@
 				{ concurrency: 'unbounded' }
 			);
 			const customer = customers.rows[0];
-			open_record('bookings', 'new', {
+			ctx.open('bookings', 'new', {
 				values: {
 					...(customer === undefined ? {} : { customer: customer.id }),
 					service: request.service,
@@ -85,13 +87,13 @@
 		});
 
 	const requestActs = $derived<readonly RowAct<'booking_requests'>[]>(
-		canUpdateRequests
+		updateRequestsCtx
 			? [
 					{
 						icon: 'lucide:calendar-check',
 						name: t('app.schedule.convert_request'),
 						description: t('app.schedule.convert_request_description'),
-						run: (targets) => ctx.run('booking_requests_convert', { targets })
+						run: (targets) => updateRequestsCtx.run('booking_requests_convert', { targets })
 					},
 					{
 						icon: 'lucide:x-circle',
@@ -105,7 +107,7 @@
 	);
 	const requestRowActions = $derived([
 		...onRow(requestActs),
-		...(canUpdateRequests && canCreateBooking
+		...(updateRequestsCtx && createBookingCtx
 			? [
 					{
 						label: t('app.schedule.book_alternate_time'),

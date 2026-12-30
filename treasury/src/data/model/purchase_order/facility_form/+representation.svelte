@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		ChildGrid,
 		Form,
@@ -8,21 +8,21 @@
 		Sheet,
 		use_act,
 		type RecordAction,
-		type RecordSection,
-		type RecordView
+		type RecordSection
 	} from '@norbital-ai/ui';
 	import SourceDocument from '../../../../lib/SourceDocument.svelte';
 	import UploadStart from '../../../../lib/UploadStart.svelte';
 	import { decodeNotes } from '../../../../service/notes/+service.ts';
 	import { readAgain } from '../../../../lib/reading.js';
-	let { view, ctx }: { view: RecordView<'facility_form'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'facility_form'>; ctx: ModelPageContext<'facility_form'> } = $props();
 	const t = ctx.t;
 	const act = use_act(ctx);
-	const canReread = $derived(
-		(ctx.actor?.kind === 'member' && ctx.actor.admin) ||
-			ctx.policies.includes('purchasing') ||
-			ctx.policies.includes('treasury')
-	);
+	const rereadCtx = $derived(ctx.for('treasury', 'purchasing'));
+	const packCtx = $derived(ctx.for('treasury', 'finance', 'purchasing', 'viewer'));
+	const createCtx = $derived(ctx.for('purchasing'));
 	const record = $derived(view.mode === 'create' ? null : view.record);
 	const showCredit = $derived(
 		record === null ||
@@ -166,20 +166,20 @@
 	const readHint = $derived(decodeNotes(record?.read_note, t).join(' · '));
 	let packRun = $state<string | null>(null);
 	const downloadPack = () => {
-		if (record === null) return;
+		if (record === null || packCtx === null) return;
 		const locale = ctx.locale.toLowerCase().startsWith('zh') ? ('zh' as const) : ('en' as const);
-		const handle = ctx.run('facility_form_pack', { form: [record.id], locale });
+		const handle = packCtx.run('facility_form_pack', { form: [record.id], locale });
 		packRun = handle.id;
 		act.run(handle);
 	};
 	const again = () => {
-		if (record === null) return;
-		readAgain(ctx, act, { model: 'facility_form', id: record.id });
+		if (record === null || rereadCtx === null) return;
+		readAgain(rereadCtx, act, { model: 'facility_form', id: record.id });
 	};
 	const recordActions = $derived.by<readonly RecordAction[]>(() => {
 		if (record === null || view.mode === 'create') return [];
 		const items: RecordAction[] = [];
-		if (canReread && record.read_status !== 'failed') {
+		if (rereadCtx !== null && record.read_status !== 'failed') {
 			items.push({
 				key: 'read_again',
 				icon: 'lucide:refresh-cw',
@@ -188,14 +188,16 @@
 				run: again
 			});
 		}
-		items.push({
-			key: 'download_pack',
-			icon: 'lucide:file-down',
-			label: t('app.forms.pack'),
-			group: 'documents',
-			disabled: act.pending,
-			run: downloadPack
-		});
+		if (packCtx !== null) {
+			items.push({
+				key: 'download_pack',
+				icon: 'lucide:file-down',
+				label: t('app.forms.pack'),
+				group: 'documents',
+				disabled: act.pending,
+				run: downloadPack
+			});
+		}
 		return items;
 	});
 </script>
@@ -207,19 +209,25 @@
 {/snippet}
 
 {#if record === null}
-	<UploadStart
-		{ctx}
-		of="facility_form"
-		field="facility_attachment.file"
-		many
-		hint={t('app.forms.upload_hint')}
-		values={view.mode === 'create' ? view.values : {}}
-		{sections}
-		create={(start, files, opened) =>
-			start.run(ctx.create.facility_form([{ attachments: files.map((file) => ({ file })) }]), {
-				then: opened
-			})}
-	/>
+	{#if createCtx !== null}
+		{@const creator = createCtx}
+		<UploadStart
+			ctx={creator}
+			of="facility_form"
+			field="facility_attachment.file"
+			many
+			hint={t('app.forms.upload_hint')}
+			values={view.mode === 'create' ? view.values : {}}
+			{sections}
+			create={(start, files, opened) =>
+				start.run(
+					creator.create.facility_form([{ attachments: files.map((file) => ({ file })) }]),
+					{
+						then: opened
+					}
+				)}
+		/>
+	{/if}
 {:else}
 	<RecordShell
 		{ctx}
@@ -251,7 +259,7 @@
 						printed: one.printed
 					}))}
 					reading={attachments.length > 0 ? shown.record.read_status : null}
-					again={canReread ? { model: 'facility_form', id: shown.record.id } : null}
+					again={rereadCtx !== null ? { model: 'facility_form', id: shown.record.id } : null}
 				>
 					<Form
 						{ctx}

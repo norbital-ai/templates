@@ -14,7 +14,8 @@ export default automation({
 		last_day: { kind: 'date' }
 	},
 	output: { kind: 'object', fields: { proposed: { kind: 'int' }, open: { kind: 'int' } } },
-	policies: ['operations', 'dispatch_automation'],
+	policies: ['operations_automation', 'dispatch_automation'],
+	starters: ['operations'],
 	run: function* ({ last_day, targets }, ctx) {
 		const updates: Extract<WriteInput<'appointments.update'>, readonly unknown[]>[number][] = [];
 		const notices: CreateInput<'customer_notices'>[] = [];

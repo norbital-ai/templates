@@ -1,7 +1,11 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Form, RecordShell, Table, type RecordView } from '@norbital-ai/ui';
-	let { view, ctx }: { view: RecordView<'statutory_finding'>; ctx: PageContext } = $props();
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
+	import { Form, RecordShell, Table } from '@norbital-ai/ui';
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'statutory_finding'>; ctx: ModelPageContext<'statutory_finding'> } =
+		$props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
 </script>
 

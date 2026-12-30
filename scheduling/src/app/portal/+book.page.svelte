@@ -23,7 +23,11 @@
 	} from '@norbital-ai/ui';
 	import { create_radio_group } from '@norbital-ai/ui/behaviors';
 	import { Instant, type Id } from '@norbital-ai/fuselage';
-	import { everyPage, type PublicPageContext } from '@norbital-ai/fuselage/page';
+	import {
+		everyPage,
+		type AppPageContext,
+		type PublicPageContext
+	} from '@norbital-ai/fuselage/page';
 	import {
 		AppShell,
 		Bound,
@@ -40,27 +44,37 @@
 	import { formatCalendarDate } from '../../service/pool/io.ts';
 	import { normalizeSkill, REPEATS } from '../../service/matching/+service.ts';
 
-	let { ctx }: { ctx: PublicPageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'portal', 'book'> } = $props();
 	const uid = $props.id();
 	const t = (...args: Parameters<PublicPageContext['t']>) => ctx.t(...args);
 	const zone = $derived(ctx.tz);
-	const me = $derived(ctx.actor?.kind === 'member' ? ctx.actor : null);
+	const access = $derived(
+		ctx.match({
+			customer: ['admin', 'customer'],
+			visitor: ['portal_visitor']
+		})
+	);
+	const customerCtx = $derived(access.kind === 'customer' ? access.ctx : null);
+	const visitorCtx = $derived(access.kind === 'visitor' ? access.ctx : null);
+	const me = $derived(
+		customerCtx !== null && customerCtx.actor?.kind === 'member' ? customerCtx.actor : null
+	);
 	const repeatWord = (value: (typeof REPEATS)[number]) =>
 		ctx.t(`models.bookings.fields.repeat.${value}`);
 	const STEPS = ['details', 'time', 'done'] as const;
 
 	const catalog = $derived(
-		me !== null
+		visitorCtx === null
 			? null
 			: everyPage((after) =>
-					ctx.query.services({ name: 'portal', order_by: { name: 'asc' }, limit: 50, after })
+					visitorCtx.query.services({ name: 'portal', order_by: { name: 'asc' }, limit: 50, after })
 				)
 	);
 	const openings = $derived(
-		me !== null
+		visitorCtx === null
 			? null
 			: everyPage((after) =>
-					ctx.query.openings({ name: 'portal', order_by: { day: 'asc' }, limit: 500, after })
+					visitorCtx.query.openings({ name: 'portal', order_by: { day: 'asc' }, limit: 500, after })
 				)
 	);
 	const catalogRows = $derived(catalog?.current);
@@ -77,13 +91,13 @@
 	});
 
 	const customers = $derived(
-		me === null ? null : ctx.query.customers({ name: 'customer', limit: 1 })
+		customerCtx === null ? null : customerCtx.query.customers({ name: 'customer', limit: 1 })
 	);
 	const services = $derived(
-		me === null
+		customerCtx === null
 			? null
 			: everyPage((after) =>
-					ctx.query.services({
+					customerCtx.query.services({
 						name: 'customer',
 						order_by: { name: 'asc' },
 						limit: 50,
@@ -93,9 +107,9 @@
 				)
 	);
 	const providers = $derived(
-		me === null
+		customerCtx === null
 			? null
-			: everyPage((after) => ctx.query.providers({ name: 'customer', limit: 100, after }))
+			: everyPage((after) => customerCtx.query.providers({ name: 'customer', limit: 100, after }))
 	);
 	const serviceRows = $derived(services?.current);
 	const providerRows = $derived(providers?.current);
@@ -160,9 +174,9 @@
 	});
 
 	const settled = $derived(
-		me === null || wizard._tag !== 'done'
+		customerCtx === null || wizard._tag !== 'done'
 			? null
-			: ctx.query.booking_requests({
+			: customerCtx.query.booking_requests({
 					name: 'customer',
 					where: { id: { eq: wizard.request } },
 					limit: 1
@@ -265,9 +279,9 @@
 	const save = use_act(ctx);
 
 	function chooseTime() {
-		if (!ready || service === null || quoting.pending) return;
+		if (!ready || customerCtx === null || service === null || quoting.pending) return;
 		quoting.run(
-			ctx.run('portal_quote', {
+			customerCtx.run('portal_quote', {
 				service,
 				address: address.trim(),
 				location,
@@ -284,7 +298,7 @@
 	}
 
 	function confirm() {
-		if (wizard._tag !== 'time') return;
+		if (wizard._tag !== 'time' || customerCtx === null) return;
 		const phone = me?.phone;
 		const selectedService = service;
 		const selectedStart = wizard.start === null ? undefined : Instant.parse(wizard.start);
@@ -292,7 +306,7 @@
 		if (phone == null || selectedService === null || selectedStart === undefined) return;
 		const trimmedEmail = email.trim();
 		save.run(
-			ctx.create.booking_requests([
+			customerCtx.create.booking_requests([
 				{
 					availability,
 					name: name.trim(),
@@ -349,7 +363,7 @@
 				</Surface>
 
 				{#if wizard._tag === 'details'}
-					{#if me === null}
+					{#if customerCtx === null}
 						<Stack gap="lg">
 							{#if catalog?.error || openings?.error}
 								<Alert.Root variant="destructive">
@@ -430,7 +444,11 @@
 						<TableSkeleton />
 					{:else}
 						<Stack gap="lg">
-							<p class="text-meta text-muted-foreground">{me.phone} · {t('app.portal.verified')}</p>
+							{#if me?.phone}
+								<p class="text-meta text-muted-foreground">
+									{me.phone} · {t('app.portal.verified')}
+								</p>
+							{/if}
 							<Grid minimum="compact" gap="md">
 								<FieldControl
 									id={`${uid}-service`}

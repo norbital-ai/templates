@@ -32,6 +32,7 @@ export default automation({
 		{ model: 'jurisdiction_change', at: 'effective_from' }
 	],
 	policies: ['payroll_execution'],
+	starters: ['hr_manager'],
 	concurrency: { max: 1 },
 	retry: { attempts: ATTEMPTS, backoff: '10s' },
 	run: function* (input, ctx) {

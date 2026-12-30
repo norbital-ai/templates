@@ -20,7 +20,7 @@
 	import type { Snippet } from 'svelte';
 	import { Schema } from 'effect';
 	import { id_of, PlainDate } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext } from '@norbital-ai/fuselage/page';
 	import type { FormState } from '@norbital-ai/ui';
 	import { watch } from '@norbital-ai/ui/behaviors';
 	import { brandHandlers, logisticsAssignments } from '../../../service/order_review/+service.js';
@@ -34,7 +34,7 @@
 		on_logistics_handlers,
 		children
 	}: {
-		ctx: PageContext;
+		ctx: ModelPageContext<'orders'>;
 		form: FormState;
 		order: Id<'orders'> | null;
 		/** The caller reads the floor book: commercial terms and the pricing floors. */
@@ -84,14 +84,35 @@
 			.flatMap((line) => line.product?.id ?? []);
 		return [...new Set([...stored, ...pending])];
 	});
+	const mode = $derived(
+		ctx.match({
+			commercial: [
+				'admin',
+				'manager',
+				'finance',
+				'sales',
+				'sales_all_orders',
+				'procurement',
+				'procurement_all_orders',
+				'$approval'
+			],
+			logistics: ['logistics']
+		})
+	);
 	const productsRead = $derived.by(() => {
 		if (orderedProductIds.length === 0) return null;
 		// fuselage-check:allow page-read-waterfall -- the products are those the order's stored lines name, which only the lines read tells
-		return ctx.query.products({
-			name: 'row',
-			where: { id: { in: orderedProductIds } },
-			limit: orderedProductIds.length
-		});
+		return mode.kind === 'commercial'
+			? mode.ctx.query.products({
+					name: 'row',
+					where: { id: { in: orderedProductIds } },
+					limit: orderedProductIds.length
+				})
+			: mode.ctx.query.products({
+					name: 'logistics',
+					where: { id: { in: orderedProductIds } },
+					limit: orderedProductIds.length
+				});
 	});
 	const assignmentsRead = $derived.by(() => {
 		if (orderedProductIds.length === 0) return null;
@@ -105,7 +126,12 @@
 		const products = productsRead?.current;
 		const assignments = assignmentsRead?.current;
 		if (!products || !assignments) return { all: [], lead: null };
-		const brandOf = new Map(products.rows.map(({ id, brand }) => [id, brand]));
+		const brandOf = new Map<string, Id<'brands'> | null>(
+			products.rows.map((row) => [
+				row.id,
+				typeof row.brand === 'string' ? row.brand : (row.brand?.id ?? null)
+			])
+		);
 		return brandHandlers(
 			orderedProductIds.map((id) => brandOf.get(id) ?? null),
 			assignments.rows

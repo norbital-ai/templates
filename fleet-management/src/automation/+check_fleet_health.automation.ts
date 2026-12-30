@@ -1,13 +1,5 @@
 import { DateTime, Duration, Effect } from 'effect';
-import {
-	automation,
-	Instant,
-	msg,
-	new_id,
-	PlainDate,
-	type Id,
-	type NoticeLink
-} from '@norbital-ai/fuselage';
+import { automation, Instant, msg, new_id, PlainDate, type Id } from '@norbital-ai/fuselage';
 import {
 	evaluateDriverCompliance,
 	evaluateHeartbeats,
@@ -118,6 +110,7 @@ export default automation({
 		}
 	},
 	policies: ['fleet_automation'],
+	starters: ['fleet_operations', 'fleet_configuration'],
 	concurrency: { max: 1 },
 	run: function* (_input, ctx) {
 		const nowDt = DateTime.makeUnsafe(ctx.now);
@@ -136,11 +129,11 @@ export default automation({
 		} as const;
 
 		const identified = (alert: FleetAlertCreate) => ({ id: new_id('fleet_alerts'), ...alert });
-		const linkOf = (alerts: readonly ReturnType<typeof identified>[]): NoticeLink => {
+		const linkOf = (alerts: readonly ReturnType<typeof identified>[]) => {
 			const [only, ...others] = alerts;
 			return only !== undefined && others.length === 0
-				? { model: 'fleet_alerts', id: only.id }
-				: { path: '/app/operations/board' };
+				? { model: 'fleet_alerts' as const, id: only.id }
+				: { path: '/app/operations/board' as const };
 		};
 
 		const commit = Effect.fnUntraced(function* (checked: number, found: Found) {
@@ -175,7 +168,7 @@ export default automation({
 							.map((a) => a.summary)
 							.join(' · ')
 					}),
-					to: [{ policy: 'fleet_operations' }],
+					to: [{ policy: 'fleet_operations' }, { policy: 'fleet_configuration' }],
 					link: linkOf(dueItems),
 					once: `fleet-compliance:${ctx.today}:${itemKey}`
 				});

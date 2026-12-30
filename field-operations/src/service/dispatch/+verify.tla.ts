@@ -1,7 +1,6 @@
-// Direct-import formal verification of contact key normalization, unambiguous member resolution, and controller authority.
+// Direct-import formal verification of contact key normalization and unambiguous member resolution.
 import {
 	contactKeys,
-	isController,
 	memberByContact,
 	partitionMemberKeys,
 	senderMemberId,
@@ -9,21 +8,18 @@ import {
 } from './+service.ts';
 
 type ContactProbe = 'sg_phone' | 'whatsapp_jid' | 'ambiguous_phone' | 'uuid_member' | 'group_jid';
-type RoleProbe = 'admin' | 'controller_policy' | 'contractor';
 
 let contactProbe: ContactProbe = 'sg_phone';
-let roleProbe: RoleProbe = 'admin';
 
-export function setDispatchCase(cp: ContactProbe, rp: RoleProbe) {
+export function setDispatchCase(cp: ContactProbe) {
 	contactProbe = cp;
-	roleProbe = rp;
 }
 
 const UUID_1 = '11111111-1111-1111-1111-111111111111';
 const UUID_2 = '22222222-2222-2222-2222-222222222222';
 
-/** Contact matching resolves unique members, refuses ambiguous matches, formats JIDs safely, and enforces controller roles. */
-export function dispatchResolutionAndAuthoritySound() {
+/** Contact matching resolves unique members, refuses ambiguous matches, and formats JIDs safely. */
+export function dispatchResolutionSound() {
 	const members =
 		contactProbe === 'ambiguous_phone'
 			? [
@@ -45,31 +41,19 @@ export function dispatchResolutionAndAuthoritySound() {
 		return false;
 
 	if (contactProbe === 'sg_phone') {
-		if (memberByContact(members, '91234567') !== UUID_1) return false;
-	} else if (contactProbe === 'whatsapp_jid') {
-		if (senderMemberId('6591234567@s.whatsapp.net', members) !== UUID_1) return false;
-		if (senderName('6591234567@s.whatsapp.net', members) !== 'Ali') return false;
-	} else if (contactProbe === 'ambiguous_phone') {
-		if (memberByContact(members, '91234567') !== null) return false;
-	} else if (contactProbe === 'uuid_member') {
-		if (senderMemberId(UUID_1, members) !== UUID_1) return false;
-		if (senderName(UUID_2, members) !== null) return false;
-	} else {
-		if (senderName('12345@g.us', members) !== null) return false;
+		return memberByContact(members, '91234567') === UUID_1;
 	}
-
-	const controller =
-		roleProbe === 'admin'
-			? isController({ actor: { kind: 'member', admin: true }, policies: [] })
-			: roleProbe === 'controller_policy'
-				? isController({
-						actor: { kind: 'member', admin: false },
-						policies: ['field_ops_controller']
-					})
-				: isController({
-						actor: { kind: 'member', admin: false },
-						policies: ['field_ops_contractor']
-					});
-
-	return controller === (roleProbe !== 'contractor');
+	if (contactProbe === 'whatsapp_jid') {
+		return (
+			senderMemberId('6591234567@s.whatsapp.net', members) === UUID_1 &&
+			senderName('6591234567@s.whatsapp.net', members) === 'Ali'
+		);
+	}
+	if (contactProbe === 'ambiguous_phone') {
+		return memberByContact(members, '91234567') === null;
+	}
+	if (contactProbe === 'uuid_member') {
+		return senderMemberId(UUID_1, members) === UUID_1 && senderName(UUID_2, members) === null;
+	}
+	return senderName('12345@g.us', members) === null;
 }

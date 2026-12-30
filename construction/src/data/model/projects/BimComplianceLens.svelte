@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Row } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, PageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Button,
@@ -28,7 +28,7 @@
 		onHighlight,
 		onRerun
 	}: {
-		ctx: PageContext;
+		ctx: ModelPageContext<'projects'>;
 		record: Row<'projects'>;
 		today: string;
 		ruleByCode: ReadonlyMap<string, Pick<SopRule, 'metric' | 'threshold_num' | 'ifc_classes'>>;

@@ -37,6 +37,7 @@
 	} = $props();
 	const t = ctx.t;
 	const prefix = $props.id();
+	const entriesCtx = $derived(ctx.with({ query: { lookup_entries: 'default' } }));
 
 	const keyedSections = $derived(withKeys(sections));
 	const paths = $derived(valuePaths(sections));
@@ -175,14 +176,24 @@
 		</FieldControl>
 		{#if one.compare !== 'listed'}
 			<FieldControl id={`${base}-attribute`} label={t('type.attribute')}>
-				<AttributePicker
-					{ctx}
-					id={`${base}-attribute`}
-					table={one.table}
-					value={one.attribute ?? null}
-					{disabled}
-					on_change={(next) => change({ ...one, attribute: next })}
-				/>
+				{#if entriesCtx !== null}
+					<AttributePicker
+						ctx={entriesCtx}
+						id={`${base}-attribute`}
+						table={one.table}
+						value={one.attribute ?? null}
+						{disabled}
+						on_change={(next) => change({ ...one, attribute: next })}
+					/>
+				{:else}
+					<Input
+						id={`${base}-attribute`}
+						value={one.attribute ?? ''}
+						aria-label={t('type.attribute')}
+						{disabled}
+						oninput={(event) => change({ ...one, attribute: event.currentTarget.value || null })}
+					/>
+				{/if}
 			</FieldControl>
 		{/if}
 		{#if one.compare === 'within_percent'}

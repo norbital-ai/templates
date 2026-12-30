@@ -4,6 +4,7 @@ export default app({
 	title: 'app.configuration.title',
 	description: 'app.configuration.description',
 	icon: 'lucide:sliders-horizontal',
+	policies: ['fleet_read', 'fleet_operations', 'fleet_configuration'],
 	pages: {
 		vehicles: {
 			title: 'app.configuration.page_vehicles',

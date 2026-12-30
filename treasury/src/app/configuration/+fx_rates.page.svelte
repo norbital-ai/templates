@@ -3,14 +3,12 @@
 	 * The exchange rates: the official daily ones, synced from MAS once a connection is set (Sync now in the actions
 	 * menu), and the ones Treasury enters for a day or currency the feed does not publish.
 	 */
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Table, open_record } from '@norbital-ai/ui';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
+	import { Table } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'configuration', 'fx_rates'> } = $props();
 	const t = ctx.t;
-	const mayEnter = $derived(
-		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('treasury')
-	);
+	const enterCtx = $derived(ctx.for('treasury'));
 </script>
 
 <AppShell
@@ -27,13 +25,13 @@
 		toolbar={{
 			title: false,
 			new: false,
-			...(mayEnter
+			...(enterCtx !== null
 				? {
 						actions: [
 							{
 								icon: 'lucide:plus',
 								name: t('app.fx_rates.manual_entry'),
-								run: () => open_record('fx_rate', 'new')
+								run: () => enterCtx.open('fx_rate', 'new')
 							}
 						]
 					}

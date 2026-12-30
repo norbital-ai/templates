@@ -152,6 +152,7 @@ export default automation({
 		}
 	},
 	policies: ['reports'],
+	starters: ['treasury', 'finance', 'viewer'],
 	run: function* ({ as_of, from, to, include_attention }, ctx) {
 		const today = ctx.today;
 		const trendFrom = monthStart(addMonths(as_of, -23));

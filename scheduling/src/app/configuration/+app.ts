@@ -5,6 +5,7 @@ export default app({
 	description: 'app.configuration.description',
 	icon: 'lucide:settings',
 	banner: 'app-media/configuration-banner.webp',
+	policies: ['operations'],
 	pages: {
 		services: {
 			title: 'app.configuration.tab_services',

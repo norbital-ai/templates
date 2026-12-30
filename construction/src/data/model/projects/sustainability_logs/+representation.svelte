@@ -1,9 +1,15 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
 	import { Column, Grid } from '@norbital-ai/ui/layout';
-	import { Field, RecordForm, Section, type RecordView } from '@norbital-ai/ui';
+	import { Field, RecordForm, Section } from '@norbital-ai/ui';
 
-	let { view, ctx }: { view: RecordView<'sustainability_logs'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: {
+		view: ModelRecordView<'sustainability_logs'>;
+		ctx: ModelPageContext<'sustainability_logs'>;
+	} = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const hideProject = $derived(

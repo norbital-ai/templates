@@ -1,9 +1,12 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import type { RecordView } from '@norbital-ai/fuselage';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import { RecordShell } from '@norbital-ai/ui';
 
-	let { view, ctx }: { view: RecordView<'meeting_speakers'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'meeting_speakers'>; ctx: ModelPageContext<'meeting_speakers'> } =
+		$props();
 	const t = ctx.t;
 	const sections = [
 		{

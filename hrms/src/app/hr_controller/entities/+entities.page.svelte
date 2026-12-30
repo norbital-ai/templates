@@ -1,9 +1,9 @@
 <script lang="ts">
 	/** The legal entities this workspace operates. A company's holidays are imported on its own Holidays tab. */
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import { AppShell } from '@norbital-ai/ui/layout';
 	import { Table } from '@norbital-ai/ui';
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'hr_controller/entities', 'entities'> } = $props();
 </script>
 
 <AppShell

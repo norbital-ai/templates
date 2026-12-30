@@ -2,7 +2,7 @@
 	// The brands a member handles, chosen from Kingdee's list and saved with their profile
 	import { Schema } from 'effect';
 	import { id_of, type Id } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext } from '@norbital-ai/fuselage/page';
 	import { Combobox, FieldControl, type FormState } from '@norbital-ai/ui';
 
 	let {
@@ -11,7 +11,7 @@
 		profile,
 		readonly
 	}: {
-		ctx: PageContext;
+		ctx: ModelPageContext<'user_profiles'>;
 		form: FormState;
 		profile: Id<'user_profiles'> | null;
 		readonly: boolean;

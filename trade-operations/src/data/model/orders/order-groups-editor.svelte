@@ -60,7 +60,7 @@
 
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext } from '@norbital-ai/fuselage/page';
 	import { id_of, new_id, PlainDate as PlainDateCodec } from '@norbital-ai/fuselage';
 	import {
 		DECIMAL_ZERO,
@@ -88,7 +88,6 @@
 		Show,
 		Tooltip,
 		format,
-		open_record,
 		use_held_changes,
 		type FormState,
 		type NestedTableColumn,
@@ -155,7 +154,7 @@
 		on_sells,
 		on_latest_date
 	}: {
-		ctx: PageContext;
+		ctx: ModelPageContext<'orders'>;
 		form: FormState;
 		mode: 'create' | 'edit' | 'view';
 		order_id: Id<'orders'> | null;
@@ -185,6 +184,21 @@
 
 	const day = ctx.clock('day');
 	const held = use_held_changes();
+	const access = $derived(
+		ctx.match({
+			commercial: [
+				'admin',
+				'manager',
+				'finance',
+				'sales',
+				'sales_all_orders',
+				'procurement',
+				'procurement_all_orders',
+				'$approval'
+			],
+			logistics: ['logistics']
+		})
+	);
 	const isSales = $derived(form.get('direction') !== 'purchasing');
 	const currency = $derived(
 		typeof form.get('currency') === 'string' && form.get('currency') !== ''
@@ -205,8 +219,8 @@
 	);
 	const linesOf = { order_by: { created_at: 'asc' }, limit: 1000 } as const;
 	const pricedLinesRead = $derived(
-		order_id && commercial
-			? ctx.query.order_lines({
+		order_id && commercial && access.kind === 'commercial'
+			? access.ctx.query.order_lines({
 					name: 'default',
 					omit: ['order'],
 					where: { order: { eq: order_id } },
@@ -280,7 +294,7 @@
 				}))
 	);
 	const canReadPurchaseOrders = $derived(
-		commercial && isSales && Boolean(ctx.catalog?.source_purchase_orders)
+		commercial && isSales && ctx.with({ query: { source_purchase_orders: 'row' } }) !== null
 	);
 	const purchaseLinkOf = (line: SavedLine) => {
 		const linked = linkedPoByLineId.get(line.id);
@@ -888,7 +902,9 @@
 
 	// The products a new line may name, and how the workspace's rules list each: read once for all the lines, and only
 	// while a line is being added.
-	const productReads = $derived(draftLines.length > 0 ? productListReads(ctx) : null);
+	const productReads = $derived(
+		draftLines.length > 0 && access.kind === 'commercial' ? productListReads(access.ctx) : null
+	);
 	type Catalogue = {
 		readonly products: readonly ListedProduct[];
 		readonly marks: ReadonlyMap<Id<'products'>, ProductMark>;
@@ -913,8 +929,8 @@
 		...new Set(draftLines.flatMap((l) => (l.product ? [l.product] : [])))
 	]);
 	const draftProductsRead = $derived(
-		draftProductIds.length > 0
-			? ctx.query.products({
+		draftProductIds.length > 0 && access.kind === 'commercial'
+			? access.ctx.query.products({
 					name: 'row',
 					where: { id: { in: draftProductIds } },
 					limit: draftProductIds.length
@@ -1734,7 +1750,7 @@
 
 {#snippet productCell({ row }: LineCell)}
 	{#if row.kind === 'stored'}
-		<LineLink to={{ model: 'products', id: row.line.product }} name={row.line.product_name} />
+		<LineLink {ctx} to={{ model: 'products', id: row.line.product }} name={row.line.product_name} />
 	{:else}
 		{@const line = row.line}
 		{@const lineStock =
@@ -1939,7 +1955,7 @@
 				<button
 					type="button"
 					class="focus-visible:ring-ring/40 inline-flex cursor-pointer items-center rounded-badge outline-none focus-visible:ring-2"
-					onclick={() => open_record('order_lines', line.id)}
+					onclick={() => ctx.open('order_lines', line.id)}
 				>
 					<Badge
 						variant="outline"
@@ -2257,7 +2273,7 @@
 					{@const purchase = link.poId ?? purchaseOrderOf(purchases, link.poNumber)}
 					{#if idx > 0}<span class="text-muted-foreground">&amp;</span>{/if}
 					{#if purchase}
-						<LineLink to={{ model: 'orders', id: purchase }} name={link.poNumber} />
+						<LineLink {ctx} to={{ model: 'orders', id: purchase }} name={link.poNumber} />
 					{:else}
 						<span class="font-mono text-xs">{link.poNumber}</span>
 					{/if}
@@ -2266,7 +2282,7 @@
 		{:else}
 			{@const purchase = info.poId ?? purchaseOrderOf(purchases, info.poNumber)}
 			{#if purchase && info.poNumber}
-				<LineLink to={{ model: 'orders', id: purchase }} name={info.poNumber} />
+				<LineLink {ctx} to={{ model: 'orders', id: purchase }} name={info.poNumber} />
 			{:else}
 				{info.poNumber ?? '—'}
 			{/if}

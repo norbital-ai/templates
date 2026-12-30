@@ -1,6 +1,7 @@
 import { policy } from '@norbital-ai/fuselage';
 
 export default policy({
+	audience: 'system',
 	description: 'Read-only access for server-side treasury and hedging report calls.',
 	grants: {
 		bank: { read: true },

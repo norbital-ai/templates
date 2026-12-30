@@ -5,6 +5,7 @@ export default app({
 	description: 'app.treasury.description',
 	icon: 'lucide:landmark',
 	banner: 'app-media/treasury.webp',
+	policies: ['treasury', 'finance', 'viewer'],
 	pages: {
 		dashboard: {
 			title: 'app.treasury.dashboard',

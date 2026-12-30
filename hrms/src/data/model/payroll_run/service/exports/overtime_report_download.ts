@@ -3,7 +3,7 @@ import { PlainDate, type Id } from '@norbital-ai/fuselage';
 import type { PageContext } from '@norbital-ai/fuselage/page';
 import { inForce } from '../../../../../service/dated/+service.js';
 import { byStint, jsonObject, objectValue } from '../../../../../service/foundation/+service.js';
-import { idsOf, queryRows, type AnyReader } from '../../../../../service/reads/io.js';
+import { idsOf, queryRows } from '../../../../../service/reads/io.js';
 import { termsChange, withStints } from '../../../employee_profile/service/person.js';
 import { employerOn } from '../../../entity/service/company.js';
 import { attended, contractsPaid, stretchOf } from '../../../roster_entry/service/attendance.js';
@@ -28,8 +28,10 @@ const text = (value: unknown): string => (typeof value === 'string' ? value : ''
  * closed payslip, the ledger, every entry), and what turns that into a month's days is inside the calculation that
  * prices it. This reads what `attended` needs to tell a day's hours and no more: an absence has none, so no leave.
  */
+type HrExportCtx = PageContext<'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager'>;
+
 export const overtimeReportForRuns = Effect.fn('payroll.overtimeReportForRuns')(function* (
-	read: AnyReader,
+	read: HrExportCtx['query'],
 	ids: readonly Id<'payroll_run'>[]
 ) {
 	const {
@@ -208,7 +210,7 @@ export const overtimeReportForRuns = Effect.fn('payroll.overtimeReportForRuns')(
 
 /** Reads the selected runs' payslips and days and downloads their overtime report: one workbook, a sheet each. */
 export const exportRunOvertimeReport = (
-	ctx: Pick<PageContext, 'query'>,
+	ctx: Pick<HrExportCtx, 'query'>,
 	ids: readonly Id<'payroll_run'>[]
 ) =>
 	overtimeReportForRuns(ctx.query, ids).pipe(

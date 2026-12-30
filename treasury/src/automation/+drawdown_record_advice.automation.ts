@@ -18,6 +18,7 @@ export default automation({
 		document: { kind: 'ref', to: 'bank_document', optional: true }
 	},
 	policies: ['bank_advices'],
+	starters: ['treasury'],
 	run: function* (input, ctx) {
 		if (input.line.length === 0) return yield* ctx.refuse('errors.line_not_open');
 		const single = input.line[0];

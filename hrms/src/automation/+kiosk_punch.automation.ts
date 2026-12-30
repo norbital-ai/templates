@@ -60,6 +60,7 @@ export default automation({
 		}
 	},
 	policies: ['payroll_execution'],
+	starters: ['kiosk'],
 	run: function* ({ employee, entity }, ctx) {
 		// the station's company with what plans its days, and the person's stints there with what was agreed
 		const found = yield* Effect.all(

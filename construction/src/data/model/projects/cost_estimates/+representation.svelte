@@ -1,18 +1,14 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
 	import { Column, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
-	import {
-		Badge,
-		Field,
-		RecordForm,
-		type RecordView,
-		Section,
-		Show,
-		Surface
-	} from '@norbital-ai/ui';
+	import { Badge, Field, RecordForm, Section, Show, Surface } from '@norbital-ai/ui';
 	import { formatCarbon } from '../../../../service/decimal/+service.js';
 
-	let { view, ctx }: { view: RecordView<'cost_estimates'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'cost_estimates'>; ctx: ModelPageContext<'cost_estimates'> } =
+		$props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const money = { kind: 'money', currency: 'currency' } as const;

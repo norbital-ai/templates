@@ -2,9 +2,9 @@ import { policy } from '@norbital-ai/fuselage';
 
 /** Shared read access across construction operations surfaces. */
 export default policy({
+	audience: 'member',
 	description:
 		'Read access across projects, contracts, commercial documents (PO/DO/invoices/claims), ad-hoc costs, tasks, polymorphic activities, filed documents, BIM cost estimates, item matrix, messages, and contacts.',
-	capabilities: { apps: ['operations'] },
 	grants: {
 		projects: { read: true },
 		contracts: { read: true },

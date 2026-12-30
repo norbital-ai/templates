@@ -38,11 +38,12 @@
 				linked: facts.linked,
 				archived: facts.archived ?? false,
 				// who is not shown what Kingdee holds of an order is told that it is there
-				kingdee: ctx.catalog?.orders?.fields?.kingdee
-					? facts.kingdee
-						? { ...facts.kingdee, owner_verified: facts.kingdee.owner_verified ?? null }
-						: null
-					: { status: 'issued', closed: false, owner_verified: null },
+				kingdee:
+					facts.kingdee !== undefined
+						? facts.kingdee
+							? { ...facts.kingdee, owner_verified: facts.kingdee.owner_verified ?? null }
+							: null
+						: { status: 'issued', closed: false, owner_verified: null },
 				sync: sync?.status
 			})
 	);

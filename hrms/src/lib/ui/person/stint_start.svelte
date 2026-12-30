@@ -46,7 +46,7 @@
 		from = null,
 		onclose
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<'entity_hr_controller' | 'hr_controller' | 'hr_manager'>;
 		person: Id<'employee_profile'>;
 		read: PersonRead;
 		/** The stint a transfer leaves. */

@@ -28,7 +28,7 @@
 		on_open,
 		findings = true
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<'field_ops_controller' | '$approval'>;
 		job: Id<'job_assignments'>;
 		on_open: (photo: { name: string; url: string }) => void;
 		findings?: boolean;
@@ -36,13 +36,15 @@
 
 	const t = ctx.t;
 	const tk = (key: string) => (isMessageKey(key) ? ctx.t(key) : key);
+	const controllerCtx = $derived(ctx.for('field_ops_controller'));
 	const reviewAct = use_act(ctx);
 	let reviewRun = $state<string | null>(null);
 	let raisingFinding = $state(false);
 	let resolvingId = $state<Id<'suspicious_activity_logs'> | null>(null);
 
 	function runReview(): void {
-		const handle = ctx.run('review_job_assignment_suspicion', { assignment_id: job });
+		if (controllerCtx === null) return;
+		const handle = controllerCtx.run('review_job_assignment_suspicion', { assignment_id: job });
 		reviewRun = handle.id;
 		reviewAct.run(handle);
 	}
@@ -112,14 +114,16 @@
 						</Popover.Content>
 					</Popover.Root>
 				{/if}
-				<Button variant="outline" onclick={() => (raisingFinding = true)}>
-					<Icon name="lucide:flag" class="size-3.5" />
-					{t('component.raise_finding')}
-				</Button>
-				<Button variant="outline" disabled={reviewAct.pending} onclick={runReview}>
-					<Icon name="lucide:shield-alert" class="size-3.5" />
-					{t('app.field_ops_controller.run_suspicion_review')}
-				</Button>
+				{#if controllerCtx !== null}
+					<Button variant="outline" onclick={() => (raisingFinding = true)}>
+						<Icon name="lucide:flag" class="size-3.5" />
+						{t('component.raise_finding')}
+					</Button>
+					<Button variant="outline" disabled={reviewAct.pending} onclick={runReview}>
+						<Icon name="lucide:shield-alert" class="size-3.5" />
+						{t('app.field_ops_controller.run_suspicion_review')}
+					</Button>
+				{/if}
 			</Cluster>
 		</Inline>
 	{/if}
@@ -298,11 +302,13 @@
 								<Alert.Description>
 									<Stack gap="sm">
 										<p class="text-sm break-words">{log.reason}</p>
-										<Cluster gap="xs">
-											<Button variant="outline" onclick={() => (resolvingId = log.id)}>
-												{t('component.suspicion_resolve')}
-											</Button>
-										</Cluster>
+										{#if controllerCtx !== null}
+											<Cluster gap="xs">
+												<Button variant="outline" onclick={() => (resolvingId = log.id)}>
+													{t('component.suspicion_resolve')}
+												</Button>
+											</Cluster>
+										{/if}
 									</Stack>
 								</Alert.Description>
 							</Alert.Root>
@@ -344,9 +350,9 @@
 	on_open_change={(open) => (raisingFinding = open)}
 	title={t('component.raise_finding')}
 >
-	{#if raisingFinding}
+	{#if raisingFinding && controllerCtx !== null}
 		<Form
-			{ctx}
+			ctx={controllerCtx}
 			of="suspicious_activity_logs"
 			mode="create"
 			values={{ job_assignment_id: job }}
@@ -366,9 +372,9 @@
 	}}
 	title={t('component.suspicion_resolution')}
 >
-	{#if resolvingId !== null}
+	{#if resolvingId !== null && controllerCtx !== null}
 		<Form
-			{ctx}
+			ctx={controllerCtx}
 			of={{ automation: 'suspicious_activity_logs_resolve' }}
 			values={{ finding: [resolvingId] }}
 			fields={['resolution']}

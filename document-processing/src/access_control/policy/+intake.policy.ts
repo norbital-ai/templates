@@ -1,6 +1,7 @@
 import { policy } from '@norbital-ai/fuselage';
 
 export default policy({
+	audience: 'system',
 	description:
 		'For an envoy: add a document from the files someone sends, and say how its reading went.',
 	grants: {

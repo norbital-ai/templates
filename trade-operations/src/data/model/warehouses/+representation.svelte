@@ -1,8 +1,9 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
-	import { Field, RecordForm, Section, type RecordView } from '@norbital-ai/ui';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
+	import { Field, RecordForm, Section } from '@norbital-ai/ui';
 	import { Grid } from '@norbital-ai/ui/layout';
-	let { view, ctx }: { view: RecordView<'warehouses'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'warehouses'>; ctx: ModelPageContext<'warehouses'> } =
+		$props();
 </script>
 
 <!-- a Kingdee mirror: only its sync writes it -->

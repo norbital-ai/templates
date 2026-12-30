@@ -1,10 +1,11 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
 	import { Column, Grid, Stack, Surface } from '@norbital-ai/ui/layout';
-	import { Badge, Field, RecordForm, type RecordView, Section } from '@norbital-ai/ui';
+	import { Badge, Field, RecordForm, Section } from '@norbital-ai/ui';
 	import { computeDriverScorecard, RECENT_FUEL_LOGS } from '../../../service/analytics/+service.ts';
 
-	let { view, ctx }: { view: RecordView<'drivers'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'drivers'>; ctx: ModelPageContext<'drivers'> } =
+		$props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 

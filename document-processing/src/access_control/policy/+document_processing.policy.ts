@@ -1,9 +1,9 @@
 import { policy } from '@norbital-ai/fuselage';
 
 export default policy({
+	audience: 'member',
 	description:
 		'Add documents, correct the values read from them, mark where a value is, and export.',
-	capabilities: { apps: ['documents'], automations: ['read_document', 'show_source'] },
 	grants: {
 		document_types: { read: true },
 		documents: {

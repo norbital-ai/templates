@@ -4,7 +4,14 @@
 	import { Form, RecordShell } from '@norbital-ai/ui';
 	import LeaveEntryDays from './leave_entry_days.svelte';
 	type LeaveEntryFormProps = {
-		ctx: PageContext;
+		ctx: PageContext<
+			| 'requester'
+			| 'manager'
+			| 'entity_hr_controller'
+			| 'hr_controller'
+			| 'hr_manager'
+			| '$approval'
+		>;
 		employmentId?: Id<'employment'> | null;
 		person?: boolean;
 	} & (

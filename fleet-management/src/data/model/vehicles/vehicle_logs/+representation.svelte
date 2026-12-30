@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { id_of, input_schema, type PlainDate, type Row } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import { id_of, input_schema, PlainDate, type Row } from '@norbital-ai/fuselage';
+	import type { ModelPageContext, ModelRecordView, PageContext } from '@norbital-ai/fuselage/page';
 	import { Cluster, Column, Grid, Inline } from '@norbital-ai/ui/layout';
 	import {
 		Alert,
@@ -15,7 +15,6 @@
 		Label,
 		Picker,
 		RecordForm,
-		type RecordView,
 		Section,
 		SegmentedControl,
 		use_act,
@@ -34,14 +33,17 @@
 		| { readonly status: 'ok'; readonly value: Details }
 		| { readonly status: 'error'; readonly message: string };
 
-	let { view, ctx }: { view: RecordView<'vehicle_logs'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'vehicle_logs'>; ctx: ModelPageContext<'vehicle_logs'> } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 	const uid = $props.id();
 	const record = $derived(view.mode !== 'create' ? view.record : null);
 	const controller = use_record_controller();
 	const liveForm = $derived(controller?.current ?? null);
 	const hideVehicle = $derived(view.mode === 'create' && view.values.vehicle_id != null);
-	const mayUpdate = $derived(ctx.catalog?.vehicle_logs?.update !== undefined);
+	const opsCtx = $derived(ctx.for('fleet_operations', 'fleet_configuration'));
 	const move = use_act(ctx);
 
 	const scopedVehicle = $derived.by(() => {
@@ -123,9 +125,9 @@
 	}
 
 	function transitionTo(next: 'in_progress' | 'completed' | 'waived'): void {
-		if (record === null) return;
+		if (record === null || opsCtx === null) return;
 		move.run(
-			ctx.update.vehicle_logs([
+			opsCtx.update.vehicle_logs([
 				{ target: { id: record.id, revision: record.revision }, set: { status: next } }
 			])
 		);
@@ -133,7 +135,7 @@
 </script>
 
 {#snippet logActions()}
-	{#if record !== null && mayUpdate && (record.status === 'open' || record.status === 'in_progress')}
+	{#if record !== null && opsCtx !== null && (record.status === 'open' || record.status === 'in_progress')}
 		<Inline gap="xs" align="center">
 			{#if record.status === 'open' && record.kind === 'maintenance'}
 				<Button
@@ -325,7 +327,7 @@
 					on_change={(next) =>
 						writeDetails(field, {
 							...(d ?? { kind: 'maintenance' }),
-							next_service_date: typeof next === 'string' ? (next as PlainDate) : null
+							next_service_date: typeof next === 'string' ? PlainDate.unsafe(next) : null
 						})}
 				/>
 			</FieldControl>

@@ -111,16 +111,17 @@ After a meeting's minutes are written, `write_meeting_document` takes the job's 
 
 ## Who may do what
 
-The base seed has one team, **Sales**, holding the `sales` and `crm` policies. Administrators edit teams in **Settings → Organization → Teams**.
+The base seed has one team, **Sales**, holding the single member policy `sales` (which `extends: ['crm']`). Administrators edit teams in **Settings → Organization → Teams**.
 
-| Policy                | Held by                     | Allows                                                                                                                                                                       |
-| --------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `crm`                 | Sales, and some automations | Work every company, contact, job, activity, task, issue, product, sequence and cohort; move a company to client. Not: reopen a lost company, move a client back to qualified |
-| `sales`               | Sales                       | Open both apps, read one's own calendar, connect personal WhatsApp, email and Google Calendar, and start 10 automations                                                      |
-| `hq_automation`       | Background work             | Import, research, file, transcribe, extract, remind, send, run outreach and write meetings into Google Docs. It reads contacts without their voice profiles                  |
-| `calendar_import`     | The calendar read sync      | Write `calendar_entries`                                                                                                                                                     |
-| `calendar_activities` | The calendar projection     | Create and cancel meeting activities                                                                                                                                         |
-| `front_desk`          | A customer-facing envoy     | Answer people outside the team. It reads no records                                                                                                                          |
+| Policy                | Held by                                 | Allows                                                                                                                                                                       |
+| --------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crm`                 | Inherited by `sales` via `extends`      | Work every company, contact, job, activity, task, issue, product, sequence and cohort; move a company to client. Not: reopen a lost company, move a client back to qualified |
+| `sales`               | Sales (`extends: ['crm']`)              | Admitted to both apps, reads own calendar, connects personal WhatsApp, email and Google Calendar, and starts the desk automations                                            |
+| `crm_system`          | Filing & meeting automations (`system`) | System-audience counterpart for `activities_file`, `meeting_notes` and `meeting_speakers_save_voice`                                                                         |
+| `hq_automation`       | Background work (`system`)              | Import, research, file, transcribe, extract, remind, send, run outreach and write meetings into Google Docs. It reads contacts without their voice profiles                  |
+| `calendar_import`     | The calendar read sync (`system`)       | Write `calendar_entries`                                                                                                                                                     |
+| `calendar_activities` | The calendar projection (`system`)      | Create and cancel meeting activities                                                                                                                                         |
+| `front_desk`          | A customer-facing envoy (`system`)      | Answer people outside the team. It reads no records                                                                                                                          |
 
 ## Where the code is
 

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
 		Editor,
@@ -8,21 +8,19 @@
 		RecordShell,
 		Section,
 		create_values,
-		open_record,
 		type InsertOf,
 		type Kind,
-		type RecordAction,
-		type RecordView
+		type RecordAction
 	} from '@norbital-ai/ui';
 	import { Cluster, Grid, Stack } from '@norbital-ai/ui/layout';
 	import { idOf, idsOf } from '../../../service/reads/io.js';
 	import { pageLaws } from '../../../lib/ui/law.svelte.js';
 	import ScopedPersonField from '../../../lib/ui/person/scoped_person_field.svelte';
-	import { isHr } from '../../../service/hr_access/+service.js';
 	import TaxFormSection from './tax_form.svelte';
 	import { formOf, yearOf } from './service/annual.js';
 
-	let { view, ctx }: { view: RecordView<'obligation'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'obligation'>; ctx: ModelPageContext<'obligation'> } =
+		$props();
 	const record = $derived(view.mode === 'create' ? null : view.record);
 	const annual = $derived(record?.kind === 'ANNUAL_FILING');
 	const given = create_values<InsertOf<'obligation'>>();
@@ -125,7 +123,8 @@
 			? matchedEffect.references
 			: null
 	);
-	const form = $derived(isHr(ctx) ? formOf(matchedEffect) : null);
+	const hrCtx = $derived(ctx.for('manager', 'entity_hr_controller', 'hr_controller', 'hr_manager'));
+	const form = $derived(hrCtx !== null ? formOf(matchedEffect) : null);
 	const finishable = $derived(
 		view.mode !== 'create' &&
 			view.record.state === 'OPEN' &&
@@ -134,10 +133,12 @@
 				...(view.capabilities?.proposal_moves['state'] ?? [])
 			].includes('FULFILLED')
 	);
+	const updateCtx = $derived(ctx.with({ update: { obligation: ['state'] } }));
 	const recordActions = $derived.by<readonly RecordAction[]>(() => {
-		if (!finishable || record === null) return [];
+		if (!finishable || record === null || updateCtx === null) return [];
 		const target = { id: record.id, revision: record.revision };
 		const label = ctx.t('obligation.done');
+		const updater = updateCtx;
 		return [
 			{
 				key: 'mark-done',
@@ -150,7 +151,7 @@
 				},
 				run: () => {
 					if (record === null || record.id !== target.id) return;
-					return ctx.update.obligation([{ target, set: { state: 'FULFILLED' } }]);
+					return updater.update.obligation([{ target, set: { state: 'FULFILLED' } }]);
 				}
 			}
 		];
@@ -200,7 +201,7 @@
 										variant="link"
 										onclick={() => {
 											if (record.employee_id !== null)
-												open_record('employee_profile', record.employee_id);
+												ctx.open('employee_profile', record.employee_id);
 										}}
 									>
 										{employeeName}
@@ -210,7 +211,7 @@
 							{#if run !== undefined}
 								{@const linked = run}
 								<Cluster gap="xs">
-									<Button variant="link" onclick={() => open_record('payroll_run', linked.id)}>
+									<Button variant="link" onclick={() => ctx.open('payroll_run', linked.id)}>
 										{ctx.t('obligation.open_run', {
 											number: String(linked.run_number),
 											period: linked.period
@@ -254,7 +255,7 @@
 													variant="link"
 													onclick={() => {
 														if (item.employee_id)
-															open_record(
+															ctx.open(
 																'employee_profile',
 																idOf('employee_profile', item.employee_id)
 															);
@@ -278,10 +279,10 @@
 							</Stack>
 						</Section>
 					{/if}
-					{#if law !== undefined && form !== null && annual}
+					{#if law !== undefined && form !== null && hrCtx !== null && annual}
 						{#key record.id}
 							<TaxFormSection
-								{ctx}
+								ctx={hrCtx}
 								{law}
 								entity={record.entity_id}
 								task={record.id}

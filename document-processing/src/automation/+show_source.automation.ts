@@ -7,6 +7,7 @@ export default automation({
 	input: { source: { kind: 'ref', to: 'source_files' } },
 	output: { kind: 'object', fields: { html: { kind: 'text' } } },
 	policies: ['reading'],
+	starters: ['document_processing', 'document_review'],
 	agent: 'never',
 	run: function* ({ source }, ctx) {
 		const source_files = yield* ctx.query.source_files({

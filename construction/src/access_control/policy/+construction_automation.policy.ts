@@ -1,6 +1,8 @@
-import { policy } from '@norbital-ai/fuselage';
+import { Effect } from 'effect';
+import { policy, teams_holding } from '@norbital-ai/fuselage';
 
 export default policy({
+	audience: 'system',
 	description:
 		'Background automation authority for messaging sync and filing, BIM costing, Autodesk syncs, and claim drafting.',
 	grants: {
@@ -21,14 +23,14 @@ export default policy({
 			read: true,
 			create: {
 				verdict: function* (_changes, ctx) {
+					const [commercial, admins] = yield* Effect.all([
+						teams_holding(ctx, 'construction_commercial'),
+						teams_holding(ctx, 'construction_admin')
+					]);
+					const [first, ...rest] = [...new Set([...commercial, ...admins])].sort();
+					if (first === undefined) return yield* ctx.refuse('errors.no_matrix_reviewer');
 					return ctx.approve({
-						steps: [
-							{
-								name: 'Item Matrix proposal review',
-								policy: 'construction_commercial',
-								no_approver: 'errors.no_matrix_reviewer'
-							}
-						]
+						steps: [{ name: 'Item Matrix proposal review', teams: [first, ...rest] }]
 					});
 				}
 			}
@@ -40,6 +42,7 @@ export default policy({
 		sustainability_logs: { read: true },
 		contacts: { read: true },
 		project_messages: { read: true, create: {}, update: {} },
+		sys_team: { read: true },
 		sys_user: { read: true },
 		sys_conversation: { read: true },
 		sys_message: { read: true },

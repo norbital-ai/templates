@@ -1,14 +1,13 @@
 <script lang="ts">
-	import type { Row } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import { EmptyState, Map } from '@norbital-ai/ui';
 
 	let {
 		ctx,
 		record
 	}: {
-		ctx: PageContext;
-		record: Row<'vehicles'>;
+		ctx: ModelPageContext<'vehicles'>;
+		record: Exclude<ModelRecordView<'vehicles'>, { mode: 'create' }>['record'];
 	} = $props();
 
 	const activeRouteQuery = $derived(

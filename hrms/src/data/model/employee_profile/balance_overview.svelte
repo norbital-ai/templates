@@ -28,7 +28,14 @@
 		account,
 		read,
 		profile
-	}: { ctx: PageContext; account: unknown; read: PersonRead; profile: JsonObject } = $props();
+	}: {
+		ctx: PageContext<
+			'manager' | 'entity_hr_controller' | 'hr_controller' | 'hr_manager' | '$approval'
+		>;
+		account: unknown;
+		read: PersonRead;
+		profile: JsonObject;
+	} = $props();
 	const t = ctx.t;
 	const today = String(ctx.clock('day').today);
 

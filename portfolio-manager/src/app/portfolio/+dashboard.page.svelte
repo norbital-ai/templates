@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext } from '@norbital-ai/fuselage/page';
 	import {
 		Badge,
 		Button,
@@ -12,7 +12,6 @@
 		Table,
 		TableSkeleton,
 		format,
-		open_record,
 		sum_money,
 		use_act,
 		type Kind,
@@ -22,16 +21,15 @@
 	import { assetClassLabel, callLabel, callVariant } from '../../lib/portfolio/labels.ts';
 	import { unlinked } from '../../service/market/+service.ts';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'portfolio', 'dashboard'> } = $props();
 
-	const mayManage = $derived(
-		(ctx.actor?.kind === 'member' && ctx.actor.admin) || ctx.policies.includes('portfolio_manage')
-	);
+	const manageCtx = $derived(ctx.for('portfolio_manage'));
 	const act = use_act(ctx);
 	let run = $state<string | null>(null);
 	let showRun = $state(false);
 	const runReport = () => {
-		const handle = ctx.run('portfolio_agent', {});
+		if (manageCtx === null) return;
+		const handle = manageCtx.run('portfolio_agent', {});
 		run = handle.id;
 		showRun = true;
 		act.run(handle);
@@ -53,7 +51,7 @@
 			timeZone: 'UTC'
 		})
 	);
-	const warningCount = $derived(mayManage ? (latest?.warnings?.length ?? 0) : 0);
+	const warningCount = $derived(manageCtx !== null ? (latest?.warnings?.length ?? 0) : 0);
 
 	const trend = $derived(
 		(trendRead.current?.rows ?? [])
@@ -211,7 +209,7 @@
 >
 	<Scroll name="dashboard" size="fill" min_height="24rem" inset>
 		<Stack gap="md">
-			{#if latest || mayManage}
+			{#if latest || manageCtx !== null}
 				<Cluster justify="between" align="center" gap="sm">
 					<span class="text-meta tabular-nums">
 						{#if latest}
@@ -222,7 +220,7 @@
 						{#if latest}
 							<Button
 								variant="outline"
-								onclick={() => open_record('report', latest.id)}
+								onclick={() => ctx.open('report', latest.id)}
 								{...warningCount
 									? { hint: ctx.t('component.warnings.title', { count: warningCount }) }
 									: {}}
@@ -235,7 +233,7 @@
 								<span>{ctx.t('component.dashboard.open_report')}</span>
 							</Button>
 						{/if}
-						{#if mayManage && run !== null}
+						{#if manageCtx !== null && run !== null}
 							<Popover.Root bind:open={showRun}>
 								<Popover.Trigger>
 									{#snippet child({ props })}
@@ -251,11 +249,11 @@
 									{/snippet}
 								</Popover.Trigger>
 								<Popover.Content align="end" max_width={384} class="wrap-anywhere text-sm">
-									<RunStatus {ctx} automation="portfolio_agent" {run} />
+									<RunStatus ctx={manageCtx} automation="portfolio_agent" {run} />
 								</Popover.Content>
 							</Popover.Root>
 						{/if}
-						{#if mayManage}
+						{#if manageCtx !== null}
 							<Button
 								variant="brand"
 								disabled={act.pending}
@@ -297,7 +295,9 @@
 				<EmptyState
 					title={ctx.t('component.dashboard.no_report')}
 					hint={ctx.t(
-						mayManage ? 'component.dashboard.no_report_hint' : 'component.dashboard.wait_for_report'
+						manageCtx !== null
+							? 'component.dashboard.no_report_hint'
+							: 'component.dashboard.wait_for_report'
 					)}
 				/>
 			{:else}
@@ -417,7 +417,7 @@
 					<Table
 						{ctx}
 						of={positionRows}
-						on_open={(row) => open_record('holding', row.holding_id)}
+						on_open={(row) => ctx.open('holding', row.holding_id)}
 						toolbar={{
 							title: ctx.t('component.dashboard.positions_calls'),
 							description: ctx.t('component.dashboard.positions_click_hint')

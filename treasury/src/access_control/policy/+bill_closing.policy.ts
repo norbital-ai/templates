@@ -1,6 +1,7 @@
 import { policy } from '@norbital-ai/fuselage';
 
 export default policy({
+	audience: 'system',
 	description: 'Close convertible trade bills in cash or convert them into a new financing line.',
 	grants: {
 		business_partner: { read: true },

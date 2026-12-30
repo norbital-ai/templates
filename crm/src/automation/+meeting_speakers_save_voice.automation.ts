@@ -12,7 +12,8 @@ export default automation({
 		consent: { kind: 'bool', default: false },
 		automatic: { kind: 'bool', default: false }
 	},
-	policies: ['crm'],
+	policies: ['crm_system'],
+	starters: ['sales'],
 	run: function* (input, ctx) {
 		if (!ctx.starter?.policies.includes('sales')) return yield* ctx.refuse('errors.sales_only');
 		const [target, ...rest] = input.meeting_speakers;

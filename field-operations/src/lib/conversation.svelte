@@ -23,7 +23,7 @@
 		job,
 		on_open
 	}: {
-		ctx: PageContext;
+		ctx: PageContext<'field_ops_controller' | 'field_ops_contractor' | '$approval'>;
 		job: Id<'job_assignments'>;
 		on_open: (photo: { name: string; url: string }) => void;
 	} = $props();
@@ -46,14 +46,15 @@
 		})
 	);
 
-	/** A contractor reads the `contractor` queries: messages without their provenance, photos without their flags. */
-	const contractorLogs = $derived(ctx.catalog?.['communication_logs']?.query === 'contractor');
-	const contractorPhotos = $derived(ctx.catalog?.['photo_evidence']?.query === 'contractor');
+	/** Controllers read `default`/`evidence`; contractors read `contractor` without provenance or forensic flags. */
+	const fullCtx = $derived(
+		ctx.with({ query: { communication_logs: 'default', photo_evidence: 'evidence' } })
+	);
 
 	const traceable = $derived(
-		contractorLogs
+		fullCtx === null
 			? null
-			: ctx.query.communication_logs({
+			: fullCtx.query.communication_logs({
 					name: 'default',
 					where: { job_assignment_id: { eq: job } },
 					omit: ['job_assignment_id'],
@@ -62,19 +63,19 @@
 				})
 	);
 	const untraceable = $derived(
-		contractorLogs
-			? ctx.query.communication_logs({
+		fullCtx !== null
+			? null
+			: ctx.query.communication_logs({
 					name: 'contractor',
 					where: { job_assignment_id: { eq: job } },
 					order_by: 'sent_at',
 					limit: 200
 				})
-			: null
 	);
 	const flagged = $derived(
-		contractorPhotos
+		fullCtx === null
 			? null
-			: ctx.query.photo_evidence({
+			: fullCtx.query.photo_evidence({
 					name: 'evidence',
 					where: { job_assignment_id: { eq: job } },
 					order_by: 'created_at',
@@ -82,14 +83,14 @@
 				})
 	);
 	const unflagged = $derived(
-		contractorPhotos
-			? ctx.query.photo_evidence({
+		fullCtx !== null
+			? null
+			: ctx.query.photo_evidence({
 					name: 'contractor',
 					where: { job_assignment_id: { eq: job } },
 					order_by: 'created_at',
 					limit: 200
 				})
-			: null
 	);
 
 	const feedError = $derived(

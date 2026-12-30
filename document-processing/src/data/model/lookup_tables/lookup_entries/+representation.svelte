@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Json } from '@norbital-ai/fuselage';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Button,
 		Field,
@@ -11,14 +11,17 @@
 		RecordShell,
 		Section,
 		type FieldEditor,
-		type RecordView,
 		type Value
 	} from '@norbital-ai/ui';
 	import { Bound, Grid, Inline, Stack } from '@norbital-ai/ui/layout';
 	import * as ReadonlyArray from 'effect/Array';
 	import * as Predicate from 'effect/Predicate';
 
-	let { view, ctx }: { view: RecordView<'lookup_entries'>; ctx: PageContext } = $props();
+	let {
+		view,
+		ctx
+	}: { view: ModelRecordView<'lookup_entries'>; ctx: ModelPageContext<'lookup_entries'> } =
+		$props();
 	const t = ctx.t;
 	const prefix = $props.id();
 	const record = $derived(view.mode === 'create' ? null : view.record);

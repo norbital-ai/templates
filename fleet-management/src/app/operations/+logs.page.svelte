@@ -1,9 +1,9 @@
 <script lang="ts">
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { AppPageContext, PageContext } from '@norbital-ai/fuselage/page';
 	import { SegmentedControl, Table } from '@norbital-ai/ui';
 	import { AppShell } from '@norbital-ai/ui/layout';
 
-	let { ctx }: { ctx: PageContext } = $props();
+	let { ctx }: { ctx: AppPageContext<'operations', 'logs'> } = $props();
 	const t: PageContext['t'] = (...args) => ctx.t(...args);
 
 	const KINDS = ['inspection', 'maintenance', 'fuel', 'incident'] as const;

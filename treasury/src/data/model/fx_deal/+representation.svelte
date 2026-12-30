@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Effect } from 'effect';
-	import type { PageContext } from '@norbital-ai/fuselage/page';
+	import type { ModelPageContext, ModelRecordView } from '@norbital-ai/fuselage/page';
 	import {
 		Alert,
 		FieldControl,
@@ -10,8 +10,7 @@
 		Table,
 		format,
 		type RecordAction,
-		type RecordSection,
-		type RecordView
+		type RecordSection
 	} from '@norbital-ai/ui';
 	import { Grid, Inline, Stack, Surface } from '@norbital-ai/ui/layout';
 	import {
@@ -30,12 +29,13 @@
 	} from '../../../lib/report-cache.svelte.js';
 	import OddsTab from './OddsTab.svelte';
 
-	let { view, ctx }: { view: RecordView<'fx_deal'>; ctx: PageContext } = $props();
+	let { view, ctx }: { view: ModelRecordView<'fx_deal'>; ctx: ModelPageContext<'fx_deal'> } =
+		$props();
 	const uid = $props.id();
 	const t = ctx.t;
 	const day = ctx.clock('day');
-	const admin = $derived(ctx.actor?.kind === 'member' && ctx.actor.admin);
-	const mayEdit = $derived(admin || ctx.policies.includes('treasury'));
+	const editCtx = $derived(ctx.for('treasury'));
+	const reportCtx = $derived(ctx.for('treasury', 'finance', 'viewer'));
 	const record = $derived(view.mode === 'create' ? null : view.record);
 
 	const showBarriers = $derived(
@@ -128,15 +128,15 @@
 	});
 	const snapshot = cachedReport({
 		key: () =>
-			record === null
+			record === null || reportCtx === null
 				? null
 				: `${viewerCacheKey(ctx)}:${record.id}:${record.revision}:${day.today}`,
 		first: () =>
-			record === null || watchData?.current === undefined
+			record === null || reportCtx === null || watchData?.current === undefined
 				? undefined
-				: { id: record.id, stamp: watchData.current },
-		load: ({ id }) =>
-			ctx
+				: { id: record.id, stamp: watchData.current, reader: reportCtx },
+		load: ({ id, reader }) =>
+			reader
 				.run('hedging_snapshot', { scope: 'deal', deal: id })
 				.pipe(
 					Effect.flatMap((res) =>
@@ -204,15 +204,16 @@
 	);
 
 	const recordActions = $derived.by<readonly RecordAction[]>(() => {
-		if (!mayEdit || record === null) return [];
+		if (editCtx === null || record === null) return [];
 		const row = record;
+		const writer = editCtx;
 		if (row.status === 'proposal') {
 			return [
 				{
 					key: 'traded',
 					icon: 'lucide:handshake',
 					label: t('fx.traded'),
-					run: () => ctx.update.fx_deal([{ target: row, set: { status: 'draft' } }])
+					run: () => writer.update.fx_deal([{ target: row, set: { status: 'draft' } }])
 				}
 			];
 		}
@@ -222,7 +223,7 @@
 					key: 'confirm',
 					icon: 'lucide:check',
 					label: t('fx.confirm'),
-					run: () => ctx.update.fx_deal([{ target: row, set: { status: 'live' } }])
+					run: () => writer.update.fx_deal([{ target: row, set: { status: 'live' } }])
 				}
 			];
 		}

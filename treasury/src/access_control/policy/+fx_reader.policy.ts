@@ -1,5 +1,6 @@
 import { policy } from '@norbital-ai/fuselage';
 export default policy({
+	audience: 'system',
 	description: 'FX readers: read hedge documents and proposals into deals.',
 	grants: {
 		bank: { read: true },

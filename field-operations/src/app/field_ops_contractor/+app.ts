@@ -4,6 +4,7 @@ export default app({
 	description: 'app.field_ops_contractor.header_description',
 	icon: 'lucide:hard-hat',
 	banner: 'app-media/field_ops_contractor-banner.webp',
+	policies: ['field_ops_controller', 'field_ops_contractor'],
 	pages: {
 		jobs: {
 			title: 'app.field_ops_contractor.dispatched_jobs',

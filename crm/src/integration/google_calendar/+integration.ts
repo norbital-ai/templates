@@ -9,5 +9,6 @@ export default integration('google_calendar', {
 	description: 'integrations.google_calendar.description',
 	driver: 'calendar',
 	scope: 'personal',
+	policies: ['sales'],
 	configuration: { calendars: { kind: 'text', many: true, default: ['primary'] } }
 });
